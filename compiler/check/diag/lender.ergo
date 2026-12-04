@@ -1,0 +1,1358 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+// Lenders is S108 at lender exclusivity across callbacks, the second half
+// of Borrows 2 (types.md, Borrows 2; the Go checker's borrows.go): while a
+// call holds a mutable borrow of a place P (an explicit &x, the implicit
+// borrow of a dot call whose function takes its receiver mut, a borrow
+// passed on, or the receiver of an operation called on a local that a
+// borrow converted to an operation type) and passes a borrow into a
+// callback F (a parameter whose type holds a borrow, or a capability F
+// needs that the callee does not, which the callee provides), or calls F
+// directly with a borrow, F cannot also access a place overlapping P: not
+// in its body, a function literal nested in it, or a local frame it names
+// or calls, and not through a local borrow alias (let r = &b, let c Op =
+// &e) or the provider of a with that borrowed P. Nor may F use a
+// non-borrowing, non-escaping closure parameter that could have captured
+// P's root from outside: one whose frame is inside P's root's, or a
+// parameter of P's root's own frame. Places overlap as Overlaps decides
+// it (one root, step by step one field or one index), and a dominating
+// guard keeps two indexes apart; a re-entrant callback that receives no
+// borrow and no capability the callee provides stays admitted (a UI
+// frame, a printer's block). A signature is read as written: a parameter
+// written mut, or of a pointer type, a tuple holding one, or a function
+// type with such a parameter, receives a borrow.
+//
+// Prior art: Swift's law of exclusivity refuses overlapping accesses
+// statically where it can and checks the rest at run time; Rust's borrow
+// checker refuses capturing the lender while an &mut lent from it is
+// live. Ergo decides constants and disjoint fields statically and asks
+// for a dominating guard otherwise, so no run-time check is emitted.
+// Gleam, Elixir and ReScript have no mutable borrows.
+func Lenders(k expr.Pkg, t expr.Typer) []Diag {
+	let mut calls = Map[int, expr.CallTo]{}
+	for ct in t.Calls {
+		calls[dense.Index(ct.Call)] = ct
+	}
+	let mut st = cbState{visited: []dense.ID[syntax.Node]{}, reported: []string{}, out: []Diag{}}
+	for f, file in k.Files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let x = lendCtx{c: overlapCtx{p: p, f: f, u: k.U, ps: k.Ps, files: k.Files}, k: k, calls: calls, lines: syntax.LinesOf(syntax.SourceOf(p))}
+		let lf = collectLend(x)
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let n = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, n) == syntax.KCallExpr {
+				lendCall(lf, &st, n)
+			}
+		}
+	}
+	st.out
+}
+
+// lendPlace is a place whose root is a binding: the place, its root named
+// by the binding's declaration, and that declaration.
+type lendPlace { b borrowPlace, decl dense.ID[store.PNode] }
+
+// lendCtx is one file of the package with the calls the typer resolved.
+type lendCtx { c overlapCtx, k expr.Pkg, calls Map[int, expr.CallTo], lines syntax.Lines }
+
+// lendFile is a file with its locals' borrow aliases, the function
+// literals each local may hold, and the non-escaping closure parameters
+// each local may be.
+type lendFile { x lendCtx, aliases Map[int, []lendPlace], lits Map[int, []dense.ID[syntax.Node]], nonEsc Map[int, []dense.ID[store.PNode]] }
+
+// lendSite is a call holding borrows.
+type lendSite { call dense.ID[syntax.Node], borrows []lendPlace }
+
+// cbState is one callback's walk: the literals it entered and the lines
+// and roots it reported, and every diagnostic.
+type cbState { visited []dense.ID[syntax.Node], reported []string, out []Diag }
+
+// bindEdge is a local bound to a value.
+type bindEdge { to dense.ID[store.PNode], val dense.ID[syntax.Node] }
+
+// wSig is a function type as written in the file p, with the receiver of
+// a declaration that writes one.
+type wSig { p syntax.Parsed, ft dense.ID[syntax.Node], recv dense.Opt[syntax.Node], ok bool }
+
+func noSig(p syntax.Parsed) wSig { wSig{p: p, ft: syntax.Root(p.Tree), recv: dense.NoID[syntax.Node](), ok: false} }
+
+func sigAt(p syntax.Parsed, ft dense.ID[syntax.Node]) wSig { wSig{p: p, ft: ft, recv: dense.NoID[syntax.Node](), ok: true} }
+
+// collectLend reads the bindings of the file's frames: each local's
+// borrow aliases, function literals and non-escaping closure origins, to
+// their fixpoints.
+func collectLend(x lendCtx) lendFile {
+	let c = x.c
+	let p = c.p
+	let mut edges = []bindEdge{}
+	let mut seeds = []dense.ID[store.PNode]{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let n = syntax.NodeAt(p.Tree, i)
+		match syntax.ViewOf(p.Tree, n) {
+		case syntax.VarSpec as sp:
+			match dense.Unpack(sp.Value) {
+			case option.Some{v}:
+				if depthOf(c, bind.PNodeOf(c.ps, c.f, n)) >= 0 {
+					edges = specEdges(c, sp, v, edges)
+				}
+			case option.None:
+			}
+		case syntax.AssignStmt as a:
+			if syntax.TokText(p, a.Tok) == "=" {
+				edges = assignEdges(c, a.Lhs, a.Rhs, edges)
+			}
+		case syntax.Field as fd:
+			if frameParam(c, n) && nonEscType(p, fd) {
+				for j in 0..syntax.Len(fd.Names) {
+					seeds = seeds.Append(bind.PNodeOf(c.ps, c.f, syntax.Item(p.Tree, fd.Names, j)))
+				}
+			}
+		case _:
+		}
+	}
+	let mut aliases = Map[int, []lendPlace]{}
+	let mut lits = Map[int, []dense.ID[syntax.Node]]{}
+	let mut nonEsc = Map[int, []dense.ID[store.PNode]]{}
+	let mut total = 0
+	for {
+		let pass = lendFile{x: x, aliases: aliases, lits: lits, nonEsc: nonEsc}
+		let mut next = Map[int, []lendPlace]{}
+		let mut count = 0
+		for e in edges {
+			let ps = borrowPlacesIn(pass, e.val, []lendPlace{})
+			if ps.Len() > 0 {
+				next[dense.Index(e.to)] = placesOf(next, dense.Index(e.to)).Concat(ps)
+				count = count + ps.Len()
+			}
+		}
+		aliases = next
+		if count == total {
+			break
+		}
+		total = count
+	}
+	let mut via = [][]dense.ID[store.PNode]{}
+	for e in edges {
+		let (ls, vs) = funcValuesIn(c, e.val)
+		via = via.Append(vs)
+		for l in ls {
+			lits[dense.Index(e.to)] = addNode(litsOf(lits, dense.Index(e.to)), l)
+		}
+	}
+	for s in seeds {
+		nonEsc[dense.Index(s)] = []dense.ID[store.PNode]{s}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for i, e in edges {
+			let to = dense.Index(e.to)
+			for v in via[i] {
+				for l in litsOf(lits, dense.Index(v)) {
+					let have = litsOf(lits, to)
+					if indexIn(have, l) < 0 {
+						lits[to] = have.Append(l)
+						changed = true
+					}
+				}
+				for o in originsOf(nonEsc, dense.Index(v)) {
+					let have = originsOf(nonEsc, to)
+					if !hasPNode(have, o) {
+						nonEsc[to] = have.Append(o)
+						changed = true
+					}
+				}
+			}
+		}
+	}
+	lendFile{x: x, aliases: aliases, lits: lits, nonEsc: nonEsc}
+}
+
+func placesOf(m Map[int, []lendPlace], k int) []lendPlace {
+	match m.Get(k) {
+	case option.Some{l}:
+		l
+	case option.None:
+		[]lendPlace{}
+	}
+}
+
+func litsOf(m Map[int, []dense.ID[syntax.Node]], k int) []dense.ID[syntax.Node] {
+	match m.Get(k) {
+	case option.Some{l}:
+		l
+	case option.None:
+		[]dense.ID[syntax.Node]{}
+	}
+}
+
+func originsOf(m Map[int, []dense.ID[store.PNode]], k int) []dense.ID[store.PNode] {
+	match m.Get(k) {
+	case option.Some{l}:
+		l
+	case option.None:
+		[]dense.ID[store.PNode]{}
+	}
+}
+
+func addNode(xs []dense.ID[syntax.Node], n dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	if indexIn(xs, n) >= 0 { xs } else { xs.Append(n) }
+}
+
+func hasPNode(xs []dense.ID[store.PNode], n dense.ID[store.PNode]) bool {
+	for x in xs {
+		if x == n {
+			return true
+		}
+	}
+	false
+}
+
+// specEdges binds a let's names to its value: name by element when the
+// names, or a tuple pattern, match a tuple value's arity, else each name
+// to the whole value.
+func specEdges(c overlapCtx, sp syntax.VarSpec, v dense.ID[syntax.Node], edges0 []bindEdge) []bindEdge {
+	let p = c.p
+	let mut edges = edges0
+	let uv = syntax.Unparen(p, v)
+	match dense.Unpack(sp.Pattern) {
+	case option.Some{pat}:
+		let up = syntax.Unparen(p, pat)
+		if syntax.KindOf(p.Tree, up) == syntax.KTupleExpr && syntax.KindOf(p.Tree, uv) == syntax.KTupleExpr && syntax.Len(syntax.TupleExprOf(p.Tree, up).Elts) == syntax.Len(syntax.TupleExprOf(p.Tree, uv).Elts) {
+			let pe = syntax.TupleExprOf(p.Tree, up).Elts
+			let ve = syntax.TupleExprOf(p.Tree, uv).Elts
+			for j in 0..syntax.Len(pe) {
+				for id in patternNames(p, syntax.Item(p.Tree, pe, j), []dense.ID[syntax.Node]{}) {
+					edges = edges.Append(bindEdge{to: bind.PNodeOf(c.ps, c.f, id), val: syntax.Item(p.Tree, ve, j)})
+				}
+			}
+			return edges
+		}
+		for id in patternNames(p, pat, []dense.ID[syntax.Node]{}) {
+			edges = edges.Append(bindEdge{to: bind.PNodeOf(c.ps, c.f, id), val: v})
+		}
+		edges
+	case option.None:
+		let n = syntax.Len(sp.Names)
+		let byElt = n > 1 && syntax.KindOf(p.Tree, uv) == syntax.KTupleExpr && syntax.Len(syntax.TupleExprOf(p.Tree, uv).Elts) == n
+		for j in 0..n {
+			let val = if byElt { syntax.Item(p.Tree, syntax.TupleExprOf(p.Tree, uv).Elts, j) } else { v }
+			edges = edges.Append(bindEdge{to: bind.PNodeOf(c.ps, c.f, syntax.Item(p.Tree, sp.Names, j)), val: val})
+		}
+		edges
+	}
+}
+
+// patternNames is the names a pattern binds.
+func patternNames(p syntax.Parsed, x dense.ID[syntax.Node], out0 []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = out0
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		if textAt(p, x) != "_" {
+			out = out.Append(x)
+		}
+	case syntax.TupleExpr as te:
+		for j in 0..syntax.Len(te.Elts) {
+			out = patternNames(p, syntax.Item(p.Tree, te.Elts, j), out)
+		}
+	case syntax.ParenExpr as pe:
+		out = patternNames(p, pe.X, out)
+	case _:
+	}
+	out
+}
+
+// assignEdges binds each local an assignment writes to its value.
+func assignEdges(c overlapCtx, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], edges0 []bindEdge) []bindEdge {
+	let p = c.p
+	let mut edges = edges0
+	let ul = syntax.Unparen(p, lhs)
+	let ur = syntax.Unparen(p, rhs)
+	if syntax.KindOf(p.Tree, ul) == syntax.KTupleExpr {
+		let le = syntax.TupleExprOf(p.Tree, ul).Elts
+		let byElt = syntax.KindOf(p.Tree, ur) == syntax.KTupleExpr && syntax.Len(syntax.TupleExprOf(p.Tree, ur).Elts) == syntax.Len(le)
+		for j in 0..syntax.Len(le) {
+			let val = if byElt { syntax.Item(p.Tree, syntax.TupleExprOf(p.Tree, ur).Elts, j) } else { rhs }
+			edges = assignEdges(c, syntax.Item(p.Tree, le, j), val, edges)
+		}
+		return edges
+	}
+	if syntax.KindOf(p.Tree, ul) != syntax.KIdent {
+		return edges
+	}
+	match localDecl(c, ul) {
+	case option.Some{d}:
+		edges.Append(bindEdge{to: d, val: rhs})
+	case option.None:
+		edges
+	}
+}
+
+// localDecl is the declaration of the local the use x names: a binding
+// of a frame, not a function, a type or a package let.
+func localDecl(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[store.PNode]] {
+	match varDecl(c, x) {
+	case option.Some{d}:
+		if depthOf(c, d) >= 0 { option.Some{d} } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// varDecl is the declaration of the binding the use x names.
+func varDecl(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[store.PNode]] {
+	if syntax.KindOf(c.p.Tree, x) != syntax.KIdent {
+		return option.None
+	}
+	let self = bind.PNodeOf(c.ps, c.f, x)
+	match bind.ResolutionOf(c.u, c.ps, self) {
+	case bind.Declared as d:
+		if d.At == self || !isBinding(c, d.At) {
+			return option.None
+		}
+		option.Some{d.At}
+	case _:
+		option.None
+	}
+}
+
+// isBinding is whether the declaration d declares a value binding: not a
+// function, type, context, import, test, law or variant.
+func isBinding(c overlapCtx, d dense.ID[store.PNode]) bool {
+	match parentNode(c, d) {
+	case option.Some{up}:
+		let (q, ux) = nodeOf(c, up)
+		let k = syntax.KindOf(q.Tree, ux)
+		!(k == syntax.KFuncDecl || k == syntax.KTypeDecl || k == syntax.KContextDecl || k == syntax.KImportSpec || k == syntax.KImportDecl || k == syntax.KTestDecl || k == syntax.KLawDecl || k == syntax.KVariantSpec)
+	case option.None:
+		false
+	}
+}
+
+// depthOf is the frame depth of the declaration d: -1 for the package's,
+// 0 in a function's body or parameters, one more in each function literal
+// or block passed to a call (not a with's) around it.
+func depthOf(c overlapCtx, d dense.ID[store.PNode]) int {
+	let mut n = -1
+	let mut cur = d
+	for {
+		match parentNode(c, cur) {
+		case option.Some{up}:
+			let (q, ux) = nodeOf(c, up)
+			let k = syntax.KindOf(q.Tree, ux)
+			if isFrameKind(k) || (k == syntax.KBlockStmt && trailingFrame(c, up, ux)) {
+				n = n + 1
+			}
+			cur = up
+		case option.None:
+			return n
+		}
+	}
+}
+
+// trailingFrame is whether the block b (at the node n) is the block a call
+// other than a with takes.
+func trailingFrame(c overlapCtx, n dense.ID[store.PNode], b dense.ID[syntax.Node]) bool {
+	match parentNode(c, n) {
+	case option.Some{up}:
+		let (q, ux) = nodeOf(c, up)
+		match syntax.ViewOf(q.Tree, ux) {
+		case syntax.CallExpr as call:
+			optIs(call.Trailing, b) && !isWithCall(q, call)
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func isWithCall(p syntax.Parsed, call syntax.CallExpr) bool {
+	let fun = syntax.Unparen(p, call.Fun)
+	syntax.KindOf(p.Tree, fun) == syntax.KIdent && syntax.TokKind(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == syntax.With
+}
+
+// frameParam is whether the field n is a parameter of a function or a
+// function literal (not of a function type written as a type).
+func frameParam(c overlapCtx, n dense.ID[syntax.Node]) bool {
+	match upNode(c, n) {
+	case option.Some{l}:
+		match upNode(c, l) {
+		case option.Some{ft}:
+			match syntax.ViewOf(c.p.Tree, ft) {
+			case syntax.FuncType as t:
+				if t.Params != l {
+					return false
+				}
+				match upNode(c, ft) {
+				case option.Some{fr}:
+					let k = syntax.KindOf(c.p.Tree, fr)
+					k == syntax.KFuncDecl || k == syntax.KFuncLit
+				case option.None:
+					false
+				}
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// nonEscType is whether the field's type is a function type written
+// without own and not an entry: a non-escaping function.
+func nonEscType(p syntax.Parsed, fd syntax.Field) bool {
+	if fd.Own >= 0 {
+		return false
+	}
+	match dense.Unpack(fd.Type) {
+	case option.Some{t}:
+		match syntax.ViewOf(p.Tree, syntax.Unparen(p, t)) {
+		case syntax.FuncType as ft:
+			ft.Entry < 0
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// paramDecl is the parameter field the declaration d is a name of.
+func paramDecl(c overlapCtx, d dense.ID[store.PNode]) option.Option[dense.ID[store.PNode]] {
+	match parentNode(c, d) {
+	case option.Some{fl}:
+		let (q, fx) = nodeOf(c, fl)
+		if syntax.KindOf(q.Tree, fx) != syntax.KField {
+			return option.None
+		}
+		match parentNode(c, fl) {
+		case option.Some{l}:
+			match parentNode(c, l) {
+			case option.Some{ft}:
+				let (r, tx) = nodeOf(c, ft)
+				if syntax.KindOf(r.Tree, tx) == syntax.KFuncType { option.Some{fl} } else { option.None }
+			case option.None:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+func isParam(c overlapCtx, d dense.ID[store.PNode]) bool { isSome(paramDecl(c, d)) }
+
+// declIface is whether the declaration d is written with an operation
+// type of the package: a parameter's type or a let's.
+func declIface(c overlapCtx, d dense.ID[store.PNode]) bool {
+	match parentNode(c, d) {
+	case option.Some{up}:
+		let (q, ux) = nodeOf(c, up)
+		match syntax.ViewOf(q.Tree, ux) {
+		case syntax.Field as fd:
+			ifaceType(c, q, fd.Type)
+		case syntax.VarSpec as sp:
+			ifaceType(c, q, sp.Type)
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func ifaceType(c overlapCtx, q syntax.Parsed, t dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(t) {
+	case option.Some{tx}:
+		let ux = syntax.Unparen(q, tx)
+		if syntax.KindOf(q.Tree, ux) != syntax.KIdent {
+			return false
+		}
+		let name = textAt(q, ux)
+		for f in c.files {
+			let p = f.Parsed
+			if p.Failed {
+				continue
+			}
+			for d in syntax.TopDecls(p) {
+				match syntax.ViewOf(p.Tree, d) {
+				case syntax.TypeDecl as td:
+					if textAt(p, td.Name) == name {
+						match dense.Unpack(td.Spec) {
+						case option.Some{sp}:
+							return syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType
+						case option.None:
+							return false
+						}
+					}
+				case _:
+				}
+			}
+		}
+		false
+	case option.None:
+		false
+	}
+}
+
+// borrowish is whether the binding d holds a borrow or an operation
+// type: a parameter written mut or *T, a local a borrow flows into, or
+// one written with an operation type.
+func borrowish(lf lendFile, d dense.ID[store.PNode]) bool {
+	declBorrow(lf.x.c, d) || isSome(lf.aliases.Get(dense.Index(d))) || declIface(lf.x.c, d)
+}
+
+// pointerDecl is whether the binding d is a pointer: a parameter written
+// mut or *T, or a local a borrow flows into, not one of an operation type.
+func pointerDecl(lf lendFile, d dense.ID[store.PNode]) bool {
+	declBorrow(lf.x.c, d) || (isSome(lf.aliases.Get(dense.Index(d))) && !declIface(lf.x.c, d))
+}
+
+// tails is each value x may give: x, or for an if, a switch, a match, a
+// catch or a try, the values of its branches.
+func tails(p syntax.Parsed, x0 dense.ID[syntax.Node], out0 []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let x = syntax.Unparen(p, x0)
+	let mut out = out0
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.IfStmt as s:
+		out = blockTails(p, s.Body, out)
+		match dense.Unpack(s.Else) {
+		case option.Some{e}:
+			let k = syntax.KindOf(p.Tree, e)
+			if k == syntax.KBlockStmt {
+				out = blockTails(p, e, out)
+			} else if k == syntax.KIfStmt {
+				out = tails(p, e, out)
+			}
+		case option.None:
+		}
+	case syntax.SwitchStmt as s:
+		out = clauseTails(p, s.Clauses, out)
+	case syntax.TypeSwitchStmt as s:
+		out = clauseTails(p, s.Clauses, out)
+	case syntax.CatchExpr as ce:
+		out = tails(p, ce.X, out)
+		for j in 0..syntax.Len(ce.Arms) {
+			out = listTail(p, syntax.CatchArmOf(p.Tree, syntax.Item(p.Tree, ce.Arms, j)).Body, out)
+		}
+	case syntax.TryExpr as te:
+		out = tails(p, te.X, out)
+	case _:
+		out = out.Append(x)
+	}
+	out
+}
+
+func clauseTails(p syntax.Parsed, l syntax.List, out0 []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = out0
+	for j in 0..syntax.Len(l) {
+		let cl = syntax.Item(p.Tree, l, j)
+		if syntax.KindOf(p.Tree, cl) == syntax.KCaseClause {
+			out = listTail(p, syntax.CaseClauseOf(p.Tree, cl).Body, out)
+		}
+	}
+	out
+}
+
+func blockTails(p syntax.Parsed, b dense.ID[syntax.Node], out []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	if syntax.KindOf(p.Tree, b) != syntax.KBlockStmt {
+		return out
+	}
+	listTail(p, syntax.BlockStmtOf(p.Tree, b).List, out)
+}
+
+// listTail is the values of the last statement of l, the value it gives.
+func listTail(p syntax.Parsed, l syntax.List, out []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let n = syntax.Len(l)
+	if n == 0 {
+		return out
+	}
+	let st = syntax.Item(p.Tree, l, n-1)
+	match syntax.ViewOf(p.Tree, st) {
+	case syntax.ExprStmt as es:
+		tails(p, es.X, out)
+	case syntax.IfStmt | syntax.SwitchStmt | syntax.TypeSwitchStmt:
+		tails(p, st, out)
+	case _:
+		out
+	}
+}
+
+// borrowPlacesIn is the places the value v borrows: each &x and each
+// binding that holds a borrow it gives, through tuples and branches.
+func borrowPlacesIn(lf lendFile, v dense.ID[syntax.Node], out0 []lendPlace) []lendPlace {
+	let c = lf.x.c
+	let p = c.p
+	let mut out = out0
+	for x in tails(p, v, []dense.ID[syntax.Node]{}) {
+		match syntax.ViewOf(p.Tree, x) {
+		case syntax.UnaryExpr as un:
+			if syntax.TokText(p, un.Op) == "&" {
+				match resolvedPlace(c, un.X) {
+				case option.Some{pl}:
+					out = out.Append(pl)
+				case option.None:
+				}
+			}
+		case syntax.Name:
+			match varDecl(c, x) {
+			case option.Some{d}:
+				if borrowish(lf, d) {
+					out = out.Append(lendPlace{b: borrowPlace{root: rootKey(d), steps: []placeStep{}, at: x}, decl: d})
+				}
+			case option.None:
+			}
+		case syntax.TupleExpr as te:
+			for j in 0..syntax.Len(te.Elts) {
+				out = borrowPlacesIn(lf, syntax.Item(p.Tree, te.Elts, j), out)
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// funcValuesIn is the function literals the value v gives and the locals
+// it gives the value of.
+func funcValuesIn(c overlapCtx, v dense.ID[syntax.Node]) ([]dense.ID[syntax.Node], []dense.ID[store.PNode]) {
+	let mut lits = []dense.ID[syntax.Node]{}
+	let mut via = []dense.ID[store.PNode]{}
+	for x in tails(c.p, v, []dense.ID[syntax.Node]{}) {
+		let k = syntax.KindOf(c.p.Tree, x)
+		if k == syntax.KFuncLit {
+			lits = lits.Append(x)
+		} else if k == syntax.KIdent {
+			match localDecl(c, x) {
+			case option.Some{d}:
+				via = via.Append(d)
+			case option.None:
+			}
+		}
+	}
+	(lits, via)
+}
+
+func rootKey(d dense.ID[store.PNode]) string { "d\(dense.Index(d))" }
+
+// resolvedPlace is the place x names, rooted at a binding.
+func resolvedPlace(c overlapCtx, x dense.ID[syntax.Node]) option.Option[lendPlace] {
+	let bp = placeOf(c.p, x, []placeStep{})
+	if bp.root == "" {
+		return option.None
+	}
+	match varDecl(c, bp.at) {
+	case option.Some{d}:
+		option.Some{lendPlace{b: borrowPlace{root: rootKey(d), steps: bp.steps, at: x}, decl: d}}
+	case option.None:
+		option.None
+	}
+}
+
+// expand resolves local borrow aliases to the places under them, keeping
+// the written place's text.
+func expand(lf lendFile, pl lendPlace) []lendPlace {
+	if !isSome(lf.aliases.Get(dense.Index(pl.decl))) {
+		return []lendPlace{pl}
+	}
+	let out = expandFrom(lf, pl, []dense.ID[store.PNode]{pl.decl}, []lendPlace{})
+	if out.Len() == 0 { []lendPlace{pl} } else { out }
+}
+
+func expandFrom(lf lendFile, cur lendPlace, seen []dense.ID[store.PNode], out0 []lendPlace) []lendPlace {
+	let mut out = out0
+	let bases = placesOf(lf.aliases, dense.Index(cur.decl))
+	if bases.Len() == 0 {
+		return out.Append(cur)
+	}
+	for base in bases {
+		if hasPNode(seen, base.decl) {
+			continue
+		}
+		let next = lendPlace{b: borrowPlace{root: base.b.root, steps: base.b.steps.Concat(cur.b.steps), at: cur.b.at}, decl: base.decl}
+		if isSome(lf.aliases.Get(dense.Index(base.decl))) {
+			out = expandFrom(lf, next, seen.Append(base.decl), out)
+		} else {
+			out = out.Append(next)
+		}
+	}
+	out
+}
+
+// declSig is the written signature of the function f.
+func declSig(k expr.Pkg, f expr.Fn) wSig {
+	let dep = expr.DepOf(f)
+	let q = if dep < 0 { k.Parsed[f.File] } else { k.Deps[dep].K.Parsed[f.File] }
+	match syntax.ViewOf(q.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		wSig{p: q, ft: fd.Type, recv: fd.Recv, ok: syntax.KindOf(q.Tree, fd.Type) == syntax.KFuncType}
+	case _:
+		noSig(q)
+	}
+}
+
+// paramFields is a field per parameter of s, its receiver first.
+func paramFields(s wSig) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	if !s.ok {
+		return out
+	}
+	match dense.Unpack(s.recv) {
+	case option.Some{r}:
+		out = fieldsIn(s.p, r, out)
+	case option.None:
+	}
+	fieldsIn(s.p, syntax.FuncTypeOf(s.p.Tree, s.ft).Params, out)
+}
+
+func fieldsIn(p syntax.Parsed, l dense.ID[syntax.Node], out0 []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = out0
+	if syntax.KindOf(p.Tree, l) != syntax.KFieldList {
+		return out
+	}
+	let fl = syntax.FieldListOf(p.Tree, l).List
+	for i in 0..syntax.Len(fl) {
+		let f = syntax.Item(p.Tree, fl, i)
+		let names = syntax.Len(syntax.FieldOf(p.Tree, f).Names)
+		let n = if names == 0 { 1 } else { names }
+		for _ in 0..n {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+// paramSig is the function type of s's parameter i, as written.
+func paramSig(s wSig, i int) wSig {
+	let fs = paramFields(s)
+	if i < 0 || i >= fs.Len() {
+		return noSig(s.p)
+	}
+	fieldSig(s.p, syntax.FieldOf(s.p.Tree, fs[i]))
+}
+
+func fieldSig(p syntax.Parsed, fd syntax.Field) wSig {
+	match dense.Unpack(fd.Type) {
+	case option.Some{t}:
+		let ut = syntax.Unparen(p, t)
+		if syntax.KindOf(p.Tree, ut) == syntax.KFuncType { sigAt(p, ut) } else { noSig(p) }
+	case option.None:
+		noSig(p)
+	}
+}
+
+// fieldBorrows is whether the parameter field takes a borrow: written
+// mut, or of a type that holds one.
+func fieldBorrows(p syntax.Parsed, f dense.ID[syntax.Node]) bool {
+	let fd = syntax.FieldOf(p.Tree, f)
+	if fd.Mut >= 0 {
+		return true
+	}
+	match dense.Unpack(fd.Type) {
+	case option.Some{t}:
+		holdsBorrow(p, t)
+	case option.None:
+		false
+	}
+}
+
+// holdsBorrow is whether the type t, as written, may receive a borrow: a
+// pointer, a tuple holding one, or a function type with a parameter that
+// may.
+func holdsBorrow(p syntax.Parsed, t dense.ID[syntax.Node]) bool {
+	let ut = syntax.Unparen(p, t)
+	match syntax.ViewOf(p.Tree, ut) {
+	case syntax.StarExpr:
+		true
+	case syntax.TupleExpr as te:
+		for j in 0..syntax.Len(te.Elts) {
+			if holdsBorrow(p, syntax.Item(p.Tree, te.Elts, j)) {
+				return true
+			}
+		}
+		false
+	case syntax.FuncType:
+		for f in paramFields(sigAt(p, ut)) {
+			if fieldBorrows(p, f) {
+				return true
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// receives is whether a callback of signature cb may receive a borrow
+// from a call of callee: through a parameter, or through a capability cb
+// needs and callee does not, which callee provides.
+func receives(cb wSig, callee wSig) bool {
+	if !cb.ok {
+		return false
+	}
+	for f in paramFields(cb) {
+		if fieldBorrows(cb.p, f) {
+			return true
+		}
+	}
+	let mine = needsOf(cb)
+	if mine.Len() == 0 {
+		return false
+	}
+	let theirs = needsOf(callee)
+	for n in mine {
+		if !hasText(theirs, n) {
+			return true
+		}
+	}
+	false
+}
+
+func hasText(xs []string, s string) bool {
+	for x in xs {
+		if x == s {
+			return true
+		}
+	}
+	false
+}
+
+// needsOf is the capabilities s's needs row names, as written.
+func needsOf(s wSig) []string {
+	let mut out = []string{}
+	if !s.ok {
+		return out
+	}
+	match dense.Unpack(syntax.FuncTypeOf(s.p.Tree, s.ft).Needs) {
+	case option.Some{nc}:
+		if syntax.KindOf(s.p.Tree, nc) == syntax.KNeedsClause {
+			let l = syntax.NeedsClauseOf(s.p.Tree, nc).Names
+			for j in 0..syntax.Len(l) {
+				out = out.Append(srcText(s.p, syntax.Item(s.p.Tree, l, j)))
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// valueSig is the written signature of the function value x: a literal's,
+// or a local's written function type or the literal a let binds it to.
+func valueSig(c overlapCtx, x0 dense.ID[syntax.Node]) wSig {
+	let p = c.p
+	let x = syntax.Unparen(p, x0)
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.FuncLit as fl:
+		sigAt(p, fl.Type)
+	case syntax.Name:
+		match varDecl(c, x) {
+		case option.Some{d}:
+			match parentNode(c, d) {
+			case option.Some{up}:
+				let (q, ux) = nodeOf(c, up)
+				match syntax.ViewOf(q.Tree, ux) {
+				case syntax.Field as fd:
+					fieldSig(q, fd)
+				case syntax.VarSpec as sp:
+					let ws = fieldTypeSig(q, sp.Type)
+					if ws.ok {
+						return ws
+					}
+					match dense.Unpack(sp.Value) {
+					case option.Some{v}:
+						let uv = syntax.Unparen(q, v)
+						if syntax.KindOf(q.Tree, uv) == syntax.KFuncLit { sigAt(q, syntax.FuncLitOf(q.Tree, uv).Type) } else { noSig(q) }
+					case option.None:
+						noSig(q)
+					}
+				case _:
+					noSig(q)
+				}
+			case option.None:
+				noSig(p)
+			}
+		case option.None:
+			noSig(p)
+		}
+	case _:
+		noSig(p)
+	}
+}
+
+func fieldTypeSig(p syntax.Parsed, t dense.Opt[syntax.Node]) wSig {
+	match dense.Unpack(t) {
+	case option.Some{tx}:
+		let ut = syntax.Unparen(p, tx)
+		if syntax.KindOf(p.Tree, ut) == syntax.KFuncType { sigAt(p, ut) } else { noSig(p) }
+	case option.None:
+		noSig(p)
+	}
+}
+
+// lendCall checks one call: the borrows it takes, then each callback it
+// passes a borrow to or calls with one.
+func lendCall(lf lendFile, st mut cbState, x dense.ID[syntax.Node]) {
+	let c = lf.x.c
+	let p = c.p
+	let call = syntax.CallExprOf(p.Tree, x)
+	let fun = syntax.Unparen(p, call.Fun)
+	let ct = lf.x.calls.Get(dense.Index(bind.PNodeOf(c.ps, c.f, x)))
+	let callee = match ct {
+	case option.Some{to}:
+		declSig(lf.x.k, to.Callee)
+	case option.None:
+		valueSig(c, fun)
+	}
+	let isSel = syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr
+	let off = match ct {
+	case option.Some{to}:
+		if to.Recv && isSel { 1 } else { 0 }
+	case option.None:
+		0
+	}
+	let mut borrows = []lendPlace{}
+	if off == 1 {
+		let fs = paramFields(callee)
+		if fs.Len() > 0 && fieldBorrows(callee.p, fs[0]) {
+			borrows = addExpanded(lf, borrows, syntax.SelectorExprOf(p.Tree, fun).X)
+		}
+	} else if !isSome(ct) && isSel {
+		match resolvedPlace(c, syntax.SelectorExprOf(p.Tree, fun).X) {
+		case option.Some{pl}:
+			if isSome(lf.aliases.Get(dense.Index(pl.decl))) {
+				borrows = borrows.Concat(expand(lf, pl))
+			}
+		case option.None:
+		}
+	}
+	for i in 0..syntax.Len(call.Args) {
+		borrows = argBorrows(lf, borrows, syntax.Item(p.Tree, call.Args, i))
+	}
+	if borrows.Len() == 0 {
+		return
+	}
+	let site = lendSite{call: x, borrows: borrows}
+	if !isSome(ct) {
+		st.visited = []dense.ID[syntax.Node]{}
+		st.reported = []string{}
+		cbExpr(lf, st, site, call.Fun, dense.OptOf(call.Fun), dense.NoID[syntax.Node]())
+	}
+	for i in 0..syntax.Len(call.Args) {
+		let a = syntax.Item(p.Tree, call.Args, i)
+		let ps = paramSig(callee, i+off)
+		let takes = if ps.ok { receives(ps, callee) } else { receives(valueSig(c, a), callee) }
+		if takes {
+			st.visited = []dense.ID[syntax.Node]{}
+			st.reported = []string{}
+			cbExpr(lf, st, site, a, dense.OptOf(a), dense.NoID[syntax.Node]())
+		} else {
+			let k = syntax.KindOf(p.Tree, syntax.Unparen(p, a))
+			if k == syntax.KCompositeLit || k == syntax.KTupleExpr {
+				nestedCallbacks(lf, st, site, a, callee)
+			}
+		}
+	}
+	match dense.Unpack(call.Trailing) {
+	case option.Some{tb}:
+		if !isWithCall(p, call) && receives(paramSig(callee, syntax.Len(call.Args)+off), callee) {
+			st.visited = []dense.ID[syntax.Node]{}
+			st.reported = []string{}
+			if syntax.KindOf(p.Tree, tb) == syntax.KBlockStmt {
+				cbWalk(lf, st, site, tb, dense.NoID[syntax.Node](), dense.NoID[syntax.Node]())
+			} else {
+				cbExpr(lf, st, site, tb, dense.NoID[syntax.Node](), dense.NoID[syntax.Node]())
+			}
+		}
+	case option.None:
+	}
+}
+
+func addExpanded(lf lendFile, out []lendPlace, x dense.ID[syntax.Node]) []lendPlace {
+	match resolvedPlace(lf.x.c, x) {
+	case option.Some{pl}:
+		out.Concat(expand(lf, pl))
+	case option.None:
+		out
+	}
+}
+
+// argBorrows adds the borrows the argument a passes: &x (the local
+// pointer itself when x is one, not what it points at), a binding that is
+// a pointer, and each of a tuple's.
+func argBorrows(lf lendFile, out []lendPlace, a dense.ID[syntax.Node]) []lendPlace {
+	let c = lf.x.c
+	let p = c.p
+	let ua = syntax.Unparen(p, a)
+	match syntax.ViewOf(p.Tree, ua) {
+	case syntax.UnaryExpr as un:
+		if syntax.TokText(p, un.Op) != "&" {
+			return out
+		}
+		match resolvedPlace(c, un.X) {
+		case option.Some{pl}:
+			if pl.b.steps.Len() == 0 && pointerDecl(lf, pl.decl) && !isParam(c, pl.decl) { out.Append(pl) } else { out.Concat(expand(lf, pl)) }
+		case option.None:
+			out
+		}
+	case syntax.Name:
+		match varDecl(c, ua) {
+		case option.Some{d}:
+			if pointerDecl(lf, d) { addExpanded(lf, out, ua) } else { out }
+		case option.None:
+			out
+		}
+	case syntax.TupleExpr as te:
+		let mut acc = out
+		for j in 0..syntax.Len(te.Elts) {
+			acc = argBorrows(lf, acc, syntax.Item(p.Tree, te.Elts, j))
+		}
+		acc
+	case _:
+		out
+	}
+}
+
+// nestedCallbacks checks the function literals a record or tuple
+// argument holds that receive a borrow.
+func nestedCallbacks(lf lendFile, st mut cbState, site lendSite, a dense.ID[syntax.Node], callee wSig) {
+	let p = lf.x.c.p
+	let ua = syntax.Unparen(p, a)
+	match syntax.ViewOf(p.Tree, ua) {
+	case syntax.CompositeLit as cl:
+		for j in 0..syntax.Len(cl.Elts) {
+			let el = syntax.Item(p.Tree, cl.Elts, j)
+			let v = if syntax.KindOf(p.Tree, el) == syntax.KKeyValueExpr { syntax.KeyValueExprOf(p.Tree, el).Value } else { el }
+			nestedCallbacks(lf, st, site, v, callee)
+		}
+	case syntax.TupleExpr as te:
+		for j in 0..syntax.Len(te.Elts) {
+			nestedCallbacks(lf, st, site, syntax.Item(p.Tree, te.Elts, j), callee)
+		}
+	case syntax.FuncLit as fl:
+		if receives(sigAt(p, fl.Type), callee) {
+			st.visited = []dense.ID[syntax.Node]{}
+			st.reported = []string{}
+			cbExpr(lf, st, site, ua, dense.OptOf(ua), dense.NoID[syntax.Node]())
+		}
+	case _:
+	}
+}
+
+// cbExpr checks the callback x: an inline literal reports at the access
+// in its body; a local it names reports at reportAt.
+func cbExpr(lf lendFile, st mut cbState, site lendSite, x dense.ID[syntax.Node], reportAt dense.Opt[syntax.Node], frame dense.Opt[syntax.Node]) {
+	let c = lf.x.c
+	let p = c.p
+	for leaf in tails(p, x, []dense.ID[syntax.Node]{}) {
+		match syntax.ViewOf(p.Tree, leaf) {
+		case syntax.FuncLit as fl:
+			if indexIn(st.visited, leaf) < 0 {
+				st.visited = st.visited.Append(leaf)
+				cbWalk(lf, st, site, fl.Body, dense.NoID[syntax.Node](), frame)
+			}
+		case syntax.Name:
+			match localDecl(c, leaf) {
+			case option.Some{d}:
+				for lit in litsOf(lf.lits, dense.Index(d)) {
+					if indexIn(st.visited, lit) < 0 {
+						st.visited = st.visited.Append(lit)
+						cbWalk(lf, st, site, syntax.FuncLitOf(p.Tree, lit).Body, reportAt, dense.OptOf(lit))
+					}
+				}
+				for gp in originsOf(lf.nonEsc, dense.Index(d)) {
+					closureParam(lf, st, site, gp, leaf, reportAt)
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+}
+
+// cbWalk walks a callback's body: each access to a place, each local
+// frame it names, each capability operation whose provider borrowed.
+func cbWalk(lf lendFile, st mut cbState, site lendSite, n dense.ID[syntax.Node], reportAt dense.Opt[syntax.Node], frame dense.Opt[syntax.Node]) {
+	let c = lf.x.c
+	let p = c.p
+	let k = syntax.KindOf(p.Tree, n)
+	if k == syntax.KFuncType || k == syntax.KStructType || k == syntax.KInterfaceType || k == syntax.KMapType || k == syntax.KArrayType || k == syntax.KErrorRow {
+		return
+	}
+	if accessCandidate(c, n) {
+		match resolvedPlace(c, n) {
+		case option.Some{pl}:
+			accessPlace(lf, st, site, pl, reportAt, frame)
+			placeIndices(lf, st, site, n, reportAt, frame)
+			return
+		case option.None:
+		}
+	}
+	if k == syntax.KCallExpr {
+		providerAccess(lf, st, site, n, reportAt, frame)
+	}
+	for ch in syntax.Children(p.Tree, n, []uint32{}) {
+		cbWalk(lf, st, site, syntax.NodeAt(p.Tree, int(ch)), reportAt, frame)
+	}
+}
+
+// accessCandidate is whether x may name a place: a name, a field (a
+// selector no call calls), an index or a dereference.
+func accessCandidate(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(c.p.Tree, x) {
+	case syntax.Name | syntax.StarExpr:
+		true
+	case syntax.IndexExpr as ix:
+		syntax.Len(ix.Indices) == 1
+	case syntax.SelectorExpr:
+		match upNode(c, x) {
+		case option.Some{up}:
+			match syntax.ViewOf(c.p.Tree, up) {
+			case syntax.CallExpr as call:
+				call.Fun != x
+			case _:
+				true
+			}
+		case option.None:
+			true
+		}
+	case _:
+		false
+	}
+}
+
+// placeIndices walks the indexes inside a place.
+func placeIndices(lf lendFile, st mut cbState, site lendSite, x0 dense.ID[syntax.Node], reportAt dense.Opt[syntax.Node], frame dense.Opt[syntax.Node]) {
+	let p = lf.x.c.p
+	let mut x = x0
+	for {
+		match syntax.ViewOf(p.Tree, x) {
+		case syntax.ParenExpr as pe:
+			x = pe.X
+		case syntax.StarExpr as se:
+			x = se.X
+		case syntax.SelectorExpr as s:
+			x = s.X
+		case syntax.IndexExpr as ix:
+			for j in 0..syntax.Len(ix.Indices) {
+				cbWalk(lf, st, site, syntax.Item(p.Tree, ix.Indices, j), reportAt, frame)
+			}
+			x = ix.X
+		case _:
+			return
+		}
+	}
+}
+
+// accessPlace checks one access against the call's borrows, then the
+// local frames and closure parameters its root may be.
+func accessPlace(lf lendFile, st mut cbState, site lendSite, pl lendPlace, reportAt dense.Opt[syntax.Node], frame dense.Opt[syntax.Node]) {
+	let c = lf.x.c
+	let p = c.p
+	for ep in expand(lf, pl) {
+		for bp in site.borrows {
+			if reportOverlap(lf, st, site, bp, ep, reportAt, frame) {
+				break
+			}
+		}
+	}
+	let d = dense.Index(pl.decl)
+	let at = orNode(reportAt, pl.b.at)
+	for lit in litsOf(lf.lits, d) {
+		if indexIn(st.visited, lit) < 0 {
+			st.visited = st.visited.Append(lit)
+			cbWalk(lf, st, site, syntax.FuncLitOf(p.Tree, lit).Body, dense.OptOf(at), dense.OptOf(lit))
+		}
+	}
+	for gp in originsOf(lf.nonEsc, d) {
+		closureParam(lf, st, site, gp, pl.b.at, reportAt)
+	}
+}
+
+func orNode(o dense.Opt[syntax.Node], x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match dense.Unpack(o) {
+	case option.Some{v}:
+		v
+	case option.None:
+		x
+	}
+}
+
+// providerAccess checks a capability operation called in a callback whose
+// provider, in the innermost with that binds it, borrowed the lender.
+func providerAccess(lf lendFile, st mut cbState, site lendSite, x dense.ID[syntax.Node], reportAt dense.Opt[syntax.Node], frame dense.Opt[syntax.Node]) {
+	let c = lf.x.c
+	let p = c.p
+	let fun = syntax.CallExprOf(p.Tree, x).Fun
+	let uf = syntax.Unparen(p, fun)
+	if syntax.KindOf(p.Tree, uf) != syntax.KSelectorExpr {
+		return
+	}
+	let capX = syntax.Unparen(p, syntax.SelectorExprOf(p.Tree, uf).X)
+	if syntax.KindOf(p.Tree, capX) != syntax.KIdent || isSome(varDecl(c, capX)) {
+		return
+	}
+	let name = textAt(p, capX)
+	let mut from = x
+	for _ in 0..2 {
+		let mut cur = from
+		for {
+			match upNode(c, cur) {
+			case option.Some{up}:
+				match syntax.ViewOf(p.Tree, up) {
+				case syntax.CallExpr as wc:
+					if isWithCall(p, wc) {
+						match withProvider(p, wc, name) {
+						case option.Some{v}:
+							for pl in borrowPlacesIn(lf, v, []lendPlace{}) {
+								for ep in expand(lf, pl) {
+									let acc = lendPlace{b: borrowPlace{root: ep.b.root, steps: ep.b.steps, at: fun}, decl: ep.decl}
+									for bp in site.borrows {
+										if reportOverlap(lf, st, site, bp, acc, reportAt, frame) {
+											return
+										}
+									}
+								}
+							}
+							return
+						case option.None:
+						}
+					}
+				case _:
+				}
+				cur = up
+			case option.None:
+				break
+			}
+		}
+		if !isSome(dense.Unpack(frame)) {
+			return
+		}
+		from = site.call
+	}
+}
+
+// withProvider is the value the with call wc's context literal provides
+// the capability name with.
+func withProvider(p syntax.Parsed, wc syntax.CallExpr, name string) option.Option[dense.ID[syntax.Node]] {
+	for i in 0..syntax.Len(wc.Args) {
+		let a = syntax.Unparen(p, syntax.Item(p.Tree, wc.Args, i))
+		if syntax.KindOf(p.Tree, a) != syntax.KContextLit {
+			continue
+		}
+		let body = syntax.ContextLitOf(p.Tree, a).Body
+		if syntax.KindOf(p.Tree, body) != syntax.KContextBody {
+			continue
+		}
+		let es = syntax.ContextBodyOf(p.Tree, body).Entries
+		for j in 0..syntax.Len(es) {
+			let e = syntax.Item(p.Tree, es, j)
+			if syntax.KindOf(p.Tree, e) != syntax.KContextEntry {
+				continue
+			}
+			let ce = syntax.ContextEntryOf(p.Tree, e)
+			let mut hit = srcText(p, ce.Key) == name
+			for m in 0..syntax.Len(ce.Keys) {
+				hit = hit || srcText(p, syntax.Item(p.Tree, ce.Keys, m)) == name
+			}
+			if hit {
+				return dense.Unpack(ce.Value)
+			}
+		}
+	}
+	option.None
+}
+
+// closureParam refuses a non-borrowing, non-escaping closure parameter gp
+// used in a borrowing callback when gp could have captured a lender's
+// root: the root's frame is outside gp's, or the root is a parameter of
+// gp's own frame.
+func closureParam(lf lendFile, st mut cbState, site lendSite, gp dense.ID[store.PNode], use dense.ID[syntax.Node], reportAt dense.Opt[syntax.Node]) {
+	let c = lf.x.c
+	match paramDecl(c, gp) {
+	case option.Some{fl}:
+		let (q, fx) = nodeOf(c, fl)
+		let gs = fieldSig(q, syntax.FieldOf(q.Tree, fx))
+		if receives(gs, enclosingSig(c, fl)) {
+			return
+		}
+	case option.None:
+		return
+	}
+	let gpFrame = depthOf(c, gp)
+	let at = orNode(reportAt, use)
+	for bp in site.borrows {
+		let rFrame = depthOf(c, bp.decl)
+		if rFrame < 0 {
+			continue
+		}
+		if rFrame < gpFrame || (rFrame == gpFrame && isParam(c, bp.decl)) {
+			let key = "\(lineOf(lf, at)):\(bp.b.root)"
+			if hasText(st.reported, key) {
+				continue
+			}
+			st.reported = st.reported.Append(key)
+			let lender = srcText(c.p, bp.b.at)
+			st.out = st.out.Append(lendDiag(c, at, "\(lender) is borrowed by this call, and \(srcText(c.p, use)) is a non-escaping closure that may also capture it; pass only a closure that cannot capture \(lender) (types.md, Borrows 2)"))
+			return
+		}
+	}
+}
+
+// enclosingSig is the function type whose parameter the field fl is.
+func enclosingSig(c overlapCtx, fl dense.ID[store.PNode]) wSig {
+	match parentNode(c, fl) {
+	case option.Some{l}:
+		match parentNode(c, l) {
+		case option.Some{ft}:
+			let (q, tx) = nodeOf(c, ft)
+			sigAt(q, tx)
+		case option.None:
+			noSig(c.p)
+		}
+	case option.None:
+		noSig(c.p)
+	}
+}
+
+func lineOf(lf lendFile, x dense.ID[syntax.Node]) int { syntax.PositionOf(lf.x.lines, syntax.NodePos(lf.x.c.p, x)).Line }
+
+func lendDiag(c overlapCtx, at dense.ID[syntax.Node], msg string) Diag {
+	let pos = syntax.NodePos(c.p, at)
+	Diag{File: c.f, Offset: pos, Length: syntax.NodeEnd(c.p, at) - pos, Code: CodeType, Message: msg}
+}
+
+// reportOverlap reports S108 when the borrowed place a and the callback's
+// access b may overlap, once per line and lender root, and says whether
+// they do.
+func reportOverlap(lf lendFile, st mut cbState, site lendSite, a lendPlace, b lendPlace, reportAt dense.Opt[syntax.Node], frame dense.Opt[syntax.Node]) bool {
+	let c = lf.x.c
+	let then = if isSome(dense.Unpack(frame)) { dense.OptOf(site.call) } else { dense.NoID[syntax.Node]() }
+	let (ok, mi, mj) = overlapOf(c, guardSite{from: b.b.at, stop: frame, then: then}, a.b, b.b)
+	if !ok {
+		return false
+	}
+	let at = orNode(reportAt, b.b.at)
+	let key = "\(lineOf(lf, at)):\(a.b.root)"
+	if hasText(st.reported, key) {
+		return true
+	}
+	st.reported = st.reported.Append(key)
+	let lender = srcText(c.p, a.b.at)
+	let access = srcText(c.p, b.b.at)
+	let msg = if mi == "" { "\(lender) is borrowed by this call, so the callback cannot also access \(access): two overlapping paths to one place break borrow exclusivity (types.md, Borrows 2)" } else { "\(lender) is borrowed by this call and the callback may access the same place through \(access), since \(mi) may equal \(mj); guard the call with if \(mi) != \(mj), with each index a constant or a let (types.md, Borrows 2)" }
+	st.out = st.out.Append(lendDiag(c, at, msg))
+	true
+}

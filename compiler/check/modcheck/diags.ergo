@@ -171,6 +171,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.Overlaps(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
+	for g in diag.Lenders(d.K, d.T) {
+		ds = ds.Append(g)
+	}
 	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
