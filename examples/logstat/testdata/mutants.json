@@ -1,5 +1,5 @@
 {
-  "about": "Access-log parsing, quoting, statistics, reporting and CLI invariants for examples/logstat across its 4 packages and 11 laws.",
+  "about": "Access-log parsing, quoting, statistics, reporting and CLI invariants for examples/logstat across its 4 packages and 15 laws.",
   "mutants": [
     {
       "name": "logstat-word-column-off-by-one",
@@ -297,6 +297,66 @@
       "rule": "inClassOrder retains all status classes including Informational, Redirection and Unknown.",
       "killers": [
         "examples/logstat/report:law:EveryRequestIsCounted"
+      ]
+    },
+    {
+      "name": "logstat-encode-non-html",
+      "origin": "wf10 U-H-EX-KILLERS-LOGSTAT",
+      "file": "examples/logstat/report/json.ergo",
+      "decl": "Encode",
+      "from": "let t = json.NewHTMLText()",
+      "to": "let t = json.NewText()",
+      "rule": "Encode escapes <, > and & as Go's encoding/json does by default, so a path holding <script> is safe inside HTML.",
+      "killers": [
+        "examples/logstat/report:law:EncodeEscapesHTML"
+      ]
+    },
+    {
+      "name": "logstat-digits-len-limit",
+      "origin": "wf10 U-H-EX-KILLERS-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "digits",
+      "from": "if f.text.Len() > 18 {",
+      "to": "if false && f.text.Len() > 18 {",
+      "rule": "A number of more than 18 digits is a BadNumber even when an int64 holds it, so Parse reads no size Valid would refuse.",
+      "killers": [
+        "examples/logstat/access:law:ParseRejectsOverlongFields"
+      ]
+    },
+    {
+      "name": "logstat-parse-extra-request-part",
+      "origin": "wf10 U-H-EX-KILLERS-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "Parse",
+      "from": "if parts.Len() != 3 ||",
+      "to": "if parts.Len() < 3 ||",
+      "rule": "A quoted request of more than three space-separated parts is a BadRequest.",
+      "killers": [
+        "examples/logstat/access:law:ParseRejectsOverlongFields"
+      ]
+    },
+    {
+      "name": "logstat-seconds-int-len-limit",
+      "origin": "wf10 U-H-EX-KILLERS-LOGSTAT",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "seconds",
+      "from": "if f.text.Len() > 9 {",
+      "to": "if false && f.text.Len() > 9 {",
+      "rule": "A time taken of whole seconds with more than nine digits is a BadNumber.",
+      "killers": [
+        "examples/logstat/access:law:ParseRejectsOverlongFields"
+      ]
+    },
+    {
+      "name": "logstat-valid-status-upper-bound",
+      "origin": "wf10 U-H-EX-KILLERS-LOGSTAT",
+      "file": "examples/logstat/access/format.ergo",
+      "decl": "Valid",
+      "from": " && r.Status <= 999",
+      "to": "",
+      "rule": "Valid refuses a status of four digits or more, since the log's status column has three digits.",
+      "killers": [
+        "examples/logstat/access:law:StatusHasThreeDigits"
       ]
     }
   ]
