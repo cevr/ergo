@@ -83,7 +83,7 @@ func wideHead(t mut item, major int, n uint64) {
 // bigEndian appends the low size bytes of n, the high byte first.
 func bigEndian(t mut item, n uint64, size int) {
 	for i in 0..size {
-		t.out = appendByte(t.out, byte(n>>uint64(8*(size-1-i))))
+		t.out = appendByte(t.out, byte(n>>(8*(size-1-i))&0xff))
 	}
 }
 
