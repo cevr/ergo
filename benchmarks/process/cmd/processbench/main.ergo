@@ -12,6 +12,7 @@
 import os
 import process
 import strconv
+import time
 
 func run(n int, l process.Limits) int fails os.Exit needs Scheduler {
 	let mut acc = 0
@@ -42,6 +43,6 @@ func main() fails os.Exit needs Console | Ambient {
 	case _:
 		return os.Exit{Code: 2, Message: "processbench: unknown kind \(args[1])"}
 	}
-	let acc = with context { Scheduler: NewLiveScheduler() } { try run(n, l) }
+	let acc = with context { Scheduler: time.NewLiveScheduler() } { try run(n, l) }
 	Console.Println(strconv.Itoa(acc))
 }

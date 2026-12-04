@@ -13,6 +13,7 @@ import actor
 import os
 import strconv
 import task
+import time
 
 func add(s int, e int) Decision[int, int] { Stay[int]{Next: s + e} }
 
@@ -66,7 +67,7 @@ func main() fails os.Exit needs Console | Ambient {
 	case "spawn":
 		Console.Println(strconv.Itoa(spawn(n)))
 	case "ask":
-		let acc = with context { Scheduler: NewLiveScheduler() } { try ask(n) }
+		let acc = with context { Scheduler: time.NewLiveScheduler() } { try ask(n) }
 		Console.Println(strconv.Itoa(acc))
 	case _:
 		return os.Exit{Code: 2, Message: "park: unknown kind \(args[1])"}

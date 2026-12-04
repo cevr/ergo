@@ -33,7 +33,7 @@ type crate { Count int, Extra json.Optional[int] }
 type parcel[T] { Count int, Extra T }
 
 func takeParcel[T wire](r Reader) parcel[T] fails wired[parcel[T]] needs wired[T] {
-	decode[parcel[T]](r)
+	codec.Decode[parcel[T]](r)
 }
 
 type reading { At time.Time, Data json.Raw }
@@ -47,7 +47,7 @@ func wireLeafSum(n int) int64 {
 		case _:
 			return -1
 		}
-		let v = decode[reading](r) catch {
+		let v = codec.Decode[reading](r) catch {
 		case _:
 			return -1
 		}
@@ -80,7 +80,7 @@ type Limit int where 0 <= it && it <= 99
 type Parsed { Mode Mode, Limit Limit }
 
 func takeDuo(r Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int], int)] {
-	decode[(json.Nullable[int], int)](r)
+	codec.Decode[(json.Nullable[int], int)](r)
 }
 
 func nullableSum(n int) int {
@@ -126,7 +126,7 @@ func Wire(m Mode) string {
 }
 
 func takeParsed(r Reader) Parsed fails wired[Parsed] {
-	decode[Parsed](r)
+	codec.Decode[Parsed](r)
 }
 
 func parsedSum(n int) int {
@@ -152,7 +152,7 @@ func parsedSum(n int) int {
 }
 
 func takeEntry(r Reader) Entry fails wired[Entry] {
-	decode[Entry](r)
+	codec.Decode[Entry](r)
 }
 
 func taggedSum(n int) int {
@@ -182,7 +182,7 @@ func taggedSum(n int) int {
 }
 
 func readRow[T wire](_ json.Codec[T], r json.Reader) (T, bool) fails wired[T] needs wired[T] {
-	let member = try decode[T](r)
+	let member = try codec.Decode[T](r)
 	(member, true)
 }
 
@@ -213,7 +213,7 @@ func rowSum(n int) int {
 }
 
 func takeCrate(r Reader) crate fails wired[crate] {
-	decode[crate](r)
+	codec.Decode[crate](r)
 }
 
 func omittableSum(n int, generic bool) int {
@@ -251,11 +251,11 @@ let one = "{\"label\":\"crate\",\"count\":12,\"tags\":[\"wood\",\"heavy\"],\"wei
 let four = "[" + one + "," + one + "," + one + "," + one + "]"
 
 func takeBox(r Reader) box fails wired[box] {
-	decode[box](r)
+	codec.Decode[box](r)
 }
 
 func takeList(r Reader) []box fails wired[[]box] {
-	decode[[]box](r)
+	codec.Decode[[]box](r)
 }
 
 // A Map of four keys (JSON-CURSOR-ALLOC): its decode keeps each key, so
@@ -263,7 +263,7 @@ func takeList(r Reader) []box fails wired[[]box] {
 let counts = "{\"crate\":12,\"barrel\":3,\"sack\":40,\"chest\":1}"
 
 func takeMap(r Reader) Map[string, int] fails wired[Map[string, int]] {
-	decode[Map[string, int]](r)
+	codec.Decode[Map[string, int]](r)
 }
 
 // mapSum is the sum of the values of N reads of counts from the reader
@@ -275,7 +275,7 @@ func mapSum(mode string, n int) int {
 	case _:
 		return -1
 	}
-	encode(first, e)
+	codec.Encode(first, e)
 	let events = codec.Recorded(e)
 	let mut sum = 0
 	for _ in 0..n {

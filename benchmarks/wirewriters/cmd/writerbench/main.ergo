@@ -13,6 +13,7 @@
 // its dispatch and the conversion of the sizer to a Writer at each write
 // (WRITER-IFACE-8X). One unit is one write.
 
+import codec
 import os
 import strconv
 
@@ -41,11 +42,11 @@ func Key(s sizer, k string)         {}
 func EndObject(s sizer)             {}
 
 func putBox(w Writer, b box) {
-	encode(b, w)
+	codec.Encode(b, w)
 }
 
 func putList(w Writer, bs []box) {
-	encode(bs, w)
+	codec.Encode(bs, w)
 }
 
 // bench writes n times and is n.

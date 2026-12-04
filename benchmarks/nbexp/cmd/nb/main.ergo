@@ -6,6 +6,7 @@
 //	nb bench KIND N
 
 import os
+import slices
 import strconv
 
 extern go append func pushGo[T](xs []T, x T) []T
@@ -21,7 +22,7 @@ func push[T](xs own []T, x own T) []T {
 		ys[n] = x
 		ys
 	} else {
-		let mut ys = MakeSlice[T](2*n + 8)[0 : n+1]
+		let mut ys = slices.WithCapacity[T](2*n + 8)[0 : n+1]
 		let _ = copyInto(&ys, xs)
 		ys[n] = x
 		ys
@@ -36,7 +37,7 @@ func pushInt(xs []int, x int) []int {
 		ys[n] = x
 		ys
 	} else {
-		let mut ys = MakeSlice[int](2*n + 8)[0 : n+1]
+		let mut ys = slices.WithCapacity[int](2*n + 8)[0 : n+1]
 		let _ = copyInto(&ys, xs)
 		ys[n] = x
 		ys
@@ -48,7 +49,7 @@ func pushInt(xs []int, x int) []int {
 // a value, not out: Ergo has no borrow of a sub-slice.)
 func repeat[T](xs []T, k int) []T {
 	let m = xs.Len()
-	let mut out = MakeSlice[T](m * k)[0 : m*k]
+	let mut out = slices.WithCapacity[T](m * k)[0 : m*k]
 	for i in 0..k {
 		for j in 0..m {
 			out[i*m+j] = xs[j]
@@ -59,7 +60,7 @@ func repeat[T](xs []T, k int) []T {
 
 // repeatAppend is Repeat in plain Ergo with the built-in Append only.
 func repeatAppend[T](xs []T, k int) []T {
-	let mut out = MakeSlice[T](xs.Len() * k)
+	let mut out = slices.WithCapacity[T](xs.Len() * k)
 	for _ in 0..k {
 		for x in xs {
 			out = out.Append(x)
@@ -69,7 +70,7 @@ func repeatAppend[T](xs []T, k int) []T {
 }
 
 func benchAppend(n int) int {
-	let mut xs = MakeSlice[int](0)
+	let mut xs = slices.WithCapacity[int](0)
 	for i in 0..n {
 		xs = xs.Append(i)
 	}
@@ -77,7 +78,7 @@ func benchAppend(n int) int {
 }
 
 func benchExtern(n int) int {
-	let mut xs = MakeSlice[int](0)
+	let mut xs = slices.WithCapacity[int](0)
 	for i in 0..n {
 		xs = pushGo(xs, i)
 	}
@@ -85,7 +86,7 @@ func benchExtern(n int) int {
 }
 
 func benchPlain(n int) int {
-	let mut xs = MakeSlice[int](0)
+	let mut xs = slices.WithCapacity[int](0)
 	for i in 0..n {
 		xs = push(xs, i)
 	}
@@ -93,7 +94,7 @@ func benchPlain(n int) int {
 }
 
 func benchPlainInt(n int) int {
-	let mut xs = MakeSlice[int](0)
+	let mut xs = slices.WithCapacity[int](0)
 	for i in 0..n {
 		xs = pushInt(xs, i)
 	}

@@ -48,7 +48,7 @@ func bench(kind string, n int) int needs Ambient {
 	}
 	if kind == "policy" {
 		let script = memory.Scripted{Replies: []memory.Reply{memory.Says{Deltas: []llm.Delta{llm.Text{Text: "ok"}}, Stop: llm.Ended, Usage: llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0}}}}
-		let retry = llm.Retry{Inner: llm.Fallback{Members: []llm.Model{script}}, Schedule: schedule.Recurs(3), Clock: time.NewHost(), Sleep: NewLiveScheduler()}
+		let retry = llm.Retry{Inner: llm.Fallback{Members: []llm.Model{script}}, Schedule: schedule.Recurs(3), Clock: time.NewHost(), Sleep: time.NewLiveScheduler()}
 		let m = llm.NewMetered(retry)
 		let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 		for _ in 0..n {
