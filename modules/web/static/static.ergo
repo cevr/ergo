@@ -188,7 +188,7 @@ func Parse(_ lawMap, u ui.URL) option.Option[lawRoute] {
 	}
 	if s.Len() == 2 && s[0] == "items" {
 		let n = strconv.Atoi(s[1]) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return option.None
 		}
 		if strconv.Itoa(n) == s[1] {
@@ -236,7 +236,7 @@ func loads(routes []lawRoute) []lawRoute {
 		match r {
 		case lawItem as i:
 			out = out.Append(lawItem{N: if i.N < 0 { -(i.N + 1) } else { i.N }})
-		case lawHome, lawFeed:
+		case lawHome | lawFeed:
 			out = out.Append(r)
 		}
 	}
@@ -267,7 +267,7 @@ law ListedRoutesLoad(routes []lawRoute) {
 			if i.N < 0 && gone == option.None {
 				gone = option.Some{i.N}
 			}
-		case lawHome, lawFeed:
+		case lawHome | lawFeed:
 		}
 	}
 	let built = Pages(lawSite(), routes) catch {
