@@ -15,9 +15,11 @@ import github.com/cevr/ergo/modules/work/work
 let onHost = context needs os.TestAmbient { work.Vcs: Checkout(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))) }
 
 // CheckoutScript makes the working folder a checkout of branch main with
-// one commit and an untracked file. It starts three processes, as each
-// case of each law under onHost runs it.
-let CheckoutScript = "git init -q -b main . && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one && printf 'new\\n' > new.txt"
+// one commit and an untracked file, and writes a local identity into the
+// new repository so the Vcs the laws test needs no identity from the
+// machine. It starts five processes, as each case of each law under
+// onHost runs it.
+let CheckoutScript = "git init -q -b main . && git config --local user.name t && git config --local user.email t@example.com && git commit -q --allow-empty -m one && printf 'new\\n' > new.txt"
 
 // Checkout is the git Vcs over run, after it made run's folder a
 // checkout (CheckoutScript). A failure leaves the folder as it is, and
