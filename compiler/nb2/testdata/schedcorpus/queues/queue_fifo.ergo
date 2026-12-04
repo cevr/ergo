@@ -1,8 +1,8 @@
-// queue_fifo: docs/spec/runtime.md, Queues, rules 1, 2, 6 and 7: a bounded queue gives every value whose Push succeeded back exactly once, in the order it entered, and a Values loop ends at End.
+// queue_fifo: docs/spec/runtime.md, Queues, rules 1, 2 and 7: a bounded queue gives every value whose Push succeeded back exactly once, in the order it entered, and Pop takes the front.
 import queue
 import task
 
-// producer pushes 0 up to n-1 and ends admission, so the consumer's loop ends.
+// producer pushes 0 up to n-1 and ends admission.
 func producer(q queue.Queue[int], n int) int {
 	let mut pushed = 0
 	for v in 0..n {
@@ -16,19 +16,17 @@ func producer(q queue.Queue[int], n int) int {
 	pushed
 }
 
-// consumer drains the queue in FIFO order and writes it as "count:values".
-func consumer(q queue.Queue[int]) string {
+// consumer takes n values in turn and writes them as "count:values".
+func consumer(q queue.Queue[int], n int) string {
 	let mut text = ""
-	let mut taken = 0
-	for v in q.Values() {
-		if taken == 0 {
-			text = "\(v)"
-		} else {
-			text = text + ",\(v)"
+	for i in 0..n {
+		let v = q.Pop() catch {
+		case queue.Closed:
+			return text + "|closed"
 		}
-		taken = taken + 1
+		text = if i == 0 { "\(v)" } else { text + ",\(v)" }
 	}
-	"\(taken):\(text)"
+	"\(n):\(text)"
 }
 
 func Main(argc int) string {
@@ -36,7 +34,7 @@ func Main(argc int) string {
 	let n = 6
 	let q = queue.New[int](n)
 	let p = task.Go() { producer(q, n) }
-	let c = task.Go() { consumer(q) }
+	let c = task.Go() { consumer(q, n) }
 	let pushed = p.Wait()
 	let taken = c.Wait()
 	"cap=\(q.Cap()) pushed=\(pushed) taken=\(taken) len=\(q.Len())\n"

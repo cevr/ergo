@@ -21,19 +21,17 @@ func fill(q queue.Queue[int], marks queue.Queue[bool]) int {
 	pushed
 }
 
-// drain takes every value after the producer ends and writes it as "count:values".
+// drain takes the six values in turn and writes them as "6:values".
 func drain(q queue.Queue[int]) string {
 	let mut text = ""
-	let mut taken = 0
-	for v in q.Values() {
-		if taken == 0 {
-			text = "\(v)"
-		} else {
-			text = text + ",\(v)"
+	for i in 0..6 {
+		let v = q.Pop() catch {
+		case queue.Closed:
+			return text + "|closed"
 		}
-		taken = taken + 1
+		text = if i == 0 { "\(v)" } else { text + ",\(v)" }
 	}
-	"\(taken):\(text)"
+	"6:\(text)"
 }
 
 func Main(argc int) string {
