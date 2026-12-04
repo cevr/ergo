@@ -186,13 +186,9 @@ func GetObject(a Api, r GetObjectRequest, put func(part string) fails http.SinkF
 	h = aws.PutText(h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	h = aws.PutBy(h, "x-amz-checksum-mode", r.ChecksumMode, checksumModeWire)
 	let req = http.Request{Method: "GET", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + aws.Label(r.Bucket, false) + "/" + aws.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
-	let resp = a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch {
+	let resp = try a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch {
 	case http.StatusRefused as s:
 		return try getObjectFailed(s.Status, s.Prefix)
-	case http.RequestFailed as e:
-		return e
-	case http.SinkFailed as e:
-		return e
 	}
 	try getObjectOutput(resp.Header)
 }
