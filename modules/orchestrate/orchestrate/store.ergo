@@ -117,7 +117,7 @@ type Store {
 			let _ = Execute(env) catch {
 			case StoreFailed:
 				return true
-			case _:
+			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 				return false
 			}
 			let revs = match model.Get(key) {
@@ -157,7 +157,7 @@ type Store {
 			let _ = Execute(env) catch {
 			case StoreFailed:
 				return true
-			case _:
+			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 				ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 			}
 		}
@@ -179,7 +179,7 @@ type Store {
 		let first = Execute(env) catch {
 		case StoreFailed:
 			return true
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 			return false
 		}
 		let snap1 = Snapshot() catch { case StoreFailed: return true }
@@ -187,7 +187,7 @@ type Store {
 		let second = Execute(env) catch {
 		case StoreFailed:
 			return true
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 			return false
 		}
 		let snap2 = Snapshot() catch { case StoreFailed: return true }
@@ -204,7 +204,7 @@ type Store {
 			ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 		case StoreFailed:
 			return true
-		case _:
+		case NotFound, AlreadyExists, InvalidTransition, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 			return false
 		}
 		let snap3 = Snapshot() catch { case StoreFailed: return true }
@@ -227,7 +227,7 @@ type Store {
 			ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 		case StoreFailed:
 			return true
-		case _:
+		case AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 			return false
 		}
 		let afterSnap = Snapshot() catch { case StoreFailed: return true }
@@ -258,7 +258,7 @@ type Store {
 			let _ = Execute(env) catch {
 			case StoreFailed:
 				return true
-			case _:
+			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease:
 				return false
 			}
 		}

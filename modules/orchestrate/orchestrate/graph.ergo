@@ -168,7 +168,7 @@ func signalKind(on EdgeOn) bool {
 
 func positiveRef(field string, ref string) string fails InvalidInput {
 	let n = strconv.Atoi(ref) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return InvalidInput{Field: field, Why: "must be a positive number"}
 	}
 	if n < 1 {
@@ -201,14 +201,14 @@ func targetReached(state State, k EdgeKey, on EdgeOn, at string) option.Option[s
 			option.None
 		}
 	case OnLand:
-		let n = strconv.Atoi(k.Ref) catch { case _: return option.None }
+		let n = strconv.Atoi(k.Ref) catch { case strconv.Malformed, strconv.OutOfRange: return option.None }
 		if state.Landings.Get(LandingKey{Repo: k.Repo, Run: k.Run, LandingNumber: n}) != option.None {
 			option.Some{"landing"}
 		} else {
 			option.None
 		}
 	case OnOwner:
-		let n = strconv.Atoi(k.Ref) catch { case _: return option.None }
+		let n = strconv.Atoi(k.Ref) catch { case strconv.Malformed, strconv.OutOfRange: return option.None }
 		match state.Questions.Get(n) {
 		case option.Some[Question] as q:
 			if q.Value.Status != QuestionOpen {
@@ -218,8 +218,8 @@ func targetReached(state State, k EdgeKey, on EdgeOn, at string) option.Option[s
 		}
 		if signal { option.Some{"signal"} } else { option.None }
 	case OnTime:
-		let due = time.Parse(time.RFC3339, k.Ref) catch { case _: return option.None }
-		let now = time.Parse(time.RFC3339, at) catch { case _: return option.None }
+		let due = time.Parse(time.RFC3339, k.Ref) catch { case time.ParseError: return option.None }
+		let now = time.Parse(time.RFC3339, at) catch { case time.ParseError: return option.None }
 		if time.UnixSeconds(now) >= time.UnixSeconds(due) { option.Some{"clock"} } else { option.None }
 	case OnCommitment:
 		match state.Commitments.Get(k.Ref) {
@@ -259,7 +259,7 @@ func EdgeKeyOf(c AddEdge) EdgeKey fails InvalidInput {
 		try positiveRef("ref", c.Ref)
 	case OnTime:
 		let _ = time.Parse(time.RFC3339, c.Ref) catch {
-		case _:
+		case time.ParseError:
 			return InvalidInput{Field: "ref", Why: "a time edge's ref is an RFC 3339 time"}
 		}
 		c.Ref
@@ -313,7 +313,7 @@ func decideAddEdge(state State, c AddEdge, at string) []Event fails InvalidInput
 func SignalKeyOf(c MeetEdge) SignalKey {
 	let mut ref = c.Ref
 	if c.On == "owner" {
-		let n = strconv.Atoi(c.Ref) catch { case _: -1 }
+		let n = strconv.Atoi(c.Ref) catch { case strconv.Malformed, strconv.OutOfRange: -1 }
 		if n >= 0 {
 			ref = strconv.Itoa(n)
 		}
@@ -335,7 +335,7 @@ func scopeEdge(state State, out State, c AddEdge) State {
 		s = State{..s, Signals: s.Signals.Put(sk, sig.Value)}
 	case option.None:
 	}
-	let n = strconv.Atoi(key.Ref) catch { case _: -1 }
+	let n = strconv.Atoi(key.Ref) catch { case strconv.Malformed, strconv.OutOfRange: -1 }
 	match key.On {
 	case "unit":
 		scopeUnit(state, s, UnitKey{Repo: key.Repo, Run: key.Run, ID: key.Ref}, option.None)
@@ -397,7 +397,7 @@ func dueEdges(state State, repo string, run string, now int64) []Edge {
 	let mut due = []Edge{}
 	for _, e in state.Edges {
 		if e.Key.Repo == repo && e.Key.Run == run && e.Key.On == "time" && e.MetAt == option.None {
-			let t = time.Parse(time.RFC3339, e.Key.Ref) catch { case _: continue }
+			let t = time.Parse(time.RFC3339, e.Key.Ref) catch { case time.ParseError: continue }
 			if time.UnixSeconds(t) <= now {
 				due = due.Append(e)
 			}
@@ -526,7 +526,7 @@ func edgeRun(targets []Command, adds []Command, order []int, tag string) option.
 		}
 	}
 	for _, e in s.Edges {
-		let on = parseEdgeOn(e.Key.On) catch { case _: return option.None }
+		let on = parseEdgeOn(e.Key.On) catch { case InvalidInput: return option.None }
 		if (e.MetAt != option.None) != (targetReached(s, e.Key, on, lawAt(0)) != option.None) {
 			return option.None
 		}

@@ -473,7 +473,7 @@ func leftoverWhy(owner option.Option[string], reviewBy option.Option[string], no
 	}
 	match reviewBy {
 	case option.Some[string] as r:
-		let at = time.Parse(time.RFC3339, r.Value) catch { case _: return "no review time" }
+		let at = time.Parse(time.RFC3339, r.Value) catch { case time.ParseError: return "no review time" }
 		if time.UnixSeconds(at) <= now { "past review" } else { "" }
 	case option.None:
 		"no review time"
@@ -636,11 +636,11 @@ law NothingIsLeftOverUnseen(steps []int) {
 	let mut opened = true
 	for i, code in steps {
 		let env = generatedEnvelope(i, code)
-		let out = Decide(state, env) catch { case _: []Event{} }
+		let out = Decide(state, env) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease: []Event{} }
 		opened = opened && opensReviewed(state, env, out)
 		state = ApplyAll(state, out)
 		evs = evs.Concat(out)
-		last = unixAt(env.At) catch { case _: return false }
+		last = unixAt(env.At) catch { case InvalidInput: return false }
 	}
 	let now = last + 1
 	let model = foldLeftoverModel(evs)
@@ -814,7 +814,7 @@ func modelLeftover(m leftoverModel, now int64) []string {
 }
 
 func modelPast(at string, now int64) bool {
-	let t = time.Parse(time.RFC3339, at) catch { case _: return true }
+	let t = time.Parse(time.RFC3339, at) catch { case time.ParseError: return true }
 	time.UnixSeconds(t) <= now
 }
 
@@ -1039,7 +1039,7 @@ func opensReviewed(before State, env Envelope, out []Event) bool {
 				}
 				match reviews.Get(t.Value) {
 				case option.Some[Review] as r:
-					if r.Value.Owner != want || modelPast(r.Value.ReviewBy, (unixAt(env.At) catch { case _: return false })) {
+					if r.Value.Owner != want || modelPast(r.Value.ReviewBy, (unixAt(env.At) catch { case InvalidInput: return false })) {
 						return false
 					}
 				case option.None:
