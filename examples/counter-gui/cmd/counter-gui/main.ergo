@@ -11,6 +11,7 @@
 //
 // It is the only place that chooses: the test host and its clock.
 
+import bits
 import actor
 import github.com/cevr/ergo/examples/countergui/counter
 import github.com/cevr/ergo/examples/countergui/script
@@ -49,7 +50,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout {
 			try flag.Exit(err, flag.UsageText(genSet))
 			return
 		}
-		io.Stdout.Print(script.Gen(uint64(seedFlag.Get(v)), stepsFlag.Get(v)))
+		io.Stdout.Print(script.Gen(bits.Unsigned64(int64(seedFlag.Get(v))), stepsFlag.Get(v)))
 		return
 	}
 	let v = flag.Parse(playSet, args) catch {
