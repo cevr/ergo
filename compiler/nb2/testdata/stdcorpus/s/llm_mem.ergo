@@ -1,0 +1,134 @@
+// llm_mem: std/llm/memory on the native route. A Sequence plays its
+// replies in the order it is asked: a whole turn, a turn cut short, a
+// failure after a delta, a failed ask, then none left. The observation is
+// every branch's text and failure, the asks each route counted, a stream's
+// deltas in order, and llm's pure fold, validity and safety.
+import llm
+import llm/memory
+import strings
+import sync
+
+func plain(text string) llm.Request {
+	llm.Request{System: "", Messages: []llm.Message{llm.User{text}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+}
+
+func script() memory.Sequence {
+	memory.NewSequence([]memory.Reply{
+		memory.Says{Deltas: []llm.Delta{llm.Text{"he"}, llm.Text{"llo"}}, Stop: llm.Ended, Usage: llm.Usage{Input: 3, Output: 2, CacheRead: 1, CacheWrite: 0}},
+		memory.Cuts{[]llm.Delta{llm.Text{"cu"}}},
+		memory.Breaks{Deltas: []llm.Delta{llm.Text{"br"}}, Failure: llm.Transport{"reset"}},
+		memory.Fails{Failure: llm.Overloaded},
+	})
+}
+
+func failText(f llm.Failure) string {
+	match f {
+	case llm.RateLimited:
+		"rate"
+	case llm.Overloaded:
+		"overloaded"
+	case llm.Unauthorized:
+		"unauthorized"
+	case llm.Refused as r:
+		"refused:" + r.Reason
+	case llm.Truncated as t:
+		"truncated:" + t.Text
+	case llm.Transport as t:
+		"transport:" + t.Reason
+	case llm.InvalidRequest as r:
+		"request:" + r.Reason
+	case llm.InvalidResponse as r:
+		"response:" + r.Reason
+	case llm.UnsupportedSchema as r:
+		"schema:" + r.Reason
+	}
+}
+
+func stopName(s llm.Stop) string {
+	match s {
+	case llm.Ended:
+		"ended"
+	case llm.ToolUse:
+		"tool"
+	case llm.Length:
+		"length"
+	case llm.Blocked:
+		"blocked"
+	}
+}
+
+func deltaName(d llm.Delta) string {
+	match d {
+	case llm.Text as t:
+		t.Text
+	case llm.Reasoning as r:
+		"r:" + r.Text
+	case llm.CallStart as c:
+		"cs:" + c.Name
+	case llm.CallArgs as a:
+		"ca:" + a.Text
+	case llm.CallEnd:
+		"ce"
+	}
+}
+
+func turnText(t llm.Turn) string { "\(t.Text)/\(stopName(t.Stop))/\(t.Usage.Input)" }
+
+func asked() string {
+	let s = script()
+	let a = s.Generate(plain("q")) catch {
+	case llm.Failure as f:
+		return "a:" + failText(f)
+	}
+	let b = s.Generate(plain("q")) catch {
+	case llm.Failure as f:
+		return turnText(a) + "|b:" + failText(f)
+	}
+	let c = s.Generate(plain("q")) catch {
+	case llm.Failure as f:
+		return turnText(a) + "|" + turnText(b) + "|c:" + failText(f)
+	}
+	let d = s.Generate(plain("q")) catch {
+	case llm.Failure as f:
+		return turnText(a) + "|" + turnText(b) + "|" + turnText(c) + "|d:" + failText(f)
+	}
+	let e = s.Generate(plain("q")) catch {
+	case llm.Failure as f:
+		return turnText(a) + "|" + turnText(b) + "|" + turnText(c) + "|" + turnText(d) + "|e:" + failText(f)
+	}
+	turnText(a) + "|" + turnText(b) + "|" + turnText(c) + "|" + turnText(d) + "|" + turnText(e) + "|asks=" + "\(memory.Asks(s))"
+}
+
+func streamed() string {
+	let s = script()
+	let parts = sync.NewRef([]string{})
+	let t = s.StreamEach(plain("q"), func(d llm.Delta) {
+		parts.Update(func(xs []string) []string { xs.Append(deltaName(d)) })
+	}) catch {
+	case llm.Failure as f:
+		return "stream:" + failText(f)
+	}
+	strings.Join(parts.Get(), "+") + "=" + t.Text + "/" + stopName(t.Stop) + "/asks=" + "\(memory.Asks(s))"
+}
+
+func folded() string {
+	let ds = []llm.Delta{llm.Text{"a"}, llm.CallStart{Index: 0, Id: "1", Name: "f"}, llm.CallArgs{Index: 0, Text: "{}"}, llm.CallEnd{0}, llm.Text{"b"}}
+	let d = llm.Fold(ds)
+	"\(d.Text)/\(d.Calls.Len())/\(d.Open.Len())"
+}
+
+func safety(s llm.Safety) string {
+	match s {
+	case llm.Safe:
+		"safe"
+	case llm.Unknown:
+		"unknown"
+	case llm.Unsafe:
+		"unsafe"
+	}
+}
+
+func Main(argc int) string {
+	let ok = llm.Valid([]llm.Message{llm.User{"q"}})
+	"\(asked())|\(streamed())|\(folded())|\(safety(llm.SafetyOf(llm.Overloaded)))|\(ok)|\(argc)"
+}

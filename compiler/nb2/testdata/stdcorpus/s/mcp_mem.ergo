@@ -1,0 +1,70 @@
+// mcp_mem: std/mcp/memory on the native route. Transport plays a client's
+// scripted input and keeps what the server sent; LiveTransport is two
+// bounded queues, one each way, whose ends drain in order. The observation
+// is every message each direction carried, in order, and the ends' None.
+import mcp/memory
+import option
+import strings
+
+func polled(o option.Option[string]) string {
+	match o {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"none"
+	}
+}
+
+func transport() string {
+	let t = memory.New([]string{"first", "second"})
+	let mut got = []string{}
+	for m in t.Messages() {
+		got = got.Append(m)
+	}
+	t.Send("s1")
+	t.Send("s2")
+	strings.Join(got, "+") + "/" + strings.Join(memory.Sent(t), "+")
+}
+
+func live() string {
+	let t = memory.NewLive(4)
+	let a = memory.SendClient(t, "a")
+	let b = memory.SendClient(t, "b")
+	let c = memory.SendClient(t, "c")
+	memory.CloseClient(t)
+	let mut seen = []string{}
+	for m in t.Messages() {
+		seen = seen.Append(m)
+	}
+	t.Send("r1")
+	t.Send("r2")
+	let first = memory.PollServer(t)
+	let second = memory.PollServer(t)
+	let empty = memory.PollServer(t)
+	memory.CloseServer(t)
+	let after = memory.NextServer(t)
+	t.Send("late")
+	"\(a)\(b)\(c):" + strings.Join(seen, "+") + "/" + polled(first) + "/" + polled(second) + "/" + polled(empty) + "/" + polled(after)
+}
+
+func server() string {
+	let t = memory.NewLive(2)
+	t.Send("x")
+	t.Send("y")
+	memory.CloseServer(t)
+	let mut got = []string{}
+	for m in t.ServerMessages() {
+		got = got.Append(m)
+	}
+	strings.Join(got, "+")
+}
+
+func closed() string {
+	let t = memory.NewLive(1)
+	memory.Close(t)
+	"c:" + polled(memory.NextServer(t)) + ":s:" + polled(memory.PollServer(t))
+}
+
+func Main(argc int) string {
+	"\(transport())|\(live())|\(server())|\(closed())|\(argc)"
+}
