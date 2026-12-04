@@ -81,7 +81,7 @@ type Script { Rounds [][]ScriptReply }
 
 func readScript(path string) Script fails UnitFailed needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return UnitFailed{Reason: "cannot read the script \(path)"}
 	}
 	json.Decode(json.Codec[Script]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
@@ -144,7 +144,7 @@ func liveFailure(c providers.DirectClient) string {
 			r.Reason
 		case llm.Unauthorized:
 			"the key was refused (unauthorized); log in again"
-		case llm.RateLimited, llm.Overloaded, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+		case llm.RateLimited | llm.Overloaded | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			"the provider failed"
 		}
 	case option.None:
@@ -233,7 +233,7 @@ func workspaceOf(steps []memory.UnitStep) string {
 		match s {
 		case memory.UnitWorkspaceMade as m:
 			return m.Path
-		case memory.UnitAsked, memory.UnitTurnDone, memory.UnitCheckExited, memory.UnitHandedBack:
+		case memory.UnitAsked | memory.UnitTurnDone | memory.UnitCheckExited | memory.UnitHandedBack:
 		}
 	}
 	""
@@ -293,11 +293,11 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 		}
 		let spill = CheckSpillPath(dir, b.Unit, check.Name, c.Round)
 		fs.Writes.MkdirAll(DirOf(spill)) catch {
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			return UnitFailed{Reason: "cannot make \(DirOf(spill))"}
 		}
 		fs.Writes.WriteFile(spill, out.Output) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return UnitFailed{Reason: "cannot keep the output of \(check.Name) in \(spill)"}
 		}
 		memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: out.Exit, SpillPath: spill}
@@ -317,7 +317,7 @@ func RecordStep(store memory.Store, run string, index int, step memory.UnitStep,
 		return UnitFailed{Reason: "the ledger refused step \(index) of \(run): \(t.From)"}
 	case memory.StoreFailed as f:
 		return UnitFailed{Reason: f.Reason}
-	case memory.NotFound, memory.AlreadyExists, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return UnitFailed{Reason: "the ledger refused step \(index) of \(run)"}
 	}
 }
@@ -352,7 +352,7 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 		match try DriveBrief(store, ws, hands, b, run, briefPath, atMs, AskBound()) {
 		case RunHeld as h:
 			return AskedHeld{Run: run, Hold: h.Hold, Next: h.Next}
-		case RunEnded, RunStopped, RunWaiting:
+		case RunEnded | RunStopped | RunWaiting:
 		}
 	}
 	let steps = store.GetUnitSteps(run) catch {
@@ -362,7 +362,7 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 	match NextStep(b, steps) {
 	case Finished as f:
 		return AskedEnded{Run: run, Outcome: f.Outcome}
-	case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack, DoWait:
+	case DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack | DoWait:
 	}
 	hold.MayStart(store, hold.StartUnitStep) catch {
 	case hold.HeldDown as h:
@@ -391,7 +391,7 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 			return RunEnded{Run: run, Outcome: f.Outcome}
 		case DoWait as w:
 			return RunWaiting{Run: run, Why: w.Why}
-		case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack:
+		case DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack:
 		}
 		hold.MayStart(store, hold.StartUnitStep) catch {
 		case hold.HeldDown as h:
@@ -405,7 +405,7 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		let deliver = match next {
 		case DoTurn as t:
 			Pending(answers, steps, t.Role)
-		case DoAsk, DoMakeWorkspace, DoCheck, DoHandBack, Finished, DoWait:
+		case DoAsk | DoMakeWorkspace | DoCheck | DoHandBack | Finished | DoWait:
 			[]Answer{}
 		}
 		let step = try perform(b, run, briefPath, ws, hands, steps, next, deliver)
@@ -413,7 +413,7 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		match step {
 		case memory.UnitTurnDone:
 			try PostQuestions(store, run, steps.Append(step), atMs)
-		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
 		}
 		done = done + 1
 	}
@@ -505,7 +505,7 @@ func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], 
 			}
 			let text = with context { fs.Files: mem } {
 				fs.Files.ReadFile(dir + "/src/greet.txt") catch {
-				case fs.NotFound, fs.Denied, fs.Failed:
+				case fs.NotFound | fs.Denied | fs.Failed:
 					""
 				}
 			}
@@ -518,7 +518,7 @@ func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], 
 func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, bound int) lawRun fails UnitFailed {
 	let mem = fstest.NewMemory()
 	lawRepo(mem, fixRound, verdict, rounds, bound) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return UnitFailed{Reason: "the law's repository"}
 	}
 	let store = memory.NewMemStore()
@@ -542,7 +542,7 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 					return UnitFailed{Reason: f.Reason}
 				}
 				let _ = hold.Down(store, memory.OwnerRole(), "the law holds it", int64(5)) catch {
-				case memory.InvalidInput, memory.StoreFailed:
+				case memory.InvalidInput | memory.StoreFailed:
 					return UnitFailed{Reason: "hold"}
 				}
 				let held = try Drive(store, ws, hands, "/briefs/b.json", int64(1), 1000)
@@ -553,20 +553,20 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 				let wasHeld = match held {
 				case RunHeld:
 					true
-				case RunEnded, RunStopped, RunWaiting:
+				case RunEnded | RunStopped | RunWaiting:
 					false
 				}
 				let ended = match state {
 				case RunEnded:
 					true
-				case RunHeld, RunStopped, RunWaiting:
+				case RunHeld | RunStopped | RunWaiting:
 					false
 				}
 				if !(wasHeld || ended) || before != after {
 					return UnitFailed{Reason: "the hold did not stop the run"}
 				}
 				let _ = hold.Release(store, memory.OwnerRole(), int64(6)) catch {
-				case memory.InvalidInput, memory.StoreFailed:
+				case memory.InvalidInput | memory.StoreFailed:
 					return UnitFailed{Reason: "release"}
 				}
 			}
@@ -585,7 +585,7 @@ law AnAskRunsNoTurn(seed int) {
 	let k = posMod(seed, 14)
 	let mem = fstest.NewMemory()
 	lawRepo(mem, 2, 1, 3, 0) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let store = memory.NewMemStore()
@@ -624,13 +624,13 @@ law AnAskRunsNoTurn(seed int) {
 		let ended = match driven {
 		case RunEnded:
 			true
-		case RunHeld, RunStopped, RunWaiting:
+		case RunHeld | RunStopped | RunWaiting:
 			false
 		}
 		let saysEnded = match asked {
 		case AskedEnded:
 			true
-		case AskedWorking, AskedHeld:
+		case AskedWorking | AskedHeld:
 			false
 		}
 		turns.Get() == t && checks.Get() == c && after.Len() == before.Len()+(if before.Len() == 0 { AskBound() } else { 0 }) && ended == saysEnded
@@ -658,7 +658,7 @@ law AResumedRunIsTheUninterruptedOne(seed int) {
 	let ended = match whole.state {
 	case RunEnded:
 		true
-	case RunHeld, RunStopped, RunWaiting:
+	case RunHeld | RunStopped | RunWaiting:
 		false
 	}
 	ended && resumed.state == whole.state && resumed.steps == whole.steps && resumed.copies == 1 && whole.copies == 1 && resumed.turns == whole.turns && resumed.checks == whole.checks
@@ -677,12 +677,12 @@ func goLawNets() LiveNets fails UnitFailed {
 		let body = match req.Body {
 		case http.Buffered as b:
 			b.Text
-		case http.BodyTooLarge, http.BodyReadFailed:
+		case http.BodyTooLarge | http.BodyReadFailed:
 			""
 		}
 		providers.GoResponse(req, if strings.Contains(body, "\"role\":\"tool\"") { answer } else { read })
 	}) catch {
-	case providers.DirectProviderError, http.InvalidClient:
+	case providers.DirectProviderError | http.InvalidClient:
 		return UnitFailed{Reason: "the fake's net"}
 	}
 	LiveNets{Nets: Map[string, LiveNet]{"opencode-go": LiveNet{Net: net, Auth: auth}}}
@@ -732,10 +732,10 @@ law ASpendBoundHoldsAcrossRestarts(seed int) {
 			stopped && s.Input == input && s.Output == input/10
 		case memory.UnitCheckFailed:
 			!stopped && SpentOf(whole.steps).Input == input
-		case memory.UnitReady, memory.UnitBlocked:
+		case memory.UnitReady | memory.UnitBlocked:
 			false
 		}
-	case RunHeld, RunStopped, RunWaiting:
+	case RunHeld | RunStopped | RunWaiting:
 		false
 	}
 	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns
@@ -744,7 +744,7 @@ law ASpendBoundHoldsAcrossRestarts(seed int) {
 // changeOf is what the workspace at dir changes: a lane's commits and edits against its origin's head (git diff, and the files git does not track yet), or a copy's files against its origin.
 func changeOf(ws Workspace, dir string) string fails UnitFailed needs fs.Files | exec.Runner {
 	let isGit = fs.Files.Stat(dir + "/.git") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		let text = ChangeText(ws.Origin(), dir) catch {
 		case WorkspaceFailed as f:
 			return UnitFailed{Reason: f.Reason}
@@ -753,15 +753,15 @@ func changeOf(ws Workspace, dir string) string fails UnitFailed needs fs.Files |
 	}
 	let _ = isGit
 	let at = exec.Runner.Run(exec.New("git", []string{"-C", ws.Origin(), "rev-parse", "HEAD"})) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
+	case exec.NotFound | exec.Denied | exec.Failed:
 		return UnitFailed{Reason: "git rev-parse cannot run in \(ws.Origin())"}
 	}
 	let diff = exec.Runner.Run(exec.New("git", []string{"-C", dir, "diff", strings.TrimSpace(at.Stdout)})) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
+	case exec.NotFound | exec.Denied | exec.Failed:
 		return UnitFailed{Reason: "git diff cannot run in \(dir)"}
 	}
 	let added = exec.Runner.Run(exec.New("git", []string{"-C", dir, "ls-files", "--others", "--exclude-standard"})) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
+	case exec.NotFound | exec.Denied | exec.Failed:
 		return UnitFailed{Reason: "git ls-files cannot run in \(dir)"}
 	}
 	let untracked = strings.TrimSpace(added.Stdout)
@@ -793,9 +793,9 @@ func StepLines(steps []memory.UnitStep) []string {
 					out = out.Append("\(StepLine(s)); the change is in \(where)")
 					continue
 				}
-			case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+			case memory.UnitBlocked | memory.UnitCheckFailed | memory.SpendBoundReached:
 			}
-		case memory.UnitAsked, memory.UnitTurnDone, memory.UnitCheckExited:
+		case memory.UnitAsked | memory.UnitTurnDone | memory.UnitCheckExited:
 		}
 		out = out.Append(StepLine(s))
 	}

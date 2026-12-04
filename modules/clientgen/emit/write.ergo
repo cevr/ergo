@@ -909,11 +909,11 @@ law BodyListsAreWritten(lists []int) {
 	}
 	let m = withOut(members, []smithy.Shape{listShape("t#Plain", []smithy.Trait{}), listShape("t#Named", []smithy.Trait{trait("smithy.api#xmlName", json.Str{Value: "Item"})})})
 	let plan = PlanOf(m, drawnProvider) catch {
-	case _:
+	case Refused:
 		return false
 	}
 	let files = Emit(m, drawnProvider) catch {
-	case _:
+	case Refused:
 		return false
 	}
 	let mut ok = plan.Ops[0].Out == want

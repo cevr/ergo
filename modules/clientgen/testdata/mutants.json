@@ -108,8 +108,8 @@
     {
       "name": "emit-union-in-body-written", "origin": "wf10 CLIENTGEN-XML-LIST",
       "file": "modules/clientgen/emit/plan.ergo",
-      "from": "\tcase smithy.IntEnum, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:\n\t\tRefused{",
-      "to": "\tcase smithy.Union:\n\t\tTString\n\tcase smithy.IntEnum, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:\n\t\tRefused{",
+      "from": "\tcase smithy.IntEnum | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:\n\t\tRefused{",
+      "to": "\tcase smithy.Union:\n\t\tTString\n\tcase smithy.IntEnum | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:\n\t\tRefused{",
       "rule": "A shape the emitter cannot write stays a typed refusal naming it: UnionInBodyIsRefused, and case s3-union of examples/clientgen.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
     }

@@ -564,42 +564,42 @@ func stepSubagentWorld(w SubagentWorld, a SubagentAct) machines.Decision[Subagen
 	match a {
 	case ActSubSpawnC1:
 		let next = SpawnChild(w.Tree, idRoot(), idC1(), RoleImplementor) catch {
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, Tree: next}}
 
 	case ActSubSpawnC2:
 		let next = SpawnChild(w.Tree, idRoot(), idC2(), RoleVerifier) catch {
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, Tree: next}}
 
 	case ActSubSpawnGrand:
 		let next = SpawnChild(w.Tree, idC1(), idGrand(), RoleWorker) catch {
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, Tree: next}}
 
 	case ActSubOpenHandleC1:
 		let next = OpenHandleOnNode(w.Tree, idC1(), handle.HandleID("h-c1")) catch {
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, Tree: next}}
 
 	case ActSubSettleHandleC1:
 		let next = SettleHandleOnNode(w.Tree, idC1(), handle.HandleID("h-c1")) catch {
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, Tree: next}}
 
 	case ActSubHandBackGrand:
 		let next = FinalizeHandBack(w.Tree, idGrand()) catch {
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, Tree: next}}
@@ -612,7 +612,7 @@ func stepSubagentWorld(w SubagentWorld, a SubagentAct) machines.Decision[Subagen
 				if !w.HandBackOpenBlocked {
 					return machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, HandBackOpenBlocked: true}}
 				}
-			case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, ActiveChildBlocksHandBack, InvalidSubagentState:
+			case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | ActiveChildBlocksHandBack | InvalidSubagentState:
 			}
 			return machines.Ignore
 		}
@@ -635,7 +635,7 @@ func stepSubagentWorld(w SubagentWorld, a SubagentAct) machines.Decision[Subagen
 		let next = ControlOpenHandle(w.Tree, idC2(), idC1(), handle.HandleID("h-cross")) catch {
 		case OutsideSubtreeScope:
 			return machines.Enter[SubagentWorld]{Next: SubagentWorld{..w, SiblingControlBlocked: true}}
-		case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OpenHandlesBlockHandBack, ActiveChildBlocksHandBack, InvalidSubagentState:
+		case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OpenHandlesBlockHandBack | ActiveChildBlocksHandBack | InvalidSubagentState:
 			return machines.Ignore
 		}
 		machines.Enter[SubagentWorld]{
@@ -715,7 +715,7 @@ test SubagentBlocksHandBackOnOpenHandlesAndEnforcesSubtreeAndParentID {
 	case OpenHandlesBlockHandBack:
 		childBlocked = true
 		t3
-	case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, ActiveChildBlocksHandBack, InvalidSubagentState:
+	case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | ActiveChildBlocksHandBack | InvalidSubagentState:
 		t3
 	}
 	assert childBlocked
@@ -726,7 +726,7 @@ test SubagentBlocksHandBackOnOpenHandlesAndEnforcesSubtreeAndParentID {
 	case ActiveChildBlocksHandBack:
 		descBlocked = true
 		t4
-	case ParentNodeNotFound, NodeNotFound, DuplicateSubagentID, MaxDepthExceeded, MaxFanOutExceeded, BudgetExhausted, OutsideSubtreeScope, OpenHandlesBlockHandBack, InvalidSubagentState:
+	case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | InvalidSubagentState:
 		t4
 	}
 	assert descBlocked

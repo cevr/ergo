@@ -71,7 +71,7 @@ func sample(s string, k int) string {
 		b.WriteByte(byte(reps))
 	}
 	for _ in 0..(k%40+40)%40 {
-		b.WriteByte(byte(k))
+		b.WriteByte(byte(k & 0xff))
 	}
 	if k%2 != 0 {
 		b.WriteString(filler(Window + (k%300+300)%300))

@@ -225,7 +225,7 @@ func drawn(w int, h int, k int, fill []byte) Image {
 	let n = Size(width, height, l, d)
 	let mut pix = MakeSlice[byte](n)
 	for i in 0..n {
-		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i) })
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i&0xff) })
 	}
 	Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
 }

@@ -564,7 +564,7 @@ func StepWellnessTick(m WellnessMonitor, store memory.Store, cap HostCapacity, n
 		if m.EffectiveStatus != WellnessHealthy && nextHealthy >= recThreshold {
 			nextStatus = WellnessHealthy
 		}
-	case WellnessDegraded, WellnessUnhealthy:
+	case WellnessDegraded | WellnessUnhealthy:
 		nextHealthy = 0
 		nextBad = nextBad + 1
 		if nextBad >= badThreshold || raw == WellnessUnhealthy {
@@ -688,7 +688,7 @@ law WellnessDetectsHealthyDegradedAndFailures() {
 			ParentNotified: false,
 		},
 	}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		return false
 	}
 	let _ = store.Execute(memory.Envelope{
@@ -708,7 +708,7 @@ law WellnessDetectsHealthyDegradedAndFailures() {
 			NodeID:       option.None,
 		},
 	}) catch {
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		return false
 	}
 	let policyDead = WellnessPolicy{
