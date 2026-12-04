@@ -1,0 +1,109 @@
+// Package shell is the todo shell's command layer (a port of
+// examples/todo-shell/shell): a line is a command, and a command steps the
+// list. The list's records, its failure and its slice cross the package
+// line here.
+import option
+import prog/list
+import strconv
+import strings
+
+type Command = Add{Text string} | Done{At int} | Drop{At int} | Show{} | Quit{} | Blank{}
+
+// Unknown is a first word that names no command.
+type Unknown { Word string }
+
+// BadNumber is the argument of done or drop that is not a number.
+type BadNumber { Text string }
+
+// Parse reads a line: a word and its argument, trimmed.
+func Parse(line string) Command fails Unknown | BadNumber {
+	let text = strings.TrimSpace(line)
+	let words = strings.Fields(text)
+	if words.Len() == 0 {
+		return Blank
+	}
+	let w = words[0]
+	match w {
+	case "add":
+		Add{strings.Join(words[1:], " ")}
+	case "done":
+		Done{try number(text, words)}
+	case "drop":
+		Drop{try number(text, words)}
+	case "show":
+		Show
+	case "quit":
+		Quit
+	case _:
+		Unknown{w}
+	}
+}
+
+func number(text string, words []string) int fails BadNumber {
+	if words.Len() != 2 {
+		return BadNumber{text}
+	}
+	strconv.Atoi(words[1]) catch {
+	case strconv.Malformed:
+		fail BadNumber{text}
+	case strconv.OutOfRange:
+		fail BadNumber{text}
+	}
+}
+
+// Shell is the list and what the shell has told.
+type Shell { List list.List, Out []string }
+
+func Start() Shell { Shell{List: list.Empty(), Out: []string{}} }
+
+// Step runs one line; the failures of the list are caught here and told.
+func Step(s Shell, line string) Shell {
+	let cmd = Parse(line) catch {
+	case Unknown as u:
+		return Note(s, "unknown "+u.Word)
+	case BadNumber as b:
+		return Note(s, "bad "+b.Text)
+	}
+	match cmd {
+	case Add as a:
+		Shell{..s, List: s.List.Add(a.Text)}
+	case Done as d:
+		let next = s.List.Complete(d.At) catch {
+		case list.NoSuchItem as e:
+			return Note(s, "no "+strconv.Itoa(e.At)+" of "+strconv.Itoa(e.Count))
+		}
+		Shell{..s, List: next}
+	case Drop as d:
+		let next = s.List.Drop(d.At) catch {
+		case list.NoSuchItem as e:
+			return Note(s, "no "+strconv.Itoa(e.At)+" of "+strconv.Itoa(e.Count))
+		}
+		Shell{..s, List: next}
+	case Show:
+		Note(s, strconv.Itoa(list.Open(s.List).Len())+" open")
+	case Quit | Blank:
+		s
+	}
+}
+
+// Note is s with text at the end of Out.
+func Note(s Shell, text string) Shell { Shell{..s, Out: s.Out.Append(text)} }
+
+// Touch adds one note, in the mut parameter the root's program lends.
+func Touch(s mut Shell) { s.Out = s.Out.Append("t") }
+
+// Render calls f, a closure from the root's program, on every open item,
+// and folds the shell into one number.
+func Render(s Shell, m int, f func(list.Item) int) int {
+	let mut n = 0
+	for it in list.Open(s.List) {
+		n = n + f(it)
+	}
+	match list.First(s.List) {
+	case option.Some as x:
+		n = n + x.Value.Text.Len()
+	case option.None:
+		n = n + 1
+	}
+	n*10 + list.Count(s.List) + s.Out.Len() + m
+}

@@ -1,0 +1,61 @@
+// Package field is one field of an on-screen keyboard (a port of
+// examples/keypad/keypad/field.ergo): its layout says what keys it takes.
+import option
+import strings
+import utf8
+
+// Layout is what a field takes: digits only, letters only, or any key.
+type Layout = Digits{} | Letters{} | AnyText{}
+
+// Spec is a field as a form declares it: Max 0 is no limit.
+type Spec { ID string, Layout Layout, Min int, Max int }
+
+// Field is a field of the board: its spec and the key caps typed in it.
+type Field { Spec Spec, Chars []string }
+
+// Text is the text of f.
+func Text(f Field) string { strings.Join(f.Chars, "") }
+
+// IsLetter reports whether c has an upper and a lower case.
+func IsLetter(c string) bool { strings.ToUpper(c) != strings.ToLower(c) }
+
+// Takes reports whether the layout l takes the key cap c.
+func Takes(l Layout, c string) bool {
+	if utf8.RuneCount(c) != 1 {
+		return false
+	}
+	match l {
+	case Digits:
+		strings.Contains("0123456789", c)
+	case Letters:
+		IsLetter(c)
+	case AnyText:
+		true
+	}
+}
+
+// CanType reports whether f takes one more key cap c.
+func CanType(f Field, c string) bool {
+	Takes(f.Spec.Layout, c) && (f.Spec.Max == 0 || f.Chars.Len() < f.Spec.Max)
+}
+
+// Name is the word of a layout.
+func Name(l Layout) string {
+	match l {
+	case Digits:
+		"digits"
+	case Letters:
+		"letters"
+	case AnyText:
+		"any"
+	}
+}
+
+// First is a generic helper: the first element of xs, if any. Package pad
+// instantiates it with string across the package line.
+func First[T](xs []T) option.Option[T] {
+	if xs.Len() == 0 {
+		return option.None
+	}
+	option.Some{xs[0]}
+}

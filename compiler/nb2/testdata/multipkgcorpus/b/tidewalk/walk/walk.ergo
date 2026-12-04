@@ -1,0 +1,167 @@
+// Package walk is the Tidewalk game (a port of
+// examples/tidewalk-replay/walk): the moves, the walk, the events a move
+// records and the state machine that plays them.
+import prog/level
+
+type Move = North{} | East{} | South{} | West{}
+
+type Walk { At level.Pos, Tide int, Turn int, Shells int, Taken []level.Pos }
+
+type Game = Playing{W Walk} | Won{W Walk} | Drowned{W Walk}
+
+type Event = Walked{To level.Pos} | ShellCollected{At level.Pos} | TideRose{Tide int} | WalkerDrowned{} | PeakReached{}
+
+type Decision = Enter{Next Game} | Reject{} | Ignore{}
+
+func Start() Game {
+	Playing{Walk{At: level.StartPos(), Tide: 0, Turn: 0, Shells: 0, Taken: []level.Pos{}}}
+}
+
+func WalkOf(g Game) Walk {
+	match g {
+	case Playing as p:
+		p.W
+	case Won as w:
+		w.W
+	case Drowned as d:
+		d.W
+	}
+}
+
+func Took(w Walk, p level.Pos) bool {
+	for q in w.Taken {
+		if q == p {
+			return true
+		}
+	}
+	false
+}
+
+func target(p level.Pos, m Move) level.Pos {
+	match m {
+	case North:
+		level.Pos{X: p.X, Y: p.Y - 1}
+	case East:
+		level.Pos{X: p.X + 1, Y: p.Y}
+	case South:
+		level.Pos{X: p.X, Y: p.Y + 1}
+	case West:
+		level.Pos{X: p.X - 1, Y: p.Y}
+	}
+}
+
+func Decide(g Game, m Move) []Event {
+	match g {
+	case Playing as p:
+		record(p.W, m)
+	case Won:
+		[]Event{}
+	case Drowned:
+		[]Event{}
+	}
+}
+
+func record(w Walk, m Move) []Event {
+	let to = target(w.At, m)
+	let cell = level.At(to) catch { case level.OffLevel: return []Event{} }
+	match cell {
+	case level.Rock:
+		[]Event{}
+	case level.Sand as s:
+		events(w, to, s.H, false)
+	case level.Shell as s:
+		events(w, to, s.H, true)
+	}
+}
+
+func events(w Walk, to level.Pos, h int, shell bool) []Event {
+	let mut out = []Event{Walked{to}}
+	if shell && h >= w.Tide && !Took(w, to) {
+		out = out.Append(ShellCollected{to})
+	}
+	let mut tide = w.Tide
+	if (w.Turn+1)%6 == 0 {
+		tide = tide + 1
+		out = out.Append(TideRose{tide})
+	}
+	if h < tide {
+		out = out.Append(WalkerDrowned)
+	}
+	if h >= tide && h == 3 {
+		out = out.Append(PeakReached)
+	}
+	out
+}
+
+func Evolve(g Game, e Event) Game {
+	match g {
+	case Playing as p:
+		let w = p.W
+		match e {
+		case Walked as x:
+			Playing{Walk{..w, At: x.To, Turn: w.Turn + 1}}
+		case ShellCollected as s:
+			Playing{Walk{..w, Shells: w.Shells + 1, Taken: w.Taken.Append(s.At)}}
+		case TideRose as t:
+			Playing{Walk{..w, Tide: t.Tide}}
+		case WalkerDrowned:
+			Drowned{w}
+		case PeakReached:
+			Won{w}
+		}
+	case Won as g2:
+		g2
+	case Drowned as g2:
+		g2
+	}
+}
+
+func Step(g Game, m Move) Decision {
+	match g {
+	case Playing as p:
+		let to = target(p.W.At, m)
+		let cell = level.At(to) catch { case level.OffLevel: return Reject }
+		match cell {
+		case level.Rock:
+			return Reject
+		case level.Sand:
+		case level.Shell:
+		}
+		let mut next = g
+		for e in Decide(g, m) {
+			next = Evolve(next, e)
+		}
+		Enter{next}
+	case Won:
+		Ignore
+	case Drowned:
+		Ignore
+	}
+}
+
+func Play(ms []Move) Game {
+	let mut g = Start()
+	for m in ms {
+		let d = Step(g, m)
+		match d {
+		case Enter as e:
+			g = e.Next
+		case Reject:
+		case Ignore:
+		}
+	}
+	g
+}
+
+func Score(g Game, m int, note func(int) int) int {
+	let w = WalkOf(g)
+	let st = match g {
+	case Playing:
+		1
+	case Won:
+		2
+	case Drowned:
+		3
+	}
+	w.Turn*100 + w.Shells*10 + w.Tide + level.ShellCount() + m + note(m) + st
+}

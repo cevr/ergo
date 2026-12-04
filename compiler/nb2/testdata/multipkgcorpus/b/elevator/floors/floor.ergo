@@ -1,0 +1,86 @@
+// Package floors is the floors a car is called to: a sorted set written in
+// the value style (a port of examples/elevator/floors/set.ergo).
+import option
+
+// Set is a sorted set of floors, each once.
+type Set { xs []int }
+
+// Full is an InsertCapped of a new floor into a full Set; Most is its cap.
+type Full { Most int }
+
+// Cap is the most calls a car keeps, and Top its highest floor.
+let Cap = 6
+let Top = 9
+
+// New is the empty Set.
+func New() Set { Set{[]int{}} }
+
+// Len is the number of floors in s.
+func Len(s Set) int { s.xs.Len() }
+
+// Has reports whether f is in s.
+func Has(s Set, f int) bool {
+	let i = at(s, f)
+	i < s.xs.Len() && s.xs[i] == f
+}
+
+func at(s Set, f int) int {
+	for i, x in s.xs {
+		if x >= f {
+			return i
+		}
+	}
+	s.xs.Len()
+}
+
+// Insert is s with f.
+func Insert(s Set, f int) Set {
+	let i = at(s, f)
+	if i < s.xs.Len() && s.xs[i] == f {
+		return s
+	}
+	let mut t = s
+	t.xs = t.xs.Append(f)
+	for k in 0..(t.xs.Len() - 1 - i) {
+		let j = t.xs.Len() - 1 - k
+		t.xs[j] = t.xs[j-1]
+	}
+	t.xs[i] = f
+	t
+}
+
+// Remove is s without f.
+func Remove(s Set, f int) Set {
+	let i = at(s, f)
+	if i >= s.xs.Len() || s.xs[i] != f {
+		return s
+	}
+	let mut t = s
+	for j in i..(t.xs.Len() - 1) {
+		t.xs[j] = t.xs[j+1]
+	}
+	t.xs = t.xs[0 : t.xs.Len()-1]
+	t
+}
+
+// InsertCapped is s with f, when s holds f already or is not full; else it
+// fails Full and s is as it was.
+func InsertCapped(s Set, f int) Set fails Full {
+	if Has(s, f) {
+		return s
+	}
+	if s.xs.Len() >= Cap {
+		fail Full{Cap}
+	}
+	Insert(s, f)
+}
+
+// Above is the least floor of s above f.
+func Above(s Set, f int) option.Option[int] {
+	for x in s.xs {
+		if x > f {
+			return option.Some{x}
+		}
+	}
+	option.None
+}

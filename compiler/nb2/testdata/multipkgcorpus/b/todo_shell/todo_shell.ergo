@@ -1,0 +1,14 @@
+// The todo shell program runs a fixed script through the shell package.
+import prog/list
+import prog/shell
+
+func Main(argc int) int {
+	let lines = []string{"add milk", "add eggs", "done 1", "done 7", "drop 2", "show", "nope", "done x", "add tea", "done 3", ""}
+	let mut s = shell.Start()
+	for line in lines {
+		s = shell.Step(s, line)
+	}
+	shell.Touch(&s)
+	let n = list.Count(s.List)
+	shell.Render(s, argc, func(it list.Item) int { it.Text.Len() + (if it.Done { 1 } else { 0 }) + n })
+}

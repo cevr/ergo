@@ -1,0 +1,18 @@
+// Package castle is the fixed world the adventure program plays.
+import prog/world
+
+// Castle is the hall, the library and the cellar, and their keys.
+func Castle() world.World {
+	world.World{[]world.Room{
+		world.Room{Name: "hall", Things: []string{"lamp"}, Exits: []world.Passage{
+			world.Passage{Way: world.North, To: "library", Key: ""},
+			world.Passage{Way: world.East, To: "cellar", Key: "key"},
+		}},
+		world.Room{Name: "library", Things: []string{"sword"}, Exits: []world.Passage{
+			world.Passage{Way: world.South, To: "hall", Key: ""},
+		}},
+		world.Room{Name: "cellar", Things: []string{"key"}, Exits: []world.Passage{
+			world.Passage{Way: world.West, To: "hall", Key: ""},
+		}},
+	}}
+}

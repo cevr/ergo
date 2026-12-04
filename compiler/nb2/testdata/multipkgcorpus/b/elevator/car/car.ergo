@@ -1,0 +1,116 @@
+// Package car is one elevator car (a port of examples/elevator/car): its
+// state is a union the root's program steps, and the calls it keeps are a
+// floors.Set, which crosses the package line by value.
+import option
+import prog/floors
+
+type Dir = Up{} | Down{} | Still{}
+
+// Signal is what the car reads: a call to a floor, or a tick of time.
+type Signal = Call{Floor int} | Tick{}
+
+// State is the car: idle, moving one floor a tick, or open at a floor.
+type State = Idle{At int, Calls floors.Set, Served int} | Moving{At int, Dir Dir, Calls floors.Set, Served int} | Open{At int, Calls floors.Set, Served int}
+
+// NoFloor is a call to a floor the building does not have.
+type NoFloor { Floor int }
+
+// Decision is what a step does: enter or stay in the next state, ignore,
+// or reject.
+type Decision = Enter{Next State} | Stay{Next State} | Ignore{} | Reject{}
+
+// Tally is what a run adds up.
+type Tally { Moves int, Served int, Refused int, Stops int, Path []int, Mark int }
+
+// Start is the car idle at the ground floor with no calls.
+func Start() State { Idle{At: 0, Calls: floors.New(), Served: 0} }
+
+// AtOf is the floor of s.
+func AtOf(s State) int {
+	match s {
+	case Idle as i:
+		i.At
+	case Moving as m:
+		m.At
+	case Open as o:
+		o.At
+	}
+}
+
+// Step is the transition. A full set fails floors.Full and a floor out of
+// the building fails NoFloor; either changes nothing.
+func Step(s State, sig Signal) Decision fails floors.Full | NoFloor {
+	match (s, sig) {
+	case (_, Call as c):
+		if c.Floor < 0 || c.Floor > floors.Top {
+			fail NoFloor{c.Floor}
+		}
+		called(s, c.Floor)
+	case (Idle as i, Tick):
+		started(i)
+	case (Moving as m, Tick):
+		moved(m)
+	case (Open as o, Tick):
+		closed(o)
+	}
+}
+
+func called(s State, f int) Decision fails floors.Full {
+	match s {
+	case Idle as i:
+		if f == i.At {
+			return Enter{Open{At: i.At, Calls: i.Calls, Served: i.Served + 1}}
+		}
+		Stay{Idle{At: i.At, Calls: try floors.InsertCapped(i.Calls, f), Served: i.Served}}
+	case Moving as m:
+		Stay{Moving{At: m.At, Dir: m.Dir, Calls: try floors.InsertCapped(m.Calls, f), Served: m.Served}}
+	case Open as o:
+		if f == o.At {
+			return Ignore
+		}
+		Stay{Open{At: o.At, Calls: try floors.InsertCapped(o.Calls, f), Served: o.Served}}
+	}
+}
+
+func started(i Idle) Decision {
+	if floors.Len(i.Calls) == 0 {
+		return Ignore
+	}
+	Enter{Moving{At: i.At, Dir: Toward(i.Calls, i.At), Calls: i.Calls, Served: i.Served}}
+}
+
+func moved(m Moving) Decision {
+	let next = if m.Dir == Up { m.At + 1 } else { m.At - 1 }
+	if floors.Has(m.Calls, next) {
+		return Enter{Open{At: next, Calls: floors.Remove(m.Calls, next), Served: m.Served + 1}}
+	}
+	Stay{Moving{At: next, Dir: m.Dir, Calls: m.Calls, Served: m.Served}}
+}
+
+func closed(o Open) Decision {
+	if floors.Len(o.Calls) == 0 {
+		return Enter{Idle{At: o.At, Calls: o.Calls, Served: o.Served}}
+	}
+	Enter{Moving{At: o.At, Dir: Toward(o.Calls, o.At), Calls: o.Calls, Served: o.Served}}
+}
+
+func Toward(calls floors.Set, at int) Dir {
+	match floors.Above(calls, at) {
+	case option.Some:
+		Up
+	case option.None:
+		Down
+	}
+}
+
+// AddMove counts one step in t, a mut parameter the root's program lends,
+// and adds f(k), a closure from the root's program, to Mark.
+func AddMove(t mut Tally, k int, f func(int) int) {
+	t.Moves = t.Moves + 1
+	t.Mark = t.Mark + f(k)
+}
+
+// Check folds every part of the run into one number.
+func Check(t Tally, s State) int {
+	t.Moves*1000 + t.Served*100 + t.Refused*10 + t.Stops + AtOf(s) + t.Path.Len()*3 + t.Mark + t.Path[t.Path.Len()-1]
+}

@@ -1,0 +1,150 @@
+// Package game is the play of the adventure (a port of
+// examples/adventure/game): the commands a player types and the game each
+// command steps. world's Dir, Passage and Room, option, and every failure
+// cross the package line here.
+import option
+import prog/world
+import prog/world/castle
+import strings
+
+type Game { World world.World, At string, Held []string, Moves int }
+
+type Command = Go{Way world.Dir} | Take{Item string} | Look{} | Quit{} | Blank{}
+
+// The failures of a command line or of an exit; each changes nothing.
+type Unknown { Word string }
+type Missing { Verb string }
+type NoWay { Word string }
+type NoExit { Way world.Dir }
+type Barred { Way world.Dir, Key string }
+type Absent { Item string }
+
+// Result is what a run adds up.
+type Result { Moves int, Denied int, Items int }
+
+// Start is the game at the hall's door with nothing carried.
+func Start() Game { Game{World: castle.Castle(), At: "hall", Held: []string{}, Moves: 0} }
+
+// Parse reads a line: a verb and its word, in any case, with a bare
+// direction meaning go there. A blank line is Blank.
+func Parse(line string) Command fails Unknown | Missing | NoWay {
+	let words = strings.Fields(strings.ToLower(line))
+	if words.Len() == 0 {
+		return Blank
+	}
+	let verb = words[0]
+	let object = strings.Join(words[1:], " ")
+	match world.ParseDir(verb) {
+	case option.Some as d:
+		return Go{d.Value}
+	case option.None:
+	}
+	match verb {
+	case "go" | "walk":
+		if object == "" {
+			return Missing{verb}
+		}
+		match world.ParseDir(object) {
+		case option.Some as d:
+			Go{d.Value}
+		case option.None:
+			NoWay{object}
+		}
+	case "take" | "get":
+		let item = try named(verb, object)
+		Take{item}
+	case "look" | "l":
+		Look
+	case "quit" | "q":
+		Quit
+	case _:
+		Unknown{verb}
+	}
+}
+
+func named(verb string, object string) string fails Missing {
+	if object == "" {
+		return Missing{verb}
+	}
+	object
+}
+
+func Held(g Game, key string) bool {
+	for h in g.Held {
+		if h == key {
+			return true
+		}
+	}
+	false
+}
+
+// Apply is the game after c, or the failure that leaves it as it was.
+func Apply(g Game, c Command) Game fails NoExit | Barred | Absent | world.NoRoom {
+	match c {
+	case Go as m:
+		let room = try world.RoomAt(g.World, g.At)
+		match world.Exit(room, m.Way) {
+		case option.Some as p:
+			if p.Value.Key != "" && !Held(g, p.Value.Key) {
+				fail Barred{Way: p.Value.Way, Key: p.Value.Key}
+			}
+			Game{World: g.World, At: p.Value.To, Held: g.Held, Moves: g.Moves + 1}
+		case option.None:
+			fail NoExit{m.Way}
+		}
+	case Take as t:
+		let room = try world.RoomAt(g.World, g.At)
+		if !world.Holds(room, t.Item) {
+			fail Absent{t.Item}
+		}
+		Game{..g, Held: g.Held.Append(t.Item), Moves: g.Moves + 1}
+	case Look | Quit | Blank:
+		Game{..g, Moves: g.Moves + 1}
+	}
+}
+
+// Play runs the fixed lines from start and counts what the game refused.
+func Play(lines []string, start int) Result {
+	let mut g = Start()
+	let mut r = Result{Moves: 0, Denied: 0, Items: 0}
+	for line in lines {
+		let c = Parse(line) catch {
+		case Unknown:
+			r.Denied = r.Denied + 1
+			Blank
+		case Missing:
+			r.Denied = r.Denied + 2
+			Blank
+		case NoWay:
+			r.Denied = r.Denied + 3
+			Blank
+		}
+		g = Apply(g, c) catch {
+		case NoExit:
+			r.Denied = r.Denied + 4
+			g
+		case Barred as b:
+			r.Denied = r.Denied + 5 + b.Key.Len()
+			g
+		case Absent as a:
+			r.Denied = r.Denied + 6 + a.Item.Len()
+			g
+		case world.NoRoom:
+			r.Denied = r.Denied + 7
+			g
+		}
+		r.Moves = r.Moves + 1
+	}
+	r.Items = g.Held.Len()
+	r
+}
+
+// Count counts in r, a mut parameter the root's program lends across the
+// package line.
+func Count(r mut Result) { r.Denied = r.Denied + 1 }
+
+// Score calls note, a closure from the root's program, and folds the run
+// into one number.
+func Score(r Result, m int, note func(int) int) int {
+	r.Moves*100 + r.Denied*10 + r.Items*3 + m + note(m)
+}

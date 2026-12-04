@@ -1,0 +1,55 @@
+// The keypad program types a fixed form on the board and folds what the
+// board did into one number.
+import prog/field
+import prog/pad
+
+func Specs() []field.Spec {
+	[]field.Spec{
+		field.Spec{ID: "pin", Layout: field.Digits, Min: 2, Max: 4},
+		field.Spec{ID: "name", Layout: field.Letters, Min: 2, Max: 8},
+		field.Spec{ID: "note", Layout: field.AnyText, Min: 1, Max: 0},
+	}
+}
+
+func Keys() []pad.Signal {
+	[]pad.Signal{
+		pad.Press{pad.Char{"4"}},
+		pad.Press{pad.Char{"2"}},
+		pad.Press{pad.Char{"x"}},
+		pad.Press{pad.Return},
+		pad.Focus{"name"},
+		pad.Press{pad.Shift},
+		pad.Press{pad.Char{"a"}},
+		pad.Press{pad.Char{"b"}},
+		pad.Press{pad.Return},
+		pad.Focus{"note"},
+		pad.Press{pad.Char{"x"}},
+		pad.Press{pad.Backspace},
+		pad.Press{pad.Char{"y"}},
+		pad.Press{pad.Return},
+		pad.Focus{"pin"},
+		pad.Press{pad.Char{"7"}},
+		pad.Press{pad.Return},
+		pad.Focus{"missing"},
+		pad.Close,
+	}
+}
+
+func Main(argc int) int {
+	let mut p = pad.Open(Specs()) catch {
+	case pad.Duplicate as d:
+		return d.ID.Len()
+	case pad.BadSpec as b:
+		return b.ID.Len() * 2
+	}
+	for k in Keys() {
+		p = pad.Step(p, k) catch {
+		case pad.NoSuchField as e:
+			pad.Note(p, "?"+e.ID)
+		case pad.TooShort as e:
+			pad.Note(p, "!"+e.ID)
+		}
+	}
+	pad.Stamp(&p)
+	pad.Score(p, argc, func(k int) int { k + argc })
+}

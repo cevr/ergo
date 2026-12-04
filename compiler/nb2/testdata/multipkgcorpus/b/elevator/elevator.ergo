@@ -1,0 +1,43 @@
+// The elevator program plays a fixed script of calls and ticks through the
+// car package and folds what the car did into one number.
+import prog/car
+import prog/floors
+
+func Run(sigs []car.Signal, argc int) int {
+	let mut s = car.Start()
+	let mut t = car.Tally{Moves: 0, Served: 0, Refused: 0, Stops: 0, Path: []int{}, Mark: 0}
+	for sig in sigs {
+		let d = car.Step(s, sig) catch {
+		case floors.Full as e:
+			t.Refused = t.Refused + e.Most
+			car.Ignore
+		case car.NoFloor as e:
+			t.Refused = t.Refused + e.Floor + 1
+			car.Ignore
+		}
+		match d {
+		case car.Enter{next}:
+			s = next
+		case car.Stay{next}:
+			s = next
+		case car.Ignore:
+		case car.Reject:
+		}
+		let at = t.Path.Len()
+		car.AddMove(&t, argc, func(k int) int { k + at })
+		t.Path = t.Path.Append(car.AtOf(s))
+	}
+	car.Check(t, s)
+}
+
+func Main(argc int) int {
+	let mut sigs = []car.Signal{}
+	for f in []int{3, 7, 2, 7, 9, 10, 0} {
+		sigs = sigs.Append(car.Call{f})
+	}
+	for _ in 0..(3 + argc%2) {
+		sigs = sigs.Append(car.Tick)
+	}
+	sigs = sigs.Append(car.Call{6})
+	Run(sigs, argc)
+}

@@ -1,0 +1,61 @@
+// Package world is the castle's rooms and directions (a port of
+// examples/adventure/world, which this program drops the machine half of).
+import option
+import strings
+
+type Dir = North{} | East{} | South{} | West{}
+
+type Passage { Way Dir, To string, Key string }
+type Room { Name string, Things []string, Exits []Passage }
+type World { Rooms []Room }
+// NoRoom is a name the world does not have.
+type NoRoom { Name string }
+
+// Dirs is every direction, in the order the program walks them.
+let Dirs = []Dir{North, East, South, West}
+
+// ParseDir reads a direction word, or its first letter.
+func ParseDir(word string) option.Option[Dir] {
+	match strings.ToLower(word) {
+	case "north" | "n":
+		option.Some{North}
+	case "east" | "e":
+		option.Some{East}
+	case "south" | "s":
+		option.Some{South}
+	case "west" | "w":
+		option.Some{West}
+	case _:
+		option.None
+	}
+}
+
+// RoomAt is the room named name.
+func RoomAt(w World, name string) Room fails NoRoom {
+	for r in w.Rooms {
+		if r.Name == name {
+			return r
+		}
+	}
+	fail NoRoom{name}
+}
+
+// Exit is the passage of r that goes way d, if any.
+func Exit(r Room, d Dir) option.Option[Passage] {
+	for p in r.Exits {
+		if p.Way == d {
+			return option.Some{p}
+		}
+	}
+	option.None
+}
+
+// Holds reports whether r holds thing.
+func Holds(r Room, thing string) bool {
+	for t in r.Things {
+		if t == thing {
+			return true
+		}
+	}
+	false
+}

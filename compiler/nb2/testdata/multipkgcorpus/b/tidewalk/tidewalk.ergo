@@ -1,0 +1,10 @@
+// The tidewalk program plays a fixed move list through the walk package
+// and folds the walk into one number.
+import prog/level
+import prog/walk
+
+func Main(argc int) int {
+	let ms = []walk.Move{walk.East, walk.East, walk.East, walk.East, walk.South, walk.North, walk.West, walk.West, walk.South, walk.East, walk.East, walk.East, walk.South}
+	let g = walk.Play(ms)
+	walk.Score(g, argc, func(k int) int { k + level.ShellCount() + argc })
+}

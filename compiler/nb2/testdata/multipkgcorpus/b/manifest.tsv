@@ -1,0 +1,6 @@
+adventure	agree	world's Dir, Passage, Room and option cross; NoRoom, NoExit, Barred and Absent are raised in one package and caught in another
+elevator	agree	floors.Set crosses by value, option.Some[int] crosses back, floors.Full and NoFloor cross, a closure is called across and a mut Tally is lent
+keypad	agree	field's Layout, Spec and Field cross; pad's Key and Signal variants cross, NoSuchField and TooShort cross, field.First[T] is instantiated in pad
+quiz	agree	catalogue's Set, Question and Answer cross; option.Option[Choice] crosses back, NoSuchChoice, NoMatch and NoSuchItem are caught in the root
+tidewalk	agree	level's Pos and Cell variants cross, the walk and tide events and Decision cross, and level.OffLevel is caught in walk
+todo_shell	agree	list's Item, List and NoSuchItem cross; shell's Command variants cross, and the mut Shell is lent by the root

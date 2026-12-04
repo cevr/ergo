@@ -1,0 +1,123 @@
+// Package pad is the keypad machine (a port of examples/keypad/keypad):
+// a key types into the focused field, Shift sets the case of the next
+// letter, and Return submits a field.
+import option
+import prog/field
+import strings
+
+type Key = Char{Cap string} | Backspace{} | Shift{} | Return{}
+
+// Signal is what the board reads: a key press, a focus, or a close.
+type Signal = Press{Key Key} | Focus{ID string} | Close{}
+
+// Pad is the board: its fields, the focused one, the shift mode, and the
+// texts accepted by Return.
+type Pad { Fields []field.Field, At int, Shift bool, Done []string }
+
+// The failures of a signal; each leaves the pad as it was.
+type NoSuchField { ID string }
+type TooShort { ID string, Min int }
+type Duplicate { ID string }
+type BadSpec { ID string }
+
+// Open is the board of specs.
+func Open(specs []field.Spec) Pad fails Duplicate | BadSpec {
+	let mut fs = []field.Field{}
+	for s in specs {
+		if s.Min < 0 || (s.Max != 0 && s.Max < s.Min) {
+			fail BadSpec{s.ID}
+		}
+		for t in fs {
+			if t.Spec.ID == s.ID {
+				fail Duplicate{s.ID}
+			}
+		}
+		fs = fs.Append(field.Field{Spec: s, Chars: []string{}})
+	}
+	Pad{Fields: fs, At: 0, Shift: false, Done: []string{}}
+}
+
+func index(p Pad, id string) int fails NoSuchField {
+	for i, f in p.Fields {
+		if f.Spec.ID == id {
+			return i
+		}
+	}
+	fail NoSuchField{id}
+}
+
+func replace(fs []field.Field, i int, f field.Field) []field.Field {
+	let mut out = []field.Field{}
+	for j, g in fs {
+		if j == i {
+			out = out.Append(f)
+		} else {
+			out = out.Append(g)
+		}
+	}
+	out
+}
+
+// Step is the transition: a press types, a focus moves, a close keeps.
+func Step(p Pad, sig Signal) Pad fails NoSuchField | TooShort {
+	match sig {
+	case Press as pr:
+		press(p, pr.Key)
+	case Focus as f:
+		let i = try index(p, f.ID)
+		Pad{..p, At: i}
+	case Close:
+		p
+	}
+}
+
+func press(p Pad, k Key) Pad fails TooShort {
+	match k {
+	case Char as c:
+		let cap = if p.Shift { strings.ToUpper(c.Cap) } else { c.Cap }
+		let f = p.Fields[p.At]
+		if !field.CanType(f, cap) {
+			return p
+		}
+		Pad{..p, Fields: replace(p.Fields, p.At, field.Field{Spec: f.Spec, Chars: f.Chars.Append(cap)}), Shift: false}
+	case Backspace:
+		let f = p.Fields[p.At]
+		if f.Chars.Len() == 0 {
+			return p
+		}
+		Pad{..p, Fields: replace(p.Fields, p.At, field.Field{Spec: f.Spec, Chars: f.Chars[0 : f.Chars.Len()-1]})}
+	case Shift:
+		Pad{..p, Shift: !p.Shift}
+	case Return:
+		let f = p.Fields[p.At]
+		let text = field.Text(f)
+		if text.Len() < f.Spec.Min {
+			fail TooShort{ID: f.Spec.ID, Min: f.Spec.Min}
+		}
+		let next = if p.At+1 < p.Fields.Len() { p.At + 1 } else { p.At }
+		Pad{..p, At: next, Shift: false, Done: p.Done.Append(text)}
+	}
+}
+
+// Note is p with s at the end of Done.
+func Note(p Pad, s string) Pad { Pad{..p, Done: p.Done.Append(s)} }
+
+// Stamp moves the focus on one field, in the mut parameter the root lends.
+func Stamp(p mut Pad) { p.At = p.At + 1 }
+
+// Score folds the board into one number and calls f, a closure from the
+// root's program; field.First is a generic instantiated here, across the
+// package line.
+func Score(p Pad, m int, f func(int) int) int {
+	let mut n = 0
+	for d in p.Done {
+		n = n + d.Len()
+	}
+	match field.First(p.Done) {
+	case option.Some as s:
+		n = n + s.Value.Len()
+	case option.None:
+		n = n + 1
+	}
+	n*10 + p.At + m + f(m)
+}

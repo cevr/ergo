@@ -1,0 +1,99 @@
+// Package picker is the quiz as a state (a port of examples/quiz/quiz):
+// Choose answers, Back undoes, Pick ends with an item of the results, and
+// Settle skips a question that cannot narrow what is left.
+import option
+import prog/catalogue
+
+type Quiz = Asking{Set catalogue.Set, Question int, Answers []catalogue.Answer} | Showing{Set catalogue.Set, Answers []catalogue.Answer}
+
+type Picked { Name string, Answers []string }
+
+type NoSuchChoice { Choice int, Count int }
+type NoMatch { Label string }
+type NoQuestion {}
+type NotShowing {}
+type NoSuchItem { Item int, Count int }
+
+type Pos { Set catalogue.Set, Question int, Answers []catalogue.Answer }
+
+func PosOf(q Quiz) Pos {
+	match q {
+	case Asking as a:
+		Pos{Set: a.Set, Question: a.Question, Answers: a.Answers}
+	case Showing as w:
+		Pos{Set: w.Set, Question: w.Set.Questions.Len(), Answers: w.Answers}
+	}
+}
+
+func Begin(set catalogue.Set) Quiz {
+	Settle(Asking{Set: set, Question: 0, Answers: []catalogue.Answer{}})
+}
+
+func Settle(q Quiz) Quiz {
+	let p = PosOf(q)
+	let left = catalogue.Left(p.Set, p.Answers)
+	let mut at = p.Question
+	for at < p.Set.Questions.Len() && left.Len() > 1 {
+		if catalogue.Narrows(p.Set.Questions[at], left) {
+			return Asking{Set: p.Set, Question: at, Answers: p.Answers}
+		}
+		at = at + 1
+	}
+	Showing{Set: p.Set, Answers: p.Answers}
+}
+
+func Choose(q Quiz, c int) Quiz fails NoSuchChoice | NoMatch | NoQuestion {
+	match Settle(q) {
+	case Asking as a:
+		let choices = a.Set.Questions[a.Question].Choices
+		if c < 1 || c > choices.Len() {
+			fail NoSuchChoice{Choice: c, Count: choices.Len()}
+		}
+		let choice = choices[c-1]
+		let mut kept = 0
+		for it in catalogue.Left(a.Set, a.Answers) {
+			if catalogue.Keeps(choice, it) {
+				kept = kept + 1
+			}
+		}
+		if kept == 0 {
+			fail NoMatch{choice.Label}
+		}
+		Settle(Asking{Set: a.Set, Question: a.Question + 1, Answers: a.Answers.Append(catalogue.Answer{Question: a.Question, Choice: c - 1})})
+	case Showing:
+		fail NoQuestion
+	}
+}
+
+func Pick(q Quiz, i int) Picked fails NotShowing | NoSuchItem {
+	match Settle(q) {
+	case Showing as w:
+		let left = catalogue.Left(w.Set, w.Answers)
+		if i < 1 || i > left.Len() {
+			fail NoSuchItem{Item: i, Count: left.Len()}
+		}
+		Picked{Name: left[i-1].Name, Answers: Labels(w.Set, w.Answers)}
+	case Asking:
+		fail NotShowing
+	}
+}
+
+func Labels(set catalogue.Set, answers []catalogue.Answer) []string {
+	let mut out = []string{}
+	for a in answers {
+		match catalogue.ChoiceOf(set, a) {
+		case option.Some as c:
+			out = out.Append(c.Value.Label)
+		case option.None:
+		}
+	}
+	out
+}
+
+func Score(p Picked, m int, note func(string) int) int {
+	let mut n = p.Name.Len()
+	for a in p.Answers {
+		n = n + a.Len()
+	}
+	n*10 + m + note(p.Name)
+}

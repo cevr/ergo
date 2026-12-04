@@ -1,0 +1,64 @@
+// Package level is the Tidewalk ground (a port of
+// examples/tidewalk-replay/walk/level.ergo): the height map and the shells.
+let ground = []string{
+	"###22#333",
+	"#1112#233",
+	"#0#1122##",
+	"00111#21#",
+	"#0011011#",
+	"##1000###",
+}
+let items = []string{
+	".........",
+	"......s..",
+	".s.......",
+	"......s..",
+	"..@......",
+	".........",
+}
+
+type Pos { X int, Y int }
+
+type Cell = Rock{} | Sand{H int} | Shell{H int}
+
+type OffLevel { P Pos }
+
+func Width() int { ground[0].Len() }
+
+func Rows() int { ground.Len() }
+
+func At(p Pos) Cell fails OffLevel {
+	if p.X < 0 || p.Y < 0 || p.Y >= Rows() || p.X >= Width() {
+		fail OffLevel{p}
+	}
+	if ground[p.Y][p.X] == '#' {
+		return Rock
+	}
+	if items[p.Y][p.X] == 's' {
+		return Shell{int(ground[p.Y][p.X] - '0')}
+	}
+	Sand{int(ground[p.Y][p.X] - '0')}
+}
+
+func StartPos() Pos {
+	for y in 0..Rows() {
+		for x in 0..Width() {
+			if items[y][x] == '@' {
+				return Pos{X: x, Y: y}
+			}
+		}
+	}
+	Pos{X: 0, Y: 0}
+}
+
+func ShellCount() int {
+	let mut n = 0
+	for row in items {
+		for x in 0..row.Len() {
+			if row[x] == 's' {
+				n = n + 1
+			}
+		}
+	}
+	n
+}

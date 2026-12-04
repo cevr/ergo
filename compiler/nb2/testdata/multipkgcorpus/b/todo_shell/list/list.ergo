@@ -1,0 +1,72 @@
+// Package list is the todo shell's domain (a port of
+// examples/todo-shell/todo/list.ergo): a list of items, each open or done,
+// numbered from 1 in the order they were added.
+import option
+
+type Item { Text string, Note string, Done bool }
+
+// List is the items of a todo list.
+type List { Items []Item }
+
+// NoSuchItem is a number that names no item of a list of Count items.
+type NoSuchItem { At int, Count int }
+
+func Empty() List { List{[]Item{}} }
+
+func Count(l List) int { l.Items.Len() }
+
+// Add is l with an open item of text at the end.
+func Add(l List, text string) List {
+	List{l.Items.Append(Item{Text: text, Note: "", Done: false})}
+}
+
+// At is the item at, numbered from 1.
+func At(l List, at int) Item fails NoSuchItem {
+	if at < 1 || at > l.Items.Len() {
+		fail NoSuchItem{At: at, Count: l.Items.Len()}
+	}
+	l.Items[at-1]
+}
+
+func mark(l List, at int, done bool) List fails NoSuchItem {
+	let _ = try At(l, at)
+	let mut out = []Item{}
+	for i, it in l.Items {
+		out = out.Append(if i+1 == at { Item{..it, Done: done} } else { it })
+	}
+	List{out}
+}
+
+// Complete is l with item at done.
+func Complete(l List, at int) List fails NoSuchItem { mark(l, at, true) }
+
+// Drop is l without item at; the items after it move up one number.
+func Drop(l List, at int) List fails NoSuchItem {
+	let _ = try At(l, at)
+	let mut out = []Item{}
+	for i, it in l.Items {
+		if i+1 != at {
+			out = out.Append(it)
+		}
+	}
+	List{out}
+}
+
+// Open is the items of l that are not done.
+func Open(l List) []Item {
+	let mut out = []Item{}
+	for it in l.Items {
+		if !it.Done {
+			out = out.Append(it)
+		}
+	}
+	out
+}
+
+// First is a generic helper: the first item of l, if any.
+func First(l List) option.Option[Item] {
+	if l.Items.Len() == 0 {
+		return option.None
+	}
+	option.Some{l.Items[0]}
+}

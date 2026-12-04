@@ -1,0 +1,11 @@
+// The adventure program plays a fixed script of lines through the game
+// package; the script, the closure and the mut result all cross its line.
+import prog/game
+
+func Main(argc int) int {
+	let lines = []string{"go north", "take lamp", "go east", "go south", "take key", "go west", "go east", "take sword", "take bread", "open door", "go north", "", "quit", "look"}
+	let mut r = game.Play(lines, argc)
+	game.Count(&r)
+	let items = r.Items
+	game.Score(r, argc, func(k int) int { k + items + lines.Len() })
+}

@@ -1,0 +1,101 @@
+// Package catalogue is the question sets of a quiz (a port of
+// examples/quiz/quiz): questions narrow a catalogue of items to the ones
+// that fit every answer.
+import option
+
+type Item { Name string, Tags []string }
+
+type Choice { Label string, Tag string }
+
+type Question { Text string, Choices []Choice }
+
+type Set { Name string, Questions []Question, Items []Item }
+
+type Answer { Question int, Choice int }
+
+type NoSuchSet { Name string }
+
+func Keeps(c Choice, it Item) bool {
+	if c.Tag == "" {
+		return true
+	}
+	for t in it.Tags {
+		if t == c.Tag {
+			return true
+		}
+	}
+	false
+}
+
+func ChoiceOf(set Set, a Answer) option.Option[Choice] {
+	if a.Question < 0 || a.Question >= set.Questions.Len() {
+		return option.None
+	}
+	let q = set.Questions[a.Question]
+	if a.Choice < 0 || a.Choice >= q.Choices.Len() {
+		return option.None
+	}
+	option.Some{q.Choices[a.Choice]}
+}
+
+func Left(set Set, answers []Answer) []Item {
+	let mut out = []Item{}
+	for it in set.Items {
+		let mut kept = true
+		for a in answers {
+			match ChoiceOf(set, a) {
+			case option.Some as c:
+				if !Keeps(c.Value, it) {
+					kept = false
+				}
+			case option.None:
+			}
+		}
+		if kept {
+			out = out.Append(it)
+		}
+	}
+	out
+}
+
+func Narrows(q Question, items []Item) bool {
+	for c in q.Choices {
+		let mut n = 0
+		for it in items {
+			if Keeps(c, it) {
+				n = n + 1
+			}
+		}
+		if n > 0 && n < items.Len() {
+			return true
+		}
+	}
+	false
+}
+
+func Plants() Set {
+	let light = Question{Text: "How much light?", Choices: []Choice{
+		Choice{Label: "little", Tag: "light:low"},
+		Choice{Label: "some", Tag: "light:medium"},
+		Choice{Label: "a lot", Tag: "light:bright"},
+	}}
+	let water = Question{Text: "How often?", Choices: []Choice{
+		Choice{Label: "rarely", Tag: "water:rarely"},
+		Choice{Label: "weekly", Tag: "water:weekly"},
+		Choice{Label: "often", Tag: "water:often"},
+	}}
+	Set{Name: "plants", Questions: []Question{light, water}, Items: []Item{
+		Item{Name: "fern", Tags: []string{"light:low", "water:often", "size:small"}},
+		Item{Name: "snake plant", Tags: []string{"light:low", "water:rarely", "size:large"}},
+		Item{Name: "cactus", Tags: []string{"light:bright", "water:rarely", "size:small"}},
+		Item{Name: "fig", Tags: []string{"light:bright", "water:weekly", "size:large"}},
+		Item{Name: "pothos", Tags: []string{"light:medium", "water:weekly", "size:small"}},
+	}}
+}
+
+func ByName(name string) Set fails NoSuchSet {
+	if name == "plants" {
+		return Plants()
+	}
+	fail NoSuchSet{name}
+}

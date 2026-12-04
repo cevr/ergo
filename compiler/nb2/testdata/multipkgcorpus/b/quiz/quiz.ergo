@@ -1,0 +1,46 @@
+// The quiz program answers a fixed set through the picker.
+import prog/catalogue
+import prog/picker
+
+type Run { Denied int }
+
+func Tried(r mut Run, q picker.Quiz, c int) picker.Quiz {
+	picker.Choose(q, c) catch {
+	case picker.NoSuchChoice:
+		r.Denied = r.Denied + 1
+		q
+	case picker.NoMatch:
+		r.Denied = r.Denied + 2
+		q
+	case picker.NoQuestion:
+		r.Denied = r.Denied + 3
+		q
+	}
+}
+
+func Taken(r mut Run, q picker.Quiz, i int) picker.Picked {
+	picker.Pick(q, i) catch {
+	case picker.NotShowing:
+		r.Denied = r.Denied + 4
+		picker.Picked{Name: "", Answers: []string{}}
+	case picker.NoSuchItem:
+		r.Denied = r.Denied + 5
+		picker.Picked{Name: "", Answers: []string{}}
+	}
+}
+
+func Main(argc int) int {
+	let mut r = Run{0}
+	let mut q = picker.Begin(catalogue.ByName("plants") catch {
+	case catalogue.NoSuchSet as e:
+		return e.Name.Len()
+	})
+	q = Tried(&r, q, 9)
+	q = Tried(&r, q, 1)
+	q = Tried(&r, q, 2)
+	q = Tried(&r, q, 1)
+	let miss = Taken(&r, q, 2)
+	let got = Taken(&r, q, 1)
+	let n = r.Denied + miss.Name.Len()
+	picker.Score(got, argc, func(k string) int { k.Len() + n })
+}
