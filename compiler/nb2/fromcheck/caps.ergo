@@ -145,7 +145,7 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 // at's pool).
 func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 	let d = try typedAt(pb, at)
-	let sg = try sigOf(d.S, t)
+	let sg = try sigOf(d.S, d.K, t)
 	let ops = store.OperandsOf(d.S, sg)
 	let np = ops.Len() - 3
 	if !emptyRow(d.S, ops[np+2]) {

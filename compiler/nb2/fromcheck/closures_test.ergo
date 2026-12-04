@@ -88,3 +88,15 @@ test WritesAfterCaptureShareASlot {
 		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam slot; viaParam shares; leaves slot; leaves shares"
 	}
 }
+
+let namedFnLib = "type Mapper func(x int) int\n\nfunc Apply(f Mapper, x int) int { f(x) + 1 }\n"
+
+let namedFnMain = "import m/lib\n\ntype Step func(x int) int\n\nfunc double(x int) int { x * 2 }\n\nfunc Main(argc int) int {\n\tlet f Step = double\n\tlet g lib.Mapper = double\n\tf(10) + g(5) + lib.Apply(double, 3)\n}\n"
+
+// NamedFunctionTypeIsItsSignature: 2026-12-04, a value of a named function
+// type (type Mapper func(x int) int) was refused at its call ("closure: a
+// function value of type kind 2"; Go 42; refusals_s/kind10_fn): sigOf
+// read only a signature, not a name for one.
+test NamedFunctionTypeIsItsSignature {
+	assert packagesRunTo([]string{".", "./lib"}, []string{namedFnMain, namedFnLib}, 37)
+}

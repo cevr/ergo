@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -97,7 +98,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	}
 	let vt = match checkedType(fb, n) {
 	case option.Some as t:
-		try sigOf(s, t.Value)
+		try sigOf(s, typedOf(fb).K, t.Value)
 	case option.None:
 		return refuse("untyped: the checker left a function argument untyped")
 	}
@@ -222,10 +223,22 @@ func paramNames(fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 
 // sigOf is the store signature t names (through own and entry marks),
 // refused when it is none.
-func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Refused {
+func sigOf(s store.Store, kp expr.Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Refused {
 	let k = store.KindOfType(s, t)
 	if k == store.KOwn || k == store.KEntry {
-		return try sigOf(s, store.OperandsOf(s, t)[0])
+		return try sigOf(s, kp, store.OperandsOf(s, t)[0])
+	}
+	// A named function type (type Mapper func(x int) int) is its declared
+	// signature, which the pool holds already.
+	if k == store.KNamed {
+		let mut sm = s
+		match expr.Underlying(&sm, kp, t) {
+		case option.Some as u:
+			if store.TypeCount(sm) == store.TypeCount(s) {
+				return try sigOf(s, kp, u.Value)
+			}
+		case option.None:
+		}
 	}
 	if k != store.KSig || store.OperandsOf(s, t).Len() < 3 {
 		return refuse("closure: a function value of type kind \(k)")
@@ -243,7 +256,7 @@ func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Ref
 // when the literal stays (captureGuard).
 func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
 	let s = typedOf(fb).S
-	let sg = try sigOf(s, sig)
+	let sg = try sigOf(s, typedOf(fb).K, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
 	if np != names.Len() {
@@ -642,7 +655,7 @@ func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 	} else {
 		match checkedType(fb, ce.Fun) {
 		case option.Some as t:
-			sigOf(s, t.Value) catch {
+			sigOf(s, typedOf(fb).K, t.Value) catch {
 			case Refused:
 				return false
 			}
@@ -750,8 +763,30 @@ func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.I
 // parameters standing for sub; with op set, f is an interface value and
 // the call is of its operation op (OIfaceCall).
 func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
-	let s = if at == fb.pkg { typedOf(fb).S } else { (try typedAt(pb, at)).S }
-	let sg = try sigOf(s, sig)
+	let td = if at == fb.pkg { typedOf(fb) } else { try typedAt(pb, at) }
+	let s = td.S
+	// A function type another package names (lib.Mapper) is its declared
+	// signature in that package's pool, its parameters standing for the
+	// instance's arguments.
+	let k = store.KindOfType(s, sig)
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = instanceOf(pb, at, td, sig)
+		let dep = if name == "" { fb.pkg } else { try pkgIndex(pb, path) }
+		// (fb's own package reads its pool from fb's view, which a
+		// declaredUnder that interns would leave behind: sigOf refuses.)
+		if dep != fb.pkg {
+			match try declaredUnder(pb, dep, name) {
+			case option.Some as u:
+				let mut args = []int{}
+				for a in targs {
+					args = args.Append(try typeIn(pb, at, a, sub))
+				}
+				return try callSig(pb, fb, n, f, op, dep, u.Value, args, argNodes)
+			case option.None:
+			}
+		}
+	}
+	let sg = try sigOf(s, td.K, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
 	if at != fb.pkg && !emptyRow(s, ops[np+2]) {
