@@ -2,13 +2,14 @@
 // shell, an editor and a pager write, with the malformed bytes a terminal
 // must also survive. The same seed and size always give the same bytes.
 
+import bits
 import strings
 
 // Rand is a splitmix64 stream.
 type Rand { s uint64 }
 
 // New is the stream of seed.
-func New(seed int) Rand { Rand{s: uint64(seed)} }
+func New(seed int) Rand { Rand{s: bits.Unsigned64(int64(seed))} }
 
 // next is the next 64 bits of r.
 func next(r mut Rand) uint64 {
