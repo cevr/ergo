@@ -13,6 +13,7 @@
 import io
 import jobs
 import jobs/memory
+import option
 import os
 import schedule
 import strconv
@@ -29,10 +30,10 @@ func bench(n int) int fails jobs.Failed | jobs.BadPolicy | jobs.Unknown {
 		}
 		if i >= 64 {
 			match try q.ReserveAt(now) {
-			case Some[jobs.Lease[int]] as l:
+			case option.Some[jobs.Lease[int]] as l:
 				try q.AckAt(l.Value.Ticket, now)
 				sum += l.Value.Job
-			case None:
+			case option.None:
 			}
 		}
 	}

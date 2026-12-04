@@ -1,4 +1,5 @@
 import json
+import option
 import strconv
 import strings
 
@@ -76,11 +77,11 @@ func JudgeShown(s Shown, receipt string) []string {
 		problems = problems.Append("\(at): the receipt names no commit")
 	}
 	match ratio(o, s) {
-	case Some as r:
+	case option.Some as r:
 		if r.Value > 1.0 {
 			problems = problems.Append("\(at): Ergo is \(strconv.FormatFloat(r.Value, 'f', 3)) of \(s.Base): a number over 1.0 is a bug to fix, never a number to show")
 		}
-	case None:
+	case option.None:
 		problems = problems.Append("\(at): the receipt has no ratio of ergo against \(s.Base) for this case and counter")
 	}
 	problems
@@ -88,7 +89,7 @@ func JudgeShown(s Shown, receipt string) []string {
 
 // ratio is the ratio of the comparison head "ergo", base s.Base and
 // counter s.Counter in case s.Case of the receipt o.
-func ratio(o json.Object, s Shown) Option[float64] {
+func ratio(o json.Object, s Shown) option.Option[float64] {
 	for c in items(member(o, "cases")) {
 		let co = object(c)
 		if stringOf(member(co, "case")) != s.Case {
@@ -101,16 +102,16 @@ func ratio(o json.Object, s Shown) Option[float64] {
 				case json.Num as n:
 					let f = strconv.ParseFloat(n.Wire()) catch {
 					case _:
-						return None
+						return option.None
 					}
-					return Some[float64]{Value: f}
+					return option.Some[float64]{Value: f}
 				case _:
-					return None
+					return option.None
 				}
 			}
 		}
 	}
-	None
+	option.None
 }
 
 // items is the elements of the list v, none when v is not a list.

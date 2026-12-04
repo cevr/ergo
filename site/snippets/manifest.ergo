@@ -1,5 +1,6 @@
 import exec
 import json
+import option
 import strings
 
 // The manifest, site/examples/planned.tsv, lists every planned snippet:
@@ -120,9 +121,9 @@ func diagnostics(out string) int {
 // count is m's number for k, 0 when it has none.
 func count(m Map[string, int], k string) int {
 	match m.Get(k) {
-	case Some as n:
+	case option.Some as n:
 		n.Value
-	case None:
+	case option.None:
 		0
 	}
 }

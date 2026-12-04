@@ -10,6 +10,7 @@
 // regions' leaves do here (no entry action or timer in S3 and S4).
 
 import machines
+import option
 
 // S1: a flat toggle. Press flips Inactive and Active.
 type Light = Inactive{} | Active{}
@@ -120,8 +121,8 @@ func swap(s Phase, e Due) machines.Decision[Phase, int] {
 	}
 }
 
-func second(s Phase) Option[machines.Timeout[Due]] {
-	Some[machines.Timeout[Due]]{Value: machines.Timeout[Due]{In: 1s, Signal: Due}}
+func second(s Phase) option.Option[machines.Timeout[Due]] {
+	option.Some[machines.Timeout[Due]]{Value: machines.Timeout[Due]{In: 1s, Signal: Due}}
 }
 
 type S7 machine[Phase, Due] { initial: PA, step: swap, after: second }

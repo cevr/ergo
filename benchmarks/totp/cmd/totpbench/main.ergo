@@ -13,6 +13,7 @@
 // many checks matched.
 
 import io
+import option
 import os
 import strconv
 import time
@@ -30,9 +31,9 @@ func bench(n int) int {
 	for i in 0..n {
 		let k = i % 1024
 		match totp.VerifyKey(p, key, codes[k], time.Unix(int64(30*k+31), 0)) {
-		case Some[int64]:
+		case option.Some[int64]:
 			found += 1
-		case None:
+		case option.None:
 		}
 	}
 	found

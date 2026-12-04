@@ -16,6 +16,7 @@ import io
 import kv
 import kv/file
 import kv/memory
+import option
 import os
 import strconv
 
@@ -37,9 +38,9 @@ func gets(n int) int fails kv.Failed {
 	let mut found = 0
 	for i in 0..n {
 		match try s.Get(ks[i%64]) {
-		case Some[string] as v:
+		case option.Some[string] as v:
 			found += v.Value.Len()
-		case None:
+		case option.None:
 		}
 	}
 	found
@@ -80,9 +81,9 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 			return os.Exit{Code: 2, Message: "kvbench: N is not a count"}
 		}
 		let dir = match os.Process.Getenv("TMPDIR") {
-		case Some[string] as d:
+		case option.Some[string] as d:
 			d.Value
-		case None:
+		case option.None:
 			"/tmp"
 		}
 		let sum = bench(args[1], n, dir) catch {

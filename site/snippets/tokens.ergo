@@ -1,5 +1,6 @@
 import hex
 import json
+import option
 import sha256
 import strconv
 import strings
@@ -134,9 +135,9 @@ func JudgeTokens(file string, t Tokens, source string, src string) []string {
 // spansOf is the spans of file so far.
 func spansOf(m Map[string, []Span], file string) []Span {
 	match m.Get(file) {
-	case Some as s:
+	case option.Some as s:
 		s.Value
-	case None:
+	case option.None:
 		[]Span{}
 	}
 }

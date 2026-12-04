@@ -10,6 +10,7 @@
 // read whose result went unread cannot be dropped.
 
 import io
+import option
 import os
 import strconv
 
@@ -17,62 +18,62 @@ type miss { Key int }
 
 // optMap and optOr are the bodies a prelude Map and Or would have
 // (ABSENCE r2): ordinary generic functions, lowered as any.
-func optMap[T, U, E, R](o Option[T], f func(v T) U fails E needs R) Option[U] fails E needs R {
+func optMap[T, U, E, R](o option.Option[T], f func(v T) U fails E needs R) option.Option[U] fails E needs R {
 	match o {
-	case Some[T] as s:
-		Some{Value: try f(s.Value)}
-	case None:
-		None
+	case option.Some[T] as s:
+		option.Some{Value: try f(s.Value)}
+	case option.None:
+		option.None
 	}
 }
 
-func optOr[T](o Option[T], d T) T {
+func optOr[T](o option.Option[T], d T) T {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		s.Value
-	case None:
+	case option.None:
 		d
 	}
 }
 
 // optThen, optMapOr, optOrElse and optFilter are the bodies a prelude Then,
 // MapOr, OrElse and Filter would have (ABSENCE r3), written as optMap is.
-func optThen[T, U, E, R](o Option[T], f func(v T) Option[U] fails E needs R) Option[U] fails E needs R {
+func optThen[T, U, E, R](o option.Option[T], f func(v T) option.Option[U] fails E needs R) option.Option[U] fails E needs R {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		try f(s.Value)
-	case None:
-		None
+	case option.None:
+		option.None
 	}
 }
 
-func optMapOr[T, U, E, R](o Option[T], d U, f func(v T) U fails E needs R) U fails E needs R {
+func optMapOr[T, U, E, R](o option.Option[T], d U, f func(v T) U fails E needs R) U fails E needs R {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		try f(s.Value)
-	case None:
+	case option.None:
 		d
 	}
 }
 
-func optOrElse[T, E, R](o Option[T], f func() T fails E needs R) T fails E needs R {
+func optOrElse[T, E, R](o option.Option[T], f func() T fails E needs R) T fails E needs R {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		s.Value
-	case None:
+	case option.None:
 		try f()
 	}
 }
 
-func optFilter[T, E, R](o Option[T], p func(v T) bool fails E needs R) Option[T] fails E needs R {
+func optFilter[T, E, R](o option.Option[T], p func(v T) bool fails E needs R) option.Option[T] fails E needs R {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		if try p(s.Value) {
 			return s
 		}
-		None
-	case None:
-		None
+		option.None
+	case option.None:
+		option.None
 	}
 }
 
@@ -86,9 +87,9 @@ type MyOpt[T] = MyHas[T] | MyNone
 
 func myGet(m Map[int, int], k int) MyOpt[int] {
 	match m.Get(k) {
-	case Some[int] as v:
+	case option.Some[int] as v:
 		MyHas{Value: v.Value}
-	case None:
+	case option.None:
 		MyNone
 	}
 }
@@ -166,9 +167,9 @@ func viaOrFail(m Map[int, int], k int) int fails miss { m.Get(k).OrFail(miss{Key
 
 func viaMatch(m Map[int, int], k int) int fails miss {
 	match m.Get(k) {
-	case Some[int] as v:
+	case option.Some[int] as v:
 		v.Value
-	case None:
+	case option.None:
 		miss{Key: k}
 	}
 }
@@ -209,9 +210,9 @@ func mapsHand(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		t = t + match m.Get(i & 2047) {
-		case Some[int] as v:
+		case option.Some[int] as v:
 			v.Value*2 + 1
-		case None:
+		case option.None:
 			0
 		}
 	}
@@ -223,7 +224,7 @@ func mapsHand(m Map[int, int], n int) int {
 func thens(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
-		t = t + optOr(optThen(m.Get(i&2047), func(v int) Option[int] { m.Get(v) }), 0)
+		t = t + optOr(optThen(m.Get(i&2047), func(v int) option.Option[int] { m.Get(v) }), 0)
 	}
 	t
 }
@@ -232,14 +233,14 @@ func thensHand(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		t = t + match m.Get(i & 2047) {
-		case Some[int] as v:
+		case option.Some[int] as v:
 			match m.Get(v.Value) {
-			case Some[int] as w:
+			case option.Some[int] as w:
 				w.Value
-			case None:
+			case option.None:
 				0
 			}
-		case None:
+		case option.None:
 			0
 		}
 	}
@@ -270,9 +271,9 @@ func orElsesHand(m Map[int, int], n int) int {
 	for i in 0..n {
 		let k = i & 2047
 		t = t + match m.Get(k) {
-		case Some[int] as v:
+		case option.Some[int] as v:
 			v.Value
-		case None:
+		case option.None:
 			k & 1
 		}
 	}
@@ -291,13 +292,13 @@ func filtersHand(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		t = t + match m.Get(i & 2047) {
-		case Some[int] as v:
+		case option.Some[int] as v:
 			if v.Value&1 == 0 {
 				v.Value
 			} else {
 				0
 			}
-		case None:
+		case option.None:
 			0
 		}
 	}

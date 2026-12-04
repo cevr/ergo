@@ -9,6 +9,7 @@
 // call whose result went unread cannot be dropped.
 
 import io
+import option
 import os
 import strconv
 
@@ -78,11 +79,11 @@ func tryLets(n int) int {
 }
 
 // orFail is a user's OrFail: its failure is its parameter f.
-func orFail[T, F](o Option[T], f F) T fails F {
+func orFail[T, F](o option.Option[T], f F) T fails F {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		s.Value
-	case None:
+	case option.None:
 		return f
 	}
 }

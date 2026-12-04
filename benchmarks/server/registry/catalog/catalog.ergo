@@ -4,6 +4,7 @@
 // declares the contract every pin store keeps, Pins; package memory
 // provides it.
 
+import option
 import strconv
 import strings
 
@@ -40,27 +41,27 @@ func VersionOf(i int) string { "\(i % 7).\(i % 13).\(i % 5)" }
 
 // Find is the index of the package called name, or None when the catalog
 // has none of that name.
-func Find(name string) Option[int] {
+func Find(name string) option.Option[int] {
 	if name.Len() != 7 || !strings.HasPrefix(name, "pkg") {
-		return None
+		return option.None
 	}
 	let rest = strings.Slice(name, 3, 7)
 	for i in 0..rest.Len() {
 		if rest[i] < '0' || rest[i] > '9' {
-			return None
+			return option.None
 		}
 	}
 	let i = strconv.Atoi(rest) catch {
 	case _:
-		return None
+		return option.None
 	}
-	if i >= Count { None } else { Some{i} }
+	if i >= Count { option.None } else { option.Some{i} }
 }
 
 // FindsEachName: every package is found under its own name, and only there.
 law FindsEachName(i int) {
 	let k = (i%Count + Count) % Count
-	Find(NameOf(k)) == Some{k} && Find(NameOf(k)+"0") == None && Find("pkg"+strings.Slice(NameOf(k), 4, 7)) == None
+	Find(NameOf(k)) == option.Some{k} && Find(NameOf(k)+"0") == option.None && Find("pkg"+strings.Slice(NameOf(k), 4, 7)) == option.None
 }
 
 // Pins is the contract of a pin store. Add keeps a pin for a client, after

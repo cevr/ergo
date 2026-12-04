@@ -9,6 +9,7 @@
 // whose result went unread cannot be dropped.
 
 import io
+import option
 import os
 import strconv
 import url
@@ -32,7 +33,7 @@ func parsed(s string) int {
 	case url.Malformed:
 		return -1
 	}
-	u.Scheme.Len() + u.Opaque.Len() + u.Host.Len() + u.Path.Len() + u.RawQuery.Len() + u.Fragment.Len() + if u.User == None { 0 } else { 1 }
+	u.Scheme.Len() + u.Opaque.Len() + u.Host.Len() + u.Path.Len() + u.RawQuery.Len() + u.Fragment.Len() + if u.User == option.None { 0 } else { 1 }
 }
 
 func bench(n int) int {

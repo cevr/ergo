@@ -2,6 +2,7 @@
 // the life of the process. api's law AgreesWithModel runs against a Table
 // that NewTable makes.
 
+import option
 import registry/catalog
 import sync
 
@@ -36,9 +37,9 @@ func Total(t Table) int { t.shelf.Get().Total }
 // pinsOf is the client's pins in s.
 func pinsOf(s Shelf, client string) []catalog.Pin {
 	match s.ByClient.Get(client) {
-	case Some[[]catalog.Pin] as p:
+	case option.Some[[]catalog.Pin] as p:
 		p.Value
-	case None:
+	case option.None:
 		[]catalog.Pin{}
 	}
 }

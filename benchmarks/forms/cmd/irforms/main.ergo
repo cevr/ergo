@@ -3,6 +3,7 @@ import fs
 import io
 import irforms/view
 import machines
+import option
 import os
 import slices
 import strconv
@@ -98,12 +99,12 @@ func benchStep(n int) int {
 	out
 }
 
-func find(keys []int, k int) Option[int] {
+func find(keys []int, k int) option.Option[int] {
 	let i = k & 63
 	if keys[i] == k {
-		Some[int]{Value: i * 3}
+		option.Some[int]{Value: i * 3}
 	} else {
-		None
+		option.None
 	}
 }
 
@@ -115,9 +116,9 @@ func benchOpt(n int) int {
 	let mut sum = 0
 	for i in 0..n {
 		match find(keys, i&127) {
-		case Some[int] as s:
+		case option.Some[int] as s:
 			sum = sum + s.Value
-		case None:
+		case option.None:
 			sum = sum + 1
 		}
 	}

@@ -12,6 +12,7 @@
 import actor
 import io
 import machines
+import option
 import os
 import strconv
 import task
@@ -19,11 +20,11 @@ import time
 
 func add(s int, e int) machines.Decision[int, int] { machines.Stay[int]{Next: s + e} }
 
-func untimed(s int) Option[machines.Timeout[int]] { None }
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
 
-func unworked(s int) Option[func(send func(e int))] { None }
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
 
-func unexited(s int) Option[func()] { None }
+func unexited(s int) option.Option[func()] { option.None }
 
 // counter adds each signal to its state; an Ask answers the new state.
 func counter() machines.Machine[int, int, int] { machines.Machine[int, int, int]{Initial: 0, Step: add, After: untimed, Work: unworked, Exit: unexited} }
