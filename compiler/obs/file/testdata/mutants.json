@@ -168,6 +168,114 @@
       "killers": [
         "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
       ]
+    },
+    {
+      "name": "obs-file-new-drops-obs-subdir",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "New",
+      "from": "Store{dir: root + \"/obs\", files: files}",
+      "to": "Store{dir: root, files: files}",
+      "rule": "New keeps the store's objects under <root>/obs rather than <root> directly.",
+      "killers": [
+        "compiler/obs/file:law:storeDisk.NewStoresUnderObs"
+      ]
+    },
+    {
+      "name": "obs-file-create-empty-header",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "create",
+      "from": "\ttry write(s, at+\"/header\", header)\n",
+      "to": "\ttry write(s, at+\"/header\", \"\")\n",
+      "rule": "create writes the requested header so Header returns the header the object was created with.",
+      "killers": [
+        "compiler/obs/file:law:storeDisk.HeaderReturnsCreated"
+      ]
+    },
+    {
+      "name": "obs-file-append-skips-header-check",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Append",
+      "from": "\tlet _ = try Header(s, id)\n",
+      "to": "",
+      "rule": "Append checks that the object's header exists and fails with NoObject when the object was never created.",
+      "killers": [
+        "compiler/obs/file:law:storeDisk.AppendRequiresCreatedObject"
+      ]
+    },
+    {
+      "name": "obs-file-export-keeps-slash",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Export",
+      "from": "\tlet path = s.dir + \"/\" + string(id) + \"/\" + strings.ReplaceAll(name, \"/\", \"_\")\n",
+      "to": "\tlet path = s.dir + \"/\" + string(id) + \"/\" + name\n",
+      "rule": "Export replaces slashes in the exported name with underscores so the file lands directly under the object.",
+      "killers": [
+        "compiler/obs/file:law:storeDisk.ExportWithSlashReadsBack"
+      ]
+    },
+    {
+      "name": "obs-file-export-skips-write",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Export",
+      "from": "\ttry write(s, path, strings.FromBytes(data))\n",
+      "to": "\tlet _ = data\n",
+      "rule": "Export writes the exported bytes to the returned path.",
+      "killers": [
+        "compiler/obs/file:law:storeDisk.ExportWithSlashReadsBack"
+      ]
+    },
+    {
+      "name": "obs-file-usage-zero-objects",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Usage",
+      "from": "\t\t\t\tn = n + 1\n",
+      "to": "\t\t\t\tn = n + 0\n",
+      "rule": "Usage counts every created object in each kind's row.",
+      "killers": [
+        "compiler/obs/file:law:storeDisk.UsageCountsCreatedObjects"
+      ]
+    },
+    {
+      "name": "obs-file-os-empty",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Os",
+      "from": "func Os(m Machine) string { os.Current().OS }",
+      "to": "func Os(m Machine) string { \"\" }",
+      "rule": "Os returns os.Current().OS rather than an empty string.",
+      "killers": [
+        "compiler/obs/file:law:machineDisk.OsMatchesCurrent"
+      ]
+    },
+    {
+      "name": "obs-file-setting-returns-none",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Setting",
+      "from": "\tSome[string]{Value: strings.TrimSpace(text)}\n",
+      "to": "\tlet _ = text\n\tNone\n",
+      "rule": "Setting returns the trimmed text read from the host file.",
+      "killers": [
+        "compiler/obs/file:law:machineDisk.SettingReturnsTrimmedText"
+      ]
+    },
+    {
+      "name": "obs-file-env-none",
+      "origin": "wf10 OBS-FILE-KILLERS",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Env",
+      "from": "func Env(m Machine, key string) Option[string] { os.Getenv(m.process, key) }",
+      "to": "func Env(m Machine, key string) Option[string] { None }",
+      "rule": "Env returns the process environment value for a set key and None for an unset key.",
+      "killers": [
+        "compiler/obs/file:law:machineDisk.EnvMatchesProcess"
+      ]
     }
   ]
 }

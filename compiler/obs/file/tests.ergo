@@ -3,4 +3,9 @@ import compiler/obs
 import fs
 import os
 
-let onDisk = context needs os.TestAmbient { obs.Store: New("store", fs.NewTestHost()), obs.Machine: NewMachine(fs.NewTestHost(), os.NewTestHost()) }
+let onDisk = context needs os.TestAmbient {
+	obs.Store:   New("store", fs.NewTestHost()),
+	obs.Machine: NewMachine(fs.NewTestHost(), os.NewTestHost()),
+	storeDisk:   newDiskHost(fs.NewTestHost(), os.NewTestHost()),
+	machineDisk: newDiskHost(fs.NewTestHost(), os.NewTestHost()),
+}
