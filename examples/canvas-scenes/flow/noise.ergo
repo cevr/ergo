@@ -11,7 +11,7 @@ func fade(t float64) float64 { t * t * t * (t*(t*6.0-15.0) + 10.0) }
 func lerp(a float64, b float64, t float64) float64 { a + (b-a)*t }
 
 func gradientAngle(ix int, iy int) float64 {
-	let seeded = uint32(int64(ix)*374761393 + int64(iy)*668265263)
+	let seeded = uint32((int64(ix)*374761393 + int64(iy)*668265263) & 0xffffffff)
 	let mixed = (seeded ^ (seeded >> 13)) * 1274126177
 	let avalanched = mixed ^ (mixed >> 16)
 	float64(avalanched) / 4294967296.0 * twoPi
