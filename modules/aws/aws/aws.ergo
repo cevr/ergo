@@ -94,7 +94,7 @@ func ErrorOf(status int, body string) ErrorBody fails Malformed {
 			text = ""
 		case xml.EndDocument:
 			return ErrorBody{Status: status, Code: code, Message: message, Fields: fields}
-		case xml.Comment, xml.ProcInst:
+		case xml.Comment | xml.ProcInst:
 		}
 	}
 }
@@ -155,7 +155,7 @@ func IntIn(h []http.Field, name string) option.Option[int] fails Malformed {
 	match http.Header(h, name) {
 	case option.Some{v}:
 		let n = strconv.Atoi(v) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return Malformed{Reason: "header \(name) is not a number: \(v)"}
 		}
 		option.Some{n}
@@ -202,7 +202,7 @@ func timeOf(s string, f Format, what string) time.Time fails Malformed {
 		}
 	case EpochSeconds:
 		let n = strconv.ParseInt(s, 10, 64) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return Malformed{Reason: "\(what) is not epoch seconds: \(s)"}
 		}
 		time.Unix(n, 0)

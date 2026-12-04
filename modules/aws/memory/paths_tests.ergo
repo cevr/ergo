@@ -64,7 +64,7 @@ func awsObserveKey(s awsPathSession, key string) string fails awsPathDriveErr {
 	let head = s.head(s3.NewHeadObjectRequest("bk", key)) catch {
 	case s3.NotFound:
 		return "none"
-	case aws.Failed, aws.Malformed, http.RequestFailed:
+	case aws.Failed | aws.Malformed | http.RequestFailed:
 		return awsPathDriveErr{Message: "head failed"}
 	}
 	let n = match head.ContentLength {
@@ -94,13 +94,13 @@ func applyAwsAct(s awsPathSession, act awsPathAct) awsPathOut fails awsPathDrive
 	match act {
 	case AwsActPutStd as a:
 		let _ = s.put(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return awsPathDriveErr{Message: "put std failed"}
 		}
 		AwsOutPutOk
 	case AwsActPutGlacier as a:
 		let _ = s.put(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body, StorageClass: option.Some[s3.StorageClass]{s3.StorageClassGlacier}}) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return awsPathDriveErr{Message: "put glacier failed"}
 		}
 		AwsOutPutOk
@@ -108,7 +108,7 @@ func applyAwsAct(s awsPathSession, act awsPathAct) awsPathOut fails awsPathDrive
 		let out = s.head(s3.NewHeadObjectRequest("bk", a.Key)) catch {
 		case s3.NotFound:
 			return AwsOutNotFound
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return awsPathDriveErr{Message: "head failed"}
 		}
 		let n = match out.ContentLength {
@@ -133,13 +133,13 @@ func applyAwsAct(s awsPathSession, act awsPathAct) awsPathOut fails awsPathDrive
 			return AwsOutNoSuchKey
 		case s3.InvalidObjectState:
 			return AwsOutInvalidState
-		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed:
 			return awsPathDriveErr{Message: "get failed"}
 		}
 		AwsOutGet{Body: got.Get()}
 	case AwsActDel as a:
 		let _ = s.del(s3.NewDeleteObjectRequest("bk", a.Key)) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return awsPathDriveErr{Message: "delete failed"}
 		}
 		AwsOutDelOk
@@ -283,7 +283,7 @@ type AwsPaths {
 		match res.Verdict {
 		case explore.CampaignPassed:
 			res.Counts.PathsCompleted > 0 && res.Counts.MatchedSteps > 0
-		case explore.CampaignRefuted, explore.CampaignIncomplete:
+		case explore.CampaignRefuted | explore.CampaignIncomplete:
 			false
 		}
 	},

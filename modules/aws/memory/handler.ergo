@@ -31,7 +31,7 @@ func answer(m Memory, r http.Request) http.Response {
 		let o = m.HeadObject(s3.NewHeadObjectRequest(bucket, key)) catch {
 		case s3.NotFound as e:
 			return failure(r.Method, e.Status, "NotFound", e.Message, "")
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		return http.Response{Status: 200, Header: objectHeader(o.LastModified, o.ContentLength, o.ETag, o.ContentType, o.Metadata, o.StorageClass), Body: ""}
@@ -49,7 +49,7 @@ func answer(m Memory, r http.Request) http.Response {
 			return failure(r.Method, e.Status, "InvalidObjectState", e.Message, "<StorageClass>GLACIER</StorageClass>")
 		case aws.Failed as e:
 			return failure(r.Method, e.Status, e.Code, e.Message, "")
-		case aws.Malformed, http.RequestFailed, http.SinkFailed:
+		case aws.Malformed | http.RequestFailed | http.SinkFailed:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		let status = if o.ContentRange == option.None { 200 } else { 206 }
@@ -59,7 +59,7 @@ func answer(m Memory, r http.Request) http.Response {
 		let text = match r.Body {
 		case http.Buffered as b:
 			b.Text
-		case http.BodyTooLarge, http.BodyReadFailed:
+		case http.BodyTooLarge | http.BodyReadFailed:
 			return failure(r.Method, 400, "IncompleteBody", "", "")
 		}
 		let class = http.Header(r.Header, "x-amz-storage-class").Map(classOf)
@@ -67,14 +67,14 @@ func answer(m Memory, r http.Request) http.Response {
 		let o = m.PutObject(req) catch {
 		case aws.Failed as e:
 			return failure(r.Method, e.Status, e.Code, e.Message, "")
-		case aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		return http.Response{Status: 200, Header: aws.PutText([]http.Field{}, "ETag", o.ETag), Body: ""}
 	}
 	if r.Method == "DELETE" {
 		let _ = m.DeleteObject(s3.NewDeleteObjectRequest(bucket, key)) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed:
+		case aws.Failed | aws.Malformed | http.RequestFailed:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		return http.Response{Status: 204, Header: []http.Field{}, Body: ""}
@@ -89,7 +89,7 @@ func list(m Memory, bucket string, r http.Request) http.Response {
 	let max = match http.Header(q, "max-keys") {
 	case option.Some{v}:
 		let n = strconv.Atoi(v) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return failure(r.Method, 400, "InvalidArgument", "Provided max-keys not an integer or within integer range", "")
 		}
 		option.Some[int]{n}
@@ -108,7 +108,7 @@ func list(m Memory, bucket string, r http.Request) http.Response {
 	let out = m.ListObjectsV2(req) catch {
 	case aws.Failed as e:
 		return failure(r.Method, e.Status, e.Code, e.Message, "")
-	case s3.NoSuchBucket, aws.Malformed, http.RequestFailed:
+	case s3.NoSuchBucket | aws.Malformed | http.RequestFailed:
 		return failure(r.Method, 500, "InternalError", "", "")
 	}
 	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/xml"}}, Body: s3.EncodeListObjectsV2Output(out)}
@@ -140,7 +140,7 @@ func objectHeader(modified option.Option[time.Time], length option.Option[int], 
 		match v {
 		case s3.StorageClassGlacier:
 			h = h.Append(http.Field{Name: "x-amz-storage-class", Value: "GLACIER"})
-		case s3.StorageClassStandard, s3.StorageClassReducedRedundancy, s3.StorageClassStandardIa, s3.StorageClassOnezoneIa, s3.StorageClassIntelligentTiering, s3.StorageClassDeepArchive, s3.StorageClassOutposts, s3.StorageClassGlacierIr, s3.StorageClassSnow, s3.StorageClassExpressOnezone, s3.StorageClassFsxOpenzfs, s3.StorageClassFsxOntap, s3.StorageClassAwsBackupWarm, s3.StorageClassAwsBackupLowCostWarm, s3.StorageClassOther:
+		case s3.StorageClassStandard | s3.StorageClassReducedRedundancy | s3.StorageClassStandardIa | s3.StorageClassOnezoneIa | s3.StorageClassIntelligentTiering | s3.StorageClassDeepArchive | s3.StorageClassOutposts | s3.StorageClassGlacierIr | s3.StorageClassSnow | s3.StorageClassExpressOnezone | s3.StorageClassFsxOpenzfs | s3.StorageClassFsxOntap | s3.StorageClassAwsBackupWarm | s3.StorageClassAwsBackupLowCostWarm | s3.StorageClassOther:
 		}
 	case option.None:
 	}
@@ -203,7 +203,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 			return false
 		}
 		let got = api.HeadObject(r) catch {
-		case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
+		case s3.NotFound | aws.Failed | aws.Malformed | http.RequestFailed:
 			return false
 		}
 		return got == want
@@ -221,7 +221,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 			return false
 		}
 		let got = api.GetObject(r, func(part string) fails http.SinkFailed { gotBody.Update(func(s string) string { s + part }) }) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
+		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed | s3.InvalidObjectState | s3.NoSuchKey:
 			return false
 		}
 		return got == want && gotBody.Get() == wantBody.Get()
@@ -238,7 +238,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 			return false
 		}
 		let got = api.PutObject(r) catch {
-		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return false
 		}
 		return got == want
@@ -253,7 +253,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 		return false
 	}
 	let got = api.DeleteObject(r) catch {
-	case aws.Failed, aws.Malformed, http.RequestFailed:
+	case aws.Failed | aws.Malformed | http.RequestFailed:
 		return false
 	}
 	got == want

@@ -48,7 +48,7 @@ func Tree(body string, root string) Node fails Malformed {
 			open[i] = Node{..open[i], Children: open[i].Children.Append(done)}
 		case xml.EndDocument:
 			return Malformed{Reason: "a body with no root element"}
-		case xml.Comment, xml.ProcInst:
+		case xml.Comment | xml.ProcInst:
 		}
 	}
 }
@@ -92,7 +92,7 @@ func TextOf(n Node) string fails Malformed { n.Text }
 
 func IntOf(n Node) int fails Malformed {
 	strconv.Atoi(strings.TrimSpace(n.Text)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return Malformed{Reason: "element \(n.Name) is not a number: \(n.Text)"}
 	}
 }
