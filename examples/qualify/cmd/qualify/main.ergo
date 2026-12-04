@@ -164,7 +164,7 @@ func endpoint(net http.Remote, address string) qualify.Suite fails qualify.Unkno
 			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "the one query an endpoint takes is page=N"}
 		}
 		page = strconv.Atoi(strings.TrimPrefix(query, "page=")) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "page is a count of keys"}
 		}
 	}
