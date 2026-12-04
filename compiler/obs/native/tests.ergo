@@ -1,8 +1,61 @@
-// The Recorder's laws on this host: builds under the case's folder.
+// The Recorder's laws on this host: builds under the case's folder, whose
+// root holds a module with a native entry (moduleHere), so the law's ""
+// draw (the working folder) is built on the native route and sampled.
 import compiler/obs
 import exec
 import fs
 import os
 import profile
 
-let onHost = context needs os.TestAmbient { obs.Recorder: New("store", fs.NewTestHost(), os.NewTestHost(), exec.NewTestHost(), profile.NewTestHost()) }
+let onHost = context needs os.TestAmbient { obs.Recorder: New(os.TestFolder()+"/store", moduleHere(fs.NewTestHost()), os.NewTestHost(), exec.NewTestHost(), profile.NewTestHost()) }
+
+let fixtureMod = "module fixture\n"
+
+let fixtureSource = "func Spin(seed int, n int) int {\n\tlet mut x = seed\n\tlet mut i = 0\n\tfor i < n {\n\t\tx = x*3 + i\n\t\ti = i + 1\n\t}\n\tx\n}\n\nfunc Main(argc int) string {\n\tif Spin(argc, argc*2000000)%2 == 0 {\n\t\treturn \"even\\n\"\n\t}\n\t\"odd\\n\"\n}\n"
+
+// moduleHere is files with a module at the test folder's root: its
+// ergo.mod and one package file declaring func Main(argc int).
+func moduleHere(files fs.Host) fs.Host {
+	fs.WriteFileMode(files, "ergo.mod", fixtureMod, fs.Private()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return files
+	}
+	fs.WriteFileMode(files, "fixture.ergo", fixtureSource, fs.Private()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return files
+	}
+	files
+}
+
+// RecordsTheFolderModule: the working folder's module is built on the
+// native route, run and sampled into a whole run. A host that opens no
+// sampled counter, or an operating system without perf_event_open,
+// refuses as the law allows.
+test RecordsTheFolderModule {
+	with onHost {
+		let r = obs.Recorder.Record("", []string{}) catch {
+		case obs.Refused as f:
+			match f.Refusal {
+			case obs.NoCounter, obs.NotOnThisOs:
+				return
+			case obs.NotLowered as l:
+				assert l.Reason == ""
+				return
+			case obs.NoObject as o:
+				assert o.Id+": "+o.Reason == ""
+				return
+			case obs.StoreFailed as s:
+				assert s.Path+": "+s.Reason == ""
+				return
+			case obs.Multiplexed, obs.ClockUnsynced, obs.PtraceDenied, obs.NoDebugFile, obs.ReplayDiverged, obs.ReplayForeignThread, obs.Lossy, obs.DifferentInputs, obs.DifferentToolchain, obs.NotEquivalent, obs.NotRecorded, obs.Ambiguous:
+				assert false
+				return
+			}
+		}
+		assert r.Route == "native"
+		assert r.Image.Len() > 0
+		assert r.Warnings.Len() == 0
+		assert r.Run.Ips.Len() > 0
+		assert profile.Whole(r.Run)
+	}
+}
