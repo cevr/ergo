@@ -111,3 +111,16 @@ let mutParamSrc = "type B { n int }\n\ntype E { N int }\n\nfunc push(b mut B) { 
 test MutParameterOfAFunctionValueIsThePlace {
 	assert mainRunsTo(mutParamSrc, 127)
 }
+
+let seqLib = "type Seq[T own] func(yield func(v T) bool)\n\nfunc Of[T](a T, b T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tif yield(a) {\n\t\t\tlet _ = yield(b)\n\t\t}\n\t})\n}\n"
+
+let seqMain = "import m/lib\n\nfunc Main(argc int) int {\n\tlet mut n = 0\n\tlet s = lib.Of(1, 2)\n\ts(func(v int) bool {\n\t\tn = n + v\n\t\ttrue\n\t})\n\tn = n + 10\n\tn\n}\n"
+
+// LiteralPassedToAnImportedFunctionTypeStays: 2026-12-04, a literal
+// passed to a value of a function type another package names
+// (collections.Seq[int]) was not proved to stay, so its capture of a let
+// mut written after it was refused ("a frame nb2 cannot prove
+// non-escaping captures n"; Go 16; refusals_s/seq_mut_capture).
+test LiteralPassedToAnImportedFunctionTypeStays {
+	assert packagesRunTo([]string{".", "./lib"}, []string{seqMain, seqLib}, 13)
+}

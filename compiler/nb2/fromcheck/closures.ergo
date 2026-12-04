@@ -449,7 +449,7 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 		}
 	}
 	for l in g.lits {
-		if litStays(fb, g, l) {
+		if litStays(pb, fb, g, l) {
 			fb.stays = fb.stays.Put(pnodeIx(fb, l), true)
 		}
 	}
@@ -569,7 +569,7 @@ func shareSlot(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.I
 // the frame (types.md, Function values 2): it is called where it stands,
 // passed for a parameter of a function type that is not own, or bound by
 // a let whose every use is one of those, in no literal that escapes.
-func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
+func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
 	match g.trail.Get(pnodeIx(fb, l)) {
 	case option.Some as c:
 		let ix = dense.SideOf(sidesFb(fb).callAt, pnode(fb, c.Value))
@@ -591,11 +591,11 @@ func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
 			[]dense.ID[syntax.Node]{}
 		}
 		for u in us {
-			if !useStays(fb, g, u) {
+			if !useStays(pb, fb, g, u) {
 				return false
 			}
 			for o in g.lits {
-				if o != l && within(fb, u, o) && !within(fb, l, o) && !litStays(fb, g, o) {
+				if o != l && within(fb, u, o) && !within(fb, l, o) && !litStays(pb, fb, g, o) {
 					return false
 				}
 			}
@@ -603,7 +603,7 @@ func litStays(fb mut Fb, g guard, l dense.ID[syntax.Node]) bool {
 		return true
 	case option.None:
 	}
-	useStays(fb, g, l)
+	useStays(pb, fb, g, l)
 }
 
 // within is whether the node x lies inside the node o.
@@ -613,7 +613,7 @@ func within(fb mut Fb, x dense.ID[syntax.Node], o dense.ID[syntax.Node]) bool {
 
 // useStays is whether the value at x is called where it stands or passed
 // for a parameter of a function type that is not own.
-func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
+func useStays(pb mut Pb, fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 	let tr = parsedOf(fb).Tree
 	let mut at = x
 	let mut p = match g.up.Get(pnodeIx(fb, at)) {
@@ -660,6 +660,14 @@ func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 	} else {
 		match checkedType(fb, ce.Fun) {
 		case option.Some as t:
+			// A value of a function type another package names
+			// (collections.Seq[int]): its declared signature there.
+			let fs = foreignSig(pb, fb, t.Value) catch { case Refused: return false }
+			match fs {
+			case option.Some as f:
+				return funcParam(f.Value.s, f.Value.t, i)
+			case option.None:
+			}
 			sigOf(s, typedOf(fb).K, t.Value) catch {
 			case Refused:
 				return false
@@ -668,11 +676,45 @@ func useStays(fb mut Fb, g guard, x dense.ID[syntax.Node]) bool {
 			return false
 		}
 	}
+	funcParam(s, sg, i)
+}
+
+// funcParam is whether the parameter i of the signature sg (in the pool
+// s) is of a function type that is not own: a literal passed for it stays
+// (types.md, Function values 2).
+func funcParam(s store.Store, sg dense.ID[store.TKey], i int) bool {
 	if store.KindOfType(s, sg) != store.KSig {
 		return false
 	}
 	let ops = store.OperandsOf(s, sg)
 	i < ops.Len()-3 && store.KindOfType(s, ops[i]) == store.KSig
+}
+
+// sigIn is a signature t in the pool s.
+type sigIn { s store.Store, t dense.ID[store.TKey] }
+
+// foreignSig is the declared signature of the function type t (of fb's
+// pool) when another package names it (collections.Seq[int]), in that
+// package's pool; none for any other type.
+func foreignSig(pb mut Pb, fb mut Fb, t dense.ID[store.TKey]) option.Option[sigIn] fails Refused {
+	let k = store.KindOfType(typedOf(fb).S, t)
+	if k != store.KForeign && k != store.KInstance {
+		return option.None
+	}
+	let (path, name, _) = instanceOf(pb, fb.pkg, typedOf(fb), t)
+	if name == "" {
+		return option.None
+	}
+	let dep = try pkgIndex(pb, path)
+	if dep == fb.pkg {
+		return option.None
+	}
+	match try declaredUnder(pb, dep, name) {
+	case option.Some as u:
+		option.Some{sigIn{s: (try typedAt(pb, dep)).S, t: u.Value}}
+	case option.None:
+		option.None
+	}
 }
 
 // loopAround is whether one of loops holds both the positions lit and
