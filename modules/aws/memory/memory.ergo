@@ -121,14 +121,14 @@ func ranged(body string, header option.Option[string]) (string, option.Option[st
 		return (body, option.None)
 	}
 	let first = strconv.Atoi(parts[0]) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return (body, option.None)
 	}
 	let last = if parts[1] == "" {
 		body.Len() - 1
 	} else {
 		strconv.Atoi(parts[1]) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return (body, option.None)
 		}
 	}
@@ -224,12 +224,12 @@ func roundTrips[S s3.S3](on S, key string, body string, name string, note string
 	let meta = "M" + strings.ReplaceAll(strings.ReplaceAll(name, "\n", ""), ":", "") + "x"
 	let r = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: body, Metadata: Map[string, string]{meta: note}}
 	let _ = on.PutObject(r) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 		return false
 	}
 	let got = sync.NewRef[string]("")
 	let out = on.GetObject(s3.NewGetObjectRequest("bk", key), func(part string) fails http.SinkFailed { got.Update(func(s string) string { s + part }) }) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
 		return false
 	}
 	got.Get() == body && out.Metadata == Map[string, string]{strings.ToLower(meta): note} && out.ContentLength == option.Some[int]{body.Len()}
@@ -247,7 +247,7 @@ law ConditionalPutRefuses(key string, a string, b string) {
 func conditional[S s3.S3](on S, key string, a string, b string) bool {
 	let create = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: a, IfNoneMatch: option.Some[string]{"*"}}
 	let first = on.PutObject(create) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 		return false
 	}
 	if !refusedWith(on, s3.PutObjectRequest{..create, Body: b}, 412) {
@@ -262,7 +262,7 @@ func conditional[S s3.S3](on S, key string, a string, b string) bool {
 	let wrong = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: b, IfMatch: option.Some[string]{tag + "x"}}
 	let missing = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key+"/none"), Body: b, IfMatch: option.Some[string]{tag}}
 	let _ = on.PutObject(s3.PutObjectRequest{..wrong, IfMatch: option.Some[string]{tag}}) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 		return false
 	}
 	refusedWith(on, wrong, 412) && refusedWith(on, missing, 404)
@@ -272,7 +272,7 @@ func refusedWith[S s3.S3](on S, r s3.PutObjectRequest, status int) bool {
 	let _ = on.PutObject(r) catch {
 	case aws.Failed as f:
 		return f.Status == status
-	case _:
+	case aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 		return false
 	}
 	false
@@ -291,7 +291,7 @@ law RangeIsTheSlice(key string, body string, first int, count int) {
 
 func sliced[S s3.S3](on S, key string, body string, first int, n int) bool {
 	let _ = on.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: body}) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 		return false
 	}
 	let got = sync.NewRef[string]("")
@@ -299,7 +299,7 @@ func sliced[S s3.S3](on S, key string, body string, first int, n int) bool {
 	let out = on.GetObject(r, func(part string) fails http.SinkFailed { got.Update(func(s string) string { s + part }) }) catch {
 	case aws.Failed as e:
 		return first >= body.Len() && e.Status == 416 && e.Code == "InvalidRange"
-	case _:
+	case aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
 		return false
 	}
 	let end = if first+n > body.Len() { body.Len() } else { first + n }

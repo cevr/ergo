@@ -155,7 +155,7 @@ func IntIn(h []http.Field, name string) option.Option[int] fails Malformed {
 	match http.Header(h, name) {
 	case option.Some{v}:
 		let n = strconv.Atoi(v) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return Malformed{Reason: "header \(name) is not a number: \(v)"}
 		}
 		option.Some{n}
@@ -169,7 +169,7 @@ func BoolIn(h []http.Field, name string) option.Option[bool] fails Malformed {
 	match http.Header(h, name) {
 	case option.Some{v}:
 		let b = strconv.ParseBool(v) catch {
-		case _:
+		case strconv.Malformed:
 			return Malformed{Reason: "header \(name) is not a flag: \(v)"}
 		}
 		option.Some{b}
@@ -192,17 +192,17 @@ func timeOf(s string, f Format, what string) time.Time fails Malformed {
 	match f {
 	case HTTPDate:
 		time.Parse(httpDate, s) catch {
-		case _:
+		case time.ParseError:
 			return Malformed{Reason: "\(what) is not an HTTP date: \(s)"}
 		}
 	case DateTime:
 		time.Parse(time.RFC3339, s) catch {
-		case _:
+		case time.ParseError:
 			return Malformed{Reason: "\(what) is not a date-time: \(s)"}
 		}
 	case EpochSeconds:
 		let n = strconv.ParseInt(s, 10, 64) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return Malformed{Reason: "\(what) is not epoch seconds: \(s)"}
 		}
 		time.Unix(n, 0)
@@ -395,7 +395,7 @@ law LabelDecodes(s string) {
 	let mut back = []string{}
 	for seg in strings.Split(Label(s, true), "/") {
 		back = back.Append(url.PathUnescape(seg) catch {
-		case _:
+		case url.Malformed:
 			return false
 		})
 	}
