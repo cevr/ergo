@@ -353,10 +353,10 @@ func sha384Bytes(msg []byte) []byte {
 	let bitHi = msgLen >> uint64(61)
 	let bitLo = msgLen << uint64(3)
 	for shift in []uint64{uint64(56), uint64(48), uint64(40), uint64(32), uint64(24), uint64(16), uint64(8), uint64(0)} {
-		padded = padded.Append(uint8(bitHi >> shift))
+		padded = padded.Append(uint8(bitHi >> shift & 0xff))
 	}
 	for shift in []uint64{uint64(56), uint64(48), uint64(40), uint64(32), uint64(24), uint64(16), uint64(8), uint64(0)} {
-		padded = padded.Append(uint8(bitLo >> shift))
+		padded = padded.Append(uint8(bitLo >> shift & 0xff))
 	}
 
 	let mut w = slices.WithCapacity[uint64](80)
@@ -410,7 +410,7 @@ func sha384Bytes(msg []byte) []byte {
 	let mut out = slices.WithCapacity[byte](48)
 	for v in []uint64{h0, h1, h2, h3, h4, h5} {
 		for shift in []uint64{uint64(56), uint64(48), uint64(40), uint64(32), uint64(24), uint64(16), uint64(8), uint64(0)} {
-			out = out.Append(uint8(v >> shift))
+			out = out.Append(uint8(v >> shift & 0xff))
 		}
 	}
 	out
@@ -418,15 +418,15 @@ func sha384Bytes(msg []byte) []byte {
 
 func appendU32BE(out []byte, v uint32) []byte {
 	let r = out.Append(uint8(v >> uint32(24)))
-	let r2 = r.Append(uint8(v >> uint32(16)))
-	let r3 = r2.Append(uint8(v >> uint32(8)))
-	r3.Append(uint8(v))
+	let r2 = r.Append(uint8(v >> uint32(16) & 0xff))
+	let r3 = r2.Append(uint8(v >> uint32(8) & 0xff))
+	r3.Append(uint8(v & 0xff))
 }
 
 func appendU32LE(out []byte, v uint32) []byte {
-	let r = out.Append(uint8(v))
-	let r2 = r.Append(uint8(v >> uint32(8)))
-	let r3 = r2.Append(uint8(v >> uint32(16)))
+	let r = out.Append(uint8(v & 0xff))
+	let r2 = r.Append(uint8(v >> uint32(8) & 0xff))
+	let r3 = r2.Append(uint8(v >> uint32(16) & 0xff))
 	r3.Append(uint8(v >> uint32(24)))
 }
 
