@@ -222,7 +222,7 @@ func expect(model Map[string, []string], total int, r http.Request, op int) (int
 	match k % 8 {
 	case 0, 1, 2:
 		let pin = "{\"name\":\"" + catalog.NameOf(k%catalog.Count) + "\",\"version\":\"1.\(k % 3).0\"}"
-		(201, "{\"client\":\"" + client + "\",\"pins\":\(len(mine) + 1)}", client, pin)
+		(201, "{\"client\":\"" + client + "\",\"pins\":\(mine.Len() + 1)}", client, pin)
 	case 3:
 		(404, "{\"error\":\"no package pkx" + strconv.Itoa(k%10) + "\"}", "", "")
 	case 4:

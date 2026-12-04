@@ -21,14 +21,14 @@ type Manifest { Rows []Planned, Problems []string }
 // ParseManifest reads the manifest named file.
 func ParseManifest(file string, body string) Manifest {
 	let lines = rows(body)
-	if len(lines) == 0 || lines[0] != manifestHeader {
+	if lines.Len() == 0 || lines[0] != manifestHeader {
 		return Manifest{Rows: []Planned{}, Problems: []string{"\(file):1: the first line is not \"path<TAB>feature<TAB>check\""}}
 	}
 	let mut out = []Planned{}
 	let mut problems = []string{}
-	for i in 1..len(lines) {
+	for i in 1..lines.Len() {
 		let cells = strings.Split(lines[i], "\t")
-		if len(cells) != 3 || cells[0] == "" || cells[1] == "" || cells[2] == "" {
+		if cells.Len() != 3 || cells[0] == "" || cells[1] == "" || cells[2] == "" {
 			problems = problems.Append("\(file):\(i + 1): a row is a path, a feature and a check, none empty")
 			continue
 		}
@@ -108,7 +108,7 @@ func diagnostics(out string) int {
 	case json.Object as o:
 		match member(o, "diagnostics") {
 		case json.Array as a:
-			len(a.Items)
+			a.Items.Len()
 		case _:
 			-1
 		}

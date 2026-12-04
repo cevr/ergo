@@ -23,7 +23,7 @@ func Add(t Table, client string, pin catalog.Pin) int {
 		let pins = pinsOf(s, client).Append(pin)
 		let mut by = s.ByClient
 		by[client] = pins
-		(len(pins), Shelf{ByClient: by, Total: s.Total + 1})
+		(pins.Len(), Shelf{ByClient: by, Total: s.Total + 1})
 	})
 }
 

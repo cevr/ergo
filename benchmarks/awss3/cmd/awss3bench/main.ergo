@@ -45,7 +45,7 @@ func bench(n int) int {
 			t = t + v.Value
 		case None:
 		}
-		let _ = api.GetObject(get, func(part string) fails http.SinkFailed { size.Update(func(s int) int { s + len(part) }) }) catch {
+		let _ = api.GetObject(get, func(part string) fails http.SinkFailed { size.Update(func(s int) int { s + part.Len() }) }) catch {
 		case _:
 			return -1
 		}
@@ -60,7 +60,7 @@ func bench(n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 || args[0] != "bench" || args[1] != "calls" {
+		if args.Len() != 3 || args[0] != "bench" || args[1] != "calls" {
 			return os.Exit{Code: 2, Message: "usage: awss3bench bench calls N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

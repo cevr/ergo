@@ -51,7 +51,7 @@ func wireLeafSum(n int) int64 {
 		case _:
 			return -1
 		}
-		total = total + v.At.UnixSeconds()%1000 + int64(len(v.Data.String()))
+		total = total + v.At.UnixSeconds()%1000 + int64(v.Data.String().Len())
 	}
 	total
 }
@@ -175,7 +175,7 @@ func taggedSum(n int) int {
 		case Unlabelled as x:
 			sum = sum + x.Count
 		case Labelled as x:
-			sum = sum + x.Count + len(x.Label)
+			sum = sum + x.Count + x.Label.Len()
 		}
 	}
 	sum
@@ -206,7 +206,7 @@ func rowSum(n int) int {
 		case PlainEntry as x:
 			sum = sum + x.Count
 		case NoteItem as x:
-			sum = sum + x.Count + len(x.Label)
+			sum = sum + x.Count + x.Label.Len()
 		}
 	}
 	sum
@@ -318,7 +318,7 @@ func valueSum(n int) int {
 		}
 		match v {
 		case json.Object as o:
-			sum = sum + len(o.Members)
+			sum = sum + o.Members.Len()
 		case _:
 		}
 	}
@@ -383,7 +383,7 @@ func bench(kind string, n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: readerbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

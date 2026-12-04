@@ -15,12 +15,12 @@ func Scanned(dump string) Map[string, []Span] {
 	let mut file = ""
 	for line in rows(dump) {
 		let cells = strings.Split(line, " ")
-		if cells[0] == "F" && len(cells) == 2 {
+		if cells[0] == "F" && cells.Len() == 2 {
 			file = cells[1]
 			out[file] = []Span{}
-		} else if cells[0] == "T" && len(cells) == 4 {
+		} else if cells[0] == "T" && cells.Len() == 4 {
 			out[file] = spansOf(out, file).Append(Span{Start: number(cells[2]), End: number(cells[3])})
-		} else if cells[0] == "C" && len(cells) == 3 {
+		} else if cells[0] == "C" && cells.Len() == 3 {
 			out[file] = spansOf(out, file).Append(Span{Start: number(cells[1]), End: number(cells[2])})
 		}
 	}
@@ -69,7 +69,7 @@ func ParseTokens(file string, body string) Tokens {
 	let mut out = []TokenRow{}
 	match member(o, "tokens") {
 	case json.Array as a:
-		for i in 0..len(a.Items) {
+		for i in 0..a.Items.Len() {
 			let r = row(a.Items[i])
 			if r.Line < 1 || r.Col < 1 || r.End <= r.Col || r.Kind == "" {
 				problems = problems.Append("\(file): token \(i) is not [line, col, end, kind] with end after col")
@@ -91,7 +91,7 @@ func TokenSpans(src string, records []TokenRow) []Span {
 	let starts = lineStarts(src)
 	let mut out = []Span{}
 	for r in records {
-		if r.Line > len(starts) {
+		if r.Line > starts.Len() {
 			continue
 		}
 		let first = starts[r.Line-1] + r.Col - 1
@@ -101,13 +101,13 @@ func TokenSpans(src string, records []TokenRow) []Span {
 			continue
 		}
 		let mut i = first
-		for i < last && i < len(src) {
+		for i < last && i < src.Len() {
 			if !isWord(src[i]) {
 				i = i + 1
 				continue
 			}
 			let mut j = i
-			for j < last && j < len(src) && isWord(src[j]) {
+			for j < last && j < src.Len() && isWord(src[j]) {
 				j = j + 1
 			}
 			out = out.Append(Span{Start: i, End: j})
@@ -181,7 +181,7 @@ func row(v json.Value) TokenRow {
 	let bad = TokenRow{Line: 0, Col: 0, End: 0, Kind: ""}
 	match v {
 	case json.Array as a:
-		if len(a.Items) != 4 {
+		if a.Items.Len() != 4 {
 			return bad
 		}
 		TokenRow{Line: integer(a.Items[0]), Col: integer(a.Items[1]), End: integer(a.Items[2]), Kind: stringOf(a.Items[3])}

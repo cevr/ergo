@@ -155,7 +155,7 @@ func bench(kind string, n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 || args[1] != "named" && args[1] != "spelled" && args[1] != "match" {
+		if args.Len() != 3 || args[1] != "named" && args[1] != "spelled" && args[1] != "match" {
 			return os.Exit{Code: 2, Message: "usage: namedrowbench bench named|spelled|match N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

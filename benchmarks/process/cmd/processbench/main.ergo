@@ -27,7 +27,7 @@ func run(n int, l process.Limits) int fails os.Exit needs Scheduler {
 
 func main() fails os.Exit needs Console | Ambient {
 	let args = os.NewHost().Args()
-	if len(args) != 3 || args[0] != "bench" {
+	if args.Len() != 3 || args[0] != "bench" {
 		return os.Exit{Code: 2, Message: "usage: processbench bench KIND N"}
 	}
 	let n = strconv.Atoi(args[2]) catch {

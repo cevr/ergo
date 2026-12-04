@@ -40,7 +40,7 @@ func bench(n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: totpbench bench verify N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

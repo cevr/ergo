@@ -19,11 +19,11 @@ func run(args []string) fails os.Exit needs fs.Files | exec.Runner | io.Stdout {
 	let mut ergo = "ergo"
 	let mut root = "site"
 	let mut i = 0
-	for i < len(args) {
-		if args[i] == "-ergo" && i+1 < len(args) {
+	for i < args.Len() {
+		if args[i] == "-ergo" && i+1 < args.Len() {
 			ergo = args[i+1]
 			i = i + 2
-		} else if len(args) == i+1 && args[i] != "" && args[i][0] != '-' {
+		} else if args.Len() == i+1 && args[i] != "" && args[i][0] != '-' {
 			root = args[i]
 			i = i + 1
 		} else {
@@ -34,8 +34,8 @@ func run(args []string) fails os.Exit needs fs.Files | exec.Runner | io.Stdout {
 	for p in r.Problems {
 		io.Stdout.Println(p)
 	}
-	if len(r.Problems) > 0 {
-		return os.Exit{Code: 1, Message: "snippets: \(len(r.Problems)) problems"}
+	if r.Problems.Len() > 0 {
+		return os.Exit{Code: 1, Message: "snippets: \(r.Problems.Len()) problems"}
 	}
 	io.Stdout.Println("snippets: ok: \(r.Checked) checked packages, \(r.Planned) planned snippets on credit, \(r.Marks) marks files, \(r.Tokens) tokens files, \(r.Shown) shown numbers")
 }

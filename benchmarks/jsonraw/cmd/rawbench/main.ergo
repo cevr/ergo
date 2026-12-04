@@ -25,7 +25,7 @@ func bench(n int) int {
 		case _:
 			return -1
 		}
-		sum = sum + len(json.Encode(codec, r))
+		sum = sum + json.Encode(codec, r).Len()
 	}
 	sum
 }
@@ -33,7 +33,7 @@ func bench(n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 2 {
+		if args.Len() != 2 {
 			return os.Exit{Code: 2, Message: "usage: rawbench bench N"}
 		}
 		let n = strconv.Atoi(args[1]) catch {

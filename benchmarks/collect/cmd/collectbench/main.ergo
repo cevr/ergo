@@ -64,7 +64,7 @@ func reslicePart(r int) int {
 		ys = ys.Append(src[i])
 	}
 	ys = ys.Append(r)
-	ys[r&63] + len(ys)
+	ys[r&63] + ys.Len()
 }
 
 // Parsed is a parsed line: its fields and its number.
@@ -79,7 +79,7 @@ func resliceFieldPart(r int) int {
 		ys = ys.Append(rec.items[i])
 	}
 	ys = ys.Append(r)
-	ys[r&63] + len(ys) + rec.n
+	ys[r&63] + ys.Len() + rec.n
 }
 
 // resliceGapPart is reslicePart with a statement between the empty let
@@ -92,7 +92,7 @@ func resliceGapPart(r int) int {
 		ys = ys.Append(src[i])
 	}
 	ys = ys.Append(r)
-	ys[k] + len(ys)
+	ys[k] + ys.Len()
 }
 
 func resliceBench(field bool, n int) int {
@@ -140,7 +140,7 @@ func partsBench(kind string, n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: collectbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

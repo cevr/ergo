@@ -26,16 +26,16 @@ type Marks { Rows []Mark, Problems []string }
 // ParseMarks reads the marks file named file.
 func ParseMarks(file string, text string) Marks {
 	let lines = rows(text)
-	if len(lines) == 0 || lines[0] != marksHeader {
+	if lines.Len() == 0 || lines[0] != marksHeader {
 		return Marks{Rows: []Mark{}, Problems: []string{"\(file):1: the first line is not \(strconv.Quote(marksHeader))"}}
 	}
 	let mut marks = []Mark{}
 	let mut problems = []string{}
-	for i in 1..len(lines) {
+	for i in 1..lines.Len() {
 		let cells = strings.Split(lines[i], "\t")
 		let at = "\(file):\(i + 1)"
-		if len(cells) != 5 {
-			problems = problems.Append("\(at): a row has 5 cells, this one \(len(cells))")
+		if cells.Len() != 5 {
+			problems = problems.Append("\(at): a row has 5 cells, this one \(cells.Len())")
 			continue
 		}
 		let line = number(cells[0])
@@ -63,7 +63,7 @@ func JudgeMarks(file string, src string, marks []Mark, tokens []Span) []string {
 	let mut prev = Mark{Line: 0, Col: 0, End: 0, Class: "", Text: ""}
 	for m in marks {
 		let at = "\(file).marks.tsv \(m.Line):\(m.Col)"
-		if m.Line > len(starts) {
+		if m.Line > starts.Len() {
 			problems = problems.Append("\(at): \(file) has no line \(m.Line)")
 			continue
 		}
@@ -110,8 +110,8 @@ func known(class string) bool {
 // rows is the lines of text, without a last empty line.
 func rows(text string) []string {
 	let lines = strings.Split(text, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		return lines[:len(lines)-1]
+	if lines.Len() > 0 && lines[lines.Len()-1] == "" {
+		return lines[:lines.Len()-1]
 	}
 	lines
 }
@@ -127,8 +127,8 @@ func number(s string) int {
 // lineStarts is the byte offset of the start of each line of src.
 func lineStarts(src string) []int {
 	let mut starts = []int{0}
-	for i in 0..len(src) {
-		if src[i] == '\n' && i+1 < len(src) {
+	for i in 0..src.Len() {
+		if src[i] == '\n' && i+1 < src.Len() {
 			starts = starts.Append(i + 1)
 		}
 	}
@@ -139,7 +139,7 @@ func lineStarts(src string) []int {
 // first, or the length of src.
 func lineEnd(src string, first int) int {
 	let mut i = first
-	for i < len(src) && src[i] != '\n' {
+	for i < src.Len() && src[i] != '\n' {
 		i = i + 1
 	}
 	i

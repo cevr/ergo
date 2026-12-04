@@ -32,8 +32,8 @@ func Bench(n int) int {
 	let mut sum = 0
 	with context { counter.Counter: counter.Tally } {
 		for i in 0..n {
-			let o = countercli.Run(cycle[i%len(cycle)], p)
-			sum = sum + o.Code + len(o.Out)
+			let o = countercli.Run(cycle[i%cycle.Len()], p)
+			sum = sum + o.Code + o.Out.Len()
 			if o.Err != "" {
 				sum = sum + 1
 			}
@@ -44,7 +44,7 @@ func Bench(n int) int {
 
 func main() fails os.Exit needs Console | Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
-	if len(args) != 2 || args[0] != "bench" {
+	if args.Len() != 2 || args[0] != "bench" {
 		return os.Exit{Code: 2, Message: "usage: clibench bench N"}
 	}
 	let n = strconv.Atoi(args[1]) catch {

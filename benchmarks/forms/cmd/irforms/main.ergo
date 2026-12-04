@@ -181,7 +181,7 @@ type Tree { Kind []int, A []int, B []int, Extra []int, W int }
 
 type Node = Leaf{V int} | Add{L int, R int} | Neg{X int} | Mul{L int, R int} | Zero{}
 
-func Len(t Tree) int { len(t.Kind) }
+func Len(t Tree) int { t.Kind.Len() }
 
 // ergo-lint-disable-next-line duplicate-func -- the forms benchmark times a same-package ViewOf (viewlocal) against view.ViewOf across a package (viewcross); the local copy is the measured case
 func ViewOf(t Tree, id int) Node {
@@ -410,7 +410,7 @@ func benchPipeLoops(n int) int {
 	for i in 0..n {
 		xs = xs.Append(i)
 	}
-	let mut ys = slices.WithCapacity[int](len(xs))
+	let mut ys = slices.WithCapacity[int](xs.Len())
 	for x in xs {
 		ys = ys.Append(x*3 + 1)
 	}
@@ -573,7 +573,7 @@ func run(kind string, n int, h fs.Host) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: irforms bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

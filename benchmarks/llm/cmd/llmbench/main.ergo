@@ -43,7 +43,7 @@ func bench(kind string, n int) int needs Ambient {
 	let mut t = 0
 	if kind == "fold" {
 		for r in 0..n/part {
-			t = t + len(llm.Fold(reply(r)).Text)
+			t = t + llm.Fold(reply(r)).Text.Len()
 		}
 	}
 	if kind == "policy" {
@@ -56,7 +56,7 @@ func bench(kind string, n int) int needs Ambient {
 			case _:
 				return -1
 			}
-			t = t + len(turn.Text)
+			t = t + turn.Text.Len()
 		}
 		t = t + llm.Used(m).Output
 	}
@@ -77,7 +77,7 @@ func bench(kind string, n int) int needs Ambient {
 			case _:
 				return -1
 			}
-			t = t + len(got.Text)
+			t = t + got.Text.Len()
 		}
 	}
 	t
@@ -86,7 +86,7 @@ func bench(kind string, n int) int needs Ambient {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: llmbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

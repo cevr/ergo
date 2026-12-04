@@ -31,15 +31,15 @@ type ShownRows { Rows []Shown, Problems []string }
 // ParseShown reads shown.tsv, named file.
 func ParseShown(file string, body string) ShownRows {
 	let lines = rows(body)
-	if len(lines) == 0 || lines[0] != shownHeader {
+	if lines.Len() == 0 || lines[0] != shownHeader {
 		return ShownRows{Rows: []Shown{}, Problems: []string{"\(file):1: the first line is not \"receipt<TAB>case<TAB>counter<TAB>base<TAB>label\""}}
 	}
 	let mut out = []Shown{}
 	let mut problems = []string{}
-	for i in 1..len(lines) {
+	for i in 1..lines.Len() {
 		let c = strings.Split(lines[i], "\t")
-		if len(c) != 5 {
-			problems = problems.Append("\(file):\(i + 1): a row has 5 cells, this one \(len(c))")
+		if c.Len() != 5 {
+			problems = problems.Append("\(file):\(i + 1): a row has 5 cells, this one \(c.Len())")
 			continue
 		}
 		out = out.Append(Shown{Receipt: c[0], Case: c[1], Counter: c[2], Base: c[3], Label: c[4]})

@@ -15,7 +15,7 @@ extern go copy func copyInto[T](dst *[]T, src []T) int
 // push is Append in plain Ergo over the kernel: a cut into the room after
 // xs's length, or a new array twice the size, then an index write.
 func push[T](xs own []T, x own T) []T {
-	let n = len(xs)
+	let n = xs.Len()
 	if n < room(xs) {
 		let mut ys = xs[0 : n+1]
 		ys[n] = x
@@ -30,7 +30,7 @@ func push[T](xs own []T, x own T) []T {
 
 // pushInt is push at one type, with no type parameter.
 func pushInt(xs []int, x int) []int {
-	let n = len(xs)
+	let n = xs.Len()
 	if n < room(xs) {
 		let mut ys = xs[0 : n+1]
 		ys[n] = x
@@ -47,7 +47,7 @@ func pushInt(xs []int, x int) []int {
 // index write per element. (A copy into a cut of out would write the cut,
 // a value, not out: Ergo has no borrow of a sub-slice.)
 func repeat[T](xs []T, k int) []T {
-	let m = len(xs)
+	let m = xs.Len()
 	let mut out = MakeSlice[T](m * k)[0 : m*k]
 	for i in 0..k {
 		for j in 0..m {
@@ -59,7 +59,7 @@ func repeat[T](xs []T, k int) []T {
 
 // repeatAppend is Repeat in plain Ergo with the built-in Append only.
 func repeatAppend[T](xs []T, k int) []T {
-	let mut out = MakeSlice[T](len(xs) * k)
+	let mut out = MakeSlice[T](xs.Len() * k)
 	for _ in 0..k {
 		for x in xs {
 			out = out.Append(x)
@@ -73,7 +73,7 @@ func benchAppend(n int) int {
 	for i in 0..n {
 		xs = xs.Append(i)
 	}
-	len(xs) + xs[n-1]
+	xs.Len() + xs[n-1]
 }
 
 func benchExtern(n int) int {
@@ -81,7 +81,7 @@ func benchExtern(n int) int {
 	for i in 0..n {
 		xs = pushGo(xs, i)
 	}
-	len(xs) + xs[n-1]
+	xs.Len() + xs[n-1]
 }
 
 func benchPlain(n int) int {
@@ -89,7 +89,7 @@ func benchPlain(n int) int {
 	for i in 0..n {
 		xs = push(xs, i)
 	}
-	len(xs) + xs[n-1]
+	xs.Len() + xs[n-1]
 }
 
 func benchPlainInt(n int) int {
@@ -97,7 +97,7 @@ func benchPlainInt(n int) int {
 	for i in 0..n {
 		xs = pushInt(xs, i)
 	}
-	len(xs) + xs[n-1]
+	xs.Len() + xs[n-1]
 }
 
 // One unit of the Repeat kinds is one element of the result: n/64 repeats
@@ -135,7 +135,7 @@ func run(kind string, n int) int {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: nb bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {

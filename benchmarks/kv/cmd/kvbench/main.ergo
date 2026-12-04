@@ -37,7 +37,7 @@ func gets(n int) int fails kv.Failed {
 	for i in 0..n {
 		match try s.Get(ks[i%64]) {
 		case Some[string] as v:
-			found += len(v.Value)
+			found += v.Value.Len()
 		case None:
 		}
 	}
@@ -71,7 +71,7 @@ func bench(kind string, n int, dir string) int fails kv.Failed needs Ambient {
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: kvbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
