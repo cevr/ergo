@@ -322,7 +322,7 @@ func hostFollows(a actor.Actor[Lab, Signal, machines.Decision[Lab, core.Never]],
 			mounted = mounted || p == PatchPhase
 		}
 		ui.Play(&h, script) catch {
-		case _:
+		case ui.BadPatch, actor.Stopped, ui.NoNode, ui.Ambiguous, ui.Mismatch:
 			return false
 		}
 		let shown = ui.StateOf(&h).Warnings

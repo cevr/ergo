@@ -69,7 +69,7 @@ test CircularNamesTheRing {
 		case Circular as c:
 			assert c.Path == []Pin{Pin{Name: "a", V: v("1.0.0")}, Pin{Name: "b", V: v("1.0.0")}, Pin{Name: "c", V: v("1.0.0")}, Pin{Name: "a", V: v("1.0.0")}}
 			return
-		case _:
+		case UnknownPackage, UnknownVersion, NoVersion, NoPlan, TooHard:
 			assert false
 			return
 		}

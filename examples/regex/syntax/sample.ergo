@@ -138,11 +138,11 @@ law ParsedIsCanonical(text string, seed int) {
 // that prints and parses back to itself.
 func canonical(text string) bool {
 	let n = Parse(text) catch {
-	case _:
+	case Unclosed, Unopened, NothingToRepeat, TrailingEscape, UnclosedClass, BadRange, BadGroup, BadRepeat:
 		return true
 	}
 	let back = Parse(Print(n)) catch {
-	case _:
+	case Unclosed, Unopened, NothingToRepeat, TrailingEscape, UnclosedClass, BadRange, BadGroup, BadRepeat:
 		return false
 	}
 	back == n

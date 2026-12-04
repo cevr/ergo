@@ -68,7 +68,7 @@ law ResolutionIsSound(entries []Entry, root []Need) {
 	let r = RootOf(root)
 	with context { Index: t } {
 		let p = Resolve(r) catch {
-		case _:
+		case UnknownPackage, UnknownVersion, NoVersion, NoPlan, TooHard, Circular:
 			return true
 		}
 		Sound(t, r, p)

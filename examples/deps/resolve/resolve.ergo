@@ -31,7 +31,7 @@ law NoVersionIsHonest(entries []Entry, root []Need) {
 				return false
 			}
 			return slices.IndexFunc(vs, func(v semver.Version) bool { keepsAll(n.Wants, v) }) < 0
-		case _:
+		case UnknownPackage, UnknownVersion, NoPlan, TooHard, Circular:
 			return true
 		}
 		true
