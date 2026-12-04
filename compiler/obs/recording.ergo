@@ -201,7 +201,7 @@ func stringsOf(lens []uint64, words []uint64) []string {
 	let mut bytes = []byte{}
 	for w in words {
 		for k in 0..8 {
-			bytes = bytes.Append(byte(w >> uint64(8*k)))
+			bytes = bytes.Append(byte(w >> uint64(8*k) & 0xff))
 		}
 	}
 	let mut out = []string{}

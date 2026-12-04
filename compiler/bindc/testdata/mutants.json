@@ -208,6 +208,16 @@
       "anchor": {
         "tests": ["compiler/bindc:law:BindAndEmitRoundTrips"]
       }
+    },
+    {
+      "name": "conv-bindc-constant-int64-checked",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/bindc/model.ergo",
+      "decl": "ConstantInt64",
+      "from": "\tbits.Signed64(raw)\n",
+      "to": "\tint64(raw)\n",
+      "rule": "ConstantInt64 reads a raw 64-bit two's-complement C constant pattern with bits.Signed64 so values >= 2^63 do not fault.",
+      "killers": ["compiler/bindc:law:ConstantInt64Signed64RoundTrip"]
     }
   ]
 }

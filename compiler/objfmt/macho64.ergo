@@ -355,7 +355,7 @@ func writeMachoSecRelocs(w mut Buf, o Object, sec uint32, symToMacho []uint32) (
 		let mSym = symToMacho[int(o.RelocSym[i])]
 		let (rType, pcrel, length) = machoRelocSpec(o.Arch, kind)
 		if isArm64 && kind != RelocAbs64 && addend != uint64(0) {
-			writeMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)
+			writeMachoRelocEntry(w, off, uint32(addend&0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)
 			count = count + uint32(1)
 		}
 		writeMachoRelocEntry(w, off, mSym, pcrel, length, uint32(1), rType)
@@ -447,6 +447,19 @@ func buildMachoSectionLayouts(o Object, segFileOff uint32) ([]machoSecLayout, []
 // WriteMachO64 serializes o into a standard Mach-O64 relocatable object file (MH_OBJECT).
 func WriteMachO64(o Object) []byte fails ObjError {
 	try WriteMachO64With(o, []ExtraSection{})
+}
+
+// WriteMachO64EncodesWideArm64Addend: WriteMachO64 encodes ARM64 relocations
+// with addends >= 2^32 (masked to 24 bits in Arm64RelocAddend) without faulting.
+law WriteMachO64EncodesWideArm64Addend(lo uint16) {
+	let addend = uint64(0x100000000) | uint64(lo) | uint64(1)
+	let mut o = NewObject(ArchARM64)
+	let sym = o.EnsureUndefSym("_ext")
+	o.Text = []byte{byte(0), byte(0), byte(0), byte(0)}
+	o.AddReloc(RelocSpec{Sec: SecText, Off: uint32(0), Kind: RelocCall, Sym: sym, Addend: addend})
+	let raw = WriteMachO64(o) catch { case ObjError: return false }
+	let dec = DecodeMachO64(raw) catch { case DecodeError: return false }
+	dec.CpuType == MachoCpuTypeArm64 && dec.RelocAddrs.Len() == 2 && dec.RelocSymNums[0] == uint32(addend&0x00ffffff)
 }
 
 // MachOExtraAddrs is the address each extra section of o gets in the

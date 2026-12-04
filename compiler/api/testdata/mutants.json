@@ -1,0 +1,15 @@
+{
+  "about": "compiler/api: in-process self-hosted compiler API.",
+  "mutants": [
+    {
+      "name": "conv-api-ir-version-checked-int64",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/api/ir.ergo",
+      "decl": "replay",
+      "from": "\tlet mut b = ir.NewBuilder(bits.Signed64(uint64(lo) | uint64(hi)<<uint64(32)))\n",
+      "to": "\tlet mut b = ir.NewBuilder(int64(uint64(lo) | uint64(hi)<<uint64(32)))\n",
+      "rule": "replay unpacks a 64-bit IR version from two uint32 words with bits.Signed64 so bit 63 set does not fault.",
+      "killers": ["compiler/api:law:IRWriteSignedVersionRoundTrips"]
+    }
+  ]
+}
