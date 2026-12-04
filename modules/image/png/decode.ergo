@@ -450,8 +450,8 @@ func sampleAt(cur []byte, o int, bitDepth int, k int) int {
 
 func put(pix mut []byte, at int, v int, wide bool) {
 	if wide {
-		(*pix)[at] = byte(v >> 8)
-		(*pix)[at+1] = byte(v)
+		(*pix)[at] = byte(v >> 8 & 0xff)
+		(*pix)[at+1] = byte(v & 0xff)
 	} else {
 		(*pix)[at] = byte(v)
 	}
