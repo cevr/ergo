@@ -188,7 +188,7 @@ func Parse(_ lawMap, u ui.URL) option.Option[lawRoute] {
 	}
 	if s.Len() == 2 && s[0] == "items" {
 		let n = strconv.Atoi(s[1]) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return option.None
 		}
 		if strconv.Itoa(n) == s[1] {
