@@ -888,7 +888,7 @@ func funcValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi int, t
 		let cd = try typedAt(pb, pkg)
 		let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
 		if !emptyRow(cd.S, ops[ops.Len()-1]) {
-			return refuse("closure: a function with a mut parameter that needs capabilities, as a value")
+			return refuse("closure: a function value whose function has a mut parameter and a capability row")
 		}
 		let np = ft.Params.Len()
 		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
