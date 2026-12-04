@@ -1,3 +1,4 @@
+import option
 import slices
 
 // The package supervise is the design model of a supervised machine actor,
@@ -167,12 +168,12 @@ func broken(w World) string {
 // crashed is w after a crash with rest queued: the asks are answered
 // Stopped (dropped unanswered when drop), then a restart, whose fresh
 // state runs next (Restarting), or the end with the defect.
-func crashed(m int, w World, rest []bool, drop bool) Option[World] {
+func crashed(m int, w World, rest []bool, drop bool) option.Option[World] {
 	let lost = w.Lost || (drop && hasAsk(rest))
 	let budget = if m == BudgetOffByOneMutant { Limit + 1 } else { Limit }
 	let again = w.Restarts < budget && !w.Closed
 	if again {
-		return Some[World]{Value: World{..w,
+		return option.Some[World]{Value: World{..w,
 			Queue:      []bool{},
 			Lost:       lost,
 			Restarts:   w.Restarts + 1,
@@ -182,7 +183,7 @@ func crashed(m int, w World, rest []bool, drop bool) Option[World] {
 			Restarting: true,
 		}}
 	}
-	Some[World]{Value: World{..w,
+	option.Some[World]{Value: World{..w,
 		Queue:      []bool{},
 		Lost:       lost,
 		Running:    false,
@@ -195,34 +196,34 @@ func crashed(m int, w World, rest []bool, drop bool) Option[World] {
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Admit as ad:
 		// A sender admits an ask or a send.
 		if !w.Running || w.Closed || w.NextId >= MaxId {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Queue: w.Queue.Append(ad.Ask), NextId: w.NextId + 1, Asked: w.Asked || ad.Ask}}
+		option.Some[World]{Value: World{..w, Queue: w.Queue.Append(ad.Ask), NextId: w.NextId + 1, Asked: w.Asked || ad.Ask}}
 	case StepOk:
 		// The runner steps the head: it commits and answers its ask.
 		if !w.Running || w.Restarting || w.StopReq || w.Queue.Len() == 0 {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Queue: slices.Drop(w.Queue, 1), St: w.St + 1, Commits: w.Commits + 1}}
+		option.Some[World]{Value: World{..w, Queue: slices.Drop(w.Queue, 1), St: w.St + 1, Commits: w.Commits + 1}}
 	case StepDone:
 		// The head's step decides Done: answered, then the actor ends; the
 		// queued asks are answered Stopped (rule 8).
 		if !w.Running || w.Restarting || w.StopReq || w.Queue.Len() == 0 {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitDone, EverEnded: true, IncAtEnd: w.Inc, Closed: true}}
+		option.Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitDone, EverEnded: true, IncAtEnd: w.Inc, Closed: true}}
 	case Crash as c:
 		// A crash: the head's step (InStep) or a work's defect between
 		// steps. The ask in the step and the queued asks are answered
 		// Stopped; then a restart, or the end with the defect.
 		// AskUnanswered: the queued asks are dropped unanswered.
 		if !w.Running || w.Restarting || w.StopReq || (c.InStep && w.Queue.Len() == 0) {
-			return None
+			return option.None
 		}
 		let rest = if c.InStep { slices.Drop(w.Queue, 1) } else { w.Queue }
 		crashed(m, w, rest, m == AskUnansweredMutant)
@@ -231,46 +232,46 @@ func next(m int, w World, a Act) Option[World] {
 		// a crash between steps (NB-5A r6). What was admitted meanwhile is
 		// the crashed incarnation's: its asks are answered Stopped.
 		if !w.Running || !w.Restarting {
-			return None
+			return option.None
 		}
 		if f.Ok {
-			return Some[World]{Value: World{..w, Restarting: false}}
+			return option.Some[World]{Value: World{..w, Restarting: false}}
 		}
 		crashed(m, World{..w, FreshFails: w.FreshFails + 1}, w.Queue, m == FreshDropsAsksMutant)
 	case Stop:
 		// Stop: the request closes admission; the runner ends at its next
 		// take.
 		if !w.Running || w.StopReq {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, StopReq: true, Closed: true}}
+		option.Some[World]{Value: World{..w, StopReq: true, Closed: true}}
 	case StopEnds:
 		if !w.Running || w.Restarting || !w.StopReq {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}
+		option.Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}
 	case Drain:
 		// Drain closes admission; the runner ends once the queue ran out.
 		if !w.Running || w.Closed {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Closed: true}}
+		option.Some[World]{Value: World{..w, Closed: true}}
 	case Drained:
 		if !w.Running || w.Restarting || !w.Closed || w.StopReq || w.Queue.Len() != 0 {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}
+		option.Some[World]{Value: World{..w, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}
 	case LateDefect:
 		// RestartAfterDone: a work's defect reported after Done restarts
 		// the actor.
 		if m != RestartAfterDoneMutant || w.Running || w.Restarts >= Limit {
-			return None
+			return option.None
 		}
 		match w.Exit {
 		case ExitDone:
-			Some[World]{Value: World{..w, Running: true, Inc: w.Inc + 1, Restarts: w.Restarts + 1, St: 0, Commits: 0, Closed: false, Restarting: true}}
+			option.Some[World]{Value: World{..w, Running: true, Inc: w.Inc + 1, Restarts: w.Restarts + 1, St: 0, Commits: 0, Closed: false, Restarting: true}}
 		case _:
-			None
+			option.None
 		}
 	}
 }
@@ -279,9 +280,9 @@ func stepWith(m int, s Sv, a Act) Decision[Sv, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
+		case option.None:
 			Done[string]{Output: "disabled"}
-		case Some[World] as n:
+		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why != "" {
 				Enter[Sv]{Next: Broken{Why: why}}
@@ -374,9 +375,9 @@ func stepWitness(k int, s Sv, a Act) Decision[Sv, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
-		case None:
+		case option.None:
 			Done[string]{Output: "disabled"}
-		case Some[World] as n:
+		case option.Some[World] as n:
 			if witnessed(k, n.Value) {
 				Enter[Sv]{Next: Seen{What: "witness"}}
 			} else {

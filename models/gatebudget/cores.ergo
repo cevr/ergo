@@ -53,6 +53,8 @@
 // waits (the lane class at its share); the budget is full with H and a
 // narrow runner.
 
+import option
+
 type Rn = A{} | N{} | H{} | C{} | N2{}
 
 type CoreAct = Join{R Rn} | Quit{R Rn}
@@ -263,13 +265,13 @@ func handOn(m int, c0 Cores) Cores {
 	return c
 }
 
-func coreNext(m int, c0 Cores, a CoreAct) Option[Cores] {
+func coreNext(m int, c0 Cores, a CoreAct) option.Option[Cores] {
 	let mut c = c0
 	match a {
 	case Join as x:
 		let r = rn(x.R)
 		if c.Pc[r] != Idle || c.Done[r] == runsOf(r) {
-			return None
+			return option.None
 		}
 		// A newcomer joins the queue and the hand-on runs: it takes at once
 		// exactly when it is the next waiter and fits.
@@ -280,7 +282,7 @@ func coreNext(m int, c0 Cores, a CoreAct) Option[Cores] {
 	case Quit as x:
 		let r = rn(x.R)
 		if c.Pc[r] != Holding {
-			return None
+			return option.None
 		}
 		c.Pc[r] = Idle
 		c.Done[r] = c.Done[r] + 1
@@ -299,14 +301,14 @@ func coreNext(m int, c0 Cores, a CoreAct) Option[Cores] {
 	if used(c) == B && c.Pc[2] == Holding {
 		c.Full = true
 	}
-	return Some[Cores]{Value: c}
+	return option.Some[Cores]{Value: c}
 }
 
 func coreWith(m int, c Cores, a CoreAct) Decision[Cores, string] {
 	match coreNext(m, c, a) {
-	case None:
+	case option.None:
 		Ignore
-	case Some[Cores] as n:
+	case option.Some[Cores] as n:
 		Enter[Cores]{Next: n.Value}
 	}
 }

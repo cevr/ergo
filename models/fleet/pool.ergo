@@ -64,6 +64,8 @@
 // none (absent, sealed, or a dead owner's: each is claimable; the epoch
 // and the lease are Design's).
 
+import option
+
 // PSlot names a runner slot of the pool's scope.
 type PSlot = R0{} | R1{} | R2{}
 
@@ -261,30 +263,30 @@ func gone(w PoolWorld, i int) PoolWorld {
 
 // poolNext is w after the action a under the fault f (PoolSound is the
 // design), or None when a is not enabled.
-func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
+func poolNext(f int, w PoolWorld, a PoolAct) option.Option[PoolWorld] {
 	match a {
 	case PStart:
 		let have = if f == PastMaxFault { upCount(w) } else { active(w) }
 		if f != PastMaxFault && counted(w) >= PoolMax {
-			return None
+			return option.None
 		}
 		if have >= desired(w) {
-			return None
+			return option.None
 		}
 		for i in 0..Slots {
 			if w.Rs[i].St == None0 {
 				let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..idleRunner(), St: Starting})}
-				return Some[PoolWorld]{Value: PoolWorld{..w2, OverMax: w2.OverMax || counted(w2) > PoolMax, Flapped: w2.Flapped || w2.Sealing}}
+				return option.Some[PoolWorld]{Value: PoolWorld{..w2, OverMax: w2.OverMax || counted(w2) > PoolMax, Flapped: w2.Flapped || w2.Sealing}}
 			}
 		}
-		None
+		option.None
 	case PAnswer as x:
 		let i = slotOf(x.R)
 		if w.Rs[i].St != Starting {
-			return None
+			return option.None
 		}
 		let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], St: Up})}
-		Some[PoolWorld]{Value: PoolWorld{..w2, WasMax: w2.WasMax || upCount(w2) == PoolMax}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w2, WasMax: w2.WasMax || upCount(w2) == PoolMax}}
 	case PSeal as x:
 		// The node seals every cell it holds, under its lock: no write is
 		// in flight. Under LateWriteFault there is no lock, and the node
@@ -292,10 +294,10 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		let i = slotOf(x.R)
 		let r = w.Rs[i]
 		if r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {
-			return None
+			return option.None
 		}
 		if f != LateWriteFault && writing(w, i) {
-			return None
+			return option.None
 		}
 		let mut owner = w.Owner
 		for c in 0..Cells {
@@ -305,36 +307,36 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		}
 		let holds = if f == LateWriteFault { r.Holds } else { []bool{false, false, false} }
 		let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..r, St: Sealed, Holds: holds}), Owner: owner}
-		Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || active(w2) < PoolMin, Sealing: true}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || active(w2) < PoolMin, Sealing: true}}
 	case PStop as x:
 		let i = slotOf(x.R)
 		let r = w.Rs[i]
 		let ok = r.St == Sealed || (f == StopOwningFault && r.St == Up && r.Idle && active(w) > PoolMin)
 		if !ok {
-			return None
+			return option.None
 		}
 		let w2 = gone(w, i)
-		Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || (active(w2) < active(w) && active(w2) < PoolMin), StoppedOwning: w2.StoppedOwning || owns(w, i), Thrash: w2.Thrash || (!r.Served && !r.Idle)}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || (active(w2) < active(w) && active(w2) < PoolMin), StoppedOwning: w2.StoppedOwning || owns(w, i), Thrash: w2.Thrash || (!r.Served && !r.Idle)}}
 	case PRequest as x:
 		// The cell's owner applies a client's write.
 		let c = cellOf(x.C)
 		let o = w.Owner[c]
 		let holder = if f == LateWriteFault { heldBy(w, c) } else { o }
 		if holder < 0 || w.Wr[c] >= 0 {
-			return None
+			return option.None
 		}
 		let r = w.Rs[holder]
 		if (r.St != Up && r.St != Sealed) || !r.Holds[c] {
-			return None
+			return option.None
 		}
-		Some[PoolWorld]{Value: PoolWorld{..w, Wr: setAt(w.Wr, c, holder)}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w, Wr: setAt(w.Wr, c, holder)}}
 	case PClaim as x:
 		// The ingress that took a request for a cell no live runner owns
 		// claims it (at the record's next epoch) and restores it.
 		let c = cellOf(x.C)
 		let i = slotOf(x.R)
 		if w.Owner[c] >= 0 || w.Rs[i].St != Up || w.Rs[i].Holds[c] {
-			return None
+			return option.None
 		}
 		let mut rs = w.Rs
 		for j in 0..Slots {
@@ -343,7 +345,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 			}
 		}
 		rs = setRunner(rs, i, PRunner{..rs[i], Holds: setHold(rs[i].Holds, c, true)})
-		Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: setAt(w.Owner, c, i), Sealing: false}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: setAt(w.Owner, c, i), Sealing: false}}
 	case PAck as x:
 		// Put, reread and acknowledgement: the reread finds the record the
 		// writer's, or the write fails unacknowledged. LateWriteFault
@@ -351,29 +353,29 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		let c = cellOf(x.C)
 		let i = w.Wr[c]
 		if i < 0 {
-			return None
+			return option.None
 		}
 		let w2 = PoolWorld{..w, Wr: setAt(w.Wr, c, -1)}
 		let mine = w.Owner[c] == i
 		if !mine && f != LateWriteFault {
-			return Some[PoolWorld]{Value: w2}
+			return option.Some[PoolWorld]{Value: w2}
 		}
-		Some[PoolWorld]{Value: PoolWorld{..w2, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], Served: true, Idle: false}), BadAck: w2.BadAck || !mine, Sealing: false}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w2, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], Served: true, Idle: false}), BadAck: w2.BadAck || !mine, Sealing: false}}
 	case PQuiet as x:
 		// The idle bound passes with no write served.
 		let i = slotOf(x.R)
 		let r = w.Rs[i]
 		if (r.St != Up && r.St != Sealed) || r.Idle {
-			return None
+			return option.None
 		}
-		Some[PoolWorld]{Value: PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..r, Idle: true})}}
+		option.Some[PoolWorld]{Value: PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..r, Idle: true})}}
 	case PCrash as x:
 		let i = slotOf(x.R)
 		let r = w.Rs[i]
 		if (r.St != Up && r.St != Sealed) || w.Crashes >= MaxCrashes {
-			return None
+			return option.None
 		}
-		Some[PoolWorld]{Value: PoolWorld{..gone(w, i), Crashes: w.Crashes + 1, Sealing: false}}
+		option.Some[PoolWorld]{Value: PoolWorld{..gone(w, i), Crashes: w.Crashes + 1, Sealing: false}}
 	}
 }
 
@@ -390,9 +392,9 @@ func heldBy(w PoolWorld, c int) int {
 
 func poolStep(f int, w PoolWorld, a PoolAct) Decision[PoolWorld, string] {
 	match poolNext(f, w, a) {
-	case None:
+	case option.None:
 		Ignore
-	case Some[PoolWorld] as n:
+	case option.Some[PoolWorld] as n:
 		Enter[PoolWorld]{Next: n.Value}
 	}
 }

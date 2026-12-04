@@ -1,3 +1,4 @@
+import option
 import slices
 
 // The package sched is the design model of the native runtime's fiber
@@ -268,49 +269,49 @@ func push(w World, i int, f int) World {
 	World{..w, Q: setQ(w.Q, i, w.Q[i].Append(f)), FS: slices.With(w.FS, f, Ready)}
 }
 
-func takeR(w World, i int) Option[World] {
+func takeR(w World, i int) option.Option[World] {
 	if w.R[i] < 0 {
-		return None
+		return option.None
 	}
-	Some[World]{Value: run(World{..w, R: slices.With(w.R, i, -1)}, i, w.R[i])}
+	option.Some[World]{Value: run(World{..w, R: slices.With(w.R, i, -1)}, i, w.R[i])}
 }
 
-func takeBottom(w World, i int) Option[World] {
+func takeBottom(w World, i int) option.Option[World] {
 	let q = w.Q[i]
 	if q.Len() == 0 {
-		return None
+		return option.None
 	}
 	let w2 = World{..w, Q: setQ(w.Q, i, front(q))}
 	let w3 = if q.Len() == 1 { invalidate(w2, i) } else { w2 }
-	Some[World]{Value: run(w3, i, q[q.Len()-1])}
+	option.Some[World]{Value: run(w3, i, q[q.Len()-1])}
 }
 
-func takeTop(w World, i int) Option[World] {
+func takeTop(w World, i int) option.Option[World] {
 	let q = w.Q[i]
 	if q.Len() == 0 {
-		return None
+		return option.None
 	}
-	Some[World]{Value: run(invalidate(World{..w, Q: setQ(w.Q, i, slices.Drop(q, 1))}, i), i, q[0])}
+	option.Some[World]{Value: run(invalidate(World{..w, Q: setQ(w.Q, i, slices.Drop(q, 1))}, i), i, q[0])}
 }
 
-func takeInj(w World, i int) Option[World] {
+func takeInj(w World, i int) option.Option[World] {
 	if w.Inj.Len() == 0 {
-		return None
+		return option.None
 	}
-	Some[World]{Value: run(World{..w, Inj: slices.Drop(w.Inj, 1)}, i, w.Inj[0])}
+	option.Some[World]{Value: run(World{..w, Inj: slices.Drop(w.Inj, 1)}, i, w.Inj[0])}
 }
 
-func or(a Option[World], b Option[World]) Option[World] {
+func or(a option.Option[World], b option.Option[World]) option.Option[World] {
 	match a {
-	case Some:
+	case option.Some:
 		a
-	case None:
+	case option.None:
 		b
 	}
 }
 
 // take is worker i's own sources, in sched.c's order; None when empty.
-func take(w World, i int) Option[World] {
+func take(w World, i int) option.Option[World] {
 	let s = w.WS[i]
 	if s == Search {
 		return or(takeR(w, i), or(takeBottom(w, i), takeInj(w, i)))
@@ -322,7 +323,7 @@ func take(w World, i int) Option[World] {
 	if s == Hunt {
 		return takeInj(w, i)
 	}
-	None
+	option.None
 }
 
 func notifyCheck(w World) int {
@@ -358,27 +359,27 @@ func unhunt(w World, i int, w2 World) World {
 	found(w, i, World{..w2, WS: slices.With(w2.WS, i, Search)})
 }
 
-func fiberStep(w World, k Kind, i int, g int) Option[World] {
+func fiberStep(w World, k Kind, i int, g int) option.Option[World] {
 	let f = w.Run[i]
 	if w.WS[i] != Busy || w.Pend[i] != NoNotify {
-		return None
+		return option.None
 	}
 	match k {
 	case Spawn:
 		if w.FS[g] != New {
-			return None
+			return option.None
 		}
 		let w2 = push(w, i, g)
-		Some[World]{Value: World{..w2, Pend: slices.With(w2.Pend, i, ReadSearching)}}
+		option.Some[World]{Value: World{..w2, Pend: slices.With(w2.Pend, i, ReadSearching)}}
 	case Wake:
 		if w.FS[g] != Parked {
-			return None
+			return option.None
 		}
 		let old = w.R[i]
 		let w2 = if old >= 0 { World{..push(w, i, old), Pend: slices.With(w.Pend, i, ReadSearching)} } else { w }
-		Some[World]{Value: World{..w2, R: slices.With(w2.R, i, g), FS: slices.With(w2.FS, g, Ready)}}
+		option.Some[World]{Value: World{..w2, R: slices.With(w2.R, i, g), FS: slices.With(w2.FS, g, Ready)}}
 	case Park:
-		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Run: slices.With(w.Run, i, -1), FS: slices.With(w.FS, f, Parked)}}
+		option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Run: slices.With(w.Run, i, -1), FS: slices.With(w.FS, f, Parked)}}
 	case StartIo:
 		startOp(w, i, f, false)
 	case StartTimer:
@@ -388,11 +389,11 @@ func fiberStep(w World, k Kind, i int, g int) Option[World] {
 
 // startOp is a running fiber's operation or timer on its worker: a
 // stopped fiber starts none (sched.c returns the cancel at once).
-func startOp(w World, i int, f int, timer bool) Option[World] {
+func startOp(w World, i int, f int, timer bool) option.Option[World] {
 	if w.Stop[f] || !w.Io || f != 1 {
-		return None
+		return option.None
 	}
-	Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Run: slices.With(w.Run, i, -1), FS: slices.With(w.FS, f, ParkedIo),
+	option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Run: slices.With(w.Run, i, -1), FS: slices.With(w.FS, f, ParkedIo),
 		Op: slices.With(w.Op, f, InKernel), OpW: slices.With(w.OpW, f, i), Timer: slices.With(w.Timer, f, timer)}}
 }
 
@@ -407,18 +408,18 @@ func complete(fault int, w World, f int) World {
 
 // reap wakes the fiber of worker i's completion into runnext; a fiber
 // that no longer waits on it is woken twice.
-func reap(w World, i int) Option[World] {
+func reap(w World, i int) option.Option[World] {
 	let f = completion(w, i)
 	if f < 0 || w.Pend[i] != NoNotify {
-		return None
+		return option.None
 	}
 	let w1 = World{..w, Op: slices.With(w.Op, f, NoOp), OpW: slices.With(w.OpW, f, -1), Canc: slices.With(w.Canc, f, false)}
 	if w.FS[f] != ParkedIo {
-		return Some[World]{Value: World{..w1, Twice: true}}
+		return option.Some[World]{Value: World{..w1, Twice: true}}
 	}
 	let old = w.R[i]
 	let w2 = if old >= 0 { World{..push(w1, i, old), Pend: slices.With(w1.Pend, i, ReadSearching)} } else { w1 }
-	Some[World]{Value: World{..w2, R: slices.With(w2.R, i, f), FS: slices.With(w2.FS, f, Ready)}}
+	option.Some[World]{Value: World{..w2, R: slices.With(w2.R, i, f), FS: slices.With(w2.FS, f, Ready)}}
 }
 
 // drain takes worker i's cancel requests: a cancel for each stopped
@@ -436,9 +437,9 @@ func drain(w World, i int) World {
 
 // yieldStep is the quantum's end: runnext and then the fiber go to the
 // deque bottom (runnext with a notify), and the worker takes FIFO.
-func yieldStep(fault int, w World, i int) Option[World] {
+func yieldStep(fault int, w World, i int) option.Option[World] {
 	if w.WS[i] != Busy || w.Pend[i] != NoNotify {
-		return None
+		return option.None
 	}
 	let old = w.R[i]
 	let w1 = if old >= 0 && fault != RunnextLastFault {
@@ -447,10 +448,10 @@ func yieldStep(fault int, w World, i int) Option[World] {
 		w
 	}
 	let w2 = push(w1, i, w.Run[i])
-	Some[World]{Value: World{..w2, WS: slices.With(w2.WS, i, SearchFifo), Run: slices.With(w2.Run, i, -1), Alt: slices.With(w2.Alt, i, !w2.Alt[i])}}
+	option.Some[World]{Value: World{..w2, WS: slices.With(w2.WS, i, SearchFifo), Run: slices.With(w2.Run, i, -1), Alt: slices.With(w2.Alt, i, !w2.Alt[i])}}
 }
 
-func sysStep(fault int, w World, k SysKind, i int) Option[World] {
+func sysStep(fault int, w World, k SysKind, i int) option.Option[World] {
 	let v = 1 - i
 	let s = w.WS[i]
 	match k {
@@ -458,51 +459,51 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		yieldStep(fault, w, i)
 	case NotifyCheck:
 		if w.Pend[i] != ReadSearching {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Pend: slices.With(w.Pend, i, notifyCheck(w))}}
+		option.Some[World]{Value: World{..w, Pend: slices.With(w.Pend, i, notifyCheck(w))}}
 	case NotifyWake:
 		if w.Pend[i] != WakeSleeper {
-			return None
+			return option.None
 		}
 		let w2 = notifyWake(w)
-		Some[World]{Value: World{..w2, Pend: slices.With(w2.Pend, i, NoNotify)}}
+		option.Some[World]{Value: World{..w2, Pend: slices.With(w2.Pend, i, NoNotify)}}
 	case Reap:
 		if (s != Search && s != SearchFifo && s != Hunt) || w.Look[i] >= 0 {
-			return None
+			return option.None
 		}
 		match reap(w, i) {
-		case Some as r:
-			Some[World]{Value: unhunt(w, i, r.Value)}
-		case None:
-			None
+		case option.Some as r:
+			option.Some[World]{Value: unhunt(w, i, r.Value)}
+		case option.None:
+			option.None
 		}
 	case Drain:
 		if (s != Search && s != SearchFifo && s != Hunt) || w.Look[i] >= 0 || !w.Inbox[i] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: unhunt(w, i, drain(w, i))}
+		option.Some[World]{Value: unhunt(w, i, drain(w, i))}
 	case Take:
 		if w.Pend[i] != NoNotify || w.Look[i] >= 0 || ownFirst(w, i) {
-			return None
+			return option.None
 		}
 		match take(w, i) {
-		case Some as t:
-			return Some[World]{Value: found(w, i, t.Value)}
-		case None:
+		case option.Some as t:
+			return option.Some[World]{Value: found(w, i, t.Value)}
+		case option.None:
 		}
 		if s == Search || s == SearchFifo {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt)}}
+			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt)}}
 		}
-		None
+		option.None
 	case StealLook:
 		if s != Hunt || w.Look[i] >= 0 || w.Q[v].Len() == 0 || ownFirst(w, i) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Look: slices.With(w.Look, i, v), LookIt: slices.With(w.LookIt, i, w.Q[v][0]), LookOk: slices.With(w.LookOk, i, true)}}
+		option.Some[World]{Value: World{..w, Look: slices.With(w.Look, i, v), LookIt: slices.With(w.LookIt, i, w.Q[v][0]), LookOk: slices.With(w.LookOk, i, true)}}
 	case StealTake:
 		if w.Look[i] < 0 {
-			return None
+			return option.None
 		}
 		let it = w.LookIt[i]
 		let cleared = World{..w, Look: slices.With(w.Look, i, -1), LookIt: slices.With(w.LookIt, i, -1), LookOk: slices.With(w.LookOk, i, false)}
@@ -510,52 +511,52 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 			let q = w.Q[v]
 			let rest = if q.Len() > 0 && q[0] == it { slices.Drop(q, 1) } else { q }
 			let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, rest)}, v)
-			return Some[World]{Value: found(w, i, World{..w2, WS: slices.With(w2.WS, i, Busy), Run: slices.With(w2.Run, i, it)})}
+			return option.Some[World]{Value: found(w, i, World{..w2, WS: slices.With(w2.WS, i, Busy), Run: slices.With(w2.Run, i, it)})}
 		}
 		if !w.LookOk[i] {
-			return Some[World]{Value: cleared}
+			return option.Some[World]{Value: cleared}
 		}
 		let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, slices.Drop(w.Q[v], 1))}, v)
-		Some[World]{Value: found(w, i, run(w2, i, it))}
+		option.Some[World]{Value: found(w, i, run(w2, i, it))}
 	case Announce:
 		if s != Hunt || w.Look[i] >= 0 || w.Q[v].Len() > 0 || w.Inj.Len() > 0 || ownFirst(w, i) {
-			return None
+			return option.None
 		}
 		if fault == LostWakeFault {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Checked)}}
+			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Checked)}}
 		}
-		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Rechecking), Flag: slices.With(w.Flag, i, true)}}
+		option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Rechecking), Flag: slices.With(w.Flag, i, true)}}
 	case Recheck:
 		if s == Checked {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep), Flag: slices.With(w.Flag, i, true)}}
+			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep), Flag: slices.With(w.Flag, i, true)}}
 		}
 		if s != Rechecking {
-			return None
+			return option.None
 		}
 		if !anyWork(fault, w, i) {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep)}}
+			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep)}}
 		}
 		if w.Flag[i] {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Flag: slices.With(w.Flag, i, false)}}
+			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Flag: slices.With(w.Flag, i, false)}}
 		}
 		// A notify took the flag and counted this worker searching: it
 		// reads the token and hunts.
-		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt), Tok: slices.With(w.Tok, i, false)}}
+		option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt), Tok: slices.With(w.Tok, i, false)}}
 	case Wakeup:
 		if s != Asleep || !(w.Tok[i] || w.Kick[i]) {
-			return None
+			return option.None
 		}
 		let w1 = World{..w, Kick: slices.With(w.Kick, i, false)}
 		if w.Flag[i] {
 			// Its ring ended the sleep (a completion, a kick, a timer):
 			// it takes its flag back and is not counted searching.
-			return Some[World]{Value: World{..w1, WS: slices.With(w1.WS, i, Search), Flag: slices.With(w1.Flag, i, false)}}
+			return option.Some[World]{Value: World{..w1, WS: slices.With(w1.WS, i, Search), Flag: slices.With(w1.Flag, i, false)}}
 		}
-		Some[World]{Value: World{..w1, WS: slices.With(w1.WS, i, Hunt), Tok: slices.With(w1.Tok, i, false)}}
+		option.Some[World]{Value: World{..w1, WS: slices.With(w1.WS, i, Hunt), Tok: slices.With(w1.Tok, i, false)}}
 	}
 }
 
-func next(fault int, w World, e Sig) Option[World] {
+func next(fault int, w World, e Sig) option.Option[World] {
 	match e {
 	case Fib as x:
 		fiberStep(w, x.K, wix(x.W), fix(x.F))
@@ -564,61 +565,61 @@ func next(fault int, w World, e Sig) Option[World] {
 	case Ext as x:
 		let g = fix(x.F)
 		if w.Io || w.XPend != NoNotify || w.FS[g] != Parked {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Inj: w.Inj.Append(g), FS: slices.With(w.FS, g, Ready), XPend: ReadSearching}}
+		option.Some[World]{Value: World{..w, Inj: w.Inj.Append(g), FS: slices.With(w.FS, g, Ready), XPend: ReadSearching}}
 	case ExtNotify as x:
 		if !x.Wake {
 			if w.XPend != ReadSearching {
-				return None
+				return option.None
 			}
-			return Some[World]{Value: World{..w, XPend: notifyCheck(w)}}
+			return option.Some[World]{Value: World{..w, XPend: notifyCheck(w)}}
 		}
 		if w.XPend != WakeSleeper {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..notifyWake(w), XPend: NoNotify}}
+		option.Some[World]{Value: World{..notifyWake(w), XPend: NoNotify}}
 	case Kernel as x:
 		let f = fix(x.F)
 		if w.Op[f] != InKernel || w.Timer[f] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: complete(fault, w, f)}
+		option.Some[World]{Value: complete(fault, w, f)}
 	case Cancelled as x:
 		let f = fix(x.F)
 		if w.Op[f] != InKernel || !w.Canc[f] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: complete(fault, w, f)}
+		option.Some[World]{Value: complete(fault, w, f)}
 	case Expire as x:
 		let f = fix(x.F)
 		if w.Op[f] != InKernel || !w.Timer[f] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: complete(fault, w, f)}
+		option.Some[World]{Value: complete(fault, w, f)}
 	case Stop as x:
 		let f = fix(x.F)
 		if w.Stop[f] || !w.Io || f != 1 {
-			return None
+			return option.None
 		}
 		let w1 = World{..w, Stop: slices.With(w.Stop, f, true)}
 		if w.FS[f] != ParkedIo {
-			return Some[World]{Value: w1}
+			return option.Some[World]{Value: w1}
 		}
 		let o = w.OpW[f]
 		let w2 = World{..w1, Inbox: slices.With(w1.Inbox, o, true), Kick: slices.With(w1.Kick, o, true)}
 		if fault == CancelResumesFault {
-			return Some[World]{Value: World{..w2, Inj: w2.Inj.Append(f), FS: slices.With(w2.FS, f, Ready), XPend: ReadSearching}}
+			return option.Some[World]{Value: World{..w2, Inj: w2.Inj.Append(f), FS: slices.With(w2.FS, f, Ready), XPend: ReadSearching}}
 		}
-		Some[World]{Value: w2}
+		option.Some[World]{Value: w2}
 	}
 }
 
 func stepWith(fault int, w World, e Sig) Decision[World, string] {
 	match next(fault, w, e) {
-	case Some as s:
+	case option.Some as s:
 		Enter{s.Value}
-	case None:
+	case option.None:
 		Ignore
 	}
 }

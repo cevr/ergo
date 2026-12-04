@@ -53,6 +53,7 @@
 // a run meets a row left deleting.
 
 import machines
+import option
 import slices
 
 // ID is an object's id in the stack; Runner is a process that applies.
@@ -178,23 +179,23 @@ func popped(w World, r int, j Job, cloud []int, rows []Row) World {
 
 // next is the world after the action a under the mutant m, or None when a
 // is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Begin as b:
 		// A run starts when its runner is idle and the lock is free. NoLock:
 		// it starts while another holds the lock.
 		let r = runnerIx(b.R)
 		if w.Jobs[r].Active || (m != NoLockMutant && w.Lock != 0) {
-			return None
+			return option.None
 		}
 		let lock = if w.Lock == 0 { r + 1 } else { w.Lock }
 		let j = Job{Active: true, Want: []int{propsOf(b.PA), propsOf(b.PB)}, At: 0, Stage: 0}
-		Some[World]{Value: World{..w, Lock: lock, Jobs: setJob(w.Jobs, r, j), JustDone: false, JustWant: []int{0, 0}}}
+		option.Some[World]{Value: World{..w, Lock: lock, Jobs: setJob(w.Jobs, r, j), JustDone: false, JustWant: []int{0, 0}}}
 	case Advance as s:
 		let r = runnerIx(s.R)
 		let j = w.Jobs[r]
 		if !j.Active {
-			return None
+			return option.None
 		}
 		let id = j.At
 		let want = j.Want[id]
@@ -205,45 +206,45 @@ func next(m int, w World, a Act) Option[World] {
 				// NoResume: a row with equal props is done, whatever its status.
 				let settled = row.Has && row.Props == want && (row.Status == Live || m == NoResumeMutant)
 				if settled {
-					return Some[World]{Value: popped(w, r, j, w.Cloud, w.Rows)}
+					return option.Some[World]{Value: popped(w, r, j, w.Cloud, w.Rows)}
 				}
 				// NoWriteAhead: no row before the call. LiveEarly: the row
 				// says live before the call.
 				let status = if m == LiveEarlyMutant { Live } else { Creating }
 				let rows = if m == NoWriteAheadMutant { w.Rows } else { setRow(w.Rows, id, Row{Has: true, Status: status, Props: want}) }
-				return Some[World]{Value: moved(w, r, Job{..j, Stage: 1}, w.Cloud, rows)}
+				return option.Some[World]{Value: moved(w, r, Job{..j, Stage: 1}, w.Cloud, rows)}
 			}
 			if j.Stage == 1 {
-				return Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, slices.With(w.Cloud, id, want), w.Rows)}
+				return option.Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, slices.With(w.Cloud, id, want), w.Rows)}
 			}
-			return Some[World]{Value: popped(w, r, j, w.Cloud, setRow(w.Rows, id, Row{Has: true, Status: Live, Props: want}))}
+			return option.Some[World]{Value: popped(w, r, j, w.Cloud, setRow(w.Rows, id, Row{Has: true, Status: Live, Props: want}))}
 		}
 		// Sweep the object. NoSweep: the row is kept.
 		if j.Stage == 0 {
 			if !row.Has || m == NoSweepMutant {
-				return Some[World]{Value: popped(w, r, j, w.Cloud, w.Rows)}
+				return option.Some[World]{Value: popped(w, r, j, w.Cloud, w.Rows)}
 			}
-			return Some[World]{Value: moved(w, r, Job{..j, Stage: 1}, w.Cloud, setRow(w.Rows, id, Row{Has: true, Status: Deleting, Props: row.Props}))}
+			return option.Some[World]{Value: moved(w, r, Job{..j, Stage: 1}, w.Cloud, setRow(w.Rows, id, Row{Has: true, Status: Deleting, Props: row.Props}))}
 		}
 		if j.Stage == 1 {
-			return Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, slices.With(w.Cloud, id, 0), w.Rows)}
+			return option.Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, slices.With(w.Cloud, id, 0), w.Rows)}
 		}
-		Some[World]{Value: popped(w, r, j, w.Cloud, setRow(w.Rows, id, noRow()))}
+		option.Some[World]{Value: popped(w, r, j, w.Cloud, setRow(w.Rows, id, noRow()))}
 	case Crash as c:
 		// The process dies: its run is lost; the state store, the cloud and
 		// the lock stay.
 		let r = runnerIx(c.R)
 		if !w.Jobs[r].Active {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Jobs: setJob(w.Jobs, r, idle()), JustDone: false, JustWant: []int{0, 0}, Crashed: true}}
+		option.Some[World]{Value: World{..w, Jobs: setJob(w.Jobs, r, idle()), JustDone: false, JustWant: []int{0, 0}, Crashed: true}}
 	case Break:
 		// An operator breaks the lock of a dead holder. BreakLive: of a
 		// holder that runs.
 		if w.Lock == 0 || (m != BreakLiveMutant && w.Jobs[w.Lock-1].Active) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Lock: 0, JustDone: false, JustWant: []int{0, 0}}}
+		option.Some[World]{Value: World{..w, Lock: 0, JustDone: false, JustWant: []int{0, 0}}}
 	}
 }
 
@@ -317,9 +318,9 @@ func stepWith(m int, s World, a Act) Decision[World, string] {
 		return Ignore
 	}
 	match next(m, s, a) {
-	case None:
+	case option.None:
 		Ignore
-	case Some[World] as n:
+	case option.Some[World] as n:
 		Enter[World]{Next: n.Value}
 	}
 }

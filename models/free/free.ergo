@@ -66,6 +66,8 @@
 // mark is a no-op; a stale word keeps garbage through a mark; Start
 // empties a list that held an object.
 
+import option
+
 type Obj = A{} | B{} | C{}
 
 func ix(o Obj) int {
@@ -255,7 +257,7 @@ func broken(w World) string {
 
 // next is w after the action a under the mutant m (NoMutant is the
 // design), or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	let mut v = w
 	// The witnesses' events say what this step did, so they do not
 	// multiply the states.
@@ -267,7 +269,7 @@ func next(m int, w World, a Act) Option[World] {
 	case Alloc as x:
 		let o = ix(x.O)
 		if v.Kind[o] != FreeKind {
-			return None
+			return option.None
 		}
 		v.Kind[o] = Allocated
 		v.Root[o] = true
@@ -278,7 +280,7 @@ func next(m int, w World, a Act) Option[World] {
 		let f = ix(x.From)
 		let t = ix(x.To)
 		if f == t || v.Kind[f] != Allocated || !v.Root[f] || v.Rewriting[f] || v.Kind[t] != Allocated || !v.Root[t] || v.Ptr[f] == t {
-			return None
+			return option.None
 		}
 		if v.Phase == Mark {
 			v = shade(shade(v, v.Ptr[f]), t)
@@ -287,7 +289,7 @@ func next(m int, w World, a Act) Option[World] {
 	case Unlink as x:
 		let f = ix(x.From)
 		if v.Kind[f] != Allocated || !v.Root[f] || v.Ptr[f] < 0 {
-			return None
+			return option.None
 		}
 		if v.Phase == Mark {
 			v = shade(v, v.Ptr[f])
@@ -296,14 +298,14 @@ func next(m int, w World, a Act) Option[World] {
 	case Drop as x:
 		let o = ix(x.O)
 		if v.Kind[o] != Allocated || !v.Root[o] || v.Rewriting[o] {
-			return None
+			return option.None
 		}
 		v.Root[o] = false
 		v.Stale[o] = true
 	case Overwrite as x:
 		let o = ix(x.O)
 		if !v.Stale[o] {
-			return None
+			return option.None
 		}
 		v.Stale[o] = false
 	case Free as x:
@@ -312,13 +314,13 @@ func next(m int, w World, a Act) Option[World] {
 		let o = ix(x.O)
 		if m == FreeTwiceMutant && v.Kind[o] == Listed {
 			v.Doubled = true
-			return Some[World]{Value: v}
+			return option.Some[World]{Value: v}
 		}
 		if v.Kind[o] != Allocated || !v.Root[o] || v.Rewriting[o] {
-			return None
+			return option.None
 		}
 		if m != FreeWithAliasMutant && aliased(v, o) {
-			return None
+			return option.None
 		}
 		v.Root[o] = false
 		v.Stale[o] = true
@@ -330,7 +332,7 @@ func next(m int, w World, a Act) Option[World] {
 	case ReuseBegin as x:
 		let o = ix(x.O)
 		if v.Kind[o] != Listed {
-			return None
+			return option.None
 		}
 		v.Kind[o] = Allocated
 		v.Root[o] = true
@@ -344,7 +346,7 @@ func next(m int, w World, a Act) Option[World] {
 	case ReuseEnd as x:
 		let o = ix(x.O)
 		if !v.Rewriting[o] {
-			return None
+			return option.None
 		}
 		v.Rewriting[o] = false
 		v.Reused = true
@@ -353,7 +355,7 @@ func next(m int, w World, a Act) Option[World] {
 		// allocation in progress, so no reuse is half done (mallocgc is
 		// not preemptible).
 		if v.Phase != Off || rewriting(v) {
-			return None
+			return option.None
 		}
 		v.Phase = Mark
 		v.StackScanned = false
@@ -366,7 +368,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 	case ScanStack:
 		if v.Phase != Mark || v.StackScanned {
-			return None
+			return option.None
 		}
 		for i in 0..Objects {
 			if v.Root[i] || v.Stale[i] {
@@ -377,7 +379,7 @@ func next(m int, w World, a Act) Option[World] {
 	case Scan as x:
 		let o = ix(x.O)
 		if v.Phase != Mark || v.Kind[o] == FreeKind || v.Color[o] != Grey {
-			return None
+			return option.None
 		}
 		if v.Rewriting[o] {
 			v.ScanRewrite = true
@@ -387,13 +389,13 @@ func next(m int, w World, a Act) Option[World] {
 	case Terminate:
 		// Mark termination stops the world too.
 		if v.Phase != Mark || !v.StackScanned || anyGrey(v) || rewriting(v) {
-			return None
+			return option.None
 		}
 		v.Phase = Sweeping
 	case Sweep as x:
 		let o = ix(x.O)
 		if v.Phase != Sweeping || v.Kind[o] == FreeKind || v.Color[o] != White {
-			return None
+			return option.None
 		}
 		if v.Kind[o] == Listed {
 			v.Doubled = true
@@ -408,7 +410,7 @@ func next(m int, w World, a Act) Option[World] {
 		v.Stale[o] = false
 	case SweepDone:
 		if v.Phase != Sweeping || anyWhite(v) {
-			return None
+			return option.None
 		}
 		v.Phase = Off
 		for i in 0..Objects {
@@ -421,7 +423,7 @@ func next(m int, w World, a Act) Option[World] {
 			v.Color[i] = White
 		}
 	}
-	Some[World]{Value: v}
+	option.Some[World]{Value: v}
 }
 
 // stepWith steps under the mutant m. With only set, a step enters Broken
@@ -432,9 +434,9 @@ func stepWith(m int, only string, s St, a Act) Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
+		case option.None:
 			Ignore
-		case Some[World] as n:
+		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why == "" {
 				Enter[St]{Next: Live{W: n.Value}}
@@ -529,9 +531,9 @@ func stepWitness(k int, s St, a Act) Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
-		case None:
+		case option.None:
 			Ignore
-		case Some[World] as n:
+		case option.Some[World] as n:
 			if witnessed(k, n.Value) {
 				Enter[St]{Next: Seen{What: "witness"}}
 			} else {

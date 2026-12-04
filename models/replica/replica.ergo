@@ -1,3 +1,4 @@
+import option
 import slices
 
 // The package replica is the design model of the sync replica
@@ -432,17 +433,17 @@ func refusalIsTold(w World, c Who) bool {
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Mutate as x:
 		// A press: the mutation joins the queue and the journal, and the
 		// view shows it at once.
 		let me = get(w, x.C)
 		if me.Issued.Len() >= maxMuts(x.C) {
-			return None
+			return option.None
 		}
 		let mu = Mutation{By: x.C, ID: me.NextID, Cmd: x.Cmd}
-		Some[World]{Value: set(w, x.C, commit(Client{..me,
+		option.Some[World]{Value: set(w, x.C, commit(Client{..me,
 			Pending: me.Pending.Append(mu),
 			NextID:  me.NextID + 1,
 			Issued:  me.Issued.Append(mu),
@@ -452,13 +453,13 @@ func next(m int, w World, a Act) Option[World] {
 		let me = get(w, x.C)
 		let i = slot(x.I)
 		if !me.Linked || i >= me.Pending.Len() {
-			return None
+			return option.None
 		}
 		let w2 = push(m, w, me.Pending[i])
 		if w2 == w {
-			return None
+			return option.None
 		}
-		Some[World]{Value: w2}
+		option.Some[World]{Value: w2}
 	case Delta as x:
 		// The client takes the log entries from From up to To. The design
 		// takes them only when they join the cursor and bring something new.
@@ -466,40 +467,40 @@ func next(m int, w World, a Act) Option[World] {
 		let from = pos(x.From)
 		let to = pos(x.To)
 		if !me.Linked || from > to || to > w.Log.Len() || to <= me.Cursor {
-			return None
+			return option.None
 		}
 		if from > me.Cursor && m != AcceptGap {
-			return None
+			return option.None
 		}
 		let start = if from > me.Cursor { from } else { me.Cursor }
-		Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, start, to, me.Base), to, m != KeepConfirmed, true))}
+		option.Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, start, to, me.Base), to, m != KeepConfirmed, true))}
 	case Snapshot as x:
 		// The client takes the state at At. The design takes it only when
 		// it is past the cursor.
 		let me = get(w, x.C)
 		let at = pos(x.At)
 		if !me.Linked || at > w.Log.Len() {
-			return None
+			return option.None
 		}
 		if at <= me.Cursor && (m != AcceptOldSnapshot || at == me.Cursor) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, 0, at, Seats), at, m != SnapshotNoLastID, m != SnapshotDropsRefusals))}
+		option.Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, 0, at, Seats), at, m != SnapshotNoLastID, m != SnapshotDropsRefusals))}
 	case Link as x:
 		// A partition starts or ends. The queue stays.
 		let me = get(w, x.C)
 		if m == DropOnUnlink && me.Linked && me.Pending.Len() > 0 {
-			return Some[World]{Value: set(w, x.C, commit(Client{..me, Linked: false, Pending: []Mutation{}}))}
+			return option.Some[World]{Value: set(w, x.C, commit(Client{..me, Linked: false, Pending: []Mutation{}}))}
 		}
-		Some[World]{Value: set(w, x.C, Client{..me, Linked: !me.Linked})}
+		option.Some[World]{Value: set(w, x.C, Client{..me, Linked: !me.Linked})}
 	case Restart as x:
 		// The program stops and starts again: a new instance reads the
 		// journal, the cache is gone, and the screen shows Loading.
 		let me = get(w, x.C)
 		if me.Epoch >= maxRestarts(x.C) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: set(w, x.C, commit(Client{..me,
+		option.Some[World]{Value: set(w, x.C, commit(Client{..me,
 			Base:       Seats,
 			Cursor:     0,
 			NextID:     if m == IDsNotJournaled { highest(me.Pending) + 1 } else { me.NextID },
@@ -515,7 +516,7 @@ func next(m int, w World, a Act) Option[World] {
 		let me = get(w, x.C)
 		let i = slot(x.I)
 		if i >= me.Posts.Len() {
-			return None
+			return option.None
 		}
 		let p = me.Posts[i]
 		let mut rest = []Post{}
@@ -524,7 +525,7 @@ func next(m int, w World, a Act) Option[World] {
 				rest = rest.Append(q)
 			}
 		}
-		Some[World]{Value: set(w, x.C, Client{..me, Posts: rest, ShownEpoch: p.Epoch, Shown: p.View})}
+		option.Some[World]{Value: set(w, x.C, Client{..me, Posts: rest, ShownEpoch: p.Epoch, Shown: p.View})}
 	}
 }
 
@@ -678,9 +679,9 @@ func stepWith(m int, want string, s St, a Act) Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
+		case option.None:
 			Ignore
-		case Some[World] as n:
+		case option.Some[World] as n:
 			if want != "" && !holds(want, n.Value) {
 				return Enter[St]{Next: Broken{Why: want}}
 			}

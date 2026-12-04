@@ -1,3 +1,4 @@
+import option
 import slices
 
 // The package uiloop is the design model of std ui's host loop (stdlib.md,
@@ -166,43 +167,43 @@ func world() World {
 
 // next is the world after a under the mutant m, None when a is not
 // enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Click:
 		// A click queues a signal; the queue never blocks the main thread.
 		// An ended actor takes none.
 		if w.Ended || w.Committed+w.Inbox >= MaxV {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.Inbox = w.Inbox + 1
-		Some{Value: n}
+		option.Some{Value: n}
 	case ActorStep:
 		// One step commits one state.
 		if w.Ended || w.Inbox == 0 {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.Committed = w.Committed + 1
 		n.Inbox = w.Inbox - 1
-		Some{Value: n}
+		option.Some{Value: n}
 	case Publish as p:
 		// The host goroutine reads the changes (it may skip to any later
 		// committed state) and asks for a frame.
 		let v = ver(p.V)
 		if w.Snap >= w.Committed || v <= w.Snap || v > w.Committed {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.Skipped = w.Skipped || v > w.Snap+1
 		n.Snap = v
 		n.FrameWanted = true
-		Some{Value: n}
+		option.Some{Value: n}
 	case Frame:
 		// A frame renders the latest snapshot; a new load key stops the
 		// old epoch's fetch and starts one for a new epoch.
 		if !w.FrameWanted {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.FrameWanted = false
@@ -215,14 +216,14 @@ func next(m int, w World, a Act) Option[World] {
 			}
 			n.CrashShown = true
 			n.Running = []bool{false, false, false, false, false, false}
-			return Some{Value: n}
+			return option.Some{Value: n}
 		}
 		// The mutant renders the view of the dead actor's state.
 		n.DeadView = w.Ended
 		n.Shown = w.Snap
 		if key(w.Snap) != w.LoadKey {
 			if w.NextEpoch >= Epochs {
-				return None
+				return option.None
 			}
 			n.LoadKey = key(w.Snap)
 			n.LoadEpoch = w.NextEpoch
@@ -232,31 +233,31 @@ func next(m int, w World, a Act) Option[World] {
 			n.EpochKey = slices.With(w.EpochKey, w.NextEpoch, key(w.Snap))
 			n.KeyChanged = true
 		}
-		Some{Value: n}
+		option.Some{Value: n}
 	case Finish as f:
 		// A fetch finishes and posts its result; a stop after this is a
 		// no-op.
 		let e = ep(f.E)
 		if !w.Running[e] {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.Running = slices.With(w.Running, e, false)
 		n.Posted = slices.With(w.Posted, e, true)
-		Some{Value: n}
+		option.Some{Value: n}
 	case Apply as x:
 		// The main thread applies a posted result if it belongs to the
 		// load's epoch (the mutant: to its key), else drops it.
 		let e = ep(x.E)
 		if !w.Posted[e] {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.Posted = slices.With(w.Posted, e, false)
 		if w.CrashShown {
 			// The crash view has no load: every result is dropped.
 			n.Dropped = true
-			return Some{Value: n}
+			return option.Some{Value: n}
 		}
 		let mut current = e == w.LoadEpoch
 		if m == ByKeyMutant {
@@ -268,27 +269,27 @@ func next(m int, w World, a Act) Option[World] {
 		} else {
 			n.Dropped = true
 		}
-		Some{Value: n}
+		option.Some{Value: n}
 	case Crash:
 		// The actor ends with a defect or a typed failure (of a step, its
 		// timer or its work): its queued signals are dropped, and the
 		// watcher's Ended asks for a frame.
 		if w.Ended {
-			return None
+			return option.None
 		}
 		let mut n = w
 		n.Ended = true
 		n.Inbox = 0
 		n.FrameWanted = true
-		Some{Value: n}
+		option.Some{Value: n}
 	}
 }
 
 func step(m int, w World, a Act) Decision[World, string] {
 	match next(m, w, a) {
-	case None:
+	case option.None:
 		Ignore
-	case Some[World] as n:
+	case option.Some[World] as n:
 		Enter[World]{Next: n.Value}
 	}
 }

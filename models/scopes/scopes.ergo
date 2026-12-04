@@ -55,6 +55,8 @@
 //   - CancelLost: a stop marks a task blocked in the ring and sends no
 //     cancel, so it is never woken (Starves).
 
+import option
+
 // Task states.
 let NotStarted = 0
 let Runnable = 1
@@ -213,27 +215,27 @@ func closing(w World, t int, o int) World {
 // task it is draining, takes the last entry, stops a task entry and runs
 // the exit action; with no entry left the scope is closed and t ends
 // (stop wins over a value: Exit causes 5).
-func release(fault int, w World, t int) Option[World] {
+func release(fault int, w World, t int) option.Option[World] {
 	let r = w.Rel[t]
 	if r >= 0 {
 		if w.St[r] != Ended {
-			return None
+			return option.None
 		}
-		return Some[World]{Value: World{..w, Rel: setI(w.Rel, t, -1)}}
+		return option.Some[World]{Value: World{..w, Rel: setI(w.Rel, t, -1)}}
 	}
 	let es = w.Ent[t]
 	if es.Len() == 0 {
 		let o = if w.Stop[t] && w.Pend[t] == Done { Stopped } else { w.Pend[t] }
-		return Some[World]{Value: World{..w, Closed: setB(w.Closed, t, true), St: setI(w.St, t, Ended), Out: setI(w.Out, t, o), Order: w.Order.Append(t)}}
+		return option.Some[World]{Value: World{..w, Closed: setB(w.Closed, t, true), St: setI(w.St, t, Ended), Out: setI(w.Out, t, o), Order: w.Order.Append(t)}}
 	}
 	let e = es[es.Len()-1]
 	let keep = fault == FinalizerTwiceFault && e == ExitAction
 	let w1 = if keep { w } else { World{..w, Ent: setL(w.Ent, t, dropLast(es))} }
 	if e == ExitAction {
 		let late = w.Released[1] || (w.St[2] != Ended && w.St[2] != NotStarted)
-		return Some[World]{Value: World{..w1, Fin: w1.Fin + 1, Bad: w1.Bad || late}}
+		return option.Some[World]{Value: World{..w1, Fin: w1.Fin + 1, Bad: w1.Bad || late}}
 	}
-	Some[World]{Value: World{..w1, Rel: setI(w1.Rel, t, e), Stop: setB(w1.Stop, e, true), Released: setB(w1.Released, e, true)}}
+	option.Some[World]{Value: World{..w1, Rel: setI(w1.Rel, t, e), Stop: setB(w1.Stop, e, true), Released: setB(w1.Released, e, true)}}
 }
 
 // firstOut is the first exit among C1 and C2, in the order they ended,
@@ -252,49 +254,49 @@ func childEnded(w World, t int) bool { w.St[t] == Ended }
 // joinStep is the root joining C1 and C2 (rt MapSpan): a stop of the
 // root or a child's exit that is not a success stops the other child;
 // with both ended the join has its result.
-func joinStep(w World) Option[World] {
+func joinStep(w World) option.Option[World] {
 	if childEnded(w, 1) && childEnded(w, 2) {
 		let res = if w.Stop[0] { Stopped } else { firstOut(w) }
-		return Some[World]{Value: World{..w, Joined: true, Result: res, PC: setI(w.PC, 0, 5), Ent: setL(w.Ent, 0, without(without(w.Ent[0], 1), 2))}}
+		return option.Some[World]{Value: World{..w, Joined: true, Result: res, PC: setI(w.PC, 0, 5), Ent: setL(w.Ent, 0, without(without(w.Ent[0], 1), 2))}}
 	}
 	let bad1 = childEnded(w, 1) && w.Out[1] != Done
 	let bad2 = childEnded(w, 2) && w.Out[2] != Done
 	if (w.Stop[0] || bad1 || bad2) && !(w.Stop[1] && w.Stop[2]) {
-		return Some[World]{Value: World{..w, Stop: setB(setB(w.Stop, 1, true), 2, true)}}
+		return option.Some[World]{Value: World{..w, Stop: setB(setB(w.Stop, 1, true), 2, true)}}
 	}
-	None
+	option.None
 }
 
-func runRoot(fault int, w World) Option[World] {
+func runRoot(fault int, w World) option.Option[World] {
 	let pc = w.PC[0]
 	if w.Closing[0] {
 		return release(fault, w, 0)
 	}
 	if pc == 0 {
-		return Some[World]{Value: World{..fork(w, 0, 1), PC: setI(w.PC, 0, 1)}}
+		return option.Some[World]{Value: World{..fork(w, 0, 1), PC: setI(w.PC, 0, 1)}}
 	}
 	if pc == 1 {
-		return Some[World]{Value: World{..w, Ent: setL(w.Ent, 0, w.Ent[0].Append(ExitAction)), PC: setI(w.PC, 0, 2)}}
+		return option.Some[World]{Value: World{..w, Ent: setL(w.Ent, 0, w.Ent[0].Append(ExitAction)), PC: setI(w.PC, 0, 2)}}
 	}
 	if pc == 2 {
 		if fault == ForkDuringCloseFault {
 			// The fork comes later (LateFork), while the scope closes.
-			return Some[World]{Value: World{..w, PC: setI(w.PC, 0, 3)}}
+			return option.Some[World]{Value: World{..w, PC: setI(w.PC, 0, 3)}}
 		}
-		return Some[World]{Value: World{..fork(w, 0, 2), PC: setI(w.PC, 0, 3)}}
+		return option.Some[World]{Value: World{..fork(w, 0, 2), PC: setI(w.PC, 0, 3)}}
 	}
 	if pc == 3 && w.Join {
-		return Some[World]{Value: World{..w, PC: setI(w.PC, 0, 4)}}
+		return option.Some[World]{Value: World{..w, PC: setI(w.PC, 0, 4)}}
 	}
 	if pc == 4 {
 		return joinStep(w)
 	}
-	Some[World]{Value: closing(World{..w, PC: setI(w.PC, 0, 6)}, 0, Done)}
+	option.Some[World]{Value: closing(World{..w, PC: setI(w.PC, 0, 6)}, 0, Done)}
 }
 
-func runTask(fault int, w World, t int, fail bool) Option[World] {
+func runTask(fault int, w World, t int, fail bool) option.Option[World] {
 	if w.St[t] != Runnable {
-		return None
+		return option.None
 	}
 	if t == 0 {
 		return runRoot(fault, w)
@@ -304,66 +306,66 @@ func runTask(fault int, w World, t int, fail bool) Option[World] {
 	}
 	let pc = w.PC[t]
 	if t == 1 && pc == 0 {
-		return Some[World]{Value: World{..fork(w, 1, 3), PC: setI(w.PC, 1, 1)}}
+		return option.Some[World]{Value: World{..fork(w, 1, 3), PC: setI(w.PC, 1, 1)}}
 	}
 	if (t == 1 && pc == 1) || (t == 3 && pc == 0) {
 		// An operation starts only unstopped (sched.c wait_op).
 		if w.Stop[t] {
-			return Some[World]{Value: closing(w, t, Stopped)}
+			return option.Some[World]{Value: closing(w, t, Stopped)}
 		}
-		return Some[World]{Value: park(w, t)}
+		return option.Some[World]{Value: park(w, t)}
 	}
 	if t == 2 && pc == 0 {
 		// C2 fails at once, or waits on an operation.
 		if w.Stop[t] || fail {
-			return Some[World]{Value: closing(w, t, if w.Stop[t] { Stopped } else { Failed })}
+			return option.Some[World]{Value: closing(w, t, if w.Stop[t] { Stopped } else { Failed })}
 		}
-		return Some[World]{Value: park(w, t)}
+		return option.Some[World]{Value: park(w, t)}
 	}
-	Some[World]{Value: closing(w, t, woken(w, t))}
+	option.Some[World]{Value: closing(w, t, woken(w, t))}
 }
 
-func next(fault int, w World, e Sig) Option[World] {
+func next(fault int, w World, e Sig) option.Option[World] {
 	match e {
 	case Run as x:
 		runTask(fault, w, tix(x.T), x.Fail)
 	case Kernel as x:
 		let t = tix(x.T)
 		if w.St[t] != ParkedIo || !w.Op[t] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, St: setI(w.St, t, Runnable), Op: setB(w.Op, t, false), KFail: setB(w.KFail, t, x.Fail)}}
+		option.Some[World]{Value: World{..w, St: setI(w.St, t, Runnable), Op: setB(w.Op, t, false), KFail: setB(w.KFail, t, x.Fail)}}
 	case Cancel as x:
 		let t = tix(x.T)
 		if fault == CancelLostFault || w.St[t] != ParkedIo || !w.Op[t] || !w.Stop[t] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, St: setI(w.St, t, Runnable), Op: setB(w.Op, t, false), KFail: setB(w.KFail, t, false)}}
+		option.Some[World]{Value: World{..w, St: setI(w.St, t, Runnable), Op: setB(w.Op, t, false), KFail: setB(w.KFail, t, false)}}
 	case Cascade as x:
 		let t = tix(x.T)
 		let p = parent(t)
 		if p < 0 || !w.Stop[p] || w.Stop[t] || w.St[t] == Ended || w.St[t] == NotStarted {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Stop: setB(w.Stop, t, true)}}
+		option.Some[World]{Value: World{..w, Stop: setB(w.Stop, t, true)}}
 	case StopRoot:
 		if w.Stop[0] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Stop: setB(w.Stop, 0, true)}}
+		option.Some[World]{Value: World{..w, Stop: setB(w.Stop, 0, true)}}
 	case LateFork:
 		if fault != ForkDuringCloseFault || !w.Closing[0] || w.St[2] != NotStarted {
-			return None
+			return option.None
 		}
-		Some[World]{Value: fork(w, 0, 2)}
+		option.Some[World]{Value: fork(w, 0, 2)}
 	}
 }
 
 func stepWith(fault int, w World, e Sig) Decision[World, string] {
 	match next(fault, w, e) {
-	case Some as s:
+	case option.Some as s:
 		Enter{s.Value}
-	case None:
+	case option.None:
 		Ignore
 	}
 }

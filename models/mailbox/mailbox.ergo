@@ -55,6 +55,8 @@
 //     two steps, and a Watch registers and then looks for the death
 //     without the lock (Breaks).
 
+import option
+
 let K = 3
 let Msgs = 2
 
@@ -190,112 +192,112 @@ func activate(w World) World {
 	World{..w, Status: Scheduled}
 }
 
-func send(fault int, w World, s int) Option[World] {
+func send(fault int, w World, s int) option.Option[World] {
 	let pc = w.SPc[s]
 	if pc == 0 {
 		if w.SNext[s] >= Msgs {
-			return None
+			return option.None
 		}
 		let id = s*Msgs + w.SNext[s]
 		if w.Closed {
-			return Some[World]{Value: World{..w, Out: setI(w.Out, id, StoppedOut), SNext: setI(w.SNext, s, w.SNext[s]+1)}}
+			return option.Some[World]{Value: World{..w, Out: setI(w.Out, id, StoppedOut), SNext: setI(w.SNext, s, w.SNext[s]+1)}}
 		}
-		return Some[World]{Value: World{..w, Gate: w.Gate + 1, SPc: setI(w.SPc, s, 1)}}
+		return option.Some[World]{Value: World{..w, Gate: w.Gate + 1, SPc: setI(w.SPc, s, 1)}}
 	}
 	if pc == 1 {
 		let id = s*Msgs + w.SNext[s]
-		return Some[World]{Value: World{..w, Mail: w.Mail.Append(id), Out: setI(w.Out, id, Accepted), Gate: w.Gate - 1, SPc: setI(w.SPc, s, 2)}}
+		return option.Some[World]{Value: World{..w, Mail: w.Mail.Append(id), Out: setI(w.Out, id, Accepted), Gate: w.Gate - 1, SPc: setI(w.SPc, s, 2)}}
 	}
 	let w1 = World{..w, SPc: setI(w.SPc, s, 0), SNext: setI(w.SNext, s, w.SNext[s]+1)}
 	if fault == DoubleDeliveryFault {
 		if w.Status != Dead {
-			return Some[World]{Value: activate(w1)}
+			return option.Some[World]{Value: activate(w1)}
 		}
-		return Some[World]{Value: w1}
+		return option.Some[World]{Value: w1}
 	}
 	if w.Status == Idle {
-		return Some[World]{Value: activate(w1)}
+		return option.Some[World]{Value: activate(w1)}
 	}
-	Some[World]{Value: w1}
+	option.Some[World]{Value: w1}
 }
 
 func owns(pc int) bool { pc == Loop || pc == Got || pc == SetIdle || pc >= Close }
 
-func run(fault int, w World, r int) Option[World] {
+func run(fault int, w World, r int) option.Option[World] {
 	let pc = w.RPc[r]
 	if pc == Off {
-		return None
+		return option.None
 	}
 	if pc == Loop {
 		if w.Stop || w.Recv >= K {
-			return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Close)}}
+			return option.Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Close)}}
 		}
 		if w.Mail.Len() > 0 {
-			return Some[World]{Value: World{..w, Cur: setI(w.Cur, r, w.Mail[0]), RPc: setI(w.RPc, r, Got)}}
+			return option.Some[World]{Value: World{..w, Cur: setI(w.Cur, r, w.Mail[0]), RPc: setI(w.RPc, r, Got)}}
 		}
-		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, SetIdle)}}
+		return option.Some[World]{Value: World{..w, RPc: setI(w.RPc, r, SetIdle)}}
 	}
 	if pc == SetIdle {
 		// The inbox looked empty; a send may come before this store.
 		if fault == LostWakeFault {
-			return Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Off)}}
+			return option.Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Off)}}
 		}
-		return Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Recheck)}}
+		return option.Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Recheck)}}
 	}
 	if pc == Got {
 		let c = w.Cur[r]
 		let m = if w.Mail.Len() > 0 && w.Mail[0] == c { rest(w.Mail) } else { w.Mail }
-		return Some[World]{Value: World{..w, Delivered: w.Delivered.Append(c), Mail: m, Recv: w.Recv + 1, Bad: w.Bad || w.Status == Dead, RPc: setI(w.RPc, r, Loop)}}
+		return option.Some[World]{Value: World{..w, Delivered: w.Delivered.Append(c), Mail: m, Recv: w.Recv + 1, Bad: w.Bad || w.Status == Dead, RPc: setI(w.RPc, r, Loop)}}
 	}
 	if pc == Recheck {
 		if (w.Mail.Len() > 0 || w.Stop) && w.Status == Idle {
-			return Some[World]{Value: World{..w, Status: Scheduled, RPc: setI(w.RPc, r, Loop)}}
+			return option.Some[World]{Value: World{..w, Status: Scheduled, RPc: setI(w.RPc, r, Loop)}}
 		}
-		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Off)}}
+		return option.Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Off)}}
 	}
 	if pc == Close {
-		return Some[World]{Value: World{..w, Closed: true, RPc: setI(w.RPc, r, WaitGate)}}
+		return option.Some[World]{Value: World{..w, Closed: true, RPc: setI(w.RPc, r, WaitGate)}}
 	}
 	if pc == WaitGate {
 		if w.Gate != 0 {
-			return None
+			return option.None
 		}
-		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Drop)}}
+		return option.Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Drop)}}
 	}
 	if pc == Drop {
 		let w1 = World{..w, Dropped: concat(w.Dropped, w.Mail), Mail: []int{}, Status: Dead}
 		if fault == MonitorTwiceFault {
-			return Some[World]{Value: World{..w1, RPc: setI(w.RPc, r, Notify)}}
+			return option.Some[World]{Value: World{..w1, RPc: setI(w.RPc, r, Notify)}}
 		}
 		let n = if w.Watched { w.Notified + 1 } else { w.Notified }
-		return Some[World]{Value: World{..w1, Notified: n, Watched: false, RPc: setI(w.RPc, r, Off)}}
+		return option.Some[World]{Value: World{..w1, Notified: n, Watched: false, RPc: setI(w.RPc, r, Off)}}
 	}
 	// Notify (MonitorTwice only): the watchers are taken after the death.
 	let n = if w.Watched { w.Notified + 1 } else { w.Notified }
-	Some[World]{Value: World{..w, Notified: n, RPc: setI(w.RPc, r, Off)}}
+	option.Some[World]{Value: World{..w, Notified: n, RPc: setI(w.RPc, r, Off)}}
 }
 
-func watch(fault int, w World) Option[World] {
+func watch(fault int, w World) option.Option[World] {
 	if fault == MonitorTwiceFault {
 		if w.WPc == 0 {
-			return Some[World]{Value: World{..w, Watched: true, WPc: 1}}
+			return option.Some[World]{Value: World{..w, Watched: true, WPc: 1}}
 		}
 		if w.WPc == 1 {
 			let n = if w.Status == Dead { w.Notified + 1 } else { w.Notified }
-			return Some[World]{Value: World{..w, Notified: n, WPc: 2, WatchDone: true}}
+			return option.Some[World]{Value: World{..w, Notified: n, WPc: 2, WatchDone: true}}
 		}
-		return None
+		return option.None
 	}
 	if w.WPc != 0 {
-		return None
+		return option.None
 	}
 	if w.Status == Dead {
-		return Some[World]{Value: World{..w, Notified: w.Notified + 1, WPc: 2, WatchDone: true}}
+		return option.Some[World]{Value: World{..w, Notified: w.Notified + 1, WPc: 2, WatchDone: true}}
 	}
-	Some[World]{Value: World{..w, Watched: true, WPc: 2, WatchDone: true}}
+	option.Some[World]{Value: World{..w, Watched: true, WPc: 2, WatchDone: true}}
 }
 
-func next(fault int, w World, e Sig) Option[World] {
+func next(fault int, w World, e Sig) option.Option[World] {
 	match e {
 	case Send as x:
 		send(fault, w, sx(x.S))
@@ -303,13 +305,13 @@ func next(fault int, w World, e Sig) Option[World] {
 		run(fault, w, rx(x.R))
 	case StopReq:
 		if w.Stop || w.Status == Dead {
-			return None
+			return option.None
 		}
 		let w1 = World{..w, Stop: true, Closed: true}
 		if w.Status == Idle {
-			return Some[World]{Value: activate(w1)}
+			return option.Some[World]{Value: activate(w1)}
 		}
-		Some[World]{Value: w1}
+		option.Some[World]{Value: w1}
 	case Watch:
 		watch(fault, w)
 	}
@@ -317,9 +319,9 @@ func next(fault int, w World, e Sig) Option[World] {
 
 func stepWith(fault int, w World, e Sig) Decision[World, string] {
 	match next(fault, w, e) {
-	case Some as s:
+	case option.Some as s:
 		Enter{s.Value}
-	case None:
+	case option.None:
 		Ignore
 	}
 }

@@ -68,6 +68,8 @@
 // every sequence that goes from A to B and back to A is in it. "Proved"
 // means proved in this scope.
 
+import option
+
 type Signal = Comment{} | Body{} | Sig{} | HelperSig{} | Row{} | Law{} | GenericBody{} | NewExport{} | RemoveExport{} | NewFile{} | RemoveFile{} | AddImport{} | RemoveImport{} | UseBody{}
 
 // World is the program's text. Comment moves positions only.
@@ -284,7 +286,7 @@ func initial(mutant int) State {
 }
 
 // edited is w after the edit, or none when the edit does not apply.
-func edited(w World, event Signal) Option[World] {
+func edited(w World, event Signal) option.Option[World] {
 	let mut n = w
 	match event {
 	case Comment:
@@ -303,38 +305,38 @@ func edited(w World, event Signal) Option[World] {
 		n.Generic = 1 - w.Generic
 	case NewExport:
 		if w.Triple == 1 {
-			return None
+			return option.None
 		}
 		n.Triple = 1
 	case RemoveExport:
 		if w.Triple == 0 {
-			return None
+			return option.None
 		}
 		n.Triple = 0
 	case NewFile:
 		if w.Extra == 1 {
-			return None
+			return option.None
 		}
 		n.Extra = 1
 	case RemoveFile:
 		if w.Extra == 0 {
-			return None
+			return option.None
 		}
 		n.Extra = 0
 	case AddImport:
 		if w.Import == 1 {
-			return None
+			return option.None
 		}
 		n.Import = 1
 	case RemoveImport:
 		if w.Import == 0 {
-			return None
+			return option.None
 		}
 		n.Import = 0
 	case UseBody:
 		n.Use = 1 - w.Use
 	}
-	return Some{Value: n}
+	return option.Some{Value: n}
 }
 
 // Work is one incremental check: the new cache and, per slot, whether it
@@ -390,9 +392,9 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 		let old = run.L.W
 		let mut w = old
 		match edited(old, event) {
-		case Some{Value: n}:
+		case option.Some{Value: n}:
 			w = n
-		case None:
+		case option.None:
 			return Ignore
 		}
 		let done = incremental(run.L.C, w, mutant)
