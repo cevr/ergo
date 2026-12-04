@@ -1,0 +1,79 @@
+// Package engine matches a text against a pattern tree.
+import option
+import prog/syntax
+
+// Full reports whether n matches the whole of text.
+func Full(n syntax.Node, text string) bool {
+	match matchAt(n, text, 0) {
+	case option.Some as s:
+		s.Value == text.Len()
+	case option.None:
+		false
+	}
+}
+// matchAt is the offset after a match of n at at, if one starts there.
+func matchAt(n syntax.Node, text string, at int) option.Option[int] {
+	match n {
+	case syntax.Empty:
+		option.Some{at}
+	case syntax.Lit as l:
+		if at < text.Len() && text[at] == l.C {
+			option.Some{at + 1}
+		} else {
+			option.None
+		}
+	case syntax.Dot:
+		if at < text.Len() {
+			option.Some{at + 1}
+		} else {
+			option.None
+		}
+	case syntax.Class as k:
+		if at < text.Len() && syntax.Has(k, text[at]) {
+			option.Some{at + 1}
+		} else {
+			option.None
+		}
+	case syntax.Cat as c:
+		let mut ends = []int{at}
+		for p in c.Parts {
+			let mut next = []int{}
+			for e in ends {
+				match matchAt(p, text, e) {
+				case option.Some as s:
+					next = next.Append(s.Value)
+				case option.None:
+				}
+			}
+			ends = next
+		}
+		if ends.Len() == 0 {
+			option.None
+		} else {
+			option.Some{ends[0]}
+		}
+	case syntax.Alt as a:
+		match matchAt(a.Left, text, at) {
+		case option.Some as s:
+			option.Some{s.Value}
+		case option.None:
+			matchAt(a.Right, text, at)
+		}
+	case syntax.Star as s:
+		let mut best = at
+		let mut cur = at
+		for {
+			match matchAt(s.Of, text, cur) {
+			case option.Some as m:
+				if m.Value == cur {
+					break
+				}
+				cur = m.Value
+				best = cur
+			case option.None:
+				break
+			}
+		}
+		option.Some{best}
+	}
+}

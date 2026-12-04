@@ -1,0 +1,43 @@
+// The root runs fixed programs, traps included, and folds each outcome.
+import prog/asm
+import prog/vm
+
+// weight is a trapped cause as one int.
+func weight(c vm.Cause) int {
+	match c {
+	case vm.Underflow:
+		1
+	case vm.DivideByZero:
+		2
+	case vm.BadTarget as b:
+		b.To
+	case vm.OutOfFuel:
+		4
+	}
+}
+
+// amount is a run as one int.
+func amount(r vm.Result) int {
+	r.Steps*100 + r.Stack.Len()*10 + r.Printed.Len()
+}
+
+func Main(argc int) int {
+	let programs = [][]vm.Instr{asm.Countdown(argc + 4), asm.Sum(), asm.Away()}
+	let mut score = 0
+	for p in programs {
+		let r = vm.Run(p, 200) catch {
+		case vm.Trap as t:
+			vm.Result{Printed: []int{}, Stack: []int{t.PC}, Steps: 0 - weight(t.Why)}
+		}
+		score = (score*31 + amount(r)) % 1000000
+	}
+	let short = (vm.Run(asm.Countdown(argc+40), 5) catch {
+	case vm.Trap as t:
+		vm.Result{Printed: []int{}, Stack: []int{}, Steps: 1000 + weight(t.Why)*10 + t.PC}
+	}).Steps
+	let zero = (vm.Run([]vm.Instr{vm.Push{6}, vm.Push{0}, vm.Div, vm.Halt}, 50) catch {
+	case vm.Trap as t:
+		vm.Result{Printed: []int{}, Stack: []int{}, Steps: 1000 + weight(t.Why)*10 + t.PC}
+	}).Steps
+	(score+short+zero)*10 + asm.Apply(argc+1, func(x int) int { x*3 + 1 })%10
+}

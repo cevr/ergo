@@ -1,0 +1,34 @@
+// The root parses a fixed puzzle, solves it, and folds a checksum over
+// every cell, with a broken text and a wrong length caught on the way.
+import prog/board
+import prog/solve
+
+func Main(argc int) int {
+	let puzzle = board.Parse("53.678.1.6.219534819.342.678597614.34.685379171.924.56961.3728428741963.34528617.") catch {
+	case board.BadLength as l:
+		return -(l.Cells)
+	case board.BadCell as b:
+		return -(b.At + 100)
+	}
+	let solution = solve.Solve(puzzle) catch {
+	case solve.Unsolvable as u:
+		return -(u.Givens + 1000)
+	}
+	let mut sum = 0
+	for i in 0..81 {
+		sum = (sum*2 + board.At(solution, i)) % 1000000
+	}
+	let bad = board.Parse("X3.678.1.6.219534819.342.678597614.34.685379171.924.56961.3728428741963.34528617.") catch {
+	case board.BadLength as l:
+		board.With(puzzle, 0, l.Cells%9)
+	case board.BadCell as b:
+		board.With(puzzle, 0, b.At%9)
+	}
+	let short = board.Parse("12345") catch {
+	case board.BadLength as l:
+		board.With(puzzle, 1, l.Cells%9)
+	case board.BadCell as b:
+		board.With(puzzle, 1, b.At%9)
+	}
+	(sum+board.Filled(solution)*argc)*100 + board.At(bad, 0)*10 + board.At(short, 1)
+}

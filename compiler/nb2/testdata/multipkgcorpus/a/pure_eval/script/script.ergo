@@ -1,0 +1,53 @@
+// Package script runs a fixed script of requests over a limiter, all pure.
+import prog/limit
+
+// Step is one request of a script.
+type Step =
+	| Fresh{Capacity int, Rate int}
+	| Wait{Ticks int}
+	| Ask{Cost limit.Cost}
+
+// BadStep is a step the script cannot run.
+type BadStep { At int, Why string }
+
+// Script is the fixed script the program runs.
+let Script = []Step{
+	Fresh{Capacity: 10, Rate: 2},
+	Ask{limit.Heavy},
+	Ask{limit.Heavy},
+	Ask{limit.Bulk},
+	Wait{3},
+	Ask{limit.Bulk},
+	Ask{limit.Light},
+	Fresh{Capacity: 2, Rate: 1},
+	Ask{limit.Heavy},
+	Wait{1},
+	Ask{limit.Heavy},
+}
+
+// Run folds every verdict of steps into a checksum and returns what it
+// printed.
+func Run(steps []Step) ([]string, int) fails BadStep {
+	let mut b = limit.New(1, 1)
+	let mut out = []string{}
+	let mut sum = 0
+	for i, s in steps {
+		match s {
+		case Fresh as f:
+			b = limit.New(f.Capacity, f.Rate)
+			out = out.Append("fresh \(f.Capacity)")
+		case Wait as w:
+			if w.Ticks < 0 {
+				return BadStep{At: i, Why: "a wait is not negative"}
+			}
+			b = limit.Refill(b, w.Ticks)
+			out = out.Append("waited \(w.Ticks)")
+		case Ask as a:
+			let v = limit.Decide(b, a.Cost)
+			b = limit.Apply(b, v)
+			out = out.Append(limit.Describe(v))
+			sum = sum*7 + limit.Weight(v)
+		}
+	}
+	(out, sum)
+}

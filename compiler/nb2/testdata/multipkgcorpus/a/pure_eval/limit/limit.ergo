@@ -1,0 +1,90 @@
+// Package limit is a token-bucket rate limiter over values: a bucket holds
+// tokens up to its capacity and gains its rate each tick.
+type Bucket { Capacity int, Tokens int, Rate int }
+
+// Cost is what one request costs.
+type Cost = Light | Heavy | Bulk
+
+type Light {}
+type Heavy {}
+type Bulk {}
+
+// Verdict is the limiter's answer to one request.
+type Verdict = Allowed{Left int} | Delayed{Ticks int} | Refused{}
+
+// TokensOf is the price of a cost in tokens.
+func TokensOf(c Cost) int {
+	match c {
+	case Light:
+		1
+	case Heavy:
+		3
+	case Bulk:
+		10
+	}
+}
+
+// New is a full bucket of capacity tokens that gains rate tokens a tick.
+func New(capacity int, rate int) Bucket {
+	Bucket{Capacity: capacity, Tokens: capacity, Rate: rate}
+}
+
+// Refill is b after ticks ticks, never holding more than its capacity.
+func Refill(b Bucket, ticks int) Bucket {
+	if ticks <= 0 || b.Rate <= 0 {
+		return b
+	}
+	let room = b.Capacity - b.Tokens
+	if ticks > room/b.Rate {
+		return Bucket{Capacity: b.Capacity, Tokens: b.Capacity, Rate: b.Rate}
+	}
+	Bucket{Capacity: b.Capacity, Tokens: b.Tokens + ticks*b.Rate, Rate: b.Rate}
+}
+
+// Decide is the verdict on a request of cost c to b.
+func Decide(b Bucket, c Cost) Verdict {
+	let n = TokensOf(c)
+	if n > b.Capacity || b.Rate <= 0 {
+		return Refused
+	}
+	if n <= b.Tokens {
+		return Allowed{b.Tokens - n}
+	}
+	Delayed{(n - b.Tokens + b.Rate - 1) / b.Rate}
+}
+
+// Apply is b after the verdict v.
+func Apply(b Bucket, v Verdict) Bucket {
+	match v {
+	case Allowed as a:
+		Bucket{Capacity: b.Capacity, Tokens: a.Left, Rate: b.Rate}
+	case Delayed:
+		b
+	case Refused:
+		b
+	}
+}
+
+// Weight is a verdict as one int, so a script folds into a checksum.
+func Weight(v Verdict) int {
+	match v {
+	case Allowed as a:
+		a.Left
+	case Delayed as d:
+		100 + d.Ticks
+	case Refused:
+		1000
+	}
+}
+
+// Describe is the verdict as text.
+func Describe(v Verdict) string {
+	match v {
+	case Allowed as a:
+		"allowed, \(a.Left) left"
+	case Delayed as d:
+		"delayed \(d.Ticks) ticks"
+	case Refused:
+		"refused"
+	}
+}

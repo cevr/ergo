@@ -1,0 +1,6 @@
+counter	agree	a refined Digit, a contract implemented by a record in another package, and a mut method cross the line
+calc	agree	a recursive Expr union built in one package and matched exhaustively in another; typed failures cross back
+pure_eval	agree	a token-bucket record and its Verdict union cross the line; BadStep is raised in one package and caught in another
+regex_ex	agree	a recursive Node union is parsed in one package and matched exhaustively in another; BadSyntax crosses back
+stackvm	agree	an Instr union crosses two ways; a closure is passed into another package; Trap crosses back
+sudoku	refused	a Grid with an unexported field crosses as a value built only by its package; Unsolvable crosses back

@@ -1,0 +1,129 @@
+// Package vm is a bytecode stack machine: its instructions, the trap that
+// stops a run, and the dispatch loop.
+type Instr =
+	| Push{N int}
+	| Pop
+	| Dup
+	| Add
+	| Sub
+	| Mul
+	| Div
+	| Print
+	| Jump{To int}
+	| JumpIfNot{To int}
+	| Halt
+
+type Pop {}
+type Dup {}
+type Add {}
+type Sub {}
+type Mul {}
+type Div {}
+type Print {}
+type Halt {}
+
+// Cause is why a run trapped.
+type Cause = Underflow | DivideByZero | BadTarget{To int} | OutOfFuel
+
+type Underflow {}
+type DivideByZero {}
+type OutOfFuel {}
+
+// Trap is a run that stopped at the instruction PC for the reason Why.
+type Trap { PC int, Why Cause }
+
+// Result is a run that ended: what it printed, the stack it left, top
+// last, and the instructions it ran.
+type Result { Printed []int, Stack []int, Steps int }
+
+// Run runs program from instruction 0 for at most fuel instructions.
+func Run(program []Instr, fuel int) Result fails Trap {
+	let mut stack = []int{}
+	let mut printed = []int{}
+	let mut pc = 0
+	let mut steps = 0
+	for {
+		if steps >= fuel {
+			return Trap{PC: pc, Why: OutOfFuel}
+		}
+		if pc < 0 || pc >= program.Len() {
+			return Result{Printed: printed, Stack: stack, Steps: steps}
+		}
+		let at = pc
+		steps += 1
+		match program[pc] {
+		case Push as p:
+			stack = stack.Append(p.N)
+			pc += 1
+		case Pop:
+			if stack.Len() < 1 {
+				return Trap{PC: at, Why: Underflow}
+			}
+			stack = stack[0 : stack.Len()-1]
+			pc += 1
+		case Dup:
+			if stack.Len() < 1 {
+				return Trap{PC: at, Why: Underflow}
+			}
+			stack = stack.Append(stack[stack.Len()-1])
+			pc += 1
+		case Add:
+			let (a, b) = try pair(stack, at)
+			stack = stack[0 : stack.Len()-2].Append(a + b)
+			pc += 1
+		case Sub:
+			let (a, b) = try pair(stack, at)
+			stack = stack[0 : stack.Len()-2].Append(a - b)
+			pc += 1
+		case Mul:
+			let (a, b) = try pair(stack, at)
+			stack = stack[0 : stack.Len()-2].Append(a * b)
+			pc += 1
+		case Div:
+			let (a, b) = try pair(stack, at)
+			if b == 0 {
+				return Trap{PC: at, Why: DivideByZero}
+			}
+			stack = stack[0 : stack.Len()-2].Append(a / b)
+			pc += 1
+		case Print:
+			if stack.Len() < 1 {
+				return Trap{PC: at, Why: Underflow}
+			}
+			printed = printed.Append(stack[stack.Len()-1])
+			pc += 1
+		case Jump as j:
+			pc = try target(at, j.To, program.Len())
+		case JumpIfNot as j:
+			if stack.Len() < 1 {
+				return Trap{PC: at, Why: Underflow}
+			}
+			let v = stack[stack.Len()-1]
+			stack = stack[0 : stack.Len()-1]
+			if v == 0 {
+				pc = try target(at, j.To, program.Len())
+			} else {
+				pc += 1
+			}
+		case Halt:
+			return Result{Printed: printed, Stack: stack, Steps: steps}
+		}
+	}
+}
+
+// pair pops the two operands of a binary operation, left first.
+func pair(stack []int, at int) (int, int) fails Trap {
+	if stack.Len() < 2 {
+		return Trap{PC: at, Why: Underflow}
+	}
+	(stack[stack.Len()-2], stack[stack.Len()-1])
+}
+
+// target is to, when it is an instruction of a program of size
+// instructions or its end.
+func target(at int, to int, size int) int fails Trap {
+	if to < 0 || to > size {
+		return Trap{PC: at, Why: BadTarget{To: to}}
+	}
+	to
+}

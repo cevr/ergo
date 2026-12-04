@@ -1,0 +1,144 @@
+// Package syntax is a regular expression as a tree: its parser, its size
+// and the byte classes it holds. It is pure.
+type Node =
+	| Empty
+	| Lit{C byte}
+	| Dot
+	| Class{Spans []Span, Negated bool}
+	| Cat{Parts []Node}
+	| Alt{Left Node, Right Node}
+	| Star{Of Node}
+
+type Empty {}
+type Dot {}
+
+// Span is the bytes from Lo to Hi, both included.
+type Span { Lo byte, Hi byte }
+
+// BadSyntax is a text that is not a pattern, at byte At.
+type BadSyntax { At int, Why string }
+
+// Has reports whether c is a byte the class k matches.
+func Has(k Class, c byte) bool {
+	let mut inside = false
+	for s in k.Spans {
+		if s.Lo <= c && c <= s.Hi {
+			inside = true
+		}
+	}
+	inside != k.Negated
+}
+
+// Size is the number of nodes of n.
+func Size(n Node) int {
+	match n {
+	case Empty | Dot:
+		1
+	case Lit | Class:
+		1
+	case Cat as c:
+		let mut total = 1
+		for p in c.Parts {
+			total += Size(p)
+		}
+		total
+	case Alt as a:
+		1 + Size(a.Left) + Size(a.Right)
+	case Star as s:
+		1 + Size(s.Of)
+	}
+}
+
+type parser { src string, at int }
+
+func more(p mut parser) bool { p.at < p.src.Len() }
+// Parse is the pattern of src: alternations of concatenations of atoms.
+func Parse(src string) Node fails BadSyntax {
+	let mut p = parser{src: src, at: 0}
+	let n = try alt(&p)
+	if p.at != src.Len() {
+		return BadSyntax{At: p.at, Why: "trailing text"}
+	}
+	n
+}
+
+func alt(p mut parser) Node fails BadSyntax {
+	let mut n = try concat(&p)
+	for more(&p) && p.src[p.at] == '|' {
+		p.at += 1
+		let right = try concat(&p)
+		n = Alt{Left: n, Right: right}
+	}
+	n
+}
+func concat(p mut parser) Node fails BadSyntax {
+	let mut parts = []Node{}
+	for more(&p) && p.src[p.at] != '|' && p.src[p.at] != ')' {
+		parts = parts.Append(try repeat(&p))
+	}
+	if parts.Len() == 0 {
+		return Empty
+	}
+	if parts.Len() == 1 {
+		return parts[0]
+	}
+	Cat{parts}
+}
+func repeat(p mut parser) Node fails BadSyntax {
+	let mut n = try atom(&p)
+	for more(&p) && p.src[p.at] == '*' {
+		n = Star{n}
+		p.at += 1
+	}
+	n
+}
+func atom(p mut parser) Node fails BadSyntax {
+	let start = p.at
+	let c = p.src[p.at]
+	p.at += 1
+	match c {
+	case '(':
+		let inner = try alt(&p)
+		if !more(&p) || p.src[p.at] != ')' {
+			return BadSyntax{At: start, Why: "unclosed group"}
+		}
+		p.at += 1
+		inner
+	case ')':
+		BadSyntax{At: start, Why: "unopened group"}
+	case '.':
+		Dot
+	case '[':
+		try span(&p, start)
+	case '*':
+		BadSyntax{At: start, Why: "nothing to repeat"}
+	case _:
+		Lit{c}
+	}
+}
+
+func span(p mut parser, start int) Node fails BadSyntax {
+	let negated = more(&p) && p.src[p.at] == '^'
+	if negated {
+		p.at += 1
+	}
+	let mut spans = []Span{}
+	for more(&p) && p.src[p.at] != ']' {
+		let lo = p.src[p.at]
+		p.at += 1
+		let mut hi = lo
+		if p.at+1 < p.src.Len() && p.src[p.at] == '-' && p.src[p.at+1] != ']' {
+			hi = p.src[p.at+1]
+			p.at += 2
+		}
+		if hi < lo {
+			return BadSyntax{At: p.at, Why: "reversed span"}
+		}
+		spans = spans.Append(Span{Lo: lo, Hi: hi})
+	}
+	if !more(&p) {
+		return BadSyntax{At: start, Why: "unclosed class"}
+	}
+	p.at += 1
+	Class{Spans: spans, Negated: negated}
+}

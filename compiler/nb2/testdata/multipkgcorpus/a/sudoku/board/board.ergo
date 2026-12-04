@@ -1,0 +1,115 @@
+// Package board is the domain of the sudoku solver: a grid of 81 cells,
+// the rules a solution keeps, and the failures of reading a grid. It is
+// pure.
+import strings
+
+// Grid is the 81 cells of a sudoku, row by row. Its field is unexported,
+// so only this package builds one.
+type Grid { cells [81]int }
+
+// BadLength is a text with fewer or more than 81 cells.
+type BadLength { Cells int }
+
+// BadCell is a byte that is not a digit, "." or "0".
+type BadCell { At int, Text string }
+
+// Parse reads text as a grid: 81 cells, each a digit 1 to 9, or "." or
+// "0" for an empty cell. Layout bytes are skipped.
+func Parse(text string) Grid fails BadLength | BadCell {
+	let mut cells [81]int
+	let mut n = 0
+	for i in 0..text.Len() {
+		let c = text[i]
+		let cell = c == '.' || c >= '0' && c <= '9'
+		if !cell && !strings.ContainsRune(" \t\r\n|-+", rune(c)) {
+			return BadCell{At: i, Text: text[i : i+1]}
+		}
+		if cell {
+			if n < 81 && c != '.' {
+				cells[n] = int(c - '0')
+			}
+			n += 1
+		}
+	}
+	if n != 81 {
+		return BadLength{n}
+	}
+	Grid{cells}
+}
+
+// At is the value of cell i, 0 to 80: 0 when it is empty.
+func At(g Grid, i int) int { g.cells[i] }
+
+// With is g with cell i set to v, a digit 1 to 9 or 0 to empty it.
+func With(g Grid, i int, v int) Grid {
+	let mut cells = g.cells
+	cells[i] = v
+	Grid{cells}
+}
+
+// Filled is the number of cells of g that hold a digit.
+func Filled(g Grid) int {
+	let mut n = 0
+	for c in g.cells {
+		if c != 0 {
+			n += 1
+		}
+	}
+	n
+}
+
+// Line is g in 81 bytes, "." for an empty cell.
+func Line(g Grid) string {
+	let mut out = strings.NewBuilder()
+	for c in g.cells {
+		out.WriteByte(if c == 0 { '.' } else { byte('0' + c) })
+	}
+	out.String()
+}
+
+// Units is the 27 units of a grid: rows, columns and boxes.
+let Units = units()
+
+func units() [][]int {
+	let mut out = [][]int{}
+	for r in 0..9 {
+		let mut row = []int{}
+		for c in 0..9 {
+			row = row.Append(r*9 + c)
+		}
+		out = out.Append(row)
+	}
+	for c in 0..9 {
+		let mut col = []int{}
+		for r in 0..9 {
+			col = col.Append(r*9 + c)
+		}
+		out = out.Append(col)
+	}
+	for b in 0..9 {
+		let mut box = []int{}
+		for k in 0..9 {
+			box = box.Append((b/3*3+k/3)*9 + b%3*3 + k%3)
+		}
+		out = out.Append(box)
+	}
+	out
+}
+
+// Consistent reports whether no unit of g holds a digit twice.
+func Consistent(g Grid) bool {
+	for u in Units {
+		let mut seen = 0
+		for i in u {
+			let v = g.cells[i]
+			if v != 0 {
+				let bit = 1 << v
+				if seen&bit != 0 {
+					return false
+				}
+				seen = seen | bit
+			}
+		}
+	}
+	true
+}

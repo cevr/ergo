@@ -1,0 +1,53 @@
+// Package solve solves a sudoku by a naive search over the board's grids.
+import option
+import prog/board
+
+// Unsolvable is a puzzle with no solution, with Givens filled cells.
+type Unsolvable { Givens int }
+
+// Solve is a solution of g, or Unsolvable. A solved grid is its own
+// solution.
+func Solve(g board.Grid) board.Grid fails Unsolvable {
+	match search(g) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		Unsolvable{board.Filled(g)}
+	}
+}
+
+func search(g board.Grid) option.Option[board.Grid] {
+	if board.Filled(g) == 81 {
+		return option.Some{g}
+	}
+	let i = next(g, 0)
+	let mut v = 1
+	for {
+		if v > 9 {
+			break
+		}
+		let candidate = board.With(g, i, v)
+		if board.Consistent(candidate) {
+			match search(candidate) {
+			case option.Some as s:
+				return option.Some{s.Value}
+			case option.None:
+			}
+		}
+		v += 1
+	}
+	option.None
+}
+
+// next is the first empty cell of g at or after from, or from when there
+// is none.
+func next(g board.Grid, from int) int {
+	let mut i = from
+	for i < 81 {
+		if board.At(g, i) == 0 {
+			return i
+		}
+		i += 1
+	}
+	81
+}

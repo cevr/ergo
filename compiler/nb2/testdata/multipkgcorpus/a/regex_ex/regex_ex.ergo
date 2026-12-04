@@ -1,0 +1,26 @@
+// The root parses fixed patterns, matches fixed texts, and folds every
+// outcome.
+import prog/engine
+import prog/syntax
+
+func Main(argc int) int {
+	let p = syntax.Parse("[a-c]*d") catch {
+	case syntax.BadSyntax as b:
+		return -(b.At*10 + b.Why.Len())
+	}
+	let texts = []string{"abcd", "d", "bad", "cccd", "abcdd"}
+	let mut score = 0
+	for t in texts {
+		score = (score*3 + (if engine.Full(p, t) { 1 } else { 2 })) % 100000
+	}
+	let q = syntax.Parse("(ab|cd)*e") catch {
+	case syntax.BadSyntax as b:
+		return -(b.At + 100)
+	}
+	let qs = engine.Full(q, "abcdabe")
+	let broken = syntax.Parse("[z-a]") catch {
+	case syntax.BadSyntax as b:
+		syntax.Lit{byte(b.At)}
+	}
+	(score+syntax.Size(p)*argc+syntax.Size(q))*10 + syntax.Size(broken) + (if qs { 1 } else { 0 })
+}

@@ -1,0 +1,24 @@
+// Package asm builds the programs the root runs, and folds a value with a
+// function the caller passes.
+import prog/vm
+
+// Countdown is a loop of n rounds that counts n down to zero.
+func Countdown(n int) []vm.Instr {
+	let start = if n < 0 {
+		0 - n
+	} else {
+		n
+	}
+	[]vm.Instr{vm.Push{start}, vm.Dup, vm.JumpIfNot{6}, vm.Push{1}, vm.Sub, vm.Jump{1}, vm.Pop, vm.Halt}
+}
+
+// Sum is a program that prints an intermediate value and leaves 10.
+func Sum() []vm.Instr {
+	[]vm.Instr{vm.Push{2}, vm.Push{3}, vm.Mul, vm.Dup, vm.Print, vm.Push{4}, vm.Add, vm.Halt}
+}
+
+// Away is a program whose jump leaves the program.
+func Away() []vm.Instr { []vm.Instr{vm.Jump{99}} }
+
+// Apply is f on x: the closure crosses this package line.
+func Apply(x int, f func(int) int) int { f(x) }

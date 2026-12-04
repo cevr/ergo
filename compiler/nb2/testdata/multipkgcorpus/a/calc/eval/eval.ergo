@@ -1,0 +1,117 @@
+// Package eval runs an expression to its value. A division or remainder by
+// zero fails DivByZero; a value of the wrong type is Stuck; a variable no
+// binding holds is Unset.
+import prog/ast
+
+// Value is the value of an expression.
+type Value = IntV{N int} | BoolV{B bool}
+
+// DivByZero is a division or remainder by zero, in the expression Where.
+type DivByZero { Where string }
+
+// Stuck is an operation on a value of the wrong type.
+type Stuck { Reason string }
+
+// Unset is a variable with no value.
+type Unset { Name string }
+
+// Env is the values of the variables, innermost first.
+type Env = Emp | Def{Name string, V Value, Outer Env}
+
+type Emp {}
+
+// Eval is the value of e in env.
+func Eval(e ast.Expr, env Env) Value fails DivByZero | Stuck | Unset {
+	match e {
+	case ast.Lit as l:
+		IntV{l.N}
+	case ast.Var as v:
+		lookup(env, v.Name)
+	case ast.Neg as n:
+		IntV{0 - try intOf(n.X, env)}
+	case ast.Not as n:
+		BoolV{!try boolOf(n.X, env)}
+	case ast.Bin as b:
+		match b.Op {
+		case ast.And:
+			BoolV{try boolOf(b.L, env) && try boolOf(b.R, env)}
+		case ast.Or:
+			BoolV{try boolOf(b.L, env) || try boolOf(b.R, env)}
+		case ast.Lt:
+			BoolV{try intOf(b.L, env) < try intOf(b.R, env)}
+		case ast.Eq:
+			let l = try Eval(b.L, env)
+			BoolV{l == try Eval(b.R, env)}
+		case ast.Add | ast.Sub | ast.Mul | ast.Div | ast.Rem:
+			let l = try intOf(b.L, env)
+			let r = try intOf(b.R, env)
+			try Arith(b.Op, l, r) catch {
+			case DivByZero:
+				return DivByZero{ast.Symbol(b.Op)}
+			}
+		}
+	case ast.If as i:
+		if try boolOf(i.Cond, env) {
+			try Eval(i.Then, env)
+		} else {
+			try Eval(i.Else, env)
+		}
+	}
+}
+
+// Arith is the int operation op on l and r.
+func Arith(op ast.Op, l int, r int) Value fails DivByZero | Stuck {
+	match op {
+	case ast.Add:
+		IntV{l + r}
+	case ast.Sub:
+		IntV{l - r}
+	case ast.Mul:
+		IntV{l * r}
+	case ast.Div:
+		if r == 0 {
+			return DivByZero{""}
+		}
+		IntV{l / r}
+	case ast.Rem:
+		if r == 0 {
+			return DivByZero{""}
+		}
+		IntV{l % r}
+	case ast.Lt | ast.Eq | ast.And | ast.Or:
+		Stuck{"not arithmetic"}
+	}
+}
+
+func intOf(e ast.Expr, env Env) int fails DivByZero | Stuck | Unset {
+	match try Eval(e, env) {
+	case IntV as i:
+		i.N
+	case BoolV:
+		Stuck{"an int is needed"}
+	}
+}
+
+func boolOf(e ast.Expr, env Env) bool fails DivByZero | Stuck | Unset {
+	match try Eval(e, env) {
+	case BoolV as b:
+		b.B
+	case IntV:
+		Stuck{"a bool is needed"}
+	}
+}
+
+func lookup(env Env, name string) Value fails Unset {
+	let mut at = env
+	for {
+		match at {
+		case Emp:
+			return Unset{name}
+		case Def as d:
+			if d.Name == name {
+				return d.V
+			}
+			at = d.Outer
+		}
+	}
+}

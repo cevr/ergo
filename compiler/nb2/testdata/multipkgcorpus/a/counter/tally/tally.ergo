@@ -1,0 +1,30 @@
+import prog/digit
+
+// Tally folds digits into one number: each note moves the score one place
+// left and adds the digit, so a wrong digit anywhere changes the score.
+type Tally { score int }
+
+// Basis is the base a note shifts the score by.
+let Basis = 10
+
+func New() Tally { Tally{0} }
+
+func Note(t mut Tally, d digit.Digit) {
+	t.score = (t.score*Basis + int(d)) % 1000000
+}
+
+func Score(t Tally) int { t.score }
+
+// Span is the score of the digits from lo to hi, both included.
+func Span(lo digit.Digit, hi digit.Digit) int {
+	let mut t = New()
+	let mut d = lo
+	for {
+		t.Note(d)
+		if d == hi {
+			break
+		}
+		d = digit.Plus(d, 1)
+	}
+	t.Score()
+}

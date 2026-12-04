@@ -1,0 +1,35 @@
+// Package digit is the bounded counter's domain: a digit is the whole
+// input domain, and adding two digits is a digit on every path.
+type Digit int where 0 <= it && it <= 9
+
+type Counter {
+	mut Add(n Digit),
+	Total() Digit,
+	law AddJoins(a Digit, b Digit) { Add(a); Add(b) } == { Add(Plus(a, b)) },
+}
+
+// Plus is addition on a ten-position wheel.
+func Plus(a Digit, b Digit) Digit {
+	match (int(a) + int(b)) % 10 {
+	case 0:
+		0
+	case 1:
+		1
+	case 2:
+		2
+	case 3:
+		3
+	case 4:
+		4
+	case 5:
+		5
+	case 6:
+		6
+	case 7:
+		7
+	case 8:
+		8
+	case _:
+		9
+	}
+}

@@ -1,0 +1,77 @@
+// Package ast is the calc language's tree: an expression, its operators
+// and their binding power. It is pure.
+type Expr =
+	| Lit{N int}
+	| Var{Name string}
+	| Neg{X Expr}
+	| Not{X Expr}
+	| Bin{Op Op, L Expr, R Expr}
+	| If{Cond Expr, Then Expr, Else Expr}
+
+type Op = Add | Sub | Mul | Div | Rem | Lt | Eq | And | Or
+
+type Add {}
+type Sub {}
+type Mul {}
+type Div {}
+type Rem {}
+type Lt {}
+type Eq {}
+type And {}
+type Or {}
+
+// Symbol is the text of op.
+func Symbol(op Op) string {
+	match op {
+	case Add:
+		"+"
+	case Sub:
+		"-"
+	case Mul:
+		"*"
+	case Div:
+		"/"
+	case Rem:
+		"%"
+	case Lt:
+		"<"
+	case Eq:
+		"=="
+	case And:
+		"&&"
+	case Or:
+		"||"
+	}
+}
+
+// Prec is the binding power of op, from 1 (loosest) to 5.
+func Prec(op Op) int {
+	match op {
+	case Or:
+		1
+	case And:
+		2
+	case Lt | Eq:
+		3
+	case Add | Sub:
+		4
+	case Mul | Div | Rem:
+		5
+	}
+}
+
+// Size is the number of nodes of e.
+func Size(e Expr) int {
+	match e {
+	case Lit | Var:
+		1
+	case Neg as n:
+		1 + Size(n.X)
+	case Not as n:
+		1 + Size(n.X)
+	case Bin as b:
+		1 + Size(b.L) + Size(b.R)
+	case If as i:
+		1 + Size(i.Cond) + Size(i.Then) + Size(i.Else)
+	}
+}

@@ -1,0 +1,55 @@
+// The root builds a fixed tree, evaluates it, and folds every outcome.
+import prog/ast
+import prog/eval
+
+// amount is a value as one int, so a catch arm can stay a Value.
+func amount(v eval.Value) int {
+	match v {
+	case eval.IntV as i:
+		i.N
+	case eval.BoolV as b:
+		if b.B {
+			1
+		} else {
+			0
+		}
+	}
+}
+
+func Main(argc int) int {
+	let env = eval.Def{Name: "x", V: eval.IntV{argc + 6}, Outer: eval.Emp}
+	let e = ast.Bin{Op: ast.Add, L: ast.Lit{2}, R: ast.Bin{Op: ast.Mul, L: ast.Neg{X: ast.Lit{3}}, R: ast.Var{Name: "x"}}}
+	let v = eval.Eval(e, env) catch {
+	case eval.DivByZero:
+		return -1
+	case eval.Stuck:
+		return -2
+	case eval.Unset:
+		return -3
+	}
+	let bad = amount(eval.Eval(ast.Bin{Op: ast.Div, L: ast.Lit{8}, R: ast.Lit{0}}, env) catch {
+	case eval.DivByZero as d:
+		eval.IntV{d.Where.Len()}
+	case eval.Stuck:
+		eval.IntV{100}
+	case eval.Unset:
+		eval.IntV{200}
+	})
+	let missing = amount(eval.Eval(ast.Var{Name: "y"}, env) catch {
+	case eval.Unset as u:
+		eval.IntV{u.Name.Len()}
+	case eval.DivByZero:
+		eval.IntV{300}
+	case eval.Stuck:
+		eval.IntV{400}
+	})
+	let typed = amount(eval.Eval(ast.Not{X: ast.Lit{1}}, env) catch {
+	case eval.Stuck as s:
+		eval.IntV{s.Reason.Len()}
+	case eval.DivByZero:
+		eval.IntV{500}
+	case eval.Unset:
+		eval.IntV{600}
+	})
+	(amount(v)+ast.Size(e)*ast.Prec(ast.Mul))*1000 + bad*100 + missing*10 + typed
+}

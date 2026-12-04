@@ -1,0 +1,8 @@
+import prog/digit
+
+// Wheel owns its state as a value.
+type Wheel { at digit.Digit } implements digit.Counter
+
+func NewWheel() Wheel                { Wheel{0} }
+func Add(w mut Wheel, n digit.Digit) { w.at = digit.Plus(w.at, n) }
+func Total(w Wheel) digit.Digit      { w.at }

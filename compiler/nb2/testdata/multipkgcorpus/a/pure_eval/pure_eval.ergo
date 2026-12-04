@@ -1,0 +1,17 @@
+// The root runs the fixed script and folds its checksum with the text it
+// produced.
+import prog/limit
+import prog/script
+
+func Main(argc int) int {
+	let mut sum = 0
+	let (out, folded) = script.Run(script.Script) catch {
+	case script.BadStep as b:
+		return -(b.At + b.Why.Len())
+	}
+	for line in out {
+		sum = sum + line.Len()
+	}
+	let extra = limit.Decide(limit.New(argc+1, 2), limit.Bulk)
+	(folded+sum)*10 + limit.Weight(extra)
+}

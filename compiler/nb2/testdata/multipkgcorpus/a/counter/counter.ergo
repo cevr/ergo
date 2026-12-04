@@ -1,0 +1,21 @@
+// The root folds a wheel's count and a tally's folding of it.
+import prog/digit
+import prog/tally
+import prog/wheel
+
+func Main(argc int) int {
+	let mut w = wheel.NewWheel()
+	w.Add(1)
+	w.Add(2)
+	let bump = digit.ParseDigit(argc%7 + 2) catch {
+	case Unsatisfied:
+		0
+	}
+	w.Add(digit.Plus(3, bump))
+	let top = w.Total()
+	let mut t = tally.New()
+	t.Note(top)
+	t.Note(digit.Plus(top, 9))
+	let span = tally.Span(3, digit.Plus(2, 4))
+	int(top)*100 + t.Score() + span
+}
