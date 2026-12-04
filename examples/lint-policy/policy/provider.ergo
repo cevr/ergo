@@ -2,6 +2,7 @@ import json
 import lint
 import option
 import slices
+import strconv
 
 // providerOptions are provider-boundary's options: the provider type and
 // the functions that may bind it, each as PKG.Name.
@@ -76,4 +77,151 @@ func entryPlace(entry lint.ContextEntry, outer lint.Span) []lint.Related {
 // within reports whether span a lies within span b of the same file.
 func within(a lint.Span, b lint.Span) bool {
 	a.File == b.File && a.Offset >= b.Offset && a.Offset+a.Length <= b.Offset+b.Length
+}
+
+type withSpec {
+	Allowed     bool,
+	MatchCount  int,
+	OtherEntry  bool,
+	SpanMode    int,
+	OuterOffset int,
+	OuterLength int,
+}
+
+// ProviderBoundaryEnforcesAllowAndSpan: ProviderBoundary reports one finding
+// per with outside allow that binds the configured provider, ignores allowed
+// callables and other providers, attaches the binding entry as a related place
+// iff its span lies outside the with span (or in another file), and fails
+// lint.RuleFailed on an undeclared provider or allow function.
+law ProviderBoundaryEnforcesAllowAndSpan(specs []withSpec, missingProvider bool, missingAllow bool) {
+	providerBoundaryHolds(specs, missingProvider, missingAllow)
+}
+
+func providerBoundaryHolds(specs []withSpec, missingProvider bool, missingAllow bool) bool {
+	let mut types = []lint.TypeDecl{typeDecl("Memory"), typeDecl("Store")}
+	if !missingProvider {
+		types = types.Append(typeDecl("Disk"))
+	}
+	let mut callables = []lint.Callable{
+		fnCallable("allow0", "func:main.allow0", spanAt("app.ergo", 0, 6, 1)),
+		fnCallable("allow1", "func:main.allow1", spanAt("app.ergo", 10, 6, 2)),
+	}
+	let mut withs = []lint.With{}
+	let mut want = []lint.Finding{}
+	for i, sp in specs {
+		let badName = "bad" + strconv.Itoa(i)
+		let badId = "func:main." + badName
+		callables = callables.Append(fnCallable(badName, badId, spanAt("app.ergo", 20+i*10, 4, i+3)))
+		let caller = if sp.Allowed {
+			if i%2 == 0 { "func:main.allow0" } else { "func:main.allow1" }
+		} else {
+			badId
+		}
+		let outerOff = modRange(sp.OuterOffset, 200) + 50
+		let outerLen = modRange(sp.OuterLength, 80) + 10
+		let outerSpan = spanAt("app.ergo", outerOff, outerLen, i+10)
+		let mode = modRange(sp.SpanMode, 5)
+		let entrySpan = specEntrySpan(mode, outerOff, outerLen, i+10)
+		let matchCount = modRange(sp.MatchCount, 3)
+		let entries = specEntries(sp.OtherEntry, matchCount, entrySpan)
+		withs = withs.Append(lint.With{
+			Callable: caller,
+			Span:     outerSpan,
+			Contexts: []string{},
+			Entries:  entries,
+			Acquired: []string{},
+		})
+		if !sp.Allowed && matchCount > 0 {
+			want = want.Append(lint.Finding{
+				Message:     "main." + badName + " binds main.Disk; only [main.allow0 main.allow1] may bind it",
+				Span:        outerSpan,
+				Related:     specExpectedRelated(mode, entrySpan),
+				Suggestions: []lint.Suggestion{},
+			})
+		}
+	}
+	let s = lint.Snapshot{..emptySnapshot(), Types: types, Callables: callables, Withs: withs}
+	let allow = if missingAllow { []string{"main.allow0", "main.missing"} } else { []string{"main.allow0", "main.allow1"} }
+	let opts = json.Object{
+		Members: []json.Member{
+			json.Member{Key: "provider", Value: json.Str{Value: "main.Disk"}},
+			json.Member{Key: "allow", Value: jsonStrList(allow)},
+		},
+	}
+	if missingProvider {
+		return ruleFailureReason(ProviderBoundary, s, opts) == option.Some{Value: configured("provider", "main.Disk").Reason}
+	}
+	if missingAllow {
+		return ruleFailureReason(ProviderBoundary, s, opts) == option.Some{Value: configured("function", "main.missing").Reason}
+	}
+	let got = ProviderBoundary.Check(s, opts) catch {
+	case lint.RuleFailed:
+		return false
+	}
+	got == want
+}
+
+func specEntrySpan(mode int, outerOff int, outerLen int, line int) option.Option[lint.Span] {
+	if mode == 0 {
+		return option.None
+	}
+	if mode == 1 {
+		return option.Some{Value: spanAt("app.ergo", outerOff, outerLen, line)}
+	}
+	if mode == 2 {
+		return option.Some{Value: spanAt("app.ergo", outerOff+1, outerLen-2, line)}
+	}
+	if mode == 3 {
+		return option.Some{Value: spanAt("app.ergo", outerOff+outerLen, 5, line)}
+	}
+	option.Some{Value: spanAt("ctx.ergo", outerOff, outerLen, line)}
+}
+
+func specEntries(otherEntry bool, matchCount int, entrySpan option.Option[lint.Span]) []lint.ContextEntry {
+	let mut entries = []lint.ContextEntry{}
+	if otherEntry {
+		entries = entries.Append(lint.ContextEntry{
+			Capability: "type:main.Store",
+			Provider:   "type:main.Memory",
+			Converts:   true,
+			Span:       option.Some{Value: spanAt("other.ergo", 0, 5, 1)},
+		})
+	}
+	for _ in 0..matchCount {
+		entries = entries.Append(lint.ContextEntry{
+			Capability: "type:main.Store",
+			Provider:   "type:main.Disk",
+			Converts:   true,
+			Span:       entrySpan,
+		})
+	}
+	if matchCount == 0 && !otherEntry {
+		entries = entries.Append(lint.ContextEntry{
+			Capability: "type:main.Disk",
+			Provider:   "type:main.Store",
+			Converts:   false,
+			Span:       entrySpan,
+		})
+	}
+	entries
+}
+
+func specExpectedRelated(mode int, entrySpan option.Option[lint.Span]) []lint.Related {
+	if mode != 3 && mode != 4 {
+		return []lint.Related{}
+	}
+	match entrySpan {
+	case option.None:
+		[]lint.Related{}
+	case option.Some[lint.Span] as sp:
+		[]lint.Related{lint.Related{Message: "the context entry that binds it", Span: sp.Value}}
+	}
+}
+
+func ruleFailureReason(rule lint.Rule, s lint.Snapshot, opts json.Value) option.Option[string] {
+	let _ = rule.Check(s, opts) catch {
+	case lint.RuleFailed as f:
+		return option.Some{Value: f.Reason}
+	}
+	option.None
 }

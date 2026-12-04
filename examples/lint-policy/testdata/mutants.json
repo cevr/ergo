@@ -1,0 +1,101 @@
+{
+  "about": "lint-policy's policy pack mutants: provider-boundary, forbidden-failure, and pack selection/preset rules, killed by the policy laws.",
+  "mutants": [
+    {
+      "name": "policy-provider-allow-ignored",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/provider.ergo",
+      "decl": "providerBoundary",
+      "from": "if slices.Contains(allowed, w.Callable) {",
+      "to": "if slices.Contains(allowed, provider) {",
+      "rule": "A configured composition function may bind the configured provider without a finding.",
+      "killers": [
+        "examples/lint-policy/policy:law:ProviderBoundaryEnforcesAllowAndSpan"
+      ]
+    },
+    {
+      "name": "policy-provider-within-ignores-file",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/provider.ergo",
+      "decl": "within",
+      "from": "a.File == b.File && a.Offset >= b.Offset && a.Offset+a.Length <= b.Offset+b.Length",
+      "to": "a.Offset >= b.Offset && a.Offset+a.Length <= b.Offset+b.Length",
+      "rule": "A context entry in another file stands outside the with span and is reported as a related place.",
+      "killers": [
+        "examples/lint-policy/policy:law:ProviderBoundaryEnforcesAllowAndSpan"
+      ]
+    },
+    {
+      "name": "policy-provider-duplicate-entries-report-twice",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/provider.ergo",
+      "decl": "providerBoundary",
+      "from": "\t\t\tbreak\n\t\t}",
+      "to": "\t\t}",
+      "rule": "A with block that binds the configured provider more than once reports one finding, not one per entry.",
+      "killers": [
+        "examples/lint-policy/policy:law:ProviderBoundaryEnforcesAllowAndSpan"
+      ]
+    },
+    {
+      "name": "policy-failure-reads-needs",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/failure.ergo",
+      "decl": "forbiddenFailure",
+      "from": "!slices.Contains(c.Fails, failure)",
+      "to": "!slices.Contains(c.Needs, failure)",
+      "rule": "ForbiddenFailure reads each callable's checked failure row, never its capability needs row.",
+      "killers": [
+        "examples/lint-policy/policy:law:ForbiddenFailureChecksEscapingRowAndCapsRelated"
+      ]
+    },
+    {
+      "name": "policy-failure-uncapped-related",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/failure.ergo",
+      "decl": "forbiddenFailure",
+      "from": "call.Caller == c.Identity && slices.Contains(call.Fails, failure) && related.Len() < lint.MaxRelatedLocations",
+      "to": "call.Caller == c.Identity && slices.Contains(call.Fails, failure)",
+      "rule": "ForbiddenFailure caps related call locations at lint.MaxRelatedLocations.",
+      "killers": [
+        "examples/lint-policy/policy:law:ForbiddenFailureChecksEscapingRowAndCapsRelated"
+      ]
+    },
+    {
+      "name": "policy-functions-skips-undeclared",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/pack.ergo",
+      "decl": "functions",
+      "from": "if found.Len() == 0 {",
+      "to": "if found.Len() == -1 {",
+      "rule": "A configured function name that declares nothing fails with Unselected instead of returning an empty selection.",
+      "killers": [
+        "examples/lint-policy/policy:law:PackManifestAndSelection"
+      ]
+    },
+    {
+      "name": "policy-pack-preset-unknown-rule",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/pack.ergo",
+      "decl": "Pack",
+      "from": "\"provider-boundary\": lint.RuleConfig{",
+      "to": "\"provider-boundarx\": lint.RuleConfig{",
+      "rule": "Every rule named in Pack.Presets is declared in Pack.Rules.",
+      "killers": [
+        "examples/lint-policy/policy:law:PackManifestAndSelection"
+      ]
+    },
+    {
+      "name": "policy-nameof-drops-package",
+      "origin": "wf10 H-EX-LINT-POLICY",
+      "file": "examples/lint-policy/policy/pack.ergo",
+      "decl": "nameOf",
+      "from": "c.Value.Package + \".\" + c.Value.Name",
+      "to": "c.Value.Name",
+      "rule": "nameOf formats a declared callable as PKG.Name rather than its bare name.",
+      "killers": [
+        "examples/lint-policy/policy:law:PackManifestAndSelection"
+      ]
+    }
+  ]
+}
