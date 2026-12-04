@@ -162,7 +162,7 @@ func scopeThingTx(out orchestrate.State, thing orchestrate.ThingRef) orchestrate
 	case "queue":
 		try scopeQueueTx(out, thing.Key)
 	case "question":
-		let id = strconv.Atoi(thing.Key) catch { case _: return out }
+		let id = strconv.Atoi(thing.Key) catch { case strconv.Malformed, strconv.OutOfRange: return out }
 		match try queryQuestionTx(id) {
 		case option.Some[orchestrate.Question] as q:
 			orchestrate.State{..out, Questions: out.Questions.Put(id, q.Value)}

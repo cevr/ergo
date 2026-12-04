@@ -340,7 +340,7 @@ func thingRepoTx(thing orchestrate.ThingRef, queueRepo Map[string, string], ques
 		case option.Some[string] as r:
 			option.Some[string]{r.Value}
 		case option.None:
-			let id = strconv.Atoi(thing.Key) catch { case _: return option.None }
+			let id = strconv.Atoi(thing.Key) catch { case strconv.Malformed, strconv.OutOfRange: return option.None }
 			let rows = try queryTx("SELECT repo FROM questions WHERE id = ?", []sql.Value{sql.Int{int64(id)}})
 			if rows.Len() == 0 { option.None } else { try optTextAt(rows[0], 0, "repo") }
 		}
