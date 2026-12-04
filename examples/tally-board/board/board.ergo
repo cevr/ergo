@@ -122,7 +122,7 @@ func parseRoute(u ui.URL) option.Option[Signal] {
 	if strings.HasPrefix(u.Path, "/item/") {
 		let raw = u.Path[6:]
 		let id = strconv.Atoi(raw) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return option.Some[Signal]{Value: BackToList}
 		}
 		return option.Some[Signal]{Value: RouteOpen{ID: id}}
