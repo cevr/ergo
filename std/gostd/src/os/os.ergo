@@ -3,6 +3,7 @@
 
 import core
 import option
+import os2 os
 import go github.com/cevr/ergo/runtime/v1/hostfs
 import go io
 import go io/fs
@@ -14,15 +15,15 @@ extern go os.Args let Args []string
 
 // ergo:go func Chdir(dir string) error
 // ergo:effect ambient (vouched: it makes one directory the process's working directory)
-extern go os.Chdir func Chdir(dir string) fails go.Error needs Ambient
+extern go os.Chdir func Chdir(dir string) fails go.Error needs os2.Ambient
 
 // ergo:go func Chmod(name string, mode FileMode) error
 // ergo:effect ambient (vouched: it changes one file's mode)
-extern go os.Chmod func Chmod(name string, mode fs.FileMode) fails go.Error needs Ambient
+extern go os.Chmod func Chmod(name string, mode fs.FileMode) fails go.Error needs os2.Ambient
 
 // ergo:go func Chown(name string, uid int, gid int) error
 // ergo:effect ambient (vouched: it changes one file's owner and group, following a symbolic link, a negative id leaving that one)
-extern go os.Chown func Chown(name string, uid int, gid int) fails go.Error needs Ambient
+extern go os.Chown func Chown(name string, uid int, gid int) fails go.Error needs os2.Ambient
 
 // ergo:go func Chtimes(name string, atime time.Time, mtime time.Time) error
 extern go os.Chtimes func Chtimes(name string, atime time.Time, mtime time.Time) fails go.Error needs go.Foreign
@@ -35,7 +36,7 @@ extern go os.CopyFS func CopyFS(dir string, fsys own fs.FS) fails go.Error needs
 
 // ergo:go func Create(name string) (*File, error)
 // ergo:effect ambient (vouched: it creates or truncates one file, opens it for reading and writing, and returns its new handle to the caller)
-extern go os.Create func Create(name string) go.Ref[File] fails go.Error needs Ambient
+extern go os.Create func Create(name string) go.Ref[File] fails go.Error needs os2.Ambient
 
 // ergo:go func CreateTemp(dir string, pattern string) (*File, error)
 extern go os.CreateTemp func CreateTemp(dir string, pattern string) go.Ref[File] fails go.Error needs go.Foreign
@@ -52,7 +53,7 @@ extern go os.DirFS func DirFS(dir string) fs.FS needs go.Foreign
 
 // ergo:go func Environ() []string
 // ergo:effect ambient (vouched: it copies the process's environment into a new slice)
-extern go os.Environ func Environ() []string needs Ambient
+extern go os.Environ func Environ() []string needs os2.Ambient
 
 // ergo:go var ErrClosed error
 extern go os.ErrClosed let ErrClosed go.Error
@@ -98,96 +99,96 @@ extern go os.File type File {} implements core.Closer
 
 // ergo:go func (*File).Chdir() error
 // ergo:effect ambient (vouched: it makes its directory the process's working directory)
-extern go os.File.Chdir func (f *File) Chdir() fails go.Error needs Ambient
+extern go os.File.Chdir func (f *File) Chdir() fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Chmod(mode FileMode) error
 // ergo:effect ambient (vouched: it changes its file's mode)
-extern go os.File.Chmod func (f *File) Chmod(mode fs.FileMode) fails go.Error needs Ambient
+extern go os.File.Chmod func (f *File) Chmod(mode fs.FileMode) fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Chown(uid int, gid int) error
 // ergo:effect ambient (vouched: it changes its file's owner and group, a negative id leaving that one)
-extern go os.File.Chown func (f *File) Chown(uid int, gid int) fails go.Error needs Ambient
+extern go os.File.Chown func (f *File) Chown(uid int, gid int) fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Close() error
 // ergo:effect ambient (vouched: it closes its handle; a later call on it fails with os.ErrClosed)
-extern go os.File.Close func (f own *File) Close() fails go.Error needs Ambient
+extern go os.File.Close func (f own *File) Close() fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Fd() uintptr
 // ergo:refused File.Fd: result 1: Ergo has no uintptr
 
 // ergo:go func (*File).Name() string
 // ergo:effect ambient (vouched: it returns the name its handle was opened with)
-extern go os.File.Name func (f *File) Name() string needs Ambient
+extern go os.File.Name func (f *File) Name() string needs os2.Ambient
 
 // ergo:go func (*File).Read(b []byte) (n int, err error)
 // ergo:writes b
 // ergo:effect ambient (vouched: it reads up to len(b) bytes of its file at the handle's offset into b[:n], keeping no reference to b)
-extern go os.File.Read func (f *File) Read(b []byte) ([]byte, int) fails go.Error needs Ambient
+extern go os.File.Read func (f *File) Read(b []byte) ([]byte, int) fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).ReadAt(b []byte, off int64) (n int, err error)
 // ergo:writes b
 // ergo:effect ambient (vouched: it reads len(b) bytes of its file at off into b, keeping no reference to b, and leaves the handle's offset)
-extern go os.File.ReadAt func (f *File) ReadAt(b []byte, off int64) ([]byte, int) fails go.Error needs Ambient
+extern go os.File.ReadAt func (f *File) ReadAt(b []byte, off int64) ([]byte, int) fails go.Error needs os2.Ambient
 
 // ergo:go func FileReadDir(f *os.File, n int) ([]Entry, error)
 // ergo:effect ambient (vouched: it calls ReadDir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's name, kind and type into a new slice)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir func (f *File) ReadDir(n int) []hostfs.Entry fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir func (f *File) ReadDir(n int) []hostfs.Entry fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).ReadFrom(r io.Reader) (n int64, err error)
 extern go os.File.ReadFrom func (f *File) ReadFrom(r own io.Reader) int64 fails go.Error needs go.Foreign
 
 // ergo:go func FileReaddir(f *os.File, n int) ([]Info, error)
 // ergo:effect ambient (vouched: it calls Readdir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's five values into a new slice)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir func (f *File) Readdir(n int) []hostfs.Info fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir func (f *File) Readdir(n int) []hostfs.Info fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Readdirnames(n int) (names []string, err error)
 // ergo:effect ambient (vouched: it reads up to n names of its directory from the handle's position into a new slice)
-extern go os.File.Readdirnames func (f *File) Readdirnames(n int) []string fails go.Error needs Ambient
+extern go os.File.Readdirnames func (f *File) Readdirnames(n int) []string fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Seek(offset int64, whence int) (ret int64, err error)
 // ergo:effect ambient (vouched: it moves the handle's offset and returns the new one)
-extern go os.File.Seek func (f *File) Seek(offset int64, whence int) int64 fails go.Error needs Ambient
+extern go os.File.Seek func (f *File) Seek(offset int64, whence int) int64 fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).SetDeadline(t time.Time) error
 // ergo:effect ambient (vouched: it sets its handle's read and write deadlines, or fails with os.ErrNoDeadline on a file with none)
-extern go os.File.SetDeadline func (f *File) SetDeadline(t time.Time) fails go.Error needs Ambient
+extern go os.File.SetDeadline func (f *File) SetDeadline(t time.Time) fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).SetReadDeadline(t time.Time) error
 // ergo:effect ambient (vouched: it sets its handle's read deadline, or fails with os.ErrNoDeadline on a file with none)
-extern go os.File.SetReadDeadline func (f *File) SetReadDeadline(t time.Time) fails go.Error needs Ambient
+extern go os.File.SetReadDeadline func (f *File) SetReadDeadline(t time.Time) fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).SetWriteDeadline(t time.Time) error
 // ergo:effect ambient (vouched: it sets its handle's write deadline, or fails with os.ErrNoDeadline on a file with none)
-extern go os.File.SetWriteDeadline func (f *File) SetWriteDeadline(t time.Time) fails go.Error needs Ambient
+extern go os.File.SetWriteDeadline func (f *File) SetWriteDeadline(t time.Time) fails go.Error needs os2.Ambient
 
 // ergo:go func FileStat(f *os.File) (Info, error)
 // ergo:effect ambient (vouched: it calls Stat on its open file's handle and copies the five values of its result into a new struct)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.FileStat func (f *File) Stat() hostfs.Info fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.FileStat func (f *File) Stat() hostfs.Info fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Sync() error
 // ergo:effect ambient (vouched: it commits its file's contents to stable storage)
-extern go os.File.Sync func (f *File) Sync() fails go.Error needs Ambient
+extern go os.File.Sync func (f *File) Sync() fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).SyscallConn() (syscall.RawConn, error)
 // ergo:refused File.SyscallConn: it names the refused type syscall.RawConn
 
 // ergo:go func (*File).Truncate(size int64) error
 // ergo:effect ambient (vouched: it changes its file's size)
-extern go os.File.Truncate func (f *File) Truncate(size int64) fails go.Error needs Ambient
+extern go os.File.Truncate func (f *File) Truncate(size int64) fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).Write(b []byte) (n int, err error)
 // ergo:reads b (vouched: it passes b to poll.FD.Write, which hands each chunk of b to the write system call; the kernel only loads from it and nothing keeps it)
 // ergo:effect ambient (vouched: it writes b to its file at the handle's offset, keeping no reference to b)
-extern go os.File.Write func (f *File) Write(b []byte) int fails go.Error needs Ambient
+extern go os.File.Write func (f *File) Write(b []byte) int fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).WriteAt(b []byte, off int64) (n int, err error)
 // ergo:reads b (vouched: it passes each rest of b to File.pwrite, poll.FD.Pwrite, which hands it to the pwrite system call; the kernel only loads from it and nothing keeps it)
 // ergo:effect ambient (vouched: it writes b to its file at off, keeping no reference to b, and leaves the handle's offset)
-extern go os.File.WriteAt func (f *File) WriteAt(b []byte, off int64) int fails go.Error needs Ambient
+extern go os.File.WriteAt func (f *File) WriteAt(b []byte, off int64) int fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).WriteString(s string) (n int, err error)
 // ergo:effect ambient (vouched: it writes s to its file at the handle's offset)
-extern go os.File.WriteString func (f *File) WriteString(s string) int fails go.Error needs Ambient
+extern go os.File.WriteString func (f *File) WriteString(s string) int fails go.Error needs os2.Ambient
 
 // ergo:go func (*File).WriteTo(w io.Writer) (n int64, err error)
 extern go os.File.WriteTo func (f *File) WriteTo(w own io.Writer) int64 fails go.Error needs go.Foreign
@@ -206,7 +207,7 @@ extern go os.Getegid func Getegid() int needs go.Foreign
 
 // ergo:go func Getenv(key string) string
 // ergo:effect ambient (vouched: it reads one variable of the process's environment)
-extern go os.Getenv func Getenv(key string) string needs Ambient
+extern go os.Getenv func Getenv(key string) string needs os2.Ambient
 
 // ergo:go func Geteuid() int
 extern go os.Geteuid func Geteuid() int needs go.Foreign
@@ -219,7 +220,7 @@ extern go os.Getgroups func Getgroups() []int fails go.Error needs go.Foreign
 
 // ergo:go func Getpagesize() int
 // ergo:effect ambient (vouched: it returns the operating system's memory page size)
-extern go os.Getpagesize func Getpagesize() int needs Ambient
+extern go os.Getpagesize func Getpagesize() int needs os2.Ambient
 
 // ergo:go func Getpid() int
 extern go os.Getpid func Getpid() int needs go.Foreign
@@ -232,7 +233,7 @@ extern go os.Getuid func Getuid() int needs go.Foreign
 
 // ergo:go func Getwd() (dir string, err error)
 // ergo:effect ambient (vouched: it reads the process's working directory)
-extern go os.Getwd func Getwd() string fails go.Error needs Ambient
+extern go os.Getwd func Getwd() string fails go.Error needs os2.Ambient
 
 // ergo:go func Hostname() (name string, err error)
 extern go os.Hostname func Hostname() string fails go.Error needs go.Foreign
@@ -261,7 +262,7 @@ extern go os.IsTimeout func IsTimeout(err go.Error) bool needs go.Foreign
 
 // ergo:go func Lchown(name string, uid int, gid int) error
 // ergo:effect ambient (vouched: it changes one path's owner and group, not following a symbolic link, a negative id leaving that one)
-extern go os.Lchown func Lchown(name string, uid int, gid int) fails go.Error needs Ambient
+extern go os.Lchown func Lchown(name string, uid int, gid int) fails go.Error needs os2.Ambient
 
 // ergo:go func Link(oldname string, newname string) error
 extern go os.Link func Link(oldname string, newname string) fails go.Error needs go.Foreign
@@ -282,19 +283,19 @@ extern go os.LinkError.Unwrap func (e *LinkError) Unwrap() fails go.Error needs 
 
 // ergo:go func LookupEnv(key string) (string, bool)
 // ergo:effect ambient (vouched: it reads one variable of the process's environment)
-extern go os.LookupEnv func LookupEnv(key string) (string, bool) needs Ambient
+extern go os.LookupEnv func LookupEnv(key string) (string, bool) needs os2.Ambient
 
 // ergo:go func Lstat(name string) (Info, error)
 // ergo:effect ambient (vouched: it calls os.Lstat on one path, not following a symbolic link, and copies the five values of its result into a new struct)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.Lstat func Lstat(name string) hostfs.Info fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.Lstat func Lstat(name string) hostfs.Info fails go.Error needs os2.Ambient
 
 // ergo:go func Mkdir(name string, perm FileMode) error
 // ergo:effect ambient (vouched: it makes one directory)
-extern go os.Mkdir func Mkdir(name string, perm fs.FileMode) fails go.Error needs Ambient
+extern go os.Mkdir func Mkdir(name string, perm fs.FileMode) fails go.Error needs os2.Ambient
 
 // ergo:go func MkdirAll(path string, perm FileMode) error
 // ergo:effect ambient (vouched: it makes a directory and its missing parents)
-extern go os.MkdirAll func MkdirAll(path string, perm fs.FileMode) fails go.Error needs Ambient
+extern go os.MkdirAll func MkdirAll(path string, perm fs.FileMode) fails go.Error needs os2.Ambient
 
 // ergo:go func MkdirTemp(dir string, pattern string) (string, error)
 extern go os.MkdirTemp func MkdirTemp(dir string, pattern string) string fails go.Error needs go.Foreign
@@ -376,11 +377,11 @@ extern go os.O_WRONLY let O_WRONLY int
 
 // ergo:go func Open(name string) (*File, error)
 // ergo:effect ambient (vouched: it opens one file for reading and returns its new handle to the caller)
-extern go os.Open func Open(name string) go.Ref[File] fails go.Error needs Ambient
+extern go os.Open func Open(name string) go.Ref[File] fails go.Error needs os2.Ambient
 
 // ergo:go func OpenFile(name string, flag int, perm FileMode) (*File, error)
 // ergo:effect ambient (vouched: it opens one file with the caller's flags and mode and returns its new handle to the caller)
-extern go os.OpenFile func OpenFile(name string, flag int, perm fs.FileMode) go.Ref[File] fails go.Error needs Ambient
+extern go os.OpenFile func OpenFile(name string, flag int, perm fs.FileMode) go.Ref[File] fails go.Error needs os2.Ambient
 
 // ergo:go func OpenInRoot(dir string, name string) (*File, error)
 extern go os.OpenInRoot func OpenInRoot(dir string, name string) go.Ref[File] fails go.Error needs go.Foreign
@@ -462,27 +463,27 @@ extern go os.ProcessState.UserTime func (p *ProcessState) UserTime() duration ne
 
 // ergo:go func ReadDir(name string) ([]Entry, error)
 // ergo:effect ambient (vouched: it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.ReadDir func ReadDir(name string) []hostfs.Entry fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.ReadDir func ReadDir(name string) []hostfs.Entry fails go.Error needs os2.Ambient
 
 // ergo:go func ReadFile(name string) ([]byte, error)
 // ergo:effect ambient (vouched: it reads one file into a new byte slice and closes it)
-extern go os.ReadFile func ReadFile(name string) []byte fails go.Error needs Ambient
+extern go os.ReadFile func ReadFile(name string) []byte fails go.Error needs os2.Ambient
 
 // ergo:go func Readlink(name string) (string, error)
 // ergo:effect ambient (vouched: it reads one symbolic link's target)
-extern go os.Readlink func Readlink(name string) string fails go.Error needs Ambient
+extern go os.Readlink func Readlink(name string) string fails go.Error needs os2.Ambient
 
 // ergo:go func Remove(name string) error
 // ergo:effect ambient (vouched: it removes one file or empty directory)
-extern go os.Remove func Remove(name string) fails go.Error needs Ambient
+extern go os.Remove func Remove(name string) fails go.Error needs os2.Ambient
 
 // ergo:go func RemoveAll(path string) error
 // ergo:effect ambient (vouched: it removes a path and everything under it)
-extern go os.RemoveAll func RemoveAll(path string) fails go.Error needs Ambient
+extern go os.RemoveAll func RemoveAll(path string) fails go.Error needs os2.Ambient
 
 // ergo:go func Rename(oldpath string, newpath string) error
 // ergo:effect ambient (vouched: it renames one path)
-extern go os.Rename func Rename(oldpath string, newpath string) fails go.Error needs Ambient
+extern go os.Rename func Rename(oldpath string, newpath string) fails go.Error needs os2.Ambient
 
 // ergo:go type Root struct
 extern go os.Root type Root {} implements core.Closer
@@ -582,7 +583,7 @@ extern go os.StartProcess func StartProcess(name string, argv []string, attr *Pr
 
 // ergo:go func Stat(name string) (Info, error)
 // ergo:effect ambient (vouched: it calls os.Stat on one path, following a symbolic link, and copies the five values of its result into a new struct)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.Stat func Stat(name string) hostfs.Info fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.Stat func Stat(name string) hostfs.Info fails go.Error needs os2.Ambient
 
 // ergo:go var Stderr *File
 extern go os.Stderr let Stderr option.Option[go.Ref[File]]
@@ -631,4 +632,4 @@ extern go os.UserHomeDir func UserHomeDir() string fails go.Error needs go.Forei
 
 // ergo:go func WriteFile(name string, data []byte, perm FileMode) error
 // ergo:effect ambient (vouched: it writes its bytes to one file, creating or truncating it, and closes it)
-extern go os.WriteFile func WriteFile(name string, data []byte, perm fs.FileMode) fails go.Error needs Ambient
+extern go os.WriteFile func WriteFile(name string, data []byte, perm fs.FileMode) fails go.Error needs os2.Ambient

@@ -2,6 +2,7 @@
 // ergo:bind time go1.27 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
 import option
+import os
 
 // ergo:go const ANSIC untyped string
 extern go time.ANSIC let ANSIC string
@@ -150,7 +151,7 @@ extern go time.November let November Month
 
 // ergo:go func Now() Time
 // ergo:effect ambient (vouched: it reads the host's clock and the process's local zone)
-extern go time.Now func Now() Time needs Ambient
+extern go time.Now func Now() Time needs os.Ambient
 
 // ergo:go const October Month
 extern go time.October let October Month

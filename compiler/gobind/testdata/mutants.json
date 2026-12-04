@@ -90,6 +90,7 @@
       "to": "\t\t\t\tif false && cText != wText {\n\t\t\t\t\tout = out.Append(p + \": differs from what ergo bind go writes, \" + FirstDiff(cText, wText))\n\t\t\t\t}\n",
       "rule": "Stale reports any content mismatch between committed and freshly written bindings.",
       "killers": ["compiler/gobind:StaleMemoryFixture"]
-    }
+    },
+    {"name":"nopre-gobind-ambient-unqualified","origin":"wf10 NOPRE-GOBIND-QUALIFY","file":"compiler/gobind/map.ergo","decl":"mapFuncDecl","from":"\t\t\tneedStr = \" needs \" + placeholdStd(\"os\") + \".Ambient\"\n","to":"\t\t\tneedStr = \" needs Ambient\"\n","rule":"A binding of a host call charges os.Ambient, qualified and imported, so it checks on a std root without the prelude.","killers":["compiler/gobind:law:HostCallNamesOsAmbient"]}
   ]
 }

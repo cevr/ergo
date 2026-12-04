@@ -581,7 +581,7 @@ func (m *mapper) funcDecl(f *types.Func, recv *types.Named) (string, bool, bool,
 	if e, ok := gofacts.HostOf(target); ok && needs == " needs go.Foreign" && !sm.ctx && hostActs(target) {
 		// A host call charges Ambient, the authority to choose the host,
 		// not go.Foreign (HOST-ROW); the binding says why.
-		needs, m.host = " needs Ambient", e.Reason
+		needs, m.host = " needs "+m.std("os")+".Ambient", e.Reason
 	}
 	// A method Go promotes from an embedded field is the field's method:
 	// its memory-only row is the declaring type's (GB), and the binding

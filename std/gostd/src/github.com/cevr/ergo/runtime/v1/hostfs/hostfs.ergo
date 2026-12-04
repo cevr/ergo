@@ -2,6 +2,7 @@
 // ergo:bind github.com/cevr/ergo/runtime/v1/hostfs go1.27 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 // ergo:module github.com/cevr/ergo
 
+import os
 import go io/fs
 import go time
 
@@ -23,7 +24,7 @@ extern go github.com/cevr/ergo/runtime/v1/hostfs.Entry type Entry {
 
 // ergo:go func Getfsstat() ([]MountStat, error)
 // ergo:effect ambient (vouched: it calls Darwin syscall.Getfsstat(MNT_NOWAIT) to enumerate mounted filesystems and their byte capacities (returning ENOSYS elsewhere))
-extern go github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat func Getfsstat() []MountStat fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat func Getfsstat() []MountStat fails go.Error needs os.Ambient
 
 // ergo:go type Info struct
 extern go github.com/cevr/ergo/runtime/v1/hostfs.Info type Info {
@@ -36,7 +37,7 @@ extern go github.com/cevr/ergo/runtime/v1/hostfs.Info type Info {
 
 // ergo:go func Lstat(name string) (Info, error)
 // ergo:effect ambient (vouched: it calls os.Lstat on one path, not following a symbolic link, and copies the five values of its result into a new struct)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.Lstat func Lstat(name string) Info fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.Lstat func Lstat(name string) Info fails go.Error needs os.Ambient
 
 // ergo:go type MountStat struct
 extern go github.com/cevr/ergo/runtime/v1/hostfs.MountStat type MountStat {
@@ -55,15 +56,15 @@ extern go github.com/cevr/ergo/runtime/v1/hostfs.Path let Path string
 
 // ergo:go func ReadDir(name string) ([]Entry, error)
 // ergo:effect ambient (vouched: it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.ReadDir func ReadDir(name string) []Entry fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.ReadDir func ReadDir(name string) []Entry fails go.Error needs os.Ambient
 
 // ergo:go func Stat(name string) (Info, error)
 // ergo:effect ambient (vouched: it calls os.Stat on one path, following a symbolic link, and copies the five values of its result into a new struct)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.Stat func Stat(name string) Info fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.Stat func Stat(name string) Info fails go.Error needs os.Ambient
 
 // ergo:go func Statfs(name string) (StatfsInfo, error)
 // ergo:effect ambient (vouched: it calls syscall.Statfs on one path and copies the volume total, free and available byte counts into a new struct)
-extern go github.com/cevr/ergo/runtime/v1/hostfs.Statfs func Statfs(name string) StatfsInfo fails go.Error needs Ambient
+extern go github.com/cevr/ergo/runtime/v1/hostfs.Statfs func Statfs(name string) StatfsInfo fails go.Error needs os.Ambient
 
 // ergo:go type StatfsInfo struct
 extern go github.com/cevr/ergo/runtime/v1/hostfs.StatfsInfo type StatfsInfo {
