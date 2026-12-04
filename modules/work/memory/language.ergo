@@ -461,7 +461,7 @@ func refusal(t work.Tool) work.PluginRefused {
 	let _ = t.PluginTest("lines", linesOnly) catch {
 	case work.PluginRefused as r:
 		return r
-	case _:
+	case work.VcsFailed, work.BadConfig, work.NoBase, work.Untrusted:
 		return none
 	}
 	none
@@ -488,7 +488,7 @@ test LanguageRunsOnlyTrusted {
 	case work.Untrusted as u:
 		assert u.Commands == []string{"language.lines.command: lines"}
 		work.PluginAdmitted{Command: "", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
-	case _:
+	case work.VcsFailed, work.BadConfig, work.PluginRefused, work.NoBase:
 		work.PluginAdmitted{Command: "other", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
 	}
 	assert asked.Command == ""
@@ -498,7 +498,7 @@ test LanguageRunsOnlyTrusted {
 	case work.BadConfig as b:
 		assert b.Why == "[language.x] needs a command and files"
 		work.PluginAdmitted{Command: "", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
-	case _:
+	case work.VcsFailed, work.PluginRefused, work.NoBase, work.Untrusted:
 		work.PluginAdmitted{Command: "other", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
 	}
 	assert bad.Command == ""
@@ -609,11 +609,11 @@ func valuesOf(text string, members bool) option.Option[Map[int, int]] {
 			}
 			let words = strings.Fields(p.Text)
 			let key = strconv.Atoi(p.Key[1:]) catch {
-			case _:
+			case strconv.Malformed, strconv.OutOfRange:
 				return option.None
 			}
 			let value = strconv.Atoi(strings.TrimPrefix(words[words.Len()-1], "v")) catch {
-			case _:
+			case strconv.Malformed, strconv.OutOfRange:
 				return option.None
 			}
 			out[key] = value
@@ -655,7 +655,7 @@ func keeps(text string, side Map[int, int]) bool {
 	let mut last = -1
 	for u in units {
 		let key = strconv.Atoi(strings.TrimPrefix(u.Key, "k")) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return false
 		}
 		if side.Get(key) != option.None {
@@ -718,11 +718,11 @@ func bodyValues(text string) Map[int, int] {
 		let words = strings.Fields(line)
 		if words.Len() == 2 && strings.HasPrefix(words[0], "k") {
 			let key = strconv.Atoi(words[0][1:]) catch {
-			case _:
+			case strconv.Malformed, strconv.OutOfRange:
 				continue
 			}
 			let value = strconv.Atoi(strings.TrimPrefix(words[1], "v")) catch {
-			case _:
+			case strconv.Malformed, strconv.OutOfRange:
 				continue
 			}
 			if value != 0 {
@@ -838,7 +838,7 @@ law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, th
 		return false
 	}
 	let tree = work.MergeTree(tool, c, theBase+"/out", Map[string, string]{"f.lines": b}, Map[string, string]{"f.lines": o}, Map[string, string]{"f.lines": th}) catch {
-	case _:
+	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
 		return false
 	}
 	let written = disk.ReadFile(theBase + "/out/f.lines") catch {
@@ -915,7 +915,7 @@ law UnitsCarryAMove(units Map[int, int], ourEdits []classes.Edit) {
 	let mut last = 6
 	for u in merged {
 		let key = strconv.Atoi(strings.TrimPrefix(u.Key, "k")) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return false
 		}
 		if base.Get(key) != option.None {
@@ -965,7 +965,7 @@ law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, 
 		return false
 	}
 	let _ = work.MergeTree(tool, c, theBase+"/out", b, o, th) catch {
-	case _:
+	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
 		return false
 	}
 	let tree = sv.Started()
@@ -983,7 +983,7 @@ law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, 
 		}
 	}
 	tool.MergeFile("auto", theBase+"/m/b.lines", theBase+"/m/o.lines", theBase+"/m/t.lines", work.MergeFileOptions{Path: option.Some[string]{Value: "f.lines"}}) catch {
-	case _:
+	case fs.NotFound, fs.Denied, fs.Failed, work.BadConfig, work.BadClass, work.MergeConflict:
 	}
 	tree <= 2 && sv.Started()-tree <= 2
 }
@@ -1019,11 +1019,11 @@ law FoldersAreTheirTrees(units Map[int, int], ourEdits []classes.Edit, theirEdit
 		return false
 	}
 	let want = work.MergeTree(tool, c, theBase+"/want", b, o, th) catch {
-	case _:
+	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
 		return false
 	}
 	let got = tool.MergeFolders(theBase+"/in/b", theBase+"/in/o", theBase+"/in/t", theBase+"/got") catch {
-	case _:
+	case fs.NotFound, fs.Denied, fs.Failed, work.BadConfig, work.Untrusted, work.DeriveFailed:
 		return false
 	}
 	for path in []string{"f.lines", "d/e/g.lines", "d/x.txt", "d/new.txt"} {
