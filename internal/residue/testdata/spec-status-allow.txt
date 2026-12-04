@@ -2,7 +2,6 @@
 # hand: file<TAB>the unit that moves them to docs/spec/status.json. A
 # file's opening Status paragraph is generated already.
 # SpecStatusIsGenerated. The list is exact: it only shrinks.
-grammar.md	SPEC1b
 interop.md	SPEC1e
 resources.md	SPEC1d
 rows.md	SPEC1b
