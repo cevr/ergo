@@ -801,9 +801,17 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read the program"}
 	}
-	if !r.Checked && r.Diagnostics.Len() > 0 {
-		let d = r.Diagnostics[0]
-		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
+	// gap is a score, so it lowers past a checker error; a package with a
+	// finding counts none of its functions as lowered.
+	let mut invalid = Map[string, string]{}
+	for f in r.Diagnostics {
+		io.Stdout.Println("refused by the checker: " + nb2.FindingLine(f) + " (lowering anyway; its package counts as refused)")
+		let at = filepath.Clean(filepath.Dir(filepath.AbsFrom(dir, f.File)))
+		for id in 0..int(driver.PackageCount(st)) {
+			if filepath.Clean(driver.PackageDir(st, uint32(id))) == at {
+				invalid = invalid.Put(driver.PackagePath(st, uint32(id)), "refused by the checker: " + nb2.FindingLine(f))
+			}
+		}
 	}
 	let rowsFile = filepath.Join([]string{filepath.Clean(st.Root), "std", "native.externs"})
 	let rowsText = fs.Files.ReadFile(rowsFile) catch {
@@ -829,8 +837,18 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	let mut order = []string{}
 	for pkg in s.ByPkg {
 		order = order.Append(pkg.Path)
-		low = low.Put(pkg.Path, pkg.Lowered)
-		why = why.Put(pkg.Path, pkg.Refusals)
+		match invalid.Get(pkg.Path) {
+		case option.Some as bad:
+			let mut rs = pkg.Refusals
+			for _ in 0..pkg.Lowered {
+				rs = rs.Append(backend.Refusal{Func: pkg.Path, Stage: "check", Node: "package", Lane: "CHECKER", Why: bad.Value})
+			}
+			low = low.Put(pkg.Path, 0)
+			why = why.Put(pkg.Path, rs)
+		case option.None:
+			low = low.Put(pkg.Path, pkg.Lowered)
+			why = why.Put(pkg.Path, pkg.Refusals)
+		}
 	}
 	let all = closure{name: "loaded", paths: order, compiled: []int{}}
 	for cl in []closure{all}.Concat(lists) {
