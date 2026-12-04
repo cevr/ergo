@@ -17,23 +17,23 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if pb.self < 0 {
 		return option.None
 	}
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let se = match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.SelectorExpr as s:
 		s
 	case _:
 		return try bareOpCall(pb, fb, n, ce)
 	}
-	let rk = match checkedType(fb, se.X) {
+	let rk = match try checkedType(pb, fb, se.X) {
 	case option.Some as t:
-		store.KindOfType(fb.d.S, t.Value)
+		store.KindOfType((try typedOf(pb, fb)).S, t.Value)
 	case option.None:
 		return option.None
 	}
 	if rk != store.KSelf {
 		return option.None
 	}
-	let name = text(fb, se.Sel)
+	let name = try text(pb, fb, se.Sel)
 	let op = match pb.ops.Get(name) {
 	case option.Some as o:
 		o.Value
@@ -71,15 +71,15 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 // substitution and a lookup, no inference and no interface value. None
 // for any other call.
 func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let se = match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.SelectorExpr as s:
 		s
 	case _:
 		return option.None
 	}
-	let s = fb.d.S
-	let mut u = match checkedType(fb, se.X) {
+	let s = (try typedOf(pb, fb)).S
+	let mut u = match try checkedType(pb, fb, se.X) {
 	case option.Some as t:
 		t.Value
 	case option.None:
@@ -91,7 +91,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	if store.KindOfType(s, u) != store.KParam {
 		return option.None
 	}
-	let name = text(fb, se.Sel)
+	let name = try text(pb, fb, se.Sel)
 	let i = store.ArgOf(s, u)
 	if i >= fb.subst.Len() {
 		return refuse("generic: constraint member \(name) of a type parameter lowered at no instance")

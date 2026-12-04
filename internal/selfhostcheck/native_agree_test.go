@@ -1528,6 +1528,27 @@ func TestNativeHostPrimitivesAgreeWithGo(t *testing.T) {
 			compareHostAnswers(t, got, []string{fmt.Sprintf("T 0 %d:%s", len(in), in)})
 			got = runHostDriver(t, ctx, drv, root, nil, in, "stdin-lines")
 			compareHostAnswers(t, got, linesOf(in))
+			// Read (IOHostRead) gives what has landed, at most max bytes:
+			// how a pipe splits the input is the host's, so the chunks
+			// are held to their bound and their join, then the end.
+			for _, max := range []int{1, 3, 65536, 0} {
+				bound := max
+				if bound <= 0 {
+					bound = 65536
+				}
+				got = runHostDriver(t, ctx, drv, root, nil, in, "stdin-read", strconv.Itoa(max))
+				var joined strings.Builder
+				for i, l := range got {
+					n, text, _ := strings.Cut(strings.TrimPrefix(l, "T 0 "), ":")
+					if !strings.HasPrefix(l, "T 0 ") || n != strconv.Itoa(len(text)) || len(text) > bound || (len(text) == 0) != (i == len(got)-1) {
+						t.Fatalf("stdin-read %d of %d bytes: answer %d is %.80q", max, len(in), i, l)
+					}
+					joined.WriteString(text)
+				}
+				if joined.String() != in {
+					t.Errorf("stdin-read %d: the chunks join to %d bytes, want %d", max, joined.Len(), len(in))
+				}
+			}
 		}
 		// A pipe whose writer closes mid-read: the bytes before are the input.
 		pr, pw, err := os.Pipe()

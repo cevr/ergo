@@ -81,6 +81,7 @@ var ArgClauses = []ArgClause{
 	{"exec.memSessions.StartWithPTY", "p", "lent", "MemSessions.StartWithPTY inspects p under lock synchronously and never retains p past the return"},
 	{"exec.memSessions.SpawnWithPTY", "p", "lent", "MemSessions.SpawnWithPTY inspects p under lock synchronously and never retains p past the return"},
 	// fs: SameAs reads only the identity m kept when it was mapped.
+	{"fs.rawMappedID", "m", "lent", "FSHostMappedID reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine and keeps nothing; it never unmaps m"},
 	{"fs.hostSameAs", "m", "lent", "FSSameAs reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine to compare them with os.Stat's, and keeps nothing; it never unmaps m"},
 	{"mapped.Maps.SameAs", "m", "lent", "no Go body: Host's SameAs is fs.SameAs over its fs.Host, whose body FSSameAs only reads m's kept identity and keeps nothing; an implementation reads m before it returns and never releases it"},
 	// http: a streamed client body (httpStreamURL) is read by a goroutine

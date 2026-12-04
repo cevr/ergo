@@ -170,3 +170,11 @@ func UnreachableAt(reason, at string) *UnreachableDefect {
 // Never is Unreachable(reason) at at in a position that expects a value of
 // type T: it panics with UnreachableAt and returns no value.
 func Never[T any](reason, at string) T { panic(UnreachableAt(reason, at)) }
+
+// IOLinesFailed is Go's panic of text: std io's linesBody's read failure
+// (IOLines panics with the same text), which a Seq's body cannot raise. It
+// is no text body (text.go's are benchmarked; a panic has no speed to hold).
+//
+//ergo:pure
+//ergo:wait none
+func IOLinesFailed(text string) { panic(text) }

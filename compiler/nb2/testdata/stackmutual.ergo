@@ -1,0 +1,14 @@
+// stackmutual: unbounded recursion through two functions, each
+// comparing in its prologue (NB2-MAIN-STACK).
+
+func ping(n int) int {
+	pong(n+1) + 1
+}
+
+func pong(n int) int {
+	ping(n+2) + 2
+}
+
+func Main(argc int) int {
+	ping(argc)
+}

@@ -18,7 +18,9 @@ import strings
 // symbol, its arguments and its result in these spellings:
 //   - h: the handle word; desc: the type descriptor of the held type
 //     (OTypeDesc); any other parameter: the next argument;
-//   - no result: unit; one result: the operation's declared result;
+//   - no result: unit; one result: the operation's declared result (h:
+//     the handle the checker typed the call as, Timeline.Alarms's
+//     AlarmClock);
 //   - status:S0/S1/…: a status word, alone or before the held value;
 //     status k means Sk: ok (the value, or unit), Some or None (the
 //     declared Option result), or the name of a failure of the
@@ -27,7 +29,7 @@ import strings
 // No std name appears here: the residue rule Nb2NamesNoStdType holds it.
 
 // handleKinds are the runtime kinds a t row may give a handle.
-let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped"}
+let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root"}
 
 // handleDecl is where a handle type is declared: its package, its name
 // there and its extern Go target.
@@ -71,10 +73,25 @@ func handleRow(pb mut Pb, rt int, op string) (handleDecl, nativert.Row) fails Re
 		return refuse("handle: \(ht.Name) has no declaration")
 	}
 	let row = try rowFor(pb, hd.target+"."+op)
-	if row.Extern.Symbol == "" {
+	if row.Extern.Symbol == "" && row.Package == "" {
 		return refuse("handle: \(hd.target).\(op) has no runtime symbol")
 	}
 	(hd, row)
+}
+
+// handleRowed is whether a row holds the operation op of the handle
+// type rt.
+func handleRowed(pb mut Pb, rt int, op string) bool {
+	let name = pb.tab.Types[rt].Name
+	if strings.HasPrefix(name, "taskset:") || name == "prelude.Task" {
+		return false
+	}
+	match pb.handles.Get(pb.tab.Types[rt].Name) {
+	case option.Some as h:
+		pb.rows.Get(h.Value.target+"."+op) != option.None
+	case option.None:
+		false
+	}
 }
 
 // spelled is the mir type of a handle row's spelling s, e the held type:
@@ -138,7 +155,7 @@ func failureRecord(pb mut Pb, at int, name string) int fails Refused {
 // rt: the runtime operation its c row names, refused by name when no row
 // holds it.
 func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, name string) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
 	// A task set and a task are the generics worker's handles (tasks.ergo).
@@ -146,6 +163,9 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
 	}
 	let (hd, row) = try handleRow(pb, rt, name)
+	if row.Package != "" {
+		return try handleErgoMethod(pb, fb, n, ce, se, rt, row)
+	}
 	let nargs = syntax.Len(ce.Args)
 	let mut np = 0
 	for p in row.Extern.Params {
@@ -174,8 +194,8 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 			next = next + 1
 		}
 	}
-	let (result, failset) = try rowResult(pb, hd, row, e)
 	let rs = row.Extern.Results
+	let (result, failset) = if rs.Len() == 1 && rs[0] == "h" { (try handleResult(pb, fb, n, hd, name), []int{}) } else { try rowResult(pb, hd, row, e) }
 	if rs.Len() == 0 || !strings.HasPrefix(rs[0], "status:") {
 		let d = newLocal(fb, if rs.Len() == 0 { mir.TUnit } else { result })
 		emit(fb, mir.Ins{..ins(mir.OExt, if rs.Len() == 0 { -1 } else { d }, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
@@ -189,6 +209,44 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	let d = newLocal(fb, result)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: xs}, failset, fb.backs.Len())
 	d
+}
+
+// handleErgoMethod is the call x.name(args) on a value x of the handle
+// type rt whose operation has an Ergo row: the row's function, taking x
+// and then the arguments, failing as it does.
+func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, row nativert.Row) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let (ps, result, failset) = try signatureOf(pb, at, fi, []int{})
+	let nargs = syntax.Len(ce.Args)
+	if ps.Len() != nargs+1 || !sameLayout(pb, ps[0], rt) {
+		return refuse("handle: \(pb.paths[at]).\(name) does not take the handle and \(nargs) arguments")
+	}
+	let mut xs = []int{try exprTo(pb, fb, se.X, rt)}
+	for i in 0..nargs {
+		xs = xs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), ps[i+1]))
+	}
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, result)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: xs}, failset, fb.backs.Len())
+	d
+}
+
+// handleResult is the handle a method's row spells h for: the type the
+// checker gave the call n (Timeline.Alarms gives an AlarmClock), refused
+// by name when it is untyped or no handle.
+func handleResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], hd handleDecl, name string) int fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		let r = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		if pb.tab.Types[r].Kind != mir.KHandle {
+			return refuse("handle: \(hd.target).\(name)'s row gives a handle and its call is typed as none")
+		}
+		r
+	case option.None:
+		refuse("handle: \(hd.target).\(name)'s call is untyped")
+	}
 }
 
 // statusOp is the function that calls the status-giving symbol of row
@@ -376,7 +434,7 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 // checker owes, fromcheck.ergo): the result its operation declares, read
 // at the handle's held type. -1 when n is no call on a handle.
 func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let ce = match syntax.ViewOf(tr, n) {
 	case syntax.CallExpr as c:
 		c
@@ -389,14 +447,20 @@ func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Ref
 	case _:
 		return -1
 	}
-	let rt = optType(pb, fb, se.X)
+	let rt = try optType(pb, fb, se.X)
 	if rt < 0 || pb.tab.Types[rt].Kind != mir.KHandle {
 		return -1
 	}
-	let name = text(fb, se.Sel)
+	let name = try text(pb, fb, se.Sel)
 	let (hd, row) = handleRow(pb, rt, name) catch {
 	case Refused:
 		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
+	}
+	if row.Package != "" {
+		let (at, fname) = try rowOf(pb, row)
+		let (_, rr, _) = try signatureOf(pb, at, try fnNamed(pb, at, fname), []int{})
+		pb.owed = pb.owed + 1
+		return rr
 	}
 	let (t, _) = try rowResult(pb, hd, row, pb.tab.Types[rt].Elem)
 	pb.owed = pb.owed + 1
@@ -417,7 +481,7 @@ func optionOfElem(pb mut Pb, e int) int fails Refused {
 	let mut sm = d.S
 	let nt = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, []dense.ID[store.TKey]{store.TParam(&sm, 0)})
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = option.Some[load.Typed]{Value: load.Typed{..d, S: sm}}
+		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	try typeIn(pb, at, nt, []int{e})
 }
