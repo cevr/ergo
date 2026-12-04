@@ -58,7 +58,7 @@ func main() fails os.Exit needs os.Ambient | io.Console {
 	let args = process.Args()
 	let files = fs.NewHost()
 	let net = http.NewNet(http.AnyOrigin, limits, http.NoRedirects) catch {
-	case http.InvalidClient, http.InvalidLimits:
+	case http.InvalidClient | http.InvalidLimits:
 		return fail("cannot make a network client")
 	}
 	let open = func(contract string, address string) qualify.Suite fails qualify.Unknown {
@@ -164,7 +164,7 @@ func endpoint(net http.Remote, address string) qualify.Suite fails qualify.Unkno
 			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "the one query an endpoint takes is page=N"}
 		}
 		page = strconv.Atoi(strings.TrimPrefix(query, "page=")) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "page is a count of keys"}
 		}
 	}
@@ -179,7 +179,7 @@ func urlOf(o origin, r http.Request) http.URLRequest fails http.RequestFailed {
 	let text = match r.Body {
 	case http.Buffered as b:
 		b.Text
-	case http.BodyTooLarge, http.BodyReadFailed:
+	case http.BodyTooLarge | http.BodyReadFailed:
 		return http.RequestFailed{Cause: http.Malformed{Reason: "a request sends a Buffered body"}}
 	}
 	let path = if r.RawPath != "" { r.RawPath } else { r.Path }
@@ -253,7 +253,7 @@ func started(process os.Host, fault string) Started fails os.Exit needs os.Ambie
 		return fail("cannot find its own executable")
 	}
 	let p = exec.NewHost().Start(exec.New(exe, []string{"serve-s3", fault}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
+	case exec.NotFound | exec.Denied | exec.Failed:
 		return fail("cannot start the fake S3")
 	}
 	let mut addr = ""
