@@ -18,6 +18,69 @@ func Insert(xs []int, x int) []int {
 	out
 }
 
+// ascending is a copy of xs sorted in ascending order, independent of Insert.
+func ascending(xs []int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(x)
+	}
+	for i in 0..out.Len() {
+		for j in (i + 1)..out.Len() {
+			if out[j] < out[i] {
+				let tmp = out[i]
+				out[i] = out[j]
+				out[j] = tmp
+			}
+		}
+	}
+	out
+}
+
+// countOf is how many times target appears in xs.
+func countOf(xs []int, target int) int {
+	let mut n = 0
+	for x in xs {
+		if x == target {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// InsertKeepsSorted: inserting x into an ascending list gives an ascending
+// list, including when x is inserted twice.
+law InsertKeepsSorted(xs []int, x int) {
+	let s = ascending(xs)
+	let once = Insert(s, x)
+	let twice = Insert(once, x)
+	IsSorted(s) && IsSorted(once) && IsSorted(twice) && once.Len() == s.Len()+1 && twice.Len() == s.Len()+2
+}
+
+// InsertKeepsElements: inserting x adds one copy of x and keeps every other
+// element of xs with the same count.
+law InsertKeepsElements(xs []int, x int) {
+	let got = Insert(xs, x)
+	if got.Len() != xs.Len()+1 {
+		return false
+	}
+	if countOf(got, x) != countOf(xs, x)+1 {
+		return false
+	}
+	for v in xs {
+		let want = if v == x { countOf(xs, v) + 1 } else { countOf(xs, v) }
+		if countOf(got, v) != want {
+			return false
+		}
+	}
+	for v in got {
+		let want = if v == x { countOf(xs, v) + 1 } else { countOf(xs, v) }
+		if countOf(got, v) != want {
+			return false
+		}
+	}
+	true
+}
+
 // IsSorted reports whether xs is ascending.
 func IsSorted(xs []int) bool {
 	for i in 1..xs.Len() {
@@ -26,4 +89,18 @@ func IsSorted(xs []int) bool {
 		}
 	}
 	true
+}
+
+// IsSortedAgreesWithPairs: IsSorted holds iff every earlier element is <=
+// every later element.
+law IsSortedAgreesWithPairs(xs []int) {
+	let mut allPairs = true
+	for i in 0..xs.Len() {
+		for j in (i + 1)..xs.Len() {
+			if xs[i] > xs[j] {
+				allPairs = false
+			}
+		}
+	}
+	IsSorted(xs) == allPairs
 }
