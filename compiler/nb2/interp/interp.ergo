@@ -279,7 +279,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 					ls[ins.D] = got.V
 				}
 			} else {
-				let s = callOut(*m, f, ins, &ls, kfn, got)
+				let s = callOut(m, f, ins, &ls, kfn, got)
 				if s.Ret {
 					return s.R
 				}
@@ -527,7 +527,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				ls[ins.D] = r
 			}
 		} else if op == mir.OCallClo || op == mir.OIfaceCall {
-			let (fn, lead) = callee(*m, f, ins, ls)
+			let (fn, lead) = callee(m, f, ins, ls)
 			if fn < 0 {
 				return defect("nb2 interp: no operation \(ins.S)")
 			}

@@ -398,14 +398,27 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 }
 
 // feed calls the closure f on its captures and then args for frame c's
-// extern, or gives the extern the refusal past the bound as that call's
-// result.
+// extern and gives the extern its result: inline while in reach of
+// HostDepth (each result taken counts a level, so a long Transform moves
+// to the heap stack as a deep recursion does), else as a heap frame; the
+// refusal past the bound is that call's result.
 func feed(m mut Machine, fb mut fiber, c frame, f V, args []V) Result {
-	let p = pushCall(m, fb, c, f.N, xsOf(f).Concat(args))
-	if p.Kind == rPushed {
-		return p
+	if m.hostDepth >= HostDepth {
+		let p = pushCall(m, fb, c, f.N, xsOf(f).Concat(args))
+		if p.Kind == rPushed {
+			return p
+		}
+		return extStep(m, fb, c, p)
 	}
-	extStep(m, fb, c, p)
+	let r = invoke(m, fb, f.N, xsOf(f).Concat(args))
+	if r.Kind == rPushed || r.Kind == rParked {
+		fb.spill = fb.spill.Append(c)
+		return r
+	}
+	m.hostDepth = m.hostDepth + 1
+	let x = extStep(m, fb, c, r)
+	m.hostDepth = m.hostDepth - 1
+	x
 }
 
 // spawn puts a fiber that calls fi on args at the tail of the run queue:

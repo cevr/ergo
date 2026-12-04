@@ -88,7 +88,7 @@ let refOutlived = "nb2: a frame ref outlived its frame"
 // the values it passes before ins's Xs: a closure's captures, an
 // interface value's held value; -1 when the interface has no such
 // operation.
-func callee(m Machine, f mir.Func, ins mir.Ins, ls []V) (int, []V) {
+func callee(m mut Machine, f mir.Func, ins mir.Ins, ls []V) (int, []V) {
 	let v = ls[ins.A]
 	if ins.Op == mir.OCallClo {
 		return (v.N, xsOf(v))
@@ -103,7 +103,7 @@ func callee(m Machine, f mir.Func, ins mir.Ins, ls []V) (int, []V) {
 
 // callOut takes r, the result of ins's call of fn: to D, its failure
 // (when ins handles it) to C and on to label B.
-func callOut(m Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, r Result) step {
+func callOut(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, r Result) step {
 	if r.Kind == RDefect {
 		return stop(r)
 	}
