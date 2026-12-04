@@ -22,7 +22,7 @@ func tryWorkPin(tool work.Tool, name string) int {
 	let _ = tool.Pin(name) catch {
 	case work.Unkept:
 		return 1
-	case work.NoBase, work.NoWorkspace, work.Locked:
+	case work.NoBase | work.NoWorkspace | work.Locked:
 		return -1
 	}
 	0
@@ -47,17 +47,17 @@ law WorkRegistryFaultsFailClosed() {
 		let inner = NewRegistry()
 		let (cleanTool, _) = workToolWithRegistry(inner)
 		let _ = cleanTool.Init() catch {
-		case work.Unkept, fs.Denied, fs.Failed, work.BadConfig:
+		case work.Unkept | fs.Denied | fs.Failed | work.BadConfig:
 			return false
 		}
 		let _ = cleanTool.New("alpha", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.None, Token: option.None}) catch {
-		case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
+		case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 			return false
 		}
 		let faulty = testing.Faulty[work.Registry](inner)
 		let (tool, lock) = workToolWithRegistry(faulty)
 		let _ = tool.Init() catch {
-		case work.Unkept, fs.Denied, fs.Failed, work.BadConfig:
+		case work.Unkept | fs.Denied | fs.Failed | work.BadConfig:
 			return false
 		}
 		let putBefore = faulty.Put.Faults().Len()
@@ -113,7 +113,7 @@ law WorkRegistryFaultsFailClosed() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -125,7 +125,7 @@ law WorkLifecycleModelTemporal() {
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let tool = lawTool()
 		let _ = tool.Init() catch {
-		case work.Unkept, fs.Denied, fs.Failed, work.BadConfig:
+		case work.Unkept | fs.Denied | fs.Failed | work.BadConfig:
 			return false
 		}
 		let mut st = workPathState{AlphaActive: false, AlphaPinned: false, BetaActive: false, BetaPinned: false}
@@ -157,7 +157,7 @@ law WorkLifecycleModelTemporal() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -294,7 +294,7 @@ law WorkLockAndRegistryConcurrentLinearizable() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
@@ -305,11 +305,11 @@ law WorkToolSometimesPinsWorkspace sometimes(pin bool) {
 	let inner = NewRegistry()
 	let (tool, lock) = workToolWithRegistry(inner)
 	let _ = tool.Init() catch {
-	case work.Unkept, fs.Denied, fs.Failed, work.BadConfig:
+	case work.Unkept | fs.Denied | fs.Failed | work.BadConfig:
 		return false
 	}
 	let _ = tool.New("alpha", work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.None, Token: option.None}) catch {
-	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
 	if pin {

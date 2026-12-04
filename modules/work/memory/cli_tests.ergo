@@ -14,7 +14,7 @@ test CopyRefusedSaysTheBytes {
 	assert o.Code == 1
 	assert o.Err == "CopyRefused: {\"_tag\":\"CopyRefused\",\"from\":\"/w/base\",\"bytes\":597,\"why\":\"memory: this disk has no copy-on-write clone\"}\n"
 	let listed = records(w.tool) catch {
-	case work.NoBase, work.Unkept:
+	case work.NoBase | work.Unkept:
 		assert false
 		return
 	}
@@ -37,7 +37,7 @@ test NotSameVolumeNamesBoth {
 test UntrustedHookSaysTheDigest {
 	let w = try worldWith(true, Map[string, string]{}, "[hooks]\npostcreate = [\"a\"]\n", "")
 	w.disk.WriteFile(theBase+"/"+work.ConfigFile, "[hooks]\npostcreate = [\"bun install\"]\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 		return
 	}
@@ -52,7 +52,7 @@ test UntrustedHookSaysTheDigest {
 test IdMismatchNamesBothIds {
 	let w = try world(true)
 	let _ = w.tool.New("a", fresh(false)) catch {
-	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		assert false
 		return
 	}
@@ -66,12 +66,12 @@ test IdMismatchNamesBothIds {
 test HasDescendantsNamesThePaths {
 	let w = try world(true)
 	let _ = w.tool.New("a", fresh(false)) catch {
-	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		assert false
 		return
 	}
 	let _ = w.tool.New("b", on("a")) catch {
-	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed, work.Unkept, work.HookFailed, work.VcsFailed, work.NoRevision, work.BadConfig, work.NoBase, work.NoWorkspace, work.Locked, work.BadName, work.NameTaken, work.Diverged, work.CopyRefused, work.Busy:
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		assert false
 		return
 	}

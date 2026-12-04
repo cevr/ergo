@@ -30,7 +30,7 @@ func Run(p PackageManager, c exec.Command) exec.Result fails exec.NotFound | exe
 	}
 	p.runs.Set(p.runs.Get() + 1)
 	let text = p.disk.ReadFile(filepath.Join([]string{c.Dir, "package.json"})) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return exec.Result{Status: 1, Stdout: "", Stderr: "no package.json"}
 	}
 	let lock = match LockOf(text) {
@@ -40,7 +40,7 @@ func Run(p PackageManager, c exec.Command) exec.Result fails exec.NotFound | exe
 		return exec.Result{Status: 1, Stdout: "", Stderr: "package.json does not read"}
 	}
 	p.disk.WriteFile(filepath.Join([]string{c.Dir, "bun.lock"}), lock) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return exec.Result{Status: 1, Stdout: "", Stderr: "bun.lock not written"}
 	}
 	exec.Result{Status: 0, Stdout: "", Stderr: ""}
@@ -140,15 +140,15 @@ law LockIsTheManifests(base Map[int, int], ours Map[int, int], theirs Map[int, i
 		}
 	}
 	disk.MkdirAll(home) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return false
 	}
 	disk.WriteFile(work.TrustFile(home), work.Digest(c)+"\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let merged = work.MergeTree(tool, c, "/m", tree(b), tree(o), tree(t)) catch {
-	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
+	case fs.Denied | fs.Failed | work.Untrusted | work.DeriveFailed:
 		return false
 	}
 	let mut clash = false
@@ -173,7 +173,7 @@ law LockIsTheManifests(base Map[int, int], ours Map[int, int], theirs Map[int, i
 		return merged.Conflicts == []string{"package.json"} && merged.Ran == []string{}
 	}
 	let got = disk.ReadFile("/m/bun.lock") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	merged.Conflicts.Len() == 0 && LockOf(packageJson(want)) == option.Some[string]{Value: got}

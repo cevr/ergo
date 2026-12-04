@@ -81,7 +81,7 @@ func noRecord(tool work.Tool, tip string) string {
 	let _ = tool.Record(tip) catch {
 	case work.NoRecord as n:
 		return n.Tip
-	case work.Unkept, work.VcsFailed, work.NoRevision, work.NoBase, work.BadRecord:
+	case work.Unkept | work.VcsFailed | work.NoRevision | work.NoBase | work.BadRecord:
 		return "another failure"
 	}
 	""
@@ -96,7 +96,7 @@ test RecordNeedsReady {
 	let missing = tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "w"}, Request: option.Some[string]{Value: "/nope.md"}}) catch {
 	case work.BadRequest as b:
 		work.Handed{Name: b.Why, Branch: "", Commit: "", Snapshot: "", Parent: ""}
-	case work.Unkept, work.VcsFailed, work.Moved, work.NotFastForward, work.NoBase, work.NoWorkspace, work.Locked, work.Busy, work.NotHere, work.Detached:
+	case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
 		work.Handed{Name: "another failure", Branch: "", Commit: "", Snapshot: "", Parent: ""}
 	}
 	assert missing.Name == "no such file"

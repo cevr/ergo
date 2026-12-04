@@ -156,7 +156,7 @@ func declared(l Lines, s work.Snapshot) Map[string, Map[string, work.Unit]] {
 	for path, text in work.LayerFiles(s.Layer) {
 		let mut keyed = Map[string, work.Unit]{}
 		let units = NewLines().Units(path, text) catch {
-		case work.Unreadable, work.Unanswered:
+		case work.Unreadable | work.Unanswered:
 			[]work.Unit{}
 		}
 		for u in units {
@@ -391,7 +391,7 @@ law PluginFailuresAreUnanswered(names []string, bodies []string) {
 		for r in []work.Request{work.UnitsOf{File: "a.lines", Text: text}, work.ChangesOf{Base: s, Head: s}, work.SitesOf{Snap: s, Of: "a"}, work.CommentOf{Text: "n"}, work.CheckOf{Base: s, Layer: []work.FileEdit{}}} {
 			match work.AnswerOf(r, died, died, died) {
 			case work.Unanswered:
-			case work.UnitsAre, work.ChangesAre, work.SitesAre, work.CheckIs, work.CommentIs, work.Unreadable, work.NotProvided, work.ToolMissing:
+			case work.UnitsAre | work.ChangesAre | work.SitesAre | work.CheckIs | work.CommentIs | work.Unreadable | work.NotProvided | work.ToolMissing:
 				return false
 			}
 		}
@@ -461,7 +461,7 @@ func refusal(t work.Tool) work.PluginRefused {
 	let _ = t.PluginTest("lines", linesOnly) catch {
 	case work.PluginRefused as r:
 		return r
-	case work.VcsFailed, work.BadConfig, work.NoBase, work.Untrusted:
+	case work.VcsFailed | work.BadConfig | work.NoBase | work.Untrusted:
 		return none
 	}
 	none
@@ -488,7 +488,7 @@ test LanguageRunsOnlyTrusted {
 	case work.Untrusted as u:
 		assert u.Commands == []string{"language.lines.command: lines"}
 		work.PluginAdmitted{Command: "", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
-	case work.VcsFailed, work.BadConfig, work.PluginRefused, work.NoBase:
+	case work.VcsFailed | work.BadConfig | work.PluginRefused | work.NoBase:
 		work.PluginAdmitted{Command: "other", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
 	}
 	assert asked.Command == ""
@@ -498,7 +498,7 @@ test LanguageRunsOnlyTrusted {
 	case work.BadConfig as b:
 		assert b.Why == "[language.x] needs a command and files"
 		work.PluginAdmitted{Command: "", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
-	case work.VcsFailed, work.PluginRefused, work.NoBase, work.Untrusted:
+	case work.VcsFailed | work.PluginRefused | work.NoBase | work.Untrusted:
 		work.PluginAdmitted{Command: "other", Level: 0, Files: 0, Unreadable: 0, Laws: []string{}}
 	}
 	assert bad.Command == ""
@@ -597,7 +597,7 @@ func memberFile(units Map[int, int]) string {
 // members of its unit c. None when it does not parse.
 func valuesOf(text string, members bool) option.Option[Map[int, int]] {
 	let units = NewLines().Units("f.lines", text) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return option.None
 	}
 	let mut out = Map[int, int]{}
@@ -609,11 +609,11 @@ func valuesOf(text string, members bool) option.Option[Map[int, int]] {
 			}
 			let words = strings.Fields(p.Text)
 			let key = strconv.Atoi(p.Key[1:]) catch {
-			case strconv.Malformed, strconv.OutOfRange:
+			case strconv.Malformed | strconv.OutOfRange:
 				return option.None
 			}
 			let value = strconv.Atoi(strings.TrimPrefix(words[words.Len()-1], "v")) catch {
-			case strconv.Malformed, strconv.OutOfRange:
+			case strconv.Malformed | strconv.OutOfRange:
 				return option.None
 			}
 			out[key] = value
@@ -631,7 +631,7 @@ law UnitsMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, their
 	let ours = scripted(base, ourEdits)
 	let theirs = scripted(base, theirEdits)
 	let got = work.MergeUnits(NewLines(), "f.lines", unitFile(base), unitFile(ours), unitFile(theirs)) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	let (want, clashes) = picked(base, ours, theirs)
@@ -649,13 +649,13 @@ law UnitsMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, their
 // order (unitFile's: by key).
 func keeps(text string, side Map[int, int]) bool {
 	let units = NewLines().Units("f.lines", text) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	let mut last = -1
 	for u in units {
 		let key = strconv.Atoi(strings.TrimPrefix(u.Key, "k")) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return false
 		}
 		if side.Get(key) != option.None {
@@ -681,7 +681,7 @@ law MembersMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, the
 	let baseText = if fresh { "# a file\n" } else { memberFile(base) }
 	let theirText = if tail { strings.ReplaceAll(memberFile(theirs), "  end\n", "  done\n") } else { memberFile(theirs) }
 	let got = work.MergeUnits(NewLines(), "f.lines", baseText, memberFile(ours), theirText) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	if fresh && tail {
@@ -718,11 +718,11 @@ func bodyValues(text string) Map[int, int] {
 		let words = strings.Fields(line)
 		if words.Len() == 2 && strings.HasPrefix(words[0], "k") {
 			let key = strconv.Atoi(words[0][1:]) catch {
-			case strconv.Malformed, strconv.OutOfRange:
+			case strconv.Malformed | strconv.OutOfRange:
 				continue
 			}
 			let value = strconv.Atoi(strings.TrimPrefix(words[1], "v")) catch {
-			case strconv.Malformed, strconv.OutOfRange:
+			case strconv.Malformed | strconv.OutOfRange:
 				continue
 			}
 			if value != 0 {
@@ -747,7 +747,7 @@ law BodyLinesMergeWithinTheUnit(values Map[int, int], ourEdits []classes.Edit, t
 	let ours = without0(scripted(base, ourEdits))
 	let theirs = without0(scripted(base, theirEdits))
 	let got = work.MergeUnits(NewLines(), "f.lines", bodyFile(base), bodyFile(ours), bodyFile(theirs)) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	let (want, clashes) = picked(base, ours, theirs)
@@ -795,7 +795,7 @@ test AMergeThatDoesNotParseIsTheLineMerge {
 	let ours = "unit c\n  m k2 v1\n  m k3 v1\n  end\n"
 	let theirs = "unit c\n  m k1 v1\n  m k3 v1\n  end\n"
 	let lines = work.MergeUnits(NewLines(), "f.lines", base, ours, theirs) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return
 	}
 	assert lines.Text == "unit c\n  m k2 v1\n  m k1 v1\n  m k3 v1\n  end\n"
@@ -816,7 +816,7 @@ law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, th
 	let base = scripted(units, []classes.Edit{})
 	let (b, o, th) = (unitFile(base), unitFile(scripted(base, ourEdits)), unitFile(scripted(base, theirEdits)))
 	let want = work.MergeUnits(NewLines(), "f.lines", b, o, th) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	let (tool, disk) = try configuredDisk(NewLines(), Map[string, string]{"m/b.lines": b, "m/o.lines": o, "m/t.lines": th}, languageConfig, trusted)
@@ -826,11 +826,11 @@ law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, th
 	case work.MergeConflict as m:
 		conflicts = m.Units
 		refused = m.Why == "the language lines runs only after work trust"
-	case work.BadClass, work.BadConfig, fs.NotFound, fs.Denied, fs.Failed:
+	case work.BadClass | work.BadConfig | fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let got = disk.ReadFile(theBase + "/m/o.lines") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let c = work.ParseConfig(languageConfig) catch {
@@ -838,11 +838,11 @@ law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, th
 		return false
 	}
 	let tree = work.MergeTree(tool, c, theBase+"/out", Map[string, string]{"f.lines": b}, Map[string, string]{"f.lines": o}, Map[string, string]{"f.lines": th}) catch {
-	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
+	case fs.Denied | fs.Failed | work.Untrusted | work.DeriveFailed:
 		return false
 	}
 	let written = disk.ReadFile(theBase + "/out/f.lines") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	if !trusted {
@@ -881,7 +881,7 @@ law RenamedUnitTakesTheOtherSidesChange(units Map[int, int], which int, value in
 	}
 	let theirs = if taken { file(base, -1) + "unit r\(r)\n  -\n  w\n" } else { file(changed, -1) }
 	let got = work.MergeUnits(NewLines(), "f.lines", file(base, -1), file(base, r), theirs) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	if taken {
@@ -905,17 +905,17 @@ law UnitsCarryAMove(units Map[int, int], ourEdits []classes.Edit) {
 		}
 	}
 	let got = work.MergeUnits(NewLines(), "f.lines", unitFile(base), unitFile(ours), reversed) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	let merged = NewLines().Units("f.lines", got.Text) catch {
-	case work.Unreadable, work.Unanswered:
+	case work.Unreadable | work.Unanswered:
 		return false
 	}
 	let mut last = 6
 	for u in merged {
 		let key = strconv.Atoi(strings.TrimPrefix(u.Key, "k")) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return false
 		}
 		if base.Get(key) != option.None {
@@ -965,17 +965,17 @@ law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, 
 		return false
 	}
 	let _ = work.MergeTree(tool, c, theBase+"/out", b, o, th) catch {
-	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
+	case fs.Denied | fs.Failed | work.Untrusted | work.DeriveFailed:
 		return false
 	}
 	let tree = sv.Started()
 	for p, text in th {
 		let want = work.MergeUnits(NewLines(), p, one, ours, text) catch {
-		case work.Unreadable, work.Unanswered:
+		case work.Unreadable | work.Unanswered:
 			return false
 		}
 		let got = disk.ReadFile(theBase + "/out/" + p) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		if got != want.Text {
@@ -983,7 +983,7 @@ law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, 
 		}
 	}
 	tool.MergeFile("auto", theBase+"/m/b.lines", theBase+"/m/o.lines", theBase+"/m/t.lines", work.MergeFileOptions{Path: option.Some[string]{Value: "f.lines"}}) catch {
-	case fs.NotFound, fs.Denied, fs.Failed, work.BadConfig, work.BadClass, work.MergeConflict:
+	case fs.NotFound | fs.Denied | fs.Failed | work.BadConfig | work.BadClass | work.MergeConflict:
 	}
 	tree <= 2 && sv.Started()-tree <= 2
 }
@@ -1001,11 +1001,11 @@ law FoldersAreTheirTrees(units Map[int, int], ourEdits []classes.Edit, theirEdit
 		for path, text in tree {
 			let file = theBase + "/in/" + side + "/" + path
 			disk.MkdirAll(filepath.Dir(file)) catch {
-			case fs.Denied, fs.Failed:
+			case fs.Denied | fs.Failed:
 				return false
 			}
 			disk.WriteFile(file, text) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
 		}
@@ -1019,20 +1019,20 @@ law FoldersAreTheirTrees(units Map[int, int], ourEdits []classes.Edit, theirEdit
 		return false
 	}
 	let want = work.MergeTree(tool, c, theBase+"/want", b, o, th) catch {
-	case fs.Denied, fs.Failed, work.Untrusted, work.DeriveFailed:
+	case fs.Denied | fs.Failed | work.Untrusted | work.DeriveFailed:
 		return false
 	}
 	let got = tool.MergeFolders(theBase+"/in/b", theBase+"/in/o", theBase+"/in/t", theBase+"/got") catch {
-	case fs.NotFound, fs.Denied, fs.Failed, work.BadConfig, work.Untrusted, work.DeriveFailed:
+	case fs.NotFound | fs.Denied | fs.Failed | work.BadConfig | work.Untrusted | work.DeriveFailed:
 		return false
 	}
 	for path in []string{"f.lines", "d/e/g.lines", "d/x.txt", "d/new.txt"} {
 		let w = disk.ReadFile(theBase + "/want/" + path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		let g = disk.ReadFile(theBase + "/got/" + path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		if g != w {

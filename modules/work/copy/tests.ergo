@@ -174,7 +174,7 @@ test PlacedCheckoutIsWhole {
 		work.Cloner.Place("home/.creating/two", "home/one") catch {
 		case work.Exists:
 			exists = true
-		case work.NotSameVolume, work.Missing, work.CloneFailed:
+		case work.NotSameVolume | work.Missing | work.CloneFailed:
 		}
 		assert exists && work.Cloner.Has("home/.creating/two")
 	}
