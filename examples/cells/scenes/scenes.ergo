@@ -6,6 +6,7 @@
 // (script.Gen).
 
 import actor
+import bits
 import github.com/cevr/ergo/examples/cells/grid
 import github.com/cevr/ergo/examples/cells/host
 import github.com/cevr/ergo/examples/countergui/counter
@@ -84,7 +85,7 @@ func Agree[E comparable, S, D, F, D2, F2](t mut ui.TestHost[S, E, D, F], c mut h
 law CounterAgrees(seed int) {
 	let m = time.NewManual(0)
 	with context { time.Scheduler: m } {
-		counterAgrees(uint64(seed), m)
+		counterAgrees(bits.Unsigned64(int64(seed)), m)
 	}
 }
 
@@ -111,7 +112,7 @@ func counterAgrees(seed uint64, m time.Manual) bool needs time.Scheduler {
 law TodoAgrees(seed int) {
 	let m = time.NewManual(0)
 	with context { time.Scheduler: m } {
-		todoAgrees(uint64(seed), m)
+		todoAgrees(bits.Unsigned64(int64(seed)), m)
 	}
 }
 
