@@ -10,6 +10,7 @@ enum {
     TCGETS = 0x5401,
     PROT_READ_WRITE = 0x3,
     MAP_PRIVATE_ANON = 0x22,
+    MAP_NORESERVE = 0x4000,
     FUTEX_WAIT_PRIVATE = 128,
     FUTEX_WAKE_PRIVATE = 129
 };
@@ -63,6 +64,22 @@ void *ergo_sys_mmap(size_t len) {
         return NULL;
     }
     return (void *)(uintptr_t)r;
+}
+
+void *ergo_sys_mmap_reserve(size_t len) {
+    int64_t r = ergo_sys_call6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_READ_WRITE, MAP_PRIVATE_ANON | MAP_NORESERVE, -1, 0);
+    if (r < 0 && r > -4096) {
+        return NULL;
+    }
+    return (void *)(uintptr_t)r;
+}
+
+uint64_t ergo_sys_rlimit(int32_t resource) {
+    uint64_t lim[2] = {~(uint64_t)0, ~(uint64_t)0};
+    if (ergo_sys_call6(ERGO_NR_PRLIMIT64, 0, resource, 0, (int64_t)(uintptr_t)lim, 0, 0) != 0) {
+        return ~(uint64_t)0;
+    }
+    return lim[0];
 }
 
 int64_t ergo_sys_munmap(void *p, size_t len) {

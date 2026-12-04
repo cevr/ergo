@@ -83,9 +83,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		words = words + stackBytes(a)
 	}
 	let area = roundTo(words, 16)
-	if area > 0 {
-		e.ArithImm(objfmt.ArithSub, sp, area)
-	}
+	subArea(*c, e, area)
 	let t = scratch(*c, 0)
 	let mut at = 0
 	for a in stack {
@@ -612,12 +610,20 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 
 // timelineCall calls time.Manual's timeline rows (ergo_timeline.c;
 // touched for CORE: handles from rows): new takes the seconds and the
-// nanoseconds as signed words and gives the handle in a register; read
+// nanoseconds as signed words and gives the handle in a register; alarms
+// takes the handle and gives the timeline's AlarmClock (ergo_tokens.c) in
+// a register; read
 // writes the Reading's three int64s at its local's address, which must
-// hold them at offsets 0, 8 and 16.
+// hold them at offsets 0, 8 and 16; wait and advance take the handle and
+// a signed duration and give nothing, sleepers gives an int in a register
+// (touched for CALL: POLY's rows).
 func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let x = ins.Xs
 	let s = ins.S
+	if (s == "ergo_timeline_wait" || s == "ergo_timeline_advance") && x.Len() == 2 {
+		try callC(c, e, rtSym(c, s), []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, NoResult)
+		return
+	}
 	if ins.D < 0 {
 		return refuse(*c, "ext", "\(s) with no destination")
 	}
@@ -626,12 +632,20 @@ func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: true}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: true}}, InRegs{D: ins.D})
 		return
 	}
+	if s == "ergo_timeline_alarms" && x.Len() == 1 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
 	if s == "ergo_timeline_read" && x.Len() == 1 {
 		let dt = c.P.Types.Types[c.P.Funcs[c.fn].Locals[ins.D]]
 		if dt.Fields.Len() != 3 || dt.Fields[0].Off != 0 || dt.Fields[1].Off != 8 || dt.Fields[2].Off != 16 {
 			return refuse(*c, "ext", "\(s) into a record not laid out as three int64s")
 		}
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	if s == "ergo_timeline_sleepers" && x.Len() == 1 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
 		return
 	}
 	refuse(*c, "ext", "\(s) with \(x.Len()) arguments")

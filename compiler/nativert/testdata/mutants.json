@@ -1,6 +1,11 @@
 {
   "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
   "commands": {
+    "nb2agree-prebuilt": [
+      "sh",
+      "-c",
+      "cd {root} && go run ./scripts/nativert-prebuilt && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    ],
     "nb2agree": [
       "sh",
       "-c",
@@ -13,6 +18,131 @@
     ]
   },
   "mutants": [
+    {
+      "name": "host-root-closed-still-reads",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (r->closed) {\n        return ROOT_CLOSED;\n    }\n    RootParts parts",
+      "to": "    RootParts parts",
+      "rule": "A read of a root its release closed fails \"file already closed\" (Go's closed os.Root: ErrClosed), never a read of the closed descriptor. nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-root-dotdot-past-root",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            if (count > i) {\n                err = ROOT_ESCAPES;",
+      "to": "            if (count > i + 1) {\n                err = ROOT_ESCAPES;",
+      "rule": "A \"..\" that would remove more components than precede it escapes the root (Go's doInRoot: count > i). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-root-absolute-stays",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (s[0] == '/') {\n        return ROOT_ESCAPES;\n    }",
+      "to": "",
+      "rule": "A path or a link target starting \"/\" escapes the root (Go's splitPathInRoot: errPathEscapes). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-root-trailing-slash-ignored",
+      "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            if (endsInSlash) {\n                HostKStat st;",
+      "to": "            if (false && endsInSlash) {\n                HostKStat st;",
+      "rule": "A path ending in \"/\" names a folder: a file there is ENOTDIR, a link is followed first (Go's doInRoot terminal slash). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": [
+        "command:nb2agree-prebuilt"
+      ]
+    },
+    {
+      "name": "host-lock-no-turn",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (turn_held(p, n)) {",
+      "to": "    if (false && turn_held(p, n)) {",
+      "rule": "A path whose turn this process holds is never taken again before UnlockFile, and is no kernel contender: none after the wait, no gate file made (Go's takeTurn). nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-lock-gate-name",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "__builtin_memcpy(g + n, \".gate\", 6);",
+      "to": "__builtin_memcpy(g + n, \".gats\", 6);",
+      "rule": "The gate is path + \".gate\", the file Go's flockFile makes and another process's LockFile takes. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-unlock-keeps-descriptor",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            (void)ergo_sys_close((int32_t)l->fd);\n            (void)ergo_sys_unmap",
+      "to": "            (void)ergo_sys_unmap",
+      "rule": "UnlockFile closes the lock's descriptor, which releases the kernel lock: another open takes it after. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-lock-dir-not-reopened",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    if (fd == -H_EISDIR) {",
+      "to": "    if (fd == -H_EISDIR && false) {",
+      "rule": "A folder's lock opens it read-only after EISDIR, as Go's openLockFile: a folder is lockable. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-lock-gate-failure-at-path",
+      "origin": "wf10 NB2-FRONT-CORE fs locks native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            r.err = -gfd;\n            r.gate = true;",
+      "to": "            r.err = -gfd;\n            r.gate = false;",
+      "rule": "A failure to open the gate is at path + \".gate\", as Go's fsErr(gate) names it. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-entry-link-kind-other",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "(t == H_S_IFLNK ? 2 : 3)",
+      "to": "(t == H_S_IFLNK ? 3 : 3)",
+      "rule": "An entry's Kind is 2 for a symbolic link (FSEntry: 0 file, 1 folder, 2 link, 3 other), as Go's lstat mode gives it. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-dir-page-keeps-dots",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "            if ((nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {\n                continue;\n            }\n            if (pg.names.len == limit) {",
+      "to": "            if (pg.names.len == limit) {",
+      "rule": "A page never lists . or .., as Go's readDirPagePlatform skips them. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-resolve-notdir-einval",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "end < path.n) {\n                err = H_ENOTDIR;",
+      "to": "end < path.n) {\n                err = H_EINVAL;",
+      "rule": "Resolve through a file with more path after it fails \"not a directory\" (ENOTDIR), as Go's walkSymlinks gives syscall.ENOTDIR. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
+    {
+      "name": "host-symlink-args-swapped",
+      "origin": "wf10 NB2-FRONT-CORE fs entries native rows",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "e = ergo_sys_symlinkat(t, H_AT_FDCWD, c);",
+      "to": "e = ergo_sys_symlinkat(c, H_AT_FDCWD, t);",
+      "rule": "symlinkat takes the target first and the link's path last, as os.Symlink(target, path). nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
+      "killers": ["command:nb2agree-prebuilt"]
+    },
     {
       "name": "nativert-scope-words-short",
       "origin": "nativert scopes",
@@ -163,6 +293,15 @@
       "to": "    uint8_t *m = ergo_alloc(total == 0 ? 16u : total);\n",
       "rule": "The process's arguments and environment are static storage, never a block the leak check counts (host_test.c, StaticArgsAreNoLeak).",
       "killers": ["make:compiler/nativert:test-host"]
+    },
+    {
+      "name": "nativert-io-read-chunk-unbounded",
+      "origin": "wf10 NB2-FRONT-POLY r4 (io Read's row)",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "            int64_t n = held < max ? held : max;\n",
+      "to": "            int64_t n = held;\n",
+      "rule": "Read gives at most max bytes of what the buffer holds, as Go's IORead (stdin-read's bound).",
+      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
     },
     {
       "name": "map-put-existing-appends",
@@ -424,6 +563,39 @@
       "rule": "s[i:j] with i > 0 copies its j - i values alone: its cost does not depend on the capacity behind it (the block holds j - i values: ergo_map_test.c, SubSliceBlockHoldsItsValues; the counted-native growth guard compiler/nb2/emit:SubSlicesCostNoMoreThanTheirValues checks the same at three buffer sizes, but the ledger tool runs an Ergo test killer by check-time evaluation only, which skips a test that reads the host).",
       "killers": [
         "make:compiler/nativert:test-map-asan"
+      ]
+    },
+    {
+      "name": "nativert-sched-go-takes-task-go-name",
+      "origin": "wf10 NB2-EMIT-CALL r13 (U2: conflicting types for ergo_task_go); r16: the C name itself fails to compile (GT-COMPILE), so the row names the symbol by an asm label",
+      "file": "compiler/nativert/scope.h",
+      "from": "ErgoTask *ergo_sched_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env);",
+      "to": "ErgoTask *ergo_sched_go(ErgoScope *s, const char *span, ErgoTaskFn fn, void *env) __asm__(\"ergo_task_go\");",
+      "rule": "The scheduler's task start and the single-task runtime's (ergo_rt.h, ergo_task.c) are two symbols: scope.c sees both headers (sched.h includes ergo_os.h, which includes ergo_rt.h), so one C name for two signatures is a constraint violation, and one object symbol for both (here an asm label) is two definitions in the freestanding runtime's link with FreeScheduler (test-scope links the two relocatably).",
+      "killers": [
+        "make:compiler/nativert:test-scope"
+      ]
+    },
+    {
+      "name": "nativert-stack-limit-no-margin",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nativert/ergo_stack.c",
+      "from": "    ergo_stack_limit = (uint64_t)(uintptr_t)base + STACK_MARGIN;\n",
+      "to": "    ergo_stack_limit = (uint64_t)(uintptr_t)base;\n",
+      "rule": "The limit sits STACK_MARGIN above the mapped region's low end: the overflow report and the runtime's C run below the limit, inside the region (ruling 3).",
+      "killers": [
+        "make:compiler/nativert:test-stack"
+      ]
+    },
+    {
+      "name": "nativert-stack-whole-as",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nativert/ergo_stack.c",
+      "from": "    if (as / 4u < r) {\n        r = (as / 4u) & ~(uint64_t)0xfff;\n",
+      "to": "    if (as < r) {\n        r = as & ~(uint64_t)0xfff;\n",
+      "rule": "Main's reserve is a quarter of RLIMIT_AS when that is below 1 GiB, so the heap keeps the rest (ruling 1).",
+      "killers": [
+        "make:compiler/nativert:test-stack"
       ]
     }
   ]
