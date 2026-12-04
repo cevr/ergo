@@ -18,7 +18,6 @@
 // string of its bytes.
 
 import go math
-import bits
 import codec
 import strings
 import utf8
@@ -84,7 +83,7 @@ func wideHead(t mut item, major int, n uint64) {
 // bigEndian appends the low size bytes of n, the high byte first.
 func bigEndian(t mut item, n uint64, size int) {
 	for i in 0..size {
-		t.out = appendByte(t.out, byte(n>>bits.Unsigned64(int64(8*(size-1-i)))&0xff))
+		t.out = appendByte(t.out, byte(n>>(8*(size-1-i))&0xff))
 	}
 }
 
