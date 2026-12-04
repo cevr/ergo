@@ -398,7 +398,7 @@ law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dr
 		}
 	}
 	let back = Read(Write(p)) catch {
-	case _:
+	case json.Malformed, NotSmithy:
 		return false
 	}
 	if back != p {

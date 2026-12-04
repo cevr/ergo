@@ -58,7 +58,7 @@ func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 
 func readModel(path string) (smithy.Model, string) fails os.Exit needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
-	case _:
+	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "clientgen: cannot read \(path)"}
 	}
 	let m = smithy.Read(text) catch {
@@ -91,7 +91,7 @@ func slice(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 	let p = smithy.Provenance{Source: args[2], Sha256: hex.Encode(sha256.Sum(text)), Kept: keep, Dropped: drop, Note: args[3]}
 	let out = smithy.Write(smithy.WithProvenance(cut, p))
 	fs.Writes.WriteFile(args[1], out+"\n") catch {
-	case _:
+	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "clientgen: cannot write \(args[1])"}
 	}
 	io.Stdout.Println("\(args[1]): \(cut.Shapes.Len()) of \(m.Shapes.Len()) shapes")
@@ -119,7 +119,7 @@ func write(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 		let path = dir + "/" + f.Path
 		if check {
 			let have = fs.Files.ReadFile(path) catch {
-			case _:
+			case fs.NotFound, fs.Denied, fs.Failed:
 				""
 			}
 			if have != f.Text {
@@ -127,7 +127,7 @@ func write(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 			}
 		} else {
 			fs.Writes.WriteFile(path, f.Text) catch {
-			case _:
+			case fs.NotFound, fs.Denied, fs.Failed:
 				return os.Exit{Code: 1, Message: "clientgen: cannot write \(path)"}
 			}
 		}
@@ -159,7 +159,7 @@ func ran(args []string) (string, string) fails fs.NotFound | fs.Denied | fs.Fail
 		}
 	}
 	let written = disk.ReadFile("s.json") catch {
-	case _:
+	case fs.NotFound, fs.Denied, fs.Failed:
 		""
 	}
 	(out.Text(), written)

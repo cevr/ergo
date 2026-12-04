@@ -541,7 +541,7 @@ func failureOf(index Map[string, smithy.Shape], id string) Failure fails Refused
 	let status = match traitOf(s.Traits, "smithy.api#httpError") {
 	case option.Some{v}:
 		let n = strconv.Atoi(textOf(v)) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return Refused{Operation: id, Reason: "an httpError that is not a number"}
 		}
 		option.Some[int]{n}
@@ -588,7 +588,7 @@ func greedyOf(fs []Field, path []Seg) []Field {
 law EveryMemberIsBound(ins []int, outs []int) {
 	let m = drawnModel(ins, outs)
 	let plan = PlanOf(m, Provider{Package: "t", Runtime: "rt", RuntimeName: "rt", Service: "T", Operations: []string{"t#Op"}}) catch {
-	case _:
+	case Refused:
 		return false
 	}
 	let op = plan.Ops[0]
