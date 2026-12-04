@@ -1,0 +1,6 @@
+// map_eq: == on two Map values.
+func Main(argc int) string {
+	let m = Map[string, int]{"a": argc}
+	let n = Map[string, int]{"a": argc}
+	"\(m == n)"
+}
