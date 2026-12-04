@@ -21,34 +21,34 @@ type Pair[A, B] { L A, R B }
 
 // Both is the product of two steps over one signal: each part steps its
 // half of the record state, and the product enters the pair.
-func Both[S1, S2, E, O1, O2](a own func(s S1, e E) Decision[S1, O1], b own func(s S2, e E) Decision[S2, O2]) func(s Pair[S1, S2], e E) Decision[Pair[S1, S2], int] {
-	func(s Pair[S1, S2], e E) Decision[Pair[S1, S2], int] {
-		Enter[Pair[S1, S2]]{Next: Pair[S1, S2]{L: machines.Next(s.L, a(s.L, e)), R: machines.Next(s.R, b(s.R, e))}}
+func Both[S1, S2, E, O1, O2](a own func(s S1, e E) machines.Decision[S1, O1], b own func(s S2, e E) machines.Decision[S2, O2]) func(s Pair[S1, S2], e E) machines.Decision[Pair[S1, S2], int] {
+	func(s Pair[S1, S2], e E) machines.Decision[Pair[S1, S2], int] {
+		machines.Enter[Pair[S1, S2]]{Next: Pair[S1, S2]{L: machines.Next(s.L, a(s.L, e)), R: machines.Next(s.R, b(s.R, e))}}
 	}
 }
 
 type S = Off{N int} | On{N int}
 type E = Flip{} | Hold{}
 
-func left(s S, e E) Decision[S, int] {
+func left(s S, e E) machines.Decision[S, int] {
 	match (s, e) {
 	case (Off as o, Flip):
-		Enter[S]{Next: On{N: o.N + 1}}
+		machines.Enter[S]{Next: On{N: o.N + 1}}
 	case (On as o, Flip):
-		Enter[S]{Next: Off{N: o.N + 1}}
+		machines.Enter[S]{Next: Off{N: o.N + 1}}
 	case (_, Hold):
-		Ignore
+		machines.Ignore
 	}
 }
 
-func right(s S, e E) Decision[S, int] {
+func right(s S, e E) machines.Decision[S, int] {
 	match (s, e) {
 	case (Off as o, Hold):
-		Enter[S]{Next: On{N: o.N + 1}}
+		machines.Enter[S]{Next: On{N: o.N + 1}}
 	case (On as o, Hold):
-		Enter[S]{Next: Off{N: o.N + 1}}
+		machines.Enter[S]{Next: Off{N: o.N + 1}}
 	case (_, Flip):
-		Ignore
+		machines.Ignore
 	}
 }
 
@@ -57,8 +57,8 @@ type Computed machine[Pair[S, S], E] {
 	step:    Both(left, right),
 }
 
-func both(s Pair[S, S], e E) Decision[Pair[S, S], int] {
-	Enter[Pair[S, S]]{Next: Pair[S, S]{L: machines.Next(s.L, left(s.L, e)), R: machines.Next(s.R, right(s.R, e))}}
+func both(s Pair[S, S], e E) machines.Decision[Pair[S, S], int] {
+	machines.Enter[Pair[S, S]]{Next: Pair[S, S]{L: machines.Next(s.L, left(s.L, e)), R: machines.Next(s.R, right(s.R, e))}}
 }
 
 type Named machine[Pair[S, S], E] {

@@ -11,21 +11,22 @@
 
 import actor
 import io
+import machines
 import os
 import strconv
 import task
 import time
 
-func add(s int, e int) Decision[int, int] { Stay[int]{Next: s + e} }
+func add(s int, e int) machines.Decision[int, int] { machines.Stay[int]{Next: s + e} }
 
-func untimed(s int) Option[Timeout[int]] { None }
+func untimed(s int) Option[machines.Timeout[int]] { None }
 
 func unworked(s int) Option[func(send func(e int))] { None }
 
 func unexited(s int) Option[func()] { None }
 
 // counter adds each signal to its state; an Ask answers the new state.
-func counter() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: add, After: untimed, Work: unworked, Exit: unexited} }
+func counter() machines.Machine[int, int, int] { machines.Machine[int, int, int]{Initial: 0, Step: add, After: untimed, Work: unworked, Exit: unexited} }
 
 func spawn(n int) int {
 	let mut acc = 0
@@ -45,7 +46,7 @@ func ask(n int) int fails os.Exit needs time.Scheduler {
 			return os.Exit{Code: 1, Message: "park: the actor stopped"}
 		}
 		match d {
-		case Stay[int] as s:
+		case machines.Stay[int] as s:
 			acc = (acc + s.Next) & 0xffff
 		case _:
 			return os.Exit{Code: 1, Message: "park: the step did not stay"}

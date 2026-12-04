@@ -2,6 +2,7 @@ import core
 import fs
 import io
 import irforms/view
+import machines
 import os
 import slices
 import strconv
@@ -14,55 +15,55 @@ type Sig = Tick{} | Trip{} | Reset{}
 
 type Note = Changed{}
 
-func Step(k Light, s Sig) Decision[Light, Note] {
+func Step(k Light, s Sig) machines.Decision[Light, Note] {
 	match k {
 	case Red as r:
 		match s {
 		case Tick:
 			if r.Ticks >= 3 {
-				Emit[Light, Note]{Next: Green{Ticks: 0}, Output: Changed}
+				machines.Emit[Light, Note]{Next: Green{Ticks: 0}, Output: Changed}
 			} else {
-				Enter[Light]{Next: Red{Ticks: r.Ticks + 1}}
+				machines.Enter[Light]{Next: Red{Ticks: r.Ticks + 1}}
 			}
 		case Trip:
-			Enter[Light]{Next: Off}
+			machines.Enter[Light]{Next: Off}
 		case Reset:
-			Ignore
+			machines.Ignore
 		}
 	case Green as g:
 		match s {
 		case Tick:
 			if g.Ticks >= 5 {
-				Emit[Light, Note]{Next: Amber{Ticks: 0}, Output: Changed}
+				machines.Emit[Light, Note]{Next: Amber{Ticks: 0}, Output: Changed}
 			} else {
-				Enter[Light]{Next: Green{Ticks: g.Ticks + 1}}
+				machines.Enter[Light]{Next: Green{Ticks: g.Ticks + 1}}
 			}
 		case Trip:
-			Enter[Light]{Next: Off}
+			machines.Enter[Light]{Next: Off}
 		case Reset:
-			Ignore
+			machines.Ignore
 		}
 	case Amber as a:
 		match s {
 		case Tick:
 			if a.Ticks >= 1 {
-				Emit[Light, Note]{Next: Red{Ticks: 0}, Output: Changed}
+				machines.Emit[Light, Note]{Next: Red{Ticks: 0}, Output: Changed}
 			} else {
-				Enter[Light]{Next: Amber{Ticks: a.Ticks + 1}}
+				machines.Enter[Light]{Next: Amber{Ticks: a.Ticks + 1}}
 			}
 		case Trip:
-			Enter[Light]{Next: Off}
+			machines.Enter[Light]{Next: Off}
 		case Reset:
-			Ignore
+			machines.Ignore
 		}
 	case Off:
 		match s {
 		case Tick:
-			Ignore
+			machines.Ignore
 		case Trip:
-			Ignore
+			machines.Ignore
 		case Reset:
-			Emit[Light, Note]{Next: Red{Ticks: 0}, Output: Changed}
+			machines.Emit[Light, Note]{Next: Red{Ticks: 0}, Output: Changed}
 		}
 	}
 }
@@ -84,12 +85,12 @@ func benchStep(n int) int {
 	let mut out = 0
 	for i in 0..n {
 		match Step(k, sigOf(i)) {
-		case Enter[Light] as e:
+		case machines.Enter[Light] as e:
 			k = e.Next
-		case Emit[Light, Note] as e:
+		case machines.Emit[Light, Note] as e:
 			k = e.Next
 			out = out + 1
-		case Ignore:
+		case machines.Ignore:
 			out = out + 2
 		case _:
 		}
