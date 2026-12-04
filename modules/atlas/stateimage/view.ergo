@@ -1,3 +1,4 @@
+import bits
 import fs
 
 // NotAnImage is the refusal of a file that does not start with an image's magic word.
@@ -143,10 +144,10 @@ func Word(v View, c mut Cursor) uint64 fails BadField {
 }
 
 // Int is the next word of the record as an int.
-func Int(v View, c mut Cursor) int fails BadField { int(try Word(v, c)) }
+func Int(v View, c mut Cursor) int fails BadField { int(bits.Signed64(try Word(v, c))) }
 
 // Int64 is the next word of the record as an int64.
-func Int64(v View, c mut Cursor) int64 fails BadField { int64(try Word(v, c)) }
+func Int64(v View, c mut Cursor) int64 fails BadField { bits.Signed64(try Word(v, c)) }
 
 // Bool is the next word of the record as a bool: 1 is true, 0 false.
 func Bool(v View, c mut Cursor) bool fails BadField {
