@@ -78,7 +78,7 @@ func SeqOf(id domain.CommandID, origin ClientID) int {
 		return 0
 	}
 	let seq = strconv.Atoi(strings.TrimSuffix(string(id), tail)) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return 0
 	}
 	if IDOf(origin, seq) != id || seq < 1 {
