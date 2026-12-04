@@ -67,14 +67,14 @@ func answer(m Memory, r http.Request) http.Response {
 		let o = m.PutObject(req) catch {
 		case aws.Failed as e:
 			return failure(r.Method, e.Status, e.Code, e.Message, "")
-		case _:
+		case aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		return http.Response{Status: 200, Header: aws.PutText([]http.Field{}, "ETag", o.ETag), Body: ""}
 	}
 	if r.Method == "DELETE" {
 		let _ = m.DeleteObject(s3.NewDeleteObjectRequest(bucket, key)) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		return http.Response{Status: 204, Header: []http.Field{}, Body: ""}
@@ -89,7 +89,7 @@ func list(m Memory, bucket string, r http.Request) http.Response {
 	let max = match http.Header(q, "max-keys") {
 	case option.Some{v}:
 		let n = strconv.Atoi(v) catch {
-		case _:
+		case strconv.Malformed, strconv.OutOfRange:
 			return failure(r.Method, 400, "InvalidArgument", "Provided max-keys not an integer or within integer range", "")
 		}
 		option.Some[int]{n}
@@ -203,7 +203,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 			return false
 		}
 		let got = api.HeadObject(r) catch {
-		case _:
+		case s3.NotFound, aws.Failed, aws.Malformed, http.RequestFailed:
 			return false
 		}
 		return got == want
@@ -221,7 +221,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 			return false
 		}
 		let got = api.GetObject(r, func(part string) fails http.SinkFailed { gotBody.Update(func(s string) string { s + part }) }) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed, s3.InvalidObjectState, s3.NoSuchKey:
 			return false
 		}
 		return got == want && gotBody.Get() == wantBody.Get()
@@ -238,7 +238,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 			return false
 		}
 		let got = api.PutObject(r) catch {
-		case _:
+		case aws.Failed, aws.Malformed, http.RequestFailed, s3.EncryptionTypeMismatch, s3.InvalidRequest, s3.InvalidWriteOffset, s3.TooManyParts:
 			return false
 		}
 		return got == want
@@ -253,7 +253,7 @@ func agree(fake Memory, api s3.Api, n int, body string, note string) bool {
 		return false
 	}
 	let got = api.DeleteObject(r) catch {
-	case _:
+	case aws.Failed, aws.Malformed, http.RequestFailed:
 		return false
 	}
 	got == want

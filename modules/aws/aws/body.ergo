@@ -92,14 +92,14 @@ func TextOf(n Node) string fails Malformed { n.Text }
 
 func IntOf(n Node) int fails Malformed {
 	strconv.Atoi(strings.TrimSpace(n.Text)) catch {
-	case _:
+	case strconv.Malformed, strconv.OutOfRange:
 		return Malformed{Reason: "element \(n.Name) is not a number: \(n.Text)"}
 	}
 }
 
 func BoolOf(n Node) bool fails Malformed {
 	strconv.ParseBool(strings.TrimSpace(n.Text)) catch {
-	case _:
+	case strconv.Malformed:
 		return Malformed{Reason: "element \(n.Name) is not a flag: \(n.Text)"}
 	}
 }
@@ -154,15 +154,15 @@ law ListsReadBack(ns []int, flat bool, note int) {
 	let text = Optional("Note", option.Some[string]{"n<\(note)"}, xml.Escape)
 	let body = Document("R", List("Item", "member", flat, xs, xml.Escape)+text+List("Other", "member", flat, other, xml.Escape))
 	let root = Tree(body, "R") catch {
-	case _:
+	case Malformed:
 		return false
 	}
 	let back = ReadList(root, "Item", "member", flat, TextOf) catch {
-	case _:
+	case Malformed:
 		return false
 	}
 	let backNote = Read(root, "Note", TextOf) catch {
-	case _:
+	case Malformed:
 		return false
 	}
 	back == xs && backNote == option.Some[string]{"n<\(note)"}
