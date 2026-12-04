@@ -1,3 +1,4 @@
+import core
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
 import time
@@ -117,11 +118,11 @@ func EpochOf(h Holder, cell Cell) int {
 // for a cell h does not hold.
 law EpochOfReadsTheHeldCell(epoch int) {
 	let held = ParseCell("held") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return false
 	}
 	let other = ParseCell("other") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return false
 	}
 	let h = Holder{Name: "n", Inc: 0, Config: Config{TTL: 1s, Skew: 0s}, Lease: Leased{Lease: Lease{Inc: 0, Until: 0}, Tag: ""}, Seen: Map[Cell, Stamped]{}, Cells: Map[Cell, Held]{}.Put(held, Held{Epoch: epoch, Restored: false, Seq: 0, Phase: Idle, Base: State{Ids: []string{}, Pages: NoPages()}})}

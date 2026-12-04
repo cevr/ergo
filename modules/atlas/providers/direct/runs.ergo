@@ -20,7 +20,7 @@ func runCommand(store memory.Store, id string, atMs int64, cmd memory.Command) f
 		return memory.InvalidInput{Field: "run", Reason: "the run is \(t.From); it cannot \(t.Action)"}
 	case memory.NotFound as n:
 		return memory.InvalidInput{Field: "run", Reason: "no ended run \(n.Target)"}
-	case memory.AlreadyExists, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
 	}
 }
@@ -84,9 +84,9 @@ func FinishRunRemovals(store memory.Store, atMs int64) []string fails memory.Sto
 			match try finishRemoval(store, l.Session, l.SpillDir, atMs) {
 			case RunSpillsRemoved:
 				done = done.Append(l.Session)
-			case RunKept, RunRemovalPending:
+			case RunKept | RunRemovalPending:
 			}
-		case memory.RunRetained, memory.RunRemoved:
+		case memory.RunRetained | memory.RunRemoved:
 		}
 	}
 	done
@@ -96,7 +96,7 @@ func dirGone(dir string) bool needs fs.Files {
 	let _ = fs.Files.ReadDir(dir) catch {
 	case fs.NotFound:
 		return true
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return false
 	}
 	false
@@ -116,7 +116,7 @@ func removalsRecorded(store memory.Store, session string) int {
 				if p.Session == session {
 					n = n + 1
 				}
-			case memory.RunRetained, memory.RunRemoving:
+			case memory.RunRetained | memory.RunRemoving:
 			}
 		case _:
 		}
@@ -148,26 +148,26 @@ law ARunsSpillsGoOnceAcrossARestart(seed int) {
 	let session = string(spec.SessionID)
 	with context { fs.Files: mem, fs.Writes: mem } {
 		let before = endRunOrStop(store, spec, stop) catch {
-		case memory.StoreFailed, memory.InvalidInput:
+		case memory.StoreFailed | memory.InvalidInput:
 			return false
 		}
 		let first = FinishRunRemovals(store, int64(2)) catch {
-		case memory.StoreFailed, memory.InvalidInput:
+		case memory.StoreFailed | memory.InvalidInput:
 			return false
 		}
 		let second = FinishRunRemovals(store, int64(3)) catch {
-		case memory.StoreFailed, memory.InvalidInput:
+		case memory.StoreFailed | memory.InvalidInput:
 			return false
 		}
 		let gone = dirGone(dir)
 		if stop == 3 {
 			let kept = !gone && first.Len() == 0 && removalsRecorded(store, session) == 0
 			let removed = RemoveRun(store, spec.SessionID, int64(4)) catch {
-			case memory.StoreFailed, memory.InvalidInput:
+			case memory.StoreFailed | memory.InvalidInput:
 				return false
 			}
 			let again = RemoveRun(store, spec.SessionID, int64(5)) catch {
-			case memory.StoreFailed, memory.InvalidInput:
+			case memory.StoreFailed | memory.InvalidInput:
 				return false
 			}
 			return kept && removed == RunSpillsRemoved && again == RunSpillsRemoved && removalsRecorded(store, session) == 1

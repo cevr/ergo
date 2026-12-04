@@ -423,7 +423,7 @@ func RunHistory(root string, seed uint64, spec RepoSpec, ops []Op, pathEnv Map[s
 	}
 	let finalEpoch = StepEpoch(ops.Len())
 	let finalSnap = try SnapshotRepo(repoDir, bare, pathEnv, finalEpoch)
-	let replay = "ergo test --native ./modules/git/oracle --seed " + strconv.FormatInt(int64(seed), 10) + " # rev=" + GeneratorRevision + " fmt=" + FormatName(spec.Format) + " layout=" + LayoutName(spec.Layout) + " steps=" + strconv.Itoa(ops.Len())
+	let replay = "ergo test --native ./modules/git/oracle --seed " + strconv.AppendUint([]byte{}, seed, 10).Text() + " # rev=" + GeneratorRevision + " fmt=" + FormatName(spec.Format) + " layout=" + LayoutName(spec.Layout) + " steps=" + strconv.Itoa(ops.Len())
 	Transcript{
 		Seed:         seed,
 		GeneratorRev: GeneratorRevision,

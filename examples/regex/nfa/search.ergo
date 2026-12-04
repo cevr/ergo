@@ -1,6 +1,7 @@
 // Inside matching keeps the original pattern, before Search's .* prefix
 // hides its leading literal. Compiled and Simulation stay the reference.
 
+import bits
 import regexengine/engine
 import regexengine/syntax
 import strings
@@ -62,7 +63,7 @@ law SearchAgreesWithReferences(seed int, text string) {
 // SearchTransitionsAreLinear catches repeated whole-candidate scans:
 // overlapping starts of a+b must share their live NFA configurations.
 law SearchTransitionsAreLinear(seed int) {
-	let n = 1 + int(uint64(seed)%40)
+	let n = 1 + int(bits.Unsigned64(int64(seed))%40)
 	let p = syntax.Cat{Parts: []syntax.Node{syntax.Plus{Of: syntax.Literal("a")}, syntax.Literal("b")}}
 	let c = NewSearchCompiled(p)
 	let text = strings.Repeat("a", n)

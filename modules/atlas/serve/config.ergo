@@ -214,7 +214,7 @@ func DescribeServeError(err ServeError) string {
 
 func configValidates(cfg DaemonConfig) bool {
 	ValidateDaemonConfig(cfg) catch {
-	case InvalidServeConfig, BindAddressRefused, StoreOperationFailed, CutoverProtocolFailed, HandoverIOFailed, SupervisionFailed, ReconcileFailed:
+	case InvalidServeConfig | BindAddressRefused | StoreOperationFailed | CutoverProtocolFailed | HandoverIOFailed | SupervisionFailed | ReconcileFailed:
 		return false
 	}
 	true

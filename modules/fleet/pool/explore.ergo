@@ -1,3 +1,4 @@
+import core
 import bits
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
@@ -72,7 +73,7 @@ func walkErr(reason string) objstore.Unavailable { objstore.Unavailable{Store: "
 
 func walkPoolName() infra.Pool fails objstore.Unavailable {
 	infra.ParsePool("p") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return walkErr("no pool p")
 	}
 }
@@ -81,7 +82,7 @@ func newWalk(store objstore.Store, rs runners.Runners, clock time.Manual) pwalk 
 	let mut cells = []owner.Cell{}
 	for c in walkCells {
 		cells = cells.Append(owner.ParseCell(c) catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return walkErr("no cell " + c)
 		})
 	}

@@ -76,23 +76,23 @@ type RexPaneHost {
 		}) catch {
 		case RexUnavailable:
 			return true
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed:
 			return false
 		}
 		let attached = AttachPane(spawned.PaneID) catch {
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed | RexUnavailable:
 			return false
 		}
 		SendKeys(spawned.PaneID, payload) catch {
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed | RexUnavailable:
 			return false
 		}
 		let captured = CapturePane(spawned.PaneID, 20) catch {
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed | RexUnavailable:
 			return false
 		}
 		ClosePane(spawned.PaneID) catch {
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed | RexUnavailable:
 			return false
 		}
 			attached.PaneID == spawned.PaneID &&
@@ -112,18 +112,18 @@ type RexPaneHost {
 		}) catch {
 		case RexUnavailable:
 			return true
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed:
 			return false
 		}
 		ClosePane(spawned.PaneID) catch {
-		case RexNotFound, RexAlreadyClosed, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexAlreadyClosed | RexCommandFailed | RexUnavailable:
 			return false
 		}
 		let mut sendRefused = false
 		SendKeys(spawned.PaneID, payload) catch {
 		case RexAlreadyClosed:
 			sendRefused = true
-		case RexNotFound, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexCommandFailed | RexUnavailable:
 			return false
 		}
 		let mut capRefused = false
@@ -131,7 +131,7 @@ type RexPaneHost {
 		case RexAlreadyClosed:
 			capRefused = true
 			""
-		case RexNotFound, RexCommandFailed, RexUnavailable:
+		case RexNotFound | RexCommandFailed | RexUnavailable:
 			return false
 		}
 		sendRefused && capRefused
@@ -384,7 +384,7 @@ test ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane {
 	case RexUnavailable:
 		unavailable = true
 		RexPaneInfo{PaneID: "", SessionName: "", PaneTitle: "", Status: RexPaneClosed, Transcript: ""}
-	case RexNotFound, RexAlreadyClosed, RexCommandFailed:
+	case RexNotFound | RexAlreadyClosed | RexCommandFailed:
 		RexPaneInfo{PaneID: "", SessionName: "", PaneTitle: "", Status: RexPaneClosed, Transcript: ""}
 	}
 	assert unavailable

@@ -108,7 +108,7 @@ law StageFollowsTheMachine(steps []int) {
 	}
 	let mut s = EmptyState()
 	for env in envs {
-		let evs = Decide(s, env) catch { case _: []Event{} }
+		let evs = Decide(s, env) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease: []Event{} }
 		for ev in evs {
 			let next = Apply(s, ev)
 			let observed = match ev {

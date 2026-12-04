@@ -51,6 +51,7 @@
 // store of STORE, the host's files, clock and scheduler, SQLite, and the
 // memory store for trace.
 
+import core
 import fleet/local
 import fleet/session
 import fs
@@ -103,7 +104,7 @@ func fenced(message string) os.Exit { os.Exit{Code: 3, Message: "fleet: " + mess
 
 func cellC() owner.Cell fails os.Exit {
 	owner.ParseCell("c") catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no cell c")
 	}
 }
@@ -280,7 +281,7 @@ let checkpointEvery = 1000
 // serveOn is serve of args STORE NAME DIR hold|exit ID....
 func serveOn(files fs.Host, args []string, every int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let name = owner.ParseName(args[1]) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no node name " + args[1])
 	}
 	let store = file.New(files, args[0], 10s)

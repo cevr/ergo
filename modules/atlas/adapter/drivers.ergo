@@ -56,7 +56,7 @@ test StandardAdapterChecksCapabilities {
 	case CapabilityUnsupported:
 		steerRefused = true
 		false
-	case DirectDriverDisabled, WriteApprovalRequired:
+	case DirectDriverDisabled | WriteApprovalRequired:
 		false
 	}
 	assert steerRefused
@@ -67,7 +67,7 @@ test StandardAdapterChecksCapabilities {
 	case DirectDriverDisabled:
 		directRefused = true
 		false
-	case CapabilityUnsupported, WriteApprovalRequired:
+	case CapabilityUnsupported | WriteApprovalRequired:
 		false
 	}
 	assert directRefused

@@ -34,7 +34,7 @@ func projectSQLState(store Store, prefix string) memory.PmState needs go.Foreign
 			1
 		case cutover.CutoverTransfer:
 			2
-		case cutover.CutoverCommitted, cutover.CutoverDone:
+		case cutover.CutoverCommitted | cutover.CutoverDone:
 			3
 		}
 	}
@@ -160,7 +160,7 @@ type AtlasSQLitePaths {
 		match res.Verdict {
 		case explore.CampaignPassed:
 			true
-		case explore.CampaignRefuted, explore.CampaignIncomplete:
+		case explore.CampaignRefuted | explore.CampaignIncomplete:
 			false
 		}
 	},
@@ -280,7 +280,7 @@ func ApplySession(_ atlasSQLitePathProvider, id int, cmd memory.PmCmd) explore.O
 	let _ = slot.store.Execute(env) catch {
 	case memory.StoreFailed as e:
 		return SQLDriveErr{detail: e.Reason}
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.PmReject(projectSQLState(slot.store, slot.prefix))
 	}
 	let after = projectSQLState(slot.store, slot.prefix)

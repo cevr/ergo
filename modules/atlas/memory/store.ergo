@@ -73,7 +73,7 @@ type Store {
 			let _ = Execute(env) catch {
 			case StoreFailed:
 				return true
-			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 				ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 			}
 		}
@@ -114,13 +114,13 @@ type Store {
 		let first = Execute(env1) catch {
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let second = Execute(env1) catch {
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let mut reused = false
@@ -133,7 +133,7 @@ type Store {
 			ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		!first.Duplicate && second.Duplicate && second.Events.Len() == 0 && second.Seq == first.Seq && reused
@@ -162,7 +162,7 @@ type Store {
 			ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 		case StoreFailed:
 			return true
-		case AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let afterSnap = Snapshot() catch {
@@ -184,7 +184,7 @@ type Store {
 			let _ = Execute(ScriptedEnvelope(i, code, prefix)) catch {
 			case StoreFailed:
 				return true
-			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 				ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 			}
 		}
@@ -249,7 +249,7 @@ type Store {
 			let _ = Execute(e) catch {
 			case StoreFailed:
 				return true
-			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 				return false
 			}
 		}
@@ -266,7 +266,7 @@ type Store {
 			ExecuteResult{Seq: 0, Events: []Event{}, Duplicate: false}
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let newOK = Execute(Envelope{
@@ -278,7 +278,7 @@ type Store {
 		}) catch {
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		fenced && !newOK.Duplicate
@@ -292,7 +292,7 @@ type Store {
 			let _ = Execute(ScriptedEnvelope(i, code, prefix)) catch {
 			case StoreFailed:
 				return true
-			case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 				return false
 			}
 		}
@@ -305,7 +305,7 @@ type Store {
 		let _ = Execute(Envelope{ID: CommandID("boot-1-\(tag)"), Actor: "boot", AtMs: int64(2000), LeaseFence: option.None, Command: bootCmd}) catch {
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let afterFirst = Snapshot() catch {
@@ -315,7 +315,7 @@ type Store {
 		let _ = Execute(Envelope{ID: CommandID("boot-2-\(tag)"), Actor: "boot", AtMs: int64(2100), LeaseFence: option.None, Command: bootCmd}) catch {
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let afterSecond = Snapshot() catch {
@@ -325,7 +325,7 @@ type Store {
 		let _ = Execute(Envelope{ID: CommandID("boot-3-\(tag)"), Actor: "boot", AtMs: int64(2200), LeaseFence: option.None, Command: bootCmd}) catch {
 		case StoreFailed:
 			return true
-		case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, LeaseFenced, ThreadDomainErr, SubagentDomainErr, HandleDomainErr, LimitDomainErr, RequestDomainErr, CutoverDomainErr:
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
 			return false
 		}
 		let afterThird = Snapshot() catch {

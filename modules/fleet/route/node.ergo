@@ -1,3 +1,4 @@
+import core
 import bits
 import atomic
 import github.com/cevr/ergo/modules/fleet/bucket
@@ -100,7 +101,7 @@ func keeps(seed int) bool fails owner.StillLeased | owner.LeaseExpired | objstor
 	let clock = time.NewManual(0)
 	with context { owner.Ownership: bucket.New(memory.New()), time.Clock: clock } {
 		let name = owner.ParseName("a") catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return false
 		}
 		let c = owner.Config{TTL: 3s, Skew: 1s}
