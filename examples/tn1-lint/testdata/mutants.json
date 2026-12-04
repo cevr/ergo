@@ -1,0 +1,77 @@
+{
+  "about": "tn1-lint protocol and NoComments rule-runner mutants, killed by protocol laws.",
+  "mutants": [
+    {
+      "name": "request-codec-max-bytes-1",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/protocol/protocol.ergo",
+      "decl": "requestCodec",
+      "from": "json.Codec[Request]{MaxBytes: 0, MaxDepth: 0}",
+      "to": "json.Codec[Request]{MaxBytes: 1, MaxDepth: 0}",
+      "rule": "requestCodec accepts serialized Request values without a premature 1-byte cap.",
+      "killers": [
+        "examples/tn1-lint/protocol:law:RequestCodecRoundTrip"
+      ]
+    },
+    {
+      "name": "reply-codec-max-depth-2",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/protocol/protocol.ergo",
+      "decl": "replyCodec",
+      "from": "json.Codec[Reply]{MaxBytes: 0, MaxDepth: 0}",
+      "to": "json.Codec[Reply]{MaxBytes: 0, MaxDepth: 2}",
+      "rule": "replyCodec accepts nested Diagnostic -> Label -> Place structures without a depth cap.",
+      "killers": [
+        "examples/tn1-lint/protocol:law:ReplyCodecRoundTrip"
+      ]
+    },
+    {
+      "name": "report-encode-zeros-files",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/protocol/protocol.ergo",
+      "decl": "EncodeReport",
+      "from": "Report{Diagnostics: diagnostics, Files: files, Rules: rules}",
+      "to": "Report{Diagnostics: diagnostics, Files: 0, Rules: rules}",
+      "rule": "EncodeReport preserves the number_of_files count in the encoded Report.",
+      "killers": [
+        "examples/tn1-lint/protocol:law:ReportCodecRoundTrip"
+      ]
+    },
+    {
+      "name": "no-comments-inverts-prose-filter",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/protocol/protocol.ergo",
+      "decl": "NoCommentFindings",
+      "from": "if c.Form != ts.Prose {",
+      "to": "if c.Form == ts.Prose {",
+      "rule": "NoCommentFindings reports prose comments only and skips directive comments.",
+      "killers": [
+        "examples/tn1-lint/protocol:law:NoCommentFindingsSkipsDirectivesAndClearsAfterFix"
+      ]
+    },
+    {
+      "name": "no-comments-column-uses-file-offset",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/protocol/protocol.ergo",
+      "decl": "NoCommentFindings",
+      "from": "let col = c.From - lastNewline(src, c.From)",
+      "to": "let col = c.From",
+      "rule": "NoCommentFindings computes the 1-based column from the start of the comment's line rather than file offset.",
+      "killers": [
+        "examples/tn1-lint/protocol:law:NoCommentFindingsSkipsDirectivesAndClearsAfterFix"
+      ]
+    },
+    {
+      "name": "no-comments-wrong-severity",
+      "origin": "wf10 H-EX-TN1-LINT",
+      "file": "examples/tn1-lint/protocol/protocol.ergo",
+      "decl": "NoCommentFindings",
+      "from": "Severity: \"error\",",
+      "to": "Severity: \"advice\",",
+      "rule": "NoCommentFindings emits error-severity diagnostics.",
+      "killers": [
+        "examples/tn1-lint/protocol:law:NoCommentFindingsSkipsDirectivesAndClearsAfterFix"
+      ]
+    }
+  ]
+}

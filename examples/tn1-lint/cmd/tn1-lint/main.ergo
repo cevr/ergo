@@ -2,10 +2,9 @@ import ergo.dev/tn1
 import ergo.dev/tn1/ts
 import fs
 import io
-import json
 import os
-import strconv
 import strings
+import tn1-lint/protocol
 
 let Usage = "usage: tn1-lint lint --rule NAME WEIGHTS FILE... | tn1-lint no-comments [--fix] FILE... | tn1-lint record FILE | tn1-lint project FILE... | tn1-lint chunks FILE | tn1-lint serve | tn1-lint --help"
 
@@ -60,21 +59,6 @@ func Parse(args []string) Command fails os.Exit {
 	return usage()
 }
 
-type Place { Offset int "offset", Length int "length", Line int "line", Column int "column" }
-type Label { Span Place "span" }
-type Diagnostic {
-	Message  string "message",
-	Code     string "code",
-	Severity string "severity",
-	Filename string "filename",
-	Labels   []Label "labels",
-}
-type Report {
-	Diagnostics []Diagnostic "diagnostics",
-	Files       int "number_of_files",
-	Rules       int "number_of_rules",
-}
-
 func read(path string) string fails os.Exit needs fs.Files | io.Stdin {
 	if path == "-" {
 		return io.Stdin.ReadAll() catch {
@@ -95,58 +79,12 @@ func write(path string, text string) fails os.Exit needs fs.Writes {
 	}
 }
 
-func thousandths(n int) string { "0." + strings.PadLeft(strconv.Itoa(n), 3, '0') }
-
-func Findings(rule string, net tn1.Net, path string, src string) []Diagnostic {
-	let model = strings.Slice(tn1.ID(net), 0, 12)
-	let linted = ts.ForLint(src)
-	let mut out = []Diagnostic{}
-	for f in tn1.Run(net, tn1.Features{Version: 2, Language: "ts", Lines: linted.Lines, Nodes: []tn1.Node{}, Packages: []tn1.PackageItem{}, Files: []tn1.FileItem{}}) {
-		let s = linted.Spans[f.Line-1]
-		let lineStart = s.From - lastNewline(src, s.From)
-		out = out.Append(Diagnostic{
-			Message:  "\(rule): flagged by a local network (p=\(thousandths(f.Permille)), model \(model))",
-			Code:     "ergo-tn1(\(rule))",
-			Severity: "advice",
-			Filename: path,
-			Labels:   []Label{Label{Span: Place{Offset: s.From, Length: s.To - s.From, Line: f.Line, Column: lineStart}}},
-		})
-	}
-	out
-}
-
-func NoCommentFindings(path string, src string) []Diagnostic {
-	let mut out = []Diagnostic{}
-	for c in ts.Comments(src) {
-		if c.Form != ts.Prose {
-			continue
-		}
-		let col = c.From - lastNewline(src, c.From)
-		out = out.Append(Diagnostic{
-			Message:  "no-comments: comment is not a directive",
-			Code:     "ergo-tn1(no-comments)",
-			Severity: "error",
-			Filename: path,
-			Labels:   []Label{Label{Span: Place{Offset: c.From, Length: c.To - c.From, Line: c.Line, Column: col}}},
-		})
-	}
-	out
-}
-
-func lastNewline(src string, p int) int {
-	let mut i = p
-	for i > 0 && src[i-1] != '\n' {
-		i -= 1
-	}
-	i - 1
-}
-
 func Run(c Command) string fails os.Exit needs fs.Files | fs.Writes | io.Stdin | io.Stdout {
 	match c {
 	case Help:
 		Usage + "\n"
 	case Serve:
-		Answer()
+		protocol.Answer()
 		""
 	case Record as r:
 		tn1.EncodeRecord(ts.FromSource(try read(r.File)))
@@ -182,25 +120,25 @@ func Run(c Command) string fails os.Exit needs fs.Files | fs.Writes | io.Stdin |
 			}
 			return b.String()
 		}
-		let mut all = []Diagnostic{}
+		let mut all = []protocol.Diagnostic{}
 		for f in nc.Files {
-			for d in NoCommentFindings(f, try read(f)) {
+			for d in protocol.NoCommentFindings(f, try read(f)) {
 				all = all.Append(d)
 			}
 		}
-		json.Encode(json.Codec[Report]{MaxBytes: 0, MaxDepth: 0}, Report{Diagnostics: all, Files: nc.Files.Len(), Rules: 1}) + "\n"
+		protocol.EncodeReport(all, nc.Files.Len(), 1)
 	case Lint as l:
 		let net = tn1.ParseNet(try read(l.Weights)) catch {
 		case tn1.Malformed as m:
 			return os.Exit{Code: 1, Message: "tn1-lint: \(l.Weights):\(m.Line): \(m.Reason)"}
 		}
-		let mut all = []Diagnostic{}
+		let mut all = []protocol.Diagnostic{}
 		for f in l.Files {
-			for d in Findings(l.Rule, net, f, try read(f)) {
+			for d in protocol.Findings(l.Rule, net, f, try read(f)) {
 				all = all.Append(d)
 			}
 		}
-		json.Encode(json.Codec[Report]{MaxBytes: 0, MaxDepth: 0}, Report{Diagnostics: all, Files: l.Files.Len(), Rules: 1}) + "\n"
+		protocol.EncodeReport(all, l.Files.Len(), 1)
 	}
 }
 

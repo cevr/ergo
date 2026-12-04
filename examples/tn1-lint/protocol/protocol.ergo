@@ -1,0 +1,204 @@
+// Package protocol implements tn1-lint's JSON rule-pack protocol, request/reply
+// codecs, network loader, and comment/narration rule runners.
+
+import codec
+import ergo.dev/tn1
+import ergo.dev/tn1/ts
+import fs
+import io
+import json
+import option
+import strconv
+import strings
+
+type Place { Offset int "offset", Length int "length", Line int "line", Column int "column" }
+type Label { Span Place "span" }
+type Diagnostic {
+	Message  string "message",
+	Code     string "code",
+	Severity string "severity",
+	Filename string "filename",
+	Labels   []Label "labels",
+}
+type Report {
+	Diagnostics []Diagnostic "diagnostics",
+	Files       int "number_of_files",
+	Rules       int "number_of_rules",
+}
+
+type Request { Rule string "rule", Weights string "weights", Path string "path", Text string "text" }
+
+type Reply { Diagnostics []Diagnostic "diagnostics", Error string "error" }
+
+func requestCodec() json.Codec[Request] { json.Codec[Request]{MaxBytes: 0, MaxDepth: 0} }
+
+// RequestCodecRoundTrip: any Request survives JSON encode and decode unchanged.
+law RequestCodecRoundTrip(r Request) {
+	let back = try json.Decode(requestCodec(), json.Encode(requestCodec(), r))
+	back.Rule == r.Rule && back.Weights == r.Weights && back.Path == r.Path && back.Text == r.Text
+}
+
+func replyCodec() json.Codec[Reply] { json.Codec[Reply]{MaxBytes: 0, MaxDepth: 0} }
+
+// ReplyCodecRoundTrip: any Reply survives JSON encode and decode unchanged.
+law ReplyCodecRoundTrip(r Reply) {
+	let back = try json.Decode(replyCodec(), json.Encode(replyCodec(), r))
+	sameDiagnostics(back.Diagnostics, r.Diagnostics) && back.Error == r.Error
+}
+
+func reportCodec() json.Codec[Report] { json.Codec[Report]{MaxBytes: 0, MaxDepth: 0} }
+
+// EncodeReport encodes a lint Report as a trailing-newline JSON line.
+func EncodeReport(diagnostics []Diagnostic, files int, rules int) string {
+	json.Encode(reportCodec(), Report{Diagnostics: diagnostics, Files: files, Rules: rules}) + "\n"
+}
+
+// ReportCodecRoundTrip: any Report survives EncodeReport and JSON decode unchanged.
+law ReportCodecRoundTrip(r Report) {
+	let back = try json.Decode(reportCodec(), EncodeReport(r.Diagnostics, r.Files, r.Rules))
+	sameDiagnostics(back.Diagnostics, r.Diagnostics) && back.Files == r.Files && back.Rules == r.Rules
+}
+
+func sameDiagnostics(a []Diagnostic, b []Diagnostic) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		let x = a[i]
+		let y = b[i]
+		if x.Message != y.Message || x.Code != y.Code || x.Severity != y.Severity || x.Filename != y.Filename || x.Labels.Len() != y.Labels.Len() {
+			return false
+		}
+		for j in 0..x.Labels.Len() {
+			let sx = x.Labels[j].Span
+			let sy = y.Labels[j].Span
+			if sx.Offset != sy.Offset || sx.Length != sy.Length || sx.Line != sy.Line || sx.Column != sy.Column {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func failed(reason string) Reply { Reply{Diagnostics: []Diagnostic{}, Error: reason} }
+
+type loadFailed { Reason string }
+
+func loadNet(path string) tn1.Net fails loadFailed needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return loadFailed{Reason: "tn1-lint: cannot read \(path)"}
+	}
+	tn1.ParseNet(text) catch {
+	case tn1.Malformed as m:
+		return loadFailed{Reason: "tn1-lint: \(path):\(m.Line): \(m.Reason)"}
+	}
+}
+
+func thousandths(n int) string { "0." + strings.PadLeft(strconv.Itoa(n), 3, '0') }
+
+// Findings runs the TN1 rule over src and formats each flagged line as a Diagnostic on path.
+func Findings(rule string, net tn1.Net, path string, src string) []Diagnostic {
+	let model = strings.Slice(tn1.ID(net), 0, 12)
+	let linted = ts.ForLint(src)
+	let mut out = []Diagnostic{}
+	for f in tn1.Run(net, tn1.Features{Version: 2, Language: "ts", Lines: linted.Lines, Nodes: []tn1.Node{}, Packages: []tn1.PackageItem{}, Files: []tn1.FileItem{}}) {
+		let s = linted.Spans[f.Line-1]
+		let lineStart = s.From - lastNewline(src, s.From)
+		out = out.Append(Diagnostic{
+			Message:  "\(rule): flagged by a local network (p=\(thousandths(f.Permille)), model \(model))",
+			Code:     "ergo-tn1(\(rule))",
+			Severity: "advice",
+			Filename: path,
+			Labels:   []Label{Label{Span: Place{Offset: s.From, Length: s.To - s.From, Line: f.Line, Column: lineStart}}},
+		})
+	}
+	out
+}
+
+// NoCommentFindings reports every prose comment in src as a Diagnostic on path.
+func NoCommentFindings(path string, src string) []Diagnostic {
+	let mut out = []Diagnostic{}
+	for c in ts.Comments(src) {
+		if c.Form != ts.Prose {
+			continue
+		}
+		let col = c.From - lastNewline(src, c.From)
+		out = out.Append(Diagnostic{
+			Message:  "no-comments: comment is not a directive",
+			Code:     "ergo-tn1(no-comments)",
+			Severity: "error",
+			Filename: path,
+			Labels:   []Label{Label{Span: Place{Offset: c.From, Length: c.To - c.From, Line: c.Line, Column: col}}},
+		})
+	}
+	out
+}
+
+// NoCommentFindingsSkipsDirectivesAndClearsAfterFix: directives emit no findings,
+// prose comments keep exact metadata and 1-based column, and ts.Fix clears all findings.
+law NoCommentFindingsSkipsDirectivesAndClearsAfterFix(path string, body string) {
+	let clean = strings.ReplaceAll(strings.ReplaceAll(body, "\n", " "), "\r", " ")
+	let directiveSrc = "// @ts-ignore " + clean + "\nconst x = 1\n"
+	if NoCommentFindings(path, directiveSrc).Len() != 0 {
+		return false
+	}
+	let prefix = "const a = 1\n  "
+	let comment = "// note: " + clean
+	let proseSrc = prefix + comment + "\nconst b = 2\n"
+	let found = NoCommentFindings(path, proseSrc)
+	if found.Len() != 1 {
+		return false
+	}
+	let d = found[0]
+	if d.Filename != path || d.Code != "ergo-tn1(no-comments)" || d.Severity != "error" || d.Labels.Len() != 1 {
+		return false
+	}
+	let sp = d.Labels[0].Span
+	if sp.Offset != prefix.Len() || sp.Length != comment.Len() || sp.Line != 2 || sp.Column != 3 {
+		return false
+	}
+	NoCommentFindings(path, ts.Fix(proseSrc)).Len() == 0
+}
+
+func lastNewline(src string, p int) int {
+	let mut i = p
+	for i > 0 && src[i-1] != '\n' {
+		i -= 1
+	}
+	i - 1
+}
+
+// Answer serves newline-delimited JSON lint requests from stdin until EOF.
+func Answer() needs fs.Files | io.Stdin | io.Stdout {
+	let mut nets = Map[string, tn1.Net]{}
+	for line in io.Stdin.Lines() {
+		let request = json.Decode(requestCodec(), line) catch {
+		case json.Malformed as m:
+			io.Stdout.Println(json.Encode(replyCodec(), failed("tn1-lint: request at \(m.Offset): \(m.Reason)")))
+			continue
+		case codec.WireWrongKind as w:
+			io.Stdout.Println(json.Encode(replyCodec(), failed("tn1-lint: request \(w.Path): want \(w.Want)")))
+			continue
+		case codec.WireMissingField as f:
+			io.Stdout.Println(json.Encode(replyCodec(), failed("tn1-lint: request has no \(f.Field)")))
+			continue
+		}
+		if request.Rule == "no-comments" && request.Weights == "" {
+			io.Stdout.Println(json.Encode(replyCodec(), Reply{Diagnostics: NoCommentFindings(request.Path, request.Text), Error: ""}))
+			continue
+		}
+		match nets.Get(request.Weights) {
+		case option.Some[tn1.Net] as n:
+			io.Stdout.Println(json.Encode(replyCodec(), Reply{Diagnostics: Findings(request.Rule, n.Value, request.Path, request.Text), Error: ""}))
+		case option.None:
+			let net = loadNet(request.Weights) catch {
+			case loadFailed as l:
+				io.Stdout.Println(json.Encode(replyCodec(), failed(l.Reason)))
+				continue
+			}
+			nets[request.Weights] = net
+			io.Stdout.Println(json.Encode(replyCodec(), Reply{Diagnostics: Findings(request.Rule, net, request.Path, request.Text), Error: ""}))
+		}
+	}
+}
