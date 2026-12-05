@@ -9,7 +9,7 @@
       "from": "\t\tcase _:\n\t\t\treturn rpc.Transport{Reason: \"counterapi: Add was answered with the value of another operation\"}",
       "to": "\t\tcase GetReply as reply:\n\t\t\treply.Value",
       "rule": "CheckedClient rejects a sibling operation's valid Reply as rpc.Transport instead of returning its value.",
-      "killers": ["benchmarks/apifirst/cli/ergo/counter/counterapi:CheckedClientRefusesWrongOperationAndOutsideRow"]
+      "killers": ["benchmarks/apifirst/cli/ergo/counter/peertest:CheckedClientRefusesWrongOperationAndOutsideRow"]
     },
     {
       "name": "nou-api-outside-row",
@@ -19,7 +19,7 @@
       "from": "\t\tcase _:\n\t\t\treturn rpc.Transport{Reason: \"counterapi: Add was answered with a failure outside its row\"}",
       "to": "\t\tcase Unknown:\n\t\t\treturn counter.Negative{N: 0}",
       "rule": "CheckedClient rejects a sibling operation's Failure outside the requested operation's row as rpc.Transport.",
-      "killers": ["benchmarks/apifirst/cli/ergo/counter/counterapi:CheckedClientRefusesOutsideRow"]
+      "killers": ["benchmarks/apifirst/cli/ergo/counter/peertest:CheckedClientRefusesOutsideRow"]
     },
     {
       "name": "nou-peer-wrong-tag-accepted",
@@ -29,7 +29,7 @@
       "from": "\t\t\tcase _:\n\t\t\t\treturn rpc.Transport{Reason: \"the command line answered Add with an undeclared failure: \" + text}",
       "to": "\t\t\tcase \"Unknown\":\n\t\t\t\tlet e = try rpc.Decode[counter.Unknown](\"failure\", text)\n\t\t\t\tcounterapi.Rejected{Failure: counterapi.Unknown{E: e}}\n\t\t\tcase _:\n\t\t\t\treturn rpc.Transport{Reason: \"the command line answered Add with an undeclared failure: \" + text}",
       "rule": "The CLI reader rejects a legitimate sibling operation's failure tag as transport failure, and still accepts it for its own operation.",
-      "killers": ["benchmarks/apifirst/cli/ergo/counter/countercli:PeerReplyKeepsTransportSeparate"]
+      "killers": ["benchmarks/apifirst/cli/ergo/counter/peertest:PeerReplyKeepsTransportSeparate"]
     },
     {
       "name": "nou-transport-success-box",
@@ -39,7 +39,7 @@
       "from": "\t\t\tcounterapi.Done{Reply: counterapi.GetReply{Value: v}}",
       "to": "\t\t\tlet box = rpc.Encode([]int{v})\n\t\t\tlet values = try rpc.Decode[[]int](\"success box\", box)\n\t\t\tcounterapi.Done{Reply: counterapi.GetReply{Value: values[0]}}",
       "rule": "Delivery failure does not box the successful CLI reply or add success allocations.",
-      "killers": ["benchmarks/apifirst/cli/ergo/counter/countercli:PeerSuccessDoesNotBoxTheOutcome"]
+      "killers": ["benchmarks/apifirst/cli/ergo/counter/peertest:PeerSuccessDoesNotBoxTheOutcome"]
     },
     {
       "name": "nou-mcp-wrong-tag-accepted",
@@ -49,7 +49,7 @@
       "from": "\t\t\tcase _:\n\t\t\t\treturn rpc.Transport{Reason: \"the tool add answered an undeclared failure: \" + text}",
       "to": "\t\t\tcase \"Unknown\":\n\t\t\t\tlet e = try rpc.Decode[counter.Unknown](\"failure\", text)\n\t\t\t\tcounterapi.Rejected{Failure: counterapi.Unknown{E: e}}\n\t\t\tcase _:\n\t\t\t\treturn rpc.Transport{Reason: \"the tool add answered an undeclared failure: \" + text}",
       "rule": "The MCP reader rejects a legitimate sibling operation's failure tag as transport failure, and still accepts it for its own operation.",
-      "killers": ["benchmarks/apifirst/mcp/ergo/counter/countermcp:PeerReplyKeepsTransportSeparate"]
+      "killers": ["benchmarks/apifirst/mcp/ergo/counter/peertest:PeerReplyKeepsTransportSeparate"]
     },
     {
       "name": "nou-mcp-transport-success-box",
@@ -59,7 +59,7 @@
       "from": "\t\t\tcounterapi.Done{Reply: counterapi.GetReply{Value: v}}",
       "to": "\t\t\tlet box = rpc.Encode([]int{v})\n\t\t\tlet values = try rpc.Decode[[]int](\"success box\", box)\n\t\t\tcounterapi.Done{Reply: counterapi.GetReply{Value: values[0]}}",
       "rule": "Delivery failure does not box the successful MCP reply or add success allocations.",
-      "killers": ["benchmarks/apifirst/mcp/ergo/counter/countermcp:PeerSuccessDoesNotBoxTheOutcome"]
+      "killers": ["benchmarks/apifirst/mcp/ergo/counter/peertest:PeerSuccessDoesNotBoxTheOutcome"]
     },
     {
       "name": "rpc-answer-buffers",
