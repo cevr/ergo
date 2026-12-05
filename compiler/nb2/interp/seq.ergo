@@ -369,6 +369,8 @@ type rcHeap {
 	stackSlots int,
 	slotBound  int,
 	hostDepth  int,
+	// counts holds, for each function, which of its locals are counted.
+	counts [][]bool,
 	// copied is RCStats.Copied.
 	copied int,
 }
@@ -406,7 +408,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, copied: 0}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1450,80 +1452,236 @@ func narrowRC(t mir.Table, ty int, v rv) rv {
 	v
 }
 
-// callRCFrame runs a frame of rcFiber fb (function fi, its locals, which
-// of them are counted and their counts, its pinned slots, pc, mark, em and
-// its then, wait, as rcFrame holds them), given the result of the call it
-// waits on (rNone when it starts): its end, or rPushed when control left
-// for the trampoline, as callFrame does for the plain interpreter.
-func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, refs []int, pinned Map[int, int], at0 int, mark int, em int, wait rcThen, given rcResult) rcResult {
+// takeRC takes the result r of the call or extern ins at at (k0 kIns, or
+// kExt an extern's value) into the frame of f: the frame's end when r
+// ends it, else rNone, with pc where r sends it.
+func takeRC(h mut rcHeap, f mir.Func, fi int, ins mir.Ins, at int, k0 int, kfn int, r rcResult, ls mut []rv, counted []bool, lrefs mut []int, pc mut int) rcResult {
+	let ctx = "\(f.Name)@\(at)"
+	if k0 == kIns && ins.Op == mir.OCallValue && r.kind != RValue || k0 == kIns && r.kind == RDefect {
+		return r
+	}
+	if k0 == kIns && ins.Op == mir.OCall {
+		writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), ls, counted, lrefs, r.muts)
+	}
+	if r.kind == RFail {
+		if ins.B < 0 {
+			return rcDefect("nb2 interp: unhandled failure")
+		}
+		if counted[ins.C] && (*lrefs)[ins.C] > 0 {
+			rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+		}
+		let tag = if ins.Op == mir.OCall {
+			r.fail
+		} else {
+			failTag(h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
+		}
+		(*ls)[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
+		if counted[ins.C] {
+			(*lrefs)[ins.C] = 1
+		}
+		if f.SSA {
+			enterRC(h, f, ls, counted, lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+		}
+		*pc = h.labels[fi][ins.B]
+		return rcKindOnly(rNone)
+	}
+	if ins.D >= 0 {
+		if counted[ins.D] && (*lrefs)[ins.D] > 0 {
+			rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+		}
+		(*ls)[ins.D] = r.v
+		if counted[ins.D] {
+			(*lrefs)[ins.D] = 1
+		}
+	}
+	if k0 == kIns && ins.Op != mir.OCallValue && f.SSA && ins.B >= 0 {
+		enterRC(h, f, ls, counted, lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+		*pc = h.labels[fi][ins.K]
+	}
+	rcKindOnly(rNone)
+}
+
+// countsOf is, for each function of p, which of its locals are counted.
+func countsOf(p mir.Program) [][]bool {
+	let mut out = [][]bool{}
+	for f in p.Funcs {
+		let mut c = []bool{}
+		for ty in f.Locals {
+			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop)
+		}
+		out = out.Append(c)
+	}
+	out
+}
+
+// calleeRC is the function a call instruction ins of f calls (OCall,
+// OCallValue, OCallClo, OIfaceCall) and its arguments: a closure's
+// captures and an interface value's receiver dup'd, then the
+// instruction's operands, each counted one handed over.
+func calleeRC(h mut rcHeap, f mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lrefs mut []int, ctx string) (int, []rv) fails Defect {
+	if ins.Op == mir.OCall {
+		let mut vs = []rv{}
+		for x in ins.Xs {
+			if counted[x] {
+				if (*lrefs)[x] < 0 {
+					rcErr(h, "call-arg-after-drop local \(x) in \(ctx)")
+				} else if (*lrefs)[x] > 0 {
+					checkValLive(h, f.Locals[x], (*ls)[x], ctx)
+					(*lrefs)[x] = (*lrefs)[x] - 1
+					if (*lrefs)[x] == 0 {
+						(*lrefs)[x] = -1
+					}
+				}
+			}
+			vs = vs.Append((*ls)[x])
+		}
+		return (ins.A, vs)
+	}
+	if ins.Op == mir.OCallValue {
+		if counted[ins.A] {
+			if (*lrefs)[ins.A] < 0 { rcErr(h, "callvalue-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], (*ls)[ins.A], ctx) }
+		}
+		let target = (*ls)[ins.A].n
+		let mut vs = []rv{}
+		for x in ins.Xs {
+			if counted[x] {
+				if (*lrefs)[x] < 0 {
+					rcErr(h, "callvalue-arg-after-drop local \(x) in \(ctx)")
+				} else if (*lrefs)[x] > 0 {
+					checkValLive(h, f.Locals[x], (*ls)[x], ctx)
+					(*lrefs)[x] = (*lrefs)[x] - 1
+					if (*lrefs)[x] == 0 {
+						(*lrefs)[x] = -1
+					}
+				}
+			}
+			vs = vs.Append((*ls)[x])
+		}
+		return (target, vs)
+	}
+	if ins.Op == mir.OCallClo {
+		if counted[ins.A] {
+			if (*lrefs)[ins.A] < 0 { rcErr(h, "callclo-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], (*ls)[ins.A], ctx) }
+		}
+		let c = (*ls)[ins.A]
+		let mut vs = []rv{}
+		if c.cell != 0 && checkCellLive(h, c.cell, ctx) {
+			let cc = h.cells[c.cell]
+			for i, e in cc.elems {
+				vs = vs.Append(dupVal(h, cc.capTys[i], e, ctx))
+			}
+		}
+		for x in ins.Xs {
+			if counted[x] {
+				if (*lrefs)[x] < 0 {
+					rcErr(h, "callclo-arg-after-drop local \(x) in \(ctx)")
+				} else if (*lrefs)[x] > 0 {
+					checkValLive(h, f.Locals[x], (*ls)[x], ctx)
+					(*lrefs)[x] = (*lrefs)[x] - 1
+					if (*lrefs)[x] == 0 {
+						(*lrefs)[x] = -1
+					}
+				}
+			}
+			vs = vs.Append((*ls)[x])
+		}
+		return (c.n, vs)
+	}
+	if counted[ins.A] {
+		if (*lrefs)[ins.A] < 0 { rcErr(h, "ifacecall-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], (*ls)[ins.A], ctx) }
+	}
+	let v = (*ls)[ins.A]
+	let ops = h.p.Types.Types[f.Locals[ins.A]].Fields
+	let mut methodIdx = -1
+	for k, mOp in ops {
+		if mOp.Name == ins.S {
+			methodIdx = k
+			break
+		}
+	}
+	if methodIdx < 0 {
+		fail Defect{Msg: "nb2 interp: no operation \(ins.S)"}
+	}
+	let mut fnIdx = -1
+	let mut vs = []rv{}
+	if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
+		let cc = h.cells[v.cell]
+		fnIdx = cc.elems[methodIdx+1].n
+		vs = vs.Append(dupVal(h, cc.elemTy, cc.elems[0], ctx))
+	}
+	for x in ins.Xs {
+		if counted[x] {
+			if (*lrefs)[x] < 0 {
+				rcErr(h, "ifacecall-arg-after-drop local \(x) in \(ctx)")
+			} else if (*lrefs)[x] > 0 {
+				checkValLive(h, f.Locals[x], (*ls)[x], ctx)
+				(*lrefs)[x] = (*lrefs)[x] - 1
+				if (*lrefs)[x] == 0 {
+					(*lrefs)[x] = -1
+				}
+			}
+		}
+		vs = vs.Append((*ls)[x])
+	}
+	(fnIdx, vs)
+}
+
+// pushAtRC puts frame fi (its parts) back, waiting on its call of fn, and
+// fn's frame on args above it, as pushCallRC does.
+func pushAtRC(h mut rcHeap, fb mut rcFiber, fi int, ls []rv, lrefs []int, pins Map[int, int], pc int, mark int, em int, fn int, args []rv) rcResult {
+	pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fn}}, fn, args)
+}
+
+// spillRC puts frame fi (its parts), waiting on its call of fn, on fb's
+// spill: an inline call it made left for the trampoline.
+func spillRC(fb mut rcFiber, fi int, ls []rv, lrefs []int, pins Map[int, int], pc int, mark int, em int, fn int) {
+	fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fn}})
+}
+
+// extAtRC starts extern name (of kind kx, its arguments args and result
+// type resTy) that calls a function, for frame fi (its parts): extStepRC.
+func extAtRC(h mut rcHeap, fb mut rcFiber, fi int, ls []rv, lrefs []int, pins Map[int, int], pc int, mark int, em int, kx int, args []rv, resTy int, name string) rcResult {
+	extStepRC(h, fb, rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kx), args: args, ty: resTy, name: name}}, rcKindOnly(rNone))
+}
+
+// resumeRC runs again a frame of rcFiber fb (function fi, its locals
+// and their counts, its pinned slots, pc, mark, em and its then, wait, as
+// rcFrame holds them), given the result of the call it waits on (rNone
+// when it starts): its end, or rPushed when control left for the
+// trampoline, as callFrame does for the plain interpreter.
+func resumeRC(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, pinned Map[int, int], at0 int, mark int, em int, wait rcThen, given rcResult) rcResult {
+	let mut pc = at0
+	let mut lrefs = refs
+	let mut ls = locals
+	if wait.k != kFresh {
+		let k0 = if wait.k == kIns { kIns } else { kExt }
+		let r = if k0 == kIns { given } else { extStepRC(h, fb, rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pinned, pc: pc, mark: mark, em: em, k: wait}, given) }
+		if k0 == kExt && r.kind != RValue {
+			return r
+		}
+		let f = h.p.Funcs[fi]
+		let counted = h.counts[fi]
+		let s = takeRC(h, f, fi, f.Code[pc-1], pc-1, k0, wait.fn, r, &ls, counted, &lrefs, &pc)
+		if s.kind != rNone {
+			return s
+		}
+	}
+	callRCFrame(h, fb, fi, ls, lrefs, pinned, pc, mark, em)
+}
+
+// callRCFrame runs frame fi of rcFiber fb from pc at0 (its locals, their
+// counts and its pinned slots handed over): its end, or rPushed when
+// control left for the trampoline. A call runs inline up to HostDepth
+// levels (invokeRC), past them as a heap frame (pushCallRC).
+func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, pinned Map[int, int], at0 int, mark int, em int) rcResult {
 	let f = h.p.Funcs[fi]
 	let nl = f.Locals.Len()
-	let counted = cnt
-	let mut kk = wait.k
-	let mut kfn = wait.fn
-	let mut got = given
+	let counted = h.counts[fi]
 	let mut pc = at0
 	let mut pins = pinned
 	let mut lrefs = refs
 	let mut ls = locals
-	if kk != kFresh && kk != kIns {
-		let x = extStepRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
-		if x.kind != RValue {
-			return x
-		}
-		got = x
-		kk = kExt
-	}
-	for pc < f.Code.Len() || kk != kFresh {
-		if kk != kFresh {
-			// the result of the call or extern before pc.
-			let at = pc - 1
-			let ins = f.Code[at]
-			let ctx = "\(f.Name)@\(at)"
-			let k0 = kk
-			kk = kFresh
-			let r = got
-			if k0 == kIns && ins.Op == mir.OCallValue && r.kind != RValue || k0 == kIns && r.kind == RDefect {
-				return r
-			}
-			if k0 == kIns && ins.Op == mir.OCall {
-				writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), &ls, counted, &lrefs, r.muts)
-			}
-			if r.kind == RFail {
-				if ins.B < 0 {
-					return rcDefect("nb2 interp: unhandled failure")
-				}
-				if counted[ins.C] && lrefs[ins.C] > 0 {
-					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
-				}
-				let tag = if ins.Op == mir.OCall { r.fail } else {
-					failTag(h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
-				}
-				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
-				if counted[ins.C] {
-					lrefs[ins.C] = 1
-				}
-				if f.SSA {
-					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
-				}
-				pc = h.labels[fi][ins.B]
-				continue
-			}
-			if ins.D >= 0 {
-				if counted[ins.D] && lrefs[ins.D] > 0 {
-					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
-				}
-				ls[ins.D] = r.v
-				if counted[ins.D] {
-					lrefs[ins.D] = 1
-				}
-			}
-			if k0 == kIns && ins.Op != mir.OCallValue && f.SSA && ins.B >= 0 {
-				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
-				pc = h.labels[fi][ins.K]
-			}
-			continue
-		}
+	for pc < f.Code.Len() {
 		h.steps = h.steps - 1
 		if h.steps < 0 {
 			return rcDefect("nb2 interp: step budget spent")
@@ -1758,33 +1916,20 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, 
 			}
 			continue
 		}
-		if op == mir.OCall {
-			let mut vs = []rv{}
-			for x in ins.Xs {
-				if counted[x] {
-					if lrefs[x] < 0 {
-						rcErr(h, "call-arg-after-drop local \(x) in \(ctx)")
-					} else if lrefs[x] > 0 {
-						checkValLive(h, f.Locals[x], ls[x], ctx)
-						lrefs[x] = lrefs[x] - 1
-						if lrefs[x] == 0 {
-							lrefs[x] = -1
-						}
-					}
-				}
-				vs = vs.Append(ls[x])
-			}
+		if op == mir.OCall || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall {
+			let (fn, vs) = calleeRC(h, f, ins, &ls, counted, &lrefs, ctx) catch { case Defect as d: return rcDefect(d.Msg) }
 			if h.hostDepth >= HostDepth {
-				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: ins.A}}, ins.A, vs)
+				return pushAtRC(h, fb, fi, ls, lrefs, pins, pc, mark, em, fn, vs)
 			}
-			let r = invokeRC(h, fb, ins.A, vs)
+			let r = invokeRC(h, fb, fn, vs)
 			if r.kind == rPushed {
-				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: ins.A}})
+				spillRC(fb, fi, ls, lrefs, pins, pc, mark, em, fn)
 				return r
 			}
-			got = r
-			kk = kIns
-			kfn = ins.A
+			let s = takeRC(h, f, fi, ins, at, kIns, fn, r, &ls, counted, &lrefs, &pc)
+			if s.kind != rNone {
+				return s
+			}
 			continue
 		}
 		if op == mir.OTypeDesc {
@@ -1804,7 +1949,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, 
 			let resTy = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
 			let kx = extKind(ins.S)
 			let r = if kx != kIns && kx != kYield {
-				let x = extStepRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kx), args: vs, ty: resTy, name: ins.S}}, rcKindOnly(rNone))
+				let x = extAtRC(h, fb, fi, ls, lrefs, pins, pc, mark, em, kx, vs, resTy, ins.S)
 				if x.kind != RValue {
 					return x
 				}
@@ -2277,39 +2422,6 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, 
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
-			continue
-		}
-		if op == mir.OCallValue {
-			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "callvalue-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
-			}
-			let target = ls[ins.A].n
-			let mut vs = []rv{}
-			for x in ins.Xs {
-				if counted[x] {
-					if lrefs[x] < 0 {
-						rcErr(h, "callvalue-arg-after-drop local \(x) in \(ctx)")
-					} else if lrefs[x] > 0 {
-						checkValLive(h, f.Locals[x], ls[x], ctx)
-						lrefs[x] = lrefs[x] - 1
-						if lrefs[x] == 0 {
-							lrefs[x] = -1
-						}
-					}
-				}
-				vs = vs.Append(ls[x])
-			}
-			if h.hostDepth >= HostDepth {
-				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: target}}, target, vs)
-			}
-			let r = invokeRC(h, fb, target, vs)
-			if r.kind == rPushed {
-				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: target}})
-				return r
-			}
-			got = r
-			kk = kIns
-			kfn = target
 			continue
 		}
 
@@ -2828,45 +2940,6 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, 
 			}
 			continue
 		}
-		if op == mir.OCallClo {
-			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "callclo-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
-			}
-			let c = ls[ins.A]
-			let mut vs = []rv{}
-			if c.cell != 0 && checkCellLive(h, c.cell, ctx) {
-				let cc = h.cells[c.cell]
-				for i, e in cc.elems {
-					vs = vs.Append(dupVal(h, cc.capTys[i], e, ctx))
-				}
-			}
-			for x in ins.Xs {
-				if counted[x] {
-					if lrefs[x] < 0 {
-						rcErr(h, "callclo-arg-after-drop local \(x) in \(ctx)")
-					} else if lrefs[x] > 0 {
-						checkValLive(h, f.Locals[x], ls[x], ctx)
-						lrefs[x] = lrefs[x] - 1
-						if lrefs[x] == 0 {
-							lrefs[x] = -1
-						}
-					}
-				}
-				vs = vs.Append(ls[x])
-			}
-			if h.hostDepth >= HostDepth {
-				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: c.n}}, c.n, vs)
-			}
-			let r = invokeRC(h, fb, c.n, vs)
-			if r.kind == rPushed {
-				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: c.n}})
-				return r
-			}
-			got = r
-			kk = kIns
-			kfn = c.n
-			continue
-		}
 		if op == mir.OIfaceMake {
 			if counted[ins.A] {
 				if lrefs[ins.A] < 0 {
@@ -2928,56 +3001,6 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, 
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
-			continue
-		}
-		if op == mir.OIfaceCall {
-			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "ifacecall-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
-			}
-			let v = ls[ins.A]
-			let ops = h.p.Types.Types[f.Locals[ins.A]].Fields
-			let mut methodIdx = -1
-			for k, mOp in ops {
-				if mOp.Name == ins.S {
-					methodIdx = k
-					break
-				}
-			}
-			if methodIdx < 0 {
-				return rcDefect("nb2 interp: no operation \(ins.S)")
-			}
-			let mut fnIdx = -1
-			let mut vs = []rv{}
-			if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
-				let cc = h.cells[v.cell]
-				fnIdx = cc.elems[methodIdx+1].n
-				vs = vs.Append(dupVal(h, cc.elemTy, cc.elems[0], ctx))
-			}
-			for x in ins.Xs {
-				if counted[x] {
-					if lrefs[x] < 0 {
-						rcErr(h, "ifacecall-arg-after-drop local \(x) in \(ctx)")
-					} else if lrefs[x] > 0 {
-						checkValLive(h, f.Locals[x], ls[x], ctx)
-						lrefs[x] = lrefs[x] - 1
-						if lrefs[x] == 0 {
-							lrefs[x] = -1
-						}
-					}
-				}
-				vs = vs.Append(ls[x])
-			}
-			if h.hostDepth >= HostDepth {
-				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fnIdx}}, fnIdx, vs)
-			}
-			let r = invokeRC(h, fb, fnIdx, vs)
-			if r.kind == rPushed {
-				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fnIdx}})
-				return r
-			}
-			got = r
-			kk = kIns
-			kfn = fnIdx
 			continue
 		}
 		return rcDefect("nb2 interp rc: unknown op \(op)")

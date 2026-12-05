@@ -15,8 +15,9 @@ import compiler/nb2/mir
 // parks a fiber.
 
 // rcFrame is a call in flight of the counted interpreter: frame's parts
-// over rv, and which locals are counted and their counts (lrefs).
-type rcFrame { fi int, ls []rv, counted []bool, lrefs []int, pins Map[int, int], pc int, mark int, em int, k rcThen }
+// over rv, and its locals' counts (lrefs; which are counted is
+// rcHeap.counts).
+type rcFrame { fi int, ls []rv, lrefs []int, pins Map[int, int], pc int, mark int, em int, k rcThen }
 
 // rcThen is then over rv: args the extern's arguments, ty its result's
 // type; acc a transform's results so far, or the exit action that runs
@@ -55,7 +56,7 @@ func runRCFiber(h mut rcHeap, fb mut rcFiber) rcResult {
 			let fi = c.fi
 			let mark = c.mark
 			let em = c.em
-			r = callRCFrame(h, fb, fi, c.ls, c.counted, c.lrefs, c.pins, c.pc, mark, em, c.k, r)
+			r = resumeRC(h, fb, fi, c.ls, c.lrefs, c.pins, c.pc, mark, em, c.k, r)
 			if r.kind == rPushed {
 				settle(&fb.st, n)
 			} else {
@@ -71,25 +72,32 @@ func runRCFiber(h mut rcHeap, fb mut rcFiber) rcResult {
 
 // newFrameRC is a fresh frame of function fi on args, its slots counted.
 func newFrameRC(h mut rcHeap, fi int, args []rv) rcFrame {
-	let f = h.p.Funcs[fi]
-	let nl = f.Locals.Len()
-	let mut counted = []bool{}
+	let mark = h.slots.Len()
+	let em = h.exitFrames.Len()
+	let (ls, lrefs) = newLocalsRC(h, fi, args)
+	rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: rcThenOf(kFresh)}
+}
+
+// newLocalsRC is the locals of a fresh frame of function fi on args and
+// their counts (an argument's 1), its slots counted.
+func newLocalsRC(h mut rcHeap, fi int, args []rv) ([]rv, []int) {
+	let tys = h.p.Funcs[fi].Locals
+	let cs = h.counts[fi]
+	let nl = tys.Len()
 	let mut ls = []rv{}
 	let mut lrefs = []int{}
 	for i in 0..nl {
-		let ty = f.Locals[i]
-		let c = ty >= 0 && ty < h.p.Types.Types.Len() && h.p.Types.Types[ty].Desc.Drop
-		counted = counted.Append(c)
+		let ty = tys[i]
 		if i < args.Len() {
 			ls = ls.Append(args[i])
-			lrefs = lrefs.Append(if c { 1 } else { 0 })
+			lrefs = lrefs.Append(if cs[i] { 1 } else { 0 })
 		} else {
 			ls = ls.Append(zeroRV(h.p.Types, ty))
 			lrefs = lrefs.Append(0)
 		}
 	}
 	h.stackSlots = h.stackSlots + nl
-	rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: Map[int, int]{}, pc: 0, mark: h.slots.Len(), em: h.exitFrames.Len(), k: rcThenOf(kFresh)}
+	(ls, lrefs)
 }
 
 // pastBoundRC is whether a frame of fn would pass the slot bound.
@@ -114,14 +122,16 @@ func invokeRC(h mut rcHeap, fb mut rcFiber, fn int, args []rv) rcResult {
 	if pastBoundRC(h, fn) {
 		return rcDefect(depthRefused())
 	}
-	let c = newFrameRC(h, fn, args)
+	let mark = h.slots.Len()
+	let em = h.exitFrames.Len()
+	let (ls, lrefs) = newLocalsRC(h, fn, args)
 	h.hostDepth = h.hostDepth + 1
-	let r = callRCFrame(h, fb, fn, c.ls, c.counted, c.lrefs, c.pins, 0, c.mark, c.em, c.k, rcKindOnly(rNone))
+	let r = callRCFrame(h, fb, fn, ls, lrefs, Map[int, int]{}, 0, mark, em)
 	h.hostDepth = h.hostDepth - 1
 	if r.kind == rPushed {
 		return r
 	}
-	endFrameRC(h, fb, fn, c.mark, c.em, r)
+	endFrameRC(h, fb, fn, mark, em, r)
 }
 
 // endFrameRC ends the frame of function fi that began at mark and em
@@ -130,7 +140,7 @@ func invokeRC(h mut rcHeap, fb mut rcFiber, fn int, args []rv) rcResult {
 func endFrameRC(h mut rcHeap, fb mut rcFiber, fi int, mark int, em int, r rcResult) rcResult {
 	h.stackSlots = h.stackSlots - h.p.Funcs[fi].Locals.Len()
 	if r.kind == RDefect && h.exitFrames.Len() > em {
-		return unwindStepRC(h, fb, rcFrame{fi: fi, ls: []rv{}, counted: []bool{}, lrefs: []int{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: rcThen{..rcThenOf(kUnwind), msg: r.msg}})
+		return unwindStepRC(h, fb, rcFrame{fi: fi, ls: []rv{}, lrefs: []int{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: rcThen{..rcThenOf(kUnwind), msg: r.msg}})
 	}
 	dropSlotsRC(h, fi, mark)
 	r

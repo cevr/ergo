@@ -209,9 +209,9 @@
       "name": "interp-rc-iface-failure-by-index",
       "origin": "wf10 NB2-SPIKE r11 (found-iface)",
       "file": "compiler/nb2/interp/seq.ergo",
-      "decl": "callRCFrame",
-      "from": "\t\t\t\tlet tag = if ins.Op == mir.OCall { r.fail } else {",
-      "to": "\t\t\t\tlet tag = if ins.Op != mir.OCallClo { r.fail } else {",
+      "decl": "takeRC",
+      "from": "\t\tlet tag = if ins.Op == mir.OCall {\n",
+      "to": "\t\tlet tag = if ins.Op != mir.OCallClo {\n",
       "rule": "Under reference counting too, a method's failure maps into the operation's union by type.",
       "killers": [
         "compiler/nb2/rc:law:MethodFailuresMapByType"
@@ -257,9 +257,9 @@
       "name": "interp-rc-closure-failure-by-index",
       "origin": "wf10 NB2-SPIKE r11 (cloorder)",
       "file": "compiler/nb2/interp/seq.ergo",
-      "decl": "callRCFrame",
-      "from": "\t\t\t\tlet tag = if ins.Op == mir.OCall { r.fail } else {",
-      "to": "\t\t\t\tlet tag = if ins.Op != mir.OIfaceCall { r.fail } else {",
+      "decl": "takeRC",
+      "from": "\t\tlet tag = if ins.Op == mir.OCall {\n",
+      "to": "\t\tlet tag = if ins.Op != mir.OIfaceCall {\n",
       "rule": "Under reference counting, a closure's failure maps into the handler's union by type.",
       "killers": [
         "compiler/nb2/rc:law:MethodFailuresMapByType"
@@ -391,7 +391,7 @@
     {"name":"interp-fiber-unwind-skips-drop","origin":"wf10 U-SCHED-INTERP-FIBERS r1","file":"compiler/nb2/interp/fiber.ergo","decl":"runFiber","from":"\t\t\tr = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))\n","to":"\t\t\tr = defect(stopped)\n","rule":"A stopped fiber's frames unwind innermost first: each runs its open exit actions and ends its pinned slots and frame slots, leaving none live.","killers":["compiler/nb2/interp:law:FiberFIFOAndDropUnwind"]},
     {"name":"interp-fiber-bound-at-host-depth","origin":"wf10 U-SCHED-INTERP-FIBERS r1","file":"compiler/nb2/interp/interp.ergo","decl":"New","from":"slotBound: StackSlotBound,","to":"slotBound: DepthBound,","rule":"Calls are heap frames, bound by StackSlotBound, not by the host-stack interpreters' 24,000 levels: a 30,000-deep recursion ends with its value.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound"]},
     {"name":"interp-rc-fiber-unwind-skips-drop","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/rcfiber.ergo","decl":"unwindStepRC","from":"\t\tdropVal(h, c.k.ty, c.k.acc[0], \"exit:run\")\n","to":"\t\tlet _ = c.k.ty\n","rule":"Under reference counting, a defect's unwind runs each open exit action as a frame and drops it once it ran, past the host-stack depth too: no cell stays live.","killers":["compiler/nb2/interp:CountedUnwindPastHostBound"]},
-    {"name":"interp-rc-fiber-spill-reversed","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/seq.ergo","decl":"callRCFrame","from":"\t\t\t\tfb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: ins.A}})\n","to":"\t\t\t\tfb.st.spill = []rcFrame{rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: ins.A}}}.Concat(fb.st.spill)\n","rule":"The counted interpreter's inline frames go to the heap stack in call order (the spill innermost first, settled outermost first), so a call past the host-stack depth returns to its own caller.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound","compiler/nb2/interp:CountedUnwindPastHostBound"]},
-    {"name":"interp-rc-fiber-bound-at-host-depth","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/seq.ergo","decl":"newRCHeap","from":"slotBound: StackSlotBound, hostDepth: 0, copied: 0}","to":"slotBound: DepthBound, hostDepth: 0, copied: 0}","rule":"The counted interpreter's calls are heap frames bound by StackSlotBound, not by the host-stack 24,000 levels: a 30,000-deep recursion ends with its value under reference counting.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound","compiler/nb2/interp:CountedUnwindPastHostBound"]}
+    {"name":"interp-rc-fiber-spill-reversed","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/seq.ergo","decl":"spillRC","from":"\tfb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fn}})\n","to":"\tfb.st.spill = []rcFrame{rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fn}}}.Concat(fb.st.spill)\n","rule":"The counted interpreter's inline frames go to the heap stack in call order (the spill innermost first, settled outermost first), so a call past the host-stack depth returns to its own caller.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound","compiler/nb2/interp:CountedUnwindPastHostBound"]},
+    {"name":"interp-rc-fiber-bound-at-host-depth","origin":"wf10 U-SCHED-INTERP-FIBERS r2","file":"compiler/nb2/interp/seq.ergo","decl":"newRCHeap","from":"slotBound: StackSlotBound, hostDepth: 0, counts:","to":"slotBound: DepthBound, hostDepth: 0, counts:","rule":"The counted interpreter's calls are heap frames bound by StackSlotBound, not by the host-stack 24,000 levels: a 30,000-deep recursion ends with its value under reference counting.","killers":["compiler/nb2/interp:DeepRecursionPastHostBound","compiler/nb2/interp:CountedUnwindPastHostBound"]}
   ]
 }
