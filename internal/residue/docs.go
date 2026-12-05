@@ -2,6 +2,7 @@ package residue
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -179,6 +180,43 @@ func docsUnlisted(tracked []string, rows []docRow) (missing, stale []string) {
 	return missing, stale
 }
 
+// docRowOf is the row that governs a path: its exact row, else the first
+// glob row that matches it, else nil.
+func docRowOf(rows []docRow, f string) *docRow {
+	var glob *docRow
+	for i, r := range rows {
+		if r.glob == nil && r.path == f {
+			return &rows[i]
+		}
+		if glob == nil && r.glob != nil && r.glob.MatchString(f) {
+			glob = &rows[i]
+		}
+	}
+	return glob
+}
+
+// docsBudgetProblems holds each document to its row's budget: a numeric
+// budget is a ceiling in bytes, "-" none. A document only shrinks under
+// its budget; the number is never raised to fit it.
+func docsBudgetProblems(tracked []string, rows []docRow, sizes map[string]int64) []string {
+	var problems []string
+	for _, f := range tracked {
+		if !strings.HasSuffix(f, ".md") || docExempt(f) {
+			continue
+		}
+		row := docRowOf(rows, f)
+		if row == nil || row.budget == "-" {
+			continue
+		}
+		budget, _ := strconv.ParseInt(row.budget, 10, 64)
+		if size := sizes[f]; size > budget {
+			problems = append(problems, fmt.Sprintf("%s: %d bytes, over its budget of %d bytes in testdata/docs.txt: move what a check can state into the check, then shrink the document", f, size, budget))
+		}
+	}
+	sort.Strings(problems)
+	return problems
+}
+
 // gitFiles lists the checkout's tracked files.
 func gitFiles(t TB, repo string) []string {
 	t.Helper()
@@ -213,6 +251,15 @@ func DocsAreListed(t TB) {
 		rows, problems = parseDocLedger(text)
 	}
 	problems = append(problems, docsListedProblems(tracked, rows)...)
+	sizes := map[string]int64{}
+	for _, f := range tracked {
+		if row := docRowOf(rows, f); row != nil && row.budget != "-" && strings.HasSuffix(f, ".md") && !docExempt(f) {
+			if info, err := os.Stat(filepath.Join(repo, f)); err == nil {
+				sizes[f] = info.Size()
+			}
+		}
+	}
+	problems = append(problems, docsBudgetProblems(tracked, rows, sizes)...)
 	for _, p := range problems {
 		t.Error(p)
 	}
