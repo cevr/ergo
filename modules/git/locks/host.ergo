@@ -50,10 +50,7 @@ type HostLockRoot {
 // Probe is HostLockRoot.Probe.
 func Probe(h HostLockOps, seed int) (string, bool) needs go.Foreign {
 	let name = "law-clean-" + strconv.Itoa((seed%97+97)%97) + ".lock"
-	h.CreateExclusive(name) catch {
-	case LockHeld | PathInvalid:
-		return (h.root, false)
-	}
+	h.CreateExclusive(name) catch { case LockHeld | PathInvalid: return (h.root, false) }
 	(h.root, h.LockExists(name))
 }
 
@@ -79,34 +76,20 @@ func Close(h HostLockOps) needs go.Foreign {
 
 func removeLockTree(dir string) needs go.Foreign {
 	let parent = filepath.Dir(dir)
-	let r = os.OpenRoot(parent) catch {
-	case go.Error:
-		return
-	}
-	r.RemoveAll(filepath.Base(dir)) catch {
-	case go.Error:
-	}
-	r.Close() catch {
-	case go.Error:
-	}
+	let r = os.OpenRoot(parent) catch { case go.Error: return }
+	r.RemoveAll(filepath.Base(dir)) catch { case go.Error: }
+	r.Close() catch { case go.Error: }
 }
 
 func exists(path string) bool needs go.Foreign {
 	let parent = filepath.Dir(path)
-	let r = os.OpenRoot(parent) catch {
-	case go.Error:
-		return false
-	}
+	let r = os.OpenRoot(parent) catch { case go.Error: return false }
 	let _ = r.Lstat(filepath.Base(path)) catch {
 	case go.Error as e:
-		r.Close() catch {
-		case go.Error:
-		}
+		r.Close() catch { case go.Error: }
 		return !os.IsNotExist(e)
 	}
-	r.Close() catch {
-	case go.Error:
-	}
+	r.Close() catch { case go.Error: }
 	true
 }
 
