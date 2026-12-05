@@ -39,6 +39,12 @@
 #      -check passes, the file in the regenerate commit); a comment-only head
 #      leaves the unit's object as it was; LAND_PREBUILT=check fails the same
 #      head and lands nothing
+#  14  unreachable-precheck: a head that adds one Unreachable( call to an
+#      .ergo file under compiler/ is refused by run in its pre-check with the
+#      ratchet's line: no log, heads or state file of the group, the lease
+#      never opened, origin = hub = base unchanged; the pre-check names a held
+#      head and the count in one run; with LAND_UNREACHABLE_MAX one higher
+#      the same head lands
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -54,7 +60,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -439,6 +445,34 @@ case12() {
   report 12 ok "the HOLD line gives the fetch from the branch's lane, which clears it"
 }
 
+case14() {
+  before=$(main_of)
+  b=$(three)
+  m=$(git -C "$T/hub" grep -F -e 'Unreachable(' "$before" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l)
+  h=$(mkhead dry-14 "$before" compiler/dry14/dry14.ergo 'package dry14
+
+func dry14() {
+	Unreachable("dry-14")
+}') || { report 14 fail 'unreachable-precheck: mkhead'; return; }
+  line="REFUSED Unreachable ratchet: $((m + 1)) calls, at most $m: refused in precheck: nothing claimed"
+  out=$(sh "$LAND" run --group d14 --mode ordinary --head "dry-14=$h" 2>&1)
+  [ $? != 0 ] || { report 14 fail "unreachable-precheck: the head landed: $out"; return; }
+  printf '%s\n' "$out" | grep -qxF "$line" || { report 14 fail "unreachable-precheck: no ratchet line: $out"; return; }
+  for f in gd14.log gd14.state gd14.heads gd14.heads.in gd14.verify landing.state; do
+    [ ! -e "$T/logs/$f" ] || { report 14 fail "unreachable-precheck: the refused landing left $f"; return; }
+  done
+  ! lease_open || { report 14 fail 'unreachable-precheck: the lease is open'; return; }
+  [ "$(three)" = "$b" ] || { report 14 fail "unreachable-precheck: the hashes moved: $b -> $(three)"; return; }
+  out=$(sh "$LAND" precheck --head "dry-14=$h" --head "dry-14-none=$h" 2>&1)
+  [ $? != 0 ] || { report 14 fail "unreachable-precheck: the pre-check passed: $out"; return; }
+  printf '%s\n' "$out" | grep -qxF "$line" && printf '%s\n' "$out" | grep -q "^HOLD dry-14-none $h" ||
+    { report 14 fail "unreachable-precheck: the pre-check does not name the held head and the count in one run: $out"; return; }
+  out=$(LAND_UNREACHABLE_MAX=$((m + 1)) sh "$LAND" run --group d14o --mode ordinary --head "dry-14=$h" 2>&1)
+  [ $? = 0 ] || { report 14 fail "unreachable-precheck: the override did not land: $out"; return; }
+  got=$(landed_once "$before") || { report 14 fail "unreachable-precheck: $got"; return; }
+  report 14 ok "unreachable-precheck: $((m + 1)) calls over main's $m refused before a group, log, state or lease, with the held head named in the same run; LAND_UNREACHABLE_MAX=$((m + 1)) landed $(echo "$got" | cut -c1-9)"
+}
+
 # unit_obj prints the prebuilt file's object line of ergo_profile.c at $1.
 unit_obj() { git -C "$T/hub" show "$1:compiler/nativert/prebuilt_linux_amd64.ergo" | grep '^func prebuiltObjErgoProfile()'; }
 
@@ -480,7 +514,7 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
 
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

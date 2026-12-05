@@ -66,12 +66,19 @@ func programTargets(t *testing.T) []string {
 // --json --fresh TARGET` run at the repository root reports them (its
 // own process, as a user runs it), each file relative to the repository
 // root. A run that writes no report is one diagnostic E_LOAD.
+//
+// The job count is fixed at 4. The Go checker's --json fan-out rechecks
+// each package's import closure in each job, so its peak grows with the
+// job count, and the default count follows the host's cores
+// (min(GOMAXPROCS, 8)). Fixing it keeps the 2 GiB budget independent of
+// the host. At b5ff1c511 over compiler/..., 8 jobs peak at 1,947,116 KiB
+// and 4 jobs at 1,198,112 KiB, with byte-equal output.
 func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []checkLine {
 	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(ctx, ergo, "check", "--json", "--fresh", target)
+	cmd := exec.CommandContext(ctx, ergo, "check", "--json", "--fresh", "-j", "4", target)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Dir = repoRoot()
 	var stdout, stderr strings.Builder

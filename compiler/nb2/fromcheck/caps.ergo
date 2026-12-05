@@ -189,7 +189,7 @@ func rowMembers(pb mut Pb, at int, s store.Store, row dense.ID[store.TKey]) []de
 // capParams adds the capabilities of the needs row (of fb's package) as
 // parameters after the function's own, in rowMembers' order.
 func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
@@ -226,7 +226,7 @@ func bundleType(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) i
 // passes: a tuple (ORec) of the caller's capabilities, in the order of
 // the instance's bundleType. -1 for any other member.
 func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store.TKey]) int fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	if inst.Len() == 0 || store.KindOfType(s, t) != store.KParam {
 		return -1
 	}
@@ -268,7 +268,7 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 // capabilities takes their bundle, and the literal's body reads each
 // capability from it (OField) under its own key.
 func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
@@ -317,7 +317,7 @@ func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] 
 // capArgs is the caller's capability of each member of a callee's needs
 // row (of fb's package's pool), in rowMembers' order, the callee's.
 func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[store.TKey]) []int fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	let mut out = []int{}
 	if store.KindOfType(s, row) != store.KRow {
 		return out
@@ -348,7 +348,7 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[sto
 // caller's own (a concrete one is packed by the instance, POLY's). With
 // inst empty, t is in the caller's own frame.
 func instMember(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store.TKey]) capRef fails Refused {
-	let s = typedOf(fb).S
+	let s = (try typedOf(pb, fb)).S
 	let k = store.KindOfType(s, t)
 	if inst.Len() == 0 || k != store.KParam && k != store.KWiredNeeds {
 		return try capOf(pb, fb.pkg, t)
@@ -389,7 +389,7 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	if k < 0 {
 		return refuse("capability: \(c.key) has no operation \(op)")
 	}
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let mut argNodes = []dense.ID[syntax.Node]{}
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
@@ -398,12 +398,12 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 }
 
 // capCallOf is the capability type the checker charged the call n to.
-func capCallOf(fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
-	let ix = dense.SideOf(sidesFb(fb).capAt, pnode(fb, n))
+func capCallOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails Refused {
+	let ix = dense.SideOf((try sidesFb(pb, fb)).capAt, try pnode(pb, fb, n))
 	if ix == 0 {
 		return option.None
 	}
-	option.Some{Value: typedOf(fb).T.Caps[ix-1].T}
+	option.Some{Value: (try typedOf(pb, fb)).T.Caps[ix-1].T}
 }
 
 // withCall is with C { block }: C a context literal (context { K: v,
@@ -411,7 +411,7 @@ func capCallOf(fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.
 // capability of each key K names, bound for the block, whose value is
 // the call's.
 func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, block dense.ID[syntax.Node], want int) int fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	if syntax.Len(ce.Args) != 1 {
 		return refuse("with: \(syntax.Len(ce.Args)) contexts")
 	}
@@ -424,7 +424,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		try provideAll(pb, fb, cl.Body, false)
 	case syntax.Name:
-		let t = optType(pb, fb, arg)
+		let t = try optType(pb, fb, arg)
 		if t >= 0 && pb.tab.Types[t].Kind == mir.KCap {
 			// A capability value (scope.InForce's): it is the capability.
 			let c = try capRefOf(pb, t)
@@ -433,7 +433,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			fb.caps = saved
 			return r
 		}
-		let (file, cd) = try namedContext(fb, text(fb, arg))
+		let (file, cd) = try namedContext(pb, fb, try text(pb, fb, arg))
 		if dense.Unpack(cd.Fails) != option.None {
 			return refuse("with: a named context whose header fails")
 		}
@@ -446,7 +446,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		fb.file = sf
 	case _:
-		return refuse("with: a context of kind \(kindName(fb, arg))")
+		return refuse("with: a context of kind \(try kindName(pb, fb, arg))")
 	}
 	let r = try valueOf(pb, fb, block, want)
 	fb.caps = saved
@@ -455,8 +455,8 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 
 // namedContext is the package's context declaration name: its file and
 // declaration.
-func namedContext(fb mut Fb, name string) (int, syntax.ContextDecl) fails Refused {
-	for f, p in typedOf(fb).K.Parsed {
+func namedContext(pb mut Pb, fb mut Fb, name string) (int, syntax.ContextDecl) fails Refused {
+	for f, p in (try typedOf(pb, fb)).K.Parsed {
 		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.ContextDecl as cd:
@@ -475,12 +475,12 @@ func namedContext(fb mut Fb, name string) (int, syntax.ContextDecl) fails Refuse
 // the checker's Provides (named, a named context's) or from the
 // conversion it recorded at the provider (a literal's).
 func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fails Refused {
-	let tr = parsedOf(fb).Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let entries = match syntax.ViewOf(tr, body) {
 	case syntax.ContextBody as b:
 		b.Entries
 	case _:
-		return refuse("with: a context body of kind \(kindName(fb, body))")
+		return refuse("with: a context body of kind \(try kindName(pb, fb, body))")
 	}
 	let mut add = Map[string, int]{}
 	for i in 0..syntax.Len(entries) {
@@ -488,7 +488,7 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 		case syntax.ContextEntry as x:
 			x
 		case _:
-			return refuse("with: an entry of kind \(kindName(fb, syntax.Item(tr, entries, i)))")
+			return refuse("with: an entry of kind \(try kindName(pb, fb, syntax.Item(tr, entries, i)))")
 		}
 		let v = match dense.Unpack(e.Value) {
 		case option.Some as x:
@@ -497,12 +497,12 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 			return refuse("with: an entry of no value")
 		}
 		let keys = if named {
-			try providesAt(fb, e.Key)
+			try providesAt(pb, fb, e.Key)
 		} else {
 			if syntax.Len(e.Keys) > 0 {
 				return refuse("with: a context literal's entry of several keys")
 			}
-			if !hasConv(fb, v) {
+			if !(try hasConv(pb, fb, v)) {
 				// A capability value itself (with context { Writes:
 				// writes }): no conversion, it is bound as it is.
 				let c = try lowerExpr(pb, fb, v, -1)
@@ -513,7 +513,7 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 				add = add.Put(ct.Key[4:ct.Key.Len()], c)
 				continue
 			}
-			[]dense.ID[store.TKey]{(try convAt(fb, v)).To}
+			[]dense.ID[store.TKey]{(try convAt(pb, fb, v)).To}
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
 		for t in keys {
@@ -528,9 +528,9 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 
 // providesAt is the capabilities the named context's entry whose first
 // key is key provides (the checker's Provides).
-func providesAt(fb mut Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
-	let at = pnode(fb, key)
-	for p in typedOf(fb).T.Provides {
+func providesAt(pb mut Pb, fb mut Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
+	let at = try pnode(pb, fb, key)
+	for p in (try typedOf(pb, fb)).T.Provides {
 		if p.Call == at {
 			return p.Errs
 		}
@@ -540,9 +540,9 @@ func providesAt(fb mut Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fai
 
 // convAt is the operations conversion the checker recorded at the value
 // v (a provider going where a capability is wanted).
-func convAt(fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
-	let at = pnode(fb, v)
-	for c in typedOf(fb).T.Convs {
+func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refused {
+	let at = try pnode(pb, fb, v)
+	for c in (try typedOf(pb, fb)).T.Convs {
 		if c.At == at {
 			if c.Cell {
 				return refuse("with: a provider whose operation takes it by pointer")
@@ -658,7 +658,7 @@ func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 	for o in ops {
 		if o.Name == op {
 			let f = try lowerExpr(pb, fb, x, t)
-			let tr = parsedOf(fb).Tree
+			let tr = (try parsedOf(pb, fb)).Tree
 			let mut argNodes = []dense.ID[syntax.Node]{}
 			for i in 0..syntax.Len(ce.Args) {
 				argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
@@ -911,9 +911,9 @@ func aliasOf(d load.Typed, name string) string {
 
 // hasConv is whether the checker recorded an operations conversion at
 // the value v.
-func hasConv(fb mut Fb, v dense.ID[syntax.Node]) bool {
-	let at = pnode(fb, v)
-	for c in typedOf(fb).T.Convs {
+func hasConv(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) bool fails Refused {
+	let at = try pnode(pb, fb, v)
+	for c in (try typedOf(pb, fb)).T.Convs {
 		if c.At == at {
 			return true
 		}
