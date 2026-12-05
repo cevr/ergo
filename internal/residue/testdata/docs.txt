@@ -5,7 +5,7 @@
 # names a tracked file. Budget "-" is a file not yet rewritten; a row
 # whose job starts "delete:" names the unit that removes the file.
 # DocsAreListed.
-AGENTS.md	-	how an agent works in this repository: rules only
+AGENTS.md	2600	how an agent works in this repository: rules only
 GLOSSARY.md	-	one definition per term of the language and its tools as built
 NORTH_STAR.md	-	the principles, their order, the tiebreaks, what stays rejected
 PRIOR_ART.md	-	index of sources: what Ergo took from each and what it refused
