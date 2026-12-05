@@ -423,7 +423,7 @@ func stdGo2StrconvCases(r *rand.Rand, n int, with func(bodyCase) bodyCase) []bod
 		with(bodyRows("strconv.Itoa", imp, "x int", `bs(strconv.Itoa(x))`,
 			[]int{0, -1, 9, 10, math.MaxInt, math.MinInt}, n, r, func(r *rand.Rand) int { return int(r.Uint64()) >> r.UintN(64) }, strconv.Itoa,
 			func(v int) string { return stdGo2Bytes(strconv.Itoa(v)) })),
-		with(bodyRows("strconv.FormatInt", imp, "x int64, b int", `bs(strconv.FormatInt(x, b))`,
+		with(bodyRows("strconv.FormatInt", imp, "x int64, b strconv.Base", `bs(strconv.FormatInt(x, b))`,
 			[]base{{0, 2}, {-255, 2}, {-255, 16}, {math.MaxInt64, 36}, {math.MinInt64, 36}, {math.MinInt64, 10}, {35, 36}}, n, r,
 			func(r *rand.Rand) base { return base{int64(r.Uint64()) >> r.UintN(64), 2 + r.IntN(35)} },
 			func(v base) string { return strconv.FormatInt(v.v, 10) + ", " + strconv.Itoa(v.b) },
