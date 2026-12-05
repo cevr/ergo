@@ -1,0 +1,14 @@
+// Package prog is the root of the lease_sync oracle: leases cross the
+// package line with typed refusals, then the lease machine folds over its
+// events.
+
+import core
+import prog/pool
+
+func Main(argc int) int {
+	let name = pool.ParseName("alpha") catch { case core.Unsatisfied: return 0 - 1 }
+	let one = pool.Take(pool.Empty(2), name, "alice") catch { case pool.Refusal: return 0 - 4 }
+	let two = pool.Take(one, name, "bob") catch { case pool.Refusal: one }
+	let events = []pool.Event{pool.Acquire{At: argc, For: 3}, pool.Tick{argc + 2}, pool.Tick{argc + 5}}
+	pool.Rank(pool.Advance(pool.Free, events)) + two.Held.Len()
+}

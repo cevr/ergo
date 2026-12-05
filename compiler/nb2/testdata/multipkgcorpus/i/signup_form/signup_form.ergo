@@ -1,0 +1,12 @@
+// Package prog is the root of the signup_form oracle: refined fields
+// cross the package line and the submit folds over its signals.
+
+import prog/form
+
+func Main(argc int) int {
+	let blank = form.Blank("Al", "al@example.com") catch { case form.TooShort | form.Malformed: return 0 - 1 }
+	let edited = form.Edit(blank, argc, "Al") catch { case form.TooShort | form.Malformed: blank }
+	let signals = []form.Signal{form.Submitted, form.Checked{false}, form.Joined}
+	let end = form.Advance(edited, signals)
+	form.Rank(end.Stage) + string(end.Name).Len()
+}

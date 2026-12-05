@@ -1,0 +1,92 @@
+// Package form is the signup-form example's pure core across a package
+// line: refined name and email fields, a typed reason a field is invalid,
+// and the form's submit as a fold and as a machine.
+
+import core
+import machines
+
+// Name is a valid name: at least two bytes.
+type Name string where it.Len() >= 2
+
+// Email is an address: at least five bytes.
+type Email string where it.Len() >= 5
+
+// Why is why a field is invalid.
+type Why = TooShort{} | Malformed{}
+
+// Stage is the submit: being edited, under way, sent, or refused.
+type Stage = Editing{} | Sending{} | Sent{} | Refused{}
+
+// Form is the fields and the submit's stage.
+type Form { Name Name, Email Email, Stage Stage }
+
+// Blank is the form of a name and an email.
+func Blank(name string, email string) Form fails Why {
+	let n = ParseName(name) catch { case core.Unsatisfied: return TooShort }
+	let e = ParseEmail(email) catch { case core.Unsatisfied: return Malformed }
+	Form{Name: n, Email: e, Stage: Editing}
+}
+
+// Edit is f after an edit of kind k with text: an even kind edits the
+// name and an odd kind the email.
+func Edit(f Form, k int, text string) Form fails Why {
+	match ((k % 2) + 2) % 2 {
+	case 0:
+		let name = ParseName(text) catch { case core.Unsatisfied: return TooShort }
+		Form{..f, Name: name}
+	case _:
+		let email = ParseEmail(text) catch { case core.Unsatisfied: return Malformed }
+		Form{..f, Email: email}
+	}
+}
+
+// Signal is what the form takes: a submit, the subscribers' answer to the
+// email check, and the answer to the submit.
+type Signal = Submitted{} | Checked{Taken bool} | Joined{}
+
+// Step is the submit: a submit of an editing form starts it, a check that
+// finds the address taken refuses it, and an answer joins it.
+func Step(f Form, sig Signal) Decision[Form, core.Never] {
+	match (f.Stage, sig) {
+	case (Editing, Submitted) | (Refused, Submitted):
+		Enter{Form{..f, Stage: Sending}}
+	case (Sending, Checked as c):
+		if c.Taken {
+			return Enter{Form{..f, Stage: Refused}}
+		}
+		Stay{f}
+	case (Sending, Joined):
+		Enter{Form{..f, Stage: Sent}}
+	case (_, _):
+		Ignore
+	}
+}
+
+// Advance is the form folded over signals from f.
+func Advance(f Form, signals []Signal) Form {
+	let mut at = f
+	for sig in signals {
+		at = machines.Next(at, Step(at, sig))
+	}
+	at
+}
+
+// Rank is how far along s is.
+func Rank(s Stage) int {
+	match s {
+	case Editing:
+		0
+	case Sending:
+		1
+	case Sent:
+		2
+	case Refused:
+		3
+	}
+}
+
+// Submit is the form's submit as a machine.
+type Submit machine[Form, Signal] {
+	initial: Form{Name: Name("Al"), Email: Email("al@example.com"), Stage: Editing},
+	step:    Step,
+}

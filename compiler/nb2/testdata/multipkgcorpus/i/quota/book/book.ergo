@@ -1,0 +1,88 @@
+// Package book is the quota example's pure core across a package line: a
+// non-negative amount and a positive capacity, a post that fails Exceeded
+// past the cap, and the store's workflow as a fold and as a machine.
+
+import core
+import machines
+
+// Amount is a non-negative quota amount.
+type Amount int where it >= 0
+
+// Cap is a store's capacity: positive.
+type Cap int where it > 0
+
+// Exceeded is why a post is refused: it would pass the cap.
+type Exceeded { Cap Cap }
+
+// Stage is a volume's workflow: open, posted to, or closed.
+type Stage = Open{} | Posting{Used int} | Closed{}
+
+// Used is the amount s holds.
+func Used(s Stage) int {
+	match s {
+	case Posting as p:
+		p.Used
+	case Open | Closed:
+		0
+	}
+}
+
+// Post adds size to s's use, or fails Exceeded when it would pass cap.
+func Post(s Stage, size Amount, cap Cap) Stage fails Exceeded {
+	let used = Used(s)
+	if used+int(size) > int(cap) {
+		return Exceeded{cap}
+	}
+	Posting{used + int(size)}
+}
+
+// Event is what a bookkeeper does to a volume.
+type Event = Add{Size int} | Close{}
+
+// Step is the workflow: a post adds to the use while it is under the cap
+// of ten, and a close closes an open or posted volume.
+func Step(s Stage, e Event) Decision[Stage, core.Never] {
+	match (s, e) {
+	case (Open, Add as a):
+		if a.Size > 10 {
+			return Stay{Open}
+		}
+		Enter{Posting{a.Size}}
+	case (Posting as st, Add as a):
+		if st.Used+a.Size > 10 {
+			return Stay{st}
+		}
+		Stay{Posting{st.Used + a.Size}}
+	case (Open, Close) | (Posting, Close):
+		Enter{Closed}
+	case (_, _):
+		Ignore
+	}
+}
+
+// Advance is the workflow folded over events from s.
+func Advance(s Stage, events []Event) Stage {
+	let mut at = s
+	for e in events {
+		at = machines.Next(at, Step(at, e))
+	}
+	at
+}
+
+// Rank is how far along s is.
+func Rank(s Stage) int {
+	match s {
+	case Open:
+		0
+	case Posting:
+		1
+	case Closed:
+		2
+	}
+}
+
+// Store is the volume's workflow as a machine.
+type Store machine[Stage, Event] {
+	initial: Open,
+	step:    Step,
+}

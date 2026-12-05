@@ -1,0 +1,115 @@
+// Package permit is the permit-wizard example's pure core across a
+// package line: a refined permit code, the permit's stages and signals,
+// and the wizard as a fold and as a machine declaration.
+
+import core
+import machines
+import option
+
+// Code is a permit code: six bytes.
+type Code string where it.Len() == 6
+
+// BadCode is a text that is not a permit code.
+type BadCode {}
+
+// Check is the code text typed, or fails BadCode when it is not one.
+func Check(text string) Code fails BadCode {
+	ParseCode(text) catch { case core.Unsatisfied: return BadCode }
+}
+
+// Allowance is a fee allowance a code grants.
+type Allowance = Ranger{} | Winter{}
+
+// AllowanceOf is the allowance the code grants, if any.
+func AllowanceOf(code Code) option.Option[Allowance] {
+	if string(code) == "RANGER" {
+		return option.Some{Ranger}
+	}
+	if string(code) == "WINTER" {
+		return option.Some{Winter}
+	}
+	option.None
+}
+
+// Trip is the answers the permit carries between stages.
+type Trip { Overnight bool, Leader bool, Agreed bool }
+
+// Stage is where the permit is.
+type Stage = Plan{} | Supplies{} | Permit{} | Review{} | Filing{} | Confirmed{} | Cancelled{}
+
+// Signal is what the user does, and Filed, which the filing office gives.
+type Signal = Continue{} | Cancel{} | File{} | Filed{} | Chose{Overnight bool} | Led{On bool} | Agreed{On bool}
+
+// Walk is the permit at a stage with its trip's answers.
+type Walk { Stage Stage, Trip Trip }
+
+// Step is the wizard: Continue packs supplies for an overnight trip and
+// skips them for a day trip, File needs a leader and the rules agreed,
+// and Filed confirms a filing.
+func Step(w Walk, sig Signal) Decision[Walk, core.Never] {
+	match (w.Stage, sig) {
+	case (Plan, Chose as c):
+		Stay{Walk{Stage: Plan, Trip: Trip{..w.Trip, Overnight: c.Overnight}}}
+	case (Plan, Continue):
+		if w.Trip.Overnight {
+			return Enter{Walk{Stage: Supplies, Trip: w.Trip}}
+		}
+		Enter{Walk{Stage: Permit, Trip: w.Trip}}
+	case (Supplies, Continue):
+		Enter{Walk{Stage: Permit, Trip: w.Trip}}
+	case (Permit, Led as l):
+		Stay{Walk{Stage: Permit, Trip: Trip{..w.Trip, Leader: l.On}}}
+	case (Permit, Continue):
+		Enter{Walk{Stage: Review, Trip: w.Trip}}
+	case (Review, Agreed as a):
+		Stay{Walk{Stage: Review, Trip: Trip{..w.Trip, Agreed: a.On}}}
+	case (Review, File):
+		if !(w.Trip.Leader && w.Trip.Agreed) {
+			return Ignore
+		}
+		Enter{Walk{Stage: Filing, Trip: w.Trip}}
+	case (Filing, Filed):
+		Enter{Walk{Stage: Confirmed, Trip: w.Trip}}
+	case (Plan, Cancel) | (Supplies, Cancel) | (Permit, Cancel) | (Review, Cancel) | (Filing, Cancel):
+		Enter{Walk{Stage: Cancelled, Trip: w.Trip}}
+	case (Confirmed, Continue):
+		Enter{Walk{Stage: Plan, Trip: w.Trip}}
+	case (_, _):
+		Ignore
+	}
+}
+
+// Advance is the permit folded over signals from w.
+func Advance(w Walk, signals []Signal) Walk {
+	let mut at = w
+	for sig in signals {
+		at = machines.Next(at, Step(at, sig))
+	}
+	at
+}
+
+// Rank is how far along s is.
+func Rank(s Stage) int {
+	match s {
+	case Plan:
+		0
+	case Supplies:
+		1
+	case Permit:
+		2
+	case Review:
+		3
+	case Filing:
+		4
+	case Confirmed:
+		5
+	case Cancelled:
+		6
+	}
+}
+
+// Wizard is the permit as a machine.
+type Wizard machine[Walk, Signal] {
+	initial: Walk{Stage: Plan, Trip: Trip{Overnight: true, Leader: false, Agreed: false}},
+	step:    Step,
+}

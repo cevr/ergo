@@ -1,0 +1,124 @@
+// Package pool is the lease-sync example's pure core across a package
+// line: named leases are taken and given with typed refusals, and a lease
+// runs as a fold over acquire, tick and release.
+
+import core
+import machines
+import option
+
+// Name is a lease name: at least one byte.
+type Name string where it.Len() > 0
+
+// Hold is one lease held: its name and who holds it.
+type Hold { Name Name, By string }
+
+// Pool is the leases held and the capacity.
+type Pool { Cap int, Held []Hold }
+
+// Reason is why a command is refused.
+type Reason = Exhausted{Cap int} | InUse{Name Name, By string} | NotHeld{Name Name}
+
+// Refusal is the pool's one failure.
+type Refusal { Reason Reason }
+
+// Empty is a pool of capacity n holding nothing.
+func Empty(n int) Pool { Pool{Cap: n, Held: []Hold{}} }
+
+// Holder is who holds name, if anyone.
+func Holder(p Pool, name Name) option.Option[string] {
+	for h in p.Held {
+		if h.Name == name {
+			return option.Some{h.By}
+		}
+	}
+	option.None
+}
+
+// Take gives name to by, or fails with the reason the pool refuses it.
+func Take(p Pool, name Name, by string) Pool fails Refusal {
+	match Holder(p, name) {
+	case option.Some as h:
+		return Refusal{InUse{Name: name, By: h.Value}}
+	case option.None:
+	}
+	if p.Held.Len() >= p.Cap {
+		return Refusal{Exhausted{p.Cap}}
+	}
+	Pool{..p, Held: p.Held.Append(Hold{Name: name, By: by})}
+}
+
+// Give returns name, or fails when nobody holds it.
+func Give(p Pool, name Name) Pool fails Refusal {
+	match Holder(p, name) {
+	case option.Some as h:
+		let _ = h
+		Pool{..p, Held: without(p.Held, name)}
+	case option.None:
+		return Refusal{NotHeld{name}}
+	}
+}
+
+// without is held without the hold of name.
+func without(held []Hold, name Name) []Hold {
+	let mut kept = []Hold{}
+	for h in held {
+		if h.Name != name {
+			kept = kept.Append(h)
+		}
+	}
+	kept
+}
+
+// Stage is a lease's state: free, leased until an instant, or expired.
+type Stage = Free{} | Leased{Until int} | Expired{}
+
+// Event is what happens to a lease.
+type Event = Acquire{At int, For int} | Release{At int} | Tick{At int}
+
+// Step is the lease: an acquire takes a free or expired lease, a tick at
+// or past Until expires a leased one, and a release frees any lease.
+func Step(s Stage, e Event) Decision[Stage, core.Never] {
+	match (s, e) {
+	case (Free, Acquire as a):
+		Enter{Leased{a.At + a.For}}
+	case (Expired, Acquire as a):
+		Enter{Leased{a.At + a.For}}
+	case (Leased as l, Tick as t):
+		if t.At >= l.Until {
+			return Enter{Expired}
+		}
+		Stay{l}
+	case (Leased as l, Release):
+		let _ = l
+		Enter{Free}
+	case (_, _):
+		Ignore
+	}
+}
+
+// Advance is the lease folded over events from s.
+func Advance(s Stage, events []Event) Stage {
+	let mut at = s
+	for e in events {
+		at = machines.Next(at, Step(at, e))
+	}
+	at
+}
+
+// Rank is how far along s is.
+func Rank(s Stage) int {
+	match s {
+	case Free:
+		0
+	case Leased:
+		1
+	case Expired:
+		2
+	}
+}
+
+// Lease is the lease as a machine.
+type Lease machine[Stage, Event] {
+	initial: Free,
+	step:    Step,
+}

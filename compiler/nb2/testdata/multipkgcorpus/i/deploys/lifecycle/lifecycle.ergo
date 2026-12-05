@@ -1,0 +1,93 @@
+// Package lifecycle is the deploys example's pure core across a package
+// line: a draft is validated, then the deploy's lifecycle runs as a fold
+// over its events and as a machine declaration.
+
+import core
+import machines
+
+// Service is a deploy's service name: at least one byte.
+type Service string where it.Len() > 0
+
+// Unit is one image of a deploy and its replica count.
+type Unit { Image string, Replicas int }
+
+// Draft is what a client asks to deploy.
+type Draft { Service Service, Units []Unit }
+
+// Invalid is a draft that breaks a rule; Field names the part.
+type Invalid { Field string }
+
+// Validate fails Invalid at the first rule d breaks.
+func Validate(d Draft) fails Invalid {
+	if d.Units.Len() == 0 {
+		return Invalid{"units"}
+	}
+	for i, u in d.Units {
+		if u.Replicas < 1 {
+			return Invalid{"units[\(i)].replicas"}
+		}
+	}
+}
+
+// Total is the sum of the units' replicas.
+func Total(units []Unit) int {
+	let mut sum = 0
+	for u in units {
+		sum = sum + u.Replicas
+	}
+	sum
+}
+
+// Status is where a deploy is in its lifecycle.
+type Status = Pending{} | Approved{} | Live{} | Cancelled{}
+
+// Event is what an operator does to a deploy.
+type Event = Approve{} | Release{} | Cancel{}
+
+// Step is the lifecycle: a pending deploy is approved or cancelled, an
+// approved one released or cancelled, and a live or cancelled one takes
+// nothing.
+func Step(s Status, e Event) Decision[Status, core.Never] {
+	match (s, e) {
+	case (Pending, Approve):
+		Enter{Approved}
+	case (Approved, Release):
+		Enter{Live}
+	case (Pending, Cancel) | (Approved, Cancel):
+		Enter{Cancelled}
+	case (_, _):
+		Ignore
+	}
+}
+
+// Advance is the lifecycle folded over events from s.
+func Advance(s Status, events []Event) Status {
+	let mut at = s
+	for e in events {
+		at = machines.Next(at, Step(at, e))
+	}
+	at
+}
+
+// CanTake is whether the lifecycle takes e in s.
+func CanTake(s Status, e Event) bool {
+	machines.Can(Step, s, e)
+}
+
+// Rank is how far along s is.
+func Rank(s Status) int {
+	match s {
+	case Pending:
+		0
+	case Approved:
+		1
+	case Live | Cancelled:
+		2
+	}
+}
+
+// Deploy is the lifecycle as a machine.
+type Deploy machine[Status, Event] {
+	initial: Pending,
+	step:    Step,
+}

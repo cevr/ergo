@@ -1,0 +1,11 @@
+// Package prog is the root of the editions oracle: a numbered edition
+// crosses the package line and its workflow folds over it.
+
+import prog/edition
+
+func Main(argc int) int {
+	let e = edition.Make(argc+1, "field notes") catch { case edition.NoTitle | edition.BadNumber: return 0 - 3 }
+	let events = []edition.Event{edition.Submit, edition.Publish}
+	let end = edition.Advance(edition.Draft, events)
+	edition.Rank(end) + int(e.Number) + string(e.Title).Len()
+}

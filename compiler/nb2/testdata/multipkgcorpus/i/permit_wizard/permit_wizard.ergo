@@ -1,0 +1,13 @@
+// Package prog is the root of the permit_wizard oracle: a code crosses
+// the package line, then the wizard folds over the user's signals.
+
+import prog/permit
+
+func Main(argc int) int {
+	let code = permit.Check("RANGER") catch { case permit.BadCode: return 0 - 1 }
+	let overnight = argc%2 == 1
+	let start = permit.Walk{Stage: permit.Plan, Trip: permit.Trip{Overnight: overnight, Leader: false, Agreed: false}}
+	let signals = []permit.Signal{permit.Chose{overnight}, permit.Continue, permit.Continue, permit.Led{true}, permit.Continue, permit.Agreed{true}, permit.File, permit.Filed}
+	let end = permit.Advance(start, signals)
+	permit.Rank(end.Stage) + string(code).Len()
+}

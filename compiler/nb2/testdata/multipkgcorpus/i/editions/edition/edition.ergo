@@ -1,0 +1,73 @@
+// Package edition is the editions example's pure core across a package
+// line: a numbered edition is made from refined values, then its workflow
+// runs as a fold over events and as a machine declaration.
+
+import core
+import machines
+
+// Number is an edition number: positive.
+type Number int where it > 0
+
+// Manuscript is a title: at least one byte.
+type Manuscript string where it.Len() > 0
+
+// Edition is a numbered edition.
+type Edition { Number Number, Title Manuscript }
+
+// Invalid is why an edition cannot be made.
+type Invalid = NoTitle{} | BadNumber{}
+
+// Make is the edition numbered n with title text.
+func Make(n int, text string) Edition fails Invalid {
+	let title = ParseManuscript(text) catch { case core.Unsatisfied: return NoTitle }
+	let number = ParseNumber(n) catch { case core.Unsatisfied: return BadNumber }
+	Edition{Number: number, Title: title}
+}
+
+// Stage is where an edition is in its workflow.
+type Stage = Draft{} | Review{} | Published{} | Withdrawn{}
+
+// Event is what an editor does to an edition.
+type Event = Submit{} | Publish{} | Withdraw{}
+
+// Step is the workflow: only a draft is submitted, only a reviewed
+// edition is published, and a draft or reviewed one is withdrawn.
+func Step(s Stage, e Event) Decision[Stage, core.Never] {
+	match (s, e) {
+	case (Draft, Submit):
+		Enter{Review}
+	case (Review, Publish):
+		Enter{Published}
+	case (Draft, Withdraw) | (Review, Withdraw):
+		Enter{Withdrawn}
+	case (_, _):
+		Ignore
+	}
+}
+
+// Advance is the workflow folded over events from s.
+func Advance(s Stage, events []Event) Stage {
+	let mut at = s
+	for e in events {
+		at = machines.Next(at, Step(at, e))
+	}
+	at
+}
+
+// Rank is how far along s is.
+func Rank(s Stage) int {
+	match s {
+	case Draft:
+		0
+	case Review:
+		1
+	case Published | Withdrawn:
+		2
+	}
+}
+
+// Workflow is the edition workflow as a machine.
+type Workflow machine[Stage, Event] {
+	initial: Draft,
+	step:    Step,
+}

@@ -1,0 +1,15 @@
+// Package prog is the root of the quota oracle: an amount and a capacity
+// cross the package line with a typed refusal, then the store folds over
+// its events.
+
+import core
+import prog/book
+
+func Main(argc int) int {
+	let size = book.ParseAmount(argc) catch { case core.Unsatisfied: return 0 - 1 }
+	let cap = book.ParseCap(10) catch { case core.Unsatisfied: return 0 - 2 }
+	let one = book.Post(book.Open, size, cap) catch { case book.Exceeded as e: return 0 - int(e.Cap) }
+	let two = book.Post(one, size, cap) catch { case book.Exceeded: book.Open }
+	let events = []book.Event{book.Add{int(size)}, book.Close}
+	book.Used(two) + book.Rank(book.Advance(book.Open, events))
+}

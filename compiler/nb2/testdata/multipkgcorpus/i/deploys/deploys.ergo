@@ -1,0 +1,15 @@
+// Package prog is the root of the deploys oracle: a draft crosses the
+// package line and is validated there, then the lifecycle folds over it.
+
+import core
+import prog/lifecycle
+
+func Main(argc int) int {
+	let service = lifecycle.ParseService("shop") catch { case core.Unsatisfied: return 0 - 2 }
+	let units = []lifecycle.Unit{lifecycle.Unit{Image: "web", Replicas: argc}, lifecycle.Unit{Image: "api", Replicas: argc + 1}}
+	let draft = lifecycle.Draft{Service: service, Units: units}
+	lifecycle.Validate(draft) catch { case lifecycle.Invalid as e: return 0 - e.Field.Len() }
+	let events = []lifecycle.Event{lifecycle.Approve, lifecycle.Release}
+	let end = lifecycle.Advance(lifecycle.Pending, events)
+	lifecycle.Rank(end) + lifecycle.Total(units)
+}
