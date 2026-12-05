@@ -363,8 +363,12 @@ type rcHeap {
 	exits      []rv,
 	exitTys    []int,
 	exitFrames []int,
-	// touched for SPIKE: the calls nested now (DepthBound).
-	depth int,
+	// touched for U-SCHED-INTERP-FIBERS: the value slots of the live
+	// frames, their bound (StackSlotBound) and the calls nested inline now
+	// (HostDepth; rcfiber.ergo).
+	stackSlots int,
+	slotBound  int,
+	hostDepth  int,
 	// copied is RCStats.Copied.
 	copied int,
 }
@@ -402,7 +406,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, depth: 0, copied: 0}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, copied: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1446,51 +1450,80 @@ func narrowRC(t mir.Table, ty int, v rv) rv {
 	v
 }
 
-func callRC(h mut rcHeap, fi int, args []rv) rcResult {
-	// touched for MIR (POLY, captured frame slots): the frame owns its
-	// pinned slots and drops what they hold at its exit.
-	if h.depth >= DepthBound {
-		return rcDefect(depthRefused()) // touched for SPIKE: a run past the bound ends; its leak check is a defect's (none)
-	}
-	h.depth = h.depth + 1 // touched for SPIKE
-	let mark = h.slots.Len()
-	let em = h.exitFrames.Len()
-	let mut r = callRCFrame(h, fi, args)
-	h.depth = h.depth - 1 // touched for SPIKE
-	if r.kind == RDefect {
-		r = unwindExitsRC(h, em, r) // touched for MIR (CALL): exit actions run before the slots end
-	}
-	for i in mark..h.slots.Len() {
-		dropVal(h, h.slotTys[i], h.slots[i], "\(h.p.Funcs[fi].Name):slot")
-	}
-	h.slots = h.slots[0:mark]
-	h.slotTys = h.slotTys[0:mark]
-	h.slotGens = h.slotGens[0:mark]
-	r
-}
-
-func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
+// callRCFrame runs a frame of rcFiber fb (function fi, its locals, which
+// of them are counted and their counts, its pinned slots, pc, mark, em and
+// its then, wait, as rcFrame holds them), given the result of the call it
+// waits on (rNone when it starts): its end, or rPushed when control left
+// for the trampoline, as callFrame does for the plain interpreter.
+func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, cnt []bool, refs []int, pinned Map[int, int], at0 int, mark int, em int, wait rcThen, given rcResult) rcResult {
 	let f = h.p.Funcs[fi]
-	let mut pins = Map[int, int]{}
 	let nl = f.Locals.Len()
-	let mut counted = []bool{}
-	let mut ls = []rv{}
-	let mut lrefs = []int{}
-	for i in 0..nl {
-		let ty = f.Locals[i]
-		let c = ty >= 0 && ty < h.p.Types.Types.Len() && h.p.Types.Types[ty].Desc.Drop
-		counted = counted.Append(c)
-		if i < args.Len() {
-			ls = ls.Append(args[i])
-			lrefs = lrefs.Append(if c { 1 } else { 0 })
-		} else {
-			ls = ls.Append(zeroRV(h.p.Types, ty))
-			lrefs = lrefs.Append(0)
+	let counted = cnt
+	let mut kk = wait.k
+	let mut kfn = wait.fn
+	let mut got = given
+	let mut pc = at0
+	let mut pins = pinned
+	let mut lrefs = refs
+	let mut ls = locals
+	if kk != kFresh && kk != kIns {
+		let x = extStepRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
+		if x.kind != RValue {
+			return x
 		}
+		got = x
+		kk = kExt
 	}
-
-	let mut pc = 0
-	for pc < f.Code.Len() {
+	for pc < f.Code.Len() || kk != kFresh {
+		if kk != kFresh {
+			// the result of the call or extern before pc.
+			let at = pc - 1
+			let ins = f.Code[at]
+			let ctx = "\(f.Name)@\(at)"
+			let k0 = kk
+			kk = kFresh
+			let r = got
+			if k0 == kIns && ins.Op == mir.OCallValue && r.kind != RValue || k0 == kIns && r.kind == RDefect {
+				return r
+			}
+			if k0 == kIns && ins.Op == mir.OCall {
+				writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), &ls, counted, &lrefs, r.muts)
+			}
+			if r.kind == RFail {
+				if ins.B < 0 {
+					return rcDefect("nb2 interp: unhandled failure")
+				}
+				if counted[ins.C] && lrefs[ins.C] > 0 {
+					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
+				}
+				let tag = if ins.Op == mir.OCall { r.fail } else {
+					failTag(h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
+				}
+				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
+				if counted[ins.C] {
+					lrefs[ins.C] = 1
+				}
+				if f.SSA {
+					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
+				}
+				pc = h.labels[fi][ins.B]
+				continue
+			}
+			if ins.D >= 0 {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = r.v
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+			}
+			if k0 == kIns && ins.Op != mir.OCallValue && f.SSA && ins.B >= 0 {
+				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
+				pc = h.labels[fi][ins.K]
+			}
+			continue
+		}
 		h.steps = h.steps - 1
 		if h.steps < 0 {
 			return rcDefect("nb2 interp: step budget spent")
@@ -1741,41 +1774,17 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				vs = vs.Append(ls[x])
 			}
-			let r = callRC(h, ins.A, vs)
-			if r.kind == RDefect {
+			if h.hostDepth >= HostDepth {
+				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: ins.A}}, ins.A, vs)
+			}
+			let r = invokeRC(h, fb, ins.A, vs)
+			if r.kind == rPushed {
+				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: ins.A}})
 				return r
 			}
-			writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), &ls, counted, &lrefs, r.muts)
-			if r.kind == RFail {
-				if ins.B < 0 {
-					return rcDefect("nb2 interp: unhandled failure")
-				}
-				if counted[ins.C] && lrefs[ins.C] > 0 {
-					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
-				}
-				ls[ins.C] = rv{..rvZero(), n: r.fail, xs: []rv{r.v}}
-				if counted[ins.C] {
-					lrefs[ins.C] = 1
-				}
-				if f.SSA {
-					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
-				}
-				pc = h.labels[fi][ins.B]
-				continue
-			}
-			if ins.D >= 0 {
-				if counted[ins.D] && lrefs[ins.D] > 0 {
-					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
-				}
-				ls[ins.D] = r.v
-				if counted[ins.D] {
-					lrefs[ins.D] = 1
-				}
-			}
-			if f.SSA && ins.B >= 0 {
-				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
-				pc = h.labels[fi][ins.K]
-			}
+			got = r
+			kk = kIns
+			kfn = ins.A
 			continue
 		}
 		if op == mir.OTypeDesc {
@@ -1793,9 +1802,18 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				tys = tys.Append(f.Locals[x])
 			}
 			let resTy = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
-			let r = externalRC(h, ins.S, vs, tys, resTy) catch {
-			case Defect as d:
-				return rcDefect(d.Msg)
+			let kx = extKind(ins.S)
+			let r = if kx != kIns && kx != kYield {
+				let x = extStepRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kx), args: vs, ty: resTy, name: ins.S}}, rcKindOnly(rNone))
+				if x.kind != RValue {
+					return x
+				}
+				x.v
+			} else {
+				externalRC(h, ins.S, vs, tys, resTy) catch {
+				case Defect as d:
+					return rcDefect(d.Msg)
+				}
 			}
 			if ins.D >= 0 {
 				if counted[ins.D] && lrefs[ins.D] > 0 {
@@ -2281,19 +2299,17 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				vs = vs.Append(ls[x])
 			}
-			let r = callRC(h, target, vs)
-			if r.kind != RValue {
+			if h.hostDepth >= HostDepth {
+				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: target}}, target, vs)
+			}
+			let r = invokeRC(h, fb, target, vs)
+			if r.kind == rPushed {
+				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: target}})
 				return r
 			}
-			if ins.D >= 0 {
-				if counted[ins.D] && lrefs[ins.D] > 0 {
-					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
-				}
-				ls[ins.D] = r.v
-				if counted[ins.D] {
-					lrefs[ins.D] = 1
-				}
-			}
+			got = r
+			kk = kIns
+			kfn = target
 			continue
 		}
 
@@ -2365,11 +2381,11 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			}
 			let mt = h.p.Types.Types[f.Locals[ins.A]]
 			let m = ls[ins.A]
-			let mut got = zeroRV(h.p.Types, f.Locals[ins.D])
+			let mut found = zeroRV(h.p.Types, f.Locals[ins.D])
 			if m.cell != 0 && checkCellLive(h, m.cell, ctx) {
 				for e in h.cells[m.cell].entries {
 					if e.live && deepEqRC(h, mt.Elem, e.k, ls[ins.B]) {
-						got = dupVal(h, mt.Value, e.v, ctx)
+						found = dupVal(h, mt.Value, e.v, ctx)
 						break
 					}
 				}
@@ -2377,7 +2393,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = got
+			ls[ins.D] = found
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -2838,44 +2854,17 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				vs = vs.Append(ls[x])
 			}
-			let r = callRC(h, c.n, vs)
-			if r.kind == RDefect {
+			if h.hostDepth >= HostDepth {
+				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: c.n}}, c.n, vs)
+			}
+			let r = invokeRC(h, fb, c.n, vs)
+			if r.kind == rPushed {
+				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: c.n}})
 				return r
 			}
-			if r.kind == RFail {
-				if ins.B < 0 {
-					return rcDefect("nb2 interp: unhandled failure")
-				}
-				if counted[ins.C] && lrefs[ins.C] > 0 {
-					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
-				}
-				let tag = failTag(h.p, f, ins, c.n, r.fail) catch {
-				case Defect as d:
-					return rcDefect(d.Msg)
-				}
-				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
-				if counted[ins.C] {
-					lrefs[ins.C] = 1
-				}
-				if f.SSA {
-					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
-				}
-				pc = h.labels[fi][ins.B]
-				continue
-			}
-			if ins.D >= 0 {
-				if counted[ins.D] && lrefs[ins.D] > 0 {
-					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
-				}
-				ls[ins.D] = r.v
-				if counted[ins.D] {
-					lrefs[ins.D] = 1
-				}
-			}
-			if f.SSA && ins.B >= 0 {
-				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
-				pc = h.labels[fi][ins.K]
-			}
+			got = r
+			kk = kIns
+			kfn = c.n
 			continue
 		}
 		if op == mir.OIfaceMake {
@@ -2978,44 +2967,17 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				}
 				vs = vs.Append(ls[x])
 			}
-			let r = callRC(h, fnIdx, vs)
-			if r.kind == RDefect {
+			if h.hostDepth >= HostDepth {
+				return pushCallRC(h, fb, rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fnIdx}}, fnIdx, vs)
+			}
+			let r = invokeRC(h, fb, fnIdx, vs)
+			if r.kind == rPushed {
+				fb.st.spill = fb.st.spill.Append(rcFrame{fi: fi, ls: ls, counted: counted, lrefs: lrefs, pins: pins, pc: pc, mark: mark, em: em, k: rcThen{..rcThenOf(kIns), fn: fnIdx}})
 				return r
 			}
-			if r.kind == RFail {
-				if ins.B < 0 {
-					return rcDefect("nb2 interp: unhandled failure")
-				}
-				if counted[ins.C] && lrefs[ins.C] > 0 {
-					rcErr(h, "overwrite live fail local \(ins.C) in \(ctx)")
-				}
-				let tag = failTag(h.p, f, ins, fnIdx, r.fail) catch {
-				case Defect as d:
-					return rcDefect(d.Msg)
-				}
-				ls[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
-				if counted[ins.C] {
-					lrefs[ins.C] = 1
-				}
-				if f.SSA {
-					enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.B], f.EdgeB[at], ctx)
-				}
-				pc = h.labels[fi][ins.B]
-				continue
-			}
-			if ins.D >= 0 {
-				if counted[ins.D] && lrefs[ins.D] > 0 {
-					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
-				}
-				ls[ins.D] = r.v
-				if counted[ins.D] {
-					lrefs[ins.D] = 1
-				}
-			}
-			if f.SSA && ins.B >= 0 {
-				enterRC(h, f, &ls, counted, &lrefs, f.LabelParams[ins.K], f.EdgeA[at], ctx)
-				pc = h.labels[fi][ins.K]
-			}
+			got = r
+			kk = kIns
+			kfn = fnIdx
 			continue
 		}
 		return rcDefect("nb2 interp rc: unknown op \(op)")
@@ -3039,8 +3001,15 @@ func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RC
 // CallCheckedHost is CallChecked with the host files a host entry read
 // (RunHost's Machine.Files).
 func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFile) (Result, string, RCStats) {
+	callCheckedWithin(p, fi, args, steps, files, StackSlotBound)
+}
+
+// callCheckedWithin is CallCheckedHost with the live frames bound to
+// bound value slots.
+func callCheckedWithin(p mir.Program, fi int, args []V, steps int, files []HostFile, bound int) (Result, string, RCStats) {
 	let mut h = newRCHeap(p, steps)
 	h.files = files
+	h.slotBound = bound
 	let f = p.Funcs[fi]
 	for t in p.Globals {
 		h.globals = h.globals.Append(zeroRV(p.Types, t))

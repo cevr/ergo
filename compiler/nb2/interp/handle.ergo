@@ -86,31 +86,6 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 		h.cells[id] = rcCell{..c, elems: []rv{v}}
 		return rvZero()
 	}
-	if name == "ergo_ref_update" || name == "ergo_ref_modify" {
-		let f = args[1]
-		let mut vs = []rv{}
-		if f.cell != 0 && checkCellLive(h, f.cell, name) {
-			let fc = h.cells[f.cell]
-			for i, e in fc.elems {
-				vs = vs.Append(dupVal(h, fc.capTys[i], e, name))
-			}
-		}
-		vs = vs.Append(c.elems[0])
-		let r = callRC(h, f.n, vs)
-		if r.kind == RDefect {
-			h.cells[id] = rcCell{..h.cells[id], kind: rcKindRefPoisoned, elems: []rv{}}
-			return Defect{Msg: r.msg}
-		}
-		if r.kind != RValue {
-			return Defect{Msg: "nb2 interp: a Ref function failed"}
-		}
-		if name == "ergo_ref_update" {
-			h.cells[id] = rcCell{..h.cells[id], elems: []rv{r.v}}
-			return rvZero()
-		}
-		h.cells[id] = rcCell{..h.cells[id], elems: []rv{r.v.xs[1]}}
-		return r.v.xs[0]
-	}
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
 }
 

@@ -147,11 +147,11 @@ func New(p mir.Program, steps int) Machine {
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
-// call nesting the counted interpreter runs; it recurses on the host's
-// stack (the Go route's goroutine, limited to 1,000,000,000 bytes), a call
+// call nesting either interpreter runs on the host's stack (HostDepth):
+// the Go route's goroutine is limited to 1,000,000,000 bytes, a call
 // taking at most 10,232 bytes of it, so 24,000 levels stay within a
-// quarter of the limit. The plain interpreter's calls are heap frames
-// (fiber.ergo), bound by StackSlotBound.
+// quarter of the limit. Deeper calls are heap frames (fiber.ergo,
+// rcfiber.ergo), bound by StackSlotBound.
 let DepthBound = 24000
 
 // depthRefused is the run refused past the call bound: the interpreter
@@ -162,8 +162,8 @@ func depthRefused() string {
 }
 
 // touched for SPIKE: RecursionPastTheBoundIsRefused: down(n) =
-// down(n+1) + 1, which never ends, is refused at the plain interpreter's
-// slot bound (here 4,000 slots) and at the counted one's DepthBound, never
+// down(n+1) + 1, which never ends, is refused at the slot bound (here
+// 4,000 slots) by the plain interpreter and the counted one alike, never
 // ended by the host's stack or memory.
 law RecursionPastTheBoundIsRefused() {
 	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""} }
@@ -182,7 +182,7 @@ law RecursionPastTheBoundIsRefused() {
 	let mut m = New(p, 100000)
 	m.slotBound = 4000
 	let plain = Call(&m, 1, []V{IntV(1)})
-	let (counted, _, _) = CallCheckedHost(p, 1, []V{IntV(1)}, 100000000, []HostFile{})
+	let (counted, _, _) = callCheckedWithin(p, 1, []V{IntV(1)}, 1000000, []HostFile{}, 4000)
 	plain.Kind == RDefect && plain.Msg == depthRefused() && m.stackSlots == 0 && counted.Kind == RDefect && counted.Msg == depthRefused()
 }
 
@@ -218,7 +218,7 @@ func Call(m mut Machine, fi int, args []V) Result { flatResult(call(m, fi, args)
 // slots, pc, mark, em and its then, wait, as frame holds them), given the result of the call it
 // waits on (rNone when it starts or resumes past a yield): its end, or
 // rPushed when control left for the trampoline (its frame and the frames
-// above it are on fb's stack, or in fb.spill for a frame an inline call
+// above it are on fb's stack, or in its spill for a frame an inline call
 // left), or rParked when it yields. A call runs inline, on the host's
 // stack, up to HostDepth levels (invoke); past them it is a heap frame
 // (pushCall).
@@ -350,7 +350,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			}
 			let r = invoke(m, fb, ins.A, vs)
 			if r.Kind == rPushed || r.Kind == rParked {
-				fb.spill = fb.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
+				fb.st.spill = fb.st.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
 				return r
 			}
 			got = r
@@ -365,7 +365,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			}
 			let kx = extKind(ins.S)
 			if kx == kYield && fb.sched {
-				pushFrame(fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
 				return kindOnly(rParked)
 			}
 			let r = if kx == kYield {
@@ -499,7 +499,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			}
 			let r = invoke(m, fb, target, vs)
 			if r.Kind == rPushed || r.Kind == rParked {
-				fb.spill = fb.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
+				fb.st.spill = fb.st.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: -1}})
 				return r
 			}
 			got = r
@@ -540,7 +540,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			}
 			let r = invoke(m, fb, fn, vs)
 			if r.Kind == rPushed || r.Kind == rParked {
-				fb.spill = fb.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: fn}})
+				fb.st.spill = fb.st.spill.Append(frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kIns), fn: fn}})
 				return r
 			}
 			got = r

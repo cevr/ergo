@@ -77,54 +77,11 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		let id = allocCell(h, rcCell{kind: rcKindSet, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: args[0].n, keyTy: 0, valTy: -1, rc: 1, shared: true, freed: false})
 		return rv{..rvZero(), cell: id}
 	}
-	if name == "ergo_task_go" {
-		let r = try runBodyRC(h, args[0], []rv{})
-		let tag = if r.kind == RFail { 1 } else { 0 }
-		let ty = if tag == 0 { args[1].n } else { args[2].n }
-		let id = allocCell(h, rcCell{kind: rcKindTask, str: "", elems: []rv{r.v}, capTys: []int{ty}, entries: []rcMapEntry{}, elemTy: tag, keyTy: args[1].n, valTy: args[2].n, rc: 1, shared: true, freed: false})
-		return rv{..rvZero(), cell: id}
-	}
-	if name == "ergo_tasks_transform" {
-		if args[3].n < 1 {
-			fail Defect{Msg: transformLimit(args[3].n)}
-		}
-		let xs = args[2]
-		let mut out = []rv{}
-		for i in 0..xs.slen {
-			let x = dupVal(h, args[0].n, h.cells[xs.cell].elems[i], name)
-			let r = try runBodyRC(h, args[4], []rv{x})
-			if r.kind == RFail {
-				for o in out {
-					dropVal(h, args[1].n, o, name)
-				}
-				return rv{..rvZero(), xs: []rv{rvInt(r.fail + 1), rvZero(), r.v}}
-			}
-			out = out.Append(r.v)
-		}
-		let zero = zeroRV(h.p.Types, field(2))
-		return rv{..rvZero(), xs: []rv{rvInt(0), allocSlice(h, args[1].n, out, false), zero}}
-	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
 		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
-	if name == "ergo_set_go" {
-		if c.keyTy != 0 {
-			return rvInt(1)
-		}
-		let r = try runBodyRC(h, args[1], []rv{})
-		if r.kind == RFail {
-			let now = h.cells[id]
-			if now.elems.Len() == 0 {
-				h.cells[id] = rcCell{..now, keyTy: 1, elems: []rv{r.v}, capTys: []int{now.elemTy}}
-			} else {
-				dropVal(h, now.elemTy, r.v, name)
-				h.cells[id] = rcCell{..now, keyTy: 1}
-			}
-		}
-		return rvInt(0)
-	}
 	if name == "ergo_set_wait" {
 		return if c.elems.Len() == 0 { pair(0, zeroRV(h.p.Types, field(1))) } else { pair(1, dupVal(h, c.elemTy, c.elems[0], name)) }
 	}
@@ -146,21 +103,4 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		return c.elems[0]
 	}
 	fail Defect{Msg: "nb2 interp: no task operation " + name}
-}
-
-// runBodyRC calls the closure f (borrowed) on args (owned) inline: a
-// defect is raised.
-func runBodyRC(h mut rcHeap, f rv, args []rv) rcResult fails Defect {
-	let mut vs = []rv{}
-	if f.cell != 0 && checkCellLive(h, f.cell, "task:body") {
-		let fc = h.cells[f.cell]
-		for i, e in fc.elems {
-			vs = vs.Append(dupVal(h, fc.capTys[i], e, "task:body"))
-		}
-	}
-	let r = callRC(h, f.n, vs.Concat(args))
-	if r.kind == RDefect {
-		fail Defect{Msg: r.msg}
-	}
-	r
 }

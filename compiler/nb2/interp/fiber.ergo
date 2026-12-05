@@ -46,7 +46,7 @@ let kExt = 9
 // HostDepth is how many calls run inline, nested on the host's stack
 // (invoke), before a call becomes a heap frame: a call in reach of it
 // costs what a host call does; past it the frames move to the heap
-// (fb.spill, settle) and the host's stack never grows past HostDepth
+// (stack.spill, settle) and the host's stack never grows past HostDepth
 // levels, whatever the program's depth. It is DepthBound, the nesting
 // measured to stay within a quarter of the Go route's goroutine stack,
 // so every run the host-stack interpreter ran costs what it did, and a
@@ -69,15 +69,49 @@ let StackSlotBound = 4000000
 // stopped is the end of a fiber stopped while parked.
 let stopped = "nb2 interp: fiber stopped"
 
-// fiber is one line of execution: its frames, innermost last; r its end
+// stack is a fiber's call frames, of either interpreter (frame here,
+// rcFrame in rcfiber.ergo): the live ones are at[0:top], innermost last
+// (the slots above top are reused, never resliced away: reslicing cloned
+// the stack); spill holds the frames inline calls left when control went
+// to the trampoline, innermost first, until settle puts them below what
+// those calls pushed.
+type stack[F] { at []F, top int, spill []F }
+
+// push puts x on s, in a slot a popped frame left when there is one.
+func push[F](s mut stack[F], x F) {
+	if s.top < s.at.Len() {
+		s.at[s.top] = x
+	} else {
+		s.at = s.at.Append(x)
+	}
+	s.top = s.top + 1
+}
+
+// settle puts the frames inline calls left (s.spill, innermost first) at
+// base, below the frames they pushed, outermost first.
+func settle[F](s mut stack[F], base int) {
+	let k = s.spill.Len()
+	if k == 0 {
+		return
+	}
+	let above = s.at[base:s.top]
+	s.top = base
+	for i in 0..k {
+		push(s, s.spill[k-1-i])
+	}
+	for x in above {
+		push(s, x)
+	}
+	s.spill = []F{}
+}
+
+// fiber is one line of execution: its frames (st); r its end
 // once done, else what it is given when it next runs; sched whether the
 // run queue runs it (a yield parks it); stopAt how many of its frames
-// unwind when they next run (stopAll). Its live frames are frames[0:top]
-// (the slots above top are reused, never resliced away); spill holds the frames inline
-// calls left when control went to the trampoline, innermost first. A scheduled fiber holds its own
+// unwind when they next run (stopAll). A scheduled fiber holds its own
 // pinned slots and exit stack (slots, slotGens, exits, exitFrames), the
 // machine's while it runs (swapIn, swapOut).
-type fiber { id int, frames []frame, top int, spill []frame, r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int }
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int }
 
 func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: ""} }
 
@@ -116,8 +150,8 @@ func pushCall(m mut Machine, fb mut fiber, caller frame, fn int, args []V) Resul
 	if pastBound(m, fn) {
 		return defect(depthRefused())
 	}
-	pushFrame(fb, caller)
-	pushFrame(fb, newFrame(m, fn, args))
+	push(&fb.st, caller)
+	push(&fb.st, newFrame(m, fn, args))
 	kindOnly(rPushed)
 }
 
@@ -126,26 +160,15 @@ func pastBound(m mut Machine, fn int) bool {
 	m.stackSlots+m.P.Funcs[fn].Locals.Len() > m.slotBound
 }
 
-// pushFrame puts x on fb's stack, in a slot a popped frame left when
-// there is one.
-func pushFrame(fb mut fiber, x frame) {
-	if fb.top < fb.frames.Len() {
-		fb.frames[fb.top] = x
-	} else {
-		fb.frames = fb.frames.Append(x)
-	}
-	fb.top = fb.top + 1
-}
-
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, frames: []frame{}, top: 0, spill: []frame{}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
 	let c = newFrame(m, fi, args)
-	fiber{..fb, frames: []frame{if sched { frame{..c, mark: 0, em: 0} } else { c }}, top: 1}
+	fiber{..fb, st: stack[frame]{at: []frame{if sched { frame{..c, mark: 0, em: 0} } else { c }}, top: 1, spill: []frame{}}}
 }
 
 // swapIn makes fb's pinned slots and exit stack the machine's, keeping
@@ -181,10 +204,10 @@ func call(m mut Machine, fi int, args []V) Result {
 // it parks (false).
 func runFiber(m mut Machine, fb mut fiber) bool {
 	let mut r = fb.r
-	for fb.top > 0 {
-		let n = fb.top - 1
-		let c = fb.frames[n]
-		fb.top = n
+	for fb.st.top > 0 {
+		let n = fb.st.top - 1
+		let c = fb.st.at[n]
+		fb.st.top = n
 		if c.k.k == kUnwind {
 			r = unwindStep(m, fb, c)
 		} else if n < fb.stopAt {
@@ -196,7 +219,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 			let em = c.em
 			r = callFrame(m, fb, fi, c.ls, c.pins, c.pc, mark, em, c.k, r)
 			if r.Kind == rPushed || r.Kind == rParked {
-				settle(fb, n)
+				settle(&fb.st, n)
 			}
 			if r.Kind == rParked {
 				fb.r = noResult()
@@ -213,24 +236,6 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 	fb.r = r
 	fb.done = true
 	true
-}
-
-// settle puts the frames inline calls left (fb.spill, innermost first)
-// at base, below the frames they pushed, outermost first.
-func settle(fb mut fiber, base int) {
-	let k = fb.spill.Len()
-	if k == 0 {
-		return
-	}
-	let above = fb.frames[base:fb.top]
-	fb.top = base
-	for i in 0..k {
-		pushFrame(fb, fb.spill[k-1-i])
-	}
-	for x in above {
-		pushFrame(fb, x)
-	}
-	fb.spill = []frame{}
 }
 
 // invoke runs a call of fn on args inline: its end, or rPushed or
@@ -412,7 +417,7 @@ func feed(m mut Machine, fb mut fiber, c frame, f V, args []V) Result {
 	}
 	let r = invoke(m, fb, f.N, xsOf(f).Concat(args))
 	if r.Kind == rPushed || r.Kind == rParked {
-		fb.spill = fb.spill.Append(c)
+		fb.st.spill = fb.st.spill.Append(c)
 		return r
 	}
 	m.hostDepth = m.hostDepth + 1
@@ -457,7 +462,7 @@ func runTurns(m mut Machine, n int) {
 // actions, which run to their end, and ending its pinned slots.
 func stopAll(m mut Machine) {
 	for fb0 in m.queue {
-		let mut fb = fiber{..fb0, sched: false, stopAt: fb0.top, r: noResult()}
+		let mut fb = fiber{..fb0, sched: false, stopAt: fb0.st.top, r: noResult()}
 		let _ = runSwapped(m, &fb)
 		m.ended = m.ended.Append(fb)
 	}

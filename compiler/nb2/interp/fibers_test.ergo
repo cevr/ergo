@@ -44,6 +44,47 @@ test DeepRecursionPastHostBound {
 	assert a.Kind == RValue && a.V.N == 450015000
 	assert b.Kind == RValue && b.V.N == 450015000
 	assert m.stackSlots == 0
+	let (ca, _, sa) = CallChecked(fprog([]mir.Func{sum, sumTo}), 0, []V{IntV(30000)}, 10000000)
+	let (cb, _, sb) = CallChecked(fprog([]mir.Func{sum, sumTo}), 1, []V{IntV(30000), IntV(0)}, 10000000)
+	assert ca.Kind == RValue && ca.V.N == 450015000 && sa.Errors.Len() == 0
+	assert cb.Kind == RValue && cb.V.N == 450015000 && sb.Errors.Len() == 0
+}
+
+// CountedUnwindPastHostBound: down(n) opens an exit segment, puts on it
+// an action closure it then drops, and calls down(n-1) until n is 0,
+// which divides by zero: 30,001 frames deep, past the host-stack
+// interpreters' 24,000. The counted interpreter ends with the plain one's
+// defect, every frame's action run as a frame and dropped once it ran, so
+// no cell stays live, and no counting error. Mutants
+// interp-rc-fiber-unwind-skips-drop, interp-rc-fiber-spill-reversed.
+test CountedUnwindPastHostBound {
+	let mut t = mir.NewTable()
+	let fn = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let act = mir.NewFunc("act", 1, []int{mir.TInt}, mir.TUnit, []int{}, []mir.Ins{fins(mir.ORet, -1, -1, -1, -1, 0, []int{})}, 0)
+	let down = mir.NewFunc("down", 1, []int{mir.TInt, fn, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		fext("ergo_exit_enter", -1, []int{}),
+		fins(mir.OClosure, 1, 0, -1, -1, 0, []int{0}),
+		fext("ergo_on_exit", -1, []int{1}),
+		fins(mir.ODrop, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fins(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		fins(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fins(mir.OBin, 4, 0, 2, mir.BDiv, 0, []int{}),
+		fins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OConst, 5, -1, -1, -1, 1, []int{}),
+		fins(mir.OBin, 5, 0, 5, mir.BSub, 0, []int{}),
+		fins(mir.OCall, 4, 1, -1, -1, 0, []int{5}),
+		fext("ergo_exit_leave", -1, []int{}),
+		fins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 2)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{act, down}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 10000000)
+	let plain = Call(&m, 1, []V{IntV(30000)})
+	let (counted, _, stats) = CallChecked(p, 1, []V{IntV(30000)}, 10000000)
+	assert plain.Kind == RDefect && counted.Kind == RDefect && counted.Msg == plain.Msg
+	assert stats.LiveCells == 0 && stats.Errors.Len() == 0
 }
 
 // FiberFIFOAndDropUnwind: two fibers whose task body calls a closure that
