@@ -82,7 +82,7 @@ func isShell(e Event) bool {
 	match e {
 	case ShellCollected:
 		return true
-	case _:
+	case Walked | Waited | TideRose | WalkerDrowned | PeakReached:
 		return false
 	}
 }
