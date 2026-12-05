@@ -1,0 +1,21 @@
+// package prog
+
+// mapput2000: s.m = s.m.Put(i, i) through a mut parameter takes the Map
+// out of its field for the update, so each Put is in place: 2000 puts
+// cost work and blocks linear in 2000 (T-OPUS-NATIVE-APPEND-COST r2).
+type S { m Map[int, int] }
+
+func put(s mut S, i int) { s.m = s.m.Put(i, i) }
+
+func Main(argc int) int {
+	let mut s = S{m: Map[int, int]{}}
+	for i in 0..2000 {
+		put(&s, i)
+	}
+	match s.m.Get(7) {
+	case Some as v:
+		v.Value + argc
+	case None:
+		0
+	}
+}

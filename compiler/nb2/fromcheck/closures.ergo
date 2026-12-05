@@ -296,7 +296,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
-		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, take: noTake}
 		for j, o in outer {
 			let l = newLocal(&cfb, fb.locals[o])
 			cfb.vars = cfb.vars.Put(keys[j], l)

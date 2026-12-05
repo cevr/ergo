@@ -79,6 +79,9 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 // expects (-1: none), read only where the checker leaves a literal to it.
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = parsedOf(fb).Tree
+	if fb.take.node == dense.Index(n) {
+		return readTaken(pb, fb)
+	}
 	match syntax.ViewOf(tr, n) {
 	case syntax.ParenExpr as pe:
 		try lowerExpr(pb, fb, pe.X, want)

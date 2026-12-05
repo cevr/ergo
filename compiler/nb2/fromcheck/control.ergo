@@ -690,7 +690,11 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let base = try placeRead(pb, fb, se.X)
 		let fi = try fieldIndex(pb, fb, fb.locals[base], text(fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
+		if op == 0 {
+			fb.take = take{node: selfUpdate(fb, a.Lhs, a.Rhs), base: base, field: fi, cur: -1}
+		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
+		takeOut(fb, mark, v)
 		if op != 0 {
 			let cur = newLocal(fb, ft)
 			emit(fb, ins(mir.OField, cur, base, fi, -1))
@@ -890,6 +894,142 @@ func releaseFields(fb mut Fb, mark int, keep []int) {
 			emit(fb, ins(mir.ORefStore, -1, b.into, z, -1))
 		}
 	}
+}
+
+// take is a self-update's receiver (selfUpdate): node, the syntax node
+// of the receiver, until lowerExpr reads it; base and field, the record
+// local and the field the assignment writes; cur, the receiver's value
+// once read (readTaken).
+type take { node int, base int, field int, cur int }
+
+let noTake = take{node: -1, base: -1, field: -1, cur: -1}
+
+// selfUpdate is the receiver of rhs, as a node index, when the assignment
+// lhs = rhs is a self-update p = p.M(args), p a chain of fields from a
+// local or a parameter of this frame, else -1. Its receiver may be taken
+// out of p for the update (takeOut) whatever the arguments do: the take-out
+// comes after every operand is evaluated, right before the update, so each
+// operand reads and writes p as it was, and the receiver is the value read
+// before them (left to right; a write an operand makes to p leaves the
+// receiver's value as it was, by its count, as it does today).
+func selfUpdate(fb mut Fb, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node]) int {
+	let tr = parsedOf(fb).Tree
+	let ce = match syntax.ViewOf(tr, rhs) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return -1
+	}
+	let recv = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as se:
+		se.X
+	case _:
+		return -1
+	}
+	if placeRoot(fb, lhs) < 0 || !samePlace(fb, recv, lhs) {
+		return -1
+	}
+	dense.Index(recv)
+}
+
+// bindingOf is the binding the name n resolves to, as fb.vars keys it,
+// or -1.
+func bindingOf(fb mut Fb, n dense.ID[syntax.Node]) int {
+	match bind.ResolutionOf(typedOf(fb).K.U, typedOf(fb).K.Ps, pnode(fb, n)) {
+	case bind.Declared as dc:
+		dense.Index(dc.At)
+	case _:
+		-1
+	}
+}
+
+// placeRoot is the binding of the local or parameter a chain of fields
+// n starts from, or -1 for any other place.
+func placeRoot(fb mut Fb, n dense.ID[syntax.Node]) int {
+	let tr = parsedOf(fb).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.Name:
+		let k = bindingOf(fb, n)
+		match fb.vars.Get(k) {
+		case option.Some:
+			k
+		case option.None:
+			-1
+		}
+	case syntax.SelectorExpr as se:
+		placeRoot(fb, se.X)
+	case _:
+		-1
+	}
+}
+
+// samePlace is whether the chains of fields x and y name the same place.
+func samePlace(fb mut Fb, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	let tr = parsedOf(fb).Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.Name:
+		match syntax.ViewOf(tr, y) {
+		case syntax.Name:
+			let k = bindingOf(fb, x)
+			k >= 0 && k == bindingOf(fb, y)
+		case _:
+			false
+		}
+	case syntax.SelectorExpr as a:
+		match syntax.ViewOf(tr, y) {
+		case syntax.SelectorExpr as b:
+			text(fb, a.Sel) == text(fb, b.Sel) && samePlace(fb, a.X, b.X)
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// readTaken reads a self-update's receiver out of the place the
+// assignment writes (fb.take), the base local placeRead left.
+func readTaken(pb mut Pb, fb mut Fb) int {
+	let t = newLocal(fb, pb.tab.Types[fb.locals[fb.take.base]].Fields[fb.take.field].T)
+	emit(fb, ins(mir.OField, t, fb.take.base, fb.take.field, -1))
+	fb.take = take{..fb.take, node: -1, cur: t}
+	t
+}
+
+// takeOut empties the place a self-update writes (fb.take) right before
+// its update, once every operand is evaluated: when the update v is the
+// last op emitted and updates the receiver's value in place when it is
+// unique (an Append, a Put, a Delete, a byte append, a Grow), the field
+// and the chain it is read out of are emptied (releaseFields), so the
+// receiver holds its value's only count and the update writes it in place
+// where a shared value is copied whole. A failure or a defect of an
+// operand comes before it, so the place keeps its value.
+func takeOut(fb mut Fb, mark int, v int) {
+	let t = fb.take
+	fb.take = noTake
+	if t.cur < 0 || fb.code.Len() == 0 || fb.backs.Len() != mark && !releasable(fb, mark) {
+		return
+	}
+	let last = fb.code[fb.code.Len()-1]
+	if last.D != v || !updatesInPlace(last, t.cur) {
+		return
+	}
+	fb.code = fb.code[0 : fb.code.Len()-1]
+	releaseFields(fb, mark, []int{})
+	let z = newLocal(fb, fb.locals[t.cur])
+	emit(fb, ins(mir.OZero, z, -1, -1, -1))
+	emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
+	emit(fb, last)
+}
+
+// updatesInPlace is whether i is an update of the value in local r that
+// the runtime does in place when r's value is unique.
+func updatesInPlace(i mir.Ins, r int) bool {
+	let op = i.Op
+	if op == mir.OAppend || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow || op == mir.OMapPut || op == mir.OMapDelete {
+		return i.A == r
+	}
+	op == mir.OExt && i.S == "concat" && i.Xs.Len() == 2 && i.Xs[0] == r && i.Xs[1] != r
 }
 
 // storeBacks emits the backs pushed since mark, innermost first, and

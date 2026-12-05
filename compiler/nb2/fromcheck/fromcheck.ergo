@@ -168,6 +168,9 @@ type Fb {
 	muts     Map[int, bool],
 	mutSlots Map[int, int],
 	selfLoc  int,
+	// take is the receiver of the self-update being lowered (selfUpdate):
+	// its read, and the field it is read out of.
+	take take,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -475,7 +478,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let d = try typedAt(pb, pkg)
 	let sd = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, at: Map[int, view]{pkg: view{d: d, sd: sd}}, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1}
+	Fb{pkg: pkg, at: Map[int, view]{pkg: view{d: d, sd: sd}}, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake}
 }
 
 // view is a package's typing and its sides, as an Fb reads them.
