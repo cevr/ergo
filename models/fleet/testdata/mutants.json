@@ -6,7 +6,7 @@
       "origin": "wf10 FLEET-MODEL",
       "file": "models/fleet/fleet.ergo",
       "decl": "next",
-      "from": "if !matches && f != UnconditionalClaimFault {",
+      "from": "let matches = w.Rec.Epoch == n.Seen\n\t\tif !matches && f != UnconditionalClaimFault {",
       "to": "if false {",
       "rule": "A claim is a conditional create or a compare-and-swap on the epoch read; two claims of one read give two writers of one epoch (law Design.OneWriterPerEpoch).",
       "killers": ["models/fleet:law:Design.OneWriterPerEpoch"]
