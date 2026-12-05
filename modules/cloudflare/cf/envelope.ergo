@@ -1,0 +1,674 @@
+// Package cf implements the distilled Cloudflare REST-JSON v4 envelope codec,
+// typed error-code dispatch, cursor pagination extraction, and bearer-token
+// http transport contract.
+
+import config
+import http
+import json
+import option
+import strconv
+import strings
+
+// ApiError is one entry of a Cloudflare REST-JSON envelope's errors array.
+type ApiError { Code int, Message string }
+
+// ResultInfo holds pagination metadata from a Cloudflare REST-JSON envelope's
+// result_info object.
+type ResultInfo {
+	Cursor     json.Optional[string] "cursor",
+	Page       json.Optional[int] "page",
+	PerPage    json.Optional[int] "per_page",
+	Count      json.Optional[int] "count",
+	TotalCount json.Optional[int] "total_count",
+	TotalPages json.Optional[int] "total_pages",
+}
+
+// NewResultInfo returns a ResultInfo with only Cursor set (when non-empty).
+func NewResultInfo(cursor string) ResultInfo {
+	let c = if cursor == "" { json.Absent } else { json.Present{cursor} }
+	ResultInfo{
+		Cursor:     c,
+		Page:       json.Absent,
+		PerPage:    json.Absent,
+		Count:      json.Absent,
+		TotalCount: json.Absent,
+		TotalPages: json.Absent,
+	}
+}
+
+// Envelope is the decoded Cloudflare REST-JSON response envelope: the typed
+// result payload and optional result_info pagination metadata.
+type Envelope[T] {
+	Result     T,
+	ResultInfo option.Option[ResultInfo],
+}
+
+type wireEnvelope[T wire] {
+	Success    bool,
+	Errors     []ApiError,
+	Result     T,
+	ResultInfo json.Optional[ResultInfo] "result_info",
+}
+
+type errorEnvelope {
+	Success bool,
+	Errors  []ApiError,
+	Result  json.Value,
+}
+
+type rawEnvelope {
+	Success    bool,
+	Errors     json.Optional[json.Nullable[[]ApiError]],
+	Result     json.Optional[json.Raw],
+	ResultInfo json.Optional[json.Nullable[ResultInfo]] "result_info",
+}
+
+// AuthError reports an authentication or authorization rejection (HTTP 401/403
+// or Cloudflare authentication error codes).
+type AuthError { Status int, Code int, Message string, Errors []ApiError }
+
+// RateLimited reports rate-limit throttling (HTTP 429 or Cloudflare rate-limit codes).
+type RateLimited { Status int, Code int, Message string, Errors []ApiError }
+
+// NotFound reports a missing resource or route (HTTP 404 or Cloudflare not-found codes).
+type NotFound { Status int, Code int, Message string, Errors []ApiError }
+
+// Conflict reports a conflicting state or duplicate resource (HTTP 409 or Cloudflare conflict codes).
+type Conflict { Status int, Code int, Message string, Errors []ApiError }
+
+// ValidationError reports a rejected request input or invalid parameter (HTTP 400/422 or validation error codes).
+type ValidationError { Status int, Code int, Message string, Errors []ApiError }
+
+// ServerError reports an upstream 5xx or internal server failure.
+type ServerError { Status int, Code int, Message string, Errors []ApiError }
+
+// MalformedEnvelope reports a response body that is not a valid Cloudflare REST-JSON
+// envelope or whose result cannot be decoded as the expected type.
+type MalformedEnvelope { Status int, Reason string }
+
+// Error is the closed failure union of Cloudflare REST-JSON envelope decoding
+// and API error dispatch.
+type Error = AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope
+
+func primaryCode(errors []ApiError) int {
+	if errors.Len() == 0 {
+		return 0
+	}
+	errors[0].Code
+}
+
+func fallbackMessage(status int) string {
+	if status == 401 {
+		return "unauthorized"
+	}
+	if status == 403 {
+		return "forbidden"
+	}
+	if status == 404 {
+		return "not found"
+	}
+	if status == 409 {
+		return "conflict"
+	}
+	if status == 422 {
+		return "validation error"
+	}
+	if status == 429 {
+		return "rate limited"
+	}
+	if status == 400 {
+		return "bad request"
+	}
+	if status >= 500 && status <= 599 {
+		return "server error (HTTP " + strconv.Itoa(status) + ")"
+	}
+	"cloudflare API error (HTTP " + strconv.Itoa(status) + ")"
+}
+
+func primaryMessage(status int, errors []ApiError) string {
+	if errors.Len() > 0 {
+		let msg = strings.TrimSpace(errors[0].Message)
+		if msg != "" {
+			return msg
+		}
+	}
+	fallbackMessage(status)
+}
+
+// DispatchError maps an HTTP status and Cloudflare errors list to the typed
+// failure union.
+func DispatchError(status int, errors []ApiError) fails AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError {
+	let code = primaryCode(errors)
+	let msg = primaryMessage(status, errors)
+	if status == 401 || status == 403 || code == 10000 || code == 9109 || code == 6003 {
+		return AuthError{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status == 429 || code == 10013 {
+		return RateLimited{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status >= 500 && status <= 599 {
+		return ServerError{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status == 404 || code == 10006 || code == 10015 || code == 7003 || code == 81044 {
+		return NotFound{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status == 409 || code == 10004 || code == 81057 || code == 81058 {
+		return Conflict{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status == 400 || status == 422 || code == 10005 {
+		return ValidationError{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status >= 400 && status < 500 {
+		return ValidationError{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	if status >= 200 && status < 300 {
+		return ValidationError{Status: status, Code: code, Message: msg, Errors: errors}
+	}
+	ServerError{Status: status, Code: code, Message: msg, Errors: errors}
+}
+
+func errorsOf(raw json.Optional[json.Nullable[[]ApiError]]) []ApiError {
+	match raw {
+	case json.Absent:
+		[]ApiError{}
+	case json.Present{v}:
+		match v {
+		case json.Null:
+			[]ApiError{}
+		case json.NonNull{list}:
+			list
+		}
+	}
+}
+
+func resultInfoOf(raw json.Optional[json.Nullable[ResultInfo]]) option.Option[ResultInfo] {
+	match raw {
+	case json.Absent:
+		option.None
+	case json.Present{v}:
+		match v {
+		case json.Null:
+			option.None
+		case json.NonNull{ri}:
+			option.Some{ri}
+		}
+	}
+}
+
+// EncodeEnvelope serializes result and optional ResultInfo into a Cloudflare
+// REST-JSON success envelope.
+func EncodeEnvelope[T wire](result T, info option.Option[ResultInfo]) string needs wired[T] {
+	let ri = match info {
+	case option.Some{v}:
+		json.Present{v}
+	case option.None:
+		json.Absent
+	}
+	let env = wireEnvelope[T]{Success: true, Errors: []ApiError{}, Result: result, ResultInfo: ri}
+	json.Encode(json.Codec[wireEnvelope[T]]{MaxBytes: 0, MaxDepth: 0}, env)
+}
+
+// EncodeErrorEnvelope serializes errors into a Cloudflare REST-JSON failure
+// envelope with success: false and result: null.
+func EncodeErrorEnvelope(errors []ApiError) string {
+	let env = errorEnvelope{Success: false, Errors: errors, Result: json.Null}
+	json.Encode(json.Codec[errorEnvelope]{MaxBytes: 0, MaxDepth: 0}, env)
+}
+
+// DecodeEnvelope parses an HTTP status and Cloudflare REST-JSON response body
+// into Envelope[T], dispatching HTTP error statuses, success: false envelopes,
+// and Cloudflare error codes into the closed Error failure union.
+func DecodeEnvelope[T wire](status int, body string) Envelope[T] fails Error | wired[T] needs wired[T] {
+	if strings.TrimSpace(body) == "" {
+		if status < 200 || status >= 300 {
+			try DispatchError(status, []ApiError{})
+		}
+		return MalformedEnvelope{Status: status, Reason: "empty response body"}
+	}
+	let env = json.Decode(json.Codec[rawEnvelope]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case json.Malformed as m:
+		return MalformedEnvelope{Status: status, Reason: "malformed JSON: " + m.Reason}
+	case WireMissingField as w:
+		return MalformedEnvelope{Status: status, Reason: "missing envelope field: " + w.Field}
+	case WireUnknownTag as w:
+		return MalformedEnvelope{Status: status, Reason: "unknown envelope tag: " + w.Tag}
+	case WireWrongKind as w:
+		return MalformedEnvelope{Status: status, Reason: "wrong envelope field kind at " + w.Path + ": want " + w.Want}
+	}
+	let errs = errorsOf(env.Errors)
+	let info = resultInfoOf(env.ResultInfo)
+	if status < 200 || status >= 300 || !env.Success {
+		try DispatchError(status, errs)
+	}
+	let rawResult = match env.Result {
+	case json.Present{r}:
+		r
+	case json.Absent:
+		return MalformedEnvelope{Status: status, Reason: "missing result field in success envelope"}
+	}
+	let val = try json.Decode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, rawResult.String()) catch { case json.Malformed as m: return MalformedEnvelope{Status: status, Reason: "malformed result JSON: " + m.Reason} }
+	Envelope[T]{Result: val, ResultInfo: info}
+}
+
+// NextCursor extracts the non-empty pagination cursor from env.ResultInfo,
+// returning None when result_info or cursor is absent or empty.
+func NextCursor[T](env Envelope[T]) option.Option[string] {
+	match env.ResultInfo {
+	case option.Some{info}:
+		match info.Cursor {
+		case json.Present{c}:
+			if c == "" { option.None } else { option.Some{c} }
+		case json.Absent:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// DecodeEnvelopeSuccessRoundTrips: encoding and decoding a typed payload and
+// optional cursor ResultInfo preserves both identically.
+law DecodeEnvelopeSuccessRoundTrips(payload string, cursor string) {
+	let info = if cursor == "" { option.None } else { option.Some{NewResultInfo(cursor)} }
+	let text = EncodeEnvelope(payload, info)
+	let env = DecodeEnvelope[string](200, text) catch {
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	env.Result == payload && env.ResultInfo == info
+}
+
+func failsWithTypedApiError(status int, body string) bool {
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case Conflict | NotFound | ValidationError | AuthError | RateLimited:
+		return true
+	case ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+// DecodeEnvelopeSuccessFalseFails: HTTP 200 with success: false must never
+// succeed, even when result is a valid payload, and dispatches the typed error.
+law DecodeEnvelopeSuccessFalseFails(code int, msg string) {
+	let c = if code == 10004 || code == 10006 || code == 10005 || code == 10000 || code == 10013 { code } else { 10004 }
+	let nullResult = failsWithTypedApiError(200, EncodeErrorEnvelope([]ApiError{ApiError{Code: c, Message: msg}}))
+	let payloadResult = failsWithTypedApiError(200, "{\"success\":false,\"errors\":[{\"code\":10004,\"message\":\"exists\"}],\"result\":\"ok\"}")
+	nullResult && payloadResult
+}
+
+func expectAuth(status int, code int, msg string) bool {
+	let body = EncodeErrorEnvelope([]ApiError{ApiError{Code: code, Message: msg}})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case AuthError as e:
+		return e.Status == status && e.Code == code && e.Message == strings.TrimSpace(msg)
+	case RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectRate(status int, code int, msg string) bool {
+	let body = EncodeErrorEnvelope([]ApiError{ApiError{Code: code, Message: msg}})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case RateLimited as e:
+		return e.Status == status && e.Code == code
+	case AuthError | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectNotFound(status int, code int, msg string) bool {
+	let body = EncodeErrorEnvelope([]ApiError{ApiError{Code: code, Message: msg}})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case NotFound as e:
+		return e.Status == status && e.Code == code
+	case AuthError | RateLimited | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectConflict(status int, code int, msg string) bool {
+	let body = EncodeErrorEnvelope([]ApiError{ApiError{Code: code, Message: msg}})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case Conflict as e:
+		return e.Status == status && e.Code == code
+	case AuthError | RateLimited | NotFound | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectValidation(status int, code int, msg string) bool {
+	let body = EncodeErrorEnvelope([]ApiError{ApiError{Code: code, Message: msg}})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case ValidationError as e:
+		return e.Status == status && e.Code == code
+	case AuthError | RateLimited | NotFound | Conflict | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectServer(status int, code int, msg string) bool {
+	let body = EncodeErrorEnvelope([]ApiError{ApiError{Code: code, Message: msg}})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case ServerError as e:
+		return e.Status == status && e.Code == code
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func expectMalformed(status int, body string) bool {
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case MalformedEnvelope:
+		return true
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | WireWrongKind:
+		return false
+	}
+	false
+}
+
+// DecodeEnvelopeErrorDispatch: HTTP statuses and Cloudflare error codes map
+// deterministically to AuthError, RateLimited, NotFound, Conflict,
+// ValidationError, ServerError, or MalformedEnvelope.
+law DecodeEnvelopeErrorDispatch(msg string) {
+	let m = if strings.TrimSpace(msg) == "" { "boom" } else { msg }
+		expectAuth(401, 10000, m) &&
+		expectRate(429, 10013, m) &&
+		expectNotFound(400, 10006, m) &&
+		expectConflict(400, 10004, m) &&
+		expectValidation(400, 10005, m) &&
+		expectServer(503, 5000, m) &&
+		expectMalformed(200, "{bad") &&
+		expectMalformed(200, "{\"result\":\"ok\"}")
+}
+
+func isAuthOk(status int) bool {
+	let body = EncodeErrorEnvelope([]ApiError{})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case AuthError as e:
+		return e.Status == status && e.Message != "" && e.Errors.Len() == 0
+	case RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func isRateOk(status int) bool {
+	let body = EncodeErrorEnvelope([]ApiError{})
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case RateLimited as e:
+		return e.Status == status && e.Message != "" && e.Errors.Len() == 0
+	case AuthError | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func isNotFoundOk(status int) bool {
+	let _ = DecodeEnvelope[string](status, "") catch {
+	case NotFound as e:
+		return e.Status == status && e.Message != "" && e.Errors.Len() == 0
+	case AuthError | RateLimited | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func isConflictOk(status int) bool {
+	let _ = DecodeEnvelope[string](status, EncodeErrorEnvelope([]ApiError{})) catch {
+	case Conflict as e:
+		return e.Status == status && e.Message != "" && e.Errors.Len() == 0
+	case AuthError | RateLimited | NotFound | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+func isServerOk(status int) bool {
+	let _ = DecodeEnvelope[string](status, EncodeErrorEnvelope([]ApiError{})) catch {
+	case ServerError as e:
+		return e.Status == status && e.Message != "" && e.Errors.Len() == 0
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+// DecodeEnvelopeEmptyErrorsFallback: non-2xx envelopes with an empty errors
+// array or empty body dispatch cleanly with a non-empty fallback message.
+law DecodeEnvelopeEmptyErrorsFallback() {
+	isAuthOk(401) && isAuthOk(403) && isRateOk(429) && isNotFoundOk(404) && isConflictOk(409) && isServerOk(500) && isServerOk(503)
+}
+
+// NextCursorExtractsNonEmpty: NextCursor returns Some{cursor} only when
+// result_info.cursor is present and non-empty, and None otherwise.
+law NextCursorExtractsNonEmpty(cursor string) {
+	let noInfo = NextCursor(Envelope[string]{Result: "ok", ResultInfo: option.None}) == option.None
+	let absentCursor = NextCursor(Envelope[string]{Result: "ok", ResultInfo: option.Some{NewResultInfo("")}}) == option.None
+	let emptyCursor = NextCursor(Envelope[string]{
+		Result:     "ok",
+		ResultInfo: option.Some{ResultInfo{
+			Cursor:     json.Present{""},
+			Page:       json.Absent,
+			PerPage:    json.Absent,
+			Count:      json.Absent,
+			TotalCount: json.Absent,
+			TotalPages: json.Absent,
+		}},
+	}) == option.None
+	let withCursor = if cursor == "" {
+		true
+	} else {
+		NextCursor(Envelope[string]{Result: "ok", ResultInfo: option.Some{NewResultInfo(cursor)}}) == option.Some{cursor}
+	}
+	noInfo && absentCursor && emptyCursor && withCursor
+}
+
+// BearerHeader builds the HTTP Authorization header field for token.
+func BearerHeader(token config.Redacted[string]) http.Field {
+	http.Field{Name: "Authorization", Value: "Bearer " + token.Reveal()}
+}
+
+// BearerCredential binds token as an origin-scoped Authorization Bearer
+// credential on an http.Net (std http's ForOrigin).
+func BearerCredential(origin string, token config.Redacted[string]) http.Credential fails http.InvalidClient {
+	try http.ForOrigin(origin, "Authorization", config.NewRedacted("Bearer "+token.Reveal()))
+}
+
+func setHeader(fields []http.Field, name string, value string) []http.Field {
+	let mut out = []http.Field{}
+	let mut replaced = false
+	for f in fields {
+		if strings.EqualFold(f.Name, name) {
+			if !replaced {
+				out = out.Append(http.Field{Name: name, Value: value})
+				replaced = true
+			}
+		} else {
+			out = out.Append(f)
+		}
+	}
+	if !replaced {
+		out = out.Append(http.Field{Name: name, Value: value})
+	}
+	out
+}
+
+func ensureHeader(fields []http.Field, name string, value string) []http.Field {
+	match http.Header(fields, name) {
+	case option.Some:
+		fields
+	case option.None:
+		fields.Append(http.Field{Name: name, Value: value})
+	}
+}
+
+func prepareRequest(r http.Request, token config.Redacted[string]) http.Request {
+	let mut h = setHeader(r.Header, "Authorization", BearerHeader(token).Value)
+	h = ensureHeader(h, "Accept", "application/json")
+	let hasBody = match r.Body {
+	case http.Buffered as b:
+		b.Text != ""
+	case http.BodyTooLarge | http.BodyReadFailed:
+		false
+	}
+	if hasBody {
+		h = ensureHeader(h, "Content-Type", "application/json")
+	}
+	http.Request{..r, Header: h}
+}
+
+// Transport sends one Cloudflare API HTTP request and returns the response.
+type Transport {
+	Send(r http.Request) http.Response fails http.RequestFailed,
+
+	// BearerHeaderAndEnvelopeRoundTrip: sending a request carrying an encoded
+	// envelope through Transport delivers the Authorization Bearer header to
+	// the server and decodes the response envelope and pagination cursor back
+	// identically.
+	law BearerHeaderAndEnvelopeRoundTrip(payload string, cursor string) {
+		let info = if cursor == "" { option.None } else { option.Some{NewResultInfo(cursor)} }
+		let body = EncodeEnvelope(payload, info)
+		let req = http.Request{
+			Method:  "POST",
+			Path:    "/cf/echo",
+			RawPath: "/cf/echo",
+			Query:   []http.Field{},
+			Header:  []http.Field{},
+			Body:    http.Buffered{body},
+		}
+		let resp = Transport.Send(req) catch { case http.RequestFailed: return false }
+		let env = DecodeEnvelope[string](resp.Status, resp.Body) catch {
+		case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+			return false
+		}
+		let wantCursor = if cursor == "" { option.None } else { option.Some{cursor} }
+		env.Result == payload && NextCursor(env) == wantCursor
+	},
+}
+
+// BearerTransport implements Transport over an http.Net, attaching the
+// Authorization Bearer header and JSON headers on every outgoing request.
+type BearerTransport {
+	net   http.Net,
+	token config.Redacted[string],
+} implements Transport
+
+// NewBearerTransport wraps net to authenticate every Cloudflare API request with token.
+func NewBearerTransport(net http.Net, token config.Redacted[string]) BearerTransport {
+	BearerTransport{net: net, token: token}
+}
+
+// Send attaches the Authorization Bearer header and forwards r through t.net.
+func Send(t BearerTransport, r http.Request) http.Response fails http.RequestFailed {
+	try t.net.Send(prepareRequest(r, t.token))
+}
+
+// NetTransport implements Transport over an http.Net that already carries
+// its own origin-scoped http.Credential (such as BearerCredential).
+type NetTransport { net http.Net } implements Transport
+
+// NewNetTransport wraps an http.Net whose credentials already include Authorization.
+func NewNetTransport(net http.Net) NetTransport { NetTransport{net} }
+
+// Send adds default JSON headers when absent and forwards r through t.net.
+func Send(t NetTransport, r http.Request) http.Response fails http.RequestFailed {
+	let mut h = ensureHeader(r.Header, "Accept", "application/json")
+	let hasBody = match r.Body {
+	case http.Buffered as b:
+		b.Text != ""
+	case http.BodyTooLarge | http.BodyReadFailed:
+		false
+	}
+	if hasBody {
+		h = ensureHeader(h, "Content-Type", "application/json")
+	}
+	try t.net.Send(http.Request{..r, Header: h})
+}
+
+func lawEchoHandler(expectedToken string) func(http.Request) http.Response needs http.Streaming {
+	func(r http.Request) http.Response needs http.Streaming {
+		let want = option.Some{"Bearer " + expectedToken}
+		if http.Header(r.Header, "Authorization") != want {
+			return http.JSON(401, EncodeErrorEnvelope([]ApiError{ApiError{Code: 10000, Message: "Authentication error"}}))
+		}
+		let text = match r.Body {
+		case http.Buffered as b:
+			b.Text
+		case http.BodyTooLarge | http.BodyReadFailed:
+			""
+		}
+		http.JSON(200, text)
+	}
+}
+
+let onBearerTransport = context {
+	Transport: NewBearerTransport(http.InMemory(lawEchoHandler("cf-law-token")), config.NewRedacted("cf-law-token")),
+}
+
+let onNetTransport = context fails http.InvalidClient {
+	Transport: NewNetTransport(try http.InMemoryAt("https://api.cloudflare.com", []http.Credential{try BearerCredential("https://api.cloudflare.com", config.NewRedacted("cf-net-token"))}, lawEchoHandler("cf-net-token"))),
+}
+
+func expectAuthResp(status int, body string, wantStatus int, wantCode int) bool {
+	let _ = DecodeEnvelope[string](status, body) catch {
+	case AuthError as e:
+		return e.Status == wantStatus && e.Code == wantCode
+	case RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	false
+}
+
+// BearerTransportAttachesAuthAndForwards: BearerTransport replaces any stale
+// Authorization header with Bearer <token>, preserves Accept/Content-Type,
+// rejects unauthenticated direct calls with 401 AuthError, and agrees with
+// BearerCredential over http.InMemoryAt.
+law BearerTransportAttachesAuthAndForwards(secret string, payload string) {
+	let tok = "cf-tok-" + secret
+	let directNet = http.InMemory(lawEchoHandler(tok))
+	let unauthResp = directNet.Send(http.Request{
+		Method:  "POST",
+		Path:    "/cf/echo",
+		RawPath: "/cf/echo",
+		Query:   []http.Field{},
+		Header:  []http.Field{},
+		Body:    http.Buffered{EncodeEnvelope(payload, option.None)},
+	}) catch { case http.RequestFailed: return false }
+	let unauthRejected = expectAuthResp(unauthResp.Status, unauthResp.Body, 401, 10000)
+	let cred = BearerCredential("https://api.cloudflare.com", config.NewRedacted(tok)) catch { case http.InvalidClient: return false }
+	let credNet = http.InMemoryAt("https://api.cloudflare.com", []http.Credential{cred}, lawEchoHandler(tok)) catch { case http.InvalidClient: return false }
+	let credTr = NewNetTransport(credNet)
+	let credResp = credTr.Send(http.Request{
+		Method:  "POST",
+		Path:    "/cf/echo",
+		RawPath: "/cf/echo",
+		Query:   []http.Field{},
+		Header:  []http.Field{},
+		Body:    http.Buffered{EncodeEnvelope(payload, option.None)},
+	}) catch { case http.RequestFailed: return false }
+	let credEnv = DecodeEnvelope[string](credResp.Status, credResp.Body) catch {
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	let bearerTr = NewBearerTransport(directNet, config.NewRedacted(tok))
+	let staleResp = bearerTr.Send(http.Request{
+		Method:  "POST",
+		Path:    "/cf/echo",
+		RawPath: "/cf/echo",
+		Query:   []http.Field{},
+		Header:  []http.Field{http.Field{Name: "Authorization", Value: "Bearer wrong"}},
+		Body:    http.Buffered{EncodeEnvelope(payload, option.None)},
+	}) catch { case http.RequestFailed: return false }
+	let staleEnv = DecodeEnvelope[string](staleResp.Status, staleResp.Body) catch {
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope | WireWrongKind:
+		return false
+	}
+	unauthRejected && credEnv.Result == payload && staleEnv.Result == payload
+}

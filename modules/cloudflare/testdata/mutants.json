@@ -1,0 +1,124 @@
+{
+  "about": "module cloudflare's mutants (V-DISTILLED-CF-ENVELOPE): behavioural edits of envelope decoding, error dispatch, empty-errors fallback, cursor extraction, bearer header formatting, and in-memory auth checking, each killed by a law of modules/cloudflare.",
+  "mutants": [
+    {
+      "name": "cf-success-false-ignored",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "DecodeEnvelope",
+      "from": "if status < 200 || status >= 300 || !env.Success {",
+      "to": "if status < 200 || status >= 300 {",
+      "rule": "DecodeEnvelope must reject HTTP 200 envelopes whose success field is false rather than decoding result.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeSuccessFalseFails"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeSuccessFalseFails"
+      ]
+    },
+    {
+      "name": "cf-401-maps-to-validation",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "DispatchError",
+      "from": "if status == 401 || status == 403 || code == 10000 || code == 9109 || code == 6003 {\n\t\treturn AuthError{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "to": "if status == 403 || code == 9109 || code == 6003 {\n\t\treturn AuthError{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "rule": "HTTP 401 and Cloudflare error code 10000 dispatch to AuthError rather than falling through to ValidationError.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeErrorDispatch"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeErrorDispatch"
+      ]
+    },
+    {
+      "name": "cf-429-maps-to-validation",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "DispatchError",
+      "from": "if status == 429 || code == 10013 {\n\t\treturn RateLimited{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "to": "if code == 10013 {\n\t\treturn RateLimited{Status: status, Code: code, Message: msg, Errors: errors}\n\t}",
+      "rule": "HTTP 429 dispatches to RateLimited even when errors is empty or carries no rate-limit code.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+      ]
+    },
+    {
+      "name": "cf-empty-errors-empty-message",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "primaryMessage",
+      "from": "\tfallbackMessage(status)\n}",
+      "to": "\t\"\"\n}",
+      "rule": "When errors is empty or has a blank message, primaryMessage produces a non-empty fallback message for the HTTP status.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeEmptyErrorsFallback"
+      ]
+    },
+    {
+      "name": "cf-next-cursor-returns-none",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "NextCursor",
+      "from": "\t\tcase json.Present{c}:\n\t\t\tif c == \"\" { option.None } else { option.Some{c} }",
+      "to": "\t\tcase json.Present:\n\t\t\toption.None",
+      "rule": "NextCursor returns Some{cursor} when result_info.cursor is present and non-empty.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:NextCursorExtractsNonEmpty"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:NextCursorExtractsNonEmpty"
+      ]
+    },
+    {
+      "name": "cf-bearer-prefix-omitted",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "BearerHeader",
+      "from": "http.Field{Name: \"Authorization\", Value: \"Bearer \" + token.Reveal()}",
+      "to": "http.Field{Name: \"Authorization\", Value: token.Reveal()}",
+      "rule": "BearerHeader formats the Authorization header value with the 'Bearer ' scheme prefix.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:Transport.BearerHeaderAndEnvelopeRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:Transport.BearerHeaderAndEnvelopeRoundTrip"
+      ]
+    },
+    {
+      "name": "memory-handler-skips-auth-check",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/memory/memory.ergo",
+      "decl": "Handler",
+      "from": "\t\tif http.Header(r.Header, \"Authorization\") != wantHeader {\n\t\t\treturn http.JSON(401, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: 10000, Message: \"Authentication error\"}}))\n\t\t}",
+      "to": "\t\tlet _ = wantHeader",
+      "rule": "memory.Handler rejects requests without the expected Authorization: Bearer header with 401 AuthError.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/memory:law:MemoryRecordsAuthorizedRequests"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/memory:law:MemoryRecordsAuthorizedRequests"
+      ]
+    }
+  ]
+}
