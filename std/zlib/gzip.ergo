@@ -156,7 +156,8 @@ law GzipRoundTrips(a []byte, b []byte) {
 law GunzipChecksMembers(a []byte, at int) {
 	let z = GzipLevel(a, NoCompression)
 	let mut flipped = z.Clone()
-	let i = 15 + (if at < 0 { -at } else { at })%(a.Len()+1)
+	let m = a.Len() + 1
+	let i = 15 + (at%m+m)%m
 	let inside = i < z.Len()-8 && a.Len() > 0
 	if inside {
 		flipped[i] = flipped[i] ^ byte(1)
