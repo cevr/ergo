@@ -124,6 +124,7 @@ civil AppendIsFormat	TestStdCivilLawsRun
 civil ArithmeticSaturates	TestStdCivilLawsRun
 civil BetweenInvertsAdd	TestStdCivilLawsRun
 civil CivilAgreesWithCalendar	TestStdCivilLawsRun
+civil CivilBufferAgreesWithGo	none
 civil ClockHourWhere	none
 civil ClockMinuteWhere	none
 civil CompareIsTotalOrder	TestStdCivilLawsRun
@@ -1198,6 +1199,7 @@ time DateNormalises	TestStdTimeLawsRun
 time DateRoundTrip	TestStdTimeLawsRun
 time DivideInvertsTimes	none
 time DurationISORoundTrips	none
+time DurationNativeAgreesWithGo	none
 time DurationTextRoundTrips	none
 time FormatAgreesWithGo	none
 time FormatParseRoundTrip	TestStdTimeLawsRun
