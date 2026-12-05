@@ -1,0 +1,36 @@
+// Package config decodes the listener's settings from an INI document (a
+// slice of examples/confparse/config). ini's failure crosses here, and
+// BadInt is raised here for the root.
+import prog/ini
+import strconv
+
+// Value is the settings the program reads.
+type Value { Host string, Port int, Debug bool }
+
+// BadInt is a value that is not an integer.
+type BadInt { Section string, Key string, Text string }
+
+// Optional is the entry for key in section, or def when it is absent: ini's
+// failure is caught here across the package line.
+func Optional(d ini.Document, section string, key string, def string) string {
+	let e = ini.Must(d, section, key) catch {
+	case ini.MissingKey:
+		ini.Entry{Key: "", Value: def, At: ini.Pos{Line: 0, Column: 0}}
+	}
+	e.Value
+}
+
+// Decode is the listener settings of d.
+func Decode(d ini.Document) Value fails ini.MissingKey | BadInt {
+	let host = try ini.Must(d, "listen", "host")
+	let port = try ini.Must(d, "listen", "port")
+	Value{Host: host.Value, Port: try whole("listen", port), Debug: Optional(d, "log", "debug", "false") == "true"}
+}
+
+// whole is the integer of e, in section.
+func whole(section string, e ini.Entry) int fails BadInt {
+	strconv.Atoi(e.Value) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		fail BadInt{Section: section, Key: e.Key, Text: e.Value}
+	}
+}

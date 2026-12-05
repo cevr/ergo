@@ -1,0 +1,42 @@
+// Package csv is the report's comma-separated reader (a slice of
+// examples/csvreport/files): every line is a row of three fields, and a
+// row with another count is a failure. The records and the failure cross
+// to report and the root.
+import strings
+
+// Row is one line of the file: its fields and its number from 1.
+type Row { Fields []string, Line int }
+
+// BadRow is a line whose field count is not the one the file promises.
+type BadRow { Line int, Got int, Want int }
+
+// Parse is the rows of text, each of three fields, and the lines counted
+// from 1 with blanks skipped.
+func Parse(text string) []Row fails BadRow {
+	let mut rows = []Row{}
+	for i, line in strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		let fields = strings.Split(line, ",")
+		if fields.Len() != 3 {
+			return BadRow{Line: i + 1, Got: fields.Len(), Want: 3}
+		}
+		rows = rows.Append(Row{Fields: fields, Line: i + 1})
+	}
+	rows
+}
+
+// Field is the field at i of r, or "" when it has none.
+func Field(r Row, i int) string {
+	if i < 0 || i >= r.Fields.Len() {
+		return ""
+	}
+	r.Fields[i]
+}
+
+// Name is the first field of r, the reading's name.
+func Name(r Row) string { Field(r, 0) }
+
+// Region is the second field of r, the reading's region.
+func Region(r Row) string { Field(r, 1) }

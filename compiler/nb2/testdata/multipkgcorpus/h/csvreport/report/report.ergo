@@ -1,0 +1,65 @@
+// Package report turns the report's rows into readings and groups them (a
+// slice of examples/csvreport/report). csv's failure crosses here, and
+// BadInt and NoRows are raised here for the root.
+import option
+import prog/csv
+import strconv
+
+// Reading is one row: its name, region and number.
+type Reading { Name string, Region string, N int }
+
+// BadInt is a third field that is not an integer.
+type BadInt { Line int, Text string }
+
+// NoRows is a report with no reading to total.
+type NoRows {}
+
+// Load is the readings of rows.
+func Load(rows []csv.Row) []Reading fails BadInt {
+	let mut out = []Reading{}
+	for r in rows {
+		let n = strconv.Atoi(csv.Field(r, 2)) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			fail BadInt{Line: r.Line, Text: csv.Field(r, 2)}
+		}
+		out = out.Append(Reading{Name: csv.Name(r), Region: csv.Region(r), N: n})
+	}
+	out
+}
+
+// Total is the sum of the readings' numbers.
+func Total(rs []Reading) int fails NoRows {
+	if rs.Len() == 0 {
+		fail NoRows
+	}
+	let mut n = 0
+	for r in rs {
+		n = n + r.N
+	}
+	n
+}
+
+// InRegion is the readings whose region is region, in order.
+func InRegion(rs []Reading, region string) []Reading {
+	let mut out = []Reading{}
+	for r in rs {
+		if r.Region == region {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+// Largest is the reading with the most of rs, if rs has one.
+func Largest(rs []Reading) option.Option[Reading] {
+	if rs.Len() == 0 {
+		return option.None
+	}
+	let mut best = rs[0]
+	for r in rs {
+		if r.N > best.N {
+			best = r
+		}
+	}
+	option.Some{best}
+}

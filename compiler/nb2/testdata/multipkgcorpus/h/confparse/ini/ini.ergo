@@ -1,0 +1,91 @@
+// Package ini is the INI document parser (a slice of
+// examples/confparse/toml): a section is a header and its key = value
+// entries, and a duplicate key in one section is a failure. The records
+// and the failures cross to config and the root.
+import option
+import strings
+
+// Pos is a line and the column of the byte it names.
+type Pos { Line int, Column int }
+
+// Entry is one key = value of a section.
+type Entry { Key string, Value string, At Pos }
+
+// Section is a [name] header and its entries; the root section is "".
+type Section { Name string, Entries []Entry, At Pos }
+
+// Document is the sections in the order they are written.
+type Document { Sections []Section }
+
+// Unexpected is a line that is neither a header, a key = value nor a
+// comment.
+type Unexpected { At Pos, Got string }
+
+// Unterminated is a header without its closing bracket.
+type Unterminated { At Pos, What string }
+
+// Duplicate is a key written twice in one section.
+type Duplicate { At Pos, Key string }
+
+// MissingKey is a key Must wants and the document does not have.
+type MissingKey { Section string, Key string }
+
+// Parse is the document of text.
+func Parse(text string) Document fails Unexpected | Unterminated | Duplicate {
+	let mut sections = []Section{Section{Name: "", Entries: []Entry{}, At: Pos{Line: 1, Column: 1}}}
+	for i, raw in strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			if !strings.HasSuffix(line, "]") {
+				return Unterminated{At: Pos{Line: i + 1, Column: 1}, What: "a section header"}
+			}
+			let name = strings.TrimSpace(strings.Slice(line, 1, line.Len()-1))
+			if name == "" {
+				return Unexpected{At: Pos{Line: i + 1, Column: 1}, Got: line}
+			}
+			sections = sections.Append(Section{Name: name, Entries: []Entry{}, At: Pos{Line: i + 1, Column: 1}})
+			continue
+		}
+		let eq = strings.Index(line, "=")
+		if eq <= 0 {
+			return Unexpected{At: Pos{Line: i + 1, Column: 1}, Got: line}
+		}
+		let key = strings.TrimSpace(strings.Slice(line, 0, eq))
+		let value = strings.TrimSpace(strings.Slice(line, eq+1, line.Len()))
+		let section = sections[sections.Len()-1]
+		for e in section.Entries {
+			if e.Key == key {
+				return Duplicate{At: Pos{Line: i + 1, Column: 1}, Key: key}
+			}
+		}
+		sections[sections.Len()-1] = Section{Name: section.Name, Entries: section.Entries.Append(Entry{Key: key, Value: value, At: Pos{Line: i + 1, Column: eq + 2}}), At: section.At}
+	}
+	Document{sections}
+}
+
+// Lookup is the entry for key in section ("" is the root), if it is there.
+func Lookup(d Document, section string, key string) option.Option[Entry] {
+	for s in d.Sections {
+		if s.Name == section {
+			for e in s.Entries {
+				if e.Key == key {
+					return option.Some{e}
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// Must is Lookup when the entry must be there.
+func Must(d Document, section string, key string) Entry fails MissingKey {
+	match Lookup(d, section, key) {
+	case option.Some as e:
+		e.Value
+	case option.None:
+		fail MissingKey{Section: section, Key: key}
+	}
+}

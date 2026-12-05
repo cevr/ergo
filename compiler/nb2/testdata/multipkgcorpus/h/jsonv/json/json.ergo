@@ -1,0 +1,145 @@
+// Package json is a tiny JSON literal reader (a slice of
+// examples/jsonv/json): null, booleans, integers, strings and arrays of
+// them. Its records and failures cross to schema and the root.
+import strconv
+import strings
+
+// Value is one JSON literal.
+type Value = Null{} | Bool{On bool} | Num{N int} | Str{S string} | Arr{Items []Value}
+
+// Unexpected is a byte where the grammar wants another thing; At is its
+// index from 0.
+type Unexpected { At int, Got string }
+
+// Unterminated is a string that reaches the end of the text.
+type Unterminated { At int }
+
+// cursor is the text and the index of the next byte, owned by Parse.
+type cursor { text string, at int }
+
+func skip(c mut cursor) {
+	for c.at < c.text.Len() && (c.text[c.at] == ' ' || c.text[c.at] == '\t' || c.text[c.at] == '\n') {
+		c.at += 1
+	}
+}
+
+// got is the byte at of text for a message, or "the end of the text".
+func got(text string, at int) string {
+	if at >= text.Len() { "the end of the text" } else { strings.Slice(text, at, at+1) }
+}
+
+// Parse is the value of text, which must end after it.
+func Parse(text string) Value fails Unexpected | Unterminated {
+	let mut c = cursor{text: text, at: 0}
+	let v = try value(&c)
+	skip(&c)
+	if c.at < c.text.Len() {
+		return Unexpected{At: c.at, Got: got(c.text, c.at)}
+	}
+	v
+}
+
+func value(c mut cursor) Value fails Unexpected | Unterminated {
+	skip(&c)
+	if c.at >= c.text.Len() {
+		return Unexpected{At: c.at, Got: got(c.text, c.at)}
+	}
+	let ch = c.text[c.at]
+	if ch == 'n' {
+		let _ = try word(&c, "null")
+		return Null
+	}
+	if ch == 't' {
+		let _ = try word(&c, "true")
+		return Bool{true}
+	}
+	if ch == 'f' {
+		let _ = try word(&c, "false")
+		return Bool{false}
+	}
+	if ch == '"' {
+		return Str{try quoted(&c)}
+	}
+	if ch == '[' {
+		return Arr{try array(&c)}
+	}
+	if ch >= '0' && ch <= '9' {
+		return Num{number(&c)}
+	}
+	Unexpected{At: c.at, Got: got(c.text, c.at)}
+}
+
+func word(c mut cursor, w string) int fails Unexpected {
+	if c.text.Len()-c.at < w.Len() || strings.Slice(c.text, c.at, c.at+w.Len()) != w {
+		return Unexpected{At: c.at, Got: got(c.text, c.at)}
+	}
+	c.at += w.Len()
+	c.at
+}
+
+func quoted(c mut cursor) string fails Unterminated {
+	c.at += 1
+	let mut out = ""
+	for c.at < c.text.Len() && c.text[c.at] != '"' {
+		out = out + strings.Slice(c.text, c.at, c.at+1)
+		c.at += 1
+	}
+	if c.at >= c.text.Len() {
+		fail Unterminated{c.at}
+	}
+	c.at += 1
+	out
+}
+
+func number(c mut cursor) int {
+	let start = c.at
+	for c.at < c.text.Len() && c.text[c.at] >= '0' && c.text[c.at] <= '9' {
+		c.at += 1
+	}
+	strconv.Atoi(strings.Slice(c.text, start, c.at)) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		0
+	}
+}
+
+func array(c mut cursor) []Value fails Unexpected | Unterminated {
+	c.at += 1
+	skip(&c)
+	let mut out = []Value{}
+	if c.at < c.text.Len() && c.text[c.at] == ']' {
+		c.at += 1
+		return out
+	}
+	out = out.Append(try value(&c))
+	skip(&c)
+	for c.at < c.text.Len() && c.text[c.at] == ',' {
+		c.at += 1
+		out = out.Append(try value(&c))
+		skip(&c)
+	}
+	if c.at >= c.text.Len() || c.text[c.at] != ']' {
+		return Unexpected{At: c.at, Got: got(c.text, c.at)}
+	}
+	c.at += 1
+	out
+}
+
+// Show is v as JSON text.
+func Show(v Value) string {
+	match v {
+	case Null:
+		"null"
+	case Bool as b:
+		if b.On { "true" } else { "false" }
+	case Num as n:
+		strconv.Itoa(n.N)
+	case Str as s:
+		strconv.Quote(s.S)
+	case Arr as a:
+		let mut parts = []string{}
+		for it in a.Items {
+			parts = parts.Append(Show(it))
+		}
+		"[" + strings.Join(parts, ",") + "]"
+	}
+}

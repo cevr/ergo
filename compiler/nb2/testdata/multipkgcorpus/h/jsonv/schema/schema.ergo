@@ -1,0 +1,54 @@
+// Package schema validates a JSON literal against a small schema (a slice
+// of examples/jsonv/schema): Any, a string, a number or an array of a
+// schema. WrongType is raised here and caught in the root.
+import prog/json
+
+// Schema is what a value must be.
+type Schema = Any{} | AString{} | ANumber{} | AnArray{Inner Schema}
+
+// WrongType is a value of another kind than its schema takes.
+type WrongType { Want string, Got string }
+
+// Check is the size of v under s.
+func Check(s Schema, v json.Value) int fails WrongType {
+	match (s, v) {
+	case (Any, _):
+		Size(v)
+	case (AString, json.Str as x):
+		x.S.Len()
+	case (AString, _):
+		fail WrongType{Want: "a string", Got: json.Show(v)}
+	case (ANumber, json.Num as n):
+		n.N
+	case (ANumber, _):
+		fail WrongType{Want: "a number", Got: json.Show(v)}
+	case (AnArray as a, json.Arr as x):
+		let mut n = 0
+		for it in x.Items {
+			n = n + (try Check(a.Inner, it))
+		}
+		n*10 + x.Items.Len()
+	case (AnArray, _):
+		fail WrongType{Want: "an array", Got: json.Show(v)}
+	}
+}
+
+// Size is the parts a value has, for a deterministic total.
+func Size(v json.Value) int {
+	match v {
+	case json.Null:
+		1
+	case json.Bool:
+		2
+	case json.Num:
+		3
+	case json.Str as s:
+		4 + s.S.Len()
+	case json.Arr as a:
+		let mut n = 5
+		for it in a.Items {
+			n = n + Size(it)
+		}
+		n
+	}
+}

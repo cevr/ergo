@@ -1,0 +1,82 @@
+// Package stats summarizes an access log (a slice of
+// examples/logstat/stats). It catches access's failures across the package
+// line and raises NoLines for the root.
+import prog/access
+import strings
+
+// Summary is what the log adds up.
+type Summary { Requests int, Errors int, Bytes int }
+
+// NoLines is a log with no line to summarize.
+type NoLines {}
+
+// parseOne is the line of text, and why counts it refused (0 when it was
+// not): access's failure is caught here across the package line.
+func parseOne(text string, no int, why mut int) access.Line {
+	access.Parse(text, no) catch {
+	case access.BadLine:
+		*why = 1
+		access.Line{Host: "", Method: "", Path: "", Status: 0, Bytes: 0}
+	case access.BadStatus as e:
+		*why = 2
+		access.Line{Host: "", Method: "", Path: "", Status: e.No, Bytes: 0}
+	}
+}
+
+// ParseAll is the lines of text and how many lines were refused.
+func ParseAll(text string) ([]access.Line, int) {
+	let mut lines = []access.Line{}
+	let mut refused = 0
+	let mut no = 0
+	for raw in strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		no = no + 1
+		if raw == "" {
+			continue
+		}
+		let mut why = 0
+		let line = parseOne(raw, no, &why)
+		if why == 0 {
+			lines = lines.Append(line)
+		} else {
+			refused = refused + why
+		}
+	}
+	(lines, refused)
+}
+
+// Summarize is the summary of lines.
+func Summarize(lines []access.Line) Summary fails NoLines {
+	if lines.Len() == 0 {
+		fail NoLines
+	}
+	let mut s = Summary{Requests: 0, Errors: 0, Bytes: 0}
+	for l in lines {
+		s.Requests = s.Requests + 1
+		s.Bytes = s.Bytes + l.Bytes
+		if access.ServerError(l) {
+			s.Errors = s.Errors + 1
+		}
+	}
+	s
+}
+
+// Share is the percentage of the requests that are errors, rounded down.
+func Share(s Summary) int {
+	if s.Requests == 0 {
+		return 0
+	}
+	s.Errors * 100 / s.Requests
+}
+
+// Largest is the path of the request with the most bytes, if any.
+func Largest(lines []access.Line) string {
+	let mut best = access.Line{Host: "", Method: "", Path: "", Status: 0, Bytes: 0}
+	let mut have = false
+	for l in lines {
+		if !have || l.Bytes > best.Bytes {
+			best = l
+			have = true
+		}
+	}
+	best.Path
+}

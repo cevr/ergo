@@ -1,0 +1,52 @@
+// The bookmarks program adds a fixed set to a shelf, catches the rules'
+// failures across the package line and seeds a shelf from stored text,
+// folding the result into one number.
+import option
+import prog/shelf
+import prog/store
+
+// Trip is what the program refused while it ran.
+type Trip { Refused int, Bad int }
+
+// Added is the shelf of b, and the failures Add raises are counted in t.
+func Added(t mut Trip, marks []shelf.Bookmark, b shelf.Bookmark) []shelf.Bookmark {
+	shelf.Add(marks, b) catch {
+	case shelf.Duplicate as e:
+		t.Refused = t.Refused + e.URL.Len()
+		marks
+	case shelf.NotAWebAddress as e:
+		t.Refused = t.Refused + e.URL.Len() + 10
+		marks
+	case shelf.BadTag as e:
+		t.Refused = t.Refused + e.Tag.Len()
+		marks
+	}
+}
+
+func Main(argc int) int {
+	let mut t = Trip{Refused: 0, Bad: 0}
+	let mut marks = []shelf.Bookmark{}
+	for b in []shelf.Bookmark{
+		shelf.Bookmark{URL: "https://example.org/a", Title: "  A   page ", Tags: []string{"Go", "web"}},
+		shelf.Bookmark{URL: "https://example.org/b", Title: "B", Tags: []string{"go"}},
+		shelf.Bookmark{URL: "https://example.org/a", Title: "again", Tags: []string{}},
+		shelf.Bookmark{URL: "ftp://example.org/c", Title: "c", Tags: []string{}},
+		shelf.Bookmark{URL: "https://example.org/d", Title: "d", Tags: []string{"bad tag"}},
+	} {
+		marks = Added(&t, marks, b)
+	}
+	let listed = shelf.List(marks, shelf.Query{Tag: option.Some{"go"}, Limit: 5})
+	let stored = store.Format(listed)
+	let parsed = store.Parse(stored + "broken\tline\n") catch {
+	case store.BadLine as e:
+		t.Bad = e.No + e.Reason.Len()
+		[]shelf.Bookmark{}
+	}
+	let (seeded, dropped) = store.Seeded(stored) catch {
+	case store.BadLine as e:
+		t.Bad = t.Bad + e.No
+		([]shelf.Bookmark{}, 0)
+	}
+	let line = if listed.Len() == 0 { "" } else { shelf.Line(listed[0]) }
+	t.Refused + t.Bad + dropped + seeded.Len()*100 + parsed.Len() + listed.Len()*10 + argc + shelf.TagsOf(listed).Len() + line.Len()
+}

@@ -1,0 +1,67 @@
+// Package store is the text the bookmarks shelf keeps (a port of
+// examples/bookmarks/shelf): one line per bookmark, its address, title and
+// tags split by tabs. It catches shelf's failures when it seeds a shelf, so
+// a stored bookmark the rules refuse is counted here across the package
+// line.
+import prog/shelf
+import strings
+
+// BadLine is a stored line that is not a bookmark: No is from 1.
+type BadLine { No int, Reason string }
+
+// Format is the text the store keeps.
+func Format(marks []shelf.Bookmark) string {
+	let mut lines = []string{}
+	for m in marks {
+		lines = lines.Append(m.URL + "\t" + m.Title + "\t" + strings.Join(m.Tags, ","))
+	}
+	if lines.Len() == 0 { "" } else { strings.Join(lines, "\n") + "\n" }
+}
+
+// Parse reads what Format writes.
+func Parse(text string) []shelf.Bookmark fails BadLine {
+	let mut out = []shelf.Bookmark{}
+	for i, line in strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		let parts = strings.Split(line, "\t")
+		if parts.Len() != 3 {
+			return BadLine{No: i + 1, Reason: "want address, title and tags split by tabs"}
+		}
+		let mut tags = []string{}
+		for t in strings.Split(parts[2], ",") {
+			if t != "" {
+				tags = tags.Append(t)
+			}
+		}
+		out = out.Append(shelf.Bookmark{URL: parts[0], Title: parts[1], Tags: tags})
+	}
+	out
+}
+
+// seed is marks with b, and refused counts the stored bookmark the rules
+// refuse.
+func seed(marks []shelf.Bookmark, b shelf.Bookmark, refused mut int) []shelf.Bookmark {
+	shelf.Add(marks, b) catch {
+	case shelf.Duplicate:
+		*refused = *refused + 1
+		marks
+	case shelf.NotAWebAddress:
+		*refused = *refused + 2
+		marks
+	case shelf.BadTag:
+		*refused = *refused + 3
+		marks
+	}
+}
+
+// Seeded is the shelf of text and how many stored bookmarks Add refused.
+func Seeded(text string) ([]shelf.Bookmark, int) fails BadLine {
+	let mut marks = []shelf.Bookmark{}
+	let mut refused = 0
+	for b in try Parse(text) {
+		marks = seed(marks, b, &refused)
+	}
+	(marks, refused)
+}

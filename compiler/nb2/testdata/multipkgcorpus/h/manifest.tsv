@@ -1,0 +1,6 @@
+bookmarks	agree	shelf's Bookmark, Query and option.Option[string] cross; Duplicate, NotAWebAddress and BadTag are raised in shelf and caught in root, store's BadLine crosses back and shelf's failures are caught in store.Seeded
+cborpack	agree	cbor's Head and TooBig, Truncated and BadInfo cross; pack encodes Pair maps with cbor heads and catches cbor's failures in the root, while cbor.BadInfo is raised by FirstKey
+confparse	agree	ini's Pos, Entry, Section, Document and Lookup cross; Unexpected, Unterminated and Duplicate cross to the root, MissingKey is raised by ini.Must and caught in config.Optional and the root, BadInt in config
+csvreport	agree	csv's Row and BadRow cross; report's Reading, BadInt and NoRows cross back, report.Load reads csv's fields, and a refused row and a bad number are counted in root
+jsonv	agree	json's Value, Null, Bool, Num, Str and Arr cross; Unexpected and Unterminated cross to the root, schema's Schema and WrongType cross back, and schema.ANumber refuses a string
+logstat	agree	access's Line, BadLine and BadStatus cross; stats catches both while ParseAll, raises NoLines for the root, and Summarize and Share fold a fixed log

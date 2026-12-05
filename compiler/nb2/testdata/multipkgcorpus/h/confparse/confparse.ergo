@@ -1,0 +1,46 @@
+// The confparse program parses a fixed INI document and decodes the
+// listener settings from it, catching ini's and config's failures across
+// the package lines.
+import prog/config
+import prog/ini
+
+// Trip is what the program refused while it ran.
+type Trip { Bad int, Duplicate int }
+
+// Parsed is the document of text, and a refused document is counted in t.
+func Parsed(t mut Trip, text string) ini.Document {
+	ini.Parse(text) catch {
+	case ini.Unexpected as e:
+		t.Bad = t.Bad + e.At.Line
+		ini.Document{[]ini.Section{}}
+	case ini.Unterminated as e:
+		t.Bad = t.Bad + e.At.Line + 10
+		ini.Document{[]ini.Section{}}
+	case ini.Duplicate as e:
+		t.Duplicate = t.Duplicate + e.Key.Len()
+		ini.Document{Sections: []ini.Section{ini.Section{Name: e.Key, Entries: []ini.Entry{}, At: e.At}}}
+	}
+}
+
+func Main(argc int) int {
+	let mut t = Trip{Bad: 0, Duplicate: 0}
+	let text = "[listen]\nhost = 0.0.0.0\nport = 8080\n[log]\ndebug = true\n"
+	let d = Parsed(&t, text)
+	let v = config.Decode(d) catch {
+	case ini.MissingKey as m:
+		config.Value{Host: m.Key, Port: 0, Debug: false}
+	case config.BadInt as b:
+		config.Value{Host: b.Text, Port: b.Text.Len(), Debug: false}
+	}
+	let broken = Parsed(&t, "[listen\nport = 1\n")
+	let dup = Parsed(&t, "[a]\nx = 1\nx = 2\n")
+	let bad = Parsed(&t, "[listen]\nhost = h\nport = nope\n")
+	let refused = config.Decode(bad) catch {
+	case ini.MissingKey as m:
+		config.Value{Host: m.Key, Port: 0, Debug: false}
+	case config.BadInt as b:
+		config.Value{Host: b.Text, Port: b.Text.Len() + b.Key.Len(), Debug: false}
+	}
+	let debug = if v.Debug { 1 } else { 0 }
+	v.Port + v.Host.Len() + debug + t.Bad + t.Duplicate + broken.Sections.Len() + dup.Sections.Len() + refused.Port + argc
+}

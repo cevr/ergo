@@ -1,0 +1,32 @@
+// Package pack encodes the example's records as CBOR maps (a slice of
+// examples/cborpack/registry): a pair is its key and its number. cbor's
+// failures cross here and on to the root.
+import prog/cbor
+
+// Pair is one map entry.
+type Pair { Key string, N int }
+
+// Encode is the indefinite map of pairs: a start, each key as a text
+// string and each number as its head, and a stop.
+func Encode(pairs []Pair) []int fails cbor.TooBig {
+	let mut out = cbor.MStart()
+	for p in pairs {
+		out = out.Concat(cbor.Text(p.Key))
+		out = out.Concat(try cbor.HeadBytes(0, p.N))
+	}
+	out.Append(255)
+}
+
+// FirstKey reads the map start and the first key's head.
+func FirstKey(bytes []int) cbor.Head fails cbor.Truncated | cbor.BadInfo {
+	let start = try cbor.Read(bytes)
+	if start.Major != 5 || start.Arg != -1 {
+		fail cbor.BadInfo{start.Arg}
+	}
+	try cbor.Read(bytes[1:])
+}
+
+// Size is the number of bytes and of pairs, folded.
+func Size(bytes []int, pairs []Pair) int {
+	bytes.Len()*10 + pairs.Len()
+}

@@ -1,0 +1,38 @@
+// Package access parses one line of an access log (a slice of
+// examples/logstat/access): host, method, path, status and bytes. The
+// record and the failures cross to stats and the root.
+import strconv
+import strings
+
+// Line is one request of the log.
+type Line { Host string, Method string, Path string, Status int, Bytes int }
+
+// BadLine is a line that does not have the five fields.
+type BadLine { No int, Want int, Got int }
+
+// BadStatus is a status or a byte count that is not an integer.
+type BadStatus { No int, Text string }
+
+// Parse is the line at number no (from 1).
+func Parse(text string, no int) Line fails BadLine | BadStatus {
+	let fields = strings.Fields(text)
+	if fields.Len() != 5 {
+		return BadLine{No: no, Want: 5, Got: fields.Len()}
+	}
+	let status = strconv.Atoi(fields[3]) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		fail BadStatus{No: no, Text: fields[3]}
+	}
+	Line{Host: fields[0], Method: fields[1], Path: fields[2], Status: status, Bytes: try bytesOf(fields[4], no)}
+}
+
+// bytesOf is the integer of text, the last field of line no.
+func bytesOf(text string, no int) int fails BadStatus {
+	strconv.Atoi(text) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		fail BadStatus{No: no, Text: text}
+	}
+}
+
+// ServerError is a status of 500 or more.
+func ServerError(l Line) bool { l.Status >= 500 }

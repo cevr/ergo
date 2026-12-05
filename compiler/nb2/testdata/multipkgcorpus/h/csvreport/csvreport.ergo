@@ -1,0 +1,46 @@
+// The csvreport program groups a fixed file's readings by region and
+// totals them, catching csv's and report's failures across the package
+// lines.
+import option
+import prog/csv
+import prog/report
+
+// Trip is what the program refused while it ran.
+type Trip { Broken int, Bad int }
+
+// Rows is the rows of text, and a bad row is counted in t.
+func Rows(t mut Trip, text string) []csv.Row {
+	csv.Parse(text) catch {
+	case csv.BadRow as e:
+		t.Broken = e.Got*10 + e.Want + e.Line
+		[]csv.Row{}
+	}
+}
+
+// Loaded is the readings of rows, and a bad number is counted in t.
+func Loaded(t mut Trip, rows []csv.Row) []report.Reading {
+	report.Load(rows) catch {
+	case report.BadInt as e:
+		t.Bad = e.Text.Len() + e.Line
+		[]report.Reading{}
+	}
+}
+
+func Main(argc int) int {
+	let mut t = Trip{Broken: 0, Bad: 0}
+	let text = "alpha,eu,3\nbeta,eu,4\ngamma,us,8\ndelta,eu,-1\n"
+	let readings = Loaded(&t, Rows(&t, text))
+	let _ = Rows(&t, "a,b\n")
+	let _ = Loaded(&t, []csv.Row{csv.Row{Fields: []string{"x", "y", "nope"}, Line: 9}})
+	let eu = report.InRegion(readings, "eu")
+	let us = report.InRegion(readings, "us")
+	let total = report.Total(readings) catch { case report.NoRows: 0 }
+	let empty = report.Total([]report.Reading{}) catch { case report.NoRows: 1 }
+	let name = match report.Largest(us) {
+	case option.Some as r:
+		r.Value.Name
+	case option.None:
+		"none"
+	}
+	total + eu.Len()*10 + us.Len()*100 + empty + name.Len() + t.Broken + t.Bad + argc
+}

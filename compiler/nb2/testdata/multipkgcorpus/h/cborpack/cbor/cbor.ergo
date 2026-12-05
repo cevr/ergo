@@ -1,0 +1,75 @@
+// Package cbor is the CBOR head codec (a slice of examples/cborpack/cbor):
+// a major type and its argument are the shortest head that holds it, and a
+// text string is a head and the bytes of its characters. The records and
+// the failures cross to pack and the root.
+// Head is one CBOR data item's major type and argument; -1 is the
+// indefinite length that a map start writes.
+type Head { Major int, Arg int }
+
+// TooBig is an argument that the shortest head refuses: a negative
+// integer or one above two bytes wide.
+type TooBig { N int }
+
+// Truncated is a byte string that ends before the head it starts does.
+type Truncated { At int }
+
+// BadInfo is an additional information of 28 to 30, which RFC 8949
+// reserves.
+type BadInfo { Info int }
+
+// HeadBytes is the head of major type major with argument n: the shortest
+// of one, two or three bytes.
+func HeadBytes(major int, n int) []int fails TooBig {
+	if n < 0 || n > 65535 {
+		fail TooBig{n}
+	}
+	if n < 24 {
+		return []int{major*32 + n}
+	}
+	if n < 256 {
+		return []int{major*32 + 24, n}
+	}
+	[]int{major*32 + 25, n / 256, n % 256}
+}
+
+// Text is the text string s of at most 23 characters.
+func Text(s string) []int {
+	let mut out = HeadBytes(3, s.Len()) catch { case TooBig: []int{} }
+	for i in 0..s.Len() {
+		out = out.Append(int(s[i]))
+	}
+	out
+}
+
+// MStart is the indefinite-length map start, 0xbf.
+func MStart() []int { []int{191} }
+
+// Read is the head that bytes starts with; its argument is -1 for an
+// indefinite length.
+func Read(bytes []int) Head fails Truncated | BadInfo {
+	if bytes.Len() == 0 {
+		fail Truncated{0}
+	}
+	let first = bytes[0]
+	let major = first / 32
+	let info = first % 32
+	if info < 24 {
+		return Head{Major: major, Arg: info}
+	}
+	if info == 24 {
+		if bytes.Len() < 2 {
+			fail Truncated{1}
+		}
+		return Head{Major: major, Arg: bytes[1]}
+	}
+	if info == 25 {
+		if bytes.Len() < 3 {
+			fail Truncated{2}
+		}
+		return Head{Major: major, Arg: bytes[1]*256 + bytes[2]}
+	}
+	if info == 31 {
+		return Head{Major: major, Arg: -1}
+	}
+	BadInfo{info}
+}

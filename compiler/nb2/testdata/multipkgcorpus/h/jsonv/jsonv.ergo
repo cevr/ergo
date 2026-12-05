@@ -1,0 +1,42 @@
+// The jsonv program parses fixed documents and validates them against
+// schemas, catching json's and schema's failures across the package lines.
+import prog/json
+import prog/schema
+
+// Trip is what the program refused while it ran.
+type Trip { Broken int, Wrong int }
+
+// Parsed is the value of text, and a refused text is counted in t.
+func Parsed(t mut Trip, text string) json.Value {
+	json.Parse(text) catch {
+	case json.Unexpected as e:
+		t.Broken = t.Broken + e.At + 1
+		json.Null
+	case json.Unterminated as e:
+		t.Broken = t.Broken + e.At + 2
+		json.Null
+	}
+}
+
+// Checked is the size of v under s, and a wrong kind is counted in t.
+func Checked(t mut Trip, s schema.Schema, v json.Value) int {
+	schema.Check(s, v) catch {
+	case schema.WrongType as w:
+		t.Wrong = t.Wrong + w.Want.Len() + w.Got.Len()
+		0
+	}
+}
+
+func Main(argc int) int {
+	let mut t = Trip{Broken: 0, Wrong: 0}
+	let list = Parsed(&t, "[\"a\", 12, [true, null], \"bc\"]")
+	let nested = schema.AnArray{schema.AnArray{schema.ANumber}}
+	let ok = Checked(&t, nested, Parsed(&t, "[[1,2],[3]]"))
+	let hello = Parsed(&t, "\"hello\"")
+	let pass = Checked(&t, schema.AString, hello)
+	let _ = Checked(&t, schema.ANumber, hello)
+	let any = Checked(&t, schema.Any, list)
+	let _ = Parsed(&t, "[\"unterminated")
+	let _ = Parsed(&t, "nope")
+	schema.Size(list) + ok + pass + any + json.Show(list).Len() + t.Broken + t.Wrong + argc
+}

@@ -1,0 +1,30 @@
+// The logstat program summarizes a fixed access log, catching access's and
+// stats' failures across the package lines.
+import prog/access
+import prog/stats
+
+func Main(argc int) int {
+	let text = "10.0.0.1 GET /a 200 120\n10.0.0.2 POST /b 500 40\n10.0.0.3 GET /c 404 30\noops\n10.0.0.4 GET /d nope 10\n10.0.0.5 GET /e 200 7\n"
+	let (lines, refused) = stats.ParseAll(text)
+	let s = stats.Summarize(lines) catch {
+	case stats.NoLines:
+		stats.Summary{Requests: 0, Errors: 0, Bytes: 0}
+	}
+	let empty = stats.Summarize([]access.Line{}) catch {
+	case stats.NoLines:
+		stats.Summary{Requests: 7, Errors: 0, Bytes: 0}
+	}
+	let badLine = access.Parse("x", 9) catch {
+	case access.BadLine as b:
+		access.Line{Host: "", Method: "", Path: "", Status: b.Got*10 + b.Want, Bytes: 0}
+	case access.BadStatus as e:
+		access.Line{Host: "", Method: "", Path: "", Status: e.Text.Len(), Bytes: 0}
+	}
+	let badStatus = access.Parse("h GET /x nope 5", 3) catch {
+	case access.BadLine as b:
+		access.Line{Host: "", Method: "", Path: "", Status: b.Got, Bytes: 0}
+	case access.BadStatus as e:
+		access.Line{Host: "", Method: "", Path: "", Status: e.Text.Len() + e.No, Bytes: 0}
+	}
+	s.Requests*1000 + s.Errors*100 + s.Bytes + stats.Share(s) + refused + empty.Requests + badLine.Status + badStatus.Status + stats.Largest(lines).Len() + argc
+}

@@ -1,0 +1,42 @@
+// The cborpack program encodes a fixed registry as CBOR maps and reads the
+// heads back, catching cbor's failures across the package line.
+import prog/cbor
+import prog/pack
+
+// Trip is what the program refused while it ran.
+type Trip { TooBig int, BadInfo int }
+
+// Encoded is the bytes of pairs, and a number too big is counted in t.
+func Encoded(t mut Trip, pairs []pack.Pair) []int {
+	pack.Encode(pairs) catch {
+	case cbor.TooBig as e:
+		t.TooBig = e.N
+		[]int{}
+	}
+}
+
+// First is the first key's head of bytes, and a bad head is counted in t.
+func First(t mut Trip, bytes []int) cbor.Head {
+	pack.FirstKey(bytes) catch {
+	case cbor.Truncated as e:
+		cbor.Head{Major: -1, Arg: e.At}
+	case cbor.BadInfo as b:
+		t.BadInfo = b.Info
+		cbor.Head{Major: -2, Arg: b.Info}
+	}
+}
+
+func Main(argc int) int {
+	let mut t = Trip{TooBig: 0, BadInfo: 0}
+	let pairs = []pack.Pair{
+		pack.Pair{Key: "id", N: 7},
+		pack.Pair{Key: "size", N: 300},
+		pack.Pair{Key: "n", N: 23},
+	}
+	let bytes = Encoded(&t, pairs)
+	let key = First(&t, bytes)
+	let huge = Encoded(&t, []pack.Pair{pack.Pair{Key: "huge", N: 70000}})
+	let bad = First(&t, []int{28})
+	let truncated = First(&t, []int{})
+	bytes.Len()*100 + key.Major*10 + key.Arg + huge.Len() + bad.Major + truncated.Major + truncated.Arg + t.TooBig%1000 + t.BadInfo + pack.Size(bytes, pairs) + argc
+}
