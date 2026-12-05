@@ -7,6 +7,7 @@ What the compiler checks, with programs. This page is the old README's tour, mov
 Ergo reads like Go and compiles to plain Go. What Go leaves to convention, Ergo writes in the signature: every expected failure, every service a function needs, every cleanup, every task and every rule that must always hold. The compiler checks all of it, then erases it, so the Go it emits is the Go you would write by hand.
 
 ```go
+import time
 import timeout
 
 type NotFound { Name string }
@@ -51,19 +52,21 @@ func Address(name string) string needs Resolver | time.Scheduler {
 The binary binds the contract to providers in a context. Package `memory` holds two of them, `Static`, which answers, and `Empty`; the binary's context `Memory` binds `hosts.Resolver` to `Static`:
 
 ```go
+import io
 import lookup/hosts
 import lookup/memory
+import os
 import time
 
 // This binary is the only place that chooses the providers. Memory binds
 // the static resolver and a time.Manual, so a test needs no host; main
 // replaces the Manual with the host's scheduler, which needs Ambient.
-let Memory = context { Scheduler: time.NewManual(0), hosts.Resolver: memory.Static }
+let Memory = context { time.Scheduler: time.NewManual(0), hosts.Resolver: memory.Static }
 let Missing = context { Memory, replace hosts.Resolver: memory.Empty }
 
-func main() needs Console | Ambient {
-	let live = context { Memory, replace Scheduler: NewLiveScheduler() }
-	Console.Println(with live { hosts.Address("example.org") })
+func main() needs io.Console | os.Ambient {
+	let live = context { Memory, replace time.Scheduler: time.NewLiveScheduler() }
+	io.Console.Println(with live { hosts.Address("example.org") })
 }
 
 test ResolveAnswers {
@@ -84,10 +87,11 @@ The program below is the language as the owner designed it on 2026-11-03. It is 
 
 ```go
 import testing
+import time
 import timeout
 
 // A signature lists every expected failure and every service the caller must supply.
-func Fetch(url URL, size int64) Reply fails Refused | Busy | timeout.Expired needs Pool | Transport | Scheduler {
+func Fetch(url URL, size int64) Reply fails Refused | Busy | timeout.Expired needs Pool | Transport | time.Scheduler {
 	return timeout.After(2s) { // the block runs as a child task; at 2s it is stopped and drained
 		let conn = try Pool.Acquire(url.Host) // a resource: released on every exit, the timeout included
 		Transport.Send(conn, size)            // lends conn for the call
@@ -104,9 +108,9 @@ type Transport {
 
 // A test with replaced providers and virtual time: no sleeps and no mock framework.
 let SlowWorld = context {
-	Pool:      MemoryPool{},
-	Transport: NewSlowTransport,       // a constructor: it answers after 5s on this context's Scheduler
-	Scheduler: testing.VirtualClock{}, // jumps to the next timer when every task waits
+	Pool:           MemoryPool{},
+	Transport:      NewSlowTransport,        // a constructor: it answers after 5s on this context's Scheduler
+	time.Scheduler: testing.VirtualClock{},  // jumps to the next timer when every task waits
 }
 
 test SlowTransportTimesOut {
@@ -127,7 +131,7 @@ From the signature alone you know how `Fetch` can fail and what it needs. The co
 Every task belongs to a scope. The scope waits for its tasks, stops them on a timeout, and keeps every cause when several fail.
 
 ```go
-func Addresses(names []string) []Answer fails NotFound | timeout.Expired needs Resolver | Scheduler {
+func Addresses(names []string) []Answer fails NotFound | timeout.Expired needs Resolver | time.Scheduler {
 	return timeout.After(2s) {
 		tasks.Transform(names, 8, func(name string) Answer fails NotFound needs Resolver {
 			return Resolver.Resolve(name)
