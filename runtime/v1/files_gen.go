@@ -557,6 +557,7 @@ var bodyTable = []bodyRow{
 	{"Op.Hold", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "A", Constraint: "any"}, {Name: "F", Constraint: "any"}}, Wait: "none", Package: Path}}},
 	{"Op.Release", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "A", Constraint: "any"}, {Name: "F", Constraint: "any"}}, Params: []Param{{Type: "F"}}, Wait: "none", Package: Path}}},
 	{"Op.Unread", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "A", Constraint: "any"}, {Name: "F", Constraint: "any"}}, Results: []string{"[]A"}, Wait: "none", Package: Path}}},
+	{"Op.WaitCall", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "A", Constraint: "any"}, {Name: "F", Constraint: "any"}}, Hidden: []Hidden{"task"}, Wait: "caller", Package: Path}}},
 	{"OpenQueue.Cap", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Results: []string{"int"}, Wait: "none", Package: Path}}},
 	{"OpenQueue.Len", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Results: []string{"int"}, Wait: "none", Package: Path}}},
 	{"OpenQueue.Offer", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "T"}}, Results: []string{"error"}, Wait: "none", Package: Path}}},

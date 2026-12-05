@@ -239,6 +239,17 @@
       "killers": [
         "internal/stage0/lower:TestStdLawsRun"
       ]
+    },
+    {
+      "name": "testing-script-waitcall-noop",
+      "origin": "wf10 V-STD-TESTING-SCRIPT-WAIT-CALL",
+      "file": "runtime/v1/script.go",
+      "from": "for len(o.calls) <= o.read {",
+      "to": "for false {",
+      "rule": "WaitCall returns only once Unread is not empty: a call no Calls read was recorded.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
     }
   ]
 }
