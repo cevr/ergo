@@ -4414,6 +4414,125 @@
       "killers": [
         "modules/atlas/termstatus:law:EveryStateIsShown"
       ]
+    },
+    {
+      "name": "atlas-handoff-append-reuses-cursor",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "AppendLog",
+      "from": "\tlet nextSeq = LogCursor(log.Events) + LogSeq(1)\n",
+      "to": "\tlet nextSeq = LogCursor(log.Events)\n",
+      "rule": "AppendLog must assign a strictly higher sequence cursor than every prior event in the log.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:AppendPreservesPrefixAndCursorSuffix"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:AppendPreservesPrefixAndCursorSuffix"
+      ]
+    },
+    {
+      "name": "atlas-handoff-thread-drops-items-on-handoff",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\tcase SessionHandedOff as h:\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "to": "\t\tcase SessionHandedOff as h:\n\t\t\titems = []ThreadItem{}\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "rule": "Thread-addressed wakes, monitors, parentage, mail, questions, and commitments survive across disposable session handoffs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
+    },
+    {
+      "name": "atlas-handoff-thread-breaks-session-order",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n\t\t\tsessions = appendUniqueSession(sessions, h.Next)\n",
+      "to": "\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "rule": "ProjectThread aggregates disposable sessions in hand-off order including the target Next session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
+    },
+    {
+      "name": "atlas-handoff-cited-keeps-superseded-fact",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\tcase FactSuperseded as fs:\n\t\t\tcited = invalidateFacts(cited, fs.Key, fs.PriorSeq)\n",
+      "to": "\t\tcase FactSuperseded as fs:\n",
+      "rule": "FactSuperseded must invalidate prior cited entries matching the superseded key or PriorSeq.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+      ]
+    },
+    {
+      "name": "atlas-handoff-cited-retraction-keeps-empty",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\t\tif fs.Value != \"\" {\n\t\t\t\tcited = cited.Append(CitedFact{Key: fs.Key, Value: fs.Value, CitedSeq: e.Seq})\n\t\t\t}\n",
+      "to": "\t\t\tcited = cited.Append(CitedFact{Key: fs.Key, Value: fs.Value, CitedSeq: e.Seq})\n",
+      "rule": "An empty-value FactSuperseded retracts the key from the cited cache without inserting an empty entry.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+      ]
+    },
+    {
+      "name": "atlas-handoff-project-leaks-other-project",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectOfThreads",
+      "from": "\t\tif e.Project == project {\n\t\t\tprojEvents = projEvents.Append(e)\n\t\t\tthreadIDs = appendUniqueThread(threadIDs, e.Thread)\n\t\t}\n",
+      "to": "\t\tprojEvents = projEvents.Append(e)\n\t\tthreadIDs = appendUniqueThread(threadIDs, e.Thread)\n",
+      "rule": "ProjectOfThreads must partition events by ProjectID so unrelated projects never leak into a project view.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ProjectViewPartitionsThreads"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ProjectViewPartitionsThreads"
+      ]
+    },
+    {
+      "name": "atlas-handoff-build-loses-prev-session",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "BuildHandoff",
+      "from": "\t\tPrevSession: priorSessionForHandoff(tv, next),\n",
+      "to": "\t\tPrevSession: option.None,\n",
+      "rule": "BuildHandoff must carry PrevSession so the new session holds a pointer to the prior session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
     }
   ]
 }
