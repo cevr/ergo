@@ -452,7 +452,7 @@ test OfficialSigV4TestVectors {
 		SecretAccessKey: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
 		SessionToken:    option.None,
 	}
-	let t = time.Parse(time.RFC3339, "2015-08-30T12:36:00Z") catch { case time.ParseError: return }
+	let t = time.Unix(1440938160, 0) // 2015-08-30T12:36:00Z
 
 	// 1. Official AWS SigV4 test suite: get-vanilla
 	let getVanilla = http.Request{
