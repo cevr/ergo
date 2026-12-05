@@ -1,3 +1,4 @@
+import bits
 import compiler/ir
 import compiler/ir/handoff
 import exec
@@ -150,7 +151,7 @@ func flipFirstByte(s string) string {
 }
 
 func verifyRouteB(seed int, keep bool) fails os.Exit needs os.Process | exec.Runner | fs.Files | fs.Writes | io.Stdout {
-	let specImg = handoff.VerifyFixture(uint32(seed)) catch {
+	let specImg = handoff.VerifyFixture(uint32(bits.Unsigned64(int64(seed)) & 0xffffffff)) catch {
 	case handoff.Malformed as m:
 		return fail("specimen seed \(seed), section \(m.Section), row \(m.Row): \(m.Why)")
 	}
@@ -337,7 +338,7 @@ func main() fails os.Exit needs os.Ambient {
 			return usage()
 		}
 		if emit {
-			let p = handoff.VerifyFixture(uint32(seed)) catch {
+			let p = handoff.VerifyFixture(uint32(bits.Unsigned64(int64(seed)) & 0xffffffff)) catch {
 			case handoff.Malformed as m:
 				return fail("seed \(seed), section \(m.Section), row \(m.Row): \(m.Why)")
 			}
