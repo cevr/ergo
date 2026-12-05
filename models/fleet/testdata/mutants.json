@@ -48,8 +48,8 @@
       "decl": "next",
       "from": "let n2 = if n.Holds { Node{..deposed(n), Seen: seen} }",
       "to": "let n2 = if false { Node{..deposed(n), Seen: seen} }",
-      "rule": "A holder whose record moved on learns it on its renewal read, so a live node with a valid lease can take the cell over (law Design.TakenOverWithin).",
-      "killers": ["models/fleet:law:Design.TakenOverWithin"]
+      "rule": "A holder whose record moved on learns it on its renewal read, so a stale holder is deposed within one read (law Design.StaleHolderDeposedWithinOneRead).",
+      "killers": ["models/fleet:law:Design.StaleHolderDeposedWithinOneRead"]
     },
     {
       "name": "fleet-checkpoint-with-a-tail", "origin": "wf10 FLEET-REPLICATE r2",
