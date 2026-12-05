@@ -1,0 +1,13 @@
+// StoppedScheduleStaysStopped: the seed-18 witness of
+// STD-SCHEDULE-STOP-FINAL. Run 1 draws a wait past the 7s limit and run 2,
+// at 4s, a smaller one that fits; UpTo once stopped at run 1 and continued
+// at run 2. Now the long wait is cut to end at the limit, and the stop
+// comes at the limit and stays.
+test StoppedScheduleStaysStopped {
+	let u = UpTo(Jitter(Spaced(10s), 0.0, 1.0, uint64(18)), 7s)
+	let first = Decide(u, 1, 0s)
+	assert first == Continue{7s}
+	assert first != Stop || Decide(u, 2, 4s) == Stop
+	assert Decide(u, 2, 7s) == Stop
+	assert Decide(u, 3, 9s) == Stop
+}
