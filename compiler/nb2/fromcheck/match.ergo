@@ -7,7 +7,7 @@ import option
 // listValue is the value of a statement list (a case's or an arm's body):
 // its last statement's, as want.
 func listValue(pb mut Pb, fb mut Fb, l syntax.List, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let k = syntax.Len(l)
 	if k == 0 {
 		return unitLocal(fb)
@@ -37,16 +37,16 @@ func armList(pb mut Pb, fb mut Fb, d int, l syntax.List) fails Refused {
 
 // patName is the type name a pattern names (Circle, option.None,
 // option.Some[int]): its last identifier.
-func patName(fb mut Fb, p dense.ID[syntax.Node]) string {
-	match syntax.ViewOf(fb.p.Tree, p) {
+func patName(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
 	case syntax.Name:
-		text(fb, p)
+		try text(pb, fb, p)
 	case syntax.SelectorExpr as se:
-		text(fb, se.Sel)
+		try text(pb, fb, se.Sel)
 	case syntax.IndexExpr as ie:
-		patName(fb, ie.X)
+		try patName(pb, fb, ie.X)
 	case syntax.ParenExpr as pe:
-		patName(fb, pe.X)
+		try patName(pb, fb, pe.X)
 	case _:
 		""
 	}
@@ -66,7 +66,7 @@ func variantIndex(pb mut Pb, u int, name string) int {
 // falls through, else it jumps to no; it gives the local a binding (case
 // T as x) names: the variant's payload, else s.
 func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let st = fb.locals[s]
 	let tt = pb.tab.Types[st]
 	match syntax.ViewOf(tr, p) {
@@ -74,10 +74,10 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return try patTest(pb, fb, pe.X, s, no)
 	case syntax.AsPattern as ap:
 		let inner = try patTest(pb, fb, ap.X, s, no)
-		if text(fb, ap.Name) != "_" {
+		if try text(pb, fb, ap.Name) != "_" {
 			let b = newLocal(fb, fb.locals[inner])
 			emit(fb, ins(mir.OMove, b, inner, -1, -1))
-			fb.vars = fb.vars.Put(pnodeIx(fb, ap.Name), b)
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), b)
 		}
 		return inner
 	case syntax.CompositeLit as cl:
@@ -86,7 +86,7 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		return try tupleTest(pb, fb, te, s, no)
 	case _:
 	}
-	let name = patName(fb, p)
+	let name = try patName(pb, fb, p)
 	if name == "_" {
 		return s
 	}
@@ -131,7 +131,7 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 // then each field's pattern on the field; a name the checker made a binder
 // binds the field. It gives the matched record.
 func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let ty = match dense.Unpack(cl.Type) {
 	case option.Some as t:
 		t.Value
@@ -147,21 +147,21 @@ func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int
 		let e = syntax.Item(tr, cl.Elts, i)
 		let (fi, sub) = match syntax.ViewOf(tr, e) {
 		case syntax.KeyValueExpr as kv:
-			(try fieldIndex(pb, fb, rt, text(fb, kv.Key)), kv.Value)
+			(try fieldIndex(pb, fb, rt, try text(pb, fb, kv.Key)), kv.Value)
 		case _:
 			(i, e)
 		}
 		if fi >= pb.tab.Types[rt].Fields.Len() {
 			return refuse("match: too many field patterns")
 		}
-		if text(fb, sub) == "_" {
+		if try text(pb, fb, sub) == "_" {
 			continue
 		}
 		let fl = newLocal(fb, pb.tab.Types[rt].Fields[fi].T)
 		emit(fb, ins(mir.OField, fl, r, fi, -1))
 		let binder = match syntax.ViewOf(tr, sub) {
 		case syntax.Name:
-			match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, sub)) {
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, sub)) {
 			case bind.NotUse:
 				true
 			case _:
@@ -171,7 +171,7 @@ func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int
 			false
 		}
 		if binder {
-			fb.vars = fb.vars.Put(pnodeIx(fb, sub), fl)
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), fl)
 		} else {
 			let _ = try patTest(pb, fb, sub, fl, no)
 		}
@@ -183,21 +183,21 @@ func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int
 // s: each element's pattern on its field, in order; a name the checker
 // made a binder binds the field. It gives s.
 func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let tt = pb.tab.Types[fb.locals[s]]
 	if tt.Kind != mir.KTuple || tt.Fields.Len() != syntax.Len(te.Elts) {
 		return refuse("match: a tuple pattern of \(syntax.Len(te.Elts)) on a \(tt.Name)")
 	}
 	for i in 0..syntax.Len(te.Elts) {
 		let sub = syntax.Item(tr, te.Elts, i)
-		if text(fb, sub) == "_" {
+		if try text(pb, fb, sub) == "_" {
 			continue
 		}
 		let fl = newLocal(fb, tt.Fields[i].T)
 		emit(fb, ins(mir.OField, fl, s, i, -1))
 		let binder = match syntax.ViewOf(tr, sub) {
 		case syntax.Name:
-			match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, sub)) {
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, sub)) {
 			case bind.NotUse:
 				true
 			case _:
@@ -207,7 +207,7 @@ func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fai
 			false
 		}
 		if binder {
-			fb.vars = fb.vars.Put(pnodeIx(fb, sub), fl)
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), fl)
 		} else {
 			let _ = try patTest(pb, fb, sub, fl, no)
 		}
@@ -224,8 +224,8 @@ type subject { local int, elems []subject }
 
 // subjectOf lowers the match subject n.
 func subjectOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) subject fails Refused {
-	let tr = fb.p.Tree
-	match syntax.ViewOf(tr, unparen(fb, n)) {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, try unparen(pb, fb, n)) {
 	case syntax.TupleExpr as te:
 		let mut es = []subject{}
 		for i in 0..syntax.Len(te.Elts) {
@@ -245,8 +245,8 @@ func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no in
 		let _ = try patTest(pb, fb, p, s.local, no)
 		return
 	}
-	let tr = fb.p.Tree
-	let q = unparen(fb, p)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let q = try unparen(pb, fb, p)
 	match syntax.ViewOf(tr, q) {
 	case syntax.TupleExpr as te:
 		if syntax.Len(te.Elts) != s.elems.Len() {
@@ -254,19 +254,19 @@ func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no in
 		}
 		for i, e in s.elems {
 			let sub = syntax.Item(tr, te.Elts, i)
-			if text(fb, sub) == "_" {
+			if try text(pb, fb, sub) == "_" {
 				continue
 			}
-			if e.local >= 0 && isBinder(fb, sub) {
+			if e.local >= 0 && try isBinder(pb, fb, sub) {
 				let b = newLocal(fb, fb.locals[e.local])
 				emit(fb, ins(mir.OMove, b, e.local, -1, -1))
-				fb.vars = fb.vars.Put(pnodeIx(fb, sub), b)
+				fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), b)
 			} else {
 				try subjectTest(pb, fb, sub, e, no)
 			}
 		}
 	case syntax.Name:
-		if text(fb, q) != "_" {
+		if try text(pb, fb, q) != "_" {
 			return refuse("match: a name bound to a tuple literal subject")
 		}
 	case _:
@@ -275,10 +275,10 @@ func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no in
 }
 
 // isBinder is whether the pattern p is a name the checker made a binder.
-func isBinder(fb mut Fb, p dense.ID[syntax.Node]) bool {
-	match syntax.ViewOf(fb.p.Tree, p) {
+func isBinder(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
 	case syntax.Name:
-		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, p)) {
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, p)) {
 		case bind.NotUse:
 			true
 		case _:
@@ -293,9 +293,9 @@ func isBinder(fb mut Fb, p dense.ID[syntax.Node]) bool {
 // first that matches runs its body; a match no case takes is a defect
 // (the checker proved it exhaustive, so it is unreachable).
 func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwitchStmt, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let s = try subjectOf(pb, fb, ts.Subject)
-	let d = joinLocal(pb, fb, n, want)
+	let d = try joinLocal(pb, fb, n, want)
 	let end = newLabel(fb)
 	for i in 0..syntax.Len(ts.Clauses) {
 		let cn = syntax.Item(tr, ts.Clauses, i)
@@ -339,9 +339,9 @@ func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwi
 // default a value switch no case takes is a defect (the checker proved it
 // exhaustive), a statement switch does nothing.
 func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.SwitchStmt, want int) int fails Refused {
-	let tr = fb.p.Tree
+	let tr = (try parsedOf(pb, fb)).Tree
 	let s = try lowerExpr(pb, fb, ss.Tag, -1)
-	let d = joinLocal(pb, fb, n, want)
+	let d = try joinLocal(pb, fb, n, want)
 	let end = newLabel(fb)
 	let mut dflt = -1
 	for i in 0..syntax.Len(ss.Clauses) {
@@ -353,7 +353,7 @@ func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.Switch
 			return refuse("switch: clause kind \(syntax.KindOf(tr, cn))")
 		}
 		let k = syntax.Len(cc.List)
-		if k == 0 || k == 1 && patName(fb, syntax.Item(tr, cc.List, 0)) == "_" {
+		if k == 0 || k == 1 && try patName(pb, fb, syntax.Item(tr, cc.List, 0)) == "_" {
 			dflt = i
 			continue
 		}

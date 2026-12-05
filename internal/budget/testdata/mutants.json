@@ -194,8 +194,8 @@
       "name": "budget-no-slice-cap",
       "origin": "wf10 WS4c (model RealWithinMemory)",
       "file": "internal/budget/run_unix.go",
-      "from": "\t\texec.Command(\"systemctl\", \"--user\", \"set-property\", \"--runtime\", slice, \"MemoryMax=\"+strconv.FormatInt(g.slice, 10), \"MemorySwapMax=0\").Run()\n",
-      "to": "\n",
+      "from": "\t\t\tprops = append(props, \"MemoryMax=\"+strconv.FormatInt(g.slice, 10), \"MemorySwapMax=0\")\n",
+      "to": "",
       "rule": "The budget's commands together are capped at the budget's memory.",
       "killers": ["internal/budget:TestSliceCapsTheBudget"]
     },

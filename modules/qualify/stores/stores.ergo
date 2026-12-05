@@ -10,6 +10,7 @@
 // emptied after the case, and objstore-qualify/ before the first. A
 // qualification therefore needs objstore-qualify/ to itself.
 
+import core
 import gen
 import github.com/cevr/ergo/modules/objstore/objstore
 import github.com/cevr/ergo/modules/qualify/qualify
@@ -30,7 +31,7 @@ type Under { ns string, s objstore.Store } implements objstore.Store
 
 func inner(u Under, key objstore.Key) objstore.Key fails objstore.Unavailable {
 	objstore.ParseKey(u.ns + string(key)) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "qualify", Reason: "the key \(key) is too long under \(u.ns)"}
 	}
 }
@@ -62,7 +63,7 @@ func List(u Under, prefix string) []objstore.Key fails objstore.Unavailable {
 	let mut keys = []objstore.Key{}
 	for k in try u.s.List(u.ns + prefix) {
 		let key = objstore.ParseKey(strings.TrimPrefix(string(k), u.ns)) catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return objstore.Unavailable{Store: "qualify", Reason: "the store listed \(k), which is no key under \(u.ns)"}
 		}
 		keys = keys.Append(key)
@@ -167,7 +168,7 @@ func inCase(s objstore.Store, next sync.Ref[int], n qualify.Notes, check func() 
 func drawKey() objstore.Key needs gen.Draws {
 	let name = qualify.Word("key", 1, 12)
 	objstore.ParseKey(name) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		objstore.Key("k")
 	}
 }
@@ -235,7 +236,7 @@ func listed() []objstore.Key fails objstore.Unavailable needs objstore.Store | o
 
 func factKey(name string) objstore.Key fails objstore.Unavailable {
 	objstore.ParseKey(name) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "qualify", Reason: "no key \(name)"}
 	}
 }

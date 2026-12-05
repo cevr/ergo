@@ -1,10 +1,12 @@
 import strings
 
-// SrcGenKinds names the four source-level generator templates targeting
+// SrcGenKinds names the seven source-level generator templates targeting
 // "two views of one thing" bugs across Go, compiler/nb2/interp (+ CheckRC),
-// and compiler/nb2/emit.
+// and compiler/nb2/emit. A template whose program starts with a "// want: "
+// line is held to that value, its reference, instead of the Go route's
+// (rangeorder: Go leaves the order unspecified).
 func SrcGenKinds() []string {
-	[]string{"formut", "clomut", "failset", "aliasmut"}
+	[]string{"formut", "clomut", "failset", "aliasmut", "unsigned", "rangebound", "rangeorder"}
 }
 
 // SrcGen renders a deterministic standalone .ergo program for kind and seed,
@@ -19,6 +21,15 @@ func SrcGen(kind string, seed int) string {
 	}
 	if kind == "failset" {
 		return srcGenFailSet(&r, seed)
+	}
+	if kind == "unsigned" {
+		return srcGenUnsigned(seed)
+	}
+	if kind == "rangebound" {
+		return srcGenRangeBound(&r, seed)
+	}
+	if kind == "rangeorder" {
+		return srcGenRangeOrder(&r, seed)
 	}
 	srcGenAliasMut(&r, seed)
 }
@@ -251,11 +262,186 @@ func srcGenAliasMut(r mut rng, seed int) string {
 		"}\n"
 }
 
-// SrcGenProducesDistinctValidTemplates verifies all four source-level templates
+// unsignedTy is an unsigned type of the "unsigned" template: its source
+// name, the suffix of the declarations made for it and its width in bits.
+type unsignedTy { name string, sfx string, bits int }
+
+func unsignedTys() []unsignedTy {
+	[]unsignedTy{
+		unsignedTy{name: "byte", sfx: "By", bits: 8},
+		unsignedTy{name: "uint8", sfx: "U8", bits: 8},
+		unsignedTy{name: "uint16", sfx: "U16", bits: 16},
+		unsignedTy{name: "uint32", sfx: "U32", bits: 32},
+		unsignedTy{name: "uint64", sfx: "U64", bits: 64},
+		unsignedTy{name: "uint", sfx: "U", bits: 64},
+	}
+}
+
+// unsignedSites names, in order, the places the "unsigned" template loads
+// its two values from before it operates on them.
+func unsignedSites() []string {
+	[]string{"lit", "local", "slice", "field", "tuple", "union", "map", "closure", "arg", "result"}
+}
+
+func unsignedMask(bits int) uint64 {
+	let all uint64 = 0xFFFFFFFFFFFFFFFF
+	if bits == 64 { all } else { (uint64(1) << uint64(bits)) - uint64(1) }
+}
+
+// unsignedValue is value kind k of a bits-wide unsigned type: the top bit
+// alone, zero, one, the maximum, the top bit over random low bits, or a
+// random value.
+func unsignedValue(r mut rng, bits int, k int) uint64 {
+	let m = unsignedMask(bits)
+	let top = uint64(1) << uint64(bits-1)
+	if k == 0 {
+		top
+	} else if k == 1 {
+		uint64(0)
+	} else if k == 2 {
+		uint64(1)
+	} else if k == 3 {
+		m
+	} else if k == 4 {
+		(nextU64(r) & m) | top
+	} else {
+		nextU64(r) & m
+	}
+}
+
+// unsignedPair is the values a and b the "unsigned" template gives type
+// number i on seed: seeds 0 to 35 give every type every pair of the six
+// value kinds.
+func unsignedPair(seed int, i int, bits int) (uint64, uint64) {
+	let mut r = newRng(seed*131 + i)
+	let a = unsignedValue(&r, bits, (seed+i)%6)
+	let b = unsignedValue(&r, bits, (seed/6+i)%6)
+	(a, b)
+}
+
+// unsignedOps is the source of a string literal interpolating x and y of
+// type t, and of every operation the template checks on them.
+func unsignedOps(t unsignedTy, x string, y string) string {
+	let mut s = "\\(@X) \\(@Y) \\(@X < @Y) \\(@X <= @Y) \\(@X > @Y) \\(@X >= @Y) \\(@X + @Y) \\(@X - @Y) \\(@X * @Y) \\(@X / (@Y | @T(1))) \\(@X % (@Y | @T(1))) \\(@X >> (@Y % @T(\(t.bits))))"
+	if t.bits < 64 {
+		s = s + " \\(int(@X)) \\(uint64(@X)) \\(@T(uint64(@X)))"
+		if t.bits <= 16 {
+			s = s + " \\(uint32(@X))"
+		}
+	} else if t.name == "uint64" {
+		s = s + " \\(uint(@X))"
+	} else {
+		s = s + " \\(uint64(@X))"
+	}
+	s = s + " \\(@T(float64(@X / @T(2) + @X / @T(4) + @X / @T(8)))) \\(float64(@X) < float64(@Y)) \\(uint64(float64(@X) / 2.0))"
+	"\"" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "@X", x), "@Y", y), "@T", t.name) + "\""
+}
+
+// unsignedOpsWant is unsignedOps' text for the values a and b of type t,
+// computed on uint64 and cut to t's width: the Go route's answer.
+func unsignedOpsWant(t unsignedTy, a uint64, b uint64) string {
+	let m = unsignedMask(t.bits)
+	let d = b | uint64(1)
+	let mut s = "\(a) \(b) \(a < b) \(a <= b) \(a > b) \(a >= b) \((a + b) & m) \((a - b) & m) \((a * b) & m) \(a / d) \(a % d) \(a >> (b % uint64(t.bits)))"
+	if t.bits < 64 {
+		s = s + " \(int(a)) \(a) \(a)"
+		if t.bits <= 16 {
+			s = s + " \(a)"
+		}
+	} else {
+		s = s + " \(a)"
+	}
+	let v = a/uint64(2) + a/uint64(4) + a/uint64(8)
+	s + " \(uint64(float64(v))) \(float64(a) < float64(b)) \(uint64(float64(a) / 2.0))"
+}
+
+func unsignedGroup(t unsignedTy, a uint64, b uint64) string {
+	let ops = func(x string, y string) string { unsignedOps(t, x, y) }
+	let src = "type Rec@S { f @T, g @T }\n" +
+		"type Un@S = No@S | Has@S{v @T}\n" +
+		"type No@S {}\n" +
+		"func id@S(x @T) @T { x }\n" +
+		"func arg@S(x @T, y @T) string { \(ops("x", "y")) }\n" +
+		"func group@S(argc int) string {\n" +
+		"\tlet a0 @T = \(a)\n" +
+		"\tlet b0 @T = \(b)\n" +
+		"\tlet a = a0 * @T(argc)\n" +
+		"\tlet b = b0 * @T(argc)\n" +
+		"\tlet mut out = \"@T\"\n" +
+		"\tout = out + \" | lit: \" + \(ops("a0", "b0"))\n" +
+		"\tout = out + \" | local: \" + \(ops("a", "b"))\n" +
+		"\tlet s = []@T{a, b}\n" +
+		"\tout = out + \" | slice: \" + \(ops("s[0]", "s[1]"))\n" +
+		"\tlet r = Rec@S{f: a, g: b}\n" +
+		"\tout = out + \" | field: \" + \(ops("r.f", "r.g"))\n" +
+		"\tlet tp = (a, b)\n" +
+		"\tlet (ta, tb) = tp\n" +
+		"\tout = out + \" | tuple: \" + \(ops("ta", "tb"))\n" +
+		"\tlet ua Un@S = Has@S{v: a}\n" +
+		"\tlet ub Un@S = Has@S{v: b}\n" +
+		"\tlet utext = match ua {\n" +
+		"\tcase Has@S as ha:\n" +
+		"\t\tmatch ub {\n" +
+		"\t\tcase Has@S as hb:\n" +
+		"\t\t\t\(ops("ha.v", "hb.v"))\n" +
+		"\t\tcase No@S:\n" +
+		"\t\t\t\"\"\n" +
+		"\t\t}\n" +
+		"\tcase No@S:\n" +
+		"\t\t\"\"\n" +
+		"\t}\n" +
+		"\tout = out + \" | union: \" + utext\n" +
+		"\tlet m = Map[@T, @T]{a: b}\n" +
+		"\tlet mut mtext = \"\"\n" +
+		"\tfor k, v in m {\n" +
+		"\t\tmtext = \(ops("k", "v"))\n" +
+		"\t}\n" +
+		"\tout = out + \" | map: \" + mtext\n" +
+		"\tlet cl = func() string { \(ops("a", "b")) }\n" +
+		"\tout = out + \" | closure: \" + cl()\n" +
+		"\tout = out + \" | arg: \" + arg@S(a, b)\n" +
+		"\tout = out + \" | result: \" + \(ops("id@S(a)", "id@S(b)"))\n" +
+		"\tout\n" +
+		"}\n"
+	strings.ReplaceAll(strings.ReplaceAll(src, "@S", t.sfx), "@T", t.name)
+}
+
+// srcGenUnsigned is the "unsigned" template: every unsigned type at the
+// value pair unsignedPair gives it, loaded from each of unsignedSites,
+// interpolated, compared, divided, shifted, widened, narrowed, wrapped
+// and converted to float64 and back.
+func srcGenUnsigned(seed int) string {
+	let mut decls = ""
+	let mut parts = []string{}
+	for i, t in unsignedTys() {
+		let (a, b) = unsignedPair(seed, i, t.bits)
+		decls = decls + unsignedGroup(t, a, b)
+		parts = parts.Append("group\(t.sfx)(argc)")
+	}
+	"// srcgen unsigned seed=\(seed)\n" + decls + "func Main(argc int) string {\n\t" + strings.Join(parts, " + \" || \" + ") + "\n}\n"
+}
+
+// UnsignedWant is the result Main of SrcGen("unsigned", seed) returns on
+// the Go route, from a reference model in uint64.
+func UnsignedWant(seed int) string {
+	let mut groups = []string{}
+	for i, t in unsignedTys() {
+		let (a, b) = unsignedPair(seed, i, t.bits)
+		let ops = unsignedOpsWant(t, a, b)
+		let mut g = t.name
+		for site in unsignedSites() {
+			g = g + " | \(site): " + ops
+		}
+		groups = groups.Append(g)
+	}
+	strings.Join(groups, " || ")
+}
+
+// SrcGenProducesDistinctValidTemplates verifies all seven source-level templates
 // produce deterministic, non-empty Main(argc int) string programs across 50 seeds.
 law SrcGenProducesDistinctValidTemplates() {
 	let kinds = SrcGenKinds()
-	if kinds.Len() != 4 {
+	if kinds.Len() != 7 {
 		return false
 	}
 	for kind in kinds {
@@ -274,4 +460,99 @@ law SrcGenProducesDistinctValidTemplates() {
 		}
 	}
 	true
+}
+
+// srcGenRangeBound is three to six ranges whose bodies change what a bound
+// was read from: the variable of an end or a start, both, the slice whose
+// length is the end, a field of a local or of a mut parameter, a call's
+// state, and an inner range's end written by itself. Go reads a range's
+// bounds once, before the first turn, so none of those writes changes a
+// turn count. Each loop breaks after 60 turns, so a lowering that re-reads
+// a bound gives a wrong count instead of running on.
+func srcGenRangeBound(r mut rng, seed int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("// srcgen rangebound seed=\(seed)\n")
+	b.WriteString("type Box { Lo int, N int }\n\n")
+	b.WriteString("type Counter { K int }\n\n")
+	b.WriteString("func walk(p mut Box, d int) int {\n\tlet mut c = 0\n\tfor i in p.Lo..p.N {\n\t\tp.N = p.N + d\n\t\tp.Lo = p.Lo + 1\n\t\tc = c + i + 1\n\t\tif c > 4000 {\n\t\t\tbreak\n\t\t}\n\t}\n\tc\n}\n\n")
+	b.WriteString("func lim(c mut Counter, m int) int {\n\tc.K = c.K + 1\n\tc.K * m\n}\n\n")
+	b.WriteString("func Main(argc int) string {\n\tlet mut out = \"\"\n")
+	let loops = 3 + nextN(r, 4)
+	for j in 0..loops {
+		let a = 1 + nextN(r, 12)
+		let d = 1 + nextN(r, 3)
+		let op = if nextN(r, 2) == 0 { "+" } else { "-" }
+		let t = "t\(j)"
+		b.WriteString("\tlet mut \(t) = 0\n")
+		let shape = nextN(r, 8)
+		if shape == 0 {
+			b.WriteString("\tlet mut e\(j) = \(a) + argc\n\tfor _ in 0..e\(j) {\n\t\te\(j) = e\(j) \(op) \(d)\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(e\(j)) \\(\(t))\"\n")
+		} else if shape == 1 {
+			b.WriteString("\tlet mut s\(j) = \(nextN(r, 5)) + argc\n\tfor i in s\(j)..\(a + 4) {\n\t\ts\(j) = s\(j) \(op) \(d)\n\t\t\(t) = \(t) + i\n\t\tif \(t) > 600 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(s\(j)) \\(\(t))\"\n")
+		} else if shape == 2 {
+			b.WriteString("\tlet mut lo\(j) = argc\n\tlet mut hi\(j) = \(a)\n\tfor i in lo\(j)..hi\(j) {\n\t\tlo\(j) = lo\(j) + \(d)\n\t\thi\(j) = hi\(j) \(op) 1\n\t\t\(t) = \(t) + i\n\t\tif \(t) > 600 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(lo\(j)) \\(hi\(j)) \\(\(t))\"\n")
+		} else if shape == 3 {
+			b.WriteString("\tlet mut xs\(j) = []int{}\n\tfor i in 0..\(a) + argc {\n\t\txs\(j) = xs\(j).Append(i)\n\t}\n\tfor i in 0..xs\(j).Len() {\n\t\txs\(j) = xs\(j).Append(i * \(d))\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(xs\(j).Len()) \\(\(t))\"\n")
+		} else if shape == 4 {
+			b.WriteString("\tlet mut p\(j) = Box{Lo: argc, N: \(a)}\n\t\(t) = walk(&p\(j), \(op)\(d))\n\tout = out + \" \\(p\(j).Lo) \\(p\(j).N) \\(\(t))\"\n")
+		} else if shape == 5 {
+			b.WriteString("\tlet mut c\(j) = Counter{K: argc}\n\tfor _ in 0..lim(&c\(j), \(1 + nextN(r, 4))) {\n\t\tc\(j).K = c\(j).K + \(d)\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(c\(j).K) \\(\(t))\"\n")
+		} else if shape == 6 {
+			let n = 1 + nextN(r, 5)
+			b.WriteString("\tlet mut n\(j) = \(n) + argc\n\tfor _ in 0..n\(j) {\n\t\tfor _ in 0..n\(j) {\n\t\t\tn\(j) = n\(j) \(op) \(d)\n\t\t\t\(t) = \(t) + 1\n\t\t\tif \(t) > 60 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(n\(j)) \\(\(t))\"\n")
+		} else {
+			b.WriteString("\tlet mut b\(j) = Box{Lo: 0, N: \(a) + argc}\n\tfor _ in b\(j).Lo..b\(j).N {\n\t\tb\(j).N = b\(j).N \(op) \(d)\n\t\tb\(j).Lo = b\(j).Lo + 1\n\t\t\(t) = \(t) + 1\n\t\tif \(t) > 60 {\n\t\t\tbreak\n\t\t}\n\t}\n\tout = out + \" \\(b\(j).N) \\(\(t))\"\n")
+		}
+	}
+	b.WriteString("\tout\n}\n")
+	b.String()
+}
+
+// srcGenRangeOrder is a range whose one bound is a call that writes the
+// field the other bound reads. Ergo evaluates the bounds left to right
+// (design.md), once, before the first turn; Go leaves the order of the
+// field read against the call unspecified (gc reads the field last), so
+// the program's reference is its "// want: " line, the left-to-right
+// value this function computes, not the Go route.
+func srcGenRangeOrder(r mut rng, seed int) string {
+	let k0 = nextN(r, 6)
+	let a = 1 + nextN(r, 5)
+	let e = 4 + nextN(r, 12)
+	let form = nextN(r, 3)
+	let mut lo = k0
+	let mut hi = e
+	let mut startSrc = "st.K"
+	let mut endSrc = "lim(&st)"
+	if form == 1 {
+		lo = k0 * 2
+		startSrc = "st.K * 2"
+	} else if form == 2 {
+		lo = k0 + a
+		hi = k0 + a + e
+		startSrc = "lim2(&st)"
+		endSrc = "st.K + \(e)"
+	}
+	let mut first = -1
+	let mut sum = 0
+	for i in lo..hi {
+		if first < 0 {
+			first = i
+		}
+		sum = sum + i
+	}
+		"// want: \(first) \(sum) \(k0 + a)\n" +
+		"// srcgen rangeorder seed=\(seed)\n" +
+		"type Ctr { K int }\n\n" +
+		"func lim(c mut Ctr) int {\n\tc.K = c.K + \(a)\n\t\(e)\n}\n\n" +
+		"func lim2(c mut Ctr) int {\n\tc.K = c.K + \(a)\n\tc.K\n}\n\n" +
+		"func Main(argc int) string {\n" +
+		"\tlet mut st = Ctr{K: \(k0)}\n" +
+		"\tlet mut first = -1\n" +
+		"\tlet mut sum = 0\n" +
+		"\tfor i in \(startSrc)..\(endSrc) {\n" +
+		"\t\tif first < 0 {\n\t\t\tfirst = i\n\t\t}\n" +
+		"\t\tsum = sum + i\n" +
+		"\t}\n" +
+		"\t\"\\(first) \\(sum) \\(st.K)\"\n" +
+		"}\n"
 }

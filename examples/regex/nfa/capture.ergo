@@ -6,6 +6,7 @@
 // other dropped; that keeps the list as long as the program at most and
 // keeps the history of the path the reference engine would choose.
 
+import bits
 import machines
 import option
 import regexengine/syntax
@@ -64,7 +65,7 @@ func StepTags(r mut Running, rd Read) {
 			if st.Class.Has(rd.C) {
 				v.add(p, st.Next, t.H, at)
 			}
-		case Split, Save, Accept:
+		case Split | Save | Accept:
 		}
 	}
 	r.Work = TagWork{Steps: r.Work.Steps + r.Threads.Len(), Events: r.Work.Events + v.events}
@@ -245,11 +246,11 @@ func duplicateOf(n syntax.Node) string {
 // instruction for each byte, so its work is linear in the text even when
 // many paths reach one instruction, as in (?<A>a|a)* on a run of a.
 law TagWorkIsBounded(seed int) {
-	let n = int(uint64(seed) % 12)
+	let n = int(bits.Unsigned64(int64(seed)) % 12)
 	let doubled = syntax.Star{Of: syntax.Group{Name: "A", Of: syntax.Alt{Left: syntax.Literal("a"), Right: syntax.Literal("a")}}}
 	for tree in []syntax.Node{doubled, syntax.CaptureSample(seed)} {
 		let p = syntax.Check(tree) catch {
-		case _:
+		case syntax.NullableRepeat | syntax.EmptyClass | syntax.DuplicateName | syntax.BadCount | syntax.ParallelGroups:
 			return false
 		}
 		let c = NewCapturing(p)

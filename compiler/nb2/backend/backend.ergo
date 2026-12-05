@@ -81,15 +81,10 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
 		return Refused{FormatRefusalList([]Refusal{top}, s)}
 	}
-	let layoutErrs = mir.ProgramLayoutErrs(mp)
-	if layoutErrs.Len() > 0 {
-		let mut lines = []string{}
-		for err in layoutErrs {
-			let rf = Refusal{Func: root + "." + entry, Stage: "emit", Node: "layout", Lane: LaneOfEmit("layout", err), Why: err}
-			lines = lines.Append(FormatRefusal(rf))
-		}
-		lines = lines.Append("nb2 refused \(layoutErrs.Len()) construct(s)")
-		fail Refused{strings.Join(lines, "\n")}
+	match layoutRefusal(mp, root+"."+entry) {
+	case option.Some as why:
+		fail Refused{why.Value}
+	case option.None:
 	}
 	let image = emit.Native(mp, nativert.PrebuiltLinuxAmd64()) catch {
 	case emit.NotEmitted as n:
@@ -174,4 +169,21 @@ func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {
 		out = out.Append(Refusal{Func: first.Func, Stage: "emit", Node: first.Op, Lane: LaneOfEmit(first.Op, first.Why), Why: first.Why})
 	}
 	out
+}
+
+// layoutRefusal is the refusal Direct.Build gives a program whose types do
+// not fit (mir.ProgramLayoutErrs), checked before emit: each layout error
+// as a row of fn, then the count; none when every type fits.
+func layoutRefusal(mp mir.Program, fn string) option.Option[string] {
+	let layoutErrs = mir.ProgramLayoutErrs(mp)
+	if layoutErrs.Len() > 0 {
+		let mut lines = []string{}
+		for err in layoutErrs {
+			let rf = Refusal{Func: fn, Stage: "emit", Node: "layout", Lane: LaneOfEmit("layout", err), Why: err}
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(layoutErrs.Len()) construct(s)")
+		return option.Some{strings.Join(lines, "\n")}
+	}
+	option.None
 }

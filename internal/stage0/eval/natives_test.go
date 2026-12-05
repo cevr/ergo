@@ -43,6 +43,8 @@ import (
 // eval-time-expanded-year-unpadded,
 // eval-sortfunc-equal-on-greater, eval-repeat-drops-one,
 // eval-stream-bytes-high-byte-first, eval-stream-bytes-negative-not-defect,
+// eval-parseint-bad-bits-defect, eval-base64-gourl-encode-std,
+// eval-sha256-clone-shares,
 // ST4's st4-* rows but st4-native-missing (nativespure.go), and the
 // runtime/v1 bodies' rows whose laws run in place on these natives
 // (ergotests -std): sconv-to*, d2-bits-*, nappend-*, fs-clone-short
@@ -144,6 +146,69 @@ func TestNativesAgreeWithRuntime(t *testing.T) {
 			if got != want && !(c.anyDefect && isDefect(got) && isDefect(want)) {
 				t.Fatalf("seed %d: %s%s: the evaluator gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval",
 					seed, c.name, describeArgs(c.args), got, want, seed)
+			}
+		}
+		// sha256's Hasher, write for write: drawn texts and texts that end
+		// at, one short of and one past each 64-byte block boundary, a
+		// Digest between writes, and Clones that go on alone.
+		hs, _ := loadedNatives().std["sha256.New"](in, fr, fr.decl, nil, nil)
+		href := v1digest.Sha256New()
+		for k := 0; k < 12; k++ {
+			hop := func(op string, args ...Value) string {
+				return outcome(func() (Value, *abrupt) { return hs.(opObject).opCall(in, fr, fr.decl, op, args) })
+			}
+			switch r.IntN(4) {
+			case 0, 1:
+				s := g.text()
+				if r.IntN(2) == 0 {
+					s = strings.Repeat("\xffb", 70)[:[]int{0, 1, 55, 56, 63, 64, 65, 127, 128, 129}[r.IntN(10)]]
+				}
+				hop("Write", s)
+				href.Write(s)
+			case 2:
+				if got, want := hop("Digest"), describe(href.Digest()); got != want {
+					t.Fatalf("seed %d: sha256.Hasher draw %d: the evaluator's Digest gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, k, got, want, seed)
+				}
+			case 3:
+				// The clone goes on alone: a write to the original after it
+				// must not reach it.
+				c, _ := hs.(opObject).opCall(in, fr, fr.decl, "Clone", nil)
+				cref := href.Clone()
+				hop("Write", "x")
+				href.Write("x")
+				if r.IntN(2) == 0 {
+					hs, href = c, cref
+				}
+			}
+		}
+		if got, want := outcome(func() (Value, *abrupt) { return hs.(opObject).opCall(in, fr, fr.decl, "Digest", nil) }), describe(href.Digest()); got != want {
+			t.Fatalf("seed %d: sha256.Hasher: the evaluator's Digest gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, got, want, seed)
+		}
+		// dense's room is Go's cap, which interop.md (Lowering 13)
+		// leaves unspecified past "room for at least" what was reserved:
+		// so on WithCapacity(n) and k <= n appends the two agree exactly,
+		// and on a slice grown past its room each only keeps len <= cap.
+		{
+			n, k := int64(r.IntN(9)), r.IntN(12)
+			sv, _ := loadedNatives().std["slices.WithCapacity"](in, fr, fr.decl, nil, []Value{n})
+			ref := make([]int64, 0, n)
+			for j := 0; j < k; j++ {
+				sv, _ = in.appendTo(fr, fr.decl, sv.(sliceV), int64(j), nil)
+				ref = append(ref, int64(j))
+			}
+			if r.IntN(3) == 0 {
+				m := r.IntN(5)
+				extra := make([]Value, m)
+				for j := range extra {
+					extra[j] = int64(j)
+					ref = append(ref, int64(j))
+				}
+				sv, _ = in.appendAll(fr, fr.decl, sv.(sliceV), newSlice(extra))
+			}
+			room, _ := loadedNatives().std["dense.room"](in, fr, fr.decl, nil, []Value{sv})
+			got, n2 := room.(int64), int64(sv.(sliceV).n)
+			if n2 != int64(len(ref)) || (n2 <= n && got != int64(cap(ref))) || got < n2 || int64(cap(ref)) < n2 {
+				t.Fatalf("seed %d: dense.room of WithCapacity(%d) after %d appends (len %d): the evaluator gives %d, Go's cap %d\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/stage0/eval", seed, n, len(ref), n2, got, cap(ref), seed)
 			}
 		}
 		// The rand stream, draw for draw, over every operation std's
@@ -525,17 +590,19 @@ func pureCases(g nativeGen, s, u string, d, m int64, f float64, ints, ints2 []in
 		{name: "hmac.Equal", args: []Value{s, s}, v1: func() any { return v1digest.HmacEqual(s, s) }},
 		{name: "hex.Decode", args: []Value{hexText}, v1: func() any { return result(v1digest.HexDecode(hexText)) }},
 		{name: "hex.Decode", args: []Value{s}, v1: func() any { return result(v1digest.HexDecode(s)) }},
-		{name: "base64.decodeStd", args: []Value{b64}, v1: func() any { return result(v1digest.Base64StdDecode(b64)) }},
-		{name: "base64.decodeURL", args: []Value{b64url}, v1: func() any { return result(v1digest.Base64URLDecode(b64url)) }},
-		{name: "base64.decodeURL", args: []Value{b64}, v1: func() any { return result(v1digest.Base64URLDecode(b64)) }},
+		{name: "base64.goDecodeStd", args: []Value{b64}, v1: func() any { return result(v1digest.Base64StdDecode(b64)) }},
+		{name: "base64.goDecodeURL", args: []Value{b64url}, v1: func() any { return result(v1digest.Base64URLDecode(b64url)) }},
+		{name: "base64.goDecodeURL", args: []Value{b64}, v1: func() any { return result(v1digest.Base64URLDecode(b64)) }},
+		{name: "base64.goEncodeStd", args: []Value{s}, v1: func() any { return v1digest.Base64StdEncode(s) }},
+		{name: "base64.goEncodeURL", args: []Value{s}, v1: func() any { return v1digest.Base64URLEncode(s) }},
 		{name: "filepath.Rel", args: []Value{rb, rt}, v1: func() any { return result(v1.FilepathRel(rb, rt)) }},
 		{name: "path/filepath.Split", args: []Value{rt}, v1: func() any { a, b := filepath.Split(rt); return tuple{elems: []Value{a, b}} }},
 		{name: "fs.Clone", args: []Value{s}, v1: func() any { return v1.FSClone(s) }},
 		{name: "utf8.String", args: []Value{bytesValue(s)}, v1: func() any { return v1.UTF8String([]byte(s)) }},
 		{name: "slices.Insert", args: []Value{li64(ints), bi, li64(ints2)}, anyDefect: true, v1: func() any { return v1.SlicesInsert(ints, int(bi), ints2) }},
 		{name: "slices.Delete", args: []Value{li64(ints), bi, bj}, anyDefect: true, v1: func() any { return v1.SlicesDelete(ints, int(bi), int(bj)) }},
-		{name: "strconv.AppendInt", args: []Value{bytesValue(s), d, base}, anyDefect: true, v1: func() any { return v1.StrconvAppendInt([]byte(s), d, int(base)) }},
-		{name: "strconv.AppendUint", args: []Value{bytesValue(s), ua, base}, anyDefect: true, v1: func() any { return v1.StrconvAppendUint([]byte(s), ua, int(base)) }},
+		{name: "strconv.appendInt64", args: []Value{bytesValue(s), d, base}, anyDefect: true, v1: func() any { return v1.StrconvAppendInt([]byte(s), d, int(base)) }},
+		{name: "strconv.appendUint64", args: []Value{bytesValue(s), ua, base}, anyDefect: true, v1: func() any { return v1.StrconvAppendUint([]byte(s), ua, int(base)) }},
 		{name: "strconv.AppendFloat", args: []Value{bytesValue(s), f, fmtc, x}, v1: func() any { return v1.StrconvAppendFloat([]byte(s), f, fmtc, int(x)) }},
 		{name: "json.appendQuotedBytes", args: []Value{bytesValue(u), bytesValue(hs), html}, v1: func() any { return v1.JSONAppendQuotedBytes([]byte(u), []byte(hs), html) }},
 		{name: "time.appendUTC", args: []Value{bytesValue(u), sec, nsec, lay}, v1: func() any { return v1.TimeAppendUTC([]byte(u), sec, nsec, lay) }},

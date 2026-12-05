@@ -1,0 +1,7 @@
+// probe (orchestrator): AppendBytes of a literal with a byte above 127, read back
+func Main(argc int) string {
+	let a = []byte{1}
+	let g = a.AppendBytes([]byte{200})
+	let h = a.AppendBytes([]byte{100})
+	"\(g[1]) \(h[1]) \(g.Len())"
+}

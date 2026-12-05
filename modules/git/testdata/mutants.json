@@ -10,11 +10,11 @@
       "rule": "HermeticEnv isolates C Git from ambient HOME/.gitconfig, global config, attributes, and ambient identity overrides.",
       "anchor": {
         "tests": [
-          "modules/git/oracle:test:IsolationIgnoresAmbientConfig"
+          "modules/git/oracle:IsolationIgnoresAmbientConfig"
         ]
       },
       "killers": [
-        "modules/git/oracle:test:IsolationIgnoresAmbientConfig"
+        "modules/git/oracle:IsolationIgnoresAmbientConfig"
       ]
     },
     {
@@ -26,11 +26,11 @@
       "rule": "HermeticEnv pins GIT_AUTHOR_DATE and GIT_COMMITTER_DATE to the deterministic step epoch rather than wall-clock time.",
       "anchor": {
         "tests": [
-          "modules/git/oracle:test:RootIndependence"
+          "modules/git/oracle:RootIndependence"
         ]
       },
       "killers": [
-        "modules/git/oracle:test:RootIndependence"
+        "modules/git/oracle:RootIndependence"
       ]
     },
     {
@@ -42,11 +42,11 @@
       "rule": "NUL-delimited (-z) plumbing parsers split records on NUL bytes rather than newlines.",
       "anchor": {
         "tests": [
-          "modules/git/oracle:test:PlumbingParsersHandleNulDelimitedRecords"
+          "modules/git/oracle:PlumbingParsersHandleNulDelimitedRecords"
         ]
       },
       "killers": [
-        "modules/git/oracle:test:PlumbingParsersHandleNulDelimitedRecords"
+        "modules/git/oracle:PlumbingParsersHandleNulDelimitedRecords"
       ]
     },
     {
@@ -58,11 +58,11 @@
       "rule": "CompareTranscripts compares Final.HeadOid and reports typed mismatches on differing repository outcomes.",
       "anchor": {
         "tests": [
-          "modules/git/oracle:test:OppositeResultsDetectedAndReplayed"
+          "modules/git/oracle:OppositeResultsDetectedAndReplayed"
         ]
       },
       "killers": [
-        "modules/git/oracle:test:OppositeResultsDetectedAndReplayed"
+        "modules/git/oracle:OppositeResultsDetectedAndReplayed"
       ]
     },
     {

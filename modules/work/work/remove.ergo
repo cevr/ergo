@@ -364,7 +364,8 @@ func Gc(t Tool, o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRe
 		if o.Idle != option.None || o.Archive {
 			return BadRequest{Path: "", Why: "gc -dry cannot be combined with -idle or -archive"}
 		}
-		return Collected{Purged: []string{}, Idle: []Idle{}, Preview: json.Present[[]PurgeCandidate]{Value: try previewGc(t, o.Id, older)}}
+		let (preview, kept) = try previewGc(t, o.Id, older)
+		return Collected{Purged: []string{}, Idle: []Idle{}, Preview: json.Present[[]PurgeCandidate]{Value: preview}, Creating: keptField(kept)}
 	}
 	try settled(t)
 	let idle = match o.Idle {
@@ -373,6 +374,9 @@ func Gc(t Tool, o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRe
 	case option.None:
 		[]Idle{}
 	}
+	// Before Collect, which holds the locks of the reservations it takes
+	// until Purge: keptCreating takes each one's to tell its maker gone.
+	let kept = try keptCreating(t)
 	let due = try Collect(t, o.Id, older)
 	let mut removed = []Workspace{}
 	let mut failed = []DiscardFailure{}
@@ -393,13 +397,13 @@ func Gc(t Tool, o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRe
 	case Unkept as e:
 		for w in removed { releaseCreating(t, w) }
 		if failed.Len() == 0 { return e }
-		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent}, Failures: failed, Registry: json.Present[GcRegistryFailure]{Value: e}}
+		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}, Failures: failed, Registry: json.Present[GcRegistryFailure]{Value: e}}
 	case Locked as e:
 		for w in removed { releaseCreating(t, w) }
 		if failed.Len() == 0 { return e }
-		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent}, Failures: failed, Registry: json.Present[GcRegistryFailure]{Value: e}}
+		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}, Failures: failed, Registry: json.Present[GcRegistryFailure]{Value: e}}
 	}
-	let result = Collected{Purged: purged, Idle: idle, Preview: json.Absent}
+	let result = Collected{Purged: purged, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}
 	if failed.Len() > 0 {
 		return GcFailed{Result: result, Failures: failed, Registry: json.Absent}
 	}
@@ -427,14 +431,76 @@ func trashDue(w Workspace, id option.Option[string], older duration, at int64) b
 	picksId(w, id) && (id != option.None || time.Times(1s, int(at-w.Since)) >= older) && at >= w.Until && InTrash(w.Path)
 }
 
-func unmarkedClone(t Tool, w Workspace) bool {
-	strings.HasPrefix(w.Path, t.home+"/") && !t.copier.Has(w.Path+"/.git") && !t.copier.Has(TombOf(t.home, w.Id))
+// keptField is gc's list of the creating workspaces it kept: absent
+// when there is none, so an answer with none reads as before.
+func keptField(kept []KeptCreating) json.Optional[[]KeptCreating] {
+	if kept.Len() == 0 { json.Absent } else { json.Present[[]KeptCreating]{Value: kept} }
+}
+
+// keptCreating is each reservation with a folder at its path, read
+// under the lock: gc never deletes such a folder or drops
+// its record, and names it with the command that decides it. It takes
+// the lock only when such a reservation is there.
+func keptCreating(t Tool) []KeptCreating fails Unkept | Locked {
+	let seen = try t.registry.All()
+	if slices.IndexFunc(seen, func(w Workspace) bool { StateName(w.State) == "creating" && t.copier.Has(w.Path) }) < 0 {
+		return []KeptCreating{}
+	}
+	if !try t.lock.Hold("") {
+		return Locked{Path: RegistryFile(t.home)}
+	}
+	let all = t.registry.All() catch {
+	case Unkept as e:
+		t.lock.Release("")
+		return e
+	}
+	let mut out = []KeptCreating{}
+	for w in all {
+		match w.State {
+		case Creating:
+			if t.copier.Has(w.Path) {
+				let gone = makerGone(t, w) catch {
+				case Unkept:
+					false
+				}
+				out = slices.Concat(out, keptOf(t, w, gone))
+				if gone {
+					unreserved(t, w)
+				}
+			}
+		case Active, Landing, Landed, Abandoned, Trashed:
+		}
+	}
+	t.lock.Release("")
+	out
+}
+
+// keptOf is w, a reservation with a folder at its path, as gc keeps it
+// (gone: its maker is), or none when the next settle activates it (a
+// clone this work placed, whose checkout agrees with its record).
+func keptOf(t Tool, w Workspace, gone bool) []KeptCreating {
+	if !t.copier.Has(w.Path) {
+		return []KeptCreating{}
+	}
+	let decide = "work rm \(w.Name)"
+	let kept = KeptCreating{Name: w.Name, Id: w.Id, Path: w.Path, Why: "Making", Detail: "its new still runs; rm answers Busy until it ends", Decide: decide}
+	if !gone {
+		return []KeptCreating{kept}
+	}
+	if w.Id != "" && markerOf(t, w.Path) == w.Id {
+		let problem = recoveryProblem(t, w)
+		if problem == "" {
+			return []KeptCreating{}
+		}
+		return []KeptCreating{KeptCreating{..kept, Why: "Unsettled", Detail: "its maker is gone and its checkout is not as its record says: \(problem)"}}
+	}
+	[]KeptCreating{KeptCreating{..kept, Why: "Unmarked", Detail: "its maker is gone and this work did not place the folder (an older work cloned in place); rm takes it as an active one, -abandon if its work is not held"}}
 }
 
 // previewGc takes only the locks needed to read a consistent snapshot
 // and recognize dead makers. It deliberately does not call hold, which
 // would finish interrupted writes and move workspace directories.
-func previewGc(t Tool, id option.Option[string], older duration) []PurgeCandidate fails Unkept | Locked {
+func previewGc(t Tool, id option.Option[string], older duration) ([]PurgeCandidate, []KeptCreating) fails Unkept | Locked {
 	if !try t.lock.Hold("") {
 		return Locked{Path: RegistryFile(t.home)}
 	}
@@ -445,6 +511,7 @@ func previewGc(t Tool, id option.Option[string], older duration) []PurgeCandidat
 	}
 	let at = now(t)
 	let mut out = []PurgeCandidate{}
+	let mut kept = []KeptCreating{}
 	for w in all {
 		match w.State {
 		case Trashed:
@@ -460,10 +527,11 @@ func previewGc(t Tool, id option.Option[string], older duration) []PurgeCandidat
 			case Unkept:
 				false
 			}
+			kept = slices.Concat(kept, keptOf(t, w, taken))
 			if taken {
-				let path = previewCreating(t, w, id)
+				let path = previewCreating(t, w)
 				unreserved(t, w)
-				if path != "" {
+				if path != "" && picksId(w, id) {
 					out = out.Append(PurgeCandidate{Name: w.Name, Path: path})
 				}
 			}
@@ -471,10 +539,13 @@ func previewGc(t Tool, id option.Option[string], older duration) []PurgeCandidat
 		}
 	}
 	t.lock.Release("")
-	out
+	(out, kept)
 }
 
-func previewCreating(t Tool, w Workspace, id option.Option[string]) string {
+// previewCreating is the folder gc's settle deletes for w, a reservation
+// whose maker is gone: its tomb, or its staging folder when nothing is
+// at its path; "" otherwise (a folder at its path is never deleted).
+func previewCreating(t Tool, w Workspace) string {
 	if w.Id != "" {
 		let tomb = TombOf(t.home, w.Id)
 		if t.copier.Has(tomb) {
@@ -484,11 +555,8 @@ func previewCreating(t Tool, w Workspace, id option.Option[string]) string {
 		if !t.copier.Has(w.Path) && t.copier.Has(staging) {
 			return staging
 		}
-		if markerOf(t, w.Path) == w.Id {
-			return ""
-		}
 	}
-	if picksId(w, id) && unmarkedClone(t, w) && t.copier.Has(w.Path) { w.Path } else { "" }
+	""
 }
 
 // age is the duration of a gc flag, 0s when absent.
@@ -659,8 +727,10 @@ func rmOnce(t Tool, c Config, w Workspace, abandon bool, until int64) string fai
 // Collect is gc's first step, under the lock: the trashed workspaces of
 // this base old enough (or the one of id), and the reservations whose
 // maker is gone. It holds the lock of each such reservation until Purge.
-// hold settles marked checkouts; Collect never activates or deletes a
-// reservation over a checkout, including a mismatching legacy marker.
+// hold settles marked checkouts; Collect never activates a reservation
+// over a checkout, including a mismatching legacy marker, and no step of
+// gc deletes the folder at a reservation's path (DiscardOf) or drops its
+// record while that folder is there (Purge).
 func Collect(t Tool, id option.Option[string], older duration) []Workspace fails Unkept | Locked {
 	try hold(t)
 	let at = now(t)
@@ -684,13 +754,12 @@ func Collect(t Tool, id option.Option[string], older duration) []Workspace fails
 			case Unkept:
 				false
 			}
-			if taken && unmarkedClone(t, w) {
-				// (A reservation with a tomb is buried's, which drops the
-				// record only once the tomb is gone.)
-				// A folder cut off before its checkout holds no work; one
-				// over a checkout may (its maker died after the clone, before
-				// the marker): gc leaves it, and rm decides it as it decides
-				// an active one.
+			// A reservation with a tomb is buried's, which drops the record
+			// only once the tomb is gone. One with a folder at its path
+			// is due but stays (DiscardOf, Purge): whatever cut its maker
+			// off, an agent may work there, so gc names it (keptCreating)
+			// and rm decides it as it decides an active one.
+			if taken && !t.copier.Has(TombOf(t.home, w.Id)) {
 				due = due.Append(w)
 			} else if taken {
 				unreserved(t, w)
@@ -715,10 +784,17 @@ func activation(t Tool, w Workspace, at int64) Workspace {
 }
 
 // DiscardOf deletes the folder of w, with no lock: by the Cloner that
-// made it (a btrfs snapshot is one call), else by the copier.
+// made it (a btrfs snapshot is one call), else by the copier. The folder
+// at a reservation's path is never deleted: whatever stopped its maker,
+// an agent may work there.
 func DiscardOf(t Tool, w Workspace) fails Missing | CloneFailed {
 	if !t.copier.Has(w.Path) {
 		return
+	}
+	match w.State {
+	case Creating:
+		return
+	case Active, Landing, Landed, Abandoned, Trashed:
 	}
 	for c in t.cloners {
 		if c.Name() == w.Cloner {
@@ -730,9 +806,9 @@ func DiscardOf(t Tool, w Workspace) fails Missing | CloneFailed {
 }
 
 // Purge is gc's last step, under the lock: each trashed workspace of due
-// that is still the same record leaves a tomb, each reservation is
-// forgotten and its lock given back, and the tombs older than the window
-// are dropped. It is the names purged.
+// that is still the same record leaves a tomb, each reservation with no
+// folder at its path is forgotten, each one's lock is given back, and the
+// tombs older than the window are dropped. It is the names purged.
 func Purge(t Tool, due []Workspace) []string fails Unkept | Locked {
 	try hold(t)
 	let at = now(t)
@@ -746,7 +822,7 @@ func Purge(t Tool, due []Workspace) []string fails Unkept | Locked {
 		let same = slices.IndexFunc(all, func(r Workspace) bool { r.Name == w.Name && r.Id == w.Id && StateName(r.State) == StateName(w.State) }) >= 0
 		match w.State {
 		case Creating:
-			if same {
+			if same && !t.copier.Has(w.Path) {
 				t.registry.Drop(w.Name) catch {
 				case Unkept as e:
 					t.lock.Release("")

@@ -1,3 +1,4 @@
+import core
 import exec
 import fleet/local
 import fs
@@ -23,7 +24,7 @@ func fleetCells() []owner.Cell fails os.Exit {
 	let mut out = []owner.Cell{}
 	for n in cellNames {
 		out = out.Append(owner.ParseCell(n) catch {
-		case Unsatisfied:
+		case core.Unsatisfied:
 			return fail("no cell " + n)
 		})
 	}
@@ -406,7 +407,7 @@ func answer(n ingress, r http.Request) http.Response needs owner.Ownership | tim
 // its store does not let the lease run out.
 func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let name = owner.ParseName(args[1]) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return fail("no node name " + args[1])
 	}
 	let store = file.New(files, args[0], 10s)
@@ -433,7 +434,7 @@ func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Co
 		}
 		for c in args[3:] {
 			let cell = owner.ParseCell(c) catch {
-			case Unsatisfied:
+			case core.Unsatisfied:
 				return fail("no cell " + c)
 			}
 			let way = try decideClaim(n, cell)
@@ -623,7 +624,7 @@ func routeCase(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Co
 	with context { owner.Ownership: bucket.New(store) } {
 		for name in cellNames {
 			let cell = owner.ParseCell(name) catch {
-			case Unsatisfied:
+			case core.Unsatisfied:
 				return fail("no cell " + name)
 			}
 			let (state, by) = cellState(cell) catch {

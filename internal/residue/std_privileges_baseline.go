@@ -207,8 +207,6 @@ var stdPrivilegesBaseline = []string{
 	`internal/stage0/eval/natives.go:readsOf table "strings.Slice"`,
 	`internal/stage0/eval/natives.go:readsOf table "strings.TrimPrefix"`,
 	`internal/stage0/eval/natives.go:readsOf table "strings.TrimSuffix"`,
-	`internal/stage0/eval/natives.go:registerNatives name "strconv.ParseFloat"`,
-	`internal/stage0/eval/natives.go:registerNatives name "strconv.Unquote"`,
 	`internal/stage0/eval/natives.go:shares table "strings.Slice"`,
 	`internal/stage0/eval/natives.go:shares table "strings.TrimPrefix"`,
 	`internal/stage0/eval/natives.go:shares table "strings.TrimSuffix"`,

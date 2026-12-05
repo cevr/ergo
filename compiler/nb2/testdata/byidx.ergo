@@ -1,0 +1,5 @@
+// probe (orchestrator): a byte above 127 read from a literal slice
+func Main(argc int) string {
+	let b = []byte{200, 7}
+	"\(b[0]) \(b[1])"
+}

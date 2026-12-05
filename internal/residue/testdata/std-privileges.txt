@@ -305,8 +305,6 @@ debt	internal/stage0/eval/natives.go:readsOf	table	"strings.IndexByte"	decides b
 debt	internal/stage0/eval/natives.go:readsOf	table	"strings.Slice"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/stage0/eval/natives.go:readsOf	table	"strings.TrimPrefix"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/stage0/eval/natives.go:readsOf	table	"strings.TrimSuffix"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
-debt	internal/stage0/eval/natives.go:registerNatives	name	"strconv.ParseFloat"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
-debt	internal/stage0/eval/natives.go:registerNatives	name	"strconv.Unquote"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/stage0/eval/natives.go:shares	table	"strings.Slice"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/stage0/eval/natives.go:shares	table	"strings.TrimPrefix"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/stage0/eval/natives.go:shares	table	"strings.TrimSuffix"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP

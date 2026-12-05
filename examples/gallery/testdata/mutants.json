@@ -325,8 +325,8 @@
       "name": "fk9g1-click-is-emit",
       "origin": "wf10/fk9g1d",
       "file": "examples/gallery/gallery/site.ergo",
-      "from": "\t\t\tTell[Site, []Command]{Next: s, Output: []Command{Push{URL: i.URL}}}\n",
-      "to": "\t\t\tEmit[Site, []Command]{Next: s, Output: []Command{Push{URL: i.URL}}}\n",
+      "from": "\t\t\tmachines.Tell[Site, []Action]{Next: s, Output: []Action{Push{URL: i.URL}}}\n",
+      "to": "\t\t\tmachines.Emit[Site, []Action]{Next: s, Output: []Action{Push{URL: i.URL}}}\n",
       "rule": "A click keeps the entry (Tell): as an Emit it would end the studio's entry and save at the click, before the navigation it asks for (law LeavingStudioAlwaysSaves draws clicks).",
       "anchor": {
         "tests": [

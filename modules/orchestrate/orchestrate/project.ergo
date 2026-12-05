@@ -310,7 +310,7 @@ law ProjectsNeverSeeEachOther(codes []int) {
 			CloseUnit{Unit: unit, Close: json.Present[string]{"dropped"}, Reason: json.Present[string]{"moot"}}
 		}
 		let env = Envelope{ID: CommandID("pv-\(i)"), Actor: "actor", At: lawAt(i), Command: cmd}
-		let out = Decide(state, env) catch { case _: []Event{} }
+		let out = Decide(state, env) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease: []Event{} }
 		state = ApplyAll(state, out)
 		evs = evs.Concat(out)
 	}

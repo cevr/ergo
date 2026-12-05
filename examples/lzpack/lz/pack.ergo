@@ -146,7 +146,7 @@ func writeSequence(out mut strings.Builder, text string, anchor int, p int, offs
 	}
 	out.WriteString(strings.Slice(text, anchor, p))
 	out.WriteByte(byte(offset & 255))
-	out.WriteByte(byte(offset >> 8))
+	out.WriteByte(byte((offset >> 8) & 0xff))
 	if m >= 15 {
 		writeExt(out, m-15)
 	}

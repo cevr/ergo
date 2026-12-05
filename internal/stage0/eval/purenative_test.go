@@ -24,7 +24,7 @@ import (
 // it is declared: in a std package, in the prelude (the built-in types'
 // operations, b25), or in a package it moves to.
 // Mutants only it kills (testdata/mutants.json): st4-native-missing,
-// prelude-append-string-native.
+// prelude-append-string-native, eval-appendint64-native-missing.
 func TestEveryPureStdExternHasANative(t *testing.T) {
 	missing := map[string]bool{}
 	for _, path := range stdPaths(t) {

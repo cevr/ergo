@@ -93,9 +93,9 @@
     {
       "name": "xpkg-note-kept",
       "origin": "wf10 fu-mutants-xpkg",
-      "file": "scripts/mutants/runner.go",
-      "from": "\tname, _, _ = strings.Cut(name, \" \")\n",
-      "to": "\t_ = \" \"\n",
+      "file": "scripts/mutants/suitename/suitename.go",
+      "from": "\ttest, _, _ = strings.Cut(test, \" \")\n",
+      "to": "\t_ = test\n",
       "rule": "A note after a killer's test name (past a space) is the reader's: the runner runs the test it names.",
       "killers": ["scripts/mutants:TestKillerInAnotherSuiteIsRun", "scripts/mutants:TestRunnerMatchesModel"]
     },
@@ -639,6 +639,9 @@
     {"name":"verdict-zero-run-survived","origin":"wf10 MAIN-REDS-2","file":"scripts/mutants/judge.go","decl":"verdict","from":"\tcase len(r.Ran) == 0:\n\t\treturn Unjudged\n","to":"","rule":"A Go-path row on which no test ran is unjudged, never survived.","gap":"No runner test reaches verdict with no test run: the fake module of TestRunnerMatchesModel resolves every covering suite; it is reached when every covering test's suite is unresolved (MAIN-REDS-2, owed under the backend crunch)."},
     {"name":"make-suite-unscoped","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/main.go","decl":"suitesFor","from":"Only: []string{}, Scoped: true})","to":"Only: []string{}})","rule":"A make killer runs in a scope whose memory the kernel caps at the run's limit (MemoryMax, swap off), not under RLIMIT_DATA, which a sanitizer build cannot run under.","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]},
     {"name":"make-c-compile-skipped","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/compiles.go","decl":"worker.compiles","from":"\tif cFile(m.File) {\n\t\treturn w.compilesC(ctx, m.File, path, original)\n\t}\n","to":"","rule":"A C row whose mutated file does not compile with its Makefile's compiler and flags is invalid, never killed by its make target's compile step (GT-COMPILE).","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]},
-    {"name":"make-hang-not-a-kill","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/judge.go","decl":"hangKill","from":"\treturn m.Hangs != \"\" && o.timeout","to":"\treturn false && m.Hangs != \"\" && o.timeout","rule":"A row that says it hangs (hangs) is killed by the deadline of a killer it names, with reason deadline and that killer; without it a deadline kills nothing (hung).","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]}
+    {"name":"make-hang-not-a-kill","origin":"wf10 MUTANTS-MAKE-KILLER","file":"scripts/mutants/judge.go","decl":"hangKill","from":"\treturn m.Hangs != \"\" && o.timeout","to":"\treturn false && m.Hangs != \"\" && o.timeout","rule":"A row that says it hangs (hangs) is killed by the deadline of a killer it names, with reason deadline and that killer; without it a deadline kills nothing (hung).","killers":["scripts/mutants:TestMakeKillerJudgesCRows"]},
+    {"name":"journal-key-drops-root","origin":"wf10 MUTANTS-JOURNAL-RACE","file":"scripts/mutants/journal.go","decl":"engine.journalName","from":"\tfmt.Fprintf(h, \"%s\\x00%s\", e.key, root)","to":"\tfmt.Fprintf(h, \"%s\\x00\", e.key)","rule":"The journal file key includes the checkout root so concurrent runs on different lanes never share or remove each other's journal.","killers":["scripts/mutants:TestJournalTwoRunsDoNotCollide"]},
+    {"name":"journal-no-lock","origin":"wf10 MUTANTS-JOURNAL-RACE","file":"scripts/mutants/journal.go","decl":"engine.openJournal","from":"\tlockF, err := acquireJournalLock(j.lockPath)","to":"\tlockF, err := (*os.File)(nil), error(nil)","rule":"An exclusive lock on the journal prevents a second concurrent run on the same tree from corrupting or removing the first run's journal.","killers":["scripts/mutants:TestJournalTwoRunsDoNotCollide"]},
+    {"name":"journal-close-missing-fatal","origin":"wf10 MUTANTS-JOURNAL-RACE","file":"scripts/mutants/journal.go","decl":"journal.close","from":"\t\tif errors.Is(err, fs.ErrNotExist) {\n\t\t\terr = nil\n\t\t}","to":"\t\tif false && errors.Is(err, fs.ErrNotExist) {\n\t\t\terr = nil\n\t\t}","rule":"A completed run whose journal file is already gone closes without error so its exit code stays 0.","killers":["scripts/mutants:TestJournalTwoRunsDoNotCollide"]}
   ]
 }

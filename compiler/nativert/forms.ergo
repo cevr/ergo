@@ -18,10 +18,10 @@ let ScopeV1 = "github.com/cevr/ergo/runtime/v1"
 //     the frame's ErgoScope;
 //   - "end": the deferred Scope.End, ergo_scope_end on every path out;
 //   - "onExit": OnExit, ergo_scope_on_exit with the block as its action;
-//   - "go": GoWith, ergo_task_go with the block as the task's body;
+//   - "go": GoWith, ergo_sched_go with the block as the task's body;
 //   - "wait": Task.Wait, ergo_task_wait;
 //   - "owner", "owning", "hand": Scope.Owner, Owning and Hand, the
-//     owner entry of a task, which ergo_task_go registers and
+//     owner entry of a task, which ergo_sched_go registers and
 //     ergo_task_wait removes: no code of their own;
 //   - "release": ReleaseTask, a task owner's release, in the block
 //     Owning registers: ergo_scope_end stops and drains the task itself,

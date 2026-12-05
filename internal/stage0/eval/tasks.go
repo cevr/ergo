@@ -238,6 +238,116 @@ func registerTasks(t nativeTables) {
 		fr.escaped = true
 		return &setV{restart: true, decide: args[0], sched: sched, home: fr, at: at, owner: in.cur, closed: stdRecord(fn, "Closed", nil).t}, nil
 	}
+	// tasks.Transform (stdlib.md, Tasks; runtime/v1's TasksTransform): f
+	// of each element, each call on a task of its own, at most limit at
+	// once, the results in the order of xs. Its doc gives the failure of
+	// "whichever call ends first", which the schedule decides: a failure
+	// is the verdict only where no schedule gives another (one call at a
+	// time, or one failing call among calls that all ended), and any
+	// other is a skip. A defect of a call is raised, and so is a stop of
+	// the caller. A value a failed Transform dropped that holds a store
+	// the evaluator releases is a skip, as timeout.After's (Gap 47).
+	t.reads["tasks.Transform"] = "sliceV int64 func/1"
+	natives["tasks.Transform"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		xs, limit := args[0].(sliceV).elems(), args[1].(int64)
+		if limit < 1 {
+			return nil, fr.defect(at, "tasks.Transform: limit %d is less than 1", limit)
+		}
+		if in.sched == nil {
+			return nil, fr.unsupported(at, "a tasks.Transform outside a run's tasks")
+		}
+		if in.stoppedNow() {
+			return nil, fr.interrupt(at)
+		}
+		type call struct {
+			i int
+			t *etask
+		}
+		out := make([]Value, len(xs))
+		var running []call
+		var exit *abrupt
+		next, fails, undecided := 0, 0, false
+		drain := func() *abrupt {
+			for _, c := range running {
+				stopTree(c.t)
+			}
+			for _, c := range running {
+				if w := in.waitDone(fr, at, c.t, "a tasks.Transform call to stop"); w != nil {
+					return w
+				}
+				if endedByDefect(c.t.exit) && !endedByDefect(exit) {
+					exit = c.t.exit
+				}
+			}
+			running = nil
+			return nil
+		}
+		for {
+			for exit == nil && next < len(xs) && int64(len(running)) < limit {
+				x := xs[next]
+				t := in.start(in.siteOf(fr, at, "tasks.Transform"), func(t *etask) (Value, *abrupt) {
+					return in.callValue(fr, at, args[2], []Value{x})
+				})
+				running = append(running, call{i: next, t: t})
+				next++
+			}
+			if len(running) == 0 {
+				break
+			}
+			ab := in.block(fr, at, "a tasks.Transform call", func() bool {
+				return slices.ContainsFunc(running, func(c call) bool { return c.t.state == done })
+			})
+			if stops(ab) && ab.kind != ctlInterrupt {
+				return nil, ab
+			}
+			if ab != nil { // the caller was stopped
+				exit = ab
+				if w := drain(); w != nil {
+					return nil, w
+				}
+				break
+			}
+			left := running[:0]
+			for _, c := range running {
+				switch {
+				case c.t.state != done:
+					left = append(left, c)
+				case c.t.exit != nil:
+					if !endedByDefect(c.t.exit) {
+						fails++
+					}
+					if exit == nil || endedByDefect(c.t.exit) && !endedByDefect(exit) {
+						exit = c.t.exit
+					}
+				default:
+					out[c.i] = c.t.val
+				}
+			}
+			running = left
+			if exit != nil {
+				undecided = limit > 1 && len(xs) > 1 && (fails > 1 || next < len(xs) || len(running) > 0)
+				if w := drain(); w != nil {
+					return nil, w
+				}
+				break
+			}
+		}
+		if exit != nil && undecided && !endedByDefect(exit) {
+			return nil, fr.unsupported(at, "a tasks.Transform whose failure depends on which call ends first")
+		}
+		if exit != nil {
+			for _, v := range out {
+				if v != nil && !basicValue(v) {
+					return nil, fr.unsupported(at, "the release of a value a failed tasks.Transform dropped")
+				}
+			}
+			return nil, exit
+		}
+		if ab := in.build(fr, at, 1, int64(len(out)), 0); ab != nil {
+			return nil, ab
+		}
+		return newSlice(out), nil
+	}
 	t.reads["tasks.Go"] = "host:tasks.Set func/0"
 	natives["tasks.Go"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		set, ok := args[0].(*setV)

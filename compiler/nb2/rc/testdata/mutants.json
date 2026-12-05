@@ -2,18 +2,38 @@
   "about": "compiler/nb2/rc: Perceus reference-counting (ODup/ODrop) insertion on mir.Program.",
   "mutants": [
     {
+      "name": "nb2-rc-unique-ignores-dup",
+      "origin": "wf10 NB2-RC-SETS r1 (daily riff 2026-12-03 E2)",
+      "file": "compiler/nb2/rc/unique.ergo",
+      "decl": "UniqueSites",
+      "from": "if (op == mir.ODup || op == mir.OLocalRef) && ins.A >= 0 && ins.A < nl {",
+      "to": "if op == mir.OLocalRef && ins.A >= 0 && ins.A < nl {",
+      "rule": "A receiver an ODup names is shared (read after the append, or copied around a loop): it is not counted unique.",
+      "killers": ["compiler/nb2/rc:law:UniqueSitesNameTheFiveCases"]
+    },
+    {
+      "name": "nb2-rc-liveness-clones-a-set-per-instruction",
+      "origin": "wf10 NB2-RC-SETS r1 (daily riff 2026-12-03 N4)",
+      "file": "compiler/nb2/rc/insert.ergo",
+      "decl": "insertFuncWork",
+      "from": "\t\t\tfrom[k-b.start] = flips.Len()\n",
+      "to": "\t\t\tlet mut after = zeroWords(w, work)\n\t\t\tcopyWords(&after, 0, cur, 0, w, work)\n\t\t\tlet _ = after.Len()\n\t\t\tfrom[k-b.start] = flips.Len()\n",
+      "rule": "The counting pass walks a block's live set back once and logs the bits each instruction flips; a copy of the set per instruction makes its work instructions times locals.",
+      "killers": ["compiler/nb2/rc:law:LiveSetWordsGrowLinearly"]
+    },
+    {
       "name": "nb2-rc-skip-unused-param-drop",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
-      "from": "\t\t\tif p < nl && counted[p] && !isMutParam(f, p) && !lv.liveIn[0][p] {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
-      "to": "\t\t\tif false && p < nl && counted[p] && !isMutParam(f, p) && !lv.liveIn[0][p] {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
+      "decl": "insertFuncWork",
+      "from": "\t\t\tif p < nl && counted[p] && !isMutParam(f, p) && !liveAt(lv.liveIn, 0, p) {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
+      "to": "\t\t\tif false && p < nl && counted[p] && !isMutParam(f, p) && !liveAt(lv.liveIn, 0, p) {\n\t\t\t\tcode = code.Append(mkDrop(p))\n\t\t\t}\n",
       "rule": "An unused counted parameter must be dropped at function entry.",
       "killers": ["compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
     },
     {
       "name": "nb2-rc-skip-branch-edge-drop",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
+      "decl": "insertFuncWork",
       "from": "\t\t\t\t\tif td.Len() > 0 {\n\t\t\t\t\t\tlet edgeLbl = labels\n",
       "to": "\t\t\t\t\tif false && td.Len() > 0 {\n\t\t\t\t\t\tlet edgeLbl = labels\n",
       "rule": "Locals dead on one arm of a conditional branch must be dropped on that edge.",
@@ -22,7 +42,7 @@
     {
       "name": "nb2-rc-skip-fail-edge-drop",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
+      "decl": "insertFuncWork",
       "from": "\t\t\t\tif failDrops.Len() > 0 || tmpC >= 0 {\n",
       "to": "\t\t\t\tif false && (failDrops.Len() > 0 || tmpC >= 0) {\n",
       "rule": "Caller locals dead along the failure edge of a fallible call must be dropped on the failure trampoline.",
@@ -31,7 +51,7 @@
     {
       "name": "nb2-rc-skip-live-consumed-dup",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
+      "decl": "insertFuncWork",
       "from": "\t\t\t\t\tlet need = c + (if keep { 1 } else { 0 })\n",
       "to": "\t\t\t\t\tlet need = c\n",
       "rule": "A consumed operand that remains live after an instruction must be duplicated before consumption.",
@@ -40,7 +60,7 @@
     {
       "name": "nb2-rc-skip-borrow-overwrite-tmp",
       "file": "compiler/nb2/rc/insert.ergo",
-      "decl": "insertFunc",
+      "decl": "insertFuncWork",
       "from": "\t\t\tlet needTmp = dCounted && containsInt(borrowed, d)\n",
       "to": "\t\t\tlet needTmp = false\n",
       "rule": "An instruction that borrows and overwrites the same counted destination local must stage its result in a temporary so the old value is dropped before overwriting.",
@@ -67,7 +87,7 @@
     {"name":"rc-contract-op-unclassified","origin":"wf10 NB2-SPIKE r12 (RC contract)","file":"compiler/nb2/rc/contract.ergo","decl":"opClasses","from":", mir.OCap: \"borrow\",","to":",","rule":"Every op mir names has a class in the RC contract; an op without one is refused by name.","killers":["compiler/nb2/rc:law:EveryOpHasAnRCRule"]},
     {"name":"rc-field-read-consumes","origin":"wf10 NB2-SPIKE r12 (RC contract)","file":"compiler/nb2/rc/liveness.ergo","decl":"insConsumes","from":"if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt","to":"if op == mir.OMove || op == mir.OField || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt","rule":"A field read borrows its record: liveness moves no operand into a borrow op.","killers":["compiler/nb2/rc:law:EveryOpHasAnRCRule"]},
     {"name":"rc-ssa-two-exit-outs-live-above","origin":"wf10 RC-SSA r1 (NB2-FRONT-SEQ found-5, rcssacatch)","file":"compiler/nb2/rc/ssa.ergo","decl":"insertFuncSSA","from":"\t\t\tlet termOuts = if two { mir.OutsAt(f, termIdx) } else { []int{} }\n","to":"\t\t\tlet termOuts = []int{}\n","rule":"A two-exit call defines its Outs (its mut arguments named anew) on both edges, so liveness kills them there; live above the call, an edge before it drops a name not yet defined.","killers":["compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]},
-    {"name":"rc-insert-drops-bylayout","origin":"wf10 NB2-SPIKE r15 (layout-shared calls)","file":"compiler/nb2/rc/insert.ergo","decl":"insertFunc","from":"mir.Func{..f, Locals: locals, Code: code, Labels: labels}","to":"mir.Func{..f, Locals: locals, Code: code, Labels: labels, ByLayout: false}","rule":"rc.InsertFunc keeps Func.ByLayout.","killers":["compiler/nb2/rc:law:InsertKeepsByLayout"]},
+    {"name":"rc-insert-drops-bylayout","origin":"wf10 NB2-SPIKE r15 (layout-shared calls)","file":"compiler/nb2/rc/insert.ergo","decl":"insertFuncWork","from":"mir.Func{..f, Locals: locals, Code: code, Labels: labels}","to":"mir.Func{..f, Locals: locals, Code: code, Labels: labels, ByLayout: false}","rule":"rc.InsertFunc keeps Func.ByLayout.","killers":["compiler/nb2/rc:law:InsertKeepsByLayout"]},
     {"name":"rc-insert-ssa-drops-bylayout","origin":"wf10 NB2-SPIKE r15 (layout-shared calls)","file":"compiler/nb2/rc/ssa.ergo","decl":"insertFuncSSA","from":"mir.Func{..f, Code: code, Labels: labels, LabelParams: labelParams, EdgeA: ea, EdgeB: eb, Outs: outs}","to":"mir.Func{..f, Code: code, Labels: labels, LabelParams: labelParams, EdgeA: ea, EdgeB: eb, Outs: outs, ByLayout: false}","rule":"rc.InsertFunc keeps Func.ByLayout on an SSA function.","killers":["compiler/nb2/rc:law:InsertKeepsByLayout"]}
   ]
 }

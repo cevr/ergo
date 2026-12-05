@@ -1,0 +1,162 @@
+// convsites prints each integer conversion the checker records as one
+// that narrows or changes sign (expr.Typer.Narrows; types.md,
+// Conversions 5) in the packages of TARGET..., checked as ergo check
+// TARGET... checks them in the working folder:
+//
+//	convsites [-unproven] TARGET...
+//
+// One tab-separated line per conversion: file, line, column, the
+// operand's type, the target type, the proof (none, constant,
+// expression, bits; "generic" marks one of a type parameter), the
+// package's import path, and the conversion's source text. -unproven
+// prints only the conversions of proof none.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/contentmap
+import compiler/driver
+import compiler/syntax
+import dense
+import fs
+import io
+import option
+import os
+import strings
+
+func proofName(p uint8) string {
+	if p == expr.ProofNone {
+		"none"
+	} else if p == expr.ProofConstant {
+		"constant"
+	} else if p == expr.ProofExpression {
+		"expression"
+	} else if p == expr.ProofBits {
+		"bits"
+	} else {
+		"?"
+	}
+}
+
+func typeText(d load.Typed, pkg string, ty dense.ID[store.TKey], fn int) string {
+	types.Text(d.S, types.Names{Params: if fn >= 0 { d.K.Fns[fn].Params } else { []string{} }, Foreign: d.K.Foreign, Pkg: pkg, Deps: d.K.Ifaces}, ty)
+}
+
+func oneLine(s string) string {
+	let t = strings.ReplaceAll(strings.ReplaceAll(s, "\t", " "), "\n", " ")
+	if t.Len() > 120 { t[0:120] + "…" } else { t }
+}
+
+func sitesOf(d load.Typed, path string, unproven bool) string {
+	let mut at = Map[int, int]{}
+	for i, e in d.T.Entries {
+		at[dense.Index(e.At)] = i
+	}
+	let name = modcheck.PkgName(path)
+	let mut b = strings.NewBuilder()
+	for nw in d.T.Narrows {
+		if unproven && nw.Proof != expr.ProofNone {
+			continue
+		}
+		let (f, row) = bind.RowOf(d.K.Ps, nw.At)
+		let p = d.K.Parsed[f]
+		let id = syntax.NodeAt(p.Tree, row)
+		let pos = syntax.PositionOf(syntax.LinesOf(syntax.SourceOf(p)), syntax.NodePos(p, id))
+		let mut from = "?"
+		let mut to = "?"
+		let mut fn = -1
+		let mut generic = false
+		match at.Get(dense.Index(nw.At)) {
+		case option.Some as i:
+			fn = d.T.Entries[i.Value].Fn
+			to = typeText(d, name, d.T.Entries[i.Value].T, fn)
+			generic = store.KindOfType(d.S, d.T.Entries[i.Value].T) == store.KParam
+		case option.None:
+		}
+		if syntax.KindOf(p.Tree, id) == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(p.Tree, id)
+			if syntax.Len(ce.Args) == 1 {
+				let arg = bind.PNodeOf(d.K.Ps, f, syntax.Item(p.Tree, ce.Args, 0))
+				match at.Get(dense.Index(arg)) {
+				case option.Some as i:
+					from = typeText(d, name, d.T.Entries[i.Value].T, d.T.Entries[i.Value].Fn)
+					generic = generic || store.KindOfType(d.S, d.T.Entries[i.Value].T) == store.KParam
+				case option.None:
+				}
+			}
+		}
+		let proof = proofName(nw.Proof) + if generic { "/generic" } else { "" }
+		let text = oneLine(syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)])
+		b.WriteString("\(d.K.Files[f].Name)\t\(pos.Line)\t\(pos.Column)\t\(from)\t\(to)\t\(proof)\t\(path)\t\(text)\n")
+	}
+	b.String()
+}
+
+func run(args []string, workDir string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander {
+	let mut unproven = false
+	let mut targets = []string{}
+	for a in args {
+		if a == "-unproven" {
+			unproven = true
+		} else {
+			targets = targets.Append(a)
+		}
+	}
+	if targets.Len() == 0 {
+		return os.Exit{Code: 2, Message: "usage: convsites [-unproven] TARGET..."}
+	}
+	let st = driver.Discover(workDir, targets) catch {
+	case driver.DiscoverError as e:
+		return os.Exit{Code: 2, Message: "convsites: \(e.Path): \(e.Reason)"}
+	case driver.ParseError as e:
+		return os.Exit{Code: 2, Message: "convsites: manifest \(e.File)"}
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 2, Message: "convsites: cannot read the module"}
+	}
+	let std = workDir + "/std"
+	let (r, prog) = modcheck.CheckLoaded(st, workDir, std, false, []string{}, 4) catch {
+	case driver.CycleError:
+		return os.Exit{Code: 2, Message: "convsites: import cycle"}
+	case fs.NotFound as e:
+		return os.Exit{Code: 2, Message: "convsites: no \(e.Path)"}
+	case fs.Denied as e:
+		return os.Exit{Code: 2, Message: "convsites: denied \(e.Path)"}
+	case fs.Failed as e:
+		return os.Exit{Code: 2, Message: "convsites: \(e.Path): \(e.Reason)"}
+	}
+	if !r.Checked {
+		for f in r.Diagnostics {
+			io.Stdout.Println("# finding \(f.File):\(f.Line):\(f.Column) \(f.Code) \(f.Message)")
+		}
+	}
+	io.Stdout.Println("# packages \(r.Packages.Len())")
+	let mut want = Map[string, bool]{}
+	for p in r.Packages {
+		want[p] = true
+	}
+	for i, e in prog.Loaded {
+		let mut keep = false
+		match want.Get(e.Path) {
+		case option.Some:
+			keep = e.K.Files.Len() > 0 && !strings.HasPrefix(e.K.Files[0].Name, "/") && !strings.HasPrefix(e.K.Files[0].Name, "std/")
+		case option.None:
+		}
+		if keep {
+			io.Stdout.Print(sitesOf(load.TypeAt(prog, i), e.Path, unproven))
+		}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let wd = with context { os.Process: proc } {
+		os.Process.Getwd() catch { case os.NoWorkdir: "." }
+	}
+	with context { fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
+		try run(args, wd)
+	}
+}

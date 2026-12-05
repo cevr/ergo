@@ -93,7 +93,7 @@ func TestRandLaws(t *testing.T) {
 		}},
 		// rand.Secure's law, on SeededSecure's Stream.Bytes and the host's
 		// crypto/rand, for each n the law's k reaches.
-		"rand Secure.BytesHasLength": {Statement: `BytesHasLength(n int) { let k = (n%64 + 64) % 64 len(Bytes(k)) == k }`, Check: func(t *testing.T) {
+		"rand Secure.BytesHasLength": {Statement: `BytesHasLength(n int) { let k = (n%64 + 64) % 64 Bytes(k).Len() == k }`, Check: func(t *testing.T) {
 			for k := range 64 {
 				if b := src.Bytes(k); len(b) != k {
 					t.Fatalf("Secure.BytesHasLength: Stream.Bytes(%d) has %d bytes", k, len(b))

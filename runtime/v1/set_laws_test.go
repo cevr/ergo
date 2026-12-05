@@ -32,7 +32,7 @@ func inSetFrame(root *rt.Task, kind, limit int, body func(set *Set)) error {
 // TestTasksLaws runs, 200 draws each.
 func setLaws() map[string]lawledger.Law {
 	return map[string]lawledger.Law{
-		"tasks NoMemberOutlivesItsFrame": {Statement: `NoMemberOutlivesItsFrame(n int) { let k = limitOf(n) let c = testing.NewVirtualClock(0) let started = sync.NewRef[int](0) let running = sync.NewRef[int](0) with context { Scheduler: c, time.Clock: c } { let start = time.Clock.Now() sleepers(k, started, running) started.Get() == k && running.Get() == 0 && time.Clock.Now().Sub(start) == 1s } }`, Check: func(t *testing.T) {
+		"tasks NoMemberOutlivesItsFrame": {Statement: `NoMemberOutlivesItsFrame(n int) { let k = limitOf(n) let c = testing.NewVirtualClock(0) let started = sync.NewRef[int](0) let running = sync.NewRef[int](0) with context { time.Scheduler: c, time.Clock: c } { let start = time.Clock.Now() sleepers(k, started, running) started.Get() == k && running.Get() == 0 && time.Clock.Now().Sub(start) == 1s } }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 41))
 			for range 200 {
 				k := setLawsLimit(r.Int())
@@ -56,7 +56,7 @@ func setLaws() map[string]lawledger.Law {
 				}
 			}
 		}},
-		"tasks FinishedAreDropped": {Statement: `FinishedAreDropped(n int) { let k = limitOf(n) let c = testing.NewVirtualClock(0) with context { Scheduler: c, time.Clock: c } { let set = NewSet(FailFast) for i in 0..k { Go(set, func() needs Scheduler { Scheduler.Sleep(duration(int64(i + 1))) }) catch { case Closed: } } let before = set.Len() Scheduler.Sleep(duration(int64(k + 1))) before == k && set.Len() == 0 } }`, Check: func(t *testing.T) {
+		"tasks FinishedAreDropped": {Statement: `FinishedAreDropped(n int) { let k = limitOf(n) let c = testing.NewVirtualClock(0) with context { time.Scheduler: c, time.Clock: c } { let set = NewSet(FailFast) for i in 0..k { Go(set, func() needs time.Scheduler { time.Scheduler.Sleep(duration(int64(i + 1))) }) catch { case Closed: } } let before = set.Len() time.Scheduler.Sleep(duration(int64(k + 1))) before == k && set.Len() == 0 } }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 42))
 			for range 200 {
 				k := setLawsLimit(r.Int())
@@ -79,7 +79,7 @@ func setLaws() map[string]lawledger.Law {
 				}
 			}
 		}},
-		"tasks FailFastStopsTheRest": {Statement: `FailFastStopsTheRest(n int) { let k = limitOf(n) let c = testing.NewVirtualClock(0) with context { Scheduler: c, time.Clock: c } { let set = NewSet[setFailed](FailFast) let start = time.Clock.Now() for _ in 0..k { Go(set, func() needs Scheduler { Scheduler.Sleep(1h) }) catch { case Closed: } } Go(set, func() fails setFailed needs Scheduler { Scheduler.Sleep(1s) return setFailed }) catch { case Closed: } set.Wait() catch { case setFailed: return time.Clock.Now().Sub(start) == 1s && set.Len() == 0 && closedNow(set) } false } }`, Check: func(t *testing.T) {
+		"tasks FailFastStopsTheRest": {Statement: `FailFastStopsTheRest(n int) { let k = limitOf(n) let c = testing.NewVirtualClock(0) with context { time.Scheduler: c, time.Clock: c } { let set = NewSet[setFailed](FailFast) let start = time.Clock.Now() for _ in 0..k { Go(set, func() needs time.Scheduler { time.Scheduler.Sleep(1h) }) catch { case Closed: } } Go(set, func() fails setFailed needs time.Scheduler { time.Scheduler.Sleep(1s) return setFailed }) catch { case Closed: } set.Wait() catch { case setFailed: return time.Clock.Now().Sub(start) == 1s && set.Len() == 0 && closedNow(set) } false } }`, Check: func(t *testing.T) {
 			r := rand.New(rand.NewPCG(1, 43))
 			for range 200 {
 				k := setLawsLimit(r.Int())
@@ -107,7 +107,7 @@ func setLaws() map[string]lawledger.Law {
 				}
 			}
 		}},
-		"tasks RestartRunsAgain": {Statement: `RestartRunsAgain(n int) { let limit = limitOf(n) - 1 let runs = sync.NewRef[int](0) let set = NewSet(Restart{Limit: limit}) Go(set, func() defects { let r = sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) }) if r <= limit { die boundedRestartFault{Run: r} } }) catch { case Closed: } set.Wait() let exhausted = task.Go() { let s = NewSet(Restart{Limit: limit}) let attempts = sync.NewRef[int](0) Go(s, func() defects { let r = sync.Modify(attempts, func(v int) (int, int) { (v + 1, v + 1) }) die boundedRestartFault{Run: r} }) catch { case Closed: } s.Wait() true } let kept = match task.ExitOf(exhausted) { case task.Defected as d: task.ReasonAs[boundedRestartFault](d) == Some[boundedRestartFault]{Value: boundedRestartFault{Run: limit + 1}} case _: false } runs.Get() == limit+1 && kept }`, Check: func(t *testing.T) {
+		"tasks RestartRunsAgain": {Statement: `RestartRunsAgain(n int) { let limit = limitOf(n) - 1 let runs = sync.NewRef[int](0) let set = NewSet(Restart{Limit: limit}) Go(set, func() defects { let r = sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) }) if r <= limit { die boundedRestartFault{Run: r} } }) catch { case Closed: } set.Wait() let exhausted = task.Go() { let s = NewSet(Restart{Limit: limit}) let attempts = sync.NewRef[int](0) Go(s, func() defects { let r = sync.Modify(attempts, func(v int) (int, int) { (v + 1, v + 1) }) die boundedRestartFault{Run: r} }) catch { case Closed: } s.Wait() true } let kept = match task.ExitOf(exhausted) { case task.Defected as d: task.ReasonAs[boundedRestartFault](d) == option.Some[boundedRestartFault]{Value: boundedRestartFault{Run: limit + 1}} case _: false } runs.Get() == limit+1 && kept }`, Check: func(t *testing.T) {
 			type boundedRestartFault struct{ Run int }
 			r := rand.New(rand.NewPCG(1, 44))
 			for range 200 {

@@ -1528,6 +1528,30 @@
       ]
     },
     {
+      "name": "emit-utoa-sign-extends",
+      "origin": "wf10 NB2-UNSIGNED-TEXT",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tloadTo(*c, e, x, v, 0, size, signed)\n",
+      "to": "\tloadTo(*c, e, x, v, 0, size, true)\n",
+      "rule": "utoa loads its unsigned operand zero-extended: a sign-extending load of a narrow unsigned local prints a byte of 200 as 18446744073709551560.",
+      "killers": [
+        "compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"
+      ]
+    },
+    {
+      "name": "emit-uint64-to-float-signed",
+      "origin": "wf10 NB2-UNSIGNED-TEXT r1 follow-up",
+      "file": "compiler/nb2/emit/float.ergo",
+      "decl": "floatConv",
+      "from": "\t\tif ft.Kind == mir.KUint && ft.Size == 8 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A uint64 (or uint) converts to float as unsigned: the signed convert instruction makes a value above MaxInt64 negative.",
+      "killers": [
+        "compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"
+      ]
+    },
+    {
       "name": "emit-concat-dups-left-unconditionally",
       "origin": "wf10 NB2-SEQ-LINEAR r1",
       "file": "compiler/nb2/emit/seq.ergo",
@@ -1540,6 +1564,18 @@
       ]
     },
     {
+      "name": "emit-concat-trusts-cap-over-room",
+      "origin": "wf10 NB2-SEQ-LINEAR r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSliceConcat",
+      "from": "\t\te.Move(t, c.regs.rets[0])\n",
+      "to": "\t\tloadTo(*c, e, t, a, 16, 8, true)\n",
+      "rule": "The counted concat appends in place only within the left operand's block room (ergo_slice_room): a sub-slice's block holds less than its cap, and the runtime's move of a unique block would free one the borrowed left operand still holds.",
+      "killers": [
+        "compiler/nb2/emit:ConcatOntoASubSliceLeavesItsBlock"
+      ]
+    },
+    {
       "name": "emit-default-build-uncounted",
       "origin": "wf10 EMIT-PLAIN-TIER r1",
       "file": "compiler/nb2/emit/entry.ergo",
@@ -1549,6 +1585,55 @@
       "rule": "The default build is the counted executable: it writes in place the block it alone holds and frees the old one, so a fill of 40,000 ints by Append or by index store runs in 64 MiB (units/NB2-FRONT-SEQ/found-7.md).",
       "killers": [
         "compiler/nb2/emit:NativeFillsInPlace"
+      ]
+    },
+    {
+      "name": "emit-stack-compare-dropped",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "emitFunc",
+      "from": "\tif !exempt(c.P, f) {\n\t\tstackGuard(c, e, funcUse(c.P, f))\n\t}\n",
+      "to": "",
+      "rule": "A function that is not exempt compares sp minus its whole use against the stack limit at its head, before it opens its frame (ruling 2).",
+      "killers": [
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove",
+        "compiler/nb2/emit:MainStackReservesAndOverflows"
+      ]
+    },
+    {
+      "name": "emit-stack-compare-on-sp",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "stackGuard",
+      "from": "\te.AddrOf(t0, stackOf(*e), -use)\n",
+      "to": "\te.AddrOf(t0, stackOf(*e), 0)\n",
+      "rule": "The compare takes sp minus the routine's use (frame and largest area), not sp: a frame larger than the margin is caught before it is written.",
+      "killers": [
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove"
+      ]
+    },
+    {
+      "name": "emit-stack-use-forgets-iface",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "StackUseOf",
+      "from": "\t\t\ta = args + bufBytes(shapeOf(p.Types, res, failset))\n",
+      "to": "\t\t\ta = 0 * (args + bufBytes(shapeOf(p.Types, res, failset)))\n",
+      "rule": "StackUseOf counts every call kind's area (here an interface call's arguments and result buffer): the compared number is the true maximum of every sp excursion.",
+      "killers": [
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove"
+      ]
+    },
+    {
+      "name": "emit-exempt-past-leaflimit",
+      "origin": "wf10 NB2-MAIN-STACK r15",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "exempt",
+      "from": "\t16+frame <= leafLimit\n",
+      "to": "\t16+frame <= leafLimit || true\n",
+      "rule": "Only a function that calls nothing AND takes at most 1 KiB is exempt from the compare (ruling 2).",
+      "killers": [
+        "compiler/nb2/emit:law:StackCompareCoversEveryMove"
       ]
     }
   ]

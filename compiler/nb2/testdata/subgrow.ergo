@@ -1,0 +1,46 @@
+// subgrow is subcapgrow without the cap read (which nb2 refuses until
+// the cap extern lands): appends into sub-slices whose block natively
+// holds fewer values than their capacity, up to and past the block's room
+// and past the capacity, with counted values (strings) riding along and
+// the left operand of a concat kept and read after it, so every tier
+// runs the move that keeps the capacity, and the counted tier's leak
+// check sees it. It prints lengths and values.
+
+import slices
+
+func ints(n int) []int {
+	let mut xs = slices.WithCapacity[int](n)
+	for i in 0..n {
+		xs = xs.Append(i)
+	}
+	xs
+}
+
+func texts(n int) []string {
+	let mut xs = slices.WithCapacity[string](n)
+	for i in 0..n {
+		xs = xs.Append("s\(i)")
+	}
+	xs
+}
+
+func Main(argc int) string {
+	let big = ints(512)
+	let mut s = big[100:116]
+	for i in 0..400 {
+		s = s.Append(i)
+	}
+	let names = texts(64)
+	let mut t = names[3:5]
+	for i in 0..70 {
+		t = t.Append("t\(i)")
+	}
+	let u = names[10:12]
+	let v = u.Concat(names[0:3])
+	let w = u.Concat([]string{"x"})
+	let bs = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	let b = bs[2:4]
+	let c = b.AppendBytes(bs)
+	let d = b.AppendString("zz")
+	"\(s.Len()) \(s[0]) \(s[15]) \(s[16]) \(s[415]) \(big[116]) \(big.Len()) | \(t.Len()) \(t[0]) \(t[2]) \(t[71]) \(names[5]) \(names.Len()) | \(u.Len()) \(u[1]) \(v.Len()) \(v[2]) \(v[4]) \(w[2]) | \(b.Len()) \(c.Len()) \(c[2]) \(c[9]) \(d.Len()) \(d[3]) \(bs[4])"
+}

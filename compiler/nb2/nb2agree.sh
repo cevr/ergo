@@ -83,10 +83,16 @@ else
 	shards=$((jobs * 4))
 fi
 # observation RESULT STATUS STDOUT STDERR: a run as the corpus writes it.
+# A run past its stack's limit agrees by its exit status and the line
+# "fatal error: stack overflow" (with its standard output): the line
+# before it names the oracle's own limit (Go's 1000000000 bytes) and the
+# goroutine trace after it is the oracle's detail (NB2-MAIN-STACK).
 observation() {
 	first=$(head -n 1 "$4")
 	stdout=$(cat "$3")
-	if [ "$1" = main ]; then
+	if [ "$2" = 2 ] && grep -qx 'fatal error: stack overflow' "$4"; then
+		printf '%s\n' "stack overflow|$stdout"
+	elif [ "$1" = main ]; then
 		printf '%s\n' "exit $2 $first|$stdout"
 	elif [ "$2" = 2 ] && grep -q '^panic: ' "$4"; then
 		printf '%s\n' "defect"
@@ -99,18 +105,22 @@ observation() {
 # not Go) and known-found.txt (a finding its owner lane is fixing). A listed
 # program that disagrees prints ORACLE WRONG or KNOWN FOUND and counts apart;
 # one that disagrees nowhere but agrees somewhere fails the run, so the
-# fixing head deletes its row.
+# fixing head deletes its row. A listed oracle-wrong program with a
+# compiler/nb2/testdata/NAME.want (the language's standard output, status 0)
+# is held to it on every tier that runs it: a tier that differs prints
+# WANT DISAGREE and fails the run.
 listed() {
 	sed -n "s/^$2 //p" "$root/compiler/nb2/testdata/$1" | head -n 1
 }
 # judge NAME RESULT DIR: one program on the three routes, DIR its scratch;
-# prints its lines, then "= " and its fourteen counts (the fold's order).
+# prints its lines, then "= " and its fifteen counts (the fold's order).
 judge() {
 	name=$1 result=$2 d=$3
 	agree=0; refused=0; disagree=0
 	nagree=0; nrefused=0; ndisagree=0
 	rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
-	owrong=0; kfound=0; stale=0
+	owrong=0; kfound=0; stale=0; wantbad=0
+	nobs=; rcobs=
 	ow=$(listed oracle-wrong.txt "$name")
 	kf=$(listed known-found.txt "$name")
 	set +e
@@ -167,6 +177,17 @@ judge() {
 	else
 		rcrefused=1
 	fi
+	want="$root/compiler/nb2/testdata/$name.want"
+	if [ -n "$ow" ] && [ -f "$want" ]; then
+		wobs=$(observation "$result" 0 "$want" /dev/null)
+		for tier in "nb2:$nb" "native:$nobs" "rc:$rcobs"; do
+			obs=${tier#*:}
+			case "$obs" in '' | refused*) continue ;; esac
+			if [ "$obs" != "$wobs" ]; then
+				wantbad=$((wantbad+1)); printf '%s\n' "WANT DISAGREE $name: ${tier%%:*} [$obs] want [$wobs]"
+			fi
+		done
+	fi
 	if [ -n "$ow$kf" ]; then
 		if [ -n "$ow" ] && [ "$rcleak$rccrash" = 00 ] && [ "$disagree$ndisagree$rcdisagree" != 000 ]; then
 			disagree=0; ndisagree=0; rcdisagree=0
@@ -178,8 +199,8 @@ judge() {
 			stale=1; printf '%s\n' "STALE ROW $name: listed but agrees; delete its row"
 		fi
 	fi
-	printf '= %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' $agree $refused $disagree $nagree $nrefused $ndisagree \
-		$rcagree $rcleak $rccrash $rcdisagree $rcrefused $owrong $kfound $stale
+	printf '= %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' $agree $refused $disagree $nagree $nrefused $ndisagree \
+		$rcagree $rcleak $rccrash $rcdisagree $rcrefused $owrong $kfound $stale $wantbad
 }
 # runjob J: judge the programs of shards J, J+jobs, ..., each result
 # written whole (a rename).
@@ -273,12 +294,12 @@ miss=$(LC_ALL=C comm -3 "$out/fold.a" "$out/fold.b" | head -n 1)
 agree=0; refused=0; disagree=0; n=0
 nagree=0; nrefused=0; ndisagree=0
 rcagree=0; rcleak=0; rccrash=0; rcdisagree=0; rcrefused=0
-owrong=0; kfound=0; stale=0
+owrong=0; kfound=0; stale=0; wantbad=0
 add() {
 	agree=$((agree+$2)); refused=$((refused+$3)); disagree=$((disagree+$4))
 	nagree=$((nagree+$5)); nrefused=$((nrefused+$6)); ndisagree=$((ndisagree+$7))
 	rcagree=$((rcagree+$8)); rcleak=$((rcleak+$9)); rccrash=$((rccrash+${10})); rcdisagree=$((rcdisagree+${11})); rcrefused=$((rcrefused+${12}))
-	owrong=$((owrong+${13})); kfound=$((kfound+${14})); stale=$((stale+${15}))
+	owrong=$((owrong+${13})); kfound=$((kfound+${14})); stale=$((stale+${15})); wantbad=$((wantbad+${16}))
 }
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
@@ -286,7 +307,7 @@ while read -r name kind seed result; do
 	r=$out/res/$name
 	[ -f "$r" ] || die "no result for $name"
 	counts=$(tail -n 1 "$r")
-	printf '%s\n' "$counts" | grep -Eq '^= [0-9]+( [0-9]+){13}$' || die "the result for $name is truncated"
+	printf '%s\n' "$counts" | grep -Eq '^= [0-9]+( [0-9]+){14}$' || die "the result for $name is truncated"
 	sed '$d' "$r"
 	# shellcheck disable=SC2086
 	add $counts
@@ -299,5 +320,5 @@ if [ "$rcdisagree" = 0 ]; then
 else
 	printf '%s\n' "rc native agree $rcagree leak $rcleak crash $rccrash disagree $rcdisagree refused $rcrefused of $n ($oracle)"
 fi
-printf '%s\n' "oracle wrong $owrong known found $kfound stale rows $stale"
-[ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]
+printf '%s\n' "oracle wrong $owrong known found $kfound stale rows $stale want disagree $wantbad"
+[ "$wantbad" = 0 ] && [ "$disagree" = 0 ] && [ "$ndisagree" = 0 ] && [ "$rcleak" = 0 ] && [ "$rccrash" = 0 ] && [ "$rcdisagree" = 0 ] && [ "$stale" = 0 ]

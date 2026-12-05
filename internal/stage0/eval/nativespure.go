@@ -132,6 +132,15 @@ func registerNativespure(t nativeTables) {
 		d.Write([]byte(s))
 		return string(d.Sum(nil))
 	}
+	// sha256.New is a Hasher: Go's streaming SHA-256, as the runtime's
+	// Sha256New.
+	t.reads["sha256.New"] = ""
+	natives["sha256.New"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		if ab := in.build(fr, at, 1, 1, 0); ab != nil {
+			return nil, ab
+		}
+		return &hasherV{h: sha256.New()}, nil
+	}
 	t.reads["sha1.Sum"] = "string"
 	pure("sha1.Sum", func(a []Value) Value { return sum(sha1.New, str(a[0])) })
 	t.reads["sha512.Sum"] = "string"
@@ -186,8 +195,8 @@ func registerNativespure(t nativeTables) {
 		return string(out), nil
 	})
 
-	// base64: Go's padded standard and URL alphabets; a failure is
-	// Malformed at Go's CorruptInputError offset.
+	// base64's oracle twins: Go's padded standard and URL alphabets; a
+	// failure is Malformed at Go's CorruptInputError offset.
 	decode64 := func(enc *base64.Encoding) func(fn *check.Func, a []Value) (Value, Value) {
 		return func(fn *check.Func, a []Value) (Value, Value) {
 			b, err := enc.DecodeString(str(a[0]))
@@ -198,10 +207,14 @@ func registerNativespure(t nativeTables) {
 			return string(b), nil
 		}
 	}
-	t.reads["base64.decodeStd"] = "string"
-	pureFail(natives, "base64.decodeStd", decode64(base64.StdEncoding))
-	t.reads["base64.decodeURL"] = "string"
-	pureFail(natives, "base64.decodeURL", decode64(base64.URLEncoding))
+	t.reads["base64.goDecodeStd"] = "string"
+	pureFail(natives, "base64.goDecodeStd", decode64(base64.StdEncoding))
+	t.reads["base64.goDecodeURL"] = "string"
+	pureFail(natives, "base64.goDecodeURL", decode64(base64.URLEncoding))
+	t.reads["base64.goEncodeStd"] = "string"
+	pure("base64.goEncodeStd", func(a []Value) Value { return base64.StdEncoding.EncodeToString([]byte(str(a[0]))) })
+	t.reads["base64.goEncodeURL"] = "string"
+	pure("base64.goEncodeURL", func(a []Value) Value { return base64.URLEncoding.EncodeToString([]byte(str(a[0]))) })
 
 	// filepath.Rel is Go's filepath.Rel; any error is NotRelative{base,
 	// target}. Split is Go's, which std reaches through import go.
@@ -299,10 +312,10 @@ func registerNativespure(t nativeTables) {
 			return v, nil
 		}
 	}
-	t.reads["strconv.AppendInt"] = "sliceV int64 int64"
-	appender("strconv.AppendInt", func(a []Value) string { return strconv.FormatInt(a[0].(int64), int(a[1].(int64))) })
-	t.reads["strconv.AppendUint"] = "sliceV uint64 int64"
-	appender("strconv.AppendUint", func(a []Value) string { return strconv.FormatUint(u64(a[0]), int(a[1].(int64))) })
+	t.reads["strconv.appendInt64"] = "sliceV int64 int64"
+	appender("strconv.appendInt64", func(a []Value) string { return strconv.FormatInt(a[0].(int64), int(a[1].(int64))) })
+	t.reads["strconv.appendUint64"] = "sliceV uint64 int64"
+	appender("strconv.appendUint64", func(a []Value) string { return strconv.FormatUint(u64(a[0]), int(a[1].(int64))) })
 	t.reads["strconv.AppendFloat"] = "sliceV float64 uint8 int64"
 	appender("strconv.AppendFloat", func(a []Value) string {
 		return strconv.FormatFloat(a[0].(float64), a[1].(uint8), int(a[2].(int64)), 64)
@@ -567,6 +580,34 @@ func parseDurationISO(s string) (int64, string) {
 		return int64(-total), ""
 	}
 	return int64(total), ""
+}
+
+// hasherV is a sha256.Hasher: Go's SHA-256 state of the bytes written.
+type hasherV struct{ h hash.Hash }
+
+func (h *hasherV) describe() string { return "a sha256.Hasher" }
+
+func (h *hasherV) opCall(in *interp, fr *frame, at syntax.Node, name string, args []Value) (Value, *abrupt) {
+	if ab := in.charge(fr, at, 1+argWork(args)); ab != nil {
+		return nil, ab
+	}
+	switch name {
+	case "Write":
+		h.h.Write([]byte(args[0].(string)))
+		return unit{}, nil
+	case "Digest":
+		return string(h.h.Sum(nil)), nil
+	case "Clone":
+		c, err := h.h.(hash.Cloner).Clone()
+		if err != nil {
+			return nil, fr.defect(at, "sha256: a hash that does not clone: %v", err)
+		}
+		return &hasherV{h: c}, nil
+	case "Close":
+		return unit{}, nil
+	}
+	ice("the sha256.Hasher operation %s", name)
+	return nil, nil
 }
 
 // mappedV is an fs.Mapped held in memory (fs.MapText): Text is its text,

@@ -28,6 +28,7 @@
 // route.Publish its address) here, and the framed TCP link of
 // modules/fleet/tcp.
 
+import core
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/route
@@ -256,7 +257,7 @@ func ReadCall(body string) Incoming fails Malformed {
 		return Malformed{Text: body}
 	}
 	let cell = owner.ParseCell(name) catch {
-	case Unsatisfied:
+	case core.Unsatisfied:
 		return Malformed{Text: body}
 	}
 	Incoming{Cell: cell, Text: halves.After}

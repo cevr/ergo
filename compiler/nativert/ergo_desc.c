@@ -377,7 +377,7 @@ ErgoSlice ergo_slice_append(ErgoSlice s, const ErgoTypeDesc *elem, const void *s
     }
     uint64_t size = elem->size;
     bool unique = s.ptr != NULL && ergo_rc_is_unique(s.ptr);
-    if (!(unique && n <= s.cap - s.len)) {
+    if (!(unique && n <= ergo_slice_room(s.ptr, s.cap, size) - s.len)) {
         int64_t need;
         if (__builtin_add_overflow(s.len, n, &need)) {
             slice_defect("fatal error: runtime: out of memory\n");
@@ -423,17 +423,16 @@ ErgoSlice ergo_slice_sub(ErgoSlice s, const ErgoTypeDesc *elem, int64_t i, int64
         r.cap = s.cap;
         return r;
     }
-    int64_t c = s.cap - i;
-    if (c == 0) {
+    /* The block holds the j - i values alone; the capacity stays s.cap - i
+       (ergo_slice_room). */
+    r.len = j - i;
+    r.cap = s.cap - i;
+    if (j == i) {
         r.ptr = NULL;
-        r.len = 0;
-        r.cap = 0;
         return r;
     }
-    uint8_t *q = slice_block(c, elem);
-    slice_copy_dup(q, (const uint8_t *)s.ptr + (uint64_t)i * elem->size, c, elem);
+    uint8_t *q = slice_block(j - i, elem);
+    slice_copy_dup(q, (const uint8_t *)s.ptr + (uint64_t)i * elem->size, j - i, elem);
     r.ptr = q;
-    r.len = j - i;
-    r.cap = c;
     return r;
 }
