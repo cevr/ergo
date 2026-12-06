@@ -29,6 +29,26 @@ func (a Analysis) EmbeddedPaths() []string {
 	return out
 }
 
+// MappedPaths lists the absolute paths of the program's mapped assets: the
+// files an ergo.mod map line selected through an asset import, and every
+// companion a map rule gave one. Source inventories use the loader's
+// facts, not a second globber.
+func (a Analysis) MappedPaths() []string {
+	if a.program == nil || a.program.root == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range append([]*loadedPackage{a.program.root}, a.program.imports...) {
+		if p.assetMeta == nil {
+			continue
+		}
+		out = append(out, p.assetMeta.absPath)
+		out = append(out, p.assetMeta.companionPaths...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // ResolveEmbed captures build inputs under the declaring package. It uses
 // the loader's FS, so a check needs neither Go compilation nor a host file
 // service. Links are refused, never followed out of the package or module.
