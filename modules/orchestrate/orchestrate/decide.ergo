@@ -13,7 +13,7 @@ let MaxExitLinesBytes = 4096
 func Decide(state State, env Envelope) []Event fails Refusal {
 	match state.Commands.Get(env.ID) {
 	case option.Some[Command] as prev:
-		if prev.Value == env.Command {
+		if Replays(prev.Value, env.Command) {
 			return []Event{}
 		}
 		return CommandReused{env.ID}
@@ -22,9 +22,14 @@ func Decide(state State, env Envelope) []Event fails Refusal {
 	try requireText("commandId", string(env.ID))
 	try requireText("actor", env.Actor)
 	try requireText("at", env.At)
+	match env.Command {
+	case ReplaceQueue as c:
+		return try decideReplaceQueue(state, c, env)
+	case _:
+	}
 	let domainEvents = try decideCommands(state, env)
 	let life = try lifecycle(state, env, domainEvents)
-	slices.Concat(slices.Concat([]Event{CommandAccepted{ID: env.ID, Actor: env.Actor, At: env.At, Command: env.Command}}, domainEvents), life)
+	slices.Concat(slices.Concat([]Event{CommandAccepted{ID: env.ID, Actor: env.Actor, At: env.At, Command: recordedCommand(env.Command, domainEvents)}}, domainEvents), life)
 }
 
 func decideCommands(state State, env Envelope) []Event fails Refusal {
@@ -249,8 +254,8 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Repo:      c.Repo,
 			},
 		}}
-	case ReplaceQueue as c:
-		try decideReplaceQueue(state, c, env)
+	case ReplaceQueue:
+		return InvalidInput{Field: "command", Why: "a replace is decided whole by Decide"}
 	case SetCommitment | ReleaseCommitment | ReopenCommitment:
 		try decideCommitmentMove(state, env)
 	case RemoveQueueItem as c:
@@ -397,6 +402,9 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireText("repo", c.Repo)
 		try requireText("run", c.Run)
 		try requireText("kind", c.Kind)
+		if c.Kind == MoveKind {
+			return InvalidInput{Field: "kind", Why: MoveKind + " entries are the ledger's own moves"}
+		}
 		try requireOptionalText("unitId", c.UnitID)
 		try requireText("summary", c.Summary)
 		try requireOptionalText("sourceKey", c.SourceKey)

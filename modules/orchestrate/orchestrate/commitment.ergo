@@ -155,14 +155,19 @@ type ReleaseCommitment { ID string, Why string }
 // ReopenCommitment opens a decided or withdrawn commitment again, with no owner and a fresh review time, saying why.
 type ReopenCommitment { ID string, Why string }
 
-// CommitmentWasSet records a commitment's new title or document; an absent one is kept.
-type CommitmentWasSet { ID string, Title json.Optional[string], Meta json.Optional[string], At string }
+// CommitmentWasSet is the move that gives a commitment a new title or document; an absent one is kept.
+type CommitmentWasSet { ID string, Title json.Optional[string], Meta json.Optional[string] }
 
-// CommitmentWasReleased records that an assigned commitment was given back, and why.
-type CommitmentWasReleased { ID string, Why string, At string }
+// CommitmentWasReleased is the move that gives an assigned commitment back, and why.
+type CommitmentWasReleased { ID string, Why string }
 
-// CommitmentWasReopened records that a decided or withdrawn commitment was opened again, and why.
-type CommitmentWasReopened { ID string, Why string, At string }
+// CommitmentWasReopened is the move that opens a decided or withdrawn commitment again, and why.
+type CommitmentWasReopened { ID string, Why string }
+
+// commitmentMoveEvent is the log entry that records the move m of commitment c, in its project and run.
+func commitmentMoveEvent(state State, env Envelope, c Commitment, m LedgerMove) Event {
+	moveEvent(state, env, option.GetOr(c.Repo, ""), option.GetOr(c.Run, ""), m)
+}
 
 func decideCommitmentMove(state State, env Envelope) []Event fails Refusal {
 	match env.Command {
@@ -173,24 +178,27 @@ func decideCommitmentMove(state State, env Envelope) []Event fails Refusal {
 		if c.Title == json.Absent && c.Meta == json.Absent {
 			return InvalidInput{Field: "meta", Why: "a set names a title, a meta or both"}
 		}
-		let _ = try requireCommitmentAction(try existingCommitment(state, c.ID), ActCommitSet)
-		[]Event{CommitmentWasSet{ID: c.ID, Title: c.Title, Meta: c.Meta, At: env.At}}
+		let cur = try existingCommitment(state, c.ID)
+		let _ = try requireCommitmentAction(cur, ActCommitSet)
+		[]Event{commitmentMoveEvent(state, env, cur, CommitmentWasSet{ID: c.ID, Title: c.Title, Meta: c.Meta})}
 	case ReleaseCommitment as c:
 		try requireText("id", c.ID)
 		try requireText("why", c.Why)
-		let _ = try requireCommitmentAction(try existingCommitment(state, c.ID), ActCommitRelease)
-		[]Event{CommitmentWasReleased{ID: c.ID, Why: c.Why, At: env.At}}
+		let cur = try existingCommitment(state, c.ID)
+		let _ = try requireCommitmentAction(cur, ActCommitRelease)
+		[]Event{commitmentMoveEvent(state, env, cur, CommitmentWasReleased{ID: c.ID, Why: c.Why})}
 	case ReopenCommitment as c:
 		try requireText("id", c.ID)
 		try requireText("why", c.Why)
-		let _ = try requireCommitmentAction(try existingCommitment(state, c.ID), ActCommitReopen)
-		[]Event{CommitmentWasReopened{ID: c.ID, Why: c.Why, At: env.At}}
+		let cur = try existingCommitment(state, c.ID)
+		let _ = try requireCommitmentAction(cur, ActCommitReopen)
+		[]Event{commitmentMoveEvent(state, env, cur, CommitmentWasReopened{ID: c.ID, Why: c.Why})}
 	case _:
 		[]Event{}
 	}
 }
 
-func applyCommitmentSet(state State, e CommitmentWasSet) State {
+func applyCommitmentSet(state State, e CommitmentWasSet, at string) State {
 	match state.Commitments.Get(e.ID) {
 	case option.Some[Commitment] as cur:
 		let title = match e.Title {
@@ -205,7 +213,7 @@ func applyCommitmentSet(state State, e CommitmentWasSet) State {
 		case json.Absent:
 			cur.Value.Meta
 		}
-		State{..state, Commitments: state.Commitments.Put(e.ID, Commitment{..cur.Value, Title: title, Meta: meta, UpdatedAt: e.At})}
+		State{..state, Commitments: state.Commitments.Put(e.ID, Commitment{..cur.Value, Title: title, Meta: meta, UpdatedAt: at})}
 	case option.None:
 		state
 	}

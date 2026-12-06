@@ -268,9 +268,6 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		try applyGraphEventSQL(ev)
 	case orchestrate.SessionReported as e:
 		try writeSessionTx(e.Session)
-	case orchestrate.QueueWasReplaced:
-	case orchestrate.CommitmentWasSet | orchestrate.CommitmentWasReleased | orchestrate.CommitmentWasReopened:
-		try applyCommitmentMoveSQL(ev)
 	case orchestrate.RunWasSet:
 		try applyGraphEventSQL(ev)
 		try applyLifeEventSQL(ev)
@@ -284,6 +281,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		try applyRecordEventSQL(ev)
 	case orchestrate.LedgerEventAppended as e:
 		let entry = e.Event
+		try applyMoveSQL(entry)
 		let _ = try execTx(
 			"INSERT INTO event_log (id, repo, run, kind, unit_id, summary, actor, created_at, source_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{

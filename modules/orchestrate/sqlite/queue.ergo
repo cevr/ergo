@@ -4,17 +4,20 @@ import sql
 
 let queueSelect = "SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json, repo FROM queue"
 
-// replacedSelect reads the queue replaces from the event log, the authority for a session's revision: schema 11 holds no revision column, and the last replace of a session is its revision.
-let replacedSelect = "SELECT event_json FROM events WHERE json_extract(event_json, '$._tag') = 'QueueWasReplaced'"
+// replacedSelect reads the moves of the operational log, the authority for a session's revision: schema 11 holds no revision column, and the last replace of a session is its revision.
+let replacedSelect = "SELECT summary FROM event_log WHERE kind = ?"
 
 func replacedTx(where string, args []sql.Value) Map[string, int] fails orchestrate.StoreFailed needs sql.Tx {
 	let mut out = Map[string, int]{}
-	for row in try queryTx(replacedSelect+where+" ORDER BY seq ASC", args) {
-		match try decodeEvent(try textAt(row, 0, "event_json")) {
-		case orchestrate.QueueWasReplaced as e:
-			out = out.Put(e.Session, e.Revision)
-		case _:
-			return orchestrate.StoreFailed{"a queue replace row holds another event"}
+	for row in try queryTx(replacedSelect+where+" ORDER BY id ASC", []sql.Value{sql.Text{orchestrate.MoveKind}}.Concat(args)) {
+		match orchestrate.DecodeMove(try textAt(row, 0, "summary")) {
+		case option.Some[orchestrate.LedgerMove] as m:
+			match m.Value {
+			case orchestrate.QueueWasReplaced as e:
+				out = out.Put(e.Session, e.Revision)
+			case orchestrate.CommitmentWasSet | orchestrate.CommitmentWasReleased | orchestrate.CommitmentWasReopened:
+			}
+		case option.None:
 		}
 	}
 	out
@@ -25,7 +28,7 @@ func queueRevisionsTx() Map[string, int] fails orchestrate.StoreFailed needs sql
 }
 
 func sessionQueueTx(session string) orchestrate.SessionQueue fails orchestrate.StoreFailed needs sql.Tx {
-	let revisions = try replacedTx(" AND json_extract(event_json, '$.session') = ?", []sql.Value{sql.Text{session}})
+	let revisions = try replacedTx(" AND run = ?", []sql.Value{sql.Text{session}})
 	let mut items = []orchestrate.QueueItem{}
 	for row in try queryTx(queueSelect+" WHERE session_id = ? ORDER BY priority ASC, key ASC", []sql.Value{sql.Text{session}}) {
 		items = items.Append(try scanQueueItem(row))

@@ -26,8 +26,8 @@ type ReplaceQueue {
 	Repo json.Optional[string],
 }
 
-// QueueWasReplaced records that Session's queue took Revision, its entries upserted and the others removed by the same command.
-type QueueWasReplaced { Session string, Revision int, At string }
+// QueueWasReplaced is the move that gives Session's queue Revision; Digest is the SHA-256 of the replace that made it, so the same command ID with other items is told apart. The replace records it first, then its removals and upserts as the RemoveQueueItem and UpsertQueueItem commands they are, all in one Decide and so in one transaction.
+type QueueWasReplaced { Session string, Revision int, Digest string }
 
 // SessionQueue is one session's queue as one read sees it: its revision (0 before its first replace) and its entries by priority then key.
 type SessionQueue { Session string, Revision int, Items []QueueItem }
@@ -53,7 +53,7 @@ func decideReplaceQueue(state State, c ReplaceQueue, env Envelope) []Event fails
 	let _ = try closeOf(json.Present[string]{c.Close}, c.Reason)
 	let session = json.Present[string]{c.Session}
 	let mut kept = []string{}
-	let mut upserts = []Event{}
+	let mut upserts = []Command{}
 	for item in c.Items {
 		try requireText("key", item.Key)
 		try requireText("title", item.Title)
@@ -82,19 +82,18 @@ func decideReplaceQueue(state State, c ReplaceQueue, env Envelope) []Event fails
 			}
 		case option.None:
 		}
-		upserts = upserts.Append(QueueUpserted{QueueItem{
-			Key:       item.Key,
-			Priority:  item.Priority,
-			Title:     item.Title,
-			Body:      item.Body,
-			Status:    item.Status,
-			Tags:      slices.Clone(tags),
-			UpdatedAt: env.At,
-			Session:   session,
-			Meta:      item.Meta,
-			Refs:      json.Absent,
-			Repo:      c.Repo,
-		}})
+		upserts = upserts.Append(UpsertQueueItem{
+			Key:      item.Key,
+			Priority: item.Priority,
+			Title:    item.Title,
+			Body:     item.Body,
+			Status:   item.Status,
+			Tags:     slices.Clone(tags),
+			Session:  session,
+			Meta:     item.Meta,
+			Refs:     json.Absent,
+			Repo:     c.Repo,
+		})
 	}
 	let mut left = []string{}
 	for k, q in state.Queue {
@@ -102,11 +101,25 @@ func decideReplaceQueue(state State, c ReplaceQueue, env Envelope) []Event fails
 			left = left.Append(k)
 		}
 	}
-	let mut out = []Event{}
+	let mut steps = []Command{}
 	for k in sortedText(left) {
-		out = out.Append(QueueRemoved{k})
+		steps = steps.Append(RemoveQueueItem{Key: k, Close: json.Present{c.Close}, Reason: json.Present{c.Reason}})
 	}
-	slices.Concat(out, upserts).Append(QueueWasReplaced{Session: c.Session, Revision: c.Revision, At: env.At})
+	let head = moveEvent(state, env, repo, c.Session, QueueWasReplaced{Session: c.Session, Revision: c.Revision, Digest: replaceDigest(c)})
+	let entry = match head {
+	case LedgerEventAppended as e:
+		e.Event
+	case _:
+		return InvalidInput{Field: "session", Why: "no log entry records the replace"}
+	}
+	let mut out = []Event{CommandAccepted{ID: env.ID, Actor: env.Actor, At: env.At, Command: moveCommand(entry)}, head}
+	let mut cur = ApplyAll(state, out)
+	for i, step in slices.Concat(steps, upserts) {
+		let evs = try Decide(cur, Envelope{ID: CommandID(string(env.ID) + "/\(i + 1)"), Actor: env.Actor, At: env.At, Command: step})
+		cur = ApplyAll(cur, evs)
+		out = out.Concat(evs)
+	}
+	out
 }
 
 func scopeReplaceQueue(state State, out State, c ReplaceQueue) State {

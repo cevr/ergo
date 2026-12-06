@@ -184,13 +184,13 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 	let payloadJSON = encodeCommand(env.Command)
 	let digest = commandDigest(payloadJSON)
 	let seenRows = try queryTx(
-		"SELECT payload_digest, payload_json FROM commands WHERE command_id = ?",
+		"SELECT payload_json FROM commands WHERE command_id = ?",
 		[]sql.Value{sql.Text{string(env.ID)}},
 	)
 	if seenRows.Len() > 0 {
-		let storedDigest = try textAt(seenRows[0], 0, "payload_digest")
-		let storedJSON = try textAt(seenRows[0], 1, "payload_json")
-		if storedDigest == digest && storedJSON == payloadJSON {
+		let storedJSON = try textAt(seenRows[0], 0, "payload_json")
+		let prev = decodeCommand(storedJSON) catch { case orchestrate.StoreFailed: return orchestrate.CommandReused{env.ID} }
+		if orchestrate.Replays(prev, env.Command) {
 			let curSeq = try lastSeqTx()
 			return orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}
 		}

@@ -280,7 +280,7 @@ type LandingRecorded { Landing Landing }
 type LedgerEventAppended { Event LedgerEvent }
 
 // Event is the closed union of all immutable domain events persisted by orchestrate.
-type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded | ProjectWasSet | ProjectRowsPlaced | DocumentWasPut | QueuedHeadWasSet | QueueWasReplaced | CommitmentWasSet | CommitmentWasReleased | CommitmentWasReopened
+type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded | ProjectWasSet | ProjectRowsPlaced | DocumentWasPut | QueuedHeadWasSet
 
 // Apply evolves State purely by one Event.
 func Apply(state State, ev Event) State {
@@ -399,18 +399,10 @@ func Apply(state State, ev Event) State {
 		case option.None:
 			state
 		}
-	case CommitmentWasSet as e:
-		applyCommitmentSet(state, e)
-	case CommitmentWasReleased as e:
-		moveCommitment(state, e.ID, e.At, false)
-	case CommitmentWasReopened as e:
-		moveCommitment(state, e.ID, e.At, true)
 	case QueueUpserted as e:
 		State{..state, Queue: state.Queue.Put(e.Item.Key, e.Item)}
 	case QueueRemoved as e:
 		State{..state, Queue: state.Queue.Delete(e.Key)}
-	case QueueWasReplaced as e:
-		State{..state, QueueRevisions: state.QueueRevisions.Put(e.Session, e.Revision)}
 	case QuestionAsked as e:
 		let q = e.Question
 		let nextID = if q.ID >= state.NextQuestionID { q.ID + 1 } else { state.NextQuestionID }
@@ -540,7 +532,13 @@ func Apply(state State, ev Event) State {
 		case option.None:
 			state.EventLogSourceKeys
 		}
-		State{..state, EventLog: state.EventLog.Append(entry), EventLogSourceKeys: nextKeys, NextEventID: nextID}
+		let logged = State{..state, EventLog: state.EventLog.Append(entry), EventLogSourceKeys: nextKeys, NextEventID: nextID}
+		match MoveOf(entry) {
+		case option.Some[LedgerMove] as m:
+			applyMove(logged, m.Value, entry.CreatedAt)
+		case option.None:
+			logged
+		}
 	}
 }
 
