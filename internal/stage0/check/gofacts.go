@@ -155,7 +155,7 @@ func (h *hostPkg) hostLine(fn *Func, target string) {
 		h.c.errorf(fn.Decl.Name, CodeType, "%s is bound as a host call without a reviewed row that acts (%s); regenerate its binding", target, why)
 		return
 	}
-	if names := needsNames(fn); len(names) != 1 || names[0] != "Ambient" {
+	if !h.needsAmbientAlone(fn) {
 		h.c.errorf(fn.Decl.Name, CodeType, "%s is bound as a host call, so its row is needs Ambient alone", target)
 		return
 	}
@@ -166,26 +166,55 @@ func (h *hostPkg) hostLine(fn *Func, target string) {
 // Ambient with no host line that acts (S108): only a reviewed host row
 // charges Ambient in place of go.Foreign (HOST-ROW).
 func (h *hostPkg) ambientUnvouched(fn *Func) {
-	if _, lined := h.host[fn]; lined || fn.Decl == nil || fn.Decl.Extern == nil || !slices.Contains(needsNames(fn), "Ambient") {
+	if _, lined := h.host[fn]; lined || fn.Decl == nil || fn.Decl.Extern == nil || !h.needsAmbientAny(fn) {
 		return
 	}
 	h.c.errorf(fn.Decl.Name, CodeType, "%s is bound with needs Ambient and no host line: only a host row of internal/gofacts charges Ambient for a Go call (`// ergo:effect ambient (vouched: <reason>)`); bind it with needs go.Foreign", fn.Decl.Extern.Target.Value)
 }
 
-// needsNames is the names of fn's written needs row.
-func needsNames(fn *Func) []string {
+// needsAmbientAlone reports whether fn's written needs row is Ambient
+// alone, by object (isAmbientName).
+func (h *hostPkg) needsAmbientAlone(fn *Func) bool {
+	names := needsExprs(fn)
+	return len(names) == 1 && h.isAmbientName(names[0])
+}
+
+// needsAmbientAny reports whether fn's written needs row names Ambient, by
+// object (isAmbientName).
+func (h *hostPkg) needsAmbientAny(fn *Func) bool {
+	return slices.ContainsFunc(needsExprs(fn), h.isAmbientName)
+}
+
+// needsExprs is the names of fn's written needs row.
+func needsExprs(fn *Func) []syntax.Expr {
 	if fn.Decl == nil || fn.Decl.Type == nil || fn.Decl.Type.Needs == nil {
 		return nil
 	}
-	var out []string
-	for _, x := range fn.Decl.Type.Needs.Names {
-		if id, ok := x.(*syntax.Ident); ok {
-			out = append(out, id.Name)
-		} else {
-			out = append(out, "?")
+	return fn.Decl.Type.Needs.Names
+}
+
+// isAmbientName reports whether x, one name of a binding's needs row,
+// names the object the binding's bare Ambient names: checked by object,
+// not spelling, so an alias of it (core.Ambient, which a binding writes so
+// that it imports no package that imports a binding) is the same name and
+// another package's own Ambient is not.
+func (h *hostPkg) isAmbientName(x syntax.Expr) bool {
+	var o Object
+	switch x := x.(type) {
+	case *syntax.Ident:
+		o = h.c.lookup(x.Name)
+	case *syntax.SelectorExpr:
+		id, ok := x.X.(*syntax.Ident)
+		if !ok || h.fi == nil {
+			return false
 		}
+		pn, ok := h.fi.scope.names[id.Name].(*PkgName)
+		if !ok || pn.Pkg == nil || pn.Pkg.Scope == nil {
+			return false
+		}
+		o = pn.Pkg.Scope.names[x.Sel.Name]
 	}
-	return out
+	return o != nil && o == h.c.lookup("Ambient")
 }
 
 // GoHost reports a Go function or method of import go bound as a host
