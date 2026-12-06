@@ -122,7 +122,8 @@ func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry m
 			}
 			done[ins.A] = true
 			let key = snap.Funcs[ins.A].Name
-			reached = reached.Put(declKeyOf(key), true)
+			let dk, _ = strings.CutOrAll(key, "[")
+			reached = reached.Put(dk, true)
 			match bodies.Get(key) {
 			case option.Some as b:
 				funcs[ins.A] = b.Value
@@ -206,7 +207,8 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 		let mut keys = Map[string, bool]{}
 		for f in prog.Funcs {
 			keys = keys.Put(f.Name, true)
-			match byName.Get(declKeyOf(f.Name)) {
+			let dk, _ = strings.CutOrAll(f.Name, "[")
+			match byName.Get(dk) {
 			case option.Some as k:
 				keys = keys.Put(k.Value, true)
 			case option.None:
@@ -315,7 +317,8 @@ func nativeRowCount(s Scoreboard) int {
 	}
 	let mut n = 0
 	for x in ReachRows(s) {
-		if names.Get(declKeyOf(x.Func)) != option.None {
+		let dk, _ = strings.CutOrAll(x.Func, "[")
+		if names.Get(dk) != option.None {
 			n = n + 1
 		}
 	}
@@ -331,7 +334,8 @@ func inReach(s Scoreboard, r Refusal) bool {
 	if !s.Tier.Reach.Measured || r.Stage == "whole" || r.Stage == "globals" {
 		return true
 	}
-	s.Tier.Reach.Names.Get(declKeyOf(r.Func)) != option.None
+	let dk, _ = strings.CutOrAll(r.Func, "[")
+	s.Tier.Reach.Names.Get(dk) != option.None
 }
 
 // reachUnbound is the externs the entry reach calls that no row binds;
@@ -396,7 +400,7 @@ func unsoundSymbols(s Scoreboard) []string {
 	}
 	for u in s.Tier.Undefined {
 		if strings.HasPrefix(u.Symbol, "ergo_missing.") {
-			let name = declKeyOf(u.Symbol[13:u.Symbol.Len()])
+			let name, _ = strings.CutOrAll(u.Symbol[13:u.Symbol.Len()], "[")
 			if s.Tier.Reach.Names.Get(name) == option.None {
 				out = out.Append(u.Symbol)
 			}
@@ -499,19 +503,12 @@ func hiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl]
 	m
 }
 
-// declKeyOf is the declaration key (PATH#INDEX) of a slot key, its type
-// arguments dropped.
-func declKeyOf(key string) string {
-	let at = strings.Index(key, "[")
-	if at < 0 { key } else { key[0:at] }
-}
-
 func hiddenBehind(p load.Program, decls Map[string, hiddenDecl], reached Map[string, bool], stubbed []string) HiddenSummary {
 	let mut h = HiddenSummary{..emptyHidden(), Checked: true}
 	let mut seen = Map[string, bool]{}
 	let mut queue = []string{}
 	for s in stubbed {
-		let k = declKeyOf(s)
+		let k, _ = strings.CutOrAll(s, "[")
 		if seen.Get(k) == option.None {
 			seen = seen.Put(k, true)
 			queue = queue.Append(k)
@@ -824,17 +821,18 @@ func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, 
 	let mut walk = []string{}
 	for k, _ in base {
 		if strings.Contains(k, "#") {
-			let dk = declKeyOf(k)
+			let dk, _ = strings.CutOrAll(k, "[")
 			if keys.Get(dk) == option.None {
 				keys = keys.Put(dk, true)
 				scan = scan.Append(dk)
 			}
 		} else {
-			shown = shown.Put(declKeyOf(k), true)
+			let sk, _ = strings.CutOrAll(k, "[")
+			shown = shown.Put(sk, true)
 		}
 	}
 	for s in stubbed {
-		let k = declKeyOf(s)
+		let k, _ = strings.CutOrAll(s, "[")
 		if keys.Get(k) == option.None {
 			keys = keys.Put(k, true)
 			scan = scan.Append(k)

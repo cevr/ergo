@@ -1877,7 +1877,7 @@ func resolveMethodCompileTime(prog Program, ctx CompileUnitCtx, fb FnBuilder, re
 
 func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) int {
 	if recvT != TypeVoid && int(recvT) < prog.Types.Name.Len() {
-		let baseName = stripBracketName(prog.Types.Name[int(recvT)])
+		let baseName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
 		let rPkg = prog.Types.Pkg[int(recvT)]
 		match prog.FnByKey.Get("\(rPkg):\(baseName).\(methodName)") {
 		case option.Some{Value: fnIdx}:
@@ -1903,11 +1903,6 @@ func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT ui
 	-1
 }
 
-func stripBracketName(s string) string {
-	let idx = strings.Index(s, "[")
-	if idx < 0 { s } else { s[0:idx] }
-}
-
 func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	let fm = prog.Fns[int(fnIdx)]
 	if fm.ParamCount == uint32(0) {
@@ -1916,8 +1911,9 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	if recvT == TypeVoid {
 		return true
 	}
+	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
 	let p0 = prog.ParamTypes[int(fm.ParamStart)]
-	p0 == recvT || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, recvT, p0) || prog.Types.Name[int(p0)] == stripBracketName(prog.Types.Name[int(recvT)])
+	p0 == recvT || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, recvT, p0) || prog.Types.Name[int(p0)] == recvName
 }
 
 func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
