@@ -339,7 +339,7 @@ law TypeBudgetIsThreadFree(xs []int, lim int) {
 	let mut meters = []BodyMeter{}
 	let mut rev = []BodyMeter{}
 	for i, x in xs {
-		let v = uint32((if x < 0 { -x } else { x })%100 + 1)
+		let v = uint32(((x%100)+100)%100 + 1)
 		meters = meters.Append(BodyMeter{Decl: uint32(i), Spent: v, Out: false})
 	}
 	let n = meters.Len()
