@@ -85,8 +85,10 @@ leaves any obligation undecided: a run that outgrows its budget of steps,
 a skip line or a provider note, a defect (the binary stops at one), a
 machine's reachability law, a failure the evaluator does not write in the
 binary's words, or a host it does not have. `--native` always runs the
-binary; the gate and CI use it. So do `--receipt`, `--explore`, a
-schedule search and the selections `--law`, `--skip-law` and `--run`.
+binary; the gate and CI use it. So do `--receipt`, `--explore` and a
+schedule search, and `--skip-law`. A run that selects one law (`--law`) or
+one test or law (`--run`) asks the evaluator first, as a whole run does,
+so its replay line runs the route that refuted it ([Laws](#laws)).
 `ergo test DIR/...` still runs the module's one test binary (TEST-one).
 `TestTiersAgree` (internal/stage0/eval) holds `ergo test` to
 `ergo test --native`: the same output but the marks, the same exit status

@@ -127,10 +127,13 @@ func TestTestCommand(t *testing.T) {
 	rerun, _, code2 := run("test", laws, "--law", "Residue", "--seed", "7")
 	// The refutation is the FAIL line and its positions (EV6: the law's
 	// declaration follows the refuted line), then the replay line.
-	// The evaluator answers the full run (marked); --law runs the test binary.
-	refuted, _, _ := strings.Cut(rerun, "\treplay: ")
+	// The evaluator answers the full run and the --law rerun alike (docs/
+	// testing.md, Laws: a replay runs the evaluator first), so both are
+	// marked; compare the lines with the mark removed.
+	plain := func(out string) string { return strings.ReplaceAll(out, " (evaluated)\n", "\n") }
+	refuted, _, _ := strings.Cut(plain(rerun), "\treplay: ")
 	want := refuted + "\treplay: ergo test " + laws + " --law Residue --seed 7\n"
-	if code != 1 || code2 != 1 || !strings.HasPrefix(refuted, "FAIL law Residue (case ") || !strings.Contains(strings.ReplaceAll(stdout, " (evaluated)\n", "\n"), "ok Other\n"+want) || rerun != want+"FAIL (1 of 1 tests)\n" {
+	if code != 1 || code2 != 1 || !strings.HasPrefix(refuted, "FAIL law Residue (case ") || !strings.Contains(plain(stdout), "ok Other\n"+want) || plain(rerun) != want+"FAIL (1 of 1 tests)\n" {
 		t.Fatalf("a refuted law: exit %d %q; its replay: exit %d %q", code, stdout, code2, rerun)
 	}
 	// Usage errors: exit 2, nothing on stdout, nothing run.
