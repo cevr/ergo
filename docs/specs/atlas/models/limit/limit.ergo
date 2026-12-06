@@ -1,3 +1,5 @@
+import machines
+
 type Act = Limit{Valid bool} | ResetPasses{} | Arm{} | Resume{Lost bool} | Crash{} | AskOpen{} | AskSettle{} | RunCompletes{} | Stale{}
 
 type World {
@@ -30,12 +32,12 @@ func first() World {
 		Pending: false, Early: false, OnExpired: false, OverAsk: false, Reported: false, Crashes: 0}
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case Limit as a:
 		if w.St != 0 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.St = 1
 		w.Valid = a.Valid
@@ -46,28 +48,28 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		if !a.Valid {
 			w.Reported = true
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case ResetPasses:
 		if w.St != 1 || w.Past || !w.Valid {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Past = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Arm:
 		if w.St != 1 || w.Armed {
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.Valid && mutant != ArmExpiredMutant {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.Pending && mutant != ResumeOverAskMutant {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Armed = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Resume as a:
 		if w.St != 1 || !w.Armed {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.Resumed && mutant != ResumeTwiceMutant {
 			w.St = 0
@@ -76,17 +78,17 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			} else {
 				w.Run = w.Run + 1
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		let due = w.Past || !w.Valid
 		if !due && mutant != ResumeEarlyMutant {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.Pending && mutant != ResumeOverAskMutant {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.Sent[w.Run] >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Sent[w.Run] = w.Sent[w.Run] + 1
 		w.Resumed = true
@@ -100,7 +102,7 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			w.OverAsk = true
 		}
 		if a.Lost {
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.St = 0
 		if w.Run+1 >= MaxRuns {
@@ -108,38 +110,38 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		} else {
 			w.Run = w.Run + 1
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case Crash:
 		if w.Crashes >= MaxCrashes {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Crashes = w.Crashes + 1
-		return Enter{w}
+		return machines.Enter{w}
 	case AskOpen:
 		if w.St != 1 || w.Pending || w.Resumed {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Pending = true
-		return Enter{w}
+		return machines.Enter{w}
 	case AskSettle:
 		if !w.Pending {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Pending = false
-		return Enter{w}
+		return machines.Enter{w}
 	case RunCompletes:
 		if w.St != 0 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.St = 2
-		return Enter{w}
+		return machines.Enter{w}
 	case Stale:
 		if w.St != 1 || w.Resumed || !w.Valid {
-			return Ignore
+			return machines.Ignore
 		}
 		w.St = 3
 		w.Reported = true
-		return Enter{w}
+		return machines.Enter{w}
 	}
 }
 
@@ -169,11 +171,11 @@ func expiredReported(w World) bool        { w.St == 1 && !w.Valid && w.Reported 
 func heldByRequest(w World) bool          { w.St == 1 && w.Pending && w.Past && !w.Resumed }
 func gaveUp(w World) bool                 { w.St == 3 }
 
-func design(s World, a Act) Decision[World, string]        { return step(s, a, NoMutant) }
-func resumeTwice(s World, a Act) Decision[World, string]   { return step(s, a, ResumeTwiceMutant) }
-func armExpired(s World, a Act) Decision[World, string]    { return step(s, a, ArmExpiredMutant) }
-func resumeEarly(s World, a Act) Decision[World, string]   { return step(s, a, ResumeEarlyMutant) }
-func resumeOverAsk(s World, a Act) Decision[World, string] { return step(s, a, ResumeOverAskMutant) }
+func design(s World, a Act) machines.Decision[World, string]        { return step(s, a, NoMutant) }
+func resumeTwice(s World, a Act) machines.Decision[World, string]   { return step(s, a, ResumeTwiceMutant) }
+func armExpired(s World, a Act) machines.Decision[World, string]    { return step(s, a, ArmExpiredMutant) }
+func resumeEarly(s World, a Act) machines.Decision[World, string]   { return step(s, a, ResumeEarlyMutant) }
+func resumeOverAsk(s World, a Act) machines.Decision[World, string] { return step(s, a, ResumeOverAskMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

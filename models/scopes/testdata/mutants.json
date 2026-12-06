@@ -16,8 +16,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/scopes/scopes.ergo",
       "decl": "release",
-      "from": "\t\tif w.St[r] != Ended {\n\t\t\treturn None\n\t\t}\n",
-      "to": "\t\tif false {\n\t\t\treturn None\n\t\t}\n",
+      "from": "\t\tif w.St[r] != Ended {\n\t\t\treturn option.None\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn option.None\n\t\t}\n",
       "rule": "A task entry's release stops the task and waits until it ended (Task.Close); without the wait the scope closes with a running task.",
       "killers": ["models/scopes:law:Design.NoOutlive"]
     },
@@ -46,7 +46,7 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/scopes/scopes.ergo",
       "decl": "joinStep",
-      "from": "\tif (w.Stop[0] || bad1 || bad2) && !(w.Stop[1] && w.Stop[2]) {\n",
+      "from": "\tlet bad1 = childEnded(w, 1) && w.Out[1] != Done\n\tlet bad2 = childEnded(w, 2) && w.Out[2] != Done\n\tif (w.Stop[0] || bad1 || bad2) && !(w.Stop[1] && w.Stop[2]) {\n",
       "to": "\tif w.Stop[0] && !(w.Stop[1] && w.Stop[2]) {\n",
       "rule": "A child's failure ends the join: the others are stopped, then drained (rt MapSpan); a join that waits for them waits on a sibling parked in the ring forever.",
       "killers": ["models/scopes:law:JoinAll.JoinEnds"]

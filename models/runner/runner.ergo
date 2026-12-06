@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The package runner is the design model of the live machine runner, std
@@ -534,7 +536,7 @@ func holds(c Cfg, w World, name string) bool {
 	if name == "ExitOncePerEntry" {
 		// The runner owes one action for each ended entry whose action has
 		// not run: none skipped, none run twice.
-		return len(w.ExitArg) == len(w.ExitDue)
+		return w.ExitArg.Len() == w.ExitDue.Len()
 	}
 	if name == "ExitSeesLast" {
 		return !w.SeesBad
@@ -623,10 +625,10 @@ func exitOwed(c Cfg, w World, atEnd bool) World {
 // whether the entry's timer child or work still ran (ExitTwice: the action
 // stays owed).
 func exitRun(c Cfg, w World) World {
-	if len(w.ExitArg) == 0 {
+	if w.ExitArg.Len() == 0 {
 		return w
 	}
-	let due = if len(w.ExitDue) > 0 { w.ExitDue[0] } else { -1 }
+	let due = if w.ExitDue.Len() > 0 { w.ExitDue[0] } else { -1 }
 	World{..w,
 		ExitArg:   if c.M == ExitTwiceMutant { w.ExitArg } else { slices.Drop(w.ExitArg, 1) },
 		ExitDue:   slices.Drop(w.ExitDue, 1),
@@ -709,50 +711,50 @@ func stale(c Cfg, w World) bool {
 
 // next is w after the action a in the machine c, or None when a is not
 // enabled.
-func next(c Cfg, w World, a Act) Option[World] {
+func next(c Cfg, w World, a Act) option.Option[World] {
 	match a {
 	case Start:
-		None
+		option.None
 	case Admit as ad:
 		// A sender admits its next signal, or is refused Stopped once
 		// admission closed (a refused Ask is answered by the refusal).
 		let i = senderIx(ad.S)
 		if i >= c.Senders || w.NextSeq[i] >= Msgs {
-			return None
+			return option.None
 		}
 		let e = Env{Kind: if ad.Ask { Ask } else { Send }, Sender: i, Seq: w.NextSeq[i], Epoch: 0}
 		let asked = if c.Ghost == EndAfterAsksWitness && ad.Ask && w.Asked < 2 { w.Asked + 1 } else { w.Asked }
 		let w2 = World{..w, NextSeq: slices.With(w.NextSeq, i, w.NextSeq[i]+1), Asked: asked}
 		if !w.Open {
-			return Some[World]{Value: w2}
+			return option.Some[World]{Value: w2}
 		}
-		if len(w.Inbox) >= Cap {
-			return None
+		if w.Inbox.Len() >= Cap {
+			return option.None
 		}
 		let admitted = if c.Ghost == DrainEndWitness && w.Admitted < 2 { w.Admitted + 1 } else { w.Admitted }
-		Some[World]{Value: World{..w2, Inbox: w.Inbox.Append(e), Admitted: admitted}}
+		option.Some[World]{Value: World{..w2, Inbox: w.Inbox.Append(e), Admitted: admitted}}
 	case Fire:
 		// The timer child wakes and pushes its tick, with its entry's
 		// epoch; a child asked to stop may still push (a stale tick).
-		if (w.Timer != Sleeping && w.Timer != Stopping) || !w.Open || len(w.Inbox) >= Cap {
-			return None
+		if (w.Timer != Sleeping && w.Timer != Stopping) || !w.Open || w.Inbox.Len() >= Cap {
+			return option.None
 		}
-		Some[World]{Value: World{..w, Inbox: w.Inbox.Append(Env{Kind: Tick, Sender: -1, Seq: 0, Epoch: w.TimerEpoch}), Timer: NoChild}}
+		option.Some[World]{Value: World{..w, Inbox: w.Inbox.Append(Env{Kind: Tick, Sender: -1, Seq: 0, Epoch: w.TimerEpoch}), Timer: NoChild}}
 	case TimerEnds:
 		// A stopped timer child ends without pushing.
 		if w.Timer != Stopping {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Timer: NoChild}}
+		option.Some[World]{Value: World{..w, Timer: NoChild}}
 	case WorkPush as p:
 		// A running work pushes a result with its entry's epoch (the last,
 		// or one of a listener's), or a defect, and ends. An interrupted
 		// work pushes nothing (FailOnInterrupt: it pushes its failure).
-		if !(w.Work == Running || (c.M == FailOnInterruptMutant && w.Work == Stopping)) || !w.Open || len(w.Inbox) >= Cap {
-			return None
+		if !(w.Work == Running || (c.M == FailOnInterruptMutant && w.Work == Stopping)) || !w.Open || w.Inbox.Len() >= Cap {
+			return option.None
 		}
 		let k = if p.Defect { Defect } else { Result }
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Inbox:     w.Inbox.Append(Env{Kind: k, Sender: -1, Seq: 0, Epoch: if p.Defect { 0 } else { w.WorkEpoch }}),
 			Work:      if p.Last || p.Defect { NoChild } else { w.Work },
 			AfterIntr: w.AfterIntr || w.Work == Stopping,
@@ -761,22 +763,22 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// A work ends: a listener returns with nothing to send, or an
 		// interrupted work ends without pushing.
 		if w.Work != Running && w.Work != Stopping {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Work: NoChild}}
+		option.Some[World]{Value: World{..w, Work: NoChild}}
 	case Take as t:
 		// The runner takes the front envelope (AnyOrder: any one;
 		// TwoAtOnce: also while one is in a step).
 		let k = atIx(t.At)
-		if !(w.Runner == Idle || (c.M == TwoAtOnceMutant && w.Runner == Busy)) || w.Pending || w.StopReq || len(w.Inbox) == 0 {
-			return None
+		if !(w.Runner == Idle || (c.M == TwoAtOnceMutant && w.Runner == Busy)) || w.Pending || w.StopReq || w.Inbox.Len() == 0 {
+			return option.None
 		}
-		if k >= len(w.Inbox) || (k > 0 && c.M != AnyOrderMutant) {
-			return None
+		if k >= w.Inbox.Len() || (k > 0 && c.M != AnyOrderMutant) {
+			return option.None
 		}
 		let e = w.Inbox[k]
 		let signal = isSignal(e)
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Cur:         Env{..e, Sender: -1, Seq: -1},
 			Inbox:       removeAt(w.Inbox, k),
 			OrderBad:    w.OrderBad || (signal && e.Seq < w.LastStepped[e.Sender]),
@@ -789,16 +791,16 @@ func next(c Cfg, w World, a Act) Option[World] {
 	case Drop:
 		// A tick or a result of an ended entry is dropped.
 		if w.Runner != Busy || !stale(c, w) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Runner: Idle, InFlight: w.InFlight - 1, Cur: noEnv()}}
+		option.Some[World]{Value: World{..w, Runner: Idle, InFlight: w.InFlight - 1, Cur: noEnv()}}
 	case DefectEnds:
 		// A defect of the work ends the actor, whatever its epoch, as Done
 		// does.
 		if w.Runner != Busy || w.Cur.Kind != Defect || w.StopReq {
-			return None
+			return option.None
 		}
-		Some[World]{Value: stopChildren(World{..drained(exitOwed(c, w, true)),
+		option.Some[World]{Value: stopChildren(World{..drained(exitOwed(c, w, true)),
 			Runner:   Ended,
 			Open:     false,
 			Pending:  false,
@@ -817,15 +819,15 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// commit. The old entry's exit action runs first (EntryBeforeExit:
 		// the new entry arms with it still owed).
 		if !w.Pending || w.Runner == Ended || (c.M != ArmEarlyMutant && w.Timer != NoChild) || (c.M != WorkEarlyMutant && w.Work != NoChild) {
-			return None
+			return option.None
 		}
 		let x = if c.M == EntryBeforeExitMutant { w } else { exitRun(c, w) }
 		let arms = if r.Timer { x.ArmsNow + 1 } else { x.ArmsNow }
 		let starts = if r.Work { x.StartsNow + 1 } else { x.StartsNow }
-		Some[World]{Value: showWritten(World{..x,
+		option.Some[World]{Value: showWritten(World{..x,
 			ArmEarly:   x.ArmEarly || x.Timer != NoChild,
 			WorkEarly:  x.WorkEarly || (r.Work && x.Work != NoChild),
-			EntryEarly: x.EntryEarly || len(x.ExitArg) > 0,
+			EntryEarly: x.EntryEarly || x.ExitArg.Len() > 0,
 			Timer:      if r.Timer { Sleeping } else { x.Timer },
 			TimerEpoch: if r.Timer { 0 } else { x.TimerEpoch },
 			ArmsNow:    if arms > 2 { 2 } else { arms },
@@ -838,17 +840,17 @@ func next(c Cfg, w World, a Act) Option[World] {
 	case RequestStop:
 		// Stop from outside: admission closes at once.
 		if w.StopReq {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, StopReq: true, Open: false}}
+		option.Some[World]{Value: World{..w, StopReq: true, Open: false}}
 	case Halt:
 		// The interrupted runner ends: an Ask in its step and every queued
 		// Ask are answered Stopped; a state written before the stop is
 		// shown.
 		if !w.StopReq || w.Runner == Ended {
-			return None
+			return option.None
 		}
-		Some[World]{Value: showWritten(stopChildren(World{..drained(exitOwed(c, w, true)),
+		option.Some[World]{Value: showWritten(stopChildren(World{..drained(exitOwed(c, w, true)),
 			Runner:   Ended,
 			InFlight: 0,
 			Cur:      noEnv(),
@@ -861,17 +863,17 @@ func next(c Cfg, w World, a Act) Option[World] {
 		let i = obIx(s.O)
 		let o = w.Obs[i]
 		if o.Sub {
-			return None
+			return option.None
 		}
 		let first = if c.M == StaleSnapshotMutant && w.Shown > 0 { w.Shown - 1 } else { w.Shown }
-		Some[World]{Value: World{..w, Obs: setObs(w.Obs, i, Obs{..o, Sub: true, Next: w.Shown, Buf: []int{first}})}}
+		option.Some[World]{Value: World{..w, Obs: setObs(w.Obs, i, Obs{..o, Sub: true, Next: w.Shown, Buf: []int{first}})}}
 	case Observe as s:
 		// An observer reads its next state (NotifyTwice: it is read and
 		// kept).
 		let i = obIx(s.O)
 		let o = w.Obs[i]
-		if !o.Sub || o.Done || len(o.Buf) == 0 {
-			return None
+		if !o.Sub || o.Done || o.Buf.Len() == 0 {
+			return option.None
 		}
 		let v = o.Buf[0]
 		let mut rest = []int{}
@@ -881,7 +883,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 			}
 		}
 		let count = if c.Ghost == LongObserverWitness && o.Count < 3 { o.Count + 1 } else { o.Count }
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			ChangesBad: w.ChangesBad || v != o.Next,
 			WaitForBad: w.WaitForBad || (!o.Read && v != o.Next),
 			Obs:        setObs(w.Obs, i, Obs{..o, Next: o.Next + 1, Read: true, Count: count, Buf: rest}),
@@ -892,56 +894,56 @@ func next(c Cfg, w World, a Act) Option[World] {
 		// unread), after the end's exit actions ran.
 		let i = obIx(s.O)
 		let o = w.Obs[i]
-		if !o.Sub || o.Done || w.Runner != Ended || len(w.ExitArg) != 0 || (c.M != SkipBeforeStopMutant && len(o.Buf) != 0) {
-			return None
+		if !o.Sub || o.Done || w.Runner != Ended || w.ExitArg.Len() != 0 || (c.M != SkipBeforeStopMutant && o.Buf.Len() != 0) {
+			return option.None
 		}
-		Some[World]{Value: World{..w, Obs: setObs(w.Obs, i, Obs{..o, Done: true})}}
+		option.Some[World]{Value: World{..w, Obs: setObs(w.Obs, i, Obs{..o, Done: true})}}
 	case RequestDrain:
 		// Drain closes admission; the runner goes on stepping what is
 		// queued (DrainDrops: the last queued signal is dropped).
 		if w.DrainReq || w.StopReq {
-			return None
+			return option.None
 		}
-		let drop = c.M == DrainDropsMutant && len(w.Inbox) > 0
-		let last = if drop { w.Inbox[len(w.Inbox)-1] } else { noEnv() }
-		Some[World]{Value: World{..w,
+		let drop = c.M == DrainDropsMutant && w.Inbox.Len() > 0
+		let last = if drop { w.Inbox[w.Inbox.Len()-1] } else { noEnv() }
+		option.Some[World]{Value: World{..w,
 			DrainReq: true,
 			Open:     false,
-			Inbox:    if drop { removeAt(w.Inbox, len(w.Inbox)-1) } else { w.Inbox },
+			Inbox:    if drop { removeAt(w.Inbox, w.Inbox.Len()-1) } else { w.Inbox },
 			Dropped:  w.Dropped || isSignal(last),
 			Lost:     w.Lost || last.Kind == Ask,
 		}}
 	case DrainEnds:
 		// A drained runner ends when nothing is queued and no step or entry
 		// is open.
-		if !w.DrainReq || w.StopReq || w.Runner != Idle || w.Pending || len(w.Inbox) != 0 {
-			return None
+		if !w.DrainReq || w.StopReq || w.Runner != Idle || w.Pending || w.Inbox.Len() != 0 {
+			return option.None
 		}
-		Some[World]{Value: stopChildren(World{..exitOwed(c, w, true), Runner: Ended, EndBy: ByDrain})}
+		option.Some[World]{Value: stopChildren(World{..exitOwed(c, w, true), Runner: Ended, EndBy: ByDrain})}
 	case GiveOut:
 		// OutputLate: the sink gets the owed outputs once the entry opened.
-		if len(w.Owed) == 0 || w.Pending || w.Runner == Ended {
-			return None
+		if w.Owed.Len() == 0 || w.Pending || w.Runner == Ended {
+			return option.None
 		}
-		Some[World]{Value: World{..w, Owed: []int{}}}
+		option.Some[World]{Value: World{..w, Owed: []int{}}}
 	case ExitRuns:
 		// At the actor's end the runner runs the owed exit actions, one
 		// at a time in entry order, once the entry's timer child and work
 		// ended (an Enter's or an Emit's runs in Arm). ExitEarly: at the
 		// end or before an Arm, whatever still runs.
-		if len(w.ExitArg) == 0 {
-			return None
+		if w.ExitArg.Len() == 0 {
+			return option.None
 		}
 		if c.M == ExitEarlyMutant {
 			if w.Runner != Ended && !w.Pending {
-				return None
+				return option.None
 			}
 		} else {
 			if w.Runner != Ended || w.Timer != NoChild || w.Work != NoChild {
-				return None
+				return option.None
 			}
 		}
-		Some[World]{Value: exitRun(c, w)}
+		option.Some[World]{Value: exitRun(c, w)}
 	}
 }
 
@@ -953,9 +955,9 @@ func next(c Cfg, w World, a Act) Option[World] {
 // at the commit. Enter, Stay and Emit write the next state: a Stay's is
 // shown at once, an entry's once its children run (Arm). An Emit's output
 // is given here (OutputLate: owed until GiveOut).
-func stepIt(c Cfg, w World, d Dec) Option[World] {
+func stepIt(c Cfg, w World, d Dec) option.Option[World] {
 	if w.Runner != Busy || stale(c, w) || w.StopReq || w.Cur.Kind == Defect {
-		return None
+		return option.None
 	}
 	let mut commit = false
 	let mut reenter = false
@@ -978,7 +980,7 @@ func stepIt(c Cfg, w World, d Dec) Option[World] {
 	case _:
 	}
 	if commit && w.State >= MaxWrites {
-		return None
+		return option.None
 	}
 	let tagged = w.Cur.Kind == Tick || w.Cur.Kind == Result
 	let n = if c.M == AnswerTwiceMutant { 2 } else { 1 }
@@ -989,7 +991,7 @@ func stepIt(c Cfg, w World, d Dec) Option[World] {
 		InFlight: w.InFlight - 1,
 	}, w.Cur, n)
 	if done && c.M != NoCloseMutant {
-		return Some[World]{Value: stopChildren(World{..drained(exitOwed(c, w1, true)), Runner: Ended, Open: false, Pending: false, EndBy: ByDone})}
+		return option.Some[World]{Value: stopChildren(World{..drained(exitOwed(c, w1, true)), Runner: Ended, Open: false, Pending: false, EndBy: ByDone})}
 	}
 	let restart = reenter || (stay && c.M == StayRestartsMutant)
 	let s = if commit { w.State + 1 } else { w.State }
@@ -1017,36 +1019,36 @@ func stepIt(c Cfg, w World, d Dec) Option[World] {
 		Stays:      if c.Ghost == ExitAfterStayWitness && stay { slices.With(w.Stays, s, true) } else { w.Stays },
 	}
 	if stay {
-		return Some[World]{Value: publish(w2, s)}
+		return option.Some[World]{Value: publish(w2, s)}
 	}
-	Some[World]{Value: w2}
+	option.Some[World]{Value: w2}
 }
 
 // stepWith is the step of the machine c.
-func stepWith(c Cfg, s St, a Act) Decision[St, string] {
+func stepWith(c Cfg, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Boot:
 		match a {
 		case Start as b:
-			Enter[St]{Next: Live{W: booted(b.Timer, b.Work)}}
+			machines.Enter[St]{Next: Live{W: booted(b.Timer, b.Work)}}
 		case _:
-			Ignore
+			machines.Ignore
 		}
 	case Live as l:
 		match next(c, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			let v = canon(c, n.Value)
 			let why = broken(c, v)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: v}}
+				machines.Enter[St]{Next: Live{W: v}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
@@ -1058,8 +1060,8 @@ func mutant(m int, only string) Cfg {
 	Cfg{M: m, Senders: 2, Ghost: 0, Only: only}
 }
 
-func stepDesign2(s St, a Act) Decision[St, string] { stepWith(design(2), s, a) }
-func stepDesign3(s St, a Act) Decision[St, string] { stepWith(design(3), s, a) }
+func stepDesign2(s St, a Act) machines.Decision[St, string] { stepWith(design(2), s, a) }
+func stepDesign3(s St, a Act) machines.Decision[St, string] { stepWith(design(3), s, a) }
 
 // The design keeps every invariant in the scope, with 2 senders and with 3.
 // Design2 is the proof. Design3's search stops at its budget ("not
@@ -1080,70 +1082,70 @@ type Design3 machine[St, Act] {
 	law Safe never reaches Broken,
 }
 
-func stepNoEpoch(s St, a Act) Decision[St, string] {
+func stepNoEpoch(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NoEpochMutant, "NoStaleStep"), s, a)
 }
-func stepArmEarly(s St, a Act) Decision[St, string] {
+func stepArmEarly(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ArmEarlyMutant, "ExitBeforeEntry"), s, a)
 }
-func stepStayRestarts(s St, a Act) Decision[St, string] {
+func stepStayRestarts(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(StayRestartsMutant, "OneTimerPerEntry"), s, a)
 }
-func stepNoClose(s St, a Act) Decision[St, string] {
+func stepNoClose(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NoCloseMutant, "NoStepAfterEnd"), s, a)
 }
-func stepAnswerTwice(s St, a Act) Decision[St, string] {
+func stepAnswerTwice(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(AnswerTwiceMutant, "AskAnsweredOnce"), s, a)
 }
-func stepTwoAtOnce(s St, a Act) Decision[St, string] {
+func stepTwoAtOnce(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(TwoAtOnceMutant, "RunToCompletion"), s, a)
 }
-func stepAnyOrder(s St, a Act) Decision[St, string] {
+func stepAnyOrder(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(AnyOrderMutant, "PerSenderOrder"), s, a)
 }
-func stepNoWorkEpoch(s St, a Act) Decision[St, string] {
+func stepNoWorkEpoch(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NoWorkEpochMutant, "NoStaleStep"), s, a)
 }
-func stepWorkEarly(s St, a Act) Decision[St, string] {
+func stepWorkEarly(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(WorkEarlyMutant, "ExitBeforeEntry"), s, a)
 }
-func stepFailOnInterrupt(s St, a Act) Decision[St, string] {
+func stepFailOnInterrupt(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(FailOnInterruptMutant, "NothingAfterInterrupt"), s, a)
 }
-func stepWorkBeforeCommit(s St, a Act) Decision[St, string] {
+func stepWorkBeforeCommit(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(WorkBeforeCommitMutant, "WorkOnlyInItsEntry"), s, a)
 }
-func stepPublishFirst(s St, a Act) Decision[St, string] {
+func stepPublishFirst(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(PublishFirstMutant, "ObserversAfterWork"), s, a)
 }
-func stepNotifyTwice(s St, a Act) Decision[St, string] {
+func stepNotifyTwice(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(NotifyTwiceMutant, "ChangesInOrderOnce"), s, a)
 }
-func stepSkipBeforeStop(s St, a Act) Decision[St, string] {
+func stepSkipBeforeStop(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(SkipBeforeStopMutant, "NothingAfterEnd"), s, a)
 }
-func stepStaleSnapshot(s St, a Act) Decision[St, string] {
+func stepStaleSnapshot(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(StaleSnapshotMutant, "WaitForMatchesReplay"), s, a)
 }
-func stepDrainDrops(s St, a Act) Decision[St, string] {
+func stepDrainDrops(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(DrainDropsMutant, "DrainStepsQueued"), s, a)
 }
-func stepOutputLate(s St, a Act) Decision[St, string] {
+func stepOutputLate(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(OutputLateMutant, "OutputBeforeShown"), s, a)
 }
-func stepExitEarly(s St, a Act) Decision[St, string] {
+func stepExitEarly(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitEarlyMutant, "ExitAfterWork"), s, a)
 }
-func stepEntryBeforeExit(s St, a Act) Decision[St, string] {
+func stepEntryBeforeExit(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(EntryBeforeExitMutant, "ExitBeforeEntry"), s, a)
 }
-func stepExitTwice(s St, a Act) Decision[St, string] {
+func stepExitTwice(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitTwiceMutant, "ExitOncePerEntry"), s, a)
 }
-func stepExitSkippedAtEnd(s St, a Act) Decision[St, string] {
+func stepExitSkippedAtEnd(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitSkippedAtEndMutant, "ExitOncePerEntry"), s, a)
 }
-func stepExitSeesOpening(s St, a Act) Decision[St, string] {
+func stepExitSeesOpening(s St, a Act) machines.Decision[St, string] {
 	stepWith(mutant(ExitSeesOpeningMutant, "ExitSeesLast"), s, a)
 }
 
@@ -1336,17 +1338,17 @@ func witnessed(k int, c Cfg, w World, a Act, v World) bool {
 		return v.Runner == Ended && sendersDone(c, v) && v.Asked >= 2
 	}
 	if k == FullInboxWitness {
-		return len(v.Inbox) == Cap
+		return v.Inbox.Len() == Cap
 	}
 	if k == TwoSendersQueuedWitness {
-		return len(v.Inbox) == Cap && v.Inbox[0].Sender != v.Inbox[1].Sender && v.Inbox[0].Sender >= 0 && v.Inbox[1].Sender >= 0
+		return v.Inbox.Len() == Cap && v.Inbox[0].Sender != v.Inbox[1].Sender && v.Inbox[0].Sender >= 0 && v.Inbox[1].Sender >= 0
 	}
 	if k == StopOvertakesWitness {
 		if v.Runner != Ended || v.EndBy != ByStop {
 			return false
 		}
 		for o in v.Obs {
-			if o.Sub && !o.Done && len(o.Buf) > 0 {
+			if o.Sub && !o.Done && o.Buf.Len() > 0 {
 				return true
 			}
 		}
@@ -1357,7 +1359,7 @@ func witnessed(k int, c Cfg, w World, a Act, v World) bool {
 	}
 	if k == ExitAfterStayWitness {
 		// An exit action runs and gets a state a Stay wrote.
-		return len(v.ExitDue) < len(w.ExitDue) && w.Stays[w.ExitDue[0]]
+		return v.ExitDue.Len() < w.ExitDue.Len() && w.Stays[w.ExitDue[0]]
 	}
 	match a {
 	case ObserverEnds as e:
@@ -1374,18 +1376,18 @@ func witnessed(k int, c Cfg, w World, a Act, v World) bool {
 	}
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	let c = Cfg{M: NoMutant, Senders: 2, Ghost: k, Only: ""}
 	match s {
 	case Live as l:
 		match next(c, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			if witnessed(k, c, l.W, a, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: canon(c, n.Value)}}
+				machines.Enter[St]{Next: Live{W: canon(c, n.Value)}}
 			}
 		}
 	case _:
@@ -1393,19 +1395,19 @@ func stepWitness(k int, s St, a Act) Decision[St, string] {
 	}
 }
 
-func stepStaleTick(s St, a Act) Decision[St, string]        { stepWitness(StaleTickWitness, s, a) }
-func stepStaleResult(s St, a Act) Decision[St, string]      { stepWitness(StaleResultWitness, s, a) }
-func stepInterruptedWork(s St, a Act) Decision[St, string]  { stepWitness(InterruptedWorkWitness, s, a) }
-func stepDefectEnd(s St, a Act) Decision[St, string]        { stepWitness(DefectEndWitness, s, a) }
-func stepEndAfterAsks(s St, a Act) Decision[St, string]     { stepWitness(EndAfterAsksWitness, s, a) }
-func stepFullInbox(s St, a Act) Decision[St, string]        { stepWitness(FullInboxWitness, s, a) }
-func stepTwoSendersQueued(s St, a Act) Decision[St, string] { stepWitness(TwoSendersQueuedWitness, s, a) }
-func stepLongObserver(s St, a Act) Decision[St, string]     { stepWitness(LongObserverWitness, s, a) }
-func stepLateWait(s St, a Act) Decision[St, string]         { stepWitness(LateWaitWitness, s, a) }
-func stepStopOvertakes(s St, a Act) Decision[St, string]    { stepWitness(StopOvertakesWitness, s, a) }
-func stepDrainEnd(s St, a Act) Decision[St, string]         { stepWitness(DrainEndWitness, s, a) }
-func stepEmitSeen(s St, a Act) Decision[St, string]         { stepWitness(EmitSeenWitness, s, a) }
-func stepExitAfterStay(s St, a Act) Decision[St, string]    { stepWitness(ExitAfterStayWitness, s, a) }
+func stepStaleTick(s St, a Act) machines.Decision[St, string]        { stepWitness(StaleTickWitness, s, a) }
+func stepStaleResult(s St, a Act) machines.Decision[St, string]      { stepWitness(StaleResultWitness, s, a) }
+func stepInterruptedWork(s St, a Act) machines.Decision[St, string]  { stepWitness(InterruptedWorkWitness, s, a) }
+func stepDefectEnd(s St, a Act) machines.Decision[St, string]        { stepWitness(DefectEndWitness, s, a) }
+func stepEndAfterAsks(s St, a Act) machines.Decision[St, string]     { stepWitness(EndAfterAsksWitness, s, a) }
+func stepFullInbox(s St, a Act) machines.Decision[St, string]        { stepWitness(FullInboxWitness, s, a) }
+func stepTwoSendersQueued(s St, a Act) machines.Decision[St, string] { stepWitness(TwoSendersQueuedWitness, s, a) }
+func stepLongObserver(s St, a Act) machines.Decision[St, string]     { stepWitness(LongObserverWitness, s, a) }
+func stepLateWait(s St, a Act) machines.Decision[St, string]         { stepWitness(LateWaitWitness, s, a) }
+func stepStopOvertakes(s St, a Act) machines.Decision[St, string]    { stepWitness(StopOvertakesWitness, s, a) }
+func stepDrainEnd(s St, a Act) machines.Decision[St, string]         { stepWitness(DrainEndWitness, s, a) }
+func stepEmitSeen(s St, a Act) machines.Decision[St, string]         { stepWitness(EmitSeenWitness, s, a) }
+func stepExitAfterStay(s St, a Act) machines.Decision[St, string]    { stepWitness(ExitAfterStayWitness, s, a) }
 
 type StaleTick machine[St, Act] {
 	initial: first(),

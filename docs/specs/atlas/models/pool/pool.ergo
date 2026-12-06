@@ -1,3 +1,5 @@
+import machines
+
 type Act = AdvanceNow{} | StartOnHostA{} | StartOnHostB{} | SettleHostA{} | TickWake{RetryLost bool} | ChildDiedDuringHold{} | EnablePush{} | ExpirePush{} | ClaimReset1{}
 
 type World {
@@ -70,18 +72,18 @@ func cap1(w World) int {
 	return 1
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case AdvanceNow:
 		if w.Now >= 3 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Now = w.Now + 1
-		return Enter{w}
+		return machines.Enter{w}
 	case StartOnHostA:
 		if w.HoldState != HoldNone {
-			return Ignore
+			return machines.Ignore
 		}
 		let c1 = cap1(w)
 		let t1 = w.Acc1Spend + w.Acc1Inflight
@@ -89,97 +91,97 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			if mutant == WrongOrderMutant && w.Acc2Spend == 0 {
 				w.Acc2Spend = 1
 				w.WrongOrderPick = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
 			w.Acc1Inflight = 1
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.Acc2Spend < 1 {
 			w.Acc2Spend = 1
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.Now < 2 {
 			if mutant == BadRefusalMutant {
 				w.HoldState = HoldWaiting
 				w.HoldDueAt = w.Now
 				w.BadRefusal = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
 			w.HoldState = HoldWaiting
 			w.HoldDueAt = 2
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case StartOnHostB:
 		if w.Acc1Inflight != 1 || w.Acc1Spend != 0 || w.PushActive || w.DoubleSpendInflight {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == IgnoreInflightMutant {
 			w.Acc1Spend = 1
 			w.DoubleSpendInflight = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	case SettleHostA:
 		if w.Acc1Inflight != 1 || w.Acc1Spend >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Acc1Inflight = 0
 		w.Acc1Spend = w.Acc1Spend + 1
-		return Enter{w}
+		return machines.Enter{w}
 	case TickWake as a:
 		if w.WakeSent >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.HoldState == HoldChildGone {
 			if mutant == WakeGoneMutant && !w.WokeGoneChild {
 				w.WokeGoneChild = true
 				w.WakeSent = w.WakeSent + 1
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		if w.HoldState == HoldWoken {
 			if mutant == DoubleWakeMutant && w.Now >= w.HoldDueAt {
 				w.WakeSent = w.WakeSent + 1
 				w.DoubleWakeAtOpening = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		if w.HoldState != HoldWaiting {
-			return Ignore
+			return machines.Ignore
 		}
 		if w.Now < w.HoldDueAt {
 			if mutant != WakeEarlyMutant {
-				return Ignore
+				return machines.Ignore
 			}
 			w.EarlyWake = true
 			w.WakeSent = w.WakeSent + 1
 			w.HoldState = HoldWoken
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.WakeSent == 0 {
 			w.WakeSent = 1
 			if !a.RetryLost {
 				w.HoldState = HoldWoken
 			}
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if mutant == DoubleWakeMutant {
 			w.WakeSent = w.WakeSent + 1
 			w.DoubleWakeAtOpening = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if a.RetryLost {
-			return Ignore
+			return machines.Ignore
 		}
 		w.HoldState = HoldWoken
 		w.SawLostRetry = true
-		return Enter{w}
+		return machines.Enter{w}
 	case ChildDiedDuringHold:
 		if w.HoldState != HoldWaiting || w.GoneNoticeSent >= 1 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.HoldState = HoldChildGone
 		w.GoneNoticeSent = 1
@@ -187,41 +189,41 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			w.WokeGoneChild = true
 			w.WakeSent = w.WakeSent + 1
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case EnablePush:
 		if w.PushActive || w.PushExpired || w.Now >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		w.PushActive = true
-		return Enter{w}
+		return machines.Enter{w}
 	case ExpirePush:
 		if !w.PushActive || w.PushExpired {
-			return Ignore
+			return machines.Ignore
 		}
 		w.PushExpired = true
 		if mutant == PushPastEndMutant {
 			w.PushPastEnd = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.PushActive = false
-		return Enter{w}
+		return machines.Enter{w}
 	case ClaimReset1:
 		if w.Now < 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.ResetClaimed1 {
 			if w.Acc1Spend == 0 {
-				return Ignore
+				return machines.Ignore
 			}
 			w.Acc1Spend = 0
 			w.ResetClaimed1 = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if mutant == DoubleResetMutant && !w.DuplicateReset {
 			w.DuplicateReset = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
-		return Ignore
+		return machines.Ignore
 	}
 }
 
@@ -256,15 +258,15 @@ func pushUsedThenExpired(w World) bool {
 	w.PushExpired && !w.PushActive && w.Acc1Spend == 2
 }
 
-func design(s World, a Act) Decision[World, string]            { return step(s, a, NoMutant) }
-func mutDoubleWake(s World, a Act) Decision[World, string]     { return step(s, a, DoubleWakeMutant) }
-func mutWakeEarly(s World, a Act) Decision[World, string]      { return step(s, a, WakeEarlyMutant) }
-func mutWrongOrder(s World, a Act) Decision[World, string]     { return step(s, a, WrongOrderMutant) }
-func mutIgnoreInflight(s World, a Act) Decision[World, string] { return step(s, a, IgnoreInflightMutant) }
-func mutBadRefusal(s World, a Act) Decision[World, string]     { return step(s, a, BadRefusalMutant) }
-func mutWakeGone(s World, a Act) Decision[World, string]       { return step(s, a, WakeGoneMutant) }
-func mutPushPastEnd(s World, a Act) Decision[World, string]    { return step(s, a, PushPastEndMutant) }
-func mutDoubleReset(s World, a Act) Decision[World, string]    { return step(s, a, DoubleResetMutant) }
+func design(s World, a Act) machines.Decision[World, string]            { return step(s, a, NoMutant) }
+func mutDoubleWake(s World, a Act) machines.Decision[World, string]     { return step(s, a, DoubleWakeMutant) }
+func mutWakeEarly(s World, a Act) machines.Decision[World, string]      { return step(s, a, WakeEarlyMutant) }
+func mutWrongOrder(s World, a Act) machines.Decision[World, string]     { return step(s, a, WrongOrderMutant) }
+func mutIgnoreInflight(s World, a Act) machines.Decision[World, string] { return step(s, a, IgnoreInflightMutant) }
+func mutBadRefusal(s World, a Act) machines.Decision[World, string]     { return step(s, a, BadRefusalMutant) }
+func mutWakeGone(s World, a Act) machines.Decision[World, string]       { return step(s, a, WakeGoneMutant) }
+func mutPushPastEnd(s World, a Act) machines.Decision[World, string]    { return step(s, a, PushPastEndMutant) }
+func mutDoubleReset(s World, a Act) machines.Decision[World, string]    { return step(s, a, DoubleResetMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

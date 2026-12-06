@@ -68,6 +68,9 @@
 // every sequence that goes from A to B and back to A is in it. "Proved"
 // means proved in this scope.
 
+import machines
+import option
+
 type Signal = Comment{} | Body{} | Sig{} | HelperSig{} | Row{} | Law{} | GenericBody{} | NewExport{} | RemoveExport{} | NewFile{} | RemoveFile{} | AddImport{} | RemoveImport{} | UseBody{}
 
 // World is the program's text. Comment moves positions only.
@@ -284,7 +287,7 @@ func initial(mutant int) State {
 }
 
 // edited is w after the edit, or none when the edit does not apply.
-func edited(w World, event Signal) Option[World] {
+func edited(w World, event Signal) option.Option[World] {
 	let mut n = w
 	match event {
 	case Comment:
@@ -303,38 +306,38 @@ func edited(w World, event Signal) Option[World] {
 		n.Generic = 1 - w.Generic
 	case NewExport:
 		if w.Triple == 1 {
-			return None
+			return option.None
 		}
 		n.Triple = 1
 	case RemoveExport:
 		if w.Triple == 0 {
-			return None
+			return option.None
 		}
 		n.Triple = 0
 	case NewFile:
 		if w.Extra == 1 {
-			return None
+			return option.None
 		}
 		n.Extra = 1
 	case RemoveFile:
 		if w.Extra == 0 {
-			return None
+			return option.None
 		}
 		n.Extra = 0
 	case AddImport:
 		if w.Import == 1 {
-			return None
+			return option.None
 		}
 		n.Import = 1
 	case RemoveImport:
 		if w.Import == 0 {
-			return None
+			return option.None
 		}
 		n.Import = 0
 	case UseBody:
 		n.Use = 1 - w.Use
 	}
-	return Some{Value: n}
+	return option.Some{Value: n}
 }
 
 // Work is one incremental check: the new cache and, per slot, whether it
@@ -384,61 +387,61 @@ func named(old World, w World, i int) bool {
 }
 
 // step is one edit and the incremental check after it.
-func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
+func step(s State, event Signal, mutant int, witness int) machines.Decision[State, string] {
 	match s {
 	case Running as run:
 		let old = run.L.W
 		let mut w = old
 		match edited(old, event) {
-		case Some{Value: n}:
+		case option.Some{Value: n}:
 			w = n
-		case None:
-			return Ignore
+		case option.None:
+			return machines.Ignore
 		}
 		let done = incremental(run.L.C, w, mutant)
 		for i in 0..decls {
 			if present(w, i) && done.C.Res[i] != result(w, i) {
-				return Enter{Disagrees}
+				return machines.Enter{Disagrees}
 			}
 			if done.Again[i] != named(old, w, i) {
-				return Enter{OffRule}
+				return machines.Enter{OffRule}
 			}
 		}
 		match event {
 		case Body:
 			if witness == bodyEditReused && !done.Again[5] {
-				return Enter{Reused}
+				return machines.Enter{Reused}
 			}
 		case NewExport:
 			if witness == negativeReadRechecks && done.Again[7] {
-				return Enter{NegativeHit}
+				return machines.Enter{NegativeHit}
 			}
 		case _:
 		}
 		if witness == cutoffHolds && done.Again[5] && !done.Again[9] {
-			return Enter{Cutoff}
+			return machines.Enter{Cutoff}
 		}
 		if witness == cutoffPasses && done.Again[9] {
-			return Enter{Passed}
+			return machines.Enter{Passed}
 		}
-		return Enter{Running{L: Live{W: w, C: done.C}}}
+		return machines.Enter{Running{L: Live{W: w, C: done.C}}}
 	case _:
-		return Ignore
+		return machines.Ignore
 	}
 }
 
-func designStep(s State, sig Signal) Decision[State, string]    { return step(s, sig, design, noWitness) }
-func omitsSig(s State, sig Signal) Decision[State, string]      { return step(s, sig, omitsSignature, noWitness) }
-func omitsGeneric(s State, sig Signal) Decision[State, string]  { return step(s, sig, omitsGenericBody, noWitness) }
-func position(s State, sig Signal) Decision[State, string]      { return step(s, sig, readsPosition, noWitness) }
-func dropsGeneric(s State, sig Signal) Decision[State, string]  { return step(s, sig, dropsGenericRead, noWitness) }
-func dropsNegative(s State, sig Signal) Decision[State, string] { return step(s, sig, dropsNegativeRead, noWitness) }
-func dropsLocal(s State, sig Signal) Decision[State, string]    { return step(s, sig, dropsLocalRead, noWitness) }
-func tokensOnly(s State, sig Signal) Decision[State, string]    { return step(s, sig, cutoffOnTokens, noWitness) }
-func reused(s State, sig Signal) Decision[State, string]        { return step(s, sig, design, bodyEditReused) }
-func negativeHit(s State, sig Signal) Decision[State, string]   { return step(s, sig, design, negativeReadRechecks) }
-func cutoff(s State, sig Signal) Decision[State, string]        { return step(s, sig, design, cutoffHolds) }
-func passes(s State, sig Signal) Decision[State, string]        { return step(s, sig, design, cutoffPasses) }
+func designStep(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, design, noWitness) }
+func omitsSig(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, omitsSignature, noWitness) }
+func omitsGeneric(s State, sig Signal) machines.Decision[State, string]  { return step(s, sig, omitsGenericBody, noWitness) }
+func position(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, readsPosition, noWitness) }
+func dropsGeneric(s State, sig Signal) machines.Decision[State, string]  { return step(s, sig, dropsGenericRead, noWitness) }
+func dropsNegative(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, dropsNegativeRead, noWitness) }
+func dropsLocal(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, dropsLocalRead, noWitness) }
+func tokensOnly(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, cutoffOnTokens, noWitness) }
+func reused(s State, sig Signal) machines.Decision[State, string]        { return step(s, sig, design, bodyEditReused) }
+func negativeHit(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, design, negativeReadRechecks) }
+func cutoff(s State, sig Signal) machines.Decision[State, string]        { return step(s, sig, design, cutoffHolds) }
+func passes(s State, sig Signal) machines.Decision[State, string]        { return step(s, sig, design, cutoffPasses) }
 
 type Design machine[State, Signal] {
 	initial: initial(design),

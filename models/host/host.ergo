@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The package host is the design model of an actor's hosts, std
@@ -289,7 +291,7 @@ func broken(w World, only int) string {
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, rec bool, w World, a Act) Option[World] {
+func next(m int, rec bool, w World, a Act) option.Option[World] {
 	let maxEntry = if rec { RecMaxEntry } else { MaxEntry }
 	// Between a replay and its start no actor runs: only the start and an
 	// old reader's Get are enabled.
@@ -298,7 +300,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		case Start:
 		case Read:
 		case _:
-			return None
+			return option.None
 		}
 	}
 	match a {
@@ -307,14 +309,14 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		// ones. The old entry ends: its hosts close. The runner takes no
 		// signal before it published the entry it is in.
 		if w.Published != w.Epoch || w.Epoch >= maxEntry {
-			return None
+			return option.None
 		}
 		let carry = carried(en.Carry)
 		let mut fresh = []bool{false, false, false, false}
 		let mut want = freshN(en.Fresh)
 		for h in 0..Hosts {
 			if carry[h] && !w.InState[h] {
-				return None
+				return option.None
 			}
 			if want > 0 && w.HostEntry[h] == -1 {
 				fresh = slices.With(fresh, h, true)
@@ -322,7 +324,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 			}
 		}
 		if want > 0 {
-			return None
+			return option.None
 		}
 		let e = w.Epoch + 1
 		let mut hostEntry = []int{}
@@ -337,7 +339,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 			filled = filled.Append(if rebound { false } else { w.Filled[h] })
 			inState = inState.Append(fresh[h] || carry[h])
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Epoch:     e,
 			Phase:     Running,
 			HostEntry: hostEntry,
@@ -350,13 +352,13 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		// FillAfterEnd: no entry check.
 		let h = hostIx(f.H)
 		if w.Phase == HasEnded || !w.InState[h] || w.Filled[h] {
-			return None
+			return option.None
 		}
 		let own = w.HostEntry[h] == w.Epoch && !w.Closed[h]
 		if m != FillAfterEndMutant && !own {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Filled:   slices.With(w.Filled, h, true),
 			ChildOf:  slices.With(w.ChildOf, h, w.Epoch),
 			LateFill: w.LateFill || !own,
@@ -366,57 +368,57 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		match k.To {
 		case Waited:
 			if w.Phase != Running {
-				return None
+				return option.None
 			}
-			Some[World]{Value: World{..w, Phase: HasWaited}}
+			option.Some[World]{Value: World{..w, Phase: HasWaited}}
 		case Ended:
 			if w.Phase == HasEnded {
-				return None
+				return option.None
 			}
-			Some[World]{Value: World{..w, Phase: HasEnded}}
+			option.Some[World]{Value: World{..w, Phase: HasEnded}}
 		}
 	case Publish:
 		// The runner shows the entry to observers. PublishEarly: at once.
 		if w.Published >= w.Epoch {
-			return None
+			return option.None
 		}
 		if m != PublishEarlyMutant && !entryFilled(w) && w.Phase == Running {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Published: w.Epoch}}
+		option.Some[World]{Value: World{..w, Published: w.Epoch}}
 	case Take as t:
 		// A reader reads the published state and keeps one of its hosts.
 		let h = hostIx(t.H)
 		if w.Published != w.Epoch || !w.InState[h] {
-			return None
+			return option.None
 		}
 		let v = View{H: h, Owner: w.HostEntry[h]}
 		for x in w.Views {
 			if x == v {
 				// A second reader of the same view reads what the first
 				// reads, so the views are a set (a symmetry).
-				return Some[World]{Value: w}
+				return option.Some[World]{Value: w}
 			}
 		}
-		if len(w.Views) >= MaxViews {
-			return None
+		if w.Views.Len() >= MaxViews {
+			return option.None
 		}
-		Some[World]{Value: World{..w, Views: insertView(w.Views, v)}}
+		option.Some[World]{Value: World{..w, Views: insertView(w.Views, v)}}
 	case Read as r:
 		// A reader's Get returns: Stopped on a closed host, the child on a
 		// filled one; on an empty open host it waits (not enabled).
 		let i = slotIx(r.I)
-		if i >= len(w.Views) {
-			return None
+		if i >= w.Views.Len() {
+			return option.None
 		}
 		let v = w.Views[i]
 		if w.Closed[v.H] {
-			return Some[World]{Value: w}
+			return option.Some[World]{Value: w}
 		}
 		if !w.Filled[v.H] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, BadGet: w.BadGet || w.ChildOf[v.H] != v.Owner}}
+		option.Some[World]{Value: World{..w, BadGet: w.BadGet || w.ChildOf[v.H] != v.Owner}}
 	case Replay as r:
 		// The actor crashes between two signals: its entry ends, so the
 		// entry's hosts close. The recover replays the journal: it makes
@@ -427,7 +429,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		// One recovery a run: the scope (a second recovery is the first
 		// one's case again, from a later entry).
 		if !rec || w.Published != w.Epoch || w.Epoch >= maxEntry || w.Recovered >= 0 {
-			return None
+			return option.None
 		}
 		let old = carried(r.Old)
 		let mut fresh = []bool{false, false, false, false}
@@ -435,11 +437,11 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		let mut want = freshN(r.Fresh)
 		let mut hold = freshN(r.Held)
 		if hold > want {
-			return None
+			return option.None
 		}
 		for h in 0..Hosts {
 			if old[h] && !w.InState[h] {
-				return None
+				return option.None
 			}
 			if want > 0 && w.HostEntry[h] == -1 {
 				fresh = slices.With(fresh, h, true)
@@ -451,7 +453,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 			}
 		}
 		if want > 0 {
-			return None
+			return option.None
 		}
 		let mut hostEntry = []int{}
 		let mut closed = []bool{}
@@ -463,7 +465,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 			inState = inState.Append(held[h] || old[h])
 			unbound = unbound.Append(fresh[h] || w.Unbound[h])
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Phase:      HasEnded,
 			HostEntry:  hostEntry,
 			Closed:     closed,
@@ -477,7 +479,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 		// An old host stays closed. KeepRest, BindNone and RebindOld are
 		// the mutants.
 		if !w.Recovering {
-			return None
+			return option.None
 		}
 		let e = w.Epoch + 1
 		let mut hostEntry = []int{}
@@ -493,7 +495,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 			filled = filled.Append(if rebind { false } else { w.Filled[h] })
 			unbound = unbound.Append(w.Unbound[h] && !bind && !close)
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Epoch:      e,
 			Phase:      Running,
 			HostEntry:  hostEntry,
@@ -508,33 +510,33 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 
 // stepWith is the step of the model under the mutant m, which checks the
 // invariants only selects.
-func stepWith(m int, only int, rec bool, s St, a Act) Decision[St, string] {
+func stepWith(m int, only int, rec bool, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, rec, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			let why = broken(n.Value, only)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]       { stepWith(NoMutant, Every, false, s, a) }
-func stepPublishEarly(s St, a Act) Decision[St, string] { stepWith(PublishEarlyMutant, FillBeforePublish, false, s, a) }
-func stepFillAfterEnd(s St, a Act) Decision[St, string] { stepWith(FillAfterEndMutant, NoFillAfterEnd, false, s, a) }
-func stepGetNewer(s St, a Act) Decision[St, string]     { stepWith(GetNewerMutant, GetSeesItsEntry, false, s, a) }
-func stepRecover(s St, a Act) Decision[St, string]      { stepWith(NoMutant, Every, true, s, a) }
-func stepKeepRest(s St, a Act) Decision[St, string]     { stepWith(KeepRestMutant, NoLeak, true, s, a) }
-func stepBindNone(s St, a Act) Decision[St, string]     { stepWith(BindNoneMutant, NoLeak, true, s, a) }
-func stepRebindOld(s St, a Act) Decision[St, string]    { stepWith(RebindOldMutant, GetSeesItsEntry, true, s, a) }
+func stepDesign(s St, a Act) machines.Decision[St, string]       { stepWith(NoMutant, Every, false, s, a) }
+func stepPublishEarly(s St, a Act) machines.Decision[St, string] { stepWith(PublishEarlyMutant, FillBeforePublish, false, s, a) }
+func stepFillAfterEnd(s St, a Act) machines.Decision[St, string] { stepWith(FillAfterEndMutant, NoFillAfterEnd, false, s, a) }
+func stepGetNewer(s St, a Act) machines.Decision[St, string]     { stepWith(GetNewerMutant, GetSeesItsEntry, false, s, a) }
+func stepRecover(s St, a Act) machines.Decision[St, string]      { stepWith(NoMutant, Every, true, s, a) }
+func stepKeepRest(s St, a Act) machines.Decision[St, string]     { stepWith(KeepRestMutant, NoLeak, true, s, a) }
+func stepBindNone(s St, a Act) machines.Decision[St, string]     { stepWith(BindNoneMutant, NoLeak, true, s, a) }
+func stepRebindOld(s St, a Act) machines.Decision[St, string]    { stepWith(RebindOldMutant, GetSeesItsEntry, true, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -637,30 +639,30 @@ func witnessed(k int, w World, a Act) bool {
 	}
 }
 
-func stepWitness(k int, rec bool, s St, a Act) Decision[St, string] {
+func stepWitness(k int, rec bool, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, rec, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			if witnessed(k, l.W, a) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepChildGet(s St, a Act) Decision[St, string]     { stepWitness(ChildGetWitness, false, s, a) }
-func stepStoppedGet(s St, a Act) Decision[St, string]   { stepWitness(StoppedGetWitness, false, s, a) }
-func stepWaitPublish(s St, a Act) Decision[St, string]  { stepWitness(WaitPublishWitness, false, s, a) }
-func stepCarry(s St, a Act) Decision[St, string]        { stepWitness(CarryWitness, false, s, a) }
-func stepRecoveredGet(s St, a Act) Decision[St, string] { stepWitness(RecoveredGetWitness, true, s, a) }
-func stepStartCloses(s St, a Act) Decision[St, string]  { stepWitness(StartClosesWitness, true, s, a) }
+func stepChildGet(s St, a Act) machines.Decision[St, string]     { stepWitness(ChildGetWitness, false, s, a) }
+func stepStoppedGet(s St, a Act) machines.Decision[St, string]   { stepWitness(StoppedGetWitness, false, s, a) }
+func stepWaitPublish(s St, a Act) machines.Decision[St, string]  { stepWitness(WaitPublishWitness, false, s, a) }
+func stepCarry(s St, a Act) machines.Decision[St, string]        { stepWitness(CarryWitness, false, s, a) }
+func stepRecoveredGet(s St, a Act) machines.Decision[St, string] { stepWitness(RecoveredGetWitness, true, s, a) }
+func stepStartCloses(s St, a Act) machines.Decision[St, string]  { stepWitness(StartClosesWitness, true, s, a) }
 
 type RecoveredGet machine[St, Act] {
 	initial: first(),

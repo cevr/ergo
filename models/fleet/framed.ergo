@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The framed link (wf10 FLEET-REMOTE-FRAMED): the caller's remote calls
@@ -92,78 +94,78 @@ func takeAll(w MuxWorld) MuxWorld {
 func tableEmpty(w MuxWorld) bool { w.InTable[0] == 0 && w.InTable[1] == 0 }
 
 // muxNext is w after a under the fault f, or None when a is not enabled.
-func muxNext(f int, w MuxWorld, a MuxAct) Option[MuxWorld] {
+func muxNext(f int, w MuxWorld, a MuxAct) option.Option[MuxWorld] {
 	match a {
 	case Register as r:
 		// A carry registers only in a connection whose table no break took.
 		if w.Phase[r.I.callIndex()] != MuxIdle || w.Taken && f != AfterTakeFault {
-			return None
+			return option.None
 		}
-		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, r.I.callIndex(), Registered), InTable: slices.With(w.InTable, r.I.callIndex(), 1)}}
+		option.Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, r.I.callIndex(), Registered), InTable: slices.With(w.InTable, r.I.callIndex(), 1)}}
 	case WriteFrame as x:
 		// A write to a broken connection fails; the take ends its call.
 		if w.Phase[x.I.callIndex()] != Registered {
-			return None
+			return option.None
 		}
 		let n = muxPhase(w, x.I.callIndex(), Written)
 		if !w.Alive && f == WriterEndsFault {
-			return Some[MuxWorld]{Value: muxEnd(n, x.I.callIndex(), LostOut)}
+			return option.Some[MuxWorld]{Value: muxEnd(n, x.I.callIndex(), LostOut)}
 		}
-		Some[MuxWorld]{Value: n}
+		option.Some[MuxWorld]{Value: n}
 	case DeliverFrame as d:
 		if w.Phase[d.I.callIndex()] != Written || !w.Alive {
-			return None
+			return option.None
 		}
-		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, d.I.callIndex(), Ran), Runs: slices.With(w.Runs, d.I.callIndex(), w.Runs[d.I.callIndex()]+1)}}
+		option.Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, d.I.callIndex(), Ran), Runs: slices.With(w.Runs, d.I.callIndex(), w.Runs[d.I.callIndex()]+1)}}
 	case ReplyFrame as y:
 		if w.Phase[y.I.callIndex()] != Ran || !w.Alive {
-			return None
+			return option.None
 		}
-		Some[MuxWorld]{Value: muxPhase(w, y.I.callIndex(), Replied)}
+		option.Some[MuxWorld]{Value: muxPhase(w, y.I.callIndex(), Replied)}
 	case ReadReply as r:
 		// The reader takes the reply's id out of the table and ends its
 		// call; a reply read before the break is still read.
 		if w.Phase[r.I.callIndex()] != Replied || w.InTable[r.I.callIndex()] == 0 || w.Taken {
-			return None
+			return option.None
 		}
 		let n = muxEnd(muxPhase(w, r.I.callIndex(), ReplyRead), r.I.callIndex(), AnsweredOut)
 		if f == KeepsEntryFault {
-			return Some[MuxWorld]{Value: n}
+			return option.Some[MuxWorld]{Value: n}
 		}
-		Some[MuxWorld]{Value: MuxWorld{..n, InTable: slices.With(n.InTable, r.I.callIndex(), 0)}}
+		option.Some[MuxWorld]{Value: MuxWorld{..n, InTable: slices.With(n.InTable, r.I.callIndex(), 0)}}
 	case CutConn:
 		if !w.Alive {
-			return None
+			return option.None
 		}
-		Some[MuxWorld]{Value: MuxWorld{..w, Alive: false}}
+		option.Some[MuxWorld]{Value: MuxWorld{..w, Alive: false}}
 	case TakeTable:
 		if w.Alive || w.Taken {
-			return None
+			return option.None
 		}
-		Some[MuxWorld]{Value: takeAll(w)}
+		option.Some[MuxWorld]{Value: takeAll(w)}
 	case Redial:
 		// A carry finds the connection taken and dials a new one, with an
 		// empty table.
 		if !w.Taken || w.Dials >= MaxRedials || !tableEmpty(w) {
-			return None
+			return option.None
 		}
-		Some[MuxWorld]{Value: MuxWorld{..w, Alive: true, Taken: false, Dials: w.Dials + 1}}
+		option.Some[MuxWorld]{Value: MuxWorld{..w, Alive: true, Taken: false, Dials: w.Dials + 1}}
 	}
 }
 
-func muxStep(f int, w MuxWorld, a MuxAct) Decision[MuxWorld, string] {
+func muxStep(f int, w MuxWorld, a MuxAct) machines.Decision[MuxWorld, string] {
 	match muxNext(f, w, a) {
-	case None:
-		Ignore
-	case Some[MuxWorld] as n:
-		Enter[MuxWorld]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[MuxWorld] as n:
+		machines.Enter[MuxWorld]{Next: n.Value}
 	}
 }
 
-func stepMux(s MuxWorld, a MuxAct) Decision[MuxWorld, string]               { muxStep(MuxSound, s, a) }
-func stepWriterEndsItself(s MuxWorld, a MuxAct) Decision[MuxWorld, string]  { muxStep(WriterEndsFault, s, a) }
-func stepReplyKeepsEntry(s MuxWorld, a MuxAct) Decision[MuxWorld, string]   { muxStep(KeepsEntryFault, s, a) }
-func stepRegisterAfterTake(s MuxWorld, a MuxAct) Decision[MuxWorld, string] { muxStep(AfterTakeFault, s, a) }
+func stepMux(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string]               { muxStep(MuxSound, s, a) }
+func stepWriterEndsItself(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string]  { muxStep(WriterEndsFault, s, a) }
+func stepReplyKeepsEntry(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string]   { muxStep(KeepsEntryFault, s, a) }
+func stepRegisterAfterTake(s MuxWorld, a MuxAct) machines.Decision[MuxWorld, string] { muxStep(AfterTakeFault, s, a) }
 
 func waitingAt(w MuxWorld, i int) bool { w.Phase[i] != MuxIdle && w.Ends[i] == 0 }
 
@@ -275,64 +277,64 @@ func servePhase(w ServeWorld, i int, p int) ServeWorld { ServeWorld{..w, Phase: 
 // connection's bytes arrive in order.
 func readBefore(w ServeWorld, i int) bool { i == 0 || w.Phase[0] >= Running }
 
-func serveNext(f int, w ServeWorld, a ServeAct) Option[ServeWorld] {
+func serveNext(f int, w ServeWorld, a ServeAct) option.Option[ServeWorld] {
 	match a {
 	case SendFrame as s:
 		let i = s.I.callIndex()
 		if w.Phase[i] != ServeUnsent || i == 1 && w.Phase[0] == ServeUnsent {
-			return None
+			return option.None
 		}
-		Some[ServeWorld]{Value: servePhase(w, i, Sent)}
+		option.Some[ServeWorld]{Value: servePhase(w, i, Sent)}
 	case SendOtherVersion as s:
 		let i = s.I.callIndex()
 		if w.Phase[i] != ServeUnsent || i == 1 && w.Phase[0] == ServeUnsent {
-			return None
+			return option.None
 		}
-		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Sent), Other: slices.With(w.Other, i, 1)}}
+		option.Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Sent), Other: slices.With(w.Other, i, 1)}}
 	case ReadFrame as r:
 		// The reader reads the next call only below the bound; in order,
 		// only when nothing runs.
 		let i = r.I.callIndex()
 		let room = if f == InOrderFault { w.Busy == 0 } else { w.Busy < ServeBound }
 		if w.Phase[i] != Sent || !readBefore(w, i) || !room {
-			return None
+			return option.None
 		}
 		if w.Other[i] == 1 {
-			return Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Returned), Unreadable: slices.With(w.Unreadable, i, 1), Busy: w.Busy + 1}}
+			return option.Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Returned), Unreadable: slices.With(w.Unreadable, i, 1), Busy: w.Busy + 1}}
 		}
-		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Running), Runs: slices.With(w.Runs, i, w.Runs[i]+1), Busy: w.Busy + 1}}
+		option.Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Running), Runs: slices.With(w.Runs, i, w.Runs[i]+1), Busy: w.Busy + 1}}
 	case HandlerReturns as r:
 		// The first call's handler blocks until it is released.
 		let i = r.I.callIndex()
 		if w.Phase[i] != Running || i == 0 && !w.Released {
-			return None
+			return option.None
 		}
-		Some[ServeWorld]{Value: servePhase(w, i, Returned)}
+		option.Some[ServeWorld]{Value: servePhase(w, i, Returned)}
 	case WriteReplyFrame as r:
 		let i = r.I.callIndex()
 		if w.Phase[i] != Returned {
-			return None
+			return option.None
 		}
-		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, ReplyWritten), Busy: w.Busy - 1}}
+		option.Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, ReplyWritten), Busy: w.Busy - 1}}
 	case ReleaseFirst:
 		if w.Released {
-			return None
+			return option.None
 		}
-		Some[ServeWorld]{Value: ServeWorld{..w, Released: true}}
+		option.Some[ServeWorld]{Value: ServeWorld{..w, Released: true}}
 	}
 }
 
-func serveStep(f int, w ServeWorld, a ServeAct) Decision[ServeWorld, string] {
+func serveStep(f int, w ServeWorld, a ServeAct) machines.Decision[ServeWorld, string] {
 	match serveNext(f, w, a) {
-	case None:
-		Ignore
-	case Some[ServeWorld] as n:
-		Enter[ServeWorld]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[ServeWorld] as n:
+		machines.Enter[ServeWorld]{Next: n.Value}
 	}
 }
 
-func stepServe(s ServeWorld, a ServeAct) Decision[ServeWorld, string]         { serveStep(ServeSound, s, a) }
-func stepServesInOrder(s ServeWorld, a ServeAct) Decision[ServeWorld, string] { serveStep(InOrderFault, s, a) }
+func stepServe(s ServeWorld, a ServeAct) machines.Decision[ServeWorld, string]         { serveStep(ServeSound, s, a) }
+func stepServesInOrder(s ServeWorld, a ServeAct) machines.Decision[ServeWorld, string] { serveStep(InOrderFault, s, a) }
 
 func overtaken(w ServeWorld) bool {
 	w.Phase[1] == ReplyWritten && w.Other[1] == 0 && w.Phase[0] == Running && w.Other[0] == 0 && !w.Released

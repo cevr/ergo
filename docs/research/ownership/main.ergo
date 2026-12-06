@@ -23,6 +23,9 @@
 // A stopped task still ends with its result here; the stop-wins drop of
 // a body's result is B4's (Gap 47).
 
+import machines
+import option
+
 // Owner codes of C and D: not made yet, held by the queue (D) or by the
 // task's unread result (C), held by main's frame, or gone.
 let Unborn = 0
@@ -122,80 +125,80 @@ func broken(w World) string {
 
 // child is an action of the task: it runs beside main, also while main's
 // frame ends.
-func child(m int, w World, a Act) Option[World] {
+func child(m int, w World, a Act) option.Option[World] {
 	match a {
 	case ChildUse:
 		if w.Child != Running {
-			return None
+			return option.None
 		}
 		if w.Rel[A] > 0 || w.Rel[B] > 0 {
-			return Some[World]{Value: World{..w, UsedAfter: true}}
+			return option.Some[World]{Value: World{..w, UsedAfter: true}}
 		}
-		None
+		option.None
 	case ChildEnd:
 		if w.Child != Running {
-			return None
+			return option.None
 		}
 		// The task's root releases its captures, then holds its result.
 		// Main's end has stopped the task when Stage > 0: stop wins at the
 		// boundary, and the result is still held for the drain (Gap 47).
 		let rel = if w.ChildA { released(w.Rel, A) } else { w.Rel }
 		let c = if m == StopWinsDrops && w.Stage > 0 { Gone } else { Held }
-		Some[World]{Value: World{..w, Child: Ended, ChildA: false, C: c, Rel: rel}}
+		option.Some[World]{Value: World{..w, Child: Ended, ChildA: false, C: c, Rel: rel}}
 	case _:
-		None
+		option.None
 	}
 }
 
 // program is an action of main's running body.
-func program(m int, w World, a Act) Option[World] {
+func program(m int, w World, a Act) option.Option[World] {
 	if w.Stage != 0 {
-		return None
+		return option.None
 	}
 	match a {
 	case Spawn:
 		if w.Child != NotStarted {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Child: Running, ChildA: true, MainA: m == SenderKeepsCapture}}
+		option.Some[World]{Value: World{..w, Child: Running, ChildA: true, MainA: m == SenderKeepsCapture}}
 	case PushD:
 		if w.D != Unborn {
-			return None
+			return option.None
 		}
 		if w.QueueOpen {
-			return Some[World]{Value: World{..w, D: Held}}
+			return option.Some[World]{Value: World{..w, D: Held}}
 		}
 		if m == FailedPushLoses {
-			return Some[World]{Value: World{..w, D: Gone}}
+			return option.Some[World]{Value: World{..w, D: Gone}}
 		}
-		Some[World]{Value: World{..w, D: Gone, Rel: released(w.Rel, D)}}
+		option.Some[World]{Value: World{..w, D: Gone, Rel: released(w.Rel, D)}}
 	case EndQueue:
 		if !w.QueueOpen {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, QueueOpen: false}}
+		option.Some[World]{Value: World{..w, QueueOpen: false}}
 	case PopD:
 		if w.D != Held {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, D: Main}}
+		option.Some[World]{Value: World{..w, D: Main}}
 	case WaitChild:
 		if w.Child != Ended {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Child: Joined, C: Main}}
+		option.Some[World]{Value: World{..w, Child: Joined, C: Main}}
 	case EndMain:
-		Some[World]{Value: World{..w, Stage: 1}}
+		option.Some[World]{Value: World{..w, Stage: 1}}
 	case _:
-		None
+		option.None
 	}
 }
 
 // release is one LIFO step of main's frame end.
-func release(m int, w World) Option[World] {
+func release(m int, w World) option.Option[World] {
 	let s = w.Stage
 	if s == 0 || s == Finished {
-		return None
+		return option.None
 	}
 	if s == 1 {
 		let mut rel = w.Rel
@@ -209,42 +212,42 @@ func release(m int, w World) Option[World] {
 			rel = released(rel, D)
 			d = Gone
 		}
-		return Some[World]{Value: World{..w, Stage: 2, C: c, D: d, Rel: rel}}
+		return option.Some[World]{Value: World{..w, Stage: 2, C: c, D: d, Rel: rel}}
 	}
 	if s == 2 {
 		if w.Child == Running {
 			if m != DrainNoWait {
-				return None // the drain waits: the task's actions run first
+				return option.None // the drain waits: the task's actions run first
 			}
-			return Some[World]{Value: World{..w, Stage: 3}}
+			return option.Some[World]{Value: World{..w, Stage: 3}}
 		}
 		if w.Child == Ended {
 			if m == DrainDropsResult || w.C != Held { // the drain releases only a result the task holds
-				return Some[World]{Value: World{..w, Stage: 3, Child: Joined, C: Gone}}
+				return option.Some[World]{Value: World{..w, Stage: 3, Child: Joined, C: Gone}}
 			}
-			return Some[World]{Value: World{..w, Stage: 3, Child: Joined, C: Gone, Rel: released(w.Rel, C)}}
+			return option.Some[World]{Value: World{..w, Stage: 3, Child: Joined, C: Gone, Rel: released(w.Rel, C)}}
 		}
-		return Some[World]{Value: World{..w, Stage: 3}}
+		return option.Some[World]{Value: World{..w, Stage: 3}}
 	}
 	if s == 3 {
 		if w.D == Held {
 			if m == QueueDrainSkips {
-				return Some[World]{Value: World{..w, Stage: 4, D: Gone}}
+				return option.Some[World]{Value: World{..w, Stage: 4, D: Gone}}
 			}
-			return Some[World]{Value: World{..w, Stage: 4, D: Gone, Rel: released(w.Rel, D)}}
+			return option.Some[World]{Value: World{..w, Stage: 4, D: Gone, Rel: released(w.Rel, D)}}
 		}
-		return Some[World]{Value: World{..w, Stage: 4}}
+		return option.Some[World]{Value: World{..w, Stage: 4}}
 	}
 	if s == 4 {
 		if w.MainA {
-			return Some[World]{Value: World{..w, Stage: 5, MainA: false, Rel: released(w.Rel, A)}}
+			return option.Some[World]{Value: World{..w, Stage: 5, MainA: false, Rel: released(w.Rel, A)}}
 		}
-		return Some[World]{Value: World{..w, Stage: 5}}
+		return option.Some[World]{Value: World{..w, Stage: 5}}
 	}
-	Some[World]{Value: World{..w, Stage: Finished, Rel: released(w.Rel, B)}}
+	option.Some[World]{Value: World{..w, Stage: Finished, Rel: released(w.Rel, B)}}
 }
 
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Release:
 		release(m, w)
@@ -257,32 +260,32 @@ func next(m int, w World, a Act) Option[World] {
 	}
 }
 
-func stepWith(m int, s St, a Act) Decision[St, string] {
+func stepWith(m int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Broken:
-		Ignore
+		machines.Ignore
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]             { stepWith(Design, s, a) }
-func stepSenderKeepsCapture(s St, a Act) Decision[St, string] { stepWith(SenderKeepsCapture, s, a) }
-func stepFailedPushLoses(s St, a Act) Decision[St, string]    { stepWith(FailedPushLoses, s, a) }
-func stepDrainNoWait(s St, a Act) Decision[St, string]        { stepWith(DrainNoWait, s, a) }
-func stepQueueDrainSkips(s St, a Act) Decision[St, string]    { stepWith(QueueDrainSkips, s, a) }
-func stepDrainDropsResult(s St, a Act) Decision[St, string]   { stepWith(DrainDropsResult, s, a) }
-func stepStopWinsDrops(s St, a Act) Decision[St, string]      { stepWith(StopWinsDrops, s, a) }
+func stepDesign(s St, a Act) machines.Decision[St, string]             { stepWith(Design, s, a) }
+func stepSenderKeepsCapture(s St, a Act) machines.Decision[St, string] { stepWith(SenderKeepsCapture, s, a) }
+func stepFailedPushLoses(s St, a Act) machines.Decision[St, string]    { stepWith(FailedPushLoses, s, a) }
+func stepDrainNoWait(s St, a Act) machines.Decision[St, string]        { stepWith(DrainNoWait, s, a) }
+func stepQueueDrainSkips(s St, a Act) machines.Decision[St, string]    { stepWith(QueueDrainSkips, s, a) }
+func stepDrainDropsResult(s St, a Act) machines.Decision[St, string]   { stepWith(DrainDropsResult, s, a) }
+func stepStopWinsDrops(s St, a Act) machines.Decision[St, string]      { stepWith(StopWinsDrops, s, a) }
 
 // Ownership is the design: no run breaks an invariant.
 type Ownership machine[St, Act] {

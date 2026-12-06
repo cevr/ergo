@@ -1,3 +1,5 @@
+import machines
+
 type Act = FocusSession{} | FocusSubagent{} | FocusTool{} | FocusPath{} | FocusQuestion{} | FocusLink{} | FocusTab{} | StartDragSelect{} | EndDragSelect{} | ToggleDisabled{} | KeyActivate{} | MouseClick{}
 
 type World {
@@ -52,75 +54,75 @@ func setFocus(s World, elem int, hasTarget bool) World {
 	return w
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case FocusSession:
-		return Enter{setFocus(w, ElemSession, true)}
+		return machines.Enter{setFocus(w, ElemSession, true)}
 	case FocusSubagent:
-		return Enter{setFocus(w, ElemSubagent, true)}
+		return machines.Enter{setFocus(w, ElemSubagent, true)}
 	case FocusTool:
-		return Enter{setFocus(w, ElemTool, true)}
+		return machines.Enter{setFocus(w, ElemTool, true)}
 	case FocusPath:
 		let ok = mutant != UnclickableElementMutant
-		return Enter{setFocus(w, ElemPath, ok)}
+		return machines.Enter{setFocus(w, ElemPath, ok)}
 	case FocusQuestion:
-		return Enter{setFocus(w, ElemQuestion, true)}
+		return machines.Enter{setFocus(w, ElemQuestion, true)}
 	case FocusLink:
 		let ok = mutant != UnclickableElementMutant
-		return Enter{setFocus(w, ElemLink, ok)}
+		return machines.Enter{setFocus(w, ElemLink, ok)}
 	case FocusTab:
-		return Enter{setFocus(w, ElemTab, true)}
+		return machines.Enter{setFocus(w, ElemTab, true)}
 	case StartDragSelect:
 		if w.DragSelecting {
-			return Ignore
+			return machines.Ignore
 		}
 		w.DragSelecting = true
-		return Enter{w}
+		return machines.Enter{w}
 	case EndDragSelect:
 		if !w.DragSelecting {
-			return Ignore
+			return machines.Ignore
 		}
 		w.DragSelecting = false
-		return Enter{w}
+		return machines.Enter{w}
 	case ToggleDisabled:
 		w.TargetDisabled = !w.TargetDisabled
-		return Enter{w}
+		return machines.Enter{w}
 	case KeyActivate:
 		if w.TargetDisabled {
 			if mutant == ActivateDisabledMutant && !w.DisabledActivated {
 				w.DisabledActivated = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		w.LastKeyAction = w.Focused
-		return Enter{w}
+		return machines.Enter{w}
 	case MouseClick:
 		if w.DragSelecting {
 			if mutant == ClickOnDragMutant && !w.ClickedDuringDrag {
 				w.ClickedDuringDrag = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		if w.TargetDisabled {
 			if mutant == ActivateDisabledMutant && !w.DisabledActivated {
 				w.DisabledActivated = true
-				return Enter{w}
+				return machines.Enter{w}
 			}
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.HasClickTarget {
-			return Ignore
+			return machines.Ignore
 		}
 		if mutant == ClickDiffersFromKeyMutant {
 			w.LastClickAction = 99
 			w.ClickDiverged = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.LastClickAction = w.Focused
-		return Enter{w}
+		return machines.Enter{w}
 	}
 }
 
@@ -140,11 +142,11 @@ func mouseOpenedLink(w World) bool       { w.LastClickAction == ElemLink && !w.C
 func mouseSelectedSubagent(w World) bool { w.LastClickAction == ElemSubagent && !w.ClickDiverged }
 func keyAndClickMatched(w World) bool    { w.LastKeyAction == ElemTool && w.LastClickAction == ElemTool }
 
-func design(s World, a Act) Decision[World, string]              { return step(s, a, NoMutant) }
-func mutUnclickable(s World, a Act) Decision[World, string]      { return step(s, a, UnclickableElementMutant) }
-func mutClickDiverges(s World, a Act) Decision[World, string]    { return step(s, a, ClickDiffersFromKeyMutant) }
-func mutClickDrag(s World, a Act) Decision[World, string]        { return step(s, a, ClickOnDragMutant) }
-func mutActivateDisabled(s World, a Act) Decision[World, string] { return step(s, a, ActivateDisabledMutant) }
+func design(s World, a Act) machines.Decision[World, string]              { return step(s, a, NoMutant) }
+func mutUnclickable(s World, a Act) machines.Decision[World, string]      { return step(s, a, UnclickableElementMutant) }
+func mutClickDiverges(s World, a Act) machines.Decision[World, string]    { return step(s, a, ClickDiffersFromKeyMutant) }
+func mutClickDrag(s World, a Act) machines.Decision[World, string]        { return step(s, a, ClickOnDragMutant) }
+func mutActivateDisabled(s World, a Act) machines.Decision[World, string] { return step(s, a, ActivateDisabledMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

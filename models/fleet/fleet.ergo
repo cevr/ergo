@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The package fleet is the design model of actor ownership on a fleet of
@@ -335,118 +337,118 @@ func mine(w World, who Who, n Node) bool {
 
 // next is w after the action a under the fault f (NoFault is the design),
 // or None when a is not enabled or changes nothing.
-func next(f int, w World, a Act) Option[World] {
+func next(f int, w World, a Act) option.Option[World] {
 	match a {
 	case Read as x:
 		// A node reads the record: for a claim, or, while it holds c, on
 		// its renewal loop.
 		let n = nodeOf(w, x.N)
 		if !n.Up {
-			return None
+			return option.None
 		}
 		if n.Holds && mine(w, x.N, n) {
-			return None
+			return option.None
 		}
 		// A read counts for a claim only while the reader's own lease is
 		// valid; it may expire before the claim (a pause).
 		let seen = if ownerLive(w) || !leaseOf(w, x.N).Valid { NoRead } else { w.Rec.Epoch }
 		let n2 = if n.Holds { Node{..deposed(n), Seen: seen} } else { Node{..n, Seen: seen} }
 		if n2 == n {
-			return None
+			return option.None
 		}
-		Some[World]{Value: setNode(w, x.N, n2)}
+		option.Some[World]{Value: setNode(w, x.N, n2)}
 	case Claim as x:
 		// A conditional create (absent) or a compare-and-swap on the epoch
 		// read. A refused claim clears the read.
 		let n = nodeOf(w, x.N)
 		if !n.Up || n.Holds || n.Seen == NoRead {
-			return None
+			return option.None
 		}
 		let matches = w.Rec.Epoch == n.Seen
 		if !matches && f != UnconditionalClaimFault {
-			return Some[World]{Value: setNode(w, x.N, Node{..n, Seen: NoRead})}
+			return option.Some[World]{Value: setNode(w, x.N, Node{..n, Seen: NoRead})}
 		}
 		let e = n.Seen + 1
-		let eps = if len(w.Eps) < e { w.Eps.Append(Ep{HasBase: false, Base: []int{}, Segs: []int{}}) } else { w.Eps }
+		let eps = if w.Eps.Len() < e { w.Eps.Append(Ep{HasBase: false, Base: []int{}, Segs: []int{}}) } else { w.Eps }
 		let w2 = World{..w, Rec: Rec{Owner: x.N, Inc: n.Inc, Epoch: e}, Eps: eps}
-		Some[World]{Value: setNode(w2, x.N, Node{..n, Holds: true, Epoch: e, Restored: false, Seen: NoRead})}
+		option.Some[World]{Value: setNode(w2, x.N, Node{..n, Holds: true, Epoch: e, Restored: false, Seen: NoRead})}
 	case Restore as x:
 		// The new owner restores by the epoch chain and writes its base
 		// into its own prefix.
 		let n = nodeOf(w, x.N)
 		if !n.Up || !n.Holds || n.Restored {
-			return None
+			return option.None
 		}
 		let from = if f == RestoreIgnoresEpochFault { n.LastHeld } else { n.Epoch - 1 }
 		let ep = w.Eps[n.Epoch-1]
 		let w2 = World{..w, Eps: superseded(setEp(w.Eps, n.Epoch-1, Ep{..ep, HasBase: true, Base: chain(w.Eps, from)}), n.Epoch)}
 		let held = if f == RestoreIgnoresEpochFault { n.Epoch } else { 0 }
-		Some[World]{Value: setNode(w2, x.N, Node{..n, Restored: true, LastHeld: held})}
+		option.Some[World]{Value: setNode(w2, x.N, Node{..n, Restored: true, LastHeld: held})}
 	case Accept as x:
 		// A request applies a write locally.
 		let n = nodeOf(w, x.N)
 		if !n.Up || !n.Holds || !n.Restored || n.Phase != Idle || w.Issued >= MaxWrites {
-			return None
+			return option.None
 		}
 		let id = w.Issued + 1
 		let acked = if f == AckBeforeProofFault { add(w.Acked, id) } else { w.Acked }
-		Some[World]{Value: setNode(World{..w, Issued: id, Acked: acked}, x.N, Node{..n, Phase: Applied, Wid: id, Tail: add(n.Tail, id)})}
+		option.Some[World]{Value: setNode(World{..w, Issued: id, Acked: acked}, x.N, Node{..n, Phase: Applied, Wid: id, Tail: add(n.Tail, id)})}
 	case Put as x:
 		// The write is replicated into the node's epoch prefix; the
 		// bucket's answer is the durability proof.
 		let n = nodeOf(w, x.N)
 		if !n.Up || n.Phase != Applied {
-			return None
+			return option.None
 		}
 		let ep = w.Eps[n.Epoch-1]
 		let w2 = World{..w, Eps: setEp(w.Eps, n.Epoch-1, Ep{..ep, Segs: union(ep.Segs, n.Tail)})}
-		Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Proved, StaleAtPut: w.Rec.Epoch != n.Epoch, Tail: []int{}})}
+		option.Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Proved, StaleAtPut: w.Rec.Epoch != n.Epoch, Tail: []int{}})}
 	case Reread as x:
 		// After the proof, the record is read again: still the node's at
 		// its epoch, or the node is deposed and the write fails.
 		let n = nodeOf(w, x.N)
 		if !n.Up || n.Phase != Proved {
-			return None
+			return option.None
 		}
 		if mine(w, x.N, n) {
-			return Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}
+			return option.Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}
 		}
-		Some[World]{Value: setNode(w, x.N, deposed(n))}
+		option.Some[World]{Value: setNode(w, x.N, deposed(n))}
 	case Ack as x:
 		// The reply leaves.
 		let n = nodeOf(w, x.N)
 		let ready = n.Phase == Confirmed || (f == AckWithoutRereadFault && n.Phase == Proved)
 		if !n.Up || !ready {
-			return None
+			return option.None
 		}
 		let acked = add(w.Acked, n.Wid)
 		let w2 = World{..w, Acked: acked, StaleAck: w.StaleAck || n.StaleAtPut}
-		Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Idle, Wid: 0, StaleAtPut: false})}
+		option.Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Idle, Wid: 0, StaleAtPut: false})}
 	case Crash as x:
 		// The process dies (or self-fences and exits): its state is lost,
 		// its disk stays.
 		let n = nodeOf(w, x.N)
 		if !n.Up {
-			return None
+			return option.None
 		}
-		Some[World]{Value: setNode(w, x.N, Node{..deposed(n), Up: false, Seen: NoRead})}
+		option.Some[World]{Value: setNode(w, x.N, Node{..deposed(n), Up: false, Seen: NoRead})}
 	case Expire as x:
 		// The lease's time to live passes with no renewal.
 		let l = leaseOf(w, x.N)
 		if !l.Valid {
-			return None
+			return option.None
 		}
-		Some[World]{Value: setLease(w, x.N, Lease{Valid: false})}
+		option.Some[World]{Value: setLease(w, x.N, Lease{Valid: false})}
 	case Restart as x:
 		// The supervisor starts a new incarnation once the old lease has
 		// expired; it takes a fresh lease.
 		let n = nodeOf(w, x.N)
 		let l = leaseOf(w, x.N)
 		if n.Up || l.Valid || n.Inc >= MaxInc {
-			return None
+			return option.None
 		}
 		let w2 = setLease(w, x.N, Lease{Valid: true})
-		Some[World]{Value: setNode(w2, x.N, Node{..n, Up: true, Inc: n.Inc + 1})}
+		option.Some[World]{Value: setNode(w2, x.N, Node{..n, Up: true, Inc: n.Inc + 1})}
 	case Checkpoint as x:
 		// The node checkpoints its log: the frames move into its local
 		// file and the log restarts, so a frame not yet shipped can no
@@ -455,9 +457,9 @@ func next(f int, w World, a Act) Option[World] {
 		// a reply can see.
 		let n = nodeOf(w, x.N)
 		if !n.Up || n.Tail.Len() == 0 || f != CheckpointBeforePutFault {
-			return None
+			return option.None
 		}
-		Some[World]{Value: setNode(w, x.N, Node{..n, Tail: []int{}})}
+		option.Some[World]{Value: setNode(w, x.N, Node{..n, Tail: []int{}})}
 	}
 }
 
@@ -504,9 +506,9 @@ func takesOver(w World, who Who) bool {
 // after is w after the design's action a, or w when a is not enabled.
 func after(w World, a Act) World {
 	match next(NoFault, w, a) {
-	case None:
+	case option.None:
 		w
-	case Some[World] as s:
+	case option.Some[World] as s:
 		s.Value
 	}
 }
@@ -533,24 +535,24 @@ func safe(w World) bool {
 
 // stepWith is the step under the fault f. The search stops at a state
 // that breaks a law.
-func stepWith(f int, w World, a Act) Decision[World, string] {
+func stepWith(f int, w World, a Act) machines.Decision[World, string] {
 	if !safe(w) {
-		return Ignore
+		return machines.Ignore
 	}
 	match next(f, w, a) {
-	case None:
-		Ignore
-	case Some[World] as n:
-		Enter[World]{Next: World{..n.Value, Fell: w.Fell || n.Value.Rec.Epoch < w.Rec.Epoch}}
+	case option.None:
+		machines.Ignore
+	case option.Some[World] as n:
+		machines.Enter[World]{Next: World{..n.Value, Fell: w.Fell || n.Value.Rec.Epoch < w.Rec.Epoch}}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]              { stepWith(NoFault, s, a) }
-func stepAckBeforeProof(s World, a Act) Decision[World, string]      { stepWith(AckBeforeProofFault, s, a) }
-func stepAckWithoutReread(s World, a Act) Decision[World, string]    { stepWith(AckWithoutRereadFault, s, a) }
-func stepUnconditionalClaim(s World, a Act) Decision[World, string]  { stepWith(UnconditionalClaimFault, s, a) }
-func stepRestoreIgnoresEpoch(s World, a Act) Decision[World, string] { stepWith(RestoreIgnoresEpochFault, s, a) }
-func stepCheckpointBeforePut(s World, a Act) Decision[World, string] { stepWith(CheckpointBeforePutFault, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]              { stepWith(NoFault, s, a) }
+func stepAckBeforeProof(s World, a Act) machines.Decision[World, string]      { stepWith(AckBeforeProofFault, s, a) }
+func stepAckWithoutReread(s World, a Act) machines.Decision[World, string]    { stepWith(AckWithoutRereadFault, s, a) }
+func stepUnconditionalClaim(s World, a Act) machines.Decision[World, string]  { stepWith(UnconditionalClaimFault, s, a) }
+func stepRestoreIgnoresEpoch(s World, a Act) machines.Decision[World, string] { stepWith(RestoreIgnoresEpochFault, s, a) }
+func stepCheckpointBeforePut(s World, a Act) machines.Decision[World, string] { stepWith(CheckpointBeforePutFault, s, a) }
 
 // The witnesses.
 
@@ -575,7 +577,7 @@ func staleWriteFenced(w World) bool {
 		return false
 	}
 	for i, ep in w.Eps {
-		if i+1 < w.Rec.Epoch && len(ep.Segs) > 0 {
+		if i+1 < w.Rec.Epoch && ep.Segs.Len() > 0 {
 			return true
 		}
 	}

@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The remote call (wf10 FLEET-REMOTE-CALL): a call of an Api's operation
@@ -71,76 +73,76 @@ func callStart() CallWorld {
 func callEnded(w CallWorld, out int) CallWorld { CallWorld{..w, Waiting: false, Wire: 0, Cut: false, Out: out} }
 
 // callNext is w after a under the fault f, or None when a is not enabled.
-func callNext(f int, w CallWorld, a CallAct) Option[CallWorld] {
+func callNext(f int, w CallWorld, a CallAct) option.Option[CallWorld] {
 	match a {
 	case SendCall:
 		// The send consumes the request (except under KeptRequest). A peer
 		// that is down accepts no connection: PeerUnreachable at once.
 		if !w.Held || w.Waiting || w.Out != 0 && f != KeptFault {
-			return None
+			return option.None
 		}
 		let held = f == KeptFault
 		if !w.Up {
-			return Some[CallWorld]{Value: callEnded(CallWorld{..w, Held: held}, UnreachableOut)}
+			return option.Some[CallWorld]{Value: callEnded(CallWorld{..w, Held: held}, UnreachableOut)}
 		}
-		Some[CallWorld]{Value: CallWorld{..w, Held: held, Waiting: true, Wire: RequestOnWire, Out: 0}}
+		option.Some[CallWorld]{Value: CallWorld{..w, Held: held, Waiting: true, Wire: RequestOnWire, Out: 0}}
 	case DeliverCall:
 		if w.Wire != RequestOnWire || !w.Up {
-			return None
+			return option.None
 		}
-		Some[CallWorld]{Value: CallWorld{..w, Wire: AppliedAtPeer, Applies: slices.With(w.Applies, w.Tries-1, w.Applies[w.Tries-1]+1)}}
+		option.Some[CallWorld]{Value: CallWorld{..w, Wire: AppliedAtPeer, Applies: slices.With(w.Applies, w.Tries-1, w.Applies[w.Tries-1]+1)}}
 	case ReplyCall:
 		if w.Wire != AppliedAtPeer || !w.Up {
-			return None
+			return option.None
 		}
-		Some[CallWorld]{Value: CallWorld{..w, Wire: ReplyOnWire}}
+		option.Some[CallWorld]{Value: CallWorld{..w, Wire: ReplyOnWire}}
 	case AnswerCall:
 		if w.Wire != ReplyOnWire || !w.Waiting {
-			return None
+			return option.None
 		}
-		Some[CallWorld]{Value: callEnded(w, AnsweredOut)}
+		option.Some[CallWorld]{Value: callEnded(w, AnsweredOut)}
 	case BreakCall:
 		// The caller's connection, cut by P's death before its reply, breaks
 		// with nothing to read: the request may have run.
 		if !w.Waiting || !w.Cut {
-			return None
+			return option.None
 		}
-		Some[CallWorld]{Value: callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })}
+		option.Some[CallWorld]{Value: callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })}
 	case KillPeer:
 		// P dies: the request on its way to it, or a reply it has not
 		// sent, is lost; a reply already on the wire still arrives.
 		if !w.Up {
-			return None
+			return option.None
 		}
 		let reply = w.Wire == ReplyOnWire
-		Some[CallWorld]{Value: CallWorld{..w, Up: false, Wire: if reply { ReplyOnWire } else { 0 }, Cut: w.Waiting && !reply}}
+		option.Some[CallWorld]{Value: CallWorld{..w, Up: false, Wire: if reply { ReplyOnWire } else { 0 }, Cut: w.Waiting && !reply}}
 	case RestartPeer:
 		if w.Up {
-			return None
+			return option.None
 		}
-		Some[CallWorld]{Value: CallWorld{..w, Up: true}}
+		option.Some[CallWorld]{Value: CallWorld{..w, Up: true}}
 	case RetryCall:
 		// The caller's decision after PeerUnreachable or OutcomeUnknown: a
 		// new request, its next try.
 		if w.Out != UnreachableOut && w.Out != UnknownCallOut || w.Tries >= MaxCallTries {
-			return None
+			return option.None
 		}
-		Some[CallWorld]{Value: CallWorld{..w, Held: true, Tries: w.Tries + 1, Out: 0}}
+		option.Some[CallWorld]{Value: CallWorld{..w, Held: true, Tries: w.Tries + 1, Out: 0}}
 	}
 }
 
-func callStep(f int, w CallWorld, a CallAct) Decision[CallWorld, string] {
+func callStep(f int, w CallWorld, a CallAct) machines.Decision[CallWorld, string] {
 	match callNext(f, w, a) {
-	case None:
-		Ignore
-	case Some[CallWorld] as n:
-		Enter[CallWorld]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[CallWorld] as n:
+		machines.Enter[CallWorld]{Next: n.Value}
 	}
 }
 
-func stepCall(s CallWorld, a CallAct) Decision[CallWorld, string]               { callStep(CallSound, s, a) }
-func stepKeptRequest(s CallWorld, a CallAct) Decision[CallWorld, string]        { callStep(KeptFault, s, a) }
-func stepBreakAsUnreachable(s CallWorld, a CallAct) Decision[CallWorld, string] { callStep(BreakFault, s, a) }
+func stepCall(s CallWorld, a CallAct) machines.Decision[CallWorld, string]               { callStep(CallSound, s, a) }
+func stepKeptRequest(s CallWorld, a CallAct) machines.Decision[CallWorld, string]        { callStep(KeptFault, s, a) }
+func stepBreakAsUnreachable(s CallWorld, a CallAct) machines.Decision[CallWorld, string] { callStep(BreakFault, s, a) }
 
 func thisTry(w CallWorld) int { w.Applies[w.Tries-1] }
 

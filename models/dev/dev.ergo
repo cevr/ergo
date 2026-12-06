@@ -50,6 +50,8 @@
 // Scope: the processes above, each started once; "proved" means proved
 // in this scope.
 
+import machines
+
 type Daemon = D0{} | D1{} | D2{}
 
 type Client = C0{} | C1{}
@@ -154,7 +156,7 @@ func leave(w World, d int, mutant int) World {
 
 // mutant: 0 the design, 1 SocketCheck, 2 OneSocket, 3 NoFallback.
 // witness: 0 none, 1 Served, 2 FellBack, 3 Refused, 4 Restarted.
-func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
+func step(s State, event Signal, mutant int, witness int) machines.Decision[State, string] {
 	match s {
 	case Live as l:
 		let mut w = l.W
@@ -174,14 +176,14 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 				if w.Lock[sl] != -1 {
 					w.Dpc[d] = 5
 					if witness == 3 && live(w, w.Lock[sl]) {
-						return Enter{Refused}
+						return machines.Enter{Refused}
 					}
 				} else {
 					w.Lock[sl] = d
 					w.Sock[sl] = d
 					w.Dpc[d] = 3
 					if witness == 4 && w.Idled && release(d) == 0 {
-						return Enter{Restarted}
+						return machines.Enter{Restarted}
 					}
 				}
 			} else if w.Dpc[d] == 2 {
@@ -190,13 +192,13 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 			} else if w.Dpc[d] == 4 {
 				w = leave(w, d, mutant)
 			} else {
-				return Ignore
+				return machines.Ignore
 			}
 		case Idle as i:
 			let d = daemon(i.D)
 			let sl = slot(release(d), mutant)
 			if w.Dpc[d] != 3 {
-				return Ignore
+				return machines.Ignore
 			}
 			if w.Sock[sl] == d {
 				w.Sock[sl] = -1
@@ -208,7 +210,7 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 		case Crash as k:
 			let d = daemon(k.D)
 			if !live(w, d) {
-				return Ignore
+				return machines.Ignore
 			}
 			w = leave(w, d, mutant)
 		case Ask as a:
@@ -225,48 +227,48 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 			} else if w.Cpc[c] == 1 && w.Dpc[w.Conn[c]] == 5 {
 				// The connection ended with no answer.
 				if mutant == 3 {
-					return Enter{Broken{Why: "NoRequestLost"}}
+					return machines.Enter{Broken{Why: "NoRequestLost"}}
 				}
 				w.Cpc[c] = 2
 				w.By[c] = -1
 				if witness == 2 {
-					return Enter{FellBack}
+					return machines.Enter{FellBack}
 				}
 			} else {
-				return Ignore
+				return machines.Ignore
 			}
 		case Serve as v:
 			let d = daemon(v.D)
 			let c = client(v.C)
 			if w.Cpc[c] != 1 || w.Conn[c] != d || !live(w, d) {
-				return Ignore
+				return machines.Ignore
 			}
 			if release(d) != 0 {
-				return Enter{Broken{Why: "ItsRelease"}}
+				return machines.Enter{Broken{Why: "ItsRelease"}}
 			}
 			w.Cpc[c] = 2
 			w.By[c] = d
 			if witness == 1 {
-				return Enter{Served}
+				return machines.Enter{Served}
 			}
 		}
 		if !atMostOne(w) {
-			return Enter{Broken{Why: "AtMostOne"}}
+			return machines.Enter{Broken{Why: "AtMostOne"}}
 		}
-		return Enter{Live{W: w}}
+		return machines.Enter{Live{W: w}}
 	case _:
-		return Ignore
+		return machines.Ignore
 	}
 }
 
-func design(s State, sig Signal) Decision[State, string]      { return step(s, sig, 0, 0) }
-func socketCheck(s State, sig Signal) Decision[State, string] { return step(s, sig, 1, 0) }
-func oneSocket(s State, sig Signal) Decision[State, string]   { return step(s, sig, 2, 0) }
-func noFallback(s State, sig Signal) Decision[State, string]  { return step(s, sig, 3, 0) }
-func served(s State, sig Signal) Decision[State, string]      { return step(s, sig, 0, 1) }
-func fellBack(s State, sig Signal) Decision[State, string]    { return step(s, sig, 0, 2) }
-func refused(s State, sig Signal) Decision[State, string]     { return step(s, sig, 0, 3) }
-func restarted(s State, sig Signal) Decision[State, string]   { return step(s, sig, 0, 4) }
+func design(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 0, 0) }
+func socketCheck(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 1, 0) }
+func oneSocket(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, 2, 0) }
+func noFallback(s State, sig Signal) machines.Decision[State, string]  { return step(s, sig, 3, 0) }
+func served(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 0, 1) }
+func fellBack(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 0, 2) }
+func refused(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 0, 3) }
+func restarted(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, 0, 4) }
 
 type Design machine[State, Signal] { initial: initial(), step: design, law Safe never reaches Broken }
 type SocketCheck machine[State, Signal] { initial: initial(), step: socketCheck, law Breaks reaches Broken }

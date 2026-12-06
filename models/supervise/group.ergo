@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The group model: a supervisor of three members under a restart strategy
@@ -164,7 +166,7 @@ func rest(q []Ex) []Ex {
 }
 
 func sameInts(a []int, b []int) bool {
-	if len(a) != len(b) {
+	if a.Len() != b.Len() {
 		return false
 	}
 	for i, x in a {
@@ -220,7 +222,7 @@ func restart(g Group, f int, stale bool) Group {
 	}
 	let recent = g.Recent.Append(g.Now)
 	let mut bad = g.Bad
-	if len(slices.Filter(recent, func(t int) bool { t > g.Now-Period && t <= g.Now })) > Max {
+	if slices.Filter(recent, func(t int) bool { t > g.Now-Period && t <= g.Now }).Len() > Max {
 		bad = firstBad(g, "Window")
 	} else if !sameInts(log, wantLog(g.Strat, f, before)) {
 		bad = firstBad(g, "Order")
@@ -247,49 +249,49 @@ func giveUp(g Group) Group {
 			st = slices.With(st, j, Finished)
 		}
 	}
-	let full = len(slices.Filter(g.Recent, func(t int) bool { t > g.Now-Period && t <= g.Now })) >= Max
+	let full = slices.Filter(g.Recent, func(t int) bool { t > g.Now-Period && t <= g.Now }).Len() >= Max
 	Group{..g, State: st, Ended: true, Bad: if full { g.Bad } else { firstBad(g, "GaveUpFull") }}
 }
 
-func react(g Group) Option[Group] {
-	if g.Ended || len(g.Exits) == 0 {
-		return None
+func react(g Group) option.Option[Group] {
+	if g.Ended || g.Exits.Len() == 0 {
+		return option.None
 	}
 	let e = g.Exits[0]
 	let h = Group{..g, Exits: rest(g.Exits)}
 	let stale = e.Inc != h.Inc[e.M]
 	if stale && h.Mutant != StaleExitRestartsMutant {
-		return Some[Group]{Value: Group{..h, DropSeen: h.DropSeen || h.Strat == AllForOne}}
+		return option.Some[Group]{Value: Group{..h, DropSeen: h.DropSeen || h.Strat == AllForOne}}
 	}
-	let counted = if h.Mutant == WindowCountsForeverMutant { h.Total } else { len(slices.Filter(h.Recent, func(t int) bool { t > h.Now-Period && t <= h.Now })) }
+	let counted = if h.Mutant == WindowCountsForeverMutant { h.Total } else { slices.Filter(h.Recent, func(t int) bool { t > h.Now-Period && t <= h.Now }).Len() }
 	if counted < Max {
-		return Some[Group]{Value: restart(h, e.M, stale)}
+		return option.Some[Group]{Value: restart(h, e.M, stale)}
 	}
-	Some[Group]{Value: giveUp(h)}
+	option.Some[Group]{Value: giveUp(h)}
 }
 
-func gnext(g Group, a GAct) Option[Group] {
+func gnext(g Group, a GAct) option.Option[Group] {
 	match a {
 	case Fail as c:
 		let i = index(c.M)
 		if g.Ended || g.State[i] != Running {
-			return None
+			return option.None
 		}
-		Some[Group]{Value: Group{..g, State: slices.With(g.State, i, Crashed), Exits: g.Exits.Append(Ex{M: i, Inc: g.Inc[i]})}}
+		option.Some[Group]{Value: Group{..g, State: slices.With(g.State, i, Crashed), Exits: g.Exits.Append(Ex{M: i, Inc: g.Inc[i]})}}
 	case Finish as f:
 		let i = index(f.M)
 		if g.Ended || g.State[i] != Running {
-			return None
+			return option.None
 		}
-		Some[Group]{Value: Group{..g, State: slices.With(g.State, i, Finished)}}
+		option.Some[Group]{Value: Group{..g, State: slices.With(g.State, i, Finished)}}
 	case React:
 		react(g)
 	case Tick:
 		if g.Now >= MaxNow {
-			return None
+			return option.None
 		}
 		let kept = slices.Filter(g.Recent, func(t int) bool { t > g.Now+1-Period && t <= g.Now+1 })
-		Some[Group]{Value: Group{..g, Now: g.Now + 1, Recent: kept, Left: g.Left || len(kept) < len(g.Recent)}}
+		option.Some[Group]{Value: Group{..g, Now: g.Now + 1, Recent: kept, Left: g.Left || kept.Len() < g.Recent.Len()}}
 	}
 }
 
@@ -303,12 +305,12 @@ func gaveUp(g Group) bool { g.Ended }
 
 func droppedStale(g Group) bool { g.DropSeen }
 
-func gstep(g Group, a GAct) Decision[Group, string] {
+func gstep(g Group, a GAct) machines.Decision[Group, string] {
 	match gnext(g, a) {
-	case None:
-		Ignore
-	case Some[Group] as n:
-		Enter[Group]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[Group] as n:
+		machines.Enter[Group]{Next: n.Value}
 	}
 }
 

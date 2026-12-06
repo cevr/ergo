@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The package domainsearch is the design model of the search loop of the
@@ -196,7 +198,7 @@ func world() World {
 // read is the cache read of the current query: a fresh entry is shown at
 // once (a hit); a load in flight for the key is waited for; else one
 // request starts. None when no request is left in the scope.
-func read(m int, w World) Option[World] {
+func read(m int, w World) option.Option[World] {
 	let q = w.Query
 	if w.CKind[q] == Settled && w.Clock-w.CAt[q] < Fresh {
 		// RenewOnHit: the hit counts as a new fetch.
@@ -204,7 +206,7 @@ func read(m int, w World) Option[World] {
 		if m == RenewOnHitMutant {
 			at = slices.With(at, q, w.Clock)
 		}
-		return Some[World]{Value: World{
+		return option.Some[World]{Value: World{
 			..w,
 			CAt:        at,
 			Shown:      w.CVer[q],
@@ -215,13 +217,13 @@ func read(m int, w World) Option[World] {
 		}}
 	}
 	if w.CKind[q] == Pending {
-		return Some[World]{Value: World{..w, Shown: -1, ShownLabel: -1, ShownAge: 0}}
+		return option.Some[World]{Value: World{..w, Shown: -1, ShownLabel: -1, ShownAge: 0}}
 	}
 	if w.NextReq >= Requests {
-		return None
+		return option.None
 	}
 	let r = w.NextReq
-	Some[World]{Value: World{
+	option.Some[World]{Value: World{
 		..w,
 		NextReq:    r + 1,
 		Req:        slices.With(w.Req, r, Flying),
@@ -237,26 +239,26 @@ func read(m int, w World) Option[World] {
 }
 
 // fire is the end of the debounce: the read of the current query.
-func fire(m int, w World) Option[World] {
+func fire(m int, w World) option.Option[World] {
 	if !w.Waiting {
-		return None
+		return option.None
 	}
 	if m != NoDebounceMutant && w.Clock-w.TypedAt < Debounce {
-		return None
+		return option.None
 	}
 	read(m, World{..w, Waiting: false})
 }
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Type as t:
 		// The query changes: the requests in flight are cut, their cache
 		// entries are no longer Pending, and the read waits for the debounce.
 		let q = labelIx(t.L)
 		if w.Types >= MaxTypes || q == w.Query {
-			return None
+			return option.None
 		}
 		let mut req = w.Req
 		let mut wasted = w.Wasted
@@ -296,31 +298,31 @@ func next(m int, w World, a Act) Option[World] {
 		if m == NoDebounceMutant {
 			return fire(m, typed)
 		}
-		Some[World]{Value: typed}
+		option.Some[World]{Value: typed}
 	case Fire:
 		fire(m, w)
 	case Revisit:
 		// The program reads the current query's key again.
 		if w.Waiting || w.Shown == -1 || w.Revisits >= MaxRevisits {
-			return None
+			return option.None
 		}
 		read(m, World{..w, Revisits: w.Revisits + 1})
 	case Serve as s:
 		// The server answers with the data it holds now.
 		let i = reqIx(s.R)
 		if w.Req[i] == Flying {
-			return Some[World]{Value: World{..w, Req: slices.With(w.Req, i, Served), ReqVer: slices.With(w.ReqVer, i, w.Server)}}
+			return option.Some[World]{Value: World{..w, Req: slices.With(w.Req, i, Served), ReqVer: slices.With(w.ReqVer, i, w.Server)}}
 		}
 		if w.Req[i] == CutFlying {
-			return Some[World]{Value: World{..w, Req: slices.With(w.Req, i, CutServed), ReqVer: slices.With(w.ReqVer, i, w.Server)}}
+			return option.Some[World]{Value: World{..w, Req: slices.With(w.Req, i, CutServed), ReqVer: slices.With(w.ReqVer, i, w.Server)}}
 		}
-		None
+		option.None
 	case Deliver as d:
 		// An answer reaches the program. It is taken only when its key's
 		// entry is Pending for this very request; else it is dropped.
 		let i = reqIx(d.R)
 		if w.Req[i] != Served && w.Req[i] != CutServed {
-			return None
+			return option.None
 		}
 		let l = w.ReqLabel[i]
 		let live = w.CKind[l] == Pending && w.CReq[l] == i
@@ -336,7 +338,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		let done = slices.With(w.Req, i, Delivered)
 		if !accept {
-			return Some[World]{Value: World{..w, Req: done, Dropped: true}}
+			return option.Some[World]{Value: World{..w, Req: done, Dropped: true}}
 		}
 		// The entry settles; the cache holds Capacity settled entries, so
 		// the other label's settled entry goes.
@@ -357,9 +359,9 @@ func next(m int, w World, a Act) Option[World] {
 			Evicted:  evicted,
 		}
 		if !show {
-			return Some[World]{Value: n}
+			return option.Some[World]{Value: n}
 		}
-		Some[World]{Value: World{
+		option.Some[World]{Value: World{
 			..n,
 			Shown:      w.ReqVer[i],
 			ShownLabel: l,
@@ -368,32 +370,32 @@ func next(m int, w World, a Act) Option[World] {
 		}}
 	case Tick:
 		if w.Clock >= MaxClock {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Clock: w.Clock + 1}}
+		option.Some[World]{Value: World{..w, Clock: w.Clock + 1}}
 	case Bump:
 		if w.Server >= MaxServer {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Server: w.Server + 1}}
+		option.Some[World]{Value: World{..w, Server: w.Server + 1}}
 	}
 }
 
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	match next(m, s, a) {
-	case None:
-		Ignore
-	case Some[World] as n:
-		Enter[World]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[World] as n:
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]      { stepWith(NoMutant, s, a) }
-func stepNoGen(s World, a Act) Decision[World, string]       { stepWith(NoGenMutant, s, a) }
-func stepByLabel(s World, a Act) Decision[World, string]     { stepWith(ByLabelMutant, s, a) }
-func stepNoDebounce(s World, a Act) Decision[World, string]  { stepWith(NoDebounceMutant, s, a) }
-func stepRenewOnHit(s World, a Act) Decision[World, string]  { stepWith(RenewOnHitMutant, s, a) }
-func stepKeepPending(s World, a Act) Decision[World, string] { stepWith(KeepPendingMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]      { stepWith(NoMutant, s, a) }
+func stepNoGen(s World, a Act) machines.Decision[World, string]       { stepWith(NoGenMutant, s, a) }
+func stepByLabel(s World, a Act) machines.Decision[World, string]     { stepWith(ByLabelMutant, s, a) }
+func stepNoDebounce(s World, a Act) machines.Decision[World, string]  { stepWith(NoDebounceMutant, s, a) }
+func stepRenewOnHit(s World, a Act) machines.Decision[World, string]  { stepWith(RenewOnHitMutant, s, a) }
+func stepKeepPending(s World, a Act) machines.Decision[World, string] { stepWith(KeepPendingMutant, s, a) }
 
 // The invariants.
 

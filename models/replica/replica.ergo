@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The package replica is the design model of the sync replica
@@ -336,7 +338,7 @@ func lastID(log []Entry, upto int, c Who) int {
 
 // push is the authority's step for the mutation mu.
 func push(m int, w World, mu Mutation) World {
-	let last = lastID(w.Log, len(w.Log), mu.By)
+	let last = lastID(w.Log, w.Log.Len(), mu.By)
 	if m != ApplyResend && mu.ID <= last {
 		return w
 	}
@@ -365,7 +367,7 @@ func commit(c Client) Client {
 	let all = c.Posts.Append(Post{Epoch: c.Epoch, View: v})
 	let mut kept = []Post{}
 	for i, p in all {
-		if len(all)-i <= QueueCap {
+		if all.Len()-i <= QueueCap {
 			kept = kept.Append(p)
 		}
 	}
@@ -432,17 +434,17 @@ func refusalIsTold(w World, c Who) bool {
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Mutate as x:
 		// A press: the mutation joins the queue and the journal, and the
 		// view shows it at once.
 		let me = get(w, x.C)
-		if len(me.Issued) >= maxMuts(x.C) {
-			return None
+		if me.Issued.Len() >= maxMuts(x.C) {
+			return option.None
 		}
 		let mu = Mutation{By: x.C, ID: me.NextID, Cmd: x.Cmd}
-		Some[World]{Value: set(w, x.C, commit(Client{..me,
+		option.Some[World]{Value: set(w, x.C, commit(Client{..me,
 			Pending: me.Pending.Append(mu),
 			NextID:  me.NextID + 1,
 			Issued:  me.Issued.Append(mu),
@@ -451,55 +453,55 @@ func next(m int, w World, a Act) Option[World] {
 		// The network gives the authority a pending mutation of C.
 		let me = get(w, x.C)
 		let i = slot(x.I)
-		if !me.Linked || i >= len(me.Pending) {
-			return None
+		if !me.Linked || i >= me.Pending.Len() {
+			return option.None
 		}
 		let w2 = push(m, w, me.Pending[i])
 		if w2 == w {
-			return None
+			return option.None
 		}
-		Some[World]{Value: w2}
+		option.Some[World]{Value: w2}
 	case Delta as x:
 		// The client takes the log entries from From up to To. The design
 		// takes them only when they join the cursor and bring something new.
 		let me = get(w, x.C)
 		let from = pos(x.From)
 		let to = pos(x.To)
-		if !me.Linked || from > to || to > len(w.Log) || to <= me.Cursor {
-			return None
+		if !me.Linked || from > to || to > w.Log.Len() || to <= me.Cursor {
+			return option.None
 		}
 		if from > me.Cursor && m != AcceptGap {
-			return None
+			return option.None
 		}
 		let start = if from > me.Cursor { from } else { me.Cursor }
-		Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, start, to, me.Base), to, m != KeepConfirmed, true))}
+		option.Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, start, to, me.Base), to, m != KeepConfirmed, true))}
 	case Snapshot as x:
 		// The client takes the state at At. The design takes it only when
 		// it is past the cursor.
 		let me = get(w, x.C)
 		let at = pos(x.At)
-		if !me.Linked || at > len(w.Log) {
-			return None
+		if !me.Linked || at > w.Log.Len() {
+			return option.None
 		}
 		if at <= me.Cursor && (m != AcceptOldSnapshot || at == me.Cursor) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, 0, at, Seats), at, m != SnapshotNoLastID, m != SnapshotDropsRefusals))}
+		option.Some[World]{Value: set(w, x.C, applied(w, x.C, me, replay(w.Log, 0, at, Seats), at, m != SnapshotNoLastID, m != SnapshotDropsRefusals))}
 	case Link as x:
 		// A partition starts or ends. The queue stays.
 		let me = get(w, x.C)
-		if m == DropOnUnlink && me.Linked && len(me.Pending) > 0 {
-			return Some[World]{Value: set(w, x.C, commit(Client{..me, Linked: false, Pending: []Mutation{}}))}
+		if m == DropOnUnlink && me.Linked && me.Pending.Len() > 0 {
+			return option.Some[World]{Value: set(w, x.C, commit(Client{..me, Linked: false, Pending: []Mutation{}}))}
 		}
-		Some[World]{Value: set(w, x.C, Client{..me, Linked: !me.Linked})}
+		option.Some[World]{Value: set(w, x.C, Client{..me, Linked: !me.Linked})}
 	case Restart as x:
 		// The program stops and starts again: a new instance reads the
 		// journal, the cache is gone, and the screen shows Loading.
 		let me = get(w, x.C)
 		if me.Epoch >= maxRestarts(x.C) {
-			return None
+			return option.None
 		}
-		Some[World]{Value: set(w, x.C, commit(Client{..me,
+		option.Some[World]{Value: set(w, x.C, commit(Client{..me,
 			Base:       Seats,
 			Cursor:     0,
 			NextID:     if m == IDsNotJournaled { highest(me.Pending) + 1 } else { me.NextID },
@@ -514,8 +516,8 @@ func next(m int, w World, a Act) Option[World] {
 		// The main thread takes one post from the host queue.
 		let me = get(w, x.C)
 		let i = slot(x.I)
-		if i >= len(me.Posts) {
-			return None
+		if i >= me.Posts.Len() {
+			return option.None
 		}
 		let p = me.Posts[i]
 		let mut rest = []Post{}
@@ -524,7 +526,7 @@ func next(m int, w World, a Act) Option[World] {
 				rest = rest.Append(q)
 			}
 		}
-		Some[World]{Value: set(w, x.C, Client{..me, Posts: rest, ShownEpoch: p.Epoch, Shown: p.View})}
+		option.Some[World]{Value: set(w, x.C, Client{..me, Posts: rest, ShownEpoch: p.Epoch, Shown: p.View})}
 	}
 }
 
@@ -555,7 +557,7 @@ func receiptsContiguous(w World, c Who) bool {
 
 func noLostMutation(w World, c Who) bool {
 	let me = get(w, c)
-	let last = lastID(w.Log, len(w.Log), c)
+	let last = lastID(w.Log, w.Log.Len(), c)
 	let waiting = above(me.Pending, last)
 	let mut mine = 0
 	for e in w.Log {
@@ -563,7 +565,7 @@ func noLostMutation(w World, c Who) bool {
 			mine = mine + 1
 		}
 	}
-	if len(me.Issued) != mine+len(waiting) {
+	if me.Issued.Len() != mine+waiting.Len() {
 		return false
 	}
 	for mu in me.Issued {
@@ -596,10 +598,10 @@ func committedPlusPending(w World, c Who, v View) bool {
 }
 
 func quiescent(w World) bool {
-	len(w.A.Pending) == 0 && len(w.B.Pending) == 0 && w.A.Cursor == len(w.Log) && w.B.Cursor == len(w.Log)
+	w.A.Pending.Len() == 0 && w.B.Pending.Len() == 0 && w.A.Cursor == w.Log.Len() && w.B.Cursor == w.Log.Len()
 }
 
-func settled(w World) bool { len(w.A.Posts) == 0 && len(w.B.Posts) == 0 }
+func settled(w World) bool { w.A.Posts.Len() == 0 && w.B.Posts.Len() == 0 }
 
 func showsFree(w World, v View) bool { v.Ready && v.Value == w.Free }
 
@@ -628,7 +630,7 @@ func holdsFor(name string, w World, c Who) bool {
 		return !me.WasReady || viewOf(me).Ready
 	}
 	if name == "SettledShowsLatest" {
-		return len(me.Posts) != 0 || me.Shown == viewOf(me)
+		return me.Posts.Len() != 0 || me.Shown == viewOf(me)
 	}
 	if name == "QuiescentConvergence" {
 		return !quiescent(w) || showsFree(w, viewOf(me))
@@ -648,7 +650,7 @@ func holds(name string, w World) bool {
 		return w.Free >= 0 && w.Free <= Seats
 	}
 	if name == "StateIsLogReplay" {
-		return replay(w.Log, 0, len(w.Log), Seats) == w.Free
+		return replay(w.Log, 0, w.Log.Len(), Seats) == w.Free
 	}
 	holdsFor(name, w, A) && holdsFor(name, w, B)
 }
@@ -674,47 +676,47 @@ func broken(w World) string {
 // stepWith is the step under the mutant m. The design (want "") enters
 // Broken at any broken invariant. A mutant enters Broken only when the
 // invariant want breaks, and Other when another one breaks first.
-func stepWith(m int, want string, s St, a Act) Decision[St, string] {
+func stepWith(m int, want string, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			if want != "" && !holds(want, n.Value) {
-				return Enter[St]{Next: Broken{Why: want}}
+				return machines.Enter[St]{Next: Broken{Why: want}}
 			}
 			let why = broken(n.Value)
 			if why == "" {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			} else if want == "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Other{Why: why}}
+				machines.Enter[St]{Next: Other{Why: why}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]            { stepWith(NoMutant, "", s, a) }
-func stepApplyResend(s St, a Act) Decision[St, string]       { stepWith(ApplyResend, "ReceiptsContiguous", s, a) }
-func stepTrustClient(s St, a Act) Decision[St, string]       { stepWith(TrustClient, "FreeInRange", s, a) }
-func stepKeepConfirmed(s St, a Act) Decision[St, string]     { stepWith(KeepConfirmed, "ViewCommittedPlusPending", s, a) }
-func stepSnapshotNoLastID(s St, a Act) Decision[St, string]  { stepWith(SnapshotNoLastID, "ViewCommittedPlusPending", s, a) }
-func stepAcceptGap(s St, a Act) Decision[St, string]         { stepWith(AcceptGap, "BaseIsPrefixReplay", s, a) }
-func stepAcceptOldSnapshot(s St, a Act) Decision[St, string] { stepWith(AcceptOldSnapshot, "ReadyIsStable", s, a) }
-func stepNoFloor(s St, a Act) Decision[St, string]           { stepWith(NoFloor, "ViewCommittedPlusPending", s, a) }
-func stepIDsNotJournaled(s St, a Act) Decision[St, string]   { stepWith(IDsNotJournaled, "NoLostMutation", s, a) }
-func stepDropOnUnlink(s St, a Act) Decision[St, string]      { stepWith(DropOnUnlink, "NoLostMutation", s, a) }
-func stepNoEpochCheck(s St, a Act) Decision[St, string]      { stepWith(NoEpochCheck, "NoStaleShown", s, a) }
-func stepNoOrderCheck(s St, a Act) Decision[St, string]      { stepWith(NoOrderCheck, "SettledShowsLatest", s, a) }
-func stepRefusalChangesState(s St, a Act) Decision[St, string] {
+func stepDesign(s St, a Act) machines.Decision[St, string]            { stepWith(NoMutant, "", s, a) }
+func stepApplyResend(s St, a Act) machines.Decision[St, string]       { stepWith(ApplyResend, "ReceiptsContiguous", s, a) }
+func stepTrustClient(s St, a Act) machines.Decision[St, string]       { stepWith(TrustClient, "FreeInRange", s, a) }
+func stepKeepConfirmed(s St, a Act) machines.Decision[St, string]     { stepWith(KeepConfirmed, "ViewCommittedPlusPending", s, a) }
+func stepSnapshotNoLastID(s St, a Act) machines.Decision[St, string]  { stepWith(SnapshotNoLastID, "ViewCommittedPlusPending", s, a) }
+func stepAcceptGap(s St, a Act) machines.Decision[St, string]         { stepWith(AcceptGap, "BaseIsPrefixReplay", s, a) }
+func stepAcceptOldSnapshot(s St, a Act) machines.Decision[St, string] { stepWith(AcceptOldSnapshot, "ReadyIsStable", s, a) }
+func stepNoFloor(s St, a Act) machines.Decision[St, string]           { stepWith(NoFloor, "ViewCommittedPlusPending", s, a) }
+func stepIDsNotJournaled(s St, a Act) machines.Decision[St, string]   { stepWith(IDsNotJournaled, "NoLostMutation", s, a) }
+func stepDropOnUnlink(s St, a Act) machines.Decision[St, string]      { stepWith(DropOnUnlink, "NoLostMutation", s, a) }
+func stepNoEpochCheck(s St, a Act) machines.Decision[St, string]      { stepWith(NoEpochCheck, "NoStaleShown", s, a) }
+func stepNoOrderCheck(s St, a Act) machines.Decision[St, string]      { stepWith(NoOrderCheck, "SettledShowsLatest", s, a) }
+func stepRefusalChangesState(s St, a Act) machines.Decision[St, string] {
 	stepWith(RefusalChangesState, "StateIsLogReplay", s, a)
 }
 
-func stepSnapshotDropsRefusals(s St, a Act) Decision[St, string] {
+func stepSnapshotDropsRefusals(s St, a Act) machines.Decision[St, string] {
 	stepWith(SnapshotDropsRefusals, "RefusalIsTold", s, a)
 }
 
@@ -741,7 +743,7 @@ func convergedAfterRefusal(s St) bool {
 func convergedOverFullLog(s St) bool {
 	match s {
 	case Live as l:
-		quiescent(l.W) && settled(l.W) && len(l.W.Log) == MaxMutsA+MaxMutsB
+		quiescent(l.W) && settled(l.W) && l.W.Log.Len() == MaxMutsA+MaxMutsB
 	case _:
 		false
 	}
@@ -750,7 +752,7 @@ func convergedOverFullLog(s St) bool {
 func restartedReadyWithPending(s St) bool {
 	match s {
 	case Live as l:
-		l.W.A.WasLoading && viewOf(l.W.A).Ready && len(l.W.A.Pending) > 0
+		l.W.A.WasLoading && viewOf(l.W.A).Ready && l.W.A.Pending.Len() > 0
 	case _:
 		false
 	}
@@ -768,7 +770,7 @@ func convergedAfterRefusalAndRestart(s St) bool {
 func heldWhileUnlinked(s St) bool {
 	match s {
 	case Live as l:
-		!l.W.A.Linked && len(l.W.A.Pending) == MaxMutsA && len(l.W.Log) > 0
+		!l.W.A.Linked && l.W.A.Pending.Len() == MaxMutsA && l.W.Log.Len() > 0
 	case _:
 		false
 	}

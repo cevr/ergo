@@ -1,3 +1,5 @@
+import machines
+
 type Who = X{} | Y{}
 
 type Act = Ask{} | See{C Who} | Answer{C Who, Decline bool} | Deliver{Lost bool} | TurnEnds{} | SessionExits{} | Recover{}
@@ -35,26 +37,26 @@ func first() World {
 		Changed: false, Late: false, Refused: 0, Down: false}
 }
 
-func step(s World, act Act, mutant int) Decision[World, string] {
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
 	let mut w = s
 	match act {
 	case Ask:
 		if w.R != 0 || !w.Session {
-			return Ignore
+			return machines.Ignore
 		}
 		w.R = 1
-		return Enter{w}
+		return machines.Enter{w}
 	case See as a:
 		let c = ci(a.C)
 		if w.R != 1 || w.Saw[c] {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Saw[c] = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Answer as a:
 		let c = ci(a.C)
 		if !w.Saw[c] {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Saw[c] = false
 		let mut wins = w.R == 1
@@ -63,7 +65,7 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		}
 		if !wins {
 			w.Refused = w.Refused + 1
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.By >= 0 && w.By != c {
 			w.Changed = true
@@ -75,17 +77,17 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			w.R = 2
 		}
 		w.Intent = true
-		return Enter{w}
+		return machines.Enter{w}
 	case Deliver as a:
 		if !w.Intent || w.Down {
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.Session && mutant != DeliverAfterExitMutant {
 			w.Intent = false
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if w.Delivered >= 2 {
-			return Ignore
+			return machines.Ignore
 		}
 		if !w.Session {
 			w.Late = true
@@ -93,13 +95,13 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		w.Delivered = w.Delivered + 1
 		if a.Lost {
 			w.Down = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		w.Intent = false
-		return Enter{w}
+		return machines.Enter{w}
 	case Recover:
 		if !w.Down {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Down = false
 		if mutant != DeliverAfterExitMutant {
@@ -107,7 +109,7 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		}
 		if mutant == RedeliverMutant {
 			w.Session = true
-			return Enter{w}
+			return machines.Enter{w}
 		}
 		if mutant != DeliverAfterExitMutant {
 			w.Intent = false
@@ -115,22 +117,22 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		if w.R == 1 {
 			w.R = 4
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	case TurnEnds:
 		if w.R != 1 || !w.Session {
-			return Ignore
+			return machines.Ignore
 		}
 		w.R = 4
-		return Enter{w}
+		return machines.Enter{w}
 	case SessionExits:
 		if !w.Session || w.Down {
-			return Ignore
+			return machines.Ignore
 		}
 		w.Session = false
 		if w.R == 1 && mutant != ExitLeavesOpenMutant {
 			w.R = 4
 		}
-		return Enter{w}
+		return machines.Enter{w}
 	}
 }
 
@@ -153,11 +155,11 @@ func loserRefused(w World) bool         { w.R == 2 && w.Refused == 1 }
 func cancelledByExit(w World) bool      { w.R == 4 && !w.Session && w.Delivered == 0 }
 func answeredTooLate(w World) bool      { w.R == 4 && w.Refused == 1 }
 
-func design(s World, a Act) Decision[World, string]           { return step(s, a, NoMutant) }
-func lastAnswerWins(s World, a Act) Decision[World, string]   { return step(s, a, LastAnswerWinsMutant) }
-func deliverAfterExit(s World, a Act) Decision[World, string] { return step(s, a, DeliverAfterExitMutant) }
-func redeliver(s World, a Act) Decision[World, string]        { return step(s, a, RedeliverMutant) }
-func exitLeavesOpen(s World, a Act) Decision[World, string]   { return step(s, a, ExitLeavesOpenMutant) }
+func design(s World, a Act) machines.Decision[World, string]           { return step(s, a, NoMutant) }
+func lastAnswerWins(s World, a Act) machines.Decision[World, string]   { return step(s, a, LastAnswerWinsMutant) }
+func deliverAfterExit(s World, a Act) machines.Decision[World, string] { return step(s, a, DeliverAfterExitMutant) }
+func redeliver(s World, a Act) machines.Decision[World, string]        { return step(s, a, RedeliverMutant) }
+func exitLeavesOpen(s World, a Act) machines.Decision[World, string]   { return step(s, a, ExitLeavesOpenMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

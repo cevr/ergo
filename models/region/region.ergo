@@ -59,6 +59,9 @@
 // value is copied out; a cancelled P stops a C that borrows from it; a
 // chunk is reused.
 
+import machines
+import option
+
 type Chunk = K0{} | K1{} | K2{}
 
 // Task states.
@@ -246,7 +249,7 @@ func broken(w World) string {
 
 // next is w after the action a under the mutant m (NoMutant is the
 // design), or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	let mut v = w
 	v.Quarantined = false
 	v.CopiedFailure = false
@@ -256,7 +259,7 @@ func next(m int, w World, a Act) Option[World] {
 	case StartP:
 		let k = take(v)
 		if v.P != NotStarted || k < 0 {
-			return None
+			return option.None
 		}
 		v = claim(v, k)
 		v.P = Running
@@ -265,7 +268,7 @@ func next(m int, w World, a Act) Option[World] {
 	case StartC:
 		let k = take(v)
 		if v.P != Running || v.C == Running || v.CStarts >= 2 || k < 0 {
-			return None
+			return option.None
 		}
 		v = claim(v, k)
 		v.C = Running
@@ -275,7 +278,7 @@ func next(m int, w World, a Act) Option[World] {
 		v.Cb = NoWord
 	case Borrow:
 		if v.C != Running || v.Pv.K < 0 || v.Cb.K >= 0 {
-			return None
+			return option.None
 		}
 		v.Cb = v.Pv
 		v = shade(v, v.Cb)
@@ -283,7 +286,7 @@ func next(m int, w World, a Act) Option[World] {
 		// C returns: its value (or its failure's value) is copied out into
 		// P's region, then C's region ends.
 		if v.C != Running || v.P != Running {
-			return None
+			return option.None
 		}
 		if r.Fail && m == FailureNotCopiedMutant {
 			v.Out = v.Cv
@@ -300,7 +303,7 @@ func next(m int, w World, a Act) Option[World] {
 	case StopC:
 		// C is stopped (by itself or by P's cancel): no result.
 		if v.C != Running {
-			return None
+			return option.None
 		}
 		v.DrainedBorrower = v.P == Cancelling && v.Cb.K >= 0
 		v.C = Ended
@@ -312,16 +315,16 @@ func next(m int, w World, a Act) Option[World] {
 		v.RegC = -1
 	case CancelP:
 		if v.P != Running {
-			return None
+			return option.None
 		}
 		v.P = Cancelling
 	case EndP:
 		// P ends, done or cancelled: its children first.
 		if v.P != Running && v.P != Cancelling {
-			return None
+			return option.None
 		}
 		if v.C == Running && m != ParentEndsFirstMutant {
-			return None
+			return option.None
 		}
 		v.P = Ended
 		v.Pv = NoWord
@@ -330,13 +333,13 @@ func next(m int, w World, a Act) Option[World] {
 		v.RegP = -1
 	case MarkStart:
 		if v.Phase != Off {
-			return None
+			return option.None
 		}
 		v.Phase = Mark
 		v.Stacks = false
 	case ScanStacks:
 		if v.Phase != Mark || v.Stacks {
-			return None
+			return option.None
 		}
 		if v.P == Running || v.P == Cancelling {
 			v = shade(shade(v, v.Pv), v.Out)
@@ -348,7 +351,7 @@ func next(m int, w World, a Act) Option[World] {
 	case ScanChunk as s:
 		let k = kx(s.K)
 		if v.Phase != Mark || !v.Grey[k] {
-			return None
+			return option.None
 		}
 		if v.Gen[k] != v.GreyGen[k] {
 			v.ScanReused = true
@@ -357,11 +360,11 @@ func next(m int, w World, a Act) Option[World] {
 		v.GreyGen[k] = 0
 	case MarkEnd:
 		if v.Phase != Mark || !v.Stacks {
-			return None
+			return option.None
 		}
 		for k in 0..Chunks {
 			if v.Grey[k] {
-				return None
+				return option.None
 			}
 		}
 		v.Phase = Off
@@ -372,45 +375,45 @@ func next(m int, w World, a Act) Option[World] {
 			}
 		}
 	}
-	Some[World]{Value: v}
+	option.Some[World]{Value: v}
 }
 
 // stepWith steps under the mutant m. With only set, a step enters Broken
 // only when it breaks that invariant, and a step that breaks another one
 // is not taken.
-func stepWith(m int, only string, s St, a Act) Decision[St, string] {
+func stepWith(m int, only string, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			let why = broken(n.Value)
 			if why == "" {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			} else if only == "" || why == only {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Ignore
+				machines.Ignore
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string] { stepWith(NoMutant, "", s, a) }
-func stepParentEndsFirst(s St, a Act) Decision[St, string] {
+func stepDesign(s St, a Act) machines.Decision[St, string] { stepWith(NoMutant, "", s, a) }
+func stepParentEndsFirst(s St, a Act) machines.Decision[St, string] {
 	stepWith(ParentEndsFirstMutant, "NoDanglingWord", s, a)
 }
-func stepFailureNotCopied(s St, a Act) Decision[St, string] {
+func stepFailureNotCopied(s St, a Act) machines.Decision[St, string] {
 	stepWith(FailureNotCopiedMutant, "NoDanglingWord", s, a)
 }
-func stepChunkReusedDuringMark(s St, a Act) Decision[St, string] {
+func stepChunkReusedDuringMark(s St, a Act) machines.Decision[St, string] {
 	stepWith(ChunkReusedDuringMarkMutant, "NoScanOfReusedChunk", s, a)
 }
-func stepOwnerKept(s St, a Act) Decision[St, string]   { stepWith(OwnerKeptMutant, "OneOwner", s, a) }
-func stepCancelLeaks(s St, a Act) Decision[St, string] { stepWith(CancelLeaksMutant, "RegionsClosed", s, a) }
+func stepOwnerKept(s St, a Act) machines.Decision[St, string]   { stepWith(OwnerKeptMutant, "OneOwner", s, a) }
+func stepCancelLeaks(s St, a Act) machines.Decision[St, string] { stepWith(CancelLeaksMutant, "RegionsClosed", s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -475,28 +478,28 @@ func witnessed(k int, v World) bool {
 	v.ReusedChunk
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			if witnessed(k, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepQuarantine(s St, a Act) Decision[St, string]      { stepWitness(QuarantineWitness, s, a) }
-func stepCopiedFailure(s St, a Act) Decision[St, string]   { stepWitness(CopiedFailureWitness, s, a) }
-func stepDrainedBorrower(s St, a Act) Decision[St, string] { stepWitness(DrainedBorrowerWitness, s, a) }
-func stepReusedChunk(s St, a Act) Decision[St, string]     { stepWitness(ReusedChunkWitness, s, a) }
+func stepQuarantine(s St, a Act) machines.Decision[St, string]      { stepWitness(QuarantineWitness, s, a) }
+func stepCopiedFailure(s St, a Act) machines.Decision[St, string]   { stepWitness(CopiedFailureWitness, s, a) }
+func stepDrainedBorrower(s St, a Act) machines.Decision[St, string] { stepWitness(DrainedBorrowerWitness, s, a) }
+func stepReusedChunk(s St, a Act) machines.Decision[St, string]     { stepWitness(ReusedChunkWitness, s, a) }
 
 type Quarantines machine[St, Act] {
 	initial: first(),

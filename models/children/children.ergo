@@ -1,3 +1,5 @@
+import machines
+import option
 import slices
 
 // The package children is the design model of a machine actor's children
@@ -190,19 +192,19 @@ func unsafeState(w World) bool { !safe(w) }
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Start as s:
 		// A work of p's open entry starts c as a child of that entry.
 		let p = ix(s.P)
 		let c = ix(s.C)
 		if !w.Alive[p] || w.Closing[p] != 0 || w.Used[c] || w.Depth[p] >= MaxDepth {
-			return None
+			return option.None
 		}
 		// ByKind: every node but the root is an editor here, so a second
 		// child replaces the first in the list.
 		let kids = if m == ByKindMutant { []int{c} } else { w.Kids[p].Append(c) }
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Alive:      slices.With(w.Alive, c, true),
 			Used:       slices.With(w.Used, c, true),
 			Owner:      slices.With(w.Owner, c, p),
@@ -215,19 +217,19 @@ func next(m int, w World, a Act) Option[World] {
 		// the parent's entry, while the parent is live and has room.
 		let c = ix(e.C)
 		if c == 0 || !w.Alive[c] {
-			return None
+			return option.None
 		}
 		let o = w.Owner[c]
-		if !w.Alive[o] || len(w.Inbox[o]) >= Cap {
-			return None
+		if !w.Alive[o] || w.Inbox[o].Len() >= Cap {
+			return option.None
 		}
-		Some[World]{Value: World{..w, Inbox: setInbox(w.Inbox, o, w.Inbox[o].Append(Out{From: c, Epoch: w.OwnerEpoch[c]}))}}
+		option.Some[World]{Value: World{..w, Inbox: setInbox(w.Inbox, o, w.Inbox[o].Append(Out{From: c, Epoch: w.OwnerEpoch[c]}))}}
 	case Take as t:
 		// p takes the front of its inbox while no exit runs: an output of
 		// the open entry is stepped, one of an ended entry is dropped.
 		let p = ix(t.P)
-		if !w.Alive[p] || w.Closing[p] != 0 || len(w.Inbox[p]) == 0 {
-			return None
+		if !w.Alive[p] || w.Closing[p] != 0 || w.Inbox[p].Len() == 0 {
+			return option.None
 		}
 		let stale = w.Inbox[p][0].Epoch != w.Epoch[p]
 		let treated = if m == EpochWrapsMutant { w.Inbox[p][0].Epoch%Wrap != w.Epoch[p]%Wrap } else { stale }
@@ -238,38 +240,38 @@ func next(m int, w World, a Act) Option[World] {
 			}
 		}
 		// LateOutput: the parent steps the output without its entry check.
-		Some[World]{Value: World{..w, Inbox: setInbox(w.Inbox, p, rest), Late: w.Late || (stale && (m == LateOutputMutant || !treated))}}
+		option.Some[World]{Value: World{..w, Inbox: setInbox(w.Inbox, p, rest), Late: w.Late || (stale && (m == LateOutputMutant || !treated))}}
 	case Reenter as r:
 		// p's step re-enters: the entry's exit begins.
 		let p = ix(r.P)
 		if !w.Alive[p] || w.Closing[p] != 0 {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Closing: slices.With(w.Closing, p, 1)}}
+		option.Some[World]{Value: World{..w, Closing: slices.With(w.Closing, p, 1)}}
 	case SelfEnd as r:
 		// The root is stopped, or a child ends by itself: its end begins.
 		let p = ix(r.P)
 		if !w.Alive[p] || w.Closing[p] == 2 {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Closing: slices.With(w.Closing, p, 2)}}
+		option.Some[World]{Value: World{..w, Closing: slices.With(w.Closing, p, 2)}}
 	case StopNext as r:
 		// p's exit stops its last started child that is not stopping yet.
 		let p = ix(r.P)
-		if !w.Alive[p] || w.Closing[p] == 0 || len(w.Kids[p]) == 0 {
-			return None
+		if !w.Alive[p] || w.Closing[p] == 0 || w.Kids[p].Len() == 0 {
+			return option.None
 		}
-		let c = w.Kids[p][len(w.Kids[p])-1]
+		let c = w.Kids[p][w.Kids[p].Len()-1]
 		if w.StopReq[c] {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, StopReq: slices.With(w.StopReq, c, true), Closing: slices.With(w.Closing, c, 2)}}
+		option.Some[World]{Value: World{..w, StopReq: slices.With(w.StopReq, c, true), Closing: slices.With(w.Closing, c, 2)}}
 	case EndNode as r:
 		// n ends once its children have ended; it leaves its parent's list
 		// and its inbox closes. ParentFirst: it ends without waiting.
 		let n = ix(r.P)
-		if !w.Alive[n] || w.Closing[n] != 2 || (m != ParentFirstMutant && len(w.Kids[n]) > 0) {
-			return None
+		if !w.Alive[n] || w.Closing[n] != 2 || (m != ParentFirstMutant && w.Kids[n].Len() > 0) {
+			return option.None
 		}
 		let p = w.Owner[n]
 		let mut kids = w.Kids
@@ -277,9 +279,9 @@ func next(m int, w World, a Act) Option[World] {
 		if p >= 0 {
 			let sibs = w.Kids[p]
 			kids = setKids(w.Kids, p, slices.Filter(sibs, func(kept int) bool { kept != n }))
-			bad = bad || (w.StopReq[n] && len(sibs) > 0 && sibs[len(sibs)-1] != n)
+			bad = bad || (w.StopReq[n] && sibs.Len() > 0 && sibs[sibs.Len()-1] != n)
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Alive:    slices.With(w.Alive, n, false),
 			Kids:     kids,
 			OrderBad: bad,
@@ -289,10 +291,10 @@ func next(m int, w World, a Act) Option[World] {
 		// p opens its next entry once the old entry's children have ended.
 		// ParentFirst: it opens without waiting.
 		let p = ix(r.P)
-		if !w.Alive[p] || w.Closing[p] != 1 || (m != ParentFirstMutant && len(w.Kids[p]) > 0) || w.Epoch[p] >= MaxEpoch {
-			return None
+		if !w.Alive[p] || w.Closing[p] != 1 || (m != ParentFirstMutant && w.Kids[p].Len() > 0) || w.Epoch[p] >= MaxEpoch {
+			return option.None
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Epoch:   slices.With(w.Epoch, p, w.Epoch[p]+1),
 			Closing: slices.With(w.Closing, p, 0),
 			Kids:    setKids(w.Kids, p, []int{}),
@@ -301,25 +303,25 @@ func next(m int, w World, a Act) Option[World] {
 }
 
 // stepWith is the step of the model under the mutant m.
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	// Preserve the old terminal counterexample boundary. A mutant stops at
 	// its first unsafe state; the explorer prints that World's exact facts.
 	if !safe(s) {
-		return Ignore
+		return machines.Ignore
 	}
 	match next(m, s, a) {
-	case None:
-		Ignore
-	case Some[World] as n:
-		Enter[World]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[World] as n:
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]      { stepWith(NoMutant, s, a) }
-func stepLateOutput(s World, a Act) Decision[World, string]  { stepWith(LateOutputMutant, s, a) }
-func stepParentFirst(s World, a Act) Decision[World, string] { stepWith(ParentFirstMutant, s, a) }
-func stepByKind(s World, a Act) Decision[World, string]      { stepWith(ByKindMutant, s, a) }
-func stepEpochWraps(s World, a Act) Decision[World, string]  { stepWith(EpochWrapsMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]      { stepWith(NoMutant, s, a) }
+func stepLateOutput(s World, a Act) machines.Decision[World, string]  { stepWith(LateOutputMutant, s, a) }
+func stepParentFirst(s World, a Act) machines.Decision[World, string] { stepWith(ParentFirstMutant, s, a) }
+func stepByKind(s World, a Act) machines.Decision[World, string]      { stepWith(ByKindMutant, s, a) }
+func stepEpochWraps(s World, a Act) machines.Decision[World, string]  { stepWith(EpochWrapsMutant, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[World, Act] {
@@ -430,29 +432,29 @@ func witnessed(k int, w World, a Act, v World) bool {
 	!v.Alive[0] && stops(v) >= 2
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			if witnessed(k, l.W, a, n.Value) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDrops(s St, a Act) Decision[St, string]              { stepWitness(DropsWitness, s, a) }
-func stepReentersAfterStops(s St, a Act) Decision[St, string] { stepWitness(ReentersAfterStopsWitness, s, a) }
-func stepTwoEditors(s St, a Act) Decision[St, string]         { stepWitness(TwoEditorsWitness, s, a) }
-func stepDeepChild(s St, a Act) Decision[St, string]          { stepWitness(DeepChildWitness, s, a) }
-func stepRootEndsAfterStops(s St, a Act) Decision[St, string] { stepWitness(RootEndsAfterStopsWitness, s, a) }
+func stepDrops(s St, a Act) machines.Decision[St, string]              { stepWitness(DropsWitness, s, a) }
+func stepReentersAfterStops(s St, a Act) machines.Decision[St, string] { stepWitness(ReentersAfterStopsWitness, s, a) }
+func stepTwoEditors(s St, a Act) machines.Decision[St, string]         { stepWitness(TwoEditorsWitness, s, a) }
+func stepDeepChild(s St, a Act) machines.Decision[St, string]          { stepWitness(DeepChildWitness, s, a) }
+func stepRootEndsAfterStops(s St, a Act) machines.Decision[St, string] { stepWitness(RootEndsAfterStopsWitness, s, a) }
 
 type Drops machine[St, Act] {
 	initial: first(),

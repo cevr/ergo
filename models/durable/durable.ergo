@@ -61,6 +61,9 @@
 // are not vacuous: a recovery from a snapshot, a dropped work signal, a
 // crash after a save and before its commit, an answered Ask.
 
+import machines
+import option
+
 // Sig is an outside signal: Ignore, Stay (+1), Enter (+2) or Reject. The
 // work's signal (4 in the Quint model) Stays (+3).
 type Sig = SigIgnore{} | SigStay{} | SigEnter{} | SigReject{}
@@ -196,7 +199,7 @@ func first() St {
 func journal(m int, w World, e int, after int) World {
 	let t = w.Rest.Append(e)
 	let w2 = World{..w, Fold: nextOf(w.Fold, e)}
-	if len(t) >= Every {
+	if t.Len() >= Every {
 		// StaleSnapshot: the first snapshot's state stays.
 		let snap = if m == StaleSnapshotMutant && w.HasSnap { w.Snap } else { after }
 		return World{..w2, Snap: snap, HasSnap: true, Rest: []int{}}
@@ -218,34 +221,34 @@ func broken(w World, only int) string {
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) Option[World] {
+func next(m int, w World, a Act) option.Option[World] {
 	match a {
 	case Send as s:
 		// An outside Send or Ask is admitted.
-		if !w.Up || len(w.Inbox) >= MaxInbox || w.Sent >= MaxIds {
-			return None
+		if !w.Up || w.Inbox.Len() >= MaxInbox || w.Sent >= MaxIds {
+			return option.None
 		}
 		let e = sigOf(s.E)
 		let env = if commits(e) { Env{Sig: e, Internal: false, Ask: s.Ask, Stale: false} } else { noEnv() }
-		Some[World]{Value: World{..w, Inbox: w.Inbox.Append(env), Sent: w.Sent + 1}}
+		option.Some[World]{Value: World{..w, Inbox: w.Inbox.Append(env), Sent: w.Sent + 1}}
 	case WorkSend:
 		// The current entry's work sends signal 4, tagged with the entry.
 		// SaveAtSend journals it here.
-		if !w.Up || len(w.Inbox) >= MaxInbox || w.Sent >= MaxIds {
-			return None
+		if !w.Up || w.Inbox.Len() >= MaxInbox || w.Sent >= MaxIds {
+			return option.None
 		}
 		let env = Env{Sig: 4, Internal: true, Ask: false, Stale: false}
 		let w2 = World{..w, Inbox: w.Inbox.Append(env), Sent: w.Sent + 1}
 		if m == SaveAtSendMutant {
-			return Some[World]{Value: journal(m, w2, 4, w.Live)}
+			return option.Some[World]{Value: journal(m, w2, 4, w.Live)}
 		}
-		Some[World]{Value: w2}
+		option.Some[World]{Value: w2}
 	case Take:
 		// The runner takes the oldest envelope and steps it. A work's
 		// signal of an ended entry is dropped; Ignore and Reject commit
 		// nothing and are answered at once.
-		if !w.Up || w.Phase != Idle || len(w.Inbox) == 0 {
-			return None
+		if !w.Up || w.Phase != Idle || w.Inbox.Len() == 0 {
+			return option.None
 		}
 		let env = w.Inbox[0]
 		let mut rest = []Env{}
@@ -255,37 +258,37 @@ func next(m int, w World, a Act) Option[World] {
 			}
 		}
 		if env.Stale || !commits(env.Sig) {
-			return Some[World]{Value: World{..w, Inbox: rest}}
+			return option.Some[World]{Value: World{..w, Inbox: rest}}
 		}
 		// SaveAtSend saved a work's signal at its send.
 		let saved = m == SaveAtSendMutant && env.Internal
-		Some[World]{Value: World{..w, Inbox: rest, Phase: Decided, Cur: env, CurSaved: saved}}
+		option.Some[World]{Value: World{..w, Inbox: rest, Phase: Decided, Cur: env, CurSaved: saved}}
 	case Save:
 		// The design saves after the decision; SaveAfterAnswer after the
 		// answer. SaveAtSend saved a work's signal at send already.
 		if !w.Up {
-			return None
+			return option.None
 		}
 		if m == SaveAfterAnswerMutant {
 			if w.Phase != Answered {
-				return None
+				return option.None
 			}
-			return Some[World]{Value: World{..journal(m, w, w.Cur.Sig, w.Live), Phase: Idle, Cur: noEnv(), CurSaved: false}}
+			return option.Some[World]{Value: World{..journal(m, w, w.Cur.Sig, w.Live), Phase: Idle, Cur: noEnv(), CurSaved: false}}
 		}
 		if w.Phase != Decided {
-			return None
+			return option.None
 		}
 		if m == SaveAtSendMutant && w.Cur.Internal {
-			return Some[World]{Value: World{..w, Phase: Saved}}
+			return option.Some[World]{Value: World{..w, Phase: Saved}}
 		}
-		Some[World]{Value: World{..journal(m, w, w.Cur.Sig, nextOf(w.Live, w.Cur.Sig)), Phase: Saved, CurSaved: true}}
+		option.Some[World]{Value: World{..journal(m, w, w.Cur.Sig, nextOf(w.Live, w.Cur.Sig)), Phase: Saved, CurSaved: true}}
 	case Commit:
 		// The state becomes the actor's; an Enter opens a new entry.
 		let want = if m == SaveAfterAnswerMutant { Decided } else { Saved }
 		if !w.Up || w.Phase != want {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w,
+		option.Some[World]{Value: World{..w,
 			Live:  nextOf(w.Live, w.Cur.Sig),
 			Inbox: if w.Cur.Sig == 2 { ended(w.Inbox) } else { w.Inbox },
 			Phase: Committed,
@@ -293,57 +296,57 @@ func next(m int, w World, a Act) Option[World] {
 	case Answer:
 		// The asker gets the decision.
 		if !w.Up || w.Phase != Committed {
-			return None
+			return option.None
 		}
 		let unsaved = w.Unsaved || (w.Cur.Ask && !w.CurSaved)
 		if m == SaveAfterAnswerMutant {
-			return Some[World]{Value: World{..w, Unsaved: unsaved, Phase: Answered}}
+			return option.Some[World]{Value: World{..w, Unsaved: unsaved, Phase: Answered}}
 		}
-		Some[World]{Value: World{..w, Unsaved: unsaved, Phase: Idle, Cur: noEnv(), CurSaved: false}}
+		option.Some[World]{Value: World{..w, Unsaved: unsaved, Phase: Idle, Cur: noEnv(), CurSaved: false}}
 	case Crash:
 		// The process dies: the inbox, the step in progress and the live
 		// state are lost; the journal stays.
 		if !w.Up {
-			return None
+			return option.None
 		}
-		Some[World]{Value: World{..w, Up: false, Live: Init, Phase: Idle, Cur: noEnv(), CurSaved: false, Inbox: []Env{}}}
+		option.Some[World]{Value: World{..w, Up: false, Live: Init, Phase: Idle, Cur: noEnv(), CurSaved: false, Inbox: []Env{}}}
 	case Recover:
 		// A new incarnation starts from the snapshot and replays the
 		// signals after it; its first entry is a new epoch (the inbox is
 		// empty, so no envelope turns stale).
 		if w.Up {
-			return None
+			return option.None
 		}
 		let from = if w.HasSnap { w.Snap } else { Init }
-		Some[World]{Value: World{..w, Up: true, Live: replay(from, w.Rest)}}
+		option.Some[World]{Value: World{..w, Up: true, Live: replay(from, w.Rest)}}
 	}
 }
 
 // stepWith is the step of the model under the mutant m, which checks the
 // invariants only selects.
-func stepWith(m int, only int, s St, a Act) Decision[St, string] {
+func stepWith(m int, only int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			let why = broken(n.Value, only)
 			if why != "" {
-				Enter[St]{Next: Broken{Why: why}}
+				machines.Enter[St]{Next: Broken{Why: why}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepDesign(s St, a Act) Decision[St, string]          { stepWith(NoMutant, All, s, a) }
-func stepSaveAfterAnswer(s St, a Act) Decision[St, string] { stepWith(SaveAfterAnswerMutant, AnsweredIsJournaled, s, a) }
-func stepSaveAtSend(s St, a Act) Decision[St, string]      { stepWith(SaveAtSendMutant, LiveIsTheFold, s, a) }
-func stepStaleSnapshot(s St, a Act) Decision[St, string]   { stepWith(StaleSnapshotMutant, LiveIsTheFold, s, a) }
+func stepDesign(s St, a Act) machines.Decision[St, string]          { stepWith(NoMutant, All, s, a) }
+func stepSaveAfterAnswer(s St, a Act) machines.Decision[St, string] { stepWith(SaveAfterAnswerMutant, AnsweredIsJournaled, s, a) }
+func stepSaveAtSend(s St, a Act) machines.Decision[St, string]      { stepWith(SaveAtSendMutant, LiveIsTheFold, s, a) }
+func stepStaleSnapshot(s St, a Act) machines.Decision[St, string]   { stepWith(StaleSnapshotMutant, LiveIsTheFold, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -399,28 +402,28 @@ func witnessed(k int, w World, a Act) bool {
 	}
 }
 
-func stepWitness(k int, s St, a Act) Decision[St, string] {
+func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
-		case None:
-			Ignore
-		case Some[World] as n:
+		case option.None:
+			machines.Ignore
+		case option.Some[World] as n:
 			if witnessed(k, l.W, a) {
-				Enter[St]{Next: Seen{What: "witness"}}
+				machines.Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				Enter[St]{Next: Live{W: n.Value}}
+				machines.Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		Ignore
+		machines.Ignore
 	}
 }
 
-func stepSnapRecovery(s St, a Act) Decision[St, string]   { stepWitness(SnapRecoveryWitness, s, a) }
-func stepDrop(s St, a Act) Decision[St, string]           { stepWitness(DropWitness, s, a) }
-func stepCrashAfterSave(s St, a Act) Decision[St, string] { stepWitness(CrashAfterSaveWitness, s, a) }
-func stepAnswer(s St, a Act) Decision[St, string]         { stepWitness(AnswerWitness, s, a) }
+func stepSnapRecovery(s St, a Act) machines.Decision[St, string]   { stepWitness(SnapRecoveryWitness, s, a) }
+func stepDrop(s St, a Act) machines.Decision[St, string]           { stepWitness(DropWitness, s, a) }
+func stepCrashAfterSave(s St, a Act) machines.Decision[St, string] { stepWitness(CrashAfterSaveWitness, s, a) }
+func stepAnswer(s St, a Act) machines.Decision[St, string]         { stepWitness(AnswerWitness, s, a) }
 
 type SnapRecovery machine[St, Act] {
 	initial: first(),

@@ -76,7 +76,7 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/mailbox/admission.ergo",
       "decl": "admSend",
-      "from": "\t\tif barging || len(w.Queue) == 0 {\n",
+      "from": "\t\tif barging || w.Queue.Len() == 0 {\n",
       "to": "\t\tif true {\n",
       "rule": "A sender takes a free slot by itself only while nobody waits; one that swaps the count past a queued sender is served before it.",
       "killers": ["models/mailbox:law:Admission.FirstComeFirstServed"]
@@ -86,7 +86,7 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/mailbox/admission.ergo",
       "decl": "admSend",
-      "from": "\t\tif len(w.Queue) == 0 && w.Count < AdmCap {\n",
+      "from": "\t\tif w.Queue.Len() == 0 && w.Count < AdmCap {\n",
       "to": "\t\tif w.Count < AdmCap {\n",
       "rule": "Under the lock a sender takes a free slot only when the queue is empty; else it joins the queue's tail.",
       "killers": ["models/mailbox:law:Admission.FirstComeFirstServed"]
@@ -96,7 +96,7 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/mailbox/admission.ergo",
       "decl": "admRun",
-      "from": "\t\tif len(w.Queue) > 0 && w.Count < AdmCap {\n",
+      "from": "\t\tif w.Queue.Len() > 0 && w.Count < AdmCap {\n",
       "to": "\t\tif false {\n",
       "rule": "A runner that lowered the count looks again for a sender that queued in between and hands it the slot; without the look that sender is never woken.",
       "killers": ["models/mailbox:law:Admission.AllAdmitted"]

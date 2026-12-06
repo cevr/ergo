@@ -53,6 +53,9 @@
 // Scope: the four runners above, each run once; "proved" means proved in
 // this scope.
 
+import machines
+import option
+
 type Runner = R0{} | R1{} | R2{} | R3{}
 
 type Act = Want{R Runner} | Take{R Runner} | Start{R Runner} | End{R Runner} | Done{R Runner} | Crash{R Runner}
@@ -231,13 +234,13 @@ func waiters(w World) int {
 }
 
 // next is the world after a, or None when a is not enabled.
-func next(m int, w0 World, a Act) Option[World] {
+func next(m int, w0 World, a Act) option.Option[World] {
 	let mut w = w0
 	match a {
 	case Want as x:
 		let r = runner(x.R)
 		if w.Pc[r] != Idle {
-			return None
+			return option.None
 		}
 		let ws = workspace(r)
 		w.Gen[ws] = w.Gen[ws] + 1
@@ -260,12 +263,12 @@ func next(m int, w0 World, a Act) Option[World] {
 		} else if m == PollMutant && w.Pc[r] == Waiting && free(w) != -1 {
 			w = hold(w, free(w), r)
 		} else {
-			return None
+			return option.None
 		}
 	case Start as x:
 		let r = runner(x.R)
 		if w.Pc[r] != Holding || w.Child[r] || w.Tasks[r] == MaxTasks {
-			return None
+			return option.None
 		}
 		let superseded = w.MyGen[r] != w.Gen[workspace(r)]
 		if superseded && m != NoGenerationMutant {
@@ -282,7 +285,7 @@ func next(m int, w0 World, a Act) Option[World] {
 	case End as x:
 		let r = runner(x.R)
 		if !w.Child[r] {
-			return None
+			return option.None
 		}
 		w.Child[r] = false
 		if w.Pc[r] == Crashed {
@@ -292,14 +295,14 @@ func next(m int, w0 World, a Act) Option[World] {
 	case Done as x:
 		let r = runner(x.R)
 		if w.Pc[r] != Holding || w.Child[r] {
-			return None
+			return option.None
 		}
 		w.Pc[r] = Finished
 		w = release(m, w, r)
 	case Crash as x:
 		let r = runner(x.R)
 		if w.Pc[r] != Waiting && w.Pc[r] != Holding && w.Pc[r] != Saw {
-			return None
+			return option.None
 		}
 		w.Pc[r] = Crashed
 		w.Ticket[r] = -1
@@ -312,24 +315,24 @@ func next(m int, w0 World, a Act) Option[World] {
 	if holders(w) == K && waiters(w) > 0 {
 		w.Contended = true
 	}
-	return Some[World]{Value: w}
+	return option.Some[World]{Value: w}
 }
 
-func stepWith(m int, s World, a Act) Decision[World, string] {
+func stepWith(m int, s World, a Act) machines.Decision[World, string] {
 	match next(m, s, a) {
-	case None:
-		Ignore
-	case Some[World] as n:
-		Enter[World]{Next: n.Value}
+	case option.None:
+		machines.Ignore
+	case option.Some[World] as n:
+		machines.Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) Decision[World, string]        { stepWith(NoMutant, s, a) }
-func stepCheckThenTake(s World, a Act) Decision[World, string] { stepWith(CheckThenTakeMutant, s, a) }
-func stepLeakedChild(s World, a Act) Decision[World, string]   { stepWith(LeakedChildMutant, s, a) }
-func stepPoll(s World, a Act) Decision[World, string]          { stepWith(PollMutant, s, a) }
-func stepNewest(s World, a Act) Decision[World, string]        { stepWith(NewestMutant, s, a) }
-func stepNoGeneration(s World, a Act) Decision[World, string]  { stepWith(NoGenerationMutant, s, a) }
+func stepDesign(s World, a Act) machines.Decision[World, string]        { stepWith(NoMutant, s, a) }
+func stepCheckThenTake(s World, a Act) machines.Decision[World, string] { stepWith(CheckThenTakeMutant, s, a) }
+func stepLeakedChild(s World, a Act) machines.Decision[World, string]   { stepWith(LeakedChildMutant, s, a) }
+func stepPoll(s World, a Act) machines.Decision[World, string]          { stepWith(PollMutant, s, a) }
+func stepNewest(s World, a Act) machines.Decision[World, string]        { stepWith(NewestMutant, s, a) }
+func stepNoGeneration(s World, a Act) machines.Decision[World, string]  { stepWith(NoGenerationMutant, s, a) }
 
 // The invariants.
 
