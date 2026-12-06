@@ -1225,7 +1225,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			return
 		}
 		// A wired[P] of the callee's needs row is the capabilities of its
-		// argument's wire form (expr.Typer WiredNeeds; rows.md, Codecs 9).
+		// argument's wire form (expr.Typer WiredNeeds; types.md, Codecs 9).
 		let uses = if dense.In(env.wiredNeeds, n) && dense.Of(env.wiredNeeds, n) >= 0 { env.wiredNeedsRows[dense.Of(env.wiredNeeds, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-1]) }
 		if checkSimple(w, s, uses) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
 			for u in uses {
@@ -1404,7 +1404,7 @@ func escape(w mut walker, x dense.ID[syntax.Node], errs []dense.ID[store.TKey]) 
 
 // WiredNeedsAreCharged: a call of a generic function whose needs row
 // writes wired[T] charges the capabilities of its argument's wire form
-// (expr.Typer WiredNeeds; rows.md, Codecs 9): those n's Wire needs, or none.
+// (expr.Typer WiredNeeds; types.md, Codecs 9): those n's Wire needs, or none.
 law WiredNeedsAreCharged(n int) {
 	let needy = (n%2+2)%2 == 0
 	let src = "type A { Use() }\ntype Bad { Text string }\ntype Lv { name string }\n\nfunc ParseLv(s string) Lv fails Bad { Lv{name: s} }\n\nfunc Wire(l Lv) string\(if needy { " needs A" } else { "" }) { l.name }\n\nfunc rt[T wire](v T) T needs wired[T] { v }\n\nfunc G() Lv {\n\trt(Lv{name: \"x\"})\n}\n"
