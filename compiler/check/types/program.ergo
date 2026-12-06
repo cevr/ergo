@@ -49,22 +49,57 @@ func reexports(files []syntax.Parsed) []Reexport {
 				continue
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
-			if td.Doc < 0 {
-				continue
-			}
-			for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, td.Doc):syntax.GroupEnd(p, td.Doc)], "\n") {
-				let t = strings.TrimSpace(l)
-				if strings.HasPrefix(t, "// ergo:alias ") {
-					let target = strings.TrimSpace(t["// ergo:alias ".Len():t.Len()])
-					if target != "" {
-						out = out.Append(Reexport{Name: nameText(p, td.Name), Target: target, Kinds: []int{}})
-					}
-					break
+			// Read by position, so that the `//` and the `///` form answer
+			// alike (DirectiveAbove).
+			match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:alias") {
+			case option.Some{target}:
+				if target != "" {
+					out = out.Append(Reexport{Name: nameText(p, td.Name), Target: target, Kinds: []int{}})
 				}
+			case option.None:
 			}
 		}
 	}
 	out
+}
+
+// DirectivesReadAlikeInBothForms: a type or a function T under seed n's
+// directive lines (`// ergo:alias Al`, `// ergo:was Old` and a lint line,
+// each by n, in either order), in the `//` form and the `///` form
+// (directiveForms): reexports and Replacement read each the same in both,
+// and as written.
+law DirectivesReadAlikeInBothForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let all = []string{"// ergo:alias Al", "// ergo:was Old", "// ergo-lint-disable-next-line no-comments"}
+	let mut dirs = []string{}
+	for i in 0..3 {
+		let j = if m/16%2 == 1 { 2 - i } else { i }
+		if m/pow2(j)%2 == 1 {
+			dirs = dirs.Append(all[j])
+		}
+	}
+	let isType = m/8%2 == 1
+	let decl = if isType { "type T {}\n" } else { "func T() int { 1 }\n" }
+	let alias = isType && m%2 == 1
+	let mut ok = true
+	for p in directiveForms(m, dirs, decl) {
+		let re = reexports([]syntax.Parsed{p})
+		ok = ok && !p.Failed && re.Len() == (if alias { 1 } else { 0 }) && (!alias || re[0].Name == "T" && re[0].Target == "Al")
+		ok = ok && Replacement([]syntax.Parsed{p}, "Old") == (if m/2%2 == 1 { "T" } else { "" })
+	}
+	ok
+}
+
+func pow2(j int) int { if j == 0 { 1 } else { 2 * pow2(j-1) } }
+
+// directiveForms is declaration decl under the directive lines dirs in
+// the two forms of seed m: the `//` form (prose, a bare `//` line by m
+// and the directives, one group) and the `///` form (a doc string, then
+// the directive lines), after an earlier declaration by m.
+func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
 }
 
 // EmptyIface is the interface of an import the program does not hold.

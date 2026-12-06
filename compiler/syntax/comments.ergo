@@ -1,4 +1,5 @@
 import dense
+import strings
 
 // Cmt is the row tag of comments.
 type Cmt {}
@@ -36,3 +37,19 @@ func CommentStart(c Comments, id dense.ID[Cmt]) int { int(dense.Of(c.start, id))
 
 // CommentEnd is the offset of the byte after comment id.
 func CommentEnd(c Comments, id dense.ID[Cmt]) int { int(dense.Of(c.end, id)) }
+
+// IsDocText reports a comment's text a doc line: it starts with `///` and
+// not with `////`, which stays an ordinary comment. A run of own-line doc
+// lines is a doc group, and a doc line never shares a group with another
+// comment.
+func IsDocText(text string) bool { strings.HasPrefix(text, "///") && !strings.HasPrefix(text, "////") }
+
+// IsDirectiveText reports a comment's text a directive line, which stays a
+// `//` comment and may stand between a doc group and its declaration: a
+// compiler directive (`// ergo:alias`, `// ergo:builtin`, `// ergo:was`,
+// `// ergo:aswritten` and every other `// ergo:` word), a lint directive
+// (`// ergo-lint-disable-next-line`) or a generated-file mark (`// Code
+// generated`).
+func IsDirectiveText(text string) bool {
+	strings.HasPrefix(text, "// ergo:") || strings.HasPrefix(text, "// ergo-lint-disable-next-line") || strings.HasPrefix(text, "// Code generated ")
+}
