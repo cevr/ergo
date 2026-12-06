@@ -17,7 +17,6 @@ conformance/README.md	-	what the conformance inputs are and who reads them
 conformance/size/README.md	-	the size corpus
 docs/conformance.md	-	delete: TOOLING (merged into its home)
 docs/decisions.md	-	delete: PRINCIPLES (each live decision to its home)
-docs/design.md	-	the high-level design: the pipeline and its seams as built
 docs/domain.md	-	how to model a domain in Ergo; every quote is held to examples/
 docs/receipts/check-speed.md	-	delete: DEL-DEAD
 docs/receipts/checker-maps.md	-	delete: DEL-DEAD
