@@ -67,23 +67,25 @@ func escapedMessage(prog Program, declSite Site, errVal Val) string {
 	"a failure escaped the test at " + NativeSiteText(declSite) + ": " + FailureText(prog.Types, prog.Arena, errVal)
 }
 
-func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, vals []Val, isLaw bool, mapDesc bool) (VM, bool, bool, bool, string, string, Site) {
+// runSingleLawCase runs one case of fnIdx on vals: its VM, whether it
+// passed, escaped or returned false, its reason, message and site, and
+// whether the package's initialization failed before the body ran.
+func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, vals []Val, isLaw bool, mapDesc bool) (VM, bool, bool, bool, string, string, Site, bool) {
 	let mut vm = NewVM(*prog, budget)
 	vm.MapDesc = mapDesc
 	let declSite = declStartOf(*prog, fnIdx, fm)
 	if !initAllGlobals(prog, &vm, fm.Pkg) {
 		let faultSite = resolveFaultSite(*prog, vm, fm)
 		if vm.Ctl == CtlDefect {
-			return (vm, false, false, false, vm.Reason, DefectMessage, faultSite)
+			return (vm, false, false, false, vm.Reason, DefectMessage, faultSite, true)
 		}
 		if vm.Ctl == CtlFail || vm.Ctl == CtlEscape {
 			let reason = escapedMessage(*prog, declSite, vm.ErrVal)
-			return (vm, false, true, false, reason, reason, declSite)
+			return (vm, false, true, false, reason, reason, declSite, true)
 		}
-		return (vm, false, false, false, vm.Reason, vm.Reason, faultSite)
+		return (vm, false, false, false, vm.Reason, vm.Reason, faultSite, true)
 	}
 	let ret = ExecuteFunction(prog, &vm, fnIdx, vals)
-	let faultSite = resolveFaultSite(*prog, vm, fm)
 	if vm.Ctl == CtlNone || vm.Ctl == CtlReturn {
 		if isLaw && ret.Data == uint64(0) {
 			let resultSite = match prog.ResultSite.Get(fnIdx) {
@@ -93,10 +95,11 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 				declSite
 			}
 			let msg = FormatLawFalseMessage(resultSite, declSite)
-			return (vm, false, false, true, "the law is false", msg, resultSite)
+			return (vm, false, false, true, "the law is false", msg, resultSite, false)
 		}
-		return (vm, true, false, false, "", "", declSite)
+		return (vm, true, false, false, "", "", declSite, false)
 	}
+	let faultSite = resolveFaultSite(*prog, vm, fm)
 	if vm.Ctl == CtlRefuted {
 		let reason = if vm.Reason != "" { vm.Reason } else { "assertion failed" }
 		let msg = if strings.Contains(reason, " at ") {
@@ -104,16 +107,16 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 		} else {
 			reason + " at " + NativeSiteText(faultSite)
 		}
-		return (vm, false, false, false, reason, msg, faultSite)
+		return (vm, false, false, false, reason, msg, faultSite, false)
 	}
 	if vm.Ctl == CtlFail || vm.Ctl == CtlEscape {
 		let reason = escapedMessage(*prog, declSite, vm.ErrVal)
-		return (vm, false, true, false, reason, reason, declSite)
+		return (vm, false, true, false, reason, reason, declSite, false)
 	}
 	if vm.Ctl == CtlDefect {
-		return (vm, false, false, false, vm.Reason, DefectMessage, faultSite)
+		return (vm, false, false, false, vm.Reason, "defect: " + vm.Reason + " at " + NativeSiteText(faultSite), faultSite, false)
 	}
-	(vm, false, false, false, vm.Reason, vm.Reason, faultSite)
+	(vm, false, false, false, vm.Reason, vm.Reason, faultSite, false)
 }
 
 func caseStatusFromVM(ctl uint8) uint8 {
@@ -240,6 +243,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		VerdictLine:     "",
 		Escaped:         false,
 		BodyFalse:       false,
+		InitFault:       false,
 	}
 	if skipWhy != "" {
 		out.Status = StatusSkipped
@@ -308,7 +312,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			}
 			vals = drawnVals
 		}
-		let (vm, passed, escaped, bodyFalse, reason, msg, faultSite) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, false)
+		let (vm, passed, escaped, bodyFalse, reason, msg, faultSite, initFault) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, false)
 		totalSteps = totalSteps + vm.StepsUsed
 		for sNode in vm.SometimesNodes {
 			RecordSometimesHit(&smState, sNode)
@@ -345,6 +349,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			out.Message = msg
 			out.Site = faultSite
 			out.Escaped = escaped
+			out.InitFault = initFault
 			out.BodyFalse = bodyFalse
 			let drawnArgs = formatLawArguments(*prog, paramNames, paramTypes, vals)
 			let mut bestArgs = drawnArgs
@@ -364,7 +369,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 						ReportShrinkOutcome(&sit, ShrinkStop)
 						break
 					}
-					let (cvm, cpass, cesc, cbf, _, _, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, cvals, isLaw, false)
+					let (cvm, cpass, cesc, cbf, _, _, _, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, cvals, isLaw, false)
 					totalSteps = totalSteps + cvm.StepsUsed
 					if cvm.Ctl == CtlSkip || cvm.Ctl == CtlIncomplete {
 						ReportShrinkOutcome(&sit, ShrinkStop)
@@ -382,7 +387,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 					let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
 					StreamEndReplay(&r)
 					if okS {
-						let (svm, spass, sesc, sbf, sreason, smsg, ssite) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
+						let (svm, spass, sesc, sbf, sreason, smsg, ssite, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
 						totalSteps = totalSteps + svm.StepsUsed
 						let sst = if isLaw && sbf { StatusRefuted } else { caseStatusFromVM(svm.Ctl) }
 						if !spass && sst == StatusRefuted && sesc == escaped && sbf == bodyFalse {
@@ -406,7 +411,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			return out
 		}
 		if vm.MapIterated && isLaw {
-			let (dvm, dpass, _, _, dreason, _, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, true)
+			let (dvm, dpass, _, _, dreason, _, _, _) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, true)
 			totalSteps = totalSteps + dvm.StepsUsed
 			if !dpass && dreason != reason {
 				out.Status = StatusSkipped

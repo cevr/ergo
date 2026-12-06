@@ -2,6 +2,16 @@
   "about": "compiler/testexec: data-oriented test/law discovery, regex selection, LPT sharding, deterministic harness/lib emission, build/run planning, and verdict aggregation (SELFHOST-TEST-RUNNER).",
   "mutants": [
     {
+      "name": "selfhost-testexec-defect-refused",
+      "origin": "wf10 V-SELFHOST-TESTEXEC-DEFECT-ISOLATE",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": " && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv)) {",
+      "to": " {",
+      "rule": "EvaluatePackage reports a test's or law's body defect as a decided FAIL verdict with its site, never as an undecided obligation.",
+      "killers": ["compiler/testexec:BodyDefectIsolatesAndReportsSite"]
+    },
+    {
       "name": "selfhost-test-runner-discover-drops-member-laws",
       "origin": "wf10 SELFHOST-TEST-RUNNER",
       "file": "compiler/testexec/discover.ergo",

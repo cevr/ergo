@@ -2,6 +2,17 @@
   "about": "Mutants for compiler/eval (Tier-0 pure-Ergo SoA bytecode evaluator), killed by compiler/eval unit tests and laws.",
   "mutants": [
     {
+      "name": "selfhost-eval-defect-stops-run",
+      "origin": "wf10 V-SELFHOST-TESTEXEC-DEFECT-ISOLATE",
+      "file": "compiler/eval/runner.ergo",
+      "decl": "EvalPackageLaws",
+      "from": "\t\tif DefectStopsRun(lv) {\n",
+      "to": "\t\tif DefectStopsRun(lv) || lv.Status == StatusDefect {\n",
+      "rule": "A defect inside a test or law body fails only that obligation with its fault site and reason, so later obligations run; a package-init defect stops the run.",
+      "killers": ["compiler/eval:BodyDefectIsolatesAndReportsSite"],
+      "anchor": {"tests": ["compiler/eval:BodyDefectIsolatesAndReportsSite"]}
+    },
+    {
       "name": "conv-eval-bits-range-draw-wraps",
       "origin": "wf10 CONV-EVAL-BITS",
       "file": "compiler/eval/cases.ergo",
