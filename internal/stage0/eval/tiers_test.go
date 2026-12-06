@@ -27,10 +27,12 @@ import (
 // number, the shrunk and drawn arguments, the report after "): " and a
 // law's replay line. When the evaluator decides the whole package
 // (eval.Summary), its standard output is the native run's, byte for byte,
-// with the same exit status and error line; a program with a defect, which
-// stops the native run, is not one it decides. The seeds must reach a pass, a proved pass, a
-// shrunk refutation, a refuted law and a shown comparison. A failing seed
-// prints the source, both outputs and the replay command.
+// with the same exit status and error line; the native test binary still
+// stops at a body defect until GO-TESTEXEC-DEFECT-ISOLATE lands, so the
+// defect program's whole-run comparison is the join's. The seeds must
+// reach a pass, a proved pass, a shrunk refutation, a refuted law and a
+// shown comparison. A failing seed prints the source, both outputs and the
+// replay command.
 //
 // It builds Go because the other tier is the built test binary: only its
 // run prints the native line, and the evaluator may not import lower to
@@ -40,7 +42,7 @@ import (
 // Mutants only it kills (testdata/mutants.json): oracle-ft1-law-replay-
 // seedless, oracle-ft1-message-site-unnamed, oracle-ft1-shown-operands-
 // dropped, oracle-ft1-string-diff-dropped, oracle-ft1-summary-failed-
-// uncounted, oracle-ft1-defect-decided.
+// uncounted.
 func TestTiersAgree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds the native test binaries")

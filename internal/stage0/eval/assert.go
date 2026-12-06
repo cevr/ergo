@@ -229,9 +229,14 @@ func (in *interp) assertMessage(fr *frame, site Site, a *shownAssert) string {
 	return what + " at " + nativeSite(site) + ": " + text
 }
 
-// defectMessage is a defect's report on the native runner's FAIL line; the
-// runtime's report of its reasons follows on standard error.
-const defectMessage = "a defect, which stops the run"
+// defectMessage is a defect's report on the native runner's FAIL line: its
+// reason and the faulting expression's site, the same text the native
+// runner writes. A defect raised while the package initialized has no
+// report this run decides: the native runner stops before any obligation
+// and the runtime reports it (VerdictLine).
+func defectMessage(reason string, site Site) string {
+	return "defect: " + reason + " at " + nativeSite(site)
+}
 
 // lawFalse is res refuted by its law's value at pos, with the native
 // runner's report: the failing expression's site, then the law's

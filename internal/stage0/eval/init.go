@@ -32,6 +32,18 @@ type initFailure struct {
 	site   Site
 }
 
+// initStopsRun is the one decision of whether res ends the run: only a
+// defect or an exhausted budget in the package's initialization does, and
+// then every later obligation is not run. A defect in a test's or law's
+// body fails only that obligation and the run goes on: the package's
+// world (globals, a machine's initial values and entries) is built before
+// any obligation and is immutable (S108: Ergo has no mutable package
+// state), while each obligation starts in a fresh task state (rootTask)
+// with its own budget (begin), so no defect can reach a later one.
+func initStopsRun(initFail *initFailure, res Result) bool {
+	return initFail != nil && (res.Status == Defect || res.Status == Incomplete)
+}
+
 // initialize runs the initializers of pkg and of every package it
 // imports, and binds their lets in in.globals.
 func (in *interp) initialize(pkg *check.Package) *initFailure {

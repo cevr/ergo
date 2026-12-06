@@ -250,7 +250,7 @@ const (
 	// frame handles it.
 	ctlEscape
 	ctlAssert      // a false assert
-	ctlDefect      // a defect: stops the run, no catch handles it
+	ctlDefect      // a defect: ends its obligation, no catch handles it
 	ctlExhausted   // the budget ran out
 	ctlUnsupported // a form check-time evaluation does not run
 	// ctlInterrupt is a stopped task's exit from an interruption point:
