@@ -589,6 +589,16 @@
       "to": "let SilentFixes = []string{\"one-field-key\"}",
       "rule": "ergo check moves a group of exact copies itself instead of reporting it (the owner: a fixable finding is fixed, not reported).",
       "killers": ["compiler/cmd/ergo:law:FixHoistKeepsMeaning"]
+    },
+    {
+      "name": "cmd-ergo-mutants-checkinputs",
+      "origin": "wf10 V-MUTANTS-EMPTYCHECKINPUTS-FIX",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "mutants.DeriveFiles(srcFiles, inputsOf[pidx])",
+      "to": "mutants.DeriveFiles(srcFiles, mutants.EmptyCheckInputs())",
+      "rule": "Deriving mutants checks a package with its imports' real inputs (their frozen stores, interfaces and loaded packages), so an imported failure return is typed and the mutant that drops it is derived, which the empty standalone tables cannot see.",
+      "killers": ["compiler/cmd/ergo:DerivedMutantsLoadImportedPackageInputs"]
     }
   ]
 }
