@@ -91,14 +91,6 @@ type LoadOptions {
 	CompilerVersion string,
 }
 
-func isDirPath(path string) bool needs fs.Files {
-	let info = fs.Files.Stat(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
-	}
-	info.Dir
-}
-
 func isFilePath(path string) bool needs fs.Files {
 	let info = fs.Files.Stat(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -707,7 +699,7 @@ func resolveRootTarget(st mut loaderState, target string) uint32 needs fs.Files 
 	} else {
 		filepath.Join([]string{workDir, trimmed})
 	}
-	if isDirPath(candDir) {
+	if fs.IsDir(candDir) {
 		let modDir = FindModuleRoot(candDir)
 		let modID = ensureModule(st, modDir)
 		let modName = if modID != NoID { st.modules.Name[int(modID)] } else { "" }
@@ -863,7 +855,7 @@ func discoverSingleModule(tbl mut DiscoveredPkgTable, modDir string, modName str
 			if isFilePath(filepath.Join([]string{subDir, "ergo.mod"})) {
 				continue
 			}
-			if isDirPath(subDir) {
+			if fs.IsDir(subDir) {
 				subDirs = subDirs.Append(discPendingDir{dir: subDir, rel: subRel})
 			}
 		}
