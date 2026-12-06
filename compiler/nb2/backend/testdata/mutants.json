@@ -66,8 +66,8 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/score.ergo",
       "decl": "score",
-      "from": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)\n\t\t\tlowered = lowered + 1\n\t\t}\n",
-      "to": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)\n\t\t\tlowered = lowered + 2\n\t\t}\n",
+      "from": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)\n\t\t\tlowered = lowered + 1\n\t\t}\n",
+      "to": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)\n\t\t\tlowered = lowered + 2\n\t\t}\n",
       "rule": "SelfScore never reports more lowered functions than total functions (L <= N).",
       "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
     },
@@ -76,8 +76,8 @@
       "origin": "wf10 NB2-LINK",
       "file": "compiler/nb2/backend/score.ergo",
       "decl": "score",
-      "from": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)\n\t\t\temitted = emitted + 1\n\t\t}\n",
-      "to": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)\n\t\t\temitted = emitted + 2\n\t\t}\n",
+      "from": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)\n\t\t\temitted = emitted + 1\n\t\t}\n",
+      "to": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)\n\t\t\temitted = emitted + 2\n\t\t}\n",
       "rule": "SelfScore never reports more emitted functions than lowered functions (E <= L).",
       "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
     },
@@ -376,8 +376,8 @@
       "origin": "wf10 NB2-LINK r23",
       "file": "compiler/nb2/backend/tier.ergo",
       "decl": "wholeTier",
-      "from": "\t\t\tmatch byName.Get(declKeyOf(f.Name)) {\n",
-      "to": "\t\t\tmatch byName.Get(declKeyOf(f.Name) + \"!\") {\n",
+      "from": "\t\t\tlet dk, _ = strings.CutOrAll(f.Name, \"[\")\n\t\t\tmatch byName.Get(dk) {\n",
+      "to": "\t\t\tlet dk, _ = strings.CutOrAll(f.Name, \"[\")\n\t\t\tmatch byName.Get(dk + \"!\") {\n",
       "rule": "A real whole program's functions key the entry reach by declaration (PATH#INDEX), not by display name.",
       "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
     },
@@ -386,7 +386,7 @@
       "origin": "wf10 NB2-LINK r23",
       "file": "compiler/nb2/backend/tier.ergo",
       "decl": "entryReach",
-      "from": "\t\t\tfor ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
+      "from": "\t\t\tfor ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
       "to": "\t\t\tfor ck in lookupCalls(rp.fnCalls, fi) {\n",
       "rule": "The walk behind a function the whole program lacks follows the functions it names as values, not only its calls (the checker records calls only).",
       "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
@@ -396,7 +396,7 @@
       "origin": "wf10 NB2-LINK r23",
       "file": "compiler/nb2/backend/tier.ergo",
       "decl": "nativeBodies",
-      "from": "\t\tfor ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
+      "from": "\t\tfor ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
       "to": "\t\tfor ck in lookupCalls(rp.fnCalls, fi) {\n",
       "rule": "A native-route body's function values (mapText(s, lowerRune)) are native-route bodies too, never unsound functions outside the closure.",
       "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]

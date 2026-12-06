@@ -186,7 +186,7 @@
       "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
       "file": "compiler/nb2/laws/native.ergo",
       "decl": "execAndJudgeRC",
-      "from": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeLeak, Why: \"rc native leak: \" + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}\n\t}\n",
+      "from": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeLeak, Why: \"rc native leak: \" + trimmedFirst, FailCase: -1}\n\t}\n",
       "to": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeHolds, Why: \"\", FailCase: -1}\n\t}\n",
       "rule": "A live-blocks-at-exit leak in RunNativeRC must be classified as NativeLeak, never NativeHolds.",
       "killers": ["compiler/nb2/laws:NativeRCRunsAndCatchesLeak"]

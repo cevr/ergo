@@ -61,7 +61,7 @@
       "name": "nb2-rc-skip-borrow-overwrite-tmp",
       "file": "compiler/nb2/rc/insert.ergo",
       "decl": "insertFuncWork",
-      "from": "\t\t\tlet needTmp = dCounted && containsInt(borrowed, d)\n",
+      "from": "\t\t\tlet needTmp = dCounted && slices.Contains(borrowed, d)\n",
       "to": "\t\t\tlet needTmp = false\n",
       "rule": "An instruction that borrows and overwrites the same counted destination local must stage its result in a temporary so the old value is dropped before overwriting.",
       "killers": ["compiler/nb2/rc:law:PerceusBalancesBranchLoopAndMap", "compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
