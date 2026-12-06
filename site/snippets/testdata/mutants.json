@@ -60,6 +60,10 @@
     {"name": "guard-skips-missing-tokens", "origin": "wf10 WEBSITE SNIPPETS", "file": "site/snippets/guard.ergo",
      "from": "(strings.HasSuffix(f, \".ts\") || strings.HasSuffix(f, \".go\")) && !holds(", "to": "strings.HasSuffix(f, \".rs\") && !holds(",
      "rule": "Every TypeScript and Go snippet has its tokens file.",
-     "killers": ["site/snippets:TheGuardFailsEachBrokenHold"], "anchor": {"tests": ["site/snippets:TheGuardFailsEachBrokenHold"]}}
+     "killers": ["site/snippets:TheGuardFailsEachBrokenHold"], "anchor": {"tests": ["site/snippets:TheGuardFailsEachBrokenHold"]}},
+    {"name": "snippets-reanchor-drops-col-shift", "origin": "wf10 V-SITE-MARKS-WRITER", "file": "site/snippets/marks.ergo",
+     "from": "Col: idx + 1", "to": "Col: m.Col",
+     "rule": "A re-anchored mark takes the column its text now starts at; dropping the shift leaves the stale column, so the file it writes no longer holds its text.",
+     "killers": ["site/snippets:law:ReanchorMarksPreservesClassesAndSpans"], "anchor": {"tests": ["site/snippets:law:ReanchorMarksPreservesClassesAndSpans"]}}
   ]
 }
