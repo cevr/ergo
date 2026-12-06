@@ -184,6 +184,72 @@
         "std/testing:law:FuseBurnsTheArmedCall"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "testing-script-held-unanswered",
+      "origin": "wf10 STD-CASES-TAPE-DRIFT",
+      "file": "runtime/v1/script.go",
+      "from": "o.name+\" has a held call that no Release answered\")",
+      "to": "o.name+\" has a held call\")",
+      "rule": "testing.Unanswered names a held call as \"<Script>: <Op> has a held call that no Release answered\" while it is held.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
+    },
+    {
+      "name": "testing-script-hold-ignored",
+      "origin": "wf10 STD-CASES-TAPE-DRIFT",
+      "file": "runtime/v1/script.go",
+      "from": "\to.hold = true",
+      "to": "\to.hold = false",
+      "rule": "After Hold, a call waits, held, whatever the answer, until a Release answers it.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
+    },
+    {
+      "name": "testing-script-release-drops-answer",
+      "origin": "wf10 STD-CASES-TAPE-DRIFT",
+      "file": "runtime/v1/script.go",
+      "from": "\th.answer, h.done = f, true",
+      "to": "\th.done = true",
+      "rule": "A Release answers the held call with what the released function returns.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
+    },
+    {
+      "name": "testing-script-unread-all-calls",
+      "origin": "wf10 STD-CASES-TAPE-DRIFT",
+      "file": "runtime/v1/script.go",
+      "from": "o.calls[o.read:]",
+      "to": "o.calls",
+      "rule": "Unread is only the calls no Calls read.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
+    },
+    {
+      "name": "testing-script-calls-marks-nothing",
+      "origin": "wf10 STD-CASES-TAPE-DRIFT",
+      "file": "runtime/v1/script.go",
+      "from": "\to.read = len(o.calls)\n",
+      "to": "",
+      "rule": "Calls marks every call so far read, so Unread is empty after it.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
+    },
+    {
+      "name": "testing-script-waitcall-noop",
+      "origin": "wf10 V-STD-TESTING-SCRIPT-WAIT-CALL",
+      "file": "runtime/v1/script.go",
+      "from": "for len(o.calls) <= o.read {",
+      "to": "for false {",
+      "rule": "WaitCall returns only once Unread is not empty: a call no Calls read was recorded.",
+      "killers": [
+        "internal/stage0/lower:TestStdLawsRun"
+      ]
     }
   ]
 }
