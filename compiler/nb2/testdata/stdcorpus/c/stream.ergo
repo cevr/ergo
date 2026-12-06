@@ -1,0 +1,85 @@
+// stream is an oracle program for std/stream (wf10 N-DS-STDCORPUS-C):
+// Throttle, Debounce and GroupedWithin over fixed gaps between values on a
+// time.Manual clock stepped by hand before each value, so every arrival is
+// a number this program writes and no wall clock is read. Each operator is
+// run at windows 0, 1, 5, 10 and 1000 (and chunk sizes 1, 2, 3, 5), and
+// each Seq is also stopped early through a yield that returns false.
+import core
+import stream
+import time
+
+func millis(n int) duration { time.Times(1ms, n) }
+
+func gapAt(gaps []int, i int) int { gaps[i%gaps.Len()] }
+
+func arrivals(m time.Manual, gaps []int, xs []int) core.Seq[int] {
+	core.Seq[int](func(yield func(v int) bool) {
+		for i, x in xs {
+			m.Advance(millis(gapAt(gaps, i)))
+			if !yield(x) {
+				return
+			}
+		}
+	})
+}
+
+func collect(s core.Seq[int]) []int {
+	let mut out = []int{}
+	for v in s {
+		out = out.Append(v)
+	}
+	out
+}
+
+func reached[T](s core.Seq[T], stopAfter int) int {
+	let mut n = 0
+	s(func(v T) bool {
+		n = n + 1
+		n < stopAfter
+	})
+	n
+}
+
+func joined(xs []int) string {
+	let mut s = ":"
+	for x in xs {
+		s = s + "\(x),"
+	}
+	s
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let xs = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	let gaps = []int{0, 4, 6, 1, 20, 20, 0, 9, 11, 3}
+	let mut throttled = ""
+	for d in []int{0, 1, 5, 10, 1000} {
+		let m = time.NewManual(int64(0))
+		throttled = throttled + "\(d)" + joined(collect(stream.Throttle(arrivals(m, gaps, xs), millis(d), m)))
+	}
+	let mut debounced = ""
+	for d in []int{0, 1, 5, 10, 1000} {
+		let m = time.NewManual(int64(0))
+		debounced = debounced + "\(d)" + joined(collect(stream.Debounce(arrivals(m, gaps, xs), millis(d), m)))
+	}
+	let mut grouped = ""
+	for n in []int{1, 2, 3, 5} {
+		let m = time.NewManual(int64(0))
+		let mut chunks = ""
+		for c in stream.GroupedWithin(arrivals(m, gaps, xs), n, millis(10), m) {
+			chunks = chunks + joined(c)
+		}
+		grouped = grouped + "\(n)" + chunks
+	}
+	let m0 = time.NewManual(int64(0))
+	let stopT = reached(stream.Throttle(arrivals(m0, gaps, xs), millis(5), m0), 3)
+	let m1 = time.NewManual(int64(0))
+	let stopD = reached(stream.Debounce(arrivals(m1, gaps, xs), millis(10), m1), 4)
+	let m2 = time.NewManual(int64(0))
+	let stopG = reached(stream.GroupedWithin(arrivals(m2, gaps, xs), 2, millis(10), m2), 2)
+	let m3 = time.NewManual(int64(0))
+	let none = collect(stream.Throttle(arrivals(m3, []int{0}, []int{}), millis(10), m3))
+	let m4 = time.NewManual(int64(0))
+	let one = collect(stream.Debounce(arrivals(m4, []int{0}, []int{42}), millis(1000), m4))
+	"throttle \(throttled) debounce \(debounced) group \(grouped) stops \(stopT) \(stopD) \(stopG) empty \(none.Len()) one \(joined(one))\n"
+}

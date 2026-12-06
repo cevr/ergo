@@ -11,7 +11,8 @@ import compiler/nb2/mir
 //   ergo_ref_new(desc, v) handle   ergo_ref_get(h) T     ergo_ref_set(h, v)
 //   ergo_ref_update(h, f)          ergo_ref_modify(h, f) R
 // f is a closure value (interp: its function in N, its captures in Xs);
-// Update's f takes T and gives T, Modify's gives the tuple (R, T).
+// Update's f takes T and gives T, Modify's gives the tuple (R, T); both
+// call f as a frame of the fiber (fiber.ergo, extStep).
 
 // newCell adds a cell of a T of type ty holding v and gives its handle.
 func newCell(m mut Machine, ty int, v V) V {
@@ -32,20 +33,6 @@ func refCell(m Machine, h V, op string) int fails Defect {
 	c
 }
 
-// callIn runs the closure f on the value in cell c: a defect poisons the
-// cell and is raised.
-func callIn(m mut Machine, c int, f V) V fails Defect {
-	let r = Call(m, f.N, f.Xs.Append(m.cells[c]))
-	if r.Kind == RDefect {
-		m.poisoned[c] = true
-		return Defect{Msg: r.Msg}
-	}
-	if r.Kind != RValue {
-		return Defect{Msg: "nb2 interp: a Ref function failed"}
-	}
-	r.V
-}
-
 func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_new" {
 		return newCell(m, args[0].N, args[1])
@@ -57,15 +44,6 @@ func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_set" {
 		m.cells[c] = args[1]
 		return unit()
-	}
-	if name == "ergo_ref_update" {
-		m.cells[c] = try callIn(m, c, args[1])
-		return unit()
-	}
-	if name == "ergo_ref_modify" {
-		let rt = try callIn(m, c, args[1])
-		m.cells[c] = rt.Xs[1]
-		return rt.Xs[0]
 	}
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
 }
@@ -108,31 +86,6 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 		h.cells[id] = rcCell{..c, elems: []rv{v}}
 		return rvZero()
 	}
-	if name == "ergo_ref_update" || name == "ergo_ref_modify" {
-		let f = args[1]
-		let mut vs = []rv{}
-		if f.cell != 0 && checkCellLive(h, f.cell, name) {
-			let fc = h.cells[f.cell]
-			for i, e in fc.elems {
-				vs = vs.Append(dupVal(h, fc.capTys[i], e, name))
-			}
-		}
-		vs = vs.Append(c.elems[0])
-		let r = callRC(h, f.n, vs)
-		if r.kind == RDefect {
-			h.cells[id] = rcCell{..h.cells[id], kind: rcKindRefPoisoned, elems: []rv{}}
-			return Defect{Msg: r.msg}
-		}
-		if r.kind != RValue {
-			return Defect{Msg: "nb2 interp: a Ref function failed"}
-		}
-		if name == "ergo_ref_update" {
-			h.cells[id] = rcCell{..h.cells[id], elems: []rv{r.v}}
-			return rvZero()
-		}
-		h.cells[id] = rcCell{..h.cells[id], elems: []rv{r.v.xs[1]}}
-		return r.v.xs[0]
-	}
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
 }
 
@@ -160,7 +113,8 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = try refCell(*m, args[0], name)
 	let q = m.cells[c]
-	let n = q.Xs.Len()
+	let qs = xsOf(q)
+	let n = qs.Len()
 	let ended = q.F != 0.0
 	let full = n >= q.N
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
@@ -175,13 +129,13 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		if full {
 			return Defect{Msg: wouldPark("Push on a full queue")}
 		}
-		m.cells[c] = V{..q, Xs: q.Xs.Append(args[1])}
+		m.cells[c] = withXs(q, qs.Append(args[1]))
 		return IntV(0)
 	}
 	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
 		if n > 0 {
-			m.cells[c] = V{..q, Xs: q.Xs[1:n]}
-			return pair(0, q.Xs[0])
+			m.cells[c] = withXs(q, qs[1:n])
+			return pair(0, qs[0])
 		}
 		if ended || name == "ergo_queue_poll" {
 			return pair(1, none)
@@ -196,10 +150,10 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
 		}
 		if full {
-			m.cells[c] = V{..q, Xs: q.Xs[1:n].Append(args[1])}
-			return pair(1, q.Xs[0])
+			m.cells[c] = withXs(q, qs[1:n].Append(args[1]))
+			return pair(1, qs[0])
 		}
-		m.cells[c] = V{..q, Xs: q.Xs.Append(args[1])}
+		m.cells[c] = withXs(q, qs.Append(args[1]))
 		return pair(0, none)
 	}
 	if name == "ergo_queue_end" {
@@ -213,8 +167,8 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		return IntV(n)
 	}
 	if name == "ergo_queue_drain" {
-		m.cells[c] = V{..q, F: 1.0, Xs: []V{}}
-		return V{..unit(), Xs: q.Xs}
+		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
+		return V{..unit(), Xs: qs}
 	}
 	Defect{Msg: "nb2 interp: no queue operation " + name}
 }
@@ -367,18 +321,21 @@ law HandleCopiesShareTheCell(a int, b int) {
 	let boom = mir.NewFunc("p.boom", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{..ins(mir.ODefect, -1, []int{}, ""), A: 0}}, 0)
 	let two = mir.Ins{..ins(mir.OConst, 1, []int{}, ""), K: 2}
 	let pair = mir.NewFunc("p.pair", 1, []int{mir.TInt, mir.TInt, mir.TInt, tup}, tup, []int{}, []mir.Ins{two, mir.Ins{..ins(mir.OBin, 2, []int{}, ""), A: 0, B: 1, C: mir.BMul}, ins(mir.ORec, 3, []int{0, 2}, ""), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 3}}, 0)
-	let p = mir.Program{Types: t, Funcs: []mir.Func{inc, boom, pair}, Strs: []string{"panic: boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
-	let _ = ref
+	// upd(h, f) { Update(h, f) }; mod(h, f) int { Modify(h, f) }: Update
+	// and Modify call f as a frame of the fiber, so they run from a frame.
+	let upd = mir.NewFunc("upd", 2, []int{ref, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{ins(mir.OExt, -1, []int{0, 1}, "ergo_ref_update"), ins(mir.ORet, -1, []int{}, "")}, 0)
+	let mod = mir.NewFunc("mod", 2, []int{ref, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{ins(mir.OExt, 2, []int{0, 1}, "ergo_ref_modify"), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 2}}, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{inc, boom, pair, upd, mod}, Strs: []string{"panic: boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut m = New(p, 100000)
 	let fn = func(i int) V { V{..unit(), N: i} }
 	let h = refExtern(&m, "ergo_ref_new", []V{IntV(mir.TInt), IntV(a)}) catch { case Defect: return false }
 	let copy = h
 	let _ = refExtern(&m, "ergo_ref_set", []V{copy, IntV(b)}) catch { case Defect: return false }
 	let seen = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N == b
-	let _ = refExtern(&m, "ergo_ref_update", []V{h, fn(0)}) catch { case Defect: return false }
-	let got = (refExtern(&m, "ergo_ref_modify", []V{copy, fn(2)}) catch { case Defect: return false }).N
+	let updated = Call(&m, 3, []V{h, fn(0)}).Kind == RValue
+	let got = Call(&m, 4, []V{copy, fn(2)}).V.N
 	let after = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N
-	let poisonedByF = raises(&m, "ergo_ref_update", []V{h, fn(1)})
+	let poisonedByF = Call(&m, 3, []V{h, fn(1)}).Kind == RDefect
 	let raisesAfter = raises(&m, "ergo_ref_get", []V{copy})
-	seen && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
+	seen && updated && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
 }

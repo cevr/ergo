@@ -338,6 +338,7 @@ type State {
 	Projects           Map[string, Project],
 	Documents          Map[DocKey, []DocRevision],
 	LandQueue          Map[QueuedHeadKey, QueuedHead],
+	QueueRevisions     Map[string, int],
 }
 
 // EmptyState is the initial projection before any events have been applied.
@@ -371,5 +372,6 @@ func EmptyState() State {
 		Projects:           Map[string, Project]{},
 		Documents:          Map[DocKey, []DocRevision]{},
 		LandQueue:          Map[QueuedHeadKey, QueuedHead]{},
+		QueueRevisions:     Map[string, int]{},
 	}
 }

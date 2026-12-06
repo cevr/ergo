@@ -1,0 +1,137 @@
+{
+  "about": "module stm's mutants (wf10 STM-MODULE): each row is killed fresh by a law in modules/stm/stmcore.",
+  "mutants": [
+    {
+      "name": "tx-undo-skipped-on-failure",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "runAttempt",
+      "from": "\tcase err:\n\t\trollback(sess, 0)\n\t\tsettled = true\n\t\treturn attemptErr[E]{err}",
+      "to": "\tcase err:\n\t\tsettled = true\n\t\treturn attemptErr[E]{err}",
+      "rule": "A transaction that ends with a typed failure undoes every store before returning the failure (FailureUndoes).",
+      "killers": [
+        "modules/stm/stmcore:law:FailureUndoes"
+      ]
+    },
+    {
+      "name": "tx-undo-in-store-order",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "rollback",
+      "from": "\tlet mut i = xs.Len() - 1\n\tfor i >= from {\n\t\txs[i]()\n\t\ti = i - 1\n\t}",
+      "to": "\tlet mut i = from\n\tfor i < xs.Len() {\n\t\txs[i]()\n\t\ti = i + 1\n\t}",
+      "rule": "Rollback replays the undo log in reverse store order so multiple writes to one TxRef restore the initial value (FailureUndoes).",
+      "killers": [
+        "modules/stm/stmcore:law:FailureUndoes"
+      ]
+    },
+    {
+      "name": "tx-undo-skipped-on-stop",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "runAttempt",
+      "from": "\tscope.OnExit() {\n\t\tif !settled {\n\t\t\trollback(sess, 0)\n\t\t}\n\t}",
+      "to": "\tscope.OnExit() {\n\t\tif !settled {\n\t\t\tlet _ = sess\n\t\t}\n\t}",
+      "rule": "A task stopped or defected inside Atomically undoes its stores via scope.OnExit before releasing the lock (StopUndoes, DefectUndoes).",
+      "killers": [
+        "modules/stm/stmcore:law:StopUndoes"
+      ]
+    },
+    {
+      "name": "tx-commit-opens-no-latch",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "openWaiters",
+      "from": "\tfor w in ws {\n\t\tlet _ = sync.Open(w)\n\t}",
+      "to": "\tlet _ = ws",
+      "rule": "A committing transaction that wrote stores opens every registered retry waiter latch (RetryWaitsForACommit).",
+      "killers": [
+        "modules/stm/stmcore:law:RetryWaitsForACommit"
+      ]
+    },
+    {
+      "name": "tx-retry-takes-latch-after-unlock",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "runAttempt",
+      "from": "\tcase Retrying:\n\t\trollback(sess, 0)\n\t\tsettled = true\n\t\t*waitLatch = option.Some{registerWaiter(e)}\n\t\treturn attemptRetry",
+      "to": "\tcase Retrying:\n\t\trollback(sess, 0)\n\t\tsettled = true\n\t\treturn attemptRetry",
+      "rule": "A retrying transaction registers its waiter latch before releasing the serial lock to prevent lost wakeups (RetryWaitsForACommit).",
+      "killers": [
+        "modules/stm/stmcore:law:RetryWaitsForACommit"
+      ]
+    },
+    {
+      "name": "tx-retry-keeps-stores",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "runAttempt",
+      "from": "\tcase Retrying:\n\t\trollback(sess, 0)\n\t\tsettled = true\n\t\t*waitLatch = option.Some{registerWaiter(e)}",
+      "to": "\tcase Retrying:\n\t\tsettled = true\n\t\t*waitLatch = option.Some{registerWaiter(e)}",
+      "rule": "A retrying transaction undoes its stores before waiting for a commit (RetryWaitsForACommit).",
+      "killers": [
+        "modules/stm/stmcore:law:RetryWaitsForACommit"
+      ]
+    },
+    {
+      "name": "orelse-keeps-first-stores",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "OrElse",
+      "from": "\tcase Retrying:\n\t\tTx.rollback(mark)\n\t\treturn second()",
+      "to": "\tcase Retrying:\n\t\tlet _ = mark\n\t\treturn second()",
+      "rule": "OrElse rolls back first's stores in reverse store order before running second (OrElseUndoesFirst).",
+      "killers": [
+        "modules/stm/stmcore:law:OrElseUndoesFirst"
+      ]
+    },
+    {
+      "name": "orelse-swallows-second-retry",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "OrElse",
+      "from": "\t\treturn second() catch {\n\t\tcase Retrying:\n\t\t\treturn Retrying{0}",
+      "to": "\t\treturn second() catch {\n\t\tcase Retrying:\n\t\t\tlet empty = []int{}\n\t\t\tlet _ = empty[0]\n\t\t\treturn Retrying{0}",
+      "rule": "When second fails with Retrying, OrElse propagates Retrying outward instead of swallowing it (OrElseRetriesWhenBothDo).",
+      "killers": [
+        "modules/stm/stmcore:law:OrElseRetriesWhenBothDo"
+      ]
+    },
+    {
+      "name": "deliver-skips-store-on-emit",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/machines.ergo",
+      "decl": "Deliver",
+      "from": "\tat.Store(machines.Next(s, d))",
+      "to": "\tmatch d {\n\tcase machines.Emit[S, O]:\n\tcase machines.Enter[S] | machines.Stay[S] | machines.Tell[S, O] | machines.Ignore | machines.Reject | machines.Done[O]:\n\t\tat.Store(machines.Next(s, d))\n\t}",
+      "rule": "Deliver stores the next state on every decision including Emit (DeliverIsRun).",
+      "killers": [
+        "modules/stm/stmcore:law:DeliverIsRun"
+      ]
+    },
+    {
+      "name": "accept-delivers-before-check",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/machines.ergo",
+      "decl": "Accept",
+      "from": "\tif !machines.Can(step, at.Load(), e) {\n\t\treturn Refused\n\t}\n\tDeliver(step, at, e)",
+      "to": "\tlet d = Deliver(step, at, e)\n\tif !machines.Can(step, at.Load(), e) {\n\t\treturn Refused\n\t}\n\td",
+      "rule": "Accept checks Can before delivering so a valid one-shot transition is not refused after its own state advance (AcceptRefusesAndUndoes).",
+      "killers": [
+        "modules/stm/stmcore:law:AcceptRefusesAndUndoes"
+      ]
+    },
+    {
+      "name": "serve-sinks-before-commit",
+      "origin": "wf10 STM-MODULE",
+      "file": "modules/stm/stmcore/serve.ergo",
+      "decl": "serveLoop",
+      "from": "\t\tlet d = Atomically(func() machines.Decision[S, O] fails Retrying needs Tx {\n\t\t\tDeliver(step, at, e)\n\t\t})\n\t\tfor o in Outputs(d) {\n\t\t\tsink(o)\n\t\t}",
+      "to": "\t\tlet _ = Atomically(func() machines.Decision[S, O] fails Retrying needs Tx {\n\t\t\tlet d = Deliver(step, at, e)\n\t\t\tfor o in Outputs(d) {\n\t\t\t\tsink(o)\n\t\t\t}\n\t\t\td\n\t\t})",
+      "rule": "Serve forwards outputs to sink only after Atomically commits and releases the transaction lock (ServeSinksAfterCommit).",
+      "killers": [
+        "modules/stm/stmcore:law:ServeSinksAfterCommit"
+      ]
+    }
+  ]
+}

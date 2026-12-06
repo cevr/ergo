@@ -1,0 +1,105 @@
+// csv: std/csv's reader and writer: Format then ReadAll of quoted
+// fields, empty fields, CR LF and a field that spans lines; the width
+// rule, the bare quote and the unterminated quote as ParseError with its
+// line and column; and Rows giving the same records, then the Malformed
+// that ends the text. The Go route is the oracle.
+
+import csv
+import strings
+
+// vis is s with a newline, a carriage return, a tab and a control byte
+// escaped, so a field or a reason is one line.
+func vis(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '\n' {
+			out = out + "\\n"
+		} else if c == '\r' {
+			out = out + "\\r"
+		} else if c == '\t' {
+			out = out + "\\t"
+		} else if c < ' ' || c == 0x7f {
+			out = out + "\\x" + "\(int(c))"
+		} else {
+			out = out + strings.FromByte(c)
+		}
+	}
+	out
+}
+
+// errorText is e as one line.
+func errorText(e csv.ParseError) string {
+	"\(e.Line):\(e.Column):" + vis(e.Reason) + ":" + vis(e.Message)
+}
+
+// read is text's rows as fields, or its ParseError.
+func read(text string) string {
+	let rs = csv.ReadAll(text) catch { case csv.ParseError as e: return "!" + errorText(e) }
+	let mut out = "R\(rs.Len())"
+	for r in rs {
+		out = out + "|"
+		for f in r {
+			out = out + ":" + vis(f)
+		}
+	}
+	out
+}
+
+// round is rows' formatting and then ReadAll's reading of it.
+func round(rs [][]string) string {
+	let text = csv.Format(rs)
+	let back = csv.ReadAll(text) catch {
+	case csv.ParseError as e:
+		return "F" + vis(text) + "!" + errorText(e)
+	}
+	let mut out = "F" + vis(text) + "=\(back.Len())"
+	for r in back {
+		out = out + "|"
+		for f in r {
+			out = out + ":" + vis(f)
+		}
+	}
+	out
+}
+
+// streamed is Rows' reading of text: each Parsed's fields and where each
+// starts, then the Malformed that ends it.
+func streamed(text string) string {
+	let mut out = "S"
+	for r in csv.Rows(text) {
+		match r {
+		case csv.Parsed as p:
+			out = out + "|P\(p.Fields.Len())/\(p.At.Len())"
+			for i, f in p.Fields {
+				out = out + ":" + vis(f)
+				if i < p.At.Len() {
+					out = out + "@\(p.At[i].Line),\(p.At[i].Column)"
+				}
+			}
+		case csv.Malformed as m:
+			out = out + "|!" + errorText(m.Error)
+		}
+	}
+	out
+}
+
+func Main(argc int) string {
+	let sets = [][][]string{
+		[][]string{[]string{"a", "b"}, []string{"c", "d"}},
+		[][]string{[]string{""}},
+		[][]string{[]string{" ", "a"}},
+		[][]string{[]string{"a,b", "c\"d", "line\nbreak"}},
+		[][]string{},
+		[][]string{[]string{"a", "b"}, []string{"c"}},
+	}
+	let mut out = "C\(argc)"
+	for rs in sets {
+		out = out + "\nF:" + round(rs)
+	}
+	let texts = []string{"a,b\nc,d\n", "a,b\r\nc,d\r\n", "\"a,b\",c\n", "\"a\"\"b\",c\n", "\"unterminated\n", "a,\"b\nc\"\n", "a\"b\n", "a,b\nc\n", "", "\n\n", "\n", " a , b \n"}
+	for text in texts {
+		out = out + "\nT:" + read(text) + " " + streamed(text)
+	}
+	out
+}

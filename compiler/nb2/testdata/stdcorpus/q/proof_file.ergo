@@ -1,0 +1,123 @@
+// proof_file: std/proof/file over std/fstest's disk in memory, with manual
+// times. A digest is made and parsed; an issue keeps a proof and a second
+// issue of its ID is Conflict; a redeem of an ID no proof holds is Unknown,
+// of a wrong digest is Wrong with the attempts left, of an expired proof is
+// Expired, of a spent one is Spent, and of one with no attempt left is
+// TooManyAttempts; a redeem of the right digest before its end spends it; a
+// claim keeps a key until its time and a second claim before it is Spent; a
+// reopen replays the log, a cut last line is dropped, and a whole line that
+// is not a change makes Open fail naming it. The log holds no code. No
+// clock, no task. The Go route is the oracle.
+
+import fs
+import fstest
+import proof
+import proof/file
+import time
+
+// digest is the digest of purpose and code as text.
+func digest(purpose string, code string) string { proof.DigestText(proof.DigestOf(purpose, code)) }
+
+// parsed is text as a digest, or the bad digest's text.
+func parsed(text string) string {
+	let d = proof.ParseDigest(text) catch {
+	case proof.BadDigest as b:
+		return "bad " + b.Text
+	}
+	proof.DigestText(d)
+}
+
+// issue is s's answer to issuing d as id until sec with n attempts.
+func issue(s file.Store, id string, d proof.Digest, sec int64, n int) string {
+	s.Issue(id, d, time.Unix(sec, 0), n) catch {
+	case proof.Conflict:
+		return "conflict"
+	case proof.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// redeem is s's answer to redeeming id with d at sec.
+func redeem(s file.Store, id string, d proof.Digest, sec int64) string {
+	s.Redeem(id, d, time.Unix(sec, 0)) catch {
+	case proof.Unknown:
+		return "unknown"
+	case proof.Expired:
+		return "expired"
+	case proof.Spent:
+		return "spent"
+	case proof.TooManyAttempts:
+		return "toomany"
+	case proof.Wrong as w:
+		return "wrong \(w.Left)"
+	case proof.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// claim is s's answer to claiming key until sec at now.
+func claim(s file.Store, key string, until int64, now int64) string {
+	s.Claim(key, time.Unix(until, 0), time.Unix(now, 0)) catch {
+	case proof.Spent:
+		return "spent"
+	case proof.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// openFailure is why path does not open, or "opened".
+func openFailure(disk fstest.Memory, path string) string {
+	file.Open(disk, disk, path) catch {
+	case proof.Failed as f:
+		return f.Reason
+	}
+	"opened"
+}
+
+func Main(argc int) string {
+	let d = proof.DigestOf("login", "123456")
+	let wrong = proof.DigestOf("login", "000000")
+	let disk = fstest.NewMemory()
+	let path = "proofs.log"
+	let s = file.Open(disk, disk, path) catch {
+	case proof.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let mut out = "digest " + digest("login", "123456") + " " + digest("", "") + " " + parsed(digest("login", "123456")) + " " + parsed("not hex") + " " + parsed("")
+	out = out + "\nempty " + redeem(s, "id", d, 0) + " " + claim(s, "k", 10, 0) + " " + claim(s, "k", 20, 5)
+	out = out + "\nclaim " + claim(s, "k", 20, 10) + " " + claim(s, "k", 30, 11) + " " + claim(s, "k", 40, 39)
+	out = out + "\nissue " + issue(s, "id", d, 100, 2) + " " + issue(s, "id", wrong, 100, 2) + " " + issue(s, "late", d, 10, 1) + " " + issue(s, "att", d, 100, 1)
+	out = out + "\nredeem " + redeem(s, "none", d, 0) + " " + redeem(s, "late", d, 11) + " " + redeem(s, "att", wrong, 0) + " " + redeem(s, "att", wrong, 0)
+	out = out + "\nright " + redeem(s, "id", wrong, 0) + " " + redeem(s, "id", d, 0) + " " + redeem(s, "id", d, 0) + " " + redeem(s, "att", d, 0)
+	let back = file.Open(disk, disk, path) catch {
+	case proof.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\nreopen " + redeem(back, "id", d, 1) + " " + redeem(back, "att", d, 1) + " " + claim(back, "k", 50, 40) + " " + claim(back, "k", 60, 41)
+	out = out + "\nlog " + (disk.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "unread"
+	})
+	disk.AppendFile(path, "red\t\"cut") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "torn append"
+	}
+	let torn = file.Open(disk, disk, path) catch {
+	case proof.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\ntorn " + redeem(torn, "id", d, 1) + " " + issue(torn, "new", d, 200, 3)
+	let bad = fstest.NewMemory()
+	let seeded = issue(file.Open(bad, bad, "bad.log") catch {
+	case proof.Failed:
+		return "failed"
+	}, "id", d, 100, 1)
+	bad.AppendFile("bad.log", "nonsense\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "bad append"
+	}
+	out + "\nbad " + seeded + " " + openFailure(bad, "bad.log") + " argc \(argc)"
+}

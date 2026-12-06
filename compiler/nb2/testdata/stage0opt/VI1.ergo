@@ -1,0 +1,26 @@
+// stage0opt VI1: a pure function over a finite domain whose body decides
+// is called through a table of its results, one load an entry
+// (lower/tabulate.go). weight takes an enum and returns an int.
+type Class = Digit | Letter | Space
+
+type Digit {}
+
+type Letter {}
+
+type Space {}
+
+func weight(c Class) int {
+	match c {
+	case Digit:
+		1
+	case Letter:
+		2
+	case Space:
+		3
+	}
+}
+
+func Main(argc int) string {
+	let got = weight(Digit) + weight(Letter)*10 + weight(Space)*100
+	if got == 321 { "ok\n" } else { "FAIL \(got)\n" }
+}

@@ -1,0 +1,203 @@
+{
+  "about": "csvreport's mutant ledger (wf10 T-H-LEDGER-EX-CSVREPORT): edits across filter chains, table consistency, CSV parsing, and source fault propagation, each killed by an existing test or law.",
+  "mutants": [
+    {
+      "name": "csvreport-filter-atleast-strict",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "\tcase AtLeast as a:\n\t\ts.Hours >= a.Hours",
+      "to": "\tcase AtLeast as a:\n\t\ts.Hours > a.Hours",
+      "rule": "AtLeast keeps readings with hours greater than or equal to the threshold, not strictly greater.",
+      "killers": [
+        "examples/csvreport/cmd/csvreport:FiltersAndGroupsByProduct"
+      ]
+    },
+    {
+      "name": "csvreport-filter-atsite-negated",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "\tcase AtSite as r:\n\t\ts.Site == r.Name",
+      "to": "\tcase AtSite as r:\n\t\ts.Site != r.Name",
+      "rule": "AtSite keeps only readings whose Site equals the named site.",
+      "killers": [
+        "examples/csvreport/report:TablesGroupAndTotal"
+      ]
+    },
+    {
+      "name": "csvreport-filter-every-false",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "\tcase Every:\n\t\ttrue",
+      "to": "\tcase Every:\n\t\tfalse",
+      "rule": "Every keeps every reading (law report.FilterChainAndTableConsistency).",
+      "killers": [
+        "examples/csvreport/report:law:FilterChainAndTableConsistency"
+      ]
+    },
+    {
+      "name": "csvreport-filter-inverted",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "func Filter(readings []Reading, k Keep) []Reading { slices.Filter(readings, func(s Reading) bool { Kept(k, s) }) }",
+      "to": "func Filter(readings []Reading, k Keep) []Reading { slices.Filter(readings, func(s Reading) bool { !Kept(k, s) }) }",
+      "rule": "Filter keeps exactly the readings for which Kept(k, s) holds (law report.FilterKeepsOnly).",
+      "killers": [
+        "examples/csvreport/report:law:FilterKeepsOnly"
+      ]
+    },
+    {
+      "name": "csvreport-group-sort-descending",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "slices.SortFunc(out, func(a Summary, b Summary) int { strings.Compare(a.Key, b.Key) })",
+      "to": "slices.SortFunc(out, func(a Summary, b Summary) int { strings.Compare(b.Key, a.Key) })",
+      "rule": "Group sorts summaries in strictly ascending key order (law report.GroupsSumToTotal).",
+      "killers": [
+        "examples/csvreport/report:law:GroupsSumToTotal"
+      ]
+    },
+    {
+      "name": "csvreport-add-drops-energy",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "Energy: t.Energy + Energy(s)}",
+      "to": "Energy: t.Energy}",
+      "rule": "add accumulates each reading's hours * kw into the summary's Energy (law report.TotalIsFold).",
+      "killers": [
+        "examples/csvreport/report:law:TotalIsFold"
+      ]
+    },
+    {
+      "name": "csvreport-table-pads-by-bytes",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "\t\tif utf8.RuneCount(g.Key) > width {\n\t\t\twidth = utf8.RuneCount(g.Key)\n\t\t}",
+      "to": "\t\tif g.Key.Len() > width {\n\t\t\twidth = g.Key.Len()\n\t\t}",
+      "rule": "Table computes the key column width in Unicode runes rather than UTF-8 bytes.",
+      "killers": [
+        "examples/csvreport/report:KeysPadByCharacters"
+      ]
+    },
+    {
+      "name": "csvreport-table-omits-total",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/group.ergo",
+      "from": "\tlet t = Total(readings)\n\tout.Append(line(\"total\", \"\\(t.Readings)\", \"\\(t.Hours)\", Hundredths(t.Energy), width))",
+      "to": "\tout",
+      "rule": "Table appends the total summary row after all group rows (law report.FilterChainAndTableConsistency).",
+      "killers": [
+        "examples/csvreport/report:law:FilterChainAndTableConsistency"
+      ]
+    },
+    {
+      "name": "csvreport-report-applies-only-first-keep",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/source.ergo",
+      "from": "\tfor keep in keeps {\n\t\treadings = Filter(readings, keep)\n\t}",
+      "to": "\tif keeps.Len() > 0 {\n\t\treadings = Filter(readings, keeps[0])\n\t}",
+      "rule": "Report applies every Keep in the filter chain rather than only the first.",
+      "killers": [
+        "examples/csvreport/cmd/csvreport:FiltersAndGroupsByProduct"
+      ]
+    },
+    {
+      "name": "csvreport-report-swallows-unreadable",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/source.ergo",
+      "from": "\tlet text = try Source.Read(name)",
+      "to": "\tlet text = Source.Read(name) catch {\n\tcase Missing as m:\n\t\treturn m\n\tcase Unreadable:\n\t\treturn []string{}\n\t}",
+      "rule": "Report propagates Unreadable source faults instead of returning an empty table (law report.ReportPropagatesSourceFaults).",
+      "killers": [
+        "examples/csvreport/report:law:ReportPropagatesSourceFaults"
+      ]
+    },
+    {
+      "name": "csvreport-rows-wrong-kw-header",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/source.ergo",
+      "from": "\tlet mut out = [][]string{[]string{\"site\", \"device\", \"hours\", \"kw\"}}",
+      "to": "\tlet mut out = [][]string{[]string{\"site\", \"device\", \"hours\", \"watt\"}}",
+      "rule": "Rows emits the required kw column header so Load reads the serialized readings back (law report.LoadReadsRows).",
+      "killers": [
+        "examples/csvreport/report:law:LoadReadsRows"
+      ]
+    },
+    {
+      "name": "csvreport-load-empty-returns-ok",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/readings.ergo",
+      "from": "\tif at.Len() == 0 {\n\t\treturn MissingColumn{Name: columns[0]}\n\t}",
+      "to": "\tif at.Len() < 0 {\n\t\treturn MissingColumn{Name: columns[0]}\n\t}",
+      "rule": "Load rejects an empty CSV (no header row) with MissingColumn for the first required column.",
+      "killers": [
+        "examples/csvreport/report:LoadFailures"
+      ]
+    },
+    {
+      "name": "csvreport-header-case-sensitive",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/readings.ergo",
+      "from": "strings.ToLower(strings.TrimSpace(f)) == name && found < 0",
+      "to": "strings.TrimSpace(f) == name && found < 0",
+      "rule": "header matches required column names case-insensitively.",
+      "killers": [
+        "examples/csvreport/report:TablesGroupAndTotal"
+      ]
+    },
+    {
+      "name": "csvreport-parse-hundredths-three-decimals",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/readings.ergo",
+      "from": "\t\tif frac.Len() == 0 || frac.Len() > 2 {",
+      "to": "\t\tif frac.Len() == 0 || frac.Len() > 3 {",
+      "rule": "ParseHundredths rejects inputs with more than two fractional digits (law report.FilterChainAndTableConsistency).",
+      "killers": [
+        "examples/csvreport/report:law:FilterChainAndTableConsistency"
+      ]
+    },
+    {
+      "name": "csvreport-hundredths-drops-leading-zero",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/report/readings.ergo",
+      "from": "\\(if frac < 10 { \"0\" } else { \"\" })\\(frac)",
+      "to": "\\(frac)",
+      "rule": "Hundredths zero-pads single-digit fractional hundredths (law report.FixedRoundTrip).",
+      "killers": [
+        "examples/csvreport/report:law:FixedRoundTrip"
+      ]
+    },
+    {
+      "name": "csvreport-memory-broken-returns-missing",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/memory/source.ergo",
+      "from": "\t\tcase Broken as b:\n\t\t\tif b.Name == name {\n\t\t\t\treturn report.Unreadable{Name: name, Reason: b.Reason}\n\t\t\t}",
+      "to": "\t\tcase Broken as b:\n\t\t\tif b.Name == name {\n\t\t\t\treturn report.Missing{Name: name}\n\t\t\t}",
+      "rule": "Shelf.Read reports a Broken entry as report.Unreadable rather than report.Missing.",
+      "killers": [
+        "examples/csvreport/memory:ReadFindsTheFirstEntry"
+      ]
+    },
+    {
+      "name": "csvreport-files-denied-becomes-missing",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/files/load.ergo",
+      "from": "\t\tcase fs.Denied:\n\t\t\tentries = entries.Append(memory.Broken{Name: name, Reason: \"permission denied\"})\n\t\t\tcontinue",
+      "to": "\t\tcase fs.Denied:\n\t\t\tcontinue",
+      "rule": "files.Load records an fs.Denied file as a Broken entry so Source.Read reports Unreadable.",
+      "killers": [
+        "examples/csvreport/files:LoadKeepsWhatItCanRead"
+      ]
+    },
+    {
+      "name": "csvreport-cli-ignores-by-device",
+      "origin": "wf10 T-H-LEDGER-EX-CSVREPORT",
+      "file": "examples/csvreport/cmd/csvreport/main.ergo",
+      "from": "\tlet key = if by == \"device\" { report.ByDevice } else { report.BySite }",
+      "to": "\tlet key = if by == \"device\" { report.BySite } else { report.BySite }",
+      "rule": "parse maps -by device to report.ByDevice instead of defaulting to report.BySite.",
+      "killers": [
+        "examples/csvreport/cmd/csvreport:FiltersAndGroupsByProduct"
+      ]
+    }
+  ]
+}

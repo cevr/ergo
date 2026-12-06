@@ -1,0 +1,53 @@
+// bits is an oracle program for std/bits: the counts, lengths and
+// rotations of go math/bits over the edges (0, all ones, each end bit, an
+// alternating word) and negative rotations; add64, sub64, mul64 and div64
+// with the carries and the high words; the big-endian appends and
+// Uint32BE; and the signed and unsigned width conversions.
+import bits
+
+func counts() string {
+	let xs = []uint64{uint64(0), uint64(1), uint64(2), uint64(3), uint64(255), uint64(256), uint64(1) << uint64(31), uint64(1) << uint64(63), ^uint64(0), uint64(0xaaaa)<<uint64(48) | uint64(0x5555)}
+	let ks = []int{0, 1, 7, 31, 32, 63, -1, -63, -65}
+	let mut s = ""
+	for x in xs {
+		s = s + "\(bits.OnesCount64(x)),\(bits.LeadingZeros64(x)),\(bits.TrailingZeros64(x)),\(bits.Len64(x)),\(bits.OnesCount(uint(x))),\(bits.LeadingZeros(uint(x))),\(bits.TrailingZeros(uint(x))),\(bits.Len(uint(x)));"
+		for k in ks {
+			s = s + "\(bits.RotateLeft64(x, k)),\(bits.RotateLeft32(uint32(x&uint64(0xffffffff)), k));"
+		}
+	}
+	s
+}
+
+func wide() string {
+	let xs = []uint64{uint64(0), uint64(1), ^uint64(0), uint64(1) << uint64(63), uint64(0x0123456789abcdef)}
+	let mut s = ""
+	for i in 0..xs.Len() {
+		let x = xs[i]
+		let y = xs[(i*3+1)%xs.Len()]
+		let (sum, carry) = bits.Add64(x, y, uint64(i&1))
+		let (diff, borrow) = bits.Sub64(x, y, uint64((i+1)&1))
+		let (high, low) = bits.Mul64(x, y)
+		let d = (x & uint64(0xffff)) + uint64(1)
+		let hi = x % d
+		let (q, r) = bits.Div64(hi, y, d)
+		s = s + "\(sum),\(carry),\(diff),\(borrow),\(high),\(low),\(q),\(r);"
+	}
+	s
+}
+
+func bigEndian() string {
+	let mut b = []byte{}
+	b = bits.AppendUint16BE(b, uint16(0xbeef))
+	b = bits.AppendUint32BE(b, uint32(0xdeadbeef))
+	b = bits.AppendUint64BE(b, uint64(0x0123456789abcdef))
+	"\(b.Len()):\(bits.Uint32BE(b, 0)),\(bits.Uint32BE(b, 2)),\(bits.Uint32BE(b, 6)),\(int(b[0])),\(int(b[13]))"
+}
+
+func conversions() string {
+	"\(bits.Unsigned8(int8(-1))),\(bits.Signed8(uint8(200))),\(bits.Unsigned16(int16(-2))),\(bits.Signed16(uint16(40000))),\(bits.Unsigned32(int32(-3))),\(bits.Signed32(uint32(4294967290))),\(bits.Unsigned64(int64(-4))),\(bits.Signed64(^uint64(5)))"
+}
+
+// Main folds every result into one line.
+func Main(argc int) string {
+	"bits \(counts()) \(wide()) \(bigEndian()) \(conversions()) argc \(argc)\n"
+}

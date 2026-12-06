@@ -51,6 +51,32 @@ type NotAWebAddress { URL string }
 // BadTag is a tag that is empty or holds a comma or white space.
 type BadTag { Tag string }
 
+// AddTakesWebAddresses: Add keeps an http or an https address and
+// refuses any other scheme with NotAWebAddress.
+law AddTakesWebAddresses(path string) {
+	let tail = strings.Join(strings.Fields(path), "-")
+	kept("https://example.org/"+tail) && kept("http://example.org/"+tail) && !kept("ftp://example.org/"+tail)
+}
+
+// kept is whether Add keeps a bookmark with url on an empty shelf.
+func kept(url string) bool {
+	let marks = Add([]Bookmark{}, Bookmark{URL: url, Title: "", Tags: []string{}}) catch { case Duplicate | NotAWebAddress | BadTag: return false }
+	marks.Len() == 1
+}
+
+// TagsHoldNoComma: Add refuses a tag with a comma in it with BadTag, for
+// the store splits tags at commas.
+law TagsHoldNoComma(left string) {
+	let tag = strings.Join(strings.Fields(left), "") + ",x"
+	let _ = Add([]Bookmark{}, Bookmark{URL: "https://example.org/", Title: "", Tags: []string{tag}}) catch {
+	case BadTag:
+		return true
+	case Duplicate | NotAWebAddress:
+		return false
+	}
+	false
+}
+
 // Add is marks with b at the end, its title on one line and its tags in
 // lower case.
 func Add(marks []Bookmark, b Bookmark) []Bookmark fails Duplicate | NotAWebAddress | BadTag {
@@ -115,6 +141,13 @@ law ListKeepsTheQuery(paths []string, tagged bool, limit int) {
 		}
 	}
 	ok
+}
+
+// UntaggedListShowsAll: with no tag, List shows every bookmark the limit
+// allows.
+law UntaggedListShowsAll(paths []string) {
+	let marks = shelfOf(paths, []string{}, []string{})
+	List(marks, Query{Tag: option.None, Limit: marks.Len()}).Len() == marks.Len()
 }
 
 // Line is how List's caller shows one bookmark.

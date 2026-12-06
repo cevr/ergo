@@ -263,6 +263,36 @@
       "rule": "R8, R11: a let's and a for's alternatives have one space around each |.",
       "killers": ["compiler/format:R8LetAlternatives"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-doc-group-kind-kept",
+      "origin": "wf10 DOC-FORMAT",
+      "file": "compiler/format/comments.ergo",
+      "decl": "commentRawText",
+      "from": "\t\treturn (if isLine { trimLineEnd(raw) } else { raw }, isLine)\n",
+      "to": "\t\treturn (if isLine { strings.ReplaceAll(trimLineEnd(raw), \"///\", \"//\") } else { raw }, isLine)\n",
+      "rule": "A doc string stays a doc string and an ordinary comment stays ordinary: a `///` line is written back as `///`, a `////` line as `////`.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
+    },
+    {
+      "name": "format-doc-trailing-kept",
+      "origin": "wf10 DOC-FORMAT",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "dcomment",
+      "from": "\tif trailing {\n\t\tp.D.trailing(text, isLine)\n",
+      "to": "\tif trailing && !syntax.IsDocText(text) {\n\t\tp.D.trailing(text, isLine)\n",
+      "rule": "A trailing doc string stays trailing on its line in the canonical form; moved to its own line it would attach to what follows.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
+    },
+    {
+      "name": "format-doc-no-blank-before-directive",
+      "origin": "wf10 DOC-FORMAT",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "dcomment",
+      "from": "\t\tp.D.addText(eRaw, text, p.gapBlank(slash))\n",
+      "to": "\t\tp.D.addText(eRaw, text, p.gapBlank(slash) || syntax.IsDirectiveText(text))\n",
+      "rule": "No blank line comes between a doc string and the directive lines below it: the doc string stays attached to its declaration.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
     }
   ]
 }

@@ -240,6 +240,7 @@ func scenario() [][]string {
 		[]string{"project-set", "--command-id", "c40", "--actor", "root", "--key", "ergo", "--host", "box", "--path", "/w/ergo"},
 		[]string{"project-list"},
 		[]string{"project-resolve"},
+		[]string{"unknown-rows"},
 		[]string{"doc-put", "--command-id", "c41", "--actor", "root", "--run", "pin", "--unit", "u1", "--name", "spec.md", "--body", "# u1"},
 		[]string{"doc-get", "--run", "pin", "--unit", "u1", "--name", "spec.md"},
 		[]string{"doc-list", "--all-projects"},
