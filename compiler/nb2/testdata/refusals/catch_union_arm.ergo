@@ -1,0 +1,18 @@
+// catch_union_arm: a catch arm naming a union of the caught failures.
+type Low { N int }
+type High { N int }
+type Fail = Low | High
+
+func pick(n int) int fails Low | High {
+	if n < 3 { fail Low{n} }
+	if n > 7 { fail High{n} }
+	n * 10
+}
+
+func Main(argc int) string {
+	let a = pick(argc) catch {
+	case Fail:
+		-1
+	}
+	"\(a)"
+}
