@@ -706,8 +706,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "adapts",
-      "from": "\t\tif indexOf(want, x) < 0 {\n",
-      "to": "\t\tif false {\n",
+      "from": "\t\tif slices.Index(want, x) < 0 {\n",
+      "to": "\t\tif false && slices.Index(want, x) < 0 {\n",
       "rule": "A closure whose function fails with a type the value's failure set does not name is refused.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"

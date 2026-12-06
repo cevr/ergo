@@ -26,22 +26,13 @@ law FifoCommit(moves []int) {
 	let run = fold(moves)
 	let mut last = -1
 	for id in run.Served {
-		let at = index(run.Taken, id)
+		let at = slices.Index(run.Taken, id)
 		if at <= last {
 			return false
 		}
 		last = at
 	}
 	true
-}
-
-func index(ids []int, id int) int {
-	for i, x in ids {
-		if x == id {
-			return i
-		}
-	}
-	-1
 }
 
 // ReplaceIsConfirmed: a change that replaces a route is checked only after
