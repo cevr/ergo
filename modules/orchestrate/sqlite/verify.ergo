@@ -340,9 +340,9 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 26:
 		orchestrate.MarkLaneLanded{Host: "box", Path: "/lanes/\(slot)", Head: head, Commit: "m-\(slot)"}
 	case 27:
-		orchestrate.ReplaceQueue{Session: "ses-\(slot % 2)", Revision: index, Items: replaceItems(slot, queueKey), Close: "superseded", Reason: "law", Repo: json.Present[string]{"repo"}}
+		orchestrate.ReplaceQueue{Session: "ses-\(slot % 2)", Revision: index, Items: replaceItems(slot, queueKey), Close: "superseded", Reason: "law", Repo: json.Present{"repo"}}
 	case 28:
-		orchestrate.SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present[string]{"{\"rank\":\"A\"}"} }}
+		orchestrate.SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present{"{\"rank\":\"A\"}"} }}
 	case 29:
 		orchestrate.ReleaseCommitment{ID: commitID, Why: "law"}
 	case 30:
@@ -358,14 +358,14 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 
 // replaceItems are a drawn replace's entries: none, the slot's entry, or the slot's entry and one whose document is not JSON, which refuses the replace.
 func replaceItems(slot int, key string) []orchestrate.QueueEntry {
-	let entry = orchestrate.QueueEntry{Key: key, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "next", Meta: json.Present[string]{"{\"owner\":\"mine\"}"}, Tags: json.Absent}
+	let entry = orchestrate.QueueEntry{Key: key, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "next", Meta: json.Present{"{\"owner\":\"mine\"}"}, Tags: json.Absent}
 	match slot {
 	case 0:
 		[]orchestrate.QueueEntry{}
 	case 1:
 		[]orchestrate.QueueEntry{entry}
 	case _:
-		[]orchestrate.QueueEntry{entry, orchestrate.QueueEntry{..entry, Key: key + "-bad", Meta: json.Present[string]{"{ not json"}}}
+		[]orchestrate.QueueEntry{entry, orchestrate.QueueEntry{..entry, Key: key + "-bad", Meta: json.Present{"{ not json"}}}
 	}
 }
 

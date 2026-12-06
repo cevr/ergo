@@ -657,7 +657,7 @@ func generatedEnvelope(index int, code int) Envelope {
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
 		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: if slot == 1 { NoteCategory } else { "ruling" }, Scope: if slot == 1 { "host" } else { "run" }, UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: if slot == 2 { json.Present[string]{"2027-01-01T00:00:00Z"} } else { json.Absent }}
 	case 16:
-		RecordLanding{Repo: "repo", Run: runName, LandingNumber: if slot == 2 { json.Absent } else { json.Present[int]{slot + 1} }, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: if slot == 1 { json.Present[string]{"base-\(slot)"} } else { json.Absent }, Coverage: if slot == 1 { json.Present[string]{"{\"u-1\":\"held\"}"} } else { json.Absent }}
+		RecordLanding{Repo: "repo", Run: runName, LandingNumber: if slot == 2 { json.Absent } else { json.Present[int]{slot + 1} }, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: if slot == 1 { json.Present[string]{"base-\(slot)"} } else { json.Absent }, Coverage: if slot == 1 { json.Present{"{\"u-1\":\"held\"}"} } else { json.Absent }}
 	case 17:
 		RecordLedgerEvent{Repo: "repo", Run: runName, Kind: "dispatched", UnitID: option.Some[string]{"u-\(slot)"}, Summary: "Dispatched \(slot)", SourceKey: option.None, CreatedAt: option.None}
 	case 18:
@@ -717,9 +717,9 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 39:
 		MarkLaneLanded{Host: "box", Path: "/lanes/\(slot)", Head: head, Commit: "m-\(slot)"}
 	case 40:
-		ReplaceQueue{Session: "ses-1", Revision: index, Items: if slot == 0 { []QueueEntry{} } else { []QueueEntry{lawEntry(queueKey, slot)} }, Close: "superseded", Reason: "law", Repo: json.Present[string]{"repo"}}
+		ReplaceQueue{Session: "ses-1", Revision: index, Items: if slot == 0 { []QueueEntry{} } else { []QueueEntry{lawEntry(queueKey, slot)} }, Close: "superseded", Reason: "law", Repo: json.Present{"repo"}}
 	case 41:
-		SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present[string]{"{\"rank\":\"A\"}"} }}
+		SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present{"{\"rank\":\"A\"}"} }}
 	case 42:
 		ReleaseCommitment{ID: commitID, Why: "law"}
 	case 43:

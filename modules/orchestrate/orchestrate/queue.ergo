@@ -128,11 +128,11 @@ func scopeReplaceQueue(state State, out State, c ReplaceQueue) State {
 }
 
 func lawEntry(key string, priority int) QueueEntry {
-	QueueEntry{Key: key, Priority: priority, Title: key, Body: "", Status: "next", Meta: json.Present[string]{"{\"owner\":\"mine\"}"}, Tags: json.Absent}
+	QueueEntry{Key: key, Priority: priority, Title: key, Body: "", Status: "next", Meta: json.Present{"{\"owner\":\"mine\"}"}, Tags: json.Absent}
 }
 
 func lawReplace(session string, revision int, items []QueueEntry) ReplaceQueue {
-	ReplaceQueue{Session: session, Revision: revision, Items: items, Close: "superseded", Reason: "left the queue", Repo: json.Present[string]{"repo"}}
+	ReplaceQueue{Session: session, Revision: revision, Items: items, Close: "superseded", Reason: "left the queue", Repo: json.Present{"repo"}}
 }
 
 func queueKeys(q SessionQueue) []string {
@@ -149,7 +149,7 @@ law ReplaceQueueIsWhole(keep bool, revision int, other int) {
 	let mut s = lawApply(EmptyState(), lawEnv("rq-1", "law", 0, lawReplace("ses-a", 1, []QueueEntry{lawEntry("a:pool", 0), lawEntry("a:token", 1)})))
 	s = lawApply(s, lawEnv("rq-2", "law", 1, lawReplace("ses-b", 1, []QueueEntry{lawEntry("b:pool", other)})))
 	let before = s
-	let bad = lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("a:new", 0), QueueEntry{..lawEntry("a:bad", 1), Meta: json.Present[string]{"{ not json"}}})
+	let bad = lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("a:new", 0), QueueEntry{..lawEntry("a:bad", 1), Meta: json.Present{"{ not json"}}})
 	let refused = decideOutcome(s, lawEnv("rq-bad", "law", 2, bad))
 	let stolen = decideOutcome(s, lawEnv("rq-steal", "law", 2, lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("b:pool", 0)})))
 	let stealRefused = match stolen {

@@ -705,7 +705,7 @@ type Api {
 		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed:
 			return false
 		}
-		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: json.Present[int]{2}, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
+		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: json.Present{2}, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
 		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed:
 			return false
 		}
