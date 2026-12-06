@@ -30,14 +30,9 @@ import slices
 //     take from that top, or the owner's pop of the last item, came
 //     between. A hunter that finds work leaves the count and, when it
 //     was the last, notifies.
-//   - The hunt is a pass, as hunt() is: the inject queue (Take), then the
-//     victim's deque (StealLook), each its own step, so work can land in
-//     a queue after the hunter looked at it. A failed steal starts a new
-//     pass. Only a pass that found both empty lets the hunter set its
-//     sleeping flag and leave the count (Announce, which reads no queue);
-//     it then looks at every queue again (Recheck), which finds the work a
-//     notify skipped while it was counted searching, and only then blocks
-//     on its eventfd (Asleep), which a token ends (Wakeup).
+//   - A hunter that finds nothing sets its sleeping flag and leaves the
+//     count (Announce), looks at every queue again (Recheck) and only then
+//     blocks on its eventfd (Asleep), which a token ends (Wakeup).
 //
 // The reactor: each worker owns a ring (an io_uring; the kqueue on macOS)
 // and a heap of timers. A running fiber starts an operation on its
@@ -107,12 +102,6 @@ let Rechecking = 4
 let Asleep = 5
 let Checked = 6
 
-// A hunter's pass: the inject queue next, the victim's deque next, both
-// found empty.
-let AtInject = 0
-let AtVictim = 1
-let PassEmpty = 2
-
 // Fiber states.
 let New = 0
 let Ready = 1
@@ -152,7 +141,6 @@ type World {
 	Look   []int,
 	LookIt []int,
 	LookOk []bool,
-	Pass   []int,
 	FS     []int,
 	Op     []int,
 	OpW    []int,
@@ -170,7 +158,7 @@ func first() World {
 		WS:   []int{Busy, Search}, Run: []int{0, -1}, Pend: []int{NoNotify, NoNotify},
 		Flag: []bool{false, false}, Tok: []bool{false, false}, Alt: []bool{false, false},
 		Q:    [][]int{[]int{}, []int{}}, R: []int{-1, -1}, Inj: []int{}, XPend: NoNotify,
-		Look: []int{-1, -1}, LookIt: []int{-1, -1}, LookOk: []bool{false, false}, Pass: []int{AtInject, AtInject},
+		Look: []int{-1, -1}, LookIt: []int{-1, -1}, LookOk: []bool{false, false},
 		FS:   []int{Running, New},
 		Op:   []int{NoOp, NoOp}, OpW: []int{-1, -1}, Timer: []bool{false, false}, Stop: []bool{false, false},
 		Canc: []bool{false, false}, Inbox: []bool{false, false}, Kick: []bool{false, false}, Twice: false, Io: false,
@@ -275,7 +263,7 @@ func invalidate(w World, v int) World {
 }
 
 func run(w World, i int, f int) World {
-	World{..w, WS: slices.With(w.WS, i, Busy), Pass: slices.With(w.Pass, i, AtInject), Run: slices.With(w.Run, i, f), FS: slices.With(w.FS, f, Running)}
+	World{..w, WS: slices.With(w.WS, i, Busy), Run: slices.With(w.Run, i, f), FS: slices.With(w.FS, f, Running)}
 }
 
 func push(w World, i int, f int) World {
@@ -333,7 +321,7 @@ func take(w World, i int) option.Option[World] {
 		let fifo = if w.Alt[i] { or(takeInj(w, i), takeTop(w, i)) } else { or(takeTop(w, i), takeInj(w, i)) }
 		return or(fifo, takeR(w, i))
 	}
-	if s == Hunt && w.Pass[i] == AtInject {
+	if s == Hunt {
 		return takeInj(w, i)
 	}
 	option.None
@@ -369,7 +357,7 @@ func unhunt(w World, i int, w2 World) World {
 	if w.WS[i] != Hunt {
 		return w2
 	}
-	found(w, i, World{..w2, WS: slices.With(w2.WS, i, Search), Pass: slices.With(w2.Pass, i, AtInject)})
+	found(w, i, World{..w2, WS: slices.With(w2.WS, i, Search)})
 }
 
 func fiberStep(w World, k Kind, i int, g int) option.Option[World] {
@@ -508,16 +496,10 @@ func sysStep(fault int, w World, k SysKind, i int) option.Option[World] {
 		if s == Search || s == SearchFifo {
 			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt)}}
 		}
-		if s == Hunt && w.Pass[i] == AtInject {
-			return option.Some{World{..w, Pass: slices.With(w.Pass, i, AtVictim)}}
-		}
 		option.None
 	case StealLook:
-		if s != Hunt || w.Pass[i] != AtVictim || w.Look[i] >= 0 || ownFirst(w, i) {
+		if s != Hunt || w.Look[i] >= 0 || w.Q[v].Len() == 0 || ownFirst(w, i) {
 			return option.None
-		}
-		if w.Q[v].Len() == 0 {
-			return option.Some{World{..w, Pass: slices.With(w.Pass, i, PassEmpty)}}
 		}
 		option.Some[World]{Value: World{..w, Look: slices.With(w.Look, i, v), LookIt: slices.With(w.LookIt, i, w.Q[v][0]), LookOk: slices.With(w.LookOk, i, true)}}
 	case StealTake:
@@ -530,23 +512,21 @@ func sysStep(fault int, w World, k SysKind, i int) option.Option[World] {
 			let q = w.Q[v]
 			let rest = if q.Len() > 0 && q[0] == it { slices.Drop(q, 1) } else { q }
 			let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, rest)}, v)
-			return option.Some{found(w, i, World{..w2, WS: slices.With(w2.WS, i, Busy), Run: slices.With(w2.Run, i, it), Pass: slices.With(w2.Pass, i, AtInject)})}
+			return option.Some[World]{Value: found(w, i, World{..w2, WS: slices.With(w2.WS, i, Busy), Run: slices.With(w2.Run, i, it)})}
 		}
 		if !w.LookOk[i] {
-			// hunt()'s retry: a new pass from the inject queue.
-			return option.Some{World{..cleared, Pass: slices.With(cleared.Pass, i, AtInject)}}
+			return option.Some[World]{Value: cleared}
 		}
 		let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, slices.Drop(w.Q[v], 1))}, v)
 		option.Some[World]{Value: found(w, i, run(w2, i, it))}
 	case Announce:
-		if s != Hunt || w.Pass[i] != PassEmpty {
+		if s != Hunt || w.Look[i] >= 0 || w.Q[v].Len() > 0 || w.Inj.Len() > 0 || ownFirst(w, i) {
 			return option.None
 		}
-		let done = World{..w, Pass: slices.With(w.Pass, i, AtInject)}
 		if fault == LostWakeFault {
-			return option.Some{World{..done, WS: slices.With(done.WS, i, Checked)}}
+			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Checked)}}
 		}
-		option.Some{World{..done, WS: slices.With(done.WS, i, Rechecking), Flag: slices.With(done.Flag, i, true)}}
+		option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Rechecking), Flag: slices.With(w.Flag, i, true)}}
 	case Recheck:
 		if s == Checked {
 			return option.Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep), Flag: slices.With(w.Flag, i, true)}}
