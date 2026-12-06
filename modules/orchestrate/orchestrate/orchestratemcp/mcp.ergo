@@ -13,7 +13,7 @@ type Request = orchestrateapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of orchestrate.Api, in its order.
-let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "planning-open", "dock", "verify-record", "hand-back-record", "hand-back-route", "start-record", "review-set", "run-close", "lane-report", "lane-list", "leftover", "run-receipt", "unit-result", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-set", "commitment-release", "commitment-reopen", "commitment-list", "project-set", "project-list", "project-resolve", "doc-put", "doc-get", "doc-list", "land-queue-add", "land-queue-list", "land-queue-set", "queue-upsert", "queue-remove", "queue-list", "queue-replace", "queue-get", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since", "query", "session-report", "unit-plan", "run-set", "run-plan", "edge-add", "edge-meet", "edge-list", "unit-landed-observed", "reconcile"}
+let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "planning-open", "dock", "verify-record", "hand-back-record", "hand-back-route", "start-record", "review-set", "run-close", "lane-report", "lane-list", "leftover", "run-receipt", "unit-result", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-set", "commitment-release", "commitment-reopen", "commitment-list", "project-set", "unknown-rows", "project-list", "project-resolve", "doc-put", "doc-get", "doc-list", "land-queue-add", "land-queue-list", "land-queue-set", "queue-upsert", "queue-remove", "queue-list", "queue-replace", "queue-get", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since", "query", "session-report", "unit-plan", "run-set", "run-plan", "edge-add", "edge-meet", "edge-list", "unit-landed-observed", "reconcile"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -75,6 +75,8 @@ func Description(name string) string {
 		orchestrateapi.Doc(orchestrateapi.CommitmentListOp)
 	case "project-set":
 		orchestrateapi.Doc(orchestrateapi.ProjectSetOp)
+	case "unknown-rows":
+		orchestrateapi.Doc(orchestrateapi.UnknownRowsOp)
 	case "project-list":
 		orchestrateapi.Doc(orchestrateapi.ProjectListOp)
 	case "project-resolve":
@@ -225,6 +227,8 @@ func Input(name string) json.Value {
 		orchestrateapi.Schema(orchestrateapi.CommitmentListOp)
 	case "project-set":
 		orchestrateapi.Schema(orchestrateapi.ProjectSetOp)
+	case "unknown-rows":
+		orchestrateapi.Schema(orchestrateapi.UnknownRowsOp)
 	case "project-list":
 		orchestrateapi.Schema(orchestrateapi.ProjectListOp)
 	case "project-resolve":
@@ -375,6 +379,8 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("CommitmentListRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "project-set":
 		rpc.Tagged("ProjectSetRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "unknown-rows":
+		rpc.Tagged("UnknownRowsRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "project-list":
 		rpc.Tagged("ProjectListRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "project-resolve":
@@ -528,6 +534,8 @@ func Arguments(r Request) (string, json.Value) {
 		("commitment-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.ProjectSetRequest as x:
 		("project-set", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case orchestrateapi.UnknownRowsRequest as x:
+		("unknown-rows", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.ProjectListRequest as x:
 		("project-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.ProjectResolveRequest as x:
@@ -677,6 +685,8 @@ func Show(o orchestrateapi.Outcome) json.Value fails mcp.ToolError {
 		case orchestrateapi.CommitmentListReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.ProjectSetReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case orchestrateapi.UnknownRowsReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.ProjectListReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -904,6 +914,9 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 		case orchestrateapi.ProjectSetRequest:
 			let v = try rpc.Decode[orchestrate.Project]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.ProjectSetReply{Value: v}}
+		case orchestrateapi.UnknownRowsRequest:
+			let v = try rpc.Decode[orchestrate.SkippedRows]("value", text)
+			orchestrateapi.Done{Reply: orchestrateapi.UnknownRowsReply{Value: v}}
 		case orchestrateapi.ProjectListRequest:
 			let v = try rpc.Decode[[]orchestrate.Project]("value", text)
 			orchestrateapi.Done{Reply: orchestrateapi.ProjectListReply{Value: v}}
@@ -2182,6 +2195,14 @@ func ReadAnswer(r Request, result mcp.Called) orchestrateapi.Outcome fails rpc.T
 				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool project-set answered an undeclared failure: " + text}
+			}
+		case orchestrateapi.UnknownRowsRequest:
+			match rpc.TagOf(text) {
+			case "StoreFailed":
+				let e = try rpc.Decode[orchestrate.StoreFailed]("failure", text)
+				orchestrateapi.Rejected{Failure: orchestrateapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool unknown-rows answered an undeclared failure: " + text}
 			}
 		case orchestrateapi.ProjectListRequest:
 			match rpc.TagOf(text) {
