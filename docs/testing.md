@@ -370,7 +370,7 @@ fresh-reads-law-verdicts.
 | 1 | at least one test failed; the other tests still ran |
 | 2 | a defect happened (a Go panic, for example a division by zero), or the invocation was invalid |
 
-A defect is not a failed assert. It fails its own test or law only: the runner prints `FAIL Divides: defect: runtime error: integer divide by zero at tests.ergo:12:2`, the later tests and laws run, and the run exits 2. A defect while the package initializes, before any test runs, stops the run with the runtime's report and exit 2.
+A defect is not a failed assert. It fails its own test or law only: the runner prints `FAIL Divides: defect: runtime error: integer divide by zero at tests.ergo:12:2`, the later tests and laws run, and the run exits 2. The evaluator and the self-hosted runner name the faulting expression's column; the built Go-route binary names its line and prints column 0, since a Go panic's stack keeps no column (the direct backend's test binary owns its fault sites and must carry the column). A defect while the package initializes, before any test runs, stops the run with the runtime's report and exit 2.
 
 ## Builds
 

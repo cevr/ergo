@@ -5,7 +5,7 @@ This file is the dated log of the owner's decisions for Ergo, newest first. A de
 ## Owner direction, 2026-12-06
 
 - **A defect fails its own test or law; the run goes on.** Owner, asked whether `ergo test` should keep going after a defect (verbatim): "Yes, keep going after a defect (recommended)". Decided: a defect raised in a test's or law's body fails that obligation with the defect's reason and the faulting expression's site (`FAIL Name: defect: <reason> at <file:line:col>`), and the later tests and laws run. Unchanged from the 2026-11-04 ruling "A defect stops the test run": the exit codes (0 all pass, 1 a test failed, 2 a defect happened or the invocation was invalid), and a defect while the package initializes still stops the package with exit 2. The ruling's ground, that shared state is not trusted after a defect, does not hold where each case runs in fresh state: the self-hosted evaluator gives each case a new VM and initializes the package's globals again.
-  - All four runners behave so: the self-hosted evaluator (compiler/eval), the self-hosted test runner (compiler/testexec), the Go evaluator (internal/stage0/eval), and the built Go test binary (internal/stage0/lower), which GO-DEFECT-TIERS-JOIN held to one text.
+  - All four runners behave so: the self-hosted evaluator (compiler/eval), the self-hosted test runner (compiler/testexec), the Go evaluator (internal/stage0/eval), and the built Go test binary (internal/stage0/lower), which GO-DEFECT-TIERS-JOIN joined to them (its FAIL line names the faulting line; a Go panic's stack keeps no column, so it prints column 0).
 
 ## Owner direction, 2026-12-05
 
