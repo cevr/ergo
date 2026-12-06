@@ -250,6 +250,19 @@ github.com/cevr/ergo/runtime/v1.RefModify	c	ergo_ref_modify	h,func	R
 github.com/cevr/ergo/runtime/v1.Ref.Get	c	ergo_ref_get	h	T
 github.com/cevr/ergo/runtime/v1.Ref.Set	c	ergo_ref_set	h,T	
 github.com/cevr/ergo/runtime/v1.Ref.Update	c	ergo_ref_update	h,func(T)T	
+github.com/cevr/ergo/runtime/v1.Int64	t	cell
+github.com/cevr/ergo/runtime/v1.Bool	t	cell
+github.com/cevr/ergo/runtime/v1.NewInt64	c	ergo_atomic_new_int64	int64	h
+github.com/cevr/ergo/runtime/v1.Int64.Load	c	ergo_atomic_int64_load	h	int64
+github.com/cevr/ergo/runtime/v1.Int64.Store	c	ergo_atomic_int64_store	h,int64	
+github.com/cevr/ergo/runtime/v1.Int64.Add	c	ergo_atomic_int64_add	h,int64	int64
+github.com/cevr/ergo/runtime/v1.Int64.Swap	c	ergo_atomic_int64_swap	h,int64	int64
+github.com/cevr/ergo/runtime/v1.Int64.CompareAndSwap	c	ergo_atomic_int64_compare_and_swap	h,int64,int64	bool
+github.com/cevr/ergo/runtime/v1.NewBool	c	ergo_atomic_new_bool	bool	h
+github.com/cevr/ergo/runtime/v1.Bool.Load	c	ergo_atomic_bool_load	h	bool
+github.com/cevr/ergo/runtime/v1.Bool.Store	c	ergo_atomic_bool_store	h,bool	
+github.com/cevr/ergo/runtime/v1.Bool.Swap	c	ergo_atomic_bool_swap	h,bool	bool
+github.com/cevr/ergo/runtime/v1.Bool.CompareAndSwap	c	ergo_atomic_bool_compare_and_swap	h,bool,bool	bool
 github.com/cevr/ergo/runtime/v1/redacted.NewRedacted	c	ergo_redacted_new	desc,T	h
 github.com/cevr/ergo/runtime/v1/redacted.Redacted.Reveal	c	ergo_redacted_reveal	h	T
 github.com/cevr/ergo/runtime/v1.New	c	ergo_queue_new	desc,int	h
@@ -316,3 +329,8 @@ github.com/cevr/ergo/runtime/v1.MathToInt32	math	toInt32Body
 github.com/cevr/ergo/runtime/v1.MathToUint8	math	toUint8Body
 github.com/cevr/ergo/runtime/v1.MathToUint16	math	toUint16Body
 github.com/cevr/ergo/runtime/v1.MathToUint32	math	toUint32Body
+github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana	release
+github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana	names
+github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana	tzif
+github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
+github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
