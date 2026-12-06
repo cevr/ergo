@@ -31,6 +31,9 @@
 #   LAND_WORK         work, for the rows and lines merge drivers (work)
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
+#   LAND_RESIDUE      the residue command (go run ./scripts/residue). The Light verify
+#                     runs it with -fix first (its fixes are committed, its exit
+#                     recorded), then alone as a line: a finding left fails the landing
 #   LAND_VERIFY_STOP  1: the Light verify stops at its first failed line (empty: every
 #                     line runs and the end names each failed one)
 #   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
@@ -47,6 +50,8 @@
 # The dry run's (scripts/land/dry.sh), honoured only when LAND_DRY_ROOT holds
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
+# Under LAND_TOOLS=skip a command named by LAND_RESIDUE still runs: the
+# variable is the dry case's seam, as LAND_AFTER is.
 #
 # A landing writes landing.state as it goes (group, mode, main at its start,
 # step reached, candidate, lease attempt) and holds run.lock while it, or a
@@ -82,6 +87,7 @@ setup() {
   PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
+  RESIDUE=${LAND_RESIDUE:-go run ./scripts/residue}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
   AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
   TOOLS=${LAND_TOOLS:-run}
@@ -409,15 +415,18 @@ vline() {
 }
 
 # lander_cheap runs the lander's own checks of under about a minute, before
-# the heads' lines: residue (its fixes are committed, its exit recorded, not
-# blocking), the Unreachable ratchet, the format fixpoint, the std checks.
+# the heads' lines: residue (its -fix pass first, whose fixes are committed
+# and whose exit is recorded; then residue alone, a line: a finding left
+# fails the landing), the Unreachable ratchet, the format fixpoint, the std
+# checks.
 lander_cheap() {
-  echo "== go run ./scripts/residue -fix (recorded, not blocking)"
-  if [ "$TOOLS" = skip ]; then
-    echo "RESIDUE exit skipped $(now)"
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_RESIDUE:-}" ]; then
+    echo "-- $RESIDUE (skipped: LAND_TOOLS=skip)"
   else
-    bounded timeout "$VERIFY_TIMEOUT" go run ./scripts/residue -fix </dev/null
-    echo "RESIDUE exit $? $(now)"
+    echo "== $RESIDUE -fix (its fixes are committed; the line after it blocks)"
+    bounded timeout "$VERIFY_TIMEOUT" sh -c "$RESIDUE -fix" </dev/null
+    echo "RESIDUE -fix exit $? $(now)"
+    vline "$RESIDUE" bounded timeout "$VERIFY_TIMEOUT" sh -c "$RESIDUE" || return 1
   fi
   max=${UNREACHABLE_MAX:-$(unreachable_count "$P")}
   have=$(unreachable_count '')

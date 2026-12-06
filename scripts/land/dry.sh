@@ -49,6 +49,10 @@
 #      (another process fetches there) replaces FETCH_HEAD: the landing
 #      fast-forwards to the hash it landed, not to FETCH_HEAD, and ends
 #      LANDED with origin, hub and base at the one new hash
+#  16  residue blocks: a residue (LAND_RESIDUE) whose -fix pass fixes a file and
+#      exits 1 while the check after it passes lands, the fix in the landed
+#      commit; one whose check still finds something lands nothing, its line
+#      named at the end
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -64,7 +68,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -552,9 +556,41 @@ case15() {
   report 15 ok "a fetch into the base during its step replaced FETCH_HEAD; the landing ended LANDED with origin = hub = base = $(echo "$got" | cut -c1-9), not FETCH_HEAD"
 }
 
+# case16 names a residue command (LAND_RESIDUE): with -fix it writes a file
+# (a fix) and exits 1, as residue -fix does when something is left; alone it
+# exits as DRY16_RED says. A clean check lands the fix; a finding left lands
+# nothing and is named at the end.
+case16() {
+  res=$T/residue-16
+  {
+    printf '%s\n' '#!/bin/sh'
+    printf '%s\n' 'if [ "${1:-}" = -fix ]; then echo dry-16-fixed >dry-16-fixed; exit 1; fi'
+    printf '%s\n' 'if [ -n "${DRY16_RED:-}" ]; then echo "residue: dry-16: a finding"; exit 1; fi'
+    printf '%s\n' 'exit 0'
+  } >"$res" || { report 16 fail 'the residue script'; return; }
+  before=$(main_of)
+  h=$(mkhead dry-16 "$before") || { report 16 fail 'mkhead'; return; }
+  out=$(LAND_RESIDUE="sh $res" sh "$LAND" run --group d16 --mode ordinary --head "dry-16=$h" 2>&1)
+  [ $? = 0 ] || { report 16 fail "a residue -fix exit 1 with a clean check did not land: $out"; return; }
+  got=$(landed_once "$before") || { report 16 fail "$got"; return; }
+  [ "$(git -C "$T/hub" show "$got:dry-16-fixed")" = dry-16-fixed ] || { report 16 fail 'the -fix pass'"'"'s fix is not in the landed commit'; return; }
+  before=$(three)
+  h=$(mkhead dry-16r "$(main_of)") || { report 16 fail 'mkhead'; return; }
+  out=$(DRY16_RED=1 LAND_RESIDUE="sh $res" sh "$LAND" run --group d16r --mode ordinary --head "dry-16r=$h" \
+    --verify 'touch "$LAND_DRY_ROOT/ran-16"' 2>&1)
+  [ $? != 0 ] || { report 16 fail "a residue finding landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 16 fail "the hashes moved: $before -> $(three)"; return; }
+  log=$T/logs/gd16r.log
+  grep -qxF "  exit 1: sh $res" "$log" && grep -q '^DONE FAILED' "$log" ||
+    { report 16 fail 'the end does not name the residue line, or no DONE FAILED'; return; }
+  [ -f "$T/ran-16" ] || { report 16 fail 'the line after the residue line did not run'; return; }
+  lane_clean || { report 16 fail 'the batch lane is dirty'; return; }
+  report 16 ok "residue -fix's fix landed with its exit 1 recorded; a finding left after it landed nothing and was named"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

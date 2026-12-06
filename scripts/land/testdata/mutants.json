@@ -32,6 +32,11 @@
       "{root}/scripts/land/dry.sh",
       "15"
     ],
+    "dry-16": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "16"
+    ],
     "dry-2": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -348,6 +353,17 @@
       "rule": "The base fast-forwards to the hash the landing landed, named before its fetch: a fetch into the base between the two commands replaces FETCH_HEAD, and merging it lands another commit or fails.",
       "killers": [
         "command:dry-15"
+      ]
+    },
+    {
+      "name": "land-residue-not-blocking",
+      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r1 (land.sh ran residue as 'recorded, not blocking': a merged tree with a residue finding landed and left main red for a check the lander already runs)",
+      "file": "scripts/land/land.sh",
+      "from": "    vline \"$RESIDUE\" bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$RESIDUE\" || return 1\n",
+      "to": "",
+      "rule": "After residue's -fix pass, residue runs alone as a line of the Light verify: a finding left fails the landing and is named at the end; nothing lands.",
+      "killers": [
+        "command:dry-16"
       ]
     }
   ]
