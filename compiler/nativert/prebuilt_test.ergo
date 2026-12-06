@@ -1,6 +1,7 @@
 import embed
 import exec
 import fs
+import option
 import os
 
 let freeStartC = embed.File[string]("free_start.c")
@@ -103,6 +104,97 @@ test PrebuiltLinuxAmd64MatchesFreestandingUnits {
 		assert obj[18] == byte(62) && obj[19] == byte(0)
 	}
 	assert PrebuiltSourcesSHA256.Len() == 64
+}
+
+// elfSymbols are the global and weak symbols of an ELF64 relocatable
+// object: those it defines (Strong when not weak), and those it needs
+// (undefined and not weak; a weak reference pulls nothing).
+type elfSymbols { Strong []string, Weak []string, Needed []string }
+
+func elfWord(b []byte, at int, n int) uint64 {
+	let mut v = uint64(0)
+	for i in 0..n {
+		v = v | (uint64(b[at+i]) << uint64(8*i))
+	}
+	v
+}
+
+func elfName(b []byte, at int) string {
+	let mut end = at
+	for end < b.Len() && b[end] != byte(0) {
+		end = end + 1
+	}
+	b[at:end].Text()
+}
+
+func readElfSymbols(obj []byte) elfSymbols {
+	let shoff = int(elfWord(obj, 40, 8))
+	let shentsize = int(elfWord(obj, 58, 2))
+	let shnum = int(elfWord(obj, 60, 2))
+	let mut out = elfSymbols{Strong: []string{}, Weak: []string{}, Needed: []string{}}
+	for i in 0..shnum {
+		let sh = shoff + i*shentsize
+		// SHT_SYMTAB
+		if elfWord(obj, sh+4, 4) != uint64(2) {
+			continue
+		}
+		let off = int(elfWord(obj, sh+24, 8))
+		let size = int(elfWord(obj, sh+32, 8))
+		let strtab = int(elfWord(obj, shoff+int(elfWord(obj, sh+40, 4))*shentsize+24, 8))
+		let ent = int(elfWord(obj, sh+56, 8))
+		let mut at = off
+		for at < off+size {
+			let bind = obj[at+4] >> byte(4)
+			let shndx = elfWord(obj, at+6, 2)
+			let name = elfName(obj, strtab+int(elfWord(obj, at, 4)))
+			// STB_GLOBAL 1, STB_WEAK 2; SHN_UNDEF 0
+			if name != "" && (bind == byte(1) || bind == byte(2)) {
+				if shndx != uint64(0) {
+					if bind == byte(1) {
+						out.Strong = out.Strong.Append(name)
+					} else {
+						out.Weak = out.Weak.Append(name)
+					}
+				} else if bind == byte(1) {
+					out.Needed = out.Needed.Append(name)
+				}
+			}
+			at = at + ent
+		}
+	}
+	out
+}
+
+// PrebuiltIncludesFiberSchedulerAndTaskBridge: the prebuilt linux/amd64
+// runtime nb2 links in process carries the M:N fiber scheduler (fiber.c,
+// sched.c and the Linux reactors) and the typed task bridge over it, links
+// whole with no symbol defined twice and none it needs left undefined,
+// and FreeScheduler's layers share no C unit with Freestanding (a program
+// that links both defines nothing twice).
+test PrebuiltIncludesFiberSchedulerAndTaskBridge {
+	let mut units = Map[string, bool]{}
+	for s in Freestanding() {
+		units[s.Name] = true
+	}
+	for s in FreeScheduler() {
+		assert units.Get(s.Name) == option.None
+	}
+	let mut defined = Map[string, bool]{}
+	let mut needed = []string{}
+	for obj in PrebuiltLinuxAmd64() {
+		let syms = readElfSymbols(obj)
+		for n in syms.Strong {
+			assert defined.Get(n) == option.None
+			defined[n] = true
+		}
+		needed = needed.Concat(syms.Needed)
+	}
+	for n in needed {
+		assert defined.Get(n) == option.Some{true}
+	}
+	for n in []string{"ergo_sched_run", "ergo_spawn", "ergo_join", "ergo_yield", "ergo_ctx_switch", "ergo_steps_trap", "ergo_stack_trap", "ergo_reactor_uring", "ergo_reactor_fake"} {
+		assert defined.Get(n) == option.Some{true}
+	}
 }
 
 test FreestandingFlagsForPinsSeedAndPrefixMap {

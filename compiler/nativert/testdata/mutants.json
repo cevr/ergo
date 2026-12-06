@@ -659,6 +659,39 @@
       "killers": [
         "make:compiler/nativert:test-stack"
       ]
+    },
+    {
+      "name": "nativert-fiber-bridge-drops-stack-limit",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/sched.c",
+      "from": "    t->stack_limit = (uintptr_t)f->slot + ERGO_STACK_RED_ZONE;\n",
+      "to": "",
+      "rule": "A fiber runs with its own stack limit at the thread block's %fs:16 (its slot's low end plus the red zone), set at every switch in, so a prologue's compare catches its overflow on whichever worker it resumes. sched_test.c's outer_main and test_stack_overflow, freestanding.",
+      "killers": [
+        "make:compiler/nativert:test-sched-free"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-clobbers-caller-words",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/sched.c",
+      "from": "\n    *tls_now() = outer;",
+      "to": "\n    (void)outer;",
+      "rule": "ergo_sched_run gives the calling thread (worker 0) its %fs:8 steps_remaining and %fs:16 stack_limit back when the run ends. sched_test.c's test_outer_words, freestanding.",
+      "killers": [
+        "make:compiler/nativert:test-sched-free"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-sched-twice",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/nativert.ergo",
+      "from": "\t\tSource{Name: \"actor.h\", Bytes: actorH},\n\t\tSource{Name: \"scope.c\", Bytes: scopeC},",
+      "to": "\t\tSource{Name: \"actor.h\", Bytes: actorH},\n\t\tSource{Name: \"scope.c\", Bytes: scopeC},\n\t\tSource{Name: \"sched.c\", Bytes: schedC},",
+      "rule": "FreeScheduler shares no C unit with Freestanding, which now holds the scheduler: a program that links both defines no symbol twice.",
+      "killers": [
+        "compiler/nativert:PrebuiltIncludesFiberSchedulerAndTaskBridge"
+      ]
     }
   ]
 }

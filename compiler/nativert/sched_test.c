@@ -368,6 +368,33 @@ static void test_stack_overflow(void) {
     CHECK(atomic_load(&peers) == 16u);
 }
 
+/* ---- the run gives the calling thread its words back ---- */
+
+static void outer_main(void *arg) {
+    ErgoFiber *f = ergo_fiber_self();
+    CHECK(ERGO_SCHED_TLS_PTR()->stack_limit == (uintptr_t)f->slot + ERGO_STACK_RED_ZONE);
+    CHECK(ergo_join(ergo_spawn(peer, arg)).status == ERGO_FIBER_DONE);
+}
+
+/* Worker 0 is the caller's thread: after ergo_sched_run its %fs:8
+   steps_remaining and %fs:16 stack_limit are what they were before, so
+   code that runs the scheduler keeps its own stack limit. */
+static void test_outer_words(uint32_t workers) {
+    _Atomic uint64_t peers = 0u;
+    ErgoSchedTLS *t = ERGO_SCHED_TLS_PTR();
+    ErgoSchedTLS before = *t;
+    t->steps_remaining = 12345;
+    t->stack_limit = (uintptr_t)0x1000u;
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, outer_main, (void *)&peers, NULL) == 0);
+    t = ERGO_SCHED_TLS_PTR();
+    CHECK(t->steps_remaining == 12345);
+    CHECK(t->stack_limit == (uintptr_t)0x1000u);
+    CHECK(t->fiber == NULL);
+    CHECK(atomic_load(&peers) == 1u);
+    *t = before;
+}
+
 /* ---- a wake from a thread that is no worker (the inject queue) ---- */
 
 static _Atomic(ErgoFiber *) parked_fiber;
@@ -601,6 +628,8 @@ int main(int argc, char **argv) {
     test_trap_registers();
 #endif
     test_stack_overflow();
+    test_outer_words(1u);
+    test_outer_words(3u);
     test_outside_wake(1u);
     test_outside_wake(3u);
     test_deterministic();
