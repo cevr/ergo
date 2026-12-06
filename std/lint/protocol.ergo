@@ -136,7 +136,7 @@ func decimal(text string) int {
 		}
 	}
 	strconv.Atoi(text) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		return -1
 	}
 }
@@ -228,7 +228,7 @@ law AnswerAdmitsAndChecks(offset int, length int, sameVersion bool) {
 	let version = if sameVersion { "1" } else { "2" }
 	let text = "{\"id\":\"i\",\"pack\":{\"namespace\":\"ns\",\"version\":\"0\",\"identity\":\"x\"},\"rules\":[{\"name\":\"probe\",\"version\":\"" + version + "\",\"options\":{}}],\"snapshot\":" + EncodeSnapshot(s) + "}"
 	let answer = Answer(p, WriteFrame(text)) catch {
-	case _:
+	case FrameMalformed | VersionUnsupported | RequestTooLarge | RequestInvalid:
 		return false
 	}
 	let frame = ReadFrame(answer) catch {

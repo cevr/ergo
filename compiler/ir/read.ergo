@@ -195,7 +195,7 @@ func scanValue(sc mut scan) jv fails Malformed {
 			return bad(start, "a number outside 32 bits")
 		}
 	}
-	jnum{V: uint32(if neg { -n } else { n })}
+	jnum{V: uint32((if neg { -n } else { n }) & 0xffffffff)}
 }
 
 func field(o jobj, key string) jv {
