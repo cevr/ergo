@@ -6,7 +6,7 @@
       "origin": "wf10 FLEET-MODEL",
       "file": "models/fleet/fleet.ergo",
       "decl": "next",
-      "from": "let matches = w.Rec.Epoch == n.Seen\n\t\tif !matches && f != UnconditionalClaimFault {",
+      "from": "if !matches && f != UnconditionalClaimFault {",
       "to": "if false {",
       "rule": "A claim is a conditional create or a compare-and-swap on the epoch read; two claims of one read give two writers of one epoch (law Design.OneWriterPerEpoch).",
       "killers": ["models/fleet:law:Design.OneWriterPerEpoch"]
@@ -48,8 +48,8 @@
       "decl": "next",
       "from": "let n2 = if n.Holds { Node{..deposed(n), Seen: seen} }",
       "to": "let n2 = if false { Node{..deposed(n), Seen: seen} }",
-      "rule": "A holder whose record moved on learns it on its renewal read, so a stale holder is deposed within one read (law Design.StaleHolderDeposedWithinOneRead).",
-      "killers": ["models/fleet:law:Design.StaleHolderDeposedWithinOneRead"]
+      "rule": "A holder whose record moved on learns it on its renewal read, so a live node with a valid lease can take the cell over (law Design.TakenOverWithin).",
+      "killers": ["models/fleet:law:Design.TakenOverWithin"]
     },
     {
       "name": "fleet-checkpoint-with-a-tail", "origin": "wf10 FLEET-REPLICATE r2",

@@ -78,7 +78,7 @@ func callNext(f int, w CallWorld, a CallAct) option.Option[CallWorld] {
 	case SendCall:
 		// The send consumes the request (except under KeptRequest). A peer
 		// that is down accepts no connection: PeerUnreachable at once.
-		if !w.Held || w.Waiting {
+		if !w.Held || w.Waiting || w.Out != 0 && f != KeptFault {
 			return option.None
 		}
 		let held = f == KeptFault
