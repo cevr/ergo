@@ -1,0 +1,230 @@
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import slices
+import strings
+
+// Affinity is the type a column is declared with, one of the four
+// sqlmap types: INTEGER, REAL, TEXT and BLOB.
+type Affinity = Integer{} | Real{} | Text{} | Blob{}
+
+// Column is one column of a CREATE TABLE statement.
+type Column { Name string, Type Affinity, NotNull bool, PrimaryKey bool }
+
+// Table is the columns a CREATE TABLE statement declares.
+type Table { Name string, Columns []Column }
+
+// nullable holds when a read of c can be NULL: a column is NULL unless
+// it is NOT NULL or an INTEGER PRIMARY KEY, the rowid. A PRIMARY KEY of
+// another type takes NULL in a rowid table (sqlite.org/lang_createtable.html).
+func nullable(c Column) bool { !c.NotNull && !rowid(c) }
+
+// rowid holds when c is an INTEGER PRIMARY KEY: the rowid, never NULL,
+// which an INSERT that leaves it unset assigns.
+func rowid(c Column) bool { c.PrimaryKey && c.Type == Integer }
+
+// sqlType is the declared type of a.
+func sqlType(a Affinity) string {
+	match a {
+	case Integer:
+		"INTEGER"
+	case Real:
+		"REAL"
+	case Text:
+		"TEXT"
+	case Blob:
+		"BLOB"
+	}
+}
+
+// stepText is the text of s, its statements joined by ";\n": the bytes
+// of its companion, so that an offset into one is an offset into the
+// other.
+func stepText(s migrate.Step) string {
+	let mut b = strings.NewBuilder()
+	for k, st in s.Stmts {
+		if k > 0 {
+			b.WriteString(";\n")
+		}
+		b.WriteString(st)
+	}
+	b.String()
+}
+
+// Fold is the tables the CREATE TABLE statements of steps declare, in
+// order. Any other statement, or a part of one that sqlmap does not
+// type, is Refused in the step that holds it.
+func Fold(steps []migrate.Step) []Table fails Refused {
+	let mut tables = []Table{}
+	for k, s in steps {
+		tables = try foldStep(tables, uint32(k), stepText(s))
+	}
+	tables
+}
+
+// foldStep is tables and the tables the step numbered step, with text
+// src, creates.
+func foldStep(tables []Table, step uint32, src string) []Table fails Refused {
+	foldText(tables, src) catch { case Refused as r: return inStep(r, step) }
+}
+
+func foldText(tables []Table, src string) []Table fails Refused {
+	let ts = try tokens(src)
+	let last = ts.Len() - 1
+	let mut out = tables
+	let mut names = slices.WithCapacity[string](tables.Len())
+	let mut keys = slices.WithCapacity[string](tables.Len())
+	for t in tables {
+		names = names.Append(t.Name)
+		keys = keys.Append(strings.ToUpper(t.Name))
+	}
+	let mut i = 0
+	for i < last {
+		if punct(src, ts[i], byte(';')) {
+			i = i + 1
+			continue
+		}
+		let (t, next) = try createTable(names, keys, src, ts, i)
+		out = out.Append(t)
+		names = names.Append(t.Name)
+		keys = keys.Append(strings.ToUpper(t.Name))
+		i = next
+	}
+	out
+}
+
+// keyword is t in upper case when it is a word whose upper case has its
+// length, so that it equals a keyword only when SQLite reads it as one;
+// else "".
+func keyword(src string, t token) string {
+	if t.kind != Word {
+		return ""
+	}
+	let w = strings.ToUpper(text(src, t))
+	if w.Len() != t.end-t.start {
+		return ""
+	}
+	w
+}
+
+// declared holds when name is one of names, whose upper cases are keys:
+// the keys find a candidate in one comparison each, sameName decides it.
+func declared(names []string, keys []string, name string) bool {
+	let key = strings.ToUpper(name)
+	for k, n in names {
+		if keys[k] == key && sameName(n, name) {
+			return true
+		}
+	}
+	false
+}
+
+// createTable is the table of the CREATE TABLE statement at i, after the
+// tables names declared so far (keys their upper cases), and the index
+// of the token after it.
+func createTable(names []string, keys []string, src string, ts []token, i int) (Table, int) fails Refused {
+	if keyword(src, ts[i]) != "CREATE" {
+		return refuse(ts[i], "SQ001", "sqlmap folds CREATE TABLE statements, not "+text(src, ts[i]))
+	}
+	if keyword(src, ts[i+1]) != "TABLE" {
+		return refuse(ts[i+1], "SQ001", "sqlmap folds CREATE TABLE statements, not CREATE "+text(src, ts[i+1]))
+	}
+	let nt = ts[i+2]
+	if nt.kind != Word || keyword(src, nt) == "IF" {
+		return unexpected(src, nt, "a table name")
+	}
+	let name = text(src, nt)
+	if declared(names, keys, name) {
+		return refuse(nt, "SQ010", "table "+name+" is created twice")
+	}
+	if !punct(src, ts[i+3], byte('(')) {
+		return unexpected(src, ts[i+3], "( and the columns")
+	}
+	let mut cols = []Column{}
+	let mut colNames = []string{}
+	let mut colKeys = []string{}
+	let mut key = false
+	let mut j = i + 4
+	for {
+		let (c, next) = try columnDef(src, ts, j, colNames, colKeys, key)
+		cols = cols.Append(c)
+		colNames = colNames.Append(c.Name)
+		colKeys = colKeys.Append(strings.ToUpper(c.Name))
+		key = key || c.PrimaryKey
+		j = next
+		if punct(src, ts[j], byte(',')) {
+			j = j + 1
+			continue
+		}
+		if punct(src, ts[j], byte(')')) {
+			break
+		}
+		return unexpected(src, ts[j], ", or )")
+	}
+	j = j + 1
+	let opt = keyword(src, ts[j])
+	if opt == "STRICT" || opt == "WITHOUT" {
+		return refuse(ts[j], "SQ009", "sqlmap types rowid tables, without STRICT or WITHOUT ROWID")
+	}
+	if !punct(src, ts[j], byte(';')) && j != ts.Len()-1 {
+		return unexpected(src, ts[j], "; or the end")
+	}
+	(Table{Name: name, Columns: cols}, j)
+}
+
+// columnDef is the column whose definition starts at i and the index of
+// the token after it. names are the columns before it, keys their upper
+// cases, and keyed holds when one of them is the PRIMARY KEY.
+func columnDef(src string, ts []token, i int, names []string, keys []string, keyed bool) (Column, int) fails Refused {
+	let nt = ts[i]
+	let nw = keyword(src, nt)
+	if nw == "PRIMARY" || nw == "UNIQUE" || nw == "CHECK" || nw == "FOREIGN" || nw == "CONSTRAINT" {
+		return refuse(nt, "SQ004", "sqlmap types no table constraint; write PRIMARY KEY on its column")
+	}
+	if nt.kind != Word {
+		return unexpected(src, nt, "a column name")
+	}
+	let name = text(src, nt)
+	if declared(names, keys, name) {
+		return refuse(nt, "SQ010", "column "+name+" is declared twice")
+	}
+	let tt = ts[i+1]
+	let tw = keyword(src, tt)
+	let ty = if tw == "INTEGER" {
+		Integer
+	} else if tw == "REAL" {
+		Real
+	} else if tw == "TEXT" {
+		Text
+	} else if tw == "BLOB" {
+		Blob
+	} else if tt.kind == Word && tw != "NOT" && tw != "PRIMARY" {
+		return refuse(tt, "SQ006", "sqlmap types columns declared INTEGER, REAL, TEXT or BLOB, not "+text(src, tt))
+	} else {
+		return refuse(nt, "SQ006", "declare the type of "+name+": INTEGER, REAL, TEXT or BLOB")
+	}
+	let mut notNull = false
+	let mut key = false
+	let mut j = i + 2
+	for !punct(src, ts[j], byte(',')) && !punct(src, ts[j], byte(')')) {
+		let t = ts[j]
+		let w = keyword(src, t)
+		if w == "NOT" {
+			if keyword(src, ts[j+1]) != "NULL" {
+				return unexpected(src, ts[j+1], "NULL")
+			}
+			notNull = true
+			j = j + 2
+		} else if w == "PRIMARY" {
+			if keyword(src, ts[j+1]) != "KEY" {
+				return unexpected(src, ts[j+1], "KEY")
+			}
+			if keyed || key {
+				return refuse(t, "SQ010", "a table has one PRIMARY KEY column in sqlmap")
+			}
+			key = true
+			j = j + 2
+		} else {
+			return refuse(t, "SQ004", "sqlmap types NOT NULL and PRIMARY KEY on a column, not "+text(src, t))
+		}
+	}
+	(Column{Name: name, Type: ty, NotNull: notNull, PrimaryKey: key}, j)
+}
