@@ -953,6 +953,7 @@ session/memory StartChecksValid	TestStdSessionLawsRun
 set AddHasRemoveHasNot	TestStdSetLawsRun
 set SetAlgebra	TestStdSetLawsRun
 set SetValuesStops	TestStdSetLawsRun
+sha1 SumAgreesWithGo	none
 sha1 SumIs20Bytes	none
 sha1dc DetectsBlessedCollision	TestStdSha1dcLawsRun
 sha1dc MatchesStdSha1	TestStdSha1dcLawsRun

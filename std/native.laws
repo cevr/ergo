@@ -289,6 +289,7 @@ github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac.HmacAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac.HmacAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1.SumAgreesWithGo
 github.com/cevr/ergo/runtime/v1.MathToInt8	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToInt16	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToInt32	math.NarrowAgreeWithGo
