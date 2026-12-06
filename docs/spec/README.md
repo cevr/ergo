@@ -8,7 +8,7 @@ This directory is the normative specification of the Go-shaped Ergo language: Ef
 
 - **In scope.** Lexical rules and grammar, types, error and capability rows, resources, the runtime rules, the standard-library outline and the diagnostics of the core.
 - **Sources.** The design sketches of 2026-10-26, numbered 8, 9 and 10, and their two independent reviews.
-- **Out of scope.** The earlier `.ef` language, which the .ef migration retired with its compiler ([retirement record](../receipts/retire-ef.md)). Its documents stay as design reference. [`docs/design.md`](../design.md) marks each section this specification supersedes.
+- **Out of scope.** The earlier `.ef` language, which the .ef migration retired with its compiler ([retirement record](../receipts/retire-ef.md)). Its documents stay as design reference.
 - **One language.** There are no editions and no manifest: every `.ergo` file is this language.
 - **Terms.** Every domain term is defined only in the [glossary](../../GLOSSARY.md). These files state rules and link to it.
 - **Direction.** [NORTH_STAR.md](../../NORTH_STAR.md) holds the pillars P1 to P7 and the tiebreaks. [PRIOR_ART.md](../../PRIOR_ART.md) holds the source comparisons.

@@ -63,7 +63,7 @@ Two inputs are cited by section, not linked:
 
 ## Owner direction
 
-- **2026-10-08, `docs/design.md:42`.** `law` / `contract` is admitted, not implemented: "a visible construct for service and runtime laws, written `law name() uses {...} { ... }` inside a service or contract. A law suite checks the laws, and a refuted law refuses the build."
+- **2026-10-08, the retired design sketch.** `law` / `contract` is admitted, not implemented: "a visible construct for service and runtime laws, written `law name() uses {...} { ... }` inside a service or contract. A law suite checks the laws, and a refuted law refuses the build."
 - **2026-10-08, the five categories.** `docs/research/lawful-runtime-contract.md` adopts one obligation vocabulary (nominally checked, trusted decision, tested law, refuted, unresolved) for domain ingress, services and runtimes, and says finite tests are evidence, never proof.
 - **2026-10-12, laws are a construct** ("laws is for sure a construct"). Laws widen beyond services and runtimes to any behaviour that types cannot state, and they feed GDP evidence. This note extends `design.md:42`; it does not replace it.
 - **2026-10-12, on #124.** Alternate runtimes "would be the same laws, I suppose, I would have to follow. So it would be an approximation." Runtime laws move up the queue because "it's part of the language constructs".
@@ -562,7 +562,7 @@ EF171 law Endo.idempotent@Twice quantifies f: fn(T) -> T, which has no derivable
 
 ### 2.6 Budget
 
-- **The case budget is required** (`cases N`), under "justify, don't ban" (`docs/design.md`, the owner rule of 2026-10-07): there is no silent default. **A satisfaction with a law to run and no budget is an error** (Q2, decided): "EF175 User satisfies Order with laws to run and no case budget: add `cases N`; a budget is a required choice, and `unresolved law: "why"` remains for a deliberate gap" (probe Q2). Revision 1 treated the omission as unresolved, which hid a forgotten budget behind a minting refusal.
+- **The case budget is required** (`cases N`), under "justify, don't ban" (the retired design sketch, the owner rule of 2026-10-07): there is no silent default. **A satisfaction with a law to run and no budget is an error** (Q2, decided): "EF175 User satisfies Order with laws to run and no case budget: add `cases N`; a budget is a required choice, and `unresolved law: "why"` remains for a deliberate gap" (probe Q2). Revision 1 treated the omission as unresolved, which hid a forgotten budget behind a minting refusal.
 - The budget sits on the satisfaction, where the subject is bound, and a law may lower or raise it for itself. A machine law adds `depth`.
 - `unbounded` is not a legal case budget: an unbounded run never produces a receipt.
 - The shrink limit (2 000 evaluations) and the size ramp (`case % 65`) are fixed analysis budgets, like the compiler's other analysis budgets, not user budgets.
@@ -1419,7 +1419,7 @@ The model is also what makes labels and defaults irrelevant. In every system abo
 
 | Question | Answer |
 | --- | --- |
-| Rung | 4: a visible construct, because discharge, receipts, build refusal, generator derivation and mint authority are compiler-special (`docs/design.md:27`). |
+| Rung | 4: a visible construct, because discharge, receipts, build refusal, generator derivation and mint authority are compiler-special (the retired design sketch). |
 | Keyed on a name? | Only on the words `contract`, `law`, `satisfies`, `evidence` and the satisfaction's contextual `trusted`, `unresolved`, `cases`, `target`; never on Order, compare or a contract's entry names. A codec entry is recognised by declaration identity: its type resolves through the program's imports to `effra/json`'s bundled `Codec` declaration, which marks its derivation, so no spelling of a user type, `Codec` included, is captured. Its operations come from the derivation (§5.3). That identity is still compiler-known library knowledge, recorded in the compiler-known constructs audit as 1-P5 and owned by #100 / T4. |
 | Readable with Go's simplicity | Contracts read like a Go interface with laws. Law bodies are ordinary boolean code, with no combinator helpers; `and`/`or`/`not` and a `when` guard are proposed to #135 (§1.1, preview). |
 | Same meaning in TypeScript, no `any` | Laws erase; evidence projects to a private-member brand outward and to the carrier inward, with 0 `any` (§5.2). |
@@ -1481,7 +1481,7 @@ The model is also what makes labels and defaults irrelevant. In every system abo
     An effect export brands and freezes its success value.
   - **Provider protocols.** A contract over providers is a provider protocol, compared across providers by logical law. R1-R15 are Effra laws in a `Runtime` contract, discharged per provider. R11 observes through a harness-owned channel, trace fidelity is a trusted decision, and host fixtures are a named discharge mode for unobservable behaviour.
   - The surface spelling is provisional until #135.
-- **Rejected: laws as a library of property tests** (fast-check or Effect `Arbitrary` called from tests). The compiler could neither refuse a build on a refuted law nor gate evidence on lawfulness, and it would key on a library's identity to do either, which `docs/design.md:27` forbids.
+- **Rejected: laws as a library of property tests** (fast-check or Effect `Arbitrary` called from tests). The compiler could neither refuse a build on a refuted law nor gate evidence on lawfulness, and it would key on a library's identity to do either, which the retired design sketch forbids.
 - **Rejected: laws on the receiver method alone.** No home for laws that relate methods, and a `where` clause could not ask for them (spike-where §2.10).
 - **Rejected: user-written `Arbitrary` instances.** A second type-directed lookup beside owner-module resolution, and a missing instance would move the refusal into whichever module forgot it. Explicit generators remain possible later as a named generator on a satisfaction, if a type needs one.
 - **Rejected: random seeds by default.** A gate verdict must depend on the source alone. Exploration with other seeds is a separate, non-gating job.
@@ -1534,7 +1534,7 @@ Every probe in §6.1 is acceptance for the unit named beside it. Each must be re
 | **L5. Host evidence boundary** | The JavaScript adapter (snapshot, admission, deep freeze) for every input and output occurrence; **refusal of a carrier with no snapshot plan** (EF188) and snapshot plans for generic carriers; **the recipe rule** for effect exports; the private-member brand; `benchmarks/laws/ts` promoted to a generated-consumer fixture. | Every row of §5.2 with its pinned outcome, **including the read counts** (each argument field read once at every depth, not merely a correct output); probes M3, **N3-record and N3-enum** (a record or enum wrapper around an unsupported carrier is refused with the path named) and M4-effect-export; the snapshot's default refuses; a TypeScript-supplied compare to an exported generic sort projects the carrier; nested, callback and asynchronous occurrences; the counterfactual kept; 0 `any`; **the adapter's own cost measured against the same body with no adapter** (§5.1), with a target for a specialized snapshot. | L4, W3 | M, 3 to 3.5 days |
 | **L6. Machine laws** | Reachable-state laws with `depth`; event-sequence generation; trace counterexamples shrunk by length first. | A Session invariant tested; a deliberately broken step refuted with a numbered trace; the same trace on both targets. | machines, L2 | M, 2.5 to 3 days |
 | **L7. Conditional satisfaction** | Per-instantiation discharge with composed generators; verdict composition from parts; library-declared instantiations; canonical keys in receipts. | `Pair[i64, User]` and `Option[Option[User]]` discharged; an unresolved part makes the composite unresolved; Trio's trusted transitivity replaced by a tested composite. | W1 conditional methods, L2 | M, 2 to 3 days |
-| **L8. Docs** | `docs/design.md:42` extended; GLOSSARY "Contract", "Satisfaction", "Evidence kind", "Admission", "Law receipt", "Provider protocol"; lawful-runtime-contract cross-reference; CHANGELOG; a new preview, superseding `docs/previews/2026-10-12-laws.md`, once #135 picks the spelling. | Docs review. | L1 | S, 0.5 day |
+| **L8. Docs** | the retired design sketch extended; GLOSSARY "Contract", "Satisfaction", "Evidence kind", "Admission", "Law receipt", "Provider protocol"; lawful-runtime-contract cross-reference; CHANGELOG; a new preview, superseding `docs/previews/2026-10-12-laws.md`, once #135 picks the spelling. | Docs review. | L1 | S, 0.5 day |
 
 **Total:** about 27 to 32.5 implementor-days plus review rounds.
 - Revision 1's estimate was 22 to 27.5 days.

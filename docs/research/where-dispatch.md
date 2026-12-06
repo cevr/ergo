@@ -4,7 +4,7 @@
 
 ## Owner direction
 
-- **2026-10-08.** Roc-style static dispatch (`where` constraints, specialised per type) was rejected because design.md then forbade monomorphization. The monomorphization spike disproved that rule's premise the same day: Go already compiles about one copy per GC shape, and lane SH1 kept Go generics with chosen shapes (`docs/design.md:301-303`).
+- **2026-10-08.** Roc-style static dispatch (`where` constraints, specialised per type) was rejected because design.md then forbade monomorphization. The monomorphization spike disproved that rule's premise the same day: Go already compiles about one copy per GC shape, and lane SH1 kept Go generics with chosen shapes (the retired design sketch).
 - **2026-10-11, on #116.** "go's simplicity is the goal. We want to compile down to typescript." TypeScript has no type classes and Effect passes `Order<A>`/`Equal` values, so option (a) maps one-to-one onto what a TypeScript caller sees. Option (b) "must show what a TypeScript caller writes for a constrained function before (b) can win."
 - **2026-10-11, the construct ladder** (memory `syntax-over-special-library`, adopted pending objection). Types are not special casing; a compiler branch keyed on an item's name is. The winner must sit on rung 1 (ordinary library) or rung 2 (library plus a general type feature). A rung-2 feature must be describable without naming the construct, serve two or more unrelated clients, read with Go's simplicity, project into the `.d.mts` with the same meaning and no `any`, and erase into plain Go or Go generics with SH1's shapes. No type-level language, no HKTs.
 - **2026-10-11, orchestrator ruling during this spike.** Generated `.d.mts` projections must be fail-safe, not refuse-only. Each option's projection is attacked with the four routes from spike-rows review 4 (M1): method-parameter bivariance, global `interface Object` augmentation, a `never[]` rest, and a never-typed filler. A narrowing must depend on a type-level check that widens on failure and never lies.
@@ -70,8 +70,8 @@ The deciding evidence:
   - Recursive generic data is refused (EF127 "recursive or excessive generic data layout"; EF119).
   - A generic body that needs `T`'s field layout is refused (`field_occurrences.go:173-176`).
   - Spike-rows unit 4a (Q9 extended) plans to admit whole-value type parameters, including callable type arguments, where no layout is needed.
-- **Receiver methods** are admitted but not implemented (`docs/design.md:33`, GLOSSARY "Receiver method"). They are declared in the type's owner module only, and design.md says "there are no methods on primitives or type parameters". Spike-rows unit 3 implements them.
-- **SH1.** Effra generics lower to Go generics, with no frontend monomorphization (`docs/design.md:301-303`). Enum variant markers take no type arguments, so `Option[R1]` and `Option[R2]` share runtime stencils. `TestVariantMarkersShareShapes` (`shape_sharing_test.go`) holds the runtime package to 12 stenciled copies at 64 record types. A side effect matters here: because markers carry no type arguments, Go cannot infer a type parameter that appears only inside an enum, so generic calls need explicit type arguments (§2.4).
+- **Receiver methods** are admitted but not implemented (the retired design sketch, GLOSSARY "Receiver method"). They are declared in the type's owner module only, and design.md says "there are no methods on primitives or type parameters". Spike-rows unit 3 implements them.
+- **SH1.** Effra generics lower to Go generics, with no frontend monomorphization (the retired design sketch). Enum variant markers take no type arguments, so `Option[R1]` and `Option[R2]` share runtime stencils. `TestVariantMarkersShareShapes` (`shape_sharing_test.go`) holds the runtime package to 12 stenciled copies at 64 record types. A side effect matters here: because markers carry no type arguments, Go cannot infer a type parameter that appears only inside an enum, so generic calls need explicit type arguments (§2.4).
 - **TypeScript projection.**
   - A record is branded with an unexported unique symbol, so TypeScript cannot forge one.
   - `i64` is `bigint`.
@@ -81,7 +81,7 @@ The deciding evidence:
 - **Existing stances this decision touches.**
   - `docs/specs/bundled-interfaces.md:39` keeps codecs as explicit witness values, because "one domain type can have several witnesses, such as an API codec and a storage codec".
   - PRIOR_ART's MoonBit row says "no implicit instance search".
-  - `docs/design.md:300` avoids "implicit instance search" for rows.
+  - the retired design sketch avoids "implicit instance search" for rows.
   
   §2.2 explains why owner-module resolution is not instance search. §8 lists the text each unit amends.
 
@@ -130,7 +130,7 @@ At a call, the checker binds the type parameters from the authored arguments, th
 
 **Production adds one case the prototype refuses: a generic application.** For example, `Option<User>` resolves `Option`'s conditional method `fn (o: Option<T>) compare(other: Option<T>) -> i64 where T.compare: …`, and that method's own clause is resolved for `T = User`. §2.9 specifies the uniqueness rule, the lowering (the generic body is emitted once and receives its method arguments, with no frontend monomorphization), the projection and termination.
 
-**This is a lookup, not instance search.** For each type and method name there is at most one candidate, in one place: the type's owner module. There are no overlapping instances, no backtracking, no global instance database, no defaulting, and no search through superclasses. The rule is the receiver-method rule design.md already admits for `u.compare(v)` (`docs/design.md:33`). A `where` clause defers the same lookup from the definition to the call site, where `T` is known. Effra therefore keeps the stance that "no implicit instance search runs"; §8 unit W6 rewords the two passages that use the phrase.
+**This is a lookup, not instance search.** For each type and method name there is at most one candidate, in one place: the type's owner module. There are no overlapping instances, no backtracking, no global instance database, no defaulting, and no search through superclasses. The rule is the receiver-method rule design.md already admits for `u.compare(v)` (the retired design sketch). A `where` clause defers the same lookup from the definition to the call site, where `T` is known. Effra therefore keeps the stance that "no implicit instance search runs"; §8 unit W6 rewords the two passages that use the phrase.
 
 **Coherence.** There is one method per type and name, declared only by the owner. A receiver method on a type the module does not own is refused; the prototype's `orphan-method.ef` is "receiver method compare on i64: methods are declared only by the module that owns i64". This is the method rule of Go, MoonBit and Roc.
 
@@ -146,7 +146,7 @@ Both are accepted. They are the price of a single lookup site and of coherence o
 
 ### 2.3 Predeclared types
 
-`docs/design.md:33` says "there are no methods on primitives or type parameters". (b) amends the first half: a predeclared type's methods are declared only by its bundled owner module, and user code cannot add them (the orphan rule). The second half stands: a type parameter has no methods of its own; `T.m` names a method argument the `where` clause asked for.
+the retired design sketch says "there are no methods on primitives or type parameters". (b) amends the first half: a predeclared type's methods are declared only by its bundled owner module, and user code cannot add them (the orphan rule). The second half stands: a type parameter has no methods of its own; `T.m` names a method argument the `where` clause asked for.
 
 - `i64`: `compare`, `equals` and `hash`. The prototype ships these as `bundled/primitives/i64-{compare,equals,hash}.ef`.
 - `string` and `bool`: the same three. `string.compare` is defined on Unicode code points. Go's byte order on UTF-8 already equals code-point order. JavaScript's UTF-16 code-unit order does not, so the JavaScript implementation compares code points and never uses `<` on strings.
@@ -187,7 +187,7 @@ declare const __ef_function_User_compare: (arg_u: User, arg_other: User) => bigi
 Production makes two changes, which the hand-written projection in `benchmarks/where/ts/b-witness/lib.d.mts` shows:
 
 - **Each method parameter is named after its method**: `compare`, `hash`, `equals`.
-- **A type's owner-module methods are exported as a companion object under the type's name**: a value merged with the interface, `export declare const User: { readonly compare: (self: User, other: User) => bigint; … }`. The TypeScript caller writes `User.compare`, which is Effra's `User.compare` spelling of the receiver method (`docs/design.md:33`).
+- **A type's owner-module methods are exported as a companion object under the type's name**: a value merged with the interface, `export declare const User: { readonly compare: (self: User, other: User) => bigint; … }`. The TypeScript caller writes `User.compare`, which is Effra's `User.compare` spelling of the receiver method (the retired design sketch).
 
 ```ts
 export declare const sort3: <T>(xs: Three<T>, compare: (self: T, other: T) => bigint) => Three<T>;
@@ -286,7 +286,7 @@ efFunction_sort3[efTemplate_Option[efType_User]](xs, efAdapter_1)
 JavaScript takes the same two entry points. The companion's `Option.compare` is the curried form: `sort3(xs, Option.compare(User.compare))`.
 
 **SH1.** This is witness passing, not frontend monomorphization.
-- Each conditional method's body and curried form are emitted once, and Go stencils them per GC shape as it does every generic function (`docs/design.md:301-303`).
+- Each conditional method's body and curried form are emitted once, and Go stencils them per GC shape as it does every generic function (the retired design sketch).
 - An adapter is a closure value, not a copy of code. When every method argument is static, the emitter hoists it to one package-level value per distinct (method, argument tuple) in a module.
 - Inside a generic body, the adapter is built per call of the enclosing function, from the method arguments it received: one small closure allocation per level of nesting.
 - The code size added per conditional method is constant. The data added is bounded by the number of distinct static adapters.
@@ -326,7 +326,7 @@ Nothing is narrowed, so the projection stays fail-safe.
 
 ### 2.10 Laws, contracts and the requirements on evidence (#125)
 
-The owner made laws a construct on 2026-10-12 (#125), and #116 is its second client. `docs/design.md:42` already admits a visible `law`/`contract` construct, and GLOSSARY defines a law as "a named obligation declared in a service or contract". (b) removes the dictionary type that #125's acceptance names as one attachment site. So this section says where laws attach instead. **The syntax is reserved to #125.** Every snippet here is a sketch. Evidence is #125's mechanism too; this section only lists what any evidence mechanism must meet.
+The owner made laws a construct on 2026-10-12 (#125), and #116 is its second client. the retired design sketch already admits a visible `law`/`contract` construct, and GLOSSARY defines a law as "a named obligation declared in a service or contract". (b) removes the dictionary type that #125's acceptance names as one attachment site. So this section says where laws attach instead. **The syntax is reserved to #125.** Every snippet here is a sketch. Evidence is #125's mechanism too; this section only lists what any evidence mechanism must meet.
 
 **(i) On the receiver method.** `fn (a: User) compare(b: User) -> i64 law transitive …`. This needs no new grouping, but it has two gaps:
 - A law that relates two methods (compare agrees with equals; equal values hash alike) has no single home.
@@ -353,7 +353,7 @@ fn sort<T: type>(xs: Seq<T>) -> SortedBy<Seq<T>, T.compare> where T: Ordering
 - The requiring side can ask for lawfulness.
 - It reuses design.md's existing `contract` word.
 
-On the ladder, `where` stays rung 2. Contracts and laws are #125's construct, and their checking is compiler-special (`docs/design.md:42`). A bare `where T.compare` stays available. It requires a method, not a law.
+On the ladder, `where` stays rung 2. Contracts and laws are #125's construct, and their checking is compiler-special (the retired design sketch). A bare `where T.compare` stays available. It requires a method, not a law.
 
 **Evidence is #125's.** The mechanism that mints, names, carries and checks evidence belongs to #125 and the opaque-values design (`docs/research/opaque-values-and-evidence.md`). This note hands #125 three facts from dispatch and four requirements. Review 3 showed why the last three requirements are needed: it found attacks that pass TypeScript strict with no cast. Those attacks are recorded in the fixture as expected failures, not as acceptance.
 
@@ -700,7 +700,7 @@ The deviations from those pins:
 
 - **Roc and MoonBit** confirm owner-module resolution: methods declared beside the type, and constraints that name methods. Both monomorphize; neither passes arguments. MoonBit also lets a trait's package implement the trait for a foreign type, an escape that (b) does not offer (§2.2, "What the owner rule gives up").
   - Effra keeps Roc's surface and resolution rule, and Roc's compile-time refusal of function equality.
-  - Effra lowers like Haskell's dictionary translation and like Go's own GC-shape dictionaries: a hidden argument, with Go stenciling once per shape. SH1 already rules out frontend monomorphization (`docs/design.md:301`).
+  - Effra lowers like Haskell's dictionary translation and like Go's own GC-shape dictionaries: a hidden argument, with Go stenciling once per shape. SH1 already rules out frontend monomorphization (the retired design sketch).
   - Effra rejects Roc's and MoonBit's silent float orderings (MoonBit's `compare` returns 0 against NaN) by giving f64 no `compare`, as Rust does with `PartialOrd`.
 - **Rust** supplies the orphan rule and derive adding a bound per type parameter (§2.7's generic records). Its `total_cmp` is the model for `F64.totalCompare`.
 - **Go** shows the cost of (c): `comparable` admits interface types that panic at run time, the "unchecked passthrough" Effra refuses. It also shows that a hidden `func` argument fits Go generics: the host already passes a dictionary per instantiation.
@@ -716,7 +716,7 @@ The deviations from those pins:
 | (a) dictionaries as ordinary records/functions | Yes: any library value | Yes: Go `slices.SortFunc` | Yes: `Order<T>` record or function | Yes: a `func` parameter | None; a general derive needs per-field dictionaries or a derive-internal lookup (§3.5) | 1 |
 | **(b) `where` clause with owner-module resolution** | **Yes:** "a type argument's owner module declares a method with this signature"; clients equality, ordering, hashing, display, zero values, generic arithmetic | **Yes:** a method in the signature, like Go's `interface{ Compare(T) int }` constraint, with no type sets | **Yes:** a function-typed parameter; nothing narrowed, so fail-safe; 0 `any` (§3.1, §3.2) | **Yes:** Go generics plus a `func` parameter; 0 extra stencils; explicit type arguments as F1 needs anyway (§4.2); conditional methods as closures, not copies (§2.9) | None in dispatch; the prototype's bundled-member list is data (§4.1) | **2** |
 | (b) structural TypeScript projection | Yes | Yes | **No:** primitives cannot carry methods, and the declared rule is structural while Effra's is owner lookup (§3.2) | Yes, but methods on values need classes on JavaScript | None | Rejected |
-| contract with laws (§2.10) | Yes: groups `where` entries; its clients are ordering, codecs, services and machines (#125) | Yes | Erases to the same method arguments; laws erase | Yes | Law checking is compiler-special (`docs/design.md:42`) | #125's construct |
+| contract with laws (§2.10) | Yes: groups `where` entries; its clients are ordering, codecs, services and machines (#125) | Yes | Erases to the same method arguments; laws erase | Yes | Law checking is compiler-special (the retired design sketch) | #125's construct |
 | (c) `comparable` / `Ordered` | **No:** `comparable` is equality, by name | Yes for Go readers | **No:** a recursive conditional type; generic callers refused (TS2589); a run-time encoder on JavaScript | Yes on Go; JavaScript needs a generated structural encoder | `comparable` is predeclared and structural | 4 |
 | derive by field fold (§2.7) | Yes: equals, compare, hash, display; names none | Yes: one rule | Yes: ordinary functions on the companion object | Yes: ordinary functions | None | Part of #100's derive construct |
 
@@ -769,7 +769,7 @@ The units below start after both; W2 and W6 can run beside W1.
 | **W3. TypeScript projection** | Method parameters named after their method. Companion objects per type exposing owner methods (value plus interface merge), with the curried form for conditional methods (§2.9). Optional boundary check of method arguments (§9 Q3). The companion object is frozen, and Effra-side canonical calls use module-private bindings, never the companion (§2.10, requirement 4). | `benchmarks/where/ts/b-witness` and `b-cond` promoted to generated-consumer fixtures: consumers, negatives, attacks A1-A5 with their pinned outcomes; 0 `any`. `Object.assign` on a generated companion throws, and the module's own calls still use the canonical method (R10's route). `b-evidence` stays #125 input evidence, not W3 acceptance (§2.10). | M, 2 to 2.5 days |
 | **W4. derive by field fold** | The rule of §2.7 inside #100's `derive` construct: records in field order, enums by variant order, generic records as conditional methods, library combinators named by the deriving module. | Derived `compare`/`equals`/`hash` equal hand-written ones on Go and JavaScript; a refusal for a field type without the method; no profile word for them. | M, 2.5 to 3 days, after #100's syntax |
 | **W5. Collections** | `HashMap<K, V>` capturing `hash`/`equals` at construction for every map (§2.6). Cross-collection operations that reinsert under the receiver's methods (Q6). A pinned iteration order (Q6): comparator order for ordered collections, insertion order for hashed ones (removal drops a key, reinsertion appends it), the same on both targets; equality and hash ignore that order. `sort`/`sortBy` over a sequence type. | Union of a `where`-built map and an `emptyBy` map with a different hash finds every key under the receiver's hash. `{"A": 1, "a": 2}` merged into a case-insensitive receiver keeps the same key and value on Go and JavaScript. Iteration order is identical on both targets, including after removal and reinsertion. Two maps with the same entries in different insertion orders are equal and hash alike. The insertion sequence's cost is measured. Blocked on recursive generic data or a sequence type (#120). | M, 2.5 to 3.5 days once unblocked |
-| **W6. Docs** | `docs/design.md:33` (predeclared types' owner modules) and `:300` (owner-module lookup is not instance search); `bundled-interfaces.md:39` (codecs stay explicit witnesses, ordering/equality do not); PRIOR_ART's Roc row open question closed; GLOSSARY "Where clause", "Method argument", "Owner module"; CHANGELOG. | Docs review. | S, 0.5 day |
+| **W6. Docs** | the retired design sketch (predeclared types' owner modules) and `:300` (owner-module lookup is not instance search); `bundled-interfaces.md:39` (codecs stay explicit witnesses, ordering/equality do not); PRIOR_ART's Roc row open question closed; GLOSSARY "Where clause", "Method argument", "Owner module"; CHANGELOG. | Docs review. | S, 0.5 day |
 
 Total: about 14 to 17 implementor-days plus review rounds, excluding the spike-rows prerequisites. W5 is not schedulable until a sequence type exists. The risk is in W1's conditional methods and in the summary transport. Laws (§2.10) are #125's units, not costed here.
 

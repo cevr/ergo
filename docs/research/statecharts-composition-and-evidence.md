@@ -459,7 +459,7 @@ The child plans stay separate, so plan size stays additive. The graph view nests
 - The matched Go control is a struct-of-regions state with a switch and one `context.CancelFunc` per region.
 - Residual costs (interface boxing, closure wrapping, decision allocation) are measured against that control before support is claimed.
 
-**Construct admission.** Under [design principles](../design.md#language-design-principles), inspection alone does not admit syntax. The admission argument is that region bindings make these programs unrepresentable:
+**Construct admission.** Under design principles, inspection alone does not admit syntax. The admission argument is that region bindings make these programs unrepresentable:
 
 - a region change that bypasses region re-entry (P1's lift to parent `Stay`, with the stale completion that follows once regions own work);
 - a needless sibling re-entry (lift to parent `Go`);
@@ -506,7 +506,7 @@ History stays ordinary data, for three reasons.
 
 1. *The value model already records it.* Remembering a configuration is keeping a value, and Effra values are immutable data with closed alternatives. The SCXML recording rule ("before taking any transition that exits the parent", §3.10) holds by construction, because the exiting arm reads the current value.
 2. *Every variant is one ordinary function.* Deep restore is the value. Shallow restore is a reset function. Default history is `None` or an initial literal. Clear is `stay Suspended(None)`. Intermediate depth (Harel Fig. 12) is a function that resets below a chosen level.
-3. *No bad program becomes unrepresentable.* A `history` keyword could not stop an author from forgetting to record or from restoring the wrong value, so it fails [construct admission](../design.md#language-design-principles).
+3. *No bad program becomes unrepresentable.* A `history` keyword could not stop an author from forgetting to record or from restoring the wrong value, so it fails construct admission.
 
 XState v6 now requires an explicit default target (`StateNode.ts:359-376`). Effra's `Option` match forces the same choice through exhaustiveness. The lifetime half of history (fresh epochs on restore) is a provider law, not syntax: see [history laws](#history-laws). Which epochs renew follows the decision: a parent `go` renews the parent and its regions, while `field <- go remembered` renews only that region. Effects on the default path run as entry work of the restored configuration, after the parent's entry, matching the ordering of SCXML's default history content (§3.10).
 
@@ -757,7 +757,7 @@ These rows extend the existing obligation table with the same categories. Region
 
 ## 6. Decision records
 
-1. **Owner direction recorded (2026-10-09).** "in the case of machines, syntax is preferred over special cased library constructs", generalised to "all of our langauge constructs". When the compiler must know a construct's meaning, the construct is syntax. Ordinary library code that no checker special-cases remains fine. This sharpens the 2026-10-07 refinement that compiler-special behavior is a visible construct ([design](../design.md#language-design-principles)), and it reverses this lane's original brief to prefer library combinators.
+1. **Owner direction recorded (2026-10-09).** "in the case of machines, syntax is preferred over special cased library constructs", generalised to "all of our langauge constructs". When the compiler must know a construct's meaning, the construct is syntax. Ordinary library code that no checker special-cases remains fine. This sharpens the 2026-10-07 refinement that compiler-special behavior is a visible construct (design), and it reverses this lane's original brief to prefer library combinators.
    - *Rejected:* a bundled `Region<S>` or `Machines.product` combinator recognised by template identity, which is the lang-item pattern.
    - *Rejected:* keeping `Step` as a recognised bundled enum.
    - The orchestrator adds the NORTH_STAR tiebreak separately.
@@ -822,5 +822,5 @@ Each question is paired with the recommended answer.
    - *Recommendation:* region-local (`complete` of the region machine), as SCXML routes invoke results to the invoking state. A parent-mediated hook can be added later as an explicit binding.
 4. **Keep the `effra/machines` module after M1?**
    - *Recommendation:* remove it with `Step`, and reintroduce a module only for an ordinary runtime surface that no checker special-cases.
-5. **Design-principle wording.** [Design principles](../design.md#language-design-principles) still say "Prefer a minimal checker rule over new syntax", which the owner's 2026-10-09 direction reverses when the rule is tied to one construct.
+5. **Design-principle wording.** Design principles still say "Prefer a minimal checker rule over new syntax", which the owner's 2026-10-09 direction reverses when the rule is tied to one construct.
    - *Recommendation:* the orchestrator updates that sentence alongside the NORTH_STAR tiebreak. This lane leaves it untouched.
