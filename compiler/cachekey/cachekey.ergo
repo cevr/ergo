@@ -53,6 +53,28 @@ func BuildID(key string, parts int) string {
 	strings.Join(ids, "/")
 }
 
+// BuildIDRejectsShortAndUsesSlash: a key shorter than 15 bytes or
+// malformed hex has no build ID (""), and a valid key of at least 15
+// bytes gives parts equal 20-character segments joined by "/".
+law BuildIDRejectsShortAndUsesSlash(seed string, n uint8) {
+	let digest = sha256.Sum(seed)
+	let fullKey = hex.Encode(digest)
+	let shortLen = int(n % 15)
+	let shortKey = hex.Encode(strings.Slice(digest, 0, shortLen))
+	let parts = int(n%6) + 2
+	let id = BuildID(fullKey, parts)
+	let segs = strings.Split(id, "/")
+	let mut segsOK = segs.Len() == parts
+	for seg in segs {
+		if seg.Len() != 20 || seg != segs[0] {
+			segsOK = false
+		}
+	}
+	let malformedOK = BuildID("z"+fullKey, parts) == ""
+	let shortOK = BuildID(shortKey, parts) == ""
+	segsOK && malformedOK && shortOK
+}
+
 // LawVersion versions the law-verdict store's keys (lawcache.Version).
 let LawVersion = "ergo-lawcache/2"
 
@@ -94,8 +116,10 @@ func Environ(environ []string, skip string) []string {
 }
 
 // EnvironKeepsBuildVariables: what Environ keeps is sorted, every entry
-// names a Go, cgo or Ergo variable, and none is skip.
-law EnvironKeepsBuildVariables(environ []string, skip string) {
+// names a Go, cgo or Ergo variable, none is skip, every GO*, CGO_* and
+// ERGO_* entry not matching skip is kept in sorted order regardless of
+// input order, and unrelated variables are dropped.
+law EnvironKeepsBuildVariables(environ []string, skip string, k string, v string) {
 	let env = Environ(environ, skip)
 	let mut ok = true
 	for i, kv in env {
@@ -109,7 +133,16 @@ law EnvironKeepsBuildVariables(environ []string, skip string) {
 			ok = false
 		}
 	}
-	ok
+	let skipName = "ERGO_B_" + skip
+	let cgoKV = "CGO_" + k + "=" + v
+	let ergoKV = "ERGO_A_" + k + "=" + v
+	let goKV = "GO_" + k + "=" + v
+	let skipKV = skipName + "=" + v
+	let otherKV = "OTHER=" + v
+	let desc = Environ([]string{otherKV, goKV, skipKV, ergoKV, cgoKV}, skipName)
+	let asc = Environ([]string{cgoKV, ergoKV, skipKV, goKV, otherKV}, skipName)
+	let want = []string{cgoKV, ergoKV, goKV}
+	ok && desc == want && asc == want
 }
 
 // TestResult is the key of a stored `ergo test` result: the toolchain
@@ -136,4 +169,19 @@ func TestResult(id string, ledger string, limit uint64, args []string, environ [
 // key, so no stored result is ever replayed for an unknown Go.
 law NoToolchainNoKey(ledger string, args []string) {
 	TestResult("", ledger, 0, args, []string{}, "") == ""
+}
+
+// TestResultCoversInputs: with a non-empty toolchain id, changing id,
+// ledger, limit, args, or an unskipped build variable gives another key,
+// while changing skip-matching or unrelated variables keeps the same key.
+law TestResultCoversInputs(id string, ledger string, limit uint64, args []string, k string, v string) {
+	let baseID = "go-" + id
+	let base = TestResult(baseID, ledger, limit, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffID = base != TestResult(baseID+"x", ledger, limit, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffLedger = base != TestResult(baseID, ledger+"x", limit, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffLimit = base != TestResult(baseID, ledger, limit+1, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffArgs = base != TestResult(baseID, ledger, limit, args.Append(v), []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffEnv = base != TestResult(baseID, ledger, limit, args, []string{"GO_" + k + "=" + v + "x"}, "ERGO_SKIP")
+	let sameSkip = base == TestResult(baseID, ledger, limit, args, []string{"GO_" + k + "=" + v, "ERGO_SKIP=" + v, "HOME=" + v}, "ERGO_SKIP")
+	base != "" && diffID && diffLedger && diffLimit && diffArgs && diffEnv && sameSkip
 }
