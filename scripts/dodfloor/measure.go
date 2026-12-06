@@ -103,7 +103,6 @@ type MeasureReport struct {
 	IRSummary       RollupSummary
 	Checkdump       RollupSummary
 	IRDump          RollupSummary
-	Nativebuild     RollupSummary
 }
 
 func discoverSourceTargets(root string) ([]SourceTarget, error) {
@@ -409,7 +408,6 @@ func RunMeasureFast(root string, rounds int) (MeasureReport, error) {
 		IRSummary:       empty,
 		Checkdump:       empty,
 		IRDump:          empty,
-		Nativebuild:     empty,
 	}, nil
 }
 
@@ -495,8 +493,8 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 	synSum, synMed, synBuckets, _ := summarizeTargets("syntax", synOff, synGC)
 	irSum := summarizeSimple("ir-write", "IR bytes", irOff, irGC)
 
-	fmt.Fprintf(os.Stderr, "[dodfloor] building/measuring checkdump, irdump, nativebuild...\n")
-	checkSum, irDumpSum, nativeSum, err := measureCompilerCLIs(root, ergoBin, tmp, rounds, manifestPath, rootsPath, corpusFiles, corpusBytes)
+	fmt.Fprintf(os.Stderr, "[dodfloor] building/measuring checkdump, irdump...\n")
+	checkSum, irDumpSum, err := measureCompilerCLIs(root, ergoBin, tmp, rounds, manifestPath, rootsPath, corpusFiles, corpusBytes)
 	if err != nil {
 		return MeasureReport{}, err
 	}
@@ -513,7 +511,6 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 		IRSummary:       irSum,
 		Checkdump:       checkSum,
 		IRDump:          irDumpSum,
-		Nativebuild:     nativeSum,
 	}, nil
 }
 
@@ -749,7 +746,7 @@ func runPrepIR(root, tmp string, verifyExact bool) error {
 	return nil
 }
 
-func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsFile string, corpusFiles int, corpusBytes int64) (RollupSummary, RollupSummary, RollupSummary, error) {
+func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsFile string, corpusFiles int, corpusBytes int64) (RollupSummary, RollupSummary, error) {
 	if ergoBin == "" {
 		cand := filepath.Join(root, "bin/ergo")
 		if _, err := os.Stat(cand); err == nil {
@@ -759,7 +756,7 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 			buildErgo := ergobuild.Command(ergoBin, "./cmd/ergo", "-p", "2")
 			buildErgo.Dir = root
 			if out, err := buildErgo.CombinedOutput(); err != nil {
-				return RollupSummary{}, RollupSummary{}, RollupSummary{}, fmt.Errorf("go build ./cmd/ergo: %v\n%s", err, out)
+				return RollupSummary{}, RollupSummary{}, fmt.Errorf("go build ./cmd/ergo: %v\n%s", err, out)
 			}
 		}
 	}
@@ -779,15 +776,11 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 
 	checkdumpBin, err := buildCmd("./cmd/checkdump", "checkdump")
 	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, err
+		return RollupSummary{}, RollupSummary{}, err
 	}
 	irdumpBin, err := buildCmd("./cmd/irdump", "irdump")
 	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, err
-	}
-	nativebuildBin, err := buildCmd("./cmd/nativebuild", "nativebuild")
-	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, err
+		return RollupSummary{}, RollupSummary{}, err
 	}
 
 	stdDir := filepath.Join(root, "std")
@@ -798,7 +791,7 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 		return c
 	})
 	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, fmt.Errorf("checkdump: %w", err)
+		return RollupSummary{}, RollupSummary{}, fmt.Errorf("checkdump: %w", err)
 	}
 
 	irDumpSum, err := runCLIRounds("irdump", corpusFiles, corpusBytes, "source bytes", rounds, func(gcEnv string) *exec.Cmd {
@@ -807,32 +800,10 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 		return c
 	})
 	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, fmt.Errorf("irdump: %w", err)
+		return RollupSummary{}, RollupSummary{}, fmt.Errorf("irdump: %w", err)
 	}
 
-	rtCmd := exec.Command("go", "list", "-export", "-f", "{{.Export}}", "runtime")
-	rtCmd.Dir = root
-	rtOut, err := rtCmd.CombinedOutput()
-	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, fmt.Errorf("go list runtime: %v\n%s", err, rtOut)
-	}
-	runtimeA := strings.TrimSpace(string(rtOut))
-	intmathFile := filepath.Join(root, "compiler/cmd/nativebuild/testdata/intmath/intmath.ergo")
-	intmathInfo, err := os.Stat(intmathFile)
-	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, err
-	}
-	outA := filepath.Join(tmp, "intmath.a")
-	nativeSum, err := runCLIRounds("nativebuild", 1, intmathInfo.Size(), "source bytes", rounds, func(gcEnv string) *exec.Cmd {
-		c := exec.Command(nativebuildBin, "build", "-std", stdDir, "-p", "testdata/intmath", "-header", runtimeA, "-o", outA, intmathFile)
-		c.Env = append(os.Environ(), gcEnv)
-		return c
-	})
-	if err != nil {
-		return RollupSummary{}, RollupSummary{}, RollupSummary{}, fmt.Errorf("nativebuild: %w", err)
-	}
-
-	return checkSum, irDumpSum, nativeSum, nil
+	return checkSum, irDumpSum, nil
 }
 
 func runCLIRounds(label string, files int, units int64, unitName string, rounds int, makeCmd func(gcEnv string) *exec.Cmd) (RollupSummary, error) {
@@ -894,7 +865,6 @@ func buildPureCorpusManifest(root, tmp string, loadedUnits []lower.Unit) (manife
 	candidates := []string{
 		"examples/counter",
 		"examples/editions/sketch",
-		"compiler/cmd/nativebuild/testdata/intmath",
 	}
 	var pureUnits []lower.Unit
 	seen := map[string]bool{}
