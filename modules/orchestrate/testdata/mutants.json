@@ -1955,6 +1955,70 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "delta-unknown-command-fails-read",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\tcase codec.WireUnknownTag:\n\t\treturn option.None\n\tcase json.Malformed | codec.WireWrongKind | codec.WireMissingField:\n\t\treturn orchestrate.StoreFailed{\"corrupt command payload json\"}\n",
+      "to": "\tcase codec.WireUnknownTag | json.Malformed | codec.WireWrongKind | codec.WireMissingField:\n\t\treturn orchestrate.StoreFailed{\"corrupt command payload json\"}\n",
+      "rule": "A command row of a tag this binary does not know is skipped, not a failed read: ReadsSkipAndCountUnknownRows.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.ReadsSkipAndCountUnknownRows"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-unknown-event-fails-read",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\tcase codec.WireUnknownTag:\n\t\treturn option.None\n\tcase json.Malformed | codec.WireWrongKind | codec.WireMissingField:\n\t\treturn orchestrate.StoreFailed{\"corrupt event payload json\"}\n",
+      "to": "\tcase codec.WireUnknownTag | json.Malformed | codec.WireWrongKind | codec.WireMissingField:\n\t\treturn orchestrate.StoreFailed{\"corrupt event payload json\"}\n",
+      "rule": "An event row of a tag this binary does not know is skipped, not a failed read: ReadsSkipAndCountUnknownRows.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.ReadsSkipAndCountUnknownRows"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-unknown-commands-uncounted",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\t\tcommands = commands + 1\n",
+      "to": "\t\t\tcommands = commands + 0\n",
+      "rule": "UnknownRows counts every command row of an unknown tag: ReadsSkipAndCountUnknownRows.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.ReadsSkipAndCountUnknownRows"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-unknown-events-uncounted",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\t\tevents = events + 1\n",
+      "to": "\t\t\tevents = events + 0\n",
+      "rule": "UnknownRows counts every event row of an unknown tag: ReadsSkipAndCountUnknownRows.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.ReadsSkipAndCountUnknownRows"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }
