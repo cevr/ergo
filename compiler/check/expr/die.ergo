@@ -1,0 +1,372 @@
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// The rules of a deliberate defect (NO-UNREACHABLE §3; Stage 0 die.go,
+// decl.go): a die's payload is owned snapshot-safe data, and a die or a
+// call of a function that declares defects runs only where a signature
+// declares defects, never in main, a package initializer or the
+// immediate body of a catch arm; an extern go declaration declares no
+// defects. The typer checks them after it has typed the package, from
+// the types it recorded.
+
+// dieScope is the body a die or a call stands in (Stage 0's target):
+// known is false for a body whose defects this part does not read (a
+// trailing block, a context, a literal that writes none), where only the
+// catch-arm rule holds; catches is the depth of catch arms around it.
+type dieScope { name string, known bool, inMain bool, defects bool, init bool, catches int }
+
+// checkDieRules reports each die rule the package breaks (S108). A
+// package with no die, no call of a defects function and no extern go
+// that declares defects has nothing to check.
+func checkDieRules(s mut store.Store, k Pkg, t mut Typer) {
+	let mut charged = Map[int, bool]{}
+	for c in t.Calls {
+		if store.SigDefects(*s, c.Callee.Sig) {
+			charged[dense.Index(c.Call)] = true
+		}
+	}
+	for c in t.valueCalls {
+		if store.SigDefects(*s, infer.Unmarked(*s, c.sig)) {
+			charged[dense.Index(c.call)] = true
+		}
+	}
+	let tys = dieOperandTypes(k, *t)
+	let savedFile = t.file
+	let savedFn = t.fn
+	for i, f in k.Fns {
+		let p = k.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		t.file = f.File
+		t.fn = i
+		if isSome(dense.Unpack(fd.Extern)) && ft.Defects >= 0 {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: f.File, At: fd.Type, Code: "S108", Message: "an extern go declaration cannot declare defects (NO-UNREACHABLE §3)"})
+		}
+		if f.Builtin != "" {
+			continue
+		}
+		match dense.Unpack(f.Body) {
+		case option.Some{b}:
+			if charged.Len() > 0 || hasDie(p.Tree, b) {
+				let name = types.NameText(p, fd.Name)
+				let isMain = name == "main"
+				let sc = dieScope{name: "function " + name, known: !isSome(dense.Unpack(fd.Recv)), inMain: isMain, defects: ft.Defects >= 0 && !isMain, init: false, catches: 0}
+				dieWalk(s, k, t, charged, tys, sc, b)
+			}
+		case option.None:
+		}
+	}
+	t.fn = -1
+	for lt in t.lets {
+		let lp = k.Parsed[lt.file]
+		if lp.Failed {
+			continue
+		}
+		match dense.Unpack(syntax.VarSpecOf(lp.Tree, lt.spec).Value) {
+		case option.Some{v}:
+			if charged.Len() > 0 || hasDie(lp.Tree, v) {
+				t.file = lt.file
+				dieWalk(s, k, t, charged, tys, dieScope{name: "", known: true, inMain: false, defects: false, init: true, catches: 0}, v)
+			}
+		case option.None:
+		}
+	}
+	t.file = savedFile
+	t.fn = savedFn
+}
+
+// hasDie is whether a die statement stands under x.
+func hasDie(tr syntax.Tree, x dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(tr, x) == syntax.KDieStmt {
+		return true
+	}
+	for r in syntax.Children(tr, x, []uint32{}) {
+		if hasDie(tr, syntax.NodeAt(tr, int(r))) {
+			return true
+		}
+	}
+	false
+}
+
+// dieWalk checks each die and charged call under x, in the scope sc.
+func dieWalk(s mut store.Store, k Pkg, t mut Typer, charged Map[int, bool], tys Map[int, dense.ID[store.TKey]], sc dieScope, x dense.ID[syntax.Node]) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(tr, x)
+		let writes = syntax.FuncTypeOf(tr, fl.Type).Defects >= 0
+		dieWalk(s, k, t, charged, tys, dieScope{name: "this function literal", known: writes, inMain: false, defects: writes, init: false, catches: 0}, fl.Body)
+		return
+	}
+	if kd == syntax.KContextLit {
+		dieWalk(s, k, t, charged, tys, dieScope{name: "", known: false, inMain: false, defects: false, init: false, catches: 0}, syntax.ContextLitOf(tr, x).Body)
+		return
+	}
+	if kd == syntax.KDieStmt {
+		chargeDefect(k, t, sc, x, "die")
+		let d = syntax.DieStmtOf(tr, x)
+		match tys.Get(dense.Index(pnode(k, t.file, d.X))) {
+		case option.Some{ty}:
+			checkDiePayload(s, k, t, d.X, ty)
+		case option.None:
+		}
+		dieWalk(s, k, t, charged, tys, sc, d.X)
+		return
+	}
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(tr, x)
+		if isSome(charged.Get(dense.Index(pnode(k, t.file, x)))) {
+			chargeDefect(k, t, sc, x, "calling "+dieCalleeText(p, ce.Fun))
+		}
+		dieWalk(s, k, t, charged, tys, sc, ce.Fun)
+		for i in 0..syntax.Len(ce.Args) {
+			dieWalk(s, k, t, charged, tys, sc, syntax.Item(tr, ce.Args, i))
+		}
+		match dense.Unpack(ce.Trailing) {
+		case option.Some{b}:
+			dieWalk(s, k, t, charged, tys, dieScope{name: "", known: false, inMain: false, defects: false, init: false, catches: 0}, b)
+		case option.None:
+		}
+		return
+	}
+	if kd == syntax.KCatchExpr {
+		let cx = syntax.CatchExprOf(tr, x)
+		dieWalk(s, k, t, charged, tys, sc, cx.X)
+		let inArm = dieScope{..sc, catches: sc.catches + 1}
+		for i in 0..syntax.Len(cx.Arms) {
+			let arm = syntax.CatchArmOf(tr, syntax.Item(tr, cx.Arms, i))
+			for j in 0..syntax.Len(arm.Body) {
+				dieWalk(s, k, t, charged, tys, inArm, syntax.Item(tr, arm.Body, j))
+			}
+		}
+		return
+	}
+	for r in syntax.Children(tr, x, []uint32{}) {
+		dieWalk(s, k, t, charged, tys, sc, syntax.NodeAt(tr, int(r)))
+	}
+}
+
+// chargeDefect checks that what (a die, or the call of a function that
+// declares defects) may run at x in the scope sc (Stage 0 die.go
+// chargeDefect).
+func chargeDefect(k Pkg, t mut Typer, sc dieScope, x dense.ID[syntax.Node], what string) {
+	let message = if sc.init {
+		"\(what) is not allowed in a package initializer: deliberate defects require a defects signature inside a child task"
+	} else if sc.catches > 0 {
+		"a catch arm cannot escalate a typed failure into a defect with \(what)"
+	} else if !sc.known || sc.defects {
+		return
+	} else if sc.inMain {
+		"\(what) is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf"
+	} else {
+		"\(what) requires defects in \(sc.name)'s signature"
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: message})
+}
+
+// dieCalleeText names a callee as Stage 0's exprText does: a name, a
+// selector of names, else "this expression".
+func dieCalleeText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let u = unparenExpr(p.Tree, x)
+	let kd = syntax.KindOf(p.Tree, u)
+	if kd == syntax.KIdent {
+		return types.NameText(p, u)
+	}
+	if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, u)
+		return dieCalleeText(p, se.X) + "." + types.NameText(p, se.Sel)
+	}
+	"this expression"
+}
+
+// dieOperandTypes is the type the typer recorded for each die's operand,
+// by its package node: one pass over the package's nodes and, when it
+// has a die, one over the typer's entries.
+func dieOperandTypes(k Pkg, t Typer) Map[int, dense.ID[store.TKey]] {
+	let mut want = Map[int, bool]{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for j in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, j)
+			if syntax.KindOf(p.Tree, x) == syntax.KDieStmt {
+				want[dense.Index(pnode(k, f, syntax.DieStmtOf(p.Tree, x).X))] = true
+			}
+		}
+	}
+	let mut out = Map[int, dense.ID[store.TKey]]{}
+	if want.Len() == 0 {
+		return out
+	}
+	for e in t.Entries {
+		if isSome(want.Get(dense.Index(e.At))) {
+			out[dense.Index(e.At)] = e.T
+		}
+	}
+	out
+}
+
+// dieFault is the first part of a die payload that is not snapshot-safe:
+// its path from the payload ("" for the payload itself), its type, and
+// why (Stage 0 die.go defectPayloadWalk); found is false for a payload
+// that is.
+type dieFault { found bool, path string, ty dense.ID[store.TKey], why string }
+
+// checkDiePayload checks that the payload x, of type ty, is owned
+// snapshot-safe data (Stage 0 die.go defectPayloadReason).
+func checkDiePayload(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
+	let root = infer.Unmarked(*s, ty)
+	let mut seen = []dense.ID[store.TKey]{}
+	let f = dieFaultOf(s, k, root, &seen)
+	if !f.found {
+		return
+	}
+	let rs = typePrint(*s, k, *t, root)
+	let message = if f.path == "" {
+		"die payload \(rs) is not snapshot-safe: it \(f.why)"
+	} else {
+		let base = wireBaseName(*s, k, root)
+		"die payload \(rs) is not snapshot-safe: its field \(if base == "" { rs } else { base })\(f.path), of type \(typePrint(*s, k, *t, f.ty)), \(f.why)"
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: message})
+}
+
+// dieFaultOf walks ty, each type once, for the first part a die payload
+// may not hold: go.Any, a capability, a live resource handle (a type
+// parameter), a custom wire codec, a Map with a provider, a borrowed
+// reference, a function, or a scalar with no snapshot. A type this part
+// does not read is taken as the payload Stage 0 admits.
+func dieFaultOf(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut []dense.ID[store.TKey]) dieFault {
+	let ty = infer.Unmarked(*s, ty0)
+	let none = dieFault{found: false, path: "", ty: ty, why: ""}
+	if hasInvalidT(*s, ty, 0) || wireSeenHas(*seen, ty) {
+		return none
+	}
+	*seen = (*seen).Append(ty)
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KForeign {
+		let fi = store.ArgOf(*s, ty)
+		if fi >= 0 && fi < k.Foreign.Len() {
+			let f = k.Foreign[fi]
+			if f.Qual == "go" && f.Name == "Any" {
+				return dieFault{found: true, path: "", ty: ty, why: "is go.Any"}
+			}
+			if f.Qual == "go" && f.Name == "Foreign" || (f.Path == "prelude" || f.Path == "-") && isPreludeCapName(f.Name) {
+				return dieFault{found: true, path: "", ty: ty, why: "is a capability"}
+			}
+		}
+		return none
+	}
+	if wireIsOpType(*s, k, ty) {
+		return dieFault{found: true, path: "", ty: ty, why: "is a capability"}
+	}
+	let why = if kind == store.KParam {
+		"holds a live resource handle"
+	} else if wireHasPair(*s, k, ty) {
+		"uses a custom wire codec"
+	} else if wireIsProviderMap(*s, k, ty) {
+		"is a Map with a provider"
+	} else if kind == store.KPointer {
+		"is a borrowed reference"
+	} else if kind == store.KSig {
+		"is a function"
+	} else if kind == store.KBasic {
+		let ord = store.ArgOf(*s, ty)
+		if ord == bUintptr || ord == bDuration || isComplexOrd(ord) { "is not a snapshot-safe scalar" } else { "" }
+	} else {
+		""
+	}
+	if why != "" {
+		return dieFault{found: true, path: "", ty: ty, why: why}
+	}
+	if kind == store.KBasic {
+		return none
+	}
+	if kind == store.KSlice || kind == store.KArray {
+		let ops = store.OperandsOf(*s, ty)
+		return diePart(dieFaultOf(s, k, ops[ops.Len()-1], seen), "[_]")
+	}
+	if kind == store.KMap {
+		let ops = store.OperandsOf(*s, ty)
+		let kf = diePart(dieFaultOf(s, k, ops[0], seen), "[k]")
+		return if kf.found { kf } else { diePart(dieFaultOf(s, k, ops[1], seen), "[v]") }
+	}
+	if kind == store.KTuple {
+		for i, e in store.OperandsOf(*s, ty) {
+			let f = diePart(dieFaultOf(s, k, e, seen), ".\(i)")
+			if f.found {
+				return f
+			}
+		}
+		return none
+	}
+	let (isRec, fs) = wireStructFields(s, k, ty)
+	if isRec {
+		for fd in fs {
+			let f = diePart(dieFaultOf(s, k, fd.T, seen), "."+fd.Name)
+			if f.found {
+				return f
+			}
+		}
+		return none
+	}
+	let (isUn, vs) = wireUnionVariants(s, k, ty)
+	if isUn {
+		for v in vs {
+			let f = diePart(dieFaultOf(s, k, v, seen), ".(\(types.Text(*s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, v)))")
+			if f.found {
+				return f
+			}
+		}
+		return none
+	}
+	let ut = underType(s, k, k.facts, ty)
+	if ut != ty && !hasInvalidT(*s, ut, 0) {
+		return dieFaultOf(s, k, ut, seen)
+	}
+	none
+}
+
+// diePart puts step in front of the path of the fault f of a part.
+func diePart(f dieFault, step string) dieFault { if f.found { dieFault{..f, path: step + f.path} } else { f } }
+
+type dieCase { src string, want string }
+
+// DieCheckerRulesS108: the die rules refuse as Stage 0 does, at its
+// position and in its words (die_test.go TestDieCheckerRules): a payload
+// that is a borrowed reference, holds a function or has a custom codec; a
+// call through a generic identity that keeps defects; a die or a defects
+// call in a catch arm's own body; an extern go with defects. A die in a
+// literal inside an arm, and an arm that returns its failure, pass.
+test DieCheckerRulesS108 {
+	let cases = []dieCase{
+		dieCase{src: "func f(x mut int) int defects {\n\tdie x\n}\n", want: "37 S108 die payload mut int is not snapshot-safe: it is a borrowed reference"},
+		dieCase{src: "type Bad { Fn func(int) int }\nfunc f() int defects {\n\tdie Bad{Fn: func(x int) int { x }}\n}\n", want: "58 S108 die payload Bad is not snapshot-safe: its field Bad.Fn, of type func(int) int, is a function"},
+		dieCase{src: "type Custom { name string }\nfunc ParseCustom(s string) Custom { Custom{name: s} }\nfunc Wire(c Custom) string { c.name }\nfunc f(c Custom) int defects {\n\tdie c\n}\n", want: "156 S108 die payload Custom is not snapshot-safe: it uses a custom wire codec"},
+		dieCase{src: "type Simulated { Attempt int }\nfunc child(n int) int defects {\n\tdie Simulated{Attempt: n}\n}\nfunc id[F](f F) F { f }\nfunc bad() int {\n\tlet g = id(child)\n\tg(1)\n}\n", want: "153 S108 calling g requires defects in function bad's signature"},
+		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc bad() int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tdie Lost{Code: e.Code}\n\t}\n}\n", want: "178 S108 a catch arm cannot escalate a typed failure into a defect with die"},
+		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc bad(flag bool) int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tif flag {\n\t\t\tdie Lost{Code: e.Code}\n\t\t}\n\t\t0\n\t}\n}\n", want: "200 S108 a catch arm cannot escalate a typed failure into a defect with die"},
+		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc boom(code int) int defects { die Lost{Code: code} }\nfunc bad() int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tboom(e.Code)\n\t}\n}\n", want: "235 S108 a catch arm cannot escalate a typed failure into a defect with calling boom"},
+		dieCase{src: "extern go strings.ToUpper func bad(s string) string defects\n", want: "34 S108 an extern go declaration cannot declare defects (NO-UNREACHABLE §3)"},
+		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc ok1() int fails Transport {\n\tread() catch {\n\tcase Transport as e:\n\t\treturn e\n\t}\n}\nfunc ok2() func() int defects {\n\tlet _ = read() catch {\n\tcase Transport as e:\n\t\tlet cb = func() int defects { die Lost{Code: e.Code} }\n\t\tlet _ = cb\n\t\t0\n\t}\n\tfunc() int defects { 1 }\n}\n", want: ""},
+	}
+	for c in cases {
+		let tr = syntax.Parse(c.src).Tree
+		let mut dies = false
+		for i in 0..syntax.NumNodes(tr) {
+			dies = dies || hasDie(tr, syntax.NodeAt(tr, i))
+		}
+		assert dies == strings.Contains(c.src, "die ")
+		assert typerDiags(c.src) == c.want
+	}
+}
