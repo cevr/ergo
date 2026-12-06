@@ -4,7 +4,7 @@
     "nb2agree": [
       "sh",
       "-c",
-      "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
     ],
     "nb2asserts": [
       "sh",

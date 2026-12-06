@@ -26,7 +26,8 @@ let StageReportVariable = "ERGO_STAGE_REPORT"
 
 // WarmLocations are the GO*, CGO_* and ERGO_* variables that say where a
 // run keeps or reports things (caches, scratch, the store's own folder,
-// reports, the run budget's scheduling), not what it answers: a request
+// reports, the run budget's scheduling, the verify runners' box and prebuilt
+// CLIs), not what it answers: a request
 // that differs only in one has the same key (GB-WARMENV). Every other
 // such variable, classified as an answer or unknown, is in the key.
 // internal/stage0front's warmEnv names the same locations (its false
@@ -37,7 +38,8 @@ let WarmLocations = []string{
 	"ERGO_CACHE", StageReportVariable, WarmVariable, "ERGO_PARITY_LOG",
 	"ERGO_BUDGET", "ERGO_BUDGET_SCRATCH", "ERGO_BUDGET_CLASS", "ERGO_BUDGET_LANE",
 	"ERGO_BUDGET_GRANT", "ERGO_BUDGET_BIN", "ERGO_BUDGET_CRIT", "ERGO_BUDGET_QUIET",
-	"ERGO_BUDGET_CEILING", "ERGO_GATE_CPUS", "ERGO_IRC",
+	"ERGO_BUDGET_CEILING", "ERGO_GATE_CPUS", "ERGO_GATE_CACHE", "ERGO_IRC",
+	"ERGO_VERIFY_BOX", "ERGO_TEST_CLI", "ERGO_TEST_SELF_CLI",
 }
 
 // answerEnviron is Environ less every location (WarmLocations).
