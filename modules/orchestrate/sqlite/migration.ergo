@@ -441,7 +441,7 @@ func migRunEveryCommand(st Store) bool needs go.Foreign {
 	let rest = []orchestrate.Envelope{
 		migEnv(18, "root", orchestrate.AnswerQuestion{ID: asked[0].ID, Answer: "yes", Withdraw: false, Close: json.Present[string]{"dropped"}}),
 		migEnv(19, "root", orchestrate.RecordDecision{Repo: "repo", Run: "mig", ID: "d1", Category: "ruling", Scope: "run", UnitID: option.Some{"u1"}, Title: "Decision", Body: "Body", Status: orchestrate.DecisionOpen, Supersedes: option.None, CreatedAt: option.None, Refs: json.Absent, Owner: json.Absent, ReviewBy: json.Absent}),
-		migEnv(20, "root", orchestrate.RecordLanding{Repo: "repo", Run: "mig", LandingNumber: 1, GroupID: "g1", Head: "h1", Tips: []string{"u1"}, Summary: "Landing 1", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}),
+		migEnv(20, "root", orchestrate.RecordLanding{Repo: "repo", Run: "mig", LandingNumber: json.Present[int]{1}, GroupID: "g1", Head: "h1", Tips: []string{"u1"}, Summary: "Landing 1", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}),
 		migEnv(21, "root", orchestrate.RecordLedgerEvent{Repo: "repo", Run: "mig", Kind: "hand-back", UnitID: option.Some{"u1"}, Summary: "Hand back", SourceKey: option.Some{"sk-1"}, CreatedAt: option.None}),
 		migEnv(22, "root", orchestrate.IngestPlan{Repo: "repo", Run: "mig", Text: "- 2026-11-28T10:01:00Z RULED (Keep): keep clean.\n"}),
 		migEnv(24, "root", orchestrate.SetRun{Repo: "repo", Run: "mig", Goal: "migrate", Plan: option.Some{"every command"}}),

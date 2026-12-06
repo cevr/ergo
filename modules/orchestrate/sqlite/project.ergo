@@ -268,6 +268,9 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		try applyGraphEventSQL(ev)
 	case orchestrate.SessionReported as e:
 		try writeSessionTx(e.Session)
+	case orchestrate.QueueWasReplaced:
+	case orchestrate.CommitmentWasSet | orchestrate.CommitmentWasReleased | orchestrate.CommitmentWasReopened:
+		try applyCommitmentMoveSQL(ev)
 	case orchestrate.RunWasSet:
 		try applyGraphEventSQL(ev)
 		try applyLifeEventSQL(ev)
@@ -411,6 +414,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		Projects:           try projectsTx(),
 		Documents:          try documentsWhereTx("", []sql.Value{}),
 		LandQueue:          try landQueueWhereTx("", []sql.Value{}),
+		QueueRevisions:     try queueRevisionsTx(),
 	}
 }
 
@@ -476,8 +480,16 @@ func loadCommandScopeTx(env orchestrate.Envelope) orchestrate.State fails orches
 		try scopeCommitmentTx(out, c.ID)
 	case orchestrate.DecideCommitment as c:
 		try scopeCommitmentTx(out, c.ID)
+	case orchestrate.SetCommitment as c:
+		try scopeCommitmentTx(out, c.ID)
+	case orchestrate.ReleaseCommitment as c:
+		try scopeCommitmentTx(out, c.ID)
+	case orchestrate.ReopenCommitment as c:
+		try scopeCommitmentTx(out, c.ID)
 	case orchestrate.UpsertQueueItem:
 		out
+	case orchestrate.ReplaceQueue as c:
+		try scopeReplaceQueueTx(out, c)
 	case orchestrate.RemoveQueueItem as c:
 		let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json, repo FROM queue WHERE key = ?", []sql.Value{sql.Text{c.Key}})
 		if rows.Len() == 0 {
@@ -493,8 +505,10 @@ func loadCommandScopeTx(env orchestrate.Envelope) orchestrate.State fails orches
 		case option.None:
 			out
 		}
-	case orchestrate.RecordDecision | orchestrate.RecordLanding:
+	case orchestrate.RecordDecision:
 		out
+	case orchestrate.RecordLanding as c:
+		try scopeLandingTx(out, c)
 	case orchestrate.RecordLedgerEvent as c:
 		match c.SourceKey {
 		case option.Some[string] as sk:

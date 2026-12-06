@@ -134,6 +134,11 @@ func ListQueue(s Store, status option.Option[string]) []orchestrate.QueueItem fa
 	orchestrate.ListQueue(s.cell.Get().state, status)
 }
 
+// SessionQueue reads one session's queue and revision.
+func SessionQueue(s Store, session string) orchestrate.SessionQueue fails orchestrate.StoreFailed {
+	orchestrate.SessionQueueOf(s.cell.Get().state, session)
+}
+
 // Question looks up one async question by monotonic ID.
 func Question(s Store, id int) option.Option[orchestrate.Question] fails orchestrate.StoreFailed {
 	orchestrate.QuestionByID(s.cell.Get().state, id)

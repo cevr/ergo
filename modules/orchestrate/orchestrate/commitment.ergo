@@ -1,0 +1,269 @@
+import core
+import json
+import machines
+import option
+
+// ActCommitAssign assigns a commitment to an owner and lane, or moves it to another.
+type ActCommitAssign {}
+
+// ActCommitLand marks a commitment landed at a commit.
+type ActCommitLand {}
+
+// ActCommitDecide closes a commitment by a decision.
+type ActCommitDecide {}
+
+// ActCommitWithdraw withdraws a commitment.
+type ActCommitWithdraw {}
+
+// ActCommitSet replaces a commitment's title or document.
+type ActCommitSet {}
+
+// ActCommitRelease gives an assigned commitment back: open, with no owner and no lane.
+type ActCommitRelease {}
+
+// ActCommitReopen opens a decided or withdrawn commitment again.
+type ActCommitReopen {}
+
+// CommitmentAction is a lifecycle transition action on a commitment.
+type CommitmentAction = ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease | ActCommitReopen
+
+// CommitmentActionName is the canonical name of a CommitmentAction, the Action of the InvalidTransition that refuses it.
+func CommitmentActionName(a CommitmentAction) string {
+	match a {
+	case ActCommitAssign:
+		"assign"
+	case ActCommitLand:
+		"land"
+	case ActCommitDecide:
+		"decide"
+	case ActCommitWithdraw:
+		"withdraw"
+	case ActCommitSet:
+		"set"
+	case ActCommitRelease:
+		"release"
+	case ActCommitReopen:
+		"reopen"
+	}
+}
+
+// StepCommitment is the pure commitment lifecycle transition function: an open or assigned commitment is assigned, set, landed, decided or withdrawn, and an assigned one released; a decided or withdrawn one only reopens; a landed one takes nothing.
+func StepCommitment(s CommitmentStatus, a CommitmentAction) machines.Decision[CommitmentStatus, core.Never] {
+	match (s, a) {
+	case (CommitOpen | CommitAssigned, ActCommitAssign):
+		machines.Enter[CommitmentStatus]{Next: CommitAssigned}
+	case (CommitOpen | CommitAssigned, ActCommitLand):
+		machines.Enter[CommitmentStatus]{Next: CommitLanded}
+	case (CommitOpen | CommitAssigned, ActCommitDecide):
+		machines.Enter[CommitmentStatus]{Next: CommitDecided}
+	case (CommitOpen | CommitAssigned, ActCommitWithdraw):
+		machines.Enter[CommitmentStatus]{Next: CommitWithdrawn}
+	case (CommitOpen, ActCommitSet):
+		machines.Stay[CommitmentStatus]{Next: CommitOpen}
+	case (CommitAssigned, ActCommitSet):
+		machines.Stay[CommitmentStatus]{Next: CommitAssigned}
+	case (CommitAssigned, ActCommitRelease):
+		machines.Enter[CommitmentStatus]{Next: CommitOpen}
+	case (CommitDecided | CommitWithdrawn, ActCommitReopen):
+		machines.Enter[CommitmentStatus]{Next: CommitOpen}
+	case (CommitOpen, ActCommitRelease | ActCommitReopen):
+		machines.Reject
+	case (CommitAssigned, ActCommitReopen):
+		machines.Reject
+	case (CommitDecided | CommitWithdrawn, ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease):
+		machines.Reject
+	case (CommitLanded, ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease | ActCommitReopen):
+		machines.Reject
+	}
+}
+
+func commitmentLive(s CommitmentStatus) bool {
+	s == CommitOpen || s == CommitAssigned
+}
+
+// LandedCommitmentTakesNoAction verifies that a landed commitment refuses every action, reopen with them.
+law LandedCommitmentTakesNoAction(a CommitmentAction) {
+	StepCommitment(CommitLanded, a) == machines.Reject
+}
+
+// ClosedCommitmentOnlyReopens verifies that a decided or withdrawn commitment refuses every action but reopen, and that reopen opens it.
+law ClosedCommitmentOnlyReopens(decided bool, a CommitmentAction) {
+	let s = if decided { CommitDecided } else { CommitWithdrawn }
+	match a {
+	case ActCommitReopen:
+		StepCommitment(s, a) == machines.Enter[CommitmentStatus]{Next: CommitOpen}
+	case ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease:
+		StepCommitment(s, a) == machines.Reject
+	}
+}
+
+// SetKeepsTheStatus verifies that set is taken only by an open or assigned commitment and keeps its status.
+law SetKeepsTheStatus(s CommitmentStatus) {
+	match StepCommitment(s, ActCommitSet) {
+	case machines.Stay[CommitmentStatus] as st:
+		commitmentLive(s) && st.Next == s
+	case machines.Enter[CommitmentStatus] | machines.Ignore:
+		false
+	case machines.Reject:
+		!commitmentLive(s)
+	}
+}
+
+// ReleaseOnlyFromAssigned verifies that only an assigned commitment is released, back to open.
+law ReleaseOnlyFromAssigned(s CommitmentStatus) {
+	match StepCommitment(s, ActCommitRelease) {
+	case machines.Enter[CommitmentStatus] as e:
+		s == CommitAssigned && e.Next == CommitOpen
+	case machines.Stay[CommitmentStatus] | machines.Ignore:
+		false
+	case machines.Reject:
+		s != CommitAssigned
+	}
+}
+
+func commitmentIsLanded(s CommitmentStatus) bool {
+	s == CommitLanded
+}
+
+// CommitmentLifecycle is the formal finite-state machine of one commitment's status.
+type CommitmentLifecycle machine[CommitmentStatus, CommitmentAction] {
+	initial: CommitOpen,
+	step:    StepCommitment,
+
+	// ReachableLanded verifies a commitment can land.
+	law ReachableLanded sometimes commitmentIsLanded,
+}
+
+// requireCommitmentAction is the status the commitment's machine moves c to on action, or the InvalidTransition it refuses.
+func requireCommitmentAction(c Commitment, action CommitmentAction) CommitmentStatus fails Refusal {
+	match StepCommitment(c.Status, action) {
+	case machines.Enter[CommitmentStatus] as e:
+		e.Next
+	case machines.Stay[CommitmentStatus] as st:
+		st.Next
+	case machines.Ignore | machines.Reject:
+		InvalidTransition{Kind: "commitment", ID: c.ID, From: CommitmentStatusName(c.Status), Action: CommitmentActionName(action)}
+	}
+}
+
+// SetCommitment replaces the title of an open or assigned commitment, its JSON object document Meta, or both.
+type SetCommitment { ID string, Title json.Optional[string], Meta json.Optional[string] }
+
+// ReleaseCommitment gives an assigned commitment back, open with no owner and no lane, saying why.
+type ReleaseCommitment { ID string, Why string }
+
+// ReopenCommitment opens a decided or withdrawn commitment again, with no owner and a fresh review time, saying why.
+type ReopenCommitment { ID string, Why string }
+
+// CommitmentWasSet records a commitment's new title or document; an absent one is kept.
+type CommitmentWasSet { ID string, Title json.Optional[string], Meta json.Optional[string], At string }
+
+// CommitmentWasReleased records that an assigned commitment was given back, and why.
+type CommitmentWasReleased { ID string, Why string, At string }
+
+// CommitmentWasReopened records that a decided or withdrawn commitment was opened again, and why.
+type CommitmentWasReopened { ID string, Why string, At string }
+
+func decideCommitmentMove(state State, env Envelope) []Event fails Refusal {
+	match env.Command {
+	case SetCommitment as c:
+		try requireText("id", c.ID)
+		try requireOptionalWire("title", c.Title)
+		try requireMeta("meta", c.Meta)
+		if c.Title == json.Absent && c.Meta == json.Absent {
+			return InvalidInput{Field: "meta", Why: "a set names a title, a meta or both"}
+		}
+		let _ = try requireCommitmentAction(try existingCommitment(state, c.ID), ActCommitSet)
+		[]Event{CommitmentWasSet{ID: c.ID, Title: c.Title, Meta: c.Meta, At: env.At}}
+	case ReleaseCommitment as c:
+		try requireText("id", c.ID)
+		try requireText("why", c.Why)
+		let _ = try requireCommitmentAction(try existingCommitment(state, c.ID), ActCommitRelease)
+		[]Event{CommitmentWasReleased{ID: c.ID, Why: c.Why, At: env.At}}
+	case ReopenCommitment as c:
+		try requireText("id", c.ID)
+		try requireText("why", c.Why)
+		let _ = try requireCommitmentAction(try existingCommitment(state, c.ID), ActCommitReopen)
+		[]Event{CommitmentWasReopened{ID: c.ID, Why: c.Why, At: env.At}}
+	case _:
+		[]Event{}
+	}
+}
+
+func applyCommitmentSet(state State, e CommitmentWasSet) State {
+	match state.Commitments.Get(e.ID) {
+	case option.Some[Commitment] as cur:
+		let title = match e.Title {
+		case json.Present[string] as t:
+			t.Value
+		case json.Absent:
+			cur.Value.Title
+		}
+		let meta = match e.Meta {
+		case json.Present[string] as m:
+			option.Some[string]{m.Value}
+		case json.Absent:
+			cur.Value.Meta
+		}
+		State{..state, Commitments: state.Commitments.Put(e.ID, Commitment{..cur.Value, Title: title, Meta: meta, UpdatedAt: e.At})}
+	case option.None:
+		state
+	}
+}
+
+// moveCommitment opens the commitment id again with no owner and no lane; reopened, its decision note and its close go too.
+func moveCommitment(state State, id string, at string, reopened bool) State {
+	match state.Commitments.Get(id) {
+	case option.Some[Commitment] as cur:
+		let note = if reopened { option.None } else { cur.Value.DecisionNote }
+		let next = Commitment{..cur.Value, Status: CommitOpen, Owner: option.None, Lane: option.None, DecisionNote: note, UpdatedAt: at}
+		let closes = if reopened { state.Closes.Delete(CommitmentThing(id)) } else { state.Closes }
+		State{..state, Commitments: state.Commitments.Put(id, next), Closes: closes}
+	case option.None:
+		state
+	}
+}
+
+func lawCommitment(state State, id string) option.Option[Commitment] { state.Commitments.Get(id) }
+
+// CommitmentMovesAfterAdd verifies a commitment's moves after it is added: set replaces its title and document and keeps what it does not name; release gives an assigned one back open with no owner and no lane and its review to the releaser; reopen opens a decided or withdrawn one with no owner, no close and a review time ahead; a closed one refuses set and a landed one refuses reopen, each as an InvalidTransition naming the action.
+law CommitmentMovesAfterAdd(withdraw bool, setTitle bool) {
+	let id = "c-moves"
+	let mut s = lawApply(EmptyState(), lawEnv("cm-add", "root", 0, AddCommitment{ID: id, Title: "Fix retry", Kind: "follow-up", Repo: json.Present[string]{"repo"}, Run: json.Absent, Meta: json.Present[string]{"{\"rank\":\"B\"}"}, Refs: json.Absent}))
+	let title = if setTitle { json.Present[string]{"Fix the retry"} } else { json.Absent }
+	s = lawApply(s, lawEnv("cm-set", "root", 1, SetCommitment{ID: id, Title: title, Meta: json.Present[string]{"{\"rank\":\"A\"}"}}))
+	let set = lawCommitment(s, id)
+	let wantTitle = if setTitle { "Fix the retry" } else { "Fix retry" }
+	let setOK = match set {
+	case option.Some[Commitment] as c:
+		c.Value.Title == wantTitle && c.Value.Meta == option.Some{"{\"rank\":\"A\"}"} && c.Value.Status == CommitOpen
+	case option.None:
+		false
+	}
+	s = lawApply(s, lawEnv("cm-as", "root", 2, AssignCommitment{ID: id, Owner: "ses_w1", Lane: "lane-a"}))
+	s = lawApply(s, lawEnv("cm-rel", "lead", 3, ReleaseCommitment{ID: id, Why: "the lane was dropped"}))
+	let relOK = match lawCommitment(s, id) {
+	case option.Some[Commitment] as c:
+		c.Value.Status == CommitOpen && c.Value.Owner == option.None && c.Value.Lane == option.None && (match s.Reviews.Get(CommitmentThing(id)) {
+		case option.Some[Review] as r:
+			r.Value.Owner == "lead"
+		case option.None:
+			false
+		})
+	case option.None:
+		false
+	}
+	s = lawApply(s, lawEnv("cm-dec", "root", 4, DecideCommitment{ID: id, Note: "covered", Withdraw: withdraw, Close: json.Present[string]{"covered"}}))
+	let from = if withdraw { "withdrawn" } else { "decided" }
+	let closedSet = decideOutcome(s, lawEnv("cm-set2", "root", 5, SetCommitment{ID: id, Title: json.Absent, Meta: json.Present[string]{"{}"}}))
+	s = lawApply(s, lawEnv("cm-re", "back", 6, ReopenCommitment{ID: id, Why: "the cover was reverted"}))
+	let reOK = match lawCommitment(s, id) {
+	case option.Some[Commitment] as c:
+		c.Value.Status == CommitOpen && c.Value.Owner == option.None && s.Closes.Get(CommitmentThing(id)) == option.None && LeftoverRows(s, unixAt(lawAt(6)) catch { case InvalidInput: return false }).Len() == 0
+	case option.None:
+		false
+	}
+	s = lawApply(s, lawEnv("cm-land", "root", 7, LandCommitment{ID: id, LandedSHA: "9f8e7d6"}))
+	let landedReopen = decideOutcome(s, lawEnv("cm-re2", "root", 8, ReopenCommitment{ID: id, Why: "no"}))
+	setOK && relOK && reOK && closedSet == decidedRefused{InvalidTransition{Kind: "commitment", ID: id, From: from, Action: "set"}} && landedReopen == decidedRefused{InvalidTransition{Kind: "commitment", ID: id, From: "landed", Action: "reopen"}}
+}

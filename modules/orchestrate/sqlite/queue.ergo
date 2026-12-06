@@ -1,0 +1,57 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import option
+import sql
+
+let queueSelect = "SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json, repo FROM queue"
+
+// replacedSelect reads the queue replaces from the event log, the authority for a session's revision: schema 11 holds no revision column, and the last replace of a session is its revision.
+let replacedSelect = "SELECT event_json FROM events WHERE json_extract(event_json, '$._tag') = 'QueueWasReplaced'"
+
+func replacedTx(where string, args []sql.Value) Map[string, int] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[string, int]{}
+	for row in try queryTx(replacedSelect+where+" ORDER BY seq ASC", args) {
+		match try decodeEvent(try textAt(row, 0, "event_json")) {
+		case orchestrate.QueueWasReplaced as e:
+			out = out.Put(e.Session, e.Revision)
+		case _:
+			return orchestrate.StoreFailed{"a queue replace row holds another event"}
+		}
+	}
+	out
+}
+
+func queueRevisionsTx() Map[string, int] fails orchestrate.StoreFailed needs sql.Tx {
+	try replacedTx("", []sql.Value{})
+}
+
+func sessionQueueTx(session string) orchestrate.SessionQueue fails orchestrate.StoreFailed needs sql.Tx {
+	let revisions = try replacedTx(" AND json_extract(event_json, '$.session') = ?", []sql.Value{sql.Text{session}})
+	let mut items = []orchestrate.QueueItem{}
+	for row in try queryTx(queueSelect+" WHERE session_id = ? ORDER BY priority ASC, key ASC", []sql.Value{sql.Text{session}}) {
+		items = items.Append(try scanQueueItem(row))
+	}
+	orchestrate.SessionQueue{Session: session, Revision: option.GetOr(revisions.Get(session), 0), Items: items}
+}
+
+func scopeReplaceQueueTx(out orchestrate.State, c orchestrate.ReplaceQueue) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let mut queue = out.Queue
+	for row in try queryTx(queueSelect+" WHERE session_id = ?", []sql.Value{sql.Text{c.Session}}) {
+		let item = try scanQueueItem(row)
+		queue = queue.Put(item.Key, item)
+	}
+	let mut s = orchestrate.State{..out, Queue: queue}
+	for item in c.Items {
+		s = try scopeQueueTx(s, item.Key)
+	}
+	s
+}
+
+// SessionQueue reads one session's queue and revision in one read transaction.
+func SessionQueue(s Store, session string) orchestrate.SessionQueue fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.SessionQueue fails orchestrate.StoreFailed needs sql.Tx { try sessionQueueTx(session) })
+}
+
+// SessionQueue reads one session's queue and revision in one read transaction on WALStore.
+func SessionQueue(w WALStore, session string) orchestrate.SessionQueue fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.SessionQueue fails orchestrate.StoreFailed needs sql.Tx { try sessionQueueTx(session) })
+}

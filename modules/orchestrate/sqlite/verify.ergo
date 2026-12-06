@@ -201,6 +201,8 @@ func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 	}
 	let memQueue = mem.ListQueue(option.None) catch { case orchestrate.StoreFailed: return false }
 	let sqQueue = sq.ListQueue(option.None) catch { case orchestrate.StoreFailed: return false }
+	let memSession = mem.SessionQueue("ses-1") catch { case orchestrate.StoreFailed: return false }
+	let sqSession = sq.SessionQueue("ses-1") catch { case orchestrate.StoreFailed: return false }
 	let memQs = mem.ListQuestions(false) catch { case orchestrate.StoreFailed: return false }
 	let sqQs = sq.ListQuestions(false) catch { case orchestrate.StoreFailed: return false }
 	let memOpenQs = mem.ListQuestions(true) catch { case orchestrate.StoreFailed: return false }
@@ -231,6 +233,7 @@ func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 		memRecs == sqRecs &&
 		memCommits == sqCommits &&
 		memQueue == sqQueue &&
+		memSession == sqSession &&
 		memQs == sqQs &&
 		memOpenQs == sqOpenQs &&
 		memRM == sqRM &&
@@ -258,7 +261,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		}
 	case option.None:
 	}
-	let kind = ((code % 28) + 28) % 28
+	let kind = ((code % 33) + 33) % 33
 	let slot = (((code / 21) % 3) + 3) % 3
 	let id = orchestrate.CommandID("agree-\(index)")
 	let at = time.Unix(int64(1795482000+index*20), 0).Format(time.RFC3339)
@@ -310,7 +313,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
 		orchestrate.RecordDecision{Repo: "repo", Run: "agree", ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: orchestrate.DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_d/msg_1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: json.Absent}
 	case 17:
-		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: "deadbeef\(slot)", Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}
+		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: if slot == 2 { json.Absent } else { json.Present[int]{slot + 1} }, GroupID: "grp-\(slot)", Head: "deadbeef\(slot)", Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}
 	case 18:
 		orchestrate.RecordLedgerEvent{Repo: "repo", Run: "agree", Kind: "hand-back", UnitID: option.Some[string]{"u-\(slot)"}, Summary: "Hand back \(index)", SourceKey: option.Some[string]{"sk-\(slot)"}, CreatedAt: option.None}
 	case 19:
@@ -331,11 +334,34 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		orchestrate.ReportLane{Host: "box", Path: "/lanes/\(slot)", Repo: "repo", Branch: "b-\(slot)", Head: head, Ahead: slot, Uncommitted: slot % 2, Run: option.Some[string]{"agree"}, Unit: if slot == 2 { option.None } else { option.Some[string]{key.ID} }, Session: option.Some[string]{"ses-\(slot)"}, Activity: at}
 	case 26:
 		orchestrate.MarkLaneLanded{Host: "box", Path: "/lanes/\(slot)", Head: head, Commit: "m-\(slot)"}
+	case 27:
+		orchestrate.ReplaceQueue{Session: "ses-1", Revision: index, Items: replaceItems(slot, queueKey), Close: "superseded", Reason: "law", Repo: json.Present[string]{"repo"}}
+	case 28:
+		orchestrate.SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present[string]{"{\"rank\":\"A\"}"} }}
+	case 29:
+		orchestrate.ReleaseCommitment{ID: commitID, Why: "law"}
+	case 30:
+		orchestrate.ReopenCommitment{ID: commitID, Why: "law"}
+	case 31:
+		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: json.Absent, GroupID: "grp-n\(index)", Head: "h-n\(index)", Tips: []string{}, Summary: "numbered by the ledger", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}
 	case _:
 		orchestrate.RecordReceipt{Unit: key, Kind: "gate", Command: "go vet", Head: head, ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent}
 	}
 	let actor = if kind == 15 || kind == 4 { "actor-0" } else { "actor-\(slot)" }
 	orchestrate.Envelope{ID: id, Actor: actor, At: at, Command: cmd}
+}
+
+// replaceItems are a drawn replace's entries: none, the slot's entry, or the slot's entry and one whose document is not JSON, which refuses the replace.
+func replaceItems(slot int, key string) []orchestrate.QueueEntry {
+	let entry = orchestrate.QueueEntry{Key: key, Priority: slot, Title: "Queue \(slot)", Body: "body", Status: "next", Meta: json.Present[string]{"{\"owner\":\"mine\"}"}, Tags: json.Absent}
+	match slot {
+	case 0:
+		[]orchestrate.QueueEntry{}
+	case 1:
+		[]orchestrate.QueueEntry{entry}
+	case _:
+		[]orchestrate.QueueEntry{entry, orchestrate.QueueEntry{..entry, Key: key + "-bad", Meta: json.Present[string]{"{ not json"}}}
+	}
 }
 
 let agreeCachedStore = sync.NewRef[option.Option[Store]](option.None)

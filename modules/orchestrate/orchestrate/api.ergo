@@ -103,6 +103,31 @@ type CommitmentDecideInput {
 	Close json.Optional[string],
 }
 
+// CommitmentSetInput replaces the title of an open or assigned commitment, its JSON object document meta, or both; a closed one is refused InvalidTransition.
+type CommitmentSetInput {
+	CommandID CommandID,
+	Actor     string,
+	ID        string,
+	Title     json.Optional[string],
+	Meta      json.Optional[string],
+}
+
+// CommitmentReleaseInput gives an assigned commitment back, open with no owner and no lane, saying why.
+type CommitmentReleaseInput {
+	CommandID CommandID,
+	Actor     string,
+	ID        string,
+	Why       string,
+}
+
+// CommitmentReopenInput opens a decided or withdrawn commitment again with a fresh review time, saying why; a landed one is refused InvalidTransition.
+type CommitmentReopenInput {
+	CommandID CommandID,
+	Actor     string,
+	ID        string,
+	Why       string,
+}
+
 // CommitmentListInput filters commitments optionally by status and owner.
 type CommitmentListInput {
 	Status json.Optional[string],
@@ -147,6 +172,23 @@ type QueueListInput {
 	// Repo is the project shown; the caller's (--cwd, else the working directory) when absent.
 	Repo json.Optional[string],
 }
+
+// QueueReplaceInput replaces the queue of session whole, in one step, by the items given beside it: items upserted (owned by the actor, with a review time as queue-upsert gives), every other entry of the session's queue removed with the close kind and reason, and the queue at revision; an item it refuses writes nothing.
+type QueueReplaceInput {
+	CommandID CommandID,
+	Actor     string,
+	// Repo is the project; the caller's (--cwd, else the working directory) when absent.
+	Repo     json.Optional[string],
+	Session  string,
+	Revision int,
+	// Close is how a left-out entry ends: done, covered, superseded, duplicate or dropped.
+	Close string,
+	// Reason says why left-out entries end.
+	Reason string,
+}
+
+// QueueGetInput names the session whose queue is read.
+type QueueGetInput { Session string }
 
 // QuestionAskInput opens an async question with an optional explicit monotonic ID, default assumption, and concrete action; session is the asking session, target the session it is put to, and meta its JSON object document (header, options).
 type QuestionAskInput {
@@ -254,6 +296,15 @@ type Api {
 	// CommitmentDecide resolves or withdraws an open or assigned commitment with a note.
 	CommitmentDecide(input CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
+	// CommitmentSet replaces the title or document of an open or assigned commitment.
+	CommitmentSet(input CommitmentSetInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
+	// CommitmentRelease gives an assigned commitment back: open, no owner, no lane.
+	CommitmentRelease(input CommitmentReleaseInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
+	// CommitmentReopen opens a decided or withdrawn commitment again with a fresh review time.
+	CommitmentReopen(input CommitmentReopenInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
 	// CommitmentList lists commitments, optionally filtered by status and owner, sorted by ID.
 	CommitmentList(input CommitmentListInput) []Commitment fails InvalidInput | NoProject | StoreFailed,
 
@@ -292,6 +343,12 @@ type Api {
 
 	// QueueList lists queue entries, optionally filtered by status, ordered by priority then key.
 	QueueList(input QueueListInput) []QueueItem fails InvalidInput | NoProject | StoreFailed,
+
+	// QueueReplace replaces a session's queue whole in one step and returns it: the old queue or the new one, never a mix.
+	QueueReplace(input QueueReplaceInput, items []QueueEntry) SessionQueue fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
+
+	// QueueGet reads a session's queue in one read: its revision (0 before its first replace) and its entries by priority then key.
+	QueueGet(input QueueGetInput) SessionQueue fails InvalidInput | StoreFailed,
 
 	// QuestionAsk opens an async question with an optional explicit monotonic ID, default assumption, and concrete action.
 	QuestionAsk(input QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
@@ -644,11 +701,11 @@ type Api {
 		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed:
 			return false
 		}
-		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present{"2026-11-26T09:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
+		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: json.Absent, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present{"2026-11-26T09:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
 		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed:
 			return false
 		}
-		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
+		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: json.Present[int]{2}, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present{"/logs/g2.log"}, LandedAt: json.Present{"2026-11-26T12:00:00Z"}, BaseHead: json.Absent, Coverage: json.Absent}) catch {
 		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed:
 			return false
 		}
@@ -1046,6 +1103,21 @@ func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails Not
 	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw, Close: req.Close})
 }
 
+// CommitmentSet executes SetCommitment and returns the commitment set.
+func CommitmentSet(s Service, req CommitmentSetInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, SetCommitment{ID: req.ID, Title: req.Title, Meta: req.Meta})
+}
+
+// CommitmentRelease executes ReleaseCommitment and returns the released Commitment.
+func CommitmentRelease(s Service, req CommitmentReleaseInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, ReleaseCommitment{ID: req.ID, Why: req.Why})
+}
+
+// CommitmentReopen executes ReopenCommitment and returns the reopened Commitment.
+func CommitmentReopen(s Service, req CommitmentReopenInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, ReopenCommitment{ID: req.ID, Why: req.Why})
+}
+
 // CommitmentList returns commitment projections optionally filtered by status and owner.
 func CommitmentList(s Service, req CommitmentListInput) []Commitment fails InvalidInput | NoProject | StoreFailed {
 	let status = try parseCommitmentStatusFilter(req.Status)
@@ -1115,6 +1187,18 @@ func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | N
 		}
 	}
 	LeftoverFirst(items, ProjectLeftover(LeftoverRows(try s.store.Snapshot(), try unixAt(s.clock.Now().Format(time.RFC3339))), project))
+}
+
+// QueueReplace executes ReplaceQueue and returns the session's queue as it stands after.
+func QueueReplace(s Service, req QueueReplaceInput, items []QueueEntry) SessionQueue fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
+	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, ReplaceQueue{Session: req.Session, Revision: req.Revision, Items: items, Close: req.Close, Reason: req.Reason, Repo: json.Present[string]{try projectFor(s, req.Repo)}}))
+	try s.store.SessionQueue(req.Session)
+}
+
+// QueueGet reads the session's queue.
+func QueueGet(s Service, req QueueGetInput) SessionQueue fails InvalidInput | StoreFailed {
+	try requireText("session", req.Session)
+	try s.store.SessionQueue(req.Session)
 }
 
 // QuestionAsk executes AskQuestion and returns the opened Question.

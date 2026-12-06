@@ -198,20 +198,20 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		try requireText("owner", c.Owner)
 		try requireText("lane", c.Lane)
 		let cur = try existingCommitment(state, c.ID)
-		try requireCommitmentMutable(cur, "assign")
+		let _ = try requireCommitmentAction(cur, ActCommitAssign)
 		[]Event{CommitmentWasAssigned{ID: c.ID, Owner: c.Owner, Lane: c.Lane, At: env.At}}
 	case LandCommitment as c:
 		try requireText("id", c.ID)
 		try requireText("landedSha", c.LandedSHA)
 		let cur = try existingCommitment(state, c.ID)
-		try requireCommitmentMutable(cur, "land")
+		let _ = try requireCommitmentAction(cur, ActCommitLand)
 		[]Event{CommitmentWasLanded{ID: c.ID, LandedSHA: c.LandedSHA, At: env.At}}
 	case DecideCommitment as c:
 		try requireText("id", c.ID)
 		try requireText("note", c.Note)
 		let cur = try existingCommitment(state, c.ID)
-		let action = if c.Withdraw { "withdraw" } else { "decide" }
-		try requireCommitmentMutable(cur, action)
+		let action CommitmentAction = if c.Withdraw { ActCommitWithdraw } else { ActCommitDecide }
+		let _ = try requireCommitmentAction(cur, action)
 		if c.Withdraw {
 			return []Event{CommitmentWasWithdrawn{ID: c.ID, Note: c.Note, At: env.At}}
 		}
@@ -249,6 +249,10 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 				Repo:      c.Repo,
 			},
 		}}
+	case ReplaceQueue as c:
+		try decideReplaceQueue(state, c, env)
+	case SetCommitment | ReleaseCommitment | ReopenCommitment:
+		try decideCommitmentMove(state, env)
 	case RemoveQueueItem as c:
 		try requireText("key", c.Key)
 		if state.Queue.Get(c.Key) == option.None {
@@ -357,9 +361,6 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 	case RecordLanding as c:
 		try requireText("repo", c.Repo)
 		try requireText("run", c.Run)
-		if c.LandingNumber < 1 {
-			return InvalidInput{Field: "landingNumber", Why: "must be >= 1"}
-		}
 		try requireText("groupId", c.GroupID)
 		try requireText("head", c.Head)
 		for tip in c.Tips {
@@ -376,11 +377,12 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		case option.None:
 			env.At
 		}
+		let number = try landingNumberFor(state, c)
 		[]Event{LandingRecorded{
 			Landing{
 				Repo:          c.Repo,
 				Run:           c.Run,
-				LandingNumber: c.LandingNumber,
+				LandingNumber: number,
 				GroupID:       c.GroupID,
 				Head:          c.Head,
 				Tips:          slices.Clone(c.Tips),
@@ -606,14 +608,6 @@ func existingCommitment(state State, id string) Commitment fails Refusal {
 	}
 }
 
-func requireCommitmentMutable(c Commitment, action string) fails Refusal {
-	match c.Status {
-	case CommitOpen | CommitAssigned:
-	case CommitLanded | CommitDecided | CommitWithdrawn:
-		InvalidTransition{Kind: "commitment", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}
-	}
-}
-
 func existingQuestion(state State, id int) Question fails Refusal {
 	match state.Questions.Get(id) {
 	case option.Some[Question] as q:
@@ -676,8 +670,16 @@ func scopeCommand(state State, env Envelope) State {
 		scopeCommitment(state, out, c.ID)
 	case DecideCommitment as c:
 		scopeCommitment(state, out, c.ID)
+	case SetCommitment as c:
+		scopeCommitment(state, out, c.ID)
+	case ReleaseCommitment as c:
+		scopeCommitment(state, out, c.ID)
+	case ReopenCommitment as c:
+		scopeCommitment(state, out, c.ID)
 	case UpsertQueueItem:
 		out
+	case ReplaceQueue as c:
+		scopeReplaceQueue(state, out, c)
 	case RemoveQueueItem as c:
 		match state.Queue.Get(c.Key) {
 		case option.Some[QueueItem] as item:
@@ -694,8 +696,10 @@ func scopeCommand(state State, env Envelope) State {
 		case option.None:
 			out
 		}
-	case RecordDecision | RecordLanding:
+	case RecordDecision:
 		out
+	case RecordLanding as c:
+		scopeLanding(state, out, c)
 	case RecordLedgerEvent as c:
 		match c.SourceKey {
 		case option.Some[string] as sk:

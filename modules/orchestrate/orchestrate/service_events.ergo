@@ -283,6 +283,14 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "queue-upserted", option.None, "queue \(e.Item.Key) (\(e.Item.Status)): \(e.Item.Title)", "ledger", e.Item.UpdatedAt)}
 	case QueueRemoved as e:
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "queue-removed", option.None, "queue \(e.Key) removed", "ledger", "")}
+	case CommitmentWasSet as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "commitment-set", option.None, "commitment \(e.ID) set", "ledger", e.At)}
+	case CommitmentWasReleased as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "commitment-released", option.None, "commitment \(e.ID) released: \(e.Why)", "ledger", e.At)}
+	case CommitmentWasReopened as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "commitment-reopened", option.None, "commitment \(e.ID) reopened: \(e.Why)", "ledger", e.At)}
+	case QueueWasReplaced as e:
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "queue-replaced", option.None, "queue of \(e.Session) at revision \(e.Revision)", "ledger", e.At)}
 	case QuestionAsked as e:
 		option.Some[EventStreamEntry]{makeTransitionEntry(seq, "global", "global", "question-asked", option.None, "question #\(e.Question.ID): \(e.Question.Prompt)", e.Question.AskedBy, e.Question.AskedAt)}
 	case QuestionWasAnswered as e:
