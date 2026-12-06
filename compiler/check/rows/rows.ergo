@@ -431,6 +431,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	if !verdict.Refused {
 		out = out.Concat(machineEntries(env, s, k, bodyCap))
 		out = out.Concat(contextBuilds(env, s, k, bodyCap))
+		out = out.Concat(embedCollisions(env, s, k))
 	}
 	let mut withs = []WithFact{}
 	if !verdict.Refused {
