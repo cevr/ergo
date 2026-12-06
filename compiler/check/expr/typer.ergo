@@ -83,6 +83,10 @@ type Conv { At dense.ID[store.PNode], From dense.ID[store.TKey], To dense.ID[sto
 // infers, the failures its trys raise, when the typer reads them all.
 type LitRows { At dense.ID[store.PNode], Errs option.Option[dense.ID[store.TKey]], Uses option.Option[dense.ID[store.TKey]], Raised option.Option[dense.ID[store.TKey]] }
 
+// BlockRow is the fails row the typer gave a trailing block argument,
+// keyed by the block's node (call.go blockLit).
+type BlockRow { At dense.ID[store.PNode], Errs []dense.ID[store.TKey] }
+
 // DecodeRow is a call decode[T](r) with its row, what T's wire form may
 // fail (wire.ergo; the Go checker's wireRow).
 type DecodeRow { Call dense.ID[store.PNode], Errs []dense.ID[store.TKey] }
@@ -121,6 +125,9 @@ type Typer {
 	// context's function type's when closed; none for a row it infers
 	// (compiler/check/rows; the Go checker's funcLit).
 	Lits []LitRows,
+	// BlockRows is each trailing block argument's inferred fails row
+	// (rows.md, Error rows 2).
+	BlockRows []BlockRow,
 	// Decodes is each decode[T](r) whose row this typer reads: a T whose
 	// wire form reaches only the package's records, unions, refined types
 	// and by-name pairs, Go's basic types, slices, maps and tuples
@@ -435,7 +442,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -2712,4 +2719,26 @@ law DerivedProviderWrapsAreTyped(n int) {
 		}
 	}
 	typed == 1 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// BlockRowsAreRecorded: a trailing block argument that binds its generic
+// callee's fails row parameter has the row the typer inferred for it
+// recorded at the block's node (rows.md, Error rows 2), the failures its
+// trys raise.
+test BlockRowsAreRecorded {
+	let src = "type A { N int }\n\ntype B { N int }\n\ntype C { N int }\n\nfunc inner(n int) int fails A | B {\n\tif n > 0 {\n\t\tfail A{N: n}\n\t}\n\tfail B{N: n}\n}\n\nfunc run[T, E](f func() T fails E) T fails E | C {\n\tlet v = try f()\n\tv\n}\n\nfunc g(n int) int {\n\trun() {\n\t\ttry inner(n)\n\t} catch {\n\tcase A as a:\n\t\ta.N\n\tcase B as b:\n\t\tb.N\n\tcase C as c:\n\t\tc.N\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut rows = 0
+	for r in t.BlockRows {
+		rows = rows + 1
+		assert r.Errs.Len() == 2 && store.KindOfType(s, r.Errs[0]) == store.KNamed && store.KindOfType(s, r.Errs[1]) == store.KNamed
+	}
+	assert t.LookupDiags.Len() == 0
+	assert t.Diags.Len() == 0
+	assert rows == 1
 }
