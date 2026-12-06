@@ -184,8 +184,10 @@ func body(t fs.Text, from int, to int) Option[Segment] {
 	Some[Segment]{Value: Segment{Columns: columns}}
 }
 
+// word is b with w's eight bytes added, least significant first: each
+// the low eight bits of w shifted down to it.
 func word(b []byte, w uint64) []byte {
-	b.Append(byte(w)).Append(byte(w >> 8)).Append(byte(w >> 16)).Append(byte(w >> 24)).Append(byte(w >> 32)).Append(byte(w >> 40)).Append(byte(w >> 48)).Append(byte(w >> 56))
+	b.Append(byte(w & 0xff)).Append(byte(w >> 8 & 0xff)).Append(byte(w >> 16 & 0xff)).Append(byte(w >> 24 & 0xff)).Append(byte(w >> 32 & 0xff)).Append(byte(w >> 40 & 0xff)).Append(byte(w >> 48 & 0xff)).Append(byte(w >> 56))
 }
 
 func wordAt(t fs.Text, at int) uint64 {

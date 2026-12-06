@@ -165,6 +165,61 @@
       "rule": "A sample in an inlined body counts for the inlined function, a location per inlined call. Killed by hand.",
       "killers": ["compiler/obs:law:InlinedSamplesCountForTheCallee"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-pprof-line-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/pprof.ergo",
+      "decl": "PprofProto",
+      "from": "fn = field(fn, 5, int64Wire(f.Line))",
+      "to": "fn = field(fn, 5, uint64(f.Line))",
+      "rule": "A line is a profile.proto int64: its two's-complement bits, so a negative line is written, never a fault.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileRoundTrips"]},
+      "killers": ["compiler/obs:law:ProfileRoundTrips"]
+    },
+    {
+      "name": "obs-segment-word-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "word",
+      "from": "byte(w & 0xff)",
+      "to": "byte(w)",
+      "rule": "A word's low byte is its low eight bits; a word past a byte is written, never a fault.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-recording-int-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/recording.ergo",
+      "decl": "intCell",
+      "from": "bits.Unsigned64(int64(v))",
+      "to": "uint64(v)",
+      "rule": "A recording's int (status, line, function, parent) is its two's-complement bits in a cell, so a negative one reads back.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-recording-cell-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/recording.ergo",
+      "decl": "cellInt",
+      "from": "int(bits.Signed64(c))",
+      "to": "int(c)",
+      "rule": "A cell reads back as the int whose bits it holds, a negative one too.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-strings-byte-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/recording.ergo",
+      "decl": "stringsOf",
+      "from": "byte(w >> uint64(8*k) & 0xff)",
+      "to": "byte(w >> uint64(8*k))",
+      "rule": "A string cell's k-th byte is its eight bits at 8k, never a fault.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
     }
   ]
 }

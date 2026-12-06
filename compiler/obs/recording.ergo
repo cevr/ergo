@@ -1,3 +1,4 @@
+import bits
 import strings
 
 // SegmentsOf is p as a recording's segments: "strings" (the string
@@ -18,7 +19,7 @@ func SegmentsOf(p Profile) []Segment {
 		fSym = fSym.Append(t.id(f.Symbol))
 		fDef = fDef.Append(t.id(f.Def))
 		fFile = fFile.Append(t.id(f.File))
-		fLine = fLine.Append(uint64(f.Line))
+		fLine = fLine.Append(intCell(f.Line))
 	}
 	let mut weight = []uint64{}
 	let mut depth = []uint64{}
@@ -30,8 +31,8 @@ func SegmentsOf(p Profile) []Segment {
 		depth = depth.Append(uint64(s.Chain.Len()))
 		for l in s.Chain {
 			pc = pc.Append(l.Pc)
-			fn = fn.Append(uint64(l.Fn + 1))
-			line = line.Append(uint64(l.Line))
+			fn = fn.Append(intCell(l.Fn + 1))
+			line = line.Append(intCell(l.Line))
 		}
 	}
 	let mut rName = []uint64{}
@@ -40,14 +41,14 @@ func SegmentsOf(p Profile) []Segment {
 	let mut rMiss = []uint64{}
 	for r in p.Regions {
 		rName = rName.Append(t.id(r.Name))
-		rParent = rParent.Append(uint64(r.Parent + 1))
+		rParent = rParent.Append(intCell(r.Parent + 1))
 		rInstr = rInstr.Append(r.Instructions)
 		rMiss = rMiss.Append(r.CacheMisses)
 	}
 	let run = Segment{Columns: []Column{
 		col("run.exe", []uint64{exe}),
 		col("run.route", []uint64{route}),
-		col("run.status", []uint64{uint64(p.Status)}),
+		col("run.status", []uint64{intCell(p.Status)}),
 		col("run.instructions", []uint64{p.Instructions}),
 		col("run.cache-misses", []uint64{p.CacheMisses}),
 		col("run.lost", []uint64{p.Lost}),
@@ -78,7 +79,7 @@ func ProfileOf(segs []Segment) Profile {
 	let fFile = cells(segs, "funcs.file")
 	let fLine = cells(segs, "funcs.line")
 	for i in 0..fSym.Len() {
-		funcs = funcs.Append(Fn{Symbol: s(fSym[i]), Def: s(at(fDef, i)), File: s(at(fFile, i)), Line: int(at(fLine, i))})
+		funcs = funcs.Append(Fn{Symbol: s(fSym[i]), Def: s(at(fDef, i)), File: s(at(fFile, i)), Line: cellInt(at(fLine, i))})
 	}
 	let weight = cells(segs, "samples.weight")
 	let depth = cells(segs, "samples.depth")
@@ -90,7 +91,7 @@ func ProfileOf(segs []Segment) Profile {
 	for i in 0..weight.Len() {
 		let mut chain = []Loc{}
 		for _ in 0..int(at(depth, i)) {
-			chain = chain.Append(Loc{Pc: at(pc, k), Fn: int(at(fn, k)) - 1, Line: int(at(line, k))})
+			chain = chain.Append(Loc{Pc: at(pc, k), Fn: cellInt(at(fn, k)) - 1, Line: cellInt(at(line, k))})
 			k = k + 1
 		}
 		samples = samples.Append(Sample{Weight: weight[i], Chain: chain})
@@ -101,12 +102,12 @@ func ProfileOf(segs []Segment) Profile {
 	let rInstr = cells(segs, "regions.instructions")
 	let rMiss = cells(segs, "regions.cache-misses")
 	for i in 0..rName.Len() {
-		regions = regions.Append(Region{Name: s(rName[i]), Parent: int(at(rParent, i)) - 1, Instructions: at(rInstr, i), CacheMisses: at(rMiss, i)})
+		regions = regions.Append(Region{Name: s(rName[i]), Parent: cellInt(at(rParent, i)) - 1, Instructions: at(rInstr, i), CacheMisses: at(rMiss, i)})
 	}
 	Profile{
 		Exe:          s(one("run.exe")),
 		Route:        s(one("run.route")),
-		Status:       int(one("run.status")),
+		Status:       cellInt(one("run.status")),
 		Instructions: one("run.instructions"),
 		CacheMisses:  one("run.cache-misses"),
 		Lost:         one("run.lost"),
@@ -116,6 +117,13 @@ func ProfileOf(segs []Segment) Profile {
 		Regions:      regions,
 	}
 }
+
+// intCell is v in a cell: its two's-complement bits, so a negative int
+// (a status, an unknown function's -1) is a word cellInt reads back.
+func intCell(v int) uint64 { bits.Unsigned64(int64(v)) }
+
+// cellInt is the int intCell wrote in c.
+func cellInt(c uint64) int { int(bits.Signed64(c)) }
 
 // ProfileSegmentsRoundTrip: a profile's segments read back as the profile.
 law ProfileSegmentsRoundTrip(p Profile) {
@@ -201,7 +209,7 @@ func stringsOf(lens []uint64, words []uint64) []string {
 	let mut bytes = []byte{}
 	for w in words {
 		for k in 0..8 {
-			bytes = bytes.Append(byte(w >> uint64(8*k)))
+			bytes = bytes.Append(byte(w >> uint64(8*k) & 0xff))
 		}
 	}
 	let mut out = []string{}
