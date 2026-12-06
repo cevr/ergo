@@ -1019,7 +1019,6 @@ func collectIRWorkload(root string) ([]irWorkItem, []lower.Unit, error) {
 		"examples/sudoku/cmd/sudoku",
 		"examples/tasks-cli/cmd/tasks-cli",
 		"examples/jobq/cmd/jobq",
-		"examples/flattree/cmd/flattree",
 		"examples/logstat/cmd/logstat",
 		"examples/mdhtml/cmd/mdhtml",
 		"examples/ssg/cmd/ssg",

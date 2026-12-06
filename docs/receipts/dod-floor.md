@@ -70,7 +70,6 @@ examples/events                         5      6726    210.57    210.13   -0.2% 
 examples/extract                        5     12559    194.34    194.59    0.1%    0.0271     19.63
 examples/fetchpool                      4     12015    236.24    236.89    0.3%    0.0304     23.86
 examples/fieldnotes                     9     29570    204.91    204.88   -0.0%    0.0234     19.92
-examples/flattree                      17     60145    233.49    233.69    0.1%    0.0230     24.03
 examples/fluid-gallery                 10     45416    249.76    253.55    1.5%    0.0204     24.23
 examples/forge                         11     43661    206.34    206.57    0.1%    0.0218     20.32
 examples/gallery                       10     43681    209.22    209.18   -0.0%    0.0190     20.42
