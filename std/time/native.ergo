@@ -1,0 +1,257 @@
+// The native bodies of time's Go-bound duration text, parse and count
+// (docs/specs/native-backend/std-externs.md): Go's time.Duration.String,
+// time.ParseDuration and the whole units Count returns, in Ergo over the
+// prelude's text and integer operations. Truncate and Round's bodies sit
+// beside their declarations in time.ergo.
+
+import bits
+import strconv
+import strings
+
+// durationText is DurationText's body on the native route: Go's
+// Duration.String, "1h2m3.5s", "1.5ms", "0s", a unit of at least a
+// microsecond written as us, never the micro sign.
+func durationText(d duration) string {
+	let minI64 = int64(-9223372036854775807) - int64(1)
+	if d == 0ns {
+		return "0s"
+	}
+	let neg = d < 0ns
+	let x = int64(d)
+	let u = if x == minI64 {
+		uint64(1) << 63
+	} else if neg {
+		uint64(0) - bits.Unsigned64(x)
+	} else {
+		uint64(x)
+	}
+	let prefix = if neg { "-" } else { "" }
+	if u < uint64(1000000000) {
+		if u < uint64(1000) {
+			return prefix + strconv.FormatInt(int64(u), 10) + "ns"
+		}
+		let (unit, suffix) = if u < uint64(1000000) {
+			(uint64(1000), "\u00b5s")
+		} else {
+			(uint64(1000000), "ms")
+		}
+		let whole = u / unit
+		let rem = u % unit
+		if rem == uint64(0) {
+			return prefix + strconv.FormatInt(int64(whole), 10) + suffix
+		}
+		let frac = strings.TrimRight(strconv.FormatInt(int64(rem+unit), 10)[1:], "0")
+		return prefix + strconv.FormatInt(int64(whole), 10) + "." + frac + suffix
+	}
+	let sec = u / uint64(1000000000)
+	let ns = u % uint64(1000000000)
+	let mins = sec / uint64(60)
+	let s = sec % uint64(60)
+	let h = mins / uint64(60)
+	let m = mins % uint64(60)
+	let mut out = prefix
+	if h > uint64(0) {
+		out = out + strconv.FormatInt(int64(h), 10) + "h"
+		out = out + strconv.FormatInt(int64(m), 10) + "m"
+	} else if m > uint64(0) {
+		out = out + strconv.FormatInt(int64(m), 10) + "m"
+	}
+	out = out + strconv.FormatInt(int64(s), 10)
+	if ns > uint64(0) {
+		let frac = strings.TrimRight(strconv.FormatInt(int64(ns+uint64(1000000000)), 10)[1:], "0")
+		out = out + "." + frac
+	}
+	out + "s"
+}
+
+// parseDuration is ParseDuration's body on the native route: Go's
+// time.ParseDuration, its sign, decimal parts and unit table, and its
+// failures with Go's message.
+func parseDuration(orig string) duration fails ParseError {
+	let mut s = orig
+	let mut d = uint64(0)
+	let mut neg = false
+	if s.Len() > 0 {
+		let c = s[0]
+		if c == byte('-') || c == byte('+') {
+			neg = c == byte('-')
+			s = s[1:]
+		}
+	}
+	if s == "0" {
+		return 0ns
+	}
+	if s.Len() == 0 {
+		fail durationParseError(orig, "invalid duration")
+	}
+	for s.Len() > 0 {
+		let mut v = uint64(0)
+		let mut f = uint64(0)
+		let mut scale = 1.0
+		let first = s[0]
+		if !(first == byte('.') || (first >= byte('0') && first <= byte('9'))) {
+			fail durationParseError(orig, "invalid duration")
+		}
+		let mut i = 0
+		for i < s.Len() && s[i] >= byte('0') && s[i] <= byte('9') {
+			if v > (uint64(1)<<63)/uint64(10) {
+				fail durationParseError(orig, "invalid duration")
+			}
+			v = v*uint64(10) + uint64(s[i]-byte('0'))
+			if v > uint64(1)<<63 {
+				fail durationParseError(orig, "invalid duration")
+			}
+			i = i + 1
+		}
+		let pre = i > 0
+		s = s[i:]
+		let mut post = false
+		if s.Len() > 0 && s[0] == byte('.') {
+			s = s[1:]
+			let mut j = 0
+			let mut overflow = false
+			for j < s.Len() && s[j] >= byte('0') && s[j] <= byte('9') {
+				if !overflow {
+					if f > ((uint64(1)<<63)-1)/uint64(10) {
+						overflow = true
+					} else {
+						let next = f*uint64(10) + uint64(s[j]-byte('0'))
+						if next > uint64(1)<<63 {
+							overflow = true
+						} else {
+							f = next
+							scale = scale * 10.0
+						}
+					}
+				}
+				j = j + 1
+			}
+			post = j > 0
+			s = s[j:]
+		}
+		if !pre && !post {
+			fail durationParseError(orig, "invalid duration")
+		}
+		let mut k = 0
+		for k < s.Len() {
+			let c = s[k]
+			if c == byte('.') || (c >= byte('0') && c <= byte('9')) {
+				break
+			}
+			k = k + 1
+		}
+		if k == 0 {
+			fail durationParseError(orig, "missing unit in duration")
+		}
+		let u = s[0:k]
+		s = s[k:]
+		let unit = durationUnitValue(u)
+		if unit == uint64(0) {
+			fail durationParseError(orig, "unknown unit "+quoteDurationText(u)+" in duration")
+		}
+		if v > (uint64(1)<<63)/unit {
+			fail durationParseError(orig, "invalid duration")
+		}
+		v = v * unit
+		if f > uint64(0) {
+			v = v + uint64(float64(f)*(float64(unit)/scale))
+			if v > uint64(1)<<63 {
+				fail durationParseError(orig, "invalid duration")
+			}
+		}
+		d = d + v
+		if d > uint64(1)<<63 {
+			fail durationParseError(orig, "invalid duration")
+		}
+	}
+	if neg {
+		return duration(bits.Signed64(uint64(0) - d))
+	}
+	if d > (uint64(1)<<63)-1 {
+		fail durationParseError(orig, "invalid duration")
+	}
+	duration(bits.Signed64(d))
+}
+
+// durationUnitValue is the nanoseconds of a duration unit's text, or zero
+// for a text that is none (every unit is above zero).
+func durationUnitValue(u string) uint64 {
+	if u == "ns" {
+		return uint64(1)
+	}
+	if u == "us" || u == "\u00b5s" || u == "\u03bcs" {
+		return uint64(1000)
+	}
+	if u == "ms" {
+		return uint64(1000000)
+	}
+	if u == "s" {
+		return uint64(1000000000)
+	}
+	if u == "m" {
+		return uint64(60000000000)
+	}
+	if u == "h" {
+		return uint64(3600000000000)
+	}
+	uint64(0)
+}
+
+// durationParseError is Go's parseDurationError: its message and the
+// quoted original text.
+func durationParseError(orig string, message string) ParseError {
+	ParseError{Layout: "", Value: orig, Message: "time: " + message + " " + quoteDurationText(orig)}
+}
+
+// quoteDurationText is Go's time.quote, byte for byte: a byte outside
+// printable ASCII, or a quote or a backslash, is escaped.
+func quoteDurationText(s string) string {
+	let digits = "0123456789abcdef"
+	let mut out = "\""
+	for i in 0..s.Len() {
+		let c = s[i]
+		let v = int(c)
+		if c >= byte(0x80) || c < byte(0x20) {
+			out = out + "\\x" + digits[v/16:v/16+1] + digits[v%16:v%16+1]
+		} else if c == byte('"') || c == byte('\\') {
+			out = out + "\\" + s[i:i+1]
+		} else {
+			out = out + s[i:i+1]
+		}
+	}
+	out + "\""
+}
+
+// count is Count's body on the native route: d's whole units, toward
+// zero, saturating the one quotient past int64 as runtime/v1's TimeCount
+// does.
+func count(d duration, unit duration) int {
+	let x = int64(d)
+	let u = int64(unit)
+	if u == int64(-1) && x == minDuration {
+		return int(9223372036854775807)
+	}
+	int(x / u)
+}
+
+// DurationNativeAgreesWithGo: the native bodies of duration text, parse
+// and count give Go's Duration.String, time.ParseDuration (its error text
+// included) and Count on the same input; Count of a zero unit is a defect
+// both ways and is not asked.
+law DurationNativeAgreesWithGo(ns int64, s string, unit int64) {
+	let d = duration(ns)
+	let text = durationText(d) == DurationText(d)
+	let parsed = durationOutcome(func() duration fails ParseError { try parseDuration(s) }) == durationOutcome(func() duration fails ParseError { try ParseDuration(s) })
+	let counted = if unit == 0 { true } else { count(d, duration(unit)) == Count(d, duration(unit)) }
+	text && parsed && counted
+}
+
+// durationOutcome is a parse's result as text: the nanoseconds, or every
+// field of its ParseError.
+func durationOutcome(f func() duration fails ParseError) string {
+	let v = f() catch {
+	case ParseError as e:
+		return "fail " + e.Layout + "|" + e.Value + "|" + e.Message
+	}
+	"ok " + strconv.FormatInt(int64(v), 10)
+}

@@ -6,6 +6,7 @@ arith=compiler/nb2/emit/testdata/arith.ergo
 armjumps=compiler/nb2/testdata/armjumps.ergo
 arrays=compiler/nb2/testdata/arrays.ergo
 arraysoob=compiler/nb2/testdata/arraysoob.ergo
+backslash=compiler/nb2/testdata/backslash.ergo
 bigframe=compiler/nb2/emit/testdata/bigframe.ergo
 bytes256=compiler/nb2/emit/testdata/bytes256.ergo
 bytewrap=compiler/nb2/testdata/bytewrap.ergo
