@@ -1,7 +1,9 @@
+import bits
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/eval
 import compiler/foldfacts
 import compiler/syntax
@@ -58,6 +60,30 @@ func Table(p load.Program) foldfacts.Table {
 		}
 	}
 	t
+}
+
+// TableFoldsNegativeInt: Table folds a pure zero-arg call returning a
+// negative int without faulting in constOf.
+law TableFoldsNegativeInt(seed int) {
+	let m = ((seed%1000000)+1000000)%1000000 + 1
+	let src = "func neg() int { 0 - \(m) }\nfunc main() int { neg() }\n"
+	let tab = load.TablesOf("", "")
+	let parsed = syntax.Parse(src)
+	let mut u = load.UnitOf(tab, []bind.File{bind.File{Name: "p.ergo", Parsed: parsed}}, []string{"p.ergo"})
+	u.Path = "p"
+	let p = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let f = Table(p)
+	f.Entries.Len() == 1 && match f.Entries[0] {
+	case foldfacts.Folded as fv:
+		match fv.V {
+		case foldfacts.Int as iv:
+			bits.Unsigned64(iv.I) == bits.Unsigned64(int64(-m))
+		case _:
+			false
+		}
+	case _:
+		false
+	}
 }
 
 func bodySpans(parsed syntax.Parsed) []span {
@@ -188,7 +214,7 @@ func constOf(prog eval.Program, v eval.Val) option.Option[foldfacts.Const] {
 		return option.Some[foldfacts.Const]{Value: foldfacts.Bool{B: v.Data != uint64(0)}}
 	}
 	if v.Tag == eval.TagInt {
-		return option.Some[foldfacts.Const]{Value: foldfacts.Int{I: int64(v.Data)}}
+		return option.Some[foldfacts.Const]{Value: foldfacts.Int{I: bits.Signed64(v.Data)}}
 	}
 	if v.Tag == eval.TagUint && v.Data <= uint64(9223372036854775807) {
 		return option.Some[foldfacts.Const]{Value: foldfacts.Int{I: int64(v.Data)}}

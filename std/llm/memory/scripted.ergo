@@ -61,11 +61,11 @@ law CutIsTruncated(first []string, tools []string) {
 		let _ = s.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch {
 		case llm.Truncated as u:
 			return t == want && u == want
-		case _:
+		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed:
 			return false
 		}
 		return false
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
 	}
 	false

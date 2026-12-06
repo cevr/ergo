@@ -1,0 +1,206 @@
+import compiler/ir
+import compiler/native
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/nativert
+import compiler/objfmt
+import strings
+
+// The checked integer conversion (docs/spec/types.md, Conversions 5): the
+// Go route calls runtime/v1's Narrow[T, F](x, typ, at) (numbers.go) for a
+// conversion the checker did not prove in range. The native route lowers
+// that call itself, as the range compare and the runtime's fault: no
+// runtime symbol, no extern.
+//
+// The front types an import call by its PATH.NAME alone, and Narrow is
+// generic, so NarrowsFolded gives each call a key of its own: its type
+// arguments, the target as written and the site, joined by narrowSep,
+// with x its one argument. The key names an import function of the unit
+// the front reads (narrowImports) and the Call op's target; emitNarrow
+// lowers the call and the key never reaches the object.
+
+// NarrowDefectSym is the routine a failed checked conversion calls: x in
+// rdi, its source's signedness in rsi (1 signed), the report's head
+// (rdx, rcx: pointer, length) and tail (r8, r9). It writes the Go route's
+// report, runtime/v1 ConversionDefect: "panic: conversion at AT: V does
+// not fit T", and exits as a defect.
+let NarrowDefectSym = "ergo.defect.narrow"
+
+let narrowName = "Narrow"
+
+let allOnes uint64 = 18446744073709551615
+
+let narrowSep = "\x00"
+
+// narrowKey says the call PATH.NAME is a folded Narrow.
+func narrowKey(path string, name string) bool {
+	path == nativert.ScopeV1 && strings.HasPrefix(name, narrowName+"[")
+}
+
+// NarrowsFolded is file with each call of runtime/v1's Narrow folded to
+// its key (Narrow[T, F], typ and at, joined by narrowSep) and x as its one
+// argument, and the import functions the keys name: [F] to [T]. A call
+// whose typ or at is not a constant is left as it is (the extern check
+// refuses it).
+func NarrowsFolded(file ir.File) (ir.File, []native.ImportFunc) {
+	let mut strs = file.Strs
+	let mut funcs = []ir.Func{}
+	let mut imports = []native.ImportFunc{}
+	for f in file.Funcs {
+		let mut b = f.Body
+		for at in 0..b.Kind.Len() {
+			let id = at + 1
+			if ir.KindOf(b.Kind[at]).Name != "pcall" || strAt(strs, slotOf(b, id, 0)) != nativert.ScopeV1 || strAt(strs, slotOf(b, id, 3)) != narrowName {
+				continue
+			}
+			let args = int(slotOf(b, id, 4))
+			if args <= 0 || args+3 >= b.Extra.Len() || int(b.Extra[args]) != 3 {
+				continue
+			}
+			let typNode = int(b.Extra[args+2])
+			let atNode = int(b.Extra[args+3])
+			if typNode <= 0 || atNode <= 0 || ir.KindOf(b.Kind[typNode-1]).Name != "const" || ir.KindOf(b.Kind[atNode-1]).Name != "const" {
+				continue
+			}
+			let targs = strAt(strs, slotOf(b, id, 1))
+			let parts = strings.Split(targs, ", ")
+			if parts.Len() != 2 {
+				continue
+			}
+			let key = narrowName + "[" + targs + "]" + narrowSep + strAt(strs, slotOf(b, typNode, 1)) + narrowSep + strAt(strs, slotOf(b, atNode, 1))
+			let list = b.Extra.Len()
+			b.Extra = b.Extra.Append(uint32(1)).Append(b.Extra[args+1])
+			b.Extra[int(b.B[at])+2] = strOf(&strs, key)
+			b.Extra[int(b.B[at])+3] = uint32(list)
+			let mut seen = false
+			for g in imports {
+				seen = seen || g.Name == key
+			}
+			if !seen {
+				imports = imports.Append(native.ImportFunc{Name: key, Sig: native.Sig{Params: []string{parts[1]}, Results: []string{parts[0]}}})
+			}
+		}
+		funcs = funcs.Append(ir.Func{..f, Body: b})
+	}
+	(ir.File{..file, Strs: strs, Funcs: funcs}, imports)
+}
+
+// narrowImports are imports with the folded keys' functions in runtime/v1's
+// unit.
+func narrowImports(imports []native.ImportUnit, fns []native.ImportFunc) []native.ImportUnit {
+	if fns.Len() == 0 {
+		return imports
+	}
+	let mut out = imports
+	for k, u in imports {
+		if u.Path == nativert.ScopeV1 {
+			out[k] = native.ImportUnit{..u, Funcs: u.Funcs.Concat(fns)}
+			return out
+		}
+	}
+	out.Append(native.ImportUnit{Path: nativert.ScopeV1, Name: base(nativert.ScopeV1), Fingerprint: "00000000", HasInit: false, Records: []native.RecordDecl{}, Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: fns})
+}
+
+// isNarrowTarget says a Call's target is a folded Narrow.
+func isNarrowTarget(target string) bool {
+	let pre = nativert.ScopeV1 + "."
+	target.Len() > pre.Len() && target[0:pre.Len()] == pre && narrowKey(nativert.ScopeV1, target[pre.Len():target.Len()])
+}
+
+// emitNarrow lowers a folded Narrow call: x against the target's range,
+// the value kept when it holds it, NarrowDefectSym's report when not. A
+// signed source below the range fails the lower compare; any source above
+// it the upper (unsigned for an unsigned source).
+func emitNarrow(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails nativeplan.NotLowered {
+	let parts = strings.Split(x.Target, narrowSep)
+	if parts.Len() != 3 || x.Args.Len() != 1 || x.Dsts.Len() != 1 {
+		return nativeplan.Refuse("lower", "Call narrow", "the checked conversion \(x.Target) is not one value to one")
+	}
+	let fk = slotKind(c, x.Args[0])
+	let tk = slotKind(c, x.Dsts[0])
+	let fw = nativeplan.IntWidth(fk)
+	let tw = nativeplan.IntWidth(tk)
+	if fw == 0 || tw == 0 {
+		return nativeplan.Refuse("lower", "Call narrow", "the checked conversion \(x.Target) is not between integers")
+	}
+	let fs = nativeplan.IntSigned(fk)
+	let ts = nativeplan.IntSigned(tk)
+	let tbits = 8 * tw
+	let fail = objfmt.NewLabel(a)
+	let done = objfmt.NewLabel(a)
+	loadWord(a, c.fr, x.Args[0], 0, rax)
+	if fs {
+		// The lower bound: the target's least value, 0 when unsigned.
+		let lo = if !ts { uint64(0) } else if tbits == 64 { uint64(1) << uint64(63) } else { uint64(0) - (uint64(1) << uint64(tbits-1)) }
+		objfmt.MovImm64(a, rcx, lo)
+		objfmt.CmpRR(a, rax, rcx)
+		objfmt.Jl(a, fail)
+	}
+	// The upper bound: the target's greatest value (none for a signed
+	// source and uint64: every value at or above 0 fits).
+	let hi = if ts { (uint64(1) << uint64(tbits-1)) - uint64(1) } else if tbits == 64 { allOnes } else { (uint64(1) << uint64(tbits)) - uint64(1) }
+	if !fs || ts || tbits < 64 {
+		objfmt.MovImm64(a, rcx, hi)
+		objfmt.CmpRR(a, rax, rcx)
+		objfmt.Jcc(a, if fs { objfmt.X64CondG } else { uint8(0x7) }, fail)
+	}
+	storeWord(a, c.fr, x.Dsts[0], 0, rax)
+	objfmt.Jmp(a, done)
+	objfmt.BindLabel(a, fail)
+	let head = "panic: conversion at " + parts[2] + ": "
+	let tail = " does not fit " + parts[1] + "\n"
+	objfmt.MovRR(a, objfmt.X64Rdi, rax)
+	objfmt.MovImm64(a, objfmt.X64Rsi, if fs { uint64(1) } else { uint64(0) })
+	objfmt.LeaRipSym(a, rdx, rodata(o, head), uint64(0))
+	objfmt.MovImm64(a, rcx, uint64(head.Len()))
+	objfmt.LeaRipSym(a, objfmt.X64R8, rodata(o, tail), uint64(0))
+	objfmt.MovImm64(a, objfmt.X64R9, uint64(tail.Len()))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, NarrowDefectSym))
+	objfmt.BindLabel(a, done)
+}
+
+// emitNarrowDefect emits NarrowDefectSym: the head, x as its source's
+// type prints it (an unsigned one at or above 2^63 as its tenth, then its
+// last digit, through the signed writer), the tail, then the defect's exit.
+func emitNarrowDefect(o mut objfmt.Object) fails nativeplan.NotLowered {
+	let mut a = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&a, uint32(32))
+	objfmt.StoreMem(&a, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+	objfmt.StoreMem(&a, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	objfmt.StoreMem(&a, objfmt.X64R8, objfmt.X64Rbp, -24)
+	objfmt.StoreMem(&a, objfmt.X64R9, objfmt.X64Rbp, -32)
+	objfmt.MovRR(&a, objfmt.X64Rsi, rdx)
+	objfmt.MovRR(&a, rdx, rcx)
+	objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, WriteSym))
+	let direct = objfmt.NewLabel(&a)
+	let tail = objfmt.NewLabel(&a)
+	objfmt.LoadMem(&a, rcx, objfmt.X64Rbp, -16)
+	objfmt.CmpImm32(&a, rcx, 0)
+	objfmt.Jne(&a, direct)
+	objfmt.LoadMem(&a, rax, objfmt.X64Rbp, -8)
+	objfmt.CmpImm32(&a, rax, 0)
+	objfmt.Jge(&a, direct)
+	objfmt.MovImm64(&a, rdx, uint64(0))
+	objfmt.MovImm64(&a, objfmt.X64R11, uint64(10))
+	raw(&a, []uint32{uint32(0x49), uint32(0xF7), uint32(0xF3)})
+	objfmt.StoreMem(&a, rdx, objfmt.X64Rbp, -16)
+	objfmt.MovRR(&a, objfmt.X64Rsi, rax)
+	objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, writeIntSym))
+	objfmt.LoadMem(&a, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, writeIntSym))
+	objfmt.Jmp(&a, tail)
+	objfmt.BindLabel(&a, direct)
+	objfmt.LoadMem(&a, objfmt.X64Rsi, objfmt.X64Rbp, -8)
+	objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, writeIntSym))
+	objfmt.BindLabel(&a, tail)
+	objfmt.LoadMem(&a, objfmt.X64Rsi, objfmt.X64Rbp, -24)
+	objfmt.LoadMem(&a, rdx, objfmt.X64Rbp, -32)
+	objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, WriteSym))
+	exitDefect(&a, o)
+	try emitRoutine(o, NarrowDefectSym, &a)
+}

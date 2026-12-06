@@ -11512,8 +11512,13 @@ func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 					v_6, err := ergo.StrconvParseInt(v_2.text, int(10), int(64))
 
 					if err != nil {
-						s.wrong = true
-						v_1 = int64(0)
+						switch err.(type) {
+						case ergo.Malformed, ergo.OutOfRange:
+							s.wrong = true
+							v_1 = int64(0)
+						default:
+							panic(err)
+						}
 					} else {
 						v_1 = v_6
 					}
