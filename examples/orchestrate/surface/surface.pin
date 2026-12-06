@@ -25,6 +25,19 @@ cli commitment-land -landed-sha string | input.LandedSHA (string) (required)
 cli commitment-list -owner string | input.Owner (json.Optional[string]) (optional)
 cli commitment-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli commitment-list -status string | input.Status (json.Optional[string]) (optional)
+cli commitment-release -actor string | input.Actor (string) (required)
+cli commitment-release -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-release -id string | input.ID (string) (required)
+cli commitment-release -why string | input.Why (string) (required)
+cli commitment-reopen -actor string | input.Actor (string) (required)
+cli commitment-reopen -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-reopen -id string | input.ID (string) (required)
+cli commitment-reopen -why string | input.Why (string) (required)
+cli commitment-set -actor string | input.Actor (string) (required)
+cli commitment-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-set -id string | input.ID (string) (required)
+cli commitment-set -meta string | input.Meta (json.Optional[string]) (optional)
+cli commitment-set -title string | input.Title (json.Optional[string]) (optional)
 cli decision-list -category string | input.Category (json.Optional[string]) (optional)
 cli decision-list -limit int | input.Limit (json.Optional[int]) (optional)
 cli decision-list -offset int | input.Offset (json.Optional[int]) (optional)
@@ -186,7 +199,7 @@ cli landing-record -coverage string | input.Coverage (json.Optional[string]) (op
 cli landing-record -group-id string | input.GroupID (string) (required)
 cli landing-record -head string | input.Head (string) (required)
 cli landing-record -landed-at string | input.LandedAt (json.Optional[string]) (optional)
-cli landing-record -landing-number int | input.LandingNumber (int) (required)
+cli landing-record -landing-number int | input.LandingNumber (json.Optional[int]) (optional)
 cli landing-record -log-path string | input.LogPath (json.Optional[string]) (optional)
 cli landing-record -repo string | input.Repo (string) (required)
 cli landing-record -run string | input.Run (string) (required)
@@ -243,6 +256,7 @@ cli question-ask -session string | input.Session (json.Optional[string]) (option
 cli question-ask -target string | input.Target (json.Optional[string]) (optional)
 cli question-list -open-only | input.OpenOnly (bool)
 cli question-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli queue-get -session string | input.Session (string) (required)
 cli queue-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli queue-list -session string | input.Session (json.Optional[string]) (optional)
 cli queue-list -status string | input.Status (json.Optional[string]) (optional)
@@ -251,6 +265,14 @@ cli queue-remove -close string | input.Close (json.Optional[string]) (optional)
 cli queue-remove -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli queue-remove -key string | input.Key (string) (required)
 cli queue-remove -reason string | input.Reason (json.Optional[string]) (optional)
+cli queue-replace -actor string | input.Actor (string) (required)
+cli queue-replace -close string | input.Close (string) (required)
+cli queue-replace -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli queue-replace -items-json string | items ([]orchestrate.QueueEntry, as JSON) (required)
+cli queue-replace -reason string | input.Reason (string) (required)
+cli queue-replace -repo string | input.Repo (json.Optional[string]) (optional)
+cli queue-replace -revision int | input.Revision (int) (required)
+cli queue-replace -session string | input.Session (string) (required)
 cli queue-upsert -actor string | input.Actor (string) (required)
 cli queue-upsert -body string | input.Body (string) (required)
 cli queue-upsert -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -447,6 +469,19 @@ mcp commitment-land landedSHA {"type":"string"} required
 mcp commitment-list owner {"type":"string"}
 mcp commitment-list repo {"type":"string"}
 mcp commitment-list status {"type":"string"}
+mcp commitment-release actor {"type":"string"} required
+mcp commitment-release commandID {"type":"string"} required
+mcp commitment-release id {"type":"string"} required
+mcp commitment-release why {"type":"string"} required
+mcp commitment-reopen actor {"type":"string"} required
+mcp commitment-reopen commandID {"type":"string"} required
+mcp commitment-reopen id {"type":"string"} required
+mcp commitment-reopen why {"type":"string"} required
+mcp commitment-set actor {"type":"string"} required
+mcp commitment-set commandID {"type":"string"} required
+mcp commitment-set id {"type":"string"} required
+mcp commitment-set meta {"type":"string"}
+mcp commitment-set title {"type":"string"}
 mcp decision-list category {"type":"string"}
 mcp decision-list limit {"type":"integer"}
 mcp decision-list offset {"type":"integer"}
@@ -611,7 +646,7 @@ mcp landing-record coverage {"type":"string"}
 mcp landing-record groupID {"type":"string"} required
 mcp landing-record head {"type":"string"} required
 mcp landing-record landedAt {"type":"string"}
-mcp landing-record landingNumber {"type":"integer"} required
+mcp landing-record landingNumber {"type":"integer"}
 mcp landing-record logPath {"type":"string"}
 mcp landing-record repo {"type":"string"} required
 mcp landing-record run {"type":"string"} required
@@ -668,6 +703,7 @@ mcp question-ask session {"type":"string"}
 mcp question-ask target {"type":"string"}
 mcp question-list openOnly {"type":"boolean"} required
 mcp question-list repo {"type":"string"}
+mcp queue-get session {"type":"string"} required
 mcp queue-list repo {"type":"string"}
 mcp queue-list session {"type":"string"}
 mcp queue-list status {"type":"string"}
@@ -676,6 +712,8 @@ mcp queue-remove close {"type":"string"}
 mcp queue-remove commandID {"type":"string"} required
 mcp queue-remove key {"type":"string"} required
 mcp queue-remove reason {"type":"string"}
+mcp queue-replace input {"type":"object","properties":{"commandID":{"type":"string"},"actor":{"type":"string"},"repo":{"type":"string"},"session":{"type":"string"},"revision":{"type":"integer"},"close":{"type":"string"},"reason":{"type":"string"}},"required":["commandID","actor","session","revision","close","reason"]} required
+mcp queue-replace items {"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"priority":{"type":"integer"},"title":{"type":"string"},"body":{"type":"string"},"status":{"type":"string"},"meta":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}},"required":["key","priority","title","body","status"]}} required
 mcp queue-upsert actor {"type":"string"} required
 mcp queue-upsert body {"type":"string"} required
 mcp queue-upsert commandID {"type":"string"} required
