@@ -1,0 +1,10 @@
+// stage0opt CHAIN: a chain of ifs comparing one local with constants lowers
+// to a Go switch (lower/chainswitch.go), one jump and no repeated compare.
+func label(k int) string {
+	if k == 0 { "zero" } else if k == 1 { "one" } else if k == 2 { "two" } else if k == 3 { "three" } else if k == 4 { "four" } else if k == 5 { "five" } else { "many" }
+}
+
+func Main(argc int) string {
+	let got = label(0) + label(1) + label(2) + label(3) + label(4) + label(5) + label(9)
+	if got == "zeroonetwothreefourfivemany" { "ok\n" } else { "FAIL \(got)\n" }
+}
