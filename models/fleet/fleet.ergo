@@ -528,9 +528,21 @@ func takenOverWithin(w World) bool {
 	(validNode(w, A) && takesOver(w, A)) || (validNode(w, B) && takesOver(w, B))
 }
 
+// staleHolderDeposedWithinOneRead kills fleet-renewal-never-deposes: any live
+// node holding c after the record moved on is deposed by one Read.
+func staleHolderDeposedWithinOneRead(w World) bool {
+	for who in []Who{A, B} {
+		let n = nodeOf(w, who)
+		if n.Up && n.Holds && !mine(w, who, n) && nodeOf(after(w, Read{who}), who).Holds {
+			return false
+		}
+	}
+	true
+}
+
 // safe is every always law of Design.
 func safe(w World) bool {
-	oneWriterPerEpoch(w) && ackedWriteSurvives(w) && staleOwnerNeverAcks(w) && epochOnlyRises(w) && takenOverWithin(w)
+	oneWriterPerEpoch(w) && ackedWriteSurvives(w) && staleOwnerNeverAcks(w) && epochOnlyRises(w) && takenOverWithin(w) && staleHolderDeposedWithinOneRead(w)
 }
 
 // stepWith is the step under the fault f. The search stops at a state
@@ -600,6 +612,7 @@ type Design machine[World, Act] {
 	law StaleOwnerNeverAcks always staleOwnerNeverAcks,
 	law EpochOnlyRises always epochOnlyRises,
 	law TakenOverWithin always takenOverWithin,
+	law StaleHolderDeposedWithinOneRead always staleHolderDeposedWithinOneRead,
 	law KeptAcrossTakeover sometimes keptAcrossTakeover,
 	law StaleWriteFenced sometimes staleWriteFenced,
 	law RestartedServes sometimes restartedServes,
