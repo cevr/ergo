@@ -1,4 +1,4 @@
-. exact 122 similar 110
+. exact 121 similar 110
 . group exact compiler/bindc/contract.ergo:joinJSONPath compiler/cases/ledger.ergo:PropertyKey
 . group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/stage0front/tree.ergo:isRootID
 . group exact compiler/budget/decide.ergo:jsonStr compiler/producer/identity.ergo:decodeString
@@ -32,7 +32,6 @@
 . group exact compiler/cmd/ergo/fmt_cmd.ergo:fmtExistsFile compiler/driver/discover.ergo:existsRegularFile compiler/front/loader.ergo:isFilePath compiler/front/stdindex.ergo:isRegularFile compiler/front/workspace.ergo:fileExistsRegular compiler/lawledger/killer.ergo:existsFile
 . group exact compiler/cmd/irdump/imports.ergo:hasSources compiler/cmd/nativebuild/main.ergo:hasSources
 . group exact compiler/cmd/nativebuild/lower_exec.ergo:splitBalancedCommas compiler/native/native.ergo:splitTopCommas
-. group exact compiler/cmd/nativehandoff/fixture.ergo:colsPack compiler/ir/handoff/fixture.ergo:columns
 . group exact compiler/cmd/testplandump/main.ergo:writeStringList compiler/cmd/tooldump/main.ergo:encodeStringSlice
 . group exact compiler/cmd/tooldump/main.ergo:encodeStrMap compiler/toolchain/irc.ergo:encodeStringMapJSON
 . group exact compiler/driver/discover.ergo:existsDir compiler/front/loader.ergo:isDirPath
