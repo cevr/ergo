@@ -57,7 +57,7 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 			let msg = if st.kind == kErrors {
 				"\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"
 			} else {
-				"this call requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(litName(st)) and no with provides it"
+				"\(chargeSubject(st, "this call")) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(litName(st)) and no with provides it"
 			}
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: if st.kind == kErrors { "S101" } else { "S102" }, Message: msg})
 			continue
@@ -66,8 +66,8 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 			let msg = "\(rowText(s, names, st.extra)) escapes \(fname), whose error row \(rowText(s, names, w.errs)) does not list it; \(writes[kErrors])"
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S101", Message: msg})
 		} else {
-			let what = if st.kind == kUsesAt { "this expression" } else { "this call" }
-			let msg = "\(what) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(fname) and no with provides it; \(writes[kUses])"
+			let plain = if st.kind == kUsesAt { "this expression" } else { "this call" }
+			let msg = "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(fname) and no with provides it; \(writes[kUses])"
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S102", Message: msg})
 		}
 	}
@@ -300,6 +300,10 @@ func harnessOf(s store.Store, k expr.Pkg, c dense.ID[store.TKey]) (string, strin
 	}
 	(ds[int(o.Decl)].Name, ds[int(o.Decl)].Harness)
 }
+
+// chargeSubject is the subject of a charge site's message: a release's
+// Close (releases.ergo), else plain, the site's own.
+func chargeSubject(st site, plain string) string { if st.what != "" { st.what } else { plain } }
 
 // litName is how a site's literal is named: a trailing block is "this
 // block" (call.go blockLit's target).
