@@ -126,7 +126,6 @@ math.Log10	math	log10Body
 math.Pow	math	powBody
 math.Hypot	math	hypotBody
 hash/crc32.ChecksumIEEE	crc32	checksumBody
-hash/crc32.Update	crc32	updateBody
 sort.SearchInts	slices	searchInts
 github.com/cevr/ergo/runtime/v1.SlicesSort	slices	sortBody
 github.com/cevr/ergo/runtime/v1.SlicesSortFunc	slices	sortFuncBody
@@ -170,6 +169,9 @@ github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
 github.com/cevr/ergo/runtime/v1.TimeFormat	time	formatBody
 github.com/cevr/ergo/runtime/v1.TimeParse	time	parseBody
 github.com/cevr/ergo/runtime/v1.TimeAppendUTC	time	appendUTCBody
+github.com/cevr/ergo/runtime/v1.TimeCount	time	count
+github.com/cevr/ergo/runtime/v1.TimeDurationText	time	durationText
+github.com/cevr/ergo/runtime/v1.TimeParseDuration	time	parseDuration
 github.com/cevr/ergo/runtime/v1.IORead	io	readBody
 github.com/cevr/ergo/runtime/v1.IOLines	io	linesBody
 strings.Index	c	ergo_std_find_substring	string,string	int
@@ -196,6 +198,7 @@ github.com/cevr/ergo/runtime/v1.StringsBuilderText	c	ergo_std_bytes_text	[]uint8
 github.com/cevr/ergo/runtime/v1.UTF8String	c	ergo_std_bytes_text	[]uint8	string
 github.com/cevr/ergo/runtime/v1.UTF8RuneText	c	ergo_std_rune_text	int32	string
 github.com/cevr/ergo/runtime/v1.CivilText	c	ergo_std_bytes_text	[]uint8	string
+github.com/cevr/ergo/runtime/v1.CivilBuffer	civil	civilBuffer
 github.com/cevr/ergo/runtime/v1.FSHostReadFile	c	ergo_fs_read_file	string	string,int
 github.com/cevr/ergo/runtime/v1.FSHostReadDir	c	ergo_fs_read_dir	string	[]string,int
 github.com/cevr/ergo/runtime/v1.FSHostStat	c	ergo_fs_stat	string	int,int,int,int,int

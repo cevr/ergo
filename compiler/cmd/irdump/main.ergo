@@ -161,12 +161,8 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			testMode = testMode || tp == units[ui].Path
 		}
 		let program = if root { Program{Imports: rootImports(p, i, available), Root: ""} } else { programOf(p, units, i, std, closures, available) }
-		// load.TypeAt's closure below the imports holds expr.Reached
-		// packages (no uses, bound files or deps; expr.whole: "an Exported
-		// one ... does not" hold its syntax and uses); lower reads a dep's
-		// bodies with its uses, so it gets each such dep whole, as loaded.
-		let at = load.TypeAt(p, i)
-		let d = load.Typed{S: at.S, K: wholeDeps(p, at.K), T: at.T}
+		// Whole: lower walks a dep's bodies with its uses.
+		let d = load.TypeWholeAt(p, i)
 		if counts {
 			typed[i] = typed[i] + 1
 			io.Stdout.Print("@typed \(ui) \(typed[i])\n")

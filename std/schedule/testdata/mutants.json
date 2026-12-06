@@ -1,0 +1,65 @@
+{
+  "about": "Mutants of std schedule, each killed by a law or test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "schedule-upto-unclamped-resurrects",
+      "origin": "wf10 U-H-STD-SCHEDULE-STOP-FINAL-FIX",
+      "file": "std/schedule/schedule.ergo",
+      "decl": "Decide",
+      "from": "Continue{if c.After > rem { rem } else { c.After }}",
+      "to": "if c.After > rem {\n\t\t\t\treturn Stop\n\t\t\t}\n\t\t\tc",
+      "rule": "UpTo cuts a longer wait to end at its limit and stops only once the limit has passed or its schedule stops, so a Stop is final: stopping on a long jitter draw lets a later, shorter draw continue.",
+      "killers": [
+        "std/schedule:law:UpToNeverPassesLimit"
+      ]
+    },
+    {
+      "name": "schedule-exponential-cap-returns-base",
+      "origin": "wf10 U-H-STD-SCHEDULE-STOP-FINAL-FIX",
+      "file": "std/schedule/schedule.ergo",
+      "decl": "grow",
+      "from": "\t\treturn cap",
+      "to": "\t\treturn base",
+      "rule": "An exponential delay that reaches its cap is the cap: never more than the cap, and never less than the delay before.",
+      "killers": [
+        "std/schedule:law:ExponentialUnderCap"
+      ]
+    },
+    {
+      "name": "schedule-recurs-one-run-short",
+      "origin": "wf10 U-H-STD-SCHEDULE-STOP-FINAL-FIX",
+      "file": "std/schedule/schedule.ergo",
+      "decl": "Decide",
+      "from": "if runs <= r.times {",
+      "to": "if runs < r.times {",
+      "rule": "Recurs(n) continues after runs 1 to n, the nth included.",
+      "killers": [
+        "std/schedule:law:RecursStopsAfter"
+      ]
+    },
+    {
+      "name": "schedule-and-takes-shorter",
+      "origin": "wf10 U-H-STD-SCHEDULE-STOP-FINAL-FIX",
+      "file": "std/schedule/schedule.ergo",
+      "decl": "Decide",
+      "from": "if x.After >= y.After { x } else { y }",
+      "to": "if x.After <= y.After { x } else { y }",
+      "rule": "And continues after the longer of its two delays.",
+      "killers": [
+        "std/schedule:law:AndIsMaxOrIsMin"
+      ]
+    },
+    {
+      "name": "schedule-or-takes-longer",
+      "origin": "wf10 U-H-STD-SCHEDULE-STOP-FINAL-FIX",
+      "file": "std/schedule/schedule.ergo",
+      "decl": "Decide",
+      "from": "if x.After <= y.After { x } else { y }",
+      "to": "if x.After >= y.After { x } else { y }",
+      "rule": "Or continues after the shorter of the delays of those that continue.",
+      "killers": [
+        "std/schedule:law:AndIsMaxOrIsMin"
+      ]
+    }
+  ]
+}

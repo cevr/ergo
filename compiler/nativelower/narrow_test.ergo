@@ -1,0 +1,62 @@
+import compiler/nativeplan
+import compiler/nativert
+import embed
+
+import exec
+import fs
+import os
+import strings
+
+// The IR files the Go route writes (ergo build -work, ergoir.json) for
+// four programs whose integer conversions the checker leaves unproven, so
+// each is a call of runtime/v1's Narrow: fits.json converts five values
+// that fit (int to uint8, int8 and uint64, uint64 to int, int to uint32);
+// lower.json converts -1 to uint8, upper.json 300 to int8 and
+// unsigned.json 2^64-1 (a uint64) to int.
+let narrowFits = embed.File[string]("testdata/narrow/fits.json")
+
+let narrowLower = embed.File[string]("testdata/narrow/lower.json")
+
+let narrowUpper = embed.File[string]("testdata/narrow/upper.json")
+
+let narrowUnsigned = embed.File[string]("testdata/narrow/unsigned.json")
+
+func irRun(name string, text string, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
+	if rt.Err != "" {
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: rt.Err}
+	}
+	let obj = BuildIR(IRSource{Path: "main", Text: text, Rows: []nativert.Row{}}, false) catch {
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	}
+	runLinked(name, obj, rt)
+}
+
+func firstLine(r ran) string {
+	let line = strings.Split(r.Stderr, "\n")[0]
+	"status \(r.Status) \(r.Err)\(line)"
+}
+
+// CheckedConversionsFaultAsTheGoRoute: the native route lowers runtime/v1's
+// Narrow itself, and each program ends as the Go route's binary does
+// (status and the first line of stderr, what TestNativeAgreesWithGoRoute
+// compares): the fitting conversions keep their values (the failure
+// report of Stop{Code: 42}), and each one that does not fit is the
+// runtime's ConversionDefect with its value and target. It builds and
+// runs native executables because the claim is about the machine code's
+// compares and the report it writes, which no in-process check runs.
+test CheckedConversionsFaultAsTheGoRoute {
+	let got = with onExecHost {
+		let rt = compileRuntime()
+		[]string{
+			firstLine(irRun("narrow-fits", narrowFits, rt)),
+			firstLine(irRun("narrow-lower", narrowLower, rt)),
+			firstLine(irRun("narrow-upper", narrowUpper, rt)),
+			firstLine(irRun("narrow-unsigned", narrowUnsigned, rt)),
+		}
+	}
+	assert got[0] == "status 1 error: Stop{Code:42}"
+	assert got[1] == "status 2 panic: conversion at main.ergo:6:10: -1 does not fit uint8"
+	assert got[2] == "status 2 panic: conversion at main.ergo:6:10: 300 does not fit int8"
+	assert got[3] == "status 2 panic: conversion at main.ergo:8:10: 18446744073709551615 does not fit int"
+}

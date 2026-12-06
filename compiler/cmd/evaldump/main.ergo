@@ -1,3 +1,4 @@
+import bits
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
@@ -123,7 +124,7 @@ func formatLawVerdictJSON(lv eval.LawVerdict) string {
 	t.Key("cases_run")
 	t.Int(int64(lv.CasesRun))
 	t.Key("seed")
-	t.Int(int64(lv.Seed))
+	t.Int(bits.Signed64(lv.Seed))
 	t.Key("arguments")
 	writeLawArgsJSON(t, lv.Arguments)
 	t.Key("drawn")
