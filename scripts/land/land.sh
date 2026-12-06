@@ -31,9 +31,20 @@
 #   LAND_WORK         work, for the rows and lines merge drivers (work)
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
+#   LAND_RATCHET_TIMEOUT seconds for the check ratchet's regeneration (2400; it took
+#                     893-910 s on this host, 2026-12-05)
 #   LAND_RESIDUE      the residue command (go run ./scripts/residue). The Light verify
 #                     runs it with -fix first (its fixes are committed, its exit
 #                     recorded), then alone as a line: a finding left fails the landing
+#   LAND_RATCHET      the command that writes internal/selfhostcheck/testdata/
+#                     check_agree.sites again (ERGO_WRITE_RATCHET=1 go test
+#                     -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck). It runs
+#                     in the candidate before the Light verify when the batch changes
+#                     what the ratchet reads (ratchet_inputs: the two checkers, the
+#                     corpus and programs it draws, the file itself); none: nothing runs.
+#                     A failure, such as a case of the ratchet no longer drawn, fails
+#                     the landing with the test's own text: a head resolves it, never
+#                     the lander
 #   LAND_VERIFY_STOP  1: the Light verify stops at its first failed line (empty: every
 #                     line runs and the end names each failed one)
 #   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
@@ -50,8 +61,8 @@
 # The dry run's (scripts/land/dry.sh), honoured only when LAND_DRY_ROOT holds
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
-# Under LAND_TOOLS=skip a command named by LAND_RESIDUE still runs: the
-# variable is the dry case's seam, as LAND_AFTER is.
+# Under LAND_TOOLS=skip a command named by LAND_RESIDUE or LAND_RATCHET
+# still runs: the variable is the dry case's seam, as LAND_AFTER is.
 #
 # A landing writes landing.state as it goes (group, mode, main at its start,
 # step reached, candidate, lease attempt) and holds run.lock while it, or a
@@ -87,7 +98,9 @@ setup() {
   PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
+  RATCHET_TIMEOUT=${LAND_RATCHET_TIMEOUT:-2400}
   RESIDUE=${LAND_RESIDUE:-go run ./scripts/residue}
+  RATCHET=${LAND_RATCHET:-ERGO_WRITE_RATCHET=1 go test -count=1 -timeout ${RATCHET_TIMEOUT}s -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
   AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
   TOOLS=${LAND_TOOLS:-run}
@@ -294,7 +307,7 @@ lease_lifetime() {
     echo "$LEASE_SECONDS"
     return
   fi
-  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT))
+  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + RATCHET_TIMEOUT))
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     case $c in *nb2agree.sh*) s=$((s + AGREE_TIMEOUT)) ;; *) s=$((s + VERIFY_TIMEOUT)) ;; esac
@@ -357,6 +370,18 @@ tool() {
     return
   fi
   step bounded "$@"
+}
+
+# seamed SEAM CMD runs the shell command CMD as a tool; under LAND_TOOLS=skip
+# only when SEAM, the value of the variable that names CMD, is set (the dry
+# run's seam), else it is logged.
+seamed() {
+  if [ "$TOOLS" = skip ] && [ -z "$1" ]; then
+    echo "== $2"
+    echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
+    return
+  fi
+  step bounded sh -c "$2"
 }
 
 clean_lane() {
@@ -563,6 +588,31 @@ land_origin() {
   land_base
 }
 
+# ratchet_inputs prints, one per line, the paths whose change can change
+# internal/selfhostcheck/testdata/check_agree.sites (TestCompilerCheckAgrees,
+# agree_test.go): the Ergo checker and checkdump and the real programs it
+# draws (compiler, examples, modules, models, benchmarks, std: programRoots,
+# corpusDirs), the Go checker it is held against (internal/stage0,
+# internal/stage0front, cmd/ergo: ergo check --json), the test's own cases
+# and seeds (internal/selfhostcheck), and the file itself.
+ratchet_inputs() {
+  printf '%s\n' compiler std examples modules models benchmarks internal/stage0 internal/stage0front \
+    cmd/ergo internal/selfhostcheck
+}
+
+# ratchet_make writes the check ratchet again in the candidate when the
+# batch changed what it reads; a failure (a case no longer drawn is fatal
+# even when writing) fails the landing with the test's own text.
+ratchet_make() {
+  ch=$(ratchet_inputs | xargs git diff --name-only "$P" HEAD -- | head -n 3 | tr '\n' ' ')
+  if [ -z "$ch" ]; then
+    echo "-- the check ratchet: no input changed"
+    return 0
+  fi
+  echo "-- the check ratchet: inputs changed (first: $ch)"
+  seamed "${LAND_RATCHET:-}" "$RATCHET"
+}
+
 # prebuilt_inputs prints, one per line, what scripts/nativert-prebuilt reads
 # at commit $1: its own source, compiler/nativert/nativert.ergo (whose
 # FreestandingFlags() are its flags) and the headers and units that
@@ -637,6 +687,7 @@ do_landing() {
   tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
   tool go run ./scripts/dodfloor -check
   [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
+  ratchet_make
   mark regenerated
   light_verify || { echo "exit 1 $(now)"; failed 1; }
   echo "exit 0 $(now)"

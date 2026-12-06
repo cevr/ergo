@@ -37,6 +37,11 @@
       "{root}/scripts/land/dry.sh",
       "16"
     ],
+    "dry-17": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "17"
+    ],
     "dry-2": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -364,6 +369,17 @@
       "rule": "After residue's -fix pass, residue runs alone as a line of the Light verify: a finding left fails the landing and is named at the end; nothing lands.",
       "killers": [
         "command:dry-16"
+      ]
+    },
+    {
+      "name": "land-agree-sites-not-regenerated",
+      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r1 (derived() named check_agree.sites but no landing command made it again: candidate 460 went red, '1 cases of the ratchet are no longer drawn')",
+      "file": "scripts/land/land.sh",
+      "from": "  ratchet_make\n  mark regenerated",
+      "to": "  mark regenerated",
+      "rule": "A batch that changes what TestCompilerCheckAgrees reads gets the check ratchet written again in the candidate, before the Light verify, its file in the regenerate commit; a failure fails the landing.",
+      "killers": [
+        "command:dry-17"
       ]
     }
   ]

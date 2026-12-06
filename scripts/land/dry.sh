@@ -53,6 +53,11 @@
 #      exits 1 while the check after it passes lands, the fix in the landed
 #      commit; one whose check still finds something lands nothing, its line
 #      named at the end
+#  17  the check ratchet is derived: a head that changes what it reads gets
+#      the ratchet's command (LAND_RATCHET) run in the candidate before the
+#      Light verify, the file it writes in the landed commit; a head that
+#      changes none of it runs nothing; a failed regeneration (a case no
+#      longer drawn) lands nothing and the log holds its text
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -68,7 +73,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -588,9 +593,44 @@ case16() {
   report 16 ok "residue -fix's fix landed with its exit 1 recorded; a finding left after it landed nothing and was named"
 }
 
+# case17 names the ratchet's command (LAND_RATCHET): it writes the sites
+# file in the lane and marks that it ran. A head that changes a std file gets
+# it, before the Light verify, its file in the landed commit; a head that
+# changes a doc only does not; a failed regeneration lands nothing.
+case17() {
+  sites=internal/selfhostcheck/testdata/check_agree.sites
+  rat="echo dry-17-regenerated >$sites"
+  before=$(main_of)
+  h=$(mkhead dry-17 "$before" std/dry17/dry17.ergo 'func Dry17() Int { 17 }') || { report 17 fail 'mkhead'; return; }
+  out=$(LAND_RATCHET="$rat" sh "$LAND" run --group d17 --mode ordinary --head "dry-17=$h" --verify 'echo dry-17 caller line' 2>&1)
+  [ $? = 0 ] || { report 17 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 17 fail "$got"; return; }
+  [ "$(git -C "$T/hub" show "$got:$sites")" = dry-17-regenerated ] || { report 17 fail 'the regenerated sites file is not in the landed commit'; return; }
+  log=$T/logs/gd17.log
+  r=$(grep -n -F -- 'dry-17-regenerated' "$log" | head -n 1 | cut -d: -f1)
+  v=$(grep -n '^== LIGHT VERIFY' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$r" ] && [ -n "$v" ] && [ "$r" -lt "$v" ] || { report 17 fail 'the ratchet did not run before the Light verify'; return; }
+  before=$got
+  h=$(mkhead dry-17n "$before" docs/dry-17.md 'dry 17') || { report 17 fail 'mkhead'; return; }
+  out=$(LAND_RATCHET="touch \"\$LAND_DRY_ROOT/ratchet-17n\"" sh "$LAND" run --group d17n --mode ordinary --head "dry-17n=$h" 2>&1)
+  [ $? = 0 ] || { report 17 fail "land exit nonzero (no input): $out"; return; }
+  got=$(landed_once "$before") || { report 17 fail "$got"; return; }
+  [ ! -e "$T/ratchet-17n" ] || { report 17 fail 'a head that changes no input ran the ratchet'; return; }
+  before=$(three)
+  h=$(mkhead dry-17g "$(main_of)" std/dry17/dry17.ergo 'func Dry17() Int { 18 }') || { report 17 fail 'mkhead'; return; }
+  gone='echo "1 cases of the ratchet are no longer drawn (resolve each, then regenerate)"; exit 1'
+  out=$(LAND_RATCHET="$gone" sh "$LAND" run --group d17g --mode ordinary --head "dry-17g=$h" 2>&1)
+  [ $? != 0 ] || { report 17 fail "a failed regeneration landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 17 fail "the hashes moved: $before -> $(three)"; return; }
+  grep -q '^1 cases of the ratchet are no longer drawn' "$T/logs/gd17g.log" && grep -q '^DONE FAILED' "$T/logs/gd17g.log" ||
+    { report 17 fail "the log lacks the ratchet's text or DONE FAILED"; return; }
+  lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
+  report 17 ok "an input change ran the ratchet before the Light verify and landed its file; a doc-only head ran nothing; a gone case landed nothing, its text in the log"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
