@@ -5,8 +5,8 @@
       "name": "orch2-skip-command-reused",
       "origin": "wf10/ORCH-2",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn CommandReused{env.ID}\n",
-      "to": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn []Event{}\n",
+      "from": "\t\tif Replays(prev.Value, env.Command) {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn CommandReused{env.ID}\n",
+      "to": "\t\tif Replays(prev.Value, env.Command) {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn []Event{}\n",
       "rule": "Reusing an accepted CommandID with a different payload must fail CommandReused: IdempotentCommandID and Store.StoreIdempotentExecute.",
       "killers": [
         "modules/orchestrate/orchestrate:law:IdempotentCommandID"
@@ -245,9 +245,9 @@
       "name": "orch3-skip-command-digest-check",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/store.ergo",
-      "from": "\t\tif storedDigest == digest && storedJSON == payloadJSON {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n\t\t}\n\t\treturn orchestrate.CommandReused{env.ID}\n",
-      "to": "\t\tlet _ = storedDigest == digest && storedJSON == payloadJSON\n\t\tlet curSeq = try lastSeqTx()\n\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n",
-      "rule": "SQLite Execute must verify payload digest and JSON on duplicate CommandID and fail CommandReused on mismatch: Store.StoreIdempotentExecute and PersistenceChecks.SqliteAgreesWithMemory.",
+      "from": "\t\tif orchestrate.Replays(prev, env.Command) {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n\t\t}\n\t\treturn orchestrate.CommandReused{env.ID}\n",
+      "to": "\t\tlet _ = orchestrate.Replays(prev, env.Command)\n\t\tlet curSeq = try lastSeqTx()\n\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n",
+      "rule": "SQLite Execute replays a duplicate CommandID only for the command it recorded and fails CommandReused otherwise: Store.StoreIdempotentExecute and PersistenceChecks.SqliteAgreesWithMemory.",
       "killers": [
         "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
       ],
@@ -1638,11 +1638,11 @@
     },
     {
       "name": "delta-replace-drops-revision",
-      "origin": "wf10/ORCH-LEDGER-DELTA r1",
-      "file": "modules/orchestrate/orchestrate/events.ergo",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/orchestrate/move.ergo",
       "from": "\t\tState{..state, QueueRevisions: state.QueueRevisions.Put(e.Session, e.Revision)}\n",
       "to": "\t\tState{..state, QueueRevisions: state.QueueRevisions.Put(e.Session, 0)}\n",
-      "rule": "A queue replace leaves the session's queue at its revision: ReplaceQueueIsWhole.",
+      "rule": "A queue replace leaves the session's queue at its revision, folded from its move: ReplaceQueueIsWhole.",
       "killers": [
         "modules/orchestrate/orchestrate:law:ReplaceQueueIsWhole"
       ],
@@ -1670,11 +1670,11 @@
     },
     {
       "name": "delta-sqlite-revision-first-replace",
-      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
       "file": "modules/orchestrate/sqlite/queue.ergo",
-      "from": "\tfor row in try queryTx(replacedSelect+where+\" ORDER BY seq ASC\", args) {\n",
-      "to": "\tfor row in try queryTx(replacedSelect+where+\" ORDER BY seq DESC\", args) {\n",
-      "rule": "The SQLite store reads a session's revision from its last replace in the event log (no schema column): PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
+      "from": "\" ORDER BY id ASC\", []sql.Value{",
+      "to": "\" ORDER BY id DESC\", []sql.Value{",
+      "rule": "The SQLite store reads a session's revision from its last replace move in the event log (no schema column): PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces"
       ],
@@ -1846,10 +1846,10 @@
     },
     {
       "name": "delta-sqlite-reopen-keeps-close",
-      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
       "file": "modules/orchestrate/sqlite/commitment.ergo",
       "from": "\t\tlet _ = try execTx(\"DELETE FROM closes WHERE kind = 'commitment' AND key = ?\", []sql.Value{sql.Text{e.ID}})\n",
-      "to": "",
+      "to": "\t\tlet _ = try execTx(\"DELETE FROM closes WHERE kind = 'commitment' AND key = ? AND 0\", []sql.Value{sql.Text{e.ID}})\n",
       "rule": "The SQLite projection of a reopen drops the commitment's close as Apply does: PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces"
@@ -1869,6 +1869,86 @@
       "rule": "The SQLite projection of a release clears the owner as Apply does: PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
       "killers": [
         "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-landing-recorded-without-number",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/orchestrate/move.ergo",
+      "from": "\t\t\t\tcase LandingRecorded as e:\n\t\t\t\t\treturn RecordLanding{..c, LandingNumber: json.Present{e.Landing.LandingNumber}}\n",
+      "to": "\t\t\t\tcase LandingRecorded:\n\t\t\t\t\treturn cmd\n",
+      "rule": "A numberless landing is recorded with the number it took, a form schema 11 decodes: RecordsOnlySchema11Forms.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RecordsOnlySchema11Forms"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-commitment-move-recorded-as-itself",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/orchestrate/move.ergo",
+      "from": "\t\t\tcase LedgerEventAppended as e:\n\t\t\t\treturn moveCommand(e.Event)\n",
+      "to": "\t\t\tcase LedgerEventAppended:\n\t\t\t\treturn cmd\n",
+      "rule": "A commitment set, release or reopen is recorded as the RecordLedgerEvent of its move: MovesRecordOnlySchema11Forms.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:MovesRecordOnlySchema11Forms"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-replace-recorded-as-itself",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/orchestrate/queue.ergo",
+      "from": "Command: moveCommand(entry)}, head}",
+      "to": "Command: if entry.ID >= 0 { c } else { moveCommand(entry) }}, head}",
+      "rule": "A queue replace is recorded as the RecordLedgerEvent of its move: RecordsOnlySchema11Forms.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RecordsOnlySchema11Forms"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-replays-any-move",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/orchestrate/move.ergo",
+      "from": "r.Kind == MoveKind && r.Summary == encodeMove(m.Value)",
+      "to": "r.Kind == MoveKind && encodeMove(m.Value) != \"\"",
+      "rule": "A command ID that recorded one move refuses another command: RecordsOnlySchema11Forms.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RecordsOnlySchema11Forms"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-caller-forges-move",
+      "origin": "wf10/ORCH-LEDGER-DELTA r2",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\tif c.Kind == MoveKind {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A caller's ledger entry of kind orchestrate.move is refused InvalidInput: RecordsOnlySchema11Forms.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:RecordsOnlySchema11Forms"
       ],
       "anchor": {
         "tests": [
