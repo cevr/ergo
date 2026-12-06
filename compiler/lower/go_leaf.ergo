@@ -30,7 +30,7 @@ func importSpecLocalName(p syntax.Parsed, is syntax.ImportSpec) (string, string,
 	}
 	let isGo = match dense.Unpack(is.Name) {
 	case option.Some{Value: nm}:
-		nameText(p, nm) == "go" || (is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go)
+		syntax.NameText(p, nm) == "go" || (is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go)
 	case option.None:
 		is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 	}
@@ -41,7 +41,7 @@ func importSpecLocalName(p syntax.Parsed, is syntax.ImportSpec) (string, string,
 	let mut local = if slash >= 0 { path[slash+1 : path.Len()] } else { path }
 	match dense.Unpack(is.Name) {
 	case option.Some{Value: nm}:
-		let alias = nameText(p, nm)
+		let alias = syntax.NameText(p, nm)
 		if alias != "go" {
 			local = alias
 		}
@@ -60,7 +60,7 @@ func goImportSpecPath(st fnb, x dense.ID[syntax.Node]) string {
 	case _:
 		return ""
 	}
-	let want = nameText(st.p, target)
+	let want = syntax.NameText(st.p, target)
 	if want == "" {
 		return ""
 	}
@@ -493,7 +493,7 @@ func pcallGoImport(st fnb, binds localBinds, ce syntax.CallExpr) option.Option[a
 	if goPath == "" {
 		return option.None
 	}
-	let fnName = nameText(st.p, se.Sel)
+	let fnName = syntax.NameText(st.p, se.Sel)
 	let (paramTypes, _, ok) = pureGoScalarSpec(goPath, fnName)
 	if !ok || syntax.Len(ce.Args) != paramTypes.Len() {
 		return option.None
@@ -1181,7 +1181,7 @@ func pkgGlobalName(st fnb, binds localBinds, x dense.ID[syntax.Node], allowSlice
 	if nf != df {
 		return option.None
 	}
-	let rawName = nameText(dp, syntax.NodeAt(dp.Tree, nRow))
+	let rawName = syntax.NameText(dp, syntax.NodeAt(dp.Tree, nRow))
 	if rawName == "" || rawName == "_" {
 		return option.None
 	}

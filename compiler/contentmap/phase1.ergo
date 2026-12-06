@@ -137,7 +137,7 @@ func diagAtSpan(site spanDiagSite, pos int, end int, msg string) ContentDiagnost
 
 func collectIdentsInSubtree(p syntax.Parsed, nodeID dense.ID[syntax.Node], buf mut []uint32, seen mut dense.Strings, out mut []string) {
 	if syntax.KindOf(p.Tree, nodeID) == syntax.KIdent {
-		let txt = nodeFirstTokText(p, nodeID)
+		let txt = syntax.NodeText(p, nodeID)
 		if txt != "" && dense.FindText(*seen, txt) == option.None {
 			let _ = dense.InternText(seen, txt)
 			*out = (*out).Append(txt)
@@ -294,10 +294,10 @@ func importNeededForPhase1(p syntax.Parsed, declID dense.ID[syntax.Node], used d
 	case syntax.ImportDecl as id:
 		match syntax.ViewOf(p.Tree, id.Spec) {
 		case syntax.ImportSpec as is:
-			let pathRaw = trimQuotes(nodeFirstTokText(p, is.Path))
+			let pathRaw = trimQuotes(syntax.NodeText(p, is.Path))
 			let localName = match dense.Unpack(is.Name) {
 			case option.Some{Value: nm}:
-				nodeFirstTokText(p, nm)
+				syntax.NodeText(p, nm)
 			case option.None:
 				if IsRelativeAssetPath(pathRaw) { AssetStem(pathRaw) } else { defaultPkgLocalName(pathRaw) }
 			}

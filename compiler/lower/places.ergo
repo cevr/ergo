@@ -165,7 +165,7 @@ func emitBorrowPath(st fnb, b mut ir.Builder, slot int, x dense.ID[syntax.Node])
 		try ir.Row(b, ir.KindCode(ir.TExpr, "deref"), at, []uint32{root})
 	case syntax.SelectorExpr as se:
 		let root = try emitBorrowPath(st, b, slot, se.X)
-		let member = nameText(p, se.Sel)
+		let member = syntax.NameText(p, se.Sel)
 		try ir.Row(b, ir.KindCode(ir.TExpr, "field"), pos(st, syntax.NodePos(p, se.Sel)), []uint32{root, ir.Text(b, member)})
 	case _:
 		ir.Malformed{At: syntax.NodePos(p, q), Why: "unprepared borrow path"}

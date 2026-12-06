@@ -70,7 +70,7 @@ func selectTests(d load.Typed, pkgPath string) []assertCandidate {
 		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() != 3 {
 			continue
 		}
-		let name = nameText(p, f.Name)
+		let name = syntax.NameText(p, f.Name)
 		if name == "" {
 			continue
 		}

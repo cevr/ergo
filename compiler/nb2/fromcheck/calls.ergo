@@ -126,7 +126,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		// infer the arguments from the types it recorded around the call.
 		inst = inferInst(pb, fb, n, ops, argNodes, trailing, tparams) catch {
 		case Refused as r:
-			fail refuse(r.Why + ": " + pb.paths[pkg] + "." + nameText(cd.K.Parsed[cf.File], cf.Name))
+			fail refuse(r.Why + ": " + pb.paths[pkg] + "." + syntax.NameText(cd.K.Parsed[cf.File], cf.Name))
 		}
 		for a in inst {
 			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
@@ -153,7 +153,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	try recordWired(pb, fb, n, ops[np+1], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
-		let extName = nameText(cd.K.Parsed[cf.File], cf.Name)
+		let extName = syntax.NameText(cd.K.Parsed[cf.File], cf.Name)
 		if isSeqExtern(pb.paths[pkg], extName) {
 			return try seqExtern(pb, fb, pb.paths[pkg], extName, args, rt)
 		}

@@ -15,7 +15,7 @@ func UnionVariants(k []syntax.Parsed) []Diag {
 		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
 				let td = syntax.TypeDeclOf(p.Tree, d)
-				shapes[textAt(p, td.Name)] = specNoun(p, td.Spec)
+				shapes[syntax.NodeText(p, td.Name)] = specNoun(p, td.Spec)
 			}
 		}
 	}
@@ -46,7 +46,7 @@ func UnionVariants(k []syntax.Parsed) []Diag {
 						if syntax.KindOf(p.Tree, m) != syntax.KIdent {
 							continue
 						}
-						let name = textAt(p, m)
+						let name = syntax.NodeText(p, m)
 						let at = syntax.NodePos(p, m)
 						match shapes.Get(name) {
 						case option.Some{Value: noun}:

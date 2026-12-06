@@ -35,7 +35,7 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 				r = d.Value
 				found = true
 			case option.None:
-				fail refuse("parse: the refinement of \(nameText(cd.K.Parsed[f.File], f.Name)) is not decided")
+				fail refuse("parse: the refinement of \(syntax.NameText(cd.K.Parsed[f.File], f.Name)) is not decided")
 			}
 		}
 	}
@@ -53,7 +53,7 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	if failset.Len() != 1 {
 		fail refuse("parse: a parse function failing with \(failset.Len()) types")
 	}
-	let name = nameText(cd.K.Parsed[f.File], f.Name)
+	let name = syntax.NameText(cd.K.Parsed[f.File], f.Name)
 	let key = "nb2.parse." + pb.paths[pkg] + "." + name
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:

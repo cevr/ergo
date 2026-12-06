@@ -356,7 +356,7 @@ func collectTopDeclaredNames(p syntax.Parsed) ([]string, bool, string) {
 			}
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
-				let tn = nodeFirstTokText(p, td.Name)
+				let tn = syntax.NodeText(p, td.Name)
 				if firstType == "" {
 					firstType = tn
 				}
@@ -372,7 +372,7 @@ func declNodeDeclaredNames(p syntax.Parsed, d dense.ID[syntax.Node]) []string {
 	match syntax.ViewOf(p.Tree, d) {
 	case syntax.TypeDecl as td:
 		let mut out = []string{}
-		let tName = nodeFirstTokText(p, td.Name)
+		let tName = syntax.NodeText(p, td.Name)
 		if tName != "" {
 			out = out.Append(tName)
 		}
@@ -384,7 +384,7 @@ func declNodeDeclaredNames(p syntax.Parsed, d dense.ID[syntax.Node]) []string {
 					let m = syntax.Item(p.Tree, it.Members, i)
 					match syntax.ViewOf(p.Tree, m) {
 					case syntax.VariantSpec as vs:
-						let vn = nodeFirstTokText(p, vs.Name)
+						let vn = syntax.NodeText(p, vs.Name)
 						if vn != "" {
 							out = out.Append(vn)
 						}
@@ -398,7 +398,7 @@ func declNodeDeclaredNames(p syntax.Parsed, d dense.ID[syntax.Node]) []string {
 		out
 	case syntax.FuncDecl as fd:
 		if dense.Unpack(fd.Recv) == option.None {
-			let fn = nodeFirstTokText(p, fd.Name)
+			let fn = syntax.NodeText(p, fd.Name)
 			if fn != "" {
 				return []string{fn}
 			}
@@ -409,7 +409,7 @@ func declNodeDeclaredNames(p syntax.Parsed, d dense.ID[syntax.Node]) []string {
 		match syntax.ViewOf(p.Tree, vd.Spec) {
 		case syntax.VarSpec as vs:
 			for i in 0..syntax.Len(vs.Names) {
-				let nm = nodeFirstTokText(p, syntax.Item(p.Tree, vs.Names, i))
+				let nm = syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, i))
 				if nm != "" {
 					out = out.Append(nm)
 				}
@@ -418,7 +418,7 @@ func declNodeDeclaredNames(p syntax.Parsed, d dense.ID[syntax.Node]) []string {
 		}
 		out
 	case syntax.LawDecl as ld:
-		let ln = nodeFirstTokText(p, ld.Name)
+		let ln = syntax.NodeText(p, ld.Name)
 		if ln != "" { []string{ln} } else { []string{} }
 	case _:
 		[]string{}

@@ -338,9 +338,9 @@ func unionNamedWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) option.O
 			if dense.Unpack(variant.TypeArgs) != option.None {
 				return option.None
 			}
-			(nameText(p, variant.Name), false)
+			(syntax.NameText(p, variant.Name), false)
 		case syntax.Name:
-			(nameText(p, node), true)
+			(syntax.NameText(p, node), true)
 		case _:
 			return option.None
 		}
@@ -917,7 +917,7 @@ func hasRootExternOrWire(st fnb) bool {
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let n = syntax.NodeAt(p.Tree, i)
 			let k = syntax.KindOf(p.Tree, n)
-			if k == syntax.KExternSpec || k == syntax.KIdent && nameText(p, n) == "WireForm" {
+			if k == syntax.KExternSpec || k == syntax.KIdent && syntax.NameText(p, n) == "WireForm" {
 				return true
 			}
 		}
@@ -1237,13 +1237,13 @@ func unionGenericDescriptorStore(st fnb, t dense.ID[store.TKey]) option.Option[(
 		let node = syntax.Item(p.Tree, list, tag)
 		let vn = match syntax.ViewOf(p.Tree, node) {
 		case syntax.VariantSpec as variant:
-			nameText(p, variant.Name)
+			syntax.NameText(p, variant.Name)
 		case syntax.Name:
-			nameText(p, node)
+			syntax.NameText(p, node)
 		case syntax.IndexExpr as ix:
 			match syntax.ViewOf(p.Tree, ix.X) {
 			case syntax.Name:
-				nameText(p, ix.X)
+				syntax.NameText(p, ix.X)
 			case _:
 				return option.None
 			}
@@ -1522,7 +1522,7 @@ func unionTagOfName(st fnb, shape unionShape, n dense.ID[syntax.Node]) int {
 				}
 			}
 		case bind.Outside:
-			let vn = nameText(st.p, q)
+			let vn = syntax.NameText(st.p, q)
 			for i, v in shape.variants {
 				if v.impPath == "prelude" && v.name == vn {
 					return i
@@ -1532,7 +1532,7 @@ func unionTagOfName(st fnb, shape unionShape, n dense.ID[syntax.Node]) int {
 			let ix = int(im.Ref.Import) - 1
 			let paths = store.ImportPaths(st.s)
 			if ix >= 0 && ix < paths.Len() {
-				let vn = nameText(st.p, q)
+				let vn = syntax.NameText(st.p, q)
 				for i, v in shape.variants {
 					if v.impPath == paths[ix] && v.name == vn {
 						return i
@@ -1547,7 +1547,7 @@ func unionTagOfName(st fnb, shape unionShape, n dense.ID[syntax.Node]) int {
 			let ix = int(im.Ref.Import) - 1
 			let paths = store.ImportPaths(st.s)
 			if ix >= 0 && ix < paths.Len() {
-				let vn = nameText(st.p, se.Sel)
+				let vn = syntax.NameText(st.p, se.Sel)
 				for i, v in shape.variants {
 					if v.impPath == paths[ix] && v.name == vn {
 						return i
@@ -1618,7 +1618,7 @@ func unionReturn(st fnb, binds localBinds, p mut controlPlan, x dense.ID[syntax.
 			let e = syntax.Item(st.p.Tree, cl.Elts, k)
 			let (fi, operand) = match syntax.ViewOf(st.p.Tree, e) {
 			case syntax.KeyValueExpr as kv:
-				(fieldIndex(variant.fields, nameText(st.p, kv.Key)), kv.Value)
+				(fieldIndex(variant.fields, syntax.NameText(st.p, kv.Key)), kv.Value)
 			case _:
 				(k, e)
 			}

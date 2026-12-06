@@ -297,7 +297,7 @@ func TakenSignature(s mut store.Store, closers []string, p syntax.Parsed, name s
 	if taken.Len() != n {
 		return sig
 	}
-	let fields = paramTypeNodes(p, ft)
+	let fields = syntax.ParamTypeNodes(p, ft)
 	let mut params = []dense.ID[store.TKey]{}
 	for i in 0..n {
 		// A parameter of a function type written in place shows its own
@@ -313,37 +313,6 @@ func TakenSignature(s mut store.Store, closers []string, p syntax.Parsed, name s
 		params = params.Append(if taken[i] { store.TOwn(s, pt) } else { pt })
 	}
 	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
-}
-
-// paramTypeNodes is the written type of each parameter of the function
-// type ft, one per name ("a, b int" gives two); none for a field with no
-// type.
-func paramTypeNodes(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
-	let mut out = []dense.ID[syntax.Node]{}
-	if syntax.KindOf(p.Tree, ft) != syntax.KFuncType {
-		return out
-	}
-	let ps = syntax.FuncTypeOf(p.Tree, ft).Params
-	if syntax.KindOf(p.Tree, ps) != syntax.KFieldList {
-		return out
-	}
-	let fl = syntax.FieldListOf(p.Tree, ps).List
-	for i in 0..syntax.Len(fl) {
-		let f = syntax.Item(p.Tree, fl, i)
-		if syntax.KindOf(p.Tree, f) != syntax.KField {
-			continue
-		}
-		let fd = syntax.FieldOf(p.Tree, f)
-		match dense.Unpack(fd.Type) {
-		case option.Some{Value: ty}:
-			let k = syntax.Len(fd.Names)
-			for _ in 0..(if k == 0 { 1 } else { k }) {
-				out = out.Append(ty)
-			}
-		case option.None:
-		}
-	}
-	out
 }
 
 // writtenTakes is what a signature writes: the parameters it takes and their

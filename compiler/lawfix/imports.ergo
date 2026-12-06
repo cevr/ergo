@@ -115,7 +115,7 @@ func FileImports(f SourceFile) []ImpSpec {
 		let is = syntax.ImportSpecOf(tr, specNode)
 		let isGo = ImportIsGo(f.Parsed, is)
 		let path = ImportPath(f.Parsed, is)
-		let rawPath = tokenTextOfNode(f.Parsed, is.Path)
+		let rawPath = syntax.NodeText(f.Parsed, is.Path)
 		let mut alias = ""
 		let mut isNamed = false
 		match dense.Unpack(is.Name) {

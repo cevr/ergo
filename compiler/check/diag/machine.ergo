@@ -23,7 +23,7 @@ func MachineTuples(k []syntax.Parsed) []Diag {
 				case option.Some[dense.ID[syntax.Node]] as sp:
 					match syntax.ViewOf(p.Tree, sp.Value) {
 					case syntax.MachineType as mt:
-						let name = textAt(p, td.Name)
+						let name = syntax.NodeText(p, td.Name)
 						let parts = []dense.ID[syntax.Node]{mt.State, mt.Signal}
 						for i, x in parts {
 							let part = if i == 0 { "state" } else { "signal" }

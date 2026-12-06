@@ -117,22 +117,17 @@ func classifyTopDeclKind(t syntax.Tree, declID dense.ID[syntax.Node]) uint8 {
 	topDeclOther
 }
 
-func nodeFirstTokText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
-	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))
-	if j < 0 { "" } else { syntax.TokText(p, j) }
-}
-
 func primaryTopDeclName(p syntax.Parsed, declID dense.ID[syntax.Node]) string {
 	match syntax.ViewOf(p.Tree, declID) {
 	case syntax.FuncDecl as fd:
-		nodeFirstTokText(p, fd.Name)
+		syntax.NodeText(p, fd.Name)
 	case syntax.TypeDecl as td:
-		nodeFirstTokText(p, td.Name)
+		syntax.NodeText(p, td.Name)
 	case syntax.VarDecl as vd:
 		match syntax.ViewOf(p.Tree, vd.Spec) {
 		case syntax.VarSpec as vs:
 			if syntax.Len(vs.Names) > 0 {
-				return nodeFirstTokText(p, syntax.Item(p.Tree, vs.Names, 0))
+				return syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, 0))
 			}
 			""
 		case _:
@@ -323,7 +318,7 @@ func declMatchesName(pkg ParsedPackage, id dense.ID[TopDeclTag], name string, na
 		match syntax.ViewOf(p.Tree, vd.Spec) {
 		case syntax.VarSpec as vs:
 			for i in 0..syntax.Len(vs.Names) {
-				if nodeFirstTokText(p, syntax.Item(p.Tree, vs.Names, i)) == name {
+				if syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, i)) == name {
 					return true
 				}
 			}
@@ -338,7 +333,7 @@ func declMatchesName(pkg ParsedPackage, id dense.ID[TopDeclTag], name string, na
 					let memID = syntax.Item(p.Tree, it.Members, i)
 					match syntax.ViewOf(p.Tree, memID) {
 					case syntax.VariantSpec as vs:
-						if nodeFirstTokText(p, vs.Name) == name {
+						if syntax.NodeText(p, vs.Name) == name {
 							return true
 						}
 					case _:
@@ -383,11 +378,11 @@ func resolveFileImportAlias(p syntax.Parsed, alias string) option.Option[string]
 			case syntax.ImportDecl as id:
 				match syntax.ViewOf(p.Tree, id.Spec) {
 				case syntax.ImportSpec as is:
-					let pathRaw = nodeFirstTokText(p, is.Path)
+					let pathRaw = syntax.NodeText(p, is.Path)
 					let cleanedPath = trimQuotes(pathRaw)
 					let localName = match dense.Unpack(is.Name) {
 					case option.Some{Value: nm}:
-						nodeFirstTokText(p, nm)
+						syntax.NodeText(p, nm)
 					case option.None:
 						defaultPkgLocalName(cleanedPath)
 					}
@@ -438,8 +433,8 @@ func walkDigestSubtree(st mut digestWalkState, pkgIdx uint32, fi int, p syntax.P
 	match syntax.ViewOf(p.Tree, nodeID) {
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(p.Tree, se.X) == syntax.KIdent {
-			let alias = nodeFirstTokText(p, se.X)
-			let selName = nodeFirstTokText(p, se.Sel)
+			let alias = syntax.NodeText(p, se.X)
+			let selName = syntax.NodeText(p, se.Sel)
 			match resolveFileImportAlias(p, alias) {
 			case option.Some{Value: targetPkgPath}:
 				match LookupPkgIndex((*st).Graph, targetPkgPath) {
@@ -528,11 +523,11 @@ func writeCanonicalAST(st mut digestWalkState, p syntax.Parsed, nodeID dense.ID[
 	case syntax.ImportSpec as v:
 		let nm = match dense.Unpack(v.Name) {
 		case option.Some{Value: nid}:
-			nodeFirstTokText(p, nid)
+			syntax.NodeText(p, nid)
 		case option.None:
 			""
 		}
-		let pathText = nodeFirstTokText(p, v.Path)
+		let pathText = syntax.NodeText(p, v.Path)
 		(*st).Out.WriteString(":")
 		(*st).Out.WriteString(nm)
 		(*st).Out.WriteString(":")

@@ -104,12 +104,12 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 				case _:
 				}
 			case syntax.FuncDecl as fd:
-				let name = declName(pf, fd.Name)
+				let name = syntax.NameText(pf, fd.Name)
 				let isExt = dense.Unpack(fd.Extern) != option.None
 				let recv = if isExt { "" } else { closureRecvType(pf, fd.Type) }
 				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: !isExt, isType: false, recvType: recv})
 			case syntax.TypeDecl as td:
-				let name = declName(pf, td.Name)
+				let name = syntax.NameText(pf, td.Name)
 				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: false, isType: true, recvType: ""})
 			case syntax.VarDecl as vd:
 				let names = closureVarNames(pf, vd.Spec)
@@ -121,7 +121,7 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 					}
 				}
 			case syntax.ContextDecl as cd:
-				let name = declName(pf, cd.Name)
+				let name = syntax.NameText(pf, cd.Name)
 				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: false, isType: false, recvType: ""})
 			case _:
 				decls = decls.Append(cDecl{file: fi, node: d, name: "", isFunc: false, isType: false, recvType: ""})
@@ -201,7 +201,7 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 				match syntax.ViewOf(t, cur) {
 				case syntax.SelectorExpr as se:
 					if syntax.KindOf(t, se.X) == syntax.KIdent {
-						let xn = declName(pf, se.X)
+						let xn = syntax.NameText(pf, se.X)
 						match imps.Get(xn) {
 						case option.Some as ip:
 							if pkgAt.Get(ip.Value) != option.None && depSet.Get(ip.Value) == option.None {
@@ -211,7 +211,7 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 						case option.None:
 						}
 					}
-					let sn = declName(pf, se.Sel)
+					let sn = syntax.NameText(pf, se.Sel)
 					match byName.Get(sn) {
 					case option.Some as js:
 						for j in js.Value {
@@ -228,7 +228,7 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 				continue
 			}
 			if ck == syntax.KIdent {
-				let nm = declName(pf, cur)
+				let nm = syntax.NameText(pf, cur)
 				match byName.Get(nm) {
 				case option.Some as js:
 					for j in js.Value {
@@ -260,19 +260,14 @@ func closureExported(name string) bool {
 	name.Len() > 0 && name[0] >= 'A' && name[0] <= 'Z'
 }
 
-func closureNodeText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
-	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))
-	if j < 0 { "" } else { syntax.TokText(p, j) }
-}
-
 func closureImportOf(p syntax.Parsed, is syntax.ImportSpec) (string, string, bool) {
-	let path = strings.TrimRight(strings.TrimLeft(closureNodeText(p, is.Path), "\""), "\"")
+	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
 	let slash = strings.LastIndex(path, "/")
 	let last = if slash >= 0 { path[slash+1 : path.Len()] } else { path }
 	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 	match dense.Unpack(is.Name) {
 	case option.Some as n:
-		let alias = declName(p, n.Value)
+		let alias = syntax.NameText(p, n.Value)
 		if alias == "go" { (last, path, true) } else { (alias, path, isGo) }
 	case option.None:
 		(last, path, isGo)
@@ -298,7 +293,7 @@ func closureRecvType(p syntax.Parsed, fnType dense.ID[syntax.Node]) string {
 					case _:
 						ty.Value
 					}
-					declName(p, inner)
+					syntax.NameText(p, inner)
 				case option.None:
 					""
 				}
@@ -319,14 +314,14 @@ func closureVarNames(p syntax.Parsed, spec dense.ID[syntax.Node]) []string {
 	case syntax.VarSpec as vs:
 		let mut out = []string{}
 		for i in 0..syntax.Len(vs.Names) {
-			let nm = declName(p, syntax.Item(t, vs.Names, i))
+			let nm = syntax.NameText(p, syntax.Item(t, vs.Names, i))
 			if nm != "" {
 				out = out.Append(nm)
 			}
 		}
 		match dense.Unpack(vs.Pattern) {
 		case option.Some as pat:
-			let nm = declName(p, pat.Value)
+			let nm = syntax.NameText(p, pat.Value)
 			if nm != "" {
 				out = out.Append(nm)
 			}

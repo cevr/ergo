@@ -36,7 +36,7 @@ func planBorrowInvoke(st fnb, binds localBinds, x dense.ID[syntax.Node], ce synt
 
 func borrowedUnitName(st fnb, target expr.Fn, record dense.ID[store.TKey]) string fails Unported {
 	let p = st.k.Parsed[target.File]
-	let name = nameText(p, target.Name)
+	let name = syntax.NameText(p, target.Name)
 	if name == "main" || name == "Close" || target.Close || declCount(st, name) != 1 {
 		return stop("borrow call: reserved or overloaded name")
 	}

@@ -256,7 +256,7 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 
 func entryIndex(d expr.Dep, name string) int {
 	for i, f in d.K.Fns {
-		if declName(d.K.Parsed[f.File], f.Name) == name {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
 			return i
 		}
 	}
@@ -1159,7 +1159,7 @@ func letRefsIn(pf syntax.Parsed, imps Map[string, string], letAt Map[string, int
 		stack = stack[0 : stack.Len()-1]
 		let ck = syntax.KindOf(t, cur)
 		if ck == syntax.KIdent {
-			let nm = declName(pf, cur)
+			let nm = syntax.NameText(pf, cur)
 			if letAt.Get(nm) != option.None {
 				out = out.Append(path + "\t" + nm)
 			}
@@ -1169,9 +1169,9 @@ func letRefsIn(pf syntax.Parsed, imps Map[string, string], letAt Map[string, int
 			match syntax.ViewOf(t, cur) {
 			case syntax.SelectorExpr as se:
 				if syntax.KindOf(t, se.X) == syntax.KIdent {
-					match imps.Get(declName(pf, se.X)) {
+					match imps.Get(syntax.NameText(pf, se.X)) {
 					case option.Some as ip:
-						out = out.Append(ip.Value + "\t" + declName(pf, se.Sel))
+						out = out.Append(ip.Value + "\t" + syntax.NameText(pf, se.Sel))
 					case option.None:
 					}
 				}
@@ -1208,16 +1208,16 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 		stack = stack[0 : stack.Len()-1]
 		let ck = syntax.KindOf(t, cur)
 		if ck == syntax.KIdent {
-			out = joinKeys(out, lookupKeys(byName, path+"."+declName(pf, cur)))
+			out = joinKeys(out, lookupKeys(byName, path+"."+syntax.NameText(pf, cur)))
 			continue
 		}
 		if ck == syntax.KSelectorExpr {
 			match syntax.ViewOf(t, cur) {
 			case syntax.SelectorExpr as se:
 				if syntax.KindOf(t, se.X) == syntax.KIdent {
-					match imps.Get(declName(pf, se.X)) {
+					match imps.Get(syntax.NameText(pf, se.X)) {
 					case option.Some as ip:
-						out = joinKeys(out, lookupKeys(byName, ip.Value+"."+declName(pf, se.Sel)))
+						out = joinKeys(out, lookupKeys(byName, ip.Value+"."+syntax.NameText(pf, se.Sel)))
 					case option.None:
 					}
 				}

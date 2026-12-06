@@ -18,13 +18,13 @@ func SameNames(k []syntax.Parsed) []Diag {
 		}
 		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
-				types[textAt(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
+				types[syntax.NodeText(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
 			}
 		}
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			if syntax.KindOf(p.Tree, x) == syntax.KVariantSpec {
-				types[textAt(p, syntax.VariantSpecOf(p.Tree, x).Name)] = true
+				types[syntax.NodeText(p, syntax.VariantSpecOf(p.Tree, x).Name)] = true
 			}
 		}
 	}
@@ -39,7 +39,7 @@ func SameNames(k []syntax.Parsed) []Diag {
 				continue
 			}
 			let fd = syntax.FuncDeclOf(p.Tree, d)
-			let name = textAt(p, fd.Name)
+			let name = syntax.NodeText(p, fd.Name)
 			if has(fd.Recv) || name == "_" {
 				continue
 			}
@@ -126,7 +126,7 @@ func ownerName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
 func firstHead(p syntax.Parsed, t dense.ID[syntax.Node]) string {
 	match syntax.ViewOf(p.Tree, t) {
 	case syntax.Name:
-		textAt(p, t)
+		syntax.NodeText(p, t)
 	case syntax.StarExpr as s:
 		firstHead(p, s.X)
 	case syntax.IndexExpr as ix:

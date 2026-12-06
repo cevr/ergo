@@ -120,11 +120,11 @@ func scalarBasicWithin(st fnb, t dense.ID[store.TKey], deps Map[string, expr.Dep
 	match syntax.ViewOf(p.Tree, spec) {
 	case syntax.Name:
 		if outside(at, spec) {
-			return basicNameText(nameText(p, spec))
+			return basicNameText(syntax.NameText(p, spec))
 		}
 		match bind.ResolutionOf(st.k.U, st.k.Ps, bind.PNodeOf(st.k.Ps, site.file, spec)) {
 		case bind.Declared:
-			match store.Lookup(st.s, nameText(p, spec)) {
+			match store.Lookup(st.s, syntax.NameText(p, spec)) {
 			case option.Some{Value: d2}:
 				if store.KindName(int(store.DeclOf(st.s, d2).Kind)) == "type" {
 					match namedKeyIn(st.idx, d2) {
@@ -144,7 +144,7 @@ func scalarBasicWithin(st fnb, t dense.ID[store.TKey], deps Map[string, expr.Dep
 			return ""
 		}
 		let other = fnb{..st, k: d.K, s: d.S, alias: pkgAlias(d.Path), pkgPath: d.Path, idx: depIdxOf(st.cache, d.Path)}
-		match store.Lookup(other.s, nameText(p, se.Sel)) {
+		match store.Lookup(other.s, syntax.NameText(p, se.Sel)) {
 		case option.Some{Value: d2}:
 			if store.KindName(int(store.DeclOf(other.s, d2).Kind)) == "type" {
 				match namedKeyIn(other.idx, d2) {

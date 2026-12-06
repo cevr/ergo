@@ -221,7 +221,7 @@ func findTypeClaimOp(d load.Typed, typeName string, opName string) int {
 		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
 			continue
 		}
-		if nameText(p, f.Name) != opName {
+		if syntax.NameText(p, f.Name) != opName {
 			continue
 		}
 		if firstParamMatchesNamed(d.S, f.Sig, typeName) {
@@ -510,7 +510,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
 			continue
 		}
-		if nameText(p, f.Name) != ctorName {
+		if syntax.NameText(p, f.Name) != ctorName {
 			continue
 		}
 		if store.KindOfType(d.S, f.Sig) != store.KSig {
@@ -542,7 +542,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 			if pi < f.Names.Len() {
 				match dense.Unpack(f.Names[pi]) {
 				case option.Some as nm:
-					let t = nameText(p, nm.Value)
+					let t = syntax.NameText(p, nm.Value)
 					if t != "" {
 						pname = t
 					}
@@ -566,7 +566,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], runPkgPath string, runPkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, lawFnIdx int, ld syntax.LawDecl, body dense.ID[syntax.Node], ownerDecl int, ownerName string, providerDecl string, providerInst string, selfRef ParamRef, lawArgTypes []dense.ID[store.TKey], lawArgPkg string, ops []opSpec, ctor option.Option[providerCtor], unrun string) candidate {
 	let f = lawD.K.Fns[lawFnIdx]
 	let p = lawD.K.Parsed[f.File]
-	let lawName = nameText(p, f.Name)
+	let lawName = syntax.NameText(p, f.Name)
 	let (name, label) = formatMemberLabel(runPkgPath, lawPkgPath, ownerName, lawName, providerDecl, providerInst)
 	let bareSelf = !memberLawUsesSelf(lawD.S, f.Sig)
 	let mut lawParamRefs = buildMemberParamRefs(loaded, byPath, *refs, lawPkgPath, lawD, f.Sig, selfRef)
@@ -648,7 +648,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[strin
 				}
 			case option.None:
 			}
-			let tname = nameText(p, td.Name)
+			let tname = syntax.NameText(p, td.Name)
 			let pParams = types.Brackets(p, td.TypeParams)
 			let mut slots = []roleSlot{}
 			let mut seenRole = Map[string, bool]{}
@@ -792,14 +792,14 @@ func referencedSelectorNames(p syntax.Parsed, root dense.ID[syntax.Node]) Map[st
 		let kd = syntax.KindOf(tr, x)
 		if kd == syntax.KSelectorExpr {
 			let se = syntax.SelectorExprOf(tr, x)
-			let nm = nameText(p, se.Sel)
+			let nm = syntax.NameText(p, se.Sel)
 			if nm != "" {
 				out = out.Put(nm, true)
 			}
 		} else if kd == syntax.KCallExpr {
 			let ce = syntax.CallExprOf(tr, x)
 			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent {
-				let nm = nameText(p, ce.Fun)
+				let nm = syntax.NameText(p, ce.Fun)
 				if nm != "" {
 					out = out.Put(nm, true)
 				}

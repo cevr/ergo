@@ -254,7 +254,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		let dep = p.Loaded[at]
 		pkgOrder = pkgOrder.Append(dep.Path)
 		for fi, fnDecl in dep.K.Fns {
-			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
+			let name = syntax.NameText(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)

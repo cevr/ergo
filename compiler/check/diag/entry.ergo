@@ -24,7 +24,7 @@ func Entry(k []syntax.Parsed) []Diag {
 				continue
 			}
 			let fd = syntax.FuncDeclOf(p.Tree, d)
-			if has(fd.Recv) || textAt(p, fd.Name) != "main" {
+			if has(fd.Recv) || syntax.NodeText(p, fd.Name) != "main" {
 				continue
 			}
 			declared = true
@@ -69,7 +69,7 @@ func Entry(k []syntax.Parsed) []Diag {
 				continue
 			}
 			let fun = unparenRef(p.Tree, syntax.CallExprOf(p.Tree, x).Fun)
-			if syntax.KindOf(p.Tree, fun) == syntax.KIdent && textAt(p, fun) == "main" {
+			if syntax.KindOf(p.Tree, fun) == syntax.KIdent && syntax.NodeText(p, fun) == "main" {
 				out = out.Append(entryAt(f, p, x, "main is called only by the host (rows.md, Capability rows 4)"))
 			}
 		}
@@ -93,7 +93,7 @@ func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
 				continue
 			}
 			let fd = syntax.FuncDeclOf(p.Tree, d)
-			if has(fd.Recv) || textAt(p, fd.Name) != "main" {
+			if has(fd.Recv) || syntax.NodeText(p, fd.Name) != "main" {
 				continue
 			}
 			let clause = match syntax.ViewOf(p.Tree, fd.Type) {
