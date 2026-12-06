@@ -6,7 +6,7 @@ func Map(input content.ContentInput) content.MappedErgo {
 	for i, c in input.Companions {
 		let w = strings.Index(c.Bytes.Text(), "WRONG")
 		if w >= 0 {
-			return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{content.MapperDiag{Severity: content.Error, Companion: Some{Value: uint32(i)}, Span: content.SourceSpan{Start: uint32(w), End: uint32(w + 5)}, Code: "T002", Message: "WRONG is refused", Hint: ""}}, Digest: []byte{}}
+			return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{content.MapperDiag{Severity: content.Error, Companion: Some{uint32(i)}, Span: content.SourceSpan{Start: uint32(w), End: uint32(w + 5)}, Code: "T002", Message: "WRONG is refused", Hint: ""}}, Digest: []byte{}}
 		}
 	}
 	content.MappedErgo{Source: "// Size is one.\nfunc Size() int { 1 }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
