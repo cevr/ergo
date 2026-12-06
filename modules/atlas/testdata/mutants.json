@@ -1186,6 +1186,43 @@
       ]
     },
     {
+      "name": "atlas-kernel-stall-no-handoff-at-bound",
+      "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
+      "file": "modules/atlas/kernel/kernel_model.ergo",
+      "decl": "stepKernelModel",
+      "from": "let handedA handle.Disposition = if handle.IsOpen(s.CallADisp) { handle.DispHanded } else { s.CallADisp }",
+      "to": "let handedA handle.Disposition = s.CallADisp",
+      "rule": "An open call still running at the step bound is handed off: the cell returns and no call is left open behind the cut.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelRuntimeLifecycle.KernelNeverStallsPastStepBound"
+      ]
+    },
+    {
+      "name": "atlas-kernel-stall-double-wake",
+      "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
+      "file": "modules/atlas/kernel/engine.ergo",
+      "decl": "handOffCall",
+      "from": "\tlet handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{Cause: hs} }",
+      "to": "\tlet handed = reg",
+      "rule": "A handed-off call wakes its caller once, through its land handle; the call itself, left open, would wake a second time when its owner exits.",
+      "killers": [
+        "modules/atlas/kernel:law:SlowToolReturnsHandleAndWakesOnce",
+        "modules/atlas/kernel:law:RunCellHandedAndFilterLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handoff-engine-holds-past-bound",
+      "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "CallStepsHeld",
+      "from": "\tif callSteps < MaxCallWaitSteps() { callSteps } else { MaxCallWaitSteps() }",
+      "to": "\tcallSteps",
+      "rule": "An engine holds a cell for at most MaxCallWaitSteps() wait steps of a slow call, however long the call runs.",
+      "killers": [
+        "modules/atlas/kernel:law:SlowToolReturnsHandleAndWakesOnce"
+      ]
+    },
+    {
       "name": "atlas-kernel-wake-hourly-15pct-never-flags",
       "origin": "ATLAS-KERNEL-WAKE",
       "file": "modules/atlas/kernel/slots_usage.ergo",
