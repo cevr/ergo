@@ -1258,7 +1258,10 @@ func (s *stdImporter) decoded(path string, pkg *Package) {
 	module := strings.Contains(path, "\x00") // ModuleSegment
 	if module {
 		s.work.ModulePackagesDecoded++
-	} else {
+	} else if !isBootstrapStd(path) {
+		// A prelude bootstrap package is checked above the universe and is
+		// not program work (importPreludeDep): the base carries it, so its
+		// import decodes a segment without counting one.
 		s.work.StdPackagesDecoded++
 	}
 	s.mu.Unlock()
