@@ -1,5 +1,3 @@
-import machines
-import option
 import slices
 
 // The package uiboundary is the design model of typed boundaries in std ui
@@ -189,13 +187,13 @@ func stopped(tasks []int, e int) []int {
 // renders; the body runs to its read, which gives a value, ui.Pending or
 // the failure; the boundary discards the body's nodes and its catch shows
 // an arm.
-func frame(m int, w World) option.Option[World] {
+func frame(m int, w World) Option[World] {
 	if !w.FrameWanted || w.Crashed {
-		return option.None
+		return None
 	}
 	let newKey = key(w.Snap) != w.LoadKey
 	if newKey && w.NextEpoch >= Epochs {
-		return option.None
+		return None
 	}
 	let mut epochNow = w.LoadEpoch
 	let mut statusNow = w.Status
@@ -236,7 +234,7 @@ func frame(m int, w World) option.Option[World] {
 	if failCrash {
 		kind = w.Kind
 	}
-	option.Some[World]{Value: World{..w,
+	Some[World]{Value: World{..w,
 		FrameWanted: false,
 		LoadKey:     key(w.Snap),
 		LoadEpoch:   epochNow,
@@ -256,41 +254,41 @@ func frame(m int, w World) option.Option[World] {
 
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
-func next(m int, w World, a Act) option.Option[World] {
+func next(m int, w World, a Act) Option[World] {
 	match a {
 	case Click:
 		// A signal commits a new state (the loop model's click, actor step
 		// and publish in one step).
 		if w.Crashed || w.Snap >= MaxClicks {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w, Snap: w.Snap + 1, FrameWanted: true}}
+		Some[World]{Value: World{..w, Snap: w.Snap + 1, FrameWanted: true}}
 	case TypeSibling:
 		// The user types in the sibling field: a host event writes its cell.
 		if w.Crashed || w.SibShown < 0 || w.SibWrites >= MaxWrites {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w, SibCell: w.SibCell + 1, SibWrites: w.SibWrites + 1, FrameWanted: true}}
+		Some[World]{Value: World{..w, SibCell: w.SibCell + 1, SibWrites: w.SibWrites + 1, FrameWanted: true}}
 	case TypeInner:
 		// The inner field is on screen only while the body is.
 		if w.Crashed || w.InShown < 0 || w.InWrites >= MaxWrites {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w, InCell: w.InCell + 1, InWrites: w.InWrites + 1, FrameWanted: true}}
+		Some[World]{Value: World{..w, InCell: w.InCell + 1, InWrites: w.InWrites + 1, FrameWanted: true}}
 	case Frame:
 		frame(m, w)
 	case FrameDefect:
 		// A frame whose body has a defect (a panic, not a declared failure):
 		// the crash view of H6a.
 		if !w.FrameWanted || w.Crashed {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w, FrameWanted: false, Crashed: true, DefectSeen: true}}
+		Some[World]{Value: World{..w, FrameWanted: false, Crashed: true, DefectSeen: true}}
 	case Finish as f:
 		// A load task finishes with a value or with its declared failure.
 		let e = epochIx(f.E)
 		if w.Task[e] != Running {
-			return option.None
+			return None
 		}
 		let posted = match f.O {
 		case Value:
@@ -298,13 +296,13 @@ func next(m int, w World, a Act) option.Option[World] {
 		case Failure:
 			PostedFail
 		}
-		option.Some[World]{Value: World{..w, Task: slices.With(w.Task, e, posted)}}
+		Some[World]{Value: World{..w, Task: slices.With(w.Task, e, posted)}}
 	case Apply as p:
 		// The main thread applies a posted result if it is the current
 		// epoch's, else drops it. ByKey: it compares keys.
 		let e = epochIx(p.E)
 		if w.Crashed || (w.Task[e] != PostedOk && w.Task[e] != PostedFail) {
-			return option.None
+			return None
 		}
 		let mut current = e == w.LoadEpoch
 		if m == ByKeyMutant {
@@ -312,19 +310,19 @@ func next(m int, w World, a Act) option.Option[World] {
 		}
 		let tasks = slices.With(w.Task, e, Gone)
 		if !current {
-			return option.Some[World]{Value: World{..w, Task: tasks}}
+			return Some[World]{Value: World{..w, Task: tasks}}
 		}
 		let mut status = Ok
 		if w.Task[e] == PostedFail {
 			status = Fail
 		}
-		option.Some[World]{Value: World{..w, Task: tasks, Status: status, StatusEpoch: e, FrameWanted: true}}
+		Some[World]{Value: World{..w, Task: tasks, Status: status, StatusEpoch: e, FrameWanted: true}}
 	case Retry:
 		// The failed arm's Retry: a new epoch of the same key.
 		if w.Crashed || w.Kind != Fail || w.Status != Fail || w.Retries >= MaxRetries || w.NextEpoch >= Epochs {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w,
+		Some[World]{Value: World{..w,
 			LoadEpoch:   w.NextEpoch,
 			NextEpoch:   w.NextEpoch + 1,
 			Status:      Pend,
@@ -338,22 +336,22 @@ func next(m int, w World, a Act) option.Option[World] {
 	}
 }
 
-func stepWith(m int, s World, a Act) machines.Decision[World, string] {
+func stepWith(m int, s World, a Act) Decision[World, string] {
 	match next(m, s, a) {
-	case option.None:
-		machines.Ignore
-	case option.Some[World] as n:
-		machines.Enter[World]{Next: n.Value}
+	case None:
+		Ignore
+	case Some[World] as n:
+		Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(s World, a Act) machines.Decision[World, string]         { stepWith(NoMutant, s, a) }
-func stepByKey(s World, a Act) machines.Decision[World, string]          { stepWith(ByKeyMutant, s, a) }
-func stepNoRollback(s World, a Act) machines.Decision[World, string]     { stepWith(NoRollbackMutant, s, a) }
-func stepDropCells(s World, a Act) machines.Decision[World, string]      { stepWith(DropCellsMutant, s, a) }
-func stepStopLoad(s World, a Act) machines.Decision[World, string]       { stepWith(StopLoadMutant, s, a) }
-func stepWholeComponent(s World, a Act) machines.Decision[World, string] { stepWith(WholeComponentMutant, s, a) }
-func stepFailCrashes(s World, a Act) machines.Decision[World, string]    { stepWith(FailCrashesMutant, s, a) }
+func stepDesign(s World, a Act) Decision[World, string]         { stepWith(NoMutant, s, a) }
+func stepByKey(s World, a Act) Decision[World, string]          { stepWith(ByKeyMutant, s, a) }
+func stepNoRollback(s World, a Act) Decision[World, string]     { stepWith(NoRollbackMutant, s, a) }
+func stepDropCells(s World, a Act) Decision[World, string]      { stepWith(DropCellsMutant, s, a) }
+func stepStopLoad(s World, a Act) Decision[World, string]       { stepWith(StopLoadMutant, s, a) }
+func stepWholeComponent(s World, a Act) Decision[World, string] { stepWith(WholeComponentMutant, s, a) }
+func stepFailCrashes(s World, a Act) Decision[World, string]    { stepWith(FailCrashesMutant, s, a) }
 
 // The invariants.
 

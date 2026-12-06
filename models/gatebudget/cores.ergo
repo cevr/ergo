@@ -53,9 +53,6 @@
 // waits (the lane class at its share); the budget is full with H and a
 // narrow runner.
 
-import machines
-import option
-
 type Rn = A{} | N{} | H{} | C{} | N2{}
 
 type CoreAct = Join{R Rn} | Quit{R Rn}
@@ -266,13 +263,13 @@ func handOn(m int, c0 Cores) Cores {
 	return c
 }
 
-func coreNext(m int, c0 Cores, a CoreAct) option.Option[Cores] {
+func coreNext(m int, c0 Cores, a CoreAct) Option[Cores] {
 	let mut c = c0
 	match a {
 	case Join as x:
 		let r = rn(x.R)
 		if c.Pc[r] != Idle || c.Done[r] == runsOf(r) {
-			return option.None
+			return None
 		}
 		// A newcomer joins the queue and the hand-on runs: it takes at once
 		// exactly when it is the next waiter and fits.
@@ -283,7 +280,7 @@ func coreNext(m int, c0 Cores, a CoreAct) option.Option[Cores] {
 	case Quit as x:
 		let r = rn(x.R)
 		if c.Pc[r] != Holding {
-			return option.None
+			return None
 		}
 		c.Pc[r] = Idle
 		c.Done[r] = c.Done[r] + 1
@@ -302,23 +299,23 @@ func coreNext(m int, c0 Cores, a CoreAct) option.Option[Cores] {
 	if used(c) == B && c.Pc[2] == Holding {
 		c.Full = true
 	}
-	return option.Some[Cores]{Value: c}
+	return Some[Cores]{Value: c}
 }
 
-func coreWith(m int, c Cores, a CoreAct) machines.Decision[Cores, string] {
+func coreWith(m int, c Cores, a CoreAct) Decision[Cores, string] {
 	match coreNext(m, c, a) {
-	case option.None:
-		machines.Ignore
-	case option.Some[Cores] as n:
-		machines.Enter[Cores]{Next: n.Value}
+	case None:
+		Ignore
+	case Some[Cores] as n:
+		Enter[Cores]{Next: n.Value}
 	}
 }
 
-func coreDesign(c Cores, a CoreAct) machines.Decision[Cores, string] { coreWith(CoreDesign, c, a) }
-func byCount(c Cores, a CoreAct) machines.Decision[Cores, string]    { coreWith(ByCountMutant, c, a) }
-func quitIdle(c Cores, a CoreAct) machines.Decision[Cores, string]   { coreWith(QuitIdleMutant, c, a) }
-func backfill(c Cores, a CoreAct) machines.Decision[Cores, string]   { coreWith(BackfillMutant, c, a) }
-func noBackfill(c Cores, a CoreAct) machines.Decision[Cores, string] { coreWith(NoBackfillMutant, c, a) }
+func coreDesign(c Cores, a CoreAct) Decision[Cores, string] { coreWith(CoreDesign, c, a) }
+func byCount(c Cores, a CoreAct) Decision[Cores, string]    { coreWith(ByCountMutant, c, a) }
+func quitIdle(c Cores, a CoreAct) Decision[Cores, string]   { coreWith(QuitIdleMutant, c, a) }
+func backfill(c Cores, a CoreAct) Decision[Cores, string]   { coreWith(BackfillMutant, c, a) }
+func noBackfill(c Cores, a CoreAct) Decision[Cores, string] { coreWith(NoBackfillMutant, c, a) }
 
 func withinBudget(c Cores) bool { used(c) <= B }
 

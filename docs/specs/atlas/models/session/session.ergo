@@ -1,5 +1,3 @@
-import machines
-
 type Act = Start{} | Started{} | StartFail{} | TurnBegin{} | TurnEnd{} | Release{} | ProcExit{} | Call{Old bool} | Touch{} | Idle{}
 
 type World {
@@ -43,7 +41,7 @@ func end(s World, to int, mutant int) World {
 	return w
 }
 
-func step(s World, act Act, mutant int) machines.Decision[World, string] {
+func step(s World, act Act, mutant int) Decision[World, string] {
 	let mut w = s
 	match act {
 	case Start:
@@ -52,64 +50,64 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 			can = can || w.S == 2
 		}
 		if !can || w.Gen >= MaxGen {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Gen = w.Gen + 1
 		w.Proc = w.Proc + 1
 		w.Live = w.Gen
 		w.Expired = false
 		w.S = 1
-		return machines.Enter{w}
+		return Enter{w}
 	case Started:
 		if w.S != 1 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.S = 2
-		return machines.Enter{w}
+		return Enter{w}
 	case StartFail:
 		if w.S != 1 {
-			return machines.Ignore
+			return Ignore
 		}
-		return machines.Enter{end(w, 5, mutant)}
+		return Enter{end(w, 5, mutant)}
 	case TurnBegin:
 		if w.S != 2 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.S = 3
-		return machines.Enter{w}
+		return Enter{w}
 	case TurnEnd:
 		if w.S != 3 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.S = 2
-		return machines.Enter{w}
+		return Enter{w}
 	case Release:
 		if w.S != 2 {
-			return machines.Ignore
+			return Ignore
 		}
-		return machines.Enter{end(w, 4, mutant)}
+		return Enter{end(w, 4, mutant)}
 	case ProcExit:
 		if w.S != 1 && w.S != 2 && w.S != 3 {
-			return machines.Ignore
+			return Ignore
 		}
-		return machines.Enter{end(w, 5, keepOnly(mutant))}
+		return Enter{end(w, 5, keepOnly(mutant))}
 	case Call as a:
 		if w.Accepted >= 2 {
-			return machines.Ignore
+			return Ignore
 		}
 		let mut token = w.Gen
 		if a.Old {
 			token = w.Gen - 1
 		}
 		if token <= 0 {
-			return machines.Ignore
+			return Ignore
 		}
 		if token != w.Live && !(mutant == KeepTokenMutant && a.Old) {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.Expired {
 			if mutant != CallRevivesMutant {
-				return machines.Ignore
+				return Ignore
 			}
 			w.Expired = false
 			w.Revived = true
@@ -118,20 +116,20 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 			w.Stale = true
 		}
 		w.Accepted = w.Accepted + 1
-		return machines.Enter{w}
+		return Enter{w}
 	case Idle:
 		if w.Live == 0 || w.Expired || w.S == 3 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Expired = true
-		return machines.Enter{w}
+		return Enter{w}
 	case Touch:
 		if w.S != 3 || !w.Expired {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Expired = false
 		w.Touched = true
-		return machines.Enter{w}
+		return Enter{w}
 	}
 }
 
@@ -174,11 +172,11 @@ func calledTwice(w World) bool        { w.Accepted == 2 && !w.Stale }
 func expiredThenTouched(w World) bool { w.Touched && w.Accepted == 2 }
 func releasedClean(w World) bool      { w.S == 4 && w.Proc == 0 && w.Live == 0 }
 
-func design(s World, a Act) machines.Decision[World, string]        { return step(s, a, NoMutant) }
-func keepToken(s World, a Act) machines.Decision[World, string]     { return step(s, a, KeepTokenMutant) }
-func leaveProcess(s World, a Act) machines.Decision[World, string]  { return step(s, a, LeaveProcessMutant) }
-func callRevives(s World, a Act) machines.Decision[World, string]   { return step(s, a, CallRevivesMutant) }
-func secondProcess(s World, a Act) machines.Decision[World, string] { return step(s, a, SecondProcessMutant) }
+func design(s World, a Act) Decision[World, string]        { return step(s, a, NoMutant) }
+func keepToken(s World, a Act) Decision[World, string]     { return step(s, a, KeepTokenMutant) }
+func leaveProcess(s World, a Act) Decision[World, string]  { return step(s, a, LeaveProcessMutant) }
+func callRevives(s World, a Act) Decision[World, string]   { return step(s, a, CallRevivesMutant) }
+func secondProcess(s World, a Act) Decision[World, string] { return step(s, a, SecondProcessMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

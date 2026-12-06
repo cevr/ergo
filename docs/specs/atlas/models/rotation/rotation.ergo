@@ -1,5 +1,3 @@
-import machines
-
 type Acct = A0{} | A1{}
 
 type Act = Open{Pooled bool} | Place{} | TurnBegin{} | TurnEnd{Hit bool} | Rotate{} | Reset{A Acct} | Reading{A Acct} | Stop{}
@@ -60,59 +58,59 @@ func pick(w World, mutant int) int {
 	return -1
 }
 
-func step(s World, act Act, mutant int) machines.Decision[World, string] {
+func step(s World, act Act, mutant int) Decision[World, string] {
 	let mut w = s
 	match act {
 	case Open as a:
 		if w.Opened {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Opened = true
 		w.Pooled = a.Pooled
-		return machines.Enter{w}
+		return Enter{w}
 	case Place:
 		if !w.Opened || w.Sessions > 0 {
-			return machines.Ignore
+			return Ignore
 		}
 		let to = pick(w, mutant)
 		if to < 0 {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.Limited[to] {
 			w.OnLimited = true
 		}
 		w.On = to
 		w.Sessions = 1
-		return machines.Enter{w}
+		return Enter{w}
 	case TurnBegin:
 		if w.Sessions == 0 || w.InTurn || w.Turns >= MaxTurns || w.Limited[w.On] {
-			return machines.Ignore
+			return Ignore
 		}
 		w.InTurn = true
 		w.Turns = w.Turns + 1
-		return machines.Enter{w}
+		return Enter{w}
 	case TurnEnd as a:
 		if !w.InTurn {
-			return machines.Ignore
+			return Ignore
 		}
 		w.InTurn = false
 		if a.Hit {
 			w.Limited[w.On] = true
 		}
-		return machines.Enter{w}
+		return Enter{w}
 	case Rotate:
 		if w.Sessions == 0 || w.Switches >= MaxSwitches {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.InTurn && mutant != RotateMidTurnMutant {
-			return machines.Ignore
+			return Ignore
 		}
 		if !w.Pooled && mutant != RotateFixedMutant {
-			return machines.Ignore
+			return Ignore
 		}
 		let to = 1 - w.On
 		if w.Limited[to] || !w.Limited[w.On] {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.InTurn {
 			w.MidTurn = true
@@ -125,28 +123,28 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 		}
 		w.On = to
 		w.Switches = w.Switches + 1
-		return machines.Enter{w}
+		return Enter{w}
 	case Reset as a:
 		let i = ai(a.A)
 		if !w.Limited[i] {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Limited[i] = false
-		return machines.Enter{w}
+		return Enter{w}
 	case Reading as a:
 		let i = ai(a.A)
 		if w.Limited[i] || !w.Opened {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Limited[i] = true
-		return machines.Enter{w}
+		return Enter{w}
 	case Stop:
 		if w.Sessions == 0 || w.InTurn {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Sessions = 0
 		w.On = -1
-		return machines.Enter{w}
+		return Enter{w}
 	}
 }
 
@@ -181,11 +179,11 @@ func heldAllLimited(w World) bool { w.Pooled && w.Limited[0] && w.Limited[1] && 
 func fixedHeld(w World) bool      { w.Opened && !w.Pooled && w.Limited[0] && w.Sessions == 1 && !w.InTurn }
 func fixedResumed(w World) bool   { w.Opened && !w.Pooled && w.Turns == 2 && !w.Limited[0] }
 
-func design(s World, a Act) machines.Decision[World, string]         { return step(s, a, NoMutant) }
-func rotateMidTurn(s World, a Act) machines.Decision[World, string]  { return step(s, a, RotateMidTurnMutant) }
-func rotateFixed(s World, a Act) machines.Decision[World, string]    { return step(s, a, RotateFixedMutant) }
-func placeBlind(s World, a Act) machines.Decision[World, string]     { return step(s, a, PlaceBlindMutant) }
-func keepOldSession(s World, a Act) machines.Decision[World, string] { return step(s, a, KeepOldSessionMutant) }
+func design(s World, a Act) Decision[World, string]         { return step(s, a, NoMutant) }
+func rotateMidTurn(s World, a Act) Decision[World, string]  { return step(s, a, RotateMidTurnMutant) }
+func rotateFixed(s World, a Act) Decision[World, string]    { return step(s, a, RotateFixedMutant) }
+func placeBlind(s World, a Act) Decision[World, string]     { return step(s, a, PlaceBlindMutant) }
+func keepOldSession(s World, a Act) Decision[World, string] { return step(s, a, KeepOldSessionMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

@@ -1,5 +1,3 @@
-import machines
-import option
 import slices
 
 // Routing (wf10 FLEET-ROUTE): any node serves any cell. An ingress on
@@ -185,113 +183,113 @@ func forward(w RouteWorld, i int, o int) RouteWorld {
 
 // routeNext is w after a under the fault f, or None when a is not
 // enabled.
-func routeNext(f int, w RouteWorld, a RouteAct) option.Option[RouteWorld] {
+func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 	match a {
 	case Send as x:
 		let i = peer(x.N)
 		if w.At >= 0 || w.Tries > 0 || !w.Up[i] {
-			return option.None
+			return None
 		}
-		option.Some[RouteWorld]{Value: RouteWorld{..w, Tries: 1, Idem: false, At: i, Wait: -1, Hops: 0, Out: 0}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Tries: 1, Idem: false, At: i, Wait: -1, Hops: 0, Out: 0}}
 	case SendIdem as x:
 		// The first try of an idempotent request, or the client's own
 		// second try of it after "unknown", with the same id.
 		let i = peer(x.N)
 		if w.At >= 0 || !w.Up[i] {
-			return option.None
+			return None
 		}
 		if w.Tries > 0 && !(w.Tries < MaxTries && w.Idem && w.Out == UnknownOut) {
-			return option.None
+			return None
 		}
-		option.Some[RouteWorld]{Value: RouteWorld{..w, Tries: w.Tries + 1, Idem: true, At: i, Wait: -1, Hops: 0, Out: 0}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Tries: w.Tries + 1, Idem: true, At: i, Wait: -1, Hops: 0, Out: 0}}
 	case Route as x:
 		// The ingress routes the request it holds.
 		let i = peer(x.N)
 		if w.At != i || w.Wait >= 0 || !w.Up[i] {
-			return option.None
+			return None
 		}
 		if w.Owner == i {
-			return option.Some[RouteWorld]{Value: answered(applyAt(f, w, i), AppliedOut)}
+			return Some[RouteWorld]{Value: answered(applyAt(f, w, i), AppliedOut)}
 		}
 		let c = w.Cache[i]
 		if c >= 0 && (w.Lease[c] || f == StaleFault) {
-			return option.Some[RouteWorld]{Value: forward(w, i, c)}
+			return Some[RouteWorld]{Value: forward(w, i, c)}
 		}
 		if w.Owner >= 0 && w.Lease[w.Owner] {
-			return option.Some[RouteWorld]{Value: forward(w, i, w.Owner)}
+			return Some[RouteWorld]{Value: forward(w, i, w.Owner)}
 		}
 		let cleared = RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}
 		if w.Lease[i] {
 			// It claims c (Design's read, claim and restore) and serves it.
-			return option.Some[RouteWorld]{Value: answered(applyAt(f, RouteWorld{..cleared, Owner: i}, i), AppliedOut)}
+			return Some[RouteWorld]{Value: answered(applyAt(f, RouteWorld{..cleared, Owner: i}, i), AppliedOut)}
 		}
-		option.Some[RouteWorld]{Value: answered(cleared, RefusedOut)}
+		Some[RouteWorld]{Value: answered(cleared, RefusedOut)}
 	case Deliver as x:
 		let k = slot(x.T)
 		let m = w.Msgs[k]
 		if m.St != OnWire {
-			return option.None
+			return None
 		}
 		if !w.Up[m.To] {
-			return option.Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{To: -1, St: 0})}}
+			return Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{To: -1, St: 0})}}
 		}
 		if w.Owner == m.To {
 			let ap = applyAt(f, w, m.To)
-			return option.Some[RouteWorld]{Value: RouteWorld{..ap, Msgs: setMsg(ap.Msgs, k, Msg{..m, St: AtOwner})}}
+			return Some[RouteWorld]{Value: RouteWorld{..ap, Msgs: setMsg(ap.Msgs, k, Msg{..m, St: AtOwner})}}
 		}
-		option.Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{..m, St: NotOwnerOnWire})}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{..m, St: NotOwnerOnWire})}}
 	case Reply as x:
 		let k = slot(x.T)
 		let m = w.Msgs[k]
 		if m.St != AtOwner || !w.Up[m.To] {
-			return option.None
+			return None
 		}
-		option.Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{..m, St: DoneOnWire})}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{..m, St: DoneOnWire})}}
 	case Answer as x:
 		// The answer reaches the ingress, which takes it only for the try
 		// it waits on; any other is dropped.
 		let k = slot(x.T)
 		let m = w.Msgs[k]
 		if m.St != DoneOnWire && m.St != NotOwnerOnWire {
-			return option.None
+			return None
 		}
 		let w2 = RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{To: -1, St: 0})}
 		if k != w.Tries-1 || w.At < 0 || w.Wait != m.To {
-			return option.Some[RouteWorld]{Value: w2}
+			return Some[RouteWorld]{Value: w2}
 		}
 		if m.St == DoneOnWire {
-			return option.Some[RouteWorld]{Value: answered(w2, AppliedOut)}
+			return Some[RouteWorld]{Value: answered(w2, AppliedOut)}
 		}
 		// NotOwner: the request was not applied; the ingress routes it
 		// again, by a fresh read of the record.
-		option.Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1, Cache: slices.With(w2.Cache, w.At, -1)}}
+		Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1, Cache: slices.With(w2.Cache, w.At, -1)}}
 	case Recheck as x:
 		// At the owner's lease deadline the ingress rechecks: the forward
 		// it waits on is answered "unknown", and a cached route whose
 		// owner's lease ran out is dropped.
 		let i = peer(x.N)
 		if f == StaleFault || !w.Up[i] {
-			return option.None
+			return None
 		}
 		if w.At == i && w.Wait >= 0 && !w.Lease[w.Wait] {
 			let w2 = RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}
 			if f == ReplayFault {
-				return option.Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1}}
+				return Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1}}
 			}
-			return option.Some[RouteWorld]{Value: answered(w2, UnknownOut)}
+			return Some[RouteWorld]{Value: answered(w2, UnknownOut)}
 		}
 		let c = w.Cache[i]
 		if c >= 0 && !w.Lease[c] && !(w.At == i && w.Wait == c) {
-			return option.Some[RouteWorld]{Value: RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}}
+			return Some[RouteWorld]{Value: RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}}
 		}
-		option.None
+		None
 	case Down as x:
 		// The node dies: its cache, its memory and a reply it has not
 		// sent are lost, and so is a forward on its way to it. A client
 		// whose ingress it was sees the connection break: unknown.
 		let i = peer(x.N)
 		if !w.Up[i] {
-			return option.None
+			return None
 		}
 		let mut msgs = []Msg{}
 		for m in w.Msgs {
@@ -299,39 +297,39 @@ func routeNext(f int, w RouteWorld, a RouteAct) option.Option[RouteWorld] {
 		}
 		let w2 = RouteWorld{..w, Up: slices.With(w.Up, i, false), Cache: slices.With(w.Cache, i, -1), Mem: slices.With(w.Mem, i, false), Msgs: msgs}
 		if w.At == i {
-			return option.Some[RouteWorld]{Value: answered(w2, UnknownOut)}
+			return Some[RouteWorld]{Value: answered(w2, UnknownOut)}
 		}
-		option.Some[RouteWorld]{Value: w2}
+		Some[RouteWorld]{Value: w2}
 	case Pause as x:
 		// A live node's lease runs out with no renewal (a pause).
 		let i = peer(x.N)
 		if !w.Up[i] || !w.Lease[i] {
-			return option.None
+			return None
 		}
-		option.Some[RouteWorld]{Value: RouteWorld{..w, Lease: slices.With(w.Lease, i, false)}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Lease: slices.With(w.Lease, i, false)}}
 	case Lapse as x:
 		// A dead node's lease runs out: no one renews it.
 		let i = peer(x.N)
 		if w.Up[i] || !w.Lease[i] {
-			return option.None
+			return None
 		}
-		option.Some[RouteWorld]{Value: RouteWorld{..w, Lease: slices.With(w.Lease, i, false)}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Lease: slices.With(w.Lease, i, false)}}
 	}
 }
 
-func routeStep(f int, w RouteWorld, a RouteAct) machines.Decision[RouteWorld, string] {
+func routeStep(f int, w RouteWorld, a RouteAct) Decision[RouteWorld, string] {
 	match routeNext(f, w, a) {
-	case option.None:
-		machines.Ignore
-	case option.Some[RouteWorld] as n:
-		machines.Enter[RouteWorld]{Next: n.Value}
+	case None:
+		Ignore
+	case Some[RouteWorld] as n:
+		Enter[RouteWorld]{Next: n.Value}
 	}
 }
 
-func stepRoute(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string]          { routeStep(RouteSound, s, a) }
-func stepReplay(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string]         { routeStep(ReplayFault, s, a) }
-func stepStale(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string]          { routeStep(StaleFault, s, a) }
-func stepDedupeInMemory(s RouteWorld, a RouteAct) machines.Decision[RouteWorld, string] { routeStep(MemFault, s, a) }
+func stepRoute(s RouteWorld, a RouteAct) Decision[RouteWorld, string]          { routeStep(RouteSound, s, a) }
+func stepReplay(s RouteWorld, a RouteAct) Decision[RouteWorld, string]         { routeStep(ReplayFault, s, a) }
+func stepStale(s RouteWorld, a RouteAct) Decision[RouteWorld, string]          { routeStep(StaleFault, s, a) }
+func stepDedupeInMemory(s RouteWorld, a RouteAct) Decision[RouteWorld, string] { routeStep(MemFault, s, a) }
 
 func appliedAtMostOnce(w RouteWorld) bool { w.Count <= 1 }
 func appliedTwice(w RouteWorld) bool      { w.Count > 1 }

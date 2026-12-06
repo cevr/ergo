@@ -1,5 +1,3 @@
-import machines
-
 // The package waiters is the design model of a lock that two waiters, A
 // and B, share, checked by `ergo test models/waiters`: no waiter starves
 // (X-LIVE, the first liveness law; the bounded "no waiter starves" of
@@ -84,41 +82,41 @@ func grant(l Lock, w Who) Lock {
 }
 
 // step is the lock; greedy grants to A whenever A waits.
-func step(l Lock, e Ev, greedy bool) machines.Decision[Lock, string] {
+func step(l Lock, e Ev, greedy bool) Decision[Lock, string] {
 	match e {
 	case Ask as a:
 		if waits(l, a.By) || holds(l, a.By) {
-			return machines.Ignore
+			return Ignore
 		}
-		return machines.Enter{wait(l, a.By, true)}
+		return Enter{wait(l, a.By, true)}
 	case Grant:
 		match l.Holder {
 		case Held:
-			return machines.Ignore
+			return Ignore
 		case Free:
 		}
 		if greedy && l.WaitA {
-			return machines.Enter{grant(l, A)}
+			return Enter{grant(l, A)}
 		}
 		if waits(l, l.Turn) {
-			return machines.Enter{grant(l, l.Turn)}
+			return Enter{grant(l, l.Turn)}
 		}
 		if waits(l, other(l.Turn)) {
-			return machines.Enter{grant(l, other(l.Turn))}
+			return Enter{grant(l, other(l.Turn))}
 		}
-		return machines.Ignore
+		return Ignore
 	case Release:
 		match l.Holder {
 		case Free:
-			return machines.Ignore
+			return Ignore
 		case Held:
 		}
-		return machines.Enter{Lock{Holder: Free, WaitA: l.WaitA, WaitB: l.WaitB, Turn: l.Turn}}
+		return Enter{Lock{Holder: Free, WaitA: l.WaitA, WaitB: l.WaitB, Turn: l.Turn}}
 	}
 }
 
-func design(l Lock, e Ev) machines.Decision[Lock, string] { step(l, e, false) }
-func greedy(l Lock, e Ev) machines.Decision[Lock, string] { step(l, e, true) }
+func design(l Lock, e Ev) Decision[Lock, string] { step(l, e, false) }
+func greedy(l Lock, e Ev) Decision[Lock, string] { step(l, e, true) }
 
 func aWaits(l Lock) bool { l.WaitA }
 func aHolds(l Lock) bool { holds(l, A) }

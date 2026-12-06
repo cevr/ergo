@@ -66,8 +66,6 @@
 // Scope: one path, two ids, one child, one death per caller. "proved" means
 // proved in this scope.
 
-import machines
-
 type Who = A{} | B{}
 
 type Signal = Act{W Who} | Die{W Who} | Replace{} | Purge{}
@@ -153,7 +151,7 @@ func recover(w World) World {
 	return r
 }
 
-func step(s State, event Signal, mutant int, witness int) machines.Decision[State, string] {
+func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
 	match s {
 	case Live as l:
 		let mut w = l.W
@@ -164,7 +162,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 				if w.Apc == 0 {
 					if mutant != 1 {
 						if w.Lock != 0 {
-							return machines.Ignore
+							return Ignore
 						}
 						w.Lock = 1
 					}
@@ -226,13 +224,13 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 					}
 					w.Apc = 9
 				} else {
-					return machines.Ignore
+					return Ignore
 				}
 			case B:
 				if w.Bpc == 0 {
 					if mutant != 1 {
 						if w.Lock != 0 {
-							return machines.Ignore
+							return Ignore
 						}
 						w.Lock = 2
 					}
@@ -261,7 +259,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 					if w.Dir[w.BSrc-1] != 1 {
 						// the source folder is gone: give the reservation back
 						if mutant != 1 && w.Lock != 0 {
-							return machines.Ignore
+							return Ignore
 						}
 						if w.YRow == 1 {
 							w.YRow = 0
@@ -275,7 +273,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 					}
 				} else if w.Bpc == 3 {
 					if mutant != 1 && w.Lock != 0 {
-						return machines.Ignore
+						return Ignore
 					}
 					if mutant == 5 && w.Row[w.BSrc-1] != 1 {
 						// the parent row is gone: undo the copy
@@ -288,14 +286,14 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 					}
 					w.Bpc = 9
 				} else {
-					return machines.Ignore
+					return Ignore
 				}
 			}
 		case Die as d:
 			match d.W {
 			case A:
 				if w.ADied || w.Apc < 1 || w.Apc > 4 {
-					return machines.Ignore
+					return Ignore
 				}
 				w.ADied = true
 				if w.Lock == 1 {
@@ -304,7 +302,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 				w.Apc = 0
 			case B:
 				if w.BDied || w.Bpc < 1 || w.Bpc > 3 {
-					return machines.Ignore
+					return Ignore
 				}
 				w.BDied = true
 				if w.Lock == 2 {
@@ -314,7 +312,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 			}
 		case Replace:
 			if w.Lock != 0 || w.Gen != 1 || w.Row[0] != 1 || w.YRow != 0 {
-				return machines.Ignore
+				return Ignore
 			}
 			w.Row[0] = 3
 			w.Dir[0] = 2
@@ -323,7 +321,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 			w.Gen = 2
 		case Purge:
 			if w.Lock != 0 {
-				return machines.Ignore
+				return Ignore
 			}
 			let mut changed = false
 			if mutant != 4 {
@@ -345,45 +343,45 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 				changed = true
 			}
 			if !changed {
-				return machines.Ignore
+				return Ignore
 			}
 		}
 		let why = safe(w)
 		if why != "" {
-			return machines.Enter{Broken{Why: why}}
+			return Enter{Broken{Why: why}}
 		}
 		if witness == 1 && w.ARes == 1 && w.BRes == 2 {
-			return machines.Enter{RemoveWon}
+			return Enter{RemoveWon}
 		}
 		if witness == 2 && w.BRes == 1 && w.ARes == 4 {
-			return machines.Enter{CreateWon}
+			return Enter{CreateWon}
 		}
 		if witness == 3 && w.ADied && w.ARes == 2 && w.Gen == 1 {
-			return machines.Enter{RetryAnswered}
+			return Enter{RetryAnswered}
 		}
 		if witness == 4 && w.ARes == 2 && w.Gen == 2 && w.Row[0] == 4 && w.Row[1] == 1 && w.Dir[1] == 1 {
-			return machines.Enter{Spared}
+			return Enter{Spared}
 		}
 		if witness == 5 && w.Swept && w.ARes == 1 {
-			return machines.Enter{Collected}
+			return Enter{Collected}
 		}
-		return machines.Enter{Live{W: w}}
+		return Enter{Live{W: w}}
 	case _:
-		return machines.Ignore
+		return Ignore
 	}
 }
 
-func design(s State, sig Signal) machines.Decision[State, string]        { return step(s, sig, 0, 0) }
-func noLock(s State, sig Signal) machines.Decision[State, string]        { return step(s, sig, 1, 0) }
-func noExpect(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 2, 0) }
-func subtreeRemove(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 3, 0) }
-func noIntent(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 4, 0) }
-func copyFirst(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 5, 0) }
-func removeWon(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 0, 1) }
-func createWon(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 0, 2) }
-func retryAnswered(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 0, 3) }
-func spared(s State, sig Signal) machines.Decision[State, string]        { return step(s, sig, 0, 4) }
-func collected(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 0, 5) }
+func design(s State, sig Signal) Decision[State, string]        { return step(s, sig, 0, 0) }
+func noLock(s State, sig Signal) Decision[State, string]        { return step(s, sig, 1, 0) }
+func noExpect(s State, sig Signal) Decision[State, string]      { return step(s, sig, 2, 0) }
+func subtreeRemove(s State, sig Signal) Decision[State, string] { return step(s, sig, 3, 0) }
+func noIntent(s State, sig Signal) Decision[State, string]      { return step(s, sig, 4, 0) }
+func copyFirst(s State, sig Signal) Decision[State, string]     { return step(s, sig, 5, 0) }
+func removeWon(s State, sig Signal) Decision[State, string]     { return step(s, sig, 0, 1) }
+func createWon(s State, sig Signal) Decision[State, string]     { return step(s, sig, 0, 2) }
+func retryAnswered(s State, sig Signal) Decision[State, string] { return step(s, sig, 0, 3) }
+func spared(s State, sig Signal) Decision[State, string]        { return step(s, sig, 0, 4) }
+func collected(s State, sig Signal) Decision[State, string]     { return step(s, sig, 0, 5) }
 
 type Design machine[State, Signal] { initial: initial(), step: design, law Safe never reaches Broken }
 type NoLock machine[State, Signal] { initial: initial(), step: noLock, law Breaks reaches Broken }

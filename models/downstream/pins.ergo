@@ -1,5 +1,3 @@
-import machines
-
 // The pin protocol between the ergo repository and one downstream
 // repository (cevr/work, cevr/tn1-lint or cevr/orrery). Scope: two
 // breaking language changes (versions 0, 1, 2); every change is breaking,
@@ -41,51 +39,51 @@ func safe(w World) string {
 // mutant 1: Land does not run the downstream check.
 // mutant 2: Merge does not wait for ergo's push.
 // mutant 3: the pin floats: ergo pins downstream main, not a commit.
-func step(s State, sig Signal, mutant int, witness bool) machines.Decision[State, string] {
+func step(s State, sig Signal, mutant int, witness bool) Decision[State, string] {
 	match s {
 	case Live as live:
 		let mut w = live.W
 		match sig {
 		case Break:
 			// A lane's unit changes the language on the batch head.
-			if w.Batch != w.Main || w.Batch >= 2 { return machines.Ignore }
+			if w.Batch != w.Main || w.Batch >= 2 { return Ignore }
 			w.Batch = w.Batch + 1
 		case Port:
 			// The same unit ports the downstream source on branch ergo-next.
-			if w.Batch == w.Main || w.Next == w.Batch { return machines.Ignore }
+			if w.Batch == w.Main || w.Next == w.Batch { return Ignore }
 			w.Next = w.Batch
 		case Bump:
 			// The same unit points the batch's pin at that commit.
-			if mutant == 3 || w.Next != w.Batch || w.BatchPin == w.Next { return machines.Ignore }
+			if mutant == 3 || w.Next != w.Batch || w.BatchPin == w.Next { return Ignore }
 			w.BatchPin = w.Next
 		case Land:
 			// The batch gate runs the downstream check, then main moves.
-			if w.Batch == w.Main { return machines.Ignore }
+			if w.Batch == w.Main { return Ignore }
 			let pinned = if mutant == 3 { w.DSource } else { w.BatchPin }
-			if mutant != 1 && pinned != w.Batch { return machines.Ignore }
+			if mutant != 1 && pinned != w.Batch { return Ignore }
 			w.Main = w.Batch
 			w.MainPin = pinned
 		case Merge:
 			// Downstream main takes ergo-next and pins the new ergo.
-			if w.Next == 0 || w.Next == w.DSource { return machines.Ignore }
-			if mutant != 2 && w.Main != w.Next { return machines.Ignore }
+			if w.Next == 0 || w.Next == w.DSource { return Ignore }
+			if mutant != 2 && w.Main != w.Next { return Ignore }
 			w.DSource = w.Next
 			w.DPin = w.Next
 		}
 		if mutant == 3 { w.MainPin = w.DSource }
 		let why = safe(w)
-		if why != "" { return machines.Enter{Broken{Why: why}} }
-		if witness && w.Main == 2 && w.DSource == 2 { return machines.Enter{Caught} }
-		return machines.Enter{Live{W: w}}
+		if why != "" { return Enter{Broken{Why: why}} }
+		if witness && w.Main == 2 && w.DSource == 2 { return Enter{Caught} }
+		return Enter{Live{W: w}}
 	case _:
-		return machines.Ignore
+		return Ignore
 	}
 }
-func design(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 0, false) }
-func progress(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, 0, true) }
-func noCheck(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 1, false) }
-func earlyMerge(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 2, false) }
-func floating(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, 3, true) }
+func design(s State, sig Signal) Decision[State, string]     { return step(s, sig, 0, false) }
+func progress(s State, sig Signal) Decision[State, string]   { return step(s, sig, 0, true) }
+func noCheck(s State, sig Signal) Decision[State, string]    { return step(s, sig, 1, false) }
+func earlyMerge(s State, sig Signal) Decision[State, string] { return step(s, sig, 2, false) }
+func floating(s State, sig Signal) Decision[State, string]   { return step(s, sig, 3, true) }
 type Design machine[State, Signal] { initial: initial(), step: design, law Safe never reaches Broken }
 type Progress machine[State, Signal] { initial: initial(), step: progress, law BothArrive reaches Caught }
 type LandUnchecked machine[State, Signal] { initial: initial(), step: noCheck, law Breaks reaches Broken }

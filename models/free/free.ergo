@@ -66,9 +66,6 @@
 // mark is a no-op; a stale word keeps garbage through a mark; Start
 // empties a list that held an object.
 
-import machines
-import option
-
 type Obj = A{} | B{} | C{}
 
 func ix(o Obj) int {
@@ -258,7 +255,7 @@ func broken(w World) string {
 
 // next is w after the action a under the mutant m (NoMutant is the
 // design), or None when a is not enabled.
-func next(m int, w World, a Act) option.Option[World] {
+func next(m int, w World, a Act) Option[World] {
 	let mut v = w
 	// The witnesses' events say what this step did, so they do not
 	// multiply the states.
@@ -270,7 +267,7 @@ func next(m int, w World, a Act) option.Option[World] {
 	case Alloc as x:
 		let o = ix(x.O)
 		if v.Kind[o] != FreeKind {
-			return option.None
+			return None
 		}
 		v.Kind[o] = Allocated
 		v.Root[o] = true
@@ -281,7 +278,7 @@ func next(m int, w World, a Act) option.Option[World] {
 		let f = ix(x.From)
 		let t = ix(x.To)
 		if f == t || v.Kind[f] != Allocated || !v.Root[f] || v.Rewriting[f] || v.Kind[t] != Allocated || !v.Root[t] || v.Ptr[f] == t {
-			return option.None
+			return None
 		}
 		if v.Phase == Mark {
 			v = shade(shade(v, v.Ptr[f]), t)
@@ -290,7 +287,7 @@ func next(m int, w World, a Act) option.Option[World] {
 	case Unlink as x:
 		let f = ix(x.From)
 		if v.Kind[f] != Allocated || !v.Root[f] || v.Ptr[f] < 0 {
-			return option.None
+			return None
 		}
 		if v.Phase == Mark {
 			v = shade(v, v.Ptr[f])
@@ -299,14 +296,14 @@ func next(m int, w World, a Act) option.Option[World] {
 	case Drop as x:
 		let o = ix(x.O)
 		if v.Kind[o] != Allocated || !v.Root[o] || v.Rewriting[o] {
-			return option.None
+			return None
 		}
 		v.Root[o] = false
 		v.Stale[o] = true
 	case Overwrite as x:
 		let o = ix(x.O)
 		if !v.Stale[o] {
-			return option.None
+			return None
 		}
 		v.Stale[o] = false
 	case Free as x:
@@ -315,13 +312,13 @@ func next(m int, w World, a Act) option.Option[World] {
 		let o = ix(x.O)
 		if m == FreeTwiceMutant && v.Kind[o] == Listed {
 			v.Doubled = true
-			return option.Some[World]{Value: v}
+			return Some[World]{Value: v}
 		}
 		if v.Kind[o] != Allocated || !v.Root[o] || v.Rewriting[o] {
-			return option.None
+			return None
 		}
 		if m != FreeWithAliasMutant && aliased(v, o) {
-			return option.None
+			return None
 		}
 		v.Root[o] = false
 		v.Stale[o] = true
@@ -333,7 +330,7 @@ func next(m int, w World, a Act) option.Option[World] {
 	case ReuseBegin as x:
 		let o = ix(x.O)
 		if v.Kind[o] != Listed {
-			return option.None
+			return None
 		}
 		v.Kind[o] = Allocated
 		v.Root[o] = true
@@ -347,7 +344,7 @@ func next(m int, w World, a Act) option.Option[World] {
 	case ReuseEnd as x:
 		let o = ix(x.O)
 		if !v.Rewriting[o] {
-			return option.None
+			return None
 		}
 		v.Rewriting[o] = false
 		v.Reused = true
@@ -356,7 +353,7 @@ func next(m int, w World, a Act) option.Option[World] {
 		// allocation in progress, so no reuse is half done (mallocgc is
 		// not preemptible).
 		if v.Phase != Off || rewriting(v) {
-			return option.None
+			return None
 		}
 		v.Phase = Mark
 		v.StackScanned = false
@@ -369,7 +366,7 @@ func next(m int, w World, a Act) option.Option[World] {
 		}
 	case ScanStack:
 		if v.Phase != Mark || v.StackScanned {
-			return option.None
+			return None
 		}
 		for i in 0..Objects {
 			if v.Root[i] || v.Stale[i] {
@@ -380,7 +377,7 @@ func next(m int, w World, a Act) option.Option[World] {
 	case Scan as x:
 		let o = ix(x.O)
 		if v.Phase != Mark || v.Kind[o] == FreeKind || v.Color[o] != Grey {
-			return option.None
+			return None
 		}
 		if v.Rewriting[o] {
 			v.ScanRewrite = true
@@ -390,13 +387,13 @@ func next(m int, w World, a Act) option.Option[World] {
 	case Terminate:
 		// Mark termination stops the world too.
 		if v.Phase != Mark || !v.StackScanned || anyGrey(v) || rewriting(v) {
-			return option.None
+			return None
 		}
 		v.Phase = Sweeping
 	case Sweep as x:
 		let o = ix(x.O)
 		if v.Phase != Sweeping || v.Kind[o] == FreeKind || v.Color[o] != White {
-			return option.None
+			return None
 		}
 		if v.Kind[o] == Listed {
 			v.Doubled = true
@@ -411,7 +408,7 @@ func next(m int, w World, a Act) option.Option[World] {
 		v.Stale[o] = false
 	case SweepDone:
 		if v.Phase != Sweeping || anyWhite(v) {
-			return option.None
+			return None
 		}
 		v.Phase = Off
 		for i in 0..Objects {
@@ -424,46 +421,46 @@ func next(m int, w World, a Act) option.Option[World] {
 			v.Color[i] = White
 		}
 	}
-	option.Some[World]{Value: v}
+	Some[World]{Value: v}
 }
 
 // stepWith steps under the mutant m. With only set, a step enters Broken
 // only when it breaks that invariant, and a step that breaks another one
 // is not taken, so a mutant's law shows the invariant it is meant to
 // break, not the first one its run meets.
-func stepWith(m int, only string, s St, a Act) machines.Decision[St, string] {
+func stepWith(m int, only string, s St, a Act) Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(m, l.W, a) {
-		case option.None:
-			machines.Ignore
-		case option.Some[World] as n:
+		case None:
+			Ignore
+		case Some[World] as n:
 			let why = broken(n.Value)
 			if why == "" {
-				machines.Enter[St]{Next: Live{W: n.Value}}
+				Enter[St]{Next: Live{W: n.Value}}
 			} else if only == "" || why == only {
-				machines.Enter[St]{Next: Broken{Why: why}}
+				Enter[St]{Next: Broken{Why: why}}
 			} else {
-				machines.Ignore
+				Ignore
 			}
 		}
 	case _:
-		machines.Ignore
+		Ignore
 	}
 }
 
-func stepDesign(s St, a Act) machines.Decision[St, string] { stepWith(NoMutant, "", s, a) }
-func stepFreeDuringMark(s St, a Act) machines.Decision[St, string] {
+func stepDesign(s St, a Act) Decision[St, string] { stepWith(NoMutant, "", s, a) }
+func stepFreeDuringMark(s St, a Act) Decision[St, string] {
 	stepWith(FreeDuringMarkMutant, "NoScanDuringRewrite", s, a)
 }
-func stepListsKept(s St, a Act) machines.Decision[St, string] {
+func stepListsKept(s St, a Act) Decision[St, string] {
 	stepWith(ListsKeptMutant, "NoScanDuringRewrite", s, a)
 }
-func stepFreeTwice(s St, a Act) machines.Decision[St, string] { stepWith(FreeTwiceMutant, "ReturnedOnce", s, a) }
-func stepFreeWithAlias(s St, a Act) machines.Decision[St, string] {
+func stepFreeTwice(s St, a Act) Decision[St, string] { stepWith(FreeTwiceMutant, "ReturnedOnce", s, a) }
+func stepFreeWithAlias(s St, a Act) Decision[St, string] {
 	stepWith(FreeWithAliasMutant, "ListedUnreachable", s, a)
 }
-func stepReuseWhite(s St, a Act) machines.Decision[St, string] { stepWith(ReuseWhiteMutant, "LiveNotSwept", s, a) }
+func stepReuseWhite(s St, a Act) Decision[St, string] { stepWith(ReuseWhiteMutant, "LiveNotSwept", s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -528,28 +525,28 @@ func witnessed(k int, v World) bool {
 	v.Emptied
 }
 
-func stepWitness(k int, s St, a Act) machines.Decision[St, string] {
+func stepWitness(k int, s St, a Act) Decision[St, string] {
 	match s {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
-		case option.None:
-			machines.Ignore
-		case option.Some[World] as n:
+		case None:
+			Ignore
+		case Some[World] as n:
 			if witnessed(k, n.Value) {
-				machines.Enter[St]{Next: Seen{What: "witness"}}
+				Enter[St]{Next: Seen{What: "witness"}}
 			} else {
-				machines.Enter[St]{Next: Live{W: n.Value}}
+				Enter[St]{Next: Live{W: n.Value}}
 			}
 		}
 	case _:
-		machines.Ignore
+		Ignore
 	}
 }
 
-func stepReused(s St, a Act) machines.Decision[St, string]    { stepWitness(ReusedWitness, s, a) }
-func stepNoOpFree(s St, a Act) machines.Decision[St, string]  { stepWitness(NoOpFreeWitness, s, a) }
-func stepStaleKept(s St, a Act) machines.Decision[St, string] { stepWitness(StaleKeptWitness, s, a) }
-func stepEmptied(s St, a Act) machines.Decision[St, string]   { stepWitness(EmptiedWitness, s, a) }
+func stepReused(s St, a Act) Decision[St, string]    { stepWitness(ReusedWitness, s, a) }
+func stepNoOpFree(s St, a Act) Decision[St, string]  { stepWitness(NoOpFreeWitness, s, a) }
+func stepStaleKept(s St, a Act) Decision[St, string] { stepWitness(StaleKeptWitness, s, a) }
+func stepEmptied(s St, a Act) Decision[St, string]   { stepWitness(EmptiedWitness, s, a) }
 
 type Reuses machine[St, Act] {
 	initial: first(),

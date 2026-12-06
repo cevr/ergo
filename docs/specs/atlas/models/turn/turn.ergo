@@ -1,5 +1,3 @@
-import machines
-
 type End = Completed{} | Failed{} | Limited{}
 
 type Act = RunSend{Lost bool} | Confirm{} | Crash{} | Recover{} | HarnessEnd{E End} | AskOpen{} | AskAnswer{} | Stop{} | RunCancel{}
@@ -44,12 +42,12 @@ func finish(s World, outcome int, mutant int) World {
 	return w
 }
 
-func step(s World, act Act, mutant int) machines.Decision[World, string] {
+func step(s World, act Act, mutant int) Decision[World, string] {
 	let mut w = s
 	match act {
 	case RunSend as a:
 		if w.Down || !w.Intent || w.Phase != 0 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Sends = w.Sends + 1
 		w.Running = true
@@ -59,99 +57,99 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 			w.Running = false
 			w.Crashes = w.Crashes + 1
 			if w.Crashes > MaxCrashes {
-				return machines.Ignore
+				return Ignore
 			}
-			return machines.Enter{w}
+			return Enter{w}
 		}
 		w.Intent = false
 		w.Phase = 2
-		return machines.Enter{w}
+		return Enter{w}
 	case Confirm:
 		if w.Down || w.Phase != 2 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Phase = 3
-		return machines.Enter{w}
+		return Enter{w}
 	case Crash:
 		if w.Down || w.Crashes >= MaxCrashes || w.Phase == 4 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Crashes = w.Crashes + 1
 		w.Down = true
 		w.Running = false
-		return machines.Enter{w}
+		return Enter{w}
 	case Recover:
 		if !w.Down {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Down = false
 		if w.Phase == 0 {
-			return machines.Enter{w}
+			return Enter{w}
 		}
 		if w.Phase == 1 {
 			if mutant == ReplayMutant {
 				w.Phase = 0
-				return machines.Enter{w}
+				return Enter{w}
 			}
 			if mutant == ForgetUnsureMutant {
 				w.Phase = 0
 				w.Intent = false
-				return machines.Enter{w}
+				return Enter{w}
 			}
-			return machines.Enter{finish(w, 5, mutant)}
+			return Enter{finish(w, 5, mutant)}
 		}
-		return machines.Enter{finish(w, 4, mutant)}
+		return Enter{finish(w, 4, mutant)}
 	case HarnessEnd as a:
 		if w.Down || !w.Running || (w.Phase != 2 && w.Phase != 3) {
-			return machines.Ignore
+			return Ignore
 		}
 		match a.E {
 		case Completed:
 			if w.Cancels > 0 {
-				return machines.Enter{finish(w, 6, mutant)}
+				return Enter{finish(w, 6, mutant)}
 			}
-			return machines.Enter{finish(w, 1, mutant)}
+			return Enter{finish(w, 1, mutant)}
 		case Failed:
-			return machines.Enter{finish(w, 2, mutant)}
+			return Enter{finish(w, 2, mutant)}
 		case Limited:
-			return machines.Enter{finish(w, 3, mutant)}
+			return Enter{finish(w, 3, mutant)}
 		}
 	case AskOpen:
 		if w.Down || w.Phase != 3 || w.Open {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Open = true
-		return machines.Enter{w}
+		return Enter{w}
 	case AskAnswer:
 		if w.Down || !w.Open || w.Phase != 3 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Open = false
-		return machines.Enter{w}
+		return Enter{w}
 	case Stop:
 		if w.Down || w.StopWanted || w.Cancels > 0 || (w.Phase != 2 && w.Phase != 3) {
-			return machines.Ignore
+			return Ignore
 		}
 		w.StopWanted = true
-		return machines.Enter{w}
+		return Enter{w}
 	case RunCancel:
 		if w.Down || !w.StopWanted {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.Phase == 2 {
 			if mutant != EarlyCancelMutant {
-				return machines.Ignore
+				return Ignore
 			}
 			w.StopWanted = false
 			w.Stranded = true
-			return machines.Enter{w}
+			return Enter{w}
 		}
 		if w.Phase != 3 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.StopWanted = false
 		w.Cancels = w.Cancels + 1
-		return machines.Enter{w}
+		return Enter{w}
 	}
 }
 
@@ -182,11 +180,11 @@ func interrupted(w World) bool     { w.Outcome == 6 }
 func sentAfterCrash(w World) bool  { w.Outcome == 1 && w.Crashes == 1 && w.Sends == 1 }
 func lostWithSession(w World) bool { w.Outcome == 4 }
 
-func design(s World, a Act) machines.Decision[World, string]       { return step(s, a, NoMutant) }
-func replay(s World, a Act) machines.Decision[World, string]       { return step(s, a, ReplayMutant) }
-func leaveRequest(s World, a Act) machines.Decision[World, string] { return step(s, a, LeaveRequestMutant) }
-func earlyCancel(s World, a Act) machines.Decision[World, string]  { return step(s, a, EarlyCancelMutant) }
-func forgetUnsure(s World, a Act) machines.Decision[World, string] { return step(s, a, ForgetUnsureMutant) }
+func design(s World, a Act) Decision[World, string]       { return step(s, a, NoMutant) }
+func replay(s World, a Act) Decision[World, string]       { return step(s, a, ReplayMutant) }
+func leaveRequest(s World, a Act) Decision[World, string] { return step(s, a, LeaveRequestMutant) }
+func earlyCancel(s World, a Act) Decision[World, string]  { return step(s, a, EarlyCancelMutant) }
+func forgetUnsure(s World, a Act) Decision[World, string] { return step(s, a, ForgetUnsureMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

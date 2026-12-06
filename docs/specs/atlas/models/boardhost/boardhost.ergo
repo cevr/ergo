@@ -1,5 +1,3 @@
-import machines
-
 type Host = A{} | B{}
 
 type Act = Boot{H Host} | Link{} | Cut{} | Meet{} | Post{H Host} | Flush{H Host, Lost bool} | Takeover{H Host}
@@ -93,38 +91,38 @@ func demote(s World, loser int, winner int, mutant int) World {
 	return w
 }
 
-func step(s World, act Act, mutant int) machines.Decision[World, string] {
+func step(s World, act Act, mutant int) Decision[World, string] {
 	let mut w = s
 	match act {
 	case Boot as a:
 		let h = hi(a.H)
 		let o = 1 - h
 		if w.Role[h] != 0 {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.Linked && w.Role[o] == 1 {
 			w.Role[h] = 2
 			w.Epoch[h] = w.Epoch[o]
 			w.EverMet = true
 			w.Met = true
-			return machines.Enter{w}
+			return Enter{w}
 		}
 		w.Role[h] = 1
 		w.Epoch[h] = 1
 		if w.Linked {
 			w.Met = true
 		}
-		return machines.Enter{w}
+		return Enter{w}
 	case Link:
 		if w.Linked {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Linked = true
 		w.Met = w.Role[0] == 0 || w.Role[1] == 0
-		return machines.Enter{w}
+		return Enter{w}
 	case Cut:
 		if !w.Linked || w.Cuts >= MaxCuts {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Linked = false
 		w.Met = false
@@ -136,44 +134,44 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 				}
 			}
 		}
-		return machines.Enter{w}
+		return Enter{w}
 	case Meet:
 		if !w.Linked || w.Met || w.Role[0] == 0 || w.Role[1] == 0 {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Met = true
 		w.EverMet = true
 		if w.Role[0] == 1 && w.Role[1] == 1 {
 			w.Merged = true
 			if w.Epoch[0] == w.Epoch[1] && mutant == NoTieBreakMutant {
-				return machines.Enter{w}
+				return Enter{w}
 			}
 			if w.Epoch[1] > w.Epoch[0] {
-				return machines.Enter{demote(w, 0, 1, mutant)}
+				return Enter{demote(w, 0, 1, mutant)}
 			}
-			return machines.Enter{demote(w, 1, 0, mutant)}
+			return Enter{demote(w, 1, 0, mutant)}
 		}
 		if w.Role[0] == 1 {
 			w.Epoch[1] = w.Epoch[0]
 		} else {
 			w.Epoch[0] = w.Epoch[1]
 		}
-		return machines.Enter{w}
+		return Enter{w}
 	case Post as a:
 		let h = hi(a.H)
 		if w.Role[h] == 0 || w.Posted[h] {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Posted[h] = true
 		if w.Role[h] == 1 {
-			return machines.Enter{setLog(w, h, h, 1)}
+			return Enter{setLog(w, h, h, 1)}
 		}
-		return machines.Enter{setOut(w, h, h, 1)}
+		return Enter{setOut(w, h, h, 1)}
 	case Flush as a:
 		let h = hi(a.H)
 		let o = 1 - h
 		if w.Role[h] != 2 || w.Role[o] != 1 || !w.Linked || !w.Met {
-			return machines.Ignore
+			return Ignore
 		}
 		let mut any = false
 		for m, _ in w.Posted {
@@ -181,7 +179,7 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 				any = true
 				if inLog(w, o, m) == 0 || mutant == NoDedupeMutant {
 					if inLog(w, o, m) >= 2 {
-						return machines.Ignore
+						return Ignore
 					}
 					w = setLog(w, o, m, inLog(w, o, m)+1)
 				}
@@ -191,17 +189,17 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 			}
 		}
 		if !any {
-			return machines.Ignore
+			return Ignore
 		}
-		return machines.Enter{w}
+		return Enter{w}
 	case Takeover as a:
 		let h = hi(a.H)
 		let o = 1 - h
 		if w.Role[h] != 2 || w.Forced >= 1 {
-			return machines.Ignore
+			return Ignore
 		}
 		if w.Linked && mutant != BlindTakeoverMutant {
-			return machines.Ignore
+			return Ignore
 		}
 		w.Forced = w.Forced + 1
 		w.Role[h] = 1
@@ -214,7 +212,7 @@ func step(s World, act Act, mutant int) machines.Decision[World, string] {
 				w = setOut(w, h, m, 0)
 			}
 		}
-		return machines.Enter{w}
+		return Enter{w}
 	}
 }
 
@@ -303,12 +301,12 @@ func rejoinedAfterTakeover(w World) bool { bothInOneLog(w) && w.Forced == 1 && w
 func bothAfterACut(w World) bool         { bothInOneLog(w) && w.Forced == 0 && w.Cuts == 1 }
 func heldWhileCut(w World) bool          { !w.Linked && w.Role[1] == 2 && w.OutB[1] == 1 }
 
-func design(s World, a Act) machines.Decision[World, string]        { return step(s, a, NoMutant) }
-func autoPromote(s World, a Act) machines.Decision[World, string]   { return step(s, a, AutoPromoteMutant) }
-func dropOnDemote(s World, a Act) machines.Decision[World, string]  { return step(s, a, DropOnDemoteMutant) }
-func noDedupe(s World, a Act) machines.Decision[World, string]      { return step(s, a, NoDedupeMutant) }
-func noTieBreak(s World, a Act) machines.Decision[World, string]    { return step(s, a, NoTieBreakMutant) }
-func blindTakeover(s World, a Act) machines.Decision[World, string] { return step(s, a, BlindTakeoverMutant) }
+func design(s World, a Act) Decision[World, string]        { return step(s, a, NoMutant) }
+func autoPromote(s World, a Act) Decision[World, string]   { return step(s, a, AutoPromoteMutant) }
+func dropOnDemote(s World, a Act) Decision[World, string]  { return step(s, a, DropOnDemoteMutant) }
+func noDedupe(s World, a Act) Decision[World, string]      { return step(s, a, NoDedupeMutant) }
+func noTieBreak(s World, a Act) Decision[World, string]    { return step(s, a, NoTieBreakMutant) }
+func blindTakeover(s World, a Act) Decision[World, string] { return step(s, a, BlindTakeoverMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),

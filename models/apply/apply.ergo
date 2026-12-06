@@ -64,8 +64,6 @@
 // is the later one), and a writer that keeps a file open across the apply
 // and writes later through the old descriptor.
 
-import machines
-
 type File = F0{} | F1{}
 
 type Signal = Act{} | Crash{} | Recover{} | Write{F File}
@@ -192,7 +190,7 @@ func put(w World, i int, mutant int) World {
 	return exchange(w, i)
 }
 
-func step(s State, event Signal, mutant int, witness int) machines.Decision[State, string] {
+func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
 	match s {
 	case Live as l:
 		let mut w = l.W
@@ -200,20 +198,20 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 		case Write as wr:
 			let i = file(wr.F)
 			if w.Wrote[i] == 1 {
-				return machines.Ignore
+				return Ignore
 			}
 			w.Wrote[i] = 1
 			w.Path[i] = 2
 		case Crash:
 			if w.Pc > 10 {
-				return machines.Ignore
+				return Ignore
 			}
 			w.Pc = 30
 			w.Pend = -1
 			w.Crashed = true
 		case Recover:
 			if w.Pc != 30 {
-				return machines.Ignore
+				return Ignore
 			}
 			w.Pc = 10
 		case Act:
@@ -271,40 +269,40 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 			} else if w.Pc == 10 {
 				w = restore(w, mutant)
 			} else {
-				return machines.Ignore
+				return Ignore
 			}
 		}
 		let why = settled(w)
 		if why != "" {
-			return machines.Enter{Broken{Why: why}}
+			return Enter{Broken{Why: why}}
 		}
 		if witness == 1 && w.Pc == 20 && !w.Crashed && w.Wrote[0] == 0 && w.Wrote[1] == 0 {
-			return machines.Enter{Applied}
+			return Enter{Applied}
 		}
 		if witness == 2 && w.Pc == 21 && w.Rolled && !w.Crashed {
-			return machines.Enter{RolledBack}
+			return Enter{RolledBack}
 		}
 		if witness == 3 && w.Pc == 21 && w.Crashed && w.Swapped {
-			return machines.Enter{RecoveredBack}
+			return Enter{RecoveredBack}
 		}
 		if witness == 4 && w.Pc == 20 && w.Crashed {
-			return machines.Enter{RecoveredForward}
+			return Enter{RecoveredForward}
 		}
-		return machines.Enter{Live{W: w}}
+		return Enter{Live{W: w}}
 	case _:
-		return machines.Ignore
+		return Ignore
 	}
 }
 
-func design(s State, sig Signal) machines.Decision[State, string]          { return step(s, sig, 0, 0) }
-func checkThenRename(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 1, 0) }
-func noJournal(s State, sig Signal) machines.Decision[State, string]       { return step(s, sig, 2, 0) }
-func blindRestore(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 3, 0) }
-func commitEarly(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 4, 0) }
-func applied(s State, sig Signal) machines.Decision[State, string]         { return step(s, sig, 0, 1) }
-func rolledBack(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 0, 2) }
-func recoveredBack(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, 0, 3) }
-func recoveredFwd(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 0, 4) }
+func design(s State, sig Signal) Decision[State, string]          { return step(s, sig, 0, 0) }
+func checkThenRename(s State, sig Signal) Decision[State, string] { return step(s, sig, 1, 0) }
+func noJournal(s State, sig Signal) Decision[State, string]       { return step(s, sig, 2, 0) }
+func blindRestore(s State, sig Signal) Decision[State, string]    { return step(s, sig, 3, 0) }
+func commitEarly(s State, sig Signal) Decision[State, string]     { return step(s, sig, 4, 0) }
+func applied(s State, sig Signal) Decision[State, string]         { return step(s, sig, 0, 1) }
+func rolledBack(s State, sig Signal) Decision[State, string]      { return step(s, sig, 0, 2) }
+func recoveredBack(s State, sig Signal) Decision[State, string]   { return step(s, sig, 0, 3) }
+func recoveredFwd(s State, sig Signal) Decision[State, string]    { return step(s, sig, 0, 4) }
 
 type Design machine[State, Signal] { initial: initial(), step: design, law Safe never reaches Broken }
 type CheckThenRename machine[State, Signal] { initial: initial(), step: checkThenRename, law Breaks reaches Broken }

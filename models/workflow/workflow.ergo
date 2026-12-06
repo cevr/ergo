@@ -1,5 +1,3 @@
-import machines
-import option
 import slices
 
 // The package workflow is the design model of one durable workflow run
@@ -477,37 +475,37 @@ func hasWon(es []Ev, signal bool) bool {
 
 // next is w after the action a under the mutant m (NoMutant is the
 // design), or None when a is not enabled.
-func next(m int, w World, a Act) option.Option[World] {
+func next(m int, w World, a Act) Option[World] {
 	match a {
 	case Deliver:
 		if w.Sends >= MaxSends {
-			return option.None
+			return None
 		}
 		let counted = World{..w, Sends: w.Sends + 1}
 		if w.Seen || fold(m, w.Ev).Ended {
 			// Deduped, or refused: the run ended.
-			return option.Some[World]{Value: counted}
+			return Some[World]{Value: counted}
 		}
-		option.Some[World]{Value: rearmed(moved(World{..counted, Seen: true, Inbox: true, Wake: Ready}))}
+		Some[World]{Value: rearmed(moved(World{..counted, Seen: true, Inbox: true, Wake: Ready}))}
 	case Tick:
 		if w.Wake != TimerSet {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w, Wake: TimerDue}}
+		Some[World]{Value: World{..w, Wake: TimerDue}}
 	case Expire:
 		if !w.Leased {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: World{..w, Leased: false}}
+		Some[World]{Value: World{..w, Leased: false}}
 	case Claim as c:
 		let k = get(w, c.B)
 		if k.Has || w.Leased || (w.Wake != Ready && w.Wake != TimerDue) {
-			return option.None
+			return None
 		}
 		let o = other(w, c.B)
 		let w2 = put(World{..w, Leased: true}, !c.B, Worker{..o, Current: false})
 		let z = idle()
-		option.Some[World]{Value: put(w2, c.B, Worker{
+		Some[World]{Value: put(w2, c.B, Worker{
 			..z,
 			Has:     true,
 			Current: true,
@@ -520,28 +518,28 @@ func next(m int, w World, a Act) option.Option[World] {
 	case Invoke as v:
 		let k = get(w, v.B)
 		if !k.Has || k.Committed || k.Out != 0 {
-			return option.None
+			return None
 		}
 		let s = want(m, fold(m, k.View))
 		let i = slot(s)
 		if i < 0 {
-			return option.None
+			return None
 		}
 		let undo = i >= 2
 		if undo && !v.Ok {
 			// An undo succeeds here; a failed undo is the unwind's
 			// Pending (unit W4a).
-			return option.None
+			return None
 		}
 		let key = keyOf(m, i)
 		let first = w.Res[key] == 0
 		if !first && !v.Ok {
-			return option.None
+			return None
 		}
 		let out = if first { outcome(v.Ok) } else { w.Res[key] }
 		let res = if first { slices.With(w.Res, key, out) } else { w.Res }
 		let eff = if first && out == 1 { bump(w.Eff, i) } else { w.Eff }
-		option.Some[World]{Value: put(World{..w, Res: res, Eff: eff, Inv: bump(w.Inv, i)}, v.B, Worker{..k, Out: out})}
+		Some[World]{Value: put(World{..w, Res: res, Eff: eff, Inv: bump(w.Inv, i)}, v.B, Worker{..k, Out: out})}
 	case Commit as c:
 		return commit(m, w, c.B)
 	case Settle as s:
@@ -551,93 +549,93 @@ func next(m int, w World, a Act) option.Option[World] {
 		// claim back and keeps nothing; the wake stays.
 		let k = get(w, r.B)
 		if !k.Has || k.Parking || (k.Fresh && k.Current) {
-			return option.None
+			return None
 		}
 		let w2 = if k.Current { World{..w, Leased: false} } else { w }
-		option.Some[World]{Value: put(w2, r.B, idle())}
+		Some[World]{Value: put(w2, r.B, idle())}
 	case Crash as c:
 		let k = get(w, c.B)
 		if !k.Has {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: put(w, c.B, idle())}
+		Some[World]{Value: put(w, c.B, idle())}
 	case Take as t:
 		// DeleteBeforeWinner: the wait deletes the signal from the inbox
 		// before it records the winner.
 		let k = get(w, t.B)
 		if m != DeleteBeforeWinnerMutant || !k.Has || !k.SawSig || k.Took || k.Committed {
-			return option.None
+			return None
 		}
 		match want(m, fold(m, k.View)) {
 		case AwaitStep:
-			option.Some[World]{Value: put(World{..w, Inbox: false}, t.B, Worker{..k, Took: true})}
+			Some[World]{Value: put(World{..w, Inbox: false}, t.B, Worker{..k, Took: true})}
 		case _:
-			option.None
+			None
 		}
 	case Arm as r:
 		// ArmAfterPark: the timer of a committed park is armed by a
 		// second write.
 		let k = get(w, r.B)
 		if !k.Parking {
-			return option.None
+			return None
 		}
-		option.Some[World]{Value: put(rearmed(World{..w, Wake: TimerSet}), r.B, Worker{..k, Parking: false})}
+		Some[World]{Value: put(rearmed(World{..w, Wake: TimerSet}), r.B, Worker{..k, Parking: false})}
 	}
 }
 
 // decide is the events a worker's commit appends, and whether the commit
 // takes the signal, or None when it has nothing to commit.
-func decide(m int, k Worker) option.Option[[]Ev] {
+func decide(m int, k Worker) Option[[]Ev] {
 	let p = fold(m, k.View)
 	match want(m, p) {
 	case CallStep as c:
 		if k.Out == 0 {
-			return option.None
+			return None
 		}
-		option.Some[[]Ev]{Value: []Ev{Did{Call: c.Call, Ok: k.Out == 1}}}
+		Some[[]Ev]{Value: []Ev{Did{Call: c.Call, Ok: k.Out == 1}}}
 	case UndoStep as u:
 		if k.Out == 0 {
-			return option.None
+			return None
 		}
-		option.Some[[]Ev]{Value: []Ev{Undid{Call: u.Call}}}
+		Some[[]Ev]{Value: []Ev{Undid{Call: u.Call}}}
 	case AwaitStep:
 		if k.SawSig {
 			if m == DeleteBeforeWinnerMutant && !k.Took {
-				return option.None
+				return None
 			}
-			return option.Some[[]Ev]{Value: []Ev{Won{Signal: true}}}
+			return Some[[]Ev]{Value: []Ev{Won{Signal: true}}}
 		}
 		if k.Timer && p.Parked {
-			return option.Some[[]Ev]{Value: []Ev{Won{Signal: false}}}
+			return Some[[]Ev]{Value: []Ev{Won{Signal: false}}}
 		}
 		if !p.Parked {
-			return option.Some[[]Ev]{Value: []Ev{Parked}}
+			return Some[[]Ev]{Value: []Ev{Parked}}
 		}
-		option.None
+		None
 	case _:
-		option.None
+		None
 	}
 }
 
 // commit is the one write of a worker's events, the signal it takes, and
 // the next wake, under the cursor and the fence.
-func commit(m int, w World, b bool) option.Option[World] {
+func commit(m int, w World, b bool) Option[World] {
 	let k = get(w, b)
 	if !k.Has || k.Committed || k.Parking {
-		return option.None
+		return None
 	}
 	// Fenced: another claim was made since this one.
 	if m != BlindCommitMutant && !k.Current {
-		return option.None
+		return None
 	}
 	// Conflict: another write since the load.
 	if m != BlindCommitMutant && m != NoTailFenceMutant && !k.Fresh {
-		return option.None
+		return None
 	}
 	match decide(m, k) {
-	case option.None:
-		option.None
-	case option.Some[[]Ev] as d:
+	case None:
+		None
+	case Some[[]Ev] as d:
 		// The body finishes with these events: the end is in the same
 		// write.
 		let p = foldFrom(m, fold(m, k.View), d.Value)
@@ -659,26 +657,26 @@ func commit(m int, w World, b bool) option.Option[World] {
 		let done = Worker{..k, Fresh: true, View: ev2, Out: 0, Committed: true}
 		if ended {
 			// The claimed wake stays; the settle retires it.
-			return option.Some[World]{Value: put(w2, b, done)}
+			return Some[World]{Value: put(w2, b, done)}
 		}
 		if parks && m == ArmAfterParkMutant {
-			return option.Some[World]{Value: put(rearmed(World{..w2, Wake: NoWake}), b, Worker{..done, Mine: false, Parking: true})}
+			return Some[World]{Value: put(rearmed(World{..w2, Wake: NoWake}), b, Worker{..done, Mine: false, Parking: true})}
 		}
 		let wake = if parks { TimerSet } else { Ready }
-		option.Some[World]{Value: put(rearmed(World{..w2, Wake: wake}), b, Worker{..done, Mine: false})}
+		Some[World]{Value: put(rearmed(World{..w2, Wake: wake}), b, Worker{..done, Mine: false})}
 	}
 }
 
 // settle retires the worker's claimed wake when it is still the store's
 // wake, and gives back the lease.
-func settle(m int, w World, b bool) option.Option[World] {
+func settle(m int, w World, b bool) Option[World] {
 	let k = get(w, b)
 	if !k.Has || k.Parking {
-		return option.None
+		return None
 	}
 	let early = m == EarlyReleaseMutant && !k.Committed && !k.Acked
 	if !early && !finished(m, k) {
-		return option.None
+		return None
 	}
 	let retire = w.Wake != NoWake && (k.Mine || m == AckByKeyMutant)
 	let base = World{
@@ -690,9 +688,9 @@ func settle(m int, w World, b bool) option.Option[World] {
 	if early {
 		// EarlyRelease: the worker acks first and goes on to its commit.
 		let k2 = get(w2, b)
-		return option.Some[World]{Value: put(w2, b, Worker{..k2, Acked: true})}
+		return Some[World]{Value: put(w2, b, Worker{..k2, Acked: true})}
 	}
-	option.Some[World]{Value: put(w2, b, idle())}
+	Some[World]{Value: put(w2, b, idle())}
 }
 
 // The invariants, on the store's durable state.
@@ -821,24 +819,24 @@ func deduped(w World) bool { w.Sends == MaxSends && hasWon(w.Ev, true) }
 
 func lateSignalKept(w World) bool { w.Inbox && hasWon(w.Ev, false) }
 
-func stepWith(m int, w World, a Act) machines.Decision[World, string] {
+func stepWith(m int, w World, a Act) Decision[World, string] {
 	match next(m, w, a) {
-	case option.None:
-		machines.Ignore
-	case option.Some[World] as n:
-		machines.Enter[World]{Next: n.Value}
+	case None:
+		Ignore
+	case Some[World] as n:
+		Enter[World]{Next: n.Value}
 	}
 }
 
-func stepDesign(w World, a Act) machines.Decision[World, string]             { stepWith(NoMutant, w, a) }
-func stepDeleteBeforeWinner(w World, a Act) machines.Decision[World, string] { stepWith(DeleteBeforeWinnerMutant, w, a) }
-func stepArmAfterPark(w World, a Act) machines.Decision[World, string]       { stepWith(ArmAfterParkMutant, w, a) }
-func stepAckByKey(w World, a Act) machines.Decision[World, string]           { stepWith(AckByKeyMutant, w, a) }
-func stepEarlyRelease(w World, a Act) machines.Decision[World, string]       { stepWith(EarlyReleaseMutant, w, a) }
-func stepKeyWithoutCount(w World, a Act) machines.Decision[World, string]    { stepWith(KeyWithoutCountMutant, w, a) }
-func stepNoTailFence(w World, a Act) machines.Decision[World, string]        { stepWith(NoTailFenceMutant, w, a) }
-func stepBlindCommit(w World, a Act) machines.Decision[World, string]        { stepWith(BlindCommitMutant, w, a) }
-func stepUndoInOrder(w World, a Act) machines.Decision[World, string]        { stepWith(UndoInOrderMutant, w, a) }
+func stepDesign(w World, a Act) Decision[World, string]             { stepWith(NoMutant, w, a) }
+func stepDeleteBeforeWinner(w World, a Act) Decision[World, string] { stepWith(DeleteBeforeWinnerMutant, w, a) }
+func stepArmAfterPark(w World, a Act) Decision[World, string]       { stepWith(ArmAfterParkMutant, w, a) }
+func stepAckByKey(w World, a Act) Decision[World, string]           { stepWith(AckByKeyMutant, w, a) }
+func stepEarlyRelease(w World, a Act) Decision[World, string]       { stepWith(EarlyReleaseMutant, w, a) }
+func stepKeyWithoutCount(w World, a Act) Decision[World, string]    { stepWith(KeyWithoutCountMutant, w, a) }
+func stepNoTailFence(w World, a Act) Decision[World, string]        { stepWith(NoTailFenceMutant, w, a) }
+func stepBlindCommit(w World, a Act) Decision[World, string]        { stepWith(BlindCommitMutant, w, a) }
+func stepUndoInOrder(w World, a Act) Decision[World, string]        { stepWith(UndoInOrderMutant, w, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[World, Act] {

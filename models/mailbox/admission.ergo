@@ -30,9 +30,6 @@
 // (the r4 runtime's): a new sender takes the slot the runner freed while
 // an older one waits (Breaks).
 
-import machines
-import option
-
 let AdmCap = 1
 let AdmSenders = 3
 
@@ -98,31 +95,31 @@ func admitted(w Adm, i int) Adm {
 	Adm{..w, Pc: setI(w.Pc, i, ALink), Unfair: unfair, Over: w.Over || w.Count > AdmCap}
 }
 
-func admSend(barging bool, w Adm, i int) option.Option[Adm] {
+func admSend(barging bool, w Adm, i int) Option[Adm] {
 	let pc = w.Pc[i]
 	if pc == ALook {
 		let w1 = Adm{..w, LookAt: setI(w.LookAt, i, w.Clock), Clock: w.Clock + 1}
-		if barging || w.Queue.Len() == 0 {
-			return option.Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ACas)}}
+		if barging || len(w.Queue) == 0 {
+			return Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ACas)}}
 		}
-		return option.Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ALock)}}
+		return Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ALock)}}
 	}
 	if pc == ACas {
 		if w.Count < AdmCap {
-			return option.Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
+			return Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
 		}
-		return option.Some[Adm]{Value: Adm{..w, Pc: setI(w.Pc, i, ALock)}}
+		return Some[Adm]{Value: Adm{..w, Pc: setI(w.Pc, i, ALock)}}
 	}
 	if pc == ALock {
-		if w.Queue.Len() == 0 && w.Count < AdmCap {
-			return option.Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
+		if len(w.Queue) == 0 && w.Count < AdmCap {
+			return Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
 		}
-		return option.Some[Adm]{Value: Adm{..w, Queue: w.Queue.Append(i), EnqAt: setI(w.EnqAt, i, w.Clock), Clock: w.Clock + 1, Pc: setI(w.Pc, i, AWait)}}
+		return Some[Adm]{Value: Adm{..w, Queue: w.Queue.Append(i), EnqAt: setI(w.EnqAt, i, w.Clock), Clock: w.Clock + 1, Pc: setI(w.Pc, i, AWait)}}
 	}
 	if pc == ALink {
-		return option.Some[Adm]{Value: Adm{..w, Queued: w.Queued + 1, Pc: setI(w.Pc, i, ADone)}}
+		return Some[Adm]{Value: Adm{..w, Queued: w.Queued + 1, Pc: setI(w.Pc, i, ADone)}}
 	}
-	option.None
+	None
 }
 
 // grant hands the slot to the queue's head.
@@ -131,36 +128,36 @@ func grant(w Adm) Adm {
 	admitted(Adm{..w, Queue: rest(w.Queue)}, h)
 }
 
-func admRun(w Adm) option.Option[Adm] {
+func admRun(w Adm) Option[Adm] {
 	if w.Rpc == RTake {
 		if w.Queued == 0 {
-			return option.None
+			return None
 		}
-		return option.Some[Adm]{Value: Adm{..w, Queued: w.Queued - 1, Taken: w.Taken + 1, Rpc: RLookWaiters}}
+		return Some[Adm]{Value: Adm{..w, Queued: w.Queued - 1, Taken: w.Taken + 1, Rpc: RLookWaiters}}
 	}
 	if w.Rpc == RLookWaiters {
-		if w.Queue.Len() == 0 {
-			return option.Some[Adm]{Value: Adm{..w, Rpc: RDec}}
+		if len(w.Queue) == 0 {
+			return Some[Adm]{Value: Adm{..w, Rpc: RDec}}
 		}
-		return option.Some[Adm]{Value: Adm{..w, Rpc: RHand}}
+		return Some[Adm]{Value: Adm{..w, Rpc: RHand}}
 	}
 	if w.Rpc == RDec {
 		// A sender may join the queue between the look and this store.
-		return option.Some[Adm]{Value: Adm{..w, Count: w.Count - 1, Rpc: RRecheck}}
+		return Some[Adm]{Value: Adm{..w, Count: w.Count - 1, Rpc: RRecheck}}
 	}
 	if w.Rpc == RRecheck {
-		if w.Queue.Len() > 0 && w.Count < AdmCap {
-			return option.Some[Adm]{Value: Adm{..grant(Adm{..w, Count: w.Count + 1}), Rpc: RTake}}
+		if len(w.Queue) > 0 && w.Count < AdmCap {
+			return Some[Adm]{Value: Adm{..grant(Adm{..w, Count: w.Count + 1}), Rpc: RTake}}
 		}
-		return option.Some[Adm]{Value: Adm{..w, Rpc: RTake}}
+		return Some[Adm]{Value: Adm{..w, Rpc: RTake}}
 	}
 	// RHand: under the lock the queue is not empty (only the runner takes
 	// from it here; in actor.c a stopped sender also leaves it, and a hand
 	// that finds it empty lowers the count instead).
-	option.Some[Adm]{Value: Adm{..grant(w), Rpc: RTake}}
+	Some[Adm]{Value: Adm{..grant(w), Rpc: RTake}}
 }
 
-func admNext(barging bool, w Adm, e ASig) option.Option[Adm] {
+func admNext(barging bool, w Adm, e ASig) Option[Adm] {
 	match e {
 	case ASend as x:
 		admSend(barging, w, asx(x.S))
@@ -169,17 +166,17 @@ func admNext(barging bool, w Adm, e ASig) option.Option[Adm] {
 	}
 }
 
-func admStep(barging bool, w Adm, e ASig) machines.Decision[Adm, string] {
+func admStep(barging bool, w Adm, e ASig) Decision[Adm, string] {
 	match admNext(barging, w, e) {
-	case option.Some as s:
-		machines.Enter{s.Value}
-	case option.None:
-		machines.Ignore
+	case Some as s:
+		Enter{s.Value}
+	case None:
+		Ignore
 	}
 }
 
-func admission(w Adm, e ASig) machines.Decision[Adm, string] { admStep(false, w, e) }
-func barging(w Adm, e ASig) machines.Decision[Adm, string]   { admStep(true, w, e) }
+func admission(w Adm, e ASig) Decision[Adm, string] { admStep(false, w, e) }
+func barging(w Adm, e ASig) Decision[Adm, string]   { admStep(true, w, e) }
 
 func fair(w Adm) bool           { !w.Unfair }
 func unfair(w Adm) bool         { w.Unfair }

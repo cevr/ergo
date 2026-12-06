@@ -51,8 +51,6 @@
 // Scope: 2 contents, 2 builders, 4 inode numbers, any number of edits,
 // trims and builds. "Proved" means proved in this scope.
 
-import machines
-
 type Who = B0{} | B1{}
 
 type Key = K0{} | K1{}
@@ -140,7 +138,7 @@ func collected(w World, copies bool) World {
 
 // mutant: 0 the design, 1 PathStamp, 2 LatestOnly, 3 CompileRereads.
 // witness: 0 none, 1 Hit, 2 HitAfterAba, 3 HitAfterTrim.
-func step(s State, event Signal, mutant int, witness int) machines.Decision[State, string] {
+func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
 	let copies = mutant == 1
 	match s {
 	case Live as live:
@@ -154,7 +152,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 		case Trim as t:
 			let k = key(t.Key)
 			if w.Store[k] == -1 {
-				return machines.Ignore
+				return Ignore
 			}
 			w.Store[k] = -1
 			w.Trimmed = true
@@ -174,16 +172,16 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 				}
 				if hit {
 					if w.Content[w.Out] != k {
-						return machines.Enter{Broken{Why: "AnswerIsFresh"}}
+						return Enter{Broken{Why: "AnswerIsFresh"}}
 					}
 					if witness == 1 {
-						return machines.Enter{Hit}
+						return Enter{Hit}
 					}
 					if witness == 2 && w.Edits == 2 {
-						return machines.Enter{HitAfterAba}
+						return Enter{HitAfterAba}
 					}
 					if witness == 3 && w.Trimmed {
-						return machines.Enter{HitAfterTrim}
+						return Enter{HitAfterTrim}
 					}
 					w.Pc[b] = 0
 				} else {
@@ -197,7 +195,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 				if copies {
 					let i = free(w)
 					if i == -1 {
-						return machines.Ignore
+						return Ignore
 					}
 					w.Content[i] = made
 					w.Temp[b] = i
@@ -205,7 +203,7 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 					if w.Store[k] == -1 {
 						let i = free(w)
 						if i == -1 {
-							return machines.Ignore
+							return Ignore
 						}
 						w.Content[i] = made
 						w.Store[k] = i
@@ -236,19 +234,19 @@ func step(s State, event Signal, mutant int, witness int) machines.Decision[Stat
 				w.Pc[b] = 0
 			}
 		}
-		return machines.Enter{Live{W: collected(w, copies)}}
+		return Enter{Live{W: collected(w, copies)}}
 	case _:
-		return machines.Ignore
+		return Ignore
 	}
 }
 
-func design(s State, sig Signal) machines.Decision[State, string]         { return step(s, sig, 0, 0) }
-func pathStamp(s State, sig Signal) machines.Decision[State, string]      { return step(s, sig, 1, 0) }
-func latestOnly(s State, sig Signal) machines.Decision[State, string]     { return step(s, sig, 2, 0) }
-func compileRereads(s State, sig Signal) machines.Decision[State, string] { return step(s, sig, 3, 0) }
-func hit(s State, sig Signal) machines.Decision[State, string]            { return step(s, sig, 0, 1) }
-func hitAfterAba(s State, sig Signal) machines.Decision[State, string]    { return step(s, sig, 0, 2) }
-func hitAfterTrim(s State, sig Signal) machines.Decision[State, string]   { return step(s, sig, 0, 3) }
+func design(s State, sig Signal) Decision[State, string]         { return step(s, sig, 0, 0) }
+func pathStamp(s State, sig Signal) Decision[State, string]      { return step(s, sig, 1, 0) }
+func latestOnly(s State, sig Signal) Decision[State, string]     { return step(s, sig, 2, 0) }
+func compileRereads(s State, sig Signal) Decision[State, string] { return step(s, sig, 3, 0) }
+func hit(s State, sig Signal) Decision[State, string]            { return step(s, sig, 0, 1) }
+func hitAfterAba(s State, sig Signal) Decision[State, string]    { return step(s, sig, 0, 2) }
+func hitAfterTrim(s State, sig Signal) Decision[State, string]   { return step(s, sig, 0, 3) }
 
 type Design machine[State, Signal] { initial: initial(), step: design, law AnswerIsFresh never reaches Broken }
 type PathStamp machine[State, Signal] { initial: initial(), step: pathStamp, law Breaks reaches Broken }
