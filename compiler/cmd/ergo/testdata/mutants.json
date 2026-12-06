@@ -191,7 +191,8 @@
       "from": "\tnativeExecutable(loaded, pkgPath, resolveStdDir(\"\", store.Root, workDir), plan.Platform, absOut) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
       "to": "\tnativeExecutable(loaded, pkgPath, resolveStdDir(\"\", store.Root, workDir), plan.Platform, absOut) catch {\n\tcase NotBuilt:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
       "rule": "ergo build exits 0 only when the direct backend built this program; a refusal prints its text, exits 1 and writes no file (the stub of 700243e3d wrote a banner program and exited 0).",
-      "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
+      "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
     },
     {
       "name": "cmd-ergo-run-refusal-masked",
