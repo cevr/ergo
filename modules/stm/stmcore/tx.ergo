@@ -19,6 +19,80 @@ type Tx {
 	logUndo(undo own func()),
 	mark() int,
 	rollback(from int),
+
+	// CheckpointRollbackHolds: a provider of Tx keeps prefix stores and
+	// outer undo entries intact across rollback(from), replays suffix undos
+	// in reverse store order, truncates the undo log back to from so a
+	// later outer rollback never replays already-undone entries, and paired
+	// with Atomically and OrElse ensures committed multi-cell transfers are
+	// seen whole and aborted writes never leak (TxProtocol.NoDirtyReadBeforeCommit
+	// and ExploredMoverClaimerObserverConserves).
+	law CheckpointRollbackHolds(seed uint64) {
+		let s0 = txStepU64(seed)
+		let s1 = txStepU64(s0)
+		let s2 = txStepU64(s1)
+		let a = 10 + int(s0%uint64(40))
+		let b = 20 + int(s1%uint64(40))
+		let delta = 1 + int(s2%uint64(9))
+		let c = a + delta + 3
+		let d = b + delta + 5
+		let r1 = NewTxRef(a)
+		let r2 = NewTxRef(b)
+		let count = sync.NewRef(0)
+		let m0 = mark()
+		logUndo(func() { count.Update(func(n int) int { n + 1 }) })
+		r1.Store(a + delta)
+		let m1 = mark()
+		logUndo(func() { count.Update(func(n int) int { n + 100 }) })
+		r1.Store(c)
+		r1.Store(d)
+		r2.Store(c + d)
+		rollback(m1)
+		if mark() != m1 || count.Get() != 100 || r1.Load() != a+delta || r2.Load() != b {
+			return false
+		}
+		rollback(m0)
+		if mark() != m0 || count.Get() != 101 || r1.Load() != a || r2.Load() != b {
+			return false
+		}
+		let x = NewTxRef(a)
+		let y = NewTxRef(b)
+		let total = a + b
+		let vx, vy = Atomically(func() (int, int) fails Retrying needs Tx {
+			x.Store(x.Load() - delta)
+			y.Store(y.Load() + delta)
+			try OrElse(
+				func() (int, int) fails Retrying needs Tx {
+					x.Store(c)
+					y.Store(d)
+					let never = try Retry()
+					match never {
+					}
+				},
+				func() (int, int) fails Retrying needs Tx {
+					(x.Load(), y.Load())
+				},
+			)
+		})
+		let sx, sy = Atomically(func() (int, int) fails Retrying needs Tx { (x.Load(), y.Load()) })
+		let aborted = Atomically(func() int fails failTag | Retrying needs Tx {
+			x.Store(x.Load() - delta)
+			y.Store(y.Load() + delta)
+			failTag{0}
+		}) catch { case failTag: -1 }
+		let ax, ay = Atomically(func() (int, int) fails Retrying needs Tx { (x.Load(), y.Load()) })
+		vx == a-delta && vy == b+delta && vx+vy == total && sx == vx && sy == vy && aborted == -1 && ax == vx && ay == vy
+	},
+}
+
+func txStepU64(x uint64) uint64 {
+	let c0 uint64 = 0x9e3779b97f4a7c15
+	let c1 uint64 = 0xbf58476d1ce4e5b9
+	let c2 uint64 = 0x94d049bb133111eb
+	let mut z = x + c0
+	z = (z ^ (z >> uint64(30))) * c1
+	z = (z ^ (z >> uint64(27))) * c2
+	z ^ (z >> uint64(31))
 }
 
 // TxRef is a transactional cell holding a value of type T. Every copy of
@@ -88,6 +162,8 @@ let defaultEngine = newEngine()
 func txLocked() bool { sync.Available(defaultEngine.lock) == 0 }
 
 type txSession { undos sync.Ref[[]func()] } implements Tx
+
+func newTxSession() txSession { txSession{sync.NewRef([]func(){})} }
 
 func touch(s txSession) {}
 
@@ -175,7 +251,7 @@ func attemptTx[T, E](
 	// pure goes here when the checker has the row form
 	body func() T fails E | Retrying needs Tx,
 ) attemptOutcome[T] fails E {
-	let sess = txSession{sync.NewRef([]func(){})}
+	let sess = newTxSession()
 	let mut waitLatch option.Option[sync.Latch] = option.None
 	let res = sync.With(e.lock) {
 		runAttempt(e, sess, body, &waitLatch)
