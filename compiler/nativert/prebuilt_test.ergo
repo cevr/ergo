@@ -1,3 +1,88 @@
+import embed
+import exec
+import fs
+import os
+
+let freeStartC = embed.File[string]("free_start.c")
+let rtTestC = embed.File[string]("ergo_rt_test.c")
+let stdTestC = embed.File[string]("ergo_std_test.c")
+let mapTestC = embed.File[string]("ergo_map_test.c")
+let refTestC = embed.File[string]("ergo_ref_test.c")
+
+let onFreestandingHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+func runHostTool(path string, args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
+}
+
+func compileFreestandingUnit(name string, text string, dir string, extra []string) string needs fs.Writes | exec.Runner {
+	fs.Writes.WriteFile(name, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(name)" }
+	let obj = name + ".o"
+	let args = FreestandingFlagsFor(name, dir).Concat(extra).Append("-c").Append("-o").Append(obj).Append(name)
+	let r = runHostTool("/usr/bin/cc", args) catch { case exec.NotFound | exec.Denied | exec.Failed: return "cc \(name)" }
+	if r.Status != 0 {
+		return "cc \(name) status \(r.Status): \(r.Stderr)"
+	}
+	""
+}
+
+func runFreestandingDriver(name string, text string, dir string, unitObjs []string, extra []string, memArg string, runArgs []string) string needs fs.Writes | exec.Runner {
+	let cerr = compileFreestandingUnit(name, text, dir, extra)
+	if cerr != "" {
+		return cerr
+	}
+	let bin = name + ".bin"
+	let linkArgs = []string{"-nostdlib", "-static", "-no-pie", "-o", bin}.Concat(unitObjs).Append(name + ".o")
+	let lr = runHostTool("/usr/bin/cc", linkArgs) catch { case exec.NotFound | exec.Denied | exec.Failed: return "link \(name)" }
+	if lr.Status != 0 {
+		return "link \(name) status \(lr.Status): \(lr.Stderr)"
+	}
+	let runFull = []string{memArg, "--", dir + "/" + bin}.Concat(runArgs)
+	let rr = runHostTool("/usr/bin/prlimit", runFull) catch { case exec.NotFound | exec.Denied | exec.Failed: return "run \(name)" }
+	if rr.Status != 0 {
+		return "run \(name) status \(rr.Status) stdout=\(rr.Stdout) stderr=\(rr.Stderr)"
+	}
+	""
+}
+
+func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	let r0 = runFreestandingDriver("ergo_rt_test.c", rtTestC, dir, objs, []string{"-DERGO_RT_TEST_FULL"}, "--as=268435456", []string{"--layout", "--skip-wide"})
+	if r0 != "" {
+		return r0
+	}
+	let r1 = runFreestandingDriver("ergo_std_test.c", stdTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r1 != "" {
+		return r1
+	}
+	let r2 = runFreestandingDriver("ergo_map_test.c", mapTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r2 != "" {
+		return r2
+	}
+	runFreestandingDriver("ergo_ref_test.c", refTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
 test PrebuiltLinuxAmd64MatchesFreestandingUnits {
 	let free = Freestanding()
 	let names = PrebuiltLinuxAmd64Names()
@@ -26,4 +111,18 @@ test FreestandingFlagsForPinsSeedAndPrefixMap {
 	assert flags.Len() == base.Len()+2
 	assert flags[base.Len()] == "-frandom-seed=nativert:ergo_sys.c"
 	assert flags[base.Len()+1] == "-ffile-prefix-map=/tmp/build=."
+}
+
+// FreestandingCTests builds C because the prebuilt objects hide a source
+// mutant: it compiles the current Headers() and Freestanding() C sources
+// with FreestandingFlagsFor, links the freestanding C test drivers
+// (ergo_rt_test.c and its siblings) with no libc, and runs each binary
+// under a kernel-enforced memory bound waiting for process exit (full tier).
+test FreestandingCTests {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost { runFreestandingCSuite() }
+	assert rep == ""
 }
