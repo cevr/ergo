@@ -9,12 +9,12 @@ func Run(m mut Machine, args []V) Result {
 	}
 	m.globals = gs
 	for fi in m.P.Inits {
-		let r = Call(m, fi, []V{})
+		let r = call(m, fi, []V{})
 		if r.Kind != RValue {
-			return r
+			return flatResult(r)
 		}
 	}
-	Call(m, m.P.Entry, args)
+	flatResult(call(m, m.P.Entry, args))
 }
 
 // narrow is v as a value of the type ty: a float32 holds its float rounded
