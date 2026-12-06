@@ -210,23 +210,6 @@ func allIntWidths(ts typeset) []int {
 	[]int{ts.ti8, ts.ti16, ts.ti32, ts.ti64, ts.tu8, ts.tu16, ts.tu32, ts.tu64}
 }
 
-func wrapForType(tab mir.Table, ty int, n int) int {
-	let tt = tab.Types[ty]
-	if tt.Kind == mir.KBool {
-		return n & 1
-	}
-	if tt.Kind != mir.KInt && tt.Kind != mir.KUint || tt.Width >= 8 {
-		return n
-	}
-	let bits = tt.Width * 8
-	let mask = (1 << bits) - 1
-	let v = n & mask
-	if tt.Kind == mir.KInt && v >= (1<<(bits-1)) {
-		return v - (1 << bits)
-	}
-	v
-}
-
 type fgen {
 	tab    mir.Table,
 	ts     typeset,
@@ -278,7 +261,7 @@ func max2(a int, b int) int { if a > b { a } else { b } }
 
 func emitConst(fg mut fgen, ty int, k int) int {
 	let d = addLocal(fg, ty)
-	let wk = wrapForType(fg.tab, ty, k)
+	let wk = mir.Wrap(fg.tab, ty, k)
 	emitIns(fg, mir.Ins{..insOf(mir.OConst, d, -1, -1, -1), K: wk})
 	fg.depth[d] = 1
 	d
