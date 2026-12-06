@@ -27,9 +27,13 @@ import (
 // number, the shrunk and drawn arguments, the report after "): " and a
 // law's replay line. When the evaluator decides the whole package
 // (eval.Summary), its standard output is the native run's, byte for byte,
-// with the same exit status and error line; the native test binary still
-// stops at a body defect until GO-TESTEXEC-DEFECT-ISOLATE lands, so the
-// defect program's whole-run comparison is the join's. The seeds must
+// with the same exit status and error line; a body defect fails only its
+// own obligation, and the run goes on, on both tiers (GO-DEFECT-TIERS-JOIN),
+// so the defect program's whole run is compared like every other. A defect
+// report's site is the one field the two runs do not share: the evaluator
+// names the faulting expression's column and the built binary names the
+// line and writes 0 (a Go panic's stack keeps no column; sameBuiltRun and
+// defectLineAgrees hold each side to its exact value). The seeds must
 // reach a pass, a proved pass, a shrunk refutation, a refuted law and a
 // shown comparison. A failing seed prints the source, both outputs and the
 // replay command.
@@ -112,7 +116,7 @@ func TestTiersAgree(t *testing.T) {
 			if lines, stderr, exit, ok := eval.Summary(rep.Results, file); ok {
 				// The evaluator decides the package: the whole run is its.
 				stdout := strings.Join(lines, "\n") + "\n"
-				if stdout != native || exit != nativeExit || (stderr != "" && !strings.Contains("\n"+nativeErr, "\n"+stderr+"\n")) {
+				if !sameBuiltRun(stdout, native) || exit != nativeExit || (stderr != "" && !strings.Contains("\n"+nativeErr, "\n"+stderr+"\n")) {
 					t.Fatalf("seed %d %s: the evaluator's run is not the native runner's\nevaluator (exit %d, stderr %q):\n%s\nnative (exit %d, stderr %q):\n%s\n%s\nreplay: ERGO_TIERS_SEED=%d go test -run '^TestTiersAgree$' ./internal/stage0/eval", seed, prog.name, exit, stderr, stdout, nativeExit, nativeErr, native, prog.src, seed)
 				}
 				reached[fmt.Sprintf("summary exit %d", exit)] = true
@@ -122,7 +126,7 @@ func TestTiersAgree(t *testing.T) {
 				if !ok {
 					continue
 				}
-				if !nativeHas(native, line) {
+				if !nativeHas(native, line) && !(prog.name == "defect" && r.Name == "Boom" && defectLineAgrees(line, native, prog.src)) {
 					t.Fatalf("seed %d %s: %s: the evaluator's line is not the native runner's\nevaluator: %s\nnative:\n%s\n%s\nreplay: ERGO_TIERS_SEED=%d go test -run '^TestTiersAgree$' ./internal/stage0/eval", seed, prog.name, r.Name, line, native, prog.src, seed)
 				}
 				switch {
@@ -185,6 +189,118 @@ func nativeHas(native, line string) bool {
 	}
 }
 
+// defectReport splits a defect report at its site: pre is every byte
+// before the site ("FAIL Name (...): defect: <reason> at "), file is the
+// file the site names, and ln and col its line and column. The report ends
+// the line (a law's replay lines follow it). ok is false when line carries
+// no defect report.
+func defectReport(line string) (pre, file string, ln, col int, ok bool) {
+	const marker = ": defect: "
+	i := strings.Index(line, marker)
+	if i < 0 {
+		return "", "", 0, 0, false
+	}
+	rest := line[i+len(marker):]
+	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+		rest = rest[:nl]
+	}
+	j := strings.LastIndex(rest, " at ")
+	if j < 0 {
+		return "", "", 0, 0, false
+	}
+	pre = line[:i+len(marker)+j]
+	site := rest[j+4:]
+	k := strings.LastIndexByte(site, ':')
+	if k < 0 {
+		return "", "", 0, 0, false
+	}
+	col, err := strconv.Atoi(site[k+1:])
+	if err != nil {
+		return "", "", 0, 0, false
+	}
+	site = site[:k]
+	k = strings.LastIndexByte(site, ':')
+	if k < 0 {
+		return "", "", 0, 0, false
+	}
+	ln, err = strconv.Atoi(site[k+1:])
+	if err != nil {
+		return "", "", 0, 0, false
+	}
+	return pre, site[:k], ln, col, true
+}
+
+// sameDefectReport is one defect report's agreement between the evaluator
+// and the built binary: everything but the site's column equal, the
+// evaluator naming the faulting expression's column (never 0), and the
+// built binary naming the same file and line and writing column 0, since a
+// Go panic's stack keeps the line and not the expression's column
+// (runtime/v1/defect.go). A built binary that starts printing the column,
+// or an evaluator that loses it, is a disagreement.
+func sameDefectReport(evaluated, native string) bool {
+	ep, ef, el, ec, eok := defectReport(evaluated)
+	np, nf, nl, nc, nok := defectReport(native)
+	return eok && nok && ep == np && ef == nf && el == nl && ec > 0 && nc == 0
+}
+
+// sameBuiltRun reports whether native is evaluated byte for byte, except
+// that every defect report takes the one difference sameDefectReport
+// holds: the built binary writes the site's column 0. A defect report the
+// two runs write identically is a disagreement too, so a built binary that
+// learns the column turns this red.
+func sameBuiltRun(evaluated, native string) bool {
+	el := strings.Split(evaluated, "\n")
+	nl := strings.Split(native, "\n")
+	if len(el) != len(nl) {
+		return false
+	}
+	for i := range el {
+		if el[i] == nl[i] {
+			if _, _, _, _, ok := defectReport(el[i]); ok {
+				return false
+			}
+			continue
+		}
+		if !sameDefectReport(el[i], nl[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// srcPosition is the 1-based line and column of the first occurrence of
+// text in src.
+func srcPosition(src, text string) (line, col int) {
+	i := strings.Index(src, text)
+	if i < 0 {
+		return 0, 0
+	}
+	return 1 + strings.Count(src[:i], "\n"), i - strings.LastIndexByte(src[:i], '\n')
+}
+
+// defectLineAgrees holds the evaluator's defect line for the generated
+// defect program (Boom's 10 / (n - n)) to the native run's: the evaluator
+// names the faulting expression's source position, the line and column of
+// "10 / (n - n)" in src, and the built binary names the same file, line
+// and reason and writes column 0.
+func defectLineAgrees(line, native, src string) bool {
+	wantLine, wantCol := srcPosition(src, "10 / (n - n)")
+	if wantCol == 0 {
+		return false
+	}
+	ep, ef, el, ec, ok := defectReport(line)
+	if !ok || el != wantLine || ec != wantCol {
+		return false
+	}
+	for _, have := range strings.Split(native, "\n") {
+		np, nf, nl, nc, ok := defectReport(have)
+		if ok && np == ep && nf == ef && nl == el && nc == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // runNativeTests runs `ergo test --native file --seed seed` under the
 // memory bound and returns its standard output, standard error and exit
 // status.
@@ -193,23 +309,27 @@ func runNativeTests(t *testing.T, ergo, file string, seed uint64) (string, strin
 }
 
 // runDefaultTests is the CLI half of the agreement (TESTSPEED FT1, CS's
-// side): `ergo test file --seed seed`, which the evaluator answers when it
-// decides the whole package, prints what the native run (`--native`,
+// side): `ergo test file --seed seed --fresh`, which the evaluator answers
+// when it decides the whole package, prints what the native run (`--native`,
 // given as native, nativeErr and nativeCode) prints, each verdict line
 // ending " (evaluated)", and exits with its status; the native run prints
-// no such line. It reports whether the evaluator answered.
+// no such line. --fresh is the byte-for-byte law's precondition: the proof
+// plan otherwise answers the obligations an earlier program of this process
+// proved (it prints their lines in source order and the evaluator counts
+// only the rest), and it would never run the rest through the evaluator.
+// It reports whether the evaluator answered.
 //
 // Mutants only it kills: ft-incomplete-reads-as-pass, ft-undecided-dropped,
 // ft-seed-not-shared, ft-evidence-says-native (internal/stage0front) and
 // ft1-native-flag-ignored (cmd/ergo).
 func runDefaultTests(t *testing.T, ergo, file string, seed uint64, src, native, nativeErr string, nativeCode int) bool {
 	t.Helper()
-	out, errText, code := runErgoTest(t, ergo, file, seed)
+	out, errText, code := runErgoTest(t, ergo, file, seed, "--fresh")
 	evaluated := strings.Contains(out, " (evaluated)\n")
 	// The native run left its law verdicts in the store, so this run may
 	// print one " (cached)" (lawcache).
 	stripped := strings.ReplaceAll(strings.ReplaceAll(out, " (evaluated)\n", "\n"), " (cached)\n", "\n")
-	if strings.Contains(native, " (evaluated)") || stripped != native || code != nativeCode || errorLines(errText) != errorLines(nativeErr) {
+	if strings.Contains(native, " (evaluated)") || !sameBuiltRun(stripped, native) || code != nativeCode || errorLines(errText) != errorLines(nativeErr) {
 		t.Fatalf("seed %d: ergo test and ergo test --native disagree (evaluated: %v)\nsource:\n%s\nergo test (exit %d):\n%s%s\nergo test --native (exit %d):\n%s%s\nreplay: ERGO_TIERS_SEED=%d go test -run '^TestTiersAgree$' ./internal/stage0/eval", seed, evaluated, src, code, out, errText, nativeCode, native, nativeErr, seed)
 	}
 	return evaluated
@@ -350,7 +470,12 @@ func replayHarness(t *testing.T, ergo string, seed uint64, src, native string) {
 				t.Fatalf("ergo %s: %v", strings.Join(args, " "), err)
 			}
 		}
-		if !strings.Contains("\n"+stdout.String(), "\n"+fails[name]+"\n") {
+		// The replay runs the whole package, which the evaluator answers
+		// when it decides it: its verdict carries the mark the native run
+		// does not (GO-TESTEXEC-DEFECT-ISOLATE made a selection ask the
+		// evaluator first), and the refutation is the same line.
+		replayed := strings.ReplaceAll(stdout.String(), " (evaluated)", "")
+		if !strings.Contains("\n"+replayed, "\n"+fails[name]+"\n") {
 			t.Fatalf("seed %d harness: the replay of %s, run elsewhere, is not its refutation\nreplay: ergo %s\nwant: %s\ngot:\n%s%s\n%s\nreplay: ERGO_TIERS_SEED=%d go test -run '^TestTiersAgree$' ./internal/stage0/eval", seed, name, strings.Join(args, " "), fails[name], stdout.String(), stderr.String(), src, seed)
 		}
 		fails[name] = ""
