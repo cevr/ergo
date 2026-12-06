@@ -57,7 +57,9 @@
 #      the ratchet's command (LAND_RATCHET) run in the candidate before the
 #      Light verify, the file it writes in the landed commit; a head that
 #      changes none of it runs nothing; a failed regeneration (a case no
-#      longer drawn) lands nothing and the log holds its text
+#      longer drawn) lands nothing and the log holds its text; a
+#      regeneration that would add a site lands nothing, its text in the log
+#      (while moving a site carried by the head still lands)
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -596,7 +598,9 @@ case16() {
 # case17 names the ratchet's command (LAND_RATCHET): it writes the sites
 # file in the lane and marks that it ran. A head that changes a std file gets
 # it, before the Light verify, its file in the landed commit; a head that
-# changes a doc only does not; a failed regeneration lands nothing.
+# changes a doc only does not; a failed regeneration lands nothing; a
+# regeneration that would add a site lands nothing, while a moved site
+# carried by the head lands.
 case17() {
   sites=internal/selfhostcheck/testdata/check_agree.sites
   rat="echo dry-17-regenerated >$sites"
@@ -625,7 +629,29 @@ case17() {
   grep -q '^1 cases of the ratchet are no longer drawn' "$T/logs/gd17g.log" && grep -q '^DONE FAILED' "$T/logs/gd17g.log" ||
     { report 17 fail "the log lacks the ratchet's text or DONE FAILED"; return; }
   lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
-  report 17 ok "an input change ran the ratchet before the Light verify and landed its file; a doc-only head ran nothing; a gone case landed nothing, its text in the log"
+  before=$(three)
+  h=$(mkhead dry-17a "$(main_of)" std/dry17/dry17.ergo 'func Dry17() Int { 19 }') || { report 17 fail 'mkhead'; return; }
+  add_line='site S108 extra in examples/dry17: main.ergo 1:1+1: S108 dry 17 added'
+  add="printf '%s\n' 'case examples/dry17' '$add_line' >$sites"
+  out=$(LAND_RATCHET="$add" sh "$LAND" run --group d17a --mode ordinary --head "dry-17a=$h" 2>&1)
+  [ $? != 0 ] || { report 17 fail "a regeneration that added a site landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 17 fail "the hashes moved: $before -> $(three)"; return; }
+  grep -q 'S108' "$T/logs/gd17a.log" && grep -q '0 -> 1' "$T/logs/gd17a.log" &&
+    grep -qF -- "$add_line" "$T/logs/gd17a.log" && grep -q '^DONE FAILED' "$T/logs/gd17a.log" ||
+    { report 17 fail "the log lacks the added site's code, counts, text or DONE FAILED"; return; }
+  lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
+  before_h=$(main_of)
+  head_line='site S108 extra in examples/dry17: main.ergo 1:1+1: S108 head carried'
+  moved_line='site S108 extra in examples/dry17: main.ergo 2:1+1: S108 head carried'
+  h=$(mkhead dry-17m "$before_h" std/dry17/dry17.ergo 'func Dry17() Int { 20 }' "$sites" "case examples/dry17
+$head_line") || { report 17 fail 'mkhead'; return; }
+  moved="printf '%s\n' 'case examples/dry17' '$moved_line' >$sites"
+  out=$(LAND_RATCHET="$moved" sh "$LAND" run --group d17m --mode ordinary --head "dry-17m=$h" 2>&1)
+  [ $? = 0 ] || { report 17 fail "land exit nonzero (moved site on head-carried file): $out"; return; }
+  got=$(landed_once "$before_h") || { report 17 fail "$got"; return; }
+  git -C "$T/hub" show "$got:$sites" | grep -qF -- "$moved_line" ||
+    { report 17 fail 'the moved sites file is not in the landed commit'; return; }
+  report 17 ok "an input change ran the ratchet before the Light verify and landed its file; a doc-only head ran nothing; a gone case and an added site each landed nothing, their text in the log; a moved head-carried site landed"
 }
 
 for c in $cases; do

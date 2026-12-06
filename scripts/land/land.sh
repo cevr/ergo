@@ -294,6 +294,7 @@ mark() {
 # finish files the state as gG.state with its result; no landing is begun after.
 finish_state() {
   sset result "$1"
+  rm -f "$STATE_DIR/g$G.ratchet.old"
   mv -f "$SF" "$STATE_DIR/g$G.state"
 }
 
@@ -600,9 +601,56 @@ ratchet_inputs() {
     cmd/ergo internal/selfhostcheck
 }
 
+# ratchet_check OLD NEW verifies that no per-(code, kind) site count of NEW
+# exceeds OLD (the candidate's pre-regeneration file, not main's: a head
+# that adds a site in its own commit carries it there). A count that rises
+# prints the code, kind, both counts and the added site lines, and fails.
+# Known limit: a count-neutral swap (one site fixed, another new, same code and kind) cannot be told from a move by counts.
+ratchet_check() {
+  awk '
+    NR == FNR {
+      if (substr($0, 1, 5) == "site " && NF >= 3) {
+        kind = ($3 == "missing" || $3 == "stage0-only") ? $3 : "extra"
+        k = $2 " " kind
+        old_cnt[k]++
+        seen[k] = 1
+        old_line[$0]++
+      }
+      next
+    }
+    {
+      if (substr($0, 1, 5) == "site " && NF >= 3) {
+        kind = ($3 == "missing" || $3 == "stage0-only") ? $3 : "extra"
+        k = $2 " " kind
+        new_cnt[k]++
+        seen[k] = 1
+        if (old_line[$0] > 0) {
+          old_line[$0]--
+        } else {
+          added[k] = added[k] "\n  " $0
+        }
+      }
+    }
+    END {
+      bad = 0
+      for (k in seen) {
+        oc = old_cnt[k] + 0
+        nc = new_cnt[k] + 0
+        if (nc > oc) {
+          if (!bad) print "RATCHET FAILED: regenerated check_agree.sites increases disagreement count"
+          bad = 1
+          printf "  %s: %d -> %d%s\n", k, oc, nc, added[k]
+        }
+      }
+      exit bad
+    }
+  ' "$1" "$2"
+}
+
 # ratchet_make writes the check ratchet again in the candidate when the
-# batch changed what it reads; a failure (a case no longer drawn is fatal
-# even when writing) fails the landing with the test's own text.
+# batch changed what it reads; a failure (a case no longer drawn, or any
+# per-(code, kind) count rising above the candidate's pre-regeneration file)
+# fails the landing with the text in the log.
 ratchet_make() {
   ch=$(ratchet_inputs | xargs git diff --name-only "$P" HEAD -- | head -n 3 | tr '\n' ' ')
   if [ -z "$ch" ]; then
@@ -610,7 +658,19 @@ ratchet_make() {
     return 0
   fi
   echo "-- the check ratchet: inputs changed (first: $ch)"
+  sites=internal/selfhostcheck/testdata/check_agree.sites
+  old=$STATE_DIR/g$G.ratchet.old
+  if [ -f "$sites" ]; then
+    cp "$sites" "$old" || failed 1
+  else
+    : >"$old" || failed 1
+  fi
   seamed "${LAND_RATCHET:-}" "$RATCHET"
+  if [ -f "$sites" ] && ! ratchet_check "$old" "$sites"; then
+    rm -f "$old"
+    failed 1
+  fi
+  rm -f "$old"
 }
 
 # prebuilt_inputs prints, one per line, what scripts/nativert-prebuilt reads

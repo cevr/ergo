@@ -381,6 +381,17 @@
       "killers": [
         "command:dry-17"
       ]
+    },
+    {
+      "name": "land-ratchet-allows-new-site",
+      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r2 (ERGO_WRITE_RATCHET=1 writes check_agree.sites and returns before checking added sites: a merged tree with a new disagreement would have it written into check_agree.sites by the lander)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -f \"$sites\" ] && ! ratchet_check \"$old\" \"$sites\"; then\n    rm -f \"$old\"\n    failed 1\n  fi\n",
+      "to": "",
+      "rule": "A regeneration inside a landing may drop or move sites, and fails without landing when any per-(code, kind) count rises above the candidate's pre-regeneration file.",
+      "killers": [
+        "command:dry-17"
+      ]
     }
   ]
 }
