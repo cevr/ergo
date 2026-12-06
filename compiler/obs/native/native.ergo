@@ -22,10 +22,11 @@ import strings
 // the store root.
 type Recorder { root string, files fs.Host, process os.Host, runner exec.Host, sampler profile.Host } implements obs.Recorder
 
-// New is the recorder whose builds go under root, which reads and writes
-// files through files, takes the environment and working folder of
-// process, runs the C compiler through runner and runs programs under
-// sampler.
+// New is the recorder whose builds go under root (a relative root is
+// resolved against the working folder the program runs in), which reads
+// and writes files through files, takes the environment and working
+// folder of process, runs the C compiler through runner and runs programs
+// under sampler.
 func New(root string, files fs.Host, process os.Host, runner exec.Host, sampler profile.Host) Recorder {
 	Recorder{root: root, files: files, process: process, runner: runner, sampler: sampler}
 }
@@ -44,7 +45,7 @@ func Record(n Recorder, path string, args []string) obs.Recorded fails obs.Refus
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "no file or folder at " + abs, Fix: "ergo record PATH, where PATH is an executable, a package or a module"})
 	}
-	let (exe, image, route, warnings) = if info.Dir { try build(n, path, abs) } else { try given(n, path, abs) }
+	let (exe, image, route, warnings) = if info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }
 	let run = profile.Sample(n.sampler, exe, args, os.Environ(n.process), cwd) catch {
 	case profile.NoCounter as c:
 		return refuse(path, obs.NoCounter{Event: c.Event, Reason: c.Reason, Fix: "ergo query host says which counters this host opens"})
@@ -70,7 +71,7 @@ func given(n Recorder, path string, abs string) (string, []byte, string, []strin
 
 // build builds the program abs names on the native route: the package
 // abs, or the module abs's one package with a native entry.
-func build(n Recorder, path string, abs string) (string, []byte, string, []string) fails obs.Refused {
+func build(n Recorder, path string, abs string, cwd string) (string, []byte, string, []string) fails obs.Refused {
 	let (root, module) = moduleOf(n, abs)
 	if root == "" {
 		return refuse(path, obs.NotLowered{Path: path, Reason: "no ergo.mod at or above " + abs, Fix: fixNative})
@@ -100,7 +101,10 @@ func build(n Recorder, path string, abs string) (string, []byte, string, []strin
 		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
 	}
 	let text = strings.FromBytes(image)
-	let at = n.root + "/obs-bin/" + hex.Encode(sha256.Sum(text)).Slice(0, 16)
+	// The executable is run by path, and profile.Sample stats it from the
+	// test process's folder, not the run's: resolve a relative root now.
+	let storeRoot = if strings.HasPrefix(n.root, "/") { clean(n.root) } else { clean(cwd + "/" + n.root) }
+	let at = storeRoot + "/obs-bin/" + hex.Encode(sha256.Sum(text)).Slice(0, 16)
 	fs.MkdirAllMode(n.files, at, fs.PrivateDir()) catch {
 	case fs.Denied, fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: at, Reason: "cannot make the folder"})
