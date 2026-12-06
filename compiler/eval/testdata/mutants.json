@@ -2,6 +2,17 @@
   "about": "Mutants for compiler/eval (Tier-0 pure-Ergo SoA bytecode evaluator), killed by compiler/eval unit tests and laws.",
   "mutants": [
     {
+      "name": "eval-reach-counts-early-true",
+      "origin": "wf10 V-RIFF-EVAL-LAW-REACH-COUNT",
+      "file": "compiler/eval/law_runner.ergo",
+      "decl": "RunPropertyTarget",
+      "from": "\t\tif isLaw && (!passed || claimReached(*prog, fm, vm)) {\n",
+      "to": "\t\tif isLaw {\n",
+      "rule": "A law case reaches its claim when the body's last expression ran or the case refuted the law; a case that left through an earlier return of true (or an equation's false when guard) is run but not reached.",
+      "killers": ["compiler/eval:law:ReachCountIsExact"],
+      "anchor": {"tests": ["compiler/eval:law:ReachCountIsExact"]}
+    },
+    {
       "name": "selfhost-eval-defect-stops-run",
       "origin": "wf10 V-SELFHOST-TESTEXEC-DEFECT-ISOLATE",
       "file": "compiler/eval/runner.ergo",

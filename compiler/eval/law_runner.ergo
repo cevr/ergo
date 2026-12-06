@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
 import compiler/syntax
+import dense
 import option
 import slices
 import go strconv
@@ -119,6 +120,38 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 	(vm, false, false, false, vm.Reason, vm.Reason, faultSite, false)
 }
 
+// claimReached reports whether a case of the law fm that passed left its
+// body at the claim: through the body's last expression, or a return that
+// is its last statement. A return earlier in the body (a true value that
+// skips the claim) or an equation's false `when` guard does not reach it.
+// A law whose source the program does not hold counts as reached.
+func claimReached(prog Program, fm FnMeta, vm VM) bool {
+	let pi = int(fm.Pkg)
+	let fi = int(fm.File)
+	if pi >= prog.FileParsed.Len() || fi >= prog.FileParsed[pi].Len() {
+		return true
+	}
+	let t = prog.FileParsed[pi][fi].Tree
+	let decl = syntax.NodeAt(t, int(fm.Node))
+	if syntax.KindOf(t, decl) != syntax.KLawDecl {
+		return true
+	}
+	match dense.Unpack(syntax.LawDeclOf(t, decl).Body) {
+	case option.Some{body}:
+		if vm.ReturnNode == uint32(dense.Index(body)) {
+			return true
+		}
+		if syntax.KindOf(t, body) != syntax.KBlockStmt {
+			return false
+		}
+		let list = syntax.BlockStmtOf(t, body).List
+		let n = syntax.Len(list)
+		n > 0 && vm.ReturnNode == uint32(dense.Index(syntax.Item(t, list, n-1)))
+	case option.None:
+		true
+	}
+}
+
 func caseStatusFromVM(ctl uint8) uint8 {
 	if ctl == CtlSkip {
 		return StatusSkipped
@@ -229,6 +262,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		CaseIdx:         uint32(0),
 		TotalCases:      uint32(1),
 		CasesRun:        uint32(0),
+		CasesReached:    uint32(0),
 		Seed:            cfg.Seed,
 		Arguments:       []LawArg{},
 		Drawn:           []LawArg{},
@@ -318,6 +352,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			RecordSometimesHit(&smState, sNode)
 		}
 		out.CasesRun = k + uint32(1)
+		if isLaw && (!passed || claimReached(*prog, fm, vm)) {
+			out.CasesReached = out.CasesReached + uint32(1)
+		}
 		if isExistential {
 			if passed {
 				out.Status = StatusPassed
@@ -558,4 +595,63 @@ test RefutedAndEscapedLinesNameBinErgosSites {
 	assert lines.Len() == 2
 	assert lines[0] == "FAIL Escapes: a failure escaped the test at p.ergo:7:1: Boom{Code:1 Why:a b Fs:[1.5 2]}"
 	assert strings.HasSuffix(lines[1], ": law refuted at p.ergo:13:2: the law is false\n\tlaw declared at p.ergo:11:1\n\treplay: ergo test p.ergo --law False")
+}
+
+// reachLawSource is a law over x int whose claim x == x always holds; mode 0
+// guards it with "if x % k != 0 { return true }", mode 1 with a guard that
+// lets no x through, mode 2 with none.
+func reachLawSource(mode int, k int) string {
+	let ks = strconv.Itoa(k)
+	let guard = if mode == 0 {
+		"\tif x % " + ks + " != 0 {\n\t\treturn true\n\t}\n"
+	} else if mode == 1 {
+		"\tif x % " + ks + " != " + ks + " {\n\t\treturn true\n\t}\n"
+	} else {
+		""
+	}
+	"law Reach(x int) {\n" + guard + "\tx == x\n}\n"
+}
+
+// The reach count is the number of drawn cases that reach the claim: those
+// the guard lets through (redrawn here from the case stream, as the runner
+// draws them), none when it lets none through, every case without a guard.
+law ReachCountIsExact(n int) {
+	let m = if n%12 < 0 { -(n % 12) } else { n % 12 }
+	let mode = m % 3
+	let k = 2 + m/3
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(reachLawSource(mode, k))}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == "Reach" {
+			fnIdx = uint32(i)
+		}
+	}
+	let cfg = DefaultLawRunConfig(DefaultBudget(), uint64(1))
+	let res = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	assert res.Status == StatusPassed
+	assert res.CasesRun == res.TotalCases && res.CasesRun > uint32(0)
+	let fm = prog.Fns[int(fnIdx)]
+	let (names, ptypes, hasWhere) = makeLawParamArrays(prog, fm)
+	let plan = MakeLawPlan(prog, prog.RefSpecs, names, ptypes, hasWhere, cfg.CaseLimit)
+	let mut r = NewGenStream(cfg.Seed, res.Name, cfg.Budget.Steps)
+	let mut through = uint32(0)
+	for c in uint32(0)..res.CasesRun {
+		StreamStart(&r, c+uint32(1))
+		StreamRecord(&r)
+		let (vals, ok) = drawLawCaseArgs(&prog, plan, prog.RefSpecs, &r, ptypes)
+		assert ok
+		if Int64FromBits(vals[0].Data)%int64(k) == int64(0) {
+			through = through + uint32(1)
+		}
+	}
+	let want = if mode == 0 { through } else if mode == 1 { uint32(0) } else { res.CasesRun }
+	res.CasesReached == want
 }

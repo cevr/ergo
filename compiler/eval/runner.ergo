@@ -503,6 +503,7 @@ func EvalPackageLaws(prog mut Program, pkgIdx uint32, cfg LawRunConfig) ([]LawVe
 				CaseIdx:         uint32(0),
 				TotalCases:      uint32(0),
 				CasesRun:        uint32(0),
+				CasesReached:    uint32(0),
 				Seed:            cfg.Seed,
 				Arguments:       []LawArg{},
 				Drawn:           []LawArg{},
