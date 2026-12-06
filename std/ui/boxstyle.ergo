@@ -77,7 +77,10 @@ func Runes(text string) []rune {
 	out
 }
 
-test BoxStyleAndRunesAgree {
+// BoxStyleAndRunesAgree: BoxStyle carries every Style field into its
+// layout.Style, BoxOf gives a laid-out box and a zero one for a stale id,
+// and Runes decodes UTF-8 text to its code points in order.
+law BoxStyleAndRunesAgree() {
 	let plain = BoxStyle(Plain(), layout.Column)
 	assert plain.Direction == layout.Column
 	assert plain.Width == layout.Auto
@@ -138,4 +141,5 @@ test BoxStyleAndRunesAgree {
 	assert Runes("") == []rune{}
 	assert Runes("abc") == []rune{'a', 'b', 'c'}
 	assert Runes("aé中🚀") == []rune{'a', 'é', '中', '🚀'}
+	true
 }

@@ -1277,6 +1277,7 @@ ui AdvanceTakesThePosted	TestUIHostModel
 ui AmbiguousActFails	TestUIHostModel
 ui AnnounceSaysEachNewText	TestUIHostModel
 ui AwaitIsTheMatch	TestUILoadModel
+ui BoxStyleAndRunesAgree	none
 ui BoundaryFollowsModel	TestUILoadModel
 ui CancelledFetchStops	TestUIHostModel
 ui CaptureKeepsThePointer	TestUIHostModel

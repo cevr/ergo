@@ -108,7 +108,7 @@
       "to": "\tout.Grow = 0\n",
       "rule": "BoxStyle copies Style.Grow into the converted layout.Style (BoxStyleAndRunesAgree).",
       "killers": [
-        "std/ui:BoxStyleAndRunesAgree"
+        "std/ui:law:BoxStyleAndRunesAgree"
       ]
     },
     {
@@ -120,7 +120,7 @@
       "to": "\t\tat = at + 1\n",
       "rule": "Runes advances by each decoded rune's UTF-8 byte length so multi-byte code points are not split (BoxStyleAndRunesAgree).",
       "killers": [
-        "std/ui:BoxStyleAndRunesAgree"
+        "std/ui:law:BoxStyleAndRunesAgree"
       ]
     }
   ]
