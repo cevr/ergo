@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import codec
 import hex
 import json
 import option
@@ -276,11 +277,26 @@ func encodeEvent(ev orchestrate.Event) string {
 	json.Encode(json.Codec[orchestrate.Event]{MaxBytes: 0, MaxDepth: 0}, ev)
 }
 
-func decodeEvent(text string) orchestrate.Event fails orchestrate.StoreFailed {
-	json.Decode(json.Codec[orchestrate.Event]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
+// knownCommand is the command text holds, or none when it names a tag this binary does not know: a row a newer binary wrote, which a read skips and UnknownRows counts.
+func knownCommand(text string) option.Option[orchestrate.Command] fails orchestrate.StoreFailed {
+	let cmd = json.Decode(json.Codec[orchestrate.Command]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case codec.WireUnknownTag:
+		return option.None
+	case json.Malformed | codec.WireWrongKind | codec.WireMissingField:
+		return orchestrate.StoreFailed{"corrupt command payload json"}
+	}
+	option.Some{cmd}
+}
+
+// knownEvent is the event text holds, or none when it names a tag this binary does not know, as knownCommand reads a command.
+func knownEvent(text string) option.Option[orchestrate.Event] fails orchestrate.StoreFailed {
+	let ev = json.Decode(json.Codec[orchestrate.Event]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case codec.WireUnknownTag:
+		return option.None
+	case json.Malformed | codec.WireWrongKind | codec.WireMissingField:
 		return orchestrate.StoreFailed{"corrupt event payload json"}
 	}
+	option.Some{ev}
 }
 
 func encodeTags(tags []string) string {

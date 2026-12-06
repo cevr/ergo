@@ -1,0 +1,38 @@
+type A {}
+
+type B {}
+
+type C {}
+
+type U = A | B | C | D{n int} | E{m Map[string, int]}
+
+func vals() []U {
+	let mut m = Map[string, int]{}
+	m["k"] = 1
+	[]U{A, B, C, D{n: 1}, E{m: m}}
+}
+
+func agree(fast []bool, general []bool) int {
+	let mut n = 0
+	for i, f in fast {
+		if f == general[i] {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func Main(argc int) int {
+	let wa U = A
+	let wb U = B
+	let wc U = C
+	let mut same = 0
+	let mut total = 0
+	for x in vals() {
+		same = same + agree([]bool{x == A, A == x, x != A, A != x}, []bool{x == wa, wa == x, x != wa, wa != x})
+		same = same + agree([]bool{x == B, B == x, x != B, B != x}, []bool{x == wb, wb == x, x != wb, wb != x})
+		same = same + agree([]bool{x == C, C == x, x != C, C != x}, []bool{x == wc, wc == x, x != wc, wc != x})
+		total = total + 12
+	}
+	same*1000 + total
+}

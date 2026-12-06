@@ -1,0 +1,18 @@
+// The native body of civil's Go-bound buffer
+// (docs/specs/native-backend/std-externs.md): the empty byte slice a
+// format writes into, with room for n bytes. The text form beside it,
+// CivilText, is a runtime primitive (std/native.externs' c row).
+
+// civilBuffer is buffer's body on the native route: an empty []byte with
+// room for n elements, as Go's make([]byte, 0, n).
+func civilBuffer(n int) []byte { MakeSlice[byte](n) }
+
+// CivilBufferAgreesWithGo: the native buffer has the same text and length
+// as Go's, and takes an appended byte the same way. Capacity is not part
+// of the language, so the buffers are compared by what a program reads.
+law CivilBufferAgreesWithGo(n int) {
+	let m = if n < 0 { 0 } else { n % 1024 }
+	let a = civilBuffer(m)
+	let b = buffer(m)
+	a.Len() == b.Len() && a.Text() == b.Text() && a.Append(byte(65)).Text() == b.Append(byte(65)).Text()
+}

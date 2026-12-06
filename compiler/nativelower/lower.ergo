@@ -1,3 +1,4 @@
+import bits
 import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
@@ -662,13 +663,13 @@ func argPlaces(p nativeobj.Package, types []int, firstReg int, internal bool) ([
 
 func leaRbp(a mut objfmt.Amd64Asm, r uint8, disp int) {
 	raw(a, []uint32{uint32(0x48), uint32(0x8D), uint32(0x80) | (uint32(r) << uint32(3)) | uint32(5)})
-	objfmt.U32(&a.Code, uint32(disp))
+	objfmt.U32(&a.Code, bits.Unsigned32(int32(disp)))
 }
 
 func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 	match immOf(fr, slot) {
 	case option.Some as v:
-		objfmt.MovImm64(a, r, uint64(v.Value))
+		objfmt.MovImm64(a, r, bits.Unsigned64(int64(v.Value)))
 		return
 	case option.None:
 	}
@@ -757,20 +758,20 @@ func aluRR(a mut objfmt.Amd64Asm, opcode uint32, dst uint8, src uint8) {
 // cmp) of dst and a sign-extended 32-bit immediate.
 func aluImm(a mut objfmt.Amd64Asm, ext uint32, dst uint8, imm int) {
 	if imm >= -128 && imm <= 127 {
-		raw(a, []uint32{rexW(ext, dst), uint32(0x83), modRR(ext, dst), uint32(imm) & uint32(255)})
+		raw(a, []uint32{rexW(ext, dst), uint32(0x83), modRR(ext, dst), uint32(imm & 0xff)})
 	} else {
 		raw(a, []uint32{rexW(ext, dst), uint32(0x81), modRR(ext, dst)})
-		objfmt.U32(&a.Code, uint32(imm))
+		objfmt.U32(&a.Code, bits.Unsigned32(int32(imm)))
 	}
 }
 
 // imulImm is dst = src * imm (IMUL r64, r/m64, imm).
 func imulImm(a mut objfmt.Amd64Asm, dst uint8, src uint8, imm int) {
 	if imm >= -128 && imm <= 127 {
-		raw(a, []uint32{rexW(uint32(dst), src), uint32(0x6B), modRR(uint32(dst), src), uint32(imm) & uint32(255)})
+		raw(a, []uint32{rexW(uint32(dst), src), uint32(0x6B), modRR(uint32(dst), src), uint32(imm & 0xff)})
 	} else {
 		raw(a, []uint32{rexW(uint32(dst), src), uint32(0x69), modRR(uint32(dst), src)})
-		objfmt.U32(&a.Code, uint32(imm))
+		objfmt.U32(&a.Code, bits.Unsigned32(int32(imm)))
 	}
 }
 
@@ -1003,7 +1004,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Const as x:
 		if immOf(c.fr, x.Dst) == option.None {
 			let d = dstOr(c.fr, x.Dst, 0, rax)
-			objfmt.MovImm64(a, d, uint64(x.V))
+			objfmt.MovImm64(a, d, bits.Unsigned64(int64(x.V)))
 			storeWord(a, c.fr, x.Dst, 0, d)
 		}
 	case nativeobj.ConstStr as x:

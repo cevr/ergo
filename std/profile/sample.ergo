@@ -80,6 +80,46 @@ law WholeCountsTheChains(chains [][]uint64, pick int, big uint64) {
 	!Whole(Run{Status: 0, Stdout: "", Stderr: "", Instructions: 0, CacheMisses: 0, Ips: ips, Weights: weights, ChainLens: bad, Chains: words, Lost: 0, Throttled: 0, Regions: ""})
 }
 
+// WholeRejectsOversizedChainLen: for any run whose ChainLens holds a
+// length above the number of words in Chains, Whole is false and does
+// not fault.
+law WholeRejectsOversizedChainLen(prefix uint8, chains []uint64, n uint64, extra uint8) {
+	let k = int(prefix) % (chains.Len() + 1)
+	let mut ips = []uint64{}
+	let mut weights = []uint64{}
+	let mut lens = []uint64{}
+	for i in 0..k {
+		ips = ips.Append(chains[i])
+		weights = weights.Append(uint64(1))
+		lens = lens.Append(uint64(1))
+	}
+	let over = if n > uint64(chains.Len()) { n } else { uint64(chains.Len()) + uint64(1) }
+	let leaf = if k < chains.Len() { chains[k] } else { uint64(0) }
+	ips = ips.Append(leaf)
+	weights = weights.Append(uint64(1))
+	lens = lens.Append(over)
+	for _ in 0..int(extra%uint8(4)) {
+		ips = ips.Append(uint64(0))
+		weights = weights.Append(uint64(1))
+		lens = lens.Append(uint64(1))
+	}
+	let r = Run{
+		Status:       0,
+		Stdout:       "",
+		Stderr:       "",
+		Instructions: uint64(0),
+		CacheMisses:  uint64(0),
+		Ips:          ips,
+		Weights:      weights,
+		ChainLens:    lens,
+		Chains:       chains,
+		Lost:         uint64(0),
+		Throttled:    uint64(0),
+		Regions:      "",
+	}
+	!Whole(r)
+}
+
 func noProgram(args []string) bool needs Sampler {
 	let _ = Sampler.Sample("/nonexistent/ergo-profile-law", args, Map[string, string]{}, "") catch {
 	case NoCounter, NotOnThisOs, Failed:

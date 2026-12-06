@@ -1,0 +1,12 @@
+// try inside a function literal of type func() bool fails gen.Rejected
+// needs gen.Draws: the literal's failset does not match the try's failure
+// (fromcheck/failures.ergo:163, closures.ergo:265).
+import gen
+
+func Main(argc int) int {
+	let r = gen.Replay(gen.Tape{Size: 1, Draws: []uint64{}}, func() bool fails gen.Rejected needs gen.Draws {
+		try gen.Assume(false)
+		true
+	})
+	if r.Rejected { 1 } else { 0 }
+}
