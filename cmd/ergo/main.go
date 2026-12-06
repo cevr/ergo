@@ -711,7 +711,7 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 		positional = []string{"."}
 	}
 	if len(positional) > 1 {
-		if err := severalTargets(command, opts, positional); err != nil {
+		if err := severalTargetsOrStd(command, opts, positional); err != nil {
 			return opts, err
 		}
 		opts.more = positional[1:]
