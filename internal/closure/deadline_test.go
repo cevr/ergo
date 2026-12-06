@@ -344,7 +344,8 @@ func (s procSource) with(entry string) ([]process, error) {
 // identify opens a pidfd of pid first and then reads the environment of
 // pid. The listing is older than the open: the listed process can have
 // ended and its id can name another process or a thread by now (pidfd_open
-// fails with ESRCH or EINVAL, and openProcess reports no process). The read
+// fails with ESRCH, or EINVAL or ENOENT for a thread, and openProcess
+// reports no process). The read
 // goes by the id, not by the pidfd, so it describes the pidfd's process
 // only when that process still runs after the read: then the id was its
 // own for the whole read. When the pidfd reads as ended, a successor can
