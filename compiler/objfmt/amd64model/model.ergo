@@ -1,0 +1,800 @@
+import bits
+import compiler/objfmt
+import go math
+
+// ModelEmitter is an objfmt.Emitter that records the forms it is told, as
+// ops, and runs them (Run): sixteen integer registers by amd64's numbers
+// and its SysV ABI (ArgReg, RetReg, TmpReg as Amd64Asm answers them),
+// sixteen float registers kept as bits, the flags Compare sets, a frame
+// of bytes Enter opens and a step budget. A lowering written over
+// [E objfmt.Emitter] can be run in process, its result compared with what
+// Ergo computes, without linking a binary or starting a process.
+//
+// Anything the model does not run is a typed refusal, never a guess: a
+// form Amd64Asm cannot encode is the same Unencodable, a memory access
+// outside the open frame is a FrameFault, a Call with no hook, a CallReg,
+// an AddrSym, a branch on flags an arithmetic form clobbered, a return
+// with the frame open or a callee-saved register changed is NotRun, and
+// a Trap or a Divide amd64 faults on is Trapped. Registers and frame
+// bytes start as poison, never as zero, so a read of one never written
+// gives no lucky answer.
+type ModelEmitter {
+	ops     []mop,
+	labels  []int,
+	refused []objfmt.Unencodable,
+	dbg     objfmt.AsmDebug,
+} implements objfmt.Emitter
+
+// New is an empty ModelEmitter.
+func New() ModelEmitter {
+	ModelEmitter{ops: []mop{}, labels: []int{}, refused: []objfmt.Unencodable{}, dbg: objfmt.AsmDebug{PosPc: []uint32{}, PosFile: []string{}, PosLine: []uint32{}, PosCol: []uint32{}, PosStmt: []bool{}, FramePc: []uint32{}, FrameKind: []uint8{}}}
+}
+
+// mop is one recorded form: kind is a k constant; op the form's operator,
+// label or symbol; a, b and c its registers; disp its displacement (and
+// FloatArith's operator, FloatJumpIf's label, Divide's rem as 1); w its
+// width; v its immediate or frame size; alt its signed or double flag.
+type mop {
+	kind int,
+	op   int,
+	a    uint8,
+	b    uint8,
+	c    uint8,
+	disp int,
+	w    int,
+	v    uint64,
+	alt  bool,
+}
+
+let kMove = 0
+let kMoveImm = 1
+let kLoad = 2
+let kStore = 3
+let kLoadIndex = 4
+let kAddrOf = 5
+let kAddrSym = 6
+let kArith = 7
+let kArithImm = 8
+let kUnary = 9
+let kDivide = 10
+let kShift = 11
+let kShiftImm = 12
+let kExtend = 13
+let kCompare = 14
+let kCompareImm = 15
+let kSetIf = 16
+let kJump = 17
+let kJumpIf = 18
+let kCall = 19
+let kCallReg = 20
+let kEnter = 21
+let kLeave = 22
+let kReturn = 23
+let kTrap = 24
+let kFloatFromBits = 25
+let kFloatToBits = 26
+let kFloatArith = 27
+let kFloatSqrt = 28
+let kFloatFMA = 29
+let kFloatJumpIf = 30
+let kIntToFloat = 31
+let kFloatToInt = 32
+let kFloatResize = 33
+
+let noReg uint8 = uint8(255)
+
+let modelArgs = []uint8{objfmt.X64Rdi, objfmt.X64Rsi, objfmt.X64Rdx, objfmt.X64Rcx, objfmt.X64R8, objfmt.X64R9}
+
+let modelConds = []uint8{objfmt.CondEq, objfmt.CondNe, objfmt.CondHs, objfmt.CondLo, objfmt.CondHi, objfmt.CondLs, objfmt.CondGe, objfmt.CondLt, objfmt.CondGt, objfmt.CondLe}
+
+// calleeSaved is SysV's callee-saved integer registers but the stack
+// pointer, which Run checks by itself: rbx, rbp, r12 to r15.
+let calleeSaved = []uint8{objfmt.X64Rbx, objfmt.X64Rbp, objfmt.X64R12, objfmt.X64R13, objfmt.X64R14, objfmt.X64R15}
+
+// callerSaved is what a call may change but its results: rcx, rsi, rdi,
+// r8 to r11.
+let callerSaved = []uint8{objfmt.X64Rcx, objfmt.X64Rsi, objfmt.X64Rdi, objfmt.X64R8, objfmt.X64R9, objfmt.X64R10, objfmt.X64R11}
+
+// stackTop is the address above the caller's return address; Run starts
+// with StackReg at stackTop - 8, as a call leaves it.
+let stackTop uint64 = 0x7fff0000
+
+let poison uint64 = 0x5afe5afe5afe5a00
+
+let clobbered uint64 = 0xc1c1c1c1c1c1c100
+
+let poisonByte = byte(0xaa)
+
+let minInt64Bits uint64 = 0x8000000000000000
+
+// Outcome is a run's result: RetReg(0) and RetReg(1) when it returned, and
+// the ops it ran.
+type Outcome {
+	Ret0  uint64,
+	Ret1  uint64,
+	Steps int,
+}
+
+// OutOfBudget: the run took its whole budget of steps without returning.
+type OutOfBudget {
+	Steps int,
+}
+
+// FrameFault: a load or store at Addr of Width bytes falls outside the
+// open frame (or no frame is open).
+type FrameFault {
+	Pc    int,
+	Addr  uint64,
+	Width int,
+}
+
+// NotRun: the op at Pc is one the model does not run, or runs only under
+// a rule the program broke (Why).
+type NotRun {
+	Pc  int,
+	Op  string,
+	Why string,
+}
+
+// Trapped: the op at Pc stops an amd64 program (a Trap, a Divide by zero
+// or of the least integer by -1).
+type Trapped {
+	Pc  int,
+	Why string,
+}
+
+// Run executes m from its first op with args in ArgReg(0), ArgReg(1), …,
+// for at most budget ops. A Call is refused: RunCalling takes a hook.
+func Run(m ModelEmitter, args []uint64, budget int) Outcome fails objfmt.UndefinedLabel | objfmt.Unencodable | OutOfBudget | FrameFault | NotRun | Trapped {
+	try run(m, args, budget, false, noCall)
+}
+
+// RunCalling is Run with each Call of sym answered by call(sym, the six
+// argument registers), which gives RetReg(0) and RetReg(1). A call keeps SysV's
+// contract and no more: it needs the stack 16-byte aligned, and leaves
+// the caller-saved registers and every float register clobbered (poison)
+// and the flags unknown.
+func RunCalling(m ModelEmitter, args []uint64, budget int, call func(sym uint32, args []uint64) (uint64, uint64)) Outcome fails objfmt.UndefinedLabel | objfmt.Unencodable | OutOfBudget | FrameFault | NotRun | Trapped {
+	try run(m, args, budget, true, call)
+}
+
+func noCall(_ uint32, _ []uint64) (uint64, uint64) { (uint64(0), uint64(0)) }
+
+// cpu is a run's machine state. Flags are kept as Compare's operands'
+// four flags; known is false once a form that clobbers them on amd64 ran.
+type cpu {
+	r       []uint64,
+	x       []uint64,
+	zf      bool,
+	sf      bool,
+	cf      bool,
+	of      bool,
+	known   bool,
+	frame   []byte,
+	lo      uint64,
+	open    bool,
+	sp      uint64,
+	savedBp uint64,
+}
+
+func newCpu() cpu {
+	let mut r = []uint64{}
+	let mut x = []uint64{}
+	for i in 0..16 {
+		r = r.Append(poison | uint64(i))
+		x = x.Append(poison | uint64(i+16))
+	}
+	r[int(objfmt.X64Rsp)] = stackTop - uint64(8)
+	cpu{r: r, x: x, zf: false, sf: false, cf: false, of: false, known: false, frame: []byte{}, lo: uint64(0), open: false, sp: stackTop - uint64(8), savedBp: uint64(0)}
+}
+
+func run(m ModelEmitter, args []uint64, budget int, calls bool, call func(sym uint32, args []uint64) (uint64, uint64)) Outcome fails objfmt.UndefinedLabel | objfmt.Unencodable | OutOfBudget | FrameFault | NotRun | Trapped {
+	if m.refused.Len() > 0 {
+		return m.refused[0]
+	}
+	let _ = try m.labelsPlaced()
+	if args.Len() > 6 {
+		return NotRun{Pc: 0, Op: "Run", Why: "more than six integer arguments"}
+	}
+	let mut c = newCpu()
+	for i, a in args {
+		c.r[int(modelArgs[i])] = a
+	}
+	let mut pc = 0
+	let mut steps = 0
+	for pc < m.ops.Len() {
+		if steps >= budget {
+			return OutOfBudget{steps}
+		}
+		steps = steps + 1
+		let o = m.ops[pc]
+		let at = pc
+		pc = pc + 1
+		if o.kind == kReturn || o.kind == kLeave {
+			try c.leave(o, at)
+			return Outcome{Ret0: c.r[int(objfmt.X64Rax)], Ret1: c.r[int(objfmt.X64Rdx)], Steps: steps}
+		}
+		if o.kind == kJump {
+			pc = m.target(o)
+		} else if o.kind == kJumpIf {
+			if !c.known {
+				return NotRun{Pc: at, Op: "JumpIf", Why: "the flags are not Compare's"}
+			}
+			if c.holds(o.a) {
+				pc = m.target(o)
+			}
+		} else if o.kind == kFloatJumpIf {
+			c.known = false
+			if floatHolds(o.c, c.fval(o.a, o.alt), c.fval(o.b, o.alt)) {
+				pc = m.target(o)
+			}
+		} else if o.kind == kCall {
+			try c.call(o, at, calls, call)
+		} else {
+			try c.step(o, at)
+		}
+		if c.r[int(objfmt.X64Rsp)] != c.sp {
+			return NotRun{Pc: at, Op: opName(o.kind), Why: "StackReg changed outside Enter and Leave"}
+		}
+	}
+	NotRun{Pc: pc, Op: "Run", Why: "ran past the last op"}
+}
+
+func target(m ModelEmitter, o mop) int {
+	let l = o.label()
+	if l >= 0 && l < m.labels.Len() { m.labels[l] } else { -1 }
+}
+
+func label(o mop) int {
+	if o.kind == kFloatJumpIf { o.disp } else { o.op }
+}
+
+// leave runs Leave or Return: Leave closes the frame Enter opened (of the
+// same size), Return needs none open, and either needs every callee-saved
+// register as it was at entry.
+func leave(c mut cpu, o mop, at int) bool fails NotRun {
+	if o.kind == kLeave {
+		if !c.open || uint64(c.frame.Len()) != o.v {
+			return NotRun{Pc: at, Op: "Leave", Why: "closes no frame of its size"}
+		}
+		c.open = false
+		c.r[int(objfmt.X64Rbp)] = c.savedBp
+		c.sp = stackTop - uint64(8)
+		c.r[int(objfmt.X64Rsp)] = c.sp
+	} else if c.open {
+		return NotRun{Pc: at, Op: "Return", Why: "returns with the frame open"}
+	}
+	for r in calleeSaved {
+		if c.r[int(r)] != poison|uint64(r) {
+			return NotRun{Pc: at, Op: opName(o.kind), Why: "a callee-saved register changed"}
+		}
+	}
+	true
+}
+
+func call(c mut cpu, o mop, at int, calls bool, hook func(sym uint32, args []uint64) (uint64, uint64)) bool fails NotRun {
+	if !calls {
+		return NotRun{Pc: at, Op: "Call", Why: "no hook answers calls (RunCalling takes one)"}
+	}
+	if c.sp%uint64(16) != uint64(0) {
+		return NotRun{Pc: at, Op: "Call", Why: "the stack is not 16-byte aligned"}
+	}
+	let mut args = []uint64{}
+	for r in modelArgs {
+		args = args.Append(c.r[int(r)])
+	}
+	let (r0, r1) = hook(uint32(o.op), args)
+	for r in callerSaved {
+		c.r[int(r)] = clobbered | uint64(r)
+	}
+	for i in 0..16 {
+		c.x[i] = clobbered | uint64(i+16)
+	}
+	c.r[int(objfmt.X64Rax)] = r0
+	c.r[int(objfmt.X64Rdx)] = r1
+	c.known = false
+	true
+}
+
+// step runs one straight-line op.
+func step(c mut cpu, o mop, at int) bool fails FrameFault | NotRun | Trapped {
+	let k = o.kind
+	let a = int(o.a)
+	if k == kMove {
+		c.r[a] = c.r[int(o.b)]
+	} else if k == kMoveImm {
+		c.r[a] = o.v
+	} else if k == kLoad {
+		let off = try c.span(addr(c.r[int(o.b)], o.disp), o.w, at)
+		c.r[a] = extend(c.read(off, o.w), o.w, o.alt)
+	} else if k == kStore {
+		let off = try c.span(addr(c.r[int(o.b)], o.disp), o.w, at)
+		c.write(off, o.w, c.r[a])
+	} else if k == kLoadIndex {
+		let off = try c.span(c.r[int(o.b)]+c.r[int(o.c)]*uint64(o.w), o.w, at)
+		c.r[a] = c.read(off, o.w)
+	} else if k == kAddrOf {
+		c.r[a] = addr(c.r[int(o.b)], o.disp)
+	} else if k == kArith || k == kArithImm {
+		let rhs = if k == kArith { c.r[int(o.b)] } else { o.v }
+		c.r[a] = arith(o.op, c.r[a], rhs)
+		c.known = false
+	} else if k == kUnary {
+		c.r[a] = if o.op == objfmt.UnaryNeg { uint64(0) - c.r[a] } else { ^c.r[a] }
+		c.known = false
+	} else if k == kDivide {
+		try c.divide(o, at)
+		c.known = false
+	} else if k == kShift || k == kShiftImm {
+		let n = if k == kShift { c.r[int(o.b)] & uint64(63) } else { o.v }
+		c.r[a] = shift(o.op, c.r[a], n)
+		c.known = false
+	} else if k == kExtend {
+		c.r[a] = extend(c.r[a], o.w, o.alt)
+	} else if k == kCompare || k == kCompareImm {
+		let rhs = if k == kCompare { c.r[int(o.b)] } else { o.v }
+		c.setFlags(c.r[a], rhs)
+	} else if k == kSetIf {
+		if !c.known {
+			return NotRun{Pc: at, Op: "SetIf", Why: "the flags are not Compare's"}
+		}
+		c.r[a] = if c.holds(uint8(o.op)) { uint64(1) } else { uint64(0) }
+	} else if k == kEnter {
+		if c.open {
+			return NotRun{Pc: at, Op: "Enter", Why: "a frame is open already"}
+		}
+		c.savedBp = c.r[int(objfmt.X64Rbp)]
+		c.r[int(objfmt.X64Rbp)] = stackTop - uint64(16)
+		c.lo = stackTop - uint64(16) - o.v
+		c.sp = c.lo
+		c.r[int(objfmt.X64Rsp)] = c.lo
+		c.frame = []byte{poisonByte}.Repeat(int(o.v))
+		c.open = true
+	} else if k == kTrap {
+		return Trapped{Pc: at, Why: "Trap"}
+	} else if k == kFloatFMA && !o.alt {
+		return NotRun{Pc: at, Op: "FloatFMA", Why: "a single's fused multiply-add: a double FMA rounded to a single rounds twice"}
+	} else if k >= kFloatFromBits {
+		c.float(o)
+	} else {
+		return NotRun{Pc: at, Op: opName(k), Why: "the model does not run it"}
+	}
+	true
+}
+
+// addr is base+disp, wrapping as amd64's address arithmetic does.
+func addr(base uint64, disp int) uint64 { base + bits.Unsigned64(int64(disp)) }
+
+// span is the frame offset of the w bytes at address p, refused unless
+// they all lie in the open frame.
+func span(c cpu, p uint64, w int, at int) int fails FrameFault {
+	let n = uint64(c.frame.Len())
+	if !c.open || p < c.lo || p-c.lo > n || n-(p-c.lo) < uint64(w) {
+		return FrameFault{Pc: at, Addr: p, Width: w}
+	}
+	int(p - c.lo)
+}
+
+// read is the w bytes at frame offset off, little-endian.
+func read(c cpu, off int, w int) uint64 {
+	let mut v = uint64(0)
+	for i in 0..w {
+		v = v | (uint64(c.frame[off+i]) << uint64(8*i))
+	}
+	v
+}
+
+func write(c mut cpu, off int, w int, v uint64) {
+	for i in 0..w {
+		c.frame[off+i] = byte((v >> uint64(8*i)) & uint64(0xff))
+	}
+}
+
+func arith(op int, x uint64, y uint64) uint64 {
+	if op == objfmt.ArithAdd {
+		return x + y
+	}
+	if op == objfmt.ArithSub {
+		return x - y
+	}
+	if op == objfmt.ArithMul {
+		return x * y
+	}
+	if op == objfmt.ArithAnd {
+		return x & y
+	}
+	if op == objfmt.ArithOr {
+		return x | y
+	}
+	x ^ y
+}
+
+func shift(op int, x uint64, n uint64) uint64 {
+	if op == objfmt.ShiftLeft {
+		return x << n
+	}
+	if op == objfmt.ShiftRight {
+		return x >> n
+	}
+	bits.Unsigned64(bits.Signed64(x) >> n)
+}
+
+// extend is v's low w bytes, sign- or zero-extended.
+func extend(v uint64, w int, signed bool) uint64 {
+	if w == 8 {
+		return v
+	}
+	if !signed {
+		return v & ((uint64(1) << uint64(8*w)) - uint64(1))
+	}
+	if w == 4 {
+		return bits.Unsigned64(int64(bits.Signed32(uint32(v & uint64(0xffffffff)))))
+	}
+	if w == 2 {
+		return bits.Unsigned64(int64(bits.Signed16(uint16(v & uint64(0xffff)))))
+	}
+	bits.Unsigned64(int64(bits.Signed8(uint8(v & uint64(0xff)))))
+}
+
+// divide is amd64's div and idiv: RetReg(0) the quotient and RetReg(1)
+// the remainder, then the remainder in RetReg(0) when rem.
+func divide(c mut cpu, o mop, at int) bool fails Trapped {
+	let x = c.r[int(objfmt.X64Rax)]
+	let y = c.r[int(o.b)]
+	if y == uint64(0) {
+		return Trapped{Pc: at, Why: "divide by zero"}
+	}
+	if o.alt {
+		let sx = bits.Signed64(x)
+		let sy = bits.Signed64(y)
+		if x == minInt64Bits && sy == int64(-1) {
+			return Trapped{Pc: at, Why: "the least integer divided by -1"}
+		}
+		c.r[int(objfmt.X64Rax)] = bits.Unsigned64(sx / sy)
+		c.r[int(objfmt.X64Rdx)] = bits.Unsigned64(sx % sy)
+	} else {
+		c.r[int(objfmt.X64Rax)] = x / y
+		c.r[int(objfmt.X64Rdx)] = x % y
+	}
+	if o.disp == 1 {
+		c.r[int(objfmt.X64Rax)] = c.r[int(objfmt.X64Rdx)]
+	}
+	true
+}
+
+// setFlags is amd64's cmp: the flags of l - r.
+func setFlags(c mut cpu, l uint64, r uint64) {
+	let d = l - r
+	c.zf = d == uint64(0)
+	c.sf = d>>uint64(63) == uint64(1)
+	c.cf = l < r
+	c.of = ((l^r)&(l^d))>>uint64(63) == uint64(1)
+	c.known = true
+}
+
+// holds is whether cond holds on the flags, by amd64's condition codes.
+func holds(c cpu, cond uint8) bool {
+	if cond == objfmt.CondEq {
+		return c.zf
+	}
+	if cond == objfmt.CondNe {
+		return !c.zf
+	}
+	if cond == objfmt.CondHs {
+		return !c.cf
+	}
+	if cond == objfmt.CondLo {
+		return c.cf
+	}
+	if cond == objfmt.CondHi {
+		return !c.cf && !c.zf
+	}
+	if cond == objfmt.CondLs {
+		return c.cf || c.zf
+	}
+	if cond == objfmt.CondGe {
+		return c.sf == c.of
+	}
+	if cond == objfmt.CondLt {
+		return c.sf != c.of
+	}
+	if cond == objfmt.CondGt {
+		return !c.zf && c.sf == c.of
+	}
+	c.zf || c.sf != c.of
+}
+
+// floatHolds is an IEEE compare: with a NaN only CondNe holds.
+func floatHolds(rel uint8, x float64, y float64) bool {
+	if rel == objfmt.CondEq {
+		return x == y
+	}
+	if rel == objfmt.CondNe {
+		return x != y
+	}
+	if rel == objfmt.CondLt {
+		return x < y
+	}
+	if rel == objfmt.CondLe {
+		return x <= y
+	}
+	if rel == objfmt.CondGt {
+		return x > y
+	}
+	x >= y
+}
+
+// fval is float register f's value, a single widened exactly.
+func fval(c cpu, f uint8, double bool) float64 {
+	if double { math.Float64frombits(c.x[int(f)]) } else { float64(math.Float32frombits(uint32(c.x[int(f)] & uint64(0xffffffff)))) }
+}
+
+func single(b uint64) float32 { math.Float32frombits(uint32(b & uint64(0xffffffff))) }
+
+func singleBits(f float32) uint64 { uint64(math.Float32bits(f)) }
+
+// float runs a float form, one IEEE operation rounded to nearest; a
+// single's result is its 32 bits, the register's upper bits zero.
+func float(c mut cpu, o mop) {
+	let k = o.kind
+	let a = int(o.a)
+	let b = int(o.b)
+	let d = o.alt
+	if k == kFloatFromBits {
+		c.x[a] = if d { c.r[b] } else { c.r[b] & uint64(0xffffffff) }
+	} else if k == kFloatToBits {
+		c.r[a] = if d { c.x[b] } else { c.x[b] & uint64(0xffffffff) }
+	} else if k == kFloatArith {
+		c.x[a] = if d { math.Float64bits(farith(o.disp, math.Float64frombits(c.x[a]), math.Float64frombits(c.x[b]))) } else { singleBits(farith32(o.disp, single(c.x[a]), single(c.x[b]))) }
+	} else if k == kFloatSqrt {
+		c.x[a] = if d { math.Float64bits(math.Sqrt(math.Float64frombits(c.x[b]))) } else { singleBits(float32(math.Sqrt(float64(single(c.x[b]))))) }
+	} else if k == kFloatFMA {
+		c.x[a] = math.Float64bits(math.FMA(math.Float64frombits(c.x[b]), math.Float64frombits(c.x[int(o.c)]), math.Float64frombits(c.x[a])))
+	} else if k == kIntToFloat {
+		c.x[a] = if d { math.Float64bits(float64(bits.Signed64(c.r[b]))) } else { singleBits(float32(bits.Signed64(c.r[b]))) }
+	} else if k == kFloatToInt {
+		c.r[a] = truncBits(c.fval(o.b, d))
+	} else {
+		c.x[a] = if d { math.Float64bits(float64(single(c.x[b]))) } else { singleBits(float32(math.Float64frombits(c.x[b]))) }
+	}
+}
+
+func farith(op int, x float64, y float64) float64 {
+	if op == objfmt.ArithAdd { x + y } else if op == objfmt.ArithSub { x - y } else if op == objfmt.ArithMul { x * y } else { x / y }
+}
+
+func farith32(op int, x float32, y float32) float32 {
+	if op == objfmt.ArithAdd { x + y } else if op == objfmt.ArithSub { x - y } else if op == objfmt.ArithMul { x * y } else { x / y }
+}
+
+// truncBits is amd64's cvttsd2si: f toward zero, and the least integer
+// (the "integer indefinite") for a NaN or a value out of range.
+func truncBits(f float64) uint64 {
+	if f != f || f >= 9223372036854775808.0 || f < -9223372036854775808.0 {
+		return minInt64Bits
+	}
+	bits.Unsigned64(int64(f))
+}
+
+let opNames = []string{"Move", "MoveImm", "Load", "Store", "LoadIndex", "AddrOf", "AddrSym", "Arith", "ArithImm", "Unary", "Divide", "Shift", "ShiftImm", "Extend", "Compare", "CompareImm", "SetIf", "Jump", "JumpIf", "Call", "CallReg", "Enter", "Leave", "Return", "Trap", "FloatFromBits", "FloatToBits", "FloatArith", "FloatSqrt", "FloatFMA", "FloatJumpIf", "IntToFloat", "FloatToInt", "FloatResize"}
+
+func opName(k int) string {
+	if k >= 0 && k < opNames.Len() { opNames[k] } else { "op" }
+}
+
+// ModelComputesAsErgoDoes: for drawn a, b and n, each integer form run by
+// the model (MoveImm a and b, the form, Return) gives what Ergo computes
+// for the same operator on the same bits: add, sub, mul, and, or, xor,
+// the immediate forms, neg and not, divide and remainder, the three
+// shifts by register and by immediate, the extensions, and every
+// condition through Compare and SetIf, CompareImm and SetIf, and Compare
+// and JumpIf, on (a, b), (b, a) and (a, a). Ergo's integer arithmetic
+// wraps (types.md, Signed-64 wrap), so its own operators are the oracle.
+law ModelComputesAsErgoDoes(a int64, b int64, n uint8) {
+	let ua = bits.Unsigned64(a)
+	let ub = bits.Unsigned64(b)
+	let k = int(bits.Signed32(uint32(ub & uint64(0xffffffff))))
+	let s = uint64(n) & uint64(63)
+	let arithOk = binary(objfmt.ArithAdd, ua, ub) == some(bits.Unsigned64(a+b)) && binary(objfmt.ArithSub, ua, ub) == some(bits.Unsigned64(a-b)) && binary(objfmt.ArithMul, ua, ub) == some(bits.Unsigned64(a*b)) && binary(objfmt.ArithAnd, ua, ub) == some(ua&ub) && binary(objfmt.ArithOr, ua, ub) == some(ua|ub) && binary(objfmt.ArithXor, ua, ub) == some(ua^ub)
+	let immOk = withImm(objfmt.ArithAdd, ua, k) == some(bits.Unsigned64(a+int64(k))) && withImm(objfmt.ArithSub, ua, k) == some(bits.Unsigned64(a-int64(k)))
+	let unaryOk = unary(objfmt.UnaryNeg, ua) == some(bits.Unsigned64(int64(0)-a)) && unary(objfmt.UnaryNot, ua) == some(^ua)
+	let shiftOk = shifted(objfmt.ShiftLeft, ua, uint64(n), false) == some(ua<<s) && shifted(objfmt.ShiftRight, ua, uint64(n), false) == some(ua>>s) && shifted(objfmt.ShiftArith, ua, uint64(n), false) == some(bits.Unsigned64(a>>s)) && shifted(objfmt.ShiftLeft, ua, s, true) == some(ua<<s) && shifted(objfmt.ShiftRight, ua, s, true) == some(ua>>s) && shifted(objfmt.ShiftArith, ua, s, true) == some(bits.Unsigned64(a>>s))
+	let extendOk = extended(ua, 1, true) == some(bits.Unsigned64(int64(bits.Signed8(uint8(ua&uint64(0xff)))))) && extended(ua, 2, true) == some(bits.Unsigned64(int64(bits.Signed16(uint16(ua&uint64(0xffff)))))) && extended(ua, 4, true) == some(bits.Unsigned64(int64(bits.Signed32(uint32(ua&uint64(0xffffffff)))))) && extended(ua, 1, false) == some(ua&uint64(0xff)) && extended(ua, 4, false) == some(ua&uint64(0xffffffff)) && extended(ua, 8, true) == some(ua)
+	arithOk && immOk && unaryOk && shiftOk && extendOk && divides(a, b) && comparesAsErgo(a, b) && comparesAsErgo(b, a) && comparesAsErgo(a, a) && comparesImmAsErgo(a, int64(k))
+}
+
+// ModelFrameKeepsWhatIsStored: in a frame Enter opened, a Store of v to a
+// slot followed by a Load of the same slot gives v's low bytes (sign- or
+// zero-extended as the Load says); a Load above the frame (its saved
+// frame pointer), below it, or with no frame open is a FrameFault.
+law ModelFrameKeepsWhatIsStored(v int64, slot uint8, wi uint8) {
+	let uv = bits.Unsigned64(v)
+	let w = []int{1, 2, 4, 8}[int(wi%uint8(4))]
+	let disp = -8 * (1 + int(slot%uint8(8)))
+	let zero = stored(uv, disp, w, false) == some(extend(uv, w, false))
+	let sign = stored(uv, disp, w, true) == some(extend(uv, w, true))
+	zero && sign && faults(64, 0) && faults(64, -72) && faults(0, -8) && !faults(64, -64)
+}
+
+// ModelStopsAtItsBudget: a loop counting t down to zero takes 3t + 2
+// steps; it returns 0 under a budget of exactly that and is OutOfBudget
+// under one step less.
+law ModelStopsAtItsBudget(t uint8) {
+	let times = int(t%uint8(16)) + 1
+	let mut e = New()
+	let r = e.RetReg(0)
+	e.MoveImm(r, uint64(times))
+	let top = e.Label()
+	e.Place(top)
+	e.ArithImm(objfmt.ArithSub, r, 1)
+	e.CompareImm(r, 0)
+	e.JumpIf(objfmt.CondNe, top)
+	e.Return()
+	let need = 3*times + 2
+	let full = Run(e, []uint64{}, need) catch { case objfmt.UndefinedLabel | objfmt.Unencodable | OutOfBudget | FrameFault | NotRun | Trapped: return false }
+	let short = Run(e, []uint64{}, need-1) catch {
+	case OutOfBudget as o:
+		return full.Ret0 == uint64(0) && full.Steps == need && o.Steps == need-1
+	case objfmt.UndefinedLabel | objfmt.Unencodable | FrameFault | NotRun | Trapped:
+		return false
+	}
+	short.Steps < 0
+}
+
+// some is a run's RetReg(0) as (value, ran); a refusal is (0, false).
+func some(v uint64) (uint64, bool) { (v, true) }
+
+func ret0(e ModelEmitter) (uint64, bool) {
+	let o = Run(e, []uint64{}, 64) catch { case objfmt.UndefinedLabel | objfmt.Unencodable | OutOfBudget | FrameFault | NotRun | Trapped: return (uint64(0), false) }
+	(o.Ret0, true)
+}
+
+// operands is an emitter with x in RetReg(0) and y in TmpReg(0).
+func operands(x uint64, y uint64) ModelEmitter {
+	let mut e = New()
+	e.MoveImm(e.RetReg(0), x)
+	e.MoveImm(e.TmpReg(0), y)
+	e
+}
+
+func binary(op int, x uint64, y uint64) (uint64, bool) {
+	let mut e = operands(x, y)
+	e.Arith(op, e.RetReg(0), e.TmpReg(0))
+	e.Return()
+	ret0(e)
+}
+
+func withImm(op int, x uint64, k int) (uint64, bool) {
+	let mut e = operands(x, uint64(0))
+	e.ArithImm(op, e.RetReg(0), k)
+	e.Return()
+	ret0(e)
+}
+
+func unary(op int, x uint64) (uint64, bool) {
+	let mut e = operands(x, uint64(0))
+	e.Unary(op, e.RetReg(0))
+	e.Return()
+	ret0(e)
+}
+
+func shifted(op int, x uint64, n uint64, imm bool) (uint64, bool) {
+	let mut e = operands(x, uint64(0))
+	if imm {
+		e.ShiftImm(op, e.RetReg(0), int(n&uint64(63)))
+	} else {
+		e.MoveImm(e.ShiftCountReg(), n)
+		e.Shift(op, e.RetReg(0), e.ShiftCountReg())
+	}
+	e.Return()
+	ret0(e)
+}
+
+func extended(x uint64, w int, signed bool) (uint64, bool) {
+	let mut e = operands(x, uint64(0))
+	e.Extend(e.RetReg(0), w, signed)
+	e.Return()
+	ret0(e)
+}
+
+func quotient(x uint64, y uint64, signed bool, rem bool) (uint64, bool) {
+	let mut e = operands(x, y)
+	e.Divide(e.RetReg(0), e.TmpReg(0), signed, rem)
+	e.Return()
+	ret0(e)
+}
+
+// divides: Divide gives Ergo's / and % on both signs, and a zero divisor
+// (or the least integer over -1, signed) is Trapped, never a value.
+func divides(a int64, b int64) bool {
+	let ua = bits.Unsigned64(a)
+	let ub = bits.Unsigned64(b)
+	let (_, ranZero) = quotient(ua, uint64(0), false, false)
+	let (_, ranLeast) = quotient(minInt64Bits, bits.Unsigned64(int64(-1)), true, false)
+	let unsignedOk = b == int64(0) || quotient(ua, ub, false, false) == some(ua/ub) && quotient(ua, ub, false, true) == some(ua%ub)
+	let signedOk = b == int64(0) || ua == minInt64Bits && b == int64(-1) || quotient(ua, ub, true, false) == some(bits.Unsigned64(a/b)) && quotient(ua, ub, true, true) == some(bits.Unsigned64(a%b))
+	!ranZero && !ranLeast && unsignedOk && signedOk
+}
+
+// ergoHolds is cond as Ergo's own comparison of x and y.
+func ergoHolds(cond uint8, x int64, y int64) bool {
+	let ux = bits.Unsigned64(x)
+	let uy = bits.Unsigned64(y)
+	if cond == objfmt.CondEq { x == y } else if cond == objfmt.CondNe { x != y } else if cond == objfmt.CondHs { ux >= uy } else if cond == objfmt.CondLo { ux < uy } else if cond == objfmt.CondHi { ux > uy } else if cond == objfmt.CondLs { ux <= uy } else if cond == objfmt.CondGe { x >= y } else if cond == objfmt.CondLt { x < y } else if cond == objfmt.CondGt { x > y } else { x <= y }
+}
+
+func bit(b bool) uint64 { if b { uint64(1) } else { uint64(0) } }
+
+// comparesAsErgo: Compare then SetIf, and Compare then JumpIf, decide each
+// condition as Ergo's comparison does.
+func comparesAsErgo(x int64, y int64) bool {
+	for cond in modelConds {
+		let want = some(bit(ergoHolds(cond, x, y)))
+		let mut set = operands(bits.Unsigned64(x), bits.Unsigned64(y))
+		set.Compare(set.RetReg(0), set.TmpReg(0))
+		set.SetIf(cond, set.RetReg(0))
+		set.Return()
+		let mut jump = operands(bits.Unsigned64(x), bits.Unsigned64(y))
+		jump.Compare(jump.RetReg(0), jump.TmpReg(0))
+		let taken = jump.Label()
+		jump.JumpIf(cond, taken)
+		jump.MoveImm(jump.RetReg(0), uint64(0))
+		jump.Return()
+		jump.Place(taken)
+		jump.MoveImm(jump.RetReg(0), uint64(1))
+		jump.Return()
+		if ret0(set) != want || ret0(jump) != want {
+			return false
+		}
+	}
+	true
+}
+
+// comparesImmAsErgo: CompareImm with a 32-bit immediate, sign-extended,
+// then SetIf.
+func comparesImmAsErgo(x int64, k int64) bool {
+	for cond in modelConds {
+		let mut e = operands(bits.Unsigned64(x), uint64(0))
+		e.CompareImm(e.RetReg(0), int(k))
+		e.SetIf(cond, e.RetReg(0))
+		e.Return()
+		if ret0(e) != some(bit(ergoHolds(cond, x, k))) {
+			return false
+		}
+	}
+	true
+}
+
+// stored is a Store of v at FrameReg+disp, w bytes wide, then a Load of
+// the same slot, in a 64-byte frame.
+func stored(v uint64, disp int, w int, signed bool) (uint64, bool) {
+	let mut e = New()
+	e.Enter(uint32(64))
+	e.MoveImm(e.TmpReg(0), v)
+	e.Store(e.TmpReg(0), e.FrameReg(), disp, w)
+	e.Load(e.RetReg(0), e.FrameReg(), disp, w, signed)
+	e.Leave(uint32(64))
+	ret0(e)
+}
+
+// faults is whether an 8-byte Load at FrameReg+disp, in a frame of size
+// bytes (none when size is 0), is a FrameFault.
+func faults(size uint32, disp int) bool {
+	let mut e = New()
+	if size > uint32(0) {
+		e.Enter(size)
+	}
+	e.Load(e.RetReg(0), e.FrameReg(), disp, 8, false)
+	if size > uint32(0) {
+		e.Leave(size)
+	} else {
+		e.Return()
+	}
+	let _ = Run(e, []uint64{}, 64) catch {
+	case FrameFault:
+		return true
+	case objfmt.UndefinedLabel | objfmt.Unencodable | OutOfBudget | NotRun | Trapped:
+		return false
+	}
+	false
+}
