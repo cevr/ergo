@@ -766,7 +766,7 @@ site with missing in examples/atlas/cmd/atlas: with main.ergo 159:10 op 0: Sched
 site with missing in examples/atlas/cmd/atlas: with pool.ergo 184:3 op 0: Scheduler <- #0
 site with missing in examples/canvas-scenes/script: with explore_tests.ergo 40:2 op 0: Scheduler <- #0
 site with missing in examples/chat/memory: with paths_model_concurrent_tests.ergo 274:3 op 0: Scheduler <- #0
-site with missing in examples/counter-gui/cmd/counter-gui: with main.ergo 69:2 op 0: Scheduler <- #0
+site with missing in examples/counter-gui/cmd/counter-gui: with main.ergo 70:2 op 0: Scheduler <- #0
 site with missing in examples/counter-gui/view: with explore_tests.ergo 10:2 op 0: Scheduler <- #0
 site with missing in examples/counter-list/script: with explore_tests.ergo 23:2 op 0: Scheduler <- #0
 site with missing in examples/cron/cmd/cron: with main.ergo 130:4 op 0: Scheduler <- #1
@@ -840,7 +840,7 @@ site with missing in examples/stopwatch/script: with explore_tests.ergo 13:2 op 
 site with missing in examples/stopwatch/script: with explore_tests.ergo 13:2 op 0: time.Clock <- #0
 site with missing in examples/tally-board/board: with board.ergo 206:2 op 0: Scheduler <- #0
 site with missing in examples/task-board/script: with explore_tests.ergo 45:2 op 0: Scheduler <- #0
-site with missing in examples/todo-gui/cmd/todo-gui: with main.ergo 69:2 op 0: Scheduler <- #0
+site with missing in examples/todo-gui/cmd/todo-gui: with main.ergo 70:2 op 0: Scheduler <- #0
 site with missing in examples/todo-gui/view: with explore_tests.ergo 25:2 op 0: Scheduler <- #0
 site with missing in examples/transfers/script: with explore_tests.ergo 25:2 op 0: Scheduler <- #1
 site with missing in examples/transfers/script: with explore_tests.ergo 25:2 op 0: time.Clock <- #0

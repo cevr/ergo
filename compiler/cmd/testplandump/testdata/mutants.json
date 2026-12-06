@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of compiler/cmd/testplandump, the Ergo-written plan dump internal/selfhostcheck's testplan agreement test reads (V-TESTPLANDUMP-OUTSIDE-INDEX). A corpus unit types beside the std packages it names, and the plan reads its deps in the store's import order: store.Canon names a type's origin at the import index the store bound it with, while the typing deps put the prelude and bases first.",
+  "mutants": [
+    {
+      "name": "testplandump-outside-unit-index",
+      "origin": "wf10 V-TESTPLANDUMP-OUTSIDE-INDEX",
+      "file": "compiler/cmd/testplandump/main.ergo",
+      "from": "\tlet mut deps = []expr.Dep{}\n",
+      "to": "\tlet mut deps = t.K.Deps\n",
+      "rule": "The deps planTyped gives the plan are the store's imports in the store's order: an imported type's origin (store.Canon, declName) indexes the store's import list, not the typing deps' prelude and bases first, so the typing deps read a prelude decl for a std type of another package (the corpus dump panicked: index out of range [86] with length 14).",
+      "killers": [
+        "compiler/cmd/testplandump:OutsideUnitsTypeBesideTheCorpus",
+        "internal/selfhostcheck:TestCompilerTestplanAgrees"
+      ]
+    }
+  ]
+}
