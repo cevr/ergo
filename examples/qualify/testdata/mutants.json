@@ -1,0 +1,143 @@
+{
+  "about": "qualify's application mutants across s3fake, providers and cmd/qualify; each is killed by qualify's package laws or the example's CLI cases (examples:qualify).",
+  "mutants": [
+    {
+      "name": "s3fake-name-ignores-if-match-collides",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/s3fake/s3fake.ergo",
+      "decl": "Name",
+      "from": "\tcase IgnoresIfMatch:\n\t\t\"ignores-if-match\"",
+      "to": "\tcase IgnoresIfMatch:\n\t\t\"faithful\"",
+      "rule": "Each fault variant maps to a distinct kebab-case name that round-trips through ParseFault.",
+      "killers": [
+        "examples/qualify/s3fake:law:NamesRoundTrip",
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "s3fake-handler-keeps-if-match",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/s3fake/s3fake.ergo",
+      "decl": "Handler",
+      "from": "\t\t\tcase IgnoresIfMatch:\n\t\t\t\treturn serve(http.Request{..r, Header: without(r.Header, \"If-Match\")})",
+      "to": "\t\t\tcase IgnoresIfMatch:\n\t\t\t\treturn serve(r)",
+      "rule": "The IgnoresIfMatch fault strips the If-Match header before forwarding PUT requests.",
+      "killers": [
+        "examples/qualify/providers:law:EachFaultIsNamed",
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "s3fake-list-first-page-only-keeps-truncated",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/s3fake/s3fake.ergo",
+      "decl": "list",
+      "from": "\tcase FirstPageOnly:\n\t\ts3.ListObjectsV2Output{..out, IsTruncated: option.Some[bool]{false}, NextContinuationToken: option.None}",
+      "to": "\tcase FirstPageOnly:\n\t\tout",
+      "rule": "The FirstPageOnly fault marks every listing page untruncated and drops its continuation token.",
+      "killers": [
+        "examples/qualify/providers:law:EachFaultIsNamed",
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "s3fake-list-stale-returns-unseen",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/s3fake/s3fake.ergo",
+      "decl": "list",
+      "from": "\t\tlet kept = slices.Filter(out.Contents, func(o s3.Object) bool { seen.Get(textOf(o.Key)) != option.None })",
+      "to": "\t\tlet kept = slices.Filter(out.Contents, func(o s3.Object) bool { seen.Get(textOf(o.Key)) == option.None })",
+      "rule": "The ListsStale fault withholds newly written keys until an earlier listing has already observed them.",
+      "killers": [
+        "examples/qualify/providers:law:EachFaultIsNamed",
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "providers-open-store-s3-fake-not-faithful",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/providers/providers.ergo",
+      "decl": "openStore",
+      "from": "\t\tlet name = if address == \"s3-fake\" { \"faithful\" } else { strings.TrimPrefix(address, \"s3-fake:\") }",
+      "to": "\t\tlet name = if address == \"s3-fake\" { \"lists-stale\" } else { strings.TrimPrefix(address, \"s3-fake:\") }",
+      "rule": "The bare s3-fake address opens the faithful fake S3 service.",
+      "killers": [
+        "examples/qualify/providers:law:InProcessQualifies",
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "providers-fake-s3-page-too-large",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/providers/providers.ergo",
+      "decl": "FakeS3",
+      "from": "s3fake.New(fault, Page)",
+      "to": "s3fake.New(fault, Page+100)",
+      "rule": "FakeS3 configures its listing page size to Page keys so multi-page listing laws exercise pagination.",
+      "killers": [
+        "examples/qualify/providers:law:EachFaultIsNamed",
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "providers-broken-lists-stale-wrong-law",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/providers/providers.ergo",
+      "decl": "broken",
+      "from": "\tcase s3fake.ListsStale:\n\t\t\"ListAfterWrite\"",
+      "to": "\tcase s3fake.ListsStale:\n\t\t\"PutIfMatchRefusesStale\"",
+      "rule": "EachFaultIsNamed checks that ListsStale specifically fails ListAfterWrite.",
+      "killers": [
+        "examples/qualify/providers:law:EachFaultIsNamed"
+      ]
+    },
+    {
+      "name": "main-cloud-s3-not-refused",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/cmd/qualify/main.ergo",
+      "decl": "main",
+      "from": "\t\tif contract == stores.Contract && (strings.HasPrefix(address, \"s3://\") || strings.HasPrefix(address, \"s3+https://\")) {",
+      "to": "\t\tif contract == stores.Contract && strings.HasPrefix(address, \"s3+https://\") {",
+      "rule": "Cloud s3:// addresses are refused with the SigV4 reason rather than falling through to unknown-address.",
+      "killers": [
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "main-endpoint-page-off",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/cmd/qualify/main.ergo",
+      "decl": "endpoint",
+      "from": "\tstores.Suite(storeS3.New(s3.New(origin{net: net, base: \"http://\" + parts[0]}, aws.Unsigned), parts[1]), address, page)",
+      "to": "\tstores.Suite(storeS3.New(s3.New(origin{net: net, base: \"http://\" + parts[0]}, aws.Unsigned), parts[1]), address, page+100)",
+      "rule": "endpoint passes the parsed ?page=N query value into stores.Suite as its page size.",
+      "killers": [
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "main-urlof-query-separator-flipped",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/cmd/qualify/main.ergo",
+      "decl": "urlOf",
+      "from": "\t\tquery = query + (if i == 0 { \"?\" } else { \"&\" }) + url.QueryEscape(f.Name) + \"=\" + url.QueryEscape(f.Value)",
+      "to": "\t\tquery = query + (if i != 0 { \"?\" } else { \"&\" }) + url.QueryEscape(f.Name) + \"=\" + url.QueryEscape(f.Value)",
+      "rule": "urlOf starts the first query field with '?' and separates subsequent fields with '&'.",
+      "killers": [
+        "examples:qualify"
+      ]
+    },
+    {
+      "name": "main-against-starts-faithful-server",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/cmd/qualify/main.ergo",
+      "decl": "main",
+      "from": "\t\tlet addr = try started(process, args[1])",
+      "to": "\t\tlet addr = try started(process, \"faithful\")",
+      "rule": "The against subcommand spawns serve-s3 with the requested fault argument rather than faithful.",
+      "killers": [
+        "examples:qualify"
+      ]
+    }
+  ]
+}
