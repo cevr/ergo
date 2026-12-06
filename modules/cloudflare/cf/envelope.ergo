@@ -43,10 +43,10 @@ type Envelope[T] {
 	ResultInfo option.Option[ResultInfo],
 }
 
-type wireEnvelope[T wire] {
+type wireEnvelope {
 	Success    bool,
 	Errors     []ApiError,
-	Result     T,
+	Result     string,
 	ResultInfo json.Optional[ResultInfo] "result_info",
 }
 
@@ -195,17 +195,19 @@ func resultInfoOf(raw json.Optional[json.Nullable[ResultInfo]]) option.Option[Re
 	}
 }
 
-// EncodeEnvelope serializes result and optional ResultInfo into a Cloudflare
-// REST-JSON success envelope.
-func EncodeEnvelope[T wire](result T, info option.Option[ResultInfo]) string needs wired[T] {
+// EncodeEnvelope serializes a result string and optional ResultInfo into a
+// Cloudflare REST-JSON success envelope. The result travels as a string: a
+// typed payload is written by the caller's own codec, and its text is the
+// result field.
+func EncodeEnvelope(result string, info option.Option[ResultInfo]) string {
 	let ri = match info {
 	case option.Some{v}:
 		json.Present{v}
 	case option.None:
 		json.Absent
 	}
-	let env = wireEnvelope[T]{Success: true, Errors: []ApiError{}, Result: result, ResultInfo: ri}
-	json.Encode(json.Codec[wireEnvelope[T]]{MaxBytes: 0, MaxDepth: 0}, env)
+	let env = wireEnvelope{Success: true, Errors: []ApiError{}, Result: result, ResultInfo: ri}
+	json.Encode(json.Codec[wireEnvelope]{MaxBytes: 0, MaxDepth: 0}, env)
 }
 
 // EncodeErrorEnvelope serializes errors into a Cloudflare REST-JSON failure
