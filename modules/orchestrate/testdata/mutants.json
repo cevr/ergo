@@ -132,9 +132,9 @@
     {
       "name": "orch2-mutate-landed-commitment",
       "origin": "wf10/ORCH-2",
-      "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\tcase CommitLanded | CommitDecided | CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n",
-      "to": "\tcase CommitDecided, CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n\tcase CommitLanded:\n",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\tcase (CommitLanded, ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease | ActCommitReopen):\n\t\tmachines.Reject\n",
+      "to": "\tcase (CommitLanded, ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease | ActCommitReopen):\n\t\tmachines.Stay[CommitmentStatus]{Next: CommitLanded}\n",
       "rule": "A landed commitment is monotone terminal and cannot be reassigned, relanded, or decided: CommitmentLandedMonotone.",
       "killers": [
         "modules/orchestrate/orchestrate:law:CommitmentLandedMonotone"
