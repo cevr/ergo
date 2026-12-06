@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import os
@@ -28,7 +29,7 @@ test BoolTextsAreStaticBlocks {
 	}
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRC("rc_booltext", rc.Insert(p), rt, true)
 		assert nativeObs(st, out, err, true) == "str:truefalse"
 	}

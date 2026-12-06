@@ -232,7 +232,7 @@ test EmitLinkedRCGeneratedProgramsAgreeAndLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for seed in 0..16 {
 			let p = genRCProgram(seed)
 			let (wantRes, wantObs) = interpRunObs(p)
@@ -409,7 +409,7 @@ test EmitLinkedRCSeqAndMapAgreeAndLeakZero {
 	let rcErr = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "")
 	assert rcErr == ""
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRC("rc_seq_map_all", rcp, rt, true)
 		assert nativeObs(st, out, err, true) == wantObs
 	}
@@ -610,7 +610,7 @@ test EmitSeqSetIndexUniqueWritesZeroCopies {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -667,7 +667,7 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 	// The shape reads at an index no OMapNext gave: Verify refuses it.
 	assert mir.Verify(mir.ProgramToSSA(p), 0).Len() > 0
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, _, err) = try runNativeRC("rc_seed23", rcp, rt, true)
 		assert st == 2
 		assert strings.Contains(err, "[0] with length 1")

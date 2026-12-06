@@ -1,5 +1,6 @@
 import compiler/check/modcheck
 import compiler/contentmap
+import compiler/nativert
 import compiler/nb2
 import compiler/nb2/mir
 import compiler/objfmt
@@ -56,7 +57,7 @@ test EmitIfaceTestdataCompilesAndRunsNatively {
 		assert sawMake && sawCall
 		let want = interpObs(prog)
 		assert want == "int:42"
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("iface_testdata", prog, rt)
 		assert nativeObs(st, out, err, false) == want
 	}
@@ -96,7 +97,7 @@ test EmitIfaceMultiInterfaceProviderRunsNatively {
 		try fs.Writes.WriteFile("ifacemulti/prog.ergo", src)
 		let prog = try nb2.Compile("ifacemulti", "", []string{"."}, "prog", "Main")
 		let want = interpObs(prog)
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("iface_multi_e2e", prog, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:84"
@@ -239,7 +240,7 @@ test EmitIfaceMultiInterfaceProviderRunsNatively {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objBytes}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -306,7 +307,7 @@ test EmitIfaceMirIsDataAndDropThroughFunc {
 	let pPost = mir.Program{Types: t, Funcs: []mir.Func{fPost}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(pPre)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("iface_mir_ops", pPost, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:77"
@@ -515,7 +516,7 @@ test EmitIfaceCrossPackageIfacePkgLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objA, objB}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -642,7 +643,7 @@ test EmitIfaceMethodCallsExecuteNatively {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -814,7 +815,7 @@ test EmitIfaceFallibleOpsExecuteNatively {
 		}
 		assert sawFallibleCall
 		let want = interpObs(prog)
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("iface_fallible", prog, rt)
 		assert nativeObs(st, out, err, false) == want
 	}
@@ -943,7 +944,7 @@ test EmitIfaceMakeRefusesMismatchedMethodFailset {
 	let want = interpObs(eqProg)
 	assert want == "int:2008"
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("iface_failset_equal", eqProg, rt)
 		assert nativeObs(st, out, err, false) == want
 	}
@@ -1232,7 +1233,7 @@ test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
 	let want = interpObs(prog)
 	assert strings.HasPrefix(want, "int:")
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("iface_failset_subsets_law", prog, rt)
 		assert nativeObs(st, out, err, false) == want
 	}

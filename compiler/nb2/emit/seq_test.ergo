@@ -7,25 +7,6 @@ import fs
 import os
 import strings
 
-func compileFreestandingRuntime() [][]byte fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed needs fs.Files | fs.Writes | exec.Runner {
-	for h in nativert.Headers() {
-		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
-	}
-	let mut objs = [][]byte{}
-	for s in nativert.Freestanding() {
-		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
-		let out = s.Name + ".o"
-		let args = nativert.FreestandingFlags().Concat([]string{"-c", "-o", out, s.Name})
-		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin"))
-		if r.Status != 0 {
-			return fs.Failed{Path: s.Name, Reason: "cc failed: " + r.Stderr}
-		}
-		let raw = try fs.Files.ReadFile(out)
-		objs = objs.Append(raw.Bytes())
-	}
-	objs
-}
-
 func executableWithRuntime(p mir.Program, rtObjs [][]byte) []byte fails NotEmitted { try Linked(p, rtObjs) }
 
 func runNativeRt(name string, p mir.Program, rtObjs [][]byte) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
@@ -170,7 +151,7 @@ test EmitSeqByteAndInt16StrideAgreeWithInterp {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("seq_stride", p, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:6"
@@ -228,7 +209,7 @@ test EmitSeqStringsAndBytesBuiltinsAgreeWithInterp {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "!", "-ok", "bbbbb-ok", "bbbbb-oa"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("seq_str", p, rt)
 		assert nativeObs(st, out, err, true) == want
 		assert want == "str:bbbbb-ok"
@@ -320,7 +301,7 @@ test EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("seq_ops", p, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:6"
@@ -445,7 +426,7 @@ test EmitSeqBoundsDefectsAgreeWithInterp {
 		Inits:   []int{},
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st1, o1, e1) = try runNativeRt("seq_def_idx", pNegIdx, rt)
 		assert nativeObs(st1, o1, e1, false) == "defect"
 		assert firstStderrLine(e1) == interpDefectLine(pNegIdx)
@@ -571,7 +552,7 @@ test EmitSeqMapsAgreeWithInterp {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("seq_maps", p, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:20"
@@ -742,7 +723,7 @@ test EmitSeqTypeDescComplexKeysAndSlicesAgreeWithInterp {
 	}
 	let pRc = mir.Program{Types: t, Funcs: []mir.Func{mir.Func{..f, Code: rcCode}}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("seq_typedesc_complex", p, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:200"
@@ -904,7 +885,7 @@ test EmitSeqMapAtBoundsDefectsAgreeWithInterp {
 		"panic: runtime error: index out of range [0] with length 0",
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for i, name in names {
 			let p = progs[i]
 			let (st, o, e) = try runNativeRt(name, p, rt)
@@ -967,7 +948,7 @@ test EmitSeqRuneConvAgreeWithInterp {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let want = interpObs(p)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("seq_rune_conv", p, rt)
 		assert nativeObs(st, out, err, true) == want
 		assert want == "str:Aé€😀���Z"
@@ -1046,7 +1027,7 @@ test EmitSeqCapAgreesWithInterpAndRC {
 	let starts = []int{0, 1, 5, 12, 260}
 	let seeds = []int{1, 7, 42, 99, 314}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for i, st in starts {
 			let p = buildCapSeriesProg(st, seeds[i], 35)
 			let mut m = interp.New(p, 1000000)
@@ -1158,7 +1139,7 @@ test EmitSeqCapGrowthNative {
 	let names = []string{"uint8", "int", "string", "wide", "flat"}
 	let elemTys = []int{u8, mir.TInt, mir.TString, wideT, flatT}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for i, name in names {
 			let p = buildCapGrowthElemProg(&t, elemTys[i], 1100)
 			let mut m = interp.New(p, 500000)

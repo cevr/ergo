@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
@@ -427,7 +428,7 @@ test EmitAggSliceEqAgreeWithInterp {
 	assert refused
 	let want = interpObs(p)
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("agg_slice_eq", p, rt)
 		assert nativeObs(st, out, err, false) == want
 		assert want == "int:3449"
@@ -502,7 +503,7 @@ test EmitAggCyclicEqDoesNotOverflow {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("agg_cyclic_eq", p, rt)
 		assert nativeObs(st, out, err, false) == want
 		let (rcSt, rcOut, rcErr) = try runNativeRC("agg_cyclic_eq_rc", rc.Insert(p), rt, true)
