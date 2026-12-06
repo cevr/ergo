@@ -119,6 +119,40 @@
       "killers": [
         "modules/cloudflare/memory:law:MemoryRecordsAuthorizedRequests"
       ]
+    },
+    {
+      "name": "cf-absent-result-info-becomes-some",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "resultInfoOf",
+      "from": "case json.Absent:\n\t\toption.None",
+      "to": "case json.Absent:\n\t\toption.Some{NewResultInfo(\"\")}",
+      "rule": "An envelope without result_info decodes to ResultInfo None, not an empty ResultInfo; NextCursor cannot see the difference, only the full round trip does.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:DecodeEnvelopeSuccessRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:DecodeEnvelopeSuccessRoundTrips"
+      ]
+    },
+    {
+      "name": "cf-stale-authorization-kept",
+      "origin": "V-DISTILLED-CF-ENVELOPE",
+      "file": "modules/cloudflare/cf/envelope.ergo",
+      "decl": "setHeader",
+      "from": "if strings.EqualFold(f.Name, name) {",
+      "to": "if false {",
+      "rule": "BearerTransport replaces a caller's stale Authorization header instead of appending a second one behind it.",
+      "anchor": {
+        "tests": [
+          "modules/cloudflare/cf:law:BearerTransportAttachesAuthAndForwards"
+        ]
+      },
+      "killers": [
+        "modules/cloudflare/cf:law:BearerTransportAttachesAuthAndForwards"
+      ]
     }
   ]
 }
