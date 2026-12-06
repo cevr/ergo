@@ -12,6 +12,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2:GoRouteHandlesIOAndOSEntryNames"
       ]
+    },
+    {
+      "name": "nb2-cmd-stage-args",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "entryRefused",
+      "from": "\t\tlet bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != \"cap:prelude.Ambient\"\n",
+      "to": "\t\tlet bad = ty.Kind != mir.KCap\n",
+      "rule": "A func main's capability with an operation the program calls is refused by name, as emit's entry refuses it, never run as the zero value the entry passes (the panic it replaces).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:StageRefusesAMainWhoseCapabilitiesItCalls"
+      ]
     }
   ]
 }

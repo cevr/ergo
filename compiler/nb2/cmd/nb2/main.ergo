@@ -148,8 +148,56 @@ func observe(prog mir.Program, result string) string needs fs.Files {
 	pre
 }
 
+// entryRefused is why the interpreter cannot run prog's entry, "" when it
+// can: a func main takes its capabilities as the entry passes them, zero
+// values (emit/entry.ergo, authorities), so a capability with an operation
+// the program calls — the checker keeps a capability's field only when a
+// call names it — is refused by name here, where no host provides it,
+// rather than read past its empty value.
+func entryRefused(prog mir.Program, result string) string {
+	if result != "main" {
+		return ""
+	}
+	let f = prog.Funcs[prog.Entry]
+	for i in 0..f.Params {
+		let ty = prog.Types.Types[f.Locals[i]]
+		let bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != "cap:prelude.Ambient"
+		if bad {
+			return "refused func main takes \(ty.Name), which the interpreter does not provide"
+		}
+	}
+	""
+}
+
+// consoleMain is a program whose entry is prog.main(Console): a capability
+// with one operation, a field a capability keeps only because a call names
+// it (fromcheck's dropUncalled keeps no other).
+func consoleMain() mir.Program {
+	let mut t = mir.NewTable()
+	let console = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Console", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Println", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.Console"})
+	let f = mir.NewFunc("prog.main", 1, []int{console, mir.TInt, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 7, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OIfaceCall, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "Println"},
+		mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// StageRefusesAMainWhoseCapabilitiesItCalls: the interpreter runs a func
+// main's capabilities as the zero values the entry passes, so one whose
+// operation the program calls is refused by name, never read past its
+// empty value (the panic it replaces).
+test StageRefusesAMainWhoseCapabilitiesItCalls {
+	let why = with context { fs.Files: fstest.NewMemory() } { run(consoleMain(), "main") }
+	assert why == "refused func main takes Console, which the interpreter does not provide"
+}
+
 // run is the interpreter's observation of prog.
 func run(prog mir.Program, result string) string needs fs.Files {
+	let why = entryRefused(prog, result)
+	if why != "" {
+		return why
+	}
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
 	let (m, r) = interp.RunHost(prog, args, 100000000)
