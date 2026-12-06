@@ -532,7 +532,7 @@
       "name": "nativert-exit-defect-no-in-action",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "        exit_first_in_action = exit_in_action > 0;",
+      "from": "        exit_first_in_action = exits_now()->in_action > 0;",
       "to": "        exit_first_in_action = 0;",
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
       "killers": [
@@ -554,8 +554,8 @@
       "name": "nativert-exit-push-no-reference",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "void ergo_on_exit(void *body) { exit_push(ergo_rc_dup(body)); }",
-      "to": "void ergo_on_exit(void *body) { exit_push(body); }",
+      "from": "void ergo_on_exit(void *body) { exit_push(exits_now(), ergo_rc_dup(body)); }",
+      "to": "void ergo_on_exit(void *body) { exit_push(exits_now(), body); }",
       "rule": "The exit stack holds a reference of its own to each action: OExt borrows its argument.",
       "killers": [
         "command:freestanding-c"
@@ -565,8 +565,8 @@
       "name": "nativert-exit-run-no-drop",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "    exit_in_action--;\n    ergo_closure_drop(a);",
-      "to": "    exit_in_action--;",
+      "from": "    x->in_action--;\n    ergo_closure_drop(a);",
+      "to": "    x->in_action--;",
       "rule": "An action's reference is dropped after it runs.",
       "killers": [
         "command:freestanding-c"
