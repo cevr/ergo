@@ -2191,7 +2191,6 @@ case unused examples/inbox/threads/inbox.ergo
 case unused examples/jobq/limit/bucket.ergo
 case unused examples/jobs-web/jobs/jobs.ergo
 case unused examples/jobs/jobs/job.ergo
-case unused examples/jsonparse/flat/tree.ergo
 case unused examples/jsonparse/json/number.ergo
 case unused examples/jsonparse/json/value.ergo
 case unused examples/jsonv/app/commands.ergo
