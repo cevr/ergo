@@ -9,7 +9,8 @@ func fprog(fs []mir.Func) mir.Program { mir.Program{Types: mir.NewTable(), Funcs
 // DeepRecursionPastHostBound: sum(n) = n + sum(n-1), a non-tail call,
 // and sumTo(n, acc) = sumTo(n-1, acc+n), a tail one, each 30,000 calls
 // deep (past the host-stack interpreters' 24,000), end with their exact
-// sum and leave no frame slot live. Mutant interp-fiber-bound-at-host-depth.
+// sum and leave no frame slot live. Mutants interp-fiber-bound-at-host-depth,
+// interp-rc-fiber-bound-at-host-depth, interp-rc-fiber-spill-above-callee.
 test DeepRecursionPastHostBound {
 	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
 	let sum = mir.NewFunc("sum", 1, ints, mir.TInt, []int{}, []mir.Ins{
@@ -56,7 +57,7 @@ test DeepRecursionPastHostBound {
 // interpreters' 24,000. The counted interpreter ends with the plain one's
 // defect, every frame's action run as a frame and dropped once it ran, so
 // no cell stays live, and no counting error. Mutants
-// interp-rc-fiber-unwind-skips-drop, interp-rc-fiber-spill-reversed.
+// interp-rc-fiber-unwind-skips-drop, interp-rc-fiber-spill-above-callee.
 test CountedUnwindPastHostBound {
 	let mut t = mir.NewTable()
 	let fn = mir.FuncOf(&t, []int{}, mir.TUnit, false)
