@@ -2,8 +2,8 @@
 // Go's syscall tables name (0 to 255), the numbers they do not name, and the
 // negative and extreme numbers its base-10 writer holds, and Current's
 // platform. Args, Getenv, Environ and Getwd need a Process provider, which a
-// corpus program cannot build (NewHost needs Ambient, NewTestHost the test's
-// ambient), so this program reads not the host.
+// corpus program cannot build (NewHost takes an Ambient and NewTestHost the
+// test's ambient), so this program reads not the host.
 import os
 import strings
 
