@@ -1,3 +1,4 @@
+import bits
 import compiler/nativeabi
 import compiler/nativelower
 import compiler/nativeobj
@@ -209,7 +210,7 @@ func runFunc(v mut model, fi int, args []uint64) []uint64 fails nativeplan.NotLo
 		pc = pc + 1
 		match f.Ops[i] {
 		case nativeobj.Const as x:
-			v.mem[off[x.Dst]] = uint64(x.V)
+			v.mem[off[x.Dst]] = bits.Unsigned64(int64(x.V))
 		case nativeobj.ConstStr as x:
 			v.strs = v.strs.Append(x.V)
 			v.mem[off[x.Dst]] = uint64(v.strs.Len())
