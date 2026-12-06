@@ -9,6 +9,7 @@ let rtTestC = embed.File[string]("ergo_rt_test.c")
 let stdTestC = embed.File[string]("ergo_std_test.c")
 let mapTestC = embed.File[string]("ergo_map_test.c")
 let refTestC = embed.File[string]("ergo_ref_test.c")
+let taskFiberTestC = embed.File[string]("ergo_task_fiber_test.c")
 
 let onFreestandingHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -81,7 +82,11 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	if r2 != "" {
 		return r2
 	}
-	runFreestandingDriver("ergo_ref_test.c", refTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	let r3 = runFreestandingDriver("ergo_ref_test.c", refTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r3 != "" {
+		return r3
+	}
+	runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
 }
 
 test PrebuiltLinuxAmd64MatchesFreestandingUnits {
@@ -192,7 +197,7 @@ test PrebuiltIncludesFiberSchedulerAndTaskBridge {
 	for n in needed {
 		assert defined.Get(n) == option.Some{true}
 	}
-	for n in []string{"ergo_sched_run", "ergo_spawn", "ergo_join", "ergo_yield", "ergo_ctx_switch", "ergo_steps_trap", "ergo_stack_trap", "ergo_reactor_uring", "ergo_reactor_fake"} {
+	for n in []string{"ergo_sched_run", "ergo_spawn", "ergo_join", "ergo_yield", "ergo_ctx_switch", "ergo_steps_trap", "ergo_stack_trap", "ergo_reactor_uring", "ergo_reactor_fake", "ergo_task_spawn", "ergo_task_join", "ergo_task_fiber_main"} {
 		assert defined.Get(n) == option.Some{true}
 	}
 }

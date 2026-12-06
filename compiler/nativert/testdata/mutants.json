@@ -692,6 +692,39 @@
       "killers": [
         "compiler/nativert:PrebuiltIncludesFiberSchedulerAndTaskBridge"
       ]
+    },
+    {
+      "name": "nativert-fiber-bridge-shared-exit-stack",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "    if (f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {",
+      "to": "    if (false && f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {",
+      "rule": "A task fiber's exit frames are its own stack: with tasks interleaved at their yields, one shared stack runs another task's action at a leave. ergo_task_fiber_test.c's ActionOfItsOwnTask, freestanding.",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-leaks-body",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/ergo_task_fiber.c",
+      "from": "    ergo_closure_drop(r->body);\n",
+      "to": "",
+      "rule": "A task fiber's end drops the reference to its body it took at spawn. ergo_task_fiber_test.c's NoBlockOutlivesTheTasks, freestanding.",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-runs-inline",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/ergo_task_fiber.c",
+      "from": "    if (ergo_fiber_self() == NULL) {\n        ergo_task_run(k, body, tags, poff);",
+      "to": "    if (true) {\n        ergo_task_run(k, body, tags, poff);",
+      "rule": "Under the scheduler a spawned task runs on a fiber of its own, not inline at its spawn. ergo_task_fiber_test.c's SpawnedTaskRunsOnAFiber, freestanding.",
+      "killers": [
+        "command:freestanding-c"
+      ]
     }
   ]
 }

@@ -44,6 +44,7 @@ let timelineC = embed.File[[]byte]("ergo_timeline.c")
 let mappedC = embed.File[[]byte]("ergo_mapped.c")
 let tokensC = embed.File[[]byte]("ergo_tokens.c")
 let taskC = embed.File[[]byte]("ergo_task.c")
+let taskFiberC = embed.File[[]byte]("ergo_task_fiber.c")
 let stackC = embed.File[[]byte]("ergo_stack.c")
 let profileC = embed.File[[]byte]("ergo_profile.c")
 let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
@@ -87,7 +88,8 @@ func Headers() []Source {
 // fiber scheduler (NB-5A): pooled 256 KiB fiber stacks, reduction
 // counting through the thread block's %fs:8 and the stack limit at
 // %fs:16 (fiber.c, sched.c), the io_uring reactor and the deterministic
-// mode's fake (io_linux_uring.c, io_fake.c); a program that spawns no
+// mode's fake (io_linux_uring.c, io_fake.c), and a std/task Task on a
+// fiber of its own over them (ergo_task_fiber.c); a program that spawns no
 // fiber links none of them either. Its entry needs
 // ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
@@ -120,6 +122,7 @@ func Freestanding() []Source {
 		Source{Name: "sched.c", Bytes: schedC},
 		Source{Name: "io_linux_uring.c", Bytes: uringC},
 		Source{Name: "io_fake.c", Bytes: fakeC},
+		Source{Name: "ergo_task_fiber.c", Bytes: taskFiberC},
 	}
 }
 
