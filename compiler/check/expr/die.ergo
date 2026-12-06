@@ -18,7 +18,7 @@ import strings
 // known is false for a body whose defects this part does not read (a
 // trailing block, a context, a literal that writes none), where only the
 // catch-arm rule holds; catches is the depth of catch arms around it.
-type dieScope { name string, known bool, inMain bool, defects bool, init bool, catches int }
+type dieScope { name string, known bool, inMain bool, defects bool, catches int }
 
 // checkDieRules reports each die rule the package breaks (S108). A
 // package with no die, no call of a defects function and no extern go
@@ -58,7 +58,7 @@ func checkDieRules(s mut store.Store, k Pkg, t mut Typer) {
 			if charged.Len() > 0 || hasDie(p.Tree, b) {
 				let name = types.NameText(p, fd.Name)
 				let isMain = name == "main"
-				let sc = dieScope{name: "function " + name, known: !isSome(dense.Unpack(fd.Recv)), inMain: isMain, defects: ft.Defects >= 0 && !isMain, init: false, catches: 0}
+				let sc = dieScope{name: "function " + name, known: !isSome(dense.Unpack(fd.Recv)), inMain: isMain, defects: ft.Defects >= 0 && !isMain, catches: 0}
 				dieWalk(s, k, t, charged, tys, sc, b)
 			}
 		case option.None:
@@ -70,11 +70,17 @@ func checkDieRules(s mut store.Store, k Pkg, t mut Typer) {
 		if lp.Failed {
 			continue
 		}
-		match dense.Unpack(syntax.VarSpecOf(lp.Tree, lt.spec).Value) {
+		let vs = syntax.VarSpecOf(lp.Tree, lt.spec)
+		match dense.Unpack(vs.Value) {
 		case option.Some{v}:
 			if charged.Len() > 0 || hasDie(lp.Tree, v) {
 				t.file = lt.file
-				dieWalk(s, k, t, charged, tys, dieScope{name: "", known: true, inMain: false, defects: false, init: true, catches: 0}, v)
+				// A let is its own initializer function (Stage 0 rows.go
+				// checkPkgVar); a pattern let's lead binder is not read
+				// here, so its initializer is an unknown scope.
+				let named = syntax.Len(vs.Names) > 0
+				let name = if named { "the initializer of " + types.NameText(lp, syntax.Item(lp.Tree, vs.Names, 0)) } else { "" }
+				dieWalk(s, k, t, charged, tys, dieScope{name: name, known: named, inMain: false, defects: false, catches: 0}, v)
 			}
 		case option.None:
 		}
@@ -104,11 +110,11 @@ func dieWalk(s mut store.Store, k Pkg, t mut Typer, charged Map[int, bool], tys 
 	if kd == syntax.KFuncLit {
 		let fl = syntax.FuncLitOf(tr, x)
 		let writes = syntax.FuncTypeOf(tr, fl.Type).Defects >= 0
-		dieWalk(s, k, t, charged, tys, dieScope{name: "this function literal", known: writes, inMain: false, defects: writes, init: false, catches: 0}, fl.Body)
+		dieWalk(s, k, t, charged, tys, dieScope{name: "this function literal", known: writes, inMain: false, defects: writes, catches: 0}, fl.Body)
 		return
 	}
 	if kd == syntax.KContextLit {
-		dieWalk(s, k, t, charged, tys, dieScope{name: "", known: false, inMain: false, defects: false, init: false, catches: 0}, syntax.ContextLitOf(tr, x).Body)
+		dieWalk(s, k, t, charged, tys, dieScope{name: "", known: false, inMain: false, defects: false, catches: 0}, syntax.ContextLitOf(tr, x).Body)
 		return
 	}
 	if kd == syntax.KDieStmt {
@@ -133,7 +139,7 @@ func dieWalk(s mut store.Store, k Pkg, t mut Typer, charged Map[int, bool], tys 
 		}
 		match dense.Unpack(ce.Trailing) {
 		case option.Some{b}:
-			dieWalk(s, k, t, charged, tys, dieScope{name: "", known: false, inMain: false, defects: false, init: false, catches: 0}, b)
+			dieWalk(s, k, t, charged, tys, dieScope{name: "", known: false, inMain: false, defects: false, catches: 0}, b)
 		case option.None:
 		}
 		return
@@ -159,9 +165,7 @@ func dieWalk(s mut store.Store, k Pkg, t mut Typer, charged Map[int, bool], tys 
 // declares defects) may run at x in the scope sc (Stage 0 die.go
 // chargeDefect).
 func chargeDefect(k Pkg, t mut Typer, sc dieScope, x dense.ID[syntax.Node], what string) {
-	let message = if sc.init {
-		"\(what) is not allowed in a package initializer: deliberate defects require a defects signature inside a child task"
-	} else if sc.catches > 0 {
+	let message = if sc.catches > 0 {
 		"a catch arm cannot escalate a typed failure into a defect with \(what)"
 	} else if !sc.known || sc.defects {
 		return
@@ -345,7 +349,8 @@ type dieCase { src string, want string }
 // DieCheckerRulesS108: the die rules refuse as Stage 0 does, at its
 // position and in its words (die_test.go TestDieCheckerRules): a payload
 // that is a borrowed reference, holds a function or has a custom codec; a
-// call through a generic identity that keeps defects; a die or a defects
+// call through a generic identity that keeps defects, or in a package
+// let's initializer; a die or a defects
 // call in a catch arm's own body; an extern go with defects. A die in a
 // literal inside an arm, and an arm that returns its failure, pass.
 test DieCheckerRulesS108 {
@@ -358,6 +363,7 @@ test DieCheckerRulesS108 {
 		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc bad(flag bool) int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tif flag {\n\t\t\tdie Lost{Code: e.Code}\n\t\t}\n\t\t0\n\t}\n}\n", want: "200 S108 a catch arm cannot escalate a typed failure into a defect with die"},
 		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc boom(code int) int defects { die Lost{Code: code} }\nfunc bad() int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tboom(e.Code)\n\t}\n}\n", want: "235 S108 a catch arm cannot escalate a typed failure into a defect with calling boom"},
 		dieCase{src: "extern go strings.ToUpper func bad(s string) string defects\n", want: "34 S108 an extern go declaration cannot declare defects (NO-UNREACHABLE §3)"},
+		dieCase{src: "let v int = g()\nfunc g() int defects {\n\tdie \"x\"\n}\n", want: "12 S108 calling g requires defects in the initializer of v's signature"},
 		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc ok1() int fails Transport {\n\tread() catch {\n\tcase Transport as e:\n\t\treturn e\n\t}\n}\nfunc ok2() func() int defects {\n\tlet _ = read() catch {\n\tcase Transport as e:\n\t\tlet cb = func() int defects { die Lost{Code: e.Code} }\n\t\tlet _ = cb\n\t\t0\n\t}\n\tfunc() int defects { 1 }\n}\n", want: ""},
 	}
 	for c in cases {
