@@ -1202,7 +1202,7 @@
       "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
       "file": "modules/atlas/kernel/engine.ergo",
       "decl": "handOffCall",
-      "from": "\tlet handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{Cause: hs} }",
+      "from": "\tlet handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }",
       "to": "\tlet handed = reg",
       "rule": "A handed-off call wakes its caller once, through its land handle; the call itself, left open, would wake a second time when its owner exits.",
       "killers": [

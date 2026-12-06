@@ -365,9 +365,9 @@ func LandHandleID(call handle.HandleID) handle.HandleID { handle.HandleID("land:
 // land handle in the registry, whose settlement wakes the caller exactly once.
 func handOffCall(reg handles.Registry, call handles.UnifiedHandle) handles.Registry fails KernelError {
 	let land = LandHandleID(call.ID)
-	let handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{Cause: hs} }
+	let handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
 	let spec = handle.OpenHandleSpec{ID: land, Kind: handle.KindLand, Owner: call.Owner, Session: call.Session, Summary: call.Summary}
-	handles.OpenCallOrLand(handed, spec, call.Thread, call.Metadata) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{Cause: hs} }
+	handles.OpenCallOrLand(handed, spec, call.Thread, call.Metadata) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
 }
 
 // RunCellWithEngine executes a cell via any KernelEngine and hands off active KindCall handles when EvalHanded: each is marked handed and its land handle opened.
