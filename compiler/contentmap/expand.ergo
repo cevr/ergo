@@ -338,6 +338,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 	let mut lineTables = slices.WithCapacity[syntax.Lines](req.Files.Len())
 	let mut pt = newPendingTable()
 	let mut declaredNames = dense.NewStrings()
+	let mut kinds = declKinds{Others: dense.NewStrings(), Types: dense.NewStrings(), Members: dense.NewStrings()}
 	let mut allDecls = []nonDeriveDeclEntry{}
 	let mut buf = slices.WithCapacity[uint32](32)
 
@@ -394,6 +395,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 				for nm in names {
 					let _ = dense.InternText(&declaredNames, nm)
 				}
+				noteDeclKinds(&kinds, p, declID, names)
 				let mut seenIdents = dense.NewStrings()
 				let mut idents = []string{}
 				collectIdentsInSubtree(p, declID, &buf, &seenIdents, &idents)
@@ -621,12 +623,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 				case _:
 				}
 			}
-			for gnm in genDeclNames {
-				if dense.FindText(declaredNames, gnm) != option.None {
-					collisionName = gnm
-					break
-				}
-			}
+			collisionName = generatedCollision(genParsed, declaredNames, kinds)
 			if collisionName != "" {
 				diags = diags.Append(diagAtSpan(site, int(exprPos), int(exprEnd), collisionName+" is already declared in this package: the derive of "+tgt+" generates it"))
 				records = records.Append(rec)
@@ -643,6 +640,14 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 			}
 			for gnm in genDeclNames {
 				let _ = dense.InternText(&declaredNames, gnm)
+			}
+			match syntax.ViewOf(genParsed.Tree, syntax.Root(genParsed.Tree)) {
+			case syntax.File as gf:
+				for gi in 0..syntax.Len(gf.Decls) {
+					let gd = syntax.Item(genParsed.Tree, gf.Decls, gi)
+					noteDeclKinds(&kinds, genParsed, gd, declNodeDeclaredNames(genParsed, gd))
+				}
+			case _:
 			}
 			rec.Decls = genDeclNames
 			records = records.Append(rec)
@@ -782,4 +787,168 @@ test ExpandInlineDerivesTopoSortCycleCollisionAndRebase {
 		Budget:   DefaultBudget(),
 	}, evalFn)
 	assert dupRes.Generated.Len() == 0 && dupRes.Diags.Len() == 1 && strings.Contains(dupRes.Diags[0].Message, "already declared")
+}
+
+// declKinds is what the derive pre-check knows of each declared name:
+// Others holds the names of declarations that are not functions, Types
+// those of types, and Members name.T for each function whose first
+// parameter's type is the bare name T (types.md, Methods 3).
+type declKinds { Others dense.Strings, Types dense.Strings, Members dense.Strings }
+
+// noteDeclKinds records the declaration d of p, which declares names, in k.
+func noteDeclKinds(k mut declKinds, p syntax.Parsed, d dense.ID[syntax.Node], names []string) {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		let t = firstParamTypeName(p, fd)
+		if t != "" {
+			for nm in names {
+				let _ = dense.InternText(&k.Members, nm+"."+t)
+			}
+		}
+	case syntax.TypeDecl:
+		for nm in names {
+			let _ = dense.InternText(&k.Others, nm)
+			let _ = dense.InternText(&k.Types, nm)
+		}
+	case _:
+		for nm in names {
+			let _ = dense.InternText(&k.Others, nm)
+		}
+	}
+}
+
+// firstParamTypeName is the type of fd's first parameter when it is a bare
+// name, else "".
+func firstParamTypeName(p syntax.Parsed, fd syntax.FuncDecl) string {
+	if dense.Unpack(fd.Recv) != option.None {
+		return ""
+	}
+	match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		match syntax.ViewOf(p.Tree, ft.Params) {
+		case syntax.FieldList as fl:
+			if syntax.Len(fl.List) == 0 {
+				return ""
+			}
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+			case syntax.Field as f:
+				match dense.Unpack(f.Type) {
+				case option.Some{ty}:
+					match syntax.ViewOf(p.Tree, ty) {
+					case syntax.Name:
+						nodeFirstTokText(p, ty)
+					case _:
+						""
+					}
+				case option.None:
+					""
+				}
+			case _:
+				""
+			}
+		case _:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// generatedCollision is the first name the generated file gen declares
+// that collides with a declaration of the package (declared, of kinds k),
+// or "". A function on a type declared in the package or in gen collides
+// only with a declaration of its name that is not a function or is a
+// function on the same type, as the checker lets functions share a name
+// (types.md, Methods 3); any other declaration with every one of its name.
+func generatedCollision(gen syntax.Parsed, declared dense.Strings, k declKinds) string {
+	match syntax.ViewOf(gen.Tree, syntax.Root(gen.Tree)) {
+	case syntax.File as gf:
+		let mut genTypes = dense.NewStrings()
+		for gi in 0..syntax.Len(gf.Decls) {
+			let gd = syntax.Item(gen.Tree, gf.Decls, gi)
+			if syntax.KindOf(gen.Tree, gd) == syntax.KTypeDecl {
+				for nm in declNodeDeclaredNames(gen, gd) {
+					let _ = dense.InternText(&genTypes, nm)
+				}
+			}
+		}
+		for gi in 0..syntax.Len(gf.Decls) {
+			let gd = syntax.Item(gen.Tree, gf.Decls, gi)
+			let on = match syntax.ViewOf(gen.Tree, gd) {
+			case syntax.FuncDecl as fd:
+				let t = firstParamTypeName(gen, fd)
+				if t != "" && (dense.FindText(k.Types, t) != option.None || dense.FindText(genTypes, t) != option.None) { t } else { "" }
+			case _:
+				""
+			}
+			for nm in declNodeDeclaredNames(gen, gd) {
+				if on == "" && dense.FindText(declared, nm) != option.None {
+					return nm
+				}
+				if on != "" && (dense.FindText(k.Others, nm) != option.None || dense.FindText(k.Members, nm+"."+on) != option.None) {
+					return nm
+				}
+			}
+		}
+		""
+	case _:
+		""
+	}
+}
+
+// expandGenerating expands the inline derives of src, whose mapper
+// generates gen for each, with the derive's target for each T in it.
+func expandGenerating(src string, gen string) ExpandInlineResult {
+	let mapperMod = BuildParsedPackage("app/gen", []SourceFile{
+		SourceFile{Name: "gen.ergo", Src: "import content\nfunc Schema(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"\", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"},
+	})
+	let pSrc = syntax.Parse(src)
+	let runner = MapperRunner{
+		Call: func(_ MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+			InvokeOutput{
+				Out:       content.MappedErgo{Source: strings.ReplaceAll(gen, "T", input.Target), Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}},
+				Steps:     uint32(10),
+				BytesUsed: uint32(64),
+			}
+		},
+	}
+	ExpandInlineDerives(ExpandInlineRequest{
+		PkgPath:  "app/members",
+		Files:    []SourceFile{SourceFile{Name: "m.ergo", Src: src}},
+		Graph:    BuildPackageGraph([]ParsedPackage{mapperMod}),
+		Cache:    lawcache.Memory("members"),
+		UseCache: false,
+		BuildID:  "b1",
+		Budget:   DefaultBudget(),
+	}, DeriveEvaluator{
+		Call: func(preq Phase1DeriveRequest) DerivePlanResult {
+			DerivePlanMapper{
+				MapperPkg:   "app/gen",
+				MapperFn:    "Schema",
+				Plan:        content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}},
+				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx))),
+				Steps:       uint32(3),
+				BytesUsed:   uint32(16),
+				Runner:      runner,
+			}
+		},
+	})
+}
+
+// The smallest repro of the derive pre-check that keyed functions by bare
+// name: two inline derives in one package, each generating Run on its own
+// type, which types.md Methods 3 and the checker accept, were refused
+// ("Run is already declared in this package: the derive of B generates
+// it"). Mutant: cmap-derive-collision-bare-name.
+test TwoDerivesEachGenerateRunOnTheirOwnType {
+	let res = expandGenerating("type A derive makePlan(\"a\")\ntype B derive makePlan(\"b\")\nfunc makePlan(s string) string { s }\n", "type T {}\n\nfunc Run(q T) int { 1 }\n")
+	assert res.Diags.Len() == 0 && res.Generated.Len() == 2
+}
+
+// Two derives that generate the same function on one type are still
+// refused at the second derive, by the message that names it. Mutant:
+// cmap-derive-collision-members-never-collide.
+test SameMethodGeneratedTwiceOnOneTypeIsRefused {
+	let res = expandGenerating("type Shared {}\ntype A derive makePlan(\"a\")\ntype B derive makePlan(\"b\")\nfunc makePlan(s string) string { s }\n", "type T {}\n\nfunc Run(s Shared) int { 2 }\n")
+	assert res.Generated.Len() == 1 && res.Diags.Len() == 1 && strings.Contains(res.Diags[0].Message, "Run is already declared in this package: the derive of B generates it")
 }
