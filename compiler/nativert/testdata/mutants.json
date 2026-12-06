@@ -187,6 +187,7 @@
       "to": "\"-fno-common\"}",
       "rule": "The freestanding objects take ergo_os.h's freestanding half: without ERGO_FREESTANDING they compile the hosted one (pthreads, libc's thread pointer) and the in-process link has no libc to resolve it.",
       "killers": [
+        "compiler/objfmt:FreestandingRuntimeLinksAndRuns",
         "compiler/nativelower:FreeSchedulerLinksAndRuns",
         "compiler/nativelower:NativeRuntimeFreesWhatItCounts"
       ]
