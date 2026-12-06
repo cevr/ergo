@@ -47,6 +47,7 @@ import (
 //
 // Mutants it alone catches: testdata/mutants.json, rows ir-*.
 func TestIRWriteAgreesWithGo(t *testing.T) {
+	needsBuild(t)
 	seed := selfhostSeed(t)
 	replay := "replay: " + seedVariable + "=" + strconv.FormatUint(seed, 10) + " go test -count=1 -run '^TestIRWriteAgreesWithGo$' ./internal/selfhostcheck"
 	kinds := irKindTable(t)
