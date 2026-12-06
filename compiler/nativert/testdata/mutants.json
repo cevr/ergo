@@ -603,7 +603,7 @@
       "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
       "file": "compiler/nativert/ergo_atomic.c",
       "from": "void *ergo_atomic_new_int64(int64_t v) {\n    ErgoAtomic64 *c = (ErgoAtomic64 *)ergo_rc_alloc(sizeof(ErgoAtomic64), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, v);\n",
-      "to": "void *ergo_atomic_new_int64(int64_t v) {\n    ErgoAtomic64 *c = (ErgoAtomic64 *)ergo_rc_alloc(sizeof(ErgoAtomic64), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, 0);\n",
+      "to": "void *ergo_atomic_new_int64(int64_t v) {\n    (void)v;\n    ErgoAtomic64 *c = (ErgoAtomic64 *)ergo_rc_alloc(sizeof(ErgoAtomic64), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, 0);\n",
       "rule": "NewInt64's cell starts at the value it was given (std/atomic's InitialValues); a Load before any Store reads it.",
       "killers": [
         "make:compiler/nativert:test-hosted"
@@ -669,7 +669,7 @@
       "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
       "file": "compiler/nativert/ergo_atomic.c",
       "from": "void *ergo_atomic_new_bool(bool v) {\n    ErgoAtomicBool *c = (ErgoAtomicBool *)ergo_rc_alloc(sizeof(ErgoAtomicBool), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, v);\n",
-      "to": "void *ergo_atomic_new_bool(bool v) {\n    ErgoAtomicBool *c = (ErgoAtomicBool *)ergo_rc_alloc(sizeof(ErgoAtomicBool), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, true);\n",
+      "to": "void *ergo_atomic_new_bool(bool v) {\n    (void)v;\n    ErgoAtomicBool *c = (ErgoAtomicBool *)ergo_rc_alloc(sizeof(ErgoAtomicBool), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, true);\n",
       "rule": "NewBool's cell starts at the flag it was given (std/atomic's InitialValues).",
       "killers": [
         "make:compiler/nativert:test-hosted"

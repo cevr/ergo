@@ -897,6 +897,10 @@ static void test_atomic(void) {
     CHECK(!ergo_atomic_bool_compare_and_swap(f, true, true));
     CHECK(!ergo_atomic_bool_load(f));
     drop_atomic_handle(f);
+
+    void *bf = ergo_atomic_new_bool(false);
+    CHECK(!ergo_atomic_bool_load(bf));
+    drop_atomic_handle(bf);
 }
 
 static bool arg_is(const char *a, const char *b) {
