@@ -28,19 +28,6 @@
       }
     },
     {
-      "name": "selfhost-contentmap-asset-escape-allowed",
-      "origin": "selfhost-contentmap",
-      "file": "compiler/contentmap/asset.ergo",
-      "decl": "DiscoverAsset",
-      "from": "\tif rel == \".\" || strings.HasPrefix(rel, \"..\") || filepath.IsAbs(rel) {\n",
-      "to": "\tif rel == \".\" || filepath.IsAbs(rel) {\n",
-      "rule": "Asset discovery rejects paths escaping the module root via parent traversal.",
-      "killers": ["compiler/contentmap:DiscoverAssetSandboxAndCompanions"],
-      "anchor": {
-        "tests": ["compiler/contentmap:DiscoverAssetSandboxAndCompanions"]
-      }
-    },
-    {
       "name": "selfhost-contentmap-cache-key-includes-inline-line",
       "origin": "selfhost-contentmap",
       "file": "compiler/contentmap/codec.ergo",
@@ -123,7 +110,9 @@
     {"name": "derive-expand-field-length-unchecked", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/evaluate.ergo", "decl": "readField", "from": "\tif !(*r).ok || n < 0 || (*r).at+n > (*r).text.Len() {\n", "to": "\tif !(*r).ok || n < 0 {\n", "rule": "A field longer than the text is refused, not read past its end.", "killers": ["compiler/contentmap:law:FieldReadsBack", "internal/selfhostcheck:TestDeriveExpandAgreesWithGo"], "anchor": {"tests": ["compiler/contentmap:law:FieldReadsBack", "internal/selfhostcheck:TestDeriveExpandAgreesWithGo"]}},
     {"name": "derive-expand-field-off-by-one", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/evaluate.ergo", "decl": "readField", "from": "\t(*r).at = (*r).at + n\n", "to": "\t(*r).at = (*r).at + n + 1\n", "rule": "A field leaves the reader at its end.", "killers": ["compiler/contentmap:law:FieldReadsBack", "compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestDeriveExpandAgreesWithGo"], "anchor": {"tests": ["compiler/contentmap:law:FieldReadsBack", "compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestDeriveExpandAgreesWithGo"]}},
     {"name": "derive-expand-vm-budget-unscaled", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/evaluate.ergo", "decl": "vmBudget", "from": "Steps: uint64(n.Steps) * vmStepsPerStep,", "to": "Steps: uint64(n.Steps),", "rule": "The VM's step budget buys what the Go evaluator's default does: std regex's UniEmail derive expands.", "killers": ["internal/selfhostcheck:TestCompilerCheckAgrees"], "anchor": {"tests": ["internal/selfhostcheck:TestCompilerCheckAgrees"]}},
-    {"name": "derive-expand-origins-dropped", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/expand.ergo", "decl": "ExpandInlineDerives", "from": "ByteOrigins: CollectExprByteOrigins(fi, p, declID),", "to": "ByteOrigins: pm.ByteOrigins,", "rule": "A diagnostic mapped into the derive's payload lands on the bytes of its string literal.", "killers": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive"], "anchor": {"tests": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive"]}},
-    {"name": "derive-expand-shell-kept", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/unit.ergo", "decl": "expandImported", "from": "\t\tout[fi] = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))\n", "to": "\t\tlet _ = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))\n", "rule": "The replaced `type T derive E` declares nothing; the generated file declares T.", "killers": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestCompilerCheckAgrees"], "anchor": {"tests": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestCompilerCheckAgrees"]}}
+    {"name": "derive-expand-origins-dropped", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/expand.ergo", "decl": "ExpandInlineDerives", "from": "ByteOrigins: CollectExprByteOrigins(fi, p, declID, pm.Plan.Bytes),", "to": "ByteOrigins: pm.ByteOrigins,", "rule": "A diagnostic mapped into the derive's payload lands on the bytes of its string literal.", "killers": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive"], "anchor": {"tests": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive"]}},
+    {"name": "derive-expand-shell-kept", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/contentmap/unit.ergo", "decl": "expandImported", "from": "\t\tout[fi] = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))\n", "to": "\t\tlet _ = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))\n", "rule": "The replaced `type T derive E` declares nothing; the generated file declares T.", "killers": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestCompilerCheckAgrees"], "anchor": {"tests": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestCompilerCheckAgrees"]}},
+    {"name":"selfhost-mapped-asset-diag-at-import","origin":"wf10 SQL-SELFHOST-MAPPED-CONTENT","file":"compiler/contentmap/unit.ergo","decl":"MapAsset","from":"\t\tFindings: slices.Transform(res.Diags, findingOf),\n","to":"\t\tFindings: slices.Transform(res.Diags, func(d ContentDiagnostic) modcheck.Finding { findingOf(makeImportFallbackDiag(req, d.Code, d.Message)) }),\n","rule":"A file asset's mapper diagnostic stands in the asset or the companion it names, not at the import.","killers":["compiler/contentmap:MapAssetRunsTheMapperOnTheAssetAndPlacesItsDiagnostic"]},
+    {"name":"selfhost-mapped-asset-companions-dropped","origin":"wf10 SQL-SELFHOST-MAPPED-CONTENT","file":"compiler/contentmap/unit.ergo","decl":"MapAsset","from":"\t\tCompanions:      f.Companions,\n","to":"\t\tCompanions:      []content.CompanionAsset{},\n","rule":"A file asset's mapper is called with the companions its rule names.","killers":["compiler/contentmap:MapAssetRunsTheMapperOnTheAssetAndPlacesItsDiagnostic"]}
   ]
 }

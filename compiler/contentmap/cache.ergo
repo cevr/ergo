@@ -43,11 +43,12 @@ let topDeclOther = uint8(5)
 
 // BuildParsedPackage parses, collects declarations, and binds identifier uses for one package.
 func BuildParsedPackage(pkgPath string, srcs []SourceFile) ParsedPackage {
-	let mut bfiles = slices.WithCapacity[bind.File](srcs.Len())
-	for sf in srcs {
-		let p = syntax.Parse(sf.Src)
-		bfiles = bfiles.Append(bind.File{Name: sf.Name, Parsed: p})
-	}
+	parsedPackageOf(pkgPath, slices.Transform(srcs, func(sf SourceFile) bind.File { bind.File{Name: sf.Name, Parsed: syntax.Parse(sf.Src)} }))
+}
+
+// parsedPackageOf is the package at pkgPath of the parsed files bfiles,
+// its declarations collected and its identifier uses bound.
+func parsedPackageOf(pkgPath string, bfiles []bind.File) ParsedPackage {
 	let st = bind.Collect(pkgPath, bfiles)
 	let ps = bind.BuildParents(bfiles)
 	let uses = bind.BindUses(st, ps, bfiles)

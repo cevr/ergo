@@ -4,10 +4,13 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/task
 import compiler/check/types
+import compiler/driver
 import compiler/eval
 import compiler/lawcache
 import compiler/syntax
+import content
 import dense
+import filepath
 import fs
 import option
 import slices
@@ -23,12 +26,88 @@ func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package) mo
 	expandImported(u, srcs, imported)
 }
 
-// stdUnits is the std packages imported, split by
-// whether the VM serves them (eval.NativePackage): those it does not,
-// with their bodies, each a unit with u's tables at its own path (what
-// the derive's evaluation compiles before the derive), and the
-// interfaces of those it does.
-func stdUnits(u load.Unit, imported []task.Package) ([]load.Unit, []types.Iface) {
+// MapAsset is the package the file asset a generates (RunFileAsset), its
+// mapper and the packages imported it reaches compiled on compiler/eval
+// as an inline derive's are; each diagnostic of the mapper or of the
+// generated source stands in the asset or the companion it names.
+func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.MappedAsset {
+	let f = a.Found
+	let ext = filepath.Ext(f.RelPath)
+	let (units, outside) = stdUnits(a.Tab, imported)
+	let req = FileAssetRequest{
+		Target:          driver.AssetStem(f.RelPath),
+		AssetPath:       f.RelPath,
+		PackagePath:     a.Path,
+		MediaKind:       if ext.Len() > 1 { ext[1:ext.Len()] } else { "asset" },
+		Bytes:           f.Bytes,
+		Companions:      f.Companions,
+		MapperPkg:       f.Rule.MapperPkg,
+		MapperFunc:      f.Rule.MapperFunc,
+		Graph:           BuildPackageGraph(slices.Transform(units, func(v load.Unit) ParsedPackage { parsedPackageOf(v.Path, v.Files) })),
+		Cache:           lawcache.Memory("asset"),
+		UseCache:        false,
+		BuildID:         "check",
+		Budget:          DefaultBudget(),
+		ImportFile:      a.Import,
+		ImportFileIndex: uint32(0),
+		ImportOffset:    uint32(a.Offset),
+		ImportLength:    uint32(a.Length),
+		ImportLine:      uint32(a.Line),
+		ImportCol:       uint32(a.Column),
+	}
+	let res = RunFileAsset(req, assetRunner(units, outside, f.Rule.MapperPkg, f.Rule.MapperFunc))
+	modcheck.MappedAsset{
+		Ok:       !res.Broken,
+		Source:   res.Source,
+		Findings: slices.Transform(res.Diags, findingOf),
+		At:       func(offset int, length int, code string, message string) modcheck.Finding {
+			findingOf(RemapFileAssetDiagnostic(req, res.Spans, ContentDiagnostic{FileIndex: uint32(0), File: req.AssetPath, Offset: uint32(offset), Length: uint32(length), Line: uint32(0), Column: uint32(0), Code: code, Message: message, Warning: false}))
+		},
+	}
+}
+
+// assetMapperText is a mapper of the module app (app/m): it refuses an
+// asset that starts with B (T001, its first three bytes) and maps any
+// other to func Size, the count of its companions.
+let assetMapperText = "import content\n\nfunc Map(input content.ContentInput) content.MappedErgo {\n\tlet none = content.SourceSpanMap{Entries: []content.SpanMapping{}}\n\tif input.Bytes.Len() > 0 && input.Bytes[0] == 66 {\n\t\treturn content.MappedErgo{Source: \"\", Spans: none, Diags: []content.MapperDiag{content.MapperDiag{Severity: content.Error, Companion: None, Span: content.SourceSpan{Start: uint32(0), End: uint32(3)}, Code: \"T001\", Message: \"BAD is refused\", Hint: \"\"}}, Digest: []byte{}}\n\t}\n\tcontent.MappedErgo{Source: \"func Size() int { \\(input.Companions.Len()) }\\n\", Spans: none, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+
+// assetOf is the asset data/q.txt of the module app with the text text
+// and the one companion schema/b.sch, imported at use/use.ergo 1:8,
+// mapped by app/m.Map.
+func assetOf(text string) modcheck.Asset {
+	let rule = driver.MapRule{Pattern: "*.txt", MapperPkg: "app/m", MapperFunc: "Map", Companions: []string{"schema/*.sch"}, Line: uint32(3), Col: uint32(1)}
+	let found = driver.DiscoveredAsset{Rule: rule, RelPath: "data/q.txt", AbsPath: "/ws/data/q.txt", CanonPath: "app/data/q.txt", Bytes: text.Bytes(), Companions: []content.CompanionAsset{content.CompanionAsset{Path: "schema/b.sch", Bytes: "CREATE".Bytes()}}}
+	modcheck.Asset{Found: found, Path: "app/data/q.txt", Import: "use/use.ergo", Offset: 7, Length: 17, Line: 1, Column: 8, Tab: load.TablesOf("", "")}
+}
+
+// MapAssetRunsTheMapperOnTheAssetAndPlacesItsDiagnostic: the mapper runs
+// on compiler/eval with the asset's bytes and its companions; a
+// diagnostic it gives stands in the asset, never at the import, and a
+// clean asset maps to the source the mapper writes.
+test MapAssetRunsTheMapperOnTheAssetAndPlacesItsDiagnostic {
+	let m = testStd()
+	m.MkdirAll("/ws/m") catch { case fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/ws/ergo.mod", "module app\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/ws/m/m.ergo", assetMapperText) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let imported = with context { fs.Files: m } { load.Imported([]string{"app/m", "content", "strconv"}, []string{}, load.ModuleOf("/ws"), "/std") }
+	let bad = Expanding.MapAsset(assetOf("BAD\nrest"), imported)
+	assert !bad.Ok && bad.Findings.Len() == 1
+	let b = bad.Findings[0]
+	assert b.File == "data/q.txt" && b.Line == 1 && b.Column == 1 && b.Length == 3 && b.Code == "S108" && b.Message == "T001: BAD is refused (imported from use/use.ergo:1:8)"
+	let clean = Expanding.MapAsset(assetOf("SELECT"), imported)
+	assert clean.Ok && clean.Findings.Len() == 0 && clean.Source == "func Size() int { 1 }\n"
+}
+
+// findingOf is the content diagnostic d as the checker reports it.
+func findingOf(d ContentDiagnostic) modcheck.Finding {
+	modcheck.Finding{Code: d.Code, File: d.File, Line: int(d.Line), Column: int(d.Column), Length: int(d.Length), Message: d.Message}
+}
+
+// stdUnits is the packages imported, split by whether the VM serves them
+// (eval.NativePackage): those it does not, with their bodies, each a
+// unit with the tables tab at its own path (what an evaluation compiles
+// before the derive or the mapper), and the interfaces of those it does.
+func stdUnits(tab0 load.Tables, imported []task.Package) ([]load.Unit, []types.Iface) {
 	let mut out = []load.Unit{}
 	let mut native = []task.Package{}
 	for p in imported {
@@ -38,7 +117,7 @@ func stdUnits(u load.Unit, imported []task.Package) ([]load.Unit, []types.Iface)
 		}
 		let i = strings.LastIndex(p.Path, "/")
 		let name = if i < 0 { p.Path } else { p.Path[i+1 : p.Path.Len()] }
-		let mut tab = u.Tab
+		let mut tab = tab0
 		tab.PkgPath = p.Path
 		tab.PkgName = name
 		let mut paths = []string{}
@@ -47,7 +126,7 @@ func stdUnits(u load.Unit, imported []task.Package) ([]load.Unit, []types.Iface)
 		}
 		out = out.Append(load.Unit{Tab: tab, Files: p.Files, Paths: paths, Path: p.Path, Dir: "."})
 	}
-	(out, load.Interfaces(native, u.Tab.Ext, u.Tab.Foreign, []types.Iface{}))
+	(out, load.Interfaces(native, tab0.Ext, tab0.Foreign, []types.Iface{}))
 }
 
 // shellOut is src with the replaced declaration at declID of p written
@@ -120,7 +199,7 @@ func expandImported(u load.Unit, srcs []string, imported []task.Package) modchec
 		BuildID:  "check",
 		Budget:   DefaultBudget(),
 	}
-	let (units, outside) = stdUnits(u, imported)
+	let (units, outside) = stdUnits(u.Tab, imported)
 	let res = ExpandInlineDerives(req, Evaluator(units, outside, u.Tab))
 	// DeclNodeIdx is a node of the file as written; shellOut keeps every
 	// offset, so each replacement reads the positions of that parse.
