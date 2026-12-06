@@ -43,11 +43,14 @@ import compiler/nb2/fuzz
 import compiler/nb2/interp
 import compiler/nb2/laws
 import compiler/nb2/mir
+import compiler/syntax
 import compiler/nativert
 import compiler/nb2/rc
+import dense
 import exec
 import filepath
 import fs
+import fstest
 import io
 import option
 import os
@@ -302,13 +305,29 @@ func mainFailRow(src string) []string {
 // goRoute writes the Go route's module for the entries: package
 // agree/NAME per program (a func main renamed Run) and a main that runs
 // the one its argument names, printing an int result with a newline and a
-// string result as it is.
+// string result as it is. An entry whose name another import of the main
+// binds (io, os, a failure's package) is imported under nb2_<name>, so no
+// two imports of the file bind one name.
 func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	let mut imports = strings.NewBuilder()
 	let mut cases = strings.NewBuilder()
 	let mut failTypes = []string{}
 	let mut std = []string{"io", "os"}
 	for e in es {
+		if e.result == "main" {
+			for ty in mainFailRow(e.pkgs[0].Text) {
+				let dot = strings.Index(ty, ".")
+				if dot >= 0 && !slices.Contains(std, ty[0:dot]) {
+					std = std.Append(ty[0:dot])
+				}
+			}
+		}
+	}
+	let names = routeNames(es, std)
+	for s in std {
+		imports.WriteString("import \(s)\n")
+	}
+	for i, e in es {
 		for p in e.pkgs {
 			let rel = strings.TrimPrefix(strings.TrimPrefix(p.Path, "prog"), "/")
 			let pdir = if rel == "" { dir + "/" + e.name } else { dir + "/" + e.name + "/" + rel }
@@ -322,18 +341,16 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			}
 			try write(pdir+"/"+filepath.Base(pdir)+".ergo", text)
 		}
-		imports.WriteString("import agree/\(e.name)\n")
+		let bound = names[i]
+		let alias = if bound == e.name { "" } else { bound + " " }
+		imports.WriteString("import \(alias)agree/\(e.name)\n")
 		if e.result == "main" {
 			let row = mainFailRow(e.pkgs[0].Text)
-			let mut callText = e.name + ".Run()"
+			let mut callText = bound + ".Run()"
 			if row.Len() > 0 {
 				for ty in row {
 					let dot = strings.Index(ty, ".")
-					if dot >= 0 && !slices.Contains(std, ty[0:dot]) {
-						std = std.Append(ty[0:dot])
-						imports.WriteString("import \(ty[0:dot])\n")
-					}
-					let q = if dot >= 0 { ty } else { e.name + "." + ty }
+					let q = if dot >= 0 { ty } else { bound + "." + ty }
 					if !slices.Contains(failTypes, q) {
 						failTypes = failTypes.Append(q)
 					}
@@ -342,15 +359,97 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			}
 			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\t\(callText)\n\t\t}\n")
 		} else if e.result == "string" {
-			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Print(\(e.name).Main(args.Len()))\n\t\t}\n")
+			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Print(\(bound).Main(args.Len()))\n\t\t}\n")
 		} else {
-			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Println(\"\\(\(e.name).Main(args.Len()))\")\n\t\t}\n")
+			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Println(\"\\(\(bound).Main(args.Len()))\")\n\t\t}\n")
 		}
 	}
 	let failText = if failTypes.Len() > 0 { "fails " + strings.Join(failTypes, " | ") + " " } else { "" }
-	let main = "import io\nimport os\n" + imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
+	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
 	try write(dir+"/ergo.mod", "module agree\n")
 	try write(dir+"/main.ergo", main)
+}
+
+// routeNames is the name goRoute's main binds each entry's package under:
+// its own name, or "nb2_" + name when an import of the file already binds
+// that name — the std imports, main, or an earlier entry — since two
+// imports of one file may not bind one name (S108). names[i] is the name
+// of es[i].
+func routeNames(es []entry, std []string) []string {
+	let mut bound = []string{"main"}
+	for s in std {
+		bound = bound.Append(s)
+	}
+	let mut names = []string{}
+	for e in es {
+		let mut name = e.name
+		if slices.Contains(bound, name) {
+			name = "nb2_" + name
+			for slices.Contains(bound, name) {
+				name = name + "_"
+			}
+		}
+		bound = bound.Append(name)
+		names = names.Append(name)
+	}
+	names
+}
+
+// GoRouteHandlesIOAndOSEntryNames: entries named io, os, and after a
+// failure's package still make a goroute module that binds one name per
+// import: an entry whose name another import binds is imported as
+// nb2_<name>, and its case reads the package by that name.
+test GoRouteHandlesIOAndOSEntryNames {
+	let mainSrc = "func Main(argc int) int {\n\targc\n}\n"
+	let failSrc = "import fs\n\nfunc main() fails fs.NotFound {\n\tlet e = fs.NotFound{}\n\treturn e\n}\n"
+	let es = []entry{
+		entry{name: "io", kind: "pkg", seed: 0, result: "int", pkgs: []Source{Source{Path: "prog", Text: mainSrc}}},
+		entry{name: "os", kind: "pkg", seed: 0, result: "int", pkgs: []Source{Source{Path: "prog", Text: mainSrc}}},
+		entry{name: "fs", kind: "pkg", seed: 0, result: "main", pkgs: []Source{Source{Path: "prog", Text: failSrc}}},
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/goroute") catch { case fs.Denied | fs.Failed: assert false }
+	with context { fs.Writes: mem } {
+		goRoute("/ws/goroute", es) catch { case os.Exit: assert false }
+	}
+	let src = mem.ReadFile("/ws/goroute/main.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		""
+	}
+	let p = syntax.Parse(src)
+	let mut names = []string{}
+	let mut paths = []string{}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportSpecOf(p.Tree, syntax.ImportDeclOf(p.Tree, d).Spec)
+		let path = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, spec.Path)))
+		let name = match dense.Unpack(spec.Name) {
+		case option.Some{n}:
+			syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, n)))
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		assert !slices.Contains(names, name)
+		names = names.Append(name)
+		paths = paths.Append(path)
+	}
+	for e in es {
+		let mut at = -1
+		for i, path in paths {
+			if path == "agree/"+e.name {
+				at = i
+			}
+		}
+		assert at >= 0
+		if at < 0 {
+			return
+		}
+		let call = if e.result == "main" { ".Run()" } else { ".Main(" }
+		assert strings.Contains(src, names[at]+call)
+	}
 }
 
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
