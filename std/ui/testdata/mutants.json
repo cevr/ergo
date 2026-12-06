@@ -98,6 +98,30 @@
         "std/ui:law:ChangesShowsNewLinesAndGoneParts"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "ui-boxstyle-drops-grow",
+      "origin": "wf10 V-STD-UI-LAYOUT-CONVERSIONS",
+      "file": "std/ui/boxstyle.ergo",
+      "decl": "BoxStyle",
+      "from": "\tout.Grow = float32(s.Grow)\n",
+      "to": "\tout.Grow = 0\n",
+      "rule": "BoxStyle copies Style.Grow into the converted layout.Style (BoxStyleAndRunesAgree).",
+      "killers": [
+        "std/ui:BoxStyleAndRunesAgree"
+      ]
+    },
+    {
+      "name": "ui-runes-drops-multibyte",
+      "origin": "wf10 V-STD-UI-LAYOUT-CONVERSIONS",
+      "file": "std/ui/boxstyle.ergo",
+      "decl": "Runes",
+      "from": "\t\tat = at + d.Size\n",
+      "to": "\t\tat = at + 1\n",
+      "rule": "Runes advances by each decoded rune's UTF-8 byte length so multi-byte code points are not split (BoxStyleAndRunesAgree).",
+      "killers": [
+        "std/ui:BoxStyleAndRunesAgree"
+      ]
     }
   ]
 }
