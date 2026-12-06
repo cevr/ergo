@@ -263,6 +263,17 @@
       "rule": "R8, R11: a let's and a for's alternatives have one space around each |.",
       "killers": ["compiler/format:R8LetAlternatives"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-genprogram-checked-seed-conversion",
+      "origin": "wf10 V-RIFF-FORMAT-CANONICAL-CASE-BARS",
+      "file": "compiler/format/programs.ergo",
+      "decl": "genProgram",
+      "from": "bits.Unsigned64(int64(seed))*uint64(2654435761)",
+      "to": "uint64(seed)*uint64(2654435761)",
+      "rule": "A generated program's seed may be any int: its bits, not a checked conversion, make the stream.",
+      "killers": ["compiler/format:law:OneLayoutPerTree"],
+      "gap": "not-run-crunch"
     }
   ]
 }
