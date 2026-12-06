@@ -140,7 +140,7 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 		var inputs []string
 		roots[i] = []string{checkRoot(r.Check)}
 		if key := memoState.kept.RuleKeys[r.Name]; unchanged && key != "" {
-			if data, ok := memoGet(-1, key); ok && json.Unmarshal(data, t) == nil {
+			if answered(opt, key, t) {
 				ruleKeys[r.Name] = key
 				continue
 			}
@@ -155,7 +155,7 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 			}
 			key := memoKey("rule\x00"+r.Name, roots[i], inputs)
 			ruleKeys[r.Name] = key
-			if data, ok := memoGet(-1, key); ok && json.Unmarshal(data, t) == nil {
+			if answered(opt, key, t) {
 				continue
 			}
 			kept[i] = key
@@ -207,6 +207,25 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 	}
 	res.Wrote = memoFinish(ruleKeys)
 	return res, nil
+}
+
+// answered reports whether the kept answer of key answers this run: it
+// unmarshals into t and, when the answer stands, leaves t holding it. A
+// kept GREEN answer always stands (a rule that found nothing has nothing
+// to fix). Under -fix a kept FAILURE does not: a fixing run reaches the
+// rule and makes the fix the check could not, instead of replaying the
+// failure and calling its fix a person's (owner q393). t is reset before
+// the rule runs so the kept lines are not printed a second time.
+func answered(opt Options, key string, t *T) bool {
+	data, ok := memoGet(-1, key)
+	if !ok || json.Unmarshal(data, t) != nil {
+		return false
+	}
+	if !(opt.Fix && t.Failed) {
+		return true
+	}
+	*t = T{name: t.name}
+	return false
 }
 
 // treeListing is every path git lists under root, tracked (but deleted in
