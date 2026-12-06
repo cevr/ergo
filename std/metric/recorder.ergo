@@ -956,8 +956,8 @@ law SnapshotRoundTrips(incRaw int, gaugeRaw int, obsRaw int) {
 	case InvalidMetric, InvalidBoundaries:
 		return false
 	}
-	let f = NewFrequency("rt.freq", "Freq") catch {
-	case InvalidMetric:
+	let f = NewFrequency("rt.freq", "Freq", Unbounded) catch {
+	case InvalidMetric | InvalidBudget:
 		return false
 	}
 	let s = NewSummary("rt.sum", "Sum", []float64{0.5, 0.99}, 8, 0ns) catch {
