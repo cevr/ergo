@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
@@ -430,7 +431,7 @@ test EmitFaultEdgeCallChainsAgreeAndLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		// Sweep representative bit patterns covering every combination of:
 		// failLeaf, earlyRet, withMutArg, withAliasedFail, withLoopFail,
 		// withRefail, dropFailUnion, bufPayload.
@@ -541,7 +542,7 @@ test EmitFaultEdgeMainFailReportDropsAndLeaksZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		// Mode 0: failing main with Bad{Code, Msg, Ref} + counted global -> status 1, 0 live blocks.
 		let p0 = rc.Insert(genMainFailReport(0))
 		let (st0, out0, err0) = try runNativeRC("fe_main_fail_bad", p0, rt, true)
@@ -753,7 +754,7 @@ test EmitFaultEdgeDefectPairsAgreeAndSiblingLeaksZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for kind in 0..10 {
 			// Defect path: exits 2, flushes stdout sentinel before stderr, matches interp defect line.
 			let pDef = genDefectPairs(kind, true)
@@ -988,7 +989,7 @@ test EmitFaultEdgeHandlesAgreeAndLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for seed in 0..28 {
 			let p = genHandleFaultEdges(seed)
 			let (wantRes, wantObs) = interpRunObs(p)

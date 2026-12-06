@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/objfmt
 import exec
@@ -188,7 +189,7 @@ test MainStackReservesAndOverflows {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for limit in []int{64 << 20, 1 << 30} {
 			let (st, out, err) = try runUnderAS("stack_200_\(limit)", genDown(128, 200), rt, limit)
 			assert st == 0 && out == "200\n" && err == ""

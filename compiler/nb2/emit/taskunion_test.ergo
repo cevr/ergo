@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import os
 
@@ -51,7 +52,7 @@ test TaskFailuresOfTwoTypesKeepWhichOne {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("taskunion", taskUnion(), rt)
 		assert nativeObs(st, out, err, false) == "int:207207"
 	}

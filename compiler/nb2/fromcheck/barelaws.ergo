@@ -11,21 +11,9 @@ import option
 // provider at local 0 (fb.selfLoc) and dispatches bare Op(args) calls
 // to the bound provider operation in pb.ops.
 
-func typeHasSelf(s store.Store, t dense.ID[store.TKey]) bool {
-	if store.KindOfType(s, t) == store.KSelf {
-		return true
-	}
-	for o in store.OperandsOf(s, t) {
-		if typeHasSelf(s, o) {
-			return true
-		}
-	}
-	false
-}
-
 func hasSelfParam(s store.Store, ps []dense.ID[store.TKey]) bool {
 	for p in ps {
-		if typeHasSelf(s, p) {
+		if store.TypeHasSelf(s, p) {
 			return true
 		}
 	}

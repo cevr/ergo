@@ -712,6 +712,25 @@ func Int(t mut Table, width int, signed bool) int {
 	Intern(t, scalar(if signed { KInt } else { KUint }, name, width, width))
 }
 
+// Wrap is n as the integer type ty holds it: truncated to its width,
+// sign-extended when signed.
+func Wrap(t Table, ty int, n int) int {
+	let tt = t.Types[ty]
+	if tt.Kind == KBool {
+		return n & 1
+	}
+	if tt.Kind != KInt && tt.Kind != KUint || tt.Width >= 8 {
+		return n
+	}
+	let bitsN = tt.Width * 8
+	let mask = (1 << bitsN) - 1
+	let v = n & mask
+	if tt.Kind == KInt && v >= (1<<(bitsN-1)) {
+		return v - (1 << bitsN)
+	}
+	v
+}
+
 // Float is the float type of width bytes.
 func Float(t mut Table, width int) int {
 	Intern(t, scalar(KFloat, "float\(width * 8)", width, width))

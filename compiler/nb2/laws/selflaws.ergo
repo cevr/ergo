@@ -441,18 +441,6 @@ func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole 
 	(specs, firstParams, "")
 }
 
-func typeContainsSelf(s store.Store, t dense.ID[store.TKey]) bool {
-	if store.KindOfType(s, t) == store.KSelf {
-		return true
-	}
-	for o in store.OperandsOf(s, t) {
-		if typeContainsSelf(s, o) {
-			return true
-		}
-	}
-	false
-}
-
 func memberLawUsesSelf(s store.Store, sig dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, sig) != store.KSig {
 		return false
@@ -462,7 +450,7 @@ func memberLawUsesSelf(s store.Store, sig dense.ID[store.TKey]) bool {
 		return false
 	}
 	for i in 0..(ops.Len() - 3) {
-		if typeContainsSelf(s, ops[i]) {
+		if store.TypeHasSelf(s, ops[i]) {
 			return true
 		}
 	}
