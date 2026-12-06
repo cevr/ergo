@@ -58,16 +58,21 @@ func loadCases(prog string) []caseRun {
 }
 
 // execBounded runs argv in cwd with env and stdin in a process group of
-// its own, under the kernel memory bound; a run still going at the test's
-// deadline (testwait) is killed with its group and named as hung.
+// its own under the kernel memory bound, with the death signal of
+// boundedSysProcAttr; a run still going at the test's deadline (testwait)
+// is killed with its group and named as hung.
 func execBounded(t *testing.T, argv []string, cwd string, env []string, stdin string) outcome {
 	t.Helper()
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = boundedSysProcAttr()
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	// A process the program leaves can hold the output pipes open after the
+	// program exits; past the time left to the test's deadline Wait closes
+	// them, so the shard names the run a hung one instead of hanging here.
+	testwait.WaitDelay(t, cmd)
 	if stdin != "" {
 		f, err := os.Open(stdin)
 		if err != nil {
@@ -84,6 +89,9 @@ func execBounded(t *testing.T, argv []string, cwd string, env []string, stdin st
 	}
 	if ctx.Err() != nil {
 		t.Fatalf("%v hung until the test's deadline (killed)", argv)
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		t.Fatalf("%v: the program left a process holding its output open", argv)
 	}
 	o := outcome{stdout: out.String(), stderr: defectText(errb.String())}
 	var ee *exec.ExitError
