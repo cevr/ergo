@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of compiler/obs/native: ergo record's Recorder on this host, judged by RecordsTheFolderModule (a module at the test folder's root, built on the native route through the relative store root \"store\" and sampled). The law obs.Recorder.RunsAreWhole draws a free string, so few of its cases reach the build.",
+  "about": "Mutants of compiler/obs/native: ergo record's Recorder on this host, judged by RecordsTheFolderModule (a module at the test folder's root, built on the native route through the relative store root \"store\" and sampled). The law obs.Recorder.RunsAreWhole draws a RecordTarget, so half its cases reach the build instead of a refusal.",
   "mutants": [
     {
       "name": "obs-native-dir-as-binary",
