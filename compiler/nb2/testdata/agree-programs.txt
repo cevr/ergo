@@ -86,6 +86,7 @@ negshift=compiler/nb2/emit/testdata/negshift.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
 queue=compiler/nb2/testdata/queue.ergo
 queuecells=compiler/nb2/testdata/queuecells.ergo
+queuevalues=compiler/nb2/testdata/queuevalues.ergo
 patternbound=compiler/nb2/testdata/patternbound.ergo
 rangefunc=compiler/nb2/testdata/rangefunc.ergo
 rangefuncstop=compiler/nb2/testdata/rangefuncstop.ergo
