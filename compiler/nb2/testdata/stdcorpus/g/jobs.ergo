@@ -1,0 +1,120 @@
+// The pure rules of std/jobs on the native route: the policy a queue
+// keeps (and the one it refuses), enqueue at a time, reserve the earliest
+// ready job, ack, fail, the retry schedule's Continue and Stop, a lease
+// that ends unacked counting as a failed attempt, dead letters, counts,
+// and the state-changed flag.
+import jobs
+import option
+import schedule
+import time
+
+func countsText(c jobs.Counts) string { "\(c.Waiting),\(c.Leased),\(c.Done),\(c.Dead)" }
+
+func ticketText(t jobs.Ticket) string { "#\(t.ID).\(t.Attempt)" }
+
+func outcomeText(o jobs.Outcome[string]) string {
+	match o {
+	case jobs.Enqueued as e:
+		"enqueued\(e.ID)"
+	case jobs.Reserved as r:
+		match r.Lease {
+		case option.Some as l:
+			"reserved:" + ticketText(l.Value.Ticket) + ":" + l.Value.Job + ":" + "\(time.UnixSeconds(l.Value.Until))"
+		case option.None:
+			"reserved:none"
+		}
+	case jobs.Settled:
+		"settled"
+	case jobs.NotLeased as n:
+		"notleased:" + ticketText(n.Ticket)
+	}
+}
+
+func Main(argc int) string {
+	let t0 = time.Unix(int64(4000000+argc), 0)
+	let fallback = jobs.Policy{Retry: schedule.Forever(), Lease: 1s}
+	let p = jobs.Policy{Retry: schedule.Recurs(2), Lease: 1s}
+	let checked = jobs.Check(p) catch { case jobs.BadPolicy: fallback }
+	let badOk = jobs.Check(jobs.Policy{Retry: schedule.Forever(), Lease: 0s}) catch { case jobs.BadPolicy: p }
+	let mut s = jobs.Empty[string]()
+	let (enq1, after1, ch1) = jobs.Apply(checked, s, jobs.Enqueue[string]{Job: "a", At: t0})
+	s = after1
+	let (enq2, after2, ch2) = jobs.Apply(checked, s, jobs.Enqueue[string]{Job: "b", At: t0.Add(0s)})
+	s = after2
+	let (enq3, after3, ch3) = jobs.Apply(checked, s, jobs.Enqueue[string]{Job: "c", At: t0.Add(500ms)})
+	s = after3
+	let (reserve1, after4, ch4) = jobs.Apply(checked, s, jobs.Reserve{Now: t0})
+	s = after4
+	let first = match reserve1 {
+	case jobs.Reserved as r:
+		match r.Lease {
+		case option.Some as l:
+			l.Value.Ticket
+		case option.None:
+			return "no first lease"
+		}
+	case _:
+		return "reserve 1 gave " + outcomeText(reserve1)
+	}
+	let (reserve2, after5, ch5) = jobs.Apply(checked, s, jobs.Reserve{Now: t0})
+	s = after5
+	let second = match reserve2 {
+	case jobs.Reserved as r:
+		match r.Lease {
+		case option.Some as l:
+			l.Value.Ticket
+		case option.None:
+			return "no second lease"
+		}
+	case _:
+		return "reserve 2 gave " + outcomeText(reserve2)
+	}
+	let (ack, after6, ch6) = jobs.Apply(checked, s, jobs.Ack{Ticket: first, Now: t0.Add(100ms)})
+	s = after6
+	let (fail1, after7, ch7) = jobs.Apply(checked, s, jobs.Fail{Ticket: second, Why: "try 1", Now: t0.Add(100ms)})
+	s = after7
+	let (reserve3, after8, ch8) = jobs.Apply(checked, s, jobs.Reserve{Now: t0.Add(200ms)})
+	s = after8
+	let third = match reserve3 {
+	case jobs.Reserved as r:
+		match r.Lease {
+		case option.Some as l:
+			l.Value.Ticket
+		case option.None:
+			return "no third lease"
+		}
+	case _:
+		return "reserve 3 gave " + outcomeText(reserve3)
+	}
+	let (fail2, after9, ch9) = jobs.Apply(checked, s, jobs.Fail{Ticket: third, Why: "try 2", Now: t0.Add(300ms)})
+	s = after9
+	let dead = jobs.DeadOf(s)
+	let mut deadText = ""
+	for d in dead {
+		deadText = deadText + "#\(d.ID)/\(d.Job)/\(d.Attempts)/" + d.Why + ";"
+	}
+	let (unknown, after10, ch10) = jobs.Apply(checked, s, jobs.Ack{Ticket: jobs.Ticket{ID: 99, Attempt: 1}, Now: t0.Add(400ms)})
+	s = after10
+	let (lateAck, after11, ch11) = jobs.Apply(checked, s, jobs.Ack{Ticket: first, Now: t0.Add(400ms)})
+	s = after11
+	let (expireReserve, after12, ch12) = jobs.Apply(checked, s, jobs.Reserve{Now: t0.Add(2s)})
+	s = after12
+	let expiring = match expireReserve {
+	case jobs.Reserved as r:
+		match r.Lease {
+		case option.Some as l:
+			l.Value.Ticket
+		case option.None:
+			return "no expiring lease"
+		}
+	case _:
+		return "expire reserve gave " + outcomeText(expireReserve)
+	}
+	let (afterExpiry, after13, ch13) = jobs.Apply(checked, s, jobs.Reserve{Now: t0.Add(3s)})
+	s = after13
+	let (reserveEmpty, _, ch14) = jobs.Apply(checked, s, jobs.Reserve{Now: t0.Add(10s)})
+	let countsB = jobs.CountOf(s)
+		"\(outcomeText(enq1))\(ch1) \(outcomeText(enq2))\(ch2) \(outcomeText(enq3))\(ch3)|\(outcomeText(reserve1))\(ch4) \(outcomeText(reserve2))\(ch5)|\(outcomeText(ack))\(ch6) \(outcomeText(fail1))\(ch7):\(countsText(jobs.CountOf(s)))|" +
+		"\(outcomeText(reserve3))\(ch8) \(outcomeText(fail2))\(ch9):\(deadText)\(countsText(jobs.CountOf(s)))|" +
+		"\(outcomeText(unknown))\(ch10) \(outcomeText(lateAck))\(ch11)|\(outcomeText(expireReserve))\(ch12):\(ticketText(expiring))|\(outcomeText(afterExpiry))\(ch13) \(outcomeText(reserveEmpty))\(ch14):\(countsText(countsB))|\(badOk.Lease == p.Lease)"
+}
