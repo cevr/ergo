@@ -112,8 +112,13 @@ func UpTo(s Schedule, limit duration) Schedule { upTo{inner: s, limit: atLeastZe
 
 // UpToNeverPassesLimit: UpTo(s, limit) never starts a run more than limit
 // after the first began: a Continue's delay ends by limit. Its Stop is
-// final: at more runs and a later elapsed time it stops again.
+// final: at more runs and a later elapsed time it stops again. Its named
+// case is the seed-18 witness: run 1 draws a wait past the 7s limit and run
+// 2, at 4s, a shorter one, so an UpTo that stopped on the long draw would
+// continue on the short one.
 law UpToNeverPassesLimit() {
+	let seed18 = UpTo(Jitter(Spaced(10s), 0.0, 1.0, uint64(18)), 7s)
+	assert Decide(seed18, 1, 0s) != Stop || Decide(seed18, 2, 4s) == Stop
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
 		let s = gen.Named("schedule", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(3) })
 		let l = duration(int64(gen.Named("limitMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 10000) })) * 1000000)

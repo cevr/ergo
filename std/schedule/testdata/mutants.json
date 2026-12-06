@@ -10,8 +10,7 @@
       "to": "if c.After > rem {\n\t\t\t\treturn Stop\n\t\t\t}\n\t\t\tc",
       "rule": "UpTo cuts a longer wait to end at its limit and stops only once the limit has passed or its schedule stops, so a Stop is final: stopping on a long jitter draw lets a later, shorter draw continue.",
       "killers": [
-        "std/schedule:law:UpToNeverPassesLimit",
-        "std/schedule:StoppedScheduleStaysStopped"
+        "std/schedule:law:UpToNeverPassesLimit"
       ]
     },
     {
