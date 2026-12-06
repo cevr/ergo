@@ -1,0 +1,4 @@
+// A die payload is no capability.
+func f(c Console) int defects {
+	die c
+}
