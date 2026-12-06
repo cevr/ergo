@@ -2272,9 +2272,35 @@ func binary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], b sy
 	}
 	match ft {
 	case option.Some[dense.ID[store.TKey]] as f:
-		if basic(s, f.Value) > 0 { ft } else { option.None }
+		if basic(s, f.Value) > 0 {
+			ft
+		} else {
+			// A defined type keeps its own type through arithmetic its
+			// underlying basic type defines (Go's rule: Length + Length is
+			// a Length), where both operands are that one type
+			// (operandPair refuses a mixed pair).
+			let u = underType(s, k, k.facts, f.Value)
+			let ord = basicOrdOf(*s, u)
+			if ord > 0 && arithOpDefined(ord, op) { ft } else { option.None }
+		}
 	case option.None:
 		option.None
+	}
+}
+
+// arithOpDefined is whether the arithmetic operator op is defined on a
+// type whose underlying basic ordinal is ord: the numbers, a string's
+// concatenation and a duration's sums and differences, as checkBinaryOp
+// holds them, and the bit operators' integer operands.
+func arithOpDefined(ord int, op uint8) bool {
+	if op == syntax.Add {
+		isNumOrd(ord) || ord == bString || ord == bDuration
+	} else if op == syntax.Sub {
+		isNumOrd(ord) || ord == bDuration
+	} else if op == syntax.And || op == syntax.Or || op == syntax.Xor || op == syntax.AndNot || op == syntax.Rem {
+		isIntOrd(ord)
+	} else {
+		isNumOrd(ord)
 	}
 }
 
@@ -2322,6 +2348,12 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 				if !cmp {
 					return option.None
 				}
+			} else if !cmp && !isConst(k, t.file, second) && basic(s, f.Value) <= 0 && !sameDefType(st, f.Value) {
+				// A defined type's arithmetic takes two operands of that one
+				// type: A + B of two defined types is no int arithmetic, and
+				// Go refuses it. The pair is left untyped, as it was before
+				// defined types were typed here.
+				return option.None
 			}
 		} else {
 			expr(s, k, t, second, Unsure)
@@ -2336,6 +2368,17 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 		expr(s, k, t, second, if cmp && !isConst(k, t.file, second) { Free } else { Unsure })
 	}
 	ft
+}
+
+// sameDefType is whether the typed expression st has exactly the type f:
+// a defined type's arithmetic needs both operands of that defined type.
+func sameDefType(st option.Option[dense.ID[store.TKey]], f dense.ID[store.TKey]) bool {
+	match st {
+	case option.Some[dense.ID[store.TKey]] as g:
+		g.Value == f
+	case option.None:
+		false
+	}
 }
 
 // nameAt is the text of the name x.
@@ -2618,6 +2661,74 @@ law TupleLiteralsAreTyped(n int) {
 		}
 	}
 	seen == 1
+}
+
+// TupleIfBranchesBindTyped: the tuple a branch of a value if or match
+// yields is the tuple of its elements' types, recorded at the branch's
+// tuple node, so let (a, b) = if vertical { (x, y) } else { (y, x) }
+// binds a and b, and its defined-type elements keep their own type (as
+// the Go checker types it, expr.go tupleValue: ui.PlaceLayer's Length
+// tuples).
+law TupleIfBranchesBindTyped(n int) {
+	let good = "type Length float64\n\ntype Rect { X Length, Y Length, W Length, H Length }\n\nfunc place(vertical bool, view Rect, a Rect, w Length, h Length) Length {\n\tlet (lo, hi, at, span, size) = if vertical { (view.Y, view.Y + view.H, a.Y, a.H, h) } else { (view.X, view.X + view.W, a.X, a.W, w) }\n\tlo + hi + at + span + size\n}\n\nfunc pick(k int, y Length) Length {\n\tlet (a, b) = match k {\n\tcase \(n % 7):\n\t\t(y, y + y)\n\tcase _:\n\t\t(y * y, y)\n\t}\n\ta + b\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(good)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KTupleExpr {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at && store.KindOfType(s, e.T) == store.KTuple {
+					seen = seen + 1
+				}
+			}
+		}
+	}
+	// A defined type whose underlying is not numeric stays refused: + on a
+	// Blob is its S108, and the expression is no value.
+	let notNum = "type Blob []string\n\nfunc f(a Blob, b Blob) Blob { a + b }\n"
+	let nf = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(notNum)}}
+	let nps = bind.BuildParents(nf)
+	let (nb, nu) = bind.Bind(bind.Collect("p", nf), []store.Frozen{}, nps, nf, 1)
+	let mut ns = nb
+	let nk = Load(&ns, nf, nu, nps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let nt = Check(&ns, nk)
+	if binTyped(nt, nps, nf[0].Parsed.Tree) != 0 || nt.LookupDiags.Len() != 1 {
+		return false
+	}
+	// Two different defined types stay refused: A + B is no int
+	// arithmetic, as Go refuses it, and the expression is no value.
+	let mixed = "type A int\n\ntype B int\n\nfunc f(a A, b B) A { a + b }\n"
+	let mf = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mixed)}}
+	let mps = bind.BuildParents(mf)
+	let (mb, mu) = bind.Bind(bind.Collect("p", mf), []store.Frozen{}, mps, mf, 1)
+	let mut ms = mb
+	let mk = Load(&ms, mf, mu, mps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mt = Check(&ms, mk)
+	if binTyped(mt, mps, mf[0].Parsed.Tree) != 0 {
+		return false
+	}
+	// Two element tuples: the if's branches and the match's arms. The two
+	// patterns are tuple nodes too, and no value.
+	seen == 4 && t.Diags.Len() == 0 && t.LookupDiags.Len() == 0
+}
+
+// binTyped is how many of the tree's binary expressions have an entry.
+func binTyped(t Typer, ps bind.Parents, tr syntax.Tree) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr && entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			n = n + 1
+		}
+	}
+	n
 }
 
 // BuiltinWrapperCallsAreRecorded: a call of a builtin wrapper (maps.Hash,
