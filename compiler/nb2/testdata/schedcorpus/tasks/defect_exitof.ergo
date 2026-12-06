@@ -1,0 +1,34 @@
+// Rule: docs/spec/runtime.md, Tasks 13 and G2 2: task.ExitOf gives a task's exit as a value and contains its defect, and ReasonAs reads the die payload back at its nominal type.
+//
+// defect_exitof starts a child that dies with a payload built from argc.
+// ExitOf answers Defected instead of raising the defect in Main, so the
+// program ends normally; ReasonAs finds the Bomb payload and CauseCount
+// counts the one reason the child's exit recorded. The answer is the same
+// on every schedule because the defect is recorded once, where it
+// happens, and travels whole to the one wait.
+import option
+import task
+
+type Bomb { N int }
+
+func explode(n int) int defects {
+	if n > 0 {
+		die Bomb{N: n}
+	}
+	n
+}
+
+func Main(argc int) string {
+	let t = task.Go() { explode(argc + 5) }
+	match task.ExitOf(t) {
+	case task.Defected as d:
+		match task.ReasonAs[Bomb](d) {
+		case option.Some as b:
+			"defect \(b.Value.N) \(d.Defect.CauseCount())\n"
+		case option.None:
+			"unknown defect\n"
+		}
+	case _:
+		"not a defect\n"
+	}
+}

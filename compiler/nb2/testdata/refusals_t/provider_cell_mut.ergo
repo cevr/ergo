@@ -1,0 +1,12 @@
+// json.Text's Written takes its receiver by a cell (mut Written() string,
+// std/json/json.ergo:66-67); a provider operation with a mut receiver has
+// no interface method thunk (compiler/nb2/emit/iface.ergo:340-343), and
+// the interpreter copies the boxed receiver instead of writing word 1 back
+// (compiler/nb2/interp/interp.ergo).
+import json
+
+func Main(argc int) string {
+	let t = json.NewText()
+	t.Int(7)
+	t.Written()
+}

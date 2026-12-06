@@ -85,11 +85,12 @@ type DecisionListInput {
 
 // LandingRecordInput creates or updates a structured integration landing record.
 type LandingRecordInput {
-	CommandID     CommandID,
-	Actor         string,
-	Repo          string,
-	Run           string,
-	LandingNumber int,
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	// LandingNumber is the landing's number in the run; absent, the run's next one, taken in the same transaction.
+	LandingNumber json.Optional[int],
 	GroupID       string,
 	Head          string,
 	Tips          []string,
@@ -358,10 +359,37 @@ func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | A
 		BaseHead:      req.BaseHead,
 		Coverage:      req.Coverage,
 	}
-	let _ = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
-	match try s.store.Landing(req.Repo, req.Run, req.LandingNumber) {
-	case option.Some[Landing] as l:
-		l.Value
+	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
+	let mut number option.Option[int] = option.None
+	for ev in done.Events {
+		match ev {
+		case LandingRecorded as e:
+			number = option.Some[int]{e.Landing.LandingNumber}
+		case _:
+		}
+	}
+	if number == option.None {
+		let mut matched = false
+		for stored in try s.store.Events(0) {
+			match stored.Event {
+			case CommandAccepted as e:
+				matched = e.ID == req.CommandID
+			case LandingRecorded as e:
+				if matched {
+					number = option.Some[int]{e.Landing.LandingNumber}
+				}
+			case _:
+			}
+		}
+	}
+	match number {
+	case option.Some[int] as n:
+		match try s.store.Landing(req.Repo, req.Run, n.Value) {
+		case option.Some[Landing] as l:
+			l.Value
+		case option.None:
+			StoreFailed{"landing missing after execute"}
+		}
 	case option.None:
 		StoreFailed{"landing missing after execute"}
 	}

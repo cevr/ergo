@@ -32,6 +32,9 @@ func decodeRefBlockPayload(blockData []byte, dataStart int, dataEnd int, header 
 	for pos < dataEnd {
 		let (plenU, p1) = try GetVarInt(blockData, pos)
 		let (sval, p2) = try GetVarInt(blockData, p1)
+		if plenU > uint64(prev.Len()) {
+			return CorruptRecord{"prefix length exceeds previous key"}
+		}
 		let plen = int(plenU)
 		let slen = int(sval >> uint64(3))
 		let vtype = int(sval & uint64(7))
@@ -57,10 +60,10 @@ func decodeRefBlockPayload(blockData []byte, dataStart int, dataEnd int, header 
 			RefPeeled{OID: id1, Peeled: id2}
 		} else if vtype == 3 {
 			let (tlenU, p4) = try GetVarInt(blockData, p3)
-			let tlen = int(tlenU)
-			if p4+tlen > dataEnd {
-				return TruncatedTable{Detail: "truncated symref target"}
+			if p4 > dataEnd || tlenU > uint64(dataEnd-p4) {
+				return TruncatedTable{"truncated symref target"}
 			}
+			let tlen = int(tlenU)
 			let target = blockData[p4 : p4+tlen].Text()
 			nextPos = p4 + tlen
 			RefSymref{Target: target}
@@ -96,6 +99,9 @@ func decodeLogBlockPayload(decomp []byte, header Header) []LogRecord fails Trunc
 	for pos < dataEnd {
 		let (plenU, p1) = try GetVarInt(decomp, pos)
 		let (sval, p2) = try GetVarInt(decomp, p1)
+		if plenU > uint64(prev.Len()) {
+			return CorruptRecord{"prefix length exceeds previous key"}
+		}
 		let plen = int(plenU)
 		let slen = int(sval >> uint64(3))
 		let vtype = int(sval & uint64(7))
@@ -119,16 +125,16 @@ func decodeLogBlockPayload(decomp []byte, header Header) []LogRecord fails Trunc
 			let (oldID, p3) = try readFixedOID(decomp, nextPos, header.Format)
 			let (newID, p4) = try readFixedOID(decomp, p3, header.Format)
 			let (nameLenU, p5) = try GetVarInt(decomp, p4)
-			let nameLen = int(nameLenU)
-			if p5+nameLen > dataEnd {
-				return TruncatedTable{Detail: "truncated log name"}
+			if p5 > dataEnd || nameLenU > uint64(dataEnd-p5) {
+				return TruncatedTable{"truncated log name"}
 			}
+			let nameLen = int(nameLenU)
 			let name = decomp[p5 : p5+nameLen].Text()
 			let (emailLenU, p6) = try GetVarInt(decomp, p5+nameLen)
-			let emailLen = int(emailLenU)
-			if p6+emailLen > dataEnd {
-				return TruncatedTable{Detail: "truncated log email"}
+			if p6 > dataEnd || emailLenU > uint64(dataEnd-p6) {
+				return TruncatedTable{"truncated log email"}
 			}
+			let emailLen = int(emailLenU)
 			let email = decomp[p6 : p6+emailLen].Text()
 			let (ts, p7) = try GetVarInt(decomp, p6+emailLen)
 			if p7+2 > dataEnd {
@@ -136,10 +142,10 @@ func decodeLogBlockPayload(decomp []byte, header Header) []LogRecord fails Trunc
 			}
 			let tz = try readI16BE(decomp, p7)
 			let (msgLenU, p8) = try GetVarInt(decomp, p7+2)
-			let msgLen = int(msgLenU)
-			if p8+msgLen > dataEnd {
-				return TruncatedTable{Detail: "truncated log message"}
+			if p8 > dataEnd || msgLenU > uint64(dataEnd-p8) {
+				return TruncatedTable{"truncated log message"}
 			}
+			let msgLen = int(msgLenU)
 			let msg = decomp[p8 : p8+msgLen].Text()
 			nextPos = p8 + msgLen
 			LogUpdate{
@@ -187,7 +193,7 @@ func skipZeroPadding(raw []byte, pos int, limit int, blockSize int) int {
 }
 
 func minPositiveOffset(a int, b uint64) int {
-	if b > uint64(0) && int(b) < a { int(b) } else { a }
+	if a > 0 && b > uint64(0) && b < uint64(a) { int(b) } else { a }
 }
 
 // ReadTable decodes a complete Git reftable v1/v2 binary file, verifying header
@@ -207,7 +213,7 @@ func ReadTable(raw []byte) Table fails BadMagic | UnsupportedVersion | HashForma
 	refSectionEnd = minPositiveOffset(refSectionEnd, footer.ObjIndexPos)
 	refSectionEnd = minPositiveOffset(refSectionEnd, footer.LogPos)
 	refSectionEnd = minPositiveOffset(refSectionEnd, footer.LogIndexPos)
-	if refSectionEnd < hlen || refSectionEnd > bodyEnd {
+	if refSectionEnd < hlen || refSectionEnd > bodyEnd || footer.RefIndexPos > uint64(bodyEnd) || footer.ObjPos > uint64(bodyEnd) || footer.ObjIndexPos > uint64(bodyEnd) {
 		return CorruptBlock{Detail: "invalid ref section bounds"}
 	}
 
@@ -246,11 +252,14 @@ func ReadTable(raw []byte) Table fails BadMagic | UnsupportedVersion | HashForma
 
 	let mut allLogs = []LogRecord{}
 	if footer.LogPos > uint64(0) {
+		if footer.LogPos < uint64(hlen) || footer.LogPos > uint64(bodyEnd) {
+			return CorruptBlock{"invalid log section bounds"}
+		}
+		if footer.LogIndexPos > uint64(0) && (footer.LogIndexPos < footer.LogPos || footer.LogIndexPos > uint64(bodyEnd)) {
+			return CorruptBlock{"invalid log section bounds"}
+		}
 		let logStart = int(footer.LogPos)
 		let logEnd = if footer.LogIndexPos > uint64(0) { int(footer.LogIndexPos) } else { bodyEnd }
-		if logStart < hlen || logStart > bodyEnd || logEnd < logStart || logEnd > bodyEnd {
-			return CorruptBlock{Detail: "invalid log section bounds"}
-		}
 		let mut lpos = logStart
 		for lpos < logEnd {
 			if lpos+4 > logEnd {
@@ -288,4 +297,142 @@ func ReadTable(raw []byte) Table fails BadMagic | UnsupportedVersion | HashForma
 		Refs:   allRefs,
 		Logs:   allLogs,
 	}
+}
+
+func overflowVarintBytes() []byte {
+	let mut out = []byte{}
+	for _ in 0..9 {
+		out = out.Append(byte(0x80))
+	}
+	out.Append(byte(0x00))
+}
+
+func corruptTestHeader() Header {
+	Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(1), MaxUpdateIndex: uint64(1), Format: oid.Sha1}
+}
+
+func buildCorruptRefBlockTable(payload []byte) []byte {
+	let hdr = corruptTestHeader()
+	let hdrBytes = EncodeHeader(hdr) catch { case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex: return []byte{} }
+	let mut blk = []byte{byte('r')}
+	let endOff = hdrBytes.Len() + 4 + payload.Len() + 3 + 2
+	blk = appendU24BE(blk, endOff)
+	blk = slices.AppendAll(blk, payload)
+	blk = appendU24BE(blk, hdrBytes.Len()+4)
+	blk = appendU16BE(blk, uint16(1))
+	let ftr = EncodeFooter(hdr, uint64(0), uint64(0), 0, uint64(0), uint64(0), uint64(0)) catch { case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex: return []byte{} }
+	let mut raw = slices.AppendAll([]byte{}, hdrBytes)
+	raw = slices.AppendAll(raw, blk)
+	slices.AppendAll(raw, ftr)
+}
+
+func buildCorruptLogBlockTable(payload []byte) []byte {
+	let hdr = corruptTestHeader()
+	let hdrBytes = EncodeHeader(hdr) catch { case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex: return []byte{} }
+	let mut body = slices.AppendAll([]byte{}, payload)
+	body = appendU24BE(body, hdrBytes.Len()+4)
+	body = appendU16BE(body, uint16(1))
+	let uncompLen = hdrBytes.Len() + 4 + body.Len()
+	let comp = zlib.Deflate(body)
+	let mut blk = []byte{byte('g')}
+	blk = appendU24BE(blk, uncompLen)
+	blk = slices.AppendAll(blk, comp)
+	let logPos = uint64(hdrBytes.Len())
+	let ftr = EncodeFooter(hdr, uint64(0), uint64(0), 0, uint64(0), logPos, uint64(0)) catch { case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex: return []byte{} }
+	let mut raw = slices.AppendAll([]byte{}, hdrBytes)
+	raw = slices.AppendAll(raw, blk)
+	slices.AppendAll(raw, ftr)
+}
+
+func buildFooterOffsetTable(refIndexPos uint64, logPos uint64, logIndexPos uint64) []byte {
+	let hdr = corruptTestHeader()
+	let hdrBytes = EncodeHeader(hdr) catch { case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex: return []byte{} }
+	let ftr = EncodeFooter(hdr, refIndexPos, uint64(0), 0, uint64(0), logPos, logIndexPos) catch { case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex: return []byte{} }
+	slices.AppendAll(hdrBytes, ftr)
+}
+
+func expectReadTableCorruptRecord(raw []byte) bool {
+	let _ = ReadTable(raw) catch {
+	case CorruptRecord:
+		return true
+	case BadMagic | UnsupportedVersion | HashFormatMismatch | TruncatedTable | HeaderFooterMismatch | CorruptChecksum | CorruptBlock | ZlibFailed | InvalidUpdateIndex:
+		return false
+	}
+	false
+}
+
+func expectReadTableTruncated(raw []byte) bool {
+	let _ = ReadTable(raw) catch {
+	case TruncatedTable:
+		return true
+	case BadMagic | UnsupportedVersion | HashFormatMismatch | HeaderFooterMismatch | CorruptChecksum | CorruptBlock | CorruptRecord | ZlibFailed | InvalidUpdateIndex:
+		return false
+	}
+	false
+}
+
+func expectReadTableCorruptBlock(raw []byte) bool {
+	let _ = ReadTable(raw) catch {
+	case CorruptBlock:
+		return true
+	case BadMagic | UnsupportedVersion | HashFormatMismatch | TruncatedTable | HeaderFooterMismatch | CorruptChecksum | CorruptRecord | ZlibFailed | InvalidUpdateIndex:
+		return false
+	}
+	false
+}
+
+// VarintOverflowFailsCorrupt verifies that 10-byte varints >= 2^63 in ref and
+// log blocks fail ReadTable with typed corruption/truncation errors instead of
+// faulting on int conversion.
+law VarintOverflowFailsCorrupt() {
+	let bigV = overflowVarintBytes()
+	let z = oid.Zero(oid.Sha1).Raw
+
+	let mut rPlen = slices.AppendAll([]byte{}, bigV)
+	rPlen = rPlen.Append(byte(0))
+	let okRPlen = expectReadTableCorruptRecord(buildCorruptRefBlockTable(rPlen))
+
+	let mut rSym = []byte{byte(0), byte(3), byte(0)}
+	rSym = slices.AppendAll(rSym, bigV)
+	let okRSym = expectReadTableTruncated(buildCorruptRefBlockTable(rSym))
+
+	let mut gPlen = slices.AppendAll([]byte{}, bigV)
+	gPlen = gPlen.Append(byte(0))
+	let okGPlen = expectReadTableCorruptRecord(buildCorruptLogBlockTable(gPlen))
+
+	let mut gKey = []byte{byte(0), byte((10 << 3) | 1), byte('a'), byte(0)}
+	for _ in 0..8 {
+		gKey = gKey.Append(byte(0))
+	}
+	gKey = slices.AppendAll(gKey, z)
+	gKey = slices.AppendAll(gKey, z)
+
+	let gName = slices.AppendAll(slices.AppendAll([]byte{}, gKey), bigV)
+	let okGName = expectReadTableTruncated(buildCorruptLogBlockTable(gName))
+
+	let mut gEmail = slices.AppendAll([]byte{}, gKey)
+	gEmail = gEmail.Append(byte(0))
+	gEmail = slices.AppendAll(gEmail, bigV)
+	let okGEmail = expectReadTableTruncated(buildCorruptLogBlockTable(gEmail))
+
+	let mut gMsg = slices.AppendAll([]byte{}, gKey)
+	gMsg = gMsg.Append(byte(0))
+	gMsg = gMsg.Append(byte(0))
+	gMsg = gMsg.Append(byte(0))
+	gMsg = gMsg.Append(byte(0))
+	gMsg = gMsg.Append(byte(0))
+	gMsg = slices.AppendAll(gMsg, bigV)
+	let okGMsg = expectReadTableTruncated(buildCorruptLogBlockTable(gMsg))
+
+	okRPlen && okRSym && okGPlen && okGName && okGEmail && okGMsg
+}
+
+// FooterLargeOffsetFailsCorruptBlock verifies that footer section offsets >= 2^63
+// fail ReadTable with CorruptBlock instead of faulting on int conversion.
+law FooterLargeOffsetFailsCorruptBlock() {
+	let bigOff = uint64(1) << uint64(63)
+	let okRefIdx = expectReadTableCorruptBlock(buildFooterOffsetTable(bigOff, uint64(0), uint64(0)))
+	let okLogPos = expectReadTableCorruptBlock(buildFooterOffsetTable(uint64(0), bigOff, uint64(0)))
+	let okLogIdx = expectReadTableCorruptBlock(buildFooterOffsetTable(uint64(0), uint64(24), bigOff))
+	okRefIdx && okLogPos && okLogIdx
 }

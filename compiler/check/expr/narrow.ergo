@@ -10,7 +10,6 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
-import strings
 
 // Narrow is an integer conversion at At whose target does not hold every
 // value of its operand's type, or one of a type parameter (decided at
@@ -40,20 +39,9 @@ let ProofExpression = uint8(2)
 // in checked Ergo; std/bits).
 let ProofBits = uint8(3)
 
-// hasIntBitsDirective is whether the doc comment group g holds the line
-// "// ergo:builtin intbits".
-func hasIntBitsDirective(p syntax.Parsed, g int) bool {
-	if g < 0 {
-		return false
-	}
-	let src = syntax.SourceOf(p)[syntax.GroupPos(p, g):syntax.GroupEnd(p, g)]
-	for l in strings.Split(src, "\n") {
-		if strings.TrimSpace(l) == "// ergo:builtin intbits" {
-			return true
-		}
-	}
-	false
-}
+// hasIntBitsDirective is whether the line "// ergo:builtin intbits"
+// stands above declaration d (DirectiveBuiltin).
+func hasIntBitsDirective(p syntax.Parsed, d dense.ID[syntax.Node]) bool { DirectiveBuiltin(p, d) == "intbits" }
 
 // checkIntBits refuses the directive "// ergo:builtin intbits" on f unless
 // f takes one integer and gives one of the same width and the other sign,

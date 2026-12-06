@@ -13,7 +13,7 @@ type KernelModelState {
 	HandedWakeCount    int,
 	ShellWakeCount     int,
 	RanAfterUnfinished bool,
-	WaitElapsedMs      int,
+	CallWaitSteps      int,
 	SkippedCut         bool,
 	OwnerAReloaded     bool,
 	OwnerBReloaded     bool,
@@ -39,7 +39,7 @@ func initKernelModel(_ bool) KernelModelState {
 		HandedWakeCount:    0,
 		ShellWakeCount:     0,
 		RanAfterUnfinished: false,
-		WaitElapsedMs:      0,
+		CallWaitSteps:      0,
 		SkippedCut:         false,
 		OwnerAReloaded:     false,
 		OwnerBReloaded:     false,
@@ -65,22 +65,17 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 	case ActWaitStep:
 		match s.Phase {
 		case CellRunning:
-			let nextWait = s.WaitElapsedMs + 60000
-			if nextWait >= DefaultWaitMs() {
-				let nextDisp handle.Disposition = if handle.IsOpen(s.CallADisp) {
-					handle.DispHanded
-				} else {
-					s.CallADisp
-				}
+			let nextSteps = s.CallWaitSteps + 1
+			if nextSteps >= MaxCallWaitSteps() {
+				let handedA handle.Disposition = if handle.IsOpen(s.CallADisp) { handle.DispHanded } else { s.CallADisp }
 				Stay[KernelModelState]{Next: KernelModelState{
 					..s,
-					Phase:           CellCutHanded,
-					CallADisp:       nextDisp,
-					HandedWakeCount: s.HandedWakeCount,
-					WaitElapsedMs:   DefaultWaitMs(),
+					Phase:         CellCutHanded,
+					CallADisp:     handedA,
+					CallWaitSteps: MaxCallWaitSteps(),
 				}}
 			} else {
-				Stay[KernelModelState]{Next: KernelModelState{..s, WaitElapsedMs: nextWait}}
+				Stay[KernelModelState]{Next: KernelModelState{..s, CallWaitSteps: nextSteps}}
 			}
 		case CellIdle, CellCutHanded, CellFinished:
 			Ignore
@@ -204,7 +199,18 @@ func kNoCodeAfterUnfinished(s KernelModelState) bool {
 }
 
 func kCutBeforeNextWaitPastBound(s KernelModelState) bool {
-	!s.SkippedCut && s.WaitElapsedMs <= DefaultWaitMs()
+	!s.SkippedCut && s.CallWaitSteps <= MaxCallWaitSteps()
+}
+
+// kNeverStallsPastStepBound: an open call that has held the running cell for
+// MaxCallWaitSteps() wait steps is handed off and the cell has returned, so no
+// cell runs at the bound and no call is left open behind the cut.
+func kNeverStallsPastStepBound(s KernelModelState) bool {
+	if s.CallWaitSteps >= MaxCallWaitSteps() {
+		s.Phase == CellCutHanded && !handle.IsOpen(s.CallADisp)
+	} else {
+		true
+	}
 }
 
 func kDeliversExclusiveByKind(s KernelModelState) bool {
@@ -237,6 +243,7 @@ func kAllInvariants(s KernelModelState) bool {
 		kHandedNeverDoubleWakes(s) &&
 		kNoCodeAfterUnfinished(s) &&
 		kCutBeforeNextWaitPastBound(s) &&
+		kNeverStallsPastStepBound(s) &&
 		kDeliversExclusiveByKind(s) &&
 		kOtherOwnerReloadKeepsLiveCalls(s) &&
 		kCleanRestoreEmitsNoLostNotice(s) &&
@@ -259,7 +266,7 @@ func kWitnessLostBindingsToldOnce(s KernelModelState) bool {
 	s.Restored && s.BindingsLost && s.LostNoticeEmitted && s.LostNoticeLen > 0 && s.LostNoticeLen <= MaxLostBindingsNoticeChars()
 }
 
-// KernelRuntimeLifecycle proves all 8 always-laws and 4 sometimes-witnesses of docs/specs/atlas/models/kernel/kernel.ergo.
+// KernelRuntimeLifecycle proves all 9 always-laws and 4 sometimes-witnesses of docs/specs/atlas/models/kernel/kernel.ergo.
 type KernelRuntimeLifecycle machine[KernelModelState, KernelModelAction] {
 	initial: initKernelModel,
 	step:    stepKernelModel,
@@ -268,6 +275,7 @@ type KernelRuntimeLifecycle machine[KernelModelState, KernelModelAction] {
 	law HandedNeverDoubleWakes always kHandedNeverDoubleWakes,
 	law NoCodeAfterUnfinished always kNoCodeAfterUnfinished,
 	law CutBeforeNextWaitPastBound always kCutBeforeNextWaitPastBound,
+	law KernelNeverStallsPastStepBound always kNeverStallsPastStepBound,
 	law DeliversExclusiveByKind always kDeliversExclusiveByKind,
 	law OtherOwnerReloadKeepsLiveCalls always kOtherOwnerReloadKeepsLiveCalls,
 	law CleanRestoreEmitsNoLostNotice always kCleanRestoreEmitsNoLostNotice,
@@ -279,12 +287,14 @@ type KernelRuntimeLifecycle machine[KernelModelState, KernelModelAction] {
 	law LostBindingsToldOnce sometimes kWitnessLostBindingsToldOnce,
 }
 
-// KernelMutantChecksRefuteBugs verifies all 7 kernel model mutants fail the invariant suite.
+// KernelMutantChecksRefuteBugs verifies all 9 kernel model mutants fail the invariant suite.
 law KernelMutantChecksRefuteBugs() {
 	let base = initKernelModel(false)
 	let doubleWakeUnfinished = KernelModelState{..base, CallADisp: handle.DispHanded, HandedWakeCount: 1}
 	let runAfterUnfinished = KernelModelState{..base, RanAfterUnfinished: true}
-	let skipCutAtBound = KernelModelState{..base, WaitElapsedMs: DefaultWaitMs() + 1000, SkippedCut: true}
+	let skipCutAtBound = KernelModelState{..base, CallWaitSteps: MaxCallWaitSteps() + 1, SkippedCut: true}
+	let stallsAtBound = KernelModelState{..base, Phase: CellRunning, CallWaitSteps: MaxCallWaitSteps()}
+	let cutLeavesCallOpen = KernelModelState{..base, Phase: CellCutHanded, CallWaitSteps: MaxCallWaitSteps()}
 	let registryStealsShell = KernelModelState{..base, ShellOwner: handle.DelivererRegistry}
 	let foreignOwnerRetires = KernelModelState{..base, OwnerBReloaded: true, OwnerAReloaded: false, CallADisp: handle.DispLost}
 	let cleanRestoreNotice = KernelModelState{..base, Restored: true, BindingsLost: false, LostNoticeEmitted: true, LostNoticeLen: 12}
@@ -292,6 +302,8 @@ law KernelMutantChecksRefuteBugs() {
 		!kAllInvariants(doubleWakeUnfinished) &&
 		!kAllInvariants(runAfterUnfinished) &&
 		!kAllInvariants(skipCutAtBound) &&
+		!kAllInvariants(stallsAtBound) &&
+		!kAllInvariants(cutLeavesCallOpen) &&
 		!kAllInvariants(registryStealsShell) &&
 		!kAllInvariants(foreignOwnerRetires) &&
 		!kAllInvariants(cleanRestoreNotice) &&

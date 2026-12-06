@@ -42,12 +42,12 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 		return newCell(m, mir.TUnit, IntV(alarmsTimeline))
 	}
 	if name == "ergo_timeline_read" {
-		let r = timelineReading(m.cells[c].Xs[0].N, m.cells[c].Xs[1].N)
+		let r = timelineReading(xsOf(m.cells[c])[0].N, xsOf(m.cells[c])[1].N)
 		return V{..unit(), Xs: []V{IntV(r[0]), IntV(r[1]), IntV(r[2])}}
 	}
 	if name == "ergo_timeline_advance" {
-		let now = try timelineAdvance(m.cells[c].Xs[1].N, args[1].N)
-		m.cells[c] = V{..m.cells[c], Xs: []V{m.cells[c].Xs[0], IntV(now)}}
+		let now = try timelineAdvance(xsOf(m.cells[c])[1].N, args[1].N)
+		m.cells[c] = withXs(m.cells[c], []V{xsOf(m.cells[c])[0], IntV(now)})
 		return unit()
 	}
 	IntV(try timelineIdle(name, args))

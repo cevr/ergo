@@ -1,0 +1,54 @@
+// stdstrings: the pure surface of std/strings the package computes in Ergo
+// on the native route: split, join, prefix and suffix, trims, fields, case,
+// indexes, slicing, replace, count, splitN, cut, the Builder, byte
+// conversions and padding, over empty, ASCII and invalid UTF-8 texts, folded
+// into one text. Lines (a core.Seq function value), FieldsFunc and TrimFunc
+// are not called; see found/S-DS-STDCORPUS-N.md of the unit.
+import option
+import strings
+
+func show(xs []string) string {
+	let mut out = "\(xs.Len())"
+	for x in xs {
+		out = out + ":" + x
+	}
+	out
+}
+
+func halves(o option.Option[strings.Halves]) string {
+	match o {
+	case option.Some as h:
+		h.Value.Before + "/" + h.Value.After
+	case option.None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let text = "  Go, Ergo and go  "
+	let parts = strings.Split(text, " ")
+	let fields = strings.Fields(text)
+	let ands = strings.Split("a,b,,c,", ",")
+	let runes = strings.Split("héllo", "")
+	let joined = strings.Join(fields, "|")
+	let cut = strings.Cut(text, "Ergo")
+	let cutNone = strings.Cut("abc", "z")
+	let orAll = strings.CutOrAll("a=b=c", "=")
+	let noAll = strings.CutOrAll("abc", "=")
+	let orBefore, orAfter = orAll
+	let noBefore, noAfter = noAll
+	let mut b = strings.NewBuilder()
+	b.Grow(8)
+	b.WriteString("ab")
+	b.WriteByte(byte('c'))
+	b.WriteBytes(strings.Bytes("de"))
+	b.WriteFrom(0, 3)
+	let built = b.String()
+	let left = strings.PadLeft("7", 3, '0')
+	let right = strings.PadRight("7", 3, '.')
+	let trimmed = strings.TrimSpace(strings.TrimLeft(strings.TrimRight(text, " "), " "))
+	let prefixed = strings.TrimPrefix(strings.TrimSuffix("prefix-body-suffix", "suffix"), "prefix-")
+	let bad = "a\xffb\xfe\xfdc"
+	let valid = strings.ToValidUTF8(bad, "?")
+	"parts \(show(parts)) fields \(show(fields)) ands \(show(ands)) runes \(show(runes)) joined \(joined) cut \(halves(cut)) cutNone \(halves(cutNone)) orAll \(orBefore):\(orAfter) noAll \(noBefore):\(noAfter) built \(built) blen \(strings.Len(b)) left \(left) right \(right) trimmed \(trimmed) prefixed \(prefixed) valid \(valid) has \(strings.HasPrefix(text, "  G")):\(strings.HasSuffix(text, "  ")) idx \(strings.Index(text, "Ergo")):\(strings.LastIndex(text, "go")) byte \(strings.IndexByte(text, byte(','))) any \(strings.IndexAny(text, "E,")) lastAny \(strings.LastIndexAny(text, "o")) fits \(strings.Contains(text, "Ergo")):\(strings.ContainsRune(text, 'G')) rep \(strings.Repeat("ab", 2)) lower \(strings.ToLower("GoRÉ")) upper \(strings.ToUpper("goRé")) slice \(strings.Slice(text, 2, 4)) repl \(strings.ReplaceAll("a-b-c", "-", "+")) count \(strings.Count("banana", "an")) splitN \(show(strings.SplitN("a,b,c", ",", 2))) fold \(strings.EqualFold("Go", "gO")) cmp \(strings.Compare("a", "b")):\(strings.Compare("b", "b")) bytes \(strings.FromBytes(strings.Bytes("xy"))) one \(strings.FromByte(byte('Z'))) empty \(show(strings.Split("", ","))):\(strings.Join([]string{}, ","))"
+}

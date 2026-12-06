@@ -6,6 +6,22 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import option
 import strings
 
+// MaxCallWaitSteps returns how many wait steps an open tool call may hold a
+// running cell: at this step the kernel hands the call off and the cell
+// returns with its handle, so no call holds the kernel past a bound counted in
+// steps. The millisecond bounds below stay as the guard against a hung engine.
+func MaxCallWaitSteps() int { 2 }
+
+// CallStepsHeld returns the wait steps a call that needs callSteps of them
+// holds the cell: its own steps when it ends inside the bound, else the bound.
+func CallStepsHeld(callSteps int) int {
+	if callSteps < MaxCallWaitSteps() { callSteps } else { MaxCallWaitSteps() }
+}
+
+// HandsOffCall reports whether a call that needs callSteps wait steps is still
+// open at the step bound, so the kernel hands it off.
+func HandsOffCall(callSteps int) bool { callSteps > MaxCallWaitSteps() }
+
 // DefaultWaitMs returns the 120-second code-cell waiting bound in milliseconds.
 func DefaultWaitMs() int { 120000 }
 

@@ -875,10 +875,30 @@ func layoutKey(t Table, i int, seen []int) string {
 	if k == KSlice {
 		return "[]" + layoutKey(t, ty.Elem, next)
 	}
-	if k == KInt || k == KUint || k == KBool {
+	if k == KInt {
 		return "i\(ty.Size)"
 	}
+	if k == KUint {
+		return "u\(ty.Size)"
+	}
+	if k == KBool {
+		return "b\(ty.Size)"
+	}
 	ty.Key
+}
+
+// LayoutKeysSeparateSignAndBool: a signed integer, an unsigned one of the
+// same width and a bool have three layout keys, since <, /, %, >>, a
+// widening conversion and printing read the sign or the boolness, so a
+// generic instance keyed by layout must not share one body across them.
+law LayoutKeysSeparateSignAndBool() {
+	let mut t = NewTable()
+	let i1 = Int(&t, 1, true)
+	let i4 = Int(&t, 4, true)
+	let u1 = Int(&t, 1, false)
+	let u4 = Int(&t, 4, false)
+	let u8 = Int(&t, 8, false)
+	LayoutKey(t, i4) != LayoutKey(t, u4) && LayoutKey(t, TInt) != LayoutKey(t, u8) && LayoutKey(t, i1) != LayoutKey(t, u1) && LayoutKey(t, TBool) != LayoutKey(t, u1) && LayoutKey(t, TBool) != LayoutKey(t, i1)
 }
 
 // LayoutKeysShareNewtypes: a uint32 and two records holding one uint32

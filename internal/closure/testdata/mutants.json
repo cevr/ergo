@@ -237,6 +237,11 @@
     {"name": "heavy-cost2-reuse-short-run", "origin": "wf10 HEAVY-COST-2", "file": "internal/closure/reuse_test.go",
       "from": "\t\t\tif !hasValue || value == \"true\" {", "to": "\t\t\tif false {",
       "rule": "A -short run skipped the tests that build Go, so it does not stand for the sweep's run.",
-      "killers": ["internal/closure:TestReuseRefusesWhatASweepWouldNotSee"], "anchor": {"tests": ["internal/closure:TestReuseRefusesWhatASweepWouldNotSee"]}}
+      "killers": ["internal/closure:TestReuseRefusesWhatASweepWouldNotSee"], "anchor": {"tests": ["internal/closure:TestReuseRefusesWhatASweepWouldNotSee"]}},
+    {"name": "closure-allowance-keeps-deleted-path", "origin": "wf10 V-CLOSURE-ALLOWANCE-LIVE", "file": "internal/closure/closure_test.go",
+      "from": "\t\t{\"internal/stage0/check\", subtree, ", "to": "\t\t{\"internal/stage0/format\", subtree, \"a package deleted from the checkout\"},\n\t\t{\"internal/stage0/check\", subtree, ",
+      "rule": "A declared allowance names a path of the checkout: an entry for a deleted path grants nothing and hides that no test reads it.",
+      "killers": ["internal/closure:TestDeclaredAllowancesExistOnDisk"], "anchor": {"tests": ["internal/closure:TestDeclaredAllowancesExistOnDisk"]}},
+    {"name":"closure-openprocess-thread-id-is-error","origin":"wf10 CLOSURE-PROCS-THREAD-ID","file":"internal/closure/sandbox_linux_test.go","from":"errno == syscall.EINVAL, errno == syscall.ENOENT:","to":"errno == syscall.EINVAL:","rule":"pidfd_open of a thread id that leads no process fails with ENOENT from Linux 6.16 on (EINVAL before): openProcess reports no process, not an error.","killers":["internal/closure:TestProcessesWithSkipsAGoneOrThreadID"],"anchor":{"tests":["internal/closure:TestProcessesWithSkipsAGoneOrThreadID"]}}
   ]
 }

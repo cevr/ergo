@@ -1,0 +1,14 @@
+// closure_failset_widen: a function value whose row is narrower than its type's.
+type Low { N int }
+type High { N int }
+
+func Main(argc int) string {
+	let f func(int) int fails Low | High = func(k int) int fails Low { k + 1 }
+	let v = f(argc) catch {
+	case Low as l:
+		-l.N
+	case High as h:
+		-h.N
+	}
+	"\(v)"
+}

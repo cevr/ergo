@@ -303,3 +303,16 @@ github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	c	ergo_root_read_file	h,strin
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	c	ergo_root_read_dir	h,string	[]string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string	int,int,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	c	ergo_root_open_root	h,string	h,int,string
+github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc	dieBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc	refuseBody
+github.com/cevr/ergo/runtime/v1.Queue.Values	queue	valuesBody
+github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512	sum512
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac	hmac256Body
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac	hmac512Body
+github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac	equalBody
+github.com/cevr/ergo/runtime/v1.MathToInt8	math	toInt8Body
+github.com/cevr/ergo/runtime/v1.MathToInt16	math	toInt16Body
+github.com/cevr/ergo/runtime/v1.MathToInt32	math	toInt32Body
+github.com/cevr/ergo/runtime/v1.MathToUint8	math	toUint8Body
+github.com/cevr/ergo/runtime/v1.MathToUint16	math	toUint16Body
+github.com/cevr/ergo/runtime/v1.MathToUint32	math	toUint32Body

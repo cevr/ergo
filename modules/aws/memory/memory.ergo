@@ -284,8 +284,8 @@ func refusedWith[S s3.S3](on S, r s3.PutObjectRequest, status int) bool {
 // fake, and over the Api in front of one.
 law RangeIsTheSlice(key string, body string, first int, count int) {
 	let k = "r" + key
-	let f = if first < 0 { -first } else { first } % (body.Len() + 2)
-	let n = (if count < 0 { -count } else { count })%(body.Len()+2) + 1
+	let f = (first%(body.Len()+2) + (body.Len() + 2)) % (body.Len() + 2)
+	let n = (count%(body.Len()+2)+(body.Len()+2))%(body.Len()+2) + 1
 	sliced(NewMemory(), k, body, f, n) && sliced(s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned), k, body, f, n)
 }
 

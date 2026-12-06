@@ -1,8 +1,11 @@
 # The declarations that SketchBuildsSayWhy admits: each builds Go (buildAll,
 # ergoCLI, or the go command) with no "builds Go because" line in its doc
 # comment. A row is `path<TAB>function<TAB>reason`; a row that admits nothing
-# fails the test. Each row names the unit that removes it; none is added: a
-# new test that builds Go says why in its doc comment (AGENTS.md, Tests).
+# fails the test. Each row names the unit that removes it: the owner of the
+# file writes its line, and a new test that builds Go says why in its doc
+# comment (AGENTS.md, Tests). The rows below internal/stage0 are the debt the
+# rule showed when it widened to every tracked test file
+# (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE); the list only shrinks.
 
 internal/stage0/build/identity_test.go	linkVariant	existing build at T7: follow-up FU-sketch-build-why (no T unit owns internal/stage0/build) writes its builds Go because line
 internal/stage0/lower/main_test.go	ergoCLI	the CLI build helper the rule names (one build per test process): T3 (ts-fast-inproc) guards it with needsBuild
@@ -19,3 +22,85 @@ internal/stage0/lower/law_run_test.go	TestLawRunState	batch-12 fu-small fs4, mer
 internal/stage0/lower/machine_after_test.go	TestMachineTimerNotPositive	batch-12 fu-small fs2, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
 internal/stage0/lower/law_run_test.go	TestLawRunOtherPackage	batch-13 law-xpkg, merged with T7 at the batch-12 integration (round 5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
 internal/stage0/lower/law_run_test.go	TestLawRunLeastPackage	batch-13 law-xpkg, merged with T7 at the batch-12 integration (round 5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+
+# the repository-wide read's debt: each file's owner writes its line
+cmd/ergo/build_test.go	TestPackageNeverWritesUnderHome	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/corpus_gui_test.go	buildCorpusControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/events_count_linux_test.go	buildEventsControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/jsonparse_test.go	buildHandControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/lru_count_linux_test.go	buildLRUHand	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/lzpack_test.go	buildExampleGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/main_test.go	buildTestCLI	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/packages_test.go	TestErgoPackages	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/producer_smoke_test.go	producerSmokeOverlays	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/profile_test.go	TestProfileCLICPUAndHeapMarkdown	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/run_args_test.go	TestErgoRunPassesArguments	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/stationstats_test.go	buildStationStatsGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+cmd/ergo/twig_test.go	buildTwigControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+docs/research/union-repr-bench/rule_test.go	goBuild	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+hosts/mygo/drawing/mirror_test.go	goList	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+hosts/mygo/screen/pango_linux_test.go	TestPangoMirrorIsThePinnedMyGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+hosts/mygo/screen/pango_linux_test.go	TestPangoTableMirrorsMyGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/closure/closure_test.go	buildTestBinary	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/closure/closure_test.go	modulePackages	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/closure/closure_test.go	TestEveryPackageRecordsOnlyItsClosure	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/closure/scratch_link_test.go	TestScratchLinkReadFailsClosed	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/closure/stdcache_test.go	fillStdStore	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/gofacts/gofacts_test.go	TestVouchedRowsReviewed	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/gofacts/hostguard/pure_test.go	TestMembersCurrent	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/producer/codesign_bytes_test.go	TestGoLinkedDarwinImageKeepsItsCodeIdentity	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/bindc_agree_test.go	buildBindcDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/claim_lookup_test.go	TestClaimLookupNative	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/claim_lookup_test.go	TestClaimLookupTiers	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/diag_test.go	checkDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/eval_agree_test.go	BenchmarkCompilerEvalVM	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/eval_agree_test.go	evalDumpBin	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/expr_test.go	exprDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/front_agree_test.go	frontDumpBin	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/gen_agree_test.go	genDumpBin	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/gobind_agree_test.go	agreeStdAndStale	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/gobind_agree_test.go	gbCollectPlatforms	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/gobind_agree_test.go	TestCompilerGobindAgrees	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/infer_test.go	inferDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irbuild_test.go	irDumpFixture	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irbuild_test.go	TestCompilerIRAgreesWithBuilder	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irbuild_test.go	TestIRGenericHeaderAndOrder	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irbuild_test.go	TestIRLawBuildAndProductionControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irbuild_test.go	TestIRTestBuildAndProductionControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irs4r2_test.go	TestIRS4R2Cutover	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/irs4r3_test.go	TestIRS4R3Cutover	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/ledger_agree_test.go	ledgerDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/len_method_test.go	TestLenMethod	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/len_method_test.go	TestLenMethodE	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/lint_agree_test.go	lintDumpBin	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/native_ratchet_test.go	goOracle	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/seed_test.go	seedBinary	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/sketchfront_agree_test.go	sketchfrontDumpBin	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/sketchfront_agree_test.go	TestCompilerSketchfrontLawsRun	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/std_roles_test.go	TestStdRoles	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/std_roles_test.go	TestStdRolesE	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/store_test.go	ergoCLI	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/store_test.go	runCompilerLaws	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/testinputs_agree_test.go	buildTestinputsDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/testplan_agree_test.go	TestCompilerTestplanLawsRun	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/testplan_agree_test.go	testplanDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/toolchain_agree_test.go	TestCompilerToolchainLawsRun	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/toolchain_agree_test.go	toolDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/selfhostcheck/types_test.go	typesDump	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/stage0front/gomod_merge_test.go	resolveEmitted	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/stage0front/gomod_test.go	TestGoModMatchesGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/stage0front/split_build_test.go	TestColdCompilesInParallel	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/store/agree_test.go	TestPlanAgreesWithErgo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+internal/toolchain/ergopkg_test.go	TestErgoPkgRoundTripAndValidation	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+lint/run_test.go	fixturePack	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+runtime/embed_test.go	TestEmittedTreeBuildsAlone	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/bootstrap/main_test.go	baseEnviron	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/bootstrap/main_test.go	localGoVersion	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/downstream/main_test.go	buildErgo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/gate/budget_scope_linux_test.go	TestBudgetRecordDurationsScope	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/gate/examples_inputs_test.go	TestExamplesStepKeysTheRunnersClosure	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/gate/sandbox_test.go	sandboxHome	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/gate/selection_test.go	selectionVerdicts	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/gate/testinventory_test.go	goListRunnableTests	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+scripts/mutants/runner_test.go	pass.check	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
+tools/provenance/provenance_test.go	TestControls	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line

@@ -1603,3 +1603,61 @@ law OverApplicationReportsArity(n int) {
 	}
 	got == "4:10+12 S108 too many arguments: want 1, have 2\n10:21+6 S108 not enough arguments: want 2, have 1\n16:21+11 S108 too many arguments: want 1, have 2\n16:35+7 S108 not enough arguments: want 1, have 0\n20:16+25 S108 too many arguments: want 2, have 3\n20:44+4 S108 not enough arguments: want 2, have 1\n24:21+9 S108 too many arguments: want 1, have 2\n"
 }
+
+// DocStringRefusals: the seven refusals of the doc-string rule (owner,
+// 2026-12-04; the kind refusal for each kind that carries none), each
+// the smallest program of its row, one file each: the message and the
+// position of each, on the `///` line, as `ergo check` prints them.
+test DocStringRefusals {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let rows = []string{
+		"/// note\nfunc helper() int { 1 }\n",
+		"type T {\n\t/// note\n\traw int,\n}\n",
+		"type box {\n\t/// note\n\tVal int,\n}\n",
+		"func F() int {\n\t/// step\n\t1\n}\n",
+		"/// checks\ntest Add { assert true }\n",
+		"/// deps\nimport os\n\nfunc Main() {}\n",
+		"type S = Idle{} | Busy{}\ntype E = Ping{}\ntype M machine[S, E] {\n\t/// boot\n\tinitial: Idle,\n\tstep: Step,\n}\n",
+		"type C { Op() int }\ntype Impl {}\n\nlet Ctx = context {\n\t/// wire\n\tC: Impl,\n}\n",
+		"let Max = 10 /// upper bound\n",
+		"/// Package overview.\n\nfunc G() int { 1 }\n",
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
+	let texts = []string{"module sample\n", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n", "", "type Console {\n\tPrintln(line string),\n}\n"}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	for i, src in rows {
+		mem.WriteFile("/ws/app/r\(i).ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+	}
+	let mut got = ""
+	for dg in r.Diagnostics {
+		if strings.Contains(dg.Message, "doc string") {
+			got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
+		}
+	}
+	let kinds = "doc strings attach only to exported type, func, extern, let, context, or law"
+	assert got == "app/r0.ergo:1:1+8 S108 doc string on unexported declaration helper: doc strings are allowed only on exported declarations\n"+
+		"app/r1.ergo:2:2+8 S108 doc string on unexported member raw of T: doc strings are allowed only on exported members\n"+
+		"app/r2.ergo:2:2+8 S108 doc string on member Val of unexported type box: doc strings require an exported enclosing type\n"+
+		"app/r3.ergo:2:2+8 S108 doc string inside a body: doc strings attach only to exported declarations, not statements\n"+
+		"app/r4.ergo:1:1+10 S108 doc string on test Add: \(kinds)\n"+
+		"app/r5.ergo:1:1+8 S108 doc string on import: \(kinds)\n"+
+		"app/r6.ergo:4:2+8 S108 doc string on machine entry initial: \(kinds)\n"+
+		"app/r7.ergo:5:2+8 S108 doc string on context entry C: \(kinds)\n"+
+		"app/r8.ergo:1:14+15 S108 trailing doc string: a doc string must stand on its own line directly above an exported declaration\n"+
+		"app/r9.ergo:1:1+21 S108 detached doc string: a doc string must stand directly above an exported declaration\n"
+}
