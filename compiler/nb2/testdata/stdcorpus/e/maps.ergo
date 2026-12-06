@@ -1,0 +1,71 @@
+// maps: std/maps and its combine file over a Map[string, int]: GetOr,
+// Clone independence, Update's present and missing key, Merge right-wins,
+// Filter, TransformValues, Entries in key order, sorted Keys and Values,
+// Hash, and the empty map, each folded into one line.
+import maps
+import option
+import slices
+import strconv
+
+func text(xs []string) string {
+	let mut out = ""
+	for x in xs {
+		out = out + x + ","
+	}
+	out
+}
+
+func ints(xs []int) string {
+	let mut out = ""
+	for x in xs {
+		out = out + strconv.Itoa(x) + ","
+	}
+	out
+}
+
+func entriesText(m Map[string, int]) string {
+	let mut out = ""
+	for e in maps.Entries(m) {
+		let (k, v) = e
+		out = out + k + "=" + strconv.Itoa(v) + ","
+	}
+	out
+}
+
+func find(m Map[string, int], k string) string {
+	match m.Get(k) {
+	case option.Some{v}:
+		strconv.Itoa(v)
+	case option.None:
+		"-"
+	}
+}
+
+func base() Map[string, int] {
+	let mut m = Map[string, int]{}
+	m["b"] = 2
+	m["a"] = 1
+	m["c"] = 3
+	m
+}
+
+func Main(argc int) string {
+	let m = base()
+	let mut c = maps.Clone(m)
+	c["a"] = 100
+	c["d"] = argc + 3
+	let updated = maps.Update(m, "z", func(old option.Option[int]) int {
+		match old {
+		case option.Some{v}:
+			v + 10
+		case option.None:
+			argc
+		}
+	})
+	let bumped = maps.Update(m, "b", func(old option.Option[int]) int { old.GetOr(0) * 5 })
+	let merged = maps.Merge(m, Map[string, int]{"c": 30, "e": 5})
+	let kept = maps.Filter(m, func(k string, v int) bool { v%2 == 1 || k == "c" })
+	let tripled = maps.TransformValues(m, func(v int) int { v * 3 })
+	let empty = Map[string, int]{}
+	"\(find(m, "a"))|\(find(m, "q"))|\(maps.GetOr(m, "c", 9))|\(maps.GetOr(m, "q", 9))|\(m.Len())|\(c.Len())|\(find(c, "a"))|\(find(m, "a"))|\(find(c, "d"))|\(find(updated, "z"))|\(find(bumped, "b"))|\(find(bumped, "a"))|\(entriesText(merged))|\(entriesText(kept))|\(entriesText(tripled))|\(text(slices.Sorted(maps.Keys(m))))|\(ints(slices.Sorted(maps.Values(m))))|\(entriesText(empty))|\(empty.Len())|\(slices.Sorted(maps.Keys(empty)).Len())|\(strconv.FormatInt(int64(maps.Hash("key")%100000), 10))|\(strconv.FormatInt(int64(maps.Hash("key2")%100000), 10))|\(maps.Hash("a") == maps.Hash("a"))\n"
+}

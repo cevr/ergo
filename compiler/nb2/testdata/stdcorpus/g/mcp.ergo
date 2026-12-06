@@ -1,0 +1,111 @@
+// The pure rules of std/mcp on the native route: the notification
+// constructors and their line round trip, resource listing and contents
+// encoding, the subscription set and the notifier's sequence, the tool
+// listing and request handling of a server.
+import json
+import mcp
+import option
+import slices
+
+func valueText(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+func answerText(a mcp.Answer) string {
+	match a {
+	case mcp.Answered as x:
+		"answered:" + x.Result
+	case mcp.Refused as r:
+		"refused:\(r.Code):" + r.Message
+	case mcp.Silent:
+		"silent"
+	}
+}
+
+func parsedText(n mcp.Notification) string {
+	let uri = match mcp.NotificationURI(n) {
+	case option.Some as u:
+		"u=" + u.Value
+	case option.None:
+		"nouri"
+	}
+	n.Method + ":" + mcp.NotificationLine(n) + ":" + uri
+}
+
+func listedText(ls []mcp.Listed) string {
+	let mut out = ""
+	for l in ls {
+		out = out + l.Name + "/" + l.Description + "/" + valueText(l.InputSchema) + ";"
+	}
+	out
+}
+
+func resourcesText(rs []mcp.Resource) string {
+	let mut out = ""
+	for r in rs {
+		out = out + r.URI + "/" + r.Name + "/" + r.Description + "/" + r.MIMEType + ";"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let updated = mcp.ResourceUpdated("file:///a")
+	let listed = mcp.ResourcesListChanged()
+	let tools = mcp.ToolsListChanged()
+	let logged = mcp.LogMessage("info", "logger", json.Literal("{\"n\":1}"))
+	let mut parsed = ""
+	for n in []mcp.Notification{updated, listed, tools, logged} {
+		parsed = parsed + parsedText(n) + "|"
+	}
+	let bad = mcp.ParseNotification("not json")
+	let withId = mcp.ParseNotification("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\"}")
+	let noMethod = mcp.ParseNotification("{\"jsonrpc\":\"2.0\"}")
+	let subs = mcp.NewSubscriptions()
+	mcp.SubscribeURI(subs, "file:///a")
+	mcp.SubscribeURI(subs, "file:///b")
+	mcp.SubscribeURI(subs, "file:///a")
+	let mut uris = ""
+	for u in slices.Sort(mcp.SubscribedURIs(subs)) {
+		uris = uris + u + ","
+	}
+	let notifier = mcp.NewNotifier(2)
+	let seqA = mcp.Notify(notifier, mcp.ResourceUpdated("file:///b"))
+	let seqB = mcp.Notify(notifier, mcp.ToolsListChanged())
+	let (_, streamedSeq) = mcp.SubscribeSince(notifier, subs, option.None)
+	let mut streamed = ""
+	for sn in streamedSeq {
+		streamed = streamed + "\(sn.Seq)" + parsedText(sn.Notification) + "|"
+	}
+	let (withSince, streamedSome) = mcp.SubscribeSince(notifier, subs, option.Some{1})
+	let _ = withSince
+	let streamedSomeCount = streamedSome.Len()
+	let emptyCount = streamedSomeCount
+	let resources = []mcp.Resource{
+		mcp.Resource{URI: "file:///a", Name: "a", Description: "first", MIMEType: "text/plain"},
+		mcp.Resource{URI: "file:///b", Name: "b", Description: "", MIMEType: ""},
+	}
+	let resourceLine = mcp.EncodeResources(resources)
+	let decodedResources = mcp.DecodeResourceListing(resourceLine) catch { case mcp.ResourceError: []mcp.Resource{} }
+	let contents = []mcp.ResourceContents{
+		mcp.TextContents("file:///a", "text/plain", "hello \(argc)"),
+		mcp.BlobContents("file:///b", "application/octet-stream", []byte{1, 2, 3, byte(argc)}),
+	}
+	let contentsLine = mcp.EncodeResourceContents(contents)
+	let schema = json.Literal("{\"type\":\"object\",\"required\":[\"n\"]}")
+	let tool = mcp.Tool{Name: "echo", Description: "give it back", Input: schema, Call: func(arguments json.Value) json.Value fails mcp.ToolError { arguments }}
+	let server = mcp.Server{Name: "srv", Version: "1", Tools: []mcp.Tool{tool}}
+	let listedTools = mcp.List(server)
+	let mut handle = ""
+	for message in []string{
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}",
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+		"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":7}}",
+		"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"nope\"}",
+		"{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"missing\",\"arguments\":7}}",
+		"not json",
+	} {
+		handle = handle + answerText(mcp.Handle(server, message)) + "|"
+	}
+	let conforms = mcp.Conforms(schema, json.Literal("{\"n\":2}"))
+	let notConforms = mcp.Conforms(schema, json.Literal("{\"m\":2}"))
+		"\(mcp.Version)|\(parsed)\(bad == option.None)|\(withId == option.None) \(noMethod == option.None)|\(uris)\(mcp.IsSubscribed(subs, "file:///a"))\(mcp.IsSubscribed(subs, "file:///z"))\(mcp.MatchesNotification(subs, updated))\(mcp.MatchesNotification(subs, tools))|" +
+		"\(seqA),\(seqB),\(mcp.CurrentSeq(notifier)),\(mcp.StreamCount(notifier))|\(streamed)\(emptyCount)|\(resourcesText(decodedResources)):\(resourceLine)|\(contentsLine)|\(listedText(listedTools))|\(handle)|\(conforms)\(notConforms)"
+}

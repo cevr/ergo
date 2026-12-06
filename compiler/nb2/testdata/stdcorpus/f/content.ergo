@@ -1,0 +1,89 @@
+// content: std/content maps generated source back to its asset bytes. This
+// program builds spans and diagnostics, verifies span maps over bounds,
+// ordering, overlap and companion limits, and runs a Mapper over both
+// origins, folding every answer into one text.
+import content
+import option
+
+func spanText(s content.SourceSpan) string { "\(s.Start):\(s.End)" }
+
+func severity(d content.MapperDiag) string {
+	match d.Severity {
+	case content.Error:
+		"error"
+	case content.Warning:
+		"warning"
+	}
+}
+
+func companion(o option.Option[uint32]) string {
+	match o {
+	case option.None:
+		"none"
+	case option.Some{i}:
+		"c\(i)"
+	}
+}
+
+func diag(d content.MapperDiag) string {
+	"\(severity(d))/\(companion(d.Companion))/\(spanText(d.Span))/\(d.Code)/\(d.Message)/\(d.Hint)"
+}
+
+func mapped(gs uint32, ge uint32, cs uint32, ce uint32, c option.Option[uint32], label string) content.SpanMapping {
+	content.SpanMapping{Generated: content.NewSpan(gs, ge), Companion: c, Source: content.NewSpan(cs, ce), Label: label}
+}
+
+func passes(genLen uint32, assetLen uint32, comps []uint32, entries []content.SpanMapping) string {
+	if content.VerifySpans(genLen, assetLen, comps, entries) { "pass" } else { "fail" }
+}
+
+func origin(o content.AssetOrigin) string {
+	match o {
+	case content.FileAsset as f:
+		"file/\(f.Path)/\(f.Package)"
+	case content.InlineDerive as d:
+		"inline/\(d.Package)/\(d.File)/\(d.Target)/\(d.Line):\(d.Col)"
+	}
+}
+
+func mapIt(i content.ContentInput) content.MappedErgo {
+	let mut diags = []content.MapperDiag{}
+	if i.Bytes.Len() == 0 {
+		diags = diags.Append(content.ErrorDiag(uint32(0), uint32(0), "empty", "no asset bytes", "add bytes"))
+	}
+	let src = "let " + i.Target + " = " + i.MediaKind + "\n"
+	let spans = []content.SpanMapping{mapped(uint32(0), uint32(src.Len()), uint32(0), uint32(i.Bytes.Len()), option.None, i.Target)}
+	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: spans}, Diags: diags, Digest: i.Bytes}
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	out = out + "span:" + spanText(content.NewSpan(uint32(3), uint32(9))) + ":" + spanText(content.NewSpan(uint32(5), uint32(5))) + ":" + spanText(content.NewSpan(uint32(9), uint32(2))) + "\n"
+	out = out + "diag:" + diag(content.ErrorDiag(uint32(1), uint32(4), "E_ASSET", "bad asset", "fix it")) + "\n"
+	let w = content.MapperDiag{Severity: content.Warning, Companion: option.Some{uint32(2)}, Span: content.NewSpan(uint32(7), uint32(8)), Code: "W_SKIP", Message: "skipped", Hint: ""}
+	out = out + "diag2:" + diag(w) + "\n"
+	let none []content.SpanMapping = []content.SpanMapping{}
+	out = out + "v0:" + passes(uint32(0), uint32(0), []uint32{}, none) + "\n"
+	let ordered = []content.SpanMapping{mapped(uint32(0), uint32(5), uint32(0), uint32(5), option.None, "a"), mapped(uint32(5), uint32(10), uint32(5), uint32(10), option.None, "b")}
+	out = out + "v1:" + passes(uint32(10), uint32(12), []uint32{}, ordered) + "\n"
+	let overlap = []content.SpanMapping{mapped(uint32(0), uint32(6), uint32(0), uint32(3), option.None, "a"), mapped(uint32(5), uint32(9), uint32(3), uint32(6), option.None, "b")}
+	out = out + "v2:" + passes(uint32(10), uint32(10), []uint32{}, overlap) + "\n"
+	let beyond = []content.SpanMapping{mapped(uint32(0), uint32(11), uint32(0), uint32(2), option.None, "a")}
+	out = out + "v3:" + passes(uint32(10), uint32(10), []uint32{}, beyond) + "\n"
+	let source = []content.SpanMapping{mapped(uint32(0), uint32(2), uint32(0), uint32(9), option.None, "a")}
+	out = out + "v4:" + passes(uint32(10), uint32(8), []uint32{}, source) + "\n"
+	let reversed = []content.SpanMapping{mapped(uint32(4), uint32(2), uint32(0), uint32(2), option.None, "a")}
+	out = out + "v5:" + passes(uint32(10), uint32(10), []uint32{}, reversed) + "\n"
+	let withComp = []content.SpanMapping{mapped(uint32(0), uint32(4), uint32(0), uint32(3), option.Some{uint32(0)}, "a")}
+	out = out + "v6:" + passes(uint32(4), uint32(0), []uint32{3}, withComp) + ":" + passes(uint32(4), uint32(0), []uint32{2}, withComp) + ":" + passes(uint32(4), uint32(0), []uint32{}, withComp) + "\n"
+	let input = content.ContentInput{Target: "Color", Origin: content.FileAsset{Path: "assets/color.json", Package: "app/theme"}, MediaKind: "json", Bytes: "{\"a\":1}".Bytes(), Companions: []content.CompanionAsset{content.CompanionAsset{Path: "x.bin", Bytes: "xy".Bytes()}}}
+	let m content.Mapper = mapIt
+	let got = m(input)
+	out = out + "map:" + got.Source + spanText(got.Spans.Entries[0].Generated) + ":" + got.Spans.Entries[0].Label + ":\(got.Diags.Len()):\(got.Digest.Len())\n"
+	let empty = content.ContentInput{Target: "T", Origin: content.InlineDerive{Package: "p", File: "f.ergo", Target: "T", Line: uint32(4), Col: uint32(7)}, MediaKind: "text", Bytes: []byte{}, Companions: []content.CompanionAsset{}}
+	let e = mapIt(empty)
+	out = out + "empty:" + "\(e.Diags.Len()):" + diag(e.Diags[0]) + ":" + origin(empty.Origin) + ":" + origin(input.Origin) + "\n"
+	let p = content.Plan{Mapper: mapIt, MediaKind: "json", Bytes: "{}".Bytes(), Companions: []content.CompanionAsset{}}
+	let viaPlan = p.Mapper(content.ContentInput{Target: "P", Origin: input.Origin, MediaKind: p.MediaKind, Bytes: p.Bytes, Companions: p.Companions})
+	out + "plan:" + viaPlan.Source + origin(input.Origin)
+}

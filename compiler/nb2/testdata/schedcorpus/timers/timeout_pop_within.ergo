@@ -1,0 +1,57 @@
+// timeout_pop_within: timeout.PopWithin takes the front value of an open
+// queue, waiting up to its deadline on one time.Manual: a value pushed
+// before the deadline is taken and the deadline disarmed, and a wait whose
+// deadline passes first fails Expired having taken nothing. A value there
+// at once is taken with no deadline. (docs/spec/runtime.md, Timeouts 10:
+// only a wait arms a deadline, a value that is there now is taken with
+// none, and an Expired call has taken nothing.)
+import queue
+import task
+import time
+import timeout
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let producer = task.Go() {
+			m.Sleep(3s)
+			q.Push(7) catch { case queue.Closed: }
+		}
+		let consumer = task.Go() {
+			timeout.PopWithin(q, 5s) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+		}
+		m.Advance(0s)
+		let armed = m.Sleepers()
+		m.Advance(3s)
+		let took = consumer.Wait()
+		producer.Wait()
+		let afterValue = m.Sleepers()
+		let empty = queue.New[int](1)
+		let waiter = task.Go() {
+			timeout.PopWithin(empty, 2s) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+		}
+		m.Advance(0s)
+		m.Advance(2s)
+		let expired = waiter.Wait()
+		let backlog = queue.New[int](1)
+		backlog.Push(9) catch { case queue.Closed: }
+		let now = timeout.PopWithin(backlog, 5m) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		"\(armed) \(took) \(afterValue) | \(expired) | \(now) \(m.Sleepers())\n"
+	}
+}

@@ -1,0 +1,16 @@
+// F4 site 1: appending in a loop through a field of a mut parameter reads
+// the field while it still sits in the base, so the value is rc 2 and every
+// Append copies all len elements (compiler/nb2/fromcheck/control.ergo:670-684).
+type Grow { xs []int }
+
+func fill(g mut Grow, n int) {
+	for i in 0..n {
+		g.xs = g.xs.Append(i)
+	}
+}
+
+func Main(argc int) string {
+	let mut g = Grow{[]int{}}
+	fill(&g, 2000)
+	"\(g.xs.Len()) \(g.xs[1999])"
+}

@@ -1,0 +1,120 @@
+// url: std/url reads and writes URLs as Go's net/url does: Parse and
+// Text on schemes, authorities, escapes, queries and fragments, the
+// escapes, Hostname and Port, Resolve per RFC 3986 5.4's own reference
+// list, and ParseQuery/EncodeQuery round trips including the failures.
+import option
+import url
+
+func show(u url.URL) string {
+	let user = match u.User {
+	case option.Some as x:
+		"u:" + x.Value.Username + ":" + x.Value.Password + ":" + if x.Value.HasPassword { "1" } else { "0" }
+	case option.None:
+		"-"
+	}
+	let path = url.EscapedPath(u)
+	let frag = url.EscapedFragment(u)
+	let host = url.Hostname(u)
+	let port = url.Port(u)
+	let text = url.Text(u)
+	"\(u.Scheme)|\(u.Opaque)|\(user)|\(u.Host)|\(u.Path)|\(u.RawPath)|\(u.RawQuery)|\(u.Fragment)|\(u.RawFragment)|\(u.ForceQuery)|\(u.OmitHost)|\(path)|\(frag)|\(host)|\(port)|\(text)"
+}
+
+func parsed(s string) string {
+	let u = url.Parse(s) catch { case url.Malformed as m: return "bad:" + url.MalformedText(m) }
+	"ok:" + show(u)
+}
+
+func query(raw string) string {
+	let pairs = url.ParseQuery(raw)
+	let mut out = "q:\(pairs.Len())"
+	for p in pairs {
+		out = out + "|" + p.Name + "=" + p.Value
+	}
+	let back = url.ParseQuery(url.EncodeQuery(pairs))
+	out + "|" + url.EncodeQuery(pairs) + "|" + if back == pairs { "rt" } else { "not" }
+}
+
+func badEsc(m url.Malformed) string { "bad:" + url.MalformedText(m) }
+
+func escapes() string {
+	let mut out = ""
+	let samples = []string{
+		"",
+		"abcXYZ019-._~",
+		"a b+c/d?e=f&g%h",
+		"!*'()",
+		"~",
+		[]byte{byte(0x01), byte(0x7f), byte(0xff), byte(0x20)}.Text(),
+	}
+	for s in samples {
+		let q = url.QueryEscape(s)
+		let p = url.PathEscape(s)
+		let e = url.Escape(s)
+		out = out + "e:\(q)|\(p)|\(e)|\(url.Unescape(e))|\n"
+	}
+	let u1 = url.Unescape("a%20b+%zz%4a")
+	let u2 = url.Unescape("100%")
+	let u3 = url.Unescape("%")
+	let q1 = url.QueryUnescape("a+b%20c") catch { case url.Malformed as m: badEsc(m) }
+	let p1 = url.PathUnescape("a+b%20c") catch { case url.Malformed as m: badEsc(m) }
+	let q2 = url.QueryUnescape("a%zzb") catch { case url.Malformed as m: badEsc(m) }
+	let p2 = url.PathUnescape("a%zzb") catch { case url.Malformed as m: badEsc(m) }
+	let q3 = url.QueryUnescape("%4") catch { case url.Malformed as m: badEsc(m) }
+	out = out + "u:\(u1)|\(u2)|\(u3)\n"
+	out = out + "qe:\(q1)|\(p1)\n"
+	out = out + "qb:\(q2)|\(p2)|\(q3)\n"
+	out
+}
+
+func resolve(base string, refs []string) string {
+	let b = url.Parse(base) catch { case url.Malformed as m: return "base-bad:" + url.MalformedText(m) }
+	let mut out = ""
+	for r in refs {
+		let ref = url.Parse(r) catch {
+		case url.Malformed as m:
+			out = out + "ref-bad:" + url.MalformedText(m) + "\n"
+			continue
+		}
+		let next = url.Resolve(b, ref)
+		out = out + r + " => " + url.Text(next) + "|" + url.EscapedPath(next) + "\n"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let inputs = []string{
+		"",
+		"*",
+		"http://example.com/path?q=1#frag",
+		"HTTP://User:pass@Host:8080/a%20b/c?x=%26y#f%20g",
+		"mailto:user@example.com",
+		"urn:uuid:f47ac10b-58cc-4372-a567-0e02b2c3d479",
+		"//host/path",
+		"/rel/./x/../y",
+		"?q=2",
+		"#frag",
+		"#",
+		"a?",
+		"http://[::1]:80/x",
+		"http://host:bad/x",
+		"http://host/%zz",
+		"http://host/%7a",
+		"scheme:opaque/path",
+		"http://",
+		"http://u:p@h/p;x?y#z",
+		[]byte{'a', ':', 0x7f}.Text(),
+	}
+	let mut out = ""
+	for s in inputs {
+		out = out + "p:" + parsed(s) + "\n"
+	}
+	out = out + escapes()
+	let queries = []string{"", "a=1&b=2", "a=1&a=2", "=x", "a", "a=&b", "a=%2B+b", "a=1;b=2", "a=%zz&b=2", "&&a=1&&", "x=%01"}
+	for q in queries {
+		out = out + "q:" + query(q) + "\n"
+	}
+	out = out + resolve("http://a/b/c/d;p?q", []string{"g", "./g", "g/", "/g", "//g", "?y", "g?y", "#s", "g#s", "g?y#s", ";x", "g;x", "g;x?y#s", ".", "./", "..", "../", "../g", "../..", "../../", "../../g", ""})
+	out = out + resolve("mailto:a@b", []string{"c", "#f"})
+	"\(argc):" + out
+}

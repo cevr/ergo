@@ -26,6 +26,9 @@ type mapRule struct {
 	companions []string
 	line       int
 	col        int
+	// mapperCol is the column of the mapper's PKG.FUNC on the map line,
+	// where a diagnostic about the mapper is located.
+	mapperCol int
 }
 
 type assetMeta struct {
@@ -93,7 +96,35 @@ func parseMapRule(line, text string, lines []int, lineNum int, fields []string) 
 		companions: companions,
 		line:       lineNum,
 		col:        col,
+		mapperCol:  mCol,
 	}, nil
+}
+
+// mapperImportDiagnostic is why the map rule's mapper package cannot be
+// imported, located at the mapper name on its line of ergo.mod. A mapper
+// of the program's own module is read with it; a mapper of another module
+// needs the go.mod beside ergo.mod to require that module (grammar.md,
+// Source files 1, Required modules), and when no requirement holds it the
+// message names the require and replace lines that add it, so a map line
+// that reaches another module is one located diagnostic instead of a
+// silent refusal.
+func (l *loader) mapperImportDiagnostic(meta *assetMeta, impErr error) report.Diagnostic {
+	message := fmt.Sprintf("map rule names mapper %q, which is not std, not in module %s, and in no module that %s requires; add to %s: require MODULE v0.0.0 and replace MODULE => DIR", meta.rule.mapperPkg, l.module, GoModFile, GoModFile)
+	if impErr != nil && (l.required(meta.rule.mapperPkg) != "" || l.inModule(meta.rule.mapperPkg)) {
+		message = fmt.Sprintf("map rule names mapper %q: %s", meta.rule.mapperPkg, impErr)
+	}
+	d := modDiagnostic(l.texts[ModFile], lineStarts(l.texts[ModFile]), meta.rule.line, meta.rule.mapperCol, message)
+	d.File = ModFile
+	d.Code = check.CodeUnknown
+	if d.Span.Line > 0 {
+		d.Span.Length = len(meta.rule.mapperPkg) + 1 + len(meta.rule.mapperFunc)
+	}
+	return *d
+}
+
+// inModule reports whether path names a package of the program's own module.
+func (l *loader) inModule(path string) bool {
+	return l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
 }
 
 func assetPatternProblem(raw, cleaned string) string {
@@ -402,6 +433,7 @@ func (l *loader) checkAssetPackage(p *loadedPackage) {
 	mapperPkg, impErr := l.Import(meta.rule.mapperPkg)
 	if impErr != nil || mapperPkg == nil {
 		p.broken = true
+		l.diags = append(l.diags, l.mapperImportDiagnostic(meta, impErr))
 		return
 	}
 	var mapperFn *check.Func

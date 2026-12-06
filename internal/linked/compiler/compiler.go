@@ -10171,10 +10171,10 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "TestResult", File: "cachekey/cachekey.ergo", Line: 119, End: 133},
 	{Name: "WarmVariable", File: "cachekey/warm.ergo", Line: 21, End: 21},
 	{Name: "StageReportVariable", File: "cachekey/warm.ergo", Line: 25, End: 25},
-	{Name: "WarmLocations", File: "cachekey/warm.ergo", Line: 34, End: 41},
-	{Name: "answerEnviron", File: "cachekey/warm.ergo", Line: 44, End: 53},
-	{Name: "WarmKey", File: "cachekey/warm.ergo", Line: 61, End: 76},
-	{Name: "ListingDigest", File: "cachekey/warm.ergo", Line: 100, End: 106},
+	{Name: "WarmLocations", File: "cachekey/warm.ergo", Line: 35, End: 43},
+	{Name: "answerEnviron", File: "cachekey/warm.ergo", Line: 46, End: 55},
+	{Name: "WarmKey", File: "cachekey/warm.ergo", Line: 63, End: 78},
+	{Name: "ListingDigest", File: "cachekey/warm.ergo", Line: 102, End: 108},
 	{Name: "newUses", File: "check/bind/bodies.ergo", Line: 33, End: 35},
 	{Name: "NoUses", File: "check/bind/bodies.ergo", Line: 38, End: 38},
 	{Name: "noXRef", File: "check/bind/bodies.ergo", Line: 40, End: 40},
@@ -25028,26 +25028,26 @@ var ergoCalls = [...]ergoCall{
 	{Func: 149, Callee: 1, File: 138, Line: 128, Column: 26},
 	{Func: 149, Callee: 107, File: 138, Line: 130, Column: 11},
 	{Func: 149, Callee: 10, File: 138, Line: 132, Column: 2},
-	{Func: 150, Callee: 12, File: 151, Line: 46, Column: 12},
-	{Func: 150, Callee: 152, File: 151, Line: 47, Column: 14},
-	{Func: 150, Callee: 153, File: 151, Line: 48, Column: 7},
-	{Func: 150, Callee: 107, File: 151, Line: 49, Column: 10},
-	{Func: 154, Callee: 147, File: 151, Line: 62, Column: 23},
-	{Func: 154, Callee: 1, File: 151, Line: 65, Column: 50},
-	{Func: 154, Callee: 107, File: 151, Line: 67, Column: 9},
-	{Func: 154, Callee: 155, File: 151, Line: 69, Column: 12},
-	{Func: 154, Callee: 107, File: 151, Line: 70, Column: 8},
-	{Func: 154, Callee: 1, File: 151, Line: 70, Column: 22},
-	{Func: 154, Callee: 107, File: 151, Line: 72, Column: 9},
-	{Func: 154, Callee: 107, File: 151, Line: 74, Column: 8},
-	{Func: 154, Callee: 94, File: 151, Line: 74, Column: 36},
-	{Func: 154, Callee: 10, File: 151, Line: 75, Column: 2},
-	{Func: 156, Callee: 107, File: 151, Line: 103, Column: 11},
-	{Func: 156, Callee: 39, File: 151, Line: 103, Column: 27},
-	{Func: 156, Callee: 139, File: 151, Line: 105, Column: 2},
-	{Func: 156, Callee: 140, File: 151, Line: 105, Column: 13},
-	{Func: 156, Callee: 94, File: 151, Line: 105, Column: 24},
-	{Func: 156, Callee: 148, File: 151, Line: 105, Column: 37},
+	{Func: 150, Callee: 12, File: 151, Line: 48, Column: 12},
+	{Func: 150, Callee: 152, File: 151, Line: 49, Column: 14},
+	{Func: 150, Callee: 153, File: 151, Line: 50, Column: 7},
+	{Func: 150, Callee: 107, File: 151, Line: 51, Column: 10},
+	{Func: 154, Callee: 147, File: 151, Line: 64, Column: 23},
+	{Func: 154, Callee: 1, File: 151, Line: 67, Column: 50},
+	{Func: 154, Callee: 107, File: 151, Line: 69, Column: 9},
+	{Func: 154, Callee: 155, File: 151, Line: 71, Column: 12},
+	{Func: 154, Callee: 107, File: 151, Line: 72, Column: 8},
+	{Func: 154, Callee: 1, File: 151, Line: 72, Column: 22},
+	{Func: 154, Callee: 107, File: 151, Line: 74, Column: 9},
+	{Func: 154, Callee: 107, File: 151, Line: 76, Column: 8},
+	{Func: 154, Callee: 94, File: 151, Line: 76, Column: 36},
+	{Func: 154, Callee: 10, File: 151, Line: 77, Column: 2},
+	{Func: 156, Callee: 107, File: 151, Line: 105, Column: 11},
+	{Func: 156, Callee: 39, File: 151, Line: 105, Column: 27},
+	{Func: 156, Callee: 139, File: 151, Line: 107, Column: 2},
+	{Func: 156, Callee: 140, File: 151, Line: 107, Column: 13},
+	{Func: 156, Callee: 94, File: 151, Line: 107, Column: 24},
+	{Func: 156, Callee: 148, File: 151, Line: 107, Column: 37},
 	{Func: 157, Callee: 158, File: 159, Line: 34, Column: 11},
 	{Func: 157, Callee: 158, File: 159, Line: 34, Column: 69},
 	{Func: 157, Callee: 158, File: 159, Line: 34, Column: 121},
@@ -51681,43 +51681,43 @@ func compiler_scachekey__Environ(environ []string, skip string) []string {
 
 //line cachekey/cachekey.ergo:84
 
-//line cachekey/warm.ergo:61:1
+//line cachekey/warm.ergo:63:1
 func compiler_scachekey__WarmKey(compiler string, parts []string, environ []string, experiments []string) string {
-	/*line cachekey/warm.ergo:62:1*/ if compiler == "" || strings__HasPrefix(compiler, "process:") {
-		/*line cachekey/warm.ergo:63:2*/ return ""
+	/*line cachekey/warm.ergo:64:1*/ if compiler == "" || strings__HasPrefix(compiler, "process:") {
+		/*line cachekey/warm.ergo:65:2*/ return ""
 	}
-	/*line cachekey/warm.ergo:65:1*/ all := []string{"ergo-warm-1", compiler, strconv.FormatInt(int64(len(parts)), 10)}
-	/*line cachekey/warm.ergo:66:1*/ for _, p := range parts {
-		/*line cachekey/warm.ergo:67:2*/ all = append(all, p)
+	/*line cachekey/warm.ergo:67:1*/ all := []string{"ergo-warm-1", compiler, strconv.FormatInt(int64(len(parts)), 10)}
+	/*line cachekey/warm.ergo:68:1*/ for _, p := range parts {
+		/*line cachekey/warm.ergo:69:2*/ all = append(all, p)
 	}
-	/*line cachekey/warm.ergo:69:1*/ env := compiler_scachekey__answerEnviron(environ)
-	/*line cachekey/warm.ergo:70:1*/ all = append(all, strconv.FormatInt(int64(len(env)), 10))
-	/*line cachekey/warm.ergo:71:1*/ for _, kv := range env {
-		/*line cachekey/warm.ergo:72:2*/ all = append(all, kv)
+	/*line cachekey/warm.ergo:71:1*/ env := compiler_scachekey__answerEnviron(environ)
+	/*line cachekey/warm.ergo:72:1*/ all = append(all, strconv.FormatInt(int64(len(env)), 10))
+	/*line cachekey/warm.ergo:73:1*/ for _, kv := range env {
+		/*line cachekey/warm.ergo:74:2*/ all = append(all, kv)
 	}
-	/*line cachekey/warm.ergo:74:1*/ all = append(all, "experiments "+ergo.StringsJoin(experiments, ","))
-	/*line cachekey/warm.ergo:75:1*/ return compiler_scachekey__Framed(all)
+	/*line cachekey/warm.ergo:76:1*/ all = append(all, "experiments "+ergo.StringsJoin(experiments, ","))
+	/*line cachekey/warm.ergo:77:1*/ return compiler_scachekey__Framed(all)
 }
 
-//line cachekey/warm.ergo:62
+//line cachekey/warm.ergo:64
 
-//line cachekey/warm.ergo:95:1
+//line cachekey/warm.ergo:97:1
 type compiler_scachekey__Entry struct {
-	/*line cachekey/warm.ergo:95:1*/ Name string
-	/*line cachekey/warm.ergo:95:1*/ Type int
-	/*line cachekey/warm.ergo:95:1*/
+	/*line cachekey/warm.ergo:97:1*/ Name string
+	/*line cachekey/warm.ergo:97:1*/ Type int
+	/*line cachekey/warm.ergo:97:1*/
 }
 
-//line cachekey/warm.ergo:100:1
+//line cachekey/warm.ergo:102:1
 func compiler_scachekey__ListingDigest(entries []compiler_scachekey__Entry) string {
-	/*line cachekey/warm.ergo:101:1*/ names := []string{}
-	/*line cachekey/warm.ergo:102:1*/ for _, e := range entries {
-		/*line cachekey/warm.ergo:103:2*/ names = append(names, strconv.FormatInt(int64(len(e.Name)), 10)+":"+e.Name+strconv.FormatInt(int64(e.Type), 10))
+	/*line cachekey/warm.ergo:103:1*/ names := []string{}
+	/*line cachekey/warm.ergo:104:1*/ for _, e := range entries {
+		/*line cachekey/warm.ergo:105:2*/ names = append(names, strconv.FormatInt(int64(len(e.Name)), 10)+":"+e.Name+strconv.FormatInt(int64(e.Type), 10))
 	}
-	/*line cachekey/warm.ergo:105:1*/ return ergodigest.HexEncode(sha256__Sum(ergo.StringsJoin(ergo.SlicesSortOwned[string](names), "\x00")))
+	/*line cachekey/warm.ergo:107:1*/ return ergodigest.HexEncode(sha256__Sum(ergo.StringsJoin(ergo.SlicesSortOwned[string](names), "\x00")))
 }
 
-//line cachekey/warm.ergo:101
+//line cachekey/warm.ergo:103
 
 //line cachekey/cachekey.ergo:119:1
 func compiler_scachekey__TestResult(id string, ledger string, limit uint64, args []string, environ []string, skip string) string {
@@ -54335,19 +54335,19 @@ func compiler_ssource__Fit(data string, limit int) (string, error) {
 
 //line source/source.ergo:79
 
-//line cachekey/warm.ergo:44:1
+//line cachekey/warm.ergo:46:1
 func compiler_scachekey__answerEnviron(environ []string) []string {
-	/*line cachekey/warm.ergo:45:1*/ out := []string{}
-	/*line cachekey/warm.ergo:46:1*/ for _, kv := range compiler_scachekey__Environ(environ, "ERGO_STAGE_REPORT") {
-		/*line cachekey/warm.ergo:47:2*/ name := strings__Split(kv, "=")[0]
-		/*line cachekey/warm.ergo:48:2*/ if !slices__ContainsMono_i398550328(compiler_scachekey__WarmLocations, name) {
-			/*line cachekey/warm.ergo:49:3*/ out = append(out, kv)
+	/*line cachekey/warm.ergo:47:1*/ out := []string{}
+	/*line cachekey/warm.ergo:48:1*/ for _, kv := range compiler_scachekey__Environ(environ, "ERGO_STAGE_REPORT") {
+		/*line cachekey/warm.ergo:49:2*/ name := strings__Split(kv, "=")[0]
+		/*line cachekey/warm.ergo:50:2*/ if !slices__ContainsMono_i398550328(compiler_scachekey__WarmLocations, name) {
+			/*line cachekey/warm.ergo:51:3*/ out = append(out, kv)
 		}
 	}
-	/*line cachekey/warm.ergo:52:1*/ return out
+	/*line cachekey/warm.ergo:54:1*/ return out
 }
 
-//line cachekey/warm.ergo:45
+//line cachekey/warm.ergo:47
 
 //line syntax/scan.ergo:47:1
 func compiler_ssyntax__Scan(src string) compiler_ssyntax__Scanned {
@@ -61925,7 +61925,7 @@ func compiler_sreport__statusRank(s string) int {
 //line report/report.ergo:77:5
 var compiler_sreport__statusNames []string = []string{"none", "passed", "skipped", "incomplete", "refuted", "defect"}
 
-//line cachekey/warm.ergo:34:5
+//line cachekey/warm.ergo:35:5
 var compiler_scachekey__WarmLocations []string
 
 //line syntax/scan.ergo:485:1
@@ -255257,10 +255257,10 @@ func replayFlat(words []uint32, strs []string, out *ergoFlat[compiler_sir__File,
 // inside the program's root task.
 /*line api/ir.ergo:108:1*/
 func ergoInit(env *ergo__Env) {
-//line cachekey/warm.ergo:34:5
+//line cachekey/warm.ergo:35:5
 	{
-		/*line cachekey/warm.ergo:34:5*/ compiler_scachekey__WarmLocations = []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV", "GOTELEMETRY", "GOTELEMETRYDIR", "GOMAXPROCS", "GOMEMLIMIT", "ERGO_CACHE", ergo.Let(compiler_scachekey__StageReportVariable), ergo.Let(compiler_scachekey__WarmVariable), "ERGO_PARITY_LOG", "ERGO_BUDGET", "ERGO_BUDGET_SCRATCH", "ERGO_BUDGET_CLASS", "ERGO_BUDGET_LANE", "ERGO_BUDGET_GRANT", "ERGO_BUDGET_BIN", "ERGO_BUDGET_CRIT", "ERGO_BUDGET_QUIET", "ERGO_BUDGET_CEILING", "ERGO_GATE_CPUS", "ERGO_IRC"}
-		/*line cachekey/warm.ergo:34:5*/
+		/*line cachekey/warm.ergo:35:5*/ compiler_scachekey__WarmLocations = []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV", "GOTELEMETRY", "GOTELEMETRYDIR", "GOMAXPROCS", "GOMEMLIMIT", "ERGO_CACHE", ergo.Let(compiler_scachekey__StageReportVariable), ergo.Let(compiler_scachekey__WarmVariable), "ERGO_PARITY_LOG", "ERGO_BUDGET", "ERGO_BUDGET_SCRATCH", "ERGO_BUDGET_CLASS", "ERGO_BUDGET_LANE", "ERGO_BUDGET_GRANT", "ERGO_BUDGET_BIN", "ERGO_BUDGET_CRIT", "ERGO_BUDGET_QUIET", "ERGO_BUDGET_CEILING", "ERGO_GATE_CPUS", "ERGO_GATE_CACHE", "ERGO_IRC", "ERGO_VERIFY_BOX", "ERGO_TEST_CLI", "ERGO_TEST_SELF_CLI"}
+		/*line cachekey/warm.ergo:35:5*/
 	}
 //line check/store/ids.ergo:28:5
 	{

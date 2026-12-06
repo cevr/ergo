@@ -3,7 +3,10 @@
 // stderr and the exit status, byte for byte. examples/README.md describes the
 // layout, the case format, the tags and the record leg.
 //
-//	go run ./scripts/examples [flags] [PROGRAM...]
+//	go run ./scripts/examples [flags] [PROGRAM[:case:CASE]...]
+//
+// PROGRAM:case:CASE builds PROGRAM and runs its case CASE alone, no other
+// leg: the mutant runner's killer examples/PROGRAM:case:CASE.
 //
 // It imports the standard library, internal/proclimit for the memory limit
 // of the programs it runs, internal/opcount to read a program's workload
@@ -86,6 +89,11 @@ type config struct {
 	// modules; without it a run with no names runs every module too.
 	modules bool
 	names   []string
+	// only is the one case a name PROGRAM:case:CASE picks of its program
+	// (the mutant runner's killer examples/PROGRAM:case:CASE): that
+	// program builds and runs only that case, with no other leg and no
+	// verdict cache, so the case alone judges a mutant.
+	only map[string]string
 	// cache is the verdict cache's directory (cache.go), or "" for none.
 	cache string
 	// rewrites is ergo build's -rewrites mode for each program's binary,
@@ -293,7 +301,9 @@ func (r *runner) runOne(p *program, pr *programRun) {
 	defer close(pr.ended)
 	defer func() { pr.panicked = recover() }()
 	one := &runner{cfg: r.cfg, out: &pr.out, scratch: r.scratch, live: r.live, install: r.install, toolEnv: r.toolEnv, cache: r.cache}
-	if len(p.findings) != 0 {
+	if _, picked := r.cfg.only[p.name]; picked {
+		one.runProgram(p)
+	} else if len(p.findings) != 0 {
 		one.runRedByRecord(p)
 	} else if p.library {
 		one.runModule(p)
@@ -344,7 +354,7 @@ func parseFlags(args []string, stderr io.Writer) (*config, error) {
 	flags.BoolVar(&cfg.fullTier, "full-tier", false, "run only the module package folders each module's full-tier file names (the gate's full tier); other runs leave them out")
 	flags.IntVar(&cfg.jobs, "jobs", defaultJobs(), "programs run at once; the default is GOMAXPROCS when the environment sets it (the gate's CPU budget), else half the usable CPUs")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: go run ./scripts/examples [flags] [PROGRAM...]")
+		fmt.Fprintln(stderr, "usage: go run ./scripts/examples [flags] [PROGRAM[:case:CASE]...]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -385,8 +395,27 @@ func parseFlags(args []string, stderr io.Writer) (*config, error) {
 		}
 	}
 	cfg.names = flags.Args()
+	for i, name := range cfg.names {
+		prog, one, ok := strings.Cut(name, caseSep)
+		if !ok {
+			continue
+		}
+		if prog == "" || one == "" {
+			return nil, usageError(fmt.Sprintf("%q: want PROGRAM%sCASE", name, caseSep))
+		}
+		if had, twice := cfg.only[prog]; twice && had != one {
+			return nil, usageError(fmt.Sprintf("%q: one case of a program at a time; %s%s%s is named too", name, prog, caseSep, had))
+		}
+		if cfg.only == nil {
+			cfg.only = map[string]string{}
+		}
+		cfg.names[i], cfg.only[prog] = prog, one
+	}
 	return cfg, nil
 }
+
+// caseSep joins a program and one of its cases in a name, PROGRAM:case:CASE.
+const caseSep = ":case:"
 
 // originMoved is the problem of an origin, a file or a folder, in a
 // program: a port's provenance lives under conformance/upstream (checkPorts).
@@ -458,6 +487,21 @@ func loadExamples(root string, record bool, expected *findings) ([]*program, []s
 		}
 	}
 	return programs, append(problems, checkPorts(root)...), notes
+}
+
+// hasPortProvenance reports whether conformance/upstream/<source>/ports/<name>/
+// exists as a directory for the program name.
+func hasPortProvenance(root, name string) bool {
+	dirs, err := filepath.Glob(filepath.Join(root, "conformance", "upstream", "*", "ports", name))
+	if err != nil {
+		return false
+	}
+	for _, dir := range dirs {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // checkPorts checks the provenance of every port: a folder
@@ -838,6 +882,9 @@ func finishProgram(p *program, present map[string]bool, problems []string, recor
 		}
 	}
 	p.port = present["record.sh"]
+	if p.port && !hasPortProvenance(filepath.Dir(filepath.Dir(dir)), p.name) {
+		problem("record.sh has no provenance under conformance/upstream/<source>/ports/%s/", p.name)
+	}
 	if present["tags"] {
 		tags, err := readTags(filepath.Join(dir, "tags"))
 		if err != nil {
@@ -1121,22 +1168,25 @@ func (r *runner) toolFailed(p *program, leg string, o outcome, err error) {
 // cases. The fix leg is `ergo fix --check` of each package (q137: every
 // function writes its clauses): a clause ergo fix would write fails the
 // program, as an unformatted file does.
+//
+// A program a name PROGRAM:case:CASE picks (config.only) builds and runs
+// that case alone.
 func (r *runner) runProgram(p *program) {
-	if p.tagged("mod") && !r.modLeg(p) {
-		return
-	}
-	if o, err := r.tool(0, append([]string{"fmt", "--check"}, p.sources...)...); err != nil || !o.Passed() {
-		r.toolFailed(p, "fmt", o, err)
-		return
-	}
-	for _, target := range p.tests {
-		if o, err := r.tool(0, "fix", "--check", target); err != nil || !o.Passed() {
-			r.toolFailed(p, "fix", o, err)
+	only, picked := r.cfg.only[p.name]
+	cases := p.cases
+	if picked {
+		at := slices.IndexFunc(p.cases, func(c *testCase) bool { return c.Name == only })
+		if at < 0 {
+			fmt.Fprintf(r.out, "FAIL %s: no case %q\n", p.name, only)
+			r.fail(p.name + caseSep + only)
 			return
 		}
+		cases = p.cases[at : at+1]
 	}
-	if !r.genProgram(p) {
-		return
+	if failed := len(r.failures); !picked {
+		if r.checkLegs(p); len(r.failures) > failed {
+			return
+		}
 	}
 	dir, err := os.MkdirTemp(r.scratch, "build-")
 	if err != nil {
@@ -1156,8 +1206,10 @@ func (r *runner) runProgram(p *program) {
 			return
 		}
 	}
-	r.testProgram(p)
-	r.exploreProgram(p)
+	if !picked {
+		r.testProgram(p)
+		r.exploreProgram(p)
+	}
 	command := []string{binary}
 	if p.tagged("ts") {
 		deps, err := r.tsDeps()
@@ -1170,8 +1222,29 @@ func (r *runner) runProgram(p *program) {
 		defer func() { r.ts = nil }()
 		command = []string{"bun"}
 	}
-	for _, c := range p.cases {
+	for _, c := range cases {
 		r.runCase(p, c, command, true)
+	}
+}
+
+// checkLegs runs a program's legs before its build: mod, fmt, fix and
+// gen. A leg that fails records its failure (r.fail) and ends them.
+func (r *runner) checkLegs(p *program) {
+	if p.tagged("mod") && !r.modLeg(p) {
+		return
+	}
+	if o, err := r.tool(0, append([]string{"fmt", "--check"}, p.sources...)...); err != nil || !o.Passed() {
+		r.toolFailed(p, "fmt", o, err)
+		return
+	}
+	for _, target := range p.tests {
+		if o, err := r.tool(0, "fix", "--check", target); err != nil || !o.Passed() {
+			r.toolFailed(p, "fix", o, err)
+			return
+		}
+	}
+	if !r.genProgram(p) {
+		return
 	}
 }
 

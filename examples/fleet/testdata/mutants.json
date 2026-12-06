@@ -1,0 +1,203 @@
+{
+  "about": "Mutants across examples/fleet's account API, fleet client/wire codec, and in-memory ledger, each killed by the package's existing laws.",
+  "mutants": [
+    {
+      "name": "fleet-api-opof-deposit-is-balance",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\tcase DepositRequest:\n\t\tDepositOp\n",
+      "to": "\tcase DepositRequest:\n\t\tBalanceOp\n",
+      "rule": "OpOf maps DepositRequest to DepositOp rather than BalanceOp so Deposit failures remain in row.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "fleet-api-call-deposit-wrong-reply",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\t\tcase account.Negative as e:\n\t\t\treturn Rejected{Failure: Negative{E: e}}\n\t\t}\n\t\tDone{Reply: DepositReply{Value: v}}\n",
+      "to": "\t\tcase account.Negative as e:\n\t\t\treturn Rejected{Failure: Negative{E: e}}\n\t\t}\n\t\tDone{Reply: BalanceReply{Value: v}}\n",
+      "rule": "Call answers DepositRequest with a DepositReply rather than a BalanceReply.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "fleet-api-call-balance-wrong-reply",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\tcase BalanceRequest:\n\t\tlet v = account.Account.Balance()\n\t\tDone{Reply: BalanceReply{Value: v}}\n",
+      "to": "\tcase BalanceRequest:\n\t\tlet v = account.Account.Balance()\n\t\tDone{Reply: DepositReply{Value: v}}\n",
+      "rule": "Call answers BalanceRequest with a BalanceReply rather than a DepositReply.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "fleet-api-newclient-deposit-zero",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\t\topDeposit: func(n int) int fails account.Negative { try inner.Deposit(n) },\n",
+      "to": "\t\topDeposit: func(n int) int fails account.Negative { try inner.Deposit(0) },\n",
+      "rule": "NewClient forwards the requested deposit amount n to inner.Deposit rather than zero.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "fleet-api-deposit-adds-one",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\ttry client.opDeposit(n)\n",
+      "to": "\ttry client.opDeposit(n + 1)\n",
+      "rule": "Deposit passes the caller's exact amount n to client.opDeposit.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "fleet-api-deposit-checked-wrong-value",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\t\tcase DepositReply as reply:\n\t\t\treply.Value\n",
+      "to": "\t\tcase DepositReply as reply:\n\t\t\treply.Value + 1\n",
+      "rule": "DepositChecked returns the DepositReply value from send unchanged.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "fleet-api-deposit-checked-zero-error",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\t\tcase Negative as failure:\n\t\t\treturn failure.E\n",
+      "to": "\t\tcase Negative as failure:\n\t\t\treturn account.Negative{N: failure.E.N + 1}\n",
+      "rule": "DepositChecked preserves the Negative failure payload returned by send.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "fleet-api-balance-checked-wrong-value",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountapi/api.ergo",
+      "from": "\t\tcase BalanceReply as reply:\n\t\t\treply.Value\n",
+      "to": "\t\tcase BalanceReply as reply:\n\t\t\treply.Value + 1\n",
+      "rule": "BalanceChecked returns the BalanceReply value from send unchanged.",
+      "killers": [
+        "examples/fleet/account/accountapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "fleet-client-local-ignores-request",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountfleet/fleet.ergo",
+      "from": "{ with context { account.Account: inner } { accountapi.Call(r) } }",
+      "to": "{ with context { account.Account: inner } { accountapi.Call(accountapi.BalanceRequest) } }",
+      "rule": "Local dispatches the caller's request r to accountapi.Call rather than always calling BalanceRequest.",
+      "killers": [
+        "examples/fleet/account/accountfleet:law:Agrees"
+      ]
+    },
+    {
+      "name": "fleet-client-remote-ignores-request",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountfleet/fleet.ergo",
+      "from": "remote.Prepare(cell, wire.Encode(wireNames, r))",
+      "to": "remote.Prepare(cell, wire.Encode(wireNames, accountapi.BalanceRequest))",
+      "rule": "Remote wire-encodes the caller's request r rather than substituting BalanceRequest.",
+      "killers": [
+        "examples/fleet/account/accountfleet:law:Agrees"
+      ]
+    },
+    {
+      "name": "fleet-client-serve-corrupts-payload",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountfleet/fleet.ergo",
+      "from": "\twire.Encode(wireNames, accountapi.Call(r))\n",
+      "to": "\twire.Encode(wireNames, accountapi.Call(r)) + \" \"\n",
+      "rule": "Serve returns the exact wire-encoded Outcome payload without trailing garbage.",
+      "killers": [
+        "examples/fleet/account/accountfleet:law:Agrees"
+      ]
+    },
+    {
+      "name": "fleet-client-deposit-wrong-value",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountfleet/fleet.ergo",
+      "from": "\t\tcase accountapi.DepositReply as reply:\n\t\t\treply.Value\n",
+      "to": "\t\tcase accountapi.DepositReply as reply:\n\t\t\treply.Value + 1\n",
+      "rule": "Deposit returns the DepositReply value from the wire response unchanged.",
+      "killers": [
+        "examples/fleet/account/accountfleet:law:Agrees"
+      ]
+    },
+    {
+      "name": "fleet-client-deposit-wrong-error",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountfleet/fleet.ergo",
+      "from": "\t\tcase accountapi.Negative as failure:\n\t\t\treturn failure.E\n",
+      "to": "\t\tcase accountapi.Negative as failure:\n\t\t\treturn account.Negative{N: failure.E.N + 1}\n",
+      "rule": "Deposit preserves the Negative failure payload returned over the wire.",
+      "killers": [
+        "examples/fleet/account/accountfleet:law:Agrees"
+      ]
+    },
+    {
+      "name": "fleet-client-balance-wrong-value",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/account/accountfleet/fleet.ergo",
+      "from": "\t\tcase accountapi.BalanceReply as reply:\n\t\t\treply.Value\n",
+      "to": "\t\tcase accountapi.BalanceReply as reply:\n\t\t\treply.Value + 1\n",
+      "rule": "Balance returns the BalanceReply value from the wire response unchanged.",
+      "killers": [
+        "examples/fleet/account/accountfleet:law:Agrees"
+      ]
+    },
+    {
+      "name": "fleet-memory-deposit-allows-negative",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/memory/memory.ergo",
+      "from": "\tif n < 0 {\n\t\treturn account.Negative{N: n}\n\t}\n",
+      "to": "\tif false {\n\t\treturn account.Negative{N: n}\n\t}\n",
+      "rule": "Deposit rejects negative amounts with account.Negative rather than adding them to the balance.",
+      "killers": [
+        "examples/fleet/memory:law:account.Account.DepositAdds"
+      ]
+    },
+    {
+      "name": "fleet-memory-deposit-rejects-zero",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/memory/memory.ergo",
+      "from": "\tif n < 0 {\n",
+      "to": "\tif n <= 0 {\n",
+      "rule": "A zero deposit succeeds and adds 0 rather than failing account.Negative.",
+      "killers": [
+        "examples/fleet/memory:law:account.Account.DepositAdds"
+      ]
+    },
+    {
+      "name": "fleet-memory-deposit-drops-state",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/memory/memory.ergo",
+      "from": "\tsync.Modify(l.balance, func(b int) (int, int) { (b + n, b + n) })\n",
+      "to": "\tsync.Modify(l.balance, func(b int) (int, int) { (b, b + n) })\n",
+      "rule": "Deposit stores the new balance b + n in l.balance so subsequent Balance reads see it.",
+      "killers": [
+        "examples/fleet/memory:law:account.Account.DepositAdds"
+      ]
+    },
+    {
+      "name": "fleet-memory-balance-off-by-one",
+      "origin": "wf10/B-H-LEDGER-EX-FLEET",
+      "file": "examples/fleet/memory/memory.ergo",
+      "from": "func Balance(l Ledger) int { l.balance.Get() }",
+      "to": "func Balance(l Ledger) int { l.balance.Get() + 1 }",
+      "rule": "Balance returns the stored balance from l.balance without offset.",
+      "killers": [
+        "examples/fleet/memory:law:account.Account.DepositAdds"
+      ]
+    }
+  ]
+}

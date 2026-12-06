@@ -1,0 +1,190 @@
+{
+  "about": "Mutants of std sqltest, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sqltest-log-returns-empty",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Log",
+      "from": "func Log(s Script) []string { s.log.Get() }",
+      "to": "func Log(s Script) []string { []string{} }",
+      "rule": "Log returns the lines recorded on the script.",
+      "killers": [
+        "std/sqltest:law:CommitsOnce"
+      ]
+    },
+    {
+      "name": "sqltest-keep-drops-log",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "keep",
+      "from": "s.log.Update() func(lines []string) []string { lines.Append(line) }",
+      "to": "s.log.Update() func(lines []string) []string { lines }",
+      "rule": "keep appends each call line to the script's log in call order.",
+      "killers": [
+        "std/sqltest:law:CommitsOnce"
+      ]
+    },
+    {
+      "name": "sqltest-keep-ignores-rules",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "keep",
+      "from": "\t\tif named == line {\n\t\t\treturn option.Some[Rule]{Value: r}\n\t\t}",
+      "to": "\t\tif named != line {\n\t\t\treturn option.Some[Rule]{Value: r}\n\t\t}",
+      "rule": "keep matches a rule only when its Statement equals line.",
+      "killers": [
+        "std/sqltest:law:RollsBackOnFailure",
+        "std/sqltest:law:CommitFailureEndsIt",
+        "std/sqltest:law:RowsReadEachRow"
+      ]
+    },
+    {
+      "name": "sqltest-keep-ignores-refuse-statement",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "keep",
+      "from": "\t\tcase Refuse as f:\n\t\t\tf.Statement",
+      "to": "\t\tcase Refuse:\n\t\t\t\"\"",
+      "rule": "keep matches Refuse rules by their Statement.",
+      "killers": [
+        "std/sqltest:law:RollsBackOnFailure",
+        "std/sqltest:law:CommitFailureEndsIt"
+      ]
+    },
+    {
+      "name": "sqltest-refused-drops-unique-constraint",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "refused",
+      "from": "\tcase sql.Unique as u:\n\t\tu",
+      "to": "\tcase sql.Unique:\n\t\tsql.Unique{Constraint: \"\"}",
+      "rule": "refused preserves the Constraint of a sql.Unique failure.",
+      "killers": [
+        "std/sqltest:law:RollsBackOnFailure"
+      ]
+    },
+    {
+      "name": "sqltest-refused-drops-serialization-message",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "refused",
+      "from": "\tcase sql.Serialization as x:\n\t\tx",
+      "to": "\tcase sql.Serialization:\n\t\tsql.Serialization{Message: \"\"}",
+      "rule": "refused preserves the Message of a sql.Serialization failure.",
+      "killers": [
+        "std/sqltest:law:CommitFailureEndsIt"
+      ]
+    },
+    {
+      "name": "sqltest-exec-ignores-refuse",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Exec",
+      "from": "\t\tcase Refuse as f:\n\t\t\ttry refused(f.With)\n\t\t\tsql.Result{Affected: 0}",
+      "to": "\t\tcase Refuse:\n\t\t\tsql.Result{Affected: 0}",
+      "rule": "Exec fails with refused(f.With) when a Refuse rule matches stmt.",
+      "killers": [
+        "std/sqltest:law:RollsBackOnFailure"
+      ]
+    },
+    {
+      "name": "sqltest-query-drops-rows",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Query",
+      "from": "\t\tcase Answer as a:\n\t\t\ta.Rows",
+      "to": "\t\tcase Answer:\n\t\t\t[]sql.Row{}",
+      "rule": "Query returns Answer.Rows when an Answer rule matches stmt.",
+      "killers": [
+        "std/sqltest:law:RowsReadEachRow"
+      ]
+    },
+    {
+      "name": "sqltest-line-ignores-refuse",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "line",
+      "from": "\t\tcase Refuse as f:\n\t\t\ttry refused(f.With)",
+      "to": "\t\tcase Refuse:",
+      "rule": "line fails with refused(f.With) when a Refuse rule names the transaction-control line.",
+      "killers": [
+        "std/sqltest:law:CommitFailureEndsIt"
+      ]
+    },
+    {
+      "name": "sqltest-begin-wrong-line",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Begin",
+      "from": "\tline(s, \"BEGIN\") catch {",
+      "to": "\tline(s, \"ROLLBACK\") catch {",
+      "rule": "Begin logs \"BEGIN\".",
+      "killers": [
+        "std/sqltest:law:CommitsOnce"
+      ]
+    },
+    {
+      "name": "sqltest-commit-wrong-line",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Commit",
+      "from": "\ttry line(s, \"COMMIT\")",
+      "to": "\ttry line(s, \"BEGIN\")",
+      "rule": "Commit logs \"COMMIT\".",
+      "killers": [
+        "std/sqltest:law:CommitsOnce"
+      ]
+    },
+    {
+      "name": "sqltest-rollback-wrong-line",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Rollback",
+      "from": "\tlet _ = keep(s, \"ROLLBACK\")",
+      "to": "\tlet _ = keep(s, \"COMMIT\")",
+      "rule": "Rollback logs \"ROLLBACK\".",
+      "killers": [
+        "std/sqltest:law:RollsBackOnFailure"
+      ]
+    },
+    {
+      "name": "sqltest-savepoint-prefix-dropped",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Savepoint",
+      "from": "\ttry savepointLine(s, \"SAVEPOINT \"+name)",
+      "to": "\ttry savepointLine(s, name)",
+      "rule": "Savepoint logs \"SAVEPOINT \" + name.",
+      "killers": [
+        "std/sqltest:law:NestedFailureKeepsTheOuter",
+        "std/sqltest:law:NestedCommitReleases"
+      ]
+    },
+    {
+      "name": "sqltest-release-prefix-dropped",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "Release",
+      "from": "\ttry savepointLine(s, \"RELEASE SAVEPOINT \"+name)",
+      "to": "\ttry savepointLine(s, name)",
+      "rule": "Release logs \"RELEASE SAVEPOINT \" + name.",
+      "killers": [
+        "std/sqltest:law:NestedFailureKeepsTheOuter",
+        "std/sqltest:law:NestedCommitReleases"
+      ]
+    },
+    {
+      "name": "sqltest-rollbackto-prefix-dropped",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/sqltest/script.ergo",
+      "decl": "RollbackTo",
+      "from": "\ttry savepointLine(s, \"ROLLBACK TO SAVEPOINT \"+name)",
+      "to": "\ttry savepointLine(s, name)",
+      "rule": "RollbackTo logs \"ROLLBACK TO SAVEPOINT \" + name.",
+      "killers": [
+        "std/sqltest:law:NestedFailureKeepsTheOuter"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "about": "Mutant ledger for internal/receipt (path resolution and native go build command line). Each row breaks one rule in internal/receipt/receipt.go and is killed by an existing top-level test in internal/receipt.",
+  "mutants": [
+    {
+      "name": "receipt-build-omits-flags",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "GoBuildCommand",
+      "from": "\targs := append([]string{\"build\"}, GoBuildFlags...)",
+      "to": "\targs := []string{\"build\"}",
+      "rule": "GoBuildCommand includes GoBuildFlags in every native go build invocation.",
+      "killers": [
+        "internal/receipt:TestGoBuildCommandUsesTheBuildFlagsOutsideAWorkspace"
+      ]
+    },
+    {
+      "name": "receipt-build-ignores-dir",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "GoBuildCommand",
+      "from": "\tchild.Dir = directory\n",
+      "to": "",
+      "rule": "GoBuildCommand sets the child process working directory to the caller's build directory.",
+      "killers": [
+        "internal/receipt:TestGoBuildCommandUsesTheBuildFlagsOutsideAWorkspace"
+      ]
+    },
+    {
+      "name": "receipt-gowork-duplicate-kept",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "withEnv",
+      "from": "return strings.HasPrefix(entry, prefix)",
+      "to": "return false",
+      "rule": "withEnv removes any existing GOWORK= entry before appending GOWORK=off.",
+      "killers": [
+        "internal/receipt:TestGoBuildCommandUsesTheBuildFlagsOutsideAWorkspace"
+      ]
+    },
+    {
+      "name": "receipt-locate-empty-path",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "Locate",
+      "from": "\tif spelled == \"\" {\n\t\treturn Location{}, fmt.Errorf(\"empty path\")\n\t}",
+      "to": "\tif false {\n\t\treturn Location{}, fmt.Errorf(\"empty path\")\n\t}",
+      "rule": "Locate refuses an empty path instead of resolving it to the working directory.",
+      "killers": [
+        "internal/receipt:TestLocateSourceAndArtifactPaths"
+      ]
+    },
+    {
+      "name": "receipt-locate-drops-spelled",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "Locate",
+      "from": "return Location{spelled: spelled, resolved: resolved}, nil",
+      "to": "return Location{spelled: resolved, resolved: resolved}, nil",
+      "rule": "Locate preserves the caller's original spelling in Location.String(), distinct from Location.Path().",
+      "killers": [
+        "internal/receipt:TestLocateResolvesLinksBeforeParentSteps"
+      ]
+    },
+    {
+      "name": "receipt-locate-source-skips-admitted",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "LocateSource",
+      "from": "\tresolved, err := resolveFull(admitted)",
+      "to": "\tresolved, err := resolveFull(spelled)",
+      "rule": "LocateSource resolves symbolic links in the lexically cleaned admitted path rather than walking .. through links in the raw spelling.",
+      "killers": [
+        "internal/receipt:TestLocateSourceAndArtifactPaths"
+      ]
+    },
+    {
+      "name": "receipt-physical-cleans-relative",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "physical",
+      "from": "\t\tpath = working + separator + path",
+      "to": "\t\tpath = filepath.Join(working, path)",
+      "rule": "physical joins a relative path to the physical working directory without lexical cleaning, so .. applies to a link's target rather than its name.",
+      "killers": [
+        "internal/receipt:TestLocateSourceAndArtifactPaths"
+      ]
+    },
+    {
+      "name": "receipt-physical-allows-dangling-link",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "physical",
+      "from": "\t\t\tif _, err := os.Lstat(next); !errors.Is(err, fs.ErrNotExist) {",
+      "to": "\t\t\tif _, err := os.Lstat(next); false && !errors.Is(err, fs.ErrNotExist) {",
+      "rule": "physical refuses an existing component that cannot be walked (such as a dangling symbolic link) instead of replaying it as a missing directory.",
+      "killers": [
+        "internal/receipt:TestLocateRefusesDanglingLinks"
+      ]
+    },
+    {
+      "name": "receipt-physical-allows-dot-below-missing",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "physical",
+      "from": "\t\t\tif component == \".\" || component == \"..\" {",
+      "to": "\t\t\tif component == \"..\" {",
+      "rule": "physical refuses . below a missing directory rather than cleaning it away lexically.",
+      "killers": [
+        "internal/receipt:TestLocateSourceAndArtifactPaths"
+      ]
+    },
+    {
+      "name": "receipt-resolve-drops-nested-missing",
+      "origin": "wf10 H-LEDGER-INTERNAL-RECEIPT",
+      "file": "internal/receipt/receipt.go",
+      "decl": "resolveFull",
+      "from": "\treturn filepath.Join(append([]string{directory}, missing...)...), nil",
+      "to": "\tif len(missing) > 0 {\n\t\treturn filepath.Join(directory, missing[0]), nil\n\t}\n\treturn directory, nil",
+      "rule": "resolveFull keeps all missing components below the deepest existing directory, not only the first one.",
+      "killers": [
+        "internal/receipt:TestLocateResolvesLinksBeforeParentSteps"
+      ]
+    }
+  ]
+}

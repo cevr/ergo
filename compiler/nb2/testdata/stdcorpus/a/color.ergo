@@ -1,0 +1,103 @@
+// color: std/color reads CSS colours (hex, rgb(), hsl(), oklab(),
+// oklch(), names and transparent), writes Hex and CSS back, converts to
+// and from HSL, linear and OKLCH, composites and mixes, and measures
+// WCAG contrast, with InvalidColor offset and reason for the bad texts.
+import color
+import strconv
+
+func f6(v float64) string { strconv.FormatFloat(v, 'f', 6) }
+
+func show(c color.RGBA) string {
+	let hsl = color.ToHSL(c)
+	let lch = color.ToOKLCH(c)
+	let lin = color.FromLinear(color.ToLinear(c))
+	let hback = color.FromHSL(hsl)
+	let cback = color.FromOKLCH(lch)
+	"\(color.Hex(c))|\(color.CSS(c))|\(color.FormatHSL(hsl))|\(color.Hex(hback))|\(color.FormatOKLCH(lch))|\(color.Hex(cback))|\(color.Hex(lin))|\(f6(color.Contrast(c, color.White)))|\(f6(color.Contrast(c, color.Black)))|\(color.Hex(color.ReadableOn(c)))"
+}
+
+func parseC(text string) string {
+	let c = color.Parse(text) catch { case color.InvalidColor as e: return "bad:\(e.Offset):\(e.Reason)" }
+	let h = color.Parse(color.Hex(c)) catch { case color.InvalidColor as e: return "hex-bad:\(e.Offset):\(e.Reason)" }
+	let s = color.Parse(color.CSS(c)) catch { case color.InvalidColor as e: return "css-bad:\(e.Offset):\(e.Reason)" }
+	"ok:" + color.Hex(c) + ":" + if h == c { "h" } else { "H" } + if s == c { "c" } else { "C" }
+}
+
+func Main(argc int) string {
+	let grid = []color.RGBA{
+		color.Black,
+		color.White,
+		color.Transparent,
+		color.RGB(18, 52, 86),
+		color.RGB(0, 0, 0),
+		color.RGB(255, 255, 255),
+		color.RGB(127, 128, 129),
+		color.FromRGB24(0x336699),
+		color.FromRGBA32(0x11223344),
+		color.RGBA{R: 200, G: 30, B: 90, A: 128},
+		color.RGBA{R: 1, G: 2, B: 3, A: 4},
+		color.RGBA{R: 255, G: 0, B: 0, A: 255},
+	}
+	let mut out = ""
+	for c in grid {
+		out = out + "g:" + show(c) + "\n"
+	}
+	let texts = []string{
+		"#abc",
+		"#abcd",
+		"#aabbcc",
+		"#aabbccdd",
+		"#ABC",
+		"#AbCdEf",
+		"#12",
+		"#12345",
+		"#gggggg",
+		"rgb(1 2 3)",
+		"rgb(1 2 3 / 0.5)",
+		"rgb(1, 2, 3)",
+		"rgba(1, 2, 3, 0.25)",
+		"rgb(300 -1 3)",
+		"hsl(120 100% 50%)",
+		"hsl(120, 100%, 50%)",
+		"hsla(120, 100%, 50%, 0.5)",
+		"hsl(120deg 100% 50% / 25%)",
+		"oklab(0.5 0.1 0.1)",
+		"oklch(60% 0.1 120)",
+		"oklch(0.6 0.1 120deg / 0.5)",
+		"red",
+		"ReD",
+		"rebeccapurple",
+		"transparent",
+		"currentcolor",
+		"nope",
+		"",
+		"  #fff  ",
+		"rgb(1 2)",
+		"rgb(1 2 3 4)",
+	}
+	for t in texts {
+		out = out + "p:" + parseC(t) + "\n"
+	}
+	let red = color.RGB(255, 0, 0)
+	let blue = color.RGB(0, 0, 255)
+	let over = []color.RGBA{
+		color.Over(color.RGBA{R: 255, G: 0, B: 0, A: 128}, color.White),
+		color.Over(color.Transparent, color.RGB(1, 2, 3)),
+		color.Over(color.Black, color.Transparent),
+		color.Over(color.White, color.Black),
+		color.Over(color.RGB(9, 8, 7), color.RGB(1, 2, 3)),
+	}
+	for c in over {
+		out = out + "o:" + color.Hex(c) + "\n"
+	}
+	let mixes = []color.RGBA{
+		color.Mix(red, blue, 0.5),
+		color.Mix(red, blue, 0.0),
+		color.Mix(red, blue, 1.0),
+		color.Mix(color.RGBA{R: 255, G: 0, B: 0, A: 64}, color.RGBA{R: 0, G: 0, B: 255, A: 192}, 0.25),
+	}
+	for c in mixes {
+		out = out + "m:" + color.Hex(c) + "\n"
+	}
+	"\(argc):" + out
+}
