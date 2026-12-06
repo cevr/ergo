@@ -342,7 +342,7 @@ func writeBoundNum(sb mut strings.Builder, kind uint8, neg uint8, mag uint64) {
 		if neg != uint8(0) {
 			strings.WriteByte(sb, '-')
 		}
-		strings.WriteString(sb, strconv.Itoa(int(mag)))
+		strings.WriteString(sb, strings.FromBytes(strconv.AppendUint([]byte{}, mag, 10)))
 	}
 }
 

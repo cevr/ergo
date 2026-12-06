@@ -1811,18 +1811,14 @@ func watched(signals []int, before bool) bool needs time.Scheduler {
 // watchedBy: log watches a, which ends before or after the Watch.
 func watchedBy[F](log Actor[[]int, int, machines.Decision[[]int, int]], a Actor[int, int, machines.Decision[int, int], F], before bool) bool needs time.Scheduler {
 	if before {
-		a.Stop() catch {
-		case _:
-		}
+		halt(a)
 	}
 	Watch(log, a, func(x Exit[int, int, F]) int { exitCode(x) }) catch {
 	case Stopped:
 		return false
 	}
 	if !before {
-		a.Stop() catch {
-		case _:
-		}
+		halt(a)
 	}
 	let want = exitCode(ExitOf(a))
 	let got = WaitFor(log, func(s []int) bool { s.Len() >= 1 }) catch {

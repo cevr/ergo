@@ -890,7 +890,7 @@ func readInt(s mut scan) int64 {
 		return small
 	}
 	strconv.ParseInt(t.text, 10, 64) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		s.wrong = true
 		0
 	}
@@ -966,7 +966,7 @@ func readFloat(s mut scan) float64 {
 	}
 	advance(s)
 	strconv.ParseFloat(t.text) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		s.wrong = true
 		0.0
 	}
@@ -1426,7 +1426,7 @@ func skipKeepsPlace(vs []up, cuts []int) bool {
 	}
 	let r = NewStream(chunks(text+"true]", cuts), 0, 0)
 	r.BeginList() catch {
-	case _:
+	case stdcodec.WireWrongKind:
 		return false
 	}
 	for _ in vs {
