@@ -207,37 +207,45 @@ func run(m ModelEmitter, args []uint64, budget int, calls bool, call func(sym ui
 			return OutOfBudget{steps}
 		}
 		steps = steps + 1
-		let o = m.ops[pc]
 		let at = pc
-		pc = pc + 1
-		if o.kind == kReturn || o.kind == kLeave {
-			try c.leave(o, at)
+		pc = try c.advance(m, at, calls, call)
+		if pc < 0 {
 			return Outcome{Ret0: c.r[int(objfmt.X64Rax)], Ret1: c.r[int(objfmt.X64Rdx)], Steps: steps}
 		}
-		if o.kind == kJump {
-			pc = m.target(o)
-		} else if o.kind == kJumpIf {
-			if !c.known {
-				return NotRun{Pc: at, Op: "JumpIf", Why: "the flags are not Compare's"}
-			}
-			if c.holds(o.a) {
-				pc = m.target(o)
-			}
-		} else if o.kind == kFloatJumpIf {
-			c.known = false
-			if floatHolds(o.c, c.fval(o.a, o.alt), c.fval(o.b, o.alt)) {
-				pc = m.target(o)
-			}
-		} else if o.kind == kCall {
-			try c.call(o, at, calls, call)
-		} else {
-			try c.step(o, at)
-		}
 		if c.r[int(objfmt.X64Rsp)] != c.sp {
-			return NotRun{Pc: at, Op: opName(o.kind), Why: "StackReg changed outside Enter and Leave"}
+			return NotRun{Pc: at, Op: opName(m.ops[at].kind), Why: "StackReg changed outside Enter and Leave"}
 		}
 	}
 	NotRun{Pc: pc, Op: "Run", Why: "ran past the last op"}
+}
+
+// advance runs the op at pc and is the index of the op that runs next, or
+// -1 once a Return or Leave returned.
+func advance(c mut cpu, m ModelEmitter, pc int, calls bool, call func(sym uint32, args []uint64) (uint64, uint64)) int fails FrameFault | NotRun | Trapped {
+	let o = m.ops[pc]
+	if o.kind == kReturn || o.kind == kLeave {
+		try c.leave(o, pc)
+		return -1
+	}
+	if o.kind == kJump {
+		return m.target(o)
+	}
+	if o.kind == kJumpIf {
+		if !c.known {
+			return NotRun{Pc: pc, Op: "JumpIf", Why: "the flags are not Compare's"}
+		}
+		return if c.holds(o.a) { m.target(o) } else { pc + 1 }
+	}
+	if o.kind == kFloatJumpIf {
+		c.known = false
+		return if floatHolds(o.c, c.fval(o.a, o.alt), c.fval(o.b, o.alt)) { m.target(o) } else { pc + 1 }
+	}
+	if o.kind == kCall {
+		try c.call(o, pc, calls, call)
+	} else {
+		try c.step(o, pc)
+	}
+	pc + 1
 }
 
 func target(m ModelEmitter, o mop) int {
@@ -350,6 +358,10 @@ func step(c mut cpu, o mop, at int) bool fails FrameFault | NotRun | Trapped {
 		c.r[int(objfmt.X64Rsp)] = c.lo
 		c.frame = []byte{poisonByte}.Repeat(int(o.v))
 		c.open = true
+		if o.v > uint64(0) {
+			// amd64's SUB of the frame's size from the stack pointer.
+			c.known = false
+		}
 	} else if k == kTrap {
 		return Trapped{Pc: at, Why: "Trap"}
 	} else if k == kFloatFMA && !o.alt {
@@ -533,8 +545,21 @@ func single(b uint64) float32 { math.Float32frombits(uint32(b & uint64(0xfffffff
 
 func singleBits(f float32) uint64 { uint64(math.Float32bits(f)) }
 
-// float runs a float form, one IEEE operation rounded to nearest; a
-// single's result is its 32 bits, the register's upper bits zero.
+// keepHigh is a single result f written to a register that held old: its
+// bits 0-31, old's bits 32-63 kept.
+func keepHigh(old uint64, f float32) uint64 { (old & ^uint64(0xffffffff)) | singleBits(f) }
+
+// float runs a float form, one IEEE operation rounded to nearest. A
+// float register is kept as its low 64 bits (bits 64-127 of the XMM
+// register are not modelled), and each form writes them as the SDM says
+// for the legacy-SSE instruction Amd64Asm emits for it: the scalar single
+// arithmetic (ADDSS, SUBSS, MULSS, DIVSS), SQRTSS, CVTSI2SS and CVTSD2SS
+// write bits 0-31 and keep the destination's bits 32-127; their double
+// forms (ADDSD …, SQRTSD, CVTSI2SD, CVTSS2SD) write bits 0-63 and keep
+// bits 64-127; MOVD from an integer register zero-extends to bits 127, and
+// MOVQ writes bits 0-63 and zeroes the rest. (MOVSS, which no form
+// emits, keeps bits 32-127 register to register and zeroes them from
+// memory.) A single's stale bits 32-63 are thus part of the state.
 func float(c mut cpu, o mop) {
 	let k = o.kind
 	let a = int(o.a)
@@ -545,17 +570,17 @@ func float(c mut cpu, o mop) {
 	} else if k == kFloatToBits {
 		c.r[a] = if d { c.x[b] } else { c.x[b] & uint64(0xffffffff) }
 	} else if k == kFloatArith {
-		c.x[a] = if d { math.Float64bits(farith(o.disp, math.Float64frombits(c.x[a]), math.Float64frombits(c.x[b]))) } else { singleBits(farith32(o.disp, single(c.x[a]), single(c.x[b]))) }
+		c.x[a] = if d { math.Float64bits(farith(o.disp, math.Float64frombits(c.x[a]), math.Float64frombits(c.x[b]))) } else { keepHigh(c.x[a], farith32(o.disp, single(c.x[a]), single(c.x[b]))) }
 	} else if k == kFloatSqrt {
-		c.x[a] = if d { math.Float64bits(math.Sqrt(math.Float64frombits(c.x[b]))) } else { singleBits(float32(math.Sqrt(float64(single(c.x[b]))))) }
+		c.x[a] = if d { math.Float64bits(math.Sqrt(math.Float64frombits(c.x[b]))) } else { keepHigh(c.x[a], float32(math.Sqrt(float64(single(c.x[b]))))) }
 	} else if k == kFloatFMA {
 		c.x[a] = math.Float64bits(math.FMA(math.Float64frombits(c.x[b]), math.Float64frombits(c.x[int(o.c)]), math.Float64frombits(c.x[a])))
 	} else if k == kIntToFloat {
-		c.x[a] = if d { math.Float64bits(float64(bits.Signed64(c.r[b]))) } else { singleBits(float32(bits.Signed64(c.r[b]))) }
+		c.x[a] = if d { math.Float64bits(float64(bits.Signed64(c.r[b]))) } else { keepHigh(c.x[a], float32(bits.Signed64(c.r[b]))) }
 	} else if k == kFloatToInt {
 		c.r[a] = truncBits(c.fval(o.b, d))
 	} else {
-		c.x[a] = if d { math.Float64bits(float64(single(c.x[b]))) } else { singleBits(float32(math.Float64frombits(c.x[b]))) }
+		c.x[a] = if d { math.Float64bits(float64(single(c.x[b]))) } else { keepHigh(c.x[a], float32(math.Float64frombits(c.x[b]))) }
 	}
 }
 
