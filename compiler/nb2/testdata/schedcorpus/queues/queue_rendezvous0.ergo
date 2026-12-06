@@ -1,0 +1,41 @@
+// queue_rendezvous0: docs/spec/runtime.md, Queues, rules 1 and 3: with capacity 0 each Push waits for the Pop that takes its value, a hand-off, and Len stays 0.
+import queue
+import task
+
+// send offers a, b and c in order; each Push returns only after its Pop.
+func send(q queue.Queue[string]) int {
+	let xs = []string{"a", "b", "c"}
+	let mut sent = 0
+	for x in xs {
+		q.Push(x) catch {
+		case queue.Closed:
+			return sent
+		}
+		sent = sent + 1
+	}
+	q.End()
+	sent
+}
+
+// receive takes three values in turn, so the order is the Push order.
+func receive(q queue.Queue[string]) string {
+	let mut text = ""
+	for _ in 0..3 {
+		let v = q.Pop() catch {
+		case queue.Closed:
+			return text + "|closed"
+		}
+		text = text + v
+	}
+	text
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let q = queue.New[string](0)
+	let p = task.Go() { send(q) }
+	let c = task.Go() { receive(q) }
+	let sent = p.Wait()
+	let got = c.Wait()
+	"cap=\(q.Cap()) sent=\(sent) got=\(got) len=\(q.Len())\n"
+}

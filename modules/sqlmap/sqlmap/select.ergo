@@ -1,0 +1,86 @@
+// typeSelect types SELECT col, ... FROM t [WHERE col = :p [AND ...]].
+func typeSelect(tables []Table, src string, ts []token) Typed fails Refused {
+	let mut names = []token{}
+	let mut i = 1
+	for {
+		let t = ts[i]
+		if t.kind != Word || is(src, t, "DISTINCT") || is(src, t, "ALL") {
+			return unexpected(src, t, "a column name")
+		}
+		names = names.Append(t)
+		i = i + 1
+		if punct(src, ts[i], byte(',')) {
+			i = i + 1
+			continue
+		}
+		if is(src, ts[i], "FROM") {
+			break
+		}
+		return unexpected(src, ts[i], ", or FROM")
+	}
+	let tt = ts[i+1]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let table = try lookupTable(tables, src, tt)
+	i = i + 2
+	let mut columns = []Field{}
+	for t in names {
+		let c = try lookupColumn(table, src, t)
+		let field = try fieldName(t, c.Name)
+		for f in columns {
+			if f.Name == field {
+				return refuse(t, "SQ010", "the statement reads the field "+field+" twice")
+			}
+		}
+		columns = columns.Append(Field{SQL: c.Name, Name: field, Type: c.Type, Nullable: nullable(c)})
+	}
+	let mut params = []Field{}
+	let mut compared = []Column{}
+	let filtered = is(src, ts[i], "WHERE")
+	if filtered {
+		i = i + 1
+		for {
+			let ct = ts[i]
+			if ct.kind != Word {
+				return unexpected(src, ct, "a column name")
+			}
+			let c = try lookupColumn(table, src, ct)
+			if !punct(src, ts[i+1], byte('=')) {
+				return unexpected(src, ts[i+1], "=; sqlmap compares a column with = only")
+			}
+			let pt = ts[i+2]
+			if pt.kind != Param {
+				return unexpected(src, pt, "a :parameter")
+			}
+			params = try bind(params, src, pt, c, false)
+			compared = compared.Append(c)
+			i = i + 3
+			if !is(src, ts[i], "AND") {
+				break
+			}
+			i = i + 1
+		}
+	}
+	let end = try finish(src, ts, i, if filtered { "AND or the end" } else { "WHERE or the end" })
+	Typed{SQL: render(src, ts, 0, end, params), Params: params, Columns: columns, Card: if keyed(table, compared) { Single } else { Many }}
+}
+
+// keyed holds when tb has a primary key and every column of it is in
+// compared, so the statement gives at most one row.
+func keyed(tb Table, compared []Column) bool {
+	let mut any = false
+	for c in tb.Columns {
+		if c.PrimaryKey {
+			any = true
+			let mut seen = false
+			for d in compared {
+				seen = seen || d.Name == c.Name
+			}
+			if !seen {
+				return false
+			}
+		}
+	}
+	any
+}

@@ -1,0 +1,23 @@
+// stage0opt COPY: the value rule (lower/values.go, update.go). A pure call
+// that keeps nothing of a by-value argument does not copy it; a function
+// that returns its local moves it out; a write after the read is seen.
+func total(xs []int) int {
+	let mut acc = 0
+	for x in xs { acc = acc + x }
+	acc
+}
+
+func build(k int) []int {
+	let mut xs = []int{}
+	for i in 0..3 { xs = xs.Append(k + i) }
+	xs
+}
+
+func Main(argc int) string {
+	let mut base = []int{1, 2, 3}
+	let a = total(base)
+	base[0] = 100
+	let b = total(base)
+	let c = total(build(10))
+	if a == 6 && b == 105 && c == 33 { "ok\n" } else { "FAIL \(a) \(b) \(c)\n" }
+}

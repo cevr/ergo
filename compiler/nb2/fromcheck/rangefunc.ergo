@@ -94,8 +94,9 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 	label(fb, on)
 }
 
-// rangesOverFunc is whether rs ranges over a func: its operand's checked
-// type lowers to a function type.
+// rangesOverFunc is whether rs ranges over a func: its operand's type
+// lowers to a function type (optType: a handle's call the checker left
+// untyped, q.Values(), too).
 func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool fails Refused {
 	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, rs.X) {
 	case syntax.BinaryExpr as b:
@@ -104,16 +105,8 @@ func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool fails Refuse
 		}
 	case _:
 	}
-	match try checkedType(pb, fb, rs.X) {
-	case option.Some as t:
-		let mt = typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
-		case Refused:
-			-1
-		}
-		mt >= 0 && pb.tab.Types[mt].Kind == mir.KFunc
-	case option.None:
-		false
-	}
+	let mt = try optType(pb, fb, rs.X)
+	mt >= 0 && pb.tab.Types[mt].Kind == mir.KFunc
 }
 
 // pinnedSlot is the ref of a new slot of type t in fb's frame (OLocalRef).
@@ -145,7 +138,7 @@ func yieldFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, key string, keys []int
 	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TBool, []int{}, []mir.Ins{}, 0))
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, i)
-	let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: fb.result, failset: fb.failset, open: false, params: 0, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
+	let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: fb.result, failset: fb.failset, open: false, params: 0, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, take: noTake}
 	for j, o in held {
 		let l = newLocal(&cfb, fb.locals[o])
 		cfb.vars = cfb.vars.Put(keys[j], l)

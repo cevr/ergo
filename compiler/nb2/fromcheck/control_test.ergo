@@ -1,0 +1,47 @@
+let tailFailureSrc = "type E { N int }\n\nfunc f(n int) fails E { E{N: n} }\n\nfunc Main(argc int) int {\n\tlet mut out = 0\n\tf(argc + 6) catch { case E as e: out = e.N }\n\tout\n}\n"
+
+// TailFailureOfAUnitBodyFails: 2026-12-04, the tail E{N: n} of a function
+// with no result that fails E was lowered as a statement and dropped, so
+// the call returned (nb2 0, Go 7; NB2-LINK F1: ergo-nb2's main ends in
+// os.Exit{…}, and every non-zero status became 0).
+test TailFailureOfAUnitBodyFails {
+	assert mainRunsTo(tailFailureSrc, 7)
+}
+
+let mapFieldSrc = "type box { m Map[string, int] }\n\nfunc Main(argc int) int {\n\tlet mut st = box{Map[string, int]{}}\n\tst.m[\"a\"] = argc + 6\n\tlet mut n = 0\n\tfor _, v in st.m {\n\t\tn = n + v\n\t}\n\tn\n}\n"
+
+// MapFieldWriteIsSeenThroughItsRecord: 2026-12-04, st.m[k] = v on a
+// record's Map field was dropped: assign put the new Map into the field's
+// temporary and returned before its write-back into st (nb2 0, Go 7;
+// N-DS-STDCORPUS-G 1: std's proof, jobs and session).
+test MapFieldWriteIsSeenThroughItsRecord {
+	assert mainRunsTo(mapFieldSrc, 7)
+}
+
+let stmtCatchSrc = "type E { N int }\n\nfunc f(n int) int fails E {\n\tif n > 0 {\n\t\treturn E{n}\n\t}\n\tn\n}\n\nfunc Main(argc int) int {\n\tlet mut r = 1\n\tf(argc) catch { case E: r = 9 }\n\tr\n}\n"
+
+// StatementCatchIsUnit: 2026-12-04, a catch whose value is discarded
+// (f(x) catch { case E: r = 9 }) took the call's type for its arms and
+// refused the assignment arm ("coerce: unit to int"; Go 9;
+// refusals_s/stmt_catch, std gen and the G corpus 4).
+test StatementCatchIsUnit {
+	assert mainRunsTo(stmtCatchSrc, 9)
+}
+
+let fieldOrderSrc = "type S { xs []int }\n\nfunc w(s mut S) { s.xs[s.xs[0]] = s.xs[1] + 10 }\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{2, 5, 0}}\n\tw(&s)\n\ts.xs[2]*100 + s.xs[0]*10 + s.xs[1]\n}\n"
+
+// FieldWriteReadsItsOperandsFirst: s.xs[s.xs[0]] = s.xs[1] + 10 through a
+// mut parameter reads the index and the value from s.xs before the write
+// takes the slice out of the field (releaseFields): Go 1525.
+test FieldWriteReadsItsOperandsFirst {
+	assert mainRunsTo(fieldOrderSrc, 1525)
+}
+
+let fieldKeepSrc = "type S { xs []int }\n\nfunc f(xs mut []int, s S) int {\n\t(*xs)[0] = 9\n\ts.xs[0]\n}\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{1, 2}}\n\tlet r = f(&s.xs, s)\n\tr*10 + s.xs[0]\n}\n"
+
+// MutFieldArgumentBesideItsRecord: f(&s.xs, s) passes s as it was: the
+// field a mut argument is read out of stays in its record when the record
+// is another argument of the call (releaseFields keep): Go 19.
+test MutFieldArgumentBesideItsRecord {
+	assert mainRunsTo(fieldKeepSrc, 19)
+}

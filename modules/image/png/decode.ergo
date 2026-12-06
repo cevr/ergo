@@ -219,7 +219,7 @@ func scan(data []byte) parsed fails NotPNG | BadHeader | BadChunk | BadCRC | Mis
 }
 
 func joined(data []byte, spans []int, total int) []byte {
-	let mut out = MakeSlice[byte](total)
+	let mut out = slices.WithCapacity[byte](total)
 	let mut i = 0
 	for i < spans.Len() {
 		out = out.AppendBytes(data[spans[i] : spans[i]+spans[i+1]])

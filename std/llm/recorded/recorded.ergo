@@ -211,15 +211,14 @@ func Diverged(digest string) string { "recorded: no exchange left for the reques
 
 // next counts one ask of the request named digest and gives its exchange.
 func next(p Replay, digest string) option.Option[Exchange] {
-	let mut k = 0
-	p.asked.Update(func(m Map[string, int]) Map[string, int] {
-		match m.Get(digest) {
-		case option.Some[int] as n:
-			k = n.Value
+	let k = sync.Modify(p.asked, func(m Map[string, int]) (int, Map[string, int]) {
+		let n = match m.Get(digest) {
+		case option.Some[int] as v:
+			v.Value
 		case option.None:
-			k = 0
+			0
 		}
-		m.Put(digest, k+1)
+		(n, m.Put(digest, n+1))
 	})
 	let mut seen = 0
 	for x in p.Exchanges {

@@ -1,0 +1,337 @@
+{
+  "about": "chat's mutant ledger (wf10 T-H-LEDGER-EX-CHAT): edits across the room domain, linearizable actor/path model, temporal model, server, memory transport, replay, and CLI script parser, each killed by existing laws and tests.",
+  "mutants": [
+    {
+      "name": "chat-room-join-allows-duplicate",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Decide",
+      "from": "\t\t\tif slices.Contains(o.Members, j.Name) {\n\t\t\t\treturn NameTaken{Name: j.Name}\n\t\t\t}",
+      "to": "\t\t\tif false {\n\t\t\t\treturn NameTaken{Name: j.Name}\n\t\t\t}",
+      "rule": "Joining under a name already in the room fails with NameTaken (law ChatRoomActorConcurrentLinearizable, JoinAppendsOrRefuses).",
+      "killers": [
+        "examples/chat/memory:law:ChatRoomActorConcurrentLinearizable",
+        "examples/chat/room:law:JoinAppendsOrRefuses"
+      ]
+    },
+    {
+      "name": "chat-room-leave-skips-member-check",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Decide",
+      "from": "\t\tcase Leave as l:\n\t\t\ttry member(o, l.Name)\n\t\t\t[]Event{Left{Name: l.Name}}",
+      "to": "\t\tcase Leave as l:\n\t\t\tlet _ = o\n\t\t\t[]Event{Left{Name: l.Name}}",
+      "rule": "Leaving by a non-member fails with NotMember (law ChatRoomPaths.PathsAgree).",
+      "killers": [
+        "examples/chat/memory:law:ChatRoomPaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "chat-room-say-skips-member-check",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Decide",
+      "from": "\t\tcase Say as y:\n\t\t\ttry member(o, y.From)\n\t\t\t[]Event{Said{From: y.From, Text: y.Text, At: now}}",
+      "to": "\t\tcase Say as y:\n\t\t\tlet _ = o\n\t\t\t[]Event{Said{From: y.From, Text: y.Text, At: now}}",
+      "rule": "Speaking by a non-member fails with NotMember (law SayNeedsMember, ChatRoomPaths.PathsAgree).",
+      "killers": [
+        "examples/chat/room:law:SayNeedsMember",
+        "examples/chat/memory:law:ChatRoomPaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "chat-room-shut-skips-member-check",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Decide",
+      "from": "\t\tcase Shut as x:\n\t\t\ttry member(o, x.By)\n\t\t\t[]Event{Closed{By: x.By}}",
+      "to": "\t\tcase Shut as x:\n\t\t\tlet _ = o\n\t\t\t[]Event{Closed{By: x.By}}",
+      "rule": "Shutting the room by a non-member fails with NotMember (law ChatRoomPaths.PathsAgree, RefusalsAreTyped).",
+      "killers": [
+        "examples/chat/memory:law:ChatRoomPaths.PathsAgree",
+        "examples/chat/room:RefusalsAreTyped"
+      ]
+    },
+    {
+      "name": "chat-room-shutdown-decides-empty",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Decide",
+      "from": "\tcase Shutdown:\n\t\tRoomClosed",
+      "to": "\tcase Shutdown:\n\t\t[]Event{}",
+      "rule": "Any signal sent to a shut-down room fails with RoomClosed (law ClosedRefusesAll, ChatRoomModelTemporal).",
+      "killers": [
+        "examples/chat/room:law:ClosedRefusesAll",
+        "examples/chat/memory:law:ChatRoomModelTemporal"
+      ]
+    },
+    {
+      "name": "chat-room-say-ignores-now",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Decide",
+      "from": "[]Event{Said{From: y.From, Text: y.Text, At: now}}",
+      "to": "[]Event{Said{From: y.From, Text: y.Text, At: time.Unix(0, 0)}}",
+      "rule": "Decide stamps Said events with the passed time now (JoinSayLeave, SessionIsLogged).",
+      "killers": [
+        "examples/chat/room:JoinSayLeave",
+        "examples/chat/memory:SessionIsLogged"
+      ]
+    },
+    {
+      "name": "chat-room-evolve-left-keeps-leaver",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Evolve",
+      "from": "slices.Filter(o.Members, func(n string) bool { n != l.Name })",
+      "to": "slices.Filter(o.Members, func(n string) bool { n == l.Name })",
+      "rule": "Evolve(Left) removes the leaving member while keeping the other members (law LeaveUndoesJoin, ChatRoomModelTemporal).",
+      "killers": [
+        "examples/chat/room:law:LeaveUndoesJoin",
+        "examples/chat/memory:law:ChatRoomModelTemporal"
+      ]
+    },
+    {
+      "name": "chat-room-evolve-closed-stays-open",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Evolve",
+      "from": "\t\tcase Closed:\n\t\t\tShutdown",
+      "to": "\t\tcase Closed:\n\t\t\ts",
+      "rule": "Evolve(Closed) transitions the room state to Shutdown (law ChatRoomModelTemporal, ClosedRefusesAll).",
+      "killers": [
+        "examples/chat/memory:law:ChatRoomModelTemporal",
+        "examples/chat/room:law:ClosedRefusesAll"
+      ]
+    },
+    {
+      "name": "chat-room-members-shutdown-nonempty",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Members",
+      "from": "\tcase Shutdown:\n\t\t[]string{}",
+      "to": "\tcase Shutdown:\n\t\t[]string{\"closed\"}",
+      "rule": "A shut-down room has zero members (law ClosedRefusesAll).",
+      "killers": [
+        "examples/chat/room:law:ClosedRefusesAll"
+      ]
+    },
+    {
+      "name": "chat-room-step-drops-output",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Step",
+      "from": "machines.Emit[State, []Event]{Next: next, Output: events}",
+      "to": "machines.Emit[State, []Event]{Next: next, Output: []Event{}}",
+      "rule": "Step emits the events produced by Decide (StepEmitsItsEvents).",
+      "killers": [
+        "examples/chat/room:StepEmitsItsEvents"
+      ]
+    },
+    {
+      "name": "chat-room-render-joined-prefix",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/room/room.ergo",
+      "decl": "Render",
+      "from": "\"* \\(j.Name) joined\"",
+      "to": "\"\\(j.Name) joined\"",
+      "rule": "Render formats Joined events with a leading '* ' prefix (RendersEveryEvent).",
+      "killers": [
+        "examples/chat/room:RendersEveryEvent"
+      ]
+    },
+    {
+      "name": "chat-server-reuses-client-id",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "serveAll",
+      "from": "\t\tlet id = next\n\t\tnext = next + 1",
+      "to": "\t\tlet id = next\n\t\tnext = next + 0",
+      "rule": "Each accepted client receives a unique Client ID so refused clients cannot impersonate members (RefusalsGoToTheSender).",
+      "killers": [
+        "examples/chat/memory:RefusalsGoToTheSender"
+      ]
+    },
+    {
+      "name": "chat-server-client-shut-sends-say",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "client",
+      "from": "\t\tcase \"/shut\":\n\t\t\ttry inbox.Push(Envelope{Signal: room.Shut{By: name}, Peer: peer, Client: id})",
+      "to": "\t\tcase \"/shut\":\n\t\t\ttry inbox.Push(Envelope{Signal: room.Say{From: name, Text: line}, Peer: peer, Client: id})",
+      "rule": "A '/shut' line sends room.Shut rather than room.Say (RefusalsGoToTheSender).",
+      "killers": [
+        "examples/chat/memory:RefusalsGoToTheSender"
+      ]
+    },
+    {
+      "name": "chat-server-host-skips-ownership",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "host",
+      "from": "\t\tif !owns(owners, env) {",
+      "to": "\t\tif false {",
+      "rule": "The room host refuses signals from a client that does not own the named member (RefusalsGoToTheSender).",
+      "killers": [
+        "examples/chat/memory:RefusalsGoToTheSender"
+      ]
+    },
+    {
+      "name": "chat-server-left-keeps-member-peer",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "host",
+      "from": "\t\t\tcase room.Left as l:\n\t\t\t\tmembers = members.Delete(l.Name)\n\t\t\t\towners = owners.Delete(l.Name)",
+      "to": "\t\t\tcase room.Left as l:\n\t\t\t\towners = owners.Delete(l.Name)",
+      "rule": "Leaving removes the member's Peer from the broadcast map so later events are not sent to them (SessionIsLogged).",
+      "killers": [
+        "examples/chat/memory:SessionIsLogged"
+      ]
+    },
+    {
+      "name": "chat-server-owns-ignores-client-id",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "owns",
+      "from": "\t\tcase option.Some[int] as o:\n\t\t\to.Value == env.Client",
+      "to": "\t\tcase option.Some[int] as o:\n\t\t\tlet _ = o\n\t\t\ttrue",
+      "rule": "owns requires a signal naming a member to come from the Client that joined under that name (RefusalsGoToTheSender).",
+      "killers": [
+        "examples/chat/memory:RefusalsGoToTheSender"
+      ]
+    },
+    {
+      "name": "chat-memory-read-returns-empty-on-hangup",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/conn.ergo",
+      "decl": "Read",
+      "from": "\tcase queue.Closed:\n\t\treturn server.Hangup",
+      "to": "\tcase queue.Closed:\n\t\treturn \"\"",
+      "rule": "Read fails with server.Hangup once the inbound queue is closed (law server.Conn.HangupIsFinal).",
+      "killers": [
+        "examples/chat/memory:law:server.Conn.HangupIsFinal"
+      ]
+    },
+    {
+      "name": "chat-memory-write-drops-line",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/conn.ergo",
+      "decl": "Write",
+      "from": "\tp.outbound.Push(line) catch {",
+      "to": "\tlet _ = line\n\tp.outbound.Push(\"\") catch {",
+      "rule": "Write forwards the given line to the client's outbound queue (SessionIsLogged).",
+      "killers": [
+        "examples/chat/memory:SessionIsLogged"
+      ]
+    },
+    {
+      "name": "chat-memory-send-drops-line",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/conn.ergo",
+      "decl": "Send",
+      "from": "\tc.inbound.Push(line) catch {",
+      "to": "\tlet _ = line\n\tc.inbound.Push(\"\") catch {",
+      "rule": "Send forwards the client's line to the server's inbound queue (SessionIsLogged).",
+      "killers": [
+        "examples/chat/memory:SessionIsLogged"
+      ]
+    },
+    {
+      "name": "chat-memory-hang-keeps-outbound-open",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/conn.ergo",
+      "decl": "Hang",
+      "from": "\tc.inbound.End()\n\tc.outbound.End()",
+      "to": "\tc.inbound.End()",
+      "rule": "Client.Hang ends the outbound queue as well as the inbound queue so late server writes do not arrive (RefusalsGoToTheSender).",
+      "killers": [
+        "examples/chat/memory:RefusalsGoToTheSender"
+      ]
+    },
+    {
+      "name": "chat-memory-received-drops-lines",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/conn.ergo",
+      "decl": "Received",
+      "from": "\t\t\tout = out.Append(l.Value)",
+      "to": "\t\t\tlet _ = l\n\t\t\tout = out.Append(\"\")",
+      "rule": "Received returns the lines pushed to the client's outbound queue in order (SessionIsLogged).",
+      "killers": [
+        "examples/chat/memory:SessionIsLogged"
+      ]
+    },
+    {
+      "name": "chat-memory-replay-skips-clock-advance",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/replay.ergo",
+      "decl": "Replay",
+      "from": "\t\t\tcase Tick as tk:\n\t\t\t\tclock.Advance(tk.By)",
+      "to": "\t\t\tcase Tick as tk:\n\t\t\t\tlet _ = tk",
+      "rule": "Tick steps advance the manual clock by tk.By (SessionIsLogged, ReplaysAScript).",
+      "killers": [
+        "examples/chat/memory:SessionIsLogged",
+        "examples/chat/cmd/chat:ReplaysAScript"
+      ]
+    },
+    {
+      "name": "chat-memory-replay-reopens-first-client",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/replay.ergo",
+      "decl": "Replay",
+      "from": "\t\t\tif slices.Index(names, sp.Client) < 0 {",
+      "to": "\t\t\tif slices.Index(names, sp.Client) <= 0 {",
+      "rule": "Replay opens one connection per distinct client name, reusing index 0 on later lines (SessionIsLogged).",
+      "killers": [
+        "examples/chat/memory:SessionIsLogged"
+      ]
+    },
+    {
+      "name": "chat-memory-replay-hangup-note-blank",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/memory/replay.ergo",
+      "decl": "Replay",
+      "from": "seen = seen.Append(\"(\\(sp.Client) has hung up)\")",
+      "to": "seen = seen.Append(\"(\\(sp.Client))\")",
+      "rule": "Speaking after a client has hung up appends '(CLIENT has hung up)' to the session log (SpeakingAfterQuitIsHungUp).",
+      "killers": [
+        "examples/chat/memory:SpeakingAfterQuitIsHungUp"
+      ]
+    },
+    {
+      "name": "chat-cmd-badline-wrong-number",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/cmd/chat/main.ergo",
+      "decl": "parseScript",
+      "from": "\t\tat += 1",
+      "to": "\t\tat += 2",
+      "rule": "parseScript tracks 1-based line numbers for BadLine diagnostics (BadLinesExitTwo).",
+      "killers": [
+        "examples/chat/cmd/chat:BadLinesExitTwo"
+      ]
+    },
+    {
+      "name": "chat-cmd-tick-uses-milliseconds",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/cmd/chat/main.ergo",
+      "decl": "parseLine",
+      "from": "time.Times(1s, secs)",
+      "to": "time.Times(1ms, secs)",
+      "rule": "+SECONDS advances the clock in whole seconds (ReplaysAScript).",
+      "killers": [
+        "examples/chat/cmd/chat:ReplaysAScript"
+      ]
+    },
+    {
+      "name": "chat-cmd-cut-drops-space",
+      "origin": "wf10 T-H-LEDGER-EX-CHAT",
+      "file": "examples/chat/cmd/chat/main.ergo",
+      "decl": "parseLine",
+      "from": "strings.Cut(line, \"> \")",
+      "to": "strings.Cut(line, \">\")",
+      "rule": "CLIENT> LINE splits on '> ' so the message text does not keep a leading space (ReplaysAScript).",
+      "killers": [
+        "examples/chat/cmd/chat:ReplaysAScript"
+      ]
+    }
+  ]
+}

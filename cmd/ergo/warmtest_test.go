@@ -5,10 +5,14 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
+
+// proofMark is the mark of a verdict line a stored proof answers.
+var proofMark = regexp.MustCompile(` \(proof [0-9a-zA-Z]+ at [^ )]+\)\n`)
 
 // verdictWorld is the state TestCachedVerdictAgrees edits: a module whose
 // app package tests a body of its own and one of the lib package it
@@ -238,7 +242,11 @@ func verdictSequence(t *testing.T, seed uint64, bin string) {
 			// module's one test binary, which the reference may run,
 			// writes the same line unmarked. A verdict read from the
 			// verdict store is marked " (cached)" (FT2), as a law's is.
-			unmark := strings.NewReplacer(" (evaluated)\n", "\n", " (cached)\n", "\n").Replace
+			// A verdict a stored proof answers is marked " (proof KEY at
+			// DIGEST)" (AFFECTED-BY-DEFAULT); the reference, --count 1,
+			// takes no proof.
+			cut := strings.NewReplacer(" (evaluated)\n", "\n", " (cached)\n", "\n").Replace
+			unmark := func(s string) string { return cut(proofMark.ReplaceAllString(s, "\n")) }
 			if got.code != ref.code || unmark(got.stdout) != unmark(ref.stdout) {
 				fail("run %d: exit %d %q, the reference exit %d %q", n+1, got.code, got.stdout, ref.code, ref.stdout)
 			}

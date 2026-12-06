@@ -1,0 +1,15 @@
+// stage0opt QUIET: quiet IR loops count back edges before checking, in a
+// polling frame (runtime.md I1, lower/pollAmortLowering). sum is recursive
+// and so polls at entry; its loop calls nothing and counts 1,024 edges.
+func sum(k int) int {
+	let mut a = 0
+	for i in 0..100 {
+		a = a + i
+	}
+	if k > 0 { a + sum(k-1) } else { a }
+}
+
+func Main(argc int) string {
+	let got = sum(3)
+	if got == 19800 { "ok\n" } else { "FAIL \(got)\n" }
+}

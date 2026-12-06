@@ -17,6 +17,7 @@ import (
 	"github.com/cevr/ergo/internal/stage0/build"
 	"github.com/cevr/ergo/internal/stage0front"
 	"github.com/cevr/ergo/internal/testinputs"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // testCLI is this package's CLI, built once per test process. Every process
@@ -65,6 +66,20 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cmd/ergo tests: private cache directory:", err)
 			return 2
+		}
+		// The shared IR compiler entry is read-only, and t.TempDir cannot
+		// remove one: pin the host's shared root (internal/toolchain) to this
+		// process's private cache, so a test that sets its own
+		// XDG_CACHE_HOME does not unpack the patched compiler into a
+		// temporary folder whose cleanup must then fail (sharedIRC, warm
+		// tests). An outward ERGO_IRC wins: it is a location, and an inner
+		// test process then reuses this process's root instead of building a
+		// second one.
+		if _, set := os.LookupEnv(toolchain.IRCVariable); !set {
+			if err := os.Setenv(toolchain.IRCVariable, filepath.Join(cache, "ergo", "irc")); err != nil {
+				fmt.Fprintln(os.Stderr, "cmd/ergo tests: private IR compiler root:", err)
+				return 2
+			}
 		}
 		defer cases.RemoveAll(cache)
 		processCache = cache

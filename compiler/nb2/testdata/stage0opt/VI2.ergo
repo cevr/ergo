@@ -1,0 +1,24 @@
+// stage0opt VI2: a simple match whose subject is an inlined call of a
+// flat union writes each variant straight into the arm that takes it, with
+// no union value built and no tag tested (lower/knownmatch.go).
+func pick(n int) Option[int] {
+	if n%2 == 0 { Some{n} } else { None }
+}
+
+func Main(argc int) string {
+	let even = 4
+	let odd = 3
+	let a = match pick(even) {
+	case Some as s:
+		s.Value
+	case None:
+		-1
+	}
+	let b = match pick(odd) {
+	case Some as s:
+		s.Value
+	case None:
+		-1
+	}
+	if a == 4 && b == -1 { "ok\n" } else { "FAIL \(a) \(b)\n" }
+}

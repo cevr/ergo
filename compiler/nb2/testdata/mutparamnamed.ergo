@@ -1,0 +1,17 @@
+// package prog
+
+// mutparamnamed: a function with a mut parameter used as a value writes
+// the caller's place through it: Go 2; nb2 crashed (index out of range).
+type B { xs []int }
+
+type W { write func(b mut B) }
+
+func push(b mut B) { b.xs = b.xs.Append(1) }
+
+func Main(argc int) int {
+	let w = W{push}
+	let mut b = B{[]int{}}
+	w.write(&b)
+	w.write(&b)
+	b.xs.Len()
+}

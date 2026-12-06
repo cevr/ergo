@@ -1,0 +1,69 @@
+{
+  "about": "module sqlmap's mutants (wf10 SQL-MAP-E2E); each guards what the inline SQLite mapper generates or refuses, judged end to end on a real in-memory SQLite.",
+  "mutants": [
+    {
+      "name": "sqlmap-e2e-nullable-read-as-plain",
+      "origin": "wf10 SQL-MAP-E2E",
+      "file": "modules/sqlmap/sqlmap/emit.ergo",
+      "from": "b.WriteString(c.Name + \": if try sql.IsNull(r, \\(k)) { None } else { Some{\" + read + \"} }\")",
+      "to": "b.WriteString(c.Name + \": Some{\" + read + \"}\")",
+      "rule": "A nullable column is read as None when SQLite holds NULL, never as the zero value of its type.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Typed.RoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Typed.RoundTrip"
+      ]
+    },
+    {
+      "name": "sqlmap-e2e-params-in-name-order",
+      "origin": "wf10 SQL-MAP-E2E",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\tfor k, p in params {\n\t\tif p.SQL == name {\n\t\t\treturn k + 1\n\t\t}\n\t}\n\t0\n",
+      "to": "\tlet mut n = 0\n\tfor p in params {\n\t\tif p.SQL < name {\n\t\t\tn = n + 1\n\t\t}\n\t}\n\tn + 1\n",
+      "rule": "The placeholder ?N of a parameter is the index of its first appearance in the statement, so each argument binds the value its name is given.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Typed.RoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Typed.RoundTrip"
+      ]
+    },
+    {
+      "name": "sqlmap-e2e-unknown-column-accepted",
+      "origin": "wf10 SQL-MAP-E2E",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\trefuse(t, \"SQ003\", \"table \"+tb.Name+\" has no column \"+name)\n",
+      "to": "\ttb.Columns[0]\n",
+      "rule": "A column the folded schema does not declare is refused (SQ003), never typed as another column.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
+      ]
+    },
+    {
+      "name": "sqlmap-e2e-diag-at-statement-start",
+      "origin": "wf10 SQL-MAP-E2E",
+      "file": "modules/sqlmap/sqlmap/statement.ergo",
+      "from": "Offset: uint32(t.start), Length: uint32(t.end - t.start), Code: code",
+      "to": "Offset: uint32(0), Length: uint32(1), Code: code",
+      "rule": "A refusal lands on the token it is about, inside the SQL literal, not at the statement's start.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
+      ]
+    }
+  ]
+}

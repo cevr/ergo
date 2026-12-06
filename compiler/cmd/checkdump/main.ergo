@@ -224,6 +224,52 @@ func threadsOf(s string) int {
 	n
 }
 
+// DropScheduleSkipsUnreferencedUnits: a unit no later wave reads (plan.Last[i]
+// < 0) is in no wave's drop group, and every unit with a later reader is in
+// that reader's group: one group per wave, in path order.
+law DropScheduleSkipsUnreferencedUnits(raw []int) {
+	let mut last = []int{}
+	let mut width = 0
+	for x in raw {
+		let at = x%4 - 1
+		last = last.Append(at)
+		if at >= 0 && at+1 > width {
+			width = at + 1
+		}
+	}
+	let mut waves = [][]int{}
+	for _ in 0..width {
+		waves = waves.Append([]int{})
+	}
+	let sched = dropSchedule(waves, last)
+	let mut ok = sched.Len() == waves.Len()
+	let mut want = 0
+	for i, at in last {
+		if at >= 0 {
+			ok = ok && slices.Contains(sched[at], i)
+			want = want + 1
+		}
+	}
+	let mut count = 0
+	for bucket in sched {
+		count = count + bucket.Len()
+	}
+	ok && count == want
+}
+
+func dropSchedule(waves [][]int, last []int) [][]int {
+	let mut dropAt = [][]int{}
+	for _ in 0..waves.Len() {
+		dropAt = dropAt.Append([]int{})
+	}
+	for i, at in last {
+		if at >= 0 {
+			dropAt[at] = dropAt[at].Append(i)
+		}
+	}
+	dropAt
+}
+
 func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander {
 	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET..."}
 	let mut std = ""
@@ -353,15 +399,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 		io.Stdout.Print(b.String())
 		return
 	}
-	let mut dropAt = [][]int{}
-	for _ in 0..plan.Waves.Len() {
-		dropAt = dropAt.Append([]int{})
-	}
-	for i, last in plan.Last {
-		if last >= 0 {
-			dropAt[last] = dropAt[last].Append(i)
-		}
-	}
+	let dropAt = dropSchedule(plan.Waves, plan.Last)
 	let mut arts = Map[string, option.Option[load.Art]]{}
 	let mut resDeps = Map[string, Map[string, bool]]{}
 	let mut grew = true
