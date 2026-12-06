@@ -60,3 +60,21 @@ test RefusedCapTypeLeavesNoReservation {
 		assert refused == 2
 	}
 }
+
+// The link worker's auth repro (NB2-LINK F2): q's Both needs Alpha |
+// lib.Beta, which q's pool interns in one order and the main package's
+// (lib.Beta | q.Alpha) in the other.
+let authLib = "type Beta {\n\tB() int,\n}\n\ntype BImpl {} implements Beta\n\nfunc B(x BImpl) int { 2 }\n"
+
+let authQ = "import m/lib\n\ntype Alpha {\n\tA() int,\n}\n\ntype AImpl {} implements Alpha\n\nfunc A(x AImpl) int { 1 }\n\nfunc Both() int needs Alpha | lib.Beta { Alpha.A()*10 + lib.Beta.B() }\n"
+
+let authMain = "import m/lib\nimport m/q\n\nfunc run() int needs lib.Beta | q.Alpha { q.Both() }\n\nfunc Main(argc int) int {\n\twith context { q.Alpha: q.AImpl, lib.Beta: lib.BImpl } { run() }\n}\n"
+
+// AuthoritiesCrossPackagesInOneOrder: 2026-12-04, a call across packages
+// passed the callee's capabilities in the caller's pool order while the
+// callee took them in its own, so each provider landed in the other's
+// slot (nb2 21, Go 12; NB2-LINK F2: Stage 1's modcheck.ExpandUnit got
+// fs.Files in Expander's slot). Both sides order a row by rowMembers.
+test AuthoritiesCrossPackagesInOneOrder {
+	assert packagesRunTo([]string{".", "./lib", "./q"}, []string{authMain, authLib, authQ}, 12)
+}

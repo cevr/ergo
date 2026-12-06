@@ -1,0 +1,94 @@
+import compiler/check/modcheck
+import compiler/nb2
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import embed
+import fs
+
+let selfUpdatesSrc = embed.File[string]("testdata/selfupdates.ergo")
+
+let selfStd = embed.File[string]("testdata/selfstd.txt")
+
+// stdProgram is rangeProgram with a std of one file, std/builtin.ergo
+// holding stdSrc: the built-in operations a test program calls.
+func stdProgram(dir string, src string, stdSrc string) mir.Program fails fromcheck.Refused needs fs.Writes | fs.Files | modcheck.Expander {
+	fs.Writes.MkdirAll(dir + "/std") catch {
+	case fs.Denied | fs.Failed:
+		return fromcheck.Refused{"mkdir \(dir)/std"}
+	}
+	for f in []string{"ergo.mod", "builtin.ergo", "native.externs"} {
+		let text = if f == "ergo.mod" { "module github.com/cevr/ergo/std\ntrust go github.com/cevr/ergo/std\n" } else if f == "builtin.ergo" { stdSrc } else { "" }
+		fs.Writes.WriteFile(dir+"/std/"+f, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return fromcheck.Refused{"write \(dir)/std/\(f)"}
+		}
+	}
+	fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{"write \(dir)/ergo.mod"}
+	}
+	fs.Writes.WriteFile(dir+"/prog.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{"write \(dir)/prog.ergo"}
+	}
+	Insert(try nb2.Compile(dir, dir+"/std", []string{"."}, "prog", "Main"))
+}
+
+// SelfUpdatesCopyNothing: a self-update of a field, s.xs = s.xs.Append(v),
+// s.m = s.m.Put(k, v) and s.b = s.b.AppendString(t), through a mut
+// parameter and through a chain of fields, updates the value in place: on
+// the interpreter's counted route (interp.CallChecked, its TotalAllocs)
+// the blocks allocated by 16, 32 and 64 rounds are the same (the string
+// appended is made once, as a string literal allocates each time it runs). Read while
+// the field still counts it, the receiver is shared, and each update
+// would copy it into a new block (T-OPUS-NATIVE-APPEND-COST r2).
+test SelfUpdatesCopyNothing {
+	with onRangeHost {
+		let p = stdProgram("selfupdates", selfUpdatesSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		}
+		let (r1, _, s1) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(16)}, 1000000)
+		let (r2, _, s2) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(32)}, 1000000)
+		let (r4, _, s4) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(64)}, 1000000)
+		assert r1.Kind == interp.RValue && r1.V.N == 120 && r2.Kind == interp.RValue && r2.V.N == 120 && r4.Kind == interp.RValue && r4.V.N == 120
+		assert s2.TotalAllocs == s1.TotalAllocs && s4.TotalAllocs == s1.TotalAllocs && s1.Errors.Len() == 0 && s4.Errors.Len() == 0
+	}
+}
+
+let selfOrderSrc = "type S { xs []int }\n\nfunc f(s mut S) int {\n\ts.xs = s.xs.Append(-1)\n\ts.xs[0] + 1\n}\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{1}}\n\ts.xs = s.xs.Append(f(&s))\n\ts.xs[0]*10 + s.xs[1]\n}\n"
+
+// SelfUpdateLentItsRootKeepsItsPlace: s.xs = s.xs.Append(f(&s)) lends s
+// to an operand, so s.xs stays in its place while f runs: f sees s.xs as
+// it was (its s.xs[0] is 1), and the append lands on the receiver read
+// before f, left to right: 12 (selford, T-OPUS-NATIVE-APPEND-COST r2).
+test SelfUpdateLentItsRootKeepsItsPlace {
+	with onRangeHost {
+		let p = stdProgram("selforder", selfOrderSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		}
+		let (r, _, s) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		assert r.Kind == interp.RValue && r.V.N == 12 && s.Errors.Len() == 0
+	}
+}
+
+let selfFailSrc = "type E { N int }\n\ntype S { xs []int }\n\nfunc pick(v int) int fails E {\n\tif v > 3 {\n\t\treturn E{v}\n\t}\n\tv\n}\n\nfunc add(s mut S, v int) fails E { s.xs = s.xs.Append(try pick(v)) }\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{1}}\n\tadd(&s, 2) catch { case E: }\n\tadd(&s, 7) catch { case E: }\n\ts.xs[0]*10 + s.xs[1]\n}\n"
+
+// SelfUpdateFailureKeepsThePlace: s.xs = s.xs.Append(try pick(v)) whose
+// operand fails leaves s.xs as it was: the receiver is taken out of its
+// field only after every operand is evaluated: 12 (selffail).
+test SelfUpdateFailureKeepsThePlace {
+	with onRangeHost {
+		let p = stdProgram("selffail", selfFailSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		}
+		let (r, _, s) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		assert r.Kind == interp.RValue && r.V.N == 12 && s.Errors.Len() == 0
+	}
+}
