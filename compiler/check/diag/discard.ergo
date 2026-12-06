@@ -10,12 +10,14 @@ import option
 import slices
 
 type dropper {
-	s     store.Store,
-	k     expr.Pkg,
-	fs    footprint.Facts,
-	types dense.Col[store.PNode, dense.Opt[store.TKey]],
-	typed dense.Col[store.PNode, bool],
-	res   Map[string, bool],
+	s      store.Store,
+	k      expr.Pkg,
+	fs     footprint.Facts,
+	types  dense.Col[store.PNode, dense.Opt[store.TKey]],
+	typed  dense.Col[store.PNode, bool],
+	res    Map[string, bool],
+	errs   errorSet,
+	lookup []expr.LookupDiag,
 }
 
 type drops { file int, out []Diag, failing Map[int, bool] }
@@ -55,9 +57,9 @@ func Dropped(s store.Store, k expr.Pkg, t expr.Typer, fs footprint.Facts, deps M
 		}
 	}
 	let (infos, names) = typeInfos(k)
-	let d = dropper{s: s, k: k, fs: fs, types: ts, typed: cs, res: resourcesWith(s, k, infos, names, deps, true)}
-	let mut o = drops{file: 0, out: []Diag{}, failing: Map[int, bool]{}}
 	let errs = errorTypeSet(s, k)
+	let d = dropper{s: s, k: k, fs: fs, types: ts, typed: cs, res: resourcesWith(s, k, infos, names, deps, true), errs: errs, lookup: t.LookupDiags}
+	let mut o = drops{file: 0, out: []Diag{}, failing: Map[int, bool]{}}
 	for f in k.Fns {
 		let p = k.Parsed[f.File]
 		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
@@ -194,11 +196,12 @@ func dropList(d dropper, o mut drops, l syntax.List, discardTail bool) {
 // statement of a list whose value nothing reads (a body with no result
 // and the arms of its final if or match, a loop's body, a with or a
 // trailing block whose value is dropped) is a literal, a name, an
-// operator, a selector or an index (UnusedValues' forms), so its value
-// is dropped and it does nothing else. A tail of an error type is a
-// failure (rows.md, Error rows 4), not a dropped value, so a name, a
-// selector or an index is refused only when its type is known and is no
-// named type, instance or type parameter.
+// operator, a selector, an index or a conversion, so its value is dropped
+// and it does nothing else. A conversion is known by the checker's
+// resolution, not its spelling (droppedConversion; int8(n), N[int](n),
+// (T)(x) and pkg.T(x)). A tail of an error type is a failure (rows.md,
+// Error rows 4), not a dropped value, so a name, a selector or an index
+// is refused only when its type is known and is no error type.
 func droppedTail(d dropper, o mut drops, x dense.ID[syntax.Node]) {
 	let p = d.k.Parsed[o.file]
 	let e = match syntax.ViewOf(p.Tree, x) {
@@ -207,16 +210,115 @@ func droppedTail(d dropper, o mut drops, x dense.ID[syntax.Node]) {
 	case _:
 		return
 	}
+	let y = dun(p.Tree, e)
+	if syntax.KindOf(p.Tree, y) == syntax.KCallExpr {
+		droppedConversion(d, o, e, y)
+		return
+	}
 	if !droppedValue(p, e) {
 		return
 	}
-	let y = dun(p.Tree, e)
 	let kd = syntax.KindOf(p.Tree, y)
 	if !(kd == syntax.KBasicLit || kd == syntax.KBinaryExpr || kd == syntax.KUnaryExpr || valueKind(d, o.file, y)) {
 		return
 	}
 	let at = syntax.NodePos(p, e)
 	o.out = o.out.Append(Diag{File: o.file, Offset: at, Length: syntax.NodeEnd(p, e) - at, Code: CodeUnused, Message: "this value is not used; an expression statement is a call, try, catch or with"})
+}
+
+// droppedConversion is S110 for a conversion whose value a statement
+// discards (rows.md, Totality 3): the typer records the target type at the
+// callee, which is no signature for a conversion, so int8(n), N[int](n)
+// and pkg.T(x) are conversions by the checker's resolution, not by their
+// spelling. A conversion the typer refused is already reported, and one
+// whose target is a resource has one owner (resources R42), so neither is
+// a dropped value here. Stage 0's message names the target
+// (internal/stage0/check/stmt.go unusedValue).
+func droppedConversion(d dropper, o mut drops, e dense.ID[syntax.Node], y dense.ID[syntax.Node]) {
+	let p = d.k.Parsed[o.file]
+	let c = syntax.CallExprOf(p.Tree, y)
+	let at0 = bind.PNodeOf(d.k.Ps, o.file, c.Fun)
+	if !dense.In(d.types, at0) {
+		return
+	}
+	let t = match dense.Unpack(dense.Of(d.types, at0)) {
+	case option.Some{ty}:
+		ty
+	case option.None:
+		return
+	}
+	if !convertedTo(d, t) || lookupRefused(d, o.file, y) {
+		return
+	}
+	let at = syntax.NodePos(p, e)
+	let shown = types.Text(d.s, types.Names{Params: []string{}, Foreign: d.k.Foreign, Pkg: "", Deps: d.k.Ifaces}, t)
+	o.out = o.out.Append(Diag{File: o.file, Offset: at, Length: syntax.NodeEnd(p, e) - at, Code: CodeUnused, Message: "the conversion to \(shown) is not used"})
+}
+
+// convertedTo is whether a conversion to t is a value no one owns, as far
+// as this pass decides it: a numeric basic type, or a named type or
+// instance the checker defines over one (its underlying type), never an
+// error type (a failure, Error rows 4), a resource (R42 reports it) or an
+// operation type (a capability is no value, S108). A foreign type's
+// capability flag is not read here: the facts diag holds do not decide it,
+// so a conversion to one stays silent.
+func convertedTo(d dropper, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(d.s, t)
+	if kind == store.KBasic {
+		return store.ArgOf(d.s, t) >= 3
+	}
+	if kind != store.KNamed && kind != store.KInstance {
+		return false
+	}
+	if inErrorSet(d.errs, t) {
+		return false
+	}
+	if kind == store.KInstance && int(store.OriginOfType(d.s, t).Import) != 0 {
+		// An imported target's resource flag does not cross here; its
+		// underlying type does (Underlying), so the decision is its kind.
+		let mut sc = d.s
+		return isSome(expr.Underlying(&sc, d.k, t))
+	}
+	let name = if kind == store.KNamed { store.TypeNameText(d.s, store.ArgOf(d.s, t)) } else { store.DeclText(d.s, int(store.OriginOfType(d.s, t).Decl)) }
+	if holder(d.res, name) || refinedName(d, name) {
+		return false
+	}
+	let mut sc = d.s
+	isSome(expr.Underlying(&sc, d.k, t))
+}
+
+// refinedName is whether name is a refined type of the package: a
+// conversion into one is checked only for a constant, which
+// diag.RefinementUses reports (S108), so a non-constant one is no dropped
+// value here.
+func refinedName(d dropper, name string) bool {
+	for pn in d.k.Parses {
+		let p = d.k.Parsed[pn.File]
+		if !p.Failed && types.NameText(p, pn.Name) == name {
+			return true
+		}
+	}
+	false
+}
+
+// lookupRefused is whether the typer reported a lookup diagnostic at a
+// node inside x: the conversion it names is no dropped value, since that
+// diagnostic already refuses the statement (internal/stage0/check
+// checkConversion, and an integer's text as string).
+func lookupRefused(d dropper, file int, x dense.ID[syntax.Node]) bool {
+	let p = d.k.Parsed[file]
+	let lo = syntax.NodePos(p, x)
+	let hi = syntax.NodeEnd(p, x)
+	for ld in d.lookup {
+		if ld.File != file {
+			continue
+		}
+		let at = syntax.NodePos(p, ld.At)
+		if at >= lo && at < hi {
+			return true
+		}
+	}
+	false
 }
 
 // DiscardedTailValuesAreRefused: the one statement-position rule
@@ -270,8 +372,71 @@ law DiscardedTailValuesAreRefused(n int) {
 	ok && got == (if used || errTail { 0 } else { 1 })
 }
 
+// DiscardedConversionAndNamedValueAreRefused: the one statement-position
+// rule (rows.md, Totality 3) refuses a conversion whose value a body with
+// no result drops, with Stage 0's message ("the conversion to int8 is not
+// used"), and a name of a named type that is no error type, with the rule's
+// message; both reach through a final if and match. The same tails in a
+// body with a result are its value, and a name of an error type that ends a
+// body with no result is a failure (Error rows 4), so neither is S110. A
+// resource name is refused too: Stage 0's unusedValue exempts no type but an
+// error type, and a conversion to one is R42's report (resources, R42).
+// Seed n picks the tail, where it stands, whether the body has a result and
+// whether the tail is an error type's name.
+law DiscardedConversionAndNamedValueAreRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let raw = m % 7
+	let cx = m / 7 % 3
+	let used = cx == 1
+	let errTail = cx == 2
+	let w = m / 21 % 3
+	let wrap = m/63%2 == 1
+	let shape = if used && raw == 5 { 2 } else { raw }
+	// A refined type's conversion is checked only for its constant (S108).
+	let v = []string{"int8(n)", "Meters(n)", "m", "v", "Vec[int](xs)", "r", "Small(n)"}[shape]
+	let tail = if wrap { "(\(v))" } else { v }
+	let typ = []string{"int8", "Meters", "Meters", "Vec[int]", "Vec[int]", "Res", "Small"}[shape]
+	let other = if used { v } else { "" }
+	let body = if w == 0 {
+		tail
+	} else if w == 1 {
+		"if n > 0 {\n\t\t\(tail)\n\t} else {\n\t\t\(other)\n\t}"
+	} else {
+		"match n {\n\tcase 0:\n\t\t\(tail)\n\tcase _:\n\t\t\(other)\n\t}"
+	}
+	let src = if errTail {
+		"type E { code int }\n\nfunc Fail(c bool, e E) fails E {\n\tif c { e } else { e }\n}\n"
+	} else if used {
+		"type Meters int\n\ntype Small int where it < 10\n\ntype Vec[T] []T\n\nfunc F(n int, m Meters, v Vec[int], xs []int) \(typ) {\n\t\(body)\n}\n"
+	} else {
+		"type Meters int\n\ntype Small int where it < 10\n\ntype E { code int }\n\ntype Vec[T] []T\n\ntype Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc F(n int, m Meters, v Vec[int], xs []int, r Res) {\n\t\(body)\n}\n"
+	}
+	let want = if shape == 0 || shape == 1 || shape == 4 {
+		"the conversion to \(typ) is not used"
+	} else {
+		"this value is not used; an expression statement is a call, try, catch or with"
+	}
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut got = 0
+	let mut ok = !files[0].Parsed.Failed
+	for g in Dropped(s, k, t, footprint.Of(s, k, t), Map[string, Map[string, bool]]{}) {
+		got = got + 1
+		ok = ok && g.Code == CodeUnused && g.Length == tail.Len() && g.Message == want
+	}
+	if errTail || used || shape == 6 { ok && got == 0 } else { ok && got == 1 }
+}
+
 // valueKind is whether x's type is known and can hold no error value: a
-// basic type, a slice, a map, an array, a function or a tuple.
+// basic type, a slice, a map, an array, a function or a tuple, or a named
+// type or instance that is no error type (a name of an error type that
+// ends a body with no result is a failure, Error rows 4). A foreign
+// type's kind is a named type of another package, refused as well: Stage
+// 0's unusedValue does not exempt it.
 func valueKind(d dropper, file int, x dense.ID[syntax.Node]) bool {
 	let n = bind.PNodeOf(d.k.Ps, file, x)
 	if !dense.In(d.types, n) {
@@ -280,6 +445,9 @@ func valueKind(d dropper, file int, x dense.ID[syntax.Node]) bool {
 	match dense.Unpack(dense.Of(d.types, n)) {
 	case option.Some{ty}:
 		let kind = store.KindOfType(d.s, ty)
+		if kind == store.KNamed || kind == store.KInstance || kind == store.KForeign {
+			return !inErrorSet(d.errs, ty)
+		}
 		kind == store.KBasic || kind == store.KSlice || kind == store.KMap || kind == store.KArray || kind == store.KSig || kind == store.KTuple
 	case option.None:
 		false
