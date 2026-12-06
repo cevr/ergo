@@ -383,7 +383,7 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "groupRatchets",
-      "from": "\t\tif paths.Len() > 0 && was.Lines.Get(key) == option.None {\n",
+      "from": "\t\tif paths.Len() > 0 && was.Groups.Get(key) == option.None {\n",
       "to": "\t\tif false {\n",
       "rule": "A run over paths the ratchet has no line for records nothing, and lint says nothing of a record for them.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]

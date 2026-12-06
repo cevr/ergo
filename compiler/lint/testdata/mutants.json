@@ -455,7 +455,7 @@
       "file": "compiler/lint/duplicates.ergo",
       "decl": "Ratcheted",
       "from": "\t\t\treturn (r, arrived)\n",
-      "to": "\t\t\treturn (Ratchet{Lines: r.Lines.Put(paths, counts), Groups: r.Groups.Put(paths, slices.Transform(now, func(g RatchetGroup) string { g.Id }))}, arrived)\n",
+      "to": "\t\t\treturn (Ratchet{r.Groups.Put(paths, slices.Transform(now, func(g RatchetGroup) string { g.Id }))}, arrived)\n",
       "rule": "A ratchet record may only fall: a run with an arrival keeps the record.",
       "killers": ["compiler/lint:law:RatchetOnlyFalls"]
     },
@@ -470,14 +470,34 @@
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
     },
     {
-      "name": "ldf-ratchet-arrival-by-count",
-      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "name": "duprec-swap-passes",
+      "origin": "wf10 DUPFUNC-RECORD-IS-ITS-GROUPS",
       "file": "compiler/lint/duplicates.ergo",
       "decl": "Ratcheted",
-      "from": "\t\t\tslices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(named, g.Id) })\n",
-      "to": "\t\t\tif counts.Exact > was.Exact || counts.Similar > was.Similar { now } else { []RatchetGroup{} }\n",
-      "rule": "A group the record does not name arrives even when another left, so the counts stay.",
-      "killers": ["compiler/lint:law:RatchetOnlyFalls", "compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+      "from": "\t\tlet arrived = slices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(named, g.Id) })\n",
+      "to": "\t\tlet exact = slices.Filter(named, func(id string) bool { strings.HasPrefix(id, \"exact \") }).Len()\n\t\tlet similar = named.Len() - exact\n\t\tlet counts = CountsOfGroups(now)\n\t\tlet arrived = if counts.Exact > exact || counts.Similar > similar { now } else { []RatchetGroup{} }\n",
+      "rule": "A group the record does not name arrives even when its count is the one the record held: a count-neutral swap is let through.",
+      "killers": ["compiler/lint:RatchetSwapOfOneGroupRefuses", "compiler/lint:law:RatchetOnlyFalls"]
+    },
+    {
+      "name": "duprec-writer-count-line",
+      "origin": "wf10 DUPFUNC-RECORD-IS-ITS-GROUPS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "FormatRatchet",
+      "from": "\tfor k in slices.Sort(keys) {\n",
+      "to": "\tfor k in slices.Sort(keys) {\n\t\tout.WriteString(\"\\(k) exact 0 similar 0\\n\")\n",
+      "rule": "The writer writes group lines only: a count line is derived state and the reader refuses it.",
+      "killers": ["compiler/lint:law:RatchetOnlyFalls", "compiler/lint:RatchetReadsOnlyGroupLines"]
+    },
+    {
+      "name": "duprec-count-line-read",
+      "origin": "wf10 DUPFUNC-RECORD-IS-ITS-GROUPS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "ParseRatchet",
+      "from": "\t\tif f.Len() == 5 && f[1] == \"exact\" && f[3] == \"similar\" {\n",
+      "to": "\t\tif false {\n",
+      "rule": "The reader refuses a count line by file and line: it is never read as a record line.",
+      "killers": ["compiler/lint:RatchetReadsOnlyGroupLines"]
     },
     {
       "name": "ldf-destination-ignores-own-types",
