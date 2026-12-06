@@ -1360,15 +1360,6 @@ func appendUniqueInt(xs mut []int, v int) {
 	*xs = (*xs).Append(v)
 }
 
-func hasIntItem(xs []int, v int) bool {
-	for x in xs {
-		if x == v {
-			return true
-		}
-	}
-	false
-}
-
 func collectListRefs(st mut fstate, q uint32, used mut []int, defined mut []int, isStmt bool) fails nativeobj.Malformed {
 	for item in try list(st, q) {
 		if item != 0 {
@@ -1423,7 +1414,7 @@ func collectExprRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 		let mut innerUsed = []int{}
 		try collectListRefs(st, try word(st, id, 2), &innerUsed, &innerDef, true)
 		for u in innerUsed {
-			if !hasIntItem(innerDef, u) {
+			if !slices.Contains(innerDef, u) {
 				appendUniqueInt(used, u)
 			}
 		}
@@ -1589,7 +1580,7 @@ func hoistLitAs(st mut fstate, id uint32, capsAsParams bool, action bool) litHoi
 	}
 	let mut captures = []int{}
 	for u in usedList {
-		if !hasIntItem(defList, u) {
+		if !slices.Contains(defList, u) {
 			captures = captures.Append(u)
 		}
 	}
@@ -1669,7 +1660,7 @@ func hoistLitAs(st mut fstate, id uint32, capsAsParams bool, action bool) litHoi
 		}
 	}
 	for oi in defList {
-		if !hasIntItem(paramOrigs, oi) {
+		if !slices.Contains(paramOrigs, oi) {
 			if oi < 0 || oi >= (*st).outerSlotTypes.Len() {
 				return nativeobj.Malformed{Why: "\(st.fname): closure local \(oi) out of range"}
 			}

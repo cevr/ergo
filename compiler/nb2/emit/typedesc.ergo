@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import slices
 import strings
 
 // RefCell, RefElems, RefIface and RefMap are ErgoTypeRef.kind values
@@ -96,15 +97,6 @@ func tdIsIface(lt mir.Type) bool {
 	lt.Kind == mir.KCap
 }
 
-func tdHasInt(xs []int, v int) bool {
-	for x in xs {
-		if x == v {
-			return true
-		}
-	}
-	false
-}
-
 func tdUnionRefKind(tag int, payOff int) uint32 {
 	RefUnion | (uint32(tag) << uint32(8)) | (uint32(payOff) << uint32(16))
 }
@@ -139,7 +131,7 @@ func tdCollectRefs(c mut Ctx, ty int, baseOff uint32, seen []int) []TypeRef fail
 		return []TypeRef{TypeRef{Off: baseOff, Kind: RefIface, ElemTy: -1}}
 	}
 	if k == mir.KRecord || k == mir.KTuple {
-		if tdHasInt(seen, ty) {
+		if slices.Contains(seen, ty) {
 			return refuse(*c, "typedesc", "inline recursive type \(lt.Name)")
 		}
 		let nextSeen = seen.Append(ty)
@@ -163,7 +155,7 @@ func tdCollectRefs(c mut Ctx, ty int, baseOff uint32, seen []int) []TypeRef fail
 		if !lt.Desc.Drop {
 			return []TypeRef{}
 		}
-		if tdHasInt(seen, ty) {
+		if slices.Contains(seen, ty) {
 			return refuse(*c, "typedesc", "inline recursive union \(lt.Name)")
 		}
 		if lt.Variants.Len() > 256 || lt.PayloadOff > 255 {
@@ -194,7 +186,7 @@ func TypeDescRefs(c mut Ctx, ty int) []TypeRef fails NotEmitted {
 }
 
 func tdIsComparable(t mir.Table, ty int, seen []int) bool {
-	if tdHasInt(seen, ty) {
+	if slices.Contains(seen, ty) {
 		return true
 	}
 	let lt = t.Types[ty]
@@ -224,7 +216,7 @@ func tdIsComparable(t mir.Table, ty int, seen []int) bool {
 }
 
 func tdNeedsHashEq(t mir.Table, ty int, seen []int) bool {
-	if tdHasInt(seen, ty) {
+	if slices.Contains(seen, ty) {
 		return false
 	}
 	let lt = t.Types[ty]
