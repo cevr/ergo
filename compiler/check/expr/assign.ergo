@@ -2302,6 +2302,9 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: argNode, Code: "S108", Message: "the constant \(constIntText(c)) overflows \(typePrint(*s, k, *t, target)) (types.md, Basic types 2)"})
 				return
 			}
+			if store.KindOfType(*s, target) == store.KBasic && checkFloatConversion(s, k, t, callNode, target, wo, argNode) {
+				return
+			}
 		}
 		if wo > 0 && constCompatibleWithBasic(p, argNode, wo) {
 			return
