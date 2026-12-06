@@ -38,11 +38,14 @@ func capName(text string) string {
 }
 
 // withFacts walks the with x's block b, its call c, collecting what the
-// block charges (charge), and records a fact for each of its operands:
+// block charges (charge), and finds a fact for each of its operands:
 // the last operand binds first (With 7), what an operand does not bind
 // goes on to the operand before it, and what none binds to the with
 // around it. An operand whose context this pass does not resolve (a
-// context value, an unknown context) binds all that is left (D3).
+// context value, an unknown context) binds all that is left (D3). The
+// facts are recorded when the pass records them (env.facts); the entries
+// they reach are the providers the with builds, whose releases it charges
+// (withReleases).
 func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node]) {
 	w.frames = w.frames.Append([]dense.ID[store.TKey]{})
 	withBlock(env, w, s, k, b)
@@ -83,14 +86,17 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 		left = rest
 		facts = facts.Append(WithFact{File: w.file, At: x, Operand: i, Caps: caps, Entries: entries})
 	}
-	for f in facts {
-		w.withs = w.withs.Append(f)
+	if env.facts {
+		for f in facts {
+			w.withs = w.withs.Append(f)
+		}
 	}
 	if w.frames.Len() > 0 {
 		for cap in left {
 			addCharge(w, cap)
 		}
 	}
+	withReleases(env, w, s, k, x, c, facts)
 }
 
 // addCharge adds cap to what the innermost with's block charges.
