@@ -311,6 +311,9 @@ type Api {
 	// ProjectSet creates or updates a project: its origin remote (any form; stored normalized, one project per remote) and a checkout path on a host.
 	ProjectSet(input ProjectSetInput) Project fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed,
 
+	// UnknownRows counts the stored commands and events whose tag this binary does not know, rows a newer binary wrote; every other read skips them.
+	UnknownRows(input UnknownRowsInput) SkippedRows fails StoreFailed,
+
 	// ProjectList lists the projects by key.
 	ProjectList(input ProjectListInput) []Project fails StoreFailed,
 

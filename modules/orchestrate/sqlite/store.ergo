@@ -296,6 +296,16 @@ func Events(w WALStore, fromSeq int) []orchestrate.StoredEvent fails orchestrate
 	try readOn(w.db, w.err, func() []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx { try queryEventsTx(fromSeq) })
 }
 
+// UnknownRows counts the stored commands and events whose tag this binary does not know.
+func UnknownRows(s Store) orchestrate.SkippedRows fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx { try unknownRowsTx() })
+}
+
+// UnknownRows counts the stored WAL commands and events whose tag this binary does not know.
+func UnknownRows(w WALStore) orchestrate.SkippedRows fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx { try unknownRowsTx() })
+}
+
 // Unit looks up one unit projection by key.
 func Unit(s Store, key orchestrate.UnitKey) option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs go.Foreign {
 	try readOn(s.db, s.err, func() option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs sql.Tx { try queryUnitTx(key) })

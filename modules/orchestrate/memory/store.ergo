@@ -214,6 +214,11 @@ func RunPlan(s Store, repo string, run string) orchestrate.RunPlanView fails orc
 	orchestrate.QueryRunPlan(s.cell.Get().state, repo, run)
 }
 
+// UnknownRows is none: the memory store holds only what this binary decided.
+func UnknownRows(_ Store) orchestrate.SkippedRows fails orchestrate.StoreFailed {
+	orchestrate.SkippedRows{Commands: 0, Events: 0}
+}
+
 // Query is refused: the memory store keeps no SQL tables.
 func Query(_ Store, _ string, _ int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.QueryUnsupported | orchestrate.StoreFailed {
 	orchestrate.QueryUnsupported{"memory"}

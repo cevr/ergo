@@ -432,6 +432,7 @@ cli unit-transfer -id string | input.ID (string) (required)
 cli unit-transfer -repo string | input.Repo (string) (required)
 cli unit-transfer -run string | input.Run (string) (required)
 cli unit-transfer -to string | input.To (string) (required)
+cli unknown-rows
 cli verify-record -actor string | input.Actor (string) (required)
 cli verify-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli verify-record -findings string | input.Findings (json.Optional[string]) (optional)
@@ -873,6 +874,7 @@ mcp unit-transfer id {"type":"string"} required
 mcp unit-transfer repo {"type":"string"} required
 mcp unit-transfer run {"type":"string"} required
 mcp unit-transfer to {"type":"string"} required
+mcp unknown-rows
 mcp verify-record actor {"type":"string"} required
 mcp verify-record commandID {"type":"string"} required
 mcp verify-record findings {"type":"string"}
@@ -1826,6 +1828,9 @@ out unit-plan $.status object
 out unit-plan $.status._tag string
 out unit-plan $.title string
 out unit-plan $.updatedAt string
+out unknown-rows $ object
+out unknown-rows $.commands number
+out unknown-rows $.events number
 out verify-record $ object
 out verify-record $.createdAt string
 out verify-record $.findings object

@@ -16,6 +16,9 @@ func EventList(stored []StoredEvent) []Event {
 	out
 }
 
+// SkippedRows counts the stored commands and events the reads skip because their tag is one this binary does not know.
+type SkippedRows { Commands int, Events int }
+
 // Store is the transactional persistence contract shared by memory and SQLite providers.
 // Execute must run Decide over the command's Scope, append events, and update all projections atomically in one transaction.
 type Store {
@@ -102,6 +105,9 @@ type Store {
 
 	// RunPlan reads a run's plan back from its run_meta, units and unit edges.
 	RunPlan(repo string, run string) RunPlanView fails StoreFailed,
+
+	// UnknownRows counts the stored commands and events whose tag this binary does not know, rows a newer binary wrote; every other read skips them.
+	UnknownRows() SkippedRows fails StoreFailed,
 
 	// Query runs text, one statement ReadStatement admits, on a read-only connection and returns at most limit rows; a store with no SQL tables refuses it QueryUnsupported.
 	Query(text string, limit int) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed,
