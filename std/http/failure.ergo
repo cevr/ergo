@@ -18,15 +18,15 @@ func StatusOf(table []FailureStatus, tag string) option.Option[int] {
 
 func Failure(table []FailureStatus, body string) Response fails Malformed {
 	let r = json.Open(body, 0, 0) catch {
-	case _:
+	case json.Malformed:
 		return Malformed{Reason: "HTTP failure body is not JSON"}
 	}
 	r.BeginObject() catch {
-	case _:
+	case WireWrongKind:
 		return Malformed{Reason: "HTTP failure body is not an object"}
 	}
 	let tag = r.Tag() catch {
-	case _:
+	case WireMissingField:
 		return Malformed{Reason: "HTTP failure body has no tag"}
 	}
 	let status = match StatusOf(table, tag) {

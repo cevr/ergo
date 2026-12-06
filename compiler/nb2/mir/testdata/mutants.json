@@ -241,6 +241,30 @@
       "killers": [
         "compiler/nb2/mir:law:SharedBodiesBindByLayout"
       ]
+    },
+    {
+      "name": "mir-layoutkey-sign-uint-as-int",
+      "origin": "wf10 N-MIR-LAYOUTKEY-SIGN r1 (SWARM-W2 n16p01)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "return \"u\\(ty.Size)\"",
+      "to": "return \"i\\(ty.Size)\"",
+      "rule": "A layout key names an integer's signedness, so Less[uint32] never runs Less[int32]'s signed body.",
+      "killers": [
+        "compiler/nb2/mir:law:LayoutKeysSeparateSignAndBool"
+      ]
+    },
+    {
+      "name": "mir-layoutkey-sign-bool-as-uint",
+      "origin": "wf10 N-MIR-LAYOUTKEY-SIGN r1 (SWARM-W2 n16p01)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "return \"b\\(ty.Size)\"",
+      "to": "return \"u\\(ty.Size)\"",
+      "rule": "A bool's layout key is not a byte's, so a bool instance never shares a uint8 body (printing, comparing).",
+      "killers": [
+        "compiler/nb2/mir:law:LayoutKeysSeparateSignAndBool"
+      ]
     }
   ]
 }

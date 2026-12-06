@@ -1,0 +1,157 @@
+import strings
+
+// The failures of a Run that reads rows, and of one that writes.
+let readFailures = "sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other"
+
+let writeFailures = "sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other"
+
+// emit is the Ergo source of the statement t for the type target: the
+// record target of its parameters, the record targetRow of its result
+// columns when it reads, and Run on target, which runs t.SQL on sql.DB.
+func emit(target string, t Typed) string {
+	let row = target + "Row"
+	let mut b = strings.NewBuilder()
+	b.WriteString("import slices\nimport sql\n\n// " + target + " is the parameters of its statement; Run runs it.\ntype " + target + " {")
+	for k, p in t.Params {
+		b.WriteString(if k == 0 { " " } else { ", " })
+		b.WriteString(p.Name + " " + ergoType(p))
+	}
+	b.WriteString(if t.Params.Len() == 0 { "}\n" } else { " }\n" })
+	let reads = match t.Card {
+	case Exec:
+		false
+	case Single | Many:
+		true
+	}
+	if reads {
+		b.WriteString("\n// " + row + " is one row of " + target + ".\ntype " + row + " {")
+		for k, c in t.Columns {
+			b.WriteString(if k == 0 { " " } else { ", " })
+			b.WriteString(c.Name + " " + ergoType(c))
+		}
+		b.WriteString(" }\n")
+	}
+	let result = match t.Card {
+	case Single:
+		" Option[" + row + "] fails " + readFailures
+	case Many:
+		" []" + row + " fails " + readFailures
+	case Exec:
+		" fails " + writeFailures
+	}
+	let recv = if t.Params.Len() == 0 { "_" } else { "q" }
+	b.WriteString("\n// Run runs the statement of " + target + " on sql.DB.\nfunc Run(" + recv + " " + target + ")" + result + " needs sql.DB {\n")
+	b.WriteString("\tlet mut args = slices.WithCapacity[sql.Value](\(t.Params.Len()))\n")
+	for p in t.Params {
+		if p.Nullable {
+			b.WriteString("\tmatch q." + p.Name + " {\n\tcase Some as v:\n\t\targs = args.Append(" + value(p.Type, "v.Value") + ")\n\tcase None:\n\t\targs = args.Append(sql.Null)\n\t}\n")
+		} else {
+			b.WriteString("\targs = args.Append(" + value(p.Type, "q."+p.Name) + ")\n")
+		}
+	}
+	let stmt = quote(t.SQL)
+	match t.Card {
+	case Exec:
+		b.WriteString("\tlet _ = try sql.DB.Exec(" + stmt + ", args)\n}\n")
+	case Single:
+		b.WriteString("\tlet rows = try sql.DB.Query(" + stmt + ", args)\n\tif rows.Len() == 0 {\n\t\treturn None\n\t}\n\tlet r = rows[0]\n\tSome{" + decode(target, row, t.Columns) + "}\n}\n")
+	case Many:
+		b.WriteString("\tlet rows = try sql.DB.Query(" + stmt + ", args)\n\tlet mut out = slices.WithCapacity[" + row + "](rows.Len())\n\tfor r in rows {\n\t\tout = out.Append(" + decode(target, row, t.Columns) + ")\n\t}\n\tout\n}\n")
+	}
+	if hasBlob(t.Columns) {
+		b.WriteString("\n// blobOf" + target + " is column i of r as bytes.\nfunc blobOf" + target + "(r sql.Row, i int) []byte fails sql.Mismatch {\n\tif i >= r.Values.Len() {\n\t\treturn sql.Mismatch{Column: i, Want: \"bytes\"}\n\t}\n\tmatch r.Values[i] {\n\tcase sql.Bytes as v:\n\t\tv.B\n\tcase _:\n\t\tsql.Mismatch{Column: i, Want: \"bytes\"}\n\t}\n}\n")
+	}
+	b.String()
+}
+
+// ergoType is the Ergo type of f: Option of its type when it can be NULL.
+func ergoType(f Field) string {
+	let base = match f.Type {
+	case Integer:
+		"int64"
+	case Real:
+		"float64"
+	case Text:
+		"string"
+	case Blob:
+		"[]byte"
+	}
+	if f.Nullable {
+		return "Option[" + base + "]"
+	}
+	base
+}
+
+// value is the sql.Value of the expression x of type a.
+func value(a Affinity, x string) string {
+	match a {
+	case Integer:
+		"sql.Int{" + x + "}"
+	case Real:
+		"sql.Float{" + x + "}"
+	case Text:
+		"sql.Text{" + x + "}"
+	case Blob:
+		"sql.Bytes{" + x + "}"
+	}
+}
+
+// decode is the record row of the columns cols read from the row r.
+func decode(target string, row string, cols []Field) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString(row + "{")
+	for k, c in cols {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		let read = match c.Type {
+		case Integer:
+			"try sql.IntAt(r, \(k))"
+		case Real:
+			"try sql.FloatAt(r, \(k))"
+		case Text:
+			"try sql.TextAt(r, \(k))"
+		case Blob:
+			"try blobOf" + target + "(r, \(k))"
+		}
+		if c.Nullable {
+			b.WriteString(c.Name + ": if try sql.IsNull(r, \(k)) { None } else { Some{" + read + "} }")
+		} else {
+			b.WriteString(c.Name + ": " + read)
+		}
+	}
+	b.WriteString("}")
+	b.String()
+}
+
+func hasBlob(cols []Field) bool {
+	for c in cols {
+		if c.Type == Blob {
+			return true
+		}
+	}
+	false
+}
+
+// quote is s as an Ergo string literal: a byte other than printable
+// ASCII, a quote or a backslash is written as an escape.
+func quote(s string) string {
+	let hex = "0123456789abcdef"
+	let mut b = strings.NewBuilder()
+	b.WriteByte(byte('"'))
+	for k in 0..s.Len() {
+		let c = s[k]
+		if c == byte('"') || c == byte('\\') {
+			b.WriteByte(byte('\\'))
+			b.WriteByte(c)
+		} else if c < byte(32) || c >= byte(127) {
+			b.WriteString("\\x")
+			b.WriteByte(hex[int(c/byte(16))])
+			b.WriteByte(hex[int(c%byte(16))])
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte(byte('"'))
+	b.String()
+}

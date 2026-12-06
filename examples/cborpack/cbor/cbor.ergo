@@ -20,6 +20,7 @@
 import go math
 import codec
 import strings
+import testing
 import utf8
 
 // Item is CBOR being written: the prelude's Writer events. The private
@@ -121,6 +122,23 @@ func Float(t mut item, f float64) {
 	t.bigEndian(math.Float64bits(f), 8)
 }
 
+// FloatHeadIsFloat64: Encode of a float64 is nine bytes, 0xfb (major
+// type 7, additional information 27) followed by f's IEEE 754 bits in
+// big-endian order.
+law FloatHeadIsFloat64(f float64) {
+	let enc = Encode(f)
+	if enc.Len() != 9 || enc[0] != 0xfb {
+		return false
+	}
+	let bits = math.Float64bits(f)
+	for i in 0..8 {
+		if enc[1+i] != byte((bits>>(8*(7-i)))&0xff) {
+			return false
+		}
+	}
+	true
+}
+
 func String(t mut item, s string) { t.text(s) }
 
 // StringBytes writes the string whose bytes are b, as String does (the
@@ -145,12 +163,47 @@ func Tag(t mut item, name string) {
 	t.text(name)
 }
 
+type tagSample = tagFirst{} | tagSecond{Flag bool}
+
+// TagIsTheFirstMember: Encode of a union value is an indefinite-length
+// map whose first key is "_tag" and whose value is the member's name.
+law TagIsTheFirstMember(u tagSample) {
+	let name = match u {
+	case tagFirst:
+		"tagFirst"
+	case tagSecond:
+		"tagSecond"
+	}
+	let enc = Encode(u)
+	let head = "\xbf\x64_tag" + byteText(3*32+name.Len()) + name
+	strings.HasPrefix(enc, head) && enc[enc.Len()-1] == 0xff
+}
+
 func Key(t mut item, k string) { t.text(k) }
 
 func finish(t mut item, hint int) string {
 	let s = strings.FromBytes(t.out)
 	t.out = strings.Give(t.out, hint)
 	s
+}
+
+let allocCounts = context needs TestAmbient {
+	testing.Allocs: testing.NewAllocCounter(),
+}
+
+// EncodeReusesItsBuffer: a repeated Encode of one value allocates its
+// result and no buffer (finish gives t.out back to std strings' pool).
+// Stated as a difference against an empty callback measured the same way
+// because testing.Allocs.EmptyCallIsZero is currently red on main.
+test EncodeReusesItsBuffer {
+	let sample = "cborpack-buffer-reuse"
+	let mut encoded = ""
+	with allocCounts {
+		let empty = testing.Allocs.PerRun(64, func() {})
+		let used = testing.Allocs.PerRun(64, func() { encoded = Encode(sample) })
+		assert used-empty <= 1
+	}
+	assert encoded == Encode(sample)
 }
 
 // Encode is v's CBOR.

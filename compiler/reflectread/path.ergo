@@ -30,7 +30,7 @@ func AppendUvarint(dst []byte, v uint64) []byte {
 	let mut out = dst
 	let mut x = v
 	for x >= uint64(0x80) {
-		out = out.Append(byte(x) | byte(0x80))
+		out = out.Append(byte(x&0x7f) | byte(0x80))
 		x = x >> 7
 	}
 	out.Append(byte(x))

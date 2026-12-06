@@ -1,4 +1,5 @@
 import option
+import stdbits bits
 import strconv
 
 // Builder writes an IR file's rows as the IR builder makes them (capstone
@@ -244,7 +245,7 @@ law BuiltRowsAreWritten(local int32, line uint32) {
 func build(b mut Builder, local int32, at Pos, zero Pos) bool fails Malformed {
 	try Begin(b, "f", at, zero)
 	let x = try Row(b, KindCode(TExpr, "zero"), at, []uint32{Text(b, "int")})
-	let s = try Row(b, KindCode(TStmt, "def"), at, []uint32{uint32(local), x})
+	let s = try Row(b, KindCode(TStmt, "def"), at, []uint32{stdbits.Unsigned32(local), x})
 	try End(b, List(b, []uint32{s}))
 	x == 1 && s == 2
 }

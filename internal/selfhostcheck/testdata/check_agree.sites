@@ -612,6 +612,7 @@ case examples/timetable/cmd/timetable
 case examples/timetable/memory
 case examples/timetable/timetable
 case examples/tn1-lint/cmd/tn1-lint
+case examples/tn1-lint/protocol
 case examples/tn1/cmd/tn1
 case examples/tn1/suite
 case examples/todo-gui/cmd/todo-gui
@@ -985,6 +986,37 @@ case internal/selfhostcheck/testdata/agree/bare-machine-neg/use
 case internal/selfhostcheck/testdata/agree/bare-machine/counter
 case internal/selfhostcheck/testdata/agree/bare-row-generics
 case internal/selfhostcheck/testdata/agree/block-row
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-aliased-non-borrowing-closure-param/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-alias-pattern/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-alias/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-inside/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-recv/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-callee-provided-cap-trailing/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-callee-provided-cap/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-call-inline-lit/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-call-local-frame/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-let-mut/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-mut-param/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-explicit-amp/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-local-frame-arg/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-local-frame-called-inside/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-nested-closure/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-opaque-non-borrowing-closure-param/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-outer-frame-non-borrowing-closure-param/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-prefix-slice-append/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-unguarded-dynamic-index/p
+case internal/selfhostcheck/testdata/agree/borrows2-invalidate-with-context-borrow-provider/p
+case internal/selfhostcheck/testdata/agree/borrows2-mutalias1/ma
+case internal/selfhostcheck/testdata/agree/borrows2-valid-arg-evaluated-before-call/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-borrowing-callback-relay/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-disjoint-const-indexes/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-disjoint-fields/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-disjoint-root/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-distinct-local-inside-callback/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-guarded-dynamic-indexes/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-local-frame-reused-on-disjoint-lender/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-local-lender-with-param-closure/p
+case internal/selfhostcheck/testdata/agree/borrows2-valid-reentrant-non-borrowing-callback/p
 case internal/selfhostcheck/testdata/agree/capital-binder-neg
 case internal/selfhostcheck/testdata/agree/case-bar
 case internal/selfhostcheck/testdata/agree/case-bar-neg/use
@@ -1978,6 +2010,7 @@ case program models/gatebudget
 case program models/host
 case program models/infra
 case program models/mailbox
+case program models/overbytes
 case program models/region
 case program models/registry
 case program models/replica
@@ -2006,6 +2039,8 @@ case program modules/orchestrate/...
 case program modules/qualify/...
 case program modules/simd/...
 case program modules/sqlite/...
+case program modules/sqlmap/...
+case program modules/stm/...
 case program modules/tn1/...
 case program modules/web/...
 case program modules/work/...
@@ -2323,13 +2358,13 @@ case unused internal/selfhostcheck/testdata/bind/wired.ergo
 case unused std/api/api.ergo
 case unused std/archive/archive.ergo
 case unused std/bench/stats.ergo
+case unused std/bits/intbits.ergo
 case unused std/cache/cache.ergo
 case unused std/codec/codec.ergo
 case unused std/codegraph/codegraph.ergo
 case unused std/collections/collections.ergo
 case unused std/color/names.ergo
 case unused std/content/content.ergo
-case unused std/crc32/crc32.ergo
 case unused std/crc32/native.ergo
 case unused std/cron/expr.ergo
 case unused std/decimal/u128.ergo
@@ -2413,6 +2448,8 @@ case unused std/zlib/adler32.ergo
 site S104 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 295:20+30: S108 cannot use invalid type as api.Output in argument
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 298:19+3: S108 cannot use invalid type as api.Output in argument
+site S108 extra in internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-inside/p: main.neg.ergo 56:15+2: S108 cannot use mut Entry as Cell in let c: mut Entry does not declare that it implements Cell: write implements Cell after mut Entry's body (types.md, Interface assignability 1)
+site S108 extra in internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-recv/p: main.neg.ergo 56:15+2: S108 cannot use mut Entry as Cell in let c: mut Entry does not declare that it implements Cell: write implements Cell after mut Entry's body (types.md, Interface assignability 1)
 site S108 extra in unused std/codec/codec.ergo: p.ergo 116:6+6: S108 ergo:builtin encode on main.Encode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
 site S108 extra in unused std/codec/codec.ergo: p.ergo 121:6+6: S108 ergo:builtin decode on main.Decode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
 site S108 extra in unused std/maps/maps.ergo: p.ergo 25:6+4: S108 ergo:builtin hash on main.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)

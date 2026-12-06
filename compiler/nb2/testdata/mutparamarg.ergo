@@ -1,0 +1,17 @@
+// package prog
+
+// mutparamarg: a function value's mut parameter is the caller's place,
+// and an argument expression that reads the place reads it before the
+// call, as Go's does: Go 221. (A callee that also reaches the place
+// through a capture is the checker's S108, types.md, Borrows 2.)
+type B { xs []int }
+
+func Main(argc int) int {
+	let mut b = B{[]int{5}}
+	let f = func(x mut B, n int) int {
+		x.xs = x.xs.Append(n)
+		x.xs.Len()
+	}
+	let k = f(&b, b.xs.Len())
+	k*100 + b.xs.Len()*10 + b.xs[1]
+}

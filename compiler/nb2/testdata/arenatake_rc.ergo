@@ -1,0 +1,65 @@
+// arenatake_rc: arena.Free takes the value out of its slot and clears
+// the slot, so a freed string is released at once and a slot a later Put
+// reuses carries none of it; ui/layout.Remove frees each node of a
+// removed subtree through the same take. The counted native tier reports
+// no leak, and every route prints the same live count (not a capacity: a
+// slice's capacity is the allocator's, mir.md).
+import arena
+import ui/layout
+
+func Main(argc int) string {
+	let mut a = arena.New[string]()
+	let mut freed = ""
+	for i in 0..8 {
+		let r = a.Put("freed-" + "\(i)" + "-" + "\(argc)")
+		let v = a.Free(r) catch {
+		case arena.Stale:
+			return "stale free"
+		}
+		freed = freed + v + "|"
+	}
+	// Every slot of a is free here: these Puts reuse them, and each Get
+	// must see only the value its own Put stored.
+	let mut refs = []arena.Ref[string]{}
+	for i in 0..4 {
+		refs = refs.Append(a.Put("live-" + "\(i)"))
+	}
+	let mut live = ""
+	for r in refs {
+		let v = a.Get(r) catch {
+		case arena.Stale:
+			return "stale get"
+		}
+		live = live + v + "."
+	}
+	// A layout tree keeps its nodes in an arena: Remove frees every node of
+	// the removed subtree, and each freed Id fails from then on.
+	let mut t = layout.New()
+	let root = layout.Add(&t, layout.Default())
+	let mut leaf = layout.Default()
+	leaf.Content = layout.Text{Value: "cell-" + "\(argc)", Size: 16}
+	let one = layout.Add(&t, leaf)
+	let two = layout.Add(&t, leaf)
+	layout.Append(&t, root, one) catch {
+	case arena.Stale:
+		return "stale append"
+	}
+	layout.Append(&t, one, two) catch {
+	case arena.Stale:
+		return "stale append two"
+	}
+	layout.Remove(&t, one) catch {
+	case arena.Stale:
+		return "stale remove"
+	}
+	let mut removed = 0
+	layout.Remove(&t, two) catch {
+	case arena.Stale:
+		removed = 1
+	}
+	layout.Remove(&t, root) catch {
+	case arena.Stale:
+		return "stale remove root"
+	}
+	freed + "|" + live + "|" + "\(arena.Len(a)) \(removed)"
+}

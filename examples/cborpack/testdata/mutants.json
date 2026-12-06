@@ -20,6 +20,50 @@
       "rule": "NegativesAndOtherItems: a negative n is major type 1 with argument -1-n; the program's sample has no negative.",
       "anchor": {"tests": ["examples:cborpack"]},
       "killers": ["examples:cborpack"]
+    },
+    {
+      "name": "cborpack-float-head-drop-raw",
+      "origin": "wf10 V-EX-CBORPACK-SURVIVOR-LAWS",
+      "file": "examples/cborpack/cbor/cbor.ergo",
+      "decl": "Float",
+      "from": "\tt.raw(\"\\xfb\")\n",
+      "to": "",
+      "rule": "FloatHeadIsFloat64: a float64 item begins with 0xfb (major type 7, additional info 27).",
+      "anchor": {"tests": ["examples/cborpack/cbor:law:FloatHeadIsFloat64"]},
+      "killers": ["examples/cborpack/cbor:law:FloatHeadIsFloat64"]
+    },
+    {
+      "name": "cborpack-tag-member-drop-key",
+      "origin": "wf10 V-EX-CBORPACK-SURVIVOR-LAWS",
+      "file": "examples/cborpack/cbor/cbor.ergo",
+      "decl": "Tag",
+      "from": "\tt.text(\"_tag\")\n",
+      "to": "",
+      "rule": "TagIsTheFirstMember: a union's CBOR map starts with the key \"_tag\".",
+      "anchor": {"tests": ["examples/cborpack/cbor:law:TagIsTheFirstMember"]},
+      "killers": ["examples/cborpack/cbor:law:TagIsTheFirstMember"]
+    },
+    {
+      "name": "cborpack-tag-member-drop-name",
+      "origin": "wf10 V-EX-CBORPACK-SURVIVOR-LAWS",
+      "file": "examples/cborpack/cbor/cbor.ergo",
+      "decl": "Tag",
+      "from": "\tt.text(name)\n",
+      "to": "",
+      "rule": "TagIsTheFirstMember: a union's \"_tag\" key is followed by the member's name.",
+      "anchor": {"tests": ["examples/cborpack/cbor:law:TagIsTheFirstMember"]},
+      "killers": ["examples/cborpack/cbor:law:TagIsTheFirstMember"]
+    },
+    {
+      "name": "cborpack-finish-give-drop",
+      "origin": "wf10 V-EX-CBORPACK-SURVIVOR-LAWS",
+      "file": "examples/cborpack/cbor/cbor.ergo",
+      "decl": "finish",
+      "from": "\tt.out = strings.Give(t.out, hint)\n",
+      "to": "",
+      "rule": "EncodeReusesItsBuffer: finish returns the borrowed buffer to std strings' pool so repeated Encodes allocate only the result.",
+      "anchor": {"tests": ["examples/cborpack/cbor:EncodeReusesItsBuffer"]},
+      "killers": ["examples/cborpack/cbor:EncodeReusesItsBuffer"]
     }
   ]
 }

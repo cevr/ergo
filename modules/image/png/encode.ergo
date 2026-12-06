@@ -1,5 +1,6 @@
 import crc32
 import github.com/cevr/ergo/modules/image/raster
+import slices
 import zlib
 
 let maxIDAT = 1 << 30
@@ -42,9 +43,9 @@ func Write(img raster.Image, opt Options) []byte fails raster.BadBuffer {
 	let shaped = try raster.Make(img.Width, img.Height, img.Layout, img.Depth, img.Pix)
 	let raw = filtered(shaped, filterCode(opt.Filter))
 	let z = zlib.DeflateLevel(raw, opt.Level)
-	let mut out = MakeSlice[byte](z.Len() + 64 + 12*(z.Len()/maxIDAT))
+	let mut out = slices.WithCapacity[byte](z.Len() + 64 + 12*(z.Len()/maxIDAT))
 	out = out.AppendBytes(signature)
-	let mut hdr = MakeSlice[byte](13)
+	let mut hdr = slices.WithCapacity[byte](13)
 	be32put(&hdr, img.Width)
 	be32put(&hdr, img.Height)
 	hdr = hdr.Append(byte(8 * raster.SampleBytes(img.Depth)))
@@ -82,7 +83,7 @@ func chunk(b mut []byte, kind int, body []byte) {
 func filtered(img raster.Image, code int) []byte {
 	let bpp = raster.PixelBytes(img.Layout, img.Depth)
 	let rb = img.Width * bpp
-	let mut raw = MakeSlice[byte](img.Height * (rb + 1))
+	let mut raw = slices.WithCapacity[byte](img.Height * (rb + 1))
 	for y in 0..img.Height {
 		let o = y * rb
 		let f = if code >= 0 { code } else { choose(img.Pix, o, y > 0, rb, bpp) }

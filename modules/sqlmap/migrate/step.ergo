@@ -1,0 +1,2 @@
+// Step is one migration: its name and the statements it runs, in order.
+type Step { Name string, Stmts []string }

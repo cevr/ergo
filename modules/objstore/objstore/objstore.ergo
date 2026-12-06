@@ -22,7 +22,7 @@ import strings
 import tasks
 
 // Key names an object: 1 to 1024 bytes, S3's and Cloud Storage's bound.
-type Key string where len(it) > 0 && len(it) <= 1024
+type Key string where it.Len() > 0 && it.Len() <= 1024
 
 // Tag is the version of an object a store gave its last write: S3's ETag,
 // Cloud Storage's generation, a counter in memory and on a disk. Two

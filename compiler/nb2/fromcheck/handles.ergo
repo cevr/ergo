@@ -1,9 +1,14 @@
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/nativert
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -216,9 +221,8 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 // and then the arguments, failing as it does.
 func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, row nativert.Row) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
-	let (at, name) = try rowOf(pb, row)
-	let fi = try fnNamed(pb, at, name)
-	let (ps, result, failset) = try signatureOf(pb, at, fi, []int{})
+	let (at, name, fi, targs) = try handleRowFunc(pb, fb, se.X, row)
+	let (ps, result, failset) = try signatureOf(pb, at, fi, targs)
 	let nargs = syntax.Len(ce.Args)
 	if ps.Len() != nargs+1 || !sameLayout(pb, ps[0], rt) {
 		return refuse("handle: \(pb.paths[at]).\(name) does not take the handle and \(nargs) arguments")
@@ -227,10 +231,109 @@ func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.C
 	for i in 0..nargs {
 		xs = xs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), ps[i+1]))
 	}
-	let r = try funcRef(pb, at, fi, []int{})
+	let r = try funcRef(pb, at, fi, targs)
 	let d = newLocal(fb, result)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: xs}, failset, fb.backs.Len())
 	d
+}
+
+// handleRowFunc is the package, name and index of the function the Ergo
+// row of an operation on the handle x names, and the type arguments it
+// takes: the handle type's (handleTypeArgs), refused when their counts
+// differ.
+func handleRowFunc(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], row nativert.Row) (int, string, int, []int) fails Refused {
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let targs = try handleTypeArgs(pb, fb, x)
+	let tparams = typeParamCount(try typedAt(pb, at), (try typedAt(pb, at)).K.Fns[fi])
+	if tparams != targs.Len() {
+		return refuse("handle: \(pb.paths[at]).\(name) has \(tparams) type parameters, the handle type \(targs.Len()) type arguments")
+	}
+	(at, name, fi, targs)
+}
+
+// handleTypeArgs are the type arguments of the handle x's type as the
+// checker typed it (Queue[int] gives [int]), none when it is no instance.
+func handleTypeArgs(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) []int fails Refused {
+	let mut out = []int{}
+	match try checkedType(pb, fb, x) {
+	case option.Some as t:
+		let d = try typedOf(pb, fb)
+		let k = store.KindOfType(d.S, t.Value)
+		if k == store.KForeign || k == store.KInstance {
+			let (_, _, targs) = instanceOf(pb, fb.pkg, d, t.Value)
+			for a in targs {
+				out = out.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// handleRowStd is std's queue cut down to the operations the law below
+// calls, with Values's Ergo row's body (core and collections: their Seq).
+let handleRowStd = "import core\n\nextern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n\tEnd(),\n\tValues() core.Seq[T],\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n\nfunc valuesBody[T](q Queue[T]) core.Seq[T] {\n\tcore.Seq[T](func(yield func(v T) bool) {\n\t\tfor true {\n\t\t\tlet v = q.Pop() catch { case Closed: return }\n\t\t\tif !yield(v) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n"
+
+// handleRowRows are std/native.externs's rows of that cut-down queue.
+let handleRowRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.Queue.End\tc\tergo_queue_end\th\t\ngithub.com/cevr/ergo/runtime/v1.Queue.Values\tqueue\tvaluesBody\n"
+
+// handleRowRun is what Main of src gives on the interpreter, lowered with
+// the queue of handleRowStd and its rows, its mir verified; "" when a
+// step refuses.
+func handleRowRun(src string) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/queue", "/std/core", "/std/collections", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "" }
+	}
+	let paths = []string{"/std/queue/queue.ergo", "/std/core/types.ergo", "/std/collections/collections.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = []string{handleRowStd, "// ergo:alias Seq\ntype Seq[T own] {}\n", "type Seq[T own] func(yield func(v T) bool)\n", "module m\n", src}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "" }
+		if !r.Checked {
+			return "check: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(handleRowRows) catch { case Refused: return "" }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		res.V.S
+	}
+}
+
+// HandleRowTakesTheHandleTypeArguments: for v in q.Values() on a queue of
+// ints, strings or records runs the row's generic function at the queue's
+// element type (2026-12-06: "extern: queue.valuesBody is generic"), giving
+// the values pushed, in order, then stopping at the closed, empty queue.
+law HandleRowTakesTheHandleTypeArguments(xs []int, kind int) {
+	let k = (kind%3 + 3) % 3
+	let n = if xs.Len() > 6 { 6 } else { xs.Len() }
+	let elem = if k == 0 { "int" } else if k == 1 { "string" } else { "P" }
+	let shown = if k == 0 { "\"\\(v)\"" } else if k == 1 { "v" } else { "\"\\(v.n)\"" }
+	let mut pushes = ""
+	let mut want = ""
+	for i in 0..n {
+		let x = xs[i]
+		let lit = if k == 0 { "\(x)" } else if k == 1 { "\"s\(x)\"" } else { "P{\(x)}" }
+		pushes = pushes + "\tq.Push(" + lit + ") catch { case queue.Closed: return \"closed\" }\n"
+		want = want + (if k == 1 { "s\(x)" } else { "\(x)" }) + ","
+	}
+	let src = "import queue\n\ntype P { n int }\n\nfunc Main(argc int) string {\n\tlet q = queue.New[" + elem + "](\(n + 1))\n" + pushes + "\tq.End()\n\tlet mut s = \"\"\n\tfor v in q.Values() {\n\t\ts = s + " + shown + " + \",\"\n\t}\n\ts + \".\"\n}\n"
+	handleRowRun(src) == want+"."
 }
 
 // handleResult is the handle a method's row spells h for: the type the
@@ -457,8 +560,8 @@ func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Ref
 		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
 	}
 	if row.Package != "" {
-		let (at, fname) = try rowOf(pb, row)
-		let (_, rr, _) = try signatureOf(pb, at, try fnNamed(pb, at, fname), []int{})
+		let (at, _, fi, targs) = try handleRowFunc(pb, fb, se.X, row)
+		let (_, rr, _) = try signatureOf(pb, at, fi, targs)
 		pb.owed = pb.owed + 1
 		return rr
 	}

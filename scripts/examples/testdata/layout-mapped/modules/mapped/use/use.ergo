@@ -1,0 +1,4 @@
+import ./q/a.txt
+
+// Use reads the package the map line generated from the asset.
+func Use() int { a.One() }

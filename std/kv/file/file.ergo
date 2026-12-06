@@ -116,12 +116,12 @@ func Scan(s Store, prefix string) core.Seq[kv.Entry] fails kv.Failed { try s.ind
 // that a later one overwrote and the deletes go. No other task may write
 // s while it runs: an append inside it would go to the old file.
 func Compact(s Store) fails kv.Failed {
-	let mut text = ""
 	let all = try s.index.Scan("")
-	all(func(e kv.Entry) bool {
-		text = text + "put\t" + strconv.Quote(e.Key) + "\t" + strconv.Quote(e.Value) + "\n"
-		true
-	})
+	let mut b = strings.NewBuilder()
+	for e in all {
+		b.WriteString("put\t" + strconv.Quote(e.Key) + "\t" + strconv.Quote(e.Value) + "\n")
+	}
+	let text = b.String()
 	try write(s.writes, s.path, text)
 }
 
@@ -188,10 +188,9 @@ func keyOf(n int) string { "k\(((n % 4) + 4) % 4)" }
 func entries(s kv.Store) []kv.Entry fails kv.Failed {
 	let mut out = []kv.Entry{}
 	let all = try s.Scan("")
-	all(func(e kv.Entry) bool {
+	for e in all {
 		out = out.Append(e)
-		true
-	})
+	}
 	out
 }
 

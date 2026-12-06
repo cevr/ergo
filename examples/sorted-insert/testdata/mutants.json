@@ -16,6 +16,38 @@
       "killers": [
         "examples/sorted-insert/ordered:InsertKeepsOrder"
       ]
+    },
+    {
+      "name": "insert-overwrites-existing-elements",
+      "origin": "wf10 H-EX-SORTED-INSERT",
+      "file": "examples/sorted-insert/ordered/ordered.ergo",
+      "from": "out = out.Append(y)",
+      "to": "out = out.Append(x)",
+      "rule": "ordered.Insert keeps every original element of xs instead of replacing elements with x.",
+      "anchor": {
+        "tests": [
+          "examples/sorted-insert/ordered:law:InsertKeepsElements"
+        ]
+      },
+      "killers": [
+        "examples/sorted-insert/ordered:law:InsertKeepsElements"
+      ]
+    },
+    {
+      "name": "is-sorted-skips-first-pair",
+      "origin": "wf10 H-EX-SORTED-INSERT",
+      "file": "examples/sorted-insert/ordered/ordered.ergo",
+      "from": "for i in 1..xs.Len() {",
+      "to": "for i in 2..xs.Len() {",
+      "rule": "ordered.IsSorted checks the first pair of elements as well as every later pair.",
+      "anchor": {
+        "tests": [
+          "examples/sorted-insert/ordered:law:IsSortedAgreesWithPairs"
+        ]
+      },
+      "killers": [
+        "examples/sorted-insert/ordered:law:IsSortedAgreesWithPairs"
+      ]
     }
   ]
 }

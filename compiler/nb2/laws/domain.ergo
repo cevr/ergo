@@ -801,7 +801,7 @@ func intCandidates(t mir.Type, refs Map[string, RefinedType], key string, n int)
 			cands = cands.Append(pos)
 		}
 	}
-	let half = if t.Kind == mir.KUint && t.Width == 8 { int(uint64(n) / uint64(2)) } else { n / 2 }
+	let half = if t.Kind == mir.KUint && t.Width == 8 { int(bits.Unsigned64(int64(n)) / uint64(2)) } else { n / 2 }
 	if half != n && half != 0 {
 		cands = cands.Append(half)
 	}
@@ -950,6 +950,18 @@ func ShrinkInput(tab mir.Table, refs Map[string, RefinedType], params []int, par
 		steps = steps + 1
 	}
 	cur
+}
+
+// ShrinkInputShrinksHighUint64: ShrinkInput shrinks a uint64 value >= 2^63
+// (held as a negative int's bits) without faulting.
+law ShrinkInputShrinksHighUint64(lo uint32) {
+	let mut tab = mir.NewTable()
+	let uTy = mir.Int(&tab, 8, false)
+	let hiBit uint64 = 0x8000000000000000
+	let u = hiBit | uint64(lo)
+	let v0 = interp.IntV(intOf(u))
+	let got = ShrinkInput(tab, Map[string, RefinedType]{}, []int{uTy}, []ParamRef{}, []interp.V{v0}, func(xs []interp.V) bool { wordOf(xs[0].N) >= u/uint64(2) && wordOf(xs[0].N) <= u })
+	got.Len() == 1 && wordOf(got[0].N) == u/uint64(2)
 }
 
 // FormatVal formats one mir value v of type ty for counterexample output.
