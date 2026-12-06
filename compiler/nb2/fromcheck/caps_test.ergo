@@ -17,7 +17,8 @@ test RefusedCapTypeLeavesNoReservation {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
-	mem.WriteFile("/m/p.ergo", "type Gen[T] {\n\tGet() T,\n}\n\ntype Outer {\n\tRun() Gen[int],\n}\n\nfunc a(n int) int needs Outer { n }\n\nfunc b(n int) int needs Outer { n + 1 }\n") catch {
+	// Gen's include of a generic Base is the operation type nb2 refuses.
+	mem.WriteFile("/m/p.ergo", "type Base[T] {\n\tB() T,\n}\n\ntype Gen[T] {\n\t..Base[T],\n\tGet() T,\n}\n\ntype Outer {\n\tRun() Gen[int],\n}\n\nfunc a(n int) int needs Outer { n }\n\nfunc b(n int) int needs Outer { n + 1 }\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}

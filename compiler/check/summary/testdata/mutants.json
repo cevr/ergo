@@ -152,10 +152,11 @@
       "origin": "compiler/check/summary",
       "file": "compiler/check/summary/extract.ergo",
       "decl": "extractDirectives",
-      "from": "\tfor i in 0..lines.Len() {\n\t\tlet line = strings.TrimSpace(lines[i])\n\t\tif strings.HasPrefix(line, \"// ergo:\") {\n\t\t\tkept = kept.Append(strings.TrimSpace(strings.TrimPrefix(line, \"// ergo:\")))\n\t\t}\n\t}",
-      "to": "\tfor i in 0..lines.Len() {\n\t\tlet line = strings.TrimSpace(lines[i])\n\t\tif line != \"\" {\n\t\t\tkept = kept.Append(line)\n\t\t}\n\t}",
-      "rule": "Regular doc and line comments are excluded from digests so position and comment edits preserve digests.",
+      "from": "\t\tif strings.HasPrefix(l, \"ergo:\") {\n\t\t\tkept = kept.Append(strings.TrimSpace(strings.TrimPrefix(l, \"ergo:\")))\n",
+      "to": "\t\tif l != \"\" {\n\t\t\tkept = kept.Append(l)\n",
+      "rule": "Only the `// ergo:` directive lines enter the summary: doc comments (which DirectivesAbove never reads) and lint lines are excluded from digests so position and comment edits preserve digests.",
       "killers": [
+        "compiler/check/summary:law:DirectivesExtractAlikeInBothForms",
         "compiler/check/summary:law:PositionShiftKeepsDigest"
       ]
     },

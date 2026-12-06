@@ -106,16 +106,34 @@ func IsDocGroup(p Parsed, g int) bool { IsDocText(p.src[GroupPos(p, g):GroupEnd(
 
 // DirectiveAbove is the argument of directive key (the word after `// `,
 // such as `ergo:alias` or `ergo-lint-disable-next-line`) on the topmost
-// of its lines among the comments directly above offset at (a
-// declaration's or member's position), with its white space trimmed; none
-// when no such line is there. The comments read are the contiguous
-// own-line ones ending on the line above at, each on the line above the
-// next, so the answer is the same for prose and directives in one `//`
-// group (a bare `//` line between them or not) and for a `///` doc group
-// with the `// ergo:` lines below it. A line is `// key` alone or `// key`
-// and white space and the argument.
+// of its lines among the directive lines directly above offset at
+// (DirectivesAbove), with its white space trimmed; none when no such line
+// is there. A line is `// key` alone or `// key` and white space and the
+// argument.
 func DirectiveAbove(p Parsed, at int, key string) option.Option[string] {
-	let mut found option.Option[string] = option.None
+	for d in DirectivesAbove(p, at) {
+		if strings.HasPrefix(d, key) {
+			let rest = d[key.Len():]
+			if rest.Len() == 0 || rest[0] == ' ' || rest[0] == '\t' {
+				return option.Some{strings.TrimSpace(rest)}
+			}
+		}
+	}
+	option.None
+}
+
+// DirectivesAbove is the directive lines (IsDirectiveText) among the
+// comments directly above offset at (a declaration's or member's
+// position), in source order, each its text after `// ` (`ergo:alias
+// Seq`): the one walk every directive reader goes through, which keeps
+// the key with its argument so that a reader of one key (DirectiveAbove)
+// and a reader of all (the checker's summary) read the same lines. The
+// comments read are the contiguous own-line ones ending on the line above
+// at, each on the line above the next, so the answer is the same for
+// prose and directives in one `//` group (a bare `//` line between them
+// or not) and for a `///` doc group with the `// ergo:` lines below it.
+func DirectivesAbove(p Parsed, at int) []string {
+	let mut up = []string{}
 	let mut below = at
 	let mut c = commentEndingBy(p, at) - 1
 	for c >= 0 {
@@ -125,17 +143,53 @@ func DirectiveAbove(p Parsed, at int, key string) option.Option[string] {
 			break
 		}
 		let text = p.src[s:e]
-		let head = "// " + key
-		if strings.HasPrefix(text, head) {
-			let rest = text[head.Len():]
-			if rest.Len() == 0 || rest[0] == ' ' || rest[0] == '\t' {
-				found = option.Some{strings.TrimSpace(rest)}
-			}
+		if IsDirectiveText(text) {
+			up = up.Append(text[3:])
 		}
 		below = s
 		c = c - 1
 	}
-	found
+	let mut out = []string{}
+	let mut i = up.Len() - 1
+	for i >= 0 {
+		out = out.Append(up[i])
+		i = i - 1
+	}
+	out
+}
+
+// DirectivesAreOneWalk: in the sources docLawSource(n, form) writes
+// (the `///` form 0, the `//` form 1, a blank line above the
+// declaration in form 3), DirectivesAbove at the declaration is the
+// seed's directive lines in source order (none across the blank line),
+// and DirectiveAbove(p, at, key) is the argument of the first of them
+// with that key, none when no line has it.
+law DirectivesAreOneWalk(n int) {
+	let mut want = []string{}
+	for d in docLawDirectives(n) {
+		want = want.Append(d[3:])
+	}
+	let mut ok = true
+	for form in []int{0, 1, 3} {
+		let p = Parse(docLawSource(n, form))
+		let ds = DirectivesAbove(p, docLawAt(p))
+		ok = ok && !p.Failed && ds == (if form == 3 { []string{} } else { want })
+		for key in []string{"ergo:alias", "ergo:was", "ergo:aswritten", "ergo-lint-disable-next-line", "ergo:builtin"} {
+			ok = ok && DirectiveAbove(p, docLawAt(p), key) == firstWithKey(ds, key)
+		}
+	}
+	ok
+}
+
+// firstWithKey is the trimmed argument of the first of ds that is key
+// alone or key, a space and the argument.
+func firstWithKey(ds []string, key string) option.Option[string] {
+	for d in ds {
+		if d == key || strings.HasPrefix(d, key+" ") {
+			return option.Some{strings.TrimSpace(strings.TrimPrefix(d, key))}
+		}
+	}
+	option.None
 }
 
 // HasDirectiveAbove reports a line of directive key among the comments

@@ -497,7 +497,7 @@ func builtinDirectiveOutside(s store.Store, k Pkg, t mut Typer, f Fn) {
 	if !IsOwn(f) || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
 		return
 	}
-	let written = DirectiveBuiltin(p, syntax.FuncDeclOf(p.Tree, f.Decl).Doc)
+	let written = DirectiveBuiltin(p, f.Decl)
 	// "// ergo:builtin intbits" stands on any function of its shape
 	// (narrow.ergo, checkIntBits checks it).
 	if written != "" && !f.IntBits {
