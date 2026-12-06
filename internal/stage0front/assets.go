@@ -34,9 +34,13 @@ type assetMeta struct {
 	absPath    string
 	bytes      []byte
 	companions []eval.MapperCompanion
-	importFile loadedFile
-	importSpec *syntax.ImportSpec
-	importPkg  *loadedPackage
+	// companionPaths are the absolute paths of companions, beside the
+	// MapperCompanions' diagnostic keys, for an inventory of what a check
+	// read (Analysis.MappedPaths).
+	companionPaths []string
+	importFile     loadedFile
+	importSpec     *syntax.ImportSpec
+	importPkg      *loadedPackage
 }
 
 func defaultMapperCache() (check.MapperCache, string) {
@@ -265,7 +269,7 @@ func (l *loader) visitAssetImport(p *loadedPackage, imp localImport, stack []*lo
 	}
 	l.texts[relSlash] = string(data)
 
-	companions, compReason := l.loadCompanions(modRoot, p.mod, rule.companions)
+	companions, companionPaths, compReason := l.loadCompanions(modRoot, p.mod, rule.companions)
 	if compReason != "" {
 		l.missing[canonPath] = compReason
 		return true, nil
@@ -278,14 +282,15 @@ func (l *loader) visitAssetImport(p *loadedPackage, imp localImport, stack []*lo
 		isAsset:     true,
 		importOwner: p,
 		assetMeta: &assetMeta{
-			rule:       rule,
-			relPath:    relSlash,
-			absPath:    absAsset,
-			bytes:      data,
-			companions: companions,
-			importFile: p.files[imp.file],
-			importSpec: imp.spec,
-			importPkg:  p,
+			rule:           rule,
+			relPath:        relSlash,
+			absPath:        absAsset,
+			bytes:          data,
+			companions:     companions,
+			companionPaths: companionPaths,
+			importFile:     p.files[imp.file],
+			importSpec:     imp.spec,
+			importPkg:      p,
 		},
 	}
 	ap.imports = []localImport{{path: rule.mapperPkg, file: imp.file, spec: imp.spec}}
@@ -296,22 +301,23 @@ func (l *loader) visitAssetImport(p *loadedPackage, imp localImport, stack []*lo
 	return true, nil
 }
 
-func (l *loader) loadCompanions(modRoot string, mod *depModule, patterns []string) ([]eval.MapperCompanion, string) {
+func (l *loader) loadCompanions(modRoot string, mod *depModule, patterns []string) ([]eval.MapperCompanion, []string, string) {
 	if len(patterns) == 0 {
-		return nil, ""
+		return nil, nil, ""
 	}
 	seen := map[string]bool{}
 	var out []eval.MapperCompanion
+	var absPaths []string
 	for _, pat := range patterns {
 		matches, err := l.collectCompanionPaths(modRoot, pat)
 		if err != nil {
-			return nil, fmt.Sprintf("invalid companion pattern %s: %v", pat, err)
+			return nil, nil, fmt.Sprintf("invalid companion pattern %s: %v", pat, err)
 		}
 		for _, abs := range matches {
 			rel, _ := filepath.Rel(modRoot, abs)
 			relSlash := filepath.ToSlash(rel)
 			if strings.HasPrefix(relSlash, "..") || filepath.IsAbs(rel) {
-				return nil, fmt.Sprintf("companion path %s escapes module root", relSlash)
+				return nil, nil, fmt.Sprintf("companion path %s escapes module root", relSlash)
 			}
 			if seen[relSlash] {
 				continue
@@ -319,14 +325,15 @@ func (l *loader) loadCompanions(modRoot string, mod *depModule, patterns []strin
 			seen[relSlash] = true
 			bytes, rErr := l.fsys.ReadFile(abs)
 			if rErr != nil {
-				return nil, fmt.Sprintf("cannot read companion asset %s: %v", relSlash, rErr)
+				return nil, nil, fmt.Sprintf("cannot read companion asset %s: %v", relSlash, rErr)
 			}
 			diagKey := l.relIn(mod, abs)
 			l.texts[diagKey] = string(bytes)
 			out = append(out, eval.MapperCompanion{Path: diagKey, Bytes: bytes})
+			absPaths = append(absPaths, abs)
 		}
 	}
-	return out, ""
+	return out, absPaths, ""
 }
 
 func (l *loader) collectCompanionPaths(root, pattern string) ([]string, error) {
