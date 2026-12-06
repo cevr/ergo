@@ -904,7 +904,7 @@ func expandGenerating(src string, gen string) ExpandInlineResult {
 	})
 	let pSrc = syntax.Parse(src)
 	let runner = MapperRunner{
-		Call: func(_ MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+		func(_ MapperBudget, input content.ContentInput) MapperInvokeOutcome {
 			InvokeOutput{
 				Out:       content.MappedErgo{Source: strings.ReplaceAll(gen, "T", input.Target), Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}},
 				Steps:     uint32(10),
@@ -921,7 +921,7 @@ func expandGenerating(src string, gen string) ExpandInlineResult {
 		BuildID:  "b1",
 		Budget:   DefaultBudget(),
 	}, DeriveEvaluator{
-		Call: func(preq Phase1DeriveRequest) DerivePlanResult {
+		func(preq Phase1DeriveRequest) DerivePlanResult {
 			DerivePlanMapper{
 				MapperPkg:   "app/gen",
 				MapperFn:    "Schema",
