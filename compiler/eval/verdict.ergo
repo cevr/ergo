@@ -64,6 +64,17 @@ func DefectStopsRun(r LawVerdict) bool {
 	r.Status == StatusIncomplete || (r.Status == StatusDefect && r.InitFault)
 }
 
+// OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
+// budget, or a defect raised while the package initialized (initFault, from
+// before an obligation's body ran) stops the package's run. A defect in a
+// test's or law's body fails only that obligation and the later ones run:
+// each obligation starts in a fresh VM whose globals are initialized again
+// (runZeroArgTarget). To stop at every defect again, drop the initFault
+// test here.
+func OutcomeStopsRun(out Outcome, initFault bool) bool {
+	out.Status == StatusIncomplete || (out.Status == StatusDefect && initFault)
+}
+
 // isBodyDefect reports whether r is a defect in its body: a FAIL verdict
 // that lets the run go on, and that makes the run exit 2.
 func isBodyDefect(r LawVerdict) bool {

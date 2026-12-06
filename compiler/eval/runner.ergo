@@ -194,7 +194,12 @@ func ctlToOutcomeStatus(ctl uint8) uint8 {
 	StatusDefect
 }
 
-func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bool) (Outcome, uint64) {
+// runZeroArgTarget runs one zero-argument test, law or entry function in a
+// fresh VM. It returns the outcome, the builtins it hit, and whether the
+// outcome is a fault of the package's initialization (before the body ran),
+// which is the one kind of defect that stops the package's run
+// (OutcomeStopsRun).
+func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bool) (Outcome, uint64, bool) {
 	let fm = prog.Fns[int(fnIdx)]
 	let kindLabel = if fm.Kind == FnKindTest { "test" } else if fm.Kind == FnKindLaw { "law" } else { "expr" }
 	let isObligation = fm.Kind == FnKindTest || fm.Kind == FnKindLaw
@@ -209,7 +214,7 @@ func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bo
 				Site:      resolveFaultSite(*prog, vm, fm),
 				Steps:     vm.StepsUsed,
 				ValueText: "",
-			}, vm.BuiltinsHit)
+			}, vm.BuiltinsHit, true)
 		}
 	}
 	let ret = ExecuteFunction(prog, &vm, fnIdx, []Val{})
@@ -245,7 +250,7 @@ func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bo
 					Site:      Site{File: fm.FileName, Line: fm.Line, Col: fm.Col},
 					Steps:     vm.StepsUsed + vm2.StepsUsed,
 					ValueText: "",
-				}, vm.BuiltinsHit + vm2.BuiltinsHit)
+				}, vm.BuiltinsHit + vm2.BuiltinsHit, false)
 			}
 		}
 	}
@@ -258,7 +263,7 @@ func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bo
 			Site:      resolveFaultSite(*prog, vm, fm),
 			Steps:     vm.StepsUsed,
 			ValueText: "",
-		}, vm.BuiltinsHit)
+		}, vm.BuiltinsHit, false)
 	}
 	if fm.Kind == FnKindLaw && ret.Tag == TagBool && ret.Data == uint64(0) {
 		return (Outcome{
@@ -269,7 +274,7 @@ func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bo
 			Site:      Site{File: fm.FileName, Line: fm.Line, Col: fm.Col},
 			Steps:     vm.StepsUsed,
 			ValueText: "false",
-		}, vm.BuiltinsHit)
+		}, vm.BuiltinsHit, false)
 	}
 	let vt = if fm.Kind == FnKindTest {
 		""
@@ -286,7 +291,7 @@ func runZeroArgTarget(prog mut Program, fnIdx uint32, budget Budget, initGlob bo
 		Site:      Site{File: fm.FileName, Line: fm.Line, Col: fm.Col},
 		Steps:     vm.StepsUsed,
 		ValueText: vt,
-	}, vm.BuiltinsHit)
+	}, vm.BuiltinsHit, false)
 }
 
 func runParameterizedLaw(prog mut Program, fnIdx uint32, budget Budget, seed uint64) (Outcome, uint64) {
@@ -428,7 +433,7 @@ func EvalPackage(prog mut Program, pkgIdx uint32, budget Budget) Report {
 			uint64(1)
 		}
 		let curBudget = Budget{Steps: remSteps, Depth: budget.Depth, Bytes: budget.Bytes, CaseLimit: budget.CaseLimit}
-		let (out, bh) = if fm.Kind == FnKindLaw && fm.ParamCount > uint32(0) {
+		let (out, bh, initFault) = if fm.Kind == FnKindLaw && fm.ParamCount > uint32(0) {
 			let lv = RunPropertyTarget(prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(curBudget, uint64(0x5eed1234)+uint64(fnIdx)))
 			let vt = if lv.Status == StatusPassed { "true" } else { "false" }
 			(Outcome{
@@ -439,14 +444,14 @@ func EvalPackage(prog mut Program, pkgIdx uint32, budget Budget) Report {
 				Site:      lv.Site,
 				Steps:     lv.Steps,
 				ValueText: vt,
-			}, uint64(0))
+			}, uint64(0), lv.InitFault)
 		} else {
 			runZeroArgTarget(prog, fnIdx, curBudget, true)
 		}
 		outcomes = outcomes.Append(out)
 		totalSteps = totalSteps + out.Steps
 		totalBuiltins = totalBuiltins + bh
-		if out.Status == StatusDefect || out.Status == StatusIncomplete {
+		if OutcomeStopsRun(out, initFault) {
 			stopped = true
 		}
 	}
@@ -457,7 +462,7 @@ func EvalPackage(prog mut Program, pkgIdx uint32, budget Budget) Report {
 func EvalEntryFn(prog mut Program, pkgIdx uint32, fnName string, budget Budget) Outcome {
 	match prog.FnByKey.Get("\(pkgIdx):\(fnName)") {
 	case option.Some{Value: fnIdx}:
-		let (out, _) = runZeroArgTarget(prog, fnIdx, budget, true)
+		let (out, _, _) = runZeroArgTarget(prog, fnIdx, budget, true)
 		out
 	case option.None:
 		Outcome{
@@ -726,6 +731,19 @@ func lawVerdictsOf(src string) []LawVerdict {
 	vs
 }
 
+func packageReportOf(src string) Report {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	EvalPackage(&prog, prog.RootPkg, DefaultBudget())
+}
+
 // BodyDefectIsolatesAndReportsSite: a defect in a test's body fails that
 // test with the site of the faulting expression, and the later tests and
 // laws still run; a defect while the package initializes stops the run.
@@ -740,4 +758,22 @@ test BodyDefectIsolatesAndReportsSite {
 	assert atInit.Len() == 2
 	assert atInit[0].Status == StatusDefect && DefectStopsRun(atInit[0])
 	assert atInit[1].Status == StatusNotRun
+}
+
+// BodyDefectDoesNotStopThePackage: the plain package run (EvalPackage, which
+// evaldump prints without -laws and the Go agreement test compares) runs the
+// tests and laws after a body defect, since each obligation starts in a
+// fresh VM whose globals it initializes, and still stops after a defect
+// while the package initializes.
+test BodyDefectDoesNotStopThePackage {
+	let body = packageReportOf("func zZero() int { 0 }\n\ntest FirstPasses {\n\tassert 1 + 1 == 2\n}\n\ntest SecondDefects {\n\tassert (1 / zZero()) == 0\n}\n\ntest ThirdRuns {\n\tassert true\n}\n\nlaw FourthLawRuns() { true }\n")
+	assert body.Outcomes.Len() == 4
+	assert body.Outcomes[0].Status == StatusPassed
+	assert body.Outcomes[1].Status == StatusDefect
+	assert body.Outcomes[2].Status == StatusPassed
+	assert body.Outcomes[3].Status == StatusPassed
+	let atInit = packageReportOf("let bad = []int{}[1]\n\ntest First {\n\tassert bad == 0\n}\n\ntest Second {\n\tassert 1 == 1\n}\n")
+	assert atInit.Outcomes.Len() == 2
+	assert atInit.Outcomes[0].Status == StatusDefect
+	assert atInit.Outcomes[1].Status == StatusNotRun
 }

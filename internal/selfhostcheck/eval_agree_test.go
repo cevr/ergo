@@ -348,7 +348,7 @@ test SkippedCase {
 }
 `, false),
 
-		singlePkgCase("defect_stops_following", `
+		singlePkgCase("body_defect_following_runs", `
 func zZero() int { 0 }
 
 test FirstPasses {
@@ -359,11 +359,25 @@ test SecondDefects {
 	assert (1 / zZero()) == 0
 }
 
-test ThirdNotRun {
+test ThirdRuns {
 	assert true
 }
 
-law FourthLawNotRun() { true }
+law FourthLawRuns() { true }
+`, false),
+
+		singlePkgCase("init_defect_stops_following", `
+let bad = []int{}[1]
+
+test FirstCarriesInitDefect {
+	assert bad == 0
+}
+
+test SecondNotRun {
+	assert true
+}
+
+law ThirdLawNotRun() { true }
 `, false),
 
 		singlePkgCase("cow_nested_place_assign", `
