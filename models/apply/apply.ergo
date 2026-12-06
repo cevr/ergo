@@ -1,6 +1,6 @@
 // The package apply is the design model of how the code Api applies a
-// plan to the files of a workspace (SEMTOOLS plan, unit ST5; design.md
-// "Compiler-backed MCP and semantic editing"). Checked by
+// plan to the files of a workspace (SEMTOOLS plan, unit ST5; docs/spec/code.md
+// "Plans and apply"). Checked by
 // `ergo test <this folder>`: a breadth-first search of every state in the
 // scope below.
 //

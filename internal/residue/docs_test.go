@@ -1,6 +1,8 @@
 package residue
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +51,54 @@ func TestDocsListedRules(t *testing.T) {
 	} {
 		if _, problems := parseDocLedger(c.ledger); len(problems) != 1 {
 			t.Errorf("%s: problems %v, want 1", c.name, problems)
+		}
+	}
+}
+
+// TestDocsBudgetsHold pins the budget rule on fixed text: a numeric
+// budget is a ceiling in bytes on each file its row governs, and an exact
+// row's budget wins over a glob's. Mutants docs-budget-*.
+func TestDocsBudgetsHold(t *testing.T) {
+	ledger := "README.md\t-\twhat it is\n" +
+		"docs/**/README.md\t100\tone folder\n" +
+		"docs/big/README.md\t200\tthe big folder\n" +
+		"docs/spec/rows.md\t40\trows\n"
+	rows, problems := parseDocLedger(ledger)
+	if len(problems) != 0 {
+		t.Fatalf("parse: %v", problems)
+	}
+	tracked := []string{"README.md", "docs/README.md", "docs/a/README.md", "docs/big/README.md", "docs/spec/rows.md"}
+	at := map[string]int64{"README.md": 1 << 20, "docs/README.md": 100, "docs/a/README.md": 100, "docs/big/README.md": 200, "docs/spec/rows.md": 40}
+	over := func(f string, by int64) map[string]int64 {
+		s := map[string]int64{}
+		for k, v := range at {
+			s[k] = v
+		}
+		s[f] += by
+		return s
+	}
+	for _, c := range []struct {
+		sizes map[string]int64
+		over  []string
+		name  string
+	}{
+		{at, nil, "every file at its budget; a - row holds nothing"},
+		{over("docs/spec/rows.md", 1), []string{"docs/spec/rows.md"}, "an exact row one byte over"},
+		{over("docs/a/README.md", 1), []string{"docs/a/README.md"}, "a glob row holds each of its files"},
+		{over("docs/README.md", 1), []string{"docs/README.md"}, "a glob row at depth zero"},
+		{over("docs/big/README.md", -50), nil, "the exact row's budget counts, not the glob's"},
+		{over("docs/big/README.md", 1), []string{"docs/big/README.md"}, "the exact row's budget is a ceiling"},
+	} {
+		got := docsBudgetProblems(tracked, rows, c.sizes)
+		if len(got) != len(c.over) {
+			t.Errorf("%s: %v, want %v over", c.name, got, c.over)
+			continue
+		}
+		for i, f := range c.over {
+			want := fmt.Sprintf("%s: %d bytes, over its budget of %d bytes", f, c.sizes[f], c.sizes[f]-1)
+			if !strings.HasPrefix(got[i], want) || !strings.Contains(got[i], "move what a check can state into the check, then shrink the document") {
+				t.Errorf("%s: %q, want it to start %q and say how to shrink", c.name, got[i], want)
+			}
 		}
 	}
 }

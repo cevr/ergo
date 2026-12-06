@@ -1,6 +1,6 @@
 # Source positions in generated Go
 
-Measured on 2026-10-11 on branch `wf10/spike-line`. The baseline is main `c1403350`. The measured placement is `28f6ece1`, and the measuring tool is at `4e93573d`. The question comes from Spike B of the Tov/Goose prior-art pass: can generated Go carry `.ef` positions cheaply enough that Go's own toolchain reports user code at `.ef` lines? That covers residual bounds checks, escape reports, panics, stack traces and profiles. NORTH_STAR asks for residual checks to be visible and for operability without "generated-code archaeology". `docs/design.md` asks emitters to carry source mappings.
+Measured on 2026-10-11 on branch `wf10/spike-line`. The baseline is main `c1403350`. The measured placement is `28f6ece1`, and the measuring tool is at `4e93573d`. The question comes from Spike B of the Tov/Goose prior-art pass: can generated Go carry `.ef` positions cheaply enough that Go's own toolchain reports user code at `.ef` lines? That covers residual bounds checks, escape reports, panics, stack traces and profiles. NORTH_STAR asks for residual checks to be visible and for operability without "generated-code archaeology". the retired design sketch asks emitters to carry source mappings.
 
 ## What Effra emits
 

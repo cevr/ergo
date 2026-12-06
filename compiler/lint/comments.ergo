@@ -851,6 +851,8 @@ test CommentsAndDirectives {
 	assert d2.IsDirective && d2.Form == FormQualified && d2.Namespace == "pack" && d2.Rule == "pack/rule"
 	let d3 = ParseDirective("// ergo-lint-disable-next-line no-comments")
 	assert d3.IsDirective && d3.Form == FormMalformed
+	let d4 = ParseDirective("// ergo-lint-disable-next-line no-comments --   ")
+	assert d4.IsDirective && d4.Form == FormMalformed
 
 	let src = "// Pub doc\nfunc Pub() int {\n\t// return value of x\n\tlet x = 1\n\t// let y = x + 2\n\tx\n}\n"
 	let p = syntax.Parse(src)
