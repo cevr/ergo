@@ -155,26 +155,24 @@
       "gap": "not-run-crunch"
     },
     {
-      "name": "format-r11-case-bar-becomes-comma",
-      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "name": "format-r11-case-comma-kept",
+      "origin": "wf10 V-RIFF-FORMAT-CANONICAL-CASE-BARS",
       "file": "compiler/format/pretty.ergo",
       "decl": "rsCaseHead",
-      "from": "\t\t\t\tif int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {\n",
-      "to": "\t\t\t\tif false {\n",
-      "rule": "R11: a case's alternatives keep the separator the source writes, `|` or `,`.",
-      "killers": ["compiler/format:R11MatchArms"],
-      "gap": "not-run-crunch"
+      "from": "\t\t\t\t\tp.dlit(\"|\")\n",
+      "to": "\t\t\t\t\tp.dlit(\",\")\n",
+      "rule": "R11: a case's alternatives print with a bar whatever separator the source writes.",
+      "killers": ["compiler/format:law:CanonicalCaseCommasBecomeBars"]
     },
     {
       "name": "format-r11-case-bar-leads-broken-line",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",
       "decl": "rsCaseHead",
-      "from": "\t\t\t\t\tp.dspace()\n\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n\t\t\t\t\tp.dline(false)\n",
-      "to": "\t\t\t\t\tp.dline(false)\n\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n\t\t\t\t\tp.dspace()\n",
+      "from": "\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n",
+      "to": "\t\t\t\t\tp.dline(false)\n\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n",
       "rule": "R11: a broken line of a case's alternatives ends with its bar; a line that starts with one does not parse.",
-      "killers": ["compiler/format:R11MatchArms", "compiler/format:law:TreePreserved"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/format:R11MatchArms", "compiler/format:law:TreePreserved"]
     },
     {
       "name": "format-r12-catch-always-block",
@@ -272,8 +270,7 @@
       "from": "bits.Unsigned64(int64(seed))*uint64(2654435761)",
       "to": "uint64(seed)*uint64(2654435761)",
       "rule": "A generated program's seed may be any int: its bits, not a checked conversion, make the stream.",
-      "killers": ["compiler/format:law:OneLayoutPerTree"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/format:law:OneLayoutPerTree"]
     }
   ]
 }
