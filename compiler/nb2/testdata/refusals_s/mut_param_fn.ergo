@@ -1,0 +1,12 @@
+// A function value with a mut parameter is refused: closures.ergo:295
+// hardcodes MutArgs false (types.ergo:95).
+type B { xs []int }
+
+type W { write func(b mut B) }
+
+func Main(argc int) int {
+	let w = W{func(b mut B) { b.xs = b.xs.Append(1) }}
+	let mut b = B{[]int{}}
+	w.write(&b)
+	b.xs.Len()
+}
