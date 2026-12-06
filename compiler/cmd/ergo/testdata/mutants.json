@@ -599,6 +599,16 @@
       "to": "\t\tpkgPath",
       "rule": "Qualified fix passes inside github.com/cevr/ergo/std/<p> receive <p> with the std module prefix cut off.",
       "killers": ["compiler/cmd/ergo:law:RunQualifiedModePassRespectsStdPkg"]
+    },
+    {
+      "name": "cli-fix-doc-comments-writes-under-check",
+      "origin": "wf10 V-DOC-FIX-CLI",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeDocCommentFix",
+      "from": "\t\t\t\tif write {\n",
+      "to": "\t\t\t\tif true {\n",
+      "rule": "ergo fix --doc-comments --check (and --dry-run) reports the doc strings it would write and leaves every file as it was.",
+      "killers": ["compiler/cmd/ergo:FixDocStringsFlag"]
     }
   ]
 }

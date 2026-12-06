@@ -26,6 +26,7 @@ type FixOptions {
 	DryRun      bool,
 	Json        bool,
 	Comments    bool,
+	DocComments bool,
 	Len         bool,
 	GlobalFuncs bool,
 	StdTypes    bool,
@@ -64,6 +65,7 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 		DryRun:      false,
 		Json:        false,
 		Comments:    false,
+		DocComments: false,
 		Len:         false,
 		GlobalFuncs: false,
 		StdTypes:    false,
@@ -112,6 +114,11 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 			}
 			if arg == "--comments" {
 				opts.Comments = true
+				i = i + 1
+				continue
+			}
+			if arg == "--doc-comments" {
+				opts.DocComments = true
 				i = i + 1
 				continue
 			}
@@ -164,6 +171,9 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 	}
 	let mut specials = 0
 	if opts.Comments {
+		specials = specials + 1
+	}
+	if opts.DocComments {
 		specials = specials + 1
 	}
 	if opts.Len {
@@ -281,6 +291,9 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 	let write = !opts.Check && !opts.DryRun
 	if opts.Comments {
 		return try executeCommentFix(store, workDir, write)
+	}
+	if opts.DocComments {
+		return try executeDocCommentFix(store, workDir, write)
 	}
 	if opts.Len {
 		return try executeLenFix(store, workDir, write)
@@ -624,6 +637,32 @@ type bindFilePair {
 	FullPath string,
 	DispPath string,
 	Src      string,
+}
+
+// executeDocCommentFix rewrites each package file through
+// fix.DocStringsSource: the `//` documentation of exported declarations
+// becomes a `///` doc string; it writes a changed file only when write.
+func executeDocCommentFix(store driver.PkgStore, workDir string, write bool) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
+	let mut changed = []fixChangeItem{}
+	for pidx in 0..int(store.PkgCount) {
+		for fp in driver.PackageFiles(store, uint32(pidx)) {
+			let src = try readFixFile(fp)
+			let out = fix.DocStringsSource(src)
+			if out != src {
+				changed = changed.Append(fixChangeItem{File: modcheck.DisplayPath(workDir, fp), Note: "doc-comments"})
+				if write {
+					try writeFixFile(fp, out)
+				}
+			}
+		}
+	}
+	fixSummaryData{
+		Written:   write && changed.Len() > 0,
+		Rounds:    1,
+		Changed:   changed,
+		Linted:    []fixChangeItem{},
+		Remaining: []CheckFinding{},
+	}
 }
 
 func executeLenFix(store driver.PkgStore, workDir string, write bool) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
@@ -1098,4 +1137,40 @@ test FixCmdCheckAndWriteAndComments {
 		fs.Files.ReadFile("/ws/pkg/a.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	}
 	assert !strings.Contains(strippedSrc, "stray note")
+}
+
+test FixDocStringsFlag {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let orig = "// Double doubles n.\nfunc Double(n int) int {\n\tn * 2\n}\n"
+	mem.WriteFile("/ws/pkg/a.ergo", orig) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let run = func(args []string) (int, string, string) {
+		let rec = io.NewRecorder()
+		let code = with context {
+			fs.Files:  mem,
+			fs.Writes: mem,
+			io.Stdout: rec,
+			io.Stderr: rec,
+		} {
+			RunFix(args, "/ws", []string{})
+		}
+		let text = with context { fs.Files: mem } {
+			fs.Files.ReadFile("/ws/pkg/a.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+		}
+		(code, rec.Text(), text)
+	}
+	let (checkCode, checkOut, checkSrc) = run([]string{"--doc-comments", "--check", "--json"})
+	assert checkCode == 1
+	assert strings.Contains(checkOut, `"note":"doc-comments"`)
+	assert checkSrc == orig
+	let (dryCode, _, drySrc) = run([]string{"--doc-comments", "--dry-run"})
+	assert dryCode == 0
+	assert drySrc == orig
+	let (writeCode, _, writeSrc) = run([]string{"--doc-comments", "--json"})
+	assert writeCode == 0
+	assert writeSrc == "/"+orig
+	let (againCode, _, againSrc) = run([]string{"--doc-comments", "--check"})
+	assert againCode == 0
+	assert againSrc == writeSrc
 }
