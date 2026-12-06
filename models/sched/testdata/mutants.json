@@ -72,14 +72,14 @@
       "killers": ["models/sched:law:IoDesign.NoLostCompletion"]
     },
     {
-      "name": "sched-recheck-skips-ring",
-      "origin": "wf10 NB-5A (not-run-crunch)",
+      "name": "sched-recheck-skips-inject",
+      "origin": "wf10 MODELS-SCHED-HUNT-PASS (replaces sched-recheck-skips-ring)",
       "file": "models/sched/sched.ergo",
       "decl": "anyWork",
       "from": "\tif w.Inj.Len() > 0 || w.R[i] >= 0 || (fault != RingLostWakeFault && ownFirst(w, i)) {\n",
-      "to": "\tif w.Inj.Len() > 0 || w.R[i] >= 0 || false {\n",
-      "rule": "The recheck before a sleep looks at the worker's own completions and inbox too; a completion reaped by nobody waits with every worker asleep once its kick is spent.",
-      "killers": ["models/sched:law:IoDesign.NoLostCompletion"]
+      "to": "\tif false || w.R[i] >= 0 || (fault != RingLostWakeFault && ownFirst(w, i)) {\n",
+      "rule": "The recheck after the announce looks at the inject queue: an outside wake that lands there after the hunter's pass looked at it sees the hunter counted searching and writes no token, so a hunter that misses it sleeps with every worker asleep. It replaces sched-recheck-skips-ring (the recheck skipping the worker's own completions and inbox), which no faithful model can observe: every completion and every cancel request sets its owner's kick, the ring's wait returns while one is pending, and only a Wakeup spends the kick, after which the worker reaps and drains before any take or steal; the recheck's look at its own sources saves a sleep, it closes no race.",
+      "killers": ["models/sched:law:Design.NoReadyWhileAllAsleep"]
     },
     {
       "name": "sched-hunter-reaps-and-hunts",
