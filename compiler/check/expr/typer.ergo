@@ -484,8 +484,33 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	}
 	if record {
 		checkMatchTotalityAndControl(s, k, &t)
+		checkDeclCycles(s, k, &t)
 	}
 	t
+}
+
+// checkDeclCycles reports the package's instantiation cycles, its types',
+// signatures' and bodies' (mono.go), and its loops of aliases (decl.go
+// aliasOf): S108 each.
+func checkDeclCycles(s mut store.Store, k Pkg, t mut Typer) {
+	let mut bodies = []types.BodyInst{}
+	for inst in t.Insts {
+		if inst.Fn < 0 || inst.Fn >= k.Fns.Len() || !IsOwn(k.Fns[inst.Fn]) || !IsOwn(inst.Callee) {
+			continue
+		}
+		let (cf, row) = bind.RowOf(k.Ps, inst.Call)
+		let cp = k.Parsed[cf]
+		let call = syntax.NodeAt(cp.Tree, row)
+		let at = syntax.NodePos(cp, call)
+		bodies = bodies.Append(types.BodyInst{File: k.Fns[inst.Fn].File, Decl: k.Fns[inst.Fn].Decl, Offset: at, Length: syntax.NodeEnd(cp, call) - at, CalleeFile: inst.Callee.File, CalleeDecl: inst.Callee.Decl, Callee: types.NameText(k.Parsed[inst.Callee.File], inst.Callee.Name), Args: inst.Args})
+	}
+	let fks = types.SolveFuncKinds(*s, k.Parsed, k.Ext, k.Kinds)
+	for c in types.CyclesWith(*s, k.Parsed, k.Kinds, fks, k.Ext, k.Foreign, k.Ifaces, bodies) {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: c.File, Offset: c.Offset, Length: c.Length, Code: "S108", Message: "instantiation cycle: \(c.Inst) is instantiated with \(c.Arg), which grows on every round, so its instances never end (types.md, Generics 6; Go rejects it too)"})
+	}
+	for a in types.AliasLoops(*s, k.Parsed) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: a.File, At: a.At, Code: "S108", Message: "the alias \(a.Name) names itself (types.md, Unions 7)"})
+	}
 }
 
 // builtinDirectiveOutside reports a builtin directive on the function f
@@ -497,7 +522,7 @@ func builtinDirectiveOutside(s store.Store, k Pkg, t mut Typer, f Fn) {
 	if !IsOwn(f) || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
 		return
 	}
-	let written = DirectiveBuiltin(p, syntax.FuncDeclOf(p.Tree, f.Decl).Doc)
+	let written = DirectiveBuiltin(p, f.Decl)
 	// "// ergo:builtin intbits" stands on any function of its shape
 	// (narrow.ergo, checkIntBits checks it).
 	if written != "" && !f.IntBits {
@@ -1976,12 +2001,14 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			let kind = store.KindOfType(*s, a.Value)
 			if (kind == store.KSlice || kind == store.KArray) && syntax.Len(ie.Indices) == 1 {
 				index(s, k, t, syntax.Item(tr, ie.Indices, 0))
+				checkConstIndex(s, k, t, ie.X, a.Value, syntax.Item(tr, ie.Indices, 0))
 				out = some(lastOperand(*s, a.Value))
 			} else if syntax.Len(ie.Indices) == 1 && kind != store.KSlice && isStringType(s, k, a.Value) {
 				// A string's index is its byte, a uint8, wherever it
 				// stands (expr.go index: Typ[Uint8]): int(s[0] - '0')
 				// subtracts in uint8 and then converts.
 				index(s, k, t, syntax.Item(tr, ie.Indices, 0))
+				checkConstIndex(s, k, t, ie.X, a.Value, syntax.Item(tr, ie.Indices, 0))
 				out = some(store.TBasic(s, bUint8))
 			} else if syntax.Len(ie.Indices) == 1 && dense.Index(x) != t.writeTarget && isMapType(s, k, a.Value) {
 				// A read has no value for a missing key (types.md, Loops
@@ -2095,6 +2122,7 @@ func sliced(s mut store.Store, k Pkg, t mut Typer, se syntax.SliceExpr) option.O
 		case option.None:
 		}
 	}
+	checkSliceBounds(s, k, t, se, xt)
 	match xt {
 	case option.Some[dense.ID[store.TKey]] as a:
 		// A refined base has no slice (types.md, Refinements 7; the
@@ -2353,6 +2381,24 @@ func nameAt(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
 
 // ident is the type of the name x: a parameter's, a local's, a function's
 // (not a generic one's: its instance is the call's), true or false.
+// isEntryValue is whether the name x of the package function f is main
+// written where a value stands, not called.
+func isEntryValue(k Pkg, t Typer, f int, x dense.ID[syntax.Node]) bool {
+	let fp = k.Parsed[k.Fns[f].File]
+	if syntax.KindOf(fp.Tree, k.Fns[f].Decl) != syntax.KFuncDecl || syntax.FuncDeclOf(fp.Tree, k.Fns[f].Decl).Recv != dense.NoID[syntax.Node]() || types.NameText(fp, k.Fns[f].Name) != "main" {
+		return false
+	}
+	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, x))) {
+	case option.Some{up}:
+		let (uf, row) = bind.RowOf(k.Ps, up)
+		let q = k.Parsed[uf]
+		let parent = syntax.NodeAt(q.Tree, row)
+		!(syntax.KindOf(q.Tree, parent) == syntax.KCallExpr && unparen(q.Tree, syntax.CallExprOf(q.Tree, parent).Fun) == x)
+	case option.None:
+		true
+	}
+}
+
 func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
 	case bind.Declared as d:
@@ -2372,6 +2418,13 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 		case option.None:
 		}
 		let f = fnOf(k, t, d.At)
+		if f >= 0 && isEntryValue(k, *t, f, x) {
+			// Only the host calls main, so it is never a value (expr.go
+			// ident; D10).
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S113", Message: "main is called only by the host, so it is not a value (rows.md, Capability rows 4)"})
+			markBadNode(k, t, x, uint8(1))
+			return option.None
+		}
 		if f >= 0 && k.Fns[f].Params.Len() == 0 {
 			return some(k.Fns[f].Sig)
 		}

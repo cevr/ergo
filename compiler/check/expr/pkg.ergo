@@ -78,19 +78,56 @@ let BuiltinWrappers = []string{"embed.File embedded", "codec.Encode encode", "co
 // wrapperList is BuiltinWrappers as one line of text.
 func wrapperList() string { strings.Join(BuiltinWrappers, ", ") }
 
-// DirectiveBuiltin is the name a "// ergo:builtin NAME" line of the doc
-// comment group doc writes; "" when it has none.
-func DirectiveBuiltin(p syntax.Parsed, doc int) string {
-	if doc < 0 {
-		return ""
+// DirectiveBuiltin is the name a "// ergo:builtin NAME" line above
+// declaration d writes, read by position (syntax.DirectiveAbove), so that
+// the `//` form and the `///` form answer alike; "" when it has none.
+func DirectiveBuiltin(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:builtin") {
+	case option.Some{b}:
+		b
+	case option.None:
+		""
 	}
-	for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, doc):syntax.GroupEnd(p, doc)], "\n") {
-		let t = strings.TrimSpace(l)
-		if strings.HasPrefix(t, "// ergo:builtin ") {
-			return strings.TrimSpace(t["// ergo:builtin ".Len():t.Len()])
+}
+
+// BuiltinsReadAlikeInBothForms: a function under seed n's directive lines
+// (an `// ergo:builtin` line of intbits or hash, an alias and a lint
+// line, each by n, in either order), in the `//` form and the `///` form
+// (directiveForms): DirectiveBuiltin, hasIntBitsDirective and
+// bind.Aliased read each the same in both, and as written.
+law BuiltinsReadAlikeInBothForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let builtin = if m%3 == 1 { "intbits" } else if m%3 == 2 { "hash" } else { "" }
+	let all = []string{if builtin == "" { "" } else { "// ergo:builtin " + builtin }, if m/4%2 == 1 { "// ergo:alias Al" } else { "" }, if m/8%2 == 1 { "// ergo-lint-disable-next-line no-comments" } else { "" }}
+	let mut dirs = []string{}
+	for i in 0..3 {
+		let d = all[if m/16%2 == 1 { 2 - i } else { i }]
+		if d != "" {
+			dirs = dirs.Append(d)
 		}
 	}
-	""
+	let mut ok = true
+	for p in directiveForms(m, dirs, "func F(x int32) uint32 { 0 }\n") {
+		let d = lastDecl(p)
+		ok = ok && !p.Failed && DirectiveBuiltin(p, d) == builtin && hasIntBitsDirective(p, d) == (builtin == "intbits") && bind.Aliased(p, d) == (m/4%2 == 1)
+	}
+	ok
+}
+
+// directiveForms is declaration decl under the directive lines dirs in
+// the two forms of seed m: the `//` form (prose, a bare `//` line by m
+// and the directives, one group) and the `///` form (a doc string, then
+// the directive lines), after an earlier declaration by m.
+func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
+}
+
+// lastDecl is p's last top-level declaration.
+func lastDecl(p syntax.Parsed) dense.ID[syntax.Node] {
+	let ds = syntax.TopDecls(p)
+	ds[ds.Len()-1]
 }
 
 // wrapperBuiltin is written, the builtin the directive of the function
@@ -621,7 +658,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				[]bool{}
 			}
 			let facts = factsOf(*s, p, types.NameText(p, fd.Name), fd.Type, sig, closers)
-			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, fd.Doc)), Alias: syntax.HasAliasDirective(p, fd.Doc), IntBits: hasIntBitsDirective(p, fd.Doc), fromDep: -1})
+			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, f.Decl)), Alias: bind.Aliased(p, f.Decl), IntBits: hasIntBitsDirective(p, f.Decl), fromDep: -1})
 		case _:
 		}
 	}

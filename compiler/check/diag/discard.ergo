@@ -184,6 +184,106 @@ func dropList(d dropper, o mut drops, l syntax.List, discardTail bool) {
 	for i in 0..n {
 		dropStmt(d, o, syntax.Item(tr, l, i), i < n-1 || discardTail)
 	}
+	if n > 0 && discardTail {
+		droppedTail(d, o, syntax.Item(tr, l, n-1))
+	}
+}
+
+// droppedTail is S110 for a discarded tail that is a pure value, under
+// the one statement-position rule (rows.md, Totality 3): the last
+// statement of a list whose value nothing reads (a body with no result
+// and the arms of its final if or match, a loop's body, a with or a
+// trailing block whose value is dropped) is a literal, a name, an
+// operator, a selector or an index (UnusedValues' forms), so its value
+// is dropped and it does nothing else. A tail of an error type is a
+// failure (rows.md, Error rows 4), not a dropped value, so a name, a
+// selector or an index is refused only when its type is known and is no
+// named type, instance or type parameter.
+func droppedTail(d dropper, o mut drops, x dense.ID[syntax.Node]) {
+	let p = d.k.Parsed[o.file]
+	let e = match syntax.ViewOf(p.Tree, x) {
+	case syntax.ExprStmt as es:
+		es.X
+	case _:
+		return
+	}
+	if !droppedValue(p, e) {
+		return
+	}
+	let y = dun(p.Tree, e)
+	let kd = syntax.KindOf(p.Tree, y)
+	if !(kd == syntax.KBasicLit || kd == syntax.KBinaryExpr || kd == syntax.KUnaryExpr || valueKind(d, o.file, y)) {
+		return
+	}
+	let at = syntax.NodePos(p, e)
+	o.out = o.out.Append(Diag{File: o.file, Offset: at, Length: syntax.NodeEnd(p, e) - at, Code: CodeUnused, Message: "this value is not used; an expression statement is a call, try, catch or with"})
+}
+
+// DiscardedTailValuesAreRefused: the one statement-position rule
+// (rows.md, Totality 3) reaches the tail of a body with no result, through
+// its final if and match and into a loop's body: a pure value there (a
+// literal, a name, an operator, an index) is S110 "this value is not
+// used" once, at the value (Stage 0 stage_c_test.go void-value-arm, harvest
+// ae0b1807; review_test.go function-value-discarded-tail, 88fddcc1). The
+// same tail in a function with a result is its value, and a name of an
+// error type that ends a body with no result is a failure (Error rows 4):
+// neither is refused. Seed n picks the value, where it stands and whether
+// the body has a result.
+law DiscardedTailValuesAreRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let v = []string{"1", "x", "x + 1", "-x", "(x)", "xs[0]"}[m%6]
+	let used = m/6%3 == 1
+	let errTail = m/6%3 == 2
+	let w = m / 18 % 4
+	// The other arm is 0 where the body has a result, empty where not.
+	let other = if used { "0" } else { "" }
+	let body = if w == 0 {
+		v
+	} else if w == 1 {
+		"if c { \(v) } else { \(other) }"
+	} else if w == 2 {
+		"match x {\n\tcase 0:\n\t\t\(v)\n\tcase _:\n\t\t\(other)\n\t}"
+	} else if used {
+		"if c { 0 } else { \(v) }"
+	} else {
+		"for _ in xs {\n\t\t\(v)\n\t}"
+	}
+	let src = if errTail {
+		"type E { code int }\n\nfunc F(c bool, x int, xs []int, e E) fails E {\n\tif c { e } else { e }\n}\n"
+	} else if used {
+		"func F(c bool, x int, xs []int) int {\n\t\(body)\n}\n"
+	} else {
+		"func F(c bool, x int, xs []int) {\n\t\(body)\n}\n"
+	}
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut got = 0
+	let mut ok = !files[0].Parsed.Failed
+	for g in Dropped(s, k, t, footprint.Of(s, k, t), Map[string, Map[string, bool]]{}) {
+		got = got + 1
+		ok = ok && g.Code == CodeUnused && g.Length == v.Len()
+	}
+	ok && got == (if used || errTail { 0 } else { 1 })
+}
+
+// valueKind is whether x's type is known and can hold no error value: a
+// basic type, a slice, a map, an array, a function or a tuple.
+func valueKind(d dropper, file int, x dense.ID[syntax.Node]) bool {
+	let n = bind.PNodeOf(d.k.Ps, file, x)
+	if !dense.In(d.types, n) {
+		return false
+	}
+	match dense.Unpack(dense.Of(d.types, n)) {
+	case option.Some{ty}:
+		let kind = store.KindOfType(d.s, ty)
+		kind == store.KBasic || kind == store.KSlice || kind == store.KMap || kind == store.KArray || kind == store.KSig || kind == store.KTuple
+	case option.None:
+		false
+	}
 }
 
 func dropBlock(d dropper, o mut drops, b dense.ID[syntax.Node], discardTail bool) {

@@ -6,7 +6,8 @@ import dense
 // a selector or an index: not a call, try, catch or with, so its value is
 // dropped and it does nothing else (the Go checker's unusedValue,
 // internal/stage0/check/stmt.go). The last statement is the body's value
-// or its discarded tail, which this part does not decide yet.
+// or its discarded tail, which Dropped decides (droppedTail), where it
+// knows which tails nothing reads.
 func UnusedValues(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
 	for f, p in k {
