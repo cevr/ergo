@@ -97,6 +97,11 @@ type PersistenceChecks {
 		CheckAgreesWithMemory(steps)
 	},
 
+	// SqliteAgreesOnCommitmentMovesAndReplaces verifies the agreement of SqliteAgreesWithMemory over one sequence its draws seldom reach: a commitment added, assigned, released, assigned, decided, reopened and set, then the queues of two sessions replaced, ses-1 before and after ses-0, so a session's revision is its last replace.
+	law SqliteAgreesOnCommitmentMovesAndReplaces() {
+		CheckAgreesWithMemory([]int{7, 8, 128, 8, 10, 63, 127, 27, 126, 27})
+	},
+
 	// SchemaVersionFenceRefusesFutureVersion verifies that future schema versions are refused cleanly on Open.
 	law SchemaVersionFenceRefusesFutureVersion() {
 		CheckVersionFence(1) && CheckVersionFence(2)
@@ -335,7 +340,7 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 	case 26:
 		orchestrate.MarkLaneLanded{Host: "box", Path: "/lanes/\(slot)", Head: head, Commit: "m-\(slot)"}
 	case 27:
-		orchestrate.ReplaceQueue{Session: "ses-1", Revision: index, Items: replaceItems(slot, queueKey), Close: "superseded", Reason: "law", Repo: json.Present[string]{"repo"}}
+		orchestrate.ReplaceQueue{Session: "ses-\(slot % 2)", Revision: index, Items: replaceItems(slot, queueKey), Close: "superseded", Reason: "law", Repo: json.Present[string]{"repo"}}
 	case 28:
 		orchestrate.SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present[string]{"{\"rank\":\"A\"}"} }}
 	case 29:

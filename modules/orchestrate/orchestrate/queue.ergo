@@ -143,7 +143,7 @@ func queueKeys(q SessionQueue) []string {
 	out
 }
 
-// ReplaceQueueIsWhole verifies that a replace leaves the session's queue exactly its items, at its revision, closes each entry it leaves out with its kind and reason, keeps another session's queue as it was, and that a replace with one item it refuses changes nothing.
+// ReplaceQueueIsWhole verifies that a replace leaves the session's queue exactly its items, at its revision, closes each entry it leaves out with its kind and reason, keeps another session's queue as it was and is refused AlreadyExists for a key that queue holds, and that a replace with one item it refuses changes nothing.
 law ReplaceQueueIsWhole(keep bool, revision int, other int) {
 	let rev = ((revision % 1000) + 1000) % 1000
 	let mut s = lawApply(EmptyState(), lawEnv("rq-1", "law", 0, lawReplace("ses-a", 1, []QueueEntry{lawEntry("a:pool", 0), lawEntry("a:token", 1)})))
@@ -151,6 +151,18 @@ law ReplaceQueueIsWhole(keep bool, revision int, other int) {
 	let before = s
 	let bad = lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("a:new", 0), QueueEntry{..lawEntry("a:bad", 1), Meta: json.Present[string]{"{ not json"}}})
 	let refused = decideOutcome(s, lawEnv("rq-bad", "law", 2, bad))
+	let stolen = decideOutcome(s, lawEnv("rq-steal", "law", 2, lawReplace("ses-a", rev+2, []QueueEntry{lawEntry("b:pool", 0)})))
+	let stealRefused = match stolen {
+	case decidedRefused as r:
+		match r.Refusal {
+		case AlreadyExists:
+			true
+		case NotFound | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
+			false
+		}
+	case decidedEvents:
+		false
+	}
 	let items = if keep { []QueueEntry{lawEntry("a:token", 0)} } else { []QueueEntry{} }
 	s = lawApply(s, lawEnv("rq-3", "law", 3, lawReplace("ses-a", rev+2, items)))
 	let a = SessionQueueOf(s, "ses-a")
@@ -168,5 +180,5 @@ law ReplaceQueueIsWhole(keep bool, revision int, other int) {
 	case decidedEvents:
 		false
 	}
-	refusedWhole && a.Revision == rev+2 && queueKeys(a) == wantKeys && closedPool && tokenClosed != keep && SessionQueueOf(s, "ses-b") == SessionQueueOf(before, "ses-b") && SessionQueueOf(EmptyState(), "ses-none") == SessionQueue{Session: "ses-none", Revision: 0, Items: []QueueItem{}}
+	refusedWhole && stealRefused && a.Revision == rev+2 && queueKeys(a) == wantKeys && closedPool && tokenClosed != keep && SessionQueueOf(s, "ses-b") == SessionQueueOf(before, "ses-b") && SessionQueueOf(EmptyState(), "ses-none") == SessionQueue{Session: "ses-none", Revision: 0, Items: []QueueItem{}}
 }

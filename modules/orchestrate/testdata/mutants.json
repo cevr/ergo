@@ -1619,6 +1619,262 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "delta-replace-keeps-left-out",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/queue.ergo",
+      "from": "\t\tif q.Session == session && !slices.Contains(kept, k) {\n",
+      "to": "\t\tif q.Session == session && !slices.Contains(kept, k) && false {\n",
+      "rule": "A queue replace removes every entry of the session's queue it leaves out: ReplaceQueueIsWhole.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReplaceQueueIsWhole"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-replace-drops-revision",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/events.ergo",
+      "from": "\t\tState{..state, QueueRevisions: state.QueueRevisions.Put(e.Session, e.Revision)}\n",
+      "to": "\t\tState{..state, QueueRevisions: state.QueueRevisions.Put(e.Session, 0)}\n",
+      "rule": "A queue replace leaves the session's queue at its revision: ReplaceQueueIsWhole.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReplaceQueueIsWhole"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-replace-takes-other-session-key",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/queue.ergo",
+      "from": "\t\t\tif held.Value.Session != session && held.Value.Session != json.Absent {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A replace refuses a key another session's queue holds, and keeps that queue as it was: ReplaceQueueIsWhole.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReplaceQueueIsWhole"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-sqlite-revision-first-replace",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/sqlite/queue.ergo",
+      "from": "\tfor row in try queryTx(replacedSelect+where+\" ORDER BY seq ASC\", args) {\n",
+      "to": "\tfor row in try queryTx(replacedSelect+where+\" ORDER BY seq DESC\", args) {\n",
+      "rule": "The SQLite store reads a session's revision from its last replace in the event log (no schema column): PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-next-number-ignores-land-queue",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/landing.ergo",
+      "from": "\t\t\tif n > top {\n\t\t\t\ttop = n\n\t\t\t}\n",
+      "to": "\t\t\tif n > top && false {\n\t\t\t\ttop = n\n\t\t\t}\n",
+      "rule": "A numberless landing never takes a number a begun landing took for a queued head: LandingNumberIsTheRunsNext.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LandingNumberIsTheRunsNext"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-landing-number-clash-accepted",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/landing.ergo",
+      "from": "\t\t\tif held.Value.GroupID != c.GroupID || held.Value.Head != c.Head {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A landing number another group or head holds is refused AlreadyExists, the held landing kept: LandingNumberIsTheRunsNext.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LandingNumberIsTheRunsNext"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-next-number-not-past-top",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/landing.ergo",
+      "from": "\ttop + 1\n}\n",
+      "to": "\ttop\n}\n",
+      "rule": "A numberless landing takes one past the run's highest number: LandingNumberIsTheRunsNext.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LandingNumberIsTheRunsNext"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-landed-commitment-reopens",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\tcase (CommitDecided | CommitWithdrawn, ActCommitReopen):\n\t\tmachines.Enter[CommitmentStatus]{Next: CommitOpen}\n",
+      "to": "\tcase (CommitDecided | CommitWithdrawn, ActCommitReopen):\n\t\tmachines.Enter[CommitmentStatus]{Next: CommitAssigned}\n",
+      "rule": "Reopen opens a decided or withdrawn commitment: ClosedCommitmentOnlyReopens.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ClosedCommitmentOnlyReopens"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-release-stays-assigned",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\tcase (CommitAssigned, ActCommitRelease):\n\t\tmachines.Enter[CommitmentStatus]{Next: CommitOpen}\n",
+      "to": "\tcase (CommitAssigned, ActCommitRelease):\n\t\tmachines.Enter[CommitmentStatus]{Next: CommitAssigned}\n",
+      "rule": "Release gives an assigned commitment back open: ReleaseOnlyFromAssigned.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReleaseOnlyFromAssigned"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-set-enters-open",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\tcase (CommitAssigned, ActCommitSet):\n\t\tmachines.Stay[CommitmentStatus]{Next: CommitAssigned}\n",
+      "to": "\tcase (CommitAssigned, ActCommitSet):\n\t\tmachines.Stay[CommitmentStatus]{Next: CommitOpen}\n",
+      "rule": "Set keeps an assigned commitment's status: SetKeepsTheStatus.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:SetKeepsTheStatus"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-landed-takes-set",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\tcase (CommitLanded, ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitSet | ActCommitRelease | ActCommitReopen):\n\t\tmachines.Reject\n",
+      "to": "\tcase (CommitLanded, ActCommitSet):\n\t\tmachines.Stay[CommitmentStatus]{Next: CommitLanded}\n\tcase (CommitLanded, ActCommitAssign | ActCommitLand | ActCommitDecide | ActCommitWithdraw | ActCommitRelease | ActCommitReopen):\n\t\tmachines.Reject\n",
+      "rule": "A landed commitment takes no action: LandedCommitmentTakesNoAction.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LandedCommitmentTakesNoAction"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-move-keeps-owner",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "Status: CommitOpen, Owner: option.None, Lane: option.None, DecisionNote: note",
+      "to": "Status: CommitOpen, Owner: cur.Value.Owner, Lane: option.None, DecisionNote: note",
+      "rule": "Release and reopen leave a commitment with no owner: CommitmentMovesAfterAdd.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:CommitmentMovesAfterAdd"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-reopen-keeps-close",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\t\tlet closes = if reopened { state.Closes.Delete(CommitmentThing(id)) } else { state.Closes }\n",
+      "to": "\t\tlet closes = state.Closes\n",
+      "rule": "Reopen drops the commitment's close: CommitmentMovesAfterAdd.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:CommitmentMovesAfterAdd"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-set-drops-kept-title",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/orchestrate/commitment.ergo",
+      "from": "\t\tcase json.Absent:\n\t\t\tcur.Value.Title\n",
+      "to": "\t\tcase json.Absent:\n\t\t\t\"\"\n",
+      "rule": "Set keeps the title it does not name: CommitmentMovesAfterAdd.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:CommitmentMovesAfterAdd"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-sqlite-reopen-keeps-close",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/sqlite/commitment.ergo",
+      "from": "\t\tlet _ = try execTx(\"DELETE FROM closes WHERE kind = 'commitment' AND key = ?\", []sql.Value{sql.Text{e.ID}})\n",
+      "to": "",
+      "rule": "The SQLite projection of a reopen drops the commitment's close as Apply does: PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "delta-sqlite-release-keeps-owner",
+      "origin": "wf10/ORCH-LEDGER-DELTA r1",
+      "file": "modules/orchestrate/sqlite/commitment.ergo",
+      "from": "SET status = 'open', owner = NULL, lane = NULL, updated_at = ?",
+      "to": "SET status = 'open', lane = NULL, updated_at = ?",
+      "rule": "The SQLite projection of a release clears the owner as Apply does: PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesOnCommitmentMovesAndReplaces"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }
