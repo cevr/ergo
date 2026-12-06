@@ -18,7 +18,7 @@ func ErrorMethods(k []syntax.Parsed) []Diag {
 			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
 				let td = syntax.TypeDeclOf(p.Tree, d)
 				if specNoun(p, td.Spec) == "a union" {
-					unions[textAt(p, td.Name)] = unionNames(p, td.Spec)
+					unions[syntax.NodeText(p, td.Name)] = unionNames(p, td.Spec)
 				}
 			}
 		}
@@ -38,7 +38,7 @@ func ErrorMethods(k []syntax.Parsed) []Diag {
 				continue
 			}
 			let fd = syntax.FuncDeclOf(p.Tree, d)
-			if has(fd.Recv) || textAt(p, fd.Name) != "Error" {
+			if has(fd.Recv) || syntax.NodeText(p, fd.Name) != "Error" {
 				continue
 			}
 			let owner = firstParamName(p, fd.Type)
@@ -60,7 +60,7 @@ func unionNames(p syntax.Parsed, spec dense.Opt[syntax.Node]) []string {
 			for i in 0..syntax.Len(it.Members) {
 				let m = syntax.Item(p.Tree, it.Members, i)
 				if syntax.KindOf(p.Tree, m) == syntax.KIdent {
-					out = out.Append(textAt(p, m))
+					out = out.Append(syntax.NodeText(p, m))
 				}
 			}
 		case _:
@@ -98,7 +98,7 @@ func rowNames(p syntax.Parsed, unions Map[string, []string], errs mut Map[string
 			if syntax.KindOf(p.Tree, t) != syntax.KIdent {
 				continue
 			}
-			let name = textAt(p, t)
+			let name = syntax.NodeText(p, t)
 			(*errs)[name] = true
 			match unions.Get(name) {
 			case option.Some{Value: vs}:
@@ -123,7 +123,7 @@ func firstParamName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
 				case option.Some{Value: t}:
-					if syntax.KindOf(p.Tree, t) == syntax.KIdent { textAt(p, t) } else { "" }
+					if syntax.KindOf(p.Tree, t) == syntax.KIdent { syntax.NodeText(p, t) } else { "" }
 				case option.None:
 					""
 				}

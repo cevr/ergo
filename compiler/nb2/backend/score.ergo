@@ -7,6 +7,7 @@ import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import maps
 import option
 import strings
 
@@ -120,7 +121,7 @@ func ParseClosure(text string) ClosureFilter {
 					pkgSet = pkgSet.Put(pkg, true)
 					pkgs = pkgs.Append(pkg)
 				}
-				let prev = getInt(funcWant, key)
+				let prev = maps.GetOr(funcWant, key, 0)
 				if prev == 0 {
 					funcs = funcs.Append(key)
 				}
@@ -254,7 +255,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		let dep = p.Loaded[at]
 		pkgOrder = pkgOrder.Append(dep.Path)
 		for fi, fnDecl in dep.K.Fns {
-			let name = declName(dep.K.Parsed[fnDecl.File], fnDecl.Name)
+			let name = syntax.NameText(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
@@ -263,8 +264,8 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			if hasCl && isFunc {
 				if cl.ByFunc {
 					let key = dep.Path + "\t" + name
-					let want = getInt(cl.FuncWant, key)
-					let seen = getInt(seenCl, key)
+					let want = maps.GetOr(cl.FuncWant, key, 0)
+					let seen = maps.GetOr(seenCl, key, 0)
 					if seen < want {
 						seenCl = seenCl.Put(key, seen+1)
 						inBuild = true
@@ -470,22 +471,22 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				}
 			}
 			if allLow {
-				pkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)
+				pkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)
 				lowered = lowered + 1
 			}
 			if allLow && allEm {
-				pkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)
+				pkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)
 				emitted = emitted + 1
 			}
 			continue
 		}
 		total = total + 1
 		if o.Lowered {
-			pkgLow = pkgLow.Put(o.Pkg, getInt(pkgLow, o.Pkg)+1)
+			pkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)
 			lowered = lowered + 1
 		}
 		if o.Emitted {
-			pkgEm = pkgEm.Put(o.Pkg, getInt(pkgEm, o.Pkg)+1)
+			pkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)
 			emitted = emitted + 1
 		}
 		if o.HasRef {
@@ -501,7 +502,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		case option.None:
 			[]Refusal{}
 		}
-		byPkg = byPkg.Append(PkgScore{Path: path, Lowered: getInt(pkgLow, path), Emitted: getInt(pkgEm, path), Refusals: rfs})
+		byPkg = byPkg.Append(PkgScore{Path: path, Lowered: maps.GetOr(pkgLow, path, 0), Emitted: maps.GetOr(pkgEm, path, 0), Refusals: rfs})
 	}
 	let wide = Scoreboard{
 		Packages:       p.Loaded.Len(),
@@ -673,8 +674,8 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 		}
 		if cl.ByFunc {
 			let key = o.Pkg + "\t" + o.Name
-			let want = getInt(cl.FuncWant, key)
-			let seen = getInt(seenFunc, key)
+			let want = maps.GetOr(cl.FuncWant, key, 0)
+			let seen = maps.GetOr(seenFunc, key, 0)
 			if seen >= want {
 				continue
 			}
@@ -742,8 +743,8 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 	}
 	if cl.ByFunc {
 		for key in cl.Funcs {
-			let want = getInt(cl.FuncWant, key)
-			let seen = getInt(seenFunc, key)
+			let want = maps.GetOr(cl.FuncWant, key, 0)
+			let seen = maps.GetOr(seenFunc, key, 0)
 			for _ in seen..want {
 				bTotal = bTotal + 1
 				let fnName = strings.ReplaceAll(key, "\t", ".")
@@ -1087,9 +1088,9 @@ func groupCauses(refusals []Refusal) []CauseRow {
 	}
 	let mut rows = []CauseRow{}
 	for k, cnt in counts {
-		let st = getStr(metaStage, k)
-		let cs = getStr(metaCause, k)
-		let ln = getStr(metaLane, k)
+		let st = maps.GetOr(metaStage, k, "")
+		let cs = maps.GetOr(metaCause, k, "")
+		let ln = maps.GetOr(metaLane, k, "")
 		rows = rows.Append(CauseRow{Stage: st, Cause: cs, Lane: ln, Count: cnt})
 	}
 	sortCauses(rows)
@@ -1172,24 +1173,6 @@ func sortCauses(rows []CauseRow) []CauseRow {
 		out[j] = key
 	}
 	out
-}
-
-func getStr(m Map[string, string], k string) string {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		""
-	}
-}
-
-func getInt(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		0
-	}
 }
 
 // isBuiltinWrapper reports a function whose doc carries the line

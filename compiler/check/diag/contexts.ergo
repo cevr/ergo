@@ -25,7 +25,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 			if syntax.KindOf(p.Tree, d) == syntax.KFuncDecl {
 				let fd = syntax.FuncDeclOf(p.Tree, d)
 				if !has(fd.Extern) && !has(fd.Recv) {
-					funcs[textAt(p, fd.Name)] = true
+					funcs[syntax.NodeText(p, fd.Name)] = true
 				}
 			}
 		}
@@ -33,7 +33,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
 			case syntax.VarSpec as vs:
 				for j in 0..syntax.Len(vs.Names) {
-					funcs = funcs.Delete(textAt(p, syntax.Item(p.Tree, vs.Names, j)))
+					funcs = funcs.Delete(syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j)))
 				}
 			case _:
 			}
@@ -95,7 +95,7 @@ func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool]) []D
 					first[name] = i + 1
 				}
 			}
-			if syntax.KindOf(p.Tree, v) == syntax.KIdent && isSome(funcs.Get(textAt(p, v))) {
+			if syntax.KindOf(p.Tree, v) == syntax.KIdent && isSome(funcs.Get(syntax.NodeText(p, v))) {
 				let at = syntax.NodePos(p, v)
 				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, v) - at, Code: "S109", Message: "a constructor entry waits for context construction; write a provider value, not a function"})
 			}

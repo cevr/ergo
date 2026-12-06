@@ -29,7 +29,7 @@ func Shadowed(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 			}
 			match shadowScope(p, ps, f, n) {
 			case option.Some{Value: l}:
-				let name = textAt(p, id)
+				let name = syntax.NodeText(p, id)
 				let prior = match byName.Get(name) {
 				case option.Some{Value: ls}:
 					ls
@@ -148,7 +148,7 @@ func innerCapBinder(p syntax.Parsed, l shadowAt, name string) bool {
 		for i in 0..syntax.Len(names) {
 			let n = syntax.Item(t, names, i)
 			let nk = syntax.KindOf(t, n)
-			let bare = if nk == syntax.KIdent { textAt(p, n) } else if nk == syntax.KSelectorExpr { textAt(p, syntax.SelectorExprOf(t, n).Sel) } else { "" }
+			let bare = if nk == syntax.KIdent { syntax.NodeText(p, n) } else if nk == syntax.KSelectorExpr { syntax.NodeText(p, syntax.SelectorExprOf(t, n).Sel) } else { "" }
 			if bare == name {
 				return true
 			}

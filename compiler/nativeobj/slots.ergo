@@ -11,6 +11,7 @@
 
 import machines
 import option
+import slices
 
 // targets maps each label id to the index of its op.
 func targets(f Func) Map[int, int] {
@@ -52,15 +53,6 @@ func Succs(f Func, m Map[int, int], i int) []int {
 	}
 }
 
-func has(xs []int, x int) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
-
 // AddressTaken is the slots some AddrOf names: the pointer among them stay
 // live at every call, since a pointer to them may be read at any time.
 func AddressTaken(f Func) []int {
@@ -68,7 +60,7 @@ func AddressTaken(f Func) []int {
 	for op in f.Ops {
 		match op {
 		case AddrOf as a:
-			if !has(out, a.Of) {
+			if !slices.Contains(out, a.Of) {
 				out = out.Append(a.Of)
 			}
 		case _:
@@ -110,7 +102,7 @@ func LiveAfter(f Func) [][]bool {
 			let uses = OpUses(f.Ops[i])
 			let mut inn = liveIn[i]
 			for j in 0..k {
-				let v = has(uses, j) || (out[j] && !has(defs, j))
+				let v = slices.Contains(uses, j) || (out[j] && !slices.Contains(defs, j))
 				if v != inn[j] {
 					inn[j] = v
 					changed = true
@@ -135,7 +127,7 @@ func LiveAcross(p Package, f Func, after [][]bool, i int) []int {
 	let taken = AddressTaken(f)
 	let mut out = []int{}
 	for j in 0..f.Slots.Len() {
-		if HasPointers(p, f.Slots[j]) && (((after[i][j] || has(usesAfter, j)) && !has(defs, j)) || has(taken, j)) {
+		if HasPointers(p, f.Slots[j]) && (((after[i][j] || slices.Contains(usesAfter, j)) && !slices.Contains(defs, j)) || slices.Contains(taken, j)) {
 			out = out.Append(j)
 		}
 	}
@@ -148,7 +140,7 @@ func LiveAcross(p Package, f Func, after [][]bool, i int) []int {
 func LiveByPaths(f Func, c int, s int) bool {
 	// A result of the call is written when it returns: the slot's old
 	// value is dead during the call.
-	if has(OpDefs(f.Ops[c]), s) {
+	if slices.Contains(OpDefs(f.Ops[c]), s) {
 		return false
 	}
 	let m = targets(f)
@@ -164,10 +156,10 @@ func LiveByPaths(f Func, c int, s int) bool {
 			continue
 		}
 		seen[p] = true
-		if has(OpUses(f.Ops[p]), s) {
+		if slices.Contains(OpUses(f.Ops[p]), s) {
 			return true
 		}
-		if !has(OpDefs(f.Ops[p]), s) {
+		if !slices.Contains(OpDefs(f.Ops[p]), s) {
 			work = work.Concat(Succs(f, m, p))
 		}
 	}
@@ -181,7 +173,7 @@ func ModelAcross(p Package, f Func, i int) []int {
 	let usesAfter = OpUsesAfterCall(f.Ops[i])
 	let mut out = []int{}
 	for j in 0..f.Slots.Len() {
-		if HasPointers(p, f.Slots[j]) && (LiveByPaths(f, i, j) || (has(usesAfter, j) && !has(defs, j)) || has(taken, j)) {
+		if HasPointers(p, f.Slots[j]) && (LiveByPaths(f, i, j) || (slices.Contains(usesAfter, j) && !slices.Contains(defs, j)) || slices.Contains(taken, j)) {
 			out = out.Append(j)
 		}
 	}

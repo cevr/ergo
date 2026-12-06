@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/objfmt
 import exec
@@ -353,7 +354,7 @@ test EmitRcOpsLifecycleAndLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -405,7 +406,7 @@ test EmitRcMirOpsDispatchThroughFunc {
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("rc_mir_ops", p, rt)
 		assert nativeObs(st, out, err, false) == "int:7"
 	}
@@ -632,7 +633,7 @@ test EmitRcClosureCellLifecycleAndLeakZero {
 	let p2 = mir.Program{Types: t, Funcs: []mir.Func{f0, f2}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -848,7 +849,7 @@ test EmitRcClosureCapturedStringFreedOnceLiveZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -1066,7 +1067,7 @@ test EmitRcNestedAndCoercedClosureCapturesLiveZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false

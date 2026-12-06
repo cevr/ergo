@@ -359,7 +359,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 						match dense.Unpack(td.Derive) {
 						case option.Some{Value: eid}:
 							if !modcheck.IsProviderPlan(p, eid) {
-								let tName = nodeFirstTokText(p, td.Name)
+								let tName = syntax.NodeText(p, td.Name)
 								if tName != "" {
 									isInlineDerive = true
 									let ePos = syntax.NodePos(p, eid)
@@ -612,7 +612,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 						let gd = syntax.Item(genParsed.Tree, fv.Decls, gi)
 						match syntax.ViewOf(genParsed.Tree, gd) {
 						case syntax.TypeDecl as gtd:
-							if nodeFirstTokText(genParsed, gtd.Name) == tgt {
+							if syntax.NodeText(genParsed, gtd.Name) == tgt {
 								declaredTargetType = true
 							}
 						case _:

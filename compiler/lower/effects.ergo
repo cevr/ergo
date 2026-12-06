@@ -52,11 +52,11 @@ func frameAtom(st fnb, x dense.ID[syntax.Node]) bool {
 	let y = unparen(st, x)
 	match syntax.ViewOf(p.Tree, y) {
 	case syntax.Name:
-		nameText(p, y) != "v"
+		syntax.NameText(p, y) != "v"
 	case syntax.BasicLit:
 		true
 	case syntax.SelectorExpr as s:
-		syntax.KindOf(p.Tree, s.X) == syntax.KIdent && nameText(p, s.X) != "v" && nameText(p, s.Sel) != "v"
+		syntax.KindOf(p.Tree, s.X) == syntax.KIdent && syntax.NameText(p, s.X) != "v" && syntax.NameText(p, s.Sel) != "v"
 	case _:
 		false
 	}
@@ -138,7 +138,7 @@ func directOperation(st fnb, x dense.ID[syntax.Node], c syntax.CallExpr, cap den
 	case _:
 		return stop("operation without selector")
 	}
-	let member = nameText(st.p, sel.Sel)
+	let member = syntax.NameText(st.p, sel.Sel)
 	if member == "v" {
 		return stop("operation temporary name taken")
 	}

@@ -48,7 +48,7 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 					if !slices.Contains(params, dc.At) || !keeps(p, ps, f, x, tail, valued) {
 						continue
 					}
-					let name = textAt(p, x)
+					let name = syntax.NodeText(p, x)
 					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "\(name) is a non-escaping function value: it may be called or passed to a non-escaping parameter, never stored, returned or passed where it may be kept; write own before its parameter's type to keep it (types.md, Function values 2)"})
 				case _:
 				}

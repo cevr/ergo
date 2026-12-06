@@ -148,7 +148,7 @@ func buildPkgFlatIndex(k expr.Pkg, s store.Store) pkgFlatIndex {
 			let d = syntax.Item(p.Tree, list, i)
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
-				let name = nameText(p, fd.Name)
+				let name = syntax.NameText(p, fd.Name)
 				let prev = match counts.Get(name) {
 				case option.Some{Value: n}:
 					n
@@ -158,7 +158,7 @@ func buildPkgFlatIndex(k expr.Pkg, s store.Store) pkgFlatIndex {
 				counts = counts.Put(name, prev+1)
 				decls = decls.Put(name, true)
 			case syntax.TypeDecl as td:
-				let name = nameText(p, td.Name)
+				let name = syntax.NameText(p, td.Name)
 				let prev = match counts.Get(name) {
 				case option.Some{Value: n}:
 					n
@@ -181,7 +181,7 @@ func buildPkgFlatIndex(k expr.Pkg, s store.Store) pkgFlatIndex {
 				match syntax.ViewOf(p.Tree, vd.Spec) {
 				case syntax.VarSpec as sp:
 					for j in 0..syntax.Len(sp.Names) {
-						decls = decls.Put(nameText(p, syntax.Item(p.Tree, sp.Names, j)), true)
+						decls = decls.Put(syntax.NameText(p, syntax.Item(p.Tree, sp.Names, j)), true)
 					}
 				case _:
 				}
@@ -263,14 +263,14 @@ func recordMachineNode(pk expr.Pkg, ps store.Store, fi int, pa string, node dens
 	let p = pk.Parsed[fi]
 	match syntax.ViewOf(p.Tree, node) {
 	case syntax.Name:
-		*machKey = (*machKey).Put(pa+"\x00"+nameText(p, node), true)
+		*machKey = (*machKey).Put(pa+"\x00"+syntax.NameText(p, node), true)
 	case syntax.SelectorExpr as se:
 		match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, fi, se.Sel)) {
 		case bind.Imported as im:
 			let ix = int(im.Ref.Import) - 1
 			let paths = store.ImportPaths(ps)
 			if ix >= 0 && ix < paths.Len() {
-				*machKey = (*machKey).Put(pkgAlias(paths[ix])+"\x00"+nameText(p, se.Sel), true)
+				*machKey = (*machKey).Put(pkgAlias(paths[ix])+"\x00"+syntax.NameText(p, se.Sel), true)
 			}
 		case _:
 		}
@@ -641,7 +641,7 @@ func resolveCarryCallee(st fnb, deps []expr.Dep, ctx scanCtx, pi int, fi int, ce
 			}
 			return (scanPkgNone, -1, false, true)
 		case bind.Outside:
-			if nameText(p, fun) == "len" {
+			if syntax.NameText(p, fun) == "len" {
 				return (scanPkgNone, -1, false, false)
 			}
 			return (scanPkgNone, -1, false, true)
@@ -657,7 +657,7 @@ func resolveCarryCallee(st fnb, deps []expr.Dep, ctx scanCtx, pi int, fi int, ce
 				match ctx.depByPath.Get(paths[ix]) {
 				case option.Some{Value: dpi}:
 					let ds = scanStore(st, deps, dpi)
-					let selName = nameText(p, se.Sel)
+					let selName = syntax.NameText(p, se.Sel)
 					match store.Lookup(ds, selName) {
 					case option.Some{Value: declId}:
 						let d = store.DeclOf(ds, declId)
@@ -1068,14 +1068,14 @@ func recordErrorRowNode(pk expr.Pkg, ps store.Store, fi int, pa string, r syntax
 		let item = syntax.Item(p.Tree, r.Types, j)
 		match syntax.ViewOf(p.Tree, item) {
 		case syntax.Name:
-			*errKey = (*errKey).Put(pa+"\x00"+nameText(p, item), true)
+			*errKey = (*errKey).Put(pa+"\x00"+syntax.NameText(p, item), true)
 		case syntax.SelectorExpr as se:
 			match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, fi, se.Sel)) {
 			case bind.Imported as im:
 				let ix = int(im.Ref.Import) - 1
 				let paths = store.ImportPaths(ps)
 				if ix >= 0 && ix < paths.Len() {
-					*errKey = (*errKey).Put(pkgAlias(paths[ix])+"\x00"+nameText(p, se.Sel), true)
+					*errKey = (*errKey).Put(pkgAlias(paths[ix])+"\x00"+syntax.NameText(p, se.Sel), true)
 				}
 			case _:
 			}
@@ -1128,17 +1128,17 @@ func scanPass1Pkg(st fnb, rootIdx pkgFlatIndex, deps []expr.Dep, ctx scanCtx, pi
 			let dn = syntax.Item(p.Tree, list, i)
 			match syntax.ViewOf(p.Tree, dn) {
 			case syntax.FuncDecl as fd:
-				if (pi == scanPkgRoot || scanPath(st, deps, pi) == st.programRoot) && nameText(p, fd.Name) == "WireForm" {
+				if (pi == scanPkgRoot || scanPath(st, deps, pi) == st.programRoot) && syntax.NameText(p, fd.Name) == "WireForm" {
 					hasWireForm = true
 				}
 			case syntax.ErrorRow as r:
 				recordErrorRowNode(k, s, fi, pa, r, errKey)
 			case syntax.TypeDecl as td:
-				if (pi == scanPkgRoot || scanPath(st, deps, pi) == st.programRoot) && nameText(p, td.Name) == "WireForm" {
+				if (pi == scanPkgRoot || scanPath(st, deps, pi) == st.programRoot) && syntax.NameText(p, td.Name) == "WireForm" {
 					hasWireForm = true
 				}
 				if dense.Unpack(td.Extern) != option.None {
-					let tname = nameText(p, td.Name)
+					let tname = syntax.NameText(p, td.Name)
 					match store.Lookup(s, tname) {
 					case option.Some{Value: decl}:
 						match namedKeyIn(idx, decl) {
@@ -1319,7 +1319,7 @@ func scanCarryNode(st fnb, rootIdx pkgFlatIndex, deps []expr.Dep, ctx scanCtx, p
 					match ctx.depByPath.Get(paths[ix]) {
 					case option.Some{Value: dpi}:
 						let ds = scanStore(st, deps, dpi)
-						match store.Lookup(ds, nameText(p, se.Sel)) {
+						match store.Lookup(ds, syntax.NameText(p, se.Sel)) {
 						case option.Some{Value: declId}:
 							let d = store.DeclOf(ds, declId)
 							let dTree = if dpi == scanPkgRoot { st.k.Parsed[int(d.File)].Tree } else { deps[dpi].K.Parsed[int(d.File)].Tree }

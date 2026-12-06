@@ -28,27 +28,6 @@ func PrebuiltRuntime() [][]byte {
 	nativert.PrebuiltLinuxAmd64()
 }
 
-// CompileRuntime compiles compiler/nativert's freestanding runtime objects
-// once via /usr/bin/cc for reuse across emit.Linked calls.
-func CompileRuntime() [][]byte fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed needs fs.Files | fs.Writes | exec.Runner {
-	for h in nativert.Headers() {
-		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
-	}
-	let mut objs = [][]byte{}
-	for s in nativert.Freestanding() {
-		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
-		let out = s.Name + ".o"
-		let args = nativert.FreestandingFlags().Concat([]string{"-c", "-o", out, s.Name})
-		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin"))
-		if r.Status != 0 {
-			return fs.Failed{Path: s.Name, Reason: "cc failed: " + r.Stderr}
-		}
-		let raw = try fs.Files.ReadFile(out)
-		objs = objs.Append(raw.Bytes())
-	}
-	objs
-}
-
 func runNativeImage(p mir.Program, image []byte) Outcome needs fs.Writes | exec.Runner | os.Self {
 	let dir = os.Self.HomeDir() catch {
 	case os.NoDir:

@@ -12,15 +12,6 @@ func mkLabel(lbl int) mir.Ins     { rcIns(mir.OLabel, -1, lbl, -1, -1) }
 func mkJump(lbl int) mir.Ins      { rcIns(mir.OJump, -1, lbl, -1, -1) }
 func mkMove(d int, a int) mir.Ins { rcIns(mir.OMove, d, a, -1, -1) }
 
-func containsInt(xs []int, v int) bool {
-	for x in xs {
-		if x == v {
-			return true
-		}
-	}
-	false
-}
-
 func countInt(xs []int, v int) int {
 	let mut n = 0
 	for x in xs {
@@ -45,12 +36,12 @@ func filterCounted(xs []int, counted []bool) []int {
 func uniqueInts(a []int, b []int) []int {
 	let mut out = []int{}
 	for x in a {
-		if !containsInt(out, x) {
+		if !slices.Contains(out, x) {
 			out = out.Append(x)
 		}
 	}
 	for x in b {
-		if !containsInt(out, x) {
+		if !slices.Contains(out, x) {
 			out = out.Append(x)
 		}
 	}
@@ -200,7 +191,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
-					let isB = containsInt(borrowed, u)
+					let isB = slices.Contains(borrowed, u)
 					if c > 0 && !isB {
 						let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
 						for _ in 1..need {
@@ -220,12 +211,12 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 					}
 				}
 				let mut tmp = -1
-				if ins.D >= 0 && ins.D < nl && counted[ins.D] && (liveAt(cur, 0, ins.D) || containsInt(borrowed, ins.D)) {
+				if ins.D >= 0 && ins.D < nl && counted[ins.D] && (liveAt(cur, 0, ins.D) || slices.Contains(borrowed, ins.D)) {
 					tmp = locals.Len()
 					locals = locals.Append(locals[ins.D])
 				}
 				let mut tmpC = -1
-				if ins.C >= 0 && ins.C < nl && counted[ins.C] && (liveAt(cur, 0, ins.C) || containsInt(borrowed, ins.C)) {
+				if ins.C >= 0 && ins.C < nl && counted[ins.C] && (liveAt(cur, 0, ins.C) || slices.Contains(borrowed, ins.C)) {
 					tmpC = locals.Len()
 					locals = locals.Append(locals[ins.C])
 				}
@@ -236,7 +227,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				if b.failSucc >= 0 {
 					for l in liveBits(cur, 0, lv.liveIn, b.failSucc*w, true, if tmpC >= 0 { ins.C } else { -1 }, w) {
 						if l == ins.C && tmpC >= 0 {
-							if !containsInt(failDrops, ins.C) {
+							if !slices.Contains(failDrops, ins.C) {
 								failDrops = failDrops.Append(ins.C)
 							}
 						} else {
@@ -288,7 +279,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				if b.normSucc >= 0 {
 					for l in liveBits(cur, 0, lv.liveIn, b.normSucc*w, true, if tmp >= 0 { ins.D } else { -1 }, w) {
 						if l == ins.D && tmp >= 0 {
-							if !containsInt(deadMut, ins.D) {
+							if !slices.Contains(deadMut, ins.D) {
 								code = code.Append(mkDrop(ins.D))
 							}
 						} else {
@@ -370,7 +361,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 			let dCounted = d >= 0 && d < nl && counted[d]
 			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
 			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
-			let needTmp = dCounted && containsInt(borrowed, d)
+			let needTmp = dCounted && slices.Contains(borrowed, d)
 			let mut tmp = -1
 			let mut emitIns = ins
 			if needTmp {
@@ -382,7 +373,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 			let distinct = uniqueInts(consumed, borrowed)
 			for u in distinct {
 				let c = countInt(consumed, u)
-				let isB = containsInt(borrowed, u)
+				let isB = slices.Contains(borrowed, u)
 				let keep = u != d && liveAt(cur, 0, u)
 				if c > 0 && !isB {
 					let need = c + (if keep { 1 } else { 0 })

@@ -10,7 +10,9 @@ import compiler/nb2/rc
 import compiler/objfmt
 import compiler/syntax
 import dense
+import maps
 import option
+import slices
 import strings
 
 // TierSummary is the build closure measured on the counted tier, the
@@ -122,7 +124,8 @@ func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry m
 			}
 			done[ins.A] = true
 			let key = snap.Funcs[ins.A].Name
-			reached = reached.Put(declKeyOf(key), true)
+			let dk, _ = strings.CutOrAll(key, "[")
+			reached = reached.Put(dk, true)
 			match bodies.Get(key) {
 			case option.Some as b:
 				funcs[ins.A] = b.Value
@@ -206,7 +209,8 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 		let mut keys = Map[string, bool]{}
 		for f in prog.Funcs {
 			keys = keys.Put(f.Name, true)
-			match byName.Get(declKeyOf(f.Name)) {
+			let dk, _ = strings.CutOrAll(f.Name, "[")
+			match byName.Get(dk) {
 			case option.Some as k:
 				keys = keys.Put(k.Value, true)
 			case option.None:
@@ -256,7 +260,7 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 
 func entryIndex(d expr.Dep, name string) int {
 	for i, f in d.K.Fns {
-		if declName(d.K.Parsed[f.File], f.Name) == name {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
 			return i
 		}
 	}
@@ -315,7 +319,8 @@ func nativeRowCount(s Scoreboard) int {
 	}
 	let mut n = 0
 	for x in ReachRows(s) {
-		if names.Get(declKeyOf(x.Func)) != option.None {
+		let dk, _ = strings.CutOrAll(x.Func, "[")
+		if names.Get(dk) != option.None {
 			n = n + 1
 		}
 	}
@@ -331,7 +336,8 @@ func inReach(s Scoreboard, r Refusal) bool {
 	if !s.Tier.Reach.Measured || r.Stage == "whole" || r.Stage == "globals" {
 		return true
 	}
-	s.Tier.Reach.Names.Get(declKeyOf(r.Func)) != option.None
+	let dk, _ = strings.CutOrAll(r.Func, "[")
+	s.Tier.Reach.Names.Get(dk) != option.None
 }
 
 // reachUnbound is the externs the entry reach calls that no row binds;
@@ -396,7 +402,7 @@ func unsoundSymbols(s Scoreboard) []string {
 	}
 	for u in s.Tier.Undefined {
 		if strings.HasPrefix(u.Symbol, "ergo_missing.") {
-			let name = declKeyOf(u.Symbol[13:u.Symbol.Len()])
+			let name, _ = strings.CutOrAll(u.Symbol[13:u.Symbol.Len()], "[")
 			if s.Tier.Reach.Names.Get(name) == option.None {
 				out = out.Append(u.Symbol)
 			}
@@ -499,19 +505,12 @@ func hiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl]
 	m
 }
 
-// declKeyOf is the declaration key (PATH#INDEX) of a slot key, its type
-// arguments dropped.
-func declKeyOf(key string) string {
-	let at = strings.Index(key, "[")
-	if at < 0 { key } else { key[0:at] }
-}
-
 func hiddenBehind(p load.Program, decls Map[string, hiddenDecl], reached Map[string, bool], stubbed []string) HiddenSummary {
 	let mut h = HiddenSummary{..emptyHidden(), Checked: true}
 	let mut seen = Map[string, bool]{}
 	let mut queue = []string{}
 	for s in stubbed {
-		let k = declKeyOf(s)
+		let k, _ = strings.CutOrAll(s, "[")
 		if seen.Get(k) == option.None {
 			seen = seen.Put(k, true)
 			queue = queue.Append(k)
@@ -824,17 +823,18 @@ func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, 
 	let mut walk = []string{}
 	for k, _ in base {
 		if strings.Contains(k, "#") {
-			let dk = declKeyOf(k)
+			let dk, _ = strings.CutOrAll(k, "[")
 			if keys.Get(dk) == option.None {
 				keys = keys.Put(dk, true)
 				scan = scan.Append(dk)
 			}
 		} else {
-			shown = shown.Put(declKeyOf(k), true)
+			let sk, _ = strings.CutOrAll(k, "[")
+			shown = shown.Put(sk, true)
 		}
 	}
 	for s in stubbed {
-		let k = declKeyOf(s)
+		let k, _ = strings.CutOrAll(s, "[")
 		if keys.Get(k) == option.None {
 			keys = keys.Put(k, true)
 			scan = scan.Append(k)
@@ -889,7 +889,7 @@ func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, 
 				pkgs = pkgs.Put(at, fresh)
 				fresh
 			}
-			for ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
+			for ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
 				if keys.Get(ck) != option.None {
 					continue
 				}
@@ -953,19 +953,19 @@ func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, 
 	for k, hd in decls {
 		if hd.inBuild {
 			let path = k[0:strings.LastIndex(k, "#")]
-			closureBy = closureBy.Put(path, lookupStr(closureBy, path)+1)
+			closureBy = closureBy.Put(path, maps.GetOr(closureBy, path, 0)+1)
 			if keys.Get(k) != option.None {
-				reachedBy = reachedBy.Put(path, lookupStr(reachedBy, path)+1)
+				reachedBy = reachedBy.Put(path, maps.GetOr(reachedBy, path, 0)+1)
 			}
 		}
 	}
 	let mut letsBy = Map[string, int]{}
 	for l, _ in lets {
 		let path = l[0:strings.Index(l, "\t")]
-		letsBy = letsBy.Put(path, lookupStr(letsBy, path)+1)
+		letsBy = letsBy.Put(path, maps.GetOr(letsBy, path, 0)+1)
 	}
 	for path, n in closureBy {
-		r.ByPkg = r.ByPkg.Append(ReachPkgRow{Path: path, Closure: n, Reached: lookupStr(reachedBy, path), Lets: lookupStr(letsBy, path)})
+		r.ByPkg = r.ByPkg.Append(ReachPkgRow{Path: path, Closure: n, Reached: maps.GetOr(reachedBy, path, 0), Lets: maps.GetOr(letsBy, path, 0)})
 	}
 	for path, n in letsBy {
 		if closureBy.Get(path) == option.None {
@@ -1031,7 +1031,7 @@ func nativeBodies(p load.Program, decls Map[string, hiddenDecl], natives []strin
 			pkgs = pkgs.Put(at, fresh)
 			fresh
 		}
-		for ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
+		for ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
 			if seen.Get(ck) == option.None {
 				seen = seen.Put(ck, true)
 				queue = queue.Append(ck)
@@ -1159,7 +1159,7 @@ func letRefsIn(pf syntax.Parsed, imps Map[string, string], letAt Map[string, int
 		stack = stack[0 : stack.Len()-1]
 		let ck = syntax.KindOf(t, cur)
 		if ck == syntax.KIdent {
-			let nm = declName(pf, cur)
+			let nm = syntax.NameText(pf, cur)
 			if letAt.Get(nm) != option.None {
 				out = out.Append(path + "\t" + nm)
 			}
@@ -1169,9 +1169,9 @@ func letRefsIn(pf syntax.Parsed, imps Map[string, string], letAt Map[string, int
 			match syntax.ViewOf(t, cur) {
 			case syntax.SelectorExpr as se:
 				if syntax.KindOf(t, se.X) == syntax.KIdent {
-					match imps.Get(declName(pf, se.X)) {
+					match imps.Get(syntax.NameText(pf, se.X)) {
 					case option.Some as ip:
-						out = out.Append(ip.Value + "\t" + declName(pf, se.Sel))
+						out = out.Append(ip.Value + "\t" + syntax.NameText(pf, se.Sel))
 					case option.None:
 					}
 				}
@@ -1208,16 +1208,16 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 		stack = stack[0 : stack.Len()-1]
 		let ck = syntax.KindOf(t, cur)
 		if ck == syntax.KIdent {
-			out = joinKeys(out, lookupKeys(byName, path+"."+declName(pf, cur)))
+			out = slices.Concat(out, lookupKeys(byName, path+"."+syntax.NameText(pf, cur)))
 			continue
 		}
 		if ck == syntax.KSelectorExpr {
 			match syntax.ViewOf(t, cur) {
 			case syntax.SelectorExpr as se:
 				if syntax.KindOf(t, se.X) == syntax.KIdent {
-					match imps.Get(declName(pf, se.X)) {
+					match imps.Get(syntax.NameText(pf, se.X)) {
 					case option.Some as ip:
-						out = joinKeys(out, lookupKeys(byName, ip.Value+"."+declName(pf, se.Sel)))
+						out = slices.Concat(out, lookupKeys(byName, ip.Value+"."+syntax.NameText(pf, se.Sel)))
 					case option.None:
 					}
 				}
@@ -1227,14 +1227,6 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 		for w in syntax.Children(t, cur, []uint32{}) {
 			stack = stack.Append(syntax.NodeAt(t, int(w)))
 		}
-	}
-	out
-}
-
-func joinKeys(a []string, b []string) []string {
-	let mut out = a
-	for x in b {
-		out = out.Append(x)
 	}
 	out
 }
@@ -1266,15 +1258,6 @@ func fnLetRefs(p load.Program, rp reachPkg, at int, fi int) []string {
 	}
 	let f = k.Fns[fi]
 	letRefsIn(k.Parsed[f.File], rp.imports[f.File], rp.letAt, p.Loaded[at].Path, f.Decl)
-}
-
-func lookupStr(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		0
-	}
 }
 
 // sortPkgRows orders packages by closure functions not reached, most

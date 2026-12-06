@@ -1,6 +1,7 @@
 import compiler/check/modcheck
 import compiler/driver
 import compiler/nb2/mir
+import compiler/syntax
 import fs
 import fstest
 import strings
@@ -60,7 +61,7 @@ test WritesAfterCaptureShareASlot {
 		}
 		let mut got = []string{}
 		for fi, f in d.K.Fns {
-			let name = nameText(d.K.Parsed[f.File], f.Name)
+			let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
 			let mf = Func(&pb, at, fi, []int{}) catch {
 			case Refused as e:
 				if strings.HasPrefix(e.Why, "closure: ") {

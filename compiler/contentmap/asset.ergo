@@ -39,14 +39,6 @@ func AssetStem(assetPath string) string {
 	base
 }
 
-func stripModComment(line string) string {
-	let idx = strings.Index(line, "//")
-	if idx >= 0 {
-		return line[0:idx]
-	}
-	line
-}
-
 func columnOfToken(line string, tok string) uint32 {
 	let idx = strings.Index(line, tok)
 	if idx >= 0 {
@@ -144,7 +136,7 @@ func ParseMapRules(modText string) []MapRule fails RuleParseError {
 	for idx in 0..lines.Len() {
 		let lineNum = uint32(idx + 1)
 		let rawLine = lines[idx]
-		let stripped = stripModComment(rawLine)
+		let stripped, _ = strings.CutOrAll(rawLine, "//")
 		let fields = strings.Fields(stripped)
 		if fields.Len() == 0 || fields[0] != "map" {
 			continue

@@ -40,7 +40,7 @@ type inspectedCall { valid bool, body callBody, next []int }
 
 func inspectCall(st fnb, i int, imports []ImportCallFacts) inspectedCall fails Unported {
 	let f = st.k.Fns[i]
-	let name = nameText(st.k.Parsed[f.File], f.Name)
+	let name = syntax.NameText(st.k.Parsed[f.File], f.Name)
 	// Overloaded Go names are a call-site decision, not a purity fact.
 	let h = try callHeader(st, i, name, false)
 	let fbinds = parameterSlots(fnb{..st, file: f.File, p: st.k.Parsed[f.File]}, f)
@@ -220,7 +220,7 @@ func directCallee(st fnb, i int, target ordinaryCallee, imports []ImportCallFact
 		let next = graph.queue[head]
 		head = head + 1
 		let dep = st.k.Fns[next]
-		let header = try callHeader(st, next, nameText(st.k.Parsed[dep.File], dep.Name), true)
+		let header = try callHeader(st, next, syntax.NameText(st.k.Parsed[dep.File], dep.Name), true)
 		let _ = try scanCallBody(st, next, header.body, imports, &graph)
 	}
 	try keepDirectCall(st, f, root, graph.recursive)

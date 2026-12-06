@@ -137,7 +137,7 @@ func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], li
 	for name in names {
 		match dense.Unpack(name) {
 		case option.Some{Value: at}:
-			p.taken = p.taken.Append(nameText(st.p, at))
+			p.taken = p.taken.Append(syntax.NameText(st.p, at))
 		case option.None:
 		}
 	}
@@ -612,7 +612,7 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 				row.op = CRange
 				row.x = dense.OptOf(bound)
 			}
-			row.slot = try controlBind(st, binds, p, r.Value, nameText(parsed, r.Value), "int", false)
+			row.slot = try controlBind(st, binds, p, r.Value, syntax.NameText(parsed, r.Value), "int", false)
 			row.end = try controlBlockEnd(parsed, r.Body)
 			p.loops = loops + 1
 			row.loop = memoEnter(p, loopFirst)
@@ -754,7 +754,7 @@ func controlBind(st fnb, binds mut localBinds, p mut controlPlan, at dense.ID[sy
 func controlNames(p syntax.Parsed, x dense.ID[syntax.Node], names []string) []string {
 	let mut out = names
 	if syntax.KindOf(p.Tree, x) == syntax.KIdent {
-		out = out.Append(nameText(p, x))
+		out = out.Append(syntax.NameText(p, x))
 	}
 	for child in syntax.Children(p.Tree, x, []uint32{}) {
 		out = controlNames(p, syntax.NodeAt(p.Tree, int(child)), out)
@@ -1091,9 +1091,9 @@ func controlObserve(st fnb, binds localBinds, p mut controlPlan, x dense.ID[synt
 				}
 				match syntax.ViewOf(parsed.Tree, ce.Fun) {
 				case syntax.SelectorExpr as se:
-					p.callees = p.callees.Append(nameText(parsed, se.X) + "." + nameText(parsed, se.Sel))
+					p.callees = p.callees.Append(syntax.NameText(parsed, se.X) + "." + syntax.NameText(parsed, se.Sel))
 				case _:
-					p.callees = p.callees.Append(nameText(parsed, ce.Fun))
+					p.callees = p.callees.Append(syntax.NameText(parsed, ce.Fun))
 				}
 				for a in call.args {
 					try controlObserve(st, binds, p, a)

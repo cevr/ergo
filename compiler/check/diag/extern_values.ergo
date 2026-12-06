@@ -87,8 +87,8 @@ func byImportName(k expr.Pkg, f int, p syntax.Parsed, x dense.ID[syntax.Node]) b
 			return false
 		case _:
 		}
-		let pkg = textAt(p, se.X)
-		let name = textAt(p, se.Sel)
+		let pkg = syntax.NodeText(p, se.X)
+		let name = syntax.NodeText(p, se.Sel)
 		for ifc in k.Ifaces {
 			if ifc.Name != pkg {
 				continue

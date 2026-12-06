@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import slices
 import strings
 
 let ifaceNilMsg = "panic: runtime error: invalid memory address or nil pointer dereference"
@@ -300,7 +301,7 @@ func emitAdaptReturn[E objfmt.Emitter](c Ctx, e mut E, sFrom RetShape, sTo RetSh
 	}
 	let mut needTagMap = false
 	for i, x in have {
-		if indexOf(want, x) != i {
+		if slices.Index(want, x) != i {
 			needTagMap = true
 		}
 	}
@@ -309,7 +310,7 @@ func emitAdaptReturn[E objfmt.Emitter](c Ctx, e mut E, sFrom RetShape, sTo RetSh
 		e.CompareImm(c.regs.rets[0], 0)
 		e.JumpIf(objfmt.CondEq, tagDone)
 		for i, x in have {
-			let j = indexOf(want, x)
+			let j = slices.Index(want, x)
 			if j >= 0 && j != i {
 				let nextTag = e.Label()
 				e.CompareImm(c.regs.rets[0], i+1)

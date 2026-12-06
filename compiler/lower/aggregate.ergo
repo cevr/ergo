@@ -100,7 +100,7 @@ func aggregateLiteral(st fnb, binds localBinds, x dense.ID[syntax.Node], cl synt
 		let e = syntax.Item(st.p.Tree, cl.Elts, i)
 		let (j, v) = match syntax.ViewOf(st.p.Tree, e) {
 		case syntax.KeyValueExpr as kv:
-			(fieldIndex(fields, nameText(st.p, kv.Key)), kv.Value)
+			(fieldIndex(fields, syntax.NameText(st.p, kv.Key)), kv.Value)
 		case _:
 			(i, e)
 		}
@@ -160,7 +160,7 @@ func field(st fnb, binds localBinds, x dense.ID[syntax.Node], se syntax.Selector
 	if ordinaryRecord(st, t) < 0 {
 		let (okOpt, optElem) = optionKind(st, t)
 		if okOpt == "Some" {
-			let name = nameText(st.p, se.Sel)
+			let name = syntax.NameText(st.p, se.Sel)
 			if name == "Value" && (try typeOf(st, x, "SelectorExpr")) == optElem {
 				return name
 			}
@@ -169,7 +169,7 @@ func field(st fnb, binds localBinds, x dense.ID[syntax.Node], se syntax.Selector
 		match recordFieldsOf(st, t) {
 		case option.Some{Value: fields}:
 			// The selector's type is checked in the consumer's pool.
-			let name = nameText(st.p, se.Sel)
+			let name = syntax.NameText(st.p, se.Sel)
 			let i = fieldIndex(fields, name)
 			if i < 0 || fields[i].T != (try typeOf(st, x, "SelectorExpr")) {
 				return stop("selector that is no imported field")
@@ -185,7 +185,7 @@ func field(st fnb, binds localBinds, x dense.ID[syntax.Node], se syntax.Selector
 				if syntax.KindOf(vp.Tree, v) == syntax.KVariantSpec {
 					match unionRecordFields(st, vname) {
 					case option.Some{Value: fs}:
-						let name = nameText(st.p, se.Sel)
+						let name = syntax.NameText(st.p, se.Sel)
 						let i = fieldIndex(fs, name)
 						if i >= 0 && fs[i].T == (try typeOf(st, x, "SelectorExpr")) && ordinaryFieldName(name) {
 							return name
@@ -219,7 +219,7 @@ func fieldOn(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr, recordType
 		st.k.Recs[r].Fields
 	}
 	let t = try typeOf(st, x, "SelectorExpr")
-	let name = nameText(st.p, se.Sel)
+	let name = syntax.NameText(st.p, se.Sel)
 	let i = fieldIndex(fs, name)
 	if i < 0 || fs[i].T != t {
 		return stop("selector that is no field")

@@ -70,7 +70,7 @@ func selectTests(d load.Typed, pkgPath string) []assertCandidate {
 		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() != 3 {
 			continue
 		}
-		let name = nameText(p, f.Name)
+		let name = syntax.NameText(p, f.Name)
 		if name == "" {
 			continue
 		}
@@ -303,12 +303,13 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return ""
 	}
+	let first, _ = strings.CutOrAll(x.Stderr, "\n")
 	if pass {
-		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(firstLine(x.Stderr)); interp passed" }
+		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(first); interp passed" }
 	}
 	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
-	if x.Status == 2 && firstLine(x.Stderr) == want {
+	if x.Status == 2 && first == want {
 		return ""
 	}
-	"native: exit \(x.Status): \(firstLine(x.Stderr)); interp: \(r.Msg)"
+	"native: exit \(x.Status): \(first); interp: \(r.Msg)"
 }

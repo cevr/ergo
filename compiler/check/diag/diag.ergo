@@ -8,7 +8,6 @@
 
 import cmp
 import compiler/syntax
-import dense
 import slices
 
 // The codes this package reports (internal/stage0/check/codes.go).
@@ -81,10 +80,4 @@ func FirstLine(p syntax.Parsed, at int, n int) int {
 		m = m + 1
 	}
 	m
-}
-
-// textAt is the text of the one-token row id.
-func textAt(p syntax.Parsed, id dense.ID[syntax.Node]) string {
-	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))
-	if j < 0 { "" } else { syntax.TokText(p, j) }
 }

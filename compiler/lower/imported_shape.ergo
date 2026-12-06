@@ -283,7 +283,7 @@ func localRuntimeTypeParams(st fnb, name string, n int) bool {
 			}
 			match dense.Unpack(fld.Type) {
 			case option.Some{Value: ct}:
-				let tn = nameText(p, ct)
+				let tn = syntax.NameText(p, ct)
 				if !outside(fnb{..st, file: td.file, p: p}, ct) || (tn != "any" && tn != "comparable" && tn != "ordered") {
 					return false
 				}
@@ -436,7 +436,7 @@ func localAllTypeParams(st fnb, name string, n int) bool {
 			}
 			match dense.Unpack(fld.Type) {
 			case option.Some{Value: ct}:
-				let tn = nameText(p, ct)
+				let tn = syntax.NameText(p, ct)
 				if !outside(fnb{..st, file: td.file, p: p}, ct) || (tn != "any" && tn != "comparable" && tn != "ordered") {
 					return false
 				}
@@ -726,7 +726,7 @@ func resolveAliasSyntax(owner fnb, file int, node dense.ID[syntax.Node], s mut s
 	case syntax.ParenExpr as pe:
 		resolveAliasSyntax(owner, file, pe.X, s)
 	case syntax.Name:
-		let name = nameText(p, node)
+		let name = syntax.NameText(p, node)
 		if outside(at, node) {
 			if name == "duration" {
 				return option.Some{Value: store.TBasic(s, 18)}
@@ -749,7 +749,7 @@ func resolveAliasSyntax(owner fnb, file int, node dense.ID[syntax.Node], s mut s
 			option.None
 		}
 	case syntax.SelectorExpr as se:
-		let selName = nameText(p, se.Sel)
+		let selName = syntax.NameText(p, se.Sel)
 		match bind.ResolutionOf(owner.k.U, owner.k.Ps, bind.PNodeOf(owner.k.Ps, file, se.Sel)) {
 		case bind.Imported as im:
 			let paths = store.ImportPaths(owner.s)
@@ -827,7 +827,7 @@ func resolveAliasSyntax(owner fnb, file int, node dense.ID[syntax.Node], s mut s
 		}
 		match syntax.ViewOf(p.Tree, ix.X) {
 		case syntax.Name:
-			let name = nameText(p, ix.X)
+			let name = syntax.NameText(p, ix.X)
 			if outside(at, ix.X) {
 				let fi = foreignIdxFor(owner.k, "prelude", name)
 				if fi >= 0 {
@@ -842,7 +842,7 @@ func resolveAliasSyntax(owner fnb, file int, node dense.ID[syntax.Node], s mut s
 				option.None
 			}
 		case syntax.SelectorExpr as se:
-			let selName = nameText(p, se.Sel)
+			let selName = syntax.NameText(p, se.Sel)
 			match bind.ResolutionOf(owner.k.U, owner.k.Ps, bind.PNodeOf(owner.k.Ps, file, se.Sel)) {
 			case bind.Imported as im:
 				let paths = store.ImportPaths(owner.s)
@@ -1025,7 +1025,7 @@ func isGenericVariantDecl(st fnb, name string) bool {
 		for i in 0..n {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, i)) {
 			case syntax.VariantSpec as vs:
-				if nameText(p, vs.Name) == name {
+				if syntax.NameText(p, vs.Name) == name {
 					return true
 				}
 			case _:
@@ -1155,7 +1155,7 @@ func aliasFieldsOwner(st fnb, t dense.ID[store.TKey], seen []shapeVisit) option.
 		let own = fnb{..st, k: src.dep.K, s: src.dep.S, alias: pkgAlias(src.dep.Path), pkgPath: src.dep.Path, idx: depIdxOf(st.cache, src.dep.Path)}
 		let decl = store.DeclOf(own.s, src.decl)
 		let fn = int(decl.File)
-		let nm = nameText(own.k.Parsed[fn], syntax.NodeAt(own.k.Parsed[fn].Tree, int(decl.Node)))
+		let nm = syntax.NameText(own.k.Parsed[fn], syntax.NodeAt(own.k.Parsed[fn].Tree, int(decl.Node)))
 		(own, nm)
 	case option.None:
 		if store.KindOfType(st.s, t) != store.KNamed {

@@ -97,7 +97,7 @@ func cResult(pb mut Pb, row nativert.Row) int fails Refused {
 func fnNamed(pb mut Pb, at int, name string) int fails Refused {
 	let d = try typedAt(pb, at)
 	for i, f in d.K.Fns {
-		if expr.IsOwn(f) && nameText(d.K.Parsed[f.File], f.Name) == name {
+		if expr.IsOwn(f) && syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
 			return i
 		}
 	}
@@ -156,7 +156,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 				caps = caps.Append(b)
 			}
 		}
-		return try taskFunc(pb, pkg, f.Decl, pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), target, tps, caps, try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
+		return try taskFunc(pb, pkg, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), target, tps, caps, try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
 	}
 	let hrow = match pb.rows.Get(target) {
 	case option.Some as r:
@@ -184,7 +184,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		for _ in 0..hps.Len() {
 			hmuts = hmuts.Append(false)
 		}
-		return mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), hps.Len(), hlocals, hres, []int{}, hcode, 0), MutArgs: hmuts}
+		return mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), hps.Len(), hlocals, hres, []int{}, hcode, 0), MutArgs: hmuts}
 	}
 	let row = try rowFor(pb, target)
 	let n = ops.Len() - 3
@@ -196,7 +196,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	}
 	let result = try typeIn(pb, pkg, ops[n], targs)
 	let failset = try failsOf(pb, pkg, ops[n+1], targs)
-	let name0 = pb.paths[pkg] + "." + nameText(d.K.Parsed[f.File], f.Name)
+	let name0 = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
 	let mut muts = []bool{}
 	for _ in 0..n {
 		muts = muts.Append(false)
@@ -313,7 +313,7 @@ func signatureOf(pb mut Pb, at int, fi int, targs []int) ([]int, int, []int) fai
 	let d = try typedAt(pb, at)
 	let f = d.K.Fns[fi]
 	if typeParamCount(d, f) != targs.Len() {
-		return refuse("extern: \(pb.paths[at]).\(nameText(d.K.Parsed[f.File], f.Name)) is generic")
+		return refuse("extern: \(pb.paths[at]).\(syntax.NameText(d.K.Parsed[f.File], f.Name)) is generic")
 	}
 	let ops = store.OperandsOf(d.S, f.Sig)
 	if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
@@ -383,7 +383,7 @@ func goImport(p syntax.Parsed, name string) string {
 					let path = strings.TrimSuffix(strings.TrimPrefix(src[syntax.NodePos(p, is.Path):syntax.NodeEnd(p, is.Path)], "\""), "\"")
 					let bound = match dense.Unpack(is.Name) {
 					case option.Some as a:
-						let t = nameText(p, a.Value)
+						let t = syntax.NameText(p, a.Value)
 						if t == "go" { path[strings.LastIndex(path, "/")+1 : path.Len()] } else { t }
 					case option.None:
 						path[strings.LastIndex(path, "/")+1 : path.Len()]
@@ -489,7 +489,7 @@ func lenFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []
 		return refuse("extern: \(target) of a \(pb.tab.Types[x].Name)")
 	}
 	let code = []mir.Ins{ins(if target == "cap" { mir.OCap } else { mir.OLen }, 1, 0, -1, -1), ins(mir.ORet, -1, 1, -1, -1)}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), 1, []int{x, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), 1, []int{x, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
 }
 
 // builtinFunc is an extern declaration bound to Go's append or delete
@@ -522,5 +522,5 @@ func builtinFunc(pb mut Pb, pkg int, f expr.Fn, target string, ops []dense.ID[st
 		return refuse("extern: delete from a \(pb.tab.Types[a].Name)")
 	}
 	let code = []mir.Ins{body, ins(mir.ORet, -1, 2, -1, -1)}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(d.K.Parsed[f.File], f.Name), 2, []int{a, b, r}, r, []int{}, code, 0), MutArgs: []bool{false, false}}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), 2, []int{a, b, r}, r, []int{}, code, 0), MutArgs: []bool{false, false}}
 }

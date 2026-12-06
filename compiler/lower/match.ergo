@@ -100,7 +100,7 @@ func matchPrepare(st fnb, binds mut localBinds, p mut controlPlan, m syntax.Type
 		if fallback {
 			return stop("match: case after wildcard")
 		}
-		let isWildcard = count == 0 || (count == 1 && syntax.KindOf(st.p.Tree, syntax.Item(st.p.Tree, clause.List, 0)) == syntax.KIdent && nameText(st.p, syntax.Item(st.p.Tree, clause.List, 0)) == "_")
+		let isWildcard = count == 0 || (count == 1 && syntax.KindOf(st.p.Tree, syntax.Item(st.p.Tree, clause.List, 0)) == syntax.KIdent && syntax.NameText(st.p, syntax.Item(st.p.Tree, clause.List, 0)) == "_")
 		fallback = isWildcard
 		let tagsStart = tags.Len()
 		let mut armVariants = []string{}
@@ -129,7 +129,7 @@ func matchPrepare(st fnb, binds mut localBinds, p mut controlPlan, m syntax.Type
 				match dense.Unpack(name) {
 				case option.Some{Value: binder}:
 					let v = shape.variants[tag]
-					let slot = try controlBind(st, binds, p, binder, nameText(st.p, binder), v.typ, false)
+					let slot = try controlBind(st, binds, p, binder, syntax.NameText(st.p, binder), v.typ, false)
 					p.locals[slot-p.formals].at = at
 					a.binding = slot
 					a.variant = v.typ
@@ -214,7 +214,7 @@ func valueMatchPrepare(st fnb, binds mut localBinds, p mut controlPlan, m syntax
 		let mut vals = []dense.ID[syntax.Node]{}
 		for j in 0..count {
 			let item = syntax.Item(st.p.Tree, clause.List, j)
-			if syntax.KindOf(st.p.Tree, item) == syntax.KIdent && nameText(st.p, item) == "_" {
+			if syntax.KindOf(st.p.Tree, item) == syntax.KIdent && syntax.NameText(st.p, item) == "_" {
 				isDef = true
 				continue
 			}
@@ -288,7 +288,7 @@ func unionField(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr) string 
 		return stop("selector on no plain record")
 	}
 	let t = try typeOf(st, se.X, "variant selector operand")
-	let name = nameText(st.p, se.Sel)
+	let name = syntax.NameText(st.p, se.Sel)
 	let fieldType = try typeOf(st, x, "variant selector")
 	if !ordinaryFieldName(name) || shapeGo(st, fieldType) == "" {
 		return stop("selector on no plain record")

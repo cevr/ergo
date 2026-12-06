@@ -23,7 +23,7 @@ func AsWritten(k []syntax.Parsed) []Diag {
 				if fd.Doc < 0 || !asWrittenLine(p, fd.Doc) || asWrittenShape(p, fd) {
 					continue
 				}
-				let name = textAt(p, fd.Name)
+				let name = syntax.NodeText(p, fd.Name)
 				let at = syntax.NodePos(p, fd.Name)
 				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: CodeType, Message: "the `// ergo:aswritten` line above \(name) marks no pure identity of one parameter: write `func \(name)[T](v T) T { v }`"})
 			case _:
@@ -110,7 +110,7 @@ func oneField(p syntax.Parsed, list dense.ID[syntax.Node]) fieldShape {
 				case _:
 				}
 				let typ = syntax.SourceOf(p)[syntax.NodePos(p, t.Value):syntax.NodeEnd(p, t.Value)]
-				let name = if syntax.Len(fd.Names) == 1 { textAt(p, syntax.Item(p.Tree, fd.Names, 0)) } else { "" }
+				let name = if syntax.Len(fd.Names) == 1 { syntax.NodeText(p, syntax.Item(p.Tree, fd.Names, 0)) } else { "" }
 				fieldShape{name: name, typ: typ}
 			case option.None:
 				none
@@ -155,7 +155,7 @@ func isName(p syntax.Parsed, x dense.ID[syntax.Node], v string) bool {
 	case syntax.ParenExpr as pe:
 		isName(p, pe.X, v)
 	case syntax.Name:
-		textAt(p, x) == v
+		syntax.NodeText(p, x) == v
 	case _:
 		false
 	}

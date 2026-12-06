@@ -41,14 +41,6 @@ func existsFile(path string) bool needs fs.Files {
 	!st.Dir
 }
 
-func existsDir(path string) bool needs fs.Files {
-	let st = fs.Files.Stat(path) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return false
-	}
-	st.Dir
-}
-
 func walkTargetDirs(startDir string) []string needs fs.Files {
 	let mut out = []string{}
 	walkTargetDirsInto(startDir, startDir, &out)
@@ -66,7 +58,7 @@ func walkTargetDirsInto(root string, dir string, out mut []string) needs fs.File
 			continue
 		}
 		let child = filepath.Join([]string{dir, name})
-		if !existsDir(child) {
+		if !fs.IsDir(child) {
 			continue
 		}
 		if child != root && (existsFile(filepath.Join([]string{child, "ergo.mod"})) || existsFile(filepath.Join([]string{child, "go.mod"}))) {
@@ -163,7 +155,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 		if raw == "..." || raw == "./..." || strings.HasSuffix(raw, "/...") {
 			let baseRel = if raw == "..." || raw == "./..." { "." } else { strings.TrimSuffix(raw, "/...") }
 			let startDir = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
-			if !existsDir(startDir) {
+			if !fs.IsDir(startDir) {
 				return LoadError{Why: "target directory does not exist: \(raw)"}
 			}
 			for d in walkTargetDirs(startDir) {
@@ -179,7 +171,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 					seenFile = seenFile.Put(abs, true)
 					singleFiles = singleFiles.Append(abs)
 				}
-			} else if existsDir(abs) {
+			} else if fs.IsDir(abs) {
 				if !driver.HasErgoFiles(abs) {
 					return LoadError{Why: "no .ergo files in target: \(raw)"}
 				}
@@ -220,13 +212,13 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 	}
 	if stdDir != "" && seenPath.Get("strconv") == option.None {
 		let scDir = filepath.Join([]string{stdDir, "strconv"})
-		if existsDir(scDir) && driver.HasErgoFiles(scDir) {
+		if fs.IsDir(scDir) && driver.HasErgoFiles(scDir) {
 			pkgs = pkgs.Append(try readPkg(scDir, "strconv"))
 		}
 	}
 	if stdDir != "" && seenPath.Get("slices") == option.None {
 		let slDir = filepath.Join([]string{stdDir, "slices"})
-		if existsDir(slDir) && driver.HasErgoFiles(slDir) {
+		if fs.IsDir(slDir) && driver.HasErgoFiles(slDir) {
 			pkgs = pkgs.Append(try readPkg(slDir, "slices"))
 		}
 	}

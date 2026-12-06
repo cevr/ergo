@@ -1130,7 +1130,7 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 		return allocStr(h, utf8.RuneText(rune(v.n)))
 	}
 	if tk == mir.KInt || tk == mir.KUint {
-		return rvInt(wrap(t, to, v.n))
+		return rvInt(mir.Wrap(t, to, v.n))
 	}
 	v
 }
@@ -1630,7 +1630,7 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
 			let dk = tab.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(tab, f.Locals[ins.D], r.n)) } else { narrowRC(tab, f.Locals[ins.D], r) }
+			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(mir.Wrap(tab, f.Locals[ins.D], r.n)) } else { narrowRC(tab, f.Locals[ins.D], r) }
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -1644,9 +1644,9 @@ func callRCFrame(h mut rcHeap, fi int, args []rv) rcResult {
 			} else if tab.Types[ty].Kind == mir.KFloat {
 				rv{..rvZero(), f: -x.f}
 			} else if ins.C == mir.UNeg {
-				rvInt(wrap(tab, ty, 0-x.n))
+				rvInt(mir.Wrap(tab, ty, 0-x.n))
 			} else {
-				rvInt(wrap(tab, ty, x.n^-1))
+				rvInt(mir.Wrap(tab, ty, x.n^-1))
 			}
 			continue
 		}

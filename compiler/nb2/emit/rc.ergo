@@ -1,12 +1,13 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import slices
 
 // RcOp names the four explicit post-RC operations (ODup, ODrop, OShare,
 // OIsUnique) for callers before MIR's op constants land on main.
 type RcOp = RcDup{} | RcDrop{} | RcShare{} | RcIsUnique{}
 
 func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
-	if tdHasInt(seen, ty) {
+	if slices.Contains(seen, ty) {
 		return false
 	}
 	let lt = t.Types[ty]

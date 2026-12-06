@@ -432,7 +432,7 @@ func namedContext(pb mut Pb, fb mut Fb, name string) (int, syntax.ContextDecl) f
 		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.ContextDecl as cd:
-				if nameText(p, cd.Name) == name {
+				if syntax.NameText(p, cd.Name) == name {
 					return (f, cd)
 				}
 			case _:
@@ -581,7 +581,7 @@ func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int) fails Refus
 	for at in pkgs {
 		let d = try typedAt(pb, at)
 		for i, f in d.K.Fns {
-			if !expr.IsOwn(f) || nameText(d.K.Parsed[f.File], f.Name) != name {
+			if !expr.IsOwn(f) || syntax.NameText(d.K.Parsed[f.File], f.Name) != name {
 				continue
 			}
 			let ops = store.OperandsOf(d.S, f.Sig)
@@ -729,7 +729,7 @@ func includes(pb mut Pb, c capRef) []capRef fails Refused {
 		for decl in syntax.TopDecls(p) {
 			let it = match syntax.ViewOf(p.Tree, decl) {
 			case syntax.TypeDecl as td:
-				if nameText(p, td.Name) != c.name {
+				if syntax.NameText(p, td.Name) != c.name {
 					continue
 				}
 				match dense.Unpack(td.Spec) {
@@ -801,7 +801,7 @@ func importPath(p syntax.Parsed, name string) string {
 				let path = strings.TrimSuffix(strings.TrimPrefix(src[syntax.NodePos(p, is.Path):syntax.NodeEnd(p, is.Path)], "\""), "\"")
 				let bound = match dense.Unpack(is.Name) {
 				case option.Some as a:
-					nameText(p, a.Value)
+					syntax.NameText(p, a.Value)
 				case option.None:
 					path[strings.LastIndex(path, "/")+1 : path.Len()]
 				}
@@ -867,7 +867,7 @@ func aliasOf(d load.Typed, name string) string {
 				continue
 			}
 			let td = syntax.TypeDeclOf(p.Tree, decl)
-			if td.Doc < 0 || nameText(p, td.Name) != name {
+			if td.Doc < 0 || syntax.NameText(p, td.Name) != name {
 				continue
 			}
 			for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, td.Doc):syntax.GroupEnd(p, td.Doc)], "\n") {

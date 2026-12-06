@@ -80,9 +80,9 @@ func srcText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 func placeOf(p syntax.Parsed, x dense.ID[syntax.Node], tail []placeStep) borrowPlace {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
-		borrowPlace{root: textAt(p, x), steps: tail, at: x}
+		borrowPlace{root: syntax.NodeText(p, x), steps: tail, at: x}
 	case syntax.SelectorExpr as s:
-		placeOf(p, s.X, []placeStep{placeStep{field: textAt(p, s.Sel), index: x, isIndex: false}}.Concat(tail))
+		placeOf(p, s.X, []placeStep{placeStep{field: syntax.NodeText(p, s.Sel), index: x, isIndex: false}}.Concat(tail))
 	case syntax.IndexExpr as ix:
 		if syntax.Len(ix.Indices) != 1 {
 			return borrowPlace{root: "", steps: tail, at: x}
@@ -231,7 +231,7 @@ func pathKey(c overlapCtx, x dense.ID[syntax.Node], mutOK bool) string {
 			}
 		}
 		let k = pathKey(c, s.X, mutOK)
-		if k == "" { "" } else { k + "." + textAt(c.p, s.Sel) }
+		if k == "" { "" } else { k + "." + syntax.NodeText(c.p, s.Sel) }
 	case _:
 		""
 	}

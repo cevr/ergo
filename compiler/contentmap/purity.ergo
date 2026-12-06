@@ -188,9 +188,9 @@ func CheckOutputBudget(b MapperBudget, sourceLen uint32, spanCount uint32, diagC
 func typeNodeName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
 	match syntax.ViewOf(p.Tree, ty) {
 	case syntax.Name:
-		nodeFirstTokText(p, ty)
+		syntax.NodeText(p, ty)
 	case syntax.SelectorExpr as se:
-		nodeFirstTokText(p, se.Sel)
+		syntax.NodeText(p, se.Sel)
 	case _:
 		""
 	}
@@ -339,11 +339,11 @@ func collectFileImports(p syntax.Parsed) []fileImportBinding {
 			case syntax.ImportDecl as id:
 				match syntax.ViewOf(p.Tree, id.Spec) {
 				case syntax.ImportSpec as is:
-					let pathVal = trimQuotes(nodeFirstTokText(p, is.Path))
+					let pathVal = trimQuotes(syntax.NodeText(p, is.Path))
 					let mut isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 					let localName = match dense.Unpack(is.Name) {
 					case option.Some{Value: nm}:
-						let alias = nodeFirstTokText(p, nm)
+						let alias = syntax.NodeText(p, nm)
 						if alias == "go" {
 							isGo = true
 							defaultPkgLocalName(pathVal)
@@ -414,7 +414,7 @@ func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails
 	let declID = syntax.NodeAt(p.Tree, ni)
 	match syntax.ViewOf(p.Tree, declID) {
 	case syntax.FuncDecl as fd:
-		let fnName = nodeFirstTokText(p, fd.Name)
+		let fnName = syntax.NodeText(p, fd.Name)
 		if dense.Unpack(fd.Extern) != option.None && !isStdPackagePath(pkg.Path) {
 			return makeNodeEvalErr(FFIForbidden, "content mapper "+(*w).Label+" cannot call extern Go declaration "+fnName+" at check time", fi, p, declID)
 		}
@@ -447,8 +447,8 @@ func walkPuritySubtree(w mut purityWalker, site puritySite, nodeID dense.ID[synt
 	match syntax.ViewOf(p.Tree, nodeID) {
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(p.Tree, se.X) == syntax.KIdent {
-			let alias = nodeFirstTokText(p, se.X)
-			let selName = nodeFirstTokText(p, se.Sel)
+			let alias = syntax.NodeText(p, se.X)
+			let selName = syntax.NodeText(p, se.Sel)
 			for imp in site.Imports {
 				if imp.Alias == alias {
 					if imp.IsGo && !isStdPackagePath(pkg.Path) {
@@ -469,7 +469,7 @@ func walkPuritySubtree(w mut purityWalker, site puritySite, nodeID dense.ID[synt
 			}
 		}
 	case syntax.Name:
-		let txt = nodeFirstTokText(p, nodeID)
+		let txt = syntax.NodeText(p, nodeID)
 		for imp in site.Imports {
 			if imp.Alias == txt {
 				if imp.IsGo && !isStdPackagePath(pkg.Path) {

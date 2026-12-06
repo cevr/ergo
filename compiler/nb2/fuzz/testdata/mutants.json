@@ -1,11 +1,11 @@
 {
-  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three interpreter mutants in compiler/nb2/interp/interp.ergo (wrong width wrap, swapped non-commutative operands, inverted branch polarity), all killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, plus generator, verifier, shrinker, SSA, RC, MutArgs, globals, and step-budget termination invariants.",
+  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three arithmetic mutants (wrong width wrap in compiler/nb2/mir/mir.ergo, swapped non-commutative operands and inverted branch polarity in compiler/nb2/interp/interp.ergo), all killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, plus generator, verifier, shrinker, SSA, RC, MutArgs, globals, and step-budget termination invariants.",
   "mutants": [
     {
-      "name": "nb2-fuzz-interp-wrong-width-wrap",
+      "name": "nb2-fuzz-mir-wrong-width-wrap",
       "origin": "wf10 NB2-FUZZ",
-      "file": "compiler/nb2/interp/interp.ergo",
-      "decl": "wrap",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Wrap",
       "from": "\tlet mask = (1 << bitsN) - 1\n",
       "to": "\tlet mask = (1 << (bitsN - 1)) - 1\n",
       "rule": "Narrow integer arithmetic wraps to the exact width of the destination type (8, 16, or 32 bits), not width-1 bits.",
