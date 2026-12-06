@@ -8,6 +8,8 @@
 // One unit is one call of the chain's top. The results are summed, so a
 // call whose result went unread cannot be dropped.
 
+import io
+import option
 import os
 import strconv
 
@@ -77,11 +79,11 @@ func tryLets(n int) int {
 }
 
 // orFail is a user's OrFail: its failure is its parameter f.
-func orFail[T, F](o Option[T], f F) T fails F {
+func orFail[T, F](o option.Option[T], f F) T fails F {
 	match o {
-	case Some[T] as s:
+	case option.Some[T] as s:
 		s.Value
-	case None:
+	case option.None:
 		return f
 	}
 }
@@ -222,16 +224,16 @@ func bench(kind string, n int) int {
 	0
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: tailbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "tailbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

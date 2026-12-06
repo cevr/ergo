@@ -10,7 +10,7 @@
      "rule": "Neither end of a mark falls inside a token of the snippet's own scanner or tokens file.",
      "killers": ["site/snippets:AMarkCuttingATokenIsReported"], "anchor": {"tests": ["site/snippets:AMarkCuttingATokenIsReported"]}},
     {"name": "mark-splitting-a-word-passes", "origin": "wf10 WEBSITE SNIPPETS", "file": "site/snippets/tokens.ergo",
-     "from": "for j < last && j < len(src) && isWord(src[j]) {", "to": "for j < i+1 && j < len(src) && isWord(src[j]) {",
+     "from": "for j < last && j < src.Len() && isWord(src[j]) {", "to": "for j < i+1 && j < src.Len() && isWord(src[j]) {",
      "rule": "In a merged highlighter record each run of word bytes is one token, so a mark that ends inside a word is caught.",
      "killers": ["site/snippets:RecordsSplitIntoWords"], "anchor": {"tests": ["site/snippets:RecordsSplitIntoWords"]}},
     {"name": "records-kept-whole", "origin": "wf10 WEBSITE SNIPPETS", "file": "site/snippets/tokens.ergo",

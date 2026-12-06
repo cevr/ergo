@@ -4,6 +4,7 @@
 //
 //	indentbench bench N
 
+import io
 import json
 import os
 import strconv
@@ -13,16 +14,16 @@ let source = "[{\"id\":0,\"name\":\"first\",\"tags\":[\"a\",\"b\\\"c\"],\"m\":{}
 // fnv is the 64-bit FNV-1a hash of s.
 func fnv(s string) uint64 {
 	let mut h uint64 = 14695981039346656037
-	for i in 0..len(s) {
+	for i in 0..s.Len() {
 		h = (h ^ uint64(s[i])) * 1099511628211
 	}
 	h
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 2 || args[0] != "bench" {
+		if args.Len() != 2 || args[0] != "bench" {
 			return os.Exit{Code: 2, Message: "usage: indentbench bench N"}
 		}
 		let n = strconv.Atoi(args[1]) catch {
@@ -36,6 +37,6 @@ func main() fails os.Exit needs Console | Ambient {
 				return os.Exit{Code: 1, Message: "indentbench: malformed"}
 			}
 		}
-		Console.Println("\(len(out)) \(fnv(out))")
+		io.Console.Println("\(out.Len()) \(fnv(out))")
 	}
 }

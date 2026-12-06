@@ -8,7 +8,7 @@ type Tree { Kind []int, A []int, B []int, Extra []int, W int }
 type Node = Leaf{V int} | Add{L int, R int} | Neg{X int} | Mul{L int, R int} | Zero{}
 
 // Len is the number of rows of t.
-func Len(t Tree) int { len(t.Kind) }
+func Len(t Tree) int { t.Kind.Len() }
 
 // ViewOf is row id of t as a Node.
 // ergo-lint-disable-next-line duplicate-func -- the forms benchmark times a same-package ViewOf (viewlocal) against view.ViewOf across a package (viewcross); the local copy is the measured case
