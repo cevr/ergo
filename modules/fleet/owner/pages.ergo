@@ -21,10 +21,10 @@ type BadPages { Reason string }
 func NoPages() Pages { Pages{Size: 0, Count: 0, List: []Page{}} }
 
 func putUint32(b mut strings.Builder, n int) {
-	b.WriteByte(byte(n >> 24))
-	b.WriteByte(byte(n >> 16))
-	b.WriteByte(byte(n >> 8))
-	b.WriteByte(byte(n))
+	b.WriteByte(byte(n >> 24 & 0xff))
+	b.WriteByte(byte(n >> 16 & 0xff))
+	b.WriteByte(byte(n >> 8 & 0xff))
+	b.WriteByte(byte(n & 0xff))
 }
 
 func uint32At(s string, at int) int {
