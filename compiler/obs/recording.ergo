@@ -215,10 +215,10 @@ func stringsOf(lens []uint64, words []uint64) []string {
 	let mut out = []string{}
 	let mut from = 0
 	for n in lens {
-		let to = from + int(n)
-		if to > bytes.Len() {
+		if n > uint64(bytes.Len()-from) {
 			return out
 		}
+		let to = from + int(n)
 		out = out.Append(strings.FromBytes(bytes.Slice(from, to)))
 		from = to
 	}

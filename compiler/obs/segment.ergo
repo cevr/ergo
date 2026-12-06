@@ -46,10 +46,11 @@ func Decode(t fs.Text, size int) Read {
 		if size-at < 16 {
 			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "shorter than a segment's length and checksum"}}}
 		}
-		let n = int(wordAt(t, at))
-		if n < 8 || n > size-at-16 {
-			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "shorter than the \(n) bytes its length gives"}}}
+		let w = wordAt(t, at)
+		if w < uint64(8) || w > uint64(size-at-16) {
+			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "shorter than the \(w) bytes its length gives"}}}
 		}
+		let n = int(w)
 		let bodyAt = at + 8
 		if uint64(crcText(t, bodyAt, bodyAt+n)) != wordAt(t, bodyAt+n) {
 			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "its checksum differs"}}}
@@ -68,7 +69,9 @@ func Decode(t fs.Text, size int) Read {
 // SegmentsRoundTrip: the segments Encode wrote read back equal, with no
 // torn tail; with the last one cut short, the others read back equal and
 // the tail is dropped and named where the last one starts; with a byte
-// of the last one's body changed, its checksum drops and names it there.
+// of the last one's body changed, its checksum drops and names it there;
+// with its length word's top bit set (a length past any file), it is
+// dropped and named there too.
 law SegmentsRoundTrip(segs []Segment, cut int) {
 	let mut text = ""
 	for s in segs {
@@ -110,7 +113,18 @@ law SegmentsRoundTrip(segs []Segment, cut int) {
 	case None:
 		false
 	}
-	cutRight && flipRight
+	let mut huge = text.Bytes()
+	huge[start+7] = huge[start+7] | 0x80
+	let h = fs.MapText(strings.FromBytes(huge))
+	let v = Decode(h.Text(), h.Size())
+	h.Close()
+	let hugeRight = match v.Torn {
+	case Some[Torn] as torn:
+		sameSegments(v.Whole, segs.Slice(0, segs.Len()-1)) && torn.Value.At == start
+	case None:
+		false
+	}
+	cutRight && flipRight && hugeRight
 }
 
 // Rows is the row count of seg: its longest column's cells.
@@ -154,23 +168,28 @@ func body(t fs.Text, from int, to int) Option[Segment] {
 	}
 	let cols = wordAt(t, at)
 	at = at + 8
+	if cols > uint64((to-at)/8) {
+		return None
+	}
 	let mut columns = []Column{}
 	for _ in 0..int(cols) {
-		if to-at < 8 {
+		if to-at < 16 {
 			return None
 		}
-		let nameLen = int(wordAt(t, at))
+		let nameWord = wordAt(t, at)
 		at = at + 8
-		if nameLen < 0 || to-at < nameLen+8 {
+		if nameWord > uint64(to-at-8) {
 			return None
 		}
+		let nameLen = int(nameWord)
 		let name = fs.Clone(t[at : at+nameLen])
 		at = at + nameLen
-		let cells = int(wordAt(t, at))
+		let cellsWord = wordAt(t, at)
 		at = at + 8
-		if cells < 0 || (to-at)/8 < cells {
+		if cellsWord > uint64((to-at)/8) {
 			return None
 		}
+		let cells = int(cellsWord)
 		let mut values = []uint64{}
 		for i in 0..cells {
 			values = values.Append(wordAt(t, at+8*i))
