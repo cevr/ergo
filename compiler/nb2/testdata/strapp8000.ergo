@@ -3,14 +3,20 @@
 // strapp8000: s.b = s.b.AppendString("x") through a mut parameter (the
 // compiler's own text builders' form) appends in place: 8000 appends cost
 // work and blocks linear in 8000 (T-OPUS-NATIVE-APPEND-COST r2).
+// It prints the length, the last value and the sum of every update, so
+// a single lost update changes the answer.
 type S { b []byte }
 
-func add(s mut S, i int) { s.b = s.b.AppendString(if i >= 0 { "x" } else { "" }) }
+func add(s mut S, i int) { s.b = s.b.AppendString(if i%2 == 0 { "x" } else { "yz" }) }
 
-func Main(argc int) int {
+func Main(argc int) string {
 	let mut s = S{b: []byte{}}
 	for i in 0..8000 {
 		add(&s, i)
 	}
-	s.b.Len() - 8000 + 7 + argc
+	let mut sum = 0
+	for c in s.b {
+		sum = sum + int(c)
+	}
+	"len \(s.b.Len()) last \(s.b[s.b.Len()-1]) sum \(sum) argc \(argc)"
 }

@@ -252,3 +252,4 @@ strapp8000=compiler/nb2/testdata/strapp8000.ergo
 selford2000=compiler/nb2/testdata/selford2000.ergo
 selford8000=compiler/nb2/testdata/selford8000.ergo
 selffail=compiler/nb2/testdata/selffail.ergo
+selffamily=compiler/nb2/testdata/selffamily.ergo
