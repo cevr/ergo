@@ -4533,6 +4533,74 @@
       "killers": [
         "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
       ]
+    },
+    {
+      "name": "atlas-dock-three-marks-plan-gets-fourth-mark",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\t\t(\"◆──○──○\", \"plan\")",
+      "to": "\t\t\t(\"◆──○──○──○\", \"plan\")",
+      "rule": "The dock draws three stage marks, never a fourth landing mark: plan is ◆──○──○.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-landed-never-hidden",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "isLanded",
+      "from": "\tcase UnitLanded:\n\t\ttrue\n",
+      "to": "\tcase UnitLanded:\n\t\tfalse\n",
+      "rule": "A landed unit's row is hidden unless showLanded (ctrl+o) is on.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:LandedTrackHiddenUntilToggled"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:LandedTrackHiddenUntilToggled"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-implementor-plans-anyway",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\tif u.FirstAgentImplementor {",
+      "to": "\t\tif false {",
+      "rule": "A unit whose first agent is an implementor never planned, so it shows plan as done and stands at implement.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-done-marks-verify",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\t(\"●──●──○\", \"done\")",
+      "to": "\t\t(\"●──●──◆\", \"done\")",
+      "rule": "A finished worker with no lane is ●──●──○ done; the current mark stays on implement and verify is not reached.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
     }
   ]
 }
