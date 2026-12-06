@@ -2274,6 +2274,43 @@ func isStringType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	store.KindOfType(*s, u) == store.KBasic && basicOrdOf(*s, u) == bString
 }
 
+// BitwiseBinaryPreservesIntegerType: x & y, x | y, x ^ y and x &^ y on
+// two operands of one integer type have that type, not an untyped one, so
+// lowering has an integer BinaryExpr (the row xor-bitwise-untyped).
+law BitwiseBinaryPreservesIntegerType(n int) {
+	let src = "func f(a int, b int) int {\n\tlet c = a & b\n\tlet d = a | b\n\tlet e = a ^ (b + \(n))\n\tlet g = a &^ b\n\tc + d + e + g\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut want = 0
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr {
+			let bx = syntax.BinaryExprOf(tr, x)
+			let op = syntax.TokKind(k.Parsed[0], bx.Op)
+			if op == syntax.And || op == syntax.Or || op == syntax.Xor || op == syntax.AndNot {
+				want = want + 1
+				let at = bind.PNodeOf(ps, 0, x)
+				let mut found = false
+				for e in t.Entries {
+					if e.At == at && store.KindOfType(s, e.T) == store.KBasic && basicOrdOf(s, e.T) == bInt {
+						found = true
+					}
+				}
+				if found {
+					typed = typed + 1
+				}
+			}
+		}
+	}
+	want == 4 && typed == want
+}
+
 // binary types x op y: a comparison or a logical operation is bool, an
 // arithmetic one has its operands' type; a constant operand takes the
 // other's type.
