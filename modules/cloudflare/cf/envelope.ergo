@@ -449,9 +449,9 @@ law DecodeEnvelopeEmptyErrorsFallback() {
 // NextCursorExtractsNonEmpty: NextCursor returns Some{cursor} only when
 // result_info.cursor is present and non-empty, and None otherwise.
 law NextCursorExtractsNonEmpty(cursor string) {
-	let noInfo = NextCursor(Envelope[string]{Result: "ok", ResultInfo: option.None}) == option.None
-	let absentCursor = NextCursor(Envelope[string]{Result: "ok", ResultInfo: option.Some{NewResultInfo("")}}) == option.None
-	let emptyCursor = NextCursor(Envelope[string]{
+	let noInfo = NextCursor(Envelope{Result: "ok", ResultInfo: option.None}) == option.None
+	let absentCursor = NextCursor(Envelope{Result: "ok", ResultInfo: option.Some{NewResultInfo("")}}) == option.None
+	let emptyCursor = NextCursor(Envelope{
 		Result:     "ok",
 		ResultInfo: option.Some{ResultInfo{
 			Cursor:     json.Present{""},
@@ -465,7 +465,7 @@ law NextCursorExtractsNonEmpty(cursor string) {
 	let withCursor = if cursor == "" {
 		true
 	} else {
-		NextCursor(Envelope[string]{Result: "ok", ResultInfo: option.Some{NewResultInfo(cursor)}}) == option.Some{cursor}
+		NextCursor(Envelope{Result: "ok", ResultInfo: option.Some{NewResultInfo(cursor)}}) == option.Some{cursor}
 	}
 	noInfo && absentCursor && emptyCursor && withCursor
 }
