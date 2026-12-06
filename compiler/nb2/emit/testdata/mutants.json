@@ -2,6 +2,66 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "nb2-emit-maskfolds-checked",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "maskFolds",
+      "from": "ins.Op != mir.OConv || ins.B == 1 || ins.A < 0",
+      "to": "ins.Op != mir.OConv || ins.A < 0",
+      "rule": "A checked conversion (B 1) keeps its and: its check reads the masked value, so T(x) could fail where T(x & K) does not.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-width",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "maskFolds",
+      "from": "!isInt(tt) || !isInt(ft) || tt.Size > ft.Size {",
+      "to": "!isInt(tt) || !isInt(ft) {",
+      "rule": "Only a conversion no wider than the and's result folds: a wider T would read bytes of x the and's narrow result dropped.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-one-reader",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "maskFolds",
+      "from": "defs[ins.A] != 1 || uses[ins.A] != 1 {",
+      "to": "defs[ins.A] != 1 {",
+      "rule": "The and is dropped only when the conversion is its one reader; another reader would read a value never written.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-untouched",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "untouched",
+      "from": "if ins.Op == mir.OLabel || slices.Contains(mir.Defs(ins), x) {",
+      "to": "if ins.Op == mir.OLabel || slices.Contains(mir.Defs(ins), -1) {",
+      "rule": "No write of x comes between the and and the conversion: the folded conversion reads x where the and read it.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-narrow-unsigned",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "holdsMask",
+      "from": "\t\t\tif xt.Kind == mir.KUint {\n\t\t\t\treturn false\n\t\t\t}\n",
+      "to": "",
+      "rule": "A mask written through an unsigned local narrower than the bytes the fold needs holds zeros above it, so it holds no mask (k = uint8(int16(-1)) is 0xff, not -1).",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
       "name": "emit-task-union-payload-at-tag",
       "origin": "wf10 NB2-TASKS r2",
       "file": "compiler/nb2/emit/extern.ergo",

@@ -2361,7 +2361,6 @@ case unused std/codegraph/codegraph.ergo
 case unused std/collections/collections.ergo
 case unused std/color/names.ergo
 case unused std/content/content.ergo
-case unused std/crc32/crc32.ergo
 case unused std/crc32/native.ergo
 case unused std/cron/expr.ergo
 case unused std/decimal/u128.ergo

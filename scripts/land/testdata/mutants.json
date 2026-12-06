@@ -6,6 +6,27 @@
       "{root}/scripts/land/dry.sh",
       "1"
     ],
+    "dry-10": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "10"
+    ],
+    "dry-12": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "12"
+    ],
+    "dry-13": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "--tools",
+      "13"
+    ],
+    "dry-14": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "14"
+    ],
     "dry-2": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -45,22 +66,6 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "9"
-    ],
-    "dry-10": [
-      "sh",
-      "{root}/scripts/land/dry.sh",
-      "10"
-    ],
-    "dry-12": [
-      "sh",
-      "{root}/scripts/land/dry.sh",
-      "12"
-    ],
-    "dry-13": [
-      "sh",
-      "{root}/scripts/land/dry.sh",
-      "--tools",
-      "13"
     ]
   },
   "mutants": [
@@ -316,6 +321,17 @@
       "rule": "The prebuilt runtime is made in the candidate from the candidate's inputs, and the made file is in the regenerate commit.",
       "killers": [
         "command:dry-13"
+      ]
+    },
+    {
+      "name": "land-precheck-source-count-removed",
+      "origin": "wf10 LANDER-PRECHECK-RATCHETS r1 (Landing 456 claimed its group and ran two hours before the lander's own Unreachable ratchet, a source count the trial merge already determined, failed it)",
+      "file": "scripts/land/land.sh",
+      "from": "  source_counts \"$main\" \"$2\" || held=$((held + 1))\n",
+      "to": "",
+      "rule": "The pre-check runs the lander's source counts on the batch's trial merge tree, so a landing a count would fail is refused before a group number, log, state file or lease exists.",
+      "killers": [
+        "command:dry-14"
       ]
     }
   ]

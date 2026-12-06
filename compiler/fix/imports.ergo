@@ -1,3 +1,4 @@
+import bits
 import cmp
 import compiler/check/bind
 import compiler/check/store
@@ -501,7 +502,7 @@ func QualifierEdits(files []bind.File, u bind.Uses, ps bind.Parents, fileIdx int
 
 func makeAlphaIdent(seed int) string {
 	let letters = "abcdefghijklmnopqrstuvwxyz"
-	let k = int(uint64(seed) % uint64(letters.Len()))
+	let k = int(bits.Unsigned64(int64(seed)) % uint64(letters.Len()))
 	letters[k : k+1]
 }
 
