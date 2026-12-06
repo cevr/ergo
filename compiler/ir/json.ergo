@@ -1,3 +1,4 @@
+import bit bits
 import strconv
 import strings
 import utf8
@@ -240,7 +241,7 @@ func value(file File, b mut strings.Builder, fi int, id int, fd Field, kd Kind, 
 		let s = try text(file, v)
 		writeQuoted(b, s)
 	case 2:
-		writeInt64(b, int64(int32(v)))
+		writeInt64(b, int64(bit.Signed32(v)))
 	case 5:
 		if v == 0 {
 			b.WriteString("null")
@@ -299,7 +300,7 @@ func list(file File, b mut strings.Builder, fi int, k uint8, q uint32) fails Mal
 			let s = try text(file, e)
 			writeQuoted(b, s)
 		} else {
-			writeInt64(b, int64(int32(e)))
+			writeInt64(b, int64(bit.Signed32(e)))
 		}
 	}
 	b.WriteByte(']')

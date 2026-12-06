@@ -151,6 +151,46 @@
       "rule": "A fallible function of no parameter splits as Go splits it (gFlat(out) bool): its out pointer takes slot 0.",
       "killers": ["compiler/ir:law:FlatSplitTakesNoParameters"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "ir-json-signed-word-int",
+      "origin": "wf10 IR-JSON-WORD-BITS",
+      "file": "compiler/ir/json.ergo",
+      "decl": "value",
+      "from": "writeInt64(b, int64(bit.Signed32(v)))",
+      "to": "writeInt64(b, int64(int32(v)))",
+      "rule": "An FInt field's word is the two's-complement bits of a signed 32-bit value: its JSON text is the signed number (a checked conversion faults on every negative word).",
+      "killers": ["compiler/ir:law:ReadUndoesWriteBinary"]
+    },
+    {
+      "name": "ir-json-signed-word-ints",
+      "origin": "wf10 IR-JSON-WORD-BITS",
+      "file": "compiler/ir/json.ergo",
+      "decl": "list",
+      "from": "writeInt64(b, int64(bit.Signed32(e)))",
+      "to": "writeInt64(b, int64(int32(e)))",
+      "rule": "An FInts element's word is the two's-complement bits of a signed 32-bit value, as an FInt field's is: its JSON text is the signed number.",
+      "killers": ["compiler/ir:law:ReadUndoesWriteBinary"]
+    },
+    {
+      "name": "ir-json-signed-word-read",
+      "origin": "wf10 IR-JSON-WORD-BITS",
+      "file": "compiler/ir/read.ergo",
+      "decl": "scanValue",
+      "from": "let word = if neg { uint32(-n & 0xffffffff) } else { uint32(n) }\n\tjnum{V: word}",
+      "to": "jnum{V: uint32(if neg { -n } else { n })}",
+      "rule": "A negative JSON number in the signed 32-bit range wraps to its word's two's-complement bits (the range check keeps uint32(n) in range), where a checked conversion of the negative number faults; Read gives the word back to Write as the same signed number.",
+      "killers": ["compiler/ir:law:ReadUndoesWriteBinary"]
+    },
+    {
+      "name": "ir-json-signed-word-local",
+      "origin": "wf10 IR-JSON-WORD-BITS",
+      "file": "compiler/ir/build.ergo",
+      "decl": "build",
+      "from": "uint32(int64(local) & 0xffffffff)",
+      "to": "uint32(local)",
+      "rule": "A statement's local slot is the int32's 32-bit word, low bits on purpose (a checked uint32 of a negative local faults), and Write writes it back as the same signed number.",
+      "killers": ["compiler/ir:law:BuiltRowsAreWritten"]
     }
   ]
 }
