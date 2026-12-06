@@ -1,0 +1,80 @@
+// stdslices: std/slices' pure surface on the native route: capacity and
+// growth, Sort, SortFunc and SortStableFunc, Clone, With, Drop, Take,
+// Ascend with Items/Len/At and BinarySearch, Concat, Repeat, Slice, Equal,
+// Transform, Filter, TransformFilter, FilterTransform, Fold, FlatMap, Zip,
+// FilterMap, Find, Any, All, Partition, Dedupe, Chunks, Windows and
+// GroupBy, over empty, one and many elements, folded into one text.
+import option
+import slices
+
+// show is a slice with its length in front: "3:4,5,6".
+func show(xs []int) string {
+	let mut out = "\(xs.Len())"
+	for x in xs {
+		out = out + ":" + "\(x)"
+	}
+	out
+}
+
+// rows is a slice of slices, each shown after its index.
+func rows(xs [][]int) string {
+	let mut out = ""
+	for i, x in xs {
+		out = out + "/" + "\(i)=" + show(x)
+	}
+	out
+}
+
+func some(o option.Option[int]) string {
+	match o {
+	case option.Some as v:
+		"\(v.Value)"
+	case option.None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let mut xs = slices.WithCapacity[int](argc + 4)
+	for i in 0..argc+4 {
+		xs = xs.Append((i*7)%11 - 3)
+	}
+	let sorted = slices.Sort(xs)
+	let desc = slices.SortFunc(xs, func(a int, b int) int { b - a })
+	let byMod = slices.SortStableFunc(xs, func(a int, b int) int { a%3 - b%3 })
+	let clone = slices.Clone(xs)
+	let withAt = slices.With(xs, 2, 99)
+	let drop = slices.Drop(xs, 2)
+	let a = slices.Ascend(xs)
+	let hit = slices.BinarySearch(a, sorted[0])
+	let miss = slices.BinarySearch(a, 1000)
+	let loud = slices.Transform(xs, func(x int) int { x * 2 })
+	let odd = slices.Filter(xs, func(x int) bool { x%2 != 0 })
+	let both = slices.TransformFilter(xs, func(x int) int { x + 1 }, func(x int) bool { x > 0 })
+	let first = slices.FilterTransform(xs, func(x int) bool { x < 3 }, func(x int) int { x * x })
+	let sum = slices.Fold(xs, 0, func(acc int, x int) int { acc*2 + x })
+	let flat = slices.FlatMap(xs, func(x int) []int { []int{x, x + 1} })
+	let zip = slices.Zip(xs, []string{"a", "b", "c", "d"})
+	let picked = slices.FilterMap(xs, func(x int) option.Option[int] { if x > 0 { option.Some{x} } else { option.None } })
+	let found = slices.Find(xs, func(x int) bool { x > 5 })
+	let any = slices.Any(xs, func(x int) bool { x == 4 })
+	let all = slices.All(xs, func(x int) bool { x < 100 })
+	let (yes, no) = slices.Partition(xs, func(x int) bool { x > 0 })
+	let dedupe = slices.Dedupe([]int{3, 1, 3, 2, 1, 3})
+	let chunks = slices.Chunks([]int{1, 2, 3, 4, 5, 6, 7}, 3)
+	let windows = slices.Windows([]int{1, 2, 3, 4, 5}, 3)
+	let groups = slices.GroupBy(xs, func(x int) int { x % 3 })
+	let mut groupText = ""
+	for k in -2..3 {
+		let mut part = "."
+		match groups.Get(k) {
+		case option.Some as g:
+			part = show(g.Value)
+		case option.None:
+		}
+		groupText = groupText + "/" + part
+	}
+	let zipped = "\(zip.Len())"
+	let (taken, rest) = slices.Take(slices.Clone(xs), 1)
+	"n \(xs.Len()) sorted \(show(sorted)) desc \(show(desc)) bymod \(show(byMod)) clone \(show(clone)) with \(show(withAt)) drop \(show(drop)) aspect \(slices.Len(a)):\(slices.At(a, 0)) hit \(some(hit)) miss \(some(miss)) loud \(show(loud)) odd \(show(odd)) both \(show(both)) first \(show(first)) sum \(sum) flat \(show(flat)) zipped \(zipped) picked \(show(picked)) found \(some(found)) any \(any) all \(all) part \(show(yes)):\(show(no)) dedupe \(show(dedupe)) chunks \(rows(chunks)) windows \(rows(windows)) groups \(groupText) take \(taken) rest \(show(rest)) equal \(slices.Equal(xs, clone)) strict \(slices.IsStrictlySorted(sorted)) cat \(show(slices.Concat([]int{1}, []int{2, 3}))) rep \(show(slices.Repeat([]int{4}, 2))) sl \(show(slices.Slice[int](xs, 0, 2))) idx \(slices.Index(xs, xs[1])) have \(slices.Contains(xs, 4)) uniq \(show(slices.AppendUnique(xs, xs[0]))) max \(some(slices.Max(xs))) min \(some(slices.Min(xs))) last \(some(slices.Last(xs)))"
+}
