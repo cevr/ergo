@@ -1,9 +1,10 @@
-// Command tzdata writes runtime/tzdata/zones.bin, std tz/iana's copy of the
-// IANA time zone database (docs/spec/stdlib.md, tz 2). Run it from the
-// repository root once per IANA release:
+// Command tzdata writes runtime/tzdata/zones.bin and std/tz/iana/zones.ergo,
+// std's copies of the IANA time zone database (docs/spec/stdlib.md, tz 2):
+// the bytes, and the same bytes as the Ergo string literal the native route
+// reads. Run it from the repository root once per IANA release:
 //
-//	go run ./scripts/tzdata            # write zones.bin
-//	go run ./scripts/tzdata -check     # exit 1 when zones.bin is not what it writes
+//	go run ./scripts/tzdata            # write zones.bin and zones.ergo
+//	go run ./scripts/tzdata -check     # exit 1 when either is not what it writes
 //
 // Its source is an IANA release compiled to TZif by zic: by default the
 // zoneinfo.zip of the Go toolchain that runs it, which Go's
@@ -45,16 +46,17 @@ import (
 func main() {
 	from := flag.String("from", filepath.Join(runtime.GOROOT(), "lib", "time", "zoneinfo.zip"), "a zic output zip or directory")
 	version := flag.String("version", "", "the IANA release of -from (default: the DATA= line of Go's lib/time/update.bash)")
-	out := flag.String("out", filepath.Join("runtime", "tzdata", "zones.bin"), "the file to write")
-	check := flag.Bool("check", false, "compare with -out instead of writing it")
+	out := flag.String("out", filepath.Join("runtime", "tzdata", "zones.bin"), "the binary file to write")
+	ergo := flag.String("ergo", filepath.Join("std", "tz", "iana", "zones.ergo"), "the Ergo source carrying the same bytes")
+	check := flag.Bool("check", false, "compare with -out and -ergo instead of writing them")
 	flag.Parse()
-	if err := run(*from, *version, *out, *check); err != nil {
+	if err := run(*from, *version, *out, *ergo, *check); err != nil {
 		fmt.Fprintln(os.Stderr, "tzdata:", err)
 		os.Exit(1)
 	}
 }
 
-func run(from, version, out string, check bool) error {
+func run(from, version, out, ergo string, check bool) error {
 	if version == "" {
 		v, err := goRelease()
 		if err != nil {
@@ -70,17 +72,67 @@ func run(from, version, out string, check bool) error {
 	if err != nil {
 		return err
 	}
+	lit := ErgoSource(data)
 	if check {
-		old, err := os.ReadFile(out)
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(old, data) {
-			return fmt.Errorf("%s is not what %s gives (%s); run go run ./scripts/tzdata", out, from, Header(old))
+		for _, f := range []struct {
+			path string
+			data []byte
+		}{{out, data}, {ergo, lit}} {
+			old, err := os.ReadFile(f.path)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(old, f.data) {
+				return fmt.Errorf("%s is not what %s gives (%s); run go run ./scripts/tzdata", f.path, from, Header(old))
+			}
 		}
 		return nil
 	}
-	return os.WriteFile(out, data, 0o644)
+	if err := os.WriteFile(out, data, 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(ergo, lit, 0o644)
+}
+
+// ErgoSource is std/tz/iana/zones.ergo: data as the string literal the
+// native readers slice, under a comment naming the file it is. A printable
+// ASCII byte that is not '"' or '\' stands for itself; the rest are the
+// escapes "\"", "\\", "\n", "\t", "\r" and "\xNN" (lowercase hex), so the
+// literal's bytes are data's exactly.
+func ErgoSource(data []byte) []byte {
+	var b bytes.Buffer
+	b.WriteString(`// The bytes of std's own copy of the IANA time zone database: exactly the
+// file runtime/tzdata/zones.bin (scripts/tzdata writes this file and that
+// one), as a literal for the native route, which carries no Go binding. Its
+// format is the lines "ergo-tz 1", "iana <release>" and the source digest,
+// then one entry per zone, a big-endian 16-bit name length, the name, a
+// big-endian 32-bit size and the TZif bytes (runtime/tzdata/tzdata.go,
+// tz 2). std/tz/iana/native.ergo reads it; the corpus program tzianaread
+// holds its release, names and offsets to the Go route's, so a copy that is
+// not the database's bytes disagrees at the head that ships it.
+let zones = "`)
+	for _, c := range data {
+		switch c {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if c >= 0x20 && c <= 0x7e {
+				b.WriteByte(c)
+			} else {
+				fmt.Fprintf(&b, `\x%02x`, c)
+			}
+		}
+	}
+	b.WriteString("\"\n")
+	return b.Bytes()
 }
 
 // Zone is one zone of the source: its name and TZif bytes.

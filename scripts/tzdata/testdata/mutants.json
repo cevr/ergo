@@ -9,6 +9,17 @@
       "to": "b.WriteByte(byte(len(z.Name)))",
       "rule": "zones.bin is what Encode writes: each name after a big-endian uint16 length, as runtime/tzdata reads it.",
       "killers": ["scripts/tzdata:TestZonesBinIsEncoded"]
+    },
+    {
+      "name": "t2-tzdata-ergo-hex-upper",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "scripts/tzdata/main.go",
+      "from": "fmt.Fprintf(&b, `\\x%02x`, c)",
+      "to": "fmt.Fprintf(&b, `\\x%02X`, c)",
+      "rule": "zones.ergo is ErgoSource of zones.bin byte for byte: every byte the literal does not write as itself is a lowercase-hex \\xNN escape, so the string the native route reads is the database's bytes.",
+      "killers": [
+        "scripts/tzdata:TestZonesErgoIsEncoded"
+      ]
     }
   ]
 }

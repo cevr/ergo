@@ -1,0 +1,104 @@
+// The native bodies of tz/iana's Go-bound externs (std/native.externs):
+// Release, Names and TZif read std's own copy of the IANA database, the
+// bytes in zones.ergo (scripts/tzdata writes both it and
+// runtime/tzdata/zones.bin), in the format runtime/tzdata/tzdata.go reads:
+// the lines "ergo-tz 1", "iana <release>" and the source digest, then one
+// entry per zone, a big-endian 16-bit name length, the name, a big-endian
+// 32-bit size and the TZif bytes.
+//
+// A program that imports tz/iana carries these bytes, as it carries
+// runtime/tzdata's on the Go route, and reads no host file. The corpus
+// program tzianaread holds the readers to Go's answers on every tier.
+
+// line is the line starting at at and the position after its newline; a
+// line with no newline runs to the end and its next is the end.
+func line(s string, at int) (string, int) {
+	let mut end = at
+	for end < s.Len() && s[end] != byte('\n') {
+		end = end + 1
+	}
+	if end >= s.Len() {
+		return (s.Slice(at, end), end)
+	}
+	(s.Slice(at, end), end + 1)
+}
+
+// start is the position of the first zone entry: past the three header
+// lines, or the end for a copy without its header.
+func start() int {
+	let (first, at) = line(zones, 0)
+	if first != "ergo-tz 1" {
+		return zones.Len()
+	}
+	let (_, releaseAt) = line(zones, at)
+	let (_, dataAt) = line(zones, releaseAt)
+	dataAt
+}
+
+// be16 is the big-endian 16-bit number at s[at], as an int.
+func be16(s string, at int) int { int(s[at])<<8 | int(s[at+1]) }
+
+// be32 is the big-endian 32-bit number at s[at], as an int.
+func be32(s string, at int) int {
+	int(s[at])<<24 | int(s[at+1])<<16 | int(s[at+2])<<8 | int(s[at+3])
+}
+
+// release is Release's body: the IANA release of std's copy, "2026c" for
+// the line "iana 2026c", or "" for a copy without its header.
+func release() string {
+	let (first, at) = line(zones, 0)
+	if first != "ergo-tz 1" {
+		return ""
+	}
+	let (second, _) = line(zones, at)
+	if second.Len() < 5 || second.Slice(0, 5) != "iana " {
+		return ""
+	}
+	second.Slice(5, second.Len())
+}
+
+// names is Names' body: every zone name of std's copy, in order.
+func names() []string {
+	let mut out = []string{}
+	let mut at = start()
+	for at+2 <= zones.Len() {
+		let n = be16(zones, at)
+		let nameAt = at + 2
+		if nameAt+n+4 > zones.Len() {
+			return out
+		}
+		let sizeAt = nameAt + n
+		let size = be32(zones, sizeAt)
+		let dataAt = sizeAt + 4
+		if dataAt+size > zones.Len() {
+			return out
+		}
+		out = out.Append(zones.Slice(nameAt, nameAt+n))
+		at = dataAt + size
+	}
+	out
+}
+
+// tzif is TZif's body: the TZif bytes (RFC 8536) of the zone name of
+// std's copy, or "" when the copy has no such zone.
+func tzif(name string) string {
+	let mut at = start()
+	for at+2 <= zones.Len() {
+		let n = be16(zones, at)
+		let nameAt = at + 2
+		if nameAt+n+4 > zones.Len() {
+			return ""
+		}
+		let sizeAt = nameAt + n
+		let size = be32(zones, sizeAt)
+		let dataAt = sizeAt + 4
+		if dataAt+size > zones.Len() {
+			return ""
+		}
+		if zones.Slice(nameAt, nameAt+n) == name {
+			return zones.Slice(dataAt, dataAt+size)
+		}
+		at = dataAt + size
+	}
+	""
+}
