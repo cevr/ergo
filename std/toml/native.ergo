@@ -1,0 +1,745 @@
+// The native body of TOMLParse, runtime/v1's TOML 1.0 reader
+// (std/native.externs): it validates text and answers its value in the
+// JSON Reader's representation, as runtime/v1/toml.go's tomlParser does,
+// with the same failures (Line from one, the dotted Key, and the Reason).
+// Dates and times are the strings Go writes for them; non-finite floats
+// are JSON's "NaN", "Infinity" and "-Infinity"; an object's keys are
+// sorted in its JSON. It reads no host state.
+//
+// Rule by rule it is that parser: bare, quoted, dotted and inline keys;
+// [table] and [[array]] headers; ints in four bases; floats; booleans;
+// dates, times and datetimes; single-, multi-line and literal strings with
+// every escape; and MaxBytes and MaxDepth.
+
+import json
+import option
+import slices
+import strconv
+import strings
+import time
+import utf8
+
+// tomlNode is one value of the document: kind 'o' an object, 'a' an
+// array, 's' a string, 'n' a number (its JSON text), 'b' a bool. text is a
+// scalar's text; fields maps a key to its child node and items holds an
+// array's children (both node indexes). defined, inline, aot and header
+// are the parser's facts a JSON conversion erases: an explicit table, an
+// inline table, an array of tables, and a [table] header.
+type tomlNode {
+	kind    byte,
+	text    string,
+	fields  Map[string, int],
+	items   []int,
+	defined bool,
+	inline  bool,
+	aot     bool,
+	header  bool,
+}
+
+// tomlParser is the reader's state: text and its position, the line (from
+// one), the depth limit, the dotted key being read, and the nodes.
+type tomlParser { text string, at int, line int, maxDepth int, key string, nodes []tomlNode }
+
+// bare is whether b may be a character of a bare key.
+func bare(b byte) bool {
+	b >= byte('a') && b <= byte('z') || b >= byte('A') && b <= byte('Z') || b >= byte('0') && b <= byte('9') || b == byte('-') || b == byte('_')
+}
+
+// endsAtom is whether b ends an unquoted value.
+func endsAtom(b byte) bool { strings.ContainsRune(" \t\n,]}#", rune(b)) }
+
+func peek(p tomlParser) byte {
+	if p.at >= p.text.Len() {
+		return byte(0)
+	}
+	p.text[p.at]
+}
+
+func next(p mut tomlParser) byte fails Malformed {
+	if p.at >= p.text.Len() {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "unexpected end of document"}
+	}
+	let b = p.text[p.at]
+	p.at = p.at + 1
+	if b == byte('\n') {
+		p.line = p.line + 1
+	}
+	b
+}
+
+// quotedByte is Go's strconv.QuoteRune of the characters expect takes.
+func quotedByte(b byte) string {
+	if b == byte('=') {
+		return "'='"
+	}
+	if b == byte(']') {
+		return "']'"
+	}
+	if b == byte('}') {
+		return "'}'"
+	}
+	if b == byte('\n') {
+		return "'\\n'"
+	}
+	"'?'"
+}
+
+func expectOne(p mut tomlParser, b byte) fails Malformed {
+	if p.at >= p.text.Len() || peek(*p) != b {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "expected " + quotedByte(b)}
+	}
+	let _ = try next(p)
+}
+
+// space skips spaces and comments, and newlines too when lines; an inline
+// table does not call it across a line, an array's values do.
+func space(p mut tomlParser, lines bool) fails Malformed {
+	for p.at < p.text.Len() {
+		let c = peek(*p)
+		if c == byte(' ') || c == byte('\t') {
+			let _ = try next(p)
+		} else if c == byte('\n') {
+			if !lines {
+				return
+			}
+			let _ = try next(p)
+		} else if c == byte('#') {
+			for p.at < p.text.Len() && peek(*p) != byte('\n') {
+				let b = try next(p)
+				if b < byte(32) && b != byte('\t') || b == byte(127) {
+					fail Malformed{Line: p.line, Key: p.key, Reason: "control character in comment"}
+				}
+			}
+			if !lines {
+				return
+			}
+		} else {
+			return
+		}
+	}
+}
+
+// keyPath is keys' body: one or more keys, bare or quoted, around ".".
+func keyPath(p mut tomlParser) []string fails Malformed {
+	let mut out = []string{}
+	let mut more = true
+	for more {
+		for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+			let _ = try next(p)
+		}
+		if peek(*p) == byte('"') || peek(*p) == byte('\'') {
+			out = out.Append(try quoted(p, false))
+		} else {
+			let start = p.at
+			for p.at < p.text.Len() && bare(peek(*p)) {
+				let _ = try next(p)
+			}
+			if p.at == start {
+				fail Malformed{Line: p.line, Key: p.key, Reason: "expected key"}
+			}
+			out = out.Append(p.text.Slice(start, p.at))
+		}
+		for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+			let _ = try next(p)
+		}
+		if peek(*p) != byte('.') {
+			more = false
+		} else {
+			let _ = try next(p)
+		}
+	}
+	out
+}
+
+// quoted is quoted's body: the text of a string, from single-, double- or
+// (when allowMulti) multi-line quotes, with every escape.
+func quoted(p mut tomlParser, allowMulti bool) string fails Malformed {
+	let q = try next(p)
+	let mut multi = false
+	if allowMulti && p.at+1 < p.text.Len() && p.text[p.at] == q && p.text[p.at+1] == q {
+		let _ = try next(p)
+		let _ = try next(p)
+		multi = true
+		if peek(*p) == byte('\n') {
+			let _ = try next(p)
+		}
+	}
+	let mut b = []byte{}
+	for p.at < p.text.Len() {
+		if peek(*p) == q {
+			let mut count = 0
+			for p.at+count < p.text.Len() && p.text[p.at+count] == q {
+				count = count + 1
+			}
+			if !multi {
+				let _ = try next(p)
+				return b.Text()
+			}
+			if count >= 3 {
+				let take = if count < 5 { count } else { 5 }
+				let mut r = 0
+				for r < take-3 {
+					b = b.Append(q)
+					r = r + 1
+				}
+				p.at = p.at + take
+				return b.Text()
+			}
+			let mut c = 0
+			for c < count {
+				let _ = try next(p)
+				b = b.Append(q)
+				c = c + 1
+			}
+			continue
+		}
+		let c = try next(p)
+		if c == byte('\\') && q == byte('"') {
+			if multi && (peek(*p) == byte('\n') || peek(*p) == byte(' ') || peek(*p) == byte('\t')) {
+				for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+					let _ = try next(p)
+				}
+				try expectOne(p, byte('\n'))
+				for peek(*p) == byte(' ') || peek(*p) == byte('\t') || peek(*p) == byte('\n') {
+					let _ = try next(p)
+				}
+				continue
+			}
+			let e = try next(p)
+			if e == byte('b') {
+				b = b.Append(byte(0x08))
+			} else if e == byte('t') {
+				b = b.Append(byte('\t'))
+			} else if e == byte('n') {
+				b = b.Append(byte('\n'))
+			} else if e == byte('f') {
+				b = b.Append(byte(0x0c))
+			} else if e == byte('r') {
+				b = b.Append(byte('\r'))
+			} else if e == byte('"') || e == byte('\\') {
+				b = b.Append(e)
+			} else if e == byte('u') || e == byte('U') {
+				let width = if e == byte('U') { 8 } else { 4 }
+				if p.text.Len()-p.at < width {
+					fail Malformed{Line: p.line, Key: p.key, Reason: "incomplete Unicode escape"}
+				}
+				let x = p.text.Slice(p.at, p.at+width)
+				for ch in x {
+					if !strings.ContainsRune("0123456789abcdefABCDEF", rune(ch)) {
+						fail Malformed{Line: p.line, Key: p.key, Reason: "invalid Unicode escape"}
+					}
+				}
+				let v = strconv.ParseInt(x, 16, 32) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					fail Malformed{Line: p.line, Key: p.key, Reason: "escape is not a Unicode scalar"}
+				}
+				if v > int64(0x10FFFF) || v >= int64(0xD800) && v <= int64(0xDFFF) {
+					fail Malformed{Line: p.line, Key: p.key, Reason: "escape is not a Unicode scalar"}
+				}
+				p.at = p.at + width
+				b = utf8.AppendRune(b, rune(v))
+			} else {
+				fail Malformed{Line: p.line, Key: p.key, Reason: "unknown string escape"}
+			}
+			continue
+		}
+		if c < byte(32) && c != byte('\t') && !(multi && c == byte('\n')) || c == byte(127) {
+			if c == byte('\n') {
+				p.line = p.line - 1
+			}
+			fail Malformed{Line: p.line, Key: p.key, Reason: "control character in string"}
+		}
+		b = b.Append(c)
+	}
+	fail Malformed{Line: p.line, Key: p.key, Reason: "unclosed string"}
+}
+
+// digitsOk is tomlDigits: s is a nonempty run of alphabet's characters,
+// with no "_" at either end or twice running.
+func digitsOk(s string, alphabet string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == byte('_') {
+			if i == 0 || i == s.Len()-1 || s[i-1] == byte('_') {
+				return false
+			}
+		} else if !strings.ContainsRune(alphabet, rune(c)) {
+			return false
+		}
+	}
+	true
+}
+
+func unsigned(s string) string {
+	if strings.HasPrefix(s, "+") || strings.HasPrefix(s, "-") {
+		return s.Slice(1, s.Len())
+	}
+	s
+}
+
+func decimal(s string) bool { digitsOk(s, "0123456789") && (s.Len() == 1 || s[0] != byte('0')) }
+
+// intForm is an integer's base and digits as tomlInteger reads them.
+type intForm { Base int, Digits string }
+
+func tomlInteger(s string) option.Option[intForm] {
+	let mut base = 10
+	let mut digits = unsigned(s)
+	let mut alphabet = "0123456789"
+	if s.Len() >= 2 && s[0] == byte('0') {
+		if s[1] == byte('x') {
+			base = 16
+			alphabet = "0123456789abcdefABCDEF"
+		} else if s[1] == byte('o') {
+			base = 8
+			alphabet = "01234567"
+		} else if s[1] == byte('b') {
+			base = 2
+			alphabet = "01"
+		}
+		if base != 10 {
+			digits = s.Slice(2, s.Len())
+		}
+	}
+	if !digitsOk(digits, alphabet) {
+		return option.None
+	}
+	if base == 10 && !decimal(digits) {
+		return option.None
+	}
+	if base == 10 {
+		digits = s
+	}
+	option.Some{intForm{Base: base, Digits: digits}}
+}
+
+func tomlFloat(s string) bool {
+	let u = unsigned(s)
+	let lower = strings.ToLower(u)
+	let e = strings.Index(lower, "e")
+	let hasExponent = e >= 0
+	let mantissa = if hasExponent { lower.Slice(0, e) } else { lower }
+	if hasExponent && !digitsOk(unsigned(lower.Slice(e+1, lower.Len())), "0123456789") {
+		return false
+	}
+	let dot = strings.Index(mantissa, ".")
+	let whole = if dot >= 0 { mantissa.Slice(0, dot) } else { mantissa }
+	if !((hasExponent || dot >= 0) && decimal(whole)) {
+		return false
+	}
+	dot < 0 || digitsOk(mantissa.Slice(dot+1, mantissa.Len()), "0123456789")
+}
+
+func fixedDigits(s string) bool {
+	for i in 0..s.Len() {
+		if s[i] < byte('0') || s[i] > byte('9') {
+			return false
+		}
+	}
+	s != ""
+}
+
+func tomlDate(s string) bool {
+	s.Len() == 10 && s[4] == byte('-') && s[7] == byte('-') && fixedDigits(s.Slice(0, 4)+s.Slice(5, 7)+s.Slice(8, s.Len()))
+}
+
+func tomlTime(s string) bool {
+	s.Len() >= 8 && s[2] == byte(':') && s[5] == byte(':') && fixedDigits(s.Slice(0, 2)+s.Slice(3, 5)+s.Slice(6, 8)) && (s.Len() == 8 || s[8] == byte('.') && fixedDigits(s.Slice(9, s.Len())))
+}
+
+func tomlDateTime(s string) bool {
+	if s.Len() < 19 || !tomlDate(s.Slice(0, 10)) || !strings.ContainsRune("Tt ", rune(s[10])) {
+		return false
+	}
+	let mut tail = s.Slice(11, s.Len())
+	if strings.HasSuffix(tail, "Z") || strings.HasSuffix(tail, "z") {
+		tail = tail.Slice(0, tail.Len()-1)
+	} else if tail.Len() >= 14 && (tail[tail.Len()-6] == byte('+') || tail[tail.Len()-6] == byte('-')) {
+		let off = tail.Slice(tail.Len()-5, tail.Len())
+		if off[2] != byte(':') || !fixedDigits(off.Slice(0, 2)+off.Slice(3, 5)) {
+			return false
+		}
+		tail = tail.Slice(0, tail.Len()-6)
+	}
+	tomlTime(tail)
+}
+
+// newNode adds a node and gives its index.
+func newNode(p mut tomlParser, n tomlNode) int {
+	p.nodes = p.nodes.Append(n)
+	p.nodes.Len() - 1
+}
+
+func objectAt(p mut tomlParser, defined bool) int {
+	newNode(p, tomlNode{kind: byte('o'), text: "", fields: Map[string, int]{}, items: []int{}, defined: defined, inline: false, aot: false, header: false})
+}
+
+func arrayAt(p mut tomlParser, aot bool) int {
+	newNode(p, tomlNode{kind: byte('a'), text: "", fields: Map[string, int]{}, items: []int{}, defined: false, inline: false, aot: aot, header: false})
+}
+
+func scalarAt(p mut tomlParser, kind byte, text string) int {
+	newNode(p, tomlNode{kind: kind, text: text, fields: Map[string, int]{}, items: []int{}, defined: false, inline: false, aot: false, header: false})
+}
+
+func setField(p mut tomlParser, at int, k string, child int) {
+	let n = p.nodes[at]
+	p.nodes[at] = tomlNode{..n, fields: n.fields.Put(k, child)}
+}
+
+// nodeIndex is the node v names, -1 for None.
+func nodeIndex(v option.Option[int]) int {
+	match v {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		-1
+	}
+}
+
+// descend is descend's body: the table at keys below n, making a dotted
+// one as it goes; a key already a value or inline table fails.
+func descend(p mut tomlParser, n int, keys []string, dotted bool) int fails Malformed {
+	let mut at = n
+	for k in keys {
+		if p.nodes[at].inline {
+			fail Malformed{Line: p.line, Key: p.key, Reason: "cannot extend an inline table"}
+		}
+		let mut child = nodeIndex(p.nodes[at].fields.Get(k))
+		if child < 0 {
+			child = objectAt(p, dotted)
+			setField(p, at, k, child)
+		}
+		let c = p.nodes[child]
+		if dotted && (c.header || c.aot) {
+			fail Malformed{Line: p.line, Key: p.key, Reason: "cannot extend a header table by dotted key"}
+		}
+		if c.kind == byte('a') && c.aot {
+			child = c.items[c.items.Len()-1]
+		}
+		let c2 = p.nodes[child]
+		if c2.kind != byte('o') || c2.inline {
+			fail Malformed{Line: p.line, Key: p.key, Reason: "key is already a value"}
+		}
+		at = child
+	}
+	at
+}
+
+// table is table's body: the table a [name] or [[name]] header names,
+// defined by it, the array's newest element when array.
+func table(p mut tomlParser, root int, keys []string, array bool) int fails Malformed {
+	if keys.Len() > p.maxDepth {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "table exceeds MaxDepth"}
+	}
+	let parent = try descend(p, root, keys.Slice(0, keys.Len()-1), false)
+	let k = keys[keys.Len()-1]
+	let existing = nodeIndex(p.nodes[parent].fields.Get(k))
+	if array {
+		let mut child = existing
+		if child < 0 {
+			child = arrayAt(p, true)
+			setField(p, parent, k, child)
+		}
+		let c = p.nodes[child]
+		if c.kind != byte('a') || !c.aot {
+			fail Malformed{Line: p.line, Key: p.key, Reason: "key is already a value or table"}
+		}
+		let j = objectAt(p, true)
+		let c2 = p.nodes[child]
+		p.nodes[child] = tomlNode{..c2, items: c2.items.Append(j)}
+		return j
+	}
+	let mut child = existing
+	if child < 0 {
+		child = objectAt(p, false)
+		setField(p, parent, k, child)
+	}
+	let c = p.nodes[child]
+	if c.kind != byte('o') || c.defined || c.inline {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "table already defined"}
+	}
+	p.nodes[child] = tomlNode{..p.nodes[child], defined: true, header: true}
+	child
+}
+
+// assignment is assignment's body: one key = value of the table now.
+func assignment(p mut tomlParser, now int, path []string, depth int) fails Malformed {
+	let prefix = p.key
+	let ks = try keyPath(p)
+	let mut full = []string{}
+	for x in path {
+		full = full.Append(x)
+	}
+	for x in ks {
+		full = full.Append(x)
+	}
+	p.key = strings.Join(full, ".")
+	if depth > 0 && prefix != "" {
+		p.key = prefix + "." + p.key
+	}
+	if depth+full.Len() > p.maxDepth {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "key exceeds MaxDepth"}
+	}
+	try expectOne(p, byte('='))
+	for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+		let _ = try next(p)
+	}
+	let parent = try descend(p, now, ks.Slice(0, ks.Len()-1), true)
+	let k = ks[ks.Len()-1]
+	if nodeIndex(p.nodes[parent].fields.Get(k)) >= 0 {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "key already defined"}
+	}
+	let v = try value(p, depth+full.Len())
+	setField(p, parent, k, v)
+}
+
+// value is value's body: the value at the reader's position, depth deep.
+func value(p mut tomlParser, depth int) int fails Malformed {
+	if depth > p.maxDepth {
+		fail Malformed{Line: p.line, Key: p.key, Reason: "value exceeds MaxDepth"}
+	}
+	let c = peek(*p)
+	if c == byte('"') || c == byte('\'') {
+		let text = try quoted(p, true)
+		return scalarAt(p, byte('s'), text)
+	}
+	if c == byte('[') {
+		let _ = try next(p)
+		let a = arrayAt(p, false)
+		try space(p, true)
+		for p.at < p.text.Len() && peek(*p) != byte(']') {
+			let v = try value(p, depth+1)
+			let cur = p.nodes[a]
+			p.nodes[a] = tomlNode{..cur, items: cur.items.Append(v)}
+			try space(p, true)
+			if peek(*p) != byte(',') {
+				break
+			}
+			let _ = try next(p)
+			try space(p, true)
+		}
+		try expectOne(p, byte(']'))
+		return a
+	}
+	if c == byte('{') {
+		let _ = try next(p)
+		let n = objectAt(p, true)
+		for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+			let _ = try next(p)
+		}
+		for p.at < p.text.Len() && peek(*p) != byte('}') {
+			let saved = p.key
+			try assignment(p, n, []string{}, depth+1)
+			p.key = saved
+			for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+				let _ = try next(p)
+			}
+			if peek(*p) != byte(',') {
+				break
+			}
+			let _ = try next(p)
+			for peek(*p) == byte(' ') || peek(*p) == byte('\t') {
+				let _ = try next(p)
+			}
+			if peek(*p) == byte('}') {
+				fail Malformed{Line: p.line, Key: p.key, Reason: "trailing comma in inline table"}
+			}
+		}
+		try expectOne(p, byte('}'))
+		let cur = p.nodes[n]
+		p.nodes[n] = tomlNode{..cur, inline: true}
+		return n
+	}
+	try atom(p)
+}
+
+// atom is atom's body: an unquoted value, a bool, an int, a float, a date,
+// a time or a datetime.
+func atom(p mut tomlParser) int fails Malformed {
+	let start = p.at
+	for p.at < p.text.Len() && !endsAtom(peek(*p)) {
+		let _ = try next(p)
+	}
+	// TOML permits a single space between the local date and its time.
+	if peek(*p) == byte(' ') && p.at-start == 10 && tomlDate(p.text.Slice(start, p.at)) && p.at+1 < p.text.Len() && p.text[p.at+1] >= byte('0') && p.text[p.at+1] <= byte('9') {
+		let _ = try next(p)
+		for p.at < p.text.Len() && !endsAtom(peek(*p)) {
+			let _ = try next(p)
+		}
+	}
+	let mut s = p.text.Slice(start, p.at)
+	let plain = strings.ReplaceAll(s, "_", "")
+	if s == "true" || s == "false" {
+		return scalarAt(p, byte('b'), s)
+	}
+	let form = tomlInteger(s)
+	if form != option.None {
+		let f = match form {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			intForm{Base: 10, Digits: ""}
+		}
+		let digits = strings.ReplaceAll(f.Digits, "_", "")
+		let n = strconv.ParseInt(digits, f.Base, 64) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			fail Malformed{Line: p.line, Key: p.key, Reason: "integer outside int64 range"}
+		}
+		return scalarAt(p, byte('n'), strconv.FormatInt(n, 10))
+	}
+	if s == "nan" || s == "+nan" || s == "-nan" {
+		return scalarAt(p, byte('s'), "NaN")
+	}
+	if s == "inf" || s == "+inf" {
+		return scalarAt(p, byte('s'), "Infinity")
+	}
+	if s == "-inf" {
+		return scalarAt(p, byte('s'), "-Infinity")
+	}
+	if tomlFloat(s) {
+		let f = strconv.ParseFloat(plain) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			fail Malformed{Line: p.line, Key: p.key, Reason: "float outside float64 range"}
+		}
+		let mut text = strconv.FormatFloat(f, 'g', -1)
+		if !strings.Contains(text, ".") && !strings.Contains(text, "e") && !strings.Contains(text, "E") {
+			text = text + ".0"
+		}
+		return scalarAt(p, byte('n'), text)
+	}
+	let mut layout = ""
+	if tomlDate(s) {
+		layout = "2006-01-02"
+	}
+	if tomlTime(s) {
+		layout = "15:04:05.999999999"
+	}
+	if tomlDateTime(s) {
+		s = s.Slice(0, 10) + "T" + s.Slice(11, s.Len())
+		if strings.HasSuffix(s, "z") {
+			s = strings.TrimSuffix(s, "z") + "Z"
+		}
+		layout = "2006-01-02T15:04:05.999999999"
+		if strings.HasSuffix(s, "Z") || s.Len() >= 6 && (s[s.Len()-6] == byte('+') || s[s.Len()-6] == byte('-')) {
+			layout = "2006-01-02T15:04:05.999999999Z07:00"
+			if !strings.HasSuffix(s, "Z") {
+				let off = s.Slice(s.Len()-5, s.Len())
+				if off.Slice(0, 2) > "23" || off.Slice(3, 5) > "59" {
+					fail Malformed{Line: p.line, Key: p.key, Reason: "invalid UTC offset"}
+				}
+			}
+		}
+	}
+	if layout != "" {
+		let t = time.Parse(time.Custom{layout}, s) catch {
+		case time.ParseError:
+			fail Malformed{Line: p.line, Key: p.key, Reason: "invalid date or time"}
+		}
+		return scalarAt(p, byte('s'), t.Format(time.Custom{layout}))
+	}
+	fail Malformed{Line: p.line, Key: p.key, Reason: "invalid value"}
+}
+
+// jsonOf is n's JSON in out, keys of an object sorted.
+func jsonOf(p tomlParser, at int, out []byte) []byte {
+	let n = p.nodes[at]
+	if n.kind == byte('s') {
+		return json.AppendQuoted(out, n.text, false)
+	}
+	if n.kind == byte('n') || n.kind == byte('b') {
+		return out.AppendString(n.text)
+	}
+	if n.kind == byte('a') {
+		let mut b = out.Append(byte('['))
+		let mut i = 0
+		for item in n.items {
+			if i > 0 {
+				b = b.Append(byte(','))
+			}
+			b = jsonOf(p, item, b)
+			i = i + 1
+		}
+		return b.Append(byte(']'))
+	}
+	let mut keys = []string{}
+	for k, _ in n.fields {
+		keys = keys.Append(k)
+	}
+	let sorted = slices.Sort(keys)
+	let mut b = out.Append(byte('{'))
+	let mut i = 0
+	for k in sorted {
+		if i > 0 {
+			b = b.Append(byte(','))
+		}
+		b = json.AppendQuoted(b, k, false)
+		b = b.Append(byte(':'))
+		b = jsonOf(p, nodeIndex(n.fields.Get(k)), b)
+		i = i + 1
+	}
+	b.Append(byte('}'))
+}
+
+// parseBody is TOMLParse's body: text's value in the JSON Reader's
+// representation, or its first Malformed.
+func parseBody(text string, maxBytes int, maxDepth int) string fails Malformed {
+	if maxBytes > 0 && text.Len() > maxBytes {
+		fail Malformed{Line: 1, Key: "", Reason: "document exceeds MaxBytes"}
+	}
+	if !utf8.ValidString(text) {
+		let mut line = 1
+		let mut i = 0
+		for i < text.Len() {
+			let d = utf8.DecodeRuneInString(text.Slice(i, text.Len()))
+			if d.Rune == rune(0xFFFD) && d.Size == 1 {
+				break
+			}
+			if d.Rune == rune('\n') {
+				line = line + 1
+			}
+			i = i + d.Size
+		}
+		fail Malformed{Line: line, Key: "", Reason: "document is not UTF-8"}
+	}
+	let mut p = tomlParser{text: strings.ReplaceAll(text, "\r\n", "\n"), at: 0, line: 1, maxDepth: maxDepth, key: "", nodes: []tomlNode{}}
+	if p.maxDepth <= 0 {
+		p.maxDepth = 10000
+	}
+	let root = objectAt(&p, false)
+	let mut now = root
+	let mut path = []string{}
+	for {
+		try space(&p, true)
+		if p.at >= p.text.Len() {
+			break
+		}
+		p.key = strings.Join(path, ".")
+		if peek(p) == byte('[') {
+			p.key = ""
+			let _ = try next(&p)
+			let array = peek(p) == byte('[')
+			if array {
+				let _ = try next(&p)
+			}
+			path = try keyPath(&p)
+			p.key = strings.Join(path, ".")
+			try expectOne(&p, byte(']'))
+			if array {
+				try expectOne(&p, byte(']'))
+			}
+			now = try table(&p, root, path, array)
+		} else {
+			try assignment(&p, now, path, 0)
+		}
+		try space(&p, false)
+		if p.at < p.text.Len() && peek(p) != byte('\n') {
+			fail Malformed{Line: p.line, Key: p.key, Reason: "expected end of line"}
+		}
+	}
+	let out = jsonOf(p, root, []byte{})
+	out.Text()
+}
