@@ -82,8 +82,14 @@ func TestTestCommand(t *testing.T) {
 	}
 	defect := write("defect.ergo", "func at(xs []int, i int) int { xs[i] }\n\ntest Before { assert true }\n\ntest Panics { assert at([]int{}, 1) == 0 }\n\ntest After { assert true }\n")
 	stdout, stderr, code = run("test", defect)
-	if code != 2 || stdout != "ok Before\nFAIL Panics: defect: runtime error: index out of range [1] with length 0 at defect.ergo:1:0\nok After\nFAIL (1 of 3 tests)\n" || strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "error: 1 of 3 tests failed") {
-		t.Fatalf("a defect: exit %d stdout %q stderr %q; want exit 2, the defect's FAIL line, the later test run and the summary's error line", code, stdout, stderr)
+	if code != 2 || stdout != "ok Before (evaluated)\nFAIL Panics: defect: runtime error: index out of range [1] with length 0 at defect.ergo:1:32 (evaluated)\nok After (evaluated)\nFAIL (1 of 3 tests)\n" || strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "error: 1 of 3 tests failed") {
+		t.Fatalf("a defect: exit %d stdout %q stderr %q; want exit 2, the evaluator's FAIL line (the faulting expression's column), the later test run and the summary's error line", code, stdout, stderr)
+	}
+	// The built binary's text beside it (--native): no marks, and column 0,
+	// since a Go panic's stack keeps no column (docs/testing.md; the
+	// agreement over the drawn defect in TestTiersAgree holds it too).
+	if stdout, stderr, code := run("test", defect, "--native"); code != 2 || stdout != "ok Before\nFAIL Panics: defect: runtime error: index out of range [1] with length 0 at defect.ergo:1:0\nok After\nFAIL (1 of 3 tests)\n" {
+		t.Fatalf("a defect (--native): exit %d stdout %q stderr %q; want exit 2, the binary's FAIL line (column 0) and the later test run", code, stdout, stderr)
 	}
 	for _, main := range []string{stdout, stderr} {
 		if strings.Contains(main, "MAIN-MUST-NOT-RUN") {
