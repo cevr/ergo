@@ -9,7 +9,7 @@
     "nb2agree": [
       "sh",
       "-c",
-      "cd {root} && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+      "cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && out=$(mktemp -d /tmp/nb2agree-mutant-XXXXXX) && sh compiler/nb2/nb2agree.sh \"$out\""
     ],
     "nb2asserts": [
       "sh",
@@ -464,7 +464,15 @@
       "rule": "A defect inside an exit action that a defect runs is not reported: the first defect is.",
       "killers": [
         "command:nb2agree"
-      ]
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/nativert-prebuilt"
+        ]
+      }
     },
     {
       "name": "nativert-exit-defect-no-in-action",
@@ -475,7 +483,15 @@
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
       "killers": [
         "command:nb2agree"
-      ]
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/nativert-prebuilt"
+        ]
+      }
     },
     {
       "name": "nativert-exit-defect-runs-no-actions",
@@ -486,7 +502,15 @@
       "rule": "A panic runs every pending exit action before its report.",
       "killers": [
         "command:nb2agree"
-      ]
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/nativert-prebuilt"
+        ]
+      }
     },
     {
       "name": "nativert-exit-push-no-reference",
@@ -530,7 +554,15 @@
       "rule": "A task that ended with no failure leaves its exit pair's failure words zero, so the counted pass's drop of the pair on the success edge drops nothing.",
       "killers": [
         "command:nb2agree"
-      ]
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/nativert-prebuilt"
+        ]
+      }
     },
     {
       "name": "nativert-slice-append-trusts-cap",
