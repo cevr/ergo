@@ -14,6 +14,7 @@ import dense
 import exec
 import fs
 import fstest
+import maps
 import option
 import slices
 import strings
@@ -806,19 +807,10 @@ func bumpTally(t mut causeTally, cause string, lane0 string) {
 	}
 }
 
-func mapGetStr(m Map[string, string], k string) string {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		""
-	}
-}
-
 func sortedTally(t causeTally) []CauseCount {
 	let mut out = []CauseCount{}
 	for k, v in t.counts {
-		out = out.Append(CauseCount{Cause: mapGetStr(t.causes, k), Lane: mapGetStr(t.lanes, k), Count: v})
+		out = out.Append(CauseCount{Cause: maps.GetOr(t.causes, k, ""), Lane: maps.GetOr(t.lanes, k, ""), Count: v})
 	}
 	slices.SortFunc(out, func(a CauseCount, b CauseCount) int {
 		if a.Count != b.Count {

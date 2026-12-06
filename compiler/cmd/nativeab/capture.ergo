@@ -23,7 +23,6 @@ import exec
 import fs
 import io
 import maps
-import option
 import os
 import slices
 import strconv
@@ -169,7 +168,7 @@ func Assemble(tree string, mod string, records Map[string, string], meta []strin
 	b.WriteString("meta module \(mod)\n")
 	b.WriteString("tree \(total)\n")
 	for name in slices.Sorted(maps.Keys(records)) {
-		let text = got2(records, name)
+		let text = maps.GetOr(records, name, "")
 		let id = strings.Split(name, ".")[0]
 		for line in strings.Split(text, "\n") {
 			let f = strings.Fields(line)
@@ -196,15 +195,6 @@ func exists(path string) bool needs fs.Files {
 		return false
 	}
 	true
-}
-
-func got2(m Map[string, string], k string) string {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		""
-	}
 }
 
 // capture runs the build and writes the capture to out; out + ".d" holds

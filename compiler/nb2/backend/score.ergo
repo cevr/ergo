@@ -7,6 +7,7 @@ import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import maps
 import option
 import strings
 
@@ -1087,9 +1088,9 @@ func groupCauses(refusals []Refusal) []CauseRow {
 	}
 	let mut rows = []CauseRow{}
 	for k, cnt in counts {
-		let st = getStr(metaStage, k)
-		let cs = getStr(metaCause, k)
-		let ln = getStr(metaLane, k)
+		let st = maps.GetOr(metaStage, k, "")
+		let cs = maps.GetOr(metaCause, k, "")
+		let ln = maps.GetOr(metaLane, k, "")
 		rows = rows.Append(CauseRow{Stage: st, Cause: cs, Lane: ln, Count: cnt})
 	}
 	sortCauses(rows)
@@ -1172,15 +1173,6 @@ func sortCauses(rows []CauseRow) []CauseRow {
 		out[j] = key
 	}
 	out
-}
-
-func getStr(m Map[string, string], k string) string {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		""
-	}
 }
 
 func getInt(m Map[string, int], k string) int {
