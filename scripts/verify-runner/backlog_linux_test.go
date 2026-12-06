@@ -186,7 +186,7 @@ func backlogRepo(t *testing.T, src string) string {
 	}
 	git := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", src}, args...)...)
+		cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", src}, args...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
