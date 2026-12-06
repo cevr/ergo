@@ -34,9 +34,12 @@ import (
 //     assert is (a with body, a function literal, a task it starts), or
 //     when a typed failure escapes the body. A failure prints
 //     `FAIL Name (case K of 100, seed S: x = …): …` and the run goes on; a
-//     defect prints its FAIL line and stops the run with the runtime's own
-//     report (exit 2). The run ends with `PASS (N tests)`, or with
-//     `FAIL (K of N tests)` and exit status 1.
+//     defect prints its FAIL line, `FAIL Name: defect: <reason> at
+//     <file>:<line>:<col>`, and the run goes on too: a defect fails only the
+//     obligation whose body raised it. The run ends with `PASS (N tests)`, or
+//     with `FAIL (K of N tests)` and exit status 1, or 2 when any defect
+//     happened. A defect while the package initializes stops the run before
+//     any test, with exit 2 (the entry's `v1.Main` reports it).
 //
 // An assert lowers to `if !(cond) { ergoAssertFail(pos, text) }`, which
 // panics with the failed assert; a comparison whose operands have literals
@@ -157,7 +160,7 @@ var testHelpers = []struct{ key, base string }{
 	{"LitFloat", "ergoLitFloat"}, {"LitComplex", "ergoLitComplex"},
 	{"LitDuration", "ergoLitDuration"}, {"LitEntries", "ergoLitEntries"},
 	{"Seed", "ergoSeed"}, {"Tests", "ergoTests"}, {"Only", "ergoOnly"}, {"Select", "ergoSelect"}, {"SelectOn", "ergoSelectOn"}, {"Allow", "ergoAllow"}, {"Want", "ergoWant"},
-	{"Try", "ergoTry"}, {"Prop", "ergoProp"}, {"Receipt", "ergoReceipt"},
+	{"Try", "ergoTry"}, {"Prop", "ergoProp"}, {"Receipt", "ergoReceipt"}, {"DefectExit", "ergoDefectExit"}, {"Defect", "ergoDefect"}, {"Defected", "ergoDefected"},
 	{"LastEvidence", "ergoLastEvidence"}, {"ApplyEvidence", "ergoApplyEvidence"}, {"FinishListedLaw", "ergoFinishListedLaw"},
 	{"Record", "ergoRecord"}, {"RecordSearch", "ergoRecordSearch"}, {"WriteReceipt", "ergoWriteReceipt"}, {"JSON", "ergoJSON"},
 	{"Graph", "ergoGraph"}, {"Node", "ergoNode"}, {"Explore", "ergoExplore"}, {"Signals", "ergoSignals"}, {"Block", "ergoBlock"},
@@ -1045,6 +1048,10 @@ func (l *lowerer) testRunner() string {
 	b.WriteString("\tif " + skips + " > 0 {\n\t\t" + shown + " = \", \" + " + conv + ".Itoa(" + skips + ") + \" skipped\"\n\t}\n")
 	b.WriteString("\tif " + failed + " > 0 {\n")
 	b.WriteString("\t\t" + fmtPkg + ".Printf(\"FAIL (%d of %d tests%s)\\n\", " + failed + ", " + total + ", " + shown + ")\n")
+	// A run in which a defect happened exits 2, a failed test 1: the
+	// summary is the exit's message, so it reads as a run without a
+	// summary line reads (docs/testing.md, Exit status).
+	b.WriteString("\t\tif " + l.helper("Defected") + " {\n\t\t\treturn " + l.rt() + ".Exit{Code: 2, Message: " + fmtPkg + ".Sprintf(\"error: %d of %d tests failed\", " + failed + ", " + total + ")}\n\t\t}\n")
 	b.WriteString("\t\treturn " + fmtPkg + ".Errorf(\"%d of %d tests failed\", " + failed + ", " + total + ")\n\t}\n")
 	b.WriteString("\t" + fmtPkg + ".Printf(\"PASS (%d tests%s)\\n\", " + total + ", " + shown + ")\n")
 	b.WriteString("\treturn nil\n}\n\n")
@@ -1707,6 +1714,45 @@ func $AssertDiff(a, b string) string {
 	return out.String()
 }
 
+// $Defected is whether a case or law printed a defect's FAIL line: the
+// run's summary then exits 2, as a run with a defect does (runtime.md,
+// Tests 3; docs/decisions.md 2026-12-06).
+var $Defected bool
+
+// $DefectExit is exit's first defect that is not the case's own assert:
+// when an exit action defects after an assert began the unwind, the assert
+// is a defect reason beside the real one, and the real defect is the one
+// the FAIL line names (E3a M3: the defect wins).
+func $DefectExit(exit error) error {
+	c, ok := exit.(*$Task.Cause)
+	if !ok || c == nil {
+		return exit
+	}
+	for _, r := range c.Reasons {
+		if r.Kind != $Task.KindDefect {
+			continue
+		}
+		v := r.Value
+		if p, isPanic := v.(*$Runtime.Panic); isPanic {
+			v = p.Value
+		}
+		if _, isAssert := v.($Assertion); isAssert {
+			continue
+		}
+		return &$Task.Cause{Reasons: []$Task.Reason{r}}
+	}
+	return exit
+}
+
+// $Defect prints the FAIL line of the defect exit err, which failed the case
+// or law named name with the argument text args: the runtime's reason and
+// the faulting expression's site, as the runtime report names them. The run
+// goes on, and its summary exits 2.
+func $Defect(name string, args func() string, exit error) {
+	$fmt.Println("FAIL " + name + $Where(args) + ": " + $Runtime.DefectReport($DefectExit(exit)))
+	$Defected = true
+}
+
 // $Case runs one case of the test name, declared at at, on the task t. A
 // typed failure that escapes the body fails it: it prints a FAIL line that
 // names the failure and the test's site, and returns false. A
@@ -1714,17 +1760,16 @@ func $AssertDiff(a, b string) string {
 // ($Runtime.Capture): when its reasons are failed asserts, with typed
 // failures beside them, the case fails with the first assert. Any other
 // exit, a defect an exit action raised after an assert began the unwind
-// included, prints a FAIL line and is raised again whole ($Runtime.Raise),
-// so the runtime reports every reason with its Ergo frames and the run
-// stops.
+// included, prints the defect's FAIL line with its reason and site and
+// fails the case; the run goes on and its summary exits 2.
 func $Case(t *$Task.Task, name, at string, args func() string, body func() error) bool {
 	msg, kind, exit := $Try(t, at, body)
 	switch kind {
 	case 0:
 		return true
 	case 3:
-		$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-		$Runtime.Raise(exit)
+		$Defect(name, args, exit)
+		return false
 	case 4:
 		$Skipping(name, msg)
 	}
@@ -1743,8 +1788,8 @@ func $CaseExist(t *$Task.Task, name, at string, args func() string, body func() 
 	case 0:
 		return true, held
 	case 3:
-		$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-		$Runtime.Raise(exit)
+		$Defect(name, args, exit)
+		return false, false
 	case 4:
 		$Skipping(name, msg)
 	}
@@ -1888,8 +1933,11 @@ func $Prop(t *$Task.Task, name, at string, r *$Rand, draw func() (func() string,
 	case 0:
 		return true
 	case 3:
-		$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-		$Runtime.Raise(exit)
+		$Defect(name, args, exit)
+		if args != nil {
+			r.failure = args()
+		}
+		return false
 	case 4:
 		$Skipping(name, msg)
 	}
@@ -1966,8 +2014,11 @@ func $PropExist(t *$Task.Task, name, at string, r *$Rand, draw func() (func() st
 		}
 		return true, false, ""
 	case 3:
-		$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-		$Runtime.Raise(exit)
+		$Defect(name, args, exit)
+		if args != nil {
+			r.failure = args()
+		}
+		return false, false, ""
 	case 4:
 		$Skipping(name, msg)
 	}
@@ -2061,8 +2112,11 @@ func $ReplayStored(t *$Task.Task, name, at string, r *$Rand, draw func() (func()
 			}
 			continue
 		case 3:
-			$fmt.Println("FAIL " + name + $Where(args) + ": a defect, which stops the run")
-			$Runtime.Raise(exit)
+			$Defect(name, args, exit)
+			if args != nil {
+				r.failure = args()
+			}
+			return false, extra
 		case 4:
 			$Skipping(name, msg)
 		}

@@ -82,8 +82,8 @@ func TestTestCommand(t *testing.T) {
 	}
 	defect := write("defect.ergo", "func at(xs []int, i int) int { xs[i] }\n\ntest Before { assert true }\n\ntest Panics { assert at([]int{}, 1) == 0 }\n\ntest After { assert true }\n")
 	stdout, stderr, code = run("test", defect)
-	if code != 2 || stdout != "ok Before\nFAIL Panics: a defect, which stops the run\n" || !strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "\n\tat at defect.ergo:1\n\ttest Panics calls at at defect.ergo:5:22\n") {
-		t.Fatalf("a defect: exit %d stdout %q stderr %q; want exit 2, the run stopped, the runtime's report", code, stdout, stderr)
+	if code != 2 || stdout != "ok Before\nFAIL Panics: defect: runtime error: index out of range [1] with length 0 at defect.ergo:1:0\nok After\nFAIL (1 of 3 tests)\n" || strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "error: 1 of 3 tests failed") {
+		t.Fatalf("a defect: exit %d stdout %q stderr %q; want exit 2, the defect's FAIL line, the later test run and the summary's error line", code, stdout, stderr)
 	}
 	for _, main := range []string{stdout, stderr} {
 		if strings.Contains(main, "MAIN-MUST-NOT-RUN") {
