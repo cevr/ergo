@@ -92,3 +92,33 @@ test SelfUpdateFailureKeepsThePlace {
 		assert r.Kind == interp.RValue && r.V.N == 12 && s.Errors.Len() == 0
 	}
 }
+
+let tagCompareSrc = embed.File[string]("testdata/tagcompare.ergo")
+
+// TagCompareIsEquality (the law of the tag-compare lowering,
+// NB2-SYNC-REF-IN-STORE-LOSES-WRITES): == and != between a union value and
+// a variant with no fields, in both operand orders, give what the general
+// equality of two union values gives, over every variant of a union with
+// three field-less variants and two with fields, one of them holding a Map
+// (no native equality: the case that was refused). Exhaustive over that
+// domain: 5 values x 3 variants x 4 forms, 60 of 60 agree, and Main
+// lowers each of its 12 field-less compares to a tag read (OTag). The
+// general side (x == wa, wa a U) is two union values compared whole; a
+// variant with fields (x == D{n: 1}) takes the general path too.
+test TagCompareIsEquality {
+	with onRangeHost {
+		let p = stdProgram("tagcompare", tagCompareSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		}
+		let mut tags = 0
+		for i in p.Funcs[p.Entry].Code {
+			if i.Op == mir.OTag {
+				tags = tags + 1
+			}
+		}
+		let (r, _, s) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		assert r.Kind == interp.RValue && r.V.N == 60060 && s.Errors.Len() == 0 && tags == 12
+	}
+}

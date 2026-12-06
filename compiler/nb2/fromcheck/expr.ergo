@@ -457,11 +457,38 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let wide = if cmp { widerOf(pb, xt1, yt1) } else { -1 }
 	let xt = if wide >= 0 { wide } else { xt1 }
 	let yt = if wide >= 0 { wide } else { yt1 }
-	let x = try exprTo(pb, fb, b.X, xt)
-	let y = try exprTo(pb, fb, b.Y, yt)
+	// Against a variant with no fields, equality is its tag's: the other
+	// side's payload is never compared (a payload may hold a Map, which
+	// has no native equality), and the variant side is not widened.
+	let vi = if (op == mir.BEq || op == mir.BNe) && wide >= 0 { bareVariant(pb, wide, if xt1 == wide { yt1 } else { xt1 }) } else { -1 }
+	let x = try exprTo(pb, fb, b.X, if vi >= 0 { xt1 } else { xt })
+	let y = try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else { yt })
+	if vi >= 0 {
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, if xt1 == wide { x } else { y }, -1, -1))
+		let at = constInt(fb, mir.TInt, vi)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, at, op))
+		return c
+	}
 	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
 	emit(fb, ins(mir.OBin, d, x, y, op))
 	d
+}
+
+// bareVariant is v's index among union u's variants when v has no
+// fields, else -1.
+func bareVariant(pb mut Pb, u int, v int) int {
+	let vt = pb.tab.Types[v]
+	if vt.Kind != mir.KRecord || vt.Fields.Len() != 0 {
+		return -1
+	}
+	for i, w in pb.tab.Types[u].Variants {
+		if w == v {
+			return i
+		}
+	}
+	-1
 }
 
 // widerOf is the union of a and b when one is a union and the other one
