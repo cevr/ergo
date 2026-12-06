@@ -16,6 +16,7 @@ case modules/orchestrate
 case modules/qualify
 case modules/simd
 case modules/sqlite
+case modules/sqlmap
 case modules/stm
 case modules/tn1
 case modules/web
