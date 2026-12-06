@@ -1,0 +1,1 @@
+usage: binframe encode KIND PAYLOAD | binframe decode HEX [CHUNK_SIZE] | binframe corrupt HEX OFFSET | binframe replay NAME [CHUNK_SIZE]
