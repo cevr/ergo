@@ -11,6 +11,7 @@
 // its new ETag and stores nothing (a write lost after it was
 // acknowledged); FirstPageOnly answers every listing as its last page.
 
+import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/memory
 import github.com/cevr/ergo/modules/aws/s3
 import http
@@ -111,7 +112,7 @@ func list(s Service, serve func(http.Request) http.Response needs http.Streaming
 		return answer
 	}
 	let out = s3.DecodeListObjectsV2Output(answer.Header, answer.Body) catch {
-	case _:
+	case aws.Malformed:
 		return answer
 	}
 	let told = match s.fault {

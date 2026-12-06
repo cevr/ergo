@@ -107,7 +107,7 @@ func taskFunc(pb mut Pb, pkg int, decl dense.ID[syntax.Node], name string, targe
 	} else if target == taskV1+"OnExit" {
 		// scope.OnExit (touched for CALL): the action goes on the exit
 		// stack of its caller's frame, which exitFrames brackets.
-		emit(&fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{0}, S: "ergo_on_exit"})
+		registerExit(&fb, 0)
 		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	} else if target == taskV1+"TaskExit" {
 		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
@@ -314,6 +314,13 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 // segment's actions last registered first and closes it. A defect runs
 // every open segment's actions, innermost first (each tier's own rule:
 // interp.Call, nativert's ergo_exit_unwind).
+
+// registerExit puts the action a (a func() local) on the exit stack of
+// the frame of fb's caller: scope.OnExit's body, and an extern acquiring
+// a handle (an acquire row) once it has it.
+func registerExit(fb mut Fb, a int) {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit"})
+}
 
 // registersExit is whether f is an OnExit body: it calls ergo_on_exit.
 func registersExit(f mir.Func) bool {

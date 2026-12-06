@@ -13,6 +13,7 @@
 // and its size, the test clock, and the app.
 
 import actor
+import bits
 import github.com/cevr/ergo/examples/cells/host
 import github.com/cevr/ergo/examples/countergui/counter
 import github.com/cevr/ergo/examples/countergui/script
@@ -115,9 +116,9 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 			return
 		}
 		if args[1] == "counter" {
-			io.Stdout.Print(script.Gen(uint64(seedFlag.Get(v)), stepsFlag.Get(v)))
+			io.Stdout.Print(script.Gen(bits.Unsigned64(int64(seedFlag.Get(v))), stepsFlag.Get(v)))
 		} else if args[1] == "todo" {
-			io.Stdout.Print(todoscript.Gen(uint64(seedFlag.Get(v)), stepsFlag.Get(v)))
+			io.Stdout.Print(todoscript.Gen(bits.Unsigned64(int64(seedFlag.Get(v))), stepsFlag.Get(v)))
 		} else {
 			return os.Exit{Code: 2, Message: usage}
 		}

@@ -48,7 +48,7 @@ func Generate(k Kind, n int, seed uint64) string {
 		for b.Len() < n {
 			let w = m.Uint64()
 			for i in 0..8 {
-				b.WriteByte(byte(w >> (uint(i) * 8)))
+				b.WriteByte(byte((w >> (i * 8)) & 0xff))
 			}
 		}
 	}
@@ -98,6 +98,6 @@ func records(b mut strings.Builder, m mut rand.SplitMix64, n int) {
 // le writes the low size bytes of v, low first.
 func le(b mut strings.Builder, v int, size int) {
 	for i in 0..size {
-		b.WriteByte(byte(v >> (uint(i) * 8)))
+		b.WriteByte(byte((v >> (i * 8)) & 0xff))
 	}
 }

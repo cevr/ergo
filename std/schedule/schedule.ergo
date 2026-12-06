@@ -103,24 +103,35 @@ func within(n int64, lo int64, hi int64) int64 {
 	}
 }
 
-// UpTo is s, but it stops where s would start a run more than limit after
-// the first run began (Effect upTo, which may still start one late; this
-// one never does).
+// UpTo is s, but it stops once limit has passed since the first run began,
+// and a longer wait of s is cut to end at limit (Effect upTo, which may
+// still start one late; this one never does). It stops if and only if the
+// limit has passed or s stops, so a stop is final: it never continues at a
+// later run count or elapsed time while s's own stop is final.
 func UpTo(s Schedule, limit duration) Schedule { upTo{inner: s, limit: atLeastZero(limit)} }
 
 // UpToNeverPassesLimit: UpTo(s, limit) never starts a run more than limit
-// after the first began: a Continue's delay ends by limit.
+// after the first began: a Continue's delay ends by limit. Its Stop is
+// final: at more runs and a later elapsed time it stops again. Its named
+// case is the seed-18 witness: run 1 draws a wait past the 7s limit and run
+// 2, at 4s, a shorter one, so an UpTo that stopped on the long draw would
+// continue on the short one.
 law UpToNeverPassesLimit() {
+	let seed18 = UpTo(Jitter(Spaced(10s), 0.0, 1.0, uint64(18)), 7s)
+	assert Decide(seed18, 1, 0s) != Stop || Decide(seed18, 2, 4s) == Stop
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
 		let s = gen.Named("schedule", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(3) })
 		let l = duration(int64(gen.Named("limitMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 10000) })) * 1000000)
 		let e = duration(int64(gen.Named("elapsedMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 20000) })) * 1000000)
 		let r = gen.Named("runs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 20) })
-		match Decide(UpTo(s, l), r, e) {
+		let dr = gen.Named("moreRuns", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 5) })
+		let de = duration(int64(gen.Named("laterMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 2000) })) * 1000000)
+		let u = UpTo(s, l)
+		match Decide(u, r, e) {
 		case Continue as c:
 			e+c.After <= l
 		case Stop:
-			true
+			Decide(u, r+dr, e+de) == Stop
 		}
 	})) == ""
 	true
@@ -284,12 +295,13 @@ func Decide(s Schedule, runs int, elapsed duration) Next {
 		}
 		Stop
 	case upTo as u:
+		if elapsed >= u.limit {
+			return Stop
+		}
 		match Decide(u.inner, runs, elapsed) {
 		case Continue as c:
-			if c.After > u.limit-elapsed {
-				return Stop
-			}
-			c
+			let rem = u.limit - elapsed
+			Continue{if c.After > rem { rem } else { c.After }}
 		case Stop:
 			Stop
 		}

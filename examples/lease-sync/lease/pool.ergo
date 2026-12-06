@@ -105,7 +105,7 @@ func play(cap int, cmds []Cmd, users []string) Pool {
 	for i, c in cmds {
 		let by = if users.Len() == 0 { "u" } else { users[i%users.Len()] }
 		let events = Decide(p, envelope(by, c)) catch {
-		case _:
+		case Refusal:
 			continue
 		}
 		for e in events {

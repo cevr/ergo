@@ -16,6 +16,7 @@
 //
 // A blank line or one that starts with # is skipped.
 
+import bits
 import actor
 import canvasscenes/app
 import canvasscenes/flow
@@ -66,7 +67,7 @@ func Run(clock time.Manual, stats bool, last bool) int needs io.Console | io.Std
 		}
 		break
 	}
-	let site = actor.StartMachine(machines.Start(app.Shown, uint64(n)), 16, func(o core.Never) {})
+	let site = actor.StartMachine(machines.Start(app.Shown, bits.Unsigned64(int64(n))), 16, func(o core.Never) {})
 	let status = played(site, lines, first, n, clock, stats, last) catch {
 	case actor.Stopped:
 		io.Console.Println("? the program stopped")

@@ -342,9 +342,9 @@ func GenerateSchema(pkg *check.Package, path, typeName string) (Files, error) {
 	lower := strings.ToLower(typeName[:1]) + typeName[1:]
 	var b strings.Builder
 	fmt.Fprintf(&b, "import json\nimport jsonschema\nimport %s\n\n", path)
-	fmt.Fprintf(&b, "func %s() jsonschema.Schema { %sSchema }\n\n", typeName, lower)
+	fmt.Fprintf(&b, "// %s is the JSON schema of %s's wire form: the JSON its derived\n// codec writes and reads.\nfunc %s() jsonschema.Schema { %sSchema }\n\n", typeName, q, typeName, lower)
 	fmt.Fprintf(&b, "let %sSchema = %s\n\n", lower, expr)
-	fmt.Fprintf(&b, "law %sValuesFitTheSchema(v %s) {\n\tlet written = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[%s]{MaxBytes: 0, MaxDepth: 0}, v)) catch {\n\tcase _:\n\t\treturn false\n\t}\n\tjsonschema.Conforms(%s(), written)\n}\n", typeName, q, q, typeName)
+	fmt.Fprintf(&b, "// %sValuesFitTheSchema: the JSON the codec writes for any %s fits\n// %s().\nlaw %sValuesFitTheSchema(v %s) {\n\tlet written = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[%s]{MaxBytes: 0, MaxDepth: 0}, v)) catch {\n\tcase _:\n\t\treturn false\n\t}\n\tjsonschema.Conforms(%s(), written)\n}\n", typeName, q, typeName, typeName, q, q, typeName)
 	out, err := Source(b.String())
 	if err != nil {
 		return Files{}, fmt.Errorf("schemagen: %s.ergo does not format: %v\n%s", lower, err, b.String())

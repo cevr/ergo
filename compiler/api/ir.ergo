@@ -1,4 +1,7 @@
+import bits
 import compiler/ir
+import strconv
+import strings
 
 // IRWrite builds an IR file with ir.Builder from the steps a Go host
 // sends, and writes it with ir.Write (capstone S4): "ok\n" and the IR
@@ -33,6 +36,15 @@ func IRWrite(words []uint32, strs []string) string {
 		return "malformed \(m.At) " + m.Why + "\n"
 	}
 	"ok\n" + text
+}
+
+// IRWriteSignedVersionRoundTrips: IRWrite encodes a 64-bit layout version
+// whose high half has bit 31 set (negative int64) without faulting.
+law IRWriteSignedVersionRoundTrips(lo uint32, hi uint32) {
+	let hiNeg = hi | uint32(0x80000000)
+	let v = bits.Signed64(uint64(lo) | uint64(hiNeg)<<uint64(32))
+	let got = IRWrite([]uint32{uint32(3), lo, hiNeg, uint32(11), uint32(12)}, []string{})
+	strings.HasPrefix(got, "ok\n{\"v\":"+strconv.FormatInt(v, 10)+",")
 }
 
 // IRWriteHead is the head of the IR file text as compiler/ir reads it
@@ -101,7 +113,7 @@ func replay(words []uint32, strs []string) ir.File fails ir.Malformed {
 	}
 	let lo = try next(&r)
 	let hi = try next(&r)
-	let mut b = ir.NewBuilder(int64(uint64(lo) | uint64(hi)<<uint64(32)))
+	let mut b = ir.NewBuilder(bits.Signed64(uint64(lo) | uint64(hi)<<uint64(32)))
 	for r.at < r.words.Len() {
 		let op = try next(&r)
 		match op {

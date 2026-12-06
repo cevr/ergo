@@ -77,7 +77,7 @@ func put(s memory.Store, id string, atMs int64, input memory.MeterInput) memory.
 		return f
 	case memory.InvalidInput as i:
 		return i
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.StoreFailed{Reason: "the ledger refused meter line \(id)"}
 	}
 	for _, ev in res.Events {
@@ -97,7 +97,7 @@ func RecordTurn(s memory.Store, id string, t TurnSample) memory.TurnMeterRecord 
 	match e {
 	case memory.TurnMeterRecord as r:
 		r
-	case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+	case memory.ToolMeterRecord | memory.CompactionMeterRecord:
 		memory.StoreFailed{Reason: "meter line \(id) is not a turn"}
 	}
 }
@@ -145,7 +145,7 @@ func play(s memory.Store, seed int) bool {
 		let unit = if x%3 == 2 { "u2" } else { "u1" }
 		let usage = ProviderUsage{Provider: "anthropic", Cached: readingOf(x/3, 0), Uncached: readingOf(x/5, 10), Output: readingOf(x/11, 1), CacheWindowMs: if x%2 == 0 { memory.MeterReported{N: 300000} } else { memory.MeterUnreported{Why: "no window"} }, CacheReadPermille: if x%9 == 0 { memory.MeterUnreported{Why: "no price"} } else { memory.MeterReported{N: 100} }}
 		let _ = RecordTurn(s, "p-turn-\(i)", TurnSample{Unit: unit, Session: session, AtMs: at, Model: "m", Usage: usage}) catch {
-		case memory.StoreFailed, memory.InvalidInput:
+		case memory.StoreFailed | memory.InvalidInput:
 			return false
 		}
 		if x%4 != 0 {
@@ -156,13 +156,13 @@ func play(s memory.Store, seed int) bool {
 				bytes = bytes + l.Bytes
 			}
 			RecordTool(s, "p-tool-\(i)", ToolSample{Unit: unit, Session: session, CallID: "c\(i)", Tool: "shell", Kind: kinds[x%4], Bytes: bytes, FullBytes: bytes + x%3*100, Lines: lines, AtMs: at, Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}) catch {
-			case memory.StoreFailed, memory.InvalidInput:
+			case memory.StoreFailed | memory.InvalidInput:
 				return false
 			}
 		}
 		if x%5 == 0 {
 			RecordCompaction(s, "p-comp-\(i)", CompactionSample{Unit: unit, Session: session, CharsBefore: 9000, CharsAfter: 3000, AtMs: at}) catch {
-			case memory.StoreFailed, memory.InvalidInput:
+			case memory.StoreFailed | memory.InvalidInput:
 				return false
 			}
 		}
@@ -218,7 +218,7 @@ law RecordedBreaksFollowTheCache(seed int) {
 					}
 					prev = option.Some[memory.MeterReading]{Value: t.CachedInput}
 				}
-			case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+			case memory.ToolMeterRecord | memory.CompactionMeterRecord:
 			}
 		}
 		ok = ok && u.CacheBreaks == breaks && u.CacheUnknown == unknown
@@ -255,7 +255,7 @@ func boundHolds(seed int) bool {
 		i = i + 1
 	}
 	RecordTool(s, "big", ToolSample{Unit: "u", Session: "big", CallID: "c", Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1), Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}) catch {
-	case memory.StoreFailed, memory.InvalidInput:
+	case memory.StoreFailed | memory.InvalidInput:
 		return false
 	}
 	let st = s.Snapshot() catch {
@@ -303,7 +303,7 @@ func writerTurns(s memory.Store, writer string, n int, gap int) bool {
 	for i < n {
 		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
 		let _ = RecordTurn(s, "\(writer)-\(i)", TurnSample{Unit: "u", Session: "shared", AtMs: int64(1000), Model: "m", Usage: usage}) catch {
-		case memory.StoreFailed, memory.InvalidInput:
+		case memory.StoreFailed | memory.InvalidInput:
 			return false
 		}
 		let mut k = 0
@@ -331,7 +331,7 @@ law TwoWritersNumberTurnsOnce(seed int) {
 		match e {
 		case memory.TurnMeterRecord as t:
 			seen = seen.Append(t.Turn)
-		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		case memory.ToolMeterRecord | memory.CompactionMeterRecord:
 		}
 	}
 	let mut ok = seen.Len() == a+b

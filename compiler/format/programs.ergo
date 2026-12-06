@@ -2,6 +2,7 @@
 // parses (it need not check), and re-breakings of a source's whitespace
 // that keep its token stream and comments.
 
+import bits
 import compiler/syntax
 import strings
 
@@ -245,7 +246,7 @@ func genDecl(g mut programGen) {
 // genProgram is the seeded program of seed: imports in no order, then
 // declarations, a blank line between some of them.
 func genProgram(seed int) string {
-	let mut g = programGen{s: uint64(seed)*uint64(2654435761) + uint64(1), b: strings.NewBuilder()}
+	let mut g = programGen{s: bits.Unsigned64(int64(seed))*uint64(2654435761) + uint64(1), b: strings.NewBuilder()}
 	let ni = g.roll(4)
 	for i in 0..ni {
 		g.put("import " + genImports[(i+g.roll(4))%genImports.Len()] + "\n")
@@ -274,7 +275,7 @@ func rebreak(src string, seed int) string {
 	if s.Failed {
 		return src
 	}
-	let mut g = programGen{s: uint64(seed)*uint64(40503) + uint64(7), b: strings.NewBuilder()}
+	let mut g = programGen{s: bits.Unsigned64(int64(seed))*uint64(40503) + uint64(7), b: strings.NewBuilder()}
 	let mut out = strings.NewBuilder()
 	let mut last = -1
 	let mut lastKind = uint8(0)

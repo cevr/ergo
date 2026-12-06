@@ -62,7 +62,7 @@ func execHold(store memory.Store, id string, atMs int64, cmd memory.Command) fai
 		return i
 	case memory.StoreFailed as f:
 		return f
-	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr:
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
 	}
 }
@@ -138,9 +138,9 @@ func holdWakeIgnores(s HoldWorld, a HoldAct) machines.Decision[HoldWorld, string
 			let mut w = s
 			w.StartedWhileHeld = w.StartedWhileHeld || w.Held
 			return machines.Enter[HoldWorld]{Next: w}
-		case StartServe, StartTakeOver, StartPoolDaemon, StartUnitStep:
+		case StartServe | StartTakeOver | StartPoolDaemon | StartUnitStep:
 		}
-	case OwnerDown, OwnerUp, OtherUp:
+	case OwnerDown | OwnerUp | OtherUp:
 	}
 	holdSound(s, a)
 }
@@ -152,7 +152,7 @@ func holdAnyoneReleases(s HoldWorld, a HoldAct) machines.Decision[HoldWorld, str
 		w.ReleasedByOther = w.ReleasedByOther || w.Held
 		w.Held = false
 		machines.Enter[HoldWorld]{Next: w}
-	case OwnerDown, OwnerUp, Start:
+	case OwnerDown | OwnerUp | Start:
 		holdSound(s, a)
 	}
 }
@@ -200,7 +200,7 @@ law TheHoldIsOnTheLedger(who string, why string) {
 		return false
 	}
 	let h = Down(store, memory.OwnerRole(), reason, int64(2)) catch {
-	case memory.InvalidInput, memory.StoreFailed:
+	case memory.InvalidInput | memory.StoreFailed:
 		return false
 	}
 	let mut refused = 0
@@ -221,13 +221,13 @@ law TheHoldIsOnTheLedger(who string, why string) {
 		return false
 	}
 	let up = Release(store, memory.OwnerRole(), int64(4)) catch {
-	case memory.InvalidInput, memory.StoreFailed:
+	case memory.InvalidInput | memory.StoreFailed:
 		return false
 	}
 	let mut admitted = 0
 	for _, s in all {
 		MayStart(store, s) catch {
-		case HeldDown, memory.StoreFailed:
+		case HeldDown | memory.StoreFailed:
 			return false
 		}
 		admitted = admitted + 1

@@ -125,7 +125,7 @@ static uint32_t c1_body(void *env, uint64_t *v, uint64_t *f) {
     (void)env;
     ErgoScope s;
     ergo_scope_open(&s, false);
-    ErgoTask *g = ergo_task_go(&s, "G", g_body, NULL);
+    ErgoTask *g = ergo_sched_go(&s, "G", g_body, NULL);
     CHECK(g != NULL);
     uint32_t st = ring_wait(1, 2000u);
     st = ergo_scope_end(&s, st, f);
@@ -172,9 +172,9 @@ static uint32_t r_body(void *env, uint64_t *v, uint64_t *f) {
             CHECK(vals[0] == 1u && vals[1] == 2u);
         }
     } else {
-        CHECK(ergo_task_go(&s, "C1", c1_body, NULL) != NULL);
+        CHECK(ergo_sched_go(&s, "C1", c1_body, NULL) != NULL);
         ergo_scope_on_exit(&s, e_action, NULL);
-        CHECK(ergo_task_go(&s, "C2", c2_body, NULL) != NULL);
+        CHECK(ergo_sched_go(&s, "C2", c2_body, NULL) != NULL);
     }
     st = ergo_scope_end(&s, st, f);
     ev(EV_R_END);
@@ -186,7 +186,7 @@ static void scn_main(void *arg) {
     (void)arg;
     ErgoScope s;
     ergo_scope_open(&s, false);
-    ErgoTask *r = ergo_task_go(&s, "R", r_body, NULL);
+    ErgoTask *r = ergo_sched_go(&s, "R", r_body, NULL);
     if (scn->stop_at >= 0) {
         if (scn->stop_at > 0) {
             ergo_sleep((uint64_t)scn->stop_at);
@@ -379,7 +379,7 @@ static uint32_t shielded_sleeper(void *env, uint64_t *v, uint64_t *f) {
 
 static uint32_t forking_action(void *env) {
     ErgoScope *s = (ErgoScope *)env;
-    ErgoTask *t = ergo_task_go(s, "in-action", shielded_sleeper, NULL);
+    ErgoTask *t = ergo_sched_go(s, "in-action", shielded_sleeper, NULL);
     CHECK(t != NULL);
     uint64_t v = 0u, f = 0u;
     /* Masked: an uninterruptible wait, and no stop reached the child. */
@@ -403,7 +403,7 @@ static void mask_main(void *arg) {
     (void)arg;
     ErgoScope s;
     ergo_scope_open(&s, false);
-    ErgoTask *m = ergo_task_go(&s, "mask", mask_body, NULL);
+    ErgoTask *m = ergo_sched_go(&s, "mask", mask_body, NULL);
     ergo_sleep(10u);
     CHECK(ergo_task_stop(m) == ERGO_OK);
 
@@ -413,13 +413,13 @@ static void mask_main(void *arg) {
     uint64_t none = 0u;
     CHECK(ergo_scope_end(&ended, ERGO_OK, &none) == ERGO_OK);
     late_scope = &ended;
-    CHECK(ergo_task_go(late_scope, "late", nothing, NULL) == NULL);
+    CHECK(ergo_sched_go(late_scope, "late", nothing, NULL) == NULL);
     ErgoCause c = ergo_raised_take();
     CHECK(ergo_cause_defects(&c) == 1u && c.interrupted == 0u);
     ergo_cause_free(&c);
 
     log_reset();
-    ErgoTask *a = ergo_task_go(&s, "action", stopped_with_action, NULL);
+    ErgoTask *a = ergo_sched_go(&s, "action", stopped_with_action, NULL);
     ergo_sleep(10u);
     CHECK(ergo_task_stop(a) == ERGO_OK);
     CHECK(at(EV_G_END, 0) >= 0 && at(EV_G_END, 0) < at(EV_E, 0));
@@ -522,7 +522,7 @@ static void million_main(void *arg) {
     ErgoTask *hs[BATCH];
     for (uint32_t i = 0; i < MILLION; i += BATCH) {
         for (uint32_t j = 0; j < BATCH; j++) {
-            hs[j] = ergo_task_go(&s, "short", short_body, (void *)(uintptr_t)(i + j));
+            hs[j] = ergo_sched_go(&s, "short", short_body, (void *)(uintptr_t)(i + j));
         }
         for (uint32_t j = 0; j < BATCH; j++) {
             uint64_t v = 0u;
@@ -650,7 +650,7 @@ static uint32_t script_task(void *env, uint64_t *v, uint64_t *f) {
         uint32_t k = script.op[id][i] / 10000u, a = script.op[id][i] % 10000u;
         switch (k) {
         case OP_FORK:
-            hs[a] = ergo_task_go(&s, "script", script_task, (void *)(uintptr_t)a);
+            hs[a] = ergo_sched_go(&s, "script", script_task, (void *)(uintptr_t)a);
             break;
         case OP_EXIT:
             ergo_scope_on_exit(&s, say_action, (void *)(uintptr_t)(((uint64_t)id << 32) | a));
@@ -709,7 +709,7 @@ static void script_main(void *arg) {
     (void)arg;
     ErgoScope s;
     ergo_scope_open(&s, false);
-    ErgoTask *r = ergo_task_go(&s, "root", script_task, (void *)(uintptr_t)0u);
+    ErgoTask *r = ergo_sched_go(&s, "root", script_task, (void *)(uintptr_t)0u);
     uint64_t v = 0u, f = 0u;
     uint32_t kind = 0u;
     CHECK(ergo_task_exit_of(r, &kind, &v, &f) == ERGO_OK);
@@ -743,7 +743,7 @@ static void bench_main(void *arg) {
         ErgoScope s;
         ergo_scope_open(&s, false);
         for (uint32_t j = 0; j < bench_n; j++) {
-            hs[j] = ergo_task_go(&s, "b", short_body, (void *)(uintptr_t)j);
+            hs[j] = ergo_sched_go(&s, "b", short_body, (void *)(uintptr_t)j);
         }
         for (uint32_t j = 0; j < bench_n; j++) {
             uint64_t v = 0u;

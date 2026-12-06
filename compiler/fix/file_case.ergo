@@ -1,3 +1,4 @@
+import bits
 import cmp
 import codec
 import compiler/check/bind
@@ -1260,7 +1261,7 @@ func FixFileCase(root string, targets []string, opts FileCaseOptions) FileCaseRe
 
 func makeSeedCaseFile(styleSeed int) (string, string) {
 	let styles = []string{CaseSnake, CaseKebab, CaseCamel, CasePascal, CaseFlat}
-	let idx = int(uint64(styleSeed) % uint64(styles.Len()))
+	let idx = int(bits.Unsigned64(int64(styleSeed)) % uint64(styles.Len()))
 	(styles[idx], "HTTPClient_linux_test.ergo")
 }
 

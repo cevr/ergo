@@ -568,7 +568,7 @@ law ProjectStoredEventCoversDomainTransitions(tag int) {
 	}
 	let mut stored = []StoredEvent{}
 	for env in envs {
-		let evs = Decide(state, env) catch { case _: return false }
+		let evs = Decide(state, env) catch { case NotFound, AlreadyExists, InvalidTransition, CommandReused, InvalidInput, Unverified, NotAcceptedHead, LaneHeld, NotOwner, LandingBusy, StaleHead, NoLease: return false }
 		for ev in evs {
 			stored = stored.Append(StoredEvent{Seq: stored.Len() + 1, Event: ev})
 		}
