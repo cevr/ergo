@@ -118,12 +118,17 @@ type program struct {
 	main   string
 	others []string
 	tests  []string
-	// checked holds, while a program of packages loads, the checked
-	// analysis of each of its package folders by absolute path, from one
-	// load of them all (checkPackageFolders); checkedDir adds a folder it
-	// checks alone. The asset scan and the law rule read it.
+	// checked holds, while a program of packages or a module loads, the
+	// checked analysis of each of its package folders by absolute path,
+	// from one load of them all (checkPackageFolders); checkedDir adds a
+	// folder it checks alone. The asset scan and the law rule read it.
 	checked map[string]stage0front.Analysis
-	cases   []*testCase
+	// mapped are the absolute paths of the mapped assets those checks
+	// selected through an ergo.mod map line, and of their companions
+	// (mappedAssets): the only files a folder with no .ergo file may hold
+	// beside a package folder.
+	mapped map[string]bool
+	cases  []*testCase
 	// explored are the lines of its explored file (explored.go).
 	explored []explored
 	// library marks a module of modules/ (MK0, modules.go): no binary,
@@ -553,7 +558,11 @@ func loadProgram(dir, name string, record bool) (*program, []string) {
 // .ergo files are the module root's package.
 func loadModuleProgram(p *program, entries []os.DirEntry, record bool) (*program, []string) {
 	p.checked = loadPackageFolders(p.dir, entries)
-	defer func() { p.checked = nil }()
+	p.mapped = mappedAssets(p.checked)
+	defer func() {
+		p.checked = nil
+		p.mapped = nil
+	}()
 	var problems []string
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	present := map[string]bool{}
@@ -610,7 +619,7 @@ func loadModuleProgram(p *program, entries []os.DirEntry, record bool) (*program
 			if err != nil {
 				problem("%s: %v", at, err)
 			}
-			problems = append(problems, packageAssetSources(p, filepath.Join(p.dir, file), file, map[string]bool{spec: true})...)
+			problems = append(problems, packageAssetSources(p, filepath.Join(p.dir, file), file, packageAssets(p, map[string]bool{spec: true}))...)
 		case file == "ts" && entry.IsDir():
 			problems = append(problems, tsSources(filepath.Join(p.dir, file))...)
 		case entry.IsDir():
@@ -673,8 +682,9 @@ func checkCommands(p *program, dir string) []string {
 // for the law rule. Two in-process checks of every folder were 17 CPU-s
 // of the examples step's 120 after a checker edit, on every run, replays
 // included (gate-speed GS31a). A load that cannot be shared (a
-// diagnostic, a binding) gives no analysis: each folder is then checked
-// alone (checkedDir), as before.
+// diagnostic, a binding, an asset import) checks each folder alone, once
+// each, as checkedDir did: the layout still reads what every folder
+// selected.
 func checkPackageFolders(dir string, entries []os.DirEntry) map[string]stage0front.Analysis {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -708,9 +718,19 @@ func checkPackageFolders(dir string, entries []os.DirEntry) map[string]stage0fro
 	if len(dirs) == 0 {
 		return nil
 	}
-	analyses, err := stage0front.CheckPackages(dirs, gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH})
+	platform := gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+	analyses, err := stage0front.CheckPackages(dirs, platform)
 	if err != nil {
-		return nil
+		// No load to share (a diagnostic, a binding, an asset import):
+		// check each folder alone, as checkedDir would, once each. The
+		// asset scan needs every folder's mapped assets even then.
+		checked := make(map[string]stage0front.Analysis, len(dirs))
+		for _, folder := range dirs {
+			if a, err := stage0front.CheckDir(folder); err == nil {
+				checked[folder] = a
+			}
+		}
+		return checked
 	}
 	checked := make(map[string]stage0front.Analysis, len(dirs))
 	for i, folder := range dirs {
@@ -737,11 +757,39 @@ func (p *program) checkedDir(dir string) (stage0front.Analysis, error) {
 	return a, err
 }
 
+// mappedAssets is the absolute paths of the mapped assets the module's
+// checks selected, and of their companions (Analysis.MappedPaths). A
+// folder below the module root that holds no .ergo file still holds them,
+// so the scan reads the set once for the whole module.
+func mappedAssets(checked map[string]stage0front.Analysis) map[string]bool {
+	assets := map[string]bool{}
+	for _, a := range checked {
+		for _, name := range a.MappedPaths() {
+			assets[name] = true
+		}
+	}
+	return assets
+}
+
+// packageAssets is the set a package folder of the program admits: the
+// module's mapped assets (p.mapped), and the extra assets a caller names.
+func packageAssets(p *program, extra map[string]bool) map[string]bool {
+	assets := make(map[string]bool, len(p.mapped)+len(extra))
+	for name := range p.mapped {
+		assets[name] = true
+	}
+	for name := range extra {
+		assets[name] = true
+	}
+	return assets
+}
+
 // packageSources adds the .ergo files of the package folder dir, and of
 // the package folders under it, to the program's sources. A package
-// folder holds .ergo files, its generation marker if any, and package folders.
+// folder holds .ergo files, its generation marker if any, the mapped
+// assets the checks selected, and package folders.
 func packageSources(p *program, dir, label string) []string {
-	return packageAssetSources(p, dir, label, map[string]bool{})
+	return packageAssetSources(p, dir, label, packageAssets(p, nil))
 }
 
 // packageAssetSources admits only assets the compiler actually selected.
