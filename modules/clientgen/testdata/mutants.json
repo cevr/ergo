@@ -112,6 +112,14 @@
       "to": "\tcase smithy.Union:\n\t\tTString\n\tcase smithy.IntEnum | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:\n\t\tRefused{",
       "rule": "A shape the emitter cannot write stays a typed refusal naming it: UnionInBodyIsRefused, and case s3-union of examples/clientgen.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+    },
+    {
+      "name": "clientgen-streamed-identity-reraise", "origin": "wf10 GEN-CATCH-TRY-CLIENTGEN",
+      "file": "modules/clientgen/emit/write.ergo",
+      "from": "let resp = try a.net.SendInto(",
+      "to": "let resp = a.net.SendInto(",
+      "rule": "A streamed call's catch is partial: the emitted call starts with try and has no identity re-raise of RequestFailed or SinkFailed: StreamedOpsEmitPartialTryCatch.",
+      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["modules/clientgen/emit:law:StreamedOpsEmitPartialTryCatch", "examples:modules/clientgen"]
     }
   ]
 }
