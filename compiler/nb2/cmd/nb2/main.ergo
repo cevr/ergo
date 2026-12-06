@@ -195,29 +195,7 @@ func run(prog mir.Program, result string) string needs fs.Files {
 		return "exit 1 " + (if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "|" + out
 	}
 	// touched for POLY: a failure's type is named as the Go route names it.
-	"exit 1 error: " + textOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "|" + out
-}
-
-// textOf is a failure's text as the Go route's report writes it.
-func textOf(t mir.Table, ty int, v interp.V, entry string) string {
-	let tt = t.Types[ty]
-	if tt.Kind == mir.KString {
-		return v.S
-	}
-	if tt.Kind == mir.KInt || tt.Kind == mir.KUint {
-		return "\(v.N)"
-	}
-	if tt.Kind == mir.KBool {
-		return if v.N != 0 { "true" } else { "false" }
-	}
-	if tt.Kind == mir.KRecord {
-		let mut parts = []string{}
-		for i, f in tt.Fields {
-			parts = parts.Append(f.Name + ":" + textOf(t, f.T, v.Xs[i], entry))
-		}
-		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
-	}
-	"?"
+	"exit 1 error: " + interp.TextOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "|" + out
 }
 
 // entry is one program of the corpus.
