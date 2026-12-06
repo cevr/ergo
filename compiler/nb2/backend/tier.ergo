@@ -12,6 +12,7 @@ import compiler/syntax
 import dense
 import maps
 import option
+import slices
 import strings
 
 // TierSummary is the build closure measured on the counted tier, the
@@ -888,7 +889,7 @@ func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, 
 				pkgs = pkgs.Put(at, fresh)
 				fresh
 			}
-			for ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
+			for ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
 				if keys.Get(ck) != option.None {
 					continue
 				}
@@ -1030,7 +1031,7 @@ func nativeBodies(p load.Program, decls Map[string, hiddenDecl], natives []strin
 			pkgs = pkgs.Put(at, fresh)
 			fresh
 		}
-		for ck in joinKeys(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
+		for ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
 			if seen.Get(ck) == option.None {
 				seen = seen.Put(ck, true)
 				queue = queue.Append(ck)
@@ -1207,7 +1208,7 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 		stack = stack[0 : stack.Len()-1]
 		let ck = syntax.KindOf(t, cur)
 		if ck == syntax.KIdent {
-			out = joinKeys(out, lookupKeys(byName, path+"."+syntax.NameText(pf, cur)))
+			out = slices.Concat(out, lookupKeys(byName, path+"."+syntax.NameText(pf, cur)))
 			continue
 		}
 		if ck == syntax.KSelectorExpr {
@@ -1216,7 +1217,7 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 				if syntax.KindOf(t, se.X) == syntax.KIdent {
 					match imps.Get(syntax.NameText(pf, se.X)) {
 					case option.Some as ip:
-						out = joinKeys(out, lookupKeys(byName, ip.Value+"."+syntax.NameText(pf, se.Sel)))
+						out = slices.Concat(out, lookupKeys(byName, ip.Value+"."+syntax.NameText(pf, se.Sel)))
 					case option.None:
 					}
 				}
@@ -1226,14 +1227,6 @@ func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []
 		for w in syntax.Children(t, cur, []uint32{}) {
 			stack = stack.Append(syntax.NodeAt(t, int(w)))
 		}
-	}
-	out
-}
-
-func joinKeys(a []string, b []string) []string {
-	let mut out = a
-	for x in b {
-		out = out.Append(x)
 	}
 	out
 }
