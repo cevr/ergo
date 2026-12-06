@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std sha1, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "std-sha1-native-round",
+      "origin": "wf10 V-STD-SHA1-NATIVE r1",
+      "file": "std/sha1/native.ergo",
+      "decl": "k",
+      "from": "uint32(0x5A827999)",
+      "to": "uint32(0x5A827998)",
+      "rule": "the first round constant is 0x5a827999, as RFC 3174 section 4 and Go's crypto/sha1.",
+      "killers": [
+        "std/sha1:law:SumAgreesWithGo"
+      ]
+    }
+  ]
+}
