@@ -250,6 +250,16 @@
       "to": "\t\tif false && !kept[g] {\n\t\t\tcontinue\n\t\t}",
       "rule": "DocStringsSource leaves refused comments (unexported, body, trailing, detached, import, test, machine entry, context entry) as //.",
       "killers": ["compiler/fix:law:DocStringsWrittenGroupsAttach"]
+    },
+    {
+      "name": "fix-len-skips-law-decl",
+      "origin": "wf10 V-FIX-LEN-IN-LAWS",
+      "file": "compiler/fix/len.ergo",
+      "decl": "LenPackage",
+      "from": "\tfor i, f in inputFiles {\n\t\tlet (edits, rws) = collectLenEdits(f.Src, f.Path, parsed, i, s, u, ps, []types.Iface{})",
+      "to": "\tfor i, f in inputFiles {\n\t\tif strings.Contains(f.Src, \"\\nlaw \") {\n\t\t\tupdatedFiles = updatedFiles.Append(f)\n\t\t\tcontinue\n\t\t}\n\t\tlet (edits, rws) = collectLenEdits(f.Src, f.Path, parsed, i, s, u, ps, []types.Iface{})",
+      "rule": "LenPackage rewrites universe len calls inside a law declaration in a *_laws.ergo file beside the package's regular files; it must not skip the file that declares a law.",
+      "killers": ["compiler/fix:law:LenPackageRewritesLawFiles"]
     }
   ]
 }
