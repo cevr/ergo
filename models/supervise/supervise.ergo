@@ -128,15 +128,6 @@ func first() Sv {
 	}}
 }
 
-func hasAsk(q []bool) bool {
-	for x in q {
-		if x {
-			return true
-		}
-	}
-	false
-}
-
 // broken is the name of the first invariant w breaks, or "".
 func broken(w World) string {
 	if w.Restarts > Limit {
@@ -148,7 +139,7 @@ func broken(w World) string {
 	if w.Lost {
 		return "AsksAnswered"
 	}
-	if !w.Running && hasAsk(w.Queue) {
+	if !w.Running && slices.Contains(w.Queue, true) {
 		return "EndAnswered"
 	}
 	if w.EverEnded && (w.Running || w.Inc != w.IncAtEnd) {
@@ -168,7 +159,7 @@ func broken(w World) string {
 // Stopped (dropped unanswered when drop), then a restart, whose fresh
 // state runs next (Restarting), or the end with the defect.
 func crashed(m int, w World, rest []bool, drop bool) Option[World] {
-	let lost = w.Lost || (drop && hasAsk(rest))
+	let lost = w.Lost || (drop && slices.Contains(rest, true))
 	let budget = if m == BudgetOffByOneMutant { Limit + 1 } else { Limit }
 	let again = w.Restarts < budget && !w.Closed
 	if again {

@@ -162,15 +162,6 @@ func formatStoreType(s store.Store, t dense.ID[store.TKey], params []string) str
 	"_"
 }
 
-func hasRowParam(rows []bool) bool {
-	for r in rows {
-		if r {
-			return true
-		}
-	}
-	false
-}
-
 func firstParamMatchesNamed(s store.Store, sig dense.ID[store.TKey], typeName string) bool {
 	if store.KindOfType(s, sig) != store.KSig {
 		return false
@@ -397,7 +388,7 @@ func typeClaimProviderOps(d load.Typed, pkgPath string, typeName string, ownerRo
 			return ([]opSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
 		}
 		let fn = d.K.Fns[fi]
-		if hasRowParam(fn.Rows) {
+		if slices.Contains(fn.Rows, true) {
 			return ([]opSpec{}, "law: provider operation \(m.Name) has row parameters")
 		}
 		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
@@ -432,7 +423,7 @@ func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole 
 		if j == 0 {
 			firstParams = fn.Params
 		}
-		if hasRowParam(fn.Rows) {
+		if slices.Contains(fn.Rows, true) {
 			return ([]opSpec{}, []string{}, "law: provider operation \(m.Name) has row parameters")
 		}
 		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
