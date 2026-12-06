@@ -147,6 +147,28 @@
       "killers": [
         "scripts/verify-runner:TestTrimBoundsTheRunnersCaches"
       ]
+    },
+    {
+      "name": "vr-backlog-scope-not-stopped",
+      "origin": "wf10 V-VERIFY-RUNNER-BACKLOG-SCOPE-NAME r1",
+      "file": "scripts/verify-runner/backlog.sh",
+      "from": "\tsystemctl --user stop \"$U.scope\" 2>/dev/null || :\n",
+      "to": "",
+      "rule": "The item's scope is stopped after the item ends, so a process the item left behind no longer holds the scope active and refuses the fixed name to the next item.",
+      "killers": [
+        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+      ]
+    },
+    {
+      "name": "vr-backlog-scope-not-collected",
+      "origin": "wf10 V-VERIFY-RUNNER-BACKLOG-SCOPE-NAME r1",
+      "file": "scripts/verify-runner/backlog.sh",
+      "from": "\tsystemctl --user reset-failed \"$U.scope\" 2>/dev/null || :\n\tsystemd-run --user --scope -q --unit=\"$U\" --collect -p MemoryMax=\"$MEM\" -p MemorySwapMax=0 -- \\\n\t\tnice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c \"$1\"\n",
+      "to": "\tsystemd-run --user --scope -q --unit=\"$U\" -p MemoryMax=\"$MEM\" -p MemorySwapMax=0 -- \\\n\t\tnice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c \"$1\"\n",
+      "rule": "An item's scope is collected when it ends, and a failed scope of the name is reset before the next start, so an item killed for memory no longer refuses the fixed name to the next item.",
+      "killers": [
+        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+      ]
     }
   ]
 }
