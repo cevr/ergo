@@ -133,6 +133,7 @@ tuplelet=compiler/nb2/testdata/tuplelet.ergo
 tuplematch=compiler/nb2/testdata/tuplematch.ergo
 tuplenest=compiler/nb2/testdata/tuplenest.ergo
 tuplepat=compiler/nb2/testdata/tuplepat.ergo
+txunion_fail=compiler/nb2/testdata/txunion_fail.ergo
 uintindex=compiler/nb2/testdata/uintindex.ergo
 unioneq=compiler/nb2/testdata/unioneq.ergo
 unionvarlet=compiler/nb2/testdata/unionvarlet.ergo

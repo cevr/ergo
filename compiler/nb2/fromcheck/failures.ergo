@@ -1,4 +1,6 @@
 import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -27,6 +29,19 @@ func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fai
 	// differs between packages; a failure's tag is its index in the
 	// callee's set, so caller and callee order the set alike, by key.
 	slices.SortFunc(out, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+}
+
+// blockFails is the failures the checker gave the trailing block b: the
+// fails row it inferred for the block argument (expr.BlockRow; call.go
+// blockLit), the failures its trys raise (rows.md, Error rows 2).
+func blockFails(pb mut Pb, fb mut Fb, b dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
+	let at = try pnode(pb, fb, b)
+	for r in (try typedOf(pb, fb)).T.BlockRows {
+		if r.At == at {
+			return r.Errs
+		}
+	}
+	[]dense.ID[store.TKey]{}
 }
 
 // handler is where a call's failure goes: the try or catch around the
@@ -303,6 +318,9 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			}
 			continue
 		}
+		if try catchUnionArm(pb, fb, h, tag, &caught, arm, d, end) {
+			continue
+		}
 		let body = newLabel(fb)
 		let next = newLabel(fb)
 		let k = syntax.Len(arm.Types)
@@ -393,6 +411,132 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
 	}
+}
+
+// catchUnionArm is whether the arm is a type test of a named union U that
+// names a failure of the call (case llm.Failure as f:): it takes each
+// variant of U the call can fail with and binds the failure at U
+// (rows.md, Catch 9). It emits the arm's tests, bodies and the label an
+// unmatched failure goes on at.
+func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, arm syntax.CatchArm, d int, end int) bool fails Refused {
+	if syntax.Len(arm.Types) != 1 {
+		return false
+	}
+	let p = syntax.Item((try parsedOf(pb, fb)).Tree, arm.Types, 0)
+	let u = try catchUnion(pb, fb, p)
+	if u < 0 || pb.tab.Types[u].Kind != mir.KUnion || catchMember(pb, h, pb.tab.Types[u].Name) {
+		return false
+	}
+	let mut todo = []int{}
+	for i, f in h.failset {
+		if variantIndexOf(pb, u, f) >= 0 {
+			todo = todo.Append(i)
+		}
+	}
+	if todo.Len() == 0 {
+		return false
+	}
+	let mut bind = -1
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		if try text(pb, fb, ap.Name) != "_" {
+			bind = try pnodeIx(pb, fb, ap.Name)
+		}
+	case _:
+	}
+	let next = newLabel(fb)
+	for j, i in todo {
+		let f = h.failset[i]
+		let vi = variantIndexOf(pb, u, f)
+		let miss = if j == todo.Len()-1 { next } else { newLabel(fb) }
+		(*caught)[i] = true
+		try tagIs(fb, tag, i, miss)
+		let pl = newLocal(fb, f)
+		emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
+		let w = newLocal(fb, u)
+		emit(fb, ins(mir.OVariant, w, pl, vi, -1))
+		if bind >= 0 {
+			fb.vars = fb.vars.Put(bind, w)
+		}
+		try armList(pb, fb, d, arm.Body)
+		jump(fb, end)
+		label(fb, miss)
+	}
+	true
+}
+
+// catchMember is whether the call's failure set holds a failure named
+// name: a test of it is that failure's, not its union's.
+func catchMember(pb mut Pb, h handler, name string) bool {
+	for f in h.failset {
+		if pb.tab.Types[f].Name == name {
+			return true
+		}
+	}
+	false
+}
+
+// catchUnion is the union type the catch pattern p names, -1 when it names
+// none: a variant is a record, not a union (rows.md, Catch 9).
+func catchUnion(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, ap.Name)) {
+		case option.Some as t:
+			let u = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+			if pb.tab.Types[u].Kind == mir.KUnion {
+				return u
+			}
+		case option.None:
+		}
+		try catchUnion(pb, fb, ap.X)
+	case syntax.SelectorExpr as se:
+		let name = try text(pb, fb, se.Sel)
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, se.X)) {
+		case bind.Imported as im:
+			let imp = int(im.Ref.Import)
+			let ifcs = (try typedOf(pb, fb)).K.Ifaces
+			if imp >= 1 && imp <= ifcs.Len() {
+				match pb.index.Get(ifcs[imp-1].Path) {
+				case option.Some as i:
+					return try namedUnion(pb, i.Value, name)
+				case option.None:
+				}
+			}
+		case _:
+		}
+		-1
+	case syntax.Name:
+		let name = try text(pb, fb, p)
+		if name == "_" {
+			return -1
+		}
+		try namedUnion(pb, fb.pkg, name)
+	case _:
+		-1
+	}
+}
+
+// namedUnion is the union type name of package at, -1 when it is no union
+// (a variant, a record).
+func namedUnion(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return -1
+	}
+	let mut sm = d.S
+	let t = store.TNamed(&sm, decl)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	let u = try typeIn(pb, at, t, []int{})
+	if pb.tab.Types[u].Kind == mir.KUnion {
+		return u
+	}
+	-1
 }
 
 // goError is whether the pattern p is go.Error, the error of a call

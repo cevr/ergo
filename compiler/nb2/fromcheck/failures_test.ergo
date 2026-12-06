@@ -18,3 +18,21 @@ let catchWithSrc = "type E { N int }\n\nfunc f(n int) int fails E {\n\tif n > 2 
 test CatchOverAWithTakesItsBlocksFailures {
 	assert mainRunsTo(catchWithSrc, 60)
 }
+let rowParamTrySrc = "type A { N int }\n\ntype B { N int }\n\ntype C { N int }\n\nfunc inner(n int) int fails A | B {\n\tif n > 0 {\n\t\tfail A{N: n}\n\t}\n\tfail B{N: n}\n}\n\nfunc run[T, E](f func() T fails E) T fails E | C {\n\tlet v = try f()\n\tv\n}\n\nfunc Main(argc int) int {\n\tlet v = run() {\n\t\ttry inner(argc)\n\t} catch {\n\tcase A as a:\n\t\ta.N\n\tcase B as b:\n\t\tb.N\n\tcase C as c:\n\t\tc.N\n\t}\n\tv\n}\n"
+
+let unionCatchSrc = "type RateLimited { N int }\n\ntype Overloaded { N int }\n\ntype Failure = RateLimited | Overloaded\n\nfunc ask(n int) int fails RateLimited | Overloaded {\n\tif n > 0 {\n\t\tfail RateLimited{N: 7}\n\t}\n\tfail Overloaded{N: 9}\n}\n\nfunc name(f Failure) int {\n\tmatch f {\n\tcase RateLimited as r:\n\t\tr.N\n\tcase Overloaded as o:\n\t\to.N\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet v = ask(argc) catch {\n\tcase Failure as f:\n\t\tname(f)\n\t}\n\tlet w = ask(argc) catch {\n\tcase Failure:\n\t\t1\n\t}\n\tv + w\n}\n"
+
+// FailuresShapeAgreesWithTheInterpreter: 2026-12-06, the two shapes this
+// lowering handles, each lowered by fromcheck and run by the interpreter's
+// general path to the value the Go route gives: a trailing block whose
+// generic callee's fails row is the row parameter E next to a concrete
+// failure (sql.Transaction[T, E, R] of a block with a bare try; an empty E
+// refused "try: failure Closed is not in the function's fails row",
+// stdcorpus/s/sqltest), and a catch arm naming a union type (llm.Failure of
+// a Generate whose row holds each variant; refused "catch: Failure is not a
+// failure of the call", stdcorpus/s/llm_mem): the arm takes each variant
+// the call can fail with and binds the failure at the union (rows.md,
+// Catch 9).
+law FailuresShapeAgreesWithTheInterpreter() {
+	mainRunsTo(rowParamTrySrc, 1) && mainRunsTo(unionCatchSrc, 8)
+}
