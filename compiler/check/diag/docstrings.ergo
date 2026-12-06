@@ -1,0 +1,357 @@
+import compiler/syntax
+import dense
+import option
+import strings
+import utf8
+
+// DocStrings is S108 for each doc string (a `///` group, syntax.IsDocGroup)
+// outside the one place the doc-string rule admits it, directly above an
+// exported declaration or an exported member of an exported type, with
+// or without directive lines between (owner, 2026-12-04, the DOC-STRING
+// rule page): reported on the group, from its first `/` over its first
+// line, and decided in this order: trailing on a code line, inside a body,
+// attached to a declaration or member of a kind or name that may carry
+// none, else detached.
+func DocStrings(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		let mut docs = []int{}
+		for g in 0..syntax.NumGroups(p) {
+			if syntax.IsDocGroup(p, g) {
+				docs = docs.Append(g)
+			}
+		}
+		if docs.Len() == 0 {
+			continue
+		}
+		let s = sitesOf(p)
+		let src = syntax.SourceOf(p)
+		for g in docs {
+			let at = syntax.GroupPos(p, g)
+			let msg = docRefusal(s, src, g, at)
+			if msg != "" {
+				out = out.Append(Diag{File: f, Offset: at, Length: firstLineEnd(src, at, syntax.GroupEnd(p, g)) - at, Code: CodeType, Message: msg})
+			}
+		}
+	}
+	out
+}
+
+// docRefusal is the refusal of doc group g at offset at, "" for none.
+func docRefusal(s docSites, src string, g int, at int) string {
+	if !ownLine(src, at) {
+		return "trailing doc string: a doc string must stand on its own line directly above an exported declaration"
+	}
+	for b in s.bodies {
+		if at > b.pos && at < b.end {
+			return "doc string inside a body: doc strings attach only to exported declarations, not statements"
+		}
+	}
+	match s.owners.Get(g) {
+	case option.Some{m}:
+		m
+	case option.None:
+		"detached doc string: a doc string must stand directly above an exported declaration"
+	}
+}
+
+// docSites is what a file's doc groups are checked against: the refusal
+// of each group that is a Doc ("" when the place admits it) and the spans
+// of the bodies (of a function, test, law or function literal).
+type docSites { owners Map[int, string], bodies []bodySpan }
+
+type bodySpan { pos int, end int }
+
+// sitesOf reads the owners and bodies of p's rows.
+func sitesOf(p syntax.Parsed) docSites {
+	let t = p.Tree
+	let mut owners = Map[int, string]{}
+	let mut bodies = []bodySpan{}
+	let mut tys = []typeSpan{}
+	let mut top = Map[int, bool]{}
+	for d in syntax.TopDecls(p) {
+		top[dense.Index(d)] = true
+		match syntax.ViewOf(t, d) {
+		case syntax.TypeDecl as td:
+			tys = tys.Append(typeSpan{pos: syntax.NodePos(p, d), end: syntax.NodeEnd(p, d), name: textAt(p, td.Name)})
+		case _:
+		}
+	}
+	for i in 0..syntax.NumNodes(t) {
+		let id = syntax.NodeAt(t, i)
+		match syntax.ViewOf(t, id) {
+		case syntax.ImportDecl as d:
+			if d.Doc >= 0 {
+				owners[d.Doc] = nonPublic("import")
+			}
+		case syntax.TypeDecl as d:
+			if d.Doc >= 0 {
+				owners[d.Doc] = onDecl(textAt(p, d.Name))
+			}
+		case syntax.FuncDecl as d:
+			bodies = withBody(p, bodies, d.Body)
+			if d.Doc >= 0 {
+				owners[d.Doc] = onDecl(textAt(p, d.Name))
+			}
+		case syntax.ContextDecl as d:
+			if d.Doc >= 0 {
+				owners[d.Doc] = onDecl(textAt(p, d.Name))
+			}
+		case syntax.VarDecl as d:
+			if d.Doc >= 0 {
+				owners[d.Doc] = onLet(p, d)
+			}
+		case syntax.TestDecl as d:
+			bodies = withBody(p, bodies, d.Body)
+			if d.Doc >= 0 {
+				owners[d.Doc] = nonPublic("test " + textAt(p, d.Name))
+			}
+		case syntax.LawDecl as d:
+			bodies = withBody(p, bodies, d.Body)
+			if d.Doc >= 0 {
+				let name = textAt(p, d.Name)
+				if isSome(top.Get(dense.Index(id))) {
+					owners[d.Doc] = onDecl(name)
+				} else {
+					owners = onMember(owners, tys, d.Doc, syntax.NodePos(p, id), name, true)
+				}
+			}
+		case syntax.Field as d:
+			if d.Doc >= 0 {
+				let named = syntax.Len(d.Names) > 0
+				let name = if named { textAt(p, syntax.Item(t, d.Names, 0)) } else { "..\(includeText(p, d.Type))" }
+				owners = onMember(owners, tys, d.Doc, syntax.NodePos(p, id), name, named)
+			}
+		case syntax.MachineEntry as d:
+			if d.Doc >= 0 {
+				owners[d.Doc] = nonPublic("machine entry " + syntax.TokText(p, d.Name))
+			}
+		case syntax.ContextEntry as d:
+			if d.Doc >= 0 {
+				owners[d.Doc] = nonPublic("context entry " + nodeText(p, d.Key))
+			}
+		case syntax.FuncLit as d:
+			bodies = bodies.Append(bodySpan{pos: syntax.NodePos(p, d.Body), end: syntax.NodeEnd(p, d.Body)})
+		case _:
+		}
+	}
+	docSites{owners: owners, bodies: bodies}
+}
+
+// typeSpan is a top-level type declaration's bodySpan and name.
+type typeSpan { pos int, end int, name string }
+
+// onDecl is the refusal of a doc string on the declaration name of a
+// public kind.
+func onDecl(name string) string {
+	if exportedName(name) {
+		return ""
+	}
+	"doc string on unexported declaration \(name): doc strings are allowed only on exported declarations"
+}
+
+// onLet is the refusal of a doc string on the let d: none when it binds
+// an exported name.
+func onLet(p syntax.Parsed, d syntax.VarDecl) string {
+	let names = letNames(p, d.Spec, []string{})
+	for n in names {
+		if exportedName(n) {
+			return ""
+		}
+	}
+	onDecl(if names.Len() > 0 { names[0] } else { nodeText(p, d.Spec) })
+}
+
+// letNames appends the names row id binds: the identifiers of a let's
+// names or pattern.
+func letNames(p syntax.Parsed, id dense.ID[syntax.Node], out []string) []string {
+	let t = p.Tree
+	match syntax.ViewOf(t, id) {
+	case syntax.VarSpec as vs:
+		let mut acc = out
+		for i in 0..syntax.Len(vs.Names) {
+			acc = letNames(p, syntax.Item(t, vs.Names, i), acc)
+		}
+		match dense.Unpack(vs.Pattern) {
+		case option.Some{x}:
+			letNames(p, x, acc)
+		case option.None:
+			acc
+		}
+	case syntax.Name:
+		out.Append(textAt(p, id))
+	case _:
+		let mut acc = out
+		for r in syntax.Children(t, id, []uint32{}) {
+			acc = letNames(p, syntax.NodeAt(t, int(r)), acc)
+		}
+		acc
+	}
+}
+
+// onMember records the refusal of a doc string g on the member name at
+// offset at: of the top-level type that holds it, its own name exported
+// when named; detached (no record) when no type holds it.
+func onMember(owners Map[int, string], tys []typeSpan, g int, at int, name string, named bool) Map[int, string] {
+	let mut out = owners
+	for ty in tys {
+		if at > ty.pos && at < ty.end {
+			if !exportedName(ty.name) {
+				out[g] = "doc string on member \(name) of unexported type \(ty.name): doc strings require an exported enclosing type"
+			} else if named && !exportedName(name) {
+				out[g] = "doc string on unexported member \(name) of \(ty.name): doc strings are allowed only on exported members"
+			} else {
+				out[g] = ""
+			}
+			return out
+		}
+	}
+	out
+}
+
+// nonPublic is the refusal of a doc string on what, a kind that carries
+// none.
+func nonPublic(what string) string { "doc string on \(what): doc strings attach only to exported type, func, extern, let, context, or law" }
+
+// withBody is bodies with the bodySpan of body, when there is one.
+func withBody(p syntax.Parsed, bodies []bodySpan, body dense.Opt[syntax.Node]) []bodySpan {
+	match dense.Unpack(body) {
+	case option.Some{b}:
+		bodies.Append(bodySpan{pos: syntax.NodePos(p, b), end: syntax.NodeEnd(p, b)})
+	case option.None:
+		bodies
+	}
+}
+
+// includeText is the source of an include's type.
+func includeText(p syntax.Parsed, ty dense.Opt[syntax.Node]) string {
+	match dense.Unpack(ty) {
+	case option.Some{x}:
+		nodeText(p, x)
+	case option.None:
+		""
+	}
+}
+
+func nodeText(p syntax.Parsed, id dense.ID[syntax.Node]) string { syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)] }
+
+// exportedName reports name exported: its first letter upper case.
+func exportedName(name string) bool { name.Len() > 0 && utf8.IsUpper(utf8.DecodeRuneInString(name).Rune) }
+
+// ownLine reports only white space before offset at on its line.
+func ownLine(src string, at int) bool {
+	let mut i = at - 1
+	for i >= 0 && src[i] != '\n' {
+		if src[i] != ' ' && src[i] != '\t' {
+			return false
+		}
+		i = i - 1
+	}
+	true
+}
+
+// firstLineEnd is the end of the line that starts at at, before end.
+func firstLineEnd(src string, at int, end int) int {
+	let i = strings.IndexByte(src[at:end], '\n')
+	if i < 0 { end } else { at + i }
+}
+
+// DocStringsRefuseTheSeven: in a file docPlaces(n) writes (up to four
+// places of a `///` line from docPlace, an import's first and the end of
+// the file last by n), DocStrings refuses exactly the places the rule
+// refuses, each with its message, at its `///`, over its first line; a
+// doc string directly above an exported declaration or an exported member
+// of an exported type, directive lines between or not, never. A failing
+// seed's n, which the runner prints, gives the file: docPlaces(n).
+law DocStringsRefuseTheSeven(n int) {
+	let (src, want) = docPlaces(n)
+	let p = syntax.Parse(src)
+	let mut got = []string{}
+	for d in DocStrings([]syntax.Parsed{p}) {
+		got = got.Append("\(d.Offset)+\(d.Length) \(d.Message)")
+	}
+	!p.Failed && got == want
+}
+
+// docPlaces is seed n's file and the refusals it holds, in source order,
+// each its offset and length and its message.
+func docPlaces(n int) (string, []string) {
+	let m = (n%1000000 + 1000000) % 1000000
+	let mut src = ""
+	let mut want = []string{}
+	let count = 1 + m%4
+	for i in 0..count+2 {
+		let k = if i == 0 { if m/4%2 == 1 { 100 } else { -1 } } else if i == count+1 { if m/8%2 == 1 { 101 } else { -1 } } else { m / 16 / pow(docPlaceCount, i-1) % docPlaceCount }
+		if k < 0 {
+			continue
+		}
+		let (text, msg) = docPlace(k)
+		let line = "/// d\(i)"
+		let at = src.Len() + strings.Index(text, "@")
+		src = src + strings.ReplaceAll(text, "@", line) + "\n\n"
+		if msg != "" {
+			want = want.Append("\(at)+\(line.Len()) \(msg)")
+		}
+	}
+	(src, want)
+}
+
+func pow(b int, e int) int {
+	let mut r = 1
+	for _ in 0..e {
+		r = r * b
+	}
+	r
+}
+
+let docPlaceCount = 17
+
+let detachedDoc = "detached doc string: a doc string must stand directly above an exported declaration"
+
+// docPlace is place k: a source with `@` where the `///` line goes, and
+// the refusal there, "" for none (100 an import, 101 the end of the file).
+func docPlace(k int) (string, string) {
+	match k {
+	case 0:
+		("@\nfunc F() int { 1 }", "")
+	case 1:
+		("@\n// ergo:alias X\n// ergo-lint-disable-next-line no-comments\ntype T { A int }", "")
+	case 2:
+		("@\nlet Max = 10", "")
+	case 3:
+		("type T {\n\tA int,\n\n\t@\n\t..Inner,\n}", "")
+	case 4:
+		("@\nlaw Holds(x int) { x == x }", "")
+	case 5:
+		("type S {\n\tGet(x int) int,\n\n\t@\n\tlaw Same(x int) { Get(x) == Get(x) },\n}", "")
+	case 6:
+		("@\nextern go github.com/cevr/ergo/runtime/v1.ActorStopped type Stopped {}", "")
+	case 7:
+		("@\nlet Ctx = context {\n\tC: Impl,\n}", "")
+	case 8:
+		("@\nfunc helper() int { 1 }", "doc string on unexported declaration helper: doc strings are allowed only on exported declarations")
+	case 9:
+		("type T {\n\t@\n\traw int,\n}", "doc string on unexported member raw of T: doc strings are allowed only on exported members")
+	case 10:
+		("type box {\n\t@\n\tVal int,\n}", "doc string on member Val of unexported type box: doc strings require an exported enclosing type")
+	case 11:
+		("func G() int {\n\tlet f = func() int {\n\t\t@\n\t\t2\n\t}\n\tf()\n}", "doc string inside a body: doc strings attach only to exported declarations, not statements")
+	case 12:
+		("@\ntest Add { assert true }", "doc string on test Add: doc strings attach only to exported type, func, extern, let, context, or law")
+	case 13:
+		("let Ctx = context {\n\t@\n\tC: Impl,\n}", "doc string on context entry C: doc strings attach only to exported type, func, extern, let, context, or law")
+	case 14:
+		("let Max = 10 @", "trailing doc string: a doc string must stand on its own line directly above an exported declaration")
+	case 15:
+		("@\n// note\nfunc F() int { 1 }", detachedDoc)
+	case 16:
+		("type U =\n\t| A{}\n\t@\n\t| B{}", detachedDoc)
+	case 100:
+		("@\nimport os", "doc string on import: doc strings attach only to exported type, func, extern, let, context, or law")
+	case _:
+		("@", detachedDoc)
+	}
+}
