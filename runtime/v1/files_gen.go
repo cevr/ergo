@@ -152,6 +152,7 @@ var bodyTable = []bodyRow{
 	{"Defect.Text", bodyFact{body: Body{Results: []string{"string"}, Wait: "none", Package: Path}}},
 	{"DefectAs", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "*Defect"}}, Results: []string{"T"}, Wait: "none", Package: Path}}},
 	{"DefectHas", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "*Defect"}}, Results: []string{"bool"}, Wait: "none", Package: Path}}},
+	{"DefectReport", bodyFact{body: Body{Params: []Param{{Type: "error"}}, Results: []string{"string"}, Wait: "none", Package: Path}}},
 	{"Denied.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},
 	{"DetachedRun.BufferedStderr", bodyFact{body: Body{Results: []string{"string"}, Wait: "none", Package: Path + "/exec"}}},
 	{"DetachedRun.BufferedStdout", bodyFact{body: Body{Results: []string{"string"}, Wait: "none", Package: Path + "/exec"}}},
