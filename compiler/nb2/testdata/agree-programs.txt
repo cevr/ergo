@@ -265,3 +265,4 @@ copyoption=compiler/nb2/testdata/copyoption.ergo
 copyelem=compiler/nb2/testdata/copyelem.ergo
 copyparam=compiler/nb2/testdata/copyparam.ergo
 eqnone=compiler/nb2/testdata/eqnone.ergo
+layoutkeysign=compiler/nb2/testdata/layoutkeysign.ergo

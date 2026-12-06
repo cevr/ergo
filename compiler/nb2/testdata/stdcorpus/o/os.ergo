@@ -1,0 +1,52 @@
+// os: std os's pure surface on the native route: ErrnoText over every errno
+// Go's syscall tables name (0 to 255), the numbers they do not name, and the
+// negative and extreme numbers its base-10 writer holds, and Current's
+// platform. Args, Getenv, Environ and Getwd need a Process provider, which a
+// corpus program cannot build (NewHost needs Ambient, NewTestHost the test's
+// ambient), so this program reads not the host.
+import os
+import strings
+
+func table(from int, to int) string {
+	let mut out = []string{}
+	for e in from..to {
+		out = out.Append("\(e)=\(os.ErrnoText(e))")
+	}
+	strings.Join(out, " ")
+}
+
+func named(from int, to int) int {
+	let mut n = 0
+	for e in from..to {
+		if !strings.HasPrefix(os.ErrnoText(e), "errno ") {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func stable(from int, to int) bool {
+	for e in from..to {
+		if os.ErrnoText(e) != os.ErrnoText(e) {
+			return false
+		}
+	}
+	true
+}
+
+func Main(argc int) string {
+	let p = os.Current()
+	let odd = []int{-1, -2, -13, -1024, -65536, 256, 257, 300, 1000, 65536, 9223372036854775807, -9223372036854775807 - 1}
+	let mut rows = []string{}
+	rows = rows.Append("table " + table(0, 256))
+	rows = rows.Append("odd " + table(256, 258))
+	for e in odd {
+		rows = rows.Append("\(e)=\(os.ErrnoText(e))")
+	}
+	rows = rows.Append("named \(named(0, 256)) of 256")
+	rows = rows.Append("stable \(stable(0, 300)) \(stable(-300, 0))")
+	rows = rows.Append("empty \(os.ErrnoText(0).Len() > 0 && os.ErrnoText(999).Len() > 0)")
+	rows = rows.Append("platform \(p.OS)/\(p.Arch) \(p.OS.Len() > 0)")
+	rows = rows.Append("argc \(argc)")
+	strings.Join(rows, "\n") + "\n"
+}

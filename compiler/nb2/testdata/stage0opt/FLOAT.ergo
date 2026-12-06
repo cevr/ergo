@@ -1,0 +1,8 @@
+// stage0opt FLOAT: a float32 product stays a float32 product and a
+// converted constant is the host's value, not a widened round trip
+// (lower/expr.go, floatLowering).
+func Main(argc int) string {
+	let a = float32(1.5) * float32(2.25)
+	let b = 0.1 + 0.2
+	if a == float32(3.375) && b == 0.30000000000000004 { "ok\n" } else { "FAIL \(a) \(b)\n" }
+}

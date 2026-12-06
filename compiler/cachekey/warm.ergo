@@ -77,19 +77,26 @@ func WarmKey(compiler string, parts []string, environ []string, experiments []st
 	Framed(all)
 }
 
-// WarmKeyCoversTheAnswer: a request that differs in a build variable, in
-// a variable no class names, or in its experiments has another key
+// WarmKeyCoversTheAnswer: an empty or process-scoped compiler gives "",
+// a request that differs in compiler, parts, build variable value, a
+// variable no class names, or its experiments has another key
 // (AnswerIsFresh needs it), and one that differs only in a location (where
 // its stage report goes, ERGO_BUILD, its scratch folder) or in a variable
 // that is no build variable has the same key.
 law WarmKeyCoversTheAnswer(parts []string, value string) {
 	let base = WarmKey("ergo 1", parts, []string{}, []string{})
+	let noCompiler = WarmKey("", parts, []string{}, []string{}) == ""
+	let processScoped = WarmKey("process:"+value, parts, []string{}, []string{}) == ""
+	let byCompiler = base != "" && base != WarmKey("ergo 2-"+value, parts, []string{}, []string{})
+	let byPartsLen = base != WarmKey("ergo 1", parts.Append(value), []string{}, []string{})
+	let byPartValue = WarmKey("ergo 1", []string{value}, []string{}, []string{}) != WarmKey("ergo 1", []string{value + "x"}, []string{}, []string{})
 	let byEnv = base != WarmKey("ergo 1", parts, []string{"GOFLAGS=" + value}, []string{})
+	let byEnvValue = WarmKey("ergo 1", parts, []string{"GOFLAGS=" + value}, []string{}) != WarmKey("ergo 1", parts, []string{"GOFLAGS=" + value + "x"}, []string{})
 	let byUnknown = base != WarmKey("ergo 1", parts, []string{"ERGO_UNCLASSIFIED=" + value}, []string{})
 	// An empty experiment name names no experiment (Go's list is joined).
 	let byExperiment = value == "" || base != WarmKey("ergo 1", parts, []string{}, []string{value})
 	let quiet = base == WarmKey("ergo 1", parts, []string{StageReportVariable + "=" + value, WarmVariable + "=" + value, "GOTMPDIR=" + value, "HOME=" + value}, []string{})
-	byEnv && byUnknown && byExperiment && quiet
+	noCompiler && processScoped && byCompiler && byPartsLen && byPartValue && byEnv && byEnvValue && byUnknown && byExperiment && quiet
 }
 
 // Entry is one name of a folder listing and its type bits (Go's
@@ -108,9 +115,14 @@ func ListingDigest(entries []Entry) string {
 }
 
 // ListingIgnoresOrder: a listing read in the other order has the same
-// digest.
+// digest, while a new, retyped, or differently framed entry changes it.
 law ListingIgnoresOrder(a string, b string, t int) {
 	let one = Entry{Name: a, Type: t}
 	let two = Entry{Name: b, Type: 0}
-	ListingDigest([]Entry{one, two}) == ListingDigest([]Entry{two, one})
+	let orderOK = ListingDigest([]Entry{one, two}) == ListingDigest([]Entry{two, one})
+	let typeOK = ListingDigest([]Entry{one}) != ListingDigest([]Entry{Entry{Name: a, Type: t + 1}})
+	let addOK = ListingDigest([]Entry{one}) != ListingDigest([]Entry{one, two})
+	let tag = if a == "" { "x" } else { strings.Slice(a, 0, 1) }
+	let sepOK = ListingDigest([]Entry{Entry{Name: "", Type: 1}, Entry{Name: tag + "1000000000", Type: 0}}) != ListingDigest([]Entry{Entry{Name: "", Type: 11}, Entry{Name: tag, Type: 10000000000}})
+	orderOK && typeOK && addOK && sepOK
 }

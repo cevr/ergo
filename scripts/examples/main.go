@@ -489,6 +489,21 @@ func loadExamples(root string, record bool, expected *findings) ([]*program, []s
 	return programs, append(problems, checkPorts(root)...), notes
 }
 
+// hasPortProvenance reports whether conformance/upstream/<source>/ports/<name>/
+// exists as a directory for the program name.
+func hasPortProvenance(root, name string) bool {
+	dirs, err := filepath.Glob(filepath.Join(root, "conformance", "upstream", "*", "ports", name))
+	if err != nil {
+		return false
+	}
+	for _, dir := range dirs {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 // checkPorts checks the provenance of every port: a folder
 // conformance/upstream/<source>/ports/<name>/ (checkOrigin) of a program
 // examples/<name>. Provenance lives there, never in the example.
@@ -867,6 +882,9 @@ func finishProgram(p *program, present map[string]bool, problems []string, recor
 		}
 	}
 	p.port = present["record.sh"]
+	if p.port && !hasPortProvenance(filepath.Dir(filepath.Dir(dir)), p.name) {
+		problem("record.sh has no provenance under conformance/upstream/<source>/ports/%s/", p.name)
+	}
 	if present["tags"] {
 		tags, err := readTags(filepath.Join(dir, "tags"))
 		if err != nil {

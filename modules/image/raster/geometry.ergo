@@ -119,7 +119,7 @@ func CropRect(img Image, r Rect) Image fails OutOfBounds {
 	let bpp = PixelBytes(img.Layout, img.Depth)
 	let stride = img.Width * bpp
 	let row = r.Width * bpp
-	let mut out = MakeSlice[byte](row * r.Height)
+	let mut out = slices.WithCapacity[byte](row * r.Height)
 	for y in 0..r.Height {
 		let at = (r.Y+y)*stride + r.X*bpp
 		out = out.AppendBytes(img.Pix[at : at+row])
@@ -131,7 +131,7 @@ func CropRect(img Image, r Rect) Image fails OutOfBounds {
 // first.
 func FlipRows(img Image) Image {
 	let stride = Stride(img)
-	let mut out = MakeSlice[byte](img.Pix.Len())
+	let mut out = slices.WithCapacity[byte](img.Pix.Len())
 	let mut y = img.Height - 1
 	for y >= 0 {
 		out = out.AppendBytes(img.Pix[y*stride : (y+1)*stride])
@@ -223,7 +223,7 @@ func drawn(w int, h int, k int, fill []byte) Image {
 	let width = small(w, 7) + 1
 	let height = small(h, 6) + 1
 	let n = Size(width, height, l, d)
-	let mut pix = MakeSlice[byte](n)
+	let mut pix = slices.WithCapacity[byte](n)
 	for i in 0..n {
 		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i&0xff) })
 	}
