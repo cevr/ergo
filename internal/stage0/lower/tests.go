@@ -1747,9 +1747,27 @@ func $DefectExit(exit error) error {
 // $Defect prints the FAIL line of the defect exit err, which failed the case
 // or law named name with the argument text args: the runtime's reason and
 // the faulting expression's site, as the runtime report names them. The run
-// goes on, and its summary exits 2.
+// goes on, and its summary exits 2. A drawn case goes through $DefectDrawn,
+// whose line names its replay command as the evaluator's does.
 func $Defect(name string, args func() string, exit error) {
 	$fmt.Println("FAIL " + name + $Where(args) + ": " + $Runtime.DefectReport($DefectExit(exit)))
+	$Defected = true
+}
+
+// $DefectDrawn prints the FAIL line of a drawn case's defect, name, with
+// the case text args and, for a test, the command that replays the seed,
+// as $Prop's refuted line names it (the evaluator writes both the same
+// way). A law's replay is a line of its own, which the law's run prints
+// ($Replay), so a law keeps $Defect's line.
+func $DefectDrawn(name string, args func() string, r *$Rand, exit error) {
+	text := ""
+	if args != nil {
+		text = args()
+	}
+	if $Receipt.source != "" && !$strings.HasPrefix(name, "law ") {
+		text += "; replay: ergo test " + $Receipt.source + " --seed " + $strconv.FormatUint(r.seed, 10)
+	}
+	$fmt.Println("FAIL " + name + " (" + text + "): " + $Runtime.DefectReport($DefectExit(exit)))
 	$Defected = true
 }
 
@@ -1933,7 +1951,7 @@ func $Prop(t *$Task.Task, name, at string, r *$Rand, draw func() (func() string,
 	case 0:
 		return true
 	case 3:
-		$Defect(name, args, exit)
+		$DefectDrawn(name, args, r, exit)
 		if args != nil {
 			r.failure = args()
 		}
@@ -2014,7 +2032,7 @@ func $PropExist(t *$Task.Task, name, at string, r *$Rand, draw func() (func() st
 		}
 		return true, false, ""
 	case 3:
-		$Defect(name, args, exit)
+		$DefectDrawn(name, args, r, exit)
 		if args != nil {
 			r.failure = args()
 		}
