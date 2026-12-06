@@ -1,0 +1,59 @@
+// package prog
+import journal
+import strconv
+
+// genopval: instantiated generic operation types as values. journal.Codec[J]
+// at two instances (string and int) is passed to a generic function, kept
+// in a generic record's field and called (Encode and Decode, its failure
+// caught) through both.
+
+// Quoted is the codec of text between two marks.
+type Quoted { Mark string } implements journal.Codec[string]
+
+func Encode(q Quoted, v string) string { q.Mark + v + q.Mark }
+
+func Decode(q Quoted, text string) string fails journal.Failed {
+	let n = q.Mark.Len()
+	if text.Len() < 2*n || text[0:n] != q.Mark || text[text.Len()-n:text.Len()] != q.Mark {
+		return journal.Failed{Reason: "unquoted \(text)"}
+	}
+	text[n : text.Len()-n]
+}
+
+// Decimal is the codec of an int as its decimal text, offset by Shift.
+type Decimal { Shift int } implements journal.Codec[int]
+
+func Encode(d Decimal, v int) string { strconv.Itoa(v + d.Shift) }
+
+func Decode(d Decimal, text string) int fails journal.Failed {
+	let v = strconv.Atoi(text) catch { case strconv.Malformed | strconv.OutOfRange: return journal.Failed{Reason: "not an int: \(text)"} }
+	v - d.Shift
+}
+
+// Box keeps a value with the codec of its type.
+type Box[J] { codec journal.Codec[J], value J }
+
+// roundTrip is the text of v and the value read back from it.
+func roundTrip[J](codec journal.Codec[J], v J) (string, J) fails journal.Failed {
+	let text = codec.Encode(v)
+	(text, try codec.Decode(text))
+}
+
+// size is the length of the text of b's value.
+func size[J](b Box[J]) int { b.codec.Encode(b.value).Len() }
+
+// misread is the reason the codec gives for text it cannot read.
+func misread[J](codec journal.Codec[J], text string) string {
+	let _ = codec.Decode(text) catch { case journal.Failed as f: return f.Reason }
+	"read"
+}
+
+func Main(argc int) string {
+	let q journal.Codec[string] = Quoted{Mark: "'"}
+	let d journal.Codec[int] = Decimal{Shift: argc + 9}
+	let (qt, qv) = roundTrip(q, "ergo") catch { case journal.Failed as f: return f.Reason }
+	let (dt, dv) = roundTrip(d, 32) catch { case journal.Failed as f: return f.Reason }
+	let bq = Box{codec: q, value: "native"}
+	let bd = Box{codec: d, value: 1000}
+	"\(qt) \(qv) \(dt) \(dv); \(size(bq)) \(size(bd)); \(misread(q, "bare")) | \(misread(d, "x1"))"
+}

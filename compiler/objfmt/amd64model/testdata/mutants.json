@@ -96,6 +96,78 @@
       "killers": [
         "compiler/objfmt/amd64model:law:ModelStopsAtItsBudget"
       ]
+    },
+    {
+      "name": "amd64model-decode-rex-b",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/decode_amd64.ergo",
+      "decl": "DecodeAmd64",
+      "from": "\t\t\trexB = b & 1\n",
+      "to": "\t\t\trexB = 0\n",
+      "rule": "REX.B is bit 3 of the ModR/M rm, the SIB base and a +r opcode's register: r8 to r15 are never rax to rdi.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
+    },
+    {
+      "name": "amd64model-decode-disp-sign",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/decode_amd64.ergo",
+      "decl": "DecodeAmd64",
+      "from": "\t\t\ti.Disp = int(bits.Signed32(uint32(try leAt(code, p, 4))))\n",
+      "to": "\t\t\ti.Disp = int(uint32(try leAt(code, p, 4)))\n",
+      "rule": "A disp32 is sign-extended: a frame slot below the frame pointer is at a negative displacement.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
+    },
+    {
+      "name": "amd64model-decode-cond-invert",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/decode_amd64.ergo",
+      "decl": "cc",
+      "from": "\tif code&1 == 1 { !v } else { v }\n",
+      "to": "\tif code&1 == 0 { !v } else { v }\n",
+      "rule": "Bit 0 of an x86 condition code negates the test its bits 3-1 name (JE 4, JNE 5), never the other way.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
+    },
+    {
+      "name": "amd64model-decode-sib-scale",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/decode_amd64.ergo",
+      "decl": "DecodeAmd64",
+      "from": "\t\t\ti.Scale = uint64(1) << uint64(s>>6)\n",
+      "to": "\t\t\ti.Scale = uint64(s>>6) + uint64(1)\n",
+      "rule": "A SIB scale field ss multiplies the index by 2^ss (1, 2, 4, 8), not ss+1.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
+    },
+    {
+      "name": "amd64model-decode-single-high-zeroed",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "keepHigh",
+      "from": "func keepHigh(old uint64, f float32) uint64 { (old & ^uint64(0xffffffff)) | singleBits(f) }",
+      "to": "func keepHigh(old uint64, f float32) uint64 { singleBits(f) }",
+      "rule": "A legacy-SSE scalar single write (ADDSS, SQRTSS, CVTSI2SS, CVTSD2SS) keeps the destination's bits 32-127; the model must not zero them.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
+    },
+    {
+      "name": "amd64model-decode-enter-keeps-flags",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "step",
+      "from": "\t\tif o.v > uint64(0) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Enter with locals subtracts their size from the stack pointer (SUB), which clobbers the flags: no JumpIf may read a Compare from before it.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
     }
   ]
 }

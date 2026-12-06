@@ -1,5 +1,5 @@
 {
-  "about": "board CLI/server entrypoint mutants; each is killed by examples/board's recorded cases (examples:board). Domain, memory-store, and sqlite-store mutants live in modules/board/testdata/mutants.json.",
+  "about": "Board CLI/server entrypoint mutants (each killed by examples/board's recorded cases, examples:board) and board command flag parsers and SQLite store resource release mutants (killed by examples/board/cmd/board laws). Domain, memory-store, and sqlite-store mutants live in modules/board/testdata/mutants.json.",
   "mutants": [
     {
       "name": "board-profile-extract-ignored",
@@ -87,6 +87,94 @@
       "rule": "board serve rejects a client session profile (--as or BOARD_PROFILE).",
       "killers": [
         "examples:board"
+      ]
+    },
+    {
+      "name": "board-cmd-stop-keeps-dashdash",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\tif !stop && a == \"--\" {\n\t\t\tstop = true\n\t\t\trest = rest.Append(a)\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}",
+      "to": "\t\tif !stop && a == \"--\" {\n\t\t\tstop = true\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}",
+      "rule": "extractSessionProfile keeps the '--' stop token and everything after it untouched: ExtractSessionProfileStrips.",
+      "killers": [
+        "examples/board/cmd/board:law:ExtractSessionProfileStrips"
+      ]
+    },
+    {
+      "name": "board-cmd-as-inline-eq",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\tif !stop && strings.HasPrefix(a, \"--as=\") {\n\t\t\tprofile = strings.TrimPrefix(a, \"--as=\")\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}",
+      "to": "\t\tif !stop && strings.HasPrefix(a, \"--as=\") {\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}",
+      "rule": "extractSessionProfile reads '--as=p' as profile p: ExtractSessionProfileStrips.",
+      "killers": [
+        "examples/board/cmd/board:law:ExtractSessionProfileStrips"
+      ]
+    },
+    {
+      "name": "board-cmd-as-short-inline-eq",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\tif !stop && strings.HasPrefix(a, \"-as=\") {\n\t\t\tprofile = strings.TrimPrefix(a, \"-as=\")\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}",
+      "to": "\t\tif !stop && strings.HasPrefix(a, \"-as=\") {\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}",
+      "rule": "extractSessionProfile reads '-as=p' as profile p: ExtractSessionProfileStrips.",
+      "killers": [
+        "examples/board/cmd/board:law:ExtractSessionProfileStrips"
+      ]
+    },
+    {
+      "name": "board-cmd-serve-value-step",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\tcase option.None:\n\t\t\tif i+1 >= args.Len() {\n\t\t\t\treturn os.Exit{Code: 2, Message: \"board serve: \\(name) requires a value\"}\n\t\t\t}\n\t\t\ti = i + 2\n\t\t\targs[i-1]",
+      "to": "\t\tcase option.None:\n\t\t\tif i+1 >= args.Len() {\n\t\t\t\treturn os.Exit{Code: 2, Message: \"board serve: \\(name) requires a value\"}\n\t\t\t}\n\t\t\targs[i-1]",
+      "rule": "parseServeFlags advances past a separate flag value: ParseServeFlagsSpellings.",
+      "killers": [
+        "examples/board/cmd/board:law:ParseServeFlagsSpellings"
+      ]
+    },
+    {
+      "name": "board-cmd-serve-sets-addr",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\tif name == \"--listen\" || name == \"-listen\" {\n\t\t\tout = serveFlags{..out, addr: value}\n\t\t} else if name == \"--logins\" || name == \"-logins\" {",
+      "to": "\t\tif name == \"--listen\" || name == \"-listen\" {\n\t\t} else if name == \"--logins\" || name == \"-logins\" {",
+      "rule": "parseServeFlags stores --listen/-listen into addr: ParseServeFlagsSpellings.",
+      "killers": [
+        "examples/board/cmd/board:law:ParseServeFlagsSpellings"
+      ]
+    },
+    {
+      "name": "board-cmd-serve-sets-logins",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\t} else if name == \"--logins\" || name == \"-logins\" {\n\t\t\tout = serveFlags{..out, logins: value}\n\t\t} else {",
+      "to": "\t\t} else if name == \"--logins\" || name == \"-logins\" {\n\t\t} else {",
+      "rule": "parseServeFlags stores --logins/-logins into logins: ParseServeFlagsSpellings.",
+      "killers": [
+        "examples/board/cmd/board:law:ParseServeFlagsSpellings"
+      ]
+    },
+    {
+      "name": "board-cmd-close-store-release",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/store.ergo",
+      "from": "func Close(s openStore) needs go.Foreign {\n\tboardsqlite.Close(s.raw) catch { case board.StoreFailed: }\n}",
+      "to": "func Close(s openStore) needs go.Foreign {}",
+      "rule": "openStore.Close closes the underlying SQLite pool when the owning scope ends: storeLifecycle.StoreIsClosedOnBothPaths.",
+      "killers": [
+        "examples/board/cmd/board:law:storeLifecycle.StoreIsClosedOnBothPaths"
+      ]
+    },
+    {
+      "name": "board-cmd-close-owned-scope",
+      "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",
+      "file": "examples/board/cmd/board/store.ergo",
+      "from": "} implements Closer",
+      "to": "}",
+      "rule": "openStore implements Closer so the pool is released on both normal return and error exit: storeLifecycle.StoreIsClosedOnBothPaths.",
+      "killers": [
+        "examples/board/cmd/board:law:storeLifecycle.StoreIsClosedOnBothPaths"
       ]
     }
   ]
