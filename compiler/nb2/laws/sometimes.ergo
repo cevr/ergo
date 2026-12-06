@@ -308,7 +308,8 @@ func RunNativeWithSometimes(p mir.Program, lawFi int, cases [][]interp.V, sites 
 		return NativeResult{Status: NativeDisagree, Why: "native returned out-of-range case index \(k)", FailCase: -1}
 	}
 	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		return NativeResult{Status: NativeDisagree, Why: "native defect: " + firstLine(r.Stderr), FailCase: -1}
+		let first, _ = strings.CutOrAll(r.Stderr, "\n")
+		return NativeResult{Status: NativeDisagree, Why: "native defect: " + first, FailCase: -1}
 	}
 	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
 }
