@@ -204,7 +204,8 @@ func MapOf(p mut Pool, k dense.ID[TKey], v dense.ID[TKey]) dense.ID[TKey] { comp
 func FuncOf(p mut Pool, params []dense.ID[TKey], result dense.ID[TKey]) dense.ID[TKey] { composite(p, tFunc, params.Append(result)) }
 
 // Row is the row of the types ts: a sorted run with no repeats, so two
-// rows of the same types are one id (design.md: a row is a sorted set).
+// rows of the same types are one id (rows.md, Error rows 1: the row is a
+// set, so order and repetition carry no meaning).
 func Row(p mut Pool, ts []dense.ID[TKey]) dense.ID[TKey] {
 	if !Step(&p.meter, uint32(1+ts.Len())) {
 		return unsetID(p)

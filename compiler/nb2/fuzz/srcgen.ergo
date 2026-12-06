@@ -510,10 +510,10 @@ func srcGenRangeBound(r mut rng, seed int) string {
 
 // srcGenRangeOrder is a range whose one bound is a call that writes the
 // field the other bound reads. Ergo evaluates the bounds left to right
-// (design.md), once, before the first turn; Go leaves the order of the
-// field read against the call unspecified (gc reads the field last), so
-// the program's reference is its "// want: " line, the left-to-right
-// value this function computes, not the Go route.
+// (grammar.md, Expressions 12), once, before the first turn; Go leaves
+// the order of the field read against the call unspecified (gc reads the
+// field last), so the program's reference is its "// want: " line, the
+// left-to-right value this function computes, not the Go route.
 func srcGenRangeOrder(r mut rng, seed int) string {
 	let k0 = nextN(r, 6)
 	let a = 1 + nextN(r, 5)
