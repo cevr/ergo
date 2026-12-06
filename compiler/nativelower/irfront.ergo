@@ -88,12 +88,13 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	}
 	let (methods, instanceSigs) = instanceMethods(head, whole)
 	let instanced = TabsFolded(methods, head.Tabs, head.Vars)
-	let file = match head.Entry {
+	let reached = match head.Entry {
 	case option.Some[ir.HeadEntry] as e:
 		if reach { Reached(instanced, e.Value.Func) } else { instanced }
 	case option.None:
 		instanced
 	}
+	let (file, narrows) = NarrowsFolded(reached)
 	let mut sigOf = Map[string, native.Sig]{}
 	for f in head.Funcs.Concat(extraSigs).Concat(instanceSigs) {
 		sigOf = sigOf.Put(f.Name, native.Sig{Params: ir.Formals(f), Results: f.Results})
@@ -141,7 +142,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	aliases = aliases.Concat(scopeAliases)
 	let es = if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) }
 	let forms = scopeForms(file, head).Concat(taskForms(file, head, es))
-	let imports = externImports(es)
+	let imports = narrowImports(externImports(es), narrows)
 	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases, Forms: forms}
 	if !reach {
 		return (u, head)
