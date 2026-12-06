@@ -1,0 +1,101 @@
+{
+  "about": "compiler/objfmt/amd64model: an objfmt.Emitter that records and runs amd64 forms in process; its laws hold it to Ergo's own arithmetic, comparisons, frame and step budget.",
+  "mutants": [
+    {
+      "name": "amd64model-unsigned-below-reads-signed",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "holds",
+      "from": "\tif cond == objfmt.CondLo {\n\t\treturn c.cf\n",
+      "to": "\tif cond == objfmt.CondLo {\n\t\treturn c.sf != c.of\n",
+      "rule": "CondLo is the unsigned below (the carry flag), not the signed less-than.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelComputesAsErgoDoes"
+      ]
+    },
+    {
+      "name": "amd64model-sub-operand-order",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "arith",
+      "from": "\tif op == objfmt.ArithSub {\n\t\treturn x - y\n",
+      "to": "\tif op == objfmt.ArithSub {\n\t\treturn y - x\n",
+      "rule": "Arith(ArithSub, d, s) is d = d - s, never s - d.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelComputesAsErgoDoes"
+      ]
+    },
+    {
+      "name": "amd64model-compare-sets-no-overflow",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "setFlags",
+      "from": "\tc.of = ((l^r)&(l^d))>>uint64(63) == uint64(1)\n",
+      "to": "\tc.of = false\n",
+      "rule": "Compare sets the overflow flag of lhs - rhs; the signed conditions read it.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelComputesAsErgoDoes"
+      ]
+    },
+    {
+      "name": "amd64model-arith-shift-logical",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "shift",
+      "from": "\tbits.Unsigned64(bits.Signed64(x) >> n)\n",
+      "to": "\tx >> n\n",
+      "rule": "ShiftArith keeps the sign bit; it is not the logical shift.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelComputesAsErgoDoes"
+      ]
+    },
+    {
+      "name": "amd64model-divide-rem-dropped",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "divide",
+      "from": "\tif o.disp == 1 {\n",
+      "to": "\tif false {\n",
+      "rule": "Divide with rem leaves the remainder in RetReg(0), not the quotient.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelComputesAsErgoDoes"
+      ]
+    },
+    {
+      "name": "amd64model-frame-offset-sign",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "addr",
+      "from": "func addr(base uint64, disp int) uint64 { base + bits.Unsigned64(int64(disp)) }",
+      "to": "func addr(base uint64, disp int) uint64 { base - bits.Unsigned64(int64(disp)) }",
+      "rule": "A frame slot is at base + disp; locals sit below FrameReg at negative displacements.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelFrameKeepsWhatIsStored"
+      ]
+    },
+    {
+      "name": "amd64model-frame-width-unchecked",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "span",
+      "from": "\tif !c.open || p < c.lo || p-c.lo > n || n-(p-c.lo) < uint64(w) {\n",
+      "to": "\tif !c.open || p < c.lo || p-c.lo > n {\n",
+      "rule": "Every byte of a load or store lies in the open frame, its last as well as its first.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelFrameKeepsWhatIsStored"
+      ]
+    },
+    {
+      "name": "amd64model-step-budget-ignored",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "run",
+      "from": "\t\tif steps >= budget {\n",
+      "to": "\t\tif false && steps >= budget {\n",
+      "rule": "A run stops with OutOfBudget once it has taken its budget of steps.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:ModelStopsAtItsBudget"
+      ]
+    }
+  ]
+}
