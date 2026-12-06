@@ -10,16 +10,16 @@ import (
 // unwinding, never the bare fact that an assert failed on the way. A failed
 // assert, alone or beside typed failures, fails the case and the run goes
 // on; any other exit, a defect an exit action raises after the assert began
-// the unwind included, prints the defect FAIL line and stops the run with
-// the runtime's report of every reason (exit 2).
+// the unwind included, prints the defect's FAIL line with its reason and
+// site (exit 2 for the run) and the run goes on.
 //
 // TestCaseOutcomeProperty is the property: body outcome × exit-action
 // outcome × the carrier that runs the exit action, through a with scope,
 // a frame's exit action and child tasks. Each program has a second test,
-// Later, which runs only when T's outcome lets the run go on.
+// Later, which always runs.
 
 // caseBodies are the outcomes of the test's body: the statement that makes
-// it, and the stderr text its reason leaves in a runtime report.
+// it, and the text its reason leaves in a FAIL line or report.
 var caseBodies = []struct {
 	name, stmt, reported string
 }{
@@ -171,32 +171,19 @@ func TestCaseOutcomeProperty(t *testing.T) {
 		defect := b.name == "defect" || cl.name == "defect"
 		switch {
 		case defect:
-			// A defect stops the run: T's FAIL line, no Later, exit 2,
-			// and the runtime reports every reason, the defects and what
-			// unwound beside them.
-			if code != 2 || strings.Join(got, "\n") != "FAIL T: a defect, which stops the run" {
-				fail("a defect must print T's defect FAIL line, stop the run before Later and exit 2")
+			// A defect fails only T: its FAIL line names the first defect's
+			// reason and site, Later runs, the summary counts it and the
+			// run exits 2. The body's defect is first when both defect.
+			reason := "index out of range [0] with length 0"
+			if b.name == "defect" {
+				reason = "index out of range [5] with length 2"
 			}
-			for _, want := range []string{b.reported, cl.reported} {
-				if want != "" && !strings.Contains(stderr, want) {
-					fail(fmt.Sprintf("the runtime's report lost the reason %q", want))
-				}
+			wantLine := "FAIL T: defect: runtime error: " + reason + " at main.ergo:"
+			if code != 2 || len(got) != 3 || !strings.HasPrefix(got[0], wantLine) || got[1] != "ok Later" || got[2] != "FAIL (1 of 2 tests)" {
+				fail(fmt.Sprintf("a defect must print %q…, run Later, count it and exit 2", wantLine))
 			}
-			// Each index defect keeps the stack at its panic, so its report
-			// names the Ergo frame that faulted first, the bare carrier's
-			// too, whose panic the case itself records.
-			faults, framed := 0, 0
-			errLines := lines(stderr)
-			for i, ln := range errLines {
-				if strings.HasPrefix(ln, "panic: runtime error: index out of range") {
-					faults++
-					if i+1 < len(errLines) && strings.HasPrefix(errLines[i+1], "\tindex at "+testSourcePath+":") {
-						framed++
-					}
-				}
-			}
-			if want := strings.Count(b.name+" "+cl.name, "defect"); faults != want || framed != want {
-				fail(fmt.Sprintf("the report holds %d index defects, %d of them led by their faulting frame; want %d", faults, framed, want))
+			if strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "error: 1 of 2 tests failed") {
+				fail("a body defect is a FAIL line and the summary's error line, not a runtime report")
 			}
 		case b.name == "pass" && cl.name == "clean":
 			if code != 0 || strings.Join(got, "\n") != "ok T\nok Later\nPASS (2 tests)" {

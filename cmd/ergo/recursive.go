@@ -136,6 +136,7 @@ func recursiveTestCommand(opts fileOptions) error {
 		})
 	})
 
+	markBodyDefects(outcomes)
 	if runErr := aggregateOutcomes(targets, outcomes, true, os.Stdout, os.Stderr); runErr != nil {
 		return runErr
 	}
@@ -533,6 +534,7 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 		}
 		return runTestBinaryIO(one, r.l, tc, own[i], nil, outW, errW, nil)
 	})
+	markBodyDefects(outcomes)
 	if err := publishReceipts(finals, outcomes); err != nil {
 		return true, err
 	}
@@ -681,15 +683,62 @@ func packageOutcome(path string, err error) (stop error, failed bool) {
 }
 
 // stopsRun reports whether a package's error ends the whole run: a defect
-// or a signal (an exit status other than 1), or a usage error.
+// while the package initializes, a signal (an exit status other than 1 and
+// a body defect's 2), or a usage error. A defect in a test's or law's body
+// fails only that obligation, and the run goes on (docs/decisions.md
+// 2026-12-06): its package's exit is a bodyDefectExit.
 func stopsRun(err error) bool {
 	switch e := err.(type) {
+	case bodyDefectExit:
+		return false
 	case exitStatusError:
 		return e.code != 1
 	case usageError:
 		return true
 	}
 	return false
+}
+
+// bodyDefectExit is a package whose run exited 2 after it printed its
+// summary: a defect in a test's or law's body, which fails that obligation
+// and lets the package's run finish. A defect while the package
+// initializes exits before the summary, and that exit stops the module run.
+type bodyDefectExit struct{ exitStatusError }
+
+// markBodyDefects rewrites each outcome whose exit is 2 and whose output
+// reached the run's summary as a bodyDefectExit, the one fact the test
+// binary prints by construction when it finishes its list. The rest of the
+// module run then goes on past it and still exits 2.
+func markBodyDefects(outcomes []targetOutcome) {
+	for i := range outcomes {
+		e, ok := outcomes[i].err.(exitStatusError)
+		if !ok || e.code != 2 || !reachedSummary(outcomes[i].stdout.Bytes()) {
+			continue
+		}
+		outcomes[i].err = bodyDefectExit{e}
+	}
+}
+
+// reachedSummary reports whether a test binary's output ends with the run
+// summary ("PASS (" or "FAIL (") it writes after its last obligation.
+func reachedSummary(out []byte) bool {
+	last := bytes.TrimRight(out, "\n")
+	if i := bytes.LastIndexByte(last, '\n'); i >= 0 {
+		last = last[i+1:]
+	}
+	return bytes.HasPrefix(last, []byte("PASS (")) || bytes.HasPrefix(last, []byte("FAIL ("))
+}
+
+// failureCode is the exit status a failed package's error names, 1 when it
+// names none: a body defect keeps its 2 while the run goes on.
+func failureCode(err error) int {
+	switch e := err.(type) {
+	case bodyDefectExit:
+		return e.code
+	case exitStatusError:
+		return e.code
+	}
+	return 1
 }
 
 // pendingReceipt is the name a shared run writes the receipt final under
@@ -701,8 +750,8 @@ func pendingReceipt(final string) string {
 // publishReceipts renames each package's pending receipt to its final
 // name in the run's order, up to the package that stops the run, and
 // removes the pending receipts after it: what each package alone, in
-// order, stopping at the first defect, leaves. A package that wrote no
-// receipt leaves its final name as it was.
+// order, stopping at the first package-init defect, leaves. A package that
+// wrote no receipt leaves its final name as it was.
 func publishReceipts(finals []string, outcomes []targetOutcome) error {
 	stopped := false
 	var first error
@@ -734,6 +783,8 @@ func packageOutcomeIO(path string, err error, stderr io.Writer) (stop error, fai
 		return err, false
 	}
 	switch e := err.(type) {
+	case bodyDefectExit:
+		// Its FAIL line and error line are already printed with the run.
 	case exitStatusError:
 		if !e.handled && e.message != "" {
 			fmt.Fprintln(stderr, e.message)

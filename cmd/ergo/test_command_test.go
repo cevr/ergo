@@ -82,8 +82,8 @@ func TestTestCommand(t *testing.T) {
 	}
 	defect := write("defect.ergo", "func at(xs []int, i int) int { xs[i] }\n\ntest Before { assert true }\n\ntest Panics { assert at([]int{}, 1) == 0 }\n\ntest After { assert true }\n")
 	stdout, stderr, code = run("test", defect)
-	if code != 2 || stdout != "ok Before\nFAIL Panics: a defect, which stops the run\n" || !strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "\n\tat at defect.ergo:1\n\ttest Panics calls at at defect.ergo:5:22\n") {
-		t.Fatalf("a defect: exit %d stdout %q stderr %q; want exit 2, the run stopped, the runtime's report", code, stdout, stderr)
+	if code != 2 || stdout != "ok Before\nFAIL Panics: defect: runtime error: index out of range [1] with length 0 at defect.ergo:1:0\nok After\nFAIL (1 of 3 tests)\n" || strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "error: 1 of 3 tests failed") {
+		t.Fatalf("a defect: exit %d stdout %q stderr %q; want exit 2, the defect's FAIL line, the later test run and the summary's error line", code, stdout, stderr)
 	}
 	for _, main := range []string{stdout, stderr} {
 		if strings.Contains(main, "MAIN-MUST-NOT-RUN") {
@@ -127,10 +127,13 @@ func TestTestCommand(t *testing.T) {
 	rerun, _, code2 := run("test", laws, "--law", "Residue", "--seed", "7")
 	// The refutation is the FAIL line and its positions (EV6: the law's
 	// declaration follows the refuted line), then the replay line.
-	// The evaluator answers the full run (marked); --law runs the test binary.
-	refuted, _, _ := strings.Cut(rerun, "\treplay: ")
+	// The evaluator answers the full run and the --law rerun alike (docs/
+	// testing.md, Laws: a replay runs the evaluator first), so both are
+	// marked; compare the lines with the mark removed.
+	plain := func(out string) string { return strings.ReplaceAll(out, " (evaluated)\n", "\n") }
+	refuted, _, _ := strings.Cut(plain(rerun), "\treplay: ")
 	want := refuted + "\treplay: ergo test " + laws + " --law Residue --seed 7\n"
-	if code != 1 || code2 != 1 || !strings.HasPrefix(refuted, "FAIL law Residue (case ") || !strings.Contains(strings.ReplaceAll(stdout, " (evaluated)\n", "\n"), "ok Other\n"+want) || rerun != want+"FAIL (1 of 1 tests)\n" {
+	if code != 1 || code2 != 1 || !strings.HasPrefix(refuted, "FAIL law Residue (case ") || !strings.Contains(plain(stdout), "ok Other\n"+want) || plain(rerun) != want+"FAIL (1 of 1 tests)\n" {
 		t.Fatalf("a refuted law: exit %d %q; its replay: exit %d %q", code, stdout, code2, rerun)
 	}
 	// Usage errors: exit 2, nothing on stdout, nothing run.

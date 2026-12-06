@@ -82,11 +82,14 @@ one does. Both tiers draw a property's or a law's cases from the same
 
 The test binary answers the whole package (tier 2) when the evaluator
 leaves any obligation undecided: a run that outgrows its budget of steps,
-a skip line or a provider note, a defect (the binary stops at one), a
-machine's reachability law, a failure the evaluator does not write in the
-binary's words, or a host it does not have. `--native` always runs the
-binary; the gate and CI use it. So do `--receipt`, `--explore`, a
-schedule search and the selections `--law`, `--skip-law` and `--run`.
+a skip line or a provider note, a defect while the package initializes
+(the binary stops before its summary), a machine's reachability law, a
+failure the evaluator does not write in the binary's words, or a host it
+does not have. `--native` always runs the
+binary; the gate and CI use it. So do `--receipt`, `--explore` and a
+schedule search, and `--skip-law`. A run that selects one law (`--law`) or
+one test or law (`--run`) asks the evaluator first, as a whole run does,
+so its replay line runs the route that refuted it ([Laws](#laws)).
 `ergo test DIR/...` still runs the module's one test binary (TEST-one).
 `TestTiersAgree` (internal/stage0/eval) holds `ergo test` to
 `ergo test --native`: the same output but the marks, the same exit status
@@ -157,7 +160,9 @@ for a `--run` name, and `FAIL no law NAME in this package (--law)` (exit 1)
 for a `--law` name. This holds for one package and for `./...`; only a
 schedule search (`--explore dfs|pct|random`) still builds it. An assertion or law
 failure does not hide later packages: the command exits 1 if any selected package
-failed. A defect or signal stops the run and keeps its status. `--seed`, `-work`
+failed. A defect in a test's or law's body does not hide them either; a
+defect while a package initializes, or a signal, stops the run and keeps
+its status. `--seed`, `-work`
 and target options keep their per-package meaning. Recursive check writes one
 JSON check envelope per package, one per line, and exits 1 if any failed.
 
@@ -363,9 +368,9 @@ fresh-reads-law-verdicts.
 | --- | --- |
 | 0 | every test passed |
 | 1 | at least one test failed; the other tests still ran |
-| 2 | a defect (a Go panic, for example a division by zero) stopped the run |
+| 2 | a defect happened (a Go panic, for example a division by zero), or the invocation was invalid |
 
-A defect is not a failed assert. The runner prints the test's `FAIL` line, `FAIL Divides: a defect, which stops the run`, then the runtime's report of every reason with the Ergo frames, and stops: no later test runs.
+A defect is not a failed assert. It fails its own test or law only: the runner prints `FAIL Divides: defect: runtime error: integer divide by zero at tests.ergo:12:2`, the later tests and laws run, and the run exits 2. A defect while the package initializes, before any test runs, stops the run with the runtime's report and exit 2.
 
 ## Builds
 
