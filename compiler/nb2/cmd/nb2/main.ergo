@@ -49,6 +49,7 @@ import exec
 import filepath
 import fs
 import io
+import maps
 import option
 import os
 import slices
@@ -606,7 +607,7 @@ func readClosure(name string, path string) closure fails os.Exit needs fs.Files 
 }
 
 func bump(m Map[string, int], k string, n int) Map[string, int] {
-	m.Put(k, countOf(m, k)+n)
+	m.Put(k, maps.GetOr(m, k, 0)+n)
 }
 
 // gap lowers every function of every package of the program rooted at
@@ -707,8 +708,8 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		for j, path in cl.paths {
 			match why.Get(path) {
 			case option.Some as ws:
-				lowered = lowered + countOf(low, path)
-				total = total + countOf(low, path) + ws.Value.Len()
+				lowered = lowered + maps.GetOr(low, path, 0)
+				total = total + maps.GetOr(low, path, 0) + ws.Value.Len()
 				for rf in ws.Value {
 					causes = bump(causes, rf.Lane+"\t"+backend.CauseKey(rf.Why), 1)
 					lanes = bump(lanes, rf.Lane, 1)
@@ -725,21 +726,12 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 			keys = keys.Append(k)
 		}
 		for k in slices.Sort(keys) {
-			io.Stdout.Println("\(cl.name)\tcause\t\(countOf(causes, k))\t\(k)")
+			io.Stdout.Println("\(cl.name)\tcause\t\(maps.GetOr(causes, k, 0))\t\(k)")
 		}
 		for l in []string{"CORE", "POLY", "SEQ", "CHECKER", "MIR", "STD"} {
-			io.Stdout.Println("\(cl.name)\tlane\t\(countOf(lanes, l))\t\(l)")
+			io.Stdout.Println("\(cl.name)\tlane\t\(maps.GetOr(lanes, l, 0))\t\(l)")
 		}
 		io.Stdout.Println("\(cl.name): packages \(cl.paths.Len()) functions \(total) lowered \(lowered) refused \(total - lowered)")
-	}
-}
-
-func countOf(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as n:
-		n.Value
-	case option.None:
-		0
 	}
 }
 

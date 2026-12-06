@@ -3,6 +3,7 @@ import compiler/check/load
 import compiler/check/types
 import compiler/syntax
 import dense
+import maps
 import option
 import strings
 
@@ -67,7 +68,7 @@ func BuildClosureOf(p load.Program, root string) ClosureFilter {
 		let (reachedFuncs, nextDeps) = closureReachPkg(dep.K.Parsed, pkgAt)
 		for fnName in reachedFuncs {
 			let key = path + "\t" + fnName
-			let prev = getInt(funcWant, key)
+			let prev = maps.GetOr(funcWant, key, 0)
 			if prev == 0 {
 				funcs = funcs.Append(key)
 			}
@@ -358,11 +359,11 @@ test BuildClosureMatchesReachRule {
 	assert cl.PkgSet.Get("compiler/used") != option.None
 	assert cl.PkgSet.Get("compiler/testonly") == option.None
 	assert cl.Funcs.Len() == 5
-	assert getInt(cl.FuncWant, "compiler/app\tval") == 1
-	assert getInt(cl.FuncWant, "compiler/app\thelper") == 1
-	assert getInt(cl.FuncWant, "compiler/app\tmain") == 1
-	assert getInt(cl.FuncWant, "compiler/app\ttestHelper") == 0
-	assert getInt(cl.FuncWant, "compiler/used\tPub") == 1
-	assert getInt(cl.FuncWant, "compiler/used\tpriv") == 1
-	assert getInt(cl.FuncWant, "compiler/used\tdead") == 0
+	assert maps.GetOr(cl.FuncWant, "compiler/app\tval", 0) == 1
+	assert maps.GetOr(cl.FuncWant, "compiler/app\thelper", 0) == 1
+	assert maps.GetOr(cl.FuncWant, "compiler/app\tmain", 0) == 1
+	assert maps.GetOr(cl.FuncWant, "compiler/app\ttestHelper", 0) == 0
+	assert maps.GetOr(cl.FuncWant, "compiler/used\tPub", 0) == 1
+	assert maps.GetOr(cl.FuncWant, "compiler/used\tpriv", 0) == 1
+	assert maps.GetOr(cl.FuncWant, "compiler/used\tdead", 0) == 0
 }

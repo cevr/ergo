@@ -10,6 +10,7 @@ import compiler/nb2/rc
 import compiler/objfmt
 import compiler/syntax
 import dense
+import maps
 import option
 import strings
 
@@ -951,19 +952,19 @@ func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, 
 	for k, hd in decls {
 		if hd.inBuild {
 			let path = k[0:strings.LastIndex(k, "#")]
-			closureBy = closureBy.Put(path, lookupStr(closureBy, path)+1)
+			closureBy = closureBy.Put(path, maps.GetOr(closureBy, path, 0)+1)
 			if keys.Get(k) != option.None {
-				reachedBy = reachedBy.Put(path, lookupStr(reachedBy, path)+1)
+				reachedBy = reachedBy.Put(path, maps.GetOr(reachedBy, path, 0)+1)
 			}
 		}
 	}
 	let mut letsBy = Map[string, int]{}
 	for l, _ in lets {
 		let path = l[0:strings.Index(l, "\t")]
-		letsBy = letsBy.Put(path, lookupStr(letsBy, path)+1)
+		letsBy = letsBy.Put(path, maps.GetOr(letsBy, path, 0)+1)
 	}
 	for path, n in closureBy {
-		r.ByPkg = r.ByPkg.Append(ReachPkgRow{Path: path, Closure: n, Reached: lookupStr(reachedBy, path), Lets: lookupStr(letsBy, path)})
+		r.ByPkg = r.ByPkg.Append(ReachPkgRow{Path: path, Closure: n, Reached: maps.GetOr(reachedBy, path, 0), Lets: maps.GetOr(letsBy, path, 0)})
 	}
 	for path, n in letsBy {
 		if closureBy.Get(path) == option.None {
@@ -1264,15 +1265,6 @@ func fnLetRefs(p load.Program, rp reachPkg, at int, fi int) []string {
 	}
 	let f = k.Fns[fi]
 	letRefsIn(k.Parsed[f.File], rp.imports[f.File], rp.letAt, p.Loaded[at].Path, f.Decl)
-}
-
-func lookupStr(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		0
-	}
 }
 
 // sortPkgRows orders packages by closure functions not reached, most
