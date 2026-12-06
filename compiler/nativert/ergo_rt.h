@@ -330,6 +330,22 @@ void ergo_ref_update(void *ref, void *clo);
 void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t t_off, uint64_t pair_size);
 void ergo_ref_drop_payload(void *ref);
 
+/* std/atomic's Int64 and Bool (ergo_atomic.c): shared cells of one scalar,
+   sequentially consistent as Go's sync/atomic. Each copy of a handle names
+   the same cell. New gives the handle; Add gives the sum it made; Swap the
+   value it replaced; CompareAndSwap whether it replaced old with v. */
+void *ergo_atomic_new_int64(int64_t v);
+int64_t ergo_atomic_int64_load(void *h);
+void ergo_atomic_int64_store(void *h, int64_t v);
+int64_t ergo_atomic_int64_add(void *h, int64_t d);
+int64_t ergo_atomic_int64_swap(void *h, int64_t v);
+bool ergo_atomic_int64_compare_and_swap(void *h, int64_t old, int64_t v);
+void *ergo_atomic_new_bool(bool v);
+bool ergo_atomic_bool_load(void *h);
+void ergo_atomic_bool_store(void *h, bool v);
+bool ergo_atomic_bool_swap(void *h, bool v);
+bool ergo_atomic_bool_compare_and_swap(void *h, bool old, bool v);
+
 /* std/queue's Queue[T] (ergo_queue.c): a shared cell of up to cap values
    of T. A value going in is borrowed (the cell dups it); one coming out
    moves to the caller. Failures are status words: push 0 in / 1 Closed;

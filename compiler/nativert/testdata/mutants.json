@@ -597,6 +597,127 @@
       "killers": [
         "make:compiler/nativert:test-stack"
       ]
+    },
+    {
+      "name": "atomic-new-int64-zero",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "void *ergo_atomic_new_int64(int64_t v) {\n    ErgoAtomic64 *c = (ErgoAtomic64 *)ergo_rc_alloc(sizeof(ErgoAtomic64), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, v);\n",
+      "to": "void *ergo_atomic_new_int64(int64_t v) {\n    ErgoAtomic64 *c = (ErgoAtomic64 *)ergo_rc_alloc(sizeof(ErgoAtomic64), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, 0);\n",
+      "rule": "NewInt64's cell starts at the value it was given (std/atomic's InitialValues); a Load before any Store reads it.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-int64-load-zero",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "int64_t ergo_atomic_int64_load(void *h) {\n    return atomic_load_explicit(&((ErgoAtomic64 *)h)->value, memory_order_seq_cst);\n}",
+      "to": "int64_t ergo_atomic_int64_load(void *h) {\n    (void)h;\n    return 0;\n}",
+      "rule": "Load reads the cell's current value, the one the last Store, Add, Swap or CompareAndSwap left there.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-int64-store-plus-one",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "void ergo_atomic_int64_store(void *h, int64_t v) {\n    atomic_store_explicit(&((ErgoAtomic64 *)h)->value, v, memory_order_seq_cst);\n}",
+      "to": "void ergo_atomic_int64_store(void *h, int64_t v) {\n    atomic_store_explicit(&((ErgoAtomic64 *)h)->value, v + 1, memory_order_seq_cst);\n}",
+      "rule": "Store writes exactly its value; the next Load reads it unchanged.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-int64-add-returns-old",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "    return atomic_fetch_add_explicit(&((ErgoAtomic64 *)h)->value, d, memory_order_seq_cst) + d;",
+      "to": "    return atomic_fetch_add_explicit(&((ErgoAtomic64 *)h)->value, d, memory_order_seq_cst);",
+      "rule": "Add gives the value after the addition, not the one it replaced (Go's sync/atomic.Int64.Add).",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-int64-swap-returns-new",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "int64_t ergo_atomic_int64_swap(void *h, int64_t v) {\n    return atomic_exchange_explicit(&((ErgoAtomic64 *)h)->value, v, memory_order_seq_cst);\n}",
+      "to": "int64_t ergo_atomic_int64_swap(void *h, int64_t v) {\n    (void)atomic_exchange_explicit(&((ErgoAtomic64 *)h)->value, v, memory_order_seq_cst);\n    return v;\n}",
+      "rule": "Swap gives the value it replaced, never the new one.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-int64-cas-always-changes",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "bool ergo_atomic_int64_compare_and_swap(void *h, int64_t old, int64_t v) {\n    return atomic_compare_exchange_strong_explicit(&((ErgoAtomic64 *)h)->value, &old, v, memory_order_seq_cst, memory_order_seq_cst);\n}",
+      "to": "bool ergo_atomic_int64_compare_and_swap(void *h, int64_t old, int64_t v) {\n    (void)h;\n    (void)old;\n    (void)v;\n    return true;\n}",
+      "rule": "CompareAndSwap stores its value and answers true only when the cell held old; otherwise it leaves the cell and answers false.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-new-bool-true",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "void *ergo_atomic_new_bool(bool v) {\n    ErgoAtomicBool *c = (ErgoAtomicBool *)ergo_rc_alloc(sizeof(ErgoAtomicBool), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, v);\n",
+      "to": "void *ergo_atomic_new_bool(bool v) {\n    ErgoAtomicBool *c = (ErgoAtomicBool *)ergo_rc_alloc(sizeof(ErgoAtomicBool), ATOMIC_TAG, ERGO_RC_FLAG_SHARED);\n    c->drop = atomic_drop_payload;\n    atomic_init(&c->value, true);\n",
+      "rule": "NewBool's cell starts at the flag it was given (std/atomic's InitialValues).",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-bool-load-false",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "bool ergo_atomic_bool_load(void *h) {\n    return atomic_load_explicit(&((ErgoAtomicBool *)h)->value, memory_order_seq_cst);\n}",
+      "to": "bool ergo_atomic_bool_load(void *h) {\n    (void)h;\n    return false;\n}",
+      "rule": "Load reads the flag's current value.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-bool-store-inverts",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "void ergo_atomic_bool_store(void *h, bool v) {\n    atomic_store_explicit(&((ErgoAtomicBool *)h)->value, v, memory_order_seq_cst);\n}",
+      "to": "void ergo_atomic_bool_store(void *h, bool v) {\n    atomic_store_explicit(&((ErgoAtomicBool *)h)->value, !v, memory_order_seq_cst);\n}",
+      "rule": "Store writes exactly its flag; the next Load reads it.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-bool-swap-returns-new",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "bool ergo_atomic_bool_swap(void *h, bool v) {\n    return atomic_exchange_explicit(&((ErgoAtomicBool *)h)->value, v, memory_order_seq_cst);\n}",
+      "to": "bool ergo_atomic_bool_swap(void *h, bool v) {\n    (void)atomic_exchange_explicit(&((ErgoAtomicBool *)h)->value, v, memory_order_seq_cst);\n    return v;\n}",
+      "rule": "Swap gives the flag it replaced, never the new one.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
+    },
+    {
+      "name": "atomic-bool-cas-always-changes",
+      "origin": "wf10 V-STD-EXT-ATOMIC-TZ-PARSERS",
+      "file": "compiler/nativert/ergo_atomic.c",
+      "from": "bool ergo_atomic_bool_compare_and_swap(void *h, bool old, bool v) {\n    return atomic_compare_exchange_strong_explicit(&((ErgoAtomicBool *)h)->value, &old, v, memory_order_seq_cst, memory_order_seq_cst);\n}",
+      "to": "bool ergo_atomic_bool_compare_and_swap(void *h, bool old, bool v) {\n    (void)h;\n    (void)old;\n    (void)v;\n    return true;\n}",
+      "rule": "CompareAndSwap stores its flag and answers true only when the cell held old; otherwise it leaves the cell and answers false.",
+      "killers": [
+        "make:compiler/nativert:test-hosted"
+      ]
     }
   ]
 }
