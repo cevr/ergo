@@ -26,13 +26,37 @@
       ]
     },
     {
-      "name": "corpuscells-narrowed-chain-dropped",
-      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "name": "corpuscells-narrow-local-dropped",
+      "origin": "wf10 RIFF-CORPUSCELLS-TRUE-SHAPES-AND-LAW-ORACLE",
       "file": "scripts/corpuscells/cells.go",
-      "decl": "narrowingChain",
-      "from": "\treturn ok && iw <= ow",
-      "to": "\treturn ok && iw > ow",
-      "rule": "A mask over uintN(uintM(x)) with N at least M is the narrowed signed chain, not the plain unsigned mask.",
+      "decl": "narrowLocals",
+      "from": "\t\tif d < 0 || len(names) != 1 || len(values) != 1 {",
+      "to": "\t\tif true {",
+      "rule": "A local the file binds once to a value narrowed before it widens (let k = uint8(x); y & k) makes the mask a narrowed local chain; a classifier that admits no local leaves the oracle's narrowed mask uncounted and the cell UNCOVERED.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-narrow-local-file-wide",
+      "origin": "wf10 RIFF-CORPUSCELLS-TRUE-SHAPES-AND-LAW-ORACLE",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "narrowLocals",
+      "from": "\t\tcount[d][name]++\n\t\tnarrow[d][name] = narrowValue(values[0])",
+      "to": "\t\tfor j := range count {\n\t\t\tcount[j][name]++\n\t\t\tnarrow[j][name] = narrowValue(values[0])\n\t\t}",
+      "rule": "A local is counted in its own declaration: a same-named local in another function is another variable, and seeing it there must not make this one ambiguous and its mask plain.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-nested-depth2-collapsed",
+      "origin": "wf10 RIFF-CORPUSCELLS-TRUE-SHAPES-AND-LAW-ORACLE",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "emitLoopExit",
+      "from": "\t\t\tshape = \"NestedDepth2ForEarlyReturnOrTry\"",
+      "to": "\t\t\tshape = \"SingleForEarlyReturnOrTry\"",
+      "rule": "An early return or try under two or more loops is NestedDepth2ForEarlyReturnOrTry, its own cell; collapsing it into the single-loop shape leaves the depth-2 cell out of the table.",
       "killers": [
         "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
       ]
