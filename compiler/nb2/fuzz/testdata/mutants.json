@@ -240,6 +240,26 @@
       "to": "\tlet x = uint64(seed) ^ c\n",
       "rule": "newRng mixes a signed int seed into uint64 bits with bits.Unsigned64 so negative seeds do not fault.",
       "killers": ["compiler/nb2/fuzz:law:GenAcceptsNegativeSeed"]
+    },
+    {
+      "name": "srcgen-mapfield-disabled",
+      "origin": "wf10 RIFF-SRCGEN-MAPFIELD-AND-NARROW-MASK r1",
+      "file": "compiler/nb2/fuzz/srcgen.ergo",
+      "decl": "srcGenAliasMutMapField",
+      "from": "\tlet enabled = true\n\t(if enabled { decls }",
+      "to": "\tlet enabled = false\n\t(if enabled { decls }",
+      "rule": "srcGenAliasMut emits record-field Map index writes (rec.m[k] = v) and rec.m.Get(k) reads alongside local map mutations.",
+      "killers": ["compiler/nb2/fuzz:law:SrcGenAliasmutDrawsRecordFieldMapWrite"]
+    },
+    {
+      "name": "srcgen-narrow-mask-disabled",
+      "origin": "wf10 RIFF-SRCGEN-MAPFIELD-AND-NARROW-MASK r1",
+      "file": "compiler/nb2/fuzz/srcgen.ergo",
+      "decl": "narrowMaskSection",
+      "from": "\tlet enabled = true\n\t(if enabled { decl }",
+      "to": "\tlet enabled = false\n\t(if enabled { decl }",
+      "rule": "srcGenUnsigned emits '&' masks over narrowed signed-to-unsigned conversion chains (uint64(uint32(int64Expr)) & mask and uint32(uint16(int32Expr)) & mask) over negative and high-bit inputs.",
+      "killers": ["compiler/nb2/fuzz:law:SrcGenUnsignedDrawsNarrowedSignedMask"]
     }
   ]
 }
