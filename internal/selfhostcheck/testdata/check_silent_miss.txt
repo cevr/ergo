@@ -4,14 +4,12 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 221 groups, 454 sites
-#      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
-#      6 S104 decl.go:2476 "%s is not %s"
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 212 groups, 431 sites
+#      6 S104 decl.go:2479 "%s is not %s"
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
 #      6 S108 match.go:607 "a record pattern names its fields, %s{F: p}; only a record of one field may omit the key (rows.md, Totality 1)"
-#      5 S108 decl.go:2532 "a capability's type arguments are concrete types, and %s names a type parameter"
+#      5 S108 decl.go:2535 "a capability's type arguments are concrete types, and %s names a type parameter"
 #      5 S108 decl.go:642 "%s is already %s in this package"
-#      5 S108 die.go:45 "%s requires defects in %s's signature"
 #      5 S108 typeops.go:1452 "let %s of type %s needs a value: %s is a resource, and a resource has no zero value (resources R1)"
 #      4 S108 (a message no literal template writes)
 #      4 S108 call.go:103 "cannot call %s, a value of type %s"
@@ -31,7 +29,7 @@
 #      4 S108 tests.go:216 "always takes a bool, not %s"
 #      4 S109 contextvalues.go:96 "a Context value of context %s, which can fail with %s while it is built, is CTX-ROWS-2c's: with try %s builds it in a with"
 #      4 S110 decl.go:1028 "package %s is imported and not used"
-#      3 S104 decl.go:2466 "unknown %s %s"
+#      3 S104 decl.go:2469 "unknown %s %s"
 #      3 S106 context.go:659 "%s cannot provide %s: %s (rows.md, Context 2)"
 #      3 S108 call.go:1041 "a trailing block takes no parameters, but the parameter type %s has %d; write a func literal"
 #      3 S108 call.go:1414 "%s takes no block"
@@ -42,8 +40,8 @@
 #      3 S108 decl.go:1709 "%s has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T %s] (types.md, Generics 2)"
 #      3 S108 decl.go:1741 "%s is not a generic type"
 #      3 S108 decl.go:1881 "error is only the head of an error row"
-#      3 S108 decl.go:2501 "generic type %s needs type arguments"
-#      3 S108 decl.go:2507 "Never is no error row: a function that never fails writes no fails (types.md, Never)"
+#      3 S108 decl.go:2504 "generic type %s needs type arguments"
+#      3 S108 decl.go:2510 "Never is no error row: a function that never fails writes no fails (types.md, Never)"
 #      3 S108 embed.go:49 "embed stands only as the whole initializer of an immutable package let"
 #      3 S108 expr.go:1002 "a struct literal's key is a field name"
 #      3 S108 expr.go:1021 "field %s is set twice"
@@ -64,7 +62,6 @@
 #      3 S108 typeset.go:67 "a type-set term names no type parameter; %s does (types.md, Generics 2)"
 #      3 S108 typeset.go:77 "a type-set term is a type with values; %s is an operation type: include it with ..%s (types.md, Generics 2)"
 #      3 S109 expr.go:409 "a value of type %s has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"
-#      3 S110 stmt.go:259 "the conversion to %s is not used"
 #      2 S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)"
 #      2 S106 functionclaims.go:689 "%s does not implement %s: %s"
 #      2 S106 implements.go:545 "%s implements %s, and %s's %s must satisfy %s: %s"
@@ -80,7 +77,6 @@
 #      2 S108 decl.go:1790 "write the borrow as %s: *T is Go's pointer, written only in a Go binding (types.md, Borrows 1)"
 #      2 S108 decl.go:1912 "%s is the operation %s.%s here, which hides the type %s in the law; rename the operation or the type (types.md, Laws)"
 #      2 S108 decl.go:2060 "a constraint is an interface, not %s"
-#      2 S108 die.go:42 "%s is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf"
 #      2 S108 durable.go:168 "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)"
 #      2 S108 embed.go:34 "embedded takes one type and one path pattern: embedded[string](\"help.txt\")"
 #      2 S108 entry.go:502 "the after %sof machine %s must have the type %s, or Option[machines.Every[%s]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"
@@ -101,7 +97,6 @@
 #      2 S108 implements.go:148 "..%s includes the operations of an operation type; %s is %s (types.md, Interface assignability 1)"
 #      2 S108 implements.go:156 "an operation type has one type set; ..%s gives it a second (types.md, Generics 2)"
 #      2 S108 include.go:130 "%s includes itself through ..%s: a record must not contain itself (types.md, Structs 4 and 7)"
-#      2 S108 include.go:139 "..%s includes no field: %s has none; drop the member (types.md, Structs 7)"
 #      2 S108 initorder.go:192 "initialization cycle: the initializer of %s refers to itself through %s (Go's initialization order)"
 #      2 S108 laws.go:149 "%s has laws and no operations; write it as a top-level law: law %s(…) { … }"
 #      2 S108 laws.go:166 "law %s is named like an operation of %s"
@@ -139,7 +134,7 @@
 #      2 S108 wirewrite.go:149 "WireWrite of %s is no write of its own: %s (types.md, Codecs 10)"
 #      2 S108 withown.go:758 "the value of this with holds %s, whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)"
 #      2 S110 stmt.go:237 "this value is not used; an expression statement is a call, try, catch or with"
-#      1 S104 decl.go:2449 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)"
+#      1 S104 decl.go:2452 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)"
 #      1 S104 expr.go:1009 "%s has no field %s"
 #      1 S104 expr.go:1173 "the capability %s has no method %s"
 #      1 S108 arrays.go:41 "an array literal lists its elements in order, with no index"
@@ -158,11 +153,10 @@
 #      1 S108 decl.go:1703 "%s is %s parameter, not a type"
 #      1 S108 decl.go:2012 "%s is not a package"
 #      1 S108 decl.go:2078 "%s does not satisfy %s: %s"
-#      1 S108 decl.go:2530 "generic capability %s needs type arguments: write %s[…]"
-#      1 S108 decl.go:3098 "%s is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)"
+#      1 S108 decl.go:2533 "generic capability %s needs type arguments: write %s[…]"
+#      1 S108 decl.go:3101 "%s is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)"
 #      1 S108 decl.go:558 "context %s is declared twice"
 #      1 S108 decl.go:562 "%s is already declared in this package"
-#      1 S108 die.go:37 "a catch arm cannot escalate a typed failure into a defect with %s"
 #      1 S108 durable.go:214 "%s has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)"
 #      1 S108 embed.go:62 "embed's type is string, []byte or embed.FS, not %s"
 #      1 S108 embed.go:71 "embed's path pattern is a constant string"
@@ -184,7 +178,6 @@
 #      1 S108 implements.go:41 "an operation type includes another with ..%s as a member; implements is written on a type with functions (types.md, Interface assignability 1)"
 #      1 S108 implements.go:79 "%s is named twice in this implements clause"
 #      1 S108 include.go:144 "..%s gives the field %s, which %s already gives; a name has one declaration in a record (types.md, Structs 7)"
-#      1 S108 include.go:26 "..%s includes the fields of a record; %s is not a record (types.md, Structs 7)"
 #      1 S108 include.go:31 "..%s includes a record of this package; %s is declared in package %s: write a field, %s %s (types.md, Structs 7)"
 #      1 S108 laws.go:163 "law %s is declared twice"
 #      1 S108 laws.go:223 "%s is not a variant of %s, the state of machine %s"
@@ -203,14 +196,12 @@
 #      1 S108 operators.go:269 "a row value has no operator %s: return it, match it, catch it, compare it or assign it to a union that lists its types (rows.md, Catch 7)"
 #      1 S108 operators.go:508 "shift count too large"
 #      1 S108 operators.go:578 "a conversion into %s is checked only for a constant; write %s(%s), which checks its where %s (types.md, Refinements 6)"
-#      1 S108 operators.go:591 "the constant %s truncates to an integer"
 #      1 S108 record_update.go:130 "%s: %s has no %s; name it: %s: … (types.md, Structs 3)"
 #      1 S108 record_update.go:66 "a record update needs a record type, and %s is not one (types.md, Structs 3)"
 #      1 S108 rewrite.go:180 "parameter %s is bound twice by the left side; a rewrite's left side names each parameter once"
 #      1 S108 rewrite.go:217 "a computed argument of a rewrite's right side calls no operation and has no try; the lowering computes it at compile time"
 #      1 S108 rewrite.go:228 "parameter %s passes through the right side twice; a rewrite passes a value through once (linear)"
 #      1 S108 script.go:321 "a %s is made with no fields, %s{}: each operation starts with no answer, and s.Op.Answer(f) sets one (stdlib.md, Testing 9)"
-#      1 S108 shapes.go:156 "a defined type is defined over a type, not the type parameter %s (types.md, Defined types)"
 #      1 S108 stmt.go:66 "%s is already declared in this block; choose another name (no shadowing)"
 #      1 S108 stmt.go:69 "%s is already declared in this block"
 #      1 S108 tests.go:148 "skip statements are only allowed in a test or law body (not a rewrite or reachability law, nor a function literal inside one; runtime.md, Tests 4)"
@@ -234,7 +225,7 @@
 #      8 S108 laws.go:1291 "a law's body ends in a bool, not nothing"
 #      6 S108 bindings.go:80 "%s is already a parameter of %s"
 #      6 S108 stmt.go:379 "2 values from one value"
-#      6 S109 decl.go:2753 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+#      6 S109 decl.go:2756 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
 #      4 S104 context.go:267 "%s.%s is not an exported context of package %s"
 #      4 S108 bindings.go:156 "%s is already bound in an enclosing scope of this function; choose another name (no shadowing)"
 #      4 S108 handlers.go:235 "this arm is unreachable: the arms before it handle every failure of the row %s (rows.md, Catch 2)"
@@ -253,16 +244,14 @@
 #     49 S110 (Ergo-only)
 #     12 S108 (Ergo-only)
 #      2 S104 (Ergo-only)
-# STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work: 20 groups, 43 sites
+# STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work: 18 groups, 38 sites
 #      6 S108 goerror.go:86 "go.As[%s]: %s; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)"
-#      3 S108 (a message no literal template writes)
 #      3 S108 decl.go:1266 "an Ergo record does not store a go.Any: Ergo has no any, and only go.As[T] reads one; store the value go.As gives (docs/spec/interop.md, Go any)"
 #      3 S108 goerror.go:79 "go.As needs the Go type to find in the chain: go.As[T](e), T a Go error type or a Go interface (docs/spec/interop.md)"
 #      3 S108 gonew.go:68 "go.Zero needs the Go type whose zero it is: go.Zero[T](), T a Go type of import go (docs/spec/interop.md)"
 #      3 S109 decl.go:397 "a binding declaration (extern go with type, let or a receiver) waits for Go interop; ergo bind go writes it, and it is not checked yet"
 #      2 S108 bindings.go:360 "%s is another package's variable, read-only in Ergo; copy it into a let mut first"
 #      2 S108 call.go:1414 "%s takes no block"
-#      2 S108 decl.go:2873 "an extern go declaration cannot declare defects (NO-UNREACHABLE §3)"
 #      2 S108 goany.go:54 "go.As[%s] on a go.Any: %s"
 #      2 S108 goerror.go:54 "%s takes %d go.Error argument%s, not %d"
 #      2 S108 gonew.go:116 "go.New takes no argument (Go's zero T) or one, the Go value it holds; not %d"
@@ -277,20 +266,7 @@
 
 # ==== ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place
 
-# == S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)": 7 sites; smallest program, neg declarations seed 32:
-#   type Sq8 { Gq8() int }
-#   type Dq8 Sq8
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 32: p.ergo 2:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq8 is an operation type; use Sq8 directly (types.md, Defined types)
-2026-11-30 silent miss: S108 missing in neg declarations seed 33: p.ergo 4:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq1 is a union; use Uq1 directly (types.md, Defined types)
-2026-11-30 silent miss: S108 missing in neg declarations seed 37: p.ergo 6:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq18 is a union; use Uq18 directly (types.md, Defined types)
-2026-11-30 silent miss: S108 missing in neg declarations seed 38: p.ergo 5:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq12 is an operation type; use Sq12 directly (types.md, Defined types)
-2026-11-30 silent miss: S108 missing in neg declarations seed 46: p.ergo 6:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq15 is a union; use Uq15 directly (types.md, Defined types)
-2026-11-30 silent miss: S108 missing in neg declarations seed 48: p.ergo 8:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq11 is a union; use Uq11 directly (types.md, Defined types)
-2026-11-30 silent miss: S108 missing in neg declarations seed 52: p.ergo 2:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq6 is an operation type; use Sq6 directly (types.md, Defined types)
-
-# == S104 decl.go:2476 "%s is not %s": 6 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S104 decl.go:2479 "%s is not %s": 6 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
 #   
 2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 11:23+5: S104 inner is not an exported field of lib.Q (grammar.md, Visibility 2)
 2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 18:30+5: S104 inner is not an exported operation of lib.Ops (grammar.md, Visibility 3)
@@ -330,7 +306,7 @@
 2026-11-30 silent miss: S108 missing in neg patterns seed 25: p.ergo 4:7+9: S108 a record pattern names its fields, Pq9{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
 2026-11-30 silent miss: S108 missing in neg patterns seed 26: p.ergo 4:7+9: S108 a record pattern names its fields, Pq0{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
 
-# == S108 decl.go:2532 "a capability's type arguments are concrete types, and %s names a type parameter": 5 sites; smallest program, neg typing seed 6:
+# == S108 decl.go:2535 "a capability's type arguments are concrete types, and %s names a type parameter": 5 sites; smallest program, neg typing seed 6:
 #   // law-exempt: a diagnostic row.
 #   type Store[T] {
 #   	Put(v T),
@@ -355,13 +331,6 @@
 2026-11-30 silent miss: S108 missing in neg contextvalues seed 12: p.ergo 12:6+3: S108 Box is already declared as a type in this package
 2026-11-30 silent miss: S108 missing in neg declarations seed 17: p.ergo 2:6+3: S108 Tq3 is already declared as a type in this package
 2026-11-30 silent miss: S108 missing in neg scripts seed 4: p.ergo 10:6+5: S108 probe is already declared as a type in this package
-
-# == S108 die.go:45 "%s requires defects in %s's signature": 5 sites; smallest program, neg defects seed 4:
-#   func fq1() int {
-#   	die "x"
-#   }
-#   
-#   func main() {}
 
 # == S108 typeops.go:1452 "let %s of type %s needs a value: %s is a resource, and a resource has no zero value (resources R1)": 5 sites; smallest program, neg typing seed 13:
 #   type Tq50 {} implements Closer
@@ -619,7 +588,7 @@
 2026-11-30 silent miss: S110 missing in neg declarations seed 45: p.ergo 1:8+7: S110 package strings is imported and not used
 2026-11-30 silent miss: S110 missing in neg declarations seed 54: p.ergo 1:8+7: S110 package strings is imported and not used
 
-# == S104 decl.go:2466 "unknown %s %s": 3 sites; smallest program, neg machines seed 7:
+# == S104 decl.go:2469 "unknown %s %s": 3 sites; smallest program, neg machines seed 7:
 #   import machines
 #   
 #   type Sq2 = Aq2{} | Bq2{}
@@ -744,7 +713,7 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 53: p.ergo 1:12+5: S108 error is only the head of an error row
 2026-11-30 silent miss: S108 missing in neg declarations seed 9: p.ergo 1:12+5: S108 error is only the head of an error row
 
-# == S108 decl.go:2501 "generic type %s needs type arguments": 3 sites; smallest program, neg expressions seed 18:
+# == S108 decl.go:2504 "generic type %s needs type arguments": 3 sites; smallest program, neg expressions seed 18:
 #   type Fq1[T] func(T) T
 #   func fq1() int {
 #   	let b = Fq1{}
@@ -756,7 +725,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 44: p.ergo 3:10+3: S108 generic type Fq5 needs type arguments
 2026-11-30 silent miss: S108 missing in neg expressions seed 56: p.ergo 5:10+3: S108 generic type Fq8 needs type arguments
 
-# == S108 decl.go:2507 "Never is no error row: a function that never fails writes no fails (types.md, Never)": 3 sites; smallest program, neg declarations seed 16:
+# == S108 decl.go:2510 "Never is no error row: a function that never fails writes no fails (types.md, Never)": 3 sites; smallest program, neg declarations seed 16:
 #   func fq8() fails Never { }
 #   
 #   func main() {}
@@ -1010,16 +979,6 @@
 2026-11-30 silent miss: S109 missing in neg expressions seed 51: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
 2026-11-30 silent miss: S109 missing in neg expressions seed 9: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
 
-# == S110 stmt.go:259 "the conversion to %s is not used": 3 sites; smallest program, neg statements seed 10:
-#   func fq3(n int) {
-#   	int8(n)
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S110 missing in neg statements seed 10: p.ergo 2:2+7: S110 the conversion to int8 is not used
-2026-11-30 silent miss: S110 missing in neg statements seed 16: p.ergo 7:2+7: S110 the conversion to int8 is not used
-2026-11-30 silent miss: S110 missing in neg statements seed 19: p.ergo 7:2+7: S110 the conversion to int8 is not used
-
 # == S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 1:
 #   type A { Get() int }
 #   type B { Get() int }
@@ -1186,11 +1145,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 14: p.ergo 1:12+3: S108 a constraint is an interface, not int
 2026-11-30 silent miss: S108 missing in neg declarations seed 47: p.ergo 3:13+3: S108 a constraint is an interface, not int
-
-# == S108 die.go:42 "%s is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf": 2 sites; smallest program, neg defects seed 3:
-#   func main() {
-#   	die "x"
-#   }
 
 # == S108 durable.go:168 "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)": 2 sites; smallest program, neg durable seed 2:
 #   import time
@@ -1412,14 +1366,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 23: p.ergo 1:12+5: S108 Aq0 includes itself through ..Aq0: a record must not contain itself (types.md, Structs 4 and 7)
 2026-11-30 silent miss: S108 missing in neg declarations seed 49: p.ergo 1:12+5: S108 Aq5 includes itself through ..Aq5: a record must not contain itself (types.md, Structs 4 and 7)
-
-# == S108 include.go:139 "..%s includes no field: %s has none; drop the member (types.md, Structs 7)": 2 sites; smallest program, neg declarations seed 22:
-#   type Aq4 {}
-#   type Bq4 { ..Aq4 }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 22: p.ergo 2:12+5: S108 ..Aq4 includes no field: Aq4 has none; drop the member (types.md, Structs 7)
-2026-11-30 silent miss: S108 missing in neg declarations seed 26: p.ergo 2:12+5: S108 ..Xq5 includes no field: Xq5 has none; drop the member (types.md, Structs 7)
 
 # == S108 initorder.go:192 "initialization cycle: the initializer of %s refers to itself through %s (Go's initialization order)": 2 sites; smallest program, neg cycles seed 1:
 #   let aq7 int = bq7
@@ -1987,7 +1933,7 @@
 2026-11-30 silent miss: S110 missing in neg typing seed 18: p.ergo 2:10+7: S110 this value is not used; an expression statement is a call, try, catch or with
 2026-11-30 silent miss: S110 missing in neg typing seed 8: p.ergo 2:10+7: S110 this value is not used; an expression statement is a call, try, catch or with
 
-# == S104 decl.go:2449 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)": 1 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S104 decl.go:2452 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)": 1 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
 #   
 2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 30:26+5: S104 lib.U is not an error type: a union of another package names a row only when each variant is an error type there, and lib.X is not (types.md, Error types 4)
 
@@ -2162,7 +2108,7 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 17: p.ergo 3:10+5: S108 the inferred type argument func() of Bq3ox does not satisfy comparable: func() is not comparable (types.md, Generics 2)
 
-# == S108 decl.go:2530 "generic capability %s needs type arguments: write %s[…]": 1 sites; smallest program, neg typing seed 5:
+# == S108 decl.go:2533 "generic capability %s needs type arguments: write %s[…]": 1 sites; smallest program, neg typing seed 5:
 #   // law-exempt: a diagnostic row.
 #   type Store[T] {
 #   	Put(v T),
@@ -2173,7 +2119,7 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg typing seed 5: p.ergo 5:16+5: S108 generic capability Store needs type arguments: write Store[…]
 
-# == S108 decl.go:3098 "%s is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)": 1 sites; smallest program, neg scripts seed 4:
+# == S108 decl.go:3101 "%s is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)": 1 sites; smallest program, neg scripts seed 4:
 #   import testing
 #   
 #   
@@ -2208,18 +2154,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 18: p.ergo 2:5+3: S108 vq1 is already declared in this package
-
-# == S108 die.go:37 "a catch arm cannot escalate a typed failure into a defect with %s": 1 sites; smallest program, neg defects seed 2:
-#   type Eq8 {}
-#   func gq8() int fails Eq8 { 1 }
-#   func fq8() int defects {
-#   	gq8() catch {
-#   	case Eq8:
-#   		die "x"
-#   	}
-#   }
-#   
-#   func main() {}
 
 # == S108 durable.go:214 "%s has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)": 1 sites; smallest program, neg durable seed 3:
 #   func gq4(f pure func(int) int) int { f(1) }
@@ -2439,12 +2373,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 21: p.ergo 2:12+5: S108 ..Aq0 gives the field X, which an own field already gives; a name has one declaration in a record (types.md, Structs 7)
 
-# == S108 include.go:26 "..%s includes the fields of a record; %s is not a record (types.md, Structs 7)": 1 sites; smallest program, neg declarations seed 24:
-#   type Bq5 { ..int }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 24: p.ergo 1:14+3: S108 ..int includes the fields of a record; int is not a record (types.md, Structs 7)
-
 # == S108 include.go:31 "..%s includes a record of this package; %s is declared in package %s: write a field, %s %s (types.md, Structs 7)": 1 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
 #   
 2026-11-30 silent miss: S108 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 37:14+5: S108 ..lib.P includes a record of this package; lib.P is declared in package lib: write a field, P lib.P (types.md, Structs 7)
@@ -2648,11 +2576,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg refinements seed 1: p.ergo 2:10+5: S108 a conversion into Nq7 is checked only for a constant; write ParseNq7(v), which checks its where it > 0 (types.md, Refinements 6)
 
-# == S108 operators.go:591 "the constant %s truncates to an integer": 1 sites; smallest program, neg operators seed 12:
-#   func fq0() int64 { int64(2.5 * 2.0 + 0.5) }
-#   
-#   func main() {}
-
 # == S108 record_update.go:130 "%s: %s has no %s; name it: %s: … (types.md, Structs 3)": 1 sites; smallest program, neg records seed 2:
 #   type Pq8 { A int, B int }
 #   type Qq8 { B int }
@@ -2748,13 +2671,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg scripts seed 3: p.ergo 10:2+29: S108 a testing.Script[Count] is made with no fields, testing.Script[Count]{}: each operation starts with no answer, and s.Op.Answer(f) sets one (stdlib.md, Testing 9)
-
-# == S108 shapes.go:156 "a defined type is defined over a type, not the type parameter %s (types.md, Defined types)": 1 sites; smallest program, neg declarations seed 31:
-#   func fq4[T]() int { 0 }
-#   type Dq4[T] T
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 31: p.ergo 2:13+1: S108 a defined type is defined over a type, not the type parameter T (types.md, Defined types)
 
 # == S108 stmt.go:66 "%s is already declared in this block; choose another name (no shadowing)": 1 sites; smallest program, neg scopes seed 2:
 #   func fq8() int {
@@ -3075,7 +2991,7 @@
 2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 2:14+5: S108 2 values from one value
 2026-11-30 silent miss: S108 missing in neg statements seed 2: p.ergo 2:14+5: S108 2 values from one value
 
-# == S109 decl.go:2753 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)": 6 sites; smallest program, neg refinements seed 4:
+# == S109 decl.go:2756 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)": 6 sites; smallest program, neg refinements seed 4:
 #   type Pq1 { A int } where len(it) > 0
 #   
 #   func main() {}
@@ -3361,14 +3277,6 @@
 2026-11-30 silent miss: S108 missing in neg gointerop seed 25: p.ergo 2:2+10: S108 go.As[int]: int is not a Go type of import go; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)
 2026-11-30 silent miss: S108 missing in neg gointerop seed 26: p.ergo 2:2+10: S108 go.As[int]: int is not a Go type of import go; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)
 
-# == S108 (a message no literal template writes): 3 sites; smallest program, neg gointerop seed 16:
-#   type Bad { V go.Any }
-#   func f(v go.Any) int defects {
-#   	die Bad{V: v}
-#   }
-#   
-#   func main() {}
-
 # == S108 decl.go:1266 "an Ergo record does not store a go.Any: Ergo has no any, and only go.As[T] reads one; store the value go.As gives (docs/spec/interop.md, Go any)": 3 sites; smallest program, neg gointerop seed 16:
 #   type Bad { V go.Any }
 #   func f(v go.Any) int defects {
@@ -3433,11 +3341,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg gointerop seed 24: p.ergo 9:25+3: S108 go.New takes no block
 2026-11-30 silent miss: S108 missing in neg gointerop seed 4: p.ergo 4:25+3: S108 go.New takes no block
-
-# == S108 decl.go:2873 "an extern go declaration cannot declare defects (NO-UNREACHABLE §3)": 2 sites; smallest program, neg gointerop seed 17:
-#   extern go strings.ToUpper func bad(s string) string defects
-#   
-#   func main() {}
 
 # == S108 goany.go:54 "go.As[%s] on a go.Any: %s": 2 sites; smallest program, neg gointerop seed 14:
 #   type Rq5 { n int }
