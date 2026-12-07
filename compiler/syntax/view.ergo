@@ -160,6 +160,14 @@ func onid(t Tree, w uint32) dense.Opt[Node] {
 	dense.OptOf(dense.IDAt(t.ids, int(w)-1))
 }
 
+// ZeroWordIsNoChild: the optional word 0 holds no child: it reads as none,
+// never as the row at index 0.
+law ZeroWordIsNoChild() {
+	let mut t = NewTree(1, 1)
+	let _ = row(&t, KIdent, uint32(0), uint32(0), uint32(0))
+	!option.IsSome(dense.Unpack(onid(t, uint32(0))))
+}
+
 // otok is the optional token (or comment group) a word holds: 0 for none,
 // else its index+1; -1 for none.
 func otok(w uint32) int { int(w) - 1 }
