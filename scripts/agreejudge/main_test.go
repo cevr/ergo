@@ -51,7 +51,7 @@ func btoi(b bool) int {
 
 var lawsLine = regexp.MustCompile(`(?m)^laws holds \d+ refused \d+ disagree (\d+) of \d+\nnative laws holds \d+ refused \d+ disagree (\d+) of \d+\nrc native laws holds \d+ leak (\d+) crash (\d+)(?: disagree (\d+))? refused \d+ of \d+\n()known found (\d+) stale rows (\d+)\n\z`)
 
-var countLine = regexp.MustCompile(`(?m)^agree \d+ refused \d+ disagree (\d+) of \d+ \(o\)\nnative agree \d+ refused \d+ disagree (\d+) of \d+ \(o\)\nrc native agree \d+ leak (\d+) crash (\d+)(?: disagree (\d+))? refused \d+ of \d+ \(o\)\noracle wrong (\d+) known found (\d+) stale rows (\d+)\n\z`)
+var countLine = regexp.MustCompile(`(?m)^agree \d+ refused \d+ disagree (\d+) of \d+ \(o\)\nnative agree \d+ refused \d+ disagree (\d+) of \d+ \(o\)\nrc native agree \d+ leak (\d+) crash (\d+)(?: disagree (\d+))? refused \d+ of \d+ \(o\)\noracle wrong (\d+) known found (\d+) stale rows (\d+)\n(?:rc cost dups \d+ drops \d+ ins \d+\n)?\z`)
 
 type verdict struct {
 	code                       int
@@ -111,6 +111,43 @@ func TestTaskheapCrashIsNotHiddenByAnInterpRow(t *testing.T) {
 		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\n")
 	if v.code != 1 || v.fails != 1 || v.found != 1 || !strings.Contains(v.out, "RC NATIVE CRASH taskheap: exit 139\n  row known-found.txt excuses only interp disagree") {
 		t.Fatalf("the crash on a tier the row does not name was hidden (exit %d):\n%s", v.code, v.out)
+	}
+}
+
+// TestJudgePrintsAggregateRCCostLine: an agreement run's results may each
+// carry one "NAME rccost dups=D drops=R ins=I" row (nb2rccost's static
+// counts for the code the program emitted); the judge sums them into one
+// "rc cost" line after the count lines, and a run that records no row prints
+// none, so its output is unchanged.
+func TestJudgePrintsAggregateRCCostLine(t *testing.T) {
+	base := "a go oracle value \na interp agree \na native agree \na rcnative agree \nb go oracle value \nb interp agree \nb native agree \nb rcnative agree \n"
+	v := judgeFiles(t, base+"a rccost dups=3 drops=7 ins=11\nb rccost dups=4 drops=5 ins=6\n", "", "")
+	want := "rc cost dups 7 drops 12 ins 17\n"
+	if v.code != 0 || !strings.Contains(v.out, want) {
+		t.Fatalf("clean run exited %d without %q:\n%s", v.code, want, v.out)
+	}
+	if strings.LastIndex(v.out, want) < strings.Index(v.out, "oracle wrong ") {
+		t.Fatalf("the rc cost line is not after the count lines:\n%s", v.out)
+	}
+	if plain := judgeFiles(t, base, "", ""); strings.Contains(plain.out, "rc cost") {
+		t.Fatalf("a run with no rccost row gained a line:\n%s", plain.out)
+	}
+	for _, bad := range []string{
+		"a rccost dups=3 drops=7\n",
+		"a rccost dups=3 drops=x ins=1\n",
+		"a rccost dups=3 drops=-7 ins=1\n",
+		"a rccost dups=3 drops=7 ins=1 extra\n",
+		"a rccost dups=3 drops=7 ins=1\na rccost dups=3 drops=7 ins=1\n",
+	} {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "outcomes.txt")
+		if err := os.WriteFile(file, []byte(base+bad), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errs bytes.Buffer
+		if code := run([]string{"-outcomes", file, "-oracle", "o"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "rccost") {
+			t.Fatalf("judge exited %d on %q, want a malformed-input refusal naming rccost: %s", code, bad, errs.String())
+		}
 	}
 }
 

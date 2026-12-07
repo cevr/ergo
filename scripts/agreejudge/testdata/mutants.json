@@ -65,6 +65,30 @@
       "killers": [
         "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
       ]
+    },
+    {
+      "name": "agreejudge-rccost-line-without-rows",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\tif len(v.costs) > 0 {",
+      "to": "\t\tif true {",
+      "rule": "The rc cost line is printed only for an agreement run that recorded rccost rows: a run without them keeps its output unchanged.",
+      "killers": [
+        "scripts/agreejudge:TestJudgePrintsAggregateRCCostLine"
+      ]
+    },
+    {
+      "name": "agreejudge-rccost-last-row-only",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\t\tdups, drops, ins = dups+x.dups, drops+x.drops, ins+x.ins\n",
+      "to": "\t\t\t\tdups, drops, ins = x.dups, x.drops, x.ins\n",
+      "rule": "The rc cost scoreboard adds every program's rccost row, not the last program's.",
+      "killers": [
+        "scripts/agreejudge:TestJudgePrintsAggregateRCCostLine"
+      ]
     }
   ]
 }
