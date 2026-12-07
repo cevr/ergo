@@ -33,7 +33,7 @@ func TestOnly(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.Call
 					continue
 				}
 				let at = syntax.NodePos(p, x)
-				let name = textAt(p, x)
+				let name = syntax.NodeText(p, x)
 				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S104", Message: "\(name) is declared only in \(baseName(files[df].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
 			case _:
 			}
@@ -55,7 +55,7 @@ func TestOnly(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.Call
 		}
 		let sel = syntax.SelectorExprOf(p.Tree, fun).Sel
 		let at = syntax.NodePos(p, sel)
-		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, sel) - at, Code: "S104", Message: "\(textAt(p, sel)) is declared only in \(baseName(files[c.Callee.File].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
+		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, sel) - at, Code: "S104", Message: "\(syntax.NodeText(p, sel)) is declared only in \(baseName(files[c.Callee.File].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
 	}
 	out
 }

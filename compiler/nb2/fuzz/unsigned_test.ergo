@@ -4,9 +4,12 @@ import compiler/nb2
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/syntax
 import exec
 import fs
+import fstest
 import os
+import strings
 
 let onUnsignedHost = context needs os.TestAmbient {
 	fs.Files:          fs.NewTestHost(),
@@ -18,7 +21,7 @@ let onUnsignedHost = context needs os.TestAmbient {
 
 // unsignedProgram is SrcGen("unsigned", seed) written to a module of its
 // own and lowered by nb2.
-func unsignedProgram(seed int, src string) mir.Program fails fromcheck.Refused needs fs.Writes | fs.Files | modcheck.Expander {
+func unsignedProgram(seed int, src string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Writes | fs.Files | modcheck.Expander {
 	let dir = "unsigned\(seed)"
 	fs.Writes.MkdirAll(dir) catch {
 	case _:
@@ -58,6 +61,9 @@ test UnsignedValuesAgreeWithGoOnEveryTier {
 			case fromcheck.Refused as r:
 				bad = bad + "FOUND unsigned seed=\(seed): nb2 refused: \(r.Why)\n"
 				continue
+			case nb2.CheckFailed as c:
+				bad = bad + "FOUND unsigned seed=\(seed): refused by the checker: \(nb2.FindingLine(c.Findings[0]))\n"
+				continue
 			}
 			let tiers = []Outcome{RunInterp(p), RunNativeLinked(p, rt), RunNativeLinkedRC(p, rt, true)}
 			let mut ok = true
@@ -76,4 +82,79 @@ test UnsignedValuesAgreeWithGoOnEveryTier {
 		bad
 	}
 	assert report == ""
+}
+
+func checkSrcGen(src string) string {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return "parse failed: " + p.Message
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/option") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.MkdirAll("/ws") catch { case fs.Denied | fs.Failed: return "mkdir ws" }
+	mem.WriteFile("/std/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write option" }
+	mem.WriteFile("/std/builtin.ergo", "extern go len func Len[T own](xs []T) int\nextern go len func Len[K comparable, V own](m Map[K, V]) int\nextern go len func Len(s string) int\nextern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\nextern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) Option[V]\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", "type Console {\n\tPrintln(line string),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	mem.WriteFile("/ws/ergo.mod", "module prog\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/ws/prog.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prog" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let _ = nb2.Check("/ws", "/std", []string{"."}) catch {
+		case fromcheck.Refused as r:
+			return r.Why
+		case nb2.CheckFailed as c:
+			return nb2.FindingLine(c.Findings[0])
+		}
+		""
+	}
+}
+
+// SrcGenAliasmutDrawsRecordFieldMapWrite: across seeds 0..32, SrcGen("aliasmut", seed)
+// draws record-field map index writes (rec.m[k] = v) and rec.m.Get(k) reads alongside
+// local map mutations, and every generated program parses and typechecks cleanly.
+// Kills mutant srcgen-mapfield-disabled.
+law SrcGenAliasmutDrawsRecordFieldMapWrite() {
+	let mut sawFieldWrite = false
+	let mut sawFieldGet = false
+	let mut sawLocalMap = false
+	for seed in 0..32 {
+		let src = SrcGen("aliasmut", seed)
+		let err = checkSrcGen(src)
+		assert err == ""
+		if strings.Contains(src, "rec.m[") && strings.Contains(src, "h.m[k] = v") {
+			sawFieldWrite = true
+		}
+		if strings.Contains(src, "rec.m.Get(") && strings.Contains(src, "h.m.Get(k)") {
+			sawFieldGet = true
+		}
+		if strings.Contains(src, "lm[") && strings.Contains(src, "Map[string, int]") {
+			sawLocalMap = true
+		}
+	}
+	sawFieldWrite && sawFieldGet && sawLocalMap
+}
+
+// SrcGenUnsignedDrawsNarrowedSignedMask: across seeds 0..32, SrcGen("unsigned", seed)
+// draws '&' masks over narrowed signed-to-unsigned conversion chains
+// (uint64(uint32(<int64 expr>)) & mask and uint32(uint16(<int32 expr>)) & mask)
+// over negative and high-bit inputs, and every generated program parses and
+// typechecks cleanly. Kills mutant srcgen-narrow-mask-disabled.
+law SrcGenUnsignedDrawsNarrowedSignedMask() {
+	let mut sawU64Chain = false
+	let mut sawU32Chain = false
+	let mut sawMask = false
+	for seed in 0..32 {
+		let src = SrcGen("unsigned", seed)
+		let err = checkSrcGen(src)
+		assert err == ""
+		if strings.Contains(src, "uint64(uint32(") && strings.Contains(src, "s64neg") && strings.Contains(src, "s64hi") {
+			sawU64Chain = true
+		}
+		if strings.Contains(src, "uint32(uint16(") && strings.Contains(src, "s32neg") && strings.Contains(src, "s32hi") {
+			sawU32Chain = true
+		}
+		if strings.Contains(src, ") & ") {
+			sawMask = true
+		}
+	}
+	sawU64Chain && sawU32Chain && sawMask
 }

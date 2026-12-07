@@ -25,8 +25,8 @@ var emitCopyHeld = map[[2]string]bool{
 // once per emitted program or once per function, never per instruction.
 var emitCopyKept = map[[2]string]string{
 	{"LinkedRC", "mir.Program"}:   "mir.ProgramLayoutErrs owns its argument while LinkedRC still emits p: one copy per linked program",
-	{"objectWith", "emit.Ctx"}:    "the Ctx owns a writable Program (TupleOf adds capture tuples to its table) while the caller keeps p: one copy per emitted object",
-	{"initProbeCtx", "emit.Ctx"}:  "as objectWith: one copy per probe run",
+	{"initEmitCtx", "emit.Ctx"}:   "the Ctx owns a writable Program (TupleOf adds capture tuples to its table) while the caller keeps p: one copy per emitted object",
+	{"initProbeCtx", "emit.Ctx"}:  "as initEmitCtx: one copy per probe run",
 	{"entryMainWith", "mir.Func"}: "the entry function, read once per program while main's frame is written",
 	{"emitFunc", "mir.Func"}:      "each function, read once as its body is walked while the walk writes the Ctx: linear in program size",
 }
@@ -51,6 +51,7 @@ func TestNb2EmitCopiesNoContext(t *testing.T) {
 	}
 	main := `import compiler/nb2/emit
 import compiler/nb2/mir
+import compiler/objfmt
 
 func main() {
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
@@ -67,6 +68,20 @@ func main() {
 		[]byte{}
 	}
 	let _ = emit.ProbeFuncs(p, []int{})
+	let mut fe = emit.NewFuncEmitter(p, true) catch {
+	case emit.NotEmitted:
+		return
+	}
+	for fi in 0..p.Funcs.Len() {
+		let mut a = objfmt.NewAmd64Asm()
+		emit.EmitFuncIn(&fe, &a, fi) catch {
+		case emit.NotEmitted:
+		}
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	emit.EmitFunc(p, &a, 0, true) catch {
+	case emit.NotEmitted:
+	}
 }
 `
 	a, err := checkDir(singleFileFS{root: root, name: "main.ergo", text: main}, root)

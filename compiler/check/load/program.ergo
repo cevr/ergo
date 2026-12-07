@@ -91,7 +91,7 @@ func Outside(units []Unit, std string) []types.Iface needs fs.Files {
 // with tables tab: held and have with the packages its imports reach that
 // held does not name, loaded from std, and their interfaces after have.
 func OutsideOne(imports []string, dir string, tab Tables, held []string, have []types.Iface, std string) ([]string, []types.Iface) needs fs.Files {
-	let pkgs = outsidePkgs(imports, dir, held, std)
+	let (pkgs, _) = outsidePkgs(imports, dir, held, std)
 	if pkgs.Len() == 0 {
 		return (held, have)
 	}
@@ -107,7 +107,7 @@ func OutsideOne(imports []string, dir string, tab Tables, held []string, have []
 // typed), so an importer binds against it and types its members
 // (expr.Deps) as it does a package of the run's (Step).
 func OutsideArts(imports []string, dir string, tab Tables, held []string, have []types.Iface, arts Map[string, option.Option[Art]], std string, threads int) ([]string, []types.Iface, Map[string, option.Option[Art]]) needs fs.Files {
-	let pkgs = outsidePkgs(imports, dir, held, std)
+	let (pkgs, m) = outsidePkgs(imports, dir, held, std)
 	if pkgs.Len() == 0 {
 		return (held, have, arts)
 	}
@@ -118,7 +118,7 @@ func OutsideArts(imports []string, dir string, tab Tables, held []string, have [
 	let ifs = Interfaces(pkgs, tab.Ext, tab.Foreign, have)
 	let mut us = []Unit{}
 	for p in pkgs {
-		us = us.Append(outsideUnit(p, tab))
+		us = us.Append(outsideUnit(p, FolderOf(p.Path, m, std), tab))
 	}
 	let mut out = arts
 	let mut done = []bool{}
@@ -163,6 +163,8 @@ func OutsideArts(imports []string, dir string, tab Tables, held []string, have [
 // the unit that first reaches it and its own path. A run holding them
 // binds and loads them with its own (LoadAll), so an importer types its
 // members against them (TypeAt); they are not typed or checked themselves.
+// Each is rooted at the folder it was loaded from (FolderOf), where its
+// single-file assets are read (FillAssets).
 func OutsideUnits(units []Unit, std string) []Unit needs fs.Files {
 	let mut held = []string{}
 	for u in units {
@@ -170,24 +172,27 @@ func OutsideUnits(units []Unit, std string) []Unit needs fs.Files {
 	}
 	let mut out = []Unit{}
 	for u in units {
-		for p in outsidePkgs(typingPaths(u.Path, bind.Imports(u.Files)), u.Dir, held, std) {
+		let (pkgs, m) = outsidePkgs(typingPaths(u.Path, bind.Imports(u.Files)), u.Dir, held, std)
+		for p in pkgs {
 			held = held.Append(p.Path)
-			out = out.Append(outsideUnit(p, u.Tab))
+			out = out.Append(outsideUnit(p, FolderOf(p.Path, m, std), u.Tab))
 		}
 	}
 	out
 }
 
-// outsideUnit is the package p, loaded from std, as a unit read with the
-// importer's tables tab.
-func outsideUnit(p task.Package, tab Tables) Unit {
+// outsideUnit is the package p, loaded from the folder dir, as a unit read
+// with the importer's tables tab.
+func outsideUnit(p task.Package, dir string, tab Tables) Unit {
 	let t = Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: p.Path[strings.LastIndex(p.Path, "/")+1 : p.Path.Len()], PkgPath: p.Path}
-	Unit{Tab: t, Files: p.Files, Paths: []string{}, Path: p.Path, Dir: "."}
+	Unit{Tab: t, Files: p.Files, Paths: []string{}, Path: p.Path, Dir: dir}
 }
 
-func outsidePkgs(imports []string, dir string, held []string, std string) []task.Package needs fs.Files {
+// outsidePkgs is the packages imports reach that held does not (Imported),
+// with the module of dir they were found against.
+func outsidePkgs(imports []string, dir string, held []string, std string) ([]task.Package, option.Option[Module]) needs fs.Files {
 	if std == "" {
-		return []task.Package{}
+		return ([]task.Package{}, option.None)
 	}
 	let mut need = false
 	for q in imports {
@@ -197,9 +202,10 @@ func outsidePkgs(imports []string, dir string, held []string, std string) []task
 		}
 	}
 	if !need {
-		return []task.Package{}
+		return ([]task.Package{}, option.None)
 	}
-	Imported(imports, held, ModuleOf(dir), std)
+	let m = ModuleOf(dir)
+	(Imported(imports, held, m, std), m)
 }
 
 // WithOutside is arts with the Arts of outside whose paths the package at
@@ -232,9 +238,19 @@ func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Ar
 	out
 }
 
-// Program is a run's units bound and loaded: each loaded package (Loaded)
-// and the unit it is (Units).
-type Program { Loaded []expr.Dep, Units []int }
+// Program is a run's units bound and loaded: each loaded package (Loaded),
+// the unit it is (Units), and any single-file embed.File assets resolved
+// for those units (Assets).
+type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset }
+
+// EmptyProgram is a run with no loaded package, unit or asset.
+func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}} }
+
+// EmptyProgramIsEmpty: the empty program stays empty.
+law EmptyProgramIsEmpty() {
+	let p = EmptyProgram()
+	p.Loaded.Len() == 0 && p.Units.Len() == 0 && p.Assets.Len() == 0
+}
 
 // Typed is one package typed: its store, what Load made of it and the
 // typer's result.
@@ -307,7 +323,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	// A Transform, not appends to a let mut, so each package's Pkg (its
 	// Ifaces shared with its importers' by loadDeps) is not copied.
 	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
-	Program{Loaded: loaded, Units: of}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
 }
 
 // LoadAllAgreesWithSerial: on seeded programs, LoadAll on 1, 2 and 4
@@ -450,7 +466,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 		case option.None:
 		}
 	}
-	Program{Loaded: loaded, Units: of}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
 }
 
 func hasDep(deps []expr.Dep, path string) bool {

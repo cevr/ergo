@@ -12,15 +12,29 @@ import strings
 // steps. The millisecond bounds below stay as the guard against a hung engine.
 func MaxCallWaitSteps() int { 2 }
 
+// ClampCallWaitSteps returns the request's wait-step bound: a positive value no
+// larger than MaxCallWaitSteps(), so zero means the maximum and a larger request
+// is capped at it.
+func ClampCallWaitSteps(n int) int {
+	if n <= 0 {
+		MaxCallWaitSteps()
+	} else if n > MaxCallWaitSteps() {
+		MaxCallWaitSteps()
+	} else {
+		n
+	}
+}
+
 // CallStepsHeld returns the wait steps a call that needs callSteps of them
-// holds the cell: its own steps when it ends inside the bound, else the bound.
-func CallStepsHeld(callSteps int) int {
-	if callSteps < MaxCallWaitSteps() { callSteps } else { MaxCallWaitSteps() }
+// holds the cell under bound: its own steps when it ends inside the bound, else
+// the bound.
+func CallStepsHeld(callSteps int, bound int) int {
+	if callSteps < bound { callSteps } else { bound }
 }
 
 // HandsOffCall reports whether a call that needs callSteps wait steps is still
-// open at the step bound, so the kernel hands it off.
-func HandsOffCall(callSteps int) bool { callSteps > MaxCallWaitSteps() }
+// open at bound, so the kernel hands it off.
+func HandsOffCall(callSteps int, bound int) bool { callSteps > bound }
 
 // DefaultWaitMs returns the 120-second code-cell waiting bound in milliseconds.
 func DefaultWaitMs() int { 120000 }

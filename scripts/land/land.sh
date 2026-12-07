@@ -5,10 +5,16 @@
 # always-checks, the regenerate commit, then under one lock: the candidate to
 # the hub, a fast-forward of the hub's main, origin's main, the work base.
 #
-#   land.sh precheck --head BRANCH=HASH...   pre-check heads; one OK or HOLD line each, and
-#                                            a REFUSED line per failed source count (run does it first)
-#   land.sh run --group G --mode ordinary|bump --head BRANCH=HASH... [--verify CMD]...
-#                                            land the heads (log: $LAND_LOG_DIR/gG.log)
+#   land.sh precheck [--write-trial] --head BRANCH=HASH...
+#                                            pre-check heads by one sequential trial merge;
+#                                            one OK or HOLD line each, and a REFUSED line
+#                                            per failed source count or reach check (run does
+#                                            it first); --write-trial leaves refs/land/trial
+#                                            at the passing heads' trial commit
+#   land.sh run --group G [--mode ordinary|bump] [--drop-bad] --head BRANCH=HASH... [--verify CMD]... [--verify-for BRANCH CMD]...
+#                                            land the heads (log: $LAND_LOG_DIR/gG.log); the mode is
+#                                            read from the candidate's diff unless stated: a head
+#                                            that changes an input of the linked compiler is a bump
 #   land.sh status                           the begun landing, if any, and whether it runs
 #   land.sh resume                           finish a landing whose process died, from a clean candidate
 #   land.sh abandon                          end a dead landing: clean lane, lease ended at main
@@ -31,6 +37,20 @@
 #   LAND_WORK         work, for the rows and lines merge drivers (work)
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
+#   LAND_RATCHET_TIMEOUT seconds for the check ratchet's regeneration (2400; it took
+#                     893-910 s on this host, 2026-12-05)
+#   LAND_RESIDUE      the residue command (go run ./scripts/residue). The Light verify
+#                     runs it with -fix first (its fixes are committed, its exit
+#                     recorded), then alone as a line: a finding left fails the landing
+#   LAND_RATCHET      the command that writes internal/selfhostcheck/testdata/
+#                     check_agree.sites again (ERGO_WRITE_RATCHET=1 go test
+#                     -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck). It runs
+#                     in the candidate before the Light verify when the batch changes
+#                     what the ratchet reads (ratchet_inputs: the two checkers, the
+#                     corpus and programs it draws, the file itself); none: nothing runs.
+#                     A failure, such as a case of the ratchet no longer drawn, fails
+#                     the landing with the test's own text: a head resolves it, never
+#                     the lander
 #   LAND_VERIFY_STOP  1: the Light verify stops at its first failed line (empty: every
 #                     line runs and the end names each failed one)
 #   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
@@ -47,6 +67,9 @@
 # The dry run's (scripts/land/dry.sh), honoured only when LAND_DRY_ROOT holds
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
+# Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
+# LAND_BODIES, LAND_STDSNAP or LAND_DODFLOOR still runs: each variable is a
+# dry case's seam, as LAND_AFTER is.
 #
 # A landing writes landing.state as it goes (group, mode, main at its start,
 # step reached, candidate, lease attempt) and holds run.lock while it, or a
@@ -82,6 +105,12 @@ setup() {
   PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
+  RATCHET_TIMEOUT=${LAND_RATCHET_TIMEOUT:-2400}
+  RESIDUE=${LAND_RESIDUE:-go run ./scripts/residue}
+  RATCHET=${LAND_RATCHET:-ERGO_WRITE_RATCHET=1 go test -count=1 -timeout ${RATCHET_TIMEOUT}s -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck}
+  BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
+  STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
+  DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
   AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
   TOOLS=${LAND_TOOLS:-run}
@@ -92,6 +121,18 @@ setup() {
   SF=$STATE_DIR/landing.state
   NL='
 '
+  TAB='	'
+  DROP_BAD=0
+  DROP_RETRY=0
+  STEP_FAILED=0
+  MODE_DERIVED=
+  MODE_FILES=
+  MODE_NOTE=
+  BODIES_CHANGED=0
+  STDSNAP_CHANGED=0
+  CURRENT_OWNER=
+  FAILED_OWNER=
+  ACTIVE_VF=
   merge_drivers
 }
 
@@ -152,19 +193,26 @@ base_head() { git -C "$BASE" rev-parse --verify --quiet HEAD; }
 # precheck reads "BRANCH HASH" lines from $1 and writes "BRANCH HASH SIDE"
 # for each head that may land to $2; it prints OK or HOLD per head and
 # fails when it holds any. A head is held when the hub's branch is not at
-# its hash, or when it conflicts in a source file with main or with a head
-# before it. A conflict in derived files alone takes the head's side of them
-# ("theirs"), and that head ends the group: a later head waits for the next.
-# Then it runs the source counts on the trial merge of the heads it passes,
-# and fails, after every HOLD and REFUSED line, when any count is over.
+# its hash, or when it conflicts in a source file with the trial merge of
+# main and the heads before it. One running commit ($cur) is judged against
+# each head in order, the merge the landing would actually test, never the
+# head pairs from their old common ancestor (a criss-cross conflicts
+# pairwise while it merges cleanly in order, Landing 480). A conflict in
+# derived files alone takes the head's side of them ("theirs"), and that
+# head ends the group: a later head waits for the next. Then it runs the
+# source counts and reach's checks on the trial merge of the heads it
+# passes, and fails, after every HOLD and REFUSED line, when any is over or
+# fails.
 precheck() {
   main=$(hub_main) || fail "the hub $HUB has no main"
   held=0
   ended=
   : >"$2"
+  cur=$main
   while read -r b h; do
     reason=
     side=ours
+    pm_out=
     tip=$(git -C "$HUB" rev-parse --verify --quiet "refs/heads/$b^{commit}" || true)
     if [ -n "$ended" ]; then
       reason="waits for the next landing: $ended takes its side of a derived file"
@@ -172,23 +220,32 @@ precheck() {
       reason="the hub's $b is at ${tip:-nothing}, not $h"
       fix=$(lane_fix "$b" "$h" "$tip") && reason="$reason; fix: $fix"
     else
-      files=$(conflicts "$main" "$h") || exit 2
-      src=$(sources "$files")
-      if [ -n "$src" ]; then
-        reason="conflict with main in source: $src"
-      elif [ -n "$files" ]; then
-        side=theirs
+      pm_out=$(git -C "$HUB" merge-tree --write-tree --name-only --no-messages "$cur" "$h")
+      pm_r=$?
+      case $pm_r in
+        0) pm_files= ;;
+        1) pm_files=$(printf '%s\n' "$pm_out" | sed 1d | sort -u) ;;
+        *) printf 'land: git merge-tree failed (%s) on the trial and %s\n' "$pm_r" "$b" >&2; exit 2 ;;
+      esac
+      if [ -n "$pm_files" ]; then
+        src=$(sources "$pm_files")
+        if [ -n "$src" ]; then
+          if [ "$cur" = "$main" ]; then
+            reason="conflict with main in source: $src"
+          else
+            reason="conflict with the heads before it in source: $src"
+          fi
+        else
+          side=theirs
+          pm_out=$(git -C "$HUB" merge-tree --write-tree --no-messages -Xtheirs "$cur" "$h")
+          pm_r=$?
+          [ "$pm_r" -le 1 ] || { printf 'land: git merge-tree -Xtheirs failed (%s) on the trial and %s\n' "$pm_r" "$b" >&2; exit 2; }
+        fi
       fi
       if [ -z "$reason" ]; then
-        while read -r b2 h2 s2; do
-          f2=$(conflicts "$h2" "$h") || exit 2
-          s=$(sources "$f2")
-          if [ -n "$s" ]; then
-            reason="conflict with $b2 in source: $s"
-            break
-          fi
-          [ -z "$f2" ] || side=theirs
-        done <"$2"
+        pm_tree=$(printf '%s\n' "$pm_out" | head -n 1)
+        cur=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
+          git -C "$HUB" commit-tree "$pm_tree" -p "$cur" -p "$h" -m "land: pre-check trial merge of $b") || exit 2
       fi
     fi
     if [ -n "$reason" ]; then
@@ -200,7 +257,38 @@ precheck() {
       [ "$side" = ours ] || ended=$b
     fi
   done <"$1"
-  source_counts "$main" "$2" || held=$((held + 1))
+  TRIAL_CUR=$cur
+  source_counts "$main" "$cur" || held=$((held + 1))
+  [ "$held" -ne 0 ] || reach_checks "$main" "$cur" || held=$((held + 1))
+  [ "$held" -eq 0 ]
+}
+
+# precheck_drop_bad checks branch tips for a multi-head --drop-bad landing
+# without rejecting source conflicts or trial-merge counts: conflicting or
+# failing heads are dropped inside do_landing and the surviving queue is
+# rebuilt and re-verified from clean $P.
+precheck_drop_bad() {
+  main=$(hub_main) || fail "the hub $HUB has no main"
+  held=0
+  : >"$2"
+  while read -r b h; do
+    side=ours
+    tip=$(git -C "$HUB" rev-parse --verify --quiet "refs/heads/$b^{commit}" || true)
+    if [ "$tip" != "$h" ]; then
+      reason="the hub's $b is at ${tip:-nothing}, not $h"
+      db_fix=$(lane_fix "$b" "$h" "$tip") && reason="$reason; fix: $db_fix"
+      echo "HOLD $b $h: $reason"
+      held=$((held + 1))
+      continue
+    fi
+    files=$(conflicts "$main" "$h") || exit 2
+    src=$(sources "$files")
+    if [ -z "$src" ] && [ -n "$files" ]; then
+      side=theirs
+    fi
+    echo "OK $b $h ($side)"
+    echo "$b $h $side" >>"$2"
+  done <"$1"
   [ "$held" -eq 0 ]
 }
 
@@ -224,18 +312,77 @@ batch_tree() {
   echo "$bt_t"
 }
 
-# source_counts runs, on the batch's trial merge tree, every check of the
-# lander that reads only source text, against main ($1) with the heads of
-# $2: today the Unreachable ratchet (the rest build or run Go). It prints
-# each refusal with the line the landing's own check prints, so a count a
-# landing would fail refuses it before a group, log, state or lease exists.
+# source_counts runs, on the batch's trial merge commit ($2), every check
+# of the lander that reads only source text, against main ($1): today the
+# Unreachable ratchet (the rest build or run Go). It prints each refusal
+# with the line the landing's own check prints, so a count a landing would
+# fail refuses it before a group, log, state or lease exists.
 source_counts() {
-  sc_tree=$(batch_tree "$1" "$2") || { echo "REFUSED: the trial merge of the batch failed: refused in precheck: nothing claimed"; return 1; }
   sc_max=${UNREACHABLE_MAX:-$(unreachable_count "$1" "$HUB")}
-  sc_have=$(unreachable_count "$sc_tree" "$HUB")
+  sc_have=$(unreachable_count "$2" "$HUB")
   [ "$sc_have" -le "$sc_max" ] && return 0
   echo "REFUSED $(unreachable_line "$sc_have" "$sc_max"): refused in precheck: nothing claimed"
   return 1
+}
+
+# reach_checks asks scripts/land/reach for the checks the trial diff ($1 to
+# $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
+# of every touched Ergo package and its importers. Each line runs on a
+# scratch checkout of the trial commit, so a landing's guards judge what it
+# would test; a failed line is a REFUSED line, before a group, log, state or
+# lease exists. Under LAND_TOOLS=skip the lines are logged, not run (a dry
+# case names LAND_REACH to see them); LAND_ERGO names the checker (the hub's
+# bin/ergo when it holds one).
+reach_checks() {
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
+    echo "-- reach: skipped (LAND_TOOLS=skip)"
+    return 0
+  fi
+  rc_diff="$1..$2"
+  rc_ergo=${LAND_ERGO:-$HUB/bin/ergo}
+  if [ ! -x "$rc_ergo" ]; then
+    echo "-- reach: no ergo binary at $rc_ergo; the importer checks are skipped"
+    rc_ergo=
+  fi
+  rc_cmd=${LAND_REACH:-go run ./scripts/land/reach}
+  REACH_ROOT=$HUB REACH_DIFF=$rc_diff REACH_TSV=$HERE/reach.tsv REACH_ERGO=$rc_ergo
+  export REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
+  rc_out=$(cd "$HUB" && sh -c "$rc_cmd" 2>&1)
+  rc_r=$?
+  unset REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
+  if [ "$rc_r" != 0 ]; then
+    echo "REFUSED reach: $rc_out"
+    return 1
+  fi
+  echo "== reach $rc_diff"
+  [ -n "$rc_out" ] || { echo "-- reach: no check"; return 0; }
+  rc_dir=
+  rc_tree=
+  if [ "$TOOLS" = run ]; then
+    rc_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make a scratch checkout"; return 1; }
+    rc_tree=$rc_dir/tree
+    GIT_INDEX_FILE=$rc_dir/index git -C "$HUB" read-tree "$2" &&
+      GIT_INDEX_FILE=$rc_dir/index git -C "$HUB" --work-tree="$rc_tree" checkout-index -a --prefix="$rc_tree/" ||
+      { echo "REFUSED reach: cannot check out the trial $2"; rm -rf "$rc_dir"; return 1; }
+  fi
+  rc_lines=$(mktemp) || { [ -z "$rc_dir" ] || rm -rf "$rc_dir"; echo "REFUSED reach: cannot keep the check lines"; return 1; }
+  printf '%s\n' "$rc_out" >"$rc_lines"
+  rc_fail=0
+  while IFS= read -r rc_line; do
+    [ -n "$rc_line" ] || continue
+    if [ "$TOOLS" = skip ]; then
+      echo "-- $rc_line (skipped: LAND_TOOLS=skip)"
+      continue
+    fi
+    echo "== $rc_line"
+    ( cd "$rc_tree" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null )
+    rc_line_r=$?
+    echo "exit $rc_line_r $(now)"
+    [ "$rc_line_r" = 0 ] || { echo "REFUSED reach: $rc_line"; rc_fail=1; }
+  done <"$rc_lines"
+  rm -f "$rc_lines"
+  [ -z "$rc_dir" ] || rm -rf "$rc_dir"
+  [ "$rc_fail" = 0 ]
 }
 
 # lane_fix prints the fetch that moves the hub's branch $1 (at $3) to $2
@@ -275,6 +422,7 @@ mark() {
 # finish files the state as gG.state with its result; no landing is begun after.
 finish_state() {
   sset result "$1"
+  rm -f "$STATE_DIR/g$G.ratchet.old" "$STATE_DIR/g$G.queue.heads" "$STATE_DIR/g$G.active.heads" "$STATE_DIR/g$G.active.verify" "$STATE_DIR/g$G.changed.bin"
   mv -f "$SF" "$STATE_DIR/g$G.state"
 }
 
@@ -288,7 +436,7 @@ lease_lifetime() {
     echo "$LEASE_SECONDS"
     return
   fi
-  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT))
+  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + RATCHET_TIMEOUT))
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     case $c in *nb2agree.sh*) s=$((s + AGREE_TIMEOUT)) ;; *) s=$((s + VERIFY_TIMEOUT)) ;; esac
@@ -337,6 +485,7 @@ bounded() {
 }
 
 step() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   echo "== $*"
   "$@"
   r=$?
@@ -345,12 +494,26 @@ step() {
 }
 
 tool() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   if [ "$TOOLS" = skip ]; then
     echo "== $*"
     echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
     return
   fi
   step bounded "$@"
+}
+
+# seamed SEAM CMD runs the shell command CMD as a tool; under LAND_TOOLS=skip
+# only when SEAM, the value of the variable that names CMD, is set (the dry
+# run's seam), else it is logged.
+seamed() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  if [ "$TOOLS" = skip ] && [ -z "$1" ]; then
+    echo "== $2"
+    echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
+    return
+  fi
+  step bounded sh -c "$2"
 }
 
 clean_lane() {
@@ -405,19 +568,25 @@ vline() {
   echo "LINE FAILED: exit $r"
   NFAIL=$((NFAIL + 1))
   FAILS="$FAILS  exit $r: $name$NL"
+  if [ -n "${CURRENT_OWNER:-}" ] && [ -z "${FAILED_OWNER:-}" ]; then
+    FAILED_OWNER=$CURRENT_OWNER
+  fi
   [ "$VERIFY_STOP" != 1 ]
 }
 
 # lander_cheap runs the lander's own checks of under about a minute, before
-# the heads' lines: residue (its fixes are committed, its exit recorded, not
-# blocking), the Unreachable ratchet, the format fixpoint, the std checks.
+# the heads' lines: residue (its -fix pass first, whose fixes are committed
+# and whose exit is recorded; then residue alone, a line: a finding left
+# fails the landing), the Unreachable ratchet, the format fixpoint, the std
+# checks.
 lander_cheap() {
-  echo "== go run ./scripts/residue -fix (recorded, not blocking)"
-  if [ "$TOOLS" = skip ]; then
-    echo "RESIDUE exit skipped $(now)"
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_RESIDUE:-}" ]; then
+    echo "-- $RESIDUE (skipped: LAND_TOOLS=skip)"
   else
-    bounded timeout "$VERIFY_TIMEOUT" go run ./scripts/residue -fix </dev/null
-    echo "RESIDUE exit $? $(now)"
+    echo "== $RESIDUE -fix (its fixes are committed; the line after it blocks)"
+    bounded timeout "$VERIFY_TIMEOUT" sh -c "$RESIDUE -fix" </dev/null
+    echo "RESIDUE -fix exit $? $(now)"
+    vline "$RESIDUE" bounded timeout "$VERIFY_TIMEOUT" sh -c "$RESIDUE" || return 1
   fi
   max=${UNREACHABLE_MAX:-$(unreachable_count "$P")}
   have=$(unreachable_count '')
@@ -433,14 +602,69 @@ lander_cheap() {
     -run 'TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority' ./internal/stage0/stdlib
 }
 
-# caller_lines runs the heads' Light verify commands, each at its timeout.
+# filter_verify writes to $3 the lines of $2 owned by a branch in $1 plus
+# global lines (empty owner).
+filter_verify() {
+  : >"$3"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $line in
+      *"$TAB"*) fv_owner=${line%%"$TAB"*} ;;
+      *) fv_owner= ;;
+    esac
+    if [ -z "$fv_owner" ]; then
+      printf '%s\n' "$line" >>"$3"
+    elif awk -v b="$fv_owner" '$1 == b { found = 1; exit } END { exit !found }' "$1"; then
+      printf '%s\n' "$line" >>"$3"
+    fi
+  done <"$2"
+}
+
+# pick_bad_head sets BAD_B and BAD_H to the offending head in $1: the head
+# named by $2 if present in $1, else the last head of $1.
+pick_bad_head() {
+  BAD_B=
+  BAD_H=
+  if [ -n "$2" ]; then
+    pb_line=$(awk -v b="$2" '$1 == b { print $1, $2; exit }' "$1")
+    if [ -n "$pb_line" ]; then
+      BAD_B=${pb_line%% *}
+      BAD_H=${pb_line#* }
+      return 0
+    fi
+  fi
+  pb_line=$(awk 'NF >= 2 { b = $1; h = $2 } END { if (b != "") print b, h }' "$1")
+  BAD_B=${pb_line%% *}
+  BAD_H=${pb_line#* }
+}
+
+# drop_head_from copies $1 to $3 omitting branch $2.
+drop_head_from() {
+  awk -v b="$2" '$1 != b { print }' "$1" >"$3.new" && mv -f "$3.new" "$3"
+}
+
+# caller_lines runs the active heads' Light verify commands, each at its timeout.
 caller_lines() {
-  while IFS= read -r c; do
+  cl_vf=${ACTIVE_VF:-$VF}
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $line in
+      *"$TAB"*)
+        cl_owner=${line%%"$TAB"*}
+        c=${line#*"$TAB"}
+        ;;
+      *)
+        cl_owner=
+        c=$line
+        ;;
+    esac
     [ -n "$c" ] || continue
     t=$VERIFY_TIMEOUT
     case $c in *nb2agree.sh*) t=$AGREE_TIMEOUT ;; esac
-    vline "$c" bounded timeout "$t" sh -c "$c" || return 1
-  done <"$VF"
+    CURRENT_OWNER=$cl_owner
+    vline "$c" bounded timeout "$t" sh -c "$c" || { CURRENT_OWNER=; return 1; }
+    CURRENT_OWNER=
+  done <"$cl_vf"
 }
 
 # lander_agree runs nb2agree, the longest check, last, when compiler/nb2 or
@@ -459,11 +683,13 @@ lander_agree() {
 # commands and nb2agree, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
 light_verify() {
-  n=$(grep -c . "$VF")
+  lv_vf=${ACTIVE_VF:-$VF}
+  n=$(grep -c . "$lv_vf" || true)
   echo "== LIGHT VERIFY ($n)"
   NRUN=0
   NFAIL=0
   FAILS=
+  CURRENT_OWNER=
   lander_cheap && caller_lines && lander_agree
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
@@ -478,6 +704,10 @@ light_verify() {
 # the lane is cleaned and the lease ended at main. After: the state stays
 # for resume, which finishes it.
 failed() {
+  if [ "$DROP_RETRY" = 1 ]; then
+    STEP_FAILED=$1
+    return "$1"
+  fi
   exec 9>&-
   hm=$(hub_main)
   om=$(origin_main)
@@ -496,6 +726,10 @@ failed() {
 }
 
 landed() {
+  # Merge rounds target one ref, never a main hash that rots during a pace
+  # hold: the trial is the landed main until the next pre-check moves it.
+  git -C "$HUB" update-ref refs/land/trial "$(git -C "$HUB" rev-parse main)" ||
+    echo "land: cannot reset refs/land/trial to the landed main"
   echo "LANDED main $(git -C "$HUB" rev-parse --short=9 main) origin $(origin_main | cut -c1-9) base $(git -C "$BASE" rev-parse --short=9 HEAD) $(now)"
   git -C "$HUB" diff --shortstat "$P..main"
   why=$(ledger_moves "$C")
@@ -554,6 +788,91 @@ land_origin() {
   land_base
 }
 
+# ratchet_inputs prints, one per line, the paths whose change can change
+# internal/selfhostcheck/testdata/check_agree.sites (TestCompilerCheckAgrees,
+# agree_test.go): the Ergo checker and checkdump and the real programs it
+# draws (compiler, examples, modules, models, benchmarks, std: programRoots,
+# corpusDirs), the Go checker it is held against (internal/stage0,
+# internal/stage0front, cmd/ergo: ergo check --json), the test's own cases
+# and seeds (internal/selfhostcheck), and the file itself.
+ratchet_inputs() {
+  printf '%s\n' compiler std examples modules models benchmarks internal/stage0 internal/stage0front \
+    cmd/ergo internal/selfhostcheck
+}
+
+# ratchet_check OLD NEW verifies that no per-(code, kind) site count of NEW
+# exceeds OLD (the candidate's pre-regeneration file, not main's: a head
+# that adds a site in its own commit carries it there). A count that rises
+# prints the code, kind, both counts and the added site lines, and fails.
+# Known limit: a count-neutral swap (one site fixed, another new, same code and kind) cannot be told from a move by counts.
+ratchet_check() {
+  awk '
+    NR == FNR {
+      if (substr($0, 1, 5) == "site " && NF >= 3) {
+        kind = ($3 == "missing" || $3 == "stage0-only") ? $3 : "extra"
+        k = $2 " " kind
+        old_cnt[k]++
+        seen[k] = 1
+        old_line[$0]++
+      }
+      next
+    }
+    {
+      if (substr($0, 1, 5) == "site " && NF >= 3) {
+        kind = ($3 == "missing" || $3 == "stage0-only") ? $3 : "extra"
+        k = $2 " " kind
+        new_cnt[k]++
+        seen[k] = 1
+        if (old_line[$0] > 0) {
+          old_line[$0]--
+        } else {
+          added[k] = added[k] "\n  " $0
+        }
+      }
+    }
+    END {
+      bad = 0
+      for (k in seen) {
+        oc = old_cnt[k] + 0
+        nc = new_cnt[k] + 0
+        if (nc > oc) {
+          if (!bad) print "RATCHET FAILED: regenerated check_agree.sites increases disagreement count"
+          bad = 1
+          printf "  %s: %d -> %d%s\n", k, oc, nc, added[k]
+        }
+      }
+      exit bad
+    }
+  ' "$1" "$2"
+}
+
+# ratchet_make writes the check ratchet again in the candidate when the
+# batch changed what it reads; a failure (a case no longer drawn, or any
+# per-(code, kind) count rising above the candidate's pre-regeneration file)
+# fails the landing with the text in the log.
+ratchet_make() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  ch=$(ratchet_inputs | xargs git diff --name-only "$P" HEAD -- | head -n 3 | tr '\n' ' ')
+  if [ -z "$ch" ]; then
+    echo "-- the check ratchet: no input changed"
+    return 0
+  fi
+  echo "-- the check ratchet: inputs changed (first: $ch)"
+  sites=internal/selfhostcheck/testdata/check_agree.sites
+  old=$STATE_DIR/g$G.ratchet.old
+  if [ -f "$sites" ]; then
+    cp "$sites" "$old" || failed 1
+  else
+    : >"$old" || failed 1
+  fi
+  seamed "${LAND_RATCHET:-}" "$RATCHET"
+  if [ -f "$sites" ] && ! ratchet_check "$old" "$sites"; then
+    rm -f "$old"
+    failed 1
+  fi
+  rm -f "$old"
+}
+
 # prebuilt_inputs prints, one per line, what scripts/nativert-prebuilt reads
 # at commit $1: its own source, compiler/nativert/nativert.ergo (whose
 # FreestandingFlags() are its flags) and the headers and units that
@@ -579,6 +898,7 @@ prebuilt_inputs() {
 # candidate when its inputs at main and the candidate, or the file itself,
 # differ; a host that cannot (LAND_PREBUILT=check) fails the landing then.
 prebuilt_make() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$({ prebuilt_inputs "$P"; prebuilt_inputs HEAD; echo compiler/nativert/prebuilt_linux_amd64.ergo; } |
     sort -u | xargs git diff --name-only "$P" HEAD -- | tr '\n' ' ')
   if [ -z "$ch" ]; then
@@ -593,6 +913,167 @@ prebuilt_make() {
   tool go run ./scripts/nativert-prebuilt -check
 }
 
+# changed_for TARGET asks scripts/land/changed (go list -deps closure matching
+# internal/linked/stamp.go) whether $P..HEAD intersects TARGET's inputs.
+# Returns 0 (first 3 matched paths on stdout) when changed, 1 when unchanged,
+# 2 on tool error.
+changed_for() {
+  cf_bin=$STATE_DIR/g$G.changed.bin
+  if [ ! -x "$cf_bin" ]; then
+    if [ -n "${LAND_DRY_ROOT:-}" ]; then
+      cf_build=$( (cd "$HERE/../.." && go build -o "$cf_bin" ./scripts/land/changed) 2>&1 )
+    else
+      cf_build=$(go build -o "$cf_bin" ./scripts/land/changed 2>&1)
+    fi
+    cf_br=$?
+    if [ "$cf_br" != 0 ]; then
+      printf 'CHANGED BUILD FAILED (%s, exit %s): %s\n' "$1" "$cf_br" "$cf_build"
+      return 2
+    fi
+  fi
+  cf_out=$("$cf_bin" -dir "$LANE" -base "$P" "$1" 2>&1)
+  cf_r=$?
+  case $cf_r in
+    0) printf '%s\n' "$cf_out" | head -n 3 | tr '\n' ' '; return 0 ;;
+    1) return 1 ;;
+    *) printf 'CHANGED FAILED (%s, exit %s): %s\n' "$1" "$cf_r" "$cf_out"; return 2 ;;
+  esac
+}
+
+# derive_mode BASE HEADS reads the landing's mode from the candidate's diff:
+# a diff that touches an input of the linked compiler (scripts/land/changed
+# target linked, which asks the generator for its own input list) is a bump,
+# anything else ordinary. It diffs BASE against the heads' trial merge tree,
+# made in the hub's object store, so nothing is merged and nothing is checked
+# out. Sets MODE_DERIVED and, for a bump, MODE_FILES (the first three changed
+# inputs), and fails when the input list cannot be computed.
+derive_mode() {
+  dm_bin=$STATE_DIR/land-mode.changed
+  dm_build=$( (cd "$HUB" && go build -o "$dm_bin" ./scripts/land/changed) 2>&1 )
+  dm_r=$?
+  if [ "$dm_r" != 0 ]; then
+    echo "CHANGED BUILD FAILED (mode, exit $dm_r): $dm_build" >&2
+    return 2
+  fi
+  dm_tree=$(batch_tree "$1" "$2" 2>&1) || { echo "MODE FAILED (trial merge): $dm_tree" >&2; return 2; }
+  dm_out=$("$dm_bin" -dir "$HUB" -base "$1" -head "$dm_tree" linked 2>&1)
+  dm_r=$?
+  case $dm_r in
+    0)
+      MODE_DERIVED=bump
+      MODE_FILES=$(printf '%s\n' "$dm_out" | head -n 3 | tr '\n' ' ')
+      ;;
+    1)
+      MODE_DERIVED=ordinary
+      MODE_FILES=
+      ;;
+    *)
+      echo "MODE FAILED (linked, exit $dm_r): $dm_out" >&2
+      return 2
+      ;;
+  esac
+  return 0
+}
+
+# bodies_make runs exportgen and update-bodies.sh when bodies' closure changed.
+bodies_make() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  BODIES_CHANGED=0
+  ch=$(changed_for bodies)
+  r=$?
+  if [ "$r" = 1 ]; then
+    echo "-- bodies: no input changed"
+    return 0
+  fi
+  if [ "$r" != 0 ]; then
+    echo "$ch"
+    failed 1
+    return 1
+  fi
+  BODIES_CHANGED=1
+  echo "-- bodies: inputs changed (first: $ch)"
+  if [ -n "${LAND_BODIES:-}" ]; then
+    seamed "$LAND_BODIES" "$BODIES"
+  else
+    tool go run ./scripts/exportgen
+    tool sh scripts/land/update-bodies.sh
+  fi
+}
+
+# stdsnap_make runs stdlaws and -update-std-snapshot when stdsnap's closure changed.
+stdsnap_make() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  STDSNAP_CHANGED=0
+  ch=$(changed_for stdsnap)
+  r=$?
+  if [ "$r" = 1 ]; then
+    echo "-- stdsnap: no input changed"
+    return 0
+  fi
+  if [ "$r" != 0 ]; then
+    echo "$ch"
+    failed 1
+    return 1
+  fi
+  STDSNAP_CHANGED=1
+  echo "-- stdsnap: inputs changed (first: $ch)"
+  if [ -n "${LAND_STDSNAP:-}" ]; then
+    seamed "$LAND_STDSNAP" "$STDSNAP"
+  else
+    tool go run ./scripts/stdlaws
+    tool go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot
+  fi
+}
+
+# dodfloor_make runs dodfloor -check when dodfloor's closure changed.
+dodfloor_make() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  ch=$(changed_for dodfloor)
+  r=$?
+  if [ "$r" = 1 ]; then
+    echo "-- dodfloor: no input changed"
+    return 0
+  fi
+  if [ "$r" != 0 ]; then
+    echo "$ch"
+    failed 1
+    return 1
+  fi
+  echo "-- dodfloor: inputs changed (first: $ch)"
+  seamed "${LAND_DODFLOOR:-}" "$DODFLOOR"
+}
+
+# run_candidate runs gated regenerations, builds and light_verify on ACTIVE_HF.
+run_candidate() {
+  mark merged
+  prebuilt_make
+  bodies_make
+  if [ "$MODE" = bump ]; then
+    tool go run ./scripts/linked
+    tool go build -o bin/ergo ./cmd/ergo
+  fi
+  stdsnap_make
+  if [ "$MODE" = bump ]; then
+    tool go run ./scripts/linked
+    tool go build -o bin/ergo ./cmd/ergo
+  fi
+  tool go build ./...
+  if [ "$STDSNAP_CHANGED" = 1 ]; then
+    tool go test -count=1 -run '^TestStdSnapshotIsCurrent$' ./internal/stage0front
+  fi
+  if [ "$BODIES_CHANGED" = 1 ]; then
+    tool go test -count=1 -run '^TestBodyTableIsCurrent$' ./runtime/v1
+  fi
+  tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
+  dodfloor_make
+  [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
+  ratchet_make
+  mark regenerated
+  filter_verify "$ACTIVE_HF" "$VF" "$ACTIVE_VF"
+  [ "$STEP_FAILED" = 0 ] || return 0
+  light_verify || { echo "exit 1 $(now)"; failed 1; }
+}
+
 # do_landing builds the candidate in the clean lane and lands it. Every
 # derived tool runs in the candidate, from the candidate's own copy, so the
 # candidate's tools make the candidate's files.
@@ -604,34 +1085,56 @@ do_landing() {
   branches=$(cut -d' ' -f1 "$HF" | tr '\n' ' ')
   # shellcheck disable=SC2086
   step git fetch -q "$HUB" main $branches
-  step git checkout -q -B "$PREFIX$G" "$P"
-  while read -r b h s; do
-    step merge_tip "$h" "$s" </dev/null
-  done <"$HF"
-  mark merged
-  prebuilt_make
-  tool go run ./scripts/exportgen
-  tool sh scripts/land/update-bodies.sh
-  if [ "$MODE" = bump ]; then
-    tool go run ./scripts/linked
-    tool go build -o bin/ergo ./cmd/ergo
-  fi
-  tool go run ./scripts/stdlaws
-  tool go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot
-  if [ "$MODE" = bump ]; then
-    tool go run ./scripts/linked
-    tool go build -o bin/ergo ./cmd/ergo
-  fi
-  tool go build ./...
-  tool go test -count=1 -run '^TestStdSnapshotIsCurrent$' ./internal/stage0front
-  tool go test -count=1 -run '^TestBodyTableIsCurrent$' ./runtime/v1
-  tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
-  tool go run ./scripts/dodfloor -check
-  [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
-  mark regenerated
-  light_verify || { echo "exit 1 $(now)"; failed 1; }
-  echo "exit 0 $(now)"
-  mark verified
+  QUEUE_HF=$STATE_DIR/g$G.queue.heads
+  ACTIVE_HF=$STATE_DIR/g$G.active.heads
+  ACTIVE_VF=$STATE_DIR/g$G.active.verify
+  cp "$HF" "$QUEUE_HF" || failed 1
+  retry=0
+  while :; do
+    STEP_FAILED=0
+    FAILED_OWNER=
+    DROP_RETRY=0
+    [ "$retry" = 0 ] || clean_lane
+    step git checkout -q -B "$PREFIX$G" "$P"
+    qn=$(grep -c . "$QUEUE_HF" || true)
+    : >"$ACTIVE_HF"
+    while read -r b h s; do
+      [ -n "$b" ] || continue
+      if [ "$DROP_BAD" = 1 ] && [ "$qn" -gt 1 ]; then
+        echo "== merge_tip $h $s"
+        if ! merge_tip "$h" "$s" </dev/null; then
+          echo "DROPPED $b $h conflict"
+          continue
+        fi
+        echo "exit 0 $(now)"
+      else
+        step merge_tip "$h" "$s" </dev/null
+      fi
+      printf '%s %s %s\n' "$b" "$h" "$s" >>"$ACTIVE_HF"
+    done <"$QUEUE_HF"
+    ACTIVE_N=$(grep -c . "$ACTIVE_HF" || true)
+    if [ "$ACTIVE_N" -eq 0 ]; then
+      echo "no heads left after conflict drops"
+      failed 7
+    fi
+    if [ "$DROP_BAD" = 1 ] && [ "$ACTIVE_N" -gt 1 ]; then
+      DROP_RETRY=1
+    fi
+    run_candidate
+    if [ "$STEP_FAILED" = 0 ]; then
+      DROP_RETRY=0
+      echo "exit 0 $(now)"
+      mark verified
+      break
+    fi
+    DROP_RETRY=0
+    pick_bad_head "$ACTIVE_HF" "$FAILED_OWNER"
+    echo "DROPPED $BAD_B $BAD_H verify"
+    drop_head_from "$ACTIVE_HF" "$BAD_B" "$QUEUE_HF"
+    rm -f "$STATE_DIR/g$G.ratchet.old" "$STATE_DIR/g$G.changed.bin"
+    clean_lane
+    retry=$((retry + 1))
+  done
   git add -A && git commit -q -m "chore: regenerate after landing g$G" || true
   [ -z "$(git status --short --untracked-files=no)" ] ||
     { echo "dirty after regen"; git status --short | head; failed 6; }
@@ -655,6 +1158,8 @@ load() {
   MODE=$(sget mode)
   P=$(sget main)
   C=$(sget candidate)
+  DROP_BAD=$(sget drop_bad)
+  DROP_BAD=${DROP_BAD:-0}
   HF=$STATE_DIR/g$G.heads
   VF=$STATE_DIR/g$G.verify
   LOG=$LOGS/g$G.log
@@ -702,10 +1207,14 @@ say_dead() {
 parse_heads() {
   HEADS=
   VERIFY=
+  VERIFY_OWNERS=
   G=
   MODE=
+  DROP_BAD=0
+  WRITE_TRIAL=0
   while [ "$#" -gt 0 ]; do
     case $1 in
+      --write-trial) WRITE_TRIAL=1; shift ;;
       --head)
         [ "$#" -ge 2 ] || fail '--head needs BRANCH=HASH'
         b=${2%%=*}
@@ -718,15 +1227,31 @@ parse_heads() {
       --verify)
         [ "$#" -ge 2 ] || fail '--verify needs a command'
         case $2 in *"$NL"*) fail 'a --verify command is one line' ;; esac
-        VERIFY="$VERIFY$2$NL"
+        VERIFY="$VERIFY$TAB$2$NL"
         shift 2
         ;;
+      --verify-for)
+        [ "$#" -ge 3 ] || fail '--verify-for needs BRANCH CMD'
+        git check-ref-format --branch "$2" >/dev/null 2>&1 || fail "not a branch name: $2"
+        case $3 in *"$NL"*) fail 'a --verify-for command is one line' ;; esac
+        VERIFY="$VERIFY$2$TAB$3$NL"
+        VERIFY_OWNERS="$VERIFY_OWNERS$2$NL"
+        shift 3
+        ;;
+      --drop-bad) DROP_BAD=1; shift ;;
       --group) [ "$#" -ge 2 ] || fail '--group needs a name'; G=$2; shift 2 ;;
       --mode) [ "$#" -ge 2 ] || fail '--mode needs ordinary or bump'; MODE=$2; shift 2 ;;
       *) fail "unknown argument: $1" ;;
     esac
   done
   [ -n "$HEADS" ] || fail 'no --head'
+  if [ -n "$VERIFY_OWNERS" ]; then
+    printf '%s' "$VERIFY_OWNERS" | while IFS= read -r vo; do
+      [ -n "$vo" ] || continue
+      printf '%s' "$HEADS" | awk -v b="$vo" '$1 == b { ok = 1; exit } END { exit !ok }' ||
+        fail "--verify-for branch not in --head list: $vo"
+    done || exit 1
+  fi
 }
 
 cmd_precheck() {
@@ -735,6 +1260,11 @@ cmd_precheck() {
   printf '%s' "$HEADS" >"$tmp.in"
   precheck "$tmp.in" "$tmp"
   r=$?
+  if [ "$r" = 0 ] && [ "$WRITE_TRIAL" = 1 ]; then
+    git -C "$HUB" update-ref refs/land/trial "$TRIAL_CUR" ||
+      { rm -f "$tmp" "$tmp.in"; fail 'cannot write refs/land/trial'; }
+    echo "TRIAL refs/land/trial $TRIAL_CUR"
+  fi
   rm -f "$tmp" "$tmp.in"
   return "$r"
 }
@@ -742,7 +1272,7 @@ cmd_precheck() {
 cmd_run() {
   parse_heads "$@"
   case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
-  case $MODE in ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
+  case $MODE in '' | ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
   need
   run_lock || fail 'a landing is running (run.lock is held)'
   [ ! -f "$SF" ] || { load; say_dead; exit 3; }
@@ -754,17 +1284,33 @@ cmd_run() {
   P=$(hub_main) || fail 'the hub has no main'
   tmp=$(mktemp) || fail 'mktemp'
   printf '%s' "$HEADS" >"$tmp.in"
-  pre=$(precheck "$tmp.in" "$tmp")
+  hn=$(grep -c . "$tmp.in" || true)
+  if [ "$DROP_BAD" = 1 ] && [ "$hn" -gt 1 ]; then
+    pre=$(precheck_drop_bad "$tmp.in" "$tmp")
+  else
+    pre=$(precheck "$tmp.in" "$tmp")
+  fi
   r=$?
   printf '%s\n' "$pre"
   rm -f "$tmp.in"
   [ "$r" = 0 ] || { rm -f "$tmp"; fail "the pre-check holds a head or refuses a source count; nothing begun"; }
+  derive_mode "$P" "$tmp" || { rm -f "$tmp"; fail 'cannot derive the mode from the candidate diff'; }
+  case $MODE in
+    '') MODE=$MODE_DERIVED ;;
+    ordinary)
+      [ "$MODE_DERIVED" = ordinary ] ||
+        { rm -f "$tmp"; fail "MODE: bump needed: $MODE_FILES (a head changes an input of the linked compiler; leave --mode out, or state bump)"; } ;;
+  esac
+  if [ "$MODE" = bump ] && [ "$MODE_DERIVED" = ordinary ]; then
+    MODE_NOTE='MODE: bump stated, ordinary would do'
+  fi
   mv -f "$tmp" "$HF" || fail "cannot write $HF"
   printf '%s' "$VERIFY" >"$VF"
-  printf 'group=%s\nmode=%s\nmain=%s\nattempt=1\npid=%s\nstep=begin\n' "$G" "$MODE" "$P" "$$" >"$SF"
+  printf 'group=%s\nmode=%s\nmain=%s\ndrop_bad=%s\nattempt=1\npid=%s\nstep=begin\n' "$G" "$MODE" "$P" "$DROP_BAD" "$$" >"$SF"
   out=$(lease_begin 1) || { mv -f "$SF" "$STATE_DIR/g$G.state"; fail "landing-begin refused: $out$(stale_said "$out")"; }
   exec 3>&1 >>"$LOG" 2>&1
   echo "# landing g$G MODE $MODE on main $P $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [ -z "$MODE_NOTE" ] || echo "$MODE_NOTE"
   lease_said "$out"
   printf '%s\n' "$pre"
   do_landing

@@ -1,3 +1,4 @@
+import compiler/check/load
 import content
 import dense
 import filepath
@@ -146,31 +147,27 @@ type DiscoveredAsset {
 	Companions []content.CompanionAsset,
 }
 
-func resolveAssetAbsPath(req DiscoverRequest) string fails DiscoveryProblem needs fs.Files {
-	if IsRelativeAssetPath(req.ImportPath) {
-		return filepath.Clean(filepath.Join([]string{req.PackageDir, req.ImportPath}))
+func resolveAssetAbsPath(req DiscoverRequest) load.AssetFile fails DiscoveryProblem needs fs.Files {
+	let (baseDir, relInput) = if IsRelativeAssetPath(req.ImportPath) {
+		(req.PackageDir, req.ImportPath)
+	} else {
+		if req.ModName == "" {
+			return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+		}
+		let prefix = req.ModName + "/"
+		if !strings.HasPrefix(req.ImportPath, prefix) {
+			return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " is outside module " + req.ModName}
+		}
+		(req.ModRoot, req.ImportPath[prefix.Len():req.ImportPath.Len()])
 	}
-	if req.ModName == "" {
+	load.ReadAsset(req.ModRoot, baseDir, relInput) catch {
+	case load.AssetEscapes:
 		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
-	}
-	let prefix = req.ModName + "/"
-	if !strings.HasPrefix(req.ImportPath, prefix) {
-		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " is outside module " + req.ModName}
-	}
-	let relInMod = req.ImportPath[prefix.Len():req.ImportPath.Len()]
-	let candidate = filepath.Clean(filepath.Join([]string{req.ModRoot, relInMod}))
-	let info = fs.Files.Stat(candidate) catch {
-	case fs.NotFound:
-		return UnreadableAsset{Path: candidate, Reason: "not found"}
-	case fs.Denied:
-		return UnreadableAsset{Path: candidate, Reason: "permission denied"}
-	case fs.Failed as f:
-		return UnreadableAsset{Path: candidate, Reason: f.Reason}
-	}
-	if info.Dir {
+	case load.AssetIsDir:
 		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " resolves to a directory"}
+	case load.AssetUnreadable as u:
+		return UnreadableAsset{Path: u.Path, Reason: u.Reason}
 	}
-	candidate
 }
 
 // DiscoverAsset resolves, confines, reads, and loads companions for an imported asset.
@@ -178,14 +175,8 @@ func DiscoverAsset(req DiscoverRequest) DiscoveredAsset fails DiscoveryProblem n
 	if req.ModRoot == "" {
 		return MissingModule
 	}
-	let absAsset = try resolveAssetAbsPath(req)
-	let rel = filepath.Rel(req.ModRoot, absAsset) catch {
-	case filepath.NotRelative:
-		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
-	}
-	if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
-	}
+	let asset = try resolveAssetAbsPath(req)
+	let rel = asset.RelPath
 	if strings.HasSuffix(rel, ".ergo") {
 		return TargetIsErgo{ImportPath: req.ImportPath}
 	}
@@ -195,22 +186,14 @@ func DiscoverAsset(req DiscoverRequest) DiscoveredAsset fails DiscoveryProblem n
 	case option.None:
 		return NoMatchingRule{RelPath: rel}
 	}
-	let rawText = fs.Files.ReadFile(absAsset) catch {
-	case fs.NotFound:
-		return UnreadableAsset{Path: rel, Reason: "not found"}
-	case fs.Denied:
-		return UnreadableAsset{Path: rel, Reason: "permission denied"}
-	case fs.Failed as f:
-		return UnreadableAsset{Path: rel, Reason: f.Reason}
-	}
 	let comps = try loadCompanionAssets(req.ModRoot, rule.Companions)
 	let canon = if req.ModName == "" { rel } else { req.ModName + "/" + rel }
 	DiscoveredAsset{
 		Rule:       rule,
 		RelPath:    rel,
-		AbsPath:    absAsset,
+		AbsPath:    asset.AbsPath,
 		CanonPath:  canon,
-		Bytes:      rawText.Bytes(),
+		Bytes:      asset.Bytes,
 		Companions: comps,
 	}
 }
@@ -246,7 +229,41 @@ func loadCompanionAssets(modRoot string, patterns []string) []content.CompanionA
 			out = out.Append(content.CompanionAsset{Path: rel, Bytes: text.Bytes()})
 		}
 	}
-	out
+	let sorted = slices.SortFunc(out, func(a content.CompanionAsset, b content.CompanionAsset) int { strings.Compare(a.Path, b.Path) })
+	sorted
+}
+
+// DiscoverAssetSortsCompanionsCanonically: rule.Companions pattern order
+// never changes the companion list, and Companions arrives strictly sorted
+// by path (docs/spec/content-mappers.md, Core contract 2).
+law DiscoverAssetSortsCompanionsCanonically(a string, b string) {
+	let m = fstest.NewMemory()
+	let files = []string{"/mod/queries/users.sql", "/mod/alpha/a.sql", "/mod/zeta/z.sql"}
+	let bodies = []string{"select 1", b, a}
+	for i in 0..files.Len() {
+		m.MkdirAll(filepath.Dir(files[i])) catch { case fs.Denied | fs.Failed: return false }
+		m.WriteFile(files[i], bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let fwd = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build alpha/*.sql zeta/*.sql\n") catch { case RuleParseError: return false }
+	let rev = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build zeta/*.sql alpha/*.sql\n") catch { case RuleParseError: return false }
+	let req = func(rules []MapRule) DiscoverRequest {
+		DiscoverRequest{ModRoot: "/mod", ModName: "demo", PackageDir: "/mod/pkg", PackagePath: "demo/pkg", ImportPath: "../queries/users.sql", Rules: rules}
+	}
+	let forward = with context { fs.Files: m } {
+		DiscoverAsset(req(fwd)) catch { case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError: return false }
+	}
+	let reverse = with context { fs.Files: m } {
+		DiscoverAsset(req(rev)) catch { case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError: return false }
+	}
+	let fc = forward.Companions
+	let rc = reverse.Companions
+		fc.Len() == 2 && rc.Len() == 2 &&
+		fc[0].Path == "alpha/a.sql" && fc[1].Path == "zeta/z.sql" &&
+		rc[0].Path == "alpha/a.sql" && rc[1].Path == "zeta/z.sql" &&
+		strings.Compare(fc[0].Path, fc[1].Path) < 0 &&
+		strings.Compare(rc[0].Path, rc[1].Path) < 0 &&
+		fc[0].Bytes == b.Bytes() && fc[1].Bytes == a.Bytes() &&
+		rc[0].Bytes == b.Bytes() && rc[1].Bytes == a.Bytes()
 }
 
 func hasGlobMeta(pattern string) bool {
@@ -486,14 +503,6 @@ func existsRegularFile(path string) bool needs fs.Files {
 	!st.Dir
 }
 
-func existsDir(path string) bool needs fs.Files {
-	let st = fs.Files.Stat(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
-	}
-	st.Dir
-}
-
 // PackageCount returns the number of discovered packages in s.
 func PackageCount(s PkgStore) uint32 {
 	s.PkgCount
@@ -604,7 +613,7 @@ func discover(workDir string, targets []string, across bool) PkgStore fails Disc
 				strings.TrimSuffix(raw, "/...")
 			}
 			let startDir = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
-			if !existsDir(startDir) {
+			if !fs.IsDir(startDir) {
 				return DiscoverError{Path: raw, Reason: "target directory does not exist"}
 			}
 			let modID = try ensureEnclosingModule(&store, startDir)

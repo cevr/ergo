@@ -1,0 +1,163 @@
+// The embed checks of an "embedded" builtin call: its type is string,
+// []byte or embed.FS, its pattern is a constant string, and it stands as
+// the whole initializer of an immutable package let (embed.go embedCall,
+// whose four texts this port keeps exactly).
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// embedCheck reports the embed misuses the typer can see, in the Go
+// checker's order: the let it stands in, then its type, then its pattern.
+// A type the typer leaves invalid or a call of another wrapper is no
+// finding.
+func embedCheck(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], args []dense.ID[store.TKey]) {
+	if args.Len() != 1 {
+		return
+	}
+	if !embedLetInitializer(k, t.file, x) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "embed stands only as the whole initializer of an immutable package let"})
+		return
+	}
+	if !embedTypeIsAsset(s, k, args[0]) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "embed's type is string, []byte or embed.FS, not \(typePrint(*s, k, *t, args[0]))"})
+		return
+	}
+	let p = k.Parsed[t.file]
+	if p.Failed || syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+		return
+	}
+	let ce = syntax.CallExprOf(p.Tree, x)
+	if syntax.Len(ce.Args) != 1 {
+		return
+	}
+	let arg = syntax.Item(p.Tree, ce.Args, 0)
+	if !isConst(k, t.file, arg) || constKind(k, t.file, arg) != 3 {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: arg, Code: "S108", Message: "embed's path pattern is a constant string"})
+	}
+}
+
+// embedLetInitializer is whether x is the whole value of an immutable
+// package let's one named spec (embed.go: the spec's only name is not _).
+func embedLetInitializer(k Pkg, file int, x dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[file]
+	if p.Failed {
+		return false
+	}
+	let tr = p.Tree
+	let decls = syntax.FileOf(tr, syntax.Root(tr)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(tr, decls, i)
+		if syntax.KindOf(tr, d) != syntax.KVarDecl {
+			continue
+		}
+		let vd = syntax.VarDeclOf(tr, d)
+		if vd.Mut >= 0 || syntax.KindOf(tr, vd.Spec) != syntax.KVarSpec {
+			continue
+		}
+		let vs = syntax.VarSpecOf(tr, vd.Spec)
+		if syntax.Len(vs.Names) != 1 || types.NameText(p, syntax.Item(tr, vs.Names, 0)) == "_" {
+			continue
+		}
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: v}:
+			if v == x {
+				return true
+			}
+		case option.None:
+		}
+	}
+	false
+}
+
+// embedTypeIsAsset is whether ty is a string, a []byte, or the embed.FS
+// tree. Stage 0 reads the tree's declaration's runtime Go type (embed.go
+// embedTree); the self-hosted pool keeps no Go target, so it reads the two
+// forms the type takes: an imported declaration (an instance of embed's FS,
+// the no-tables program route) or a foreign table entry keyed "embed.FS"
+// (the Go-written tables' route).
+func embedTypeIsAsset(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KBasic {
+		return store.BasicOrdinal(s, ty) == 2
+	}
+	if kind == store.KSlice {
+		let ops = store.OperandsOf(*s, ty)
+		return ops.Len() == 1 && store.KindOfType(*s, ops[0]) == store.KBasic && store.BasicOrdinal(s, ops[0]) == 9
+	}
+	if kind == store.KForeign {
+		let f = store.ArgOf(*s, ty)
+		return f >= 0 && f < k.Foreign.Len() && k.Foreign[f].Key == "embed.FS"
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(*s, ty)
+		if int(o.Import) == store.ForeignBit {
+			return int(o.Decl) < k.Foreign.Len() && k.Foreign[int(o.Decl)].Key == "embed.FS"
+		}
+		let j = int(o.Import) - 1
+		if j < 0 || j >= k.Ifaces.Len() || k.Ifaces[j].Path != "embed" {
+			return false
+		}
+		let ds = k.Ifaces[j].Decls
+		return int(o.Decl) < ds.Len() && ds[int(o.Decl)].Name == "FS"
+	}
+	false
+}
+
+// EmbedMisuseIsDiagnosed: a drawn misuse of each kind draws exactly its
+// finding at its node, and a correct embed draws none.
+law EmbedMisuseIsDiagnosed(n int) {
+	let file = "f\(n % 7).txt"
+	let wrapper = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\n"
+	let typeDiags = embedDiags(wrapper + "let a = File[int](\"\(file)\")\n")
+	if typeDiags.Len() != 1 || typeDiags[0].Message != "embed's type is string, []byte or embed.FS, not int" {
+		return false
+	}
+	let patternDiags = embedDiags(wrapper + "let p = \"a.txt\"\nlet a = File[string](p)\n")
+	if patternDiags.Len() != 1 || patternDiags[0].Message != "embed's path pattern is a constant string" {
+		return false
+	}
+	let letDiags = embedDiags(wrapper + "func f() string {\n\tFile[string](\"\(file)\")\n\n\t\"ok\"\n}\n")
+	if letDiags.Len() != 1 || letDiags[0].Message != "embed stands only as the whole initializer of an immutable package let" {
+		return false
+	}
+	embedDiags(wrapper+"let a = File[string](\"\(file)\")\n").Len() == 0 && embedTypeTableHolds()
+}
+
+// embedTypeTableHolds: string, []byte and the embed.FS tree are asset
+// types; int is not. The tree is the foreign entry keyed "embed.FS", the
+// seam the self-hosted foreign table has (types.Foreign has no Go target).
+func embedTypeTableHolds() bool {
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse("func f() {}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let table = []types.Foreign{types.Foreign{Qual: "embed", Name: "FS", Arity: 0, Path: "embed", Print: "embed.FS", Key: "embed.FS", Variants: []int{}}}
+	let k = Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
+	let mut at = -1
+	for i, f in k.Foreign {
+		if f.Key == "embed.FS" {
+			at = i
+		}
+	}
+	let mut dep = types.EmptyIface("embed")
+	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "FS", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}
+	let imported = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{dep}, false)
+	let inst = store.TInstance(&s, store.XRef{Import: 1, Decl: 0}, []dense.ID[store.TKey]{})
+	at >= 0 && embedTypeIsAsset(&s, k, store.TForeign(&s, at)) && embedTypeIsAsset(&s, imported, inst) && embedTypeIsAsset(&s, k, store.TBasic(&s, 2)) && embedTypeIsAsset(&s, k, store.TSlice(&s, store.TBasic(&s, 9))) && !embedTypeIsAsset(&s, k, store.TBasic(&s, 3))
+}
+
+// embedDiags is the lookup diagnostics Check finds in src, a package path
+// "embed" whose File is the builtin wrapper.
+func embedDiags(src string) []LookupDiag {
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("embed", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.LookupDiags
+}

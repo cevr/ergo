@@ -1554,11 +1554,12 @@ type CodecFields_hand struct {
 	F_endLoans  *bool
 	F_endKept   *bool
 	F_hostLend  *bool
+	F_withLend  *bool
 	F_ret       *syntax.Expr
 }
 
 func CodecFieldsOf_hand(v *hand) CodecFields_hand {
-	return CodecFields_hand{F_at: &v.at, F_how: &v.how, F_lend: &v.lend, F_yieldRoot: &v.yieldRoot, F_failed: &v.failed, F_provider: &v.provider, F_root: &v.root, F_endLoans: &v.endLoans, F_endKept: &v.endKept, F_hostLend: &v.hostLend, F_ret: &v.ret}
+	return CodecFields_hand{F_at: &v.at, F_how: &v.how, F_lend: &v.lend, F_yieldRoot: &v.yieldRoot, F_failed: &v.failed, F_provider: &v.provider, F_root: &v.root, F_endLoans: &v.endLoans, F_endKept: &v.endKept, F_hostLend: &v.hostLend, F_withLend: &v.withLend, F_ret: &v.ret}
 }
 
 type CodecFields_harnessUse struct {

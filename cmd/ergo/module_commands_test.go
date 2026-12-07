@@ -188,8 +188,30 @@ func TestModuleCommands(t *testing.T) {
 		t.Fatalf("empty pattern: exit %d\n%s\n%s", code, out, err)
 	}
 	write("b/b.ergo", "test Independent { assert true }\n")
+	// A defect while the package initializes stops the module run before
+	// the later packages (docs/decisions.md 2026-12-06), and leaves no
+	// receipt for a package after it: z runs first, so a and b are after.
+	write("z/z.ergo", "func Value(x int) int { x }\nfunc at(xs []int, i int) int { xs[i] }\nlet bad = at([]int{}, 1)\ntest Fine { assert true }\n")
+	receipts := t.TempDir()
+	if out, err, code = run("test", "./...", "--receipt", receipts); code != 2 || !strings.Contains(err, "panic: runtime error: index out of range") || strings.Contains(out, "package tree/a") {
+		t.Fatalf("a package-init defect must stop later packages: exit %d\n%s\n%s", code, out, err)
+	}
+	for _, after := range []string{"tree/a.json", "tree/b.json"} {
+		if _, statErr := os.Stat(filepath.Join(receipts, after)); !os.IsNotExist(statErr) {
+			t.Fatalf("a package-init defect left a receipt after it (%s): %v", after, statErr)
+		}
+	}
+	// A defect in a test's body fails only that test: the later packages
+	// run and their receipts are published, and the module exits 2
+	// (docs/decisions.md 2026-12-06).
 	write("z/z.ergo", "func Value(x int) int { x }\nfunc at(xs []int, i int) int { xs[i] }\ntest Breaks { assert at([]int{}, 1) == 0 }\n")
-	if out, err, code = run("test", "./..."); code != 2 || !strings.Contains(out, "FAIL Breaks") || strings.Contains(out, "package tree/a") {
-		t.Fatalf("module defect must stop later packages: exit %d\n%s\n%s", code, out, err)
+	receipts = t.TempDir()
+	if out, err, code = run("test", "./...", "--receipt", receipts); code != 2 || !strings.Contains(out, "package tree/z") || !strings.Contains(out, "FAIL Breaks: defect: ") || !strings.Contains(out, "package tree/a") || !strings.Contains(out, "package tree/b") || !strings.Contains(err, "error: 1 of 1 tests failed") {
+		t.Fatalf("a body defect must fail its test, run the later packages and exit 2: exit %d\n%s\n%s", code, out, err)
+	}
+	for _, after := range []string{"tree/a.json", "tree/b.json"} {
+		if _, statErr := os.Stat(filepath.Join(receipts, after)); statErr != nil {
+			t.Fatalf("a body defect left no receipt for a later package (%s): %v", after, statErr)
+		}
 	}
 }

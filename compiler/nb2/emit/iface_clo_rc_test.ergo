@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
@@ -89,7 +90,7 @@ test EmitFoundRC1IfaceMakeOFuncRefLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let p = buildFoundRC1Repro()
 		let (wantRes, wantObs) = interpRunObs(p)
 		assert wantObs == "int:5"
@@ -201,7 +202,7 @@ test EmitFoundRC2IfaceThunkReceiverDupNoUAF {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for failFirst in []bool{false, true} {
 			let p = buildFoundRC2Repro(failFirst)
 			let (wantRes, wantObs) = interpRunObs(p)
@@ -524,7 +525,7 @@ test EmitFaultEdgeClosedFailsetIfaceAndClosureLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		// Sweep all 16 subsets (empty [] + 15 ordered non-empty subsets) for
 		// ShapeIface (0) and ShapeCoerceClosure (2), and representative subsets
 		// for ShapeClosure (1) and ShapeNestedClosure (3).
@@ -707,7 +708,7 @@ test EmitIfaceAndClosureRCValueOpsLeakZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let p = buildIfaceAndClosureValueOps()
 		let (wantRes, wantObs) = interpRunObs(p)
 		let rcp = rc.Insert(p)

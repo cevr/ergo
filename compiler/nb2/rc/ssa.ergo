@@ -143,7 +143,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 					orWordsExcept(&outV, freeIn, sb*w, w, edgeKill, work)
 				}
 				for a in eargs {
-					if a >= 0 && a < nl && counted[a] && !containsInt(edgeKill, a) {
+					if a >= 0 && a < nl && counted[a] && !slices.Contains(edgeKill, a) {
 						let _ = setLive(&outV, a, work)
 					}
 				}
@@ -243,7 +243,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
-					let isB = containsInt(borrowed, u)
+					let isB = slices.Contains(borrowed, u)
 					if c > 0 && !isB {
 						let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
 						for _ in 1..need {
@@ -351,7 +351,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 			let distinct = uniqueInts(consumed, borrowed)
 			for u in distinct {
 				let c = countInt(consumed, u)
-				let isB = containsInt(borrowed, u)
+				let isB = slices.Contains(borrowed, u)
 				if c > 0 && !isB {
 					let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
 					for _ in 1..need {
@@ -403,7 +403,7 @@ func movedOut(f mir.Func, idx int, borrowed []int) []int {
 	let ins = f.Code[idx]
 	let mut out = []int{}
 	for u in borrowed {
-		if !containsInt(ins.Xs, u) {
+		if !slices.Contains(ins.Xs, u) {
 			out = out.Append(u)
 		}
 	}

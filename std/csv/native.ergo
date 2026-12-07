@@ -1,0 +1,198 @@
+// The native body of Go's encoding/csv reader, runtime/v1's CSVReadAll
+// (std/native.externs): every record of text with its fields, or the first
+// error as ParseError, as csv.NewReader(strings.NewReader(text)).ReadAll()
+// reads it with the defaults (a comma, RFC 4180 quotes, LazyQuotes off,
+// and every record holding as many fields as the first). It reads no host
+// state: text is all the input. Rule by rule it is encoding/csv's
+// readRecord (reader.go): a \r\n is a \n, a blank line is no record, a
+// quoted field may span lines, "" in a quoted field is a quote, and a
+// record of the wrong field count is an error.
+
+import option
+import strings
+
+// csvLine is one line as readLine gives it: Text with its newline (\r\n
+// as \n, a trailing \r dropped at the end of the text), Next the position
+// after it, Eof when the read met the end with no byte.
+type csvLine { Text string, Next int, Eof bool }
+
+// readLine is encoding/csv's Reader.readLine at at.
+func readLine(text string, at int) csvLine {
+	if at >= text.Len() {
+		return csvLine{Text: "", Next: at, Eof: true}
+	}
+	let mut end = at
+	for end < text.Len() && text[end] != byte('\n') {
+		end = end + 1
+	}
+	let mut line = text.Slice(at, end)
+	if end >= text.Len() {
+		if line.Len() > 0 && line[line.Len()-1] == byte('\r') {
+			line = line.Slice(0, line.Len()-1)
+		}
+		return csvLine{Text: line, Next: end, Eof: false}
+	}
+	if line.Len() > 0 && line[line.Len()-1] == byte('\r') {
+		line = line.Slice(0, line.Len()-1)
+	}
+	csvLine{Text: line + "\n", Next: end + 1, Eof: false}
+}
+
+// nlLen is the bytes of a trailing newline in s: 1 or 0.
+func nlLen(s string) int {
+	if s.Len() > 0 && s[s.Len()-1] == byte('\n') {
+		return 1
+	}
+	0
+}
+
+// csvRecord is one record readRecord read: its fields and where each starts
+// (Position's line counts from 1 and its column in bytes), Next and Line
+// the reader's position after it, and Per the fields per record it holds
+// (the first record's count, then the count every record must have).
+type csvRecord { Fields []string, At []Position, Next int, Line int, Per int }
+
+// parseError is the failure encoding/csv's ParseError names: Reason is the
+// error's text and Message Go's whole error (a field-count failure stands
+// alone; a parse failure names the record's first line when it differs).
+func parseError(start int, line int, col int, reason string) ParseError {
+	let message = if reason == "wrong number of fields" {
+		"record on line \(line): \(reason)"
+	} else if start != line {
+		"record on line \(start); parse error on line \(line), column \(col): \(reason)"
+	} else {
+		"parse error on line \(line), column \(col): \(reason)"
+	}
+	ParseError{Line: line, Column: col, Reason: reason, Message: message}
+}
+
+// readRecord is encoding/csv's Reader.readRecord: the next record of text
+// from at (Line is the reader's line count, Per its fields per record, -1
+// before the first), or None at the end of the text.
+func readRecord(text string, at int, line int, per int) option.Option[csvRecord] fails ParseError {
+	// Read a line, skipping the blank ones.
+	let mut pos = at
+	let mut numLine = line
+	let mut first = ""
+	for {
+		let l = readLine(text, pos)
+		pos = l.Next
+		numLine = numLine + 1
+		if l.Eof {
+			return option.None
+		}
+		if l.Text == "\n" {
+			continue
+		}
+		first = l.Text
+		break
+	}
+	let startLine = numLine
+	let mut rest = first
+	let mut col = 1
+	let mut atLine = numLine
+	let mut buf = []byte{}
+	let mut ends = []int{}
+	let mut positions = []Position{}
+	let mut done = false
+	for !done {
+		if rest.Len() == 0 || rest[0] != byte('"') {
+			// A field with no quotes, ended by a comma or the line's end.
+			let comma = strings.IndexByte(rest, byte(','))
+			let field = if comma >= 0 { rest.Slice(0, comma) } else { rest.Slice(0, rest.Len()-nlLen(rest)) }
+			let bare = strings.IndexByte(field, byte('"'))
+			if bare >= 0 {
+				fail parseError(startLine, atLine, col+bare, "bare \" in non-quoted-field")
+			}
+			buf = buf.AppendString(field)
+			ends = ends.Append(buf.Len())
+			positions = positions.Append(Position{Line: atLine, Column: col})
+			if comma >= 0 {
+				rest = rest.Slice(comma+1, rest.Len())
+				col = col + comma + 1
+			} else {
+				done = true
+			}
+		} else {
+			// A quoted field, which may span lines.
+			let fieldPos = Position{Line: atLine, Column: col}
+			rest = rest.Slice(1, rest.Len())
+			col = col + 1
+			let mut fieldDone = false
+			let mut comma = false
+			for !fieldDone {
+				let quote = strings.IndexByte(rest, byte('"'))
+				if quote >= 0 {
+					buf = buf.AppendString(rest.Slice(0, quote))
+					rest = rest.Slice(quote+1, rest.Len())
+					col = col + quote + 1
+					if rest.Len() > 0 && rest[0] == byte('"') {
+						buf = buf.Append(byte('"'))
+						rest = rest.Slice(1, rest.Len())
+						col = col + 1
+					} else if rest.Len() > 0 && rest[0] == byte(',') {
+						rest = rest.Slice(1, rest.Len())
+						col = col + 1
+						fieldDone = true
+						comma = true
+					} else if nlLen(rest) == rest.Len() {
+						fieldDone = true
+					} else {
+						fail parseError(startLine, atLine, col-1, "extraneous or missing \" in quoted-field")
+					}
+				} else if rest.Len() > 0 {
+					buf = buf.AppendString(rest)
+					col = col + rest.Len()
+					let l = readLine(text, pos)
+					pos = l.Next
+					numLine = numLine + 1
+					rest = l.Text
+					if rest.Len() > 0 {
+						atLine = atLine + 1
+						col = 1
+					}
+				} else {
+					fail parseError(startLine, atLine, col, "extraneous or missing \" in quoted-field")
+				}
+			}
+			ends = ends.Append(buf.Len())
+			positions = positions.Append(fieldPos)
+			if !comma {
+				done = true
+			}
+		}
+	}
+	if per >= 0 && ends.Len() != per {
+		fail parseError(startLine, startLine, 1, "wrong number of fields")
+	}
+	let all = buf.Text()
+	let mut fields = []string{}
+	let mut pre = 0
+	for end in ends {
+		fields = fields.Append(all.Slice(pre, end))
+		pre = end
+	}
+	option.Some{csvRecord{Fields: fields, At: positions, Next: pos, Line: numLine, Per: if per >= 0 { per } else { fields.Len() }}}
+}
+
+// readAllBody is CSVReadAll's body: every record of text, or its first
+// error.
+func readAllBody(text string) [][]string fails ParseError {
+	let mut rows = [][]string{}
+	let mut at = 0
+	let mut line = 0
+	let mut per = -1
+	for {
+		let rec = try readRecord(text, at, line, per)
+		match rec {
+		case option.None:
+			break
+		case option.Some as s:
+			rows = rows.Append(s.Value.Fields)
+			at = s.Value.Next
+			line = s.Value.Line
+			per = s.Value.Per
+		}
+	}
+	rows
+}

@@ -39,22 +39,30 @@
       "origin": "wf10 STORE-EVICT-SELFHOST",
       "file": "compiler/evict/evict.ergo",
       "decl": "listStdSnapshots",
-      "from": "Bytes: if counted { int64(0) } else { it.Size }",
-      "to": "Bytes: it.Size",
+      "from": "let k = inodeKey(it)\n\t\tmatch groups.Get(k) {",
+      "to": "let k = p\n\t\tmatch groups.Get(k) {",
       "rule": "A snapshot's inode counts once across the store, as Go's walker counts it: the plans of both tools agree.",
-      "killers": ["internal/store:TestPlanAgreesWithErgo"],
-      "gap": "not-run-crunch"
+      "killers": ["internal/store:TestPlanAgreesWithErgo"]
+    },
+    {
+      "name": "evict-std-counted-false",
+      "origin": "wf10 RIFF-EVICT-SHARED-INODE-COUNTED-LAW",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "listStdSnapshots",
+      "from": "let counted = w.inodes.Get(k) != option.None",
+      "to": "let counted = false",
+      "rule": "A snapshot's inode is counted once across the store: a name of an inode an entry listed before std already counted adds no bytes.",
+      "killers": ["compiler/evict:law:SharedSnapshotInodeCountsOnce"]
     },
     {
       "name": "evict-folder-without-lock",
       "origin": "wf10 STORE-EVICT-SELFHOST",
       "file": "compiler/evict/evict.ergo",
-      "decl": "lockedAt",
-      "from": "\tmatch d.Lock(path) {\n\tcase option.Some{h}:\n\t\tlet now",
-      "to": "\tmatch option.Some[Held]{Held{Path: path, lock: option.None}} {\n\tcase option.Some{h}:\n\t\tlet now",
+      "decl": "takeAside",
+      "from": "\tmatch lockedAt(d, path) {\n\tcase option.Some{h}:\n\t\tlet staging",
+      "to": "\tmatch lockedAt(d, root) {\n\tcase option.Some{h}:\n\t\tlet staging",
       "rule": "A folder a build holds (its flock) is passed over, never renamed aside under it.",
-      "killers": ["compiler/evict:law:EvictionKeepsLiveHeads"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/evict:law:EvictionKeepsLiveHeads"]
     },
     {
       "name": "wrote-ignores-claim",

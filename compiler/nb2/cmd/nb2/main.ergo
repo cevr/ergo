@@ -2,7 +2,7 @@
 // lowered to mir (compiler/nb2/fromcheck) and run by mir's interpreter
 // (compiler/nb2/interp).
 //
-//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-manifest | -shard I/K]
+//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-manifest | -shard I/K]
 //	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
@@ -47,12 +47,16 @@ import compiler/nb2/fuzz
 import compiler/nb2/interp
 import compiler/nb2/laws
 import compiler/nb2/mir
+import compiler/syntax
 import compiler/nativert
 import compiler/nb2/rc
+import dense
 import exec
 import filepath
 import fs
+import fstest
 import io
+import maps
 import option
 import os
 import slices
@@ -61,7 +65,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -69,6 +73,16 @@ func write(path string, text string) fails os.Exit needs fs.Writes {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot write \(path)"}
 	}
+}
+
+// checkerLines is a checker's refusal as the command prints it: one line
+// per finding, as ergo check prints it.
+func checkerLines(c nb2.CheckFailed) string {
+	let mut lines = []string{}
+	for f in c.Findings {
+		lines = lines.Append("nb2: refused by the checker: " + nb2.FindingLine(f))
+	}
+	strings.Join(lines, "\n")
 }
 
 // Source is one package of an in-memory program.
@@ -79,7 +93,7 @@ type Source { Path string, Text string }
 // from std, as ergo check loads one. The root package's file is named
 // file, as the Go route names it (a defect's position names the file);
 // each other package's is prog.ergo.
-func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -87,6 +101,9 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 		}
 	}
 	let mut targets = []string{}
+	// touched for STORE-NB2-SCRATCH-CAP: a reused OUT never keeps an earlier
+	// run's sources in the folder this one fills.
+	dropCorpusSources(root)
 	fs.Writes.MkdirAll(root) catch {
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}
@@ -114,7 +131,7 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise; the root
 // package's source is the file named file.
-func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSources(root, std, pkgs, file)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -150,8 +167,66 @@ func observe(prog mir.Program, result string) string needs fs.Files | io.Stderr 
 	pre
 }
 
+// entryRefused is why the interpreter cannot run prog's entry, "" when it
+// can: a func main takes its capabilities as the entry passes them, zero
+// values (emit/entry.ergo, authorities), so a capability with an operation
+// the program calls — the checker keeps a capability's field only when a
+// call names it — is refused by name here, where no host provides it,
+// rather than read past its empty value.
+func entryRefused(prog mir.Program, result string) string {
+	if result != "main" {
+		return ""
+	}
+	let f = prog.Funcs[prog.Entry]
+	for i in 0..f.Params {
+		let ty = prog.Types.Types[f.Locals[i]]
+		let bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != "cap:prelude.Ambient"
+		if bad {
+			return "refused func main takes \(ty.Name), which the interpreter does not provide"
+		}
+	}
+	""
+}
+
+// consoleMain is a program whose entry is prog.main(Console): a capability
+// with one operation, a field a capability keeps only because a call names
+// it (fromcheck's dropUncalled keeps no other).
+func consoleMain() mir.Program {
+	let mut t = mir.NewTable()
+	let console = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Console", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Println", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.Console"})
+	let f = mir.NewFunc("prog.main", 1, []int{console, mir.TInt, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 7, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OIfaceCall, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "Println"},
+		mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// onNb2Test is run's row for a test: the runner's TestAmbient provides the
+// hosts, so entryRefused's early refusal is observed as main() observes it.
+let onNb2Test = context needs os.TestAmbient {
+	fs.Files:   fstest.NewMemory(),
+	io.Stderr:  io.NewRecorder(),
+	os.Process: os.NewTestHost(),
+	os.Self:    os.NewTestHost(),
+	time.Clock: time.NewManual(0),
+}
+
+// StageRefusesAMainWhoseCapabilitiesItCalls: the interpreter runs a func
+// main's capabilities as the zero values the entry passes, so one whose
+// operation the program calls is refused by name, never read past its
+// empty value (the panic it replaces).
+test StageRefusesAMainWhoseCapabilitiesItCalls {
+	let why = with onNb2Test { run(consoleMain(), "main") }
+	assert why == "refused func main takes Console, which the interpreter does not provide"
+}
+
 // run is the interpreter's observation of prog.
 func run(prog mir.Program, result string) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+	let why = entryRefused(prog, result)
+	if why != "" {
+		return why
+	}
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
 	let (m, r) = interp.RunHost(prog, args, 100000000)
@@ -202,34 +277,12 @@ func run(prog mir.Program, result string) string needs fs.Files | io.Stderr | os
 		return "exit 1 " + firstLine(errOut+tail) + "|" + out
 	}
 	// touched for POLY: a failure's type is named as the Go route names it.
-	"exit 1 " + firstLine(errOut+"error: "+textOf(prog.Types, f.Fails[r.Fail], r.V, f.Name)) + "|" + out
+	"exit 1 " + firstLine(errOut+"error: "+interp.TextOf(prog.Types, f.Fails[r.Fail], r.V, f.Name)) + "|" + out
 }
 
 func firstLine(s string) string {
 	let nl = strings.Index(s, "\n")
 	if nl >= 0 { s[0:nl] } else { s }
-}
-
-// textOf is a failure's text as the Go route's report writes it.
-func textOf(t mir.Table, ty int, v interp.V, entry string) string {
-	let tt = t.Types[ty]
-	if tt.Kind == mir.KString {
-		return v.S
-	}
-	if tt.Kind == mir.KInt || tt.Kind == mir.KUint {
-		return "\(v.N)"
-	}
-	if tt.Kind == mir.KBool {
-		return if v.N != 0 { "true" } else { "false" }
-	}
-	if tt.Kind == mir.KRecord {
-		let mut parts = []string{}
-		for i, f in tt.Fields {
-			parts = parts.Append(f.Name + ":" + textOf(t, f.T, v.Xs[i], entry))
-		}
-		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
-	}
-	"?"
 }
 
 // entry is one program of the corpus.
@@ -314,13 +367,29 @@ func mainFailRow(src string) []string {
 // goRoute writes the Go route's module for the entries: package
 // agree/NAME per program (a func main renamed Run) and a main that runs
 // the one its argument names, printing an int result with a newline and a
-// string result as it is.
+// string result as it is. An entry whose name another import of the main
+// binds (io, os, a failure's package) is imported under nb2_<name>, so no
+// two imports of the file bind one name.
 func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	let mut imports = strings.NewBuilder()
 	let mut cases = strings.NewBuilder()
 	let mut failTypes = []string{}
 	let mut std = []string{"io", "os"}
 	for e in es {
+		if e.result == "main" {
+			for ty in mainFailRow(e.pkgs[0].Text) {
+				let dot = strings.Index(ty, ".")
+				if dot >= 0 && !slices.Contains(std, ty[0:dot]) {
+					std = std.Append(ty[0:dot])
+				}
+			}
+		}
+	}
+	let names = routeNames(es, std)
+	for s in std {
+		imports.WriteString("import \(s)\n")
+	}
+	for i, e in es {
 		for p in e.pkgs {
 			let rel = strings.TrimPrefix(strings.TrimPrefix(p.Path, "prog"), "/")
 			let pdir = if rel == "" { dir + "/" + e.name } else { dir + "/" + e.name + "/" + rel }
@@ -334,18 +403,16 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			}
 			try write(pdir+"/"+filepath.Base(pdir)+".ergo", text)
 		}
-		imports.WriteString("import agree/\(e.name)\n")
+		let bound = names[i]
+		let alias = if bound == e.name { "" } else { bound + " " }
+		imports.WriteString("import \(alias)agree/\(e.name)\n")
 		if e.result == "main" {
 			let row = mainFailRow(e.pkgs[0].Text)
-			let mut callText = e.name + ".Run()"
+			let mut callText = bound + ".Run()"
 			if row.Len() > 0 {
 				for ty in row {
 					let dot = strings.Index(ty, ".")
-					if dot >= 0 && !slices.Contains(std, ty[0:dot]) {
-						std = std.Append(ty[0:dot])
-						imports.WriteString("import \(ty[0:dot])\n")
-					}
-					let q = if dot >= 0 { ty } else { e.name + "." + ty }
+					let q = if dot >= 0 { ty } else { bound + "." + ty }
 					if !slices.Contains(failTypes, q) {
 						failTypes = failTypes.Append(q)
 					}
@@ -354,15 +421,174 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 			}
 			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\t\(callText)\n\t\t}\n")
 		} else if e.result == "string" {
-			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Print(\(e.name).Main(args.Len()))\n\t\t}\n")
+			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Print(\(bound).Main(args.Len()))\n\t\t}\n")
 		} else {
-			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Println(\"\\(\(e.name).Main(args.Len()))\")\n\t\t}\n")
+			cases.WriteString("\t\tif args[0] == \"\(e.name)\" {\n\t\t\tio.Stdout.Println(\"\\(\(bound).Main(args.Len()))\")\n\t\t}\n")
 		}
 	}
 	let failText = if failTypes.Len() > 0 { "fails " + strings.Join(failTypes, " | ") + " " } else { "" }
-	let main = "import io\nimport os\n" + imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
+	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + cases.String() + "\t}\n}\n"
 	try write(dir+"/ergo.mod", "module agree\n")
 	try write(dir+"/main.ergo", main)
+}
+
+// routeNames is the name goRoute's main binds each entry's package under:
+// its own name, or "nb2_" + name when an import of the file already binds
+// that name — the std imports, main, or an earlier entry — since two
+// imports of one file may not bind one name (S108). names[i] is the name
+// of es[i].
+func routeNames(es []entry, std []string) []string {
+	let mut bound = []string{"main"}
+	for s in std {
+		bound = bound.Append(s)
+	}
+	let mut names = []string{}
+	for e in es {
+		let mut name = e.name
+		if slices.Contains(bound, name) {
+			name = "nb2_" + name
+			for slices.Contains(bound, name) {
+				name = name + "_"
+			}
+		}
+		bound = bound.Append(name)
+		names = names.Append(name)
+	}
+	names
+}
+
+// GoRouteHandlesIOAndOSEntryNames: entries named io, os, and after a
+// failure's package still make a goroute module that binds one name per
+// import: an entry whose name another import binds is imported as
+// nb2_<name>, and its case reads the package by that name.
+test GoRouteHandlesIOAndOSEntryNames {
+	let mainSrc = "func Main(argc int) int {\n\targc\n}\n"
+	let failSrc = "import fs\n\nfunc main() fails fs.NotFound {\n\tlet e = fs.NotFound{}\n\treturn e\n}\n"
+	let es = []entry{
+		entry{name: "io", kind: "pkg", seed: 0, result: "int", pkgs: []Source{Source{Path: "prog", Text: mainSrc}}},
+		entry{name: "os", kind: "pkg", seed: 0, result: "int", pkgs: []Source{Source{Path: "prog", Text: mainSrc}}},
+		entry{name: "fs", kind: "pkg", seed: 0, result: "main", pkgs: []Source{Source{Path: "prog", Text: failSrc}}},
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/goroute") catch { case fs.Denied | fs.Failed: assert false }
+	with context { fs.Writes: mem } {
+		goRoute("/ws/goroute", es) catch { case os.Exit: assert false }
+	}
+	let src = mem.ReadFile("/ws/goroute/main.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		""
+	}
+	let p = syntax.Parse(src)
+	let mut names = []string{}
+	let mut paths = []string{}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportSpecOf(p.Tree, syntax.ImportDeclOf(p.Tree, d).Spec)
+		let path = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, spec.Path)))
+		let name = match dense.Unpack(spec.Name) {
+		case option.Some{n}:
+			syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, n)))
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		assert !slices.Contains(names, name)
+		names = names.Append(name)
+		paths = paths.Append(path)
+	}
+	for e in es {
+		let mut at = -1
+		for i, path in paths {
+			if path == "agree/"+e.name {
+				at = i
+			}
+		}
+		assert at >= 0
+		if at < 0 {
+			return
+		}
+		let call = if e.result == "main" { ".Run()" } else { ".Main(" }
+		assert strings.Contains(src, names[at]+call)
+	}
+}
+
+// pkgDirRefused is a -pkg-dir spec that is not NAME=DIR.
+type pkgDirRefused { Why string }
+
+// parsePkgDir splits a -pkg-dir NAME=DIR spec at its first "="; a spec
+// with no "=" or an empty side is refused, naming the flag.
+func parsePkgDir(spec string) (string, string) fails pkgDirRefused {
+	let eq = strings.Index(spec, "=")
+	if eq <= 0 || eq == spec.Len()-1 {
+		return pkgDirRefused{"-pkg-dir wants NAME=DIR, not \"" + spec + "\""}
+	}
+	(spec[0:eq], spec[eq+1 : spec.Len()])
+}
+
+// pkgDirText is parsePkgDir's outcome as one line: "ok NAME=DIR" or
+// "refused WHY".
+func pkgDirText(spec string) string {
+	let (name, dir) = parsePkgDir(spec) catch { case pkgDirRefused as r: return "refused " + r.Why }
+	"ok " + name + "=" + dir
+}
+
+// PkgDirSpecSplitsOrNamesTheFlag: a -pkg-dir spec splits at its first "="
+// into both sides, and one with a missing "=" or an empty side is
+// refused with a message naming the flag.
+law PkgDirSpecSplitsOrNamesTheFlag() {
+	let (name, dir) = parsePkgDir("two=compiler/nb2/cmd/nb2/testdata/multipkg/two") catch {
+	case pkgDirRefused:
+		return false
+	}
+	let unnamed = pkgDirText("=two")
+	let undirected = pkgDirText("two=")
+	let nosplit = pkgDirText("two")
+	let firstSplit = pkgDirText("a=b=c")
+	name == "two" && dir == "compiler/nb2/cmd/nb2/testdata/multipkg/two" && strings.HasPrefix(unnamed, "refused ") && strings.Contains(unnamed, "-pkg-dir") && strings.HasPrefix(undirected, "refused ") && strings.Contains(undirected, "-pkg-dir") && strings.HasPrefix(nosplit, "refused ") && strings.Contains(nosplit, "-pkg-dir") && firstSplit == "ok a=b=c"
+}
+
+// pkgDirEntry reads the module directory DIR of a -pkg-dir NAME=DIR spec
+// as one corpus entry: its root package is "prog", each package below it
+// "prog/<folder>", and each package is one .ergo file.
+func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
+	let clean = filepath.Clean(dir)
+	let st = fs.Files.Stat(clean) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): cannot read \(dir)"}
+	}
+	if !st.Dir {
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): \(dir) is not a directory"}
+	}
+	let rootFiles = driver.SourcesOf(clean)
+	if rootFiles.Len() != 1 {
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): \(dir) has \(rootFiles.Len()) root .ergo files; a package is one file"}
+	}
+	let root = fs.Files.ReadFile(rootFiles[0]) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(rootFiles[0])"}
+	}
+	let mut pkgs = []Source{Source{Path: "prog", Text: root}}
+	for folder in driver.Folders(clean) {
+		if folder == clean {
+			continue
+		}
+		let files = driver.SourcesOf(folder)
+		if files.Len() == 0 {
+			continue
+		}
+		if files.Len() > 1 {
+			return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): the package in \(folder) has \(files.Len()) .ergo files; a package is one file"}
+		}
+		let text = fs.Files.ReadFile(files[0]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return os.Exit{Code: 1, Message: "nb2: cannot read \(files[0])"}
+		}
+		pkgs = pkgs.Append(Source{Path: "prog/" + folder[clean.Len()+1:folder.Len()], Text: text})
+	}
+	let result = if strings.Contains(root, "func main()") { "main" } else { agree.ResultOf(root) }
+	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
 }
 
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock {
@@ -414,6 +640,12 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			// touched for CALL: a program with func main() runs as build's does.
 			let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
+		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
+			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
+			case pkgDirRefused as r:
+				return os.Exit{Code: 2, Message: "nb2: " + r.Why}
+			}
+			extra = extra.Append(try pkgDirEntry(pkgName, pkgDir))
 		} else {
 			return usage()
 		}
@@ -457,6 +689,10 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		try goRoute(dir+"/goroute", es)
 		return
 	}
+	// A program the checker refuses is no row: it is reported, no route
+	// writes its output, and the command fails once every program is run.
+	let mut invalid = []string{}
+	let mut kept = []entry{}
 	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
 		let mut all = strings.NewBuilder()
 		for p in e.pkgs {
@@ -464,7 +700,16 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
 		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
+		case nb2.CheckFailed as c:
+			for f in c.Findings {
+				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
+			}
+			for ext in []string{".nb2", ".native", ".native.why", ".native.rc", ".native.rc.why"} {
+				try drop(dir + "/" + e.name + ext)
+			}
+			continue
 		case fromcheck.Refused as r:
+			kept = kept.Append(e)
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
 			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
@@ -473,6 +718,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 			continue
 		}
+		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
@@ -484,7 +730,10 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		return
 	}
 	try write(dir+"/manifest.txt", manifest.String())
-	try goRoute(dir+"/goroute", es)
+	try goRoute(dir+"/goroute", kept)
+	if invalid.Len() > 0 {
+		return os.Exit{Code: 1, Message: strings.Join(invalid, "\n")}
+	}
 }
 
 // runtimeObjects is compiler/nativert's freestanding runtime compiled with
@@ -624,6 +873,8 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
+	case nb2.CheckFailed as c:
+		return os.Exit{Code: 1, Message: checkerLines(c)}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
@@ -662,7 +913,7 @@ func readClosure(name string, path string) closure fails os.Exit needs fs.Files 
 }
 
 func bump(m Map[string, int], k string, n int) Map[string, int] {
-	m.Put(k, countOf(m, k)+n)
+	m.Put(k, maps.GetOr(m, k, 0)+n)
 }
 
 // gap lowers every function of every package of the program rooted at
@@ -723,9 +974,17 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read the program"}
 	}
-	if !r.Checked && r.Diagnostics.Len() > 0 {
-		let d = r.Diagnostics[0]
-		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
+	// gap is a score, so it lowers past a checker error; a package with a
+	// finding counts none of its functions as lowered.
+	let mut invalid = Map[string, string]{}
+	for f in r.Diagnostics {
+		io.Stdout.Println("refused by the checker: " + nb2.FindingLine(f) + " (lowering anyway; its package counts as refused)")
+		let at = filepath.Clean(filepath.Dir(filepath.AbsFrom(dir, f.File)))
+		for id in 0..int(driver.PackageCount(st)) {
+			if filepath.Clean(driver.PackageDir(st, uint32(id))) == at {
+				invalid = invalid.Put(driver.PackagePath(st, uint32(id)), "refused by the checker: "+nb2.FindingLine(f))
+			}
+		}
 	}
 	let rowsFile = filepath.Join([]string{filepath.Clean(st.Root), "std", "native.externs"})
 	let rowsText = fs.Files.ReadFile(rowsFile) catch {
@@ -751,8 +1010,18 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	let mut order = []string{}
 	for pkg in s.ByPkg {
 		order = order.Append(pkg.Path)
-		low = low.Put(pkg.Path, pkg.Lowered)
-		why = why.Put(pkg.Path, pkg.Refusals)
+		match invalid.Get(pkg.Path) {
+		case option.Some as bad:
+			let mut rs = pkg.Refusals
+			for _ in 0..pkg.Lowered {
+				rs = rs.Append(backend.Refusal{Func: pkg.Path, Stage: "check", Node: "package", Lane: "CHECKER", Why: bad.Value})
+			}
+			low = low.Put(pkg.Path, 0)
+			why = why.Put(pkg.Path, rs)
+		case option.None:
+			low = low.Put(pkg.Path, pkg.Lowered)
+			why = why.Put(pkg.Path, pkg.Refusals)
+		}
 	}
 	let all = closure{name: "loaded", paths: order, compiled: []int{}}
 	for cl in []closure{all}.Concat(lists) {
@@ -763,8 +1032,8 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 		for j, path in cl.paths {
 			match why.Get(path) {
 			case option.Some as ws:
-				lowered = lowered + countOf(low, path)
-				total = total + countOf(low, path) + ws.Value.Len()
+				lowered = lowered + maps.GetOr(low, path, 0)
+				total = total + maps.GetOr(low, path, 0) + ws.Value.Len()
 				for rf in ws.Value {
 					causes = bump(causes, rf.Lane+"\t"+backend.CauseKey(rf.Why), 1)
 					lanes = bump(lanes, rf.Lane, 1)
@@ -781,21 +1050,12 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 			keys = keys.Append(k)
 		}
 		for k in slices.Sort(keys) {
-			io.Stdout.Println("\(cl.name)\tcause\t\(countOf(causes, k))\t\(k)")
+			io.Stdout.Println("\(cl.name)\tcause\t\(maps.GetOr(causes, k, 0))\t\(k)")
 		}
 		for l in []string{"CORE", "POLY", "SEQ", "CHECKER", "MIR", "STD"} {
-			io.Stdout.Println("\(cl.name)\tlane\t\(countOf(lanes, l))\t\(l)")
+			io.Stdout.Println("\(cl.name)\tlane\t\(maps.GetOr(lanes, l, 0))\t\(l)")
 		}
 		io.Stdout.Println("\(cl.name): packages \(cl.paths.Len()) functions \(total) lowered \(lowered) refused \(total - lowered)")
-	}
-}
-
-func countOf(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as n:
-		n.Value
-	case option.None:
-		0
 	}
 }
 
@@ -925,6 +1185,8 @@ func main() fails os.Exit needs os.Ambient {
 			// DIR (import path PATH) of the module ROOT and run it in the
 			// interpreter, both forms (B*: compiler/nb2/nb2stage.sh).
 			let prog = nb2.Compile(args[1], args[2], []string{args[3]}, args[4], "main") catch {
+			case nb2.CheckFailed as c:
+				return os.Exit{Code: 1, Message: checkerLines(c)}
 			case fromcheck.Refused as r:
 				return os.Exit{Code: 1, Message: "nb2 stage: refused: " + r.Why}
 			}

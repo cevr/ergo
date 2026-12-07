@@ -1,23 +1,178 @@
 import compiler/nb2/mir
 import compiler/nb2/rc
+import filepath
+import hex
+import option
+import sha256
+import slices
+import strconv
+import strings
 
 // Counts is one function's or one package's static RC cost: the functions
 // counted, the reference operations rc.Insert wrote into them, and the
-// variable and field touches those operations stand against.
-type Counts { Funcs int, RcOps int, Dups int, Drops int, RefDrops int, Touches int }
+// variable and field touches those operations stand against. Ins is the MIR
+// instructions of the counted functions after rc.Insert: what the reference
+// operations are counted per.
+type Counts { Funcs int, RcOps int, Dups int, Drops int, RefDrops int, Touches int, Ins int }
 
 // Zero is the empty count.
-func Zero() Counts { Counts{Funcs: 0, RcOps: 0, Dups: 0, Drops: 0, RefDrops: 0, Touches: 0} }
+func Zero() Counts { Counts{Funcs: 0, RcOps: 0, Dups: 0, Drops: 0, RefDrops: 0, Touches: 0, Ins: 0} }
 
 // AddCounts is a plus b, field by field: a package's counts are its
 // functions' counts added.
 func AddCounts(a Counts, b Counts) Counts {
-	Counts{Funcs: a.Funcs + b.Funcs, RcOps: a.RcOps + b.RcOps, Dups: a.Dups + b.Dups, Drops: a.Drops + b.Drops, RefDrops: a.RefDrops + b.RefDrops, Touches: a.Touches + b.Touches}
+	Counts{Funcs: a.Funcs + b.Funcs, RcOps: a.RcOps + b.RcOps, Dups: a.Dups + b.Dups, Drops: a.Drops + b.Drops, RefDrops: a.RefDrops + b.RefDrops, Touches: a.Touches + b.Touches, Ins: a.Ins + b.Ins}
 }
 
-// Line is c as nb2rccost's one report line for the package at path.
-func Line(path string, c Counts) string {
-	"pkg=" + path + " funcs=\(c.Funcs) rc_ops=\(c.RcOps) dups=\(c.Dups) drops=\(c.Drops) refdrops=\(c.RefDrops) touches=\(c.Touches)"
+// Ratio is n per d to three decimal places; a zero denominator has no ratio
+// and reads 0.000, never a division by zero.
+func Ratio(n int, d int) string {
+	if d == 0 {
+		return "0.000"
+	}
+	strconv.FormatFloat(float64(n)/float64(d), byte('f'), 3)
+}
+
+// Line is c as nb2rccost's one report line for the package at path: the
+// counts, the MIR instructions they stand against, the dups per touch and
+// per instruction, and src, the content key of the package's production
+// source files.
+func Line(path string, src string, c Counts) string {
+	"pkg=" + path + " funcs=\(c.Funcs) rc_ops=\(c.RcOps) dups=\(c.Dups) drops=\(c.Drops) refdrops=\(c.RefDrops) touches=\(c.Touches) ins=\(c.Ins) dups_per_touch=" + Ratio(c.Dups, c.Touches) + " dups_per_ins=" + Ratio(c.Dups, c.Ins) + " src=" + src
+}
+
+// SourceFile is one file of a package: the name the checker displays and
+// the source text it parsed.
+type SourceFile { Name string, Text string }
+
+// SourceKey is the content key of a package's production source files: the
+// lowercase hex sha256 of each counted file's base name and bytes, in name
+// order. A file named *_test.ergo is not counted, as countPackage leaves
+// its functions out. The key changes when any counted file's bytes change
+// or a counted file is added or removed, and does not change with the order
+// the files are read in.
+func SourceKey(files []SourceFile) string {
+	let mut prod = []SourceFile{}
+	for f in files {
+		if !strings.HasSuffix(f.Name, "_test.ergo") {
+			prod = prod.Append(SourceFile{Name: filepath.Base(f.Name), Text: f.Text})
+		}
+	}
+	let sorted = slices.SortFunc(prod, func(a SourceFile, b SourceFile) int { strings.Compare(a.Name, b.Name) })
+	let mut canon = ""
+	for f in sorted {
+		canon = canon + strconv.Itoa(f.Name.Len()) + ":" + f.Name + strconv.Itoa(f.Text.Len()) + ":" + f.Text
+	}
+	hex.Encode(sha256.Sum(canon))
+}
+
+// Report is one package of an earlier run's file: the pkg= line it printed.
+type Report { Pkg string, Dups int, RcOps int, Src string }
+
+// ReportWrong is a base file nb2rccost cannot read: a pkg= line that is not
+// a report this tool prints.
+type ReportWrong { Line int, Why string }
+
+// keyOf is a source key as pkg= lines carry it: at least 16 lowercase hex
+// digits.
+func keyOf(s string) bool {
+	if s.Len() < 16 {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	true
+}
+
+// Reports reads a base file's pkg= lines, "pkg=... src=<key> dups=<n>
+// rc_ops=<n>" among the fields nb2rccost prints; other lines are ignored.
+func Reports(text string) []Report fails ReportWrong {
+	let mut out = []Report{}
+	for i, line0 in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(line0)
+		if !strings.HasPrefix(line, "pkg=") {
+			continue
+		}
+		let mut pkg = ""
+		let mut src = ""
+		let mut dups = -1
+		let mut ops = -1
+		for f in strings.Fields(line) {
+			let at = strings.Index(f, "=")
+			if at < 0 {
+				return ReportWrong{Line: i + 1, Why: "a field is not KEY=VALUE"}
+			}
+			let key = f[0:at]
+			let val = f[at+1 : f.Len()]
+			if key == "pkg" {
+				pkg = val
+			} else if key == "src" {
+				src = val
+			} else if key == "dups" {
+				dups = strconv.Atoi(val) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					return ReportWrong{Line: i + 1, Why: "dups is not a count"}
+				}
+			} else if key == "rc_ops" {
+				ops = strconv.Atoi(val) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					return ReportWrong{Line: i + 1, Why: "rc_ops is not a count"}
+				}
+			}
+		}
+		if pkg == "" {
+			return ReportWrong{Line: i + 1, Why: "no pkg"}
+		}
+		if dups < 0 || ops < 0 {
+			return ReportWrong{Line: i + 1, Why: "no dups or rc_ops"}
+		}
+		if !keyOf(src) {
+			return ReportWrong{Line: i + 1, Why: "src is not a content key"}
+		}
+		out = out.Append(Report{Pkg: pkg, Dups: dups, RcOps: ops, Src: src})
+	}
+	out
+}
+
+// Comparison is -against's say about one package: the line to print (on
+// standard error when Stderr, standard output otherwise), and whether the
+// run fails.
+type Comparison { Line string, Stderr bool, Fails bool }
+
+// Compare is now against base, an earlier run's rows. A package the file
+// has no row for is new and is not held. A row whose src key differs is not
+// held either: the package's own source changed, so a rise is not this
+// check's regression, and Compare says so with a "changed: ..." line. A row
+// with the same src key holds only when neither dups nor rc_ops rose; a
+// rise is the regression this check exists to catch (the cause is outside
+// the package: the rc pass, the lowering or a callee's signature), printed
+// with the count it got and the base count.
+func Compare(base []Report, now Report) Comparison {
+	let mut row option.Option[Report] = option.None
+	for b in base {
+		if b.Pkg == now.Pkg {
+			row = option.Some{Value: b}
+		}
+	}
+	match row {
+	case option.None:
+		Comparison{Line: "new: " + now.Pkg, Stderr: false, Fails: false}
+	case option.Some as r:
+		let b = r.Value
+		if b.Src != now.Src {
+			Comparison{Line: "changed: " + now.Pkg + " dups " + strconv.Itoa(b.Dups) + " -> " + strconv.Itoa(now.Dups) + " rc_ops " + strconv.Itoa(b.RcOps) + " -> " + strconv.Itoa(now.RcOps), Stderr: false, Fails: false}
+		} else if now.Dups > b.Dups {
+			Comparison{Line: "dups " + strconv.Itoa(now.Dups) + " above base " + strconv.Itoa(b.Dups), Stderr: true, Fails: true}
+		} else if now.RcOps > b.RcOps {
+			Comparison{Line: "rc_ops " + strconv.Itoa(now.RcOps) + " above base " + strconv.Itoa(b.RcOps), Stderr: true, Fails: true}
+		} else {
+			Comparison{Line: "", Stderr: false, Fails: false}
+		}
+	}
 }
 
 func countedLocal(t mir.Table, f mir.Func, l int) bool {
@@ -94,6 +249,7 @@ func CountInserted(t mir.Table, before mir.Func, inserted mir.Func) Counts {
 		}
 	}
 	c.RcOps = c.Dups + c.Drops + c.RefDrops
+	c.Ins = inserted.Code.Len()
 	c
 }
 
@@ -110,7 +266,7 @@ func CountProgram(t mir.Table, before mir.Program, inserted mir.Program) Counts 
 }
 
 func sameCounts(a Counts, b Counts) bool {
-	a.Funcs == b.Funcs && a.RcOps == b.RcOps && a.Dups == b.Dups && a.Drops == b.Drops && a.RefDrops == b.RefDrops && a.Touches == b.Touches
+	a.Funcs == b.Funcs && a.RcOps == b.RcOps && a.Dups == b.Dups && a.Drops == b.Drops && a.RefDrops == b.RefDrops && a.Touches == b.Touches && a.Ins == b.Ins
 }
 
 func ins(op uint8, d int, a int, b int, c int, k int, xs []int, s string) mir.Ins {
@@ -153,11 +309,12 @@ func blockCopy() mir.Func {
 }
 
 // ScalarFunctionsCountNothing: a function of heap-free locals has no
-// reference operation and no touch.
+// reference operation and no touch, and its counted instructions are its
+// own two: ins is the MIR counted, not 0.
 law ScalarFunctionsCountNothing() {
 	let p = programOf([]mir.Func{scalarFunction()})
 	let c = CountProgram(p.Types, p, rc.Insert(p))
-	c.Funcs == 1 && c.RcOps == 0 && c.Dups == 0 && c.Drops == 0 && c.RefDrops == 0 && c.Touches == 0
+	c.Funcs == 1 && c.RcOps == 0 && c.Dups == 0 && c.Drops == 0 && c.RefDrops == 0 && c.Touches == 0 && c.Ins == 2
 }
 
 // RCOpsAreDupDropAndRefDrop: every reference operation is counted, and
@@ -202,4 +359,62 @@ law CountingTwiceIsTheSame() {
 // counting visits every block of the function, not its first one only.
 law TouchesFollowEveryBlock() {
 	Touches(mir.NewTable(), blockCopy()) == 1
+}
+
+// AgainstHoldsOnlyUnchangedPackages: -against fails exactly for a package
+// whose src key equals its base row's and whose dups or rc_ops rose; a
+// changed key, a package with no row and a count that held never fail the
+// run.
+law AgainstHoldsOnlyUnchangedPackages(n int) {
+	let k = if n < 0 { 0 - n } else { n }
+	let baseDups = k % 5
+	let baseOps = (k / 5) % 7
+	let dups = baseDups + (k/35)%3
+	let ops = baseOps + (k/105)%3
+	let same = (k/7)%2 == 0
+	let hasRow = (k/11)%2 == 0
+	let baseSrc = "0123456789abcdef"
+	let nowSrc = if same { baseSrc } else { "fedcba9876543210" }
+	let base = if hasRow {
+		[]Report{Report{Pkg: "compiler/nb2/mir", Dups: baseDups, RcOps: baseOps, Src: baseSrc}}
+	} else {
+		[]Report{}
+	}
+	let got = Compare(base, Report{Pkg: "compiler/nb2/mir", Dups: dups, RcOps: ops, Src: nowSrc})
+	let expected = hasRow && same && (dups > baseDups || ops > baseOps)
+	let mut ok = got.Fails == expected
+	if expected {
+		ok = ok && got.Stderr
+		if dups > baseDups {
+			ok = ok && got.Line == "dups "+strconv.Itoa(dups)+" above base "+strconv.Itoa(baseDups)
+		} else {
+			ok = ok && got.Line == "rc_ops "+strconv.Itoa(ops)+" above base "+strconv.Itoa(baseOps)
+		}
+	} else if !hasRow {
+		ok = ok && !got.Stderr && got.Line == "new: compiler/nb2/mir"
+	} else if !same {
+		ok = ok && !got.Stderr && got.Line == "changed: compiler/nb2/mir dups "+strconv.Itoa(baseDups)+" -> "+strconv.Itoa(dups)+" rc_ops "+strconv.Itoa(baseOps)+" -> "+strconv.Itoa(ops)
+	} else {
+		ok = ok && !got.Stderr && got.Line == ""
+	}
+	ok
+}
+
+// SourceKeyChangesWithAnyCountedFile: the src key changes when any counted
+// file's bytes change or a counted file is added or removed, and does not
+// change with the order the files are read in or with a *_test.ergo file.
+law SourceKeyChangesWithAnyCountedFile() {
+	let a = SourceFile{Name: "a.ergo", Text: "func A() int { 1 }\n"}
+	let b = SourceFile{Name: "b.ergo", Text: "func B() int { 2 }\n"}
+	let testFile = SourceFile{Name: "c_test.ergo", Text: "func TestC() { }\n"}
+	let base = SourceKey([]SourceFile{a, b})
+	let mut ok = keyOf(base)
+	ok = ok && SourceKey([]SourceFile{b, a}) == base
+	ok = ok && SourceKey([]SourceFile{a, SourceFile{Name: b.Name, Text: b.Text + " "}}) != base
+	ok = ok && SourceKey([]SourceFile{SourceFile{Name: a.Name, Text: a.Text + " "}, b}) != base
+	ok = ok && SourceKey([]SourceFile{a, b, SourceFile{Name: "c.ergo", Text: "func C() int { 3 }\n"}}) != base
+	ok = ok && SourceKey([]SourceFile{a}) != base
+	ok = ok && SourceKey([]SourceFile{b}) != base
+	ok = ok && SourceKey([]SourceFile{a, b, testFile}) == base
+	ok
 }

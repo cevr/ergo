@@ -571,7 +571,7 @@ func collectFileCandidates(fileIdx int, path string, src string, p syntax.Parsed
 			match dense.Unpack(fd.Body) {
 			case option.Some[dense.ID[syntax.Node]] as body:
 				collectReturnZero(&ctx, body.Value)
-				collectDropFails(&ctx, fd.Type, body.Value)
+				collectDropFails(&ctx, fd.Type)
 				visitFuncBody(&ctx, body.Value)
 			case option.None:
 			}
@@ -759,7 +759,11 @@ func collectReturnZero(ctx mut deriveCtx, bodyNode dense.ID[syntax.Node]) {
 	}
 }
 
-func collectDropFails(ctx mut deriveCtx, ftNode dense.ID[syntax.Node], bodyNode dense.ID[syntax.Node]) {
+// collectDropFails proposes dropping each type of the fails row. Whether the
+// body still needs a type is decided in one place, the recheck in DeriveFiles:
+// a drop of a failure the body returns or a caller catches adds a diagnostic,
+// so the mutant is not viable.
+func collectDropFails(ctx mut deriveCtx, ftNode dense.ID[syntax.Node]) {
 	if !ctx.inFunc {
 		return
 	}
@@ -801,18 +805,8 @@ func collectDropFails(ctx mut deriveCtx, ftNode dense.ID[syntax.Node], bodyNode 
 	if nTypes == 0 {
 		return
 	}
-	let mut retErrs = Map[string, bool]{}
-	collectReturnedErrTypes(*ctx, bodyNode, true, &retErrs)
 	for i in 0..nTypes {
 		let te = syntax.Item(tr, er.Types, i)
-		let teKey = errorTypeNodeKey(*ctx, te)
-		if teKey != "" {
-			match retErrs.Get(teKey) {
-			case option.Some:
-				continue
-			case option.None:
-			}
-		}
 		let tePos = syntax.NodePos(ctx.p, te)
 		let mut start = 0
 		let mut end = 0
@@ -832,24 +826,6 @@ func collectDropFails(ctx mut deriveCtx, ftNode dense.ID[syntax.Node], bodyNode 
 			addCandidateWithLine(ctx, OpDropFails, start, end, tePos, "", "drop unused error type from fails row")
 		}
 	}
-}
-
-func errorTypeNodeKey(ctx deriveCtx, te dense.ID[syntax.Node]) string {
-	let tr = ctx.p.Tree
-	let kd = syntax.KindOf(tr, te)
-	if kd == syntax.KIdent {
-		return nodeIdent(ctx.p, te)
-	}
-	if kd == syntax.KSelectorExpr {
-		let sel = syntax.SelectorExprOf(tr, te)
-		if syntax.KindOf(tr, sel.X) == syntax.KIdent && syntax.KindOf(tr, sel.Sel) == syntax.KIdent {
-			return nodeIdent(ctx.p, sel.X) + "." + nodeIdent(ctx.p, sel.Sel)
-		}
-	}
-	if kd == syntax.KIndexExpr {
-		return errorTypeNodeKey(ctx, syntax.IndexExprOf(tr, te).X)
-	}
-	""
 }
 
 func typeErrKey(ctx deriveCtx, ty dense.ID[store.TKey]) string {
@@ -880,13 +856,6 @@ func typeErrKey(ctx deriveCtx, ty dense.ID[store.TKey]) string {
 		}
 	}
 	""
-}
-
-func recordReturnedErrType(ctx deriveCtx, ty dense.ID[store.TKey], out mut Map[string, bool]) {
-	let key = typeErrKey(ctx, ty)
-	if key != "" {
-		(*out)[key] = true
-	}
 }
 
 func isInFailsRow(ctx deriveCtx, ty dense.ID[store.TKey]) bool {
@@ -931,79 +900,6 @@ func isErrorReturnValue(ctx deriveCtx, x dense.ID[syntax.Node]) bool {
 	case option.None:
 	}
 	isInFailsRow(ctx, ty)
-}
-
-func collectReturnedErrTypes(ctx deriveCtx, id dense.ID[syntax.Node], tail bool, out mut Map[string, bool]) {
-	let tr = ctx.p.Tree
-	if dense.Index(id) < 0 || dense.Index(id) >= syntax.NumNodes(tr) {
-		return
-	}
-	let kd = syntax.KindOf(tr, id)
-	if kd == syntax.KBlockStmt {
-		let blk = syntax.BlockStmtOf(tr, id)
-		let n = syntax.Len(blk.List)
-		for i in 0..n {
-			collectReturnedErrTypes(ctx, syntax.Item(tr, blk.List, i), tail && i == n-1, out)
-		}
-		return
-	}
-	if kd == syntax.KIfStmt {
-		let ifs = syntax.IfStmtOf(tr, id)
-		collectReturnedErrTypes(ctx, ifs.Cond, false, out)
-		collectReturnedErrTypes(ctx, ifs.Body, tail, out)
-		match dense.Unpack(ifs.Else) {
-		case option.Some{Value: els}:
-			collectReturnedErrTypes(ctx, els, tail, out)
-		case option.None:
-		}
-		return
-	}
-	if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
-		let clauses = if kd == syntax.KSwitchStmt { syntax.SwitchStmtOf(tr, id).Clauses } else { syntax.TypeSwitchStmtOf(tr, id).Clauses }
-		for i in 0..syntax.Len(clauses) {
-			let c = syntax.Item(tr, clauses, i)
-			if syntax.KindOf(tr, c) == syntax.KCaseClause {
-				let cc = syntax.CaseClauseOf(tr, c)
-				let bn = syntax.Len(cc.Body)
-				for j in 0..bn {
-					collectReturnedErrTypes(ctx, syntax.Item(tr, cc.Body, j), tail && j == bn-1, out)
-				}
-			}
-		}
-		return
-	}
-	if kd == syntax.KReturnStmt {
-		let rs = syntax.ReturnStmtOf(tr, id)
-		match dense.Unpack(rs.Result) {
-		case option.Some{Value: res}:
-			if rs.Fail || isErrorReturnValue(ctx, res) {
-				match nodeType(ctx, res) {
-				case option.Some{Value: ty}:
-					recordReturnedErrType(ctx, ty, out)
-				case option.None:
-				}
-			}
-			collectReturnedErrTypes(ctx, res, false, out)
-		case option.None:
-		}
-		return
-	}
-	if kd == syntax.KExprStmt {
-		let es = syntax.ExprStmtOf(tr, id)
-		if tail && isErrorReturnValue(ctx, es.X) {
-			match nodeType(ctx, es.X) {
-			case option.Some{Value: ty}:
-				recordReturnedErrType(ctx, ty, out)
-			case option.None:
-			}
-		}
-		collectReturnedErrTypes(ctx, es.X, false, out)
-		return
-	}
-	let kids = syntax.Children(tr, id, []uint32{})
-	for cidx in kids {
-		collectReturnedErrTypes(ctx, syntax.NodeAt(tr, int(cidx)), false, out)
-	}
 }
 
 func visitFuncBody(ctx mut deriveCtx, bodyNode dense.ID[syntax.Node]) {
@@ -2003,7 +1899,7 @@ law StrictRefusesSurvivingLaw(name string) {
 }
 
 test TestDeriveOperatorsDuplicatesAndStrict {
-	let src = "type OptSome { Value int }\ntype OptNone {}\ntype Opt = OptSome | OptNone\ntype BadErr {}\ntype UnusedErr {}\n\nfunc Pick(a int, b int, xs []int) int {\n\tlet mut sum = 0\n\tfor i in 0..xs.Len() {\n\t\tsum = sum + xs[i]\n\t}\n\tlet sub = xs[1:xs.Len()]\n\tlet mut res = 0\n\tmatch a < b {\n\tcase true:\n\t\tres = sum + sub.Len()\n\tcase false:\n\t\tres = 1\n\t}\n\tif a == b {\n\t\treturn 10\n\t}\n\tres\n}\n\nfunc MayFail(x int) int fails BadErr | UnusedErr {\n\tif x < 0 {\n\t\treturn BadErr\n\t}\n\tx + 1\n}\n\nlaw Prop(x int) {\n\tif x < 0 {\n\t\treturn true\n\t}\n\tx >= 0\n}\n"
+	let src = "type OptSome { Value int }\ntype OptNone {}\ntype Opt = OptSome | OptNone\ntype BadErr {}\ntype UnusedErr {}\n\nfunc Pick(a int, b int, xs []int) int {\n\tlet mut sum = 0\n\tfor i in 0..xs.Len() {\n\t\tsum = sum + xs[i]\n\t}\n\tlet sub = xs[1:xs.Len()]\n\tlet mut res = 0\n\tmatch a < b {\n\tcase true:\n\t\tres = sum + sub.Len()\n\tcase false:\n\t\tres = 1\n\t}\n\tif a == b {\n\t\treturn 10\n\t}\n\tres\n}\n\nfunc MayFail(x int) int fails BadErr | UnusedErr {\n\tif x < 0 {\n\t\treturn BadErr\n\t}\n\tx + 1\n}\n\nlaw Prop(x int) {\n\tif x < 0 {\n\t\treturn true\n\t}\n\tx >= 0\n}\n\nfunc Sign(n int) int {\n\tmatch n < 0 {\n\tcase true:\n\t\t-1\n\tcase false:\n\t\t1\n\t}\n}\n"
 	let cands = DeriveSource("sample.ergo", src)
 	assert cands.Len() > 0
 	let mut hasCmp = false

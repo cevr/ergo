@@ -20,13 +20,15 @@ test OpNamesFollowMir {
 	assert opName(mir.OCall) == "call op call (160)"
 }
 
-// emitFunc writes function fi through e: its frame, its parameters'
-// arrival, then each instruction by its family's emitter.
+// emitFunc writes function fi through e: its frame, its locals' homes
+// (homesOf), its parameters' arrival, then each instruction by its
+// family's emitter.
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
-	let (homes, bytes) = frameOf(c.P.Types, f)
-	c.homes = mutHomes(c.P, f, homes)
+	let (_, bytes) = frameOf(c.P.Types, f)
+	let (code, skip) = maskFolds(c.P, f)
+	c.homes = homesOf(c.P, f, code, skip, c.regs.homes, c.rcMode, retNeedsCall(*c))
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
 	let mut ls = []uint32{}
 	for _ in 0..f.Labels {
@@ -40,7 +42,6 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	objfmt.Open(e, c.shape)
 	try arrive(c, e, f)
 	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
-	let (code, skip) = maskFolds(c.P, f)
 	for at, ins in code {
 		if skip[at] {
 			continue

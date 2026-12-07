@@ -762,6 +762,55 @@ law EvictedReadsAsAMiss(seed uint64) {
 	})
 }
 
+// SharedSnapshotInodeCountsOnce: a snapshot is one inode, however many
+// names link it (its content file and the tag of every tool that wrote
+// it), and a measurement claims an inode once across the store: one std
+// entry carries every name of a shared snapshot, and the entries' bytes
+// sum to the store's unique inode sizes, so a name an entry listed before
+// std already counted adds nothing here.
+law SharedSnapshotInodeCountsOnce(seed uint64) {
+	let m = seededStore(seed)
+	let entries = Measure(m.disk, m.root, LoadHeads(m.disk, m.root, []Head{m.self}))
+	let shared = slices.Any(entries, func(e Entry) bool {
+		if e.Kind != "std snapshot" {
+			return false
+		}
+		let mut dirs = Map[string, bool]{}
+		for p in e.Paths {
+			dirs = dirs.Put(filepath.Base(filepath.Dir(p)), true)
+		}
+		dirs.Get("content") != option.None && dirs.Len() > 2
+	})
+	shared && sumBytes(entries) == uniqueBytes(m.disk, m.root)
+}
+
+// sumBytes is the bytes a measurement's entries claim.
+func sumBytes(entries []Entry) int64 {
+	let mut n = int64(0)
+	for e in entries {
+		n = n + e.Bytes
+	}
+	n
+}
+
+// uniqueBytes is the bytes of root's files on d, each inode once.
+func uniqueBytes(d MemoryDisk, root string) int64 {
+	let mut seen = Map[string, bool]{}
+	let mut n = int64(0)
+	for p in Paths(d) {
+		let it = d.Look(p) catch { case Unread: continue }
+		if it.Dir || !strings.HasPrefix(p, root+"/") {
+			continue
+		}
+		let k = inodeKey(it)
+		if seen.Get(k) == option.None {
+			seen = seen.Put(k, true)
+			n = n + it.Size
+		}
+	}
+	n
+}
+
 type modelEntry { path string, live bool, held bool }
 
 type model { disk MemoryDisk, root string, self Head, cap int64, entries []modelEntry }
@@ -831,12 +880,66 @@ func seededStore(seed uint64) model {
 		PutFile(d, dir+"/src/f.go", size(), "", at(), uint64(0))
 		entries = entries.Append(modelEntry{path: dir, live: false, held: false})
 	}
+	// A snapshot is one content file under std/content, with a name in the
+	// tag of each tool that wrote it (WriteShared): the first two snapshots
+	// are two tools sharing one content's inode, and the first toolchain
+	// copy's work folder holds a third name of it, so an entry listed before
+	// std claims that inode and std must not count it again.
+	let firstAt = r.IntN(tools.Len())
+	let first = tools[firstAt]
+	let second = tools[(firstAt+1)%tools.Len()]
+	let mut contents = []uint64{}
+	let mut sizes = []int64{}
+	let mut texts = []string{}
+	let mut liveIno = Map[uint64, bool]{}
+	let mut names = []string{}
+	let mut inos = []uint64{}
 	for i in 0..(2 + r.IntN(8)) {
-		let t = pick()
+		let t = if i == 0 {
+			first
+		} else if i == 1 {
+			second
+		} else {
+			pick()
+		}
+		let link = i == 1 || (contents.Len() > 0 && r.IntN(3) == 0)
+		let mut ino = uint64(0)
+		let mut n = int64(0)
+		let mut text = ""
+		if i == 0 || !link {
+			text = "snapshot \(i)"
+			n = size()
+			let name = root + "/std/content/c\(i).snap"
+			PutFile(d, name, n, text, at(), uint64(0))
+			let it = d.Look(name) catch {
+			case Unread:
+				Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
+			}
+			ino = it.Ino
+			contents = contents.Append(ino)
+			sizes = sizes.Append(n)
+			texts = texts.Append(text)
+			if i == 0 {
+				PutFile(d, root+"/irc/toolchain/go1.27.4.linux-amd64/work/patched-0/gocache/shared.snap", n, text, at(), ino)
+			}
+		} else {
+			let at2 = if i == 1 { 0 } else { r.IntN(contents.Len()) }
+			ino = contents[at2]
+			n = sizes[at2]
+			text = texts[at2]
+		}
 		let path = root + "/std/" + Tag(t.head.Identity) + "/k\(i).snap"
-		let text = "snapshot \(i)"
-		PutFile(d, path, size(), text, at(), uint64(0))
-		entries = entries.Append(modelEntry{path: path, live: t.live, held: false})
+		PutFile(d, path, n, text, at(), ino)
+		if t.live {
+			liveIno = liveIno.Put(ino, true)
+		}
+		names = names.Append(path)
+		inos = inos.Append(ino)
+	}
+	// A snapshot's names are as live as the entry is: one live tag keeps
+	// every name of the shared inode, a dead tag's own name too.
+	for i in 0..names.Len() {
+		entries = entries.Append(modelEntry{path: names[i], live: liveIno.Get(inos[i]) != option.None, held: false})
 	}
 	for i in 0..(1 + r.IntN(6)) {
 		let t = pick()

@@ -634,7 +634,7 @@ func runTargetsParallel(selected []testTarget, jobs int, timings TestTimings, ex
 }
 
 func aggregateOutcomes(selected []testTarget, outcomes []targetOutcome, printPkgHeader bool, stdout, stderr io.Writer) error {
-	failed := false
+	failed, worst := false, 0
 	for i, t := range selected {
 		if errors.Is(outcomes[i].err, errTargetFilteredOut) {
 			continue
@@ -650,10 +650,16 @@ func aggregateOutcomes(selected []testTarget, outcomes []targetOutcome, printPkg
 		}
 		if fail {
 			failed = true
+			if code := failureCode(outcomes[i].err); code > worst {
+				worst = code
+			}
 		}
 	}
 	if failed {
-		return exitStatusError{code: 1, handled: true}
+		if worst < 1 {
+			worst = 1
+		}
+		return exitStatusError{code: worst, handled: true}
 	}
 	return nil
 }

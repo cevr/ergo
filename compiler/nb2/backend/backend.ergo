@@ -9,7 +9,6 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
-import dense
 import option
 import strings
 
@@ -26,7 +25,7 @@ type Backend {
 
 	// RefusesWithAReason: a refusal always says why.
 	law RefusesWithAReason(root string) {
-		Build(load.Program{Loaded: []expr.Dep{}, Units: []int{}}, root, "") catch {
+		Build(load.EmptyProgram(), root, "") catch {
 		case Refused as r:
 			return r.Why != ""
 		}
@@ -132,7 +131,7 @@ func loadedIndex(prog load.Program, root string) int {
 func entryFuncName(d expr.Dep) string {
 	let mut hasMain = false
 	for f in d.K.Fns {
-		let name = declName(d.K.Parsed[f.File], f.Name)
+		let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
 		if name == "main" {
 			return "main"
 		}
@@ -141,15 +140,6 @@ func entryFuncName(d expr.Dep) string {
 		}
 	}
 	if hasMain { "Main" } else { "" }
-}
-
-func declName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
-	match syntax.ViewOf(p.Tree, n) {
-	case syntax.Name as nm:
-		syntax.TokText(p, nm.Tok)
-	case _:
-		""
-	}
 }
 
 func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {

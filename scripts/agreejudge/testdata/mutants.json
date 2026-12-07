@@ -1,0 +1,94 @@
+{
+  "about": "scripts/agreejudge's mutant ledger: the judge of compiler/nb2/nb2agree.sh's and nb2laws.sh's runs (which failures a row of oracle-wrong.txt, known-found.txt or known-found-laws.txt excuses). Its tests run in process and build nothing.",
+  "mutants": [
+    {
+      "name": "agreejudge-known-found-excuses-every-failure",
+      "origin": "wf10 AGREE-ROW-SCOPE (taskheap 2026-12-03)",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "excuses",
+      "from": "\treturn has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
+      "to": "\treturn !r.wrong || has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
+      "rule": "A known-found row excuses only the tier, kind and text it names; the base reset all five counters of its program.",
+      "killers": [
+        "scripts/agreejudge:TestTaskheapCrashIsNotHiddenByAnInterpRow",
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames",
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
+      ]
+    },
+    {
+      "name": "agreejudge-oracle-wrong-excuses-every-tier",
+      "origin": "wf10 AGREE-ROW-SCOPE",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "excuses",
+      "from": "\treturn has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
+      "to": "\treturn (has(r.tiers, tier) || r.wrong) && r.kind == o.kind && strings.Contains(o.detail, r.text)",
+      "rule": "An oracle-wrong row excuses a disagreement only on the tiers it names.",
+      "killers": [
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "agreejudge-stale-per-program",
+      "origin": "wf10 AGREE-ROW-SCOPE (taskheap 2026-12-03)",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "if o := v.got[r.name][tier]; !failing(o.kind) && v.inScope(r.name) {",
+      "to": "if o := v.got[r.name][tier]; !failing(o.kind) && v.inScope(r.name) && !failing(v.got[r.name][\"interp\"].kind) && !failing(v.got[r.name][\"native\"].kind) && !failing(v.got[r.name][\"rcnative\"].kind) {",
+      "rule": "A row is stale on each tier it names that does not fail, whatever its program's other tiers do.",
+      "killers": [
+        "scripts/agreejudge:TestARowOnAnAgreeingTierIsStaleWhileAnotherFails",
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames",
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
+      ]
+    },
+    {
+      "name": "agreejudge-text-not-compared",
+      "origin": "wf10 AGREE-ROW-SCOPE",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "excuses",
+      "from": "r.kind == o.kind && strings.Contains(o.detail, r.text)\n}",
+      "to": "r.kind == o.kind\n}",
+      "rule": "A failure is excused only when its detail holds the row's text.",
+      "killers": [
+        "scripts/agreejudge:TestJudgeExcusesOnlyWhatARowNames",
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
+      ]
+    },
+    {
+      "name": "agreejudge-laws-stale-ignores-scope",
+      "origin": "wf10 AGREE-ROW-SCOPE r2 (nb2laws.sh's judge)",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "if o := v.got[r.name][tier]; !failing(o.kind) && v.inScope(r.name) {",
+      "to": "if o := v.got[r.name][tier]; !failing(o.kind) {",
+      "rule": "A laws row is stale only for a law the run covered (its package in the run's @scope); a law outside a partial run is not judged.",
+      "killers": [
+        "scripts/agreejudge:TestLawsJudgeScopesStaleToTheRun"
+      ]
+    },
+    {
+      "name": "agreejudge-rccost-line-without-rows",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\tif len(v.costs) > 0 {",
+      "to": "\t\tif true {",
+      "rule": "The rc cost line is printed only for an agreement run that recorded rccost rows: a run without them keeps its output unchanged.",
+      "killers": [
+        "scripts/agreejudge:TestJudgePrintsAggregateRCCostLine"
+      ]
+    },
+    {
+      "name": "agreejudge-rccost-last-row-only",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\t\tdups, drops, ins = dups+x.dups, drops+x.drops, ins+x.ins\n",
+      "to": "\t\t\t\tdups, drops, ins = x.dups, x.drops, x.ins\n",
+      "rule": "The rc cost scoreboard adds every program's rccost row, not the last program's.",
+      "killers": [
+        "scripts/agreejudge:TestJudgePrintsAggregateRCCostLine"
+      ]
+    }
+  ]
+}

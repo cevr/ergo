@@ -20,10 +20,13 @@
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/check/modcheck/check.ergo",
       "decl": "CheckLoaded",
-      "from": "\ttry checkWith(store, workDir, stdDir, strict, environ, threads, false)\n",
-      "to": "\tlet (r, p) = try checkWith(store, workDir, stdDir, strict, environ, threads, false)\n\t(Report{..r, Checked: true, Diagnostics: []Finding{}}, p)\n",
+      "from": "\ttry checkWith(store, workDir, stdDir, strict, environ, threads, false, true)\n",
+      "to": "\tlet (r, p) = try checkWith(store, workDir, stdDir, strict, environ, threads, false, true)\n\t(Report{..r, Checked: true, Diagnostics: []Finding{}}, p)\n",
       "rule": "CheckLoaded reports as Check does on the same input: ergo test runs no body of a package its check refused.",
       "killers": ["compiler/check/modcheck:CheckLoadedReportsAsCheckDoes"]
-    }
+    },
+    {"name":"modcheck-checkloaded-fills-diagnosed-only","origin":"wf10 W-CHECK-ASSETS-OF-IMPORTED-PACKAGES","file":"compiler/check/modcheck/check.ergo","decl":"CheckLoaded","from":"\ttry checkWith(store, workDir, stdDir, strict, environ, threads, false, true)\n","to":"\ttry checkWith(store, workDir, stdDir, strict, environ, threads, false, false)\n","rule":"The program CheckLoaded hands a lowering holds the asset of every single-file embed.File call of each package it loaded, checked or only imported.","killers":["compiler/check/modcheck:law:ImportedPackagesEmbedIntoTheProgram"]},
+    {"name":"modcheck-diagnose-mapped-units-not-handed","origin":"wf10 SQL-SELFHOST-FILE-ASSET-UNITS","file":"compiler/check/modcheck/check.ergo","decl":"diagnoseWith","from":"\t\t}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, mapped.units)\n","to":"\t\t}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, []load.Unit{})\n","rule":"An inline derive expands with the packages mapped from the file assets its package imports in scope.","killers":["compiler/check/modcheck:law:InlineDeriveSeesMappedFilePackages"]},
+    {"name":"modcheck-expandunit-mapped-not-passed","origin":"wf10 SQL-SELFHOST-FILE-ASSET-UNITS","file":"compiler/check/modcheck/expand.ergo","decl":"ExpandUnit","from":"\tExpander.Expand(u, srcs, load.Imported(queue, held, load.ModuleOf(u.Dir), std), own)\n","to":"\tExpander.Expand(u, srcs, load.Imported(queue, held, load.ModuleOf(u.Dir), std), []load.Unit{})\n","rule":"ExpandUnit hands the Expander the mapped packages the unit imports.","killers":["compiler/check/modcheck:law:InlineDeriveSeesMappedFilePackages","compiler/contentmap:law:MappedPackagesReachTheEvaluator"]}
   ]
 }

@@ -35,15 +35,17 @@ type Report { Checked bool, Packages []string, WaveCount uint32, Revision string
 // and diagnosed by every pass (Diags). strict and environ key the
 // revision's actions; threads binds on up to that many tasks.
 func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
-	let (r, _) = try checkWith(store, workDir, stdDir, strict, environ, threads, false)
+	let (r, _) = try checkWith(store, workDir, stdDir, strict, environ, threads, false, false)
 	r
 }
 
 // CheckLoaded is Check with the program it loaded: the checked packages,
 // the bootstrap std packages and every std package their imports reach,
-// as load.LoadAll made it (no package when a file does not parse).
+// as load.LoadAll made it (no package when a file does not parse), with
+// the asset of every single-file embed.File call of each package it loaded
+// (load.FillAssets), checked or only imported.
 func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
-	try checkWith(store, workDir, stdDir, strict, environ, threads, false)
+	try checkWith(store, workDir, stdDir, strict, environ, threads, false, true)
 }
 
 test CheckLoadedReportsAsCheckDoes {
@@ -91,7 +93,7 @@ func bothReportsOf(workDir string, target string) (string, string, int) needs fs
 // in Facts: a line of lowerfacts.Lines after its package's folder as the
 // check displays it.
 func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
-	let (r, _) = try checkWith(store, workDir, stdDir, false, []string{}, threads, true)
+	let (r, _) = try checkWith(store, workDir, stdDir, false, []string{}, threads, true, false)
 	r
 }
 
@@ -109,7 +111,7 @@ type Pkg { Path string, Dir string, Files []Source }
 // it loaded.
 type Diagnosed { Findings [][]Finding, Facts []string, Prog load.Program }
 
-func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
+func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool, whole bool) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
 	let mut pkgs = []Pkg{}
 	let mut rawDeps = [][]uint32{}
 	for u in 0..int(store.PkgCount) {
@@ -131,9 +133,9 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	let rev = Revision(names, slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { s.Path }) }), slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { report.Revision(s.Text) }) }), strict, environ)
 	let failed = ParseFindings(ordered, workDir)
 	if failed.Len() > 0 {
-		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.Program{Loaded: []expr.Dep{}, Units: []int{}})
+		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
 	}
-	let d = Diagnose(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts)
+	let d = diagnoseWith(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts, whole)
 	let mut all = []Finding{}
 	for found in d.Findings {
 		all = all.Concat(found)
@@ -198,7 +200,15 @@ func ParseFinding(parsed syntax.Parsed, disp string) Finding {
 // (load.TypeAt) and diagnosed by every pass (Diags); its findings display
 // its files from workDir. A package that is not diagnosed is only loaded,
 // for the packages that read it. threads binds on up to that many tasks.
+// Its program holds the assets of the diagnosed packages' embed.File calls.
 func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool) Diagnosed needs fs.Files | Expander {
+	diagnoseWith(pkgs, diagnose, workDir, stdDir, threads, withFacts, false)
+}
+
+// diagnoseWith is Diagnose; when whole, its program also holds the assets
+// of every package it only loaded (load.FillAssets types those whose files
+// import embed), for a caller that lowers the program.
+func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
 	let mut units = []load.Unit{}
 	let mut userSet = Map[string, bool]{}
 	for p in pkgs {
@@ -229,7 +239,7 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
 			Path:  p.Path,
 			Dir:   p.Dir,
-		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir)
+		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, mapped.units)
 		expanded = expanded.Append(x)
 		units = units.Append(x.Unit)
 	}
@@ -306,12 +316,17 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 	let inputs = slices.Transform(jobs, func(i int) []int { slices.FilterMap(bind.Imports(units[prog.Units[i]].Files), func(imp string) option.Option[int] { assetJob.Get(imp) }) })
 	let typedOut = task.Ready(inputs, weights, threads, task.Together, func(at int, ins []option.Option[typedPkg]) typedPkg {
 		if slices.Any(ins, brokeAsset) {
-			return typedPkg{facts: []string{}, findings: []Finding{}}
+			return typedPkg{facts: []string{}, findings: []Finding{}, emb: option.None}
 		}
 		let pi = prog.Units[jobs[at]] - bootstrapCount
 		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
 		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts, remap)
 	})
+	let mut typeds = slices.Repeat([]option.Option[load.Typed]{option.None}, prog.Loaded.Len())
+	let mut untyped = slices.Repeat([]bool{whole}, prog.Loaded.Len())
+	for i in jobs {
+		untyped[i] = false
+	}
 	for k, t in typedOut {
 		for l in t.facts {
 			facts = facts.Append(l)
@@ -321,13 +336,73 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 		for f in t.findings {
 			per[pi] = per[pi].Append(f)
 		}
+		typeds[jobs[k]] = t.emb
 	}
-	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: prog}
+	let (filledProg, assetFindings) = load.FillAssets(prog, units, typeds, untyped)
+	for af in assetFindings {
+		let ui = prog.Units[af.Unit]
+		let pi = ui - bootstrapCount
+		let x = expanded[pi]
+		let (f, off, n, msg) = RemapOf(x, af.File, af.Offset, af.Length, "S108", af.Message)
+		let m = if f >= 0 && f < x.Unit.Files.Len() { diag.FirstLine(x.Unit.Files[f].Parsed, off, n) } else { n }
+		let disp = if f >= 0 && f < x.Unit.Files.Len() { x.Unit.Files[f].Name } else { units[ui].Path }
+		let pos = if f >= 0 && f < x.Srcs.Len() { syntax.PositionOf(syntax.LinesOf(x.Srcs[f]), off) } else { syntax.Position{Line: 1, Column: 1} }
+		per[pi] = per[pi].Append(Finding{Code: "S108", File: disp, Line: pos.Line, Column: pos.Column, Length: m, Message: msg})
+	}
+	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: filledProg}
 }
 
-// typedPkg is one checked package typed: its facts' lines and its
-// findings.
-type typedPkg { facts []string, findings []Finding }
+// ImportedPackagesEmbedIntoTheProgram: CheckLoaded of a module's package
+// that imports another, each embedding one file of its own folder, holds
+// both files' bytes, each at its own package's index.
+law ImportedPackagesEmbedIntoTheProgram(top string, sub string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/embed", "/ws/app/sub"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/embed/embed.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/a.ergo", "/ws/app/a.txt", "/ws/app/sub/s.ergo", "/ws/app/sub/a.txt"}
+	let texts = []string{
+		"module sample\n",
+		"// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n",
+		"",
+		"",
+		"import embed\nimport sample/app/sub\n\nlet A = embed.File[string](\"a.txt\")\n\nlet B = sub.S\n",
+		top,
+		"import embed\n\nlet S = embed.File[string](\"a.txt\")\n",
+		sub,
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let (_, p) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./app"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let want = Map[string, string]{"sample/app": top, "sample/app/sub": sub}
+	let mut held = 0
+	for a in p.Assets {
+		match want.Get(p.Loaded[a.Unit].Path) {
+		case option.Some as w:
+			if a.Bytes != w.Value.Bytes() {
+				return false
+			}
+			held = held + 1
+		case option.None:
+			return false
+		}
+	}
+	held == 2
+}
+
+// typedPkg is one checked package typed: its facts' lines, its findings,
+// and its typing when it contains an embed.File builtin call.
+type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed] }
 
 // typePkg types the program's i-th loaded package (load.TypeAt) and
 // diagnoses it by every pass (Diags), with its facts for the lowering
@@ -366,7 +441,15 @@ func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstr
 		let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
 		findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
 	}
-	typedPkg{facts: facts, findings: findings}
+	let mut hasEmb = false
+	for bc in typed.T.Builtins {
+		if bc.Name == "embedded" {
+			hasEmb = true
+			break
+		}
+	}
+	let emb = if hasEmb { option.Some{typed} } else { option.None }
+	typedPkg{facts: facts, findings: findings, emb: emb}
 }
 
 func isSome[T](o option.Option[T]) bool {

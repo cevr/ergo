@@ -162,15 +162,6 @@ func formatStoreType(s store.Store, t dense.ID[store.TKey], params []string) str
 	"_"
 }
 
-func hasRowParam(rows []bool) bool {
-	for r in rows {
-		if r {
-			return true
-		}
-	}
-	false
-}
-
 func firstParamMatchesNamed(s store.Store, sig dense.ID[store.TKey], typeName string) bool {
 	if store.KindOfType(s, sig) != store.KSig {
 		return false
@@ -221,7 +212,7 @@ func findTypeClaimOp(d load.Typed, typeName string, opName string) int {
 		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
 			continue
 		}
-		if nameText(p, f.Name) != opName {
+		if syntax.NameText(p, f.Name) != opName {
 			continue
 		}
 		if firstParamMatchesNamed(d.S, f.Sig, typeName) {
@@ -397,7 +388,7 @@ func typeClaimProviderOps(d load.Typed, pkgPath string, typeName string, ownerRo
 			return ([]opSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
 		}
 		let fn = d.K.Fns[fi]
-		if hasRowParam(fn.Rows) {
+		if slices.Contains(fn.Rows, true) {
 			return ([]opSpec{}, "law: provider operation \(m.Name) has row parameters")
 		}
 		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
@@ -432,25 +423,13 @@ func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole 
 		if j == 0 {
 			firstParams = fn.Params
 		}
-		if hasRowParam(fn.Rows) {
+		if slices.Contains(fn.Rows, true) {
 			return ([]opSpec{}, []string{}, "law: provider operation \(m.Name) has row parameters")
 		}
 		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
 		specs = specs.Append(opSpec{name: m.Name, pkgPath: fm.Path, fnIdx: fi, targs: targs})
 	}
 	(specs, firstParams, "")
-}
-
-func typeContainsSelf(s store.Store, t dense.ID[store.TKey]) bool {
-	if store.KindOfType(s, t) == store.KSelf {
-		return true
-	}
-	for o in store.OperandsOf(s, t) {
-		if typeContainsSelf(s, o) {
-			return true
-		}
-	}
-	false
 }
 
 func memberLawUsesSelf(s store.Store, sig dense.ID[store.TKey]) bool {
@@ -462,7 +441,7 @@ func memberLawUsesSelf(s store.Store, sig dense.ID[store.TKey]) bool {
 		return false
 	}
 	for i in 0..(ops.Len() - 3) {
-		if typeContainsSelf(s, ops[i]) {
+		if store.TypeHasSelf(s, ops[i]) {
 			return true
 		}
 	}
@@ -510,7 +489,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
 			continue
 		}
-		if nameText(p, f.Name) != ctorName {
+		if syntax.NameText(p, f.Name) != ctorName {
 			continue
 		}
 		if store.KindOfType(d.S, f.Sig) != store.KSig {
@@ -542,7 +521,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 			if pi < f.Names.Len() {
 				match dense.Unpack(f.Names[pi]) {
 				case option.Some as nm:
-					let t = nameText(p, nm.Value)
+					let t = syntax.NameText(p, nm.Value)
 					if t != "" {
 						pname = t
 					}
@@ -566,7 +545,7 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], runPkgPath string, runPkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, lawFnIdx int, ld syntax.LawDecl, body dense.ID[syntax.Node], ownerDecl int, ownerName string, providerDecl string, providerInst string, selfRef ParamRef, lawArgTypes []dense.ID[store.TKey], lawArgPkg string, ops []opSpec, ctor option.Option[providerCtor], unrun string) candidate {
 	let f = lawD.K.Fns[lawFnIdx]
 	let p = lawD.K.Parsed[f.File]
-	let lawName = nameText(p, f.Name)
+	let lawName = syntax.NameText(p, f.Name)
 	let (name, label) = formatMemberLabel(runPkgPath, lawPkgPath, ownerName, lawName, providerDecl, providerInst)
 	let bareSelf = !memberLawUsesSelf(lawD.S, f.Sig)
 	let mut lawParamRefs = buildMemberParamRefs(loaded, byPath, *refs, lawPkgPath, lawD, f.Sig, selfRef)
@@ -648,7 +627,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[strin
 				}
 			case option.None:
 			}
-			let tname = nameText(p, td.Name)
+			let tname = syntax.NameText(p, td.Name)
 			let pParams = types.Brackets(p, td.TypeParams)
 			let mut slots = []roleSlot{}
 			let mut seenRole = Map[string, bool]{}
@@ -792,14 +771,14 @@ func referencedSelectorNames(p syntax.Parsed, root dense.ID[syntax.Node]) Map[st
 		let kd = syntax.KindOf(tr, x)
 		if kd == syntax.KSelectorExpr {
 			let se = syntax.SelectorExprOf(tr, x)
-			let nm = nameText(p, se.Sel)
+			let nm = syntax.NameText(p, se.Sel)
 			if nm != "" {
 				out = out.Put(nm, true)
 			}
 		} else if kd == syntax.KCallExpr {
 			let ce = syntax.CallExprOf(tr, x)
 			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent {
-				let nm = nameText(p, ce.Fun)
+				let nm = syntax.NameText(p, ce.Fun)
 				if nm != "" {
 					out = out.Put(nm, true)
 				}
@@ -930,6 +909,25 @@ func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb
 	out
 }
 
+// providerCloseFn is typeName's release declaration in d: its Close, the
+// function the checker marks Close and that takes the value (core.Closer), or
+// -1 when the type declares none.
+func providerCloseFn(d load.Typed, typeName string) int {
+	for i, f in d.K.Fns {
+		if !f.Close || f.SelfArity > 0 {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if ops.Len() < 3 || !emptyRow(d.S, ops[ops.Len()-2]) {
+			continue
+		}
+		if resultMatchesNamed(d.S, ops[0], typeName) {
+			return i
+		}
+	}
+	-1
+}
+
 func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBinding) mir.Program fails fromcheck.Refused {
 	if mb.unrun != "" {
 		fail fromcheck.Refused{Why: mb.unrun}
@@ -1031,6 +1029,30 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	}
 
 	fromcheck.BindSelf(&pb, selfTy, ops)
+	// A provider the case's wrapper constructs is a resource when its type
+	// declares Close: the case owns it, so the wrapper releases it at the
+	// case's end, on the path where the law returns and on the path where
+	// its failure escapes. Close lowers here, in this program, so its calls
+	// share the program's function, type and string tables.
+	let mut closeFnOpt option.Option[mir.Func] = option.None
+	if mb.bareSelf {
+		let ctorOpt = mb.ctor
+		match ctorOpt {
+		case option.Some as ct:
+			if ct.Value.fnIdx >= 0 {
+				match trimByPath.Get(ct.Value.pkgPath) {
+				case option.Some as at:
+					let ci = providerCloseFn(load.TypeAt(trimmed, at.Value), mb.providerDecl)
+					if ci >= 0 {
+						let cf = try fromcheck.Func(&pb, at.Value, ci, []int{})
+						closeFnOpt = option.Some{Value: cf}
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+	}
 	let entryFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, lawTargs)
 	fromcheck.BindSelf(&pb, -1, Map[string, fromcheck.OpImpl]{})
 
@@ -1063,8 +1085,17 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		funcs = funcs.Append(cfn.Value)
 		let lawIdx = funcs.Len()
 		funcs = funcs.Append(entryFn)
+		// The release follows the law in the wrapper; closeIdx is -1 when
+		// the provider declares no Close.
+		let mut closeIdx = -1
+		match closeFnOpt {
+		case option.Some as cl:
+			closeIdx = funcs.Len()
+			funcs = funcs.Append(cl.Value)
+		case option.None:
+		}
 		let mut tab = snap.Types
-		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy)
+		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy, closeIdx)
 		let entryIdx = funcs.Len()
 		funcs = funcs.Append(wrapFn)
 		return mir.Program{..snap, Types: tab, Funcs: funcs, Entry: entryIdx}
@@ -1075,7 +1106,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
 }
 
-func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int) mir.Func {
+func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int, closeIdx int) mir.Func {
 	let k = ctorFn.Params
 	let m = if lawFn.Params > 0 { lawFn.Params - 1 } else { 0 }
 	let mut locals = []int{}
@@ -1094,12 +1125,22 @@ func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int
 	let resLocal = locals.Len()
 	locals = locals.Append(lawFn.Result)
 	let fullLawArgs = []int{provLocal}.Concat(lawArgs)
+	// closeIns is the case's release of its provider: one call of the
+	// provider's Close on the value the constructor made, when the type has
+	// one (closeIdx >= 0).
+	let mut closeIns = []mir.Ins{}
+	if closeIdx >= 0 {
+		let closeRes = locals.Len()
+		locals = locals.Append(mir.TUnit)
+		closeIns = closeIns.Append(mir.Ins{Op: mir.OCall, D: closeRes, A: closeIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{provLocal}, S: ""})
+	}
 	let mut code = []mir.Ins{
 		mir.Ins{Op: mir.OCall, D: provLocal, A: ctorIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: ctorArgs, S: ""},
 	}
 	let mut labels = 0
 	if lawFn.Fails.Len() == 0 {
 		code = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: fullLawArgs, S: ""})
+		code = code.Concat(closeIns)
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	} else {
 		let mut ks = []string{}
@@ -1119,8 +1160,10 @@ func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int
 		locals = locals.Append(uTy)
 		labels = 1
 		code = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: 0, C: failLocal, K: 0, F: 0.0, Xs: fullLawArgs, S: ""})
+		code = code.Concat(closeIns)
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 		code = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Concat(closeIns)
 		let tagLocal = locals.Len()
 		locals = locals.Append(mir.TInt)
 		code = code.Append(mir.Ins{Op: mir.OTag, D: tagLocal, A: failLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})

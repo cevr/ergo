@@ -60,6 +60,42 @@
       "killers": [
         "compiler/nb2/cmd/nb2rccost:law:DropsAreNotRefDrops"
       ]
+    },
+    {
+      "name": "nb2rccost-ceiling-ins-not-counted",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.Ins = inserted.Code.Len()\n",
+      "to": "\tc.Ins = 0\n",
+      "rule": "Ins is the MIR instruction count after rc.Insert, not 0: dups_per_ins divides by it.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:ScalarFunctionsCountNothing"
+      ]
+    },
+    {
+      "name": "nb2rccost-against-drops-same-key-check",
+      "origin": "wf10 RCCOST-HOLDS-UNCHANGED-PACKAGES-AGAINST-A-BASE r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "Compare",
+      "from": "\t\tif b.Src != now.Src {\n",
+      "to": "\t\tif false {\n",
+      "rule": "-against holds only a package whose src key matches its base row's: a row with a different key never fails the run, however its counts rose.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:AgainstHoldsOnlyUnchangedPackages"
+      ]
+    },
+    {
+      "name": "nb2rccost-against-key-leaves-a-file-out",
+      "origin": "wf10 RCCOST-HOLDS-UNCHANGED-PACKAGES-AGAINST-A-BASE r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "SourceKey",
+      "from": "\t\tif !strings.HasSuffix(f.Name, \"_test.ergo\") {\n",
+      "to": "\t\tif !strings.HasSuffix(f.Name, \"_test.ergo\") && f.Name != \"b.ergo\" {\n",
+      "rule": "Every counted production file is in the src key: leaving one out hides a change to that file.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:SourceKeyChangesWithAnyCountedFile"
+      ]
     }
   ]
 }

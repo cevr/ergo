@@ -57,6 +57,23 @@ func Columns(p Parsed) []uint32 {
 	out
 }
 
+// ColumnsCarryTokenEnds: the columns' starts and ends are the ones the scan
+// stored, so a name's or a literal's end is past its start.
+law ColumnsCarryTokenEnds() {
+	let p = Parse("func f(a int) int { return a + 1000 }\n")
+	let c = Columns(p)
+	let n = int(c[1])
+	c.Len() >= 7+3*n && slices.Equal(c[7+n:7+2*n], p.starts) && slices.Equal(c[7+2*n:7+3*n], p.ends)
+}
+
+// ColumnsSayWhenTheParseFailed: the header's failed word is 1 for a failed
+// parse, so a host reports the failure instead of an empty tree.
+law ColumnsSayWhenTheParseFailed() {
+	let bad = Parse("func {\n")
+	let good = Parse("func f() {}\n")
+	bad.Failed && !good.Failed && Columns(bad)[6] == uint32(1) && Columns(good)[6] == uint32(0)
+}
+
 // ColumnsVersion is the first word of Columns: a host that reads another
 // layout refuses it. 3: a law's row gains TypeParams, its word 2. 4: a
 // context declaration's and literal's rows gain Fails, before Needs

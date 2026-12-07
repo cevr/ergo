@@ -248,7 +248,7 @@ test MemberLawLowersAtItsProvider {
 func fnOrLaw(pb mut Pb, at int, name string) int fails Refused {
 	let d = try typedAt(pb, at)
 	for i, f in d.K.Fns {
-		if nameText(d.K.Parsed[f.File], f.Name) == name {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
 			return i
 		}
 	}

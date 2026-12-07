@@ -3,7 +3,9 @@
 // system is a silent gap (FU-freebsd: GOOS=freebsd go vet failed in
 // runtime/v1). Each GOOS is in exactly one class:
 //
-//   - vetted: `go vet ./...` with that GOOS and cgo off must pass;
+//   - vetted: the module vets with the gate's plan (vetplan: every package
+//     with every analyzer, but the frozen Stage 0 lowering's internal/linked
+//     output without unreachable and assign) under that GOOS and cgo off;
 //   - unsupported by the runtime: `go build -gcflags=-e ./runtime/v1` must
 //     fail with the build-tag diagnostic of runtime/v1/unsupported_os.go,
 //     which names the reason;
@@ -22,6 +24,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/cevr/ergo/scripts/vetgoos/vetplan"
 )
 
 // vetted are the systems the runtime runs on, whose whole module vets.
@@ -89,7 +93,7 @@ func run(args []string) int {
 func check(goos, goarch string) string {
 	switch {
 	case slices.Contains(vetted, goos):
-		if out, err := gocmd(goos, goarch, "vet", "./..."); err != nil {
+		if out, err := vetModule(goos, goarch); err != nil {
 			return "go vet ./... failed:\n" + indent(out)
 		}
 	case slices.Contains(unsupported, goos):
@@ -106,6 +110,27 @@ func check(goos, goarch string) string {
 		return "no class: add it to vetted, unsupported or externalOnly in scripts/vetgoos"
 	}
 	return ""
+}
+
+// vetModule vets the module the way the gate does (vetplan): every package
+// with every analyzer, then the generated subtree without the analyzers its
+// frozen output trips.
+func vetModule(goos, goarch string) (string, error) {
+	out, err := gocmd(goos, goarch, "list", "./...")
+	if err != nil {
+		return out, err
+	}
+	var pkgs []string
+	for _, pkg := range strings.Fields(out) {
+		if !vetplan.IsGenerated(pkg) {
+			pkgs = append(pkgs, pkg)
+		}
+	}
+	if out, err := gocmd(goos, goarch, append([]string{"vet"}, pkgs...)...); err != nil {
+		return out, err
+	}
+	args := append([]string{"vet"}, vetplan.Disabled...)
+	return gocmd(goos, goarch, append(args, "./"+vetplan.Generated+"/...")...)
 }
 
 // gocmd runs the go command for goos/goarch with cgo off.

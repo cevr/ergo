@@ -766,8 +766,8 @@
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "adapts",
-      "from": "\t\tif indexOf(want, x) < 0 {\n",
-      "to": "\t\tif false {\n",
+      "from": "\t\tif slices.Index(want, x) < 0 {\n",
+      "to": "\t\tif false && slices.Index(want, x) < 0 {\n",
       "rule": "A closure whose function fails with a type the value's failure set does not name is refused.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -1256,8 +1256,8 @@
       "origin": "wf10 NB2-EMIT-AGG r6 (self-build cyclic KUnion/KRecord eq stack overflow)",
       "file": "compiler/nb2/emit/agg.ergo",
       "decl": "emitEqAt",
-      "from": "\tif k == mir.KSlice || inTypes(visiting, ty) {\n",
-      "to": "\tif k == mir.KSlice {\n",
+      "from": "\tif k == mir.KSlice || slices.Contains(visiting, ty) {\n",
+      "to": "\tif k == mir.KSlice || false && slices.Contains(visiting, ty) {\n",
       "rule": "emitEqAt must delegate cyclic aggregate types to ensureEqFn instead of recursing inline until stack overflow.",
       "killers": [
         "compiler/nb2/emit:EmitAggCyclicEqDoesNotOverflow"
@@ -1520,8 +1520,8 @@
       "origin": "wf10 NB2-EMIT-AGG r9 (tdIsComparable returns true coinductively on recursive boxed types)",
       "file": "compiler/nb2/emit/typedesc.ergo",
       "decl": "tdIsComparable",
-      "from": "\tif tdHasInt(seen, ty) {\n\t\treturn true\n\t}\n",
-      "to": "\tif tdHasInt(seen, ty) {\n\t\treturn false\n\t}\n",
+      "from": "\tif slices.Contains(seen, ty) {\n\t\treturn true\n\t}\n",
+      "to": "\tif slices.Contains(seen, ty) {\n\t\treturn false\n\t}\n",
       "rule": "Recursive comparable types with boxed edges must be comparable in TypeDescSym so Map[RecursiveType, V] hashes and compares keys by value.",
       "killers": [
         "compiler/nb2/emit:EmitLinkedRCBoxedMapShareNullEq"
@@ -1736,12 +1736,60 @@
       "name": "emit-traffic-skips-first-function",
       "origin": "wf10 W-NB2-EMIT-TRAFFIC-COUNT r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "EmitFunc",
-      "from": "\tif fi < 0 || fi >= p.Funcs.Len() {\n",
-      "to": "\tif fi <= 0 || fi >= p.Funcs.Len() {\n",
+      "decl": "EmitFuncIn",
+      "from": "\tif fi < 0 || fi >= fe.c.P.Funcs.Len() {\n",
+      "to": "\tif fi <= 0 || fi >= fe.c.P.Funcs.Len() {\n",
       "rule": "EmitFunc emits every function starting at index 0, never skipping the first function.",
       "killers": [
         "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
+      ]
+    },
+    {
+      "name": "emit-reg-home-live-across-call",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "homeSafe",
+      "from": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch {\n",
+      "to": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch || op == mir.OCall {\n",
+      "rule": "A call clobbers every caller-saved register: a local live across one keeps its slot.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-home-two-locals-one-register",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "regHomes",
+      "from": "\t\t\t\t\tuntil[r] = last[v]\n",
+      "to": "\t\t\t\t\tuntil[r] = at\n",
+      "rule": "A register stays taken until its local's last mention: two locals live at once never share one.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-home-scratch-clobbered",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "homeRegs",
+      "from": "[]uint8{e.ArgReg(4), e.ArgReg(5)}",
+      "to": "[]uint8{e.TmpReg(0), e.ArgReg(5)}",
+      "rule": "A home register is none the emitter's own code writes between calls: a scratch register is clobbered by the next op.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "ectx-reghome-type-bound",
+      "origin": "wf10 NB2-EMIT-CTX-COPY-ROW-AFTER-TRAFFIC r2",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "storeFrom",
+      "from": "\t\tlet (size, sk) = scalarOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif size < 8 {\n\t\t\te.Extend(r.R, size, sk)\n",
+      "to": "\t\tlet t = typeOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif t.Size < 8 {\n\t\t\te.Extend(r.R, t.Size, signedKind(t))\n",
+      "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
+      "killers": [
+        "internal/stage0front:TestNb2EmitCopiesNoContext"
       ]
     }
   ]

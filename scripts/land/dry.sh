@@ -49,6 +49,39 @@
 #      (another process fetches there) replaces FETCH_HEAD: the landing
 #      fast-forwards to the hash it landed, not to FETCH_HEAD, and ends
 #      LANDED with origin, hub and base at the one new hash
+#  16  residue blocks: a residue (LAND_RESIDUE) whose -fix pass fixes a file and
+#      exits 1 while the check after it passes lands, the fix in the landed
+#      commit; one whose check still finds something lands nothing, its line
+#      named at the end
+#  17  the check ratchet is derived: a head that changes what it reads gets
+#      the ratchet's command (LAND_RATCHET) run in the candidate before the
+#      Light verify, the file it writes in the landed commit; a head that
+#      changes none of it runs nothing; a failed regeneration (a case no
+#      longer drawn) lands nothing and the log holds its text; a
+#      regeneration that would add a site lands nothing, its text in the log
+#      (while moving a site carried by the head still lands)
+#  18  closure input gate: docs-only and modules-only heads skip bodies,
+#      stdsnap and dodfloor; std-touching runs bodies + stdsnap; compiler-
+#      touching runs dodfloor only; Go-package-closure heads run only their
+#      computed go list -deps targets
+#  19  --drop-bad: [good1, bad_verify, good2] drops bad_verify, rebuilds
+#      [good1, good2] from clean $P (no revert), filters verify lines, re-runs
+#      good1+good2 verify on the rebuilt tree and lands [good1, good2];
+#      conflict drop, global-verify last-head fallback, and single-head fail
+#  20  a head that changes an input of the linked compiler (a C source under
+#      compiler/nativert) is a bump read from the candidate's diff: with --mode
+#      ordinary it is refused before the merge, the file named, the three
+#      hashes unmoved and the group not burnt; with --mode left out it lands as
+#      a bump; a docs-only head lands ordinary with --mode left out, and a bump
+#      when stated, the log saying so
+#  21  land.sh's pre-check runs scripts/land/reach on the trial diff: a head
+#      under compiler/nb2/emit emits and runs the emit guard row and the emit
+#      package's importer check (logged under LAND_TOOLS=skip), while a
+#      docs-only head reaches no guard
+#  22  one sequential pre-check passes a criss-cross that conflicts pairwise:
+#      two heads continue the two sides of a merge main already resolved, the
+#      old pairwise judge holds them, the sequential judge says OK to both,
+#      and --write-trial leaves refs/land/trial at the trial holding both
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -64,7 +97,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -153,12 +186,33 @@ mkhead() {
   echo "$c"
 }
 
+# mkhead_edit NAME PARENT PATH...: like mkhead, for a commit on PARENT whose
+# files PATH hold their PARENT content with one marker line appended; prints
+# its hash. It keeps a tree buildable where mkhead's replacement text would
+# not: land.sh builds scripts/land/changed from main before it merges.
+mkhead_edit() {
+  name=$1
+  parent=$2
+  shift 2
+  idx=$T/index.$name
+  GIT_INDEX_FILE=$idx git -C "$T/hub" read-tree "$parent" || return 1
+  for f in "$@"; do
+    text=$(git -C "$T/hub" show "$parent:$f") || return 1
+    blob=$(printf '%s\n%s\n' "$text" "// dry: $name" | git -C "$T/hub" hash-object -w --stdin) || return 1
+    GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --add --cacheinfo "100644,$blob,$f" || return 1
+  done
+  tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || return 1
+  c=$(git -C "$T/hub" commit-tree "$tree" -p "$parent" -m "dry: $name") || return 1
+  git -C "$T/hub" update-ref "refs/heads/$name" "$c" || return 1
+  echo "$c"
+}
+
 fails=0
 report() {
   if [ "$2" = ok ]; then
-    echo "case $1 ok: $3"
+    echo "ok $1 $3"
   else
-    echo "case $1 FAIL: $3"
+    echo "FAIL $1 $3"
     fails=$((fails + 1))
   fi
 }
@@ -242,19 +296,16 @@ case5() {
   before=$(main_of)
   set -- internal/linked/code/code.go std/ergo.laws internal/stage0front/stdsnap/std.snap \
     internal/stage0front/stdsnap_gen.go runtime/v1/files_gen.go internal/selfhostcheck/testdata/check_agree.sites
-  mainside=
-  headside=
-  for f in "$@"; do
-    mainside="$mainside $f main-side"
-    headside="$headside $f head-side"
-  done
-  # shellcheck disable=SC2086
-  m=$(mkhead dry-5-main "$before" README.md main-side $mainside) || { report 5 fail 'mkhead main'; return; }
-  # shellcheck disable=SC2086
-  x=$(mkhead dry-5-derived "$before" $headside) || { report 5 fail 'mkhead derived'; return; }
+  # Both sides change every derived file, but by a marker line rather than by
+  # text that would leave the tree unbuildable: land.sh builds its changed
+  # tool from main before it merges, so main stays a tree a landing can start
+  # from.
+  m=$(mkhead dry-5-main "$before" README.md main-side) || { report 5 fail 'mkhead main'; return; }
+  m=$(mkhead_edit dry-5-main2 "$m" "$@") || { report 5 fail 'mkhead main derived'; return; }
+  x=$(mkhead_edit dry-5-derived "$before" "$@") || { report 5 fail 'mkhead derived'; return; }
   y=$(mkhead dry-5-source "$before" README.md head-side) || { report 5 fail 'mkhead source'; return; }
   # main moves to m, as a landing before this one moved it.
-  git -C "$T/hub" merge -q --ff-only dry-5-main && git -C "$T/hub" push -q origin main &&
+  git -C "$T/hub" merge -q --ff-only "$m" && git -C "$T/hub" push -q origin main &&
     git -C "$T/base" fetch -q "$T/hub" main && git -C "$T/base" merge -q --ff-only FETCH_HEAD &&
     orchestrate landing-begin --store "$T/ledger.db" --json --actor land-dry --command-id dry-5-begin --repo ergo \
       --run dry --expected-head "$before" --lifetime-seconds 600 >/dev/null &&
@@ -265,11 +316,15 @@ case5() {
   printf '%s\n' "$pre" | grep -q "^HOLD dry-5-source $y: conflict with main in source: README.md $" ||
     { report 5 fail "the source conflict is not held naming README.md: $pre"; return; }
   printf '%s\n' "$pre" | grep -q "^OK dry-5-derived $x (theirs)$" || { report 5 fail "the derived-only conflict was held: $pre"; return; }
-  out=$(sh "$LAND" run --group d5 --mode ordinary --head "dry-5-derived=$x" 2>&1)
+  # The head changes the std snapshot and a linked package the generator
+  # imports: inputs of the linked compiler, so the lander reads bump from the
+  # diff and no --mode is stated.
+  out=$(sh "$LAND" run --group d5 --head "dry-5-derived=$x" 2>&1)
   [ $? = 0 ] || { report 5 fail "the derived-only head did not land: $out"; return; }
   got=$(landed_once "$m") || { report 5 fail "$got"; return; }
   for f in "$@"; do
-    [ "$(git -C "$T/hub" show "$got:$f")" = head-side ] || { report 5 fail "$f did not take the head's side"; return; }
+    [ "$(git -C "$T/hub" show "$got:$f")" = "$(git -C "$T/hub" show "$x:$f")" ] ||
+      { report 5 fail "$f did not take the head's side"; return; }
   done
   report 5 ok "derived-only conflict passed the pre-check and landed; source conflict held naming README.md"
 }
@@ -310,7 +365,9 @@ case7() {
   advance "$m" || { report 7 fail 'moving main'; return; }
   pre=$(sh "$LAND" precheck --head "dry-7-head=$x" 2>&1)
   printf '%s\n' "$pre" | grep -q "^OK dry-7-head $x (theirs)$" || { report 7 fail "a conflict in the prebuilt runtime alone was held: $pre"; return; }
-  out=$(sh "$LAND" run --group d7 --mode ordinary --head "dry-7-head=$x" 2>&1)
+  # The head changes a C source and the prebuilt runtime under compiler/, which
+  # the linked generator reads: the lander derives a bump, no --mode stated.
+  out=$(sh "$LAND" run --group d7 --head "dry-7-head=$x" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$m") || { report 7 fail "$got"; return; }
   grep -qx '== go run ./scripts/nativert-prebuilt' "$T/logs/gd7.log" &&
@@ -323,7 +380,7 @@ case7() {
   ! grep -q 'nativert-prebuilt' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
   b=$(three)
   z=$(mkhead dry-7-check "$got" "$in" dry-7-input-2) || { report 7 fail 'mkhead check'; return; }
-  out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --mode ordinary --head "dry-7-check=$z" 2>&1)
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --head "dry-7-check=$z" 2>&1)
   [ $? != 0 ] || { report 7 fail "a host that cannot generate landed changed inputs: $out"; return; }
   [ "$(three)" = "$b" ] || { report 7 fail "the hashes moved: $b -> $(three)"; return; }
   grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*$in" "$T/logs/gd7c.log" && grep -q '^DONE FAILED' "$T/logs/gd7c.log" ||
@@ -372,7 +429,9 @@ case8() {
 
 case9() {
   before=$(main_of)
-  h=$(mkhead dry-9 "$before" compiler/nb2/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
+  # A std file: a source change the lander's nb2agree line reads, and not a
+  # linked-generator input, so the landing stays ordinary.
+  h=$(mkhead dry-9 "$before" std/dry-9/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
   out=$(sh "$LAND" run --group d9 --mode ordinary --head "dry-9=$h" --verify 'echo dry-9 caller line' 2>&1)
   [ $? = 0 ] || { report 9 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 9 fail "$got"; return; }
@@ -471,7 +530,10 @@ func dry14() {
   [ $? != 0 ] || { report 14 fail "unreachable-precheck: the pre-check passed: $out"; return; }
   printf '%s\n' "$out" | grep -qxF "$line" && printf '%s\n' "$out" | grep -q "^HOLD dry-14-none $h" ||
     { report 14 fail "unreachable-precheck: the pre-check does not name the held head and the count in one run: $out"; return; }
-  out=$(LAND_UNREACHABLE_MAX=$((m + 1)) sh "$LAND" run --group d14o --mode ordinary --head "dry-14=$h" 2>&1)
+  # A compiler/*.ergo file is a linked-generator input, so the override run
+  # states no --mode and the lander derives a bump; the refusal above is still
+  # the pre-check's, which runs before the mode gate.
+  out=$(LAND_UNREACHABLE_MAX=$((m + 1)) sh "$LAND" run --group d14o --head "dry-14=$h" 2>&1)
   [ $? = 0 ] || { report 14 fail "unreachable-precheck: the override did not land: $out"; return; }
   got=$(landed_once "$before") || { report 14 fail "unreachable-precheck: $got"; return; }
   report 14 ok "unreachable-precheck: $((m + 1)) calls over main's $m refused before a group, log, state or lease, with the held head named in the same run; LAND_UNREACHABLE_MAX=$((m + 1)) landed $(echo "$got" | cut -c1-9)"
@@ -489,12 +551,18 @@ case13() {
   fn=$(mkhead dry-13-fn "$before" "$in" "$text
 int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; return; }
   b=$(three)
-  out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  # The head changes compiler/nativert C sources, which the linked generator
+  # reads: a bump read from the diff, no --mode stated.
+  # The ratchet's regeneration is case 17's subject; this head only triggers it
+  # through compiler/nativert, and the real one is minutes long: a no-op keeps
+  # the case inside the mutant runner's deadline. (The seam replaces the
+  # command in --tools mode too: RATCHET is LAND_RATCHET.)
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --head "dry-13-fn=$fn" 2>&1)
   [ $? != 0 ] || { report 13 fail "a host that cannot generate landed a changed input: $out"; return; }
   [ "$(three)" = "$b" ] || { report 13 fail "the hashes moved: $b -> $(three)"; return; }
   grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*inputs changed: .*$in" "$T/logs/gd13c.log" ||
     { report 13 fail 'no PREBUILT FAILED … inputs changed line'; return; }
-  out=$(sh "$LAND" run --group d13 --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  out=$(LAND_RATCHET=true sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
@@ -506,7 +574,7 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
 /* dry-13: a comment the object does not hold */") || { report 13 fail 'mkhead comment'; return; }
-  out=$(sh "$LAND" run --group d13m --mode ordinary --head "dry-13-comment=$cm" 2>&1)
+  out=$(LAND_RATCHET=true sh "$LAND" run --group d13m --head "dry-13-comment=$cm" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
@@ -552,9 +620,384 @@ case15() {
   report 15 ok "a fetch into the base during its step replaced FETCH_HEAD; the landing ended LANDED with origin = hub = base = $(echo "$got" | cut -c1-9), not FETCH_HEAD"
 }
 
+# case16 names a residue command (LAND_RESIDUE): with -fix it writes a file
+# (a fix) and exits 1, as residue -fix does when something is left; alone it
+# exits as DRY16_RED says. A clean check lands the fix; a finding left lands
+# nothing and is named at the end.
+case16() {
+  res=$T/residue-16
+  {
+    printf '%s\n' '#!/bin/sh'
+    printf '%s\n' 'if [ "${1:-}" = -fix ]; then echo dry-16-fixed >dry-16-fixed; exit 1; fi'
+    printf '%s\n' 'if [ -n "${DRY16_RED:-}" ]; then echo "residue: dry-16: a finding"; exit 1; fi'
+    printf '%s\n' 'exit 0'
+  } >"$res" || { report 16 fail 'the residue script'; return; }
+  before=$(main_of)
+  h=$(mkhead dry-16 "$before") || { report 16 fail 'mkhead'; return; }
+  out=$(LAND_RESIDUE="sh $res" sh "$LAND" run --group d16 --mode ordinary --head "dry-16=$h" 2>&1)
+  [ $? = 0 ] || { report 16 fail "a residue -fix exit 1 with a clean check did not land: $out"; return; }
+  got=$(landed_once "$before") || { report 16 fail "$got"; return; }
+  [ "$(git -C "$T/hub" show "$got:dry-16-fixed")" = dry-16-fixed ] || { report 16 fail 'the -fix pass'"'"'s fix is not in the landed commit'; return; }
+  before=$(three)
+  h=$(mkhead dry-16r "$(main_of)") || { report 16 fail 'mkhead'; return; }
+  out=$(DRY16_RED=1 LAND_RESIDUE="sh $res" sh "$LAND" run --group d16r --mode ordinary --head "dry-16r=$h" \
+    --verify 'touch "$LAND_DRY_ROOT/ran-16"' 2>&1)
+  [ $? != 0 ] || { report 16 fail "a residue finding landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 16 fail "the hashes moved: $before -> $(three)"; return; }
+  log=$T/logs/gd16r.log
+  grep -qxF "  exit 1: sh $res" "$log" && grep -q '^DONE FAILED' "$log" ||
+    { report 16 fail 'the end does not name the residue line, or no DONE FAILED'; return; }
+  [ -f "$T/ran-16" ] || { report 16 fail 'the line after the residue line did not run'; return; }
+  lane_clean || { report 16 fail 'the batch lane is dirty'; return; }
+  report 16 ok "residue -fix's fix landed with its exit 1 recorded; a finding left after it landed nothing and was named"
+}
+
+# case17 names the ratchet's command (LAND_RATCHET): it writes the sites
+# file in the lane and marks that it ran. A head that changes a std file gets
+# it, before the Light verify, its file in the landed commit; a head that
+# changes a doc only does not; a failed regeneration lands nothing; a
+# regeneration that would add a site lands nothing, while a moved site
+# carried by the head lands.
+case17() {
+  sites=internal/selfhostcheck/testdata/check_agree.sites
+  rat="echo dry-17-regenerated >$sites"
+  before=$(main_of)
+  h=$(mkhead dry-17 "$before" std/dry17/dry17.ergo 'func Dry17() Int { 17 }') || { report 17 fail 'mkhead'; return; }
+  out=$(LAND_RATCHET="$rat" sh "$LAND" run --group d17 --mode ordinary --head "dry-17=$h" --verify 'echo dry-17 caller line' 2>&1)
+  [ $? = 0 ] || { report 17 fail "land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 17 fail "$got"; return; }
+  [ "$(git -C "$T/hub" show "$got:$sites")" = dry-17-regenerated ] || { report 17 fail 'the regenerated sites file is not in the landed commit'; return; }
+  log=$T/logs/gd17.log
+  r=$(grep -n -F -- 'dry-17-regenerated' "$log" | head -n 1 | cut -d: -f1)
+  v=$(grep -n '^== LIGHT VERIFY' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$r" ] && [ -n "$v" ] && [ "$r" -lt "$v" ] || { report 17 fail 'the ratchet did not run before the Light verify'; return; }
+  before=$got
+  h=$(mkhead dry-17n "$before" docs/dry-17.md 'dry 17') || { report 17 fail 'mkhead'; return; }
+  out=$(LAND_RATCHET="touch \"\$LAND_DRY_ROOT/ratchet-17n\"" sh "$LAND" run --group d17n --mode ordinary --head "dry-17n=$h" 2>&1)
+  [ $? = 0 ] || { report 17 fail "land exit nonzero (no input): $out"; return; }
+  got=$(landed_once "$before") || { report 17 fail "$got"; return; }
+  [ ! -e "$T/ratchet-17n" ] || { report 17 fail 'a head that changes no input ran the ratchet'; return; }
+  before=$(three)
+  h=$(mkhead dry-17g "$(main_of)" std/dry17/dry17.ergo 'func Dry17() Int { 18 }') || { report 17 fail 'mkhead'; return; }
+  gone='echo "1 cases of the ratchet are no longer drawn (resolve each, then regenerate)"; exit 1'
+  out=$(LAND_RATCHET="$gone" sh "$LAND" run --group d17g --mode ordinary --head "dry-17g=$h" 2>&1)
+  [ $? != 0 ] || { report 17 fail "a failed regeneration landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 17 fail "the hashes moved: $before -> $(three)"; return; }
+  grep -q '^1 cases of the ratchet are no longer drawn' "$T/logs/gd17g.log" && grep -q '^DONE FAILED' "$T/logs/gd17g.log" ||
+    { report 17 fail "the log lacks the ratchet's text or DONE FAILED"; return; }
+  lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
+  before=$(three)
+  h=$(mkhead dry-17a "$(main_of)" std/dry17/dry17.ergo 'func Dry17() Int { 19 }') || { report 17 fail 'mkhead'; return; }
+  add_line='site S108 extra in examples/dry17: main.ergo 1:1+1: S108 dry 17 added'
+  add="printf '%s\n' 'case examples/dry17' '$add_line' >$sites"
+  out=$(LAND_RATCHET="$add" sh "$LAND" run --group d17a --mode ordinary --head "dry-17a=$h" 2>&1)
+  [ $? != 0 ] || { report 17 fail "a regeneration that added a site landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 17 fail "the hashes moved: $before -> $(three)"; return; }
+  grep -q 'S108' "$T/logs/gd17a.log" && grep -q '0 -> 1' "$T/logs/gd17a.log" &&
+    grep -qF -- "$add_line" "$T/logs/gd17a.log" && grep -q '^DONE FAILED' "$T/logs/gd17a.log" ||
+    { report 17 fail "the log lacks the added site's code, counts, text or DONE FAILED"; return; }
+  lane_clean || { report 17 fail 'the batch lane is dirty'; return; }
+  before_h=$(main_of)
+  head_line='site S108 extra in examples/dry17: main.ergo 1:1+1: S108 head carried'
+  moved_line='site S108 extra in examples/dry17: main.ergo 2:1+1: S108 head carried'
+  h=$(mkhead dry-17m "$before_h" std/dry17/dry17.ergo 'func Dry17() Int { 20 }' "$sites" "case examples/dry17
+$head_line") || { report 17 fail 'mkhead'; return; }
+  moved="printf '%s\n' 'case examples/dry17' '$moved_line' >$sites"
+  out=$(LAND_RATCHET="$moved" sh "$LAND" run --group d17m --mode ordinary --head "dry-17m=$h" 2>&1)
+  [ $? = 0 ] || { report 17 fail "land exit nonzero (moved site on head-carried file): $out"; return; }
+  got=$(landed_once "$before_h") || { report 17 fail "$got"; return; }
+  git -C "$T/hub" show "$got:$sites" | grep -qF -- "$moved_line" ||
+    { report 17 fail 'the moved sites file is not in the landed commit'; return; }
+  report 17 ok "an input change ran the ratchet before the Light verify and landed its file; a doc-only head ran nothing; a gone case and an added site each landed nothing, their text in the log; a moved head-carried site landed"
+}
+
+case18() {
+  # 18a: docs-only head skips bodies, stdsnap and dodfloor.
+  before=$(main_of)
+  h=$(mkhead dry-18d "$before" docs/dry-18.md 'dry 18 docs') || { report 18 fail 'mkhead 18d'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18d-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18d-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18d-dodfloor"' \
+    sh "$LAND" run --group d18d --mode ordinary --head "dry-18d=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18d exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18d: $got"; return; }
+  [ ! -e "$T/ran-18d-bodies" ] && [ ! -e "$T/ran-18d-stdsnap" ] && [ ! -e "$T/ran-18d-dodfloor" ] ||
+    { report 18 fail 'docs-only head ran a gated regeneration'; return; }
+
+  # 18b: modules-only head skips bodies, stdsnap and dodfloor.
+  before=$got
+  h=$(mkhead dry-18m "$before" modules/dry18/mod.ergo 'func Dry18Mod() Int { 1 }') || { report 18 fail 'mkhead 18m'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18m-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18m-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18m-dodfloor"' \
+    sh "$LAND" run --group d18m --mode ordinary --head "dry-18m=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18m exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18m: $got"; return; }
+  [ ! -e "$T/ran-18m-bodies" ] && [ ! -e "$T/ran-18m-stdsnap" ] && [ ! -e "$T/ran-18m-dodfloor" ] ||
+    { report 18 fail 'modules-only head ran a gated regeneration'; return; }
+
+  # 18c: std-touching head runs bodies and stdsnap.
+  before=$got
+  h=$(mkhead dry-18s "$before" std/dry18/dry18.ergo 'func Dry18Std() Int { 2 }') || { report 18 fail 'mkhead 18s'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18s-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18s-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18s-dodfloor"' \
+    sh "$LAND" run --group d18s --mode ordinary --head "dry-18s=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18s exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18s: $got"; return; }
+  [ -f "$T/ran-18s-bodies" ] && [ -f "$T/ran-18s-stdsnap" ] ||
+    { report 18 fail 'std-touching head did not run both bodies and stdsnap'; return; }
+
+  # 18d: compiler/**/*.ergo head runs dodfloor and skips bodies and stdsnap.
+  before=$got
+  h=$(mkhead dry-18c "$before" compiler/dry18/dry18.ergo 'func Dry18Comp() Int { 3 }') || { report 18 fail 'mkhead 18c'; return; }
+  # A compiler/*.ergo head is an input of the linked compiler: a bump read
+  # from the diff, so no --mode is stated and dodfloor still gates the change.
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18c-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18c-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18c-dodfloor"' \
+    sh "$LAND" run --group d18c --head "dry-18c=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18c exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18c: $got"; return; }
+  [ -f "$T/ran-18c-dodfloor" ] && [ ! -e "$T/ran-18c-bodies" ] && [ ! -e "$T/ran-18c-stdsnap" ] ||
+    { report 18 fail 'compiler-only head did not run dodfloor alone'; return; }
+
+  # 18e: Go-package closure head (scripts/exportgen) runs bodies only via go list -deps.
+  before=$got
+  h=$(mkhead dry-18e "$before" scripts/exportgen/dry18_probe.go 'package main
+func dry18ExportProbe() {}') || { report 18 fail 'mkhead 18e'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18e-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18e-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18e-dodfloor"' \
+    sh "$LAND" run --group d18e --mode ordinary --head "dry-18e=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18e exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18e: $got"; return; }
+  [ -f "$T/ran-18e-bodies" ] && [ ! -e "$T/ran-18e-stdsnap" ] && [ ! -e "$T/ran-18e-dodfloor" ] ||
+    { report 18 fail 'exportgen Go package head did not gate on go list closure (bodies only)'; return; }
+
+  # 18f: Go-package closure head (scripts/stdlaws) runs stdsnap only via go list -deps.
+  before=$got
+  h=$(mkhead dry-18l "$before" scripts/stdlaws/dry18_probe.go 'package main
+func dry18LawsProbe() {}') || { report 18 fail 'mkhead 18l'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18l-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18l-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18l-dodfloor"' \
+    sh "$LAND" run --group d18l --mode ordinary --head "dry-18l=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18l exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18l: $got"; return; }
+  [ -f "$T/ran-18l-stdsnap" ] && [ ! -e "$T/ran-18l-bodies" ] && [ ! -e "$T/ran-18l-dodfloor" ] ||
+    { report 18 fail 'stdlaws Go package head did not gate on go list closure (stdsnap only)'; return; }
+
+  # 18g: Go-package closure head (scripts/dodfloor/static) runs dodfloor only via go list -deps.
+  before=$got
+  h=$(mkhead dry-18f "$before" scripts/dodfloor/static/dry18_probe.go 'package static
+func dry18DodProbe() {}') || { report 18 fail 'mkhead 18f'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18f-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18f-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18f-dodfloor"' \
+    sh "$LAND" run --group d18f --mode ordinary --head "dry-18f=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18f exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18f: $got"; return; }
+  [ -f "$T/ran-18f-dodfloor" ] && [ ! -e "$T/ran-18f-bodies" ] && [ ! -e "$T/ran-18f-stdsnap" ] ||
+    { report 18 fail 'dodfloor/static Go package head did not gate on go list closure (dodfloor only)'; return; }
+
+  report 18 ok "docs/modules skip bodies+stdsnap+dodfloor; std runs bodies+stdsnap; compiler runs dodfloor; Go package closures gate each target independently"
+}
+
+case19() {
+  # 19a: [good1, bad_verify, good2] under --drop-bad drops bad_verify, rebuilds
+  # [good1, good2] cleanly from $P (never git revert), filters out bad_verify's
+  # verify line, re-runs good1+good2 verify on the rebuilt tree, and lands [good1, good2].
+  before=$(main_of)
+  h1=$(mkhead dry-19-g1 "$before" docs/dry19-g1.md 'good1') || { report 19 fail 'mkhead g1'; return; }
+  hb=$(mkhead dry-19-bad "$before" docs/dry19-bad.md 'bad') || { report 19 fail 'mkhead bad'; return; }
+  h2=$(mkhead dry-19-g2 "$before" docs/dry19-g2.md 'good2') || { report 19 fail 'mkhead g2'; return; }
+  v1='has_bad=no; [ ! -f docs/dry19-bad.md ] || has_bad=yes; echo "$has_bad $(git rev-parse HEAD)" >>"$LAND_DRY_ROOT/v19-g1.log"; test -f docs/dry19-g1.md'
+  vb='echo ran >>"$LAND_DRY_ROOT/v19-bad.log"; false'
+  v2='has_bad=no; [ ! -f docs/dry19-bad.md ] || has_bad=yes; echo "$has_bad $(git rev-parse HEAD)" >>"$LAND_DRY_ROOT/v19-g2.log"; test -f docs/dry19-g2.md'
+  out=$(sh "$LAND" run --group d19a --mode ordinary --drop-bad \
+    --head "dry-19-g1=$h1" --head "dry-19-bad=$hb" --head "dry-19-g2=$h2" \
+    --verify-for dry-19-g1 "$v1" \
+    --verify-for dry-19-bad "$vb" \
+    --verify-for dry-19-g2 "$v2" 2>&1)
+  [ $? = 0 ] || { report 19 fail "19a exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 19 fail "19a: $got"; return; }
+  git -C "$T/hub" cat-file -e "$got:docs/dry19-g1.md" 2>/dev/null &&
+    git -C "$T/hub" cat-file -e "$got:docs/dry19-g2.md" 2>/dev/null &&
+    ! git -C "$T/hub" cat-file -e "$got:docs/dry19-bad.md" 2>/dev/null ||
+    { report 19 fail '19a landed tree does not match [good1, good2]'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$h1" "$got" &&
+    git -C "$T/hub" merge-base --is-ancestor "$h2" "$got" &&
+    ! git -C "$T/hub" merge-base --is-ancestor "$hb" "$got" ||
+    { report 19 fail '19a history includes dropped head (must rebuild from clean $P, never revert)'; return; }
+  grep -q "^DROPPED dry-19-bad $hb verify$" "$T/logs/gd19a.log" ||
+    { report 19 fail '19a log lacks DROPPED dry-19-bad verify line'; return; }
+  [ "$(wc -l <"$T/v19-g1.log" | tr -d ' ')" = 2 ] && [ "$(wc -l <"$T/v19-g2.log" | tr -d ' ')" = 2 ] &&
+    [ "$(wc -l <"$T/v19-bad.log" | tr -d ' ')" = 1 ] ||
+    { report 19 fail '19a verify counts wrong (expected g1=2, g2=2, bad=1)'; return; }
+  tail -n 1 "$T/v19-g1.log" | grep -q '^no ' && tail -n 1 "$T/v19-g2.log" | grep -q '^no ' ||
+    { report 19 fail '19a rebuilt verify did not run on tree without bad head'; return; }
+  lane_clean || { report 19 fail '19a batch lane dirty'; return; }
+
+  # 19b: conflict-drop: [cg1, conf, cg2] where conf conflicts with main in README.md.
+  base19b=$got
+  m19b=$(mkhead dry-19-main "$base19b" README.md 'main-19b') || { report 19 fail 'mkhead main 19b'; return; }
+  cg1=$(mkhead dry-19-cg1 "$base19b" docs/dry19-cg1.md 'cg1') || { report 19 fail 'mkhead cg1'; return; }
+  conf=$(mkhead dry-19-conf "$base19b" README.md 'conf-19b') || { report 19 fail 'mkhead conf'; return; }
+  cg2=$(mkhead dry-19-cg2 "$base19b" docs/dry19-cg2.md 'cg2') || { report 19 fail 'mkhead cg2'; return; }
+  advance "$m19b" || { report 19 fail 'advance 19b'; return; }
+  out=$(sh "$LAND" run --group d19b --mode ordinary --drop-bad \
+    --head "dry-19-cg1=$cg1" --head "dry-19-conf=$conf" --head "dry-19-cg2=$cg2" \
+    --verify-for dry-19-cg1 'touch "$LAND_DRY_ROOT/v19-cg1-ran"' \
+    --verify-for dry-19-conf 'touch "$LAND_DRY_ROOT/v19-conf-ran"; false' \
+    --verify-for dry-19-cg2 'touch "$LAND_DRY_ROOT/v19-cg2-ran"' 2>&1)
+  [ $? = 0 ] || { report 19 fail "19b exit nonzero: $out"; return; }
+  got=$(landed_once "$m19b") || { report 19 fail "19b: $got"; return; }
+  grep -q "^DROPPED dry-19-conf $conf conflict$" "$T/logs/gd19b.log" ||
+    { report 19 fail '19b log lacks DROPPED dry-19-conf conflict line'; return; }
+  [ -f "$T/v19-cg1-ran" ] && [ -f "$T/v19-cg2-ran" ] && [ ! -e "$T/v19-conf-ran" ] ||
+    { report 19 fail '19b verify filtering failed for conflict-dropped head'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$cg1" "$got" &&
+    git -C "$T/hub" merge-base --is-ancestor "$cg2" "$got" &&
+    ! git -C "$T/hub" merge-base --is-ancestor "$conf" "$got" ||
+    { report 19 fail '19b landed history wrong'; return; }
+
+  # 19c: global verify failure falls back to dropping last head of ACTIVE_HF.
+  before=$got
+  u1=$(mkhead dry-19-u1 "$before" docs/dry19-u1.md 'u1') || { report 19 fail 'mkhead u1'; return; }
+  u2=$(mkhead dry-19-u2 "$before" docs/dry19-forbid.md 'forbid') || { report 19 fail 'mkhead u2'; return; }
+  out=$(sh "$LAND" run --group d19c --mode ordinary --drop-bad \
+    --head "dry-19-u1=$u1" --head "dry-19-u2=$u2" \
+    --verify '! test -f docs/dry19-forbid.md' 2>&1)
+  [ $? = 0 ] || { report 19 fail "19c exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 19 fail "19c: $got"; return; }
+  grep -q "^DROPPED dry-19-u2 $u2 verify$" "$T/logs/gd19c.log" ||
+    { report 19 fail '19c did not fall back to dropping last head'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$u1" "$got" &&
+    ! git -C "$T/hub" merge-base --is-ancestor "$u2" "$got" ||
+    { report 19 fail '19c landed history wrong'; return; }
+
+  # 19d: single failing head under --drop-bad must NOT drop to empty / must land nothing.
+  before_t=$(three)
+  solo=$(mkhead dry-19-solo "$(main_of)" docs/dry19-solo.md 'solo') || { report 19 fail 'mkhead solo'; return; }
+  out=$(sh "$LAND" run --group d19d --mode ordinary --drop-bad \
+    --head "dry-19-solo=$solo" --verify 'false' 2>&1)
+  [ $? != 0 ] || { report 19 fail "19d single failing head landed: $out"; return; }
+  [ "$(three)" = "$before_t" ] || { report 19 fail "19d hashes moved: $before_t -> $(three)"; return; }
+  ! grep -q '^DROPPED ' "$T/logs/gd19d.log" || { report 19 fail '19d dropped a single failing head'; return; }
+  ! lease_open || { report 19 fail '19d lease still open'; return; }
+  lane_clean || { report 19 fail '19d batch lane dirty'; return; }
+
+  report 19 ok '--drop-bad drops bad_verify and rebuilds+re-verifies [good1, good2] from clean $P, drops conflicting head, falls back to last head on global verify fail, and refuses single failing head'
+}
+
+case20() {
+  # 20a: a head that changes an input of the linked compiler, in --mode
+  # ordinary, is refused before the merge: the three hashes stay, no log and
+  # no state file, and the group is not burnt (20b starts the same group).
+  before=$(three)
+  h=$(mkhead dry-20c "$(main_of)" compiler/nativert/dry20_probe.c '/* dry 20: a C source the linked generator reads */') ||
+    { report 20 fail 'mkhead 20c'; return; }
+  out=$(sh "$LAND" run --group d20a --mode ordinary --head "dry-20c=$h" 2>&1)
+  r=$?
+  [ "$r" != 0 ] || { report 20 fail "a linked-input head landed in ordinary mode: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'MODE: bump needed: compiler/nativert/dry20_probe.c' ||
+    { report 20 fail "no MODE: bump needed line naming the C source: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 20 fail "20a: the hashes moved: $before -> $(three)"; return; }
+  [ ! -e "$T/logs/gd20a.log" ] && [ ! -e "$T/logs/gd20a.state" ] ||
+    { report 20 fail '20a: the refused landing left a log or state file'; return; }
+  ! lease_open || { report 20 fail '20a: the lease is open'; return; }
+
+  # 20b: the same head with --mode left out lands as a bump.
+  out=$(sh "$LAND" run --group d20a --head "dry-20c=$h" 2>&1)
+  [ $? = 0 ] || { report 20 fail "20b: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 20 fail "20b: $got"; return; }
+  grep -q '^# landing gd20a MODE bump' "$T/logs/gd20a.log" && grep -qx '== go run ./scripts/linked' "$T/logs/gd20a.log" ||
+    { report 20 fail '20b: the derived landing is not a bump (no MODE bump line or linked run)'; return; }
+
+  # 20c: a docs-only head with --mode left out lands as ordinary.
+  before=$got
+  h=$(mkhead dry-20d "$before" docs/dry-20.md 'dry 20 docs') || { report 20 fail 'mkhead 20d'; return; }
+  out=$(sh "$LAND" run --group d20c --head "dry-20d=$h" 2>&1)
+  [ $? = 0 ] || { report 20 fail "20c: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 20 fail "20c: $got"; return; }
+  grep -q '^# landing gd20c MODE ordinary' "$T/logs/gd20c.log" &&
+    ! grep -q '^== go run ./scripts/linked' "$T/logs/gd20c.log" ||
+    { report 20 fail '20c: the docs-only head was not an ordinary landing'; return; }
+
+  # 20d: a docs-only head with --mode bump lands as a bump and the log says so.
+  before=$got
+  h=$(mkhead dry-20b "$before" docs/dry-20b.md 'dry 20 docs bump') || { report 20 fail 'mkhead 20b'; return; }
+  out=$(sh "$LAND" run --group d20d --mode bump --head "dry-20b=$h" 2>&1)
+  [ $? = 0 ] || { report 20 fail "20d: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 20 fail "20d: $got"; return; }
+  grep -qx 'MODE: bump stated, ordinary would do' "$T/logs/gd20d.log" ||
+    { report 20 fail '20d: the log does not say MODE: bump stated, ordinary would do'; return; }
+
+  report 20 ok "the mode is read from the diff: an input of the linked compiler is refused in ordinary naming the file (nothing landed, the group not burnt), lands a bump with no --mode; a docs head lands ordinary with no --mode and a bump when stated, the log saying so"
+}
+
+case21() {
+  before=$(main_of)
+  h=$(mkhead dry-21 "$before" compiler/nb2/emit/dry21.ergo 'func dry21() {}') || { report 21 fail 'mkhead'; return; }
+  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
+  [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
+  for want in \
+    "== reach $before.." \
+    "-- go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front (skipped: LAND_TOOLS=skip)" \
+    "-- CI=1 /bin/true check compiler/nb2/emit (skipped: LAND_TOOLS=skip)"; do
+    printf '%s\n' "$out" | grep -qF -- "$want" ||
+      { report 21 fail "the pre-check does not show '$want': $out"; return; }
+  done
+  d=$(mkhead dry-21-docs "$before" docs/dry-21.md 'dry 21') || { report 21 fail 'mkhead docs'; return; }
+  out=$(LAND_REACH='go run ./scripts/land/reach' sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
+  [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: no check' ||
+    { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'TestNb2EmitCopiesNoContext' &&
+    { report 21 fail "a docs-only head reached the emit guard: $out"; return; }
+  report 21 ok "land.sh's pre-check runs reach on the trial: the emit row's guard and the emit package's importer check are emitted and run (logged under LAND_TOOLS=skip); a docs-only head reaches none"
+}
+
+case22() {
+  before=$(main_of)
+  base=$(mkhead dry-22-base "$before" f 0 g 0 h 0) || { report 22 fail 'mkhead base'; return; }
+  advance "$base" || { report 22 fail 'moving main to base'; return; }
+  a=$(mkhead dry-22-a "$base" f A) || { report 22 fail 'mkhead a'; return; }
+  b=$(mkhead dry-22-b "$base" f B) || { report 22 fail 'mkhead b'; return; }
+  idx=$T/index.dry22m
+  GIT_INDEX_FILE=$idx git -C "$T/hub" read-tree "$a" || { report 22 fail 'read-tree'; return; }
+  blob=$(printf 'AB\n' | git -C "$T/hub" hash-object -w --stdin) || { report 22 fail 'hash-object'; return; }
+  GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --add --cacheinfo "100644,$blob,f" ||
+    { report 22 fail 'update-index'; return; }
+  tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || { report 22 fail 'write-tree'; return; }
+  m=$(git -C "$T/hub" commit-tree "$tree" -p "$a" -p "$b" -m 'dry: 22 M') || { report 22 fail 'commit-tree'; return; }
+  advance "$m" || { report 22 fail 'moving main to M'; return; }
+  ha=$(mkhead dry-22-ha "$a" g 1) || { report 22 fail 'mkhead ha'; return; }
+  hb=$(mkhead dry-22-hb "$b" h 1) || { report 22 fail 'mkhead hb'; return; }
+  # The head pair conflicts from its old common ancestor: this is the shape
+  # the pairwise judge held (Landing 480) and the sequential judge must pass.
+  git -C "$T/hub" merge-tree --write-tree --no-messages "$ha" "$hb" >/dev/null
+  [ $? = 1 ] || { report 22 fail 'the heads do not conflict pairwise, so this is not a criss-cross'; return; }
+  out=$(sh "$LAND" precheck --write-trial --head "dry-22-ha=$ha" --head "dry-22-hb=$hb" 2>&1)
+  [ $? = 0 ] || { report 22 fail "the sequential pre-check held the criss-cross: $out"; return; }
+  printf '%s\n' "$out" | grep -qx "OK dry-22-ha $ha (ours)" &&
+    printf '%s\n' "$out" | grep -qx "OK dry-22-hb $hb (ours)" ||
+    { report 22 fail "the pre-check did not pass both heads: $out"; return; }
+  trial=$(git -C "$T/hub" rev-parse refs/land/trial)
+  [ "$trial" != "$m" ] || { report 22 fail 'refs/land/trial is main, not the sequential trial'; return; }
+  for f in 'AB f' '1 g' '1 h'; do
+    want=${f%% *}
+    file=${f##* }
+    got=$(git -C "$T/hub" show "$trial:$file")
+    [ "$got" = "$want" ] || { report 22 fail "the trial tree's $file is '$got', want '$want'"; return; }
+  done
+  report 22 ok "a pairwise-conflicting criss-cross passes the one sequential pre-check and --write-trial leaves refs/land/trial at the trial with both heads"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

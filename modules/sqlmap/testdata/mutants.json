@@ -66,6 +66,70 @@
       ]
     },
     {
+      "name": "sqlmap-file-steps-skip-last",
+      "origin": "wf10 SQL-FILE-FORM",
+      "file": "modules/sqlmap/sqlmap/file.ergo",
+      "from": "\tfor k in 0..companions.Len() {\n\t\tlet c = companions[k]\n\t\tsteps = steps.Append(migrate.Step{Name: baseName(c.Path), Stmts: splitStatements(c.Bytes.Text())})\n\t}",
+      "to": "\tlet limit = if companions.Len() > 0 { companions.Len() - 1 } else { 0 }\n\tfor k in 0..limit {\n\t\tlet c = companions[k]\n\t\tsteps = steps.Append(migrate.Step{Name: baseName(c.Path), Stmts: splitStatements(c.Bytes.Text())})\n\t}",
+      "rule": "Every migration companion in canonical order becomes a step in the emitted Migrations slice, including the last.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:law:MigrationsAreTheCompanions"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:law:MigrationsAreTheCompanions"
+      ]
+    },
+    {
+      "name": "sqlmap-file-split-in-literal",
+      "origin": "wf10 SQL-FILE-FORM",
+      "file": "modules/sqlmap/sqlmap/file.ergo",
+      "from": "\t\tif punct(src, t, byte(';')) {\n",
+      "to": "\t\tif punct(src, t, byte(';')) || (t.kind == Str && strings.Contains(text(src, t), \";\")) {\n",
+      "rule": "Migration companions split into statements at ';' tokens from the lexer, never at ';' inside a string literal or comment.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:law:MigrationsAreTheCompanions"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:law:MigrationsAreTheCompanions"
+      ]
+    },
+    {
+      "name": "sqlmap-file-diag-in-asset-not-companion",
+      "origin": "wf10 SQL-FILE-FORM",
+      "file": "modules/sqlmap/sqlmap/file.ergo",
+      "from": "\t\ttables = foldText(tables, text) catch { case Refused as r: return inStep(r, uint32(k)) }\n",
+      "to": "\t\ttables = foldText(tables, text) catch { case Refused as r: return r }\n",
+      "rule": "A mistake in a migration companion reports Companion = Some{k} at its token in that companion, not Companion = None in the query file.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:CompanionMistakeIsReportedInTheCompanion"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:CompanionMistakeIsReportedInTheCompanion"
+      ]
+    },
+    {
+      "name": "sqlmap-file-name-reused-accepted",
+      "origin": "wf10 SQL-FILE-FORM",
+      "file": "modules/sqlmap/sqlmap/file.ergo",
+      "from": "\t\tif nameInList(seen, rawName) {\n",
+      "to": "\t\tif false && nameInList(seen, rawName) {\n",
+      "rule": "Reusing a -- name: identifier in a .sql query file is refused at the second header.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:QueryWithoutANameIsRefused"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:QueryWithoutANameIsRefused"
+      ]
+    },
+    {
       "name": "sqlmap-filters-or-is-a-key-match",
       "origin": "wf10 SQL-WRITES-FILTERS",
       "file": "modules/sqlmap/sqlmap/expr.ergo",

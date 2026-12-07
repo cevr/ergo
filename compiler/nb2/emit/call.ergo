@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import slices
 import strings
 
 // The internal call convention, memory-only and apart from extern.ergo's
@@ -758,20 +759,11 @@ func adapts(own []int, want []int) bool {
 		return want.Len() == 0
 	}
 	for x in own {
-		if indexOf(want, x) < 0 {
+		if slices.Index(want, x) < 0 {
 			return false
 		}
 	}
 	true
-}
-
-func indexOf(xs []int, v int) int {
-	for i, x in xs {
-		if x == v {
-			return i
-		}
-	}
-	-1
 }
 
 // thunkFails is the failure set function fi's thunk answers with: what
@@ -900,7 +892,7 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 func pinSlots[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func) {
 	let mut ps = []int{}
 	for ins in f.Code {
-		if ins.Op == mir.OLocalRef && indexOf(ps, ins.A) < 0 {
+		if ins.Op == mir.OLocalRef && slices.Index(ps, ins.A) < 0 {
 			ps = ps.Append(ins.A)
 		}
 	}
@@ -930,6 +922,8 @@ func localRef[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	match c.homes[ins.A] {
 	case Imm:
 		return refuse(*c, "localref", "the pinned local has a constant's home")
+	case Reg:
+		return refuse(*c, "localref", "the pinned local has a register home")
 	case Stack:
 	}
 	let t = scratch(*c, 0)

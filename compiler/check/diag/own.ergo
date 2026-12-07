@@ -53,7 +53,7 @@ func OwnMarks(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 			let p = k.Parsed[f]
 			let call = syntax.NodeAt(p.Tree, row)
 			let (nf, nrow) = bind.RowOf(k.Ps, c.At)
-			let name = textAt(k.Parsed[nf], syntax.NodeAt(k.Parsed[nf].Tree, nrow))
+			let name = syntax.NodeText(k.Parsed[nf], syntax.NodeAt(k.Parsed[nf].Tree, nrow))
 			let tp = callee.Params[i]
 			let arg = types.Text(s, types.Names{Params: callerParams, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, a)
 			let at = syntax.NodePos(p, call)
@@ -97,7 +97,7 @@ func typeInfos(k expr.Pkg) (Map[string, typeInfo], []string) {
 							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 							case syntax.VariantSpec as vs:
 								op = false
-								variants = variants.Append(textAt(p, vs.Name))
+								variants = variants.Append(syntax.NodeText(p, vs.Name))
 							case syntax.Field as fd:
 								// An operation type that embeds Closer
 								// (..Closer) has its Close (implementsCloser).
@@ -141,7 +141,7 @@ func typeInfos(k expr.Pkg) (Map[string, typeInfo], []string) {
 								}
 							}
 							if all {
-								spread = spread.Append(textAt(p, td.Name))
+								spread = spread.Append(syntax.NodeText(p, td.Name))
 							} else {
 								embeds = []string{}
 							}
@@ -157,8 +157,8 @@ func typeInfos(k expr.Pkg) (Map[string, typeInfo], []string) {
 				case option.None:
 					([]string{}, []bool{})
 				}
-				out[textAt(p, td.Name)] = typeInfo{closer: closer, variants: variants, params: params, own: own, embeds: embeds, op: op}
-				names = names.Append(textAt(p, td.Name))
+				out[syntax.NodeText(p, td.Name)] = typeInfo{closer: closer, variants: variants, params: params, own: own, embeds: embeds, op: op}
+				names = names.Append(syntax.NodeText(p, td.Name))
 			case _:
 			}
 		}
@@ -394,7 +394,7 @@ func typeMarks(s store.Store, k expr.Pkg, res Map[string, bool], p syntax.Parsed
 		if syntax.KindOf(p.Tree, ix.X) != syntax.KIdent {
 			continue
 		}
-		let g = textAt(p, ix.X)
+		let g = syntax.NodeText(p, ix.X)
 		let gi = match infos.Get(g) {
 		case option.Some[typeInfo] as ti:
 			ti.Value
@@ -462,7 +462,7 @@ func mapKey(s store.Store, k expr.Pkg, res Map[string, bool], p syntax.Parsed, f
 func synHolds(s store.Store, k expr.Pkg, res Map[string, bool], p syntax.Parsed, infos Map[string, typeInfo], encl span, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
-		let name = textAt(p, x)
+		let name = syntax.NodeText(p, x)
 		let qi = slices.Index(encl.params, name)
 		if qi >= 0 {
 			return qi < encl.own.Len() && encl.own[qi]
@@ -472,7 +472,7 @@ func synHolds(s store.Store, k expr.Pkg, res Map[string, bool], p syntax.Parsed,
 		if syntax.KindOf(p.Tree, ix.X) != syntax.KIdent {
 			return false
 		}
-		let g = textAt(p, ix.X)
+		let g = syntax.NodeText(p, ix.X)
 		let local = isSome(infos.Get(g))
 		if !local && g != "Option" && g != "Some" && g != "Map" {
 			return false
@@ -499,7 +499,7 @@ func synHolds(s store.Store, k expr.Pkg, res Map[string, bool], p syntax.Parsed,
 func typeText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
-		textAt(p, x)
+		syntax.NodeText(p, x)
 	case syntax.IndexExpr as ix:
 		let mut parts = []string{}
 		for j in 0..syntax.Len(ix.Indices) {
@@ -531,9 +531,9 @@ type span { from int, to int, params []string, own []bool, keys []bool }
 // selector's.
 func headName(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	if syntax.KindOf(p.Tree, x) == syntax.KSelectorExpr {
-		return textAt(p, syntax.SelectorExprOf(p.Tree, x).Sel)
+		return syntax.NodeText(p, syntax.SelectorExprOf(p.Tree, x).Sel)
 	}
-	textAt(p, x)
+	syntax.NodeText(p, x)
 }
 
 // bracketNames is the names of the bracket list l, in order.
@@ -548,7 +548,7 @@ func bracketKeys(p syntax.Parsed, l dense.ID[syntax.Node]) []bool {
 			case syntax.Field as fd:
 				let key = match dense.Unpack(fd.Type) {
 				case option.Some{Value: c}:
-					syntax.KindOf(p.Tree, c) == syntax.KIdent && (textAt(p, c) == "comparable" || textAt(p, c) == "ordered")
+					syntax.KindOf(p.Tree, c) == syntax.KIdent && (syntax.NodeText(p, c) == "comparable" || syntax.NodeText(p, c) == "ordered")
 				case option.None:
 					false
 				}
@@ -571,7 +571,7 @@ func bracketNames(p syntax.Parsed, l dense.ID[syntax.Node]) []string {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				for j in 0..syntax.Len(fd.Names) {
-					out = out.Append(textAt(p, syntax.Item(p.Tree, fd.Names, j)))
+					out = out.Append(syntax.NodeText(p, syntax.Item(p.Tree, fd.Names, j)))
 				}
 			case _:
 			}

@@ -135,7 +135,7 @@ func memberFunc(pb mut Pb, ct int, name string) (int, int) fails Refused {
 	let at = try pkgIndex(pb, key[0:dot])
 	let cd = try typedAt(pb, at)
 	for fi, cf in cd.K.Fns {
-		if nameText(cd.K.Parsed[cf.File], cf.Name) != name || typeParamCount(cd, cf) > 0 {
+		if syntax.NameText(cd.K.Parsed[cf.File], cf.Name) != name || typeParamCount(cd, cf) > 0 {
 			continue
 		}
 		if store.KindOfType(cd.S, cf.Sig) != store.KSig {

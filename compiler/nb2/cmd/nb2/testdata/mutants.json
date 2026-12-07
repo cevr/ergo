@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the law ShardsSplitTheList and by testdata/agreefold.sh CASE on a three-program list.",
+  "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the corpus harness (a -pkg-dir spec's split, a checker refusal is a refusal row and no route lowers it, a reused OUT's stale sources cleared) and for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the laws PkgDirSpecSplitsOrNamesTheFlag and ShardsSplitTheList, by compiler/nb2:law:CheckErrorsEndTheRoute and by testdata/agreefold.sh CASE on a three-program list. Also the corpus driver's Go route module and the interpreter's entry rule (wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE), each row applied once by hand and killed.",
   "commands": {
     "agreefold-split": [
       "env",
@@ -52,6 +52,54 @@
     ]
   },
   "mutants": [
+    {
+      "name": "nb2-corpus-pkgdir-split",
+      "origin": "wf10 S-DS-CORPUS-MULTIPKG",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "parsePkgDir",
+      "from": "\tif eq <= 0 || eq == spec.Len()-1 {\n",
+      "to": "\tif eq < 0 || eq == spec.Len()-1 {\n",
+      "rule": "A -pkg-dir spec with an empty name (\"=dir\") is refused with a message naming the flag.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:PkgDirSpecSplitsOrNamesTheFlag"
+      ]
+    },
+    {
+      "name": "nb2-check-error-is-a-refusal-row",
+      "origin": "wf10 NB2-LINK r27",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\t\treturn CheckFailed{r.Diagnostics}\n",
+      "to": "\t\treturn fromcheck.Refused{Why: \"check: \" + FindingLine(r.Diagnostics[0])}\n",
+      "rule": "A checker error fails Check with CheckFailed (the program is invalid), never with Refused (nb2 cannot lower it yet), which the corpus records as a row.",
+      "killers": [
+        "compiler/nb2:law:CheckErrorsEndTheRoute"
+      ]
+    },
+    {
+      "name": "nb2-route-ignores-check-errors",
+      "origin": "wf10 NB2-LINK r27",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tif !r.Checked && r.Diagnostics.Len() > 0 {\n\t\treturn CheckFailed{r.Diagnostics}\n\t}\n\tif !r.Checked {\n\t\treturn fromcheck.Refused{Why: \"check: not checked, with no finding\"}\n\t}\n",
+      "to": "\tlet _ = r\n",
+      "rule": "A program the checker refuses is never returned by Check, so no route lowers it.",
+      "killers": [
+        "compiler/nb2:law:CheckErrorsEndTheRoute"
+      ]
+    },
+    {
+      "name": "nb2-corpus-cleans-dest",
+      "origin": "wf10 U-STORE-NB2-SCRATCH-CAP",
+      "file": "compiler/nb2/cmd/nb2/corpus.ergo",
+      "decl": "dropCorpusSources",
+      "from": "\tfs.RemoveAll(src) catch {\n",
+      "to": "\tfs.RemoveAll(src + \".kept\") catch {\n",
+      "rule": "A corpus run clears OUT/src/<name> before writing, so a reused OUT never keeps an earlier run's source and the checker reads one declaration.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:CorpusReusedOutReplacesStaleSource"
+      ]
+    },
     {
       "name": "nb2-shard-last-dropped",
       "origin": "wf10 NB2AGREE-SHARDS",
@@ -125,9 +173,9 @@
       "name": "nb2agree-fold-reads-truncated",
       "origin": "wf10 NB2AGREE-SHARDS",
       "file": "compiler/nb2/nb2agree.sh",
-      "from": "grep -Eq '^= [0-9]+( [0-9]+){14}$' || die",
+      "from": "grep -Eq '^= [0-9]+$' || die",
       "to": "grep -Eq '' || die",
-      "rule": "A result without its fifteen counts as its last line fails the run.",
+      "rule": "A result without its line count as its last line fails the run.",
       "killers": [
         "command:agreefold-truncated"
       ]
@@ -174,6 +222,30 @@
       "rule": "NB2AGREE_JOBS is a count from 1.",
       "killers": [
         "command:agreefold-jobs"
+      ]
+    },
+    {
+      "name": "nb2-cmd-entry-io-os",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "goRoute",
+      "from": "\t\tlet alias = if bound == e.name { \"\" } else { bound + \" \" }\n\t\timports.WriteString(\"import \\(alias)agree/\\(e.name)\\n\")\n",
+      "to": "\t\tlet alias = \"\"\n\t\timports.WriteString(\"import \\(alias)agree/\\(e.name)\\n\")\n",
+      "rule": "An entry whose name another import of the goroute main binds (io, os, a failure's package) is imported under nb2_<name>, so no two imports of the one file bind one name (S108).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:GoRouteHandlesIOAndOSEntryNames"
+      ]
+    },
+    {
+      "name": "nb2-cmd-stage-args",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "entryRefused",
+      "from": "\t\tlet bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != \"cap:prelude.Ambient\"\n",
+      "to": "\t\tlet bad = ty.Kind != mir.KCap\n",
+      "rule": "A func main's capability with an operation the program calls is refused by name, as emit's entry refuses it, never run as the zero value the entry passes (the panic it replaces).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:StageRefusesAMainWhoseCapabilitiesItCalls"
       ]
     }
   ]

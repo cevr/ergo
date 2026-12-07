@@ -1194,7 +1194,7 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 		return allocStr(h, utf8.RuneText(rune(v.n)))
 	}
 	if tk == mir.KInt || tk == mir.KUint {
-		return rvInt(wrap(h.p.Types, to, v.n))
+		return rvInt(mir.Wrap(h.p.Types, to, v.n))
 	}
 	v
 }
@@ -1202,6 +1202,9 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
+	}
+	if strings.HasPrefix(name, "ergo_atomic_") {
+		return try atomicExternRC(h, name, args, argTys, resTy)
 	}
 	if strings.HasPrefix(name, "ergo_queue_") {
 		return try queueExternRC(h, name, args)
@@ -1870,7 +1873,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
 			let dk = h.p.Types.Types[f.Locals[ins.D]].Kind
-			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(wrap(h.p.Types, f.Locals[ins.D], r.n)) } else { narrowRC(h.p.Types, f.Locals[ins.D], r) }
+			ls[ins.D] = if dk == mir.KInt || dk == mir.KUint || dk == mir.KBool { rvInt(mir.Wrap(h.p.Types, f.Locals[ins.D], r.n)) } else { narrowRC(h.p.Types, f.Locals[ins.D], r) }
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -1884,9 +1887,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			} else if h.p.Types.Types[ty].Kind == mir.KFloat {
 				rv{..rvZero(), f: -x.f}
 			} else if ins.C == mir.UNeg {
-				rvInt(wrap(h.p.Types, ty, 0-x.n))
+				rvInt(mir.Wrap(h.p.Types, ty, 0-x.n))
 			} else {
-				rvInt(wrap(h.p.Types, ty, x.n^-1))
+				rvInt(mir.Wrap(h.p.Types, ty, x.n^-1))
 			}
 			continue
 		}

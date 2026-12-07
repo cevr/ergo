@@ -711,7 +711,7 @@ func CheckLiveSlots(p Package, d Decoded) []string {
 				let st = f.Slots[j]
 				for w in 0..plan.SlotWordCount[j] {
 					let b = plan.TotalSlotWords - (plan.SlotWordStart[j] + plan.SlotWordCount[j]) + w
-					let wantBit = has(want, j) && wordHasPtr(layouts, st, w)
+					let wantBit = slices.Contains(want, j) && wordHasPtr(layouts, st, w)
 					if b < 0 || b >= v.Locals[m].Len() {
 						out = out.Append("\(f.Name): slot \(j) word \(w) has no bit")
 					} else if v.Locals[m][b] != wantBit {
@@ -1045,7 +1045,7 @@ func CheckInitTask(p Package, d Decoded) []string {
 	let mut orders = []string{}
 	for r in o.Relocs[t] {
 		if r.Type == RAddr {
-			if r.Off != 8+8*targets.Len() || r.Size != 8 || r.Own < 0 || has(targets, r.Own) {
+			if r.Off != 8+8*targets.Len() || r.Size != 8 || r.Own < 0 || slices.Contains(targets, r.Own) {
 				out = out.Append("inittask entry at \(r.Off) is not the next distinct init function")
 			}
 			targets = targets.Append(r.Own)
@@ -1073,7 +1073,7 @@ func CheckInitTask(p Package, d Decoded) []string {
 		out = out.Append("inittask orders \(strings.Join(orders, ",")) before it, not \(strings.Join(wantOrders, ","))")
 	}
 	for j, s in o.Defs {
-		if s.Flag2&FlagPkgInit != 0 && !has(targets, j) {
+		if s.Flag2&FlagPkgInit != 0 && !slices.Contains(targets, j) {
 			out = out.Append("\(s.Name) is flagged as a package init outside the inittask")
 		}
 	}

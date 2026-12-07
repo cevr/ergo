@@ -23,13 +23,6 @@ func text(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 	syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, id)))
 }
 
-// nodeText is the text of the one-token node id (an import path is one
-// path word or one string).
-func nodeText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
-	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))
-	if j < 0 { "" } else { syntax.TokText(p, j) }
-}
-
 // parseName is the name of the parse function a refinement of the type
 // name derives (syntax/refine.go ParseName): ParsePort for Port,
 // parsePort for port.
@@ -85,7 +78,7 @@ type importSpec { path string, name string, isGo bool }
 // importOf is the import is reads: import go [ALIAS] PATH has the go word
 // as its NamePos, with an alias or without.
 func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
-	let path = strings.TrimRight(strings.TrimLeft(nodeText(p, is.Path), "\""), "\"")
+	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
 	let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
 	if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
 		let dot = strings.LastIndex(last, ".")

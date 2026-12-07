@@ -76,7 +76,7 @@ func sitesOf(p syntax.Parsed) docSites {
 		top[dense.Index(d)] = true
 		match syntax.ViewOf(t, d) {
 		case syntax.TypeDecl as td:
-			tys = tys.Append(typeSpan{pos: syntax.NodePos(p, d), end: syntax.NodeEnd(p, d), name: textAt(p, td.Name)})
+			tys = tys.Append(typeSpan{pos: syntax.NodePos(p, d), end: syntax.NodeEnd(p, d), name: syntax.NodeText(p, td.Name)})
 		case _:
 		}
 	}
@@ -89,16 +89,16 @@ func sitesOf(p syntax.Parsed) docSites {
 			}
 		case syntax.TypeDecl as d:
 			if d.Doc >= 0 {
-				owners[d.Doc] = onDecl(textAt(p, d.Name))
+				owners[d.Doc] = onDecl(syntax.NodeText(p, d.Name))
 			}
 		case syntax.FuncDecl as d:
 			bodies = withBody(p, bodies, d.Body)
 			if d.Doc >= 0 {
-				owners[d.Doc] = onDecl(textAt(p, d.Name))
+				owners[d.Doc] = onDecl(syntax.NodeText(p, d.Name))
 			}
 		case syntax.ContextDecl as d:
 			if d.Doc >= 0 {
-				owners[d.Doc] = onDecl(textAt(p, d.Name))
+				owners[d.Doc] = onDecl(syntax.NodeText(p, d.Name))
 			}
 		case syntax.VarDecl as d:
 			if d.Doc >= 0 {
@@ -107,12 +107,12 @@ func sitesOf(p syntax.Parsed) docSites {
 		case syntax.TestDecl as d:
 			bodies = withBody(p, bodies, d.Body)
 			if d.Doc >= 0 {
-				owners[d.Doc] = nonPublic("test " + textAt(p, d.Name))
+				owners[d.Doc] = nonPublic("test " + syntax.NodeText(p, d.Name))
 			}
 		case syntax.LawDecl as d:
 			bodies = withBody(p, bodies, d.Body)
 			if d.Doc >= 0 {
-				let name = textAt(p, d.Name)
+				let name = syntax.NodeText(p, d.Name)
 				if isSome(top.Get(dense.Index(id))) {
 					owners[d.Doc] = onDecl(name)
 				} else {
@@ -122,7 +122,7 @@ func sitesOf(p syntax.Parsed) docSites {
 		case syntax.Field as d:
 			if d.Doc >= 0 {
 				let named = syntax.Len(d.Names) > 0
-				let name = if named { textAt(p, syntax.Item(t, d.Names, 0)) } else { "..\(includeText(p, d.Type))" }
+				let name = if named { syntax.NodeText(p, syntax.Item(t, d.Names, 0)) } else { "..\(includeText(p, d.Type))" }
 				owners = onMember(owners, tys, d.Doc, syntax.NodePos(p, id), name, named)
 			}
 		case syntax.MachineEntry as d:
@@ -182,7 +182,7 @@ func letNames(p syntax.Parsed, id dense.ID[syntax.Node], out []string) []string 
 			acc
 		}
 	case syntax.Name:
-		out.Append(textAt(p, id))
+		out.Append(syntax.NodeText(p, id))
 	case _:
 		let mut acc = out
 		for r in syntax.Children(t, id, []uint32{}) {

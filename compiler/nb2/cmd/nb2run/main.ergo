@@ -113,29 +113,6 @@ func same(a outcome, b outcome) bool {
 	a.out == b.out && a.r.Kind == b.r.Kind && a.r.Msg == b.r.Msg && a.r.Fail == b.r.Fail && a.r.V.N == b.r.V.N && a.r.V.S == b.r.V.S
 }
 
-// failureText is a failure's text as the Go route's report writes it.
-func failureText(t mir.Table, ty int, v interp.V, entry string) string {
-	let tt = t.Types[ty]
-	if tt.Kind == mir.KString {
-		return v.S
-	}
-	if tt.Kind == mir.KInt || tt.Kind == mir.KUint {
-		return "\(v.N)"
-	}
-	if tt.Kind == mir.KBool {
-		return if v.N != 0 { "true" } else { "false" }
-	}
-	if tt.Kind == mir.KRecord {
-		let mut parts = []string{}
-		for i, f in tt.Fields {
-			parts = parts.Append(f.Name + ":" + failureText(t, f.T, v.Xs[i], entry))
-		}
-		// touched for POLY: named as the Go route names it.
-		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
-	}
-	"?"
-}
-
 func main() needs os.Ambient | go.Foreign {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
@@ -161,6 +138,9 @@ func main() needs os.Ambient | go.Foreign {
 		let prog = nb2.Compile(dir, std, packages(dir, "."), "prog", if isMain { "main" } else { "Main" }) catch {
 		case fromcheck.Refused as r:
 			refuse(r.Why)
+			return
+		case nb2.CheckFailed as c:
+			refuse("by the checker: " + nb2.FindingLine(c.Findings[0]))
 			return
 		}
 		let bad = mir.ProgramLayoutErrs(prog)
@@ -225,7 +205,7 @@ func main() needs os.Ambient | go.Foreign {
 			goos.Exit(1)
 			return
 		}
-		io.Stderr.Eprint("error: " + failureText(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "\n")
+		io.Stderr.Eprint("error: " + interp.TextOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "\n")
 		goos.Exit(1)
 	}
 }

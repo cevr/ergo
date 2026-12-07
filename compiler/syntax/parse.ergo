@@ -671,6 +671,18 @@ func next(p mut parser) {
 	}
 }
 
+// ParseStopsAtEOF: a source cut inside a declaration fails there; the parse
+// ends at its last token and never moves past it.
+law ParseStopsAtEOF() {
+	let src = "func f(a int) int { return a + 1 }\n"
+	let mut ok = true
+	for i in 0..src.Len() {
+		let p = Parse(src[0:i])
+		ok = ok && (!p.Failed || (p.Offset >= 0 && p.Offset <= i))
+	}
+	ok
+}
+
 // peek is the kind of the token n past the current one, or of the final
 // EOF past the end.
 func peek(p mut parser, n int) uint8 {

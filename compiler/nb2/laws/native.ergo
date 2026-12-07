@@ -18,6 +18,15 @@ let NativeCrash = 4
 
 let nativeExeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
+// unlinkBin removes a case's executable once it has run, so a law run leaves
+// no compiled binary behind; a removal that fails changes no verdict.
+func unlinkBin(binPath string) needs fs.Writes {
+	fs.Writes.Remove(binPath) catch {
+	case fs.NotFound:
+	case fs.Denied | fs.Failed:
+	}
+}
+
 // NativeResult is the outcome of compiling and running a law natively over its
 // input cases. FailCase is the 0-based index of the first disagreeing case, or
 // -1 when none or when the failure was a whole-binary defect.
@@ -208,14 +217,6 @@ func ClassifyEmitRefusal(op string, why string) string {
 	"emit: \(op): \(why)"
 }
 
-func firstLine(s string) string {
-	let nl = strings.Index(s, "\n")
-	if nl >= 0 {
-		return s[0:nl]
-	}
-	s
-}
-
 // RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Linked
 // (using rt for freestanding runtime objects, or empty for unlinked) and runs
 // the resulting ELF64 binary under a 256 MiB / 10s prlimit bound.
@@ -244,6 +245,7 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
 	}
+	unlinkBin(binPath)
 	if r.Status == 0 && r.Stderr == "" {
 		let raw = strings.TrimSpace(r.Stdout)
 		if raw == "0" {
@@ -259,7 +261,8 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 		return NativeResult{Status: NativeDisagree, Why: "native returned out-of-range case index \(k)", FailCase: -1}
 	}
 	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		return NativeResult{Status: NativeDisagree, Why: "native defect: " + firstLine(r.Stderr), FailCase: -1}
+		let first, _ = strings.CutOrAll(r.Stderr, "\n")
+		return NativeResult{Status: NativeDisagree, Why: "native defect: " + first, FailCase: -1}
 	}
 	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
 }
@@ -286,6 +289,7 @@ func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
 	}
+	unlinkBin(binPath)
 	if r.Status == 0 && r.Stderr == "" {
 		let raw = strings.TrimSpace(r.Stdout)
 		if raw == "0" {
@@ -308,13 +312,15 @@ func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt
 		}
 		return NativeResult{Status: NativeCrash, Why: "rc native returned out-of-range case index \(k)", FailCase: -1}
 	}
+	let trimmedFirst, _ = strings.CutOrAll(strings.TrimSpace(r.Stderr), "\n")
+	let rawFirst, _ = strings.CutOrAll(r.Stderr, "\n")
 	if r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
-		return NativeResult{Status: NativeLeak, Why: "rc native leak: " + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}
+		return NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}
 	}
 	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		return NativeResult{Status: NativeCrash, Why: "rc native defect: " + firstLine(r.Stderr), FailCase: -1}
+		return NativeResult{Status: NativeCrash, Why: "rc native defect: " + rawFirst, FailCase: -1}
 	}
-	NativeResult{Status: NativeCrash, Why: "rc native exit \(r.Status): " + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}
+	NativeResult{Status: NativeCrash, Why: "rc native exit \(r.Status): " + trimmedFirst, FailCase: -1}
 }
 
 // RunNativeRC compiles p's law lawFi over cases through rc.Insert and

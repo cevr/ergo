@@ -100,20 +100,64 @@ func ergoTypeIn(pb mut Pb, at int, name string, args []int, target string) int f
 	if store.KindName(int(store.DeclOf(rd.S, decl).Kind)) != "type" {
 		return refuse("extern: \(pb.paths[at]).\(name) is no type for \(target)")
 	}
-	let mut sm = rd.S
-	let nt = if args.Len() == 0 {
-		store.TNamed(&sm, decl)
-	} else {
-		let mut tps = []dense.ID[store.TKey]{}
-		for i in 0..args.Len() {
-			tps = tps.Append(store.TParam(&sm, i))
-		}
-		store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, tps)
-	}
-	if store.TypeCount(sm) != store.TypeCount(rd.S) {
-		pb.typed[at] = load.Typed{..rd, S: sm}
+	let nt = match namedIn(rd.S, decl, name, args.Len()) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		try internNamed(pb, at, decl, args.Len())
 	}
 	try typeIn(pb, at, nt, args)
+}
+
+// namedIn is the type of the store s already holds for its type
+// declaration decl (named name) at the type parameters 0..n, read without
+// writing s: the checker interns it where its package uses the type, so
+// ergoTypeIn copies the package's store to intern it only when it is not.
+func namedIn(s store.Store, decl dense.ID[store.Decl], name string, n int) option.Option[dense.ID[store.TKey]] {
+	let ids = dense.NewCount[store.TKey]()
+	let origin = store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}
+	for i in 0..store.TypeCount(s) {
+		let t = dense.IDAt(ids, i)
+		let kind = store.KindOfType(s, t)
+		if n == 0 && kind == store.KNamed && store.TypeNameText(s, store.ArgOf(s, t)) == name {
+			return option.Some{t}
+		}
+		if n > 0 && kind == store.KInstance && store.OriginOfType(s, t) == origin && paramsInOrder(s, store.OperandsOf(s, t), n) {
+			return option.Some{t}
+		}
+	}
+	option.None
+}
+
+// paramsInOrder is whether ts is the type parameters 0..n in order.
+func paramsInOrder(s store.Store, ts []dense.ID[store.TKey], n int) bool {
+	if ts.Len() != n {
+		return false
+	}
+	for i, t in ts {
+		if store.KindOfType(s, t) != store.KParam || store.ArgOf(s, t) != i {
+			return false
+		}
+	}
+	true
+}
+
+// internNamed interns the type declaration decl of package at, at the
+// type parameters 0..n, in that package's store, the one copy of its
+// typing ergoTypeIn makes, and only when namedIn found no such type.
+func internNamed(pb mut Pb, at int, decl dense.ID[store.Decl], n int) dense.ID[store.TKey] fails Refused {
+	let mut d = try typedAt(pb, at)
+	let nt = if n == 0 {
+		store.TNamed(&d.S, decl)
+	} else {
+		let mut tps = []dense.ID[store.TKey]{}
+		for i in 0..n {
+			tps = tps.Append(store.TParam(&d.S, i))
+		}
+		store.TInstance(&d.S, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, tps)
+	}
+	pb.typed[at] = d
+	nt
 }
 
 // isErgoHandle is whether ty is a mir.KHandle backed by an Ergo type row.
@@ -704,7 +748,7 @@ func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) 
 		if !expr.IsOwn(f) {
 			continue
 		}
-		let fname = nameText(d.K.Parsed[f.File], f.Name)
+		let fname = syntax.NameText(d.K.Parsed[f.File], f.Name)
 		if fname != op && fname != lowerOp {
 			continue
 		}
@@ -770,7 +814,7 @@ func externMethodReturnsSelf(pb mut Pb, hd handleDecl, op string) bool fails Ref
 								continue
 							}
 							let fd = syntax.FieldOf(p.Tree, m)
-							if syntax.Len(fd.Names) != 1 || nameText(p, syntax.Item(p.Tree, fd.Names, 0)) != op {
+							if syntax.Len(fd.Names) != 1 || syntax.NameText(p, syntax.Item(p.Tree, fd.Names, 0)) != op {
 								continue
 							}
 							match dense.Unpack(fd.Type) {
@@ -818,7 +862,7 @@ func ergoReturnsHandle(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int, hd
 // method on an Ergo-bodied handle so ergo_ref_set writes the state back
 // on both normal return and failure.
 func ergoMutCallOp(pb mut Pb, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
-	let key = "nb2.ergoMut." + hd.target + "." + nameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
+	let key = "nb2.ergoMut." + hd.target + "." + syntax.NameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value

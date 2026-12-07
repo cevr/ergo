@@ -43,6 +43,27 @@ func BinaryExprOf(t Tree, id dense.ID[Node]) BinaryExpr {
 	BinaryExpr{X: nid(t, a), Op: int(tok), Y: nid(t, b)}
 }
 
+// BinaryOperandsAreTheirWords: a binary expression reads its left operand
+// from its first word and its right from its second, so the left starts
+// before the right.
+law BinaryOperandsAreTheirWords() {
+	let p = Parse("func f(a int, b int) int { return a + b * 2 }\n")
+	if p.Failed {
+		return false
+	}
+	let t = p.Tree
+	let mut ok = true
+	let mut seen = false
+	for i in 0..t.n {
+		if uint8(t.kind[i]) == KBinaryExpr {
+			let x = BinaryExprOf(t, NodeAt(t, i))
+			seen = true
+			ok = ok && NodePos(p, x.X) < NodePos(p, x.Y)
+		}
+	}
+	seen && ok
+}
+
 // UnaryExprOf reads a row of kind KUnaryExpr.
 func UnaryExprOf(t Tree, id dense.ID[Node]) UnaryExpr {
 	let i = uint32(dense.Index(id))

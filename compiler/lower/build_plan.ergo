@@ -68,7 +68,7 @@ func testDeclCount(k expr.Pkg, name string) int {
 		for i in 0..syntax.Len(decls) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, i)) {
 			case syntax.TestDecl as td:
-				if nameText(p, td.Name) == name {
+				if syntax.NameText(p, td.Name) == name {
 					count = count + 1
 				}
 			case _:
@@ -90,7 +90,7 @@ func lawDeclCount(k expr.Pkg, name string) int {
 		for i in 0..syntax.Len(decls) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, i)) {
 			case syntax.LawDecl as ld:
-				if nameText(p, ld.Name) == name {
+				if syntax.NameText(p, ld.Name) == name {
 					count = count + 1
 				}
 			case _:
@@ -116,7 +116,7 @@ func PlanGeneratedBodies(k expr.Pkg, mode BuildMode, root bool) GeneratedBodyPla
 			let d = syntax.Item(p.Tree, decls, i)
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TestDecl as td:
-				let name = nameText(p, td.Name)
+				let name = syntax.NameText(p, td.Name)
 				let mut sym = ""
 				if name != "" && testDeclCount(k, name) == 1 {
 					let candidate = HelperSpelling("ergoTest" + name)
@@ -132,7 +132,7 @@ func PlanGeneratedBodies(k expr.Pkg, mode BuildMode, root bool) GeneratedBodyPla
 					Symbol: sym,
 				})
 			case syntax.LawDecl as ld:
-				let name = nameText(p, ld.Name)
+				let name = syntax.NameText(p, ld.Name)
 				let mut sym = ""
 				if name != "" && lawDeclCount(k, name) == 1 {
 					let candidate = HelperSpelling("ergoLaw" + name)

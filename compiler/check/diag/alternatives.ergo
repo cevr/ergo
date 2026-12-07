@@ -48,13 +48,13 @@ func altPattern(c altCtx, x dense.ID[syntax.Node], from string, out mut []Diag) 
 			let a = syntax.Item(tr, alts, j)
 			let ids = altIdents(c, a)
 			for id in ids {
-				let name = textAt(c.p, id)
+				let name = syntax.NodeText(c.p, id)
 				if !altHas(c, first, name) {
 					*out = (*out).Append(Diag{File: c.f, Offset: syntax.NodePos(c.p, id), Length: name.Len(), Code: CodeType, Message: "\(name) is bound by this alternative and not by the first; every alternative of a \(from) pattern binds the same names (rows.md, Totality 1)"})
 				}
 			}
 			for id in first {
-				let name = textAt(c.p, id)
+				let name = syntax.NodeText(c.p, id)
 				if !altHas(c, ids, name) {
 					let at = syntax.NodePos(c.p, a)
 					*out = (*out).Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, a) - at, Code: CodeType, Message: "\(name) is bound by the first alternative and not by this one; every alternative of a \(from) pattern binds the same names (rows.md, Totality 1)"})
@@ -95,7 +95,7 @@ func altIdents(c altCtx, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 // altHas is whether one of ids is named name.
 func altHas(c altCtx, ids []dense.ID[syntax.Node], name string) bool {
 	for id in ids {
-		if textAt(c.p, id) == name {
+		if syntax.NodeText(c.p, id) == name {
 			return true
 		}
 	}

@@ -1,5 +1,5 @@
 {
-  "about": "module sqlite's mutants (ORCH-1); each guards WAL/busy_timeout pragmas, BEGIN IMMEDIATE write-lock serialization, or SQLite error classification into std sql.Failure.",
+  "about": "module sqlite's mutants (ORCH-1); each guards WAL/busy_timeout pragmas, BEGIN IMMEDIATE write-lock serialization, SQLite error classification into std sql.Failure, or a COMMIT that fails being reported as a failure.",
   "mutants": [
     {
       "name": "sqlite-unique-not-classified",
@@ -131,6 +131,22 @@
       },
       "killers": [
         "examples:modules/sqlite"
+      ]
+    },
+    {
+      "name": "sqlite-failed-commit-failure-swallowed",
+      "origin": "wf10 W-SQLITE-FAILED-COMMIT-ENDS-THE-TRANSACTION",
+      "file": "modules/sqlite/driver/driver.go",
+      "from": "\tif err := tx.Commit(); err != nil {\n\t\treturn wrapError(err)\n\t}\n\treturn nil",
+      "to": "\t_ = tx.Commit()\n\treturn nil",
+      "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlite law FailedCommitLeavesNoTransaction.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:FailedCommitChecks.FailedCommitLeavesNoTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:FailedCommitChecks.FailedCommitLeavesNoTransaction"
       ]
     }
   ]

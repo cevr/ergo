@@ -367,6 +367,12 @@ type CallSession struct {
 	maps         []MapCutRecord
 	sleeps       int
 	nextCallSeq  atomic.Uint64
+
+	maxCallWaitSteps  int
+	declaredWaitSteps int
+	callWaitSteps     int
+	heldSteps         int
+	handed            bool
 }
 
 // NewCallSession starts tracking tool calls for one cell execution.
@@ -376,10 +382,12 @@ func (tr *ToolRegistry) NewCallSession(req EvalRequest) *CallSession {
 		wait = req.Limits.WaitTimeout
 	}
 	cs := &CallSession{
-		sessionID: req.SessionID,
-		ownerID:   req.OwnerID,
-		role:      req.Role,
-		registry:  tr,
+		sessionID:         req.SessionID,
+		ownerID:           req.OwnerID,
+		role:              req.Role,
+		registry:          tr,
+		maxCallWaitSteps:  ClampCallWaitSteps(req.MaxCallWaitSteps),
+		declaredWaitSteps: max(req.CallWaitSteps, 0),
 	}
 	if wait > 0 {
 		cs.waitDeadline = time.Now().Add(wait)
@@ -398,6 +406,42 @@ func (cs *CallSession) RemainingWait() time.Duration {
 		return 0
 	}
 	return rem
+}
+
+// HeldSteps returns the wait steps the cell's open call held at its last open await.
+func (cs *CallSession) HeldSteps() int {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return cs.heldSteps
+}
+
+// Handed reports whether the cell's open call reached the step bound and was handed off.
+func (cs *CallSession) Handed() bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return cs.handed
+}
+
+// recordOpenCallLocked accrues one wait step on the cell's open call and returns
+// the journal status to record: pending once the call is handed off at the
+// bound, else open (the caller's status for a call still inside the bound). The
+// caller holds cs.mu.
+func (cs *CallSession) recordOpenCallLocked(open CallJournalStatus) CallJournalStatus {
+	cs.callWaitSteps++
+	need := cs.callWaitSteps
+	if cs.declaredWaitSteps > need {
+		need = cs.declaredWaitSteps
+	}
+	held := need
+	if held > cs.maxCallWaitSteps {
+		held = cs.maxCallWaitSteps
+	}
+	cs.heldSteps = held
+	if need > cs.maxCallWaitSteps {
+		cs.handed = true
+		return CallPending
+	}
+	return open
 }
 
 // Invoke dispatches a tool call (including built-in handles.get / handles.list / handles.cancel)
@@ -465,7 +509,7 @@ func (cs *CallSession) Invoke(ctx context.Context, toolName string, args map[str
 					Index:    len(cs.calls),
 					Tool:     toolName,
 					Input:    args,
-					Status:   CallPending,
+					Status:   cs.recordOpenCallLocked(CallPending),
 					HandleID: h.ID,
 				})
 				cs.started = append(cs.started, h)
@@ -516,7 +560,7 @@ func (cs *CallSession) Invoke(ctx context.Context, toolName string, args map[str
 			Index:    idx,
 			Tool:     toolName,
 			Input:    args,
-			Status:   CallStarted,
+			Status:   cs.recordOpenCallLocked(CallStarted),
 			HandleID: res.Handle.ID,
 		})
 		cs.started = append(cs.started, *res.Handle)

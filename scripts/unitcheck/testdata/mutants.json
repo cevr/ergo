@@ -1,0 +1,346 @@
+{
+  "about": "scripts/unitcheck's mutant ledger: plan's schema, base, refusal, bump, flag, test-filter and Blind Spot checks, the masked-guard clause run, the broken check-line shapes, and accept's pre-merge diff/merge order, case _ and mutants-receipt checks, over temporary git repositories and fixture modules. Its tests run in process; they build nothing and run only git, sh and go test -list.",
+  "mutants": [
+    {
+      "name": "unitcheck-schema-unknown-key-allowed",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\tfor k := range keys {\n\t\t\tif !allowedKey(k) {\n",
+      "to": "\t\tfor k := range keys {\n\t\t\tif false && !allowedKey(k) {\n",
+      "rule": "A 19/20-key unit file fails on an unknown key: a drifting spec is caught at plan time.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-base-commit-not-checked",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tif _, _, err := runGit(c.repo, \"cat-file\", \"-e\", base+\"^{commit}\"); err != nil {\n",
+      "to": "\tif _, _, err := runGit(c.repo, \"cat-file\", \"-e\", base+\"^{commit}\"); false && err != nil {\n",
+      "rule": "The base must be a commit in the checkout, not only 40 hex characters.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-quiet-grep-tee-exemption",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tif grepQuietRE.MatchString(u.DoneCmd) && !strings.Contains(u.DoneCmd, \"tee\") {\n",
+      "to": "\tif grepQuietRE.MatchString(u.DoneCmd) && strings.Contains(u.DoneCmd, \"tee\") {\n",
+      "rule": "A grep -q without tee loses the red text and is refused; behind tee it is allowed.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-timeout-seconds-default",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tdefault: // bare N is seconds for timeout(1); go test spells its own unit\n\t\treturn v\n",
+      "to": "\tdefault: // bare N is seconds for timeout(1); go test spells its own unit\n\t\treturn v * 100\n",
+      "rule": "A bare timeout N is seconds, so timeout 600s is under the 1800s floor.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-short-timeout-floor",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tfor _, m := range shTimeoutRE.FindAllStringSubmatch(u.DoneCmd, -1) {\n\t\tif secs := durationSeconds(m[1], m[2]); secs < 1800 {\n",
+      "to": "\tfor _, m := range shTimeoutRE.FindAllStringSubmatch(u.DoneCmd, -1) {\n\t\tif secs := durationSeconds(m[1], m[2]); secs < 18 {\n",
+      "rule": "A timeout bounding the run under 1800s is refused.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-short-go-timeout-floor",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tfor _, m := range goTimeoutRE.FindAllStringSubmatch(u.DoneCmd, -1) {\n\t\tif secs := durationSeconds(m[1], m[2]); secs < 1800 {\n",
+      "to": "\tfor _, m := range goTimeoutRE.FindAllStringSubmatch(u.DoneCmd, -1) {\n\t\tif secs := durationSeconds(m[1], m[2]); secs < 18 {\n",
+      "rule": "go test -timeout under 30m is refused.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-masked-guard-ignored",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\tif code == 0 && masked > 0 {\n",
+      "to": "\t\tif false && code == 0 && masked > 0 {\n",
+      "rule": "A check that exits 0 standalone after an earlier guard failed was never run by the red line.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-bump-polarity",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tif need != u.Bump {\n",
+      "to": "\tif need == u.Bump {\n",
+      "rule": "bump is true exactly when a writable path lags the stage0 generation.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-target-in-writable-ignored",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\tif !targetInWritable(writable, ref) {\n",
+      "to": "\t\tif false && !targetInWritable(writable, ref) {\n",
+      "rule": "BLOCKED-OUTSIDE-PATHS fires when no red/accept target is reachable from writable_paths.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-compiler-glob-not-lagging",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tcase strings.HasPrefix(\"compiler/\", prefix), strings.HasPrefix(prefix, \"compiler/\"):\n\t\treturn true\n",
+      "to": "\tcase strings.HasPrefix(\"compiler/\", prefix), strings.HasPrefix(prefix, \"compiler/\"):\n\t\treturn false\n",
+      "rule": "compiler/** can match a lagging Ergo source, so it requires a bump.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-split-ignores-double-quotes",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\tcase '\\'', '\"', '`':\n\t\t\tquote = ch\n\t\t\tb.WriteByte(ch)\n",
+      "to": "\t\tcase '\\'':\n\t\t\tquote = ch\n\t\t\tb.WriteByte(ch)\n",
+      "rule": "A top-level ; split respects double quotes, so an accept command's sh -c body stays one segment.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-case-wildcard-ignored",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/accept.go",
+      "from": "\t\tif caseWildcardRE.MatchString(line) && !strings.Contains(line, \"excused:\") && !excused {\n",
+      "to": "\t\tif false && caseWildcardRE.MatchString(line) && !strings.Contains(line, \"excused:\") && !excused {\n",
+      "rule": "An added case _ is refused unless the unit excuses it.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-done-at-base-green-allowed",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tcase 0:\n\t\tif noTestsRan(red) {\n\t\t\tc.fail(\"done-at-base\", \"exit 0 at the base and no test or law ran: a green that proves nothing is not a red\")\n\t\t} else {\n\t\t\tc.fail(\"done-at-base\", \"exit 0 at the base: the line is green, not red\")\n\t\t}\n\t\treturn red\n",
+      "to": "\tcase 0:\n\t\treturn red\n",
+      "rule": "The done line must be red (exit 1) at the base.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-mutants-receipt-partial",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/accept.go",
+      "from": "\tif judged < 1 || killed != judged {\n",
+      "to": "\tif judged < 1 || killed > judged {\n",
+      "rule": "A scripts/mutants accept segment must judge and kill at least one mutant, all of them.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-diff-block-skipped",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/accept.go",
+      "from": "\tif c.fails > 0 {\n\t\tfmt.Fprintf(stdout, \"accept: BLOCKED %s before the merge\\n\", u.ID)\n",
+      "to": "\tif false && c.fails > 0 {\n\t\tfmt.Fprintf(stdout, \"accept: BLOCKED %s before the merge\\n\", u.ID)\n",
+      "rule": "Nothing merges or runs when the pre-merge diff check fails.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-dirty-tree-allowed",
+      "origin": "wf10 RIFF-UNITCHECK-SWARM-JSON",
+      "file": "scripts/unitcheck/accept.go",
+      "from": "\tif strings.TrimSpace(status) != \"\" {\n",
+      "to": "\tif false && strings.TrimSpace(status) != \"\" {\n",
+      "rule": "accept refuses a dirty working tree before it detaches and merges.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-test-filter-can-add",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/flags.go",
+      "from": "\t\t\t\tif canAddTest(writable, pkg) {\n",
+      "to": "\t\t\t\tif false && canAddTest(writable, pkg) {\n",
+      "rule": "A go test -run filter that matches no test passes plan only when a writable path can add the test file it should match.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesEmptyGoTestFilterAndNoTestsOutput"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-test-filter-empty",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/flags.go",
+      "from": "\t\t\t\tif matches > 0 {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif matches >= 0 {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "rule": "A filter that names no test is refused unless writable_paths can add one.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesEmptyGoTestFilterAndNoTestsOutput"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-no-tests-marker",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/accept.go",
+      "from": "func noTestsRan(out string) bool {\n\treturn strings.Contains(out, \"[no tests to run]\") || strings.Contains(out, \"no test or law matches\")\n}",
+      "to": "func noTestsRan(out string) bool {\n\t_ = out\n\treturn false\n}",
+      "rule": "A green done or accept output that ran no test or law ('[no tests to run]', 'no test or law matches') proves nothing and is refused.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesEmptyGoTestFilterAndNoTestsOutput"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-broken-exit-code",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tswitch code {\n\tcase 2, 126, 127:\n",
+      "to": "\tswitch code {\n\tcase 126, 127:\n",
+      "rule": "A check clause that exits 2 (usage or syntax) is broken, not red.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesMaskedSyntaxOrFlagFailure"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-broken-s001",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\"error S001:\",\n",
+      "to": "\t\"error S001x:\",\n",
+      "rule": "An 'error S001:' in a clause's output is a syntax error in the check itself, not a red.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesMaskedSyntaxOrFlagFailure"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-script-flag",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/flags.go",
+      "from": "\t\t\t\tspec[s] = takes\n",
+      "to": "\t\t\t\t_, _ = s, takes\n",
+      "rule": "go run ./scripts/<tool> flags are judged against the tool's own Go flag declarations.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesUnknownScriptOrErgoFlag"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-ergo-flag",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/flags.go",
+      "from": "\t\tm := map[string]bool{}\n\t\tfor _, f := range helpFlagRE.FindAllStringSubmatch(string(out), -1) {\n\t\t\tm[strings.TrimLeft(f[1], \"-\")] = false\n\t\t}\n",
+      "to": "\t\tm := map[string]bool{}\n",
+      "rule": "bin/ergo <sub> flags are judged against its own --help-all/--help text.",
+      "killers": [
+        "scripts/unitcheck:TestPlanRefusesUnknownScriptOrErgoFlag"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-split-hash",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\t\tif hashStartsWord(cmd, i) {\n",
+      "to": "\t\t\tif false && hashStartsWord(cmd, i) {\n",
+      "rule": "splitTop drops an unquoted # comment as sh reads it, so a comment's && or ; never reads as a clause.",
+      "killers": [
+        "scripts/unitcheck:TestSplitTopIgnoresHashComments"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-hash-trap",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\trest := line[i+1:]\n\treturn strings.Contains(rest, \"&&\") || strings.Contains(rest, \"||\") || strings.ContainsRune(rest, ';')\n",
+      "to": "\t_ = i\n\treturn false\n",
+      "rule": "An unquoted # whose comment swallows &&, || or ; is refused: sh drops that clause and the line checks less than it says.",
+      "killers": [
+        "scripts/unitcheck:TestSplitTopIgnoresHashComments"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-tool-runner-target",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\treturn p == \"scripts/mutants\" || p == \"scripts/residue\"\n",
+      "to": "\treturn false\n",
+      "rule": "The tool runners (scripts/mutants, scripts/residue) are the framework a unit checks itself with, not accept targets.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-cd-target",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\t\t\tif d := cdTargetBefore(clause, m[0]); d != \"\" {\n",
+      "to": "\t\t\t\tif d := \"\"; d != \"\" {\n",
+      "rule": "A ./target after (cd DIR && ...) resolves under DIR, not the repo root.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-mutants-positional",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\t\t\tif c.isDir(p) {\n\t\t\t\t\trefs = append(refs, p)\n\t\t\t\t} else if c.exists(p) {\n\t\t\t\t\trefs = append(refs, p)\n\t\t\t\t}\n",
+      "to": "\t\t\t\t_ = p\n",
+      "rule": "scripts/mutants positional PACKAGE arguments are what the accept line judges, and count as accept targets.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-bump-stage0",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\treturn strings.HasPrefix(rel, \"internal/stage0/\") || strings.HasPrefix(rel, \"runtime/\")\n",
+      "to": "\treturn strings.HasPrefix(rel, \"runtime/\")\n",
+      "rule": "internal/stage0 Go is the generator's own code: editing it changes the digest and needs a bump.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-bump-stage0-glob",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tcase strings.HasPrefix(\"internal/stage0/\", prefix), strings.HasPrefix(prefix, \"internal/stage0/\"):\n\t\t// The stage0 checker and lowering are the generator's own Go: a\n\t\t// change to them changes its digest, so the generation needs a bump.\n\t\treturn true\n",
+      "to": "\tcase strings.HasPrefix(\"internal/stage0/\", prefix), strings.HasPrefix(prefix, \"internal/stage0/\"):\n\t\t// The stage0 checker and lowering are the generator's own Go: a\n\t\t// change to them changes its digest, so the generation needs a bump.\n\t\treturn false\n",
+      "rule": "A glob over internal/stage0/ can reach the generator's Go, so it needs a bump.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    },
+    {
+      "name": "unitcheck-semantic-bump-runtime",
+      "origin": "wf10 RIFF-UNITCHECK-SEMANTIC-GATES",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\tcase strings.HasPrefix(\"runtime/\", prefix), strings.HasPrefix(prefix, \"runtime/\"):\n\t\t// runtime is in the generator's import closure, as stage0 is.\n\t\treturn true\n",
+      "to": "\tcase strings.HasPrefix(\"runtime/\", prefix), strings.HasPrefix(prefix, \"runtime/\"):\n\t\t// runtime is in the generator's import closure, as stage0 is.\n\t\treturn false\n",
+      "rule": "runtime is in the generator's import closure, so its glob needs a bump.",
+      "killers": [
+        "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
+      ]
+    }
+  ]
+}

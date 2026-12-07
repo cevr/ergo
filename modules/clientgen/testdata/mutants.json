@@ -60,10 +60,18 @@
     {
       "name": "emit-put-uses-wrong-helper", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
       "file": "modules/clientgen/emit/write.ergo",
-      "from": "\tcase TInt:\n\t\t\"\\t\\(list) = \\(rt).PutInt(\\(list), \\(k), \\(v))\"\n",
-      "to": "\tcase TInt:\n\t\t\"\\t\\(list) = \\(rt).PutText(\\(list), \\(k), \\(v))\"\n",
+      "from": "\tcase TInt:\n\t\t\"\\t\\(rt).PutInt(&\\(list), \\(k), \\(v))\"\n",
+      "to": "\tcase TInt:\n\t\t\"\\t\\(rt).PutText(&\\(list), \\(k), \\(v))\"\n",
       "rule": "Optional int fields must emit PutInt rather than PutText: CleanEmissionShapes verifies emitted PutInt calls.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+    },
+    {
+      "name": "clientgen-put-mut-omits-query", "origin": "RIFF-AWS-CLIENTGEN-MUT-BUILDERS",
+      "file": "modules/clientgen/emit/write.ergo",
+      "from": "\t\tcase AtQuery{name}:\n\t\t\tb = b.Append(put(\"q\", name, f, false, rt))\n",
+      "to": "\t\tcase AtQuery{name}:\n\t\t\tb = b.Append(put(\"h\", name, f, false, rt))\n",
+      "rule": "A query member is written to the request's query, not its header: CleanEmissionShapes asserts the emitted PutText(&q, ...) and the s3-current drift case fails, so a mut builder that puts its query elsewhere is caught.",
+      "anchor": {"tests": ["modules/clientgen/emit:CleanEmissionShapes"]}, "killers": ["modules/clientgen/emit:CleanEmissionShapes", "examples:modules/clientgen"]
     },
     {
       "name": "emit-enum-decode-drops-map", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",

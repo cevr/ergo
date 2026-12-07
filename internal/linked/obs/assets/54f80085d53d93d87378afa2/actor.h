@@ -1,0 +1,278 @@
+#ifndef ERGO_ACTOR_H
+#define ERGO_ACTOR_H
+
+/* Actors over the fiber scheduler (NB-5A r4 and r5). An actor is a
+   192-byte record: its state, its mailbox header and its heap header. An
+   idle actor holds no stack. A send that finds it idle activates it with
+   one compare-and-swap from Idle to Scheduled. The winner puts it on the
+   ready list, and a drainer fiber on a pooled stack runs it: it steps one
+   message at a time until the mailbox is empty, stores Idle and looks
+   once more. The protocol is the Ergo model models/mailbox (Design, and
+   Admission for the bounded mailbox). The ABI the lowering uses is
+   compiler/nativeabi/actor.ergo. The rules are the Go route's (runtime/v1
+   mailbox.go and actor.go; docs/spec/runtime.md, Machines and actors 11). */
+
+#include "sched.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ErgoActor ErgoActor;
+typedef struct ErgoActorMonitor ErgoActorMonitor;
+typedef struct ErgoActorLink ErgoActorLink;
+typedef struct ErgoActorWork ErgoActorWork;
+
+enum {
+    /* What a step returns. CONTINUE: the state is committed and the entry
+       stays (Stay, Tell, Ignore, Reject). ENTERED: a new entry opens
+       (Enter, Emit): the old entry's work is stopped, and its timer
+       goes stale; then the new entry arms its timer and starts its work.
+       The others end the actor, with *out the exit's value (Finished's
+       output, Failed's failure). A failed step of an Ask is the asker's
+       failure, and the actor goes on. */
+    ERGO_STEP_CONTINUE = 0,
+    ERGO_STEP_FINISHED = 1,
+    ERGO_STEP_FAILED = 3,
+    ERGO_STEP_DEFECTED = 4,
+    ERGO_STEP_ENTERED = 5,
+
+    /* An actor's exit (actor.Exit, numbered as std actor's exitCode):
+       none while it runs. */
+    ERGO_EXIT_NONE = 0,
+    ERGO_EXIT_FINISHED = 1,
+    ERGO_EXIT_HALTED = 2,
+    ERGO_EXIT_FAILED = 3,
+    ERGO_EXIT_DEFECTED = 4,
+
+    /* A Defected exit's reason: a linked peer's abnormal exit (std actor's
+       LinkedExit), or a defect of a work, a source or a restart's state. */
+    ERGO_REASON_NONE = 0,
+    ERGO_REASON_LINKED = 1,
+    ERGO_REASON_WORK = 2,
+    ERGO_REASON_FRESH = 3,
+    /* A child's defect (rule 13): it ends the parent, as a work's does. */
+    ERGO_REASON_CHILD = 4,
+
+    /* A send's, an Ask's, a Feed's and a State read's outcome. OK. STOPPED:
+       the actor has ended or admission closed (the language's Stopped).
+       FAILED: the step of an Ask failed, and *answer is its failure. */
+    ERGO_SEND_OK = 0,
+    ERGO_SEND_STOPPED = 1,
+    ERGO_SEND_FAILED = 3,
+
+    /* An After that arms no timer. */
+    ERGO_NO_TIMER = -1,
+
+    /* The bytes of an actor record, its mailbox and heap headers in it. */
+    ERGO_ACTOR_RECORD_BYTES = 192,
+    /* The first chunk of an actor's heap, taken at its first allocation. */
+    ERGO_ACTOR_FIRST_CHUNK = 256,
+    /* Messages a runner steps before it yields its worker. */
+    ERGO_ACTOR_BATCH = 64
+};
+
+/* A step: one message, the actor's two state words, run to completion.
+   *out is NULL on entry. On CONTINUE or ENTERED it may hold the decision's
+   value: an Ask's answer, which the asker takes, or else spec->drop_out
+   drops it. */
+typedef uint32_t (*ErgoActorStep)(ErgoActor *self, uint64_t *state, void *msg, void **out);
+/* Drops a message the actor never stepped (queued at its end). */
+typedef void (*ErgoActorDrop)(void *msg);
+/* A monitor's report: once, when the actor has ended, on the fiber that
+   ended it (or at once on the monitoring fiber when it had ended). */
+typedef void (*ErgoActorNotify)(void *ctx, ErgoActor *ended, uint32_t kind, void *value);
+/* The entry's timer (a machine's After): the delay in nanoseconds and,
+   in *signal, the message the timer delivers. ERGO_NO_TIMER: none. */
+typedef int64_t (*ErgoActorAfter)(const uint64_t state[2], void **signal);
+/* The entry's work (a machine's Work): its environment, or NULL for none.
+   It runs on the runner, so it must not park. */
+typedef void *(*ErgoActorWorkOf)(const uint64_t state[2]);
+/* A work's body, on a fiber of its own: it sends with ergo_actor_work_send
+   and owns env. It returns 0, or ERGO_STEP_DEFECTED for a defect, which
+   ends the actor (never dropped). */
+typedef uint32_t (*ErgoActorWorkRun)(ErgoActorWork *w, void *env);
+/* A source of Feed, on a fiber of its own: it sends with ergo_actor_send
+   and stops at its first Stopped. It returns 0, or ERGO_STEP_DEFECTED. */
+typedef uint32_t (*ErgoActorSource)(ErgoActor *a, void *env);
+/* A supervised actor's restart (rule 16): the new incarnation's state.
+   It returns 0, or a defect of the incarnation, which is a crash too. */
+typedef uint32_t (*ErgoActorFresh)(ErgoActor *self, uint64_t state[2]);
+/* A crash's answer (tasks.Decide): wait this many nanoseconds, then
+   restart; negative: give up. */
+typedef int64_t (*ErgoActorDecide)(void *ctx, ErgoActor *self);
+/* A child's output for its parent (actor.Child's toParent, rule 13): the
+   parent's message for the child's Emit, Tell or Done output, or NULL for
+   none. out stays the child's: its asker takes it, or drop_out drops it.
+   It runs on the child's runner and must not park. */
+typedef void *(*ErgoActorToParent)(const void *out);
+
+/* What the lowering emits once per machine: it outlives every actor
+   spawned from it. Every hook but step may be NULL. */
+typedef struct ErgoActorSpec {
+    ErgoActorStep step;
+    ErgoActorDrop drop;
+    /* 0: unbounded; else a send waits while this many are queued, and
+       the waiting senders are served first come, first served. */
+    uint32_t capacity;
+    uint32_t _pad;
+    /* 0: no limit on the actor's heap. */
+    uint64_t limit_bytes;
+    ErgoActorDrop drop_out;
+    ErgoActorAfter after;
+    ErgoActorWorkOf work_of;
+    ErgoActorWorkRun work_run;
+    ErgoActorFresh fresh;
+    ErgoActorDecide decide;
+} ErgoActorSpec;
+
+/* Counted by the runtime, never read from RSS. */
+typedef struct ErgoActorStats {
+    uint64_t actors_live;
+    uint64_t record_bytes;
+    uint64_t node_bytes;
+    uint64_t monitor_bytes;
+    uint64_t heap_bytes;
+    /* Bytes the pools mapped: what the counts above take from the system. */
+    uint64_t pool_mapped;
+    /* Runner fibers alive: each holds a stack. */
+    uint64_t stacks_held;
+    uint64_t activations;
+    /* Armed timers, a work's or a source's state, a supervisor's. */
+    uint64_t extra_bytes;
+} ErgoActorStats;
+
+/* On a fiber. The handle is one reference: release it. The first entry
+   arms its timer and starts its work here. */
+ErgoActor *ergo_actor_spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1);
+/* ergo_actor_spawn for a supervised actor (std actor's Supervise, rule
+   16): after a defect, decide(ctx) answers; the restart runs spec->fresh. */
+ErgoActor *ergo_actor_supervise(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, void *decide_ctx);
+void ergo_actor_retain(ErgoActor *a);
+void ergo_actor_release(ErgoActor *a);
+/* Moves msg into the mailbox (ERGO_SEND_OK), or fails Stopped and keeps
+   nothing. A bounded mailbox that is full parks the sender. */
+uint32_t ergo_actor_send(ErgoActor *a, void *msg);
+/* a.Ask(msg): parks until the step of msg has run. OK with *answer the
+   step's value, FAILED with its failure, or STOPPED when the actor ended
+   first. msg is always consumed (dropped when it was never stepped). The
+   answer of an Ask whose step finished the actor is its exit value, which
+   the actor keeps. */
+uint32_t ergo_actor_ask(ErgoActor *a, void *msg, void **answer);
+/* a.State(): the state after every message admitted before it, in out.
+   STOPPED once the actor ended, with its last state. Words, borrowed. */
+uint32_t ergo_actor_live_state(ErgoActor *a, uint64_t out[2]);
+/* Feed(a, source): admits the source as a send is admitted; the runner
+   starts it on a fiber of its own when it reaches it. STOPPED: env stays
+   the caller's. drop_env frees env if the actor ends before the start. */
+uint32_t ergo_actor_feed(ErgoActor *a, ErgoActorSource run, void *env, ErgoActorDrop drop_env);
+/* A work's send: tagged with its entry, so a signal of an ended entry is
+   dropped. STOPPED once the actor ended or the work is stopped. */
+uint32_t ergo_actor_work_send(ErgoActorWork *w, void *msg);
+ErgoActor *ergo_actor_work_actor(ErgoActorWork *w);
+/* actor.Child(send, m, capacity, toParent), in the work w on its fiber: an
+   actor of spec that w's entry owns (rule 13), or NULL when that entry
+   has ended (nothing starts). Its outputs reach the parent through
+   to_parent as signals of the entry, and one of an ended entry is
+   dropped. When the entry ends, and when the parent ends, its children
+   stop, the last started first, each one's own children first, before
+   the entry's timer and work stop and before the next entry opens. A
+   child's failure ends only the child; its defect ends the parent
+   (ERGO_REASON_CHILD). The handle is one reference: release it. */
+ErgoActor *ergo_actor_child(ErgoActorWork *w, const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, ErgoActorToParent to_parent);
+/* The actor whose step runs on this fiber, or NULL. */
+ErgoActor *ergo_actor_self(void);
+uint64_t ergo_actor_id(const ErgoActor *a);
+/* Closes the mailbox and asks the actor to end Halted after its step. */
+void ergo_actor_stop(ErgoActor *a);
+/* a.Drain(): closes admission, steps every message queued before it, then
+   ends Halted (or as a queued message ends it). Parks for the end. */
+uint32_t ergo_actor_drain(ErgoActor *a, void **value);
+/* Parks until a has ended; its exit kind, its value in *value. */
+uint32_t ergo_actor_wait(ErgoActor *a, void **value);
+/* The exit, or ERGO_EXIT_NONE while it runs. */
+uint32_t ergo_actor_exit_of(ErgoActor *a, void **value, uint32_t *reason);
+/* The state words: the last state of an ended actor. */
+void ergo_actor_state(ErgoActor *a, uint64_t out[2]);
+/* The restarts a supervised actor made (actor.Restarts). */
+uint32_t ergo_actor_restarts(ErgoActor *a);
+/* The senders parked on a's full mailbox, now (for observers). */
+uint32_t ergo_actor_senders_waiting(const ErgoActor *a);
+/* Notify runs exactly once, unless a demonitor that returns true comes
+   first; m is the runtime's until then. */
+ErgoActorMonitor *ergo_actor_monitor(ErgoActor *a, ErgoActorNotify notify, void *ctx);
+bool ergo_actor_demonitor(ErgoActor *a, ErgoActorMonitor *m);
+/* A link both ways: a Failed or Defected exit of one ends the other
+   Defected with ERGO_REASON_LINKED. The handle is the caller's to unlink. */
+ErgoActorLink *ergo_actor_link(ErgoActor *a, ErgoActor *b);
+void ergo_actor_unlink(ErgoActorLink *l);
+/* Bytes from the running actor's heap, freed whole at its exit; NULL past
+   its limit_bytes or outside an actor. */
+void *ergo_actor_take_bytes(size_t size);
+ErgoActorStats ergo_actor_stats(void);
+
+/* ---- Supervisors (std actor's DynamicSupervisor, supervise.ergo) ----
+
+   A supervisor is an actor that starts children by their specs and
+   restarts them by its policy: a Permanent child always, a Transient one
+   after an abnormal exit (Failed or Defected), a Temporary one never. A
+   crash restarts the crashed child (OneForOne), it and the children
+   started after it (RestForOne), or every child (AllForOne), stopping the
+   others last started first. Past Intensity (max restarts in period) the
+   supervisor gives up: it stops its children and ends Failed (GaveUp).
+   Shutdown stops every child, last started first, then the supervisor. */
+
+typedef struct ErgoSup ErgoSup;
+
+enum {
+    ERGO_PERMANENT = 0,
+    ERGO_TRANSIENT = 1,
+    ERGO_TEMPORARY = 2,
+
+    ERGO_ONE_FOR_ONE = 0,
+    ERGO_ALL_FOR_ONE = 1,
+    ERGO_REST_FOR_ONE = 2,
+
+    /* A supervisor's typed failure: tasks.GaveUp. */
+    ERGO_SUP_GAVE_UP = 5
+};
+
+/* A child's start, on the supervisor's runner: the child's handle (the
+   supervisor keeps that reference), or NULL for a defect of the start,
+   which ends the supervisor Defected. */
+typedef ErgoActor *(*ErgoChildStart)(void *env);
+/* The policy's backoff (schedule.Decide): the wait before the n-th
+   restart in the window, since_first after its first; negative: stop. */
+typedef int64_t (*ErgoSupBackoff)(void *ctx, uint32_t n, uint64_t since_first);
+
+typedef struct ErgoSupPolicy {
+    uint32_t strategy;
+    uint32_t max;
+    uint64_t period_ns;
+    /* NULL: restart at once (schedule.Forever). */
+    ErgoSupBackoff backoff;
+    void *backoff_ctx;
+} ErgoSupPolicy;
+
+/* On a fiber; the policy is copied. */
+ErgoSup *ergo_sup_start(const ErgoSupPolicy *policy);
+/* Starts a child: OK with *id, or STOPPED when the supervisor has ended.
+   name is kept until the child is removed. */
+uint32_t ergo_sup_add(ErgoSup *s, const char *name, uint32_t restart, ErgoChildStart start, void *env, uint64_t *id);
+/* Stops and removes a child, with no restart. STOPPED: the supervisor ended. */
+uint32_t ergo_sup_stop_child(ErgoSup *s, uint64_t id);
+/* The children's ids in start order, up to cap of them; their count. */
+uint32_t ergo_sup_children(ErgoSup *s, uint64_t *ids, uint32_t cap);
+uint32_t ergo_sup_restarts_of(ErgoSup *s, uint64_t id);
+/* Stops every child, last started first, then the supervisor: 0,
+   ERGO_SUP_GAVE_UP when it had given up, or ERGO_EXIT_DEFECTED when a
+   start defected. */
+uint32_t ergo_sup_shutdown(ErgoSup *s);
+ErgoActor *ergo_sup_actor(ErgoSup *s);
+void ergo_sup_release(ErgoSup *s);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

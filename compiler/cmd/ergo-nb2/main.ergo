@@ -22,13 +22,13 @@
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/driver
+import compiler/nb2
 import compiler/nb2/backend
 import core
 import filepath
 import fs
 import io
 import os
-import strconv
 import strings
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
@@ -156,16 +156,11 @@ func stdDirOf(root string, workDir string) string needs fs.Files {
 	""
 }
 
-// FindingLine is a finding as ergo check prints it.
-func FindingLine(f modcheck.Finding) string {
-	f.File + ":" + strconv.Itoa(f.Line) + ":" + strconv.Itoa(f.Column) + ": error " + f.Code + ": " + f.Message
-}
-
 // reported prints the check's findings and summary; it reports whether the
 // check passed.
 func reported(c checked) bool needs io.Stdout {
 	for f in c.Report.Diagnostics {
-		io.Stdout.Println(FindingLine(f))
+		io.Stdout.Println(nb2.FindingLine(f))
 	}
 	io.Stdout.Println("ergo-nb2 check: \(c.Report.Packages.Len()) packages, \(c.Report.Diagnostics.Len()) remaining")
 	c.Report.Checked

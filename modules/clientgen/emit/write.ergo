@@ -393,17 +393,43 @@ func api(plan Plan, p Provider) []string {
 	b
 }
 
+// hasQuery reports whether any of fs is written as a query field.
+func hasQuery(fs []Field) bool {
+	for f in fs {
+		match f.Where {
+		case AtQuery:
+			return true
+		case AtLabel | AtHeader | AtPrefix | AtPayload | AtBody:
+		}
+	}
+	false
+}
+
+// hasHeader reports whether any of fs is written as a header field.
+func hasHeader(fs []Field) bool {
+	for f in fs {
+		match f.Where {
+		case AtHeader | AtPrefix:
+			return true
+		case AtLabel | AtQuery | AtPayload | AtBody:
+		}
+	}
+	false
+}
+
 func call(op Op, p Provider) []string {
 	let rt = p.RuntimeName
 	let low = lowerFirst(op.Name)
 	let sink = if streamed(op) { ", " + sinkParam } else { "" }
 	let mut b = comment("\(op.Name) sends r: \(op.Method) \(pathText(op)).", "")
 	b = b.Append("func \(op.Name)(a Api, r \(op.Input)\(sink)) \(op.Output) fails \(row(op, p)) {")
-	b = b.Append("\tlet mut q = []http.Field{}")
+	let mut statics = []string{}
 	for l in op.Query {
-		b = b.Append("\tq = q.Append(http.Field{Name: \(quote(l.Name)), Value: \(quote(l.Value))})")
+		statics = statics.Append("http.Field{Name: \(quote(l.Name)), Value: \(quote(l.Value))}")
 	}
-	b = b.Append("\tlet mut h = []http.Field{}")
+	let qmut = if hasQuery(op.In) { "mut " } else { "" }
+	b = b.Append("\tlet \(qmut)q = []http.Field{\(strings.Join(statics, ", "))}")
+	b = b.Append(if hasHeader(op.In) { "\tlet mut h = []http.Field{}" } else { "\tlet h = []http.Field{}" })
 	let mut body = quote("")
 	for f in op.In {
 		match f.Where {
@@ -412,7 +438,7 @@ func call(op Op, p Provider) []string {
 		case AtHeader{name}:
 			b = b.Append(put("h", name, f, true, rt))
 		case AtPrefix{prefix}:
-			b = b.Append("\th = \(rt).PutPrefixed(h, \(quote(prefix)), r.\(f.Name))")
+			b = b.Append("\t\(rt).PutPrefixed(&h, \(quote(prefix)), r.\(f.Name))")
 		case AtPayload:
 			body = "r." + f.Name
 		case AtLabel, AtBody:
@@ -468,27 +494,27 @@ func paths(op Op, rt string) (string, string) {
 func put(list string, name string, f Field, header bool, rt string) string {
 	match f.Ty {
 	case TList as l:
-		return "\t\(list) = \(rt).PutList(\(list), \(quote(name)), r.\(f.Name), \(texter(l.Of, header, rt)))"
+		return "\t\(rt).PutList(&\(list), \(quote(name)), r.\(f.Name), \(texter(l.Of, header, rt)))"
 	case TString, TInt, TBool, TTime, TEnum, TMap, TBlob, TStruct:
 	}
 	if f.Required {
-		return "\t\(list) = \(list).Append(http.Field{Name: \(quote(name)), Value: \(text(f.Ty, "r."+f.Name, header, rt))})"
+		return "\t\(rt).PutField(&\(list), \(quote(name)), \(text(f.Ty, "r."+f.Name, header, rt)))"
 	}
 	let v = "r." + f.Name
 	let k = quote(name)
 	match f.Ty {
 	case TString:
-		"\t\(list) = \(rt).PutText(\(list), \(k), \(v))"
+		"\t\(rt).PutText(&\(list), \(k), \(v))"
 	case TInt:
-		"\t\(list) = \(rt).PutInt(\(list), \(k), \(v))"
+		"\t\(rt).PutInt(&\(list), \(k), \(v))"
 	case TBool:
-		"\t\(list) = \(rt).PutBool(\(list), \(k), \(v))"
+		"\t\(rt).PutBool(&\(list), \(k), \(v))"
 	case TTime{fmt}:
-		"\t\(list) = \(rt).PutTime(\(list), \(k), \(v), \(format(fmt, header, rt)))"
+		"\t\(rt).PutTime(&\(list), \(k), \(v), \(format(fmt, header, rt)))"
 	case TEnum{en}:
-		"\t\(list) = \(rt).PutBy(\(list), \(k), \(v), \(lowerFirst(en))Wire)"
+		"\t\(rt).PutBy(&\(list), \(k), \(v), \(lowerFirst(en))Wire)"
 	case TBlob, TMap, TList, TStruct:
-		"\t\(list) = \(list).Append(http.Field{Name: \(k), Value: \(v)})"
+		"\t*\(list) = (*\(list)).Append(http.Field{Name: \(k), Value: \(v)})"
 	}
 }
 
@@ -999,11 +1025,11 @@ test CleanEmissionShapes {
 	}
 	let files = try Emit(smithy.Model{..base, Shapes: shapes}, drawnProvider)
 	let code = files[0].Text
-	assert strings.Contains(code, "\tq = rt.PutText(q, \"s\", r.S)\n")
-	assert strings.Contains(code, "\th = rt.PutInt(h, \"x-n\", r.N)\n")
-	assert strings.Contains(code, "\th = rt.PutBool(h, \"x-b\", r.B)\n")
-	assert strings.Contains(code, "\th = rt.PutTime(h, \"x-t\", r.T, rt.HTTPDate)\n")
-	assert strings.Contains(code, "\th = rt.PutBy(h, \"x-tier\", r.Tier, tierInWire)\n")
+	assert strings.Contains(code, "\trt.PutText(&q, \"s\", r.S)\n")
+	assert strings.Contains(code, "\trt.PutInt(&h, \"x-n\", r.N)\n")
+	assert strings.Contains(code, "\trt.PutBool(&h, \"x-b\", r.B)\n")
+	assert strings.Contains(code, "\trt.PutTime(&h, \"x-t\", r.T, rt.HTTPDate)\n")
+	assert strings.Contains(code, "\trt.PutBy(&h, \"x-tier\", r.Tier, tierInWire)\n")
 	assert strings.Contains(code, "rt.TextIn(h, \"x-tier-out\").Map(tierOutOf)")
 	assert strings.Contains(code, "\t\trt.SameOutcome(func() Out { try Op(r) }, func(a, b) { a == b }, func(a, b) { a == b })\n")
 	assert strings.Contains(code, "type TierIn = TierInFast{} | TierInOther{Value string}\n")

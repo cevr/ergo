@@ -214,6 +214,64 @@ func srcGenFailSet(r mut rng, seed int) string {
 		"}\n"
 }
 
+func srcGenAliasMutMapField(mk0 string, mk1 string, a0 int, a1 int, a2 int, a3 int, v0 int, v1 int, v2 int) (string, string, string) {
+	let decls = "type Holder { m Map[string, int], tag string }\n" +
+		"func bumpHolder(h mut Holder, k string, v int) int {\n" +
+		"\th.m[k] = v\n" +
+		"\th.tag = \"bumped\"\n" +
+		"\tmatch h.m.Get(k) {\n" +
+		"\tcase Some as s:\n" +
+		"\t\ts.Value\n" +
+		"\tcase None:\n" +
+		"\t\t0\n" +
+		"\t}\n" +
+		"}\n"
+	let body = "\tlet mut rec = Holder{m: Map[string, int]{\"base\": \(a0), \"\(mk0)\": \(a1)}, tag: \"init\"}\n" +
+		"\tlet recAlias = rec\n" +
+		"\trec.m[\"\(mk0)\"] = \(v0) + argc\n" +
+		"\trec.m[\"\(mk1)\"] = \(v1)\n" +
+		"\tlet g0 = match rec.m.Get(\"\(mk0)\") {\n" +
+		"\tcase Some as s:\n" +
+		"\t\ts.Value\n" +
+		"\tcase None:\n" +
+		"\t\t0\n" +
+		"\t}\n" +
+		"\tlet gAlias = match recAlias.m.Get(\"\(mk0)\") {\n" +
+		"\tcase Some as s:\n" +
+		"\t\ts.Value\n" +
+		"\tcase None:\n" +
+		"\t\t0\n" +
+		"\t}\n" +
+		"\tlet r3 = bumpHolder(&rec, \"\(mk1)\", \(v2) + argc)\n" +
+		"\tlet mut rec2 = Holder{m: Map[string, int]{\"base\": \(a1)}, tag: \"solo\"}\n" +
+		"\trec2.m[\"\(mk0)\"] = \(v0)\n" +
+		"\tlet gSolo = match rec2.m.Get(\"\(mk0)\") {\n" +
+		"\tcase Some as s:\n" +
+		"\t\ts.Value\n" +
+		"\tcase None:\n" +
+		"\t\t0\n" +
+		"\t}\n" +
+		"\tlet mut lm = Map[string, int]{\"base\": \(a2), \"\(mk0)\": \(a3)}\n" +
+		"\tlet lmAlias = lm\n" +
+		"\tlm[\"\(mk0)\"] = \(v1) + argc\n" +
+		"\tlm[\"\(mk1)\"] = \(v2)\n" +
+		"\tlet lmGot = match lm.Get(\"\(mk0)\") {\n" +
+		"\tcase Some as s:\n" +
+		"\t\ts.Value\n" +
+		"\tcase None:\n" +
+		"\t\t0\n" +
+		"\t}\n" +
+		"\tlet lmAliasGot = match lmAlias.Get(\"\(mk0)\") {\n" +
+		"\tcase Some as s:\n" +
+		"\t\ts.Value\n" +
+		"\tcase None:\n" +
+		"\t\t0\n" +
+		"\t}\n"
+	let out = " \\(g0) \\(gAlias) \\(r3) \\(rec.m.Len()) \\(recAlias.m.Len()) \\(rec.tag) \\(gSolo) \\(lmGot) \\(lmAliasGot) \\(lm.Len()) \\(lmAlias.Len())"
+	let enabled = true
+	(if enabled { decls } else { "" }, if enabled { body } else { "" }, if enabled { out } else { "" })
+}
+
 func srcGenAliasMut(r mut rng, seed int) string {
 	let i0 = nextN(r, 4)
 	let i1 = nextN(r, 4)
@@ -227,9 +285,14 @@ func srcGenAliasMut(r mut rng, seed int) string {
 	let a1 = 2 + nextN(r, 20)
 	let a2 = 3 + nextN(r, 20)
 	let a3 = 4 + nextN(r, 20)
+	let keys = []string{"alpha", "beta", "gamma", "delta"}
+	let mk0 = keys[nextN(r, keys.Len())]
+	let mk1 = keys[nextN(r, keys.Len())]
+	let (mfDecls, mfBody, mfOut) = srcGenAliasMutMapField(mk0, mk1, a0, a1, a2, a3, v0, v1, v2)
 		"// srcgen aliasmut seed=\(seed)\n" +
 		"type Inner { X int, Tag string }\n" +
 		"type Outer { In Inner, N int, Items []int }\n" +
+		mfDecls +
 		"func bumpSlice(s mut []int, idx int, v int, extra int) int {\n" +
 		"\t(*s)[idx] = v\n" +
 		"\t*s = (*s).Append(extra)\n" +
@@ -258,7 +321,8 @@ func srcGenAliasMut(r mut rng, seed int) string {
 		"\tlet rsAlias = rs\n" +
 		"\trs[0].X = \(v1) + argc\n" +
 		"\trs[1].Tag = \"changed\"\n" +
-		"\t\"\\(r1) \\(xs.Len()) \\(xs[\(i0)]) \\(xs[\(i1)]) \\(xs[4]) \\(xsAlias.Len()) \\(xsAlias[\(i0)]) \\(xsAlias[\(i1)]) \\(sub[0]) \\(sub[1]) \\(r2) \\(o.N) \\(o.In.X) \\(o.In.Tag) \\(o.Items[\(j0)]) \\(o.Items[\(j1)]) \\(oAlias.N) \\(oAlias.In.X) \\(oAlias.In.Tag) \\(oAlias.Items[\(j0)]) \\(oAlias.Items[\(j1)]) \\(rs[0].X) \\(rs[1].Tag) \\(rsAlias[0].X) \\(rsAlias[1].Tag)\"\n" +
+		mfBody +
+		"\t\"\\(r1) \\(xs.Len()) \\(xs[\(i0)]) \\(xs[\(i1)]) \\(xs[4]) \\(xsAlias.Len()) \\(xsAlias[\(i0)]) \\(xsAlias[\(i1)]) \\(sub[0]) \\(sub[1]) \\(r2) \\(o.N) \\(o.In.X) \\(o.In.Tag) \\(o.Items[\(j0)]) \\(o.Items[\(j1)]) \\(oAlias.N) \\(oAlias.In.X) \\(oAlias.In.Tag) \\(oAlias.Items[\(j0)]) \\(oAlias.Items[\(j1)]) \\(rs[0].X) \\(rs[1].Tag) \\(rsAlias[0].X) \\(rsAlias[1].Tag)" + mfOut + "\"\n" +
 		"}\n"
 }
 
@@ -410,6 +474,52 @@ func unsignedGroup(t unsignedTy, a uint64, b uint64) string {
 // value pair unsignedPair gives it, loaded from each of unsignedSites,
 // interpolated, compared, divided, shifted, widened, narrowed, wrapped
 // and converted to float64 and back.
+func narrowMaskSection(seed int) (string, string, string) {
+	let mut r = newRng(seed*137 + 29)
+	let lo64 = nextU64(&r) & uint64(0xffffffff)
+	let hi64 = uint64(1) + (nextU64(&r) % uint64(0x7fffffff))
+	let negMag64 = uint64(1) + (nextU64(&r) & uint64(0x7fffffff))
+	let lo32 = nextU64(&r) & uint64(0xffff)
+	let hi32 = uint64(1) + (nextU64(&r) % uint64(0x7fff))
+	let negMag32 = uint64(1) + (nextU64(&r) & uint64(0x7fff))
+	let m64Opts = []uint64{uint64(0xffffffff), uint64(0xffff), uint64(0x00ff00ff), uint64(0x800000ff), uint64(0xff)}
+	let m32Opts = []uint64{uint64(0xffff), uint64(0xff), uint64(0x0ff0), uint64(0x800f), uint64(0xff00)}
+	let mc32Opts = []uint64{uint64(0xffffffff), uint64(0xffff), uint64(0x0ff0), uint64(0xff)}
+	let mc16Opts = []uint64{uint64(0xffff), uint64(0xff), uint64(0x0ff0), uint64(0x00ff)}
+	let m64 = m64Opts[nextN(&r, m64Opts.Len())]
+	let m32 = m32Opts[nextN(&r, m32Opts.Len())]
+	let mc32 = mc32Opts[nextN(&r, mc32Opts.Len())]
+	let mc16 = mc16Opts[nextN(&r, mc16Opts.Len())]
+	let decl = "func groupNarrowMask(argc int) string {\n" +
+		"\tlet s64neg int64 = (int64(0) - int64(\(negMag64))) * int64(argc)\n" +
+		"\tlet s64hi int64 = ((int64(\(hi64)) << uint64(32)) | int64(\(lo64))) * int64(argc)\n" +
+		"\tlet s32neg int32 = (int32(0) - int32(\(negMag32))) * int32(argc)\n" +
+		"\tlet s32hi int32 = ((int32(\(hi32)) << uint32(16)) | int32(\(lo32))) * int32(argc)\n" +
+		"\tlet m64 = uint64(\(m64))\n" +
+		"\tlet m32 = uint32(\(m32))\n" +
+		"\tlet a64 = uint64(uint32(s64neg & int64(0xffffffff))) & m64\n" +
+		"\tlet b64 = uint64(uint32(s64hi & int64(0xffffffff))) & uint64(uint32(int64(\(mc32)) & int64(0xffffffff)))\n" +
+		"\tlet a32 = uint32(uint16(s32neg & int32(0xffff))) & m32\n" +
+		"\tlet b32 = uint32(uint16(s32hi & int32(0xffff))) & uint32(uint16(int32(\(mc16)) & int32(0xffff)))\n" +
+		"\tlet k64 = int(uint64(s64hi) & uint64(uint32(int64(0xffffffff))))\n" +
+		"\tlet k32 = uint32(uint64(s64hi) & uint64(uint32(uint16(int32(0xffff)))))\n" +
+		"\t\"\\(a64) \\(b64) \\(a32) \\(b32) \\(k64) \\(k32)\"\n" +
+		"}\n"
+	let s64negBits = uint64(0) - negMag64
+	let s64hiBits = (hi64 << uint64(32)) | lo64
+	let s32negBits = uint64(0) - negMag32
+	let s32hiBits = ((hi32 << uint64(16)) | lo32) & uint64(0xffffffff)
+	let a64 = (s64negBits & uint64(0xffffffff)) & m64
+	let b64 = (s64hiBits & uint64(0xffffffff)) & mc32
+	let a32 = (s32negBits & uint64(0xffff)) & m32
+	let b32 = (s32hiBits & uint64(0xffff)) & mc16
+	let k64 = s64hiBits & uint64(0xffffffff)
+	let k32 = s64hiBits & uint64(0xffff)
+	let want = "\(a64) \(b64) \(a32) \(b32) \(k64) \(k32)"
+	let enabled = true
+	(if enabled { decl } else { "" }, if enabled { "groupNarrowMask(argc)" } else { "" }, if enabled { want } else { "" })
+}
+
 func srcGenUnsigned(seed int) string {
 	let mut decls = ""
 	let mut parts = []string{}
@@ -417,6 +527,11 @@ func srcGenUnsigned(seed int) string {
 		let (a, b) = unsignedPair(seed, i, t.bits)
 		decls = decls + unsignedGroup(t, a, b)
 		parts = parts.Append("group\(t.sfx)(argc)")
+	}
+	let (nmDecl, nmCall, _) = narrowMaskSection(seed)
+	if nmDecl != "" {
+		decls = decls + nmDecl
+		parts = parts.Append(nmCall)
 	}
 	"// srcgen unsigned seed=\(seed)\n" + decls + "func Main(argc int) string {\n\t" + strings.Join(parts, " + \" || \" + ") + "\n}\n"
 }
@@ -433,6 +548,10 @@ func UnsignedWant(seed int) string {
 			g = g + " | \(site): " + ops
 		}
 		groups = groups.Append(g)
+	}
+	let (_, _, nmWant) = narrowMaskSection(seed)
+	if nmWant != "" {
+		groups = groups.Append(nmWant)
 	}
 	strings.Join(groups, " || ")
 }

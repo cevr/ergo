@@ -275,6 +275,55 @@ func Unparen(p Parsed, x dense.ID[Node]) dense.ID[Node] {
 	}
 }
 
+// NodeText is the text of the one-token node id (an import path is one
+// path word or one string).
+func NodeText(p Parsed, id dense.ID[Node]) string {
+	let j = TokStartingAt(p, NodePos(p, id))
+	if j < 0 { "" } else { TokText(p, j) }
+}
+
+// NameText is the text of node id's name, or "" when the node is no
+// name.
+func NameText(p Parsed, id dense.ID[Node]) string {
+	match ViewOf(p.Tree, id) {
+	case Name as nm:
+		TokText(p, nm.Tok)
+	case _:
+		""
+	}
+}
+
+// ParamTypeNodes is the written type of each parameter of the function
+// type ft, one per name ("a, b int" gives two); none for a field with no
+// type.
+func ParamTypeNodes(p Parsed, ft dense.ID[Node]) []dense.ID[Node] {
+	let mut out = []dense.ID[Node]{}
+	if KindOf(p.Tree, ft) != KFuncType {
+		return out
+	}
+	let ps = FuncTypeOf(p.Tree, ft).Params
+	if KindOf(p.Tree, ps) != KFieldList {
+		return out
+	}
+	let fl = FieldListOf(p.Tree, ps).List
+	for i in 0..Len(fl) {
+		let f = Item(p.Tree, fl, i)
+		if KindOf(p.Tree, f) != KField {
+			continue
+		}
+		let fd = FieldOf(p.Tree, f)
+		match dense.Unpack(fd.Type) {
+		case option.Some{ty}:
+			let k = Len(fd.Names)
+			for _ in 0..(if k == 0 { 1 } else { k }) {
+				out = out.Append(ty)
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
 func TopDecls(p Parsed) []dense.ID[Node] {
 	let mut out = []dense.ID[Node]{}
 	match ViewOf(p.Tree, Root(p.Tree)) {

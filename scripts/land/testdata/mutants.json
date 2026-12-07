@@ -1,6 +1,14 @@
 {
   "about": "scripts/land/land.sh: the orchestrator's lander, run on any host by parameters (wf10 HOST-SCRIPTS). Each mutant restores a way a landing can go wrong, and a case of the dry landing (scripts/land/dry.sh N, against a scratch origin, hub, base, lane and ledger store) kills it.",
   "commands": {
+    "changed-test": [
+      "go",
+      "test",
+      "-count=1",
+      "-timeout",
+      "120s",
+      "./scripts/land/changed"
+    ],
     "dry-1": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -32,10 +40,45 @@
       "{root}/scripts/land/dry.sh",
       "15"
     ],
+    "dry-16": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "16"
+    ],
+    "dry-17": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "17"
+    ],
+    "dry-18": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "18"
+    ],
+    "dry-19": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "19"
+    ],
     "dry-2": [
       "sh",
       "{root}/scripts/land/dry.sh",
       "2"
+    ],
+    "dry-20": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "20"
+    ],
+    "dry-21": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "21"
+    ],
+    "dry-22": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "22"
     ],
     "dry-3": [
       "sh",
@@ -332,7 +375,7 @@
       "name": "land-precheck-source-count-removed",
       "origin": "wf10 LANDER-PRECHECK-RATCHETS r1 (Landing 456 claimed its group and ran two hours before the lander's own Unreachable ratchet, a source count the trial merge already determined, failed it)",
       "file": "scripts/land/land.sh",
-      "from": "  source_counts \"$main\" \"$2\" || held=$((held + 1))\n",
+      "from": "  source_counts \"$main\" \"$cur\" || held=$((held + 1))\n",
       "to": "",
       "rule": "The pre-check runs the lander's source counts on the batch's trial merge tree, so a landing a count would fail is refused before a group number, log, state file or lease exists.",
       "killers": [
@@ -348,6 +391,296 @@
       "rule": "The base fast-forwards to the hash the landing landed, named before its fetch: a fetch into the base between the two commands replaces FETCH_HEAD, and merging it lands another commit or fails.",
       "killers": [
         "command:dry-15"
+      ]
+    },
+    {
+      "name": "land-residue-not-blocking",
+      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r1 (land.sh ran residue as 'recorded, not blocking': a merged tree with a residue finding landed and left main red for a check the lander already runs)",
+      "file": "scripts/land/land.sh",
+      "from": "    vline \"$RESIDUE\" bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$RESIDUE\" || return 1\n",
+      "to": "",
+      "rule": "After residue's -fix pass, residue runs alone as a line of the Light verify: a finding left fails the landing and is named at the end; nothing lands.",
+      "killers": [
+        "command:dry-16"
+      ]
+    },
+    {
+      "name": "land-agree-sites-not-regenerated",
+      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r1 (derived() named check_agree.sites but no landing command made it again: candidate 460 went red, '1 cases of the ratchet are no longer drawn')",
+      "file": "scripts/land/land.sh",
+      "from": "  ratchet_make\n  mark regenerated",
+      "to": "  mark regenerated",
+      "rule": "A batch that changes what TestCompilerCheckAgrees reads gets the check ratchet written again in the candidate, before the Light verify, its file in the regenerate commit; a failure fails the landing.",
+      "killers": [
+        "command:dry-17"
+      ]
+    },
+    {
+      "name": "land-ratchet-allows-new-site",
+      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r2 (ERGO_WRITE_RATCHET=1 writes check_agree.sites and returns before checking added sites: a merged tree with a new disagreement would have it written into check_agree.sites by the lander)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -f \"$sites\" ] && ! ratchet_check \"$old\" \"$sites\"; then\n    rm -f \"$old\"\n    failed 1\n  fi\n",
+      "to": "",
+      "rule": "A regeneration inside a landing may drop or move sites, and fails without landing when any per-(code, kind) count rises above the candidate's pre-regeneration file.",
+      "killers": [
+        "command:dry-17"
+      ]
+    },
+    {
+      "name": "land-input-gate-bodies-always",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$r\" = 1 ]; then\n    echo \"-- bodies: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "bodies_make skips exportgen and update-bodies.sh when scripts/land/changed reports no input changed in bodies' closure.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-bodies-never",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  prebuilt_make\n  bodies_make\n",
+      "to": "  prebuilt_make\n",
+      "rule": "When bodies' closure changed, do_landing runs bodies_make.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-stdsnap-always",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$r\" = 1 ]; then\n    echo \"-- stdsnap: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "stdsnap_make skips stdlaws and -update-std-snapshot when scripts/land/changed reports no input changed in stdsnap's closure.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-stdsnap-never",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  stdsnap_make\n  if [ \"$MODE\" = bump ]; then\n",
+      "to": "  if [ \"$MODE\" = bump ]; then\n",
+      "rule": "When stdsnap's closure changed, do_landing runs stdsnap_make.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-dodfloor-always",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$r\" = 1 ]; then\n    echo \"-- dodfloor: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "dodfloor_make skips dodfloor -check when scripts/land/changed reports no input changed in dodfloor's closure.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-dodfloor-never",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "rule": "When dodfloor's closure changed, do_landing runs dodfloor_make.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-changed-no-golist",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\t\tfiles, dirs, err := goListClosure(*dir, spec.pkgs)\n",
+      "to": "\t\tfiles, dirs, err := map[string]bool{}, map[string]bool{}, error(nil)\n",
+      "rule": "scripts/land/changed computes each target's Go package closure via go list -deps rather than matching only extra file patterns.",
+      "killers": [
+        "command:changed-test",
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-changed-no-deleted-go",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\t\t\t(dirs[path.Dir(rel)] && (strings.HasSuffix(rel, \".go\") || strings.HasSuffix(rel, \".s\"))) {\n",
+      "to": "\t\t\tfalse {\n",
+      "rule": "Deleted .go/.s files and _test.go generator files inside a closure package directory still match the closure.",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-input-gate-changed-unknown-target-ok",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\tif !ok {\n\t\tfmt.Fprintf(stderr, \"changed: unknown target %q (want bodies, stdsnap, dodfloor, or linked)\\n\", name)\n\t\treturn 2\n\t}\n",
+      "to": "\tif !ok {\n\t\treturn 1\n\t}\n",
+      "rule": "An unknown target is a typed refusal (exit 2), never mistaken for unchanged (exit 1).",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-drop-bad-never-drops-verify",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "    if [ \"$DROP_BAD\" = 1 ] && [ \"$ACTIVE_N\" -gt 1 ]; then\n      DROP_RETRY=1\n    fi\n",
+      "to": "",
+      "rule": "Under --drop-bad with |ACTIVE_HF| > 1, a verify or build failure drops H_bad, cleans the lane, and rebuilds from clean $P.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-drops-single-head",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "    if [ \"$DROP_BAD\" = 1 ] && [ \"$ACTIVE_N\" -gt 1 ]; then\n",
+      "to": "    if [ \"$DROP_BAD\" = 1 ] && [ \"$ACTIVE_N\" -ge 1 ]; then\n",
+      "rule": "Under --drop-bad, dropping on verify failure happens only when |ACTIVE_HF| > 1, never on a single remaining head.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-never-drops-conflict",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "      if [ \"$DROP_BAD\" = 1 ] && [ \"$qn\" -gt 1 ]; then\n        echo \"== merge_tip $h $s\"\n        if ! merge_tip \"$h\" \"$s\" </dev/null; then\n          echo \"DROPPED $b $h conflict\"\n          continue\n        fi\n        echo \"exit 0 $(now)\"\n      else\n",
+      "to": "      if false; then\n",
+      "rule": "Under --drop-bad with |QUEUE| > 1, a head whose merge_tip fails with a source conflict is logged DROPPED conflict and skipped.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-keeps-dropped-verify",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "    elif awk -v b=\"$fv_owner\" '$1 == b { found = 1; exit } END { exit !found }' \"$1\"; then\n      printf '%s\\n' \"$line\" >>\"$3\"\n    fi\n",
+      "to": "    else\n      printf '%s\\n' \"$line\" >>\"$3\"\n    fi\n",
+      "rule": "filter_verify keeps only verify lines owned by ACTIVE_HF plus global lines, dropping verify lines of dropped heads.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-wrong-owner",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -n \"${CURRENT_OWNER:-}\" ] && [ -z \"${FAILED_OWNER:-}\" ]; then\n    FAILED_OWNER=$CURRENT_OWNER\n  fi\n",
+      "to": "",
+      "rule": "When an owned verify line fails under --drop-bad, H_bad is the owner of the failed verify line rather than blindly the last head.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-mode-ordinary-on-linked-input",
+      "origin": "wf10 W-LAND-MODE-FROM-THE-DIFF r1",
+      "file": "scripts/land/land.sh",
+      "from": "    ordinary)\n      [ \"$MODE_DERIVED\" = ordinary ] ||\n        { rm -f \"$tmp\"; fail \"MODE: bump needed: $MODE_FILES (a head changes an input of the linked compiler; leave --mode out, or state bump)\"; } ;;\n",
+      "to": "    ordinary) ;;\n",
+      "rule": "A landing started with --mode ordinary on a diff that changes an input of the linked compiler is refused before the merge, naming the inputs, instead of landing without a regeneration.",
+      "killers": [
+        "command:dry-20"
+      ]
+    },
+    {
+      "name": "land-mode-derived-ignores-c-sources",
+      "origin": "wf10 W-LAND-MODE-FROM-THE-DIFF r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\treturn func(rel string) bool {\n\t\tif files[rel] {\n",
+      "to": "\treturn func(rel string) bool {\n\t\tif strings.HasSuffix(rel, \".c\") || strings.HasSuffix(rel, \".h\") {\n\t\t\treturn false\n\t\t}\n\t\tif files[rel] {\n",
+      "rule": "The linked target's input list holds the C sources under compiler/nativert the generator's Ergo module embeds, so a head that changes one is a bump.",
+      "killers": [
+        "command:changed-test",
+        "command:dry-20"
+      ]
+    },
+    {
+      "name": "land-reach-drops-importers",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tclosure := g.closure(g.touchedPkgs(paths))",
+      "to": "\tclosure := g.touchedPkgs(paths)",
+      "rule": "A touched Ergo package is checked together with every package that imports it, directly or transitively, so a deleted name in an exporter is caught in its importers on the trial tree.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-no-capture",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "func (g guard) command(capture string) string { return strings.ReplaceAll(g.cmd, \"{1}\", capture) }",
+      "to": "func (g guard) command(capture string) string { return g.cmd }",
+      "rule": "A guard row whose command names {1} runs with its glob's captured module name, not the literal {1}.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-guard-rows-ignored",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tout = append(out, guard{glob: fields[0], cmd: fields[1], re: re})",
+      "to": "\t\t_ = re",
+      "rule": "The checked guard table is read: a changed path that matches a row emits and runs that row's cross-tree check.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-recheck-always-clean",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\t\treturn 0\n\t\t}",
+      "to": "\t\t_ = lines\n\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\treturn 0",
+      "rule": "-recheck prints CLEAN only when the landed diff is disjoint; an intersection emits its checks.",
+      "killers": [
+        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
+      ]
+    },
+    {
+      "name": "land-reach-recheck-never-clean",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
+      "to": "\t\tif false {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
+      "rule": "A landed diff disjoint from the head's read closure and guard rows prints CLEAN.",
+      "killers": [
+        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
+      ]
+    },
+    {
+      "name": "land-seq-trial-merges-main",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/land.sh",
+      "from": "pm_out=$(git -C \"$HUB\" merge-tree --write-tree --name-only --no-messages \"$cur\" \"$h\")",
+      "to": "pm_out=$(git -C \"$HUB\" merge-tree --write-tree --name-only --no-messages \"$main\" \"$h\")",
+      "rule": "Each head is merged onto the running trial of the heads before it, so the trial holds every passing head; merging each onto main alone loses the head before it.",
+      "killers": [
+        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
+        "command:dry-22"
+      ]
+    },
+    {
+      "name": "land-seq-trial-no-ref",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/land.sh",
+      "from": "    git -C \"$HUB\" update-ref refs/land/trial \"$TRIAL_CUR\" ||\n      { rm -f \"$tmp\" \"$tmp.in\"; fail 'cannot write refs/land/trial'; }",
+      "to": "    :",
+      "rule": "precheck --write-trial leaves refs/land/trial at the passing heads' trial commit, so a merge round targets one ref.",
+      "killers": [
+        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
+        "command:dry-22"
       ]
     }
   ]

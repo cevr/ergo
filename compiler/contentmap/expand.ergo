@@ -360,7 +360,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 						match dense.Unpack(td.Derive) {
 						case option.Some{Value: eid}:
 							if !modcheck.IsProviderPlan(p, eid) {
-								let tName = nodeFirstTokText(p, td.Name)
+								let tName = syntax.NodeText(p, td.Name)
 								if tName != "" {
 									isInlineDerive = true
 									let ePos = syntax.NodePos(p, eid)
@@ -858,7 +858,7 @@ func firstParamTypeName(p syntax.Parsed, fd syntax.FuncDecl) string {
 				case option.Some{ty}:
 					match syntax.ViewOf(p.Tree, ty) {
 					case syntax.Name:
-						nodeFirstTokText(p, ty)
+						syntax.NodeText(p, ty)
 					case _:
 						""
 					}
@@ -909,7 +909,7 @@ func collectGenDeclPlan(gen syntax.Parsed, tgt string) genDeclPlan {
 			match syntax.ViewOf(gen.Tree, gd) {
 			case syntax.TypeDecl as td:
 				let mut names = []string{}
-				let tName = nodeFirstTokText(gen, td.Name)
+				let tName = syntax.NodeText(gen, td.Name)
 				if tName != "" {
 					if tName == tgt {
 						declaredTarget = true
@@ -926,7 +926,7 @@ func collectGenDeclPlan(gen syntax.Parsed, tgt string) genDeclPlan {
 							let m = syntax.Item(gen.Tree, it.Members, mi)
 							match syntax.ViewOf(gen.Tree, m) {
 							case syntax.VariantSpec as vs:
-								let vn = nodeFirstTokText(gen, vs.Name)
+								let vn = syntax.NodeText(gen, vs.Name)
 								if vn != "" {
 									names = names.Append(vn)
 									genDeclNames = genDeclNames.Append(vn)
@@ -944,7 +944,7 @@ func collectGenDeclPlan(gen syntax.Parsed, tgt string) genDeclPlan {
 				}
 			case syntax.FuncDecl as fd:
 				if dense.Unpack(fd.Recv) == option.None {
-					let fn = nodeFirstTokText(gen, fd.Name)
+					let fn = syntax.NodeText(gen, fd.Name)
 					if fn != "" {
 						genDeclNames = genDeclNames.Append(fn)
 						let pt = firstParamTypeName(gen, fd)

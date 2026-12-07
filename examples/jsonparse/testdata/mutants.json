@@ -300,7 +300,7 @@
       "file": "examples/jsonparse/json/stats.ergo",
       "from": "s.Bools += 1",
       "to": "s.Bools += 2",
-      "rule": "The plain twin's stats count each bool once (law flat.FlatEqualsTree; case stats-tree).",
+      "rule": "The plain twin's stats count each bool once (law flat.FlatEqualsTree).",
       "killers": [
         "examples:jsonparse"
       ]
@@ -311,7 +311,7 @@
       "file": "examples/jsonparse/app/app.ergo",
       "from": "done(flat.Indent(t, at) + \"\\n\")",
       "to": "done(flat.Compact(t, at) + \"\\n\")",
-      "rule": "path and get -flat print the value indented (case path-object).",
+      "rule": "get prints the value indented, on both sides (case get-flat-object).",
       "killers": [
         "examples:jsonparse"
       ]

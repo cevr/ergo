@@ -2,6 +2,7 @@ import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import option
+import slices
 import strings
 
 // CArg is one argument of a C call by its System V class. INTEGER words:
@@ -771,7 +772,7 @@ func taskTags(c Ctx, have []int, et int) (int, int) fails NotEmitted {
 	}
 	let mut tags = 0
 	for i, x in have {
-		let j = indexOf(ut.Variants, x)
+		let j = slices.Index(ut.Variants, x)
 		if j < 0 || j > 127 {
 			return refuse(c, "ext", "a task closure's failure \(c.P.Types.Types[x].Name) is not one of \(ut.Name)")
 		}

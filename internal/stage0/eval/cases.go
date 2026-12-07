@@ -682,7 +682,7 @@ func (in *interp) abruptResult(res Result, ab *abrupt) Result {
 	res.escaped = ab.kind == ctlFail || ab.kind == ctlEscape
 	res.Message = ""
 	if res.Status == Defect {
-		res.Message = defectMessage
+		res.Message = defectMessage(res.Reason, res.Site)
 	}
 	return res
 }

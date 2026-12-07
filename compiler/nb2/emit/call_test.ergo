@@ -105,7 +105,7 @@ test InternalCallsAgreeWithInterp {
 	let progs = []mir.Program{stackAndBuffer(), failing(false), failing(true), closures(false), closures(true), mutArgs(false), mutArgs(true)}
 	let wants = []string{"int:16", "int:99", "int:55", "int:41", "int:27", "int:14", "int:14"}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for i, p in progs {
 			let (st, out, err) = try runNativeRt("calls\(i)", p, rt)
 			assert interpObs(p) == wants[i]
@@ -152,7 +152,7 @@ test InitsRunBeforeMain {
 	}
 	let wants = []string{"int:1", "defect"}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for i, dies in []bool{false, true} {
 			let p = inits(dies)
 			let (st, out, err) = try runNativeRt("inits\(i)", p, rt)
@@ -190,7 +190,7 @@ test RecordsHoldingAFloatCrossC {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		try fs.Writes.WriteFile("cabi.c", cabiC)
 		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", "cabi.o", "cabi.c"})).WithEnv("PATH", "/usr/bin:/bin"))
 		assert r.Status == 0
@@ -223,7 +223,7 @@ test ClosureCellsCountTheirCaptures {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("counted", countedCapture(), rt)
 		assert nativeObs(st, out, err, false) == "int:0"
 	}
@@ -256,7 +256,7 @@ test TheRuntimeCallsClosures {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		try fs.Writes.WriteFile("boxed.c", boxedC)
 		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", "boxed.o", "boxed.c"})).WithEnv("PATH", "/usr/bin:/bin"))
 		assert r.Status == 0
@@ -293,7 +293,7 @@ test RefOpsRunNatively {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("refops", refOps(), rt)
 		assert nativeObs(st, out, err, false) == "int:219"
 	}
@@ -332,7 +332,7 @@ test QueueOpsRunNatively {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("queueops", queueOps(), rt)
 		assert nativeObs(st, out, err, false) == "int:12"
 	}
@@ -404,7 +404,7 @@ test SetRunsMembersInline {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("setops", setOps(), rt)
 		assert nativeObs(st, out, err, false) == "int:12652"
 	}
@@ -501,7 +501,7 @@ test ClosureFailuresReachTheirHandler {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		for i, order in [][]int{[]int{1, 0}, []int{1}, []int{0, 1}} {
 			for widen in []bool{false, true} {
 				let p = cloFailsOn(order, []int{200, -3, 5}, widen)
@@ -535,7 +535,7 @@ test PinnedSlotsCountWhatTheyHold {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRC("counted_slot", countedSlot(), rt, true)
 		assert nativeObs(st, out, err, false) == "int:0"
 	}
@@ -569,7 +569,7 @@ test ExitActionsOfAFailingFrameLeakNothing {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRC("exits_on_fail", exitsOnFail(), rt, true)
 		assert nativeObs(st, out, err, false) == "int:0"
 	}

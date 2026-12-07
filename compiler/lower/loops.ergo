@@ -11,7 +11,7 @@ import option
 // scalar assignments cannot write an indexed place or collect to a slice.
 func compactBound(st fnb, r syntax.RangeStmt) dense.ID[syntax.Node] fails Unported {
 	let p = st.p
-	if dense.Unpack(r.Key) != option.None || syntax.KindOf(p.Tree, r.Value) != syntax.KIdent || nameText(p, r.Value) == "_" {
+	if dense.Unpack(r.Key) != option.None || syntax.KindOf(p.Tree, r.Value) != syntax.KIdent || syntax.NameText(p, r.Value) == "_" {
 		return stop("range: needs a single bound index")
 	}
 	let b = match syntax.ViewOf(p.Tree, r.X) {
@@ -46,7 +46,7 @@ func compactBound(st fnb, r syntax.RangeStmt) dense.ID[syntax.Node] fails Unport
 
 func countedRange(st fnb, r syntax.RangeStmt) option.Option[syntax.BinaryExpr] fails Unported {
 	let p = st.p
-	if dense.Unpack(r.Key) != option.None || syntax.KindOf(p.Tree, r.Value) != syntax.KIdent || nameText(p, r.Value) == "_" {
+	if dense.Unpack(r.Key) != option.None || syntax.KindOf(p.Tree, r.Value) != syntax.KIdent || syntax.NameText(p, r.Value) == "_" {
 		return option.None
 	}
 	let b = match syntax.ViewOf(p.Tree, unparen(st, r.X)) {
@@ -132,7 +132,7 @@ func collectionLoop(st fnb, binds localBinds, r syntax.RangeStmt) collectionRang
 		if syntax.KindOf(p.Tree, k) != syntax.KIdent {
 			return stop("range: for-in pattern")
 		}
-		let kn = nameText(p, k)
+		let kn = syntax.NameText(p, k)
 		if kn != "_" {
 			keyName = kn
 			keyNode = dense.OptOf(k)
@@ -142,7 +142,7 @@ func collectionLoop(st fnb, binds localBinds, r syntax.RangeStmt) collectionRang
 	if syntax.KindOf(p.Tree, r.Value) != syntax.KIdent {
 		return stop("range: for-in pattern")
 	}
-	let vn = nameText(p, r.Value)
+	let vn = syntax.NameText(p, r.Value)
 	let valName = if vn == "_" { "" } else { vn }
 	let valNode = if vn == "_" { dense.NoID[syntax.Node]() } else { dense.OptOf(r.Value) }
 	collectionRange{x: r.X, keyName: keyName, keyNode: keyNode, valName: valName, valNode: valNode, valTyp: elemTyp}

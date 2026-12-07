@@ -52,7 +52,7 @@ func flatConvention(st fnb, f expr.Fn, ops []dense.ID[store.TKey], n int, failur
 	for i in 0..n {
 		let named = match dense.Unpack(f.Names[i]) {
 		case option.Some{Value: node}:
-			nameText(st.p, node)
+			syntax.NameText(st.p, node)
 		case option.None:
 			""
 		}
@@ -147,7 +147,7 @@ func failureVariant(st fnb, t dense.ID[store.TKey]) option.Option[dense.ID[store
 	}
 	let (_, r) = bind.RowOf(st.k.Ps, parent)
 	let td = syntax.TypeDeclOf(p.Tree, syntax.NodeAt(p.Tree, r))
-	match store.Lookup(st.s, nameText(p, td.Name)) {
+	match store.Lookup(st.s, syntax.NameText(p, td.Name)) {
 	case option.Some{Value: union}:
 		namedKeyIn(st.idx, union)
 	case option.None:

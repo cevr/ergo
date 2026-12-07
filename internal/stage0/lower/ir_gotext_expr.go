@@ -26,6 +26,9 @@ type irPrinter struct {
 	depth   int
 	// inHeader: the expression printed stands in a statement header.
 	inHeader bool
+	// lastConst reports whether the gx most recently returned by expr is a
+	// Go constant expression.
+	lastConst bool
 }
 
 // gx is a printed expression: its text, its type (nil: a call with no
@@ -367,6 +370,7 @@ func (p *irPrinter) expr(x *irExpr, typed bool) gx {
 	if x == nil {
 		p.fail("missing expression")
 	}
+	p.lastConst = false
 	switch x.K {
 	case "local":
 		v := p.local(x.I)
@@ -388,10 +392,17 @@ func (p *irPrinter) expr(x *irExpr, typed bool) gx {
 	case "const":
 		return p.constant(x)
 	case "bin":
-		l, r := p.expr(x.X, true), p.expr(x.Y, true)
+		l := p.expr(x.X, true)
+		lc := p.lastConst
+		r := p.expr(x.Y, true)
+		rc := p.lastConst
 		prec := irBinPrec()[x.Op]
 		if prec == 0 {
 			p.fail("operator %q", x.Op)
+		}
+		if prec >= 4 && isGoFloat(l.t) && lc && rc {
+			l = p.runtimeValue(l)
+			lc = false
 		}
 		ls, rs := l.s, r.s
 		if (x.Op == "<<" || x.Op == ">>") && x.Y.K == "const" && r.s == x.Y.V {
@@ -409,20 +420,30 @@ func (p *irPrinter) expr(x *irExpr, typed bool) gx {
 		if prec == 3 {
 			typ = types.Typ[types.Bool]
 		}
+		p.lastConst = lc && rc
 		return gx{ls + " " + x.Op + " " + rs, typ, prec}
 	case "un", "deref", "addr":
 		e := p.expr(x.X, true)
+		ec := p.lastConst
 		op, typ := x.Op, e.t
 		switch x.K {
+		case "un":
+			if op == "-" && isGoFloat(typ) && ec {
+				e = p.runtimeValue(e)
+				ec = false
+			}
 		case "deref":
 			pt, ok := typ.Underlying().(*types.Pointer)
 			if !ok {
 				p.fail("deref of %v", typ)
 			}
 			op, typ = "*", pt.Elem()
+			ec = false
 		case "addr":
 			op, typ = "&", types.NewPointer(typ)
+			ec = false
 		}
+		p.lastConst = ec
 		return gx{op + primary(e), typ, 6}
 	case "call":
 		fn, ok := p.pkg.Scope().Lookup(x.Name).(*types.Func)
@@ -487,6 +508,14 @@ func (p *irPrinter) expr(x *irExpr, typed bool) gx {
 			if v, ok := wrappedConst(x.X, typ); ok {
 				return gx{p.typeOperand(typ) + "(" + v + ")", typ, 7}
 			}
+			e := p.expr(x.X, true)
+			ec := p.lastConst
+			if isGoFloat(typ) && isGoFloat(e.t) && ec {
+				e = p.runtimeValue(e)
+				ec = false
+			}
+			p.lastConst = ec
+			return gx{p.typeOperand(typ) + "(" + e.s + ")", typ, 7}
 		}
 		return gx{p.typeOperand(typ) + "(" + p.expr(x.X, x.K == "conv").s + ")", typ, 7}
 	case "assert":
@@ -657,6 +686,7 @@ func (p *irPrinter) zero(typ types.Type, typed bool) gx {
 		default:
 			p.fail("zero of %v", typ)
 		}
+		p.lastConst = true
 		if typed || types.Identical(typ, def) {
 			return gx{lit, typ, 7}
 		}
@@ -696,6 +726,7 @@ func (p *irPrinter) constant(x *irExpr) gx {
 	default:
 		p.fail("constant of %v", typ)
 	}
+	p.lastConst = true
 	switch {
 	case !types.Identical(typ, def):
 		return gx{p.typeOperand(typ) + "(" + lit + ")", typ, 7}
@@ -703,6 +734,19 @@ func (p *irPrinter) constant(x *irExpr) gx {
 		return gx{"(" + lit + ")", typ, 7}
 	}
 	return gx{lit, typ, 7}
+}
+
+func isGoFloat(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsFloat != 0
+}
+
+// runtimeValue wraps a Go constant expression e as a run-time value of e.t
+// so an enclosing float negation, multiplication, division or conversion
+// evaluates at run time and preserves IEEE -0.0.
+func (p *irPrinter) runtimeValue(e gx) gx {
+	ts := p.typeOperand(e.t)
+	return gx{"func(v " + ts + ") " + ts + " { return v }(" + e.s + ")", e.t, 7}
 }
 
 // funcLit is a function literal; its body returns under its own signature.

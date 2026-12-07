@@ -544,11 +544,13 @@ func mutantInputPackages() ([]mutants.PackageInput, []loadedMutantPackage, []mut
 }
 
 // DerivedMutantsLoadImportedPackageInputs: a package that names imported
-// packages derives the mutants its imports' types make possible -- the drop
-// of Greet's first statement and the drop of Parse's failure return, which a
-// check without the imported failure type cannot see -- because its check
-// reads each import's frozen store, interface and loaded package rather than
-// the empty standalone tables (the cmd-ergo-mutants-checkinputs row).
+// packages derives its mutants from a check that holds its imports' types --
+// the drop of Greet's first statement and the zero body of Parse, and no drop
+// of failpkg.Bad from Parse's fails row, which Parse's body returns: only the
+// imported failure type proves that return, so a check without it derives a
+// drop-fails mutant that cannot type-check. Its check reads each import's
+// frozen store, interface and loaded package rather than the empty
+// standalone tables (the cmd-ergo-mutants-checkinputs row).
 test DerivedMutantsLoadImportedPackageInputs {
 	let mem = mutantInputFixture()
 	let (_, loaded, _) = with context {
@@ -562,17 +564,22 @@ test DerivedMutantsLoadImportedPackageInputs {
 		derived = derived.Concat(lp.Derived)
 	}
 	let mut droppedStatement = false
-	let mut droppedFailure = false
+	let mut zeroedParse = false
+	let mut droppedReturnedFailure = false
 	for d in derived {
 		if d.Op == mutants.OpDropStmt {
 			droppedStatement = true
 		}
+		if d.Decl == "Parse" && d.Op == mutants.OpReturnZero {
+			zeroedParse = true
+		}
 		if d.Decl == "Parse" && d.Op == mutants.OpDropFails {
-			droppedFailure = true
+			droppedReturnedFailure = true
 		}
 	}
 	assert droppedStatement
-	assert droppedFailure
+	assert zeroedParse
+	assert !droppedReturnedFailure
 }
 
 func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string) mutants.ExecutionPlan fails testexec.PatternError {

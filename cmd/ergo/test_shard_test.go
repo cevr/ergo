@@ -241,6 +241,18 @@ func TestParallelExecutionAndFailureSemantics(t *testing.T) {
 	if !errors.As(err, &status) || status.code != 2 {
 		t.Fatalf("defect precedence err=%v, want exit 2", err)
 	}
+
+	// A body defect the run goes on past keeps its 2 beside a failure: the
+	// module exits the worst failed package's code (docs/decisions.md
+	// 2026-12-06).
+	outcomes[1].err = exitStatusError{code: 1, handled: true}
+	outcomes[2].err = bodyDefectExit{exitStatusError{code: 2, handled: true}}
+	stdout.Reset()
+	stderr.Reset()
+	err = aggregateOutcomes(targets, outcomes, true, &stdout, &stderr)
+	if !errors.As(err, &status) || status.code != 2 {
+		t.Fatalf("body defect worst code err=%v, want exit 2", err)
+	}
 }
 
 func TestParallelShardedCLIEndToEnd(t *testing.T) {

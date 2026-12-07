@@ -581,7 +581,7 @@ func NormalShapes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []E
 				if name != "Hash" && name != "NormalForm" && name != "NormalKey" {
 					continue
 				}
-				let ps = writtenParamTypes(p, fd.Type)
+				let ps = syntax.ParamTypeNodes(p, fd.Type)
 				if ps.Len() == 0 {
 					continue
 				}
@@ -610,36 +610,6 @@ func NormalShapes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []E
 	for i, h in hashes {
 		if !slices.Contains(written, hashOf[i]) {
 			out = out.Append(h)
-		}
-	}
-	out
-}
-
-// writtenParamTypes is the written type of each parameter of the
-// function type ft, one per name ("a, b int" gives two).
-func writtenParamTypes(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
-	let mut out = []dense.ID[syntax.Node]{}
-	if syntax.KindOf(p.Tree, ft) != syntax.KFuncType {
-		return out
-	}
-	let ps = syntax.FuncTypeOf(p.Tree, ft).Params
-	if syntax.KindOf(p.Tree, ps) != syntax.KFieldList {
-		return out
-	}
-	let fl = syntax.FieldListOf(p.Tree, ps).List
-	for i in 0..syntax.Len(fl) {
-		let f = syntax.Item(p.Tree, fl, i)
-		if syntax.KindOf(p.Tree, f) != syntax.KField {
-			continue
-		}
-		let fd = syntax.FieldOf(p.Tree, f)
-		match dense.Unpack(fd.Type) {
-		case option.Some{Value: ty}:
-			let k = syntax.Len(fd.Names)
-			for _ in 0..(if k == 0 { 1 } else { k }) {
-				out = out.Append(ty)
-			}
-		case option.None:
 		}
 	}
 	out

@@ -20,6 +20,7 @@ docs/decisions.md	-	delete: PRINCIPLES (each live decision to its home)
 docs/design.md	-	the high-level design: the pipeline and its seams as built
 docs/domain.md	-	how to model a domain in Ergo; every quote is held to examples/
 docs/receipts/check-speed.md	-	delete: DEL-DEAD
+docs/receipts/check-summary-cost.md	-	the measured cost of a body-only dependency edit and the decision it gives
 docs/receipts/checker-maps.md	-	delete: DEL-DEAD
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
@@ -50,7 +51,6 @@ docs/receipts/runtime-199.md	-	delete: DEL-DEAD
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
-docs/receipts/wasm-speed.md	-	the WASM route's module against Go's wasip1 module on Node and Bun, before and after the stackifier (NB-6B r3)
 docs/receipts/work-locks.md	-	delete: RECEIPTS
 docs/receipts/work-race.md	-	delete: RECEIPTS
 docs/receipts/work-snapshot.md	-	delete: RECEIPTS

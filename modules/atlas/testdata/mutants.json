@@ -1215,11 +1215,23 @@
       "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
       "file": "modules/atlas/kernel/limits.ergo",
       "decl": "CallStepsHeld",
-      "from": "\tif callSteps < MaxCallWaitSteps() { callSteps } else { MaxCallWaitSteps() }",
+      "from": "\tif callSteps < bound { callSteps } else { bound }",
       "to": "\tcallSteps",
       "rule": "An engine holds a cell for at most MaxCallWaitSteps() wait steps of a slow call, however long the call runs.",
       "killers": [
         "modules/atlas/kernel:law:SlowToolReturnsHandleAndWakesOnce"
+      ]
+    },
+    {
+      "name": "atlas-luau-step-bound-ignores-request-bound",
+      "origin": "ATLAS-LUAU-STEP-BOUND",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "HandsOffCall",
+      "from": "func HandsOffCall(callSteps int, bound int) bool { callSteps > bound }",
+      "to": "func HandsOffCall(callSteps int, bound int) bool { callSteps > MaxCallWaitSteps() }",
+      "rule": "An engine hands an open call off at the request's wait-step bound, not the global maximum, so a tighter request bound is honored.",
+      "killers": [
+        "modules/atlas/kernel:law:OpenCallYieldsHandleAtStepBound"
       ]
     },
     {
@@ -4622,6 +4634,162 @@
       },
       "killers": [
         "modules/atlas/memory:law:TurnEventsReplayToTheSameState"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-family-codex-wrong",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "PlacementFamily",
+      "from": "\"codex\"",
+      "to": "\"openai\"",
+      "rule": "One provider family per driver: a request's family and the account registry's provider must agree, or no account is eligible.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-sent-not-metered",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "attemptPlace",
+      "from": "Ledger: RecordInflightStart(st.Ledger, allow.Start)",
+      "to": "Ledger: st.Ledger",
+      "rule": "An admitted send is metered against its account, so the next placement sees its spend and spreads.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-no-failover",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "attemptPlace",
+      "from": "if rejected.Status == 401 || rejected.Status == 429 {",
+      "to": "if false {",
+      "rule": "A 429 or 401 before the first delta marks the account unhealthy and fails over to the next account.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-log-leaks-label",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "ApplyAccountEvent",
+      "from": "Account: string(added.Entry.Config.ID), Family: family",
+      "to": "Account: added.Entry.Config.Label, Family: family",
+      "rule": "A placer log names the opaque account slot, never the login label or an email.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.LogEventsHoldNoCredentialOrLogin"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-slots-ignore-family",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/credential/keys.ergo",
+      "decl": "familySlots",
+      "from": "accountStoreKey(family, \"\")",
+      "to": "accountKeyMarker()",
+      "rule": "Slots(family) is only that family's account slots, never another family's.",
+      "killers": [
+        "modules/atlas/credential:law:Keys.AKeyIsKeptPerSlot"
+      ]
+    },
+    {
+      "name": "atlas-automations-letter-lane-follows-item-count",
+      "origin": "ATLAS-AUTOMATIONS",
+      "file": "modules/atlas/automations/automations.ergo",
+      "from": "\t\t\tLetterID:   \"letter:\" + name + \":\" + strconv.Itoa(nextLane(st.Delivered, name)),\n",
+      "to": "\t\t\tLetterID:   \"letter:\" + name + \":\" + strconv.Itoa(st.Items.Len()),\n",
+      "rule": "A staged lane keeps one deterministic LetterID while more due items join it; the lane number must not follow the item count.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/automations:law:Automations.BatchingCoalescesIntersectingDueItems"
+        ]
+      },
+      "killers": [
+        "modules/atlas/automations:law:Automations.BatchingCoalescesIntersectingDueItems"
+      ]
+    },
+    {
+      "name": "atlas-automations-ack-letter-keeps-delivered",
+      "origin": "ATLAS-AUTOMATIONS",
+      "file": "modules/atlas/automations/automations.ergo",
+      "from": "\tif removed.Len() == 0 {\n\t\treturn AckResult{Delivered: []string{}, Commands: []memory.Command{}}\n\t}\n",
+      "to": "\tif removed.Len() >= 0 {\n\t\treturn AckResult{Delivered: []string{}, Commands: []memory.Command{}}\n\t}\n",
+      "rule": "AckLetter deletes exactly the items its letter delivered and records that delivery; it is not a no-op.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/automations:law:Automations.BatchingCoalescesIntersectingDueItems"
+        ]
+      },
+      "killers": [
+        "modules/atlas/automations:law:Automations.BatchingCoalescesIntersectingDueItems"
+      ]
+    },
+    {
+      "name": "atlas-automations-monitor-due-before-settled",
+      "origin": "ATLAS-AUTOMATIONS",
+      "file": "modules/atlas/automations/automations.ergo",
+      "from": "\tmatch it.Spec {\n\tcase MonitorCheck:\n\t\tit.Settled\n\tcase AlarmAt | AlarmAfter | AlarmEvery | HeldLatch:\n\t\ttrue\n\t}\n",
+      "to": "\tmatch it.Spec {\n\tcase MonitorCheck:\n\t\ttrue\n\tcase AlarmAt | AlarmAfter | AlarmEvery | HeldLatch:\n\t\ttrue\n\t}\n",
+      "rule": "A detached monitor enters a letter only after its check reports settled; a running check never holds the lane.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/automations:law:Automations.DetachedMonitorNeverStallsTickAndDeliversOnceAcrossRestart"
+        ]
+      },
+      "killers": [
+        "modules/atlas/automations:law:Automations.DetachedMonitorNeverStallsTickAndDeliversOnceAcrossRestart"
+      ]
+    },
+    {
+      "name": "atlas-automations-check-settles-before-timeout",
+      "origin": "ATLAS-AUTOMATIONS",
+      "file": "modules/atlas/automations/automations.ergo",
+      "from": "\t\tif ok || atMs >= item.DueAtMs+m.TimeoutMs {\n",
+      "to": "\t\tif ok || atMs >= item.DueAtMs {\n",
+      "rule": "A failed check may settle only at or after its timeout; an earlier report re-arms one interval.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/automations:law:Automations.DetachedMonitorNeverStallsTickAndDeliversOnceAcrossRestart"
+        ]
+      },
+      "killers": [
+        "modules/atlas/automations:law:Automations.DetachedMonitorNeverStallsTickAndDeliversOnceAcrossRestart"
+      ]
+    },
+    {
+      "name": "atlas-automations-hold-latch-never-folds",
+      "origin": "ATLAS-AUTOMATIONS",
+      "file": "modules/atlas/automations/automations.ergo",
+      "from": "\t\t\t\tif delivered.Get(item.DeliveryID) == option.None && findItem(pending, item.DeliveryID) == option.None {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "A waiting pool hold whose thread has an active session folds into that session's lane under its own delivery id.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/automations:law:Automations.HeldStartLatchFoldsFromPoolHold"
+        ]
+      },
+      "killers": [
+        "modules/atlas/automations:law:Automations.HeldStartLatchFoldsFromPoolHold"
+      ]
+    },
+    {
+      "name": "atlas-automations-notice-every-call",
+      "origin": "ATLAS-AUTOMATIONS",
+      "file": "modules/atlas/automations/automations.ergo",
+      "from": "\tif minute <= st.NoticedMinute {\n\t\treturn option.None\n\t}\n",
+      "to": "\tif false {\n\t\treturn option.None\n\t}\n",
+      "rule": "GatherSettled emits at most one notice a minute and never repeats an already noticed settled item.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
+        ]
+      },
+      "killers": [
+        "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
       ]
     }
   ]

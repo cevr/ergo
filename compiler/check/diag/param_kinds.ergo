@@ -46,7 +46,7 @@ func freeParams(p syntax.Parsed, tps dense.Opt[syntax.Node]) Map[string, bool] {
 				case syntax.Field as fd:
 					if !has(fd.Type) {
 						for j in 0..syntax.Len(fd.Names) {
-							out[textAt(p, syntax.Item(p.Tree, fd.Names, j))] = true
+							out[syntax.NodeText(p, syntax.Item(p.Tree, fd.Names, j))] = true
 						}
 					}
 				case _:
@@ -104,7 +104,7 @@ func kindWalk(p syntax.Parsed, st mut kindSeen, x dense.ID[syntax.Node], k int) 
 }
 
 func kindObserve(p syntax.Parsed, st mut kindSeen, x dense.ID[syntax.Node], k int) {
-	let name = textAt(p, x)
+	let name = syntax.NodeText(p, x)
 	if !isSome(st.free.Get(name)) || isSome(st.done.Get(name)) {
 		return
 	}
