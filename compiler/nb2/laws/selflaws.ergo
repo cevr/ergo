@@ -930,6 +930,25 @@ func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb
 	out
 }
 
+// providerCloseFn is typeName's release declaration in d: its Close, the
+// function the checker marks Close and that takes the value (core.Closer), or
+// -1 when the type declares none.
+func providerCloseFn(d load.Typed, typeName string) int {
+	for i, f in d.K.Fns {
+		if !f.Close || f.SelfArity > 0 {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if ops.Len() < 3 || !emptyRow(d.S, ops[ops.Len()-2]) {
+			continue
+		}
+		if resultMatchesNamed(d.S, ops[0], typeName) {
+			return i
+		}
+	}
+	-1
+}
+
 func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBinding) mir.Program fails fromcheck.Refused {
 	if mb.unrun != "" {
 		fail fromcheck.Refused{Why: mb.unrun}
@@ -1031,6 +1050,30 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	}
 
 	fromcheck.BindSelf(&pb, selfTy, ops)
+	// A provider the case's wrapper constructs is a resource when its type
+	// declares Close: the case owns it, so the wrapper releases it at the
+	// case's end, on the path where the law returns and on the path where
+	// its failure escapes. Close lowers here, in this program, so its calls
+	// share the program's function, type and string tables.
+	let mut closeFnOpt option.Option[mir.Func] = option.None
+	if mb.bareSelf {
+		let ctorOpt = mb.ctor
+		match ctorOpt {
+		case option.Some as ct:
+			if ct.Value.fnIdx >= 0 {
+				match trimByPath.Get(ct.Value.pkgPath) {
+				case option.Some as at:
+					let ci = providerCloseFn(load.TypeAt(trimmed, at.Value), mb.providerDecl)
+					if ci >= 0 {
+						let cf = try fromcheck.Func(&pb, at.Value, ci, []int{})
+						closeFnOpt = option.Some{Value: cf}
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+	}
 	let entryFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, lawTargs)
 	fromcheck.BindSelf(&pb, -1, Map[string, fromcheck.OpImpl]{})
 
@@ -1063,8 +1106,17 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		funcs = funcs.Append(cfn.Value)
 		let lawIdx = funcs.Len()
 		funcs = funcs.Append(entryFn)
+		// The release follows the law in the wrapper; closeIdx is -1 when
+		// the provider declares no Close.
+		let mut closeIdx = -1
+		match closeFnOpt {
+		case option.Some as cl:
+			closeIdx = funcs.Len()
+			funcs = funcs.Append(cl.Value)
+		case option.None:
+		}
 		let mut tab = snap.Types
-		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy)
+		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy, closeIdx)
 		let entryIdx = funcs.Len()
 		funcs = funcs.Append(wrapFn)
 		return mir.Program{..snap, Types: tab, Funcs: funcs, Entry: entryIdx}
@@ -1075,7 +1127,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
 }
 
-func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int) mir.Func {
+func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int, closeIdx int) mir.Func {
 	let k = ctorFn.Params
 	let m = if lawFn.Params > 0 { lawFn.Params - 1 } else { 0 }
 	let mut locals = []int{}
@@ -1094,12 +1146,22 @@ func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int
 	let resLocal = locals.Len()
 	locals = locals.Append(lawFn.Result)
 	let fullLawArgs = []int{provLocal}.Concat(lawArgs)
+	// closeIns is the case's release of its provider: one call of the
+	// provider's Close on the value the constructor made, when the type has
+	// one (closeIdx >= 0).
+	let mut closeIns = []mir.Ins{}
+	if closeIdx >= 0 {
+		let closeRes = locals.Len()
+		locals = locals.Append(mir.TUnit)
+		closeIns = closeIns.Append(mir.Ins{Op: mir.OCall, D: closeRes, A: closeIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{provLocal}, S: ""})
+	}
 	let mut code = []mir.Ins{
 		mir.Ins{Op: mir.OCall, D: provLocal, A: ctorIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: ctorArgs, S: ""},
 	}
 	let mut labels = 0
 	if lawFn.Fails.Len() == 0 {
 		code = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: fullLawArgs, S: ""})
+		code = code.Concat(closeIns)
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 	} else {
 		let mut ks = []string{}
@@ -1119,8 +1181,10 @@ func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int
 		locals = locals.Append(uTy)
 		labels = 1
 		code = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: 0, C: failLocal, K: 0, F: 0.0, Xs: fullLawArgs, S: ""})
+		code = code.Concat(closeIns)
 		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
 		code = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Concat(closeIns)
 		let tagLocal = locals.Len()
 		locals = locals.Append(mir.TInt)
 		code = code.Append(mir.Ins{Op: mir.OTag, D: tagLocal, A: failLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
