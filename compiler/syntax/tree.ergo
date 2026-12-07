@@ -179,6 +179,40 @@ func rec(t mut Tree, kind uint8, tok uint32, m int) uint32 {
 	row(t, kind, tok, uint32(start), uint32(count))
 }
 
+// RecKeepsTheOrderWritten: rec moves the words pushed since the mark to
+// extra in the order they were pushed, so a record reads back as written.
+law RecKeepsTheOrderWritten(n int) {
+	let w = (n%6+6)%6 + 2
+	let mut t = NewTree(1, w+1)
+	let m = mark(t)
+	for i in 0..w {
+		pushW(&t, uint32(i+1))
+	}
+	let r = rec(&t, KOrPattern, uint32(0), m)
+	let mut ok = items(t, r, 0) == w
+	for j in 0..w {
+		ok = ok && item(t, r, j) == uint32(j+1)
+	}
+	ok
+}
+
+// RecCutsTheStackToItsMark: rec cuts the stack back to its mark, so the
+// next list starts where this one did and holds none of its words.
+law RecCutsTheStackToItsMark(n int) {
+	let w = (n%6+6)%6 + 1
+	let mut t = NewTree(2, w+2)
+	pushW(&t, uint32(7))
+	let m = mark(t)
+	for i in 0..w {
+		pushW(&t, uint32(i+1))
+	}
+	let _ = rec(&t, KOrPattern, uint32(0), m)
+	let m2 = mark(t)
+	pushW(&t, uint32(9))
+	let r = rec(&t, KOrPattern, uint32(0), m2)
+	mark(t) == m && items(t, r, 0) == 1 && item(t, r, 0) == uint32(9)
+}
+
 func putExtra(t mut Tree, w uint32) {
 	t.extra = t.extra.Append(w)
 	t.ne = t.ne + 1
@@ -202,6 +236,28 @@ func rewind(t mut Tree, c Checkpoint) {
 	t.ne = c.ne
 	t.extra = t.extra[:c.ne]
 	t.top = c.top
+}
+
+// RewindCutsTheExtraPool: a rewind cuts the extra pool back to the
+// checkpoint, so a record after it reads its own words and not the words
+// an abandoned record left behind.
+law RewindCutsTheExtraPool(n int) {
+	let k = (n%5+5)%5 + 1
+	let mut t = NewTree(2, 16)
+	let m = mark(t)
+	pushW(&t, uint32(1))
+	let _ = rec(&t, KOrPattern, uint32(0), m)
+	let c = checkpoint(t)
+	let m2 = mark(t)
+	for i in 0..k {
+		pushW(&t, uint32(100+i))
+	}
+	let _ = rec(&t, KOrPattern, uint32(0), m2)
+	rewind(&t, c)
+	let m3 = mark(t)
+	pushW(&t, uint32(9))
+	let r = rec(&t, KOrPattern, uint32(0), m3)
+	t.extra.Len() == t.ne && items(t, r, 0) == 1 && item(t, r, 0) == uint32(9)
 }
 
 // dropLast removes the last row and its record, which the caller knows

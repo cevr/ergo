@@ -332,3 +332,22 @@ func endOf(t Tree, k tokens, x uint32) int {
 	// File: its EOF.
 	tokPos(k, tok)
 }
+
+// SkipEndsAtItsReason: a skip statement ends where its reason ends, at the
+// end of the token after `skip`, not at the keyword.
+law SkipEndsAtItsReason() {
+	let p = Parse("func f() { skip \"no host\" }\n")
+	if p.Failed {
+		return false
+	}
+	let t = p.Tree
+	let mut ok = true
+	let mut seen = false
+	for i in 0..t.n {
+		if uint8(t.kind[i]) == KSkipStmt {
+			seen = true
+			ok = ok && NodeEnd(p, NodeAt(t, i)) == int(p.ends[int(t.a[i])])
+		}
+	}
+	seen && ok
+}

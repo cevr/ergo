@@ -73,7 +73,7 @@
       "to": "\\x08\\x00\\x28\\x28\\x28\\x0b",
       "rule": "A digit is not a letter: `0` cannot start an identifier.",
       "killers": [
-        "internal/stage0/syntax:TestNumberForms"
+        "compiler/syntax:law:ClassesAreTheRule"
       ]
     },
     {
@@ -161,7 +161,7 @@
       "to": "\tt.extra = slices.AppendAll(t.extra, slices.Reverse(t.stack[m:t.top]))\n",
       "rule": "A record keeps its children in source order.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:RecKeepsTheOrderWritten"
       ]
     },
     {
@@ -172,7 +172,7 @@
       "to": "\tt.ne = start + count\n",
       "rule": "rec cuts the stack back to the list's mark.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:RecCutsTheStackToItsMark"
       ]
     },
     {
@@ -193,7 +193,7 @@
       "to": "\tBinaryExpr{X: nid(t, b), Op: int(tok), Y: nid(t, a)}",
       "rule": "View reads each operand from its own word.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:BinaryOperandsAreTheirWords"
       ]
     },
     {
@@ -204,7 +204,7 @@
       "to": "\t\treturn dense.OptOf(dense.IDAt(t.ids, 0))\n",
       "rule": "An optional child's 0 word is none, never row 0.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:ZeroWordIsNoChild"
       ]
     },
     {
@@ -236,7 +236,7 @@
       "to": "\tif kd == KSkipStmt {\n\t\treturn tokEnd(k, tok)\n",
       "rule": "A skip statement ends where its reason ends.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:SkipEndsAtItsReason"
       ]
     },
     {
@@ -258,7 +258,7 @@
       "to": "\tout = slices.AppendAll(out, slices.Slice(p.starts, 0, ntok))\n",
       "rule": "A token's column carries its end, the one the scan stored: a name's or a literal's text is its whole span.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:ColumnsCarryTokenEnds"
       ]
     },
     {
@@ -280,7 +280,7 @@
       "to": "\tout = out.Append(uint32(0))",
       "rule": "A failed parse says so in the header, so a host reports the failure, never an empty tree.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:ColumnsSayWhenTheParseFailed"
       ]
     },
     {
@@ -552,7 +552,7 @@
       "to": "",
       "rule": "A rewind cuts the extra pool back to the checkpoint, so the records after it start where the checkpoint's words end.",
       "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
+        "compiler/syntax:law:RewindCutsTheExtraPool"
       ]
     },
     {
@@ -596,6 +596,7 @@
       "file": "compiler/syntax/parse.ergo",
       "from": "\tif p.tk > EOF {\n",
       "to": "\tif p.tk >= EOF {\n",
+      "killers": ["compiler/syntax:law:ParseStopsAtEOF"],
       "rule": "The parser stops at EOF: next never moves past it, so a failed parse unwinds (the mutant parses on forever, growing its rows: under the runner's memory bound, RLIMIT_DATA, the test dies out of memory, which counts as killed)."
     },
     {
