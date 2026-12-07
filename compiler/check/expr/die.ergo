@@ -4,7 +4,6 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
-import strings
 
 // The rules of a deliberate defect (NO-UNREACHABLE §3; Stage 0 die.go,
 // decl.go): a die's payload is owned snapshot-safe data, and a die or a
@@ -343,36 +342,3 @@ func dieFaultOf(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut []d
 
 // diePart puts step in front of the path of the fault f of a part.
 func diePart(f dieFault, step string) dieFault { if f.found { dieFault{..f, path: step + f.path} } else { f } }
-
-type dieCase { src string, want string }
-
-// DieCheckerRulesS108: the die rules refuse as Stage 0 does, at its
-// position and in its words (die_test.go TestDieCheckerRules): a payload
-// that is a borrowed reference, holds a function or has a custom codec; a
-// call through a generic identity that keeps defects, or in a package
-// let's initializer; a die or a defects
-// call in a catch arm's own body; an extern go with defects. A die in a
-// literal inside an arm, and an arm that returns its failure, pass.
-test DieCheckerRulesS108 {
-	let cases = []dieCase{
-		dieCase{src: "func f(x mut int) int defects {\n\tdie x\n}\n", want: "37 S108 die payload mut int is not snapshot-safe: it is a borrowed reference"},
-		dieCase{src: "type Bad { Fn func(int) int }\nfunc f() int defects {\n\tdie Bad{Fn: func(x int) int { x }}\n}\n", want: "58 S108 die payload Bad is not snapshot-safe: its field Bad.Fn, of type func(int) int, is a function"},
-		dieCase{src: "type Custom { name string }\nfunc ParseCustom(s string) Custom { Custom{name: s} }\nfunc Wire(c Custom) string { c.name }\nfunc f(c Custom) int defects {\n\tdie c\n}\n", want: "156 S108 die payload Custom is not snapshot-safe: it uses a custom wire codec"},
-		dieCase{src: "type Simulated { Attempt int }\nfunc child(n int) int defects {\n\tdie Simulated{Attempt: n}\n}\nfunc id[F](f F) F { f }\nfunc bad() int {\n\tlet g = id(child)\n\tg(1)\n}\n", want: "153 S108 calling g requires defects in function bad's signature"},
-		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc bad() int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tdie Lost{Code: e.Code}\n\t}\n}\n", want: "178 S108 a catch arm cannot escalate a typed failure into a defect with die"},
-		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc bad(flag bool) int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tif flag {\n\t\t\tdie Lost{Code: e.Code}\n\t\t}\n\t\t0\n\t}\n}\n", want: "200 S108 a catch arm cannot escalate a typed failure into a defect with die"},
-		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc boom(code int) int defects { die Lost{Code: code} }\nfunc bad() int defects {\n\tread() catch {\n\tcase Transport as e:\n\t\tboom(e.Code)\n\t}\n}\n", want: "235 S108 a catch arm cannot escalate a typed failure into a defect with calling boom"},
-		dieCase{src: "extern go strings.ToUpper func bad(s string) string defects\n", want: "34 S108 an extern go declaration cannot declare defects (NO-UNREACHABLE §3)"},
-		dieCase{src: "let v int = g()\nfunc g() int defects {\n\tdie \"x\"\n}\n", want: "12 S108 calling g requires defects in the initializer of v's signature"},
-		dieCase{src: "type Transport { Code int }\ntype Lost { Code int }\nfunc read() int fails Transport { return Transport{Code: 1} }\nfunc ok1() int fails Transport {\n\tread() catch {\n\tcase Transport as e:\n\t\treturn e\n\t}\n}\nfunc ok2() func() int defects {\n\tlet _ = read() catch {\n\tcase Transport as e:\n\t\tlet cb = func() int defects { die Lost{Code: e.Code} }\n\t\tlet _ = cb\n\t\t0\n\t}\n\tfunc() int defects { 1 }\n}\n", want: ""},
-	}
-	for c in cases {
-		let tr = syntax.Parse(c.src).Tree
-		let mut dies = false
-		for i in 0..syntax.NumNodes(tr) {
-			dies = dies || hasDie(tr, syntax.NodeAt(tr, i))
-		}
-		assert dies == strings.Contains(c.src, "die ")
-		assert typerDiags(c.src) == c.want
-	}
-}

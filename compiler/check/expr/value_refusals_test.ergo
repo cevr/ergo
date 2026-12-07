@@ -1,9 +1,3 @@
-import compiler/check/bind
-import compiler/check/store
-import compiler/check/types
-import compiler/syntax
-import strings
-
 // The value rules the typer reports as the Go checker does, each the
 // smallest refused program of Stage 0's negatives (TestStage0NegHarvest)
 // beside its nearest accepted one: "OFFSET CODE MESSAGE" per diagnostic.
@@ -60,23 +54,4 @@ test GrowingInstantiationsAndAliasLoopsAreRefused {
 test MainIsNoValue {
 	assert typerDiags("func main() {}\nfunc F() func() { return main }\n") == "40 S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)"
 	assert typerDiags("func main() {}\nfunc helper() {}\nfunc F() func() { return helper }\n") == ""
-}
-
-// typerDiags is the diagnostics the typer reports itself on the package
-// of the one file src, each "OFFSET CODE MESSAGE", one per line.
-func typerDiags(src string) string {
-	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
-	let mut s = bound
-	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let t = Check(&s, k)
-	let mut out = []string{}
-	for d in t.LookupDiags {
-		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
-	}
-	for d in t.ExactDiags {
-		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
-	}
-	strings.Join(out, "\n")
 }
