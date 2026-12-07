@@ -40,8 +40,10 @@ let kSetGo = 6
 let kTransform = 7
 let kLeave = 8
 
-// kExt is callFrame's own mark of an extern's value to take (got.V).
+// kExt is callFrame's own mark of an extern's value to take (got.V);
+// kHost resumes an OExt frame suspended at a host operation with its answer.
 let kExt = 9
+let kHost = 10
 
 // HostDepth is how many calls run inline, nested on the host's stack
 // (invoke), before a call becomes a heap frame: a call in reach of it

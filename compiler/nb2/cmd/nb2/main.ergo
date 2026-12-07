@@ -58,6 +58,7 @@ import os
 import slices
 import strconv
 import strings
+import time
 
 func usage() os.Exit {
 	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
@@ -138,7 +139,7 @@ func lowered(root string, std string, pkgs []Source, result string, file string)
 // observe is the interpreter's observation of prog (Main(1) for an int or
 // string result, func main otherwise), in both forms: the SSA form must
 // verify and observe the same.
-func observe(prog mir.Program, result string) string needs fs.Files {
+func observe(prog mir.Program, result string) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		return "refused layout: " + bad[0]
@@ -163,7 +164,7 @@ func observe(prog mir.Program, result string) string needs fs.Files {
 }
 
 // run is the interpreter's observation of prog.
-func run(prog mir.Program, result string) string needs fs.Files {
+func run(prog mir.Program, result string) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
 	let (m, r) = interp.RunHost(prog, args, 100000000)
@@ -178,7 +179,7 @@ func run(prog mir.Program, result string) string needs fs.Files {
 				}
 			}
 		}
-		let rcErr = interp.CheckRCHost(rcp, args, r, out, m.Files)
+		let rcErr = interp.CheckRCHost(rcp, args, r, out, m.Tape)
 		if rcErr != "" {
 			return "rc-error " + rcErr
 		}
@@ -192,14 +193,15 @@ func run(prog mir.Program, result string) string needs fs.Files {
 		}
 		return "value " + (if result == "string" { r.V.S } else { "\(r.V.N)" })
 	}
+	let errOut = m.Err.String()
 	if r.Kind == interp.RDefect {
 		if !strings.HasPrefix(r.Msg, "panic: ") {
 			return "refused " + r.Msg
 		}
-		return "exit 2 " + r.Msg + "|" + out
+		return "exit 2 " + firstLine(errOut+r.Msg) + "|" + out
 	}
 	if r.Kind == interp.RValue {
-		return "exit 0 |" + out
+		return "exit 0 " + firstLine(errOut) + "|" + out
 	}
 	let f = prog.Funcs[prog.Entry]
 	let ft = prog.Types.Types[f.Fails[r.Fail]]
@@ -207,12 +209,18 @@ func run(prog mir.Program, result string) string needs fs.Files {
 		let code = r.V.Xs[0].N
 		let msg = r.V.Xs[1].S
 		if code >= 1 && code <= 125 || code >= 129 && code <= 192 {
-			return "exit \(code) \(msg)|" + out
+			return "exit \(code) " + firstLine(errOut+msg) + "|" + out
 		}
-		return "exit 1 " + (if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "|" + out
+		let tail = if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }
+		return "exit 1 " + firstLine(errOut+tail) + "|" + out
 	}
 	// touched for POLY: a failure's type is named as the Go route names it.
-	"exit 1 error: " + textOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "|" + out
+	"exit 1 " + firstLine(errOut+"error: "+textOf(prog.Types, f.Fails[r.Fail], r.V, f.Name)) + "|" + out
+}
+
+func firstLine(s string) string {
+	let nl = strings.Index(s, "\n")
+	if nl >= 0 { s[0:nl] } else { s }
 }
 
 // textOf is a failure's text as the Go route's report writes it.
@@ -447,7 +455,7 @@ func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
 	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
 }
 
-func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
+func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -1032,7 +1040,7 @@ func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | fs.Wr
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
+	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()

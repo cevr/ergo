@@ -341,6 +341,7 @@ type rcHeap {
 	labels  [][]int,
 	cells   []rcCell,
 	out     strings.Builder,
+	err     strings.Builder,
 	steps   int,
 	live    int,
 	peak    int,
@@ -351,7 +352,8 @@ type rcHeap {
 	boxes   int,
 	errors  []string,
 	globals []rv,
-	files   []HostFile,
+	tape    []HostOp,
+	tapeAt  int,
 	// touched for MIR (POLY, captured frame slots): the live frames'
 	// pinned slots, innermost last, with their types and generations.
 	slots    []rv,
@@ -408,7 +410,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, files: []HostFile{}, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1074,7 +1076,7 @@ func tableProgram(n int) mir.Program {
 // tableCopiedAt is what the counted run of tableProgram(n) returns and
 // the type-table entries it copied.
 func tableCopiedAt(n int) (int, int) {
-	let (r, _, st) = CallCheckedHost(tableProgram(n), 0, []V{IntV(4)}, 100000, []HostFile{})
+	let (r, _, st) = CallChecked(tableProgram(n), 0, []V{IntV(4)}, 100000)
 	(r.V.N, st.Copied)
 }
 
@@ -1262,7 +1264,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return Defect{Msg: "panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
 	}
 	if name == "ergo_assert_failed" {
-		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
+		return Defect{Msg: "panic: " + strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
 	if name == "ergo_law_sometimes" {
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR).
@@ -1346,16 +1348,8 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if name == "ergo_std_rune_text" {
 		return allocStr(h, utf8.RuneText(rune(args[0].n)))
 	}
-	if name == "ergo_fs_read_file" || name == "ergo_fs_read_dir" {
-		let a = try hostFile(h.files, name, strOfRC(h, args[0], "ext:"+name))
-		if name == "ergo_fs_read_dir" {
-			let mut ns = []rv{}
-			for s in a.Names {
-				ns = ns.Append(allocStr(h, s))
-			}
-			return rv{..rvZero(), xs: []rv{allocSlice(h, mir.TString, ns, false), rvInt(a.Errno)}}
-		}
-		return rv{..rvZero(), xs: []rv{allocStr(h, a.Text), rvInt(a.Errno)}}
+	if isHostOp(name) {
+		return hostValueRC(h, try hostTakeRC(h, name, args))
 	}
 	let (modelled, pure) = try rcPure(name, args)
 	if modelled {
@@ -3014,24 +3008,87 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 	rcResult{kind: RValue, v: rvZero(), fail: -1, msg: "", muts: muts}
 }
 
+// hostArgsTextRC encodes the arguments of host operation name in counted rv form.
+func hostArgsTextRC(h mut rcHeap, name string, args []rv) string {
+	match name {
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv":
+		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name)})
+	case _:
+		""
+	}
+}
+
+// hostTakeRC replays and verifies the next tape entry of h.tape for (name, args).
+func hostTakeRC(h mut rcHeap, name string, args []rv) HostOp fails Defect {
+	let atText = hostArgsTextRC(h, name, args)
+	if (*h).tapeAt >= (*h).tape.Len() {
+		return Defect{hostMissing + name + " " + atText}
+	}
+	let idx = (*h).tapeAt
+	let entry = (*h).tape[idx]
+	(*h).tapeAt = idx + 1
+	if entry.Op != name || entry.Args != atText {
+		return Defect{"panic: nb2 interp: host tape mismatch at \(idx): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))"}
+	}
+	entry
+}
+
+func strsToRV(h mut rcHeap, xs []string) rv {
+	let mut ns = []rv{}
+	for s in xs {
+		ns = ns.Append(allocStr(h, s))
+	}
+	allocSlice(h, mir.TString, ns, false)
+}
+
+// hostValueRC converts a recorded HostOp answer to the counted interpreter's rv.
+func hostValueRC(h mut rcHeap, op HostOp) rv {
+	match op.Op {
+	case "ergo_io_eprint":
+		(*h).err.WriteString(op.Str)
+		rvZero()
+	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_time_host_mono":
+		rvInt(op.Ints[0])
+	case "ergo_os_getenv":
+		allocStr(h, op.Str)
+	case "ergo_os_args" | "ergo_os_env_entries":
+		strsToRV(h, op.Strs)
+	case "ergo_fs_read_file" | "ergo_os_getcwd" | "ergo_os_executable":
+		rv{..rvZero(), xs: []rv{allocStr(h, op.Str), rvInt(op.Ints[0])}}
+	case "ergo_fs_read_dir":
+		rv{..rvZero(), xs: []rv{strsToRV(h, op.Strs), rvInt(op.Ints[0])}}
+	case "ergo_time_host_now":
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), rvInt(op.Ints[2])}}
+	case _:
+		rvZero()
+	}
+}
+
 // CallChecked runs function fi of post-RC program p with explicit reference
 // counting, tracking live heap cells and checking for leaks, double-drops
 // and use-after-drop.
 func CallChecked(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats) {
-	CallCheckedHost(p, fi, args, steps, []HostFile{})
+	CallCheckedTape(p, fi, args, steps, []HostOp{})
 }
 
-// CallCheckedHost is CallChecked with the host files a host entry read
-// (RunHost's Machine.Files).
+// CallCheckedTape is CallChecked with a recorded host tape (RunHost's
+// Machine.Tape).
+func CallCheckedTape(p mir.Program, fi int, args []V, steps int, tape []HostOp) (Result, string, RCStats) {
+	callCheckedWithin(p, fi, args, steps, tape, StackSlotBound)
+}
+
+// CallCheckedHost is kept for callers outside this package that pass an
+// empty []HostFile{}; new callers pass []HostOp to CallCheckedTape.
 func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFile) (Result, string, RCStats) {
-	callCheckedWithin(p, fi, args, steps, files, StackSlotBound)
+	let _ = files
+	callCheckedWithin(p, fi, args, steps, []HostOp{}, StackSlotBound)
 }
 
-// callCheckedWithin is CallCheckedHost with the live frames bound to
+// callCheckedWithin is CallCheckedTape with the live frames bound to
 // bound value slots.
-func callCheckedWithin(p mir.Program, fi int, args []V, steps int, files []HostFile, bound int) (Result, string, RCStats) {
+func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp, bound int) (Result, string, RCStats) {
 	let mut h = newRCHeap(p, steps)
-	h.files = files
+	h.tape = tape
 	h.slotBound = bound
 	let f = p.Funcs[fi]
 	for t in p.Globals {
@@ -3101,12 +3158,12 @@ func callCheckedWithin(p mir.Program, fi int, args []V, steps int, files []HostF
 // result and stdout equal (want, wantOut), no RC error occurred, and
 // non-defect runs end with 0 live heap cells.
 func CheckRC(p mir.Program, args []V, want Result, wantOut string) string {
-	CheckRCHost(p, args, want, wantOut, []HostFile{})
+	CheckRCHost(p, args, want, wantOut, []HostOp{})
 }
 
-// CheckRCHost is CheckRC with the host files a host entry read.
-func CheckRCHost(p mir.Program, args []V, want Result, wantOut string, files []HostFile) string {
-	let (got, gotOut, stats) = CallCheckedHost(p, p.Entry, args, 100000000, files)
+// CheckRCHost is CheckRC with the host tape recorded by RunHost.
+func CheckRCHost(p mir.Program, args []V, want Result, wantOut string, tape []HostOp) string {
+	let (got, gotOut, stats) = CallCheckedTape(p, p.Entry, args, 100000000, tape)
 	if stats.Errors.Len() > 0 {
 		return "rc: " + strings.Join(stats.Errors, "; ")
 	}

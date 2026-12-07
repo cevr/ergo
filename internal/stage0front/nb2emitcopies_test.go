@@ -2,8 +2,10 @@ package stage0front
 
 import (
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/syntax"
@@ -67,7 +69,7 @@ func main() {
 	let _ = emit.ProbeFuncs(p, []int{})
 }
 `
-	a, err := CheckDirOverlay(root, map[string]string{filepath.Join(root, "main.ergo"): main})
+	a, err := checkDir(singleFileFS{root: root, name: "main.ergo", text: main}, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,3 +179,54 @@ func holdsEmitContext(t check.Type, seen map[check.Type]bool) bool {
 	}
 	return false
 }
+
+// singleFileFS exposes only name (with text) when listing or reading root,
+// hiding sibling files in root on disk while reading all other paths from hostFS.
+type singleFileFS struct {
+	hostFS
+	root string
+	name string
+	text string
+}
+
+func (f singleFileFS) filePath() string { return filepath.Join(filepath.Clean(f.root), f.name) }
+
+func (f singleFileFS) ReadDir(dir string) ([]fs.DirEntry, error) {
+	if filepath.Clean(dir) == filepath.Clean(f.root) {
+		return []fs.DirEntry{fs.FileInfoToDirEntry(singleFileInfo{name: f.name, size: int64(len(f.text))})}, nil
+	}
+	return f.hostFS.ReadDir(dir)
+}
+
+func (f singleFileFS) ReadFile(name string) ([]byte, error) {
+	if filepath.Clean(name) == f.filePath() {
+		return []byte(f.text), nil
+	}
+	return f.hostFS.ReadFile(name)
+}
+
+func (f singleFileFS) Stat(name string) (fs.FileInfo, error) {
+	if filepath.Clean(name) == f.filePath() {
+		return singleFileInfo{name: f.name, size: int64(len(f.text))}, nil
+	}
+	return f.hostFS.Stat(name)
+}
+
+func (f singleFileFS) Lstat(name string) (fs.FileInfo, error) {
+	if filepath.Clean(name) == f.filePath() {
+		return singleFileInfo{name: f.name, size: int64(len(f.text))}, nil
+	}
+	return f.hostFS.Lstat(name)
+}
+
+type singleFileInfo struct {
+	name string
+	size int64
+}
+
+func (i singleFileInfo) Name() string       { return i.name }
+func (i singleFileInfo) Size() int64        { return i.size }
+func (i singleFileInfo) Mode() fs.FileMode  { return 0o644 }
+func (i singleFileInfo) ModTime() time.Time { return time.Time{} }
+func (i singleFileInfo) IsDir() bool        { return false }
+func (i singleFileInfo) Sys() any           { return nil }

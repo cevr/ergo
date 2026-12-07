@@ -1,85 +1,329 @@
 import compiler/nb2/mir
 import fs
+import io
+import option
 import os
+import strconv
 import strings
+import time
 
-// The interpreter is an oracle tier: a program that reads a host file
-// reads it as the Go route's FSHostReadFile does (the text and its errno,
-// 0 on success; std fs makes the failure from the errno). The step loop
-// stays pure: a read whose file no host entry supplied stops the run with
-// a refusal naming the path, and RunHost, which holds fs.Files, reads the
-// file and runs the program again with it. A run is deterministic given
-// its host answers, so the rerun observes what one run with the host
-// would.
+// Design of the host tape (compiler/nb2/interp/host.ergo):
+//   (a) A host operation is an operation the step loop cannot compute from
+//       its arguments: a runtime symbol of std/native.externs that reads or
+//       changes the host world (standard error, process identity/env/args/cwd,
+//       host clocks, file system reads).
+//   (b) The tape is the ordered list of {Op, Args, answer} recorded in
+//       program order (Machine.Tape). The Nth host operation of a run reads
+//       tape[N]; it is a defect of the interpreter (not a refusal) if the
+//       runtime symbol or its serialized arguments differ from tape[N].
+//   (c) The host entry (RunHost) performs each operation once: when the
+//       machine reaches a host operation past the end of the tape, the
+//       running fiber parks at the OExt frame (fiber.ergo's rParked / kHost),
+//       RunHost performs the operation once through Ergo's host capabilities,
+//       appends the answer to Machine.Tape, and resumes the fiber with the
+//       answer without re-running prior instructions. The counted run
+//       (CheckRCHost / CallCheckedTape) only replays the tape and performs
+//       no host operation.
 
-// HostFile is a host answer a host entry read: the runtime symbol (Op)
-// and path it answers, its text (a read file) or names (a read
-// directory), and the errno of the call (0 on success).
-type HostFile { Op string, Path string, Text string, Names []string, Errno int }
+// HostOp is one host operation recorded on a tape: the runtime symbol (Op),
+// its arguments' canonical text (Args), and its answer in the runtime's
+// scalar (Ints), text (Str) and string-slice (Strs) fields.
+type HostOp { Op string, Args string, Ints []int, Str string, Strs []string }
 
-let hostAsk = "nb2 interp: a host read of "
+// HostFile is a deprecated empty shim kept only for callers outside this
+// package (compiler/nb2/emit/rc_linked_test.ergo) that pass []HostFile{}
+// to CallCheckedHost.
+type HostFile {}
 
-// hostFile is the answer of runtime symbol op on path among files, or the
-// refusal that asks a host entry for it.
-func hostFile(files []HostFile, op string, path string) HostFile fails Defect {
-	for f in files {
-		if f.Op == op && f.Path == path {
-			return f
-		}
+let hostMissing = "nb2 interp: missing host tape entry for "
+
+// isHostOp reports whether name is a runtime symbol answered via the host tape.
+func isHostOp(name string) bool {
+	match name {
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono":
+		true
+	case _:
+		false
 	}
-	Defect{Msg: hostAsk + op + " " + path}
 }
 
-// RunHost is Run of p on args with the host's files: the machine (its Out
-// and Files) and the result. A read the program makes is answered by the
-// host, as the Go route's.
-func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.Files {
-	let mut files = []HostFile{}
-	for true {
-		let mut m = New(p, steps)
-		m.Files = files
-		let r = Run(&m, args)
-		if r.Kind != RDefect || !strings.HasPrefix(r.Msg, hostAsk) {
-			return (m, r)
-		}
-		let ask = r.Msg[hostAsk.Len():r.Msg.Len()]
-		let sp = strings.Index(ask, " ")
-		let op = ask[0:sp]
-		let path = ask[sp+1 : ask.Len()]
-		files = files.Append(if op == "ergo_fs_read_dir" { readDirHost(path) } else { readHost(path) })
+// hostArgsFromStrings encodes string arguments unambiguously (length-prefixed)
+// so distinct argument lists never collide on the tape.
+func hostArgsFromStrings(xs []string) string {
+	if xs.Len() == 0 {
+		return ""
 	}
-	(New(p, steps), defect("unreachable"))
+	let mut out = strings.NewBuilder()
+	for i, s in xs {
+		if i > 0 {
+			out.WriteString(" ")
+		}
+		out.WriteString("s:\(s.Len()):\(s)")
+	}
+	out.String()
+}
+
+// hostArgsText encodes the arguments of host operation name in plain V form.
+func hostArgsText(name string, args []V) string {
+	match name {
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv":
+		hostArgsFromStrings([]string{args[0].S})
+	case _:
+		""
+	}
+}
+
+func strsToV(xs []string) V {
+	let mut ns = []V{}
+	for s in xs {
+		ns = ns.Append(V{..unit(), S: s})
+	}
+	sharedV(ns, 0)
+}
+
+// hostValue converts a recorded HostOp answer to the plain interpreter's V.
+func hostValue(op HostOp) V {
+	match op.Op {
+	case "ergo_io_eprint":
+		unit()
+	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_time_host_mono":
+		IntV(op.Ints[0])
+	case "ergo_os_getenv":
+		V{..unit(), S: op.Str}
+	case "ergo_os_args" | "ergo_os_env_entries":
+		strsToV(op.Strs)
+	case "ergo_fs_read_file" | "ergo_os_getcwd" | "ergo_os_executable":
+		V{..unit(), Xs: []V{V{..unit(), S: op.Str}, IntV(op.Ints[0])}}
+	case "ergo_fs_read_dir":
+		V{..unit(), Xs: []V{strsToV(op.Strs), IntV(op.Ints[0])}}
+	case "ergo_time_host_now":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1]), IntV(op.Ints[2])}}
+	case _:
+		unit()
+	}
+}
+
+// hostTake consumes and checks the next entry of m.Tape for (name, args).
+func hostTake(m mut Machine, name string, args []V) HostOp fails Defect {
+	let atText = hostArgsText(name, args)
+	if (*m).tapeAt >= (*m).Tape.Len() {
+		return Defect{hostMissing + name + " " + atText}
+	}
+	let idx = (*m).tapeAt
+	let entry = (*m).Tape[idx]
+	(*m).tapeAt = idx + 1
+	if entry.Op != name || entry.Args != atText {
+		return Defect{"panic: nb2 interp: host tape mismatch at \(idx): got \(name)(\(atText)), tape has \(entry.Op)(\(entry.Args))"}
+	}
+	if entry.Op == "ergo_io_eprint" {
+		(*m).Err.WriteString(entry.Str)
+	}
+	entry
+}
+
+type hostState { clock0 option.Option[time.Time] }
+
+func stepUntilHost(m mut Machine, fb mut fiber) option.Option[(string, []V)] {
+	let ended = runFiber(m, fb)
+	if ended {
+		return option.None
+	}
+	let top = (*fb).st.at[(*fb).st.top-1]
+	if top.k.k != kHost {
+		(*fb).r = defect("panic: nb2 interp: unexpected park \(top.k.k)")
+		(*fb).done = true
+		return option.None
+	}
+	option.Some{(top.k.name, top.k.args)}
+}
+
+func resumeHost(m mut Machine, fb mut fiber, entry HostOp) {
+	if entry.Op == "ergo_io_eprint" {
+		(*m).Err.WriteString(entry.Str)
+	}
+	(*m).Tape = (*m).Tape.Append(entry)
+	(*m).tapeAt = (*m).Tape.Len()
+	(*fb).r = valueOf(hostValue(entry))
+}
+
+func initHostGlobals(m mut Machine) {
+	let mut gs = []V{}
+	for t in (*m).P.Globals {
+		gs = gs.Append(zeroVal((*m).P.Types, t))
+	}
+	(*m).globals = gs
+}
+
+// runHostWith runs p on args using ask to answer any host operation not
+// already present in initialTape, suspending and resuming at each host op.
+func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask func(string, []V) HostOp) (Machine, Result) {
+	let mut m = New(p, steps)
+	m.hostWait = true
+	m.Tape = initialTape
+	initHostGlobals(&m)
+	for fi in m.P.Inits {
+		let mut fb = newFiber(&m, fi, []V{}, false)
+		for !fb.done {
+			match stepUntilHost(&m, &fb) {
+			case option.Some as req:
+				let (op, opArgs) = req.Value
+				resumeHost(&m, &fb, ask(op, opArgs))
+			case option.None:
+			}
+		}
+		if fb.r.Kind != RValue {
+			return (m, flatResult(fb.r))
+		}
+	}
+	let mut fb = newFiber(&m, m.P.Entry, args, false)
+	for !fb.done {
+		match stepUntilHost(&m, &fb) {
+		case option.Some as req:
+			let (op, opArgs) = req.Value
+			resumeHost(&m, &fb, ask(op, opArgs))
+		case option.None:
+		}
+	}
+	(m, flatResult(fb.r))
+}
+
+// RunHost is Run of p on args with the host's capabilities: each host
+// operation suspends the running fiber, is performed once in program order,
+// and is recorded on Machine.Tape.
+func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+	let mut m = New(p, steps)
+	m.hostWait = true
+	initHostGlobals(&m)
+	let mut st = hostState{clock0: option.None}
+	for fi in m.P.Inits {
+		let mut fb = newFiber(&m, fi, []V{}, false)
+		for !fb.done {
+			match stepUntilHost(&m, &fb) {
+			case option.Some as req:
+				let (op, opArgs) = req.Value
+				resumeHost(&m, &fb, performHostOp(&st, op, opArgs))
+			case option.None:
+			}
+		}
+		if fb.r.Kind != RValue {
+			return (m, flatResult(fb.r))
+		}
+	}
+	let mut fb = newFiber(&m, m.P.Entry, args, false)
+	for !fb.done {
+		match stepUntilHost(&m, &fb) {
+		case option.Some as req:
+			let (op, opArgs) = req.Value
+			resumeHost(&m, &fb, performHostOp(&st, op, opArgs))
+		case option.None:
+		}
+	}
+	(m, flatResult(fb.r))
+}
+
+func performHostOp(st mut hostState, op string, args []V) HostOp needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+	let at = hostArgsText(op, args)
+	match op {
+	case "ergo_fs_read_file":
+		readHost(args[0].S, at)
+	case "ergo_fs_read_dir":
+		readDirHost(args[0].S, at)
+	case "ergo_io_eprint":
+		io.Stderr.Eprint(args[0].S)
+		HostOp{Op: op, Args: at, Ints: []int{}, Str: args[0].S, Strs: []string{}}
+	case "ergo_os_getpid":
+		HostOp{Op: op, Args: at, Ints: []int{os.Self.Pid()}, Str: "", Strs: []string{}}
+	case "ergo_os_has_env":
+		let has = match os.Process.Getenv(args[0].S) {
+		case option.Some:
+			1
+		case option.None:
+			0
+		}
+		HostOp{Op: op, Args: at, Ints: []int{has}, Str: "", Strs: []string{}}
+	case "ergo_os_getenv":
+		let val = match os.Process.Getenv(args[0].S) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			""
+		}
+		HostOp{Op: op, Args: at, Ints: []int{}, Str: val, Strs: []string{}}
+	case "ergo_os_env_entries":
+		let mut entries = []string{}
+		for k, v in os.Process.Environ() {
+			entries = entries.Append(k + "=" + v)
+		}
+		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: entries}
+	case "ergo_os_args":
+		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: os.Process.Args()}
+	case "ergo_os_getcwd":
+		getwdHost(at)
+	case "ergo_os_executable":
+		executableHost(at)
+	case "ergo_time_host_now":
+		let t = time.Clock.Now()
+		let mono = match (*st).clock0 {
+		case option.Some as t0:
+			int64(t.Sub(t0.Value))
+		case option.None:
+			(*st).clock0 = option.Some{t}
+			int64(0)
+		}
+		HostOp{Op: op, Args: at, Ints: []int{int(t.UnixSeconds()), int(t.Nanosecond()), int(mono)}, Str: "", Strs: []string{}}
+	case "ergo_time_host_mono":
+		let mono = match (*st).clock0 {
+		case option.Some as t0:
+			int64(time.Clock.Elapsed(t0.Value))
+		case option.None:
+			(*st).clock0 = option.Some{time.Clock.Now()}
+			int64(0)
+		}
+		HostOp{Op: op, Args: at, Ints: []int{int(mono)}, Str: "", Strs: []string{}}
+	case _:
+		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
+	}
+}
+
+func getwdHost(at string) HostOp needs os.Process {
+	let dir = os.Process.Getwd() catch { case os.NoWorkdir as n: return HostOp{Op: "ergo_os_getcwd", Args: at, Ints: []int{2}, Str: n.Message, Strs: []string{}} }
+	HostOp{Op: "ergo_os_getcwd", Args: at, Ints: []int{0}, Str: dir, Strs: []string{}}
+}
+
+func executableHost(at string) HostOp needs os.Self {
+	let exe = os.Self.Executable() catch { case os.NoDir as n: return HostOp{Op: "ergo_os_executable", Args: at, Ints: []int{-1}, Str: n.Message, Strs: []string{}} }
+	HostOp{Op: "ergo_os_executable", Args: at, Ints: []int{0}, Str: exe, Strs: []string{}}
 }
 
 // readHost is the host's read of path with the errno Go's os.ReadFile
 // gives: std fs's errnoFails inverted (NotFound ENOENT, Denied EACCES,
 // Failed the errno whose text its reason is).
-func readHost(path string) HostFile needs fs.Files {
-	let none = HostFile{Op: "ergo_fs_read_file", Path: path, Text: "", Names: []string{}, Errno: 0}
+func readHost(path string, at string) HostOp needs fs.Files {
+	let none = HostOp{Op: "ergo_fs_read_file", Args: at, Ints: []int{0}, Str: "", Strs: []string{}}
 	let t = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
-		return HostFile{..none, Errno: 2}
+		return HostOp{..none, Ints: []int{2}}
 	case fs.Denied:
-		return HostFile{..none, Errno: 13}
+		return HostOp{..none, Ints: []int{13}}
 	case fs.Failed as f:
-		return HostFile{..none, Errno: errnoOf(f.Reason)}
+		return HostOp{..none, Ints: []int{errnoOf(f.Reason)}}
 	}
-	HostFile{..none, Text: t}
+	HostOp{..none, Str: t}
 }
 
 // readDirHost is the host's read of directory path: its names in order,
 // as Go's os.ReadDir, and the errno.
-func readDirHost(path string) HostFile needs fs.Files {
-	let none = HostFile{Op: "ergo_fs_read_dir", Path: path, Text: "", Names: []string{}, Errno: 0}
+func readDirHost(path string, at string) HostOp needs fs.Files {
+	let none = HostOp{Op: "ergo_fs_read_dir", Args: at, Ints: []int{0}, Str: "", Strs: []string{}}
 	let names = fs.Files.ReadDir(path) catch {
 	case fs.NotFound:
-		return HostFile{..none, Errno: 2}
+		return HostOp{..none, Ints: []int{2}}
 	case fs.Denied:
-		return HostFile{..none, Errno: 13}
+		return HostOp{..none, Ints: []int{13}}
 	case fs.Failed as f:
-		return HostFile{..none, Errno: errnoOf(f.Reason)}
+		return HostOp{..none, Ints: []int{errnoOf(f.Reason)}}
 	}
-	HostFile{..none, Names: names}
+	HostOp{..none, Strs: names}
 }
 
 // errnoOf is the errno whose text (std os's ErrnoText) reason is, 5 (EIO)
@@ -91,4 +335,86 @@ func errnoOf(reason string) int {
 		}
 	}
 	5
+}
+
+func getpidPrintProgram(k int) mir.Program {
+	let mut code = []mir.Ins{}
+	for _ in 0..k {
+		code = code.Append(mir.Ins{Op: mir.OExt, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: "ergo_os_getpid"})
+		code = code.Append(mir.Ins{Op: mir.OExt, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: "itoa"})
+		code = code.Append(mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "ergo_io_print"})
+		code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "ergo_io_print"})
+		code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TString}, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{","}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// HostOpsRunOnceInOrder: k getpid externs between prints ask the counting
+// host k times in order, a replay with the tape asks 0 times, the counted
+// replay checks cleanly, a mismatched tape entry is a defect (not a
+// refusal), and Machine.Steps of the suspended host run at k = 8, 64, 512
+// equals Machine.Steps of one Run with every answer given on the tape.
+law HostOpsRunOnceInOrder() {
+	for k in []int{8, 64, 512} {
+		let p = getpidPrintProgram(k)
+		let mut asked = 0
+		let mut allGetpid = true
+		let mut wantOut = strings.NewBuilder()
+		let (m, r) = runHostWith(p, []V{}, 10000000, []HostOp{}, func(op string, args []V) HostOp {
+			if op != "ergo_os_getpid" {
+				allGetpid = false
+			}
+			let pid = 1000 + asked
+			asked = asked + 1
+			wantOut.WriteString(strconv.Itoa(pid) + ",")
+			HostOp{Op: op, Args: hostArgsText(op, args), Ints: []int{pid}, Str: "", Strs: []string{}}
+		})
+		assert allGetpid && asked == k
+		assert r.Kind == RValue && r.V.N == 1000+k-1
+		assert m.Out.String() == wantOut.String()
+		assert m.Tape.Len() == k
+		// Replay on the host driver with pre-loaded tape asks 0 times.
+		let mut reasked = 0
+		let (m2, r2) = runHostWith(p, []V{}, 10000000, m.Tape, func(op string, args []V) HostOp {
+			reasked = reasked + 1
+			HostOp{Op: op, Args: hostArgsText(op, args), Ints: []int{0}, Str: "", Strs: []string{}}
+		})
+		assert reasked == 0
+		assert r2.Kind == RValue && r2.V.N == r.V.N
+		assert m2.Out.String() == m.Out.String()
+		assert m2.Steps == m.Steps
+		// Counted replay asks 0 times and matches result and output.
+		assert CheckRCHost(p, []V{}, r, m.Out.String(), m.Tape) == ""
+		// One plain Run with every answer pre-loaded uses the exact same Steps.
+		let mut given = New(p, 10000000)
+		given.Tape = m.Tape
+		let gr = Run(&given, []V{})
+		assert gr.Kind == RValue && gr.V.N == r.V.N
+		assert given.Out.String() == m.Out.String()
+		assert m.Steps == given.Steps
+	}
+	// A mismatched symbol or arguments on the tape is a defect, not a refusal.
+	let getEnvProg = mir.Program{
+		Types: mir.NewTable(),
+		Funcs: []mir.Func{mir.NewFunc("Main", 0, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OExt, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: "ergo_os_getenv"},
+			mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}, 0)},
+		Strs:    []string{"HOME"},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
+	}
+	let mut bad = New(getEnvProg, 100000)
+	bad.Tape = []HostOp{HostOp{Op: "ergo_os_getenv", Args: hostArgsFromStrings([]string{"OTHER"}), Ints: []int{}, Str: "/x", Strs: []string{}}}
+	let br = Run(&bad, []V{})
+	assert br.Kind == RDefect && strings.HasPrefix(br.Msg, "panic: ")
+	let (rcBad, _, _) = CallCheckedTape(getEnvProg, 0, []V{}, 100000, bad.Tape)
+	assert rcBad.Kind == RDefect && strings.HasPrefix(rcBad.Msg, "panic: ")
+	true
 }
