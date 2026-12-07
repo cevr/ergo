@@ -63,18 +63,18 @@ func authorityDiags(s store.Store, k expr.Pkg) []Diag {
 		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
-				pkgDecls[textAt(p, td.Name)] = true
+				pkgDecls[syntax.NodeText(p, td.Name)] = true
 			case syntax.FuncDecl as fd:
 				if !has(fd.Recv) {
-					pkgDecls[textAt(p, fd.Name)] = true
+					pkgDecls[syntax.NodeText(p, fd.Name)] = true
 				}
 			case syntax.ContextDecl as cd:
-				pkgDecls[textAt(p, cd.Name)] = true
+				pkgDecls[syntax.NodeText(p, cd.Name)] = true
 			case syntax.VarDecl as vd:
 				if syntax.KindOf(p.Tree, vd.Spec) == syntax.KVarSpec {
 					let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
 					for j in 0..syntax.Len(vs.Names) {
-						pkgDecls[textAt(p, syntax.Item(p.Tree, vs.Names, j))] = true
+						pkgDecls[syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j))] = true
 					}
 				}
 			case _:
@@ -195,7 +195,7 @@ func authCheckUntypedLets(cx authCx, env mut authEnv, f int, p syntax.Parsed, ou
 		}
 		for j in 0..syntax.Len(vs.Names) {
 			let id = syntax.Item(tr, vs.Names, j)
-			let nm = textAt(p, id)
+			let nm = syntax.NodeText(p, id)
 			if nm == "" || nm == "_" {
 				continue
 			}
@@ -222,7 +222,7 @@ func authCollectCtxGrants(s store.Store, k expr.Pkg) (Map[string, authTestGrant]
 			let cd = syntax.ContextDeclOf(p.Tree, d)
 			let g = authNeedsTestGrant(p, cd.Needs, authFileImports(p))
 			if g.grant != "" {
-				local[textAt(p, cd.Name)] = g
+				local[syntax.NodeText(p, cd.Name)] = g
 			}
 		}
 	}
@@ -238,7 +238,7 @@ func authCollectCtxGrants(s store.Store, k expr.Pkg) (Map[string, authTestGrant]
 				let cd = syntax.ContextDeclOf(p.Tree, decl)
 				let g = authNeedsTestGrant(p, cd.Needs, authFileImports(p))
 				if g.grant != "" {
-					deps["\(d.Path)\u0000\(textAt(p, cd.Name))"] = g
+					deps["\(d.Path)\u0000\(syntax.NodeText(p, cd.Name))"] = g
 				}
 			}
 		}
@@ -269,7 +269,7 @@ func authIsTestGrantNode(p syntax.Parsed, x dense.ID[syntax.Node], imps Map[stri
 	let tr = p.Tree
 	let y = syntax.Unparen(p, x)
 	if syntax.KindOf(tr, y) == syntax.KIdent {
-		let nm = textAt(p, y)
+		let nm = syntax.NodeText(p, y)
 		if nm == "TestAmbient" {
 			return authTestGrant{grant: "TestAmbient", life: "its folder lives for one with of it", section: "Test's ambient"}
 		}
@@ -279,8 +279,8 @@ func authIsTestGrantNode(p syntax.Parsed, x dense.ID[syntax.Node], imps Map[stri
 	} else if syntax.KindOf(tr, y) == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(tr, y)
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
-			let pkg = textAt(p, se.X)
-			let sel = textAt(p, se.Sel)
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
 			let path = option.GetOr(imps.Get(pkg), "")
 			if (path == "prelude" || path == "os" || path == "testing") && sel == "TestAmbient" {
 				return authTestGrant{grant: "TestAmbient", life: "its folder lives for one with of it", section: "Test's ambient"}
@@ -297,15 +297,15 @@ func authSpecialContextKeyKind(p syntax.Parsed, x dense.ID[syntax.Node], imps Ma
 	let tr = p.Tree
 	let y = syntax.Unparen(p, x)
 	if syntax.KindOf(tr, y) == syntax.KIdent {
-		let nm = textAt(p, y)
+		let nm = syntax.NodeText(p, y)
 		if nm == "Ambient" || nm == "TestAmbient" || nm == "TestLoopback" {
 			return nm
 		}
 	} else if syntax.KindOf(tr, y) == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(tr, y)
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
-			let pkg = textAt(p, se.X)
-			let sel = textAt(p, se.Sel)
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
 			if pkg == "go" && sel == "Foreign" {
 				return "go.Foreign"
 			}
@@ -391,7 +391,7 @@ func authWalkTypeNode(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dens
 	match syntax.ViewOf(tr, x) {
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
-			let pkg = textAt(p, se.X)
+			let pkg = syntax.NodeText(p, se.X)
 			if !authIsKnownInScope(cx, *env, f, se.X, pkg) {
 				let at = syntax.NodePos(p, se.X)
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, se.X)-at, "S104", "unknown package \(pkg)")
@@ -524,7 +524,7 @@ func authWalkBodyTypeSites(cx authCx, env mut authEnv, f int, p syntax.Parsed, x
 		}
 		return
 	case syntax.CallExpr as ce:
-		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && textAt(p, ce.Fun) == "with" && has(ce.Trailing) && !inTest && !authIsKnownShadowed(cx, f, ce.Fun) {
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "with" && has(ce.Trailing) && !inTest && !authIsKnownShadowed(cx, f, ce.Fun) {
 			for i in 0..syntax.Len(ce.Args) {
 				let mut arg = syntax.Unparen(p, syntax.Item(tr, ce.Args, i))
 				if syntax.KindOf(tr, arg) == syntax.KTryExpr {
@@ -609,7 +609,7 @@ func authIsContextTypeNode(p syntax.Parsed, o dense.Opt[syntax.Node]) bool {
 	}
 	if syntax.KindOf(p.Tree, n) == syntax.KIndexExpr {
 		let x = syntax.IndexExprOf(p.Tree, n).X
-		return syntax.KindOf(p.Tree, x) == syntax.KIdent && textAt(p, x) == "Context"
+		return syntax.KindOf(p.Tree, x) == syntax.KIdent && syntax.NodeText(p, x) == "Context"
 	}
 	false
 }
@@ -618,7 +618,7 @@ func authLookupCtxGrant(cx authCx, f int, p syntax.Parsed, arg dense.ID[syntax.N
 	let empty = authTestGrant{grant: "", life: "", section: ""}
 	let y = syntax.Unparen(p, arg)
 	if syntax.KindOf(p.Tree, y) == syntax.KIdent {
-		let nm = textAt(p, y)
+		let nm = syntax.NodeText(p, y)
 		match cx.localCtxs.Get(nm) {
 		case option.Some{g}:
 			return (nm, g)
@@ -627,8 +627,8 @@ func authLookupCtxGrant(cx authCx, f int, p syntax.Parsed, arg dense.ID[syntax.N
 	} else if syntax.KindOf(p.Tree, y) == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(p.Tree, y)
 		if syntax.KindOf(p.Tree, se.X) == syntax.KIdent && f >= 0 && f < cx.fileImps.Len() {
-			let pkg = textAt(p, se.X)
-			let sel = textAt(p, se.Sel)
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
 			match cx.fileImps[f].Get(pkg) {
 			case option.Some{path}:
 				if path != "" {
@@ -696,7 +696,7 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 			let k = ce.Key
 			let ky = syntax.Unparen(p, k)
 			if syntax.KindOf(tr, ky) == syntax.KIdent {
-				let cname = textAt(p, ky)
+				let cname = syntax.NodeText(p, ky)
 				if !authIsKnownInScope(cx, *env, f, ky, cname) {
 					let at = syntax.NodePos(p, ky)
 					authAddDiag(out, seen, f, at, syntax.NodeEnd(p, ky)-at, "S104", "unknown context \(cname)")
@@ -710,7 +710,7 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 			} else if syntax.KindOf(tr, ky) == syntax.KSelectorExpr {
 				let se = syntax.SelectorExprOf(tr, ky)
 				if syntax.KindOf(tr, se.X) == syntax.KIdent {
-					let pkg = textAt(p, se.X)
+					let pkg = syntax.NodeText(p, se.X)
 					if !isSome(imps.Get(pkg)) {
 						let at = syntax.NodePos(p, ky)
 						let end = syntax.NodeEnd(p, ky)
@@ -733,7 +733,7 @@ func authCheckUnknownNamesInValue(cx authCx, env mut authEnv, f int, p syntax.Pa
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.Name:
-		let nm = textAt(p, x)
+		let nm = syntax.NodeText(p, x)
 		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *env, f, x, nm) {
 			let at = syntax.NodePos(p, x)
 			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, x)-at, "S104", "unknown name \(nm)")
@@ -785,7 +785,7 @@ func authCheckUnknownNamesInValue(cx authCx, env mut authEnv, f int, p syntax.Pa
 func authCheckUnknownOutsideOnly(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	if syntax.KindOf(tr, x) == syntax.KIdent {
-		let nm = textAt(p, x)
+		let nm = syntax.NodeText(p, x)
 		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *env, f, x, nm) {
 			let at = syntax.NodePos(p, x)
 			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, x)-at, "S104", "unknown name \(nm)")
@@ -809,7 +809,7 @@ func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parse
 			continue
 		}
 		let td = syntax.TypeDeclOf(tr, d)
-		let tname = textAt(p, td.Name)
+		let tname = syntax.NodeText(p, td.Name)
 		for j in 0..syntax.Len(td.Implements) {
 			let imp = syntax.Item(tr, td.Implements, j)
 			let head = authTypeHead(p, imp)
@@ -820,8 +820,8 @@ func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parse
 			if syntax.KindOf(tr, se.X) != syntax.KIdent {
 				continue
 			}
-			let pkg = textAt(p, se.X)
-			let opName = textAt(p, se.Sel)
+			let pkg = syntax.NodeText(p, se.X)
+			let opName = syntax.NodeText(p, se.Sel)
 			let path = option.GetOr(imps.Get(pkg), "")
 			if path == "" {
 				continue
@@ -879,7 +879,7 @@ func authOpNamesOfDep(dep expr.Dep, opTypeName string) (bool, []string) {
 				continue
 			}
 			let td = syntax.TypeDeclOf(tr, d)
-			if textAt(p, td.Name) != opTypeName {
+			if syntax.NodeText(p, td.Name) != opTypeName {
 				continue
 			}
 			match dense.Unpack(td.Spec) {
@@ -894,7 +894,7 @@ func authOpNamesOfDep(dep expr.Dep, opTypeName string) (bool, []string) {
 							let fd = syntax.FieldOf(tr, m)
 							if has(fd.Type) && syntax.Len(fd.Names) == 1 {
 								isOp = true
-								out = out.Append(textAt(p, syntax.Item(tr, fd.Names, 0)))
+								out = out.Append(syntax.NodeText(p, syntax.Item(tr, fd.Names, 0)))
 							}
 						}
 					}
@@ -1189,7 +1189,7 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 	case syntax.ParenExpr as pe:
 		return authWalkExpr(cx, env, f, p, pe.X, tparams, out, seen)
 	case syntax.Name:
-		let nm = textAt(p, x)
+		let nm = syntax.NodeText(p, x)
 		let pn = bind.PNodeOf(cx.k.Ps, f, x)
 		match bind.ResolutionOf(cx.k.U, cx.k.Ps, pn) {
 		case bind.Declared as d:
@@ -1207,8 +1207,8 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 		return option.None
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(tr, se.X) == syntax.KIdent && f >= 0 && f < cx.fileImps.Len() {
-			let pkg = textAt(p, se.X)
-			let sel = textAt(p, se.Sel)
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
 			match cx.fileImps[f].Get(pkg) {
 			case option.Some{path}:
 				if path != "" {
@@ -1232,7 +1232,7 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 		let xtOpt = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
 		match xtOpt {
 		case option.Some{xt}:
-			let fieldName = textAt(p, se.Sel)
+			let fieldName = syntax.NodeText(p, se.Sel)
 			return authCheckFieldAccess(cx, env, f, p, se.Sel, xt, fieldName, out, seen)
 		case option.None:
 			return option.None
@@ -1264,7 +1264,7 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 				match litTy {
 				case option.Some{rt}:
 					if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-						let fname = textAt(p, kv.Key)
+						let fname = syntax.NodeText(p, kv.Key)
 						let _ = authCheckFieldAccess(cx, env, f, p, kv.Key, rt, fname, out, seen)
 					}
 				case option.None:
@@ -1365,7 +1365,7 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 	let funHead = if fk == syntax.KIndexExpr { syntax.Unparen(p, syntax.IndexExprOf(tr, fun).X) } else { fun }
 	let fhk = syntax.KindOf(tr, funHead)
 	if fhk == syntax.KIdent {
-		let nm = textAt(p, funHead)
+		let nm = syntax.NodeText(p, funHead)
 		if types.IsKnownTypeName(env.s, authTypesEnv(env.s, cx.k, p, tparams), funHead) {
 			let convT = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), fun)
 			if authValidType(env.s, convT) {
@@ -1374,7 +1374,7 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 			return option.None
 		}
 		for fn in cx.k.Fns {
-			if expr.IsOwn(fn) && textAt(cx.k.Parsed[fn.File], fn.Name) == nm {
+			if expr.IsOwn(fn) && syntax.NodeText(cx.k.Parsed[fn.File], fn.Name) == nm {
 				return authSigResult(env.s, fn.Sig)
 			}
 		}
@@ -1383,8 +1383,8 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 	if fhk == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(tr, funHead)
 		if syntax.KindOf(tr, se.X) == syntax.KIdent && f >= 0 && f < cx.fileImps.Len() {
-			let pkg = textAt(p, se.X)
-			let sel = textAt(p, se.Sel)
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
 			match cx.fileImps[f].Get(pkg) {
 			case option.Some{path}:
 				if path != "" {
@@ -1399,7 +1399,7 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 							return option.None
 						}
 						for fn in d.K.Fns {
-							if expr.IsOwn(fn) && textAt(d.K.Parsed[fn.File], fn.Name) == sel {
+							if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == sel {
 								match authSigResult(d.S, fn.Sig) {
 								case option.Some{rt}:
 									return authPortType(&env.s, cx.k, d, rt)
@@ -1416,7 +1416,7 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 		let recvT = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
 		match recvT {
 		case option.Some{xt}:
-			let mname = textAt(p, se.Sel)
+			let mname = syntax.NodeText(p, se.Sel)
 			authCheckMethodOrOpCall(cx, env, f, p, se.Sel, xt, mname, out, seen)
 		case option.None:
 		}
@@ -1548,7 +1548,7 @@ func authAuthorityText(d expr.Dep, pkgName string, recName string, isPrelude boo
 		if has(syntax.FuncDeclOf(d.K.Parsed[fn.File].Tree, fn.Decl).Recv) {
 			continue
 		}
-		let fnName = textAt(d.K.Parsed[fn.File], fn.Name)
+		let fnName = syntax.NodeText(d.K.Parsed[fn.File], fn.Name)
 		if !authIsExported(fnName) {
 			continue
 		}
@@ -1689,7 +1689,7 @@ func authCheckMethodOrOpCall(cx authCx, env mut authEnv, f int, p syntax.Parsed,
 		}
 	}
 	for fn in d.K.Fns {
-		if expr.IsOwn(fn) && textAt(d.K.Parsed[fn.File], fn.Name) == name {
+		if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == name {
 			let at = syntax.NodePos(p, selNode)
 			let recvText = types.Text(env.s, cx.names, xt)
 			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, selNode)-at, "S104", "\(recvText) has no field or method \(name)")
@@ -1732,7 +1732,7 @@ func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat de
 				let kv = syntax.KeyValueExprOf(tr, e)
 				let mut fieldT option.Option[dense.ID[store.TKey]] = option.None
 				if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-					let fname = textAt(p, kv.Key)
+					let fname = syntax.NodeText(p, kv.Key)
 					fieldT = authCheckFieldAccess(cx, env, f, p, kv.Key, rt, fname, out, seen)
 				}
 				authCheckPattern(cx, env, f, p, kv.Value, fieldT, tparams, out, seen)
@@ -1755,7 +1755,7 @@ func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat de
 	case syntax.Name:
 		match subjT {
 		case option.Some{st}:
-			let nm = textAt(p, pat)
+			let nm = syntax.NodeText(p, pat)
 			if nm != "_" {
 				env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, pat))] = st
 			}
