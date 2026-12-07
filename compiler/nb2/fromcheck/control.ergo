@@ -249,11 +249,73 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		try assertStmt(pb, fb, n, a.X, "assert failed")
 	case syntax.AlwaysStmt as a:
 		try assertStmt(pb, fb, n, a.X, "always failed")
-	case syntax.SometimesStmt:
-		refuse("statement: sometimes (the law runner registers its site and counts its hits: LAWS, routed.md)")
+	case syntax.SometimesStmt as ss:
+		try sometimesStmt(pb, fb, n, ss.X)
 	case _:
 		refuse("statement: kind \(syntax.KindOf(tr, n))")
 	}
+}
+
+// sometimesStmt is sometimes x in a law body: x's value, and the site's
+// index for the law runner's witness counter, the OExt
+// ergo_law_sometimes(site, cond) interp counts (poly.ergo) and
+// laws/sometimes.ergo wraps into a native counter (routed.md). A sometimes
+// outside a law body has no runner to count it.
+func sometimesStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
+	let (site, inLaw) = SometimesSiteIndex(try parsedOf(pb, fb), n)
+	if !inLaw {
+		return refuse("statement: sometimes outside a law body")
+	}
+	let cond = try exprTo(pb, fb, x, mir.TBool)
+	let siteL = constInt(fb, mir.TInt, site)
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{siteL, cond}, S: "ergo_law_sometimes"})
+}
+
+// SometimesSiteIndex is the 0-based position of the sometimes statement n
+// among the sometimes statements of the law body that holds it, in the
+// pre-order walk laws/sometimes.ergo's collectSometimesSites numbers with
+// (the law runner registers that table's sites for its witness counters;
+// the Go route numbers the same walk, lawSometimesSites in
+// internal/stage0/lower/tests.go), and whether a law body holds it.
+func SometimesSiteIndex(p syntax.Parsed, n dense.ID[syntax.Node]) (int, bool) {
+	let tr = p.Tree
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(tr, d) != syntax.KLawDecl {
+			continue
+		}
+		let body = match dense.Unpack(syntax.LawDeclOf(tr, d).Body) {
+		case option.Some as b:
+			b.Value
+		case option.None:
+			continue
+		}
+		let mut count = 0
+		let i = sometimesIndexIn(tr, body, n, &count)
+		if i >= 0 {
+			return (i, true)
+		}
+	}
+	(0, false)
+}
+
+// sometimesIndexIn is the index of the sometimes statement target among
+// the sometimes statements before it in root's subtree, or -1 when target
+// is not in root; count is how many the walk before target has seen.
+func sometimesIndexIn(tr syntax.Tree, root dense.ID[syntax.Node], target dense.ID[syntax.Node], count mut int) int {
+	if syntax.KindOf(tr, root) == syntax.KSometimesStmt {
+		if root == target {
+			return *count
+		}
+		*count = (*count) + 1
+	}
+	let kids = syntax.Children(tr, root, []uint32{})
+	for kid in kids {
+		let i = sometimesIndexIn(tr, syntax.NodeAt(tr, int(kid)), target, count)
+		if i >= 0 {
+			return i
+		}
+	}
+	-1
 }
 
 // dieStmt is die x as the Go route raises it (runtime DieAt): a defect
@@ -476,10 +538,7 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		}
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
-	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
-}
-
-// sliceLitText is the literal of the slice l of type t, as the Go route
+	refuse("assert: an operand of \(t.Name), whose literal // sliceLitText is the literal of the slice l of type t, as the Go route
 // writes it: []E{e0, e1, …}, each element's literal (litText), E the
 // element type's Ergo spelling.
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
