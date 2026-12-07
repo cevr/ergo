@@ -28,8 +28,16 @@ func embedded(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr)
 	if at < 0 {
 		let p = try parsedOf(pb, fb)
 		let pos = syntax.PositionOf(syntax.LinesOf(syntax.SourceOf(p)), syntax.NodePos(p, n))
-		let file = (try typedOf(pb, fb)).K.Files[fb.file].Name
-		return refuse("builtin: embed.File of a tree is not lowered (\(file):\(pos.Line):\(pos.Column))")
+		let where = "\((try typedOf(pb, fb)).K.Files[fb.file].Name):\(pos.Line):\(pos.Column)"
+		// A tree is a T other than string and []byte (an embed.FS) or a
+		// literal pattern with a '*'; any other call is one file whose bytes
+		// the program does not carry.
+		let t = typeOf(pb, fb, n) catch { case Refused: -1 }
+		let oneFile = t >= 0 && (pb.tab.Types[t].Kind == mir.KString || pb.tab.Types[t].Kind == mir.KSlice && pb.tab.Types[t].Elem == mir.Int(&pb.tab, 1, false))
+		if !oneFile || syntax.Len(ce.Args) == 1 && strings.Contains(try text(pb, fb, syntax.Item(p.Tree, ce.Args, 0)), "*") {
+			return refuse("builtin: embed.File of a tree is not lowered (\(where))")
+		}
+		return refuse("builtin: the program holds no asset for this embed.File call (\(where)): the checker recorded no bytes for it")
 	}
 	let t = try typeOf(pb, fb, n)
 	let k = pb.tab.Types[t].Kind
