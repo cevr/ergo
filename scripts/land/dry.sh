@@ -297,7 +297,7 @@ case5() {
   x=$(mkhead_edit dry-5-derived "$before" "$@") || { report 5 fail 'mkhead derived'; return; }
   y=$(mkhead dry-5-source "$before" README.md head-side) || { report 5 fail 'mkhead source'; return; }
   # main moves to m, as a landing before this one moved it.
-  git -C "$T/hub" merge -q --ff-only dry-5-main && git -C "$T/hub" push -q origin main &&
+  git -C "$T/hub" merge -q --ff-only "$m" && git -C "$T/hub" push -q origin main &&
     git -C "$T/base" fetch -q "$T/hub" main && git -C "$T/base" merge -q --ff-only FETCH_HEAD &&
     orchestrate landing-begin --store "$T/ledger.db" --json --actor land-dry --command-id dry-5-begin --repo ergo \
       --run dry --expected-head "$before" --lifetime-seconds 600 >/dev/null &&
