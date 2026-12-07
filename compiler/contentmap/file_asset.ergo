@@ -8,6 +8,10 @@ import strconv
 import strings
 import sync
 
+// mapperCode is the code of a content mapper's diagnostic and of its
+// failure, Stage 0's (check.CodeType): a type or declaration misuse.
+let mapperCode = "S108"
+
 // MapperOriginKind identifies whether a MapperRecord came from a file asset import or inline derive.
 type MapperOriginKind = FileMapper{} | InlineMapper{}
 
@@ -454,7 +458,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			Parsed: emptyParse,
 			Spans:  []content.SpanMapping{},
 			Record: rec,
-			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, "E2001", "missing mapper function for asset "+req.AssetPath)},
+			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, mapperCode, "missing mapper function for asset "+req.AssetPath)},
 			Broken: true,
 		}
 	}
@@ -467,7 +471,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			Parsed: emptyParse,
 			Spans:  []content.SpanMapping{},
 			Record: rec,
-			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, "E2001", "missing mapper package "+req.MapperPkg+" for asset "+req.AssetPath)},
+			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, mapperCode, "missing mapper package "+req.MapperPkg+" for asset "+req.AssetPath)},
 			Broken: true,
 		}
 	}
@@ -478,7 +482,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			Parsed: emptyParse,
 			Spans:  []content.SpanMapping{},
 			Record: rec,
-			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, "E2001", e.Message)},
+			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, mapperCode, e.Message)},
 			Broken: true,
 		}
 	}
@@ -489,7 +493,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			Parsed: emptyParse,
 			Spans:  []content.SpanMapping{},
 			Record: rec,
-			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, "E2001", e.Message)},
+			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, mapperCode, e.Message)},
 			Broken: true,
 		}
 	}
@@ -517,7 +521,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			Parsed: emptyParse,
 			Spans:  []content.SpanMapping{},
 			Record: rec,
-			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, "E2001", formatEvalErrWithFrame(e))},
+			Diags:  []ContentDiagnostic{makeImportFallbackDiag(req, mapperCode, formatEvalErrWithFrame(e))},
 			Broken: true,
 		}
 	}
@@ -538,7 +542,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 			false
 		}
 		let msg = formatMapperDiagMessage(md)
-		let d0, drecBase = resolveFileOrCompanionDiag(req, md.Companion, md.Span, "E2001", msg)
+		let d0, drecBase = resolveFileOrCompanionDiag(req, md.Companion, md.Span, mapperCode, msg)
 		let mut d = d0
 		d.Warning = isWarn
 		let drec = MapperDiagRecord{

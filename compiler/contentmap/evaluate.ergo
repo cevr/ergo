@@ -5,6 +5,9 @@ import compiler/eval
 import compiler/syntax
 import content
 import option
+import slices
+import strconv
+import strings
 
 // deriveEvalFile is the file the evaluator adds to a derive's Phase-1
 // package: the two entry points it calls on compiler/eval. Each returns
@@ -13,7 +16,21 @@ import option
 // boundary but a string.
 let deriveEvalFile = "__ergo_derive_eval.ergo"
 
-let deriveEvalSource = "import content\nimport strconv\n\nfunc __ergoDeriveField(s string) string {\n\tstrconv.Itoa(s.Len()) + \":\" + s\n}\n\nfunc __ergoDeriveNum(n int) string {\n\tstrconv.Itoa(n) + \",\"\n}\n\nfunc __ergoDeriveComp(c Option[uint32]) string {\n\tmatch c {\n\tcase Some as v:\n\t\t__ergoDeriveNum(int(v.Value))\n\tcase None:\n\t\t__ergoDeriveNum(-1)\n\t}\n}\n\nfunc __ergoDerivePlan() string {\n\tlet p = __ergo_derive_val\n\tlet mut out = __ergoDeriveField(p.MediaKind) + __ergoDeriveField(p.Bytes.Text()) + __ergoDeriveNum(p.Companions.Len())\n\tfor c in p.Companions {\n\t\tout = out + __ergoDeriveField(c.Path) + __ergoDeriveField(c.Bytes.Text())\n\t}\n\tout\n}\n\nfunc __ergoDeriveRun(target string, pkg string, file string, line uint32, col uint32, mk string) string {\n\tlet p = __ergo_derive_val\n\tlet m = p.Mapper(content.ContentInput{\n\t\tTarget:     target,\n\t\tOrigin:     content.InlineDerive{Package: pkg, File: file, Target: target, Line: line, Col: col},\n\t\tMediaKind:  mk,\n\t\tBytes:      p.Bytes,\n\t\tCompanions: p.Companions,\n\t})\n\tlet mut out = __ergoDeriveField(m.Source) + __ergoDeriveNum(m.Spans.Entries.Len())\n\tfor e in m.Spans.Entries {\n\t\tout = out + __ergoDeriveNum(int(e.Generated.Start)) + __ergoDeriveNum(int(e.Generated.End)) + __ergoDeriveComp(e.Companion) + __ergoDeriveNum(int(e.Source.Start)) + __ergoDeriveNum(int(e.Source.End)) + __ergoDeriveField(e.Label)\n\t}\n\tout = out + __ergoDeriveNum(m.Diags.Len())\n\tfor d in m.Diags {\n\t\tlet warn = match d.Severity {\n\t\tcase content.Warning:\n\t\t\t1\n\t\tcase content.Error:\n\t\t\t0\n\t\t}\n\t\tout = out + __ergoDeriveNum(warn) + __ergoDeriveComp(d.Companion) + __ergoDeriveNum(int(d.Span.Start)) + __ergoDeriveNum(int(d.Span.End)) + __ergoDeriveField(d.Code) + __ergoDeriveField(d.Message) + __ergoDeriveField(d.Hint)\n\t}\n\tout + __ergoDeriveField(m.Digest.Text())\n}\n"
+let deriveEvalSource = evalHeader + "func __ergoDerivePlan() string {\n\tlet p = __ergo_derive_val\n\tlet mut out = __ergoDeriveField(p.MediaKind) + __ergoDeriveField(p.Bytes.Text()) + __ergoDeriveNum(p.Companions.Len())\n\tfor c in p.Companions {\n\t\tout = out + __ergoDeriveField(c.Path) + __ergoDeriveField(c.Bytes.Text())\n\t}\n\tout\n}\n\nfunc __ergoDeriveRun(target string, pkg string, file string, line uint32, col uint32, mk string) string {\n\tlet p = __ergo_derive_val\n\t__ergoDeriveMapped(p.Mapper(content.ContentInput{\n\t\tTarget:     target,\n\t\tOrigin:     content.InlineDerive{Package: pkg, File: file, Target: target, Line: line, Col: col},\n\t\tMediaKind:  mk,\n\t\tBytes:      p.Bytes,\n\t\tCompanions: p.Companions,\n\t}))\n}\n"
+
+// evalHeader is the imports and the encoders an evaluation file starts
+// with: deriveField's length-prefixed fields and __ergoDeriveMapped, a
+// content.MappedErgo as one text (decodeMapped reads it back).
+let evalHeader = "import content\nimport strconv\n\nfunc __ergoDeriveField(s string) string {\n\tstrconv.Itoa(s.Len()) + \":\" + s\n}\n\nfunc __ergoDeriveNum(n int) string {\n\tstrconv.Itoa(n) + \",\"\n}\n\nfunc __ergoDeriveComp(c Option[uint32]) string {\n\tmatch c {\n\tcase Some as v:\n\t\t__ergoDeriveNum(int(v.Value))\n\tcase None:\n\t\t__ergoDeriveNum(-1)\n\t}\n}\n\nfunc __ergoDeriveMapped(m content.MappedErgo) string {\n\tlet mut out = __ergoDeriveField(m.Source) + __ergoDeriveNum(m.Spans.Entries.Len())\n\tfor e in m.Spans.Entries {\n\t\tout = out + __ergoDeriveNum(int(e.Generated.Start)) + __ergoDeriveNum(int(e.Generated.End)) + __ergoDeriveComp(e.Companion) + __ergoDeriveNum(int(e.Source.Start)) + __ergoDeriveNum(int(e.Source.End)) + __ergoDeriveField(e.Label)\n\t}\n\tout = out + __ergoDeriveNum(m.Diags.Len())\n\tfor d in m.Diags {\n\t\tlet warn = match d.Severity {\n\t\tcase content.Warning:\n\t\t\t1\n\t\tcase content.Error:\n\t\t\t0\n\t\t}\n\t\tout = out + __ergoDeriveNum(warn) + __ergoDeriveComp(d.Companion) + __ergoDeriveNum(int(d.Span.Start)) + __ergoDeriveNum(int(d.Span.End)) + __ergoDeriveField(d.Code) + __ergoDeriveField(d.Message) + __ergoDeriveField(d.Hint)\n\t}\n\tout + __ergoDeriveField(m.Digest.Text())\n}\n\n"
+
+// assetEvalFile is the file the evaluator adds to a file asset's mapper
+// package: __ergoAssetRun calls the mapper (assetEvalSource's MAPPER) on
+// the asset's text and companions, the companions one text of
+// length-prefixed paths and texts, and returns the mapper's output as
+// deriveEvalSource's run does.
+let assetEvalFile = "__ergo_asset_eval.ergo"
+
+let assetEvalSource = evalHeader + "func __ergoAssetComps(s string) []content.CompanionAsset {\n\tlet mut out = []content.CompanionAsset{}\n\tlet mut at = 0\n\tfor at < s.Len() {\n\t\tlet (path, next) = __ergoAssetField(s, at)\n\t\tlet (text, after) = __ergoAssetField(s, next)\n\t\tout = out.Append(content.CompanionAsset{Path: path, Bytes: text.Bytes()})\n\t\tat = after\n\t}\n\tout\n}\n\nfunc __ergoAssetField(s string, at int) (string, int) {\n\tlet mut i = at\n\tlet mut n = 0\n\tfor s[i] != 58 {\n\t\tn = n*10 + int(s[i]) - 48\n\t\ti = i + 1\n\t}\n\t(s[i+1 : i+1+n], i+1+n)\n}\n\nfunc __ergoAssetRun(target string, pkg string, path string, mk string, text string, comps string) string {\n\t__ergoDeriveMapped(MAPPER(content.ContentInput{\n\t\tTarget:     target,\n\t\tOrigin:     content.FileAsset{Path: path, Package: pkg},\n\t\tMediaKind:  mk,\n\t\tBytes:      text.Bytes(),\n\t\tCompanions: __ergoAssetComps(comps),\n\t}))\n}\n"
 
 // reader walks a text deriveEvalSource wrote.
 type reader { text string, at int, ok bool }
@@ -277,14 +294,62 @@ func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) M
 		eval.MakeIntVal(prog.Types, eval.TypeUint32, uint64(col)),
 		eval.AllocStrVal(&prog.Arena, eval.TypeString, input.MediaKind),
 	}
-	let r = runEntry(prog, "__ergoDeriveRun", args, vmBudget(b))
+	mappedOf(runEntry(prog, "__ergoDeriveRun", args, vmBudget(b)), input.Target)
+}
+
+// assetRunner runs the mapper fn of the package mapper, one of units
+// (the packages the mapper reaches, the rest, outside, as interfaces),
+// on compiler/eval: the package compiles with assetEvalFile, once a
+// ContentInput comes to run on.
+func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn string) MapperRunner {
+	MapperRunner{
+		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+			let held = slices.Filter(units, func(v load.Unit) bool { v.Path != mapper })
+			let mut u = match slices.Find(units, func(v load.Unit) bool { v.Path == mapper }) {
+			case option.Some{u}:
+				u
+			case option.None:
+				return InvokeFailed{Err: makeEvalErr(ContractViolation, "missing mapper package \(mapper)")}
+			}
+			u.Files = u.Files.Append(bind.File{Name: assetEvalFile, Parsed: syntax.Parse(strings.ReplaceAll(assetEvalSource, "MAPPER(", fn+"("))})
+			u.Paths = u.Paths.Append(assetEvalFile)
+			let (prog0, errs) = eval.CompileProgram(load.LoadAll(held.Append(u), outside, 1))
+			if errs.Len() > 0 {
+				return InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(input.Target) does not compile for evaluation: \(errs[0].Reason)")}
+			}
+			let mut prog = prog0
+			let path = match input.Origin {
+			case content.FileAsset as o:
+				o.Path
+			case content.InlineDerive as o:
+				o.File
+			}
+			let pkg = match input.Origin {
+			case content.FileAsset as o:
+				o.Package
+			case content.InlineDerive as o:
+				o.Package
+			}
+			let mut comps = strings.NewBuilder()
+			for c in input.Companions {
+				comps.WriteString(strconv.Itoa(c.Path.Len()) + ":" + c.Path + strconv.Itoa(c.Bytes.Len()) + ":" + c.Bytes.Text())
+			}
+			let args = slices.Transform([]string{input.Target, pkg, path, input.MediaKind, input.Bytes.Text(), comps.String()}, func(s string) eval.Val { eval.AllocStrVal(&prog.Arena, eval.TypeString, s) })
+			mappedOf(runEntry(prog, "__ergoAssetRun", args, vmBudget(b)), input.Target)
+		},
+	}
+}
+
+// mappedOf is the outcome of a run r of the mapper for target: the
+// content.MappedErgo its text decodes to, or why there is none.
+func mappedOf(r ran, target string) MapperInvokeOutcome {
 	if !r.Ok {
-		return InvokeFailed{Err: makeEvalErr(r.Kind, "content mapper for \(input.Target): \(r.Reason)")}
+		return InvokeFailed{Err: makeEvalErr(r.Kind, "content mapper for \(target): \(r.Reason)")}
 	}
 	match decodeMapped(r.Text) {
 	case option.Some{Value: out}:
 		InvokeOutput{Out: out, Steps: clampU32(r.Steps), BytesUsed: clampU32(r.Bytes)}
 	case option.None:
-		InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(input.Target) did not return a content.MappedErgo")}
+		InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(target) did not return a content.MappedErgo")}
 	}
 }
