@@ -138,6 +138,22 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 		if code, out = planArgs(t, repo, overBump); code != 1 || !strings.Contains(out, "FAIL bump") {
 			t.Fatalf("bump true with no lagging path: exit %d, output:\n%s", code, out)
 		}
+		stage0 := with(baseUnit("S0", base), "writable_paths", "internal/stage0/check/x.go", "bump", true)
+		if code, out = planArgs(t, repo, stage0); code != 0 {
+			t.Fatalf("bump true on the generator's Go: exit %d, output:\n%s", code, out)
+		}
+		stage0No := with(stage0, "id", "S0N", "bump", false)
+		if code, out = planArgs(t, repo, stage0No); code != 1 || !strings.Contains(out, "FAIL bump") {
+			t.Fatalf("bump false on the generator's Go: exit %d, output:\n%s", code, out)
+		}
+		stage0Glob := with(baseUnit("S0G", base), "writable_paths", "internal/stage0/**", "bump", true)
+		if code, out = planArgs(t, repo, stage0Glob); code != 0 {
+			t.Fatalf("bump true on the stage0 glob: exit %d, output:\n%s", code, out)
+		}
+		runtimeGo := with(baseUnit("RT", base), "writable_paths", "runtime/v1/**", "bump", true)
+		if code, out = planArgs(t, repo, runtimeGo); code != 0 {
+			t.Fatalf("bump true on runtime: exit %d, output:\n%s", code, out)
+		}
 
 		notHex := with(baseUnit("NH", "abc"), "done_cmd", "false")
 		if code, out = planArgs(t, repo, notHex); code != 1 || !strings.Contains(out, "FAIL base-commit") {
@@ -153,6 +169,12 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 		repo := newRepo(t, map[string]string{
 			"std/impl_test.go":                  "package std\n\nfunc TestImpl(t *testing.T) {}\n",
 			"compiler/nb2/fromcheck/types.ergo": "x\n",
+			"modules/app/pkg/x.ergo":            "package pkg\n",
+			"modules/app/std/x.ergo":            "package std\n",
+			// The tool runners exist here so their exclusion is observable: a
+			// checker that counts them as targets fails the reachability.
+			"scripts/mutants/main.go": "package main\n\nfunc main() {}\n",
+			"scripts/residue/main.go": "package main\n\nfunc main() {}\n",
 		})
 		base := headOf(t, repo)
 		blocked := with(baseUnit("B", base),
@@ -167,6 +189,26 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 		fixed := with(blocked, "writable_paths", "std/**")
 		if code, out = planArgs(t, repo, fixed); code != 0 || !strings.Contains(out, "OK blind-spot") {
 			t.Fatalf("reachable std paths must plan OK: exit %d, output:\n%s", code, out)
+		}
+		// A tool runner is not the target; the package its positional
+		// argument judges is.
+		ergoOnly := with(baseUnit("EO", base),
+			"done_cmd", "false",
+			"accept_cmds", "go run ./scripts/mutants -fresh -workers 2 -run '^x-' compiler/nb2/fromcheck ; go run ./scripts/residue",
+			"writable_paths", "compiler/nb2/fromcheck/types.ergo",
+			"bump", true)
+		if code, out = planArgs(t, repo, ergoOnly); code != 0 || !strings.Contains(out, "OK blind-spot") {
+			t.Fatalf("a mutants package target must be reachable: exit %d, output:\n%s", code, out)
+		}
+		// (cd DIR && ... ./subpkg) resolves ./subpkg under DIR: ./std is
+		// modules/app/std, not the root std the fixture also has.
+		cdCase := with(ergoOnly,
+			"id", "CD",
+			"accept_cmds", "(cd modules/app && ../../bin/ergo test ./std)",
+			"writable_paths", "modules/app/std/x.ergo",
+			"bump", false)
+		if code, out = planArgs(t, repo, cdCase); code != 0 || !strings.Contains(out, "OK blind-spot") {
+			t.Fatalf("a cd-relative target must resolve: exit %d, output:\n%s", code, out)
 		}
 	})
 
@@ -293,6 +335,171 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 			t.Fatalf("done of a red line: exit %d, want 1", code)
 		}
 	})
+}
+
+// TestPlanRefusesEmptyGoTestFilterAndNoTestsOutput kills
+// unitcheck-semantic-test-filter-can-add and unitcheck-semantic-no-tests-marker:
+// a go test -run filter that matches nothing and a green line that ran no
+// test are refused before a worker starts.
+func TestPlanRefusesEmptyGoTestFilterAndNoTestsOutput(t *testing.T) {
+	repo := newModuleRepo(t, map[string]string{
+		"pkg/x.go":      "package pkg\n",
+		"pkg/x_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestPresent(t *testing.T) {}\n",
+	})
+	base := headOf(t, repo)
+	empty := with(baseUnit("E", base),
+		"done_cmd", "go test -run '^TestMissing$' ./pkg",
+		"accept_cmds", "true",
+		"writable_paths", "pkg/x.go")
+	code, out := planArgs(t, repo, empty)
+	if code != 1 || !strings.Contains(out, "FAIL test-filter") {
+		t.Fatalf("an empty filter must be refused: exit %d, output:\n%s", code, out)
+	}
+	// The unit can add the file the filter should match, so the list check
+	// lets the line stand.
+	addable := with(empty, "writable_paths", "pkg/x.go,pkg/missing_test.go")
+	if _, out = planArgs(t, repo, addable); !strings.Contains(out, "OK test-filter") {
+		t.Fatalf("a writable test file must allow an empty filter, output:\n%s", out)
+	}
+	match := with(empty, "done_cmd", "go test -run '^TestPresent$' ./pkg")
+	if _, out = planArgs(t, repo, match); !strings.Contains(out, "OK test-filter") {
+		t.Fatalf("a matching filter must pass the list check, output:\n%s", out)
+	}
+	head := commitOn(t, repo, "head", map[string]string{"pkg/x.go": "package pkg\n\n// head\n"}, "head")
+	// A green done line that ran no test proves nothing at the accepted head.
+	green := with(baseUnit("G", base),
+		"done_cmd", "go test -run '^TestMissing$' ./pkg",
+		"accept_cmds", "true",
+		"writable_paths", "pkg/x.go")
+	code, out = acceptArgs(t, repo, green, head)
+	if code != 1 || !strings.Contains(out, "FAIL done-at-head") || !strings.Contains(out, "no test or law ran") {
+		t.Fatalf("a no-tests green at the head: exit %d, output:\n%s", code, out)
+	}
+	// An accept segment whose output says no test ran is refused too.
+	seg := with(baseUnit("S", base),
+		"done_cmd", "true",
+		"accept_cmds", "go test -run '^TestMissing$' ./pkg",
+		"writable_paths", "pkg/x.go")
+	code, out = acceptArgs(t, repo, seg, head)
+	if code != 1 || !strings.Contains(out, "FAIL accept-1") || !strings.Contains(out, "no test or law ran") {
+		t.Fatalf("a no-tests accept segment: exit %d, output:\n%s", code, out)
+	}
+}
+
+// TestPlanRefusesMaskedSyntaxOrFlagFailure kills
+// unitcheck-semantic-broken-exit-code and unitcheck-semantic-broken-s001: a
+// clause that cannot run is named even when an earlier red guard
+// short-circuited the line.
+func TestPlanRefusesMaskedSyntaxOrFlagFailure(t *testing.T) {
+	repo := newModuleRepo(t, map[string]string{
+		"pkg/x.go":       "package pkg\n",
+		"bad/thing.ergo": "package bad\n",
+		"present.txt":    "present\n",
+	})
+	base := headOf(t, repo)
+	// A flag its command does not define, masked by an earlier guard.
+	maskedFlag := with(baseUnit("MF", base),
+		"done_cmd", "false && go vet -nonsense ./pkg",
+		"accept_cmds", "true",
+		"writable_paths", "pkg/x.go")
+	code, out := planArgs(t, repo, maskedFlag)
+	if code != 1 || !strings.Contains(out, "FAIL broken-clause") {
+		t.Fatalf("a masked undefined flag: exit %d, output:\n%s", code, out)
+	}
+	// An exit 2 with no output of its own is a broken check, not a red.
+	maskedExit := with(maskedFlag, "done_cmd", "false && awk 'BEGIN { exit 2 }'")
+	code, out = planArgs(t, repo, maskedExit)
+	if code != 1 || !strings.Contains(out, "FAIL broken-clause") || !strings.Contains(out, "exit 2") {
+		t.Fatalf("a masked exit 2: exit %d, output:\n%s", code, out)
+	}
+	// An S001 in a masked clause is a syntax error in the check itself.
+	writeFile(t, repo, "bin/ergo", "#!/bin/sh\necho 'bad/thing.ergo S001 1:1 error S001: unexpected input'\nexit 1\n")
+	if err := os.Chmod(filepath.Join(repo, "bin/ergo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	maskedS001 := with(maskedFlag, "done_cmd", "false && bin/ergo check bad/thing.ergo")
+	code, out = planArgs(t, repo, maskedS001)
+	if code != 1 || !strings.Contains(out, "FAIL broken-clause") || !strings.Contains(out, "error S001:") {
+		t.Fatalf("a masked S001: exit %d, output:\n%s", code, out)
+	}
+	// A real red behind a passing guard is a red, not a broken clause.
+	clean := with(maskedFlag, "done_cmd", "true && grep missing present.txt")
+	if code, out = planArgs(t, repo, clean); code != 0 || !strings.Contains(out, "plan: OK") {
+		t.Fatalf("a plain red: exit %d, output:\n%s", code, out)
+	}
+}
+
+// TestPlanRefusesUnknownScriptOrErgoFlag kills
+// unitcheck-semantic-script-flag and unitcheck-semantic-ergo-flag: a flag a
+// tool does not declare is refused from the tool's own declarations (its Go
+// source, or its --help-all).
+func TestPlanRefusesUnknownScriptOrErgoFlag(t *testing.T) {
+	repo := newRepo(t, map[string]string{
+		"scripts/fixture/main.go": "package main\n\nimport \"flag\"\n\nfunc main() {\n\tfresh := flag.Bool(\"fresh\", false, \"x\")\n\t_ = fresh\n\tflag.Parse()\n}\n",
+		"present.txt":             "present\n",
+	})
+	writeFile(t, repo, "bin/ergo", "#!/bin/sh\ncase \"$1\" in\ncheck) echo 'usage: ergo check [--strict] [--json]'; echo 'Options:'; echo '  --strict  x'; echo '  --json    y';;\n*) echo 'usage: ergo';;\nesac\n")
+	if err := os.Chmod(filepath.Join(repo, "bin/ergo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := headOf(t, repo)
+	badScript := with(baseUnit("F", base),
+		"done_cmd", "false",
+		"accept_cmds", "go run ./scripts/fixture -stale",
+		"writable_paths", "scripts/fixture/main.go")
+	code, out := planArgs(t, repo, badScript)
+	if code != 1 || !strings.Contains(out, "FAIL flags") || !strings.Contains(out, "does not declare -stale") {
+		t.Fatalf("an undeclared script flag: exit %d, output:\n%s", code, out)
+	}
+	okScript := with(badScript, "accept_cmds", "go run ./scripts/fixture -fresh")
+	if code, out = planArgs(t, repo, okScript); code != 0 {
+		t.Fatalf("a declared script flag: exit %d, output:\n%s", code, out)
+	}
+	badErgo := with(badScript, "accept_cmds", "bin/ergo check --fresh")
+	code, out = planArgs(t, repo, badErgo)
+	if code != 1 || !strings.Contains(out, "FAIL flags") || !strings.Contains(out, "does not declare -fresh") {
+		t.Fatalf("an undeclared ergo flag: exit %d, output:\n%s", code, out)
+	}
+	okErgo := with(badScript, "accept_cmds", "bin/ergo check --strict")
+	if code, out = planArgs(t, repo, okErgo); code != 0 {
+		t.Fatalf("a declared ergo flag: exit %d, output:\n%s", code, out)
+	}
+}
+
+// TestSplitTopIgnoresHashComments kills unitcheck-semantic-split-hash and
+// unitcheck-semantic-hash-trap: an unquoted # comment is dropped as sh -c
+// reads it, and a comment that would swallow a clause is refused.
+func TestSplitTopIgnoresHashComments(t *testing.T) {
+	if got := splitTop("a # not && a split", "&&"); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("splitTop kept a hash comment: %q", got)
+	}
+	if got := splitTop("a # c\nb && c", "&&"); len(got) != 2 || got[1] != "c" {
+		t.Fatalf("splitTop lost the line after a comment: %q", got)
+	}
+	if got := splitTop("grep '#x' f && c", "&&"); len(got) != 2 {
+		t.Fatalf("splitTop read a quoted # as a comment: %q", got)
+	}
+	repo := newRepo(t, map[string]string{"present.txt": "present\n"})
+	base := headOf(t, repo)
+	trap := with(baseUnit("H", base),
+		"done_cmd", "grep missing present.txt # && true",
+		"accept_cmds", "true",
+		"writable_paths", "present.txt")
+	code, out := planArgs(t, repo, trap)
+	if code != 1 || !strings.Contains(out, "FAIL hash-comment") {
+		t.Fatalf("a comment swallowing a clause: exit %d, output:\n%s", code, out)
+	}
+	ok := with(trap, "id", "HOK", "done_cmd", "grep missing present.txt # the red")
+	if code, out = planArgs(t, repo, ok); code != 0 || !strings.Contains(out, "plan: OK HOK") {
+		t.Fatalf("a trailing comment: exit %d, output:\n%s", code, out)
+	}
+}
+
+// newModuleRepo is newRepo plus a go.mod, so go test can list a filter.
+func newModuleRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	files["go.mod"] = "module fixture\n\ngo 1.21\n"
+	return newRepo(t, files)
 }
 
 // baseUnit is a complete 19-key unit; the caller overrides the fields it

@@ -64,6 +64,8 @@ func runAccept(args []string, stdout, stderr io.Writer) int {
 		c.fail("done-at-head", "%v", err)
 	case code != 0:
 		c.fail("done-at-head", "exit %d; the accepted head must be green", code)
+	case noTestsRan(buf.String()):
+		c.fail("done-at-head", "exit 0 but no test or law ran: the green proves nothing")
 	default:
 		c.ok("done-at-head", "exit 0")
 	}
@@ -253,7 +255,18 @@ func (c *checker) checkAcceptSegment(n int, seg string, timeout time.Duration) {
 		c.fail(name, "exit %d: %s", code, oneLine(seg, 100))
 		return
 	}
+	if noTestsRan(buf.String()) {
+		c.fail(name, "exit 0 but no test or law ran: the green proves nothing: %s", oneLine(seg, 100))
+		return
+	}
 	c.ok(name, "exit 0")
+}
+
+// noTestsRan says whether an output carries the marker a test runner prints
+// when its filter matched nothing: go test's "[no tests to run]" and ergo
+// test's "no test or law matches".
+func noTestsRan(out string) bool {
+	return strings.Contains(out, "[no tests to run]") || strings.Contains(out, "no test or law matches")
 }
 
 func runDone(args []string, stdout, stderr io.Writer) int {
