@@ -188,12 +188,12 @@
       ]
     },
     {
-      "name": "defect-continues",
-      "origin": "wf10/l7-eval/EV1",
+      "name": "eval-defect-runs-later",
+      "origin": "wf10 STAGE0-EVAL-DEFECT-ISOLATE (was defect-continues, EV1)",
       "file": "internal/stage0/eval/eval.go",
-      "from": "\t\t\tstopped = \"a defect stopped the run\"",
-      "to": "\t\t\tstopped = \"\"",
-      "rule": "A defect stops the run (runtime.md, Tests 3).",
+      "from": "\t\tcase initStopsRun(initFail, res) && res.Status == Defect:",
+      "to": "\t\tcase res.Status == Defect || initStopsRun(initFail, res):",
+      "rule": "A defect inside a test's or law's body fails only that obligation so the later tests and laws run, while a defect while the package initializes stops the run (runtime.md, Tests 3; decisions.md, Owner direction 2026-12-06).",
       "killers": [
         "internal/stage0/eval:TestRunStopsTheRun"
       ]
@@ -2049,13 +2049,13 @@
       "killers": ["internal/stage0/eval:TestTiersAgree"]
     },
     {
-      "name": "oracle-ft1-defect-decided",
-      "origin": "wf10 ORACLE FT1",
+      "name": "oracle-ft1-defect-undecided",
+      "origin": "wf10 ORACLE FT1 (was oracle-ft1-defect-decided)",
       "file": "internal/stage0/eval/verdict.go",
-      "from": "\tcase Refuted:\n",
-      "to": "\tcase Refuted, Defect:\n",
-      "rule": "A defect stops the native run, so the evaluator does not decide a package with one: the native runner answers it.",
-      "killers": ["internal/stage0/eval:TestTiersAgree"]
+      "from": "\tcase Refuted, Defect:\n",
+      "to": "\tcase Refuted:\n",
+      "rule": "A defect with its own report is a FAIL verdict the run decides and goes on past; only a package-init defect (no report) leaves the package undecided (decisions.md, Owner direction 2026-12-06).",
+      "killers": ["internal/stage0/eval:TestRunStopsTheRun"]
     },
     {
       "name": "oracle-o35-last-release-skipped",
@@ -2326,6 +2326,7 @@
     {"name":"handson-cap-missing","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/cases.go","decl":"interp.cases","from":"\t\tif in.budget.HandsOn && in.perCase > 1 {\n","to":"\t\tif false && in.budget.HandsOn && in.perCase > 1 {\n","rule":"With Budget.HandsOn set, each case of a multi-case obligation is capped at Budget.Steps instead of spending the full p.Count*Budget.Steps pool.","killers":["internal/stage0/eval:TestHandsOnCapsEachCase"]},
     {"name":"handson-cap-applies-without-tier","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/cases.go","decl":"interp.cases","from":"\t\tif in.budget.HandsOn && in.perCase > 1 {\n","to":"\t\tif in.perCase > 1 {\n","rule":"The per-case step cap applies only when Budget.HandsOn is set; without a later tier, a multi-case obligation shares p.Count*Budget.Steps across its cases.","killers":["internal/stage0/eval:TestCapAppliesOnlyUnderHandsOn"]},
     {"name":"handson-undecided-reruns-map-descending","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"Run","from":"\tif b.HandsOn && rep.hasUndecided(b.Source) {\n\t\treturn rep, nil\n\t}\n","to":"\tif false && b.HandsOn && rep.hasUndecided(b.Source) {\n\t\treturn rep, nil\n\t}\n","rule":"With Budget.HandsOn set, once the Map-ascending pass already ended undecided, Run skips the Map-descending rerun instead of paying it again.","killers":["internal/stage0/eval:TestHandsOnSkipsMapDescendingWhenUndecided"]},
-    {"name":"eval-run-drops-descending-steps","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"Run","from":"\trep.Steps += other.Steps\n","to":"\t_ = other.Steps\n","rule":"eval.Run adds the Map-descending pass's steps to Report.Steps so eval_steps counts all work done.","killers":["internal/stage0/eval:TestRunCountsDescendingMapPassSteps"]}
+    {"name":"eval-run-drops-descending-steps","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"Run","from":"\trep.Steps += other.Steps\n","to":"\t_ = other.Steps\n","rule":"eval.Run adds the Map-descending pass's steps to Report.Steps so eval_steps counts all work done.","killers":["internal/stage0/eval:TestRunCountsDescendingMapPassSteps"]},
+    {"name":"eval-fold-neg-zero","origin":"wf10 STAGE0-NEG-ZERO-FOLD","file":"internal/stage0/eval/fold.go","decl":"toConstant","from":"\tcase float32:\n\t\tif math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) || v == 0 && math.Signbit(float64(v)) {\n\t\t\treturn nil\n\t\t}\n\t\treturn constant.MakeFloat64(float64(v))\n\tcase float64:\n\t\tif math.IsInf(v, 0) || math.IsNaN(v) || v == 0 && math.Signbit(v) {\n\t\t\treturn nil\n\t\t}\n","to":"\tcase float32:\n\t\tif math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) {\n\t\t\treturn nil\n\t\t}\n\t\treturn constant.MakeFloat64(float64(v))\n\tcase float64:\n\t\tif math.IsInf(v, 0) || math.IsNaN(v) {\n\t\t\treturn nil\n\t\t}\n","rule":"eval.toConstant refuses IEEE -0.0 (as Inf and NaN), so FoldValue never drops the sign bit of -0.0 into a Go constant +0.0.","killers":["internal/stage0/lower:TestIRNegZeroNotAConstant"]}
   ]
 }

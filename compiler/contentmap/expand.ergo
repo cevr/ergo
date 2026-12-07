@@ -145,7 +145,7 @@ func evaluateDeriveOutcome(req ExpandInlineRequest, pt pendingDeriveTable, pid d
 	let exprEnd = dense.Of(pt.ExprEnd, pid)
 	let tgt = dense.Of(pt.Target, pid)
 	let lines = syntax.LinesOf(req.Files[int(fi)].Src)
-	let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lines, Code: "E2001"}
+	let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lines, Code: mapperCode}
 	match res {
 	case DeriveEvalFailed as f:
 		return (emptyState, option.Some[ContentDiagnostic]{Value: diagAtSpan(site, int(exprPos), int(exprEnd), formatEvalErrWithFrame(f.Err))})
@@ -228,7 +228,7 @@ type inlineDiagEnv {
 }
 
 func inlineMapperDiag(env inlineDiagEnv, md content.MapperDiag, msg string, isWarn bool) (ContentDiagnostic, MapperDiagRecord) {
-	let site = spanDiagSite{FileIdx: env.FileIdx, FileName: env.Source.Name, Lines: env.Lines, Code: "E2001"}
+	let site = spanDiagSite{FileIdx: env.FileIdx, FileName: env.Source.Name, Lines: env.Lines, Code: mapperCode}
 	match md.Companion {
 	case option.Some{Value: ci}:
 		if int(ci) < env.Companions.Len() {
@@ -256,7 +256,7 @@ func inlineMapperDiag(env inlineDiagEnv, md content.MapperDiag, msg string, isWa
 	match resolveInlineByteSpan(env.FileIdx, env.Source.Name, env.Lines, env.Origins, md.Span) {
 	case option.Some{Value: mapped}:
 		let mut d = mapped
-		d.Code = "E2001"
+		d.Code = mapperCode
 		d.Message = msg
 		d.Warning = isWarn
 		let rec = MapperDiagRecord{
@@ -435,7 +435,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 		if dense.FindText(declaredNames, tgt) != option.None || dense.FindText(seenPendingTargets, tgt) != option.None {
 			dense.SetOf(&pt.Refused, pid, true)
 			refusedTargets = refusedTargets.Append(tgt)
-			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: "E2001"}
+			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: mapperCode}
 			diags = diags.Append(diagAtSpan(site, syntax.NodePos(parsedFiles[int(fi)], declID), syntax.NodeEnd(parsedFiles[int(fi)], declID), tgt+" is already declared in this package"))
 			continue
 		}
@@ -469,7 +469,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 			let exprEnd = dense.Of(pt.ExprEnd, pid)
 			let exprLen = if exprEnd > exprPos { exprEnd - exprPos } else { uint32(1) }
 			let exprText = req.Files[int(fi)].Src[int(exprPos):int(exprEnd)]
-			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: "E2001"}
+			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: mapperCode}
 			let pEnv = phase1BuildEnv{
 				Files:         req.Files,
 				ParsedFiles:   parsedFiles,
@@ -505,7 +505,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 			case DerivePlanMapper as pm:
 				if pm.ByteOrigins.Len() == 0 {
 					let declID = syntax.NodeAt(p.Tree, int(dense.Of(pt.DeclNode, pid)))
-					DerivePlanMapper{MapperPkg: pm.MapperPkg, MapperFn: pm.MapperFn, Plan: pm.Plan, ByteOrigins: CollectExprByteOrigins(fi, p, declID), Steps: pm.Steps, BytesUsed: pm.BytesUsed, Runner: pm.Runner}
+					DerivePlanMapper{MapperPkg: pm.MapperPkg, MapperFn: pm.MapperFn, Plan: pm.Plan, ByteOrigins: CollectExprByteOrigins(fi, p, declID, pm.Plan.Bytes), Steps: pm.Steps, BytesUsed: pm.BytesUsed, Runner: pm.Runner}
 				} else {
 					pm
 				}
@@ -675,6 +675,56 @@ law ExpandDetectsCycleLength(suffix string) {
 	res.Generated.Len() == 0 && res.RefusedTargets.Len() == 2 && res.Diags.Len() >= 1 && strings.Contains(res.Diags[0].Message, "content mapper cycle: A -> B -> A")
 }
 
+// ErrorDiagSkipsBrokenGeneratedSyntax checks that a mapper error diagnostic stops
+// expansion before the generated text is parsed: the discarded text contributes
+// no cascade syntax diagnostic, only the mapper's own asset-origin diagnostic.
+law ErrorDiagSkipsBrokenGeneratedSyntax(seed int) {
+	let msg = "mapper refused the schema " + strconv.Itoa(seed)
+	let src = "type User derive makePlan(\"id\")\nfunc makePlan(s string) string { s }\n"
+	let runMapper = func(_ MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+		InvokeOutput{
+			Out: content.MappedErgo{
+				Source: "type " + input.Target + " { ID int",
+				Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
+				Diags:  []content.MapperDiag{content.ErrorDiag(uint32(0), uint32(2), "E900", msg, "")},
+				Digest: []byte{},
+			},
+			Steps:     uint32(1),
+			BytesUsed: uint32(1),
+		}
+	}
+	let planMapper = func(x content.ContentInput) content.MappedErgo {
+		content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	}
+	let evalDerive = func(_ Phase1DeriveRequest) DerivePlanResult {
+		DerivePlanMapper{
+			MapperPkg: "",
+			MapperFn:  "",
+			Plan:      content.Plan{
+				Mapper:     planMapper,
+				MediaKind:  "ergo/inline",
+				Bytes:      "id".Bytes(),
+				Companions: []content.CompanionAsset{},
+			},
+			ByteOrigins: []ByteOrigin{},
+			Steps:       uint32(1),
+			BytesUsed:   uint32(1),
+			Runner:      MapperRunner{runMapper},
+		}
+	}
+	let res = ExpandInlineDerives(ExpandInlineRequest{
+		PkgPath:  "app/prose",
+		Files:    []SourceFile{SourceFile{Name: "p.ergo", Src: src}},
+		Graph:    BuildPackageGraph([]ParsedPackage{}),
+		Cache:    lawcache.Memory("prose"),
+		UseCache: false,
+		BuildID:  "b1",
+		Budget:   DefaultBudget(),
+	}, DeriveEvaluator{evalDerive})
+	let want = "E900: " + msg
+	res.Generated.Len() == 0 && res.RefusedTargets.Len() == 1 && res.Diags.Len() == 1 && !res.Diags[0].Warning && res.Diags[0].Message == want && !strings.Contains(res.Diags[0].Message, "generated code")
+}
+
 test ExpandInlineDerivesTopoSortCycleCollisionAndRebase {
 	let mapperMod = BuildParsedPackage("app/gen", []SourceFile{
 		SourceFile{Name: "gen.ergo", Src: "import content\nfunc Schema(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"type \" + input.Target + \" { ID int }\\n\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"},
@@ -704,7 +754,7 @@ test ExpandInlineDerivesTopoSortCycleCollisionAndRebase {
 	}
 	let evalFn = DeriveEvaluator{
 		Call: func(preq Phase1DeriveRequest) DerivePlanResult {
-			let origins = CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)))
+			let origins = CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)), "id\nerr".Bytes())
 			DerivePlanMapper{
 				MapperPkg:   "app/gen",
 				MapperFn:    "Schema",
@@ -992,11 +1042,12 @@ func expandGenerating(src string, gen string) ExpandInlineResult {
 		Budget:   DefaultBudget(),
 	}, DeriveEvaluator{
 		func(preq Phase1DeriveRequest) DerivePlanResult {
+			let plan = content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}}
 			DerivePlanMapper{
 				MapperPkg:   "app/gen",
 				MapperFn:    "Schema",
-				Plan:        content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}},
-				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx))),
+				Plan:        plan,
+				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)), plan.Bytes),
 				Steps:       uint32(3),
 				BytesUsed:   uint32(16),
 				Runner:      runner,

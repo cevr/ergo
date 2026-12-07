@@ -13,6 +13,18 @@
         "std/http:law:JSONSaysItsType"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "http-origin-ipv6-not-canonical",
+      "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
+      "file": "std/http/origin.ergo",
+      "decl": "canonicalOrigin",
+      "from": "\t\tlet addr = match url.AddrText(parts.Before) {\n\t\tcase option.Some as a:\n\t\t\ta.Value\n\t\tcase option.None:\n\t\t\treturn option.None\n\t\t}\n\t\thost = addr\n",
+      "to": "\t\thost = strings.ToLower(parts.Before)\n",
+      "rule": "An IPv6 origin host takes its canonical RFC 5952 form (with zone case kept), not the uncanonical spelling.",
+      "killers": [
+        "std/http:law:CanonicalOriginNormalizesIPv6"
+      ]
     }
   ]
 }

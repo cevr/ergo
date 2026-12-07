@@ -1308,6 +1308,7 @@ func CompileProgram(loadProg load.Program) (Program, []EvalError) {
 		}
 		prog.FileNames = prog.FileNames.Append(fnames)
 		prog.FileLines = prog.FileLines.Append(flines)
+		prog.FileParsed = prog.FileParsed.Append(d.K.Parsed)
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {

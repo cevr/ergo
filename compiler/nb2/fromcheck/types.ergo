@@ -137,7 +137,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		// A runtime type with no type parameter (a t row's handle holding
 		// nothing of the program's: time's Timeline).
-		match try handleOf(pb, at, name, mir.TUnit) {
+		match try handleTypeOf(pb, at, name, []int{}) {
 		case option.Some as h:
 			return h.Value
 		case option.None:
@@ -176,12 +176,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
 		// a runtime cell that every copy shares.
 		let dep0 = try pkgIndex(pb, path)
-		if args.Len() <= 1 {
-			match try handleOf(pb, dep0, name, if args.Len() == 1 { args[0] } else { mir.TUnit }) {
-			case option.Some as h:
-				return h.Value
-			case option.None:
-			}
+		match try handleTypeOf(pb, dep0, name, args) {
+		case option.Some as h:
+			return h.Value
+		case option.None:
 		}
 		if path+"."+name == "prelude.Task" && args.Len() == 2 {
 			return taskType(pb, args[0], args[1])
@@ -262,7 +260,8 @@ func isNone(o option.Option[int]) bool {
 // indexing checks bounds as a slice does, == compares the elements and a
 // copy is the slice's copy-on-write.
 func arrayOf(pb mut Pb, n int, e int) int {
-	let st = pb.tab.Types[mir.SliceOf(&pb.tab, e)]
+	let si = mir.SliceOf(&pb.tab, e)
+	let st = pb.tab.Types[si]
 	mir.Intern(&pb.tab, mir.Type{..st, Name: "[\(n)]" + pb.tab.Types[e].Name, Key: "[\(n)]" + pb.tab.Types[e].Key})
 }
 

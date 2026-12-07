@@ -96,6 +96,19 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.BinaryExpr as b:
 		try binary(pb, fb, n, b, want)
 	case syntax.CallExpr as ce:
+		match dense.Unpack(ce.Trailing) {
+		case option.Some as b:
+			try noPlaceCapture(pb, fb, b.Value)
+		case option.None:
+		}
+		for i in 0..syntax.Len(ce.Args) {
+			let an = try unparen(pb, fb, syntax.Item(tr, ce.Args, i))
+			match syntax.ViewOf(tr, an) {
+			case syntax.FuncLit as fl:
+				try noPlaceCapture(pb, fb, fl.Body)
+			case _:
+			}
+		}
 		try call(pb, fb, n, ce, want)
 	case syntax.SelectorExpr as se:
 		try selector(pb, fb, n, se)
@@ -108,6 +121,9 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.InterpolatedString as is:
 		try interpolated(pb, fb, is)
 	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			try noBarePlace(pb, fb, syntax.Item(tr, te.Elts, i))
+		}
 		try tuple(pb, fb, n, te, want)
 	case syntax.TryExpr as te:
 		try tryExpr(pb, fb, n, te, want)
@@ -121,7 +137,8 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 		try valueOf(pb, fb, n, want)
 	case syntax.BlockStmt:
 		try valueOf(pb, fb, n, want)
-	case syntax.FuncLit:
+	case syntax.FuncLit as fl:
+		try noPlaceCapture(pb, fb, fl.Body)
 		try funcLit(pb, fb, n, want)
 	case _:
 		refuse("expression: kind \(syntax.KindOf(tr, n))")
@@ -278,6 +295,9 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
+			if l.Value < 0 {
+				return try lowerExpr(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-l.Value), want)
+			}
 			match fb.refs.Get(dense.Index(dc.At)) {
 			case option.Some as e:
 				let d = newLocal(fb, e.Value)
@@ -540,6 +560,10 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
 	case syntax.Name:
+		let pl = try placeBinding(pb, fb, n)
+		if pl < 0 {
+			return try optType(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-pl))
+		}
 		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
 		case bind.Declared as dc:
 			let t = match fb.vars.Get(dense.Index(dc.At)) {

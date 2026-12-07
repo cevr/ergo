@@ -1,0 +1,6 @@
+{
+  "about": "Mutants of compiler/check/lowerfacts, the facts of a checked package the lowering reads, and of the with facts compiler/check/rows records for it. The tests beside Lines kill each.",
+  "mutants": [
+    {"name":"lowerfacts-with-generic-need","origin":"wf10 V-CHECK-FACTS-GUI-WITH","file":"compiler/check/rows/rows.ergo","from":"\t\t} else if w.frames.Len() > 0 {\n\t\t\tinstCharges(env, w, s, n, uses, 0)\n","to":"\t\t} else if false {\n\t\t\tinstCharges(env, w, s, n, uses, 0)\n","rule":"A with's block charges the capabilities a generic callee's needs row names beside its row parameters, and those its type arguments give them; the with's operand that binds one discharges it (rows.md, With 2; Info.Withs).","killers":["compiler/check/lowerfacts:WithDischargesGenericCalleeNeed"],"anchor":{"tests":["compiler/check/lowerfacts:WithDischargesGenericCalleeNeed"]}}
+  ]
+}

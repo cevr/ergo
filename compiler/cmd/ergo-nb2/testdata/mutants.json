@@ -4,7 +4,7 @@
     {
       "name": "ergonb2-findingline-swaps-line-and-col",
       "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
-      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "file": "compiler/nb2/nb2.ergo",
       "decl": "FindingLine",
       "from": "\tf.File + \":\" + strconv.Itoa(f.Line) + \":\" + strconv.Itoa(f.Column) + \": error \" + f.Code + \": \" + f.Message\n",
       "to": "\tf.File + \":\" + strconv.Itoa(f.Column) + \":\" + strconv.Itoa(f.Line) + \": error \" + f.Code + \": \" + f.Message\n",
@@ -16,7 +16,7 @@
     {
       "name": "ergonb2-findingline-drops-error-tag",
       "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
-      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "file": "compiler/nb2/nb2.ergo",
       "decl": "FindingLine",
       "from": "\": error \" + f.Code + \": \"",
       "to": "\": \" + f.Code + \": \"",

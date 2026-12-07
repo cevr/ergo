@@ -12,6 +12,18 @@
       "killers": [
         "std/sha256:law:SumAgreesWithGo"
       ]
+    },
+    {
+      "name": "sha256-hasher-block-boundary",
+      "origin": "wf10 W-NB2-EXTERN-TYPE-ERGO-ROW r2",
+      "file": "std/sha256/native.ergo",
+      "decl": "writeCount",
+      "from": "\t\tif st.n == 64 {\n",
+      "to": "\t\tif st.n == 63 {\n",
+      "rule": "A buffered partial block flushes and compresses at exactly 64 bytes, not 63.",
+      "killers": [
+        "std/sha256:law:HasherAgreesWithGo"
+      ]
     }
   ]
 }

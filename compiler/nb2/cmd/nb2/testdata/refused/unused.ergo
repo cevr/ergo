@@ -1,0 +1,4 @@
+func Main(argc int) int {
+	let x = 3
+	argc
+}

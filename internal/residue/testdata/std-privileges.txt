@@ -647,11 +647,4 @@ language	internal/tsproj/project.go:emitter.declare	name	"Wire"	Wire, the codec'
 language	internal/tsproj/project.go:emitter.schema	mark	"stdlib.PreludePath"	Option	-
 language	internal/tsproj/project.go:emitter.schema	name	"Option"	Option	-
 debt	internal/tsproj/project.go:emitter.schema	name	"option"	emitter.schema: a name key taken on after PRIVILEGE-KEYS (1d2b85ff4d); dies with the Go route	MR2-R3
-debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.Contains"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
-debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.Count"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
-debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.HasPrefix"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
-debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.HasSuffix"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
-debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.Index"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
-debt	scripts/nou/inventory.go:boundSites	flag	"IsUnreachable"	boundSites: a flag key taken on after PRIVILEGE-KEYS (6ebbfb3a9e)	MR2-R3
-debt	scripts/nou/inventory.go:legacyIdent	name	"Unreachable"	legacyIdent: a name key taken on after PRIVILEGE-KEYS (6ebbfb3a9e)	MR2-R3
 debt	scripts/stdlaws/main.go:main	mark	"stdlib.Ledger"	main: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP

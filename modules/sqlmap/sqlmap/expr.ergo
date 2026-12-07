@@ -510,7 +510,7 @@ func checkLiteralPair(lhs operandKind, rhs operandKind, tok token) fails Refused
 }
 
 func sampleUsersTable() Table {
-	Table{Name: "users", Columns: []Column{Column{Name: "id", Type: Integer, NotNull: false, PrimaryKey: true}, Column{Name: "email", Type: Text, NotNull: true, PrimaryKey: false}, Column{Name: "bio", Type: Text, NotNull: false, PrimaryKey: false}}}
+	Table{Name: "users", Columns: []Column{Column{Name: "id", Type: Integer, NotNull: false, PrimaryKey: true, Rowid: true}, Column{Name: "email", Type: Text, NotNull: true, PrimaryKey: false, Rowid: false}, Column{Name: "bio", Type: Text, NotNull: false, PrimaryKey: false, Rowid: false}}}
 }
 
 func whereRefusal(whereSrc string) Refused {

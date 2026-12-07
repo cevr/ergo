@@ -13,6 +13,18 @@
       ]
     },
     {
+      "name": "runner-drops-nativert-scope-step",
+      "origin": "wf10 V-RUNNER-NATIVERT-SCOPE-STEPS r1",
+      "file": "scripts/verify-runner/steps.txt",
+      "from": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan\n",
+      "to": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan\n",
+      "rule": "Every green compiler/nativert scope and heap target is a make target of a step in steps.txt, so the runner compiles and runs it.",
+      "killers": [
+        "scripts/verify-runner:TestNativertMakefileTestTargetsCovered",
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
       "name": "vr-irspike-step-dropped",
       "origin": "wf10 H-RUNNER-COVERAGE r1",
       "file": "scripts/verify-runner/steps.txt",

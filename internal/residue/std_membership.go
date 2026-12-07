@@ -139,8 +139,6 @@ var stdScanDirs = []string{
 	"scripts/checkfloor",
 	"scripts/ergotests",
 	"scripts/examples",
-	"scripts/failexplicit",
-	"scripts/nou",
 	"scripts/stdlaws",
 }
 

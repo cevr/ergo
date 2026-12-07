@@ -2,12 +2,29 @@ import compiler/nb2/mir
 import compiler/objfmt
 import compiler/objfmt/amd64model
 
-func tfStack(h Home) bool {
+// tfRead is t with one read of a local whose home is h: a load from a
+// slot, a move from a register, nothing for a constant.
+func tfRead(t amd64model.Traffic, h Home) amd64model.Traffic {
 	match h {
 	case Stack:
-		true
+		amd64model.Traffic{..t, Loads: t.Loads + 1}
+	case Reg:
+		amd64model.Traffic{..t, Moves: t.Moves + 1}
 	case Imm:
-		false
+		t
+	}
+}
+
+// tfWrite is t with one write of a local whose home is h: a store to a
+// slot, a move to a register, nothing for a constant.
+func tfWrite(t amd64model.Traffic, h Home) amd64model.Traffic {
+	match h {
+	case Stack:
+		amd64model.Traffic{..t, Stores: t.Stores + 1}
+	case Reg:
+		amd64model.Traffic{..t, Moves: t.Moves + 1}
+	case Imm:
+		t
 	}
 }
 
@@ -80,58 +97,39 @@ func genTrafficFunc(seed int, v int) mir.Program {
 }
 
 // mirTrafficModel counts frame loads, frame stores, and register moves
-// directly from MIR under frameOf's memory-only homes and maskFolds.
+// directly from MIR under the homes homesOf decides (the decision, not
+// the emitted code) and maskFolds: a slot read or write is a load or a
+// store, a register one a move.
 func mirTrafficModel(p mir.Program, fi int) amd64model.Traffic {
 	let f = p.Funcs[fi]
-	let (homes, _) = frameOf(p.Types, f)
 	let (code, skip) = maskFolds(p, f)
-	let mut loads = 0
-	let mut stores = f.Params
-	let mut moves = 0
+	let homes = homesOf(p, f, code, skip, homeRegs(amd64model.New()), true, retNeedsCall(Ctx{..newCtx(p), fn: fi}))
+	let mut t = amd64model.Traffic{Loads: 0, Stores: f.Params, Moves: 0}
 	for at, ins in code {
 		if skip[at] {
 			continue
 		}
 		if ins.Op == mir.OConst || ins.Op == mir.OZero {
-			if tfStack(homes[ins.D]) {
-				stores = stores + 1
-			}
+			t = tfWrite(t, homes[ins.D])
 		} else if ins.Op == mir.OMove || ins.Op == mir.OUn {
-			if tfStack(homes[ins.A]) {
-				loads = loads + 1
-			}
-			if tfStack(homes[ins.D]) {
-				stores = stores + 1
-			}
+			t = tfWrite(tfRead(t, homes[ins.A]), homes[ins.D])
 		} else if ins.Op == mir.OBin {
-			if tfStack(homes[ins.A]) {
-				loads = loads + 1
-			}
-			if tfStack(homes[ins.B]) {
-				loads = loads + 1
-			}
-			if tfStack(homes[ins.D]) {
-				stores = stores + 1
-			}
+			t = tfWrite(tfRead(tfRead(t, homes[ins.A]), homes[ins.B]), homes[ins.D])
 		} else if ins.Op == mir.OConv {
-			if tfStack(homes[ins.A]) {
-				loads = loads + 1
-			}
+			t = tfRead(t, homes[ins.A])
 			let ft = p.Types.Types[f.Locals[ins.A]]
 			let tt = p.Types.Types[f.Locals[ins.D]]
 			if ins.B == 1 && convChecks(ft, tt) {
-				moves = moves + 1
+				t = amd64model.Traffic{..t, Moves: t.Moves + 1}
 			}
-			if tfStack(homes[ins.D]) {
-				stores = stores + 1
-			}
+			t = tfWrite(t, homes[ins.D])
 		} else if ins.Op == mir.ORet {
-			if ins.A >= 0 && tfStack(homes[ins.A]) {
-				loads = loads + 1
+			if ins.A >= 0 {
+				t = tfRead(t, homes[ins.A])
 			}
 		}
 	}
-	amd64model.Traffic{Loads: loads, Stores: stores, Moves: moves}
+	t
 }
 
 // TrafficCountsWhatTheEmitterWrote: on generated straight-line functions,

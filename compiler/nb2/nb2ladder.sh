@@ -23,7 +23,13 @@
 # 1800) only stops a hang, and names the rung.
 #
 # A run that dies with signal 11 is rerun once under ulimit -s unlimited to
-# name the cause; the rung stays not equal.
+# name the cause; the rung stays not equal. A run that ends at a bound says
+# which: "hang: stopped after N s" (the timeout) or "stopped by the memory
+# bound" (the runtime's "fatal error: runtime: out of memory" under ulimit
+# -v), never a bare "differs".
+#
+# OUT may hold an earlier run: each run first empties its own records (the
+# cause and the bytes), so a line never reports an earlier run's cause.
 #
 # The header names the tier the oracle builds, read from the build path's
 # source. The last line is the summary:
@@ -49,20 +55,26 @@ first=""
 
 # bounded NAME DIR CMD...: CMD in DIR under the memory bound and the hang
 # timeout, its stdout, stderr and exit in OUT/NAME.{stdout,stderr,exit}; on
-# signal 11, rerun once under ulimit -s unlimited (OUT/NAME.stack).
+# signal 11, rerun once under ulimit -s unlimited. OUT/NAME.why is why it
+# stopped short (a hang, the memory bound, a signal 11), empty otherwise.
 bounded() {
 	n=$1
 	dir=$2
 	shift 2
+	: >"$out/$n.why"
 	(cd "$dir" && ulimit -v "$kb" && exec timeout "$secs" "$@") >"$out/$n.stdout" 2>"$out/$n.stderr"
 	code=$?
 	echo "$code" >"$out/$n.exit"
 	if [ "$code" = 124 ]; then
 		echo "hang: stopped after $secs s" >>"$out/$n.stderr"
+		echo "hang: stopped after $secs s" >"$out/$n.why"
+	fi
+	if grep -q '^fatal error: runtime: out of memory' "$out/$n.stderr"; then
+		echo "stopped by the memory bound: ulimit -v $kb KiB" >"$out/$n.why"
 	fi
 	if [ "$code" = 139 ]; then
 		(cd "$dir" && ulimit -v "$kb" && ulimit -s unlimited && exec timeout "$secs" "$@") >/dev/null 2>&1
-		echo "signal 11; under ulimit -s unlimited: exit $?" >"$out/$n.stack"
+		echo "signal 11; under ulimit -s unlimited: exit $?" >"$out/$n.why"
 	fi
 	return "$code"
 }
@@ -85,6 +97,7 @@ side() {
 	dir=$3
 	shift 3
 	art="$out/$name.$tag.bin"
+	[ -e "$art" ] && : >"$art"
 	set -- $(printf '%s\n' "$@" | sed "s|@BIN@|$art|")
 	bounded "$name.$tag" "$dir" "$bin" "$@"
 	for f in stdout stderr; do
@@ -97,7 +110,7 @@ same() {
 	for f in stdout.norm stderr.norm exit; do
 		cmp -s "$out/$name.$1.$f" "$out/$name.$2.$f" || return 1
 	done
-	if [ -f "$out/$name.$1.bin" ] || [ -f "$out/$name.$2.bin" ]; then
+	if [ -s "$out/$name.$1.bin" ] || [ -s "$out/$name.$2.bin" ]; then
 		cmp -s "$out/$name.$1.bin" "$out/$name.$2.bin" || return 1
 	fi
 	return 0
@@ -132,7 +145,7 @@ rung() {
 		verdict "$name" yes ""
 	else
 		why="differs"
-		[ -f "$out/$name.native.stack" ] && why="differs ($(cat "$out/$name.native.stack"))"
+		[ -s "$out/$name.native.why" ] && why="differs ($(cat "$out/$name.native.why"))"
 		verdict "$name" no "$why"
 		status=1
 	fi
@@ -146,7 +159,7 @@ rung check-syntax "$root/compiler" check ./syntax
 rung build-itself "$root/compiler" build -o @BIN@ ./cmd/ergo-nb2
 if [ -z "$native" ]; then
 	verdict stage3 no "$note"
-elif [ -f "$out/build-itself.native.bin" ]; then
+elif [ -s "$out/build-itself.native.bin" ]; then
 	if bounded stage3 "$root/compiler" "$out/build-itself.native.bin" build -o "$out/stage3" ./cmd/ergo-nb2 && cmp -s "$out/build-itself.native.bin" "$out/stage3"; then
 		verdict stage3 yes ""
 	else

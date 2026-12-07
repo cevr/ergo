@@ -5,6 +5,7 @@ import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
@@ -15,6 +16,7 @@ import exec
 import fs
 import fstest
 import option
+import os
 import slices
 import strings
 
@@ -613,7 +615,7 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 			units = units.Append(if i < p.Units.Len() { p.Units[i] } else { i })
 		}
 	}
-	load.Program{Loaded: deps, Units: units}
+	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}}
 }
 
 func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
@@ -924,7 +926,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 	fromcheck.SetRows(&pbCache, loadedMut.Rows)
 	let mut lastTrimPkg = ""
-	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
+	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
 	for i, c in cands {
 		let (r0, jpOpt) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
@@ -985,7 +987,7 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 	fromcheck.SetRows(&pbCache, loadedMut.Rows)
 	let mut lastTrimPkg = ""
-	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
+	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
 	for c in cands {
 		let (r, _) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
@@ -1229,4 +1231,195 @@ law ReusedInterpMachineMatchesFreshAndKeepsGlobals() {
 		}
 	}
 	sum.Total == 2 && sum.Holds == 1 && sum.Disagree == 1 && okHold && okFail
+}
+
+// programFuncIndex is the index of the function named name in p, or -1.
+func programFuncIndex(p mir.Program, name string) int {
+	for i, f in p.Funcs {
+		if f.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+// memberProgramFor is the lowered program of the member law whose candidate
+// name starts with prefix, through the same path judgeInterp takes.
+func memberProgramFor(loaded Loaded, prefix string) option.Option[mir.Program] {
+	let (cands, _) = collectCandidates(loaded)
+	for c in cands {
+		if !strings.HasPrefix(c.name, prefix) {
+			continue
+		}
+		match c.member {
+		case option.Some as mb:
+			let trimmed = trimProgram(loaded, c.pkg)
+			let prog = lowerMemberProgram(trimmed, loaded.Rows, mb.Value) catch { case fromcheck.Refused: return option.None }
+			return option.Some{Value: prog}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// demoModule writes src as package demo/demo in a fresh memory file system and
+// loads it: the synthetic program a harness law needs, with no host file.
+func demoModule(src string) option.Option[Loaded] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
+	}
+	option.Some{Value: loaded}
+}
+
+// releaseModule is the synthetic program of SlotProviderCloserRunsEveryCase: a
+// refined 20-value parameter, an operation type whose two laws refute at 19
+// (one by returning false, one by an escaping failure), and a provider its
+// constructor makes and core.Closer releases.
+let releaseModule = "type Closer { own Close() }\n\ntype Two int where it >= 0 && it <= 19\n\ntype Broken { At int }\n\ntype Meter {\n\tStep(n Two) bool,\n\tRead(n Two) int fails Broken,\n\n\tlaw StepBelow(n Two) { Step(n) },\n\n\tlaw ReadFails(n Two) { Read(n) == int(n) },\n}\n\ntype Counter { seen int } implements Meter, Closer\n\nfunc NewCounter() Counter { Counter{0} }\n\nfunc Step(_ Counter, n Two) bool { int(n) < 19 }\n\nfunc Read(_ Counter, n Two) int fails Broken {\n\tif int(n) == 19 {\n\t\treturn Broken{int(n)}\n\t}\n\tint(n)\n}\n\nfunc Close(_ Counter) { }\n"
+
+// releaseModuleHolds is releaseModule with a law that holds over every one of
+// its 20 cases, so the counted native route judges a hold and its live blocks.
+let releaseModuleHolds = "type Closer { own Close() }\n\ntype Two int where it >= 0 && it <= 19\n\ntype Meter {\n\tStep(n Two) bool,\n\n\tlaw StepBelow(n Two) { Step(n) },\n}\n\ntype Counter { seen int } implements Meter, Closer\n\nfunc NewCounter() Counter { Counter{0} }\n\nfunc Step(_ Counter, n Two) bool { int(n) <= 19 }\n\nfunc Close(_ Counter) { }\n"
+
+// SlotProviderCloserRunsEveryCase: a provider the harness builds for a member
+// law's operation-type slot is released at the end of every case when its type
+// declares Close (core.Closer): the wrapper calls Close once after the law
+// returns and, for a law whose failure escapes, once more on that path, over
+// the same 20 cases, and the counted native run leaves no live block. Kills
+// nb2-laws-slot-closer-skipped and nb2-laws-slot-closer-fail-path-skipped.
+test SlotProviderCloserRunsEveryCase {
+	let loaded = match demoModule(releaseModule) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let returns = match memberProgramFor(loaded, "Meter.StepBelow") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let ctor = programFuncIndex(returns, "demo/demo.NewCounter")
+	let closer = programFuncIndex(returns, "demo/demo.Close")
+	let lawFn = programFuncIndex(returns, "demo/demo.StepBelow")
+	if ctor < 0 || closer < 0 || lawFn < 0 {
+		assert false
+		return
+	}
+	let mut acquires = 0
+	let mut releases = 0
+	let mut prov = -1
+	let mut lawAt = -1
+	let mut releaseAt = -1
+	for i, ins in returns.Funcs[returns.Entry].Code {
+		if ins.Op == mir.OCall && ins.A == ctor {
+			acquires = acquires + 1
+			prov = ins.D
+		}
+		if ins.Op == mir.OCall && ins.A == lawFn {
+			lawAt = i
+		}
+		if ins.Op == mir.OCall && ins.A == closer {
+			releases = releases + 1
+			releaseAt = i
+			if ins.Xs.Len() != 1 || ins.Xs[0] != prov {
+				assert false
+				return
+			}
+		}
+	}
+	assert acquires == 1 && releases == 1 && releaseAt > lawAt
+	let escaping = match memberProgramFor(loaded, "Meter.ReadFails") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let ctorEsc = programFuncIndex(escaping, "demo/demo.NewCounter")
+	let closerEsc = programFuncIndex(escaping, "demo/demo.Close")
+	let lawEsc = programFuncIndex(escaping, "demo/demo.ReadFails")
+	if ctorEsc < 0 || closerEsc < 0 || lawEsc < 0 {
+		assert false
+		return
+	}
+	let mut acquiresEsc = 0
+	let mut releasesEsc = 0
+	let mut provEsc = -1
+	let mut lawAtEsc = -1
+	let mut failAt = -1
+	let mut returnReleaseAt = -1
+	let mut failReleaseAt = -1
+	for i, ins in escaping.Funcs[escaping.Entry].Code {
+		if ins.Op == mir.OCall && ins.A == ctorEsc {
+			acquiresEsc = acquiresEsc + 1
+			provEsc = ins.D
+		}
+		if ins.Op == mir.OCall && ins.A == lawEsc {
+			lawAtEsc = i
+		}
+		if ins.Op == mir.OLabel && ins.A == 0 {
+			failAt = i
+		}
+		if ins.Op == mir.OCall && ins.A == closerEsc {
+			releasesEsc = releasesEsc + 1
+			if ins.Xs.Len() != 1 || ins.Xs[0] != provEsc {
+				assert false
+				return
+			}
+		}
+	}
+	for i, ins in escaping.Funcs[escaping.Entry].Code {
+		if ins.Op != mir.OCall || ins.A != closerEsc {
+			continue
+		}
+		if i < failAt {
+			returnReleaseAt = i
+		} else if i > failAt {
+			failReleaseAt = i
+		}
+	}
+	assert acquiresEsc == 1 && releasesEsc == 2 && failAt > lawAtEsc
+	assert returnReleaseAt > lawAtEsc && returnReleaseAt < failAt
+	assert failReleaseAt == failAt+1
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if sum.Total != 2 || sum.Disagree != 2 || sum.Refused != 0 {
+		assert false
+		return
+	}
+	let mut stepRefuted = false
+	let mut readRefuted = false
+	for r in sum.Results {
+		if strings.HasPrefix(r.Name, "Meter.StepBelow") && r.CasesRun == 20 && r.InterpStatus == VDisagree && r.Input == "(n=19)" {
+			stepRefuted = true
+		}
+		if strings.HasPrefix(r.Name, "Meter.ReadFails") && r.CasesRun == 20 && r.InterpStatus == VDisagree && r.Input == "(n=19)" {
+			readRefuted = true
+		}
+	}
+	assert stepRefuted && readRefuted
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let holding = match demoModule(releaseModuleHolds) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let nativeSum = with onNativeHost {
+		let dir = os.Self.HomeDir() catch { case os.NoDir: "" }
+		RunLoaded(holding, Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	assert nativeSum.Total == 1 && nativeSum.Holds == 1 && nativeSum.NativeHolds == 1
+	assert nativeSum.RCHolds == 1 && nativeSum.RCLeak == 0 && nativeSum.RCCrash == 0
 }

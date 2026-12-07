@@ -1,0 +1,6 @@
+import content
+
+// Map declares Size, the asset's length in bytes.
+func Map(input content.ContentInput) content.MappedErgo {
+	content.MappedErgo{Source: "// Size is the asset's length in bytes.\nfunc Size() int { \(input.Bytes.Len()) }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
