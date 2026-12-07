@@ -33566,47 +33566,47 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "convertFloatToBits", File: "eval/value.ergo", Line: 1114, End: 1137},
 	{Name: "TypePool.ConvertVal", File: "eval/value.ergo", Line: 1140, End: 1223},
 	{Name: "TypePool.convFault", File: "eval/value.ergo", Line: 1228, End: 1243},
-	{Name: "pathBaseName", File: "eval/verdict.ergo", Line: 138, End: 145},
-	{Name: "Site.NativeSiteText", File: "eval/verdict.ergo", Line: 148, End: 150},
-	{Name: "formatFloatLiteral", File: "eval/verdict.ergo", Line: 152, End: 158},
-	{Name: "formatDurationLiteral", File: "eval/verdict.ergo", Line: 160, End: 174},
-	{Name: "Program.ArgumentTypeName", File: "eval/verdict.ergo", Line: 177, End: 189},
-	{Name: "TypePool.isStringLikeType", File: "eval/verdict.ergo", Line: 191, End: 194},
-	{Name: "Program.sortArgumentMapEntries", File: "eval/verdict.ergo", Line: 196, End: 220},
-	{Name: "Program.FormatArgument", File: "eval/verdict.ergo", Line: 223, End: 330},
-	{Name: "AssertDiff", File: "eval/verdict.ergo", Line: 333, End: 379},
-	{Name: "FormatAssertMessage", File: "eval/verdict.ergo", Line: 387, End: 399},
-	{Name: "Program.NewVM", File: "eval/vm.ergo", Line: 112, End: 152},
-	{Name: "VM.chargeSteps", File: "eval/vm.ergo", Line: 154, End: 164},
-	{Name: "VM.chargeAllocBytes", File: "eval/vm.ergo", Line: 166, End: 176},
-	{Name: "Program.derefForRead", File: "eval/vm.ergo", Line: 180, End: 191},
-	{Name: "VM.setVMFault", File: "eval/vm.ergo", Line: 193, End: 198},
-	{Name: "VM.pushVMVal", File: "eval/vm.ergo", Line: 200, End: 202},
-	{Name: "VM.popVMVal", File: "eval/vm.ergo", Line: 204, End: 212},
-	{Name: "VM.peekVMVal", File: "eval/vm.ergo", Line: 214, End: 220},
-	{Name: "VM.allocVMCell", File: "eval/vm.ergo", Line: 222, End: 226},
-	{Name: "Program.resolveFrameType", File: "eval/vm.ergo", Line: 228, End: 243},
-	{Name: "Program.resolveTypeArgsForFrame", File: "eval/vm.ergo", Line: 245, End: 256},
-	{Name: "Program.pushFnFrame", File: "eval/vm.ergo", Line: 258, End: 291},
-	{Name: "Program.popTopFrame", File: "eval/vm.ergo", Line: 293, End: 316},
-	{Name: "Program.ExecuteFunction", File: "eval/vm.ergo", Line: 319, End: 326},
-	{Name: "Program.runVMLoop", File: "eval/vm.ergo", Line: 328, End: 350},
-	{Name: "Program.handleVMControl", File: "eval/vm.ergo", Line: 352, End: 400},
-	{Name: "Program.execOneInsn", File: "eval/vm.ergo", Line: 402, End: 1139},
-	{Name: "Program.ensureGlobalInit", File: "eval/vm.ergo", Line: 1141, End: 1170},
-	{Name: "Program.execRangeNext", File: "eval/vm.ergo", Line: 1172, End: 1239},
-	{Name: "Program.countPlaceIndexKeys", File: "eval/vm.ergo", Line: 1241, End: 1249},
-	{Name: "Program.readPlaceRootCell", File: "eval/vm.ergo", Line: 1251, End: 1266},
-	{Name: "Program.placeFirstStep", File: "eval/vm.ergo", Line: 1272, End: 1283},
-	{Name: "Program.execPlaceLoad", File: "eval/vm.ergo", Line: 1285, End: 1325},
-	{Name: "Program.execPlaceStore", File: "eval/vm.ergo", Line: 1327, End: 1347},
-	{Name: "Program.writePlaceRecursive", File: "eval/vm.ergo", Line: 1349, End: 1408},
-	{Name: "Program.matchPatternRuntime", File: "eval/vm.ergo", Line: 1410, End: 1504},
-	{Name: "Program.execCallVal", File: "eval/vm.ergo", Line: 1506, End: 1540},
-	{Name: "Program.execDynamicMethodCall", File: "eval/vm.ergo", Line: 1542, End: 1614},
-	{Name: "Program.execNativeCall", File: "eval/vm.ergo", Line: 1616, End: 1639},
-	{Name: "Program.invokeCallbackSync", File: "eval/vm.ergo", Line: 1641, End: 1652},
-	{Name: "Program.execCallbackNative", File: "eval/vm.ergo", Line: 1654, End: 1917},
+	{Name: "pathBaseName", File: "eval/verdict.ergo", Line: 139, End: 146},
+	{Name: "Site.NativeSiteText", File: "eval/verdict.ergo", Line: 149, End: 151},
+	{Name: "formatFloatLiteral", File: "eval/verdict.ergo", Line: 153, End: 159},
+	{Name: "formatDurationLiteral", File: "eval/verdict.ergo", Line: 161, End: 175},
+	{Name: "Program.ArgumentTypeName", File: "eval/verdict.ergo", Line: 178, End: 190},
+	{Name: "TypePool.isStringLikeType", File: "eval/verdict.ergo", Line: 192, End: 195},
+	{Name: "Program.sortArgumentMapEntries", File: "eval/verdict.ergo", Line: 197, End: 221},
+	{Name: "Program.FormatArgument", File: "eval/verdict.ergo", Line: 224, End: 331},
+	{Name: "AssertDiff", File: "eval/verdict.ergo", Line: 334, End: 380},
+	{Name: "FormatAssertMessage", File: "eval/verdict.ergo", Line: 388, End: 400},
+	{Name: "Program.NewVM", File: "eval/vm.ergo", Line: 116, End: 157},
+	{Name: "VM.chargeSteps", File: "eval/vm.ergo", Line: 159, End: 169},
+	{Name: "VM.chargeAllocBytes", File: "eval/vm.ergo", Line: 171, End: 181},
+	{Name: "Program.derefForRead", File: "eval/vm.ergo", Line: 185, End: 196},
+	{Name: "VM.setVMFault", File: "eval/vm.ergo", Line: 198, End: 203},
+	{Name: "VM.pushVMVal", File: "eval/vm.ergo", Line: 205, End: 207},
+	{Name: "VM.popVMVal", File: "eval/vm.ergo", Line: 209, End: 217},
+	{Name: "VM.peekVMVal", File: "eval/vm.ergo", Line: 219, End: 225},
+	{Name: "VM.allocVMCell", File: "eval/vm.ergo", Line: 227, End: 231},
+	{Name: "Program.resolveFrameType", File: "eval/vm.ergo", Line: 233, End: 248},
+	{Name: "Program.resolveTypeArgsForFrame", File: "eval/vm.ergo", Line: 250, End: 261},
+	{Name: "Program.pushFnFrame", File: "eval/vm.ergo", Line: 263, End: 296},
+	{Name: "Program.popTopFrame", File: "eval/vm.ergo", Line: 298, End: 321},
+	{Name: "Program.ExecuteFunction", File: "eval/vm.ergo", Line: 324, End: 331},
+	{Name: "Program.runVMLoop", File: "eval/vm.ergo", Line: 333, End: 355},
+	{Name: "Program.handleVMControl", File: "eval/vm.ergo", Line: 357, End: 405},
+	{Name: "Program.execOneInsn", File: "eval/vm.ergo", Line: 407, End: 1147},
+	{Name: "Program.ensureGlobalInit", File: "eval/vm.ergo", Line: 1149, End: 1178},
+	{Name: "Program.execRangeNext", File: "eval/vm.ergo", Line: 1180, End: 1247},
+	{Name: "Program.countPlaceIndexKeys", File: "eval/vm.ergo", Line: 1249, End: 1257},
+	{Name: "Program.readPlaceRootCell", File: "eval/vm.ergo", Line: 1259, End: 1274},
+	{Name: "Program.placeFirstStep", File: "eval/vm.ergo", Line: 1280, End: 1291},
+	{Name: "Program.execPlaceLoad", File: "eval/vm.ergo", Line: 1293, End: 1333},
+	{Name: "Program.execPlaceStore", File: "eval/vm.ergo", Line: 1335, End: 1355},
+	{Name: "Program.writePlaceRecursive", File: "eval/vm.ergo", Line: 1357, End: 1416},
+	{Name: "Program.matchPatternRuntime", File: "eval/vm.ergo", Line: 1418, End: 1512},
+	{Name: "Program.execCallVal", File: "eval/vm.ergo", Line: 1514, End: 1548},
+	{Name: "Program.execDynamicMethodCall", File: "eval/vm.ergo", Line: 1550, End: 1622},
+	{Name: "Program.execNativeCall", File: "eval/vm.ergo", Line: 1624, End: 1647},
+	{Name: "Program.invokeCallbackSync", File: "eval/vm.ergo", Line: 1649, End: 1660},
+	{Name: "Program.execCallbackNative", File: "eval/vm.ergo", Line: 1662, End: 1925},
 	{Name: "OpArena.ReadOperationCell", File: "eval/witness.ergo", Line: 47, End: 52},
 	{Name: "OpArena.UpdateOperationCell", File: "eval/witness.ergo", Line: 55, End: 60},
 	{Name: "NewWitnessTable", File: "eval/witness.ergo", Line: 125, End: 186},
@@ -44752,83 +44752,83 @@ var ergoInlines = [...]struct {
 	{Key: "eval/value.ergo@923.19", Call: 20551, Parent: ""},
 	{Key: "eval/value.ergo@935.19", Call: 20556, Parent: ""},
 	{Key: "eval/value.ergo@944.20", Call: 20560, Parent: ""},
-	{Key: "eval/verdict.ergo@241.10", Call: 20689, Parent: ""},
-	{Key: "eval/verdict.ergo@253.19", Call: 20694, Parent: ""},
-	{Key: "eval/verdict.ergo@263.19", Call: 20700, Parent: ""},
-	{Key: "eval/verdict.ergo@281.18", Call: 20710, Parent: ""},
-	{Key: "eval/verdict.ergo@282.18", Call: 20711, Parent: ""},
-	{Key: "eval/verdict.ergo@288.19", Call: 20715, Parent: ""},
-	{Key: "eval/verdict.ergo@302.19", Call: 20725, Parent: ""},
-	{Key: "eval/verdict.ergo@341.16", Call: 20743, Parent: ""},
-	{Key: "eval/vm.ergo@1001.18", Call: 21069, Parent: ""},
-	{Key: "eval/vm.ergo@1014.18", Call: 21074, Parent: ""},
-	{Key: "eval/vm.ergo@1024.14", Call: 21077, Parent: ""},
-	{Key: "eval/vm.ergo@1048.11", Call: 21082, Parent: ""},
-	{Key: "eval/vm.ergo@1061.11", Call: 21085, Parent: ""},
-	{Key: "eval/vm.ergo@1096.11", Call: 21096, Parent: ""},
-	{Key: "eval/vm.ergo@1104.11", Call: 21098, Parent: ""},
-	{Key: "eval/vm.ergo@1111.11", Call: 21100, Parent: ""},
-	{Key: "eval/vm.ergo@1124.13", Call: 21105, Parent: ""},
-	{Key: "eval/vm.ergo@1125.14", Call: 21106, Parent: ""},
-	{Key: "eval/vm.ergo@1131.13", Call: 21109, Parent: ""},
-	{Key: "eval/vm.ergo@1132.13", Call: 21110, Parent: ""},
-	{Key: "eval/vm.ergo@114.20", Call: 20766, Parent: ""},
-	{Key: "eval/vm.ergo@115.19", Call: 20767, Parent: ""},
-	{Key: "eval/vm.ergo@1182.16", Call: 21122, Parent: ""},
-	{Key: "eval/vm.ergo@1182.16>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1182.16"},
-	{Key: "eval/vm.ergo@1316.20", Call: 21158, Parent: ""},
-	{Key: "eval/vm.ergo@1328.15", Call: 21164, Parent: ""},
-	{Key: "eval/vm.ergo@1331.17", Call: 21167, Parent: ""},
-	{Key: "eval/vm.ergo@1393.21", Call: 21190, Parent: ""},
-	{Key: "eval/vm.ergo@1433.11", Call: 21202, Parent: ""},
-	{Key: "eval/vm.ergo@1555.47", Call: 21240, Parent: ""},
-	{Key: "eval/vm.ergo@1597.14", Call: 21261, Parent: ""},
-	{Key: "eval/vm.ergo@1722.17", Call: 21306, Parent: ""},
-	{Key: "eval/vm.ergo@1789.19", Call: 21337, Parent: ""},
-	{Key: "eval/vm.ergo@1822.15", Call: 21350, Parent: ""},
-	{Key: "eval/vm.ergo@1822.15>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1822.15"},
-	{Key: "eval/vm.ergo@1846.15", Call: 21361, Parent: ""},
-	{Key: "eval/vm.ergo@1846.15>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1846.15"},
-	{Key: "eval/vm.ergo@1867.15", Call: 21365, Parent: ""},
-	{Key: "eval/vm.ergo@1867.15>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1867.15"},
-	{Key: "eval/vm.ergo@1886.20", Call: 21374, Parent: ""},
-	{Key: "eval/vm.ergo@1887.20", Call: 21376, Parent: ""},
-	{Key: "eval/vm.ergo@250.16", Call: 20781, Parent: ""},
-	{Key: "eval/vm.ergo@428.11", Call: 20842, Parent: ""},
-	{Key: "eval/vm.ergo@434.11", Call: 20845, Parent: ""},
-	{Key: "eval/vm.ergo@435.11", Call: 20846, Parent: ""},
-	{Key: "eval/vm.ergo@459.11", Call: 20852, Parent: ""},
-	{Key: "eval/vm.ergo@496.11", Call: 20860, Parent: ""},
-	{Key: "eval/vm.ergo@525.11", Call: 20867, Parent: ""},
-	{Key: "eval/vm.ergo@531.11", Call: 20869, Parent: ""},
-	{Key: "eval/vm.ergo@542.11", Call: 20874, Parent: ""},
-	{Key: "eval/vm.ergo@543.11", Call: 20875, Parent: ""},
-	{Key: "eval/vm.ergo@553.11", Call: 20879, Parent: ""},
-	{Key: "eval/vm.ergo@564.11", Call: 20884, Parent: ""},
-	{Key: "eval/vm.ergo@565.11", Call: 20885, Parent: ""},
-	{Key: "eval/vm.ergo@591.11", Call: 20896, Parent: ""},
-	{Key: "eval/vm.ergo@611.11", Call: 20906, Parent: ""},
-	{Key: "eval/vm.ergo@612.11", Call: 20907, Parent: ""},
-	{Key: "eval/vm.ergo@631.11", Call: 20919, Parent: ""},
-	{Key: "eval/vm.ergo@641.18", Call: 20926, Parent: ""},
-	{Key: "eval/vm.ergo@668.20", Call: 20938, Parent: ""},
-	{Key: "eval/vm.ergo@759.13", Call: 20972, Parent: ""},
-	{Key: "eval/vm.ergo@790.18", Call: 20992, Parent: ""},
-	{Key: "eval/vm.ergo@820.16", Call: 21011, Parent: ""},
-	{Key: "eval/vm.ergo@866.11", Call: 21030, Parent: ""},
-	{Key: "eval/vm.ergo@873.11", Call: 21031, Parent: ""},
-	{Key: "eval/vm.ergo@880.11", Call: 21032, Parent: ""},
-	{Key: "eval/vm.ergo@884.12", Call: 21033, Parent: ""},
-	{Key: "eval/vm.ergo@889.11", Call: 21034, Parent: ""},
-	{Key: "eval/vm.ergo@893.12", Call: 21035, Parent: ""},
-	{Key: "eval/vm.ergo@899.13", Call: 21036, Parent: ""},
-	{Key: "eval/vm.ergo@900.13", Call: 21037, Parent: ""},
-	{Key: "eval/vm.ergo@902.22", Call: 21039, Parent: ""},
-	{Key: "eval/vm.ergo@916.13", Call: 21041, Parent: ""},
-	{Key: "eval/vm.ergo@960.11", Call: 21051, Parent: ""},
-	{Key: "eval/vm.ergo@966.11", Call: 21055, Parent: ""},
-	{Key: "eval/vm.ergo@977.18", Call: 21060, Parent: ""},
-	{Key: "eval/vm.ergo@990.18", Call: 21065, Parent: ""},
+	{Key: "eval/verdict.ergo@242.10", Call: 20689, Parent: ""},
+	{Key: "eval/verdict.ergo@254.19", Call: 20694, Parent: ""},
+	{Key: "eval/verdict.ergo@264.19", Call: 20700, Parent: ""},
+	{Key: "eval/verdict.ergo@282.18", Call: 20710, Parent: ""},
+	{Key: "eval/verdict.ergo@283.18", Call: 20711, Parent: ""},
+	{Key: "eval/verdict.ergo@289.19", Call: 20715, Parent: ""},
+	{Key: "eval/verdict.ergo@303.19", Call: 20725, Parent: ""},
+	{Key: "eval/verdict.ergo@342.16", Call: 20743, Parent: ""},
+	{Key: "eval/vm.ergo@1006.18", Call: 21069, Parent: ""},
+	{Key: "eval/vm.ergo@1019.18", Call: 21074, Parent: ""},
+	{Key: "eval/vm.ergo@1029.14", Call: 21077, Parent: ""},
+	{Key: "eval/vm.ergo@1053.11", Call: 21082, Parent: ""},
+	{Key: "eval/vm.ergo@1069.11", Call: 21085, Parent: ""},
+	{Key: "eval/vm.ergo@1104.11", Call: 21096, Parent: ""},
+	{Key: "eval/vm.ergo@1112.11", Call: 21098, Parent: ""},
+	{Key: "eval/vm.ergo@1119.11", Call: 21100, Parent: ""},
+	{Key: "eval/vm.ergo@1132.13", Call: 21105, Parent: ""},
+	{Key: "eval/vm.ergo@1133.14", Call: 21106, Parent: ""},
+	{Key: "eval/vm.ergo@1139.13", Call: 21109, Parent: ""},
+	{Key: "eval/vm.ergo@1140.13", Call: 21110, Parent: ""},
+	{Key: "eval/vm.ergo@118.20", Call: 20766, Parent: ""},
+	{Key: "eval/vm.ergo@119.19", Call: 20767, Parent: ""},
+	{Key: "eval/vm.ergo@1190.16", Call: 21122, Parent: ""},
+	{Key: "eval/vm.ergo@1190.16>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1190.16"},
+	{Key: "eval/vm.ergo@1324.20", Call: 21158, Parent: ""},
+	{Key: "eval/vm.ergo@1336.15", Call: 21164, Parent: ""},
+	{Key: "eval/vm.ergo@1339.17", Call: 21167, Parent: ""},
+	{Key: "eval/vm.ergo@1401.21", Call: 21190, Parent: ""},
+	{Key: "eval/vm.ergo@1441.11", Call: 21202, Parent: ""},
+	{Key: "eval/vm.ergo@1563.47", Call: 21240, Parent: ""},
+	{Key: "eval/vm.ergo@1605.14", Call: 21261, Parent: ""},
+	{Key: "eval/vm.ergo@1730.17", Call: 21306, Parent: ""},
+	{Key: "eval/vm.ergo@1797.19", Call: 21337, Parent: ""},
+	{Key: "eval/vm.ergo@1830.15", Call: 21350, Parent: ""},
+	{Key: "eval/vm.ergo@1830.15>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1830.15"},
+	{Key: "eval/vm.ergo@1854.15", Call: 21361, Parent: ""},
+	{Key: "eval/vm.ergo@1854.15>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1854.15"},
+	{Key: "eval/vm.ergo@1875.15", Call: 21365, Parent: ""},
+	{Key: "eval/vm.ergo@1875.15>eval/value.ergo@205.20", Call: 20361, Parent: "eval/vm.ergo@1875.15"},
+	{Key: "eval/vm.ergo@1894.20", Call: 21374, Parent: ""},
+	{Key: "eval/vm.ergo@1895.20", Call: 21376, Parent: ""},
+	{Key: "eval/vm.ergo@255.16", Call: 20781, Parent: ""},
+	{Key: "eval/vm.ergo@433.11", Call: 20842, Parent: ""},
+	{Key: "eval/vm.ergo@439.11", Call: 20845, Parent: ""},
+	{Key: "eval/vm.ergo@440.11", Call: 20846, Parent: ""},
+	{Key: "eval/vm.ergo@464.11", Call: 20852, Parent: ""},
+	{Key: "eval/vm.ergo@501.11", Call: 20860, Parent: ""},
+	{Key: "eval/vm.ergo@530.11", Call: 20867, Parent: ""},
+	{Key: "eval/vm.ergo@536.11", Call: 20869, Parent: ""},
+	{Key: "eval/vm.ergo@547.11", Call: 20874, Parent: ""},
+	{Key: "eval/vm.ergo@548.11", Call: 20875, Parent: ""},
+	{Key: "eval/vm.ergo@558.11", Call: 20879, Parent: ""},
+	{Key: "eval/vm.ergo@569.11", Call: 20884, Parent: ""},
+	{Key: "eval/vm.ergo@570.11", Call: 20885, Parent: ""},
+	{Key: "eval/vm.ergo@596.11", Call: 20896, Parent: ""},
+	{Key: "eval/vm.ergo@616.11", Call: 20906, Parent: ""},
+	{Key: "eval/vm.ergo@617.11", Call: 20907, Parent: ""},
+	{Key: "eval/vm.ergo@636.11", Call: 20919, Parent: ""},
+	{Key: "eval/vm.ergo@646.18", Call: 20926, Parent: ""},
+	{Key: "eval/vm.ergo@673.20", Call: 20938, Parent: ""},
+	{Key: "eval/vm.ergo@764.13", Call: 20972, Parent: ""},
+	{Key: "eval/vm.ergo@795.18", Call: 20992, Parent: ""},
+	{Key: "eval/vm.ergo@825.16", Call: 21011, Parent: ""},
+	{Key: "eval/vm.ergo@871.11", Call: 21030, Parent: ""},
+	{Key: "eval/vm.ergo@878.11", Call: 21031, Parent: ""},
+	{Key: "eval/vm.ergo@885.11", Call: 21032, Parent: ""},
+	{Key: "eval/vm.ergo@889.12", Call: 21033, Parent: ""},
+	{Key: "eval/vm.ergo@894.11", Call: 21034, Parent: ""},
+	{Key: "eval/vm.ergo@898.12", Call: 21035, Parent: ""},
+	{Key: "eval/vm.ergo@904.13", Call: 21036, Parent: ""},
+	{Key: "eval/vm.ergo@905.13", Call: 21037, Parent: ""},
+	{Key: "eval/vm.ergo@907.22", Call: 21039, Parent: ""},
+	{Key: "eval/vm.ergo@921.13", Call: 21041, Parent: ""},
+	{Key: "eval/vm.ergo@965.11", Call: 21051, Parent: ""},
+	{Key: "eval/vm.ergo@971.11", Call: 21055, Parent: ""},
+	{Key: "eval/vm.ergo@982.18", Call: 21060, Parent: ""},
+	{Key: "eval/vm.ergo@995.18", Call: 21065, Parent: ""},
 	{Key: "eval/witness.ergo@312.11", Call: 21453, Parent: ""},
 	{Key: "eval/witness.ergo@314.13", Call: 21454, Parent: ""},
 	{Key: "eval/witness.ergo@314.13>check/types/records.ergo@22.67", Call: 15099, Parent: "eval/witness.ergo@314.13"},
@@ -71079,752 +71079,752 @@ var ergoCalls = [...]ergoCall{
 	{Func: 4747, Callee: 3998, File: 4688, Line: 1230, Column: 10},
 	{Func: 4747, Callee: 4069, File: 4688, Line: 1241, Column: 34},
 	{Func: 4747, Callee: 4531, File: 4688, Line: 1241, Column: 68},
-	{Func: 4748, Callee: 1859, File: 4749, Line: 139, Column: 13},
-	{Func: 4748, Callee: 226, File: 4749, Line: 140, Column: 12},
-	{Func: 4750, Callee: 4751, File: 4749, Line: 149, Column: 2},
-	{Func: 4750, Callee: 4531, File: 4749, Line: 149, Column: 31},
-	{Func: 4750, Callee: 4531, File: 4749, Line: 149, Column: 78},
-	{Func: 4752, Callee: 4075, File: 4749, Line: 153, Column: 10},
-	{Func: 4752, Callee: 714, File: 4749, Line: 154, Column: 6},
-	{Func: 4752, Callee: 714, File: 4749, Line: 154, Column: 35},
-	{Func: 4752, Callee: 714, File: 4749, Line: 154, Column: 64},
-	{Func: 4752, Callee: 714, File: 4749, Line: 154, Column: 93},
-	{Func: 4752, Callee: 714, File: 4749, Line: 154, Column: 122},
-	{Func: 4753, Callee: 4754, File: 4749, Line: 167, Column: 14},
-	{Func: 4753, Callee: 4069, File: 4749, Line: 170, Column: 11},
-	{Func: 4753, Callee: 4069, File: 4749, Line: 173, Column: 2},
-	{Func: 4755, Callee: 2208, File: 4749, Line: 178, Column: 21},
-	{Func: 4755, Callee: 4421, File: 4749, Line: 183, Column: 17},
-	{Func: 4755, Callee: 4421, File: 4749, Line: 186, Column: 19},
-	{Func: 4755, Callee: 4421, File: 4749, Line: 186, Column: 82},
-	{Func: 4756, Callee: 4034, File: 4749, Line: 192, Column: 14},
-	{Func: 4756, Callee: 2208, File: 4749, Line: 193, Column: 39},
-	{Func: 4757, Callee: 4008, File: 4749, Line: 197, Column: 10},
-	{Func: 4757, Callee: 4047, File: 4749, Line: 204, Column: 23},
-	{Func: 4757, Callee: 4418, File: 4749, Line: 208, Column: 5},
-	{Func: 4757, Callee: 4418, File: 4749, Line: 208, Column: 51},
-	{Func: 4758, Callee: 2208, File: 4749, Line: 225, Column: 17},
-	{Func: 4758, Callee: 4419, File: 4749, Line: 226, Column: 10},
-	{Func: 4758, Callee: 1792, File: 4749, Line: 233, Column: 10},
-	{Func: 4758, Callee: 4011, File: 4749, Line: 233, Column: 24},
-	{Func: 4758, Callee: 4759, File: 4749, Line: 236, Column: 10},
-	{Func: 4758, Callee: 3998, File: 4749, Line: 236, Column: 32},
-	{Func: 4758, Callee: 4583, File: 4749, Line: 240, Column: 35},
-	{Func: 4758, Callee: 4043, File: 4749, Line: 240, Column: 82},
-	{Func: 4758, Callee: 4760, File: 4749, Line: 241, Column: 10},
-	{Func: 4758, Callee: 4069, File: 4749, Line: 245, Column: 11},
-	{Func: 4758, Callee: 3998, File: 4749, Line: 245, Column: 29},
-	{Func: 4758, Callee: 4531, File: 4749, Line: 247, Column: 10},
-	{Func: 4758, Callee: 4415, File: 4749, Line: 250, Column: 15},
-	{Func: 4758, Callee: 264, File: 4749, Line: 253, Column: 19},
-	{Func: 4758, Callee: 17, File: 4749, Line: 256, Column: 12},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 256, Column: 25},
-	{Func: 4758, Callee: 4042, File: 4749, Line: 256, Column: 57},
-	{Func: 4758, Callee: 28, File: 4749, Line: 258, Column: 16},
-	{Func: 4758, Callee: 4010, File: 4749, Line: 262, Column: 15},
-	{Func: 4758, Callee: 264, File: 4749, Line: 263, Column: 19},
-	{Func: 4758, Callee: 17, File: 4749, Line: 265, Column: 12},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 265, Column: 25},
-	{Func: 4758, Callee: 4012, File: 4749, Line: 265, Column: 60},
-	{Func: 4758, Callee: 4421, File: 4749, Line: 267, Column: 10},
-	{Func: 4758, Callee: 28, File: 4749, Line: 267, Column: 46},
-	{Func: 4758, Callee: 4696, File: 4749, Line: 273, Column: 12},
-	{Func: 4758, Callee: 4421, File: 4749, Line: 274, Column: 11},
-	{Func: 4758, Callee: 4724, File: 4749, Line: 277, Column: 12},
-	{Func: 4758, Callee: 4421, File: 4749, Line: 278, Column: 11},
-	{Func: 4758, Callee: 264, File: 4749, Line: 281, Column: 18},
+	{Func: 4748, Callee: 1859, File: 4749, Line: 140, Column: 13},
+	{Func: 4748, Callee: 226, File: 4749, Line: 141, Column: 12},
+	{Func: 4750, Callee: 4751, File: 4749, Line: 150, Column: 2},
+	{Func: 4750, Callee: 4531, File: 4749, Line: 150, Column: 31},
+	{Func: 4750, Callee: 4531, File: 4749, Line: 150, Column: 78},
+	{Func: 4752, Callee: 4075, File: 4749, Line: 154, Column: 10},
+	{Func: 4752, Callee: 714, File: 4749, Line: 155, Column: 6},
+	{Func: 4752, Callee: 714, File: 4749, Line: 155, Column: 35},
+	{Func: 4752, Callee: 714, File: 4749, Line: 155, Column: 64},
+	{Func: 4752, Callee: 714, File: 4749, Line: 155, Column: 93},
+	{Func: 4752, Callee: 714, File: 4749, Line: 155, Column: 122},
+	{Func: 4753, Callee: 4754, File: 4749, Line: 168, Column: 14},
+	{Func: 4753, Callee: 4069, File: 4749, Line: 171, Column: 11},
+	{Func: 4753, Callee: 4069, File: 4749, Line: 174, Column: 2},
+	{Func: 4755, Callee: 2208, File: 4749, Line: 179, Column: 21},
+	{Func: 4755, Callee: 4421, File: 4749, Line: 184, Column: 17},
+	{Func: 4755, Callee: 4421, File: 4749, Line: 187, Column: 19},
+	{Func: 4755, Callee: 4421, File: 4749, Line: 187, Column: 82},
+	{Func: 4756, Callee: 4034, File: 4749, Line: 193, Column: 14},
+	{Func: 4756, Callee: 2208, File: 4749, Line: 194, Column: 39},
+	{Func: 4757, Callee: 4008, File: 4749, Line: 198, Column: 10},
+	{Func: 4757, Callee: 4047, File: 4749, Line: 205, Column: 23},
+	{Func: 4757, Callee: 4418, File: 4749, Line: 209, Column: 5},
+	{Func: 4757, Callee: 4418, File: 4749, Line: 209, Column: 51},
+	{Func: 4758, Callee: 2208, File: 4749, Line: 226, Column: 17},
+	{Func: 4758, Callee: 4419, File: 4749, Line: 227, Column: 10},
+	{Func: 4758, Callee: 1792, File: 4749, Line: 234, Column: 10},
+	{Func: 4758, Callee: 4011, File: 4749, Line: 234, Column: 24},
+	{Func: 4758, Callee: 4759, File: 4749, Line: 237, Column: 10},
+	{Func: 4758, Callee: 3998, File: 4749, Line: 237, Column: 32},
+	{Func: 4758, Callee: 4583, File: 4749, Line: 241, Column: 35},
+	{Func: 4758, Callee: 4043, File: 4749, Line: 241, Column: 82},
+	{Func: 4758, Callee: 4760, File: 4749, Line: 242, Column: 10},
+	{Func: 4758, Callee: 4069, File: 4749, Line: 246, Column: 11},
+	{Func: 4758, Callee: 3998, File: 4749, Line: 246, Column: 29},
+	{Func: 4758, Callee: 4531, File: 4749, Line: 248, Column: 10},
+	{Func: 4758, Callee: 4415, File: 4749, Line: 251, Column: 15},
+	{Func: 4758, Callee: 264, File: 4749, Line: 254, Column: 19},
+	{Func: 4758, Callee: 17, File: 4749, Line: 257, Column: 12},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 257, Column: 25},
+	{Func: 4758, Callee: 4042, File: 4749, Line: 257, Column: 57},
+	{Func: 4758, Callee: 28, File: 4749, Line: 259, Column: 16},
+	{Func: 4758, Callee: 4010, File: 4749, Line: 263, Column: 15},
+	{Func: 4758, Callee: 264, File: 4749, Line: 264, Column: 19},
+	{Func: 4758, Callee: 17, File: 4749, Line: 266, Column: 12},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 266, Column: 25},
+	{Func: 4758, Callee: 4012, File: 4749, Line: 266, Column: 60},
+	{Func: 4758, Callee: 4421, File: 4749, Line: 268, Column: 10},
+	{Func: 4758, Callee: 28, File: 4749, Line: 268, Column: 46},
+	{Func: 4758, Callee: 4696, File: 4749, Line: 274, Column: 12},
+	{Func: 4758, Callee: 4421, File: 4749, Line: 275, Column: 11},
+	{Func: 4758, Callee: 4724, File: 4749, Line: 278, Column: 12},
+	{Func: 4758, Callee: 4421, File: 4749, Line: 279, Column: 11},
 	{Func: 4758, Callee: 264, File: 4749, Line: 282, Column: 18},
-	{Func: 4758, Callee: 4005, File: 4749, Line: 284, Column: 11},
+	{Func: 4758, Callee: 264, File: 4749, Line: 283, Column: 18},
 	{Func: 4758, Callee: 4005, File: 4749, Line: 285, Column: 11},
-	{Func: 4758, Callee: 4761, File: 4749, Line: 287, Column: 3},
-	{Func: 4758, Callee: 264, File: 4749, Line: 288, Column: 19},
-	{Func: 4758, Callee: 4008, File: 4749, Line: 288, Column: 47},
-	{Func: 4758, Callee: 4008, File: 4749, Line: 289, Column: 15},
-	{Func: 4758, Callee: 17, File: 4749, Line: 290, Column: 12},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 290, Column: 25},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 290, Column: 77},
-	{Func: 4758, Callee: 4421, File: 4749, Line: 292, Column: 10},
-	{Func: 4758, Callee: 28, File: 4749, Line: 292, Column: 46},
-	{Func: 4758, Callee: 4415, File: 4749, Line: 295, Column: 15},
-	{Func: 4758, Callee: 4421, File: 4749, Line: 296, Column: 18},
-	{Func: 4758, Callee: 264, File: 4749, Line: 302, Column: 19},
-	{Func: 4758, Callee: 17, File: 4749, Line: 306, Column: 12},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 306, Column: 37},
-	{Func: 4758, Callee: 4042, File: 4749, Line: 306, Column: 69},
-	{Func: 4758, Callee: 28, File: 4749, Line: 308, Column: 27},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 312, Column: 11},
-	{Func: 4758, Callee: 4419, File: 4749, Line: 314, Column: 10},
-	{Func: 4758, Callee: 4421, File: 4749, Line: 320, Column: 11},
-	{Func: 4758, Callee: 4418, File: 4749, Line: 320, Column: 47},
-	{Func: 4758, Callee: 4762, File: 4749, Line: 323, Column: 38},
-	{Func: 4758, Callee: 4531, File: 4749, Line: 326, Column: 31},
-	{Func: 4758, Callee: 4419, File: 4749, Line: 329, Column: 2},
-	{Func: 4763, Callee: 714, File: 4749, Line: 334, Column: 17},
-	{Func: 4763, Callee: 714, File: 4749, Line: 334, Column: 47},
-	{Func: 4763, Callee: 2668, File: 4749, Line: 337, Column: 10},
+	{Func: 4758, Callee: 4005, File: 4749, Line: 286, Column: 11},
+	{Func: 4758, Callee: 4761, File: 4749, Line: 288, Column: 3},
+	{Func: 4758, Callee: 264, File: 4749, Line: 289, Column: 19},
+	{Func: 4758, Callee: 4008, File: 4749, Line: 289, Column: 47},
+	{Func: 4758, Callee: 4008, File: 4749, Line: 290, Column: 15},
+	{Func: 4758, Callee: 17, File: 4749, Line: 291, Column: 12},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 291, Column: 25},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 291, Column: 77},
+	{Func: 4758, Callee: 4421, File: 4749, Line: 293, Column: 10},
+	{Func: 4758, Callee: 28, File: 4749, Line: 293, Column: 46},
+	{Func: 4758, Callee: 4415, File: 4749, Line: 296, Column: 15},
+	{Func: 4758, Callee: 4421, File: 4749, Line: 297, Column: 18},
+	{Func: 4758, Callee: 264, File: 4749, Line: 303, Column: 19},
+	{Func: 4758, Callee: 17, File: 4749, Line: 307, Column: 12},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 307, Column: 37},
+	{Func: 4758, Callee: 4042, File: 4749, Line: 307, Column: 69},
+	{Func: 4758, Callee: 28, File: 4749, Line: 309, Column: 27},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 313, Column: 11},
+	{Func: 4758, Callee: 4419, File: 4749, Line: 315, Column: 10},
+	{Func: 4758, Callee: 4421, File: 4749, Line: 321, Column: 11},
+	{Func: 4758, Callee: 4418, File: 4749, Line: 321, Column: 47},
+	{Func: 4758, Callee: 4762, File: 4749, Line: 324, Column: 38},
+	{Func: 4758, Callee: 4531, File: 4749, Line: 327, Column: 31},
+	{Func: 4758, Callee: 4419, File: 4749, Line: 330, Column: 2},
+	{Func: 4763, Callee: 714, File: 4749, Line: 335, Column: 17},
+	{Func: 4763, Callee: 714, File: 4749, Line: 335, Column: 47},
 	{Func: 4763, Callee: 2668, File: 4749, Line: 338, Column: 10},
-	{Func: 4763, Callee: 374, File: 4749, Line: 339, Column: 13},
+	{Func: 4763, Callee: 2668, File: 4749, Line: 339, Column: 10},
 	{Func: 4763, Callee: 374, File: 4749, Line: 340, Column: 13},
-	{Func: 4763, Callee: 264, File: 4749, Line: 341, Column: 16},
-	{Func: 4763, Callee: 141, File: 4749, Line: 344, Column: 9},
-	{Func: 4763, Callee: 374, File: 4749, Line: 346, Column: 14},
-	{Func: 4763, Callee: 374, File: 4749, Line: 348, Column: 15},
-	{Func: 4763, Callee: 374, File: 4749, Line: 365, Column: 11},
-	{Func: 4763, Callee: 374, File: 4749, Line: 365, Column: 27},
+	{Func: 4763, Callee: 374, File: 4749, Line: 341, Column: 13},
+	{Func: 4763, Callee: 264, File: 4749, Line: 342, Column: 16},
+	{Func: 4763, Callee: 141, File: 4749, Line: 345, Column: 9},
+	{Func: 4763, Callee: 374, File: 4749, Line: 347, Column: 14},
+	{Func: 4763, Callee: 374, File: 4749, Line: 349, Column: 15},
 	{Func: 4763, Callee: 374, File: 4749, Line: 366, Column: 11},
 	{Func: 4763, Callee: 374, File: 4749, Line: 366, Column: 27},
-	{Func: 4763, Callee: 17, File: 4749, Line: 367, Column: 12},
-	{Func: 4763, Callee: 374, File: 4749, Line: 370, Column: 19},
-	{Func: 4763, Callee: 374, File: 4749, Line: 370, Column: 36},
-	{Func: 4763, Callee: 17, File: 4749, Line: 371, Column: 12},
-	{Func: 4763, Callee: 17, File: 4749, Line: 374, Column: 12},
-	{Func: 4763, Callee: 28, File: 4749, Line: 378, Column: 2},
-	{Func: 4764, Callee: 4418, File: 4749, Line: 391, Column: 11},
+	{Func: 4763, Callee: 374, File: 4749, Line: 367, Column: 11},
+	{Func: 4763, Callee: 374, File: 4749, Line: 367, Column: 27},
+	{Func: 4763, Callee: 17, File: 4749, Line: 368, Column: 12},
+	{Func: 4763, Callee: 374, File: 4749, Line: 371, Column: 19},
+	{Func: 4763, Callee: 374, File: 4749, Line: 371, Column: 36},
+	{Func: 4763, Callee: 17, File: 4749, Line: 372, Column: 12},
+	{Func: 4763, Callee: 17, File: 4749, Line: 375, Column: 12},
+	{Func: 4763, Callee: 28, File: 4749, Line: 379, Column: 2},
 	{Func: 4764, Callee: 4418, File: 4749, Line: 392, Column: 11},
-	{Func: 4764, Callee: 4765, File: 4749, Line: 394, Column: 6},
-	{Func: 4764, Callee: 4765, File: 4749, Line: 394, Column: 48},
-	{Func: 4764, Callee: 4766, File: 4749, Line: 395, Column: 18},
-	{Func: 4764, Callee: 4011, File: 4749, Line: 395, Column: 29},
-	{Func: 4764, Callee: 4011, File: 4749, Line: 395, Column: 54},
-	{Func: 4764, Callee: 4767, File: 4749, Line: 398, Column: 19},
-	{Func: 4768, Callee: 4159, File: 4769, Line: 113, Column: 11},
-	{Func: 4768, Callee: 264, File: 4769, Line: 114, Column: 20},
-	{Func: 4768, Callee: 264, File: 4769, Line: 115, Column: 19},
-	{Func: 4768, Callee: 4005, File: 4769, Line: 117, Column: 13},
-	{Func: 4768, Callee: 4000, File: 4769, Line: 118, Column: 12},
-	{Func: 4770, Callee: 4008, File: 4769, Line: 183, Column: 42},
-	{Func: 4770, Callee: 4008, File: 4769, Line: 183, Column: 67},
-	{Func: 4770, Callee: 4024, File: 4769, Line: 188, Column: 3},
-	{Func: 4771, Callee: 4005, File: 4769, Line: 201, Column: 13},
-	{Func: 4772, Callee: 4008, File: 4769, Line: 205, Column: 10},
-	{Func: 4773, Callee: 4008, File: 4769, Line: 215, Column: 10},
-	{Func: 4774, Callee: 4008, File: 4769, Line: 223, Column: 19},
-	{Func: 4774, Callee: 4005, File: 4769, Line: 224, Column: 13},
-	{Func: 4775, Callee: 2208, File: 4769, Line: 229, Column: 32},
-	{Func: 4775, Callee: 4776, File: 4769, Line: 232, Column: 21},
-	{Func: 4777, Callee: 4289, File: 4769, Line: 246, Column: 51},
-	{Func: 4777, Callee: 264, File: 4769, Line: 250, Column: 16},
-	{Func: 4777, Callee: 261, File: 4769, Line: 253, Column: 9},
-	{Func: 4777, Callee: 4778, File: 4769, Line: 253, Column: 20},
-	{Func: 4779, Callee: 4776, File: 4769, Line: 259, Column: 43},
-	{Func: 4779, Callee: 4780, File: 4769, Line: 260, Column: 3},
-	{Func: 4779, Callee: 4008, File: 4769, Line: 264, Column: 25},
-	{Func: 4779, Callee: 256, File: 4769, Line: 265, Column: 24},
-	{Func: 4779, Callee: 4008, File: 4769, Line: 268, Column: 22},
-	{Func: 4779, Callee: 4781, File: 4769, Line: 269, Column: 14},
-	{Func: 4779, Callee: 261, File: 4769, Line: 270, Column: 18},
-	{Func: 4779, Callee: 256, File: 4769, Line: 272, Column: 23},
-	{Func: 4779, Callee: 261, File: 4769, Line: 274, Column: 22},
-	{Func: 4779, Callee: 4782, File: 4769, Line: 276, Column: 14},
-	{Func: 4779, Callee: 4783, File: 4769, Line: 283, Column: 24},
-	{Func: 4779, Callee: 4784, File: 4769, Line: 284, Column: 24},
-	{Func: 4779, Callee: 256, File: 4769, Line: 286, Column: 24},
-	{Func: 4785, Callee: 4776, File: 4769, Line: 294, Column: 13},
-	{Func: 4785, Callee: 4008, File: 4769, Line: 296, Column: 6},
-	{Func: 4785, Callee: 4709, File: 4769, Line: 297, Column: 3},
-	{Func: 4785, Callee: 4786, File: 4769, Line: 297, Column: 27},
-	{Func: 4785, Callee: 256, File: 4769, Line: 299, Column: 25},
-	{Func: 4785, Callee: 4783, File: 4769, Line: 302, Column: 26},
-	{Func: 4785, Callee: 4784, File: 4769, Line: 307, Column: 6},
-	{Func: 4785, Callee: 4784, File: 4769, Line: 308, Column: 13},
-	{Func: 4785, Callee: 4709, File: 4769, Line: 309, Column: 3},
-	{Func: 4785, Callee: 256, File: 4769, Line: 312, Column: 29},
-	{Func: 4787, Callee: 4788, File: 4769, Line: 321, Column: 6},
-	{Func: 4787, Callee: 4789, File: 4769, Line: 324, Column: 2},
-	{Func: 4790, Callee: 4776, File: 4769, Line: 329, Column: 6},
-	{Func: 4790, Callee: 4791, File: 4769, Line: 331, Column: 8},
-	{Func: 4790, Callee: 4776, File: 4769, Line: 336, Column: 14},
-	{Func: 4790, Callee: 4792, File: 4769, Line: 345, Column: 7},
-	{Func: 4790, Callee: 4793, File: 4769, Line: 348, Column: 3},
-	{Func: 4794, Callee: 4795, File: 4769, Line: 355, Column: 3},
-	{Func: 4794, Callee: 4776, File: 4769, Line: 357, Column: 6},
-	{Func: 4794, Callee: 4796, File: 4769, Line: 358, Column: 4},
-	{Func: 4794, Callee: 4776, File: 4769, Line: 363, Column: 14},
-	{Func: 4794, Callee: 4783, File: 4769, Line: 365, Column: 7},
-	{Func: 4794, Callee: 4783, File: 4769, Line: 366, Column: 15},
-	{Func: 4794, Callee: 4008, File: 4769, Line: 373, Column: 8},
-	{Func: 4794, Callee: 4709, File: 4769, Line: 374, Column: 5},
-	{Func: 4794, Callee: 4786, File: 4769, Line: 374, Column: 29},
-	{Func: 4794, Callee: 4795, File: 4769, Line: 380, Column: 3},
-	{Func: 4794, Callee: 4776, File: 4769, Line: 381, Column: 6},
-	{Func: 4794, Callee: 4780, File: 4769, Line: 383, Column: 4},
-	{Func: 4794, Callee: 4419, File: 4769, Line: 383, Column: 50},
-	{Func: 4794, Callee: 4776, File: 4769, Line: 389, Column: 22},
-	{Func: 4794, Callee: 4795, File: 4769, Line: 390, Column: 3},
-	{Func: 4794, Callee: 4776, File: 4769, Line: 391, Column: 6},
-	{Func: 4794, Callee: 4780, File: 4769, Line: 393, Column: 4},
-	{Func: 4794, Callee: 4419, File: 4769, Line: 393, Column: 50},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 406, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 407, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 411, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 415, Column: 3},
-	{Func: 4797, Callee: 4038, File: 4769, Line: 415, Column: 17},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 419, Column: 11},
+	{Func: 4764, Callee: 4418, File: 4749, Line: 393, Column: 11},
+	{Func: 4764, Callee: 4765, File: 4749, Line: 395, Column: 6},
+	{Func: 4764, Callee: 4765, File: 4749, Line: 395, Column: 48},
+	{Func: 4764, Callee: 4766, File: 4749, Line: 396, Column: 18},
+	{Func: 4764, Callee: 4011, File: 4749, Line: 396, Column: 29},
+	{Func: 4764, Callee: 4011, File: 4749, Line: 396, Column: 54},
+	{Func: 4764, Callee: 4767, File: 4749, Line: 399, Column: 19},
+	{Func: 4768, Callee: 4159, File: 4769, Line: 117, Column: 11},
+	{Func: 4768, Callee: 264, File: 4769, Line: 118, Column: 20},
+	{Func: 4768, Callee: 264, File: 4769, Line: 119, Column: 19},
+	{Func: 4768, Callee: 4005, File: 4769, Line: 121, Column: 13},
+	{Func: 4768, Callee: 4000, File: 4769, Line: 122, Column: 12},
+	{Func: 4770, Callee: 4008, File: 4769, Line: 188, Column: 42},
+	{Func: 4770, Callee: 4008, File: 4769, Line: 188, Column: 67},
+	{Func: 4770, Callee: 4024, File: 4769, Line: 193, Column: 3},
+	{Func: 4771, Callee: 4005, File: 4769, Line: 206, Column: 13},
+	{Func: 4772, Callee: 4008, File: 4769, Line: 210, Column: 10},
+	{Func: 4773, Callee: 4008, File: 4769, Line: 220, Column: 10},
+	{Func: 4774, Callee: 4008, File: 4769, Line: 228, Column: 19},
+	{Func: 4774, Callee: 4005, File: 4769, Line: 229, Column: 13},
+	{Func: 4775, Callee: 2208, File: 4769, Line: 234, Column: 32},
+	{Func: 4775, Callee: 4776, File: 4769, Line: 237, Column: 21},
+	{Func: 4777, Callee: 4289, File: 4769, Line: 251, Column: 51},
+	{Func: 4777, Callee: 264, File: 4769, Line: 255, Column: 16},
+	{Func: 4777, Callee: 261, File: 4769, Line: 258, Column: 9},
+	{Func: 4777, Callee: 4778, File: 4769, Line: 258, Column: 20},
+	{Func: 4779, Callee: 4776, File: 4769, Line: 264, Column: 43},
+	{Func: 4779, Callee: 4780, File: 4769, Line: 265, Column: 3},
+	{Func: 4779, Callee: 4008, File: 4769, Line: 269, Column: 25},
+	{Func: 4779, Callee: 256, File: 4769, Line: 270, Column: 24},
+	{Func: 4779, Callee: 4008, File: 4769, Line: 273, Column: 22},
+	{Func: 4779, Callee: 4781, File: 4769, Line: 274, Column: 14},
+	{Func: 4779, Callee: 261, File: 4769, Line: 275, Column: 18},
+	{Func: 4779, Callee: 256, File: 4769, Line: 277, Column: 23},
+	{Func: 4779, Callee: 261, File: 4769, Line: 279, Column: 22},
+	{Func: 4779, Callee: 4782, File: 4769, Line: 281, Column: 14},
+	{Func: 4779, Callee: 4783, File: 4769, Line: 288, Column: 24},
+	{Func: 4779, Callee: 4784, File: 4769, Line: 289, Column: 24},
+	{Func: 4779, Callee: 256, File: 4769, Line: 291, Column: 24},
+	{Func: 4785, Callee: 4776, File: 4769, Line: 299, Column: 13},
+	{Func: 4785, Callee: 4008, File: 4769, Line: 301, Column: 6},
+	{Func: 4785, Callee: 4709, File: 4769, Line: 302, Column: 3},
+	{Func: 4785, Callee: 4786, File: 4769, Line: 302, Column: 27},
+	{Func: 4785, Callee: 256, File: 4769, Line: 304, Column: 25},
+	{Func: 4785, Callee: 4783, File: 4769, Line: 307, Column: 26},
+	{Func: 4785, Callee: 4784, File: 4769, Line: 312, Column: 6},
+	{Func: 4785, Callee: 4784, File: 4769, Line: 313, Column: 13},
+	{Func: 4785, Callee: 4709, File: 4769, Line: 314, Column: 3},
+	{Func: 4785, Callee: 256, File: 4769, Line: 317, Column: 29},
+	{Func: 4787, Callee: 4788, File: 4769, Line: 326, Column: 6},
+	{Func: 4787, Callee: 4789, File: 4769, Line: 329, Column: 2},
+	{Func: 4790, Callee: 4776, File: 4769, Line: 334, Column: 6},
+	{Func: 4790, Callee: 4791, File: 4769, Line: 336, Column: 8},
+	{Func: 4790, Callee: 4776, File: 4769, Line: 341, Column: 14},
+	{Func: 4790, Callee: 4792, File: 4769, Line: 350, Column: 7},
+	{Func: 4790, Callee: 4793, File: 4769, Line: 353, Column: 3},
+	{Func: 4794, Callee: 4795, File: 4769, Line: 360, Column: 3},
+	{Func: 4794, Callee: 4776, File: 4769, Line: 362, Column: 6},
+	{Func: 4794, Callee: 4796, File: 4769, Line: 363, Column: 4},
+	{Func: 4794, Callee: 4776, File: 4769, Line: 368, Column: 14},
+	{Func: 4794, Callee: 4783, File: 4769, Line: 370, Column: 7},
+	{Func: 4794, Callee: 4783, File: 4769, Line: 371, Column: 15},
+	{Func: 4794, Callee: 4008, File: 4769, Line: 378, Column: 8},
+	{Func: 4794, Callee: 4709, File: 4769, Line: 379, Column: 5},
+	{Func: 4794, Callee: 4786, File: 4769, Line: 379, Column: 29},
+	{Func: 4794, Callee: 4795, File: 4769, Line: 385, Column: 3},
+	{Func: 4794, Callee: 4776, File: 4769, Line: 386, Column: 6},
+	{Func: 4794, Callee: 4780, File: 4769, Line: 388, Column: 4},
+	{Func: 4794, Callee: 4419, File: 4769, Line: 388, Column: 50},
+	{Func: 4794, Callee: 4776, File: 4769, Line: 394, Column: 22},
+	{Func: 4794, Callee: 4795, File: 4769, Line: 395, Column: 3},
+	{Func: 4794, Callee: 4776, File: 4769, Line: 396, Column: 6},
+	{Func: 4794, Callee: 4780, File: 4769, Line: 398, Column: 4},
+	{Func: 4794, Callee: 4419, File: 4769, Line: 398, Column: 50},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 411, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 412, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 416, Column: 3},
 	{Func: 4797, Callee: 4796, File: 4769, Line: 420, Column: 3},
-	{Func: 4797, Callee: 4037, File: 4769, Line: 420, Column: 17},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 424, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 424, Column: 27},
-	{Func: 4797, Callee: 4798, File: 4769, Line: 428, Column: 11},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 429, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 430, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 434, Column: 11},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 435, Column: 11},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 436, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 437, Column: 3},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 444, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 445, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 453, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 459, Column: 11},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 460, Column: 3},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 468, Column: 3},
-	{Func: 4797, Callee: 4781, File: 4769, Line: 469, Column: 43},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 477, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 479, Column: 4},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 488, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 489, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 496, Column: 11},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 497, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 507, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 509, Column: 4},
-	{Func: 4797, Callee: 4661, File: 4769, Line: 515, Column: 7},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 519, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 520, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 525, Column: 11},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 526, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 531, Column: 11},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 532, Column: 39},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 533, Column: 4},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 537, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 538, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 542, Column: 11},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 543, Column: 11},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 544, Column: 39},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 545, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 548, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 553, Column: 11},
-	{Func: 4797, Callee: 4399, File: 4769, Line: 554, Column: 20},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 555, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 557, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 560, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 564, Column: 11},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 565, Column: 11},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 566, Column: 14},
-	{Func: 4797, Callee: 4799, File: 4769, Line: 567, Column: 20},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 571, Column: 5},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 572, Column: 5},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 574, Column: 4},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 575, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 581, Column: 3},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 582, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 584, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 587, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 591, Column: 11},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 592, Column: 17},
-	{Func: 4797, Callee: 4247, File: 4769, Line: 593, Column: 73},
-	{Func: 4797, Callee: 4800, File: 4769, Line: 594, Column: 14},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 596, Column: 5},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 597, Column: 5},
-	{Func: 4797, Callee: 4801, File: 4769, Line: 601, Column: 20},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 602, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 604, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 607, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 611, Column: 11},
-	{Func: 4797, Callee: 4802, File: 4769, Line: 612, Column: 11},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 613, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 614, Column: 3},
-	{Func: 4797, Callee: 4006, File: 4769, Line: 614, Column: 17},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 619, Column: 14},
-	{Func: 4797, Callee: 279, File: 4769, Line: 622, Column: 4},
-	{Func: 4797, Callee: 4011, File: 4769, Line: 622, Column: 18},
-	{Func: 4797, Callee: 274, File: 4769, Line: 625, Column: 13},
-	{Func: 4797, Callee: 4803, File: 4769, Line: 626, Column: 11},
-	{Func: 4797, Callee: 25, File: 4769, Line: 626, Column: 39},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 627, Column: 3},
-	{Func: 4797, Callee: 4006, File: 4769, Line: 627, Column: 17},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 631, Column: 11},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 632, Column: 17},
-	{Func: 4797, Callee: 4344, File: 4769, Line: 633, Column: 12},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 634, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 635, Column: 3},
-	{Func: 4797, Callee: 4038, File: 4769, Line: 635, Column: 17},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 640, Column: 14},
-	{Func: 4797, Callee: 264, File: 4769, Line: 641, Column: 18},
-	{Func: 4797, Callee: 4005, File: 4769, Line: 643, Column: 11},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 646, Column: 11},
-	{Func: 4797, Callee: 4803, File: 4769, Line: 647, Column: 7},
-	{Func: 4797, Callee: 4030, File: 4769, Line: 651, Column: 4},
-	{Func: 4797, Callee: 3993, File: 4769, Line: 653, Column: 4},
-	{Func: 4797, Callee: 4007, File: 4769, Line: 655, Column: 4},
-	{Func: 4797, Callee: 4593, File: 4769, Line: 657, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 659, Column: 21},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 660, Column: 3},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 665, Column: 14},
-	{Func: 4797, Callee: 4415, File: 4769, Line: 667, Column: 16},
-	{Func: 4797, Callee: 264, File: 4769, Line: 668, Column: 20},
-	{Func: 4797, Callee: 4005, File: 4769, Line: 670, Column: 13},
-	{Func: 4797, Callee: 4042, File: 4769, Line: 670, Column: 27},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 674, Column: 16},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 678, Column: 18},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 679, Column: 4},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 682, Column: 11},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 683, Column: 3},
-	{Func: 4797, Callee: 3993, File: 4769, Line: 683, Column: 17},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 688, Column: 14},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 689, Column: 11},
-	{Func: 4797, Callee: 4737, File: 4769, Line: 690, Column: 15},
-	{Func: 4797, Callee: 4039, File: 4769, Line: 694, Column: 16},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 695, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 696, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 697, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 701, Column: 3},
-	{Func: 4797, Callee: 256, File: 4769, Line: 707, Column: 25},
-	{Func: 4797, Callee: 261, File: 4769, Line: 716, Column: 29},
-	{Func: 4797, Callee: 4804, File: 4769, Line: 718, Column: 15},
-	{Func: 4797, Callee: 256, File: 4769, Line: 719, Column: 24},
-	{Func: 4797, Callee: 261, File: 4769, Line: 721, Column: 33},
-	{Func: 4797, Callee: 4762, File: 4769, Line: 723, Column: 22},
-	{Func: 4797, Callee: 4805, File: 4769, Line: 724, Column: 25},
-	{Func: 4797, Callee: 256, File: 4769, Line: 729, Column: 25},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 736, Column: 3},
-	{Func: 4797, Callee: 4806, File: 4769, Line: 740, Column: 13},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 740, Column: 37},
-	{Func: 4797, Callee: 4042, File: 4769, Line: 744, Column: 11},
-	{Func: 4797, Callee: 4250, File: 4769, Line: 748, Column: 13},
-	{Func: 4797, Callee: 4042, File: 4769, Line: 750, Column: 11},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 753, Column: 3},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 754, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 755, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 759, Column: 13},
-	{Func: 4797, Callee: 4806, File: 4769, Line: 760, Column: 16},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 760, Column: 40},
-	{Func: 4797, Callee: 3998, File: 4769, Line: 762, Column: 14},
-	{Func: 4797, Callee: 4010, File: 4769, Line: 763, Column: 18},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 764, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 766, Column: 5},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 767, Column: 5},
-	{Func: 4797, Callee: 4012, File: 4769, Line: 770, Column: 12},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 771, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 772, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 773, Column: 4},
-	{Func: 4797, Callee: 3998, File: 4769, Line: 777, Column: 14},
-	{Func: 4797, Callee: 4011, File: 4769, Line: 778, Column: 12},
-	{Func: 4797, Callee: 25, File: 4769, Line: 779, Column: 18},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 780, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 781, Column: 4},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 783, Column: 5},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 786, Column: 4},
-	{Func: 4797, Callee: 4015, File: 4769, Line: 786, Column: 18},
-	{Func: 4797, Callee: 4033, File: 4769, Line: 790, Column: 18},
-	{Func: 4797, Callee: 4034, File: 4769, Line: 791, Column: 13},
-	{Func: 4797, Callee: 256, File: 4769, Line: 792, Column: 28},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 793, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 794, Column: 4},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 796, Column: 5},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 797, Column: 5},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 799, Column: 5},
-	{Func: 4797, Callee: 4037, File: 4769, Line: 799, Column: 19},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 803, Column: 3},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 804, Column: 3},
-	{Func: 4797, Callee: 374, File: 4769, Line: 805, Column: 37},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 806, Column: 3},
-	{Func: 4797, Callee: 3998, File: 4769, Line: 817, Column: 24},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 817, Column: 38},
-	{Func: 4797, Callee: 3998, File: 4769, Line: 818, Column: 22},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 818, Column: 36},
-	{Func: 4797, Callee: 3998, File: 4769, Line: 819, Column: 22},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 819, Column: 36},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 820, Column: 16},
-	{Func: 4797, Callee: 4011, File: 4769, Line: 822, Column: 12},
-	{Func: 4797, Callee: 25, File: 4769, Line: 823, Column: 18},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 825, Column: 4},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 827, Column: 5},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 830, Column: 4},
-	{Func: 4797, Callee: 4006, File: 4769, Line: 830, Column: 18},
-	{Func: 4797, Callee: 4010, File: 4769, Line: 834, Column: 18},
-	{Func: 4797, Callee: 4026, File: 4769, Line: 835, Column: 18},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 839, Column: 5},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 840, Column: 5},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 843, Column: 15},
-	{Func: 4797, Callee: 4027, File: 4769, Line: 844, Column: 17},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 845, Column: 4},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 846, Column: 4},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 849, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 850, Column: 3},
-	{Func: 4797, Callee: 4807, File: 4769, Line: 854, Column: 3},
-	{Func: 4797, Callee: 4808, File: 4769, Line: 858, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 866, Column: 11},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 873, Column: 11},
-	{Func: 4797, Callee: 4798, File: 4769, Line: 880, Column: 11},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 884, Column: 12},
-	{Func: 4797, Callee: 4798, File: 4769, Line: 889, Column: 11},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 893, Column: 12},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 899, Column: 13},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 900, Column: 13},
-	{Func: 4797, Callee: 4778, File: 4769, Line: 901, Column: 12},
-	{Func: 4797, Callee: 4631, File: 4769, Line: 902, Column: 22},
-	{Func: 4797, Callee: 4809, File: 4769, Line: 903, Column: 15},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 916, Column: 13},
-	{Func: 4797, Callee: 4020, File: 4769, Line: 926, Column: 4},
-	{Func: 4797, Callee: 25, File: 4769, Line: 928, Column: 11},
-	{Func: 4797, Callee: 4011, File: 4769, Line: 928, Column: 11},
-	{Func: 4797, Callee: 4010, File: 4769, Line: 930, Column: 4},
-	{Func: 4797, Callee: 4809, File: 4769, Line: 932, Column: 14},
-	{Func: 4797, Callee: 4810, File: 4769, Line: 946, Column: 3},
-	{Func: 4797, Callee: 4784, File: 4769, Line: 951, Column: 16},
-	{Func: 4797, Callee: 4784, File: 4769, Line: 952, Column: 14},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 953, Column: 4},
-	{Func: 4797, Callee: 4798, File: 4769, Line: 960, Column: 11},
-	{Func: 4797, Callee: 4811, File: 4769, Line: 961, Column: 12},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 962, Column: 3},
-	{Func: 4797, Callee: 4038, File: 4769, Line: 962, Column: 17},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 966, Column: 11},
-	{Func: 4797, Callee: 4811, File: 4769, Line: 967, Column: 12},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 968, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 970, Column: 4},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 976, Column: 14},
-	{Func: 4797, Callee: 264, File: 4769, Line: 977, Column: 18},
-	{Func: 4797, Callee: 4005, File: 4769, Line: 979, Column: 11},
-	{Func: 4797, Callee: 4804, File: 4769, Line: 982, Column: 15},
-	{Func: 4797, Callee: 4788, File: 4769, Line: 983, Column: 11},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 988, Column: 14},
-	{Func: 4797, Callee: 264, File: 4769, Line: 990, Column: 18},
-	{Func: 4797, Callee: 4005, File: 4769, Line: 992, Column: 11},
-	{Func: 4797, Callee: 4812, File: 4769, Line: 995, Column: 3},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 1000, Column: 14},
-	{Func: 4797, Callee: 264, File: 4769, Line: 1001, Column: 18},
-	{Func: 4797, Callee: 4005, File: 4769, Line: 1003, Column: 11},
-	{Func: 4797, Callee: 4804, File: 4769, Line: 1006, Column: 15},
-	{Func: 4797, Callee: 4813, File: 4769, Line: 1007, Column: 3},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 1012, Column: 14},
-	{Func: 4797, Callee: 264, File: 4769, Line: 1014, Column: 18},
-	{Func: 4797, Callee: 4005, File: 4769, Line: 1016, Column: 11},
-	{Func: 4797, Callee: 4814, File: 4769, Line: 1020, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1024, Column: 14},
-	{Func: 4797, Callee: 4781, File: 4769, Line: 1025, Column: 15},
-	{Func: 4797, Callee: 4762, File: 4769, Line: 1026, Column: 22},
-	{Func: 4797, Callee: 4805, File: 4769, Line: 1027, Column: 25},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 1039, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1048, Column: 11},
-	{Func: 4797, Callee: 4344, File: 4769, Line: 1051, Column: 34},
-	{Func: 4797, Callee: 4344, File: 4769, Line: 1051, Column: 84},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1061, Column: 11},
-	{Func: 4797, Callee: 4815, File: 4769, Line: 1068, Column: 16},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 1068, Column: 95},
-	{Func: 4797, Callee: 4815, File: 4769, Line: 1072, Column: 16},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 1072, Column: 106},
-	{Func: 4797, Callee: 4783, File: 4769, Line: 1076, Column: 6},
-	{Func: 4797, Callee: 4783, File: 4769, Line: 1077, Column: 32},
-	{Func: 4797, Callee: 4024, File: 4769, Line: 1083, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 1084, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 1091, Column: 4},
-	{Func: 4797, Callee: 4419, File: 4769, Line: 1091, Column: 52},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1096, Column: 11},
-	{Func: 4797, Callee: 374, File: 4769, Line: 1101, Column: 36},
-	{Func: 4797, Callee: 4816, File: 4769, Line: 1104, Column: 11},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 1106, Column: 4},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1111, Column: 11},
-	{Func: 4797, Callee: 261, File: 4769, Line: 1114, Column: 24},
-	{Func: 4797, Callee: 4008, File: 4769, Line: 1119, Column: 33},
-	{Func: 4797, Callee: 4011, File: 4769, Line: 1119, Column: 53},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 1120, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1124, Column: 13},
-	{Func: 4797, Callee: 4802, File: 4769, Line: 1125, Column: 14},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 1126, Column: 3},
-	{Func: 4797, Callee: 4780, File: 4769, Line: 1127, Column: 3},
-	{Func: 4797, Callee: 4786, File: 4769, Line: 1131, Column: 13},
+	{Func: 4797, Callee: 4038, File: 4769, Line: 420, Column: 17},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 424, Column: 11},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 425, Column: 3},
+	{Func: 4797, Callee: 4037, File: 4769, Line: 425, Column: 17},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 429, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 429, Column: 27},
+	{Func: 4797, Callee: 4798, File: 4769, Line: 433, Column: 11},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 434, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 435, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 439, Column: 11},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 440, Column: 11},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 441, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 442, Column: 3},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 449, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 450, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 458, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 464, Column: 11},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 465, Column: 3},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 473, Column: 3},
+	{Func: 4797, Callee: 4781, File: 4769, Line: 474, Column: 43},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 482, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 484, Column: 4},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 493, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 494, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 501, Column: 11},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 502, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 512, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 514, Column: 4},
+	{Func: 4797, Callee: 4661, File: 4769, Line: 520, Column: 7},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 524, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 525, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 530, Column: 11},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 531, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 536, Column: 11},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 537, Column: 39},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 538, Column: 4},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 542, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 543, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 547, Column: 11},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 548, Column: 11},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 549, Column: 39},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 550, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 553, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 558, Column: 11},
+	{Func: 4797, Callee: 4399, File: 4769, Line: 559, Column: 20},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 560, Column: 3},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 562, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 565, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 569, Column: 11},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 570, Column: 11},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 571, Column: 14},
+	{Func: 4797, Callee: 4799, File: 4769, Line: 572, Column: 20},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 576, Column: 5},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 577, Column: 5},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 579, Column: 4},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 580, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 586, Column: 3},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 587, Column: 3},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 589, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 592, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 596, Column: 11},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 597, Column: 17},
+	{Func: 4797, Callee: 4247, File: 4769, Line: 598, Column: 73},
+	{Func: 4797, Callee: 4800, File: 4769, Line: 599, Column: 14},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 601, Column: 5},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 602, Column: 5},
+	{Func: 4797, Callee: 4801, File: 4769, Line: 606, Column: 20},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 607, Column: 3},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 609, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 612, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 616, Column: 11},
+	{Func: 4797, Callee: 4802, File: 4769, Line: 617, Column: 11},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 618, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 619, Column: 3},
+	{Func: 4797, Callee: 4006, File: 4769, Line: 619, Column: 17},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 624, Column: 14},
+	{Func: 4797, Callee: 279, File: 4769, Line: 627, Column: 4},
+	{Func: 4797, Callee: 4011, File: 4769, Line: 627, Column: 18},
+	{Func: 4797, Callee: 274, File: 4769, Line: 630, Column: 13},
+	{Func: 4797, Callee: 4803, File: 4769, Line: 631, Column: 11},
+	{Func: 4797, Callee: 25, File: 4769, Line: 631, Column: 39},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 632, Column: 3},
+	{Func: 4797, Callee: 4006, File: 4769, Line: 632, Column: 17},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 636, Column: 11},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 637, Column: 17},
+	{Func: 4797, Callee: 4344, File: 4769, Line: 638, Column: 12},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 639, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 640, Column: 3},
+	{Func: 4797, Callee: 4038, File: 4769, Line: 640, Column: 17},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 645, Column: 14},
+	{Func: 4797, Callee: 264, File: 4769, Line: 646, Column: 18},
+	{Func: 4797, Callee: 4005, File: 4769, Line: 648, Column: 11},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 651, Column: 11},
+	{Func: 4797, Callee: 4803, File: 4769, Line: 652, Column: 7},
+	{Func: 4797, Callee: 4030, File: 4769, Line: 656, Column: 4},
+	{Func: 4797, Callee: 3993, File: 4769, Line: 658, Column: 4},
+	{Func: 4797, Callee: 4007, File: 4769, Line: 660, Column: 4},
+	{Func: 4797, Callee: 4593, File: 4769, Line: 662, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 664, Column: 21},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 665, Column: 3},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 670, Column: 14},
+	{Func: 4797, Callee: 4415, File: 4769, Line: 672, Column: 16},
+	{Func: 4797, Callee: 264, File: 4769, Line: 673, Column: 20},
+	{Func: 4797, Callee: 4005, File: 4769, Line: 675, Column: 13},
+	{Func: 4797, Callee: 4042, File: 4769, Line: 675, Column: 27},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 679, Column: 16},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 683, Column: 18},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 684, Column: 4},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 687, Column: 11},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 688, Column: 3},
+	{Func: 4797, Callee: 3993, File: 4769, Line: 688, Column: 17},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 693, Column: 14},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 694, Column: 11},
+	{Func: 4797, Callee: 4737, File: 4769, Line: 695, Column: 15},
+	{Func: 4797, Callee: 4039, File: 4769, Line: 699, Column: 16},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 700, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 701, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 702, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 706, Column: 3},
+	{Func: 4797, Callee: 256, File: 4769, Line: 712, Column: 25},
+	{Func: 4797, Callee: 261, File: 4769, Line: 721, Column: 29},
+	{Func: 4797, Callee: 4804, File: 4769, Line: 723, Column: 15},
+	{Func: 4797, Callee: 256, File: 4769, Line: 724, Column: 24},
+	{Func: 4797, Callee: 261, File: 4769, Line: 726, Column: 33},
+	{Func: 4797, Callee: 4762, File: 4769, Line: 728, Column: 22},
+	{Func: 4797, Callee: 4805, File: 4769, Line: 729, Column: 25},
+	{Func: 4797, Callee: 256, File: 4769, Line: 734, Column: 25},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 741, Column: 3},
+	{Func: 4797, Callee: 4806, File: 4769, Line: 745, Column: 13},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 745, Column: 37},
+	{Func: 4797, Callee: 4042, File: 4769, Line: 749, Column: 11},
+	{Func: 4797, Callee: 4250, File: 4769, Line: 753, Column: 13},
+	{Func: 4797, Callee: 4042, File: 4769, Line: 755, Column: 11},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 758, Column: 3},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 759, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 760, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 764, Column: 13},
+	{Func: 4797, Callee: 4806, File: 4769, Line: 765, Column: 16},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 765, Column: 40},
+	{Func: 4797, Callee: 3998, File: 4769, Line: 767, Column: 14},
+	{Func: 4797, Callee: 4010, File: 4769, Line: 768, Column: 18},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 769, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 771, Column: 5},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 772, Column: 5},
+	{Func: 4797, Callee: 4012, File: 4769, Line: 775, Column: 12},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 776, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 777, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 778, Column: 4},
+	{Func: 4797, Callee: 3998, File: 4769, Line: 782, Column: 14},
+	{Func: 4797, Callee: 4011, File: 4769, Line: 783, Column: 12},
+	{Func: 4797, Callee: 25, File: 4769, Line: 784, Column: 18},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 785, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 786, Column: 4},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 788, Column: 5},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 791, Column: 4},
+	{Func: 4797, Callee: 4015, File: 4769, Line: 791, Column: 18},
+	{Func: 4797, Callee: 4033, File: 4769, Line: 795, Column: 18},
+	{Func: 4797, Callee: 4034, File: 4769, Line: 796, Column: 13},
+	{Func: 4797, Callee: 256, File: 4769, Line: 797, Column: 28},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 798, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 799, Column: 4},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 801, Column: 5},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 802, Column: 5},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 804, Column: 5},
+	{Func: 4797, Callee: 4037, File: 4769, Line: 804, Column: 19},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 808, Column: 3},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 809, Column: 3},
+	{Func: 4797, Callee: 374, File: 4769, Line: 810, Column: 37},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 811, Column: 3},
+	{Func: 4797, Callee: 3998, File: 4769, Line: 822, Column: 24},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 822, Column: 38},
+	{Func: 4797, Callee: 3998, File: 4769, Line: 823, Column: 22},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 823, Column: 36},
+	{Func: 4797, Callee: 3998, File: 4769, Line: 824, Column: 22},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 824, Column: 36},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 825, Column: 16},
+	{Func: 4797, Callee: 4011, File: 4769, Line: 827, Column: 12},
+	{Func: 4797, Callee: 25, File: 4769, Line: 828, Column: 18},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 830, Column: 4},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 832, Column: 5},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 835, Column: 4},
+	{Func: 4797, Callee: 4006, File: 4769, Line: 835, Column: 18},
+	{Func: 4797, Callee: 4010, File: 4769, Line: 839, Column: 18},
+	{Func: 4797, Callee: 4026, File: 4769, Line: 840, Column: 18},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 844, Column: 5},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 845, Column: 5},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 848, Column: 15},
+	{Func: 4797, Callee: 4027, File: 4769, Line: 849, Column: 17},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 850, Column: 4},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 851, Column: 4},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 854, Column: 3},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 855, Column: 3},
+	{Func: 4797, Callee: 4807, File: 4769, Line: 859, Column: 3},
+	{Func: 4797, Callee: 4808, File: 4769, Line: 863, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 871, Column: 11},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 878, Column: 11},
+	{Func: 4797, Callee: 4798, File: 4769, Line: 885, Column: 11},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 889, Column: 12},
+	{Func: 4797, Callee: 4798, File: 4769, Line: 894, Column: 11},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 898, Column: 12},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 904, Column: 13},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 905, Column: 13},
+	{Func: 4797, Callee: 4778, File: 4769, Line: 906, Column: 12},
+	{Func: 4797, Callee: 4631, File: 4769, Line: 907, Column: 22},
+	{Func: 4797, Callee: 4809, File: 4769, Line: 908, Column: 15},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 921, Column: 13},
+	{Func: 4797, Callee: 4020, File: 4769, Line: 931, Column: 4},
+	{Func: 4797, Callee: 25, File: 4769, Line: 933, Column: 11},
+	{Func: 4797, Callee: 4011, File: 4769, Line: 933, Column: 11},
+	{Func: 4797, Callee: 4010, File: 4769, Line: 935, Column: 4},
+	{Func: 4797, Callee: 4809, File: 4769, Line: 937, Column: 14},
+	{Func: 4797, Callee: 4810, File: 4769, Line: 951, Column: 3},
+	{Func: 4797, Callee: 4784, File: 4769, Line: 956, Column: 16},
+	{Func: 4797, Callee: 4784, File: 4769, Line: 957, Column: 14},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 958, Column: 4},
+	{Func: 4797, Callee: 4798, File: 4769, Line: 965, Column: 11},
+	{Func: 4797, Callee: 4811, File: 4769, Line: 966, Column: 12},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 967, Column: 3},
+	{Func: 4797, Callee: 4038, File: 4769, Line: 967, Column: 17},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 971, Column: 11},
+	{Func: 4797, Callee: 4811, File: 4769, Line: 972, Column: 12},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 973, Column: 3},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 975, Column: 4},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 981, Column: 14},
+	{Func: 4797, Callee: 264, File: 4769, Line: 982, Column: 18},
+	{Func: 4797, Callee: 4005, File: 4769, Line: 984, Column: 11},
+	{Func: 4797, Callee: 4804, File: 4769, Line: 987, Column: 15},
+	{Func: 4797, Callee: 4788, File: 4769, Line: 988, Column: 11},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 993, Column: 14},
+	{Func: 4797, Callee: 264, File: 4769, Line: 995, Column: 18},
+	{Func: 4797, Callee: 4005, File: 4769, Line: 997, Column: 11},
+	{Func: 4797, Callee: 4812, File: 4769, Line: 1000, Column: 3},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 1005, Column: 14},
+	{Func: 4797, Callee: 264, File: 4769, Line: 1006, Column: 18},
+	{Func: 4797, Callee: 4005, File: 4769, Line: 1008, Column: 11},
+	{Func: 4797, Callee: 4804, File: 4769, Line: 1011, Column: 15},
+	{Func: 4797, Callee: 4813, File: 4769, Line: 1012, Column: 3},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 1017, Column: 14},
+	{Func: 4797, Callee: 264, File: 4769, Line: 1019, Column: 18},
+	{Func: 4797, Callee: 4005, File: 4769, Line: 1021, Column: 11},
+	{Func: 4797, Callee: 4814, File: 4769, Line: 1025, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1029, Column: 14},
+	{Func: 4797, Callee: 4781, File: 4769, Line: 1030, Column: 15},
+	{Func: 4797, Callee: 4762, File: 4769, Line: 1031, Column: 22},
+	{Func: 4797, Callee: 4805, File: 4769, Line: 1032, Column: 25},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 1044, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1053, Column: 11},
+	{Func: 4797, Callee: 4344, File: 4769, Line: 1056, Column: 34},
+	{Func: 4797, Callee: 4344, File: 4769, Line: 1056, Column: 84},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1069, Column: 11},
+	{Func: 4797, Callee: 4815, File: 4769, Line: 1076, Column: 16},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 1076, Column: 95},
+	{Func: 4797, Callee: 4815, File: 4769, Line: 1080, Column: 16},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 1080, Column: 106},
+	{Func: 4797, Callee: 4783, File: 4769, Line: 1084, Column: 6},
+	{Func: 4797, Callee: 4783, File: 4769, Line: 1085, Column: 32},
+	{Func: 4797, Callee: 4024, File: 4769, Line: 1091, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 1092, Column: 3},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 1099, Column: 4},
+	{Func: 4797, Callee: 4419, File: 4769, Line: 1099, Column: 52},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1104, Column: 11},
+	{Func: 4797, Callee: 374, File: 4769, Line: 1109, Column: 36},
+	{Func: 4797, Callee: 4816, File: 4769, Line: 1112, Column: 11},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 1114, Column: 4},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1119, Column: 11},
+	{Func: 4797, Callee: 261, File: 4769, Line: 1122, Column: 24},
+	{Func: 4797, Callee: 4008, File: 4769, Line: 1127, Column: 33},
+	{Func: 4797, Callee: 4011, File: 4769, Line: 1127, Column: 53},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 1128, Column: 3},
 	{Func: 4797, Callee: 4786, File: 4769, Line: 1132, Column: 13},
-	{Func: 4797, Callee: 4048, File: 4769, Line: 1133, Column: 12},
+	{Func: 4797, Callee: 4802, File: 4769, Line: 1133, Column: 14},
 	{Func: 4797, Callee: 4709, File: 4769, Line: 1134, Column: 3},
-	{Func: 4797, Callee: 4709, File: 4769, Line: 1135, Column: 3},
-	{Func: 4797, Callee: 4796, File: 4769, Line: 1136, Column: 3},
-	{Func: 4797, Callee: 4038, File: 4769, Line: 1136, Column: 17},
-	{Func: 4817, Callee: 4780, File: 4769, Line: 1147, Column: 3},
-	{Func: 4817, Callee: 4776, File: 4769, Line: 1156, Column: 13},
-	{Func: 4817, Callee: 4788, File: 4769, Line: 1157, Column: 6},
-	{Func: 4817, Callee: 4789, File: 4769, Line: 1160, Column: 2},
-	{Func: 4818, Callee: 4784, File: 4769, Line: 1173, Column: 12},
-	{Func: 4818, Callee: 4630, File: 4769, Line: 1176, Column: 32},
-	{Func: 4818, Callee: 4015, File: 4769, Line: 1182, Column: 16},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1185, Column: 4},
-	{Func: 4818, Callee: 4015, File: 4769, Line: 1185, Column: 18},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1188, Column: 3},
-	{Func: 4818, Callee: 4011, File: 4769, Line: 1192, Column: 11},
-	{Func: 4818, Callee: 25, File: 4769, Line: 1194, Column: 13},
-	{Func: 4818, Callee: 4709, File: 4769, Line: 1195, Column: 4},
-	{Func: 4818, Callee: 512, File: 4769, Line: 1200, Column: 13},
-	{Func: 4818, Callee: 25, File: 4769, Line: 1200, Column: 43},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1204, Column: 4},
-	{Func: 4818, Callee: 4015, File: 4769, Line: 1204, Column: 18},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1206, Column: 3},
-	{Func: 4818, Callee: 4015, File: 4769, Line: 1206, Column: 17},
-	{Func: 4818, Callee: 4709, File: 4769, Line: 1210, Column: 3},
-	{Func: 4818, Callee: 4012, File: 4769, Line: 1218, Column: 11},
-	{Func: 4818, Callee: 4024, File: 4769, Line: 1219, Column: 3},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1221, Column: 4},
-	{Func: 4818, Callee: 4015, File: 4769, Line: 1221, Column: 18},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1223, Column: 3},
-	{Func: 4818, Callee: 4024, File: 4769, Line: 1231, Column: 2},
-	{Func: 4818, Callee: 4024, File: 4769, Line: 1233, Column: 3},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1234, Column: 3},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1235, Column: 3},
-	{Func: 4818, Callee: 4796, File: 4769, Line: 1237, Column: 3},
-	{Func: 4819, Callee: 4820, File: 4769, Line: 1286, Column: 13},
-	{Func: 4819, Callee: 4821, File: 4769, Line: 1287, Column: 14},
-	{Func: 4819, Callee: 4008, File: 4769, Line: 1288, Column: 17},
-	{Func: 4819, Callee: 4822, File: 4769, Line: 1291, Column: 11},
-	{Func: 4819, Callee: 4780, File: 4769, Line: 1295, Column: 5},
-	{Func: 4819, Callee: 4042, File: 4769, Line: 1300, Column: 10},
-	{Func: 4819, Callee: 4250, File: 4769, Line: 1302, Column: 13},
-	{Func: 4819, Callee: 4042, File: 4769, Line: 1303, Column: 23},
-	{Func: 4819, Callee: 3998, File: 4769, Line: 1308, Column: 15},
-	{Func: 4819, Callee: 4010, File: 4769, Line: 1309, Column: 19},
-	{Func: 4819, Callee: 4780, File: 4769, Line: 1311, Column: 6},
-	{Func: 4819, Callee: 4012, File: 4769, Line: 1314, Column: 11},
-	{Func: 4819, Callee: 4033, File: 4769, Line: 1316, Column: 20},
-	{Func: 4819, Callee: 4034, File: 4769, Line: 1317, Column: 14},
-	{Func: 4819, Callee: 256, File: 4769, Line: 1318, Column: 29},
-	{Func: 4819, Callee: 4037, File: 4769, Line: 1319, Column: 31},
-	{Func: 4819, Callee: 4024, File: 4769, Line: 1323, Column: 2},
-	{Func: 4819, Callee: 4796, File: 4769, Line: 1324, Column: 2},
-	{Func: 4823, Callee: 4786, File: 4769, Line: 1328, Column: 15},
-	{Func: 4823, Callee: 4821, File: 4769, Line: 1329, Column: 14},
-	{Func: 4823, Callee: 4008, File: 4769, Line: 1330, Column: 16},
-	{Func: 4823, Callee: 264, File: 4769, Line: 1331, Column: 17},
-	{Func: 4823, Callee: 4005, File: 4769, Line: 1333, Column: 10},
-	{Func: 4823, Callee: 4820, File: 4769, Line: 1336, Column: 17},
-	{Func: 4823, Callee: 4824, File: 4769, Line: 1338, Column: 23},
-	{Func: 4823, Callee: 4822, File: 4769, Line: 1338, Column: 70},
-	{Func: 4823, Callee: 4709, File: 4769, Line: 1339, Column: 19},
-	{Func: 4823, Callee: 4709, File: 4769, Line: 1340, Column: 2},
-	{Func: 4823, Callee: 4780, File: 4769, Line: 1342, Column: 3},
-	{Func: 4823, Callee: 4709, File: 4769, Line: 1345, Column: 2},
-	{Func: 4825, Callee: 4024, File: 4769, Line: 1351, Column: 3},
-	{Func: 4825, Callee: 4824, File: 4769, Line: 1360, Column: 26},
-	{Func: 4825, Callee: 4709, File: 4769, Line: 1362, Column: 3},
-	{Func: 4825, Callee: 4250, File: 4769, Line: 1367, Column: 68},
-	{Func: 4825, Callee: 4042, File: 4769, Line: 1371, Column: 15},
-	{Func: 4825, Callee: 4824, File: 4769, Line: 1372, Column: 26},
-	{Func: 4825, Callee: 4826, File: 4769, Line: 1374, Column: 13},
-	{Func: 4825, Callee: 4709, File: 4769, Line: 1375, Column: 3},
-	{Func: 4825, Callee: 3998, File: 4769, Line: 1380, Column: 13},
-	{Func: 4825, Callee: 4010, File: 4769, Line: 1381, Column: 17},
-	{Func: 4825, Callee: 4012, File: 4769, Line: 1385, Column: 15},
-	{Func: 4825, Callee: 4824, File: 4769, Line: 1386, Column: 26},
-	{Func: 4825, Callee: 4827, File: 4769, Line: 1388, Column: 13},
-	{Func: 4825, Callee: 4709, File: 4769, Line: 1389, Column: 3},
-	{Func: 4825, Callee: 4033, File: 4769, Line: 1393, Column: 21},
-	{Func: 4825, Callee: 4034, File: 4769, Line: 1397, Column: 13},
-	{Func: 4825, Callee: 256, File: 4769, Line: 1398, Column: 26},
-	{Func: 4825, Callee: 4037, File: 4769, Line: 1399, Column: 4},
-	{Func: 4825, Callee: 4824, File: 4769, Line: 1401, Column: 26},
-	{Func: 4825, Callee: 4039, File: 4769, Line: 1403, Column: 13},
-	{Func: 4825, Callee: 4709, File: 4769, Line: 1404, Column: 3},
-	{Func: 4828, Callee: 4024, File: 4769, Line: 1417, Column: 3},
-	{Func: 4828, Callee: 4709, File: 4769, Line: 1418, Column: 3},
-	{Func: 4828, Callee: 4048, File: 4769, Line: 1423, Column: 10},
-	{Func: 4828, Callee: 4778, File: 4769, Line: 1427, Column: 13},
-	{Func: 4828, Callee: 4344, File: 4769, Line: 1428, Column: 7},
-	{Func: 4828, Callee: 4260, File: 4769, Line: 1433, Column: 11},
-	{Func: 4828, Callee: 4811, File: 4769, Line: 1439, Column: 7},
-	{Func: 4828, Callee: 4024, File: 4769, Line: 1443, Column: 3},
-	{Func: 4828, Callee: 4709, File: 4769, Line: 1444, Column: 3},
-	{Func: 4828, Callee: 4811, File: 4769, Line: 1451, Column: 7},
-	{Func: 4828, Callee: 4415, File: 4769, Line: 1458, Column: 27},
-	{Func: 4828, Callee: 4042, File: 4769, Line: 1463, Column: 15},
-	{Func: 4828, Callee: 4811, File: 4769, Line: 1464, Column: 8},
-	{Func: 4828, Callee: 4778, File: 4769, Line: 1475, Column: 13},
-	{Func: 4828, Callee: 4344, File: 4769, Line: 1476, Column: 8},
-	{Func: 4828, Callee: 4260, File: 4769, Line: 1477, Column: 91},
-	{Func: 4828, Callee: 4260, File: 4769, Line: 1483, Column: 8},
-	{Func: 4828, Callee: 4415, File: 4769, Line: 1490, Column: 27},
-	{Func: 4828, Callee: 4250, File: 4769, Line: 1491, Column: 10},
-	{Func: 4828, Callee: 4042, File: 4769, Line: 1496, Column: 13},
-	{Func: 4828, Callee: 4811, File: 4769, Line: 1497, Column: 8},
-	{Func: 4829, Callee: 4762, File: 4769, Line: 1507, Column: 47},
-	{Func: 4829, Callee: 4780, File: 4769, Line: 1508, Column: 3},
-	{Func: 4829, Callee: 4008, File: 4769, Line: 1514, Column: 28},
-	{Func: 4829, Callee: 4008, File: 4769, Line: 1515, Column: 6},
-	{Func: 4829, Callee: 4008, File: 4769, Line: 1515, Column: 29},
-	{Func: 4829, Callee: 4008, File: 4769, Line: 1515, Column: 68},
-	{Func: 4829, Callee: 4830, File: 4769, Line: 1516, Column: 7},
-	{Func: 4829, Callee: 3998, File: 4769, Line: 1516, Column: 59},
-	{Func: 4829, Callee: 4008, File: 4769, Line: 1516, Column: 78},
-	{Func: 4829, Callee: 4024, File: 4769, Line: 1520, Column: 3},
-	{Func: 4829, Callee: 4709, File: 4769, Line: 1521, Column: 19},
-	{Func: 4829, Callee: 4796, File: 4769, Line: 1522, Column: 3},
-	{Func: 4829, Callee: 4024, File: 4769, Line: 1527, Column: 3},
-	{Func: 4829, Callee: 4814, File: 4769, Line: 1528, Column: 3},
-	{Func: 4829, Callee: 261, File: 4769, Line: 1534, Column: 12},
-	{Func: 4829, Callee: 4804, File: 4769, Line: 1537, Column: 11},
-	{Func: 4829, Callee: 4788, File: 4769, Line: 1539, Column: 10},
-	{Func: 4831, Callee: 4832, File: 4769, Line: 1544, Column: 19},
-	{Func: 4831, Callee: 4709, File: 4769, Line: 1545, Column: 3},
-	{Func: 4831, Callee: 4709, File: 4769, Line: 1546, Column: 19},
-	{Func: 4831, Callee: 4796, File: 4769, Line: 1548, Column: 4},
-	{Func: 4831, Callee: 4780, File: 4769, Line: 1551, Column: 3},
-	{Func: 4831, Callee: 4833, File: 4769, Line: 1555, Column: 47},
-	{Func: 4831, Callee: 4834, File: 4769, Line: 1557, Column: 31},
-	{Func: 4831, Callee: 4804, File: 4769, Line: 1559, Column: 17},
-	{Func: 4831, Callee: 4781, File: 4769, Line: 1561, Column: 20},
-	{Func: 4831, Callee: 4005, File: 4769, Line: 1564, Column: 30},
-	{Func: 4831, Callee: 4776, File: 4769, Line: 1565, Column: 22},
-	{Func: 4831, Callee: 4788, File: 4769, Line: 1566, Column: 14},
-	{Func: 4831, Callee: 4789, File: 4769, Line: 1567, Column: 6},
-	{Func: 4831, Callee: 4835, File: 4769, Line: 1569, Column: 7},
-	{Func: 4831, Callee: 4796, File: 4769, Line: 1570, Column: 7},
-	{Func: 4831, Callee: 4024, File: 4769, Line: 1574, Column: 5},
-	{Func: 4831, Callee: 4005, File: 4769, Line: 1576, Column: 29},
-	{Func: 4831, Callee: 4788, File: 4769, Line: 1577, Column: 13},
-	{Func: 4831, Callee: 4338, File: 4769, Line: 1582, Column: 12},
-	{Func: 4831, Callee: 4005, File: 4769, Line: 1585, Column: 14},
-	{Func: 4831, Callee: 19, File: 4769, Line: 1587, Column: 61},
-	{Func: 4831, Callee: 4011, File: 4769, Line: 1587, Column: 79},
-	{Func: 4831, Callee: 4813, File: 4769, Line: 1588, Column: 3},
-	{Func: 4831, Callee: 4813, File: 4769, Line: 1592, Column: 3},
-	{Func: 4831, Callee: 4804, File: 4769, Line: 1592, Column: 33},
-	{Func: 4831, Callee: 374, File: 4769, Line: 1595, Column: 47},
-	{Func: 4831, Callee: 4340, File: 4769, Line: 1597, Column: 14},
-	{Func: 4831, Callee: 4788, File: 4769, Line: 1600, Column: 12},
-	{Func: 4831, Callee: 4804, File: 4769, Line: 1600, Column: 52},
-	{Func: 4831, Callee: 4788, File: 4769, Line: 1606, Column: 12},
-	{Func: 4831, Callee: 4804, File: 4769, Line: 1606, Column: 52},
-	{Func: 4831, Callee: 4709, File: 4769, Line: 1611, Column: 2},
-	{Func: 4831, Callee: 4709, File: 4769, Line: 1612, Column: 18},
-	{Func: 4831, Callee: 4780, File: 4769, Line: 1613, Column: 2},
-	{Func: 4836, Callee: 4837, File: 4769, Line: 1619, Column: 3},
-	{Func: 4836, Callee: 4838, File: 4769, Line: 1622, Column: 41},
-	{Func: 4836, Callee: 4709, File: 4769, Line: 1623, Column: 18},
-	{Func: 4836, Callee: 4792, File: 4769, Line: 1625, Column: 7},
-	{Func: 4836, Callee: 4780, File: 4769, Line: 1630, Column: 3},
-	{Func: 4836, Callee: 4796, File: 4769, Line: 1638, Column: 2},
-	{Func: 4839, Callee: 4776, File: 4769, Line: 1642, Column: 18},
-	{Func: 4839, Callee: 4812, File: 4769, Line: 1643, Column: 2},
-	{Func: 4839, Callee: 4789, File: 4769, Line: 1647, Column: 2},
-	{Func: 4840, Callee: 19, File: 4769, Line: 1660, Column: 22},
-	{Func: 4840, Callee: 4042, File: 4769, Line: 1661, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1662, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1663, Column: 20},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1665, Column: 4},
-	{Func: 4840, Callee: 4035, File: 4769, Line: 1665, Column: 18},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1668, Column: 3},
-	{Func: 4840, Callee: 4036, File: 4769, Line: 1668, Column: 17},
-	{Func: 4840, Callee: 19, File: 4769, Line: 1675, Column: 22},
-	{Func: 4840, Callee: 4042, File: 4769, Line: 1676, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1677, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1678, Column: 20},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1680, Column: 4},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1683, Column: 3},
-	{Func: 4840, Callee: 4036, File: 4769, Line: 1683, Column: 17},
-	{Func: 4840, Callee: 19, File: 4769, Line: 1691, Column: 22},
-	{Func: 4840, Callee: 4042, File: 4769, Line: 1692, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1693, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1694, Column: 20},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1696, Column: 4},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1699, Column: 3},
-	{Func: 4840, Callee: 19, File: 4769, Line: 1707, Column: 22},
-	{Func: 4840, Callee: 4042, File: 4769, Line: 1708, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1709, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1710, Column: 20},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1712, Column: 4},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1715, Column: 3},
-	{Func: 4840, Callee: 4010, File: 4769, Line: 1721, Column: 15},
-	{Func: 4840, Callee: 264, File: 4769, Line: 1722, Column: 17},
-	{Func: 4840, Callee: 4012, File: 4769, Line: 1725, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1726, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1727, Column: 23},
-	{Func: 4840, Callee: 4005, File: 4769, Line: 1730, Column: 10},
-	{Func: 4840, Callee: 4004, File: 4769, Line: 1732, Column: 12},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1733, Column: 3},
-	{Func: 4840, Callee: 4007, File: 4769, Line: 1733, Column: 17},
-	{Func: 4840, Callee: 4008, File: 4769, Line: 1733, Column: 59},
-	{Func: 4840, Callee: 4010, File: 4769, Line: 1739, Column: 15},
-	{Func: 4840, Callee: 4012, File: 4769, Line: 1742, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1743, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1744, Column: 21},
-	{Func: 4840, Callee: 4005, File: 4769, Line: 1747, Column: 11},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1750, Column: 3},
-	{Func: 4840, Callee: 4007, File: 4769, Line: 1750, Column: 17},
-	{Func: 4840, Callee: 4008, File: 4769, Line: 1750, Column: 64},
-	{Func: 4840, Callee: 4010, File: 4769, Line: 1757, Column: 15},
-	{Func: 4840, Callee: 4012, File: 4769, Line: 1759, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1760, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1761, Column: 24},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1765, Column: 3},
-	{Func: 4840, Callee: 4010, File: 4769, Line: 1771, Column: 15},
-	{Func: 4840, Callee: 4012, File: 4769, Line: 1773, Column: 15},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1774, Column: 4},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1775, Column: 20},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1778, Column: 5},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1778, Column: 19},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1782, Column: 3},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1782, Column: 17},
-	{Func: 4840, Callee: 4010, File: 4769, Line: 1788, Column: 15},
-	{Func: 4840, Callee: 264, File: 4769, Line: 1789, Column: 19},
-	{Func: 4840, Callee: 4005, File: 4769, Line: 1791, Column: 12},
-	{Func: 4840, Callee: 4012, File: 4769, Line: 1791, Column: 25},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1798, Column: 5},
-	{Func: 4840, Callee: 4024, File: 4769, Line: 1799, Column: 5},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1800, Column: 24},
-	{Func: 4840, Callee: 4630, File: 4769, Line: 1802, Column: 9},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1810, Column: 3},
-	{Func: 4840, Callee: 4007, File: 4769, Line: 1810, Column: 17},
-	{Func: 4840, Callee: 4011, File: 4769, Line: 1814, Column: 11},
-	{Func: 4840, Callee: 25, File: 4769, Line: 1819, Column: 13},
-	{Func: 4840, Callee: 512, File: 4769, Line: 1820, Column: 14},
-	{Func: 4840, Callee: 25, File: 4769, Line: 1820, Column: 44},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1822, Column: 15},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1823, Column: 22},
-	{Func: 4840, Callee: 17, File: 4769, Line: 1827, Column: 14},
-	{Func: 4840, Callee: 17, File: 4769, Line: 1835, Column: 27},
-	{Func: 4840, Callee: 25, File: 4769, Line: 1835, Column: 48},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1836, Column: 3},
-	{Func: 4840, Callee: 4050, File: 4769, Line: 1836, Column: 17},
-	{Func: 4840, Callee: 4011, File: 4769, Line: 1840, Column: 11},
-	{Func: 4840, Callee: 25, File: 4769, Line: 1843, Column: 14},
-	{Func: 4840, Callee: 512, File: 4769, Line: 1844, Column: 14},
-	{Func: 4840, Callee: 25, File: 4769, Line: 1844, Column: 45},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1846, Column: 15},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1847, Column: 23},
-	{Func: 4840, Callee: 25, File: 4769, Line: 1852, Column: 19},
-	{Func: 4840, Callee: 512, File: 4769, Line: 1859, Column: 15},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1867, Column: 15},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1868, Column: 23},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1873, Column: 3},
-	{Func: 4840, Callee: 4006, File: 4769, Line: 1873, Column: 17},
-	{Func: 4840, Callee: 4011, File: 4769, Line: 1877, Column: 13},
-	{Func: 4840, Callee: 4616, File: 4769, Line: 1879, Column: 42},
-	{Func: 4840, Callee: 4004, File: 4769, Line: 1880, Column: 19},
-	{Func: 4840, Callee: 3992, File: 4769, Line: 1881, Column: 17},
-	{Func: 4840, Callee: 4356, File: 4769, Line: 1882, Column: 16},
-	{Func: 4840, Callee: 264, File: 4769, Line: 1886, Column: 20},
-	{Func: 4840, Callee: 374, File: 4769, Line: 1886, Column: 45},
-	{Func: 4840, Callee: 264, File: 4769, Line: 1887, Column: 20},
-	{Func: 4840, Callee: 374, File: 4769, Line: 1887, Column: 45},
-	{Func: 4840, Callee: 374, File: 4769, Line: 1888, Column: 17},
-	{Func: 4840, Callee: 4005, File: 4769, Line: 1889, Column: 13},
-	{Func: 4840, Callee: 4006, File: 4769, Line: 1889, Column: 26},
-	{Func: 4840, Callee: 4005, File: 4769, Line: 1890, Column: 13},
-	{Func: 4840, Callee: 4574, File: 4769, Line: 1890, Column: 26},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1891, Column: 6},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1892, Column: 6},
-	{Func: 4840, Callee: 4007, File: 4769, Line: 1895, Column: 20},
-	{Func: 4840, Callee: 4008, File: 4769, Line: 1895, Column: 71},
-	{Func: 4840, Callee: 4007, File: 4769, Line: 1896, Column: 22},
-	{Func: 4840, Callee: 4004, File: 4769, Line: 1896, Column: 48},
-	{Func: 4840, Callee: 4008, File: 4769, Line: 1896, Column: 97},
-	{Func: 4840, Callee: 4841, File: 4769, Line: 1897, Column: 24},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1900, Column: 5},
-	{Func: 4840, Callee: 4574, File: 4769, Line: 1900, Column: 19},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1901, Column: 6},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1902, Column: 6},
-	{Func: 4840, Callee: 4006, File: 4769, Line: 1903, Column: 6},
-	{Func: 4840, Callee: 4006, File: 4769, Line: 1904, Column: 6},
-	{Func: 4840, Callee: 4796, File: 4769, Line: 1909, Column: 3},
-	{Func: 4840, Callee: 4574, File: 4769, Line: 1909, Column: 17},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1910, Column: 4},
-	{Func: 4840, Callee: 4015, File: 4769, Line: 1911, Column: 4},
-	{Func: 4840, Callee: 4006, File: 4769, Line: 1912, Column: 4},
-	{Func: 4840, Callee: 4006, File: 4769, Line: 1913, Column: 4},
+	{Func: 4797, Callee: 4780, File: 4769, Line: 1135, Column: 3},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1139, Column: 13},
+	{Func: 4797, Callee: 4786, File: 4769, Line: 1140, Column: 13},
+	{Func: 4797, Callee: 4048, File: 4769, Line: 1141, Column: 12},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 1142, Column: 3},
+	{Func: 4797, Callee: 4709, File: 4769, Line: 1143, Column: 3},
+	{Func: 4797, Callee: 4796, File: 4769, Line: 1144, Column: 3},
+	{Func: 4797, Callee: 4038, File: 4769, Line: 1144, Column: 17},
+	{Func: 4817, Callee: 4780, File: 4769, Line: 1155, Column: 3},
+	{Func: 4817, Callee: 4776, File: 4769, Line: 1164, Column: 13},
+	{Func: 4817, Callee: 4788, File: 4769, Line: 1165, Column: 6},
+	{Func: 4817, Callee: 4789, File: 4769, Line: 1168, Column: 2},
+	{Func: 4818, Callee: 4784, File: 4769, Line: 1181, Column: 12},
+	{Func: 4818, Callee: 4630, File: 4769, Line: 1184, Column: 32},
+	{Func: 4818, Callee: 4015, File: 4769, Line: 1190, Column: 16},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1193, Column: 4},
+	{Func: 4818, Callee: 4015, File: 4769, Line: 1193, Column: 18},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1196, Column: 3},
+	{Func: 4818, Callee: 4011, File: 4769, Line: 1200, Column: 11},
+	{Func: 4818, Callee: 25, File: 4769, Line: 1202, Column: 13},
+	{Func: 4818, Callee: 4709, File: 4769, Line: 1203, Column: 4},
+	{Func: 4818, Callee: 512, File: 4769, Line: 1208, Column: 13},
+	{Func: 4818, Callee: 25, File: 4769, Line: 1208, Column: 43},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1212, Column: 4},
+	{Func: 4818, Callee: 4015, File: 4769, Line: 1212, Column: 18},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1214, Column: 3},
+	{Func: 4818, Callee: 4015, File: 4769, Line: 1214, Column: 17},
+	{Func: 4818, Callee: 4709, File: 4769, Line: 1218, Column: 3},
+	{Func: 4818, Callee: 4012, File: 4769, Line: 1226, Column: 11},
+	{Func: 4818, Callee: 4024, File: 4769, Line: 1227, Column: 3},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1229, Column: 4},
+	{Func: 4818, Callee: 4015, File: 4769, Line: 1229, Column: 18},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1231, Column: 3},
+	{Func: 4818, Callee: 4024, File: 4769, Line: 1239, Column: 2},
+	{Func: 4818, Callee: 4024, File: 4769, Line: 1241, Column: 3},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1242, Column: 3},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1243, Column: 3},
+	{Func: 4818, Callee: 4796, File: 4769, Line: 1245, Column: 3},
+	{Func: 4819, Callee: 4820, File: 4769, Line: 1294, Column: 13},
+	{Func: 4819, Callee: 4821, File: 4769, Line: 1295, Column: 14},
+	{Func: 4819, Callee: 4008, File: 4769, Line: 1296, Column: 17},
+	{Func: 4819, Callee: 4822, File: 4769, Line: 1299, Column: 11},
+	{Func: 4819, Callee: 4780, File: 4769, Line: 1303, Column: 5},
+	{Func: 4819, Callee: 4042, File: 4769, Line: 1308, Column: 10},
+	{Func: 4819, Callee: 4250, File: 4769, Line: 1310, Column: 13},
+	{Func: 4819, Callee: 4042, File: 4769, Line: 1311, Column: 23},
+	{Func: 4819, Callee: 3998, File: 4769, Line: 1316, Column: 15},
+	{Func: 4819, Callee: 4010, File: 4769, Line: 1317, Column: 19},
+	{Func: 4819, Callee: 4780, File: 4769, Line: 1319, Column: 6},
+	{Func: 4819, Callee: 4012, File: 4769, Line: 1322, Column: 11},
+	{Func: 4819, Callee: 4033, File: 4769, Line: 1324, Column: 20},
+	{Func: 4819, Callee: 4034, File: 4769, Line: 1325, Column: 14},
+	{Func: 4819, Callee: 256, File: 4769, Line: 1326, Column: 29},
+	{Func: 4819, Callee: 4037, File: 4769, Line: 1327, Column: 31},
+	{Func: 4819, Callee: 4024, File: 4769, Line: 1331, Column: 2},
+	{Func: 4819, Callee: 4796, File: 4769, Line: 1332, Column: 2},
+	{Func: 4823, Callee: 4786, File: 4769, Line: 1336, Column: 15},
+	{Func: 4823, Callee: 4821, File: 4769, Line: 1337, Column: 14},
+	{Func: 4823, Callee: 4008, File: 4769, Line: 1338, Column: 16},
+	{Func: 4823, Callee: 264, File: 4769, Line: 1339, Column: 17},
+	{Func: 4823, Callee: 4005, File: 4769, Line: 1341, Column: 10},
+	{Func: 4823, Callee: 4820, File: 4769, Line: 1344, Column: 17},
+	{Func: 4823, Callee: 4824, File: 4769, Line: 1346, Column: 23},
+	{Func: 4823, Callee: 4822, File: 4769, Line: 1346, Column: 70},
+	{Func: 4823, Callee: 4709, File: 4769, Line: 1347, Column: 19},
+	{Func: 4823, Callee: 4709, File: 4769, Line: 1348, Column: 2},
+	{Func: 4823, Callee: 4780, File: 4769, Line: 1350, Column: 3},
+	{Func: 4823, Callee: 4709, File: 4769, Line: 1353, Column: 2},
+	{Func: 4825, Callee: 4024, File: 4769, Line: 1359, Column: 3},
+	{Func: 4825, Callee: 4824, File: 4769, Line: 1368, Column: 26},
+	{Func: 4825, Callee: 4709, File: 4769, Line: 1370, Column: 3},
+	{Func: 4825, Callee: 4250, File: 4769, Line: 1375, Column: 68},
+	{Func: 4825, Callee: 4042, File: 4769, Line: 1379, Column: 15},
+	{Func: 4825, Callee: 4824, File: 4769, Line: 1380, Column: 26},
+	{Func: 4825, Callee: 4826, File: 4769, Line: 1382, Column: 13},
+	{Func: 4825, Callee: 4709, File: 4769, Line: 1383, Column: 3},
+	{Func: 4825, Callee: 3998, File: 4769, Line: 1388, Column: 13},
+	{Func: 4825, Callee: 4010, File: 4769, Line: 1389, Column: 17},
+	{Func: 4825, Callee: 4012, File: 4769, Line: 1393, Column: 15},
+	{Func: 4825, Callee: 4824, File: 4769, Line: 1394, Column: 26},
+	{Func: 4825, Callee: 4827, File: 4769, Line: 1396, Column: 13},
+	{Func: 4825, Callee: 4709, File: 4769, Line: 1397, Column: 3},
+	{Func: 4825, Callee: 4033, File: 4769, Line: 1401, Column: 21},
+	{Func: 4825, Callee: 4034, File: 4769, Line: 1405, Column: 13},
+	{Func: 4825, Callee: 256, File: 4769, Line: 1406, Column: 26},
+	{Func: 4825, Callee: 4037, File: 4769, Line: 1407, Column: 4},
+	{Func: 4825, Callee: 4824, File: 4769, Line: 1409, Column: 26},
+	{Func: 4825, Callee: 4039, File: 4769, Line: 1411, Column: 13},
+	{Func: 4825, Callee: 4709, File: 4769, Line: 1412, Column: 3},
+	{Func: 4828, Callee: 4024, File: 4769, Line: 1425, Column: 3},
+	{Func: 4828, Callee: 4709, File: 4769, Line: 1426, Column: 3},
+	{Func: 4828, Callee: 4048, File: 4769, Line: 1431, Column: 10},
+	{Func: 4828, Callee: 4778, File: 4769, Line: 1435, Column: 13},
+	{Func: 4828, Callee: 4344, File: 4769, Line: 1436, Column: 7},
+	{Func: 4828, Callee: 4260, File: 4769, Line: 1441, Column: 11},
+	{Func: 4828, Callee: 4811, File: 4769, Line: 1447, Column: 7},
+	{Func: 4828, Callee: 4024, File: 4769, Line: 1451, Column: 3},
+	{Func: 4828, Callee: 4709, File: 4769, Line: 1452, Column: 3},
+	{Func: 4828, Callee: 4811, File: 4769, Line: 1459, Column: 7},
+	{Func: 4828, Callee: 4415, File: 4769, Line: 1466, Column: 27},
+	{Func: 4828, Callee: 4042, File: 4769, Line: 1471, Column: 15},
+	{Func: 4828, Callee: 4811, File: 4769, Line: 1472, Column: 8},
+	{Func: 4828, Callee: 4778, File: 4769, Line: 1483, Column: 13},
+	{Func: 4828, Callee: 4344, File: 4769, Line: 1484, Column: 8},
+	{Func: 4828, Callee: 4260, File: 4769, Line: 1485, Column: 91},
+	{Func: 4828, Callee: 4260, File: 4769, Line: 1491, Column: 8},
+	{Func: 4828, Callee: 4415, File: 4769, Line: 1498, Column: 27},
+	{Func: 4828, Callee: 4250, File: 4769, Line: 1499, Column: 10},
+	{Func: 4828, Callee: 4042, File: 4769, Line: 1504, Column: 13},
+	{Func: 4828, Callee: 4811, File: 4769, Line: 1505, Column: 8},
+	{Func: 4829, Callee: 4762, File: 4769, Line: 1515, Column: 47},
+	{Func: 4829, Callee: 4780, File: 4769, Line: 1516, Column: 3},
+	{Func: 4829, Callee: 4008, File: 4769, Line: 1522, Column: 28},
+	{Func: 4829, Callee: 4008, File: 4769, Line: 1523, Column: 6},
+	{Func: 4829, Callee: 4008, File: 4769, Line: 1523, Column: 29},
+	{Func: 4829, Callee: 4008, File: 4769, Line: 1523, Column: 68},
+	{Func: 4829, Callee: 4830, File: 4769, Line: 1524, Column: 7},
+	{Func: 4829, Callee: 3998, File: 4769, Line: 1524, Column: 59},
+	{Func: 4829, Callee: 4008, File: 4769, Line: 1524, Column: 78},
+	{Func: 4829, Callee: 4024, File: 4769, Line: 1528, Column: 3},
+	{Func: 4829, Callee: 4709, File: 4769, Line: 1529, Column: 19},
+	{Func: 4829, Callee: 4796, File: 4769, Line: 1530, Column: 3},
+	{Func: 4829, Callee: 4024, File: 4769, Line: 1535, Column: 3},
+	{Func: 4829, Callee: 4814, File: 4769, Line: 1536, Column: 3},
+	{Func: 4829, Callee: 261, File: 4769, Line: 1542, Column: 12},
+	{Func: 4829, Callee: 4804, File: 4769, Line: 1545, Column: 11},
+	{Func: 4829, Callee: 4788, File: 4769, Line: 1547, Column: 10},
+	{Func: 4831, Callee: 4832, File: 4769, Line: 1552, Column: 19},
+	{Func: 4831, Callee: 4709, File: 4769, Line: 1553, Column: 3},
+	{Func: 4831, Callee: 4709, File: 4769, Line: 1554, Column: 19},
+	{Func: 4831, Callee: 4796, File: 4769, Line: 1556, Column: 4},
+	{Func: 4831, Callee: 4780, File: 4769, Line: 1559, Column: 3},
+	{Func: 4831, Callee: 4833, File: 4769, Line: 1563, Column: 47},
+	{Func: 4831, Callee: 4834, File: 4769, Line: 1565, Column: 31},
+	{Func: 4831, Callee: 4804, File: 4769, Line: 1567, Column: 17},
+	{Func: 4831, Callee: 4781, File: 4769, Line: 1569, Column: 20},
+	{Func: 4831, Callee: 4005, File: 4769, Line: 1572, Column: 30},
+	{Func: 4831, Callee: 4776, File: 4769, Line: 1573, Column: 22},
+	{Func: 4831, Callee: 4788, File: 4769, Line: 1574, Column: 14},
+	{Func: 4831, Callee: 4789, File: 4769, Line: 1575, Column: 6},
+	{Func: 4831, Callee: 4835, File: 4769, Line: 1577, Column: 7},
+	{Func: 4831, Callee: 4796, File: 4769, Line: 1578, Column: 7},
+	{Func: 4831, Callee: 4024, File: 4769, Line: 1582, Column: 5},
+	{Func: 4831, Callee: 4005, File: 4769, Line: 1584, Column: 29},
+	{Func: 4831, Callee: 4788, File: 4769, Line: 1585, Column: 13},
+	{Func: 4831, Callee: 4338, File: 4769, Line: 1590, Column: 12},
+	{Func: 4831, Callee: 4005, File: 4769, Line: 1593, Column: 14},
+	{Func: 4831, Callee: 19, File: 4769, Line: 1595, Column: 61},
+	{Func: 4831, Callee: 4011, File: 4769, Line: 1595, Column: 79},
+	{Func: 4831, Callee: 4813, File: 4769, Line: 1596, Column: 3},
+	{Func: 4831, Callee: 4813, File: 4769, Line: 1600, Column: 3},
+	{Func: 4831, Callee: 4804, File: 4769, Line: 1600, Column: 33},
+	{Func: 4831, Callee: 374, File: 4769, Line: 1603, Column: 47},
+	{Func: 4831, Callee: 4340, File: 4769, Line: 1605, Column: 14},
+	{Func: 4831, Callee: 4788, File: 4769, Line: 1608, Column: 12},
+	{Func: 4831, Callee: 4804, File: 4769, Line: 1608, Column: 52},
+	{Func: 4831, Callee: 4788, File: 4769, Line: 1614, Column: 12},
+	{Func: 4831, Callee: 4804, File: 4769, Line: 1614, Column: 52},
+	{Func: 4831, Callee: 4709, File: 4769, Line: 1619, Column: 2},
+	{Func: 4831, Callee: 4709, File: 4769, Line: 1620, Column: 18},
+	{Func: 4831, Callee: 4780, File: 4769, Line: 1621, Column: 2},
+	{Func: 4836, Callee: 4837, File: 4769, Line: 1627, Column: 3},
+	{Func: 4836, Callee: 4838, File: 4769, Line: 1630, Column: 41},
+	{Func: 4836, Callee: 4709, File: 4769, Line: 1631, Column: 18},
+	{Func: 4836, Callee: 4792, File: 4769, Line: 1633, Column: 7},
+	{Func: 4836, Callee: 4780, File: 4769, Line: 1638, Column: 3},
+	{Func: 4836, Callee: 4796, File: 4769, Line: 1646, Column: 2},
+	{Func: 4839, Callee: 4776, File: 4769, Line: 1650, Column: 18},
+	{Func: 4839, Callee: 4812, File: 4769, Line: 1651, Column: 2},
+	{Func: 4839, Callee: 4789, File: 4769, Line: 1655, Column: 2},
+	{Func: 4840, Callee: 19, File: 4769, Line: 1668, Column: 22},
+	{Func: 4840, Callee: 4042, File: 4769, Line: 1669, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1670, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1671, Column: 20},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1673, Column: 4},
+	{Func: 4840, Callee: 4035, File: 4769, Line: 1673, Column: 18},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1676, Column: 3},
+	{Func: 4840, Callee: 4036, File: 4769, Line: 1676, Column: 17},
+	{Func: 4840, Callee: 19, File: 4769, Line: 1683, Column: 22},
+	{Func: 4840, Callee: 4042, File: 4769, Line: 1684, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1685, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1686, Column: 20},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1688, Column: 4},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1691, Column: 3},
+	{Func: 4840, Callee: 4036, File: 4769, Line: 1691, Column: 17},
+	{Func: 4840, Callee: 19, File: 4769, Line: 1699, Column: 22},
+	{Func: 4840, Callee: 4042, File: 4769, Line: 1700, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1701, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1702, Column: 20},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1704, Column: 4},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1707, Column: 3},
+	{Func: 4840, Callee: 19, File: 4769, Line: 1715, Column: 22},
+	{Func: 4840, Callee: 4042, File: 4769, Line: 1716, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1717, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1718, Column: 20},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1720, Column: 4},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1723, Column: 3},
+	{Func: 4840, Callee: 4010, File: 4769, Line: 1729, Column: 15},
+	{Func: 4840, Callee: 264, File: 4769, Line: 1730, Column: 17},
+	{Func: 4840, Callee: 4012, File: 4769, Line: 1733, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1734, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1735, Column: 23},
+	{Func: 4840, Callee: 4005, File: 4769, Line: 1738, Column: 10},
+	{Func: 4840, Callee: 4004, File: 4769, Line: 1740, Column: 12},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1741, Column: 3},
+	{Func: 4840, Callee: 4007, File: 4769, Line: 1741, Column: 17},
+	{Func: 4840, Callee: 4008, File: 4769, Line: 1741, Column: 59},
+	{Func: 4840, Callee: 4010, File: 4769, Line: 1747, Column: 15},
+	{Func: 4840, Callee: 4012, File: 4769, Line: 1750, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1751, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1752, Column: 21},
+	{Func: 4840, Callee: 4005, File: 4769, Line: 1755, Column: 11},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1758, Column: 3},
+	{Func: 4840, Callee: 4007, File: 4769, Line: 1758, Column: 17},
+	{Func: 4840, Callee: 4008, File: 4769, Line: 1758, Column: 64},
+	{Func: 4840, Callee: 4010, File: 4769, Line: 1765, Column: 15},
+	{Func: 4840, Callee: 4012, File: 4769, Line: 1767, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1768, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1769, Column: 24},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1773, Column: 3},
+	{Func: 4840, Callee: 4010, File: 4769, Line: 1779, Column: 15},
+	{Func: 4840, Callee: 4012, File: 4769, Line: 1781, Column: 15},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1782, Column: 4},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1783, Column: 20},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1786, Column: 5},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1786, Column: 19},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1790, Column: 3},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1790, Column: 17},
+	{Func: 4840, Callee: 4010, File: 4769, Line: 1796, Column: 15},
+	{Func: 4840, Callee: 264, File: 4769, Line: 1797, Column: 19},
+	{Func: 4840, Callee: 4005, File: 4769, Line: 1799, Column: 12},
+	{Func: 4840, Callee: 4012, File: 4769, Line: 1799, Column: 25},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1806, Column: 5},
+	{Func: 4840, Callee: 4024, File: 4769, Line: 1807, Column: 5},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1808, Column: 24},
+	{Func: 4840, Callee: 4630, File: 4769, Line: 1810, Column: 9},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1818, Column: 3},
+	{Func: 4840, Callee: 4007, File: 4769, Line: 1818, Column: 17},
+	{Func: 4840, Callee: 4011, File: 4769, Line: 1822, Column: 11},
+	{Func: 4840, Callee: 25, File: 4769, Line: 1827, Column: 13},
+	{Func: 4840, Callee: 512, File: 4769, Line: 1828, Column: 14},
+	{Func: 4840, Callee: 25, File: 4769, Line: 1828, Column: 44},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1830, Column: 15},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1831, Column: 22},
+	{Func: 4840, Callee: 17, File: 4769, Line: 1835, Column: 14},
+	{Func: 4840, Callee: 17, File: 4769, Line: 1843, Column: 27},
+	{Func: 4840, Callee: 25, File: 4769, Line: 1843, Column: 48},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1844, Column: 3},
+	{Func: 4840, Callee: 4050, File: 4769, Line: 1844, Column: 17},
+	{Func: 4840, Callee: 4011, File: 4769, Line: 1848, Column: 11},
+	{Func: 4840, Callee: 25, File: 4769, Line: 1851, Column: 14},
+	{Func: 4840, Callee: 512, File: 4769, Line: 1852, Column: 14},
+	{Func: 4840, Callee: 25, File: 4769, Line: 1852, Column: 45},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1854, Column: 15},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1855, Column: 23},
+	{Func: 4840, Callee: 25, File: 4769, Line: 1860, Column: 19},
+	{Func: 4840, Callee: 512, File: 4769, Line: 1867, Column: 15},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1875, Column: 15},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1876, Column: 23},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1881, Column: 3},
+	{Func: 4840, Callee: 4006, File: 4769, Line: 1881, Column: 17},
+	{Func: 4840, Callee: 4011, File: 4769, Line: 1885, Column: 13},
+	{Func: 4840, Callee: 4616, File: 4769, Line: 1887, Column: 42},
+	{Func: 4840, Callee: 4004, File: 4769, Line: 1888, Column: 19},
+	{Func: 4840, Callee: 3992, File: 4769, Line: 1889, Column: 17},
+	{Func: 4840, Callee: 4356, File: 4769, Line: 1890, Column: 16},
+	{Func: 4840, Callee: 264, File: 4769, Line: 1894, Column: 20},
+	{Func: 4840, Callee: 374, File: 4769, Line: 1894, Column: 45},
+	{Func: 4840, Callee: 264, File: 4769, Line: 1895, Column: 20},
+	{Func: 4840, Callee: 374, File: 4769, Line: 1895, Column: 45},
+	{Func: 4840, Callee: 374, File: 4769, Line: 1896, Column: 17},
+	{Func: 4840, Callee: 4005, File: 4769, Line: 1897, Column: 13},
+	{Func: 4840, Callee: 4006, File: 4769, Line: 1897, Column: 26},
+	{Func: 4840, Callee: 4005, File: 4769, Line: 1898, Column: 13},
+	{Func: 4840, Callee: 4574, File: 4769, Line: 1898, Column: 26},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1899, Column: 6},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1900, Column: 6},
+	{Func: 4840, Callee: 4007, File: 4769, Line: 1903, Column: 20},
+	{Func: 4840, Callee: 4008, File: 4769, Line: 1903, Column: 71},
+	{Func: 4840, Callee: 4007, File: 4769, Line: 1904, Column: 22},
+	{Func: 4840, Callee: 4004, File: 4769, Line: 1904, Column: 48},
+	{Func: 4840, Callee: 4008, File: 4769, Line: 1904, Column: 97},
+	{Func: 4840, Callee: 4841, File: 4769, Line: 1905, Column: 24},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1908, Column: 5},
+	{Func: 4840, Callee: 4574, File: 4769, Line: 1908, Column: 19},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1909, Column: 6},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1910, Column: 6},
+	{Func: 4840, Callee: 4006, File: 4769, Line: 1911, Column: 6},
+	{Func: 4840, Callee: 4006, File: 4769, Line: 1912, Column: 6},
+	{Func: 4840, Callee: 4796, File: 4769, Line: 1917, Column: 3},
+	{Func: 4840, Callee: 4574, File: 4769, Line: 1917, Column: 17},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1918, Column: 4},
+	{Func: 4840, Callee: 4015, File: 4769, Line: 1919, Column: 4},
+	{Func: 4840, Callee: 4006, File: 4769, Line: 1920, Column: 4},
+	{Func: 4840, Callee: 4006, File: 4769, Line: 1921, Column: 4},
 	{Func: 4842, Callee: 4008, File: 4843, Line: 48, Column: 23},
 	{Func: 4844, Callee: 4008, File: 4843, Line: 56, Column: 22},
 	{Func: 4845, Callee: 374, File: 4843, Line: 190, Column: 19},
@@ -159330,26 +159330,26 @@ func (tp compiler_seval__TypePool) MakeIntVal(typeIdx uint32, bits uint64) compi
 
 //line eval/value.ergo:204
 
-//line eval/vm.ergo:112:1
+//line eval/vm.ergo:116:1
 func (prog compiler_seval__Program) NewVM(budget compiler_seval__Budget) compiler_seval__VM {
-	/*line eval/vm.ergo:113:1*/ gn := len(prog.Globals)
-	/*line eval/vm.ergo:114:1*/ var globals []compiler_seval__Val
-	/*line eval/vm.ergo:114:1*/ {
-		/*line eval/vm.ergo:114:19*/ globals = make([]compiler_seval__Val, 0, gn)
+	/*line eval/vm.ergo:117:1*/ gn := len(prog.Globals)
+	/*line eval/vm.ergo:118:1*/ var globals []compiler_seval__Val
+	/*line eval/vm.ergo:118:1*/ {
+		/*line eval/vm.ergo:118:19*/ globals = make([]compiler_seval__Val, 0, gn)
 	}
-	/*line eval/vm.ergo:115:1*/ var gstate []uint8
-	/*line eval/vm.ergo:115:1*/ {
-		/*line eval/vm.ergo:115:18*/ gstate = make([]uint8, 0, gn)
+	/*line eval/vm.ergo:119:1*/ var gstate []uint8
+	/*line eval/vm.ergo:119:1*/ {
+		/*line eval/vm.ergo:119:18*/ gstate = make([]uint8, 0, gn)
 	}
-	/*line eval/vm.ergo:116:1*/ r := ergo__Range[int]{Start: 0, End: gn}
-	/*line eval/vm.ergo:116:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/vm.ergo:117:2*/ globals = append(globals, compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)})
-		/*line eval/vm.ergo:118:2*/ gstate = append(gstate, uint8(0))
+	/*line eval/vm.ergo:120:1*/ r := ergo__Range[int]{Start: 0, End: gn}
+	/*line eval/vm.ergo:120:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/vm.ergo:121:2*/ globals = append(globals, compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)})
+		/*line eval/vm.ergo:122:2*/ gstate = append(gstate, uint8(0))
 	}
-	/*line eval/vm.ergo:120:1*/ return compiler_seval__VM{Stack: []compiler_seval__Val{}, Cells: []compiler_seval__Val{}, SlotCells: []uint32{}, Frames: []compiler_seval__CallFrame{}, FrameTypeArgs: []uint32{}, Catches: []compiler_seval__CatchEntry{}, Iters: []compiler_seval__IterState{}, Globals: globals, GlobalState: gstate, Ctl: uint8(0), ErrVal: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, RetVal: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), StepsUsed: uint64(0), BytesUsed: uint64(0), BuiltinsHit: uint64(0), Budget: budget, SometimesHit: false, MapDesc: false, MapIterated: false, NativeObjs: compiler_seval__NativeObjArena{FsMappedText: []string{}, JsonNodeKind: []uint8{}, JsonNodeText: []string{}, JsonNodeRaw: []string{}, JsonNodeSpan: []string{}, JsonNodeEdgeStart: []uint32{}, JsonNodeEdgeCount: []uint32{}, JsonEdgeKey: []string{}, JsonEdgeElem: []uint32{}, JsonCursorRoot: []uint32{}, JsonCursorRooted: []bool{}, JsonCursorDone: []bool{}, JsonCursorWrong: []bool{}, JsonCursorFrameTop: []uint32{}, JsonFrameNode: []uint32{}, JsonFrameNext: []uint32{}, JsonFrameListN: []uint32{}, JsonFrameKey: []string{}, JsonFrameHas: []bool{}, JsonFrameParent: []uint32{}}, OpCells: compiler_seval__OpArena{ProviderVal: []compiler_seval__Val{}, ProviderType: []uint32{}, OpType: []uint32{}, ClaimIdx: []uint32{}, PkgIdx: []uint32{}, Mutated: []bool{}}, InFold: false, SometimesNodes: []uint32{}, LastCmpValid: false, LastCmpNode: uint32(0), LastCmpLeft: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, LastCmpRight: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}}
+	/*line eval/vm.ergo:124:1*/ return compiler_seval__VM{Stack: []compiler_seval__Val{}, Cells: []compiler_seval__Val{}, SlotCells: []uint32{}, Frames: []compiler_seval__CallFrame{}, FrameTypeArgs: []uint32{}, Catches: []compiler_seval__CatchEntry{}, Iters: []compiler_seval__IterState{}, Globals: globals, GlobalState: gstate, Ctl: uint8(0), ErrVal: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, RetVal: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), StepsUsed: uint64(0), BytesUsed: uint64(0), BuiltinsHit: uint64(0), Budget: budget, SometimesHit: false, MapDesc: false, MapIterated: false, NativeObjs: compiler_seval__NativeObjArena{FsMappedText: []string{}, JsonNodeKind: []uint8{}, JsonNodeText: []string{}, JsonNodeRaw: []string{}, JsonNodeSpan: []string{}, JsonNodeEdgeStart: []uint32{}, JsonNodeEdgeCount: []uint32{}, JsonEdgeKey: []string{}, JsonEdgeElem: []uint32{}, JsonCursorRoot: []uint32{}, JsonCursorRooted: []bool{}, JsonCursorDone: []bool{}, JsonCursorWrong: []bool{}, JsonCursorFrameTop: []uint32{}, JsonFrameNode: []uint32{}, JsonFrameNext: []uint32{}, JsonFrameListN: []uint32{}, JsonFrameKey: []string{}, JsonFrameHas: []bool{}, JsonFrameParent: []uint32{}}, OpCells: compiler_seval__OpArena{ProviderVal: []compiler_seval__Val{}, ProviderType: []uint32{}, OpType: []uint32{}, ClaimIdx: []uint32{}, PkgIdx: []uint32{}, Mutated: []bool{}}, InFold: false, SometimesNodes: []uint32{}, ReturnNode: uint32(0), LastCmpValid: false, LastCmpNode: uint32(0), LastCmpLeft: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, LastCmpRight: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}}
 }
 
-//line eval/vm.ergo:113
+//line eval/vm.ergo:117
 
 //line eval/vm.ergo:78:1
 type compiler_seval__VM struct {
@@ -159376,6 +159376,7 @@ type compiler_seval__VM struct {
 	/*line eval/vm.ergo:78:1*/ LastCmpRight compiler_seval__Val
 	/*line eval/vm.ergo:78:1*/ FaultFile uint32
 	/*line eval/vm.ergo:78:1*/ FaultNode uint32
+	/*line eval/vm.ergo:78:1*/ ReturnNode uint32
 	/*line eval/vm.ergo:78:1*/ LastCmpNode uint32
 	/*line eval/vm.ergo:78:1*/ Ctl uint8
 	/*line eval/vm.ergo:78:1*/ SometimesHit bool
@@ -159421,18 +159422,18 @@ func (prog *compiler_seval__Program) initAllGlobalsDropped(env *ergo__Env, vm *c
 
 //line eval/runner.ergo:179
 
-//line eval/vm.ergo:319:1
+//line eval/vm.ergo:324:1
 func (prog *compiler_seval__Program) ExecuteFunction(env *ergo__Env, vm *compiler_seval__VM, fnIdx uint32, args []compiler_seval__Val) compiler_seval__Val {
-	/*line eval/vm.ergo:319:1*/ env.task.Check()
-	/*line eval/vm.ergo:320:1*/ fm := prog.Fns[int(fnIdx)]
-	/*line eval/vm.ergo:321:1*/ if !(*prog).pushFnFrame(vm, fnIdx, args, ([]uint32{}), uint32(0), false, fm.File, fm.Node) {
-		/*line eval/vm.ergo:322:2*/ return compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+	/*line eval/vm.ergo:324:1*/ env.task.Check()
+	/*line eval/vm.ergo:325:1*/ fm := prog.Fns[int(fnIdx)]
+	/*line eval/vm.ergo:326:1*/ if !(*prog).pushFnFrame(vm, fnIdx, args, ([]uint32{}), uint32(0), false, fm.File, fm.Node) {
+		/*line eval/vm.ergo:327:2*/ return compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 	}
-	/*line eval/vm.ergo:324:1*/ prog.runVMLoop(env, vm, 0)
-	/*line eval/vm.ergo:325:1*/ return vm.RetVal
+	/*line eval/vm.ergo:329:1*/ prog.runVMLoop(env, vm, 0)
+	/*line eval/vm.ergo:330:1*/ return vm.RetVal
 }
 
-//line eval/vm.ergo:320
+//line eval/vm.ergo:325
 
 //line eval/foldvalue.ergo:63:1
 func (prog compiler_seval__Program) ToConstPool(arena compiler_seval__ValArena, cp *compiler_seval__ConstPool, v compiler_seval__Val, holeIndex map[string]uint32) struct {
@@ -185168,119 +185169,119 @@ type compiler_seval__OpArena struct {
 	/*line eval/witness.ergo:13:1*/
 }
 
-//line eval/vm.ergo:1141:1
+//line eval/vm.ergo:1149:1
 func (prog *compiler_seval__Program) ensureGlobalInit(env *ergo__Env, vm *compiler_seval__VM, gi int, file uint32, node uint32) bool {
-	/*line eval/vm.ergo:1141:1*/ env.task.Check()
-	/*line eval/vm.ergo:1142:1*/ st := vm.GlobalState[gi]
-	/*line eval/vm.ergo:1143:1*/ switch st {
+	/*line eval/vm.ergo:1149:1*/ env.task.Check()
+	/*line eval/vm.ergo:1150:1*/ st := vm.GlobalState[gi]
+	/*line eval/vm.ergo:1151:1*/ switch st {
 	case uint8(2):
-		/*line eval/vm.ergo:1144:2*/ return true
+		/*line eval/vm.ergo:1152:2*/ return true
 	case uint8(1):
-		/*line eval/vm.ergo:1147:2*/ vm.setVMFault(uint8(5), "initialization cycle in global "+prog.Globals[gi].Name, file, node)
-		/*line eval/vm.ergo:1148:2*/ return false
+		/*line eval/vm.ergo:1155:2*/ vm.setVMFault(uint8(5), "initialization cycle in global "+prog.Globals[gi].Name, file, node)
+		/*line eval/vm.ergo:1156:2*/ return false
 	}
-	/*line eval/vm.ergo:1150:1*/ initFn := prog.Globals[gi].InitFn
-	/*line eval/vm.ergo:1151:1*/ pc := 1024
-	/*line eval/vm.ergo:1151:1*/ for i, g := range prog.Globals {
-		/*line eval/vm.ergo:1152:2*/ if g.InitFn == initFn {
-			/*line eval/vm.ergo:1153:3*/ vm.GlobalState[i] = uint8(1)
+	/*line eval/vm.ergo:1158:1*/ initFn := prog.Globals[gi].InitFn
+	/*line eval/vm.ergo:1159:1*/ pc := 1024
+	/*line eval/vm.ergo:1159:1*/ for i, g := range prog.Globals {
+		/*line eval/vm.ergo:1160:2*/ if g.InitFn == initFn {
+			/*line eval/vm.ergo:1161:3*/ vm.GlobalState[i] = uint8(1)
 		}
-		/*line eval/vm.ergo:1154:2*/ {
-			/*line eval/vm.ergo:1151:1*/ pc -= 1
-			/*line eval/vm.ergo:1154:2*/ if pc == 0 {
-				/*line eval/vm.ergo:1151:1*/ pc = 1024
-				/*line eval/vm.ergo:1151:1*/ env.task.Check()
+		/*line eval/vm.ergo:1162:2*/ {
+			/*line eval/vm.ergo:1159:1*/ pc -= 1
+			/*line eval/vm.ergo:1162:2*/ if pc == 0 {
+				/*line eval/vm.ergo:1159:1*/ pc = 1024
+				/*line eval/vm.ergo:1159:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line eval/vm.ergo:1156:1*/ stop := len(vm.Frames)
-	/*line eval/vm.ergo:1157:1*/ if !(*prog).pushFnFrame(vm, initFn, ([]compiler_seval__Val{}), ([]uint32{}), uint32(0), false, file, node) {
-		/*line eval/vm.ergo:1158:2*/ return false
+	/*line eval/vm.ergo:1164:1*/ stop := len(vm.Frames)
+	/*line eval/vm.ergo:1165:1*/ if !(*prog).pushFnFrame(vm, initFn, ([]compiler_seval__Val{}), ([]uint32{}), uint32(0), false, file, node) {
+		/*line eval/vm.ergo:1166:2*/ return false
 	}
-	/*line eval/vm.ergo:1160:1*/ prog.runVMLoop(env, vm, stop)
-	/*line eval/vm.ergo:1161:1*/ if vm.Ctl != uint8(0) {
-		/*line eval/vm.ergo:1162:2*/ return false
+	/*line eval/vm.ergo:1168:1*/ prog.runVMLoop(env, vm, stop)
+	/*line eval/vm.ergo:1169:1*/ if vm.Ctl != uint8(0) {
+		/*line eval/vm.ergo:1170:2*/ return false
 	}
-	/*line eval/vm.ergo:1164:1*/ pc_1 := 1024
-	/*line eval/vm.ergo:1164:1*/ for i_1, g_1 := range prog.Globals {
-		/*line eval/vm.ergo:1165:2*/ if g_1.InitFn == initFn {
-			/*line eval/vm.ergo:1166:3*/ vm.GlobalState[i_1] = uint8(2)
+	/*line eval/vm.ergo:1172:1*/ pc_1 := 1024
+	/*line eval/vm.ergo:1172:1*/ for i_1, g_1 := range prog.Globals {
+		/*line eval/vm.ergo:1173:2*/ if g_1.InitFn == initFn {
+			/*line eval/vm.ergo:1174:3*/ vm.GlobalState[i_1] = uint8(2)
 		}
-		/*line eval/vm.ergo:1167:2*/ {
-			/*line eval/vm.ergo:1164:1*/ pc_1 -= 1
-			/*line eval/vm.ergo:1167:2*/ if pc_1 == 0 {
-				/*line eval/vm.ergo:1164:1*/ pc_1 = 1024
-				/*line eval/vm.ergo:1164:1*/ env.task.Check()
+		/*line eval/vm.ergo:1175:2*/ {
+			/*line eval/vm.ergo:1172:1*/ pc_1 -= 1
+			/*line eval/vm.ergo:1175:2*/ if pc_1 == 0 {
+				/*line eval/vm.ergo:1172:1*/ pc_1 = 1024
+				/*line eval/vm.ergo:1172:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line eval/vm.ergo:1169:1*/ return true
+	/*line eval/vm.ergo:1177:1*/ return true
 }
 
-//line eval/vm.ergo:1142
+//line eval/vm.ergo:1150
 
-//line eval/vm.ergo:258:1
+//line eval/vm.ergo:263:1
 func (prog compiler_seval__Program) pushFnFrame(vm *compiler_seval__VM, fnIdx uint32, args []compiler_seval__Val, targs []uint32, closureIdx uint32, hasClosure bool, file uint32, node uint32) bool {
-	/*line eval/vm.ergo:259:1*/ if vm.Budget.Depth > uint32(0) && ergo.Narrow[uint32, int](len(vm.Frames), "uint32", "vm.ergo:259:36") >= vm.Budget.Depth {
-		/*line eval/vm.ergo:260:2*/ vm.setVMFault(uint8(7), "call depth exceeded", file, node)
-		/*line eval/vm.ergo:261:2*/ return false
+	/*line eval/vm.ergo:264:1*/ if vm.Budget.Depth > uint32(0) && ergo.Narrow[uint32, int](len(vm.Frames), "uint32", "vm.ergo:264:36") >= vm.Budget.Depth {
+		/*line eval/vm.ergo:265:2*/ vm.setVMFault(uint8(7), "call depth exceeded", file, node)
+		/*line eval/vm.ergo:266:2*/ return false
 	}
-	/*line eval/vm.ergo:263:1*/ fm := prog.Fns[int(fnIdx)]
-	/*line eval/vm.ergo:264:1*/ stackBase := ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:264:18")
-	/*line eval/vm.ergo:265:1*/ slotBase := ergo.Narrow[uint32, int](len(vm.SlotCells), "uint32", "vm.ergo:265:17")
-	/*line eval/vm.ergo:266:1*/ slotCnt := fm.SlotCount
-	/*line eval/vm.ergo:267:1*/ r := ergo__Range[int]{Start: 0, End: int(slotCnt)}
-	/*line eval/vm.ergo:267:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/vm.ergo:268:14*/ var if15 compiler_seval__Val
-		/*line eval/vm.ergo:268:14*/ if i < len(args) {
-			/*line eval/vm.ergo:268:34*/ if15 = args[i]
+	/*line eval/vm.ergo:268:1*/ fm := prog.Fns[int(fnIdx)]
+	/*line eval/vm.ergo:269:1*/ stackBase := ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:269:18")
+	/*line eval/vm.ergo:270:1*/ slotBase := ergo.Narrow[uint32, int](len(vm.SlotCells), "uint32", "vm.ergo:270:17")
+	/*line eval/vm.ergo:271:1*/ slotCnt := fm.SlotCount
+	/*line eval/vm.ergo:272:1*/ r := ergo__Range[int]{Start: 0, End: int(slotCnt)}
+	/*line eval/vm.ergo:272:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/vm.ergo:273:14*/ var if15 compiler_seval__Val
+		/*line eval/vm.ergo:273:14*/ if i < len(args) {
+			/*line eval/vm.ergo:273:34*/ if15 = args[i]
 		} else {
-			/*line eval/vm.ergo:268:51*/ if15 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+			/*line eval/vm.ergo:273:51*/ if15 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 		}
-		/*line eval/vm.ergo:268:2*/ initV := if15
-		/*line eval/vm.ergo:269:2*/ cell := vm.allocVMCell(initV)
-		/*line eval/vm.ergo:270:2*/ vm.SlotCells = append(vm.SlotCells, cell)
+		/*line eval/vm.ergo:273:2*/ initV := if15
+		/*line eval/vm.ergo:274:2*/ cell := vm.allocVMCell(initV)
+		/*line eval/vm.ergo:275:2*/ vm.SlotCells = append(vm.SlotCells, cell)
 	}
-	/*line eval/vm.ergo:272:1*/ taStart := ergo.Narrow[uint32, int](len(vm.FrameTypeArgs), "uint32", "vm.ergo:272:16")
-	/*line eval/vm.ergo:273:1*/ for _, ta := range targs {
-		/*line eval/vm.ergo:274:2*/ vm.FrameTypeArgs = append(vm.FrameTypeArgs, ta)
+	/*line eval/vm.ergo:277:1*/ taStart := ergo.Narrow[uint32, int](len(vm.FrameTypeArgs), "uint32", "vm.ergo:277:16")
+	/*line eval/vm.ergo:278:1*/ for _, ta := range targs {
+		/*line eval/vm.ergo:279:2*/ vm.FrameTypeArgs = append(vm.FrameTypeArgs, ta)
 	}
-	/*line eval/vm.ergo:276:1*/ vm.Frames = append(vm.Frames, compiler_seval__CallFrame{FnIdx: fnIdx, PC: fm.CodeStart, EndPC: fm.CodeStart + fm.CodeLen, StackBase: stackBase, SlotBase: slotBase, SlotCount: slotCnt, CatchBase: ergo.Narrow[uint32, int](len(vm.Catches), "uint32", "vm.ergo:283:17"), IterBase: ergo.Narrow[uint32, int](len(vm.Iters), "uint32", "vm.ergo:284:17"), TypeArgStart: taStart, TypeArgCount: ergo.Narrow[uint32, int](len(targs), "uint32", "vm.ergo:286:17"), ClosureIdx: closureIdx, HasClosure: hasClosure})
-	/*line eval/vm.ergo:290:1*/ return true
+	/*line eval/vm.ergo:281:1*/ vm.Frames = append(vm.Frames, compiler_seval__CallFrame{FnIdx: fnIdx, PC: fm.CodeStart, EndPC: fm.CodeStart + fm.CodeLen, StackBase: stackBase, SlotBase: slotBase, SlotCount: slotCnt, CatchBase: ergo.Narrow[uint32, int](len(vm.Catches), "uint32", "vm.ergo:288:17"), IterBase: ergo.Narrow[uint32, int](len(vm.Iters), "uint32", "vm.ergo:289:17"), TypeArgStart: taStart, TypeArgCount: ergo.Narrow[uint32, int](len(targs), "uint32", "vm.ergo:291:17"), ClosureIdx: closureIdx, HasClosure: hasClosure})
+	/*line eval/vm.ergo:295:1*/ return true
 }
 
-//line eval/vm.ergo:259
+//line eval/vm.ergo:264
 
-//line eval/vm.ergo:328:1
+//line eval/vm.ergo:333:1
 func (prog *compiler_seval__Program) runVMLoop(env *ergo__Env, vm *compiler_seval__VM, stopFrames int) {
-	/*line eval/vm.ergo:328:1*/ env.task.Check()
-	/*line eval/vm.ergo:329:1*/ for len(vm.Frames) > stopFrames {
-		/*line eval/vm.ergo:330:2*/ if vm.Ctl != uint8(0) {
-			/*line eval/vm.ergo:331:3*/ if !prog.handleVMControl(vm, stopFrames) {
-				/*line eval/vm.ergo:332:4*/ return
+	/*line eval/vm.ergo:333:1*/ env.task.Check()
+	/*line eval/vm.ergo:334:1*/ for len(vm.Frames) > stopFrames {
+		/*line eval/vm.ergo:335:2*/ if vm.Ctl != uint8(0) {
+			/*line eval/vm.ergo:336:3*/ if !prog.handleVMControl(vm, stopFrames) {
+				/*line eval/vm.ergo:337:4*/ return
 			}
-			/*line eval/vm.ergo:334:3*/ env.task.Check()
-			/*line eval/vm.ergo:334:3*/ continue
+			/*line eval/vm.ergo:339:3*/ env.task.Check()
+			/*line eval/vm.ergo:339:3*/ continue
 		}
-		/*line eval/vm.ergo:336:2*/ fIdx := len(vm.Frames) - 1
-		/*line eval/vm.ergo:337:2*/ fr := vm.Frames[fIdx]
-		/*line eval/vm.ergo:338:2*/ if fr.PC >= fr.EndPC {
-			/*line eval/vm.ergo:339:3*/ vm.RetVal = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-			/*line eval/vm.ergo:340:3*/ vm.Ctl = uint8(1)
-			/*line eval/vm.ergo:341:3*/ env.task.Check()
-			/*line eval/vm.ergo:341:3*/ continue
+		/*line eval/vm.ergo:341:2*/ fIdx := len(vm.Frames) - 1
+		/*line eval/vm.ergo:342:2*/ fr := vm.Frames[fIdx]
+		/*line eval/vm.ergo:343:2*/ if fr.PC >= fr.EndPC {
+			/*line eval/vm.ergo:344:3*/ vm.RetVal = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+			/*line eval/vm.ergo:345:3*/ vm.Ctl = uint8(1)
+			/*line eval/vm.ergo:346:3*/ env.task.Check()
+			/*line eval/vm.ergo:346:3*/ continue
 		}
-		/*line eval/vm.ergo:343:2*/ insn := prog.Insns[int(fr.PC)]
-		/*line eval/vm.ergo:344:2*/ vm.Frames[fIdx].PC = fr.PC + uint32(1)
-		/*line eval/vm.ergo:345:2*/ if !vm.chargeSteps(uint64(1), insn.File, insn.Node) {
-			/*line eval/vm.ergo:346:3*/ return
+		/*line eval/vm.ergo:348:2*/ insn := prog.Insns[int(fr.PC)]
+		/*line eval/vm.ergo:349:2*/ vm.Frames[fIdx].PC = fr.PC + uint32(1)
+		/*line eval/vm.ergo:350:2*/ if !vm.chargeSteps(uint64(1), insn.File, insn.Node) {
+			/*line eval/vm.ergo:351:3*/ return
 		}
-		/*line eval/vm.ergo:348:2*/ prog.execOneInsn(env, vm, fIdx, insn)
-		/*line eval/vm.ergo:329:1*/ env.task.Check()
+		/*line eval/vm.ergo:353:2*/ prog.execOneInsn(env, vm, fIdx, insn)
+		/*line eval/vm.ergo:334:1*/ env.task.Check()
 	}
 }
 
-//line eval/vm.ergo:329
+//line eval/vm.ergo:334
 
 //line eval/foldvalue.ergo:47:1
 func (cp *compiler_seval__ConstPool) appendConstNode(kind uint8, typeIdx uint32, bval compiler_seval__Val, holeIdx uint32, kids []uint32) uint32 {
@@ -185337,184 +185338,184 @@ func (arena compiler_seval__ValArena) ReadPackElem(v compiler_seval__Val, idx ui
 
 //line eval/value.ergo:532
 
-//line eval/verdict.ergo:223:1
+//line eval/verdict.ergo:224:1
 func (prog compiler_seval__Program) FormatArgument(arena compiler_seval__ValArena, typeIdx uint32, v compiler_seval__Val) string {
-	/*line eval/verdict.ergo:223:1*/ arena_MapKeys := arena.MapKeys
-	/*line eval/verdict.ergo:223:1*/ arena_MapVals := arena.MapVals
-	/*line eval/verdict.ergo:224:11*/ var tid uint32
-	/*line eval/verdict.ergo:224:11*/ if typeIdx != uint32(0) {
-		/*line eval/verdict.ergo:224:36*/ tid = typeIdx
+	/*line eval/verdict.ergo:224:1*/ arena_MapKeys := arena.MapKeys
+	/*line eval/verdict.ergo:224:1*/ arena_MapVals := arena.MapVals
+	/*line eval/verdict.ergo:225:11*/ var tid uint32
+	/*line eval/verdict.ergo:225:11*/ if typeIdx != uint32(0) {
+		/*line eval/verdict.ergo:225:36*/ tid = typeIdx
 	} else {
-		/*line eval/verdict.ergo:224:53*/ tid = v.Type
+		/*line eval/verdict.ergo:225:53*/ tid = v.Type
 	}
-	/*line eval/verdict.ergo:225:1*/ if int(tid) >= len(prog.Types.Kind) {
-		/*line eval/verdict.ergo:226:2*/ return prog.Types.DescribeVal(arena, v)
+	/*line eval/verdict.ergo:226:1*/ if int(tid) >= len(prog.Types.Kind) {
+		/*line eval/verdict.ergo:227:2*/ return prog.Types.DescribeVal(arena, v)
 	}
-	/*line eval/verdict.ergo:228:1*/ kd := prog.Types.Kind[int(tid)]
-	/*line eval/verdict.ergo:229:1*/ switch kd {
+	/*line eval/verdict.ergo:229:1*/ kd := prog.Types.Kind[int(tid)]
+	/*line eval/verdict.ergo:230:1*/ switch kd {
 	case uint8(1):
-		/*line eval/verdict.ergo:230:9*/ var if7 string
-		/*line eval/verdict.ergo:230:9*/ if v.Data == uint64(0) {
-			/*line eval/verdict.ergo:230:34*/ if7 = "false"
+		/*line eval/verdict.ergo:231:9*/ var if7 string
+		/*line eval/verdict.ergo:231:9*/ if v.Data == uint64(0) {
+			/*line eval/verdict.ergo:231:34*/ if7 = "false"
 		} else {
-			/*line eval/verdict.ergo:230:51*/ if7 = "true"
+			/*line eval/verdict.ergo:231:51*/ if7 = "true"
 		}
-		/*line eval/verdict.ergo:230:2*/ return if7
+		/*line eval/verdict.ergo:231:2*/ return if7
 	case uint8(4):
-		/*line eval/verdict.ergo:233:2*/ return strconv.Quote(arena.ReadStr(v))
+		/*line eval/verdict.ergo:234:2*/ return strconv.Quote(arena.ReadStr(v))
 	}
-	/*line eval/verdict.ergo:235:1*/ if kd == uint8(5) || tid == uint32(16) {
-		/*line eval/verdict.ergo:236:2*/ return compiler_seval__formatDurationLiteral(compiler_seval__Int64FromBits(v.Data))
+	/*line eval/verdict.ergo:236:1*/ if kd == uint8(5) || tid == uint32(16) {
+		/*line eval/verdict.ergo:237:2*/ return compiler_seval__formatDurationLiteral(compiler_seval__Int64FromBits(v.Data))
 	}
-	/*line eval/verdict.ergo:238:1*/ switch kd {
+	/*line eval/verdict.ergo:239:1*/ switch kd {
 	case uint8(3):
-		/*line eval/verdict.ergo:239:13*/ var bits int
-		/*line eval/verdict.ergo:239:13*/ if prog.Types.Width[int(tid)] == uint8(32) {
-			/*line eval/verdict.ergo:239:58*/ bits = 32
+		/*line eval/verdict.ergo:240:13*/ var bits int
+		/*line eval/verdict.ergo:240:13*/ if prog.Types.Width[int(tid)] == uint8(32) {
+			/*line eval/verdict.ergo:240:58*/ bits = 32
 		} else {
-			/*line eval/verdict.ergo:239:70*/ bits = 64
+			/*line eval/verdict.ergo:240:70*/ bits = 64
 		}
-		/*line eval/verdict.ergo:240:10*/ var f float64
-		/*line eval/verdict.ergo:240:10*/ if bits == 32 {
-			/*line eval/verdict.ergo:240:26*/ f = float64(func(v float32) float32 { return v }(go__math.Float32frombits(ergo.Narrow[uint32, uint64](v.Data, "uint32", "verdict.ergo:240:56"))))
+		/*line eval/verdict.ergo:241:10*/ var f float64
+		/*line eval/verdict.ergo:241:10*/ if bits == 32 {
+			/*line eval/verdict.ergo:241:26*/ f = float64(func(v float32) float32 { return v }(go__math.Float32frombits(ergo.Narrow[uint32, uint64](v.Data, "uint32", "verdict.ergo:241:56"))))
 		} else {
-			/*line eval/verdict.ergo:240:81*/ f = compiler_seval__Float64FromBits(v.Data)
+			/*line eval/verdict.ergo:241:81*/ f = compiler_seval__Float64FromBits(v.Data)
 		}
-		/*line eval/verdict.ergo:241:2*/ {
-			/*line eval/verdict.ergo#ergo-inline-eval/verdict.ergo@241.10:153:1*/ s_inl0 := strconv.FormatFloat(f, uint8(103), (-1), bits)
-			/*line eval/verdict.ergo:241:2*/ if !strings__Contains(s_inl0, ".") && !strings__Contains(s_inl0, "e") && !strings__Contains(s_inl0, "E") && !strings__Contains(s_inl0, "n") && !strings__Contains(s_inl0, "N") {
-				/*line eval/verdict.ergo#ergo-inline-eval/verdict.ergo@241.10:155:2*/ return s_inl0 + ".0"
+		/*line eval/verdict.ergo:242:2*/ {
+			/*line eval/verdict.ergo#ergo-inline-eval/verdict.ergo@242.10:154:1*/ s_inl0 := strconv.FormatFloat(f, uint8(103), (-1), bits)
+			/*line eval/verdict.ergo:242:2*/ if !strings__Contains(s_inl0, ".") && !strings__Contains(s_inl0, "e") && !strings__Contains(s_inl0, "E") && !strings__Contains(s_inl0, "n") && !strings__Contains(s_inl0, "N") {
+				/*line eval/verdict.ergo#ergo-inline-eval/verdict.ergo@242.10:156:2*/ return s_inl0 + ".0"
 			}
-			/*line eval/verdict.ergo#ergo-inline-eval/verdict.ergo@241.10:157:1*/ return s_inl0
+			/*line eval/verdict.ergo#ergo-inline-eval/verdict.ergo@242.10:158:1*/ return s_inl0
 		}
 	case uint8(2):
-		/*line eval/verdict.ergo:244:2*/ if prog.Types.Signed[int(tid)] {
-			/*line eval/verdict.ergo:245:3*/ return strconv.FormatInt(compiler_seval__Int64FromBits(v.Data), 10)
+		/*line eval/verdict.ergo:245:2*/ if prog.Types.Signed[int(tid)] {
+			/*line eval/verdict.ergo:246:3*/ return strconv.FormatInt(compiler_seval__Int64FromBits(v.Data), 10)
 		}
-		/*line eval/verdict.ergo:247:2*/ return strconv.FormatUint(v.Data, 10)
+		/*line eval/verdict.ergo:248:2*/ return strconv.FormatUint(v.Data, 10)
 	case uint8(9):
-		/*line eval/verdict.ergo:250:2*/ n := int(arena.PackLen(v))
-		/*line eval/verdict.ergo:251:2*/ eStart := int(prog.Types.Aux[int(tid)])
-		/*line eval/verdict.ergo:252:2*/ eCnt := int(prog.Types.Count[int(tid)])
-		/*line eval/verdict.ergo:253:2*/ var parts []string
-		/*line eval/verdict.ergo:253:2*/ {
-			/*line eval/verdict.ergo:253:18*/ parts = make([]string, 0, n)
+		/*line eval/verdict.ergo:251:2*/ n := int(arena.PackLen(v))
+		/*line eval/verdict.ergo:252:2*/ eStart := int(prog.Types.Aux[int(tid)])
+		/*line eval/verdict.ergo:253:2*/ eCnt := int(prog.Types.Count[int(tid)])
+		/*line eval/verdict.ergo:254:2*/ var parts []string
+		/*line eval/verdict.ergo:254:2*/ {
+			/*line eval/verdict.ergo:254:18*/ parts = make([]string, 0, n)
 		}
-		/*line eval/verdict.ergo:254:2*/ for i := range n {
-			/*line eval/verdict.ergo:255:12*/ var et uint32
-			/*line eval/verdict.ergo:255:12*/ if i < eCnt {
-				/*line eval/verdict.ergo:255:26*/ et = prog.Types.FieldType[eStart+i]
+		/*line eval/verdict.ergo:255:2*/ for i := range n {
+			/*line eval/verdict.ergo:256:12*/ var et uint32
+			/*line eval/verdict.ergo:256:12*/ if i < eCnt {
+				/*line eval/verdict.ergo:256:26*/ et = prog.Types.FieldType[eStart+i]
 			} else {
-				/*line eval/verdict.ergo:255:66*/ et = uint32(0)
+				/*line eval/verdict.ergo:256:66*/ et = uint32(0)
 			}
-			/*line eval/verdict.ergo:256:3*/ parts = append(parts, prog.FormatArgument(arena, et, arena.ReadPackElem(v, ergo.Narrow[uint32, int](i, "uint32", "verdict.ergo:256:80"))))
+			/*line eval/verdict.ergo:257:3*/ parts = append(parts, prog.FormatArgument(arena, et, arena.ReadPackElem(v, ergo.Narrow[uint32, int](i, "uint32", "verdict.ergo:257:80"))))
 		}
-		/*line eval/verdict.ergo:258:2*/ return "(" + ergo.StringsJoin(parts, ", ") + ")"
+		/*line eval/verdict.ergo:259:2*/ return "(" + ergo.StringsJoin(parts, ", ") + ")"
 	case uint8(6):
-		/*line eval/verdict.ergo:261:2*/ elemT := prog.Types.Elem[int(tid)]
-		/*line eval/verdict.ergo:262:2*/ n_1 := int(arena.ReadSliceLen(v))
-		/*line eval/verdict.ergo:263:2*/ var parts_1 []string
-		/*line eval/verdict.ergo:263:2*/ {
-			/*line eval/verdict.ergo:263:18*/ parts_1 = make([]string, 0, n_1)
+		/*line eval/verdict.ergo:262:2*/ elemT := prog.Types.Elem[int(tid)]
+		/*line eval/verdict.ergo:263:2*/ n_1 := int(arena.ReadSliceLen(v))
+		/*line eval/verdict.ergo:264:2*/ var parts_1 []string
+		/*line eval/verdict.ergo:264:2*/ {
+			/*line eval/verdict.ergo:264:18*/ parts_1 = make([]string, 0, n_1)
 		}
-		/*line eval/verdict.ergo:264:2*/ for i_1 := range n_1 {
-			/*line eval/verdict.ergo:265:3*/ parts_1 = append(parts_1, prog.FormatArgument(arena, elemT, arena.ReadSliceElem(v, ergo.Narrow[uint32, int](i_1, "uint32", "verdict.ergo:265:84"))))
+		/*line eval/verdict.ergo:265:2*/ for i_1 := range n_1 {
+			/*line eval/verdict.ergo:266:3*/ parts_1 = append(parts_1, prog.FormatArgument(arena, elemT, arena.ReadSliceElem(v, ergo.Narrow[uint32, int](i_1, "uint32", "verdict.ergo:266:84"))))
 		}
-		/*line eval/verdict.ergo:267:2*/ return prog.ArgumentTypeName(tid) + "{" + ergo.StringsJoin(parts_1, ", ") + "}"
+		/*line eval/verdict.ergo:268:2*/ return prog.ArgumentTypeName(tid) + "{" + ergo.StringsJoin(parts_1, ", ") + "}"
 	case uint8(8):
-		/*line eval/verdict.ergo:270:2*/ keyT := prog.Types.Elem[int(tid)]
-		/*line eval/verdict.ergo:271:2*/ valT := prog.Types.Aux[int(tid)]
-		/*line eval/verdict.ergo:272:2*/ hi := int(v.Aux)
-		/*line eval/verdict.ergo:273:2*/ if hi >= len(arena.MapHeads) {
-			/*line eval/verdict.ergo:274:3*/ return prog.ArgumentTypeName(tid) + "{}"
+		/*line eval/verdict.ergo:271:2*/ keyT := prog.Types.Elem[int(tid)]
+		/*line eval/verdict.ergo:272:2*/ valT := prog.Types.Aux[int(tid)]
+		/*line eval/verdict.ergo:273:2*/ hi := int(v.Aux)
+		/*line eval/verdict.ergo:274:2*/ if hi >= len(arena.MapHeads) {
+			/*line eval/verdict.ergo:275:3*/ return prog.ArgumentTypeName(tid) + "{}"
 		}
-		/*line eval/verdict.ergo:276:2*/ bi := int(arena.MapHeads[hi].Back)
-		/*line eval/verdict.ergo:277:2*/ if bi >= len(arena.MapBacks) {
-			/*line eval/verdict.ergo:278:3*/ return prog.ArgumentTypeName(tid) + "{}"
+		/*line eval/verdict.ergo:277:2*/ bi := int(arena.MapHeads[hi].Back)
+		/*line eval/verdict.ergo:278:2*/ if bi >= len(arena.MapBacks) {
+			/*line eval/verdict.ergo:279:3*/ return prog.ArgumentTypeName(tid) + "{}"
 		}
-		/*line eval/verdict.ergo:280:2*/ b := arena.MapBacks[bi]
-		/*line eval/verdict.ergo:281:2*/ var keys []compiler_seval__Val
-		/*line eval/verdict.ergo:281:2*/ {
-			/*line eval/verdict.ergo:281:42*/ p0_inl3 := int(b.Len)
-			/*line eval/verdict.ergo:281:17*/ keys = make([]compiler_seval__Val, 0, p0_inl3)
-		}
-		/*line eval/verdict.ergo:282:2*/ var vals []compiler_seval__Val
+		/*line eval/verdict.ergo:281:2*/ b := arena.MapBacks[bi]
+		/*line eval/verdict.ergo:282:2*/ var keys []compiler_seval__Val
 		/*line eval/verdict.ergo:282:2*/ {
-			/*line eval/verdict.ergo:282:42*/ p0_inl4 := int(b.Len)
-			/*line eval/verdict.ergo:282:17*/ vals = make([]compiler_seval__Val, 0, p0_inl4)
+			/*line eval/verdict.ergo:282:42*/ p0_inl3 := int(b.Len)
+			/*line eval/verdict.ergo:282:17*/ keys = make([]compiler_seval__Val, 0, p0_inl3)
 		}
-		/*line eval/verdict.ergo:283:2*/ r := ergo__Range[int]{Start: 0, End: int(b.Len)}
-		/*line eval/verdict.ergo:283:2*/ for i_2 := r.Start; i_2 < r.End; i_2++ {
-			/*line eval/verdict.ergo:284:3*/ keys = append(keys, arena_MapKeys[int(b.Start)+i_2])
-			/*line eval/verdict.ergo:285:3*/ vals = append(vals, arena_MapVals[int(b.Start)+i_2])
+		/*line eval/verdict.ergo:283:2*/ var vals []compiler_seval__Val
+		/*line eval/verdict.ergo:283:2*/ {
+			/*line eval/verdict.ergo:283:42*/ p0_inl4 := int(b.Len)
+			/*line eval/verdict.ergo:283:17*/ vals = make([]compiler_seval__Val, 0, p0_inl4)
 		}
-		/*line eval/verdict.ergo:287:2*/ prog.sortArgumentMapEntries(arena, &keys, &vals, keyT)
-		/*line eval/verdict.ergo:288:2*/ var parts_2 []string
-		/*line eval/verdict.ergo:288:2*/ {
-			/*line eval/verdict.ergo:288:46*/ p0_inl5 := len(keys)
-			/*line eval/verdict.ergo:288:18*/ parts_2 = make([]string, 0, p0_inl5)
+		/*line eval/verdict.ergo:284:2*/ r := ergo__Range[int]{Start: 0, End: int(b.Len)}
+		/*line eval/verdict.ergo:284:2*/ for i_2 := r.Start; i_2 < r.End; i_2++ {
+			/*line eval/verdict.ergo:285:3*/ keys = append(keys, arena_MapKeys[int(b.Start)+i_2])
+			/*line eval/verdict.ergo:286:3*/ vals = append(vals, arena_MapVals[int(b.Start)+i_2])
 		}
-		/*line eval/verdict.ergo:289:2*/ r_1 := ergo__Range[int]{Start: 0, End: len(keys)}
-		/*line eval/verdict.ergo:289:2*/ for i_3 := r_1.Start; i_3 < r_1.End; i_3++ {
-			/*line eval/verdict.ergo:290:3*/ parts_2 = append(parts_2, prog.FormatArgument(arena, keyT, keys[i_3])+": "+prog.FormatArgument(arena, valT, vals[i_3]))
+		/*line eval/verdict.ergo:288:2*/ prog.sortArgumentMapEntries(arena, &keys, &vals, keyT)
+		/*line eval/verdict.ergo:289:2*/ var parts_2 []string
+		/*line eval/verdict.ergo:289:2*/ {
+			/*line eval/verdict.ergo:289:46*/ p0_inl5 := len(keys)
+			/*line eval/verdict.ergo:289:18*/ parts_2 = make([]string, 0, p0_inl5)
 		}
-		/*line eval/verdict.ergo:292:2*/ return prog.ArgumentTypeName(tid) + "{" + ergo.StringsJoin(parts_2, ", ") + "}"
+		/*line eval/verdict.ergo:290:2*/ r_1 := ergo__Range[int]{Start: 0, End: len(keys)}
+		/*line eval/verdict.ergo:290:2*/ for i_3 := r_1.Start; i_3 < r_1.End; i_3++ {
+			/*line eval/verdict.ergo:291:3*/ parts_2 = append(parts_2, prog.FormatArgument(arena, keyT, keys[i_3])+": "+prog.FormatArgument(arena, valT, vals[i_3]))
+		}
+		/*line eval/verdict.ergo:293:2*/ return prog.ArgumentTypeName(tid) + "{" + ergo.StringsJoin(parts_2, ", ") + "}"
 	case uint8(10):
-		/*line eval/verdict.ergo:295:2*/ n_2 := int(arena.PackLen(v))
-		/*line eval/verdict.ergo:296:2*/ typeName := prog.ArgumentTypeName(tid)
-		/*line eval/verdict.ergo:297:2*/ if n_2 == 0 {
-			/*line eval/verdict.ergo:298:3*/ return typeName
+		/*line eval/verdict.ergo:296:2*/ n_2 := int(arena.PackLen(v))
+		/*line eval/verdict.ergo:297:2*/ typeName := prog.ArgumentTypeName(tid)
+		/*line eval/verdict.ergo:298:2*/ if n_2 == 0 {
+			/*line eval/verdict.ergo:299:3*/ return typeName
 		}
-		/*line eval/verdict.ergo:300:2*/ fStart := int(prog.Types.Aux[int(tid)])
-		/*line eval/verdict.ergo:301:2*/ fCnt := int(prog.Types.Count[int(tid)])
-		/*line eval/verdict.ergo:302:2*/ var parts_3 []string
-		/*line eval/verdict.ergo:302:2*/ {
-			/*line eval/verdict.ergo:302:18*/ parts_3 = make([]string, 0, n_2)
+		/*line eval/verdict.ergo:301:2*/ fStart := int(prog.Types.Aux[int(tid)])
+		/*line eval/verdict.ergo:302:2*/ fCnt := int(prog.Types.Count[int(tid)])
+		/*line eval/verdict.ergo:303:2*/ var parts_3 []string
+		/*line eval/verdict.ergo:303:2*/ {
+			/*line eval/verdict.ergo:303:18*/ parts_3 = make([]string, 0, n_2)
 		}
-		/*line eval/verdict.ergo:303:2*/ for i_4 := range n_2 {
-			/*line eval/verdict.ergo:304:12*/ var fn string
-			/*line eval/verdict.ergo:304:12*/ if i_4 < fCnt {
-				/*line eval/verdict.ergo:304:26*/ fn = prog.Types.FieldName[fStart+i_4]
-			} else {
-				/*line eval/verdict.ergo:304:66*/ fn = ""
-			}
-			/*line eval/verdict.ergo:305:12*/ var ft uint32
+		/*line eval/verdict.ergo:304:2*/ for i_4 := range n_2 {
+			/*line eval/verdict.ergo:305:12*/ var fn string
 			/*line eval/verdict.ergo:305:12*/ if i_4 < fCnt {
-				/*line eval/verdict.ergo:305:26*/ ft = prog.Types.FieldType[fStart+i_4]
+				/*line eval/verdict.ergo:305:26*/ fn = prog.Types.FieldName[fStart+i_4]
 			} else {
-				/*line eval/verdict.ergo:305:66*/ ft = uint32(0)
+				/*line eval/verdict.ergo:305:66*/ fn = ""
 			}
-			/*line eval/verdict.ergo:306:3*/ parts_3 = append(parts_3, fn+": "+prog.FormatArgument(arena, ft, arena.ReadPackElem(v, ergo.Narrow[uint32, int](i_4, "uint32", "verdict.ergo:306:92"))))
+			/*line eval/verdict.ergo:306:12*/ var ft uint32
+			/*line eval/verdict.ergo:306:12*/ if i_4 < fCnt {
+				/*line eval/verdict.ergo:306:26*/ ft = prog.Types.FieldType[fStart+i_4]
+			} else {
+				/*line eval/verdict.ergo:306:66*/ ft = uint32(0)
+			}
+			/*line eval/verdict.ergo:307:3*/ parts_3 = append(parts_3, fn+": "+prog.FormatArgument(arena, ft, arena.ReadPackElem(v, ergo.Narrow[uint32, int](i_4, "uint32", "verdict.ergo:307:92"))))
 		}
-		/*line eval/verdict.ergo:308:2*/ return typeName + "{" + ergo.StringsJoin(parts_3, ", ") + "}"
+		/*line eval/verdict.ergo:309:2*/ return typeName + "{" + ergo.StringsJoin(parts_3, ", ") + "}"
 	case uint8(11):
-		/*line eval/verdict.ergo:311:2*/ if v.Type != uint32(0) && v.Type != tid {
-			/*line eval/verdict.ergo:312:3*/ return prog.FormatArgument(arena, v.Type, v)
+		/*line eval/verdict.ergo:312:2*/ if v.Type != uint32(0) && v.Type != tid {
+			/*line eval/verdict.ergo:313:3*/ return prog.FormatArgument(arena, v.Type, v)
 		}
-		/*line eval/verdict.ergo:314:2*/ return prog.Types.DescribeVal(arena, v)
+		/*line eval/verdict.ergo:315:2*/ return prog.Types.DescribeVal(arena, v)
 	}
-	/*line eval/verdict.ergo:316:1*/ if kd == uint8(14) {
-		/*line eval/verdict.ergo:317:2*/ under := prog.Types.Elem[int(tid)]
-		/*line eval/verdict.ergo:318:2*/ if under != uint32(0) {
-			/*line eval/verdict.ergo:319:16*/ var innerT uint32
-			/*line eval/verdict.ergo:319:16*/ if v.Tag == uint8(10) || v.Tag == uint8(9) {
-				/*line eval/verdict.ergo:319:61*/ innerT = under
+	/*line eval/verdict.ergo:317:1*/ if kd == uint8(14) {
+		/*line eval/verdict.ergo:318:2*/ under := prog.Types.Elem[int(tid)]
+		/*line eval/verdict.ergo:319:2*/ if under != uint32(0) {
+			/*line eval/verdict.ergo:320:16*/ var innerT uint32
+			/*line eval/verdict.ergo:320:16*/ if v.Tag == uint8(10) || v.Tag == uint8(9) {
+				/*line eval/verdict.ergo:320:61*/ innerT = under
 			} else {
-				/*line eval/verdict.ergo:319:76*/ innerT = under
+				/*line eval/verdict.ergo:320:76*/ innerT = under
 			}
-			/*line eval/verdict.ergo:320:3*/ return prog.ArgumentTypeName(tid) + "(" + prog.FormatArgument(arena, innerT, v) + ")"
+			/*line eval/verdict.ergo:321:3*/ return prog.ArgumentTypeName(tid) + "(" + prog.FormatArgument(arena, innerT, v) + ")"
 		}
 	}
-	/*line eval/verdict.ergo:323:1*/ if v.Tag == uint8(11) && int(v.Aux) < len(arena.Closures) {
-		/*line eval/verdict.ergo:324:2*/ cl := arena.Closures[int(v.Aux)]
-		/*line eval/verdict.ergo:325:2*/ if cl.NativeName == "__law_cb" {
-			/*line eval/verdict.ergo:326:3*/ return "callback class " + strconv.FormatUint(uint64(cl.TypeArgCount), 10)
+	/*line eval/verdict.ergo:324:1*/ if v.Tag == uint8(11) && int(v.Aux) < len(arena.Closures) {
+		/*line eval/verdict.ergo:325:2*/ cl := arena.Closures[int(v.Aux)]
+		/*line eval/verdict.ergo:326:2*/ if cl.NativeName == "__law_cb" {
+			/*line eval/verdict.ergo:327:3*/ return "callback class " + strconv.FormatUint(uint64(cl.TypeArgCount), 10)
 		}
 	}
-	/*line eval/verdict.ergo:329:1*/ return prog.Types.DescribeVal(arena, v)
+	/*line eval/verdict.ergo:330:1*/ return prog.Types.DescribeVal(arena, v)
 }
 
-//line eval/verdict.ergo:224
+//line eval/verdict.ergo:225
 
 //line eval/value.ergo:1033:1
 func (tp compiler_seval__TypePool) DescribeVal(arena compiler_seval__ValArena, v compiler_seval__Val) string {
@@ -185638,22 +185639,22 @@ func (tp compiler_seval__TypePool) DescribeVal(arena compiler_seval__ValArena, v
 
 //line eval/value.ergo:1034
 
-//line eval/verdict.ergo:177:1
+//line eval/verdict.ergo:178:1
 func (prog compiler_seval__Program) ArgumentTypeName(typeIdx uint32) string {
-	/*line eval/verdict.ergo:178:1*/ if int(typeIdx) >= len(prog.Types.Kind) {
-		/*line eval/verdict.ergo:179:2*/ return "unknown"
+	/*line eval/verdict.ergo:179:1*/ if int(typeIdx) >= len(prog.Types.Kind) {
+		/*line eval/verdict.ergo:180:2*/ return "unknown"
 	}
-	/*line eval/verdict.ergo:181:1*/ kd := prog.Types.Kind[int(typeIdx)]
-	/*line eval/verdict.ergo:182:1*/ switch kd {
+	/*line eval/verdict.ergo:182:1*/ kd := prog.Types.Kind[int(typeIdx)]
+	/*line eval/verdict.ergo:183:1*/ switch kd {
 	case uint8(6):
-		/*line eval/verdict.ergo:183:2*/ return "[]" + prog.ArgumentTypeName(prog.Types.Elem[int(typeIdx)])
+		/*line eval/verdict.ergo:184:2*/ return "[]" + prog.ArgumentTypeName(prog.Types.Elem[int(typeIdx)])
 	case uint8(8):
-		/*line eval/verdict.ergo:186:2*/ return "Map[" + prog.ArgumentTypeName(prog.Types.Elem[int(typeIdx)]) + ", " + prog.ArgumentTypeName(prog.Types.Aux[int(typeIdx)]) + "]"
+		/*line eval/verdict.ergo:187:2*/ return "Map[" + prog.ArgumentTypeName(prog.Types.Elem[int(typeIdx)]) + ", " + prog.ArgumentTypeName(prog.Types.Aux[int(typeIdx)]) + "]"
 	}
-	/*line eval/verdict.ergo:188:1*/ return prog.Types.Name[int(typeIdx)]
+	/*line eval/verdict.ergo:189:1*/ return prog.Types.Name[int(typeIdx)]
 }
 
-//line eval/verdict.ergo:178
+//line eval/verdict.ergo:179
 
 //line syntax/parse.ergo:43:1
 func compiler_ssyntax__EmptyParsed() compiler_ssyntax__Parsed {
@@ -224752,1495 +224753,1498 @@ func compiler_seval__Int64FromBits(bits uint64) int64 {
 
 //line eval/value.ergo:962
 
-//line eval/vm.ergo:193:1
+//line eval/vm.ergo:198:1
 func (vm *compiler_seval__VM) setVMFault(ctl uint8, reason string, file uint32, node uint32) {
-	/*line eval/vm.ergo:194:1*/ vm.Ctl = ctl
-	/*line eval/vm.ergo:195:1*/ vm.Reason = reason
-	/*line eval/vm.ergo:196:1*/ vm.FaultFile = file
-	/*line eval/vm.ergo:197:1*/ vm.FaultNode = node
+	/*line eval/vm.ergo:199:1*/ vm.Ctl = ctl
+	/*line eval/vm.ergo:200:1*/ vm.Reason = reason
+	/*line eval/vm.ergo:201:1*/ vm.FaultFile = file
+	/*line eval/vm.ergo:202:1*/ vm.FaultNode = node
 }
 
-//line eval/vm.ergo:194
+//line eval/vm.ergo:199
 
-//line eval/vm.ergo:222:1
+//line eval/vm.ergo:227:1
 func (vm *compiler_seval__VM) allocVMCell(initial compiler_seval__Val) uint32 {
-	/*line eval/vm.ergo:223:1*/ idx := ergo.Narrow[uint32, int](len(vm.Cells), "uint32", "vm.ergo:223:12")
-	/*line eval/vm.ergo:224:1*/ vm.Cells = append(vm.Cells, initial)
-	/*line eval/vm.ergo:225:1*/ return idx
+	/*line eval/vm.ergo:228:1*/ idx := ergo.Narrow[uint32, int](len(vm.Cells), "uint32", "vm.ergo:228:12")
+	/*line eval/vm.ergo:229:1*/ vm.Cells = append(vm.Cells, initial)
+	/*line eval/vm.ergo:230:1*/ return idx
 }
 
-//line eval/vm.ergo:223
+//line eval/vm.ergo:228
 
-//line eval/vm.ergo:352:1
+//line eval/vm.ergo:357:1
 func (prog *compiler_seval__Program) handleVMControl(vm *compiler_seval__VM, stopFrames int) bool {
-	/*line eval/vm.ergo:353:1*/ if vm.Ctl == uint8(1) {
-		/*line eval/vm.ergo:354:2*/ ret := vm.RetVal
-		/*line eval/vm.ergo:355:2*/ prog.popTopFrame(vm)
-		/*line eval/vm.ergo:356:2*/ vm.Ctl = uint8(0)
-		/*line eval/vm.ergo:357:2*/ if len(vm.Frames) > stopFrames {
-			/*line eval/vm.ergo:358:3*/ vm.pushVMVal(ret)
+	/*line eval/vm.ergo:358:1*/ if vm.Ctl == uint8(1) {
+		/*line eval/vm.ergo:359:2*/ ret := vm.RetVal
+		/*line eval/vm.ergo:360:2*/ prog.popTopFrame(vm)
+		/*line eval/vm.ergo:361:2*/ vm.Ctl = uint8(0)
+		/*line eval/vm.ergo:362:2*/ if len(vm.Frames) > stopFrames {
+			/*line eval/vm.ergo:363:3*/ vm.pushVMVal(ret)
 		}
-		/*line eval/vm.ergo:360:2*/ return true
+		/*line eval/vm.ergo:365:2*/ return true
 	}
-	/*line eval/vm.ergo:362:1*/ if vm.Ctl == uint8(2) {
-		/*line eval/vm.ergo:363:2*/ fIdx := len(vm.Frames) - 1
-		/*line eval/vm.ergo:364:2*/ fr := vm.Frames[fIdx]
-		/*line eval/vm.ergo:365:2*/ for len(vm.Catches) > int(fr.CatchBase) {
-			/*line eval/vm.ergo:366:3*/ cTop := len(vm.Catches) - 1
-			/*line eval/vm.ergo:367:3*/ ce := vm.Catches[cTop]
-			/*line eval/vm.ergo:368:3*/ vm.Catches = vm.Catches[0:cTop]
-			/*line eval/vm.ergo:369:3*/ if ce.Kind == uint8(2) {
-				/*line eval/vm.ergo:370:4*/ vm.Ctl = uint8(3)
-				/*line eval/vm.ergo:371:4*/ return true
+	/*line eval/vm.ergo:367:1*/ if vm.Ctl == uint8(2) {
+		/*line eval/vm.ergo:368:2*/ fIdx := len(vm.Frames) - 1
+		/*line eval/vm.ergo:369:2*/ fr := vm.Frames[fIdx]
+		/*line eval/vm.ergo:370:2*/ for len(vm.Catches) > int(fr.CatchBase) {
+			/*line eval/vm.ergo:371:3*/ cTop := len(vm.Catches) - 1
+			/*line eval/vm.ergo:372:3*/ ce := vm.Catches[cTop]
+			/*line eval/vm.ergo:373:3*/ vm.Catches = vm.Catches[0:cTop]
+			/*line eval/vm.ergo:374:3*/ if ce.Kind == uint8(2) {
+				/*line eval/vm.ergo:375:4*/ vm.Ctl = uint8(3)
+				/*line eval/vm.ergo:376:4*/ return true
 			}
-			/*line eval/vm.ergo:373:3*/ for len(vm.Stack) > int(ce.StackDepth) {
-				/*line eval/vm.ergo:374:4*/ (&prog.Arena).ReleaseVal(vm.popVMVal())
+			/*line eval/vm.ergo:378:3*/ for len(vm.Stack) > int(ce.StackDepth) {
+				/*line eval/vm.ergo:379:4*/ (&prog.Arena).ReleaseVal(vm.popVMVal())
 			}
-			/*line eval/vm.ergo:376:3*/ vm.Frames[fIdx].PC = ce.HandlerPC
-			/*line eval/vm.ergo:377:3*/ vm.Ctl = uint8(0)
-			/*line eval/vm.ergo:378:3*/ return true
+			/*line eval/vm.ergo:381:3*/ vm.Frames[fIdx].PC = ce.HandlerPC
+			/*line eval/vm.ergo:382:3*/ vm.Ctl = uint8(0)
+			/*line eval/vm.ergo:383:3*/ return true
 		}
-		/*line eval/vm.ergo:380:2*/ prog.popTopFrame(vm)
-		/*line eval/vm.ergo:381:2*/ if len(vm.Frames) == 0 {
-			/*line eval/vm.ergo:382:3*/ fm := prog.Fns[int(fr.FnIdx)]
-			/*line eval/vm.ergo:383:3*/ vm.setVMFault(uint8(2), "a failure escaped: "+prog.Types.DescribeVal(prog.Arena, vm.ErrVal), fm.File, fm.Node)
-			/*line eval/vm.ergo:384:3*/ return false
+		/*line eval/vm.ergo:385:2*/ prog.popTopFrame(vm)
+		/*line eval/vm.ergo:386:2*/ if len(vm.Frames) == 0 {
+			/*line eval/vm.ergo:387:3*/ fm := prog.Fns[int(fr.FnIdx)]
+			/*line eval/vm.ergo:388:3*/ vm.setVMFault(uint8(2), "a failure escaped: "+prog.Types.DescribeVal(prog.Arena, vm.ErrVal), fm.File, fm.Node)
+			/*line eval/vm.ergo:389:3*/ return false
 		}
-		/*line eval/vm.ergo:386:2*/ return true
+		/*line eval/vm.ergo:391:2*/ return true
 	}
-	/*line eval/vm.ergo:388:1*/ if vm.Ctl == uint8(3) {
-		/*line eval/vm.ergo:389:2*/ fr_1 := vm.Frames[len(vm.Frames)-1]
-		/*line eval/vm.ergo:390:2*/ prog.popTopFrame(vm)
-		/*line eval/vm.ergo:391:2*/ if len(vm.Frames) == 0 {
-			/*line eval/vm.ergo:392:3*/ fm_1 := prog.Fns[int(fr_1.FnIdx)]
-			/*line eval/vm.ergo:393:3*/ vm.setVMFault(uint8(2), "a failure escaped: "+prog.Types.DescribeVal(prog.Arena, vm.ErrVal), fm_1.File, fm_1.Node)
-			/*line eval/vm.ergo:394:3*/ return false
+	/*line eval/vm.ergo:393:1*/ if vm.Ctl == uint8(3) {
+		/*line eval/vm.ergo:394:2*/ fr_1 := vm.Frames[len(vm.Frames)-1]
+		/*line eval/vm.ergo:395:2*/ prog.popTopFrame(vm)
+		/*line eval/vm.ergo:396:2*/ if len(vm.Frames) == 0 {
+			/*line eval/vm.ergo:397:3*/ fm_1 := prog.Fns[int(fr_1.FnIdx)]
+			/*line eval/vm.ergo:398:3*/ vm.setVMFault(uint8(2), "a failure escaped: "+prog.Types.DescribeVal(prog.Arena, vm.ErrVal), fm_1.File, fm_1.Node)
+			/*line eval/vm.ergo:399:3*/ return false
 		}
-		/*line eval/vm.ergo:396:2*/ vm.Ctl = uint8(2)
-		/*line eval/vm.ergo:397:2*/ return true
+		/*line eval/vm.ergo:401:2*/ vm.Ctl = uint8(2)
+		/*line eval/vm.ergo:402:2*/ return true
 	}
-	/*line eval/vm.ergo:399:1*/ return false
+	/*line eval/vm.ergo:404:1*/ return false
 }
 
-//line eval/vm.ergo:353
+//line eval/vm.ergo:358
 
-//line eval/vm.ergo:154:1
+//line eval/vm.ergo:159:1
 func (vm *compiler_seval__VM) chargeSteps(cost uint64, file uint32, node uint32) bool {
-	/*line eval/vm.ergo:155:1*/ if vm.Budget.Steps > uint64(0) && vm.StepsUsed+cost > vm.Budget.Steps {
-		/*line eval/vm.ergo:156:2*/ vm.Ctl = uint8(7)
-		/*line eval/vm.ergo:157:2*/ vm.Reason = "step budget exceeded"
-		/*line eval/vm.ergo:158:2*/ vm.FaultFile = file
-		/*line eval/vm.ergo:159:2*/ vm.FaultNode = node
-		/*line eval/vm.ergo:160:2*/ return false
+	/*line eval/vm.ergo:160:1*/ if vm.Budget.Steps > uint64(0) && vm.StepsUsed+cost > vm.Budget.Steps {
+		/*line eval/vm.ergo:161:2*/ vm.Ctl = uint8(7)
+		/*line eval/vm.ergo:162:2*/ vm.Reason = "step budget exceeded"
+		/*line eval/vm.ergo:163:2*/ vm.FaultFile = file
+		/*line eval/vm.ergo:164:2*/ vm.FaultNode = node
+		/*line eval/vm.ergo:165:2*/ return false
 	}
-	/*line eval/vm.ergo:162:1*/ vm.StepsUsed = vm.StepsUsed + cost
-	/*line eval/vm.ergo:163:1*/ return true
+	/*line eval/vm.ergo:167:1*/ vm.StepsUsed = vm.StepsUsed + cost
+	/*line eval/vm.ergo:168:1*/ return true
 }
 
-//line eval/vm.ergo:155
+//line eval/vm.ergo:160
 
-//line eval/vm.ergo:402:1
+//line eval/vm.ergo:407:1
 func (prog *compiler_seval__Program) execOneInsn(env *ergo__Env, vm *compiler_seval__VM, fIdx int, insn compiler_seval__Insn) {
-	/*line eval/vm.ergo:402:1*/ env.task.Check()
-	/*line eval/vm.ergo:402:1*/ insn_C := insn.C
-	/*line eval/vm.ergo:403:1*/ op := insn.Op
-	/*line eval/vm.ergo:404:1*/ switch op {
+	/*line eval/vm.ergo:407:1*/ env.task.Check()
+	/*line eval/vm.ergo:407:1*/ insn_C := insn.C
+	/*line eval/vm.ergo:408:1*/ op := insn.Op
+	/*line eval/vm.ergo:409:1*/ switch op {
 	case uint8(1):
-		/*line eval/vm.ergo:405:2*/ c := prog.Consts[int(insn.A)]
-		/*line eval/vm.ergo:406:2*/ (&prog.Arena).RetainVal(c)
-		/*line eval/vm.ergo:407:2*/ vm.pushVMVal(c)
-		/*line eval/vm.ergo:408:2*/ return
+		/*line eval/vm.ergo:410:2*/ c := prog.Consts[int(insn.A)]
+		/*line eval/vm.ergo:411:2*/ (&prog.Arena).RetainVal(c)
+		/*line eval/vm.ergo:412:2*/ vm.pushVMVal(c)
+		/*line eval/vm.ergo:413:2*/ return
 	case uint8(2):
-		/*line eval/vm.ergo:411:2*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)})
-		/*line eval/vm.ergo:412:2*/ return
+		/*line eval/vm.ergo:416:2*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)})
+		/*line eval/vm.ergo:417:2*/ return
 	case uint8(3):
-		/*line eval/vm.ergo:415:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), insn.A != uint32(0)))
-		/*line eval/vm.ergo:416:2*/ return
-	case uint8(4):
-		/*line eval/vm.ergo:419:2*/ t := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:420:2*/ vm.pushVMVal(ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, t))
+		/*line eval/vm.ergo:420:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), insn.A != uint32(0)))
 		/*line eval/vm.ergo:421:2*/ return
+	case uint8(4):
+		/*line eval/vm.ergo:424:2*/ t := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:425:2*/ vm.pushVMVal(ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, t))
+		/*line eval/vm.ergo:426:2*/ return
 	case uint8(5):
-		/*line eval/vm.ergo:424:2*/ (&prog.Arena).ReleaseVal(vm.popVMVal())
-		/*line eval/vm.ergo:425:2*/ return
+		/*line eval/vm.ergo:429:2*/ (&prog.Arena).ReleaseVal(vm.popVMVal())
+		/*line eval/vm.ergo:430:2*/ return
 	case uint8(6):
-		/*line eval/vm.ergo:428:2*/ var v compiler_seval__Val
-		/*line eval/vm.ergo:428:2*/ {
-			/*line eval/vm.ergo:428:20*/ p0_inl0 := *vm
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@428.11:215:1*/ n_inl0 := len(p0_inl0.Stack)
-			/*line eval/vm.ergo:428:2*/ if n_inl0 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@428.11:217:2*/ v = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@428.11:217:2*/ goto inl0
+		/*line eval/vm.ergo:433:2*/ var v compiler_seval__Val
+		/*line eval/vm.ergo:433:2*/ {
+			/*line eval/vm.ergo:433:20*/ p0_inl0 := *vm
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@433.11:220:1*/ n_inl0 := len(p0_inl0.Stack)
+			/*line eval/vm.ergo:433:2*/ if n_inl0 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@433.11:222:2*/ v = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@433.11:222:2*/ goto inl0
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@428.11:219:1*/ v = p0_inl0.Stack[n_inl0-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@433.11:224:1*/ v = p0_inl0.Stack[n_inl0-1]
 		}
-		/*line eval/vm.ergo:428:2*/ inl0:
-		/*line eval/vm.ergo:428:2*/ {
+		/*line eval/vm.ergo:433:2*/ inl0:
+		/*line eval/vm.ergo:433:2*/ {
 		}
-		/*line eval/vm.ergo:429:2*/ (&prog.Arena).RetainVal(v)
-		/*line eval/vm.ergo:430:2*/ vm.pushVMVal(v)
-		/*line eval/vm.ergo:431:2*/ return
+		/*line eval/vm.ergo:434:2*/ (&prog.Arena).RetainVal(v)
+		/*line eval/vm.ergo:435:2*/ vm.pushVMVal(v)
+		/*line eval/vm.ergo:436:2*/ return
 	case uint8(7):
-		/*line eval/vm.ergo:434:2*/ var b compiler_seval__Val
-		/*line eval/vm.ergo:434:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@434.11:205:1*/ n_inl1 := len(vm.Stack)
-			/*line eval/vm.ergo:434:2*/ if n_inl1 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@434.11:207:2*/ b = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@434.11:207:2*/ goto inl1
+		/*line eval/vm.ergo:439:2*/ var b compiler_seval__Val
+		/*line eval/vm.ergo:439:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@439.11:210:1*/ n_inl1 := len(vm.Stack)
+			/*line eval/vm.ergo:439:2*/ if n_inl1 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@439.11:212:2*/ b = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@439.11:212:2*/ goto inl1
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@434.11:209:1*/ b = vm.Stack[n_inl1-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@434.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl1-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@439.11:214:1*/ b = vm.Stack[n_inl1-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@439.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl1-1]
 		}
-		/*line eval/vm.ergo:434:2*/ inl1:
-		/*line eval/vm.ergo:434:2*/ {
+		/*line eval/vm.ergo:439:2*/ inl1:
+		/*line eval/vm.ergo:439:2*/ {
 		}
-		/*line eval/vm.ergo:435:2*/ var a compiler_seval__Val
-		/*line eval/vm.ergo:435:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@435.11:205:1*/ n_inl2 := len(vm.Stack)
-			/*line eval/vm.ergo:435:2*/ if n_inl2 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@435.11:207:2*/ a = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@435.11:207:2*/ goto inl2
+		/*line eval/vm.ergo:440:2*/ var a compiler_seval__Val
+		/*line eval/vm.ergo:440:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@440.11:210:1*/ n_inl2 := len(vm.Stack)
+			/*line eval/vm.ergo:440:2*/ if n_inl2 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@440.11:212:2*/ a = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@440.11:212:2*/ goto inl2
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@435.11:209:1*/ a = vm.Stack[n_inl2-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@435.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl2-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@440.11:214:1*/ a = vm.Stack[n_inl2-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@440.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl2-1]
 		}
-		/*line eval/vm.ergo:435:2*/ inl2:
-		/*line eval/vm.ergo:435:2*/ {
+		/*line eval/vm.ergo:440:2*/ inl2:
+		/*line eval/vm.ergo:440:2*/ {
 		}
-		/*line eval/vm.ergo:436:2*/ vm.pushVMVal(b)
-		/*line eval/vm.ergo:437:2*/ vm.pushVMVal(a)
-		/*line eval/vm.ergo:438:2*/ return
+		/*line eval/vm.ergo:441:2*/ vm.pushVMVal(b)
+		/*line eval/vm.ergo:442:2*/ vm.pushVMVal(a)
+		/*line eval/vm.ergo:443:2*/ return
 	case uint8(10):
-		/*line eval/vm.ergo:441:2*/ fr := vm.Frames[fIdx]
-		/*line eval/vm.ergo:442:2*/ cell := vm.SlotCells[int(fr.SlotBase+insn.A)]
-		/*line eval/vm.ergo:443:2*/ v_1 := vm.Cells[int(cell)]
-		/*line eval/vm.ergo:444:2*/ (&prog.Arena).RetainVal(v_1)
-		/*line eval/vm.ergo:445:2*/ vm.pushVMVal(v_1)
-		/*line eval/vm.ergo:446:2*/ return
+		/*line eval/vm.ergo:446:2*/ fr := vm.Frames[fIdx]
+		/*line eval/vm.ergo:447:2*/ cell := vm.SlotCells[int(fr.SlotBase+insn.A)]
+		/*line eval/vm.ergo:448:2*/ v_1 := vm.Cells[int(cell)]
+		/*line eval/vm.ergo:449:2*/ (&prog.Arena).RetainVal(v_1)
+		/*line eval/vm.ergo:450:2*/ vm.pushVMVal(v_1)
+		/*line eval/vm.ergo:451:2*/ return
 	case uint8(11):
-		/*line eval/vm.ergo:449:2*/ fr_1 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:450:2*/ cell_1 := vm.SlotCells[int(fr_1.SlotBase+insn.A)]
-		/*line eval/vm.ergo:451:2*/ v_2 := vm.Cells[int(cell_1)]
-		/*line eval/vm.ergo:452:2*/ vm.Cells[int(cell_1)] = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-		/*line eval/vm.ergo:453:2*/ vm.pushVMVal(v_2)
-		/*line eval/vm.ergo:454:2*/ return
+		/*line eval/vm.ergo:454:2*/ fr_1 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:455:2*/ cell_1 := vm.SlotCells[int(fr_1.SlotBase+insn.A)]
+		/*line eval/vm.ergo:456:2*/ v_2 := vm.Cells[int(cell_1)]
+		/*line eval/vm.ergo:457:2*/ vm.Cells[int(cell_1)] = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+		/*line eval/vm.ergo:458:2*/ vm.pushVMVal(v_2)
+		/*line eval/vm.ergo:459:2*/ return
 	case uint8(12):
-		/*line eval/vm.ergo:457:2*/ fr_2 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:458:2*/ cell_2 := vm.SlotCells[int(fr_2.SlotBase+insn.A)]
-		/*line eval/vm.ergo:459:2*/ var v_3 compiler_seval__Val
-		/*line eval/vm.ergo:459:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@459.11:205:1*/ n_inl3 := len(vm.Stack)
-			/*line eval/vm.ergo:459:2*/ if n_inl3 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@459.11:207:2*/ v_3 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@459.11:207:2*/ goto inl3
+		/*line eval/vm.ergo:462:2*/ fr_2 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:463:2*/ cell_2 := vm.SlotCells[int(fr_2.SlotBase+insn.A)]
+		/*line eval/vm.ergo:464:2*/ var v_3 compiler_seval__Val
+		/*line eval/vm.ergo:464:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@464.11:210:1*/ n_inl3 := len(vm.Stack)
+			/*line eval/vm.ergo:464:2*/ if n_inl3 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@464.11:212:2*/ v_3 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@464.11:212:2*/ goto inl3
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@459.11:209:1*/ v_3 = vm.Stack[n_inl3-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@459.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl3-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@464.11:214:1*/ v_3 = vm.Stack[n_inl3-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@464.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl3-1]
 		}
-		/*line eval/vm.ergo:459:2*/ inl3:
-		/*line eval/vm.ergo:459:2*/ {
+		/*line eval/vm.ergo:464:2*/ inl3:
+		/*line eval/vm.ergo:464:2*/ {
 		}
-		/*line eval/vm.ergo:460:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell_2)])
-		/*line eval/vm.ergo:461:2*/ vm.Cells[int(cell_2)] = v_3
-		/*line eval/vm.ergo:462:2*/ return
+		/*line eval/vm.ergo:465:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell_2)])
+		/*line eval/vm.ergo:466:2*/ vm.Cells[int(cell_2)] = v_3
+		/*line eval/vm.ergo:467:2*/ return
 	case uint8(13):
-		/*line eval/vm.ergo:465:2*/ fr_3 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:466:2*/ oldCell := vm.SlotCells[int(fr_3.SlotBase+insn.A)]
-		/*line eval/vm.ergo:467:2*/ cur := vm.Cells[int(oldCell)]
-		/*line eval/vm.ergo:468:2*/ (&prog.Arena).RetainVal(cur)
-		/*line eval/vm.ergo:469:2*/ vm.SlotCells[int(fr_3.SlotBase+insn.A)] = vm.allocVMCell(cur)
-		/*line eval/vm.ergo:470:2*/ return
+		/*line eval/vm.ergo:470:2*/ fr_3 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:471:2*/ oldCell := vm.SlotCells[int(fr_3.SlotBase+insn.A)]
+		/*line eval/vm.ergo:472:2*/ cur := vm.Cells[int(oldCell)]
+		/*line eval/vm.ergo:473:2*/ (&prog.Arena).RetainVal(cur)
+		/*line eval/vm.ergo:474:2*/ vm.SlotCells[int(fr_3.SlotBase+insn.A)] = vm.allocVMCell(cur)
+		/*line eval/vm.ergo:475:2*/ return
 	case uint8(14):
-		/*line eval/vm.ergo:473:2*/ fr_4 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:474:2*/ cell_3 := vm.SlotCells[int(fr_4.SlotBase+insn.A)]
-		/*line eval/vm.ergo:475:2*/ cur_1 := vm.Cells[int(cell_3)]
-		/*line eval/vm.ergo:476:2*/ if cur_1.Tag == uint8(12) {
-			/*line eval/vm.ergo:477:3*/ vm.pushVMVal(cur_1)
+		/*line eval/vm.ergo:478:2*/ fr_4 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:479:2*/ cell_3 := vm.SlotCells[int(fr_4.SlotBase+insn.A)]
+		/*line eval/vm.ergo:480:2*/ cur_1 := vm.Cells[int(cell_3)]
+		/*line eval/vm.ergo:481:2*/ if cur_1.Tag == uint8(12) {
+			/*line eval/vm.ergo:482:3*/ vm.pushVMVal(cur_1)
 		} else {
-			/*line eval/vm.ergo:479:3*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(12), Type: insn.C, Aux: cell_3, Data: uint64(0)})
+			/*line eval/vm.ergo:484:3*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(12), Type: insn.C, Aux: cell_3, Data: uint64(0)})
 		}
-		/*line eval/vm.ergo:481:2*/ return
+		/*line eval/vm.ergo:486:2*/ return
 	case uint8(15):
-		/*line eval/vm.ergo:484:2*/ fr_5 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:485:2*/ cl := prog.Arena.Closures[int(fr_5.ClosureIdx)]
-		/*line eval/vm.ergo:486:2*/ cell_4 := prog.Arena.ClosureCaps[int(cl.CapStart+insn.A)]
-		/*line eval/vm.ergo:487:2*/ v_4 := vm.Cells[int(cell_4)]
-		/*line eval/vm.ergo:488:2*/ (&prog.Arena).RetainVal(v_4)
-		/*line eval/vm.ergo:489:2*/ vm.pushVMVal(v_4)
-		/*line eval/vm.ergo:490:2*/ return
+		/*line eval/vm.ergo:489:2*/ fr_5 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:490:2*/ cl := prog.Arena.Closures[int(fr_5.ClosureIdx)]
+		/*line eval/vm.ergo:491:2*/ cell_4 := prog.Arena.ClosureCaps[int(cl.CapStart+insn.A)]
+		/*line eval/vm.ergo:492:2*/ v_4 := vm.Cells[int(cell_4)]
+		/*line eval/vm.ergo:493:2*/ (&prog.Arena).RetainVal(v_4)
+		/*line eval/vm.ergo:494:2*/ vm.pushVMVal(v_4)
+		/*line eval/vm.ergo:495:2*/ return
 	case uint8(16):
-		/*line eval/vm.ergo:493:2*/ fr_6 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:494:2*/ cl_1 := prog.Arena.Closures[int(fr_6.ClosureIdx)]
-		/*line eval/vm.ergo:495:2*/ cell_5 := prog.Arena.ClosureCaps[int(cl_1.CapStart+insn.A)]
-		/*line eval/vm.ergo:496:2*/ var v_5 compiler_seval__Val
-		/*line eval/vm.ergo:496:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@496.11:205:1*/ n_inl4 := len(vm.Stack)
-			/*line eval/vm.ergo:496:2*/ if n_inl4 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@496.11:207:2*/ v_5 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@496.11:207:2*/ goto inl4
+		/*line eval/vm.ergo:498:2*/ fr_6 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:499:2*/ cl_1 := prog.Arena.Closures[int(fr_6.ClosureIdx)]
+		/*line eval/vm.ergo:500:2*/ cell_5 := prog.Arena.ClosureCaps[int(cl_1.CapStart+insn.A)]
+		/*line eval/vm.ergo:501:2*/ var v_5 compiler_seval__Val
+		/*line eval/vm.ergo:501:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@501.11:210:1*/ n_inl4 := len(vm.Stack)
+			/*line eval/vm.ergo:501:2*/ if n_inl4 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@501.11:212:2*/ v_5 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@501.11:212:2*/ goto inl4
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@496.11:209:1*/ v_5 = vm.Stack[n_inl4-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@496.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl4-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@501.11:214:1*/ v_5 = vm.Stack[n_inl4-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@501.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl4-1]
 		}
-		/*line eval/vm.ergo:496:2*/ inl4:
-		/*line eval/vm.ergo:496:2*/ {
+		/*line eval/vm.ergo:501:2*/ inl4:
+		/*line eval/vm.ergo:501:2*/ {
 		}
-		/*line eval/vm.ergo:497:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell_5)])
-		/*line eval/vm.ergo:498:2*/ vm.Cells[int(cell_5)] = v_5
-		/*line eval/vm.ergo:499:2*/ return
+		/*line eval/vm.ergo:502:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell_5)])
+		/*line eval/vm.ergo:503:2*/ vm.Cells[int(cell_5)] = v_5
+		/*line eval/vm.ergo:504:2*/ return
 	case uint8(17):
-		/*line eval/vm.ergo:502:2*/ fr_7 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:503:2*/ cl_2 := prog.Arena.Closures[int(fr_7.ClosureIdx)]
-		/*line eval/vm.ergo:504:2*/ cell_6 := prog.Arena.ClosureCaps[int(cl_2.CapStart+insn.A)]
-		/*line eval/vm.ergo:505:2*/ cur_2 := vm.Cells[int(cell_6)]
-		/*line eval/vm.ergo:506:2*/ if cur_2.Tag == uint8(12) {
-			/*line eval/vm.ergo:507:3*/ vm.pushVMVal(cur_2)
+		/*line eval/vm.ergo:507:2*/ fr_7 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:508:2*/ cl_2 := prog.Arena.Closures[int(fr_7.ClosureIdx)]
+		/*line eval/vm.ergo:509:2*/ cell_6 := prog.Arena.ClosureCaps[int(cl_2.CapStart+insn.A)]
+		/*line eval/vm.ergo:510:2*/ cur_2 := vm.Cells[int(cell_6)]
+		/*line eval/vm.ergo:511:2*/ if cur_2.Tag == uint8(12) {
+			/*line eval/vm.ergo:512:3*/ vm.pushVMVal(cur_2)
 		} else {
-			/*line eval/vm.ergo:509:3*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(12), Type: insn.C, Aux: cell_6, Data: uint64(0)})
+			/*line eval/vm.ergo:514:3*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(12), Type: insn.C, Aux: cell_6, Data: uint64(0)})
 		}
-		/*line eval/vm.ergo:511:2*/ return
+		/*line eval/vm.ergo:516:2*/ return
 	case uint8(18):
-		/*line eval/vm.ergo:514:2*/ gi := int(insn.A)
-		/*line eval/vm.ergo:515:6*/ v_6 := prog.ensureGlobalInit(env, vm, gi, insn.File, insn.Node)
-		/*line eval/vm.ergo:515:2*/ if !v_6 {
-			/*line eval/vm.ergo:516:3*/ return
+		/*line eval/vm.ergo:519:2*/ gi := int(insn.A)
+		/*line eval/vm.ergo:520:6*/ v_6 := prog.ensureGlobalInit(env, vm, gi, insn.File, insn.Node)
+		/*line eval/vm.ergo:520:2*/ if !v_6 {
+			/*line eval/vm.ergo:521:3*/ return
 		}
-		/*line eval/vm.ergo:518:2*/ v_7 := vm.Globals[gi]
-		/*line eval/vm.ergo:519:2*/ (&prog.Arena).RetainVal(v_7)
-		/*line eval/vm.ergo:520:2*/ vm.pushVMVal(v_7)
-		/*line eval/vm.ergo:521:2*/ return
+		/*line eval/vm.ergo:523:2*/ v_7 := vm.Globals[gi]
+		/*line eval/vm.ergo:524:2*/ (&prog.Arena).RetainVal(v_7)
+		/*line eval/vm.ergo:525:2*/ vm.pushVMVal(v_7)
+		/*line eval/vm.ergo:526:2*/ return
 	case uint8(19):
-		/*line eval/vm.ergo:524:2*/ gi_1 := int(insn.A)
-		/*line eval/vm.ergo:525:2*/ var v_8 compiler_seval__Val
-		/*line eval/vm.ergo:525:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@525.11:205:1*/ n_inl5 := len(vm.Stack)
-			/*line eval/vm.ergo:525:2*/ if n_inl5 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@525.11:207:2*/ v_8 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@525.11:207:2*/ goto inl5
+		/*line eval/vm.ergo:529:2*/ gi_1 := int(insn.A)
+		/*line eval/vm.ergo:530:2*/ var v_8 compiler_seval__Val
+		/*line eval/vm.ergo:530:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@530.11:210:1*/ n_inl5 := len(vm.Stack)
+			/*line eval/vm.ergo:530:2*/ if n_inl5 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@530.11:212:2*/ v_8 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@530.11:212:2*/ goto inl5
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@525.11:209:1*/ v_8 = vm.Stack[n_inl5-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@525.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl5-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@530.11:214:1*/ v_8 = vm.Stack[n_inl5-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@530.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl5-1]
 		}
-		/*line eval/vm.ergo:525:2*/ inl5:
-		/*line eval/vm.ergo:525:2*/ {
+		/*line eval/vm.ergo:530:2*/ inl5:
+		/*line eval/vm.ergo:530:2*/ {
 		}
-		/*line eval/vm.ergo:526:2*/ (&prog.Arena).ReleaseVal(vm.Globals[gi_1])
-		/*line eval/vm.ergo:527:2*/ vm.Globals[gi_1] = v_8
-		/*line eval/vm.ergo:528:2*/ return
+		/*line eval/vm.ergo:531:2*/ (&prog.Arena).ReleaseVal(vm.Globals[gi_1])
+		/*line eval/vm.ergo:532:2*/ vm.Globals[gi_1] = v_8
+		/*line eval/vm.ergo:533:2*/ return
 	case uint8(20):
-		/*line eval/vm.ergo:531:2*/ var r compiler_seval__Val
-		/*line eval/vm.ergo:531:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@531.11:205:1*/ n_inl6 := len(vm.Stack)
-			/*line eval/vm.ergo:531:2*/ if n_inl6 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@531.11:207:2*/ r = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@531.11:207:2*/ goto inl6
+		/*line eval/vm.ergo:536:2*/ var r compiler_seval__Val
+		/*line eval/vm.ergo:536:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@536.11:210:1*/ n_inl6 := len(vm.Stack)
+			/*line eval/vm.ergo:536:2*/ if n_inl6 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@536.11:212:2*/ r = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@536.11:212:2*/ goto inl6
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@531.11:209:1*/ r = vm.Stack[n_inl6-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@531.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl6-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@536.11:214:1*/ r = vm.Stack[n_inl6-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@536.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl6-1]
 		}
-		/*line eval/vm.ergo:531:2*/ inl6:
-		/*line eval/vm.ergo:531:2*/ {
+		/*line eval/vm.ergo:536:2*/ inl6:
+		/*line eval/vm.ergo:536:2*/ {
 		}
-		/*line eval/vm.ergo:532:2*/ if r.Tag != uint8(12) || int(r.Aux) >= len(vm.Cells) {
-			/*line eval/vm.ergo:533:3*/ vm.setVMFault(uint8(5), "runtime error: invalid borrow dereference", insn.File, insn.Node)
-			/*line eval/vm.ergo:534:3*/ return
+		/*line eval/vm.ergo:537:2*/ if r.Tag != uint8(12) || int(r.Aux) >= len(vm.Cells) {
+			/*line eval/vm.ergo:538:3*/ vm.setVMFault(uint8(5), "runtime error: invalid borrow dereference", insn.File, insn.Node)
+			/*line eval/vm.ergo:539:3*/ return
 		}
-		/*line eval/vm.ergo:536:2*/ v_9 := vm.Cells[int(r.Aux)]
-		/*line eval/vm.ergo:537:2*/ (&prog.Arena).RetainVal(v_9)
-		/*line eval/vm.ergo:538:2*/ vm.pushVMVal(v_9)
-		/*line eval/vm.ergo:539:2*/ return
+		/*line eval/vm.ergo:541:2*/ v_9 := vm.Cells[int(r.Aux)]
+		/*line eval/vm.ergo:542:2*/ (&prog.Arena).RetainVal(v_9)
+		/*line eval/vm.ergo:543:2*/ vm.pushVMVal(v_9)
+		/*line eval/vm.ergo:544:2*/ return
 	case uint8(21):
-		/*line eval/vm.ergo:542:2*/ var v_10 compiler_seval__Val
-		/*line eval/vm.ergo:542:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@542.11:205:1*/ n_inl7 := len(vm.Stack)
-			/*line eval/vm.ergo:542:2*/ if n_inl7 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@542.11:207:2*/ v_10 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@542.11:207:2*/ goto inl7
+		/*line eval/vm.ergo:547:2*/ var v_10 compiler_seval__Val
+		/*line eval/vm.ergo:547:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@547.11:210:1*/ n_inl7 := len(vm.Stack)
+			/*line eval/vm.ergo:547:2*/ if n_inl7 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@547.11:212:2*/ v_10 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@547.11:212:2*/ goto inl7
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@542.11:209:1*/ v_10 = vm.Stack[n_inl7-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@542.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl7-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@547.11:214:1*/ v_10 = vm.Stack[n_inl7-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@547.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl7-1]
 		}
-		/*line eval/vm.ergo:542:2*/ inl7:
-		/*line eval/vm.ergo:542:2*/ {
+		/*line eval/vm.ergo:547:2*/ inl7:
+		/*line eval/vm.ergo:547:2*/ {
 		}
-		/*line eval/vm.ergo:543:2*/ var r_1 compiler_seval__Val
-		/*line eval/vm.ergo:543:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@543.11:205:1*/ n_inl8 := len(vm.Stack)
-			/*line eval/vm.ergo:543:2*/ if n_inl8 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@543.11:207:2*/ r_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@543.11:207:2*/ goto inl8
+		/*line eval/vm.ergo:548:2*/ var r_1 compiler_seval__Val
+		/*line eval/vm.ergo:548:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@548.11:210:1*/ n_inl8 := len(vm.Stack)
+			/*line eval/vm.ergo:548:2*/ if n_inl8 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@548.11:212:2*/ r_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@548.11:212:2*/ goto inl8
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@543.11:209:1*/ r_1 = vm.Stack[n_inl8-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@543.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl8-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@548.11:214:1*/ r_1 = vm.Stack[n_inl8-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@548.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl8-1]
 		}
-		/*line eval/vm.ergo:543:2*/ inl8:
-		/*line eval/vm.ergo:543:2*/ {
+		/*line eval/vm.ergo:548:2*/ inl8:
+		/*line eval/vm.ergo:548:2*/ {
 		}
-		/*line eval/vm.ergo:544:2*/ if r_1.Tag != uint8(12) || int(r_1.Aux) >= len(vm.Cells) {
-			/*line eval/vm.ergo:545:3*/ vm.setVMFault(uint8(5), "runtime error: invalid borrow store", insn.File, insn.Node)
-			/*line eval/vm.ergo:546:3*/ return
+		/*line eval/vm.ergo:549:2*/ if r_1.Tag != uint8(12) || int(r_1.Aux) >= len(vm.Cells) {
+			/*line eval/vm.ergo:550:3*/ vm.setVMFault(uint8(5), "runtime error: invalid borrow store", insn.File, insn.Node)
+			/*line eval/vm.ergo:551:3*/ return
 		}
-		/*line eval/vm.ergo:548:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(r_1.Aux)])
-		/*line eval/vm.ergo:549:2*/ vm.Cells[int(r_1.Aux)] = v_10
-		/*line eval/vm.ergo:550:2*/ return
+		/*line eval/vm.ergo:553:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(r_1.Aux)])
+		/*line eval/vm.ergo:554:2*/ vm.Cells[int(r_1.Aux)] = v_10
+		/*line eval/vm.ergo:555:2*/ return
 	case uint8(25):
-		/*line eval/vm.ergo:553:2*/ var x compiler_seval__Val
-		/*line eval/vm.ergo:553:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@553.11:205:1*/ n_inl9 := len(vm.Stack)
-			/*line eval/vm.ergo:553:2*/ if n_inl9 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@553.11:207:2*/ x = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@553.11:207:2*/ goto inl9
+		/*line eval/vm.ergo:558:2*/ var x compiler_seval__Val
+		/*line eval/vm.ergo:558:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@558.11:210:1*/ n_inl9 := len(vm.Stack)
+			/*line eval/vm.ergo:558:2*/ if n_inl9 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@558.11:212:2*/ x = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@558.11:212:2*/ goto inl9
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@553.11:209:1*/ x = vm.Stack[n_inl9-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@553.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl9-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@558.11:214:1*/ x = vm.Stack[n_inl9-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@558.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl9-1]
 		}
-		/*line eval/vm.ergo:553:2*/ inl9:
-		/*line eval/vm.ergo:553:2*/ {
+		/*line eval/vm.ergo:558:2*/ inl9:
+		/*line eval/vm.ergo:558:2*/ {
 		}
-		/*line eval/vm.ergo:554:2*/ p := prog.Types.EvalUnary(prog.Arena, insn.Aux, x)
-		/*line eval/vm.ergo:554:2*/ res := p.F0
-		/*line eval/vm.ergo:554:2*/ err := p.F1
-		/*line eval/vm.ergo:555:2*/ (&prog.Arena).ReleaseVal(x)
-		/*line eval/vm.ergo:556:2*/ if err != "" {
-			/*line eval/vm.ergo:557:3*/ vm.setVMFault(uint8(5), err, insn.File, insn.Node)
-			/*line eval/vm.ergo:558:3*/ return
+		/*line eval/vm.ergo:559:2*/ p := prog.Types.EvalUnary(prog.Arena, insn.Aux, x)
+		/*line eval/vm.ergo:559:2*/ res := p.F0
+		/*line eval/vm.ergo:559:2*/ err := p.F1
+		/*line eval/vm.ergo:560:2*/ (&prog.Arena).ReleaseVal(x)
+		/*line eval/vm.ergo:561:2*/ if err != "" {
+			/*line eval/vm.ergo:562:3*/ vm.setVMFault(uint8(5), err, insn.File, insn.Node)
+			/*line eval/vm.ergo:563:3*/ return
 		}
-		/*line eval/vm.ergo:560:2*/ vm.pushVMVal(res)
-		/*line eval/vm.ergo:561:2*/ return
+		/*line eval/vm.ergo:565:2*/ vm.pushVMVal(res)
+		/*line eval/vm.ergo:566:2*/ return
 	case uint8(26):
-		/*line eval/vm.ergo:564:2*/ var y compiler_seval__Val
-		/*line eval/vm.ergo:564:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@564.11:205:1*/ n_inl10 := len(vm.Stack)
-			/*line eval/vm.ergo:564:2*/ if n_inl10 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@564.11:207:2*/ y = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@564.11:207:2*/ goto inl10
+		/*line eval/vm.ergo:569:2*/ var y compiler_seval__Val
+		/*line eval/vm.ergo:569:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@569.11:210:1*/ n_inl10 := len(vm.Stack)
+			/*line eval/vm.ergo:569:2*/ if n_inl10 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@569.11:212:2*/ y = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@569.11:212:2*/ goto inl10
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@564.11:209:1*/ y = vm.Stack[n_inl10-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@564.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl10-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@569.11:214:1*/ y = vm.Stack[n_inl10-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@569.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl10-1]
 		}
-		/*line eval/vm.ergo:564:2*/ inl10:
-		/*line eval/vm.ergo:564:2*/ {
+		/*line eval/vm.ergo:569:2*/ inl10:
+		/*line eval/vm.ergo:569:2*/ {
 		}
-		/*line eval/vm.ergo:565:2*/ var x_1 compiler_seval__Val
-		/*line eval/vm.ergo:565:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@565.11:205:1*/ n_inl11 := len(vm.Stack)
-			/*line eval/vm.ergo:565:2*/ if n_inl11 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@565.11:207:2*/ x_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@565.11:207:2*/ goto inl11
+		/*line eval/vm.ergo:570:2*/ var x_1 compiler_seval__Val
+		/*line eval/vm.ergo:570:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@570.11:210:1*/ n_inl11 := len(vm.Stack)
+			/*line eval/vm.ergo:570:2*/ if n_inl11 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@570.11:212:2*/ x_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@570.11:212:2*/ goto inl11
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@565.11:209:1*/ x_1 = vm.Stack[n_inl11-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@565.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl11-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@570.11:214:1*/ x_1 = vm.Stack[n_inl11-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@570.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl11-1]
 		}
-		/*line eval/vm.ergo:565:2*/ inl11:
-		/*line eval/vm.ergo:565:2*/ {
+		/*line eval/vm.ergo:570:2*/ inl11:
+		/*line eval/vm.ergo:570:2*/ {
 		}
-		/*line eval/vm.ergo:566:2*/ outT := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:567:2*/ p_1 := ergo__CloneTypePool(prog.Types).EvalBinary(&prog.Arena, insn.Aux, outT, x_1, y)
-		/*line eval/vm.ergo:567:2*/ res_1 := p_1.F0
-		/*line eval/vm.ergo:567:2*/ err_1 := p_1.F1
-		/*line eval/vm.ergo:568:2*/ cmpOp := insn.Aux == uint8(41) || insn.Aux == uint8(46) || insn.Aux == uint8(42) || insn.Aux == uint8(47) || insn.Aux == uint8(43) || insn.Aux == uint8(48)
-		/*line eval/vm.ergo:569:2*/ if err_1 == "" && cmpOp {
-			/*line eval/vm.ergo:570:3*/ if vm.LastCmpValid {
-				/*line eval/vm.ergo:571:4*/ (&prog.Arena).ReleaseVal(vm.LastCmpLeft)
-				/*line eval/vm.ergo:572:4*/ (&prog.Arena).ReleaseVal(vm.LastCmpRight)
+		/*line eval/vm.ergo:571:2*/ outT := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:572:2*/ p_1 := ergo__CloneTypePool(prog.Types).EvalBinary(&prog.Arena, insn.Aux, outT, x_1, y)
+		/*line eval/vm.ergo:572:2*/ res_1 := p_1.F0
+		/*line eval/vm.ergo:572:2*/ err_1 := p_1.F1
+		/*line eval/vm.ergo:573:2*/ cmpOp := insn.Aux == uint8(41) || insn.Aux == uint8(46) || insn.Aux == uint8(42) || insn.Aux == uint8(47) || insn.Aux == uint8(43) || insn.Aux == uint8(48)
+		/*line eval/vm.ergo:574:2*/ if err_1 == "" && cmpOp {
+			/*line eval/vm.ergo:575:3*/ if vm.LastCmpValid {
+				/*line eval/vm.ergo:576:4*/ (&prog.Arena).ReleaseVal(vm.LastCmpLeft)
+				/*line eval/vm.ergo:577:4*/ (&prog.Arena).ReleaseVal(vm.LastCmpRight)
 			}
-			/*line eval/vm.ergo:574:3*/ (&prog.Arena).RetainVal(x_1)
-			/*line eval/vm.ergo:575:3*/ (&prog.Arena).RetainVal(y)
-			/*line eval/vm.ergo:576:3*/ vm.LastCmpValid = true
-			/*line eval/vm.ergo:577:3*/ vm.LastCmpNode = insn.Node
-			/*line eval/vm.ergo:578:3*/ vm.LastCmpLeft = x_1
-			/*line eval/vm.ergo:579:3*/ vm.LastCmpRight = y
+			/*line eval/vm.ergo:579:3*/ (&prog.Arena).RetainVal(x_1)
+			/*line eval/vm.ergo:580:3*/ (&prog.Arena).RetainVal(y)
+			/*line eval/vm.ergo:581:3*/ vm.LastCmpValid = true
+			/*line eval/vm.ergo:582:3*/ vm.LastCmpNode = insn.Node
+			/*line eval/vm.ergo:583:3*/ vm.LastCmpLeft = x_1
+			/*line eval/vm.ergo:584:3*/ vm.LastCmpRight = y
 		}
-		/*line eval/vm.ergo:581:2*/ (&prog.Arena).ReleaseVal(x_1)
-		/*line eval/vm.ergo:582:2*/ (&prog.Arena).ReleaseVal(y)
-		/*line eval/vm.ergo:583:2*/ if err_1 != "" {
-			/*line eval/vm.ergo:584:3*/ vm.setVMFault(uint8(5), err_1, insn.File, insn.Node)
-			/*line eval/vm.ergo:585:3*/ return
+		/*line eval/vm.ergo:586:2*/ (&prog.Arena).ReleaseVal(x_1)
+		/*line eval/vm.ergo:587:2*/ (&prog.Arena).ReleaseVal(y)
+		/*line eval/vm.ergo:588:2*/ if err_1 != "" {
+			/*line eval/vm.ergo:589:3*/ vm.setVMFault(uint8(5), err_1, insn.File, insn.Node)
+			/*line eval/vm.ergo:590:3*/ return
 		}
-		/*line eval/vm.ergo:587:2*/ vm.pushVMVal(res_1)
-		/*line eval/vm.ergo:588:2*/ return
+		/*line eval/vm.ergo:592:2*/ vm.pushVMVal(res_1)
+		/*line eval/vm.ergo:593:2*/ return
 	case uint8(27):
-		/*line eval/vm.ergo:591:2*/ var x_2 compiler_seval__Val
-		/*line eval/vm.ergo:591:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@591.11:205:1*/ n_inl12 := len(vm.Stack)
-			/*line eval/vm.ergo:591:2*/ if n_inl12 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@591.11:207:2*/ x_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@591.11:207:2*/ goto inl12
+		/*line eval/vm.ergo:596:2*/ var x_2 compiler_seval__Val
+		/*line eval/vm.ergo:596:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@596.11:210:1*/ n_inl12 := len(vm.Stack)
+			/*line eval/vm.ergo:596:2*/ if n_inl12 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@596.11:212:2*/ x_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@596.11:212:2*/ goto inl12
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@591.11:209:1*/ x_2 = vm.Stack[n_inl12-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@591.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl12-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@596.11:214:1*/ x_2 = vm.Stack[n_inl12-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@596.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl12-1]
 		}
-		/*line eval/vm.ergo:591:2*/ inl12:
-		/*line eval/vm.ergo:591:2*/ {
+		/*line eval/vm.ergo:596:2*/ inl12:
+		/*line eval/vm.ergo:596:2*/ {
 		}
-		/*line eval/vm.ergo:592:2*/ targetT := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:593:2*/ if insn.Aux == uint8(2) && (x_2.Tag == uint8(2) || x_2.Tag == uint8(3)) && prog.Types.UnderlyingKind(targetT) == uint8(2) {
-			/*line eval/vm.ergo:594:3*/ msg := prog.Types.convFault(targetT, x_2)
-			/*line eval/vm.ergo:595:3*/ if msg != "" {
-				/*line eval/vm.ergo:596:4*/ (&prog.Arena).ReleaseVal(x_2)
-				/*line eval/vm.ergo:597:4*/ vm.setVMFault(uint8(5), msg, insn.File, insn.Node)
-				/*line eval/vm.ergo:598:4*/ return
+		/*line eval/vm.ergo:597:2*/ targetT := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:598:2*/ if insn.Aux == uint8(2) && (x_2.Tag == uint8(2) || x_2.Tag == uint8(3)) && prog.Types.UnderlyingKind(targetT) == uint8(2) {
+			/*line eval/vm.ergo:599:3*/ msg := prog.Types.convFault(targetT, x_2)
+			/*line eval/vm.ergo:600:3*/ if msg != "" {
+				/*line eval/vm.ergo:601:4*/ (&prog.Arena).ReleaseVal(x_2)
+				/*line eval/vm.ergo:602:4*/ vm.setVMFault(uint8(5), msg, insn.File, insn.Node)
+				/*line eval/vm.ergo:603:4*/ return
 			}
 		}
-		/*line eval/vm.ergo:601:19*/ p_2 := ergo__CloneTypePool(prog.Types).ConvertVal(env, &prog.Arena, targetT, x_2)
-		/*line eval/vm.ergo:601:2*/ res_2 := p_2.F0
-		/*line eval/vm.ergo:601:2*/ err_2 := p_2.F1
-		/*line eval/vm.ergo:602:2*/ (&prog.Arena).ReleaseVal(x_2)
-		/*line eval/vm.ergo:603:2*/ if err_2 != "" {
-			/*line eval/vm.ergo:604:3*/ vm.setVMFault(uint8(5), err_2, insn.File, insn.Node)
-			/*line eval/vm.ergo:605:3*/ return
+		/*line eval/vm.ergo:606:19*/ p_2 := ergo__CloneTypePool(prog.Types).ConvertVal(env, &prog.Arena, targetT, x_2)
+		/*line eval/vm.ergo:606:2*/ res_2 := p_2.F0
+		/*line eval/vm.ergo:606:2*/ err_2 := p_2.F1
+		/*line eval/vm.ergo:607:2*/ (&prog.Arena).ReleaseVal(x_2)
+		/*line eval/vm.ergo:608:2*/ if err_2 != "" {
+			/*line eval/vm.ergo:609:3*/ vm.setVMFault(uint8(5), err_2, insn.File, insn.Node)
+			/*line eval/vm.ergo:610:3*/ return
 		}
-		/*line eval/vm.ergo:607:2*/ vm.pushVMVal(res_2)
-		/*line eval/vm.ergo:608:2*/ return
+		/*line eval/vm.ergo:612:2*/ vm.pushVMVal(res_2)
+		/*line eval/vm.ergo:613:2*/ return
 	case uint8(28):
-		/*line eval/vm.ergo:611:2*/ var x_3 compiler_seval__Val
-		/*line eval/vm.ergo:611:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@611.11:205:1*/ n_inl13 := len(vm.Stack)
-			/*line eval/vm.ergo:611:2*/ if n_inl13 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@611.11:207:2*/ x_3 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@611.11:207:2*/ goto inl13
+		/*line eval/vm.ergo:616:2*/ var x_3 compiler_seval__Val
+		/*line eval/vm.ergo:616:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@616.11:210:1*/ n_inl13 := len(vm.Stack)
+			/*line eval/vm.ergo:616:2*/ if n_inl13 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@616.11:212:2*/ x_3 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@616.11:212:2*/ goto inl13
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@611.11:209:1*/ x_3 = vm.Stack[n_inl13-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@611.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl13-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@616.11:214:1*/ x_3 = vm.Stack[n_inl13-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@616.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl13-1]
 		}
-		/*line eval/vm.ergo:611:2*/ inl13:
-		/*line eval/vm.ergo:611:2*/ {
+		/*line eval/vm.ergo:616:2*/ inl13:
+		/*line eval/vm.ergo:616:2*/ {
 		}
-		/*line eval/vm.ergo:612:2*/ var s string
-		/*line eval/vm.ergo:612:2*/ {
-			/*line eval/vm.ergo:612:28*/ p0_inl14 := prog.Types
-			/*line eval/vm.ergo:612:40*/ p1_inl14 := prog.Arena
-			/*line eval/vm.ergo:612:2*/ if x_3.Tag == uint8(5) {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@612.11:975:2*/ s = p1_inl14.ReadStr(x_3)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@612.11:975:2*/ goto inl14
+		/*line eval/vm.ergo:617:2*/ var s string
+		/*line eval/vm.ergo:617:2*/ {
+			/*line eval/vm.ergo:617:28*/ p0_inl14 := prog.Types
+			/*line eval/vm.ergo:617:40*/ p1_inl14 := prog.Arena
+			/*line eval/vm.ergo:617:2*/ if x_3.Tag == uint8(5) {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@617.11:975:2*/ s = p1_inl14.ReadStr(x_3)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@617.11:975:2*/ goto inl14
 			}
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@612.11:977:1*/ s = p0_inl14.DescribeVal(p1_inl14, x_3)
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@617.11:977:1*/ s = p0_inl14.DescribeVal(p1_inl14, x_3)
 		}
-		/*line eval/vm.ergo:612:2*/ inl14:
-		/*line eval/vm.ergo:612:2*/ {
+		/*line eval/vm.ergo:617:2*/ inl14:
+		/*line eval/vm.ergo:617:2*/ {
 		}
-		/*line eval/vm.ergo:613:2*/ (&prog.Arena).ReleaseVal(x_3)
-		/*line eval/vm.ergo:614:2*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), s))
-		/*line eval/vm.ergo:615:2*/ return
+		/*line eval/vm.ergo:618:2*/ (&prog.Arena).ReleaseVal(x_3)
+		/*line eval/vm.ergo:619:2*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), s))
+		/*line eval/vm.ergo:620:2*/ return
 	case uint8(30):
-		/*line eval/vm.ergo:618:2*/ n := int(insn.A)
-		/*line eval/vm.ergo:619:2*/ base := len(vm.Stack) - n
-		/*line eval/vm.ergo:620:2*/ b_1 := strings__Builder{buf: []uint8{}}
-		/*line eval/vm.ergo:621:2*/ pc := 1024
-		/*line eval/vm.ergo:621:2*/ for i := range n {
-			/*line eval/vm.ergo:622:3*/ (&b_1).WriteString(prog.Arena.ReadStr(vm.Stack[base+i]))
-			/*line eval/vm.ergo:621:2*/ {
-				/*line eval/vm.ergo:621:2*/ pc -= 1
-				/*line eval/vm.ergo:621:2*/ if pc == 0 {
-					/*line eval/vm.ergo:621:2*/ pc = 1024
-					/*line eval/vm.ergo:621:2*/ env.task.Check()
+		/*line eval/vm.ergo:623:2*/ n := int(insn.A)
+		/*line eval/vm.ergo:624:2*/ base := len(vm.Stack) - n
+		/*line eval/vm.ergo:625:2*/ b_1 := strings__Builder{buf: []uint8{}}
+		/*line eval/vm.ergo:626:2*/ pc := 1024
+		/*line eval/vm.ergo:626:2*/ for i := range n {
+			/*line eval/vm.ergo:627:3*/ (&b_1).WriteString(prog.Arena.ReadStr(vm.Stack[base+i]))
+			/*line eval/vm.ergo:626:2*/ {
+				/*line eval/vm.ergo:626:2*/ pc -= 1
+				/*line eval/vm.ergo:626:2*/ if pc == 0 {
+					/*line eval/vm.ergo:626:2*/ pc = 1024
+					/*line eval/vm.ergo:626:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:624:2*/ vm.Stack = vm.Stack[0:base]
-		/*line eval/vm.ergo:625:12*/ out := b_1.ergo__strings__StringOwned(env)
-		/*line eval/vm.ergo:626:10*/ vm.chargeAllocBytesDropped(ergo.Narrow[uint64, int](len(out), "uint64", "vm.ergo:626:32"), insn.File, insn.Node)
-		/*line eval/vm.ergo:627:2*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), out))
-		/*line eval/vm.ergo:628:2*/ return
+		/*line eval/vm.ergo:629:2*/ vm.Stack = vm.Stack[0:base]
+		/*line eval/vm.ergo:630:12*/ out := b_1.ergo__strings__StringOwned(env)
+		/*line eval/vm.ergo:631:10*/ vm.chargeAllocBytesDropped(ergo.Narrow[uint64, int](len(out), "uint64", "vm.ergo:631:32"), insn.File, insn.Node)
+		/*line eval/vm.ergo:632:2*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), out))
+		/*line eval/vm.ergo:633:2*/ return
 	case uint8(29):
-		/*line eval/vm.ergo:631:2*/ var x_4 compiler_seval__Val
-		/*line eval/vm.ergo:631:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@631.11:205:1*/ n_inl15 := len(vm.Stack)
-			/*line eval/vm.ergo:631:2*/ if n_inl15 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@631.11:207:2*/ x_4 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@631.11:207:2*/ goto inl15
+		/*line eval/vm.ergo:636:2*/ var x_4 compiler_seval__Val
+		/*line eval/vm.ergo:636:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@636.11:210:1*/ n_inl15 := len(vm.Stack)
+			/*line eval/vm.ergo:636:2*/ if n_inl15 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@636.11:212:2*/ x_4 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@636.11:212:2*/ goto inl15
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@631.11:209:1*/ x_4 = vm.Stack[n_inl15-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@631.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl15-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@636.11:214:1*/ x_4 = vm.Stack[n_inl15-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@636.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl15-1]
 		}
-		/*line eval/vm.ergo:631:2*/ inl15:
-		/*line eval/vm.ergo:631:2*/ {
+		/*line eval/vm.ergo:636:2*/ inl15:
+		/*line eval/vm.ergo:636:2*/ {
 		}
-		/*line eval/vm.ergo:632:2*/ targetT_1 := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:633:2*/ ok := prog.Types.MatchesType(x_4.Type, targetT_1)
-		/*line eval/vm.ergo:634:2*/ (&prog.Arena).ReleaseVal(x_4)
-		/*line eval/vm.ergo:635:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), ok))
-		/*line eval/vm.ergo:636:2*/ return
+		/*line eval/vm.ergo:637:2*/ targetT_1 := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:638:2*/ ok := prog.Types.MatchesType(x_4.Type, targetT_1)
+		/*line eval/vm.ergo:639:2*/ (&prog.Arena).ReleaseVal(x_4)
+		/*line eval/vm.ergo:640:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), ok))
+		/*line eval/vm.ergo:641:2*/ return
 	}
-	/*line eval/vm.ergo:638:1*/ if op == uint8(32) || op == uint8(33) || op == uint8(35) || op == uint8(36) {
-		/*line eval/vm.ergo:639:2*/ n_1 := int(insn.B)
-		/*line eval/vm.ergo:640:2*/ base_1 := len(vm.Stack) - n_1
-		/*line eval/vm.ergo:641:2*/ var vals []compiler_seval__Val
-		/*line eval/vm.ergo:641:2*/ {
-			/*line eval/vm.ergo:641:17*/ vals = make([]compiler_seval__Val, 0, n_1)
+	/*line eval/vm.ergo:643:1*/ if op == uint8(32) || op == uint8(33) || op == uint8(35) || op == uint8(36) {
+		/*line eval/vm.ergo:644:2*/ n_1 := int(insn.B)
+		/*line eval/vm.ergo:645:2*/ base_1 := len(vm.Stack) - n_1
+		/*line eval/vm.ergo:646:2*/ var vals []compiler_seval__Val
+		/*line eval/vm.ergo:646:2*/ {
+			/*line eval/vm.ergo:646:17*/ vals = make([]compiler_seval__Val, 0, n_1)
 		}
-		/*line eval/vm.ergo:642:2*/ pc_1 := 1024
-		/*line eval/vm.ergo:642:2*/ for i_1 := range n_1 {
-			/*line eval/vm.ergo:643:3*/ vals = append(vals, vm.Stack[base_1+i_1])
-			/*line eval/vm.ergo:642:2*/ {
-				/*line eval/vm.ergo:642:2*/ pc_1 -= 1
-				/*line eval/vm.ergo:642:2*/ if pc_1 == 0 {
-					/*line eval/vm.ergo:642:2*/ pc_1 = 1024
-					/*line eval/vm.ergo:642:2*/ env.task.Check()
+		/*line eval/vm.ergo:647:2*/ pc_1 := 1024
+		/*line eval/vm.ergo:647:2*/ for i_1 := range n_1 {
+			/*line eval/vm.ergo:648:3*/ vals = append(vals, vm.Stack[base_1+i_1])
+			/*line eval/vm.ergo:647:2*/ {
+				/*line eval/vm.ergo:647:2*/ pc_1 -= 1
+				/*line eval/vm.ergo:647:2*/ if pc_1 == 0 {
+					/*line eval/vm.ergo:647:2*/ pc_1 = 1024
+					/*line eval/vm.ergo:647:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:645:2*/ vm.Stack = vm.Stack[0:base_1]
-		/*line eval/vm.ergo:646:2*/ t_1 := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:647:2*/ if !vm.chargeAllocBytes(ergo.Narrow[uint64, int](n_1, "uint64", "vm.ergo:647:28")*uint64(16), insn.File, insn.Node) {
-			/*line eval/vm.ergo:648:3*/ return
+		/*line eval/vm.ergo:650:2*/ vm.Stack = vm.Stack[0:base_1]
+		/*line eval/vm.ergo:651:2*/ t_1 := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:652:2*/ if !vm.chargeAllocBytes(ergo.Narrow[uint64, int](n_1, "uint64", "vm.ergo:652:28")*uint64(16), insn.File, insn.Node) {
+			/*line eval/vm.ergo:653:3*/ return
 		}
-		/*line eval/vm.ergo:650:10*/ var v_13 compiler_seval__Val
-		/*line eval/vm.ergo:650:10*/ if op == uint8(32) {
-			/*line eval/vm.ergo:651:3*/ v_13 = (&prog.Arena).MakeTupleVal(t_1, vals)
+		/*line eval/vm.ergo:655:10*/ var v_13 compiler_seval__Val
+		/*line eval/vm.ergo:655:10*/ if op == uint8(32) {
+			/*line eval/vm.ergo:656:3*/ v_13 = (&prog.Arena).MakeTupleVal(t_1, vals)
 		} else {
-			/*line eval/vm.ergo:652:9*/ if op == uint8(33) {
-				/*line eval/vm.ergo:653:3*/ v_13 = (&prog.Arena).MakeRecordVal(t_1, vals)
+			/*line eval/vm.ergo:657:9*/ if op == uint8(33) {
+				/*line eval/vm.ergo:658:3*/ v_13 = (&prog.Arena).MakeRecordVal(t_1, vals)
 			} else {
-				/*line eval/vm.ergo:654:9*/ if op == uint8(35) {
-					/*line eval/vm.ergo:655:3*/ v_13 = (&prog.Arena).MakeSliceVal(t_1, vals, ergo.Narrow[uint32, int](n_1, "uint32", "vm.ergo:655:39"))
+				/*line eval/vm.ergo:659:9*/ if op == uint8(35) {
+					/*line eval/vm.ergo:660:3*/ v_13 = (&prog.Arena).MakeSliceVal(t_1, vals, ergo.Narrow[uint32, int](n_1, "uint32", "vm.ergo:660:39"))
 				} else {
-					/*line eval/vm.ergo:657:3*/ v_13 = (&prog.Arena).MakeArrayVal(t_1, vals)
+					/*line eval/vm.ergo:662:3*/ v_13 = (&prog.Arena).MakeArrayVal(t_1, vals)
 				}
 			}
 		}
-		/*line eval/vm.ergo:659:2*/ pc_2 := 1024
-		/*line eval/vm.ergo:659:2*/ for _, old := range vals {
-			/*line eval/vm.ergo:659:20*/ (&prog.Arena).ReleaseVal(old)
-			/*line eval/vm.ergo:659:2*/ {
-				/*line eval/vm.ergo:659:2*/ pc_2 -= 1
-				/*line eval/vm.ergo:659:2*/ if pc_2 == 0 {
-					/*line eval/vm.ergo:659:2*/ pc_2 = 1024
-					/*line eval/vm.ergo:659:2*/ env.task.Check()
+		/*line eval/vm.ergo:664:2*/ pc_2 := 1024
+		/*line eval/vm.ergo:664:2*/ for _, old := range vals {
+			/*line eval/vm.ergo:664:20*/ (&prog.Arena).ReleaseVal(old)
+			/*line eval/vm.ergo:664:2*/ {
+				/*line eval/vm.ergo:664:2*/ pc_2 -= 1
+				/*line eval/vm.ergo:664:2*/ if pc_2 == 0 {
+					/*line eval/vm.ergo:664:2*/ pc_2 = 1024
+					/*line eval/vm.ergo:664:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:660:2*/ vm.pushVMVal(v_13)
-		/*line eval/vm.ergo:661:2*/ return
+		/*line eval/vm.ergo:665:2*/ vm.pushVMVal(v_13)
+		/*line eval/vm.ergo:666:2*/ return
 	}
-	/*line eval/vm.ergo:663:1*/ switch op {
+	/*line eval/vm.ergo:668:1*/ switch op {
 	case uint8(34):
-		/*line eval/vm.ergo:664:2*/ n_2 := int(insn.B)
-		/*line eval/vm.ergo:665:2*/ base_2 := len(vm.Stack) - n_2 - 1
-		/*line eval/vm.ergo:666:2*/ recBase := vm.Stack[base_2]
-		/*line eval/vm.ergo:667:2*/ fc := int(prog.Arena.PackLen(recBase))
-		/*line eval/vm.ergo:668:2*/ var fields []compiler_seval__Val
-		/*line eval/vm.ergo:668:2*/ {
-			/*line eval/vm.ergo:668:19*/ fields = make([]compiler_seval__Val, 0, fc)
+		/*line eval/vm.ergo:669:2*/ n_2 := int(insn.B)
+		/*line eval/vm.ergo:670:2*/ base_2 := len(vm.Stack) - n_2 - 1
+		/*line eval/vm.ergo:671:2*/ recBase := vm.Stack[base_2]
+		/*line eval/vm.ergo:672:2*/ fc := int(prog.Arena.PackLen(recBase))
+		/*line eval/vm.ergo:673:2*/ var fields []compiler_seval__Val
+		/*line eval/vm.ergo:673:2*/ {
+			/*line eval/vm.ergo:673:19*/ fields = make([]compiler_seval__Val, 0, fc)
 		}
-		/*line eval/vm.ergo:669:2*/ pc_3 := 1024
-		/*line eval/vm.ergo:669:2*/ for i_2 := range fc {
-			/*line eval/vm.ergo:670:3*/ fields = append(fields, prog.Arena.ReadPackElem(recBase, ergo.Narrow[uint32, int](i_2, "uint32", "vm.ergo:670:61")))
-			/*line eval/vm.ergo:669:2*/ {
-				/*line eval/vm.ergo:669:2*/ pc_3 -= 1
-				/*line eval/vm.ergo:669:2*/ if pc_3 == 0 {
-					/*line eval/vm.ergo:669:2*/ pc_3 = 1024
-					/*line eval/vm.ergo:669:2*/ env.task.Check()
+		/*line eval/vm.ergo:674:2*/ pc_3 := 1024
+		/*line eval/vm.ergo:674:2*/ for i_2 := range fc {
+			/*line eval/vm.ergo:675:3*/ fields = append(fields, prog.Arena.ReadPackElem(recBase, ergo.Narrow[uint32, int](i_2, "uint32", "vm.ergo:675:61")))
+			/*line eval/vm.ergo:674:2*/ {
+				/*line eval/vm.ergo:674:2*/ pc_3 -= 1
+				/*line eval/vm.ergo:674:2*/ if pc_3 == 0 {
+					/*line eval/vm.ergo:674:2*/ pc_3 = 1024
+					/*line eval/vm.ergo:674:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:672:2*/ pc_4 := 1024
-		/*line eval/vm.ergo:672:2*/ for i_3 := range n_2 {
-			/*line eval/vm.ergo:673:3*/ fldIdx := int(prog.UpdateFields[int(insn_C)+i_3])
-			/*line eval/vm.ergo:674:3*/ if fldIdx < len(fields) {
-				/*line eval/vm.ergo:675:4*/ fields[fldIdx] = vm.Stack[base_2+1+i_3]
+		/*line eval/vm.ergo:677:2*/ pc_4 := 1024
+		/*line eval/vm.ergo:677:2*/ for i_3 := range n_2 {
+			/*line eval/vm.ergo:678:3*/ fldIdx := int(prog.UpdateFields[int(insn_C)+i_3])
+			/*line eval/vm.ergo:679:3*/ if fldIdx < len(fields) {
+				/*line eval/vm.ergo:680:4*/ fields[fldIdx] = vm.Stack[base_2+1+i_3]
 			}
-			/*line eval/vm.ergo:676:3*/ {
-				/*line eval/vm.ergo:672:2*/ pc_4 -= 1
-				/*line eval/vm.ergo:676:3*/ if pc_4 == 0 {
-					/*line eval/vm.ergo:672:2*/ pc_4 = 1024
-					/*line eval/vm.ergo:672:2*/ env.task.Check()
+			/*line eval/vm.ergo:681:3*/ {
+				/*line eval/vm.ergo:677:2*/ pc_4 -= 1
+				/*line eval/vm.ergo:681:3*/ if pc_4 == 0 {
+					/*line eval/vm.ergo:677:2*/ pc_4 = 1024
+					/*line eval/vm.ergo:677:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:678:2*/ r_2 := ergo__Range[int]{Start: base_2, End: len(vm.Stack)}
-		/*line eval/vm.ergo:678:2*/ pc_5 := 1024
-		/*line eval/vm.ergo:678:2*/ for k := r_2.Start; k < r_2.End; k++ {
-			/*line eval/vm.ergo:679:3*/ (&prog.Arena).ReleaseVal(vm.Stack[k])
-			/*line eval/vm.ergo:678:2*/ {
-				/*line eval/vm.ergo:678:2*/ pc_5 -= 1
-				/*line eval/vm.ergo:678:2*/ if pc_5 == 0 {
-					/*line eval/vm.ergo:678:2*/ pc_5 = 1024
-					/*line eval/vm.ergo:678:2*/ env.task.Check()
+		/*line eval/vm.ergo:683:2*/ r_2 := ergo__Range[int]{Start: base_2, End: len(vm.Stack)}
+		/*line eval/vm.ergo:683:2*/ pc_5 := 1024
+		/*line eval/vm.ergo:683:2*/ for k := r_2.Start; k < r_2.End; k++ {
+			/*line eval/vm.ergo:684:3*/ (&prog.Arena).ReleaseVal(vm.Stack[k])
+			/*line eval/vm.ergo:683:2*/ {
+				/*line eval/vm.ergo:683:2*/ pc_5 -= 1
+				/*line eval/vm.ergo:683:2*/ if pc_5 == 0 {
+					/*line eval/vm.ergo:683:2*/ pc_5 = 1024
+					/*line eval/vm.ergo:683:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:681:2*/ vm.Stack = vm.Stack[0:base_2]
-		/*line eval/vm.ergo:682:2*/ t_2 := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:683:2*/ vm.pushVMVal((&prog.Arena).MakeRecordVal(t_2, fields))
-		/*line eval/vm.ergo:684:2*/ return
+		/*line eval/vm.ergo:686:2*/ vm.Stack = vm.Stack[0:base_2]
+		/*line eval/vm.ergo:687:2*/ t_2 := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:688:2*/ vm.pushVMVal((&prog.Arena).MakeRecordVal(t_2, fields))
+		/*line eval/vm.ergo:689:2*/ return
 	case uint8(37):
-		/*line eval/vm.ergo:687:2*/ n_3 := int(insn.B)
-		/*line eval/vm.ergo:688:2*/ base_3 := len(vm.Stack) - n_3*2
-		/*line eval/vm.ergo:689:2*/ t_3 := (*prog).resolveFrameType(*vm, insn.A)
-		/*line eval/vm.ergo:690:2*/ m := (&prog.Arena).MakeEmptyMap(t_3)
-		/*line eval/vm.ergo:691:2*/ pc_6 := 1024
-		/*line eval/vm.ergo:691:2*/ for i_4 := range n_3 {
-			/*line eval/vm.ergo:692:3*/ k_1 := vm.Stack[base_3+i_4*2]
-			/*line eval/vm.ergo:693:3*/ v_14 := vm.Stack[base_3+i_4*2+1]
-			/*line eval/vm.ergo:694:3*/ nextM := ergo__CloneTypePool(prog.Types).MapPutValCOW(&prog.Arena, m, k_1, v_14)
-			/*line eval/vm.ergo:695:3*/ (&prog.Arena).ReleaseVal(m)
-			/*line eval/vm.ergo:696:3*/ (&prog.Arena).ReleaseVal(k_1)
-			/*line eval/vm.ergo:697:3*/ (&prog.Arena).ReleaseVal(v_14)
-			/*line eval/vm.ergo:698:3*/ m = nextM
-			/*line eval/vm.ergo:691:2*/ {
-				/*line eval/vm.ergo:691:2*/ pc_6 -= 1
-				/*line eval/vm.ergo:691:2*/ if pc_6 == 0 {
-					/*line eval/vm.ergo:691:2*/ pc_6 = 1024
-					/*line eval/vm.ergo:691:2*/ env.task.Check()
+		/*line eval/vm.ergo:692:2*/ n_3 := int(insn.B)
+		/*line eval/vm.ergo:693:2*/ base_3 := len(vm.Stack) - n_3*2
+		/*line eval/vm.ergo:694:2*/ t_3 := (*prog).resolveFrameType(*vm, insn.A)
+		/*line eval/vm.ergo:695:2*/ m := (&prog.Arena).MakeEmptyMap(t_3)
+		/*line eval/vm.ergo:696:2*/ pc_6 := 1024
+		/*line eval/vm.ergo:696:2*/ for i_4 := range n_3 {
+			/*line eval/vm.ergo:697:3*/ k_1 := vm.Stack[base_3+i_4*2]
+			/*line eval/vm.ergo:698:3*/ v_14 := vm.Stack[base_3+i_4*2+1]
+			/*line eval/vm.ergo:699:3*/ nextM := ergo__CloneTypePool(prog.Types).MapPutValCOW(&prog.Arena, m, k_1, v_14)
+			/*line eval/vm.ergo:700:3*/ (&prog.Arena).ReleaseVal(m)
+			/*line eval/vm.ergo:701:3*/ (&prog.Arena).ReleaseVal(k_1)
+			/*line eval/vm.ergo:702:3*/ (&prog.Arena).ReleaseVal(v_14)
+			/*line eval/vm.ergo:703:3*/ m = nextM
+			/*line eval/vm.ergo:696:2*/ {
+				/*line eval/vm.ergo:696:2*/ pc_6 -= 1
+				/*line eval/vm.ergo:696:2*/ if pc_6 == 0 {
+					/*line eval/vm.ergo:696:2*/ pc_6 = 1024
+					/*line eval/vm.ergo:696:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:700:2*/ vm.Stack = vm.Stack[0:base_3]
-		/*line eval/vm.ergo:701:2*/ vm.pushVMVal(m)
-		/*line eval/vm.ergo:702:2*/ return
+		/*line eval/vm.ergo:705:2*/ vm.Stack = vm.Stack[0:base_3]
+		/*line eval/vm.ergo:706:2*/ vm.pushVMVal(m)
+		/*line eval/vm.ergo:707:2*/ return
 	case uint8(38):
-		/*line eval/vm.ergo:705:2*/ fr_8 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:706:2*/ tpl := prog.ClosureTpls[int(insn.B)]
-		/*line eval/vm.ergo:707:2*/ capStart := ergo.Narrow[uint32, int](len(prog.Arena.ClosureCaps), "uint32", "vm.ergo:707:18")
-		/*line eval/vm.ergo:708:2*/ r_3 := ergo__Range[int]{Start: 0, End: int(tpl.Len)}
-		/*line eval/vm.ergo:708:2*/ pc_7 := 1024
-		/*line eval/vm.ergo:708:2*/ for i_5 := r_3.Start; i_5 < r_3.End; i_5++ {
-			/*line eval/vm.ergo:709:3*/ cref := prog.CapRefs[int(tpl.Start)+i_5]
-			/*line eval/vm.ergo:710:14*/ var cell_7 uint32
-			/*line eval/vm.ergo:710:14*/ if cref.FromUpval {
-				/*line eval/vm.ergo:711:4*/ outerCl := prog.Arena.Closures[int(fr_8.ClosureIdx)]
-				/*line eval/vm.ergo:712:4*/ cell_7 = prog.Arena.ClosureCaps[int(outerCl.CapStart+cref.Idx)]
+		/*line eval/vm.ergo:710:2*/ fr_8 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:711:2*/ tpl := prog.ClosureTpls[int(insn.B)]
+		/*line eval/vm.ergo:712:2*/ capStart := ergo.Narrow[uint32, int](len(prog.Arena.ClosureCaps), "uint32", "vm.ergo:712:18")
+		/*line eval/vm.ergo:713:2*/ r_3 := ergo__Range[int]{Start: 0, End: int(tpl.Len)}
+		/*line eval/vm.ergo:713:2*/ pc_7 := 1024
+		/*line eval/vm.ergo:713:2*/ for i_5 := r_3.Start; i_5 < r_3.End; i_5++ {
+			/*line eval/vm.ergo:714:3*/ cref := prog.CapRefs[int(tpl.Start)+i_5]
+			/*line eval/vm.ergo:715:14*/ var cell_7 uint32
+			/*line eval/vm.ergo:715:14*/ if cref.FromUpval {
+				/*line eval/vm.ergo:716:4*/ outerCl := prog.Arena.Closures[int(fr_8.ClosureIdx)]
+				/*line eval/vm.ergo:717:4*/ cell_7 = prog.Arena.ClosureCaps[int(outerCl.CapStart+cref.Idx)]
 			} else {
-				/*line eval/vm.ergo:714:4*/ cell_7 = vm.SlotCells[int(fr_8.SlotBase+cref.Idx)]
+				/*line eval/vm.ergo:719:4*/ cell_7 = vm.SlotCells[int(fr_8.SlotBase+cref.Idx)]
 			}
-			/*line eval/vm.ergo:716:3*/ prog.Arena.ClosureCaps = append(prog.Arena.ClosureCaps, cell_7)
-			/*line eval/vm.ergo:715:3*/ {
-				/*line eval/vm.ergo:708:2*/ pc_7 -= 1
-				/*line eval/vm.ergo:715:3*/ if pc_7 == 0 {
-					/*line eval/vm.ergo:708:2*/ pc_7 = 1024
-					/*line eval/vm.ergo:708:2*/ env.task.Check()
+			/*line eval/vm.ergo:721:3*/ prog.Arena.ClosureCaps = append(prog.Arena.ClosureCaps, cell_7)
+			/*line eval/vm.ergo:720:3*/ {
+				/*line eval/vm.ergo:713:2*/ pc_7 -= 1
+				/*line eval/vm.ergo:720:3*/ if pc_7 == 0 {
+					/*line eval/vm.ergo:713:2*/ pc_7 = 1024
+					/*line eval/vm.ergo:713:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:718:2*/ targs := prog.resolveTypeArgsForFrame(*vm, insn.C)
-		/*line eval/vm.ergo:719:2*/ taStart := ergo.Narrow[uint32, int](len(prog.Arena.ClosureTypeArgs), "uint32", "vm.ergo:719:17")
-		/*line eval/vm.ergo:720:2*/ pc_8 := 1024
-		/*line eval/vm.ergo:720:2*/ for _, ta := range targs {
-			/*line eval/vm.ergo:721:3*/ prog.Arena.ClosureTypeArgs = append(prog.Arena.ClosureTypeArgs, ta)
-			/*line eval/vm.ergo:720:2*/ {
-				/*line eval/vm.ergo:720:2*/ pc_8 -= 1
-				/*line eval/vm.ergo:720:2*/ if pc_8 == 0 {
-					/*line eval/vm.ergo:720:2*/ pc_8 = 1024
-					/*line eval/vm.ergo:720:2*/ env.task.Check()
+		/*line eval/vm.ergo:723:2*/ targs := prog.resolveTypeArgsForFrame(*vm, insn.C)
+		/*line eval/vm.ergo:724:2*/ taStart := ergo.Narrow[uint32, int](len(prog.Arena.ClosureTypeArgs), "uint32", "vm.ergo:724:17")
+		/*line eval/vm.ergo:725:2*/ pc_8 := 1024
+		/*line eval/vm.ergo:725:2*/ for _, ta := range targs {
+			/*line eval/vm.ergo:726:3*/ prog.Arena.ClosureTypeArgs = append(prog.Arena.ClosureTypeArgs, ta)
+			/*line eval/vm.ergo:725:2*/ {
+				/*line eval/vm.ergo:725:2*/ pc_8 -= 1
+				/*line eval/vm.ergo:725:2*/ if pc_8 == 0 {
+					/*line eval/vm.ergo:725:2*/ pc_8 = 1024
+					/*line eval/vm.ergo:725:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:723:2*/ clIdx := ergo.Narrow[uint32, int](len(prog.Arena.Closures), "uint32", "vm.ergo:723:15")
-		/*line eval/vm.ergo:724:2*/ prog.Arena.Closures = append(prog.Arena.Closures, compiler_seval__ClosureObj{FnIdx: insn.A, CapStart: capStart, CapCount: tpl.Len, TypeArgStart: taStart, TypeArgCount: ergo.Narrow[uint32, int](len(targs), "uint32", "vm.ergo:729:18"), BoundRecv: uint32(0), HasRecv: false, NativeName: "", IsNative: false, IsMethodVal: false})
-		/*line eval/vm.ergo:736:2*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(11), Type: prog.Fns[int(insn.A)].TypeIdx, Aux: clIdx, Data: uint64(0)})
-		/*line eval/vm.ergo:737:2*/ return
+		/*line eval/vm.ergo:728:2*/ clIdx := ergo.Narrow[uint32, int](len(prog.Arena.Closures), "uint32", "vm.ergo:728:15")
+		/*line eval/vm.ergo:729:2*/ prog.Arena.Closures = append(prog.Arena.Closures, compiler_seval__ClosureObj{FnIdx: insn.A, CapStart: capStart, CapCount: tpl.Len, TypeArgStart: taStart, TypeArgCount: ergo.Narrow[uint32, int](len(targs), "uint32", "vm.ergo:734:18"), BoundRecv: uint32(0), HasRecv: false, NativeName: "", IsNative: false, IsMethodVal: false})
+		/*line eval/vm.ergo:741:2*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(11), Type: prog.Fns[int(insn.A)].TypeIdx, Aux: clIdx, Data: uint64(0)})
+		/*line eval/vm.ergo:742:2*/ return
 	case uint8(40):
-		/*line eval/vm.ergo:740:2*/ rec := prog.derefForRead(ergo__CloneVM(*vm), vm.popVMVal())
-		/*line eval/vm.ergo:741:2*/ res_3 := compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-		/*line eval/vm.ergo:742:2*/ if insn.Aux == uint8(0) {
-			/*line eval/vm.ergo:743:3*/ if rec.Tag == uint8(9) || rec.Tag == uint8(10) {
-				/*line eval/vm.ergo:744:4*/ res_3 = prog.Arena.ReadPackElem(rec, insn.A)
+		/*line eval/vm.ergo:745:2*/ rec := prog.derefForRead(ergo__CloneVM(*vm), vm.popVMVal())
+		/*line eval/vm.ergo:746:2*/ res_3 := compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+		/*line eval/vm.ergo:747:2*/ if insn.Aux == uint8(0) {
+			/*line eval/vm.ergo:748:3*/ if rec.Tag == uint8(9) || rec.Tag == uint8(10) {
+				/*line eval/vm.ergo:749:4*/ res_3 = prog.Arena.ReadPackElem(rec, insn.A)
 			}
 		} else {
-			/*line eval/vm.ergo:747:3*/ fname := prog.Arena.Strs[int(insn.B)]
-			/*line eval/vm.ergo:748:3*/ fi := prog.Types.FieldIndexByName(rec.Type, fname)
-			/*line eval/vm.ergo:749:3*/ if fi >= 0 {
-				/*line eval/vm.ergo:750:4*/ res_3 = prog.Arena.ReadPackElem(rec, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:750:41"))
+			/*line eval/vm.ergo:752:3*/ fname := prog.Arena.Strs[int(insn.B)]
+			/*line eval/vm.ergo:753:3*/ fi := prog.Types.FieldIndexByName(rec.Type, fname)
+			/*line eval/vm.ergo:754:3*/ if fi >= 0 {
+				/*line eval/vm.ergo:755:4*/ res_3 = prog.Arena.ReadPackElem(rec, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:755:41"))
 			}
 		}
-		/*line eval/vm.ergo:753:2*/ (&prog.Arena).RetainVal(res_3)
-		/*line eval/vm.ergo:754:2*/ (&prog.Arena).ReleaseVal(rec)
-		/*line eval/vm.ergo:755:2*/ vm.pushVMVal(res_3)
-		/*line eval/vm.ergo:756:2*/ return
+		/*line eval/vm.ergo:758:2*/ (&prog.Arena).RetainVal(res_3)
+		/*line eval/vm.ergo:759:2*/ (&prog.Arena).ReleaseVal(rec)
+		/*line eval/vm.ergo:760:2*/ vm.pushVMVal(res_3)
+		/*line eval/vm.ergo:761:2*/ return
 	case uint8(41):
-		/*line eval/vm.ergo:759:2*/ var key compiler_seval__Val
-		/*line eval/vm.ergo:759:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@759.13:205:1*/ n_inl18 := len(vm.Stack)
-			/*line eval/vm.ergo:759:2*/ if n_inl18 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@759.13:207:2*/ key = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@759.13:207:2*/ goto inl18
+		/*line eval/vm.ergo:764:2*/ var key compiler_seval__Val
+		/*line eval/vm.ergo:764:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@764.13:210:1*/ n_inl18 := len(vm.Stack)
+			/*line eval/vm.ergo:764:2*/ if n_inl18 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@764.13:212:2*/ key = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@764.13:212:2*/ goto inl18
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@759.13:209:1*/ key = vm.Stack[n_inl18-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@759.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl18-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@764.13:214:1*/ key = vm.Stack[n_inl18-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@764.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl18-1]
 		}
-		/*line eval/vm.ergo:759:2*/ inl18:
-		/*line eval/vm.ergo:759:2*/ {
+		/*line eval/vm.ergo:764:2*/ inl18:
+		/*line eval/vm.ergo:764:2*/ {
 		}
-		/*line eval/vm.ergo:760:2*/ target := prog.derefForRead(ergo__CloneVM(*vm), vm.popVMVal())
-		/*line eval/vm.ergo:761:2*/ if target.Tag == uint8(6) || target.Tag == uint8(7) {
-			/*line eval/vm.ergo:762:3*/ idx := compiler_seval__Int64FromBits(key.Data)
-			/*line eval/vm.ergo:763:3*/ n_4 := int64(prog.Arena.ReadSliceLen(target))
-			/*line eval/vm.ergo:764:3*/ (&prog.Arena).ReleaseVal(key)
-			/*line eval/vm.ergo:765:3*/ if idx < int64(0) || idx >= n_4 {
-				/*line eval/vm.ergo:766:4*/ (&prog.Arena).ReleaseVal(target)
-				/*line eval/vm.ergo:767:4*/ vm.setVMFault(uint8(5), "runtime error: index out of range ["+strconv.FormatInt(idx, 10)+"] with length "+strconv.FormatInt(n_4, 10), insn.File, insn.Node)
-				/*line eval/vm.ergo:768:4*/ return
+		/*line eval/vm.ergo:765:2*/ target := prog.derefForRead(ergo__CloneVM(*vm), vm.popVMVal())
+		/*line eval/vm.ergo:766:2*/ if target.Tag == uint8(6) || target.Tag == uint8(7) {
+			/*line eval/vm.ergo:767:3*/ idx := compiler_seval__Int64FromBits(key.Data)
+			/*line eval/vm.ergo:768:3*/ n_4 := int64(prog.Arena.ReadSliceLen(target))
+			/*line eval/vm.ergo:769:3*/ (&prog.Arena).ReleaseVal(key)
+			/*line eval/vm.ergo:770:3*/ if idx < int64(0) || idx >= n_4 {
+				/*line eval/vm.ergo:771:4*/ (&prog.Arena).ReleaseVal(target)
+				/*line eval/vm.ergo:772:4*/ vm.setVMFault(uint8(5), "runtime error: index out of range ["+strconv.FormatInt(idx, 10)+"] with length "+strconv.FormatInt(n_4, 10), insn.File, insn.Node)
+				/*line eval/vm.ergo:773:4*/ return
 			}
-			/*line eval/vm.ergo:770:3*/ e := prog.Arena.ReadSliceElem(target, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:770:46"))
-			/*line eval/vm.ergo:771:3*/ (&prog.Arena).RetainVal(e)
-			/*line eval/vm.ergo:772:3*/ (&prog.Arena).ReleaseVal(target)
-			/*line eval/vm.ergo:773:3*/ vm.pushVMVal(e)
-			/*line eval/vm.ergo:774:3*/ return
+			/*line eval/vm.ergo:775:3*/ e := prog.Arena.ReadSliceElem(target, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:775:46"))
+			/*line eval/vm.ergo:776:3*/ (&prog.Arena).RetainVal(e)
+			/*line eval/vm.ergo:777:3*/ (&prog.Arena).ReleaseVal(target)
+			/*line eval/vm.ergo:778:3*/ vm.pushVMVal(e)
+			/*line eval/vm.ergo:779:3*/ return
 		}
-		/*line eval/vm.ergo:776:2*/ if target.Tag == uint8(5) {
-			/*line eval/vm.ergo:777:3*/ idx_1 := compiler_seval__Int64FromBits(key.Data)
-			/*line eval/vm.ergo:778:3*/ s_1 := prog.Arena.ReadStr(target)
-			/*line eval/vm.ergo:779:3*/ n_5 := int64(len(s_1))
-			/*line eval/vm.ergo:780:3*/ (&prog.Arena).ReleaseVal(key)
-			/*line eval/vm.ergo:781:3*/ (&prog.Arena).ReleaseVal(target)
-			/*line eval/vm.ergo:782:3*/ if idx_1 < int64(0) || idx_1 >= n_5 {
-				/*line eval/vm.ergo:783:4*/ vm.setVMFault(uint8(5), "runtime error: index out of range ["+strconv.FormatInt(idx_1, 10)+"] with length "+strconv.FormatInt(n_5, 10), insn.File, insn.Node)
-				/*line eval/vm.ergo:784:4*/ return
+		/*line eval/vm.ergo:781:2*/ if target.Tag == uint8(5) {
+			/*line eval/vm.ergo:782:3*/ idx_1 := compiler_seval__Int64FromBits(key.Data)
+			/*line eval/vm.ergo:783:3*/ s_1 := prog.Arena.ReadStr(target)
+			/*line eval/vm.ergo:784:3*/ n_5 := int64(len(s_1))
+			/*line eval/vm.ergo:785:3*/ (&prog.Arena).ReleaseVal(key)
+			/*line eval/vm.ergo:786:3*/ (&prog.Arena).ReleaseVal(target)
+			/*line eval/vm.ergo:787:3*/ if idx_1 < int64(0) || idx_1 >= n_5 {
+				/*line eval/vm.ergo:788:4*/ vm.setVMFault(uint8(5), "runtime error: index out of range ["+strconv.FormatInt(idx_1, 10)+"] with length "+strconv.FormatInt(n_5, 10), insn.File, insn.Node)
+				/*line eval/vm.ergo:789:4*/ return
 			}
-			/*line eval/vm.ergo:786:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(8), uint64(s_1[int(idx_1)])))
-			/*line eval/vm.ergo:787:3*/ return
+			/*line eval/vm.ergo:791:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(8), uint64(s_1[int(idx_1)])))
+			/*line eval/vm.ergo:792:3*/ return
 		}
-		/*line eval/vm.ergo:789:2*/ if target.Tag == uint8(8) {
-			/*line eval/vm.ergo:790:3*/ var p_3 struct {
+		/*line eval/vm.ergo:794:2*/ if target.Tag == uint8(8) {
+			/*line eval/vm.ergo:795:3*/ var p_3 struct {
 				F0 compiler_seval__Val
 				F1 bool
 			}
-			/*line eval/vm.ergo:790:3*/ {
-				/*line eval/vm.ergo:790:32*/ p0_inl19 := prog.Types
-				/*line eval/vm.ergo:790:44*/ p1_inl19 := prog.Arena
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:763:1*/ bi_inl19 := int(p1_inl19.MapHeads[int(target.Aux)].Back)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:764:1*/ b_inl19 := p1_inl19.MapBacks[bi_inl19]
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:765:1*/ p_inl19 := p0_inl19.mapKeyFindSlot(p1_inl19, b_inl19, key)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:765:1*/ idx_inl19 := p_inl19.F0
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:765:1*/ found_inl19 := p_inl19.F1
-				/*line eval/vm.ergo:790:3*/ if !found_inl19 {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:767:2*/ p_3 = struct {
+			/*line eval/vm.ergo:795:3*/ {
+				/*line eval/vm.ergo:795:32*/ p0_inl19 := prog.Types
+				/*line eval/vm.ergo:795:44*/ p1_inl19 := prog.Arena
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:763:1*/ bi_inl19 := int(p1_inl19.MapHeads[int(target.Aux)].Back)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:764:1*/ b_inl19 := p1_inl19.MapBacks[bi_inl19]
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:765:1*/ p_inl19 := p0_inl19.mapKeyFindSlot(p1_inl19, b_inl19, key)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:765:1*/ idx_inl19 := p_inl19.F0
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:765:1*/ found_inl19 := p_inl19.F1
+				/*line eval/vm.ergo:795:3*/ if !found_inl19 {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:767:2*/ p_3 = struct {
 						F0 compiler_seval__Val
 						F1 bool
 					}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: false}
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:767:2*/ goto inl19
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:767:2*/ goto inl19
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@790.18:769:1*/ p_3 = struct {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@795.18:769:1*/ p_3 = struct {
 					F0 compiler_seval__Val
 					F1 bool
 				}{F0: p1_inl19.MapVals[int(b_inl19.Start)+idx_inl19], F1: true}
 			}
-			/*line eval/vm.ergo:790:3*/ inl19:
-			/*line eval/vm.ergo:790:3*/ {
+			/*line eval/vm.ergo:795:3*/ inl19:
+			/*line eval/vm.ergo:795:3*/ {
 			}
-			/*line eval/vm.ergo:790:3*/ v_15 := p_3.F0
-			/*line eval/vm.ergo:790:3*/ ok_1 := p_3.F1
-			/*line eval/vm.ergo:791:3*/ mu := prog.Types.UnwrapType(target.Type)
-			/*line eval/vm.ergo:792:14*/ var valT uint32
-			/*line eval/vm.ergo:792:14*/ if int(mu) < len(prog.Types.Aux) {
-				/*line eval/vm.ergo:792:50*/ valT = prog.Types.Aux[int(mu)]
+			/*line eval/vm.ergo:795:3*/ v_15 := p_3.F0
+			/*line eval/vm.ergo:795:3*/ ok_1 := p_3.F1
+			/*line eval/vm.ergo:796:3*/ mu := prog.Types.UnwrapType(target.Type)
+			/*line eval/vm.ergo:797:14*/ var valT uint32
+			/*line eval/vm.ergo:797:14*/ if int(mu) < len(prog.Types.Aux) {
+				/*line eval/vm.ergo:797:50*/ valT = prog.Types.Aux[int(mu)]
 			} else {
-				/*line eval/vm.ergo:792:83*/ valT = uint32(0)
+				/*line eval/vm.ergo:797:83*/ valT = uint32(0)
 			}
-			/*line eval/vm.ergo:793:3*/ (&prog.Arena).ReleaseVal(key)
-			/*line eval/vm.ergo:794:3*/ (&prog.Arena).ReleaseVal(target)
-			/*line eval/vm.ergo:795:3*/ if ok_1 {
-				/*line eval/vm.ergo:796:4*/ (&prog.Arena).RetainVal(v_15)
-				/*line eval/vm.ergo:797:4*/ vm.pushVMVal(v_15)
+			/*line eval/vm.ergo:798:3*/ (&prog.Arena).ReleaseVal(key)
+			/*line eval/vm.ergo:799:3*/ (&prog.Arena).ReleaseVal(target)
+			/*line eval/vm.ergo:800:3*/ if ok_1 {
+				/*line eval/vm.ergo:801:4*/ (&prog.Arena).RetainVal(v_15)
+				/*line eval/vm.ergo:802:4*/ vm.pushVMVal(v_15)
 			} else {
-				/*line eval/vm.ergo:799:4*/ vm.pushVMVal(ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, valT))
+				/*line eval/vm.ergo:804:4*/ vm.pushVMVal(ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, valT))
 			}
-			/*line eval/vm.ergo:801:3*/ return
+			/*line eval/vm.ergo:806:3*/ return
 		}
-		/*line eval/vm.ergo:803:2*/ (&prog.Arena).ReleaseVal(key)
-		/*line eval/vm.ergo:804:2*/ (&prog.Arena).ReleaseVal(target)
-		/*line eval/vm.ergo:805:14*/ var tname string
-		/*line eval/vm.ergo:805:14*/ if int(target.Type) < len(prog.Types.Name) {
-			/*line eval/vm.ergo:805:60*/ tname = prog.Types.Name[int(target.Type)]
+		/*line eval/vm.ergo:808:2*/ (&prog.Arena).ReleaseVal(key)
+		/*line eval/vm.ergo:809:2*/ (&prog.Arena).ReleaseVal(target)
+		/*line eval/vm.ergo:810:14*/ var tname string
+		/*line eval/vm.ergo:810:14*/ if int(target.Type) < len(prog.Types.Name) {
+			/*line eval/vm.ergo:810:60*/ tname = prog.Types.Name[int(target.Type)]
 		} else {
-			/*line eval/vm.ergo:805:103*/ tname = ""
+			/*line eval/vm.ergo:810:103*/ tname = ""
 		}
-		/*line eval/vm.ergo:806:2*/ vm.setVMFault(uint8(5), "runtime error: cannot index value (tag "+strconv.FormatUint(uint64(target.Tag), 10)+", type "+strconv.FormatUint(uint64(target.Type), 10)+" "+tname+") in "+prog.Fns[int(vm.Frames[fIdx].FnIdx)].Name, insn.File, insn.Node)
-		/*line eval/vm.ergo:807:2*/ return
+		/*line eval/vm.ergo:811:2*/ vm.setVMFault(uint8(5), "runtime error: cannot index value (tag "+strconv.FormatUint(uint64(target.Tag), 10)+", type "+strconv.FormatUint(uint64(target.Type), 10)+" "+tname+") in "+prog.Fns[int(vm.Frames[fIdx].FnIdx)].Name, insn.File, insn.Node)
+		/*line eval/vm.ergo:812:2*/ return
 	case uint8(42):
-		/*line eval/vm.ergo:810:2*/ mask := insn.Aux
-		/*line eval/vm.ergo:811:2*/ hasLo := mask&uint8(1) != uint8(0)
-		/*line eval/vm.ergo:812:2*/ hasHi := mask&uint8(2) != uint8(0)
-		/*line eval/vm.ergo:813:2*/ hasMax := mask&uint8(4) != uint8(0)
-		/*line eval/vm.ergo:814:2*/ maxVal := int64(0)
-		/*line eval/vm.ergo:815:2*/ hiVal := int64(0)
-		/*line eval/vm.ergo:816:2*/ loVal := int64(0)
-		/*line eval/vm.ergo:817:2*/ if hasMax {
-			/*line eval/vm.ergo:817:14*/ maxVal = compiler_seval__Int64FromBits(vm.popVMVal().Data)
+		/*line eval/vm.ergo:815:2*/ mask := insn.Aux
+		/*line eval/vm.ergo:816:2*/ hasLo := mask&uint8(1) != uint8(0)
+		/*line eval/vm.ergo:817:2*/ hasHi := mask&uint8(2) != uint8(0)
+		/*line eval/vm.ergo:818:2*/ hasMax := mask&uint8(4) != uint8(0)
+		/*line eval/vm.ergo:819:2*/ maxVal := int64(0)
+		/*line eval/vm.ergo:820:2*/ hiVal := int64(0)
+		/*line eval/vm.ergo:821:2*/ loVal := int64(0)
+		/*line eval/vm.ergo:822:2*/ if hasMax {
+			/*line eval/vm.ergo:822:14*/ maxVal = compiler_seval__Int64FromBits(vm.popVMVal().Data)
 		}
-		/*line eval/vm.ergo:818:2*/ if hasHi {
-			/*line eval/vm.ergo:818:13*/ hiVal = compiler_seval__Int64FromBits(vm.popVMVal().Data)
+		/*line eval/vm.ergo:823:2*/ if hasHi {
+			/*line eval/vm.ergo:823:13*/ hiVal = compiler_seval__Int64FromBits(vm.popVMVal().Data)
 		}
-		/*line eval/vm.ergo:819:2*/ if hasLo {
-			/*line eval/vm.ergo:819:13*/ loVal = compiler_seval__Int64FromBits(vm.popVMVal().Data)
+		/*line eval/vm.ergo:824:2*/ if hasLo {
+			/*line eval/vm.ergo:824:13*/ loVal = compiler_seval__Int64FromBits(vm.popVMVal().Data)
 		}
-		/*line eval/vm.ergo:820:2*/ var target_1 compiler_seval__Val
-		/*line eval/vm.ergo:820:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@820.16:205:1*/ n_inl20 := len(vm.Stack)
-			/*line eval/vm.ergo:820:2*/ if n_inl20 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@820.16:207:2*/ target_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@820.16:207:2*/ goto inl20
+		/*line eval/vm.ergo:825:2*/ var target_1 compiler_seval__Val
+		/*line eval/vm.ergo:825:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@825.16:210:1*/ n_inl20 := len(vm.Stack)
+			/*line eval/vm.ergo:825:2*/ if n_inl20 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@825.16:212:2*/ target_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@825.16:212:2*/ goto inl20
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@820.16:209:1*/ target_1 = vm.Stack[n_inl20-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@820.16:210:1*/ vm.Stack = vm.Stack[0 : n_inl20-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@825.16:214:1*/ target_1 = vm.Stack[n_inl20-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@825.16:215:1*/ vm.Stack = vm.Stack[0 : n_inl20-1]
 		}
-		/*line eval/vm.ergo:820:2*/ inl20:
-		/*line eval/vm.ergo:820:2*/ {
+		/*line eval/vm.ergo:825:2*/ inl20:
+		/*line eval/vm.ergo:825:2*/ {
 		}
-		/*line eval/vm.ergo:821:2*/ if target_1.Tag == uint8(5) {
-			/*line eval/vm.ergo:822:3*/ s_2 := prog.Arena.ReadStr(target_1)
-			/*line eval/vm.ergo:823:3*/ n_6 := int64(len(s_2))
-			/*line eval/vm.ergo:824:12*/ var hi int64
-			/*line eval/vm.ergo:824:12*/ if hasHi {
-				/*line eval/vm.ergo:824:23*/ hi = hiVal
+		/*line eval/vm.ergo:826:2*/ if target_1.Tag == uint8(5) {
+			/*line eval/vm.ergo:827:3*/ s_2 := prog.Arena.ReadStr(target_1)
+			/*line eval/vm.ergo:828:3*/ n_6 := int64(len(s_2))
+			/*line eval/vm.ergo:829:12*/ var hi int64
+			/*line eval/vm.ergo:829:12*/ if hasHi {
+				/*line eval/vm.ergo:829:23*/ hi = hiVal
 			} else {
-				/*line eval/vm.ergo:824:38*/ hi = n_6
+				/*line eval/vm.ergo:829:38*/ hi = n_6
 			}
-			/*line eval/vm.ergo:825:3*/ (&prog.Arena).ReleaseVal(target_1)
-			/*line eval/vm.ergo:826:3*/ if hasMax || loVal < int64(0) || hi < loVal || hi > n_6 {
-				/*line eval/vm.ergo:827:4*/ vm.setVMFault(uint8(5), "runtime error: slice bounds out of range ["+strconv.FormatInt(loVal, 10)+":"+strconv.FormatInt(hi, 10)+"]", insn.File, insn.Node)
-				/*line eval/vm.ergo:828:4*/ return
+			/*line eval/vm.ergo:830:3*/ (&prog.Arena).ReleaseVal(target_1)
+			/*line eval/vm.ergo:831:3*/ if hasMax || loVal < int64(0) || hi < loVal || hi > n_6 {
+				/*line eval/vm.ergo:832:4*/ vm.setVMFault(uint8(5), "runtime error: slice bounds out of range ["+strconv.FormatInt(loVal, 10)+":"+strconv.FormatInt(hi, 10)+"]", insn.File, insn.Node)
+				/*line eval/vm.ergo:833:4*/ return
 			}
-			/*line eval/vm.ergo:830:3*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), s_2[int(loVal):int(hi)]))
-			/*line eval/vm.ergo:831:3*/ return
+			/*line eval/vm.ergo:835:3*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), s_2[int(loVal):int(hi)]))
+			/*line eval/vm.ergo:836:3*/ return
 		}
-		/*line eval/vm.ergo:833:2*/ if target_1.Tag == uint8(6) || target_1.Tag == uint8(7) {
-			/*line eval/vm.ergo:834:3*/ n_7 := int64(prog.Arena.ReadSliceLen(target_1))
-			/*line eval/vm.ergo:835:3*/ c_1 := int64(prog.Arena.ReadSliceCap(target_1))
-			/*line eval/vm.ergo:836:12*/ var hi_1 int64
-			/*line eval/vm.ergo:836:12*/ if hasHi {
-				/*line eval/vm.ergo:836:23*/ hi_1 = hiVal
+		/*line eval/vm.ergo:838:2*/ if target_1.Tag == uint8(6) || target_1.Tag == uint8(7) {
+			/*line eval/vm.ergo:839:3*/ n_7 := int64(prog.Arena.ReadSliceLen(target_1))
+			/*line eval/vm.ergo:840:3*/ c_1 := int64(prog.Arena.ReadSliceCap(target_1))
+			/*line eval/vm.ergo:841:12*/ var hi_1 int64
+			/*line eval/vm.ergo:841:12*/ if hasHi {
+				/*line eval/vm.ergo:841:23*/ hi_1 = hiVal
 			} else {
-				/*line eval/vm.ergo:836:38*/ hi_1 = n_7
+				/*line eval/vm.ergo:841:38*/ hi_1 = n_7
 			}
-			/*line eval/vm.ergo:837:12*/ var mx int64
-			/*line eval/vm.ergo:837:12*/ if hasMax {
-				/*line eval/vm.ergo:837:24*/ mx = maxVal
+			/*line eval/vm.ergo:842:12*/ var mx int64
+			/*line eval/vm.ergo:842:12*/ if hasMax {
+				/*line eval/vm.ergo:842:24*/ mx = maxVal
 			} else {
-				/*line eval/vm.ergo:837:40*/ mx = c_1
+				/*line eval/vm.ergo:842:40*/ mx = c_1
 			}
-			/*line eval/vm.ergo:838:3*/ if loVal < int64(0) || hi_1 < loVal || hi_1 > mx || mx > c_1 {
-				/*line eval/vm.ergo:839:4*/ (&prog.Arena).ReleaseVal(target_1)
-				/*line eval/vm.ergo:840:4*/ vm.setVMFault(uint8(5), "runtime error: slice bounds out of range ["+strconv.FormatInt(loVal, 10)+":"+strconv.FormatInt(hi_1, 10)+"]", insn.File, insn.Node)
-				/*line eval/vm.ergo:841:4*/ return
+			/*line eval/vm.ergo:843:3*/ if loVal < int64(0) || hi_1 < loVal || hi_1 > mx || mx > c_1 {
+				/*line eval/vm.ergo:844:4*/ (&prog.Arena).ReleaseVal(target_1)
+				/*line eval/vm.ergo:845:4*/ vm.setVMFault(uint8(5), "runtime error: slice bounds out of range ["+strconv.FormatInt(loVal, 10)+":"+strconv.FormatInt(hi_1, 10)+"]", insn.File, insn.Node)
+				/*line eval/vm.ergo:846:4*/ return
 			}
-			/*line eval/vm.ergo:843:3*/ resT := (*prog).resolveFrameType(*vm, insn.A)
-			/*line eval/vm.ergo:844:3*/ sliced := (&prog.Arena).SubSliceVal(target_1, resT, ergo.Narrow[uint32, int64](loVal, "uint32", "vm.ergo:844:56"), ergo.Narrow[uint32, int64](hi_1, "uint32", "vm.ergo:844:71"), ergo.Narrow[uint32, int64](mx, "uint32", "vm.ergo:844:83"), hasMax)
-			/*line eval/vm.ergo:845:3*/ (&prog.Arena).ReleaseVal(target_1)
-			/*line eval/vm.ergo:846:3*/ vm.pushVMVal(sliced)
-			/*line eval/vm.ergo:847:3*/ return
+			/*line eval/vm.ergo:848:3*/ resT := (*prog).resolveFrameType(*vm, insn.A)
+			/*line eval/vm.ergo:849:3*/ sliced := (&prog.Arena).SubSliceVal(target_1, resT, ergo.Narrow[uint32, int64](loVal, "uint32", "vm.ergo:849:56"), ergo.Narrow[uint32, int64](hi_1, "uint32", "vm.ergo:849:71"), ergo.Narrow[uint32, int64](mx, "uint32", "vm.ergo:849:83"), hasMax)
+			/*line eval/vm.ergo:850:3*/ (&prog.Arena).ReleaseVal(target_1)
+			/*line eval/vm.ergo:851:3*/ vm.pushVMVal(sliced)
+			/*line eval/vm.ergo:852:3*/ return
 		}
-		/*line eval/vm.ergo:849:2*/ (&prog.Arena).ReleaseVal(target_1)
-		/*line eval/vm.ergo:850:2*/ vm.setVMFault(uint8(5), "runtime error: cannot slice non-slice value", insn.File, insn.Node)
-		/*line eval/vm.ergo:851:2*/ return
+		/*line eval/vm.ergo:854:2*/ (&prog.Arena).ReleaseVal(target_1)
+		/*line eval/vm.ergo:855:2*/ vm.setVMFault(uint8(5), "runtime error: cannot slice non-slice value", insn.File, insn.Node)
+		/*line eval/vm.ergo:856:2*/ return
 	case uint8(43):
-		/*line eval/vm.ergo:854:2*/ prog.execPlaceLoad(vm, fIdx, insn)
-		/*line eval/vm.ergo:855:2*/ return
+		/*line eval/vm.ergo:859:2*/ prog.execPlaceLoad(vm, fIdx, insn)
+		/*line eval/vm.ergo:860:2*/ return
 	case uint8(44):
-		/*line eval/vm.ergo:858:2*/ prog.execPlaceStore(vm, fIdx, insn)
-		/*line eval/vm.ergo:859:2*/ return
+		/*line eval/vm.ergo:863:2*/ prog.execPlaceStore(vm, fIdx, insn)
+		/*line eval/vm.ergo:864:2*/ return
 	case uint8(50):
-		/*line eval/vm.ergo:862:2*/ vm.Frames[fIdx].PC = insn.A
-		/*line eval/vm.ergo:863:2*/ return
+		/*line eval/vm.ergo:867:2*/ vm.Frames[fIdx].PC = insn.A
+		/*line eval/vm.ergo:868:2*/ return
 	case uint8(51):
-		/*line eval/vm.ergo:866:2*/ var b_2 compiler_seval__Val
-		/*line eval/vm.ergo:866:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@866.11:205:1*/ n_inl21 := len(vm.Stack)
-			/*line eval/vm.ergo:866:2*/ if n_inl21 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@866.11:207:2*/ b_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@866.11:207:2*/ goto inl21
+		/*line eval/vm.ergo:871:2*/ var b_2 compiler_seval__Val
+		/*line eval/vm.ergo:871:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@871.11:210:1*/ n_inl21 := len(vm.Stack)
+			/*line eval/vm.ergo:871:2*/ if n_inl21 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@871.11:212:2*/ b_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@871.11:212:2*/ goto inl21
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@866.11:209:1*/ b_2 = vm.Stack[n_inl21-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@866.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl21-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@871.11:214:1*/ b_2 = vm.Stack[n_inl21-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@871.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl21-1]
 		}
-		/*line eval/vm.ergo:866:2*/ inl21:
-		/*line eval/vm.ergo:866:2*/ {
+		/*line eval/vm.ergo:871:2*/ inl21:
+		/*line eval/vm.ergo:871:2*/ {
 		}
-		/*line eval/vm.ergo:867:2*/ if b_2.Data == uint64(0) {
-			/*line eval/vm.ergo:868:3*/ vm.Frames[fIdx].PC = insn.A
+		/*line eval/vm.ergo:872:2*/ if b_2.Data == uint64(0) {
+			/*line eval/vm.ergo:873:3*/ vm.Frames[fIdx].PC = insn.A
 		}
-		/*line eval/vm.ergo:870:2*/ return
+		/*line eval/vm.ergo:875:2*/ return
 	case uint8(52):
-		/*line eval/vm.ergo:873:2*/ var b_3 compiler_seval__Val
-		/*line eval/vm.ergo:873:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@873.11:205:1*/ n_inl22 := len(vm.Stack)
-			/*line eval/vm.ergo:873:2*/ if n_inl22 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@873.11:207:2*/ b_3 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@873.11:207:2*/ goto inl22
+		/*line eval/vm.ergo:878:2*/ var b_3 compiler_seval__Val
+		/*line eval/vm.ergo:878:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@878.11:210:1*/ n_inl22 := len(vm.Stack)
+			/*line eval/vm.ergo:878:2*/ if n_inl22 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@878.11:212:2*/ b_3 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@878.11:212:2*/ goto inl22
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@873.11:209:1*/ b_3 = vm.Stack[n_inl22-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@873.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl22-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@878.11:214:1*/ b_3 = vm.Stack[n_inl22-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@878.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl22-1]
 		}
-		/*line eval/vm.ergo:873:2*/ inl22:
-		/*line eval/vm.ergo:873:2*/ {
+		/*line eval/vm.ergo:878:2*/ inl22:
+		/*line eval/vm.ergo:878:2*/ {
 		}
-		/*line eval/vm.ergo:874:2*/ if b_3.Data != uint64(0) {
-			/*line eval/vm.ergo:875:3*/ vm.Frames[fIdx].PC = insn.A
+		/*line eval/vm.ergo:879:2*/ if b_3.Data != uint64(0) {
+			/*line eval/vm.ergo:880:3*/ vm.Frames[fIdx].PC = insn.A
 		}
-		/*line eval/vm.ergo:877:2*/ return
+		/*line eval/vm.ergo:882:2*/ return
 	case uint8(53):
-		/*line eval/vm.ergo:880:2*/ var b_4 compiler_seval__Val
-		/*line eval/vm.ergo:880:2*/ {
-			/*line eval/vm.ergo:880:20*/ p0_inl23 := *vm
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@880.11:215:1*/ n_inl23 := len(p0_inl23.Stack)
-			/*line eval/vm.ergo:880:2*/ if n_inl23 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@880.11:217:2*/ b_4 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@880.11:217:2*/ goto inl23
+		/*line eval/vm.ergo:885:2*/ var b_4 compiler_seval__Val
+		/*line eval/vm.ergo:885:2*/ {
+			/*line eval/vm.ergo:885:20*/ p0_inl23 := *vm
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@885.11:220:1*/ n_inl23 := len(p0_inl23.Stack)
+			/*line eval/vm.ergo:885:2*/ if n_inl23 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@885.11:222:2*/ b_4 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@885.11:222:2*/ goto inl23
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@880.11:219:1*/ b_4 = p0_inl23.Stack[n_inl23-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@885.11:224:1*/ b_4 = p0_inl23.Stack[n_inl23-1]
 		}
-		/*line eval/vm.ergo:880:2*/ inl23:
-		/*line eval/vm.ergo:880:2*/ {
+		/*line eval/vm.ergo:885:2*/ inl23:
+		/*line eval/vm.ergo:885:2*/ {
 		}
-		/*line eval/vm.ergo:881:2*/ if b_4.Data == uint64(0) {
-			/*line eval/vm.ergo:882:3*/ vm.Frames[fIdx].PC = insn.A
+		/*line eval/vm.ergo:886:2*/ if b_4.Data == uint64(0) {
+			/*line eval/vm.ergo:887:3*/ vm.Frames[fIdx].PC = insn.A
 		} else {
-			/*line eval/vm.ergo:884:11*/ {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@884.12:205:1*/ n_inl24 := len(vm.Stack)
-				/*line eval/vm.ergo:884:11*/ if n_inl24 == 0 {
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@884.12:207:2*/ _ = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@884.12:207:2*/ goto inl24
+			/*line eval/vm.ergo:889:11*/ {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.12:210:1*/ n_inl24 := len(vm.Stack)
+				/*line eval/vm.ergo:889:11*/ if n_inl24 == 0 {
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.12:212:2*/ _ = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.12:212:2*/ goto inl24
 				}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@884.12:209:1*/ v_inl24 := vm.Stack[n_inl24-1]
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@884.12:210:1*/ vm.Stack = vm.Stack[0 : n_inl24-1]
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@884.12:211:1*/ _ = v_inl24
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.12:214:1*/ v_inl24 := vm.Stack[n_inl24-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.12:215:1*/ vm.Stack = vm.Stack[0 : n_inl24-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.12:216:1*/ _ = v_inl24
 			}
-			/*line eval/vm.ergo:884:11*/ inl24:
-			/*line eval/vm.ergo:884:11*/ {
+			/*line eval/vm.ergo:889:11*/ inl24:
+			/*line eval/vm.ergo:889:11*/ {
 			}
 		}
-		/*line eval/vm.ergo:886:2*/ return
+		/*line eval/vm.ergo:891:2*/ return
 	case uint8(54):
-		/*line eval/vm.ergo:889:2*/ var b_5 compiler_seval__Val
-		/*line eval/vm.ergo:889:2*/ {
-			/*line eval/vm.ergo:889:20*/ p0_inl25 := *vm
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.11:215:1*/ n_inl25 := len(p0_inl25.Stack)
-			/*line eval/vm.ergo:889:2*/ if n_inl25 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.11:217:2*/ b_5 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.11:217:2*/ goto inl25
+		/*line eval/vm.ergo:894:2*/ var b_5 compiler_seval__Val
+		/*line eval/vm.ergo:894:2*/ {
+			/*line eval/vm.ergo:894:20*/ p0_inl25 := *vm
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@894.11:220:1*/ n_inl25 := len(p0_inl25.Stack)
+			/*line eval/vm.ergo:894:2*/ if n_inl25 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@894.11:222:2*/ b_5 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@894.11:222:2*/ goto inl25
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@889.11:219:1*/ b_5 = p0_inl25.Stack[n_inl25-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@894.11:224:1*/ b_5 = p0_inl25.Stack[n_inl25-1]
 		}
-		/*line eval/vm.ergo:889:2*/ inl25:
-		/*line eval/vm.ergo:889:2*/ {
+		/*line eval/vm.ergo:894:2*/ inl25:
+		/*line eval/vm.ergo:894:2*/ {
 		}
-		/*line eval/vm.ergo:890:2*/ if b_5.Data != uint64(0) {
-			/*line eval/vm.ergo:891:3*/ vm.Frames[fIdx].PC = insn.A
+		/*line eval/vm.ergo:895:2*/ if b_5.Data != uint64(0) {
+			/*line eval/vm.ergo:896:3*/ vm.Frames[fIdx].PC = insn.A
 		} else {
-			/*line eval/vm.ergo:893:11*/ {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@893.12:205:1*/ n_inl26 := len(vm.Stack)
-				/*line eval/vm.ergo:893:11*/ if n_inl26 == 0 {
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@893.12:207:2*/ _ = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@893.12:207:2*/ goto inl26
+			/*line eval/vm.ergo:898:11*/ {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@898.12:210:1*/ n_inl26 := len(vm.Stack)
+				/*line eval/vm.ergo:898:11*/ if n_inl26 == 0 {
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@898.12:212:2*/ _ = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@898.12:212:2*/ goto inl26
 				}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@893.12:209:1*/ v_inl26 := vm.Stack[n_inl26-1]
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@893.12:210:1*/ vm.Stack = vm.Stack[0 : n_inl26-1]
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@893.12:211:1*/ _ = v_inl26
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@898.12:214:1*/ v_inl26 := vm.Stack[n_inl26-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@898.12:215:1*/ vm.Stack = vm.Stack[0 : n_inl26-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@898.12:216:1*/ _ = v_inl26
 			}
-			/*line eval/vm.ergo:893:11*/ inl26:
-			/*line eval/vm.ergo:893:11*/ {
+			/*line eval/vm.ergo:898:11*/ inl26:
+			/*line eval/vm.ergo:898:11*/ {
 			}
 		}
-		/*line eval/vm.ergo:895:2*/ return
+		/*line eval/vm.ergo:900:2*/ return
 	case uint8(55):
-		/*line eval/vm.ergo:898:2*/ if insn.Aux == uint8(0) {
-			/*line eval/vm.ergo:899:3*/ var hi_2 compiler_seval__Val
-			/*line eval/vm.ergo:899:3*/ {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@899.13:205:1*/ n_inl27 := len(vm.Stack)
-				/*line eval/vm.ergo:899:3*/ if n_inl27 == 0 {
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@899.13:207:2*/ hi_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@899.13:207:2*/ goto inl27
+		/*line eval/vm.ergo:903:2*/ if insn.Aux == uint8(0) {
+			/*line eval/vm.ergo:904:3*/ var hi_2 compiler_seval__Val
+			/*line eval/vm.ergo:904:3*/ {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@904.13:210:1*/ n_inl27 := len(vm.Stack)
+				/*line eval/vm.ergo:904:3*/ if n_inl27 == 0 {
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@904.13:212:2*/ hi_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@904.13:212:2*/ goto inl27
 				}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@899.13:209:1*/ hi_2 = vm.Stack[n_inl27-1]
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@899.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl27-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@904.13:214:1*/ hi_2 = vm.Stack[n_inl27-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@904.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl27-1]
 			}
-			/*line eval/vm.ergo:899:3*/ inl27:
-			/*line eval/vm.ergo:899:3*/ {
+			/*line eval/vm.ergo:904:3*/ inl27:
+			/*line eval/vm.ergo:904:3*/ {
 			}
-			/*line eval/vm.ergo:900:3*/ var lo compiler_seval__Val
-			/*line eval/vm.ergo:900:3*/ {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@900.13:205:1*/ n_inl28 := len(vm.Stack)
-				/*line eval/vm.ergo:900:3*/ if n_inl28 == 0 {
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@900.13:207:2*/ lo = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@900.13:207:2*/ goto inl28
+			/*line eval/vm.ergo:905:3*/ var lo compiler_seval__Val
+			/*line eval/vm.ergo:905:3*/ {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@905.13:210:1*/ n_inl28 := len(vm.Stack)
+				/*line eval/vm.ergo:905:3*/ if n_inl28 == 0 {
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@905.13:212:2*/ lo = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+					/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@905.13:212:2*/ goto inl28
 				}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@900.13:209:1*/ lo = vm.Stack[n_inl28-1]
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@900.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl28-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@905.13:214:1*/ lo = vm.Stack[n_inl28-1]
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@905.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl28-1]
 			}
-			/*line eval/vm.ergo:900:3*/ inl28:
-			/*line eval/vm.ergo:900:3*/ {
+			/*line eval/vm.ergo:905:3*/ inl28:
+			/*line eval/vm.ergo:905:3*/ {
 			}
-			/*line eval/vm.ergo:901:3*/ t_4 := (*prog).resolveFrameType(*vm, insn.A)
-			/*line eval/vm.ergo:902:3*/ var p_4 struct {
+			/*line eval/vm.ergo:906:3*/ t_4 := (*prog).resolveFrameType(*vm, insn.A)
+			/*line eval/vm.ergo:907:3*/ var p_4 struct {
 				F0 uint8
 				F1 bool
 			}
-			/*line eval/vm.ergo:902:3*/ {
-				/*line eval/vm.ergo:902:38*/ p0_inl29 := prog.Types
-				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@902.22:496:1*/ u_inl29 := p0_inl29.UnwrapType(t_4)
-				/*line eval/vm.ergo:902:3*/ if int(u_inl29) >= len(p0_inl29.Kind) {
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@902.22:498:2*/ p_4 = struct {
+			/*line eval/vm.ergo:907:3*/ {
+				/*line eval/vm.ergo:907:38*/ p0_inl29 := prog.Types
+				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@907.22:496:1*/ u_inl29 := p0_inl29.UnwrapType(t_4)
+				/*line eval/vm.ergo:907:3*/ if int(u_inl29) >= len(p0_inl29.Kind) {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@907.22:498:2*/ p_4 = struct {
 						F0 uint8
 						F1 bool
 					}{F0: uint8(64), F1: true}
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@902.22:498:2*/ goto inl29
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@907.22:498:2*/ goto inl29
 				}
-				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@902.22:500:1*/ p_4 = struct {
+				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@907.22:500:1*/ p_4 = struct {
 					F0 uint8
 					F1 bool
 				}{F0: p0_inl29.Width[int(u_inl29)], F1: p0_inl29.Signed[int(u_inl29)]}
 			}
-			/*line eval/vm.ergo:902:3*/ inl29:
-			/*line eval/vm.ergo:902:3*/ {
+			/*line eval/vm.ergo:907:3*/ inl29:
+			/*line eval/vm.ergo:907:3*/ {
 			}
-			/*line eval/vm.ergo:902:3*/ signed := p_4.F1
-			/*line eval/vm.ergo:903:3*/ vm.Iters = append(vm.Iters, compiler_seval__IterState{Kind: uint8(0), CurBits: lo.Data, EndBits: hi_2.Data, Idx: uint32(0), Len: uint32(0), Signed: signed, ValType: t_4, Container: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, ByteOff: uint32(0)})
-			/*line eval/vm.ergo:914:3*/ return
+			/*line eval/vm.ergo:907:3*/ signed := p_4.F1
+			/*line eval/vm.ergo:908:3*/ vm.Iters = append(vm.Iters, compiler_seval__IterState{Kind: uint8(0), CurBits: lo.Data, EndBits: hi_2.Data, Idx: uint32(0), Len: uint32(0), Signed: signed, ValType: t_4, Container: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, ByteOff: uint32(0)})
+			/*line eval/vm.ergo:919:3*/ return
 		}
-		/*line eval/vm.ergo:916:2*/ var col compiler_seval__Val
-		/*line eval/vm.ergo:916:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@916.13:205:1*/ n_inl30 := len(vm.Stack)
-			/*line eval/vm.ergo:916:2*/ if n_inl30 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@916.13:207:2*/ col = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@916.13:207:2*/ goto inl30
+		/*line eval/vm.ergo:921:2*/ var col compiler_seval__Val
+		/*line eval/vm.ergo:921:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@921.13:210:1*/ n_inl30 := len(vm.Stack)
+			/*line eval/vm.ergo:921:2*/ if n_inl30 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@921.13:212:2*/ col = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@921.13:212:2*/ goto inl30
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@916.13:209:1*/ col = vm.Stack[n_inl30-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@916.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl30-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@921.13:214:1*/ col = vm.Stack[n_inl30-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@921.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl30-1]
 		}
-		/*line eval/vm.ergo:916:2*/ inl30:
-		/*line eval/vm.ergo:916:2*/ {
+		/*line eval/vm.ergo:921:2*/ inl30:
+		/*line eval/vm.ergo:921:2*/ {
 		}
-		/*line eval/vm.ergo:917:11*/ var ik uint8
-		/*line eval/vm.ergo:917:11*/ if col.Tag == uint8(8) {
-			/*line eval/vm.ergo:918:3*/ vm.MapIterated = true
-			/*line eval/vm.ergo:919:3*/ ik = uint8(2)
+		/*line eval/vm.ergo:922:11*/ var ik uint8
+		/*line eval/vm.ergo:922:11*/ if col.Tag == uint8(8) {
+			/*line eval/vm.ergo:923:3*/ vm.MapIterated = true
+			/*line eval/vm.ergo:924:3*/ ik = uint8(2)
 		} else {
-			/*line eval/vm.ergo:920:9*/ if col.Tag == uint8(5) {
-				/*line eval/vm.ergo:921:3*/ ik = uint8(3)
+			/*line eval/vm.ergo:925:9*/ if col.Tag == uint8(5) {
+				/*line eval/vm.ergo:926:3*/ ik = uint8(3)
 			} else {
-				/*line eval/vm.ergo:923:3*/ ik = uint8(1)
+				/*line eval/vm.ergo:928:3*/ ik = uint8(1)
 			}
 		}
-		/*line eval/vm.ergo:925:10*/ var n_8 uint32
-		/*line eval/vm.ergo:925:10*/ if ik == uint8(2) {
-			/*line eval/vm.ergo:926:3*/ n_8 = prog.Arena.ReadMapLen(col)
+		/*line eval/vm.ergo:930:10*/ var n_8 uint32
+		/*line eval/vm.ergo:930:10*/ if ik == uint8(2) {
+			/*line eval/vm.ergo:931:3*/ n_8 = prog.Arena.ReadMapLen(col)
 		} else {
-			/*line eval/vm.ergo:927:9*/ if ik == uint8(3) {
-				/*line eval/vm.ergo:928:3*/ n_8 = ergo.Narrow[uint32, int](len(prog.Arena.ReadStr(col)), "uint32", "vm.ergo:928:4")
+			/*line eval/vm.ergo:932:9*/ if ik == uint8(3) {
+				/*line eval/vm.ergo:933:3*/ n_8 = ergo.Narrow[uint32, int](len(prog.Arena.ReadStr(col)), "uint32", "vm.ergo:933:4")
 			} else {
-				/*line eval/vm.ergo:930:3*/ n_8 = prog.Arena.ReadSliceLen(col)
+				/*line eval/vm.ergo:935:3*/ n_8 = prog.Arena.ReadSliceLen(col)
 			}
 		}
-		/*line eval/vm.ergo:932:2*/ vm.Iters = append(vm.Iters, compiler_seval__IterState{Kind: ik, CurBits: uint64(0), EndBits: uint64(0), Idx: uint32(0), Len: n_8, Signed: false, ValType: uint32(0), Container: col, ByteOff: uint32(0)})
-		/*line eval/vm.ergo:943:2*/ return
+		/*line eval/vm.ergo:937:2*/ vm.Iters = append(vm.Iters, compiler_seval__IterState{Kind: ik, CurBits: uint64(0), EndBits: uint64(0), Idx: uint32(0), Len: n_8, Signed: false, ValType: uint32(0), Container: col, ByteOff: uint32(0)})
+		/*line eval/vm.ergo:948:2*/ return
 	case uint8(56):
-		/*line eval/vm.ergo:946:2*/ prog.execRangeNext(vm, fIdx, insn)
-		/*line eval/vm.ergo:947:2*/ return
+		/*line eval/vm.ergo:951:2*/ prog.execRangeNext(vm, fIdx, insn)
+		/*line eval/vm.ergo:952:2*/ return
 	case uint8(57):
-		/*line eval/vm.ergo:950:2*/ k_2 := int(insn.B)
-		/*line eval/vm.ergo:951:2*/ pc_9 := 1024
-		/*line eval/vm.ergo:951:2*/ for k_2 > 0 && len(vm.Iters) > 0 {
-			/*line eval/vm.ergo:952:3*/ top := len(vm.Iters) - 1
-			/*line eval/vm.ergo:953:3*/ (&prog.Arena).ReleaseVal(vm.Iters[top].Container)
-			/*line eval/vm.ergo:954:3*/ vm.Iters = vm.Iters[0:top]
-			/*line eval/vm.ergo:955:3*/ k_2 = k_2 - 1
-			/*line eval/vm.ergo:951:2*/ {
-				/*line eval/vm.ergo:951:2*/ pc_9 -= 1
-				/*line eval/vm.ergo:951:2*/ if pc_9 == 0 {
-					/*line eval/vm.ergo:951:2*/ pc_9 = 1024
-					/*line eval/vm.ergo:951:2*/ env.task.Check()
+		/*line eval/vm.ergo:955:2*/ k_2 := int(insn.B)
+		/*line eval/vm.ergo:956:2*/ pc_9 := 1024
+		/*line eval/vm.ergo:956:2*/ for k_2 > 0 && len(vm.Iters) > 0 {
+			/*line eval/vm.ergo:957:3*/ top := len(vm.Iters) - 1
+			/*line eval/vm.ergo:958:3*/ (&prog.Arena).ReleaseVal(vm.Iters[top].Container)
+			/*line eval/vm.ergo:959:3*/ vm.Iters = vm.Iters[0:top]
+			/*line eval/vm.ergo:960:3*/ k_2 = k_2 - 1
+			/*line eval/vm.ergo:956:2*/ {
+				/*line eval/vm.ergo:956:2*/ pc_9 -= 1
+				/*line eval/vm.ergo:956:2*/ if pc_9 == 0 {
+					/*line eval/vm.ergo:956:2*/ pc_9 = 1024
+					/*line eval/vm.ergo:956:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:957:2*/ return
+		/*line eval/vm.ergo:962:2*/ return
 	case uint8(58):
-		/*line eval/vm.ergo:960:2*/ var v_16 compiler_seval__Val
-		/*line eval/vm.ergo:960:2*/ {
-			/*line eval/vm.ergo:960:20*/ p0_inl31 := *vm
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@960.11:215:1*/ n_inl31 := len(p0_inl31.Stack)
-			/*line eval/vm.ergo:960:2*/ if n_inl31 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@960.11:217:2*/ v_16 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@960.11:217:2*/ goto inl31
+		/*line eval/vm.ergo:965:2*/ var v_16 compiler_seval__Val
+		/*line eval/vm.ergo:965:2*/ {
+			/*line eval/vm.ergo:965:20*/ p0_inl31 := *vm
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@965.11:220:1*/ n_inl31 := len(p0_inl31.Stack)
+			/*line eval/vm.ergo:965:2*/ if n_inl31 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@965.11:222:2*/ v_16 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@965.11:222:2*/ goto inl31
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@960.11:219:1*/ v_16 = p0_inl31.Stack[n_inl31-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@965.11:224:1*/ v_16 = p0_inl31.Stack[n_inl31-1]
 		}
-		/*line eval/vm.ergo:960:2*/ inl31:
-		/*line eval/vm.ergo:960:2*/ {
+		/*line eval/vm.ergo:965:2*/ inl31:
+		/*line eval/vm.ergo:965:2*/ {
 		}
-		/*line eval/vm.ergo:961:2*/ ok_2 := prog.matchPatternRuntime(vm, fIdx, insn.A, v_16)
-		/*line eval/vm.ergo:962:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), ok_2))
-		/*line eval/vm.ergo:963:2*/ return
+		/*line eval/vm.ergo:966:2*/ ok_2 := prog.matchPatternRuntime(vm, fIdx, insn.A, v_16)
+		/*line eval/vm.ergo:967:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), ok_2))
+		/*line eval/vm.ergo:968:2*/ return
 	case uint8(59):
-		/*line eval/vm.ergo:966:2*/ var v_17 compiler_seval__Val
-		/*line eval/vm.ergo:966:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@966.11:205:1*/ n_inl32 := len(vm.Stack)
-			/*line eval/vm.ergo:966:2*/ if n_inl32 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@966.11:207:2*/ v_17 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@966.11:207:2*/ goto inl32
+		/*line eval/vm.ergo:971:2*/ var v_17 compiler_seval__Val
+		/*line eval/vm.ergo:971:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@971.11:210:1*/ n_inl32 := len(vm.Stack)
+			/*line eval/vm.ergo:971:2*/ if n_inl32 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@971.11:212:2*/ v_17 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@971.11:212:2*/ goto inl32
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@966.11:209:1*/ v_17 = vm.Stack[n_inl32-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@966.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl32-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@971.11:214:1*/ v_17 = vm.Stack[n_inl32-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@971.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl32-1]
 		}
-		/*line eval/vm.ergo:966:2*/ inl32:
-		/*line eval/vm.ergo:966:2*/ {
+		/*line eval/vm.ergo:971:2*/ inl32:
+		/*line eval/vm.ergo:971:2*/ {
 		}
-		/*line eval/vm.ergo:967:2*/ ok_3 := prog.matchPatternRuntime(vm, fIdx, insn.A, v_17)
-		/*line eval/vm.ergo:968:2*/ (&prog.Arena).ReleaseVal(v_17)
-		/*line eval/vm.ergo:969:2*/ if !ok_3 {
-			/*line eval/vm.ergo:970:3*/ vm.setVMFault(uint8(5), "pattern match failed", insn.File, insn.Node)
+		/*line eval/vm.ergo:972:2*/ ok_3 := prog.matchPatternRuntime(vm, fIdx, insn.A, v_17)
+		/*line eval/vm.ergo:973:2*/ (&prog.Arena).ReleaseVal(v_17)
+		/*line eval/vm.ergo:974:2*/ if !ok_3 {
+			/*line eval/vm.ergo:975:3*/ vm.setVMFault(uint8(5), "pattern match failed", insn.File, insn.Node)
 		}
-		/*line eval/vm.ergo:972:2*/ return
+		/*line eval/vm.ergo:977:2*/ return
 	case uint8(65):
-		/*line eval/vm.ergo:975:2*/ argc := int(insn.B)
-		/*line eval/vm.ergo:976:2*/ base_4 := len(vm.Stack) - argc
-		/*line eval/vm.ergo:977:2*/ var args []compiler_seval__Val
-		/*line eval/vm.ergo:977:2*/ {
-			/*line eval/vm.ergo:977:17*/ args = make([]compiler_seval__Val, 0, argc)
+		/*line eval/vm.ergo:980:2*/ argc := int(insn.B)
+		/*line eval/vm.ergo:981:2*/ base_4 := len(vm.Stack) - argc
+		/*line eval/vm.ergo:982:2*/ var args []compiler_seval__Val
+		/*line eval/vm.ergo:982:2*/ {
+			/*line eval/vm.ergo:982:17*/ args = make([]compiler_seval__Val, 0, argc)
 		}
-		/*line eval/vm.ergo:978:2*/ pc_10 := 1024
-		/*line eval/vm.ergo:978:2*/ for i_6 := range argc {
-			/*line eval/vm.ergo:979:3*/ args = append(args, vm.Stack[base_4+i_6])
-			/*line eval/vm.ergo:978:2*/ {
-				/*line eval/vm.ergo:978:2*/ pc_10 -= 1
-				/*line eval/vm.ergo:978:2*/ if pc_10 == 0 {
-					/*line eval/vm.ergo:978:2*/ pc_10 = 1024
-					/*line eval/vm.ergo:978:2*/ env.task.Check()
+		/*line eval/vm.ergo:983:2*/ pc_10 := 1024
+		/*line eval/vm.ergo:983:2*/ for i_6 := range argc {
+			/*line eval/vm.ergo:984:3*/ args = append(args, vm.Stack[base_4+i_6])
+			/*line eval/vm.ergo:983:2*/ {
+				/*line eval/vm.ergo:983:2*/ pc_10 -= 1
+				/*line eval/vm.ergo:983:2*/ if pc_10 == 0 {
+					/*line eval/vm.ergo:983:2*/ pc_10 = 1024
+					/*line eval/vm.ergo:983:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:981:2*/ vm.Stack = vm.Stack[0:base_4]
-		/*line eval/vm.ergo:982:2*/ targs_1 := prog.resolveTypeArgsForFrame(*vm, insn.C)
-		/*line eval/vm.ergo:983:10*/ (*prog).pushFnFrameDropped(vm, insn.A, args, targs_1, uint32(0), false, insn.File, insn.Node)
-		/*line eval/vm.ergo:984:2*/ return
+		/*line eval/vm.ergo:986:2*/ vm.Stack = vm.Stack[0:base_4]
+		/*line eval/vm.ergo:987:2*/ targs_1 := prog.resolveTypeArgsForFrame(*vm, insn.C)
+		/*line eval/vm.ergo:988:10*/ (*prog).pushFnFrameDropped(vm, insn.A, args, targs_1, uint32(0), false, insn.File, insn.Node)
+		/*line eval/vm.ergo:989:2*/ return
 	case uint8(66):
-		/*line eval/vm.ergo:987:2*/ argc_1 := int(insn.B)
-		/*line eval/vm.ergo:988:2*/ base_5 := len(vm.Stack) - argc_1 - 1
-		/*line eval/vm.ergo:989:2*/ fnVal := vm.Stack[base_5]
-		/*line eval/vm.ergo:990:2*/ var args_1 []compiler_seval__Val
-		/*line eval/vm.ergo:990:2*/ {
-			/*line eval/vm.ergo:990:17*/ args_1 = make([]compiler_seval__Val, 0, argc_1)
+		/*line eval/vm.ergo:992:2*/ argc_1 := int(insn.B)
+		/*line eval/vm.ergo:993:2*/ base_5 := len(vm.Stack) - argc_1 - 1
+		/*line eval/vm.ergo:994:2*/ fnVal := vm.Stack[base_5]
+		/*line eval/vm.ergo:995:2*/ var args_1 []compiler_seval__Val
+		/*line eval/vm.ergo:995:2*/ {
+			/*line eval/vm.ergo:995:17*/ args_1 = make([]compiler_seval__Val, 0, argc_1)
 		}
-		/*line eval/vm.ergo:991:2*/ pc_11 := 1024
-		/*line eval/vm.ergo:991:2*/ for i_7 := range argc_1 {
-			/*line eval/vm.ergo:992:3*/ args_1 = append(args_1, vm.Stack[base_5+1+i_7])
-			/*line eval/vm.ergo:991:2*/ {
-				/*line eval/vm.ergo:991:2*/ pc_11 -= 1
-				/*line eval/vm.ergo:991:2*/ if pc_11 == 0 {
-					/*line eval/vm.ergo:991:2*/ pc_11 = 1024
-					/*line eval/vm.ergo:991:2*/ env.task.Check()
+		/*line eval/vm.ergo:996:2*/ pc_11 := 1024
+		/*line eval/vm.ergo:996:2*/ for i_7 := range argc_1 {
+			/*line eval/vm.ergo:997:3*/ args_1 = append(args_1, vm.Stack[base_5+1+i_7])
+			/*line eval/vm.ergo:996:2*/ {
+				/*line eval/vm.ergo:996:2*/ pc_11 -= 1
+				/*line eval/vm.ergo:996:2*/ if pc_11 == 0 {
+					/*line eval/vm.ergo:996:2*/ pc_11 = 1024
+					/*line eval/vm.ergo:996:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:994:2*/ vm.Stack = vm.Stack[0:base_5]
-		/*line eval/vm.ergo:995:2*/ prog.execCallVal(env, vm, fnVal, args_1, insn.C, insn.File, insn.Node)
-		/*line eval/vm.ergo:996:2*/ return
+		/*line eval/vm.ergo:999:2*/ vm.Stack = vm.Stack[0:base_5]
+		/*line eval/vm.ergo:1000:2*/ prog.execCallVal(env, vm, fnVal, args_1, insn.C, insn.File, insn.Node)
+		/*line eval/vm.ergo:1001:2*/ return
 	case uint8(67):
-		/*line eval/vm.ergo:999:2*/ argc_2 := int(insn.B)
-		/*line eval/vm.ergo:1000:2*/ base_6 := len(vm.Stack) - argc_2
-		/*line eval/vm.ergo:1001:2*/ var args_2 []compiler_seval__Val
-		/*line eval/vm.ergo:1001:2*/ {
-			/*line eval/vm.ergo:1001:17*/ args_2 = make([]compiler_seval__Val, 0, argc_2)
+		/*line eval/vm.ergo:1004:2*/ argc_2 := int(insn.B)
+		/*line eval/vm.ergo:1005:2*/ base_6 := len(vm.Stack) - argc_2
+		/*line eval/vm.ergo:1006:2*/ var args_2 []compiler_seval__Val
+		/*line eval/vm.ergo:1006:2*/ {
+			/*line eval/vm.ergo:1006:17*/ args_2 = make([]compiler_seval__Val, 0, argc_2)
 		}
-		/*line eval/vm.ergo:1002:2*/ pc_12 := 1024
-		/*line eval/vm.ergo:1002:2*/ for i_8 := range argc_2 {
-			/*line eval/vm.ergo:1003:3*/ args_2 = append(args_2, vm.Stack[base_6+i_8])
-			/*line eval/vm.ergo:1002:2*/ {
-				/*line eval/vm.ergo:1002:2*/ pc_12 -= 1
-				/*line eval/vm.ergo:1002:2*/ if pc_12 == 0 {
-					/*line eval/vm.ergo:1002:2*/ pc_12 = 1024
-					/*line eval/vm.ergo:1002:2*/ env.task.Check()
+		/*line eval/vm.ergo:1007:2*/ pc_12 := 1024
+		/*line eval/vm.ergo:1007:2*/ for i_8 := range argc_2 {
+			/*line eval/vm.ergo:1008:3*/ args_2 = append(args_2, vm.Stack[base_6+i_8])
+			/*line eval/vm.ergo:1007:2*/ {
+				/*line eval/vm.ergo:1007:2*/ pc_12 -= 1
+				/*line eval/vm.ergo:1007:2*/ if pc_12 == 0 {
+					/*line eval/vm.ergo:1007:2*/ pc_12 = 1024
+					/*line eval/vm.ergo:1007:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:1005:2*/ vm.Stack = vm.Stack[0:base_6]
-		/*line eval/vm.ergo:1006:2*/ targs_2 := prog.resolveTypeArgsForFrame(*vm, insn.C)
-		/*line eval/vm.ergo:1007:2*/ prog.execNativeCall(env, vm, insn.A, targs_2, args_2, insn.File, insn.Node)
-		/*line eval/vm.ergo:1008:2*/ return
+		/*line eval/vm.ergo:1010:2*/ vm.Stack = vm.Stack[0:base_6]
+		/*line eval/vm.ergo:1011:2*/ targs_2 := prog.resolveTypeArgsForFrame(*vm, insn.C)
+		/*line eval/vm.ergo:1012:2*/ prog.execNativeCall(env, vm, insn.A, targs_2, args_2, insn.File, insn.Node)
+		/*line eval/vm.ergo:1013:2*/ return
 	case uint8(68):
-		/*line eval/vm.ergo:1011:2*/ argc_3 := int(insn.B)
-		/*line eval/vm.ergo:1012:2*/ base_7 := len(vm.Stack) - argc_3 - 1
-		/*line eval/vm.ergo:1013:2*/ recv := vm.Stack[base_7]
-		/*line eval/vm.ergo:1014:2*/ var args_3 []compiler_seval__Val
-		/*line eval/vm.ergo:1014:2*/ {
-			/*line eval/vm.ergo:1014:17*/ args_3 = make([]compiler_seval__Val, 0, argc_3)
+		/*line eval/vm.ergo:1016:2*/ argc_3 := int(insn.B)
+		/*line eval/vm.ergo:1017:2*/ base_7 := len(vm.Stack) - argc_3 - 1
+		/*line eval/vm.ergo:1018:2*/ recv := vm.Stack[base_7]
+		/*line eval/vm.ergo:1019:2*/ var args_3 []compiler_seval__Val
+		/*line eval/vm.ergo:1019:2*/ {
+			/*line eval/vm.ergo:1019:17*/ args_3 = make([]compiler_seval__Val, 0, argc_3)
 		}
-		/*line eval/vm.ergo:1015:2*/ pc_13 := 1024
-		/*line eval/vm.ergo:1015:2*/ for i_9 := range argc_3 {
-			/*line eval/vm.ergo:1016:3*/ args_3 = append(args_3, vm.Stack[base_7+1+i_9])
-			/*line eval/vm.ergo:1015:2*/ {
-				/*line eval/vm.ergo:1015:2*/ pc_13 -= 1
-				/*line eval/vm.ergo:1015:2*/ if pc_13 == 0 {
-					/*line eval/vm.ergo:1015:2*/ pc_13 = 1024
-					/*line eval/vm.ergo:1015:2*/ env.task.Check()
+		/*line eval/vm.ergo:1020:2*/ pc_13 := 1024
+		/*line eval/vm.ergo:1020:2*/ for i_9 := range argc_3 {
+			/*line eval/vm.ergo:1021:3*/ args_3 = append(args_3, vm.Stack[base_7+1+i_9])
+			/*line eval/vm.ergo:1020:2*/ {
+				/*line eval/vm.ergo:1020:2*/ pc_13 -= 1
+				/*line eval/vm.ergo:1020:2*/ if pc_13 == 0 {
+					/*line eval/vm.ergo:1020:2*/ pc_13 = 1024
+					/*line eval/vm.ergo:1020:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:1018:2*/ vm.Stack = vm.Stack[0:base_7]
-		/*line eval/vm.ergo:1019:2*/ methodName := prog.Arena.Strs[int(insn.A)]
-		/*line eval/vm.ergo:1020:2*/ prog.execDynamicMethodCall(env, vm, recv, methodName, args_3, insn.C, insn.File, insn.Node)
-		/*line eval/vm.ergo:1021:2*/ return
+		/*line eval/vm.ergo:1023:2*/ vm.Stack = vm.Stack[0:base_7]
+		/*line eval/vm.ergo:1024:2*/ methodName := prog.Arena.Strs[int(insn.A)]
+		/*line eval/vm.ergo:1025:2*/ prog.execDynamicMethodCall(env, vm, recv, methodName, args_3, insn.C, insn.File, insn.Node)
+		/*line eval/vm.ergo:1026:2*/ return
 	case uint8(69):
-		/*line eval/vm.ergo:1024:2*/ var recv_1 compiler_seval__Val
-		/*line eval/vm.ergo:1024:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1024.14:205:1*/ n_inl37 := len(vm.Stack)
-			/*line eval/vm.ergo:1024:2*/ if n_inl37 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1024.14:207:2*/ recv_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1024.14:207:2*/ goto inl37
+		/*line eval/vm.ergo:1029:2*/ var recv_1 compiler_seval__Val
+		/*line eval/vm.ergo:1029:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1029.14:210:1*/ n_inl37 := len(vm.Stack)
+			/*line eval/vm.ergo:1029:2*/ if n_inl37 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1029.14:212:2*/ recv_1 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1029.14:212:2*/ goto inl37
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1024.14:209:1*/ recv_1 = vm.Stack[n_inl37-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1024.14:210:1*/ vm.Stack = vm.Stack[0 : n_inl37-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1029.14:214:1*/ recv_1 = vm.Stack[n_inl37-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1029.14:215:1*/ vm.Stack = vm.Stack[0 : n_inl37-1]
 		}
-		/*line eval/vm.ergo:1024:2*/ inl37:
-		/*line eval/vm.ergo:1024:2*/ {
+		/*line eval/vm.ergo:1029:2*/ inl37:
+		/*line eval/vm.ergo:1029:2*/ {
 		}
-		/*line eval/vm.ergo:1025:2*/ rCell := vm.allocVMCell(recv_1)
-		/*line eval/vm.ergo:1026:2*/ clIdx_1 := ergo.Narrow[uint32, int](len(prog.Arena.Closures), "uint32", "vm.ergo:1026:15")
-		/*line eval/vm.ergo:1027:2*/ prog.Arena.Closures = append(prog.Arena.Closures, compiler_seval__ClosureObj{FnIdx: uint32(0), CapStart: uint32(0), CapCount: uint32(0), TypeArgStart: uint32(0), TypeArgCount: uint32(0), BoundRecv: rCell, HasRecv: true, NativeName: prog.Arena.Strs[int(insn.A)], IsNative: false, IsMethodVal: true})
-		/*line eval/vm.ergo:1039:2*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(11), Type: uint32(0), Aux: clIdx_1, Data: uint64(0)})
-		/*line eval/vm.ergo:1040:2*/ return
-	case uint8(70):
-		/*line eval/vm.ergo:1043:2*/ vm.RetVal = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-		/*line eval/vm.ergo:1044:2*/ vm.Ctl = uint8(1)
+		/*line eval/vm.ergo:1030:2*/ rCell := vm.allocVMCell(recv_1)
+		/*line eval/vm.ergo:1031:2*/ clIdx_1 := ergo.Narrow[uint32, int](len(prog.Arena.Closures), "uint32", "vm.ergo:1031:15")
+		/*line eval/vm.ergo:1032:2*/ prog.Arena.Closures = append(prog.Arena.Closures, compiler_seval__ClosureObj{FnIdx: uint32(0), CapStart: uint32(0), CapCount: uint32(0), TypeArgStart: uint32(0), TypeArgCount: uint32(0), BoundRecv: rCell, HasRecv: true, NativeName: prog.Arena.Strs[int(insn.A)], IsNative: false, IsMethodVal: true})
+		/*line eval/vm.ergo:1044:2*/ vm.pushVMVal(compiler_seval__Val{Tag: uint8(11), Type: uint32(0), Aux: clIdx_1, Data: uint64(0)})
 		/*line eval/vm.ergo:1045:2*/ return
+	case uint8(70):
+		/*line eval/vm.ergo:1048:2*/ vm.RetVal = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+		/*line eval/vm.ergo:1049:2*/ vm.Ctl = uint8(1)
+		/*line eval/vm.ergo:1050:2*/ return
 	case uint8(71):
-		/*line eval/vm.ergo:1048:2*/ var v_18 compiler_seval__Val
-		/*line eval/vm.ergo:1048:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1048.11:205:1*/ n_inl38 := len(vm.Stack)
-			/*line eval/vm.ergo:1048:2*/ if n_inl38 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1048.11:207:2*/ v_18 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1048.11:207:2*/ goto inl38
+		/*line eval/vm.ergo:1053:2*/ var v_18 compiler_seval__Val
+		/*line eval/vm.ergo:1053:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1053.11:210:1*/ n_inl38 := len(vm.Stack)
+			/*line eval/vm.ergo:1053:2*/ if n_inl38 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1053.11:212:2*/ v_18 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1053.11:212:2*/ goto inl38
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1048.11:209:1*/ v_18 = vm.Stack[n_inl38-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1048.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl38-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1053.11:214:1*/ v_18 = vm.Stack[n_inl38-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1053.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl38-1]
 		}
-		/*line eval/vm.ergo:1048:2*/ inl38:
-		/*line eval/vm.ergo:1048:2*/ {
+		/*line eval/vm.ergo:1053:2*/ inl38:
+		/*line eval/vm.ergo:1053:2*/ {
 		}
-		/*line eval/vm.ergo:1049:2*/ fr_9 := vm.Frames[fIdx]
-		/*line eval/vm.ergo:1050:2*/ fm := prog.Fns[int(fr_9.FnIdx)]
-		/*line eval/vm.ergo:1051:2*/ if fm.FailsType != uint32(0) && prog.Types.MatchesType(v_18.Type, fm.FailsType) && !prog.Types.MatchesType(v_18.Type, fm.ReturnType) {
-			/*line eval/vm.ergo:1052:3*/ vm.ErrVal = v_18
-			/*line eval/vm.ergo:1053:3*/ vm.Ctl = uint8(3)
-			/*line eval/vm.ergo:1054:3*/ return
+		/*line eval/vm.ergo:1054:2*/ fr_9 := vm.Frames[fIdx]
+		/*line eval/vm.ergo:1055:2*/ fm := prog.Fns[int(fr_9.FnIdx)]
+		/*line eval/vm.ergo:1056:2*/ if fm.FailsType != uint32(0) && prog.Types.MatchesType(v_18.Type, fm.FailsType) && !prog.Types.MatchesType(v_18.Type, fm.ReturnType) {
+			/*line eval/vm.ergo:1057:3*/ vm.ErrVal = v_18
+			/*line eval/vm.ergo:1058:3*/ vm.Ctl = uint8(3)
+			/*line eval/vm.ergo:1059:3*/ return
 		}
-		/*line eval/vm.ergo:1056:2*/ vm.RetVal = v_18
-		/*line eval/vm.ergo:1057:2*/ vm.Ctl = uint8(1)
-		/*line eval/vm.ergo:1058:2*/ return
+		/*line eval/vm.ergo:1061:2*/ vm.RetVal = v_18
+		/*line eval/vm.ergo:1062:2*/ vm.Ctl = uint8(1)
+		/*line eval/vm.ergo:1063:2*/ if fIdx == 0 {
+			/*line eval/vm.ergo:1064:3*/ vm.ReturnNode = insn.Node
+		}
+		/*line eval/vm.ergo:1066:2*/ return
 	case uint8(72):
-		/*line eval/vm.ergo:1061:2*/ var v_19 compiler_seval__Val
-		/*line eval/vm.ergo:1061:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1061.11:205:1*/ n_inl39 := len(vm.Stack)
-			/*line eval/vm.ergo:1061:2*/ if n_inl39 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1061.11:207:2*/ v_19 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1061.11:207:2*/ goto inl39
+		/*line eval/vm.ergo:1069:2*/ var v_19 compiler_seval__Val
+		/*line eval/vm.ergo:1069:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1069.11:210:1*/ n_inl39 := len(vm.Stack)
+			/*line eval/vm.ergo:1069:2*/ if n_inl39 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1069.11:212:2*/ v_19 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1069.11:212:2*/ goto inl39
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1061.11:209:1*/ v_19 = vm.Stack[n_inl39-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1061.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl39-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1069.11:214:1*/ v_19 = vm.Stack[n_inl39-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1069.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl39-1]
 		}
-		/*line eval/vm.ergo:1061:2*/ inl39:
-		/*line eval/vm.ergo:1061:2*/ {
+		/*line eval/vm.ergo:1069:2*/ inl39:
+		/*line eval/vm.ergo:1069:2*/ {
 		}
-		/*line eval/vm.ergo:1062:2*/ vm.ErrVal = v_19
-		/*line eval/vm.ergo:1063:2*/ vm.Ctl = uint8(3)
-		/*line eval/vm.ergo:1064:2*/ return
+		/*line eval/vm.ergo:1070:2*/ vm.ErrVal = v_19
+		/*line eval/vm.ergo:1071:2*/ vm.Ctl = uint8(3)
+		/*line eval/vm.ergo:1072:2*/ return
 	case uint8(75):
-		/*line eval/vm.ergo:1067:13*/ var kind uint8
-		/*line eval/vm.ergo:1067:13*/ if insn.Aux != uint8(0) {
-			/*line eval/vm.ergo:1067:39*/ kind = uint8(1)
+		/*line eval/vm.ergo:1075:13*/ var kind uint8
+		/*line eval/vm.ergo:1075:13*/ if insn.Aux != uint8(0) {
+			/*line eval/vm.ergo:1075:39*/ kind = uint8(1)
 		} else {
-			/*line eval/vm.ergo:1067:61*/ kind = uint8(0)
+			/*line eval/vm.ergo:1075:61*/ kind = uint8(0)
 		}
-		/*line eval/vm.ergo:1068:2*/ vm.Catches = append(vm.Catches, compiler_seval__CatchEntry{Kind: kind, HandlerPC: insn.A, StackDepth: ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:1068:88"), FrameIdx: ergo.Narrow[uint32, int](fIdx, "uint32", "vm.ergo:1068:122")})
-		/*line eval/vm.ergo:1069:2*/ return
+		/*line eval/vm.ergo:1076:2*/ vm.Catches = append(vm.Catches, compiler_seval__CatchEntry{Kind: kind, HandlerPC: insn.A, StackDepth: ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:1076:88"), FrameIdx: ergo.Narrow[uint32, int](fIdx, "uint32", "vm.ergo:1076:122")})
+		/*line eval/vm.ergo:1077:2*/ return
 	case uint8(76):
-		/*line eval/vm.ergo:1072:2*/ vm.Catches = append(vm.Catches, compiler_seval__CatchEntry{Kind: uint8(2), HandlerPC: uint32(0), StackDepth: ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:1072:99"), FrameIdx: ergo.Narrow[uint32, int](fIdx, "uint32", "vm.ergo:1072:133")})
-		/*line eval/vm.ergo:1073:2*/ return
+		/*line eval/vm.ergo:1080:2*/ vm.Catches = append(vm.Catches, compiler_seval__CatchEntry{Kind: uint8(2), HandlerPC: uint32(0), StackDepth: ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:1080:99"), FrameIdx: ergo.Narrow[uint32, int](fIdx, "uint32", "vm.ergo:1080:133")})
+		/*line eval/vm.ergo:1081:2*/ return
 	case uint8(77):
-		/*line eval/vm.ergo:1076:2*/ if len(vm.Catches) > 0 {
-			/*line eval/vm.ergo:1077:3*/ vm.Catches = vm.Catches[0 : len(vm.Catches)-1]
+		/*line eval/vm.ergo:1084:2*/ if len(vm.Catches) > 0 {
+			/*line eval/vm.ergo:1085:3*/ vm.Catches = vm.Catches[0 : len(vm.Catches)-1]
 		}
-		/*line eval/vm.ergo:1079:2*/ return
+		/*line eval/vm.ergo:1087:2*/ return
 	case uint8(78):
-		/*line eval/vm.ergo:1082:2*/ ev := vm.ErrVal
-		/*line eval/vm.ergo:1083:2*/ (&prog.Arena).RetainVal(ev)
-		/*line eval/vm.ergo:1084:2*/ vm.pushVMVal(ev)
-		/*line eval/vm.ergo:1085:2*/ return
-	case uint8(79):
-		/*line eval/vm.ergo:1088:2*/ if insn.Aux != uint8(0) {
-			/*line eval/vm.ergo:1089:3*/ vm.Ctl = uint8(3)
-		} else {
-			/*line eval/vm.ergo:1091:3*/ vm.setVMFault(uint8(5), "unhandled failure: "+prog.Types.DescribeVal(prog.Arena, vm.ErrVal), insn.File, insn.Node)
-		}
+		/*line eval/vm.ergo:1090:2*/ ev := vm.ErrVal
+		/*line eval/vm.ergo:1091:2*/ (&prog.Arena).RetainVal(ev)
+		/*line eval/vm.ergo:1092:2*/ vm.pushVMVal(ev)
 		/*line eval/vm.ergo:1093:2*/ return
+	case uint8(79):
+		/*line eval/vm.ergo:1096:2*/ if insn.Aux != uint8(0) {
+			/*line eval/vm.ergo:1097:3*/ vm.Ctl = uint8(3)
+		} else {
+			/*line eval/vm.ergo:1099:3*/ vm.setVMFault(uint8(5), "unhandled failure: "+prog.Types.DescribeVal(prog.Arena, vm.ErrVal), insn.File, insn.Node)
+		}
+		/*line eval/vm.ergo:1101:2*/ return
 	}
-	/*line eval/vm.ergo:1095:1*/ if op == uint8(80) || op == uint8(81) {
-		/*line eval/vm.ergo:1096:2*/ var b_6 compiler_seval__Val
-		/*line eval/vm.ergo:1096:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1096.11:205:1*/ n_inl40 := len(vm.Stack)
-			/*line eval/vm.ergo:1096:2*/ if n_inl40 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1096.11:207:2*/ b_6 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1096.11:207:2*/ goto inl40
+	/*line eval/vm.ergo:1103:1*/ if op == uint8(80) || op == uint8(81) {
+		/*line eval/vm.ergo:1104:2*/ var b_6 compiler_seval__Val
+		/*line eval/vm.ergo:1104:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1104.11:210:1*/ n_inl40 := len(vm.Stack)
+			/*line eval/vm.ergo:1104:2*/ if n_inl40 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1104.11:212:2*/ b_6 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1104.11:212:2*/ goto inl40
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1096.11:209:1*/ b_6 = vm.Stack[n_inl40-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1096.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl40-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1104.11:214:1*/ b_6 = vm.Stack[n_inl40-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1104.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl40-1]
 		}
-		/*line eval/vm.ergo:1096:2*/ inl40:
-		/*line eval/vm.ergo:1096:2*/ {
+		/*line eval/vm.ergo:1104:2*/ inl40:
+		/*line eval/vm.ergo:1104:2*/ {
 		}
-		/*line eval/vm.ergo:1097:2*/ if b_6.Data == uint64(0) {
-			/*line eval/vm.ergo:1098:14*/ var what string
-			/*line eval/vm.ergo:1098:14*/ if op == uint8(81) {
-				/*line eval/vm.ergo:1098:34*/ what = "always failed"
+		/*line eval/vm.ergo:1105:2*/ if b_6.Data == uint64(0) {
+			/*line eval/vm.ergo:1106:14*/ var what string
+			/*line eval/vm.ergo:1106:14*/ if op == uint8(81) {
+				/*line eval/vm.ergo:1106:34*/ what = "always failed"
 			} else {
-				/*line eval/vm.ergo:1098:59*/ what = ""
+				/*line eval/vm.ergo:1106:59*/ what = ""
 			}
-			/*line eval/vm.ergo:1099:17*/ var msg_1 string
-			/*line eval/vm.ergo:1099:17*/ if op == uint8(80) {
-				/*line eval/vm.ergo:1099:37*/ msg_1 = "assertion failed"
+			/*line eval/vm.ergo:1107:17*/ var msg_1 string
+			/*line eval/vm.ergo:1107:17*/ if op == uint8(80) {
+				/*line eval/vm.ergo:1107:37*/ msg_1 = "assertion failed"
 			} else {
-				/*line eval/vm.ergo:1099:65*/ msg_1 = "always assertion failed"
+				/*line eval/vm.ergo:1107:65*/ msg_1 = "always assertion failed"
 			}
-			/*line eval/vm.ergo:1100:3*/ aIdx := int(insn.A) - 1
-			/*line eval/vm.ergo:1101:3*/ if insn.A > uint32(0) && aIdx < len(prog.AssertExpr) {
-				/*line eval/vm.ergo:1102:4*/ hasOps := vm.LastCmpValid && vm.LastCmpNode == prog.AssertBinNode[aIdx]
-				/*line eval/vm.ergo:1103:4*/ site := compiler_seval__Site{File: prog.AssertFile[aIdx], Line: prog.AssertLine[aIdx], Col: prog.AssertCol[aIdx]}
-				/*line eval/vm.ergo:1104:4*/ {
-					/*line eval/vm.ergo:1104:36*/ p1_inl41 := site
-					/*line eval/vm.ergo:1104:42*/ text_inl41 := prog.AssertExpr[aIdx]
-					/*line eval/vm.ergo:1104:73*/ p4_inl41 := prog.AssertLeftT[aIdx]
-					/*line eval/vm.ergo:1104:97*/ p5_inl41 := prog.AssertRightT[aIdx]
-					/*line eval/vm.ergo:1104:125*/ p6_inl41 := vm.LastCmpLeft
-					/*line eval/vm.ergo:1104:141*/ p7_inl41 := vm.LastCmpRight
-					/*line eval/vm.ergo:1104:155*/ p8_inl41 := *prog
-					/*line eval/vm.ergo:1104:167*/ p9_inl41 := prog.Arena
-					/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:388:13*/ var label_inl41 string
-					/*line eval/vm.ergo:1104:4*/ if what == "" {
-						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:388:29*/ label_inl41 = "assert failed"
+			/*line eval/vm.ergo:1108:3*/ aIdx := int(insn.A) - 1
+			/*line eval/vm.ergo:1109:3*/ if insn.A > uint32(0) && aIdx < len(prog.AssertExpr) {
+				/*line eval/vm.ergo:1110:4*/ hasOps := vm.LastCmpValid && vm.LastCmpNode == prog.AssertBinNode[aIdx]
+				/*line eval/vm.ergo:1111:4*/ site := compiler_seval__Site{File: prog.AssertFile[aIdx], Line: prog.AssertLine[aIdx], Col: prog.AssertCol[aIdx]}
+				/*line eval/vm.ergo:1112:4*/ {
+					/*line eval/vm.ergo:1112:36*/ p1_inl41 := site
+					/*line eval/vm.ergo:1112:42*/ text_inl41 := prog.AssertExpr[aIdx]
+					/*line eval/vm.ergo:1112:73*/ p4_inl41 := prog.AssertLeftT[aIdx]
+					/*line eval/vm.ergo:1112:97*/ p5_inl41 := prog.AssertRightT[aIdx]
+					/*line eval/vm.ergo:1112:125*/ p6_inl41 := vm.LastCmpLeft
+					/*line eval/vm.ergo:1112:141*/ p7_inl41 := vm.LastCmpRight
+					/*line eval/vm.ergo:1112:155*/ p8_inl41 := *prog
+					/*line eval/vm.ergo:1112:167*/ p9_inl41 := prog.Arena
+					/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:389:13*/ var label_inl41 string
+					/*line eval/vm.ergo:1112:4*/ if what == "" {
+						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:389:29*/ label_inl41 = "assert failed"
 					} else {
-						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:388:54*/ label_inl41 = what
+						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:389:54*/ label_inl41 = what
 					}
-					/*line eval/vm.ergo:1104:4*/ if hasOps {
-						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:391:2*/ l_inl41 := p8_inl41.FormatArgument(p9_inl41, p4_inl41, p6_inl41)
-						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:392:2*/ r_inl41 := p8_inl41.FormatArgument(p9_inl41, p5_inl41, p7_inl41)
-						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:393:2*/ text_inl41 = text_inl41 + ": left " + l_inl41 + ", right " + r_inl41
-						/*line eval/vm.ergo:1104:4*/ if p8_inl41.Types.isStringLikeType(p4_inl41) && p8_inl41.Types.isStringLikeType(p5_inl41) && p6_inl41.Tag == uint8(5) && p7_inl41.Tag == uint8(5) {
-							/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:395:3*/ text_inl41 = text_inl41 + compiler_seval__AssertDiff(p9_inl41.ReadStr(p6_inl41), p9_inl41.ReadStr(p7_inl41))
+					/*line eval/vm.ergo:1112:4*/ if hasOps {
+						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:392:2*/ l_inl41 := p8_inl41.FormatArgument(p9_inl41, p4_inl41, p6_inl41)
+						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:393:2*/ r_inl41 := p8_inl41.FormatArgument(p9_inl41, p5_inl41, p7_inl41)
+						/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:394:2*/ text_inl41 = text_inl41 + ": left " + l_inl41 + ", right " + r_inl41
+						/*line eval/vm.ergo:1112:4*/ if p8_inl41.Types.isStringLikeType(p4_inl41) && p8_inl41.Types.isStringLikeType(p5_inl41) && p6_inl41.Tag == uint8(5) && p7_inl41.Tag == uint8(5) {
+							/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:396:3*/ text_inl41 = text_inl41 + compiler_seval__AssertDiff(p9_inl41.ReadStr(p6_inl41), p9_inl41.ReadStr(p7_inl41))
 						}
 					}
-					/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1104.11:398:1*/ msg_1 = label_inl41 + " at " + p1_inl41.NativeSiteText() + ": " + text_inl41
+					/*line eval/verdict.ergo#ergo-inline-eval/vm.ergo@1112.11:399:1*/ msg_1 = label_inl41 + " at " + p1_inl41.NativeSiteText() + ": " + text_inl41
 				}
 			}
-			/*line eval/vm.ergo:1106:3*/ vm.setVMFault(uint8(6), msg_1, insn.File, insn.Node)
-		}
-		/*line eval/vm.ergo:1108:2*/ return
-	}
-	/*line eval/vm.ergo:1110:1*/ switch op {
-	case uint8(82):
-		/*line eval/vm.ergo:1111:2*/ var b_7 compiler_seval__Val
-		/*line eval/vm.ergo:1111:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1111.11:205:1*/ n_inl42 := len(vm.Stack)
-			/*line eval/vm.ergo:1111:2*/ if n_inl42 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1111.11:207:2*/ b_7 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1111.11:207:2*/ goto inl42
-			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1111.11:209:1*/ b_7 = vm.Stack[n_inl42-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1111.11:210:1*/ vm.Stack = vm.Stack[0 : n_inl42-1]
-		}
-		/*line eval/vm.ergo:1111:2*/ inl42:
-		/*line eval/vm.ergo:1111:2*/ {
-		}
-		/*line eval/vm.ergo:1112:2*/ if b_7.Data != uint64(0) {
-			/*line eval/vm.ergo:1113:3*/ vm.SometimesHit = true
-			/*line eval/vm.ergo:1114:3*/ vm.SometimesNodes = append(vm.SometimesNodes, insn.File<<uint32(20)|insn.Node)
+			/*line eval/vm.ergo:1114:3*/ vm.setVMFault(uint8(6), msg_1, insn.File, insn.Node)
 		}
 		/*line eval/vm.ergo:1116:2*/ return
+	}
+	/*line eval/vm.ergo:1118:1*/ switch op {
+	case uint8(82):
+		/*line eval/vm.ergo:1119:2*/ var b_7 compiler_seval__Val
+		/*line eval/vm.ergo:1119:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1119.11:210:1*/ n_inl42 := len(vm.Stack)
+			/*line eval/vm.ergo:1119:2*/ if n_inl42 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1119.11:212:2*/ b_7 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1119.11:212:2*/ goto inl42
+			}
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1119.11:214:1*/ b_7 = vm.Stack[n_inl42-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1119.11:215:1*/ vm.Stack = vm.Stack[0 : n_inl42-1]
+		}
+		/*line eval/vm.ergo:1119:2*/ inl42:
+		/*line eval/vm.ergo:1119:2*/ {
+		}
+		/*line eval/vm.ergo:1120:2*/ if b_7.Data != uint64(0) {
+			/*line eval/vm.ergo:1121:3*/ vm.SometimesHit = true
+			/*line eval/vm.ergo:1122:3*/ vm.SometimesNodes = append(vm.SometimesNodes, insn.File<<uint32(20)|insn.Node)
+		}
+		/*line eval/vm.ergo:1124:2*/ return
 	case uint8(83):
-		/*line eval/vm.ergo:1119:15*/ var reason string
-		/*line eval/vm.ergo:1119:15*/ if int(insn.A) < len(prog.Consts) {
-			/*line eval/vm.ergo:1119:52*/ reason = prog.Arena.ReadStr(prog.Consts[int(insn.A)])
+		/*line eval/vm.ergo:1127:15*/ var reason string
+		/*line eval/vm.ergo:1127:15*/ if int(insn.A) < len(prog.Consts) {
+			/*line eval/vm.ergo:1127:52*/ reason = prog.Arena.ReadStr(prog.Consts[int(insn.A)])
 		} else {
-			/*line eval/vm.ergo:1119:107*/ reason = ""
+			/*line eval/vm.ergo:1127:107*/ reason = ""
 		}
-		/*line eval/vm.ergo:1120:2*/ vm.setVMFault(uint8(4), reason, insn.File, insn.Node)
-		/*line eval/vm.ergo:1121:2*/ return
+		/*line eval/vm.ergo:1128:2*/ vm.setVMFault(uint8(4), reason, insn.File, insn.Node)
+		/*line eval/vm.ergo:1129:2*/ return
 	case uint8(84):
-		/*line eval/vm.ergo:1124:2*/ var msg_2 compiler_seval__Val
-		/*line eval/vm.ergo:1124:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1124.13:205:1*/ n_inl43 := len(vm.Stack)
-			/*line eval/vm.ergo:1124:2*/ if n_inl43 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1124.13:207:2*/ msg_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1124.13:207:2*/ goto inl43
+		/*line eval/vm.ergo:1132:2*/ var msg_2 compiler_seval__Val
+		/*line eval/vm.ergo:1132:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:210:1*/ n_inl43 := len(vm.Stack)
+			/*line eval/vm.ergo:1132:2*/ if n_inl43 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:212:2*/ msg_2 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:212:2*/ goto inl43
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1124.13:209:1*/ msg_2 = vm.Stack[n_inl43-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1124.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl43-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:214:1*/ msg_2 = vm.Stack[n_inl43-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl43-1]
 		}
-		/*line eval/vm.ergo:1124:2*/ inl43:
-		/*line eval/vm.ergo:1124:2*/ {
+		/*line eval/vm.ergo:1132:2*/ inl43:
+		/*line eval/vm.ergo:1132:2*/ {
 		}
-		/*line eval/vm.ergo:1125:2*/ var text string
-		/*line eval/vm.ergo:1125:2*/ {
-			/*line eval/vm.ergo:1125:31*/ p0_inl44 := prog.Types
-			/*line eval/vm.ergo:1125:43*/ p1_inl44 := prog.Arena
-			/*line eval/vm.ergo:1125:2*/ if msg_2.Tag == uint8(5) {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1125.14:975:2*/ text = p1_inl44.ReadStr(msg_2)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1125.14:975:2*/ goto inl44
+		/*line eval/vm.ergo:1133:2*/ var text string
+		/*line eval/vm.ergo:1133:2*/ {
+			/*line eval/vm.ergo:1133:31*/ p0_inl44 := prog.Types
+			/*line eval/vm.ergo:1133:43*/ p1_inl44 := prog.Arena
+			/*line eval/vm.ergo:1133:2*/ if msg_2.Tag == uint8(5) {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1133.14:975:2*/ text = p1_inl44.ReadStr(msg_2)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1133.14:975:2*/ goto inl44
 			}
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1125.14:977:1*/ text = p0_inl44.DescribeVal(p1_inl44, msg_2)
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1133.14:977:1*/ text = p0_inl44.DescribeVal(p1_inl44, msg_2)
 		}
-		/*line eval/vm.ergo:1125:2*/ inl44:
-		/*line eval/vm.ergo:1125:2*/ {
+		/*line eval/vm.ergo:1133:2*/ inl44:
+		/*line eval/vm.ergo:1133:2*/ {
 		}
-		/*line eval/vm.ergo:1126:2*/ (&prog.Arena).ReleaseVal(msg_2)
-		/*line eval/vm.ergo:1127:2*/ vm.setVMFault(uint8(5), text, insn.File, insn.Node)
-		/*line eval/vm.ergo:1128:2*/ return
+		/*line eval/vm.ergo:1134:2*/ (&prog.Arena).ReleaseVal(msg_2)
+		/*line eval/vm.ergo:1135:2*/ vm.setVMFault(uint8(5), text, insn.File, insn.Node)
+		/*line eval/vm.ergo:1136:2*/ return
 	}
-	/*line eval/vm.ergo:1130:1*/ if op == uint8(85) {
-		/*line eval/vm.ergo:1131:2*/ var rhs compiler_seval__Val
-		/*line eval/vm.ergo:1131:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1131.13:205:1*/ n_inl45 := len(vm.Stack)
-			/*line eval/vm.ergo:1131:2*/ if n_inl45 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1131.13:207:2*/ rhs = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1131.13:207:2*/ goto inl45
+	/*line eval/vm.ergo:1138:1*/ if op == uint8(85) {
+		/*line eval/vm.ergo:1139:2*/ var rhs compiler_seval__Val
+		/*line eval/vm.ergo:1139:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1139.13:210:1*/ n_inl45 := len(vm.Stack)
+			/*line eval/vm.ergo:1139:2*/ if n_inl45 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1139.13:212:2*/ rhs = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1139.13:212:2*/ goto inl45
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1131.13:209:1*/ rhs = vm.Stack[n_inl45-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1131.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl45-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1139.13:214:1*/ rhs = vm.Stack[n_inl45-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1139.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl45-1]
 		}
-		/*line eval/vm.ergo:1131:2*/ inl45:
-		/*line eval/vm.ergo:1131:2*/ {
+		/*line eval/vm.ergo:1139:2*/ inl45:
+		/*line eval/vm.ergo:1139:2*/ {
 		}
-		/*line eval/vm.ergo:1132:2*/ var lhs compiler_seval__Val
-		/*line eval/vm.ergo:1132:2*/ {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:205:1*/ n_inl46 := len(vm.Stack)
-			/*line eval/vm.ergo:1132:2*/ if n_inl46 == 0 {
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:207:2*/ lhs = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:207:2*/ goto inl46
+		/*line eval/vm.ergo:1140:2*/ var lhs compiler_seval__Val
+		/*line eval/vm.ergo:1140:2*/ {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1140.13:210:1*/ n_inl46 := len(vm.Stack)
+			/*line eval/vm.ergo:1140:2*/ if n_inl46 == 0 {
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1140.13:212:2*/ lhs = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+				/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1140.13:212:2*/ goto inl46
 			}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:209:1*/ lhs = vm.Stack[n_inl46-1]
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1132.13:210:1*/ vm.Stack = vm.Stack[0 : n_inl46-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1140.13:214:1*/ lhs = vm.Stack[n_inl46-1]
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1140.13:215:1*/ vm.Stack = vm.Stack[0 : n_inl46-1]
 		}
-		/*line eval/vm.ergo:1132:2*/ inl46:
-		/*line eval/vm.ergo:1132:2*/ {
+		/*line eval/vm.ergo:1140:2*/ inl46:
+		/*line eval/vm.ergo:1140:2*/ {
 		}
-		/*line eval/vm.ergo:1133:2*/ ok_4 := prog.Types.EqualVals(prog.Arena, lhs, rhs)
-		/*line eval/vm.ergo:1134:2*/ (&prog.Arena).ReleaseVal(lhs)
-		/*line eval/vm.ergo:1135:2*/ (&prog.Arena).ReleaseVal(rhs)
-		/*line eval/vm.ergo:1136:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), ok_4))
-		/*line eval/vm.ergo:1137:2*/ return
+		/*line eval/vm.ergo:1141:2*/ ok_4 := prog.Types.EqualVals(prog.Arena, lhs, rhs)
+		/*line eval/vm.ergo:1142:2*/ (&prog.Arena).ReleaseVal(lhs)
+		/*line eval/vm.ergo:1143:2*/ (&prog.Arena).ReleaseVal(rhs)
+		/*line eval/vm.ergo:1144:2*/ vm.pushVMVal(compiler_seval__BoolVal(uint32(1), ok_4))
+		/*line eval/vm.ergo:1145:2*/ return
 	}
 }
 
-//line eval/vm.ergo:403
+//line eval/vm.ergo:408
 
-//line eval/verdict.ergo:160:1
+//line eval/verdict.ergo:161:1
 func compiler_seval__formatDurationLiteral(v int64) string {
-	/*line eval/verdict.ergo:161:1*/ minI64 := int64(-9223372036854775808)
-	/*line eval/verdict.ergo:162:1*/ if v == minI64 {
-		/*line eval/verdict.ergo:163:2*/ return "-9223372036854775807ns - 1ns"
+	/*line eval/verdict.ergo:162:1*/ minI64 := int64(-9223372036854775808)
+	/*line eval/verdict.ergo:163:1*/ if v == minI64 {
+		/*line eval/verdict.ergo:164:2*/ return "-9223372036854775807ns - 1ns"
 	}
-	/*line eval/verdict.ergo:165:1*/ units := []int64{int64(3600000000000), int64(60000000000), int64(1000000000), int64(1000000), int64(1000)}
-	/*line eval/verdict.ergo:166:1*/ names := []string{"h", "m", "s", "ms", "us"}
-	/*line eval/verdict.ergo:167:1*/ r := ergo__Range[int]{Start: 0, End: len(units)}
-	/*line eval/verdict.ergo:167:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/verdict.ergo:168:2*/ u := units[i]
-		/*line eval/verdict.ergo:169:2*/ if v != int64(0) && v%u == int64(0) {
-			/*line eval/verdict.ergo:170:3*/ return strconv.FormatInt(v/u, 10) + names[i]
+	/*line eval/verdict.ergo:166:1*/ units := []int64{int64(3600000000000), int64(60000000000), int64(1000000000), int64(1000000), int64(1000)}
+	/*line eval/verdict.ergo:167:1*/ names := []string{"h", "m", "s", "ms", "us"}
+	/*line eval/verdict.ergo:168:1*/ r := ergo__Range[int]{Start: 0, End: len(units)}
+	/*line eval/verdict.ergo:168:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/verdict.ergo:169:2*/ u := units[i]
+		/*line eval/verdict.ergo:170:2*/ if v != int64(0) && v%u == int64(0) {
+			/*line eval/verdict.ergo:171:3*/ return strconv.FormatInt(v/u, 10) + names[i]
 		}
 	}
-	/*line eval/verdict.ergo:173:1*/ return strconv.FormatInt(v, 10) + "ns"
+	/*line eval/verdict.ergo:174:1*/ return strconv.FormatInt(v, 10) + "ns"
 }
 
-//line eval/verdict.ergo:161
+//line eval/verdict.ergo:162
 
 //line eval/value.ergo:223:1
 func compiler_seval__Float64FromBits(bits uint64) float64 {
@@ -226249,50 +226253,50 @@ func compiler_seval__Float64FromBits(bits uint64) float64 {
 
 //line eval/value.ergo:224
 
-//line eval/verdict.ergo:152:1
+//line eval/verdict.ergo:153:1
 func compiler_seval__formatFloatLiteral(f float64, bits int) string {
-	/*line eval/verdict.ergo:153:1*/ s := strconv.FormatFloat(f, uint8(103), (-1), bits)
-	/*line eval/verdict.ergo:154:1*/ if !strings__Contains(s, ".") && !strings__Contains(s, "e") && !strings__Contains(s, "E") && !strings__Contains(s, "n") && !strings__Contains(s, "N") {
-		/*line eval/verdict.ergo:155:2*/ return s + ".0"
+	/*line eval/verdict.ergo:154:1*/ s := strconv.FormatFloat(f, uint8(103), (-1), bits)
+	/*line eval/verdict.ergo:155:1*/ if !strings__Contains(s, ".") && !strings__Contains(s, "e") && !strings__Contains(s, "E") && !strings__Contains(s, "n") && !strings__Contains(s, "N") {
+		/*line eval/verdict.ergo:156:2*/ return s + ".0"
 	}
-	/*line eval/verdict.ergo:157:1*/ return s
+	/*line eval/verdict.ergo:158:1*/ return s
 }
 
-//line eval/verdict.ergo:153
+//line eval/verdict.ergo:154
 
-//line eval/verdict.ergo:196:1
+//line eval/verdict.ergo:197:1
 func (prog compiler_seval__Program) sortArgumentMapEntries(arena compiler_seval__ValArena, keys *[]compiler_seval__Val, vals *[]compiler_seval__Val, keyType uint32) {
-	/*line eval/verdict.ergo:197:1*/ n := len(*keys)
-	/*line eval/verdict.ergo:198:1*/ r := ergo__Range[int]{Start: 1, End: n}
-	/*line eval/verdict.ergo:198:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/verdict.ergo:199:2*/ curK := (*keys)[i]
-		/*line eval/verdict.ergo:200:2*/ curV := (*vals)[i]
-		/*line eval/verdict.ergo:201:2*/ j := i - 1
-		/*line eval/verdict.ergo:202:2*/ for j >= 0 {
-			/*line eval/verdict.ergo:203:3*/ prevK := (*keys)[j]
-			/*line eval/verdict.ergo:204:3*/ p := prog.Types.CompareVals(arena, prevK, curK)
-			/*line eval/verdict.ergo:204:3*/ cmpRes := p.F0
-			/*line eval/verdict.ergo:204:3*/ ok := p.F1
-			/*line eval/verdict.ergo:205:14*/ var if15 bool
-			/*line eval/verdict.ergo:205:14*/ if ok {
-				/*line eval/verdict.ergo:206:4*/ if15 = cmpRes > 0
+	/*line eval/verdict.ergo:198:1*/ n := len(*keys)
+	/*line eval/verdict.ergo:199:1*/ r := ergo__Range[int]{Start: 1, End: n}
+	/*line eval/verdict.ergo:199:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/verdict.ergo:200:2*/ curK := (*keys)[i]
+		/*line eval/verdict.ergo:201:2*/ curV := (*vals)[i]
+		/*line eval/verdict.ergo:202:2*/ j := i - 1
+		/*line eval/verdict.ergo:203:2*/ for j >= 0 {
+			/*line eval/verdict.ergo:204:3*/ prevK := (*keys)[j]
+			/*line eval/verdict.ergo:205:3*/ p := prog.Types.CompareVals(arena, prevK, curK)
+			/*line eval/verdict.ergo:205:3*/ cmpRes := p.F0
+			/*line eval/verdict.ergo:205:3*/ ok := p.F1
+			/*line eval/verdict.ergo:206:14*/ var if15 bool
+			/*line eval/verdict.ergo:206:14*/ if ok {
+				/*line eval/verdict.ergo:207:4*/ if15 = cmpRes > 0
 			} else {
-				/*line eval/verdict.ergo:208:4*/ if15 = prog.FormatArgument(arena, keyType, prevK) > prog.FormatArgument(arena, keyType, curK)
+				/*line eval/verdict.ergo:209:4*/ if15 = prog.FormatArgument(arena, keyType, prevK) > prog.FormatArgument(arena, keyType, curK)
 			}
-			/*line eval/verdict.ergo:205:3*/ swap := if15
-			/*line eval/verdict.ergo:210:3*/ if !swap {
-				/*line eval/verdict.ergo:211:4*/ break
+			/*line eval/verdict.ergo:206:3*/ swap := if15
+			/*line eval/verdict.ergo:211:3*/ if !swap {
+				/*line eval/verdict.ergo:212:4*/ break
 			}
-			/*line eval/verdict.ergo:213:3*/ (*keys)[j+1] = (*keys)[j]
-			/*line eval/verdict.ergo:214:3*/ (*vals)[j+1] = (*vals)[j]
-			/*line eval/verdict.ergo:215:3*/ j = j - 1
+			/*line eval/verdict.ergo:214:3*/ (*keys)[j+1] = (*keys)[j]
+			/*line eval/verdict.ergo:215:3*/ (*vals)[j+1] = (*vals)[j]
+			/*line eval/verdict.ergo:216:3*/ j = j - 1
 		}
-		/*line eval/verdict.ergo:217:2*/ (*keys)[j+1] = curK
-		/*line eval/verdict.ergo:218:2*/ (*vals)[j+1] = curV
+		/*line eval/verdict.ergo:218:2*/ (*keys)[j+1] = curK
+		/*line eval/verdict.ergo:219:2*/ (*vals)[j+1] = curV
 	}
 }
 
-//line eval/verdict.ergo:197
+//line eval/verdict.ergo:198
 
 //line eval/value.ergo:968:1
 func compiler_seval__formatFloat(f float64, width uint8) string {
@@ -272597,38 +272601,38 @@ func (r compiler_scheck_sfacts__refiner) set(x dense__ID[compiler_ssyntax__Node]
 
 //line check/facts/refine.ergo:876
 
-//line eval/vm.ergo:293:1
+//line eval/vm.ergo:298:1
 func (prog *compiler_seval__Program) popTopFrame(vm *compiler_seval__VM) {
-	/*line eval/vm.ergo:294:1*/ fIdx := len(vm.Frames) - 1
-	/*line eval/vm.ergo:295:1*/ fr := vm.Frames[fIdx]
-	/*line eval/vm.ergo:296:1*/ for len(vm.Stack) > int(fr.StackBase) {
-		/*line eval/vm.ergo:297:2*/ (&prog.Arena).ReleaseVal(vm.popVMVal())
+	/*line eval/vm.ergo:299:1*/ fIdx := len(vm.Frames) - 1
+	/*line eval/vm.ergo:300:1*/ fr := vm.Frames[fIdx]
+	/*line eval/vm.ergo:301:1*/ for len(vm.Stack) > int(fr.StackBase) {
+		/*line eval/vm.ergo:302:2*/ (&prog.Arena).ReleaseVal(vm.popVMVal())
 	}
-	/*line eval/vm.ergo:299:1*/ if int(fr.SlotBase) <= len(vm.SlotCells) {
-		/*line eval/vm.ergo:300:2*/ vm.SlotCells = vm.SlotCells[0:int(fr.SlotBase)]
+	/*line eval/vm.ergo:304:1*/ if int(fr.SlotBase) <= len(vm.SlotCells) {
+		/*line eval/vm.ergo:305:2*/ vm.SlotCells = vm.SlotCells[0:int(fr.SlotBase)]
 	}
-	/*line eval/vm.ergo:302:1*/ if int(fr.CatchBase) <= len(vm.Catches) {
-		/*line eval/vm.ergo:303:2*/ vm.Catches = vm.Catches[0:int(fr.CatchBase)]
+	/*line eval/vm.ergo:307:1*/ if int(fr.CatchBase) <= len(vm.Catches) {
+		/*line eval/vm.ergo:308:2*/ vm.Catches = vm.Catches[0:int(fr.CatchBase)]
 	}
-	/*line eval/vm.ergo:307:1*/ for len(vm.Iters) > int(fr.IterBase) {
-		/*line eval/vm.ergo:308:2*/ top := len(vm.Iters) - 1
-		/*line eval/vm.ergo:309:2*/ (&prog.Arena).ReleaseVal(vm.Iters[top].Container)
-		/*line eval/vm.ergo:310:2*/ vm.Iters = vm.Iters[0:top]
+	/*line eval/vm.ergo:312:1*/ for len(vm.Iters) > int(fr.IterBase) {
+		/*line eval/vm.ergo:313:2*/ top := len(vm.Iters) - 1
+		/*line eval/vm.ergo:314:2*/ (&prog.Arena).ReleaseVal(vm.Iters[top].Container)
+		/*line eval/vm.ergo:315:2*/ vm.Iters = vm.Iters[0:top]
 	}
-	/*line eval/vm.ergo:312:1*/ if int(fr.TypeArgStart) <= len(vm.FrameTypeArgs) {
-		/*line eval/vm.ergo:313:2*/ vm.FrameTypeArgs = vm.FrameTypeArgs[0:int(fr.TypeArgStart)]
+	/*line eval/vm.ergo:317:1*/ if int(fr.TypeArgStart) <= len(vm.FrameTypeArgs) {
+		/*line eval/vm.ergo:318:2*/ vm.FrameTypeArgs = vm.FrameTypeArgs[0:int(fr.TypeArgStart)]
 	}
-	/*line eval/vm.ergo:315:1*/ vm.Frames = vm.Frames[0:fIdx]
+	/*line eval/vm.ergo:320:1*/ vm.Frames = vm.Frames[0:fIdx]
 }
 
-//line eval/vm.ergo:294
+//line eval/vm.ergo:299
 
-//line eval/vm.ergo:200:1
+//line eval/vm.ergo:205:1
 func (vm *compiler_seval__VM) pushVMVal(v compiler_seval__Val) {
-	/*line eval/vm.ergo:201:1*/ vm.Stack = append(vm.Stack, v)
+	/*line eval/vm.ergo:206:1*/ vm.Stack = append(vm.Stack, v)
 }
 
-//line eval/vm.ergo:201
+//line eval/vm.ergo:206
 
 //line eval/value.ergo:270:1
 func (arena *compiler_seval__ValArena) ReleaseVal(v compiler_seval__Val) {
@@ -272655,18 +272659,18 @@ func (arena *compiler_seval__ValArena) ReleaseVal(v compiler_seval__Val) {
 
 //line eval/value.ergo:271
 
-//line eval/vm.ergo:204:1
+//line eval/vm.ergo:209:1
 func (vm *compiler_seval__VM) popVMVal() compiler_seval__Val {
-	/*line eval/vm.ergo:205:1*/ n := len(vm.Stack)
-	/*line eval/vm.ergo:206:1*/ if n == 0 {
-		/*line eval/vm.ergo:207:2*/ return compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+	/*line eval/vm.ergo:210:1*/ n := len(vm.Stack)
+	/*line eval/vm.ergo:211:1*/ if n == 0 {
+		/*line eval/vm.ergo:212:2*/ return compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 	}
-	/*line eval/vm.ergo:209:1*/ v := vm.Stack[n-1]
-	/*line eval/vm.ergo:210:1*/ vm.Stack = vm.Stack[0 : n-1]
-	/*line eval/vm.ergo:211:1*/ return v
+	/*line eval/vm.ergo:214:1*/ v := vm.Stack[n-1]
+	/*line eval/vm.ergo:215:1*/ vm.Stack = vm.Stack[0 : n-1]
+	/*line eval/vm.ergo:216:1*/ return v
 }
 
-//line eval/vm.ergo:205
+//line eval/vm.ergo:210
 
 //line eval/value.ergo:251:1
 func (arena *compiler_seval__ValArena) RetainVal(v compiler_seval__Val) {
@@ -272689,25 +272693,25 @@ func (arena *compiler_seval__ValArena) RetainVal(v compiler_seval__Val) {
 
 //line eval/value.ergo:252
 
-//line eval/vm.ergo:228:1
+//line eval/vm.ergo:233:1
 func (prog compiler_seval__Program) resolveFrameType(vm compiler_seval__VM, t uint32) uint32 {
-	/*line eval/vm.ergo:229:1*/ if t == uint32(0) || int(t) >= len(prog.Types.Kind) {
-		/*line eval/vm.ergo:230:2*/ return t
+	/*line eval/vm.ergo:234:1*/ if t == uint32(0) || int(t) >= len(prog.Types.Kind) {
+		/*line eval/vm.ergo:235:2*/ return t
 	}
-	/*line eval/vm.ergo:232:1*/ fr := vm.Frames[len(vm.Frames)-1]
-	/*line eval/vm.ergo:233:1*/ if fr.TypeArgCount == uint32(0) {
-		/*line eval/vm.ergo:234:2*/ return t
+	/*line eval/vm.ergo:237:1*/ fr := vm.Frames[len(vm.Frames)-1]
+	/*line eval/vm.ergo:238:1*/ if fr.TypeArgCount == uint32(0) {
+		/*line eval/vm.ergo:239:2*/ return t
 	}
-	/*line eval/vm.ergo:236:1*/ if prog.Types.Kind[int(t)] == uint8(16) {
-		/*line eval/vm.ergo:237:2*/ pos := prog.Types.Aux[int(t)]
-		/*line eval/vm.ergo:238:2*/ if pos < fr.TypeArgCount {
-			/*line eval/vm.ergo:239:3*/ return vm.FrameTypeArgs[int(fr.TypeArgStart+pos)]
+	/*line eval/vm.ergo:241:1*/ if prog.Types.Kind[int(t)] == uint8(16) {
+		/*line eval/vm.ergo:242:2*/ pos := prog.Types.Aux[int(t)]
+		/*line eval/vm.ergo:243:2*/ if pos < fr.TypeArgCount {
+			/*line eval/vm.ergo:244:3*/ return vm.FrameTypeArgs[int(fr.TypeArgStart+pos)]
 		}
 	}
-	/*line eval/vm.ergo:242:1*/ return t
+	/*line eval/vm.ergo:247:1*/ return t
 }
 
-//line eval/vm.ergo:229
+//line eval/vm.ergo:234
 
 //line eval/value.ergo:896:1
 func (tp compiler_seval__TypePool) ZeroVal(arena *compiler_seval__ValArena, typeIdx uint32) compiler_seval__Val {
@@ -272838,16 +272842,16 @@ func (tp compiler_seval__TypePool) ZeroVal(arena *compiler_seval__ValArena, type
 
 //line eval/value.ergo:897
 
-//line eval/vm.ergo:214:1
+//line eval/vm.ergo:219:1
 func (vm compiler_seval__VM) peekVMVal() compiler_seval__Val {
-	/*line eval/vm.ergo:215:1*/ n := len(vm.Stack)
-	/*line eval/vm.ergo:216:1*/ if n == 0 {
-		/*line eval/vm.ergo:217:2*/ return compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+	/*line eval/vm.ergo:220:1*/ n := len(vm.Stack)
+	/*line eval/vm.ergo:221:1*/ if n == 0 {
+		/*line eval/vm.ergo:222:2*/ return compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 	}
-	/*line eval/vm.ergo:219:1*/ return vm.Stack[n-1]
+	/*line eval/vm.ergo:224:1*/ return vm.Stack[n-1]
 }
 
-//line eval/vm.ergo:215
+//line eval/vm.ergo:220
 
 //line eval/ops.ergo:64:1
 func (tp compiler_seval__TypePool) EvalUnary(arena compiler_seval__ValArena, op uint8, x compiler_seval__Val) struct {
@@ -273555,36 +273559,36 @@ func (tp compiler_seval__TypePool) StringifyVal(arena compiler_seval__ValArena, 
 
 //line eval/value.ergo:974
 
-//line eval/vm.ergo:166:1
+//line eval/vm.ergo:171:1
 func (vm *compiler_seval__VM) chargeAllocBytes(bytes uint64, file uint32, node uint32) bool {
-	/*line eval/vm.ergo:167:1*/ if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
-		/*line eval/vm.ergo:168:2*/ vm.Ctl = uint8(7)
-		/*line eval/vm.ergo:169:2*/ vm.Reason = "memory budget exceeded"
-		/*line eval/vm.ergo:170:2*/ vm.FaultFile = file
-		/*line eval/vm.ergo:171:2*/ vm.FaultNode = node
-		/*line eval/vm.ergo:172:2*/ return false
+	/*line eval/vm.ergo:172:1*/ if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
+		/*line eval/vm.ergo:173:2*/ vm.Ctl = uint8(7)
+		/*line eval/vm.ergo:174:2*/ vm.Reason = "memory budget exceeded"
+		/*line eval/vm.ergo:175:2*/ vm.FaultFile = file
+		/*line eval/vm.ergo:176:2*/ vm.FaultNode = node
+		/*line eval/vm.ergo:177:2*/ return false
 	}
-	/*line eval/vm.ergo:174:1*/ vm.BytesUsed = vm.BytesUsed + bytes
-	/*line eval/vm.ergo:175:1*/ return true
+	/*line eval/vm.ergo:179:1*/ vm.BytesUsed = vm.BytesUsed + bytes
+	/*line eval/vm.ergo:180:1*/ return true
 }
 
-//line eval/vm.ergo:167
+//line eval/vm.ergo:172
 
-//line eval/vm.ergo:166:1
+//line eval/vm.ergo:171:1
 func (vm *compiler_seval__VM) chargeAllocBytesDropped(bytes uint64, file uint32, node uint32) {
-	/*line eval/vm.ergo:167:1*/ if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
-		/*line eval/vm.ergo:168:2*/ vm.Ctl = uint8(7)
-		/*line eval/vm.ergo:169:2*/ vm.Reason = "memory budget exceeded"
-		/*line eval/vm.ergo:170:2*/ vm.FaultFile = file
-		/*line eval/vm.ergo:171:2*/ vm.FaultNode = node
-		/*line eval/vm.ergo:172:9*/ _ = false
-		/*line eval/vm.ergo:172:2*/ return
+	/*line eval/vm.ergo:172:1*/ if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
+		/*line eval/vm.ergo:173:2*/ vm.Ctl = uint8(7)
+		/*line eval/vm.ergo:174:2*/ vm.Reason = "memory budget exceeded"
+		/*line eval/vm.ergo:175:2*/ vm.FaultFile = file
+		/*line eval/vm.ergo:176:2*/ vm.FaultNode = node
+		/*line eval/vm.ergo:177:9*/ _ = false
+		/*line eval/vm.ergo:177:2*/ return
 	}
-	/*line eval/vm.ergo:174:1*/ vm.BytesUsed = vm.BytesUsed + bytes
-	/*line eval/vm.ergo:175:1*/ _ = true
+	/*line eval/vm.ergo:179:1*/ vm.BytesUsed = vm.BytesUsed + bytes
+	/*line eval/vm.ergo:180:1*/ _ = true
 }
 
-//line eval/vm.ergo:167
+//line eval/vm.ergo:172
 
 //line eval/types.ergo:563:1
 func (tp compiler_seval__TypePool) MatchesType(valType uint32, patType uint32) bool {
@@ -273777,43 +273781,43 @@ func (tp compiler_seval__TypePool) MapPutValCOW(arena *compiler_seval__ValArena,
 
 //line eval/value.ergo:792
 
-//line eval/vm.ergo:245:1
+//line eval/vm.ergo:250:1
 func (prog *compiler_seval__Program) resolveTypeArgsForFrame(vm compiler_seval__VM, targRunIdx uint32) []uint32 {
-	/*line eval/vm.ergo:246:1*/ if targRunIdx == uint32(0) || int(targRunIdx) >= len(prog.TypeArgRuns) {
-		/*line eval/vm.ergo:247:2*/ return []uint32{}
+	/*line eval/vm.ergo:251:1*/ if targRunIdx == uint32(0) || int(targRunIdx) >= len(prog.TypeArgRuns) {
+		/*line eval/vm.ergo:252:2*/ return []uint32{}
 	}
-	/*line eval/vm.ergo:249:1*/ sp := prog.TypeArgRuns[int(targRunIdx)]
-	/*line eval/vm.ergo:250:1*/ var out []uint32
-	/*line eval/vm.ergo:250:1*/ {
-		/*line eval/vm.ergo:250:43*/ p0_inl0 := int(sp.Len)
-		/*line eval/vm.ergo:250:15*/ out = make([]uint32, 0, p0_inl0)
+	/*line eval/vm.ergo:254:1*/ sp := prog.TypeArgRuns[int(targRunIdx)]
+	/*line eval/vm.ergo:255:1*/ var out []uint32
+	/*line eval/vm.ergo:255:1*/ {
+		/*line eval/vm.ergo:255:43*/ p0_inl0 := int(sp.Len)
+		/*line eval/vm.ergo:255:15*/ out = make([]uint32, 0, p0_inl0)
 	}
-	/*line eval/vm.ergo:251:1*/ r := ergo__Range[int]{Start: 0, End: int(sp.Len)}
-	/*line eval/vm.ergo:251:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/vm.ergo:252:2*/ raw := prog.TypeArgPool[int(sp.Start)+i]
-		/*line eval/vm.ergo:253:2*/ out = append(out, (*prog).resolveFrameType(vm, raw))
+	/*line eval/vm.ergo:256:1*/ r := ergo__Range[int]{Start: 0, End: int(sp.Len)}
+	/*line eval/vm.ergo:256:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/vm.ergo:257:2*/ raw := prog.TypeArgPool[int(sp.Start)+i]
+		/*line eval/vm.ergo:258:2*/ out = append(out, (*prog).resolveFrameType(vm, raw))
 	}
-	/*line eval/vm.ergo:255:1*/ return out
+	/*line eval/vm.ergo:260:1*/ return out
 }
 
-//line eval/vm.ergo:246
+//line eval/vm.ergo:251
 
-//line eval/vm.ergo:180:1
+//line eval/vm.ergo:185:1
 func (prog *compiler_seval__Program) derefForRead(vm compiler_seval__VM, v compiler_seval__Val) compiler_seval__Val {
-	/*line eval/vm.ergo:180:1*/ vm_Cells := vm.Cells
-	/*line eval/vm.ergo:181:1*/ cur := v
-	/*line eval/vm.ergo:182:1*/ hops := 0
-	/*line eval/vm.ergo:183:1*/ for cur.Tag == uint8(12) && int(cur.Aux) < len(vm.Cells) && hops < len(vm.Cells) {
-		/*line eval/vm.ergo:184:2*/ cur = vm_Cells[int(cur.Aux)]
-		/*line eval/vm.ergo:185:2*/ hops = hops + 1
+	/*line eval/vm.ergo:185:1*/ vm_Cells := vm.Cells
+	/*line eval/vm.ergo:186:1*/ cur := v
+	/*line eval/vm.ergo:187:1*/ hops := 0
+	/*line eval/vm.ergo:188:1*/ for cur.Tag == uint8(12) && int(cur.Aux) < len(vm.Cells) && hops < len(vm.Cells) {
+		/*line eval/vm.ergo:189:2*/ cur = vm_Cells[int(cur.Aux)]
+		/*line eval/vm.ergo:190:2*/ hops = hops + 1
 	}
-	/*line eval/vm.ergo:187:1*/ if hops > 0 {
-		/*line eval/vm.ergo:188:2*/ (&prog.Arena).RetainVal(cur)
+	/*line eval/vm.ergo:192:1*/ if hops > 0 {
+		/*line eval/vm.ergo:193:2*/ (&prog.Arena).RetainVal(cur)
 	}
-	/*line eval/vm.ergo:190:1*/ return cur
+	/*line eval/vm.ergo:195:1*/ return cur
 }
 
-//line eval/vm.ergo:181
+//line eval/vm.ergo:186
 
 //line eval/value.ergo:762:1
 func (tp compiler_seval__TypePool) MapGetVal(arena compiler_seval__ValArena, v compiler_seval__Val, key compiler_seval__Val) struct {
@@ -273891,93 +273895,93 @@ func (arena *compiler_seval__ValArena) SubSliceVal(v compiler_seval__Val, sliceT
 
 //line eval/value.ergo:448
 
-//line eval/vm.ergo:1285:1
+//line eval/vm.ergo:1293:1
 func (prog *compiler_seval__Program) execPlaceLoad(vm *compiler_seval__VM, fIdx int, insn compiler_seval__Insn) {
-	/*line eval/vm.ergo:1285:1*/ insn_A := insn.A
-	/*line eval/vm.ergo:1285:1*/ insn_File := insn.File
-	/*line eval/vm.ergo:1285:1*/ insn_Node := insn.Node
-	/*line eval/vm.ergo:1286:1*/ cell := (*prog).readPlaceRootCell(*vm, fIdx, insn.Aux, insn.C)
-	/*line eval/vm.ergo:1287:1*/ nKeys := (*prog).countPlaceIndexKeys(insn.A, insn.B)
-	/*line eval/vm.ergo:1288:1*/ keyStart := len(vm.Stack) - nKeys
-	/*line eval/vm.ergo:1289:1*/ cur := vm.Cells[int(cell)]
-	/*line eval/vm.ergo:1290:1*/ kOff := 0
-	/*line eval/vm.ergo:1291:1*/ r := ergo__Range[int]{Start: (*prog).placeFirstStep(*vm, fIdx, insn), End: int(insn.B)}
-	/*line eval/vm.ergo:1291:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/vm.ergo:1292:2*/ st := prog.Places[int(insn_A)+i]
-		/*line eval/vm.ergo:1293:2*/ if st.Kind == uint8(4) {
-			/*line eval/vm.ergo:1294:3*/ if cur.Tag != uint8(12) {
-				/*line eval/vm.ergo:1295:4*/ vm.setVMFault(uint8(5), "invalid dereference in place", insn_File, insn_Node)
-				/*line eval/vm.ergo:1296:4*/ return
+	/*line eval/vm.ergo:1293:1*/ insn_A := insn.A
+	/*line eval/vm.ergo:1293:1*/ insn_File := insn.File
+	/*line eval/vm.ergo:1293:1*/ insn_Node := insn.Node
+	/*line eval/vm.ergo:1294:1*/ cell := (*prog).readPlaceRootCell(*vm, fIdx, insn.Aux, insn.C)
+	/*line eval/vm.ergo:1295:1*/ nKeys := (*prog).countPlaceIndexKeys(insn.A, insn.B)
+	/*line eval/vm.ergo:1296:1*/ keyStart := len(vm.Stack) - nKeys
+	/*line eval/vm.ergo:1297:1*/ cur := vm.Cells[int(cell)]
+	/*line eval/vm.ergo:1298:1*/ kOff := 0
+	/*line eval/vm.ergo:1299:1*/ r := ergo__Range[int]{Start: (*prog).placeFirstStep(*vm, fIdx, insn), End: int(insn.B)}
+	/*line eval/vm.ergo:1299:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/vm.ergo:1300:2*/ st := prog.Places[int(insn_A)+i]
+		/*line eval/vm.ergo:1301:2*/ if st.Kind == uint8(4) {
+			/*line eval/vm.ergo:1302:3*/ if cur.Tag != uint8(12) {
+				/*line eval/vm.ergo:1303:4*/ vm.setVMFault(uint8(5), "invalid dereference in place", insn_File, insn_Node)
+				/*line eval/vm.ergo:1304:4*/ return
 			}
-			/*line eval/vm.ergo:1298:3*/ cur = vm.Cells[int(cur.Aux)]
+			/*line eval/vm.ergo:1306:3*/ cur = vm.Cells[int(cur.Aux)]
 		} else {
-			/*line eval/vm.ergo:1299:9*/ if st.Kind == uint8(1) {
-				/*line eval/vm.ergo:1300:3*/ cur = prog.Arena.ReadPackElem(cur, st.FieldIdx)
+			/*line eval/vm.ergo:1307:9*/ if st.Kind == uint8(1) {
+				/*line eval/vm.ergo:1308:3*/ cur = prog.Arena.ReadPackElem(cur, st.FieldIdx)
 			} else {
-				/*line eval/vm.ergo:1301:9*/ if st.Kind == uint8(2) {
-					/*line eval/vm.ergo:1302:3*/ fi := prog.Types.FieldIndexByName(cur.Type, prog.Arena.Strs[int(st.NameStr)])
-					/*line eval/vm.ergo:1303:9*/ var if16 compiler_seval__Val
-					/*line eval/vm.ergo:1303:9*/ if fi >= 0 {
-						/*line eval/vm.ergo:1303:22*/ if16 = prog.Arena.ReadPackElem(cur, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1303:53"))
+				/*line eval/vm.ergo:1309:9*/ if st.Kind == uint8(2) {
+					/*line eval/vm.ergo:1310:3*/ fi := prog.Types.FieldIndexByName(cur.Type, prog.Arena.Strs[int(st.NameStr)])
+					/*line eval/vm.ergo:1311:9*/ var if16 compiler_seval__Val
+					/*line eval/vm.ergo:1311:9*/ if fi >= 0 {
+						/*line eval/vm.ergo:1311:22*/ if16 = prog.Arena.ReadPackElem(cur, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1311:53"))
 					} else {
-						/*line eval/vm.ergo:1303:73*/ if16 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+						/*line eval/vm.ergo:1311:73*/ if16 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 					}
-					/*line eval/vm.ergo:1303:3*/ cur = if16
+					/*line eval/vm.ergo:1311:3*/ cur = if16
 				} else {
-					/*line eval/vm.ergo:1304:9*/ if st.Kind == uint8(3) {
-						/*line eval/vm.ergo:1305:3*/ kv := vm.Stack[keyStart+kOff]
-						/*line eval/vm.ergo:1306:3*/ kOff = kOff + 1
-						/*line eval/vm.ergo:1307:3*/ if cur.Tag == uint8(6) || cur.Tag == uint8(7) {
-							/*line eval/vm.ergo:1308:4*/ idx := compiler_seval__Int64FromBits(kv.Data)
-							/*line eval/vm.ergo:1309:4*/ n := int64(prog.Arena.ReadSliceLen(cur))
-							/*line eval/vm.ergo:1310:4*/ if idx < int64(0) || idx >= n {
-								/*line eval/vm.ergo:1311:5*/ vm.setVMFault(uint8(5), "runtime error: index out of range ["+strconv.FormatInt(idx, 10)+"] with length "+strconv.FormatInt(n, 10), insn_File, insn_Node)
-								/*line eval/vm.ergo:1312:5*/ return
+					/*line eval/vm.ergo:1312:9*/ if st.Kind == uint8(3) {
+						/*line eval/vm.ergo:1313:3*/ kv := vm.Stack[keyStart+kOff]
+						/*line eval/vm.ergo:1314:3*/ kOff = kOff + 1
+						/*line eval/vm.ergo:1315:3*/ if cur.Tag == uint8(6) || cur.Tag == uint8(7) {
+							/*line eval/vm.ergo:1316:4*/ idx := compiler_seval__Int64FromBits(kv.Data)
+							/*line eval/vm.ergo:1317:4*/ n := int64(prog.Arena.ReadSliceLen(cur))
+							/*line eval/vm.ergo:1318:4*/ if idx < int64(0) || idx >= n {
+								/*line eval/vm.ergo:1319:5*/ vm.setVMFault(uint8(5), "runtime error: index out of range ["+strconv.FormatInt(idx, 10)+"] with length "+strconv.FormatInt(n, 10), insn_File, insn_Node)
+								/*line eval/vm.ergo:1320:5*/ return
 							}
-							/*line eval/vm.ergo:1314:4*/ cur = prog.Arena.ReadSliceElem(cur, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:1314:42"))
+							/*line eval/vm.ergo:1322:4*/ cur = prog.Arena.ReadSliceElem(cur, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:1322:42"))
 						} else {
-							/*line eval/vm.ergo:1315:10*/ if cur.Tag == uint8(8) {
-								/*line eval/vm.ergo:1316:4*/ var p struct {
+							/*line eval/vm.ergo:1323:10*/ if cur.Tag == uint8(8) {
+								/*line eval/vm.ergo:1324:4*/ var p struct {
 									F0 compiler_seval__Val
 									F1 bool
 								}
-								/*line eval/vm.ergo:1316:4*/ {
-									/*line eval/vm.ergo:1316:34*/ p0_inl0 := prog.Types
-									/*line eval/vm.ergo:1316:46*/ p1_inl0 := prog.Arena
-									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:763:1*/ bi_inl0 := int(p1_inl0.MapHeads[int(cur.Aux)].Back)
-									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:764:1*/ b_inl0 := p1_inl0.MapBacks[bi_inl0]
-									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:765:1*/ p_inl0 := p0_inl0.mapKeyFindSlot(p1_inl0, b_inl0, kv)
-									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:765:1*/ idx_inl0 := p_inl0.F0
-									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:765:1*/ found_inl0 := p_inl0.F1
-									/*line eval/vm.ergo:1316:4*/ if !found_inl0 {
-										/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:767:2*/ p = struct {
+								/*line eval/vm.ergo:1324:4*/ {
+									/*line eval/vm.ergo:1324:34*/ p0_inl0 := prog.Types
+									/*line eval/vm.ergo:1324:46*/ p1_inl0 := prog.Arena
+									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:763:1*/ bi_inl0 := int(p1_inl0.MapHeads[int(cur.Aux)].Back)
+									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:764:1*/ b_inl0 := p1_inl0.MapBacks[bi_inl0]
+									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:765:1*/ p_inl0 := p0_inl0.mapKeyFindSlot(p1_inl0, b_inl0, kv)
+									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:765:1*/ idx_inl0 := p_inl0.F0
+									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:765:1*/ found_inl0 := p_inl0.F1
+									/*line eval/vm.ergo:1324:4*/ if !found_inl0 {
+										/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:767:2*/ p = struct {
 											F0 compiler_seval__Val
 											F1 bool
 										}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: false}
-										/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:767:2*/ goto inl0
+										/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:767:2*/ goto inl0
 									}
-									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1316.20:769:1*/ p = struct {
+									/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1324.20:769:1*/ p = struct {
 										F0 compiler_seval__Val
 										F1 bool
 									}{F0: p1_inl0.MapVals[int(b_inl0.Start)+idx_inl0], F1: true}
 								}
-								/*line eval/vm.ergo:1316:4*/ inl0:
-								/*line eval/vm.ergo:1316:4*/ {
+								/*line eval/vm.ergo:1324:4*/ inl0:
+								/*line eval/vm.ergo:1324:4*/ {
 								}
-								/*line eval/vm.ergo:1316:4*/ mv := p.F0
-								/*line eval/vm.ergo:1316:4*/ ok := p.F1
-								/*line eval/vm.ergo:1317:4*/ mu := prog.Types.UnwrapType(cur.Type)
-								/*line eval/vm.ergo:1318:15*/ var valT uint32
-								/*line eval/vm.ergo:1318:15*/ if int(mu) < len(prog.Types.Aux) {
-									/*line eval/vm.ergo:1318:51*/ valT = prog.Types.Aux[int(mu)]
+								/*line eval/vm.ergo:1324:4*/ mv := p.F0
+								/*line eval/vm.ergo:1324:4*/ ok := p.F1
+								/*line eval/vm.ergo:1325:4*/ mu := prog.Types.UnwrapType(cur.Type)
+								/*line eval/vm.ergo:1326:15*/ var valT uint32
+								/*line eval/vm.ergo:1326:15*/ if int(mu) < len(prog.Types.Aux) {
+									/*line eval/vm.ergo:1326:51*/ valT = prog.Types.Aux[int(mu)]
 								} else {
-									/*line eval/vm.ergo:1318:84*/ valT = uint32(0)
+									/*line eval/vm.ergo:1326:84*/ valT = uint32(0)
 								}
-								/*line eval/vm.ergo:1319:10*/ cur = compiler_seval__Val{}
-								/*line eval/vm.ergo:1319:10*/ if ok {
-									/*line eval/vm.ergo:1319:18*/ cur = mv
+								/*line eval/vm.ergo:1327:10*/ cur = compiler_seval__Val{}
+								/*line eval/vm.ergo:1327:10*/ if ok {
+									/*line eval/vm.ergo:1327:18*/ cur = mv
 								} else {
-									/*line eval/vm.ergo:1319:30*/ cur = ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, valT)
+									/*line eval/vm.ergo:1327:30*/ cur = ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, valT)
 								}
 							}
 						}
@@ -273986,64 +273990,64 @@ func (prog *compiler_seval__Program) execPlaceLoad(vm *compiler_seval__VM, fIdx 
 			}
 		}
 	}
-	/*line eval/vm.ergo:1323:1*/ (&prog.Arena).RetainVal(cur)
-	/*line eval/vm.ergo:1324:1*/ vm.pushVMVal(cur)
+	/*line eval/vm.ergo:1331:1*/ (&prog.Arena).RetainVal(cur)
+	/*line eval/vm.ergo:1332:1*/ vm.pushVMVal(cur)
 }
 
-//line eval/vm.ergo:1286
+//line eval/vm.ergo:1294
 
-//line eval/vm.ergo:1327:1
+//line eval/vm.ergo:1335:1
 func (prog *compiler_seval__Program) execPlaceStore(vm *compiler_seval__VM, fIdx int, insn compiler_seval__Insn) {
-	/*line eval/vm.ergo:1328:1*/ var newVal compiler_seval__Val
-	/*line eval/vm.ergo:1328:1*/ {
-		/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1328.15:205:1*/ n_inl0 := len(vm.Stack)
-		/*line eval/vm.ergo:1328:1*/ if n_inl0 == 0 {
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1328.15:207:2*/ newVal = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
-			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1328.15:207:2*/ goto inl0
+	/*line eval/vm.ergo:1336:1*/ var newVal compiler_seval__Val
+	/*line eval/vm.ergo:1336:1*/ {
+		/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1336.15:210:1*/ n_inl0 := len(vm.Stack)
+		/*line eval/vm.ergo:1336:1*/ if n_inl0 == 0 {
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1336.15:212:2*/ newVal = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+			/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1336.15:212:2*/ goto inl0
 		}
-		/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1328.15:209:1*/ newVal = vm.Stack[n_inl0-1]
-		/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1328.15:210:1*/ vm.Stack = vm.Stack[0 : n_inl0-1]
+		/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1336.15:214:1*/ newVal = vm.Stack[n_inl0-1]
+		/*line eval/vm.ergo#ergo-inline-eval/vm.ergo@1336.15:215:1*/ vm.Stack = vm.Stack[0 : n_inl0-1]
 	}
-	/*line eval/vm.ergo:1328:1*/ inl0:
-	/*line eval/vm.ergo:1328:1*/ {
+	/*line eval/vm.ergo:1336:1*/ inl0:
+	/*line eval/vm.ergo:1336:1*/ {
 	}
-	/*line eval/vm.ergo:1329:1*/ nKeys := (*prog).countPlaceIndexKeys(insn.A, insn.B)
-	/*line eval/vm.ergo:1330:1*/ keyBase := len(vm.Stack) - nKeys
-	/*line eval/vm.ergo:1331:1*/ var keys []compiler_seval__Val
-	/*line eval/vm.ergo:1331:1*/ {
-		/*line eval/vm.ergo:1331:16*/ keys = make([]compiler_seval__Val, 0, nKeys)
+	/*line eval/vm.ergo:1337:1*/ nKeys := (*prog).countPlaceIndexKeys(insn.A, insn.B)
+	/*line eval/vm.ergo:1338:1*/ keyBase := len(vm.Stack) - nKeys
+	/*line eval/vm.ergo:1339:1*/ var keys []compiler_seval__Val
+	/*line eval/vm.ergo:1339:1*/ {
+		/*line eval/vm.ergo:1339:16*/ keys = make([]compiler_seval__Val, 0, nKeys)
 	}
-	/*line eval/vm.ergo:1332:1*/ r := ergo__Range[int]{Start: 0, End: nKeys}
-	/*line eval/vm.ergo:1332:1*/ if r.Start < r.End && (0 <= r.Start+keyBase && r.Start+keyBase < r.End+keyBase && r.End+keyBase <= len(vm.Stack)) {
-		/*line eval/vm.ergo:1333:2*/ part := vm.Stack[r.Start+keyBase : r.End+keyBase]
-		/*line eval/vm.ergo:1333:2*/ grown_1 := slices.Grow[[]compiler_seval__Val, compiler_seval__Val](keys, len(part))
-		/*line eval/vm.ergo:1333:2*/ n := len(grown_1)
-		/*line eval/vm.ergo:1333:2*/ keys = grown_1[:n+len(part)]
-		/*line eval/vm.ergo:1333:2*/ copy(keys[n:], part)
+	/*line eval/vm.ergo:1340:1*/ r := ergo__Range[int]{Start: 0, End: nKeys}
+	/*line eval/vm.ergo:1340:1*/ if r.Start < r.End && (0 <= r.Start+keyBase && r.Start+keyBase < r.End+keyBase && r.End+keyBase <= len(vm.Stack)) {
+		/*line eval/vm.ergo:1341:2*/ part := vm.Stack[r.Start+keyBase : r.End+keyBase]
+		/*line eval/vm.ergo:1341:2*/ grown_1 := slices.Grow[[]compiler_seval__Val, compiler_seval__Val](keys, len(part))
+		/*line eval/vm.ergo:1341:2*/ n := len(grown_1)
+		/*line eval/vm.ergo:1341:2*/ keys = grown_1[:n+len(part)]
+		/*line eval/vm.ergo:1341:2*/ copy(keys[n:], part)
 	} else {
-		/*line eval/vm.ergo:1332:1*/ for i := r.Start; i < r.End; i++ {
-			/*line eval/vm.ergo:1333:2*/ keys = append(keys, vm.Stack[keyBase+i])
+		/*line eval/vm.ergo:1340:1*/ for i := r.Start; i < r.End; i++ {
+			/*line eval/vm.ergo:1341:2*/ keys = append(keys, vm.Stack[keyBase+i])
 		}
 	}
-	/*line eval/vm.ergo:1335:1*/ vm.Stack = vm.Stack[0:keyBase]
-	/*line eval/vm.ergo:1336:1*/ rootCell := (*prog).readPlaceRootCell(*vm, fIdx, insn.Aux, insn.C)
-	/*line eval/vm.ergo:1337:1*/ rootVal := vm.Cells[int(rootCell)]
-	/*line eval/vm.ergo:1338:1*/ p := prog.writePlaceRecursive(vm, rootVal, insn.A, (*prog).placeFirstStep(*vm, fIdx, insn), int(insn.B), keys, 0, newVal)
-	/*line eval/vm.ergo:1338:1*/ updated := p.F0
-	/*line eval/vm.ergo:1338:1*/ err := p.F1
-	/*line eval/vm.ergo:1339:1*/ for _, kv := range keys {
-		/*line eval/vm.ergo:1339:18*/ (&prog.Arena).ReleaseVal(kv)
+	/*line eval/vm.ergo:1343:1*/ vm.Stack = vm.Stack[0:keyBase]
+	/*line eval/vm.ergo:1344:1*/ rootCell := (*prog).readPlaceRootCell(*vm, fIdx, insn.Aux, insn.C)
+	/*line eval/vm.ergo:1345:1*/ rootVal := vm.Cells[int(rootCell)]
+	/*line eval/vm.ergo:1346:1*/ p := prog.writePlaceRecursive(vm, rootVal, insn.A, (*prog).placeFirstStep(*vm, fIdx, insn), int(insn.B), keys, 0, newVal)
+	/*line eval/vm.ergo:1346:1*/ updated := p.F0
+	/*line eval/vm.ergo:1346:1*/ err := p.F1
+	/*line eval/vm.ergo:1347:1*/ for _, kv := range keys {
+		/*line eval/vm.ergo:1347:18*/ (&prog.Arena).ReleaseVal(kv)
 	}
-	/*line eval/vm.ergo:1340:1*/ (&prog.Arena).ReleaseVal(newVal)
-	/*line eval/vm.ergo:1341:1*/ if err != "" {
-		/*line eval/vm.ergo:1342:2*/ vm.setVMFault(uint8(5), err, insn.File, insn.Node)
-		/*line eval/vm.ergo:1343:2*/ return
+	/*line eval/vm.ergo:1348:1*/ (&prog.Arena).ReleaseVal(newVal)
+	/*line eval/vm.ergo:1349:1*/ if err != "" {
+		/*line eval/vm.ergo:1350:2*/ vm.setVMFault(uint8(5), err, insn.File, insn.Node)
+		/*line eval/vm.ergo:1351:2*/ return
 	}
-	/*line eval/vm.ergo:1345:1*/ (&prog.Arena).ReleaseVal(vm.Cells[int(rootCell)])
-	/*line eval/vm.ergo:1346:1*/ vm.Cells[int(rootCell)] = updated
+	/*line eval/vm.ergo:1353:1*/ (&prog.Arena).ReleaseVal(vm.Cells[int(rootCell)])
+	/*line eval/vm.ergo:1354:1*/ vm.Cells[int(rootCell)] = updated
 }
 
-//line eval/vm.ergo:1328
+//line eval/vm.ergo:1336
 
 //line eval/value.ergo:753:1
 func (arena compiler_seval__ValArena) ReadMapLen(v compiler_seval__Val) uint32 {
@@ -274056,599 +274060,599 @@ func (arena compiler_seval__ValArena) ReadMapLen(v compiler_seval__Val) uint32 {
 
 //line eval/value.ergo:754
 
-//line eval/vm.ergo:1172:1
+//line eval/vm.ergo:1180:1
 func (prog *compiler_seval__Program) execRangeNext(vm *compiler_seval__VM, fIdx int, insn compiler_seval__Insn) {
-	/*line eval/vm.ergo:1173:1*/ top := len(vm.Iters) - 1
-	/*line eval/vm.ergo:1174:1*/ it := vm.Iters[top]
-	/*line eval/vm.ergo:1175:1*/ if it.Kind == uint8(0) {
-		/*line eval/vm.ergo:1176:16*/ var hasMore bool
-		/*line eval/vm.ergo:1176:16*/ if it.Signed {
-			/*line eval/vm.ergo:1176:31*/ hasMore = compiler_seval__SignedBitsLT(it.CurBits, it.EndBits)
+	/*line eval/vm.ergo:1181:1*/ top := len(vm.Iters) - 1
+	/*line eval/vm.ergo:1182:1*/ it := vm.Iters[top]
+	/*line eval/vm.ergo:1183:1*/ if it.Kind == uint8(0) {
+		/*line eval/vm.ergo:1184:16*/ var hasMore bool
+		/*line eval/vm.ergo:1184:16*/ if it.Signed {
+			/*line eval/vm.ergo:1184:31*/ hasMore = compiler_seval__SignedBitsLT(it.CurBits, it.EndBits)
 		} else {
-			/*line eval/vm.ergo:1176:77*/ hasMore = it.CurBits < it.EndBits
+			/*line eval/vm.ergo:1184:77*/ hasMore = it.CurBits < it.EndBits
 		}
-		/*line eval/vm.ergo:1177:2*/ if !hasMore {
-			/*line eval/vm.ergo:1178:3*/ vm.Iters = vm.Iters[0:top]
-			/*line eval/vm.ergo:1179:3*/ vm.Frames[fIdx].PC = insn.A
-			/*line eval/vm.ergo:1180:3*/ return
+		/*line eval/vm.ergo:1185:2*/ if !hasMore {
+			/*line eval/vm.ergo:1186:3*/ vm.Iters = vm.Iters[0:top]
+			/*line eval/vm.ergo:1187:3*/ vm.Frames[fIdx].PC = insn.A
+			/*line eval/vm.ergo:1188:3*/ return
 		}
-		/*line eval/vm.ergo:1182:2*/ var curVal compiler_seval__Val
-		/*line eval/vm.ergo:1182:2*/ {
-			/*line eval/vm.ergo:1182:31*/ p0_inl0 := prog.Types
-			/*line eval/vm.ergo:1182:41*/ p1_inl0 := it.ValType
-			/*line eval/vm.ergo:1182:53*/ p2_inl0 := it.CurBits
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:204:9*/ var t_inl0 uint32
-			/*line eval/vm.ergo:1182:2*/ if p1_inl0 == uint32(0) {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:204:34*/ t_inl0 = uint32(2)
+		/*line eval/vm.ergo:1190:2*/ var curVal compiler_seval__Val
+		/*line eval/vm.ergo:1190:2*/ {
+			/*line eval/vm.ergo:1190:31*/ p0_inl0 := prog.Types
+			/*line eval/vm.ergo:1190:41*/ p1_inl0 := it.ValType
+			/*line eval/vm.ergo:1190:53*/ p2_inl0 := it.CurBits
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:204:9*/ var t_inl0 uint32
+			/*line eval/vm.ergo:1190:2*/ if p1_inl0 == uint32(0) {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:204:34*/ t_inl0 = uint32(2)
 			} else {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:204:51*/ t_inl0 = p1_inl0
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:204:51*/ t_inl0 = p1_inl0
 			}
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:205:1*/ var p_inl0 struct {
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:205:1*/ var p_inl0 struct {
 				F0 uint8
 				F1 bool
 			}
-			/*line eval/vm.ergo:1182:2*/ {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:205:31*/ p0_inl1 := p0_inl0
-				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1182.16>eval/value.ergo@205.20:496:1*/ u_inl1 := p0_inl1.UnwrapType(t_inl0)
-				/*line eval/vm.ergo:1182:2*/ if int(u_inl1) >= len(p0_inl1.Kind) {
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1182.16>eval/value.ergo@205.20:498:2*/ p_inl0 = struct {
+			/*line eval/vm.ergo:1190:2*/ {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:205:31*/ p0_inl1 := p0_inl0
+				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1190.16>eval/value.ergo@205.20:496:1*/ u_inl1 := p0_inl1.UnwrapType(t_inl0)
+				/*line eval/vm.ergo:1190:2*/ if int(u_inl1) >= len(p0_inl1.Kind) {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1190.16>eval/value.ergo@205.20:498:2*/ p_inl0 = struct {
 						F0 uint8
 						F1 bool
 					}{F0: uint8(64), F1: true}
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1182.16>eval/value.ergo@205.20:498:2*/ goto inl1
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1190.16>eval/value.ergo@205.20:498:2*/ goto inl1
 				}
-				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1182.16>eval/value.ergo@205.20:500:1*/ p_inl0 = struct {
+				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1190.16>eval/value.ergo@205.20:500:1*/ p_inl0 = struct {
 					F0 uint8
 					F1 bool
 				}{F0: p0_inl1.Width[int(u_inl1)], F1: p0_inl1.Signed[int(u_inl1)]}
 			}
-			/*line eval/vm.ergo:1182:2*/ inl1:
-			/*line eval/vm.ergo:1182:2*/ {
+			/*line eval/vm.ergo:1190:2*/ inl1:
+			/*line eval/vm.ergo:1190:2*/ {
 			}
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:205:1*/ w_inl0 := p_inl0.F0
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:205:1*/ signed_inl0 := p_inl0.F1
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:206:1*/ wrapped_inl0 := compiler_seval__WrapIntBits(p2_inl0, w_inl0, signed_inl0)
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:207:11*/ var tag_inl0 uint8
-			/*line eval/vm.ergo:1182:2*/ if signed_inl0 {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:207:23*/ tag_inl0 = uint8(2)
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:205:1*/ w_inl0 := p_inl0.F0
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:205:1*/ signed_inl0 := p_inl0.F1
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:206:1*/ wrapped_inl0 := compiler_seval__WrapIntBits(p2_inl0, w_inl0, signed_inl0)
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:207:11*/ var tag_inl0 uint8
+			/*line eval/vm.ergo:1190:2*/ if signed_inl0 {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:207:23*/ tag_inl0 = uint8(2)
 			} else {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:207:39*/ tag_inl0 = uint8(3)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:207:39*/ tag_inl0 = uint8(3)
 			}
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1182.16:208:1*/ curVal = compiler_seval__Val{Tag: tag_inl0, Type: t_inl0, Aux: uint32(0), Data: wrapped_inl0}
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1190.16:208:1*/ curVal = compiler_seval__Val{Tag: tag_inl0, Type: t_inl0, Aux: uint32(0), Data: wrapped_inl0}
 		}
-		/*line eval/vm.ergo:1183:2*/ vm.Iters[top].CurBits = it.CurBits + uint64(1)
-		/*line eval/vm.ergo:1184:2*/ if insn.Aux == uint8(2) {
-			/*line eval/vm.ergo:1185:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), uint64(it.Idx)))
-			/*line eval/vm.ergo:1186:3*/ vm.Iters[top].Idx = it.Idx + uint32(1)
+		/*line eval/vm.ergo:1191:2*/ vm.Iters[top].CurBits = it.CurBits + uint64(1)
+		/*line eval/vm.ergo:1192:2*/ if insn.Aux == uint8(2) {
+			/*line eval/vm.ergo:1193:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), uint64(it.Idx)))
+			/*line eval/vm.ergo:1194:3*/ vm.Iters[top].Idx = it.Idx + uint32(1)
 		}
-		/*line eval/vm.ergo:1188:2*/ vm.pushVMVal(curVal)
-		/*line eval/vm.ergo:1189:2*/ return
+		/*line eval/vm.ergo:1196:2*/ vm.pushVMVal(curVal)
+		/*line eval/vm.ergo:1197:2*/ return
 	}
-	/*line eval/vm.ergo:1191:1*/ if it.Kind == uint8(3) {
-		/*line eval/vm.ergo:1192:2*/ s := prog.Arena.ReadStr(it.Container)
-		/*line eval/vm.ergo:1193:2*/ off := int(it.ByteOff)
-		/*line eval/vm.ergo:1194:2*/ if off >= len(s) {
-			/*line eval/vm.ergo:1195:3*/ (&prog.Arena).ReleaseVal(it.Container)
-			/*line eval/vm.ergo:1196:3*/ vm.Iters = vm.Iters[0:top]
-			/*line eval/vm.ergo:1197:3*/ vm.Frames[fIdx].PC = insn.A
-			/*line eval/vm.ergo:1198:3*/ return
+	/*line eval/vm.ergo:1199:1*/ if it.Kind == uint8(3) {
+		/*line eval/vm.ergo:1200:2*/ s := prog.Arena.ReadStr(it.Container)
+		/*line eval/vm.ergo:1201:2*/ off := int(it.ByteOff)
+		/*line eval/vm.ergo:1202:2*/ if off >= len(s) {
+			/*line eval/vm.ergo:1203:3*/ (&prog.Arena).ReleaseVal(it.Container)
+			/*line eval/vm.ergo:1204:3*/ vm.Iters = vm.Iters[0:top]
+			/*line eval/vm.ergo:1205:3*/ vm.Frames[fIdx].PC = insn.A
+			/*line eval/vm.ergo:1206:3*/ return
 		}
-		/*line eval/vm.ergo:1200:2*/ dec := ergo.UTF8DecodeRuneInString(s[off:len(s)])
-		/*line eval/vm.ergo:1201:13*/ var step int
-		/*line eval/vm.ergo:1201:13*/ if dec.Size > 0 {
-			/*line eval/vm.ergo:1201:31*/ step = dec.Size
+		/*line eval/vm.ergo:1208:2*/ dec := ergo.UTF8DecodeRuneInString(s[off:len(s)])
+		/*line eval/vm.ergo:1209:13*/ var step int
+		/*line eval/vm.ergo:1209:13*/ if dec.Size > 0 {
+			/*line eval/vm.ergo:1209:31*/ step = dec.Size
 		} else {
-			/*line eval/vm.ergo:1201:49*/ step = 1
+			/*line eval/vm.ergo:1209:49*/ step = 1
 		}
-		/*line eval/vm.ergo:1202:2*/ vm.Iters[top].ByteOff = ergo.Narrow[uint32, int](off+step, "uint32", "vm.ergo:1202:27")
-		/*line eval/vm.ergo:1203:2*/ if insn.Aux == uint8(2) {
-			/*line eval/vm.ergo:1204:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](off, "uint64", "vm.ergo:1204:50")))
+		/*line eval/vm.ergo:1210:2*/ vm.Iters[top].ByteOff = ergo.Narrow[uint32, int](off+step, "uint32", "vm.ergo:1210:27")
+		/*line eval/vm.ergo:1211:2*/ if insn.Aux == uint8(2) {
+			/*line eval/vm.ergo:1212:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](off, "uint64", "vm.ergo:1212:50")))
 		}
-		/*line eval/vm.ergo:1206:2*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(5), ergo.Narrow[uint64, int64](int64(dec.Rune), "uint64", "vm.ergo:1206:51")))
-		/*line eval/vm.ergo:1207:2*/ return
+		/*line eval/vm.ergo:1214:2*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(5), ergo.Narrow[uint64, int64](int64(dec.Rune), "uint64", "vm.ergo:1214:51")))
+		/*line eval/vm.ergo:1215:2*/ return
 	}
-	/*line eval/vm.ergo:1209:1*/ if it.Idx >= it.Len {
-		/*line eval/vm.ergo:1210:2*/ (&prog.Arena).ReleaseVal(it.Container)
-		/*line eval/vm.ergo:1211:2*/ vm.Iters = vm.Iters[0:top]
-		/*line eval/vm.ergo:1212:2*/ vm.Frames[fIdx].PC = insn.A
-		/*line eval/vm.ergo:1213:2*/ return
+	/*line eval/vm.ergo:1217:1*/ if it.Idx >= it.Len {
+		/*line eval/vm.ergo:1218:2*/ (&prog.Arena).ReleaseVal(it.Container)
+		/*line eval/vm.ergo:1219:2*/ vm.Iters = vm.Iters[0:top]
+		/*line eval/vm.ergo:1220:2*/ vm.Frames[fIdx].PC = insn.A
+		/*line eval/vm.ergo:1221:2*/ return
 	}
-	/*line eval/vm.ergo:1215:1*/ idx := it.Idx
-	/*line eval/vm.ergo:1216:1*/ vm.Iters[top].Idx = idx + uint32(1)
-	/*line eval/vm.ergo:1217:1*/ if it.Kind == uint8(1) {
-		/*line eval/vm.ergo:1218:2*/ e := prog.Arena.ReadSliceElem(it.Container, idx)
-		/*line eval/vm.ergo:1219:2*/ (&prog.Arena).RetainVal(e)
-		/*line eval/vm.ergo:1220:2*/ if insn.Aux == uint8(2) {
-			/*line eval/vm.ergo:1221:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), uint64(idx)))
+	/*line eval/vm.ergo:1223:1*/ idx := it.Idx
+	/*line eval/vm.ergo:1224:1*/ vm.Iters[top].Idx = idx + uint32(1)
+	/*line eval/vm.ergo:1225:1*/ if it.Kind == uint8(1) {
+		/*line eval/vm.ergo:1226:2*/ e := prog.Arena.ReadSliceElem(it.Container, idx)
+		/*line eval/vm.ergo:1227:2*/ (&prog.Arena).RetainVal(e)
+		/*line eval/vm.ergo:1228:2*/ if insn.Aux == uint8(2) {
+			/*line eval/vm.ergo:1229:3*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), uint64(idx)))
 		}
-		/*line eval/vm.ergo:1223:2*/ vm.pushVMVal(e)
-		/*line eval/vm.ergo:1224:2*/ return
+		/*line eval/vm.ergo:1231:2*/ vm.pushVMVal(e)
+		/*line eval/vm.ergo:1232:2*/ return
 	}
-	/*line eval/vm.ergo:1226:1*/ bi := int(prog.Arena.MapHeads[int(it.Container.Aux)].Back)
-	/*line eval/vm.ergo:1227:1*/ start := int(prog.Arena.MapBacks[bi].Start)
-	/*line eval/vm.ergo:1228:11*/ var pos int
-	/*line eval/vm.ergo:1228:11*/ if vm.MapDesc {
-		/*line eval/vm.ergo:1228:27*/ pos = int(it.Len) - 1 - int(idx)
+	/*line eval/vm.ergo:1234:1*/ bi := int(prog.Arena.MapHeads[int(it.Container.Aux)].Back)
+	/*line eval/vm.ergo:1235:1*/ start := int(prog.Arena.MapBacks[bi].Start)
+	/*line eval/vm.ergo:1236:11*/ var pos int
+	/*line eval/vm.ergo:1236:11*/ if vm.MapDesc {
+		/*line eval/vm.ergo:1236:27*/ pos = int(it.Len) - 1 - int(idx)
 	} else {
-		/*line eval/vm.ergo:1228:63*/ pos = int(idx)
+		/*line eval/vm.ergo:1236:63*/ pos = int(idx)
 	}
-	/*line eval/vm.ergo:1229:1*/ k := prog.Arena.MapKeys[start+pos]
-	/*line eval/vm.ergo:1230:1*/ v := prog.Arena.MapVals[start+pos]
-	/*line eval/vm.ergo:1231:1*/ (&prog.Arena).RetainVal(k)
-	/*line eval/vm.ergo:1232:1*/ if insn.Aux == uint8(2) {
-		/*line eval/vm.ergo:1233:2*/ (&prog.Arena).RetainVal(v)
-		/*line eval/vm.ergo:1234:2*/ vm.pushVMVal(k)
-		/*line eval/vm.ergo:1235:2*/ vm.pushVMVal(v)
+	/*line eval/vm.ergo:1237:1*/ k := prog.Arena.MapKeys[start+pos]
+	/*line eval/vm.ergo:1238:1*/ v := prog.Arena.MapVals[start+pos]
+	/*line eval/vm.ergo:1239:1*/ (&prog.Arena).RetainVal(k)
+	/*line eval/vm.ergo:1240:1*/ if insn.Aux == uint8(2) {
+		/*line eval/vm.ergo:1241:2*/ (&prog.Arena).RetainVal(v)
+		/*line eval/vm.ergo:1242:2*/ vm.pushVMVal(k)
+		/*line eval/vm.ergo:1243:2*/ vm.pushVMVal(v)
 	} else {
-		/*line eval/vm.ergo:1237:2*/ vm.pushVMVal(k)
+		/*line eval/vm.ergo:1245:2*/ vm.pushVMVal(k)
 	}
 }
 
-//line eval/vm.ergo:1173
+//line eval/vm.ergo:1181
 
-//line eval/vm.ergo:1410:1
+//line eval/vm.ergo:1418:1
 func (prog *compiler_seval__Program) matchPatternRuntime(vm *compiler_seval__VM, fIdx int, patIdx uint32, v compiler_seval__Val) bool {
-	/*line eval/vm.ergo:1410:1*/ v_Type := v.Type
-	/*line eval/vm.ergo:1411:1*/ pat := prog.Pats[int(patIdx)]
-	/*line eval/vm.ergo:1412:1*/ if pat.Kind == uint8(1) {
-		/*line eval/vm.ergo:1413:2*/ return true
+	/*line eval/vm.ergo:1418:1*/ v_Type := v.Type
+	/*line eval/vm.ergo:1419:1*/ pat := prog.Pats[int(patIdx)]
+	/*line eval/vm.ergo:1420:1*/ if pat.Kind == uint8(1) {
+		/*line eval/vm.ergo:1421:2*/ return true
 	}
-	/*line eval/vm.ergo:1415:1*/ if pat.Kind == uint8(2) {
-		/*line eval/vm.ergo:1416:2*/ cell := vm.SlotCells[int(vm.Frames[fIdx].SlotBase+pat.Slot)]
-		/*line eval/vm.ergo:1417:2*/ (&prog.Arena).RetainVal(v)
-		/*line eval/vm.ergo:1418:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell)])
-		/*line eval/vm.ergo:1419:2*/ vm.Cells[int(cell)] = v
-		/*line eval/vm.ergo:1420:2*/ return true
+	/*line eval/vm.ergo:1423:1*/ if pat.Kind == uint8(2) {
+		/*line eval/vm.ergo:1424:2*/ cell := vm.SlotCells[int(vm.Frames[fIdx].SlotBase+pat.Slot)]
+		/*line eval/vm.ergo:1425:2*/ (&prog.Arena).RetainVal(v)
+		/*line eval/vm.ergo:1426:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell)])
+		/*line eval/vm.ergo:1427:2*/ vm.Cells[int(cell)] = v
+		/*line eval/vm.ergo:1428:2*/ return true
 	}
-	/*line eval/vm.ergo:1422:1*/ if pat.Kind == uint8(4) {
-		/*line eval/vm.ergo:1423:2*/ return prog.Types.EqualVals(prog.Arena, v, prog.Consts[int(pat.ConstIdx)])
+	/*line eval/vm.ergo:1430:1*/ if pat.Kind == uint8(4) {
+		/*line eval/vm.ergo:1431:2*/ return prog.Types.EqualVals(prog.Arena, v, prog.Consts[int(pat.ConstIdx)])
 	}
-	/*line eval/vm.ergo:1425:1*/ if pat.Kind == uint8(3) {
-		/*line eval/vm.ergo:1426:2*/ if pat.TypeIdx != uint32(0) {
-			/*line eval/vm.ergo:1427:3*/ pt := (*prog).resolveFrameType(*vm, pat.TypeIdx)
-			/*line eval/vm.ergo:1428:3*/ if prog.Types.MatchesType(v.Type, pt) {
-				/*line eval/vm.ergo:1429:4*/ return true
+	/*line eval/vm.ergo:1433:1*/ if pat.Kind == uint8(3) {
+		/*line eval/vm.ergo:1434:2*/ if pat.TypeIdx != uint32(0) {
+			/*line eval/vm.ergo:1435:3*/ pt := (*prog).resolveFrameType(*vm, pat.TypeIdx)
+			/*line eval/vm.ergo:1436:3*/ if prog.Types.MatchesType(v.Type, pt) {
+				/*line eval/vm.ergo:1437:4*/ return true
 			}
 		}
-		/*line eval/vm.ergo:1432:2*/ if pat.BareName != "" {
-			/*line eval/vm.ergo:1433:3*/ {
-				/*line eval/vm.ergo:1433:34*/ p0_inl0 := prog.Types
-				/*line eval/vm.ergo:1433:43*/ p1_inl0 := v.Type
-				/*line eval/vm.ergo:1433:53*/ p2_inl0 := pat.PkgIdx
-				/*line eval/vm.ergo:1433:65*/ p3_inl0 := pat.BareName
-				/*line eval/vm.ergo:1433:3*/ if int(p1_inl0) >= len(p0_inl0.Kind) {
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1433.11:592:2*/ return false
+		/*line eval/vm.ergo:1440:2*/ if pat.BareName != "" {
+			/*line eval/vm.ergo:1441:3*/ {
+				/*line eval/vm.ergo:1441:34*/ p0_inl0 := prog.Types
+				/*line eval/vm.ergo:1441:43*/ p1_inl0 := v.Type
+				/*line eval/vm.ergo:1441:53*/ p2_inl0 := pat.PkgIdx
+				/*line eval/vm.ergo:1441:65*/ p3_inl0 := pat.BareName
+				/*line eval/vm.ergo:1441:3*/ if int(p1_inl0) >= len(p0_inl0.Kind) {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1441.11:592:2*/ return false
 				}
-				/*line eval/vm.ergo:1433:3*/ if p0_inl0.Pkg[int(p1_inl0)] == p2_inl0 {
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1433.11:595:2*/ full_inl0 := p0_inl0.Name[int(p1_inl0)]
-					/*line eval/vm.ergo:1433:3*/ if full_inl0 == p3_inl0 {
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1433.11:597:3*/ return true
+				/*line eval/vm.ergo:1441:3*/ if p0_inl0.Pkg[int(p1_inl0)] == p2_inl0 {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1441.11:595:2*/ full_inl0 := p0_inl0.Name[int(p1_inl0)]
+					/*line eval/vm.ergo:1441:3*/ if full_inl0 == p3_inl0 {
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1441.11:597:3*/ return true
 					}
-					/*line eval/vm.ergo:1433:3*/ if strings__HasPrefix(full_inl0, p3_inl0+"[") {
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1433.11:600:3*/ return true
+					/*line eval/vm.ergo:1441:3*/ if strings__HasPrefix(full_inl0, p3_inl0+"[") {
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1441.11:600:3*/ return true
 					}
 				}
-				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1433.11:603:1*/ return false
+				/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1441.11:603:1*/ return false
 			}
 		}
-		/*line eval/vm.ergo:1435:2*/ return false
+		/*line eval/vm.ergo:1443:2*/ return false
 	}
-	/*line eval/vm.ergo:1437:1*/ if pat.Kind == uint8(7) {
-		/*line eval/vm.ergo:1438:2*/ child := prog.Pats[int(patIdx)].ChildStart
-		/*line eval/vm.ergo:1439:2*/ if !prog.matchPatternRuntime(vm, fIdx, child, v) {
-			/*line eval/vm.ergo:1440:3*/ return false
+	/*line eval/vm.ergo:1445:1*/ if pat.Kind == uint8(7) {
+		/*line eval/vm.ergo:1446:2*/ child := prog.Pats[int(patIdx)].ChildStart
+		/*line eval/vm.ergo:1447:2*/ if !prog.matchPatternRuntime(vm, fIdx, child, v) {
+			/*line eval/vm.ergo:1448:3*/ return false
 		}
-		/*line eval/vm.ergo:1442:2*/ cell_1 := vm.SlotCells[int(vm.Frames[fIdx].SlotBase+pat.Slot)]
-		/*line eval/vm.ergo:1443:2*/ (&prog.Arena).RetainVal(v)
-		/*line eval/vm.ergo:1444:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell_1)])
-		/*line eval/vm.ergo:1445:2*/ vm.Cells[int(cell_1)] = v
-		/*line eval/vm.ergo:1446:2*/ return true
+		/*line eval/vm.ergo:1450:2*/ cell_1 := vm.SlotCells[int(vm.Frames[fIdx].SlotBase+pat.Slot)]
+		/*line eval/vm.ergo:1451:2*/ (&prog.Arena).RetainVal(v)
+		/*line eval/vm.ergo:1452:2*/ (&prog.Arena).ReleaseVal(vm.Cells[int(cell_1)])
+		/*line eval/vm.ergo:1453:2*/ vm.Cells[int(cell_1)] = v
+		/*line eval/vm.ergo:1454:2*/ return true
 	}
-	/*line eval/vm.ergo:1448:1*/ if pat.Kind == uint8(8) {
-		/*line eval/vm.ergo:1449:2*/ r := ergo__Range[int]{Start: 0, End: int(pat.ChildCount)}
-		/*line eval/vm.ergo:1449:2*/ for i := r.Start; i < r.End; i++ {
-			/*line eval/vm.ergo:1450:3*/ cIdx := prog.PatChildren[int(pat.ChildStart)+i]
-			/*line eval/vm.ergo:1451:3*/ if prog.matchPatternRuntime(vm, fIdx, cIdx, v) {
-				/*line eval/vm.ergo:1452:4*/ return true
+	/*line eval/vm.ergo:1456:1*/ if pat.Kind == uint8(8) {
+		/*line eval/vm.ergo:1457:2*/ r := ergo__Range[int]{Start: 0, End: int(pat.ChildCount)}
+		/*line eval/vm.ergo:1457:2*/ for i := r.Start; i < r.End; i++ {
+			/*line eval/vm.ergo:1458:3*/ cIdx := prog.PatChildren[int(pat.ChildStart)+i]
+			/*line eval/vm.ergo:1459:3*/ if prog.matchPatternRuntime(vm, fIdx, cIdx, v) {
+				/*line eval/vm.ergo:1460:4*/ return true
 			}
 		}
-		/*line eval/vm.ergo:1455:2*/ return false
+		/*line eval/vm.ergo:1463:2*/ return false
 	}
-	/*line eval/vm.ergo:1457:1*/ if pat.Kind == uint8(5) {
-		/*line eval/vm.ergo:1458:2*/ if v.Tag != uint8(9) || prog.Arena.PackLen(v) != pat.ChildCount {
-			/*line eval/vm.ergo:1459:3*/ return false
+	/*line eval/vm.ergo:1465:1*/ if pat.Kind == uint8(5) {
+		/*line eval/vm.ergo:1466:2*/ if v.Tag != uint8(9) || prog.Arena.PackLen(v) != pat.ChildCount {
+			/*line eval/vm.ergo:1467:3*/ return false
 		}
-		/*line eval/vm.ergo:1461:2*/ r_1 := ergo__Range[int]{Start: 0, End: int(pat.ChildCount)}
-		/*line eval/vm.ergo:1461:2*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
-			/*line eval/vm.ergo:1462:3*/ cPat := prog.PatChildren[int(pat.ChildStart)+i_1]
-			/*line eval/vm.ergo:1463:3*/ elem := prog.Arena.ReadPackElem(v, ergo.Narrow[uint32, int](i_1, "uint32", "vm.ergo:1463:43"))
-			/*line eval/vm.ergo:1464:3*/ if !prog.matchPatternRuntime(vm, fIdx, cPat, elem) {
-				/*line eval/vm.ergo:1465:4*/ return false
+		/*line eval/vm.ergo:1469:2*/ r_1 := ergo__Range[int]{Start: 0, End: int(pat.ChildCount)}
+		/*line eval/vm.ergo:1469:2*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
+			/*line eval/vm.ergo:1470:3*/ cPat := prog.PatChildren[int(pat.ChildStart)+i_1]
+			/*line eval/vm.ergo:1471:3*/ elem := prog.Arena.ReadPackElem(v, ergo.Narrow[uint32, int](i_1, "uint32", "vm.ergo:1471:43"))
+			/*line eval/vm.ergo:1472:3*/ if !prog.matchPatternRuntime(vm, fIdx, cPat, elem) {
+				/*line eval/vm.ergo:1473:4*/ return false
 			}
 		}
-		/*line eval/vm.ergo:1468:2*/ return true
+		/*line eval/vm.ergo:1476:2*/ return true
 	}
-	/*line eval/vm.ergo:1470:1*/ if pat.Kind == uint8(6) {
-		/*line eval/vm.ergo:1471:2*/ if v.Tag != uint8(10) {
-			/*line eval/vm.ergo:1472:3*/ return false
+	/*line eval/vm.ergo:1478:1*/ if pat.Kind == uint8(6) {
+		/*line eval/vm.ergo:1479:2*/ if v.Tag != uint8(10) {
+			/*line eval/vm.ergo:1480:3*/ return false
 		}
-		/*line eval/vm.ergo:1474:2*/ if pat.TypeIdx != uint32(0) {
-			/*line eval/vm.ergo:1475:3*/ pt_1 := (*prog).resolveFrameType(*vm, pat.TypeIdx)
-			/*line eval/vm.ergo:1476:3*/ if !prog.Types.MatchesType(v.Type, pt_1) {
-				/*line eval/vm.ergo:1477:4*/ genericUninst := pat.BareName != "" && prog.Types.Name[int(pt_1)] == pat.BareName && prog.Types.MatchesBareVariant(v.Type, pat.PkgIdx, pat.BareName)
-				/*line eval/vm.ergo:1478:4*/ if !genericUninst {
-					/*line eval/vm.ergo:1479:5*/ return false
+		/*line eval/vm.ergo:1482:2*/ if pat.TypeIdx != uint32(0) {
+			/*line eval/vm.ergo:1483:3*/ pt_1 := (*prog).resolveFrameType(*vm, pat.TypeIdx)
+			/*line eval/vm.ergo:1484:3*/ if !prog.Types.MatchesType(v.Type, pt_1) {
+				/*line eval/vm.ergo:1485:4*/ genericUninst := pat.BareName != "" && prog.Types.Name[int(pt_1)] == pat.BareName && prog.Types.MatchesBareVariant(v.Type, pat.PkgIdx, pat.BareName)
+				/*line eval/vm.ergo:1486:4*/ if !genericUninst {
+					/*line eval/vm.ergo:1487:5*/ return false
 				}
 			}
 		} else {
-			/*line eval/vm.ergo:1482:9*/ if pat.BareName != "" {
-				/*line eval/vm.ergo:1483:3*/ if !prog.Types.MatchesBareVariant(v.Type, pat.PkgIdx, pat.BareName) {
-					/*line eval/vm.ergo:1484:4*/ return false
+			/*line eval/vm.ergo:1490:9*/ if pat.BareName != "" {
+				/*line eval/vm.ergo:1491:3*/ if !prog.Types.MatchesBareVariant(v.Type, pat.PkgIdx, pat.BareName) {
+					/*line eval/vm.ergo:1492:4*/ return false
 				}
 			}
 		}
-		/*line eval/vm.ergo:1487:2*/ r_2 := ergo__Range[int]{Start: 0, End: int(pat.FieldCount)}
-		/*line eval/vm.ergo:1487:2*/ for i_2 := r_2.Start; i_2 < r_2.End; i_2++ {
-			/*line eval/vm.ergo:1488:3*/ pf := prog.PatFields[int(pat.FieldStart)+i_2]
-			/*line eval/vm.ergo:1489:3*/ fi := int(pf.FieldIdx)
-			/*line eval/vm.ergo:1490:3*/ if fi < 0 || fi >= int(prog.Arena.PackLen(v)) || pf.FieldIdx == uint32(4294967295) {
-				/*line eval/vm.ergo:1491:4*/ fi = prog.Types.FieldIndexByName(v_Type, pf.Name)
+		/*line eval/vm.ergo:1495:2*/ r_2 := ergo__Range[int]{Start: 0, End: int(pat.FieldCount)}
+		/*line eval/vm.ergo:1495:2*/ for i_2 := r_2.Start; i_2 < r_2.End; i_2++ {
+			/*line eval/vm.ergo:1496:3*/ pf := prog.PatFields[int(pat.FieldStart)+i_2]
+			/*line eval/vm.ergo:1497:3*/ fi := int(pf.FieldIdx)
+			/*line eval/vm.ergo:1498:3*/ if fi < 0 || fi >= int(prog.Arena.PackLen(v)) || pf.FieldIdx == uint32(4294967295) {
+				/*line eval/vm.ergo:1499:4*/ fi = prog.Types.FieldIndexByName(v_Type, pf.Name)
 			}
-			/*line eval/vm.ergo:1493:3*/ if fi < 0 {
-				/*line eval/vm.ergo:1494:4*/ return false
+			/*line eval/vm.ergo:1501:3*/ if fi < 0 {
+				/*line eval/vm.ergo:1502:4*/ return false
 			}
-			/*line eval/vm.ergo:1496:3*/ fv := prog.Arena.ReadPackElem(v, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1496:41"))
-			/*line eval/vm.ergo:1497:3*/ if !prog.matchPatternRuntime(vm, fIdx, pf.PatIdx, fv) {
-				/*line eval/vm.ergo:1498:4*/ return false
+			/*line eval/vm.ergo:1504:3*/ fv := prog.Arena.ReadPackElem(v, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1504:41"))
+			/*line eval/vm.ergo:1505:3*/ if !prog.matchPatternRuntime(vm, fIdx, pf.PatIdx, fv) {
+				/*line eval/vm.ergo:1506:4*/ return false
 			}
 		}
-		/*line eval/vm.ergo:1501:2*/ return true
+		/*line eval/vm.ergo:1509:2*/ return true
 	}
-	/*line eval/vm.ergo:1503:1*/ return false
+	/*line eval/vm.ergo:1511:1*/ return false
 }
 
-//line eval/vm.ergo:1411
+//line eval/vm.ergo:1419
 
-//line eval/vm.ergo:258:1
+//line eval/vm.ergo:263:1
 func (prog compiler_seval__Program) pushFnFrameDropped(vm *compiler_seval__VM, fnIdx uint32, args []compiler_seval__Val, targs []uint32, closureIdx uint32, hasClosure bool, file uint32, node uint32) {
-	/*line eval/vm.ergo:259:1*/ if vm.Budget.Depth > uint32(0) && ergo.Narrow[uint32, int](len(vm.Frames), "uint32", "vm.ergo:259:36") >= vm.Budget.Depth {
-		/*line eval/vm.ergo:260:2*/ vm.setVMFault(uint8(7), "call depth exceeded", file, node)
-		/*line eval/vm.ergo:261:9*/ _ = false
-		/*line eval/vm.ergo:261:2*/ return
+	/*line eval/vm.ergo:264:1*/ if vm.Budget.Depth > uint32(0) && ergo.Narrow[uint32, int](len(vm.Frames), "uint32", "vm.ergo:264:36") >= vm.Budget.Depth {
+		/*line eval/vm.ergo:265:2*/ vm.setVMFault(uint8(7), "call depth exceeded", file, node)
+		/*line eval/vm.ergo:266:9*/ _ = false
+		/*line eval/vm.ergo:266:2*/ return
 	}
-	/*line eval/vm.ergo:263:1*/ fm := prog.Fns[int(fnIdx)]
-	/*line eval/vm.ergo:264:1*/ stackBase := ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:264:18")
-	/*line eval/vm.ergo:265:1*/ slotBase := ergo.Narrow[uint32, int](len(vm.SlotCells), "uint32", "vm.ergo:265:17")
-	/*line eval/vm.ergo:266:1*/ slotCnt := fm.SlotCount
-	/*line eval/vm.ergo:267:1*/ r := ergo__Range[int]{Start: 0, End: int(slotCnt)}
-	/*line eval/vm.ergo:267:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/vm.ergo:268:14*/ var if15 compiler_seval__Val
-		/*line eval/vm.ergo:268:14*/ if i < len(args) {
-			/*line eval/vm.ergo:268:34*/ if15 = args[i]
+	/*line eval/vm.ergo:268:1*/ fm := prog.Fns[int(fnIdx)]
+	/*line eval/vm.ergo:269:1*/ stackBase := ergo.Narrow[uint32, int](len(vm.Stack), "uint32", "vm.ergo:269:18")
+	/*line eval/vm.ergo:270:1*/ slotBase := ergo.Narrow[uint32, int](len(vm.SlotCells), "uint32", "vm.ergo:270:17")
+	/*line eval/vm.ergo:271:1*/ slotCnt := fm.SlotCount
+	/*line eval/vm.ergo:272:1*/ r := ergo__Range[int]{Start: 0, End: int(slotCnt)}
+	/*line eval/vm.ergo:272:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/vm.ergo:273:14*/ var if15 compiler_seval__Val
+		/*line eval/vm.ergo:273:14*/ if i < len(args) {
+			/*line eval/vm.ergo:273:34*/ if15 = args[i]
 		} else {
-			/*line eval/vm.ergo:268:51*/ if15 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+			/*line eval/vm.ergo:273:51*/ if15 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 		}
-		/*line eval/vm.ergo:268:2*/ initV := if15
-		/*line eval/vm.ergo:269:2*/ cell := vm.allocVMCell(initV)
-		/*line eval/vm.ergo:270:2*/ vm.SlotCells = append(vm.SlotCells, cell)
+		/*line eval/vm.ergo:273:2*/ initV := if15
+		/*line eval/vm.ergo:274:2*/ cell := vm.allocVMCell(initV)
+		/*line eval/vm.ergo:275:2*/ vm.SlotCells = append(vm.SlotCells, cell)
 	}
-	/*line eval/vm.ergo:272:1*/ taStart := ergo.Narrow[uint32, int](len(vm.FrameTypeArgs), "uint32", "vm.ergo:272:16")
-	/*line eval/vm.ergo:273:1*/ for _, ta := range targs {
-		/*line eval/vm.ergo:274:2*/ vm.FrameTypeArgs = append(vm.FrameTypeArgs, ta)
+	/*line eval/vm.ergo:277:1*/ taStart := ergo.Narrow[uint32, int](len(vm.FrameTypeArgs), "uint32", "vm.ergo:277:16")
+	/*line eval/vm.ergo:278:1*/ for _, ta := range targs {
+		/*line eval/vm.ergo:279:2*/ vm.FrameTypeArgs = append(vm.FrameTypeArgs, ta)
 	}
-	/*line eval/vm.ergo:276:1*/ vm.Frames = append(vm.Frames, compiler_seval__CallFrame{FnIdx: fnIdx, PC: fm.CodeStart, EndPC: fm.CodeStart + fm.CodeLen, StackBase: stackBase, SlotBase: slotBase, SlotCount: slotCnt, CatchBase: ergo.Narrow[uint32, int](len(vm.Catches), "uint32", "vm.ergo:283:17"), IterBase: ergo.Narrow[uint32, int](len(vm.Iters), "uint32", "vm.ergo:284:17"), TypeArgStart: taStart, TypeArgCount: ergo.Narrow[uint32, int](len(targs), "uint32", "vm.ergo:286:17"), ClosureIdx: closureIdx, HasClosure: hasClosure})
-	/*line eval/vm.ergo:290:1*/ _ = true
+	/*line eval/vm.ergo:281:1*/ vm.Frames = append(vm.Frames, compiler_seval__CallFrame{FnIdx: fnIdx, PC: fm.CodeStart, EndPC: fm.CodeStart + fm.CodeLen, StackBase: stackBase, SlotBase: slotBase, SlotCount: slotCnt, CatchBase: ergo.Narrow[uint32, int](len(vm.Catches), "uint32", "vm.ergo:288:17"), IterBase: ergo.Narrow[uint32, int](len(vm.Iters), "uint32", "vm.ergo:289:17"), TypeArgStart: taStart, TypeArgCount: ergo.Narrow[uint32, int](len(targs), "uint32", "vm.ergo:291:17"), ClosureIdx: closureIdx, HasClosure: hasClosure})
+	/*line eval/vm.ergo:295:1*/ _ = true
 }
 
-//line eval/vm.ergo:259
+//line eval/vm.ergo:264
 
-//line eval/vm.ergo:1506:1
+//line eval/vm.ergo:1514:1
 func (prog *compiler_seval__Program) execCallVal(env *ergo__Env, vm *compiler_seval__VM, fnVal compiler_seval__Val, args []compiler_seval__Val, targRunIdx uint32, file uint32, node uint32) {
-	/*line eval/vm.ergo:1506:1*/ env.task.Check()
-	/*line eval/vm.ergo:1507:1*/ if fnVal.Tag != uint8(11) || int(fnVal.Aux) >= len(prog.Arena.Closures) {
-		/*line eval/vm.ergo:1508:2*/ vm.setVMFault(uint8(5), "runtime error: attempt to call non-function value", file, node)
-		/*line eval/vm.ergo:1509:2*/ return
+	/*line eval/vm.ergo:1514:1*/ env.task.Check()
+	/*line eval/vm.ergo:1515:1*/ if fnVal.Tag != uint8(11) || int(fnVal.Aux) >= len(prog.Arena.Closures) {
+		/*line eval/vm.ergo:1516:2*/ vm.setVMFault(uint8(5), "runtime error: attempt to call non-function value", file, node)
+		/*line eval/vm.ergo:1517:2*/ return
 	}
-	/*line eval/vm.ergo:1511:1*/ cl := prog.Arena.Closures[int(fnVal.Aux)]
-	/*line eval/vm.ergo:1512:1*/ if cl.IsNative && cl.NativeName == "__law_cb" {
-		/*line eval/vm.ergo:1513:2*/ cbIdx := int(cl.BoundRecv)
-		/*line eval/vm.ergo:1514:16*/ var if10 compiler_seval__Val
-		/*line eval/vm.ergo:1514:16*/ if cbIdx < len(prog.SyntheticCBA) {
-			/*line eval/vm.ergo:1514:53*/ if10 = prog.SyntheticCBA[cbIdx]
+	/*line eval/vm.ergo:1519:1*/ cl := prog.Arena.Closures[int(fnVal.Aux)]
+	/*line eval/vm.ergo:1520:1*/ if cl.IsNative && cl.NativeName == "__law_cb" {
+		/*line eval/vm.ergo:1521:2*/ cbIdx := int(cl.BoundRecv)
+		/*line eval/vm.ergo:1522:16*/ var if10 compiler_seval__Val
+		/*line eval/vm.ergo:1522:16*/ if cbIdx < len(prog.SyntheticCBA) {
+			/*line eval/vm.ergo:1522:53*/ if10 = prog.SyntheticCBA[cbIdx]
 		} else {
-			/*line eval/vm.ergo:1514:87*/ if10 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
+			/*line eval/vm.ergo:1522:87*/ if10 = compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}
 		}
-		/*line eval/vm.ergo:1514:2*/ out := if10
-		/*line eval/vm.ergo:1515:2*/ if len(args) > 0 && args[len(args)-1].Tag == uint8(2) && cbIdx < len(prog.SyntheticCBB) {
-			/*line eval/vm.ergo:1516:3*/ if compiler_seval__CallbackSecond(int(prog.SyntheticCBVariant[cbIdx]), compiler_seval__Int64FromBits(args[len(args)-1].Data)) {
-				/*line eval/vm.ergo:1517:4*/ out = prog.SyntheticCBB[cbIdx]
+		/*line eval/vm.ergo:1522:2*/ out := if10
+		/*line eval/vm.ergo:1523:2*/ if len(args) > 0 && args[len(args)-1].Tag == uint8(2) && cbIdx < len(prog.SyntheticCBB) {
+			/*line eval/vm.ergo:1524:3*/ if compiler_seval__CallbackSecond(int(prog.SyntheticCBVariant[cbIdx]), compiler_seval__Int64FromBits(args[len(args)-1].Data)) {
+				/*line eval/vm.ergo:1525:4*/ out = prog.SyntheticCBB[cbIdx]
 			}
 		}
-		/*line eval/vm.ergo:1520:2*/ (&prog.Arena).RetainVal(out)
-		/*line eval/vm.ergo:1521:2*/ pc := 1024
-		/*line eval/vm.ergo:1521:2*/ for _, a := range args {
-			/*line eval/vm.ergo:1521:18*/ (&prog.Arena).ReleaseVal(a)
-			/*line eval/vm.ergo:1521:2*/ {
-				/*line eval/vm.ergo:1521:2*/ pc -= 1
-				/*line eval/vm.ergo:1521:2*/ if pc == 0 {
-					/*line eval/vm.ergo:1521:2*/ pc = 1024
-					/*line eval/vm.ergo:1521:2*/ env.task.Check()
+		/*line eval/vm.ergo:1528:2*/ (&prog.Arena).RetainVal(out)
+		/*line eval/vm.ergo:1529:2*/ pc := 1024
+		/*line eval/vm.ergo:1529:2*/ for _, a := range args {
+			/*line eval/vm.ergo:1529:18*/ (&prog.Arena).ReleaseVal(a)
+			/*line eval/vm.ergo:1529:2*/ {
+				/*line eval/vm.ergo:1529:2*/ pc -= 1
+				/*line eval/vm.ergo:1529:2*/ if pc == 0 {
+					/*line eval/vm.ergo:1529:2*/ pc = 1024
+					/*line eval/vm.ergo:1529:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:1522:2*/ vm.pushVMVal(out)
-		/*line eval/vm.ergo:1523:2*/ return
+		/*line eval/vm.ergo:1530:2*/ vm.pushVMVal(out)
+		/*line eval/vm.ergo:1531:2*/ return
 	}
-	/*line eval/vm.ergo:1525:1*/ if cl.IsMethodVal && cl.HasRecv {
-		/*line eval/vm.ergo:1526:2*/ recv := vm.Cells[int(cl.BoundRecv)]
-		/*line eval/vm.ergo:1527:2*/ (&prog.Arena).RetainVal(recv)
-		/*line eval/vm.ergo:1528:2*/ prog.execDynamicMethodCall(env, vm, recv, cl.NativeName, args, targRunIdx, file, node)
-		/*line eval/vm.ergo:1529:2*/ return
+	/*line eval/vm.ergo:1533:1*/ if cl.IsMethodVal && cl.HasRecv {
+		/*line eval/vm.ergo:1534:2*/ recv := vm.Cells[int(cl.BoundRecv)]
+		/*line eval/vm.ergo:1535:2*/ (&prog.Arena).RetainVal(recv)
+		/*line eval/vm.ergo:1536:2*/ prog.execDynamicMethodCall(env, vm, recv, cl.NativeName, args, targRunIdx, file, node)
+		/*line eval/vm.ergo:1537:2*/ return
 	}
-	/*line eval/vm.ergo:1531:1*/ targs := []uint32{}
-	/*line eval/vm.ergo:1532:1*/ if cl.TypeArgCount > uint32(0) {
-		/*line eval/vm.ergo:1533:2*/ r := ergo__Range[int]{Start: 0, End: int(cl.TypeArgCount)}
-		/*line eval/vm.ergo:1533:2*/ pc_1 := 1024
-		/*line eval/vm.ergo:1533:2*/ for i := r.Start; i < r.End; i++ {
-			/*line eval/vm.ergo:1534:3*/ targs = append(targs, prog.Arena.ClosureTypeArgs[int(cl.TypeArgStart)+i])
-			/*line eval/vm.ergo:1533:2*/ {
-				/*line eval/vm.ergo:1533:2*/ pc_1 -= 1
-				/*line eval/vm.ergo:1533:2*/ if pc_1 == 0 {
-					/*line eval/vm.ergo:1533:2*/ pc_1 = 1024
-					/*line eval/vm.ergo:1533:2*/ env.task.Check()
+	/*line eval/vm.ergo:1539:1*/ targs := []uint32{}
+	/*line eval/vm.ergo:1540:1*/ if cl.TypeArgCount > uint32(0) {
+		/*line eval/vm.ergo:1541:2*/ r := ergo__Range[int]{Start: 0, End: int(cl.TypeArgCount)}
+		/*line eval/vm.ergo:1541:2*/ pc_1 := 1024
+		/*line eval/vm.ergo:1541:2*/ for i := r.Start; i < r.End; i++ {
+			/*line eval/vm.ergo:1542:3*/ targs = append(targs, prog.Arena.ClosureTypeArgs[int(cl.TypeArgStart)+i])
+			/*line eval/vm.ergo:1541:2*/ {
+				/*line eval/vm.ergo:1541:2*/ pc_1 -= 1
+				/*line eval/vm.ergo:1541:2*/ if pc_1 == 0 {
+					/*line eval/vm.ergo:1541:2*/ pc_1 = 1024
+					/*line eval/vm.ergo:1541:2*/ env.task.Check()
 				}
 			}
 		}
 	} else {
-		/*line eval/vm.ergo:1537:2*/ targs = prog.resolveTypeArgsForFrame(*vm, targRunIdx)
+		/*line eval/vm.ergo:1545:2*/ targs = prog.resolveTypeArgsForFrame(*vm, targRunIdx)
 	}
-	/*line eval/vm.ergo:1539:9*/ (*prog).pushFnFrameDropped(vm, cl.FnIdx, args, targs, fnVal.Aux, true, file, node)
+	/*line eval/vm.ergo:1547:9*/ (*prog).pushFnFrameDropped(vm, cl.FnIdx, args, targs, fnVal.Aux, true, file, node)
 }
 
-//line eval/vm.ergo:1507
+//line eval/vm.ergo:1515
 
-//line eval/vm.ergo:1616:1
+//line eval/vm.ergo:1624:1
 func (prog *compiler_seval__Program) execNativeCall(env *ergo__Env, vm *compiler_seval__VM, id uint32, targs []uint32, args []compiler_seval__Val, file uint32, node uint32) {
-	/*line eval/vm.ergo:1616:1*/ env.task.Check()
-	/*line eval/vm.ergo:1617:1*/ vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
-	/*line eval/vm.ergo:1618:1*/ if id >= uint32(220) && id <= uint32(231) || id == uint32(321) {
-		/*line eval/vm.ergo:1619:2*/ prog.execCallbackNative(env, vm, id, targs, args, file, node)
-		/*line eval/vm.ergo:1620:2*/ return
+	/*line eval/vm.ergo:1624:1*/ env.task.Check()
+	/*line eval/vm.ergo:1625:1*/ vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
+	/*line eval/vm.ergo:1626:1*/ if id >= uint32(220) && id <= uint32(231) || id == uint32(321) {
+		/*line eval/vm.ergo:1627:2*/ prog.execCallbackNative(env, vm, id, targs, args, file, node)
+		/*line eval/vm.ergo:1628:2*/ return
 	}
-	/*line eval/vm.ergo:1622:40*/ v := prog.InvokePureNativeWithEnv(env, &vm.NativeObjs, vm.InFold, id, targs, args)
-	/*line eval/vm.ergo:1622:1*/ p := v
-	/*line eval/vm.ergo:1622:1*/ res := p.F0
-	/*line eval/vm.ergo:1622:1*/ errVal := p.F1
-	/*line eval/vm.ergo:1622:1*/ defect := p.F2
-	/*line eval/vm.ergo:1622:1*/ extraWork := p.F3
-	/*line eval/vm.ergo:1623:1*/ pc := 1024
-	/*line eval/vm.ergo:1623:1*/ for _, a := range args {
-		/*line eval/vm.ergo:1623:17*/ (&prog.Arena).ReleaseVal(a)
-		/*line eval/vm.ergo:1623:1*/ {
-			/*line eval/vm.ergo:1623:1*/ pc -= 1
-			/*line eval/vm.ergo:1623:1*/ if pc == 0 {
-				/*line eval/vm.ergo:1623:1*/ pc = 1024
-				/*line eval/vm.ergo:1623:1*/ env.task.Check()
+	/*line eval/vm.ergo:1630:40*/ v := prog.InvokePureNativeWithEnv(env, &vm.NativeObjs, vm.InFold, id, targs, args)
+	/*line eval/vm.ergo:1630:1*/ p := v
+	/*line eval/vm.ergo:1630:1*/ res := p.F0
+	/*line eval/vm.ergo:1630:1*/ errVal := p.F1
+	/*line eval/vm.ergo:1630:1*/ defect := p.F2
+	/*line eval/vm.ergo:1630:1*/ extraWork := p.F3
+	/*line eval/vm.ergo:1631:1*/ pc := 1024
+	/*line eval/vm.ergo:1631:1*/ for _, a := range args {
+		/*line eval/vm.ergo:1631:17*/ (&prog.Arena).ReleaseVal(a)
+		/*line eval/vm.ergo:1631:1*/ {
+			/*line eval/vm.ergo:1631:1*/ pc -= 1
+			/*line eval/vm.ergo:1631:1*/ if pc == 0 {
+				/*line eval/vm.ergo:1631:1*/ pc = 1024
+				/*line eval/vm.ergo:1631:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line eval/vm.ergo:1624:1*/ if extraWork > uint64(1) {
-		/*line eval/vm.ergo:1625:2*/ if !vm.chargeSteps(extraWork-uint64(1), file, node) {
-			/*line eval/vm.ergo:1626:3*/ return
+	/*line eval/vm.ergo:1632:1*/ if extraWork > uint64(1) {
+		/*line eval/vm.ergo:1633:2*/ if !vm.chargeSteps(extraWork-uint64(1), file, node) {
+			/*line eval/vm.ergo:1634:3*/ return
 		}
 	}
-	/*line eval/vm.ergo:1629:1*/ if defect != "" {
-		/*line eval/vm.ergo:1630:2*/ vm.setVMFault(uint8(5), defect, file, node)
-		/*line eval/vm.ergo:1631:2*/ return
+	/*line eval/vm.ergo:1637:1*/ if defect != "" {
+		/*line eval/vm.ergo:1638:2*/ vm.setVMFault(uint8(5), defect, file, node)
+		/*line eval/vm.ergo:1639:2*/ return
 	}
-	/*line eval/vm.ergo:1633:1*/ if errVal.Tag != uint8(0) {
-		/*line eval/vm.ergo:1634:2*/ vm.ErrVal = errVal
-		/*line eval/vm.ergo:1635:2*/ vm.Ctl = uint8(2)
-		/*line eval/vm.ergo:1636:2*/ return
+	/*line eval/vm.ergo:1641:1*/ if errVal.Tag != uint8(0) {
+		/*line eval/vm.ergo:1642:2*/ vm.ErrVal = errVal
+		/*line eval/vm.ergo:1643:2*/ vm.Ctl = uint8(2)
+		/*line eval/vm.ergo:1644:2*/ return
 	}
-	/*line eval/vm.ergo:1638:1*/ vm.pushVMVal(res)
+	/*line eval/vm.ergo:1646:1*/ vm.pushVMVal(res)
 }
 
-//line eval/vm.ergo:1617
+//line eval/vm.ergo:1625
 
-//line eval/vm.ergo:1542:1
+//line eval/vm.ergo:1550:1
 func (prog *compiler_seval__Program) execDynamicMethodCall(env *ergo__Env, vm *compiler_seval__VM, recv compiler_seval__Val, methodName string, args []compiler_seval__Val, targRunIdx uint32, file uint32, node uint32) {
-	/*line eval/vm.ergo:1542:1*/ env.task.Check()
-	/*line eval/vm.ergo:1543:1*/ if recv.Tag == uint8(14) {
-		/*line eval/vm.ergo:1544:2*/ p := prog.InvokeNativeObjMethod(&vm.NativeObjs, recv, methodName, args)
-		/*line eval/vm.ergo:1544:2*/ res := p.F0
-		/*line eval/vm.ergo:1544:2*/ ok := p.F1
-		/*line eval/vm.ergo:1545:2*/ (&prog.Arena).ReleaseVal(recv)
-		/*line eval/vm.ergo:1546:2*/ pc := 1024
-		/*line eval/vm.ergo:1546:2*/ for _, a := range args {
-			/*line eval/vm.ergo:1546:18*/ (&prog.Arena).ReleaseVal(a)
-			/*line eval/vm.ergo:1546:2*/ {
-				/*line eval/vm.ergo:1546:2*/ pc -= 1
-				/*line eval/vm.ergo:1546:2*/ if pc == 0 {
-					/*line eval/vm.ergo:1546:2*/ pc = 1024
-					/*line eval/vm.ergo:1546:2*/ env.task.Check()
+	/*line eval/vm.ergo:1550:1*/ env.task.Check()
+	/*line eval/vm.ergo:1551:1*/ if recv.Tag == uint8(14) {
+		/*line eval/vm.ergo:1552:2*/ p := prog.InvokeNativeObjMethod(&vm.NativeObjs, recv, methodName, args)
+		/*line eval/vm.ergo:1552:2*/ res := p.F0
+		/*line eval/vm.ergo:1552:2*/ ok := p.F1
+		/*line eval/vm.ergo:1553:2*/ (&prog.Arena).ReleaseVal(recv)
+		/*line eval/vm.ergo:1554:2*/ pc := 1024
+		/*line eval/vm.ergo:1554:2*/ for _, a := range args {
+			/*line eval/vm.ergo:1554:18*/ (&prog.Arena).ReleaseVal(a)
+			/*line eval/vm.ergo:1554:2*/ {
+				/*line eval/vm.ergo:1554:2*/ pc -= 1
+				/*line eval/vm.ergo:1554:2*/ if pc == 0 {
+					/*line eval/vm.ergo:1554:2*/ pc = 1024
+					/*line eval/vm.ergo:1554:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:1547:2*/ if ok {
-			/*line eval/vm.ergo:1548:3*/ vm.pushVMVal(res)
-			/*line eval/vm.ergo:1549:3*/ return
+		/*line eval/vm.ergo:1555:2*/ if ok {
+			/*line eval/vm.ergo:1556:3*/ vm.pushVMVal(res)
+			/*line eval/vm.ergo:1557:3*/ return
 		}
-		/*line eval/vm.ergo:1551:2*/ vm.setVMFault(uint8(5), "runtime error: unknown native method "+methodName, file, node)
-		/*line eval/vm.ergo:1552:2*/ return
+		/*line eval/vm.ergo:1559:2*/ vm.setVMFault(uint8(5), "runtime error: unknown native method "+methodName, file, node)
+		/*line eval/vm.ergo:1560:2*/ return
 	}
-	/*line eval/vm.ergo:1554:1*/ if recv.Tag == uint8(15) {
-		/*line eval/vm.ergo:1555:2*/ var p_1 struct {
+	/*line eval/vm.ergo:1562:1*/ if recv.Tag == uint8(15) {
+		/*line eval/vm.ergo:1563:2*/ var p_1 struct {
 			F0 compiler_seval__Val
 			F1 uint32
 			F2 uint32
 			F3 bool
 		}
-		/*line eval/vm.ergo:1555:2*/ {
-			/*line eval/vm.ergo:1555:67*/ p0_inl0 := vm.OpCells
-			/*line eval/vm.ergo:1555:81*/ p1_inl0 := recv.Aux
-			/*line eval/vm.ergo:1555:2*/ if int(p1_inl0) >= len(p0_inl0.ProviderVal) {
-				/*line eval/witness.ergo#ergo-inline-eval/vm.ergo@1555.47:49:2*/ p_1 = struct {
+		/*line eval/vm.ergo:1563:2*/ {
+			/*line eval/vm.ergo:1563:67*/ p0_inl0 := vm.OpCells
+			/*line eval/vm.ergo:1563:81*/ p1_inl0 := recv.Aux
+			/*line eval/vm.ergo:1563:2*/ if int(p1_inl0) >= len(p0_inl0.ProviderVal) {
+				/*line eval/witness.ergo#ergo-inline-eval/vm.ergo@1563.47:49:2*/ p_1 = struct {
 					F0 compiler_seval__Val
 					F1 uint32
 					F2 uint32
 					F3 bool
 				}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: uint32(0), F2: uint32(4294967295), F3: false}
-				/*line eval/witness.ergo#ergo-inline-eval/vm.ergo@1555.47:49:2*/ goto inl0
+				/*line eval/witness.ergo#ergo-inline-eval/vm.ergo@1563.47:49:2*/ goto inl0
 			}
-			/*line eval/witness.ergo#ergo-inline-eval/vm.ergo@1555.47:51:1*/ p_1 = struct {
+			/*line eval/witness.ergo#ergo-inline-eval/vm.ergo@1563.47:51:1*/ p_1 = struct {
 				F0 compiler_seval__Val
 				F1 uint32
 				F2 uint32
 				F3 bool
 			}{F0: p0_inl0.ProviderVal[int(p1_inl0)], F1: p0_inl0.ProviderType[int(p1_inl0)], F2: p0_inl0.ClaimIdx[int(p1_inl0)], F3: true}
 		}
-		/*line eval/vm.ergo:1555:2*/ inl0:
-		/*line eval/vm.ergo:1555:2*/ {
+		/*line eval/vm.ergo:1563:2*/ inl0:
+		/*line eval/vm.ergo:1563:2*/ {
 		}
-		/*line eval/vm.ergo:1555:2*/ provVal := p_1.F0
-		/*line eval/vm.ergo:1555:2*/ provType := p_1.F1
-		/*line eval/vm.ergo:1555:2*/ claimIdx := p_1.F2
-		/*line eval/vm.ergo:1555:2*/ okCell := p_1.F3
-		/*line eval/vm.ergo:1556:2*/ if okCell {
-			/*line eval/vm.ergo:1557:3*/ p_2 := prog.Witnesses.ResolveClaimMethod(claimIdx, methodName)
-			/*line eval/vm.ergo:1557:3*/ mFnIdx := p_2.F0
-			/*line eval/vm.ergo:1557:3*/ isMut := p_2.F1
-			/*line eval/vm.ergo:1557:3*/ okM := p_2.F2
-			/*line eval/vm.ergo:1558:3*/ if okM {
-				/*line eval/vm.ergo:1559:4*/ targs := prog.resolveTypeArgsForFrame(*vm, targRunIdx)
-				/*line eval/vm.ergo:1560:4*/ if isMut {
-					/*line eval/vm.ergo:1561:5*/ cellIdx := vm.allocVMCell(provVal)
-					/*line eval/vm.ergo:1562:5*/ refRecv := compiler_seval__Val{Tag: uint8(12), Type: provType, Aux: cellIdx, Data: uint64(0)}
-					/*line eval/vm.ergo:1563:5*/ mArgs := append(slices.Grow[[]compiler_seval__Val, compiler_seval__Val]([]compiler_seval__Val{}, 4), refRecv)
-					/*line eval/vm.ergo:1564:5*/ pc_1 := 1024
-					/*line eval/vm.ergo:1564:5*/ for _, a_1 := range args {
-						/*line eval/vm.ergo:1564:21*/ mArgs = append(mArgs, a_1)
-						/*line eval/vm.ergo:1564:5*/ {
-							/*line eval/vm.ergo:1564:5*/ pc_1 -= 1
-							/*line eval/vm.ergo:1564:5*/ if pc_1 == 0 {
-								/*line eval/vm.ergo:1564:5*/ pc_1 = 1024
-								/*line eval/vm.ergo:1564:5*/ env.task.Check()
+		/*line eval/vm.ergo:1563:2*/ provVal := p_1.F0
+		/*line eval/vm.ergo:1563:2*/ provType := p_1.F1
+		/*line eval/vm.ergo:1563:2*/ claimIdx := p_1.F2
+		/*line eval/vm.ergo:1563:2*/ okCell := p_1.F3
+		/*line eval/vm.ergo:1564:2*/ if okCell {
+			/*line eval/vm.ergo:1565:3*/ p_2 := prog.Witnesses.ResolveClaimMethod(claimIdx, methodName)
+			/*line eval/vm.ergo:1565:3*/ mFnIdx := p_2.F0
+			/*line eval/vm.ergo:1565:3*/ isMut := p_2.F1
+			/*line eval/vm.ergo:1565:3*/ okM := p_2.F2
+			/*line eval/vm.ergo:1566:3*/ if okM {
+				/*line eval/vm.ergo:1567:4*/ targs := prog.resolveTypeArgsForFrame(*vm, targRunIdx)
+				/*line eval/vm.ergo:1568:4*/ if isMut {
+					/*line eval/vm.ergo:1569:5*/ cellIdx := vm.allocVMCell(provVal)
+					/*line eval/vm.ergo:1570:5*/ refRecv := compiler_seval__Val{Tag: uint8(12), Type: provType, Aux: cellIdx, Data: uint64(0)}
+					/*line eval/vm.ergo:1571:5*/ mArgs := append(slices.Grow[[]compiler_seval__Val, compiler_seval__Val]([]compiler_seval__Val{}, 4), refRecv)
+					/*line eval/vm.ergo:1572:5*/ pc_1 := 1024
+					/*line eval/vm.ergo:1572:5*/ for _, a_1 := range args {
+						/*line eval/vm.ergo:1572:21*/ mArgs = append(mArgs, a_1)
+						/*line eval/vm.ergo:1572:5*/ {
+							/*line eval/vm.ergo:1572:5*/ pc_1 -= 1
+							/*line eval/vm.ergo:1572:5*/ if pc_1 == 0 {
+								/*line eval/vm.ergo:1572:5*/ pc_1 = 1024
+								/*line eval/vm.ergo:1572:5*/ env.task.Check()
 							}
 						}
 					}
-					/*line eval/vm.ergo:1565:5*/ stopDepth := len(vm.Frames)
-					/*line eval/vm.ergo:1566:13*/ (*prog).pushFnFrameDropped(vm, mFnIdx, mArgs, targs, uint32(0), false, file, node)
-					/*line eval/vm.ergo:1567:5*/ prog.runVMLoop(env, vm, stopDepth)
-					/*line eval/vm.ergo:1568:5*/ if vm.Ctl == uint8(0) {
-						/*line eval/vm.ergo:1569:6*/ (&vm.OpCells).UpdateOperationCell(recv.Aux, vm.Cells[int(cellIdx)])
-						/*line eval/vm.ergo:1570:6*/ vm.pushVMVal(vm.RetVal)
+					/*line eval/vm.ergo:1573:5*/ stopDepth := len(vm.Frames)
+					/*line eval/vm.ergo:1574:13*/ (*prog).pushFnFrameDropped(vm, mFnIdx, mArgs, targs, uint32(0), false, file, node)
+					/*line eval/vm.ergo:1575:5*/ prog.runVMLoop(env, vm, stopDepth)
+					/*line eval/vm.ergo:1576:5*/ if vm.Ctl == uint8(0) {
+						/*line eval/vm.ergo:1577:6*/ (&vm.OpCells).UpdateOperationCell(recv.Aux, vm.Cells[int(cellIdx)])
+						/*line eval/vm.ergo:1578:6*/ vm.pushVMVal(vm.RetVal)
 					}
-					/*line eval/vm.ergo:1572:5*/ return
+					/*line eval/vm.ergo:1580:5*/ return
 				}
-				/*line eval/vm.ergo:1574:4*/ (&prog.Arena).RetainVal(provVal)
-				/*line eval/vm.ergo:1575:4*/ mArgs_1 := append(slices.Grow[[]compiler_seval__Val, compiler_seval__Val]([]compiler_seval__Val{}, 4), provVal)
-				/*line eval/vm.ergo:1576:4*/ pc_2 := 1024
-				/*line eval/vm.ergo:1576:4*/ for _, a_2 := range args {
-					/*line eval/vm.ergo:1576:20*/ mArgs_1 = append(mArgs_1, a_2)
-					/*line eval/vm.ergo:1576:4*/ {
-						/*line eval/vm.ergo:1576:4*/ pc_2 -= 1
-						/*line eval/vm.ergo:1576:4*/ if pc_2 == 0 {
-							/*line eval/vm.ergo:1576:4*/ pc_2 = 1024
-							/*line eval/vm.ergo:1576:4*/ env.task.Check()
+				/*line eval/vm.ergo:1582:4*/ (&prog.Arena).RetainVal(provVal)
+				/*line eval/vm.ergo:1583:4*/ mArgs_1 := append(slices.Grow[[]compiler_seval__Val, compiler_seval__Val]([]compiler_seval__Val{}, 4), provVal)
+				/*line eval/vm.ergo:1584:4*/ pc_2 := 1024
+				/*line eval/vm.ergo:1584:4*/ for _, a_2 := range args {
+					/*line eval/vm.ergo:1584:20*/ mArgs_1 = append(mArgs_1, a_2)
+					/*line eval/vm.ergo:1584:4*/ {
+						/*line eval/vm.ergo:1584:4*/ pc_2 -= 1
+						/*line eval/vm.ergo:1584:4*/ if pc_2 == 0 {
+							/*line eval/vm.ergo:1584:4*/ pc_2 = 1024
+							/*line eval/vm.ergo:1584:4*/ env.task.Check()
 						}
 					}
 				}
-				/*line eval/vm.ergo:1577:12*/ (*prog).pushFnFrameDropped(vm, mFnIdx, mArgs_1, targs, uint32(0), false, file, node)
-				/*line eval/vm.ergo:1578:4*/ return
+				/*line eval/vm.ergo:1585:12*/ (*prog).pushFnFrameDropped(vm, mFnIdx, mArgs_1, targs, uint32(0), false, file, node)
+				/*line eval/vm.ergo:1586:4*/ return
 			}
 		}
 	}
-	/*line eval/vm.ergo:1582:1*/ nat := compiler_seval__ResolveMethodNativeID(recv.Tag, methodName)
-	/*line eval/vm.ergo:1583:1*/ fullArgs := append(slices.Grow[[]compiler_seval__Val, compiler_seval__Val]([]compiler_seval__Val{}, 4), recv)
-	/*line eval/vm.ergo:1584:1*/ pc_3 := 1024
-	/*line eval/vm.ergo:1584:1*/ for _, a_3 := range args {
-		/*line eval/vm.ergo:1585:2*/ fullArgs = append(fullArgs, a_3)
-		/*line eval/vm.ergo:1584:1*/ {
-			/*line eval/vm.ergo:1584:1*/ pc_3 -= 1
-			/*line eval/vm.ergo:1584:1*/ if pc_3 == 0 {
-				/*line eval/vm.ergo:1584:1*/ pc_3 = 1024
-				/*line eval/vm.ergo:1584:1*/ env.task.Check()
+	/*line eval/vm.ergo:1590:1*/ nat := compiler_seval__ResolveMethodNativeID(recv.Tag, methodName)
+	/*line eval/vm.ergo:1591:1*/ fullArgs := append(slices.Grow[[]compiler_seval__Val, compiler_seval__Val]([]compiler_seval__Val{}, 4), recv)
+	/*line eval/vm.ergo:1592:1*/ pc_3 := 1024
+	/*line eval/vm.ergo:1592:1*/ for _, a_3 := range args {
+		/*line eval/vm.ergo:1593:2*/ fullArgs = append(fullArgs, a_3)
+		/*line eval/vm.ergo:1592:1*/ {
+			/*line eval/vm.ergo:1592:1*/ pc_3 -= 1
+			/*line eval/vm.ergo:1592:1*/ if pc_3 == 0 {
+				/*line eval/vm.ergo:1592:1*/ pc_3 = 1024
+				/*line eval/vm.ergo:1592:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line eval/vm.ergo:1587:1*/ if recv.Tag == uint8(5) && methodName == "EncodeToString" && strings__HasPrefix(prog.Arena.ReadStr(recv), "__govar__:encoding/base64.") {
-		/*line eval/vm.ergo:1588:2*/ prog.execNativeCall(env, vm, uint32(284), []uint32{}, fullArgs, file, node)
-		/*line eval/vm.ergo:1589:2*/ return
+	/*line eval/vm.ergo:1595:1*/ if recv.Tag == uint8(5) && methodName == "EncodeToString" && strings__HasPrefix(prog.Arena.ReadStr(recv), "__govar__:encoding/base64.") {
+		/*line eval/vm.ergo:1596:2*/ prog.execNativeCall(env, vm, uint32(284), []uint32{}, fullArgs, file, node)
+		/*line eval/vm.ergo:1597:2*/ return
 	}
-	/*line eval/vm.ergo:1591:1*/ if nat != uint32(0) {
-		/*line eval/vm.ergo:1592:2*/ prog.execNativeCall(env, vm, nat, prog.resolveTypeArgsForFrame(*vm, targRunIdx), fullArgs, file, node)
-		/*line eval/vm.ergo:1593:2*/ return
+	/*line eval/vm.ergo:1599:1*/ if nat != uint32(0) {
+		/*line eval/vm.ergo:1600:2*/ prog.execNativeCall(env, vm, nat, prog.resolveTypeArgsForFrame(*vm, targRunIdx), fullArgs, file, node)
+		/*line eval/vm.ergo:1601:2*/ return
 	}
-	/*line eval/vm.ergo:1595:1*/ if recv.Type != uint32(0) && int(recv.Type) < len(prog.Types.Name) {
-		/*line eval/vm.ergo:1596:2*/ rPkg := prog.Types.Pkg[int(recv.Type)]
-		/*line eval/vm.ergo:1597:2*/ var base string
-		/*line eval/vm.ergo:1597:2*/ {
-			/*line eval/vm.ergo:1597:30*/ p0_inl1 := prog.Types.Name[int(recv.Type)]
-			/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1597.14:1907:1*/ idx_inl1 := strings__Index(p0_inl1, "[")
-			/*line eval/vm.ergo:1597:2*/ if idx_inl1 < 0 {
-				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1597.14:1908:14*/ base = p0_inl1
-				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1597.14:1908:14*/ goto inl1
+	/*line eval/vm.ergo:1603:1*/ if recv.Type != uint32(0) && int(recv.Type) < len(prog.Types.Name) {
+		/*line eval/vm.ergo:1604:2*/ rPkg := prog.Types.Pkg[int(recv.Type)]
+		/*line eval/vm.ergo:1605:2*/ var base string
+		/*line eval/vm.ergo:1605:2*/ {
+			/*line eval/vm.ergo:1605:30*/ p0_inl1 := prog.Types.Name[int(recv.Type)]
+			/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1605.14:1907:1*/ idx_inl1 := strings__Index(p0_inl1, "[")
+			/*line eval/vm.ergo:1605:2*/ if idx_inl1 < 0 {
+				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1605.14:1908:14*/ base = p0_inl1
+				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1605.14:1908:14*/ goto inl1
 			} else {
-				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1597.14:1908:25*/ base = p0_inl1[0:idx_inl1]
-				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1597.14:1908:25*/ goto inl1
+				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1605.14:1908:25*/ base = p0_inl1[0:idx_inl1]
+				/*line eval/compile_expr.ergo#ergo-inline-eval/vm.ergo@1605.14:1908:25*/ goto inl1
 			}
 		}
-		/*line eval/vm.ergo:1597:2*/ inl1:
-		/*line eval/vm.ergo:1597:2*/ {
+		/*line eval/vm.ergo:1605:2*/ inl1:
+		/*line eval/vm.ergo:1605:2*/ {
 		}
-		/*line eval/vm.ergo:1598:2*/ v, ok_1 := prog.FnByKey[strconv.FormatUint(uint64(rPkg), 10)+":"+base+"."+methodName]
-		/*line eval/vm.ergo:1598:2*/ if ok_1 {
-			/*line eval/vm.ergo:1599:2*/ fnIdx_1 := v
-			/*line eval/vm.ergo:1600:11*/ (*prog).pushFnFrameDropped(vm, fnIdx_1, fullArgs, prog.resolveTypeArgsForFrame(*vm, targRunIdx), uint32(0), false, file, node)
-			/*line eval/vm.ergo:1601:3*/ return
+		/*line eval/vm.ergo:1606:2*/ v, ok_1 := prog.FnByKey[strconv.FormatUint(uint64(rPkg), 10)+":"+base+"."+methodName]
+		/*line eval/vm.ergo:1606:2*/ if ok_1 {
+			/*line eval/vm.ergo:1607:2*/ fnIdx_1 := v
+			/*line eval/vm.ergo:1608:11*/ (*prog).pushFnFrameDropped(vm, fnIdx_1, fullArgs, prog.resolveTypeArgsForFrame(*vm, targRunIdx), uint32(0), false, file, node)
+			/*line eval/vm.ergo:1609:3*/ return
 		}
-		/*line eval/vm.ergo:1604:2*/ v_1, ok_2 := prog.FnByKey[strconv.FormatUint(uint64(rPkg), 10)+":"+methodName]
-		/*line eval/vm.ergo:1604:2*/ if ok_2 {
-			/*line eval/vm.ergo:1605:2*/ fnIdx_2 := v_1
-			/*line eval/vm.ergo:1606:11*/ (*prog).pushFnFrameDropped(vm, fnIdx_2, fullArgs, prog.resolveTypeArgsForFrame(*vm, targRunIdx), uint32(0), false, file, node)
-			/*line eval/vm.ergo:1607:3*/ return
+		/*line eval/vm.ergo:1612:2*/ v_1, ok_2 := prog.FnByKey[strconv.FormatUint(uint64(rPkg), 10)+":"+methodName]
+		/*line eval/vm.ergo:1612:2*/ if ok_2 {
+			/*line eval/vm.ergo:1613:2*/ fnIdx_2 := v_1
+			/*line eval/vm.ergo:1614:11*/ (*prog).pushFnFrameDropped(vm, fnIdx_2, fullArgs, prog.resolveTypeArgsForFrame(*vm, targRunIdx), uint32(0), false, file, node)
+			/*line eval/vm.ergo:1615:3*/ return
 		}
 	}
-	/*line eval/vm.ergo:1611:1*/ (&prog.Arena).ReleaseVal(recv)
-	/*line eval/vm.ergo:1612:1*/ pc_4 := 1024
-	/*line eval/vm.ergo:1612:1*/ for _, a_4 := range args {
-		/*line eval/vm.ergo:1612:17*/ (&prog.Arena).ReleaseVal(a_4)
-		/*line eval/vm.ergo:1612:1*/ {
-			/*line eval/vm.ergo:1612:1*/ pc_4 -= 1
-			/*line eval/vm.ergo:1612:1*/ if pc_4 == 0 {
-				/*line eval/vm.ergo:1612:1*/ pc_4 = 1024
-				/*line eval/vm.ergo:1612:1*/ env.task.Check()
+	/*line eval/vm.ergo:1619:1*/ (&prog.Arena).ReleaseVal(recv)
+	/*line eval/vm.ergo:1620:1*/ pc_4 := 1024
+	/*line eval/vm.ergo:1620:1*/ for _, a_4 := range args {
+		/*line eval/vm.ergo:1620:17*/ (&prog.Arena).ReleaseVal(a_4)
+		/*line eval/vm.ergo:1620:1*/ {
+			/*line eval/vm.ergo:1620:1*/ pc_4 -= 1
+			/*line eval/vm.ergo:1620:1*/ if pc_4 == 0 {
+				/*line eval/vm.ergo:1620:1*/ pc_4 = 1024
+				/*line eval/vm.ergo:1620:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line eval/vm.ergo:1613:1*/ vm.setVMFault(uint8(5), "runtime error: unknown method "+methodName, file, node)
+	/*line eval/vm.ergo:1621:1*/ vm.setVMFault(uint8(5), "runtime error: unknown method "+methodName, file, node)
 }
 
-//line eval/vm.ergo:1543
+//line eval/vm.ergo:1551
 
-//line eval/verdict.ergo:387:1
+//line eval/verdict.ergo:388:1
 func compiler_seval__FormatAssertMessage(what string, site compiler_seval__Site, exprText string, hasOperands bool, leftType uint32, rightType uint32, leftVal compiler_seval__Val, rightVal compiler_seval__Val, prog compiler_seval__Program, arena compiler_seval__ValArena) string {
-	/*line eval/verdict.ergo:388:13*/ var if10 string
-	/*line eval/verdict.ergo:388:13*/ if what == "" {
-		/*line eval/verdict.ergo:388:29*/ if10 = "assert failed"
+	/*line eval/verdict.ergo:389:13*/ var if10 string
+	/*line eval/verdict.ergo:389:13*/ if what == "" {
+		/*line eval/verdict.ergo:389:29*/ if10 = "assert failed"
 	} else {
-		/*line eval/verdict.ergo:388:54*/ if10 = what
+		/*line eval/verdict.ergo:389:54*/ if10 = what
 	}
-	/*line eval/verdict.ergo:388:1*/ label := if10
-	/*line eval/verdict.ergo:389:1*/ text := exprText
-	/*line eval/verdict.ergo:390:1*/ if hasOperands {
-		/*line eval/verdict.ergo:391:2*/ l := prog.FormatArgument(arena, leftType, leftVal)
-		/*line eval/verdict.ergo:392:2*/ r := prog.FormatArgument(arena, rightType, rightVal)
-		/*line eval/verdict.ergo:393:2*/ text = text + ": left " + l + ", right " + r
-		/*line eval/verdict.ergo:394:2*/ if prog.Types.isStringLikeType(leftType) && prog.Types.isStringLikeType(rightType) && leftVal.Tag == uint8(5) && rightVal.Tag == uint8(5) {
-			/*line eval/verdict.ergo:395:3*/ text = text + compiler_seval__AssertDiff(arena.ReadStr(leftVal), arena.ReadStr(rightVal))
+	/*line eval/verdict.ergo:389:1*/ label := if10
+	/*line eval/verdict.ergo:390:1*/ text := exprText
+	/*line eval/verdict.ergo:391:1*/ if hasOperands {
+		/*line eval/verdict.ergo:392:2*/ l := prog.FormatArgument(arena, leftType, leftVal)
+		/*line eval/verdict.ergo:393:2*/ r := prog.FormatArgument(arena, rightType, rightVal)
+		/*line eval/verdict.ergo:394:2*/ text = text + ": left " + l + ", right " + r
+		/*line eval/verdict.ergo:395:2*/ if prog.Types.isStringLikeType(leftType) && prog.Types.isStringLikeType(rightType) && leftVal.Tag == uint8(5) && rightVal.Tag == uint8(5) {
+			/*line eval/verdict.ergo:396:3*/ text = text + compiler_seval__AssertDiff(arena.ReadStr(leftVal), arena.ReadStr(rightVal))
 		}
 	}
-	/*line eval/verdict.ergo:398:1*/ return label + " at " + site.NativeSiteText() + ": " + text
+	/*line eval/verdict.ergo:399:1*/ return label + " at " + site.NativeSiteText() + ": " + text
 }
 
-//line eval/verdict.ergo:388
+//line eval/verdict.ergo:389
 
 //line eval/value.ergo:656:1
 func (tp compiler_seval__TypePool) EqualVals(arena compiler_seval__ValArena, x compiler_seval__Val, y compiler_seval__Val) bool {
@@ -307738,224 +307742,224 @@ func (arena *compiler_seval__ValArena) allocMapFromSorted(mapType uint32, keys [
 
 //line eval/value.ergo:773
 
-//line eval/vm.ergo:1251:1
+//line eval/vm.ergo:1259:1
 func (prog compiler_seval__Program) readPlaceRootCell(vm compiler_seval__VM, fIdx int, rootKind uint8, rootIdx uint32) uint32 {
-	/*line eval/vm.ergo:1252:1*/ fr := vm.Frames[fIdx]
-	/*line eval/vm.ergo:1253:1*/ if rootKind == uint8(0) {
-		/*line eval/vm.ergo:1254:2*/ c := vm.SlotCells[int(fr.SlotBase+rootIdx)]
-		/*line eval/vm.ergo:1255:2*/ if vm.Cells[int(c)].Tag == uint8(12) {
-			/*line eval/vm.ergo:1256:3*/ return vm.Cells[int(c)].Aux
+	/*line eval/vm.ergo:1260:1*/ fr := vm.Frames[fIdx]
+	/*line eval/vm.ergo:1261:1*/ if rootKind == uint8(0) {
+		/*line eval/vm.ergo:1262:2*/ c := vm.SlotCells[int(fr.SlotBase+rootIdx)]
+		/*line eval/vm.ergo:1263:2*/ if vm.Cells[int(c)].Tag == uint8(12) {
+			/*line eval/vm.ergo:1264:3*/ return vm.Cells[int(c)].Aux
 		}
-		/*line eval/vm.ergo:1258:2*/ return c
+		/*line eval/vm.ergo:1266:2*/ return c
 	}
-	/*line eval/vm.ergo:1260:1*/ cl := prog.Arena.Closures[int(fr.ClosureIdx)]
-	/*line eval/vm.ergo:1261:1*/ c_1 := prog.Arena.ClosureCaps[int(cl.CapStart+rootIdx)]
-	/*line eval/vm.ergo:1262:1*/ if vm.Cells[int(c_1)].Tag == uint8(12) {
-		/*line eval/vm.ergo:1263:2*/ return vm.Cells[int(c_1)].Aux
+	/*line eval/vm.ergo:1268:1*/ cl := prog.Arena.Closures[int(fr.ClosureIdx)]
+	/*line eval/vm.ergo:1269:1*/ c_1 := prog.Arena.ClosureCaps[int(cl.CapStart+rootIdx)]
+	/*line eval/vm.ergo:1270:1*/ if vm.Cells[int(c_1)].Tag == uint8(12) {
+		/*line eval/vm.ergo:1271:2*/ return vm.Cells[int(c_1)].Aux
 	}
-	/*line eval/vm.ergo:1265:1*/ return c_1
+	/*line eval/vm.ergo:1273:1*/ return c_1
 }
 
-//line eval/vm.ergo:1252
+//line eval/vm.ergo:1260
 
-//line eval/vm.ergo:1241:1
+//line eval/vm.ergo:1249:1
 func (prog compiler_seval__Program) countPlaceIndexKeys(start uint32, count uint32) int {
-	/*line eval/vm.ergo:1241:1*/ prog_Places := prog.Places
-	/*line eval/vm.ergo:1242:1*/ n := 0
-	/*line eval/vm.ergo:1243:1*/ r := ergo__Range[int]{Start: 0, End: int(count)}
-	/*line eval/vm.ergo:1243:1*/ for i := r.Start; i < r.End; i++ {
-		/*line eval/vm.ergo:1244:2*/ if prog_Places[int(start)+i].Kind == uint8(3) {
-			/*line eval/vm.ergo:1245:3*/ n = n + 1
+	/*line eval/vm.ergo:1249:1*/ prog_Places := prog.Places
+	/*line eval/vm.ergo:1250:1*/ n := 0
+	/*line eval/vm.ergo:1251:1*/ r := ergo__Range[int]{Start: 0, End: int(count)}
+	/*line eval/vm.ergo:1251:1*/ for i := r.Start; i < r.End; i++ {
+		/*line eval/vm.ergo:1252:2*/ if prog_Places[int(start)+i].Kind == uint8(3) {
+			/*line eval/vm.ergo:1253:3*/ n = n + 1
 		}
 	}
-	/*line eval/vm.ergo:1248:1*/ return n
+	/*line eval/vm.ergo:1256:1*/ return n
 }
 
-//line eval/vm.ergo:1242
+//line eval/vm.ergo:1250
 
-//line eval/vm.ergo:1272:1
+//line eval/vm.ergo:1280:1
 func (prog compiler_seval__Program) placeFirstStep(vm compiler_seval__VM, fIdx int, insn compiler_seval__Insn) int {
-	/*line eval/vm.ergo:1273:1*/ if insn.B == uint32(0) || prog.Places[int(insn.A)].Kind != uint8(4) {
-		/*line eval/vm.ergo:1274:2*/ return 0
+	/*line eval/vm.ergo:1281:1*/ if insn.B == uint32(0) || prog.Places[int(insn.A)].Kind != uint8(4) {
+		/*line eval/vm.ergo:1282:2*/ return 0
 	}
-	/*line eval/vm.ergo:1276:1*/ fr := vm.Frames[fIdx]
-	/*line eval/vm.ergo:1277:9*/ var if5 uint32
-	/*line eval/vm.ergo:1277:9*/ if insn.Aux == uint8(0) {
-		/*line eval/vm.ergo:1278:2*/ if5 = vm.SlotCells[int(fr.SlotBase+insn.C)]
+	/*line eval/vm.ergo:1284:1*/ fr := vm.Frames[fIdx]
+	/*line eval/vm.ergo:1285:9*/ var if5 uint32
+	/*line eval/vm.ergo:1285:9*/ if insn.Aux == uint8(0) {
+		/*line eval/vm.ergo:1286:2*/ if5 = vm.SlotCells[int(fr.SlotBase+insn.C)]
 	} else {
-		/*line eval/vm.ergo:1280:2*/ if5 = prog.Arena.ClosureCaps[int(prog.Arena.Closures[int(fr.ClosureIdx)].CapStart+insn.C)]
+		/*line eval/vm.ergo:1288:2*/ if5 = prog.Arena.ClosureCaps[int(prog.Arena.Closures[int(fr.ClosureIdx)].CapStart+insn.C)]
 	}
-	/*line eval/vm.ergo:1277:1*/ c := if5
-	/*line eval/vm.ergo:1282:1*/ if vm.Cells[int(c)].Tag == uint8(12) {
-		/*line eval/vm.ergo:1282:37*/ return 1
+	/*line eval/vm.ergo:1285:1*/ c := if5
+	/*line eval/vm.ergo:1290:1*/ if vm.Cells[int(c)].Tag == uint8(12) {
+		/*line eval/vm.ergo:1290:37*/ return 1
 	} else {
-		/*line eval/vm.ergo:1282:48*/ return 0
+		/*line eval/vm.ergo:1290:48*/ return 0
 	}
 }
 
-//line eval/vm.ergo:1273
+//line eval/vm.ergo:1281
 
-//line eval/vm.ergo:1349:1
+//line eval/vm.ergo:1357:1
 func (prog *compiler_seval__Program) writePlaceRecursive(vm *compiler_seval__VM, cur compiler_seval__Val, planStart uint32, stepIdx int, totalSteps int, keys []compiler_seval__Val, keyIdx int, leaf compiler_seval__Val) struct {
-	/*line eval/vm.ergo:1349:1*/ F0 compiler_seval__Val
-	/*line eval/vm.ergo:1349:1*/ F1 string
-	/*line eval/vm.ergo:1349:1*/
+	/*line eval/vm.ergo:1357:1*/ F0 compiler_seval__Val
+	/*line eval/vm.ergo:1357:1*/ F1 string
+	/*line eval/vm.ergo:1357:1*/
 } {
-	/*line eval/vm.ergo:1350:1*/ if stepIdx >= totalSteps {
-		/*line eval/vm.ergo:1351:2*/ (&prog.Arena).RetainVal(leaf)
-		/*line eval/vm.ergo:1352:2*/ return struct {
+	/*line eval/vm.ergo:1358:1*/ if stepIdx >= totalSteps {
+		/*line eval/vm.ergo:1359:2*/ (&prog.Arena).RetainVal(leaf)
+		/*line eval/vm.ergo:1360:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 string
 		}{F0: leaf, F1: ""}
 	}
-	/*line eval/vm.ergo:1354:1*/ st := prog.Places[int(planStart)+stepIdx]
-	/*line eval/vm.ergo:1355:1*/ if st.Kind == uint8(4) {
-		/*line eval/vm.ergo:1356:2*/ if cur.Tag != uint8(12) {
-			/*line eval/vm.ergo:1357:3*/ return struct {
+	/*line eval/vm.ergo:1362:1*/ st := prog.Places[int(planStart)+stepIdx]
+	/*line eval/vm.ergo:1363:1*/ if st.Kind == uint8(4) {
+		/*line eval/vm.ergo:1364:2*/ if cur.Tag != uint8(12) {
+			/*line eval/vm.ergo:1365:3*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: "invalid dereference write"}
 		}
-		/*line eval/vm.ergo:1359:2*/ targetCell := int(cur.Aux)
-		/*line eval/vm.ergo:1360:2*/ p := prog.writePlaceRecursive(vm, vm.Cells[targetCell], planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf)
-		/*line eval/vm.ergo:1360:2*/ nextInner := p.F0
-		/*line eval/vm.ergo:1360:2*/ err := p.F1
-		/*line eval/vm.ergo:1361:2*/ if err != "" {
-			/*line eval/vm.ergo:1361:17*/ return struct {
+		/*line eval/vm.ergo:1367:2*/ targetCell := int(cur.Aux)
+		/*line eval/vm.ergo:1368:2*/ p := prog.writePlaceRecursive(vm, vm.Cells[targetCell], planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf)
+		/*line eval/vm.ergo:1368:2*/ nextInner := p.F0
+		/*line eval/vm.ergo:1368:2*/ err := p.F1
+		/*line eval/vm.ergo:1369:2*/ if err != "" {
+			/*line eval/vm.ergo:1369:17*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: err}
 		}
-		/*line eval/vm.ergo:1362:2*/ (&prog.Arena).ReleaseVal(vm.Cells[targetCell])
-		/*line eval/vm.ergo:1363:2*/ vm.Cells[targetCell] = nextInner
-		/*line eval/vm.ergo:1364:2*/ return struct {
+		/*line eval/vm.ergo:1370:2*/ (&prog.Arena).ReleaseVal(vm.Cells[targetCell])
+		/*line eval/vm.ergo:1371:2*/ vm.Cells[targetCell] = nextInner
+		/*line eval/vm.ergo:1372:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 string
 		}{F0: cur, F1: ""}
 	}
-	/*line eval/vm.ergo:1366:1*/ if st.Kind == uint8(1) || st.Kind == uint8(2) {
-		/*line eval/vm.ergo:1367:11*/ var fi int
-		/*line eval/vm.ergo:1367:11*/ if st.Kind == uint8(1) {
-			/*line eval/vm.ergo:1367:41*/ fi = int(st.FieldIdx)
+	/*line eval/vm.ergo:1374:1*/ if st.Kind == uint8(1) || st.Kind == uint8(2) {
+		/*line eval/vm.ergo:1375:11*/ var fi int
+		/*line eval/vm.ergo:1375:11*/ if st.Kind == uint8(1) {
+			/*line eval/vm.ergo:1375:41*/ fi = int(st.FieldIdx)
 		} else {
-			/*line eval/vm.ergo:1367:67*/ fi = prog.Types.FieldIndexByName(cur.Type, prog.Arena.Strs[int(st.NameStr)])
+			/*line eval/vm.ergo:1375:67*/ fi = prog.Types.FieldIndexByName(cur.Type, prog.Arena.Strs[int(st.NameStr)])
 		}
-		/*line eval/vm.ergo:1368:2*/ if fi < 0 {
-			/*line eval/vm.ergo:1369:3*/ return struct {
+		/*line eval/vm.ergo:1376:2*/ if fi < 0 {
+			/*line eval/vm.ergo:1377:3*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: "missing record field in assignment"}
 		}
-		/*line eval/vm.ergo:1371:2*/ child := prog.Arena.ReadPackElem(cur, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1371:45"))
-		/*line eval/vm.ergo:1372:2*/ p_1 := prog.writePlaceRecursive(vm, child, planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf)
-		/*line eval/vm.ergo:1372:2*/ nextChild := p_1.F0
-		/*line eval/vm.ergo:1372:2*/ err_1 := p_1.F1
-		/*line eval/vm.ergo:1373:2*/ if err_1 != "" {
-			/*line eval/vm.ergo:1373:17*/ return struct {
+		/*line eval/vm.ergo:1379:2*/ child := prog.Arena.ReadPackElem(cur, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1379:45"))
+		/*line eval/vm.ergo:1380:2*/ p_1 := prog.writePlaceRecursive(vm, child, planStart, stepIdx+1, totalSteps, keys, keyIdx, leaf)
+		/*line eval/vm.ergo:1380:2*/ nextChild := p_1.F0
+		/*line eval/vm.ergo:1380:2*/ err_1 := p_1.F1
+		/*line eval/vm.ergo:1381:2*/ if err_1 != "" {
+			/*line eval/vm.ergo:1381:17*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: err_1}
 		}
-		/*line eval/vm.ergo:1374:2*/ res := (&prog.Arena).WithRecordFieldCOW(cur, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1374:50"), nextChild)
-		/*line eval/vm.ergo:1375:2*/ (&prog.Arena).ReleaseVal(nextChild)
-		/*line eval/vm.ergo:1376:2*/ return struct {
+		/*line eval/vm.ergo:1382:2*/ res := (&prog.Arena).WithRecordFieldCOW(cur, ergo.Narrow[uint32, int](fi, "uint32", "vm.ergo:1382:50"), nextChild)
+		/*line eval/vm.ergo:1383:2*/ (&prog.Arena).ReleaseVal(nextChild)
+		/*line eval/vm.ergo:1384:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 string
 		}{F0: res, F1: ""}
 	}
-	/*line eval/vm.ergo:1378:1*/ kv := keys[keyIdx]
-	/*line eval/vm.ergo:1379:1*/ if cur.Tag == uint8(6) || cur.Tag == uint8(7) {
-		/*line eval/vm.ergo:1380:2*/ idx := compiler_seval__Int64FromBits(kv.Data)
-		/*line eval/vm.ergo:1381:2*/ n := int64(prog.Arena.ReadSliceLen(cur))
-		/*line eval/vm.ergo:1382:2*/ if idx < int64(0) || idx >= n {
-			/*line eval/vm.ergo:1383:3*/ return struct {
+	/*line eval/vm.ergo:1386:1*/ kv := keys[keyIdx]
+	/*line eval/vm.ergo:1387:1*/ if cur.Tag == uint8(6) || cur.Tag == uint8(7) {
+		/*line eval/vm.ergo:1388:2*/ idx := compiler_seval__Int64FromBits(kv.Data)
+		/*line eval/vm.ergo:1389:2*/ n := int64(prog.Arena.ReadSliceLen(cur))
+		/*line eval/vm.ergo:1390:2*/ if idx < int64(0) || idx >= n {
+			/*line eval/vm.ergo:1391:3*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: "runtime error: index out of range [" + strconv.FormatInt(idx, 10) + "] with length " + strconv.FormatInt(n, 10)}
 		}
-		/*line eval/vm.ergo:1385:2*/ child_1 := prog.Arena.ReadSliceElem(cur, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:1385:46"))
-		/*line eval/vm.ergo:1386:2*/ p_2 := prog.writePlaceRecursive(vm, child_1, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
-		/*line eval/vm.ergo:1386:2*/ nextChild_1 := p_2.F0
-		/*line eval/vm.ergo:1386:2*/ err_2 := p_2.F1
-		/*line eval/vm.ergo:1387:2*/ if err_2 != "" {
-			/*line eval/vm.ergo:1387:17*/ return struct {
+		/*line eval/vm.ergo:1393:2*/ child_1 := prog.Arena.ReadSliceElem(cur, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:1393:46"))
+		/*line eval/vm.ergo:1394:2*/ p_2 := prog.writePlaceRecursive(vm, child_1, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
+		/*line eval/vm.ergo:1394:2*/ nextChild_1 := p_2.F0
+		/*line eval/vm.ergo:1394:2*/ err_2 := p_2.F1
+		/*line eval/vm.ergo:1395:2*/ if err_2 != "" {
+			/*line eval/vm.ergo:1395:17*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: err_2}
 		}
-		/*line eval/vm.ergo:1388:2*/ res_1 := (&prog.Arena).WriteSliceElemCOW(cur, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:1388:49"), nextChild_1)
-		/*line eval/vm.ergo:1389:2*/ (&prog.Arena).ReleaseVal(nextChild_1)
-		/*line eval/vm.ergo:1390:2*/ return struct {
+		/*line eval/vm.ergo:1396:2*/ res_1 := (&prog.Arena).WriteSliceElemCOW(cur, ergo.Narrow[uint32, int64](idx, "uint32", "vm.ergo:1396:49"), nextChild_1)
+		/*line eval/vm.ergo:1397:2*/ (&prog.Arena).ReleaseVal(nextChild_1)
+		/*line eval/vm.ergo:1398:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 string
 		}{F0: res_1, F1: ""}
 	}
-	/*line eval/vm.ergo:1392:1*/ if cur.Tag == uint8(8) {
-		/*line eval/vm.ergo:1393:2*/ var p_3 struct {
+	/*line eval/vm.ergo:1400:1*/ if cur.Tag == uint8(8) {
+		/*line eval/vm.ergo:1401:2*/ var p_3 struct {
 			F0 compiler_seval__Val
 			F1 bool
 		}
-		/*line eval/vm.ergo:1393:2*/ {
-			/*line eval/vm.ergo:1393:35*/ p0_inl0 := prog.Types
-			/*line eval/vm.ergo:1393:47*/ p1_inl0 := prog.Arena
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:763:1*/ bi_inl0 := int(p1_inl0.MapHeads[int(cur.Aux)].Back)
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:764:1*/ b_inl0 := p1_inl0.MapBacks[bi_inl0]
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:765:1*/ p_inl0 := p0_inl0.mapKeyFindSlot(p1_inl0, b_inl0, kv)
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:765:1*/ idx_inl0 := p_inl0.F0
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:765:1*/ found_inl0 := p_inl0.F1
-			/*line eval/vm.ergo:1393:2*/ if !found_inl0 {
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:767:2*/ p_3 = struct {
+		/*line eval/vm.ergo:1401:2*/ {
+			/*line eval/vm.ergo:1401:35*/ p0_inl0 := prog.Types
+			/*line eval/vm.ergo:1401:47*/ p1_inl0 := prog.Arena
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:763:1*/ bi_inl0 := int(p1_inl0.MapHeads[int(cur.Aux)].Back)
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:764:1*/ b_inl0 := p1_inl0.MapBacks[bi_inl0]
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:765:1*/ p_inl0 := p0_inl0.mapKeyFindSlot(p1_inl0, b_inl0, kv)
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:765:1*/ idx_inl0 := p_inl0.F0
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:765:1*/ found_inl0 := p_inl0.F1
+			/*line eval/vm.ergo:1401:2*/ if !found_inl0 {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:767:2*/ p_3 = struct {
 					F0 compiler_seval__Val
 					F1 bool
 				}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: false}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:767:2*/ goto inl0
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:767:2*/ goto inl0
 			}
-			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1393.21:769:1*/ p_3 = struct {
+			/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1401.21:769:1*/ p_3 = struct {
 				F0 compiler_seval__Val
 				F1 bool
 			}{F0: p1_inl0.MapVals[int(b_inl0.Start)+idx_inl0], F1: true}
 		}
-		/*line eval/vm.ergo:1393:2*/ inl0:
-		/*line eval/vm.ergo:1393:2*/ {
+		/*line eval/vm.ergo:1401:2*/ inl0:
+		/*line eval/vm.ergo:1401:2*/ {
 		}
-		/*line eval/vm.ergo:1393:2*/ child_2 := p_3.F0
-		/*line eval/vm.ergo:1393:2*/ ok := p_3.F1
-		/*line eval/vm.ergo:1394:17*/ var curChild compiler_seval__Val
-		/*line eval/vm.ergo:1394:17*/ if ok {
-			/*line eval/vm.ergo:1395:3*/ curChild = child_2
+		/*line eval/vm.ergo:1401:2*/ child_2 := p_3.F0
+		/*line eval/vm.ergo:1401:2*/ ok := p_3.F1
+		/*line eval/vm.ergo:1402:17*/ var curChild compiler_seval__Val
+		/*line eval/vm.ergo:1402:17*/ if ok {
+			/*line eval/vm.ergo:1403:3*/ curChild = child_2
 		} else {
-			/*line eval/vm.ergo:1397:3*/ mu := prog.Types.UnwrapType(cur.Type)
-			/*line eval/vm.ergo:1398:12*/ var vt uint32
-			/*line eval/vm.ergo:1398:12*/ if int(mu) < len(prog.Types.Aux) {
-				/*line eval/vm.ergo:1398:48*/ vt = prog.Types.Aux[int(mu)]
+			/*line eval/vm.ergo:1405:3*/ mu := prog.Types.UnwrapType(cur.Type)
+			/*line eval/vm.ergo:1406:12*/ var vt uint32
+			/*line eval/vm.ergo:1406:12*/ if int(mu) < len(prog.Types.Aux) {
+				/*line eval/vm.ergo:1406:48*/ vt = prog.Types.Aux[int(mu)]
 			} else {
-				/*line eval/vm.ergo:1398:81*/ vt = uint32(0)
+				/*line eval/vm.ergo:1406:81*/ vt = uint32(0)
 			}
-			/*line eval/vm.ergo:1399:3*/ curChild = ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, vt)
+			/*line eval/vm.ergo:1407:3*/ curChild = ergo__CloneTypePool(prog.Types).ZeroVal(&prog.Arena, vt)
 		}
-		/*line eval/vm.ergo:1401:2*/ p_4 := prog.writePlaceRecursive(vm, curChild, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
-		/*line eval/vm.ergo:1401:2*/ nextChild_2 := p_4.F0
-		/*line eval/vm.ergo:1401:2*/ err_3 := p_4.F1
-		/*line eval/vm.ergo:1402:2*/ if err_3 != "" {
-			/*line eval/vm.ergo:1402:17*/ return struct {
+		/*line eval/vm.ergo:1409:2*/ p_4 := prog.writePlaceRecursive(vm, curChild, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
+		/*line eval/vm.ergo:1409:2*/ nextChild_2 := p_4.F0
+		/*line eval/vm.ergo:1409:2*/ err_3 := p_4.F1
+		/*line eval/vm.ergo:1410:2*/ if err_3 != "" {
+			/*line eval/vm.ergo:1410:17*/ return struct {
 				F0 compiler_seval__Val
 				F1 string
 			}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: err_3}
 		}
-		/*line eval/vm.ergo:1403:2*/ res_2 := ergo__CloneTypePool(prog.Types).MapPutValCOW(&prog.Arena, cur, kv, nextChild_2)
-		/*line eval/vm.ergo:1404:2*/ (&prog.Arena).ReleaseVal(nextChild_2)
-		/*line eval/vm.ergo:1405:2*/ return struct {
+		/*line eval/vm.ergo:1411:2*/ res_2 := ergo__CloneTypePool(prog.Types).MapPutValCOW(&prog.Arena, cur, kv, nextChild_2)
+		/*line eval/vm.ergo:1412:2*/ (&prog.Arena).ReleaseVal(nextChild_2)
+		/*line eval/vm.ergo:1413:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 string
 		}{F0: res_2, F1: ""}
 	}
-	/*line eval/vm.ergo:1407:1*/ return struct {
+	/*line eval/vm.ergo:1415:1*/ return struct {
 		F0 compiler_seval__Val
 		F1 string
 	}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: "invalid place container"}
 }
 
-//line eval/vm.ergo:1350
+//line eval/vm.ergo:1358
 
 //line eval/cases.ergo:921:1
 func compiler_seval__CallbackSecond(variant int, x int64) bool {
@@ -307972,512 +307976,512 @@ func compiler_seval__CallbackSecond(variant int, x int64) bool {
 
 //line eval/cases.ergo:922
 
-//line eval/vm.ergo:1654:1
+//line eval/vm.ergo:1662:1
 func (prog *compiler_seval__Program) execCallbackNative(env *ergo__Env, vm *compiler_seval__VM, id uint32, targs []uint32, args []compiler_seval__Val, file uint32, node uint32) {
-	/*line eval/vm.ergo:1654:1*/ env.task.Check()
-	/*line eval/vm.ergo:1655:9*/ _ = targs
-	/*line eval/vm.ergo:1656:1*/ switch id {
+	/*line eval/vm.ergo:1662:1*/ env.task.Check()
+	/*line eval/vm.ergo:1663:9*/ _ = targs
+	/*line eval/vm.ergo:1664:1*/ switch id {
 	case uint32(220):
-		/*line eval/vm.ergo:1657:2*/ o := args[0]
-		/*line eval/vm.ergo:1658:2*/ fnVal := args[1]
-		/*line eval/vm.ergo:1659:2*/ tn := prog.Types.Name[int(o.Type)]
-		/*line eval/vm.ergo:1660:2*/ if tn == "Some" || strings__HasPrefix(tn, "Some[") {
-			/*line eval/vm.ergo:1661:3*/ elem := prog.Arena.ReadPackElem(o, uint32(0))
-			/*line eval/vm.ergo:1662:3*/ (&prog.Arena).RetainVal(elem)
-			/*line eval/vm.ergo:1663:19*/ p := prog.invokeCallbackSync(env, vm, fnVal, []compiler_seval__Val{elem}, file, node)
-			/*line eval/vm.ergo:1663:3*/ res := p.F0
-			/*line eval/vm.ergo:1663:3*/ ok := p.F1
-			/*line eval/vm.ergo:1664:3*/ if !ok {
-				/*line eval/vm.ergo:1664:12*/ return
+		/*line eval/vm.ergo:1665:2*/ o := args[0]
+		/*line eval/vm.ergo:1666:2*/ fnVal := args[1]
+		/*line eval/vm.ergo:1667:2*/ tn := prog.Types.Name[int(o.Type)]
+		/*line eval/vm.ergo:1668:2*/ if tn == "Some" || strings__HasPrefix(tn, "Some[") {
+			/*line eval/vm.ergo:1669:3*/ elem := prog.Arena.ReadPackElem(o, uint32(0))
+			/*line eval/vm.ergo:1670:3*/ (&prog.Arena).RetainVal(elem)
+			/*line eval/vm.ergo:1671:19*/ p := prog.invokeCallbackSync(env, vm, fnVal, []compiler_seval__Val{elem}, file, node)
+			/*line eval/vm.ergo:1671:3*/ res := p.F0
+			/*line eval/vm.ergo:1671:3*/ ok := p.F1
+			/*line eval/vm.ergo:1672:3*/ if !ok {
+				/*line eval/vm.ergo:1672:12*/ return
 			}
-			/*line eval/vm.ergo:1665:3*/ vm.pushVMVal(prog.makeOptionSome(res.Type, res))
-			/*line eval/vm.ergo:1666:3*/ return
+			/*line eval/vm.ergo:1673:3*/ vm.pushVMVal(prog.makeOptionSome(res.Type, res))
+			/*line eval/vm.ergo:1674:3*/ return
 		}
-		/*line eval/vm.ergo:1668:2*/ vm.pushVMVal(prog.makeOptionNone())
-		/*line eval/vm.ergo:1669:2*/ return
+		/*line eval/vm.ergo:1676:2*/ vm.pushVMVal(prog.makeOptionNone())
+		/*line eval/vm.ergo:1677:2*/ return
 	case uint32(221):
-		/*line eval/vm.ergo:1672:2*/ o_1 := args[0]
-		/*line eval/vm.ergo:1673:2*/ fnVal_1 := args[1]
-		/*line eval/vm.ergo:1674:2*/ tn_1 := prog.Types.Name[int(o_1.Type)]
-		/*line eval/vm.ergo:1675:2*/ if tn_1 == "Some" || strings__HasPrefix(tn_1, "Some[") {
-			/*line eval/vm.ergo:1676:3*/ elem_1 := prog.Arena.ReadPackElem(o_1, uint32(0))
-			/*line eval/vm.ergo:1677:3*/ (&prog.Arena).RetainVal(elem_1)
-			/*line eval/vm.ergo:1678:19*/ p_1 := prog.invokeCallbackSync(env, vm, fnVal_1, []compiler_seval__Val{elem_1}, file, node)
-			/*line eval/vm.ergo:1678:3*/ res_1 := p_1.F0
-			/*line eval/vm.ergo:1678:3*/ ok_1 := p_1.F1
-			/*line eval/vm.ergo:1679:3*/ if !ok_1 {
-				/*line eval/vm.ergo:1679:12*/ return
+		/*line eval/vm.ergo:1680:2*/ o_1 := args[0]
+		/*line eval/vm.ergo:1681:2*/ fnVal_1 := args[1]
+		/*line eval/vm.ergo:1682:2*/ tn_1 := prog.Types.Name[int(o_1.Type)]
+		/*line eval/vm.ergo:1683:2*/ if tn_1 == "Some" || strings__HasPrefix(tn_1, "Some[") {
+			/*line eval/vm.ergo:1684:3*/ elem_1 := prog.Arena.ReadPackElem(o_1, uint32(0))
+			/*line eval/vm.ergo:1685:3*/ (&prog.Arena).RetainVal(elem_1)
+			/*line eval/vm.ergo:1686:19*/ p_1 := prog.invokeCallbackSync(env, vm, fnVal_1, []compiler_seval__Val{elem_1}, file, node)
+			/*line eval/vm.ergo:1686:3*/ res_1 := p_1.F0
+			/*line eval/vm.ergo:1686:3*/ ok_1 := p_1.F1
+			/*line eval/vm.ergo:1687:3*/ if !ok_1 {
+				/*line eval/vm.ergo:1687:12*/ return
 			}
-			/*line eval/vm.ergo:1680:3*/ vm.pushVMVal(res_1)
-			/*line eval/vm.ergo:1681:3*/ return
+			/*line eval/vm.ergo:1688:3*/ vm.pushVMVal(res_1)
+			/*line eval/vm.ergo:1689:3*/ return
 		}
-		/*line eval/vm.ergo:1683:2*/ vm.pushVMVal(prog.makeOptionNone())
-		/*line eval/vm.ergo:1684:2*/ return
+		/*line eval/vm.ergo:1691:2*/ vm.pushVMVal(prog.makeOptionNone())
+		/*line eval/vm.ergo:1692:2*/ return
 	case uint32(222):
-		/*line eval/vm.ergo:1687:2*/ o_2 := args[0]
-		/*line eval/vm.ergo:1688:2*/ acc := args[1]
-		/*line eval/vm.ergo:1689:2*/ fnVal_2 := args[2]
-		/*line eval/vm.ergo:1690:2*/ tn_2 := prog.Types.Name[int(o_2.Type)]
-		/*line eval/vm.ergo:1691:2*/ if tn_2 == "Some" || strings__HasPrefix(tn_2, "Some[") {
-			/*line eval/vm.ergo:1692:3*/ elem_2 := prog.Arena.ReadPackElem(o_2, uint32(0))
-			/*line eval/vm.ergo:1693:3*/ (&prog.Arena).RetainVal(elem_2)
-			/*line eval/vm.ergo:1694:19*/ p_2 := prog.invokeCallbackSync(env, vm, fnVal_2, []compiler_seval__Val{acc, elem_2}, file, node)
-			/*line eval/vm.ergo:1694:3*/ res_2 := p_2.F0
-			/*line eval/vm.ergo:1694:3*/ ok_2 := p_2.F1
-			/*line eval/vm.ergo:1695:3*/ if !ok_2 {
-				/*line eval/vm.ergo:1695:12*/ return
+		/*line eval/vm.ergo:1695:2*/ o_2 := args[0]
+		/*line eval/vm.ergo:1696:2*/ acc := args[1]
+		/*line eval/vm.ergo:1697:2*/ fnVal_2 := args[2]
+		/*line eval/vm.ergo:1698:2*/ tn_2 := prog.Types.Name[int(o_2.Type)]
+		/*line eval/vm.ergo:1699:2*/ if tn_2 == "Some" || strings__HasPrefix(tn_2, "Some[") {
+			/*line eval/vm.ergo:1700:3*/ elem_2 := prog.Arena.ReadPackElem(o_2, uint32(0))
+			/*line eval/vm.ergo:1701:3*/ (&prog.Arena).RetainVal(elem_2)
+			/*line eval/vm.ergo:1702:19*/ p_2 := prog.invokeCallbackSync(env, vm, fnVal_2, []compiler_seval__Val{acc, elem_2}, file, node)
+			/*line eval/vm.ergo:1702:3*/ res_2 := p_2.F0
+			/*line eval/vm.ergo:1702:3*/ ok_2 := p_2.F1
+			/*line eval/vm.ergo:1703:3*/ if !ok_2 {
+				/*line eval/vm.ergo:1703:12*/ return
 			}
-			/*line eval/vm.ergo:1696:3*/ vm.pushVMVal(res_2)
-			/*line eval/vm.ergo:1697:3*/ return
+			/*line eval/vm.ergo:1704:3*/ vm.pushVMVal(res_2)
+			/*line eval/vm.ergo:1705:3*/ return
 		}
-		/*line eval/vm.ergo:1699:2*/ vm.pushVMVal(acc)
-		/*line eval/vm.ergo:1700:2*/ return
+		/*line eval/vm.ergo:1707:2*/ vm.pushVMVal(acc)
+		/*line eval/vm.ergo:1708:2*/ return
 	case uint32(223):
-		/*line eval/vm.ergo:1703:2*/ o_3 := args[0]
-		/*line eval/vm.ergo:1704:2*/ fb := args[1]
-		/*line eval/vm.ergo:1705:2*/ fnVal_3 := args[2]
-		/*line eval/vm.ergo:1706:2*/ tn_3 := prog.Types.Name[int(o_3.Type)]
-		/*line eval/vm.ergo:1707:2*/ if tn_3 == "Some" || strings__HasPrefix(tn_3, "Some[") {
-			/*line eval/vm.ergo:1708:3*/ elem_3 := prog.Arena.ReadPackElem(o_3, uint32(0))
-			/*line eval/vm.ergo:1709:3*/ (&prog.Arena).RetainVal(elem_3)
-			/*line eval/vm.ergo:1710:19*/ p_3 := prog.invokeCallbackSync(env, vm, fnVal_3, []compiler_seval__Val{elem_3}, file, node)
-			/*line eval/vm.ergo:1710:3*/ res_3 := p_3.F0
-			/*line eval/vm.ergo:1710:3*/ ok_3 := p_3.F1
-			/*line eval/vm.ergo:1711:3*/ if !ok_3 {
-				/*line eval/vm.ergo:1711:12*/ return
+		/*line eval/vm.ergo:1711:2*/ o_3 := args[0]
+		/*line eval/vm.ergo:1712:2*/ fb := args[1]
+		/*line eval/vm.ergo:1713:2*/ fnVal_3 := args[2]
+		/*line eval/vm.ergo:1714:2*/ tn_3 := prog.Types.Name[int(o_3.Type)]
+		/*line eval/vm.ergo:1715:2*/ if tn_3 == "Some" || strings__HasPrefix(tn_3, "Some[") {
+			/*line eval/vm.ergo:1716:3*/ elem_3 := prog.Arena.ReadPackElem(o_3, uint32(0))
+			/*line eval/vm.ergo:1717:3*/ (&prog.Arena).RetainVal(elem_3)
+			/*line eval/vm.ergo:1718:19*/ p_3 := prog.invokeCallbackSync(env, vm, fnVal_3, []compiler_seval__Val{elem_3}, file, node)
+			/*line eval/vm.ergo:1718:3*/ res_3 := p_3.F0
+			/*line eval/vm.ergo:1718:3*/ ok_3 := p_3.F1
+			/*line eval/vm.ergo:1719:3*/ if !ok_3 {
+				/*line eval/vm.ergo:1719:12*/ return
 			}
-			/*line eval/vm.ergo:1712:3*/ vm.pushVMVal(res_3)
-			/*line eval/vm.ergo:1713:3*/ return
+			/*line eval/vm.ergo:1720:3*/ vm.pushVMVal(res_3)
+			/*line eval/vm.ergo:1721:3*/ return
 		}
-		/*line eval/vm.ergo:1715:2*/ vm.pushVMVal(fb)
-		/*line eval/vm.ergo:1716:2*/ return
+		/*line eval/vm.ergo:1723:2*/ vm.pushVMVal(fb)
+		/*line eval/vm.ergo:1724:2*/ return
 	case uint32(224):
-		/*line eval/vm.ergo:1719:2*/ xs := args[0]
-		/*line eval/vm.ergo:1720:2*/ fnVal_4 := args[1]
-		/*line eval/vm.ergo:1721:2*/ n := int(prog.Arena.ReadSliceLen(xs))
-		/*line eval/vm.ergo:1722:2*/ var out []compiler_seval__Val
-		/*line eval/vm.ergo:1722:2*/ {
-			/*line eval/vm.ergo:1722:16*/ out = make([]compiler_seval__Val, 0, n)
+		/*line eval/vm.ergo:1727:2*/ xs := args[0]
+		/*line eval/vm.ergo:1728:2*/ fnVal_4 := args[1]
+		/*line eval/vm.ergo:1729:2*/ n := int(prog.Arena.ReadSliceLen(xs))
+		/*line eval/vm.ergo:1730:2*/ var out []compiler_seval__Val
+		/*line eval/vm.ergo:1730:2*/ {
+			/*line eval/vm.ergo:1730:16*/ out = make([]compiler_seval__Val, 0, n)
 		}
-		/*line eval/vm.ergo:1723:2*/ elemT := uint32(2)
-		/*line eval/vm.ergo:1724:2*/ r := ergo__Range[int]{Start: 0, End: n}
-		/*line eval/vm.ergo:1724:2*/ for i := r.Start; i < r.End; i++ {
-			/*line eval/vm.ergo:1725:3*/ elem_4 := prog.Arena.ReadSliceElem(xs, ergo.Narrow[uint32, int](i, "uint32", "vm.ergo:1725:45"))
-			/*line eval/vm.ergo:1726:3*/ (&prog.Arena).RetainVal(elem_4)
-			/*line eval/vm.ergo:1727:22*/ p_4 := prog.invokeCallbackSync(env, vm, fnVal_4, []compiler_seval__Val{elem_4}, file, node)
-			/*line eval/vm.ergo:1727:3*/ mapped := p_4.F0
-			/*line eval/vm.ergo:1727:3*/ ok_4 := p_4.F1
-			/*line eval/vm.ergo:1728:3*/ if !ok_4 {
-				/*line eval/vm.ergo:1728:12*/ return
+		/*line eval/vm.ergo:1731:2*/ elemT := uint32(2)
+		/*line eval/vm.ergo:1732:2*/ r := ergo__Range[int]{Start: 0, End: n}
+		/*line eval/vm.ergo:1732:2*/ for i := r.Start; i < r.End; i++ {
+			/*line eval/vm.ergo:1733:3*/ elem_4 := prog.Arena.ReadSliceElem(xs, ergo.Narrow[uint32, int](i, "uint32", "vm.ergo:1733:45"))
+			/*line eval/vm.ergo:1734:3*/ (&prog.Arena).RetainVal(elem_4)
+			/*line eval/vm.ergo:1735:22*/ p_4 := prog.invokeCallbackSync(env, vm, fnVal_4, []compiler_seval__Val{elem_4}, file, node)
+			/*line eval/vm.ergo:1735:3*/ mapped := p_4.F0
+			/*line eval/vm.ergo:1735:3*/ ok_4 := p_4.F1
+			/*line eval/vm.ergo:1736:3*/ if !ok_4 {
+				/*line eval/vm.ergo:1736:12*/ return
 			}
-			/*line eval/vm.ergo:1729:3*/ if i == 0 {
-				/*line eval/vm.ergo:1729:15*/ elemT = mapped.Type
+			/*line eval/vm.ergo:1737:3*/ if i == 0 {
+				/*line eval/vm.ergo:1737:15*/ elemT = mapped.Type
 			}
-			/*line eval/vm.ergo:1730:3*/ out = append(out, mapped)
+			/*line eval/vm.ergo:1738:3*/ out = append(out, mapped)
 		}
-		/*line eval/vm.ergo:1732:2*/ st := (&prog.Types).InternSlice(elemT)
-		/*line eval/vm.ergo:1733:2*/ vm.pushVMVal((&prog.Arena).MakeSliceVal(st, out, ergo.Narrow[uint32, int](len(out), "uint32", "vm.ergo:1733:52")))
-		/*line eval/vm.ergo:1734:2*/ return
+		/*line eval/vm.ergo:1740:2*/ st := (&prog.Types).InternSlice(elemT)
+		/*line eval/vm.ergo:1741:2*/ vm.pushVMVal((&prog.Arena).MakeSliceVal(st, out, ergo.Narrow[uint32, int](len(out), "uint32", "vm.ergo:1741:52")))
+		/*line eval/vm.ergo:1742:2*/ return
 	case uint32(225):
-		/*line eval/vm.ergo:1737:2*/ xs_1 := args[0]
-		/*line eval/vm.ergo:1738:2*/ fnVal_5 := args[1]
-		/*line eval/vm.ergo:1739:2*/ n_1 := int(prog.Arena.ReadSliceLen(xs_1))
-		/*line eval/vm.ergo:1740:2*/ out_1 := []compiler_seval__Val{}
-		/*line eval/vm.ergo:1741:2*/ r_1 := ergo__Range[int]{Start: 0, End: n_1}
-		/*line eval/vm.ergo:1741:2*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
-			/*line eval/vm.ergo:1742:3*/ elem_5 := prog.Arena.ReadSliceElem(xs_1, ergo.Narrow[uint32, int](i_1, "uint32", "vm.ergo:1742:45"))
-			/*line eval/vm.ergo:1743:3*/ (&prog.Arena).RetainVal(elem_5)
-			/*line eval/vm.ergo:1744:20*/ p_5 := prog.invokeCallbackSync(env, vm, fnVal_5, []compiler_seval__Val{elem_5}, file, node)
-			/*line eval/vm.ergo:1744:3*/ keep := p_5.F0
-			/*line eval/vm.ergo:1744:3*/ ok_5 := p_5.F1
-			/*line eval/vm.ergo:1745:3*/ if !ok_5 {
-				/*line eval/vm.ergo:1745:12*/ return
+		/*line eval/vm.ergo:1745:2*/ xs_1 := args[0]
+		/*line eval/vm.ergo:1746:2*/ fnVal_5 := args[1]
+		/*line eval/vm.ergo:1747:2*/ n_1 := int(prog.Arena.ReadSliceLen(xs_1))
+		/*line eval/vm.ergo:1748:2*/ out_1 := []compiler_seval__Val{}
+		/*line eval/vm.ergo:1749:2*/ r_1 := ergo__Range[int]{Start: 0, End: n_1}
+		/*line eval/vm.ergo:1749:2*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
+			/*line eval/vm.ergo:1750:3*/ elem_5 := prog.Arena.ReadSliceElem(xs_1, ergo.Narrow[uint32, int](i_1, "uint32", "vm.ergo:1750:45"))
+			/*line eval/vm.ergo:1751:3*/ (&prog.Arena).RetainVal(elem_5)
+			/*line eval/vm.ergo:1752:20*/ p_5 := prog.invokeCallbackSync(env, vm, fnVal_5, []compiler_seval__Val{elem_5}, file, node)
+			/*line eval/vm.ergo:1752:3*/ keep := p_5.F0
+			/*line eval/vm.ergo:1752:3*/ ok_5 := p_5.F1
+			/*line eval/vm.ergo:1753:3*/ if !ok_5 {
+				/*line eval/vm.ergo:1753:12*/ return
 			}
-			/*line eval/vm.ergo:1746:3*/ if keep.Data != uint64(0) {
-				/*line eval/vm.ergo:1747:4*/ out_1 = append(out_1, elem_5)
+			/*line eval/vm.ergo:1754:3*/ if keep.Data != uint64(0) {
+				/*line eval/vm.ergo:1755:4*/ out_1 = append(out_1, elem_5)
 			}
 		}
-		/*line eval/vm.ergo:1750:2*/ vm.pushVMVal((&prog.Arena).MakeSliceVal(xs_1.Type, out_1, ergo.Narrow[uint32, int](len(out_1), "uint32", "vm.ergo:1750:57")))
-		/*line eval/vm.ergo:1751:2*/ return
+		/*line eval/vm.ergo:1758:2*/ vm.pushVMVal((&prog.Arena).MakeSliceVal(xs_1.Type, out_1, ergo.Narrow[uint32, int](len(out_1), "uint32", "vm.ergo:1758:57")))
+		/*line eval/vm.ergo:1759:2*/ return
 	case uint32(226):
-		/*line eval/vm.ergo:1754:2*/ xs_2 := args[0]
-		/*line eval/vm.ergo:1755:2*/ acc_1 := args[1]
-		/*line eval/vm.ergo:1756:2*/ fnVal_6 := args[2]
-		/*line eval/vm.ergo:1757:2*/ n_2 := int(prog.Arena.ReadSliceLen(xs_2))
-		/*line eval/vm.ergo:1758:2*/ r_2 := ergo__Range[int]{Start: 0, End: n_2}
-		/*line eval/vm.ergo:1758:2*/ for i_2 := r_2.Start; i_2 < r_2.End; i_2++ {
-			/*line eval/vm.ergo:1759:3*/ elem_6 := prog.Arena.ReadSliceElem(xs_2, ergo.Narrow[uint32, int](i_2, "uint32", "vm.ergo:1759:45"))
-			/*line eval/vm.ergo:1760:3*/ (&prog.Arena).RetainVal(elem_6)
-			/*line eval/vm.ergo:1761:23*/ p_6 := prog.invokeCallbackSync(env, vm, fnVal_6, []compiler_seval__Val{acc_1, elem_6}, file, node)
-			/*line eval/vm.ergo:1761:3*/ acc_1 = p_6.F0
-			/*line eval/vm.ergo:1761:3*/ ok_6 := p_6.F1
-			/*line eval/vm.ergo:1762:3*/ if !ok_6 {
-				/*line eval/vm.ergo:1762:12*/ return
+		/*line eval/vm.ergo:1762:2*/ xs_2 := args[0]
+		/*line eval/vm.ergo:1763:2*/ acc_1 := args[1]
+		/*line eval/vm.ergo:1764:2*/ fnVal_6 := args[2]
+		/*line eval/vm.ergo:1765:2*/ n_2 := int(prog.Arena.ReadSliceLen(xs_2))
+		/*line eval/vm.ergo:1766:2*/ r_2 := ergo__Range[int]{Start: 0, End: n_2}
+		/*line eval/vm.ergo:1766:2*/ for i_2 := r_2.Start; i_2 < r_2.End; i_2++ {
+			/*line eval/vm.ergo:1767:3*/ elem_6 := prog.Arena.ReadSliceElem(xs_2, ergo.Narrow[uint32, int](i_2, "uint32", "vm.ergo:1767:45"))
+			/*line eval/vm.ergo:1768:3*/ (&prog.Arena).RetainVal(elem_6)
+			/*line eval/vm.ergo:1769:23*/ p_6 := prog.invokeCallbackSync(env, vm, fnVal_6, []compiler_seval__Val{acc_1, elem_6}, file, node)
+			/*line eval/vm.ergo:1769:3*/ acc_1 = p_6.F0
+			/*line eval/vm.ergo:1769:3*/ ok_6 := p_6.F1
+			/*line eval/vm.ergo:1770:3*/ if !ok_6 {
+				/*line eval/vm.ergo:1770:12*/ return
 			}
 		}
-		/*line eval/vm.ergo:1765:2*/ vm.pushVMVal(acc_1)
-		/*line eval/vm.ergo:1766:2*/ return
+		/*line eval/vm.ergo:1773:2*/ vm.pushVMVal(acc_1)
+		/*line eval/vm.ergo:1774:2*/ return
 	case uint32(227):
-		/*line eval/vm.ergo:1769:2*/ xs_3 := args[0]
-		/*line eval/vm.ergo:1770:2*/ fnVal_7 := args[1]
-		/*line eval/vm.ergo:1771:2*/ n_3 := int(prog.Arena.ReadSliceLen(xs_3))
-		/*line eval/vm.ergo:1772:2*/ r_3 := ergo__Range[int]{Start: 0, End: n_3}
-		/*line eval/vm.ergo:1772:2*/ for i_3 := r_3.Start; i_3 < r_3.End; i_3++ {
-			/*line eval/vm.ergo:1773:3*/ elem_7 := prog.Arena.ReadSliceElem(xs_3, ergo.Narrow[uint32, int](i_3, "uint32", "vm.ergo:1773:45"))
-			/*line eval/vm.ergo:1774:3*/ (&prog.Arena).RetainVal(elem_7)
-			/*line eval/vm.ergo:1775:19*/ p_7 := prog.invokeCallbackSync(env, vm, fnVal_7, []compiler_seval__Val{elem_7}, file, node)
-			/*line eval/vm.ergo:1775:3*/ hit := p_7.F0
-			/*line eval/vm.ergo:1775:3*/ ok_7 := p_7.F1
-			/*line eval/vm.ergo:1776:3*/ if !ok_7 {
-				/*line eval/vm.ergo:1776:12*/ return
+		/*line eval/vm.ergo:1777:2*/ xs_3 := args[0]
+		/*line eval/vm.ergo:1778:2*/ fnVal_7 := args[1]
+		/*line eval/vm.ergo:1779:2*/ n_3 := int(prog.Arena.ReadSliceLen(xs_3))
+		/*line eval/vm.ergo:1780:2*/ r_3 := ergo__Range[int]{Start: 0, End: n_3}
+		/*line eval/vm.ergo:1780:2*/ for i_3 := r_3.Start; i_3 < r_3.End; i_3++ {
+			/*line eval/vm.ergo:1781:3*/ elem_7 := prog.Arena.ReadSliceElem(xs_3, ergo.Narrow[uint32, int](i_3, "uint32", "vm.ergo:1781:45"))
+			/*line eval/vm.ergo:1782:3*/ (&prog.Arena).RetainVal(elem_7)
+			/*line eval/vm.ergo:1783:19*/ p_7 := prog.invokeCallbackSync(env, vm, fnVal_7, []compiler_seval__Val{elem_7}, file, node)
+			/*line eval/vm.ergo:1783:3*/ hit := p_7.F0
+			/*line eval/vm.ergo:1783:3*/ ok_7 := p_7.F1
+			/*line eval/vm.ergo:1784:3*/ if !ok_7 {
+				/*line eval/vm.ergo:1784:12*/ return
 			}
-			/*line eval/vm.ergo:1777:3*/ if hit.Data != uint64(0) {
-				/*line eval/vm.ergo:1778:4*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int64](int64(i_3), "uint64", "vm.ergo:1778:51")))
-				/*line eval/vm.ergo:1779:4*/ return
+			/*line eval/vm.ergo:1785:3*/ if hit.Data != uint64(0) {
+				/*line eval/vm.ergo:1786:4*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int64](int64(i_3), "uint64", "vm.ergo:1786:51")))
+				/*line eval/vm.ergo:1787:4*/ return
 			}
 		}
-		/*line eval/vm.ergo:1782:2*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), uint64(18446744073709551615)))
-		/*line eval/vm.ergo:1783:2*/ return
+		/*line eval/vm.ergo:1790:2*/ vm.pushVMVal(prog.Types.MakeIntVal(uint32(2), uint64(18446744073709551615)))
+		/*line eval/vm.ergo:1791:2*/ return
 	}
-	/*line eval/vm.ergo:1785:1*/ if id == uint32(228) || id == uint32(229) {
-		/*line eval/vm.ergo:1786:2*/ xs_4 := args[0]
-		/*line eval/vm.ergo:1787:2*/ cmpFn := args[1]
-		/*line eval/vm.ergo:1788:2*/ n_4 := int(prog.Arena.ReadSliceLen(xs_4))
-		/*line eval/vm.ergo:1789:2*/ var elems []compiler_seval__Val
-		/*line eval/vm.ergo:1789:2*/ {
-			/*line eval/vm.ergo:1789:18*/ elems = make([]compiler_seval__Val, 0, n_4)
+	/*line eval/vm.ergo:1793:1*/ if id == uint32(228) || id == uint32(229) {
+		/*line eval/vm.ergo:1794:2*/ xs_4 := args[0]
+		/*line eval/vm.ergo:1795:2*/ cmpFn := args[1]
+		/*line eval/vm.ergo:1796:2*/ n_4 := int(prog.Arena.ReadSliceLen(xs_4))
+		/*line eval/vm.ergo:1797:2*/ var elems []compiler_seval__Val
+		/*line eval/vm.ergo:1797:2*/ {
+			/*line eval/vm.ergo:1797:18*/ elems = make([]compiler_seval__Val, 0, n_4)
 		}
-		/*line eval/vm.ergo:1790:2*/ r_4 := ergo__Range[int]{Start: 0, End: n_4}
-		/*line eval/vm.ergo:1790:2*/ pc := 1024
-		/*line eval/vm.ergo:1790:2*/ for i_4 := r_4.Start; i_4 < r_4.End; i_4++ {
-			/*line eval/vm.ergo:1791:3*/ elems = append(elems, prog.Arena.ReadSliceElem(xs_4, ergo.Narrow[uint32, int](i_4, "uint32", "vm.ergo:1791:55")))
-			/*line eval/vm.ergo:1790:2*/ {
-				/*line eval/vm.ergo:1790:2*/ pc -= 1
-				/*line eval/vm.ergo:1790:2*/ if pc == 0 {
-					/*line eval/vm.ergo:1790:2*/ pc = 1024
-					/*line eval/vm.ergo:1790:2*/ env.task.Check()
+		/*line eval/vm.ergo:1798:2*/ r_4 := ergo__Range[int]{Start: 0, End: n_4}
+		/*line eval/vm.ergo:1798:2*/ pc := 1024
+		/*line eval/vm.ergo:1798:2*/ for i_4 := r_4.Start; i_4 < r_4.End; i_4++ {
+			/*line eval/vm.ergo:1799:3*/ elems = append(elems, prog.Arena.ReadSliceElem(xs_4, ergo.Narrow[uint32, int](i_4, "uint32", "vm.ergo:1799:55")))
+			/*line eval/vm.ergo:1798:2*/ {
+				/*line eval/vm.ergo:1798:2*/ pc -= 1
+				/*line eval/vm.ergo:1798:2*/ if pc == 0 {
+					/*line eval/vm.ergo:1798:2*/ pc = 1024
+					/*line eval/vm.ergo:1798:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line eval/vm.ergo:1793:2*/ r_5 := ergo__Range[int]{Start: 1, End: n_4}
-		/*line eval/vm.ergo:1793:2*/ for i_5 := r_5.Start; i_5 < r_5.End; i_5++ {
-			/*line eval/vm.ergo:1794:3*/ cur := elems[i_5]
-			/*line eval/vm.ergo:1795:3*/ j := i_5 - 1
-			/*line eval/vm.ergo:1796:3*/ for j >= 0 {
-				/*line eval/vm.ergo:1797:4*/ prev := elems[j]
-				/*line eval/vm.ergo:1798:4*/ (&prog.Arena).RetainVal(prev)
-				/*line eval/vm.ergo:1799:4*/ (&prog.Arena).RetainVal(cur)
-				/*line eval/vm.ergo:1800:23*/ p_8 := prog.invokeCallbackSync(env, vm, cmpFn, []compiler_seval__Val{prev, cur}, file, node)
-				/*line eval/vm.ergo:1800:4*/ cmpRes := p_8.F0
-				/*line eval/vm.ergo:1800:4*/ ok_8 := p_8.F1
-				/*line eval/vm.ergo:1801:4*/ if !ok_8 {
-					/*line eval/vm.ergo:1801:13*/ return
+		/*line eval/vm.ergo:1801:2*/ r_5 := ergo__Range[int]{Start: 1, End: n_4}
+		/*line eval/vm.ergo:1801:2*/ for i_5 := r_5.Start; i_5 < r_5.End; i_5++ {
+			/*line eval/vm.ergo:1802:3*/ cur := elems[i_5]
+			/*line eval/vm.ergo:1803:3*/ j := i_5 - 1
+			/*line eval/vm.ergo:1804:3*/ for j >= 0 {
+				/*line eval/vm.ergo:1805:4*/ prev := elems[j]
+				/*line eval/vm.ergo:1806:4*/ (&prog.Arena).RetainVal(prev)
+				/*line eval/vm.ergo:1807:4*/ (&prog.Arena).RetainVal(cur)
+				/*line eval/vm.ergo:1808:23*/ p_8 := prog.invokeCallbackSync(env, vm, cmpFn, []compiler_seval__Val{prev, cur}, file, node)
+				/*line eval/vm.ergo:1808:4*/ cmpRes := p_8.F0
+				/*line eval/vm.ergo:1808:4*/ ok_8 := p_8.F1
+				/*line eval/vm.ergo:1809:4*/ if !ok_8 {
+					/*line eval/vm.ergo:1809:13*/ return
 				}
-				/*line eval/vm.ergo:1802:4*/ if !compiler_seval__SignedBitsLT(uint64(0), cmpRes.Data) {
-					/*line eval/vm.ergo:1803:5*/ break
+				/*line eval/vm.ergo:1810:4*/ if !compiler_seval__SignedBitsLT(uint64(0), cmpRes.Data) {
+					/*line eval/vm.ergo:1811:5*/ break
 				}
-				/*line eval/vm.ergo:1805:4*/ elems[j+1] = prev
-				/*line eval/vm.ergo:1806:4*/ j = j - 1
+				/*line eval/vm.ergo:1813:4*/ elems[j+1] = prev
+				/*line eval/vm.ergo:1814:4*/ j = j - 1
 			}
-			/*line eval/vm.ergo:1808:3*/ elems[j+1] = cur
-			/*line eval/vm.ergo:1793:2*/ env.task.Check()
+			/*line eval/vm.ergo:1816:3*/ elems[j+1] = cur
+			/*line eval/vm.ergo:1801:2*/ env.task.Check()
 		}
-		/*line eval/vm.ergo:1810:2*/ vm.pushVMVal((&prog.Arena).MakeSliceVal(xs_4.Type, elems, ergo.Narrow[uint32, int](n_4, "uint32", "vm.ergo:1810:59")))
-		/*line eval/vm.ergo:1811:2*/ return
+		/*line eval/vm.ergo:1818:2*/ vm.pushVMVal((&prog.Arena).MakeSliceVal(xs_4.Type, elems, ergo.Narrow[uint32, int](n_4, "uint32", "vm.ergo:1818:59")))
+		/*line eval/vm.ergo:1819:2*/ return
 	}
-	/*line eval/vm.ergo:1813:1*/ switch id {
+	/*line eval/vm.ergo:1821:1*/ switch id {
 	case uint32(230):
-		/*line eval/vm.ergo:1814:2*/ s := prog.Arena.ReadStr(args[0])
-		/*line eval/vm.ergo:1815:2*/ fnVal_8 := args[1]
-		/*line eval/vm.ergo:1816:2*/ parts := []string{}
-		/*line eval/vm.ergo:1817:2*/ off := 0
-		/*line eval/vm.ergo:1818:2*/ start := (-1)
-		/*line eval/vm.ergo:1819:2*/ for off < len(s) {
-			/*line eval/vm.ergo:1820:3*/ dec := ergo.UTF8DecodeRuneInString(s[off:len(s)])
-			/*line eval/vm.ergo:1821:14*/ var step int
-			/*line eval/vm.ergo:1821:14*/ if dec.Size > 0 {
-				/*line eval/vm.ergo:1821:32*/ step = dec.Size
+		/*line eval/vm.ergo:1822:2*/ s := prog.Arena.ReadStr(args[0])
+		/*line eval/vm.ergo:1823:2*/ fnVal_8 := args[1]
+		/*line eval/vm.ergo:1824:2*/ parts := []string{}
+		/*line eval/vm.ergo:1825:2*/ off := 0
+		/*line eval/vm.ergo:1826:2*/ start := (-1)
+		/*line eval/vm.ergo:1827:2*/ for off < len(s) {
+			/*line eval/vm.ergo:1828:3*/ dec := ergo.UTF8DecodeRuneInString(s[off:len(s)])
+			/*line eval/vm.ergo:1829:14*/ var step int
+			/*line eval/vm.ergo:1829:14*/ if dec.Size > 0 {
+				/*line eval/vm.ergo:1829:32*/ step = dec.Size
 			} else {
-				/*line eval/vm.ergo:1821:50*/ step = 1
+				/*line eval/vm.ergo:1829:50*/ step = 1
 			}
-			/*line eval/vm.ergo:1822:3*/ var rVal compiler_seval__Val
-			/*line eval/vm.ergo:1822:3*/ {
-				/*line eval/vm.ergo:1822:30*/ p0_inl2 := prog.Types
-				/*line eval/vm.ergo:1822:37*/ p1_inl2 := uint32(5)
-				/*line eval/vm.ergo:1822:48*/ p2_inl2 := ergo.Narrow[uint64, int64](int64(dec.Rune), "uint64", "vm.ergo:1822:49")
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:204:9*/ var t_inl2 uint32
-				/*line eval/vm.ergo:1822:3*/ if p1_inl2 == uint32(0) {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:204:34*/ t_inl2 = uint32(2)
+			/*line eval/vm.ergo:1830:3*/ var rVal compiler_seval__Val
+			/*line eval/vm.ergo:1830:3*/ {
+				/*line eval/vm.ergo:1830:30*/ p0_inl2 := prog.Types
+				/*line eval/vm.ergo:1830:37*/ p1_inl2 := uint32(5)
+				/*line eval/vm.ergo:1830:48*/ p2_inl2 := ergo.Narrow[uint64, int64](int64(dec.Rune), "uint64", "vm.ergo:1830:49")
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:204:9*/ var t_inl2 uint32
+				/*line eval/vm.ergo:1830:3*/ if p1_inl2 == uint32(0) {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:204:34*/ t_inl2 = uint32(2)
 				} else {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:204:51*/ t_inl2 = p1_inl2
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:204:51*/ t_inl2 = p1_inl2
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:205:1*/ var p_inl2 struct {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:205:1*/ var p_inl2 struct {
 					F0 uint8
 					F1 bool
 				}
-				/*line eval/vm.ergo:1822:3*/ {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:205:31*/ p0_inl3 := p0_inl2
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1822.15>eval/value.ergo@205.20:496:1*/ u_inl3 := p0_inl3.UnwrapType(t_inl2)
-					/*line eval/vm.ergo:1822:3*/ if int(u_inl3) >= len(p0_inl3.Kind) {
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1822.15>eval/value.ergo@205.20:498:2*/ p_inl2 = struct {
+				/*line eval/vm.ergo:1830:3*/ {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:205:31*/ p0_inl3 := p0_inl2
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1830.15>eval/value.ergo@205.20:496:1*/ u_inl3 := p0_inl3.UnwrapType(t_inl2)
+					/*line eval/vm.ergo:1830:3*/ if int(u_inl3) >= len(p0_inl3.Kind) {
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1830.15>eval/value.ergo@205.20:498:2*/ p_inl2 = struct {
 							F0 uint8
 							F1 bool
 						}{F0: uint8(64), F1: true}
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1822.15>eval/value.ergo@205.20:498:2*/ goto inl3
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1830.15>eval/value.ergo@205.20:498:2*/ goto inl3
 					}
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1822.15>eval/value.ergo@205.20:500:1*/ p_inl2 = struct {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1830.15>eval/value.ergo@205.20:500:1*/ p_inl2 = struct {
 						F0 uint8
 						F1 bool
 					}{F0: p0_inl3.Width[int(u_inl3)], F1: p0_inl3.Signed[int(u_inl3)]}
 				}
-				/*line eval/vm.ergo:1822:3*/ inl3:
-				/*line eval/vm.ergo:1822:3*/ {
+				/*line eval/vm.ergo:1830:3*/ inl3:
+				/*line eval/vm.ergo:1830:3*/ {
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:205:1*/ w_inl2 := p_inl2.F0
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:205:1*/ signed_inl2 := p_inl2.F1
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:206:1*/ wrapped_inl2 := compiler_seval__WrapIntBits(p2_inl2, w_inl2, signed_inl2)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:207:11*/ var tag_inl2 uint8
-				/*line eval/vm.ergo:1822:3*/ if signed_inl2 {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:207:23*/ tag_inl2 = uint8(2)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:205:1*/ w_inl2 := p_inl2.F0
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:205:1*/ signed_inl2 := p_inl2.F1
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:206:1*/ wrapped_inl2 := compiler_seval__WrapIntBits(p2_inl2, w_inl2, signed_inl2)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:207:11*/ var tag_inl2 uint8
+				/*line eval/vm.ergo:1830:3*/ if signed_inl2 {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:207:23*/ tag_inl2 = uint8(2)
 				} else {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:207:39*/ tag_inl2 = uint8(3)
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:207:39*/ tag_inl2 = uint8(3)
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1822.15:208:1*/ rVal = compiler_seval__Val{Tag: tag_inl2, Type: t_inl2, Aux: uint32(0), Data: wrapped_inl2}
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1830.15:208:1*/ rVal = compiler_seval__Val{Tag: tag_inl2, Type: t_inl2, Aux: uint32(0), Data: wrapped_inl2}
 			}
-			/*line eval/vm.ergo:1823:21*/ p_9 := prog.invokeCallbackSync(env, vm, fnVal_8, []compiler_seval__Val{rVal}, file, node)
-			/*line eval/vm.ergo:1823:3*/ isSep := p_9.F0
-			/*line eval/vm.ergo:1823:3*/ ok_9 := p_9.F1
-			/*line eval/vm.ergo:1824:3*/ if !ok_9 {
-				/*line eval/vm.ergo:1824:12*/ return
+			/*line eval/vm.ergo:1831:21*/ p_9 := prog.invokeCallbackSync(env, vm, fnVal_8, []compiler_seval__Val{rVal}, file, node)
+			/*line eval/vm.ergo:1831:3*/ isSep := p_9.F0
+			/*line eval/vm.ergo:1831:3*/ ok_9 := p_9.F1
+			/*line eval/vm.ergo:1832:3*/ if !ok_9 {
+				/*line eval/vm.ergo:1832:12*/ return
 			}
-			/*line eval/vm.ergo:1825:3*/ if isSep.Data != uint64(0) {
-				/*line eval/vm.ergo:1826:4*/ if start >= 0 {
-					/*line eval/vm.ergo:1827:5*/ parts = append(parts, s[start:off])
-					/*line eval/vm.ergo:1828:5*/ start = (-1)
+			/*line eval/vm.ergo:1833:3*/ if isSep.Data != uint64(0) {
+				/*line eval/vm.ergo:1834:4*/ if start >= 0 {
+					/*line eval/vm.ergo:1835:5*/ parts = append(parts, s[start:off])
+					/*line eval/vm.ergo:1836:5*/ start = (-1)
 				}
 			} else {
-				/*line eval/vm.ergo:1830:10*/ if start < 0 {
-					/*line eval/vm.ergo:1831:4*/ start = off
+				/*line eval/vm.ergo:1838:10*/ if start < 0 {
+					/*line eval/vm.ergo:1839:4*/ start = off
 				}
 			}
-			/*line eval/vm.ergo:1833:3*/ off = off + step
+			/*line eval/vm.ergo:1841:3*/ off = off + step
 		}
-		/*line eval/vm.ergo:1835:2*/ if start >= 0 {
-			/*line eval/vm.ergo:1835:18*/ parts = append(parts, s[start:len(s)])
+		/*line eval/vm.ergo:1843:2*/ if start >= 0 {
+			/*line eval/vm.ergo:1843:18*/ parts = append(parts, s[start:len(s)])
 		}
-		/*line eval/vm.ergo:1836:2*/ vm.pushVMVal(prog.makeStrSliceVal(parts))
-		/*line eval/vm.ergo:1837:2*/ return
+		/*line eval/vm.ergo:1844:2*/ vm.pushVMVal(prog.makeStrSliceVal(parts))
+		/*line eval/vm.ergo:1845:2*/ return
 	case uint32(231):
-		/*line eval/vm.ergo:1840:2*/ s_1 := prog.Arena.ReadStr(args[0])
-		/*line eval/vm.ergo:1841:2*/ fnVal_9 := args[1]
-		/*line eval/vm.ergo:1842:2*/ left := 0
-		/*line eval/vm.ergo:1843:2*/ for left < len(s_1) {
-			/*line eval/vm.ergo:1844:3*/ dec_1 := ergo.UTF8DecodeRuneInString(s_1[left:len(s_1)])
-			/*line eval/vm.ergo:1845:14*/ var step_1 int
-			/*line eval/vm.ergo:1845:14*/ if dec_1.Size > 0 {
-				/*line eval/vm.ergo:1845:32*/ step_1 = dec_1.Size
+		/*line eval/vm.ergo:1848:2*/ s_1 := prog.Arena.ReadStr(args[0])
+		/*line eval/vm.ergo:1849:2*/ fnVal_9 := args[1]
+		/*line eval/vm.ergo:1850:2*/ left := 0
+		/*line eval/vm.ergo:1851:2*/ for left < len(s_1) {
+			/*line eval/vm.ergo:1852:3*/ dec_1 := ergo.UTF8DecodeRuneInString(s_1[left:len(s_1)])
+			/*line eval/vm.ergo:1853:14*/ var step_1 int
+			/*line eval/vm.ergo:1853:14*/ if dec_1.Size > 0 {
+				/*line eval/vm.ergo:1853:32*/ step_1 = dec_1.Size
 			} else {
-				/*line eval/vm.ergo:1845:50*/ step_1 = 1
+				/*line eval/vm.ergo:1853:50*/ step_1 = 1
 			}
-			/*line eval/vm.ergo:1846:3*/ var rVal_1 compiler_seval__Val
-			/*line eval/vm.ergo:1846:3*/ {
-				/*line eval/vm.ergo:1846:30*/ p0_inl4 := prog.Types
-				/*line eval/vm.ergo:1846:37*/ p1_inl4 := uint32(5)
-				/*line eval/vm.ergo:1846:48*/ p2_inl4 := ergo.Narrow[uint64, int64](int64(dec_1.Rune), "uint64", "vm.ergo:1846:49")
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:204:9*/ var t_inl4 uint32
-				/*line eval/vm.ergo:1846:3*/ if p1_inl4 == uint32(0) {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:204:34*/ t_inl4 = uint32(2)
+			/*line eval/vm.ergo:1854:3*/ var rVal_1 compiler_seval__Val
+			/*line eval/vm.ergo:1854:3*/ {
+				/*line eval/vm.ergo:1854:30*/ p0_inl4 := prog.Types
+				/*line eval/vm.ergo:1854:37*/ p1_inl4 := uint32(5)
+				/*line eval/vm.ergo:1854:48*/ p2_inl4 := ergo.Narrow[uint64, int64](int64(dec_1.Rune), "uint64", "vm.ergo:1854:49")
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:204:9*/ var t_inl4 uint32
+				/*line eval/vm.ergo:1854:3*/ if p1_inl4 == uint32(0) {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:204:34*/ t_inl4 = uint32(2)
 				} else {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:204:51*/ t_inl4 = p1_inl4
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:204:51*/ t_inl4 = p1_inl4
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:205:1*/ var p_inl4 struct {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:205:1*/ var p_inl4 struct {
 					F0 uint8
 					F1 bool
 				}
-				/*line eval/vm.ergo:1846:3*/ {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:205:31*/ p0_inl5 := p0_inl4
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1846.15>eval/value.ergo@205.20:496:1*/ u_inl5 := p0_inl5.UnwrapType(t_inl4)
-					/*line eval/vm.ergo:1846:3*/ if int(u_inl5) >= len(p0_inl5.Kind) {
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1846.15>eval/value.ergo@205.20:498:2*/ p_inl4 = struct {
+				/*line eval/vm.ergo:1854:3*/ {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:205:31*/ p0_inl5 := p0_inl4
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1854.15>eval/value.ergo@205.20:496:1*/ u_inl5 := p0_inl5.UnwrapType(t_inl4)
+					/*line eval/vm.ergo:1854:3*/ if int(u_inl5) >= len(p0_inl5.Kind) {
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1854.15>eval/value.ergo@205.20:498:2*/ p_inl4 = struct {
 							F0 uint8
 							F1 bool
 						}{F0: uint8(64), F1: true}
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1846.15>eval/value.ergo@205.20:498:2*/ goto inl5
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1854.15>eval/value.ergo@205.20:498:2*/ goto inl5
 					}
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1846.15>eval/value.ergo@205.20:500:1*/ p_inl4 = struct {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1854.15>eval/value.ergo@205.20:500:1*/ p_inl4 = struct {
 						F0 uint8
 						F1 bool
 					}{F0: p0_inl5.Width[int(u_inl5)], F1: p0_inl5.Signed[int(u_inl5)]}
 				}
-				/*line eval/vm.ergo:1846:3*/ inl5:
-				/*line eval/vm.ergo:1846:3*/ {
+				/*line eval/vm.ergo:1854:3*/ inl5:
+				/*line eval/vm.ergo:1854:3*/ {
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:205:1*/ w_inl4 := p_inl4.F0
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:205:1*/ signed_inl4 := p_inl4.F1
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:206:1*/ wrapped_inl4 := compiler_seval__WrapIntBits(p2_inl4, w_inl4, signed_inl4)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:207:11*/ var tag_inl4 uint8
-				/*line eval/vm.ergo:1846:3*/ if signed_inl4 {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:207:23*/ tag_inl4 = uint8(2)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:205:1*/ w_inl4 := p_inl4.F0
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:205:1*/ signed_inl4 := p_inl4.F1
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:206:1*/ wrapped_inl4 := compiler_seval__WrapIntBits(p2_inl4, w_inl4, signed_inl4)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:207:11*/ var tag_inl4 uint8
+				/*line eval/vm.ergo:1854:3*/ if signed_inl4 {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:207:23*/ tag_inl4 = uint8(2)
 				} else {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:207:39*/ tag_inl4 = uint8(3)
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:207:39*/ tag_inl4 = uint8(3)
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1846.15:208:1*/ rVal_1 = compiler_seval__Val{Tag: tag_inl4, Type: t_inl4, Aux: uint32(0), Data: wrapped_inl4}
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1854.15:208:1*/ rVal_1 = compiler_seval__Val{Tag: tag_inl4, Type: t_inl4, Aux: uint32(0), Data: wrapped_inl4}
 			}
-			/*line eval/vm.ergo:1847:22*/ p_10 := prog.invokeCallbackSync(env, vm, fnVal_9, []compiler_seval__Val{rVal_1}, file, node)
-			/*line eval/vm.ergo:1847:3*/ trimIt := p_10.F0
-			/*line eval/vm.ergo:1847:3*/ ok_10 := p_10.F1
-			/*line eval/vm.ergo:1848:3*/ if !ok_10 {
-				/*line eval/vm.ergo:1848:12*/ return
+			/*line eval/vm.ergo:1855:22*/ p_10 := prog.invokeCallbackSync(env, vm, fnVal_9, []compiler_seval__Val{rVal_1}, file, node)
+			/*line eval/vm.ergo:1855:3*/ trimIt := p_10.F0
+			/*line eval/vm.ergo:1855:3*/ ok_10 := p_10.F1
+			/*line eval/vm.ergo:1856:3*/ if !ok_10 {
+				/*line eval/vm.ergo:1856:12*/ return
 			}
-			/*line eval/vm.ergo:1849:3*/ if trimIt.Data == uint64(0) {
-				/*line eval/vm.ergo:1849:33*/ break
+			/*line eval/vm.ergo:1857:3*/ if trimIt.Data == uint64(0) {
+				/*line eval/vm.ergo:1857:33*/ break
 			}
-			/*line eval/vm.ergo:1850:3*/ left = left + step_1
+			/*line eval/vm.ergo:1858:3*/ left = left + step_1
 		}
-		/*line eval/vm.ergo:1852:2*/ right := len(s_1)
-		/*line eval/vm.ergo:1853:2*/ for right > left {
-			/*line eval/vm.ergo:1854:3*/ prev_1 := left
-			/*line eval/vm.ergo:1855:3*/ cur_1 := left
-			/*line eval/vm.ergo:1856:3*/ lastStep := 1
-			/*line eval/vm.ergo:1857:3*/ lastRune := int32(0)
-			/*line eval/vm.ergo:1858:3*/ pc_1 := 1024
-			/*line eval/vm.ergo:1858:3*/ for cur_1 < right {
-				/*line eval/vm.ergo:1859:4*/ dec_2 := ergo.UTF8DecodeRuneInString(s_1[cur_1:right])
-				/*line eval/vm.ergo:1860:15*/ var step_2 int
-				/*line eval/vm.ergo:1860:15*/ if dec_2.Size > 0 {
-					/*line eval/vm.ergo:1860:33*/ step_2 = dec_2.Size
+		/*line eval/vm.ergo:1860:2*/ right := len(s_1)
+		/*line eval/vm.ergo:1861:2*/ for right > left {
+			/*line eval/vm.ergo:1862:3*/ prev_1 := left
+			/*line eval/vm.ergo:1863:3*/ cur_1 := left
+			/*line eval/vm.ergo:1864:3*/ lastStep := 1
+			/*line eval/vm.ergo:1865:3*/ lastRune := int32(0)
+			/*line eval/vm.ergo:1866:3*/ pc_1 := 1024
+			/*line eval/vm.ergo:1866:3*/ for cur_1 < right {
+				/*line eval/vm.ergo:1867:4*/ dec_2 := ergo.UTF8DecodeRuneInString(s_1[cur_1:right])
+				/*line eval/vm.ergo:1868:15*/ var step_2 int
+				/*line eval/vm.ergo:1868:15*/ if dec_2.Size > 0 {
+					/*line eval/vm.ergo:1868:33*/ step_2 = dec_2.Size
 				} else {
-					/*line eval/vm.ergo:1860:51*/ step_2 = 1
+					/*line eval/vm.ergo:1868:51*/ step_2 = 1
 				}
-				/*line eval/vm.ergo:1861:4*/ prev_1 = cur_1
-				/*line eval/vm.ergo:1862:4*/ lastStep = step_2
-				/*line eval/vm.ergo:1863:4*/ lastRune = dec_2.Rune
-				/*line eval/vm.ergo:1864:4*/ cur_1 = cur_1 + step_2
-				/*line eval/vm.ergo:1860:53*/ {
-					/*line eval/vm.ergo:1858:3*/ pc_1 -= 1
-					/*line eval/vm.ergo:1860:53*/ if pc_1 == 0 {
-						/*line eval/vm.ergo:1858:3*/ pc_1 = 1024
-						/*line eval/vm.ergo:1858:3*/ env.task.Check()
+				/*line eval/vm.ergo:1869:4*/ prev_1 = cur_1
+				/*line eval/vm.ergo:1870:4*/ lastStep = step_2
+				/*line eval/vm.ergo:1871:4*/ lastRune = dec_2.Rune
+				/*line eval/vm.ergo:1872:4*/ cur_1 = cur_1 + step_2
+				/*line eval/vm.ergo:1868:53*/ {
+					/*line eval/vm.ergo:1866:3*/ pc_1 -= 1
+					/*line eval/vm.ergo:1868:53*/ if pc_1 == 0 {
+						/*line eval/vm.ergo:1866:3*/ pc_1 = 1024
+						/*line eval/vm.ergo:1866:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line eval/vm.ergo:1866:11*/ _ = lastStep
-			/*line eval/vm.ergo:1867:3*/ var rVal_2 compiler_seval__Val
-			/*line eval/vm.ergo:1867:3*/ {
-				/*line eval/vm.ergo:1867:30*/ p0_inl6 := prog.Types
-				/*line eval/vm.ergo:1867:37*/ p1_inl6 := uint32(5)
-				/*line eval/vm.ergo:1867:48*/ p2_inl6 := ergo.Narrow[uint64, int64](int64(lastRune), "uint64", "vm.ergo:1867:49")
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:204:9*/ var t_inl6 uint32
-				/*line eval/vm.ergo:1867:3*/ if p1_inl6 == uint32(0) {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:204:34*/ t_inl6 = uint32(2)
+			/*line eval/vm.ergo:1874:11*/ _ = lastStep
+			/*line eval/vm.ergo:1875:3*/ var rVal_2 compiler_seval__Val
+			/*line eval/vm.ergo:1875:3*/ {
+				/*line eval/vm.ergo:1875:30*/ p0_inl6 := prog.Types
+				/*line eval/vm.ergo:1875:37*/ p1_inl6 := uint32(5)
+				/*line eval/vm.ergo:1875:48*/ p2_inl6 := ergo.Narrow[uint64, int64](int64(lastRune), "uint64", "vm.ergo:1875:49")
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:204:9*/ var t_inl6 uint32
+				/*line eval/vm.ergo:1875:3*/ if p1_inl6 == uint32(0) {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:204:34*/ t_inl6 = uint32(2)
 				} else {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:204:51*/ t_inl6 = p1_inl6
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:204:51*/ t_inl6 = p1_inl6
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:205:1*/ var p_inl6 struct {
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:205:1*/ var p_inl6 struct {
 					F0 uint8
 					F1 bool
 				}
-				/*line eval/vm.ergo:1867:3*/ {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:205:31*/ p0_inl7 := p0_inl6
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1867.15>eval/value.ergo@205.20:496:1*/ u_inl7 := p0_inl7.UnwrapType(t_inl6)
-					/*line eval/vm.ergo:1867:3*/ if int(u_inl7) >= len(p0_inl7.Kind) {
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1867.15>eval/value.ergo@205.20:498:2*/ p_inl6 = struct {
+				/*line eval/vm.ergo:1875:3*/ {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:205:31*/ p0_inl7 := p0_inl6
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1875.15>eval/value.ergo@205.20:496:1*/ u_inl7 := p0_inl7.UnwrapType(t_inl6)
+					/*line eval/vm.ergo:1875:3*/ if int(u_inl7) >= len(p0_inl7.Kind) {
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1875.15>eval/value.ergo@205.20:498:2*/ p_inl6 = struct {
 							F0 uint8
 							F1 bool
 						}{F0: uint8(64), F1: true}
-						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1867.15>eval/value.ergo@205.20:498:2*/ goto inl7
+						/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1875.15>eval/value.ergo@205.20:498:2*/ goto inl7
 					}
-					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1867.15>eval/value.ergo@205.20:500:1*/ p_inl6 = struct {
+					/*line eval/types.ergo#ergo-inline-eval/vm.ergo@1875.15>eval/value.ergo@205.20:500:1*/ p_inl6 = struct {
 						F0 uint8
 						F1 bool
 					}{F0: p0_inl7.Width[int(u_inl7)], F1: p0_inl7.Signed[int(u_inl7)]}
 				}
-				/*line eval/vm.ergo:1867:3*/ inl7:
-				/*line eval/vm.ergo:1867:3*/ {
+				/*line eval/vm.ergo:1875:3*/ inl7:
+				/*line eval/vm.ergo:1875:3*/ {
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:205:1*/ w_inl6 := p_inl6.F0
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:205:1*/ signed_inl6 := p_inl6.F1
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:206:1*/ wrapped_inl6 := compiler_seval__WrapIntBits(p2_inl6, w_inl6, signed_inl6)
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:207:11*/ var tag_inl6 uint8
-				/*line eval/vm.ergo:1867:3*/ if signed_inl6 {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:207:23*/ tag_inl6 = uint8(2)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:205:1*/ w_inl6 := p_inl6.F0
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:205:1*/ signed_inl6 := p_inl6.F1
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:206:1*/ wrapped_inl6 := compiler_seval__WrapIntBits(p2_inl6, w_inl6, signed_inl6)
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:207:11*/ var tag_inl6 uint8
+				/*line eval/vm.ergo:1875:3*/ if signed_inl6 {
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:207:23*/ tag_inl6 = uint8(2)
 				} else {
-					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:207:39*/ tag_inl6 = uint8(3)
+					/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:207:39*/ tag_inl6 = uint8(3)
 				}
-				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1867.15:208:1*/ rVal_2 = compiler_seval__Val{Tag: tag_inl6, Type: t_inl6, Aux: uint32(0), Data: wrapped_inl6}
+				/*line eval/value.ergo#ergo-inline-eval/vm.ergo@1875.15:208:1*/ rVal_2 = compiler_seval__Val{Tag: tag_inl6, Type: t_inl6, Aux: uint32(0), Data: wrapped_inl6}
 			}
-			/*line eval/vm.ergo:1868:22*/ p_11 := prog.invokeCallbackSync(env, vm, fnVal_9, []compiler_seval__Val{rVal_2}, file, node)
-			/*line eval/vm.ergo:1868:3*/ trimIt_1 := p_11.F0
-			/*line eval/vm.ergo:1868:3*/ ok_11 := p_11.F1
-			/*line eval/vm.ergo:1869:3*/ if !ok_11 {
-				/*line eval/vm.ergo:1869:12*/ return
+			/*line eval/vm.ergo:1876:22*/ p_11 := prog.invokeCallbackSync(env, vm, fnVal_9, []compiler_seval__Val{rVal_2}, file, node)
+			/*line eval/vm.ergo:1876:3*/ trimIt_1 := p_11.F0
+			/*line eval/vm.ergo:1876:3*/ ok_11 := p_11.F1
+			/*line eval/vm.ergo:1877:3*/ if !ok_11 {
+				/*line eval/vm.ergo:1877:12*/ return
 			}
-			/*line eval/vm.ergo:1870:3*/ if trimIt_1.Data == uint64(0) {
-				/*line eval/vm.ergo:1870:33*/ break
+			/*line eval/vm.ergo:1878:3*/ if trimIt_1.Data == uint64(0) {
+				/*line eval/vm.ergo:1878:33*/ break
 			}
-			/*line eval/vm.ergo:1871:3*/ right = prev_1
+			/*line eval/vm.ergo:1879:3*/ right = prev_1
 		}
-		/*line eval/vm.ergo:1873:2*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), s_1[left:right]))
-		/*line eval/vm.ergo:1874:2*/ return
+		/*line eval/vm.ergo:1881:2*/ vm.pushVMVal((&prog.Arena).AllocStrVal(uint32(15), s_1[left:right]))
+		/*line eval/vm.ergo:1882:2*/ return
 	}
-	/*line eval/vm.ergo:1876:1*/ if id == uint32(321) {
-		/*line eval/vm.ergo:1877:2*/ txt := prog.Arena.ReadStr(args[0])
-		/*line eval/vm.ergo:1878:2*/ fnVal_10 := args[1]
-		/*line eval/vm.ergo:1879:2*/ p_12 := compiler_seval__csvParseAll(txt)
-		/*line eval/vm.ergo:1879:2*/ parsed := p_12.F0
-		/*line eval/vm.ergo:1879:2*/ line := p_12.F1
-		/*line eval/vm.ergo:1879:2*/ col := p_12.F2
-		/*line eval/vm.ergo:1879:2*/ reason := p_12.F3
-		/*line eval/vm.ergo:1879:2*/ msg := p_12.F4
-		/*line eval/vm.ergo:1880:2*/ strSliceT := (&prog.Types).InternSlice(uint32(15))
-		/*line eval/vm.ergo:1881:2*/ posType := prog.findPkgTypeByName("csv", "Position", []uint32{})
-		/*line eval/vm.ergo:1882:2*/ r_6 := ergo__Range[int]{Start: 0, End: len(parsed.Fields)}
-		/*line eval/vm.ergo:1882:2*/ for ri := r_6.Start; ri < r_6.End; ri++ {
-			/*line eval/vm.ergo:1883:3*/ row := parsed.Fields[ri]
-			/*line eval/vm.ergo:1884:3*/ rLines := parsed.Lines[ri]
-			/*line eval/vm.ergo:1885:3*/ rCols := parsed.Cols[ri]
-			/*line eval/vm.ergo:1886:3*/ var fVals []compiler_seval__Val
-			/*line eval/vm.ergo:1886:3*/ {
-				/*line eval/vm.ergo:1886:44*/ p0_inl8 := len(row)
-				/*line eval/vm.ergo:1886:19*/ fVals = make([]compiler_seval__Val, 0, p0_inl8)
+	/*line eval/vm.ergo:1884:1*/ if id == uint32(321) {
+		/*line eval/vm.ergo:1885:2*/ txt := prog.Arena.ReadStr(args[0])
+		/*line eval/vm.ergo:1886:2*/ fnVal_10 := args[1]
+		/*line eval/vm.ergo:1887:2*/ p_12 := compiler_seval__csvParseAll(txt)
+		/*line eval/vm.ergo:1887:2*/ parsed := p_12.F0
+		/*line eval/vm.ergo:1887:2*/ line := p_12.F1
+		/*line eval/vm.ergo:1887:2*/ col := p_12.F2
+		/*line eval/vm.ergo:1887:2*/ reason := p_12.F3
+		/*line eval/vm.ergo:1887:2*/ msg := p_12.F4
+		/*line eval/vm.ergo:1888:2*/ strSliceT := (&prog.Types).InternSlice(uint32(15))
+		/*line eval/vm.ergo:1889:2*/ posType := prog.findPkgTypeByName("csv", "Position", []uint32{})
+		/*line eval/vm.ergo:1890:2*/ r_6 := ergo__Range[int]{Start: 0, End: len(parsed.Fields)}
+		/*line eval/vm.ergo:1890:2*/ for ri := r_6.Start; ri < r_6.End; ri++ {
+			/*line eval/vm.ergo:1891:3*/ row := parsed.Fields[ri]
+			/*line eval/vm.ergo:1892:3*/ rLines := parsed.Lines[ri]
+			/*line eval/vm.ergo:1893:3*/ rCols := parsed.Cols[ri]
+			/*line eval/vm.ergo:1894:3*/ var fVals []compiler_seval__Val
+			/*line eval/vm.ergo:1894:3*/ {
+				/*line eval/vm.ergo:1894:44*/ p0_inl8 := len(row)
+				/*line eval/vm.ergo:1894:19*/ fVals = make([]compiler_seval__Val, 0, p0_inl8)
 			}
-			/*line eval/vm.ergo:1887:3*/ var pVals []compiler_seval__Val
-			/*line eval/vm.ergo:1887:3*/ {
-				/*line eval/vm.ergo:1887:44*/ p0_inl9 := len(row)
-				/*line eval/vm.ergo:1887:19*/ pVals = make([]compiler_seval__Val, 0, p0_inl9)
+			/*line eval/vm.ergo:1895:3*/ var pVals []compiler_seval__Val
+			/*line eval/vm.ergo:1895:3*/ {
+				/*line eval/vm.ergo:1895:44*/ p0_inl9 := len(row)
+				/*line eval/vm.ergo:1895:19*/ pVals = make([]compiler_seval__Val, 0, p0_inl9)
 			}
-			/*line eval/vm.ergo:1888:3*/ r_7 := ergo__Range[int]{Start: 0, End: len(row)}
-			/*line eval/vm.ergo:1888:3*/ pc_2 := 1024
-			/*line eval/vm.ergo:1888:3*/ for fi := r_7.Start; fi < r_7.End; fi++ {
-				/*line eval/vm.ergo:1889:4*/ fVals = append(fVals, (&prog.Arena).AllocStrVal(uint32(15), row[fi]))
-				/*line eval/vm.ergo:1890:4*/ pVals = append(pVals, prog.makeStdRecordVal("Position", []string{"Line", "Column"}, []compiler_seval__Val{prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](rLines[fi], "uint64", "vm.ergo:1891:38")), prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](rCols[fi], "uint64", "vm.ergo:1892:38"))}))
-				/*line eval/vm.ergo:1888:3*/ {
-					/*line eval/vm.ergo:1888:3*/ pc_2 -= 1
-					/*line eval/vm.ergo:1888:3*/ if pc_2 == 0 {
-						/*line eval/vm.ergo:1888:3*/ pc_2 = 1024
-						/*line eval/vm.ergo:1888:3*/ env.task.Check()
+			/*line eval/vm.ergo:1896:3*/ r_7 := ergo__Range[int]{Start: 0, End: len(row)}
+			/*line eval/vm.ergo:1896:3*/ pc_2 := 1024
+			/*line eval/vm.ergo:1896:3*/ for fi := r_7.Start; fi < r_7.End; fi++ {
+				/*line eval/vm.ergo:1897:4*/ fVals = append(fVals, (&prog.Arena).AllocStrVal(uint32(15), row[fi]))
+				/*line eval/vm.ergo:1898:4*/ pVals = append(pVals, prog.makeStdRecordVal("Position", []string{"Line", "Column"}, []compiler_seval__Val{prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](rLines[fi], "uint64", "vm.ergo:1899:38")), prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](rCols[fi], "uint64", "vm.ergo:1900:38"))}))
+				/*line eval/vm.ergo:1896:3*/ {
+					/*line eval/vm.ergo:1896:3*/ pc_2 -= 1
+					/*line eval/vm.ergo:1896:3*/ if pc_2 == 0 {
+						/*line eval/vm.ergo:1896:3*/ pc_2 = 1024
+						/*line eval/vm.ergo:1896:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line eval/vm.ergo:1895:3*/ fieldsVal := (&prog.Arena).MakeSliceVal(strSliceT, fVals, ergo.Narrow[uint32, int](len(fVals), "uint32", "vm.ergo:1895:64"))
-			/*line eval/vm.ergo:1896:3*/ posSliceVal := (&prog.Arena).MakeSliceVal((&prog.Types).InternSlice(posType), pVals, ergo.Narrow[uint32, int](len(pVals), "uint32", "vm.ergo:1896:90"))
-			/*line eval/vm.ergo:1897:23*/ p_13 := prog.invokeCallbackSync(env, vm, fnVal_10, []compiler_seval__Val{fieldsVal, posSliceVal}, file, node)
-			/*line eval/vm.ergo:1897:3*/ moreVal := p_13.F0
-			/*line eval/vm.ergo:1897:3*/ ok_12 := p_13.F1
-			/*line eval/vm.ergo:1898:3*/ if !ok_12 {
-				/*line eval/vm.ergo:1898:12*/ return
+			/*line eval/vm.ergo:1903:3*/ fieldsVal := (&prog.Arena).MakeSliceVal(strSliceT, fVals, ergo.Narrow[uint32, int](len(fVals), "uint32", "vm.ergo:1903:64"))
+			/*line eval/vm.ergo:1904:3*/ posSliceVal := (&prog.Arena).MakeSliceVal((&prog.Types).InternSlice(posType), pVals, ergo.Narrow[uint32, int](len(pVals), "uint32", "vm.ergo:1904:90"))
+			/*line eval/vm.ergo:1905:23*/ p_13 := prog.invokeCallbackSync(env, vm, fnVal_10, []compiler_seval__Val{fieldsVal, posSliceVal}, file, node)
+			/*line eval/vm.ergo:1905:3*/ moreVal := p_13.F0
+			/*line eval/vm.ergo:1905:3*/ ok_12 := p_13.F1
+			/*line eval/vm.ergo:1906:3*/ if !ok_12 {
+				/*line eval/vm.ergo:1906:12*/ return
 			}
-			/*line eval/vm.ergo:1899:3*/ if moreVal.Data == uint64(0) {
-				/*line eval/vm.ergo:1900:4*/ vm.pushVMVal(prog.makeStdRecordVal("ParseError", []string{"Line", "Column", "Reason", "Message"}, []compiler_seval__Val{prog.Types.MakeIntVal(uint32(2), uint64(0)), prog.Types.MakeIntVal(uint32(2), uint64(0)), (&prog.Arena).AllocStrVal(uint32(15), ""), (&prog.Arena).AllocStrVal(uint32(15), "")}))
-				/*line eval/vm.ergo:1906:4*/ return
+			/*line eval/vm.ergo:1907:3*/ if moreVal.Data == uint64(0) {
+				/*line eval/vm.ergo:1908:4*/ vm.pushVMVal(prog.makeStdRecordVal("ParseError", []string{"Line", "Column", "Reason", "Message"}, []compiler_seval__Val{prog.Types.MakeIntVal(uint32(2), uint64(0)), prog.Types.MakeIntVal(uint32(2), uint64(0)), (&prog.Arena).AllocStrVal(uint32(15), ""), (&prog.Arena).AllocStrVal(uint32(15), "")}))
+				/*line eval/vm.ergo:1914:4*/ return
 			}
 		}
-		/*line eval/vm.ergo:1909:2*/ vm.pushVMVal(prog.makeStdRecordVal("ParseError", []string{"Line", "Column", "Reason", "Message"}, []compiler_seval__Val{prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](line, "uint64", "vm.ergo:1910:36")), prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](col, "uint64", "vm.ergo:1911:36")), (&prog.Arena).AllocStrVal(uint32(15), reason), (&prog.Arena).AllocStrVal(uint32(15), msg)}))
-		/*line eval/vm.ergo:1915:2*/ return
+		/*line eval/vm.ergo:1917:2*/ vm.pushVMVal(prog.makeStdRecordVal("ParseError", []string{"Line", "Column", "Reason", "Message"}, []compiler_seval__Val{prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](line, "uint64", "vm.ergo:1918:36")), prog.Types.MakeIntVal(uint32(2), ergo.Narrow[uint64, int](col, "uint64", "vm.ergo:1919:36")), (&prog.Arena).AllocStrVal(uint32(15), reason), (&prog.Arena).AllocStrVal(uint32(15), msg)}))
+		/*line eval/vm.ergo:1923:2*/ return
 	}
 }
 
-//line eval/vm.ergo:1655
+//line eval/vm.ergo:1663
 
 //line eval/builtins.ergo:1025:1
 func (prog *compiler_seval__Program) InvokePureNativeWithEnv(env *ergo__Env, na *compiler_seval__NativeObjArena, inFold bool, id uint32, targs []uint32, args []compiler_seval__Val) struct {
@@ -309106,80 +309110,80 @@ func (oa *compiler_seval__OpArena) UpdateOperationCell(opCellIdx uint32, v compi
 
 //line eval/witness.ergo:56
 
-//line eval/verdict.ergo:191:1
+//line eval/verdict.ergo:192:1
 func (tp compiler_seval__TypePool) isStringLikeType(typeIdx uint32) bool {
-	/*line eval/verdict.ergo:192:1*/ under := tp.UnwrapType(typeIdx)
-	/*line eval/verdict.ergo:193:1*/ return under == uint32(15) || int(under) < len(tp.Kind) && tp.Kind[int(under)] == uint8(4)
+	/*line eval/verdict.ergo:193:1*/ under := tp.UnwrapType(typeIdx)
+	/*line eval/verdict.ergo:194:1*/ return under == uint32(15) || int(under) < len(tp.Kind) && tp.Kind[int(under)] == uint8(4)
 }
 
-//line eval/verdict.ergo:192
+//line eval/verdict.ergo:193
 
-//line eval/verdict.ergo:333:1
+//line eval/verdict.ergo:334:1
 func compiler_seval__AssertDiff(a string, b string) string {
-	/*line eval/verdict.ergo:334:1*/ if a == b || !strings__Contains(a, "\n") && !strings__Contains(b, "\n") {
-		/*line eval/verdict.ergo:335:2*/ return ""
+	/*line eval/verdict.ergo:335:1*/ if a == b || !strings__Contains(a, "\n") && !strings__Contains(b, "\n") {
+		/*line eval/verdict.ergo:336:2*/ return ""
 	}
-	/*line eval/verdict.ergo:337:1*/ x := strings__Split(a, "\n")
-	/*line eval/verdict.ergo:338:1*/ y := strings__Split(b, "\n")
-	/*line eval/verdict.ergo:339:1*/ rows := len(x) + 1
-	/*line eval/verdict.ergo:340:1*/ cols := len(y) + 1
-	/*line eval/verdict.ergo:341:1*/ var lcs []int
-	/*line eval/verdict.ergo:341:1*/ {
-		/*line eval/verdict.ergo:341:45*/ p0_inl0 := rows * cols
-		/*line eval/verdict.ergo:341:15*/ lcs = make([]int, 0, p0_inl0)
+	/*line eval/verdict.ergo:338:1*/ x := strings__Split(a, "\n")
+	/*line eval/verdict.ergo:339:1*/ y := strings__Split(b, "\n")
+	/*line eval/verdict.ergo:340:1*/ rows := len(x) + 1
+	/*line eval/verdict.ergo:341:1*/ cols := len(y) + 1
+	/*line eval/verdict.ergo:342:1*/ var lcs []int
+	/*line eval/verdict.ergo:342:1*/ {
+		/*line eval/verdict.ergo:342:45*/ p0_inl0 := rows * cols
+		/*line eval/verdict.ergo:342:15*/ lcs = make([]int, 0, p0_inl0)
 	}
-	/*line eval/verdict.ergo:342:1*/ r := ergo__Range[int]{Start: 0, End: rows * cols}
-	/*line eval/verdict.ergo:342:1*/ for k := r.Start; k < r.End; k++ {
-		/*line eval/verdict.ergo:343:10*/ _ = k
-		/*line eval/verdict.ergo:344:2*/ lcs = append(lcs, 0)
+	/*line eval/verdict.ergo:343:1*/ r := ergo__Range[int]{Start: 0, End: rows * cols}
+	/*line eval/verdict.ergo:343:1*/ for k := r.Start; k < r.End; k++ {
+		/*line eval/verdict.ergo:344:10*/ _ = k
+		/*line eval/verdict.ergo:345:2*/ lcs = append(lcs, 0)
 	}
-	/*line eval/verdict.ergo:346:1*/ i := len(x) - 1
-	/*line eval/verdict.ergo:347:1*/ for i >= 0 {
-		/*line eval/verdict.ergo:348:2*/ j := len(y) - 1
-		/*line eval/verdict.ergo:349:2*/ for j >= 0 {
-			/*line eval/verdict.ergo:350:3*/ cur := i*cols + j
-			/*line eval/verdict.ergo:351:3*/ if x[i] == y[j] {
-				/*line eval/verdict.ergo:352:4*/ lcs[cur] = lcs[(i+1)*cols+j+1] + 1
+	/*line eval/verdict.ergo:347:1*/ i := len(x) - 1
+	/*line eval/verdict.ergo:348:1*/ for i >= 0 {
+		/*line eval/verdict.ergo:349:2*/ j := len(y) - 1
+		/*line eval/verdict.ergo:350:2*/ for j >= 0 {
+			/*line eval/verdict.ergo:351:3*/ cur := i*cols + j
+			/*line eval/verdict.ergo:352:3*/ if x[i] == y[j] {
+				/*line eval/verdict.ergo:353:4*/ lcs[cur] = lcs[(i+1)*cols+j+1] + 1
 			} else {
-				/*line eval/verdict.ergo:353:10*/ if lcs[(i+1)*cols+j] >= lcs[i*cols+j+1] {
-					/*line eval/verdict.ergo:354:4*/ lcs[cur] = lcs[(i+1)*cols+j]
+				/*line eval/verdict.ergo:354:10*/ if lcs[(i+1)*cols+j] >= lcs[i*cols+j+1] {
+					/*line eval/verdict.ergo:355:4*/ lcs[cur] = lcs[(i+1)*cols+j]
 				} else {
-					/*line eval/verdict.ergo:356:4*/ lcs[cur] = lcs[i*cols+j+1]
+					/*line eval/verdict.ergo:357:4*/ lcs[cur] = lcs[i*cols+j+1]
 				}
 			}
-			/*line eval/verdict.ergo:358:3*/ j = j - 1
+			/*line eval/verdict.ergo:359:3*/ j = j - 1
 		}
-		/*line eval/verdict.ergo:360:2*/ i = i - 1
+		/*line eval/verdict.ergo:361:2*/ i = i - 1
 	}
-	/*line eval/verdict.ergo:362:1*/ lines := append(slices.Grow[[]string, string]([]string{}, 4), "\n--- left\n+++ right")
-	/*line eval/verdict.ergo:363:1*/ ii := 0
-	/*line eval/verdict.ergo:364:1*/ jj := 0
-	/*line eval/verdict.ergo:365:1*/ for ii < len(x) || jj < len(y) {
-		/*line eval/verdict.ergo:366:2*/ if ii < len(x) && jj < len(y) && x[ii] == y[jj] {
-			/*line eval/verdict.ergo:367:3*/ lines = append(lines, "\n  "+x[ii])
-			/*line eval/verdict.ergo:368:3*/ ii = ii + 1
-			/*line eval/verdict.ergo:369:3*/ jj = jj + 1
+	/*line eval/verdict.ergo:363:1*/ lines := append(slices.Grow[[]string, string]([]string{}, 4), "\n--- left\n+++ right")
+	/*line eval/verdict.ergo:364:1*/ ii := 0
+	/*line eval/verdict.ergo:365:1*/ jj := 0
+	/*line eval/verdict.ergo:366:1*/ for ii < len(x) || jj < len(y) {
+		/*line eval/verdict.ergo:367:2*/ if ii < len(x) && jj < len(y) && x[ii] == y[jj] {
+			/*line eval/verdict.ergo:368:3*/ lines = append(lines, "\n  "+x[ii])
+			/*line eval/verdict.ergo:369:3*/ ii = ii + 1
+			/*line eval/verdict.ergo:370:3*/ jj = jj + 1
 		} else {
-			/*line eval/verdict.ergo:370:9*/ if jj == len(y) || ii < len(x) && lcs[(ii+1)*cols+jj] >= lcs[ii*cols+jj+1] {
-				/*line eval/verdict.ergo:371:3*/ lines = append(lines, "\n- "+x[ii])
-				/*line eval/verdict.ergo:372:3*/ ii = ii + 1
+			/*line eval/verdict.ergo:371:9*/ if jj == len(y) || ii < len(x) && lcs[(ii+1)*cols+jj] >= lcs[ii*cols+jj+1] {
+				/*line eval/verdict.ergo:372:3*/ lines = append(lines, "\n- "+x[ii])
+				/*line eval/verdict.ergo:373:3*/ ii = ii + 1
 			} else {
-				/*line eval/verdict.ergo:374:3*/ lines = append(lines, "\n+ "+y[jj])
-				/*line eval/verdict.ergo:375:3*/ jj = jj + 1
+				/*line eval/verdict.ergo:375:3*/ lines = append(lines, "\n+ "+y[jj])
+				/*line eval/verdict.ergo:376:3*/ jj = jj + 1
 			}
 		}
 	}
-	/*line eval/verdict.ergo:378:1*/ return ergo.StringsJoin(lines, "")
+	/*line eval/verdict.ergo:379:1*/ return ergo.StringsJoin(lines, "")
 }
 
-//line eval/verdict.ergo:334
+//line eval/verdict.ergo:335
 
-//line eval/verdict.ergo:148:1
+//line eval/verdict.ergo:149:1
 func (s compiler_seval__Site) NativeSiteText() string {
-	/*line eval/verdict.ergo:149:1*/ return compiler_seval__pathBaseName(s.File) + ":" + strconv.FormatUint(uint64(s.Line), 10) + ":" + strconv.FormatUint(uint64(s.Col), 10)
+	/*line eval/verdict.ergo:150:1*/ return compiler_seval__pathBaseName(s.File) + ":" + strconv.FormatUint(uint64(s.Line), 10) + ":" + strconv.FormatUint(uint64(s.Col), 10)
 }
 
-//line eval/verdict.ergo:149
+//line eval/verdict.ergo:150
 
 //line check/store/function_claims.ergo:32:1
 func compiler_scheck_sstore__newFunctionClaims() compiler_scheck_sstore__FunctionClaims {
@@ -336370,35 +336374,35 @@ func (arena *compiler_seval__ValArena) WriteSliceElemCOW(v compiler_seval__Val, 
 
 //line eval/value.ergo:392
 
-//line eval/vm.ergo:1641:1
+//line eval/vm.ergo:1649:1
 func (prog *compiler_seval__Program) invokeCallbackSync(env *ergo__Env, vm *compiler_seval__VM, fnVal compiler_seval__Val, cbArgs []compiler_seval__Val, file uint32, node uint32) struct {
-	/*line eval/vm.ergo:1641:1*/ F0 compiler_seval__Val
-	/*line eval/vm.ergo:1641:1*/ F1 bool
-	/*line eval/vm.ergo:1641:1*/
+	/*line eval/vm.ergo:1649:1*/ F0 compiler_seval__Val
+	/*line eval/vm.ergo:1649:1*/ F1 bool
+	/*line eval/vm.ergo:1649:1*/
 } {
-	/*line eval/vm.ergo:1641:1*/ env.task.Check()
-	/*line eval/vm.ergo:1642:1*/ stopDepth := len(vm.Frames)
-	/*line eval/vm.ergo:1643:1*/ prog.execCallVal(env, vm, fnVal, cbArgs, uint32(0), file, node)
-	/*line eval/vm.ergo:1644:1*/ if vm.Ctl != uint8(0) {
-		/*line eval/vm.ergo:1645:2*/ return struct {
+	/*line eval/vm.ergo:1649:1*/ env.task.Check()
+	/*line eval/vm.ergo:1650:1*/ stopDepth := len(vm.Frames)
+	/*line eval/vm.ergo:1651:1*/ prog.execCallVal(env, vm, fnVal, cbArgs, uint32(0), file, node)
+	/*line eval/vm.ergo:1652:1*/ if vm.Ctl != uint8(0) {
+		/*line eval/vm.ergo:1653:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 bool
 		}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: false}
 	}
-	/*line eval/vm.ergo:1647:1*/ prog.runVMLoop(env, vm, stopDepth)
-	/*line eval/vm.ergo:1648:1*/ if vm.Ctl != uint8(0) {
-		/*line eval/vm.ergo:1649:2*/ return struct {
+	/*line eval/vm.ergo:1655:1*/ prog.runVMLoop(env, vm, stopDepth)
+	/*line eval/vm.ergo:1656:1*/ if vm.Ctl != uint8(0) {
+		/*line eval/vm.ergo:1657:2*/ return struct {
 			F0 compiler_seval__Val
 			F1 bool
 		}{F0: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F1: false}
 	}
-	/*line eval/vm.ergo:1651:1*/ return struct {
+	/*line eval/vm.ergo:1659:1*/ return struct {
 		F0 compiler_seval__Val
 		F1 bool
 	}{F0: vm.RetVal, F1: true}
 }
 
-//line eval/vm.ergo:1642
+//line eval/vm.ergo:1650
 
 //line eval/builtins.ergo:821:1
 func (prog *compiler_seval__Program) makeOptionSome(elemType uint32, val compiler_seval__Val) compiler_seval__Val {
@@ -340217,17 +340221,17 @@ func (na *compiler_seval__NativeObjArena) cursorMore(cid int) bool {
 
 //line eval/natives_data.ergo:505
 
-//line eval/verdict.ergo:138:1
+//line eval/verdict.ergo:139:1
 func compiler_seval__pathBaseName(p string) string {
-	/*line eval/verdict.ergo:139:1*/ norm := strings__ReplaceAll(p, "\\", "/")
-	/*line eval/verdict.ergo:140:1*/ idx := strings__LastIndex(norm, "/")
-	/*line eval/verdict.ergo:141:1*/ if idx < 0 {
-		/*line eval/verdict.ergo:142:2*/ return norm
+	/*line eval/verdict.ergo:140:1*/ norm := strings__ReplaceAll(p, "\\", "/")
+	/*line eval/verdict.ergo:141:1*/ idx := strings__LastIndex(norm, "/")
+	/*line eval/verdict.ergo:142:1*/ if idx < 0 {
+		/*line eval/verdict.ergo:143:2*/ return norm
 	}
-	/*line eval/verdict.ergo:144:1*/ return norm[idx+1:]
+	/*line eval/verdict.ergo:145:1*/ return norm[idx+1:]
 }
 
-//line eval/verdict.ergo:139
+//line eval/verdict.ergo:140
 
 //line check/expr/assign.ergo:19:1
 type compiler_scheck_sexpr__eqWork struct {

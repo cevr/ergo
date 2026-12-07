@@ -25,7 +25,7 @@ func usage() os.Exit {
 	os.Exit{Code: 2, Message: "usage: nb2traffic [-std STD] FILE.ergo"}
 }
 
-func checkOneFile(root string, std string, file string, src string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func checkOneFile(root string, std string, file string, src string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	fs.Writes.WriteFile(root+"/ergo.mod", "module prog\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot write ergo.mod"}
@@ -37,7 +37,7 @@ func checkOneFile(root string, std string, file string, src string) load.Program
 	try nb2.Check(root, std, []string{"."})
 }
 
-func lowerOneFile(host fs.Host, std string, file string, src string, result string) mir.Program fails fromcheck.Refused needs os.Process | fs.Files | fs.Writes | modcheck.Expander {
+func lowerOneFile(host fs.Host, std string, file string, src string, result string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs os.Process | fs.Files | fs.Writes | modcheck.Expander {
 	let tmp = match os.Process.Getenv("TMPDIR") {
 	case option.Some as v:
 		if v.Value != "" { v.Value } else { "/tmp" }
@@ -85,6 +85,12 @@ func run(host fs.Host, args []string) fails os.Exit needs os.Process | fs.Files 
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 	let prog = lowerOneFile(host, std, file, src, result) catch {
+	case nb2.CheckFailed as c:
+		let mut lines = []string{}
+		for f in c.Findings {
+			lines = lines.Append("nb2traffic: refused by the checker: " + nb2.FindingLine(f))
+		}
+		return os.Exit{Code: 1, Message: strings.Join(lines, "\n")}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2traffic: refused: " + r.Why}
 	}

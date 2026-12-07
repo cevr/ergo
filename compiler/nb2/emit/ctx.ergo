@@ -145,6 +145,15 @@ func slotOff(h Home) int {
 // signedKind is whether a value of type t is read sign-extended.
 func signedKind(t mir.Type) bool { t.Kind == mir.KInt }
 
+// scalarOf is local v's size and signedKind, read in place and not
+// through typeOf: typeOf returns part of c, so a helper that called it
+// would keep its Ctx, and every caller that passes *c (loadTo, storeFrom)
+// would copy the whole Ctx, program included, per emitted op (V2).
+func scalarOf(c Ctx, v int) (int, bool) {
+	let k = c.P.Funcs[c.fn].Locals[v]
+	(c.P.Types.Types[k].Size, signedKind(c.P.Types.Types[k]))
+}
+
 // loadTo puts width (1, 2, 4 or 8) bytes of local v, from byte off of its
 // value, in reg, sign-extended when signed. An Imm is a scalar: off is 0.
 func loadTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int, off int, width int, signed bool) {
@@ -156,9 +165,9 @@ func loadTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int, off int, width i
 	case Reg as r:
 		// The register holds the value extended as its type is signed: a
 		// read at another width or sign extends it again.
-		let t = typeOf(c, v)
+		let (size, sk) = scalarOf(c, v)
 		e.Move(reg, r.R)
-		if width < 8 && (width != t.Size || signed != signedKind(t)) {
+		if width < 8 && (width != size || signed != sk) {
 			e.Extend(reg, width, signed)
 		}
 	}
@@ -174,10 +183,10 @@ func storeFrom[E objfmt.Emitter](c Ctx, e mut E, v int, off int, reg uint8, widt
 	case Reg as r:
 		// A register home is a scalar written whole (regHomes admits only
 		// such writes): the value, extended as its type is signed.
-		let t = typeOf(c, v)
+		let (size, sk) = scalarOf(c, v)
 		e.Move(r.R, reg)
-		if t.Size < 8 {
-			e.Extend(r.R, t.Size, signedKind(t))
+		if size < 8 {
+			e.Extend(r.R, size, sk)
 		}
 	}
 }
