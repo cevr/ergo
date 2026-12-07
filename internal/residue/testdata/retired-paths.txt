@@ -1,8 +1,10 @@
 # Paths and module paths the layout move retired (scripts/reorg writes this
 # file; internal/residue TestNoRetiredPathIsNamed holds it).
 compiler/cmd/sketchfrontdump
+compiler/reflectread
 compiler/sketchfront
 compiler/sketchtest
+compiler/uiskipgen
 ergo.local/prototype
 internal/sketch
 internal/sketch/sketchtest
