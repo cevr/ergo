@@ -1460,6 +1460,16 @@ func takeRC(h mut rcHeap, f mir.Func, fi int, ins mir.Ins, at int, k0 int, kfn i
 	if k0 == kIns && ins.Op == mir.OCall {
 		writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), ls, counted, lrefs, r.muts)
 	}
+	if k0 == kIns && ins.Op == mir.OIfaceCall && mutRecv(h.p.Funcs, kfn) && r.muts.Len() > 0 {
+		// The receiver the callee ended with goes back into the interface
+		// value's cell (calleeRC moved it out).
+		let c = (*ls)[ins.A].cell
+		if c != 0 {
+			let mut es = h.cells[c].elems
+			es[0] = r.muts[0]
+			h.cells[c] = rcCell{..h.cells[c], elems: es}
+		}
+	}
 	if r.kind == RFail {
 		if ins.B < 0 {
 			return rcDefect("nb2 interp: unhandled failure")
@@ -1604,7 +1614,9 @@ func calleeRC(h mut rcHeap, f mir.Func, ins mir.Ins, ls mut []rv, counted []bool
 	if v.cell != 0 && checkCellLive(h, v.cell, ctx) {
 		let cc = h.cells[v.cell]
 		fnIdx = cc.elems[methodIdx+1].n
-		vs = vs.Append(dupVal(h, cc.elemTy, cc.elems[0], ctx))
+		// A cell receiver (mut, takesCell) moves to the callee, which
+		// writes it back (takeRC); any other is lent a count.
+		vs = vs.Append(if mutRecv(h.p.Funcs, fnIdx) { cc.elems[0] } else { dupVal(h, cc.elemTy, cc.elems[0], ctx) })
 	}
 	for x in ins.Xs {
 		if counted[x] {
