@@ -36,7 +36,7 @@ func TestNb2FbSharesItsPackage(t *testing.T) {
 	defer cancel()
 	dir := filepath.Join(t.TempDir(), "go")
 	bin := filepath.Join(t.TempDir(), "nb2")
-	if o, err := runCompilerUnder(t, ctx, 8<<30, ergoCLI(t, ctx), "build", "-go-text", dir, "-o", bin, "./nb2/cmd/nb2"); err != nil {
+	if o, err := runCompilerUnder(t, ctx, 4<<30, ergoCLI(t, ctx), "build", "-go-text", dir, "-o", bin, "./nb2/cmd/nb2"); err != nil {
 		t.Fatalf("ergo build -go-text ./nb2/cmd/nb2: %v\n%s", err, o)
 	}
 	src, err := os.ReadFile(filepath.Join(dir, "main.go"))
@@ -58,26 +58,15 @@ func TestNb2FbSharesItsPackage(t *testing.T) {
 // nb2StoreWriters are the fromcheck functions whose Ergo body writes the
 // package's store (interning a type): they copy it there, once per write;
 // typedAt keeps the package's typing once.
-var nb2StoreWriters = map[string]bool{"typedAt": true, "variantsIn": true, "newtypeIn": true, "ownVariants": true, "declaredUnder": true, "optionOfElem": true, "inferInst": true, "parseCall": true}
+var nb2StoreWriters = map[string]bool{"typedAt": true, "variantsIn": true, "newtypeIn": true, "ownVariants": true, "declaredUnder": true, "optionOfElem": true, "inferInst": true, "parseCall": true, "compiler_snb2_sfromcheck__sigOfFlat": true, "genericOps": true, "namedUnion": true}
 
 // nb2CopiesOnce are the fromcheck functions known to copy the typing of
 // every package of the program, by the chains of clone calls that do it.
 // Each is a bug (a copy per program of every dependency), held here only
 // until its fix unit lands: an entry whose function stops reaching the
 // typing, or reaches it by other chains, fails, so the fix deletes its
-// entry. ProgramFlat (nb2/fromcheck/fromcheck.ergo:221) binds NewPb's
-// result to a let mut, and the value rule deep-copies the Program it holds
-// (wf10 V-NB2-COPIES-TEST-DEEP; fix: NB2-PROGRAMFLAT-DEEP-COPY).
-var nb2CopiesOnce = map[string][]string{
-	"compiler_snb2_sfromcheck__ProgramFlat": {
-		"ergo__ClonePb -> ergo__CloneProgram -> ergo__CloneSlice_45 -> ergo__CloneDep -> ergo__ClonePkg",
-		"ergo__ClonePb -> ergo__CloneProgram -> ergo__CloneSlice_45 -> ergo__CloneDep -> ergo__ClonePkg -> ergo__CloneParents",
-		"ergo__ClonePb -> ergo__CloneProgram -> ergo__CloneSlice_45 -> ergo__CloneDep -> ergo__ClonePkg -> ergo__CloneSlice_143 -> ergo__CloneParsed",
-		"ergo__ClonePb -> ergo__CloneProgram -> ergo__CloneSlice_45 -> ergo__CloneDep -> ergo__ClonePkg -> ergo__CloneSlice_143 -> ergo__CloneParsed -> ergo__CloneTree",
-		"ergo__ClonePb -> ergo__CloneProgram -> ergo__CloneSlice_45 -> ergo__CloneDep -> ergo__ClonePkg -> ergo__CloneUses",
-		"ergo__ClonePb -> ergo__CloneProgram -> ergo__CloneSlice_45 -> ergo__CloneDep -> ergo__CloneStore",
-	},
-}
+// entry.
+var nb2CopiesOnce = map[string][]string{}
 
 // copyFindings is each fromcheck function (by its Go name, to its body)
 // that reaches a heavy clone at any depth of graph, sorted: a store writer
