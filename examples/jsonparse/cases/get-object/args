@@ -1,2 +1,3 @@
-print
+get
+/nested
 sample.json

@@ -5,15 +5,12 @@
 //	jsonparse min [-flat] FILE              FILE on one line
 //	jsonparse get [-flat] POINTER FILE      the value at POINTER (RFC 6901), indented
 //	jsonparse check [-flat] FILE            how many values FILE holds and how deep they nest
-//	jsonparse stats [-tree] FILE            values of each kind, depth, distinct keys
-//	jsonparse path [-tree] FILE POINTER     the value at POINTER (RFC 6901), indented
-//	jsonparse print [-tree] FILE            FILE on one line
+//	jsonparse stats FILE                    values of each kind, depth, distinct keys
 //	jsonparse gen -seed S -n N              write the workload of N records for seed S
 //
 // fmt, min, get and check read into package json by default and take
-// -flat for the dense flat tree of package flat; stats, path and print
-// read into package flat by default and take -tree for package json. The
-// two sides print the same bytes.
+// -flat for the dense flat tree of package flat; stats reads into package
+// flat. The two sides print the same bytes.
 //
 // A text that is not JSON fails with its line and column. This binary is
 // the only place that chooses the providers: the host's files.
@@ -27,7 +24,7 @@ import os
 import strconv
 
 // Usage is the text of a usage failure.
-let Usage = "usage: jsonparse fmt [-flat] FILE | min [-flat] FILE | get [-flat] POINTER FILE | check [-flat] FILE | stats [-tree] FILE | path [-tree] FILE POINTER | print [-tree] FILE | gen -seed S -n N"
+let Usage = "usage: jsonparse fmt [-flat] FILE | min [-flat] FILE | get [-flat] POINTER FILE | check [-flat] FILE | stats FILE | gen -seed S -n N"
 
 func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
 
@@ -61,10 +58,6 @@ func command(side app.Side, words []string) fails os.Exit needs io.Stdout | app.
 		try finish(app.Check(side, words[1]))
 	case ("stats", 2):
 		try finish(app.Stats(side, words[1]))
-	case ("path", 3):
-		try finish(app.Path(side, words[1], words[2]))
-	case ("print", 2):
-		try finish(app.Print(side, words[1]))
 	case _:
 		return usage()
 	}
@@ -83,20 +76,14 @@ func run(args []string) fails os.Exit needs io.Stdout | app.Documents {
 		io.Stdout.Print(workload.Document(seed, try amount(args[4])))
 		return
 	}
-	if args.Len() >= 2 && (args[1] == "-flat" || args[1] == "-tree") {
-		let side = if args[1] == "-flat" { app.Flat } else { app.Plain }
+	if args.Len() >= 2 && args[1] == "-flat" {
 		let mut words = []string{args[0]}
 		for i in 2..args.Len() {
 			words = words.Append(args[i])
 		}
-		return command(side, words)
+		return command(app.Flat, words)
 	}
-	let side = match args[0] {
-	case "stats" | "path" | "print":
-		app.Flat
-	case _:
-		app.Plain
-	}
+	let side = if args[0] == "stats" { app.Flat } else { app.Plain }
 	command(side, args)
 }
 
