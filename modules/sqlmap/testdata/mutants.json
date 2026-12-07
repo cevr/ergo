@@ -64,6 +64,108 @@
       "killers": [
         "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
       ]
+    },
+    {
+      "name": "sqlmap-fold-text-key-not-null",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "columnDef",
+      "from": "\tlet isRowid = key && !descPK && ty == Integer",
+      "to": "\tlet isRowid = key && !descPK",
+      "rule": "Only an INTEGER PRIMARY KEY (without DESC) is a rowid alias; a TEXT PRIMARY KEY is nullable unless NOT NULL.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-add-column-dropped",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "alterTable",
+      "from": "\t\tlet updated = Table{..tb, Columns: tb.Columns.Append(col)}",
+      "to": "\t\tlet updated = if col.Name == \"\" { Table{..tb, Columns: tb.Columns.Append(col)} } else { tb }",
+      "rule": "ALTER TABLE ADD COLUMN appends the new column to the table.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-rename-keeps-old-name",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "alterTable",
+      "from": "\t\t\tcols = cols.Append(if k == cidx { Column{..c, Name: newCol} } else { c })",
+      "to": "\t\t\tcols = cols.Append(if k == cidx && newCol == \"\" { Column{..c, Name: newCol} } else { c })",
+      "rule": "ALTER TABLE RENAME COLUMN renames the column to the new name.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-drop-column-kept",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "alterTable",
+      "from": "\t\t\tif k != cidx {\n\t\t\t\tcols = cols.Append(c)\n\t\t\t}",
+      "to": "\t\t\tif k != cidx || k == cidx {\n\t\t\t\tcols = cols.Append(c)\n\t\t\t}",
+      "rule": "ALTER TABLE DROP COLUMN removes the dropped column from the table.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-if-not-exists-replaces",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "createTable",
+      "from": "\tif ifNotExists && existingIdx >= 0 {\n\t\treturn (tables, j)\n\t}",
+      "to": "\tif ifNotExists && existingIdx >= 0 {\n\t\treturn (replaceTable(tables, existingIdx, Table{Name: name, Columns: cols}), j)\n\t}",
+      "rule": "CREATE TABLE IF NOT EXISTS keeps the existing table untouched when a table with that name already exists.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-table-key-not-null",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "parseTableConstraint",
+      "from": "\t\t\tif inPK {\n\t\t\t\tout = out.Append(Column{..c, PrimaryKey: true, Rowid: single && c.Type == Integer})\n\t\t\t}",
+      "to": "\t\t\tif inPK {\n\t\t\t\tout = out.Append(Column{..c, NotNull: true, PrimaryKey: true, Rowid: single && c.Type == Integer})\n\t\t\t}",
+      "rule": "Columns in a table-level PRIMARY KEY remain nullable unless explicitly declared NOT NULL (except a single INTEGER column rowid alias).",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
     }
   ]
 }
