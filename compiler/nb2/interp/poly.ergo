@@ -129,6 +129,9 @@ func callOut(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, fn int, r Resul
 // compiler/nativert's ergo_std.c does; a symbol it does not model is a
 // defect that names it (a refusal, never a value).
 func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
+	if isHostOp(name) {
+		return hostValue(try hostTake(m, name, args))
+	}
 	match name {
 	case "ergo_io_print":
 		m.Out.WriteString(args[0].S)
@@ -162,16 +165,6 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		IntV(0)
 	case "ergo_io_stderr_is_terminal":
 		IntV(0)
-	case "ergo_fs_read_file":
-		let a = try hostFile(m.Files, name, args[0].S)
-		V{..unit(), Xs: []V{V{..unit(), S: a.Text}, IntV(a.Errno)}}
-	case "ergo_fs_read_dir":
-		let a = try hostFile(m.Files, name, args[0].S)
-		let mut ns = []V{}
-		for s in a.Names {
-			ns = ns.Append(V{..unit(), S: s})
-		}
-		V{..unit(), Xs: []V{sharedV(ns, 0), IntV(a.Errno)}}
 	case "ergo_std_find_substring":
 		IntV(strings.Index(args[0].S, args[1].S))
 	case "ergo_std_count_substring":
