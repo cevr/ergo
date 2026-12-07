@@ -189,6 +189,45 @@
       "to": "\tif false {\n\t\tt.Key(\"hangs\")\n",
       "rule": "A row's hangs (scripts/mutants Mutant.Hangs) survives a round trip of the ledger.",
       "killers": ["compiler/mutants:law:LedgerRoundTripPreservesRows"]
+    },
+    {
+      "name": "mutants-derive-conform-drop-stmt-catch-arm",
+      "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "visitCatchArm",
+      "from": "\t\temitDropStmt(ctx, st, isLast && valueTail, false)\n\t\tvisitStmt(ctx, st, isLast && valueTail, false)\n",
+      "to": "\t\tlet _ = isLast && valueTail\n\t\tvisitStmt(ctx, st, isLast && valueTail, false)\n",
+      "rule": "drop-stmt visits catch arm bodies (dropping AssignStmt and non-tail ExprStmt), matching internal/stage0/mutantderive.",
+      "killers": ["compiler/mutants:TestDropStmtCoversVoidTailCaseAndCatchArms"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestDropStmtCoversVoidTailCaseAndCatchArms"]
+      }
+    },
+    {
+      "name": "mutants-derive-conform-return-zero-whole-body",
+      "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "collectReturnZero",
+      "from": "\tif ctx.normalRetCount == 0 {\n\t\tlet repl = \"{}\"\n",
+      "to": "\tif false && ctx.normalRetCount == 0 {\n\t\tlet repl = \"{}\"\n",
+      "rule": "return-zero replaces the whole function body with {} for zero-result functions (and {<zero>} for 1-result functions), matching internal/stage0/mutantderive.",
+      "killers": ["compiler/mutants:TestReturnZeroReplacesWholeBody"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestReturnZeroReplacesWholeBody"]
+      }
+    },
+    {
+      "name": "mutants-derive-conform-drop-fails-returned-skip",
+      "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "collectDropFails",
+      "from": "\t\tif teKey != \"\" {\n\t\t\tmatch retErrs.Get(teKey) {\n",
+      "to": "\t\tif false && teKey != \"\" {\n\t\t\tmatch retErrs.Get(teKey) {\n",
+      "rule": "drop-fails drops an unused error type from the fails row and skips failure types the body returns, matching internal/stage0/mutantderive.",
+      "killers": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"]
+      }
     }
   ]
 }
