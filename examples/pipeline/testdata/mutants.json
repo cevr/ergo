@@ -512,6 +512,22 @@
       "killers": [
         "examples:pipeline"
       ]
+    },
+    {
+      "name": "pipeline-scene-minint-seed",
+      "origin": "wf10/conv V-CONV-PIPELINE-SCENE-MININT",
+      "file": "examples/pipeline/pipeline/scene.ergo",
+      "from": "\tlet cfg = gen.Config{Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}\n",
+      "to": "\tlet rawSeed = if seed < 0 { -seed } else { seed }\n\tlet _ = bits.Unsigned64(int64(seed))\n\tlet cfg = gen.Config{Seed: uint64(rawSeed) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}\n",
+      "rule": "A seed's bits, MinInt's included, are read without a conversion of a negation that leaves them negative: the old rawSeed form panics at MinInt (the 459 deep runner's 'does not fit uint64'), so SceneAgreesWithStoryMinIntSeed fails. The let _ keeps the import a compilable tree needs while the row restores the old form.",
+      "anchor": {
+        "tests": [
+          "examples:pipeline"
+        ]
+      },
+      "killers": [
+        "examples:pipeline"
+      ]
     }
   ]
 }

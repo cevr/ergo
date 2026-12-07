@@ -1,0 +1,7 @@
+// Ambient has one provider, the program entry: no context binds it, a
+// value of Ambient included (stdlib.md, Host packages 3).
+func g() int needs Ambient { 1 }
+
+func Rebind(a Ambient) int {
+	with context { Ambient: a } { g() }
+}

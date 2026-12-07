@@ -144,8 +144,6 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Concurrent parameter**: A function parameter that the callee runs on another task while another run or the caller may run. It is written `own` (ESC1, 2026-11-11; q168); no separate clause marks it, and an argument to it may not assign captured locals. The fact is always the written `own`; the compiler does not infer it (decision, 2026-11-12).
 
-**Replayable parameter**: A function parameter that may run more than once, such as a transaction body. It may not assign captured locals, use channels or consume a resource, and its footprint holds only `sync.Tx`.
-
 **Borrow**: A `mut T` (also spelled `*T`) parameter or receiver: the write-in-place mode, beside the read default and `own` ([grammar](docs/spec/grammar.md#declarations) Declarations 18; a Go binding keeps `*T`, Go's pointer). It is never nil, stored, returned, sent or captured by `go`, and two mutable borrows of one value must not overlap. A value converted from it, to an operation type or a Go interface, keeps its lifetime ([types](docs/spec/types.md#borrows) Borrows 6), and it instantiates no type parameter: a generic function that writes through its argument declares `x mut T`, and a constraint's operation that writes is declared `mut` (Borrows 7; [types](docs/spec/types.md#generics) Generics 2). A **mapped text**, `fs.Text`, is a borrow of its `fs.Mapped` with no `*` written: it is never stored, returned or converted, and every use of it is a use of its Mapped, so none follows `Close` (Borrows 8).
 
 **Resource**: A value whose type implements the prelude's `Closer` (its clause names it, or an operation type that includes it), an operation type that includes `Closer` or has an operation that takes a resource, or a record, union, tuple, slice, `Map` or `Option` that holds one (resources R1, R34). A task is owned by its frame; an actor handle is a shared handle, not a resource. Its owner scope releases it. See [resources](docs/spec/resources.md).
@@ -244,7 +242,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Notation exception**: A syntax form admitted without an unrepresentability argument because it desugars one-to-one, at parse time, into ordinary calls and adds no checking, typing, evaluation order or runtime behavior.
 
-**Compiler-known construct**: A form whose meaning the compiler must know for checking, inference, plan facts, inspection or special lowering. By owner direction (2026-10-09) it is spelled as syntax or a predeclared language identifier. In the Go-shaped language: `try`, `catch`, `needs`, `provides`, `context`, `machine`, `go` and `with`. A dot form is never one: `timeout.After` is an ordinary library function over the kernel primitives `go`, `Task.Stop` and `Scheduler`, and the prototype's name-keyed handling of it is a recorded exception ([spec README, Gap 31](docs/spec/README.md#gaps)).
+**Compiler-known construct**: A form whose meaning the compiler must know for checking, inference, plan facts, inspection or special lowering. By owner direction (2026-10-09) it is spelled as syntax or a predeclared language identifier. In the Go-shaped language: `try`, `catch`, `needs`, `context`, `machine`, `go` and `with`. A dot form is never one: `timeout.After` is an ordinary library function over the kernel primitives `go`, `Task.Stop` and `Scheduler`, and the prototype's name-keyed handling of it is a recorded exception ([spec README, Gap 31](docs/spec/README.md#gaps)).
 
 **Predeclared language identifier**: A name the language specification defines in every package without an import or library declaration, following Go's predeclared `len` and `error`, such as `with`, `duration` and the prelude types. Capability services are not predeclared language identifiers, even when the compiler declares them.
 
@@ -670,7 +668,7 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Fact table**: What the checker knows about one package, as rows that tools read instead of walking typed trees: its symbols, its sites, their positions, and relations (union to variant, caller to callee, operation to its provider, machines). A table names a symbol of another package by its handle, never by a pointer. Std `code` answers from them, and `ergo code` is its command line ([code](docs/spec/code.md)).
 
-**Site**: One place in source that names a symbol, with a kind: `def`, `read`, `write`, `call`, `typeuse`, `construct`, `match`, `import`, `needs`, `fails`, `provides`, `binds` or `handles`. References, type uses and the uses in a signature are one question with a kind filter.
+**Site**: One place in source that names a symbol, with a kind: `def`, `read`, `write`, `call`, `typeuse`, `construct`, `match`, `import`, `needs`, `fails`, `binds` or `handles`. References, type uses and the uses in a signature are one question with a kind filter.
 
 **Handle**: The printable, stable name of a declaration: its package's import path, a dot and its name (`calc/ast.Parse`), with a member after its type (`calc/ast.Token.Kind`) and a parameter after its function (`calc/ast.Parse.src`). One declaration has one handle, and the declaration at a handle prints that handle back. A local that its declaration binds more than once has none and is named by its position.
 

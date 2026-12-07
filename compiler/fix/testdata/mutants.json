@@ -210,6 +210,46 @@
       "to": "\tfor i in 0..nFileMoves {\n\t\tsteps = steps.Append(RenameStep{Phase: 2, Kind: \"file\", From: fileTmp[i], To: fileTo[i]})\n\t}\n\tfor i in 0..nFileMoves {\n\t\tsteps = steps.Append(RenameStep{Phase: 1, Kind: \"file\", From: fileFrom[i], To: fileTmp[i]})\n\t}",
       "rule": "Two-phase planning emits Phase 1 temporary moves before Phase 2 final renames.",
       "killers": ["compiler/fix:law:FileCaseTwoPhasePlanSeparatesPhases"]
+    },
+    {
+      "name": "fix-docstrings-skips-directives",
+      "origin": "wf10 DOC-FIX-CORE",
+      "file": "compiler/fix/docstrings.ergo",
+      "decl": "isRewritableLineComment",
+      "from": "\tstrings.HasPrefix(txt, \"//\") && !strings.HasPrefix(txt, \"////\") && !syntax.IsDirectiveText(txt)",
+      "to": "\tstrings.HasPrefix(txt, \"//\") && !strings.HasPrefix(txt, \"////\")",
+      "rule": "DocStringsSource keeps directive lines (// ergo:..., // ergo-lint-disable-next-line, // Code generated ...) as // instead of rewriting them to ///.",
+      "killers": ["compiler/fix:law:DocStringsRewriteAddsOnlyOneSlash"]
+    },
+    {
+      "name": "fix-docstrings-skips-generated",
+      "origin": "wf10 DOC-FIX-CORE",
+      "file": "compiler/fix/docstrings.ergo",
+      "decl": "DocStringsSource",
+      "from": "\tif lint.IsGeneratedSource(src) {\n\t\treturn src\n\t}",
+      "to": "\tif false && lint.IsGeneratedSource(src) {\n\t\treturn src\n\t}",
+      "rule": "DocStringsSource returns generated files (// Code generated ... DO NOT EDIT.) unchanged.",
+      "killers": ["compiler/fix:law:DocStringsRewriteAddsOnlyOneSlash"]
+    },
+    {
+      "name": "fix-docstrings-idempotent",
+      "origin": "wf10 DOC-FIX-CORE",
+      "file": "compiler/fix/docstrings.ergo",
+      "decl": "DocStringsSource",
+      "from": "\t\tif syntax.IsDocGroup(p, g) {\n\t\t\tcontinue\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tcontinue\n\t\t}",
+      "rule": "DocStringsSource is idempotent and leaves existing /// doc groups untouched.",
+      "killers": ["compiler/fix:law:DocStringsIdempotent"]
+    },
+    {
+      "name": "fix-docstrings-skips-refused",
+      "origin": "wf10 DOC-FIX-CORE",
+      "file": "compiler/fix/docstrings.ergo",
+      "decl": "DocStringsSource",
+      "from": "\t\tif !kept[g] {\n\t\t\tcontinue\n\t\t}",
+      "to": "\t\tif false && !kept[g] {\n\t\t\tcontinue\n\t\t}",
+      "rule": "DocStringsSource leaves refused comments (unexported, body, trailing, detached, import, test, machine entry, context entry) as //.",
+      "killers": ["compiler/fix:law:DocStringsWrittenGroupsAttach"]
     }
   ]
 }

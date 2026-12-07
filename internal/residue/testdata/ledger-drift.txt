@@ -119,7 +119,6 @@ row	internal/stage0/syntax	format-equation-as-block	from	2fbc028e91
 row	internal/stage0/syntax	format-hashing-dropped	from	2fbc028e91
 row	internal/stage0/syntax	orp-format-one-alt	from	2fbc028e91
 row	internal/stage0/syntax	tskip-format-drops-reason	from	2fbc028e91
-row	modules/clientgen	emit-member-dropped	from	03ac3a810c
 row	modules/qualify	under-lists-the-whole-store	killer	-
 row	runtime	bs1-missing-import	from	aa8dfb4473
 row	runtime	fusion-embed-drops-fuse	from	aa8dfb4473

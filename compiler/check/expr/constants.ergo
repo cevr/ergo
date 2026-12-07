@@ -1,0 +1,165 @@
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strconv
+
+// constIndex checks the constant index or slice bound x as Go does
+// (expr.go intIndex): a negative one is S108. It is x's value when x is a
+// constant integer that is not negative and fits int.
+func constIndex(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[int] {
+	let c = constIndexValue(s, k, *t, x)
+	if !c.ok || c.huge {
+		return option.None
+	}
+	if c.neg {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "the index \(constIntText(c)) is negative"})
+		return option.None
+	}
+	if c.mag > uint64(9223372036854775807) {
+		return option.None
+	}
+	option.Some{int(c.mag)}
+}
+
+// constIndexValue is the value of the constant integer expression x: a
+// literal, its arithmetic, or an integer conversion of one that holds it
+// (one that does not is the conversion's own S108).
+func constIndexValue(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) intConst {
+	let p = k.Parsed[t.file]
+	let c = evalIntConst(p, x)
+	if c.ok {
+		return c
+	}
+	let bad = intConst{ok: false, neg: false, mag: uint64(0), huge: false}
+	let u = unparenExpr(p.Tree, x)
+	if syntax.KindOf(p.Tree, u) != syntax.KCallExpr {
+		return bad
+	}
+	let ce = syntax.CallExprOf(p.Tree, u)
+	if syntax.Len(ce.Args) != 1 {
+		return bad
+	}
+	let ft = types.Resolve(s, envOf(*s, k, t), ce.Fun)
+	if !valid(*s, ft) {
+		return bad
+	}
+	let ord = basicOrdOf(*s, underType(s, k, k.facts, ft))
+	let a = constIndexValue(s, k, t, syntax.Item(p.Tree, ce.Args, 0))
+	if !isIntOrd(ord) || !a.ok || intOverflows(a, ord) {
+		return bad
+	}
+	a
+}
+
+// constStringLen is the length in bytes of x when it is a string literal.
+func constStringLen(k Pkg, t Typer, x dense.ID[syntax.Node]) option.Option[int] {
+	match constString(k, t, x) {
+	case option.Some{v}:
+		option.Some{v.Len()}
+	case option.None:
+		option.None
+	}
+}
+
+// constKeyText is the constant map key x of the type kt as Go writes a
+// constant (ExactString): an integer or a string this checker evaluates;
+// "" for any other key.
+func constKeyText(s mut store.Store, k Pkg, t Typer, kt dense.ID[store.TKey], x dense.ID[syntax.Node]) string {
+	let u = underType(s, k, k.facts, kt)
+	if store.KindOfType(*s, u) != store.KBasic {
+		return ""
+	}
+	let ord = basicOrdOf(*s, u)
+	if isIntOrd(ord) {
+		let c = constIndexValue(s, k, t, x)
+		return if c.ok && !c.huge && !intOverflows(c, ord) { constIntText(c) } else { "" }
+	}
+	if ord != bString {
+		return ""
+	}
+	match constString(k, t, x) {
+	case option.Some{v}:
+		strconv.Quote(v)
+	case option.None:
+		""
+	}
+}
+
+// constString is the value of x when it is a string literal.
+func constString(k Pkg, t Typer, x dense.ID[syntax.Node]) option.Option[string] {
+	let p = k.Parsed[t.file]
+	let u = unparenExpr(p.Tree, x)
+	if syntax.KindOf(p.Tree, u) != syntax.KBasicLit {
+		return option.None
+	}
+	let tok = syntax.BasicLitOf(p.Tree, u).Tok
+	if syntax.TokKind(p, tok) != syntax.String {
+		return option.None
+	}
+	let v = strconv.Unquote(syntax.TokText(p, tok)) catch { case strconv.Malformed: return option.None }
+	option.Some{v}
+}
+
+// checkConstIndex checks the constant index ix of an array of type at or
+// of a string literal base (expr.go index): it is within the length.
+func checkConstIndex(s mut store.Store, k Pkg, t mut Typer, base dense.ID[syntax.Node], at dense.ID[store.TKey], ix dense.ID[syntax.Node]) {
+	let i = match constIndex(s, k, t, ix) {
+	case option.Some{v}:
+		v
+	case option.None:
+		return
+	}
+	if store.KindOfType(*s, at) == store.KArray {
+		let n = store.ArrayLen(*s, at)
+		if i >= n {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ix, Code: "S108", Message: "index \(i) is out of bounds of \(typePrint(*s, k, *t, at)), whose length is \(n)"})
+		}
+		return
+	}
+	match constStringLen(k, *t, base) {
+	case option.Some{n}:
+		if i >= n {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ix, Code: "S108", Message: "index \(i) is out of bounds of a string of length \(n)"})
+		}
+	case option.None:
+	}
+}
+
+// checkSliceBounds checks the constant bounds of the slice se, of type
+// xt when known (expr.go sliceExpr): each within the length of an array
+// or a string literal, and in order.
+func checkSliceBounds(s mut store.Store, k Pkg, t mut Typer, se syntax.SliceExpr, xt option.Option[dense.ID[store.TKey]]) {
+	let mut limit = match constStringLen(k, *t, se.X) {
+	case option.Some{n}:
+		n
+	case option.None:
+		-1
+	}
+	match xt {
+	case option.Some{a}:
+		let u = underType(s, k, k.facts, a)
+		if store.KindOfType(*s, u) == store.KArray {
+			limit = store.ArrayLen(*s, u)
+		}
+	case option.None:
+	}
+	let mut last = -1
+	for b in []dense.Opt[syntax.Node]{se.Low, se.High, se.Max} {
+		match dense.Unpack(b) {
+		case option.Some{e}:
+			match constIndex(s, k, t, e) {
+			case option.Some{v}:
+				if limit >= 0 && v > limit {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: e, Code: "S108", Message: "the slice bound \(v) is out of bounds of length \(limit)"})
+				} else if last >= 0 && v < last {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: e, Code: "S108", Message: "the slice bounds are out of order: \(v) is less than \(last)"})
+				}
+				last = v
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+}

@@ -36,8 +36,8 @@
     {
       "name": "emit-member-dropped", "origin": "wf10 GEN-EMIT",
       "file": "modules/clientgen/emit/plan.ergo",
-      "from": "\t\tout = out.Append(try fieldOf(index, m, op, input))\n",
-      "to": "\t\tif input || len(out) == 0 {\n\t\t\tout = out.Append(try fieldOf(index, m, op, input))\n\t\t}\n",
+      "from": "\t\tout = out.Append(try fieldOf(index, m, op))\n",
+      "to": "\t\tif input || out.Len() == 0 {\n\t\t\tout = out.Append(try fieldOf(index, m, op))\n\t\t}\n",
       "rule": "Each output member is read from exactly one place: EveryMemberIsBound (drawn outputs hold several members).",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
     },
@@ -112,6 +112,58 @@
       "to": "\tcase smithy.Union:\n\t\tTString\n\tcase smithy.IntEnum | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:\n\t\tRefused{",
       "rule": "A shape the emitter cannot write stays a typed refusal naming it: UnionInBodyIsRefused, and case s3-union of examples/clientgen.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+    },
+    {
+      "name": "clientgen-streamed-identity-reraise", "origin": "wf10 GEN-CATCH-TRY-CLIENTGEN",
+      "file": "modules/clientgen/emit/write.ergo",
+      "from": "let resp = try a.net.SendInto(",
+      "to": "let resp = a.net.SendInto(",
+      "rule": "A streamed call's catch is partial: the emitted call starts with try and has no identity re-raise of RequestFailed or SinkFailed: StreamedOpsEmitPartialTryCatch.",
+      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["modules/clientgen/emit:law:StreamedOpsEmitPartialTryCatch", "examples:modules/clientgen"]
+    },
+    {
+      "name": "emit-cf-body-key-is-member-name",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/clientgen/emit/cloudflare.ergo",
+      "decl": "cfWhereOf",
+      "from": "\tCfBody{m.Name}",
+      "to": "\tCfBody{fieldName(m.Name)}",
+      "rule": "A body member's JSON key is the model's member name (created_on), not the record field (CreatedOn): CloudflareEmissionShapes asserts both keys.",
+      "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
+      "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
+    },
+    {
+      "name": "emit-cf-label-unescaped",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/clientgen/emit/cloudflare.ergo",
+      "decl": "cfPaths",
+      "from": "\t\t\traw = raw.Append(\"\\(rt).Label(r.\\(name), \\(l.Greedy))\")",
+      "to": "\t\t\traw = raw.Append(\"r.\" + name)",
+      "rule": "A path label's raw path is escaped by cf.Label, its \"/\" kept when greedy: CloudflareEmissionShapes asserts the emitted cf.Label call.",
+      "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
+      "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
+    },
+    {
+      "name": "emit-cf-deep-query-in-body",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/clientgen/emit/cloudflare.ergo",
+      "decl": "cfWhereOf",
+      "from": "\tif has(m.Traits, \"com.cloudflare.protocols#deepQuery\") {",
+      "to": "\tif has(m.Traits, \"com.cloudflare.protocols#deepQuery\") && m.Name == \"\" {",
+      "rule": "A deep query member is a query member.field, never a body member: CloudflareEmissionShapes asserts the emitted filter.exact and filter.present fields.",
+      "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
+      "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
+    },
+    {
+      "name": "emit-cf-required-as-add",
+      "origin": "V-DISTILLED-CF-R2-EMIT",
+      "file": "modules/clientgen/emit/cloudflare.ergo",
+      "decl": "cfWrite",
+      "from": "\t\tif f.Required {\n\t\t\treturn \"\\tps = \\(rt).Field(ps, \\(quote(key)), v.\\(f.Name), \\(cfWriterOf(f.Ty)))\"\n\t\t}",
+      "to": "\t\tif f.Required && key == \"\" {\n\t\t\treturn \"\\tps = \\(rt).Field(ps, \\(quote(key)), v.\\(f.Name), \\(cfWriterOf(f.Ty)))\"\n\t\t}",
+      "rule": "A required body member is written by cf.Field (always there), an optional one by cf.Add: CloudflareEmissionShapes asserts the name field's cf.Field.",
+      "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
+      "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
     }
   ]
 }
