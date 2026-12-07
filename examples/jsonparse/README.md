@@ -7,9 +7,7 @@ jsonparse fmt [-flat] FILE              # FILE indented
 jsonparse min [-flat] FILE              # FILE on one line
 jsonparse get [-flat] POINTER FILE      # the value at POINTER (RFC 6901), indented
 jsonparse check [-flat] FILE            # how many values FILE holds and how deep they nest
-jsonparse stats [-tree] FILE            # values of each kind, depth, distinct keys
-jsonparse path [-tree] FILE POINTER     # the value at POINTER (RFC 6901), indented
-jsonparse print [-tree] FILE            # FILE on one line
+jsonparse stats FILE                    # values of each kind, depth, distinct keys
 jsonparse gen -seed S -n N              # write the workload: an array of N records for seed S
 ```
 
@@ -36,9 +34,9 @@ jsonparse: malformed.json:3:19: expected a value, found ","
 - **Typed failures with positions.** `json.Parse` fails with `text.Malformed{Offset, Line, Col, Reason}`; `json.Get` fails with `BadPointer | NoValue`; `app.Load` turns them into the line the user reads.
 - **Laws against models.** `json.PrintParsesBack` prints generated values both ways and reads them back; `json.PointersReachTheirPlaces` gets every place of a generated value by its pointer. `app.Documents.Repeatable` is the document contract's law, run on both providers.
 
-## The dense flat tree (`-flat` / `stats`, `path`, `print`)
+## The dense flat tree (`-flat`)
 
-`stats`, `path` and `print` default to the dense flat tree of package `flat` (and take `-tree` to use package `json`); `fmt`, `min`, `get` and `check` default to package `json` and take `-flat` for `flat`. Package `flat` uses the data-oriented layout of Yuku's and Zig's ASTs on `dense` stores:
+`stats` defaults to the dense flat tree of package `flat`; `fmt`, `min`, `get` and `check` default to package `json` and take `-flat` for `flat`. Package `flat` uses the data-oriented layout of Yuku's and Zig's ASTs on `dense` stores:
 - every value is named by a 4-byte `dense.ID[Node]` and kept in three hand columns (`kind`, `a`, `b`, 9 bytes with no pointer);
 - array items are runs of a `dense.Pool` of ids, and object members are runs of a `dense.Pool` of `Member`;
 - a number or plain ASCII string is a span of the source; every key and escaped string is interned in `Keys`;
