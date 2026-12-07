@@ -1,0 +1,3 @@
+// Bad is an error type: a named struct an error row names.
+
+type Bad { why string }
