@@ -1,0 +1,101 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import strings
+
+// embedded lowers the call n of embed.File[T]("lit") (a call whose callee
+// is the wrapper the checker marks Builtin "embedded"): the bytes of the
+// asset the checker read for that call (load.Program's Assets) as one
+// constant, a string for T = string and that constant's bytes for
+// T = []byte. The wrapper's body is never lowered, and no file is read
+// here: a call the checker recorded no asset for (a tree, a pattern, a
+// non-literal argument) is refused.
+func embedded(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
+	let call = try pnode(pb, fb, n)
+	let mut at = -1
+	for i, a in pb.prog.Assets {
+		if a.Unit == fb.pkg && a.Call == call {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		let p = try parsedOf(pb, fb)
+		let pos = syntax.PositionOf(syntax.LinesOf(syntax.SourceOf(p)), syntax.NodePos(p, n))
+		let where = "\((try typedOf(pb, fb)).K.Files[fb.file].Name):\(pos.Line):\(pos.Column)"
+		// A tree is a T other than string and []byte (an embed.FS) or a
+		// literal pattern with a '*'; any other call is one file whose bytes
+		// the program does not carry.
+		let t = typeOf(pb, fb, n) catch { case Refused: -1 }
+		let oneFile = t >= 0 && (pb.tab.Types[t].Kind == mir.KString || pb.tab.Types[t].Kind == mir.KSlice && pb.tab.Types[t].Elem == mir.Int(&pb.tab, 1, false))
+		if !oneFile || syntax.Len(ce.Args) == 1 && strings.Contains(try text(pb, fb, syntax.Item(p.Tree, ce.Args, 0)), "*") {
+			return refuse("builtin: embed.File of a tree is not lowered (\(where))")
+		}
+		return refuse("builtin: the program holds no asset for this embed.File call (\(where)): the checker recorded no bytes for it")
+	}
+	let t = try typeOf(pb, fb, n)
+	let k = pb.tab.Types[t].Kind
+	let bytes = k == mir.KSlice && pb.tab.Types[t].Elem == mir.Int(&pb.tab, 1, false)
+	if k != mir.KString && !bytes {
+		let fun = try text(pb, fb, ce.Fun)
+		return refuse("builtin: an embedded file of type \(fun[strings.Index(fun, "[")+1 : fun.Len()-1]) (neither string nor []byte) is not lowered")
+	}
+	let si = strIndex(pb, pb.prog.Assets[at].Bytes.Text())
+	let s = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OStr, s, si, -1, -1))
+	if !bytes {
+		return s
+	}
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OStringBytes, d, s, -1, -1))
+	d
+}
+
+let embedStd = "// File embeds the asset matched by pattern as type T.\n//\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
+
+let embedMain = "import embed\n\nlet first = embed.File[string](\"a.txt\")\n\nfunc Main(argc int) string {\n\tlet b = embed.File[[]byte](\"b.txt\")\n\tfirst + \"\\(len(b))\" + embed.File[string](\"a.txt\")\n}\n"
+
+// EmbeddedFileIsItsBytes: a program embedding a.txt twice (as string)
+// and b.txt (as []byte) returns a.txt's bytes, b.txt's length and a.txt's
+// bytes again on the interpreter, each call its own asset; the asset two
+// calls share is one constant.
+law EmbeddedFileIsItsBytes(text string) {
+	let a = "a:" + text
+	let b = "b:" + text + "!"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/embed") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	let paths = []string{"/std/embed/embed.ergo", "/m/ergo.mod", "/m/p.ergo", "/m/a.txt", "/m/b.txt"}
+	let bodies = []string{embedStd, "module m\n", embedMain, a, b}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut shared = 0
+		for s in prog.Strs {
+			if s == a {
+				shared += 1
+			}
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		shared == 1 && res.Kind == interp.RValue && res.V.S == a+"\(b.Len())"+a
+	}
+}
