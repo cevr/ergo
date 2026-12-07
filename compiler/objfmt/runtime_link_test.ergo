@@ -135,3 +135,18 @@ test LinkRefusesThreadLocalObjects {
 		assert strings.Contains(reason, "thread-local section .tdata")
 	}
 }
+
+// RodataWordSharesOnlyEqualBits: one .rodata word holds one value (the
+// float a constant reads in place): a second read of the same bits is the
+// same word, and a read of other bits is a word of its own. Sharing a word
+// between two values would make the in-place read the other float. Kills
+// objfmt-rodata-word-shared-by-wrong-value alone.
+test RodataWordSharesOnlyEqualBits {
+	let mut o = NewObject(ArchX86_64)
+	let one = RodataWord(&o, uint64(0x3ff0000000000000))
+	let two = RodataWord(&o, uint64(0x4000000000000000))
+	let again = RodataWord(&o, uint64(0x3ff0000000000000))
+	assert one != two
+	assert one == again
+	assert o.WordBits.Len() == 2
+}
