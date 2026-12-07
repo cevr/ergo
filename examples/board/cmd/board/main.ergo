@@ -7,7 +7,6 @@ import github.com/cevr/ergo/modules/board/board/boardcli
 import github.com/cevr/ergo/modules/board/board/boardrpc
 import github.com/cevr/ergo/modules/board/identity
 import github.com/cevr/ergo/modules/board/serve
-import github.com/cevr/ergo/modules/board/sqlite
 import github.com/cevr/ergo/modules/board/surfaces
 import github.com/cevr/ergo/modules/board/tailnet
 import http
@@ -56,6 +55,68 @@ func extractSessionProfile(args []string, envProfile string) (string, []string) 
 		i = i + 1
 	}
 	(profile, rest)
+}
+
+func insertAt(xs []string, pos int, flag []string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < xs.Len() {
+		if i == pos {
+			for f in flag {
+				out = out.Append(f)
+			}
+		}
+		out = out.Append(xs[i])
+		i = i + 1
+	}
+	if pos >= xs.Len() {
+		for f in flag {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+func missingProfileCode(args []string, env string) int {
+	let _ = extractSessionProfile(args, env) catch { case os.Exit as e: return int(e.Code) }
+	0
+}
+
+// ExtractSessionProfileStrips proves each --as/-as spelling at any drawn
+// position strips only the flag and keeps everything after "--" untouched.
+law ExtractSessionProfileStrips(args []string, p string) {
+	let mut clean = []string{}
+	for a in args {
+		clean = clean.Append("arg:" + a)
+	}
+	if clean.Len() == 0 {
+		clean = []string{"serve"}
+	}
+	let env = if p == "env-a" { "env-b" } else { "env-a" }
+	let pos = p.Len() % (clean.Len() + 1)
+	let spellings = [][]string{
+		[]string{"--as", p},
+		[]string{"-as", p},
+		[]string{"--as=" + p},
+		[]string{"-as=" + p},
+	}
+	for sp in spellings {
+		let input = insertAt(clean, pos, sp)
+		let (gotProf, gotRest) = extractSessionProfile(input, env) catch { case os.Exit: return false }
+		if gotProf != p || gotRest != clean {
+			return false
+		}
+	}
+	let mut after = clean.Append("--")
+	after = after.Append("--as")
+	after = after.Append(p)
+	after = after.Append("--as=" + p)
+	after = after.Append("-as=" + p)
+	let (stopProf, stopRest) = extractSessionProfile(after, env) catch { case os.Exit: return false }
+	if stopProf != env || stopRest != after {
+		return false
+	}
+	missingProfileCode(clean.Append("--as"), env) == 2 && missingProfileCode(clean.Append("-as"), env) == 2
 }
 
 func clockOf(now option.Option[string]) time.Clock fails os.Exit needs os.Ambient {
@@ -128,6 +189,61 @@ func parseServeFlags(args []string, defaults serveFlags) serveFlags fails os.Exi
 	out
 }
 
+func orderedFlags(order int, a []string, b []string, c []string) []string {
+	let mut out = []string{}
+	let groups = match ((order % 6) + 6) % 6 {
+	case 0:
+		[][]string{a, b, c}
+	case 1:
+		[][]string{a, c, b}
+	case 2:
+		[][]string{b, a, c}
+	case 3:
+		[][]string{b, c, a}
+	case 4:
+		[][]string{c, a, b}
+	case _:
+		[][]string{c, b, a}
+	}
+	for g in groups {
+		for item in g {
+			out = out.Append(item)
+		}
+	}
+	out
+}
+
+func serveFlagsFailCode(args []string, defaults serveFlags) int {
+	let _ = parseServeFlags(args, defaults) catch { case os.Exit as e: return int(e.Code) }
+	0
+}
+
+// ParseServeFlagsSpellings proves every listen, logins, and steps flag
+// spelling parses to its drawn value regardless of flag order.
+law ParseServeFlagsSpellings(addr string, logins string, steps int, order int) {
+	let a = "addr:" + addr
+	let l = "logins:" + logins
+	let defSteps = if steps == 99 { 98 } else { 99 }
+	let defaults = serveFlags{addr: "def-addr", steps: defSteps, logins: "def-logins"}
+	let want = serveFlags{addr: a, steps: steps, logins: l}
+	let sText = strconv.Itoa(steps)
+	let suites = [][]string{
+		orderedFlags(order, []string{"--listen", a}, []string{"--logins", l}, []string{"--steps", sText}),
+		orderedFlags(order+1, []string{"--listen=" + a}, []string{"--logins=" + l}, []string{"--steps=" + sText}),
+		orderedFlags(order+2, []string{"-listen", a}, []string{"-logins", l}, []string{"-steps", sText}),
+	}
+	for argv in suites {
+		let got = parseServeFlags(argv, defaults) catch { case os.Exit: return false }
+		if got != want {
+			return false
+		}
+	}
+		serveFlagsFailCode([]string{"--listen"}, defaults) == 2 &&
+		serveFlagsFailCode([]string{"-logins"}, defaults) == 2 &&
+		serveFlagsFailCode([]string{"--steps=bad"}, defaults) == 2 &&
+		serveFlagsFailCode([]string{"--unknown"}, defaults) == 2
+}
+
 func readLogins(path string) []tailnet.Login fails os.Exit needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
@@ -159,23 +275,11 @@ func runServe(flags serveFlags, dbPath string, clock time.Clock) fails os.Exit n
 	let ident = tailnet.NewProvider(logins)
 	let addr = try admitted(ident, flags.addr)
 	let initNow = int(clock.Now().UnixSeconds() * 1000)
-	let (store, raw) = sqlite.OpenWithAdmins(dbPath, tailnet.Principals(logins), initNow) catch {
-	case board.StoreFailed as e:
-		return os.Exit{Code: 1, Message: "board serve: open store failed: \(e.Reason)"}
-	}
+	let opened = try openBoardStore(dbPath, tailnet.Principals(logins), initNow)
 	let base = serve.DefaultConfig(addr)
 	let cfg = serve.Config{..base, RequestStepLimit: if flags.steps > 0 { flags.steps } else { base.RequestStepLimit }}
-	let srv = serve.NewServer(cfg, store, ident, clock, option.None)
-	serveUntilStopped(srv, clock) catch {
-	case os.Exit as e:
-		sqlite.Close(raw) catch {
-		case board.StoreFailed:
-		}
-		return e
-	}
-	sqlite.Close(raw) catch {
-	case board.StoreFailed:
-	}
+	let srv = serve.NewServer(cfg, opened.Store, ident, clock, option.None)
+	try serveUntilStopped(srv, clock)
 }
 
 func serveUntilStopped(srv serve.Server, clock time.Clock) fails os.Exit needs os.Ambient {

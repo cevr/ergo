@@ -33,6 +33,8 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 					quiet:      0,
 					sites:      []site{},
 					lit:        false,
+					inLaw:      false,
+					rowParams:  []bool{},
 					block:      false,
 					depth:      0,
 					result:     option.None,
@@ -44,6 +46,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 					catching:   option.None,
 					catchFails: false,
 					caughtBy:   Map[int, dense.ID[syntax.Node]]{},
+					releases:   false,
 				}
 				walk(env, &w, s, k, me.Value)
 				if w.meter.Out {

@@ -1,0 +1,252 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import embed
+import fs
+import slices
+import strings
+
+// The Borrows 2 corpus: Stage 0's lender-exclusivity cases and the
+// programs found since, each a module whose package is refused with the
+// one S108 line its want.txt holds (the Go checker's, from a run), or
+// allowed.
+let borrowsTwo = embed.File[embed.FS]("testdata/borrows2")
+
+// lendLines is the Lenders lines of the package of the one file src, as
+// "CODE LINE:COLUMN MESSAGE".
+func lendLines(src string) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let lines = syntax.LinesOf(src)
+	let mut out = []string{}
+	for d in Lenders(k, t) {
+		let at = syntax.PositionOf(lines, d.Offset)
+		out = out.Append("\(d.Code) \(at.Line):\(at.Column) \(d.Message)")
+	}
+	out
+}
+
+// BorrowsTwoCorpus: each refused module of the corpus gives exactly its
+// want.txt line, each allowed one none.
+test BorrowsTwoCorpus {
+	let mut bad = strings.NewBuilder()
+	let mut seen = 0
+	for verdict in []string{"refused", "allowed"} {
+		let root = "testdata/borrows2/" + verdict
+		for name in try borrowsTwo.ReadDir(root) {
+			let dir = root + "/" + name
+			let mut src = ""
+			for e in try borrowsTwo.ReadDir(dir) {
+				if e != "ergo.mod" && e != "want.txt" {
+					src = try borrowsTwo.ReadFile(dir + "/" + e + "/main.ergo")
+				}
+			}
+			let got = strings.Join(lendLines(src), "\n")
+			let want = if verdict == "refused" { strings.TrimSpace(try borrowsTwo.ReadFile(dir + "/want.txt")) } else { "" }
+			if got != want {
+				bad.WriteString(name + ": got [" + got + "], want [" + want + "]\n")
+			}
+			seen = seen + 1
+		}
+	}
+	assert seen >= 31
+	assert bad.String() == ""
+}
+
+// lcgStep is the next state of the generator the law draws from, a
+// state in [0, 2^31).
+func lcgStep(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// lendSrc is a program being written, line by line.
+type lendSrc { b strings.Builder, line int, want []string }
+
+func emit(g mut lendSrc, depth int, text string) int {
+	g.line = g.line + 1
+	g.b.WriteString(strings.Repeat("\t", depth) + text + "\n")
+	g.line
+}
+
+func isConstIndex(x string) bool { x == "0" || x == "1" }
+
+// indexVerdict is the model's verdict for a borrow at index a and an
+// access at b of one slice, under a guard g != h when guarded: "" apart,
+// "overlap", or "may".
+func indexVerdict(a string, b string, guarded bool, g string, h string) string {
+	if isConstIndex(a) && isConstIndex(b) {
+		return if a == b { "overlap" } else { "" }
+	}
+	if a == b {
+		return "overlap"
+	}
+	if guarded && a != "k" && b != "k" && ((g == a && h == b) || (g == b && h == a)) {
+		return ""
+	}
+	"may"
+}
+
+// lendKind is the kind of one Lenders line, by its text.
+func lendKind(msg string) string {
+	if strings.Contains(msg, "may access the same place through") {
+		"may"
+	} else if strings.Contains(msg, "cannot also access") {
+		"overlap"
+	} else if strings.Contains(msg, "non-escaping closure that may also capture") {
+		"closure"
+	} else {
+		msg
+	}
+}
+
+// LendersMatchTheModel: on a seeded program of lenders and callbacks
+// (Stage 0's TestBorrowCallbackExclusivityModel: a closure parameter used
+// in a borrowing callback, slice elements under optional guards, fields
+// in nested closures, a whole record against its field, a local frame
+// passed to the lending call, an append under an element's lend, a
+// re-entrant callback), Lenders reports exactly the lines the model
+// refuses, each with the model's kind.
+law LendersMatchTheModel(n int) {
+	let prelude = borrowsTwo.ReadFile("testdata/borrows2/prelude.txt") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let idx = []string{"0", "1", "i", "j", "k"}
+	let fields = []string{"p.a", "p.b", "q.a"}
+	let mut s = n % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	let mut g = lendSrc{b: strings.NewBuilder(), line: strings.Count(prelude, "\n"), want: []string{}}
+	g.b.WriteString(prelude)
+	emit(&g, 0, "")
+	emit(&g, 0, "func paramCase(b mut Box, side func(), edit func(v mut int)) {")
+	s = lcgStep(s)
+	let pc = (s / 65536) % 4
+	if pc == 0 {
+		emit(&g, 1, "b.Update(func(v mut int) {")
+		let at = emit(&g, 2, "side()")
+		g.want = g.want.Append("\(at) closure")
+		emit(&g, 2, "*v = 1")
+		emit(&g, 1, "})")
+	} else if pc == 1 {
+		emit(&g, 1, "b.Update(func(v mut int) {")
+		emit(&g, 2, "edit(v)")
+		emit(&g, 1, "})")
+	} else if pc == 2 {
+		emit(&g, 1, "b.Scope(func() {")
+		emit(&g, 2, "side()")
+		emit(&g, 2, "b.Free()")
+		emit(&g, 1, "})")
+	} else {
+		emit(&g, 1, "let mut local = Box{n: 1}")
+		emit(&g, 1, "local.Update(func(v mut int) {")
+		emit(&g, 2, "side()")
+		emit(&g, 2, "*v = 1")
+		emit(&g, 1, "})")
+	}
+	emit(&g, 0, "}")
+	emit(&g, 0, "")
+	emit(&g, 0, "func run(i int, j int) {")
+	emit(&g, 1, "let mut xs = []Box{Box{n: 0}, Box{n: 0}, Box{n: 0}}")
+	emit(&g, 1, "let mut p = Pair{a: Box{n: 0}, b: Box{n: 0}}")
+	emit(&g, 1, "let mut q = Pair{a: Box{n: 0}, b: Box{n: 0}}")
+	emit(&g, 1, "let mut k = 0")
+	emit(&g, 1, "k = i + j")
+	s = lcgStep(s)
+	let shapes = 2 + (s/65536)%4
+	for m in 0..shapes {
+		s = lcgStep(s)
+		let shape = (s / 65536) % 6
+		s = lcgStep(s)
+		let r1 = (s / 65536) % 5
+		s = lcgStep(s)
+		let r2 = (s / 65536) % 5
+		s = lcgStep(s)
+		let r3 = (s / 65536) % 5
+		s = lcgStep(s)
+		let r4 = (s / 65536) % 5
+		s = lcgStep(s)
+		let coin = (s/65536)%2 == 0
+		s = lcgStep(s)
+		let coin2 = (s/65536)%2 == 0
+		if shape == 0 {
+			let x = idx[r1]
+			let y = idx[r2]
+			let depth = if coin { 2 } else { 1 }
+			if coin {
+				emit(&g, 1, "if \(idx[r3]) != \(idx[r4]) {")
+			}
+			emit(&g, depth, "xs[\(x)].Update(func(v mut int) {")
+			let at = if coin2 { emit(&g, depth+1, "let _ = Read(xs[\(y)])") } else { emit(&g, depth+1, "xs[\(y)].Free()") }
+			emit(&g, depth+1, "*v = 1")
+			emit(&g, depth, "})")
+			if coin {
+				emit(&g, 1, "}")
+			}
+			let v = indexVerdict(x, y, coin, idx[r3], idx[r4])
+			if v != "" {
+				g.want = g.want.Append("\(at) \(v)")
+			}
+		} else if shape == 1 {
+			let f1 = fields[r1%3]
+			let f2 = fields[r2%3]
+			emit(&g, 1, "\(f1).Update(func(v mut int) {")
+			let mut at = 0
+			if coin {
+				emit(&g, 2, "Run(func() {")
+				at = emit(&g, 3, "\(f2).Free()")
+				emit(&g, 2, "})")
+			} else {
+				at = emit(&g, 2, "\(f2).Free()")
+			}
+			emit(&g, 2, "*v = 2")
+			emit(&g, 1, "})")
+			if f1 == f2 {
+				g.want = g.want.Append("\(at) overlap")
+			}
+		} else if shape == 2 {
+			let roots = []string{"p", "q"}
+			let a = roots[r1%2]
+			let b = roots[r2%2]
+			let fld = if coin { "a" } else { "b" }
+			emit(&g, 1, "UpdatePair(&\(a), func(v mut int) {")
+			let at = emit(&g, 2, "\(b).\(fld).Free()")
+			emit(&g, 2, "*v = 3")
+			emit(&g, 1, "})")
+			if a == b {
+				g.want = g.want.Append("\(at) overlap")
+			}
+		} else if shape == 3 {
+			let f1 = fields[r1%3]
+			let f2 = fields[r2%3]
+			emit(&g, 1, "let cb\(m) = func(v mut int) {")
+			emit(&g, 2, "\(f2).Free()")
+			emit(&g, 2, "*v = 4")
+			emit(&g, 1, "}")
+			let at = emit(&g, 1, "\(f1).Update(cb\(m))")
+			if f1 == f2 {
+				g.want = g.want.Append("\(at) overlap")
+			}
+		} else if shape == 4 {
+			emit(&g, 1, "xs[\(idx[r1])].Update(func(v mut int) {")
+			let at = emit(&g, 2, "xs = xs.Append(Box{n: 9})")
+			emit(&g, 2, "*v = 5")
+			emit(&g, 1, "})")
+			g.want = g.want.Append("\(at) overlap")
+		} else {
+			emit(&g, 1, "\(fields[r1%2]).Scope(func() {")
+			emit(&g, 2, "\(fields[r2%2]).Free()")
+			emit(&g, 1, "})")
+		}
+	}
+	emit(&g, 1, "let _ = (i, j, k, p.a.n, q.a.n, xs[0].n)")
+	emit(&g, 0, "}")
+	let mut got = []string{}
+	for l in lendLines(g.b.String()) {
+		let parts = strings.SplitN(l, " ", 3)
+		got = got.Append(strings.Split(parts[1], ":")[0] + " " + lendKind(parts[2]))
+	}
+	strings.Join(slices.Sorted(slices.Values(got)), ",") == strings.Join(slices.Sorted(slices.Values(g.want)), ",")
+}

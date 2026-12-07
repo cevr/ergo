@@ -1,0 +1,5 @@
+// Only the host calls main, so it is not a value (rows.md, Capability
+// rows 4).
+func main() {}
+
+func F() func() { return main }

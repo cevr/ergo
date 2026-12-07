@@ -1,4 +1,4 @@
-. exact 122 similar 110
+. exact 94 similar 106
 . group exact compiler/bindc/contract.ergo:joinJSONPath compiler/cases/ledger.ergo:PropertyKey
 . group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/stage0front/tree.ergo:isRootID
 . group exact compiler/budget/decide.ergo:jsonStr compiler/producer/identity.ergo:decodeString
@@ -7,7 +7,7 @@
 . group exact compiler/check/bind/collect.ergo:hasAliasDirective compiler/check/types/records.ergo:hasAliasDirective
 . group exact compiler/check/bind/collect.ergo:nodeText compiler/check/diag/diag.ergo:textAt compiler/contentmap/cache.ergo:nodeFirstTokText compiler/lawfix/graph.ergo:tokenTextOfNode
 . group exact compiler/check/diag/aswritten.ergo:has compiler/format/nodes.ergo:some compiler/mutants/derive.ergo:isSomeNode
-. group exact compiler/check/diag/discard.ergo:dun compiler/check/diag/refine_uses.ergo:unparenRef compiler/check/expr/assign.ergo:unparenExpr compiler/check/footprint/footprint.ergo:unparen compiler/cmd/nativebuild/lower_exec.ergo:unparenNode compiler/eval/compile_expr.ergo:unparenNode compiler/lint/index.ergo:Unparen compiler/lint/wildcard_catch.ergo:unparenNode
+. group exact compiler/check/diag/discard.ergo:dun compiler/check/diag/refine_uses.ergo:unparenRef compiler/check/expr/assign.ergo:unparenExpr compiler/check/footprint/footprint.ergo:unparen compiler/eval/compile_expr.ergo:unparenNode compiler/lint/index.ergo:Unparen compiler/lint/wildcard_catch.ergo:unparenNode
 . group exact compiler/check/diag/entry.ergo:entryListLen compiler/check/types/records.ergo:fieldCount
 . group exact compiler/check/diag/overlap.ergo:unparen compiler/cmd/inferdump/main.ergo:unparen
 . group exact compiler/check/diag/own.ergo:topDecls compiler/check/providing/providing.ergo:topDecls
@@ -23,16 +23,13 @@
 . group exact compiler/check/load/load.ergo:ModuleOf compiler/cmd/binddump/main.ergo:moduleOf
 . group exact compiler/check/load/load.ergo:replacesOf compiler/cmd/binddump/main.ergo:replacesOf
 . group exact compiler/check/modcheck/check.ergo:isSome modules/atlas/pool/pace_line.ergo:optionIsSome
-. group exact compiler/check/providing/providing.ergo:hidden compiler/check/types/kinds.ergo:contains compiler/cmd/nativebuild/lower_exec.ergo:hasStringItem compiler/native/native.ergo:hasStrItem compiler/obs/id.ergo:has site/snippets/manifest.ergo:holds
+. group exact compiler/check/providing/providing.ergo:hidden compiler/check/types/kinds.ergo:contains compiler/native/native.ergo:hasStrItem compiler/obs/id.ergo:has site/snippets/manifest.ergo:holds
 . group exact compiler/check/providing/providing.ergo:names compiler/check/types/roles.ergo:roleNames
 . group exact compiler/check/rows/rows.ergo:packageNodes compiler/eval/compile.ergo:countPackagePNodes
 . group exact compiler/check/summary/extract.ergo:findExprFnIdx compiler/mutants/derive.ergo:findFnIndex
 . group exact compiler/check/types/elide.ergo:hasInt compiler/native/native.ergo:hasIntItem compiler/nativeobj/slots.ergo:has models/mailbox/mailbox.ergo:has
-. group exact compiler/cmd/binddump/main.ergo:base compiler/cmd/checkdump/main.ergo:base compiler/cmd/evaldump/main.ergo:baseName compiler/cmd/exprdump/main.ergo:base compiler/cmd/folddump/main.ergo:base compiler/cmd/footdump/main.ergo:base compiler/cmd/inferdump/main.ergo:base compiler/cmd/irdump/main.ergo:base compiler/cmd/nativeab/capture.ergo:base compiler/cmd/nativebuild/main.ergo:base compiler/cmd/typedump/main.ergo:base compiler/gen/text.ergo:LastElem compiler/gobind/binding.ergo:lastElem compiler/mutants/derive.ergo:baseName
+. group exact compiler/cmd/binddump/main.ergo:base compiler/cmd/checkdump/main.ergo:base compiler/cmd/evaldump/main.ergo:baseName compiler/cmd/exprdump/main.ergo:base compiler/cmd/folddump/main.ergo:base compiler/cmd/footdump/main.ergo:base compiler/cmd/inferdump/main.ergo:base compiler/cmd/irdump/main.ergo:base compiler/cmd/nativeab/capture.ergo:base compiler/cmd/typedump/main.ergo:base compiler/gen/text.ergo:LastElem compiler/gobind/binding.ergo:lastElem compiler/mutants/derive.ergo:baseName
 . group exact compiler/cmd/ergo/fmt_cmd.ergo:fmtExistsFile compiler/driver/discover.ergo:existsRegularFile compiler/front/loader.ergo:isFilePath compiler/front/stdindex.ergo:isRegularFile compiler/front/workspace.ergo:fileExistsRegular compiler/lawledger/killer.ergo:existsFile
-. group exact compiler/cmd/irdump/imports.ergo:hasSources compiler/cmd/nativebuild/main.ergo:hasSources
-. group exact compiler/cmd/nativebuild/lower_exec.ergo:splitBalancedCommas compiler/native/native.ergo:splitTopCommas
-. group exact compiler/cmd/nativehandoff/fixture.ergo:colsPack compiler/ir/handoff/fixture.ergo:columns
 . group exact compiler/cmd/testplandump/main.ergo:writeStringList compiler/cmd/tooldump/main.ergo:encodeStringSlice
 . group exact compiler/cmd/tooldump/main.ergo:encodeStrMap compiler/toolchain/irc.ergo:encodeStringMapJSON
 . group exact compiler/driver/discover.ergo:existsDir compiler/front/loader.ergo:isDirPath
@@ -73,32 +70,7 @@
 . group exact examples/cells/host/look.ergo:items hosts/mygo/desktop/paint.ergo:items
 . group exact examples/cells/host/look.ergo:justify hosts/mygo/desktop/paint.ergo:justify
 . group exact examples/cells/host/look.ergo:length hosts/mygo/desktop/paint.ergo:length
-. group exact examples/flattree/flat/print.ergo:newline examples/flattree/tree/print.ergo:newline examples/jsonparse/flat/print.ergo:newline examples/jsonparse/json/print.ergo:newline
-. group exact examples/flattree/tree/gen.ergo:GenValue examples/jsonparse/json/gen.ergo:GenValue
-. group exact examples/flattree/tree/gen.ergo:Places examples/jsonparse/json/gen.ergo:Places
-. group exact examples/flattree/tree/gen.ergo:Samples examples/jsonparse/json/gen.ergo:Samples
-. group exact examples/flattree/tree/gen.ergo:places examples/jsonparse/json/gen.ergo:places
-. group exact examples/flattree/tree/number.ergo:ClassOf examples/jsonparse/json/number.ergo:ClassOf
-. group exact examples/flattree/tree/number.ergo:NumberStep examples/jsonparse/json/number.ergo:NumberStep
-. group exact examples/flattree/tree/number.ergo:Scan examples/jsonparse/json/number.ergo:Scan
-. group exact examples/flattree/tree/parse.ergo:found examples/jsonparse/json/parse.ergo:found
-. group exact examples/flattree/tree/parse.ergo:skip examples/jsonparse/json/parse.ergo:skip
-. group exact examples/flattree/tree/pointer.ergo:Get examples/jsonparse/json/pointer.ergo:Get
-. group exact examples/flattree/tree/pointer.ergo:Index examples/jsonparse/json/pointer.ergo:Index
-. group exact examples/flattree/tree/pointer.ergo:Tokens examples/jsonparse/json/pointer.ergo:Tokens
-. group exact examples/flattree/tree/pointer.ergo:step examples/jsonparse/json/pointer.ergo:step
-. group exact examples/flattree/tree/pointer.ergo:unescape examples/jsonparse/json/pointer.ergo:unescape
-. group exact examples/flattree/tree/print.ergo:Compact examples/jsonparse/json/print.ergo:Compact
-. group exact examples/flattree/tree/print.ergo:Indent examples/jsonparse/json/print.ergo:Indent
-. group exact examples/flattree/tree/print.ergo:Quoted examples/jsonparse/json/print.ergo:Quoted
-. group exact examples/flattree/tree/print.ergo:compact examples/jsonparse/json/print.ergo:compact
-. group exact examples/flattree/tree/print.ergo:indent examples/jsonparse/json/print.ergo:indent
-. group exact examples/flattree/tree/print.ergo:quote examples/jsonparse/json/print.ergo:quote
-. group exact examples/flattree/tree/value.ergo:Count examples/jsonparse/json/value.ergo:Count
-. group exact examples/flattree/tree/value.ergo:Depth examples/jsonparse/json/value.ergo:Depth
-. group exact examples/flattree/workload/workload.ergo:Document examples/jsonparse/workload/workload.ergo:Document
-. group exact examples/flattree/workload/workload.ergo:numeral examples/jsonparse/workload/workload.ergo:numeral
-. group exact examples/flattree/workload/workload.ergo:write examples/jsonparse/workload/workload.ergo:write
+. group exact examples/jsonparse/flat/print.ergo:newline examples/jsonparse/json/print.ergo:newline
 . group exact hosts/mygo/cmd/hostagree/agree.ergo:atoi hosts/opentui/cmd/failterm/main.ergo:number hosts/opentui/cmd/hostagree/agree.ergo:atoi
 . group exact hosts/mygo/cmd/hostagree/agree.ergo:maxOffset hosts/opentui/cmd/hostagree/agree.ergo:maxOffset
 . group exact hosts/mygo/cmd/hostagree/apps.ergo:chosenStep hosts/opentui/cmd/hostagree/apps.ergo:chosenStep
@@ -133,11 +105,8 @@
 . group similar compiler/cmd/exprdump/main.ergo:unitOf compiler/cmd/footdump/main.ergo:unitOf
 . group similar compiler/cmd/gendump/main.ergo:main examples/clientgen/cmd/clientgen/main.ergo:main examples/fieldnotes/cmd/fieldnotes/main.ergo:main examples/ssg/cmd/ssg/main.ergo:main
 . group similar compiler/cmd/gobinddump/main.ergo:readFileText compiler/cmd/stage0frontdump/main.ergo:readFileOrExit
-. group similar compiler/cmd/ledgerdump/main.ergo:readText compiler/cmd/nativebuild/main.ergo:read compiler/cmd/nativeobj/main.ergo:read
-. group similar compiler/cmd/nativeab/capture.ergo:flagOf compiler/cmd/nativebuild/main.ergo:flag
+. group similar compiler/cmd/ledgerdump/main.ergo:readText compiler/cmd/nativeobj/main.ergo:read
 . group similar compiler/cmd/nativeagree/main.ergo:write examples/tn1-lint/cmd/tn1-lint/main.ergo:write
-. group similar compiler/cmd/nativebuild/main.ergo:read compiler/cmd/nativeobj/main.ergo:read
-. group similar compiler/cmd/nativebuild/main.ergo:write compiler/cmd/nativeobj/main.ergo:write
 . group similar compiler/ergoversion/version.ergo:itoa compiler/testinputs/access.ergo:formatHexMinimal
 . group similar compiler/eval/runner.ergo:joinArgTexts modules/atlas/sqlite/sqlite_queries.ergo:joinWithAnd
 . group similar compiler/eval/types.ergo:StatusName compiler/mutants/report.ergo:StatusName
@@ -168,14 +137,13 @@
 . group similar examples/extract/cmd/record/main.ergo:load examples/tn1/cmd/tn1/main.ergo:read
 . group similar examples/fieldnotes/site/route.ergo:Href modules/web/webtest/tests.ergo:Href
 . group similar examples/fieldnotes/site/route.ergo:Parse modules/web/webtest/tests.ergo:Parse
-. group similar examples/flattree/cmd/flattree/main.ergo:amount examples/jsonparse/cmd/jsonparse/main.ergo:amount examples/thumbnail/cmd/thumbnail/main.ergo:side examples/tomlparse/cmd/tomlparse/main.ergo:amount examples/twig/cmd/twig/main.ergo:amount
-. group similar examples/flattree/cmd/flattree/main.ergo:amount examples/jsonparse/cmd/jsonparse/main.ergo:amount examples/tomlparse/cmd/tomlparse/main.ergo:amount examples/twig/cmd/twig/main.ergo:amount
-. group similar examples/flattree/cmd/flattree/main.ergo:finish examples/jsonparse/cmd/jsonparse/main.ergo:finish examples/tomlparse/cmd/tomlparse/main.ergo:finish
-. group similar examples/flattree/cmd/flattree/main.ergo:main examples/jsonparse/cmd/jsonparse/main.ergo:main examples/tomlparse/cmd/tomlparse/main.ergo:main
-. group similar examples/flattree/files/files.ergo:Read examples/jsonparse/files/files.ergo:Read examples/tomlparse/files/files.ergo:Read
-. group similar examples/flattree/files/tests.ergo:NewDisk examples/jsonparse/files/tests.ergo:NewDisk
-. group similar examples/flattree/memory/memory.ergo:Read examples/jsonparse/memory/memory.ergo:Read examples/tomlparse/memory/memory.ergo:Read
-. group similar examples/flattree/workload/workload.ergo:Document examples/jsonparse/workload/workload.ergo:Document examples/tomlparse/workload/workload.ergo:Document
+. group similar examples/jsonparse/cmd/jsonparse/main.ergo:amount examples/thumbnail/cmd/thumbnail/main.ergo:side examples/tomlparse/cmd/tomlparse/main.ergo:amount examples/twig/cmd/twig/main.ergo:amount
+. group similar examples/jsonparse/cmd/jsonparse/main.ergo:amount examples/tomlparse/cmd/tomlparse/main.ergo:amount examples/twig/cmd/twig/main.ergo:amount
+. group similar examples/jsonparse/cmd/jsonparse/main.ergo:finish examples/tomlparse/cmd/tomlparse/main.ergo:finish
+. group similar examples/jsonparse/cmd/jsonparse/main.ergo:main examples/tomlparse/cmd/tomlparse/main.ergo:main
+. group similar examples/jsonparse/files/files.ergo:Read examples/tomlparse/files/files.ergo:Read
+. group similar examples/jsonparse/memory/memory.ergo:Read examples/tomlparse/memory/memory.ergo:Read
+. group similar examples/jsonparse/workload/workload.ergo:Document examples/tomlparse/workload/workload.ergo:Document
 . group similar examples/jobs/cmd/jobs/main.ergo:failure modules/atlas/providers/direct/client.ergo:formatHTTPCauseReason
 . group similar examples/kmeans/cmd/kmeans/main.ergo:usage examples/lzpack/cmd/lzpack/main.ergo:usage
 . group similar examples/limiter/cmd/limiter/main.ergo:buckets examples/limiter/memory/memory.ergo:SmallSpecs

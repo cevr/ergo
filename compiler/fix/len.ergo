@@ -352,3 +352,24 @@ test LenSkipsPackageShadowedFunc {
 	assert rws.Len() == 0
 	assert out == src
 }
+
+// LenPackageRewritesLawFiles: LenPackage rewrites a universe len(counts) call
+// inside a law declaration of a *_laws.ergo file, beside the len call in the
+// package's regular file.
+law LenPackageRewritesLawFiles() {
+	let entry = "func Total(counts Map[string, int]) int {\n\tlen(counts)\n}\n"
+	let laws = "import maps\n\nlaw L() {\n\tlet counts = maps.Clone(Map[string, int]{})\n\tlen(counts) == 0\n}\n"
+	let files = []LenPackageFile{LenPackageFile{Path: "entry.ergo", Src: entry}, LenPackageFile{Path: "gen_laws.ergo", Src: laws}}
+	let res = LenPackage("example/lenlaws", files) catch { case OverlapError | OutOfBoundsError: return false }
+	let mut regular = false
+	let mut lawFile = false
+	for f in res.Files {
+		if f.Path == "entry.ergo" {
+			regular = strings.Contains(f.Src, "counts.Len()") && !strings.Contains(f.Src, "len(counts)")
+		}
+		if f.Path == "gen_laws.ergo" {
+			lawFile = strings.Contains(f.Src, "counts.Len()") && !strings.Contains(f.Src, "len(counts)")
+		}
+	}
+	regular && lawFile && res.Rewrites.Len() == 2
+}

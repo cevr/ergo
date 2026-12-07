@@ -132,6 +132,18 @@
       "killers": [
         "modules/stm/stmcore:law:ServeSinksAfterCommit"
       ]
+    },
+    {
+      "name": "tx-rollback-keeps-undone",
+      "origin": "wf10 STM-MODULE-LAYOUT",
+      "file": "modules/stm/stmcore/tx.ergo",
+      "decl": "rollback",
+      "from": "\tfor i >= from {\n\t\txs[i]()\n\t\ti = i - 1\n\t}\n\ts.undos.Set(xs.Slice(0, from))",
+      "to": "\tfor i >= from {\n\t\txs[i]()\n\t\ti = i - 1\n\t}",
+      "rule": "Rollback truncates the undo log back to from so mark() resets and an already-undone entry never replays on a later rollback (Tx.CheckpointRollbackHolds).",
+      "killers": [
+        "modules/stm/stmcore:law:Tx.CheckpointRollbackHolds"
+      ]
     }
   ]
 }

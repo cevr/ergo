@@ -1,0 +1,48 @@
+// The neighbour of neg: each owner's row holds what its releases need,
+// and a provider that names a place is lent to the with, which releases
+// nothing for it.
+type B { Use() }
+
+type C { Use() }
+
+type Log[T] { Put(v T) }
+
+type Job { id int }
+
+type RB { id int } implements Closer, C
+
+func Close(r RB) needs B | Log[Job] { B.Use() }
+
+func Use(_ RB) {}
+
+type Box { r RB, n int }
+
+func Take(x own Box) needs B | Log[Job] {}
+
+func Update() needs B | Log[Job] {
+	let b = Box{r: RB{id: 1}, n: 1}
+	let c = Box{..b, r: RB{id: 2}}
+	Take(c)
+}
+
+func Built() needs B | Log[Job] {
+	with context { C: RB{id: 3} } { C.Use() }
+}
+
+func Lent(r RB) {
+	with context { C: r } { C.Use() }
+}
+
+type Bad { Text string }
+
+type Lv { name string }
+
+func ParseLv(s string) Lv fails Bad { Lv{name: s} }
+
+func Wire(l Lv) string needs B { l.name }
+
+func roundTrip[T wire](v T) T needs wired[T] { v }
+
+func Trip() Lv needs B {
+	roundTrip(Lv{name: "x"})
+}

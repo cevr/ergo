@@ -1,0 +1,450 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// Release needs (resources R5, Release needs; Context ownership 6; the Go
+// checker's releaseneeds.go and withown.go chargeRelease): a release runs
+// the Close of each part of the value it releases, in the frame that owns
+// the value, so the capabilities those Closes require are charged to that
+// frame as a call of the Close there would be, where the owner acquires
+// the value:
+//
+//  1. an owned local at its name: a let's name, and a parameter the
+//     function takes (expr.Fn Takes), except a Close's own receiver;
+//  2. the fields a record update T{..b, f: v} replaces, at its base b;
+//  3. a provider a with builds, at the with: an entry its block reaches
+//     (the with facts, withFacts) whose provider is a literal or a call,
+//     not a place it lends (resources R11); the release runs when the with
+//     ends, outside it, so an outer with may bind the need.
+//
+// A site names the Close, the released type and the capability
+// ("RB.Close, run by the release of Box here,"), with the clause to write.
+// This part reads the Closes of the package's own types, each a release
+// part of a record of the package, a slice, an array, a tuple; a type of
+// an import, a union, an Option or a generic record releases nothing it
+// can read, and a temporary a statement owns, a spread's base and a
+// provider an acquired provider uses are not charged here.
+
+// relNeed is one capability a release needs and the receiver of the first
+// Close in release order that needs it.
+type relNeed { cap dense.ID[store.TKey], recv dense.ID[store.TKey] }
+
+// releaseTables is the needs row of each Close of the package whose row
+// is not empty and holds only closed types, by the receiver's index in the
+// pool; the package's records by name when there is such a Close, none
+// otherwise; and the steps the reading took.
+func releaseTables(s store.Store, k expr.Pkg) (Map[uint32, []dense.ID[store.TKey]], Map[string, int], uint32) {
+	let mut closes = Map[uint32, []dense.ID[store.TKey]]{}
+	let mut recBy = Map[string, int]{}
+	let mut steps = uint32(0)
+	for f in k.Fns {
+		steps = addSat(steps, uint32(1))
+		if !f.Close || !expr.IsOwn(f) {
+			continue
+		}
+		let ops = store.OperandsOf(s, f.Sig)
+		if ops.Len() < 4 {
+			continue
+		}
+		let row = store.OperandsOf(s, ops[ops.Len()-1])
+		let mut closed = row.Len() > 0
+		for c in row {
+			closed = closed && closedCap(s, c)
+		}
+		if closed {
+			closes[uint32(dense.Index(bare(s, ops[0])))] = row
+		}
+	}
+	if closes.Len() == 0 {
+		return (closes, recBy, steps)
+	}
+	for i, r in k.Recs {
+		steps = addSat(steps, uint32(1))
+		if !r.Op && r.Params.Len() == 0 {
+			recBy[r.Name] = i
+		}
+	}
+	(closes, recBy, steps)
+}
+
+// bare is t without its own mark.
+func bare(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] { if store.KindOfType(s, t) == store.KOwn { store.OperandsOf(s, t)[0] } else { t } }
+
+// closedCap is whether t is a capability a site can name: a named, a
+// foreign or a valid basic type, or an instance, slice, map, array, tuple
+// or pointer of such, with no type parameter or row in it.
+func closedCap(s store.Store, t dense.ID[store.TKey]) bool {
+	let kd = store.KindOfType(s, t)
+	if kd == store.KNamed || kd == store.KForeign {
+		return true
+	}
+	if kd == store.KBasic {
+		return store.ArgOf(s, t) != 0
+	}
+	if kd != store.KInstance && kd != store.KSlice && kd != store.KMap && kd != store.KArray && kd != store.KTuple && kd != store.KPointer {
+		return false
+	}
+	for o in store.OperandsOf(s, t) {
+		if !closedCap(s, o) {
+			return false
+		}
+	}
+	true
+}
+
+// dropNeeds is what the release of a value of type t needs: the needs of
+// its Close, then of its parts' (a written Close's function releases the
+// parts after its body, R3), each capability once, with the first Close
+// that needs it.
+func dropNeeds(env rowEnv, w mut walker, s store.Store, k expr.Pkg, t dense.ID[store.TKey]) []relNeed {
+	let mut out = []relNeed{}
+	let mut seen = []dense.ID[store.TKey]{}
+	dropWalk(env, w, s, k, t, &out, &seen)
+	out
+}
+
+func dropWalk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, t dense.ID[store.TKey], out mut []relNeed, seen mut []dense.ID[store.TKey]) {
+	if slices.Contains(*seen, t) || !step(w, uint32(1)) {
+		return
+	}
+	*seen = (*seen).Append(t)
+	let kd = store.KindOfType(s, t)
+	if kd == store.KNamed {
+		match env.closes.Get(uint32(dense.Index(t))) {
+		case option.Some{row}:
+			for c in row {
+				let mut have = false
+				for n in *out {
+					have = have || n.cap == c
+				}
+				if !have {
+					*out = (*out).Append(relNeed{cap: c, recv: t})
+				}
+			}
+		case option.None:
+		}
+		match env.recBy.Get(store.TypeNameText(s, store.ArgOf(s, t))) {
+		case option.Some{i}:
+			for f in k.Recs[i].Fields {
+				dropWalk(env, w, s, k, f.T, out, seen)
+			}
+		case option.None:
+		}
+	} else if kd == store.KSlice || kd == store.KArray || kd == store.KTuple || kd == store.KOwn {
+		for o in store.OperandsOf(s, t) {
+			dropWalk(env, w, s, k, o, out, seen)
+		}
+	}
+}
+
+// release charges at x the needs of the release of a value of type t,
+// when it runs (its message's "here" or "when this with ends").
+func release(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], t dense.ID[store.TKey], when string) {
+	if !w.releases || env.closes.Len() == 0 {
+		return
+	}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for n in dropNeeds(env, w, s, k, t) {
+		charge(w, s, x, n.cap, "\(types.Text(s, names, n.recv)).Close, run by the release of \(types.Text(s, names, t)) \(when),")
+	}
+}
+
+// typeAt is the type the typer gave the node x of file f.
+func typeAt(env rowEnv, k expr.Pkg, f int, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let n = bind.PNodeOf(k.Ps, f, x)
+	if !dense.In(env.types, n) {
+		return option.None
+	}
+	dense.Unpack(dense.Of(env.types, n))
+}
+
+// takenParams charges the release of each parameter the function f takes
+// at its name (rule 1); ops is its signature's operands.
+func takenParams(env rowEnv, w mut walker, s store.Store, k expr.Pkg, f expr.Fn, ops []dense.ID[store.TKey]) {
+	if f.Close || env.closes.Len() == 0 {
+		return
+	}
+	for i, taken in f.Takes {
+		if !taken || i >= f.Names.Len() || i >= ops.Len()-3 {
+			continue
+		}
+		match dense.Unpack(f.Names[i]) {
+		case option.Some{n}:
+			release(env, w, s, k, n, bare(s, ops[i]), "here")
+		case option.None:
+		}
+	}
+}
+
+// ownedLet charges the release of the name the let vs binds at the name
+// (rule 1): a let of one name, no pattern and no written type, whose
+// value's type is the name's.
+func ownedLet(env rowEnv, w mut walker, s store.Store, k expr.Pkg, vs syntax.VarSpec) {
+	if !w.releases || env.closes.Len() == 0 || syntax.Len(vs.Names) != 1 || option.IsSome(dense.Unpack(vs.Pattern)) || option.IsSome(dense.Unpack(vs.Type)) {
+		return
+	}
+	let p = k.Parsed[w.file]
+	let n = syntax.Item(p.Tree, vs.Names, 0)
+	if syntax.KindOf(p.Tree, n) != syntax.KIdent || srcOf(p, n) == "_" {
+		return
+	}
+	match dense.Unpack(vs.Value) {
+	case option.Some{v}:
+		match typeAt(env, k, w.file, un(p.Tree, v)) {
+		case option.Some{t}:
+			release(env, w, s, k, n, t, "here")
+		case option.None:
+		}
+	case option.None:
+	}
+}
+
+// replacedFields charges, at the base of the record update x, the release
+// of each field it replaces (rule 2): an update's value is of its base's
+// type, and a field it names is not copied from the base.
+func replacedFields(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], cl syntax.CompositeLit) {
+	if !w.releases || env.closes.Len() == 0 {
+		return
+	}
+	let b = match dense.Unpack(cl.Base) {
+	case option.Some{b}:
+		b
+	case option.None:
+		return
+	}
+	let p = k.Parsed[w.file]
+	let t = match typeAt(env, k, w.file, b) {
+	case option.Some{t}:
+		t
+	case option.None:
+		return
+	}
+	let same = match typeAt(env, k, w.file, x) {
+	case option.Some{u}:
+		u == t
+	case option.None:
+		false
+	}
+	if !same || store.KindOfType(s, t) != store.KNamed {
+		return
+	}
+	let rec = match env.recBy.Get(store.TypeNameText(s, store.ArgOf(s, t))) {
+	case option.Some{i}:
+		k.Recs[i]
+	case option.None:
+		return
+	}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(p.Tree, cl.Elts, i)
+		if syntax.KindOf(p.Tree, e) != syntax.KKeyValueExpr {
+			continue
+		}
+		let key = syntax.KeyValueExprOf(p.Tree, e).Key
+		if syntax.KindOf(p.Tree, key) != syntax.KIdent {
+			continue
+		}
+		for fd in rec.Fields {
+			if fd.Name == srcOf(p, key) {
+				release(env, w, s, k, b, fd.T, "here")
+			}
+		}
+	}
+}
+
+// withReleases charges, at the with x of call c, the release of each
+// provider its operands build (rule 3): the entries its facts reach.
+func withReleases(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, facts []WithFact) {
+	if !w.releases || env.closes.Len() == 0 {
+		return
+	}
+	let tr = k.Parsed[w.file].Tree
+	for f in facts {
+		let mut done = []EntryRef{}
+		for ref in f.Entries {
+			if slices.Contains(done, ref) {
+				continue
+			}
+			done = done.Append(ref)
+			match entryProvider(k, w.file, syntax.Item(tr, c.Args, f.Operand), ref) {
+			case option.Some{fv}:
+				let (pf, v) = fv
+				match typeAt(env, k, pf, v) {
+				case option.Some{t}:
+					release(env, w, s, k, x, t, "when this with ends")
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	}
+}
+
+// entryProvider is the provider of the entry ref that the with operand a
+// reaches, with its file, when the with builds it: a literal or a call (a
+// place is lent), in a context of the package whose embeddings are all of
+// the package; none otherwise.
+func entryProvider(k expr.Pkg, file int, a dense.ID[syntax.Node], ref EntryRef) option.Option[(int, dense.ID[syntax.Node])] {
+	let p = k.Parsed[file]
+	let x = un(p.Tree, a)
+	let kind = syntax.KindOf(p.Tree, x)
+	let (bf, body, own) = if kind == syntax.KContextLit {
+		(file, syntax.ContextLitOf(p.Tree, x).Body, "")
+	} else if kind == syntax.KIdent {
+		match localContext(k, file, x) {
+		case option.Some{lit}:
+			(file, syntax.ContextLitOf(p.Tree, lit).Body, srcOf(p, x))
+		case option.None:
+			match declBody(k, srcOf(p, x)) {
+			case option.Some{fb}:
+				let (f, b) = fb
+				(f, b, srcOf(p, x))
+			case option.None:
+				return option.None
+			}
+		}
+	} else {
+		return option.None
+	}
+	if !packageOnly(k, bf, body, 0) {
+		return option.None
+	}
+	if ref.Context == own {
+		return entryValue(k, bf, body, ref.Index)
+	}
+	match declBody(k, ref.Context) {
+	case option.Some{fb}:
+		let (f, b) = fb
+		entryValue(k, f, b, ref.Index)
+	case option.None:
+		option.None
+	}
+}
+
+// declBody is the body of the named context name the package declares,
+// with its file.
+func declBody(k expr.Pkg, name string) option.Option[(int, dense.ID[syntax.Node])] {
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KContextDecl {
+				let cd = syntax.ContextDeclOf(p.Tree, d)
+				if srcOf(p, cd.Name) == name {
+					return option.Some{(f, cd.Body)}
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// packageOnly is whether every context the body b of file f embeds,
+// transitively, is a named context of the package.
+func packageOnly(k expr.Pkg, f int, b dense.ID[syntax.Node], depth int) bool {
+	let p = k.Parsed[f]
+	if depth > 16 || syntax.KindOf(p.Tree, b) != syntax.KContextBody {
+		return false
+	}
+	let cb = syntax.ContextBodyOf(p.Tree, b)
+	for i in 0..syntax.Len(cb.Entries) {
+		let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+		if option.IsSome(dense.Unpack(e.Value)) {
+			continue
+		}
+		if syntax.KindOf(p.Tree, e.Key) != syntax.KIdent {
+			return false
+		}
+		match declBody(k, srcOf(p, e.Key)) {
+		case option.Some{fb}:
+			let (g, inner) = fb
+			if !packageOnly(k, g, inner, depth+1) {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	true
+}
+
+// entryValue is the provider of entry i of the context body b of file f
+// when it is a literal or a call.
+func entryValue(k expr.Pkg, f int, b dense.ID[syntax.Node], i int) option.Option[(int, dense.ID[syntax.Node])] {
+	let p = k.Parsed[f]
+	let cb = syntax.ContextBodyOf(p.Tree, b)
+	if i < 0 || i >= syntax.Len(cb.Entries) {
+		return option.None
+	}
+	match dense.Unpack(syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)).Value) {
+	case option.Some{v}:
+		let y = un(p.Tree, v)
+		let kd = syntax.KindOf(p.Tree, y)
+		if kd == syntax.KCompositeLit || kd == syntax.KCallExpr { option.Some{(f, y)} } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// relLines is the rows pass's diagnostics of src, one "OFFSET CODE
+// MESSAGE" line each, the offset in src, after a Closer of its own (the
+// prelude's is not loaded here).
+func relLines(src string) []string {
+	let closer = "type Closer { Close() }\n"
+	let (_, _, ds, _) = runRowsSrc(closer+src, uint32(4294967295), 1)
+	let mut out = []string{}
+	for d in ds {
+		out = out.Append("\(d.Offset - closer.Len()) \(d.Code) \(d.Message)")
+	}
+	out
+}
+
+// OwnedValuesChargeTheirReleases: a parameter the function takes, a let's
+// name and the base of a record update whose replaced field holds a
+// resource are each charged, at that node, the needs of the Close of the
+// part the release runs (rules 1 and 2), nested in a record of n's or
+// not; a row that holds the need takes them all.
+law OwnedValuesChargeTheirReleases(n int) {
+	let m = (n%4 + 4) % 4
+	let nested = m/2 == 1
+	let parts = if nested { "type In { r RB }\ntype Box { i In, n int }\n" } else { "type Box { r RB, n int }\n" }
+	let part = if nested { "i: In{r: RB{id: 2}}" } else { "r: RB{id: 2}" }
+	let row = if m%2 == 1 { " needs B" } else { "" }
+	let src = "type B { Use() }\ntype RB { id int } implements Closer\nfunc Close(r RB) needs B { B.Use() }\n" + parts + "func G(x own Box)\(row) {\n\tlet b = Box{\(part), n: 1}\n\tlet c = Box{..b, \(part)}\n}\n"
+	let got = relLines(src)
+	if m%2 == 1 {
+		return got.Len() == 0
+	}
+	let say = func(at int, of string) string { "\(at) S102 RB.Close, run by the release of \(of) here, requires B, which is not in the capability row of function G and no with provides it; write: func G(x own Box) needs B" }
+	got == []string{say(strings.Index(src, "x own"), "Box"), say(strings.Index(src, "b = "), "Box"), say(strings.Index(src, "c = "), "Box"), say(strings.Index(src, "..b")+2, if nested { "In" } else { "RB" })}
+}
+
+// WithProvidersChargeTheirReleases: a with that builds a provider whose
+// release needs a capability, of an inline or a named context, a plain or
+// a generic one, is charged it at the with, as the release runs when the
+// with ends (rule 3); a provider that names a place is lent, and its owner
+// releases it.
+law WithProvidersChargeTheirReleases(n int) {
+	let m = (n%4 + 4) % 4
+	let cap = if m == 3 { "Log[Job]" } else { "B" }
+	let head = "type B { Use() }\ntype Log[T] { Put(v T) }\ntype Job { id int }\ntype C { Use() }\ntype RB { id int } implements Closer, C\nfunc Close(r RB) needs \(cap) {}\nfunc Use(_ RB) {}\n"
+	let src = head + match m {
+	case 1:
+		"let W = context { C: RB{id: 1} }\nfunc G() {\n\twith W { C.Use() }\n}\n"
+	case 2:
+		"func G(r RB) {\n\twith context { C: r } { C.Use() }\n}\n"
+	case _:
+		"func G() {\n\twith context { C: RB{id: 1} } { C.Use() }\n}\n"
+	}
+	let got = relLines(src)
+	if m == 2 {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.Index(src, "with ")) S102 RB.Close, run by the release of RB when this with ends, requires \(cap), which is not in the capability row of function G and no with provides it; write: func G() needs \(cap)"}
+}

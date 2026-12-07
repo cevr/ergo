@@ -348,16 +348,16 @@ func refCheckpoint(r ref, truncate bool) ref {
 
 func put32(b mut strings.Builder, n int, big bool) {
 	if big {
-		b.WriteByte(byte(n >> 24))
-		b.WriteByte(byte(n >> 16))
-		b.WriteByte(byte(n >> 8))
-		b.WriteByte(byte(n))
+		b.WriteByte(byte(n >> 24 & 0xff))
+		b.WriteByte(byte(n >> 16 & 0xff))
+		b.WriteByte(byte(n >> 8 & 0xff))
+		b.WriteByte(byte(n & 0xff))
 		return
 	}
-	b.WriteByte(byte(n))
-	b.WriteByte(byte(n >> 8))
-	b.WriteByte(byte(n >> 16))
-	b.WriteByte(byte(n >> 24))
+	b.WriteByte(byte(n & 0xff))
+	b.WriteByte(byte(n >> 8 & 0xff))
+	b.WriteByte(byte(n >> 16 & 0xff))
+	b.WriteByte(byte(n >> 24 & 0xff))
 }
 
 // refLog is the log file: empty after a truncate, else its header and its
@@ -390,8 +390,8 @@ func refIndex(r ref) string {
 		put32(&b, 0, false)
 		b.WriteByte(byte(1))
 		b.WriteByte(byte(0))
-		b.WriteByte(byte(r.Size))
-		b.WriteByte(byte(r.Size >> 8))
+		b.WriteByte(byte(r.Size & 0xff))
+		b.WriteByte(byte(r.Size >> 8 & 0xff))
 		put32(&b, r.Last, false)
 		put32(&b, r.Count, false)
 		put32(&b, 0, false)
