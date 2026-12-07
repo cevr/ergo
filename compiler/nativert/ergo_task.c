@@ -164,6 +164,9 @@ typedef struct ErgoTask {
     int64_t tag;
     uint32_t taken;
     uint32_t pad;
+    /* The fiber a spawned task runs on until ergo_task_join takes it
+       (ergo_task_fiber.c); NULL for one that ran inline. */
+    void *fiber;
 } ErgoTask;
 
 #define TASK_BUF ((sizeof(ErgoTask) + 15u) & ~(size_t)15u)
@@ -177,21 +180,37 @@ void ergo_task_drop_payload(void *h) {
     }
 }
 
-void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
+static uint64_t task_span(const ErgoTask *k) { return k->t->size > k->e->size ? k->t->size : k->e->size; }
+
+void *ergo_task_cell(const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
     uint64_t n = t->size > e->size ? t->size : e->size;
     ErgoTask *k = (ErgoTask *)ergo_rc_alloc((uint64_t)TASK_BUF + n + 16u, 0u, ERGO_RC_FLAG_SHARED);
     k->drop = ergo_task_drop_payload;
     k->t = t;
     k->e = e;
+    k->tag = 0;
     k->taken = 0u;
-    uint8_t *buf = task_buf(n);
+    k->fiber = NULL;
+    return k;
+}
+
+void ergo_task_run(void *h, void *body, uint64_t tags, int64_t poff) {
+    ErgoTask *k = (ErgoTask *)h;
+    uint8_t *buf = task_buf(task_span(k));
     k->tag = ergo_call_closure(body, NULL, buf);
     if (k->tag == 0) {
-        task_copy(task_held(k), buf, t->size);
+        task_copy(task_held(k), buf, k->t->size);
     } else {
-        task_fail_as(task_held(k), buf, k->tag, tags, poff, e->size);
+        task_fail_as(task_held(k), buf, k->tag, tags, poff, k->e->size);
     }
     ergo_free(buf);
+}
+
+void **ergo_task_fiber_word(void *h) { return &((ErgoTask *)h)->fiber; }
+
+void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
+    void *k = ergo_task_cell(t, e);
+    ergo_task_run(k, body, tags, poff);
     return k;
 }
 
@@ -286,58 +305,76 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
    is a counted closure the stack holds one reference to. Each is taken off
    before it runs, so a defect inside one (which unwinds) runs the others
    once. The stack's block is freed when it empties: a program that ends
-   leaves no live block. */
-static void **exit_stack;
-static uint64_t exit_len;
-static uint64_t exit_cap;
+   leaves no live block.
+   Each task fiber (ergo_task_fiber.c) has its own stack, the first word
+   of its run record; Main's, and a fiber's that is no task's, is the one
+   below. A defect unwinds only the running fiber's, as Go runs only the
+   panicking goroutine's deferred calls. */
+static ErgoExits exit_main;
 
-static void exit_push(void *p) {
-    if (exit_len == exit_cap) {
-        uint64_t cap = exit_cap == 0u ? 8u : exit_cap * 2u;
+#if defined(ERGO_FREESTANDING)
+#include "fiber.h"
+/* Weak: a reference that pulls in no fiber code (objfmt's archive rule),
+   NULL in a program that spawns no task. */
+__attribute__((weak)) void ergo_task_fiber_main(void *arg);
+#endif
+
+static ErgoExits *exits_now(void) {
+#if defined(ERGO_FREESTANDING)
+    ErgoFiber *f = ERGO_TB_FIELD(sched).fiber;
+    if (f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {
+        return (ErgoExits *)f->arg;
+    }
+#endif
+    return &exit_main;
+}
+
+static void exit_push(ErgoExits *x, void *p) {
+    if (x->len == x->cap) {
+        uint64_t cap = x->cap == 0u ? 8u : x->cap * 2u;
         void **next = (void **)ergo_alloc((size_t)(cap * sizeof(void *)));
-        for (uint64_t i = 0; i < exit_len; i++) {
-            next[i] = exit_stack[i];
+        for (uint64_t i = 0; i < x->len; i++) {
+            next[i] = x->stack[i];
         }
-        if (exit_stack != NULL) {
-            ergo_free(exit_stack);
+        if (x->stack != NULL) {
+            ergo_free(x->stack);
         }
-        exit_stack = next;
-        exit_cap = cap;
+        x->stack = next;
+        x->cap = cap;
     }
-    exit_stack[exit_len++] = p;
+    x->stack[x->len++] = p;
 }
 
-static void exit_settle(void) {
-    if (exit_len == 0u && exit_stack != NULL) {
-        ergo_free(exit_stack);
-        exit_stack = NULL;
-        exit_cap = 0u;
+static void exit_settle(ErgoExits *x) {
+    if (x->len == 0u && x->stack != NULL) {
+        ergo_free(x->stack);
+        x->stack = NULL;
+        x->cap = 0u;
     }
 }
 
-static int exit_in_action;
-
-static void exit_run(void *a) {
+static void exit_run(ErgoExits *x, void *a) {
     uint8_t out[16];
-    exit_in_action++;
+    x->in_action++;
     (void)ergo_call_closure(a, NULL, out);
-    exit_in_action--;
+    x->in_action--;
     ergo_closure_drop(a);
 }
 
-void ergo_exit_enter(void) { exit_push(NULL); }
+void ergo_exit_enter(void) { exit_push(exits_now(), NULL); }
 
-void ergo_on_exit(void *body) { exit_push(ergo_rc_dup(body)); }
+void ergo_on_exit(void *body) { exit_push(exits_now(), ergo_rc_dup(body)); }
 
 void ergo_exit_leave(void) {
-    while (exit_len > 0u) {
-        void *a = exit_stack[--exit_len];
+    ErgoExits *x = exits_now();
+    while (x->len > 0u) {
+        void *a = x->stack[--x->len];
         if (a == NULL) {
             break;
         }
-        exit_run(a);
+        exit_run(x, a);
     }
-    exit_settle();
+    exit_settle(x);
 }
 
 static int exit_unwinding;
@@ -352,7 +389,7 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
         exit_unwinding = 1;
         exit_first = text;
         exit_first_n = n;
-        exit_first_in_action = exit_in_action > 0;
+        exit_first_in_action = exits_now()->in_action > 0;
     }
     ergo_exit_unwind();
     ergo_stdout_flush();
@@ -368,11 +405,12 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
 }
 
 void ergo_exit_unwind(void) {
-    while (exit_len > 0u) {
-        void *a = exit_stack[--exit_len];
+    ErgoExits *x = exits_now();
+    while (x->len > 0u) {
+        void *a = x->stack[--x->len];
         if (a != NULL) {
-            exit_run(a);
+            exit_run(x, a);
         }
     }
-    exit_settle();
+    exit_settle(x);
 }

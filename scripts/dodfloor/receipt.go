@@ -49,7 +49,6 @@ func RenderMarkdownReceipt(sha string, staticRep static.StaticReport, baseline *
 				{baseline.IRSummary, measured.IRSummary},
 				{baseline.Checkdump, measured.Checkdump},
 				{baseline.IRDump, measured.IRDump},
-				{baseline.Nativebuild, measured.Nativebuild},
 			} {
 				writeDeltaRow(&b, p[0], p[1])
 			}
@@ -81,7 +80,6 @@ func RenderMarkdownReceipt(sha string, staticRep static.StaticReport, baseline *
 			measured.IRSummary,
 			measured.Checkdump,
 			measured.IRDump,
-			measured.Nativebuild,
 		}
 		for _, r := range rows {
 			writeSingleRow(&b, r)

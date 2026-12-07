@@ -531,6 +531,7 @@ func firstN(xs []string, n int) []string {
 // parity between self-hosted compiler/lint and Go internal/stage0/lint across
 // planted rule fixtures and real repository packages (compiler, std, modules).
 func TestCompilerLintAgrees(t *testing.T) {
+	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 

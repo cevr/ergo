@@ -28,8 +28,9 @@ law RetiredRolesStayReadable(plain string) {
 }
 
 // CurrentSchemaVersion returns the supported Atlas SQLite schema version.
+// Schema 8 is additive: turn events are stored in the existing events table's event_json without altering prior tables or rows.
 func CurrentSchemaVersion() int {
-	7
+	8
 }
 
 func commandDigest(payloadJSON string) string {

@@ -1,0 +1,45 @@
+// Package memory provides an in-memory frame.Source over named binary streams.
+
+import binframe/frame
+import option
+import strings
+
+// Store is a frame.Source whose streams live in an in-memory map.
+type Store { Streams Map[string, string] } implements frame.Source
+
+// Read returns the stream bytes stored under name.
+func Read(s Store, name string) string fails frame.Missing {
+	match s.Streams.Get(name) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		fail frame.Missing{name}
+	}
+}
+
+func mustEncode(k frame.Kind, payload string) string {
+	frame.Encode(frame.Frame{Kind: k, Payload: payload}) catch { case frame.FrameTooLarge: "" }
+}
+
+func flipByte(pkt string, at int) string {
+	let flipped = strings.FromByte(pkt[at] ^ byte(1))
+	pkt[0:at] + flipped + pkt[at+1:pkt.Len()]
+}
+
+// Default returns a Store populated with sample valid and faulty streams.
+func Default() Store {
+	let session = mustEncode(frame.Data, "hello") +
+		mustEncode(frame.Ping, "seq-1") +
+		mustEncode(frame.Ack, "ok") +
+		mustEncode(frame.Close, "bye")
+	let good = mustEncode(frame.Data, "verify")
+	let corrupt = flipByte(good, frame.HeaderSize)
+	let badMagic = "NOPE" + good[4:good.Len()]
+	let truncated = good[0 : frame.HeaderSize-1]
+	Store{Map[string, string]{
+		"session":   session,
+		"corrupt":   corrupt,
+		"badmagic":  badMagic,
+		"truncated": truncated,
+	}}
+}

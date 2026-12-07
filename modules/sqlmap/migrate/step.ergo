@@ -1,2 +1,16 @@
+import hex
+import sha256
+import strings
+
 // Step is one migration: its name and the statements it runs, in order.
 type Step { Name string, Stmts []string }
+
+// Applied is one row of the database's migration ledger: the migration's
+// name and the sha256 hex digest of its statements when it ran.
+type Applied { Name string, Sum string }
+
+// Sum is the sha256 digest, in lower-case hex, of s's statements joined
+// by ";\n".
+func Sum(s Step) string {
+	hex.Encode(sha256.Sum(strings.Join(s.Stmts, ";\n")))
+}

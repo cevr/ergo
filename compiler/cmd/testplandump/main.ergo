@@ -4,10 +4,8 @@
 import codec
 import compiler/cases
 import compiler/check/bind
-import compiler/check/expr
 import compiler/check/facts
 import compiler/check/load
-import compiler/check/store
 import compiler/check/types
 import compiler/lawfix
 import compiler/syntax
@@ -650,30 +648,10 @@ func pkgPathOf(dir string, given string, std string) string needs fs.Files {
 	}
 }
 
-// planTyped is t whose deps are its store's imports in the store's
-// order: store.Canon reads a type's origin by the import index the store
-// bound it with, and the typing deps put the prelude and bases first.
-func planTyped(t load.Typed) load.Typed {
-	let mut byPath = Map[string, expr.Dep]{}
-	for d in t.K.Deps {
-		byPath[d.Path] = d
-	}
-	let mut deps = []expr.Dep{}
-	for path in store.ImportPaths(t.S) {
-		match byPath.Get(path) {
-		case option.Some{d}:
-			deps = deps.Append(d)
-		case option.None:
-		}
-	}
-	load.Typed{..t, K: expr.WithDeps(t.K, deps)}
-}
-
 // OutsideUnitsTypeBesideTheCorpus: a corpus unit that names a std package
-// types it beside the corpus, and the deps planTyped gives the plan read
-// that package: store.Canon reads a type's origin at the import index the
-// store bound it with, not at the typing deps' prelude and bases first.
-// With the typing deps, option.Option's origin reads the (empty) prelude.
+// types it beside the corpus, and the plan reads that package's types:
+// PlanPackage orders the deps by the store's import list itself, so the
+// typing deps' prelude and bases first cannot misread an origin.
 test OutsideUnitsTypeBesideTheCorpus {
 	let m = fstest.NewMemory()
 	let (pp, unitsLen, parsed) = with context { fs.Files: m, fs.Writes: m } {
@@ -692,8 +670,7 @@ test OutsideUnitsTypeBesideTheCorpus {
 			units = units.Append(u)
 		}
 		let prog = load.LoadAll(units, []types.Iface{}, 1)
-		let typed = planTyped(load.TypeAt(prog, 0))
-		(testplan.PlanPackage(units[0].Path, units[0].Dir, typed), units.Len(), prog.Loaded.Len())
+		(testplan.PlanPackage(units[0].Path, units[0].Dir, load.TypeAt(prog, 0)), units.Len(), prog.Loaded.Len())
 	}
 	assert pp.Path == "pkg"
 	assert pp.TypeNames.Len() == 0
@@ -745,8 +722,8 @@ func runTestplanPkg(argv0 []string) string fails os.Exit needs fs.Files {
 	}
 	let n = units.Len()
 	// The std packages the corpus reads load as units beside it, so a
-	// typed unit's deps cover its whole import list (store.Canon reads a
-	// type's origin through them).
+	// typed unit's deps cover its whole import list (PlanPackage orders
+	// them by the store's import list itself).
 	for u in load.OutsideUnits(units, std) {
 		units = units.Append(u)
 	}
@@ -757,8 +734,7 @@ func runTestplanPkg(argv0 []string) string fails os.Exit needs fs.Files {
 		if uIdx >= n {
 			continue
 		}
-		let typed = planTyped(load.TypeAt(prog, idx))
-		let pp = testplan.PlanPackage(units[uIdx].Path, units[uIdx].Dir, typed)
+		let pp = testplan.PlanPackage(units[uIdx].Path, units[uIdx].Dir, load.TypeAt(prog, idx))
 		out.WriteString("@pkg \(uIdx) \(pp.Path)\n")
 		for k, nm in pp.TypeNames {
 			let tid = pp.TypeIDs[k]

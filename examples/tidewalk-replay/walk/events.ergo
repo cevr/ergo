@@ -43,6 +43,50 @@ func record(w Walk, m Move) []Event {
 	return out
 }
 
+law BlockedRecordsNothing(w Walk, m Move) { !Blocked(target(w.At, m)) || Decide(Playing{w}, m).Len() == 0 }
+
+// A shell under the tide stays where it lies: from every open cell, a move
+// onto a cell the tide covers collects no shell, though every cell holds one.
+law DrownedShellStays(m Move) {
+	let mut kept = true
+	for y in 0..Rows() {
+		for x in 0..Width() {
+			let at = Pos{X: x, Y: y}
+			let to = target(at, m)
+			if !Blocked(at) && !Blocked(to) {
+				let w = Walk{At: at, Tide: Height(to) + 1, Turn: 0, Shells: 0, Left: everyShell()}
+				kept = kept && !collects(Decide(Playing{w}, m))
+			}
+		}
+	}
+	kept
+}
+
+func everyShell() string {
+	let mut left = ""
+	for _ in 0..Width()*Rows() {
+		left = left + "s"
+	}
+	return left
+}
+
+func collects(es []Event) bool {
+	let mut any = false
+	for e in es {
+		any = any || isShell(e)
+	}
+	return any
+}
+
+func isShell(e Event) bool {
+	match e {
+	case ShellCollected:
+		return true
+	case Walked | Waited | TideRose | WalkerDrowned | PeakReached:
+		return false
+	}
+}
+
 // Decide records the events of a move. It is pure, and a finished game
 // records none.
 func Decide(g Game, m Move) []Event {
@@ -72,6 +116,16 @@ func evolveWalk(w Walk, e Event) Game {
 	case PeakReached:
 		return Won{W: w}
 	}
+}
+
+law FinishedEvolvesNot(w Walk, e Event) {
+	let won = Evolve(Won{w}, e)
+	let drowned = Evolve(Drowned{w}, e)
+	Status(won) == "won" && unchanged(WalkOf(won), w) && Status(drowned) == "drowned" && unchanged(WalkOf(drowned), w)
+}
+
+func unchanged(a Walk, b Walk) bool {
+	return a.At == b.At && a.Tide == b.Tide && a.Turn == b.Turn && a.Shells == b.Shells && a.Left == b.Left
 }
 
 // Evolve applies one event. It is total over Game and Event and decides

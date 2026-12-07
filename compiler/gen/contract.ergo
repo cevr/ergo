@@ -1612,6 +1612,19 @@ func ReachesWide(tp TypePool, ft FieldTable, tid uint32, seen mut []bool) bool {
 	false
 }
 
+// docTextOfComments joins the text of each comment line, read alike
+// whether the line is a `///` doc line or an ordinary `//` comment: the
+// marker is stripped, so the text never starts with a stray `/`.
+func docTextOfComments(raw string) string {
+	let mut lines = []string{}
+	for l in strings.Split(raw, "\n") {
+		let t = strings.TrimSpace(l)
+		let marker = if syntax.IsDocText(t) { "///" } else { "//" }
+		lines = lines.Append(strings.TrimSpace(strings.TrimPrefix(t, marker)))
+	}
+	strings.Join(lines, " ")
+}
+
 func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName string, seen []string) (string, []string, bool) {
 	let u = lp.Deps[rootUi]
 	let look = match findDeclInUnit(u, opTypeName) {
@@ -1642,13 +1655,7 @@ func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName
 					if syntax.Len(fd.Names) > 0 && types.NameText(dp, syntax.Item(dp.Tree, fd.Names, 0)) == methodName {
 						let mut doc = ""
 						if fd.Doc >= 0 {
-							let raw = syntax.SourceOf(dp)[syntax.GroupPos(dp, fd.Doc):syntax.GroupEnd(dp, fd.Doc)]
-							let mut lines = []string{}
-							for l in strings.Split(raw, "\n") {
-								let trimmed = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "//"))
-								lines = lines.Append(trimmed)
-							}
-							doc = strings.Join(lines, " ")
+							doc = docTextOfComments(syntax.SourceOf(dp)[syntax.GroupPos(dp, fd.Doc):syntax.GroupEnd(dp, fd.Doc)])
 						}
 						let mut pNames = []string{}
 						match dense.Unpack(fd.Type) {
@@ -2068,6 +2075,21 @@ test ContractHelpersSmokeCheck {
 		e.Reason
 	}
 	assert strings.Contains(dupMsg, "share the wire key")
+}
+
+// ContractDocSlash3: the doc text opDocFromSyntax reads for an operation
+// is the same whether the doc is written with `//` or with `///`, and it
+// never starts with a stray `/`.
+test ContractDocSlash3 {
+	let two = docTextOfComments("// Ping replies.")
+	let three = docTextOfComments("/// Ping replies.")
+	assert two == "Ping replies."
+	assert three == two
+	assert !strings.HasPrefix(two, "/") && !strings.HasPrefix(three, "/")
+	let twoLines = docTextOfComments("// First line.\n// Second line.")
+	let threeLines = docTextOfComments("/// First line.\n/// Second line.")
+	assert threeLines == twoLines
+	assert threeLines == "First line. Second line."
 }
 
 // ContractReadsAStdRootWithoutPrelude: generation over a std root that has

@@ -57,8 +57,8 @@
       "name": "registry-find-longer-name",
       "origin": "wf10 N2 SERVER-COUNT",
       "file": "benchmarks/server/registry/catalog/catalog.ergo",
-      "from": "\tif len(name) != 7 || !strings.HasPrefix(name, \"pkg\") {\n",
-      "to": "\tif len(name) < 7 || !strings.HasPrefix(name, \"pkg\") {\n",
+      "from": "\tif name.Len() != 7 || !strings.HasPrefix(name, \"pkg\") {\n",
+      "to": "\tif name.Len() < 7 || !strings.HasPrefix(name, \"pkg\") {\n",
       "rule": "A package is found under its own name only (catalog.ergo, FindsEachName); no script sends a longer name, so no other test sees it.",
       "killers": ["command:catalog-laws"]
     }

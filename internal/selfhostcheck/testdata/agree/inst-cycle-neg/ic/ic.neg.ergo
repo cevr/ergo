@@ -1,0 +1,2 @@
+// A type instantiated with ever larger arguments never ends (mono.go).
+type E[T] []E[[]T]

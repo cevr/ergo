@@ -25,7 +25,7 @@ func has(problems []string, part string) bool {
 }
 
 test MarksOnTokenBoundariesHold {
-	assert len(JudgeMarks("a.ergo", src, []Mark{mark(1, 1, 9, "service", "let name"), mark(2, 1, 12, "failure", "func Lookup")}, spans)) == 0
+	assert JudgeMarks("a.ergo", src, []Mark{mark(1, 1, 9, "service", "let name"), mark(2, 1, 12, "failure", "func Lookup")}, spans).Len() == 0
 }
 
 test AShiftedMarkIsReported {
@@ -48,7 +48,7 @@ test MarkRowsAreOrderedKnownAndApart {
 
 test MarksFileReads {
 	let m = ParseMarks("a.ergo.marks.tsv", "line\tcol\tend\tclass\ttext\n2\t1\t5\tfailure\tfunc\n2\tx\t5\tfailure\tfunc\n")
-	assert len(m.Rows) == 1 && m.Rows[0] == mark(2, 1, 5, "failure", "func")
+	assert m.Rows.Len() == 1 && m.Rows[0] == mark(2, 1, 5, "failure", "func")
 	assert has(m.Problems, "a.ergo.marks.tsv:3:")
 	assert has(ParseMarks("b", "line\tcol\n").Problems, "the first line")
 }
@@ -66,7 +66,7 @@ let records = []TokenRow{TokenRow{Line: 2, Col: 1, End: 12, Kind: "keyword"}, To
 test RecordsSplitIntoWords {
 	let t = TokenSpans(src, records)
 	assert t == []Span{Span{Start: 18, End: 22}, Span{Start: 23, End: 29}, Span{Start: 30, End: 33}, Span{Start: 34, End: 41}, Span{Start: 11, End: 17}}
-	assert len(JudgeMarks("a.go", src, []Mark{mark(2, 17, 24, "time", "context")}, t)) == 0
+	assert JudgeMarks("a.go", src, []Mark{mark(2, 17, 24, "time", "context")}, t).Len() == 0
 	assert has(JudgeMarks("a.go", src, []Mark{mark(2, 13, 20, "time", "ctx con")}, t), "cuts the token \"context\"")
 	assert has(JudgeMarks("a.go", src, []Mark{mark(1, 13, 18, "time", "host\"")}, t), "cuts the token")
 }
@@ -76,7 +76,7 @@ test TokensFileReadsAndHoldsItsDigest {
 	let t = ParseTokens("a.go.tokens.json", file)
 	assert t.Rows == []TokenRow{TokenRow{Line: 2, Col: 1, End: 5, Kind: "keyword"}}
 	assert has(t.Problems, "token 1 is not")
-	assert len(JudgeTokens("a.go.tokens.json", Tokens{..t, Problems: []string{}}, "a.go", src)) == 0
+	assert JudgeTokens("a.go.tokens.json", Tokens{..t, Problems: []string{}}, "a.go", src).Len() == 0
 	assert has(JudgeTokens("a.go.tokens.json", t, "a.go", src+"\n"), "its digest is not a.go's")
 	assert has(JudgeTokens("a.go.tokens.json", t, "b.go", src), "names the source \"a.go\", not \"b.go\"")
 	assert has(ParseTokens("x", "[1]").Problems, "not a JSON object")
@@ -85,14 +85,14 @@ test TokensFileReadsAndHoldsItsDigest {
 func result(status int, out string) exec.Result { exec.Result{Status: status, Stdout: out, Stderr: ""} }
 
 test ACheckedSnippetWithADiagnosticFails {
-	assert len(JudgeChecked("d", result(0, "{\"checked\":true,\"diagnostics\":[]}"))) == 0
+	assert JudgeChecked("d", result(0, "{\"checked\":true,\"diagnostics\":[]}")).Len() == 0
 	assert has(JudgeChecked("d", result(1, "{\"checked\":false}")), "ergo check exits 1")
 	assert has(JudgeChecked("d", result(0, "{\"checked\":true,\"diagnostics\":[{\"code\":\"S110\"}]}")), "reports 1 diagnostics")
 	assert has(JudgeFormatted("d", result(1, "d/a.ergo")), "ergo fmt --check exits 1")
 }
 
 test APlannedSnippetThatChecksIsReported {
-	assert len(JudgePlanned("p.ergo", result(0, "ok 1 fixtures\n"))) == 0
+	assert JudgePlanned("p.ergo", result(0, "ok 1 fixtures\n")).Len() == 0
 	assert has(JudgePlanned("p.ergo", result(1, "p.ergo: want [S104@3], got []\n1 fixtures differ\n")), "now checks")
 	assert has(JudgePlanned("p.ergo", result(1, "p.ergo: want [S104@3], got [S102@4]\n")), "fails other than")
 }
@@ -120,8 +120,8 @@ func shown(base string, label string) Shown {
 
 test AShownNumberIsAtOrUnderOneAgainstItsNamedControl {
 	// The floor ratio is over 1.0 in the file and is not shown: allowed.
-	assert len(JudgeShown(shown("control", LabelHandGo), receipt("0.91", "1.32"))) == 0
-	assert len(JudgeShown(shown("control", LabelHandGo), receipt("1.0", "1.32"))) == 0
+	assert JudgeShown(shown("control", LabelHandGo), receipt("0.91", "1.32")).Len() == 0
+	assert JudgeShown(shown("control", LabelHandGo), receipt("1.0", "1.32")).Len() == 0
 	assert has(JudgeShown(shown("control", LabelHandGo), receipt("1.01", "1.32")), "over 1.0")
 	assert has(JudgeShown(shown("floor", LabelFloor), receipt("0.91", "1.32")), "over 1.0")
 	assert has(JudgeShown(shown("control", ""), receipt("0.91", "1.32")), "names no control")

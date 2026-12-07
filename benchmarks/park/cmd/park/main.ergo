@@ -10,20 +10,24 @@
 // two tasks).
 
 import actor
+import io
+import machines
+import option
 import os
 import strconv
 import task
+import time
 
-func add(s int, e int) Decision[int, int] { Stay[int]{Next: s + e} }
+func add(s int, e int) machines.Decision[int, int] { machines.Stay[int]{Next: s + e} }
 
-func untimed(s int) Option[Timeout[int]] { None }
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
 
-func unworked(s int) Option[func(send func(e int))] { None }
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
 
-func unexited(s int) Option[func()] { None }
+func unexited(s int) option.Option[func()] { option.None }
 
 // counter adds each signal to its state; an Ask answers the new state.
-func counter() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: add, After: untimed, Work: unworked, Exit: unexited} }
+func counter() machines.Machine[int, int, int] { machines.Machine[int, int, int]{Initial: 0, Step: add, After: untimed, Work: unworked, Exit: unexited} }
 
 func spawn(n int) int {
 	let mut acc = 0
@@ -34,7 +38,7 @@ func spawn(n int) int {
 	acc
 }
 
-func ask(n int) int fails os.Exit needs Scheduler {
+func ask(n int) int fails os.Exit needs time.Scheduler {
 	let a = actor.StartMachine(counter(), 0, func(o int) {})
 	let mut acc = 0
 	for i in 0..n {
@@ -43,7 +47,7 @@ func ask(n int) int fails os.Exit needs Scheduler {
 			return os.Exit{Code: 1, Message: "park: the actor stopped"}
 		}
 		match d {
-		case Stay[int] as s:
+		case machines.Stay[int] as s:
 			acc = (acc + s.Next) & 0xffff
 		case _:
 			return os.Exit{Code: 1, Message: "park: the step did not stay"}
@@ -53,9 +57,9 @@ func ask(n int) int fails os.Exit needs Scheduler {
 	acc
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let args = os.NewHost().Args()
-	if len(args) != 3 || args[0] != "bench" {
+	if args.Len() != 3 || args[0] != "bench" {
 		return os.Exit{Code: 2, Message: "usage: park bench KIND N"}
 	}
 	let n = strconv.Atoi(args[2]) catch {
@@ -64,10 +68,10 @@ func main() fails os.Exit needs Console | Ambient {
 	}
 	match args[1] {
 	case "spawn":
-		Console.Println(strconv.Itoa(spawn(n)))
+		io.Console.Println(strconv.Itoa(spawn(n)))
 	case "ask":
-		let acc = with context { Scheduler: NewLiveScheduler() } { try ask(n) }
-		Console.Println(strconv.Itoa(acc))
+		let acc = with context { time.Scheduler: time.NewLiveScheduler() } { try ask(n) }
+		io.Console.Println(strconv.Itoa(acc))
 	case _:
 		return os.Exit{Code: 2, Message: "park: unknown kind \(args[1])"}
 	}

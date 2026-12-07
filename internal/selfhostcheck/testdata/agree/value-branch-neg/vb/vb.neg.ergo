@@ -1,0 +1,6 @@
+// A value if yields a value from every branch (D-C1): this one's first
+// branch has none.
+func f(b bool) int {
+	let x = if b {} else { 1 }
+	x
+}

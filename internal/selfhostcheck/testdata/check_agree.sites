@@ -274,13 +274,6 @@ case examples/fieldnotes/content
 case examples/fieldnotes/journal
 case examples/fieldnotes/memory
 case examples/fieldnotes/site
-case examples/flattree/app
-case examples/flattree/cmd/flattree
-case examples/flattree/files
-case examples/flattree/flat
-case examples/flattree/memory
-case examples/flattree/tree
-case examples/flattree/workload
 case examples/fleet/account
 case examples/fleet/account/accountapi
 case examples/fleet/account/accountfleet
@@ -1902,7 +1895,6 @@ case program examples/events/...
 case program examples/extract/...
 case program examples/fetchpool/...
 case program examples/fieldnotes/...
-case program examples/flattree/...
 case program examples/fleet/...
 case program examples/fluid-gallery/...
 case program examples/forge/...
@@ -2220,8 +2212,6 @@ case unused examples/editor-gui/piece/piece.ergo
 case unused examples/elevator/floors/set.ergo
 case unused examples/extract/receipt/receipt.ergo
 case unused examples/fieldnotes/journal/journal.ergo
-case unused examples/flattree/tree/number.ergo
-case unused examples/flattree/tree/value.ergo
 case unused examples/fleet/account/account.ergo
 case unused examples/forge/drive/script.ergo
 case unused examples/forge/forge/ore.ergo
@@ -2236,7 +2226,6 @@ case unused examples/inbox/threads/inbox.ergo
 case unused examples/jobq/limit/bucket.ergo
 case unused examples/jobs-web/jobs/jobs.ergo
 case unused examples/jobs/jobs/job.ergo
-case unused examples/jsonparse/flat/tree.ergo
 case unused examples/jsonparse/json/number.ergo
 case unused examples/jsonparse/json/value.ergo
 case unused examples/jsonv/app/commands.ergo
