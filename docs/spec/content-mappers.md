@@ -64,7 +64,7 @@ type Mapper = func(ContentInput) MappedErgo
 ```
 
 1. **Mapper signature.** Ordinary exported or unexported function `func(ContentInput) MappedErgo` (or registered `Mapper` value); requires no macro syntax, plugin binary, or special keyword.
-2. **Closed companions over ambient discovery.** Mappers receive only `ContentInput`; required companion files arrive explicitly in `Companions`, sorted canonically by path. Directory scans and ambient host reads are forbidden.
+2. **Closed companions over ambient discovery.** Mappers receive only `ContentInput`; required companion files arrive explicitly in `Companions`, sorted canonically by path (`compiler/driver/discover.ergo`, law `DiscoverAssetSortsCompanionsCanonically`). Directory scans and ambient host reads are forbidden.
 3. **Total span bounds and monotonicity.** Every `SourceSpanMap.Entries` element satisfies `0 <= Generated.Start <= Generated.End <= len(Source)` and `0 <= Source.Start <= Source.End <= len(OriginBytes)` (`ContentInput.Bytes` when `Companion` is `None`, else `Companions[i].Bytes` for `Some{Value: i}`). Entries are sorted by `Generated.Start` and disjoint (`prev.Generated.End <= next.Generated.Start`). Out-of-bounds spans or companion indices fail check at the mapper binding or derive site.
 4. **Error termination before frontend parsing.** If `MappedErgo.Diags` contains any `Error`, the compiler reports them at their mapped `SourceSpan` and skips parsing `MappedErgo.Source` (`One mistake, one diagnostic`).
 5. **In-memory synthesis only.** Mapped declarations exist only in compiler memory and `lawcache`; builds never write generated `.ergo` or `.go` files to package directories.
