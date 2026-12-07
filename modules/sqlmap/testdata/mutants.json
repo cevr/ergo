@@ -64,6 +64,116 @@
       "killers": [
         "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
       ]
+    },
+    {
+      "name": "sqlmap-migrate-ledger-row-last",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/up.ergo",
+      "decl": "runStep",
+      "from": "\tsql.DB.Exec(insertLedgerSQL, []sql.Value{sql.Text{s.Name}, sql.Text{sum}}) catch {\n\tcase sql.Unique as u:\n\t\treturn ledgerConflict{u}\n\tcase sql.Serialization as e:\n\t\treturn e\n\tcase sql.Deadlock as e:\n\t\treturn e\n\tcase sql.Timeout as e:\n\t\treturn e\n\tcase sql.Closed as e:\n\t\treturn e\n\tcase sql.Other as e:\n\t\treturn e\n\t}\n\tfor st in s.Stmts {\n\t\tlet _ = try sql.DB.Exec(st, []sql.Value{})\n\t}",
+      "to": "\tfor st in s.Stmts {\n\t\tlet _ = try sql.DB.Exec(st, []sql.Value{})\n\t}\n\tsql.DB.Exec(insertLedgerSQL, []sql.Value{sql.Text{s.Name}, sql.Text{sum}}) catch {\n\tcase sql.Unique as u:\n\t\treturn ledgerConflict{u}\n\tcase sql.Serialization as e:\n\t\treturn e\n\tcase sql.Deadlock as e:\n\t\treturn e\n\tcase sql.Timeout as e:\n\t\treturn e\n\tcase sql.Closed as e:\n\t\treturn e\n\tcase sql.Other as e:\n\t\treturn e\n\t}",
+      "rule": "Apply inserts the ledger row inside the transaction before running the step's statements so a stale-plan concurrent runner hits sql.Unique before re-running DDL: Migrating.StalePlanAppliesNothingTwice.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Migrating.StalePlanAppliesNothingTwice"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Migrating.StalePlanAppliesNothingTwice"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-no-transaction",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/up.ergo",
+      "decl": "applyStep",
+      "from": "\tsql.Transaction() {\n\t\ttry runStep(s, sum)\n\t}",
+      "to": "\trunStep(s, sum)",
+      "rule": "Each migration step runs inside its own sql.Transaction so a failing statement rolls back earlier statements and the ledger row: Migrating.FailedStepLeavesNoTrace.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Migrating.FailedStepLeavesNoTrace"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Migrating.FailedStepLeavesNoTrace"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-edited-accepted",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/plan.ergo",
+      "decl": "Plan",
+      "from": "\t\t\tif a.Sum != want.Value {\n\t\t\t\treturn Edited{Name: a.Name, Applied: a.Sum, Now: want.Value}\n\t\t\t}",
+      "to": "\t\t\tif false && a.Sum != want.Value {\n\t\t\t\treturn Edited{Name: a.Name, Applied: a.Sum, Now: want.Value}\n\t\t\t}",
+      "rule": "Plan refuses an already-applied step whose digest changed with Edited: Migrating.RefusesEdited and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-ahead-accepted",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/plan.ergo",
+      "decl": "Plan",
+      "from": "\t\tcase None:\n\t\t\treturn Ahead{a.Name}",
+      "to": "\t\tcase None:",
+      "rule": "Plan refuses a ledger entry that steps does not hold with Ahead: Migrating.RefusesAhead and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.RefusesAhead"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.RefusesAhead"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-plan-reapplies",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/plan.ergo",
+      "decl": "Plan",
+      "from": "\tfor s in steps {\n\t\tmatch done.Get(s.Name) {\n\t\tcase None:\n\t\t\tout = out.Append(s)\n\t\tcase Some:\n\t\t}\n\t}",
+      "to": "\tfor s in steps {\n\t\tout = out.Append(s)\n\t}",
+      "rule": "Plan returns only steps not already in applied so Up never reapplies applied steps: Migrating.AppliesOnceInOrder and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.AppliesOnceInOrder"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.AppliesOnceInOrder"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-sum-of-name",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/step.ergo",
+      "decl": "Sum",
+      "from": "\thex.Encode(sha256.Sum(strings.Join(s.Stmts, \";\\n\")))",
+      "to": "\thex.Encode(sha256.Sum(strings.Join([]string{s.Name}, \";\\n\")))",
+      "rule": "Sum hashes the step's statements rather than its name so editing a statement under the same name changes the digest: Migrating.RefusesEdited and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+      ]
     }
   ]
 }
