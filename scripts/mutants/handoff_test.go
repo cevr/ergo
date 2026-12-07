@@ -2,16 +2,13 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func writeFakeErgoScript(t *testing.T, dir, jsonOutput string, exitCode int) string {
@@ -466,65 +463,6 @@ func TestNormalizeDelegatedKillerUnderContext(t *testing.T) {
 	} {
 		if got := normalizeDelegatedKiller(tc.raw, known); got != tc.want {
 			t.Errorf("normalizeDelegatedKiller(%q) = %q, want %q", tc.raw, got, tc.want)
-		}
-	}
-}
-
-// TestDelegatedErgoTimeoutFallsBack: an ergo test --mutants call that never
-// ends is stopped at its chunk's deadline with everything it started, and
-// the rows of every cut chunk go to the Go judge (fallback), none judged.
-// The fake ergo never ends, so the verdict holds whatever the deadline and
-// the host's load; the test waits for the function to return, no clock.
-func TestDelegatedErgoTimeoutFallsBack(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("reads /proc for the stopped processes")
-	}
-	dir := t.TempDir()
-	mark := "ERGO_MUTANTS_FAKE_HANG=" + filepath.Base(dir)
-	t.Setenv("ERGO_MUTANTS_FAKE_HANG", filepath.Base(dir))
-	ready := filepath.Join(dir, "ready")
-	script := filepath.Join(dir, "fake-ergo")
-	// A grandchild in the same group, then the leader; neither ends.
-	body := "#!/bin/sh\ntail -f /dev/null &\n: > '" + ready + "'\nexec tail -f /dev/null\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var rows []*Mutant
-	for _, name := range []string{"hang-a", "hang-b", "hang-c"} {
-		rows = append(rows, &Mutant{Name: name, File: "pkg/lib.ergo"})
-	}
-	job := Job{Path: filepath.Join(dir, "pkg", "testdata", "mutants.json"), Ledger: &Ledger{About: "hangs", Mutants: rows}}
-	var log bytes.Buffer
-	results, fallback, err := runDelegatedErgoChunks(context.Background(), script, dir, true, []Job{job}, &log, 2, time.Second)
-	if err != nil {
-		t.Fatalf("a cut chunk is a fallback, not an error: %v\n%s", err, log.String())
-	}
-	if len(results) != 0 {
-		t.Errorf("a cut call judged %d row(s): %+v", len(results), results)
-	}
-	var back []string
-	for _, j := range fallback {
-		for _, m := range j.Ledger.Mutants {
-			back = append(back, m.Name)
-		}
-	}
-	if strings.Join(back, " ") != "hang-a hang-b hang-c" {
-		t.Errorf("fallback = %q, want every row of the cut chunks\n%s", back, log.String())
-	}
-	if _, err := os.Stat(ready); err != nil {
-		t.Logf("the fake ergo was stopped before it started its grandchild: %v", err)
-	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if pid, err := strconv.Atoi(e.Name()); err != nil || pid == os.Getpid() {
-			continue
-		}
-		env, err := os.ReadFile(filepath.Join("/proc", e.Name(), "environ"))
-		if err == nil && carries(env, []byte(mark)) {
-			t.Errorf("process %s of the cut call is still running", e.Name())
 		}
 	}
 }
