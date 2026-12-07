@@ -1,17 +1,24 @@
 // Package native is ergo record's Recorder on this host: an executable
 // path is run as it is (any route's binary: the kernel's counters need
 // nothing of it, and its symbols are what resolves); a package or module
-// path is built by the native route, compiler/nativelower with the
-// in-process linker and compiler/nativert's runtime (compiled once with
-// the C compiler and kept in the store), into the store, and run. Both
-// run under std profile's counter tree and sampler.
+// path is built through the direct backend (compiler/nb2,
+// compiler/nb2/fromcheck, compiler/nb2/rc, compiler/nb2/emit, and
+// compiler/nativert's prebuilt runtime, or its C runtime compiled once
+// when not on linux/amd64) into the store, and run. Both run under std
+// profile's counter tree and sampler.
 
-import compiler/nativelower
-import compiler/nativeplan
+import compiler/check/load
+import compiler/check/modcheck
 import compiler/nativert
+import compiler/nb2
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/rc
 import compiler/obs
+import compiler/syntax
 import exec
 import fs
+import fstest
 import hex
 import os
 import profile
@@ -31,7 +38,7 @@ func New(root string, files fs.Host, process os.Host, runner exec.Host, sampler 
 	Recorder{root: root, files: files, process: process, runner: runner, sampler: sampler}
 }
 
-let fixNative = "the native route builds a package of pure functions with a func Main(argc int) int or string today; build the program with ergo build and record the executable: ergo record PATH/TO/BINARY"
+let fixNative = "the direct backend builds a package with func main() or func Main(argc int) int or string; build the program with ergo build and record the executable: ergo record PATH/TO/BINARY"
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
@@ -42,7 +49,7 @@ func Record(n Recorder, path string, args []string) obs.Recorded fails obs.Refus
 	}
 	let abs = if strings.HasPrefix(path, "/") { clean(path) } else { clean(cwd + "/" + path) }
 	let info = fs.Stat(n.files, abs) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "no file or folder at " + abs, Fix: "ergo record PATH, where PATH is an executable, a package or a module"})
 	}
 	let (exe, image, route, warnings) = if info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }
@@ -63,7 +70,7 @@ func refuse(path string, r obs.Refusal) obs.Refused {
 
 func given(n Recorder, path string, abs string) (string, []byte, string, []string) fails obs.Refused {
 	let text = fs.ReadFile(n.files, abs) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "cannot read " + abs, Fix: "ergo record PATH, where PATH is an executable you may read"})
 	}
 	(abs, text.Bytes(), "binary", []string{"the executable is run as given: its samples resolve by its symbol table (a stripped Go binary's by its function table, .gopclntab); definition ids, Ergo positions and regions need the native route's tables and std profile"})
@@ -72,58 +79,195 @@ func given(n Recorder, path string, abs string) (string, []byte, string, []strin
 // build builds the program abs names on the native route: the package
 // abs, or the module abs's one package with a native entry.
 func build(n Recorder, path string, abs string, cwd string) (string, []byte, string, []string) fails obs.Refused {
-	let (root, module) = moduleOf(n, abs)
-	if root == "" {
-		return refuse(path, obs.NotLowered{Path: path, Reason: "no ergo.mod at or above " + abs, Fix: fixNative})
-	}
-	let dir = if sourcesIn(n, abs).Len() > 0 { abs } else { try entryIn(n, path, abs) }
-	let order = try collect(n, path, root, module, dir, []string{})
-	let mut sources = []nativelower.Source{}
-	for d in order {
-		let files = sourcesIn(n, d)
-		let mut texts = []string{}
-		for f in files {
-			texts = texts.Append(fs.ReadFile(n.files, d+"/"+f) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
-				return refuse(path, obs.NoObject{Id: d + "/" + f, Reason: "cannot read it", Fix: "check its permissions"})
-			})
-		}
-		sources = sources.Append(nativelower.Source{Path: importPath(module, root, d), Files: files, Texts: texts})
-	}
-	let objs = nativelower.BuildProgram(sources) catch {
-	case nativeplan.NotLowered as e:
-		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
-	}
-	let rt = try runtimeObjects(n, path, nativert.Freestanding())
-	let sched = try runtimeObjects(n, path, nativert.FreeScheduler())
-	let image = nativelower.LinkProgram(objs, rt.Concat(sched)) catch {
-	case nativeplan.NotLowered as e:
-		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
-	}
-	let text = strings.FromBytes(image)
 	// The executable is run by path, and profile.Sample stats it from the
 	// test process's folder, not the run's: resolve a relative root now.
 	let storeRoot = if strings.HasPrefix(n.root, "/") { clean(n.root) } else { clean(cwd + "/" + n.root) }
+	let stdDir = resolveStd(n, abs, cwd, storeRoot)
+	let plat = os.Current()
+	let rt = if plat.OS == "linux" && plat.Arch == "amd64" { nativert.PrebuiltLinuxAmd64() } else { try runtimeObjects(n, path, nativert.Freestanding()) }
+	let (dir, image) = with context { fs.Files: n.files, modcheck.Expander: modcheck.NoDerives } { try buildDirect(path, abs, stdDir, rt) }
+	let text = strings.FromBytes(image)
 	let at = storeRoot + "/obs-bin/" + hex.Encode(sha256.Sum(text)).Slice(0, 16)
 	fs.MkdirAllMode(n.files, at, fs.PrivateDir()) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: at, Reason: "cannot make the folder"})
 	}
 	let exe = at + "/" + base(dir)
 	fs.WriteFileMode(n.files, exe, text, exeMode) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return refuse(path, obs.StoreFailed{Path: exe, Reason: "cannot write the executable"})
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return refuse(path, obs.StoreFailed{Path: exe, Reason: "cannot write the executable for " + dir})
 	}
 	(exe, image, "native", []string{})
 }
 
+func buildDirect(path string, abs string, stdDir string, rt [][]byte) (string, []byte) fails obs.Refused needs fs.Files | modcheck.Expander {
+	let (root, module) = moduleOf(abs)
+	if root == "" {
+		return refuse(path, obs.NotLowered{Path: path, Reason: "no ergo.mod at or above " + abs, Fix: fixNative})
+	}
+	let dir = if sourcesIn(abs).Len() > 0 { abs } else { try entryIn(path, abs) }
+	let target = if dir == root { "." } else { "./" + strings.TrimPrefix(dir, root+"/") }
+	let prog = nb2.Check(root, stdDir, []string{target}) catch {
+	case nb2.CheckFailed as c:
+		return refuse(path, obs.NotLowered{Path: path, Reason: checkErrorText(c), Fix: fixNative})
+	case fromcheck.Refused as r:
+		return refuse(path, obs.NotLowered{Path: path, Reason: r.Why, Fix: fixNative})
+	}
+	let rootPath = importPath(module, root, dir)
+	let entry = try entryFor(path, prog, rootPath)
+	let rows = try externRows(path, stdDir)
+	let mp = fromcheck.Program(prog, rootPath, entry, rows) catch {
+	case fromcheck.Refused as r:
+		return refuse(path, obs.NotLowered{Path: path, Reason: r.Why, Fix: fixNative})
+	}
+	let image = emit.LinkedRC(rc.Insert(mp), rt, false) catch {
+	case emit.NotEmitted as e:
+		let who = if e.Func == "" { "" } else { e.Func + ": " }
+		return refuse(path, obs.NotLowered{Path: path, Reason: who + e.Op + ": " + e.Why, Fix: fixNative})
+	}
+	(dir, image)
+}
+
+// RecorderBuildsAPackage: buildDirect compiles and links a valid Ergo
+// package (at the module root with func Main or in a subpackage with
+// func main) into an ELF64 x86-64 executable through nb2, fromcheck,
+// rc.Insert and emit.LinkedRC, and maps checker errors to obs.Refused
+// holding obs.NotLowered.
+law RecorderBuildsAPackage(useSubPkg bool) {
+	let mem = fstest.NewMemory()
+	let dir = if useSubPkg { "/m/app" } else { "/m" }
+	let srcPath = if useSubPkg { "/m/app/app.ergo" } else { "/m/p.ergo" }
+	let src = if useSubPkg { "func main() {\n\tlet x = 1\n\tlet _ = x + 2\n}\n" } else { "func Main(argc int) int { argc + 1 }\n" }
+	mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile(srcPath, src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let (builtDir, image) = buildDirect(dir, dir, "", nativert.PrebuiltLinuxAmd64()) catch {
+		case obs.Refused:
+			return false
+		}
+		if builtDir != dir || image.Len() < 64 {
+			return false
+		}
+		if image[0] != byte(127) || image[1] != byte(69) || image[2] != byte(76) || image[3] != byte(70) {
+			return false
+		}
+		if image[4] != byte(2) || image[5] != byte(1) || image[16] != byte(2) || image[18] != byte(62) {
+			return false
+		}
+		mem.WriteFile(srcPath, "func Main(argc int) int { unknownName }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		let _ = buildDirect(dir, dir, "", nativert.PrebuiltLinuxAmd64()) catch {
+		case obs.Refused as r:
+			match r.Refusal {
+			case obs.NotLowered as l:
+				return strings.Contains(l.Reason, "S104") && strings.Contains(l.Reason, "unknownName")
+			case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+				return false
+			}
+		}
+		false
+	}
+}
+
+func checkErrorText(c nb2.CheckFailed) string {
+	if c.Findings.Len() == 0 {
+		return "check failed"
+	}
+	let mut lines = []string{}
+	for f in c.Findings {
+		lines = lines.Append(nb2.FindingLine(f))
+	}
+	strings.Join(lines, "\n")
+}
+
+func entryFor(path string, prog load.Program, rootPath string) string fails obs.Refused {
+	for d in prog.Loaded {
+		if d.Path == rootPath {
+			let mut hasMain = false
+			for f in d.K.Fns {
+				let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
+				if name == "main" {
+					return "main"
+				}
+				if name == "Main" {
+					hasMain = true
+				}
+			}
+			if hasMain {
+				return "Main"
+			}
+			return refuse(path, obs.NotLowered{Path: path, Reason: "no func main or Main in " + rootPath, Fix: fixNative})
+		}
+	}
+	refuse(path, obs.NotLowered{Path: path, Reason: "package " + rootPath + " is not loaded", Fix: fixNative})
+}
+
+func externRows(path string, stdDir string) []nativert.Row fails obs.Refused needs fs.Files {
+	if stdDir == "" {
+		return []nativert.Row{}
+	}
+	let text = fs.Files.ReadFile(stdDir + "/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []nativert.Row{}
+	}
+	if text == "" {
+		return []nativert.Row{}
+	}
+	fromcheck.Rows(text) catch {
+	case fromcheck.Refused as r:
+		return refuse(path, obs.NotLowered{Path: path, Reason: r.Why, Fix: fixNative})
+	}
+}
+
+func resolveStd(n Recorder, abs string, cwd string, storeRoot string) string {
+	match os.Getenv(n.process, "ERGO_STD") {
+	case Some[string] as s:
+		let cand = clean(s.Value)
+		if isStdDir(n, cand) {
+			return cand
+		}
+	case None:
+	}
+	let mut starts = []string{abs, cwd, storeRoot}
+	let exe = os.Executable(n.process) catch { case os.NoDir: "" }
+	if exe != "" {
+		let i = strings.LastIndex(exe, "/")
+		if i > 0 {
+			starts = starts.Append(exe.Slice(0, i))
+		}
+	}
+	for s in starts {
+		if !strings.HasPrefix(s, "/") {
+			continue
+		}
+		let mut cur = clean(s)
+		for true {
+			let cand = if cur == "/" { "/std" } else { cur + "/std" }
+			if isStdDir(n, cand) {
+				return cand
+			}
+			if cur == "/" {
+				break
+			}
+			let i = strings.LastIndex(cur, "/")
+			cur = if i <= 0 { "/" } else { cur.Slice(0, i) }
+		}
+	}
+	""
+}
+
+func isStdDir(n Recorder, dir string) bool {
+	let info = fs.Stat(n.files, dir+"/builtin.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	!info.Dir
+}
+
 // moduleOf is the folder of the ergo.mod at or above dir and its module
 // path, or ("", "").
-func moduleOf(n Recorder, dir string) (string, string) {
+func moduleOf(dir string) (string, string) needs fs.Files {
 	let mut d = dir
 	for d != "" {
-		let text = fs.ReadFile(n.files, d+"/ergo.mod") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		let text = fs.Files.ReadFile(d + "/ergo.mod") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
 			let i = strings.LastIndex(d, "/")
 			d = if i <= 0 { "" } else { d.Slice(0, i) }
 			continue
@@ -141,11 +285,8 @@ func moduleOf(n Recorder, dir string) (string, string) {
 
 // sourcesIn is the package's .ergo files of dir, sorted, its test files
 // (tests.ergo, *_test.ergo) left out.
-func sourcesIn(n Recorder, dir string) []string {
-	let names = fs.ReadDir(n.files, dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return []string{}
-	}
+func sourcesIn(dir string) []string needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{} }
 	let mut out = []string{}
 	for name in names {
 		if strings.HasSuffix(name, ".ergo") && name != "tests.ergo" && !strings.HasSuffix(name, "_test.ergo") {
@@ -157,8 +298,8 @@ func sourcesIn(n Recorder, dir string) []string {
 
 // entryIn is the one package under dir that declares the native test
 // entry func Main(argc int).
-func entryIn(n Recorder, path string, dir string) string fails obs.Refused {
-	let found = entries(n, dir, 0)
+func entryIn(path string, dir string) string fails obs.Refused needs fs.Files {
+	let found = entries(dir, 0)
 	if found.Len() == 1 {
 		return found[0]
 	}
@@ -166,13 +307,10 @@ func entryIn(n Recorder, path string, dir string) string fails obs.Refused {
 	refuse(path, obs.NotLowered{Path: path, Reason: why, Fix: "ergo record PACKAGE names one; " + fixNative})
 }
 
-func entries(n Recorder, dir string, depth int) []string {
+func entries(dir string, depth int) []string needs fs.Files {
 	let mut out = []string{}
-	for f in sourcesIn(n, dir) {
-		let text = fs.ReadFile(n.files, dir+"/"+f) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			continue
-		}
+	for f in sourcesIn(dir) {
+		let text = fs.Files.ReadFile(dir + "/" + f) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
 		if strings.Contains(text, "\nfunc Main(argc int)") || strings.HasPrefix(text, "func Main(argc int)") {
 			out = out.Append(dir)
 			break
@@ -181,47 +319,17 @@ func entries(n Recorder, dir string, depth int) []string {
 	if depth >= 4 {
 		return out
 	}
-	let names = fs.ReadDir(n.files, dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return out
-	}
+	let names = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return out }
 	for name in names {
 		if name == "testdata" || name == "cases" || strings.HasPrefix(name, ".") || strings.Contains(name, ".") {
 			continue
 		}
-		let info = fs.Stat(n.files, dir+"/"+name) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			continue
-		}
+		let info = fs.Files.Stat(dir + "/" + name) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
 		if info.Dir {
-			out = out.Concat(entries(n, dir+"/"+name, depth+1))
+			out = out.Concat(entries(dir+"/"+name, depth+1))
 		}
 	}
 	out
-}
-
-// collect is seen with dir's module-local imports added, depth first,
-// then dir, each once.
-func collect(n Recorder, path string, root string, module string, dir string, seen []string) []string fails obs.Refused {
-	for d in seen {
-		if d == dir {
-			return seen
-		}
-	}
-	let mut order = seen
-	for f in sourcesIn(n, dir) {
-		let text = fs.ReadFile(n.files, dir+"/"+f) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			continue
-		}
-		for line in strings.Split(text, "\n") {
-			let w = strings.Fields(line)
-			if w.Len() == 2 && w[0] == "import" && strings.HasPrefix(w[1], module+"/") {
-				order = try collect(n, path, root, module, root+"/"+strings.TrimPrefix(w[1], module+"/"), order)
-			}
-		}
-	}
-	order.Append(dir)
 }
 
 func importPath(module string, root string, dir string) string {
@@ -250,11 +358,10 @@ func clean(path string) string {
 	"/" + strings.Join(parts, "/")
 }
 
-// runtimeObjects is srcs, compiler/nativert's freestanding runtime or its
-// scheduler (nativert.Freestanding, FreeScheduler), as objects: each C
-// file compiled with nativert.FreestandingFlags beside the headers, kept
-// under the store root by the digest of the sources and flags, so the C
-// compiler runs once a runtime.
+// runtimeObjects is srcs, compiler/nativert's freestanding runtime, as
+// objects: each C file compiled with nativert.FreestandingFlags beside
+// the headers, kept under the store root by the digest of the sources
+// and flags, so the C compiler runs once a runtime.
 func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fails obs.Refused {
 	let mut key = strings.Join(nativert.FreestandingFlags(), " ")
 	for h in nativert.Headers() {
@@ -277,10 +384,10 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 		}
 		let obj = dir + "/" + s.Name + ".o"
 		let have = fs.ReadFile(n.files, obj) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			try compile(n, path, dir, headers, s)
 			fs.ReadFile(n.files, obj) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return refuse(path, obs.StoreFailed{Path: obj, Reason: "the C compiler wrote no object"})
 			}
 		}
@@ -291,12 +398,12 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 
 func compile(n Recorder, path string, dir string, headers []nativert.Source, s nativert.Source) fails obs.Refused {
 	fs.MkdirAllMode(n.files, dir, fs.PrivateDir()) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: dir, Reason: "cannot make the folder"})
 	}
 	for f in headers.Append(s) {
 		fs.WriteFileMode(n.files, dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return refuse(path, obs.StoreFailed{Path: dir + "/" + f.Name, Reason: "cannot write it"})
 		}
 	}
@@ -308,7 +415,7 @@ func compile(n Recorder, path string, dir string, headers []nativert.Source, s n
 	}
 	let cmd = exec.New("cc", nativert.FreestandingFlags().Append("-c").Append("-o").Append(s.Name+".o").Append(s.Name)).WithEnv("PATH", paths).WithDir(dir)
 	let r = n.runner.Run(cmd) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
+	case exec.NotFound | exec.Denied | exec.Failed:
 		return refuse(path, obs.NotLowered{Path: path, Reason: "no C compiler (cc) on the PATH to compile compiler/nativert's " + s.Name, Fix: "install a C compiler; the native route compiles its runtime once"})
 	}
 	if r.Status != 0 {
