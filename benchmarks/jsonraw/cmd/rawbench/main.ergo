@@ -8,6 +8,7 @@
 // params are json.Raw, each written back. One unit is one request. It
 // prints the sum of the written lengths, or -1 when a read fails.
 
+import io
 import json
 import os
 import strconv
@@ -25,21 +26,21 @@ func bench(n int) int {
 		case _:
 			return -1
 		}
-		sum = sum + len(json.Encode(codec, r))
+		sum = sum + json.Encode(codec, r).Len()
 	}
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 2 {
+		if args.Len() != 2 {
 			return os.Exit{Code: 2, Message: "usage: rawbench bench N"}
 		}
 		let n = strconv.Atoi(args[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "rawbench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }

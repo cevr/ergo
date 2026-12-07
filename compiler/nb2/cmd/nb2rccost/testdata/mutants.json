@@ -1,0 +1,65 @@
+{
+  "about": "compiler/nb2/cmd/nb2rccost: the direct backend's static RC cost receipt (functions, ODup/ODrop after rc.Insert, and the variable and field touches they stand against).",
+  "mutants": [
+    {
+      "name": "nb2rccost-drop-not-counted",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.RcOps = c.Dups + c.Drops + c.RefDrops\n",
+      "to": "\tc.RcOps = c.Dups + c.RefDrops\n",
+      "rule": "rc_ops counts every reference operation: dups plus drops plus refdrops, not dups plus refdrops alone.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:RCOpsAreDupDropAndRefDrop"
+      ]
+    },
+    {
+      "name": "nb2rccost-touches-counted-as-ops",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.RcOps = c.Dups + c.Drops + c.RefDrops\n",
+      "to": "\tc.RcOps = c.Dups + c.Drops + c.RefDrops + c.Touches\n",
+      "rule": "A touch is a counted variable or field read or write, not a reference operation: rc_ops never includes touches.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:RCOpsAreDupDropAndRefDrop"
+      ]
+    },
+    {
+      "name": "nb2rccost-counts-first-function-only",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountProgram",
+      "from": "\tfor i in 0..before.Funcs.Len() {\n\t\tif i < inserted.Funcs.Len() {\n",
+      "to": "\tfor i in 0..before.Funcs.Len() {\n\t\tif i < inserted.Funcs.Len() && i == 0 {\n",
+      "rule": "A package's counts are every function's counts added, not the first function's.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:CountsAddOverFunctions"
+      ]
+    },
+    {
+      "name": "nb2rccost-skips-blocks-after-a-label",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "Touches",
+      "from": "\tfor ins in f.Code {\n\t\tn = n + touch(t, f, ins)\n\t}\n",
+      "to": "\tfor ins in f.Code {\n\t\tif ins.Op == mir.OLabel {\n\t\t\tbreak\n\t\t}\n\t\tn = n + touch(t, f, ins)\n\t}\n",
+      "rule": "Every block of a function's code is counted: a counted copy after a label is a touch.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:TouchesFollowEveryBlock"
+      ]
+    },
+    {
+      "name": "nb2rccost-every-drop-is-a-ref-drop",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\t\t\tif refLocal(t, inserted, ins.A) {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "An ODrop of a value is a drop; only a reference local's ODrop is a refdrop.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:DropsAreNotRefDrops"
+      ]
+    }
+  ]
+}

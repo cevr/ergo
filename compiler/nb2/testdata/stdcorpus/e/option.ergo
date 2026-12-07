@@ -1,0 +1,64 @@
+// option: std/option's combinators over Some and None: Map, Then, Fold,
+// MapOr, OrFail, GetOr and IsSome on present and absent values, a failure
+// through OrFail, and a nested Option, each folded into one line.
+import option
+import strconv
+
+type miss { N int }
+
+func show(o option.Option[int]) string {
+	match o {
+	case option.Some{v}:
+		"some:" + strconv.Itoa(v)
+	case option.None:
+		"none"
+	}
+}
+
+func showText(o option.Option[string]) string {
+	match o {
+	case option.Some{v}:
+		"some:" + v
+	case option.None:
+		"none"
+	}
+}
+
+// counted runs f on o through MapOr and reports how often it ran.
+func counted(o option.Option[int]) string {
+	let mut calls = 0
+	let v = o.MapOr(99, func(x int) int {
+		calls = calls + 1
+		x*3 + 1
+	})
+	"\(v)/\(calls)"
+}
+
+// orFailBack takes an Option through OrFail and back with a catch.
+func orFailBack(o option.Option[int], n int) option.Option[int] {
+	let v = o.OrFail(miss{N: n}) catch {
+	case miss as m:
+		return option.Some{-m.N}
+	}
+	option.Some{v}
+}
+
+func Main(argc int) string {
+	let present option.Option[int] = option.Some{argc + 4}
+	let absent option.Option[int] = option.None
+	let text = option.Some{"go"}
+	let noText option.Option[string] = option.None
+	let doubled = option.Map(present, func(x int) int { x*2 + argc })
+	let mappedNone = option.Map(absent, func(x int) int { x * 2 })
+	let chained = option.Then(present, func(x int) option.Option[string] {
+		if x%2 == 0 { option.Some{"even"} } else { option.None }
+	})
+	let chainedNone = option.Then(absent, func(x int) option.Option[string] { option.Some{"no"} })
+	let folded = option.Fold(present, 100, func(acc int, x int) int { acc*2 + x })
+	let foldedNone = option.Fold(absent, 100, func(acc int, x int) int { acc*2 + x })
+	let upper = option.Map(text, func(s string) string { s + "!" })
+	let upperNone = option.Map(noText, func(s string) string { s + "!" })
+	let back = orFailBack(present, 5)
+	let backNone = orFailBack(absent, 5)
+	"\(show(present))|\(show(absent))|\(show(doubled))|\(show(mappedNone))|\(showText(chained))|\(showText(chainedNone))|\(folded)|\(foldedNone)|\(showText(upper))|\(showText(upperNone))|\(show(back))|\(show(backNone))|\(counted(present))|\(counted(absent))|\(present.GetOr(7))|\(absent.GetOr(7))|\(present.IsSome())\(absent.IsSome())\(present.IsSome() == (present != option.None))|\(option.GetOr(absent, -1))|\(option.IsSome(text))\(option.IsSome(noText))\n"
+}

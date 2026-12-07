@@ -714,6 +714,78 @@ func GenerateCLI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 }
 
+// GenCliMcpApiContractsHold: the hub, the command line and the MCP server
+// of a drawn contract list its operations in the contract's order, keep
+// the operation's doc comment whole, and the command line's flags are the
+// record fields' own names, which build the operation's request back.
+law GenCliMcpApiContractsHold(doc string) {
+	let docText = "Alpha does " + doc + "\nIt reads a filter."
+	let mut st = NewSpecTable()
+	let mut ot = NewOpTable()
+	let mut ft = NewFieldTable()
+	let mut tp = NewTypePool()
+	let sid = AddSpec(&st, "example/svc", "svc", "Svc")
+	let tidStr = AllocType(&tp, TypeBasic)
+	tp.BasicOrd[tidStr] = uint8(2)
+	tp.ExprText[tidStr] = "string"
+	tp.PrintText[tidStr] = "string"
+	tp.UnderlyingText[tidStr] = "string"
+	let tidInt = AllocType(&tp, TypeBasic)
+	tp.BasicOrd[tidInt] = uint8(3)
+	tp.ExprText[tidInt] = "int"
+	tp.PrintText[tidInt] = "int"
+	tp.UnderlyingText[tidInt] = "int"
+	let tidFilter = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidFilter] = "example/svc"
+	tp.PkgName[tidFilter] = "svc"
+	tp.TypeName[tidFilter] = "Filter"
+	tp.ExprPkgPath[tidFilter] = "example/svc"
+	tp.ExprPkgName[tidFilter] = "svc"
+	tp.ExprText[tidFilter] = "svc.Filter"
+	tp.PrintText[tidFilter] = "svc.Filter"
+	tp.UnderlyingText[tidFilter] = "svc.Filter"
+	let filterSt = ft.Count
+	let _ = AddField(&ft, FieldRecord, tidFilter, "Msg", "Msg", "msg", false, tidStr, true, false, false, "")
+	let _ = AddField(&ft, FieldRecord, tidFilter, "Level", "Level", "level", false, tidInt, true, false, false, "")
+	tp.FieldStart[tidFilter] = filterSt
+	tp.FieldLen[tidFilter] = uint32(2)
+	let oidA = AddOp(&ot, sid, "Alpha", "alpha", docText)
+	let aSt = ft.Count
+	let _ = AddField(&ft, FieldParam, oidA, "filter", "Filter", "filter", false, tidFilter, true, false, false, "")
+	ot.ParamStart[oidA] = aSt
+	ot.ParamLen[oidA] = uint32(1)
+	ot.ResultType[oidA] = tidStr
+	let oidB = AddOp(&ot, sid, "Beta", "beta", "Beta asks for nothing.")
+	ot.ParamStart[oidB] = ft.Count
+	ot.ParamLen[oidB] = uint32(0)
+	ot.ResultType[oidB] = tidStr
+	st.OpStart[sid] = uint32(0)
+	st.OpLen[sid] = uint32(2)
+	st.ContractDigest[sid] = "sha256:0000"
+	let mut sc = NewScratch()
+	let hub = GenerateAPI(st, ot, ft, tp, sid, &sc) catch { case GenError: return false }
+	let cli = GenerateCLI(st, ot, ft, tp, sid, "example/svc/svcapi", &sc) catch { case GenError: return false }
+	let mcp = GenerateMCP(st, ot, ft, tp, sid, "example/svc/svcapi", &sc) catch { case GenError: return false }
+	let apiText = hub.FileTexts[0]
+	let cliText = cli.FileTexts[0]
+	let mcpText = mcp.FileTexts[0]
+	let alphaDoc = strings.Index(apiText, Lit(docText))
+	let betaDoc = strings.Index(apiText, Lit("Beta asks for nothing."))
+	assert alphaDoc >= 0 && betaDoc >= 0 && alphaDoc < betaDoc
+	assert strings.Contains(apiText, "type Request = AlphaRequest{Filter svc.Filter} | BetaRequest{}")
+	assert strings.Contains(apiText, "type Op = AlphaOp{} | BetaOp{}")
+	assert strings.Contains(cliText, "[]flag.Command[Request]{commandAlpha(), commandBeta()}")
+	let msgFlag = strings.Index(cliText, "flag.RequiredString(\"msg\"")
+	let levelFlag = strings.Index(cliText, "flag.RequiredInt(\"level\"")
+	assert msgFlag >= 0 && msgFlag < levelFlag
+	assert strings.Contains(cliText, "svcapi.AlphaRequest{Filter: svc.Filter{Msg: f0.Get(v), Level: f1.Get(v)}}")
+	assert strings.Contains(mcpText, "let Names = []string{\"alpha\", \"beta\"}")
+	let alphaTool = strings.Index(mcpText, "case \"alpha\":")
+	let betaTool = strings.Index(mcpText, "case \"beta\":")
+	assert alphaTool >= 0 && alphaTool < betaTool
+	true
+}
+
 test CliGeneratesSingleAndMultiOp {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()

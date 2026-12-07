@@ -21,8 +21,8 @@ import (
 // prints for an obligation it refuted runs the route that refuted it,
 // under the same schedule (a case's schedule seed is the run's seed, the
 // obligation's name and the case's number). A selected run writes no
-// ledger, no warm answer and no stored case: it is a part of the package's
-// run.
+// ledger and no stored case: it is a part of the package's run. Its pass is
+// still its own request's warm answer, as a selected native pass is.
 //
 // answered is false, and nothing is printed, when tier 2 must answer: with
 // --native, -work or --debug (which name or keep what a build writes),
@@ -75,13 +75,13 @@ func evaluatedTestRun(opts fileOptions, l loaded, stdout, stderr io.Writer, keep
 		_, _ = io.WriteString(stderr, answer.Stderr)
 		return true, exitStatusError{code: answer.Exit, handled: true}
 	}
-	if selected {
-		return true, nil
+	if !selected {
+		if err := writeLedgerIO(opts, l, stdout, stderr); err != nil {
+			return true, err
+		}
 	}
-	if err := writeLedgerIO(opts, l, stdout, stderr); err != nil {
-		return true, err
-	}
-	// A passing answer is kept as the warm answer, as a native pass is.
+	// A passing answer is kept as the warm answer, as a native pass is; a
+	// selected run's under its own request's key, which names the selection.
 	// Its replay counts the obligations it decided as stored, as a native
 	// pass's does (FT0's counter).
 	var result testResult

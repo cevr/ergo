@@ -1,0 +1,77 @@
+// Rule: docs/spec/runtime.md, Machines and actors 11 and 13: a Changes loop gives the state when it begins and then each state the actor commits, in order, and ends after the actor's end.
+//
+// actor_state_changes watches a tally actor through Changes with room for
+// every state. It sends two signals and then one that emits, so the
+// committed states are 0, 1, 2 and 1; the watcher sends them all before it
+// stops the actor, and a Stop overtaken by them still gives each state it
+// committed, so the line is the same on every schedule.
+import actor
+import machines
+import option
+import time
+
+func tallyStep(s int, e int) machines.Decision[int, int] {
+	match ((e % 7) + 7) % 7 {
+	case 0:
+		machines.Enter{s + e}
+	case 1:
+		machines.Stay{s + 1}
+	case 2:
+		machines.Ignore
+	case 3:
+		machines.Reject
+	case 4:
+		machines.Emit{Next: s - 1, Output: s}
+	case 6:
+		machines.Tell{Next: s + 2, Output: 0 - s}
+	case _:
+		machines.Done{s}
+	}
+}
+
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+func tally() machines.Machine[int, int, int] {
+	machines.Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked, Exit: unexited}
+}
+
+func shown() []int needs time.Scheduler {
+	let a = actor.StartMachine(tally(), 1, func(o int) {})
+	let mut seen = []int{}
+	for c in actor.Changes(a, 8) {
+		if seen.Len() == 0 {
+			a.Send(1) catch { case actor.Stopped: }
+			a.Send(1) catch { case actor.Stopped: }
+			let _ = a.Ask(4) catch { case actor.Stopped: machines.Ignore }
+			a.Stop()
+		}
+		match c {
+		case actor.Changed as ch:
+			seen = seen.Append(ch.State)
+		case actor.Overflowed as ov:
+			seen = seen.Append(0 - ov.Missed)
+		}
+	}
+	seen
+}
+
+func text(xs []int) string {
+	let mut t = ""
+	for i, x in xs {
+		if i > 0 {
+			t = t + " "
+		}
+		t = t + "\(x)"
+	}
+	t
+}
+
+func Main(argc int) string {
+	with context { time.Scheduler: time.NewManual(0) } {
+		"changes \(text(shown()))\n"
+	}
+}

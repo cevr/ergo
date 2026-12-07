@@ -137,7 +137,7 @@ func fastPackageSteps(t *testing.T, root string) map[string][]*Step {
 // and neither is the build of every test binary, nor a need on it, nor a
 // closure sweep. Each package is keyed on its closure table entry, and no
 // host package has a step (classHeavy), nor a package whose every test
-// builds Go (fullTierOnly).
+// builds Go (fullTierOnly), nor one the gate may omit (omittable).
 func TestFastStepsKeyEveryTestPackage(t *testing.T) {
 	t.Run("fixture", fullTierPackageHasNoFastStep)
 	root := checkoutRoot(t)
@@ -169,6 +169,12 @@ func TestFastStepsKeyEveryTestPackage(t *testing.T) {
 			}
 			if only, err := fullTierOnly(filepath.Join(root, filepath.FromSlash(step.Package.Dir))); err != nil || only {
 				t.Errorf("%s: every test of the package builds Go (fullTierOnly %v, %v); the fast tier runs none", step.Name, only, err)
+			}
+			// A frozen package the gate may omit pays a step for nothing
+			// (planOf): killed here, not by the reach count, which stops
+			// killing it when the suite shrinks.
+			if _, ok := omittable[step.Package.Dir]; ok {
+				t.Errorf("%s: %s is a directory the gate may omit (omittable); the fast tier gives it no step", step.Name, step.Package.Dir)
 			}
 			if !slices.Equal(step.Package.Declared, table[step.Package.Dir]) {
 				t.Errorf("%s: declared %v; want its closure table entry %v", step.Name, step.Package.Declared, table[step.Package.Dir])
@@ -253,9 +259,10 @@ func TestFastTierReachOfAnEdit(t *testing.T) {
 	}
 	// What a reached package costs in the fast tier: the Test functions
 	// its fast steps run. A host package has no fast step (classHeavy),
-	// and neither has a package whose every test builds Go (fullTierOnly:
-	// internal/selfhostcheck, internal/experimental/irspike) or is large
-	// (fastSteps), so no edit reaches them here.
+	// and neither has a package whose every test builds Go (fullTierOnly),
+	// one the gate may omit (omittable: internal/experimental/irspike) or
+	// one whose every test is large (fastSteps), so no edit reaches them
+	// here.
 	reach := func(file string) (dirs []string, tests int) {
 		for _, p := range packages {
 			if !p.closure.Covers(file) || !stepped[p.dir] {
@@ -452,9 +459,9 @@ func TestFastTierCoversEveryListedTest(t *testing.T) {
 // whose every test starts with needsBuild, even with no recorded time
 // (which makes every test fast), and gives it one in the round tier; a
 // package with a test that builds nothing gets its step. The checkout
-// alone cannot hold this: its one such package, internal/selfhostcheck,
-// is also all-large by its recorded times, so the fast tier dropped it
-// either way and b18-full-tier-package-stepped survived (batch 23).
+// alone cannot hold this: a package whose every test builds Go there is
+// also all-large by its recorded times, so the fast tier dropped it either
+// way and b18-full-tier-package-stepped survived (batch 23).
 func fullTierPackageHasNoFastStep(t *testing.T) {
 	root := t.TempDir()
 	for dir, body := range map[string]string{

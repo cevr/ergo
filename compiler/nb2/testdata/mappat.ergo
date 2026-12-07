@@ -1,0 +1,11 @@
+// package prog
+// mappat: regex.MapPattern of "abc" builds and passes a 6825-element
+// slice down nested calls: the interpreter's run took the work of a call
+// as the size of what it passed (N-INTERP-CLONE-LINEAR).
+import content
+import regex
+
+func Main(argc int) int {
+	let m = regex.MapPattern(content.ContentInput{Target: "Abc", Origin: content.FileAsset{Path: "./p.regex", Package: "main"}, MediaKind: "regex", Bytes: "abc".Bytes(), Companions: []content.CompanionAsset{}})
+	m.Source.Len()
+}

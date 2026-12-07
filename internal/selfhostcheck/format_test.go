@@ -45,6 +45,7 @@ import (
 // Mutants it alone catches: testdata/mutants.json, killer
 // selfhostcheck:TestSelfhostFormatLaws.
 func TestSelfhostFormatLaws(t *testing.T) {
+	needsBuild(t)
 	seed := selfhostSeed(t)
 	inputs := formatInputs(t, seed)
 	if len(inputs) == 0 {

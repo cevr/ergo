@@ -1,0 +1,10 @@
+// A named function type is store kind 10; sigOf refuses it, so a value of
+// type Mapper cannot be lowered (fromcheck/closures.ergo:225).
+type Mapper func(x int) int
+
+func double(x int) int { x * 2 }
+
+func Main(argc int) int {
+	let f Mapper = double
+	f(21)
+}

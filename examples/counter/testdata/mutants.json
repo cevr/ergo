@@ -1,0 +1,60 @@
+{
+  "about": "Mutants of the counter example, each killed by the law that pins Plus or Add.",
+  "commands": {
+    "add-moves-total": [
+      "sh",
+      "-c",
+      "cd {root}/examples/counter && {bin:ergo} test --fresh -k '(^|[.])AddMovesTheTotal$' ./wheel"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "counter-plus-returns-zero",
+      "origin": "wf10/V-EX-COUNTER-ADDJOINS-WITNESS",
+      "file": "examples/counter/counter.ergo",
+      "from": "func Plus(a Digit, b Digit) Digit {\n\tmatch (int(a) + int(b)) % 10 {\n\tcase 0:\n\t\tDigit(0)\n\tcase 1:\n\t\t1\n\tcase 2:\n\t\t2\n\tcase 3:\n\t\t3\n\tcase 4:\n\t\t4\n\tcase 5:\n\t\t5\n\tcase 6:\n\t\t6\n\tcase 7:\n\t\t7\n\tcase 8:\n\t\t8\n\tcase _:\n\t\t9\n\t}\n}",
+      "to": "func Plus(a Digit, b Digit) Digit {\n\tDigit(0)\n}",
+      "rule": "PlusIsAdditionOnTheWheel pins Plus to (int(a) + int(b)) % 10 rather than returning zero.",
+      "killers": [
+        "examples/counter:law:PlusIsAdditionOnTheWheel"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/counter:law:PlusIsAdditionOnTheWheel"
+        ]
+      }
+    },
+    {
+      "name": "counter-plus-arm-default",
+      "origin": "wf10/V-EX-COUNTER-ADDJOINS-WITNESS",
+      "file": "examples/counter/counter.ergo",
+      "from": "\tcase 1:\n\t\t1",
+      "to": "\tcase 1:\n\t\tDigit(0)",
+      "rule": "PlusIsAdditionOnTheWheel checks every pair of digits and refutes a match arm defaulting to zero.",
+      "killers": [
+        "examples/counter:law:PlusIsAdditionOnTheWheel"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/counter:law:PlusIsAdditionOnTheWheel"
+        ]
+      }
+    },
+    {
+      "name": "counter-add-does-nothing",
+      "origin": "wf10/V-EX-COUNTER-ADDJOINS-WITNESS",
+      "file": "examples/counter/wheel/wheel.ergo",
+      "from": "func Add(w mut Wheel, n counter.Digit) { w.at = counter.Plus(w.at, n) }",
+      "to": "func Add(w mut Wheel, n counter.Digit) {}",
+      "rule": "Counter.AddMovesTheTotal pins each provider's Add to advancing Total() by Plus(before, a), refuting a no-op Add.",
+      "killers": [
+        "command:add-moves-total"
+      ],
+      "anchor": {
+        "tests": [
+          "command:add-moves-total"
+        ]
+      }
+    }
+  ]
+}

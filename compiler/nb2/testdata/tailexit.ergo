@@ -1,0 +1,10 @@
+// package prog
+import os
+
+// tailexit: a failure value as the tail of main, a function with no
+// result that fails os.Exit, is main's failure (rows.md, Totality 3), as
+// fail os.Exit{…} is: Go exits 3 and prints the message; nb2 dropped the
+// value and exited 0 (NB2-LINK F1, every non-zero status of ergo-nb2).
+func main() fails os.Exit {
+	os.Exit{Code: 3, Message: "bye"}
+}

@@ -9,7 +9,7 @@ import option
 import slices
 
 // Pool names a pool of runners: 1 to 64 bytes.
-type Pool string where len(it) > 0 && len(it) <= 64
+type Pool string where it.Len() > 0 && it.Len() <= 64
 
 // Launch is what one copy of the image is started with: its arguments
 // and its environment, which is all the environment it sees.

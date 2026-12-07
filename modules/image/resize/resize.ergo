@@ -7,6 +7,7 @@
 
 import github.com/cevr/ergo/modules/image/raster
 import math
+import slices
 
 // Nearest picks, for each output pixel, the source pixel its centre falls
 // in.
@@ -193,11 +194,11 @@ func whole(img raster.Image) raster.Rect { raster.Rect{X: 0, Y: 0, Width: img.Wi
 func nearest(src raster.Image, from raster.Rect, width int, height int) raster.Image {
 	let bpp = raster.PixelBytes(src.Layout, src.Depth)
 	let stride = src.Width * bpp
-	let mut cols = MakeSlice[int](width)
+	let mut cols = slices.WithCapacity[int](width)
 	for x in 0..width {
 		cols = cols.Append(((2*x+1)*from.Width/(2*width) + from.X) * bpp)
 	}
-	let mut out = MakeSlice[byte](width * height * bpp)
+	let mut out = slices.WithCapacity[byte](width * height * bpp)
 	for y in 0..height {
 		let row = ((2*y+1)*from.Height/(2*height) + from.Y) * stride
 		for x in 0..width {
@@ -231,9 +232,9 @@ func distrib(support int, dw int, sw int) axis {
 	let reach = float64(support)
 	let half = if scale > 1.0 { reach * scale } else { reach }
 	let argScale = if scale > 1.0 { 1.0 / scale } else { 1.0 }
-	let mut first = MakeSlice[int](dw)
-	let mut last = MakeSlice[int](dw)
-	let mut inv = MakeSlice[float64](dw)
+	let mut first = slices.WithCapacity[int](dw)
+	let mut last = slices.WithCapacity[int](dw)
+	let mut inv = slices.WithCapacity[float64](dw)
 	let mut coord = []int{}
 	let mut weight = []float64{}
 	for x in 0..dw {
@@ -289,7 +290,7 @@ func convolved(src raster.Image, from raster.Rect, width int, height int, suppor
 	let stride = src.Width * bpp
 	let hx = distrib(support, width, from.Width)
 	let vy = distrib(support, height, from.Height)
-	let mut tmp = MakeSlice[float64](width * from.Height * ch)
+	let mut tmp = slices.WithCapacity[float64](width * from.Height * ch)
 	let mut px = []float64{0.0}.Repeat(ch)
 	for y in 0..from.Height {
 		let row = (from.Y+y)*stride + from.X*bpp
@@ -312,7 +313,7 @@ func convolved(src raster.Image, from raster.Rect, width int, height int, suppor
 			}
 		}
 	}
-	let mut out = MakeSlice[byte](width * height * bpp)
+	let mut out = slices.WithCapacity[byte](width * height * bpp)
 	for y in 0..height {
 		for x in 0..width {
 			for c in 0..ch {
@@ -367,7 +368,7 @@ func drawn(w int, h int, k int, fill []byte) raster.Image {
 	let width = small(w, 9) + 1
 	let height = small(h, 7) + 1
 	let n = raster.Size(width, height, l, d)
-	let mut pix = MakeSlice[byte](n)
+	let mut pix = slices.WithCapacity[byte](n)
 	for i in 0..n {
 		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i*7&0xff) })
 	}
@@ -380,7 +381,7 @@ func flat(w int, h int, k int, px []byte) raster.Image {
 	let width = small(w, 9) + 1
 	let height = small(h, 7) + 1
 	let bpp = raster.PixelBytes(l, d)
-	let mut one = MakeSlice[byte](bpp)
+	let mut one = slices.WithCapacity[byte](bpp)
 	for i in 0..bpp {
 		one = one.Append(if px.Len() == 0 { byte((i*53 + 9) & 0xff) } else { px[i%px.Len()] })
 	}

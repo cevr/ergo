@@ -18,6 +18,7 @@
 // the difference of their N; see ../../README.md.
 
 import actor
+import io
 import machines
 import os
 import p3bench/charts
@@ -163,7 +164,7 @@ func stepS4(n int, sig []charts.Flip) int {
 	charts.BothProbe(s)
 }
 
-func timedS7(n int) int fails os.Exit needs time.Clock | Scheduler {
+func timedS7(n int) int fails os.Exit needs time.Clock | time.Scheduler {
 	let end = duration(int64(n) * 1000000000)
 	let r = machines.RunTimed(charts.S7, []machines.Timed[charts.Due]{}, end) catch {
 	case machines.Rejected:
@@ -177,7 +178,7 @@ func timedS7(n int) int fails os.Exit needs time.Clock | Scheduler {
 	}
 }
 
-func actorS1(n int) int fails os.Exit needs Scheduler {
+func actorS1(n int) int fails os.Exit needs time.Scheduler {
 	let a = actor.StartMachine(charts.S1, 16, func(o int) {})
 	for _ in 0..n {
 		let _ = a.Ask(charts.Press) catch {
@@ -190,7 +191,7 @@ func actorS1(n int) int fails os.Exit needs Scheduler {
 	charts.LightProbe(s)
 }
 
-func actorS7(n int, clock time.Manual) int needs Scheduler {
+func actorS7(n int, clock time.Manual) int needs time.Scheduler {
 	let a = actor.StartMachine(charts.S7, 16, func(o int) {})
 	for _ in 0..n {
 		clock.Advance(1s)
@@ -203,14 +204,14 @@ func actorS7(n int, clock time.Manual) int needs Scheduler {
 func onManual(n int, timers bool) int fails os.Exit {
 	let manual = time.NewManual(0)
 	if timers {
-		return with context { time.Clock: manual, Scheduler: manual } { actorS7(n, manual) }
+		return with context { time.Clock: manual, time.Scheduler: manual } { actorS7(n, manual) }
 	}
-	with context { Scheduler: manual } { try actorS1(n) }
+	with context { time.Scheduler: manual } { try actorS1(n) }
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let args = os.NewHost().Args()
-	if len(args) != 3 {
+	if args.Len() != 3 {
 		return os.Exit{Code: 2, Message: "usage: p3bench s1|s2|s3|s4|s7 fold|step|timed|actor N"}
 	}
 	let n = strconv.Atoi(args[2]) catch {
@@ -243,7 +244,7 @@ func main() fails os.Exit needs Console | Ambient {
 	case ("s4", "step"):
 		stepS4(n, f)
 	case ("s7", "timed"):
-		with context { time.Clock: c, Scheduler: c } { try timedS7(n) }
+		with context { time.Clock: c, time.Scheduler: c } { try timedS7(n) }
 	case ("s1", "actor"):
 		try onManual(n, false)
 	case ("s7", "actor"):
@@ -251,5 +252,5 @@ func main() fails os.Exit needs Console | Ambient {
 	case (_, _):
 		return os.Exit{Code: 2, Message: "p3bench: no scenario \(args[0]) \(args[1])"}
 	}
-	Console.Println("\(args[0]) \(args[1]) n=\(n) probe=\(probe)")
+	io.Console.Println("\(args[0]) \(args[1]) n=\(n) probe=\(probe)")
 }

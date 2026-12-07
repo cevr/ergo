@@ -12,6 +12,8 @@
 // period later, so it matches the window's first step. It prints how
 // many checks matched.
 
+import io
+import option
 import os
 import strconv
 import time
@@ -29,24 +31,24 @@ func bench(n int) int {
 	for i in 0..n {
 		let k = i % 1024
 		match totp.VerifyKey(p, key, codes[k], time.Unix(int64(30*k+31), 0)) {
-		case Some[int64]:
+		case option.Some[int64]:
 			found += 1
-		case None:
+		case option.None:
 		}
 	}
 	found
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: totpbench bench verify N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "totpbench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }

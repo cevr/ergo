@@ -1,0 +1,33 @@
+// timeout_after_expire: timeout.After runs its block as a child task
+// whose deadline is one alarm of the time.Manual. A block still asleep
+// when the deadline passes is stopped and drained, and the call fails
+// timeout.Expired; a block that returns first gives its value. (docs/spec/
+// runtime.md, Timeouts 8: the deadline is the alarm of task.StopAfter,
+// acting after its instant's other events; Timeouts 4: a block still
+// running at the deadline is stopped and drained, and the call fails
+// Expired.)
+import strings
+import sync
+import task
+import time
+import timeout
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	let log = sync.NewRef[[]string]([]string{})
+	with context { time.Scheduler: m } {
+		let driver = task.Go() {
+			for m.Sleepers() < 2 {
+			}
+			m.Advance(5s)
+		}
+		let late = timeout.After(5s) {
+			time.Scheduler.Sleep(10s)
+			log.Update(func(xs []string) []string { xs.Append("late") })
+			1
+		} catch { case timeout.Expired: -1 }
+		driver.Wait()
+		let quick = timeout.After(1h) { 7 } catch { case timeout.Expired: -1 }
+		"\(late) \(quick) \(strings.Join(log.Get(), ",")) \(m.Sleepers())\n"
+	}
+}

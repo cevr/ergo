@@ -327,6 +327,15 @@ func killerMissing(root, id string, cache map[string][]testFile) string {
 		}
 		return ""
 	}
+	if prog, ok := strings.CutPrefix(suite, "examples/"); ok && strings.HasPrefix(test, "case:") {
+		// examples/PROGRAM:case:CASE, one case of a program (scripts/mutants
+		// exampleProgram).
+		one := strings.TrimPrefix(test, "case:")
+		if info, err := os.Stat(filepath.Join(root, "examples", prog, "cases", one)); one == "" || strings.ContainsAny(prog+one, "/\\") || err != nil || !info.IsDir() {
+			return "no case " + one + " of examples/" + prog + " (want examples/PROGRAM:case:CASE, a folder of its cases)"
+		}
+		return ""
+	}
 	dir, tag := suite, ""
 	if d, t, tagged := strings.Cut(suite, "["); tagged {
 		dir, tag = d, strings.TrimSuffix(t, "]")

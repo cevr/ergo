@@ -163,7 +163,7 @@ func Number(r queryReader) string fails codec.WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "a number")
 	let _ = strconv.ParseFloat(v) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		return codec.WireWrongKind{Path: path, Want: "a number"}
 	}
 	v
@@ -206,7 +206,7 @@ func Int(r queryReader) int64 fails codec.WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "an integer")
 	strconv.ParseInt(v, 10, 64) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		return codec.WireWrongKind{Path: path, Want: "an integer"}
 	}
 }
@@ -247,7 +247,7 @@ func Float(r queryReader) float64 fails codec.WireWrongKind {
 	let path = Path(r)
 	let v = try value(r, "a number")
 	strconv.ParseFloat(v) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		return codec.WireWrongKind{Path: path, Want: "a number"}
 	}
 }
@@ -338,7 +338,7 @@ func queryValues(pairs []Field, key string) []string {
 // made unreadable ends in "x".
 func queryNumber(v string) int {
 	strconv.Atoi(v) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		-1
 	}
 }

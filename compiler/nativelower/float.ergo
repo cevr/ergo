@@ -1,3 +1,4 @@
+import bits
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
@@ -22,7 +23,7 @@ func plainFloat(fr frame, s int) bool { fr.addr.Get(s) == option.None && fr.lens
 func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8, d bool) {
 	match immOf(c.fr, s) {
 	case option.Some as v:
-		a.FloatLoadSym(x, objfmt.RodataWord(o, uint64(v.Value)), d)
+		a.FloatLoadSym(x, objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))), d)
 		return
 	case option.None:
 	}
@@ -43,7 +44,7 @@ func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8
 func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s int, d bool) {
 	match immOf(c.fr, s) {
 	case option.Some as v:
-		a.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(v.Value)), d)
+		a.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, bits.Unsigned64(int64(v.Value))), d)
 		return
 	case option.None:
 	}
@@ -53,6 +54,45 @@ func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s i
 	}
 	floatIn(a, o, c, s, uint8(1), d)
 	a.FloatArith(op, uint8(0), uint8(1), d)
+}
+
+// ConstantOperandIsItsOwnWord: a float constant an op applies (floatApply's
+// constant operand) is read from a .rodata word that holds the constant's
+// own bits: the object of a function that multiplies by the constant holds
+// those eight bytes.
+law ConstantOperandIsItsOwnWord(k uint16) {
+	let src = "func F(x float64) float64 { x * \(int(k) + 1).25 }\n\nfunc Main(argc int) int {\n\tlet x = float64(argc)\n\tlet y = F(x)\n\tif y > 1.0 { 1 } else { 0 }\n}\n"
+	let obj = Build("prog", "prog.ergo", src) catch {
+	case nativeplan.NotLowered:
+		return false
+	}
+	holdsWord(obj, quarterBits(4*(int(k)+1)+1))
+}
+
+// quarterBits are the IEEE double bits of m/4, for m at least 1 and below
+// 2^53: m's top bit p gives the exponent p-2, the bits below it the
+// fraction.
+func quarterBits(m int) uint64 {
+	let mut p = 0
+	for (m >> (p + 1)) > 0 {
+		p = p + 1
+	}
+	let frac = (uint64(m) - (uint64(1) << uint64(p))) << uint64(52-p)
+	(uint64(1023+p-2) << uint64(52)) | frac
+}
+
+// holdsWord says obj holds w's eight little-endian bytes somewhere.
+func holdsWord(obj []byte, w uint64) bool {
+	for at in 0..obj.Len()-7 {
+		let mut all = true
+		for j in 0..8 {
+			all = all && obj[at+j] == byte((w>>uint64(8*j))&uint64(0xFF))
+		}
+		if all {
+			return true
+		}
+	}
+	false
 }
 
 // floatOut writes float register x to slot s's home, as storeWord

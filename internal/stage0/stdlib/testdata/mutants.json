@@ -958,8 +958,8 @@
       "name": "np4f9-update-drops-crc",
       "origin": "wf10 NP4f-9",
       "file": "std/crc32/crc32.ergo",
-      "from": "{ crc32.Update(crc, crc32.IEEETable, strings.Bytes(s)) }",
-      "to": "{ crc32.Update(0, crc32.IEEETable, strings.Bytes(s)) }",
+      "from": "{ updateIEEE(crc, strings.Bytes(s)) }",
+      "to": "{ updateIEEE(0, strings.Bytes(s)) }",
       "rule": "crc32.Update carries the checksum crc over s.",
       "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]

@@ -6,13 +6,13 @@ What Go leaves to convention, Ergo checks. Ergo reads like Go and compiles to Go
 
 ## The compiler refuses the mistake
 
-<!-- quote site/examples/checked/lookup/lookup.ergo 19-31 -->
+<!-- quote site/examples/checked/lookup/lookup.ergo 20-32 -->
 ```go
-func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver | Scheduler {
+func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver | time.Scheduler {
 	timeout.After(2s) { Resolver.Resolve(name) }
 }
 
-func Address(name string) string needs Resolver | Scheduler {
+func Address(name string) string needs Resolver | time.Scheduler {
 	let answer = Lookup(name) catch {
 	case NotFound:
 		Answer{Name: name, Addr: "unknown"}

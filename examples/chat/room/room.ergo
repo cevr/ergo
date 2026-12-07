@@ -59,7 +59,7 @@ func Apply(s State, sig Signal) State fails NameTaken | NotMember | RoomClosed {
 law SayNeedsMember(names []string, n int, text string) {
 	let s = roomOf(names)
 	// from is a member half the time: a name of names, or a new one.
-	let from = if names.Len() > 0 && n%2 == 0 { names[(if n < 0 { -n } else { n })%names.Len()] } else { "stranger" }
+	let from = if names.Len() > 0 && n%2 == 0 { names[(n%names.Len()+names.Len())%names.Len()] } else { "stranger" }
 	let after = Apply(s, Say{From: from, Text: text}) catch {
 	case NotMember:
 		return !slices.Contains(Members(s), from)

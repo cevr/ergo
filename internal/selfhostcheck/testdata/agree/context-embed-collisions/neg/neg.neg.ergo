@@ -1,0 +1,16 @@
+// A context binds a capability once: two embeddings that bind one
+// collide unless a replace entry names it, and an own entry other than a
+// replace may not bind what an embedding binds (rows.md, Context 1 and 7).
+type I { M() }
+
+type S {} implements I
+
+func M(_ S) {}
+
+let A = context { I: S }
+
+let B = context { I: S }
+
+let Both = context { A, B }
+
+let Own = context { I: S, A }
