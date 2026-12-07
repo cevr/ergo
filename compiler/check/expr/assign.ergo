@@ -43,6 +43,7 @@ type declFact {
 	isOp      bool,
 	isUnion   bool,
 	isMachine bool,
+	isAlias   bool,
 	refined   bool,
 	whereText string,
 	parseName string,
@@ -360,7 +361,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	let mut decls = []declFact{}
 	for _ in 0..nDecls {
 		decls = decls.Append(declFact{
-			file:     0, decl: dense.NoID[syntax.Node](), isStruct: false, isOp: false, isUnion: false, isMachine: false,
+			file:     0, decl: dense.NoID[syntax.Node](), isStruct: false, isOp: false, isUnion: false, isMachine: false, isAlias: false,
 			refined:  false, whereText: "", parseName: "", specNode: dense.NoID[syntax.Node](), underT: dense.NoID[store.TKey](),
 			variants: []dense.ID[store.TKey]{}, params: []paramCons{}, claims: []dense.ID[store.TKey]{},
 		})
@@ -426,6 +427,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 				let mut isOp = false
 				let mut isUnion = false
 				let mut isMachine = false
+				let mut isAlias = false
 				let mut specNode = dense.NoID[syntax.Node]()
 				let mut underT = dense.NoID[store.TKey]()
 				let mut variants = []dense.ID[store.TKey]{}
@@ -464,6 +466,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 							} else if ms > 1 || mk == syntax.KVariantSpec {
 								isUnion = true
 							} else {
+								isAlias = true
 								let ut = types.Resolve(s, env, m0)
 								if !isInvalidT(*s, ut) { underT = dense.OptOf(ut) }
 							}
@@ -498,7 +501,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 					""
 				}
 				decls[di] = declFact{
-					file:     file, decl: dense.OptOf(node), isStruct: isStruct, isOp: isOp, isUnion: isUnion, isMachine: isMachine,
+					file:     file, decl: dense.OptOf(node), isStruct: isStruct, isOp: isOp, isUnion: isUnion, isMachine: isMachine, isAlias: isAlias,
 					refined:  refined, whereText: whereText, parseName: parseNameOf(tname),
 					specNode: specNode, underT: underT, variants: variants, params: pcons, claims: claims,
 				}
@@ -1727,10 +1730,25 @@ func currentParamCons(k Pkg, t Typer) []paramCons {
 	[]paramCons{}
 }
 
+func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
+	match types.Nominal(s, infer.Unmarked(s, ty)) {
+	case option.Some{ref}:
+		if ref.Import == uint32(0) {
+			let di = int(ref.Decl)
+			return di >= 0 && di < t.refusedTypes.Len() && t.refusedTypes[di]
+		}
+	case option.None:
+	}
+	false
+}
+
 func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
 	let uw0 = infer.Unmarked(*s, want)
 	let ug0 = infer.Unmarked(*s, got)
 	if hasInvalidT(*s, uw0, 0) || hasInvalidT(*s, ug0, 0) {
+		return ""
+	}
+	if isRefusedType(*s, t, uw0) || isRefusedType(*s, t, ug0) {
 		return ""
 	}
 	if anyGoForeign(*s, k, ug0, 0) || anyGoForeign(*s, k, uw0, 0) {
@@ -1740,6 +1758,11 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		return "cannot use \(typePrint(*s, k, t, got)) as \(typePrint(*s, k, t, want)) in \(assignWhat(t)): only an entry's send is one"
 	}
 	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, t, ug0) == typePrint(*s, k, t, uw0) {
+		return ""
+	}
+	let uw = unwrapAlias(s, k, uw0)
+	let ug = unwrapAlias(s, k, ug0)
+	if identicalType(*s, k, ug, uw) {
 		return ""
 	}
 	if !isBodyLaw(k, t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, t, ug0) || isErrorReturnType(s, k, ug0)) {
@@ -1754,8 +1777,8 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 			return ""
 		}
 	}
-	let (wRefined, wParse, _) = isRefinedType(*s, k, k.facts, uw0)
-	if (!hasName(*s, ug0) || !hasName(*s, uw0) || isAliasType(*s, k, ug0) || isAliasType(*s, k, uw0)) && store.KindOfType(*s, ug0) != store.KParam && store.KindOfType(*s, uw0) != store.KParam {
+	let (wRefined, wParse, _) = isRefinedType(*s, k, k.facts, uw)
+	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, ug) != store.KParam && store.KindOfType(*s, uw) != store.KParam {
 		if identicalType(*s, k, underG, underW) {
 			if wRefined {
 				return "cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(typePrint(*s, k, t, uw0)) is refined; write \(wParse)(…), which checks its where"
@@ -1885,7 +1908,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 			}
 		}
 	}
-	if (!hasName(*s, ug0) || !hasName(*s, uw0) || isAliasType(*s, k, ug0) || isAliasType(*s, k, uw0)) && store.KindOfType(*s, underG) == store.KSig && store.KindOfType(*s, underW) == store.KSig {
+	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, underG) == store.KSig && store.KindOfType(*s, underW) == store.KSig {
 		let why = sigAssignWhy(*s, k, t, underG, underW, typePrint(*s, k, t, uw0))
 		if why == "" {
 			return ""
@@ -3801,7 +3824,59 @@ func depTypeDeclCons(s mut store.Store, k Pkg, d Dep, dec dense.ID[store.Decl]) 
 	out
 }
 
+func externalDefinedKind(s store.Store, k Pkg, u dense.ID[store.TKey]) string {
+	if isMachineDeclType(s, k, k.facts, u) {
+		return "a machine"
+	}
+	if isUnionTypeHint(s, k, k.facts, u) {
+		return "a union"
+	}
+	if reachedRole(s, k, u) {
+		return "an operation type"
+	}
+	let f = foreignIdxOf(s, u)
+	if f >= 0 && f < k.Foreign.Len() {
+		let entry = k.Foreign[f]
+		for d in k.Deps {
+			if d.Path != entry.Path {
+				continue
+			}
+			match store.Lookup(d.S, entry.Name) {
+			case option.Some{dd}:
+				let ddi = dense.Index(dd)
+				if ddi >= 0 && ddi < d.K.facts.decls.Len() {
+					let df = d.K.facts.decls[ddi]
+					if df.isOp {
+						return "an operation type"
+					}
+					if df.isUnion {
+						return "a union"
+					}
+					if df.isMachine {
+						return "a machine"
+					}
+				}
+			case option.None:
+			}
+			for r in d.K.Roles {
+				if r.Name == entry.Name {
+					return "an operation type"
+				}
+			}
+		}
+	}
+	""
+}
+
 func checkTypeNodes(s mut store.Store, k Pkg, t mut Typer) {
+	let defRes = types.DefinedBaseCheck(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, k.Roles, func(st store.Store, u dense.ID[store.TKey]) string { externalDefinedKind(st, k, u) })
+	t.refusedTypes = defRes.Refused
+	for d in defRes.Diags {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: d.File, Offset: d.Offset, Length: d.Length, Code: d.Code, Message: d.Message})
+	}
+	for d in types.IncludeIssues(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, k.Roles, func(st store.Store, u dense.ID[store.TKey]) string { externalDefinedKind(st, k, u) }) {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: d.File, Offset: d.Offset, Length: d.Length, Code: d.Code, Message: d.Message})
+	}
 	let om = ownMapIn(*s)
 	for file, p in k.Parsed {
 		if p.Failed {
@@ -4089,7 +4164,19 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			let se = syntax.SelectorExprOf(tr, x)
 			if syntax.KindOf(tr, se.X) == syntax.KIdent {
 				let sel = types.NameText(p, se.Sel)
-				bareGeneric(s, k, t, env, x, sel, "\(types.NameText(p, se.X)).\(sel)")
+				let q = types.NameText(p, se.X)
+				if !types.IsKnownTypeName(*s, env, x) {
+					if q != "go" && !types.HasImport(p, q) {
+						if inScope(*s, q) || slices.Contains(pnames, q) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(q) is not a package"})
+						} else {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: se.X, Code: "S104", Message: "unknown package \(q)"})
+						}
+						markBadNode(k, t, x, uint8(1))
+					}
+				} else {
+					bareGeneric(s, k, t, env, x, sel, "\(q).\(sel)")
+				}
 			}
 			continue
 		}
@@ -4865,7 +4952,7 @@ func isAliasType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 			let di = int(ref.Decl)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
-				return !df.isStruct && !df.isOp && !df.isUnion && !df.isMachine && isSome(dense.Unpack(df.underT))
+				return df.isAlias
 			}
 		} else if int(ref.Import) <= k.Ifaces.Len() && int(ref.Decl) < k.Ifaces[int(ref.Import)-1].Decls.Len() {
 			return k.Ifaces[int(ref.Import)-1].Decls[int(ref.Decl)].Alias

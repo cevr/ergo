@@ -1753,3 +1753,462 @@ func IndexSlotKinds(s store.Store, e Env, x dense.ID[syntax.Node]) []int {
 		[]int{}
 	}
 }
+
+// HasImport reports whether p has any import (Ergo or Go) whose local
+// qualifier name is name.
+func HasImport(p syntax.Parsed, name string) bool {
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return false
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
+		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
+		let alias = match dense.Unpack(is.Name) {
+		case option.Some{n}:
+			nameText(p, n)
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		if alias == name {
+			return true
+		}
+	}
+	false
+}
+
+// TypeDiag is a diagnostic produced by compiler/check/types checks.
+type TypeDiag { File int, Offset int, Length int, Code string, Message string }
+
+// DefinedBaseResult holds the S108 diagnostics for invalid defined-type
+// bases and which local declarations were refused (so uses do not
+// cascade).
+type DefinedBaseResult { Diags []TypeDiag, Refused []bool }
+
+func foreignIdxOfType(s store.Store, t dense.ID[store.TKey]) int {
+	let k = store.KindOfType(s, t)
+	if k == store.KForeign {
+		return store.ArgOf(s, t)
+	}
+	if k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		if int(o.Import) == store.ForeignBit {
+			return int(o.Decl)
+		}
+	}
+	-1
+}
+
+func isForeignRoleType(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey]) bool {
+	let f = foreignIdxOfType(s, t)
+	if f < 0 || f >= foreign.Len() {
+		return false
+	}
+	let entry = foreign[f]
+	for ic in deps {
+		if ic.Path == entry.Path {
+			for r in ic.Roles {
+				if r.Name == entry.Name {
+					return true
+				}
+			}
+		}
+		if slices.Contains(ic.ReachRoles, entry.Key) {
+			return true
+		}
+	}
+	false
+}
+
+func isForeignUnionType(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey]) bool {
+	let f = foreignIdxOfType(s, t)
+	if f < 0 || f >= foreign.Len() {
+		return false
+	}
+	let entry = foreign[f]
+	if entry.Variants.Len() > 0 {
+		return true
+	}
+	for ic in deps {
+		if ic.Path == entry.Path {
+			for dec in ic.Decls {
+				if dec.Name == entry.Name && dec.Variants.Len() > 0 {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+func isForeignMachineType(s store.Store, foreign []Foreign, t dense.ID[store.TKey]) bool {
+	let f = foreignIdxOfType(s, t)
+	if f < 0 || f >= foreign.Len() {
+		return false
+	}
+	let entry = foreign[f]
+	entry.Path == "prelude" && (entry.Name == "Machine" || entry.Name == "InputMachine")
+}
+
+func isInterfaceUnionOrOp(p syntax.Parsed, it syntax.InterfaceType, di int, roles []Role) (bool, bool, dense.Opt[syntax.Node]) {
+	let ms = syntax.Len(it.Members)
+	let hasRole = di >= 0 && di < roles.Len() && roles[di].Name != ""
+	if ms == 0 {
+		return (false, hasRole, dense.NoID[syntax.Node]())
+	}
+	let m0 = syntax.Item(p.Tree, it.Members, 0)
+	let mk = syntax.KindOf(p.Tree, m0)
+	if mk == syntax.KField || mk == syntax.KLawDecl || mk == syntax.KTestDecl {
+		return (false, true, dense.NoID[syntax.Node]())
+	}
+	if hasRole {
+		return (false, true, dense.NoID[syntax.Node]())
+	}
+	if ms > 1 || mk == syntax.KVariantSpec {
+		return (true, false, dense.NoID[syntax.Node]())
+	}
+	(false, false, dense.OptOf(m0))
+}
+
+// DefinedBaseCheck checks every defined type declaration `type N Base`:
+// Base must resolve to a basic, slice, array, Map, function, tuple or
+// record type (types.md, Defined types 1; Stage 0 shapes.go definedType).
+// Any other base is one S108 at Base, and a defined type over a refused
+// type is refused silently without adding a diagnostic.
+func DefinedBaseCheck(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, roles []Role, externalKind func(store.Store, dense.ID[store.TKey]) string) DefinedBaseResult {
+	let nDecls = store.NumDecls(*s)
+	let mut isDef = slices.Repeat([]bool{false}, nDecls)
+	let mut isAlias = slices.Repeat([]bool{false}, nDecls)
+	let mut isUnion = slices.Repeat([]bool{false}, nDecls)
+	let mut isOp = slices.Repeat([]bool{false}, nDecls)
+	let mut isMachine = slices.Repeat([]bool{false}, nDecls)
+	let mut isStruct = slices.Repeat([]bool{false}, nDecls)
+	let mut fileOf = slices.Repeat([]int{0}, nDecls)
+	let mut specOf = slices.Repeat([]dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, nDecls)
+	let mut paramsOf = [][]string{}
+	for _ in 0..nDecls {
+		paramsOf = paramsOf.Append([]string{})
+	}
+	let mut baseOf = slices.Repeat([]dense.Opt[store.TKey]{dense.NoID[store.TKey]()}, nDecls)
+	let prelude = store.PathOf(*s) == "prelude"
+	for file, p in files {
+		if p.Failed {
+			continue
+		}
+		let baseEnv = NewEnv(*s, files, p, []string{}, kinds, ext, foreign, deps)
+		for dn in topDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			if bind.Aliased(p, dn) {
+				continue
+			}
+			let tname = nameText(p, td.Name)
+			let di = match store.Lookup(*s, tname) {
+			case option.Some{d}:
+				dense.Index(d)
+			case option.None:
+				-1
+			}
+			if di < 0 || di >= nDecls {
+				continue
+			}
+			let pnames = match dense.Unpack(td.TypeParams) {
+			case option.Some{tp}:
+				BracketNames(p, tp)
+			case option.None:
+				[]string{}
+			}
+			let env = if pnames.Len() > 0 { NewEnv(*s, files, p, pnames, kinds, ext, foreign, deps) } else { baseEnv }
+			fileOf[di] = file
+			paramsOf[di] = pnames
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				specOf[di] = dense.OptOf(sp)
+				let sk = syntax.KindOf(p.Tree, sp)
+				if sk == syntax.KStructType {
+					if prelude && tname == "Never" && pnames.Len() == 0 && fieldCount(p, syntax.StructTypeOf(p.Tree, sp).Fields) == 0 {
+						isUnion[di] = true
+					} else {
+						isStruct[di] = true
+					}
+				} else if sk == syntax.KMachineType {
+					isMachine[di] = true
+				} else if sk == syntax.KInterfaceType {
+					let it = syntax.InterfaceTypeOf(p.Tree, sp)
+					for j in 0..syntax.Len(it.Members) {
+						let m = syntax.Item(p.Tree, it.Members, j)
+						if syntax.KindOf(p.Tree, m) == syntax.KVariantSpec {
+							let vs = syntax.VariantSpecOf(p.Tree, m)
+							match store.Lookup(*s, nameText(p, vs.Name)) {
+							case option.Some{vd}:
+								let vdi = dense.Index(vd)
+								if vdi >= 0 && vdi < nDecls && vdi != di {
+									isStruct[vdi] = true
+								}
+							case option.None:
+							}
+						}
+					}
+					let (u, op, aliasExpr) = isInterfaceUnionOrOp(p, it, di, roles)
+					isUnion[di] = u
+					isOp[di] = op
+					match dense.Unpack(aliasExpr) {
+					case option.Some{ax}:
+						isAlias[di] = true
+						baseOf[di] = dense.OptOf(Resolve(s, env, ax))
+					case option.None:
+					}
+				} else {
+					isDef[di] = true
+					baseOf[di] = dense.OptOf(Resolve(s, env, sp))
+				}
+			case option.None:
+			}
+		}
+	}
+	// state: 0=unseen, 1=active, 2=valid, 3=refused
+	let mut state = slices.Repeat([]int{0}, nDecls)
+	let mut inCycle = slices.Repeat([]bool{false}, nDecls)
+	let mut diags = []TypeDiag{}
+	// Iterative post-order / memoized check of defined types.
+	for root in 0..nDecls {
+		if !isDef[root] || state[root] >= 2 {
+			continue
+		}
+		let mut stack = []int{root}
+		for stack.Len() > 0 {
+			let di = stack[stack.Len()-1]
+			if state[di] >= 2 {
+				stack = stack[0 : stack.Len()-1]
+				continue
+			}
+			state[di] = 1
+			let base = match dense.Unpack(baseOf[di]) {
+			case option.Some{b}:
+				b
+			case option.None:
+				state[di] = 3
+				stack = stack[0 : stack.Len()-1]
+				continue
+			}
+			if isInvalid(*s, base) {
+				state[di] = 3
+				stack = stack[0 : stack.Len()-1]
+				continue
+			}
+			if store.KindOfType(*s, base) == store.KParam {
+				let p = files[fileOf[di]]
+				let txt = Text(*s, Names{Params: paramsOf[di], Foreign: foreign, Pkg: "", Deps: deps}, base)
+				match dense.Unpack(specOf[di]) {
+				case option.Some{spNode}:
+					let off = syntax.NodePos(p, spNode)
+					diags = diags.Append(TypeDiag{File: fileOf[di], Offset: off, Length: syntax.NodeEnd(p, spNode) - off, Code: "S108", Message: "a defined type is defined over a type, not the type parameter \(txt) (types.md, Defined types)"})
+				case option.None:
+				}
+				state[di] = 3
+				stack = stack[0 : stack.Len()-1]
+				continue
+			}
+			// Walk through local aliases and defined types to find either an
+			// unresolved local defined dependency, a cycle, a refused base, or
+			// the underlying non-defined type.
+			let mut cur = base
+			let mut waitIdx = -1
+			let mut hitCycle = false
+			let mut hitRefused = false
+			let mut seen = []int{}
+			for _ in 0..32 {
+				match Nominal(*s, cur) {
+				case option.Some{ref}:
+					if ref.Import == uint32(0) {
+						let dj = int(ref.Decl)
+						if dj >= 0 && dj < nDecls {
+							if isAlias[dj] {
+								if slices.Contains(seen, dj) {
+									hitCycle = true
+									break
+								}
+								seen = seen.Append(dj)
+								let bt = match dense.Unpack(baseOf[dj]) {
+								case option.Some{b}:
+									if isInvalid(*s, b) {
+										hitRefused = true
+										break
+									}
+									b
+								case option.None:
+									hitRefused = true
+									break
+								}
+								cur = if store.KindOfType(*s, cur) == store.KInstance { store.TSubst(s, bt, store.OperandsOf(*s, cur)) } else { bt }
+								continue
+							}
+							if isDef[dj] {
+								if state[dj] == 0 {
+									waitIdx = dj
+									break
+								}
+								if state[dj] == 1 || inCycle[dj] || slices.Contains(seen, dj) {
+									hitCycle = true
+									break
+								}
+								if state[dj] == 3 {
+									hitRefused = true
+									break
+								}
+								seen = seen.Append(dj)
+								let bt = match dense.Unpack(baseOf[dj]) {
+								case option.Some{b}:
+									if isInvalid(*s, b) {
+										hitRefused = true
+										break
+									}
+									b
+								case option.None:
+									hitRefused = true
+									break
+								}
+								cur = if store.KindOfType(*s, cur) == store.KInstance { store.TSubst(s, bt, store.OperandsOf(*s, cur)) } else { bt }
+								continue
+							}
+						}
+					}
+				case option.None:
+				}
+				break
+			}
+			if waitIdx >= 0 {
+				stack = stack.Append(waitIdx)
+				continue
+			}
+			stack = stack[0 : stack.Len()-1]
+			if hitCycle {
+				inCycle[di] = true
+				state[di] = 2
+				continue
+			}
+			if hitRefused {
+				state[di] = 3
+				continue
+			}
+			let noun = definedBaseNoun(*s, deps, foreign, roles, isUnion, isOp, isMachine, isStruct, externalKind, cur)
+			if noun != "" {
+				let p = files[fileOf[di]]
+				let txt = Text(*s, Names{Params: paramsOf[di], Foreign: foreign, Pkg: "", Deps: deps}, base)
+				match dense.Unpack(specOf[di]) {
+				case option.Some{spNode}:
+					let off = syntax.NodePos(p, spNode)
+					diags = diags.Append(TypeDiag{File: fileOf[di], Offset: off, Length: syntax.NodeEnd(p, spNode) - off, Code: "S108", Message: "a defined type is over a basic, slice, Map, function, tuple or record type, and \(txt) is \(noun); use \(txt) directly (types.md, Defined types)"})
+				case option.None:
+				}
+				state[di] = 3
+			} else {
+				state[di] = 2
+			}
+		}
+	}
+	let mut refused = slices.Repeat([]bool{false}, nDecls)
+	for i in 0..nDecls {
+		refused[i] = state[i] == 3
+	}
+	DefinedBaseResult{Diags: diags, Refused: refused}
+}
+
+func definedBaseNoun(s store.Store, deps []Iface, foreign []Foreign, roles []Role, isUnion []bool, isOp []bool, isMachine []bool, isStruct []bool, externalKind func(store.Store, dense.ID[store.TKey]) string, u dense.ID[store.TKey]) string {
+	let k = store.KindOfType(s, u)
+	if k == store.KBasic {
+		return if store.ArgOf(s, u) > 0 { "" } else { "not one of them" }
+	}
+	if k == store.KSlice || k == store.KArray || k == store.KMap || k == store.KSig || k == store.KTuple {
+		return ""
+	}
+	if k == store.KPointer {
+		return "a pointer type"
+	}
+	if isSome(RoleAt(s, roles, deps, u)) || isForeignRoleType(s, deps, foreign, u) {
+		return "an operation type"
+	}
+	if isForeignUnionType(s, deps, foreign, u) {
+		return "a union"
+	}
+	if isForeignMachineType(s, foreign, u) {
+		return "a machine"
+	}
+	let extN = externalKind(s, u)
+	if extN != "" {
+		return extN
+	}
+	match Nominal(s, u) {
+	case option.Some{ref}:
+		if ref.Import == uint32(0) {
+			let dj = int(ref.Decl)
+			if dj >= 0 && dj < isUnion.Len() {
+				if isOp[dj] {
+					return "an operation type"
+				}
+				if isUnion[dj] {
+					return "a union"
+				}
+				if isMachine[dj] {
+					return "a machine"
+				}
+				if isStruct[dj] {
+					return ""
+				}
+			}
+			return "not one of them"
+		}
+		if int(ref.Import) <= deps.Len() {
+			let dec = deps[int(ref.Import)-1].Decls[int(ref.Decl)]
+			if dec.Variants.Len() > 0 {
+				return "a union"
+			}
+			return ""
+		}
+		return "not one of them"
+	case option.None:
+	}
+	if k == store.KForeign || k == store.KInstance {
+		return ""
+	}
+	"not one of them"
+}
+
+// DefinedTypeBaseRefusesNonBases: a defined type over an operation type,
+// a union, a machine, a pointer or a type parameter is S108, and a
+// defined type over a refused type adds no second diagnostic; basic,
+// slice, Map, function, tuple and record bases are admitted.
+test DefinedTypeBaseRefusesNonBases {
+	let check = func(src string) string {
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+		let kinds = SolveKinds(s, files, []Ext{})
+		let roles = Roles(&s, NewEnv(s, files, p, []string{}, kinds, []Ext{}, []Foreign{}, []Iface{}))
+		let res = DefinedBaseCheck(&s, files, kinds, []Ext{}, []Foreign{}, []Iface{}, roles, func(_ store.Store, _ dense.ID[store.TKey]) string { "" })
+		let mut out = []string{}
+		for d in res.Diags {
+			out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+		}
+		strings.Join(out, "\n")
+	}
+	assert check("type Store { Get() int }\ntype MyStore Store\n") == "38 S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Store is an operation type; use Store directly (types.md, Defined types)"
+	assert check("type Getter[T] { Get() T }\ntype IntGetter Getter[int]\n") == "42 S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Getter[int] is an operation type; use Getter[int] directly (types.md, Defined types)"
+	assert check("type A {}\ntype B {}\ntype U = A | B\ntype MyU U\n") == "44 S108 a defined type is over a basic, slice, Map, function, tuple or record type, and U is a union; use U directly (types.md, Defined types)"
+	assert check("type Store { Get() int }\ntype A Store\ntype B A\n") == "32 S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Store is an operation type; use Store directly (types.md, Defined types)"
+	assert check("type G[T] T\n") == "10 S108 a defined type is defined over a type, not the type parameter T (types.md, Defined types)"
+	assert check("type P mut int\n") == "7 S108 a defined type is over a basic, slice, Map, function, tuple or record type, and mut int is a pointer type; use mut int directly (types.md, Defined types)"
+	assert check("type Count int\ntype Ints []int\ntype Counts Map[string, int]\ntype F func(n int) int\ntype Pair (int, string)\ntype Mem { N int }\ntype Mem2 Mem\n") == ""
+}
