@@ -133,6 +133,68 @@ func TestFixIncludeTakesTheModeWord(t *testing.T) {
 	}
 }
 
+// TestFixWalksSkipTestdata (the report's defect 2) is one tree per pass that
+// walks a path for its rewrites: a folder a and its a/testdata hold the same
+// source, the pass rewrites a and leaves a/testdata as written. The folder
+// the user names is still read when it is a testdata folder itself.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix): fix-walk-enters-testdata.
+func TestFixWalksSkipTestdata(t *testing.T) {
+	passes := []struct {
+		name string
+		src  string
+		run  func(root string) error
+	}{
+		{"lets", "func main() {\n\tvar x = 1\n\tx\n}\n", func(root string) error {
+			_, err := fix.RunLets(fix.Options{Paths: []string{root}, Write: true})
+			return err
+		}},
+		{"unions", "type Asking { Question int }\ntype Showing { Answers []int }\ntype Settled = Asking | Showing\ntype Quiz = Calculating{Next int} | Asking | Showing\n\nfunc main() {}\n", func(root string) error {
+			_, err := fix.RunUnionFlat(fix.Options{Paths: []string{root}, Write: true})
+			return err
+		}},
+		{"implements", "type Op { A() int }\ntype T { n int }\nfunc A(t T) int { t.n }\nfunc to() Op { T{n: 1} }\nfunc main() {}\n", func(root string) error {
+			_, err := fix.Run(fix.Options{Paths: []string{root}, Write: true})
+			return err
+		}},
+	}
+	for _, p := range passes {
+		t.Run(p.name, func(t *testing.T) {
+			root := t.TempDir()
+			kept := filepath.Join(root, "a", "x.ergo")
+			skipped := filepath.Join(root, "a", "testdata", "y.ergo")
+			writeFile(t, kept, p.src)
+			writeFile(t, skipped, p.src)
+			if err := p.run(root); err != nil {
+				t.Fatalf("%s: %v", p.name, err)
+			}
+			if got := readFile(t, kept); got == p.src {
+				t.Fatalf("%s rewrites nothing in %s:\n%s", p.name, kept, got)
+			}
+			if got := readFile(t, skipped); got != p.src {
+				t.Errorf("%s rewrote %s, below the root:\n%s", p.name, skipped, got)
+			}
+			// The folder the user names is read, even when it is testdata.
+			writeFile(t, skipped, p.src)
+			if err := p.run(filepath.Dir(skipped)); err != nil {
+				t.Fatalf("%s over the testdata folder: %v", p.name, err)
+			}
+			if got := readFile(t, skipped); got == p.src {
+				t.Errorf("%s writes nothing when the testdata folder is the root", p.name)
+			}
+		})
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
