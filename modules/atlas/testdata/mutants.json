@@ -4633,7 +4633,7 @@
       "to": "\"openai\"",
       "rule": "One provider family per driver: a request's family and the account registry's provider must agree, or no account is eligible.",
       "killers": [
-        "modules/atlas/pool:law:EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
       ]
     },
     {
@@ -4645,7 +4645,7 @@
       "to": "Ledger: st.Ledger",
       "rule": "An admitted send is metered against its account, so the next placement sees its spend and spreads.",
       "killers": [
-        "modules/atlas/pool:law:EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
       ]
     },
     {
@@ -4657,7 +4657,7 @@
       "to": "if false {",
       "rule": "A 429 or 401 before the first delta marks the account unhealthy and fails over to the next account.",
       "killers": [
-        "modules/atlas/pool:law:EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
       ]
     },
     {
@@ -4669,7 +4669,7 @@
       "to": "Account: added.Entry.Config.Label, Family: family",
       "rule": "A placer log names the opaque account slot, never the login label or an email.",
       "killers": [
-        "modules/atlas/pool:law:LogEventsHoldNoCredentialOrLogin"
+        "modules/atlas/pool:law:PoolPlacer.LogEventsHoldNoCredentialOrLogin"
       ]
     },
     {

@@ -59,12 +59,6 @@ type ProviderRejected { Status int }
 // ProviderReply is how one attempt ended: sent, or rejected before any delta.
 type ProviderReply = ProviderSent | ProviderRejected
 
-// ProviderTransport sends one signed attempt to a provider and answers how it ended.
-type ProviderTransport {
-	// Send is the attempt's send; a scripted transport answers without a network.
-	Send(attempt ProviderAttempt) ProviderReply,
-}
-
 // PlaceRan is a request placed on AccountID and sent; its cost is metered against that account alone.
 type PlaceRan {
 	AccountID session.AccountID,
@@ -127,19 +121,44 @@ type PoolPlacer {
 	ApplyAccountEvent(event AccountEvent) bool fails credential.KeysFailed,
 	// AvailableNow is the room the pool has now for provider and model.
 	AvailableNow(provider string, model string, nowMs int64) CapacityAnswer,
+
+	// EveryProviderSpreadsAttributesUpdatesAndFailsOver: on every direct provider, two accounts added at runtime spread consecutive requests by the pool's own placement, their spend and window room stay per-account, an account removed at runtime is gone at once, and a 429 or 401 before the first delta fails over before the request runs.
+	law EveryProviderSpreadsAttributesUpdatesAndFailsOver() {
+		let nowMs = int64(1764145200000)
+		let providers = []lawProvider{
+			lawProvider{Driver: adapter.OpenCodeGoDirect, Family: "opencode-go"},
+			lawProvider{Driver: adapter.AnthropicDirect, Family: "anthropic"},
+			lawProvider{Driver: adapter.CodexDirect, Family: "codex"},
+			lawProvider{Driver: adapter.OpenCodeConsoleDirect, Family: "opencode-console"},
+			lawProvider{Driver: adapter.AntigravityDirect, Family: "antigravity"},
+		}
+		let mut ok = true
+		for c in providers {
+			if !providerHolds(c, nowMs) {
+				ok = false
+			}
+		}
+		ok
+	},
+
+	// LogEventsHoldNoCredentialOrLogin: a log event holds the account's opaque slot index, provider family and status, and never its login label, email or key.
+	law LogEventsHoldNoCredentialOrLogin() {
+		let nowMs = int64(1764145200000)
+		logStaysPiiFree(nowMs) catch { case credential.KeysFailed: false }
+	},
 }
 
-// LivePlacer is a PoolPlacer over a key store, a transport and a pool.
+// LivePlacer is a PoolPlacer over a key store, a send and a pool. send is a provider's outbound effect, not a contract of its own: every promise about choosing, signing and metering is PoolPlacer's, so a send is a function value.
 type LivePlacer {
-	keys      credential.Keys,
-	transport ProviderTransport,
-	state     sync.Ref[PlacerState],
-	logs      sync.Ref[[]PlacerLog],
+	keys  credential.Keys,
+	send  func(attempt ProviderAttempt) ProviderReply,
+	state sync.Ref[PlacerState],
+	logs  sync.Ref[[]PlacerLog],
 } implements PoolPlacer
 
-// NewLivePlacer is a placer over keys, transport and the pool state.
-func NewLivePlacer(keys credential.Keys, transport ProviderTransport, state PlacerState) LivePlacer {
-	LivePlacer{keys: keys, transport: transport, state: sync.NewRef(state), logs: sync.NewRef([]PlacerLog{})}
+// NewLivePlacer is a placer over keys, send and the pool state.
+func NewLivePlacer(keys credential.Keys, send own func(attempt ProviderAttempt) ProviderReply, state PlacerState) LivePlacer {
+	LivePlacer{keys: keys, send: send, state: sync.NewRef(state), logs: sync.NewRef([]PlacerLog{})}
 }
 
 // Snapshot is the placer's pool as it is now.
@@ -204,7 +223,7 @@ func attemptPlace(p LivePlacer, req PlaceRequest, tries int) PlaceOutcome fails 
 			retryOrHold(p, req, tries)
 		case option.Some as keyWrap:
 			let attempt = ProviderAttempt{AccountID: allow.AccountID, Provider: family, Model: string(req.Model), Key: keyWrap.Value}
-			match p.transport.Send(attempt) {
+			match p.send(attempt) {
 			case ProviderSent as text:
 				p.state.Set(PlacerState{..st, Ledger: RecordInflightStart(st.Ledger, allow.Start)})
 				writeLog(p, PlacerLog{Event: "sent", Account: slot, Family: family, Status: 200})
@@ -292,12 +311,12 @@ func AvailableNow(p LivePlacer, provider string, model string, nowMs int64) Capa
 	CapacityAnswer{RoomPpm: FleetWeeklyRoomPpm(ranked), UnderLine: under, RetryAtMs: retry}
 }
 
-// ScriptedTransport is a ProviderTransport for laws: it records every attempt and rejects the slots in rejects with rejectStatus before any delta.
+// ScriptedTransport is a law's send: it records every attempt and rejects the slots in rejects with rejectStatus before any delta.
 type ScriptedTransport {
 	seen         sync.Ref[[]ProviderAttempt],
 	rejects      sync.Ref[[]session.AccountID],
 	rejectStatus sync.Ref[int],
-} implements ProviderTransport
+}
 
 // NewScriptedTransport is a transport that sends every attempt and rejects none.
 func NewScriptedTransport() ScriptedTransport {
@@ -317,13 +336,27 @@ func RejectSlot(t ScriptedTransport, account session.AccountID, status int) {
 	t.rejectStatus.Set(status)
 }
 
-func Send(t ScriptedTransport, attempt ProviderAttempt) ProviderReply {
+// SendOf is t as a placer's send function.
+func SendOf(t ScriptedTransport) func(attempt ProviderAttempt) ProviderReply {
+	func(attempt ProviderAttempt) ProviderReply { scriptedSend(t, attempt) }
+}
+
+func scriptedSend(t ScriptedTransport, attempt ProviderAttempt) ProviderReply {
 	t.seen.Update(func(xs []ProviderAttempt) []ProviderAttempt { xs.Append(attempt) })
 	if slices.Contains(t.rejects.Get(), attempt.AccountID) {
 		ProviderRejected{t.rejectStatus.Get()}
 	} else {
 		ProviderSent{"ok"}
 	}
+}
+
+// placementForLaws is the placer the PoolPlacer laws run against: one empty pool over an in-memory store and a send that answers sent, since a placer's state is a ref and a provider needs a named context to be built.
+let placementForLaws = context {
+	PoolPlacer: lawPlacer(),
+}
+
+func lawPlacer() LivePlacer {
+	NewLivePlacer(credential.NewMemoryKeys(), func(attempt ProviderAttempt) ProviderReply { ProviderSent{"ok"} }, PlacerState{Registry: NewRegistry(), Ledger: NewInflightLedger(), Pushes: []OwnerPushSpec{}})
 }
 
 // lawProvider is one driver and the family the pool must register it under.
@@ -365,8 +398,8 @@ func placementLawEntry(family string, id session.AccountID, priority int, usedPp
 	}
 }
 
-func emptyPlacer(keys credential.Keys, transport ProviderTransport) LivePlacer {
-	NewLivePlacer(keys, transport, PlacerState{Registry: NewRegistry(), Ledger: NewInflightLedger(), Pushes: []OwnerPushSpec{}})
+func emptyPlacer(keys credential.Keys, send own func(attempt ProviderAttempt) ProviderReply) LivePlacer {
+	NewLivePlacer(keys, send, PlacerState{Registry: NewRegistry(), Ledger: NewInflightLedger(), Pushes: []OwnerPushSpec{}})
 }
 
 func ranAccountId(out PlaceOutcome) option.Option[session.AccountID] {
@@ -425,7 +458,7 @@ func removalLeftOnly(out PlaceOutcome, kept session.AccountID) bool {
 func spreadsOnProvider(c lawProvider, nowMs int64) bool fails credential.KeysFailed {
 	let keys credential.Keys = credential.NewMemoryKeys()
 	let transport = NewScriptedTransport()
-	let placer = emptyPlacer(keys, transport)
+	let placer = emptyPlacer(keys, SendOf(transport))
 	if PlacementFamily(c.Driver) != c.Family {
 		return false
 	}
@@ -460,7 +493,7 @@ func failsOverOnProvider(c lawProvider, status int, nowMs int64) bool fails cred
 	let keys credential.Keys = credential.NewMemoryKeys()
 	let transport = NewScriptedTransport()
 	RejectSlot(transport, session.AccountID("slot-a"), status)
-	let placer = emptyPlacer(keys, transport)
+	let placer = emptyPlacer(keys, SendOf(transport))
 	try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry(c.Family, session.AccountID("slot-a"), 1, int64(100000), "a", nowMs), Key: config.NewRedacted("sk-live-a-000111")})
 	try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry(c.Family, session.AccountID("slot-b"), 2, int64(100000), "b", nowMs), Key: config.NewRedacted("sk-live-b-222333")})
 	let out = try PlaceAndSend(placer, placementLawRequest(c.Driver, "fail-start", nowMs))
@@ -475,25 +508,6 @@ func providerHolds(c lawProvider, nowMs int64) bool {
 	let limited = failsOverOnProvider(c, 429, nowMs) catch { case credential.KeysFailed: false }
 	let denied = failsOverOnProvider(c, 401, nowMs) catch { case credential.KeysFailed: false }
 	spread && limited && denied
-}
-
-// EveryProviderSpreadsAttributesUpdatesAndFailsOver: on every direct provider, two accounts added at runtime spread consecutive requests by the pool's own placement, their spend and window room stay per-account, an account removed at runtime is gone at once, and a 429 or 401 before the first delta fails over before the request runs.
-law EveryProviderSpreadsAttributesUpdatesAndFailsOver() {
-	let nowMs = int64(1764145200000)
-	let providers = []lawProvider{
-		lawProvider{Driver: adapter.OpenCodeGoDirect, Family: "opencode-go"},
-		lawProvider{Driver: adapter.AnthropicDirect, Family: "anthropic"},
-		lawProvider{Driver: adapter.CodexDirect, Family: "codex"},
-		lawProvider{Driver: adapter.OpenCodeConsoleDirect, Family: "opencode-console"},
-		lawProvider{Driver: adapter.AntigravityDirect, Family: "antigravity"},
-	}
-	let mut ok = true
-	for c in providers {
-		if !providerHolds(c, nowMs) {
-			ok = false
-		}
-	}
-	ok
 }
 
 func logsHoldNo(logs []PlacerLog, secrets []string) bool {
@@ -512,7 +526,7 @@ func logsHoldNo(logs []PlacerLog, secrets []string) bool {
 func logStaysPiiFree(nowMs int64) bool fails credential.KeysFailed {
 	let keys credential.Keys = credential.NewMemoryKeys()
 	let transport = NewScriptedTransport()
-	let placer = emptyPlacer(keys, transport)
+	let placer = emptyPlacer(keys, SendOf(transport))
 	let labelA = "alice@example.com"
 	let labelB = "bob@example.com"
 	let keyA = "sk-live-a-000111"
@@ -525,10 +539,4 @@ func logStaysPiiFree(nowMs int64) bool fails credential.KeysFailed {
 	let logs = Logs(placer)
 	let secrets = []string{keyA, keyB, labelA, labelB, "alice", "bob", "@"}
 	addedA && addedB && logs.Len() >= 3 && logsHoldNo(logs, secrets)
-}
-
-// LogEventsHoldNoCredentialOrLogin: a log event holds the account's opaque slot index, provider family and status, and never its login label, email or key.
-law LogEventsHoldNoCredentialOrLogin() {
-	let nowMs = int64(1764145200000)
-	logStaysPiiFree(nowMs) catch { case credential.KeysFailed: false }
 }
