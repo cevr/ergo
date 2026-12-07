@@ -87,6 +87,10 @@
 #      line that reads a file only the head has succeeds inside a tree git
 #      accepts as a checkout (the residue guard's tracked tree), and the hub's
 #      checkout never holds it
+#  24  the derived mode is taken from the trial merge's tree alone: two heads
+#      that each add a row to one testdata/mutants.json make the rows driver
+#      print on standard error, and a landing with --mode left out still lands,
+#      the log naming the derived mode
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -102,7 +106,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1022,9 +1026,35 @@ case23() {
   report 23 ok "the reach lines run on a scratch checkout of the trial: a git tree with the head-only file, not the hub's checkout, and the line's exit is logged"
 }
 
+case24() {
+  before=$(main_of)
+  # A minimal valid ledger with one row; each head writes its own, so the two
+  # sides of the trial merge each add a row by name and the rows driver runs.
+  led24() {
+    printf '{\n  "about": "dry 24",\n  "mutants": [\n    {\n      "name": "dry-24-%s",\n      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",\n      "file": "scripts/land/land.sh",\n      "from": "dry 24",\n      "to": "dry 24",\n      "rule": "dry 24: two heads each add a row to one ledger",\n      "killers": []\n    }\n  ]\n}\n' "$1"
+  }
+  h1=$(mkhead dry-24-a "$before" scripts/land/testdata/mutants.json "$(led24 a)") ||
+    { report 24 fail 'mkhead a'; return; }
+  h2=$(mkhead dry-24-b "$before" scripts/land/testdata/mutants.json "$(led24 b)") ||
+    { report 24 fail 'mkhead b'; return; }
+  out=$(sh "$LAND" run --group d24 --head "dry-24-a=$h1" --head "dry-24-b=$h2" 2>&1)
+  [ $? = 0 ] || { report 24 fail "the landing failed: $out"; return; }
+  got=$(landed_once "$before") || { report 24 fail "$got"; return; }
+  printf '%s\n' "$out" | grep -q '"class":"rows"' ||
+    { report 24 fail "the trial merge did not run the rows driver: $out"; return; }
+  grep -q '^# landing gd24 MODE ordinary' "$T/logs/gd24.log" ||
+    { report 24 fail "the log does not name the derived mode: $out"; return; }
+  git -C "$T/hub" cat-file -e "$got:scripts/land/testdata/mutants.json" 2>/dev/null ||
+    { report 24 fail 'the merged ledger is not in the landed commit'; return; }
+  git -C "$T/hub" show "$got:scripts/land/testdata/mutants.json" | grep -q 'dry-24-a' &&
+    git -C "$T/hub" show "$got:scripts/land/testdata/mutants.json" | grep -q 'dry-24-b' ||
+    { report 24 fail 'the landed ledger lacks a row of one head'; return; }
+  report 24 ok "a landing with --mode left out derives ordinary from the trial tree alone: two heads adding rows make the rows driver print on standard error, the landing lands and its log names the mode"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

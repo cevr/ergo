@@ -956,7 +956,7 @@ derive_mode() {
     echo "CHANGED BUILD FAILED (mode, exit $dm_r): $dm_build" >&2
     return 2
   fi
-  dm_tree=$(batch_tree "$1" "$2" 2>&1) || { echo "MODE FAILED (trial merge): $dm_tree" >&2; return 2; }
+  dm_tree=$(batch_tree "$1" "$2") || { echo "MODE FAILED (trial merge)" >&2; return 2; }
   dm_out=$("$dm_bin" -dir "$HUB" -base "$1" -head "$dm_tree" linked 2>&1)
   dm_r=$?
   case $dm_r in

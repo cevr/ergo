@@ -85,6 +85,11 @@
       "{root}/scripts/land/dry.sh",
       "23"
     ],
+    "dry-24": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "24"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -697,6 +702,17 @@
       "rule": "The reach lines run on a scratch checkout of the trial: a shared clone at the trial commit, a git tree with the head's files (the residue guard reads the tracked tree), never an empty folder.",
       "killers": [
         "command:dry-23"
+      ]
+    },
+    {
+      "name": "land-mode-capture-stderr",
+      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
+      "file": "scripts/land/land.sh",
+      "from": "  dm_tree=$(batch_tree \"$1\" \"$2\") || { echo \"MODE FAILED (trial merge)\" >&2; return 2; }\n",
+      "to": "  dm_tree=$(batch_tree \"$1\" \"$2\" 2>&1) || { echo \"MODE FAILED (trial merge): $dm_tree\" >&2; return 2; }\n",
+      "rule": "The derived mode is taken from the trial merge's tree hash alone: a merge driver's report on standard error goes to the log, never into a ref.",
+      "killers": [
+        "command:dry-24"
       ]
     }
   ]
