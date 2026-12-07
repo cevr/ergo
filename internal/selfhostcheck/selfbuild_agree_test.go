@@ -66,7 +66,7 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus, goBin s
 	defer ratchet.judge(t)
 	for _, e := range entries {
 		mod := filepath.Join(tmp, "self", e.Name)
-		writeSelfModule(t, mod, corpus, e)
+		writeSelfBuildModule(t, mod, corpus, e)
 		leanOut := filepath.Join(mod, "lean.bin")
 		_, lerr, lst, err := selfRun(ctx, lean, mod, env, "build", "-o", leanOut, ".")
 		if err != nil {
@@ -345,20 +345,39 @@ func entryNeedsRefused(t *testing.T, ctx context.Context, cli, self, tmp string,
 }
 
 // writeSelfModule writes e as the module prog in mod: its packages at the
-// paths the corpus names (NAME.pkgs), or its one file at the root.
+// paths the corpus names (NAME.pkgs), or its one file at the root, each
+// package's file named prog.ergo per native_routes.txt.
 func writeSelfModule(t *testing.T, mod, corpus string, e nativeEntry) {
 	t.Helper()
-	// Each file is named as the Go route names it (writeGoRoutePackages: the
-	// root by the program, a package by its folder), so a defect's position
-	// reads the same on both.
-	files := map[string]string{e.Name + ".ergo": readText(t, filepath.Join(corpus, e.Name+".ergo"))}
+	writeProgModule(t, mod, corpus, e, false)
+}
+
+// writeSelfBuildModule writes e as the module prog in mod with each
+// file named as writeGoRoutePackages names it (the root by the program,
+// a package by its folder), so a defect's position reads the same on
+// the self-built CLI and the Go route.
+func writeSelfBuildModule(t *testing.T, mod, corpus string, e nativeEntry) {
+	t.Helper()
+	writeProgModule(t, mod, corpus, e, true)
+}
+
+func writeProgModule(t *testing.T, mod, corpus string, e nativeEntry, goNamed bool) {
+	t.Helper()
+	rootName := "prog.ergo"
+	if goNamed {
+		rootName = e.Name + ".ergo"
+	}
+	files := map[string]string{rootName: readText(t, filepath.Join(corpus, e.Name+".ergo"))}
 	if listing, err := os.ReadFile(filepath.Join(corpus, e.Name+".pkgs")); err == nil {
 		files = map[string]string{}
 		for i, p := range strings.Fields(string(listing)) {
 			rel := strings.TrimPrefix(strings.TrimPrefix(p, "prog"), "/")
-			base := e.Name
-			if rel != "" {
-				base = filepath.Base(rel)
+			base := "prog"
+			if goNamed {
+				base = e.Name
+				if rel != "" {
+					base = filepath.Base(rel)
+				}
 			}
 			files[filepath.Join(rel, base+".ergo")] = readText(t, filepath.Join(corpus, e.Name+".p"+strconv.Itoa(i)+".ergo"))
 		}
