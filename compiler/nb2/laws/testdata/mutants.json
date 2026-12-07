@@ -302,6 +302,16 @@
       "to": "\t\tcode = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t\tlet tagLocal = locals.Len()\n",
       "rule": "wrapBareCtorLaw releases the case's provider on the path where the law's failure escapes too: a case that fails leaves no resource behind.",
       "killers": ["compiler/nb2/laws:SlotProviderCloserRunsEveryCase"]
+    },
+    {
+      "name": "laws-load-assets-unit-blamed-on-target",
+      "origin": "wf10 X-NB2-LAWS-LOAD-HOLDS-ASSETS",
+      "file": "compiler/nb2/laws/load.ergo",
+      "decl": "LoadPackages",
+      "from": "\t\tlet ua = load.ReadUnitAssets(i, folderOf(pkgs, dep.Path, module, stdDir), typed)\n",
+      "to": "\t\tlet ua = load.ReadUnitAssets(0, folderOf(pkgs, dep.Path, module, stdDir), typed)\n",
+      "rule": "LoadPackages reads each embed-importing loaded package's assets under its own prog.Loaded index, so an imported package's file is held for its own calls, not the target's (fromcheck's embedded matches Program.Assets by Unit).",
+      "killers": ["compiler/nb2/laws:law:LoadedProgramHoldsTargetAndImportedAssets"]
     }
   ]
 }
