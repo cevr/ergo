@@ -1,0 +1,85 @@
+import compiler/check/modcheck
+import compiler/driver
+import fs
+import fstest
+import slices
+import strings
+
+// MemberLawScoreLowersAtLoadedProvider proves that Gap and SelfScore treat
+// operation-type member laws (both Self-parameter and bare-operation forms) as
+// provider-parameterized templates: same-package and cross-package type claims
+// as well as function claims lower and emit via LawAtProvider with no
+// "type: Self with no provider bound" or "call: unresolved" refusals,
+// unimplemented operation-type laws land in Uninstantiated, and needs-capability
+// member laws are not multiplied across providers.
+law MemberLawScoreLowersAtLoadedProvider(crossPkg bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/ops") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let opsBody = []string{
+		"type Sized {",
+		"	Size() int,",
+		"	law SizeNonNeg(x Self) { x.Size() >= 0 },",
+		"}",
+		"type BareSized {",
+		"	Count() int,",
+		"	law BareNonNeg() { Count() >= 0 },",
+		"}",
+		"type Taggable {",
+		"	Tag() int,",
+		"	law TagNonNeg(x Self) { x.Tag() >= 0 },",
+		"}",
+		"func Tag(s string) int implements Taggable { if s == \"\" { 0 } else { 1 } }",
+		"type Unimpl {",
+		"	Ping() int,",
+		"	law PingPositive() { Ping() > 0 },",
+		"}",
+		"type NeedRole {",
+		"	Get() int,",
+		"	law UsesNeed() { checkNeed() },",
+		"}",
+		"func checkNeed() bool needs NeedRole { NeedRole.Get() >= 0 }",
+	}
+	let implLines = []string{
+		"type Box { V int } implements " + (if crossPkg { "ops.Sized, ops.BareSized" } else { "Sized, BareSized" }),
+		"func Size(b Box) int { if b.V < 0 { -b.V } else { b.V } }",
+		"func Count(b Box) int { if b.V < 0 { -b.V } else { b.V } }",
+		"type NeedA {} implements " + (if crossPkg { "ops.NeedRole" } else { "NeedRole" }),
+		"func Get(_ NeedA) int { 1 }",
+		"type NeedB {} implements " + (if crossPkg { "ops.NeedRole" } else { "NeedRole" }),
+		"func Get(_ NeedB) int { 2 }",
+	}
+	let mut targets = []string{"./ops"}
+	if crossPkg {
+		mem.MkdirAll("/m/impl") catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile("/m/ops/ops.ergo", strings.Join(opsBody, "\n")+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		mem.WriteFile("/m/impl/impl.ergo", strings.Join([]string{"import m/ops"}.Concat(implLines), "\n")+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		targets = targets.Append("./impl")
+	} else {
+		mem.WriteFile("/m/ops/ops.ergo", strings.Join(opsBody.Concat(implLines), "\n")+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", targets) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, prog) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let g = Gap(prog)
+		let s = SelfScore(prog, "")
+		for rf in g.Refusals {
+			if strings.Contains(rf.Why, "Self with no provider") || strings.Contains(rf.Why, "call: unresolved") {
+				return false
+			}
+		}
+		if !slices.Contains(g.Uninstantiated, "m/ops.PingPositive") || !slices.Contains(s.Uninstantiated, "m/ops.PingPositive") {
+			return false
+		}
+		let mut needRefs = 0
+		for rf in s.Refusals {
+			if strings.Contains(rf.Func, "UsesNeed") {
+				needRefs = needRefs + 1
+			}
+		}
+		g.InstLowered >= 3 && s.InstLowered >= 3 && s.InstEmitted >= 3 && needRefs == 1 && s.Refusals.Len() == 1
+	}
+}
