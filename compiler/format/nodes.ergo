@@ -193,6 +193,33 @@ func typeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	}
 }
 
+// TypeModesRoundTrip: a type's implements clause (on a record, a union and a
+// type with a where clause) and a derived type's bundle print as written,
+// however the source spaces them; every source law holds.
+law TypeModesRoundTrip(n int) {
+	let plain = []string{
+		"type Mem { rows Map[int, Row] } implements domain.Store, Closer\n",
+		"type Pair[T] = Left[T]{V T} | Right[T]{V T} implements Sized\n",
+		"type Port int where it > 0 implements Text\n",
+		"type W[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n",
+	}
+	let tight = []string{
+		"type Mem {rows Map[int, Row]} implements domain.Store, Closer\n",
+		"type Pair[T] = Left[T]{V T}|Right[T]{V T} implements Sized\n",
+		"type Port int where it>0 implements Text\n",
+		"type W[S] derive Provider(Of[S](),Of[Op](),Of[NoArgs]())\n",
+	}
+	let src = if n%2 == 1 { tight } else { plain }
+	let mut ok = true
+	for i in 0..plain.Len() {
+		let got = Source(src[i], 0) catch { case SyntaxFailure | OutputLimit: return false }
+		if got != plain[i] || CheckLaws(src[i]) != "ok\n" {
+			ok = false
+		}
+	}
+	ok
+}
+
 // closeBody ends a multi-line body: comments before the closer at the
 // body's indentation, then the closer on its own line.
 func closeBody(p mut Printer, closePos int, close string) {
@@ -399,6 +426,20 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 		}
 	}
 	p.listClose(closePos, close, indented, saved)
+}
+
+// FieldModesRoundTrip: a parameter's own word and a type parameter's lent
+// mark print as written, however the source spaces them; every source law
+// holds.
+law FieldModesRoundTrip(n int) {
+	let src = if n%2 == 1 {
+		"func Keep(f  own  File) Holder {\n\tf\n}\n\ntype X[T  lent  C] { A T }\n"
+	} else {
+		"func Keep(f own File) Holder {\n\tf\n}\n\ntype X[T lent C] { A T }\n"
+	}
+	let want = "func Keep(f own File) Holder {\n\tf\n}\n\ntype X[T lent C] { A T }\n"
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == want && CheckLaws(src) == "ok\n"
 }
 
 func signature(p mut Printer, ft dense.ID[syntax.Node]) {
@@ -620,6 +661,20 @@ func opMember(p mut Printer, m dense.ID[syntax.Node], terms []dense.ID[syntax.No
 	}
 	p.ident(p.nth(f.Names, 0))
 	p.signature(the(f.Type))
+}
+
+// MemberModesRoundTrip: an operation's own word and an operation type's
+// include (..I) print as written, however the source spaces them; every
+// source law holds.
+law MemberModesRoundTrip(n int) {
+	let src = if n%2 == 1 {
+		"type Op {\n\town   Wait() T,\n\t..Closer,\n}\n"
+	} else {
+		"type Op {\n\town Wait() T,\n\t..Closer,\n}\n"
+	}
+	let want = "type Op {\n\town Wait() T,\n\t..Closer,\n}\n"
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == want && CheckLaws(src) == "ok\n"
 }
 
 func typeTerms(p mut Printer, terms []dense.ID[syntax.Node]) {
@@ -876,6 +931,20 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 	p.lawBody(the(x.Body))
 }
 
+// MemberLawGuardRoundTrips: a member rewrite law prints its when guard and
+// its two blocks as the source wrote them, as { lhs } == { rhs }, not as the
+// body alone; every source law holds.
+law MemberLawGuardRoundTrips(n int) {
+	let src = if n%2 == 1 {
+		"type Counter {\n\tAdd(n int) Self,\n\tValue() int,\n\n\tlaw AddTwice(n int)   when   Value()==0 {\n\t\tAdd(n)\n\t}=={\n\t\tAdd(2*n)\n\t},\n}\n"
+	} else {
+		"type Counter {\n\tAdd(n int) Self,\n\tValue() int,\n\n\tlaw AddTwice(n int) when Value() == 0 {\n\t\tAdd(n)\n\t} == {\n\t\tAdd(2 * n)\n\t},\n}\n"
+	}
+	let want = "type Counter {\n\tAdd(n int) Self,\n\tValue() int,\n\n\tlaw AddTwice(n int) when Value() == 0 {\n\t\tAdd(n)\n\t} == {\n\t\tAdd(2 * n)\n\t},\n}\n"
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == want && CheckLaws(src) == "ok\n"
+}
+
 func printContext(p mut Printer, contextPos int, failRow dense.Opt[syntax.Node], need dense.Opt[syntax.Node], body dense.ID[syntax.Node]) {
 	p.token(contextPos, "context")
 	if some(failRow) {
@@ -951,6 +1020,17 @@ func oneLine(p mut Printer, lbrace int, rbrace int, contents syntax.List) bool {
 		}
 	}
 	true
+}
+
+// OneLineBodyHoldsOne: a braced body the source writes on one line with two
+// statements prints one statement per line; a body of one statement stays on
+// its line; every source law holds.
+law OneLineBodyHoldsOne(n int) {
+	let two = if n%2 == 1 { "func p() int {g();h()}\n" } else { "func p() int { g(); h() }\n" }
+	let one = if n%2 == 1 { "func q() int {g()}\n" } else { "func q() int { g() }\n" }
+	let gotTwo = Source(two, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	let gotOne = Source(one, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	gotTwo == "func p() int {\n\tg()\n\th()\n}\n" && gotOne == "func q() int { g() }\n" && CheckLaws(two) == "ok\n" && CheckLaws(one) == "ok\n"
 }
 
 func openBody(p mut Printer, lbrace int) {
@@ -1483,6 +1563,15 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	} else if k == syntax.KTupleExpr {
 		p.tupleExpr(x, depth)
 	}
+}
+
+// NumberSelectorKeepsBlank: a selector on an integer or float literal keeps
+// a blank before its dot, or 0.x would scan as the number 0. then x; every
+// source law holds.
+law NumberSelectorKeepsBlank(n int) {
+	let src = if n%2 == 1 { "let a=0 .x\nlet b=1.5 .y\n" } else { "let a = 0 .x\nlet b = 1.5 .y\n" }
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == "let a = 0 .x\nlet b = 1.5 .y\n" && CheckLaws(src) == "ok\n"
 }
 
 func indexExpr(p mut Printer, x dense.ID[syntax.Node], depth int) {

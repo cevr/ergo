@@ -162,6 +162,24 @@ func sizeOver(l mut Layout, c Grid, first int, limit int) bool {
 	false
 }
 
+// LimitRefusesOneBelowTheSize: a positive limit one byte below an aligned
+// text's size is refused with that limit; the size itself gives the text.
+law LimitRefusesOneBelowTheSize(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let word = strings.Slice("aaaa", 0, w)
+	let commands = []Command{
+		Emit{false}, Write{word}, Separator, Emit{false}, Write{"b"}, Newline,
+		Emit{false}, Write{"c"}, Separator, Emit{false}, Write{word + word}, Newline,
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	let size = full.Text.Len()
+	let _ = Steps(commands, size-1) catch {
+	case OutputLimit as o:
+		return o.Limit == size-1 && o.Built == 0
+	}
+	false
+}
+
 func build(l mut Layout, c Grid, first int) string {
 	let mut size = 0
 	for i in first..l.LineIndent.Len() {

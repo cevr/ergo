@@ -76,3 +76,12 @@ func forcesBreak(p mut Printer, id dense.ID[syntax.Node]) bool {
 	p.ForceStack = p.ForceStack[:start]
 	false
 }
+
+// CatchForcesBreak: a body written on one line that holds a catch prints
+// over two lines, so the catch never shares the body's line; every source
+// law holds.
+law CatchForcesBreak(n int) {
+	let src = if n%2 == 1 { "func g() int {return f() catch {case Bad: 0}}\n" } else { "func g() int { return f() catch { case Bad: 0 } }\n" }
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == "func g() int {\n\treturn f() catch { case Bad: 0 }\n}\n" && CheckLaws(src) == "ok\n"
+}
