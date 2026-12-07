@@ -1,6 +1,6 @@
-// Package numbers holds the integer functions the WASM lowering's first
-// round ran: each one is a count or while loop over integers, the subset
-// compiler/wasmlower's first round lowered.
+// Package numbers holds the integer functions: each one is a count or
+// while loop over integers, with its laws. wasm has no build until the
+// direct backend's emitter lands (W-NB2-EMIT-WASM-FIRST-STEP)
 
 // Fib is the n-th Fibonacci number.
 func Fib(n int) int {
