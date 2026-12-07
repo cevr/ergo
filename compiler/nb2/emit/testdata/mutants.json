@@ -2,6 +2,42 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "cell-provider-thunk-writes-back",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "if cell && st.Size > 0 {",
+      "to": "if false && cell && st.Size > 0 {",
+      "rule": "A method thunk of a mut receiver stores the receiver the callee wrote back into the box: without it the cell keeps the moved-out value and the operation's writes are lost.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-thunk-moves-receiver",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "if c.rcMode && st.Desc.Drop && !cell {",
+      "to": "if c.rcMode && st.Desc.Drop {",
+      "rule": "A mut receiver moves from the box to the callee, which writes it back: a dup of it is a count nothing drops (a leak).",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-only-every-use",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "onlyOperations",
+      "from": "for u in mir.Uses(ins) {",
+      "to": "for u in []int{} {",
+      "rule": "A closure thunk of a mut-parameter function is left a trap only when every use of its OFuncRef is an interface operation; a closure called or stored must keep the refusal.",
+      "killers": [
+        "compiler/nb2/emit:law:OnlyOperationsIsEveryUseAnOperation"
+      ]
+    },
+    {
       "name": "nb2-emit-maskfolds-checked",
       "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
       "file": "compiler/nb2/emit/conv.ergo",
