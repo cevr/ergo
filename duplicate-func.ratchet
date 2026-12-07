@@ -43,8 +43,6 @@
 . group exact compiler/fix/file_case.ergo:jsonFieldValue examples/jsonv/json/value.ergo:Get
 . group exact compiler/fix/imports.ergo:lineEndAfter compiler/mutants/anchor.ergo:extendThroughLineEnd
 . group exact compiler/fix/law_fix.ergo:isLawOrTestFileName compiler/lawfix/graph.ergo:IsLawOrTestFile
-. group exact compiler/fixtures/rng.ergo:IntN compiler/uiskipgen/pcg.ergo:IntN
-. group exact compiler/fixtures/rng.ergo:NextUint64 compiler/uiskipgen/pcg.ergo:NextUint64
 . group exact compiler/gen/text.ergo:lineCloses compiler/lint/comments.ergo:closesDelimLine
 . group exact compiler/gen/text.ergo:lineOpens compiler/lint/comments.ergo:opensDelimLine
 . group exact compiler/gen/text.ergo:startOfLine compiler/mutants/anchor.ergo:lineStartOf
@@ -62,7 +60,6 @@
 . group exact compiler/producer/codesign.ergo:bytesEqual compiler/toolchain/sumdb.ergo:bytesEq
 . group exact compiler/stage0front/evaluate.ergo:u64DecimalStr compiler/testexec/harness.ergo:u64Decimal
 . group exact compiler/tsffi/contract.ergo:IsIdent examples/jsonv/schema/validate.ergo:isWord
-. group exact compiler/uiskipgen/uiskipgen.ergo:writeIndent examples/twig/syntax/print.ergo:indent
 . group exact docs/specs/atlas/models/boardhost/boardhost.ergo:hi modules/board/models/tasks/tasks.ergo:wi
 . group exact docs/specs/atlas/models/request/request.ergo:ci modules/board/models/ask/ask.ergo:ri
 . group exact examples/cells/grid/grid.ergo:Runes hosts/mygo/desktop/text.ergo:runesOf hosts/opentui/cmd/hostagree/agree.ergo:runes hosts/opentui/tui/scene.ergo:runesOf
