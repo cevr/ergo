@@ -703,6 +703,56 @@ law ExpandDetectsCycleLength(suffix string) {
 	res.Generated.Len() == 0 && res.RefusedTargets.Len() == 2 && res.Diags.Len() >= 1 && strings.Contains(res.Diags[0].Message, "content mapper cycle: A -> B -> A")
 }
 
+// ErrorDiagSkipsBrokenGeneratedSyntax checks that a mapper error diagnostic stops
+// expansion before the generated text is parsed: the discarded text contributes
+// no cascade syntax diagnostic, only the mapper's own asset-origin diagnostic.
+law ErrorDiagSkipsBrokenGeneratedSyntax(seed int) {
+	let msg = "mapper refused the schema " + strconv.Itoa(seed)
+	let src = "type User derive makePlan(\"id\")\nfunc makePlan(s string) string { s }\n"
+	let runMapper = func(_ MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+		InvokeOutput{
+			Out: content.MappedErgo{
+				Source: "type " + input.Target + " { ID int",
+				Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
+				Diags:  []content.MapperDiag{content.ErrorDiag(uint32(0), uint32(2), "E900", msg, "")},
+				Digest: []byte{},
+			},
+			Steps:     uint32(1),
+			BytesUsed: uint32(1),
+		}
+	}
+	let planMapper = func(x content.ContentInput) content.MappedErgo {
+		content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	}
+	let evalDerive = func(_ Phase1DeriveRequest) DerivePlanResult {
+		DerivePlanMapper{
+			MapperPkg: "",
+			MapperFn:  "",
+			Plan:      content.Plan{
+				Mapper:     planMapper,
+				MediaKind:  "ergo/inline",
+				Bytes:      "id".Bytes(),
+				Companions: []content.CompanionAsset{},
+			},
+			ByteOrigins: []ByteOrigin{},
+			Steps:       uint32(1),
+			BytesUsed:   uint32(1),
+			Runner:      MapperRunner{runMapper},
+		}
+	}
+	let res = ExpandInlineDerives(ExpandInlineRequest{
+		PkgPath:  "app/prose",
+		Files:    []SourceFile{SourceFile{Name: "p.ergo", Src: src}},
+		Graph:    BuildPackageGraph([]ParsedPackage{}),
+		Cache:    lawcache.Memory("prose"),
+		UseCache: false,
+		BuildID:  "b1",
+		Budget:   DefaultBudget(),
+	}, DeriveEvaluator{evalDerive})
+	let want = "E900: " + msg
+	res.Generated.Len() == 0 && res.RefusedTargets.Len() == 1 && res.Diags.Len() == 1 && !res.Diags[0].Warning && res.Diags[0].Message == want && !strings.Contains(res.Diags[0].Message, "generated code")
+}
+
 test ExpandInlineDerivesTopoSortCycleCollisionAndRebase {
 	let mapperMod = BuildParsedPackage("app/gen", []SourceFile{
 		SourceFile{Name: "gen.ergo", Src: "import content\nfunc Schema(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"type \" + input.Target + \" { ID int }\\n\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"},
