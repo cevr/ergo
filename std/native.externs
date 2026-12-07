@@ -230,11 +230,28 @@ github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	c	ergo_io_stderr_is_terminal	
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	c	ergo_exec_run	string	int,string,string,int,int
 github.com/cevr/ergo/runtime/v1/exec.ExecAlive	c	ergo_exec_alive	int,int64	bool
 github.com/cevr/ergo/runtime/v1/exec.ExecKill	c	ergo_exec_kill	int,int64,int64	
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn	c	ergo_exec_run_in	string,string	int,string,string,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostSpawn	c	ergo_exec_spawn	string	int,int64,int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPollDetached	c	ergo_exec_poll_detached	int,int64	int,int,int,bool,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostWaitDetached	c	ergo_exec_wait_detached	int,int64	int,int,int,bool,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostReplace	c	ergo_exec_replace	string	int,int
+github.com/cevr/ergo/runtime/v1.TermHostEnter	c	ergo_term_enter	int	bool
 github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave		
+github.com/cevr/ergo/runtime/v1.TermHostSize	c	ergo_term_size	int	int,int,bool
 github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
+github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	c	ergo_term_peek	int	string,bool,bool,int
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
+github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec	runInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec	spawnBody
+github.com/cevr/ergo/runtime/v1/exec.ExecPollDetached	exec	pollBody
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
+github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
+github.com/cevr/ergo/runtime/v1.TermEnterRaw	term	enterRawBody
+github.com/cevr/ergo/runtime/v1.TermEnterNoEcho	term	enterNoEchoBody
+github.com/cevr/ergo/runtime/v1.TermGetSize	term	sizeBody
+github.com/cevr/ergo/runtime/v1/signal.TermPeek	term	peekBody
 # Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
 # operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
 # handles.ergo): a c row keyed by a handle type's Go target and an

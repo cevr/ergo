@@ -289,6 +289,108 @@ extern go github.com/cevr/ergo/runtime/v1/signal.TermPeek func hostPeek(have int
 extern go github.com/cevr/ergo/runtime/v1.TermDrop func hostDrop(n int)
 extern go github.com/cevr/ergo/runtime/v1.TermGetSize func hostSize() Window fails NotTerminal
 
+// The host's term calls on the native route are Ergo over primitives
+// (compiler/nativert ergo_os.c; their Go twins runtime/v1's TermHostEnter
+// and TermHostSize and runtime/v1/signal's TermHostPeek, held to them by
+// runtime/v1/exec TestNativeTermPrimitivesAgreeWithGo): Enter, Size and
+// ReadKey's wait name the failures, as the Go bindings do. Leave and
+// ReadKey's take are primitives themselves.
+
+// enterRawBody and enterNoEchoBody are TermEnterRaw's and TermEnterNoEcho's
+// native bodies.
+func enterRawBody() fails NotTerminal { try enterVia(0) }
+
+func enterNoEchoBody() fails NotTerminal { try enterVia(1) }
+
+// enterVia enters mode (0 raw, 1 no echo), or fails NotTerminal when
+// standard input is no terminal.
+func enterVia(mode int) fails NotTerminal {
+	if !rawEnter(mode) {
+		fail NotTerminal
+	}
+}
+
+// sizeBody is TermGetSize's native body: the size of standard output's
+// terminal, or of standard input's when standard output is no terminal.
+func sizeBody() Window fails NotTerminal {
+	for fd in []int{1, 0} {
+		let (cols, rows, ok) = rawSize(fd)
+		if ok {
+			return Window{Cols: cols, Rows: rows}
+		}
+	}
+	fail NotTerminal
+}
+
+extern go github.com/cevr/ergo/runtime/v1.TermHostEnter func rawEnter(mode int) bool
+extern go github.com/cevr/ergo/runtime/v1.TermHostSize func rawSize(fd int) (int, int, bool)
+
+// HostModesAgreeWithGo: the native bodies of Enter and Size give what the
+// Go bindings give on this process's standard streams, a terminal or not;
+// a mode entered is left at once.
+law HostModesAgreeWithGo(noEcho bool) {
+	let viaBody = enteredText(func() fails NotTerminal { try enterVia(if noEcho { 1 } else { 0 }) })
+	let viaGo = enteredText(func() fails NotTerminal {
+		if noEcho {
+			try hostEnterNoEcho()
+		} else {
+			try hostEnterRaw()
+		}
+	})
+	let sizes = sizeText(func() Window fails NotTerminal { try sizeBody() }) == sizeText(func() Window fails NotTerminal { try hostSize() })
+	viaBody == viaGo && sizes
+}
+
+// enteredText is f's answer as text; a mode it entered is left.
+func enteredText(f func() fails NotTerminal) string {
+	f() catch {
+	case NotTerminal:
+		return "NotTerminal"
+	}
+	hostLeave()
+	"entered"
+}
+
+func sizeText(f func() Window fails NotTerminal) string {
+	let w = f() catch {
+	case NotTerminal:
+		return "NotTerminal"
+	}
+	"\(w.Cols)x\(w.Rows)"
+}
+
+// peekBody is TermPeek's native body, over rawPeek.
+func peekBody(have int) peeked fails io.ReadFailed {
+	let (b, end, resized, e) = rawPeek(have)
+	try peekOf(b, end, resized, e)
+}
+
+// peekOf is a peek's answer: the buffer, or the read failure of errno e,
+// named as Go's TermPeek names it (the errno's text).
+func peekOf(b string, end bool, resized bool, e int) peeked fails io.ReadFailed {
+	if e != 0 {
+		fail io.ReadFailed{Reason: os.ErrnoText(e)}
+	}
+	peeked{Bytes: b, End: end, Resized: resized}
+}
+
+extern go github.com/cevr/ergo/runtime/v1/signal.TermHostPeek func rawPeek(have int) (string, bool, bool, int)
+
+extern go github.com/cevr/ergo/runtime/v1.OSErrnoGoText func goErrnoText(e int) string
+
+// PeekBodyAgreesWithGo: peekBody gives, for each answer of its primitive,
+// what Go's TermPeek gives for the same answer of the reader: the buffer
+// as it is, or ReadFailed with Go's text of the errno (v1.FSReason of the
+// read's error).
+law PeekBodyAgreesWithGo(b string, end bool, resized bool, e uint8) {
+	let errno = int(e) % 134
+	let got = peekOf(b, end, resized, errno) catch {
+	case io.ReadFailed as f:
+		return f.Reason == goErrnoText(errno) && errno != 0
+	}
+	errno == 0 && got.Bytes == b && got.End == end && got.Resized == resized
+}
+
 // ScriptResizes: a Script's Size is its window until it plays a Resized,
 // and that Resized's window after.
 law ScriptResizes(cols int, rows int) {
