@@ -2003,7 +2003,7 @@ law StrictRefusesSurvivingLaw(name string) {
 }
 
 test TestDeriveOperatorsDuplicatesAndStrict {
-	let src = "type OptSome { Value int }\ntype OptNone {}\ntype Opt = OptSome | OptNone\ntype BadErr {}\ntype UnusedErr {}\n\nfunc Pick(a int, b int, xs []int) int {\n\tlet mut sum = 0\n\tfor i in 0..xs.Len() {\n\t\tsum = sum + xs[i]\n\t}\n\tlet sub = xs[1:xs.Len()]\n\tlet mut res = 0\n\tmatch a < b {\n\tcase true:\n\t\tres = sum + sub.Len()\n\tcase false:\n\t\tres = 1\n\t}\n\tif a == b {\n\t\treturn 10\n\t}\n\tres\n}\n\nfunc MayFail(x int) int fails BadErr | UnusedErr {\n\tif x < 0 {\n\t\treturn BadErr\n\t}\n\tx + 1\n}\n\nlaw Prop(x int) {\n\tif x < 0 {\n\t\treturn true\n\t}\n\tx >= 0\n}\n"
+	let src = "type OptSome { Value int }\ntype OptNone {}\ntype Opt = OptSome | OptNone\ntype BadErr {}\ntype UnusedErr {}\n\nfunc Pick(a int, b int, xs []int) int {\n\tlet mut sum = 0\n\tfor i in 0..xs.Len() {\n\t\tsum = sum + xs[i]\n\t}\n\tlet sub = xs[1:xs.Len()]\n\tlet mut res = 0\n\tmatch a < b {\n\tcase true:\n\t\tres = sum + sub.Len()\n\tcase false:\n\t\tres = 1\n\t}\n\tif a == b {\n\t\treturn 10\n\t}\n\tres\n}\n\nfunc MayFail(x int) int fails BadErr | UnusedErr {\n\tif x < 0 {\n\t\treturn BadErr\n\t}\n\tx + 1\n}\n\nlaw Prop(x int) {\n\tif x < 0 {\n\t\treturn true\n\t}\n\tx >= 0\n}\n\nfunc Sign(n int) int {\n\tmatch n < 0 {\n\tcase true:\n\t\t-1\n\tcase false:\n\t\t1\n\t}\n}\n"
 	let cands = DeriveSource("sample.ergo", src)
 	assert cands.Len() > 0
 	let mut hasCmp = false
