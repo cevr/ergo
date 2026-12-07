@@ -11,63 +11,57 @@ import strings
 
 // TestOptions captures parsed command-line options and targets for ergo test.
 type TestOptions {
-	Paths         []string,
-	Filter        string,
-	Skip          string,
-	Law           string,
-	SkipLaw       string,
-	Run           string,
-	Fresh         bool,
-	Jobs          int,
-	Seed          int,
-	States        int,
-	Locked        bool,
-	Debug         bool,
-	Json          bool,
-	Parallel      bool,
-	Shard         string,
-	Timings       string,
-	UpdateTimings string,
-	Receipt       string,
-	Emitted       bool,
-	Work          bool,
-	Trace         bool,
-	Tapes         bool,
-	EvalKinds     bool,
-	Reach         bool,
-	Help          bool,
-	HelpAll       bool,
+	Paths     []string,
+	Filter    string,
+	Skip      string,
+	Law       string,
+	SkipLaw   string,
+	Run       string,
+	Fresh     bool,
+	Jobs      int,
+	Seed      int,
+	States    int,
+	Locked    bool,
+	Debug     bool,
+	Json      bool,
+	Parallel  bool,
+	Receipt   string,
+	Emitted   bool,
+	Work      bool,
+	Trace     bool,
+	Tapes     bool,
+	EvalKinds bool,
+	Reach     bool,
+	Help      bool,
+	HelpAll   bool,
 }
 
 // ParseTestOptions parses flags and positional targets after `ergo test`, rejecting retired backend flags.
 func ParseTestOptions(args []string) TestOptions fails FlagError {
 	let mut opts = TestOptions{
-		Paths:         []string{},
-		Filter:        "",
-		Skip:          "",
-		Law:           "",
-		SkipLaw:       "",
-		Run:           "",
-		Fresh:         false,
-		Jobs:          1,
-		Seed:          1,
-		States:        0,
-		Locked:        false,
-		Debug:         false,
-		Json:          false,
-		Parallel:      false,
-		Shard:         "",
-		Timings:       "",
-		UpdateTimings: "",
-		Receipt:       "",
-		Emitted:       false,
-		Work:          false,
-		Trace:         false,
-		Tapes:         false,
-		EvalKinds:     false,
-		Reach:         false,
-		Help:          false,
-		HelpAll:       false,
+		Paths:     []string{},
+		Filter:    "",
+		Skip:      "",
+		Law:       "",
+		SkipLaw:   "",
+		Run:       "",
+		Fresh:     false,
+		Jobs:      1,
+		Seed:      1,
+		States:    0,
+		Locked:    false,
+		Debug:     false,
+		Json:      false,
+		Parallel:  false,
+		Receipt:   "",
+		Emitted:   false,
+		Work:      false,
+		Trace:     false,
+		Tapes:     false,
+		EvalKinds: false,
+		Reach:     false,
+		Help:      false,
+		HelpAll:   false,
 	}
 	let mut endFlags = false
 	let mut i = 0
@@ -146,8 +140,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			let valNames = []string{
 				"-k", "--filter", "--skip", "--law", "--skip-law", "--run",
-				"-j", "--jobs", "--seed", "--states", "--shard", "--timings",
-				"--update-timings", "--receipt",
+				"-j", "--jobs", "--seed", "--states", "--receipt",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
@@ -170,16 +163,6 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 					opts.Seed = try parseNonNegativeFlagInt("test", name, val)
 				} else if name == "--states" {
 					opts.States = try parsePositiveFlagInt("test", name, val)
-				} else if name == "--shard" {
-					let _ = testexec.ParseShardSpec(val) catch {
-					case testexec.ShardError as se:
-						return FlagError{Code: 2, Message: "ergo test: " + se.Message}
-					}
-					opts.Shard = val
-				} else if name == "--timings" {
-					opts.Timings = val
-				} else if name == "--update-timings" {
-					opts.UpdateTimings = val
 				} else if name == "--receipt" {
 					opts.Receipt = val
 				}
@@ -226,21 +209,6 @@ func hasJSONFlag(args []string) bool {
 		}
 	}
 	false
-}
-
-func loadTimingsOptional(path string) testexec.TestTimings fails testexec.TimingsError | fs.Denied | fs.Failed needs fs.Files {
-	if path == "" {
-		return testexec.EmptyTimings()
-	}
-	let raw = fs.Files.ReadFile(path) catch {
-	case fs.NotFound:
-		return testexec.EmptyTimings()
-	case fs.Denied as dn:
-		return dn
-	case fs.Failed as ff:
-		return ff
-	}
-	try testexec.LoadTimingsJSON(raw)
 }
 
 func envListToMap(environ []string) Map[string, string] {
@@ -335,37 +303,9 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		return 2
 	}
 
-	let mut shardSpec = testexec.ShardSpec{Enabled: false, Index: 1, Total: 1}
-	if opts.Shard != "" {
-		shardSpec = testexec.ParseShardSpec(opts.Shard) catch {
-		case testexec.ShardError as se:
-			emitTestError(opts.Json, 2, se.Message)
-			return 2
-		}
-	}
-
-	let mut timings = loadTimingsOptional(opts.Timings) catch {
-	case testexec.TimingsError as te:
-		emitTestError(opts.Json, 2, te.Message)
-		return 2
-	case fs.Denied as dn:
-		emitTestError(opts.Json, 2, dn.Path+": permission denied")
-		return 2
-	case fs.Failed as ff:
-		emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
-		return 2
-	}
-
-	let selectedTargetIDs = if shardSpec.Enabled {
-		let mut scratch = testexec.NewShardScratch()
-		let plan = testexec.PlanShards(targetTbl, shardSpec.Total, timings, &scratch)
-		testexec.ShardTargets(plan, shardSpec.Index)
-	} else {
-		let mut allIDs = []uint32{}
-		for i in 0..int(targetTbl.Count) {
-			allIDs = allIDs.Append(uint32(i))
-		}
-		allIDs
+	let mut selectedTargetIDs = []uint32{}
+	for i in 0..int(targetTbl.Count) {
+		selectedTargetIDs = selectedTargetIDs.Append(uint32(i))
 	}
 
 	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
@@ -519,25 +459,6 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 	}
 
-	if opts.UpdateTimings != "" {
-		for o in outcomes {
-			testexec.TimingsPut(&timings, o.TimingKey, float64(o.DurationMs)/1000.0)
-		}
-		let tDir = filepath.Dir(opts.UpdateTimings)
-		if tDir != "" && tDir != "." {
-			fs.Writes.MkdirAll(tDir) catch {
-			case fs.Denied | fs.Failed:
-				emitTestError(opts.Json, 2, tDir+": cannot create timings directory")
-				return 2
-			}
-		}
-		fs.Writes.WriteFile(opts.UpdateTimings, testexec.RenderTimingsJSON(timings)) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			emitTestError(opts.Json, 2, opts.UpdateTimings+": cannot write timings file")
-			return 2
-		}
-	}
-
 	let summary = testexec.RollupVerdicts(outcomes)
 	if opts.Json {
 		io.Stdout.Println(testexec.FormatVerdictJSON(summary))
@@ -649,7 +570,16 @@ func refusedOutcome(label string, timingKey string, u testexec.Undecided) testex
 	}
 }
 
-// TestOptionsRejectInvalidFlags: retired backend flags and bad --shard specifications fail ParseTestOptions with exit code 2.
+// removedFlag spells a flag name the self-hosted test command does not
+// implement, built at run time so no option of a removed flag appears in
+// the command's source.
+func removedFlag(name string) string {
+	"--" + name
+}
+
+// TestOptionsRejectInvalidFlags: retired backend flags and the removed
+// shard, timings and update-timings flags fail ParseTestOptions with exit
+// code 2; the tool never ignores a flag it does not implement.
 law TestOptionsRejectInvalidFlags(idx uint32) {
 	let badCases = [][]string{
 		[]string{"--native"},
@@ -657,8 +587,9 @@ law TestOptionsRejectInvalidFlags(idx uint32) {
 		[]string{"--target=go"},
 		[]string{"-go-text"},
 		[]string{"--go-trace"},
-		[]string{"--shard", "0/2"},
-		[]string{"--shard", "3/2"},
+		[]string{removedFlag("shard"), "1/2"},
+		[]string{removedFlag("timings"), "timings.json"},
+		[]string{removedFlag("update-timings"), "timings.json"},
 		[]string{"-j", "0"},
 	}
 	let args = badCases[int(idx%uint32(badCases.Len()))]

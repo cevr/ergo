@@ -1278,6 +1278,11 @@ type hand struct {
 	// parameter: a Go signature cannot move a value (IG9), so its
 	// conversion (Info.Implicit) moves nothing (convertedAt).
 	hostLend bool
+	// withLend marks a with's provider that names a place
+	// (Acquisition.Lent): the with borrows it for its block and the
+	// place's owner releases it, so its conversion to the capability's
+	// operation type (Info.Implicit) moves nothing (convertedAt, R23).
+	withLend bool
 	// ret is the expression a return gives, when the frame still owns a
 	// value its exit releases: a new value there is owned by the frame
 	// until its exit is known (R10, Info.ReturnedTemps).
@@ -1347,12 +1352,13 @@ func (w *ownWalk) armValue(t ownTail) {
 // lent if or match (mHold: a value made in the arm is owned by the
 // statement's slot, and an enclosing name stays its owner's), or lent by a call that
 // owns the interface value as its statement's temporary (call), or lent
-// to a Go function (hostLend). Any other mode would lose the release
+// to a Go function (hostLend), or lent to a with as a provider that names
+// a place (withLend: its owner stays the place's, R11, R23). Any other mode would lose the release
 // (lang-audit F2: a lending argument once moved it into a value no one
 // owned), so a new position is an error until it has a rule, never a
 // silent skip (resources R23, R43; the totality rule of expr).
 func (w *ownWalk) convertedAt(x syntax.Expr, mode ownMode, h hand) {
-	if mode == mMove || mode == mHold || h.hostLend {
+	if mode == mMove || mode == mHold || h.hostLend || h.withLend {
 		return
 	}
 	conv, ok := w.info.Implicit[x]
@@ -2728,11 +2734,11 @@ func (w *ownWalk) withProviders(x *syntax.CallExpr) int {
 			case a.Releases() && packageRoot(w.info, p) != "":
 				// Read through an element of a package let: refused at the
 				// provider (withOwnership), and lent, not handed off again.
-				w.expr(p, mLend, hand{})
+				w.expr(p, mLend, hand{withLend: true})
 			case a.Releases():
 				w.expr(p, mMove, hand{at: p, how: "the with owns it", provider: true})
 			case a.Lent:
-				w.expr(p, mLend, hand{})
+				w.expr(p, mLend, hand{withLend: true})
 				if v, _, ok := w.placeRoot(p); ok {
 					w.withLends = append(w.withLends, withLend{v: v, with: x})
 					pushed++
