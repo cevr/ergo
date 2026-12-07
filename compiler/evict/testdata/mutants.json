@@ -45,6 +45,16 @@
       "killers": ["internal/store:TestPlanAgreesWithErgo"]
     },
     {
+      "name": "evict-std-counted-false",
+      "origin": "wf10 RIFF-EVICT-SHARED-INODE-COUNTED-LAW",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "listStdSnapshots",
+      "from": "let counted = w.inodes.Get(k) != option.None",
+      "to": "let counted = false",
+      "rule": "A snapshot's inode is counted once across the store: a name of an inode an entry listed before std already counted adds no bytes.",
+      "killers": ["compiler/evict:law:SharedSnapshotInodeCountsOnce"]
+    },
+    {
       "name": "evict-folder-without-lock",
       "origin": "wf10 STORE-EVICT-SELFHOST",
       "file": "compiler/evict/evict.ergo",
