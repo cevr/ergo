@@ -21,7 +21,7 @@ func askOf(m Sequence, r llm.Request) askVerdict {
 		let got = llm.Ask(askedCodec(), jsonschema.NewEncoded([]string{"name"}), r) catch {
 		case llm.NoFit as n:
 			return askVerdict{Read: empty, NoFit: option.Some{Value: n}, Other: ""}
-		case _:
+		case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return askVerdict{Read: empty, NoFit: option.None, Other: "failure"}
 		}
 		askVerdict{Read: got, NoFit: option.None, Other: ""}

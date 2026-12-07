@@ -1,0 +1,1 @@
+S108 57:3 xs[i] is borrowed by this call and the callback may access the same place through xs[j], since i may equal j; guard the call with if i != j, with each index a constant or a let (types.md, Borrows 2)

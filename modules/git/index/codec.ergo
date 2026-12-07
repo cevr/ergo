@@ -33,15 +33,23 @@ func decodeVarint(raw []byte, pos int, limit int, entryIndex int) (int, int) fai
 	if pos >= limit {
 		return Truncated{Expected: pos + 1, Got: limit}
 	}
+	let maxInt uint64 = 9223372036854775807
+	let maxPreShift uint64 = 144115188075855870
 	let mut b = raw[pos]
 	let mut p = pos + 1
 	let mut val = uint64(b & byte(0x7f))
 	for _ in 0..10 {
 		if (b & byte(0x80)) == byte(0) {
+			if val > maxInt {
+				return BadPathCompression{Index: entryIndex, Reason: "varint overflow"}
+			}
 			return (int(val), p)
 		}
 		if p >= limit {
 			return Truncated{Expected: p + 1, Got: limit}
+		}
+		if val > maxPreShift {
+			return BadPathCompression{Index: entryIndex, Reason: "varint overflow"}
 		}
 		b = raw[p]
 		p = p + 1
@@ -284,6 +292,32 @@ func Parse(format oid.Format, raw []byte) Index fails BadMagic | UnsupportedVers
 		splitLink:  splitLink,
 		checksum:   checksum,
 	}
+}
+
+// ParseRejectsVarintOverflow verifies that a 10-byte v4 path-compression varint
+// >= 2^63 fails Parse with BadPathCompression instead of faulting on int(val).
+law ParseRejectsVarintOverflow() {
+	let mut body = "DIRC".Bytes()
+	body = bits.AppendUint32BE(body, uint32(4))
+	body = bits.AppendUint32BE(body, uint32(1))
+	for _ in 0..10 {
+		body = bits.AppendUint32BE(body, uint32(0))
+	}
+	body = slices.AppendAll(body, oid.Zero(oid.Sha1).Raw)
+	body = bits.AppendUint16BE(body, uint16(0))
+	for _ in 0..9 {
+		body = body.Append(byte(0x80))
+	}
+	body = body.Append(byte(0x7f))
+	body = body.Append(byte(0x00))
+	let raw = oid.Signed(oid.Sha1, body) catch { case oid.Collision: return false }
+	let _ = Parse(oid.Sha1, raw) catch {
+	case BadPathCompression:
+		return true
+	case BadMagic | UnsupportedVersion | Truncated | ChecksumMismatch | CorruptEntry | UnsupportedMandatoryExtension | DuplicateStage | UnsortedEntries:
+		return false
+	}
+	false
 }
 
 func mergeSplitIndex(base Index, split Index, link SplitLink) Index fails DuplicateStage | UnsortedEntries {

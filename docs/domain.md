@@ -126,9 +126,9 @@ func Evolve(s Run, e Event) Run {
 
 // Handle is the aggregate's step: Decide, then the fold of its events,
 // which it gives as the output.
-func Handle(s Run, c Command) Decision[Run, []Event] fails WrongState | WrongStage | Closed | BadLength {
+func Handle(s Run, c Command) machines.Decision[Run, []Event] fails WrongState | WrongStage | Closed | BadLength {
 	let es = try Decide(s, c)
-	Emit{Next: Fold(s, es), Output: es}
+	machines.Emit{Next: Fold(s, es), Output: es}
 }
 ```
 
@@ -237,11 +237,11 @@ type Runner {
 // run takes it out of its column and puts it last in the new one.
 func Apply(v View, id string, e run.Event) View {
 	match moved(e) {
-	case Some[Column] as c:
+	case option.Some[Column] as c:
 		let other = func(x string) bool { x != id }
 		let out = View{Queued: slices.Filter(v.Queued, other), Running: slices.Filter(v.Running, other), Failing: slices.Filter(v.Failing, other), Passed: slices.Filter(v.Passed, other), Stopped: slices.Filter(v.Stopped, other)}
 		put(out, c.Value, id)
-	case None:
+	case option.None:
 		v
 	}
 }
@@ -259,9 +259,9 @@ law BoardIsFoldOfEvents(acts []Act) {
 	for a in acts {
 		let id = nameOf(a.Pick)
 		let s = match runs.Get(id) {
-		case Some[run.Run] as r:
+		case option.Some[run.Run] as r:
 			r.Value
-		case None:
+		case option.None:
 			run.Unsubmitted
 		}
 		let c = if a.Move%4 == 0 { run.Cancel{Why: "stop"} } else { run.Forward(s, a.OK, a.Stages) }
@@ -272,9 +272,9 @@ law BoardIsFoldOfEvents(acts []Act) {
 		for e in es {
 			v = Apply(v, id, e)
 			match moved(e) {
-			case Some[Column]:
+			case option.Some[Column]:
 				order = slices.Filter(order, func(x string) bool { x != id }).Append(id)
-			case None:
+			case option.None:
 			}
 		}
 		runs[id] = run.Fold(s, es)
@@ -315,18 +315,22 @@ law RestartGoesOn(acts []Act, flaky []int, cut int) { restarted(acts, flaky, cut
 // restarted is whether the acts, played on a log, stopped after the acts
 // before cut and played on again, end in the story's desk.
 func restarted(acts []Act, flaky []int, cut int) bool {
-	let k = len(acts) + 1
+	let k = acts.Len() + 1
 	let at = ((cut % k) + k) % k
 	let log = memory.New[Entry]()
 	match played(acts[0:at], 0, flaky, log) {
-	case Some[Played]:
-	case None:
+	case option.Some[Played]:
+	case option.None:
 		return false
 	}
-	match played(acts[at:len(acts)], at, flaky, log) {
-	case Some[Played] as p:
-		Normal(p.Value.Desk) == Normal(Story(acts, flaky))
-	case None:
+	match played(acts[at:acts.Len()], at, flaky, log) {
+	case option.Some[Played] as p:
+		let want = Story(acts, flaky) catch {
+		case StoryRejected:
+			return false
+		}
+		Normal(p.Value.Desk) == Normal(want)
+	case option.None:
 		false
 	}
 }
@@ -357,9 +361,9 @@ law SceneAgreesWithStory(flaky []int, seed int) {
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline {
 		match answerOf(flaky, stage, attempt) {
-		case Some[bool] as a:
+		case option.Some[bool] as a:
 			a.Value
-		case None:
+		case option.None:
 			Offline{Why: "down"}
 		}
 	})
@@ -368,7 +372,7 @@ law SceneAgreesWithStory(flaky []int, seed int) {
 	let rawSeed = if seed < 0 { -seed } else { seed }
 	let cfg = gen.Config{Seed: uint64(rawSeed) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}
 	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		with context { Scheduler: clock, Runner: s } {
+		with context { time.Scheduler: clock, Runner: s } {
 			let (model, desk) = opened(memory.New[Entry]()) catch {
 			case domain.Conflict, domain.Reused, domain.Unkept:
 				return false

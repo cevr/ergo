@@ -1,0 +1,320 @@
+{
+  "about": "Adventure example mutants across world rooms/exits, castle setup, command parsing, game transitions/items, narration, and the console loop.",
+  "mutants": [
+    {
+      "name": "world-opposite-north-self",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/world.ergo",
+      "from": "\tcase North:\n\t\tSouth",
+      "to": "\tcase North:\n\t\tNorth",
+      "rule": "Opposite maps North to South rather than returning North itself (OppositeIsAnInvolution).",
+      "killers": [
+        "examples/adventure/world:law:OppositeIsAnInvolution",
+        "examples/adventure/world:law:EveryExitHasAWayBack"
+      ]
+    },
+    {
+      "name": "world-parsedir-drops-initial",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/world.ergo",
+      "from": "if word == name || word == strings.Slice(name, 0, 1) {",
+      "to": "if word == name {",
+      "rule": "ParseDir accepts each direction's single-letter abbreviation as well as its full word (ParseDirReadsDirName).",
+      "killers": [
+        "examples/adventure/world:law:ParseDirReadsDirName",
+        "examples/adventure/game:FullPlaythroughWins"
+      ]
+    },
+    {
+      "name": "world-parsedir-accepts-unknown",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/world.ergo",
+      "from": "\t\tif word == name || word == strings.Slice(name, 0, 1) {\n\t\t\treturn option.Some[Dir]{Value: d}\n\t\t}\n\t}\n\toption.None",
+      "to": "\t\tif word == name || word == strings.Slice(name, 0, 1) {\n\t\t\treturn option.Some[Dir]{Value: d}\n\t\t}\n\t}\n\toption.Some[Dir]{Value: North}",
+      "rule": "ParseDir returns option.None when word matches no direction name or initial (ParseDirRefusesOtherWords).",
+      "killers": [
+        "examples/adventure/world:ParseDirRefusesOtherWords",
+        "examples/adventure/game:FailuresAreToldAndChangeNothing"
+      ]
+    },
+    {
+      "name": "world-exitof-ignores-way",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/world.ergo",
+      "from": "if e.From == room && e.Way == way {",
+      "to": "if e.From == room {",
+      "rule": "ExitOf matches both the source room and the requested direction (EveryExitHasAWayBack).",
+      "killers": [
+        "examples/adventure/world:law:EveryExitHasAWayBack",
+        "examples/adventure/game:FullPlaythroughWins"
+      ]
+    },
+    {
+      "name": "world-both-wrong-return-way",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/world.ergo",
+      "from": "\t\tExit{From: b, Way: Opposite(way), To: a, Key: key, Barred: barred},",
+      "to": "\t\tExit{From: b, Way: way, To: a, Key: key, Barred: barred},",
+      "rule": "Both creates the return exit in the opposite direction from destination back to origin (EveryExitHasAWayBack).",
+      "killers": [
+        "examples/adventure/world:law:EveryExitHasAWayBack",
+        "examples/adventure/game:law:GoingBackReturns"
+      ]
+    },
+    {
+      "name": "castle-cellar-needs-no-lamp",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/castle.ergo",
+      "from": "Both(\"kitchen\", Down, \"cellar\", \"lamp\", \"It is too dark to go down without a light.\"),",
+      "to": "Both(\"kitchen\", Down, \"cellar\", \"\", \"It is too dark to go down without a light.\"),",
+      "rule": "Going down from the kitchen to the cellar requires carrying the lamp (TheDarkAndTheDoorBar).",
+      "killers": [
+        "examples/adventure/game:TheDarkAndTheDoorBar",
+        "examples/adventure/game:law:AdventurePaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "castle-tower-needs-no-key",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/castle.ergo",
+      "from": "Both(\"hall\", West, \"tower\", \"key\", \"The tower door is locked.\"),",
+      "to": "Both(\"hall\", West, \"tower\", \"\", \"The tower door is locked.\"),",
+      "rule": "Going west from the hall to the tower requires carrying the key (TheDarkAndTheDoorBar).",
+      "killers": [
+        "examples/adventure/game:TheDarkAndTheDoorBar",
+        "examples/adventure/game:law:AdventurePaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "castle-goal-is-tower",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/world/castle.ergo",
+      "from": "\t\tStart: \"gate\",\n\t\tGoal:  \"roof\",",
+      "to": "\t\tStart: \"gate\",\n\t\tGoal:  \"tower\",",
+      "rule": "The castle goal room is the roof rather than the foot of the tower (CastleRoomsAreReachable / FullPlaythroughWins).",
+      "killers": [
+        "examples/adventure/game:FullPlaythroughWins",
+        "examples/adventure/game:law:AdventurePaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "command-parse-case-sensitive",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/command.ergo",
+      "from": "let words = strings.Fields(strings.ToLower(line))",
+      "to": "let words = strings.Fields(line)",
+      "rule": "Parse normalizes input to lowercase so uppercase commands still parse (ParseInvertsText).",
+      "killers": [
+        "examples/adventure/game:law:ParseInvertsText"
+      ]
+    },
+    {
+      "name": "command-named-allows-empty",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/command.ergo",
+      "from": "func named(verb string, object string) string fails Missing {\n\tif object == \"\" {\n\t\treturn Missing{Verb: verb}\n\t}\n\tobject\n}",
+      "to": "func named(verb string, object string) string fails Missing {\n\tif object == \"\" {\n\t\treturn \"\"\n\t}\n\tobject\n}",
+      "rule": "take and drop with an empty object fail with Missing rather than accepting an empty item name (FailuresAreToldAndChangeNothing).",
+      "killers": [
+        "examples/adventure/game:FailuresAreToldAndChangeNothing"
+      ]
+    },
+    {
+      "name": "command-go-skips-missing",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/command.ergo",
+      "from": "\tcase \"go\", \"walk\":\n\t\tif object == \"\" {\n\t\t\treturn Missing{Verb: verb}\n\t\t}",
+      "to": "\tcase \"go\", \"walk\":\n\t\tif false {\n\t\t\treturn Missing{Verb: verb}\n\t\t}",
+      "rule": "go with no direction word fails with Missing rather than NoWay for an empty word (FailuresAreToldAndChangeNothing).",
+      "killers": [
+        "examples/adventure/game:FailuresAreToldAndChangeNothing"
+      ]
+    },
+    {
+      "name": "command-unknown-falls-back-to-look",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/command.ergo",
+      "from": "\tcase _:\n\t\tUnknown{Word: verb}",
+      "to": "\tcase _:\n\t\tLook",
+      "rule": "An unrecognized verb fails with Unknown rather than acting as Look (FailuresAreToldAndChangeNothing).",
+      "killers": [
+        "examples/adventure/game:FailuresAreToldAndChangeNothing"
+      ]
+    },
+    {
+      "name": "game-ended-bumps-moves",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "\tcase (_, Ended):\n\t\tFinished{Output: Stopped{Moves: g.Moves, At: g.At}}",
+      "to": "\tcase (_, Ended):\n\t\tFinished{Output: Stopped{Moves: g.Moves + 1, At: g.At}}",
+      "rule": "Advance on Ended finishes with Stopped preserving the game's move count and room (EndIsStopped).",
+      "killers": [
+        "examples/adventure/game:law:EndIsStopped",
+        "examples/adventure/game:AdvanceUsesNarrowTransition"
+      ]
+    },
+    {
+      "name": "game-asking-yes-keeps-playing",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "\tcase (Asking, Said as said):\n\t\tif IsYes(said.Line) {\n\t\t\treturn Finished{Output: Stopped{Moves: g.Moves, At: g.At}}\n\t\t}",
+      "to": "\tcase (Asking, Said as said):\n\t\tif !IsYes(said.Line) {\n\t\t\treturn Finished{Output: Stopped{Moves: g.Moves, At: g.At}}\n\t\t}",
+      "rule": "Confirming quit with yes in Asking finishes the game as Stopped while no returns to Exploring (QuitAsksFirst).",
+      "killers": [
+        "examples/adventure/game:QuitAsksFirst",
+        "examples/adventure/game:law:AdventurePaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "game-take-ignores-room",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "\tcase Take as t:\n\t\tif Where(g, t.Item) != g.At {\n\t\t\treturn NotHere{Item: t.Item}\n\t\t}",
+      "to": "\tcase Take as t:\n\t\tif false {\n\t\t\treturn NotHere{Item: t.Item}\n\t\t}",
+      "rule": "Take fails with NotHere when the item is not in the current room (FailuresAreToldAndChangeNothing).",
+      "killers": [
+        "examples/adventure/game:FailuresAreToldAndChangeNothing",
+        "examples/adventure/game:law:AdventurePaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "game-drop-ignores-carried",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "\tcase Drop as d:\n\t\tif Where(g, d.Item) != world.Carried {\n\t\t\treturn NotCarried{Item: d.Item}\n\t\t}",
+      "to": "\tcase Drop as d:\n\t\tif false {\n\t\t\treturn NotCarried{Item: d.Item}\n\t\t}",
+      "rule": "Drop fails with NotCarried when the player does not carry the item (FailuresAreToldAndChangeNothing).",
+      "killers": [
+        "examples/adventure/game:FailuresAreToldAndChangeNothing",
+        "examples/adventure/game:law:AdventurePaths.PathsAgree"
+      ]
+    },
+    {
+      "name": "game-drop-keeps-carried",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "Stayed{Next: Exploring{G: Placed(g, d.Item, g.At)}}",
+      "to": "Stayed{Next: Exploring{G: Placed(g, d.Item, world.Carried)}}",
+      "rule": "Dropping a carried item places it in the current room rather than keeping it carried (AdventurePaths.PathsAgree / AdventureModelTemporal).",
+      "killers": [
+        "examples/adventure/game:law:AdventurePaths.PathsAgree",
+        "examples/adventure/game:law:AdventureModelTemporal",
+        "examples:adventure"
+      ]
+    },
+    {
+      "name": "game-moved-ignores-key",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "if exit.Key != \"\" && Where(g, exit.Key) != world.Carried {",
+      "to": "if false {",
+      "rule": "Moved refuses passage with Barred when the exit requires a key the player does not carry (BarredIsTheKey).",
+      "killers": [
+        "examples/adventure/game:TheDarkAndTheDoorBar",
+        "examples/adventure/game:law:BarredIsTheKey"
+      ]
+    },
+    {
+      "name": "game-moved-drops-move-count",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "Game{..g, At: exit.To, Moves: g.Moves + 1}",
+      "to": "Game{..g, At: exit.To, Moves: g.Moves}",
+      "rule": "Each successful move increments the game's move counter by one (GoingBackReturns).",
+      "killers": [
+        "examples/adventure/game:FullPlaythroughWins",
+        "examples/adventure/game:law:GoingBackReturns"
+      ]
+    },
+    {
+      "name": "game-placed-inverts-item-match",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/game.ergo",
+      "from": "items = items.Append(if p.Item == item { world.Place{Item: item, At: at} } else { p })",
+      "to": "items = items.Append(if p.Item != item { world.Place{Item: item, At: at} } else { p })",
+      "rule": "Placed updates only the named item's place and keeps every other item unchanged (ItemsAreKept).",
+      "killers": [
+        "examples/adventure/game:law:ItemsAreKept",
+        "examples/adventure/game:FullPlaythroughWins"
+      ]
+    },
+    {
+      "name": "say-describe-omits-items",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/say.ergo",
+      "from": "\tlet items = ItemsAt(g, g.At)\n\tif items.Len() > 0 {",
+      "to": "\tlet items = ItemsAt(g, g.At)\n\tif items.Len() < 0 {",
+      "rule": "Describe lists items present in the room (cases/win and cases/quit).",
+      "killers": [
+        "examples:adventure"
+      ]
+    },
+    {
+      "name": "say-carrying-empty-omits-nothing",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/say.ergo",
+      "from": "\tif items.Len() == 0 {\n\t\treturn \"You carry nothing.\"\n\t}",
+      "to": "\tif items.Len() < 0 {\n\t\treturn \"You carry nothing.\"\n\t}",
+      "rule": "Carrying says 'You carry nothing.' when inventory is empty (cases/quit).",
+      "killers": [
+        "examples:adventure"
+      ]
+    },
+    {
+      "name": "say-endtext-off-by-one-moves",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/say.ergo",
+      "from": "\"You stand on the roof. You won in \\(moves(w.Moves)).\"",
+      "to": "\"You stand on the roof. You won in \\(moves(w.Moves + 1)).\"",
+      "rule": "EndText reports the exact number of moves taken on the roof (FullPlaythroughWins).",
+      "killers": [
+        "examples/adventure/game:FullPlaythroughWins"
+      ]
+    },
+    {
+      "name": "say-moves-one-plural",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/say.ergo",
+      "from": "func moves(n int) string { if n == 1 { \"1 move\" } else { \"\\(n) moves\" } }",
+      "to": "func moves(n int) string { if n == 2 { \"1 move\" } else { \"\\(n) moves\" } }",
+      "rule": "moves uses singular '1 move' for one move rather than plural '1 moves' (cases/quit).",
+      "killers": [
+        "examples:adventure"
+      ]
+    },
+    {
+      "name": "run-refusal-breaks-loop",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/run.ergo",
+      "from": "\t\tcase Refusal as r:\n\t\t\tio.Console.Println(Failure(r))\n\t\t\tcontinue",
+      "to": "\t\tcase Refusal as r:\n\t\t\tio.Console.Println(Failure(r))\n\t\t\tbreak",
+      "rule": "Run prints a refused command's failure message and continues reading commands rather than exiting (FailuresAreToldAndChangeNothing).",
+      "killers": [
+        "examples/adventure/game:FailuresAreToldAndChangeNothing",
+        "examples/adventure/game:TheDarkAndTheDoorBar"
+      ]
+    },
+    {
+      "name": "run-stayed-drops-state",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/run.ergo",
+      "from": "\t\tcase Stayed as st:\n\t\t\ts = st.Next",
+      "to": "\t\tcase Stayed as st:\n\t\t\tlet _ = st\n\t\t\ts = s",
+      "rule": "Run updates the current state after a Stayed transition such as taking an item (FullPlaythroughWins).",
+      "killers": [
+        "examples/adventure/game:FullPlaythroughWins"
+      ]
+    },
+    {
+      "name": "run-eof-skips-endtext",
+      "origin": "wf10 T-H-LEDGER-EX-ADVENTURE",
+      "file": "examples/adventure/game/run.ergo",
+      "from": "\tlet end = Stopped{Moves: g.Moves, At: g.At}\n\tio.Console.Println(EndText(end))\n\tend",
+      "to": "\tlet end = Stopped{Moves: g.Moves, At: g.At}\n\tend",
+      "rule": "When input ends at EOF, Run prints the stopping summary before returning Stopped (cases/eof).",
+      "killers": [
+        "examples:adventure"
+      ]
+    }
+  ]
+}

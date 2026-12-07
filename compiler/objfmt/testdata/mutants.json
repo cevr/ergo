@@ -714,6 +714,16 @@
       "killers": [
         "compiler/objfmt:DecodeAndLinkUnalignedElfSectionOffset"
       ]
+    },
+    {
+      "name": "conv-objfmt-macho64-addend-unmasked-uint32",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "writeMachoSecRelocs",
+      "from": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend&0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
+      "to": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
+      "rule": "writeMachoSecRelocs masks a 64-bit ARM64 relocation addend with & 0x00ffffff before narrowing to uint32 so addends >= 2^32 do not fault.",
+      "killers": ["compiler/objfmt:law:WriteMachO64EncodesWideArm64Addend"]
     }
   ]
 }

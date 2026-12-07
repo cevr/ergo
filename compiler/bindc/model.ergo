@@ -1,3 +1,4 @@
+import bits
 import dense
 import strconv
 import strings
@@ -127,16 +128,22 @@ func ConstantSigned(scalar uint8) bool {
 }
 
 // ConstantInt64 returns the signed 64-bit value of a constant.
-func ConstantInt64(scalar uint8, bits uint64) int64 {
+func ConstantInt64(scalar uint8, raw uint64) int64 {
 	if scalar == ScalarInt32 {
-		let lo = bits & 0xffffffff
+		let lo = raw & 0xffffffff
 		if (lo & 0x80000000) != 0 {
 			let mag = ((lo ^ 0xffffffff) + 1) & 0xffffffff
 			return -(int64(mag))
 		}
 		return int64(lo)
 	}
-	int64(bits)
+	bits.Signed64(raw)
+}
+
+// ConstantInt64Signed64RoundTrip: a 64-bit signed constant's two's-complement
+// bit pattern round-trips through ConstantInt64, including negatives (>= 2^63).
+law ConstantInt64Signed64RoundTrip(v int64) {
+	ConstantInt64(ScalarInt64, bits.Unsigned64(v)) == v
 }
 
 // FormatUint64 formats an unsigned 64-bit integer in base 10.

@@ -534,9 +534,13 @@ after_landing() {
     after "$1" "$G" "$AFTER" </dev/null >>"$a" 2>&1 3>&- 8>&- 9>&- &
 }
 
-# land_base fast-forwards the base and ends the landing.
+# land_base fast-forwards the base to the landed candidate and ends the
+# landing. The hash is named before the fetch: another process that fetches
+# into the base between the two commands rewrites FETCH_HEAD, so merging
+# FETCH_HEAD lands another commit or fails (Landing 460, 2026-12-06T07:36Z).
 land_base() {
-  git -C "$BASE" fetch -q "$HUB" main && git -C "$BASE" merge -q --ff-only FETCH_HEAD ||
+  h=${C:-$(git -C "$HUB" rev-parse main)}
+  git -C "$BASE" fetch -q "$HUB" main && git -C "$BASE" merge -q --ff-only "$h" ||
     { echo "landing step failed: base"; failed 4; }
   exec 9>&-
   mark base

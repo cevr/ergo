@@ -1,0 +1,32 @@
+// extrows_u is the oracle input for the std extern rows this unit gives
+// the native route: civil's Date buffer, time's ParseDuration and crc32's
+// Update must answer as the Go route does. cmp.Max and cmp.Min are not
+// called: each keeps its primitive row (the native route refuses them),
+// because the Go route's lowering refuses arithmetic on a generic
+// parameter, so no body over ordered can read a tie of +0 and -0.
+
+import civil
+import crc32
+import time
+
+// parsedText is a duration parse as text: its nanoseconds, or the failure
+// message.
+func parsedText(s string) string {
+	let d = time.ParseDuration(s) catch {
+	case time.ParseError as e:
+		return "bad " + e.Message
+	}
+	"ok \(int64(d))"
+}
+
+func Main(argc int) string {
+	let tree = civil.NewDate(2024, time.February, 29) catch {
+	case civil.NoSuchDate:
+		civil.MinDate()
+	}
+	let day = "\(civil.Year(tree))-\(time.MonthNumber(civil.Month(tree)))-\(civil.Day(tree))"
+	let good = parsedText("1h2m3.5s")
+	let bad = parsedText("9x")
+	let crc = crc32.UpdateBytes(crc32.Update(uint32(0), "hello"), " world".Bytes())
+	day + " " + good + " " + bad + " " + "\(crc)" + " " + "\(crc32.Checksum("abc"))"
+}

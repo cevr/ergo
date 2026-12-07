@@ -90,6 +90,8 @@
       "to": "\t\tif false && m.Generated != \"\" {\n\t\t\tfmt.Fprintf(w, \"  generated:\\n\")\n",
       "rule": "ergo inspect mappers displays the generated Ergo source for each mapped asset or derive.",
       "killers": ["cmd/ergo:TestInspectMappers"]
-    }
+    },
+    {"name":"cmap-derive-collision-bare-name","origin":"wf10 SQL-MAP-E2E","file":"internal/stage0/contentmap/expand.go","decl":"generatedCollides","from":"\tif on == \"\" {\n","to":"\tif true || on == \"\" {\n","rule":"A generated function on a type declared in the package collides only with a non-function of its name or a function of its name on the same type (types.md, Methods 3), as the checker keys it.","killers":["internal/stage0/contentmap:TestTwoDerivesEachGenerateRunOnTheirOwnType"]},
+    {"name":"cmap-derive-collision-members-never-collide","origin":"wf10 SQL-MAP-E2E","file":"internal/stage0/contentmap/expand.go","decl":"generatedCollides","from":"if _, fn := d.(*syntax.FuncDecl); !fn || memberType(d, declsByName, gen) == on {","to":"if _, fn := d.(*syntax.FuncDecl); !fn {","rule":"Two derives that generate the same function on one type are refused at the second by the derive's message.","killers":["internal/stage0/contentmap:TestSameMethodGeneratedTwiceOnOneTypeIsRefused"]}
   ]
 }

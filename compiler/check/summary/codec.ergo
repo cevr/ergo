@@ -1,3 +1,4 @@
+import bits
 import option
 import sha256
 import slices
@@ -1085,7 +1086,7 @@ func makeSampleSummary(seed int) Summary {
 	let capSym = InternSym(&c.Syms, "Clock")
 
 	c.ImportPaths = []uint32{impA, impB}
-	let sSeed = int(uint64(seed) & uint64(0x7fffffff))
+	let sSeed = int(bits.Unsigned64(int64(seed)) & uint64(0x7fffffff))
 	let dA = Digest{W0: uint64(1 + sSeed), W1: uint64(2), W2: uint64(3), W3: uint64(4)}
 	let dB = Digest{W0: uint64(5 + sSeed), W1: uint64(6), W2: uint64(7), W3: uint64(8)}
 	c.ImportCheck = []Digest{dA, dB}

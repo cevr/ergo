@@ -1,0 +1,52 @@
+// stop_after_settled: task.StopAfter alarms the two tasks on one
+// time.Manual. Its instant settles before it acts: a task whose sleep ends
+// at the deadline and that then returns is Done with its value, where one
+// that sleeps again at that instant is Stopped after the wake it had
+// there. (docs/spec/runtime.md, Tasks 14: the alarm acts after every other
+// event of its instant, AlarmClock.AfterSettled, so a block whose sleep
+// ends at d and that then returns is Done.)
+import strings
+import sync
+import task
+import time
+
+func exitText[E](e task.Exit[int, E]) string {
+	match e {
+	case task.Done[int] as d:
+		"done \(d.Value)"
+	case task.Failed[E]:
+		"failed"
+	case task.Defected:
+		"defected"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	let log = sync.NewRef[[]string]([]string{})
+	with context { time.Scheduler: m } {
+		let a = task.Go() {
+			m.Sleep(5s)
+			9
+		}
+		let b = task.Go() {
+			for i in 1..4 {
+				m.Sleep(1s)
+				log.Update(func(xs []string) []string { xs.Append("\(i)") })
+			}
+			m.Sleep(10s)
+			0
+		}
+		m.Advance(0s)
+		let alarmA = task.StopAfter(a, 5s)
+		let alarmB = task.StopAfter(b, 3s)
+		m.Advance(3s)
+		let atThree = "\(m.Sleepers()) \(strings.Join(log.Get(), ","))"
+		let bExit = exitText(task.ExitOf(b))
+		m.Advance(2s)
+		let aExit = exitText(task.ExitOf(a))
+		"\(atThree) | \(bExit) | \(aExit) | \(strings.Join(log.Get(), ",")) \(alarmA.Cancel()) \(alarmB.Cancel()) \(m.Sleepers())\n"
+	}
+}

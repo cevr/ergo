@@ -1,0 +1,72 @@
+// math is an oracle program for std/math: Abs, Ceil, Floor, Trunc,
+// Round, Sqrt, Mod and Clamp on a grid of finite, infinite and NaN
+// values; the documented special cases of the transcendental functions
+// as identities (their values differ from Go's by design, under an ulp);
+// the checked integer conversions with their OutOfRange failures; the
+// integer limits; and FloorDiv and FloorMod.
+import math
+import strconv
+
+func floats() string {
+	let vals = []float64{0.0, 1.0, -1.0, 0.5, -0.5, 2.5, -2.5, 3.5, 1.0e300, -1.0e300, math.Inf(1), math.Inf(-1), math.NaN()}
+	let mut s = ""
+	for f in vals {
+		s = s + "\(math.Abs(f)),\(math.Ceil(f)),\(math.Floor(f)),\(math.Trunc(f)),\(math.Round(f)),\(math.Sqrt(f)),\(math.Mod(f, 2.0)),\(math.Clamp(f, -1.0, 1.0));"
+	}
+	s
+}
+
+func special() string {
+	let nan = math.NaN()
+	let one = math.Inf(1)
+	"\(math.IsNaN(nan)),\(math.IsInf(one, 0)),\(math.IsInf(one, 1)),\(math.IsInf(one, -1)),\(math.IsInf(math.Inf(-1), -1)),\(math.IsNaN(math.Sin(one))),\(math.IsNaN(math.Cos(nan))),\(math.Sin(0.0) == 0.0),\(math.Cos(0.0) == 1.0),\(math.Tan(0.0) == 0.0),\(math.Asin(0.0) == 0.0),\(math.Atan(0.0) == 0.0),\(math.Atan2(0.0, 1.0) == 0.0),\(math.Acos(1.0) == 0.0),\(math.Exp(0.0) == 1.0),\(math.Exp(math.Inf(-1)) == 0.0),\(math.Log(1.0) == 0.0),\(math.Log(0.0) == math.Inf(-1)),\(math.Log2(8.0) == 3.0),\(math.Pow(2.0, 10.0) == 1024.0),\(math.FMA(2.0, 3.0, 4.0) == 10.0),\(math.Cbrt(8.0) == 2.0),\(math.Hypot(0.0, 0.0) == 0.0),\(math.Hypot(one, 1.0) == one),\(math.Mod(7.5, 2.0) == 1.5),\(math.Mod(-7.5, 2.0) == -1.5)"
+}
+
+func intText(f float64) string {
+	let n = math.ToInt(f) catch { case math.OutOfRange: return "i-oor" }
+	"i\(n)"
+}
+
+func int64Text(f float64) string {
+	let n = math.ToInt64(f) catch { case math.OutOfRange: return "l-oor" }
+	"l\(n)"
+}
+
+func uintText(f float64) string {
+	let n = math.ToUint(f) catch { case math.OutOfRange: return "u-oor" }
+	"u\(n)"
+}
+
+func uint64Text(f float64) string {
+	let n = math.ToUint64(f) catch { case math.OutOfRange: return "q-oor" }
+	"q\(n)"
+}
+
+func uintptrText(f float64) string {
+	let n = math.ToUintptr(f) catch { case math.OutOfRange: return "p-oor" }
+	"p\(n)"
+}
+
+func conversions() string {
+	let vals = []float64{2.9, -2.9, 0.0, 1.0e19, -1.0e19, 1.0e20, math.NaN(), math.Inf(1), math.Inf(-1)}
+	let mut s = ""
+	for f in vals {
+		s = s + "\(intText(f)),\(int64Text(f)),\(uintText(f)),\(uint64Text(f)),\(uintptrText(f));"
+	}
+	s + "\(math.MaxInt64()),\(math.MinInt64()),\(math.MaxInt()),\(math.MinInt())"
+}
+
+func floorGrid() string {
+	let mut s = ""
+	for a in []int{-7, -1, 0, 1, 7, 13} {
+		for b in []int{-3, -1, 1, 2, 5} {
+			s = s + "\(math.FloorDiv(a, b))/\(math.FloorMod(a, b));"
+		}
+	}
+	s
+}
+
+// Main folds every result into one line.
+func Main(argc int) string {
+	"math \(floats()) \(special()) \(conversions()) \(floorGrid()) argc \(strconv.Itoa(argc))\n"
+}

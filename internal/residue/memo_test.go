@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -48,6 +49,60 @@ func TestMemoKeepsWhatARuleReads(t *testing.T) {
 	}
 	if after := treeDigest(t, repo); after != before {
 		t.Error("a check run changed a file of the tree")
+	}
+}
+
+// TestReadIsBilledToItsReader: a read is billed to the work of the
+// goroutine that makes it, never to a work waiting beside it. Work a
+// holds its frame open on a gate while another goroutine reads b, which
+// a does not name; with one processor the waiting goroutine's thread runs
+// the reader next, so a record keyed by thread bills b to a. Then a reads
+// b itself, which is a fault. Mutant: residue-memo-reader-thread (the
+// reader is the thread).
+func TestReadIsBilledToItsReader(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	root := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldRoot := memoState.root
+	memoState.root = root
+	recording.on, recording.faults, recording.frames = true, nil, map[uint64]*recordFrame{}
+	defer func() {
+		memoState.root = oldRoot
+		recording.on, recording.faults, recording.frames = false, nil, nil
+	}()
+	read := func(name string) {
+		if _, err := readFile(filepath.Join(root, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	opened, gate, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		recordWork("a", []string{"a"}, nil, func() {
+			read("a")
+			close(opened)
+			<-gate
+		})
+	}()
+	<-opened
+	reader := make(chan struct{})
+	go func() {
+		defer close(reader)
+		read("b")
+	}()
+	<-reader
+	close(gate)
+	<-done
+	if len(recording.faults) != 0 {
+		t.Errorf("a read by another goroutine was billed to work a: %q", recording.faults)
+	}
+	recordWork("a", []string{"a"}, nil, func() { read("b") })
+	if want := "a (file a) reads b, which its inputs do not name"; !slices.Equal(recording.faults, []string{want}) {
+		t.Errorf("faults %q, want [%q]", recording.faults, want)
 	}
 }
 

@@ -406,16 +406,20 @@ func treeCPU(pid int) int64 {
 }
 
 // openProcess returns a pidfd of process pid, or ok false when no process
-// has that id: none has it (ESRCH), or a thread that leads no process has
-// it (EINVAL; a listed process ended and a thread took its id, batch-10
-// gate). The pidfd names that one process even after its id is reused.
+// has that id: none has it, or its task was reaped (ESRCH), or a thread
+// that leads no process has it (a listed process ended and a thread took
+// its id, batch-10 gate): pidfd_prepare in kernel/fork.c gives EINVAL for
+// that before Linux 6.16 and ENOENT from 6.16 on. With flags 0 and pid > 0
+// no other kernel code on the path of pidfd_open gives either errno (an
+// LSM's file_open hook can give any). The pidfd
+// names that one process even after its id is reused.
 func openProcess(pid int) (fd int, ok bool, err error) {
 	if pid <= 0 {
 		return -1, false, fmt.Errorf("pidfd_open %d: no process id", pid)
 	}
 	pidfd, _, errno := syscall.Syscall(sysPidfdOpen, uintptr(pid), 0, 0)
 	switch {
-	case errno == syscall.ESRCH, errno == syscall.EINVAL:
+	case errno == syscall.ESRCH, errno == syscall.EINVAL, errno == syscall.ENOENT:
 		return -1, false, nil
 	case errno != 0:
 		return -1, false, fmt.Errorf("pidfd_open %d: %w", pid, errno)

@@ -1435,6 +1435,11 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
             ergo_os_abort();
         }
     }
+    /* The calling thread is worker 0: its words a lowered prologue reads
+       (%fs:8 steps_remaining, %fs:16 stack_limit; its fiber and worker) are
+       the caller's again when the run ends, so code that called the
+       scheduler keeps its own stack limit and grant. */
+    ErgoSchedTLS outer = *ERGO_SCHED_TLS_PTR();
     ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u);
     if (root == NULL) {
         ergo_os_abort();
@@ -1451,6 +1456,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     for (uint32_t i = 1; i < s->n; i++) {
         ergo_thread_join(&s->workers[i].thread);
     }
+    *tls_now() = outer;
     ErgoSchedStats st = {0};
     st.workers = s->n;
     for (uint32_t i = 0; i < s->n; i++) {

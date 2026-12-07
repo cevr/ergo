@@ -1,0 +1,526 @@
+// Package stm implements software transactional memory over sync.Ref,
+// sync.Semaphore, sync.Latch, and scope.OnExit, plus transactional cell
+// machines and mailboxes.
+
+import core
+import option
+import scope
+import sync
+import task
+
+// Retrying is the failure raised by Retry and Check when a transaction
+// cannot proceed yet and must undo its stores and wait for a commit.
+type Retrying { seal int }
+
+// Tx is the capability held inside an Atomically transaction. Its
+// unexported operations seal it so only Atomically provides Tx.
+type Tx {
+	touch(),
+	logUndo(undo own func()),
+	mark() int,
+	rollback(from int),
+
+	// CheckpointRollbackHolds: a provider of Tx keeps prefix stores and
+	// outer undo entries intact across rollback(from), replays suffix undos
+	// in reverse store order, truncates the undo log back to from so a
+	// later outer rollback never replays already-undone entries, and paired
+	// with Atomically and OrElse ensures committed multi-cell transfers are
+	// seen whole and aborted writes never leak (TxProtocol.NoDirtyReadBeforeCommit
+	// and ExploredMoverClaimerObserverConserves).
+	law CheckpointRollbackHolds(seed uint64) {
+		let s0 = txStepU64(seed)
+		let s1 = txStepU64(s0)
+		let s2 = txStepU64(s1)
+		let a = 10 + int(s0%uint64(40))
+		let b = 20 + int(s1%uint64(40))
+		let delta = 1 + int(s2%uint64(9))
+		let c = a + delta + 3
+		let d = b + delta + 5
+		let r1 = NewTxRef(a)
+		let r2 = NewTxRef(b)
+		let count = sync.NewRef(0)
+		let m0 = mark()
+		logUndo(func() { count.Update(func(n int) int { n + 1 }) })
+		r1.Store(a + delta)
+		let m1 = mark()
+		logUndo(func() { count.Update(func(n int) int { n + 100 }) })
+		r1.Store(c)
+		r1.Store(d)
+		r2.Store(c + d)
+		rollback(m1)
+		if mark() != m1 || count.Get() != 100 || r1.Load() != a+delta || r2.Load() != b {
+			return false
+		}
+		rollback(m0)
+		if mark() != m0 || count.Get() != 101 || r1.Load() != a || r2.Load() != b {
+			return false
+		}
+		let x = NewTxRef(a)
+		let y = NewTxRef(b)
+		let total = a + b
+		let vx, vy = Atomically(func() (int, int) fails Retrying needs Tx {
+			x.Store(x.Load() - delta)
+			y.Store(y.Load() + delta)
+			try OrElse(
+				func() (int, int) fails Retrying needs Tx {
+					x.Store(c)
+					y.Store(d)
+					let never = try Retry()
+					match never {
+					}
+				},
+				func() (int, int) fails Retrying needs Tx {
+					(x.Load(), y.Load())
+				},
+			)
+		})
+		let sx, sy = Atomically(func() (int, int) fails Retrying needs Tx { (x.Load(), y.Load()) })
+		let aborted = Atomically(func() int fails failTag | Retrying needs Tx {
+			x.Store(x.Load() - delta)
+			y.Store(y.Load() + delta)
+			failTag{0}
+		}) catch { case failTag: -1 }
+		let ax, ay = Atomically(func() (int, int) fails Retrying needs Tx { (x.Load(), y.Load()) })
+		vx == a-delta && vy == b+delta && vx+vy == total && sx == vx && sy == vy && aborted == -1 && ax == vx && ay == vy
+	},
+}
+
+func txStepU64(x uint64) uint64 {
+	let c0 uint64 = 0x9e3779b97f4a7c15
+	let c1 uint64 = 0xbf58476d1ce4e5b9
+	let c2 uint64 = 0x94d049bb133111eb
+	let mut z = x + c0
+	z = (z ^ (z >> uint64(30))) * c1
+	z = (z ^ (z >> uint64(27))) * c2
+	z ^ (z >> uint64(31))
+}
+
+// TxRef is a transactional cell holding a value of type T. Every copy of
+// a TxRef refers to the same underlying cell.
+type TxRef[T] { cell sync.Ref[T] }
+
+// NewTxRef creates a new TxRef holding v.
+func NewTxRef[T](v T) TxRef[T] { TxRef[T]{sync.NewRef(v)} }
+
+// Load reads the current value of r inside the active transaction.
+func Load[T](r TxRef[T]) T needs Tx {
+	Tx.touch()
+	r.cell.Get()
+}
+
+// Store writes v to r inside the active transaction, logging the previous
+// value for rollback if the transaction fails, stops, defects, or retries.
+func Store[T](r TxRef[T], v T) needs Tx {
+	let prev = r.cell.Get()
+	Tx.logUndo(func() { r.cell.Set(prev) })
+	r.cell.Set(v)
+}
+
+// LoadAfterStore: Store followed by Load inside a transaction sees the
+// stored value, and a later transaction observes the committed store.
+law LoadAfterStore(a int, b int) {
+	let r = NewTxRef(a)
+	let seenInside = Atomically(func() bool fails Retrying needs Tx {
+		let before = r.Load()
+		r.Store(b)
+		before == a && r.Load() == b
+	})
+	let seenAfter = Atomically(func() int fails Retrying needs Tx { r.Load() })
+	seenInside && seenAfter == b
+}
+
+// Retry aborts the current transaction attempt, undoes its stores in
+// reverse store order, and waits until another transaction commits.
+func Retry() core.Never fails Retrying needs Tx {
+	Tx.touch()
+	Retrying{0}
+}
+
+// Check retries the current transaction unless ok is true.
+func Check(ok bool) fails Retrying needs Tx {
+	if !ok {
+		return Retrying{0}
+	}
+}
+
+type txEngine {
+	lock             sync.Semaphore,
+	waiters          sync.Ref[[]sync.Latch],
+	unlockedRegister sync.Ref[bool],
+}
+
+func newEngine() txEngine {
+	txEngine{
+		lock:             sync.NewSemaphore(1),
+		waiters:          sync.NewRef([]sync.Latch{}),
+		unlockedRegister: sync.NewRef(false),
+	}
+}
+
+let defaultEngine = newEngine()
+
+func txLocked() bool { sync.Available(defaultEngine.lock) == 0 }
+
+type txSession { undos sync.Ref[[]func()] } implements Tx
+
+func newTxSession() txSession { txSession{sync.NewRef([]func(){})} }
+
+func touch(s txSession) {}
+
+func logUndo(s txSession, u own func()) {
+	s.undos.Update(func(xs []func()) []func() { xs.Append(u) })
+}
+
+func mark(s txSession) int { s.undos.Get().Len() }
+
+func rollback(s txSession, from int) {
+	let xs = s.undos.Get()
+	let mut i = xs.Len() - 1
+	for i >= from {
+		xs[i]()
+		i = i - 1
+	}
+	s.undos.Set(xs.Slice(0, from))
+}
+
+func registerWaiter(e txEngine) sync.Latch {
+	if sync.Available(e.lock) != 0 {
+		e.unlockedRegister.Set(true)
+	}
+	let w = sync.NewLatch()
+	e.waiters.Update(func(ws []sync.Latch) []sync.Latch { ws.Append(w) })
+	w
+}
+
+func openWaiters(e txEngine) {
+	let ws = sync.Modify(e.waiters, func(xs []sync.Latch) ([]sync.Latch, []sync.Latch) { (xs, []sync.Latch{}) })
+	for w in ws {
+		let _ = sync.Open(w)
+	}
+}
+
+type attemptDone[T] { Value T }
+
+type attemptWait { Latch sync.Latch }
+
+type attemptOutcome[T] = attemptDone[T] | attemptWait
+
+type attemptOk[T] { Value T }
+
+type attemptErr[E] { Err E }
+
+type attemptRetry {}
+
+type attemptRes[T, E] = attemptOk[T] | attemptErr[E] | attemptRetry
+
+func runAttempt[T, E](
+	e txEngine,
+	sess txSession,
+	// pure goes here when the checker has the row form
+	body func() T fails E | Retrying needs Tx,
+	waitLatch mut option.Option[sync.Latch],
+) attemptRes[T, E] {
+	let mut settled = false
+	scope.OnExit() {
+		if !settled {
+			rollback(sess, 0)
+		}
+	}
+	let v = with context { Tx: sess } {
+		body()
+	} catch {
+	case Retrying:
+		rollback(sess, 0)
+		settled = true
+		*waitLatch = option.Some{registerWaiter(e)}
+		return attemptRetry
+	case err:
+		rollback(sess, 0)
+		settled = true
+		return attemptErr[E]{err}
+	}
+	settled = true
+	if sess.undos.Get().Len() > 0 {
+		openWaiters(e)
+	}
+	attemptOk[T]{v}
+}
+
+func attemptTx[T, E](
+	e txEngine,
+	// pure goes here when the checker has the row form
+	body func() T fails E | Retrying needs Tx,
+) attemptOutcome[T] fails E {
+	let sess = newTxSession()
+	let mut waitLatch option.Option[sync.Latch] = option.None
+	let res = sync.With(e.lock) {
+		runAttempt(e, sess, body, &waitLatch)
+	}
+	match res {
+	case attemptOk[T] as d:
+		attemptDone[T]{d.Value}
+	case attemptErr[E] as err:
+		err.Err
+	case attemptRetry:
+		match waitLatch {
+		case option.Some[sync.Latch] as w:
+			attemptWait{w.Value}
+		case option.None:
+			attemptWait{registerWaiter(e)}
+		}
+	}
+}
+
+// Atomically runs body inside a serial transaction over TxRefs. If body
+// returns a value, its stores commit and any waiting retry latches open;
+// if body fails, stops, defects, or calls Retry, its stores are undone in
+// reverse store order. On Retry it waits for a subsequent commit and runs
+// body again.
+func Atomically[T, E](
+	// pure goes here when the checker has the row form
+	body func() T fails E | Retrying needs Tx,
+) T fails E {
+	for {
+		let res = try attemptTx(defaultEngine, body)
+		match res {
+		case attemptDone[T] as d:
+			return d.Value
+		case attemptWait as w:
+			sync.Await(w.Latch)
+		}
+	}
+}
+
+// OrElse runs first inside the active transaction; if first fails with
+// Retrying, OrElse undoes only first's stores in reverse store order and
+// runs second. A non-Retrying failure of first propagates without running
+// second; Retrying from second propagates outward.
+func OrElse[T, E](
+	// pure goes here when the checker has the row form
+	first func() T fails E | Retrying needs Tx,
+	// pure goes here when the checker has the row form
+	second func() T fails E | Retrying needs Tx,
+) T fails E | Retrying needs Tx {
+	let mark = Tx.mark()
+	first() catch {
+	case Retrying:
+		Tx.rollback(mark)
+		return second() catch {
+		case Retrying:
+			return Retrying{0}
+		case err:
+			return err
+		}
+	case err:
+		return err
+	}
+}
+
+type failTag { seal int }
+
+// FailureUndoes: a typed failure undoes every store of the transaction in
+// reverse store order across one or more cells.
+law FailureUndoes(a int, b int, c int) {
+	let r1 = NewTxRef(a)
+	let r2 = NewTxRef(a + 1)
+	let res = Atomically(func() int fails failTag | Retrying needs Tx {
+		r1.Store(b)
+		r1.Store(c)
+		r2.Store(b + c)
+		failTag{0}
+	}) catch { case failTag: -1 }
+	let v1, v2 = Atomically(func() (int, int) fails Retrying needs Tx { (r1.Load(), r2.Load()) })
+	res == -1 && v1 == a && v2 == a+1
+}
+
+// RetryWaitsForACommit: a retrying attempt undoes its stores, registers
+// its waiter latch while still holding the serial lock, has its latch
+// opened by the next committing transaction, and wakes to see the commit.
+law RetryWaitsForACommit() {
+	let r = NewTxRef(0)
+	defaultEngine.unlockedRegister.Set(false)
+	let got = attemptTx(defaultEngine, func() int fails Retrying needs Tx {
+		r.Store(7)
+		let never = try Retry()
+		match never {
+		}
+	})
+	let lockedBeforeUnlock = !defaultEngine.unlockedRegister.Get()
+	let undone = Atomically(func() int fails Retrying needs Tx { r.Load() }) == 0
+	let registeredClosed = match got {
+	case attemptDone[int]:
+		false
+	case attemptWait as w:
+		!sync.IsOpen(w.Latch)
+	}
+	Atomically(func() fails Retrying needs Tx { r.Store(1) })
+	let openedOnCommit = match got {
+	case attemptDone[int]:
+		false
+	case attemptWait as w:
+		sync.IsOpen(w.Latch)
+	}
+	if !lockedBeforeUnlock || !undone || !registeredClosed || !openedOnCommit {
+		return false
+	}
+	let entered = sync.NewLatch()
+	let waiter = task.Go() {
+		Atomically(func() int fails Retrying needs Tx {
+			if r.Load() < 2 {
+				let _ = sync.Open(entered)
+				try Check(false)
+			}
+			r.Load()
+		})
+	}
+	let committer = task.Go() {
+		sync.Await(entered)
+		Atomically(func() fails Retrying needs Tx { r.Store(2) })
+	}
+	committer.Wait()
+	waiter.Wait() == 2
+}
+
+// StopUndoes: stopping a task while it is inside Atomically undoes its
+// stores and releases the serial lock.
+law StopUndoes() {
+	let r = NewTxRef(10)
+	let entered = sync.NewLatch()
+	let gate = sync.NewLatch()
+	let t = task.Go() {
+		Atomically(func() int fails Retrying needs Tx {
+			r.Store(99)
+			let _ = sync.Open(entered)
+			sync.Await(gate)
+			r.Load()
+		})
+	}
+	sync.Await(entered)
+	t.Stop()
+	Atomically(func() int fails Retrying needs Tx { r.Load() }) == 10
+}
+
+// DefectUndoes: a defect inside Atomically undoes its stores and
+// releases the serial lock.
+law DefectUndoes() {
+	let r = NewTxRef(11)
+	let t = task.Go() {
+		Atomically(func() int fails Retrying needs Tx {
+			r.Store(77)
+			let empty = []int{}
+			empty[0]
+		})
+	}
+	let defected = match task.ExitOf(t) {
+	case task.Defected:
+		true
+	case task.Done[int] | task.Failed | task.Stopped:
+		false
+	}
+	defected && Atomically(func() int fails Retrying needs Tx { r.Load() }) == 11
+}
+
+// OrElseTakesFirst: when first succeeds, OrElse returns its value, keeps
+// its stores, and never runs second.
+law OrElseTakesFirst(a int, b int) {
+	let r = NewTxRef(0)
+	let out = Atomically(func() int fails Retrying needs Tx {
+		try OrElse(
+			func() int fails Retrying needs Tx {
+				r.Store(a)
+				a
+			},
+			func() int fails Retrying needs Tx {
+				r.Store(b)
+				b
+			},
+		)
+	})
+	out == a && Atomically(func() int fails Retrying needs Tx { r.Load() }) == a
+}
+
+// OrElseUndoesFirst: when first fails with Retrying after writing stores,
+// OrElse undoes first's stores in reverse order before running second.
+law OrElseUndoesFirst(a int, b int, c int) {
+	let r1 = NewTxRef(a)
+	let r2 = NewTxRef(a + 1)
+	let seen = Atomically(func() (int, int) fails Retrying needs Tx {
+		try OrElse(
+			func() (int, int) fails Retrying needs Tx {
+				r1.Store(b)
+				r1.Store(c)
+				r2.Store(b + c)
+				let never = try Retry()
+				match never {
+				}
+			},
+			func() (int, int) fails Retrying needs Tx {
+				let v1 = r1.Load()
+				let v2 = r2.Load()
+				r1.Store(c)
+				(v1, v2)
+			},
+		)
+	})
+	let after1, after2 = Atomically(func() (int, int) fails Retrying needs Tx { (r1.Load(), r2.Load()) })
+	seen == (a, a + 1) && after1 == c && after2 == a+1
+}
+
+// OrElseRetriesWhenBothDo: when both branches of OrElse fail with
+// Retrying, OrElse propagates Retrying (which an enclosing OrElse catches
+// and rolls back).
+law OrElseRetriesWhenBothDo(a int, b int) {
+	let r = NewTxRef(a)
+	let out = Atomically(func() int fails Retrying needs Tx {
+		try OrElse(
+			func() int fails Retrying needs Tx {
+				try OrElse(
+					func() int fails Retrying needs Tx {
+						r.Store(b)
+						let never = try Retry()
+						match never {
+						}
+					},
+					func() int fails Retrying needs Tx {
+						r.Store(b + 1)
+						let never = try Retry()
+						match never {
+						}
+					},
+				)
+			},
+			func() int fails Retrying needs Tx {
+				r.Load()
+			},
+		)
+	})
+	out == a && Atomically(func() int fails Retrying needs Tx { r.Load() }) == a
+}
+
+// TransfersConserve: concurrent transactional transfers across cells
+// preserve the total sum in every snapshot and at completion.
+law TransfersConserve() {
+	let a = NewTxRef(10)
+	let b = NewTxRef(10)
+	let c = NewTxRef(10)
+	let t1 = task.Go() {
+		Atomically(func() fails Retrying needs Tx {
+			try Check(a.Load() >= 4)
+			a.Store(a.Load() - 4)
+			b.Store(b.Load() + 4)
+		})
+	}
+	let t2 = task.Go() {
+		Atomically(func() fails Retrying needs Tx {
+			try Check(b.Load() >= 3)
+			b.Store(b.Load() - 3)
+			c.Store(c.Load() + 3)
+		})
+	}
+	let obs = task.Go() {
+		Atomically(func() int fails Retrying needs Tx { a.Load() + b.Load() + c.Load() })
+	}
+	t1.Wait()
+	t2.Wait()
+	obs.Wait() == 30 && Atomically(func() int fails Retrying needs Tx { a.Load() + b.Load() + c.Load() }) == 30
+}

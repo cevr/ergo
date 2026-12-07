@@ -184,13 +184,13 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 	let payloadJSON = encodeCommand(env.Command)
 	let digest = commandDigest(payloadJSON)
 	let seenRows = try queryTx(
-		"SELECT payload_digest, payload_json FROM commands WHERE command_id = ?",
+		"SELECT payload_json FROM commands WHERE command_id = ?",
 		[]sql.Value{sql.Text{string(env.ID)}},
 	)
 	if seenRows.Len() > 0 {
-		let storedDigest = try textAt(seenRows[0], 0, "payload_digest")
-		let storedJSON = try textAt(seenRows[0], 1, "payload_json")
-		if storedDigest == digest && storedJSON == payloadJSON {
+		let storedJSON = try textAt(seenRows[0], 0, "payload_json")
+		let prev = decodeCommand(storedJSON) catch { case orchestrate.StoreFailed: return orchestrate.CommandReused{env.ID} }
+		if orchestrate.Replays(prev, env.Command) {
 			let curSeq = try lastSeqTx()
 			return orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}
 		}
@@ -294,6 +294,16 @@ func Events(s Store, fromSeq int) []orchestrate.StoredEvent fails orchestrate.St
 // Events reads all persisted WAL events with Seq > fromSeq in ascending order.
 func Events(w WALStore, fromSeq int) []orchestrate.StoredEvent fails orchestrate.StoreFailed needs go.Foreign {
 	try readOn(w.db, w.err, func() []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx { try queryEventsTx(fromSeq) })
+}
+
+// UnknownRows counts the stored commands and events whose tag this binary does not know.
+func UnknownRows(s Store) orchestrate.SkippedRows fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx { try unknownRowsTx() })
+}
+
+// UnknownRows counts the stored WAL commands and events whose tag this binary does not know.
+func UnknownRows(w WALStore) orchestrate.SkippedRows fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx { try unknownRowsTx() })
 }
 
 // Unit looks up one unit projection by key.

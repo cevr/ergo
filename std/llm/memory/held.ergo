@@ -144,7 +144,7 @@ func heardTexts(h Held) string {
 		case llm.Reasoning, llm.CallStart, llm.CallArgs, llm.CallEnd:
 		}
 	}) catch {
-	case _:
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed:
 		return "!"
 	}
 	strings.Join(got, "") + "|" + done.Text

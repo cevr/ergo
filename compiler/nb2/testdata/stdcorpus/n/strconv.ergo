@@ -1,0 +1,66 @@
+// stdstrconv: std/strconv's pure surface on the native route: the decimal
+// and base formatters and their appenders, Atoi, ParseInt, ParseBool,
+// Quote/Unquote and the float text in every verb, at the sign, zero,
+// one-digit and out-of-range edges, with the Malformed and OutOfRange
+// failures named, folded into one text.
+import strconv
+import strings
+
+func atoi(s string) string {
+	let n = strconv.Atoi(s) catch {
+	case strconv.Malformed as e:
+		return "m:" + e.Text
+	case strconv.OutOfRange as e:
+		return "r:" + e.Text
+	}
+	"\(n)"
+}
+
+func parseInt(s string, b int, bits int) string {
+	let n = strconv.ParseInt(s, b, bits) catch {
+	case strconv.Malformed as e:
+		return "m:" + e.Text
+	case strconv.OutOfRange as e:
+		return "r:" + e.Text
+	}
+	"\(n)"
+}
+
+func parseBool(s string) string {
+	let b = strconv.ParseBool(s) catch { case strconv.Malformed as e: return "m:" + e.Text }
+	if b { "true" } else { "false" }
+}
+
+func parseFloat(s string) string {
+	let f = strconv.ParseFloat(s) catch {
+	case strconv.Malformed as e:
+		return "m:" + e.Text
+	case strconv.OutOfRange as e:
+		return "r:" + e.Text
+	}
+	strconv.FormatFloat(f, 'g', -1)
+}
+
+func unquote(s string) string {
+	strconv.Unquote(s) catch { case strconv.Malformed as e: return "m:" + e.Text }
+}
+
+func baseName(n int) string {
+	let v = strconv.ParseBase(n) catch { case Unsatisfied as u: return u.Type }
+	"\(int(v))"
+}
+
+func Main(argc int) string {
+	let itoas = strconv.Itoa(0) + "/" + strconv.Itoa(-12) + "/" + strconv.Itoa(argc) + "/" + strconv.Itoa(9223372036854775807)
+	let scaled = strconv.FormatScaled(105, 2) + "/" + strconv.FormatScaled(-5, 2) + "/" + strconv.FormatScaled(0, 0) + "/" + strconv.FormatScaled(-1234567, 3)
+	let ints = strconv.FormatInt(255, 16) + "/" + strconv.FormatInt(-255, 2) + "/" + strconv.FormatInt(35, 36) + "/" + strconv.FormatInt(0, 10)
+	let atois = atoi("42") + "/" + atoi("-7") + "/" + atoi("+0") + "/" + atoi("1x") + "/" + atoi("99999999999999999999")
+	let parsed = parseInt("0xff", 0, 64) + "/" + parseInt("-0b1010", 0, 8) + "/" + parseInt("777", 8, 8) + "/" + parseInt("12", 2, 4) + "/" + parseInt("+12", 10, 0)
+	let bools = parseBool("1") + "/" + parseBool("T") + "/" + parseBool("False") + "/" + strconv.FormatBool(true) + "/" + strconv.FormatBool(false) + "/" + parseBool("yes")
+	let appends = strconv.AppendInt(strconv.AppendUint(strings.Bytes(""), 65535, 16), -9, 10).Text() + ":" + strconv.AppendInt(strings.Bytes("x"), 7, 2).Text()
+	let quoted = strconv.Quote("a\"b\\n\t\u00e9") + ":" + strconv.Quote("") + ":" + unquote("\"hi\\n\"") + ":" + unquote("\"bad")
+	let floats = strconv.FormatFloat(1.5, 'g', -1) + "/" + strconv.FormatFloat(0.1, 'f', 3) + "/" + strconv.FormatFloat(1.0/3.0, 'e', 6) + "/" + strconv.FormatFloat(-2.5, 'G', 2) + "/" + strconv.FormatFloat(1024.0, 'x', -1) + "/" + strconv.FormatFloat(0.0, 'f', 0)
+	let reads = parseFloat("1.5") + "/" + parseFloat("-2e3") + "/" + parseFloat("0x1p-2") + "/" + parseFloat("1x") + "/" + parseFloat("1e999")
+	let grown = strconv.AppendFloat(strings.Bytes("v="), 2.5, 'f', 1).Text()
+	"itoa \(itoas) scaled \(scaled) ints \(ints) atois \(atois) parsed \(parsed) bools \(bools) appends \(appends) quoted \(quoted) floats \(floats) reads \(reads) grown \(grown) badbase \(baseName(99)):\(baseName(7))"
+}

@@ -242,10 +242,25 @@ func (b *irBuilder) failValue(x syntax.Expr) ([]*irStmt, *irExpr) {
 }
 
 // failStmt is a try or a catch in statement position: its value, if any,
-// is dropped.
+// is dropped. A value that is a call still runs, as a call statement (as
+// discard keeps one): a call that cannot fail here comes back whole, not
+// bound (catch in a copy whose row is empty, hoist of a call with no
+// value), and dropping it would drop the call (STAGE0-CATCH-STMT-DROPPED).
 func (b *irBuilder) failStmt(x syntax.Expr) []*irStmt {
-	pre, _ := b.failExpr(x)
+	pre, e := b.failExpr(x)
+	if e != nil && isCallExpr(e) {
+		return append(pre, &irStmt{K: "expr", Pos: e.Pos, X: e})
+	}
 	return pre
+}
+
+// isCallExpr reports an IR value that is a call: as a statement it runs.
+func isCallExpr(e *irExpr) bool {
+	switch e.K {
+	case "call", "mcall", "pcall", "vcall", "builtin":
+		return true
+	}
+	return false
 }
 
 func (b *irBuilder) failExpr(x syntax.Expr) ([]*irStmt, *irExpr) {

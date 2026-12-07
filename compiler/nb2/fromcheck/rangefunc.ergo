@@ -94,8 +94,9 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 	label(fb, on)
 }
 
-// rangesOverFunc is whether rs ranges over a func: its operand's checked
-// type lowers to a function type.
+// rangesOverFunc is whether rs ranges over a func: its operand's type
+// lowers to a function type (optType: a handle's call the checker left
+// untyped, q.Values(), too).
 func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool fails Refused {
 	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, rs.X) {
 	case syntax.BinaryExpr as b:
@@ -104,16 +105,8 @@ func rangesOverFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) bool fails Refuse
 		}
 	case _:
 	}
-	match try checkedType(pb, fb, rs.X) {
-	case option.Some as t:
-		let mt = typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
-		case Refused:
-			-1
-		}
-		mt >= 0 && pb.tab.Types[mt].Kind == mir.KFunc
-	case option.None:
-		false
-	}
+	let mt = try optType(pb, fb, rs.X)
+	mt >= 0 && pb.tab.Types[mt].Kind == mir.KFunc
 }
 
 // pinnedSlot is the ref of a new slot of type t in fb's frame (OLocalRef).

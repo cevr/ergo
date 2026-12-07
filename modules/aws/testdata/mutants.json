@@ -176,6 +176,62 @@
       "to": "contents.Append(entryOf(key, o))",
       "rule": "With encoding-type=url the listed keys are escaped: UrlEncodedKeysListBack's keys hold control characters, which do not cross XML 1.0 unescaped. (Judging owed.)",
       "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "aws-sigv4-header-not-sorted", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "\tlet sorted = slices.SortStableFunc(normalized, compareFieldName)\n",
+      "to": "\tlet sorted = normalized\n",
+      "rule": "CanonicalHeaders sorts headers by lowercase name: HeaderOrderInvariance and OfficialSigV4TestVectors fail when headers are left in input order.",
+      "anchor": {"tests": ["modules/aws/sigv4:law:HeaderOrderInvariance"]}, "killers": ["modules/aws/sigv4:law:HeaderOrderInvariance"]
+    },
+    {
+      "name": "aws-sigv4-header-value-not-trimmed", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "\t\t\t\tValue: normalizeHeaderValue(f.Value),\n",
+      "to": "\t\t\t\tValue: f.Value,\n",
+      "rule": "CanonicalHeaders trims leading/trailing spaces and collapses sequential unquoted spaces: HeaderOrderInvariance and OfficialSigV4TestVectors fail on raw header values.",
+      "anchor": {"tests": ["modules/aws/sigv4:law:HeaderOrderInvariance"]}, "killers": ["modules/aws/sigv4:law:HeaderOrderInvariance"]
+    },
+    {
+      "name": "aws-sigv4-query-not-sorted", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "\tlet sorted = slices.SortStableFunc(pairs, compareQueryPair)\n",
+      "to": "\tlet sorted = pairs\n",
+      "rule": "CanonicalQueryString sorts encoded query parameters by key then value: OfficialSigV4TestVectors fails when query order is not canonicalized.",
+      "anchor": {"tests": ["modules/aws/sigv4:OfficialSigV4TestVectors"]}, "killers": ["modules/aws/sigv4:OfficialSigV4TestVectors"]
+    },
+    {
+      "name": "aws-sigv4-payload-hash-const", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "\tHashSHA256Hex(payload)\n",
+      "to": "\tlet _ = payload\n\tHashSHA256Hex(\"\")\n",
+      "rule": "PayloadHash hashes the request payload bytes: SignatureDeterministicAndTamperSensitive and OfficialSigV4TestVectors fail if payload hashing always hashes empty text.",
+      "anchor": {"tests": ["modules/aws/sigv4:law:SignatureDeterministicAndTamperSensitive"]}, "killers": ["modules/aws/sigv4:law:SignatureDeterministicAndTamperSensitive"]
+    },
+    {
+      "name": "aws-sigv4-signing-key-skips-region", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "\tlet kRegion = hmac.Sum(hmac.SHA256, kDate, region)\n",
+      "to": "\tlet _ = region\n\tlet kRegion = kDate\n",
+      "rule": "SigningKey mixes region in the 4-step HMAC chain: OfficialSigV4TestVectors checks the exact SigningKey digest and signature.",
+      "anchor": {"tests": ["modules/aws/sigv4:OfficialSigV4TestVectors"]}, "killers": ["modules/aws/sigv4:OfficialSigV4TestVectors"]
+    },
+    {
+      "name": "aws-sigv4-auth-header-drops-signed-headers", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "\tlet _, signedHeaders = canonicalHeadersAndSigned(headersToSign)\n",
+      "to": "\tlet _, _ = canonicalHeadersAndSigned(headersToSign)\n\tlet signedHeaders = \"\"\n",
+      "rule": "SignRequest formats Authorization with SignedHeaders: OfficialSigV4TestVectors fails if SignedHeaders is dropped.",
+      "anchor": {"tests": ["modules/aws/sigv4:OfficialSigV4TestVectors"]}, "killers": ["modules/aws/sigv4:OfficialSigV4TestVectors"]
+    },
+    {
+      "name": "aws-sigv4-uri-percent-lowercase", "origin": "wf10 V-DISTILLED-AWS-SIGV4",
+      "file": "modules/aws/sigv4/sigv4.ergo",
+      "from": "let upperHexDigits = \"0123456789ABCDEF\"\n",
+      "to": "let upperHexDigits = \"0123456789abcdef\"\n",
+      "rule": "AWS SigV4 URI encoding uses uppercase hex digits (%XX): OfficialSigV4TestVectors catches lowercase %xx encoding.",
+      "anchor": {"tests": ["modules/aws/sigv4:OfficialSigV4TestVectors"]}, "killers": ["modules/aws/sigv4:OfficialSigV4TestVectors"]
     }
   ]
 }
