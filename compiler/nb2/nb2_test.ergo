@@ -19,9 +19,21 @@ func memWith(dirs []string, paths []string, texts []string) (fstest.Memory, bool
 	(mem, true)
 }
 
+// checkerDiagnostic is a checker refusal as Check names it before
+// CheckFailed: "check: CODE line:col message", its first finding.
+func checkerDiagnostic(c CheckFailed) string {
+	let f = c.Findings[0]
+	"check: " + f.Code + " " + strconv.Itoa(f.Line) + ":" + strconv.Itoa(f.Column) + " " + f.Message
+}
+
 func checkPaths(mem fstest.Memory, root string, std string, targets []string) ([]string, string) {
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let p = Check(root, std, targets) catch { case fromcheck.Refused as e: return ([]string{}, e.Why) }
+		let p = Check(root, std, targets) catch {
+		case fromcheck.Refused as e:
+			return ([]string{}, e.Why)
+		case CheckFailed as c:
+			return ([]string{}, checkerDiagnostic(c))
+		}
 		let mut out = []string{}
 		for d in p.Loaded {
 			out = out.Append(d.Path)
@@ -32,21 +44,36 @@ func checkPaths(mem fstest.Memory, root string, std string, targets []string) ([
 
 func checkRefusal(mem fstest.Memory, root string, std string, targets []string) string {
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let _ = Check(root, std, targets) catch { case fromcheck.Refused as e: return e.Why }
+		let _ = Check(root, std, targets) catch {
+		case fromcheck.Refused as e:
+			return e.Why
+		case CheckFailed as c:
+			return checkerDiagnostic(c)
+		}
 		""
 	}
 }
 
 func compileRefusal(mem fstest.Memory, root string, std string, targets []string, rootPath string, entry string) string {
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let _ = Compile(root, std, targets, rootPath, entry) catch { case fromcheck.Refused as e: return e.Why }
+		let _ = Compile(root, std, targets, rootPath, entry) catch {
+		case fromcheck.Refused as e:
+			return e.Why
+		case CheckFailed as c:
+			return checkerDiagnostic(c)
+		}
 		""
 	}
 }
 
 func compileAndVerify(mem fstest.Memory, root string, std string, targets []string, rootPath string, entry string, args []int, want []int) (bool, string) {
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let prog = Compile(root, std, targets, rootPath, entry) catch { case fromcheck.Refused as e: return (false, e.Why) }
+		let prog = Compile(root, std, targets, rootPath, entry) catch {
+		case fromcheck.Refused as e:
+			return (false, e.Why)
+		case CheckFailed as c:
+			return (false, checkerDiagnostic(c))
+		}
 		let ssa = mir.ProgramToSSA(prog)
 		let errs = mir.Verify(ssa, ssa.Entry)
 		if errs.Len() > 0 {

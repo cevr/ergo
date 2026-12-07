@@ -1,5 +1,6 @@
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/nb2
 import compiler/nb2/backend
 import filepath
 import fs
@@ -82,7 +83,7 @@ law FindingLineFormatsLocationCodeAndMessage(file string, line int, col int, cod
 	let f3 = modcheck.Finding{Code: "S104", File: "a/b.ergo", Line: 12, Column: 4, Length: 7, Message: "bad: colon"}
 	let want1 = file + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col) + ": error " + code + ": " + msg
 	let want2 = file + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(line+13) + ": error " + code + ": " + msg
-	FindingLine(f1) == want1 && FindingLine(f2) == want2 && FindingLine(f3) == "a/b.ergo:12:4: error S104: bad: colon"
+	nb2.FindingLine(f1) == want1 && nb2.FindingLine(f2) == want2 && nb2.FindingLine(f3) == "a/b.ergo:12:4: error S104: bad: colon"
 }
 
 // StdDirOfPrefersWorkDirAndRequiresDir: stdDirOf walks upward from workDir
