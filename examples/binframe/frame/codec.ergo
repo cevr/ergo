@@ -1,0 +1,211 @@
+import crc32
+import option
+import strings
+
+func kindByte(k Kind) byte {
+	match k {
+	case Data:
+		byte(1)
+	case Ping:
+		byte(2)
+	case Ack:
+		byte(3)
+	case Close:
+		byte(4)
+	}
+}
+
+func decodeKind(b byte) Kind fails BadKind {
+	match int(b) {
+	case 1:
+		Data
+	case 2:
+		Ping
+	case 3:
+		Ack
+	case 4:
+		Close
+	case _:
+		fail BadKind{b}
+	}
+}
+
+func putUint32BE(b mut strings.Builder, u uint32) {
+	b.WriteByte(byte((u >> 24) & 0xff))
+	b.WriteByte(byte((u >> 16) & 0xff))
+	b.WriteByte(byte((u >> 8) & 0xff))
+	b.WriteByte(byte(u & 0xff))
+}
+
+func readUint32BE(s string, at int) uint32 {
+	(uint32(s[at]) << 24) | (uint32(s[at+1]) << 16) | (uint32(s[at+2]) << 8) | uint32(s[at+3])
+}
+
+func kindFromInt(raw int) Kind {
+	match ((raw % 4) + 4) % 4 {
+	case 0:
+		Data
+	case 1:
+		Ping
+	case 2:
+		Ack
+	case _:
+		Close
+	}
+}
+
+func boundPayload(s string) string {
+	if s.Len() <= MaxPayload {
+		return s
+	}
+	s[0:MaxPayload]
+}
+
+// Encode serializes f into a magic-, length-, and IEEE CRC-32-framed wire packet.
+func Encode(f Frame) string fails FrameTooLarge {
+	if f.Payload.Len() > MaxPayload {
+		fail FrameTooLarge{f.Payload.Len()}
+	}
+	let mut b = strings.NewBuilder()
+	b.Grow(HeaderSize + f.Payload.Len() + TrailerSize)
+	b.WriteString(Magic)
+	b.WriteByte(kindByte(f.Kind))
+	putUint32BE(&b, uint32(f.Payload.Len()))
+	b.WriteString(f.Payload)
+	let sum = crc32.Checksum(b.String())
+	putUint32BE(&b, sum)
+	b.String()
+}
+
+// DecodeOne decodes one frame at the start of buf, returning the frame and consumed bytes.
+func DecodeOne(buf string) (Frame, int) fails BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind {
+	match try StepPrefix(buf) {
+	case option.Some as found:
+		found.Value
+	case option.None:
+		let need = if buf.Len() >= HeaderSize {
+			HeaderSize + int(readUint32BE(buf, 5)) + TrailerSize
+		} else {
+			HeaderSize + TrailerSize
+		}
+		fail Truncated{Need: need, Have: buf.Len()}
+	}
+}
+
+// StepPrefix attempts to decode one complete frame from the start of buf,
+// returning None when more bytes are needed.
+func StepPrefix(buf string) option.Option[(Frame, int)] fails BadMagic | ChecksumMismatch | FrameTooLarge | BadKind {
+	if buf.Len() == 0 {
+		return option.None
+	}
+	if buf.Len() < 4 {
+		if buf != Magic[0:buf.Len()] {
+			fail BadMagic
+		}
+		return option.None
+	}
+	if buf[0:4] != Magic {
+		fail BadMagic
+	}
+	if buf.Len() < HeaderSize {
+		return option.None
+	}
+	let rawLen = readUint32BE(buf, 5)
+	if rawLen > uint32(MaxPayload) {
+		fail FrameTooLarge{int(rawLen)}
+	}
+	let payloadLen = int(rawLen)
+	let total = HeaderSize + payloadLen + TrailerSize
+	if buf.Len() < total {
+		return option.None
+	}
+	let want = crc32.Checksum(buf[0 : HeaderSize+payloadLen])
+	let got = readUint32BE(buf, HeaderSize+payloadLen)
+	if want != got {
+		fail ChecksumMismatch{Expected: want, Got: got}
+	}
+	let kind = try decodeKind(buf[4])
+	let frame = Frame{Kind: kind, Payload: buf[HeaderSize : HeaderSize+payloadLen]}
+	option.Some{(frame, total)}
+}
+
+// Decode decodes a single complete frame from wire.
+func Decode(pkt string) Frame fails BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind {
+	let (f, used) = try DecodeOne(pkt)
+	if used != pkt.Len() {
+		fail Truncated{Need: used, Have: pkt.Len()}
+	}
+	f
+}
+
+// EncodeDecodeRoundTrips: any valid frame survives Encode followed by Decode.
+law EncodeDecodeRoundTrips(kindRaw int, payload string) {
+	let f = Frame{Kind: kindFromInt(kindRaw), Payload: boundPayload(payload)}
+	let pkt = Encode(f) catch { case FrameTooLarge: return false }
+	let got = Decode(pkt) catch { case BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind: return false }
+	got == f
+}
+
+// CorruptByteFailsChecksum: flipping any bit in kind, payload, or CRC fails
+// ChecksumMismatch rather than silently decoding or returning another error.
+law CorruptByteFailsChecksum(kindRaw int, payload string, at int, mask byte) {
+	let f = Frame{Kind: kindFromInt(kindRaw), Payload: boundPayload(payload)}
+	let pkt = Encode(f) catch { case FrameTooLarge: return false }
+	let delta = if mask == byte(0) { byte(1) } else { mask }
+	let mut idx = 4 + (((at % (pkt.Len() - 4)) + (pkt.Len() - 4)) % (pkt.Len() - 4))
+	if idx >= 5 && idx < HeaderSize {
+		idx = HeaderSize
+	}
+	let flipped = strings.FromByte(pkt[idx] ^ delta)
+	let bent = pkt[0:idx] + flipped + pkt[idx+1:pkt.Len()]
+	let _ = Decode(bent) catch {
+	case ChecksumMismatch:
+		return true
+	case BadMagic | Truncated | FrameTooLarge | BadKind:
+		return false
+	}
+	false
+}
+
+func failsBadMagic(s string) bool {
+	let _ = Decode(s) catch {
+	case BadMagic:
+		return true
+	case Truncated | ChecksumMismatch | FrameTooLarge | BadKind:
+		return false
+	}
+	false
+}
+
+func failsTruncated(s string) bool {
+	let _ = Decode(s) catch {
+	case Truncated:
+		return true
+	case BadMagic | ChecksumMismatch | FrameTooLarge | BadKind:
+		return false
+	}
+	false
+}
+
+func failsTooLarge(s string) bool {
+	let _ = Decode(s) catch {
+	case FrameTooLarge:
+		return true
+	case BadMagic | Truncated | ChecksumMismatch | BadKind:
+		return false
+	}
+	false
+}
+
+// InvalidFramesAreRefused: bad magic, oversize lengths, and truncated tails
+// produce their exact typed failures.
+law InvalidFramesAreRefused(payload string) {
+	let f = Frame{Kind: Data, Payload: boundPayload(payload)}
+	let pkt = Encode(f) catch { case FrameTooLarge: return false }
+	let bigLen = uint32(MaxPayload + 1)
+	let mut bigHdr = strings.NewBuilder()
+	bigHdr.WriteString(Magic)
+	bigHdr.WriteByte(byte(1))
+	putUint32BE(&bigHdr, bigLen)
+	failsBadMagic("X"+pkt[1:pkt.Len()]) && failsTruncated(pkt[0:pkt.Len()-1]) && failsTooLarge(bigHdr.String())
+}

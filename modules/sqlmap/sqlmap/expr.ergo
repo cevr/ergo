@@ -1,0 +1,106 @@
+import strings
+
+// bind is params with the parameter at t, which takes the type of the
+// column c it is compared with or written into, NULL included when
+// nullable. A name used again must take the same type.
+func bind(params []Field, src string, t token, c Column, nullable bool) []Field fails Refused {
+	let name = src[t.start+1 : t.end]
+	for p in params {
+		if p.SQL == name {
+			if p.Type != c.Type || p.Nullable != nullable {
+				return refuse(t, "SQ008", ":"+name+" is "+typeText(p.Type, p.Nullable)+" at its first use and "+typeText(c.Type, nullable)+" here")
+			}
+			return params
+		}
+	}
+	let field = try fieldName(t, name)
+	for p in params {
+		if p.Name == field {
+			return refuse(t, "SQ008", ":"+name+" and :"+p.SQL+" both name the field "+field)
+		}
+	}
+	params.Append(Field{SQL: name, Name: field, Type: c.Type, Nullable: nullable})
+}
+
+// typeText is a type for a message: the column type, or NULL.
+func typeText(a Affinity, nullable bool) string {
+	if nullable {
+		return sqlType(a) + " or NULL"
+	}
+	sqlType(a)
+}
+
+// slot is N of the placeholder ?N of the parameter name: its place in
+// params, which are in order of first appearance.
+func slot(params []Field, name string) int {
+	for k, p in params {
+		if p.SQL == name {
+			return k + 1
+		}
+	}
+	0
+}
+
+// fieldName is the Ergo field of the SQL name at t: its PascalCase, the
+// _ dropped and the letter after it upper case. A name with no ASCII
+// letter to start the field, or a byte no Ergo name holds, is Refused.
+func fieldName(t token, name string) string fails Refused {
+	let mut b = strings.NewBuilder()
+	let mut up = true
+	for k in 0..name.Len() {
+		let c = name[k]
+		if c == byte('_') {
+			up = true
+		} else if (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || isDigit(c) {
+			b.WriteByte(if up { upper(c) } else { c })
+			up = false
+		} else {
+			return refuse(t, "SQ008", "sqlmap cannot name an Ergo field for "+name)
+		}
+	}
+	let field = b.String()
+	if field.Len() == 0 || !(field[0] >= byte('A') && field[0] <= byte('Z')) {
+		return refuse(t, "SQ008", "sqlmap cannot name an Ergo field for "+name)
+	}
+	field
+}
+
+// render is the tokens [from, to) of src as one line, each parameter its
+// placeholder ?N.
+func render(src string, ts []token, from int, to int, params []Field) string {
+	let mut b = strings.NewBuilder()
+	for k in from..to {
+		let t = ts[k]
+		if k > from && !punct(src, t, byte(',')) && !punct(src, t, byte(')')) && !punct(src, ts[k-1], byte('(')) {
+			b.WriteByte(byte(' '))
+		}
+		if t.kind == Param {
+			b.WriteString("?\(slot(params, src[t.start+1:t.end]))")
+		} else {
+			b.WriteString(text(src, t))
+		}
+	}
+	b.String()
+}
+
+// lookupTable is the table named at t.
+func lookupTable(tables []Table, src string, t token) Table fails Refused {
+	let name = text(src, t)
+	for tb in tables {
+		if sameName(tb.Name, name) {
+			return tb
+		}
+	}
+	refuse(t, "SQ002", "no migration step creates table "+name)
+}
+
+// lookupColumn is the column of tb named at t.
+func lookupColumn(tb Table, src string, t token) Column fails Refused {
+	let name = text(src, t)
+	for c in tb.Columns {
+		if sameName(c.Name, name) {
+			return c
+		}
+	}
+	refuse(t, "SQ003", "table "+tb.Name+" has no column "+name)
+}

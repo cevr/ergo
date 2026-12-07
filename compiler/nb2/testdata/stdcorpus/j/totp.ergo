@@ -1,0 +1,65 @@
+// totp is an oracle program for std/totp (wf10 N-DS-STDCORPUS-J): NewParams
+// accepts digits 6..8, whole-second periods of a second or more and a
+// window of 0..2 periods, and refuses every other shape with its reason;
+// Default is the six-digit thirty-second one; StepOf counts whole periods
+// from 1970, backwards before it too; URI writes the otpauth text with the
+// secret in base32 and the issuer and account escaped (RFC 3986). The
+// hashing half (Code, Verify, VerifyKey, VerifyWork, KeyOf) is bound to the
+// host (extern go .../v1/digest), so the program folds what the package
+// computes in Ergo.
+import time
+import totp
+
+// accepted is params(d, per, w) when NewParams takes it, and the reason it
+// gives when it does not, so both outcomes of one call show in the output.
+func accepted(d int, per duration, w int) string {
+	let p = totp.NewParams(d, per, w) catch { case totp.BadParams as b: return "bad=\(b.Reason)" }
+	"ok=\(int64(totp.Period(p)) / int64(1s))s/\(totp.Window(p))"
+}
+
+// step is the whole period of sec under p, one row per sec.
+func step(p totp.Params, sec int64) string {
+	"\(sec):\(totp.StepOf(p, time.Unix(sec, 0)))"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let d = totp.Default()
+	// Every valid field boundary, and each of the three fields out of
+	// range on both sides, at a whole second and at a fraction of one.
+	let mut accept = ""
+	for dg in []int{5, 6, 7, 8, 9} {
+		accept = accept + accepted(dg, 30s, 1) + ","
+	}
+	for per in []duration{0s, 1s, 30s, 60s, 90s, 1500ms, 29999ms} {
+		accept = accept + accepted(6, per, 1) + ","
+	}
+	for w in []int{-1, 0, 1, 2, 3} {
+		accept = accept + accepted(6, 30s, w) + ","
+	}
+	// StepOf at the epoch, on both sides of a period boundary, before 1970,
+	// and at the times RFC 6238's appendix B names.
+	let mut steps = ""
+	for sec in []int64{0, 1, 29, 30, 59, 60, -1, -29, -30, -31, -59, -60, 59, 1111111109, 1111111111, 1234567890, 2000000000, 20000000000} {
+		steps = steps + step(d, sec) + " "
+	}
+	let p8 = totp.NewParams(8, 60s, 2) catch { case totp.BadParams as b: return "p8 \(b.Reason)" }
+	let mut minutes = ""
+	for sec in []int64{0, 59, 60, 119, 120, -1, -60, -61} {
+		minutes = minutes + step(p8, sec) + " "
+	}
+	// The RFC 6238 URI, the two-field label with the issuer escaped twice,
+	// a secret of every length mod 5 bytes, and an empty issuer, account
+	// and secret: base32's padding and escape's unreserved set show here.
+	let secret = "12345678901234567890"
+	let mut uris = totp.URI(d, "Example Co", "a@b.c", secret) + "|"
+	uris = uris + totp.URI(p8, "ACME:Co", "user+tag%20", "") + "|"
+	uris = uris + totp.URI(d, "", "", "k") + "|"
+	uris = uris + totp.URI(totp.NewParams(7, 45s, 0) catch { case totp.BadParams as b: return "p7 \(b.Reason)" }, "a~b_c.d-e", "f", "abcdefghijklmnopqrst") + "|"
+	let mut lengths = ""
+	let bytes = "abcdefghijklmnopqrst"
+	for n in 0..8 {
+		lengths = lengths + "\(n):\(totp.URI(d, "", "x", bytes[0:n]).Len()),"
+	}
+	"accept \(accept) steps \(steps) minutes \(minutes) uris \(uris) lengths \(lengths)\n"
+}

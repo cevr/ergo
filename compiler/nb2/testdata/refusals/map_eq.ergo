@@ -1,0 +1,8 @@
+// map_eq: == on Map values: reordered equal, a changed value, a changed key set.
+func Main(argc int) string {
+	let m = Map[string, int]{"a": argc, "b": 2}
+	let n = Map[string, int]{"b": 2, "a": argc}
+	let o = Map[string, int]{"a": argc + 1, "b": 2}
+	let q = Map[string, int]{"a": argc}
+	"\(m == n) \(m == o) \(m == q)"
+}

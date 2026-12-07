@@ -1,0 +1,5 @@
+data hello
+ping seq-1
+ack ok
+close bye
+state: closed

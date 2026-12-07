@@ -1,0 +1,94 @@
+{
+  "about": "Mutants of std csv, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "csv-rows-ignores-stop",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tlet e = scan(text, func(fields []string, at []Position) bool { yield(Parsed{Fields: fields, At: at}) })",
+      "to": "\t\tlet e = scan(text, func(fields []string, at []Position) bool {\n\t\t\tlet _ = yield(Parsed{Fields: fields, At: at})\n\t\t\ttrue\n\t\t})",
+      "rule": "Rows stops scanning when yield returns false.",
+      "killers": [
+        "std/csv:law:RowsStops"
+      ]
+    },
+    {
+      "name": "csv-rows-stops-after-first",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tlet e = scan(text, func(fields []string, at []Position) bool { yield(Parsed{Fields: fields, At: at}) })",
+      "to": "\t\tlet e = scan(text, func(fields []string, at []Position) bool {\n\t\t\tlet _ = yield(Parsed{Fields: fields, At: at})\n\t\t\tfalse\n\t\t})",
+      "rule": "Rows continues yielding records until scan finishes or yield stops.",
+      "killers": [
+        "std/csv:law:RowsStops",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-drops-malformed",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tif e.Reason != \"\" {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "rule": "Rows yields a trailing Malformed row when scan stops on a parse error.",
+      "killers": [
+        "std/csv:law:RowsKeepTheRecordsBefore",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-always-emits-malformed",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tif e.Reason != \"\" {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "to": "\t\tif true {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "rule": "Rows yields Malformed only when scan stops with a non-empty Reason.",
+      "killers": [
+        "std/csv:law:PositionsPointAtFields",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-drops-positions",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "yield(Parsed{Fields: fields, At: at})",
+      "to": "yield(Parsed{Fields: fields, At: []Position{}})",
+      "rule": "Rows preserves field start positions in Parsed.At.",
+      "killers": [
+        "std/csv:law:PositionsPointAtFields"
+      ]
+    },
+    {
+      "name": "csv-rows-drops-fields",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "yield(Parsed{Fields: fields, At: at})",
+      "to": "yield(Parsed{Fields: []string{}, At: at})",
+      "rule": "Rows preserves record fields in Parsed.Fields.",
+      "killers": [
+        "std/csv:law:PositionsPointAtFields",
+        "std/csv:law:RowsKeepTheRecordsBefore",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-zeroes-parse-error",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "yield(Malformed{Error: e})",
+      "to": "yield(Malformed{Error: ParseError{Line: 0, Column: 0, Reason: \"\", Message: \"\"}})",
+      "rule": "Rows preserves scan's ParseError in Malformed.Error.",
+      "killers": [
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    }
+  ]
+}

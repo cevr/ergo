@@ -1,0 +1,185 @@
+{
+  "about": "lru's application mutants across cache (capacity bound, recency, eviction), memory, registry and cmd/lru.",
+  "mutants": [
+    {
+      "name": "lru-new-allows-zero-capacity",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\tif capacity < 1 {\n\t\treturn BadCapacity{Capacity: capacity}\n\t}\n",
+      "to": "\tif capacity < 0 {\n\t\treturn BadCapacity{Capacity: capacity}\n\t}\n",
+      "rule": "New refuses capacity below 1 with BadCapacity (NewRefusesNoRoom).",
+      "killers": [
+        "examples/lru/cache:NewRefusesNoRoom"
+      ]
+    },
+    {
+      "name": "lru-get-skips-touch",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\t\tc.touch(at.Value, n.prev, n.next)\n\t\toption.Some{n.value}\n",
+      "to": "\t\toption.Some{n.value}\n",
+      "rule": "Get promotes an existing entry to most recently used so eviction drops older entries first (law EvictsTheLeastRecent, test EvictsInRecencyOrder).",
+      "killers": [
+        "examples/lru/cache:law:EvictsTheLeastRecent",
+        "examples/lru/cache:EvictsInRecencyOrder"
+      ]
+    },
+    {
+      "name": "lru-peek-touches-recency",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\t\tlet n = c.nodes.Get(at.Value) catch {\n\t\tcase arena.Stale:\n\t\t\treturn option.None\n\t\t}\n\t\toption.Some{n.value}\n",
+      "to": "\t\tlet n = c.nodes.Get(at.Value) catch {\n\t\tcase arena.Stale:\n\t\t\treturn option.None\n\t\t}\n\t\tc.touch(at.Value, n.prev, n.next)\n\t\toption.Some{n.value}\n",
+      "rule": "Peek reads an entry without changing recency (law LruCachePaths.PathsAgree, test PeekKeepsRecency).",
+      "killers": [
+        "examples/lru/memory:law:LruCachePaths.PathsAgree",
+        "examples/lru/cache:PeekKeepsRecency"
+      ]
+    },
+    {
+      "name": "lru-put-overwrite-keeps-old-value",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\t\tc.nodes.Update(at.Value, func(p mut node[K, V]) { p.value = v }) catch {\n\t\tcase arena.Stale:\n\t\t\treturn option.None\n\t\t}\n\t\tc.touch(at.Value, n.prev, n.next)\n\t\treturn option.None\n",
+      "to": "\t\tc.touch(at.Value, n.prev, n.next)\n\t\treturn option.None\n",
+      "rule": "Put on an existing key updates its stored value (law GetAfterPut, test PutOverwritesWithoutEvicting).",
+      "killers": [
+        "examples/lru/cache:law:GetAfterPut",
+        "examples/lru/cache:PutOverwritesWithoutEvicting"
+      ]
+    },
+    {
+      "name": "lru-put-overwrite-keeps-old-recency",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\t\tlet n = c.nodes.Get(at.Value) catch {\n\t\tcase arena.Stale:\n\t\t\treturn option.None\n\t\t}\n\t\tc.nodes.Update(at.Value, func(p mut node[K, V]) { p.value = v }) catch {\n\t\tcase arena.Stale:\n\t\t\treturn option.None\n\t\t}\n\t\tc.touch(at.Value, n.prev, n.next)\n",
+      "to": "\t\tc.nodes.Update(at.Value, func(p mut node[K, V]) { p.value = v }) catch {\n\t\tcase arena.Stale:\n\t\t\treturn option.None\n\t\t}\n",
+      "rule": "Put on an existing key promotes it to most recently used (law MostRecentKept).",
+      "killers": [
+        "examples/lru/cache:law:MostRecentKept"
+      ]
+    },
+    {
+      "name": "lru-put-exceeds-capacity-bound",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\tif c.index.Len() == c.capacity {\n",
+      "to": "\tif c.index.Len() > c.capacity {\n",
+      "rule": "A cache never holds more entries than its capacity (law CapacityBound).",
+      "killers": [
+        "examples/lru/cache:law:CapacityBound"
+      ]
+    },
+    {
+      "name": "lru-put-evicts-most-recent",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\t\tlet old = c.nodes.Free(c.tail) catch {\n",
+      "to": "\t\tlet old = c.nodes.Free(c.head) catch {\n",
+      "rule": "When full, Put evicts the least recently used entry at tail, not the most recently used entry at head (law EvictsTheLeastRecent).",
+      "killers": [
+        "examples/lru/cache:law:EvictsTheLeastRecent"
+      ]
+    },
+    {
+      "name": "lru-put-hides-evicted-entry",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\t\tevicted = option.Some{Entry[K, V]{Key: old.key, Value: old.value}}\n",
+      "to": "\t\tlet _ = (old.key, old.value)\n\t\tevicted = option.None\n",
+      "rule": "Put returns the evicted entry when a full cache drops its least recently used entry (law ModelAgrees).",
+      "killers": [
+        "examples/lru/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "lru-remove-keeps-index-key",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\tcase option.Some[arena.Ref[node[K, V]]] as at:\n\t\tc.index = c.index.Delete(k)\n",
+      "to": "\tcase option.Some[arena.Ref[node[K, V]]] as at:\n",
+      "rule": "Remove deletes the key from the cache index so a slot is freed (test RemoveFreesASlot, law ModelAgrees).",
+      "killers": [
+        "examples/lru/cache:RemoveFreesASlot",
+        "examples/lru/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "lru-sorted-descending",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "cmp.Compare(a.Key, b.Key)",
+      "to": "cmp.Compare(b.Key, a.Key)",
+      "rule": "Sorted returns cached entries in ascending key order (test SortedIsKeyOrder).",
+      "killers": [
+        "examples/lru/cache:SortedIsKeyOrder"
+      ]
+    },
+    {
+      "name": "lru-unlink-clears-tail",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\tif next == arena.Null[node[K, V]]() {\n\t\tc.tail = prev\n\t}",
+      "to": "\tif next == arena.Null[node[K, V]]() {\n\t\tc.tail = next\n\t}",
+      "rule": "Unlinking the tail node updates tail to its predecessor so subsequent evictions still find the least recent entry (law LruCacheModelTemporal).",
+      "killers": [
+        "examples/lru/memory:law:LruCacheModelTemporal"
+      ]
+    },
+    {
+      "name": "lru-memory-table-keeps-negative-port",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/memory/table.ergo",
+      "from": "\tfor name, port in ports {\n\t\tif port >= 0 {\n\t\t\tlisted[name] = port\n\t\t}\n\t}\n",
+      "to": "\tfor name, port in ports {\n\t\tlisted[name] = port\n\t}\n",
+      "rule": "NewTable drops negative ports so Table keeps registry.Registry.NotNegative (law registry.Registry.NotNegative).",
+      "killers": [
+        "examples/lru/memory:law:registry.Registry.NotNegative"
+      ]
+    },
+    {
+      "name": "lru-memory-port-skips-lookup-count",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/memory/table.ergo",
+      "from": "\tt.lookups.Update(func(n int) int { n + 1 })\n",
+      "to": "",
+      "rule": "Port increments the lookup counter on each call so cache savings are observable (test CacheSavesLookups).",
+      "killers": [
+        "examples/lru/memory:CacheSavesLookups"
+      ]
+    },
+    {
+      "name": "lru-registry-line-drops-space",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/registry/registry.ergo",
+      "from": "\"\\(name) :\\(port)\"",
+      "to": "\"\\(name):\\(port)\"",
+      "rule": "Line formats a port lookup as \"NAME :PORT\" (test LookupAllCountsHits).",
+      "killers": [
+        "examples/lru/cmd/lru:LookupAllCountsHits"
+      ]
+    },
+    {
+      "name": "lru-cli-count-allows-zero",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cmd/lru/main.ergo",
+      "from": "\tif n < 1 {\n\t\treturn os.Exit{Code: 2, Message: \"lru: the count must be at least 1, not \\(n)\"}\n\t}\n",
+      "to": "\tif n < 0 {\n\t\treturn os.Exit{Code: 2, Message: \"lru: the count must be at least 1, not \\(n)\"}\n\t}\n",
+      "rule": "The CLI count parser refuses counts below 1 (test ParseRefusesTheRest).",
+      "killers": [
+        "examples/lru/cmd/lru:ParseRefusesTheRest"
+      ]
+    },
+    {
+      "name": "lru-cli-default-capacity-wrong",
+      "origin": "wf10 T-H-LEDGER-EX-LRU",
+      "file": "examples/lru/cmd/lru/main.ergo",
+      "from": "\tif args.Len() == 0 {\n\t\treturn Lookup{Capacity: 2}\n\t}\n",
+      "to": "\tif args.Len() == 0 {\n\t\treturn Lookup{Capacity: 1}\n\t}\n",
+      "rule": "With no arguments, Parse defaults to Lookup with capacity 2 (test ParseReadsEachCommand).",
+      "killers": [
+        "examples/lru/cmd/lru:ParseReadsEachCommand"
+      ]
+    }
+  ]
+}

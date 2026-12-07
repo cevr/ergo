@@ -1,0 +1,41 @@
+// stage0opt_owed CUT_OWNED: a parameter the body takes over as a cut of
+// itself, with the ownership facts, is owned: the let mut takes the cut
+// with no copy, so a push written over cap, copy, a cut and an index write
+// appends in place (lower/cut.go, w.cutOwned; the fresh-cut half is
+// stage0opt/CUT.ergo).
+extern go cap func room[T](xs []T) int
+extern go copy func copyInto[T](dst *[]T, src []T) int
+
+func push(xs []int, x int) []int {
+	let n = len(xs)
+	if n < room(xs) {
+		let mut ys = xs[0 : n+1]
+		ys[n] = x
+		ys
+	} else {
+		let mut ys = MakeSlice[int](2*n + 1)[0 : n+1]
+		let _ = copyInto(&ys, xs)
+		ys[n] = x
+		ys
+	}
+}
+
+func dig(xs []int) int {
+	let mut s = 0
+	for i in 0..xs.Len() {
+		s = s + (i+1)*xs[i]
+	}
+	s
+}
+
+func Main(argc int) string {
+	let mut acc = []int{}
+	for i in 0..4 {
+		acc = push(acc, i+10)
+	}
+	if acc.Len() == 4 && acc[0] == 10 && acc[3] == 13 && dig(acc) == 120 {
+		"ok\n"
+	} else {
+		"FAIL \(acc.Len()) \(dig(acc))\n"
+	}
+}

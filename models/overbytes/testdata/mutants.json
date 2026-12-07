@@ -1,0 +1,65 @@
+{
+  "about": "The process.Run memory limit model (wf10 OB-MODEL, the OVERBYTES plan B.2, before compiler/nativert has it): each mutant turns one fault of the design on in the design machines and a Design or NestedUnlimited law refutes it.",
+  "mutants": [
+    {
+      "name": "overbytes-grow-allocates-under-lock",
+      "origin": "wf10 OB-MODEL",
+      "file": "models/overbytes/overbytes.ergo",
+      "decl": "grow",
+      "from": "\tif fault == LockHeldFault {\n",
+      "to": "\tif true {\n",
+      "rule": "The queue's new ring is allocated before the lock is taken, so an overrun never unwinds the lock holder and a parent waiting on the queue is served.",
+      "killers": [
+        "models/overbytes:law:Design.NoAllocUnderLock"
+      ]
+    },
+    {
+      "name": "overbytes-cleanup-without-reserve",
+      "origin": "wf10 OB-MODEL",
+      "file": "models/overbytes/overbytes.ergo",
+      "decl": "reserve",
+      "from": "\tif fault == NoReserveFault {\n",
+      "to": "\tif true {\n",
+      "rule": "Exit actions after an overrun run masked under a cleanup reserve above the bound, so each completes instead of crashing on its own allocation.",
+      "killers": [
+        "models/overbytes:law:Design.CleanupCompletesOnce"
+      ]
+    },
+    {
+      "name": "overbytes-remote-free-skips-credit",
+      "origin": "wf10 OB-MODEL",
+      "file": "models/overbytes/overbytes.ergo",
+      "decl": "freeCell",
+      "from": "\tif !(fault == RemoteFreeFault && freer != c.By) {\n",
+      "to": "\tif !(freer != c.By) {\n",
+      "rule": "A free credits the budgets the cell was charged to, whichever task frees it, so a budget's live count is zero once its cells are freed.",
+      "killers": [
+        "models/overbytes:law:Design.ZeroLiveAtRest"
+      ]
+    },
+    {
+      "name": "overbytes-inner-unlimited-detaches",
+      "origin": "wf10 OB-MODEL",
+      "file": "models/overbytes/overbytes.ergo",
+      "decl": "chain",
+      "from": "\t\tif fault == DetachFault && w.Lim[1] <= 0 {\n",
+      "to": "\t\tif w.Lim[1] <= 0 {\n",
+      "rule": "An inner process.Run charges every enclosing budget on its chain, an Unlimited one too, so the outer bound still ends both.",
+      "killers": [
+        "models/overbytes:law:NestedUnlimited.SmallerNestedWins"
+      ]
+    },
+    {
+      "name": "overbytes-overrun-masks-parent-stop",
+      "origin": "wf10 OB-MODEL",
+      "file": "models/overbytes/overbytes.ergo",
+      "decl": "finalOut",
+      "from": "\tif fault == StopMaskedFault && w.Cause == OverBytesOut {\n",
+      "to": "\tif w.Cause == OverBytesOut {\n",
+      "rule": "A stop from the caller wins over a pending overrun: the child's end is the stop, never OverBytes.",
+      "killers": [
+        "models/overbytes:law:Design.ParentStopWins"
+      ]
+    }
+  ]
+}

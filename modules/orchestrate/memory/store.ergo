@@ -134,6 +134,11 @@ func ListQueue(s Store, status option.Option[string]) []orchestrate.QueueItem fa
 	orchestrate.ListQueue(s.cell.Get().state, status)
 }
 
+// SessionQueue reads one session's queue and revision.
+func SessionQueue(s Store, session string) orchestrate.SessionQueue fails orchestrate.StoreFailed {
+	orchestrate.SessionQueueOf(s.cell.Get().state, session)
+}
+
 // Question looks up one async question by monotonic ID.
 func Question(s Store, id int) option.Option[orchestrate.Question] fails orchestrate.StoreFailed {
 	orchestrate.QuestionByID(s.cell.Get().state, id)
@@ -207,6 +212,11 @@ func Edges(s Store, filter orchestrate.EdgeFilter) []orchestrate.Edge fails orch
 // RunPlan reads a run's plan back from its units and edges.
 func RunPlan(s Store, repo string, run string) orchestrate.RunPlanView fails orchestrate.StoreFailed {
 	orchestrate.QueryRunPlan(s.cell.Get().state, repo, run)
+}
+
+// UnknownRows is none: the memory store holds only what this binary decided.
+func UnknownRows(_ Store) orchestrate.SkippedRows fails orchestrate.StoreFailed {
+	orchestrate.SkippedRows{Commands: 0, Events: 0}
 }
 
 // Query is refused: the memory store keeps no SQL tables.

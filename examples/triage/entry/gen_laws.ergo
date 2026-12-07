@@ -52,7 +52,7 @@ law ParseFormatAndCaseInsensitiveCounts() {
 				return false
 			}
 		}
-		if total != entries.Len() || len(counts) != expectedLower.Len() {
+		if total != entries.Len() || counts.Len() != expectedLower.Len() {
 			return false
 		}
 		let badText = gen.OneOf([]string{"", "onlyone", "a b c", "bogus web-1"})

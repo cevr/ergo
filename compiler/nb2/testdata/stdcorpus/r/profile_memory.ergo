@@ -1,0 +1,40 @@
+// profile_memory: std/profile/memory's counter tree in memory (on and off,
+// a fixed step at each reading, nested spans) and its sampler answering
+// the runs it was given for their paths and failing others.
+import profile
+import profile/memory
+
+func shown(r profile.Reading) string { "\(r.Instructions)/\(r.CacheMisses)" }
+
+func Main(argc int) string {
+	let c = memory.New(true, uint16(7), uint8(1))
+	let mut out = "on=" + if memory.On(c) { "1" } else { "0" }
+	out = out + ":r1=" + shown(memory.Read(c))
+	out = out + ":r2=" + shown(memory.Read(c))
+	memory.Begin(c, "outer")
+	let read = memory.Read(c)
+	memory.Begin(c, "inner")
+	memory.End(c)
+	memory.End(c)
+	let spans = memory.Spans(c)
+	out = out + ":read=" + shown(read) + ":n=\(spans.Len())"
+	for s in spans {
+		out = out + ":" + s.Name + "/\(s.Parent)/" + shown(s.Begin) + "-" + shown(s.End)
+	}
+	let off = memory.New(false, uint16(7), uint8(1))
+	out = out + ":off=" + if memory.On(off) { "1" } else { "0" } + "/" + shown(memory.Read(off))
+	let runs = Map[string, profile.Run]{
+		"ok": profile.Run{Status: 3, Stdout: "hi", Stderr: "", Instructions: uint64(11), CacheMisses: uint64(2), Ips: []uint64{}, Weights: []uint64{}, ChainLens: []uint64{}, Chains: []uint64{}, Lost: uint64(0), Throttled: uint64(0), Regions: "r1"},
+	}
+	let s = memory.NewSampler(runs)
+	let got = memory.Sample(s, "ok", []string{}, Map[string, string]{}, "") catch { case profile.NoCounter | profile.NotOnThisOs | profile.Failed: return "sample-refused" }
+	out = out + ":s=\(got.Status),\(got.Stdout),\(got.Instructions),\(got.Regions)"
+	let miss = memory.Sample(s, "no", []string{}, Map[string, string]{}, "") catch {
+	case profile.NoCounter | profile.NotOnThisOs:
+		return "sample-other"
+	case profile.Failed as f:
+		return out + ":fail=\(f.Name)/\(f.Reason)\n"
+	}
+	let _ = miss
+	out + "\n"
+}

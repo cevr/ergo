@@ -1,0 +1,53 @@
+{
+  "about": "Mutants of std actor, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "actor-watch-deadlock-or-missed-end",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "Watch",
+      "from": "\t\tsend(toSignal(ExitOf(a)))",
+      "to": "\t\tif !Ended(a) {\n\t\t\tsend(toSignal(ExitOf(a)))\n\t\t}",
+      "rule": "An actor that ended before the Watch is reported too: the watcher gets its exit once, never nothing (Erlang's monitor of a dead process).",
+      "killers": [
+        "std/actor:law:WatchSeesTheEnd"
+      ]
+    },
+    {
+      "name": "actor-watch-reports-halted",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "Watch",
+      "from": "\t\tsend(toSignal(ExitOf(a)))",
+      "to": "\t\tsend(toSignal(Halted[S]{State: a.State()}))",
+      "rule": "The watcher's signal is the watched actor's exit as ExitOf gives it (Finished after a Done), not a stop.",
+      "killers": [
+        "std/actor:law:WatchSeesTheEnd"
+      ]
+    },
+    {
+      "name": "actor-exitof-finished-as-halted",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "ExitOf",
+      "from": "\tif k == 0 {",
+      "to": "\tif k == -1 {",
+      "rule": "An actor that stepped a Done ends Finished with its output, also after a Drain or Stop.",
+      "killers": [
+        "std/actor:law:ExitIsShared"
+      ]
+    },
+    {
+      "name": "actor-exitof-failed-as-halted",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "ExitOf",
+      "from": "\tif k == 2 {",
+      "to": "\tif k == -2 {",
+      "rule": "A step's typed failure after a Send ends the actor Failed with that failure (owner q47).",
+      "killers": [
+        "std/actor:law:FailedIsExit"
+      ]
+    }
+  ]
+}

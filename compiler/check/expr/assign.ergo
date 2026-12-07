@@ -2242,6 +2242,34 @@ func entryAt(t Typer, at dense.ID[store.PNode]) bool {
 	false
 }
 
+// convertedLiteralOverflow is the value of the integer literal x, signed
+// or not, that a conversion to the basic type of ordinal ord would take
+// but its default int cannot hold (operators.go convertedLiteralOverflow):
+// uint64(18446744073709551615). It is "" for any other operand, and for
+// an integer type that cannot hold it either (the plain overflow).
+func convertedLiteralOverflow(p syntax.Parsed, x dense.ID[syntax.Node], ord int) string {
+	let mut u = unparenExpr(p.Tree, x)
+	for syntax.KindOf(p.Tree, u) == syntax.KUnaryExpr && (syntax.TokKind(p, syntax.UnaryExprOf(p.Tree, u).Op) == syntax.Sub || syntax.TokKind(p, syntax.UnaryExprOf(p.Tree, u).Op) == syntax.Add) {
+		u = unparenExpr(p.Tree, syntax.UnaryExprOf(p.Tree, u).X)
+	}
+	if syntax.KindOf(p.Tree, u) != syntax.KBasicLit || syntax.TokKind(p, syntax.BasicLitOf(p.Tree, u).Tok) != syntax.Int {
+		return ""
+	}
+	let lit = syntax.TokText(p, syntax.BasicLitOf(p.Tree, u).Tok)
+	if lit.Len() >= 2 && lit[0] == '0' && lit[1] != 'x' && lit[1] != 'X' && lit[1] != 'o' && lit[1] != 'O' && lit[1] != 'b' && lit[1] != 'B' {
+		return ""
+	}
+	let c = evalIntConst(p, x)
+	let maxInt = uint64(9223372036854775807)
+	if !c.ok || c.huge || !c.neg && c.mag <= maxInt || c.neg && c.mag <= maxInt+uint64(1) {
+		return ""
+	}
+	if isIntOrd(ord) && intOverflows(c, ord) || !isIntOrd(ord) && !isFloatOrd(ord) {
+		return ""
+	}
+	constIntText(c)
+}
+
 func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], argGot option.Option[dense.ID[store.TKey]]) {
 	if hasInvalidT(*s, target, 0) {
 		return
@@ -2255,6 +2283,12 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	}
 	let p = k.Parsed[t.file]
 	let underW = underType(s, k, k.facts, target)
+	let wide = convertedLiteralOverflow(p, argNode, basicOrdOf(*s, underW))
+	if wide != "" {
+		let tt = typePrint(*s, k, *t, target)
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: argNode, Code: "S108", Message: "the constant \(wide) overflows int, the type a conversion's literal takes; write it where \(tt) is expected: let x \(tt) = \(wide)"})
+		return
+	}
 	if isUntypedConstExpr(p, argNode) {
 		let wo = basicOrdOf(*s, underW)
 		if wo == bString && isConstIntExpr(p, argNode) {
@@ -2572,6 +2606,17 @@ func checkConstOverflow(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax
 	let c = evalIntConst(p, x)
 	if !c.ok {
 		return false
+	}
+	// Each operand of the constant's arithmetic has the wanted type too
+	// (operators.go representable): in an int8, 100 + 100 - 100 overflows
+	// at 100 + 100.
+	let u = unparenExpr(p.Tree, x)
+	if syntax.KindOf(p.Tree, u) == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(p.Tree, u)
+		let op = syntax.TokKind(p, be.Op)
+		if (op == syntax.Add || op == syntax.Sub || op == syntax.Mul) && (checkConstOverflow(s, k, t, be.X, want) || checkConstOverflow(s, k, t, be.Y, want)) {
+			return true
+		}
 	}
 	let underW = underType(s, k, k.facts, want)
 	let ord = basicOrdOf(*s, underW)

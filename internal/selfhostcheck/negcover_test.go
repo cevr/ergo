@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -16,16 +17,17 @@ import (
 	"github.com/cevr/ergo/internal/stage0front"
 )
 
-// negReachedFloor is the number of the Go checker's literal errorf
-// templates (internal/stage0/check) that a negative case of
+// negReachedFloor is the number of the Go checker's errorf templates
+// (negTemplates) (internal/stage0/check) that a negative case of
 // TestCompilerCheckAgrees reaches. It only rises: a change that leaves a
 // template unasked of the Ergo-written checker fails
 // TestNegativeTemplatesReached.
-const negReachedFloor = 505
+const negReachedFloor = 521
 
 // negTemplate is one errorf call of the Go checker whose format is a
-// string literal: its code, its file and line, and the regexp of the
-// messages it writes.
+// string known without running it (a literal, a constant, a package-level
+// string or a sum of them: strConsts): its code, its file and line, and
+// the regexp of the messages it writes.
 type negTemplate struct {
 	code, file, format string
 	line               int
@@ -34,9 +36,19 @@ type negTemplate struct {
 }
 
 // negTemplates is every errorf call of internal/stage0/check (tests left
-// out) whose format is a literal with text besides its verbs (a bare
-// "%s" tells no message apart), in file and line order.
+// out) whose format is known statically (constFormat) with text besides
+// its verbs (a bare "%s" tells no message apart), in file and line order.
 func negTemplates(t *testing.T) []*negTemplate {
+	t.Helper()
+	ts, _ := negTemplatesAndUnresolved(t)
+	return ts
+}
+
+// negTemplatesAndUnresolved is negTemplates and the errorf calls whose
+// format no static reading resolves ("file:line expr": a variable, a
+// fmt.Sprintf, a parameter), sorted: TestNegativeTemplatesReached lists
+// them, so no refusal is left out unnamed.
+func negTemplatesAndUnresolved(t *testing.T) ([]*negTemplate, []string) {
 	t.Helper()
 	codes := map[string]string{}
 	fset := token.NewFileSet()
@@ -46,7 +58,9 @@ func negTemplates(t *testing.T) []*negTemplate {
 		t.Fatal(err)
 	}
 	var out []*negTemplate
+	var unresolved []string
 	for _, p := range pkgs {
+		consts := strConsts(p)
 		for _, f := range p.Files {
 			ast.Inspect(f, func(n ast.Node) bool {
 				if vs, ok := n.(*ast.ValueSpec); ok {
@@ -66,15 +80,18 @@ func negTemplates(t *testing.T) []*negTemplate {
 				if !ok || se.Sel.Name != "errorf" || len(ce.Args) < 3 {
 					return true
 				}
-				bl, ok := ce.Args[2].(*ast.BasicLit)
-				if !ok || bl.Kind != token.STRING {
+				format, ok := constFormat(ce.Args[2], consts)
+				if !ok {
+					pos := fset.Position(ce.Pos())
+					var b strings.Builder
+					_ = printer.Fprint(&b, token.NewFileSet(), ce.Args[2])
+					unresolved = append(unresolved, fmt.Sprintf("%s:%d %s", filepath.Base(pos.Filename), pos.Line, b.String()))
 					return true
 				}
 				code := "code"
 				if id, ok := ce.Args[1].(*ast.Ident); ok {
 					code = id.Name
 				}
-				format, _ := strconv.Unquote(bl.Value)
 				if formatRegexp(format).String() == "^(?s:.*?)$" {
 					return true // "%s": any message matches, so none tells it was reached
 				}
@@ -95,11 +112,114 @@ func negTemplates(t *testing.T) []*negTemplate {
 		}
 		return out[i].line < out[j].line
 	})
+	sort.Strings(unresolved)
+	return out, unresolved
+}
+
+// strConsts is the string value of every constant of pkg (top level or
+// local) and every top-level string variable whose value is known
+// statically (constFormat), by name. A name given two values (two local
+// constants of one name) is left out: the reading cannot tell them apart.
+func strConsts(pkg *ast.Package) map[string]string {
+	exprs := map[string]ast.Expr{}
+	clash := map[string]bool{}
+	add := func(name string, e ast.Expr) {
+		if prev, ok := exprs[name]; ok && prev != e {
+			clash[name] = true
+		}
+		exprs[name] = e
+	}
+	for _, f := range pkg.Files {
+		for _, d := range f.Decls {
+			if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+				for _, sp := range gd.Specs {
+					vs := sp.(*ast.ValueSpec)
+					for i, n := range vs.Names {
+						if i < len(vs.Values) {
+							add(n.Name, vs.Values[i])
+						}
+					}
+				}
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			gd, ok := n.(*ast.GenDecl)
+			if !ok || gd.Tok != token.CONST {
+				return true
+			}
+			for _, sp := range gd.Specs {
+				vs := sp.(*ast.ValueSpec)
+				for i, n := range vs.Names {
+					if i < len(vs.Values) {
+						add(n.Name, vs.Values[i])
+					}
+				}
+			}
+			return true
+		})
+	}
+	out := map[string]string{}
+	var resolve func(name string, seen map[string]bool) (string, bool)
+	resolve = func(name string, seen map[string]bool) (string, bool) {
+		if v, ok := out[name]; ok {
+			return v, true
+		}
+		e, ok := exprs[name]
+		if !ok || clash[name] || seen[name] {
+			return "", false
+		}
+		seen[name] = true
+		v, ok := foldString(e, func(id string) (string, bool) { return resolve(id, seen) })
+		if ok {
+			out[name] = v
+		}
+		return v, ok
+	}
+	for name := range exprs {
+		resolve(name, map[string]bool{})
+	}
 	return out
 }
 
-// TestNegativeTemplatesReached counts the Go checker's literal errorf
-// templates that the agreement's negative cases reach: the Go messages
+// constFormat is the text of an errorf format known statically: a string
+// literal, a constant or top-level string of consts, or a sum of them.
+func constFormat(e ast.Expr, consts map[string]string) (string, bool) {
+	return foldString(e, func(id string) (string, bool) {
+		v, ok := consts[id]
+		return v, ok
+	})
+}
+
+// foldString folds a string literal, a name ident resolves, a
+// parenthesized one or a sum of them.
+func foldString(e ast.Expr, ident func(string) (string, bool)) (string, bool) {
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		if x.Kind != token.STRING {
+			return "", false
+		}
+		v, err := strconv.Unquote(x.Value)
+		return v, err == nil
+	case *ast.Ident:
+		return ident(x.Name)
+	case *ast.ParenExpr:
+		return foldString(x.X, ident)
+	case *ast.BinaryExpr:
+		if x.Op != token.ADD {
+			return "", false
+		}
+		a, ok := foldString(x.X, ident)
+		if !ok {
+			return "", false
+		}
+		b, ok := foldString(x.Y, ident)
+		return a + b, ok
+	}
+	return "", false
+}
+
+// TestNegativeTemplatesReached counts the Go checker's errorf templates
+// (negTemplates: a literal, constant or package-level format) that the agreement's negative cases reach: the Go messages
 // of its single-file draws (singleDraws) and of its .neg folders
 // (testdata/agree), each matched against every template of its code. It
 // fails when fewer than negReachedFloor are reached, or when a template
@@ -107,7 +227,10 @@ func negTemplates(t *testing.T) []*negTemplate {
 // code. A template no case reaches is a rule the Ergo-written checker is
 // never asked about: a silent acceptance there passes the agreement.
 func TestNegativeTemplatesReached(t *testing.T) {
-	ts := negTemplates(t)
+	ts, unresolved := negTemplatesAndUnresolved(t)
+	if len(unresolved) > 0 {
+		t.Logf("%d errorf calls whose format no static reading resolves (their refusals are counted by no template):\n%s", len(unresolved), strings.Join(unresolved, "\n"))
+	}
 	var msgs [][2]string
 	for _, d := range singleDraws(t, 1) {
 		_, ds := d.check(d.src)

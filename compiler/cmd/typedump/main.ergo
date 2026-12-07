@@ -284,14 +284,15 @@ func directedNames(parsed []syntax.Parsed) []string {
 		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
 		case syntax.File as root:
 			for i in 0..syntax.Len(root.Decls) {
-				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				let dn = syntax.Item(p.Tree, root.Decls, i)
+				match syntax.ViewOf(p.Tree, dn) {
 				case syntax.TypeDecl as td:
-					if syntax.HasAliasDirective(p, td.Doc) {
+					if bind.Aliased(p, dn) {
 						out = out.Append(types.NameText(p, td.Name))
 					}
 				case syntax.FuncDecl as fd:
-					let b = expr.DirectiveBuiltin(p, fd.Doc)
-					if syntax.HasAliasDirective(p, fd.Doc) || b != "" && b != "intbits" {
+					let b = expr.DirectiveBuiltin(p, dn)
+					if bind.Aliased(p, dn) || b != "" && b != "intbits" {
 						out = out.Append("func " + types.NameText(p, fd.Name))
 					}
 				case _:

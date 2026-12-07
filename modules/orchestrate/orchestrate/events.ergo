@@ -154,11 +154,12 @@ type RecordDecision {
 	ReviewBy json.Optional[string],
 }
 
-// RecordLanding creates or updates a structured integration landing record.
+// RecordLanding creates a structured integration landing record, or updates the one of its number with the same group and head; another group or head at a taken number is refused.
 type RecordLanding {
-	Repo          string,
-	Run           string,
-	LandingNumber int,
+	Repo string,
+	Run  string,
+	// LandingNumber is the landing's number in the run; absent, the run's next: one past the highest recorded or taken by a begun landing.
+	LandingNumber json.Optional[int],
 	GroupID       string,
 	Head          string,
 	Tips          []string,
@@ -184,7 +185,7 @@ type RecordLedgerEvent {
 type IngestPlan { Repo string, Run string, Text string }
 
 // Command is the closed union of all pure orchestrate state-changing commands.
-type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult | RecordVerification | RecordHandBack | RouteHandBack | RecordStart | RecordRunReceipt | SetReview | CloseRun | ReportLane | MarkLaneLanded | SetProject | PutDocument | QueueHead | SetQueuedHead
+type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand | OpenPlanning | RecordResult | RecordVerification | RecordHandBack | RouteHandBack | RecordStart | RecordRunReceipt | SetReview | CloseRun | ReportLane | MarkLaneLanded | SetProject | PutDocument | QueueHead | SetQueuedHead | ReplaceQueue | SetCommitment | ReleaseCommitment | ReopenCommitment
 
 // Envelope carries a Command together with all explicit caller context required for zero-I/O decisions.
 type Envelope { ID CommandID, Actor string, At string, Command Command }
@@ -531,7 +532,13 @@ func Apply(state State, ev Event) State {
 		case option.None:
 			state.EventLogSourceKeys
 		}
-		State{..state, EventLog: state.EventLog.Append(entry), EventLogSourceKeys: nextKeys, NextEventID: nextID}
+		let logged = State{..state, EventLog: state.EventLog.Append(entry), EventLogSourceKeys: nextKeys, NextEventID: nextID}
+		match MoveOf(entry) {
+		case option.Some[LedgerMove] as m:
+			applyMove(logged, m.Value, entry.CreatedAt)
+		case option.None:
+			logged
+		}
 	}
 }
 
@@ -604,7 +611,7 @@ law ReplayMatchesIncremental(steps []int) {
 }
 
 func generatedEnvelope(index int, code int) Envelope {
-	let kind = ((code % 41) + 41) % 41
+	let kind = ((code % 45) + 45) % 45
 	let slot = (((code / 29) % 3) + 3) % 3
 	let id = CommandID("gen-\(index)")
 	let at = time.Format(time.Unix(int64(1795478400+index*30), 0), time.RFC3339)
@@ -648,7 +655,7 @@ func generatedEnvelope(index int, code int) Envelope {
 		let sup = if slot == 2 { option.Some{"dec-0"} } else { option.None }
 		RecordDecision{Repo: "repo", Run: runName, ID: "dec-\(slot)", Category: if slot == 1 { NoteCategory } else { "ruling" }, Scope: if slot == 1 { "host" } else { "run" }, UnitID: option.Some[string]{"u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: DecisionOpen, Supersedes: sup, CreatedAt: option.None, Refs: if slot == 1 { json.Present[[]string]{[]string{"box:ses_a\(index)/msg_b1"}} } else { json.Absent }, Owner: if slot == 2 { json.Present[string]{"owner"} } else { json.Absent }, ReviewBy: if slot == 2 { json.Present[string]{"2027-01-01T00:00:00Z"} } else { json.Absent }}
 	case 16:
-		RecordLanding{Repo: "repo", Run: runName, LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: if slot == 1 { json.Present[string]{"base-\(slot)"} } else { json.Absent }, Coverage: if slot == 1 { json.Present[string]{"{\"u-1\":\"held\"}"} } else { json.Absent }}
+		RecordLanding{Repo: "repo", Run: runName, LandingNumber: if slot == 2 { json.Absent } else { json.Present[int]{slot + 1} }, GroupID: "grp-\(slot)", Head: head, Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{"/logs/g\(slot).log"}, LandedAt: option.None, BaseHead: if slot == 1 { json.Present[string]{"base-\(slot)"} } else { json.Absent }, Coverage: if slot == 1 { json.Present{"{\"u-1\":\"held\"}"} } else { json.Absent }}
 	case 17:
 		RecordLedgerEvent{Repo: "repo", Run: runName, Kind: "dispatched", UnitID: option.Some[string]{"u-\(slot)"}, Summary: "Dispatched \(slot)", SourceKey: option.None, CreatedAt: option.None}
 	case 18:
@@ -707,6 +714,14 @@ func generatedEnvelope(index int, code int) Envelope {
 		ReportLane{Host: "box", Path: "/lanes/\(slot)", Repo: "repo", Branch: "b-\(slot)", Head: head, Ahead: ((code/41)%3 + 3) % 3, Uncommitted: ((code/123)%2 + 2) % 2, Run: option.Some[string]{runName}, Unit: if slot == 2 { option.None } else { option.Some[string]{key.ID} }, Session: option.None, Activity: at}
 	case 39:
 		MarkLaneLanded{Host: "box", Path: "/lanes/\(slot)", Head: head, Commit: "m-\(slot)"}
+	case 40:
+		ReplaceQueue{Session: "ses-1", Revision: index, Items: if slot == 0 { []QueueEntry{} } else { []QueueEntry{lawEntry(queueKey, slot)} }, Close: "superseded", Reason: "law", Repo: json.Present{"repo"}}
+	case 41:
+		SetCommitment{ID: commitID, Title: if slot == 0 { json.Absent } else { json.Present[string]{"Set \(index)"} }, Meta: if slot == 1 { json.Absent } else { json.Present{"{\"rank\":\"A\"}"} }}
+	case 42:
+		ReleaseCommitment{ID: commitID, Why: "law"}
+	case 43:
+		ReopenCommitment{ID: commitID, Why: if slot == 2 { "" } else { "law" }}
 	case _:
 		TransferUnit{Unit: key, To: "actor-\((slot + 1) % 3)"}
 	}

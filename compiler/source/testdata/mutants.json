@@ -1,0 +1,210 @@
+{
+  "about": "compiler/source: source admission rules, size bounds, and error texts.",
+  "mutants": [
+    {
+      "name": "source-negative-limit-text-wrong",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "from": "let NegativeLimitText = \"source size limit must not be negative\"",
+      "to": "let NegativeLimitText = \"negative limit\"",
+      "rule": "NegativeLimitText matches Go's negative-limit error string.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-not-regular-text-wrong",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "from": "let NotRegularText = \"source must be a regular file\"",
+      "to": "let NotRegularText = \"not regular\"",
+      "rule": "NotRegularText matches Go's non-regular-file error string.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-too-large-text-wrong",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "from": "let TooLargeText = \"source exceeds configured limit\"",
+      "to": "let TooLargeText = \"too large\"",
+      "rule": "TooLargeText matches Go's oversized-source error string.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-check-limit-zero-refused",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "CheckLimit",
+      "from": "\tif limit < 0 {\n",
+      "to": "\tif limit <= 0 {\n",
+      "rule": "CheckLimit admits a bound of 0 as meaning no bound.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-check-limit-negative-admitted",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "CheckLimit",
+      "from": "\tif limit < 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "CheckLimit refuses negative size bounds with NegativeLimit.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-admit-nonregular-accepted",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "Admit",
+      "from": "\tif !n.Regular {\n",
+      "to": "\tif false {\n",
+      "rule": "Admit refuses non-regular nodes (FIFOs, folders) with NotRegular.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-read-limit-no-sentinel",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "ReadLimit",
+      "from": "func ReadLimit(limit int) int { if limit > 0 { limit + 1 } else { 0 } }",
+      "to": "func ReadLimit(limit int) int { if limit > 0 { limit } else { 0 } }",
+      "rule": "ReadLimit asks for limit + 1 bytes on a positive bound so an oversized file is distinguished from an exact-size one.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-read-limit-unbounded-nonzero",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "ReadLimit",
+      "from": "func ReadLimit(limit int) int { if limit > 0 { limit + 1 } else { 0 } }",
+      "to": "func ReadLimit(limit int) int { if limit > 0 { limit + 1 } else { 1 } }",
+      "rule": "ReadLimit returns 0 (read all) when limit is 0.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
+    },
+    {
+      "name": "source-fit-at-bound",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "Fit",
+      "from": "\tif limit > 0 && data.Len() > limit {\n",
+      "to": "\tif limit > 0 && data.Len() >= limit {\n",
+      "rule": "Fit admits data whose byte length equals a positive bound (law FitIsTheBound).",
+      "killers": [
+        "compiler/source:law:FitIsTheBound"
+      ]
+    },
+    {
+      "name": "source-fit-unbounded-rejected",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "Fit",
+      "from": "\tif limit > 0 && data.Len() > limit {\n",
+      "to": "\tif data.Len() > limit {\n",
+      "rule": "When limit is zero or negative, Fit treats the source as unbounded and accepts any text (law FitIsTheBound).",
+      "killers": [
+        "compiler/source:law:FitIsTheBound"
+      ]
+    },
+    {
+      "name": "source-fit-oversized-accepted",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "Fit",
+      "from": "\t\treturn TooLarge{Limit: limit}\n",
+      "to": "\t\treturn data\n",
+      "rule": "Fit fails with TooLarge when data exceeds a positive limit (law FitIsTheBound).",
+      "killers": [
+        "compiler/source:law:FitIsTheBound"
+      ]
+    },
+    {
+      "name": "source-fit-returns-empty",
+      "origin": "wf10 B-H-LEDGER-COMP-SOURCE",
+      "file": "compiler/source/source.ergo",
+      "decl": "Fit",
+      "from": "\tdata\n",
+      "to": "\t\"\"\n",
+      "rule": "Fit returns the input text unchanged when it fits within the bound (law FitIsTheBound).",
+      "killers": [
+        "compiler/source:law:FitIsTheBound"
+      ]
+    }
+  ]
+}
