@@ -857,6 +857,7 @@ profile DisabledProfilerCostsOneBranch	none
 profile Sampler.NoProgramIsAFailure	none
 profile TextNamesEverySpan	none
 profile WholeRejectsOversizedChainLen	none
+profile WholeCountsTheChains	none
 process Runner.CleanupRunsBeforeReturn	TestStdProcessLaws
 process Runner.DefectIsCrashed	TestStdProcessLaws
 process Runner.ModelAgrees	TestStdProcessLaws
