@@ -27,10 +27,16 @@ func TypeQuery(tables []Table, src string) Typed fails Refused {
 	if is(src, first, "INSERT") {
 		return try typeInsert(tables, src, ts)
 	}
+	if is(src, first, "UPDATE") {
+		return try typeUpdate(tables, src, ts)
+	}
+	if is(src, first, "DELETE") {
+		return try typeDelete(tables, src, ts)
+	}
 	if ts.Len() == 1 {
 		return refuse(first, "SQ001", "sqlmap types one statement; the text has none")
 	}
-	refuse(first, "SQ001", "sqlmap types SELECT and INSERT statements, not "+text(src, first))
+	refuse(first, "SQ001", "sqlmap types SELECT, INSERT, UPDATE and DELETE statements, not "+text(src, first))
 }
 
 // tokens is the tokens of src and, last, a token for its end that spans

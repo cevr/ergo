@@ -66,6 +66,102 @@
       ]
     },
     {
+      "name": "sqlmap-filters-or-is-a-key-match",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\t\tlet keys = if prec == 2 { concatCols(left.KeyCols, right.KeyCols) } else { []Column{} }\n",
+      "to": "\t\tlet keys = concatCols(left.KeyCols, right.KeyCols)\n",
+      "rule": "An OR at the top level of WHERE is never a primary-key match: only a top-level conjunction yields Option[Row].",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-nullable-claimed-plain",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/select.ergo",
+      "from": "\t\tcolumns = columns.Append(Field{SQL: c.Name, Name: field, Type: c.Type, Nullable: nullable(c)})\n",
+      "to": "\t\tcolumns = columns.Append(Field{SQL: c.Name, Name: field, Type: c.Type, Nullable: false})\n",
+      "rule": "A nullable column in SELECT is claimed as Option (Nullable: true), never as plain T.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-param-order-by-name",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\tparams.Append(Field{SQL: name, Name: field, Type: c.Type, Nullable: nullable})\n",
+      "to": "\tlet f = Field{SQL: name, Name: field, Type: c.Type, Nullable: nullable}\n\tlet mut out = []Field{}\n\tlet mut put = false\n\tfor p in params {\n\t\tif !put && name < p.SQL {\n\t\t\tout = out.Append(f)\n\t\t\tput = true\n\t\t}\n\t\tout = out.Append(p)\n\t}\n\tif !put {\n\t\tout = out.Append(f)\n\t}\n\tout\n",
+      "rule": "Parameters are ordered by first appearance in the statement, never sorted alphabetically by name.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-limit-1-ignored",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/select.ergo",
+      "from": "\t\t\tlimitOne = n == int64(1)\n",
+      "to": "\t\t\tlimitOne = n >= int64(0)\n",
+      "rule": "Only LIMIT 1 narrows a query to Option[Row]; any other LIMIT returns a slice of rows.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-in-list-types-first-only",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\t\tcase OpParam:\n\t\t\toutParams = try bind(outParams, src, item.tok, c, false)\n",
+      "to": "\t\tcase OpParam:\n\t\t\tif k == i+1 {\n\t\t\t\toutParams = try bind(outParams, src, item.tok, c, false)\n\t\t\t}\n",
+      "rule": "Every element in an IN (...) list is typed and bound against the left-hand column, not only the first.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-update-set-param-untyped",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/write.ergo",
+      "from": "\t\tcase OpParam:\n\t\t\tparams = try bind(params, src, rhs.tok, c, nullable(c))\n",
+      "to": "\t\tcase OpParam:\n\t\t\tparams = try bind(params, src, rhs.tok, table.Columns[0], nullable(table.Columns[0]))\n",
+      "rule": "An UPDATE SET :param takes the type and nullability of the column being assigned, never another column.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
       "name": "sqlmap-fold-text-key-not-null",
       "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
       "file": "modules/sqlmap/sqlmap/schema.ergo",
