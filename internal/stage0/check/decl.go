@@ -2206,6 +2206,9 @@ func trailingRows(left []*TypeParam) bool {
 func (c *checker) instantiate(orig *Named, targs []Type) *Named {
 	targs = c.slotArgs(orig, targs)
 	key, infer := c.types.named(orig, targs)
+	if c.types.out || key == 0 {
+		return &Named{Obj: orig.Obj, Orig: orig, TArgs: targs, state: 2, ctx: c}
+	}
 	cache := c.instance
 	if infer {
 		// The id waits on an unbound row variable: the instance is cached

@@ -160,6 +160,92 @@ func TestStepsParsing(t *testing.T) {
 	}
 }
 
+// TestNativertMakefileTestTargetsCovered keeps every compiler/nativert test-*
+// make target wired into the runner: each rule but the `test` aggregate is a
+// target of a "make -C compiler/nativert" step in steps.txt, or an
+// exclusions.txt row for a fact of the host (test-free-arm64 needs an aarch64
+// emulator this host lacks). A "red at main" or "frozen" row is refused: a red
+// nativert target is a step's red, with a void.txt row naming its fix, never a
+// skip. A red row is how the scope and heap targets sat unused after the fix
+// that made them build (known-reds.md 2026-12-04).
+// Mutant it kills: runner-drops-nativert-scope-step (testdata/mutants.json).
+func TestNativertMakefileTestTargetsCovered(t *testing.T) {
+	root := repoRoot(t)
+	rules, _, err := discoverNativertTargets(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepsBytes, err := os.ReadFile(filepath.Join(root, "scripts", "verify-runner", "steps.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := parseSteps(string(stepsBytes), nil, rules, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoked := map[string]bool{}
+	for _, s := range steps {
+		for _, target := range nativertMakeTargets(s.cmd) {
+			invoked[target] = true
+			for _, pkg := range expandMakeTargets("compiler/nativert", target, rules) {
+				invoked[strings.TrimPrefix(pkg, "compiler/nativert:")] = true
+			}
+		}
+	}
+	exBytes, err := os.ReadFile(filepath.Join(root, "scripts", "verify-runner", "exclusions.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exclusions, err := parseExclusions(string(exBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	skippable := map[string]bool{}
+	var redRows []string
+	for _, e := range exclusions {
+		name, ok := strings.CutPrefix(e.pkg, "compiler/nativert:")
+		if !ok {
+			continue
+		}
+		if isRedOrFrozenReason(e.reason) {
+			redRows = append(redRows, fmt.Sprintf("exclusions.txt:%d: %s carries %q", e.line, e.pkg, e.reason))
+			continue
+		}
+		skippable[name] = true
+	}
+	var missing []string
+	for name := range rules {
+		if name == "test" || invoked[name] || skippable[name] {
+			continue
+		}
+		missing = append(missing, name)
+	}
+	slices.Sort(missing)
+	for _, name := range missing {
+		t.Errorf("compiler/nativert's %s is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run", name)
+	}
+	for _, row := range redRows {
+		t.Errorf("%s: a red or frozen compiler/nativert target is a step's red (void.txt names the fix), not a runner skip", row)
+	}
+}
+
+// nativertMakeTargets returns the target words of a "make -C compiler/nativert"
+// step command: the words stepTargets expands.
+func nativertMakeTargets(cmd string) []string {
+	fields := strings.Fields(cmd)
+	if len(fields) < 4 || fields[0] != "make" || fields[1] != "-C" || cleanRel(fields[2]) != "compiler/nativert" {
+		return nil
+	}
+	var out []string
+	for _, tok := range fields[3:] {
+		if strings.Contains(tok, "=") || strings.HasPrefix(tok, "-") {
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
 func collectCoverageInput(root string) (coverageInput, error) {
 	goPkgs, rootModuleGo, err := discoverGoTestPackages(root)
 	if err != nil {

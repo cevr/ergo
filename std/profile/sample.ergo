@@ -49,6 +49,37 @@ func Whole(r Run) bool {
 	at == r.Chains.Len()
 }
 
+// WholeCountsTheChains: a run of samples each with its chain, led by its
+// leaf, is whole; with one chain's length past the words left from where
+// it starts (big when big is past them, up to the largest word), it is not.
+law WholeCountsTheChains(chains [][]uint64, pick int, big uint64) {
+	let mut ips = []uint64{}
+	let mut weights = []uint64{}
+	let mut lens = []uint64{}
+	let mut words = []uint64{}
+	let mut starts = []int{}
+	for c in chains {
+		let chain = if c.Len() == 0 { []uint64{0} } else { c }
+		starts = starts.Append(words.Len())
+		ips = ips.Append(chain[0])
+		weights = weights.Append(uint64(1))
+		lens = lens.Append(uint64(chain.Len()))
+		words = words.Concat(chain)
+	}
+	let r = Run{Status: 0, Stdout: "", Stderr: "", Instructions: 0, CacheMisses: 0, Ips: ips, Weights: weights, ChainLens: lens, Chains: words, Lost: 0, Throttled: 0, Regions: ""}
+	if !Whole(r) {
+		return false
+	}
+	if chains.Len() == 0 {
+		return true
+	}
+	let i = (pick%chains.Len() + chains.Len()) % chains.Len()
+	let left = uint64(words.Len() - starts[i])
+	let mut bad = lens.Clone()
+	bad[i] = if big > left { big } else { left + 1 }
+	!Whole(Run{Status: 0, Stdout: "", Stderr: "", Instructions: 0, CacheMisses: 0, Ips: ips, Weights: weights, ChainLens: bad, Chains: words, Lost: 0, Throttled: 0, Regions: ""})
+}
+
 // WholeRejectsOversizedChainLen: for any run whose ChainLens holds a
 // length above the number of words in Chains, Whole is false and does
 // not fault.
