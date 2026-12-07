@@ -2022,7 +2022,7 @@ test TestDeriveOperatorsDuplicatesAndStrict {
 }
 
 test TestDropStmtCoversVoidTailCaseAndCatchArms {
-	let src = "type ErrA {}\n\nfunc a() {}\n\nfunc failer() fails ErrA {\n\tif false {\n\t\treturn ErrA\n\t}\n\ta()\n}\n\nfunc Work(flag bool) int {\n\tmatch flag {\n\tcase true:\n\t\ta()\n\tcase false:\n\t\tlet _ = 1\n\t}\n\tfailer() catch {\n\tcase ErrA:\n\t\ta()\n\t}\n\t1\n}\n"
+	let src = "type ErrA {}\n\nfunc a() {}\n\nfunc b() {}\n\nfunc failer() fails ErrA {\n\tif false {\n\t\treturn ErrA\n\t}\n\ta()\n}\n\nfunc Work(flag bool) int {\n\tmatch flag {\n\tcase true:\n\t\ta()\n\tcase false:\n\t\tlet _ = 1\n\t}\n\tfailer() catch {\n\tcase ErrA:\n\t\tb()\n\t}\n\t1\n}\n"
 	let cands = DeriveSource("drop_stmt.ergo", src)
 	let mut hasFailerTail = false
 	let mut hasMatchCase = false
@@ -2033,10 +2033,10 @@ test TestDropStmtCoversVoidTailCaseAndCatchArms {
 			if c.Decl == "failer" && c.From == "a()" {
 				hasFailerTail = true
 			}
-			if c.Decl == "Work" && strings.Contains(c.From, "case true:") {
+			if c.Decl == "Work" && c.From == "a()" {
 				hasMatchCase = true
 			}
-			if c.Decl == "Work" && strings.Contains(c.From, "case ErrA:") {
+			if c.Decl == "Work" && c.From == "b()" {
 				hasCatchArm = true
 			}
 			if c.Decl == "Work" && c.From == "1" {
