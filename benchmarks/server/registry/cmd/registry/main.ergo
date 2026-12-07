@@ -10,6 +10,7 @@ import os
 import registry/api
 import registry/catalog
 import registry/memory
+import time
 
 let addrFlag = flag.String("addr", "127.0.0.1:0", "the address to listen on (port 0 picks a free one)")
 
@@ -24,7 +25,7 @@ let set = flag.Set{
 // body is at most api.MaxBody bytes.
 let limits = http.Limits{MaxBodyBytes: api.MaxBody, MaxHeaderBytes: 16384, IdleTimeout: 1m, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
-func main() fails os.Exit needs Ambient {
+func main() fails os.Exit needs os.Ambient {
 	let v = with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
 		flag.Parse(set, os.Process.Args()) catch {
 		case err:
@@ -39,7 +40,7 @@ func main() fails os.Exit needs Ambient {
 	with context { io.Stdout: io.NewHost() } {
 		io.Stdout.Println("listening \(l.Addr())")
 	}
-	with context { Scheduler: NewLiveScheduler(), catalog.Pins: memory.NewTable() } {
+	with context { time.Scheduler: time.NewLiveScheduler(), catalog.Pins: memory.NewTable() } {
 		http.Serve(l, limits, api.Handle) catch {
 		case http.InvalidLimits:
 			return os.Exit{Code: 2, Message: "registry: the server's limits are not positive"}

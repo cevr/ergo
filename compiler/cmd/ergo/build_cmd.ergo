@@ -1,7 +1,6 @@
 import compiler/driver
 import compiler/evict
-import compiler/nativelower
-import compiler/nativeplan
+import compiler/nb2/backend
 import compiler/testexec
 import exec
 import filepath
@@ -285,7 +284,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			return 2
 		}
 		checkPaths = programTargets(store, workDir) catch {
-		case nativeplan.NotLowered as n:
+		case NotBuilt as n:
 			emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 			return 1
 		}
@@ -337,8 +336,8 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	}
 
 	if opts.Emitted && !opts.Lib {
-		let digest = nativeEmitted(loaded, pkgPath, plan.Platform) catch {
-		case nativeplan.NotLowered as n:
+		let digest = nativeEmitted(loaded, pkgPath, resolveStdDir("", store.Root, workDir), plan.Platform) catch {
+		case NotBuilt as n:
 			emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 			return 1
 		}
@@ -389,14 +388,11 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	} else {
 		filepath.Join([]string{workDir, plan.OutputPath})
 	}
-	let st = nativeStore(environ, disk)
-	nativeExecutable(loaded, pkgPath, workDir, environ, plan.Platform, absOut, st) catch {
-	case nativeplan.NotLowered as n:
-		saySaid(evict.Drain(st), opts.Json)
+	nativeExecutable(loaded, pkgPath, resolveStdDir("", store.Root, workDir), plan.Platform, absOut) catch {
+	case NotBuilt as n:
 		emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 		return 1
 	}
-	saySaid(evict.Drain(st), opts.Json)
 	if opts.Json {
 		io.Stdout.Println("{\"ok\":true,\"mode\":\"build\",\"output\":" + jsonQuote(plan.OutputPath) + ",\"platform\":" + jsonQuote(plan.Platform) + ",\"action_key\":" + jsonQuote(plan.ActionKey) + "}")
 	} else {
@@ -516,7 +512,7 @@ func RunRunExec(args []string, workDir string, environ []string, disk evict.Disk
 	}
 
 	let checkPaths = programTargets(store, workDir) catch {
-	case nativeplan.NotLowered as n:
+	case NotBuilt as n:
 		emitBuildError("run", opts.Json, 1, refusalText(n))
 		return 1
 	}
@@ -565,14 +561,11 @@ func RunRunExec(args []string, workDir string, environ []string, disk evict.Disk
 		return 1
 	}
 
-	let st = nativeStore(environ, disk)
-	nativeExecutable(loaded, pkgPath, workDir, environ, plan.Platform, runBin, st) catch {
-	case nativeplan.NotLowered as n:
-		saySaid(evict.Drain(st), opts.Json)
+	nativeExecutable(loaded, pkgPath, resolveStdDir("", store.Root, workDir), plan.Platform, runBin) catch {
+	case NotBuilt as n:
 		emitBuildError("run", opts.Json, 1, refusalText(n))
 		return 1
 	}
-	saySaid(evict.Drain(st), opts.Json)
 
 	let envMap = envListToMap(testexec.BoundedChildEnv(environ, uint64(0)))
 	let runCmd = exec.New(runBin, opts.Args).WithDir(workDir).WithEnvFrom(envMap)
@@ -708,33 +701,38 @@ func nativeLawProgram(k uint32) string {
 	}
 }
 
-// nativeVerdictOf is the refusal a build of target on a host with no C
-// compiler prints, from the native route itself: its lowering's refusal of the
-// program the check loaded, or else the runtime's; "" when the target does
-// not load or check.
-func nativeVerdictOf(workDir string, target string) string needs fs.Files {
+// nativeVerdictOf is what a build of target ends in, from the direct
+// backend itself (compiler/nb2/backend) on the program the check loaded:
+// the executable image it makes and true, or the refusal's text as build
+// and run print it and false; ("", false) when the target does not load or
+// check.
+func nativeVerdictOf(workDir string, target string) (string, bool) needs fs.Files {
 	let store = driver.Discover(workDir, []string{target}) catch {
 	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
-		return ""
+		return ("", false)
 	}
-	let paths = programTargets(store, workDir) catch { case nativeplan.NotLowered: return "" }
+	let paths = programTargets(store, workDir) catch { case NotBuilt: return ("", false) }
 	let (rep, loaded) = executeCheckLoaded(CheckOptions{Paths: paths, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: false, Seed: 1, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, workDir, []string{}) catch {
 	case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
-		return ""
+		return ("", false)
 	}
 	if !rep.Checked {
-		return ""
+		return ("", false)
 	}
-	let _ = nativelower.BuildChecked(loaded, driver.PackagePath(store, uint32(0))) catch { case nativeplan.NotLowered as n: return refusalText(n) }
-	refusalText(nativeplan.Refuse("runtime", "cc", "the native runtime is compiled by a C compiler, and no cc is on the PATH"))
+	let externs = nativeExterns(resolveStdDir("", store.Root, workDir))
+	let image = backend.Direct.Build(loaded, driver.PackagePath(store, uint32(0)), externs) catch {
+	case backend.Refused as r:
+		return (refusalText(NotBuilt{Why: r.Why}), false)
+	}
+	(image, true)
 }
 
-// BuildSucceedsOnlyByTheNativeLink: build and run end in the native
-// route's own verdict on the program: a program it refuses is refused with
-// its refusal's text, exit 1, and no output file; one it lowers needs the
-// runtime's objects, which a host with no C compiler cannot make, and is
-// refused by name the same way. Neither ever exits 0 without the link.
-law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
+// BuildWritesOnlyTheDirectBackendsImage: build and run end in the direct
+// backend's own verdict on the program the check loaded: a program it
+// builds is written as exactly its image (no other road's), and one it
+// refuses is refused with its refusal's text, exit 1 and no output file.
+// A refusal never exits 0.
+law BuildWritesOnlyTheDirectBackendsImage(k uint32, run bool) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
@@ -745,7 +743,7 @@ law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let want = with context { fs.Files: mem } { nativeVerdictOf("/ws", "./app") }
+	let (want, built) = with context { fs.Files: mem } { nativeVerdictOf("/ws", "./app") }
 	if want == "" {
 		return false
 	}
@@ -764,11 +762,12 @@ law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 		}
 	}
 	let out = if run { "/ws/.ergo-run/app.bin" } else { "/ws/out/app" }
-	let _ = mem.Stat(out) catch {
+	let got = mem.ReadFile(out) catch {
 	case fs.NotFound:
-		return code == 1 && strings.Contains(rec.Text(), want)
+		return !built && code == 1 && strings.Contains(rec.Text(), want)
 	case fs.Denied | fs.Failed:
 		return false
 	}
-	false
+	// A Script runs nothing, so run ends in its "built program not found".
+	built && got == want && code == if run { 2 } else { 0 }
 }

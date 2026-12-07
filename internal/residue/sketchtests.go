@@ -11,8 +11,8 @@ import (
 )
 
 // The test rule (AGENTS.md, Tests; docs/decisions.md 2026-11-08, "Tests
-// earn their keep") holds two more residue checks over the tests of
-// internal/stage0: a split pins no count or digest of its generated
+// earn their keep") holds two more residue checks over every test file of
+// the repository: a split pins no count or digest of its generated
 // domain, and a test that builds Go says why an in-process check is not
 // enough. The existing offenders are rows of an allow list, each naming
 // the unit that removes it (T5 for lower, T6 for check); a row that admits
@@ -23,8 +23,8 @@ const (
 	buildsGoReason = "builds Go because"
 )
 
-// sketchTestFiles returns the tracked test files of internal/stage0,
-// outside testdata, by repository path, with their sources.
+// sketchTestFiles returns every tracked test file of the repository,
+// outside testdata, by repository path, with its source.
 func sketchTestFiles(t TB) map[string][]byte {
 	t.Helper()
 	root, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
@@ -32,7 +32,7 @@ func sketchTestFiles(t TB) map[string][]byte {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", sketchTests+"*_test.go")
+	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "*_test.go")
 	ls.Dir = repo
 	list, err := ls.Output()
 	if err != nil {
@@ -92,7 +92,7 @@ func checkSketchRule(t TB, allowFile string, find func(TB, string, []byte) []ske
 	}
 }
 
-// SplitsPinNoDomain: no split in internal/stage0 pins the count or the
+// SplitsPinNoDomain: no split in the repository pins the count or the
 // digest of its generated domain. The split harness already checks that
 // the parts run every case of the domain once; a pin only restates the
 // generator, and each rule change that touched a generator cost a re-pin
@@ -103,7 +103,7 @@ func SplitsPinNoDomain(t TB) {
 	})
 }
 
-// SketchBuildsSayWhy: a test function in internal/stage0 that calls
+// SketchBuildsSayWhy: a test function in the repository that calls
 // buildAll or ergoCLI, or runs the go command, says in its doc comment why
 // an in-process check (the checker's result, the lowered text, go/types)
 // is not enough, by a line with "builds Go because".

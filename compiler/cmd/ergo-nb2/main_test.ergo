@@ -1,0 +1,278 @@
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/nb2
+import compiler/nb2/backend
+import filepath
+import fs
+import fstest
+import io
+import strconv
+import strings
+
+type nb2TestFakeBackend {
+	failBuild  bool,
+	failTest   bool,
+	testPassed bool,
+	testOutput string,
+} implements backend.Backend
+
+func Build(b nb2TestFakeBackend, _ load.Program, root string, externs string) string fails backend.Refused {
+	if b.failBuild {
+		return backend.Refused{"fake-build-refused"}
+	}
+	"ELF:" + root + ":" + strconv.Itoa(externs.Len())
+}
+
+func Test(b nb2TestFakeBackend, _ load.Program, _ string) backend.Tested fails backend.Refused {
+	if b.failTest {
+		return backend.Refused{"fake-test-refused"}
+	}
+	backend.Tested{Output: b.testOutput, Passed: b.testPassed}
+}
+
+func nb2TestMkdir(m fstest.Memory, dir string) bool {
+	m.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+	true
+}
+
+func nb2TestWrite(m fstest.Memory, path string, text string) bool {
+	m.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
+}
+
+func nb2TestBaseFS() fstest.Memory {
+	let m = fstest.NewMemory()
+	let _ = nb2TestMkdir(m, "/std")
+	let _ = nb2TestMkdir(m, "/ws/app")
+	let _ = nb2TestWrite(m, "/std/builtin.ergo", "")
+	let _ = nb2TestWrite(m, "/std/prelude.ergo", "type Console {\n\tPrintln(line string),\n}\n")
+	let _ = nb2TestWrite(m, "/ws/ergo.mod", "module sample\n")
+	let _ = nb2TestWrite(m, "/ws/app/app.ergo", "func Main(argc int) int {\n\targc + 1\n}\n")
+	m
+}
+
+func nb2TestRunIn(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir string) (int, string, string) {
+	let outRec = io.NewRecorder()
+	let errRec = io.NewRecorder()
+	let code = with context {
+		fs.Files:          m,
+		fs.Writes:         m,
+		io.Stdout:         outRec,
+		io.Stderr:         errRec,
+		backend.Backend:   b,
+		modcheck.Expander: modcheck.NoDerives,
+	} {
+		Run(args, workDir)
+	}
+	(code, outRec.Text(), errRec.Text())
+}
+
+func nb2TestCheckMeta(m fstest.Memory, targets []string, workDir string) (bool, string, string) {
+	with context { fs.Files: m, modcheck.Expander: modcheck.NoDerives } {
+		let chk = checkOf(targets, workDir) catch { case Unchecked: return (false, "", "") }
+		(true, chk.Root, chk.StdDir)
+	}
+}
+
+// FindingLineFormatsLocationCodeAndMessage: FindingLine formats
+// file:line:col: error code: message, distinguishing line from column and
+// ignoring Length.
+law FindingLineFormatsLocationCodeAndMessage(file string, line int, col int, code string, msg string) {
+	let f1 = modcheck.Finding{Code: code, File: file, Line: line, Column: col, Length: 0, Message: msg}
+	let f2 = modcheck.Finding{Code: code, File: file, Line: line, Column: line + 13, Length: 99, Message: msg}
+	let f3 = modcheck.Finding{Code: "S104", File: "a/b.ergo", Line: 12, Column: 4, Length: 7, Message: "bad: colon"}
+	let want1 = file + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col) + ": error " + code + ": " + msg
+	let want2 = file + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(line+13) + ": error " + code + ": " + msg
+	nb2.FindingLine(f1) == want1 && nb2.FindingLine(f2) == want2 && nb2.FindingLine(f3) == "a/b.ergo:12:4: error S104: bad: colon"
+}
+
+// StdDirOfPrefersWorkDirAndRequiresDir: stdDirOf walks upward from workDir
+// before root, skips regular files named std, and returns "" when absent.
+law StdDirOfPrefersWorkDirAndRequiresDir(depth int) {
+	let d = ((depth % 4) + 4) % 4
+	let m = fstest.NewMemory()
+	let mut work = "/w"
+	for i in 0..d {
+		work = work + "/d" + strconv.Itoa(i)
+	}
+	if !nb2TestMkdir(m, work) || !nb2TestMkdir(m, "/r/sub") || !nb2TestMkdir(m, "/w2/sub") {
+		return false
+	}
+	let none = with context { fs.Files: m } { stdDirOf("/r/sub", work) }
+	if none != "" {
+		return false
+	}
+	if !nb2TestMkdir(m, "/r/std") {
+		return false
+	}
+	let fromRoot = with context { fs.Files: m } { stdDirOf("/r/sub", work) }
+	if fromRoot != "/r/std" {
+		return false
+	}
+	if !nb2TestWrite(m, "/w/std", "not-a-dir") {
+		return false
+	}
+	let skipFile = with context { fs.Files: m } { stdDirOf("/r/sub", work) }
+	if skipFile != "/r/std" {
+		return false
+	}
+	if !nb2TestMkdir(m, "/w2/std") {
+		return false
+	}
+	let preferWork = with context { fs.Files: m } { stdDirOf("/r/sub", "/w2/sub") }
+	preferWork == "/w2/std"
+}
+
+// BuildAndSelfFlagValidationRejectsBadFlags: unknown flags, dangling flag
+// values (-o, -closure), and extra positional targets fail with usage (2).
+law BuildAndSelfFlagValidationRejectsBadFlags(flagSeed int) {
+	let m = fstest.NewMemory()
+	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
+	let dynFlag = "-x" + strconv.Itoa(flagSeed)
+	let cases = [][]string{
+		[]string{"build", "-o"},
+		[]string{"build", dynFlag},
+		[]string{"build", "a", "b"},
+		[]string{"build", "-o", "out.bin", "a", "b"},
+		[]string{"self", "-closure"},
+		[]string{"self", dynFlag},
+		[]string{"self", "-by-cause", "-closure"},
+		[]string{"self", "a", "b"},
+	}
+	for argv in cases {
+		let (code, out, err) = nb2TestRunIn(m, b, argv, "/ws")
+		if code != 2 || out != "" || !strings.HasPrefix(err, "usage: ergo-nb2 ") {
+			return false
+		}
+	}
+	true
+}
+
+test TestRunDispatchAndUsage {
+	let m = fstest.NewMemory()
+	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
+	let (c0, o0, e0) = nb2TestRunIn(m, b, []string{}, "/ws")
+	assert c0 == 2 && o0 == "" && strings.Contains(e0, "usage: ergo-nb2 check")
+	let (c1, o1, e1) = nb2TestRunIn(m, b, []string{"bogus"}, "/ws")
+	assert c1 == 2 && o1 == "" && strings.Contains(e1, "usage: ergo-nb2 check")
+}
+
+test TestReadExternsAndSelfTargetOf {
+	let m = fstest.NewMemory()
+	assert nb2TestWrite(m, "native.externs", "rel\n")
+	let empty = with context { fs.Files: m } { readExterns("") }
+	assert empty == ""
+	let missing = with context { fs.Files: m } { readExterns("/std") }
+	assert missing == ""
+	assert nb2TestMkdir(m, "/std")
+	assert nb2TestWrite(m, "/std/native.externs", "extern-row\n")
+	let found = with context { fs.Files: m } { readExterns("/std") }
+	assert found == "extern-row\n"
+
+	let fallback = with context { fs.Files: m } { selfTargetOf("/nowhere/sub") }
+	assert fallback == "compiler/cmd/ergo-nb2"
+
+	assert nb2TestMkdir(m, "/repo/compiler/cmd/ergo-nb2/main.ergo")
+	assert nb2TestMkdir(m, "/repo/sub/deep")
+	let skipDir = with context { fs.Files: m } { selfTargetOf("/repo/sub/deep") }
+	assert skipDir == "compiler/cmd/ergo-nb2"
+
+	assert nb2TestMkdir(m, "/repo/cmd/ergo-nb2")
+	assert nb2TestWrite(m, "/repo/cmd/ergo-nb2/main.ergo", "// cmd\n")
+	let cmdHit = with context { fs.Files: m } { selfTargetOf("/repo/sub/deep") }
+	assert cmdHit == "/repo/cmd/ergo-nb2"
+
+	assert nb2TestMkdir(m, "/repo2/compiler/cmd/ergo-nb2")
+	assert nb2TestWrite(m, "/repo2/compiler/cmd/ergo-nb2/main.ergo", "// compiler\n")
+	assert nb2TestMkdir(m, "/repo2/cmd/ergo-nb2")
+	assert nb2TestWrite(m, "/repo2/cmd/ergo-nb2/main.ergo", "// cmd\n")
+	assert nb2TestMkdir(m, "/repo2/work")
+	let compHit = with context { fs.Files: m } { selfTargetOf("/repo2/work") }
+	assert compHit == "/repo2/compiler/cmd/ergo-nb2"
+}
+
+test TestCheckOfAndRunCheckReportDiagnosticsAndCodes {
+	let m = nb2TestBaseFS()
+	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
+
+	let (cOk, oOk, eOk) = nb2TestRunIn(m, b, []string{"check", "./app"}, "/ws")
+	assert cOk == 0 && eOk == ""
+	assert strings.Contains(oOk, "ergo-nb2 check: 1 packages, 0 remaining")
+
+	let (cFile, oFile, eFile) = nb2TestRunIn(m, b, []string{"check", "./app/app.ergo"}, "/ws")
+	assert cFile == 0 && eFile == ""
+	assert strings.Contains(oFile, "ergo-nb2 check: 1 packages, 0 remaining")
+	let (chkOk, gotRoot, gotStd) = nb2TestCheckMeta(m, []string{"./app/app.ergo"}, "/ws")
+	assert chkOk && gotRoot == "sample/app" && gotStd == "/std"
+
+	let (cMiss, _, eMiss) = nb2TestRunIn(m, b, []string{"check", "./missing"}, "/ws")
+	assert cMiss == 2 && strings.Contains(eMiss, "ergo-nb2 check:") && strings.Contains(eMiss, "target does not exist")
+
+	assert nb2TestMkdir(m, "/badmod/app")
+	assert nb2TestWrite(m, "/badmod/ergo.mod", "bogus\n")
+	assert nb2TestWrite(m, "/badmod/app/a.ergo", "func Ok() int { 1 }\n")
+	let (cModParse, _, eModParse) = nb2TestRunIn(m, b, []string{"check", "./app"}, "/badmod")
+	assert cModParse == 1 && strings.Contains(eModParse, "ergo-nb2 check:")
+
+	assert nb2TestMkdir(m, "/ws/badtype")
+	assert nb2TestWrite(m, "/ws/badtype/bad.ergo", "func Broken() int {\n\tunknownIdent\n}\n")
+	let (cType, oType, _) = nb2TestRunIn(m, b, []string{"check", "./badtype"}, "/ws")
+	assert cType == 1 && strings.Contains(oType, ": error ") && strings.Contains(oType, "1 remaining")
+
+	assert nb2TestMkdir(m, "/ws/ca")
+	assert nb2TestMkdir(m, "/ws/cb")
+	assert nb2TestWrite(m, "/ws/ca/a.ergo", "import sample/cb\nfunc A() int { 1 }\n")
+	assert nb2TestWrite(m, "/ws/cb/b.ergo", "import sample/ca\nfunc B() int { 2 }\n")
+	let (cCyc, _, eCyc) = nb2TestRunIn(m, b, []string{"check", "./ca", "./cb"}, "/ws")
+	assert cCyc == 1 && strings.Contains(eCyc, "ergo-nb2 check:")
+}
+
+test TestBuildAndTestSubcommandsInMemory {
+	let m = nb2TestBaseFS()
+	assert nb2TestWrite(m, "/std/native.externs", "rows\n")
+	let okB = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: "PASS\n"}
+
+	let (cCustom, _, eCustom) = nb2TestRunIn(m, okB, []string{"build", "-o", "/ws/custom.bin", "./app"}, "/ws")
+	assert cCustom == 0 && eCustom == ""
+	let customBytes = m.ReadFile("/ws/custom.bin") catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	assert customBytes == "ELF:sample/app:5"
+
+	assert nb2TestMkdir(m, "/ws/out")
+	let (cDef, _, eDef) = nb2TestRunIn(m, okB, []string{"build", "/ws/app"}, "/ws/out")
+	assert cDef == 0 && eDef == ""
+	let defBytes = m.ReadFile(filepath.Join([]string{"/ws/out", "app"})) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	assert defBytes == "ELF:sample/app:5"
+
+	let (cWriteErr, _, eWriteErr) = nb2TestRunIn(m, okB, []string{"build", "-o", "/no/such/dir/out.bin", "./app"}, "/ws")
+	assert cWriteErr == 2 && strings.Contains(eWriteErr, "ergo-nb2 build: cannot write /no/such/dir/out.bin")
+
+	let badB = nb2TestFakeBackend{failBuild: true, failTest: true, testPassed: false, testOutput: ""}
+	let (cRef, _, eRef) = nb2TestRunIn(m, badB, []string{"build", "./app"}, "/ws")
+	assert cRef == 1 && strings.Contains(eRef, "ergo-nb2 build: counted native: fake-build-refused")
+
+	let (cTP, oTP, eTP) = nb2TestRunIn(m, okB, []string{"test", "./app"}, "/ws")
+	assert cTP == 0 && oTP == "PASS\n" && eTP == ""
+
+	let failTestB = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: false, testOutput: "FAIL\n"}
+	let (cTF, oTF, eTF) = nb2TestRunIn(m, failTestB, []string{"test", "./app"}, "/ws")
+	assert cTF == 1 && oTF == "FAIL\n" && eTF == ""
+
+	let (cTR, _, eTR) = nb2TestRunIn(m, badB, []string{"test", "./app"}, "/ws")
+	assert cTR == 1 && strings.Contains(eTR, "ergo-nb2 test: fake-test-refused")
+}
+
+test TestRunSelfRejectsMissingClosureAndBadTargets {
+	let m = nb2TestBaseFS()
+	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
+
+	let (cMissClosure, _, eMissClosure) = nb2TestRunIn(m, b, []string{"self", "-closure", "/ws/no-closure.txt", "./app"}, "/ws")
+	assert cMissClosure == 2 && strings.Contains(eMissClosure, "ergo-nb2 self: cannot read /ws/no-closure.txt")
+
+	let (cMissTarget, _, eMissTarget) = nb2TestRunIn(m, b, []string{"self", "./missing"}, "/ws")
+	assert cMissTarget == 2 && strings.Contains(eMissTarget, "ergo-nb2 self:")
+
+	assert nb2TestMkdir(m, "/ws/badtype")
+	assert nb2TestWrite(m, "/ws/badtype/bad.ergo", "func Broken() int {\n\tunknownIdent\n}\n")
+	let (cBadType, oBadType, _) = nb2TestRunIn(m, b, []string{"self", "./badtype"}, "/ws")
+	assert cBadType == 1 && strings.Contains(oBadType, "1 remaining")
+}

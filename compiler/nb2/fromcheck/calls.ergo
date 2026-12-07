@@ -349,6 +349,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 				return try unreachable(pb, fb, n, syntax.Item(tr, ce.Args, 0), want)
 			}
 		}
+		match try namedConv(pb, fb, n, ce) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
 		return refuse("call: unresolved \(name)")
 	case syntax.SelectorExpr as se:
 		let name = try text(pb, fb, se.Sel)
@@ -379,6 +384,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return try seqMethod(pb, fb, n, ce, se, name, rt)
 		}
 		match try goCall(pb, fb, n, ce, se) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
+		match try namedConv(pb, fb, n, ce) {
 		case option.Some as d:
 			return d.Value
 		case option.None:
@@ -443,6 +453,27 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 	case _:
 		try valueCall(pb, fb, n, ce)
 	}
+}
+
+// namedConv is the call n when it converts to a named type (Id("w"),
+// flag.ShortName("v"), a refined type's constant): the checker records
+// the target type at the type name as at the call, as the Go checker
+// records a type expression. A named type lowers as the type it is
+// defined over, so the operand is the value; none when n is no
+// conversion. (A refined type converts a constant only: types.md,
+// Refinements 6.)
+func namedConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	if syntax.Len(ce.Args) != 1 || (try checkedType(pb, fb, ce.Fun)) == option.None || (try checkedType(pb, fb, ce.Fun)) != (try checkedType(pb, fb, n)) {
+		return option.None
+	}
+	let to = try typeOf(pb, fb, n)
+	let arg = syntax.Item((try parsedOf(pb, fb)).Tree, ce.Args, 0)
+	let at = try optType(pb, fb, arg)
+	let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
+	if fb.locals[x] != to {
+		return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
+	}
+	option.Some{x}
 }
 
 // funcField is whether the record type t has a field name of a function
@@ -513,9 +544,10 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 			}
 		}
 	}
-	// A row variable no type binds (a row of the block's signature: the
-	// checker types no trailing block) is the row the block itself shows:
-	// the capabilities its calls need; an unbound fails row, none.
+	// A row variable no type binds (a row of the block's signature, which
+	// the checker infers: Expr.Typer.BlockRows) is the row the checker gave
+	// the block: the failures its trys raise; its calls' needed
+	// capabilities; an unbound fails row with no such row, none.
 	let mut rows = []int{}
 	for i, ok in set {
 		if !ok && rowParam(s, ops, i) {
@@ -524,14 +556,24 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 	}
 	if rows.Len() > 0 {
 		let mut members = []dense.ID[store.TKey]{}
+		let mut raised = []dense.ID[store.TKey]{}
+		let mut haveFails = false
+		for i in rows {
+			if !needsParam(s, ops, i) {
+				haveFails = true
+			}
+		}
 		match trailing {
 		case option.Some as b:
 			members = try blockNeeds(pb, fb, b.Value)
+			if haveFails {
+				raised = try blockFails(pb, fb, b.Value)
+			}
 		case option.None:
 		}
 		let mut d = try typedOf(pb, fb)
 		for i in rows {
-			binds[i] = store.TRow(&d.S, if needsParam(s, ops, i) { members } else { []dense.ID[store.TKey]{} })
+			binds[i] = store.TRow(&d.S, if needsParam(s, ops, i) { members } else { raised })
 			set[i] = true
 		}
 		// The rows are interned in the package's pool: every reader of

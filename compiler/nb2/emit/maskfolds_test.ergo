@@ -1,0 +1,142 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// mfNext is the next state of the generator's linear congruence.
+func mfNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// mfCanon is n as an integer of width bytes holds it: truncated, then
+// sign-extended when signed (the interpreter's canonical value).
+func mfCanon(width int, signed bool, n int) int {
+	if width >= 8 {
+		return n
+	}
+	let b = width * 8
+	let v = n & ((1 << b) - 1)
+	if signed && v >= 1<<(b-1) { v - (1 << b) } else { v }
+}
+
+// mfIns is an instruction with no float, list or text.
+func mfIns(op uint8, d int, a int, b int, c int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""} }
+
+// genMaskFold is a one-function program around maskFolds' shape, t = x & k
+// then d = T(t), and the arguments to run it on. Variant v of seed picks
+// the widths and signs of x, t, T and the mask's chain, the mask (all the
+// ones of some width, or any value), the operand order, whether T(t) is
+// checked, a second reader of t, and a write of x, a label or another
+// instruction between the and and the conversion. Locals: 0 x, 1..3 the
+// mask's chain (3 is k), 4 t, 5 d, 6 int(d), 7 one, 8 int(t), 9 the sum,
+// 10 another value.
+func genMaskFold(seed int, v int) (mir.Program, []int) {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	s = mfNext(mfNext(s + v*7919))
+	let mut tab = mir.NewTable()
+	let ws = []int{1, 2, 4, 8}
+	let mut pick = []int{}
+	for _ in 0..16 {
+		s = mfNext(s)
+		pick = pick.Append(s / 65536)
+	}
+	let xw = ws[pick[0]%4]
+	let xs = pick[1]%2 == 0
+	let tw = if pick[2]%2 == 0 { xw } else { ws[pick[3]%4] }
+	let tsg = if pick[2]%2 == 0 { xs } else { pick[3]/4%2 == 0 }
+	let dw = ws[pick[4]%4]
+	let dsg = pick[4]/4%2 == 0
+	let chain = pick[5] % 3
+	let cw = ws[pick[6]%4]
+	let csg = pick[6]/4%2 == 0
+	let mw = ws[pick[7]%4]
+	let msg = pick[7]/4%2 == 0
+	let kw = if pick[8]%2 == 0 { tw } else { ws[pick[8]/2%4] }
+	let ksg = if pick[8]%2 == 0 { tsg } else { pick[8]/8%2 == 0 }
+	let raw = if pick[9]%4 == 0 { pick[10]*65537 + pick[11] } else if pick[9]%4 == 1 { -1 } else { (1 << (8 * ws[pick[10]%3])) - 1 }
+	let swap = pick[12]%2 == 0
+	let checked = pick[13]%3 == 0
+	let between = pick[14] % 4
+	let second = pick[15]%3 == 0
+	let xt = mir.Int(&tab, xw, xs)
+	let ct = mir.Int(&tab, cw, csg)
+	let mt = mir.Int(&tab, mw, msg)
+	let kt = mir.Int(&tab, kw, ksg)
+	let tt = mir.Int(&tab, tw, tsg)
+	let dt = mir.Int(&tab, dw, dsg)
+	let locals = []int{xt, ct, mt, kt, tt, dt, mir.TInt, xt, mir.TInt, mir.TInt, xt}
+	let mut code = []mir.Ins{}
+	if between == 1 || between == 3 {
+		code = code.Append(mfIns(mir.OConst, 7, -1, -1, -1, 1))
+	}
+	if chain == 0 {
+		code = code.Append(mfIns(mir.OConst, 3, -1, -1, -1, mfCanon(kw, ksg, raw)))
+	} else if chain == 1 {
+		code = code.Append(mfIns(mir.OConst, 2, -1, -1, -1, mfCanon(mw, msg, raw)))
+		code = code.Append(mfIns(mir.OConv, 3, 2, -1, -1, 0))
+	} else {
+		code = code.Append(mfIns(mir.OConst, 1, -1, -1, -1, mfCanon(cw, csg, raw)))
+		code = code.Append(mfIns(mir.OConv, 2, 1, -1, -1, 0))
+		code = code.Append(mfIns(mir.OConv, 3, 2, -1, -1, 0))
+	}
+	code = code.Append(if swap { mfIns(mir.OBin, 4, 3, 0, mir.BAnd, 0) } else { mfIns(mir.OBin, 4, 0, 3, mir.BAnd, 0) })
+	if between == 1 {
+		code = code.Append(mfIns(mir.OBin, 0, 0, 7, mir.BAdd, 0))
+	} else if between == 2 {
+		code = code.Append(mfIns(mir.OLabel, -1, 0, -1, -1, 0))
+	} else if between == 3 {
+		code = code.Append(mfIns(mir.OBin, 10, 7, 7, mir.BAdd, 0))
+	}
+	code = code.Append(mir.Ins{..mfIns(mir.OConv, 5, 4, if checked { 1 } else { -1 }, -1, 0), S: "conversion: "})
+	code = code.Append(mfIns(mir.OConv, 6, 5, -1, -1, 0))
+	if second {
+		code = code.Append(mfIns(mir.OConv, 8, 4, -1, -1, 0))
+		code = code.Append(mfIns(mir.OBin, 9, 6, 8, mir.BAdd, 0))
+		code = code.Append(mfIns(mir.ORet, -1, 9, -1, -1, 0))
+	} else {
+		code = code.Append(mfIns(mir.ORet, -1, 6, -1, -1, 0))
+	}
+	let f = mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, if between == 2 { 1 } else { 0 })
+	let p = mir.Program{Types: tab, Funcs: []mir.Func{f}, Strs: []string{" is out of range"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let args = []int{pick[10]*65537 + pick[11], -1, 511, (1 << 40) + 255, pick[11] * 257}
+	let mut canon = []int{}
+	for a in args {
+		canon = canon.Append(mfCanon(xw, xs, a))
+	}
+	(p, canon)
+}
+
+// mfRun is the interpreter's result of p's entry on x.
+func mfRun(p mir.Program, x int) interp.Result {
+	let mut m = interp.New(p, 10000)
+	interp.Call(&m, p.Entry, []interp.V{interp.IntV(x)})
+}
+
+// MaskFoldsKeepsTheInterpretersResult: on generated mask, conversion and
+// narrowing functions, the interpreter (the reference, decisions.md
+// 2026-12-01) gives f and f with maskFolds' code and skips applied the
+// same result, value or defect, and the rewrite adds no instruction.
+law MaskFoldsKeepsTheInterpretersResult(seed int) {
+	for v in 0..12 {
+		let (p, args) = genMaskFold(seed, v)
+		let f = p.Funcs[0]
+		let (code, skip) = maskFolds(p, f)
+		if code.Len() != f.Code.Len() || skip.Len() != f.Code.Len() {
+			return false
+		}
+		let mut kept = []mir.Ins{}
+		for at, ins in code {
+			if !skip[at] {
+				kept = kept.Append(ins)
+			}
+		}
+		let folded = mir.Program{..p, Funcs: []mir.Func{mir.Func{..f, Code: kept}}}
+		for x in args {
+			let a = mfRun(p, x)
+			let b = mfRun(folded, x)
+			if a.Kind != b.Kind || a.V.N != b.V.N || a.Msg != b.Msg {
+				return false
+			}
+		}
+	}
+	true
+}

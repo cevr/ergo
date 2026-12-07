@@ -1,5 +1,6 @@
 import crc32
 import github.com/cevr/ergo/modules/image/raster
+import slices
 import zlib
 
 // Codec reads and writes PNG files.
@@ -135,7 +136,7 @@ func drawn(w int, h int, k int, fill []byte) raster.Image {
 	let width = small(w, 9) + 1
 	let height = small(h, 7) + 1
 	let n = raster.Size(width, height, l, d)
-	let mut pix = MakeSlice[byte](n)
+	let mut pix = slices.WithCapacity[byte](n)
 	for i in 0..n {
 		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i*7&0xff) })
 	}

@@ -78,7 +78,7 @@ func FixHelp() string {
 
 // FixAllHelp returns extended help text for ergo fix --help-all.
 func FixAllHelp() string {
-	FixHelp() + "\nRetired & migration options:\n  --dry-run              preview changes without writing (use --check instead)\n  --comments             strip non-doc comments forbidden by no-comments\n"
+	FixHelp() + "\nRetired & migration options:\n  --dry-run              preview changes without writing (use --check instead)\n  --comments             strip non-doc comments forbidden by no-comments\n  --doc-comments         turn the // doc comments of exported declarations into /// doc strings\n"
 }
 
 // VerifyHelp returns primary help text for ergo verify.

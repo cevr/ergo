@@ -489,7 +489,7 @@ law MeterStopsPastLimit(steps []int) {
 	let mut expectOut = false
 	let mut ok = true
 	for raw in steps {
-		let step = uint32((if raw < 0 { -raw } else { raw })%25 + 1)
+		let step = uint32(((raw%25)+25)%25 + 1)
 		let fits = Step(&m, step)
 		if expectOut {
 			ok = ok && !fits && m.Out

@@ -22,6 +22,16 @@
       "rule": "A counter tree's readings never fall.",
       "killers": ["std/profile/memory:law:profile.Counters.CountsAreMonotonic under onCounters"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "profile-whole-converts-before-bound",
+      "origin": "wf10 STD-PROFILE-WHOLE-GAP",
+      "file": "std/profile/sample.ergo",
+      "decl": "Whole",
+      "from": "n > uint64(r.Chains.Len()-at)",
+      "to": "at+int(n) > r.Chains.Len()",
+      "rule": "Whole bounds a chain length against the words left in Chains before converting it to int, so an oversized uint64 length answers false instead of faulting.",
+      "killers": ["std/profile:law:WholeRejectsOversizedChainLen"]
     }
   ]
 }

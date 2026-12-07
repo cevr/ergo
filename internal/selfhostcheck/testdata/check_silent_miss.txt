@@ -770,9 +770,6 @@
 #   type Uq0 = Uq0
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 12: p.ergo 1:12+3: S108 the alias Uq0 names itself (types.md, Unions 7)
-2026-11-30 silent miss: S108 missing in neg declarations seed 46: p.ergo 1:12+3: S108 the alias Uq8 names itself (types.md, Unions 7)
-2026-11-30 silent miss: S108 missing in neg declarations seed 47: p.ergo 1:12+3: S108 the alias Uq4 names itself (types.md, Unions 7)
 
 # == S108 decl.go:2499 "generic type %s needs type arguments": 3 sites; smallest program, neg expressions seed 18:
 #   type Fq1[T] func(T) T
@@ -834,9 +831,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 27: p.ergo 2:5+2: S108 the index -1 is negative
-2026-11-30 silent miss: S108 missing in neg expressions seed 55: p.ergo 2:5+2: S108 the index -1 is negative
-2026-11-30 silent miss: S108 missing in neg expressions seed 58: p.ergo 6:5+2: S108 the index -1 is negative
 
 # == S108 expr.go:1767 "the slice bounds are out of order: %d is less than %d": 3 sites; smallest program, neg expressions seed 35:
 #   func fq1() string {
@@ -844,9 +838,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 35: p.ergo 2:10+1: S108 the slice bounds are out of order: 1 is less than 2
-2026-11-30 silent miss: S108 missing in neg expressions seed 48: p.ergo 6:10+1: S108 the slice bounds are out of order: 1 is less than 2
-2026-11-30 silent miss: S108 missing in neg expressions seed 52: p.ergo 2:10+1: S108 the slice bounds are out of order: 1 is less than 2
 
 # == S108 expr.go:1788 "a 3-index slice of a string": 3 sites; smallest program, neg expressions seed 36:
 #   func fq5() string {
@@ -897,9 +888,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 14: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
-2026-11-30 silent miss: S108 missing in neg expressions seed 48: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
-2026-11-30 silent miss: S108 missing in neg expressions seed 58: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
 
 # == S108 funcrewrite.go:85 "law %s is no rewrite: %s; write { lhs == rhs } for a property": 3 sites; smallest program, neg lawruns seed 2:
 #   import go strings
@@ -1087,9 +1075,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S113 missing in neg expressions seed 11: p.ergo 2:10+4: S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)
-2026-11-30 silent miss: S113 missing in neg expressions seed 45: p.ergo 2:10+4: S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)
-2026-11-30 silent miss: S113 missing in neg expressions seed 54: p.ergo 2:10+4: S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)
 
 # == S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)": 2 sites; smallest program, neg contextvalues seed 1:
 #   type A { Get() int }
@@ -2441,7 +2426,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 23: p.ergo 3:5+1: S108 index 5 is out of bounds of [3]int, whose length is 3
 
 # == S108 expr.go:1687 "index %d is out of bounds of a string of length %d": 1 sites; smallest program, neg expressions seed 24:
 #   func fq5() byte {
@@ -2449,7 +2433,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 24: p.ergo 2:8+1: S108 index 7 is out of bounds of a string of length 3
 
 # == S108 expr.go:175 "%s is a type, not a value": 1 sites; smallest program, neg expressions seed 2:
 #   type Nq8 int
@@ -2467,7 +2450,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 34: p.ergo 2:10+1: S108 the slice bound 9 is out of bounds of length 3
 
 # == S108 expr.go:1794 "cannot slice %s": 1 sites; smallest program, neg expressions seed 37:
 #   func fq4(b bool) bool {
@@ -2755,7 +2737,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg cycles seed 2: p.ergo 3:25+26: S108 instantiation cycle: gq8 is instantiated with Bq8ox[T], which grows on every round, so its instances never end (types.md, Generics 6; Go rejects it too)
 
 # == S108 operators.go:149 "cannot take the address of this expression; a borrow &x names a variable, field or element": 1 sites; smallest program, neg operators seed 1:
 #   func fq7() int {
@@ -3444,7 +3425,6 @@
 2026-11-30 silent miss: S110 extra in neg calls seed 11: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg calls seed 1: p.ergo 2:6+1: S110 e is declared and not used
 2026-11-30 silent miss: S110 extra in neg contextvalues seed 11: p.ergo 5:6+1: S110 w is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 11: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 16: p.ergo 3:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 17: p.ergo 3:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 18: p.ergo 3:6+1: S110 b is declared and not used
@@ -3457,10 +3437,8 @@
 2026-11-30 silent miss: S110 extra in neg expressions seed 3: p.ergo 4:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 41: p.ergo 3:6+1: S110 h is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 44: p.ergo 3:6+1: S110 b is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 45: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 45: p.ergo 7:6+1: S110 p is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 4: p.ergo 2:6+1: S110 p is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 54: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 55: p.ergo 6:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 10:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 5:6+1: S110 b is declared and not used

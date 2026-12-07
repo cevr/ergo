@@ -6,6 +6,8 @@
 //
 //	irframe bench KIND N
 
+import core
+import io
 import os
 import scope
 import strconv
@@ -48,7 +50,7 @@ func benchUpdate(n int) int {
 
 // Res is a value its frame owns (OWNED-LOCAL): its Close adds its id and
 // its written field to cell.
-type Res { id int, n int, cell sync.Ref[int] } implements Closer
+type Res { id int, n int, cell sync.Ref[int] } implements core.Closer
 
 func Close(r Res) {
 	r.cell.Update(func(v int) int { v + r.id + r.n })
@@ -96,16 +98,16 @@ func run(kind string, n int) int {
 	}
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: irframe bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "irframe: N is not a count"}
 		}
-		Console.Println("\(run(args[1], n))")
+		io.Console.Println("\(run(args[1], n))")
 	}
 }

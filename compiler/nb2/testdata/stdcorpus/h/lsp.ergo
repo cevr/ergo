@@ -1,0 +1,161 @@
+// lsp: the protocol's pure core: Content-Length framing (encoding, parsing
+// and every FrameError reason), positions and spans under UTF-8 and UTF-16
+// over one line index, incremental and full text edits, the lifecycle
+// machine's transitions, and a scripted memory transport.
+
+import lsp
+import option
+import strconv
+
+func pos(p lsp.Position) string {
+	"\(p.Line):\(p.Character)"
+}
+
+func frameText(raw string, limits lsp.FrameLimits) string {
+	let p = lsp.ParseFrame(raw, limits) catch {
+	case lsp.MalformedHeader as e:
+		return "!" + lsp.FrameErrorReason(e)
+	case lsp.InvalidLength as e:
+		return "!" + lsp.FrameErrorReason(e)
+	case lsp.HeaderTooLarge as e:
+		return "!" + lsp.FrameErrorReason(e)
+	case lsp.BodyTooLarge as e:
+		return "!" + lsp.FrameErrorReason(e)
+	case lsp.TruncatedFrame as e:
+		return "!" + lsp.FrameErrorReason(e)
+	}
+	"[\(p.Frame.Payload)/\(p.Frame.ContentType)/\(p.Rest)]"
+}
+
+func valid(r lsp.Range) bool {
+	lsp.ValidateRange(r) catch {
+	case lsp.InvalidRange:
+		return false
+	}
+	true
+}
+
+func encText(o option.Option[lsp.PositionEncoding]) string {
+	match o {
+	case option.Some as e:
+		lsp.EncodingWire(e.Value)
+	case option.None:
+		"none"
+	}
+}
+
+func phaseCode(s lsp.LifecycleState) int {
+	match s {
+	case lsp.PhaseUninitialized:
+		0
+	case lsp.PhaseInitializing:
+		1
+	case lsp.PhaseRunning:
+		2
+	case lsp.PhaseShuttingDown:
+		3
+	case lsp.PhaseExitedClean:
+		4
+	case lsp.PhaseExitedDirty:
+		5
+	}
+}
+
+func outcomeCode(o lsp.LifecycleOutcome) int {
+	match o {
+	case lsp.OutcomeAccepted:
+		0
+	case lsp.OutcomeRefusedNotInitialized:
+		1
+	case lsp.OutcomeRefusedInvalidRequest:
+		2
+	case lsp.OutcomeIgnored:
+		3
+	case lsp.OutcomeExited as e:
+		10 + e.Code
+	}
+}
+
+func readText(m lsp.MemoryTransport) string {
+	let r = m.Read() catch {
+	case lsp.MalformedHeader | lsp.InvalidLength | lsp.HeaderTooLarge | lsp.BodyTooLarge | lsp.TruncatedFrame | lsp.TransportReadError | lsp.TransportWriteError | lsp.TransportClosed:
+		return "!read"
+	}
+	match r {
+	case option.Some as v:
+		"[" + v.Value + "]"
+	case option.None:
+		"[]"
+	}
+}
+
+func sendText(m lsp.MemoryTransport, payload string) string {
+	m.Send(payload) catch {
+	case lsp.MalformedHeader | lsp.InvalidLength | lsp.HeaderTooLarge | lsp.BodyTooLarge | lsp.TruncatedFrame | lsp.TransportReadError | lsp.TransportWriteError | lsp.TransportClosed:
+		return "refused"
+	}
+	"sent"
+}
+
+func Main(argc int) string {
+	let limits = lsp.DefaultLimits()
+	let one = lsp.EncodeFrame("{}")
+	let typed = lsp.EncodeFrameWithType("hi", "text/plain") catch {
+	case lsp.MalformedHeader as e:
+		return lsp.FrameErrorReason(e)
+	}
+	let bad = lsp.EncodeFrameWithType("hi", "a\nb") catch {
+	case lsp.MalformedHeader as e:
+		lsp.FrameErrorReason(e)
+	}
+	let mut out = "frames:\(one.Len()):\(typed.Len()):" + strconv.Itoa(argc) + ":" + bad
+	out = out + "\none:" + frameText(one, limits) + "\ntyped:" + frameText(typed, limits) + "\nrest:" + frameText(one+"tail", limits)
+	out = out + "\nempty:" + frameText("", limits) + "\nmalformed:" + frameText("X\r\n\r\n", limits)
+	out = out + "\nlength:" + frameText("Content-Length: x\r\n\r\n", limits)
+	let header = lsp.FrameLimits{MaxHeaderBytes: 4, MaxBodyBytes: 16}
+	let body = lsp.FrameLimits{MaxHeaderBytes: 100, MaxBodyBytes: 1}
+	out = out + "\nheader:" + frameText("Content-Length: 2\r\n\r\nhi", header) + "\nbody:" + frameText("Content-Length: 2\r\n\r\nhi", body)
+	out = out + "\ntruncated:" + frameText("Content-Length: 5\r\n\r\nhi", limits)
+	let text = "ab\ncdé\nef😀gh\n"
+	let u16 = lsp.NewLineIndex(text, lsp.EncodingUTF16)
+	let u8 = lsp.NewLineIndex(text, lsp.EncodingUTF8)
+	out = out + "\nindex:\(lsp.LineCount(u16)):\(lsp.LineText(u16, 1)):\(lsp.LineText(u16, 3))"
+	out = out + "\npos:\(pos(lsp.OffsetToPosition(u16, 6))):\(pos(lsp.OffsetToPosition(u8, 6))):\(pos(lsp.OffsetToPosition(u16, 13))):\(lsp.PositionToOffset(u16, lsp.Position{Line: 2, Character: 4}))"
+	let span = lsp.Span{Start: 4, End: 13}
+	let spanRange = lsp.SpanToRange(u16, span)
+	let back = lsp.RangeToSpan(u16, spanRange) catch {
+	case lsp.InvalidRange as e:
+		return e.Detail
+	}
+	out = out + "\nrange:\(pos(spanRange.Start))-\(pos(spanRange.End)):\(back.Start)-\(back.End)"
+	let r1 = lsp.Range{Start: lsp.Position{Line: 0, Character: 2}, End: lsp.Position{Line: 2, Character: 0}}
+	let r2 = lsp.Range{Start: lsp.Position{Line: 2, Character: 0}, End: lsp.Position{Line: 0, Character: 2}}
+	out = out + "\nvalid:\(valid(r1)):\(valid(r2)):\(lsp.ComparePositions(r1.Start, r2.Start)):\(lsp.ComparePositions(r1.Start, r1.End))"
+	out = out + "\nbytes:\(lsp.PositionToByteOffset(text, lsp.EncodingUTF16, lsp.Position{Line: 1, Character: 3})):\(pos(lsp.ByteOffsetToPosition(text, lsp.EncodingUTF8, 13)))"
+	out = out + "\nencoding:" + lsp.EncodingWire(lsp.NegotiateEncoding([]string{"utf-8", "utf-16"})) + ":" + encText(lsp.ParseEncoding("utf-16")) + ":" + encText(lsp.ParseEncoding("latin-1"))
+	let edit = lsp.ContentChange{Range: option.Some{lsp.Range{Start: lsp.Position{Line: 1, Character: 1}, End: lsp.Position{Line: 1, Character: 3}}}, RangeLength: option.None, Text: "XY"}
+	let edited = lsp.ApplyChange(text, lsp.EncodingUTF16, edit) catch {
+	case lsp.InvalidRange as e:
+		return e.Detail
+	}
+	let full = lsp.ContentChange{Range: option.None, RangeLength: option.None, Text: "z"}
+	let twice = lsp.ApplyChanges(text, lsp.EncodingUTF16, []lsp.ContentChange{edit, full}) catch {
+	case lsp.InvalidRange as e:
+		return e.Detail
+	}
+	out = out + "\nedit:\(edited):\(twice):\(edited.Len())"
+	let (s1, o1) = lsp.NextLifecycle(lsp.PhaseUninitialized, lsp.SigInitialize)
+	let (s2, o2) = lsp.NextLifecycle(s1, lsp.SigInitialized)
+	let (s3, o3) = lsp.NextLifecycle(s2, lsp.SigRequest)
+	let (s4, o4) = lsp.NextLifecycle(s3, lsp.SigShutdown)
+	let (s5, o5) = lsp.NextLifecycle(s4, lsp.SigExit)
+	let (s6, o6) = lsp.NextLifecycle(s2, lsp.SigExit)
+	out = out + "\nlife:\(phaseCode(s1)):\(outcomeCode(o1)):\(phaseCode(s2)):\(outcomeCode(o2)):\(phaseCode(s3)):\(outcomeCode(o3)):\(phaseCode(s4)):\(outcomeCode(o4)):\(phaseCode(s5)):\(outcomeCode(o5)):\(phaseCode(s6)):\(outcomeCode(o6)):\(lsp.ExitCodeOf(s5)):\(lsp.ExitCodeOf(s6)):\(lsp.IsExited(s3)):\(lsp.IsExited(s6))"
+	let m = lsp.NewMemoryTransport([]string{"one", "two"})
+	out = out + "\ntransport:" + readText(m) + readText(m) + readText(m) + sendText(m, "out") + sendText(m, "more")
+	let sent = m.SentMessages()
+	out = out + ":" + strconv.Itoa(sent.Len()) + ":" + sent[0]
+	m.Close()
+	out = out + ":" + sendText(m, "late") + ":" + readText(m) + ":\(m.IsMemoryClosed())"
+	out
+}

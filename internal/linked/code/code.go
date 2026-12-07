@@ -21634,13 +21634,15 @@ func (r http__queryReader) Int(env *ergo__Env) (int64, error) {
 		return 0, err
 	}
 	v_2, err_1 := ergo.StrconvParseInt(v_1, int(10), int(64))
-	var v_3 int64
 	if err_1 != nil {
-		return 0, ergo__WireWrongKind{Path: v, Want: "an integer"}
-	} else {
-		v_3 = v_2
+		switch err_1.(type) {
+		case ergo.Malformed, ergo.OutOfRange:
+			return 0, ergo__WireWrongKind{Path: v, Want: "an integer"}
+		default:
+			panic(err_1)
+		}
 	}
-	return v_3, nil
+	return v_2, nil
 }
 
 func (r json__Reader_1) Bool(env *ergo__Env) (bool, error) {
@@ -21772,8 +21774,13 @@ func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 					v_6, err := ergo.StrconvParseInt(v_2.text, int(10), int(64))
 
 					if err != nil {
-						s.wrong = true
-						v_1 = int64(0)
+						switch err.(type) {
+						case ergo.Malformed, ergo.OutOfRange:
+							s.wrong = true
+							v_1 = int64(0)
+						default:
+							panic(err)
+						}
 					} else {
 						v_1 = v_6
 					}

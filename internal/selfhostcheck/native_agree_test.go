@@ -136,10 +136,10 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("env-held-forms", func(t *testing.T) { envHeldForms(t, ctx, cli, tool, tmp) })
 	t.Run("DefectFramesAgreeWithGoRoute", func(t *testing.T) { defectFramesAgree(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("host", func(t *testing.T) { hostCorpus(t, ctx, cli, tool, tmp, rtObjs) })
-	t.Run("self-built-build", func(t *testing.T) { selfBuiltBuild(t, ctx, cli, tmp, corpus, entries) })
+	t.Run("self-built-build", func(t *testing.T) { selfBuiltBuild(t, ctx, cli, tmp, corpus, goBin, entries) })
 
 	routes := readNativeRoutes(t, ctx, cli, tmp)
-	names := []string{"native"}
+	names := []string{"native", "self"}
 	for _, r := range routes {
 		names = append(names, r.name)
 	}
@@ -1069,12 +1069,12 @@ func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 }
 
 // writeIRModule writes e's program into dir for singleIR: its one file as
-// main.ergo, or, for a program of several packages (NAME.pkgs, paths
+// NAME.ergo, or, for a program of several packages (NAME.pkgs, paths
 // under "prog"), the module prog writeSelfModule writes.
 func writeIRModule(t *testing.T, dir, corpus string, e nativeEntry) {
 	t.Helper()
 	if _, err := os.Stat(filepath.Join(corpus, e.Name+".pkgs")); err != nil {
-		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, e.Name+".ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return

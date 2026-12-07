@@ -5,6 +5,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // lowerBody lowers a function's body: its statements, and its tail as the
@@ -171,6 +172,20 @@ func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, wa
 	d
 }
 
+// discardedWant is the type an expression statement x is lowered at: a
+// catch, or a try over one, whose value is discarded is a body with no
+// result for its arms (rows.md, Catch 3), so unit; any other, its own.
+func discardedWant(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, try unparen(pb, fb, x)) {
+	case syntax.CatchExpr:
+		mir.TUnit
+	case syntax.TryExpr as te:
+		(try discardedWant(pb, fb, te.X))
+	case _:
+		-1
+	}
+}
+
 // stmt lowers the statement n, for its effect.
 func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
@@ -180,7 +195,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 			try stmt(pb, fb, syntax.Item(tr, b.List, i))
 		}
 	case syntax.ExprStmt as es:
-		let _ = try lowerExpr(pb, fb, es.X, -1)
+		let _ = try lowerExpr(pb, fb, es.X, (try discardedWant(pb, fb, es.X)))
 	case syntax.DeclStmt as ds:
 		try letStmt(pb, fb, ds.Decl)
 	case syntax.AssignStmt as a:
@@ -675,7 +690,11 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let base = try placeRead(pb, fb, se.X)
 		let fi = try fieldIndex(pb, fb, fb.locals[base], try text(pb, fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
+		if op == 0 {
+			fb.take = take{node: (try selfUpdate(pb, fb, a.Lhs, a.Rhs)), base: base, field: fi, cur: -1}
+		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
+		takeOut(fb, mark, v)
 		if op != 0 {
 			let cur = newLocal(fb, ft)
 			emit(fb, ins(mir.OField, cur, base, fi, -1))
@@ -692,7 +711,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		if bt.Kind == mir.KMap && syntax.Len(ie.Indices) == 1 {
 			// The Map's place may be a field (st.m[k] = v): its write-back
 			// stores the new Map into st, as a slice element's does.
-			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op)
+			try mapAssignIndex(pb, fb, base, bt, ie, a.Rhs, op, mark)
 			storeBacks(fb, mark)
 			return
 		}
@@ -708,6 +727,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			emit(fb, ins(mir.OBin, d, cur, v, op))
 			v = d
 		}
+		releaseFields(fb, mark, []int{v})
 		emit(fb, ins(mir.OSetIndex, base, v, i, -1))
 		storeBacks(fb, mark)
 	case _:
@@ -763,10 +783,13 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 
 // back stores a place's local into its container after the local
 // changed: into.field := from, or into[index] := from when field < 0, or
-// through the ref into when index is refBack.
+// through the ref into when index is refBack; when index is loadBack, it
+// reads the ref from back into the local into (refArg).
 type back { into int, from int, field int, index int }
 
 let refBack = -2
+
+let loadBack = -3
 
 // isRef is whether the name n is bound in a slot (fb.refs).
 func isRef(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) bool fails Refused {
@@ -831,6 +854,184 @@ func indexTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	d
 }
 
+// releasable is whether the place whose backs were pushed since mark is
+// a chain of fields from a local or a slot, with no element between
+// (releaseFields).
+func releasable(fb mut Fb, mark int) bool {
+	if fb.backs.Len() == mark {
+		return false
+	}
+	for b in fb.backs[mark:fb.backs.Len()] {
+		if b.field < 0 && b.index != refBack {
+			return false
+		}
+	}
+	true
+}
+
+// releaseFields empties, once every operand of a write is evaluated, each
+// field and slot the place whose backs were pushed since mark was read out
+// of (a chain of fields from a local or a slot, releasable): the place's
+// local then holds the value's only count, so the write that follows, an
+// index write or a mut call, updates it in place where a shared value is
+// copied whole each time; the backs store it back at each exit. A place
+// one of keep (the write's other operands) is or holds is left as it is.
+func releaseFields(fb mut Fb, mark int, keep []int) {
+	if !releasable(fb, mark) {
+		return
+	}
+	for b in fb.backs[mark:fb.backs.Len()] {
+		if slices.Contains(keep, b.into) {
+			return
+		}
+	}
+	for b in fb.backs[mark:fb.backs.Len()] {
+		let z = newLocal(fb, fb.locals[b.from])
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		if b.field >= 0 {
+			emit(fb, ins(mir.OSetField, b.into, z, b.field, -1))
+		} else {
+			emit(fb, ins(mir.ORefStore, -1, b.into, z, -1))
+		}
+	}
+}
+
+// take is a self-update's receiver (selfUpdate): node, the syntax node
+// of the receiver, until lowerExpr reads it; base and field, the record
+// local and the field the assignment writes; cur, the receiver's value
+// once read (readTaken).
+type take { node int, base int, field int, cur int }
+
+let noTake = take{node: -1, base: -1, field: -1, cur: -1}
+
+// selfUpdate is the receiver of rhs, as a node index, when the assignment
+// lhs = rhs is a self-update p = p.M(args), p a chain of fields from a
+// local or a parameter of this frame, else -1. Its receiver may be taken
+// out of p for the update (takeOut) whatever the arguments do: the take-out
+// comes after every operand is evaluated, right before the update, so each
+// operand reads and writes p as it was, and the receiver is the value read
+// before them (left to right; a write an operand makes to p leaves the
+// receiver's value as it was, by its count, as it does today).
+func selfUpdate(pb mut Pb, fb mut Fb, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ce = match syntax.ViewOf(tr, rhs) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return -1
+	}
+	let recv = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as se:
+		se.X
+	case _:
+		return -1
+	}
+	if (try placeRoot(pb, fb, lhs)) < 0 || !(try samePlace(pb, fb, recv, lhs)) {
+		return -1
+	}
+	dense.Index(recv)
+}
+
+// bindingOf is the binding the name n resolves to, as fb.vars keys it,
+// or -1.
+func bindingOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, (try pnode(pb, fb, n))) {
+	case bind.Declared as dc:
+		dense.Index(dc.At)
+	case _:
+		-1
+	}
+}
+
+// placeRoot is the binding of the local or parameter a chain of fields
+// n starts from, or -1 for any other place.
+func placeRoot(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.Name:
+		let k = (try bindingOf(pb, fb, n))
+		match fb.vars.Get(k) {
+		case option.Some:
+			k
+		case option.None:
+			-1
+		}
+	case syntax.SelectorExpr as se:
+		(try placeRoot(pb, fb, se.X))
+	case _:
+		-1
+	}
+}
+
+// samePlace is whether the chains of fields x and y name the same place.
+func samePlace(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.Name:
+		match syntax.ViewOf(tr, y) {
+		case syntax.Name:
+			let k = (try bindingOf(pb, fb, x))
+			k >= 0 && k == (try bindingOf(pb, fb, y))
+		case _:
+			false
+		}
+	case syntax.SelectorExpr as a:
+		match syntax.ViewOf(tr, y) {
+		case syntax.SelectorExpr as b:
+			(try text(pb, fb, a.Sel)) == (try text(pb, fb, b.Sel)) && (try samePlace(pb, fb, a.X, b.X))
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// readTaken reads a self-update's receiver out of the place the
+// assignment writes (fb.take), the base local placeRead left.
+func readTaken(pb mut Pb, fb mut Fb) int {
+	let t = newLocal(fb, pb.tab.Types[fb.locals[fb.take.base]].Fields[fb.take.field].T)
+	emit(fb, ins(mir.OField, t, fb.take.base, fb.take.field, -1))
+	fb.take = take{..fb.take, node: -1, cur: t}
+	t
+}
+
+// takeOut empties the place a self-update writes (fb.take) right before
+// its update, once every operand is evaluated: when the update v is the
+// last op emitted and updates the receiver's value in place when it is
+// unique (an Append, a Put, a Delete, a byte append, a Grow), the field
+// and the chain it is read out of are emptied (releaseFields), so the
+// receiver holds its value's only count and the update writes it in place
+// where a shared value is copied whole. A failure or a defect of an
+// operand comes before it, so the place keeps its value.
+func takeOut(fb mut Fb, mark int, v int) {
+	let t = fb.take
+	fb.take = noTake
+	if t.cur < 0 || fb.code.Len() == 0 || fb.backs.Len() != mark && !releasable(fb, mark) {
+		return
+	}
+	let last = fb.code[fb.code.Len()-1]
+	if last.D != v || !updatesInPlace(last, t.cur) {
+		return
+	}
+	fb.code = fb.code[0 : fb.code.Len()-1]
+	releaseFields(fb, mark, []int{})
+	let z = newLocal(fb, fb.locals[t.cur])
+	emit(fb, ins(mir.OZero, z, -1, -1, -1))
+	emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
+	emit(fb, last)
+}
+
+// updatesInPlace is whether i is an update of the value in local r that
+// the runtime does in place when r's value is unique.
+func updatesInPlace(i mir.Ins, r int) bool {
+	let op = i.Op
+	if op == mir.OAppend || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow || op == mir.OMapPut || op == mir.OMapDelete {
+		return i.A == r
+	}
+	op == mir.OExt && i.S == "concat" && i.Xs.Len() == 2 && i.Xs[0] == r && i.Xs[1] != r
+}
+
 // storeBacks emits the backs pushed since mark, innermost first, and
 // drops them.
 func storeBacks(fb mut Fb, mark int) {
@@ -846,6 +1047,8 @@ func emitBacks(fb mut Fb, bs []back) {
 			emit(fb, ins(mir.OSetField, b.into, b.from, b.field, -1))
 		} else if b.index == refBack {
 			emit(fb, ins(mir.ORefStore, -1, b.into, b.from, -1))
+		} else if b.index == loadBack {
+			emit(fb, ins(mir.ORefLoad, b.into, b.from, -1, -1))
 		} else {
 			emit(fb, ins(mir.OSetIndex, b.into, b.from, b.index, -1))
 		}
@@ -861,7 +1064,7 @@ func afterCall(fb mut Fb, mark int) {
 	}
 	let at = fb.code.Len() - 1
 	let c = fb.code[at]
-	if c.Op != mir.OCall || c.B < 0 {
+	if c.Op != mir.OCall && c.Op != mir.OCallClo || c.B < 0 {
 		storeBacks(fb, mark)
 		return
 	}

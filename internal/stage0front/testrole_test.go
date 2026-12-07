@@ -44,7 +44,7 @@ func TestTestPackageChecksAlikeAsRoot(t *testing.T) {
 			// import's by its path: that label is the one difference a
 			// shared load sets for the root it lowers (TEST-one r2, R2-2.1).
 			a := celltestLines(alone)
-			b := strings.ReplaceAll(celltestLines(imported), "gen/celltest.", "main.")
+			b := strings.ReplaceAll(celltestLines(imported), "cellmod/celltest.", "main.")
 			if a != b {
 				t.Fatalf("celltest checks differently as the root and as an import\n--- celltest/mem.ergo\n%s\n--- as root\n%s--- as an import\n%s", files["celltest/mem.ergo"], a, b)
 			}
@@ -86,7 +86,7 @@ func testRoleModule(seed uint64) (map[string]string, int) {
 	}
 	cell.WriteString("}\n")
 	var mem strings.Builder
-	mem.WriteString("import gen/cell\n")
+	mem.WriteString("import cellmod/cell\n")
 	complete := 0
 	for k := range r.IntN(3) + 1 {
 		all := true
@@ -117,9 +117,9 @@ func testRoleModule(seed uint64) (map[string]string, int) {
 	}
 	mem.WriteString("\ntest Reads(c cell.Cell) { assert c.Get0() == c.Get0() }\n")
 	return map[string]string{
-		"ergo.mod":          "module gen\n",
+		"ergo.mod":          "module cellmod\n",
 		"cell/cell.ergo":    cell.String(),
 		"celltest/mem.ergo": mem.String(),
-		"user/user.ergo":    "import gen/celltest\n\ntest S { assert true }\n",
+		"user/user.ergo":    "import cellmod/celltest\n\ntest S { assert true }\n",
 	}, min(complete, 2)
 }

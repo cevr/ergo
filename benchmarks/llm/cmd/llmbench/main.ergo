@@ -18,6 +18,7 @@
 // Generate. One unit is one exchange: the cost of a replayed ask from
 // its line to its turn.
 
+import io
 import llm
 import llm/memory
 import llm/recorded
@@ -39,16 +40,16 @@ func reply(r int) []llm.Delta {
 	ds
 }
 
-func bench(kind string, n int) int needs Ambient {
+func bench(kind string, n int) int needs os.Ambient {
 	let mut t = 0
 	if kind == "fold" {
 		for r in 0..n/part {
-			t = t + len(llm.Fold(reply(r)).Text)
+			t = t + llm.Fold(reply(r)).Text.Len()
 		}
 	}
 	if kind == "policy" {
 		let script = memory.Scripted{Replies: []memory.Reply{memory.Says{Deltas: []llm.Delta{llm.Text{Text: "ok"}}, Stop: llm.Ended, Usage: llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0}}}}
-		let retry = llm.Retry{Inner: llm.Fallback{Members: []llm.Model{script}}, Schedule: schedule.Recurs(3), Clock: time.NewHost(), Sleep: NewLiveScheduler()}
+		let retry = llm.Retry{Inner: llm.Fallback{Members: []llm.Model{script}}, Schedule: schedule.Recurs(3), Clock: time.NewHost(), Sleep: time.NewLiveScheduler()}
 		let m = llm.NewMetered(retry)
 		let r = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "q"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 		for _ in 0..n {
@@ -56,7 +57,7 @@ func bench(kind string, n int) int needs Ambient {
 			case _:
 				return -1
 			}
-			t = t + len(turn.Text)
+			t = t + turn.Text.Len()
 		}
 		t = t + llm.Used(m).Output
 	}
@@ -77,22 +78,22 @@ func bench(kind string, n int) int needs Ambient {
 			case _:
 				return -1
 			}
-			t = t + len(got.Text)
+			t = t + got.Text.Len()
 		}
 	}
 	t
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: llmbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "llmbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

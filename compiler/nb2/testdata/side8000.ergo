@@ -1,0 +1,26 @@
+// package prog
+
+// side8000: dense.SideSet through a field of a local, as
+// compiler/check/bind.Join sets its Uses: each write is in place, so 8000
+// writes cost work linear in 8000 (T-OPUS-NATIVE-APPEND-COST).
+// It prints the length, the last value and the sum of every update, so
+// a single lost update changes the answer.
+import dense
+
+type Row {}
+
+type Uses { at dense.Side[Row, int], n int }
+
+func Main(argc int) string {
+	let mut u = Uses{at: dense.NewSide[Row, int](0), n: 0}
+	let mut c = dense.NewCount[Row]()
+	for i in 0..8000 {
+		let id = dense.Next(&c)
+		dense.SideSet(&u.at, id, i*3+1)
+	}
+	let mut sum = 0
+	for i in 0..8000 {
+		sum = sum + dense.SideOf(u.at, dense.IDAt(c, i))
+	}
+	"rows \(dense.Total(c)) last \(dense.SideOf(u.at, dense.IDAt(c, 8000-1))) sum \(sum) argc \(argc)"
+}

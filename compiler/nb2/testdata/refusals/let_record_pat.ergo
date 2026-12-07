@@ -1,0 +1,9 @@
+// let_record_pat: a let binding a record pattern.
+type Has { r int }
+
+func has(n int) Has { Has{n} }
+
+func Main(argc int) string {
+	let Has{r} = has(argc + 2)
+	"\(r)"
+}

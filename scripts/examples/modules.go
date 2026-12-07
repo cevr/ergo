@@ -79,6 +79,15 @@ func loadModule(dir, name string) (*program, []string) {
 	if err != nil {
 		return nil, []string{err.Error()}
 	}
+	// One load of the module's package folders, as a program of packages
+	// reads its own (GS31a): the mapped assets every folder of the module
+	// admits come from the checks of all of them (mappedAssets).
+	p.checked = loadPackageFolders(dir, entries)
+	p.mapped = mappedAssets(p.checked)
+	defer func() {
+		p.checked = nil
+		p.mapped = nil
+	}()
 	var problems []string
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	present := map[string]bool{}

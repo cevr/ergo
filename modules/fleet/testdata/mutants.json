@@ -333,6 +333,30 @@
     {"name":"fleet-tcp-serve-one-worker","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"modules/fleet/tcp/serve.ergo","decl":"serveConn","from":"if ServeBound-free.Len() > started {","to":"if started == 0 {","rule":"A connection's reader starts a worker while every worker it has holds a call, so a call whose handler blocks delays no other call on the connection (law overtaking.NoHeadOfLine under slowFirst: with one worker the second call is never answered, and the run hangs until the runner's budget ends it; models/fleet ServeDesign.NoHeadOfLine).","anchor":{"tests":["modules/fleet/tcp:law:overtaking.NoHeadOfLine"]},"killers":["modules/fleet/tcp:law:overtaking.NoHeadOfLine"]},
     {"name":"fleet-wire-trailing-bytes-kept","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"modules/fleet/wire/wire.ergo","decl":"Decode","from":"if r.Path() != \"the end\" {","to":"if r.Path() == \"past the input\" {","rule":"A payload with bytes after its value is Malformed, not the value (law LongerFails).","anchor":{"tests":["modules/fleet/wire:law:LongerFails"]},"killers":["modules/fleet/wire:law:LongerFails"]},
     {"name":"fleet-wire-version-unchecked","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"modules/fleet/wire/wire.ergo","decl":"Decode","from":"if s.Len() == 0 || int(s[0]) != Version {","to":"if s.Len() == 0 {","rule":"A payload of another version is Malformed, so the owner runs nothing (law OtherVersionFails; models/fleet ServeDesign.OtherVersionNeverRuns).","anchor":{"tests":["modules/fleet/wire:law:OtherVersionFails"]},"killers":["modules/fleet/wire:law:OtherVersionFails"]},
-    {"name":"fleet-wire-length-unbounded","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"modules/fleet/wire/wire.ergo","decl":"text","from":"if r.broken || n > uint64(r.s.Len()-r.at) {","to":"if r.broken {","rule":"A length is checked against the bytes left before it is read: a length past the input is Malformed, never a read past it (law CutShortFails: a cut payload's string length runs past its end; law AnyBytesEndTyped).","anchor":{"tests":["modules/fleet/wire:law:CutShortFails"]},"killers":["modules/fleet/wire:law:CutShortFails"]}
+    {"name":"fleet-wire-length-unbounded","origin":"wf10 FLEET-REMOTE-FRAMED r2","file":"modules/fleet/wire/wire.ergo","decl":"text","from":"if r.broken || n > uint64(r.s.Len()-r.at) {","to":"if r.broken {","rule":"A length is checked against the bytes left before it is read: a length past the input is Malformed, never a read past it (law CutShortFails: a cut payload's string length runs past its end; law AnyBytesEndTyped).","anchor":{"tests":["modules/fleet/wire:law:CutShortFails"]},"killers":["modules/fleet/wire:law:CutShortFails"]},
+    {
+      "name": "fleet-wal-put32-unmasked", "origin": "wf10 V-FLEET-CONV-AND-TESTS",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "put32",
+      "from": "\t\tb.WriteByte(byte(n >> 24 & 0xff))\n\t\tb.WriteByte(byte(n >> 16 & 0xff))\n\t\tb.WriteByte(byte(n >> 8 & 0xff))\n\t\tb.WriteByte(byte(n & 0xff))",
+      "to": "\t\tb.WriteByte(byte(n >> 24))\n\t\tb.WriteByte(byte(n >> 16))\n\t\tb.WriteByte(byte(n >> 8))\n\t\tb.WriteByte(byte(n))",
+      "rule": "put32 masks each shifted byte before converting to byte so magic numbers, page sizes, and salts above 255 do not fault under checked conversions (laws TailShipsEveryCommitAcrossRestarts, TailRefusesARestartPastItsCursor).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts", "modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]
+    },
+    {
+      "name": "fleet-pages-putuint32-unmasked", "origin": "wf10 V-FLEET-CONV-AND-TESTS",
+      "file": "modules/fleet/owner/pages.ergo", "decl": "putUint32",
+      "from": "\tb.WriteByte(byte(n >> 24 & 0xff))\n\tb.WriteByte(byte(n >> 16 & 0xff))\n\tb.WriteByte(byte(n >> 8 & 0xff))\n\tb.WriteByte(byte(n & 0xff))",
+      "to": "\tb.WriteByte(byte(n >> 24))\n\tb.WriteByte(byte(n >> 16))\n\tb.WriteByte(byte(n >> 8))\n\tb.WriteByte(byte(n))",
+      "rule": "putUint32 masks each shifted byte before converting to byte so page sizes, counts, and page numbers above 255 do not fault under checked conversions (law PagesRoundTripAboveAByte).",
+      "anchor": {"tests": ["modules/fleet/owner:law:PagesRoundTripAboveAByte"]}, "killers": ["modules/fleet/owner:law:PagesRoundTripAboveAByte"]
+    },
+    {
+      "name": "fleet-wire-zigzag-encode", "origin": "wf10 V-FLEET-CONV-AND-TESTS",
+      "file": "modules/fleet/wire/wire.ergo",
+      "from": "putVarint(o, bits.Unsigned64(n<<1)^bits.Unsigned64(n>>63))",
+      "to": "putVarint(o, uint64(n<<1)^uint64(n>>63))",
+      "rule": "Zigzag encoding converts signed shifts to uint64 with bits.Unsigned64 rather than checked uint64(n<<1)^uint64(n>>63), which faults on negative int64 values (laws RoundTrips, AgreesWithJSON).",
+      "anchor": {"tests": ["modules/fleet/wire:law:RoundTrips"]}, "killers": ["modules/fleet/wire:law:RoundTrips", "modules/fleet/wire:law:AgreesWithJSON"]
+    }
   ]
 }

@@ -42,3 +42,15 @@ func packagesRunTo(dirs []string, srcs []string, want int) bool {
 		res.Kind == interp.RValue && res.V.N == want
 	}
 }
+
+let fnValLib = "func Twice(n int) int { n * 2 }\n"
+
+let fnValMain = "import m/lib\n\nfunc Main(argc int) int {\n\tlet f = lib.Twice\n\tf(21)\n}\n"
+
+// ImportedFunctionIsAValue: 2026-12-04, another package's function named
+// as a value (let f = strconv.Itoa) was refused: the selector had a
+// value only at a call ("name: Itoa of type func is no local or
+// function"; Go 2; refusals_s/pkg_fn_val).
+test ImportedFunctionIsAValue {
+	assert packagesRunTo([]string{".", "./lib"}, []string{fnValMain, fnValLib}, 42)
+}

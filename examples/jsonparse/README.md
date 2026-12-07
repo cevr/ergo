@@ -3,11 +3,14 @@
 A JSON parser written in Ergo: RFC 8259 text to a tree of values, and the tree back to text. A text that is not JSON fails at its first byte that is not, with the line and column.
 
 ```sh
-jsonparse fmt FILE            # FILE indented
-jsonparse min FILE            # FILE on one line
-jsonparse get POINTER FILE    # the value at POINTER (RFC 6901), indented
-jsonparse check FILE          # how many values FILE holds and how deep they nest
-jsonparse gen -seed S -n N    # write the workload: an array of N records for seed S
+jsonparse fmt [-flat] FILE              # FILE indented
+jsonparse min [-flat] FILE              # FILE on one line
+jsonparse get [-flat] POINTER FILE      # the value at POINTER (RFC 6901), indented
+jsonparse check [-flat] FILE            # how many values FILE holds and how deep they nest
+jsonparse stats [-tree] FILE            # values of each kind, depth, distinct keys
+jsonparse path [-tree] FILE POINTER     # the value at POINTER (RFC 6901), indented
+jsonparse print [-tree] FILE            # FILE on one line
+jsonparse gen -seed S -n N              # write the workload: an array of N records for seed S
 ```
 
 ```text
@@ -29,33 +32,38 @@ jsonparse: malformed.json:3:19: expected a value, found ","
 ## What it shows
 
 - **A machine in the parser.** A number is read by the machine `json.Numeral` (start, minus, zero, whole, point, fraction, mark, sign, power); each byte is a signal of its class, and the grammar is its step function. Its laws are proved on its graph (`ExponentTakesASign`, `FractionFollowsZero`: a run reaches the path) or tested (`ZeroEndsItsInteger`).
-- **Unions and exhaustive `match`.** `json.Value` is a union of six variants; `Count`, `Depth`, the printers and the pointer walk are matches the checker holds total.
-- **Typed failures with positions.** `json.Parse` fails with `json.Malformed{Offset, Line, Col, Reason}`; `json.Get` fails with `BadPointer | NoValue`; `app.Load` turns them into the line the user reads.
+- **Unions and exhaustive `match`.** `json.Value` is a union of six variants; `Count`, `Depth`, `StatsOf`, the printers and the pointer walk are matches the checker holds total.
+- **Typed failures with positions.** `json.Parse` fails with `text.Malformed{Offset, Line, Col, Reason}`; `json.Get` fails with `BadPointer | NoValue`; `app.Load` turns them into the line the user reads.
 - **Laws against models.** `json.PrintParsesBack` prints generated values both ways and reads them back; `json.PointersReachTheirPlaces` gets every place of a generated value by its pointer. `app.Documents.Repeatable` is the document contract's law, run on both providers.
 
-## The flat tree (`-flat`)
+## The dense flat tree (`-flat` / `stats`, `path`, `print`)
 
-`fmt`, `min`, `get` and `check` take `-flat` after the command word. They then read the document into the tree of package `flat`, which has the data-oriented layout of Yuku's and Zig's ASTs:
-- every value is a `flat.Node` (`Kind`, `A`, `B`: 12 bytes) in one slice, named by a dense `flat.NodeId`;
-- an array's children and an object's key and value ids are a range of a second slice, `Extras`;
-- a number or a plain string is a span of the source, and only a string with an escape or a byte outside ASCII is decoded, into `Pool`.
+`stats`, `path` and `print` default to the dense flat tree of package `flat` (and take `-tree` to use package `json`); `fmt`, `min`, `get` and `check` default to package `json` and take `-flat` for `flat`. Package `flat` uses the data-oriented layout of Yuku's and Zig's ASTs on `dense` stores:
+- every value is named by a 4-byte `dense.ID[Node]` and kept in three hand columns (`kind`, `a`, `b`, 9 bytes with no pointer);
+- array items are runs of a `dense.Pool` of ids, and object members are runs of a `dense.Pool` of `Member`;
+- a number or plain ASCII string is a span of the source; every key and escaped string is interned in `Keys`;
+- children come before their parent, so a single pass in id order computes `StatsOf`.
 
-A document of any size is a handful of growing slices, where package `json`'s tree is one box per value. Its laws hold it to package `json`:
-- `PrintsAsTheTree`: the same text, count and depth;
+Seven laws hold `flat` to `json`:
+- `ViewRoundTrips`;
+- `KeysAreInterned`;
+- `FlatEqualsTree`: the same value and stats;
 - `FailsWhereTheTreeFails`: the same failure at the same byte;
-- `PointersReachTheTreesPlaces`.
+- `PrintRoundTrips`;
+- `PointersReachTheTreesPlaces`;
+- `ChildrenStayInside`.
 
 The receipts compare the two trees on one input.
 
 ## Layout
 
-- `json/`: values, the number machine, the parser, the printers, pointers and the generator, each with its laws beside it.
-- `flat/`: the flat tree, its reader, printers and pointer walk; the laws that tie it to `json/` stand beside its reader.
-- `app/`: the `Documents` contract and the commands (`flat.ergo`: the `-flat` ones), from a document's name to output, error line and status.
+- `json/`: values, stats, the number machine, the parser, the printers, pointers and the generator, each with its laws beside it.
+- `flat/`: the dense flat tree, its reader, printers and pointer walk, with the 7 laws beside them.
+- `app/`: the `Documents` contract, `Side` (`Flat | Plain`) and the commands, from a document's name to output, error line and status.
 - `files/`: `Documents` over a file system (`fs.Files`); `NewDisk` builds one over an `fstest.Memory`, so `Repeatable` runs on it. `memory/`: `Documents` over texts in memory.
 - `workload/`: the generator of the receipts' document.
-- `cmd/jsonparse/main.ergo`: binds `files` over `fs.NewHost()`.
-- `agree/`: tests that hold both trees to what the generator built, over drawn documents with whitespace, bytes that are not UTF-8, control bytes, unknown escapes and pointers past an array's end. `agree/deep/`: the tests past the check-time evaluator's depth: every file of `JSONTestSuite-1ef36fa0/` ([JSONTestSuite](https://github.com/nst/JSONTestSuite)'s `test_parsing` files at that commit, unchanged, with its MIT license; `SOURCE` names the pin) reads as its name says (`y_` accepted, `n_` rejected) into both trees alike, and the depth limit. They replaced cmd/ergo's Go test TestJSONParseAgreesWithControl (wf10 TP-BUILT) and kill its mutants (`testdata/mutants.json`, killer `examples:jsonparse`).
+- `cmd/jsonparse/main.ergo`: binds `files` over `fs.NewHost()` and dispatches both representations over one unified command table.
+- `agree/`: tests that hold both trees to what the generator built, over drawn documents with whitespace, bytes that are not UTF-8, control bytes, unknown escapes and pointers past an array's end. `agree/deep/`: the tests past the check-time evaluator's depth: every file of `JSONTestSuite-1ef36fa0/` ([JSONTestSuite](https://github.com/nst/JSONTestSuite)'s `test_parsing` files at that commit, unchanged, with its MIT license; `SOURCE` names the pin) reads as its name says (`y_` accepted, `n_` rejected) into both trees alike, and the depth limit.
 
 ## The Go control
 

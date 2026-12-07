@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/store
 import compiler/nb2/mir
 import compiler/syntax
@@ -97,7 +98,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	}
 	let vt = match try checkedType(pb, fb, n) {
 	case option.Some as t:
-		try sigOf(s, t.Value)
+		try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
 	case option.None:
 		return refuse("untyped: the checker left a function argument untyped")
 	}
@@ -222,15 +223,62 @@ func paramNames(pb mut Pb, fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[synta
 
 // sigOf is the store signature t names (through own and entry marks),
 // refused when it is none.
-func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Refused {
+func sigOf(s store.Store, kp expr.Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Refused {
 	let k = store.KindOfType(s, t)
 	if k == store.KOwn || k == store.KEntry {
-		return try sigOf(s, store.OperandsOf(s, t)[0])
+		return try sigOf(s, kp, store.OperandsOf(s, t)[0])
+	}
+	// A named function type (type Mapper func(x int) int) is its declared
+	// signature, and an instance of a generic one (Seq[int] of type
+	// Seq[T own] func(yield func(v T) bool)) that signature at its type
+	// arguments (expr.Underlying substitutes them): the pool holds either
+	// already, as the checker typed the call with it.
+	if k == store.KNamed || k == store.KInstance {
+		let mut sm = s
+		match expr.Underlying(&sm, kp, t) {
+		case option.Some as u:
+			if store.TypeCount(sm) == store.TypeCount(s) {
+				return try sigOf(s, kp, u.Value)
+			}
+		case option.None:
+		}
 	}
 	if k != store.KSig || store.OperandsOf(s, t).Len() < 3 {
 		return refuse("closure: a function value of type kind \(k)")
 	}
 	t
+}
+
+// SeqValueCallLowersAsItsSignature: calling a value of an instance of a
+// generic function type of its own package (Seq[int] of type Seq[T own]
+// func(yield func(v T) bool)) lowers by the instance's signature, so for
+// seeded element types and Seq bodies (yield all, stop early, empty) the
+// callback form gives on the interpreter what the for-loop form gives,
+// and both the model's digest. 2026-12-06: sigOf refused the call
+// ("closure: a function value of type kind 10").
+law SeqValueCallLowersAsItsSignature(xs []int, stop int, kind int) {
+	let mut vs = []int{}
+	for x in xs {
+		if vs.Len() < 6 {
+			vs = vs.Append(((x % 50) + 50) % 50)
+		}
+	}
+	let lim = 1 + ((stop%(vs.Len()+1))+vs.Len()+1)%(vs.Len()+1)
+	let k = ((kind % 3) + 3) % 3
+	let et = if k == 0 { "int" } else if k == 1 { "string" } else { "P" }
+	let mut lits = []string{}
+	let mut h = 0
+	let mut m = 0
+	for v in vs {
+		lits = lits.Append(if k == 0 { "\(v)" } else if k == 1 { "\"\(v)\"" } else { "P{\(v)}" })
+		if m < lim {
+			h = h*7 + (if k == 1 { if "\(v)" < "25" { 1 } else { 2 } } else { v }) + 1
+			m = m + 1
+		}
+	}
+	let val = if k == 0 { "e" } else if k == 1 { "if e < \"25\" { 1 } else { 2 }" } else { "e.a" }
+	let src = "type Seq[T own] func(yield func(v T) bool)\n\n" + (if k == 2 { "type P { a int }\n\n" } else { "" }) + "func src() Seq[\(et)] {\n\tSeq[\(et)](func(yield func(v \(et)) bool) {\n\t\tfor e in []\(et){\(strings.Join(lits, ", "))} {\n\t\t\tif !yield(e) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\nfunc val(e \(et)) int { \(val) }\n\nfunc byCall(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tlet s = src()\n\ts(func(e \(et)) bool {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tn < lim\n\t})\n\th*100 + n\n}\n\nfunc byLoop(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tfor e in src() {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tif n >= lim {\n\t\t\tbreak\n\t\t}\n\t}\n\th*100 + n\n}\n\nfunc Main(argc int) int {\n\tlet a = byCall(\(lim))\n\tif a == byLoop(\(lim)) { a } else { -1 }\n}\n"
+	mainRunsTo(src, h*100+m)
 }
 
 // closureOf lowers body, at the node at, to a function of its own whose
@@ -243,7 +291,7 @@ func sigOf(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Ref
 // when the literal stays (captureGuard).
 func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
 	let s = (try typedOf(pb, fb)).S
-	let sg = try sigOf(s, sig)
+	let sg = try sigOf(s, (try typedOf(pb, fb)).K, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
 	if np != names.Len() {
@@ -270,7 +318,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	}
 	let mut ps = []int{}
 	for i in 0..np {
-		ps = ps.Append(try typeIn(pb, fb.pkg, ops[i], sub))
+		ps = ps.Append(try sigParam(pb, fb.pkg, s, ops[i], sub))
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
@@ -283,7 +331,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
-		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, take: noTake}
 		for j, o in outer {
 			let l = newLocal(&cfb, fb.locals[o])
 			cfb.vars = cfb.vars.Put(keys[j], l)
@@ -297,7 +345,12 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		}
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])
-			cfb.vars = cfb.vars.Put(try pnodeIx(pb, fb, nm), l)
+			cfb.vars = cfb.vars.Put((try pnodeIx(pb, fb, nm)), l)
+			// A mut parameter is its caller's place, read and written
+			// through its ref (sigParam).
+			if store.KindOfType(s, ops[j]) == store.KPointer {
+				cfb.refs = cfb.refs.Put((try pnodeIx(pb, fb, nm)), pb.tab.Types[ps[j]].Elem)
+			}
 		}
 		try closureCaps(pb, &cfb, ops[np+2], sub)
 		try lowerBody(pb, &cfb, body)
@@ -431,8 +484,8 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 		}
 	}
 	for l in g.lits {
-		if try litStays(pb, fb, g, l) {
-			fb.stays = fb.stays.Put(try pnodeIx(pb, fb, l), true)
+		if (try litStays(pb, fb, g, l)) {
+			fb.stays = fb.stays.Put((try pnodeIx(pb, fb, l)), true)
 		}
 	}
 	for b in bodies {
@@ -552,7 +605,7 @@ func shareSlot(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.I
 // passed for a parameter of a function type that is not own, or bound by
 // a let whose every use is one of those, in no literal that escapes.
 func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails Refused {
-	match g.trail.Get(try pnodeIx(pb, fb, l)) {
+	match g.trail.Get((try pnodeIx(pb, fb, l))) {
 	case option.Some as c:
 		let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, c.Value))
 		let sg = (try typedOf(pb, fb)).T.Calls[ix-1].Callee.Sig
@@ -577,7 +630,7 @@ func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails
 				return false
 			}
 			for o in g.lits {
-				if o != l && try within(pb, fb, u, o) && !(try within(pb, fb, l, o)) && !(try litStays(pb, fb, g, o)) {
+				if o != l && (try within(pb, fb, u, o)) && !(try within(pb, fb, l, o)) && !(try litStays(pb, fb, g, o)) {
 					return false
 				}
 			}
@@ -585,7 +638,7 @@ func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails
 		return true
 	case option.None:
 	}
-	try useStays(pb, fb, g, l)
+	(try useStays(pb, fb, g, l))
 }
 
 // within is whether the node x lies inside the node o.
@@ -642,7 +695,15 @@ func useStays(pb mut Pb, fb mut Fb, g guard, x dense.ID[syntax.Node]) bool fails
 	} else {
 		match try checkedType(pb, fb, ce.Fun) {
 		case option.Some as t:
-			sigOf(s, t.Value) catch {
+			// A value of a function type another package names
+			// (collections.Seq[int]): its declared signature there.
+			let fs = foreignSig(pb, fb, t.Value) catch { case Refused: return false }
+			match fs {
+			case option.Some as f:
+				return funcParam(f.Value.s, f.Value.t, i)
+			case option.None:
+			}
+			sigOf(s, (try typedOf(pb, fb)).K, t.Value) catch {
 			case Refused:
 				return false
 			}
@@ -650,11 +711,45 @@ func useStays(pb mut Pb, fb mut Fb, g guard, x dense.ID[syntax.Node]) bool fails
 			return false
 		}
 	}
+	funcParam(s, sg, i)
+}
+
+// funcParam is whether the parameter i of the signature sg (in the pool
+// s) is of a function type that is not own: a literal passed for it stays
+// (types.md, Function values 2).
+func funcParam(s store.Store, sg dense.ID[store.TKey], i int) bool {
 	if store.KindOfType(s, sg) != store.KSig {
 		return false
 	}
 	let ops = store.OperandsOf(s, sg)
 	i < ops.Len()-3 && store.KindOfType(s, ops[i]) == store.KSig
+}
+
+// sigIn is a signature t in the pool s.
+type sigIn { s store.Store, t dense.ID[store.TKey] }
+
+// foreignSig is the declared signature of the function type t (of fb's
+// pool) when another package names it (collections.Seq[int]), in that
+// package's pool; none for any other type.
+func foreignSig(pb mut Pb, fb mut Fb, t dense.ID[store.TKey]) option.Option[sigIn] fails Refused {
+	let k = store.KindOfType((try typedOf(pb, fb)).S, t)
+	if k != store.KForeign && k != store.KInstance {
+		return option.None
+	}
+	let (path, name, _) = instanceOf(pb, fb.pkg, (try typedOf(pb, fb)), t)
+	if name == "" {
+		return option.None
+	}
+	let dep = try pkgIndex(pb, path)
+	if dep == fb.pkg {
+		return option.None
+	}
+	match try declaredUnder(pb, dep, name) {
+	case option.Some as u:
+		option.Some{sigIn{s: (try typedAt(pb, dep)).S, t: u.Value}}
+	case option.None:
+		option.None
+	}
 }
 
 // loopAround is whether one of loops holds both the positions lit and
@@ -750,8 +845,30 @@ func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.I
 // parameters standing for sub; with op set, f is an interface value and
 // the call is of its operation op (OIfaceCall).
 func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
-	let s = if at == fb.pkg { (try typedOf(pb, fb)).S } else { (try typedAt(pb, at)).S }
-	let sg = try sigOf(s, sig)
+	let td = if at == fb.pkg { (try typedOf(pb, fb)) } else { try typedAt(pb, at) }
+	let s = td.S
+	// A function type another package names (lib.Mapper) is its declared
+	// signature in that package's pool, its parameters standing for the
+	// instance's arguments.
+	let k = store.KindOfType(s, sig)
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = instanceOf(pb, at, td, sig)
+		let dep = if name == "" { fb.pkg } else { try pkgIndex(pb, path) }
+		// (fb's own package reads its pool from fb's view, which a
+		// declaredUnder that interns would leave behind: sigOf refuses.)
+		if dep != fb.pkg {
+			match try declaredUnder(pb, dep, name) {
+			case option.Some as u:
+				let mut args = []int{}
+				for a in targs {
+					args = args.Append(try typeIn(pb, at, a, sub))
+				}
+				return try callSig(pb, fb, n, f, op, dep, u.Value, args, argNodes)
+			case option.None:
+			}
+		}
+	}
+	let sg = try sigOf(s, td.K, sig)
 	let ops = store.OperandsOf(s, sg)
 	let np = ops.Len() - 3
 	if at != fb.pkg && !emptyRow(s, ops[np+2]) {
@@ -760,8 +877,16 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 	if np != argNodes.Len() {
 		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
 	}
+	let mark = fb.backs.Len()
+	let mut byRef = false
 	let mut args = []int{}
 	for i, an in argNodes {
+		if op == "" && store.KindOfType(s, ops[i]) == store.KPointer {
+			let pt = try sigParam(pb, at, s, ops[i], sub)
+			args = args.Append(try refArg(pb, fb, an, pb.tab.Types[pt].Elem))
+			byRef = true
+			continue
+		}
 		let pt = try typeIn(pb, at, ops[i], sub)
 		args = args.Append(try exprTo(pb, fb, an, pt))
 	}
@@ -773,8 +898,92 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 		try callOp(pb, pb.tab.Types[fb.locals[f]].Key+"\t"+op)
 	}
 	let i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
-	try fallibleCall(pb, fb, n, i, failset, fb.backs.Len())
+	try fallibleCall(pb, fb, n, i, failset, if byRef { mark } else { fb.backs.Len() })
 	d
+}
+
+// funcValue is the function fi of package pkg as a value of type t: a
+// reference to it (OFuncRef); when t takes a mut parameter as a ref
+// (sigParam), a reference to an adapter that reads each such ref into a
+// local, calls fi with the local as its mut argument, and stores the
+// local back through the ref at both exits of the call.
+func funcValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi int, t int) int fails Refused {
+	let r = try funcRef(pb, pkg, fi, []int{})
+	let ft = pb.tab.Types[t]
+	let d = newLocal(fb, t)
+	if ft.Kind != mir.KFunc || !takesRef(pb, ft) {
+		emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+		return d
+	}
+	let key = "nb2.mutval[" + pb.keys[r] + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let cd = try typedAt(pb, pkg)
+		let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+		if !emptyRow(cd.S, ops[ops.Len()-1]) {
+			return refuse("closure: a function value whose function has a mut parameter and a capability row")
+		}
+		let np = ft.Params.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		let mut xs = []int{}
+		for p in ft.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut args = []int{}
+		for j, p in ft.Params {
+			if pb.tab.Types[p].Kind != mir.KRef {
+				args = args.Append(xs[j])
+				continue
+			}
+			let v = newLocal(&af, pb.tab.Types[p].Elem)
+			emit(&af, ins(mir.ORefLoad, v, xs[j], -1, -1))
+			af.backs = af.backs.Append(back{into: xs[j], from: v, field: -1, index: refBack})
+			args = args.Append(v)
+		}
+		af.result = ft.Elem
+		af.failset = ft.Variants
+		let v = newLocal(&af, ft.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: args}, ft.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ft.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ft.Elem, ft.Variants, af.code, af.labels), MutArgs: muts})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	emit(fb, ins(mir.OFuncRef, d, a, -1, -1))
+	d
+}
+
+// takesRef is whether the function type ft takes a parameter by ref (a
+// mut parameter, sigParam).
+func takesRef(pb mut Pb, ft mir.Type) bool {
+	for p in ft.Params {
+		if pb.tab.Types[p].Kind == mir.KRef {
+			return true
+		}
+	}
+	false
+}
+
+// refArg is the ref a call through a function value passes for the mut
+// argument an (a place of type t): the place's value in a slot of its
+// own, which the callee reads and writes through, read back into the place
+// at both exits of the call (a loadBack, then the place's own backs).
+// The place is the callee's alone while the call runs (types.md, Borrows
+// 2), so the slot is the place, as Go's pointer is.
+func refArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], t int) int fails Refused {
+	let v = try mutPlace(pb, fb, an)
+	let r = pinnedSlot(pb, fb, t)
+	emit(fb, ins(mir.ORefStore, -1, r, v, -1))
+	fb.backs = fb.backs.Append(back{into: v, from: r, field: -1, index: loadBack})
+	r
 }
 
 // valueCall is the call n of a value: its callee expression lowered, then

@@ -1,0 +1,25 @@
+// package prog
+
+// fieldorder: s.xs[f(&s)] = g(&s) reads the place s.xs where it stands,
+// before f and g run (EVAL-ORDER-LEFT-TO-RIGHT, docs/decisions.md): the
+// write lands on that value, which is stored back over what f and g wrote
+// to s.xs; their write to s.n stays. nb2 10101; the Go route 500101 (it
+// writes through the slice header g left): listed in oracle-wrong.txt.
+type S { xs []int, n int }
+
+func f(s mut S) int {
+	s.n = s.n + 1
+	s.xs[0] = 50
+	1
+}
+
+func g(s mut S) int {
+	s.xs[1] = 60
+	s.n * 100
+}
+
+func Main(argc int) int {
+	let mut s = S{xs: []int{1, 2, 3}, n: 0}
+	s.xs[f(&s)] = g(&s)
+	s.xs[0]*10000 + s.xs[1] + s.n
+}

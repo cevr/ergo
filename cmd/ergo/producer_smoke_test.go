@@ -232,27 +232,36 @@ func main(){bufio.NewReader(os.Stdin).ReadString('\n');json.NewEncoder(os.Stdout
 		}
 	})
 
-	// A causal sentinel names every caller of producer.Current. The checked
-	// std key needs the producer before checking; emission reuses that
-	// acquisition. build and run still acquire exactly once, through
-	// build.CompilerIdentity, on a miss and on a hit. Commands that print
-	// facts also request their full report identity from the command.
+	// A causal sentinel names the caller of every computation of the
+	// producer identity: the sync.OnceValue that producer.Current guards,
+	// not the memoized reads of Current, which may repeat. The checked std
+	// key needs the producer before checking; emission reuses that
+	// acquisition. build and run still compute it exactly once, first
+	// through build.CompilerIdentity, on a miss and on a hit. Commands that
+	// print facts also request their full report identity from the command.
 	t.Run("lazy-acquisition", func(t *testing.T) {
 		t.Parallel()
 		directory, file := workspace(t)
-		const anchor = "func Current() Identity { return current() }"
+		const anchor = "\treturn sync.OnceValue(func() Identity {\n"
 		const imports = "\t\"runtime/debug\"\n"
-		traced := `func Current() Identity {
-	var pcs [1]uintptr
-	runtime.Callers(2, pcs[:])
-	frame, _ := runtime.CallersFrames(pcs[:]).Next()
-	fmt.Fprintln(os.Stderr, "producer acquisition by "+frame.Function)
-	return current()
-}`
-		lazySource := strings.Replace(strings.Replace(implementation, anchor, traced, 1), imports, "\t\"os\"\n\t\"runtime\"\n"+imports, 1)
-		if !strings.Contains(implementation, anchor) || !strings.Contains(implementation, imports) {
-			t.Fatal("identity owner Current or import anchor is missing")
+		// The named caller is the first frame outside the producer package
+		// and sync: the code whose read forced the computation.
+		traced := anchor + `		func() {
+			pcs := make([]uintptr, 64)
+			frames := runtime.CallersFrames(pcs[:runtime.Callers(1, pcs)])
+			for {
+				frame, more := frames.Next()
+				if !strings.HasPrefix(frame.Function, "github.com/cevr/ergo/internal/producer.") && !strings.HasPrefix(frame.Function, "sync.") || !more {
+					fmt.Fprintln(os.Stderr, "producer acquisition by "+frame.Function)
+					return
+				}
+			}
+		}()
+`
+		if strings.Count(implementation, anchor) != 1 || !strings.Contains(implementation, imports) {
+			t.Fatal("identity computation or import anchor is missing")
 		}
+		lazySource := strings.Replace(strings.Replace(implementation, anchor, traced, 1), imports, "\t\"os\"\n\t\"runtime\"\n"+imports+"\t\"strings\"\n", 1)
 		lazy := producerSmokeOverlays(t, root, directory, ownerPath, map[string]string{"lazy": lazySource})["lazy"]
 		acquisitions := func(stderr []byte) []string {
 			var callers []string
@@ -287,10 +296,11 @@ func main(){bufio.NewReader(os.Stdin).ReadString('\n');json.NewEncoder(os.Stdout
 		for _, args := range [][]string{{"check", file}, {"diagnostics", file}, {"build", bad}} {
 			_, stderr, _ := runSmokeCLI(t, lazy, directory, "", args...)
 			callers := acquisitions(stderr)
-			// The embedded std snapshot (CS1) needs no compiler identity, so
-			// the only acquire is the command's report identity.
-			if len(callers) != 1 || callers[0] == cacheKey {
-				t.Fatalf("ergo %v acquired %v; want the command's report identity alone", args, callers)
+			// The report identity needs the producer, and the law mapper
+			// cache keys by it (build.CompilerIdentity), so it is computed
+			// once; whichever of them reads first forces it.
+			if len(callers) != 1 {
+				t.Fatalf("ergo %v acquired %v; want one acquisition", args, callers)
 			}
 		}
 	})

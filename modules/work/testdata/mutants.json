@@ -349,8 +349,8 @@
       "name": "ws0-gc-keeps-cut-clones",
       "origin": "wf10/semws WS0",
       "file": "modules/work/work/remove.ergo",
-      "from": "\t\t\t} else if taken && strings.HasPrefix(w.Path, t.home+\"/\") && !t.copier.Has(w.Path+\"/.git\") && !t.copier.Has(TombOf(t.home, w.Id)) {\n",
-      "to": "\t\t\t} else if false {\n",
+      "from": "\t\t\tif taken && !t.copier.Has(TombOf(t.home, w.Id)) {\n",
+      "to": "\t\t\tif taken && t.copier.Has(TombOf(t.home, w.Id)) {\n",
       "rule": "A crash between the reservation and the clone leaves Creating, and gc removes its record and its tree once its maker is gone: memory's ToolAgreesWithTheReference (CrashOp, GcOp), StoppedWriterIsFinished.",
       "anchor": {
         "tests": [
@@ -735,8 +735,8 @@
       "name": "ws5e-measured-takes-theirs",
       "origin": "wf10/semws WS5a-early (compounding #6)",
       "file": "modules/work/classes/measured.ergo",
-      "from": "\t\t\treturn (textOf(ours), true)",
-      "to": "\t\t\treturn (textOf(theirs), true)",
+      "from": "\t\t\treturn (option.GetOr(ours, \"\"), true)\n",
+      "to": "\t\t\treturn (option.GetOr(theirs, \"\"), true)\n",
       "rule": "A number both sides measured apart is the lander's (ours): classes' MeasuredIsTheReference.",
       "anchor": {
         "tests": [
@@ -751,8 +751,8 @@
       "name": "ws5e-measured-not-marked",
       "origin": "wf10/semws WS5a-early (compounding #6)",
       "file": "modules/work/classes/measured.ergo",
-      "from": "\t\t\treturn (textOf(ours), true)",
-      "to": "\t\t\treturn (textOf(ours), false)",
+      "from": "\t\t\treturn (option.GetOr(ours, \"\"), true)\n",
+      "to": "\t\t\treturn (option.GetOr(ours, \"\"), false)\n",
       "rule": "A file with a number both sides measured apart is marked to be measured again: classes' MeasuredIsTheReference.",
       "anchor": {
         "tests": [
@@ -767,8 +767,8 @@
       "name": "ws5e-lines-keep-removed",
       "origin": "wf10/semws WS5a-early (compounding #6)",
       "file": "modules/work/classes/classes.ergo",
-      "from": "\t\tif line != \"\" && has(b, line) && !has(t, line) {",
-      "to": "\t\tif false {",
+      "from": "\t\tif line != \"\" && slices.Contains(b, line) && !slices.Contains(t, line) {\n",
+      "to": "\t\tif false {\n",
       "rule": "A line theirs removed is not in the merge: classes' LinesAreTheReference.",
       "anchor": {
         "tests": [
@@ -783,8 +783,8 @@
       "name": "ws5e-text-merge-blind",
       "origin": "wf10/semws WS5a-early (compounding #6)",
       "file": "modules/work/classes/text.ergo",
-      "from": "\t\tif sameLines(os, bs) {",
-      "to": "\t\tif false {",
+      "from": "\t\tif slices.Equal(os, bs) {\n",
+      "to": "\t\tif false {\n",
       "rule": "The line merge takes theirs' change where ours left the base: classes' TextIsDiff3.",
       "anchor": {
         "tests": [
@@ -1267,8 +1267,8 @@
       "name": "wg1-gc-id-takes-all",
       "origin": "wf10/semws WG1",
       "file": "modules/work/work/remove.ergo",
-      "from": "\t\t\tw.Id == i.Value\n",
-      "to": "\t\t\ti.Value != \"\"\n",
+      "from": "\t\tw.Id == i.Value\n",
+      "to": "\t\ti.Value != \"\"\n",
       "rule": "gc -id purges that entry only: PurgingTouchesOneEntry.",
       "anchor": {
         "tests": [
@@ -1411,8 +1411,8 @@
       "name": "wg1-memory-lock-shared",
       "origin": "wf10/semws WG1",
       "file": "modules/work/memory/hooks.ergo",
-      "from": "\tif t.Get(key) != None {\n\t\treturn false",
-      "to": "\tif false {\n\t\treturn false",
+      "from": "\t\tif t.Get(key) != option.None {\n\t\t\treturn (false, t)\n",
+      "to": "\t\tif false {\n\t\t\treturn (false, t)\n",
       "rule": "A held key is not held again by another holder: Lock.HoldExcludes on memory.Lock.",
       "anchor": {
         "tests": [
@@ -2979,8 +2979,8 @@
       "name": "m1-trash-purged-at-once",
       "origin": "wf10/semws verify r1 M1",
       "file": "modules/work/work/remove.ergo",
-      "from": "if old && at >= w.Until && w.Moving",
-      "to": "if old && w.Moving",
+      "from": " && at >= w.Until && InTrash(w.Path)",
+      "to": " && InTrash(w.Path)",
       "rule": "The trash gc -idle makes waits IdleTrash before any gc purges it (memory's IdleTrashWaitsADay).",
       "anchor": {
         "tests": [
@@ -3059,6 +3059,7 @@
       "name": "b4-guard-origin-only",
       "origin": "wf10/semws verify r1 B4",
       "file": "modules/work/git/git.ergo",
+      "decl": "GuardPushes",
       "from": "\tfor name in exec.Split(try answer(v, root, []string{\"remote\"})) {\n",
       "to": "\tfor name in []string{\"origin\"} {\n",
       "rule": "The push guard covers every remote (git's LocalsRemotesAndGuards).",
@@ -3235,8 +3236,8 @@
       "name": "b24-fake-answers-unmodelled-script",
       "origin": "wf10 WORK-B24-FALLOUT",
       "file": "modules/work/memory/hooks.ergo",
-      "from": "\tstrings.HasPrefix(lines[len(lines)-1], \"exit \")\n",
-      "to": "\tfalse && strings.HasPrefix(lines[len(lines)-1], \"exit \")\n",
+      "from": "\tif install == \"\" || shellScript(c) != install {\n\t\treturn exec.NotFound{Name: c.Name}\n",
+      "to": "\tif install == \"\" || shellScript(c) != install {\n\t\treturn exec.Result{Status: 0, Stdout: \"\", Stderr: \"\"}\n",
       "rule": "A memory fake that does not model a script stating its own status answers exec.NotFound, never status 0: exec.Runner.ShellRunsAsWritten for Runner, Serving and PackageManager.",
       "anchor": {
         "tests": [

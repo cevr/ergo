@@ -251,7 +251,7 @@ func floatOf(s string) (float64, bool) {
 		let t = if s[0] == byte('-') || s[0] == byte('+') { s[1:] } else { s }
 		let word = if t == ".nan" || t == ".NaN" || t == ".NAN" { "NaN" } else if s[0] == byte('-') { "-Inf" } else { "Inf" }
 		return (strconv.ParseFloat(word) catch {
-		case _:
+		case strconv.Malformed | strconv.OutOfRange:
 			return (0.0, false)
 		}, true)
 	}
@@ -264,7 +264,7 @@ func floatOf(s string) (float64, bool) {
 	}
 	let text = if s[0] == byte('+') { s[1:] } else { s }
 	(strconv.ParseFloat(if isIntText(s) { text } else { floatSpelling(s) }) catch {
-	case _:
+	case strconv.Malformed | strconv.OutOfRange:
 		return (0.0, false)
 	}, true)
 }

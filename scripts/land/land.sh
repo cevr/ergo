@@ -5,7 +5,8 @@
 # always-checks, the regenerate commit, then under one lock: the candidate to
 # the hub, a fast-forward of the hub's main, origin's main, the work base.
 #
-#   land.sh precheck --head BRANCH=HASH...   pre-check heads; one OK or HOLD line each
+#   land.sh precheck --head BRANCH=HASH...   pre-check heads; one OK or HOLD line each, and
+#                                            a REFUSED line per failed source count (run does it first)
 #   land.sh run --group G --mode ordinary|bump --head BRANCH=HASH... [--verify CMD]...
 #                                            land the heads (log: $LAND_LOG_DIR/gG.log)
 #   land.sh status                           the begun landing, if any, and whether it runs
@@ -154,6 +155,8 @@ base_head() { git -C "$BASE" rev-parse --verify --quiet HEAD; }
 # its hash, or when it conflicts in a source file with main or with a head
 # before it. A conflict in derived files alone takes the head's side of them
 # ("theirs"), and that head ends the group: a later head waits for the next.
+# Then it runs the source counts on the trial merge of the heads it passes,
+# and fails, after every HOLD and REFUSED line, when any count is over.
 precheck() {
   main=$(hub_main) || fail "the hub $HUB has no main"
   held=0
@@ -197,7 +200,42 @@ precheck() {
       [ "$side" = ours ] || ended=$b
     fi
   done <"$1"
+  source_counts "$main" "$2" || held=$((held + 1))
   [ "$held" -eq 0 ]
+}
+
+# batch_tree prints the tree the landing would test: main ($1) with each
+# head of $2 ("BRANCH HASH SIDE" lines) merged in order, a head that takes
+# its side of a derived file merged with -X theirs. Each step is a trial
+# merge (git merge-tree) on a commit object that no ref names; nothing is
+# checked out.
+batch_tree() {
+  bt_c=$1
+  bt_t=$(git -C "$HUB" rev-parse --verify --quiet "$1^{tree}") || return 2
+  while read -r bt_b bt_h bt_s; do
+    bt_x=
+    [ "$bt_s" = ours ] || bt_x=-Xtheirs
+    bt_out=$(git -C "$HUB" merge-tree --write-tree --no-messages $bt_x "$bt_c" "$bt_h")
+    [ $? -le 1 ] || return 2
+    bt_t=$(printf '%s\n' "$bt_out" | head -n 1)
+    bt_c=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
+      git -C "$HUB" commit-tree "$bt_t" -p "$bt_c" -p "$bt_h" -m "land: pre-check trial merge of $bt_b") || return 2
+  done <"$2"
+  echo "$bt_t"
+}
+
+# source_counts runs, on the batch's trial merge tree, every check of the
+# lander that reads only source text, against main ($1) with the heads of
+# $2: today the Unreachable ratchet (the rest build or run Go). It prints
+# each refusal with the line the landing's own check prints, so a count a
+# landing would fail refuses it before a group, log, state or lease exists.
+source_counts() {
+  sc_tree=$(batch_tree "$1" "$2") || { echo "REFUSED: the trial merge of the batch failed: refused in precheck: nothing claimed"; return 1; }
+  sc_max=${UNREACHABLE_MAX:-$(unreachable_count "$1" "$HUB")}
+  sc_have=$(unreachable_count "$sc_tree" "$HUB")
+  [ "$sc_have" -le "$sc_max" ] && return 0
+  echo "REFUSED $(unreachable_line "$sc_have" "$sc_max"): refused in precheck: nothing claimed"
+  return 1
 }
 
 # lane_fix prints the fetch that moves the hub's branch $1 (at $3) to $2
@@ -338,15 +376,20 @@ merge_tip() {
 }
 
 # unreachable_count counts the Unreachable( calls of the Ergo source at
-# commit $1, or in the worktree (untracked files too) when $1 is empty.
+# commit or tree $1, or in the worktree (untracked files too) when $1 is
+# empty, of the repository $2 (empty: the current directory).
 unreachable_count() {
+  uc_dir=${2:-.}
   if [ -n "$1" ]; then
     set -- "$1"
   else
     set -- --untracked
   fi
-  git grep -F -e 'Unreachable(' "$1" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l
+  git -C "$uc_dir" grep -F -e 'Unreachable(' "$1" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l
 }
+
+# unreachable_line is the Unreachable ratchet's line: $1 calls, at most $2.
+unreachable_line() { echo "Unreachable ratchet: $1 calls, at most $2"; }
 
 # vline NAME CMD... runs one line of the Light verify. A failed line is
 # counted and named at the end, and the lines after it still run; it
@@ -378,7 +421,7 @@ lander_cheap() {
   fi
   max=${UNREACHABLE_MAX:-$(unreachable_count "$P")}
   have=$(unreachable_count '')
-  vline "Unreachable ratchet: $have calls, at most $max" [ "$have" -le "$max" ] || return 1
+  vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
     echo "-- go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax (skipped: LAND_TOOLS=skip)"
     echo "-- the std checks (skipped: LAND_TOOLS=skip)"
@@ -491,9 +534,13 @@ after_landing() {
     after "$1" "$G" "$AFTER" </dev/null >>"$a" 2>&1 3>&- 8>&- 9>&- &
 }
 
-# land_base fast-forwards the base and ends the landing.
+# land_base fast-forwards the base to the landed candidate and ends the
+# landing. The hash is named before the fetch: another process that fetches
+# into the base between the two commands rewrites FETCH_HEAD, so merging
+# FETCH_HEAD lands another commit or fails (Landing 460, 2026-12-06T07:36Z).
 land_base() {
-  git -C "$BASE" fetch -q "$HUB" main && git -C "$BASE" merge -q --ff-only FETCH_HEAD ||
+  h=${C:-$(git -C "$HUB" rev-parse main)}
+  git -C "$BASE" fetch -q "$HUB" main && git -C "$BASE" merge -q --ff-only "$h" ||
     { echo "landing step failed: base"; failed 4; }
   exec 9>&-
   mark base
@@ -705,11 +752,14 @@ cmd_run() {
   [ ! -e "$LOG" ] && [ ! -e "$STATE_DIR/g$G.state" ] || fail "group $G was used already ($LOG)"
   [ -z "$(git -C "$LANE" status --short --untracked-files=no)" ] || fail "the batch lane $LANE is dirty"
   P=$(hub_main) || fail 'the hub has no main'
-  printf '%s' "$HEADS" >"$HF.in"
-  pre=$(precheck "$HF.in" "$HF")
+  tmp=$(mktemp) || fail 'mktemp'
+  printf '%s' "$HEADS" >"$tmp.in"
+  pre=$(precheck "$tmp.in" "$tmp")
   r=$?
   printf '%s\n' "$pre"
-  [ "$r" = 0 ] || fail "the pre-check holds a head; nothing begun"
+  rm -f "$tmp.in"
+  [ "$r" = 0 ] || { rm -f "$tmp"; fail "the pre-check holds a head or refuses a source count; nothing begun"; }
+  mv -f "$tmp" "$HF" || fail "cannot write $HF"
   printf '%s' "$VERIFY" >"$VF"
   printf 'group=%s\nmode=%s\nmain=%s\nattempt=1\npid=%s\nstep=begin\n' "$G" "$MODE" "$P" "$$" >"$SF"
   out=$(lease_begin 1) || { mv -f "$SF" "$STATE_DIR/g$G.state"; fail "landing-begin refused: $out$(stale_said "$out")"; }

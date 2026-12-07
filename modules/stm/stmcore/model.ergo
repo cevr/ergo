@@ -1,0 +1,400 @@
+import core
+import gen
+import machines
+
+// ProtoActor identifies one of two concurrent transactions in the protocol model.
+type ProtoActor = ProtoT1{} | ProtoT2{}
+
+// LockHolder identifies who currently holds the serial lock.
+type LockHolder = LockFree{} | HeldT1{} | HeldT2{}
+
+// ProtoPhase is a transaction's lifecycle state in the protocol model.
+type ProtoPhase = ProtoIdle{} | ProtoRunning{} | ProtoParked{}
+
+// Op is one protocol step an ProtoActor performs.
+type ProtoOp = OpBegin{} | OpReadA{} | OpWriteA{} | OpWriteB{} | OpCommit{} | OpFail{} | OpRetry{} | OpWake{}
+
+// ProtoSignal pairs an actor with an operation.
+type ProtoSignal = T1Act{Op ProtoOp} | T2Act{Op ProtoOp}
+
+// ProtoState models the serial lock, two committed cells, live in-place
+// cells, undo log, waiter latches, and safety flags.
+type ProtoState {
+	CommittedA           bool,
+	CommittedB           bool,
+	CellA                bool,
+	CellB                bool,
+	LockOwner            LockHolder,
+	HasUndoA             bool,
+	UndoA                bool,
+	HasUndoB             bool,
+	UndoB                bool,
+	P1                   ProtoPhase,
+	P2                   ProtoPhase,
+	Waiter1              bool,
+	Waiter2              bool,
+	LatchOpen1           bool,
+	LatchOpen2           bool,
+	DirtyObserved        bool,
+	UnlockedUnregistered bool,
+}
+
+func phaseOf(s ProtoState, who ProtoActor) ProtoPhase {
+	match who {
+	case ProtoT1:
+		s.P1
+	case ProtoT2:
+		s.P2
+	}
+}
+
+func withProtoPhase(s ProtoState, who ProtoActor, p ProtoPhase) ProtoState {
+	match who {
+	case ProtoT1:
+		ProtoState{..s, P1: p}
+	case ProtoT2:
+		ProtoState{..s, P2: p}
+	}
+}
+
+func latchOpenOf(s ProtoState, who ProtoActor) bool {
+	match who {
+	case ProtoT1:
+		s.LatchOpen1
+	case ProtoT2:
+		s.LatchOpen2
+	}
+}
+
+func clearLatch(s ProtoState, who ProtoActor) ProtoState {
+	match who {
+	case ProtoT1:
+		ProtoState{..s, LatchOpen1: false}
+	case ProtoT2:
+		ProtoState{..s, LatchOpen2: false}
+	}
+}
+
+func holderFor(who ProtoActor) LockHolder {
+	match who {
+	case ProtoT1:
+		HeldT1
+	case ProtoT2:
+		HeldT2
+	}
+}
+
+func registerProtoWaiter(s ProtoState, who ProtoActor) ProtoState {
+	let unlocked = s.LockOwner == LockFree
+	let s2 = match who {
+	case ProtoT1:
+		ProtoState{..s, Waiter1: true, LatchOpen1: false}
+	case ProtoT2:
+		ProtoState{..s, Waiter2: true, LatchOpen2: false}
+	}
+	ProtoState{..s2, UnlockedUnregistered: s2.UnlockedUnregistered || unlocked}
+}
+
+func openProtoWaiters(s ProtoState) ProtoState {
+	let open1 = s.LatchOpen1 || s.Waiter1
+	let open2 = s.LatchOpen2 || s.Waiter2
+	ProtoState{..s, Waiter1: false, Waiter2: false, LatchOpen1: open1, LatchOpen2: open2}
+}
+
+func undoProto(s ProtoState) ProtoState {
+	let a = if s.HasUndoA { s.UndoA } else { s.CellA }
+	let b = if s.HasUndoB { s.UndoB } else { s.CellB }
+	ProtoState{..s, CellA: a, CellB: b, HasUndoA: false, HasUndoB: false}
+}
+
+func isOwner(s ProtoState, who ProtoActor) bool { s.LockOwner == holderFor(who) }
+
+func stepProto(s ProtoState, sig ProtoSignal) machines.Decision[ProtoState, core.Never] {
+	let who ProtoActor = match sig {
+	case T1Act:
+		ProtoT1
+	case T2Act:
+		ProtoT2
+	}
+	let op = match sig {
+	case T1Act as a:
+		a.Op
+	case T2Act as a:
+		a.Op
+	}
+	let ph = phaseOf(s, who)
+	match op {
+	case OpBegin:
+		if s.LockOwner == LockFree && ph == ProtoIdle {
+			let n = withProtoPhase(ProtoState{..s, LockOwner: holderFor(who)}, who, ProtoRunning)
+			return machines.Enter[ProtoState]{n}
+		}
+		machines.Reject
+	case OpReadA:
+		if isOwner(s, who) && ph == ProtoRunning {
+			return machines.Ignore
+		}
+		if s.LockOwner == LockFree && ph == ProtoIdle {
+			if s.CellA != s.CommittedA {
+				return machines.Enter[ProtoState]{ProtoState{..s, DirtyObserved: true}}
+			}
+			return machines.Ignore
+		}
+		machines.Reject
+	case OpWriteA:
+		if isOwner(s, who) && ph == ProtoRunning {
+			let ua = if s.HasUndoA { s.UndoA } else { s.CellA }
+			return machines.Enter[ProtoState]{ProtoState{..s, CellA: !s.CellA, HasUndoA: true, UndoA: ua}}
+		}
+		machines.Reject
+	case OpWriteB:
+		if isOwner(s, who) && ph == ProtoRunning {
+			let ub = if s.HasUndoB { s.UndoB } else { s.CellB }
+			return machines.Enter[ProtoState]{ProtoState{..s, CellB: !s.CellB, HasUndoB: true, UndoB: ub}}
+		}
+		machines.Reject
+	case OpCommit:
+		if isOwner(s, who) && ph == ProtoRunning {
+			let wrote = s.HasUndoA || s.HasUndoB
+			let mut n = ProtoState{..s, CommittedA: s.CellA, CommittedB: s.CellB, HasUndoA: false, HasUndoB: false, LockOwner: LockFree}
+			if wrote {
+				n = openProtoWaiters(n)
+			}
+			return machines.Enter[ProtoState]{withProtoPhase(n, who, ProtoIdle)}
+		}
+		machines.Reject
+	case OpFail:
+		if isOwner(s, who) && ph == ProtoRunning {
+			let n = withProtoPhase(ProtoState{..undoProto(s), LockOwner: LockFree}, who, ProtoIdle)
+			return machines.Enter[ProtoState]{n}
+		}
+		machines.Reject
+	case OpRetry:
+		if isOwner(s, who) && ph == ProtoRunning {
+			let undone = undoProto(s)
+			let waited = registerProtoWaiter(undone, who)
+			let n = withProtoPhase(ProtoState{..waited, LockOwner: LockFree}, who, ProtoParked)
+			return machines.Enter[ProtoState]{n}
+		}
+		machines.Reject
+	case OpWake:
+		if s.LockOwner == LockFree && ph == ProtoParked && latchOpenOf(s, who) {
+			let n = withProtoPhase(clearLatch(ProtoState{..s, LockOwner: holderFor(who)}, who), who, ProtoRunning)
+			return machines.Enter[ProtoState]{n}
+		}
+		machines.Reject
+	}
+}
+
+func noDirtyReadBeforeCommit(s ProtoState) bool {
+	if s.DirtyObserved {
+		return false
+	}
+	s.LockOwner != LockFree || (s.CellA == s.CommittedA && s.CellB == s.CommittedB)
+}
+
+func waiterRegisteredBeforeUnlock(s ProtoState) bool {
+	if s.UnlockedUnregistered {
+		return false
+	}
+	let ok1 = s.P1 != ProtoParked || s.Waiter1 || s.LatchOpen1
+	let ok2 = s.P2 != ProtoParked || s.Waiter2 || s.LatchOpen2
+	ok1 && ok2
+}
+
+// TxProtocol models the STM locking, undo-on-fail/retry, and
+// waiter-latch protocol as a finite-state machine.
+type TxProtocol machine[ProtoState, ProtoSignal] {
+	initial: ProtoState{
+		CommittedA:           false,
+		CommittedB:           false,
+		CellA:                false,
+		CellB:                false,
+		LockOwner:            LockFree,
+		HasUndoA:             false,
+		UndoA:                false,
+		HasUndoB:             false,
+		UndoB:                false,
+		P1:                   ProtoIdle,
+		P2:                   ProtoIdle,
+		Waiter1:              false,
+		Waiter2:              false,
+		LatchOpen1:           false,
+		LatchOpen2:           false,
+		DirtyObserved:        false,
+		UnlockedUnregistered: false,
+	},
+	step: stepProto,
+	law NoDirtyReadBeforeCommit always noDirtyReadBeforeCommit,
+	law WaiterRegisteredBeforeUnlock always waiterRegisteredBeforeUnlock,
+}
+
+type seqFail { seal int }
+
+type seqTxKind = seqCommit{} | seqFailTx{} | seqOrElseFallback{} | seqOrElseBothRetry{}
+
+type seqPlan {
+	kind  seqTxKind,
+	cell1 int,
+	val1  int,
+	cell2 int,
+	val2  int,
+	val3  int,
+}
+
+func showPlan(p seqPlan) string {
+	match p.kind {
+	case seqCommit:
+		"commit(c\(p.cell1)=\(p.val1), c\(p.cell2)=\(p.val2))"
+	case seqFailTx:
+		"fail(c\(p.cell1)=\(p.val1), c\(p.cell1)=\(p.val2), c\(p.cell2)=\(p.val3))"
+	case seqOrElseFallback:
+		"orelse_fallback(first c\(p.cell1)=\(p.val1) retry, second c\(p.cell2)=\(p.val2))"
+	case seqOrElseBothRetry:
+		"orelse_both_retry(c\(p.cell1)=\(p.val1), fallback c\(p.cell2)=\(p.val2))"
+	}
+}
+
+func showPlans(xs []seqPlan) string {
+	let mut out = ""
+	for i, p in xs {
+		if i > 0 {
+			out = out + "; "
+		}
+		out = out + showPlan(p)
+	}
+	out
+}
+
+func drawPlan() seqPlan needs gen.Draws {
+	let k = match gen.IntIn(0, 3) {
+	case 0:
+		seqCommit
+	case 1:
+		seqFailTx
+	case 2:
+		seqOrElseFallback
+	case _:
+		seqOrElseBothRetry
+	}
+	seqPlan{
+		kind:  k,
+		cell1: gen.IntIn(0, 2),
+		val1:  gen.IntIn(1, 20),
+		cell2: gen.IntIn(0, 2),
+		val2:  gen.IntIn(21, 40),
+		val3:  gen.IntIn(41, 60),
+	}
+}
+
+func drawPlans() []seqPlan needs gen.Draws {
+	let n = gen.IntIn(1, 2)
+	let mut out = []seqPlan{}
+	for _ in 0..n {
+		out = out.Append(drawPlan())
+	}
+	out
+}
+
+func runRefStep(m []int, p seqPlan) ([]int, int) {
+	let mut next = m
+	match p.kind {
+	case seqCommit:
+		next[p.cell1] = p.val1
+		next[p.cell2] = p.val2
+		(next, next[p.cell1] + next[p.cell2])
+	case seqFailTx:
+		(m, -1)
+	case seqOrElseFallback:
+		next[p.cell2] = p.val2
+		(next, next[p.cell1] + next[p.cell2])
+	case seqOrElseBothRetry:
+		next[p.cell2] = p.val2
+		(next, next[p.cell2])
+	}
+}
+
+func runLibStep(cells []TxRef[int], p seqPlan) int {
+	match p.kind {
+	case seqCommit:
+		Atomically(func() int fails Retrying needs Tx {
+			cells[p.cell1].Store(p.val1)
+			cells[p.cell2].Store(p.val2)
+			cells[p.cell1].Load() + cells[p.cell2].Load()
+		})
+	case seqFailTx:
+		Atomically(func() int fails seqFail | Retrying needs Tx {
+			cells[p.cell1].Store(p.val1)
+			cells[p.cell1].Store(p.val2)
+			cells[p.cell2].Store(p.val3)
+			seqFail{0}
+		}) catch { case seqFail: -1 }
+	case seqOrElseFallback:
+		Atomically(func() int fails Retrying needs Tx {
+			try OrElse(
+				func() int fails Retrying needs Tx {
+					cells[p.cell1].Store(p.val1)
+					let never = try Retry()
+					match never {
+					}
+				},
+				func() int fails Retrying needs Tx {
+					cells[p.cell2].Store(p.val2)
+					cells[p.cell1].Load() + cells[p.cell2].Load()
+				},
+			)
+		})
+	case seqOrElseBothRetry:
+		Atomically(func() int fails Retrying needs Tx {
+			try OrElse(
+				func() int fails Retrying needs Tx {
+					try OrElse(
+						func() int fails Retrying needs Tx {
+							cells[p.cell1].Store(p.val1)
+							let never = try Retry()
+							match never {
+							}
+						},
+						func() int fails Retrying needs Tx {
+							cells[p.cell1].Store(p.val3)
+							let never = try Retry()
+							match never {
+							}
+						},
+					)
+				},
+				func() int fails Retrying needs Tx {
+					cells[p.cell2].Store(p.val2)
+					cells[p.cell2].Load()
+				},
+			)
+		})
+	}
+}
+
+// ModelAgrees: the library matches a sequential reference model over
+// seeded sequences of commits, typed failures, and OrElse retries; a
+// failing seed prints the sequence.
+law ModelAgrees(seed uint64) {
+	let s = if seed == uint64(0) { uint64(1) } else { seed }
+	let cfg = gen.Config{Seed: s, Cases: 1, Shrinks: 20, MaxDraws: 512, MaxRejected: 10}
+	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		let ops = gen.Named("ops", showPlans, drawPlans)
+		let cells = []TxRef[int]{NewTxRef(1), NewTxRef(2), NewTxRef(3)}
+		let mut ref = []int{1, 2, 3}
+		for p in ops {
+			let nextRef, wantOut = runRefStep(ref, p)
+			let gotOut = runLibStep(cells, p)
+			ref = nextRef
+			let gotState = Atomically(func() []int fails Retrying needs Tx {
+				[]int{cells[0].Load(), cells[1].Load(), cells[2].Load()}
+			})
+			if gotOut != wantOut || gotState != ref {
+				return false
+			}
+		}
+		true
+	})
+	assert gen.Report(o) == ""
+	true
+}

@@ -1,0 +1,6 @@
+// A conversion to an imported refined type (flag.ShortName("v")) has no
+// index in callAt and falls through SelectorExpr to an unresolved selector
+// (fromcheck/calls.ergo:354-415).
+import flag
+
+func Main(argc int) string { string(flag.ShortName("v")) }

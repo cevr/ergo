@@ -1,0 +1,9 @@
+// A law's tail is its verdict, so a failure there that it neither tries
+// nor catches is unhandled (rows.md, Error rows 3).
+type Malformed {}
+
+type Codec {
+	Check(v int) bool fails Malformed,
+
+	law Untried(v int) { Check(v) },
+}

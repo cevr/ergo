@@ -252,6 +252,16 @@
       "killers": ["compiler/nb2/laws:law:BareOpMemberLawRunsUnderEachProvider"]
     },
     {
+      "name": "conv-nb2-laws-domain-half-checked-uint64",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "intCandidates",
+      "from": "\tlet half = if t.Kind == mir.KUint && t.Width == 8 { int(bits.Unsigned64(int64(n)) / uint64(2)) } else { n / 2 }\n",
+      "to": "\tlet half = if t.Kind == mir.KUint && t.Width == 8 { int(uint64(n) / uint64(2)) } else { n / 2 }\n",
+      "rule": "intCandidates reads a uint64 value >= 2^63 held in an int's bits via bits.Unsigned64 so shrinking does not fault.",
+      "killers": ["compiler/nb2/laws:law:ShrinkInputShrinksHighUint64"]
+    },
+    {
       "name": "nb2-laws-unlinks-bin",
       "origin": "wf10 U-STORE-NB2-SCRATCH-CAP",
       "file": "compiler/nb2/laws/native.ergo",

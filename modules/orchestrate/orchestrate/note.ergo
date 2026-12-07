@@ -57,8 +57,8 @@ func refList(v json.Optional[[]string]) []string {
 // NoteChecks verifies that a decision of category note is refused unless its scope is host or project and its body is at most 400 characters, that a note within both is recorded with its references unread, its recorder as owner and a review seven days on, and that another category keeps any scope and length.
 law NoteChecks(scope int, extra int, note bool) {
 	let scopes = []string{"host", "project", "run", "unit"}
-	let sc = scopes[(if scope < 0 { -scope } else { scope })%4]
-	let n = (if extra < 0 { -extra } else { extra }) % 3
+	let sc = scopes[(scope%4+4)%4]
+	let n = (extra%3 + 3) % 3
 	let body = noteBody(MaxNoteRunes - 1 + n)
 	let refs = []string{"box:ses_a1/msg_b2"}
 	let cmd = RecordDecision{Repo: "repo", Run: "run", ID: "n1", Category: if note { NoteCategory } else { "ruling" }, Scope: sc, UnitID: option.None, Title: "Rule", Body: body, Status: DecisionOpen, Supersedes: option.None, CreatedAt: option.None, Refs: json.Present[[]string]{refs}, Owner: json.Absent, ReviewBy: json.Absent}

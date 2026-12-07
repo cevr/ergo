@@ -1,5 +1,56 @@
 {
-  "about": "Mutants of compiler/nb2/cmd/nb2, the nb2 corpus harness. Its flag parsing is pure and carries a law (PkgDirSpecSplitsOrNamesTheFlag); the corpus routes judge each entry's program.",
+  "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the corpus harness (a -pkg-dir spec's split, a checker refusal is a refusal row and no route lowers it, a reused OUT's stale sources cleared) and for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the laws PkgDirSpecSplitsOrNamesTheFlag and ShardsSplitTheList, by compiler/nb2:law:CheckErrorsEndTheRoute and by testdata/agreefold.sh CASE on a three-program list.",
+  "commands": {
+    "agreefold-split": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "split"
+    ],
+    "agreefold-missing": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "missing"
+    ],
+    "agreefold-truncated": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "truncated"
+    ],
+    "agreefold-listed": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "listed"
+    ],
+    "agreefold-once": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "once"
+    ],
+    "agreefold-died": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "died"
+    ],
+    "agreefold-jobs": [
+      "env",
+      "NB2AGREE_ERGO={bin:ergo}",
+      "sh",
+      "{root}/compiler/nb2/cmd/nb2/testdata/agreefold.sh",
+      "jobs"
+    ]
+  },
   "mutants": [
     {
       "name": "nb2-corpus-pkgdir-split",
@@ -9,7 +60,9 @@
       "from": "\tif eq <= 0 || eq == spec.Len()-1 {\n",
       "to": "\tif eq < 0 || eq == spec.Len()-1 {\n",
       "rule": "A -pkg-dir spec with an empty name (\"=dir\") is refused with a message naming the flag.",
-      "killers": ["compiler/nb2/cmd/nb2:law:PkgDirSpecSplitsOrNamesTheFlag"]
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:PkgDirSpecSplitsOrNamesTheFlag"
+      ]
     },
     {
       "name": "nb2-check-error-is-a-refusal-row",
@@ -19,7 +72,9 @@
       "from": "\t\treturn CheckFailed{r.Diagnostics}\n",
       "to": "\t\treturn fromcheck.Refused{Why: \"check: \" + FindingLine(r.Diagnostics[0])}\n",
       "rule": "A checker error fails Check with CheckFailed (the program is invalid), never with Refused (nb2 cannot lower it yet), which the corpus records as a row.",
-      "killers": ["compiler/nb2:law:CheckErrorsEndTheRoute"]
+      "killers": [
+        "compiler/nb2:law:CheckErrorsEndTheRoute"
+      ]
     },
     {
       "name": "nb2-route-ignores-check-errors",
@@ -29,7 +84,9 @@
       "from": "\tif !r.Checked && r.Diagnostics.Len() > 0 {\n\t\treturn CheckFailed{r.Diagnostics}\n\t}\n\tif !r.Checked {\n\t\treturn fromcheck.Refused{Why: \"check: not checked, with no finding\"}\n\t}\n",
       "to": "\tlet _ = r\n",
       "rule": "A program the checker refuses is never returned by Check, so no route lowers it.",
-      "killers": ["compiler/nb2:law:CheckErrorsEndTheRoute"]
+      "killers": [
+        "compiler/nb2:law:CheckErrorsEndTheRoute"
+      ]
     },
     {
       "name": "nb2-corpus-cleans-dest",
@@ -39,7 +96,133 @@
       "from": "\tfs.RemoveAll(src) catch {\n",
       "to": "\tfs.RemoveAll(src + \".kept\") catch {\n",
       "rule": "A corpus run clears OUT/src/<name> before writing, so a reused OUT never keeps an earlier run's source and the checker reads one declaration.",
-      "killers": ["compiler/nb2/cmd/nb2:CorpusReusedOutReplacesStaleSource"]
+      "killers": [
+        "compiler/nb2/cmd/nb2:CorpusReusedOutReplacesStaleSource"
+      ]
+    },
+    {
+      "name": "nb2-shard-last-dropped",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/cmd/nb2/shard.ergo",
+      "decl": "shard",
+      "from": "\t\tif j%k == i {\n",
+      "to": "\t\tif j%k == i && i != k-1 {\n",
+      "rule": "Shards 0 to k-1 hold every entry: the last shard is not dropped.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
+      ]
+    },
+    {
+      "name": "nb2-shard-entry-in-two",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/cmd/nb2/shard.ergo",
+      "decl": "shard",
+      "from": "\t\tif j%k == i {\n",
+      "to": "\t\tif j%k == i || j%k == (i+1)%k {\n",
+      "rule": "Each entry falls in exactly one shard.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
+      ]
+    },
+    {
+      "name": "nb2-shard-index-off-by-one",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/cmd/nb2/shard.ergo",
+      "decl": "shard",
+      "from": "\t\tif j%k == i {\n",
+      "to": "\t\tif j%k == i+1 {\n",
+      "rule": "Shard i takes the entries whose index is i modulo k, not i+1.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ShardsSplitTheList"
+      ]
+    },
+    {
+      "name": "nb2agree-job-off-by-one",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "-shard \"$i/$k\"",
+      "to": "-shard \"$((i+1))/$k\"",
+      "rule": "The run starts shards 0 to 4J-1, each once.",
+      "killers": [
+        "command:agreefold-split"
+      ]
+    },
+    {
+      "name": "nb2agree-echo-observation",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "\t\tprintf '%s\\n' \"exit $2 $first|$stdout\"\n",
+      "to": "\t\techo \"exit $2 $first|$stdout\"\n",
+      "rule": "An observation is compared byte for byte: printf, never echo (dash's echo reads backslash escapes).",
+      "killers": [
+        "command:agreefold-split"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-skips-missing",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "[ -f \"$r\" ] || die \"no result for $name\"",
+      "to": "[ -f \"$r\" ] || continue",
+      "rule": "A program without a result fails the run; it is never counted or skipped.",
+      "killers": [
+        "command:agreefold-missing"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-reads-truncated",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "grep -Eq '^= [0-9]+( [0-9]+){14}$' || die",
+      "to": "grep -Eq '' || die",
+      "rule": "A result without its fifteen counts as its last line fails the run.",
+      "killers": [
+        "command:agreefold-truncated"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-skips-list-check",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "cmp -s \"$out/fold.listed\" \"$out/list.txt\" || die",
+      "to": "cmp -s \"$out/fold.listed\" \"$out/list.txt\" || true || die",
+      "rule": "The manifest's listed programs are the list's, in its order.",
+      "killers": [
+        "command:agreefold-listed"
+      ]
+    },
+    {
+      "name": "nb2agree-fold-skips-split-check",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "[ -z \"$miss\" ] && cmp -s \"$out/fold.a\" \"$out/fold.b\" || die",
+      "to": "true || die",
+      "rule": "The shards' manifests hold the manifest's lines once each.",
+      "killers": [
+        "command:agreefold-once"
+      ]
+    },
+    {
+      "name": "nb2agree-dead-shard-ignored",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "[ \"$s\" = 0 ] || die \"shard $i of $shards died (exit $s)\"",
+      "to": "[ \"$s\" = 0 ] || true",
+      "rule": "A shard that does not exit 0 fails the run with a line naming it.",
+      "killers": [
+        "command:agreefold-died"
+      ]
+    },
+    {
+      "name": "nb2agree-jobs-zero-accepted",
+      "origin": "wf10 NB2AGREE-SHARDS",
+      "file": "compiler/nb2/nb2agree.sh",
+      "from": "case $jobs in '' | *[!0-9]* | 0*) die",
+      "to": "case $jobs in '' | *[!0-9]*) die",
+      "rule": "NB2AGREE_JOBS is a count from 1.",
+      "killers": [
+        "command:agreefold-jobs"
+      ]
     }
   ]
 }

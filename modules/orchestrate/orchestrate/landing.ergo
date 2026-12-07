@@ -1,0 +1,116 @@
+import json
+import option
+
+// NextLandingNumber is the run's next landing number: one past the highest it has recorded or a begun landing of its project took for one of its heads.
+func NextLandingNumber(state State, repo string, run string) int {
+	let mut top = 0
+	for k, _ in state.Landings {
+		if k.Repo == repo && k.Run == run && k.LandingNumber > top {
+			top = k.LandingNumber
+		}
+	}
+	for k, h in state.LandQueue {
+		if k.Repo == repo && h.Run == run {
+			let n = option.GetOr(h.Landing, 0)
+			if n > top {
+				top = n
+			}
+		}
+	}
+	top + 1
+}
+
+// landingNumberFor is the number c records: its own, unless another group or head holds it, else the run's next.
+func landingNumberFor(state State, c RecordLanding) int fails Refusal {
+	match c.LandingNumber {
+	case json.Present[int] as n:
+		if n.Value < 1 {
+			return InvalidInput{Field: "landingNumber", Why: "must be >= 1"}
+		}
+		match state.Landings.Get(LandingKey{Repo: c.Repo, Run: c.Run, LandingNumber: n.Value}) {
+		case option.Some[Landing] as held:
+			if held.Value.GroupID != c.GroupID || held.Value.Head != c.Head {
+				return AlreadyExists{Kind: "landing", ID: c.Repo + "/" + c.Run + " #\(n.Value) (group " + held.Value.GroupID + " at " + held.Value.Head + ")"}
+			}
+		case option.None:
+		}
+		n.Value
+	case json.Absent:
+		NextLandingNumber(state, c.Repo, c.Run)
+	}
+}
+
+// scopeLanding is out with what a landing record reads: the landing of its number, or the run's highest landing and its project's queued heads.
+func scopeLanding(state State, out State, c RecordLanding) State {
+	match c.LandingNumber {
+	case json.Present[int] as n:
+		let key = LandingKey{Repo: c.Repo, Run: c.Run, LandingNumber: n.Value}
+		match state.Landings.Get(key) {
+		case option.Some[Landing] as l:
+			State{..out, Landings: out.Landings.Put(key, l.Value)}
+		case option.None:
+			out
+		}
+	case json.Absent:
+		let top = NextLandingNumber(State{..EmptyState(), Landings: state.Landings}, c.Repo, c.Run) - 1
+		let key = LandingKey{Repo: c.Repo, Run: c.Run, LandingNumber: top}
+		let withTop = match state.Landings.Get(key) {
+		case option.Some[Landing] as l:
+			State{..out, Landings: out.Landings.Put(key, l.Value)}
+		case option.None:
+			out
+		}
+		scopeQueuedHeads(state, withTop, c.Repo)
+	}
+}
+
+func lawLanding(number json.Optional[int], head string) RecordLanding {
+	RecordLanding{Repo: "repo", Run: "run", LandingNumber: number, GroupID: head, Head: head, Tips: []string{head}, Summary: "land", LogPath: option.None, LandedAt: option.None, BaseHead: json.Absent, Coverage: json.Absent}
+}
+
+// LandingNumberIsTheRunsNext verifies over generated records that a record without a number takes one past the run's highest, so no two landings share a number; that a number held by another group or head is refused AlreadyExists and the held landing kept; that the same group and head at its number updates it; and that a number a begun landing took for a queued head is not taken again.
+law LandingNumberIsTheRunsNext(steps []int) {
+	let mut s = EmptyState()
+	let limit = if steps.Len() > 12 { 12 } else { steps.Len() }
+	for i in 0..limit {
+		let a = ((steps[i] % 1000) + 1000) % 1000
+		let n = a % 4
+		let head = "h-\(a / 4 % 3)"
+		let number = if n == 0 { json.Absent } else { json.Present[int]{n} }
+		let want = if n == 0 { NextLandingNumber(s, "repo", "run") } else { n }
+		let held = s.Landings.Get(LandingKey{Repo: "repo", Run: "run", LandingNumber: want})
+		let clash = match held {
+		case option.Some[Landing] as l:
+			l.Value.Head != head
+		case option.None:
+			false
+		}
+		let out = decideOutcome(s, lawEnv("ln-\(i)", "law", i, lawLanding(number, head)))
+		match out {
+		case decidedRefused as r:
+			match r.Refusal {
+			case AlreadyExists:
+				if !clash {
+					return false
+				}
+			case NotFound | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
+				return false
+			}
+		case decidedEvents as d:
+			s = ApplyAll(s, d.Events)
+			let got = s.Landings.Get(LandingKey{Repo: "repo", Run: "run", LandingNumber: want})
+			let ok = match got {
+			case option.Some[Landing] as l:
+				l.Value.Head == head
+			case option.None:
+				false
+			}
+			if clash || !ok {
+				return false
+			}
+		}
+	}
+	let queued = QueuedHead{Key: QueuedHeadKey{Repo: "repo", Head: "hq"}, Run: "run", Branch: "b", What: "w", Checks: []string{}, State: HeadLanding, Landing: option.Some[int]{NextLandingNumber(s, "repo", "run") + 3}, By: "law", At: lawAt(0), Why: option.None}
+	let withQueued = State{..s, LandQueue: s.LandQueue.Put(queued.Key, queued)}
+	NextLandingNumber(withQueued, "repo", "run") == NextLandingNumber(s, "repo", "run")+4
+}

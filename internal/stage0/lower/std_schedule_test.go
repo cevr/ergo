@@ -83,13 +83,17 @@ func (m *schedModel) decide(runs int, e time.Duration, reach map[string]bool) (t
 		reach["recurs stops"] = true
 		return 0, false
 	case "upto":
+		if e >= m.d {
+			reach["upto stops"] = true
+			return 0, false
+		}
 		c, ok := m.a.decide(runs, e, reach)
 		switch {
 		case !ok:
 			return 0, false
 		case c > m.d-e:
-			reach["upto stops"] = true
-			return 0, false
+			reach["upto clamps"] = true
+			return m.d - e, true
 		case c == m.d-e:
 			reach["upto continues at its limit exactly"] = true
 		}
@@ -208,7 +212,7 @@ func TestScheduleAgreesWithModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(seed, 179))
 	elapsed := []time.Duration{0, 100 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 2900 * time.Millisecond, time.Hour}
 	want := []string{"spaced", "spaced clamps", "exponential from zero", "exponential at its cap", "exponential under its cap", "exponential factor clamps",
-		"recurs continues", "recurs stops", "recurs clamps", "upto stops", "upto continues at its limit exactly",
+		"recurs continues", "recurs stops", "recurs clamps", "upto stops", "upto clamps", "upto continues at its limit exactly",
 		"jitter of a stop", "jitter continues", "jitter saturates", "jitter high below low"}
 	for _, k := range []string{"and", "or"} {
 		for _, x := range []bool{true, false} {
@@ -365,11 +369,14 @@ test ScheduleUpToNeverPassesLimit {
 		let l = duration(int64(gen.IntIn(0, 10000)) * 1000000)
 		let e = duration(int64(gen.IntIn(0, 20000)) * 1000000)
 		let r = gen.IntIn(1, 20)
-		match schedule.Decide(schedule.UpTo(s, l), r, e) {
+		let dr = gen.IntIn(0, 5)
+		let de = duration(int64(gen.IntIn(0, 2000)) * 1000000)
+		let u = schedule.UpTo(s, l)
+		match schedule.Decide(u, r, e) {
 		case schedule.Continue as c:
 			e+c.After <= l
 		case schedule.Stop:
-			true
+			schedule.Decide(u, r+dr, e+de) == schedule.Stop
 		}
 	})) == ""
 }
@@ -451,7 +458,7 @@ test ScheduleAndIsMaxOrIsMin {
 	})) == ""
 }
 
-test TasksRetryFollowsDecide(failing int, work int, k int, limit int, timed bool) {
+test ScheduleRetryFollowsDecide(failing int, work int, k int, limit int, timed bool) {
 	let s = lawSchedule(k, limit, timed)
 	let w = duration(int64(1+(work%300+300)%300) * 1000000)
 	let n = (failing%10 + 10) % 10
@@ -495,7 +502,7 @@ test TasksRetryFollowsDecide(failing int, work int, k int, limit int, timed bool
 	}
 }
 
-test TasksRepeatFollowsDecide(work int, k int, limit int, timed bool) {
+test ScheduleRepeatFollowsDecide(work int, k int, limit int, timed bool) {
 	let s = lawSchedule(k, limit, timed)
 	let w = duration(int64(1+(work%300+300)%300) * 1000000)
 	let mut runs = 0
@@ -532,12 +539,12 @@ var stdScheduleLawStatements = map[string]string{
 	"schedule CronWaitsForAFiring":   `CronWaitsForAFiring(sec int64, wait int64, runs int) { let e = try cron.Parse("0 9 * * mon-fri") let start = time.Unix(within(sec, 0, 4102444800), 0) let elapsed = duration(within(wait, 0, 864000) * 1000000000) match Decide(Cron(e, tz.UTC(), start), runs, elapsed) { case Continue as c: let at = time.Add(time.Add(start, elapsed), c.After) c.After > 0s && c.After <= 72h && cron.Matches(e, tz.Civil(tz.UTC(), at)) && time.UnixSeconds(at)%60 == 0 case Stop: false } }`,
 	"schedule RecursStopsAfter":      `RecursStopsAfter(n int64, at int64) { let k = int(within(n, 0, 64)) let e = duration(within(at, 0, 1000000000000)) let s = Recurs(k) let mut ok = Decide(s, k+1, e) == Stop for runs in 1..k+1 { ok = ok && Decide(s, runs, e) == Continue{After: 0s} } ok }`,
 	"schedule UntimedIgnoresElapsed": `UntimedIgnoresElapsed() { assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { let s = gen.Named("schedule", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(3) }) let r = gen.Named("runs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 20) }) let a = duration(int64(gen.Named("aMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 20000) })) * 1000000) let b = duration(int64(gen.Named("bMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 20000) })) * 1000000) Timed(s) || Decide(s, r, a) == Decide(s, r, b) })) == "" true }`,
-	"schedule UpToNeverPassesLimit":  `UpToNeverPassesLimit() { assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { let s = gen.Named("schedule", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(3) }) let l = duration(int64(gen.Named("limitMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 10000) })) * 1000000) let e = duration(int64(gen.Named("elapsedMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 20000) })) * 1000000) let r = gen.Named("runs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 20) }) match Decide(UpTo(s, l), r, e) { case Continue as c: e+c.After <= l case Stop: true } })) == "" true }`,
+	"schedule UpToNeverPassesLimit":  `UpToNeverPassesLimit() { let seed18 = UpTo(Jitter(Spaced(10s), 0.0, 1.0, uint64(18)), 7s) assert Decide(seed18, 1, 0s) != Stop || Decide(seed18, 2, 4s) == Stop assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { let s = gen.Named("schedule", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(3) }) let l = duration(int64(gen.Named("limitMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 10000) })) * 1000000) let e = duration(int64(gen.Named("elapsedMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 20000) })) * 1000000) let r = gen.Named("runs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 20) }) let dr = gen.Named("moreRuns", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 5) }) let de = duration(int64(gen.Named("laterMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 2000) })) * 1000000) let u = UpTo(s, l) match Decide(u, r, e) { case Continue as c: e+c.After <= l case Stop: Decide(u, r+dr, e+de) == Stop } })) == "" true }`,
 	"schedule ExponentialUnderCap":   `ExponentialUnderCap(base int64, cap int64, factor int64, runs int64) { let c = duration(within(cap, 0, 1000000000000)) let s = Exponential(duration(within(base, 0, 1000000000000)), 1.0+float64(within(factor, 0, 40))/10.0, c) let r = int(within(runs, 1, 200)) match (Decide(s, r, 0s), Decide(s, r+1, 0s)) { case (Continue as x, Continue as y): x.After <= c && x.After <= y.After case _: false } }`,
 	"schedule JitterInBounds":        `JitterInBounds() { assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { let d = duration(int64(gen.Named("everyMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 1099511) })) * 1000000) let loStep = gen.Named("lowTenths", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 29) }) let spanStep = gen.Named("spanTenths", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 29) }) let low = float64(loStep) / 10.0 let high = low + float64(spanStep)/10.0 let r = gen.Named("runs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 1000) }) let s0 = gen.Below(uint64(0)) match Decide(Jitter(Spaced(d), low, high, s0), r, 0s) { case Continue as c: let got = float64(int64(c.After)) got >= float64(int64(d))*low-1.0 && got <= float64(int64(d))*high+1.0 case Stop: false } })) == "" true }`,
 	"schedule AndIsMaxOrIsMin":       `AndIsMaxOrIsMin() { assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws { let x = gen.Named("first", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(2) }) let y = gen.Named("second", showSchedule, func() Schedule needs gen.Draws { drawnSchedule(2) }) let r = gen.Named("runs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 20) }) let e = duration(int64(gen.Named("elapsedMs", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 20000) })) * 1000000) let both = Decide(And(x, y), r, e) let either = Decide(Or(x, y), r, e) match (Decide(x, r, e), Decide(y, r, e)) { case (Continue as p, Continue as q): let long = if p.After >= q.After { p.After } else { q.After } let short = if p.After <= q.After { p.After } else { q.After } both == Continue{After: long} && either == Continue{After: short} case (Continue as p, Stop): both == Stop && either == p case (Stop, Continue as q): both == Stop && either == q case (Stop, Stop): both == Stop && either == Stop } })) == "" true }`,
-	"schedule RetryFollowsDecide":    `RetryFollowsDecide(failing int, work int, k int, limit int, timed bool) { let s = lawSchedule(k, limit, timed) let w = duration(int64(1+(work%300+300)%300) * 1000000) let n = (failing%10 + 10) % 10 let mut runs = 0 let mut decisions = 0 let mut at = 0s let mut want = 0 for want == 0 { runs = runs + 1 at = at + w if runs > n { want = runs } else { decisions = decisions + 1 match Decide(s, runs, at) { case Continue as c: at = at + c.After case Stop: want = 0 - runs } } } let p = newLawClock() let c = p.clock let calls = sync.NewRef[int](0) let start = c.Now() with context { Scheduler: c, time.Clock: p } { let got = Retry(s, func() int fails lawFailed needs Scheduler { Scheduler.Sleep(w) let i = sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) }) if i <= n { return lawFailed{Run: i} } i }) catch { case lawFailed as f: 0 - f.Run } let wantReads = if timed { decisions + 1 } else { 0 } got == want && calls.Get() == runs && c.Elapsed(start) == at && p.reads.Get() == wantReads } }`,
-	"schedule RepeatFollowsDecide":   `RepeatFollowsDecide(work int, k int, limit int, timed bool) { let s = lawSchedule(k, limit, timed) let w = duration(int64(1+(work%300+300)%300) * 1000000) let mut runs = 0 let mut at = 0s let mut more = true for more { runs = runs + 1 at = at + w match Decide(s, runs, at) { case Continue as c: at = at + c.After case Stop: more = false } } let p = newLawClock() let c = p.clock let calls = sync.NewRef[int](0) let start = c.Now() with context { Scheduler: c, time.Clock: p } { let got = Repeat(s, func() int needs Scheduler { Scheduler.Sleep(w) sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) }) }) let wantReads = if timed { runs + 1 } else { 0 } got == runs && calls.Get() == runs && c.Elapsed(start) == at && p.reads.Get() == wantReads } }`,
+	"schedule RetryFollowsDecide":    `RetryFollowsDecide(failing int, work int, k int, limit int, timed bool) { let s = lawSchedule(k, limit, timed) let w = duration(int64(1+(work%300+300)%300) * 1000000) let n = (failing%10 + 10) % 10 let mut runs = 0 let mut decisions = 0 let mut at = 0s let mut want = 0 for want == 0 { runs = runs + 1 at = at + w if runs > n { want = runs } else { decisions = decisions + 1 match Decide(s, runs, at) { case Continue as c: at = at + c.After case Stop: want = 0 - runs } } } let p = newLawClock() let c = p.clock let calls = sync.NewRef[int](0) let start = c.Now() with context { time.Scheduler: c, time.Clock: p } { let got = Retry(s, func() int fails lawFailed needs time.Scheduler { time.Scheduler.Sleep(w) let i = sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) }) if i <= n { return lawFailed{Run: i} } i }) catch { case lawFailed as f: 0 - f.Run } let wantReads = if timed { decisions + 1 } else { 0 } got == want && calls.Get() == runs && c.Elapsed(start) == at && p.reads.Get() == wantReads } }`,
+	"schedule RepeatFollowsDecide":   `RepeatFollowsDecide(work int, k int, limit int, timed bool) { let s = lawSchedule(k, limit, timed) let w = duration(int64(1+(work%300+300)%300) * 1000000) let mut runs = 0 let mut at = 0s let mut more = true for more { runs = runs + 1 at = at + w match Decide(s, runs, at) { case Continue as c: at = at + c.After case Stop: more = false } } let p = newLawClock() let c = p.clock let calls = sync.NewRef[int](0) let start = c.Now() with context { time.Scheduler: c, time.Clock: p } { let got = Repeat(s, func() int needs time.Scheduler { time.Scheduler.Sleep(w) sync.Modify(calls, func(v int) (int, int) { (v + 1, v + 1) }) }) let wantReads = if timed { runs + 1 } else { 0 } got == runs && calls.Get() == runs && c.Elapsed(start) == at && p.reads.Get() == wantReads } }`,
 }
 
 // TestStdScheduleLawsRun runs the probe's tests with --seed 1;
