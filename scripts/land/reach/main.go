@@ -381,7 +381,7 @@ func (g *graph) touchedPkgs(paths []string) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range paths {
 		d := path.Dir(p)
-		if d == "." {
+		if d == "." || inTestdata(d) {
 			continue
 		}
 		if g.dirs[d] || strings.HasSuffix(p, ".ergo") {
@@ -389,6 +389,19 @@ func (g *graph) touchedPkgs(paths []string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// inTestdata reports whether the folder, or an ancestor of it, is a testdata
+// folder. Go's tools never build one as a package: its .ergo files are
+// deliberately broken fixtures, and ergo check refuses them, so a landing
+// that edits one is not refused by checking the folder.
+func inTestdata(dir string) bool {
+	for _, seg := range strings.Split(dir, "/") {
+		if seg == "testdata" {
+			return true
+		}
+	}
+	return false
 }
 
 // closure is the touched packages and every package that imports one,
