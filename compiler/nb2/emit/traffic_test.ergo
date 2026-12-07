@@ -1,0 +1,154 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/objfmt/amd64model
+
+func tfStack(h Home) bool {
+	match h {
+	case Stack:
+		true
+	case Imm:
+		false
+	}
+}
+
+// genTrafficFunc builds a straight-line scalar function with 1 to 3
+// parameters, single-write Imm constants, multi-write Stack constants,
+// OBin, OUn, OMove, unchecked and checked OConv, and ORet.
+func genTrafficFunc(seed int, v int) mir.Program {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	s = mfNext(mfNext(s + v*7919))
+	let mut tab = mir.NewTable()
+	let ws = []int{1, 2, 4, 8}
+	let mut pick = []int{}
+	for _ in 0..16 {
+		s = mfNext(s)
+		pick = pick.Append(s / 65536)
+	}
+	let nparams = 1 + pick[0]%3
+	let xw = ws[pick[1]%4]
+	let xs = pick[2]%2 == 0
+	let yw = ws[pick[3]%4]
+	let ys = pick[4]%2 == 0
+	let dw = ws[pick[5]%4]
+	let dsg = pick[6]%2 == 0
+	let xt = mir.Int(&tab, xw, xs)
+	let yt = mir.Int(&tab, yw, ys)
+	let dt = mir.Int(&tab, dw, dsg)
+	// Locals:
+	// 0..nparams-1: parameters (always Stack)
+	// 3: single-write OConst (Imm)
+	// 4: multi-write OConst (Stack)
+	// 5: OBin result (Stack)
+	// 6: OUn result (Stack)
+	// 7: OMove result (Stack)
+	// 8: OConv result (Stack, checked or unchecked)
+	// 9: int(8) final sum (Stack)
+	let mut locals = []int{}
+	for i in 0..nparams {
+		locals = locals.Append(if i%2 == 0 { xt } else { yt })
+	}
+	for locals.Len() < 3 {
+		locals = locals.Append(mir.TInt)
+	}
+	locals = locals.Concat([]int{xt, xt, xt, xt, xt, dt, mir.TInt})
+	let mut code = []mir.Ins{}
+	code = code.Append(mfIns(mir.OConst, 3, -1, -1, -1, mfCanon(xw, xs, pick[7])))
+	code = code.Append(mfIns(mir.OConst, 4, -1, -1, -1, mfCanon(xw, xs, pick[8])))
+	if pick[9]%2 == 0 {
+		code = code.Append(mfIns(mir.OConst, 4, -1, -1, -1, mfCanon(xw, xs, pick[10])))
+	}
+	let binOps = []int{mir.BAdd, mir.BSub, mir.BMul, mir.BAnd, mir.BOr, mir.BXor}
+	let bop = binOps[pick[11]%binOps.Len()]
+	let lhs = if pick[12]%2 == 0 { 0 } else { 3 }
+	let rhs = if nparams > 1 && pick[13]%2 == 0 { 1 } else { 4 }
+	code = code.Append(mfIns(mir.OBin, 5, lhs, rhs, bop, 0))
+	let unOp = if pick[14]%2 == 0 { mir.UNeg } else { mir.UCompl }
+	code = code.Append(mfIns(mir.OUn, 6, 5, -1, unOp, 0))
+	code = code.Append(mfIns(mir.OMove, 7, 6, -1, -1, 0))
+	let checked = if pick[15]%2 == 0 { 1 } else { -1 }
+	code = code.Append(mir.Ins{..mfIns(mir.OConv, 8, 7, checked, -1, 0), S: "conversion: "})
+	code = code.Append(mfIns(mir.OConv, 9, 8, -1, -1, 0))
+	if nparams > 2 {
+		code = code.Append(mfIns(mir.OBin, 9, 9, 2, mir.BAdd, 0))
+	}
+	code = code.Append(mfIns(mir.ORet, -1, 9, -1, -1, 0))
+	let f = mir.NewFunc("Main", nparams, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: tab, Funcs: []mir.Func{f}, Strs: []string{" is out of range"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// mirTrafficModel counts frame loads, frame stores, and register moves
+// directly from MIR under frameOf's memory-only homes and maskFolds.
+func mirTrafficModel(p mir.Program, fi int) amd64model.Traffic {
+	let f = p.Funcs[fi]
+	let (homes, _) = frameOf(p.Types, f)
+	let (code, skip) = maskFolds(p, f)
+	let mut loads = 0
+	let mut stores = f.Params
+	let mut moves = 0
+	for at, ins in code {
+		if skip[at] {
+			continue
+		}
+		if ins.Op == mir.OConst || ins.Op == mir.OZero {
+			if tfStack(homes[ins.D]) {
+				stores = stores + 1
+			}
+		} else if ins.Op == mir.OMove || ins.Op == mir.OUn {
+			if tfStack(homes[ins.A]) {
+				loads = loads + 1
+			}
+			if tfStack(homes[ins.D]) {
+				stores = stores + 1
+			}
+		} else if ins.Op == mir.OBin {
+			if tfStack(homes[ins.A]) {
+				loads = loads + 1
+			}
+			if tfStack(homes[ins.B]) {
+				loads = loads + 1
+			}
+			if tfStack(homes[ins.D]) {
+				stores = stores + 1
+			}
+		} else if ins.Op == mir.OConv {
+			if tfStack(homes[ins.A]) {
+				loads = loads + 1
+			}
+			let ft = p.Types.Types[f.Locals[ins.A]]
+			let tt = p.Types.Types[f.Locals[ins.D]]
+			if ins.B == 1 && convChecks(ft, tt) {
+				moves = moves + 1
+			}
+			if tfStack(homes[ins.D]) {
+				stores = stores + 1
+			}
+		} else if ins.Op == mir.ORet {
+			if ins.A >= 0 && tfStack(homes[ins.A]) {
+				loads = loads + 1
+			}
+		}
+	}
+	amd64model.Traffic{Loads: loads, Stores: stores, Moves: moves}
+}
+
+// TrafficCountsWhatTheEmitterWrote: on generated straight-line functions,
+// EmitFunc through a ModelEmitter records the exact frame loads, frame
+// stores, and register moves predicted from MIR under today's memory-only
+// homes.
+law TrafficCountsWhatTheEmitterWrote(seed int) {
+	for v in 0..8 {
+		let p = genTrafficFunc(seed, v)
+		let mut m = amd64model.New()
+		EmitFunc(p, &m, 0, true) catch { case NotEmitted: return false }
+		let _ = m.Finish() catch { case objfmt.UndefinedLabel | objfmt.Unencodable: return false }
+		let got = amd64model.FrameTraffic(m)
+		let want = mirTrafficModel(p, 0)
+		if got.Loads != want.Loads || got.Stores != want.Stores || got.Moves != want.Moves {
+			return false
+		}
+	}
+	true
+}

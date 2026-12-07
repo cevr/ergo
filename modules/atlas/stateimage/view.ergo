@@ -1,5 +1,6 @@
 import bits
 import fs
+import strings
 
 // NotAnImage is the refusal of a file that does not start with an image's magic word.
 type NotAnImage { Path string }
@@ -271,13 +272,18 @@ func entry(t fs.Text, b bounds, i int, next uint64) sectionAt fails Truncated | 
 	let words = wordAt(t, e+24)
 	let count = wordAt(t, e+32)
 	let heapLen = wordAt(t, e+48)
-	if kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize {
+	let maxInt uint64 = (uint64(1) << 63) - 1
+	if kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize || heapLen > b.fileSize {
+		return Malformed{Path: b.path, Reason: "section \(i) is out of place"}
+	}
+	if next > maxInt || (words != 0 && (words > maxInt/8 || count > (maxInt-next)/8/words)) {
 		return Malformed{Path: b.path, Reason: "section \(i) is out of place"}
 	}
 	if words != 0 && count > (b.fileSize-next)/(words*8) {
 		return Truncated{Path: b.path, Size: b.size, Need: int(next + count*words*8)}
 	}
 	let dataLen = count * words * 8
+	// next+dataLen <= b.fileSize and heapLen <= b.fileSize keep Need <= 2*b.fileSize (<= 2*MaxImage for Open).
 	if heapLen > b.fileSize-next-dataLen {
 		return Truncated{Path: b.path, Size: b.size, Need: int(next + dataLen + heapLen)}
 	}
@@ -287,4 +293,70 @@ func entry(t fs.Text, b bounds, i int, next uint64) sectionAt fails Truncated | 
 	}
 	let head = kindHead{kind: kind, schema: wordAt(t, e+16), words: int(words), count: int(count)}
 	sectionAt{head: head, dataAt: int(next), heapAt: int(next + dataLen), heapSize: int(heapLen)}
+}
+
+func corruptOneSectionImage(fileSize uint64, words uint64, count uint64, heapLen uint64) string {
+	let dataStart = uint64(headerBytes + entryWords*8)
+	let mut table = []byte{}
+	table = putWord(table, dataStart)
+	table = putWord(table, 0)
+	table = putWord(table, 0)
+	table = putWord(table, words)
+	table = putWord(table, count)
+	table = putWord(table, dataStart)
+	table = putWord(table, heapLen)
+	table = putWord(table, 0)
+	let mut head = []byte{}
+	head = putWord(head, magic)
+	head = putWord(head, Version)
+	head = putWord(head, 1)
+	head = putWord(head, fileSize)
+	head = putWord(head, dataStart)
+	head = putWord(head, uint64(crcBytes(table, 0, table.Len())))
+	head = putWord(head, 0)
+	head = putWord(head, uint64(crcBytes(head, 0, head.Len())))
+	strings.FromBytes(head.AppendBytes(table))
+}
+
+// EntryRefusesAbsurdHeapLen: a 128-byte image whose section entry names a heap larger than the file is refused as
+// Malformed instead of faulting while building Truncated.
+law EntryRefusesAbsurdHeapLen() {
+	let raw = corruptOneSectionImage(uint64(headerBytes+entryWords*8), 0, 0, uint64(1)<<63)
+	let v = check(fs.MapText(raw), "image") catch {
+	case Malformed:
+		return true
+	case NotAnImage | UnknownVersion | Truncated | ChecksumMismatch:
+		return false
+	}
+	v.Close()
+	false
+}
+
+// EntryRefusesOverflowingSectionSize: a section entry whose count*words*8+next overflows int is refused as Malformed
+// instead of wrapping or faulting while building Truncated.
+law EntryRefusesOverflowingSectionSize() {
+	let dataStart = uint64(headerBytes + entryWords*8)
+	let cases = [][]uint64{
+		[]uint64{uint64(1) << 30, uint64(1) << 30, uint64(1) << 30},
+		[]uint64{uint64(1) << 31, (uint64(1) << 30) + 1, (uint64(1) << 30) - 1},
+		[]uint64{uint64(1) << 31, uint64(1) << 31, uint64(1) << 31},
+	}
+	for c in cases {
+		let raw = corruptOneSectionImage(c[0], c[1], c[2], 0)
+		let m = fs.MapText(raw)
+		let b = bounds{path: "image", size: raw.Len(), fileSize: c[0], dataStart: dataStart, sections: 1}
+		let mut ok = false
+		let _ = entry(m.Text(), b, 0, dataStart) catch {
+		case Malformed:
+			ok = true
+			sectionAt{head: kindHead{kind: "", schema: 0, words: 0, count: 0}, dataAt: 0, heapAt: 0, heapSize: 0}
+		case Truncated | ChecksumMismatch:
+			sectionAt{head: kindHead{kind: "", schema: 0, words: 0, count: 0}, dataAt: 0, heapAt: 0, heapSize: 0}
+		}
+		m.Close()
+		if !ok {
+			return false
+		}
+	}
+	true
 }

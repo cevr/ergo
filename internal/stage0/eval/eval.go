@@ -75,6 +75,13 @@ type Budget struct {
 	// PruneCases, when true, replays only StoredCases (no random draws) and
 	// records which stored indices passed on Result.PassedStored.
 	PruneCases bool
+	// HandsOn, when true, says a later tier (such as the native test
+	// runner) runs whatever this evaluation leaves undecided: the run
+	// stops at its first undecided obligation, and each case of a
+	// multi-case obligation is capped at Budget.Steps instead of sharing
+	// the full case pool. Callers with no later tier (such as ergo check's
+	// envelope) leave it false.
+	HandsOn bool
 }
 
 // StoredCase is one persisted shrunk draw tape from ergo.cases to replay
@@ -294,6 +301,20 @@ func (r Report) has(s Status) bool {
 	return false
 }
 
+func resultDecided(res Result, source string) bool {
+	_, ok := VerdictLine(res, source)
+	return ok
+}
+
+func (r Report) hasUndecided(source string) bool {
+	for _, res := range r.Results {
+		if !resultDecided(res, source) {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrBudget is returned for a budget that is not positive.
 var ErrBudget = errors.New("eval: the budget's steps and depth must be positive")
 
@@ -322,12 +343,16 @@ func Run(pkg *check.Package, b Budget) (rep Report, err error) {
 	if err != nil || !ranged {
 		return rep, err
 	}
+	if b.HandsOn && rep.hasUndecided(b.Source) {
+		return rep, nil
+	}
 	// A for over a Map ran: only what the other order also reaches is a
 	// verdict (maporder.go).
 	other, _, err := runOrdered(pkg, b, mapDescending)
 	if err != nil {
 		return rep, err
 	}
+	rep.Steps += other.Steps
 	for i := range rep.Results {
 		if i >= len(other.Results) || !sameResult(rep.Results[i], other.Results[i]) {
 			r := &rep.Results[i]
@@ -383,6 +408,8 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 			stopped = "a defect stopped the run"
 		case res.Status == Incomplete && initFail != nil:
 			stopped = "the evaluation budget ran out"
+		case b.HandsOn && !resultDecided(res, b.Source):
+			stopped = "an earlier obligation ended undecided"
 		}
 	}
 	for _, t := range pkg.Tests {

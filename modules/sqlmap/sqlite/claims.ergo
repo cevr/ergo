@@ -1,0 +1,513 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import github.com/cevr/ergo/modules/sqlmap/sqlmap
+import scope
+import slices
+import sql
+import strings
+
+// Claims holds the runtime SQLite verification of sqlmap's typed query
+// claims across drawn schemas, rows, and statements.
+type Claims {
+	CheckHoldOnRealRows(seed int) string,
+
+	// HoldOnRealRows: TypeQuery's claimed row types, Option nullability, and
+	// cardinality hold on real SQLite rows, and writes show in a later select;
+	// Typed.RoundTrip stays the proof that emit.ergo turns a typing into code
+	// that runs because generated Ergo cannot be compiled per seed in a law.
+	law HoldOnRealRows(seed int) {
+		let diag = CheckHoldOnRealRows(seed)
+		assert diag == ""
+		diag == ""
+	},
+}
+
+// ClaimsHost implements Claims over an in-memory SQLite.
+type ClaimsHost {} implements Claims
+
+func CheckHoldOnRealRows(_ ClaimsHost, seed int) string needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return "open memory failed" }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		holdOnSeed(seed)
+	}
+}
+
+type seedSchema {
+	steps   []migrate.Step,
+	ddl     string,
+	table   string,
+	cols    []string,
+	pk      string,
+	pkType  sqlmap.Affinity,
+	intCol  string,
+	textCol string,
+	nullCol string,
+}
+
+func schemaFor(u int) seedSchema {
+	let kind = u % 3
+	if kind == 0 {
+		let ddl = "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT NOT NULL, note TEXT, qty INTEGER, price REAL)"
+		return seedSchema{
+			steps:   []migrate.Step{migrate.Step{Name: "001_items", Stmts: []string{ddl}}},
+			ddl:     ddl,
+			table:   "items",
+			cols:    []string{"id", "code", "note", "qty", "price"},
+			pk:      "id",
+			pkType:  sqlmap.Integer,
+			intCol:  "qty",
+			textCol: "code",
+			nullCol: "note",
+		}
+	}
+	if kind == 1 {
+		let ddl = "CREATE TABLE records (k TEXT PRIMARY KEY, count INTEGER NOT NULL, weight REAL, payload BLOB, tag TEXT)"
+		return seedSchema{
+			steps:   []migrate.Step{migrate.Step{Name: "001_records", Stmts: []string{ddl}}},
+			ddl:     ddl,
+			table:   "records",
+			cols:    []string{"k", "count", "weight", "payload", "tag"},
+			pk:      "k",
+			pkType:  sqlmap.Text,
+			intCol:  "count",
+			textCol: "k",
+			nullCol: "tag",
+		}
+	}
+	let ddl = "CREATE TABLE entries (slug TEXT PRIMARY KEY NOT NULL, score INTEGER NOT NULL, label TEXT, amount REAL NOT NULL, raw BLOB)"
+	seedSchema{
+		steps:   []migrate.Step{migrate.Step{Name: "001_entries", Stmts: []string{ddl}}},
+		ddl:     ddl,
+		table:   "entries",
+		cols:    []string{"slug", "score", "label", "amount", "raw"},
+		pk:      "slug",
+		pkType:  sqlmap.Text,
+		intCol:  "score",
+		textCol: "slug",
+		nullCol: "label",
+	}
+}
+
+func normSeed(seed int) int {
+	let m = 2147483647
+	let r = seed % m
+	if r < 0 { r + m } else { r }
+}
+
+func nextRand(x int) int {
+	let m = 2147483647
+	(x*48271 + 12345) % m
+}
+
+func safeWord(seed int, k int) string {
+	let alpha = "abcdefghijklmnopqrstuvwxyz"
+	let mut x = normSeed(seed + k*7919)
+	let n = 3 + (x % 5)
+	let mut b = strings.NewBuilder()
+	for _ in 0..n {
+		x = nextRand(x)
+		b.WriteByte(alpha[x%26])
+	}
+	b.String()
+}
+
+func rawBytes(seed int, k int) []byte {
+	let mut x = normSeed(seed + k*3571)
+	let n = x % 8
+	let mut bs = slices.WithCapacity[byte](n)
+	for _ in 0..n {
+		x = nextRand(x)
+		bs = bs.Append(byte(x % 256))
+	}
+	bs
+}
+
+func holdOnSeed(seed int) string needs sql.DB {
+	let u = normSeed(seed)
+	let sc = schemaFor(u)
+	let tables = sqlmap.Fold(sc.steps) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, "<fold>", r.Message, "") }
+	for s in sc.steps {
+		for st in s.Stmts {
+			let _ = sql.DB.Exec(st, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, st, "ddl exec failed", "") }
+		}
+	}
+	let nRows = 4 + (u % 3)
+	let mut pks = []sql.Value{}
+	let mut ints = []int64{}
+	let kind = u % 3
+	for r in 0..nRows {
+		let pkVal = if kind == 0 {
+			sql.Int{int64(r + 1)}
+		} else {
+			sql.Text{"pk_\(r)_\(safeWord(u, r+10))"}
+		}
+		pks = pks.Append(pkVal)
+		let iv = int64((r*7 + u%29) - 10)
+		ints = ints.Append(iv)
+		let tv = "v_\(r)_\(safeWord(u, r+20))"
+		let err = insertSeedRow(kind, r, u, pkVal, iv, tv, seed, sc.ddl)
+		if err != "" {
+			return err
+		}
+	}
+	let e1 = checkKeyedSelect(seed, sc, tables, pks[0], true)
+	if e1 != "" {
+		return e1
+	}
+	let missingPk = if kind == 0 { sql.Int{int64(999)} } else { sql.Text{"missing_pk"} }
+	let e2 = checkKeyedSelect(seed, sc, tables, missingPk, false)
+	if e2 != "" {
+		return e2
+	}
+	let litStmt = if kind == 0 {
+		"SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.pk + " = 1"
+	} else {
+		"SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.pk + " = '" + textVal(pks[0]) + "'"
+	}
+	let e3 = checkSelectClaim(seed, sc.ddl, tables, litStmt, []sql.Value{}, true, 1)
+	if e3 != "" {
+		return e3
+	}
+	let orStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.pk + " = :z OR " + sc.pk + " = :a"
+	let e4 = checkSelectClaim(seed, sc.ddl, tables, orStmt, []sql.Value{pks[0], pks[1]}, false, 2)
+	if e4 != "" {
+		return e4
+	}
+	let asymStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.pk + " = :z AND " + sc.intCol + " = :a"
+	let e5 = checkSelectClaim(seed, sc.ddl, tables, asymStmt, []sql.Value{pks[0], sql.Int{ints[0]}}, true, 1)
+	if e5 != "" {
+		return e5
+	}
+	let parenStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE (" + sc.pk + " = :z OR " + sc.pk + " = :a) AND " + sc.pk + " = :b"
+	let e6 = checkSelectClaim(seed, sc.ddl, tables, parenStmt, []sql.Value{pks[0], pks[1], pks[0]}, true, 1)
+	if e6 != "" {
+		return e6
+	}
+	let notStmt = "SELECT " + sc.pk + " FROM " + sc.table + " WHERE NOT (" + sc.pk + " = :a) ORDER BY " + sc.pk + " DESC"
+	let e7 = checkSelectClaim(seed, sc.ddl, tables, notStmt, []sql.Value{pks[0]}, false, nRows-1)
+	if e7 != "" {
+		return e7
+	}
+	let cmpStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.intCol + " >= :lo AND " + sc.intCol + " <= :hi AND " + sc.pk + " <> :skip ORDER BY " + sc.intCol + " ASC, " + sc.pk + " DESC"
+	let e8 = checkSelectClaim(seed, sc.ddl, tables, cmpStmt, []sql.Value{sql.Int{int64(-100)}, sql.Int{int64(100)}, pks[0]}, false, -1)
+	if e8 != "" {
+		return e8
+	}
+	let nullStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.nullCol + " IS NULL OR " + sc.nullCol + " IS NOT NULL"
+	let e9 = checkSelectClaim(seed, sc.ddl, tables, nullStmt, []sql.Value{}, false, nRows)
+	if e9 != "" {
+		return e9
+	}
+	let isNullStmt = "SELECT " + sc.pk + ", " + sc.nullCol + " FROM " + sc.table + " WHERE " + sc.nullCol + " IS NULL"
+	let e10 = checkSelectClaim(seed, sc.ddl, tables, isNullStmt, []sql.Value{}, false, -1)
+	if e10 != "" {
+		return e10
+	}
+	let inStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.pk + " IN (:z, :a) ORDER BY " + sc.pk
+	let e11 = checkSelectClaim(seed, sc.ddl, tables, inStmt, []sql.Value{pks[0], pks[1]}, false, 2)
+	if e11 != "" {
+		return e11
+	}
+	let inLitStmt = "SELECT " + sc.pk + " FROM " + sc.table + " WHERE " + sc.intCol + " IN (-999, :v) AND " + sc.textCol + " NOT IN ('__absent__')"
+	let e12 = checkSelectClaim(seed, sc.ddl, tables, inLitStmt, []sql.Value{sql.Int{ints[0]}}, false, -1)
+	if e12 != "" {
+		return e12
+	}
+	let lim1Stmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " ORDER BY " + sc.pk + " ASC LIMIT 1"
+	let e13 = checkSelectClaim(seed, sc.ddl, tables, lim1Stmt, []sql.Value{}, true, 1)
+	if e13 != "" {
+		return e13
+	}
+	let lim2Stmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " ORDER BY " + sc.pk + " DESC LIMIT 2"
+	let e14 = checkSelectClaim(seed, sc.ddl, tables, lim2Stmt, []sql.Value{}, false, 2)
+	if e14 != "" {
+		return e14
+	}
+	let limParamStmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " ORDER BY " + sc.pk + " ASC LIMIT :lim"
+	let e15 = checkSelectClaim(seed, sc.ddl, tables, limParamStmt, []sql.Value{sql.Int{int64(2)}}, false, 2)
+	if e15 != "" {
+		return e15
+	}
+	let e16 = checkDrawnSelect(seed, u, sc, tables, pks, ints)
+	if e16 != "" {
+		return e16
+	}
+	checkUpdatesAndDeletes(seed, u, sc, tables, pks, nRows)
+}
+
+func insertSeedRow(kind int, r int, u int, pkVal sql.Value, iv int64, tv string, seed int, ddl string) string needs sql.DB {
+	let fVal = float64((r*17+u%100)%200) / 4.0
+	let bVal = rawBytes(seed, r*5+3)
+	let optText = if r%2 == 0 { sql.Null } else { sql.Text{tv} }
+	let optInt = if r%3 == 1 { sql.Null } else { sql.Int{iv} }
+	let optFloat = if r%3 == 2 { sql.Null } else { sql.Float{fVal} }
+	let optBlob = if r%2 == 0 { sql.Null } else { sql.Bytes{bVal} }
+	if kind == 0 {
+		let _ = sql.DB.Exec("INSERT INTO items (id, code, note, qty, price) VALUES (?, ?, ?, ?, ?)", []sql.Value{pkVal, sql.Text{tv}, optText, optInt, optFloat}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, ddl, "INSERT items", "insert failed", "") }
+		return ""
+	}
+	if kind == 1 {
+		let _ = sql.DB.Exec("INSERT INTO records (k, count, weight, payload, tag) VALUES (?, ?, ?, ?, ?)", []sql.Value{pkVal, sql.Int{iv}, optFloat, optBlob, optText}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, ddl, "INSERT records", "insert failed", "") }
+		return ""
+	}
+	let _ = sql.DB.Exec("INSERT INTO entries (slug, score, label, amount, raw) VALUES (?, ?, ?, ?, ?)", []sql.Value{pkVal, sql.Int{iv}, optText, sql.Float{fVal}, optBlob}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, ddl, "INSERT entries", "insert failed", "") }
+	""
+}
+
+func textVal(v sql.Value) string {
+	match v {
+	case sql.Text as s:
+		s.S
+	case sql.Null | sql.Int | sql.Float | sql.Bool | sql.Bytes | sql.Stamp:
+		""
+	}
+}
+
+func checkKeyedSelect(seed int, sc seedSchema, tables []sqlmap.Table, pkVal sql.Value, expectOne bool) string needs sql.DB {
+	let stmt = "SELECT " + strings.Join(sc.cols, ", ") + " FROM " + sc.table + " WHERE " + sc.pk + " = :k"
+	let wantRows = if expectOne { 1 } else { 0 }
+	checkSelectClaim(seed, sc.ddl, tables, stmt, []sql.Value{pkVal}, true, wantRows)
+}
+
+func checkDrawnSelect(seed int, u int, sc seedSchema, tables []sqlmap.Table, pks []sql.Value, ints []int64) string needs sql.DB {
+	let c1 = sc.cols[u%sc.cols.Len()]
+	let c2 = sc.cols[(u+2)%sc.cols.Len()]
+	let proj = if c1 == c2 { c1 } else { c1 + ", " + c2 }
+	let mut stmt = "SELECT " + proj + " FROM " + sc.table
+	let mut args = []sql.Value{}
+	let branch = (u / 3) % 4
+	let mut expectSingle = false
+	if branch == 0 {
+		stmt = stmt + " WHERE " + sc.pk + " = :p AND NOT (" + sc.nullCol + " IS NULL AND " + sc.intCol + " < :q)"
+		args = []sql.Value{pks[0], sql.Int{int64(0)}}
+		expectSingle = true
+	} else if branch == 1 {
+		stmt = stmt + " WHERE (" + sc.intCol + " > :a OR " + sc.nullCol + " IS NOT NULL) AND " + sc.pk + " <> :b ORDER BY " + sc.pk + " ASC"
+		args = []sql.Value{sql.Int{ints[0]}, pks[1]}
+	} else if branch == 2 {
+		stmt = stmt + " WHERE " + sc.intCol + " IN (:x, 0, -1) ORDER BY " + sc.intCol + " DESC LIMIT :n"
+		args = []sql.Value{sql.Int{ints[1]}, sql.Int{int64(3)}}
+	} else {
+		stmt = stmt + " WHERE " + sc.pk + " = :a OR " + sc.intCol + " = :b ORDER BY " + sc.pk + " LIMIT 1"
+		args = []sql.Value{pks[0], sql.Int{ints[2]}}
+		expectSingle = true
+	}
+	checkSelectClaim(seed, sc.ddl, tables, stmt, args, expectSingle, -1)
+}
+
+func checkUpdatesAndDeletes(seed int, u int, sc seedSchema, tables []sqlmap.Table, pks []sql.Value, nRows int) string needs sql.DB {
+	let newInt = int64(777 + (u % 100))
+	let newNote = if u%2 == 0 { sql.Null } else { sql.Text{"upd_\(safeWord(u, 99))"} }
+	let updStmt = "UPDATE " + sc.table + " SET " + sc.nullCol + " = :z, " + sc.intCol + " = :y WHERE " + sc.pk + " = :a"
+	let updTyped = sqlmap.TypeQuery(tables, updStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, updStmt, r.Message, "") }
+	if !checkIsExec(updTyped) || updTyped.Params.Len() != 3 {
+		return failSeed(seed, sc.ddl, updStmt, describeClaim(updTyped), "")
+	}
+	let intNullable = u%3 == 0
+	if updTyped.Params[0].Type != sqlmap.Text || !updTyped.Params[0].Nullable || updTyped.Params[1].Type != sqlmap.Integer || updTyped.Params[1].Nullable != intNullable || updTyped.Params[2].Type != sc.pkType || updTyped.Params[2].Nullable {
+		return failSeed(seed, sc.ddl, updStmt, describeClaim(updTyped), "")
+	}
+	let _ = sql.DB.Exec(updTyped.SQL, []sql.Value{newNote, sql.Int{newInt}, pks[0]}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, updStmt, describeClaim(updTyped), "exec failed") }
+	let verifyStmt = "SELECT " + sc.nullCol + ", " + sc.intCol + " FROM " + sc.table + " WHERE " + sc.pk + " = :k"
+	let vTyped = sqlmap.TypeQuery(tables, verifyStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, verifyStmt, r.Message, "") }
+	let vRows = sql.DB.Query(vTyped.SQL, []sql.Value{pks[0]}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, verifyStmt, describeClaim(vTyped), "query failed") }
+	if vRows.Len() != 1 || vRows[0].Values[0] != newNote || vRows[0].Values[1] != (sql.Int{newInt}) {
+		return failSeed(seed, sc.ddl, verifyStmt, describeClaim(vTyped), describeRows(vRows))
+	}
+	let updNullStmt = "UPDATE " + sc.table + " SET " + sc.nullCol + " = NULL, " + sc.intCol + " = -42 WHERE " + sc.pk + " = :k"
+	let unTyped = sqlmap.TypeQuery(tables, updNullStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, updNullStmt, r.Message, "") }
+	if !checkIsExec(unTyped) || unTyped.Params.Len() != 1 {
+		return failSeed(seed, sc.ddl, updNullStmt, describeClaim(unTyped), "")
+	}
+	let _ = sql.DB.Exec(unTyped.SQL, []sql.Value{pks[1]}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, updNullStmt, describeClaim(unTyped), "exec failed") }
+	let v2Rows = sql.DB.Query(vTyped.SQL, []sql.Value{pks[1]}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, verifyStmt, describeClaim(vTyped), "query failed") }
+	if v2Rows.Len() != 1 || v2Rows[0].Values[0] != sql.Null || v2Rows[0].Values[1] != (sql.Int{int64(-42)}) {
+		return failSeed(seed, sc.ddl, verifyStmt, describeClaim(vTyped), describeRows(v2Rows))
+	}
+	let updAllStmt = "UPDATE " + sc.table + " SET " + sc.intCol + " = :v"
+	let uaTyped = sqlmap.TypeQuery(tables, updAllStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, updAllStmt, r.Message, "") }
+	if !checkIsExec(uaTyped) || uaTyped.Params.Len() != 1 {
+		return failSeed(seed, sc.ddl, updAllStmt, describeClaim(uaTyped), "")
+	}
+	let _ = sql.DB.Exec(uaTyped.SQL, []sql.Value{sql.Int{int64(555)}}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, updAllStmt, describeClaim(uaTyped), "exec failed") }
+	let selAllStmt = "SELECT " + sc.intCol + " FROM " + sc.table
+	let saTyped = sqlmap.TypeQuery(tables, selAllStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, selAllStmt, r.Message, "") }
+	let saRows = sql.DB.Query(saTyped.SQL, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, selAllStmt, describeClaim(saTyped), "query failed") }
+	if saRows.Len() != nRows {
+		return failSeed(seed, sc.ddl, selAllStmt, describeClaim(saTyped), describeRows(saRows))
+	}
+	for row in saRows {
+		if row.Values[0] != (sql.Int{int64(555)}) {
+			return failSeed(seed, sc.ddl, selAllStmt, describeClaim(saTyped), describeRows(saRows))
+		}
+	}
+	let delOneStmt = "DELETE FROM " + sc.table + " WHERE " + sc.pk + " = :k"
+	let d1Typed = sqlmap.TypeQuery(tables, delOneStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, delOneStmt, r.Message, "") }
+	if !checkIsExec(d1Typed) || d1Typed.Params.Len() != 1 {
+		return failSeed(seed, sc.ddl, delOneStmt, describeClaim(d1Typed), "")
+	}
+	let _ = sql.DB.Exec(d1Typed.SQL, []sql.Value{pks[0]}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, delOneStmt, describeClaim(d1Typed), "exec failed") }
+	let afterDel1 = sql.DB.Query(saTyped.SQL, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, selAllStmt, describeClaim(saTyped), "query failed") }
+	if afterDel1.Len() != nRows-1 {
+		return failSeed(seed, sc.ddl, delOneStmt, describeClaim(d1Typed), describeRows(afterDel1))
+	}
+	let delAllStmt = "DELETE FROM " + sc.table
+	let daTyped = sqlmap.TypeQuery(tables, delAllStmt) catch { case sqlmap.Refused as r: return failSeed(seed, sc.ddl, delAllStmt, r.Message, "") }
+	if !checkIsExec(daTyped) || daTyped.Params.Len() != 0 {
+		return failSeed(seed, sc.ddl, delAllStmt, describeClaim(daTyped), "")
+	}
+	let _ = sql.DB.Exec(daTyped.SQL, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, delAllStmt, describeClaim(daTyped), "exec failed") }
+	let afterDelAll = sql.DB.Query(saTyped.SQL, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, sc.ddl, selAllStmt, describeClaim(saTyped), "query failed") }
+	if afterDelAll.Len() != 0 {
+		return failSeed(seed, sc.ddl, delAllStmt, describeClaim(daTyped), describeRows(afterDelAll))
+	}
+	""
+}
+
+func checkIsExec(t sqlmap.Typed) bool {
+	match t.Card {
+	case sqlmap.Exec:
+		t.Columns.Len() == 0
+	case sqlmap.Single | sqlmap.Many:
+		false
+	}
+}
+
+func checkSelectClaim(seed int, ddl string, tables []sqlmap.Table, stmt string, args []sql.Value, expectSingle bool, wantCount int) string needs sql.DB {
+	let typed = sqlmap.TypeQuery(tables, stmt) catch { case sqlmap.Refused as r: return failSeed(seed, ddl, stmt, r.Message, "") }
+	if typed.Params.Len() != args.Len() {
+		return failSeed(seed, ddl, stmt, describeClaim(typed), "param count mismatch")
+	}
+	let gotSingle = match typed.Card {
+	case sqlmap.Single:
+		true
+	case sqlmap.Many:
+		false
+	case sqlmap.Exec:
+		return failSeed(seed, ddl, stmt, describeClaim(typed), "claimed Exec for SELECT")
+	}
+	if gotSingle != expectSingle {
+		return failSeed(seed, ddl, stmt, describeClaim(typed), "cardinality mismatch")
+	}
+	let rows = sql.DB.Query(typed.SQL, args) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return failSeed(seed, ddl, stmt, describeClaim(typed), "query failed") }
+	if gotSingle && rows.Len() > 1 {
+		return failSeed(seed, ddl, stmt, describeClaim(typed), describeRows(rows))
+	}
+	if wantCount >= 0 && rows.Len() != wantCount {
+		return failSeed(seed, ddl, stmt, describeClaim(typed), describeRows(rows))
+	}
+	for row in rows {
+		if row.Values.Len() != typed.Columns.Len() {
+			return failSeed(seed, ddl, stmt, describeClaim(typed), describeRows(rows))
+		}
+		for k, col in typed.Columns {
+			if !valueMatchesClaim(row.Values[k], col) {
+				return failSeed(seed, ddl, stmt, describeClaim(typed), describeRows(rows))
+			}
+		}
+	}
+	""
+}
+
+func valueMatchesClaim(v sql.Value, col sqlmap.Field) bool {
+	match v {
+	case sql.Null:
+		col.Nullable
+	case sql.Int:
+		col.Type == sqlmap.Integer
+	case sql.Float:
+		col.Type == sqlmap.Real
+	case sql.Text:
+		col.Type == sqlmap.Text
+	case sql.Bytes:
+		col.Type == sqlmap.Blob
+	case sql.Bool | sql.Stamp:
+		false
+	}
+}
+
+func describeClaim(t sqlmap.Typed) string {
+	let card = match t.Card {
+	case sqlmap.Single:
+		"Single"
+	case sqlmap.Many:
+		"Many"
+	case sqlmap.Exec:
+		"Exec"
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString("SQL=\(t.SQL) Card=\(card) Params=[")
+	for k, p in t.Params {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("\(p.SQL):\(affinityName(p.Type))")
+		if p.Nullable {
+			b.WriteString("?")
+		}
+	}
+	b.WriteString("] Cols=[")
+	for k, c in t.Columns {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("\(c.SQL):\(affinityName(c.Type))")
+		if c.Nullable {
+			b.WriteString("?")
+		}
+	}
+	b.WriteString("]")
+	b.String()
+}
+
+func affinityName(a sqlmap.Affinity) string {
+	match a {
+	case sqlmap.Integer:
+		"INTEGER"
+	case sqlmap.Real:
+		"REAL"
+	case sqlmap.Text:
+		"TEXT"
+	case sqlmap.Blob:
+		"BLOB"
+	}
+}
+
+func describeRows(rows []sql.Row) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("\(rows.Len()) rows: ")
+	for rIdx, r in rows {
+		if rIdx > 0 {
+			b.WriteString("; ")
+		}
+		b.WriteString("[")
+		for cIdx, v in r.Values {
+			if cIdx > 0 {
+				b.WriteString(", ")
+			}
+			match v {
+			case sql.Null:
+				b.WriteString("NULL")
+			case sql.Int as iv:
+				b.WriteString("Int(\(iv.N))")
+			case sql.Float as fv:
+				b.WriteString("Float(\(fv.F))")
+			case sql.Text as tv:
+				b.WriteString("Text(\(tv.S))")
+			case sql.Bytes as bv:
+				b.WriteString("Bytes(\(bv.B.Len()))")
+			case sql.Bool as bval:
+				b.WriteString("Bool(\(bval.B))")
+			case sql.Stamp:
+				b.WriteString("Stamp")
+			}
+		}
+		b.WriteString("]")
+	}
+	b.String()
+}
+
+func failSeed(seed int, ddl string, stmt string, claim string, rows string) string {
+	"schema=\(ddl) stmt=\(stmt) claim=\(claim) rows=\(rows) replay='ergo test ./sqlite --seed \(seed) --law Claims.HoldOnRealRows'"
+}

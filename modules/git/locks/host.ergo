@@ -45,6 +45,15 @@ type HostLockRoot {
 	Release(),
 	// Present reports whether the absolute path path exists on disk.
 	Present(path string) bool,
+
+	// HostLockOpsCleansTempDir: the temporary root of a HostLockOps, and the lock
+	// file the lock operations made in it, are gone after the root is released.
+	law HostLockOpsCleansTempDir(seed int) {
+		let (dir, held) = Probe(seed)
+		let there = Present(dir)
+		Release()
+		dir != "" && held && there && !Present(dir)
+	},
 }
 
 // Probe is HostLockRoot.Probe.
@@ -91,15 +100,6 @@ func exists(path string) bool needs go.Foreign {
 	}
 	r.Close() catch { case go.Error: }
 	true
-}
-
-// HostLockOpsCleansTempDir: the temporary root of a HostLockOps, and the lock
-// file the lock operations made in it, are gone after the root is released.
-law HostLockOpsCleansTempDir(seed int, probe HostLockRoot) {
-	let (dir, held) = probe.Probe(seed)
-	let there = probe.Present(dir)
-	probe.Release()
-	dir != "" && held && there && !probe.Present(dir)
 }
 
 func resolveHostPath(h HostLockOps, p string) string fails PathInvalid {

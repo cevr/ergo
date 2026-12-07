@@ -1695,6 +1695,18 @@
       "killers": [
         "compiler/nb2/emit:law:StackCompareCoversEveryMove"
       ]
+    },
+    {
+      "name": "emit-traffic-skips-first-function",
+      "origin": "wf10 W-NB2-EMIT-TRAFFIC-COUNT r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "EmitFunc",
+      "from": "\tif fi < 0 || fi >= p.Funcs.Len() {\n",
+      "to": "\tif fi <= 0 || fi >= p.Funcs.Len() {\n",
+      "rule": "EmitFunc emits every function starting at index 0, never skipping the first function.",
+      "killers": [
+        "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
+      ]
     }
   ]
 }

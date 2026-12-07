@@ -51,6 +51,38 @@ func lawlessPackage(dir, base string) ([]lawlessType, []string) {
 
 // lawlessPackageIn is lawlessPackage with the package checked by checkDir:
 // a program's load reads its shared analysis (program.checkedDir, GS31a).
+type folderCheck struct {
+	err       error
+	embedded  []string
+	mapped    []string
+	goClaimed []string
+	lawless   []lawlessType
+	lawProbs  []string
+}
+
+func summarizeFolderCheck(dir, base string, a stage0front.Analysis, err error) *folderCheck {
+	if err != nil {
+		return &folderCheck{err: err}
+	}
+	fc := &folderCheck{
+		embedded: a.EmbeddedPaths(),
+		mapped:   a.MappedPaths(),
+	}
+	for _, pkg := range a.Checked() {
+		for _, f := range pkg.Funcs {
+			if _, ok := check.ModuleBody(f); ok {
+				path, _ := f.Decl.Extern.Split()
+				fc.goClaimed = append(fc.goClaimed, path)
+			}
+		}
+		for _, g := range check.GoImports(pkg) {
+			fc.goClaimed = append(fc.goClaimed, g.Path)
+		}
+	}
+	fc.lawless, fc.lawProbs = lawlessFromAnalysis(dir, base, a)
+	return fc
+}
+
 func lawlessPackageIn(dir, base string, checkDir func(string) (stage0front.Analysis, error)) ([]lawlessType, []string) {
 	label := relTo(base, dir)
 	abs, err := filepath.Abs(dir)
@@ -61,6 +93,11 @@ func lawlessPackageIn(dir, base string, checkDir func(string) (stage0front.Analy
 	if err != nil {
 		return nil, []string{fmt.Sprintf("%s: the law check cannot read the package: %v", label, err)}
 	}
+	return lawlessFromAnalysis(dir, base, a)
+}
+
+func lawlessFromAnalysis(dir, base string, a stage0front.Analysis) ([]lawlessType, []string) {
+	label := relTo(base, dir)
 	var problems []string
 	for _, d := range a.Diagnostics {
 		problems = append(problems, fmt.Sprintf("%s: the law check reads the checked package, and the checker reports %s at %s:%d:%d: %s", label, d.Code, d.File, d.Span.Line, d.Span.Column, d.Message))
@@ -163,9 +200,18 @@ func moduleLawProblems(p *program) []string {
 		}
 	}
 	for _, dir := range packageFolders(sources) {
-		found, checkProblems := lawlessPackageIn(dir, p.dir, p.checkedDir)
-		problems = append(problems, checkProblems...)
-		for _, l := range found {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: the law check cannot read the package: %v", relTo(p.dir, dir), err))
+			continue
+		}
+		fc, err := p.checkedDir(abs)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: the law check cannot read the package: %v", relTo(p.dir, dir), err))
+			continue
+		}
+		problems = append(problems, fc.lawProbs...)
+		for _, l := range fc.lawless {
 			problems = append(problems, l.String())
 		}
 	}
