@@ -151,6 +151,9 @@ func report(arg string, m load.Module, rel string, std string) bool needs fs.Fil
 	case fromcheck.Refused as r:
 		io.Stderr.Eprint("nb2rccost: " + arg + ": refused: " + r.Why + "\n")
 		return false
+	case nb2.CheckFailed as c:
+		io.Stderr.Eprint("nb2rccost: " + arg + ": refused by the checker: " + nb2.FindingLine(c.Findings[0]) + "\n")
+		return false
 	}
 	let mut at = -1
 	for i, dep in prog.Loaded {
