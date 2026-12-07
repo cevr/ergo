@@ -52,8 +52,10 @@ func answer(m Memory, r http.Request) http.Response {
 		case aws.Malformed | http.RequestFailed | http.SinkFailed:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
+		let mut h = objectHeader(o.LastModified, o.ContentLength, o.ETag, o.ContentType, o.Metadata, o.StorageClass)
+		aws.PutText(&h, "Content-Range", o.ContentRange)
 		let status = if o.ContentRange == option.None { 200 } else { 206 }
-		return http.Response{Status: status, Header: aws.PutText(objectHeader(o.LastModified, o.ContentLength, o.ETag, o.ContentType, o.Metadata, o.StorageClass), "Content-Range", o.ContentRange), Body: body.Get()}
+		return http.Response{Status: status, Header: h, Body: body.Get()}
 	}
 	if r.Method == "PUT" {
 		let text = match r.Body {
@@ -70,7 +72,9 @@ func answer(m Memory, r http.Request) http.Response {
 		case aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
-		return http.Response{Status: 200, Header: aws.PutText([]http.Field{}, "ETag", o.ETag), Body: ""}
+		let mut h = []http.Field{}
+		aws.PutText(&h, "ETag", o.ETag)
+		return http.Response{Status: 200, Header: h, Body: ""}
 	}
 	if r.Method == "DELETE" {
 		let _ = m.DeleteObject(s3.NewDeleteObjectRequest(bucket, key)) catch {
@@ -131,10 +135,10 @@ func target(raw string) (string, string) fails url.Malformed {
 
 func objectHeader(modified option.Option[time.Time], length option.Option[int], tag option.Option[string], contentType option.Option[string], meta Map[string, string], class option.Option[s3.StorageClass]) []http.Field {
 	let mut h = []http.Field{}
-	h = aws.PutTime(h, "Last-Modified", modified, aws.HTTPDate)
-	h = aws.PutInt(h, "Content-Length", length)
-	h = aws.PutText(h, "ETag", tag)
-	h = aws.PutText(h, "Content-Type", contentType)
+	aws.PutTime(&h, "Last-Modified", modified, aws.HTTPDate)
+	aws.PutInt(&h, "Content-Length", length)
+	aws.PutText(&h, "ETag", tag)
+	aws.PutText(&h, "Content-Type", contentType)
 	match class {
 	case option.Some{v}:
 		match v {
@@ -144,7 +148,8 @@ func objectHeader(modified option.Option[time.Time], length option.Option[int], 
 		}
 	case option.None:
 	}
-	aws.PutPrefixed(h, "x-amz-meta-", meta)
+	aws.PutPrefixed(&h, "x-amz-meta-", meta)
+	h
 }
 
 // failure is S3's error answer: <Error> with code, message and the extra
