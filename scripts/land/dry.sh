@@ -421,7 +421,9 @@ case8() {
 
 case9() {
   before=$(main_of)
-  h=$(mkhead dry-9 "$before" modules/dry-9/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
+  # A std file: a source change the lander's nb2agree line reads, and not a
+  # linked-generator input, so the landing stays ordinary.
+  h=$(mkhead dry-9 "$before" std/dry-9/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
   out=$(sh "$LAND" run --group d9 --mode ordinary --head "dry-9=$h" --verify 'echo dry-9 caller line' 2>&1)
   [ $? = 0 ] || { report 9 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 9 fail "$got"; return; }
