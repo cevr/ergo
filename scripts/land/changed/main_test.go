@@ -54,6 +54,52 @@ func TestMatchesClosureHandlesDeletedAndTestGoFiles(t *testing.T) {
 	}
 }
 
+// TestLinkedTargetReadsTheGeneratorsInputs checks that the linked target is
+// the linked generator's own input list: an existing C source under
+// compiler/nativert (a folder go list cannot see), a new .ergo or C source in
+// a linked module, a new or deleted .go file in the generator's Go closure,
+// one of the linked packages the generator imports and go.mod match; a docs
+// change and an unrelated .ergo do not. Catches mutant
+// land-mode-derived-ignores-c-sources in scripts/land/testdata/mutants.json.
+func TestLinkedTargetReadsTheGeneratorsInputs(t *testing.T) {
+	spec := targets["linked"]
+	if spec.match == nil {
+		t.Fatal("the linked target has no match")
+	}
+	match, err := spec.match(repoRoot(t))
+	if err != nil {
+		t.Fatalf("linked match: %v", err)
+	}
+	var got []string
+	for _, rel := range []string{
+		"compiler/nativert/ergo_die.c",
+		"compiler/nativert/dry-probe.c",
+		"compiler/dry-probe.ergo",
+		"internal/stage0/check/dry_probe.go",
+		"internal/stage0/check/gone.go",
+		"go.mod",
+		"internal/linked/code/code.go",
+		"docs/unrelated.md",
+		"examples/dry/main.ergo",
+	} {
+		if match(rel) {
+			got = append(got, rel)
+		}
+	}
+	want := []string{
+		"compiler/nativert/ergo_die.c",
+		"compiler/nativert/dry-probe.c",
+		"compiler/dry-probe.ergo",
+		"internal/stage0/check/dry_probe.go",
+		"internal/stage0/check/gone.go",
+		"go.mod",
+		"internal/linked/code/code.go",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("linked target matched %v, want %v", got, want)
+	}
+}
+
 // TestGoListClosures verifies that goListClosure computes each target's Go
 // package closure from go list -deps (including exportgen's parsed packages
 // and transitive deps) while excluding unrelated top-level directories. Catches

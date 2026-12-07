@@ -65,6 +65,11 @@
       "{root}/scripts/land/dry.sh",
       "2"
     ],
+    "dry-20": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "20"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -481,8 +486,8 @@
       "name": "land-input-gate-changed-no-golist",
       "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
       "file": "scripts/land/changed/main.go",
-      "from": "\tfiles, dirs, err := goListClosure(*dir, spec.pkgs)\n",
-      "to": "\tfiles, dirs, err := map[string]bool{}, map[string]bool{}, error(nil)\n",
+      "from": "\t\tfiles, dirs, err := goListClosure(*dir, spec.pkgs)\n",
+      "to": "\t\tfiles, dirs, err := map[string]bool{}, map[string]bool{}, error(nil)\n",
       "rule": "scripts/land/changed computes each target's Go package closure via go list -deps rather than matching only extra file patterns.",
       "killers": [
         "command:changed-test",
@@ -504,7 +509,7 @@
       "name": "land-input-gate-changed-unknown-target-ok",
       "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
       "file": "scripts/land/changed/main.go",
-      "from": "\tif !ok {\n\t\tfmt.Fprintf(stderr, \"changed: unknown target %q (want bodies, stdsnap, or dodfloor)\\n\", name)\n\t\treturn 2\n\t}\n",
+      "from": "\tif !ok {\n\t\tfmt.Fprintf(stderr, \"changed: unknown target %q (want bodies, stdsnap, dodfloor, or linked)\\n\", name)\n\t\treturn 2\n\t}\n",
       "to": "\tif !ok {\n\t\treturn 1\n\t}\n",
       "rule": "An unknown target is a typed refusal (exit 2), never mistaken for unchanged (exit 1).",
       "killers": [
@@ -564,6 +569,29 @@
       "rule": "When an owned verify line fails under --drop-bad, H_bad is the owner of the failed verify line rather than blindly the last head.",
       "killers": [
         "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-mode-ordinary-on-linked-input",
+      "origin": "wf10 W-LAND-MODE-FROM-THE-DIFF r1",
+      "file": "scripts/land/land.sh",
+      "from": "    ordinary)\n      [ \"$MODE_DERIVED\" = ordinary ] ||\n        { rm -f \"$tmp\"; fail \"MODE: bump needed: $MODE_FILES (a head changes an input of the linked compiler; leave --mode out, or state bump)\"; } ;;\n",
+      "to": "    ordinary) ;;\n",
+      "rule": "A landing started with --mode ordinary on a diff that changes an input of the linked compiler is refused before the merge, naming the inputs, instead of landing without a regeneration.",
+      "killers": [
+        "command:dry-20"
+      ]
+    },
+    {
+      "name": "land-mode-derived-ignores-c-sources",
+      "origin": "wf10 W-LAND-MODE-FROM-THE-DIFF r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\treturn func(rel string) bool {\n\t\tif files[rel] {\n",
+      "to": "\treturn func(rel string) bool {\n\t\tif strings.HasSuffix(rel, \".c\") || strings.HasSuffix(rel, \".h\") {\n\t\t\treturn false\n\t\t}\n\t\tif files[rel] {\n",
+      "rule": "The linked target's input list holds the C sources under compiler/nativert the generator's Ergo module embeds, so a head that changes one is a bump.",
+      "killers": [
+        "command:changed-test",
+        "command:dry-20"
       ]
     }
   ]

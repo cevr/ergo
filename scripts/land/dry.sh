@@ -68,6 +68,12 @@
 #      [good1, good2] from clean $P (no revert), filters verify lines, re-runs
 #      good1+good2 verify on the rebuilt tree and lands [good1, good2];
 #      conflict drop, global-verify last-head fallback, and single-head fail
+#  20  a head that changes an input of the linked compiler (a C source under
+#      compiler/nativert) is a bump read from the candidate's diff: with --mode
+#      ordinary it is refused before the merge, the file named, the three
+#      hashes unmoved and the group not burnt; with --mode left out it lands as
+#      a bump; a docs-only head lands ordinary with --mode left out, and a bump
+#      when stated, the log saying so
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -83,7 +89,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -284,7 +290,10 @@ case5() {
   printf '%s\n' "$pre" | grep -q "^HOLD dry-5-source $y: conflict with main in source: README.md $" ||
     { report 5 fail "the source conflict is not held naming README.md: $pre"; return; }
   printf '%s\n' "$pre" | grep -q "^OK dry-5-derived $x (theirs)$" || { report 5 fail "the derived-only conflict was held: $pre"; return; }
-  out=$(sh "$LAND" run --group d5 --mode ordinary --head "dry-5-derived=$x" 2>&1)
+  # The head changes the std snapshot and a linked package the generator
+  # imports: inputs of the linked compiler, so the lander reads bump from the
+  # diff and no --mode is stated.
+  out=$(sh "$LAND" run --group d5 --head "dry-5-derived=$x" 2>&1)
   [ $? = 0 ] || { report 5 fail "the derived-only head did not land: $out"; return; }
   got=$(landed_once "$m") || { report 5 fail "$got"; return; }
   for f in "$@"; do
@@ -329,7 +338,9 @@ case7() {
   advance "$m" || { report 7 fail 'moving main'; return; }
   pre=$(sh "$LAND" precheck --head "dry-7-head=$x" 2>&1)
   printf '%s\n' "$pre" | grep -q "^OK dry-7-head $x (theirs)$" || { report 7 fail "a conflict in the prebuilt runtime alone was held: $pre"; return; }
-  out=$(sh "$LAND" run --group d7 --mode ordinary --head "dry-7-head=$x" 2>&1)
+  # The head changes a C source and the prebuilt runtime under compiler/, which
+  # the linked generator reads: the lander derives a bump, no --mode stated.
+  out=$(sh "$LAND" run --group d7 --head "dry-7-head=$x" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$m") || { report 7 fail "$got"; return; }
   grep -qx '== go run ./scripts/nativert-prebuilt' "$T/logs/gd7.log" &&
@@ -342,7 +353,7 @@ case7() {
   ! grep -q 'nativert-prebuilt' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
   b=$(three)
   z=$(mkhead dry-7-check "$got" "$in" dry-7-input-2) || { report 7 fail 'mkhead check'; return; }
-  out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --mode ordinary --head "dry-7-check=$z" 2>&1)
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --head "dry-7-check=$z" 2>&1)
   [ $? != 0 ] || { report 7 fail "a host that cannot generate landed changed inputs: $out"; return; }
   [ "$(three)" = "$b" ] || { report 7 fail "the hashes moved: $b -> $(three)"; return; }
   grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*$in" "$T/logs/gd7c.log" && grep -q '^DONE FAILED' "$T/logs/gd7c.log" ||
@@ -391,7 +402,7 @@ case8() {
 
 case9() {
   before=$(main_of)
-  h=$(mkhead dry-9 "$before" compiler/nb2/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
+  h=$(mkhead dry-9 "$before" modules/dry-9/dry-9.txt dry-9) || { report 9 fail 'mkhead'; return; }
   out=$(sh "$LAND" run --group d9 --mode ordinary --head "dry-9=$h" --verify 'echo dry-9 caller line' 2>&1)
   [ $? = 0 ] || { report 9 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 9 fail "$got"; return; }
@@ -490,7 +501,10 @@ func dry14() {
   [ $? != 0 ] || { report 14 fail "unreachable-precheck: the pre-check passed: $out"; return; }
   printf '%s\n' "$out" | grep -qxF "$line" && printf '%s\n' "$out" | grep -q "^HOLD dry-14-none $h" ||
     { report 14 fail "unreachable-precheck: the pre-check does not name the held head and the count in one run: $out"; return; }
-  out=$(LAND_UNREACHABLE_MAX=$((m + 1)) sh "$LAND" run --group d14o --mode ordinary --head "dry-14=$h" 2>&1)
+  # A compiler/*.ergo file is a linked-generator input, so the override run
+  # states no --mode and the lander derives a bump; the refusal above is still
+  # the pre-check's, which runs before the mode gate.
+  out=$(LAND_UNREACHABLE_MAX=$((m + 1)) sh "$LAND" run --group d14o --head "dry-14=$h" 2>&1)
   [ $? = 0 ] || { report 14 fail "unreachable-precheck: the override did not land: $out"; return; }
   got=$(landed_once "$before") || { report 14 fail "unreachable-precheck: $got"; return; }
   report 14 ok "unreachable-precheck: $((m + 1)) calls over main's $m refused before a group, log, state or lease, with the held head named in the same run; LAND_UNREACHABLE_MAX=$((m + 1)) landed $(echo "$got" | cut -c1-9)"
@@ -508,12 +522,14 @@ case13() {
   fn=$(mkhead dry-13-fn "$before" "$in" "$text
 int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; return; }
   b=$(three)
-  out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  # The head changes compiler/nativert C sources, which the linked generator
+  # reads: a bump read from the diff, no --mode stated.
+  out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --head "dry-13-fn=$fn" 2>&1)
   [ $? != 0 ] || { report 13 fail "a host that cannot generate landed a changed input: $out"; return; }
   [ "$(three)" = "$b" ] || { report 13 fail "the hashes moved: $b -> $(three)"; return; }
   grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*inputs changed: .*$in" "$T/logs/gd13c.log" ||
     { report 13 fail 'no PREBUILT FAILED … inputs changed line'; return; }
-  out=$(sh "$LAND" run --group d13 --mode ordinary --head "dry-13-fn=$fn" 2>&1)
+  out=$(sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
@@ -525,7 +541,7 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
 /* dry-13: a comment the object does not hold */") || { report 13 fail 'mkhead comment'; return; }
-  out=$(sh "$LAND" run --group d13m --mode ordinary --head "dry-13-comment=$cm" 2>&1)
+  out=$(sh "$LAND" run --group d13m --head "dry-13-comment=$cm" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
@@ -702,10 +718,12 @@ case18() {
   # 18d: compiler/**/*.ergo head runs dodfloor and skips bodies and stdsnap.
   before=$got
   h=$(mkhead dry-18c "$before" compiler/dry18/dry18.ergo 'func Dry18Comp() Int { 3 }') || { report 18 fail 'mkhead 18c'; return; }
+  # A compiler/*.ergo head is an input of the linked compiler: a bump read
+  # from the diff, so no --mode is stated and dodfloor still gates the change.
   out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18c-bodies"' \
     LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18c-stdsnap"' \
     LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18c-dodfloor"' \
-    sh "$LAND" run --group d18c --mode ordinary --head "dry-18c=$h" 2>&1)
+    sh "$LAND" run --group d18c --head "dry-18c=$h" 2>&1)
   [ $? = 0 ] || { report 18 fail "18c exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 18 fail "18c: $got"; return; }
   [ -f "$T/ran-18c-dodfloor" ] && [ ! -e "$T/ran-18c-bodies" ] && [ ! -e "$T/ran-18c-stdsnap" ] ||
@@ -840,9 +858,55 @@ case19() {
   report 19 ok '--drop-bad drops bad_verify and rebuilds+re-verifies [good1, good2] from clean $P, drops conflicting head, falls back to last head on global verify fail, and refuses single failing head'
 }
 
+case20() {
+  # 20a: a head that changes an input of the linked compiler, in --mode
+  # ordinary, is refused before the merge: the three hashes stay, no log and
+  # no state file, and the group is not burnt (20b starts the same group).
+  before=$(three)
+  h=$(mkhead dry-20c "$(main_of)" compiler/nativert/dry20_probe.c '/* dry 20: a C source the linked generator reads */') ||
+    { report 20 fail 'mkhead 20c'; return; }
+  out=$(sh "$LAND" run --group d20a --mode ordinary --head "dry-20c=$h" 2>&1)
+  r=$?
+  [ "$r" != 0 ] || { report 20 fail "a linked-input head landed in ordinary mode: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'MODE: bump needed: compiler/nativert/dry20_probe.c' ||
+    { report 20 fail "no MODE: bump needed line naming the C source: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 20 fail "20a: the hashes moved: $before -> $(three)"; return; }
+  [ ! -e "$T/logs/gd20a.log" ] && [ ! -e "$T/logs/gd20a.state" ] ||
+    { report 20 fail '20a: the refused landing left a log or state file'; return; }
+  ! lease_open || { report 20 fail '20a: the lease is open'; return; }
+
+  # 20b: the same head with --mode left out lands as a bump.
+  out=$(sh "$LAND" run --group d20a --head "dry-20c=$h" 2>&1)
+  [ $? = 0 ] || { report 20 fail "20b: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 20 fail "20b: $got"; return; }
+  grep -q '^# landing gd20a MODE bump' "$T/logs/gd20a.log" && grep -qx '== go run ./scripts/linked' "$T/logs/gd20a.log" ||
+    { report 20 fail '20b: the derived landing is not a bump (no MODE bump line or linked run)'; return; }
+
+  # 20c: a docs-only head with --mode left out lands as ordinary.
+  before=$got
+  h=$(mkhead dry-20d "$before" docs/dry-20.md 'dry 20 docs') || { report 20 fail 'mkhead 20d'; return; }
+  out=$(sh "$LAND" run --group d20c --head "dry-20d=$h" 2>&1)
+  [ $? = 0 ] || { report 20 fail "20c: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 20 fail "20c: $got"; return; }
+  grep -q '^# landing gd20c MODE ordinary' "$T/logs/gd20c.log" &&
+    ! grep -q '^== go run ./scripts/linked' "$T/logs/gd20c.log" ||
+    { report 20 fail '20c: the docs-only head was not an ordinary landing'; return; }
+
+  # 20d: a docs-only head with --mode bump lands as a bump and the log says so.
+  before=$got
+  h=$(mkhead dry-20b "$before" docs/dry-20b.md 'dry 20 docs bump') || { report 20 fail 'mkhead 20b'; return; }
+  out=$(sh "$LAND" run --group d20d --mode bump --head "dry-20b=$h" 2>&1)
+  [ $? = 0 ] || { report 20 fail "20d: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 20 fail "20d: $got"; return; }
+  grep -qx 'MODE: bump stated, ordinary would do' "$T/logs/gd20d.log" ||
+    { report 20 fail '20d: the log does not say MODE: bump stated, ordinary would do'; return; }
+
+  report 20 ok "the mode is read from the diff: an input of the linked compiler is refused in ordinary naming the file (nothing landed, the group not burnt), lands a bump with no --mode; a docs head lands ordinary with no --mode and a bump when stated, the log saying so"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

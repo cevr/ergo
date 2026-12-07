@@ -1,10 +1,11 @@
 // Command changed exits 0 iff the git diff between -base and -head in -dir
 // intersects the computed input closure of a land.sh derived regeneration
-// target (bodies, stdsnap, or dodfloor).
+// target (bodies, stdsnap, dodfloor) or of the linked compiler (linked).
 //
 // It computes Go package closures with the same go list -deps format as
 // internal/linked/stamp.go (GOOS=linux GOARCH=amd64 CGO_ENABLED=1) so no
-// Go package path list is duplicated in shell prose.
+// Go package path list is duplicated in shell prose, and the linked target
+// asks that generator for its own input list (linked.GeneratorInputs).
 //
 // Exit codes:
 //
@@ -26,6 +27,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/cevr/ergo/internal/linked"
 )
 
 // listFormat matches internal/linked/stamp.go's generatorInputs format.
@@ -34,6 +37,10 @@ const listFormat = `{{if not .Standard}}{{.Dir}}{{range .GoFiles}} {{.}}{{end}}{
 type targetSpec struct {
 	pkgs  []string
 	extra func(rel string) bool
+	// match, when set, is the target's whole match of a changed path: a
+	// generator whose inputs are not its Go package closure computes them
+	// itself rather than listing them here.
+	match func(dir string) (func(rel string) bool, error)
 }
 
 var targets = map[string]targetSpec{
@@ -72,6 +79,7 @@ var targets = map[string]targetSpec{
 				(strings.HasPrefix(rel, "compiler/") && strings.HasSuffix(rel, ".ergo"))
 		},
 	},
+	"linked": {match: linkedMatch},
 }
 
 func main() {
@@ -88,13 +96,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *base == "" || fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "usage: changed -base REF [-head REF] [-dir DIR] <bodies|stdsnap|dodfloor>")
+		fmt.Fprintln(stderr, "usage: changed -base REF [-head REF] [-dir DIR] <bodies|stdsnap|dodfloor|linked>")
 		return 2
 	}
 	name := fs.Arg(0)
 	spec, ok := targets[name]
 	if !ok {
-		fmt.Fprintf(stderr, "changed: unknown target %q (want bodies, stdsnap, or dodfloor)\n", name)
+		fmt.Fprintf(stderr, "changed: unknown target %q (want bodies, stdsnap, dodfloor, or linked)\n", name)
 		return 2
 	}
 	diffFiles, err := gitDiffNames(*dir, *base, *head)
@@ -105,12 +113,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(diffFiles) == 0 {
 		return 1
 	}
-	files, dirs, err := goListClosure(*dir, spec.pkgs)
-	if err != nil {
-		fmt.Fprintf(stderr, "changed: %v\n", err)
-		return 2
+	var matched []string
+	if spec.match != nil {
+		match, err := spec.match(*dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "changed: %v\n", err)
+			return 2
+		}
+		for _, rel := range diffFiles {
+			if match(rel) {
+				matched = append(matched, rel)
+			}
+		}
+	} else {
+		files, dirs, err := goListClosure(*dir, spec.pkgs)
+		if err != nil {
+			fmt.Fprintf(stderr, "changed: %v\n", err)
+			return 2
+		}
+		matched = matchesClosure(diffFiles, files, dirs, spec.extra)
 	}
-	matched := matchesClosure(diffFiles, files, dirs, spec.extra)
 	if len(matched) == 0 {
 		return 1
 	}
@@ -181,6 +203,58 @@ func goListClosure(dir string, pkgs []string) (map[string]bool, map[string]bool,
 		}
 	}
 	return files, dirs, sc.Err()
+}
+
+// linkedMatch is the input match of `go run ./scripts/linked`: the
+// generator's own input list (linked.GeneratorInputs: the go list -deps
+// closure of internal/linked, go.mod, and every file under each linked Ergo
+// module, compiler/ with its C sources among them), the closure's package
+// directories (a new .go or .s file there is an input too) and every path
+// under a linked Ergo module, which the generator walks whole, so a new .ergo
+// or C source is an input too. No path list is copied here.
+func linkedMatch(dir string) (func(rel string) bool, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	files, dirs, err := goListClosure(root, []string{linked.Module + "/internal/linked"})
+	if err != nil {
+		return nil, err
+	}
+	inputs, err := linked.GeneratorInputs(root)
+	if err != nil {
+		return nil, fmt.Errorf("linked.GeneratorInputs: %w", err)
+	}
+	for _, f := range inputs {
+		rel, err := filepath.Rel(root, f)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			return nil, fmt.Errorf("linked input %s is outside %s", f, root)
+		}
+		files[filepath.ToSlash(rel)] = true
+	}
+	ergo := make([]string, 0, len(linked.Packages))
+	for _, p := range linked.Packages {
+		if d := p.ModuleDir(); !slices.Contains(ergo, d) {
+			ergo = append(ergo, d)
+		}
+	}
+	return func(rel string) bool {
+		if files[rel] {
+			return true
+		}
+		if dirs[path.Dir(rel)] && (strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, ".s")) {
+			return true
+		}
+		for _, d := range ergo {
+			if rel == d || strings.HasPrefix(rel, d+"/") {
+				return true
+			}
+		}
+		return false
+	}, nil
 }
 
 func matchesClosure(changed []string, files, dirs map[string]bool, extra func(string) bool) []string {

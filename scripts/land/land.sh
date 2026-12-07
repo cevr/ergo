@@ -7,8 +7,10 @@
 #
 #   land.sh precheck --head BRANCH=HASH...   pre-check heads; one OK or HOLD line each, and
 #                                            a REFUSED line per failed source count (run does it first)
-#   land.sh run --group G --mode ordinary|bump [--drop-bad] --head BRANCH=HASH... [--verify CMD]... [--verify-for BRANCH CMD]...
-#                                            land the heads (log: $LAND_LOG_DIR/gG.log)
+#   land.sh run --group G [--mode ordinary|bump] [--drop-bad] --head BRANCH=HASH... [--verify CMD]... [--verify-for BRANCH CMD]...
+#                                            land the heads (log: $LAND_LOG_DIR/gG.log); the mode is
+#                                            read from the candidate's diff unless stated: a head
+#                                            that changes an input of the linked compiler is a bump
 #   land.sh status                           the begun landing, if any, and whether it runs
 #   land.sh resume                           finish a landing whose process died, from a clean candidate
 #   land.sh abandon                          end a dead landing: clean lane, lease ended at main
@@ -119,6 +121,9 @@ setup() {
   DROP_BAD=0
   DROP_RETRY=0
   STEP_FAILED=0
+  MODE_DERIVED=
+  MODE_FILES=
+  MODE_NOTE=
   BODIES_CHANGED=0
   STDSNAP_CHANGED=0
   CURRENT_OWNER=
@@ -850,6 +855,41 @@ changed_for() {
   esac
 }
 
+# derive_mode BASE HEADS reads the landing's mode from the candidate's diff:
+# a diff that touches an input of the linked compiler (scripts/land/changed
+# target linked, which asks the generator for its own input list) is a bump,
+# anything else ordinary. It diffs BASE against the heads' trial merge tree,
+# made in the hub's object store, so nothing is merged and nothing is checked
+# out. Sets MODE_DERIVED and, for a bump, MODE_FILES (the first three changed
+# inputs), and fails when the input list cannot be computed.
+derive_mode() {
+  dm_bin=$STATE_DIR/land-mode.changed
+  dm_build=$( (cd "$HUB" && go build -o "$dm_bin" ./scripts/land/changed) 2>&1 )
+  dm_r=$?
+  if [ "$dm_r" != 0 ]; then
+    echo "CHANGED BUILD FAILED (mode, exit $dm_r): $dm_build" >&2
+    return 2
+  fi
+  dm_tree=$(batch_tree "$1" "$2" 2>&1) || { echo "MODE FAILED (trial merge): $dm_tree" >&2; return 2; }
+  dm_out=$("$dm_bin" -dir "$HUB" -base "$1" -head "$dm_tree" linked 2>&1)
+  dm_r=$?
+  case $dm_r in
+    0)
+      MODE_DERIVED=bump
+      MODE_FILES=$(printf '%s\n' "$dm_out" | head -n 3 | tr '\n' ' ')
+      ;;
+    1)
+      MODE_DERIVED=ordinary
+      MODE_FILES=
+      ;;
+    *)
+      echo "MODE FAILED (linked, exit $dm_r): $dm_out" >&2
+      return 2
+      ;;
+  esac
+  return 0
+}
+
 # bodies_make runs exportgen and update-bodies.sh when bodies' closure changed.
 bodies_make() {
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
@@ -1140,7 +1180,7 @@ cmd_precheck() {
 cmd_run() {
   parse_heads "$@"
   case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
-  case $MODE in ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
+  case $MODE in '' | ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
   need
   run_lock || fail 'a landing is running (run.lock is held)'
   [ ! -f "$SF" ] || { load; say_dead; exit 3; }
@@ -1162,12 +1202,23 @@ cmd_run() {
   printf '%s\n' "$pre"
   rm -f "$tmp.in"
   [ "$r" = 0 ] || { rm -f "$tmp"; fail "the pre-check holds a head or refuses a source count; nothing begun"; }
+  derive_mode "$P" "$tmp" || { rm -f "$tmp"; fail 'cannot derive the mode from the candidate diff'; }
+  case $MODE in
+    '') MODE=$MODE_DERIVED ;;
+    ordinary)
+      [ "$MODE_DERIVED" = ordinary ] ||
+        { rm -f "$tmp"; fail "MODE: bump needed: $MODE_FILES (a head changes an input of the linked compiler; leave --mode out, or state bump)"; } ;;
+  esac
+  if [ "$MODE" = bump ] && [ "$MODE_DERIVED" = ordinary ]; then
+    MODE_NOTE='MODE: bump stated, ordinary would do'
+  fi
   mv -f "$tmp" "$HF" || fail "cannot write $HF"
   printf '%s' "$VERIFY" >"$VF"
   printf 'group=%s\nmode=%s\nmain=%s\ndrop_bad=%s\nattempt=1\npid=%s\nstep=begin\n' "$G" "$MODE" "$P" "$DROP_BAD" "$$" >"$SF"
   out=$(lease_begin 1) || { mv -f "$SF" "$STATE_DIR/g$G.state"; fail "landing-begin refused: $out$(stale_said "$out")"; }
   exec 3>&1 >>"$LOG" 2>&1
   echo "# landing g$G MODE $MODE on main $P $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [ -z "$MODE_NOTE" ] || echo "$MODE_NOTE"
   lease_said "$out"
   printf '%s\n' "$pre"
   do_landing
