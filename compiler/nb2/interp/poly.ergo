@@ -139,7 +139,7 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 		return Defect{Msg: "panic: unreachable at " + args[1].S + ": " + args[0].S}
 	case "ergo_assert_failed":
 		// A failed assert's report (fromcheck assertStmt) stops the run.
-		return Defect{Msg: args[0].S}
+		return Defect{Msg: "panic: " + args[0].S}
 	case "ergo_law_sometimes":
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR):
 		// args = [site int, cond bool].
@@ -229,6 +229,30 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 			Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
 		}
 	}
+}
+
+// AssertFailedIsADefectWithThePanicHead: runtimeExtern and externalRC model
+// ergo_assert_failed with the native runtime's "panic: " head.
+law AssertFailedIsADefectWithThePanicHead(text string) {
+	let f = mir.NewFunc(
+		"Main",
+		1,
+		[]int{mir.TString},
+		mir.TUnit,
+		[]int{},
+		[]mir.Ins{
+			mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: "ergo_assert_failed"},
+			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		0,
+	)
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let arg = V{..unit(), S: text}
+	let mut m = New(p, 1000)
+	let plain = Call(&m, 0, []V{arg})
+	let (counted, _, stats) = CallChecked(p, 0, []V{arg}, 1000)
+	let want = "panic: " + text
+	plain.Kind == RDefect && plain.Msg == want && counted.Kind == RDefect && counted.Msg == want && stats.Errors.Len() == 0
 }
 
 // pureExtern is the runtime's C symbol name of scalar arguments (each one's

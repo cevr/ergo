@@ -108,7 +108,12 @@ func runOneAssert(loaded Loaded, trimmed load.Program, c assertCandidate, steps 
 		if strings.HasPrefix(preR.Msg, "nb2: ") || strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
 			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg}
 		}
-		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: preR.Msg}
+		let msg = if strings.HasPrefix(preR.Msg, "panic: assert failed at ") {
+			preR.Msg[7:preR.Msg.Len()]
+		} else {
+			preR.Msg
+		}
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg}
 	}
 	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure"}
 }
