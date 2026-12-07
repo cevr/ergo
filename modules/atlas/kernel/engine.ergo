@@ -21,6 +21,10 @@ type EvalRequest {
 	IsAutomation  bool,
 	ToolNames     []string,
 	ActiveHandles []handle.HandleID,
+	// MaxCallWaitSteps bounds the wait steps an open call may hold this cell; zero means the engine maximum.
+	MaxCallWaitSteps int,
+	// CallWaitSteps is how many wait steps this cell's open call needs to end; past the bound it is handed off.
+	CallWaitSteps int,
 }
 
 // EvalResult reports the completed, cut, handed, unfinished, killed, or failed cell outcome.
@@ -32,6 +36,7 @@ type EvalResult {
 	ErrorMessage    string,
 	BindingsJSON    string,
 	SnapshotBytes   int,
+	HeldSteps       int,
 	Cut             option.Option[CutReport],
 	PostCutExecuted bool,
 }
@@ -66,19 +71,21 @@ type KernelEngine {
 	// RolePolicyRefusesBlockingQuestion proves any KernelEngine refuses the removed blocking question tool across roles.
 	law RolePolicyRefusesBlockingQuestion(e Self) {
 		let req = EvalRequest{
-			CellID:        "contract-q",
-			SessionID:     "sess-contract",
-			ThreadID:      "th-contract",
-			RootThreadID:  "th-contract",
-			Owner:         handle.OwnerID{ServerID: "srv", Location: "c", Epoch: 1},
-			Role:          subagent.RoleImplementor,
-			Code:          "x = 1",
-			ComputeMs:     DefaultComputeMs(),
-			WaitMs:        DefaultWaitMs(),
-			AskMs:         DefaultAskMs(),
-			IsAutomation:  false,
-			ToolNames:     []string{"question"},
-			ActiveHandles: []handle.HandleID{},
+			CellID:           "contract-q",
+			SessionID:        "sess-contract",
+			ThreadID:         "th-contract",
+			RootThreadID:     "th-contract",
+			Owner:            handle.OwnerID{ServerID: "srv", Location: "c", Epoch: 1},
+			Role:             subagent.RoleImplementor,
+			Code:             "x = 1",
+			ComputeMs:        DefaultComputeMs(),
+			WaitMs:           DefaultWaitMs(),
+			AskMs:            DefaultAskMs(),
+			IsAutomation:     false,
+			ToolNames:        []string{"question"},
+			ActiveHandles:    []handle.HandleID{},
+			MaxCallWaitSteps: 0,
+			CallWaitSteps:    0,
 		}
 		let mut refused = false
 		let _ = e.Eval(req) catch {
@@ -89,9 +96,49 @@ type KernelEngine {
 			case KernelBoundExceeded, RootWaitForbidden, UnfinishedCellError, SlotWaitExpired, SnapshotTooLarge, EngineFailure, HandleBridgeFailure, StoreFailure:
 				refused = false
 			}
-			EvalResult{Status: EvalFailed, ValueJSON: "", Logs: "", ErrorKind: "", ErrorMessage: "", BindingsJSON: "{}", SnapshotBytes: 2, Cut: option.None, PostCutExecuted: false}
+			EvalResult{Status: EvalFailed, ValueJSON: "", Logs: "", ErrorKind: "", ErrorMessage: "", BindingsJSON: "{}", SnapshotBytes: 2, HeldSteps: 0, Cut: option.None, PostCutExecuted: false}
 		}
 		refused
+	},
+
+	// OpenCallYieldsHandleAtStepBound proves any KernelEngine hands an open call
+	// off at the request's wait-step bound, returning it pending with its handle
+	// instead of holding the cell.
+	law OpenCallYieldsHandleAtStepBound(e Self) {
+		let req = EvalRequest{
+			CellID:           "contract-bound",
+			SessionID:        "sess-contract",
+			ThreadID:         "th-contract",
+			RootThreadID:     "th-contract",
+			Owner:            handle.OwnerID{ServerID: "srv", Location: "c", Epoch: 1},
+			Role:             subagent.RoleWorker,
+			Code:             "slow()",
+			ComputeMs:        DefaultComputeMs(),
+			WaitMs:           DefaultWaitMs(),
+			AskMs:            DefaultAskMs(),
+			IsAutomation:     false,
+			ToolNames:        []string{"shell"},
+			ActiveHandles:    []handle.HandleID{"c-bound"},
+			MaxCallWaitSteps: 1,
+			CallWaitSteps:    2,
+		}
+		let res = e.Eval(req) catch {
+		case KernelError:
+			return false
+		}
+		let mut carriesPending = false
+		match res.Cut {
+		case option.Some[CutReport] as c:
+			for call in c.Value.Calls {
+				match call.Status {
+				case CallPending:
+					carriesPending = carriesPending || call.HandleID == "c-bound"
+				case CallStarted | CallFinished | CallInterrupted:
+				}
+			}
+		case option.None:
+		}
+		res.Status == EvalHanded && res.HeldSteps == 1 && carriesPending
 	},
 
 	// OversizedSnapshotRestoreRefused proves any KernelEngine refuses restoring bindings exceeding 128 KiB.
@@ -174,18 +221,19 @@ func HeldStepsOf(e ScriptedEngine, cellID string) int {
 }
 
 // stepBoundCut journals each active call of a cell cut at the step bound as
-// started, so the call's handle carries its end.
+// pending, so the call's handle carries its end.
 func stepBoundCut(req EvalRequest) CutReport {
 	let mut calls = []CallJournalEntry{}
 	for hid in req.ActiveHandles {
-		calls = calls.Append(CallJournalEntry{HandleID: hid, Tool: "", Action: "", Status: CallStarted, Summary: "handed at the step bound"})
+		calls = calls.Append(CallJournalEntry{HandleID: hid, Tool: "", Action: "", Status: CallPending, Summary: "handed at the step bound"})
 	}
 	BuildCutReport(CutJournalInput{Started: true, Reason: CutWaiting, Calls: calls, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
 }
 
 // handedAtStepBound is the result of a cell whose call was still open at the
-// step bound: the cell returns at once, handed, with its cut journal.
-func handedAtStepBound(rep CutReport) EvalResult {
+// step bound: the cell returns at once, handed, with its cut journal and the
+// steps the call held.
+func handedAtStepBound(rep CutReport, bound int) EvalResult {
 	EvalResult{
 		Status:          EvalHanded,
 		ValueJSON:       "null",
@@ -194,6 +242,7 @@ func handedAtStepBound(rep CutReport) EvalResult {
 		ErrorMessage:    "handed at the step bound",
 		BindingsJSON:    "{}",
 		SnapshotBytes:   2,
+		HeldSteps:       bound,
 		Cut:             option.Some[CutReport]{rep},
 		PostCutExecuted: false,
 	}
@@ -228,19 +277,27 @@ func Eval(e ScriptedEngine, req EvalRequest) EvalResult fails KernelError {
 			ErrorMessage:    "cell killed before running",
 			BindingsJSON:    "{}",
 			SnapshotBytes:   2,
+			HeldSteps:       0,
 			Cut:             option.Some[CutReport]{Value: rep},
 			PostCutExecuted: false,
 		}
 	}
-	match e.CallSteps.Get().Get(req.Code) {
+	let fromCode = match e.CallSteps.Get().Get(req.Code) {
 	case option.Some[int] as need:
-		e.HeldSteps.Set(e.HeldSteps.Get().Put(req.CellID, CallStepsHeld(need.Value)))
-		if HandsOffCall(need.Value) {
-			let rep = stepBoundCut(req)
-			e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
-			return handedAtStepBound(rep)
-		}
+		need.Value
 	case option.None:
+		0
+	}
+	let callNeed = if fromCode > req.CallWaitSteps { fromCode } else { req.CallWaitSteps }
+	let bound = ClampCallWaitSteps(req.MaxCallWaitSteps)
+	let held = CallStepsHeld(callNeed, bound)
+	if callNeed > 0 {
+		e.HeldSteps.Set(e.HeldSteps.Get().Put(req.CellID, held))
+	}
+	if HandsOffCall(callNeed, bound) {
+		let rep = stepBoundCut(req)
+		e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
+		return handedAtStepBound(rep, bound)
 	}
 	let scripted = match e.ByCode.Get().Get(req.Code) {
 	case option.Some[ScriptedOutcome] as s:
@@ -276,6 +333,7 @@ func Eval(e ScriptedEngine, req EvalRequest) EvalResult fails KernelError {
 		ErrorMessage:    scripted.ErrorMessage,
 		BindingsJSON:    snap,
 		SnapshotBytes:   snap.Len(),
+		HeldSteps:       held,
 		Cut:             scripted.Cut,
 		PostCutExecuted: false,
 	}
@@ -351,10 +409,11 @@ func PrepareEvalRequest(req EvalRequest) EvalRequest fails KernelError {
 	let filteredTools = questions.FilterVisibleTools(req.Role, req.ToolNames)
 	EvalRequest{
 		..req,
-		WaitMs:    boundedWait,
-		ComputeMs: boundedComp,
-		AskMs:     boundedAsk,
-		ToolNames: filteredTools,
+		WaitMs:           boundedWait,
+		ComputeMs:        boundedComp,
+		AskMs:            boundedAsk,
+		ToolNames:        filteredTools,
+		MaxCallWaitSteps: ClampCallWaitSteps(req.MaxCallWaitSteps),
 	}
 }
 
@@ -400,19 +459,21 @@ func RunCellWithEngine[E KernelEngine](engine E, reg handles.Registry, req EvalR
 
 func makeTestEvalReq(role subagent.AgentRole, code string, tools []string, active []handle.HandleID) EvalRequest {
 	EvalRequest{
-		CellID:        "cell-1",
-		SessionID:     "sess-k1",
-		ThreadID:      "th-k1",
-		RootThreadID:  "th-root",
-		Owner:         handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1},
-		Role:          role,
-		Code:          code,
-		ComputeMs:     DefaultComputeMs(),
-		WaitMs:        DefaultWaitMs(),
-		AskMs:         DefaultAskMs(),
-		IsAutomation:  false,
-		ToolNames:     tools,
-		ActiveHandles: active,
+		CellID:           "cell-1",
+		SessionID:        "sess-k1",
+		ThreadID:         "th-k1",
+		RootThreadID:     "th-root",
+		Owner:            handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1},
+		Role:             role,
+		Code:             code,
+		ComputeMs:        DefaultComputeMs(),
+		WaitMs:           DefaultWaitMs(),
+		AskMs:            DefaultAskMs(),
+		IsAutomation:     false,
+		ToolNames:        tools,
+		ActiveHandles:    active,
+		MaxCallWaitSteps: MaxCallWaitSteps(),
+		CallWaitSteps:    0,
 	}
 }
 
@@ -513,4 +574,36 @@ law SlowToolReturnsHandleAndWakesOnce() {
 	let (flushedReg, flush) = handles.FlushSessionBurst(retired, "sess-k1", 1500+handles.BurstWindowMs(), idle)
 	let (_, flushAgain) = handles.FlushSessionBurst(flushedReg, "sess-k1", 1000000, idle)
 	res.Status == EvalHanded && eng.HeldStepsOf(req.CellID) == MaxCallWaitSteps() && carriesCall && first && !second && flush.Delivered && flush.DeliveryIDs.Len() == 1 && !flushAgain.Delivered
+}
+
+// OpenCallYieldsHandleAtStepBound proves a cell whose open call reaches the
+// request's wait-step bound returns handed with a pending handle in its cut
+// journal and its land handle opened, so the call never holds the cell past the
+// bound.
+law OpenCallYieldsHandleAtStepBound() {
+	let owner = handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1}
+	let reg = handles.OpenCallOrLand(handles.NewRegistry(), handle.OpenHandleSpec{ID: "c-bound", Kind: handle.KindCall, Owner: owner, Session: "sess-k1", Summary: "slow tool"}, "th-k1", "") catch { case handles.HandleServiceError: return false }
+	let eng = NewScriptedEngine(Map[string, ScriptedOutcome]{})
+	let baseReq = makeTestEvalReq(subagent.RoleWorker, "slow()", []string{"shell"}, []handle.HandleID{"c-bound"})
+	let req = EvalRequest{..baseReq, MaxCallWaitSteps: 1, CallWaitSteps: 2}
+	let (handedReg, res) = RunCellWithEngine(eng, reg, req) catch { case KernelError: return false }
+	let mut carriesPending = false
+	match res.Cut {
+	case option.Some[CutReport] as c:
+		for call in c.Value.Calls {
+			match call.Status {
+			case CallPending:
+				carriesPending = carriesPending || call.HandleID == "c-bound"
+			case CallStarted | CallFinished | CallInterrupted:
+			}
+		}
+	case option.None:
+	}
+	let landed = match handles.GetUnified(handedReg, LandHandleID("c-bound")) {
+	case option.Some[handles.UnifiedHandle] as u:
+		u.Value.Disposition == handle.DispOpen
+	case option.None:
+		false
+	}
+	res.Status == EvalHanded && res.HeldSteps == 1 && carriesPending && landed
 }

@@ -42,6 +42,10 @@ type LuauEvalWireReq {
 	MaxOutputBytes int,
 	MaxHeapBytes   int,
 	ToolNames      []string,
+	// MaxCallWaitSteps bounds the wait steps an open call may hold the cell; zero means the worker maximum.
+	MaxCallWaitSteps int,
+	// CallWaitSteps is how many wait steps this cell's open call needs to end; past the bound it is handed off.
+	CallWaitSteps int,
 }
 
 // LuauCallWireEntry is one journaled call entry returned by the Luau worker during a cut.
@@ -82,6 +86,7 @@ type LuauEvalWireResp {
 	ErrorMessage    string,
 	BindingsJSON    string,
 	SnapshotBytes   int,
+	HeldSteps       int,
 	HasCut          bool,
 	Cut             LuauCutWireInfo,
 	PostCutExecuted bool,
@@ -238,17 +243,19 @@ func Eval(e LuauEngine, req EvalRequest) EvalResult fails KernelError {
 		try EnforceRoleToolPolicy(req.Role, "subagents", "wait")
 	}
 	let wireReq = LuauEvalWireReq{
-		CellID:         req.CellID,
-		SessionID:      string(req.SessionID),
-		OwnerID:        handle.OwnerText(req.Owner),
-		Role:           subagent.RoleName(req.Role),
-		Code:           req.Code,
-		ComputeMs:      req.ComputeMs,
-		WaitMs:         req.WaitMs,
-		AskMs:          req.AskMs,
-		MaxOutputBytes: e.Config.MaxOutputBytes,
-		MaxHeapBytes:   e.Config.MaxHeapBytes,
-		ToolNames:      questions.FilterVisibleTools(req.Role, req.ToolNames),
+		CellID:           req.CellID,
+		SessionID:        string(req.SessionID),
+		OwnerID:          handle.OwnerText(req.Owner),
+		Role:             subagent.RoleName(req.Role),
+		Code:             req.Code,
+		ComputeMs:        req.ComputeMs,
+		WaitMs:           req.WaitMs,
+		AskMs:            req.AskMs,
+		MaxOutputBytes:   e.Config.MaxOutputBytes,
+		MaxHeapBytes:     e.Config.MaxHeapBytes,
+		ToolNames:        questions.FilterVisibleTools(req.Role, req.ToolNames),
+		MaxCallWaitSteps: ClampCallWaitSteps(req.MaxCallWaitSteps),
+		CallWaitSteps:    req.CallWaitSteps,
 	}
 	let rawReq = json.Encode(json.Codec[LuauEvalWireReq]{MaxBytes: 0, MaxDepth: 0}, wireReq)
 	let rawResp = try runLuauOp(e, "eval", rawReq)
@@ -274,6 +281,7 @@ func Eval(e LuauEngine, req EvalRequest) EvalResult fails KernelError {
 		ErrorMessage:    resp.ErrorMessage,
 		BindingsJSON:    resp.BindingsJSON,
 		SnapshotBytes:   resp.SnapshotBytes,
+		HeldSteps:       resp.HeldSteps,
 		Cut:             cutOpt,
 		PostCutExecuted: resp.PostCutExecuted,
 	}
@@ -382,6 +390,7 @@ law LuauWireEvalAndCutLaw() {
 		ErrorMessage:  "120s wait bound",
 		BindingsJSON:  "{\"x\":10}",
 		SnapshotBytes: 8,
+		HeldSteps:     0,
 		HasCut:        true,
 		Cut:           LuauCutWireInfo{
 			Started: true,

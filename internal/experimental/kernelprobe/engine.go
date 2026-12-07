@@ -41,6 +41,20 @@ func DefaultLimits() EngineLimits {
 	}
 }
 
+// DefaultMaxCallWaitSteps is how many wait steps an open tool call may hold a
+// running cell before the kernel hands it off.
+const DefaultMaxCallWaitSteps = 2
+
+// ClampCallWaitSteps returns the request's wait-step bound: a positive value no
+// larger than DefaultMaxCallWaitSteps, so zero means the maximum and a larger
+// request is capped at it.
+func ClampCallWaitSteps(n int) int {
+	if n <= 0 || n > DefaultMaxCallWaitSteps {
+		return DefaultMaxCallWaitSteps
+	}
+	return n
+}
+
 // HandleKind names the seven handle classes in atlas's DELIVERS table.
 type HandleKind string
 
@@ -291,6 +305,10 @@ type EvalRequest struct {
 	RemainingWait time.Duration  `json:"remaining_wait"`
 	Limits        EngineLimits   `json:"limits"`
 	Bindings      map[string]any `json:"bindings,omitempty"`
+	// MaxCallWaitSteps bounds the wait steps an open call may hold this cell; zero means the engine maximum.
+	MaxCallWaitSteps int `json:"max_call_wait_steps"`
+	// CallWaitSteps is how many wait steps this cell's open call needs to end; past the bound it is handed off.
+	CallWaitSteps int `json:"call_wait_steps"`
 }
 
 // EvalResult returns the completed value, structured cut info, or error plus metrics.
@@ -302,6 +320,7 @@ type EvalResult struct {
 	Cut          *CutInfo    `json:"cut,omitempty"`
 	LostBindings []string    `json:"lost_bindings,omitempty"`
 	Notice       string      `json:"notice,omitempty"`
+	HeldSteps    int         `json:"held_steps,omitempty"`
 	Metrics      EvalMetrics `json:"metrics"`
 }
 

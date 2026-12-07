@@ -1215,11 +1215,23 @@
       "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
       "file": "modules/atlas/kernel/limits.ergo",
       "decl": "CallStepsHeld",
-      "from": "\tif callSteps < MaxCallWaitSteps() { callSteps } else { MaxCallWaitSteps() }",
+      "from": "\tif callSteps < bound { callSteps } else { bound }",
       "to": "\tcallSteps",
       "rule": "An engine holds a cell for at most MaxCallWaitSteps() wait steps of a slow call, however long the call runs.",
       "killers": [
         "modules/atlas/kernel:law:SlowToolReturnsHandleAndWakesOnce"
+      ]
+    },
+    {
+      "name": "atlas-luau-step-bound-ignores-request-bound",
+      "origin": "ATLAS-LUAU-STEP-BOUND",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "HandsOffCall",
+      "from": "func HandsOffCall(callSteps int, bound int) bool { callSteps > bound }",
+      "to": "func HandsOffCall(callSteps int, bound int) bool { callSteps > MaxCallWaitSteps() }",
+      "rule": "An engine hands an open call off at the request's wait-step bound, not the global maximum, so a tighter request bound is honored.",
+      "killers": [
+        "modules/atlas/kernel:law:OpenCallYieldsHandleAtStepBound"
       ]
     },
     {

@@ -264,17 +264,19 @@ func (e *nativeEngine) Eval(ctx context.Context, req EvalRequest) (EvalResult, e
 	}
 
 	payload := map[string]any{
-		"cell_id":          req.CellID,
-		"session_id":       req.SessionID,
-		"owner_id":         req.OwnerID,
-		"role":             string(req.Role),
-		"code":             req.Code,
-		"compute_ms":       limits.ComputeTimeout.Milliseconds(),
-		"wait_ms":          cs.RemainingWait().Milliseconds(),
-		"max_output_bytes": limits.MaxOutputBytes,
-		"max_heap_bytes":   limits.MaxHeapBytes,
-		"bindings":         req.Bindings,
-		"tool_names":       e.toolNames(),
+		"cell_id":             req.CellID,
+		"session_id":          req.SessionID,
+		"owner_id":            req.OwnerID,
+		"role":                string(req.Role),
+		"code":                req.Code,
+		"compute_ms":          limits.ComputeTimeout.Milliseconds(),
+		"wait_ms":             cs.RemainingWait().Milliseconds(),
+		"max_output_bytes":    limits.MaxOutputBytes,
+		"max_heap_bytes":      limits.MaxHeapBytes,
+		"bindings":            req.Bindings,
+		"tool_names":          e.toolNames(),
+		"max_call_wait_steps": ClampCallWaitSteps(req.MaxCallWaitSteps),
+		"call_wait_steps":     req.CallWaitSteps,
 	}
 	rawReq, err := json.Marshal(payload)
 	if err != nil {
@@ -317,6 +319,8 @@ func (e *nativeEngine) Eval(ctx context.Context, req EvalRequest) (EvalResult, e
 		CompileNS    float64        `json:"compile_ns"`
 		ComputeNS    float64        `json:"compute_ns"`
 		SnapBytes    int            `json:"snapshot_bytes"`
+		HeldSteps    int            `json:"held_steps"`
+		Handed       bool           `json:"handed"`
 		Cut          *struct {
 			Reason       CutReason `json:"reason"`
 			Snapshot     string    `json:"snapshot"`
@@ -340,12 +344,16 @@ func (e *nativeEngine) Eval(ctx context.Context, req EvalRequest) (EvalResult, e
 	if parsed.Cut != nil && parsed.Cut.Snapshot != "" {
 		engBytes, _ = base64.StdEncoding.DecodeString(parsed.Cut.Snapshot)
 	}
-	if parsed.Status == EvalCut || parsed.Status == EvalKilled {
+	status := parsed.Status
+	if parsed.Handed || status == EvalStatus("handed") {
+		status = EvalCut
+	}
+	if status == EvalCut || status == EvalKilled {
 		reason := CutWaiting
 		if parsed.Cut != nil && parsed.Cut.Reason != "" {
 			reason = parsed.Cut.Reason
 		}
-		if parsed.Status == EvalKilled {
+		if status == EvalKilled {
 			reason = CutKilled
 		}
 		ci := cs.BuildCutInfo(reason, parsed.LostBindings)
@@ -353,12 +361,13 @@ func (e *nativeEngine) Eval(ctx context.Context, req EvalRequest) (EvalResult, e
 		e.lastCut = &ci
 		e.mu.Unlock()
 		return EvalResult{
-			Status:       parsed.Status,
+			Status:       status,
 			Logs:         parsed.Logs,
 			Error:        parsed.Error,
 			Cut:          &ci,
 			LostBindings: parsed.LostBindings,
 			Notice:       FormatLostNotice(parsed.LostBindings),
+			HeldSteps:    max(cs.HeldSteps(), parsed.HeldSteps),
 			Metrics: EvalMetrics{
 				CompileDuration: time.Duration(parsed.CompileNS),
 				ComputeDuration: time.Duration(parsed.ComputeNS),
@@ -376,6 +385,7 @@ func (e *nativeEngine) Eval(ctx context.Context, req EvalRequest) (EvalResult, e
 		Error:        parsed.Error,
 		LostBindings: parsed.LostBindings,
 		Notice:       FormatLostNotice(parsed.LostBindings),
+		HeldSteps:    cs.HeldSteps(),
 		Metrics: EvalMetrics{
 			CompileDuration: time.Duration(parsed.CompileNS),
 			ComputeDuration: time.Duration(parsed.ComputeNS),
