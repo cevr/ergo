@@ -260,6 +260,20 @@ func sourceToken(p mut Printer, text string) int {
 	i
 }
 
+// CommentBeforeSynthToken: a synthesized token the source also writes prints
+// at its source position, so a comment before it prints before it; every
+// source law holds.
+law CommentBeforeSynthToken(n int) {
+	let src = if n%2 == 1 {
+		"let v = x/* c */.y\nlet w = f(/* c */)\n"
+	} else {
+		"let v = x /* c */ .y\nlet w = f( /* c */ )\n"
+	}
+	let want = "let v = x /* c */ .y\nlet w = f( /* c */ )\n"
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == want && CheckLaws(src) == "ok\n"
+}
+
 // finish prints the comments after the last token and renders.
 func finish(p mut Printer, limit int) Rendered fails OutputLimit {
 	p.flushComments(p.EOF + 1)

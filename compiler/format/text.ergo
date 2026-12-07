@@ -60,3 +60,17 @@ func merges(a byte, b byte) bool {
 		false
 	}
 }
+
+// MergingTokensGetABlank: a token written after a byte it would lex with
+// keeps a blank between them, so - -, + + and / * never join; every source
+// law holds.
+law MergingTokensGetABlank(n int) {
+	let src = if n%2 == 1 {
+		"let a= - -y\nlet b=+ +y\nlet c= - -1\nlet d=x- -y\nlet e=x+ +y\nlet f=x/ *p\n"
+	} else {
+		"let a = - -y\nlet b = + +y\nlet c = - -1\nlet d = x - -y\nlet e = x + +y\nlet f = x / *p\n"
+	}
+	let want = "let a = - -y\nlet b = + +y\nlet c = - -1\nlet d = x - -y\nlet e = x + +y\nlet f = x / *p\n"
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == want && CheckLaws(src) == "ok\n"
+}
