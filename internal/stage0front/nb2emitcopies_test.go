@@ -25,8 +25,8 @@ var emitCopyHeld = map[[2]string]bool{
 // once per emitted program or once per function, never per instruction.
 var emitCopyKept = map[[2]string]string{
 	{"LinkedRC", "mir.Program"}:   "mir.ProgramLayoutErrs owns its argument while LinkedRC still emits p: one copy per linked program",
-	{"objectWith", "emit.Ctx"}:    "the Ctx owns a writable Program (TupleOf adds capture tuples to its table) while the caller keeps p: one copy per emitted object",
-	{"initProbeCtx", "emit.Ctx"}:  "as objectWith: one copy per probe run",
+	{"initEmitCtx", "emit.Ctx"}:   "the Ctx owns a writable Program (TupleOf adds capture tuples to its table) while the caller keeps p: one copy per emitted object",
+	{"initProbeCtx", "emit.Ctx"}:  "as initEmitCtx: one copy per probe run",
 	{"entryMainWith", "mir.Func"}: "the entry function, read once per program while main's frame is written",
 	{"emitFunc", "mir.Func"}:      "each function, read once as its body is walked while the walk writes the Ctx: linear in program size",
 }
