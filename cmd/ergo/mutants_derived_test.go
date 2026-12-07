@@ -437,3 +437,103 @@ func processAlive(pid int) bool {
 	}
 	return true
 }
+
+func TestMutantsDerivedIndexesOnlyTheReverseClosure(t *testing.T) {
+	t.Setenv("ERGO_LAW_CACHE", t.TempDir())
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module revclosure\n")
+	// 1. dep: imported by target and unrelated; does not import target.
+	smokeWrite(t, dir, filepath.Join("dep", "dep.ergo"), `func Base(x int) int {
+	x + 1
+}
+`)
+	// 2. target: imports dep; exports IsPos; has BasePositive law whose name
+	// collides with unrelated's law so any indexing of unrelated would show up
+	// in weaken-law-premise CoveringLaws.
+	smokeWrite(t, dir, filepath.Join("target", "target.ergo"), `import revclosure/dep
+
+func IsPos(x int) bool {
+	dep.Base(x) > 1
+}
+
+law BasePositive(x int where x > 0 && x < 100) {
+	dep.Base(x) > 1
+}
+`)
+	// 3. direct: directly imports target and covers IsPos with a killer law.
+	smokeWrite(t, dir, filepath.Join("direct", "direct.ergo"), `import revclosure/target
+
+func Check(x int) bool {
+	target.IsPos(x)
+}
+
+law DirectIsPos(x int) {
+	Check(x) == (x > 0)
+}
+`)
+	// 4. transitive: imports direct (transitively importing target), with a
+	// leading block comment before its import.
+	smokeWrite(t, dir, filepath.Join("transitive", "transitive.ergo"), `/* transitive importer */
+import revclosure/direct
+
+law TransitiveIsPos(x int) {
+	direct.Check(x) == (x > 0)
+}
+`)
+	// 5. unrelated: does NOT import target, has a same-named law BasePositive.
+	smokeWrite(t, dir, filepath.Join("unrelated", "unrelated.ergo"), `import revclosure/dep
+
+law BasePositive(x int) {
+	dep.Base(x) == x + 1
+}
+`)
+
+	rep, code := runMutantsInProc(t, "--fresh", "--derived", filepath.Join(dir, "target"))
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d (%+v)", code, rep)
+	}
+	// Reverse closure of target is {target, direct, transitive}: 1 + 2 = 3 packages.
+	const wantMax = 1 + 2
+	if rep.IndexedPackages == 0 || rep.IndexedPackages > wantMax {
+		t.Fatalf("indexed %d packages, want between 1 and %d (1 target + 2 importers)", rep.IndexedPackages, wantMax)
+	}
+	killedByImporter := false
+	transitiveCovered := false
+	sawBasePositivePremise := false
+	for _, v := range rep.Results {
+		if !v.Derived {
+			continue
+		}
+		for _, cl := range v.CoveringLaws {
+			if strings.Contains(cl, "unrelated") {
+				t.Fatalf("unrelated package law %q covered mutant %+v", cl, v)
+			}
+			if v.Decl == "IsPos" && strings.Contains(cl, "transitive:law:TransitiveIsPos") {
+				transitiveCovered = true
+			}
+		}
+		for _, rb := range v.ReachedBy {
+			if strings.Contains(rb, "unrelated") {
+				t.Fatalf("unrelated package law %q reached mutant %+v", rb, v)
+			}
+		}
+		if strings.Contains(v.Killer, "unrelated") {
+			t.Fatalf("unrelated package law %q killed mutant %+v", v.Killer, v)
+		}
+		if v.Decl == "BasePositive" && v.Operator == "weaken-law-premise" {
+			sawBasePositivePremise = true
+		}
+		if v.Decl == "IsPos" && v.Status == mutantKilled && (strings.Contains(v.Killer, "direct:law:DirectIsPos") || strings.Contains(v.Killer, "transitive:law:TransitiveIsPos")) {
+			killedByImporter = true
+		}
+	}
+	if !killedByImporter {
+		t.Fatalf("expected at least one derived mutant in IsPos killed by importing package law, got %+v", rep.Results)
+	}
+	if !transitiveCovered {
+		t.Fatalf("expected transitive importer law to cover IsPos, got %+v", rep.Results)
+	}
+	if !sawBasePositivePremise {
+		t.Fatalf("expected weaken-law-premise mutant for BasePositive, got %+v", rep.Results)
+	}
+}
