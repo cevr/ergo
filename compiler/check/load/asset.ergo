@@ -1,0 +1,261 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import filepath
+import fs
+import fstest
+import option
+import strconv
+import strings
+
+// AssetEscapes reports a relative asset path that leaves its root.
+type AssetEscapes {}
+
+// AssetIsDir reports an asset path that resolves to a directory.
+type AssetIsDir {}
+
+// AssetUnreadable reports an underlying filesystem failure reading an asset.
+type AssetUnreadable { Path string, Reason string }
+
+// AssetProblem describes why reading an asset through the module door failed.
+type AssetProblem = AssetEscapes | AssetIsDir | AssetUnreadable
+
+// AssetFile holds the resolved relative and absolute paths and bytes of a read asset.
+type AssetFile { RelPath string, AbsPath string, Bytes []byte }
+
+// FormatAssetProblem returns a diagnostic string describing p for pattern.
+func FormatAssetProblem(pattern string, p AssetProblem) string {
+	match p {
+	case AssetEscapes:
+		"asset " + pattern + " escapes module root"
+	case AssetIsDir:
+		"asset " + pattern + " resolves to a directory"
+	case AssetUnreadable as u:
+		"cannot read asset " + u.Path + ": " + u.Reason
+	}
+}
+
+// ReadAsset resolves rel against dir, confines it within modRoot, refuses
+// directories, and reads the file's bytes.
+func ReadAsset(modRoot string, dir string, rel string) AssetFile fails AssetProblem needs fs.Files {
+	if modRoot == "" || rel == "" || filepath.IsAbs(rel) || strings.Contains(rel, "\\") || strings.Contains(rel, "\n") || strings.Contains(rel, "\r") {
+		return AssetEscapes
+	}
+	let cleanRoot = filepath.Clean(modRoot)
+	let baseDir = if dir == "" { "." } else { dir }
+	let absAsset = filepath.Clean(filepath.Join([]string{baseDir, rel}))
+	let relInMod = filepath.Rel(cleanRoot, absAsset) catch { case filepath.NotRelative: return AssetEscapes }
+	if relInMod == "." || relInMod == ".." || strings.HasPrefix(relInMod, "../") || filepath.IsAbs(relInMod) {
+		return AssetEscapes
+	}
+	let info = fs.Files.Stat(absAsset) catch {
+	case fs.NotFound:
+		return AssetUnreadable{Path: relInMod, Reason: "not found"}
+	case fs.Denied:
+		return AssetUnreadable{Path: relInMod, Reason: "permission denied"}
+	case fs.Failed as f:
+		return AssetUnreadable{Path: relInMod, Reason: f.Reason}
+	}
+	if info.Dir {
+		return AssetIsDir
+	}
+	let rawText = fs.Files.ReadFile(absAsset) catch {
+	case fs.NotFound:
+		return AssetUnreadable{Path: relInMod, Reason: "not found"}
+	case fs.Denied:
+		return AssetUnreadable{Path: relInMod, Reason: "permission denied"}
+	case fs.Failed as f:
+		return AssetUnreadable{Path: relInMod, Reason: f.Reason}
+	}
+	AssetFile{RelPath: relInMod, AbsPath: absAsset, Bytes: rawText.Bytes()}
+}
+
+// AssetDoorConfinesToTheModule checks that for a path with n ".." segments
+// from a nested package folder, ReadAsset fails with AssetEscapes iff the
+// cleaned path leaves the module root.
+law AssetDoorConfinesToTheModule(depth uint8, ups uint8) {
+	let d = int(depth) % 4
+	let u = int(ups) % 6
+	let m = fstest.NewMemory()
+	let mut dir = "/mod"
+	for i in 0..d {
+		dir = dir + "/d\(i)"
+	}
+	m.MkdirAll("/mod/d0/d1/d2") catch { case fs.Denied | fs.Failed: return false }
+	let mut at = "/mod"
+	for i in 0..4 {
+		let p = at + "/asset.txt"
+		m.WriteFile(p, "at-\(i)") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		at = at + "/d\(i)"
+	}
+	m.WriteFile("/asset.txt", "outside") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut rel = ""
+	for _ in 0..u {
+		rel = rel + "../"
+	}
+	rel = rel + "asset.txt"
+	let mut escaped = false
+	let mut ok = true
+	let got = with context { fs.Files: m } { ReadAsset("/mod", dir, rel) } catch {
+	case AssetEscapes:
+		escaped = true
+		AssetFile{RelPath: "", AbsPath: "", Bytes: []byte{}}
+	case AssetIsDir | AssetUnreadable:
+		ok = false
+		AssetFile{RelPath: "", AbsPath: "", Bytes: []byte{}}
+	}
+	if !ok {
+		return false
+	}
+	if u > d {
+		return escaped
+	}
+	let want = "at-\(d - u)"
+	!escaped && got.Bytes == want.Bytes()
+}
+
+// EmbeddedAsset is one single-file embed.File[T]("lit") resolved from its
+// declaring package's folder: the loaded package index Unit, the call's
+// PNode, the literal pattern, and the file's bytes.
+type EmbeddedAsset {
+	Unit    int,
+	Call    dense.ID[store.PNode],
+	Pattern string,
+	Bytes   []byte,
+}
+
+// AssetFinding reports a missing or escaping single-file embed.File literal
+// at the argument's position.
+type AssetFinding {
+	Unit    int,
+	File    int,
+	Offset  int,
+	Length  int,
+	Message string,
+}
+
+// UnitAssets holds the resolved single-file embeds and any findings of one
+// typed package.
+type UnitAssets {
+	Assets   []EmbeddedAsset,
+	Findings []AssetFinding,
+}
+
+func isSingleAssetType(s mut store.Store, t dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(*s, t)
+	if k == store.KBasic {
+		return store.BasicOrdinal(s, t) == 2
+	}
+	if k == store.KSlice {
+		let ops = store.OperandsOf(*s, t)
+		if ops.Len() == 1 && store.KindOfType(*s, ops[0]) == store.KBasic {
+			return store.BasicOrdinal(s, ops[0]) == 9
+		}
+	}
+	false
+}
+
+// ReadUnitAssets resolves every single-file embed.File[T]("lit") call in
+// typed rooted at dir through ReadAsset. Trees (embed.FS or patterns with '*')
+// and non-literal arguments are skipped.
+func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files {
+	let mut assets = []EmbeddedAsset{}
+	let mut findings = []AssetFinding{}
+	let mut s = typed.S
+	for bc in typed.T.Builtins {
+		if bc.Name != "embedded" || bc.Args.Len() != 1 {
+			continue
+		}
+		if !isSingleAssetType(&s, bc.Args[0]) {
+			continue
+		}
+		let (fileIdx, rowIdx) = bind.RowOf(typed.K.Ps, bc.Call)
+		if fileIdx < 0 || fileIdx >= typed.K.Parsed.Len() {
+			continue
+		}
+		let p = typed.K.Parsed[fileIdx]
+		let callNode = syntax.NodeAt(p.Tree, rowIdx)
+		if syntax.KindOf(p.Tree, callNode) != syntax.KCallExpr {
+			continue
+		}
+		let ce = syntax.CallExprOf(p.Tree, callNode)
+		if syntax.Len(ce.Args) != 1 {
+			continue
+		}
+		let argNode = syntax.Item(p.Tree, ce.Args, 0)
+		let mut u = argNode
+		for syntax.KindOf(p.Tree, u) == syntax.KParenExpr {
+			u = syntax.ParenExprOf(p.Tree, u).X
+		}
+		if syntax.KindOf(p.Tree, u) != syntax.KBasicLit {
+			continue
+		}
+		let tok = syntax.BasicLitOf(p.Tree, u).Tok
+		if syntax.TokKind(p, tok) != syntax.String {
+			continue
+		}
+		let pattern = strconv.Unquote(syntax.TokText(p, tok)) catch { case strconv.Malformed: continue }
+		if strings.Contains(pattern, "*") {
+			continue
+		}
+		let off = syntax.NodePos(p, argNode)
+		let ln = syntax.NodeEnd(p, argNode) - off
+		let af = ReadAsset(dir, dir, pattern) catch {
+		case AssetProblem as ap:
+			findings = findings.Append(AssetFinding{Unit: unit, File: fileIdx, Offset: off, Length: ln, Message: FormatAssetProblem(pattern, ap)})
+			continue
+		}
+		assets = assets.Append(EmbeddedAsset{Unit: unit, Call: bc.Call, Pattern: pattern, Bytes: af.Bytes})
+	}
+	UnitAssets{Assets: assets, Findings: findings}
+}
+
+// FillAssets resolves every single-file embed.File[T]("lit") call across
+// prog's typed packages using each declaring unit's folder (Unit.Dir).
+func FillAssets(prog Program, units []Unit, typeds []option.Option[Typed]) (Program, []AssetFinding) needs fs.Files {
+	let mut assets = []EmbeddedAsset{}
+	let mut findings = []AssetFinding{}
+	for i in 0..prog.Loaded.Len() {
+		if i >= typeds.Len() {
+			break
+		}
+		let typed = match typeds[i] {
+		case option.Some as t:
+			t.Value
+		case option.None:
+			continue
+		}
+		let ui = prog.Units[i]
+		let ua = ReadUnitAssets(i, units[ui].Dir, typed)
+		for a in ua.Assets {
+			assets = assets.Append(a)
+		}
+		for f in ua.Findings {
+			findings = findings.Append(f)
+		}
+	}
+	(Program{..prog, Assets: assets}, findings)
+}
+
+// EmbeddedAssetReachesTheProgram checks that a memory module holding a.txt
+// and a package with embed.File[string]("a.txt") resolves and stores a.txt's
+// bytes in Program.Assets.
+law EmbeddedAssetReachesTheProgram(text string) {
+	let m = fstest.NewMemory()
+	m.MkdirAll("/mod/pkg") catch { case fs.Denied | fs.Failed: return false }
+	m.WriteFile("/mod/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	m.WriteFile("/mod/pkg/a.txt", text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let embedSrc = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
+	let pkgSrc = "import embed\n\nlet a = embed.File[string](\"a.txt\")\n"
+	let embedUnit = UnitOf(TablesOf("", "@pkg embed embed 1\n"), []bind.File{bind.File{Name: "embed.ergo", Parsed: syntax.Parse(embedSrc)}}, []string{"/std/embed/embed.ergo"})
+	let pkgUnit = UnitOf(TablesOf("", "@pkg pkg sample/pkg 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(pkgSrc)}}, []string{"/mod/pkg/p.ergo"})
+	let units = []Unit{embedUnit, pkgUnit}
+	let prog0 = LoadAll(units, []types.Iface{}, 1)
+	let typed = TypeAt(prog0, 1)
+	let (prog, findings) = with context { fs.Files: m } {
+		FillAssets(prog0, units, []option.Option[Typed]{option.None, option.Some{typed}})
+	}
+	findings.Len() == 0 && prog.Assets.Len() == 1 && prog.Assets[0].Unit == 1 && prog.Assets[0].Pattern == "a.txt" && prog.Assets[0].Bytes == text.Bytes()
+}

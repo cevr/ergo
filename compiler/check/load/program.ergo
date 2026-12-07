@@ -232,9 +232,10 @@ func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Ar
 	out
 }
 
-// Program is a run's units bound and loaded: each loaded package (Loaded)
-// and the unit it is (Units).
-type Program { Loaded []expr.Dep, Units []int }
+// Program is a run's units bound and loaded: each loaded package (Loaded),
+// the unit it is (Units), and any single-file embed.File assets resolved
+// for those units (Assets).
+type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset }
 
 // Typed is one package typed: its store, what Load made of it and the
 // typer's result.
@@ -307,7 +308,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	// A Transform, not appends to a let mut, so each package's Pkg (its
 	// Ifaces shared with its importers' by loadDeps) is not copied.
 	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
-	Program{Loaded: loaded, Units: of}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
 }
 
 // LoadAllAgreesWithSerial: on seeded programs, LoadAll on 1, 2 and 4
@@ -450,7 +451,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 		case option.None:
 		}
 	}
-	Program{Loaded: loaded, Units: of}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
 }
 
 func hasDep(deps []expr.Dep, path string) bool {
