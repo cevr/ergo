@@ -32,7 +32,11 @@ func work(r Rec, xs []int, pp *int, n int64) {
 	let mut z = 0
 	z = 1
 	let plain = n & 255
-	let masked = uint64(uint32(n)) & 255
+	let narrow = uint8(n)
+	let k = uint8(7)
+	let bound = narrow & k
+	let inline = narrow & uint8(3)
+	let widened = uint64(uint32(n)) & 255
 	for {
 		break
 	}
@@ -43,6 +47,11 @@ func work(r Rec, xs []int, pp *int, n int64) {
 	}
 	for {
 		return
+	}
+	for {
+		for {
+			return
+		}
 	}
 	for {
 		try work(r, xs, pp, n)
@@ -61,9 +70,28 @@ func work(n int64) {
 	let xs = []int{1, 2}
 	xs[0] = 2
 	let plain = n & 255
+	let narrow = uint8(n)
+	let k = uint8(7)
+	let bound = narrow & k
 	for {
 		break
 	}
+	for {
+		return
+	}
+	for {
+		for {
+			return
+		}
+	}
+}
+
+// more binds the same local names as work: each declaration's narrowness is
+// its own, so both masks are narrowed local chains.
+func more(n int64) {
+	let narrow = uint8(n)
+	let k = uint8(7)
+	let bound = narrow & k
 }
 `
 
@@ -120,12 +148,13 @@ func TestCorpusCellsTableDeterministicAndFindsUncoveredCells(t *testing.T) {
 		{"AssignTarget/Func/MapIndex", "COVERED"},
 		{"AssignTarget/Func/SliceIndex", "COVERED"},
 		{"BitwiseMask/Func/PlainUnsigned", "COVERED"},
+		{"BitwiseMask/Func/NarrowedLocalChain", "COVERED"},
 		{"LoopExit/Func/TopLevelBreakContinue", "COVERED"},
+		{"LoopExit/Func/SingleForEarlyReturnOrTry", "COVERED"},
+		{"LoopExit/Func/NestedDepth2ForEarlyReturnOrTry", "COVERED"},
 		{"AssignTarget/Func/RecordFieldMapIndex", "UNCOVERED"},
 		{"AssignTarget/Func/NestedField", "UNCOVERED"},
 		{"AssignTarget/Func/Deref", "UNCOVERED"},
-		{"BitwiseMask/Func/NarrowedSignedChain", "UNCOVERED"},
-		{"LoopExit/Func/HelperNestedForEarlyReturnOrTry", "UNCOVERED"},
 	} {
 		r, ok := rows[c.key]
 		if !ok {

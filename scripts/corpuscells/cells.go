@@ -137,6 +137,7 @@ func classifyFile(f *syntax.File, emit func(Cell)) {
 	})
 
 	maps := mapNames(f)
+	narrow := narrowLocals(f, decls)
 	syntax.Inspect(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.AssignStmt:
@@ -146,48 +147,73 @@ func classifyFile(f *syntax.File, emit func(Cell)) {
 			}
 		case *syntax.BinaryExpr:
 			if n.Op == syntax.AND || n.Op == syntax.AND_NOT {
-				emit(Cell{"BitwiseMask", contextAt(decls, n.Pos()), classifyMask(n)})
+				emit(Cell{"BitwiseMask", contextAt(decls, n.Pos()), classifyMask(n, narrow(n.Pos()))})
 			}
 		case *syntax.BranchStmt:
 			if n.Tok == syntax.BREAK || n.Tok == syntax.CONTINUE {
-				emitLoopExit(loops, funcs, decls, n.Pos(), "TopLevelBreakContinue", emit)
+				emitLoopExit(loops, funcs, decls, n.Pos(), false, emit)
 			}
 		case *syntax.ReturnStmt:
-			emitLoopExit(loops, funcs, decls, n.Pos(), "HelperNestedForEarlyReturnOrTry", emit)
+			emitLoopExit(loops, funcs, decls, n.Pos(), true, emit)
 		case *syntax.TryExpr:
-			emitLoopExit(loops, funcs, decls, n.Pos(), "HelperNestedForEarlyReturnOrTry", emit)
+			emitLoopExit(loops, funcs, decls, n.Pos(), true, emit)
 		}
 		return true
 	})
 }
 
-// emitLoopExit counts a loop exit only when the node is in a loop and not
-// in a function nested inside that loop (a nested function's return or try
-// leaves the nested function, not the loop).
-func emitLoopExit(loops, funcs, decls []span, p syntax.Pos, shape string, emit func(Cell)) {
-	loop, ok := innermost(loops, p)
+// emitLoopExit counts a loop exit only when the node is in a loop inside
+// the innermost function, test or law: a nested function's return or try
+// leaves the nested function, not the loop. An early return or try names
+// the number of loops it leaves, SingleForEarlyReturnOrTry for one and
+// NestedDepth2ForEarlyReturnOrTry for two or more; a break or continue is
+// TopLevelBreakContinue wherever it sits.
+func emitLoopExit(loops, funcs, decls []span, p syntax.Pos, early bool, emit func(Cell)) {
+	f, ok := innermost(funcs, p)
 	if !ok {
 		return
 	}
-	if f, ok := innermost(funcs, p); ok && loop.start < f.start && f.end <= loop.end {
+	depth := 0
+	for _, l := range loops {
+		if l.holds(p) && f.start <= l.start && l.end <= f.end {
+			depth++
+		}
+	}
+	if depth == 0 {
 		return
 	}
-	emit(Cell{"LoopExit", contextAt(decls, loop.start), shape})
+	shape := "TopLevelBreakContinue"
+	if early {
+		if depth == 1 {
+			shape = "SingleForEarlyReturnOrTry"
+		} else {
+			shape = "NestedDepth2ForEarlyReturnOrTry"
+		}
+	}
+	emit(Cell{"LoopExit", contextAt(decls, p), shape})
 }
 
 // innermost returns the narrowest span holding p.
 func innermost(spans []span, p syntax.Pos) (span, bool) {
-	var best span
-	found := false
-	for _, s := range spans {
+	if i := innermostIndex(spans, p); i >= 0 {
+		return spans[i], true
+	}
+	return span{}, false
+}
+
+// innermostIndex is the index in spans of the innermost span holding p, or
+// -1 when no span holds p.
+func innermostIndex(spans []span, p syntax.Pos) int {
+	best := -1
+	for i, s := range spans {
 		if !s.holds(p) {
 			continue
 		}
-		if !found || s.start > best.start || s.start == best.start && s.end < best.end {
-			best, found = s, true
+		if best < 0 || s.start > spans[best].start || s.start == spans[best].start && s.end < spans[best].end {
+			best = i
 		}
 	}
-	return best, found
+	return best
 }
 
 // contextAt names the kind of the innermost declaration holding p, or Top
@@ -299,18 +325,30 @@ func selectorDepth(x *syntax.SelectorExpr) int {
 
 // classifyMask names a "&" or "&^" operand shape:
 //
-//	NarrowedSignedChain  one side is an unsigned conversion of a narrower
-//	                     unsigned conversion, uint64(uint32(x)); the mask
-//	                     applies to a value narrowed before it widens;
-//	PlainUnsigned        every other mask, the plain form.
+//	NarrowedLocalChain  one side is a value narrowed before it widens: an
+//	                    inline unsigned conversion of width at most 32
+//	                    (uint8(x), byte(x), uint16(x), uint32(x)) or its
+//	                    widening (uint64(uint32(x))), or a local the file
+//	                    binds exactly once to one (let k = uint8(x); y & k);
+//	PlainUnsigned       every other mask, the plain form.
 //
-// The two landings this cell exists for (a perceus record-field map write
-// and a mask-fold bug) hid in the narrowed chain, so it is named apart.
-func classifyMask(x *syntax.BinaryExpr) string {
-	if narrowingChain(x.X) || narrowingChain(x.Y) {
-		return "NarrowedSignedChain"
+// A perceus record-field map write and a mask-fold bug both landed in a
+// mask over a narrowed value, so it is named apart from the plain form.
+func classifyMask(x *syntax.BinaryExpr, narrow map[string]bool) string {
+	if narrowedSide(x.X, narrow) || narrowedSide(x.Y, narrow) {
+		return "NarrowedLocalChain"
 	}
 	return "PlainUnsigned"
+}
+
+// narrowWidth is the width in bits of each unsigned builtin a narrowed
+// mask names on its own: a value of at most 32 bits is narrowed before it
+// widens. A wider conversion (uint64, uint, uintptr) is narrowed only when
+// its argument already is.
+var narrowWidth = map[string]int{
+	"uint8": 8, "byte": 8,
+	"uint16": 16,
+	"uint32": 32,
 }
 
 // unsignedWidth is the width in bits of each unsigned builtin a conversion
@@ -322,31 +360,103 @@ var unsignedWidth = map[string]int{
 	"uint64": 64, "uint": 64, "uintptr": 64,
 }
 
-// narrowingChain reports whether e is uintN(uintM(x)) with N >= M: a
-// signed value narrowed to an unsigned type and widened again.
-func narrowingChain(e syntax.Expr) bool {
-	outer, ok := unparen(e).(*syntax.CallExpr)
-	if !ok || len(outer.Args) != 1 {
+// narrowedSide reports whether one side of a mask is a narrowed value: an
+// inline narrow conversion, or a local bound once to one.
+func narrowedSide(e syntax.Expr, narrow map[string]bool) bool {
+	if id, ok := unparen(e).(*syntax.Ident); ok {
+		return narrow[id.Name]
+	}
+	return narrowValue(e)
+}
+
+// narrowValue reports whether e is an unsigned conversion of width at most
+// 32, or a conversion of such a value (uint64(uint32(x))): a value
+// narrowed before it widens.
+func narrowValue(e syntax.Expr) bool {
+	call, ok := unparen(e).(*syntax.CallExpr)
+	if !ok || len(call.Args) != 1 {
 		return false
 	}
-	oname, ok := unparen(outer.Fun).(*syntax.Ident)
+	name, ok := unparen(call.Fun).(*syntax.Ident)
 	if !ok {
 		return false
 	}
-	ow, ok := unsignedWidth[oname.Name]
-	if !ok {
-		return false
+	if _, ok := narrowWidth[name.Name]; ok {
+		return true
 	}
-	inner, ok := unparen(outer.Args[0]).(*syntax.CallExpr)
-	if !ok || len(inner.Args) != 1 {
-		return false
+	if _, ok := unsignedWidth[name.Name]; ok {
+		return narrowValue(call.Args[0])
 	}
-	iname, ok := unparen(inner.Fun).(*syntax.Ident)
-	if !ok {
-		return false
+	return false
+}
+
+// narrowLocals is, per declaration in decls, the set of names that
+// declaration binds exactly once to a value narrowValue names: a mask over
+// such a local is a narrowed mask. The set is looked up by the mask's
+// position, so a local of one declaration stays apart from a same-named
+// local of another (a law and a test may both write let k = uint8(x)).
+// Syntax alone cannot see through a second assignment or a shadow inside
+// the declaration, so such a name is not in the set and its mask reads as
+// the plain unsigned form.
+func narrowLocals(f *syntax.File, decls []span) func(syntax.Pos) map[string]bool {
+	count := make([]map[string]int, len(decls))
+	narrow := make([]map[string]bool, len(decls))
+	for i := range decls {
+		count[i] = map[string]int{}
+		narrow[i] = map[string]bool{}
 	}
-	iw, ok := unsignedWidth[iname.Name]
-	return ok && iw <= ow
+	note := func(pos syntax.Pos, names []*syntax.Ident, values []syntax.Expr) {
+		d := innermostIndex(decls, pos)
+		if d < 0 || len(names) != 1 || len(values) != 1 {
+			return
+		}
+		name := names[0].Name
+		count[d][name]++
+		narrow[d][name] = narrowValue(values[0])
+	}
+	syntax.Inspect(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.VarDecl:
+			for _, spec := range n.Specs {
+				if len(spec.Values) == 0 {
+					continue
+				}
+				note(n.Pos(), spec.Names, spec.Values)
+			}
+		case *syntax.AssignStmt:
+			if len(n.Lhs) != len(n.Rhs) || len(n.Rhs) == 0 {
+				return true
+			}
+			ids := make([]*syntax.Ident, len(n.Lhs))
+			for i, lhs := range n.Lhs {
+				id, ok := unparen(lhs).(*syntax.Ident)
+				if !ok {
+					return true
+				}
+				ids[i] = id
+			}
+			for i, id := range ids {
+				note(n.Pos(), []*syntax.Ident{id}, []syntax.Expr{n.Rhs[i]})
+			}
+		}
+		return true
+	})
+	sets := make([]map[string]bool, len(decls))
+	for d := range decls {
+		set := map[string]bool{}
+		for name, n := range count[d] {
+			if n == 1 && narrow[d][name] {
+				set[name] = true
+			}
+		}
+		sets[d] = set
+	}
+	return func(p syntax.Pos) map[string]bool {
+		if d := innermostIndex(decls, p); d >= 0 {
+			return sets[d]
+		}
+		return nil
+	}
 }
 
 // unparen strips parenthesised expressions, and returns nil for nil.
