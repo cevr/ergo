@@ -239,7 +239,7 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
 			Path:  p.Path,
 			Dir:   p.Dir,
-		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir)
+		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, mapped.units)
 		expanded = expanded.Append(x)
 		units = units.Append(x.Unit)
 	}
