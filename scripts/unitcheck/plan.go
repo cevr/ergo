@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -129,11 +130,14 @@ func (u unit) writable() []string {
 	return out
 }
 
-// checker prints findings and counts the failures.
+// checker prints findings and counts the failures. The flag caches keep
+// one help run or one source parse per tool for the length of a plan.
 type checker struct {
-	repo  string
-	out   io.Writer
-	fails int
+	repo      string
+	out       io.Writer
+	fails     int
+	flagSpecs map[string]map[string]bool
+	ergoFlags map[string]map[string]bool
 }
 
 func (c *checker) fail(check, format string, a ...any) {
@@ -172,6 +176,10 @@ func runPlan(args []string, stdout, stderr io.Writer) int {
 	c.checkSyntax(u)
 	c.checkRefusals(u)
 	c.checkBump(u)
+	c.checkFlags(u)
+	if !skipRun {
+		c.checkTestFilters(u)
+	}
 	var red string
 	if baseOK && !skipRun {
 		red = c.checkDoneAtBase(u, timeout)
@@ -270,8 +278,16 @@ func (c *checker) checkRefusals(u unit) {
 			bad++
 		}
 	}
+	for _, cmd := range []string{u.DoneCmd, u.AcceptCmds} {
+		for _, line := range strings.Split(cmd, "\n") {
+			if hashCommentTrap(line) {
+				c.fail("hash-comment", "an unquoted '#' comments out the rest of its line, later clauses included: %s", oneLine(line, 100))
+				bad++
+			}
+		}
+	}
 	if bad == 0 {
-		c.ok("refusals", "no quiet grep, no ERGO_RAISE_RATCHET, no bound under 1800s")
+		c.ok("refusals", "no quiet grep, no ERGO_RAISE_RATCHET, no bound under 1800s, no '#' comment swallowing a clause")
 	}
 }
 
@@ -293,8 +309,9 @@ func durationSeconds(n, unit string) int {
 }
 
 // checkBump verifies bump==true exactly when a writable path can match a
-// path whose change the checked-in stage0 generation lags (linked.Lags):
-// compiler/**, std/** but its Go and assembly, and the std snapshot.
+// path whose change needs a stage0 bump: linked.Lags (compiler/**, std/**
+// but its Go and assembly, the std snapshot), and the generator's own Go
+// (internal/stage0/**, runtime/**), whose edit changes the generator digest.
 func (c *checker) checkBump(u unit) {
 	need := false
 	var why []string
@@ -332,7 +349,7 @@ func patternLags(pattern string) bool {
 		}
 	}
 	if !strings.ContainsAny(pattern, "*?[") {
-		return linked.Lags(pattern)
+		return linked.Lags(pattern) || generationGo(pattern)
 	}
 	prefix := pattern[:strings.IndexAny(pattern, "*?[")]
 	switch {
@@ -341,11 +358,24 @@ func patternLags(pattern string) bool {
 	case strings.HasPrefix("std/", prefix), strings.HasPrefix(prefix, "std/"):
 		// std/** can match an .ergo; a pattern that forces .go or .s cannot.
 		return !strings.HasSuffix(pattern, ".go") && !strings.HasSuffix(pattern, ".s")
+	case strings.HasPrefix("internal/stage0/", prefix), strings.HasPrefix(prefix, "internal/stage0/"):
+		// The stage0 checker and lowering are the generator's own Go: a
+		// change to them changes its digest, so the generation needs a bump.
+		return true
+	case strings.HasPrefix("runtime/", prefix), strings.HasPrefix(prefix, "runtime/"):
+		// runtime is in the generator's import closure, as stage0 is.
+		return true
 	case prefix == "":
-		// A leading wildcard may reach compiler/ or std/.
+		// A leading wildcard may reach compiler/, std/, stage0 or runtime.
 		return true
 	}
 	return false
+}
+
+// generationGo says whether rel is one of the generator's own Go trees, whose
+// edit changes the generator digest and needs a bump.
+func generationGo(rel string) bool {
+	return strings.HasPrefix(rel, "internal/stage0/") || strings.HasPrefix(rel, "runtime/")
 }
 
 // matchGlob matches a writable pattern (segments, * inside a segment, ** any
@@ -394,7 +424,11 @@ func (c *checker) checkDoneAtBase(u unit, timeout time.Duration) string {
 	case 1:
 		c.ok("done-at-base", "exit 1, a real red")
 	case 0:
-		c.fail("done-at-base", "exit 0 at the base: the line is green, not red")
+		if noTestsRan(red) {
+			c.fail("done-at-base", "exit 0 at the base and no test or law ran: a green that proves nothing is not a red")
+		} else {
+			c.fail("done-at-base", "exit 0 at the base: the line is green, not red")
+		}
 		return red
 	case 126, 127:
 		c.fail("done-at-base", "exit %d: a command is not executable or not found", code)
@@ -409,10 +443,14 @@ func (c *checker) checkDoneAtBase(u unit, timeout time.Duration) string {
 
 // checkMaskedClauses runs each top-level && clause with the setup clauses
 // before it. A check that exits 0 only because an earlier clause failed
-// short-circuited the line never ran at the base: it is a fake red.
+// short-circuited the line never ran at the base: it is a fake red. Each
+// check clause is also read on its own, with only its positioning setup (its
+// cd and NAME=value assignments), so a broken shape behind a red guard is
+// named: exit 2, 126 or 127, or a syntax or usage error in its output is a
+// check that can never pass, not a red.
 func (c *checker) checkMaskedClauses(u unit, timeout time.Duration) {
 	var setup []string
-	masked := 0
+	masked, broken := 0, 0
 	for _, clause := range splitTop(u.DoneCmd, "&&") {
 		if clause == "" {
 			continue
@@ -430,6 +468,10 @@ func (c *checker) checkMaskedClauses(u unit, timeout time.Duration) {
 		if err != nil {
 			continue
 		}
+		if why := brokenClause(code, buf.String()); why != "" {
+			c.fail("broken-clause", "%q: %s", clause, why)
+			broken++
+		}
 		if code == 0 && masked > 0 {
 			c.fail("masked-guard", "%q exits 0 once the earlier guard passed; the red line never ran it", clause)
 		}
@@ -437,9 +479,33 @@ func (c *checker) checkMaskedClauses(u unit, timeout time.Duration) {
 			masked++
 		}
 	}
-	if masked == 0 {
-		c.ok("masked-guard", "no check clause is hidden behind a failing guard")
+	if masked == 0 && broken == 0 {
+		c.ok("masked-guard", "no check clause is hidden behind a failing guard, and none is broken")
 	}
+}
+
+// brokenOutputs are the messages a check that cannot run prints: a syntax
+// error inside it, an undeclared flag, or a bad argument list.
+var brokenOutputs = []string{
+	"error S001:",
+	"flag provided but not defined:",
+	"unknown flag",
+	"incorrect arguments for",
+}
+
+// brokenClause names why a check clause's own run is broken (it could never
+// pass) or "" when it is a real red or a pass.
+func brokenClause(code int, out string) string {
+	switch code {
+	case 2, 126, 127:
+		return fmt.Sprintf("exit %d: the check cannot run (2 is usage or syntax, 126 and 127 a missing command)", code)
+	}
+	for _, s := range brokenOutputs {
+		if strings.Contains(out, s) {
+			return fmt.Sprintf("output holds %q: the check is broken, not red", s)
+		}
+	}
+	return ""
 }
 
 // checkLike says whether a clause is a check (as opposed to setup).
@@ -541,16 +607,41 @@ func (c *checker) extractRefs(text string) []string {
 	return refs
 }
 
-// extractAcceptTargets finds what the accept commands run: ./pkg targets,
-// std:pkg targets, and test names (whose _test.go file owns them).
+// extractAcceptTargets finds what the accept commands run: ./pkg targets
+// (resolved under a cd DIR), scripts/mutants package arguments, std:pkg
+// targets, and test names (whose _test.go file owns them). The tool runners
+// themselves (scripts/mutants, scripts/residue) are not targets: they are
+// the framework a unit checks itself with, and no unit writes them.
 func (c *checker) extractAcceptTargets(accept string) []string {
 	var refs []string
 	refs = append(refs, c.extractRefs(accept)...)
-	for _, m := range dotDirRE.FindAllStringSubmatch(accept, -1) {
-		p := strings.TrimSuffix(m[1], "/...")
-		p = strings.TrimSuffix(p, ".")
-		if c.isDir(p) {
-			refs = append(refs, p)
+	for _, seg := range splitTop(accept, ";") {
+		dir := ""
+		for _, clause := range splitTop(seg, "&&") {
+			if d := pureCD(clause); d != "" {
+				dir = path.Join(dir, d)
+				continue
+			}
+			for _, m := range dotDirRE.FindAllStringSubmatchIndex(clause, -1) {
+				p := strings.TrimSuffix(clause[m[2]:m[3]], "/...")
+				p = strings.TrimSuffix(p, ".")
+				if p == "" || p == "." || strings.HasPrefix(p, "..") || isToolRunner(p) {
+					continue
+				}
+				if d := cdTargetBefore(clause, m[0]); d != "" {
+					p = path.Join(dir, d, p)
+				} else if dir != "" {
+					p = path.Join(dir, p)
+				}
+				p = path.Clean(p)
+				if p == "." || strings.HasPrefix(p, "..") {
+					continue
+				}
+				if c.isDir(p) {
+					refs = append(refs, p)
+				}
+			}
+			refs = append(refs, c.mutantsTargets(clause, dir)...)
 		}
 	}
 	for _, m := range stdPkgRE.FindAllStringSubmatch(accept, -1) {
@@ -571,6 +662,102 @@ func (c *checker) extractAcceptTargets(accept string) []string {
 		}
 	}
 	return refs
+}
+
+var (
+	cdRE     = regexp.MustCompile(`(?:^|[\s(;])cd\s+([^\s;&|)]+)`)
+	pureCDRE = regexp.MustCompile(`^\s*\(?\s*cd\s+([^\s;&|)]+)\s*\)?\s*$`)
+)
+
+// pureCD is the directory a clause that only changes directory enters, with
+// its quotes removed; it is "" for a clause that runs anything.
+func pureCD(clause string) string {
+	m := pureCDRE.FindStringSubmatch(clause)
+	if m == nil {
+		return ""
+	}
+	return strings.Trim(m[1], "\"'")
+}
+
+// cdTargetBefore is the directory of the last cd before offset in the
+// clause, or "": a ./target after (cd DIR && ...) is DIR/target.
+func cdTargetBefore(clause string, offset int) string {
+	dir := ""
+	for _, m := range cdRE.FindAllStringSubmatchIndex(clause, -1) {
+		if m[0] >= offset {
+			break
+		}
+		dir = strings.Trim(clause[m[2]:m[3]], "\"'")
+	}
+	return dir
+}
+
+// isToolRunner says whether a ./target is one of the framework tools a unit
+// checks itself with, never its subject.
+func isToolRunner(p string) bool {
+	p = strings.TrimPrefix(path.Clean(p), "./")
+	return p == "scripts/mutants" || p == "scripts/residue"
+}
+
+// mutantsFlagValue names the scripts/mutants flags that take a value; the
+// parse of its source is the authority, and this is the fallback when the
+// checkout has no tool (a fixture repository).
+var mutantsFlagValue = map[string]bool{
+	"run": true, "work": true, "root": true, "ergo": true, "memory": true,
+	"base": true, "o": true, "fail-logs": true, "check-touched": true, "workers": true,
+}
+
+// mutantsTargets reads the positional PACKAGE arguments of a
+// go run .../scripts/mutants clause: check and lower name the stage0
+// ledgers, a directory is its own package, a ledger file is itself. They are
+// the code the mutants judge, so a unit whose writable paths reach them is
+// not BLOCKED-OUTSIDE-PATHS.
+func (c *checker) mutantsTargets(clause, dir string) []string {
+	words := shellWords(clause)
+	for i := 0; i+2 < len(words); i++ {
+		if words[i] != "go" || words[i+1] != "run" || !strings.HasSuffix(words[i+2], "scripts/mutants") {
+			continue
+		}
+		spec := c.scriptFlags("scripts/mutants")
+		var refs []string
+		for j := i + 3; j < len(words); j++ {
+			w := words[j]
+			if strings.HasPrefix(w, "-") {
+				name := strings.TrimLeft(w, "-")
+				if strings.Contains(name, "=") {
+					continue
+				}
+				takes := mutantsFlagValue[name]
+				if v, ok := spec[name]; ok {
+					takes = v
+				}
+				if takes {
+					j++
+				}
+				continue
+			}
+			switch w {
+			case "check", "lower":
+				refs = append(refs, "internal/stage0/"+w)
+			default:
+				p := strings.TrimPrefix(w, "./")
+				if p == "" || p == "." || strings.HasPrefix(p, "..") {
+					continue
+				}
+				if dir != "" {
+					p = path.Join(dir, p)
+				}
+				p = path.Clean(p)
+				if c.isDir(p) {
+					refs = append(refs, p)
+				} else if c.exists(p) {
+					refs = append(refs, p)
+				}
+			}
+		}
+		return refs
+	}
+	return nil
 }
 
 func (c *checker) abs(rel string) string { return filepath.Join(c.repo, filepath.FromSlash(rel)) }
@@ -643,7 +830,9 @@ func uniqueSorted(in []string) []string {
 }
 
 // splitTop splits on sep at the top level only: outside quotes, $(), and
-// { }. The && of a 2>&1 redirect is not a split.
+// { }. The && of a 2>&1 redirect is not a split. An unquoted '#' comment is
+// dropped to its end of line, as sh -c reads it, so the text it swallowed
+// never looks like a clause of its own.
 func splitTop(cmd, sep string) []string {
 	var out []string
 	var b strings.Builder
@@ -685,6 +874,17 @@ func splitTop(cmd, sep string) []string {
 			}
 			b.WriteByte(ch)
 			continue
+		case '#':
+			if hashStartsWord(cmd, i) {
+				j := strings.IndexByte(cmd[i:], '\n')
+				if j < 0 {
+					i = len(cmd)
+				} else {
+					b.WriteByte('\n')
+					i += j
+				}
+				continue
+			}
 		}
 		if depth == 0 && strings.HasPrefix(cmd[i:], sep) {
 			if sep == "&&" && i > 0 && cmd[i-1] == '>' {
@@ -700,6 +900,64 @@ func splitTop(cmd, sep string) []string {
 	}
 	out = append(out, strings.TrimSpace(b.String()))
 	return out
+}
+
+// hashStartsWord says whether the '#' at cmd[i] starts a shell comment: sh
+// reads one at the start of a word only.
+func hashStartsWord(cmd string, i int) bool {
+	if i == 0 {
+		return true
+	}
+	switch cmd[i-1] {
+	case ' ', '\t', '\n', ';', '&', '|', '(', '{':
+		return true
+	}
+	return false
+}
+
+// hashCommentTrap says whether one line's unquoted '#' comment swallows what
+// reads as a later clause (a separator in the comment). sh -c drops that
+// clause, so the line checks less than it says.
+func hashCommentTrap(line string) bool {
+	i := hashCommentStart(line)
+	if i < 0 {
+		return false
+	}
+	rest := line[i+1:]
+	return strings.Contains(rest, "&&") || strings.Contains(rest, "||") || strings.ContainsRune(rest, ';')
+}
+
+// hashCommentStart is the offset of an unquoted '#' that starts a comment, or
+// -1.
+func hashCommentStart(line string) int {
+	quote := byte(0)
+	esc := false
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if esc {
+			esc = false
+			continue
+		}
+		if quote != 0 {
+			if ch == '\\' && quote == '"' {
+				esc = true
+			} else if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '\'', '"', '`':
+			quote = ch
+		case '\\':
+			esc = true
+		case '#':
+			if hashStartsWord(line, i) {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // runShell runs cmd under sh in dir with a context bound and copies all
