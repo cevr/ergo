@@ -67,8 +67,7 @@ func walkGo(root string, file func(string) error) error {
 			return err
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || name == "gostd" || name == "testdata") {
+			if skipDir(root, path, d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

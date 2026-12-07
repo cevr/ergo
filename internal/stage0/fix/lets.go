@@ -93,7 +93,7 @@ func RunLets(opts Options) (LetReport, error) {
 				return err
 			}
 			if d.IsDir() {
-				if d.Name() == ".git" {
+				if skipDir(p, path, d.Name()) {
 					return filepath.SkipDir
 				}
 				return nil
