@@ -513,6 +513,7 @@ html TemplateIsItsTree	TestStdHTMLLawsRun
 html TextIsInert	TestStdHTMLLawsRun
 http AllowIsWhatMatches	TestStdHTTPLawsRun
 http BuiltPathMatches	TestStdHTTPLawsRun
+http CanonicalOriginNormalizesIPv6	none
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
 http CredentialPassesUnseen	none
 http CutIsNotAnEvent	TestStdHTTPLawsRun
@@ -1402,6 +1403,7 @@ ui/layout Measure.MinFitsMax	TestStdLayoutLawsRun
 ui/layout Measure.WiderIsNoTaller	TestStdLayoutLawsRun
 ui/layout MeasuresOnceAtAWidth	TestStdLayoutLawsRun
 ui/layout TextTakesItsMeasure	TestStdLayoutLawsRun
+url AddrTextIsCanonical	none
 url QueryRoundTrips	TestStdURLLawsRun
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none

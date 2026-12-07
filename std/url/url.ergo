@@ -447,11 +447,11 @@ func addrKind(s string) int fails bad {
 	for i in 0..s.Len() {
 		let c = s[i]
 		if c == '.' {
-			try ipv4Fields(s, 0, s.Len())
+			let _ = try ipv4Fields(s, 0, s.Len())
 			return 4
 		}
 		if c == ':' {
-			try ipv6(s)
+			let _ = try ipv6(s)
 			return 6
 		}
 		if c == '%' {
@@ -463,8 +463,9 @@ func addrKind(s string) int fails bad {
 
 // ipv4Fields is netip's parseIPv4Fields over addr[off:end]: four decimal
 // octets with no leading zero.
-func ipv4Fields(addr string, off int, end int) fails bad {
+func ipv4Fields(addr string, off int, end int) []int fails bad {
 	let s = addr[off:end]
+	let mut octets = []int{0, 0, 0, 0}
 	let mut val = 0
 	let mut pos = 0
 	let mut digits = 0
@@ -479,6 +480,7 @@ func ipv4Fields(addr string, off int, end int) fails bad {
 			if val > 255 {
 				return bad{Reason: addrText(addr, "IPv4 field has value >255", "")}
 			}
+			octets[pos] = val
 		} else if c == '.' {
 			if i == 0 || i == s.Len()-1 || s[i-1] == '.' {
 				return bad{Reason: addrText(addr, "IPv4 field must have at least one digit", s[i:s.Len()])}
@@ -496,6 +498,7 @@ func ipv4Fields(addr string, off int, end int) fails bad {
 	if pos < 3 {
 		return bad{Reason: addrText(addr, "IPv4 address too short", "")}
 	}
+	octets
 }
 
 // hexValue is a hex digit's value, -1 for another byte.
@@ -512,10 +515,12 @@ func hexValue(c byte) int {
 	-1
 }
 
+type ipv6Addr { groups []uint16, zone string }
+
 // ipv6 is netip's parseIPv6: eight groups of up to four hex digits, one
 // "::" for a run of zero groups, an IPv4 address in the last two, and a
 // zone after '%'.
-func ipv6(addr string) fails bad {
+func ipv6(addr string) ipv6Addr fails bad {
 	let mut s = addr
 	let mut zone = ""
 	let pc = strings.IndexByte(s, '%')
@@ -526,12 +531,13 @@ func ipv6(addr string) fails bad {
 			return bad{Reason: addrText(addr, "zone must be a non-empty string", "")}
 		}
 	}
+	let mut groups = []uint16{uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0)}
 	let mut ellipsis = -1
 	if s.Len() >= 2 && s[0] == ':' && s[1] == ':' {
 		ellipsis = 0
 		s = s[2:s.Len()]
 		if s.Len() == 0 {
-			return
+			return ipv6Addr{groups: groups, zone: zone}
 		}
 	}
 	let mut i = 0
@@ -566,11 +572,14 @@ func ipv6(addr string) fails bad {
 				return bad{Reason: addrText(addr, "too many hex fields to fit an embedded IPv4 at the end of the address", s)}
 			}
 			let end = if zone.Len() > 0 { addr.Len() - zone.Len() - 1 } else { addr.Len() }
-			try ipv4Fields(addr, end-s.Len(), end)
+			let octs = try ipv4Fields(addr, end-s.Len(), end)
+			groups[i/2] = uint16(octs[0]<<8 | octs[1])
+			groups[i/2+1] = uint16(octs[2]<<8 | octs[3])
 			s = ""
 			i = i + 4
 			done = true
 		} else {
+			groups[i/2] = uint16(acc)
 			i = i + 2
 			s = s[off:s.Len()]
 			if s.Len() == 0 {
@@ -605,6 +614,335 @@ func ipv6(addr string) fails bad {
 	if i >= 16 && ellipsis >= 0 {
 		return bad{Reason: addrText(addr, "the :: must expand to at least one field of zeros", "")}
 	}
+	if i < 16 {
+		let shift = (16 - i) / 2
+		let elGroup = ellipsis / 2
+		let nGroups = i / 2
+		let mut k = nGroups - 1
+		for k >= elGroup {
+			groups[k+shift] = groups[k]
+			groups[k] = uint16(0)
+			k = k - 1
+		}
+	}
+	ipv6Addr{groups: groups, zone: zone}
+}
+
+let hexLower = "0123456789abcdef"
+
+// writeHex16 writes x as lower-case hex with no leading zeros.
+func writeHex16(b mut strings.Builder, x uint16) {
+	if x >= uint16(0x1000) {
+		b.WriteByte(hexLower[int(x>>uint16(12))])
+	}
+	if x >= uint16(0x100) {
+		b.WriteByte(hexLower[int((x>>uint16(8))&uint16(0xf))])
+	}
+	if x >= uint16(0x10) {
+		b.WriteByte(hexLower[int((x>>uint16(4))&uint16(0xf))])
+	}
+	b.WriteByte(hexLower[int(x&uint16(0xf))])
+}
+
+// writeDecByte writes n (0..255) in decimal with no leading zeros.
+func writeDecByte(b mut strings.Builder, n int) {
+	if n >= 100 {
+		b.WriteByte(byte('0' + n/100))
+	}
+	if n >= 10 {
+		b.WriteByte(byte('0' + (n/10)%10))
+	}
+	b.WriteByte(byte('0' + n%10))
+}
+
+// AddrText is host as Go's netip.ParseAddr(host).String() when host is
+// a valid IPv6 address (RFC 5952 canonical lower-case hex with "::" on
+// the first longest run of two or more zero groups, or "::ffff:a.b.c.d"
+// for IPv4-mapped IPv6, keeping any zone), or None for anything else.
+func AddrText(host string) option.Option[string] {
+	if !strings.Contains(host, ":") {
+		return option.None
+	}
+	let addr = ipv6(host) catch { case bad: return option.None }
+	let g = addr.groups
+	let mut b = strings.NewBuilder()
+	if g[0] == uint16(0) && g[1] == uint16(0) && g[2] == uint16(0) && g[3] == uint16(0) && g[4] == uint16(0) && g[5] == uint16(0xffff) {
+		b.WriteString("::ffff:")
+		writeDecByte(&b, int(g[6]>>uint16(8)))
+		b.WriteByte('.')
+		writeDecByte(&b, int(g[6]&uint16(0xff)))
+		b.WriteByte('.')
+		writeDecByte(&b, int(g[7]>>uint16(8)))
+		b.WriteByte('.')
+		writeDecByte(&b, int(g[7]&uint16(0xff)))
+	} else {
+		let mut zeroStart = -1
+		let mut zeroLen = 0
+		let mut i = 0
+		for i < 8 {
+			if g[i] == uint16(0) {
+				let mut j = i + 1
+				for j < 8 && g[j] == uint16(0) {
+					j = j + 1
+				}
+				let l = j - i
+				if l >= 2 && l > zeroLen {
+					zeroStart = i
+					zeroLen = l
+				}
+				i = j
+			} else {
+				i = i + 1
+			}
+		}
+		let mut k = 0
+		for k < 8 {
+			if k == zeroStart {
+				b.WriteString("::")
+				k = k + zeroLen
+			} else {
+				if k > 0 && k != zeroStart+zeroLen {
+					b.WriteByte(':')
+				}
+				writeHex16(&b, g[k])
+				k = k + 1
+			}
+		}
+	}
+	if addr.zone != "" {
+		b.WriteByte('%')
+		b.WriteString(addr.zone)
+	}
+	option.Some{b.String()}
+}
+
+let hexUpper = "0123456789ABCDEF"
+
+func writeGroupSpelling(b mut strings.Builder, x uint16, upper bool, pad bool) {
+	let digits = if upper { hexUpper } else { hexLower }
+	if pad {
+		b.WriteByte(digits[int(x>>uint16(12))])
+		b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+		b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+		b.WriteByte(digits[int(x&uint16(0xf))])
+		return
+	}
+	if x >= uint16(0x1000) {
+		b.WriteByte(digits[int(x>>uint16(12))])
+	}
+	if x >= uint16(0x100) {
+		b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+	}
+	if x >= uint16(0x10) {
+		b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+	}
+	b.WriteByte(digits[int(x&uint16(0xf))])
+}
+
+func formatIPv6Spelling(g []uint16, upper bool, pad bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..8 {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		writeGroupSpelling(&b, g[i], upper, pad)
+	}
+	b.String()
+}
+
+func formatIPv6Tail4(g []uint16, upper bool, pad bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..6 {
+		writeGroupSpelling(&b, g[i], upper, pad)
+		b.WriteByte(':')
+	}
+	writeDecByte(&b, int(g[6]>>uint16(8)))
+	b.WriteByte('.')
+	writeDecByte(&b, int(g[6]&uint16(0xff)))
+	b.WriteByte('.')
+	writeDecByte(&b, int(g[7]>>uint16(8)))
+	b.WriteByte('.')
+	writeDecByte(&b, int(g[7]&uint16(0xff)))
+	b.String()
+}
+
+func formatIPv6Compressed(g []uint16, a int, bIdx int, upper bool, pad bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..a {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		writeGroupSpelling(&b, g[i], upper, pad)
+	}
+	b.WriteString("::")
+	for i in bIdx..8 {
+		if i > bIdx {
+			b.WriteByte(':')
+		}
+		writeGroupSpelling(&b, g[i], upper, pad)
+	}
+	b.String()
+}
+
+func groupsOK(s string, expected int) bool {
+	if s == "" {
+		return expected == 0
+	}
+	let parts = strings.Split(s, ":")
+	if parts.Len() != expected {
+		return false
+	}
+	for p in parts {
+		if p.Len() == 0 || p.Len() > 4 {
+			return false
+		}
+		if p.Len() > 1 && p[0] == '0' {
+			return false
+		}
+	}
+	true
+}
+
+func decOctetsOK(s string) bool {
+	let parts = strings.Split(s, ".")
+	if parts.Len() != 4 {
+		return false
+	}
+	for p in parts {
+		if p.Len() == 0 || p.Len() > 3 {
+			return false
+		}
+		if p.Len() > 1 && p[0] == '0' {
+			return false
+		}
+	}
+	true
+}
+
+// AddrTextIsCanonical: for eight uint16 groups (including drawn runs of
+// zeros, ties, single zeros, all-zeros and IPv4-mapped) and optional
+// zone, AddrText of every spelling (upper case, leading zeros, "::" at
+// each legal place, embedded IPv4 tail) is one canonical text that reads
+// back to the same groups and zone, has no upper-case hex digits, has
+// no leading zero in any field, and compresses only the first longest
+// run of two or more zero groups.
+law AddrTextIsCanonical(raw []uint16, zeroMask uint8, variant uint8, withZone bool) {
+	let mut g = []uint16{uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0)}
+	let mut bit = 1
+	for i in 0..8 {
+		if i < raw.Len() && (int(zeroMask)&bit) == 0 {
+			g[i] = raw[i]
+		}
+		bit = bit * 2
+	}
+	let nz = func(idx int) uint16 {
+		if idx < raw.Len() && raw[idx] != uint16(0) { raw[idx] } else { uint16(1) }
+	}
+	let v = int(variant) % 5
+	if v == 1 {
+		g = []uint16{nz(0), uint16(0), uint16(0), nz(3), uint16(0), uint16(0), uint16(0), nz(7)}
+	} else if v == 2 {
+		g = []uint16{nz(0), uint16(0), nz(2), uint16(0), uint16(0), nz(5), nz(6), nz(7)}
+	} else if v == 3 {
+		g = []uint16{nz(0), uint16(0), uint16(0), nz(3), uint16(0), uint16(0), nz(6), nz(7)}
+	} else if v == 4 {
+		let hi = if raw.Len() > 0 { raw[0] } else { uint16(0x0102) }
+		let lo = if raw.Len() > 1 { raw[1] } else { uint16(0x0304) }
+		g = []uint16{uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0xffff), hi, lo}
+	}
+	let zone = if withZone { "En1" } else { "" }
+	let zSuffix = if withZone { "%En1" } else { "" }
+	let canon = match AddrText(formatIPv6Spelling(g, false, false) + zSuffix) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if AddrText(formatIPv6Spelling(g, true, true)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	if AddrText(formatIPv6Spelling(g, false, true)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	if AddrText(formatIPv6Spelling(g, true, false)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	if AddrText(formatIPv6Tail4(g, true, true)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	for a in 0..8 {
+		if g[a] == uint16(0) {
+			for bIdx in (a + 1)..9 {
+				if g[bIdx-1] != uint16(0) {
+					break
+				}
+				if AddrText(formatIPv6Compressed(g, a, bIdx, false, false)+zSuffix) != (option.Some{canon}) {
+					return false
+				}
+				if AddrText(formatIPv6Compressed(g, a, bIdx, true, true)+zSuffix) != (option.Some{canon}) {
+					return false
+				}
+			}
+		}
+	}
+	let back = ipv6(canon) catch { case bad: return false }
+	if back.groups != g || back.zone != zone {
+		return false
+	}
+	let addrPart = match strings.Cut(canon, "%") {
+	case option.Some as h:
+		if h.Value.After != zone {
+			return false
+		}
+		h.Value.Before
+	case option.None:
+		if withZone {
+			return false
+		}
+		canon
+	}
+	for i in 0..addrPart.Len() {
+		if addrPart[i] >= 'A' && addrPart[i] <= 'F' {
+			return false
+		}
+	}
+	if g[0] == uint16(0) && g[1] == uint16(0) && g[2] == uint16(0) && g[3] == uint16(0) && g[4] == uint16(0) && g[5] == uint16(0xffff) {
+		if !strings.HasPrefix(addrPart, "::ffff:") || !decOctetsOK(addrPart[7:addrPart.Len()]) {
+			return false
+		}
+	} else {
+		let mut bestStart = -1
+		let mut bestLen = 0
+		let mut i = 0
+		for i < 8 {
+			if g[i] == uint16(0) {
+				let mut j = i + 1
+				for j < 8 && g[j] == uint16(0) {
+					j = j + 1
+				}
+				if j-i >= 2 && j-i > bestLen {
+					bestStart = i
+					bestLen = j - i
+				}
+				i = j
+			} else {
+				i = i + 1
+			}
+		}
+		if bestLen >= 2 {
+			match strings.Cut(addrPart, "::") {
+			case option.Some as h:
+				if strings.Contains(h.Value.After, "::") || !groupsOK(h.Value.Before, bestStart) || !groupsOK(h.Value.After, 8-bestStart-bestLen) {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		} else if strings.Contains(addrPart, "::") || !groupsOK(addrPart, 8) {
+			return false
+		}
+	}
+	AddrText("") == option.None && AddrText("1.2.3.4") == option.None && AddrText("example.com") == option.None && AddrText("fe80::1%") == option.None && AddrText("1:2:3:4:5:6:7:8:9") == option.None
 }
 
 // validEncoded is Go's validEncoded: s holds only bytes that need no
