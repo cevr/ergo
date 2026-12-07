@@ -9,14 +9,13 @@ on NB-4 and is **unmeasured**, never 0.
 ## How to read and rerun
 
 ```
-bin/ergo run ./compiler/nb2/cmd/nb2rccost -- -check-ceilings compiler/nb2/testdata/rccost-ceilings.txt \
-  ./compiler/nb2/mir ./compiler/nb2/rc ./compiler/nb2/interp ./compiler/nb2/emit ./compiler/nb2/fromcheck
+bin/ergo run ./compiler/nb2/cmd/nb2rccost -- ./compiler/nb2/mir ./compiler/nb2/rc ./compiler/nb2/interp ./compiler/nb2/emit ./compiler/nb2/fromcheck
 ```
 
 For each package directory the tool checks the package as `nb2 build` does,
-lowers every function to mir (`compiler/nb2/fromcheck`), inserts the
-reference counts (`compiler/nb2/rc`) and prints one line a package;
-`compiler/nb2/cmd/nb2rccost/count.ergo` names each field:
+lowers every function to mir (`compiler/nb2/fromcheck`, same-package callees
+too), inserts the reference counts (`compiler/nb2/rc`) and prints one line a
+package; `compiler/nb2/cmd/nb2rccost/count.ergo` names each field:
 
 - **funcs**: production functions counted (`*_test.ergo` left out); a
   function `fromcheck` refuses is named on stderr, never dropped silently.
@@ -27,29 +26,41 @@ reference counts (`compiler/nb2/rc`) and prints one line a package;
   before `rc.Insert`; **ins**: the counted functions' mir instructions.
 - **dups_per_touch**, **dups_per_ins**: dups per touch and per instruction,
   three decimals; a zero denominator reads 0.000, never a division by zero.
-- **ceilings**: `-check-ceilings FILE` holds a reported package to its
-  `PKG MAX_DUPS MAX_RC_OPS` row and fails (exit 1) on a rise; a package with
-  no row is not held.
+- **src**: a content key of the package's production source files, from the
+  parsed text the count lowered.
 
-Exit 1 also means a package could not be read, checked or counted; 2 is
-usage or a malformed ceiling file.
+## Holding a package to an earlier run
 
-## Receipt (2026-12-07, lane x-drop-perceusir-and-rccost)
+`-against FILE` reads an earlier run's report: any file holding `pkg=`
+lines works (this receipt's table saved as text does; other lines are
+ignored). A reported package whose own source did not change — the row in
+FILE has the same `src` key — may not rise: its `dups` and its `rc_ops` are
+compared, and a rise exits 1 naming the package, the count it got and the
+base count. A row whose key differs prints `changed: <pkg>` and a package
+FILE has no row for prints `new: <pkg>`; neither is held, because the
+package's own source changed. A malformed FILE is exit 2. Exit 1 also means
+a package could not be read, checked or counted; 0 is done.
+
+So a head is held to what the same code cost at the base, never to an
+absolute number that a landing adding code would outgrow.
 
 ```
-pkg=compiler/nb2/mir funcs=105 rc_ops=2041 dups=191 drops=1850 refdrops=0 touches=1090 ins=13175 dups_per_touch=0.175 dups_per_ins=0.014
-pkg=compiler/nb2/rc funcs=80 rc_ops=1026 dups=314 drops=712 refdrops=0 touches=749 ins=13444 dups_per_touch=0.419 dups_per_ins=0.023
-pkg=compiler/nb2/interp funcs=234 rc_ops=6736 dups=440 drops=6296 refdrops=0 touches=4298 ins=41229 dups_per_touch=0.102 dups_per_ins=0.011
-pkg=compiler/nb2/emit funcs=440 rc_ops=15826 dups=4004 drops=11822 refdrops=0 touches=6245 ins=82315 dups_per_touch=0.641 dups_per_ins=0.049
-pkg=compiler/nb2/fromcheck funcs=430 rc_ops=16402 dups=809 drops=15593 refdrops=0 touches=6626 ins=87214 dups_per_touch=0.122 dups_per_ins=0.009
+bin/ergo run ./compiler/nb2/cmd/nb2rccost -- -against rc-cost-base.txt ./compiler/nb2/mir ./compiler/nb2/rc ./compiler/nb2/interp ./compiler/nb2/emit ./compiler/nb2/fromcheck
 ```
 
-The ceiling file's rows are older than these counts for four of the five
-packages (`compiler/nb2/mir` rc_ops 2036, `compiler/nb2/interp` dups 400,
-`compiler/nb2/emit` rc_ops 15822, `compiler/nb2/fromcheck` dups 804), so the
-`-check-ceilings` run above exits 1 on those four rows at this tree. The
-rises are not this receipt's: the unit that raised a count lowers the row
-with it, and a ceiling only moves down.
+## Receipt (2026-12-07, lane x-drop-perceusir-and-rccost, main a242f363d)
+
+```
+pkg=compiler/nb2/mir funcs=105 rc_ops=2041 dups=191 drops=1850 refdrops=0 touches=1090 ins=13175 dups_per_touch=0.175 dups_per_ins=0.014 src=22dcbf6b3d160349b14d848ad99a7f94045848e356198f3292633f59c7db589e
+pkg=compiler/nb2/rc funcs=80 rc_ops=1026 dups=314 drops=712 refdrops=0 touches=749 ins=13444 dups_per_touch=0.419 dups_per_ins=0.023 src=1eb1832955a53991f08f14e2b9a1639f311990f746fc35504564c7a541c8a81c
+pkg=compiler/nb2/interp funcs=234 rc_ops=6736 dups=440 drops=6296 refdrops=0 touches=4298 ins=41229 dups_per_touch=0.102 dups_per_ins=0.011 src=35bc3694b5bb6f619c109405ea9da8f905d8ef5e1cb0a89fa8921bc73dac546c
+pkg=compiler/nb2/emit funcs=440 rc_ops=15826 dups=4004 drops=11822 refdrops=0 touches=6245 ins=82315 dups_per_touch=0.641 dups_per_ins=0.049 src=33f30162ce77e44671e922fc50d4acbc7c1bc1273b28c02b0c070fd8314307dd
+pkg=compiler/nb2/fromcheck funcs=430 rc_ops=16402 dups=809 drops=15593 refdrops=0 touches=6626 ins=87214 dups_per_touch=0.122 dups_per_ins=0.009 src=54ce76d42706ef2024b6e02f0c9f97527c4e6ff87def40becc7609abd93517f7
+```
+
+The same run twice on one tree prints the same lines: `-against` that report
+holds every package (exit 0), and a base row with a lower count fails
+(`nb2rccost: compiler/nb2/mir: dups 191 above base 150`, exit 1).
 
 ## What the counts do not cover yet
 
