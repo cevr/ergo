@@ -1186,6 +1186,43 @@
       ]
     },
     {
+      "name": "atlas-kernel-stall-no-handoff-at-bound",
+      "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
+      "file": "modules/atlas/kernel/kernel_model.ergo",
+      "decl": "stepKernelModel",
+      "from": "let handedA handle.Disposition = if handle.IsOpen(s.CallADisp) { handle.DispHanded } else { s.CallADisp }",
+      "to": "let handedA handle.Disposition = s.CallADisp",
+      "rule": "An open call still running at the step bound is handed off: the cell returns and no call is left open behind the cut.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelRuntimeLifecycle.KernelNeverStallsPastStepBound"
+      ]
+    },
+    {
+      "name": "atlas-kernel-stall-double-wake",
+      "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
+      "file": "modules/atlas/kernel/engine.ergo",
+      "decl": "handOffCall",
+      "from": "\tlet handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }",
+      "to": "\tlet handed = reg",
+      "rule": "A handed-off call wakes its caller once, through its land handle; the call itself, left open, would wake a second time when its owner exits.",
+      "killers": [
+        "modules/atlas/kernel:law:SlowToolReturnsHandleAndWakesOnce",
+        "modules/atlas/kernel:law:RunCellHandedAndFilterLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handoff-engine-holds-past-bound",
+      "origin": "V-ATLAS-KERNEL-NEVER-STALLS",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "CallStepsHeld",
+      "from": "\tif callSteps < MaxCallWaitSteps() { callSteps } else { MaxCallWaitSteps() }",
+      "to": "\tcallSteps",
+      "rule": "An engine holds a cell for at most MaxCallWaitSteps() wait steps of a slow call, however long the call runs.",
+      "killers": [
+        "modules/atlas/kernel:law:SlowToolReturnsHandleAndWakesOnce"
+      ]
+    },
+    {
       "name": "atlas-kernel-wake-hourly-15pct-never-flags",
       "origin": "ATLAS-KERNEL-WAKE",
       "file": "modules/atlas/kernel/slots_usage.ergo",
@@ -2135,6 +2172,40 @@
         "tests": [
           "modules/atlas/stateimage:law:CrcIsCastagnoli",
           "modules/atlas/stateimage:law:CrcTablesAgreeWithBitwise"
+        ]
+      }
+    },
+    {
+      "name": "stateimage-section-overflow-heap-len",
+      "origin": "B-CONV-GAP-ATLAS-VIEW",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "entry",
+      "from": "\tif kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize || heapLen > b.fileSize {\n",
+      "to": "\tif kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize {\n",
+      "rule": "A section entry whose heapLen exceeds the file size is refused as Malformed before building Truncated.Need.",
+      "killers": [
+        "modules/atlas/stateimage:law:EntryRefusesAbsurdHeapLen"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:EntryRefusesAbsurdHeapLen"
+        ]
+      }
+    },
+    {
+      "name": "stateimage-section-overflow-data-len",
+      "origin": "B-CONV-GAP-ATLAS-VIEW",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "entry",
+      "from": "\tif next > maxInt || (words != 0 && (words > maxInt/8 || count > (maxInt-next)/8/words)) {\n",
+      "to": "\tif false && (next > maxInt || (words != 0 && (words > maxInt/8 || count > (maxInt-next)/8/words))) {\n",
+      "rule": "A section entry whose next + count*words*8 is not representable in int is refused as Malformed before building Truncated.Need.",
+      "killers": [
+        "modules/atlas/stateimage:law:EntryRefusesOverflowingSectionSize"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:EntryRefusesOverflowingSectionSize"
         ]
       }
     },
@@ -4379,6 +4450,178 @@
       },
       "killers": [
         "modules/atlas/termstatus:law:EveryStateIsShown"
+      ]
+    },
+    {
+      "name": "atlas-handoff-thread-drops-items-on-handoff",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\tcase memory.EvSessionHandedOff as h:\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "to": "\t\tcase memory.EvSessionHandedOff as h:\n\t\t\titems = []ThreadItem{}\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "rule": "Thread-addressed wakes, monitors, parentage, mail, questions, and commitments survive across disposable session handoffs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
+    },
+    {
+      "name": "atlas-handoff-thread-breaks-session-order",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n\t\t\tsessions = appendUniqueSession(sessions, h.Next)\n",
+      "to": "\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "rule": "ProjectThread aggregates disposable sessions in hand-off order including the target Next session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
+    },
+    {
+      "name": "atlas-handoff-cited-keeps-superseded-fact",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\tcase memory.EvFactSuperseded as fs:\n\t\t\tcited = invalidateFacts(cited, fs.Key, fs.PriorSeq)\n",
+      "to": "\t\tcase memory.EvFactSuperseded as fs:\n",
+      "rule": "FactSuperseded must invalidate prior cited entries matching the superseded key or PriorSeq.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+      ]
+    },
+    {
+      "name": "atlas-handoff-cited-retraction-keeps-empty",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\t\t\tif fs.Value != \"\" {\n\t\t\t\tcited = cited.Append(CitedFact{Key: fs.Key, Value: fs.Value, CitedSeq: e.Seq})\n\t\t\t}\n",
+      "to": "\t\t\tcited = cited.Append(CitedFact{Key: fs.Key, Value: fs.Value, CitedSeq: e.Seq})\n",
+      "rule": "An empty-value FactSuperseded retracts the key from the cited cache without inserting an empty entry.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent"
+      ]
+    },
+    {
+      "name": "atlas-handoff-project-leaks-other-project",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectOfThreads",
+      "from": "\t\tif meta.Project == project {\n\t\t\tprojEvents = projEvents.Append(e)\n\t\t\tthreadIDs = appendUniqueThread(threadIDs, meta.Thread)\n\t\t}\n",
+      "to": "\t\tprojEvents = projEvents.Append(e)\n\t\tthreadIDs = appendUniqueThread(threadIDs, meta.Thread)\n",
+      "rule": "ProjectOfThreads must partition events by ProjectID so unrelated projects never leak into a project view.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ProjectViewPartitionsThreads"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ProjectViewPartitionsThreads"
+      ]
+    },
+    {
+      "name": "atlas-handoff-build-loses-prev-session",
+      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "BuildHandoff",
+      "from": "\t\tPrevSession: priorSessionForHandoff(tv, next),\n",
+      "to": "\t\tPrevSession: option.None,\n",
+      "rule": "BuildHandoff must carry PrevSession so the new session holds a pointer to the prior session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
+    },
+    {
+      "name": "atlas-onelog-decoder-drops-turn-event",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "decl": "decodeEvent",
+      "from": "func decodeEvent(text string) memory.Event fails memory.StoreFailed {\n\tjson.Decode(json.Codec[memory.Event]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {\n",
+      "to": "func decodeEvent(text string) memory.Event fails memory.StoreFailed {\n\tif strings.Contains(text, \"\\\"EvTurnCommitted\\\"\") {\n\t\treturn memory.StoreFailed{Reason: \"decode event: dropped turn event\"}\n\t}\n\tjson.Decode(json.Codec[memory.Event]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {\n",
+      "rule": "SQLite decodeEvent must decode turn events stored in events.event_json without dropping them.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+      ]
+    },
+    {
+      "name": "atlas-onelog-version-left-at-7",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "decl": "CurrentSchemaVersion",
+      "from": "\t8\n",
+      "to": "\t7\n",
+      "rule": "Atlas SQLite schema version must be raised from 7 to 8 for the additive one-log migration.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+      ]
+    },
+    {
+      "name": "atlas-onelog-view-reads-second-list",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\tfor e in events {\n\t\tlet meta = match turnEventOf(e.Event) {\n",
+      "to": "\tlet secondList = []memory.StoredEvent{}\n\tfor e in secondList {\n\t\tlet meta = match turnEventOf(e.Event) {\n",
+      "rule": "Handoff views must derive projections from the unified stored log rather than a second empty list.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff",
+        "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent",
+        "modules/atlas/handoff:law:ProjectViewPartitionsThreads"
+      ]
+    },
+    {
+      "name": "atlas-onelog-decide-drops-turn-committed",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/memory/decide.ergo",
+      "decl": "decideTurnLogCmd",
+      "from": "\t\t[]Event{EvTurnCommitted{Project: c.Project, Thread: c.Thread, Session: c.Session}}\n",
+      "to": "\t\t[]Event{}\n",
+      "rule": "CmdCommitTurn must emit EvTurnCommitted into the unified memory event log.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:TurnEventsReplayToTheSameState"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:TurnEventsReplayToTheSameState"
       ]
     }
   ]

@@ -111,8 +111,10 @@ type ReftableStore {
 	law EncodeDecodeRoundTrips(useSha256 bool, minIdx int, delta int) {
 		let fmt = if useSha256 { oid.Sha256 } else { oid.Sha1 }
 		let ver = if useSha256 { 2 } else { 1 }
-		let minU = uint64(1 + (if minIdx < 0 { -minIdx } else { minIdx })%1000)
-		let dU = uint64((if delta < 0 { -delta } else { delta }) % 16)
+		let minRem = minIdx % 1000
+		let minU = uint64(1 + (if minRem < 0 { -minRem } else { minRem }))
+		let dRem = delta % 16
+		let dU = uint64(if dRem < 0 { -dRem } else { dRem })
 		let maxU = minU + dU
 		let idA = oid.HashObject(fmt, oid.Blob, "alpha".Bytes()) catch {
 		case oid.Collision:

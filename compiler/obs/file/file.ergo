@@ -143,6 +143,128 @@ func missing(id obs.Id) obs.NoObject {
 	obs.NoObject{Id: string(id), Reason: "the store has no object " + string(id), Fix: "ergo query host lists the store's objects by kind"}
 }
 
+type storeDisk {
+	files() fs.Host,
+
+	// NewStoresUnderObs: New places the store's objects under <root>/obs.
+	law NewStoresUnderObs(root string, header string) { newStoresUnderObs(files(), root, header) },
+
+	// HeaderReturnsCreated: Header returns the header an object was created with.
+	law HeaderReturnsCreated(header string) { headerReturnsCreated(files(), header) },
+
+	// AppendRequiresCreatedObject: Append to an object that was never created fails with NoObject.
+	law AppendRequiresCreatedObject(name string) { appendRequiresCreatedObject(files(), name) },
+
+	// ExportWithSlashReadsBack: Export replaces "/" with "_" under the object and writes data byte-equal.
+	law ExportWithSlashReadsBack(header string, dir string, leaf string, data []byte) { exportWithSlashReadsBack(files(), header, dir, leaf, data) },
+
+	// UsageCountsCreatedObjects: Usage counts every created object and its bytes by kind.
+	law UsageCountsCreatedObjects(headers []string) { usageCountsCreatedObjects(files(), headers) },
+}
+
+func safeWord(s string) string {
+	let mut out = []byte{}
+	for i in 0..s.Len() {
+		if out.Len() >= 24 {
+			break
+		}
+		let c = s[i]
+		let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if ok {
+			out = out.Append(c)
+		}
+	}
+	if out.Len() == 0 {
+		return "x"
+	}
+	strings.FromBytes(out)
+}
+
+func newStoresUnderObs(files fs.Host, root string, header string) bool {
+	let r = "root_" + safeWord(root)
+	let h = "hdr:" + header
+	let s = New(r, files)
+	let id = Create(s, obs.Recording, h) catch { case obs.StoreFailed: return false }
+	let got = fs.ReadFile(files, r+"/obs/"+string(id)+"/header") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let exp = Export(s, id, "probe.txt", []byte{}) catch { case obs.NoObject | obs.StoreFailed: return false }
+	got == h && strings.HasPrefix(exp, r+"/obs/"+string(id)+"/")
+}
+
+func headerReturnsCreated(files fs.Host, header string) bool {
+	let h = "hdr:" + header
+	let s = New("store", files)
+	let id = Create(s, obs.Recording, h) catch { case obs.StoreFailed: return false }
+	let got = Header(s, id) catch { case obs.NoObject | obs.StoreFailed: return false }
+	got == h
+}
+
+func appendRequiresCreatedObject(files fs.Host, name string) bool {
+	let s = New("store", files)
+	let _ = Create(s, obs.Recording, "seed") catch { case obs.StoreFailed: return false }
+	let seg = obs.Segment{[]obs.Column{}}
+	let mut emptyRejected = false
+	Append(s, obs.Id(""), seg) catch {
+	case obs.NoObject:
+		emptyRejected = true
+	case obs.StoreFailed:
+		return false
+	}
+	let missingId = obs.Id("rec_never_" + safeWord(name))
+	let mut missingRejected = false
+	Append(s, missingId, seg) catch {
+	case obs.NoObject as n:
+		missingRejected = n.Id == string(missingId)
+	case obs.StoreFailed:
+		return false
+	}
+	emptyRejected && missingRejected
+}
+
+func exportWithSlashReadsBack(files fs.Host, header string, dir string, leaf string, data []byte) bool {
+	let s = New("store", files)
+	let id = Create(s, obs.Recording, "exp:"+header) catch { case obs.StoreFailed: return false }
+	let d = safeWord(dir)
+	let l = safeWord(leaf)
+	let path = Export(s, id, d+"/"+l, data) catch { case obs.NoObject | obs.StoreFailed: return false }
+	if path != "store/obs/"+string(id)+"/"+d+"_"+l {
+		return false
+	}
+	let got = fs.ReadFile(files, path) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	got == strings.FromBytes(data)
+}
+
+func usageCountsCreatedObjects(files fs.Host, headers []string) bool {
+	let s = New("store", files)
+	let kinds = []obs.Kind{obs.Recording, obs.Experiment, obs.Stops}
+	let mut seen = Map[string, int]{}
+	let seedId = Create(s, obs.Recording, "seed") catch { case obs.StoreFailed: return false }
+	seen[string(seedId)] = 4
+	for i, h in headers {
+		let k = kinds[i%kinds.Len()]
+		let id = Create(s, k, h) catch { case obs.StoreFailed: return false }
+		seen[string(id)] = h.Len()
+	}
+	let rows = Usage(s) catch { case obs.StoreFailed: return false }
+	if rows.Len() != kinds.Len() {
+		return false
+	}
+	for i, k in kinds {
+		let prefix = obs.Prefix(k)
+		let mut wantN = 0
+		let mut wantBytes = uint64(0)
+		for id, sz in seen {
+			if strings.HasPrefix(id, prefix+"_") {
+				wantN = wantN + 1
+				wantBytes = wantBytes + uint64(sz)
+			}
+		}
+		if rows[i].Class != prefix || rows[i].Objects != wantN || rows[i].Bytes != wantBytes {
+			return false
+		}
+	}
+	true
+}
+
 // Machine is this host: its files under /proc and /sys and its
 // environment.
 type Machine { files fs.Host, process os.Host } implements obs.Machine
@@ -162,3 +284,50 @@ func Setting(m Machine, path string) Option[string] {
 }
 
 func Env(m Machine, key string) Option[string] { os.Getenv(m.process, key) }
+
+type machineDisk {
+	files() fs.Host,
+	process() os.Host,
+
+	// OsMatchesCurrent: Os equals os.Current().OS.
+	law OsMatchesCurrent() { osMatchesCurrent(files(), process()) },
+
+	// SettingReturnsTrimmedText: Setting returns the trimmed text written and None when absent.
+	law SettingReturnsTrimmedText(name string, body string) { settingReturnsTrimmed(files(), process(), name, body) },
+
+	// EnvMatchesProcess: Env returns the process value for a set key and None for an unset one.
+	law EnvMatchesProcess(unset string) { envMatchesProcess(files(), process(), unset) },
+}
+
+func osMatchesCurrent(files fs.Host, process os.Host) bool {
+	let m = NewMachine(files, process)
+	Os(m) == os.Current().OS && Os(m) != ""
+}
+
+func settingReturnsTrimmed(files fs.Host, process os.Host, name string, body string) bool {
+	let p = "setting_" + safeWord(name)
+	let trimmed = "val_" + safeWord(body)
+	fs.WriteFile(files, p, " \t"+trimmed+"\n ") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let m = NewMachine(files, process)
+	Setting(m, p) == Some{trimmed} && Setting(m, "missing_"+safeWord(name)) == None
+}
+
+func envMatchesProcess(files fs.Host, process os.Host, unset string) bool {
+	let m = NewMachine(files, process)
+	let home = Env(m, "HOME")
+	let homeSet = match home {
+	case Some as v:
+		v.Value != ""
+	case None:
+		false
+	}
+	homeSet && home == os.Getenv(process, "HOME") && Env(m, "TMPDIR") == os.Getenv(process, "TMPDIR") && Env(m, "PWD") == os.Getenv(process, "PWD") && Env(m, "ERGO_OBS_UNSET_"+safeWord(unset)) == None
+}
+
+type diskHost { files fs.Host, process os.Host } implements storeDisk, machineDisk
+
+func newDiskHost(files fs.Host, process os.Host) diskHost { diskHost{files: files, process: process} }
+
+func files(h diskHost) fs.Host { h.files }
+
+func process(h diskHost) os.Host { h.process }

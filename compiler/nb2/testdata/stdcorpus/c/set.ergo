@@ -1,0 +1,63 @@
+// set is an oracle program for std/set (wf10 N-DS-STDCORPUS-C): Of (a key
+// given twice is kept once), Add, Remove, Has, Len, Values, Sorted, Union,
+// Intersection, Difference, IsSubset and Equal over ints and strings, the
+// empty set, and a key no set holds. Values has no order, so the program
+// folds it into a sum instead of printing its order.
+import set
+
+func sum(xs []int) int {
+	let mut s = 0
+	for x in xs {
+		s = s + x
+	}
+	s
+}
+
+func joined(xs []int) string {
+	let mut s = ""
+	for x in xs {
+		s = s + "," + "\(x)"
+	}
+	s
+}
+
+func words(xs []string) string {
+	let mut s = ""
+	for x in xs {
+		s = s + "|" + x
+	}
+	s
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let a = set.Of([]int{3, 1, 2, 3, 1, 0, -1})
+	let b = set.Of([]int{2, 4, 3, 9})
+	let empty = set.New[int]()
+	let added = set.Add(a, 7)
+	let removed = set.Remove(a, 3)
+	let gone = set.Remove(a, 42)
+	let once = set.Of([]int{7})
+	let ab = set.Union(a, b)
+	let ba = set.Union(b, a)
+	let both = set.Intersection(a, b)
+	let only = set.Difference(a, b)
+	let mut values = 0
+	for k in set.Values(a) {
+		values = values + k
+	}
+	let mut emptyValues = 0
+	for k in set.Values(empty) {
+		emptyValues = emptyValues + k
+	}
+	let w = set.Of([]string{"b", "a", "b", "", "c"})
+	let sorted = set.Sorted(w)
+	let mut wordBytes = 0
+	let mut wordKeys = 0
+	for x in set.Values(w) {
+		wordBytes = wordBytes + x.Len()
+		wordKeys = wordKeys + 1
+	}
+	let none = set.Of([]string{})
+	"a \(set.Len(a)) \(sum(set.Sorted(a))) \(joined(set.Sorted(a))) values \(values) \(emptyValues) has \(set.Has(a, 3)) \(set.Has(a, 42)) \(set.Has(empty, 0)) add \(set.Len(added)) \(set.Has(added, 7)) \(set.Has(added, 3)) removed \(set.Len(removed)) \(set.Has(removed, 3)) \(set.Has(removed, 1)) gone \(set.Len(gone)) once \(set.Len(once)) \(set.Equal(once, set.Of([]int{7}))) union \(set.Len(ab)) \(set.Len(ba)) \(set.Equal(ab, ba)) \(sum(set.Sorted(ab))) inter \(set.Len(both)) \(sum(set.Sorted(both))) diff \(set.Len(only)) \(sum(set.Sorted(only))) subset \(set.IsSubset(both, a)) \(set.IsSubset(a, both)) \(set.IsSubset(empty, a)) equal \(set.Equal(a, set.Of([]int{-1, 0, 1, 2, 3}))) \(set.Equal(a, added)) \(set.Equal(empty, set.New[int]())) words \(set.Len(w)) \(wordKeys) \(wordBytes) \(words(sorted)) \(set.Len(none)) \(set.Has(none, ""))\n"
+}

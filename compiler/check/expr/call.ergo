@@ -1548,6 +1548,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		}
 	case option.None:
 	}
+	let mut keys = []string{}
 	for i in 0..syntax.Len(cl.Elts) {
 		let e = syntax.Item(tr, cl.Elts, i)
 		let mut done = false
@@ -1561,6 +1562,14 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					let prevWhat = t.what
 					t.what = "map key"
 					expr(s, k, t, kv.Key, Exactly{T: ops[0]})
+					// A constant key appears once (expr.go mapElements).
+					let key = constKeyText(s, k, *t, ops[0], kv.Key)
+					if key != "" {
+						if slices.Contains(keys, key) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S108", Message: "the key \(key) appears twice in this map literal"})
+						}
+						keys = keys.Append(key)
+					}
 					t.what = "map value"
 					expr(s, k, t, kv.Value, Exactly{T: ops[1]})
 					t.what = prevWhat

@@ -107,7 +107,8 @@ let RDefect = 2
 
 // Machine is a run's state: the program, each function's label offsets,
 // standard output so far and the step budget left.
-// Files are the host files a host entry read for the program (host.ergo).
+// Tape, tapeAt and hostWait are the host tape recorded in program order,
+// the replay cursor, and whether RunHost suspends on host ops past Tape (host.ergo).
 // slots and slotGens (touched for MIR, POLY's captured frame slots) are
 // the pinned locals of the live frames, innermost last; gen counts them.
 // SometimesHits counts true hits per sometimes site in one law case (routed.md; touched for MIR).
@@ -121,7 +122,7 @@ let RDefect = 2
 // Copied counts the value nodes the machine copies: a call's arguments
 // and a block's (CopySize each), and the elements a write or an append
 // copies.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Files []HostFile, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -143,7 +144,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Files: []HostFile{}, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -182,7 +183,7 @@ law RecursionPastTheBoundIsRefused() {
 	let mut m = New(p, 100000)
 	m.slotBound = 4000
 	let plain = Call(&m, 1, []V{IntV(1)})
-	let (counted, _, _) = callCheckedWithin(p, 1, []V{IntV(1)}, 1000000, []HostFile{}, 4000)
+	let (counted, _, _) = callCheckedWithin(p, 1, []V{IntV(1)}, 1000000, []HostOp{}, 4000)
 	plain.Kind == RDefect && plain.Msg == depthRefused() && m.stackSlots == 0 && counted.Kind == RDefect && counted.Msg == depthRefused()
 }
 
@@ -230,7 +231,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 	let mut pc = at0
 	let mut pins = pinned
 	let mut ls = locals
-	if kk != kFresh && kk != kIns && kk != kYield {
+	if kk != kFresh && kk != kIns && kk != kYield && kk != kHost {
 		let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
 		if x.Kind != RValue {
 			return x
@@ -244,9 +245,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			let ins = f.Code[at]
 			let k0 = kk
 			kk = kFresh
-			if k0 == kYield || k0 == kExt {
+			if k0 == kYield || k0 == kExt || k0 == kHost {
 				if ins.D >= 0 {
-					ls[ins.D] = if k0 == kExt { got.V } else { unit() }
+					ls[ins.D] = if k0 == kYield { unit() } else { got.V }
 				}
 			} else if ins.Op == mir.OCall {
 				if got.Kind == RDefect {
@@ -366,6 +367,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			let kx = extKind(ins.S)
 			if kx == kYield && fb.sched {
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
+				return kindOnly(rParked)
+			}
+			if isHostOp(ins.S) && m.hostWait && m.tapeAt >= m.Tape.Len() {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
 				return kindOnly(rParked)
 			}
 			let r = if kx == kYield {

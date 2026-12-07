@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/syntax
 import dense
 import option
@@ -28,7 +29,7 @@ func Records(p syntax.Parsed, prelude bool) []Record {
 	for d in topDecls(p) {
 		match syntax.ViewOf(p.Tree, d) {
 		case syntax.TypeDecl as td:
-			if syntax.HasAliasDirective(p, td.Doc) {
+			if bind.Aliased(p, d) {
 				continue
 			}
 			let params = match dense.Unpack(td.TypeParams) {

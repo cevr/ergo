@@ -1,0 +1,426 @@
+// The in-memory Cloudflare account the generated r2 and dns clients run
+// against: buckets and DNS records, answered as v4Json success envelopes
+// by the routes the clients send, and refused as Cloudflare refuses (404
+// NotFound, 409 Conflict, 400 ValidationError). Its laws drive the
+// generated clients over it, so each generated operation's path, method,
+// query, header, body and decode are checked end to end, and the
+// contexts at the end bind r2's and dns's own laws.
+
+import github.com/cevr/ergo/modules/cloudflare/cf
+import cmp
+import http
+import json
+import option
+import slices
+import strconv
+import strings
+import sync
+
+// Bucket is one stored R2 bucket: the name and the fields Cloudflare
+// echoes back.
+type Bucket { Name string, Location option.Option[string], Jurisdiction option.Option[string], StorageClass option.Option[string] }
+
+// Record is one stored DNS record.
+type Record { Id string, Zone string, Name string, Type string, Ttl float64, Content option.Option[string], Comment option.Option[string], Proxied option.Option[bool], Priority option.Option[float64] }
+
+// Cloud is an account: its buckets, its DNS records, and the number of
+// records made (each id counts it).
+type Cloud { buckets sync.Ref[[]Bucket], records sync.Ref[[]Record], serial sync.Ref[int] }
+
+// NewCloud is an empty account.
+func NewCloud() Cloud { Cloud{buckets: sync.NewRef([]Bucket{}), records: sync.NewRef([]Record{}), serial: sync.NewRef(0)} }
+
+let created = "2026-01-01T00:00:00.000000Z"
+
+func notFound(code int, message string) http.Response {
+	http.JSON(404, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: code, Message: message}}))
+}
+
+func conflict(code int, message string) http.Response {
+	http.JSON(409, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: code, Message: message}}))
+}
+
+func invalid(message string) http.Response {
+	http.JSON(400, cf.EncodeErrorEnvelope([]cf.ApiError{cf.ApiError{Code: 10005, Message: message}}))
+}
+
+func routeMissing(path string) http.Response { notFound(7003, "Could not route to "+path) }
+
+// Handle answers r from c: the R2 bucket routes under /accounts, the DNS
+// record routes under /zones.
+func Handle(c Cloud, r http.Request) http.Response needs http.Streaming {
+	if strings.HasPrefix(r.Path, "/accounts/") {
+		return r2Route(c, r)
+	}
+	if strings.HasPrefix(r.Path, "/zones/") {
+		return dnsRoute(c, r)
+	}
+	routeMissing(r.Path)
+}
+
+// parts is a path's segments: /a/b/c is ["", "a", "b", "c"].
+func parts(path string) []string { strings.Split(path, "/") }
+
+func query(r http.Request, name string) option.Option[string] { http.Query(r.Query, name) }
+
+func body(r http.Request) cf.Body {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge | http.BodyReadFailed:
+		""
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed | WireWrongKind | WireMissingField | WireUnknownTag:
+		return cf.Of(400, json.Object{[]json.Member{}})
+	}
+	cf.Of(200, v)
+}
+
+func bucketText(b Bucket) string {
+	let mut ps = []cf.Pair{}
+	ps = cf.Field(ps, "name", b.Name, cf.Text)
+	ps = cf.Field(ps, "creation_date", created, cf.Text)
+	ps = cf.Add(ps, "jurisdiction", b.Jurisdiction, cf.Text)
+	ps = cf.Add(ps, "location", b.Location, cf.Text)
+	ps = cf.Add(ps, "storage_class", b.StorageClass, cf.Text)
+	cf.Object(ps)
+}
+
+func bucketNamed(c Cloud, name string) option.Option[Bucket] {
+	for b in c.buckets.Get() {
+		if b.Name == name {
+			return option.Some{b}
+		}
+	}
+	option.None
+}
+
+// r2Route answers the R2 bucket routes:
+//
+//	POST   /accounts/{id}/r2/buckets            create
+//	GET    /accounts/{id}/r2/buckets            list (per_page, cursor, name_contains, direction)
+//	GET    /accounts/{id}/r2/buckets/{name}     get
+//	DELETE /accounts/{id}/r2/buckets/{name}     delete
+func r2Route(c Cloud, r http.Request) http.Response needs http.Streaming {
+	let p = parts(r.Path)
+	if p.Len() < 5 || p[3] != "r2" || p[4] != "buckets" {
+		return routeMissing(r.Path)
+	}
+	let name = if p.Len() == 6 { p[5] } else { "" }
+	if r.Method == "POST" && name == "" {
+		return r2Create(c, r)
+	}
+	if r.Method == "GET" && name == "" {
+		return r2List(c, r)
+	}
+	if name == "" {
+		return routeMissing(r.Path)
+	}
+	let found = bucketNamed(c, name)
+	if r.Method == "GET" {
+		match found {
+		case option.Some{b}:
+			return http.JSON(200, cf.EncodeResult(bucketText(b)))
+		case option.None:
+			return notFound(10006, "The specified bucket does not exist.")
+		}
+	}
+	if r.Method == "DELETE" {
+		if bucketNamed(c, name) == option.None {
+			return notFound(10006, "The specified bucket does not exist.")
+		}
+		c.buckets.Update(func(bs []Bucket) []Bucket {
+			let mut out = []Bucket{}
+			for b in bs {
+				if b.Name != name {
+					out = out.Append(b)
+				}
+			}
+			out
+		})
+		return http.JSON(200, cf.EncodeResult("{}"))
+	}
+	routeMissing(r.Path)
+}
+
+func r2Create(c Cloud, r http.Request) http.Response needs http.Streaming {
+	let b = body(r)
+	let name = cf.FieldOf(b, "name", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("a bucket needs a name")
+	}
+	if bucketNamed(c, name) != option.None {
+		return conflict(10004, "The bucket you tried to create already exists.")
+	}
+	let location = cf.MemberOf(b, "locationHint", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("locationHint is not text")
+	}
+	let storage = cf.MemberOf(b, "storageClass", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("storageClass is not text")
+	}
+	let bucket = Bucket{Name: name, Location: location, Jurisdiction: http.Header(r.Header, "cf-r2-jurisdiction"), StorageClass: storage}
+	c.buckets.Update(func(bs []Bucket) []Bucket { bs.Append(bucket) })
+	http.JSON(200, cf.EncodeResult(bucketText(bucket)))
+}
+
+// r2List answers a page of buckets in name order, after the cursor: the
+// cursor is the last name of the page before.
+func r2List(c Cloud, r http.Request) http.Response needs http.Streaming {
+	let size = match pageSize(r) {
+	case option.Some{n}:
+		n
+	case option.None:
+		20
+	}
+	if size <= 0 {
+		return invalid("per_page must be positive")
+	}
+	let after = match query(r, "cursor") {
+	case option.Some{s}:
+		s
+	case option.None:
+		""
+	}
+	let contains = match query(r, "name_contains") {
+	case option.Some{s}:
+		s
+	case option.None:
+		""
+	}
+	let direction = match query(r, "direction") {
+	case option.Some{s}:
+		s
+	case option.None:
+		"asc"
+	}
+	if direction != "asc" && direction != "desc" {
+		return invalid("direction is asc or desc")
+	}
+	let mut xs = []Bucket{}
+	for b in c.buckets.Get() {
+		if after != "" && b.Name <= after {
+			continue
+		}
+		if contains != "" && strings.Index(b.Name, contains) < 0 {
+			continue
+		}
+		xs = xs.Append(b)
+	}
+	xs = slices.SortBy(xs, byName)
+	if direction == "desc" {
+		let mut back = []Bucket{}
+		for i in 0..xs.Len() {
+			back = back.Append(xs[xs.Len()-1-i])
+		}
+		xs = back
+	}
+	r2Page(c, xs, size)
+}
+
+func r2Page(c Cloud, xs []Bucket, size int) http.Response {
+	let _ = c
+	let mut page = []Bucket{}
+	let mut at = 0
+	for b in xs {
+		if at < size {
+			page = page.Append(b)
+			at = at + 1
+		}
+	}
+	let cursor = if xs.Len() > size && page.Len() > 0 { page[page.Len()-1].Name } else { "" }
+	let result = cf.Object([]cf.Pair{cf.Pair{Key: "buckets", Value: cf.Items(page, bucketText)}})
+	http.JSON(200, cf.EncodeCursor(result, cursor))
+}
+
+// byName is buckets in name order, as R2 lists them.
+type byName {} implements cmp.Order[Bucket]
+
+func Compare(_ byName, a Bucket, b Bucket) int { cmp.Compare(a.Name, b.Name) }
+
+// pageSize is per_page as an int, when the request sends one.
+func pageSize(r http.Request) option.Option[int] {
+	match query(r, "per_page") {
+	case option.Some{s}:
+		let n = strconv.Atoi(s) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return option.None
+		}
+		option.Some{n}
+	case option.None:
+		option.None
+	}
+}
+
+// recordText is a record as its type's union value: {"ARecord": {...}}.
+func recordText(x Record) string {
+	let mut ps = []cf.Pair{}
+	ps = cf.Field(ps, "id", x.Id, cf.Text)
+	ps = cf.Field(ps, "created_on", created, cf.Text)
+	ps = cf.Field(ps, "modified_on", created, cf.Text)
+	ps = ps.Append(cf.Pair{Key: "meta", Value: "{}"})
+	ps = cf.Field(ps, "proxiable", true, cf.Bool)
+	ps = cf.Field(ps, "name", x.Name, cf.Text)
+	ps = cf.Field(ps, "type", x.Type, cf.Text)
+	ps = cf.Field(ps, "ttl", x.Ttl, cf.Float)
+	ps = cf.Add(ps, "content", x.Content, cf.Text)
+	ps = cf.Add(ps, "comment", x.Comment, cf.Text)
+	ps = cf.Add(ps, "proxied", x.Proxied, cf.Bool)
+	ps = cf.Add(ps, "priority", x.Priority, cf.Float)
+	cf.Object([]cf.Pair{cf.Pair{Key: x.Type + "Record", Value: cf.Object(ps)}})
+}
+
+func dnsRoute(c Cloud, r http.Request) http.Response needs http.Streaming {
+	let p = parts(r.Path)
+	if p.Len() < 4 || p[3] != "dns_records" {
+		return routeMissing(r.Path)
+	}
+	let zone = p[2]
+	let id = if p.Len() == 5 { p[4] } else { "" }
+	if r.Method == "POST" && id == "" {
+		return dnsCreate(c, zone, r)
+	}
+	if r.Method == "GET" && id == "" {
+		return dnsList(c, zone, r)
+	}
+	if r.Method == "DELETE" && id != "" {
+		return dnsDelete(c, zone, id)
+	}
+	routeMissing(r.Path)
+}
+
+func recordIndex(c Cloud, zone string, id string) int {
+	let mut at = -1
+	for i, x in c.records.Get() {
+		if x.Zone == zone && x.Id == id {
+			at = i
+		}
+	}
+	at
+}
+
+func dnsCreate(c Cloud, zone string, r http.Request) http.Response needs http.Streaming {
+	let b = body(r)
+	let name = cf.FieldOf(b, "name", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("a record needs a name")
+	}
+	let kind = cf.FieldOf(b, "type", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("a record needs a type")
+	}
+	if !recordType(kind) {
+		return invalid("unknown record type " + kind)
+	}
+	let ttl = cf.FieldOf(b, "ttl", cf.FloatOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("a record needs a ttl")
+	}
+	let content = cf.MemberOf(b, "content", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("content is not text")
+	}
+	let comment = cf.MemberOf(b, "comment", cf.TextOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("comment is not text")
+	}
+	let proxied = cf.MemberOf(b, "proxied", cf.BoolOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("proxied is not a flag")
+	}
+	let priority = cf.MemberOf(b, "priority", cf.FloatOf) catch {
+	case cf.MalformedEnvelope:
+		return invalid("priority is not a number")
+	}
+	let n = c.serial.Get() + 1
+	c.serial.Update(func(_ int) int { n })
+	let x = Record{Id: "rec-" + strconv.Itoa(n), Zone: zone, Name: name, Type: kind, Ttl: ttl, Content: content, Comment: comment, Proxied: proxied, Priority: priority}
+	c.records.Update(func(xs []Record) []Record { xs.Append(x) })
+	http.JSON(200, cf.EncodeResult(recordText(x)))
+}
+
+// dnsList answers a page of the zone's records: page and per_page, the
+// result_info page a paginated listing carries.
+func dnsList(c Cloud, zone string, r http.Request) http.Response needs http.Streaming {
+	let size = match pageSize(r) {
+	case option.Some{n}:
+		n
+	case option.None:
+		20
+	}
+	if size <= 0 {
+		return invalid("per_page must be positive")
+	}
+	let page = match query(r, "page") {
+	case option.Some{s}:
+		strconv.Atoi(s) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return invalid("page is not a number")
+		}
+	case option.None:
+		1
+	}
+	if page <= 0 {
+		return invalid("page must be positive")
+	}
+	let wanted = match query(r, "type") {
+	case option.Some{s}:
+		s
+	case option.None:
+		""
+	}
+	let mut mine = []Record{}
+	for x in c.records.Get() {
+		if x.Zone == zone && (wanted == "" || x.Type == wanted) {
+			mine = mine.Append(x)
+		}
+	}
+	let start = (page - 1) * size
+	let mut xs = []Record{}
+	let mut at = 0
+	for x in mine {
+		if at >= start && at < start+size {
+			xs = xs.Append(x)
+		}
+		at = at + 1
+	}
+	let total = mine.Len()
+	let totalPages = (total + size - 1) / size
+	let info = cf.ResultInfo{
+		Cursor:     json.Absent,
+		Page:       json.Present{page},
+		PerPage:    json.Present{size},
+		Count:      json.Present{xs.Len()},
+		TotalCount: json.Present{total},
+		TotalPages: json.Present{totalPages},
+	}
+	http.JSON(200, cf.EncodeResultInfo(cf.Items(xs, recordText), info))
+}
+
+func dnsDelete(c Cloud, zone string, id string) http.Response {
+	if recordIndex(c, zone, id) < 0 {
+		return notFound(81044, "Record does not exist.")
+	}
+	c.records.Update(func(xs []Record) []Record {
+		let mut out = []Record{}
+		for x in xs {
+			if !(x.Zone == zone && x.Id == id) {
+				out = out.Append(x)
+			}
+		}
+		out
+	})
+	http.JSON(200, cf.EncodeResult(cf.Object([]cf.Pair{cf.Pair{Key: "id", Value: cf.Text(id)}})))
+}
+
+// recordType is whether kind is a record type the DNS union names.
+func recordType(kind string) bool {
+	for k in []string{"A", "AAAA", "CNAME", "MX", "NS", "Openpgpkey", "PTR", "TXT", "CAA", "CERT", "DNSKEY", "DS", "HTTPS", "LOC", "NAPTR", "SMIMEA", "SRV", "SSHFP", "SVCB", "TLSA", "URI"} {
+		if kind == k {
+			return true
+		}
+	}
+	false
+}

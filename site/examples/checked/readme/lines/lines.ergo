@@ -5,7 +5,7 @@ func Lines(host fs.Host, path string) int fails fs.NotFound | fs.Denied | fs.Fai
 	let file = try fs.MapFile(host, path)
 	let text = file.Text()
 	let mut n = 0
-	for i in 0..len(text) {
+	for i in 0..text.Len() {
 		if text[i] == '\n' {
 			n += 1
 		}

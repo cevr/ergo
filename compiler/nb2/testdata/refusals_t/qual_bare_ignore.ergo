@@ -1,0 +1,10 @@
+// machines.Ignore is re-exported by an "ergo:alias" line
+// (std/machines/types.ergo:18-19) and used bare in a Decision[int, int]
+// slice; the checker's selector call passes no Want, so the name stays
+// untyped (compiler/check/expr/typer.ergo:1848-1849).
+import machines
+
+func Main(argc int) int {
+	let ds = []Decision[int, int]{machines.Ignore}
+	ds.Len()
+}

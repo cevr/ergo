@@ -171,8 +171,8 @@ law ScrollKeepsIndex(ops []int, tops []int) {
 	let m = drawn(ops)
 	let mut at = m
 	for t in tops {
-		at = Feed(at, Scrolled{Top: (if t < 0 { -t } else { t }) % 100000})
-		at = Feed(at, Resized{Viewport: 240 + (if t < 0 { -t } else { t })%400})
+		at = Feed(at, Scrolled{Top: (t%100000 + 100000) % 100000})
+		at = Feed(at, Resized{Viewport: 240 + (t%400+400)%400})
 	}
 	at.S.IndexBuilds == m.S.IndexBuilds
 }

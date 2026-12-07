@@ -1,0 +1,61 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+import option
+import strings
+
+// opProgram calls a provider through a value of the operation type
+// decl declares, named ty: held in a record's field and passed as an
+// argument, one operation failing for some arguments.
+func opProgram(decl string, ty string) string {
+	let body = "type Bad { At int }\n\nDECL\n\ntype Step { By int } implements T\n\nfunc Put(s Step, x int) int fails Bad {\n\tif x%7 == 3 {\n\t\treturn Bad{At: x}\n\t}\n\tx*2 + s.By\n}\n\nfunc Name(s Step) string { \"step\" }\n\ntype Box { c T }\n\nfunc use(c T, n int) int {\n\tlet v = c.Put(n) catch { case Bad as b: return -b.At }\n\tv*10 + (if c.Name() == \"step\" { 1 } else { 2 })\n}\n\nfunc Main(argc int) int {\n\tlet c T = Step{By: 5}\n\tlet b = Box{c}\n\tuse(b.c, argc)*1000 + use(c, argc+1)\n}\n"
+	strings.ReplaceAll(strings.ReplaceAll(body, " T", " "+ty), "DECL", decl)
+}
+
+// genericRunsAsPlain is whether opProgram through Gen[int], the generic
+// operation type Gen's instance at int, and through Plain, the operation
+// type spelling that instance's signatures, lower to interface types of
+// one set of operation signatures and run on the interpreter to one value
+// for Main(n).
+func genericRunsAsPlain(n int) bool {
+	let g = lowered(opProgram("type Gen[T] {\n\tPut(x T) T fails Bad,\n\tName() string,\n}", "Gen[int]"), n)
+	let p = lowered(opProgram("type Plain {\n\tPut(x int) int fails Bad,\n\tName() string,\n}", "Plain"), n)
+	g != option.None && g == p
+}
+
+// lowered is, for the one-file package src, the operations of its
+// interface types (each one's name and mir signature) and the int its
+// Main(n) gives on the interpreter; none when it does not check, lower or
+// return a value.
+func lowered(src string, n int) option.Option[string] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return option.None }
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return option.None
+		}
+		let mut ops = []string{}
+		for t in prog.Types.Types {
+			if t.Kind == mir.KCap {
+				for fl in t.Fields {
+					ops = ops.Append(fl.Name + ":" + prog.Types.Types[fl.T].Key)
+				}
+			}
+		}
+		option.Some{strings.Join(ops, " ") + " = \(res.V.N)"}
+	}
+}

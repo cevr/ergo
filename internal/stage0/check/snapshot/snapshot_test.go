@@ -70,12 +70,28 @@ func stdClosure(t *testing.T, root string) []string {
 	return out
 }
 
+// baseCarried are the packages an installed snapshot's base carries: the
+// prelude and the prelude's bootstrap std packages (check.BasePackages).
+// A check counts neither as program work (check.isBootstrapStd,
+// importPreludeDep), so a decode of one counts no package either.
+func baseCarried(base *check.Codec_stdBase) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range check.BasePackages(base) {
+		if p != nil && p.Path != stdlib.PreludePath {
+			out[p.Path] = true
+		}
+	}
+	return out
+}
+
 // TestStdDecodeGrowsWithImports is the counted budget of an installed
 // snapshot (CHK1b round 2, audit-3 F3): a process decodes the std packages
 // its imports reach and no other. A check of a program without std imports
 // decodes none; a check of the budget program decodes time's import
 // closure; the first import of each std package decodes exactly its import
-// closure (read from the import declarations of the sources). It counts
+// closure (read from the import declarations of the sources). The base
+// carries the prelude's bootstrap packages, so decoding one counts no
+// program work, as a check counts none (check.isBootstrapStd). It counts
 // work, never time. It kills install-decodes-eagerly: a reader that decodes
 // all of std at install passes every other test.
 //
@@ -92,10 +108,11 @@ func TestStdDecodeGrowsWithImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, _, err := openSnapshot(bytes.NewReader(data), int64(len(data)))
+	snap, base, err := openSnapshot(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	carried := baseCarried(base)
 	var fixed int64
 	install := func() {
 		t.Helper()
@@ -107,9 +124,12 @@ func TestStdDecodeGrowsWithImports(t *testing.T) {
 		}
 	}
 	want := func(closure []string) check.Work {
-		w := check.Work{StdPackagesDecoded: int64(len(closure)), StdSnapshotBytesRead: fixed}
+		w := check.Work{StdSnapshotBytesRead: fixed}
 		for _, p := range closure {
 			w.StdSnapshotBytesRead += int64(snap.segs[snap.byPath[p]].size)
+			if !carried[p] {
+				w.StdPackagesDecoded++
+			}
 		}
 		return w
 	}
@@ -249,10 +269,11 @@ func TestStdSnapshotInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	check.ResetStdForTest()
-	snap, _, err := openSnapshot(bytes.NewReader(data), int64(len(data)))
+	snap, base, err := openSnapshot(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	carried := baseCarried(base)
 	// A flipped header byte that still parses (a letter of the first
 	// package's path) is refused before the universe is built.
 	header := append([]byte(nil), data...)
@@ -271,7 +292,13 @@ func TestStdSnapshotInstall(t *testing.T) {
 	if p, err := check.Std.Import(last); err != nil || p == nil || p.Path != last {
 		t.Fatalf("%s from a corrupt segment: %v, %v", last, p, err)
 	}
-	if got := check.WorkDone(); got.StdPackagesChecked != 1 || got.StdPackagesDecoded != int64(len(stdClosure(t, last))-1) {
+	decoded := int64(len(stdClosure(t, last)) - 1)
+	for _, p := range stdClosure(t, last) {
+		if carried[p] {
+			decoded--
+		}
+	}
+	if got := check.WorkDone(); got.StdPackagesChecked != 1 || got.StdPackagesDecoded != decoded {
 		t.Fatalf("a corrupt segment of %s did %+v; want it checked from source, its imports decoded", last, got)
 	}
 	check.ResetStdForTest()
@@ -297,8 +324,14 @@ func TestStdSnapshotInstall(t *testing.T) {
 	} else if n, ok := pkg.Funcs[0].Sig.Results[0].(*check.Named); !ok || !n.Obj.Pkg.Std() {
 		t.Fatalf("the installed prelude's Option is not std: %v", pkg.Funcs[0].Sig.Results[0])
 	}
+	wantDecoded := 0
+	for _, path := range stdlib.Packages() {
+		if !carried[path] {
+			wantDecoded++
+		}
+	}
 	got := check.WorkDone()
-	if want := (check.Work{StdPackagesDecoded: int64(len(stdlib.Packages())), StdSnapshotBytesRead: got.StdSnapshotBytesRead}); got != want {
+	if want := (check.Work{StdPackagesDecoded: int64(wantDecoded), StdSnapshotBytesRead: got.StdSnapshotBytesRead}); got != want {
 		t.Fatalf("warm snapshot did %+v; want %+v, no source work", got, want)
 	}
 	u, p := check.LiveScopesForTest()

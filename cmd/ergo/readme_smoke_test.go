@@ -566,7 +566,7 @@ func TestReadmeSmoke(t *testing.T) {
 		t.Parallel()
 		// Anchors: lookup in the first go block, law and last in the
 		// second (the counter).
-		const lookup = "(name string) Answer fails NotFound | timeout.Expired needs Resolver | Scheduler {"
+		const lookup = "(name string) Answer fails NotFound | timeout.Expired needs Resolver | time.Scheduler {"
 		const law = "\tStep(int(count), op) >= 0\n"
 		const last = law + "}\n```\n"
 		if !strings.Contains(readme, "```go\n") || strings.Count(readme, lookup) != 1 || strings.Count(readme, law) != 1 || strings.Count(readme, last) != 1 {

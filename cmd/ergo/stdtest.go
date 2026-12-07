@@ -91,14 +91,36 @@ func isCoveredHostRowSkip(line string, passed map[string]bool) bool {
 		strings.HasSuffix(reason, " reads the host and requires Ambient, which a law case does not hold (HOST-ROW)")
 }
 
-// stdTestPackage is `ergo test std:PKG`. The run is always native and
-// never cached: std's verdicts are the compiler's own, so no evaluated
-// answer and no stored result stands in for a run. It writes no ledger:
-// std's ledger is compiled in (stdlib.Ledger) and no folder holds one.
+// stdTestPackage is `ergo test std:PKG ...`: each std package in the order
+// given. The run is always native and never cached: std's verdicts are the
+// compiler's own, so no evaluated answer and no stored result stands in for
+// a run. It writes no ledger: std's ledger is compiled in (stdlib.Ledger)
+// and no folder holds one.
 func stdTestPackage(opts fileOptions) error {
-	if opts.explore || opts.search.mode != "" || opts.emitted || recursivePattern(opts.file) || len(opts.more) > 0 {
-		return invalidInvocation(fmt.Errorf("ergo test %s: a std package takes no --explore, --emitted, pattern or second target", opts.file))
+	if opts.explore || opts.search.mode != "" || opts.emitted || recursivePattern(opts.file) {
+		return invalidInvocation(fmt.Errorf("ergo test %s: a std package takes no --explore, --emitted or pattern", opts.file))
 	}
+	return stdTestTargets(opts, stdTestOne)
+}
+
+// stdTestTargets runs run on each std target in the order given, and returns
+// the first failure after every target has run, as manyTestCommand does for
+// file and folder targets: one bad package does not hide the next one's
+// verdict, and the invocation still exits non-zero.
+func stdTestTargets(opts fileOptions, run func(fileOptions) error) error {
+	var first error
+	for _, target := range append([]string{opts.file}, opts.more...) {
+		one := opts
+		one.file, one.more = target, nil
+		if err := run(one); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// stdTestOne runs `ergo test std:PKG` for the one std package opts names.
+func stdTestOne(opts fileOptions) error {
 	opts.native, opts.uncached = true, true
 	l, err := loadStd(opts.file, opts.target)
 	if err != nil {
@@ -108,6 +130,47 @@ func stdTestPackage(opts fileOptions) error {
 		return refuseUnchecked(l, opts)
 	}
 	return testLoadedPackage(opts, l, nil)
+}
+
+// severalTargetsOrStd is severalTargets for a command given more than one
+// target, except that `ergo test std:a std:b` names several std packages:
+// severalTargets' file and folder rule wants the .ergo extension a std
+// target never carries. A std target mixes with no file, folder or pattern
+// target, and an option that picks one law, test or receipt takes one
+// target.
+func severalTargetsOrStd(command string, opts fileOptions, targets []string) error {
+	anyStd, allStd := false, true
+	for _, t := range targets {
+		if isStdTarget(t) {
+			anyStd = true
+		} else {
+			allStd = false
+		}
+	}
+	switch {
+	case anyStd && !allStd:
+		return fmt.Errorf("incorrect arguments for %s: a std:PKG target mixes with no file, folder or pattern target", command)
+	case !allStd || command != "test":
+		return severalTargets(command, opts, targets)
+	case opts.law != "" || opts.skipLaw != "":
+		return fmt.Errorf("incorrect arguments for test: --law and --skip-law take one target")
+	case opts.run != "" && !opts.mutants:
+		return fmt.Errorf("incorrect arguments for test: --run takes one target")
+	case opts.receipt != "":
+		return fmt.Errorf("incorrect arguments for test: --receipt takes one target")
+	case opts.emitted:
+		return fmt.Errorf("incorrect arguments for test: --emitted takes one target")
+	case opts.explore || opts.search.mode != "":
+		return fmt.Errorf("incorrect arguments for test: --explore takes one target")
+	}
+	seen := map[string]bool{}
+	for _, t := range targets {
+		if seen[t] {
+			return fmt.Errorf("incorrect arguments for test: %s is named twice", t)
+		}
+		seen[t] = true
+	}
+	return nil
 }
 
 // loadStd is the loaded std package spelled std:PKG. Its source is named

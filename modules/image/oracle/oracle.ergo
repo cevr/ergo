@@ -8,6 +8,7 @@ import github.com/cevr/ergo/modules/image/png
 import github.com/cevr/ergo/modules/image/raster
 import github.com/cevr/ergo/modules/image/resize
 import crc32
+import slices
 
 // Refused is the failure of input the reference does not read.
 type Refused { Reason string }
@@ -155,7 +156,7 @@ func drawn(w int, h int, k int, fill []byte) raster.Image {
 	let width = small(w, 13) + 1
 	let height = small(h, 11) + 1
 	let n = raster.Size(width, height, l, d)
-	let mut pix = MakeSlice[byte](n)
+	let mut pix = slices.WithCapacity[byte](n)
 	for i in 0..n {
 		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i*7&0xff) })
 	}
@@ -189,7 +190,7 @@ func rgba16(img raster.Image, p int) (int, int, int, int) {
 }
 
 func straight(img raster.Image) []int {
-	let mut out = MakeSlice[int](img.Width * img.Height * 4)
+	let mut out = slices.WithCapacity[int](img.Width * img.Height * 4)
 	for p in 0..img.Width*img.Height {
 		let (r, g, b, a) = rgba16(img, p)
 		out = out.Append(r)
@@ -201,7 +202,7 @@ func straight(img raster.Image) []int {
 }
 
 func premultiplied(img raster.Image) []int {
-	let mut out = MakeSlice[int](img.Width * img.Height * 4)
+	let mut out = slices.WithCapacity[int](img.Width * img.Height * 4)
 	for p in 0..img.Width*img.Height {
 		let (r, g, b, a) = rgba16(img, p)
 		out = out.Append(r * a / 65535)

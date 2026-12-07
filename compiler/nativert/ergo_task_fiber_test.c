@@ -1,0 +1,176 @@
+/* ergo_task_fiber_test.c: the laws of a task on its own fiber
+   (ergo_task_fiber.c), freestanding: run by prebuilt_test.ergo's
+   FreestandingCTests, linked with every Freestanding() object and
+   free_start.c, no libc. Exit status 0 when every law holds; a broken law
+   writes its name to standard error. */
+#include "ergo_rt.h"
+#include "fiber.h"
+
+static int failures;
+
+static void say(const char *s) {
+    int64_t n = 0;
+    while (s[n] != '\0') {
+        n++;
+    }
+    (void)ergo_write(2, (const uint8_t *)s, n);
+}
+
+#define LAW(name, cond)                         \
+    do {                                        \
+        if (!(cond)) {                          \
+            say("ergo_task_fiber_test: " name "\n"); \
+            failures++;                         \
+        }                                       \
+    } while (0)
+
+typedef int64_t (*BoxedFn)(void *clo, const void *arg, void *out);
+
+/* A closure cell as compiler/nb2/emit lays it out (thunk, boxed entry,
+   descriptor), then the test's own words. */
+typedef struct Clo {
+    void *thunk;
+    BoxedFn boxed;
+    const ErgoTypeDesc *desc;
+    int64_t index;
+    int64_t *log;
+    int64_t *len;
+} Clo;
+
+static Clo *clo_new(BoxedFn fn, int64_t index, int64_t *log, int64_t *len) {
+    Clo *c = (Clo *)ergo_rc_alloc(sizeof(Clo), 0u, 0u);
+    c->thunk = NULL;
+    c->boxed = fn;
+    c->desc = NULL;
+    c->index = index;
+    c->log = log;
+    c->len = len;
+    return c;
+}
+
+static ErgoFiber *main_fiber;
+/* The fiber each task's body runs on. */
+static ErgoFiber *task_fiber[64];
+
+/* An exit action: logs its task's index, or -2000 when it runs on a
+   fiber other than its task's. */
+static int64_t action(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    Clo *c = (Clo *)clo;
+    c->log[(*c->len)++] = ergo_fiber_self() == task_fiber[c->index] ? c->index : -2000;
+    return 0;
+}
+
+/* A task's body: on a fiber of its own, it opens an exit frame, defers an
+   action, yields (the deterministic scheduler runs the others), leaves,
+   and gives index squared, or fails with the index when it is odd. */
+static int64_t body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    ErgoFiber *self = ergo_fiber_self();
+    if (self == NULL || self == main_fiber) {
+        c->log[(*c->len)++] = -1000;
+    }
+    task_fiber[c->index] = self;
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    ergo_yield();
+    ergo_yield();
+    ergo_exit_leave();
+    if (c->index % 2 == 1) {
+        *(int64_t *)out = c->index;
+        return 1;
+    }
+    *(int64_t *)out = c->index * c->index;
+    return 0;
+}
+
+enum { TASKS = 16 };
+
+static int64_t run_log[4 * TASKS];
+static int64_t run_len;
+
+typedef struct ExitOut {
+    int64_t st;
+    int64_t e;
+} ExitOut;
+
+static void tasks_main(void *arg) {
+    (void)arg;
+    main_fiber = ergo_fiber_self();
+    void *tk[TASKS];
+    for (int64_t i = 0; i < TASKS; i++) {
+        Clo *b = clo_new(body, i, run_log, &run_len);
+        tk[i] = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+        ergo_closure_drop(b);
+        LAW("SpawnedTaskRunsOnAFiber", *ergo_task_fiber_word(tk[i]) != NULL);
+    }
+    for (int64_t i = 0; i < TASKS; i++) {
+        ergo_task_join(tk[i]);
+        ergo_task_join(tk[i]);
+        LAW("JoinTakesTheFiber", *ergo_task_fiber_word(tk[i]) == NULL);
+        ExitOut ex = {7, 7};
+        ergo_task_exit(&ex, tk[i], 8u);
+        if (i % 2 == 1) {
+            LAW("JoinedTaskFailure", ex.st == 1 && ex.e == i);
+        } else {
+            LAW("JoinedTaskDone", ex.st == 0 && ex.e == 0);
+            int64_t v = -1;
+            ergo_task_value(&v, tk[i]);
+            LAW("JoinedTaskValue", v == i * i);
+        }
+        ergo_handle_drop(tk[i]);
+    }
+}
+
+int main(int argc, char **argv, char **envp) {
+    (void)argc;
+    (void)argv;
+    (void)envp;
+    /* Outside a scheduler a task runs inline, where it is spawned. */
+    int64_t inline_log[4];
+    int64_t inline_len = 0;
+    Clo *b = clo_new(body, 2, inline_log, &inline_len);
+    void *k = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    LAW("InlineOutsideTheScheduler", *ergo_task_fiber_word(k) == NULL && inline_len == 2 && inline_log[0] == -1000 && inline_log[1] == 2);
+    ergo_task_join(k);
+    int64_t v = -1;
+    ergo_task_value(&v, k);
+    LAW("InlineValue", v == 4);
+    ergo_handle_drop(k);
+
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        run_len = 0;
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.deterministic = true;
+        c.seed = seed;
+        LAW("SchedRuns", ergo_sched_run(&c, tasks_main, NULL, NULL) == 0);
+        /* Every task's exit action ran once, on that task's own exit
+           stack: with the tasks interleaved at their yields, one stack
+           shared by all would run another task's action at a leave. */
+        int64_t seen[TASKS];
+        for (int64_t i = 0; i < TASKS; i++) {
+            seen[i] = 0;
+        }
+        LAW("EveryActionOnce", run_len == TASKS);
+        for (int64_t i = 0; i < run_len && i < 4 * TASKS; i++) {
+            LAW("BodyOnItsFiber", run_log[i] >= 0);
+            if (run_log[i] >= 0 && run_log[i] < TASKS) {
+                seen[run_log[i]]++;
+            }
+        }
+        for (int64_t i = 0; i < TASKS; i++) {
+            LAW("ActionOfItsOwnTask", seen[i] == 1);
+        }
+    }
+    /* The fiber's end dropped the body, its run record and its reference
+       to the cell; the joins and handle drops the rest. */
+    LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
+    return failures != 0;
+}

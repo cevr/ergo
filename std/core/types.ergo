@@ -1,3 +1,8 @@
+// Ambient is the authority to choose the host, which a Go binding's host call charges.
+//
+// ergo:alias Ambient
+type Ambient {}
+
 // Range is the half-open interval from Start up to End.
 //
 // ergo:alias Range

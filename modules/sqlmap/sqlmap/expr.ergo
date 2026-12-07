@@ -1,5 +1,25 @@
 import strings
 
+// WhereResult is the parameters bound in a WHERE expression, the columns
+// compared for equality with a parameter or literal in a top-level
+// conjunction, and the index of the token after the expression.
+type WhereResult { Params []Field, KeyCols []Column, Next int }
+
+// operandKind is what one value operand in a WHERE, IN, or SET
+// expression is.
+type operandKind =
+	| OpCol{Col Column}
+	| OpParam{}
+	| OpInt{}
+	| OpReal{}
+	| OpText{}
+	| OpBlob{}
+	| OpNull{}
+
+// operand is a parsed value operand, its token span, and the next token
+// index.
+type operand { kind operandKind, tok token, next int }
+
 // bind is params with the parameter at t, which takes the type of the
 // column c it is compared with or written into, NULL included when
 // nullable. A name used again must take the same type.
@@ -103,4 +123,414 @@ func lookupColumn(tb Table, src string, t token) Column fails Refused {
 		}
 	}
 	refuse(t, "SQ003", "table "+tb.Name+" has no column "+name)
+}
+
+// parseWhere parses a boolean WHERE expression starting at token i.
+func parseWhere(tb Table, src string, ts []token, i int, params []Field) WhereResult fails Refused {
+	parseBoolExpr(tb, src, ts, i, params, 1)
+}
+
+// parseBoolExpr parses a boolean expression by precedence climbing:
+// OR (1), AND (2), NOT (3), comparisons/IS/IN/parentheses.
+func parseBoolExpr(tb Table, src string, ts []token, i int, params []Field, minPrec int) WhereResult fails Refused {
+	let mut left = try parsePrimaryBool(tb, src, ts, i, params)
+	for {
+		let op = ts[left.Next]
+		let prec = if is(src, op, "OR") { 1 } else if is(src, op, "AND") { 2 } else { 0 }
+		if prec < minPrec {
+			break
+		}
+		let right = try parseBoolExpr(tb, src, ts, left.Next+1, left.Params, prec+1)
+		let keys = if prec == 2 { concatCols(left.KeyCols, right.KeyCols) } else { []Column{} }
+		left = WhereResult{Params: right.Params, KeyCols: keys, Next: right.Next}
+	}
+	left
+}
+
+func concatCols(a []Column, b []Column) []Column {
+	let mut out = a
+	for c in b {
+		out = out.Append(c)
+	}
+	out
+}
+
+func parsePrimaryBool(tb Table, src string, ts []token, i int, params []Field) WhereResult fails Refused {
+	let t = ts[i]
+	if is(src, t, "NOT") {
+		let sub = try parseBoolExpr(tb, src, ts, i+1, params, 3)
+		return WhereResult{Params: sub.Params, KeyCols: []Column{}, Next: sub.Next}
+	}
+	if punct(src, t, byte('(')) {
+		if is(src, ts[i+1], "SELECT") {
+			return refuse(ts[i+1], "SQ004", "sqlmap does not type subqueries")
+		}
+		let sub = try parseBoolExpr(tb, src, ts, i+1, params, 1)
+		if !punct(src, ts[sub.Next], byte(')')) {
+			return unexpected(src, ts[sub.Next], ")")
+		}
+		return WhereResult{Params: sub.Params, KeyCols: sub.KeyCols, Next: sub.Next + 1}
+	}
+	let lhs = try parseOperand(tb, src, ts, i)
+	let j = lhs.next
+	try checkNoBinaryOp(src, ts[j])
+	if is(src, ts[j], "IS") {
+		let _ = try requireColumn(lhs, src, "IS")
+		if is(src, ts[j+1], "NULL") {
+			return WhereResult{Params: params, KeyCols: []Column{}, Next: j + 2}
+		}
+		if is(src, ts[j+1], "NOT") {
+			if is(src, ts[j+2], "NULL") {
+				return WhereResult{Params: params, KeyCols: []Column{}, Next: j + 3}
+			}
+			return unexpected(src, ts[j+2], "NULL")
+		}
+		return unexpected(src, ts[j+1], "NULL or NOT NULL")
+	}
+	if is(src, ts[j], "IN") {
+		let c = try requireColumn(lhs, src, "IN")
+		let (nextParams, nextIdx) = try parseInList(tb, c, src, ts, j+1, params)
+		return WhereResult{Params: nextParams, KeyCols: []Column{}, Next: nextIdx}
+	}
+	if is(src, ts[j], "NOT") {
+		if is(src, ts[j+1], "IN") {
+			let c = try requireColumn(lhs, src, "NOT IN")
+			let (nextParams, nextIdx) = try parseInList(tb, c, src, ts, j+2, params)
+			return WhereResult{Params: nextParams, KeyCols: []Column{}, Next: nextIdx}
+		}
+		if isRefusedKeywordOp(src, ts[j+1]) {
+			return refuse(ts[j+1], "SQ004", "sqlmap does not type "+text(src, ts[j+1]))
+		}
+		return unexpected(src, ts[j+1], "IN")
+	}
+	if isCompOp(src, ts[j]) {
+		return try parseComparison(tb, lhs, src, ts, j, params)
+	}
+	match lhs.kind {
+	case OpParam:
+		let name = src[lhs.tok.start+1 : lhs.tok.end]
+		return refuse(lhs.tok, "SQ008", "sqlmap cannot infer the type of :"+name+"; compare it with a column")
+	case OpCol | OpInt | OpReal | OpText | OpBlob | OpNull:
+		return unexpected(src, ts[j], "a comparison operator, IS, or IN")
+	}
+}
+
+func requireColumn(op operand, src string, ctx string) Column fails Refused {
+	match op.kind {
+	case OpCol as c:
+		c.Col
+	case OpParam:
+		let name = src[op.tok.start+1 : op.tok.end]
+		refuse(op.tok, "SQ008", "sqlmap cannot infer the type of :"+name+"; "+ctx+" requires a column")
+	case OpInt | OpReal | OpText | OpBlob | OpNull:
+		refuse(op.tok, "SQ004", ctx+" requires a column on its left")
+	}
+}
+
+func parseInList(tb Table, c Column, src string, ts []token, i int, params []Field) ([]Field, int) fails Refused {
+	if !punct(src, ts[i], byte('(')) {
+		return unexpected(src, ts[i], "( and a value list")
+	}
+	let mut k = i + 1
+	if is(src, ts[k], "SELECT") {
+		return refuse(ts[k], "SQ004", "sqlmap does not type subqueries")
+	}
+	let mut outParams = params
+	for {
+		let item = try parseOperand(tb, src, ts, k)
+		try checkNoBinaryOp(src, ts[item.next])
+		match item.kind {
+		case OpParam:
+			outParams = try bind(outParams, src, item.tok, c, false)
+		case OpNull:
+			return refuse(item.tok, "SQ004", "NULL in IN (...) is never true in SQL; write IS NULL or IS NOT NULL")
+		case OpInt | OpReal | OpText | OpBlob:
+			try checkLiteralType(item.kind, src, item.tok, c)
+		case OpCol as other:
+			if other.Col.Type != c.Type {
+				return refuse(item.tok, "SQ006", "cannot compare "+sqlType(c.Type)+" column "+c.Name+" with "+sqlType(other.Col.Type)+" column "+other.Col.Name)
+			}
+		}
+		k = item.next
+		if punct(src, ts[k], byte(',')) {
+			k = k + 1
+			continue
+		}
+		if punct(src, ts[k], byte(')')) {
+			k = k + 1
+			break
+		}
+		return unexpected(src, ts[k], ", or )")
+	}
+	(outParams, k)
+}
+
+func parseComparison(tb Table, lhs operand, src string, ts []token, j int, params []Field) WhereResult fails Refused {
+	let opTok = ts[j]
+	let opText = text(src, opTok)
+	let isEq = opText == "=" || opText == "=="
+	let rhs = try parseOperand(tb, src, ts, j+1)
+	try checkNoBinaryOp(src, ts[rhs.next])
+	match lhs.kind {
+	case OpNull:
+		return refuseNullCompare(lhs.tok, opText, isEq)
+	case OpCol | OpParam | OpInt | OpReal | OpText | OpBlob:
+	}
+	match rhs.kind {
+	case OpNull:
+		return refuseNullCompare(rhs.tok, opText, isEq)
+	case OpCol | OpParam | OpInt | OpReal | OpText | OpBlob:
+	}
+	let mut nextParams = params
+	let mut keyCols = []Column{}
+	match lhs.kind {
+	case OpCol as lc:
+		match rhs.kind {
+		case OpParam:
+			nextParams = try bind(nextParams, src, rhs.tok, lc.Col, false)
+			if isEq {
+				keyCols = keyCols.Append(lc.Col)
+			}
+		case OpInt | OpReal | OpText | OpBlob:
+			try checkLiteralType(rhs.kind, src, rhs.tok, lc.Col)
+			if isEq {
+				keyCols = keyCols.Append(lc.Col)
+			}
+		case OpCol as rc:
+			if lc.Col.Type != rc.Col.Type {
+				return refuse(rhs.tok, "SQ006", "cannot compare "+sqlType(lc.Col.Type)+" column "+lc.Col.Name+" with "+sqlType(rc.Col.Type)+" column "+rc.Col.Name)
+			}
+		case OpNull:
+		}
+	case OpParam:
+		match rhs.kind {
+		case OpCol as rc:
+			nextParams = try bind(nextParams, src, lhs.tok, rc.Col, false)
+			if isEq {
+				keyCols = keyCols.Append(rc.Col)
+			}
+		case OpParam | OpInt | OpReal | OpText | OpBlob | OpNull:
+			let name = src[lhs.tok.start+1 : lhs.tok.end]
+			return refuse(lhs.tok, "SQ008", "sqlmap cannot infer the type of :"+name+"; compare it with a column")
+		}
+	case OpInt | OpReal | OpText | OpBlob:
+		match rhs.kind {
+		case OpCol as rc:
+			try checkLiteralType(lhs.kind, src, lhs.tok, rc.Col)
+			if isEq {
+				keyCols = keyCols.Append(rc.Col)
+			}
+		case OpParam:
+			let name = src[rhs.tok.start+1 : rhs.tok.end]
+			return refuse(rhs.tok, "SQ008", "sqlmap cannot infer the type of :"+name+"; compare it with a column")
+		case OpInt | OpReal | OpText | OpBlob:
+			try checkLiteralPair(lhs.kind, rhs.kind, rhs.tok)
+		case OpNull:
+		}
+	case OpNull:
+	}
+	WhereResult{Params: nextParams, KeyCols: keyCols, Next: rhs.next}
+}
+
+func refuseNullCompare(t token, opText string, isEq bool) Refused {
+	if isEq {
+		return refuse(t, "SQ004", "= NULL is never true in SQL; write IS NULL")
+	}
+	if opText == "<>" || opText == "!=" {
+		return refuse(t, "SQ004", opText+" NULL is never true in SQL; write IS NOT NULL")
+	}
+	refuse(t, "SQ004", "comparing with NULL is never true in SQL; write IS NULL or IS NOT NULL")
+}
+
+func parseOperand(tb Table, src string, ts []token, i int) operand fails Refused {
+	let t = ts[i]
+	if is(src, t, "NULL") {
+		return operand{kind: OpNull, tok: t, next: i + 1}
+	}
+	if is(src, t, "CASE") {
+		return refuse(t, "SQ004", "sqlmap does not type CASE expressions")
+	}
+	if is(src, t, "SELECT") || is(src, t, "EXISTS") {
+		return refuse(t, "SQ004", "sqlmap does not type subqueries")
+	}
+	if is(src, t, "AND") || is(src, t, "OR") || is(src, t, "NOT") || is(src, t, "IS") || is(src, t, "IN") || is(src, t, "FROM") || is(src, t, "WHERE") || is(src, t, "ORDER") || is(src, t, "LIMIT") || is(src, t, "SET") {
+		return unexpected(src, t, "a column, :parameter, or literal")
+	}
+	if t.kind == Word {
+		if punct(src, ts[i+1], byte('(')) {
+			return refuse(t, "SQ004", "sqlmap does not type function calls")
+		}
+		let c = try lookupColumn(tb, src, t)
+		return operand{kind: OpCol{c}, tok: t, next: i + 1}
+	}
+	if t.kind == Param {
+		return operand{kind: OpParam, tok: t, next: i + 1}
+	}
+	if t.kind == Str {
+		return operand{kind: OpText, tok: t, next: i + 1}
+	}
+	if t.kind == BlobLit {
+		return operand{kind: OpBlob, tok: t, next: i + 1}
+	}
+	if t.kind == Number {
+		return operand{kind: numberKind(src, t, false), tok: t, next: i + 1}
+	}
+	if punct(src, t, byte('-')) || punct(src, t, byte('+')) {
+		if ts[i+1].kind == Number {
+			let span = token{kind: ts[i+1].kind, start: t.start, end: ts[i+1].end}
+			let neg = punct(src, t, byte('-'))
+			return operand{kind: numberKind(src, ts[i+1], neg), tok: span, next: i + 2}
+		}
+		return refuse(t, "SQ004", "sqlmap does not type operator "+text(src, t))
+	}
+	unexpected(src, t, "a column, :parameter, or literal")
+}
+
+func numberKind(src string, t token, neg bool) operandKind {
+	if isRealLiteral(src, t) {
+		return OpReal
+	}
+	let s = text(src, t)
+	if s.Len() >= 2 && s[0] == byte('0') && (s[1] == byte('x') || s[1] == byte('X')) {
+		if s.Len()-2 <= 16 {
+			return OpInt
+		}
+		return OpReal
+	}
+	if int64Fits(s, neg) {
+		return OpInt
+	}
+	OpReal
+}
+
+func int64Fits(s string, neg bool) bool {
+	let mut k = 0
+	for k < s.Len() && s[k] == byte('0') {
+		k = k + 1
+	}
+	let trimmed = s[k:s.Len()]
+	if trimmed.Len() < 19 {
+		return true
+	}
+	if trimmed.Len() > 19 {
+		return false
+	}
+	let max = if neg { "9223372036854775808" } else { "9223372036854775807" }
+	trimmed <= max
+}
+
+func isRealLiteral(src string, t token) bool {
+	let s = text(src, t)
+	if s.Len() >= 2 && s[0] == byte('0') && (s[1] == byte('x') || s[1] == byte('X')) {
+		return false
+	}
+	for k in 0..s.Len() {
+		if s[k] == byte('.') || s[k] == byte('e') || s[k] == byte('E') {
+			return true
+		}
+	}
+	false
+}
+
+func isCompOp(src string, t token) bool {
+	if t.kind != Op {
+		return false
+	}
+	let op = text(src, t)
+	op == "=" || op == "==" || op == "<>" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="
+}
+
+func isRefusedKeywordOp(src string, t token) bool {
+	is(src, t, "LIKE") || is(src, t, "GLOB") || is(src, t, "MATCH") || is(src, t, "REGEXP") || is(src, t, "BETWEEN") || is(src, t, "ESCAPE") || is(src, t, "COLLATE")
+}
+
+func checkNoBinaryOp(src string, t token) fails Refused {
+	if t.kind == Op {
+		let op = text(src, t)
+		if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "||" || op == "&" || op == "|" || op == "<<" || op == ">>" || op == "~" || op == "->" || op == "->>" {
+			return refuse(t, "SQ004", "sqlmap does not type operator "+op)
+		}
+	}
+	if isRefusedKeywordOp(src, t) {
+		return refuse(t, "SQ004", "sqlmap does not type "+text(src, t))
+	}
+}
+
+func checkLiteralType(kind operandKind, src string, tok token, c Column) fails Refused {
+	match kind {
+	case OpInt:
+		if c.Type != Integer && c.Type != Real {
+			return refuse(tok, "SQ006", sqlType(c.Type)+" column "+c.Name+" does not take integer literal "+text(src, tok))
+		}
+	case OpReal:
+		if c.Type != Real {
+			return refuse(tok, "SQ006", sqlType(c.Type)+" column "+c.Name+" does not take real literal "+text(src, tok))
+		}
+	case OpText:
+		if c.Type != Text {
+			return refuse(tok, "SQ006", sqlType(c.Type)+" column "+c.Name+" does not take string literal "+text(src, tok))
+		}
+	case OpBlob:
+		if c.Type != Blob {
+			return refuse(tok, "SQ006", sqlType(c.Type)+" column "+c.Name+" does not take blob literal "+text(src, tok))
+		}
+	case OpCol | OpParam | OpNull:
+	}
+}
+
+func checkLiteralPair(lhs operandKind, rhs operandKind, tok token) fails Refused {
+	let lNum = match lhs {
+	case OpInt | OpReal:
+		true
+	case OpText | OpBlob | OpCol | OpParam | OpNull:
+		false
+	}
+	let rNum = match rhs {
+	case OpInt | OpReal:
+		true
+	case OpText | OpBlob | OpCol | OpParam | OpNull:
+		false
+	}
+	let lText = match lhs {
+	case OpText:
+		true
+	case OpInt | OpReal | OpBlob | OpCol | OpParam | OpNull:
+		false
+	}
+	let rText = match rhs {
+	case OpText:
+		true
+	case OpInt | OpReal | OpBlob | OpCol | OpParam | OpNull:
+		false
+	}
+	if (lNum && rNum) || (lText && rText) {
+		return
+	}
+	refuse(tok, "SQ006", "cannot compare literals of different types")
+}
+
+func sampleUsersTable() Table {
+	Table{Name: "users", Columns: []Column{Column{Name: "id", Type: Integer, NotNull: false, PrimaryKey: true}, Column{Name: "email", Type: Text, NotNull: true, PrimaryKey: false}, Column{Name: "bio", Type: Text, NotNull: false, PrimaryKey: false}}}
+}
+
+func whereRefusal(whereSrc string) Refused {
+	let ts = tokens(whereSrc) catch { case Refused as r: return r }
+	let _ = parseWhere(sampleUsersTable(), whereSrc, ts, 0, []Field{}) catch { case Refused as r: return r }
+	Refused{Step: None, Offset: uint32(0), Length: uint32(0), Code: "", Message: ""}
+}
+
+test ParamOfTwoTypesIsRefusedAtItsSecondUse {
+	let src = "id = :x AND email = :x"
+	let r = whereRefusal(src)
+	assert r.Code == "SQ008"
+	assert r.Offset == uint32(20) && r.Length == uint32(2)
+	assert r.Message == ":x is INTEGER at its first use and TEXT here"
+}
+
+test EqualsNullPointsToIsNull {
+	let src = "bio = NULL"
+	let r = whereRefusal(src)
+	assert r.Code == "SQ004"
+	assert r.Offset == uint32(6) && r.Length == uint32(4)
+	assert strings.Contains(r.Message, "= NULL") && strings.Contains(r.Message, "IS NULL")
 }

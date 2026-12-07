@@ -1,0 +1,161 @@
+{
+  "about": "scripts/dodfloor mutant ledger: covers spreadPct in scripts/dodfloor/measure.go and the static DoD rules in scripts/dodfloor/static/static.go, each killed by an existing top-level Test* in scripts/dodfloor.",
+  "mutants": [
+    {
+      "name": "dodfloor-spread-drop-min",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/measure.go",
+      "decl": "spreadPct",
+      "from": "\t\tif x < lo {\n\t\t\tlo = x\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tlo = x\n\t\t}",
+      "rule": "spreadPct updates the running minimum when a sample is lower than lo.",
+      "killers": [
+        "scripts/dodfloor:TestSpreadPct"
+      ]
+    },
+    {
+      "name": "dodfloor-spread-drop-max",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/measure.go",
+      "decl": "spreadPct",
+      "from": "\t\tif x > hi {\n\t\t\thi = x\n\t\t}",
+      "to": "\t\tif false {\n\t\t\thi = x\n\t\t}",
+      "rule": "spreadPct updates the running maximum when a sample is higher than hi.",
+      "killers": [
+        "scripts/dodfloor:TestSpreadPct"
+      ]
+    },
+    {
+      "name": "dodfloor-spread-skip-second",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/measure.go",
+      "decl": "spreadPct",
+      "from": "\tfor _, x := range xs[1:] {",
+      "to": "\tfor _, x := range xs[2:] {",
+      "rule": "spreadPct scans from index 1 so the second sample contributes to the min/max range.",
+      "killers": [
+        "scripts/dodfloor:TestSpreadPct"
+      ]
+    },
+    {
+      "name": "dodfloor-spread-unnormalized",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/measure.go",
+      "decl": "spreadPct",
+      "from": "\treturn ((hi - lo) / med) * 100",
+      "to": "\treturn (hi - lo) * 100",
+      "rule": "spreadPct normalizes the sample range by dividing by the median.",
+      "killers": [
+        "scripts/dodfloor:TestSpreadPct"
+      ]
+    },
+    {
+      "name": "dodfloor-spread-not-percent",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/measure.go",
+      "decl": "spreadPct",
+      "from": "\treturn ((hi - lo) / med) * 100",
+      "to": "\treturn (hi - lo) / med",
+      "rule": "spreadPct scales the median-normalized range by 100 to return a percentage.",
+      "killers": [
+        "scripts/dodfloor:TestSpreadPct"
+      ]
+    },
+    {
+      "name": "dodfloor-static-dense-import-ignored",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "collectImports",
+      "from": "\t\t\tif path == \"dense\" {",
+      "to": "\t\t\tif false && path == \"dense\" {",
+      "rule": "collectImports records the std dense import alias so dense.ID map keys are identified.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-dense-id-key-missed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "checkMapRules",
+      "from": "\t\t\t\tif s, ok := k.X.(*syntax.SelectorExpr); ok && (s.Sel.Name == \"ID\" || s.Sel.Name == \"Opt\") {",
+      "to": "\t\t\t\tif s, ok := k.X.(*syntax.SelectorExpr); ok && s.Sel.Name == \"Opt\" {",
+      "rule": "checkMapRules flags Map keys using dense.ID under no-pointer-keyed-maps.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-int32-slice-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "badFieldType",
+      "from": "\t\t\tif id.Name == \"int32\" || id.Name == \"int64\" {",
+      "to": "\t\t\tif id.Name == \"int64\" {",
+      "rule": "badFieldType rejects []int32 column slices under dense-uint32-ids.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-floor-int-slice-allowed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "badFieldType",
+      "from": "\t\t\tif floorOwned && id.Name == \"int\" && typeName != \"census\" {",
+      "to": "\t\t\tif false && floorOwned && id.Name == \"int\" && typeName != \"census\" {",
+      "rule": "badFieldType rejects []int column slices in floor-owned compiler packages under dense-uint32-ids.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-format-not-floor-owned",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "isFloorOwnedFile",
+      "from": "\t\tstrings.HasPrefix(rel, \"compiler/format/\") ||\n",
+      "to": "",
+      "rule": "isFloorOwnedFile treats compiler/format/ as floor-owned for column width and scratch-alloc checks.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-slices-repeat-missed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "checkScratchAllocRules",
+      "from": "\t\t\t\t\t\tif q, ok := sel.X.(*syntax.Ident); ok && q.Name == \"slices\" && sel.Sel.Name == \"Repeat\" {",
+      "to": "\t\t\t\t\t\tif q, ok := sel.X.(*syntax.Ident); false && ok && q.Name == \"slices\" && sel.Sel.Name == \"Repeat\" {",
+      "rule": "checkScratchAllocRules flags slices.Repeat calls under no-per-node-scratch-allocs.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-recursive-empty-slice-missed",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "checkScratchAllocRules",
+      "from": "\t\t\t\tif id.Name == fnName || id.Name == \"children\" {",
+      "to": "\t\t\t\tif false && (id.Name == fnName || id.Name == \"children\") {",
+      "rule": "checkScratchAllocRules detects recursive and children-walking functions so empty slice literals passed in them are flagged.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    },
+    {
+      "name": "dodfloor-static-empty-slice-lit-array-check",
+      "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
+      "file": "scripts/dodfloor/static/static.go",
+      "decl": "isEmptySliceLit",
+      "from": "\t_, isArr := lit.Type.(*syntax.ArrayType)\n\treturn isArr",
+      "to": "\t_, isArr := lit.Type.(*syntax.ArrayType)\n\treturn !isArr",
+      "rule": "isEmptySliceLit recognizes empty composite literals with an array/slice type.",
+      "killers": [
+        "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"
+      ]
+    }
+  ]
+}

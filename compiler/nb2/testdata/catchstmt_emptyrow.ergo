@@ -1,0 +1,80 @@
+// catchstmt_emptyrow: a call caught or tried as a statement in a generic
+// function over Stopper[F], at the empty row (Quiet's Stop fails
+// nothing), must run (STAGE0-CATCH-STMT-DROPPED: the Go route's copy for
+// the empty row dropped it). Each form counts its Stop calls in a
+// sync.Ref; every line must say ran 1.
+import sync
+
+type Boom {}
+
+type Stopper[F] {
+	Stop() fails F,
+}
+
+type Quiet { calls sync.Ref[int] } implements Stopper
+
+type Loud { calls sync.Ref[int] } implements Stopper[Boom]
+
+func Stop(q Quiet) {
+	q.calls.Update(func(v int) int { v + 1 })
+}
+
+func Stop(l Loud) fails Boom {
+	l.calls.Update(func(v int) int { v + 1 })
+	return Boom
+}
+
+func halt[F](s Stopper[F]) fails F {
+	try s.Stop()
+}
+
+func wildcard[F](s Stopper[F]) bool {
+	s.Stop() catch {
+	case _:
+	}
+	true
+}
+
+func named[F](s Stopper[F]) bool {
+	s.Stop() catch {
+	case err:
+		let _ = err
+	}
+	true
+}
+
+func tried[F](s Stopper[F]) bool fails F {
+	try s.Stop()
+	true
+}
+
+func plain[F](s Stopper[F]) bool {
+	halt(s) catch {
+	case _:
+	}
+	true
+}
+
+func tail[F](s Stopper[F]) {
+	s.Stop() catch {
+	case _:
+	}
+}
+
+func ran(form string, r sync.Ref[int]) string { "\(form) ran \(r.Get())\n" }
+
+func Main(argc int) string {
+	let a = Quiet{calls: sync.NewRef(0)}
+	let _ = wildcard(a)
+	let b = Quiet{calls: sync.NewRef(0)}
+	let _ = named(b)
+	let c = Quiet{calls: sync.NewRef(0)}
+	let _ = tried(c)
+	let d = Quiet{calls: sync.NewRef(0)}
+	let _ = plain(d)
+	let e = Quiet{calls: sync.NewRef(0)}
+	tail(e)
+	let f = Loud{calls: sync.NewRef(0)}
+	let _ = wildcard(f)
+	"\(ran("wildcard", a.calls))\(ran("named", b.calls))\(ran("tried", c.calls))\(ran("plain", d.calls))\(ran("tail", e.calls))\(ran("wildcard Boom", f.calls))"
+}

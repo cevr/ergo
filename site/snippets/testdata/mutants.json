@@ -10,7 +10,7 @@
      "rule": "Neither end of a mark falls inside a token of the snippet's own scanner or tokens file.",
      "killers": ["site/snippets:AMarkCuttingATokenIsReported"], "anchor": {"tests": ["site/snippets:AMarkCuttingATokenIsReported"]}},
     {"name": "mark-splitting-a-word-passes", "origin": "wf10 WEBSITE SNIPPETS", "file": "site/snippets/tokens.ergo",
-     "from": "for j < last && j < len(src) && isWord(src[j]) {", "to": "for j < i+1 && j < len(src) && isWord(src[j]) {",
+     "from": "for j < last && j < src.Len() && isWord(src[j]) {", "to": "for j < i+1 && j < src.Len() && isWord(src[j]) {",
      "rule": "In a merged highlighter record each run of word bytes is one token, so a mark that ends inside a word is caught.",
      "killers": ["site/snippets:RecordsSplitIntoWords"], "anchor": {"tests": ["site/snippets:RecordsSplitIntoWords"]}},
     {"name": "records-kept-whole", "origin": "wf10 WEBSITE SNIPPETS", "file": "site/snippets/tokens.ergo",
@@ -60,6 +60,10 @@
     {"name": "guard-skips-missing-tokens", "origin": "wf10 WEBSITE SNIPPETS", "file": "site/snippets/guard.ergo",
      "from": "(strings.HasSuffix(f, \".ts\") || strings.HasSuffix(f, \".go\")) && !holds(", "to": "strings.HasSuffix(f, \".rs\") && !holds(",
      "rule": "Every TypeScript and Go snippet has its tokens file.",
-     "killers": ["site/snippets:TheGuardFailsEachBrokenHold"], "anchor": {"tests": ["site/snippets:TheGuardFailsEachBrokenHold"]}}
+     "killers": ["site/snippets:TheGuardFailsEachBrokenHold"], "anchor": {"tests": ["site/snippets:TheGuardFailsEachBrokenHold"]}},
+    {"name": "snippets-reanchor-drops-col-shift", "origin": "wf10 V-SITE-MARKS-WRITER", "file": "site/snippets/marks.ergo",
+     "from": "Col: idx + 1", "to": "Col: m.Col",
+     "rule": "A re-anchored mark takes the column its text now starts at; dropping the shift leaves the stale column, so the file it writes no longer holds its text.",
+     "killers": ["site/snippets:law:ReanchorMarksPreservesClassesAndSpans"], "anchor": {"tests": ["site/snippets:law:ReanchorMarksPreservesClassesAndSpans"]}}
   ]
 }

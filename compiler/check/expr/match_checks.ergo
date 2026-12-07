@@ -245,7 +245,7 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 							} else {
 								"function \(types.NameText(p, f.Name))"
 							}
-							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, bs.Rbrace, fnLabel)
+							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: fnLabel})
 						}
 					case option.None:
 					}
@@ -393,7 +393,16 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		return
 	}
 	if kd == syntax.KExprStmt {
-		walkExprControl(s, k, t, idx, syntax.ExprStmtOf(tr, x).X, br)
+		// A statement's if, match or catch yields no value.
+		let y = syntax.ExprStmtOf(tr, x).X
+		let yk = syntax.KindOf(tr, y)
+		if yk == syntax.KSwitchStmt || yk == syntax.KTypeSwitchStmt || yk == syntax.KIfStmt {
+			walkStmtControl(s, k, t, idx, y, br)
+		} else if yk == syntax.KCatchExpr {
+			checkCatchExpr(s, k, t, idx, y, false, br)
+		} else {
+			walkExprControl(s, k, t, idx, y, br)
+		}
 		return
 	}
 	if kd == syntax.KAssignStmt {
@@ -450,7 +459,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			match sigResult(*s, sig) {
 			case option.Some{Value: rt}:
 				if !hasInvalidT(*s, rt, 0) {
-					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, bs.Rbrace, "this function literal")
+					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: "this function literal"})
 				}
 			case option.None:
 			}
@@ -460,6 +469,9 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		return
 	}
 	if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt || kd == syntax.KIfStmt || kd == syntax.KBlockStmt {
+		if kd != syntax.KBlockStmt {
+			checkValueBranches(s, k, t, idx, x)
+		}
 		walkStmtControl(s, k, t, idx, x, br)
 		return
 	}
@@ -474,6 +486,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		return
 	}
 	if kd == syntax.KCatchExpr {
+		checkCatchArms(s, k, t, idx, x)
 		checkCatchExpr(s, k, t, idx, x, false, br)
 		return
 	}
@@ -513,6 +526,9 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		let child = syntax.NodeAt(tr, int(c))
 		let ckd = syntax.KindOf(tr, child)
 		if ckd == syntax.KIfStmt || ckd == syntax.KBlockStmt {
+			if ckd == syntax.KIfStmt {
+				checkValueBranches(s, k, t, idx, child)
+			}
 			walkStmtControl(s, k, t, idx, child, br)
 		} else {
 			walkExprControl(s, k, t, idx, child, br)
@@ -613,14 +629,27 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 	}
 }
 
-func emitMissingRet(p syntax.Parsed, t mut Typer, file int, endTok int, bodyRbrace int, fnLabel string) {
+// tailWhy is what a tail checked by checkYieldList yields to: the body
+// of a function or literal with a result, ending at Rbrace (Totality 3);
+// a value if or match (D-C1); or an arm of a catch whose value, of the
+// type ValueType, is used (Catch 7).
+type tailWhy = tailBody{Rbrace int, Label string} | tailBranch{} | tailArm{ValueType string}
+
+func emitMissingRet(p syntax.Parsed, t mut Typer, file int, endTok int, why tailWhy) {
 	if endTok < 0 {
 		return
 	}
-	let msg = if endTok == bodyRbrace {
-		"\(fnLabel) can reach the end of its body without returning a value (rows.md, Totality 3)"
-	} else {
-		"this branch can reach its end without a value, and \(fnLabel) needs one: end it with an expression, return or an else (rows.md, Totality 3)"
+	let msg = match why {
+	case tailBody as b:
+		if endTok == b.Rbrace {
+			"\(b.Label) can reach the end of its body without returning a value (rows.md, Totality 3)"
+		} else {
+			"this branch can reach its end without a value, and \(b.Label) needs one: end it with an expression, return or an else (rows.md, Totality 3)"
+		}
+	case tailBranch:
+		"this branch can reach its end without a value; a value if or match yields a value from every branch (D-C1)"
+	case tailArm as a:
+		"this path of the arm can reach its end without a value, and the catch yields a value of type \(a.ValueType): end it with an expression, return or an else (rows.md, Catch 7)"
 	}
 	t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: file, Offset: syntax.TokPos(p, endTok), Length: 1, Code: "S107", Message: msg})
 }
@@ -674,19 +703,19 @@ func exprIsNoValue(s store.Store, k Pkg, t Typer, idx mcIndex, file int, x0 dens
 	}
 }
 
-func checkYieldList(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, l syntax.List, endTok int, bodyRbrace int, fnLabel string) {
+func checkYieldList(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, l syntax.List, endTok int, why tailWhy) {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
 	let n = syntax.Len(l)
 	if n == 0 {
-		emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+		emitMissingRet(p, t, t.file, endTok, why)
 		return
 	}
 	let last = syntax.Item(tr, l, n-1)
-	checkYieldStmt(s, k, t, idx, last, endTok, bodyRbrace, fnLabel)
+	checkYieldStmt(s, k, t, idx, last, endTok, why)
 }
 
-func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], endTok int, bodyRbrace int, fnLabel string) {
+func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], endTok int, why tailWhy) {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, x)
@@ -698,25 +727,30 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 		if !isSome(dense.Unpack(fs.Cond)) && !hasLoopBreak(tr, p, fs.Body) {
 			return
 		}
-		emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+		emitMissingRet(p, t, t.file, endTok, why)
 		return
 	}
 	if kd == syntax.KIfStmt {
 		let ifs = syntax.IfStmtOf(tr, x)
 		if syntax.KindOf(tr, ifs.Body) == syntax.KBlockStmt {
 			let bs = syntax.BlockStmtOf(tr, ifs.Body)
-			checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, bodyRbrace, fnLabel)
+			checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, why)
 		}
 		match dense.Unpack(ifs.Else) {
 		case option.Some{Value: e}:
 			if syntax.KindOf(tr, e) == syntax.KBlockStmt {
 				let ebs = syntax.BlockStmtOf(tr, e)
-				checkYieldList(s, k, t, idx, ebs.List, ebs.Rbrace, bodyRbrace, fnLabel)
+				checkYieldList(s, k, t, idx, ebs.List, ebs.Rbrace, why)
 			} else if syntax.KindOf(tr, e) == syntax.KIfStmt {
-				checkYieldStmt(s, k, t, idx, e, endTok, bodyRbrace, fnLabel)
+				checkYieldStmt(s, k, t, idx, e, endTok, why)
 			}
 		case option.None:
-			emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+			// A value if without else is S108 (D-C2; values.ergo yieldStmt).
+			match why {
+			case tailBranch:
+			case tailBody | tailArm:
+				emitMissingRet(p, t, t.file, endTok, why)
+			}
 		}
 		return
 	}
@@ -725,7 +759,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 		for i in 0..syntax.Len(ss.Clauses) {
 			let c = syntax.Item(tr, ss.Clauses, i)
 			if syntax.KindOf(tr, c) == syntax.KCaseClause {
-				checkYieldList(s, k, t, idx, syntax.CaseClauseOf(tr, c).Body, ss.Rbrace, bodyRbrace, fnLabel)
+				checkYieldList(s, k, t, idx, syntax.CaseClauseOf(tr, c).Body, ss.Rbrace, why)
 			}
 		}
 		return
@@ -735,7 +769,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 		for i in 0..syntax.Len(ts.Clauses) {
 			let c = syntax.Item(tr, ts.Clauses, i)
 			if syntax.KindOf(tr, c) == syntax.KCaseClause {
-				checkYieldList(s, k, t, idx, syntax.CaseClauseOf(tr, c).Body, ts.Rbrace, bodyRbrace, fnLabel)
+				checkYieldList(s, k, t, idx, syntax.CaseClauseOf(tr, c).Body, ts.Rbrace, why)
 			}
 		}
 		return
@@ -745,7 +779,12 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 		let y = unparen(tr, es.X)
 		let yk = syntax.KindOf(tr, y)
 		if yk == syntax.KIfStmt || yk == syntax.KSwitchStmt || yk == syntax.KTypeSwitchStmt {
-			checkYieldStmt(s, k, t, idx, y, endTok, bodyRbrace, fnLabel)
+			checkYieldStmt(s, k, t, idx, y, endTok, why)
+			return
+		}
+		if yk == syntax.KCatchExpr {
+			// A tail catch yields its value: each arm yields one.
+			checkCatchArms(s, k, t, idx, y)
 			return
 		}
 		if yk == syntax.KCallExpr {
@@ -755,7 +794,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				case option.Some{Value: tb}:
 					if syntax.KindOf(tr, tb) == syntax.KBlockStmt {
 						let tbs = syntax.BlockStmtOf(tr, tb)
-						checkYieldList(s, k, t, idx, tbs.List, tbs.Rbrace, bodyRbrace, fnLabel)
+						checkYieldList(s, k, t, idx, tbs.List, tbs.Rbrace, why)
 						return
 					}
 				case option.None:
@@ -769,11 +808,59 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 			return
 		}
 		if exprIsNoValue(*s, k, *t, idx, t.file, es.X) {
-			emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+			emitMissingRet(p, t, t.file, endTok, why)
 		}
 		return
 	}
-	emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+	emitMissingRet(p, t, t.file, endTok, why)
+}
+
+// checkValueBranches checks a value if or match x (D-C1): every path of
+// every branch yields a value (S107 at the end of a path without one).
+func checkValueBranches(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, x) == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(tr, x)
+		if syntax.KindOf(tr, ifs.Body) == syntax.KBlockStmt {
+			checkYieldStmt(s, k, t, idx, x, syntax.BlockStmtOf(tr, ifs.Body).Rbrace, tailBranch)
+		}
+		return
+	}
+	checkYieldStmt(s, k, t, idx, x, -1, tailBranch)
+}
+
+// checkCatchArms checks the arms of a catch x whose value is used: each
+// yields a value of the caught expression's type on every path (S107: an
+// empty arm, Catch 3; a path without a value, Catch 7, its end the start
+// of the arm's last statement).
+func checkCatchArms(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node]) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let ce = syntax.CatchExprOf(tr, x)
+	let vt = match mcTypeAtUn(idx, k, t.file, ce.X) {
+	case option.Some{v}:
+		v
+	case option.None:
+		return
+	}
+	if hasInvalidT(*s, vt, 0) || store.KindOfType(*s, vt) == store.KTuple && store.OperandsOf(*s, vt).Len() == 0 {
+		return
+	}
+	let text = typePrint(*s, k, *t, vt)
+	for i in 0..syntax.Len(ce.Arms) {
+		let a = syntax.Item(tr, ce.Arms, i)
+		if syntax.KindOf(tr, a) != syntax.KCatchArm {
+			continue
+		}
+		let arm = syntax.CatchArmOf(tr, a)
+		let n = syntax.Len(arm.Body)
+		if n == 0 {
+			t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, arm.Colon), Length: 1, Code: "S107", Message: "this arm yields no value, and the catch yields a value of type \(text) (rows.md, Catch 3)"})
+			continue
+		}
+		let last = syntax.Item(tr, arm.Body, n-1)
+		checkYieldList(s, k, t, idx, arm.Body, syntax.TokAtOrAfter(p, syntax.NodePos(p, last)), tailArm{text})
+	}
 }
 
 // newPatSpace is the space of a match, catch or pattern of written

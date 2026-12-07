@@ -1,0 +1,11 @@
+// ptr_provider: a provider whose operation takes it by pointer (a cell).
+type Store { mut get() int }
+type Holder { V int } implements Store
+
+func get(h mut Holder) int { h.V }
+
+func Main(argc int) string {
+	let h = Holder{argc + 2}
+	let s Store = h
+	"\(s.get())"
+}

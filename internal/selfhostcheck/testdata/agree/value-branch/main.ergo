@@ -1,0 +1,21 @@
+// A value if, match or catch yields a value from every branch; an if or
+// catch in statement position yields none (D-C1; rows.md, Catch 3 and 7).
+type Fault {}
+
+func boom() int fails Fault { Fault }
+
+func pick(b bool) int {
+	let x = if b { 2 } else { 1 }
+	if b {
+		let _ = x
+	} else {
+	}
+	boom() catch {
+	case Fault:
+	}
+	boom() catch { case Fault: if b { x } else { 0 } }
+}
+
+func main() needs Console {
+	Console.Println("\(pick(true))")
+}
