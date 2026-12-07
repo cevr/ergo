@@ -26,6 +26,13 @@ var (
 	deriveDumpErr  error
 )
 
+// deriveDump builds and returns the path of compiler/cmd/derivedump, the
+// Ergo program that prints compiler/mutants.DeriveSource's mutants.
+//
+// It builds Go because derivedump is the Ergo program under test: only its
+// built binary runs the Ergo-written deriver through the self-hosted
+// compiler, and no in-process check (the checker's result, the lowered Go
+// text, go/types) can stand in for that.
 func deriveDump(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	ergo := ergoCLI(t, ctx)
