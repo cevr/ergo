@@ -1,7 +1,7 @@
 // nb2rccost is the native backend's static RC cost receipt (NB-4E), the
 // counterpart of compiler/cmd/rccost for the direct backend.
 //
-//	nb2rccost PKG...
+//	nb2rccost [-check-ceilings FILE] PKG...
 //
 // For each package directory PKG it checks the package as nb2 build and nb2
 // gap do (compiler/nb2: the checker's result lowered to mir by
@@ -9,7 +9,7 @@
 // same-package callees lowered too), inserts the reference counts with
 // compiler/nb2/rc, and prints one line per package:
 //
-//	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n>
+//	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n> ins=<n> dups_per_touch=<x.xxx> dups_per_ins=<x.xxx>
 //
 // funcs is the number of the package's production functions that lowered
 // (*_test.ergo left out, as compiler/cmd/rccost does); a function fromcheck
@@ -20,8 +20,12 @@
 // reference operations stand against, counted on the code before rc.Insert;
 // count.ergo names exactly which ops those are. std is the folder "std" in
 // the package's module or a folder above it, else above the working folder.
-// Exit status: 0 done, 1 a package could not be read, checked or counted,
-// 2 usage.
+// -check-ceilings FILE holds each reported package to its ceiling: a rise of
+// its dups or its rc_ops above the row's max fails (exit 1), naming the
+// package, the count it got and the ceiling. The check is monotone: a count
+// at its ceiling holds, and a package with no row is not held.
+// Exit status: 0 done, 1 a package could not be read, checked or counted or
+// rose above its ceiling, 2 usage or a malformed ceiling file.
 
 import compiler/check/load
 import compiler/check/modcheck
@@ -36,10 +40,11 @@ import fs
 import io
 import option
 import os
+import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2rccost PKG..."}
+	os.Exit{Code: 2, Message: "usage: nb2rccost [-check-ceilings FILE] PKG..."}
 }
 
 func dirExists(path string) bool needs fs.Files {
@@ -144,16 +149,31 @@ func countPackage(pkgPath string, prog load.Program, at int, std string) Counts 
 	c
 }
 
-func report(arg string, m load.Module, rel string, std string) bool needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+// PkgCount is one reported package: the import path the ceiling file names
+// and its counts.
+type PkgCount { Path string, Counts Counts }
+
+// riseOver is c's rise above the ceiling ceilings records for its package:
+// "" when the file records none or c holds.
+func riseOver(ceilings []Ceiling, c PkgCount) string {
+	for ceil in ceilings {
+		if ceil.Pkg == c.Path {
+			return Rise(c.Counts, ceil)
+		}
+	}
+	""
+}
+
+func report(arg string, m load.Module, rel string, std string) option.Option[PkgCount] needs fs.Files | io.Stderr | modcheck.Expander {
 	let target = if rel == "." { "." } else { "./" + rel }
 	let pkgPath = if rel == "." { m.Path } else { m.Path + "/" + rel }
 	let prog = nb2.Check(m.Dir, std, []string{target}) catch {
 	case fromcheck.Refused as r:
 		io.Stderr.Eprint("nb2rccost: " + arg + ": refused: " + r.Why + "\n")
-		return false
+		return option.None
 	case nb2.CheckFailed as c:
 		io.Stderr.Eprint("nb2rccost: " + arg + ": refused by the checker: " + nb2.FindingLine(c.Findings[0]) + "\n")
-		return false
+		return option.None
 	}
 	let mut at = -1
 	for i, dep in prog.Loaded {
@@ -163,25 +183,24 @@ func report(arg string, m load.Module, rel string, std string) bool needs fs.Fil
 	}
 	if at < 0 {
 		io.Stderr.Eprint("nb2rccost: " + arg + ": not loaded as " + pkgPath + "\n")
-		return false
+		return option.None
 	}
-	io.Stdout.Println(Line(pkgPath, countPackage(pkgPath, prog, at, std)))
-	true
+	option.Some{PkgCount{Path: pkgPath, Counts: countPackage(pkgPath, prog, at, std)}}
 }
 
-func one(wd string, arg string) bool needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+func one(wd string, arg string) option.Option[PkgCount] needs fs.Files | io.Stderr | modcheck.Expander {
 	let abs = filepath.Clean(filepath.AbsFrom(wd, arg))
 	let m = match load.ModuleOf(abs) {
 	case option.Some as mod:
 		mod.Value
 	case option.None:
 		io.Stderr.Eprint("nb2rccost: " + arg + ": no ergo.mod above it\n")
-		return false
+		return option.None
 	}
 	let rel = filepath.Rel(m.Dir, abs) catch {
 	case filepath.NotRelative:
 		io.Stderr.Eprint("nb2rccost: " + arg + ": outside the module " + m.Dir + "\n")
-		return false
+		return option.None
 	}
 	let mut std = stdAbove(m.Dir)
 	if std == "" {
@@ -197,9 +216,46 @@ func main() fails os.Exit needs os.Ambient {
 			return usage()
 		}
 		let wd = os.Process.Getwd() catch { case os.NoWorkdir: "." }
+		let mut ceilings = []Ceiling{}
+		let mut fixtures = []string{}
+		let mut i = 0
+		for true {
+			if i >= args.Len() {
+				break
+			}
+			if args[i] == "-check-ceilings" {
+				if i+1 >= args.Len() {
+					return usage()
+				}
+				i = i + 1
+				let name = args[i]
+				let text = fs.Files.ReadFile(name) catch {
+				case fs.NotFound | fs.Denied | fs.Failed:
+					io.Stderr.Eprint("nb2rccost: " + name + ": cannot read the ceiling file\n")
+					return os.Exit{Code: 1, Message: ""}
+				}
+				ceilings = Ceilings(text) catch {
+				case CeilingWrong as w:
+					io.Stderr.Eprint("nb2rccost: " + name + ":" + strconv.Itoa(w.Line) + ": " + w.Why + "\n")
+					return os.Exit{Code: 2, Message: ""}
+				}
+			} else {
+				fixtures = fixtures.Append(args[i])
+			}
+			i = i + 1
+		}
 		let mut failed = false
-		for arg in args {
-			if !one(wd, arg) {
+		for arg in fixtures {
+			match one(wd, arg) {
+			case option.Some as pc:
+				let got = pc.Value
+				io.Stdout.Println(Line(got.Path, got.Counts))
+				let rise = riseOver(ceilings, got)
+				if rise != "" {
+					io.Stderr.Eprint("nb2rccost: " + got.Path + ": " + rise + "\n")
+					failed = true
+				}
+			case option.None:
 				failed = true
 			}
 		}

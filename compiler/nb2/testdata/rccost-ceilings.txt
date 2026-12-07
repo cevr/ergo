@@ -1,0 +1,11 @@
+# nb2rccost -check-ceilings rows: PKG MAX_DUPS MAX_RC_OPS.
+#
+# A reported package's dups, and its rc_ops (dups plus drops plus refdrops
+# after rc.Insert), may not rise above its row. The max is the count measured
+# on this tree, so a new Perceus ODup or ODrop in the package fails the check.
+# Lower a max when the package's count falls: a ceiling only moves down.
+compiler/nb2/mir 191 2036
+compiler/nb2/rc 314 1028
+compiler/nb2/interp 400 6403
+compiler/nb2/emit 4004 15822
+compiler/nb2/fromcheck 804 16383
