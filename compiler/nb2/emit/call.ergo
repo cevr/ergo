@@ -930,6 +930,8 @@ func localRef[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	match c.homes[ins.A] {
 	case Imm:
 		return refuse(*c, "localref", "the pinned local has a constant's home")
+	case Reg:
+		return refuse(*c, "localref", "the pinned local has a register home")
 	case Stack:
 	}
 	let t = scratch(*c, 0)
