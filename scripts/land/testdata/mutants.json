@@ -714,6 +714,17 @@
       "killers": [
         "command:dry-24"
       ]
+    },
+    {
+      "name": "land-reach-checks-testdata",
+      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif d == \".\" || inTestdata(d) {",
+      "to": "\t\tif d == \".\" {",
+      "rule": "testdata holds fixture programs, not a package: a fixture folder is never checked as one, so a landing that edits a fixture is not refused by ergo check's diagnostics.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
     }
   ]
 }
