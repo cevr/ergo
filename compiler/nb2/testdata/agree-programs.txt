@@ -165,6 +165,7 @@ cloorder=compiler/nb2/emit/testdata/cloorder.ergo
 fswrites=compiler/nb2/testdata/fswrites.ergo
 fsedges=compiler/nb2/testdata/fsedges.ergo
 mapbounded=compiler/nb2/testdata/mapbounded.ergo
+mutplace=compiler/nb2/testdata/mutplace.ergo
 alarms=compiler/nb2/testdata/alarms.ergo
 hostalarms=compiler/nb2/testdata/hostalarms.ergo
 testdir=compiler/nb2/testdata/testdir.ergo
