@@ -73,6 +73,54 @@ func hostRename(h Host, from string, to string) fails NotFound | Denied | Failed
 	try renameVia(from, to, opsOf(h))
 }
 
+func rawWriteOps() writeOps needs os.Ambient {
+	writeOps{
+		write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+		mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
+		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+		remove: func(p string) int { rawRemove(p) },
+		rename: func(a string, b string) int { rawRename(a, b) },
+		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+		lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
+	}
+}
+
+func mkdirHost(path string, perm int) fails NotFound | Denied | Failed | Exists needs os.Ambient {
+	try mkdirVia(path, perm, rawWriteOps())
+}
+
+func writeFileHost(path string, text string) fails NotFound | Denied | Failed needs os.Ambient {
+	try writeVia(path, text, 0, 0, rawWriteOps())
+}
+
+func mkdirAllHost(path string) fails Denied | Failed needs os.Ambient {
+	try allFails(path, mkdirAllVia(path, 511, false, rawWriteOps()))
+}
+
+func writeFileModeHost(path string, text string, perm int) fails NotFound | Denied | Failed needs os.Ambient {
+	try writeVia(path, text, perm, 1, rawWriteOps())
+}
+
+func mkdirAllModeHost(path string, perm int) fails Denied | Failed needs os.Ambient {
+	try allFails(path, mkdirAllVia(path, perm, true, rawWriteOps()))
+}
+
+func appendFileHost(path string, text string) fails NotFound | Denied | Failed needs os.Ambient {
+	try writeVia(path, text, 0, 2, rawWriteOps())
+}
+
+func chmodHost(path string, perm int) fails NotFound | Denied | Failed needs os.Ambient {
+	try errnoFails(path, rawChmod(path, perm))
+}
+
+func renameHost(from string, to string) fails NotFound | Denied | Failed | CrossDevice needs os.Ambient {
+	try renameVia(from, to, rawWriteOps())
+}
+
+func removeHost(path string) fails NotFound | Denied | Failed needs os.Ambient {
+	try errnoFails(path, rawRemove(path))
+}
+
 // writeVia is runtime/v1's FSWriteFile (how 0), FSWriteFileMode (how 1,
 // exactly perm) or FSAppendFile (how 2): a directory at the path is
 // EISDIR, Failed "is a directory".
