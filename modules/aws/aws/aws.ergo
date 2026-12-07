@@ -224,73 +224,69 @@ func Prefixed(h []http.Field, prefix string) Map[string, string] {
 }
 
 // PutBy appends field name formatted with text when v is present.
-func PutBy[T](h []http.Field, name string, v option.Option[T], text func(T) string) []http.Field {
-	let mut out = h
+func PutBy[T](h mut []http.Field, name string, v option.Option[T], text func(T) string) {
 	match v {
 	case option.Some{x}:
-		out = out.Append(http.Field{Name: name, Value: text(x)})
+		*h = (*h).Append(http.Field{Name: name, Value: text(x)})
 	case option.None:
 	}
-	out
+}
+
+// PutField appends field name with value, with no presence test.
+func PutField(h mut []http.Field, name string, value string) {
+	*h = (*h).Append(http.Field{Name: name, Value: value})
 }
 
 // PutList appends field name with xs's texts joined by "," (a header
 // list) when xs is not empty.
-func PutList[T](h []http.Field, name string, xs []T, text func(T) string) []http.Field {
-	if xs.Len() == 0 {
-		return h
+func PutList[T](h mut []http.Field, name string, xs []T, text func(T) string) {
+	if xs.Len() > 0 {
+		let mut parts = []string{}
+		for x in xs {
+			parts = parts.Append(text(x))
+		}
+		*h = (*h).Append(http.Field{Name: name, Value: strings.Join(parts, ",")})
 	}
-	let mut parts = []string{}
-	for x in xs {
-		parts = parts.Append(text(x))
-	}
-	h.Append(http.Field{Name: name, Value: strings.Join(parts, ",")})
 }
 
 // PutText appends field name with v's text when v is present.
-func PutText(h []http.Field, name string, v option.Option[string]) []http.Field {
-	let mut out = h
+func PutText(h mut []http.Field, name string, v option.Option[string]) {
 	match v {
 	case option.Some{x}:
-		out = out.Append(http.Field{Name: name, Value: x})
+		*h = (*h).Append(http.Field{Name: name, Value: x})
 	case option.None:
 	}
-	out
 }
 
 // PutInt appends field name with v's decimal text when v is present.
-func PutInt(h []http.Field, name string, v option.Option[int]) []http.Field {
+func PutInt(h mut []http.Field, name string, v option.Option[int]) {
 	PutBy(h, name, v, IntText)
 }
 
 // PutBool appends field name with v's flag text when v is present.
-func PutBool(h []http.Field, name string, v option.Option[bool]) []http.Field {
+func PutBool(h mut []http.Field, name string, v option.Option[bool]) {
 	PutBy(h, name, v, BoolText)
 }
 
 // PutTime appends field name with v formatted in f when v is present.
-func PutTime(h []http.Field, name string, v option.Option[time.Time], f Format) []http.Field {
-	let mut out = h
+func PutTime(h mut []http.Field, name string, v option.Option[time.Time], f Format) {
 	match v {
 	case option.Some{t}:
-		out = out.Append(http.Field{Name: name, Value: TimeText(t, f)})
+		*h = (*h).Append(http.Field{Name: name, Value: TimeText(t, f)})
 	case option.None:
 	}
-	out
 }
 
 // PutPrefixed adds a header prefix+name for each entry of m, in the
 // order of the names.
-func PutPrefixed(h []http.Field, prefix string, m Map[string, string]) []http.Field {
-	let mut out = h
+func PutPrefixed(h mut []http.Field, prefix string, m Map[string, string]) {
 	for k in slices.Sorted(maps.Keys(m)) {
 		match m.Get(k) {
 		case option.Some{v}:
-			out = out.Append(http.Field{Name: prefix + k, Value: v})
+			*h = (*h).Append(http.Field{Name: prefix + k, Value: v})
 		case option.None:
 		}
 	}
-	out
 }
 
 // SameOutcome reports whether two runs of call yield equal success values
@@ -311,8 +307,9 @@ func SameOutcome[T, E, R](call func() T fails E needs R, sameOut func(T, T) bool
 	sameOut(second, first)
 }
 
-// PutRoundTrips: PutText, PutInt, PutBool, PutTime and PutBy keep prior
-// fields in order, append nothing on None, and round-trip through *In.
+// PutRoundTrips: PutText, PutInt, PutBool, PutTime, PutBy, PutField and
+// PutList keep prior fields in order, append nothing on None, and
+// round-trip through *In.
 law PutRoundTrips(n int, b bool, s string, rawSec int64, present bool) {
 	let base = []http.Field{http.Field{Name: "X-Keep", Value: "1"}}
 	let tv option.Option[string] = if present { option.Some{s} } else { option.None }
@@ -321,13 +318,24 @@ law PutRoundTrips(n int, b bool, s string, rawSec int64, present bool) {
 	let sec = (rawSec%2000000000 + 2000000000) % 2000000000
 	let tm = time.Unix(sec, 0)
 	let dtv option.Option[time.Time] = if present { option.Some{tm} } else { option.None }
-	let ht = PutText(base, "X-Text", tv)
-	let hi = PutInt(base, "X-Int", iv)
-	let hb = PutBool(base, "X-Bool", bv)
-	let hd = PutTime(base, "X-HttpDate", dtv, HTTPDate)
-	let hr = PutTime(base, "X-DateTime", dtv, DateTime)
-	let he = PutTime(base, "X-Epoch", dtv, EpochSeconds)
-	let hp = PutBy(base, "X-By", tv, func(x string) string { "v:" + x })
+	let mut ht = base
+	PutText(&ht, "X-Text", tv)
+	let mut hi = base
+	PutInt(&hi, "X-Int", iv)
+	let mut hb = base
+	PutBool(&hb, "X-Bool", bv)
+	let mut hd = base
+	PutTime(&hd, "X-HttpDate", dtv, HTTPDate)
+	let mut hr = base
+	PutTime(&hr, "X-DateTime", dtv, DateTime)
+	let mut he = base
+	PutTime(&he, "X-Epoch", dtv, EpochSeconds)
+	let mut hp = base
+	PutBy(&hp, "X-By", tv, func(x string) string { "v:" + x })
+	let mut hf = base
+	PutField(&hf, "X-Field", s)
+	let mut hl = base
+	PutList(&hl, "X-List", []int{n}, IntText)
 	let wantLen = if present { 2 } else { 1 }
 	let wantBy option.Option[string] = if present { option.Some{"v:" + s} } else { option.None }
 	let ok = ht.Len() == wantLen &&
@@ -337,9 +345,13 @@ law PutRoundTrips(n int, b bool, s string, rawSec int64, present bool) {
 		hr.Len() == wantLen &&
 		he.Len() == wantLen &&
 		hp.Len() == wantLen &&
+		hf.Len() == 2 &&
+		hl.Len() == 2 &&
 		TextIn(ht, "X-Keep") == option.Some{"1"} &&
 		TextIn(ht, "X-Text") == tv &&
 		TextIn(hp, "X-By") == wantBy &&
+		TextIn(hf, "X-Field") == option.Some{s} &&
+		TextIn(hl, "X-List") == option.Some{IntText(n)} &&
 		try IntIn(hi, "X-Int") == iv &&
 		try BoolIn(hb, "X-Bool") == bv &&
 		try TimeIn(hd, "X-HttpDate", HTTPDate) == dtv &&
