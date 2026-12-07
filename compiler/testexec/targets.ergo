@@ -1,0 +1,68 @@
+import compiler/driver
+import fs
+
+// TargetTable holds test targets in pointer-free DoD SoA columns indexed by uint32 target ID.
+type TargetTable {
+	Count      uint32,
+	Labels     []string,
+	Dirs       []string,
+	ModRoots   []string,
+	TimingKeys []string,
+	PkgIndices []uint32,
+	IsFile     []bool,
+	Waves      []uint32,
+}
+
+// NewTargetTable allocates an empty DoD TargetTable.
+func NewTargetTable() TargetTable {
+	TargetTable{
+		Count:      uint32(0),
+		Labels:     []string{},
+		Dirs:       []string{},
+		ModRoots:   []string{},
+		TimingKeys: []string{},
+		PkgIndices: []uint32{},
+		IsFile:     []bool{},
+		Waves:      []uint32{},
+	}
+}
+
+// AppendTarget adds one target row to tbl and returns its dense uint32 ID.
+func AppendTarget(tbl mut TargetTable, label string, dir string, modRoot string, timingKey string, pkgIdx uint32, isFile bool, wave uint32) uint32 {
+	let id = (*tbl).Count
+	(*tbl).Count = id + uint32(1)
+	(*tbl).Labels = (*tbl).Labels.Append(label)
+	(*tbl).Dirs = (*tbl).Dirs.Append(dir)
+	(*tbl).ModRoots = (*tbl).ModRoots.Append(modRoot)
+	(*tbl).TimingKeys = (*tbl).TimingKeys.Append(timingKey)
+	(*tbl).PkgIndices = (*tbl).PkgIndices.Append(pkgIdx)
+	(*tbl).IsFile = (*tbl).IsFile.Append(isFile)
+	(*tbl).Waves = (*tbl).Waves.Append(wave)
+	id
+}
+
+// ScheduleWaveTargets builds a wave-ordered TargetTable from a discovered driver.PkgStore.
+func ScheduleWaveTargets(pkgStore driver.PkgStore, workDir string) (TargetTable, uint32) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let g = try driver.CollectImportGraph(pkgStore)
+	let sched = try driver.ScheduleWaves(g)
+	let mut tbl = NewTargetTable()
+	for uid in sched.Order {
+		let pkgPath = driver.PackagePath(pkgStore, uid)
+		let dir = driver.PackageDir(pkgStore, uid)
+		let modID = pkgStore.PkgModID[int(uid)]
+		let modRoot = if int(modID) < pkgStore.ModDirs.Len() {
+			pkgStore.ModDirs[int(modID)]
+		} else {
+			""
+		}
+		let wave = if int(uid) < sched.WaveOf.Len() {
+			sched.WaveOf[int(uid)]
+		} else {
+			uint32(0)
+		}
+		let key = if pkgPath != "" { pkgPath } else { dir }
+		let label = if pkgPath != "" { pkgPath } else { workDir }
+		AppendTarget(&tbl, label, dir, modRoot, key, uid, false, wave)
+	}
+	(tbl, sched.WaveCount)
+}
