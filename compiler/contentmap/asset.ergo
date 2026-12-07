@@ -1,3 +1,4 @@
+import compiler/check/load
 import content
 import dense
 import filepath
@@ -342,31 +343,29 @@ func CompanionRange(t AssetTable, aid dense.ID[AssetTag]) (uint32, uint32) {
 	(dense.Of(t.CompStart, aid), dense.Of(t.CompEnd, aid))
 }
 
-func resolveAssetAbsPath(fsys fs.Files, req DiscoverRequest) string fails DiscoveryProblem {
-	if IsRelativeAssetPath(req.ImportPath) {
-		return filepath.Clean(filepath.Join([]string{req.PackageDir, req.ImportPath}))
+func resolveAssetAbsPath(fsys fs.Files, req DiscoverRequest) load.AssetFile fails DiscoveryProblem {
+	let (baseDir, relInput) = if IsRelativeAssetPath(req.ImportPath) {
+		(req.PackageDir, req.ImportPath)
+	} else {
+		if req.ModName == "" {
+			return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+		}
+		let prefix = req.ModName + "/"
+		if !strings.HasPrefix(req.ImportPath, prefix) {
+			return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " is outside module " + req.ModName}
+		}
+		(req.ModRoot, req.ImportPath[prefix.Len():req.ImportPath.Len()])
 	}
-	if req.ModName == "" {
+	with context { fs.Files: fsys } {
+		load.ReadAsset(req.ModRoot, baseDir, relInput)
+	} catch {
+	case load.AssetEscapes:
 		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
-	}
-	let prefix = req.ModName + "/"
-	if !strings.HasPrefix(req.ImportPath, prefix) {
-		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " is outside module " + req.ModName}
-	}
-	let relInMod = req.ImportPath[prefix.Len():req.ImportPath.Len()]
-	let candidate = filepath.Clean(filepath.Join([]string{req.ModRoot, relInMod}))
-	let info = fsys.Stat(candidate) catch {
-	case fs.NotFound:
-		return UnreadableAsset{Path: candidate, Reason: "not found"}
-	case fs.Denied:
-		return UnreadableAsset{Path: candidate, Reason: "permission denied"}
-	case fs.Failed as f:
-		return UnreadableAsset{Path: candidate, Reason: f.Reason}
-	}
-	if info.Dir {
+	case load.AssetIsDir:
 		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " resolves to a directory"}
+	case load.AssetUnreadable as u:
+		return UnreadableAsset{Path: u.Path, Reason: u.Reason}
 	}
-	candidate
 }
 
 // DiscoverAsset resolves, confines, reads, and loads companions for an imported asset.
@@ -374,14 +373,8 @@ func DiscoverAsset(fsys fs.Files, req DiscoverRequest) DiscoveredAsset fails Dis
 	if req.ModRoot == "" {
 		return MissingModule
 	}
-	let absAsset = try resolveAssetAbsPath(fsys, req)
-	let rel = filepath.Rel(req.ModRoot, absAsset) catch {
-	case filepath.NotRelative:
-		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
-	}
-	if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
-	}
+	let asset = try resolveAssetAbsPath(fsys, req)
+	let rel = asset.RelPath
 	if strings.HasSuffix(rel, ".ergo") {
 		return TargetIsErgo{ImportPath: req.ImportPath}
 	}
@@ -391,22 +384,14 @@ func DiscoverAsset(fsys fs.Files, req DiscoverRequest) DiscoveredAsset fails Dis
 	case option.None:
 		return NoMatchingRule{RelPath: rel}
 	}
-	let rawText = fsys.ReadFile(absAsset) catch {
-	case fs.NotFound:
-		return UnreadableAsset{Path: rel, Reason: "not found"}
-	case fs.Denied:
-		return UnreadableAsset{Path: rel, Reason: "permission denied"}
-	case fs.Failed as f:
-		return UnreadableAsset{Path: rel, Reason: f.Reason}
-	}
 	let comps = try loadCompanionAssets(fsys, req.ModRoot, rule.Companions)
 	let canon = if req.ModName == "" { rel } else { req.ModName + "/" + rel }
 	DiscoveredAsset{
 		Rule:       rule,
 		RelPath:    rel,
-		AbsPath:    absAsset,
+		AbsPath:    asset.AbsPath,
 		CanonPath:  canon,
-		Bytes:      rawText.Bytes(),
+		Bytes:      asset.Bytes,
 		Companions: comps,
 	}
 }

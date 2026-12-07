@@ -28,13 +28,13 @@
       }
     },
     {
-      "name": "selfhost-contentmap-asset-escape-allowed",
-      "origin": "selfhost-contentmap",
+      "name": "contentmap-asset-door-bypassed",
+      "origin": "wf10 W-CHECK-ASSET-DOOR",
       "file": "compiler/contentmap/asset.ergo",
-      "decl": "DiscoverAsset",
-      "from": "\tif rel == \".\" || strings.HasPrefix(rel, \"..\") || filepath.IsAbs(rel) {\n",
-      "to": "\tif rel == \".\" || filepath.IsAbs(rel) {\n",
-      "rule": "Asset discovery rejects paths escaping the module root via parent traversal.",
+      "decl": "resolveAssetAbsPath",
+      "from": "\twith context { fs.Files: fsys } {\n\t\tload.ReadAsset(req.ModRoot, baseDir, relInput)\n\t} catch {\n\tcase load.AssetEscapes:\n\t\treturn OutsideModule{ImportPath: req.ImportPath, Reason: \"asset import \" + req.ImportPath + \" escapes module root\"}\n\tcase load.AssetIsDir:\n\t\treturn OutsideModule{ImportPath: req.ImportPath, Reason: \"asset import \" + req.ImportPath + \" resolves to a directory\"}\n\tcase load.AssetUnreadable as u:\n\t\treturn UnreadableAsset{Path: u.Path, Reason: u.Reason}\n\t}\n",
+      "to": "\tlet joined = filepath.Clean(filepath.Join([]string{baseDir, relInput}))\n\tlet raw = fsys.ReadFile(joined) catch {\n\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\t\"\"\n\t}\n\tload.AssetFile{RelPath: relInput, AbsPath: joined, Bytes: raw.Bytes()}\n",
+      "rule": "DiscoverAsset resolves and reads assets exclusively through load.ReadAsset, preserving module confinement and canonical relative paths.",
       "killers": ["compiler/contentmap:DiscoverAssetSandboxAndCompanions"],
       "anchor": {
         "tests": ["compiler/contentmap:DiscoverAssetSandboxAndCompanions"]
