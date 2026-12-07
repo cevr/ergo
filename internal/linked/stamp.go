@@ -95,6 +95,11 @@ func generatorInputs(root string) ([]string, error) {
 	return files, nil
 }
 
+// GeneratorInputs is generatorInputs for callers outside the package: the
+// lander's mode gate asks the generator what it reads rather than keeping a
+// second list of the .ergo and C sources it walks.
+func GeneratorInputs(root string) ([]string, error) { return generatorInputs(root) }
+
 // digestOf is the digest of files (absolute paths, sorted) but those that
 // Lags, their bytes read by read.
 func digestOf(root string, files []string, read func(string) ([]byte, error)) (string, error) {
