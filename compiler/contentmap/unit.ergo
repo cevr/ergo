@@ -21,9 +21,9 @@ import strings
 type Expanding {} implements modcheck.Expander
 
 // Expand is u after its inline derives, evaluated on compiler/eval with
-// the std packages imported.
-func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package) modcheck.Expanded {
-	expandImported(u, srcs, imported)
+// the std packages imported and the mapped packages mapped.
+func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
+	expandImported(u, srcs, imported, mapped)
 }
 
 // MapAsset is the package the file asset a generates (RunFileAsset), its
@@ -176,16 +176,29 @@ law ShellKeepsEveryOffset(name string) {
 }
 
 // ExpandUnit expands the unit's inline derives on compiler/eval
-// (modcheck.ExpandUnit with Expanding), std's packages read from std. A
-// unit with none comes back as it is.
+// (modcheck.ExpandUnit with Expanding), std's packages read from std and
+// no file asset mapped. A unit with none comes back as it is.
 func ExpandUnit(u load.Unit, srcs []string, std string) modcheck.Expanded needs fs.Files {
-	with context { modcheck.Expander: Expanding } { modcheck.ExpandUnit(u, srcs, std) }
+	with context { modcheck.Expander: Expanding } { modcheck.ExpandUnit(u, srcs, std, []load.Unit{}) }
+}
+
+// MappedPackagesReachTheEvaluator: an inline derive whose argument is a
+// value of a mapped package it imports evaluates with that value, the
+// package named as the check names it.
+law MappedPackagesReachTheEvaluator(name string) {
+	let field = identOf(name)
+	let src = "import rec\nimport ./vals/f.txt\n\ntype User derive rec.Rec(f.Field)\n\nfunc main() {}\n"
+	let gen = "let Field = \"" + field + "\"\n"
+	let m = load.Unit{Tab: load.Tables{..load.TablesOf("", ""), PkgName: driver.AssetStem("vals/f.txt"), PkgPath: "app/vals/f.txt"}, Files: []bind.File{bind.File{Name: "f.txt.ergo", Parsed: syntax.Parse(gen)}}, Paths: []string{"f.txt.ergo"}, Path: "./vals/f.txt", Dir: "vals"}
+	let x = with context { fs.Files: testStd(), modcheck.Expander: Expanding } { modcheck.ExpandUnit(patternUnit(src), []string{src}, "/std", []load.Unit{m}) }
+	x.Diags.Len() == 0 && x.Gen.Len() == 1 && strings.HasPrefix(x.Gen[0].Source, "type User { "+field+" string }")
 }
 
 // expandImported expands the unit's inline derives (ExpandInlineDerives
 // with the Evaluator on compiler/eval), with imported the std packages
-// its imports reach.
-func expandImported(u load.Unit, srcs []string, imported []task.Package) modcheck.Expanded {
+// its imports reach and mapped the packages mapped from its file assets,
+// compiled after them under the names the check gave them.
+func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
 	let mut files = []SourceFile{}
 	for i, f in u.Files {
 		files = files.Append(SourceFile{Name: f.Name, Src: srcs[i]})
@@ -200,7 +213,10 @@ func expandImported(u load.Unit, srcs []string, imported []task.Package) modchec
 		Budget:   DefaultBudget(),
 	}
 	let (units, outside) = stdUnits(u.Tab, imported)
-	let res = ExpandInlineDerives(req, Evaluator(units, outside, u.Tab))
+	// The evaluator finds an imported package by the path its tables
+	// give, so a mapped package stands at its import's path.
+	let atImport = slices.Transform(mapped, func(m load.Unit) load.Unit { load.Unit{..m, Tab: load.Tables{..m.Tab, PkgPath: m.Path}} })
+	let res = ExpandInlineDerives(req, Evaluator(units.Concat(atImport), outside, u.Tab))
 	// DeclNodeIdx is a node of the file as written; shellOut keeps every
 	// offset, so each replacement reads the positions of that parse.
 	let mut out = srcs
