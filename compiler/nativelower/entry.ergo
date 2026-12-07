@@ -157,6 +157,7 @@ func emitRoutine(o mut objfmt.Object, name string, a mut objfmt.Amd64Asm) fails 
 
 func emitDefects(o mut objfmt.Object) fails nativeplan.NotLowered {
 	try emitWriteInt(o)
+	try emitNarrowDefect(o)
 	let mut d = objfmt.NewAmd64Asm()
 	objfmt.Prologue(&d, uint32(0))
 	writeConst(&d, o, 2, nativeabi.DivDefectText)

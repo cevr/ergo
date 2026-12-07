@@ -136,6 +136,8 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 		quiet:      0,
 		sites:      []site{},
 		lit:        false,
+		inLaw:      false,
+		rowParams:  []bool{},
 		block:      false,
 		depth:      0,
 		result:     option.None,
@@ -147,6 +149,7 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 		catching:   option.None,
 		catchFails: false,
 		caughtBy:   Map[int, dense.ID[syntax.Node]]{},
+		releases:   false,
 	}
 	walk(env, &w, s, k, cd.Body)
 	let mut out = []diag.Diag{}

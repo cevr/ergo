@@ -1,3 +1,4 @@
+import stdbits bits
 import crc32
 import option
 import slices
@@ -317,7 +318,7 @@ func readBlock(f binFile, j int) File fails Corrupt {
 	if d[cMeta].n != 6 {
 		return Corrupt{At: j * blockCols, Why: "block meta"}
 	}
-	let v = int64(uint64(val(t, d[cMeta], 0)) | uint64(val(t, d[cMeta], 1))<<32)
+	let v = stdbits.Signed64(uint64(val(t, d[cMeta], 0)) | uint64(val(t, d[cMeta], 1))<<32)
 	let nStrs = int(val(t, d[cMeta], 4))
 	let mut strs = slices.WithCapacity[string](nStrs)
 	if val(t, d[cMeta], 5) != 0 {
@@ -383,6 +384,13 @@ func readBlock(f binFile, j int) File fails Corrupt {
 		}
 	}
 	File{V: v, Files: try texts(f, d[cFiles]), FilesNil: val(t, d[cMeta], 2) != 0, Funcs: funcs, FuncsNil: val(t, d[cMeta], 3) != 0, Shared: try texts(f, d[cShared]), Strs: strs}
+}
+
+// AnyVersionReadsBack: a File's V, any int64 and a negative one too, is
+// written as its bits in two words and reads back as itself.
+law AnyVersionReadsBack(seed uint32, v int64) {
+	let (built, head, _) = sampleProgram(seed) catch { case Malformed: return false }
+	roundTrips(File{..built, V: v}, head)
 }
 
 // bodyFault is the first row of body whose words are not ids and offsets
@@ -1054,7 +1062,7 @@ func putColumn(b mut strings.Builder, col []uint32, w int) {
 	} else if w == 2 {
 		for v in col {
 			b.WriteByte(byte(v & uint32(0xff)))
-			b.WriteByte(byte(v >> 8))
+			b.WriteByte(byte(v >> 8 & 0xff))
 		}
 	} else {
 		for v in col {
@@ -1076,7 +1084,7 @@ func wordsOut(ws []uint32) colOut { colOut{words: ws, raw: ""} }
 // the base, at the width of the largest difference (0 when they are all
 // the base).
 func blockColumns(f File, t mut strTable, identity bool) []colOut {
-	let v = uint64(f.V)
+	let v = stdbits.Unsigned64(f.V)
 	let meta = []uint32{uint32(v & uint64(0xffffffff)), uint32(v >> 32), flag(f.FilesNil), flag(f.FuncsNil), uint32(f.Strs.Len()), flag(identity)}
 	let mut files = []uint32{}
 	for s in f.Files {

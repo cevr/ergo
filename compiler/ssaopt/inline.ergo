@@ -13,6 +13,7 @@
 // of a cycle is never copied into the cycle, so the pass ends without a
 // depth limit.
 
+import bits
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt/debug
@@ -872,7 +873,7 @@ type draws { s uint64 }
 let golden uint64 = 0x9E3779B97F4A7C15
 
 func drawsOf(seed int) draws {
-	draws{(uint64(seed) * golden) | uint64(1)}
+	draws{(bits.Unsigned64(int64(seed)) * golden) | uint64(1)}
 }
 
 func pick(d mut draws, n int) int {

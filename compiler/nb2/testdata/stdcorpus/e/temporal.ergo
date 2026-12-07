@@ -1,0 +1,53 @@
+// temporal: std/temporal's finite-trace temporal formulas over ints: Now,
+// Named, Not, And, Or, Implies, Next, Always and Eventually with and
+// without a Within deadline, ThenNamed's state capture, Check and
+// Start/Step/Stop/Decided, and the Holds, Violated, Open verdicts with
+// their formatted trails, each folded into one line.
+import temporal
+import time
+
+func seen(s int, at int) temporal.Seen[int] {
+	temporal.Seen{State: s, At: time.Unix(int64(at), 0)}
+}
+
+func Main(argc int) string {
+	let pos = temporal.Named("pos", func(s int) bool { s > 0 })
+	let even = temporal.Named("even", func(s int) bool { s%2 == 0 })
+	let large = temporal.Named("large", func(s int) bool { s > 100 })
+	let run = []temporal.Seen[int]{
+		seen(argc, 0),
+		seen(argc+2, 1),
+		seen(-argc, 2),
+		seen(argc+4, 3),
+	}
+	let rising = []temporal.Seen[int]{
+		seen(argc, 0),
+		seen(argc+1, 1),
+		seen(argc+2, 2),
+	}
+	let neverEven = temporal.Check(temporal.Always(even), rising, temporal.Idle)
+	let eventually = temporal.Check(temporal.Eventually(even), run, temporal.Idle)
+	let bounded = temporal.Check(temporal.EventuallyWithin(large, 2s), run, temporal.Idle)
+	let boundedLate = temporal.Check(temporal.EventuallyWithin(large, 2s), run, temporal.Cut)
+	let guarded = temporal.Check(temporal.AlwaysWithin(pos, 3s), run, temporal.Idle)
+	let capture = temporal.Check(temporal.ThenNamed("step", func(s int) temporal.Formula[int] {
+		if s%2 == 0 { pos } else { temporal.Not(pos) }
+	}), run, temporal.Idle)
+	let nextFails = temporal.Check(temporal.Next(pos), []temporal.Seen[int]{seen(-argc, 0)}, temporal.Idle)
+	let either = temporal.Check(temporal.Or(pos, large), run, temporal.Idle)
+	let impliesFails = temporal.Check(temporal.Implies(pos, large), run, temporal.Idle)
+	let mut r = temporal.Start(temporal.EventuallyWithin(large, 1s))
+	let beforeAny = temporal.Decided(r)
+	r = temporal.Step(r, argc, seen(argc, 0).At)
+	r = temporal.Step(r, argc+2, seen(argc, 2).At)
+	let afterTwo = temporal.Decided(r)
+	let cutOpen = temporal.Stop(r, temporal.Cut)
+	let idleOpen = temporal.Stop(r, temporal.Idle)
+	let mut trail = ""
+	match guarded {
+	case temporal.Violated as v:
+		trail = temporal.FormatTrail(v.Why)
+	case temporal.Holds, temporal.Open:
+	}
+	"\(temporal.FormatVerdict(neverEven))|\(temporal.FormatVerdict(eventually))|\(temporal.FormatVerdict(bounded))|\(temporal.FormatVerdict(boundedLate))|\(temporal.FormatVerdict(guarded))|\(temporal.FormatVerdict(capture))|\(temporal.FormatVerdict(nextFails))|\(temporal.FormatVerdict(either))|\(temporal.FormatVerdict(impliesFails))|\(temporal.FormatVerdict(cutOpen))|\(temporal.FormatVerdict(idleOpen))|\(beforeAny)\(afterTwo)|\(trail)|\(temporal.FormatVerdict(temporal.Check(temporal.Always(temporal.Or(pos, even)), rising, temporal.Cut)))\n"
+}

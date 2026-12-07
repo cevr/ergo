@@ -1,0 +1,91 @@
+// The request fields a generated Cloudflare v4 client puts by name: a
+// query or header field is there when its member is some, in the order
+// the model lists the members, and nowhere when it is none.
+
+import http
+import json
+import option
+import strconv
+
+// PutText is fields with name's value when v is some.
+func PutText(fields []http.Field, name string, v option.Option[string]) []http.Field {
+	match v {
+	case option.Some{s}:
+		fields.Append(http.Field{Name: name, Value: s})
+	case option.None:
+		fields
+	}
+}
+
+// PutInt is fields with name's value when v is some.
+func PutInt(fields []http.Field, name string, v option.Option[int]) []http.Field {
+	match v {
+	case option.Some{n}:
+		fields.Append(http.Field{Name: name, Value: strconv.Itoa(n)})
+	case option.None:
+		fields
+	}
+}
+
+// PutFloat is fields with name's value when v is some, as the codec
+// writes a number.
+func PutFloat(fields []http.Field, name string, v option.Option[float64]) []http.Field {
+	match v {
+	case option.Some{f}:
+		fields.Append(http.Field{Name: name, Value: json.Encode(json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}, f)})
+	case option.None:
+		fields
+	}
+}
+
+// PutBool is fields with name's value when v is some.
+func PutBool(fields []http.Field, name string, v option.Option[bool]) []http.Field {
+	match v {
+	case option.Some{b}:
+		fields.Append(http.Field{Name: name, Value: strconv.FormatBool(b)})
+	case option.None:
+		fields
+	}
+}
+
+// PutBy is fields with name's value written by text when v is some.
+func PutBy[T](fields []http.Field, name string, v option.Option[T], text func(T) string) []http.Field {
+	match v {
+	case option.Some{x}:
+		fields.Append(http.Field{Name: name, Value: text(x)})
+	case option.None:
+		fields
+	}
+}
+
+// DeepWith is v's field when v is some and the field is some, else
+// None: one member of a deep query.
+func DeepWith[T, F](v option.Option[T], f func(T) option.Option[F]) option.Option[F] {
+	match v {
+	case option.Some{x}:
+		f(x)
+	case option.None:
+		option.None
+	}
+}
+
+// DeepWithSkipsNone: an absent record and an absent field both give None,
+// and a present field gives its value.
+law DeepWithSkipsNone(s string, present bool, field bool) {
+	let inner = if field { option.Some{s} } else { option.None }
+	let v option.Option[string] = if present { option.Some{s} } else { option.None }
+	let got = DeepWith(v, func(x string) option.Option[string] { inner })
+	got == if present && field { option.Some{s} } else { option.None }
+}
+
+// PutIsOrdered: each PutX leaves prior fields as they were, appends one
+// field for a some in model order, and appends nothing for a none.
+law PutIsOrdered(s string, n int, b bool, present bool) {
+	let base = []http.Field{http.Field{Name: "x-first", Value: "1"}}
+	let ts option.Option[string] = if present { option.Some{s} } else { option.None }
+	let ti option.Option[int] = if present { option.Some{n} } else { option.None }
+	let tb option.Option[bool] = if present { option.Some{b} } else { option.None }
+	let out = PutBool(PutInt(PutText(base, "x-text", ts), "x-int", ti), "x-bool", tb)
+	let want = if present { 4 } else { 1 }
+	out.Len() == want && out[0].Name == "x-first" && out[0].Value == "1" && (if present { out[1].Name == "x-text" && out[1].Value == s && out[2].Name == "x-int" && out[2].Value == strconv.Itoa(n) } else { true })
+}

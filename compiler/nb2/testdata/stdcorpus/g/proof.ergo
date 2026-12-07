@@ -1,0 +1,81 @@
+// The pure rules of std/proof on the native route: a digest binds a code
+// to its purpose (so a code of another purpose is wrong), and the store's
+// one pure function Apply over issue, redeem (right, wrong, expired,
+// spent, exhausted), claim and reissue, with the state-changed flag, plus
+// the Recorder's outbox.
+import proof
+import time
+
+func outcome(o proof.Outcome) string {
+	match o {
+	case proof.Kept:
+		"kept"
+	case proof.Refused:
+		"refused"
+	case proof.Redeemed:
+		"redeemed"
+	case proof.Missing:
+		"missing"
+	case proof.Late:
+		"late"
+	case proof.Used:
+		"used"
+	case proof.Exhausted:
+		"exhausted"
+	case proof.Mismatch as m:
+		"mismatch\(m.Left)"
+	}
+}
+
+func redeemResult(r proof.RedeemResult) string {
+	match r {
+	case proof.RedeemOK:
+		"ok"
+	case proof.RedeemUnknown:
+		"unknown"
+	case proof.RedeemExpired:
+		"expired"
+	case proof.RedeemSpent:
+		"spent"
+	case proof.RedeemExhausted:
+		"exhausted"
+	case proof.RedeemWrong as w:
+		"wrong\(w.Left)"
+	}
+}
+
+func Main(argc int) string {
+	let t0 = time.Unix(int64(1000000+argc), 0)
+	let mail = proof.DigestOf("mail", "123456")
+	let sms = proof.DigestOf("sms", "123456")
+	let other = proof.DigestOf("mail", "123457")
+	let (issuedOut, s1, issuedChanged) = proof.Apply(proof.Empty(), proof.IssueOp{ID: "a", Digest: mail, Expires: t0.Add(5m), Attempts: 2})
+	let (reissue, s2, reissueChanged) = proof.Apply(s1, proof.IssueOp{ID: "a", Digest: sms, Expires: t0.Add(5m), Attempts: 2})
+	let (wrong, s3, wrongChanged) = proof.Apply(s2, proof.RedeemOp{ID: "a", Digest: sms, Now: t0})
+	let (right, s4, rightChanged) = proof.Apply(s3, proof.RedeemOp{ID: "a", Digest: mail, Now: t0})
+	let (spent, s5, spentChanged) = proof.Apply(s4, proof.RedeemOp{ID: "a", Digest: mail, Now: t0})
+	let (missing, s6, missingChanged) = proof.Apply(s5, proof.RedeemOp{ID: "zz", Digest: mail, Now: t0})
+	let (lateIssue, s7, lateIssueChanged) = proof.Apply(s6, proof.IssueOp{ID: "b", Digest: other, Expires: t0, Attempts: 3})
+	let (late, s8, lateChanged) = proof.Apply(s7, proof.RedeemOp{ID: "b", Digest: other, Now: t0})
+	let (exhIssue, s9, exhIssueChanged) = proof.Apply(s8, proof.IssueOp{ID: "c", Digest: sms, Expires: t0.Add(1m), Attempts: 1})
+	let (exhWrong, s10, exhWrongChanged) = proof.Apply(s9, proof.RedeemOp{ID: "c", Digest: mail, Now: t0})
+	let (exhRight, _, exhRightChanged) = proof.Apply(s10, proof.RedeemOp{ID: "c", Digest: sms, Now: t0})
+	let (claim, c1, claimChanged) = proof.Apply(proof.Empty(), proof.ClaimOp{Key: "k", Until: t0.Add(1m), Now: t0})
+	let (claimAgain, c2, claimAgainChanged) = proof.Apply(c1, proof.ClaimOp{Key: "k", Until: t0.Add(1m), Now: t0.Add(30s)})
+	let (claimLater, _, claimLaterChanged) = proof.Apply(c2, proof.ClaimOp{Key: "k", Until: t0.Add(2m), Now: t0.Add(2m)})
+	let (direct, _, directChanged) = proof.ApplyRedeem(s4, "a", mail, t0)
+	let (directUnknown, _, directUnknownChanged) = proof.ApplyRedeem(s4, "zz", mail, t0)
+	let rec = proof.NewRecorder()
+	proof.Send(rec, "a@b", "mail", "123456") catch { case proof.Undelivered as u: return "undelivered " + u.Reason }
+	proof.Send(rec, "c@d", "sms", "654321") catch { case proof.Undelivered as u: return "undelivered " + u.Reason }
+	let mut outbox = ""
+	for sent in proof.Outbox(rec) {
+		outbox = outbox + sent.Dest + "/" + sent.Purpose + "/" + sent.Code + ";"
+	}
+		"\(outcome(issuedOut))\(issuedChanged) \(outcome(reissue))\(reissueChanged) \(outcome(wrong))\(wrongChanged) \(outcome(right))\(rightChanged) \(outcome(spent))\(spentChanged)|" +
+		"\(outcome(missing))\(missingChanged) \(outcome(lateIssue))\(lateIssueChanged) \(outcome(late))\(lateChanged)|" +
+		"\(outcome(exhIssue))\(exhIssueChanged) \(outcome(exhWrong))\(exhWrongChanged) \(outcome(exhRight))\(exhRightChanged)|" +
+		"\(outcome(claim))\(claimChanged) \(outcome(claimAgain))\(claimAgainChanged) \(outcome(claimLater))\(claimLaterChanged)|" +
+		"\(redeemResult(direct))\(directChanged) \(redeemResult(directUnknown))\(directUnknownChanged) " +
+		outbox
+}

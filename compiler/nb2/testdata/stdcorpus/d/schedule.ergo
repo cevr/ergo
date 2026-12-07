@@ -1,0 +1,54 @@
+// schedule: std/schedule's pure policies. Decide is the whole meaning of
+// a Schedule, a function of the run count and the elapsed time alone, so
+// this walks Spaced, Forever, Exponential, Recurs, UpTo, Jitter, And and
+// Or over runs and elapsed times, folds each decision in nanoseconds, and
+// reads Timed for each; the clamped inputs (a negative delay, a factor
+// below one, a cap below the base, a high bound below the low) are in the
+// table too. The Go route is the oracle.
+
+import schedule
+
+// ms is d milliseconds.
+func ms(d int) duration { duration(int64(d) * 1000000) }
+
+// decide is s's decision after runs at elapsed, as text.
+func decide(s schedule.Schedule, runs int, elapsed duration) string {
+	match schedule.Decide(s, runs, elapsed) {
+	case schedule.Continue as c:
+		"c\(int64(c.After))"
+	case schedule.Stop:
+		"s"
+	}
+}
+
+// row is s named i: Timed, then its decision at six run counts.
+func row(i int, s schedule.Schedule) string {
+	let mut out = "p\(i)t\(schedule.Timed(s))"
+	for runs in []int{1, 2, 3, 4, 5, 8} {
+		out = out + " \(runs):\(decide(s, runs, ms(runs*7)))"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let spaced = schedule.Spaced(ms(-5))
+	let forever = schedule.Forever()
+	let exp = schedule.Exponential(ms(10), 1.5, ms(100))
+	let low = schedule.Exponential(ms(-10), 0.25, ms(-100))
+	let rec = schedule.Recurs(3)
+	let up = schedule.UpTo(exp, ms(200))
+	let jit = schedule.Jitter(schedule.Spaced(ms(100)), 0.5, 1.5, uint64(42))
+	let jit2 = schedule.Jitter(schedule.Spaced(ms(100)), 1.5, 0.5, uint64(7))
+	let and = schedule.And(rec, schedule.Spaced(ms(5)))
+	let or = schedule.Or(rec, schedule.Spaced(ms(5)))
+	let even = schedule.Or(schedule.Recurs(0), schedule.UpTo(schedule.Recurs(9), ms(0)))
+	let plans = []schedule.Schedule{spaced, forever, exp, low, rec, up, jit, jit2, and, or, even}
+	let mut out = ""
+	for i, s in plans {
+		out = out + row(i, s) + "\n"
+	}
+	out = out + "late \(decide(up, 1, ms(0))) \(decide(up, 2, ms(150))) \(decide(up, 9, ms(250)))\n"
+	out = out + "jit \(decide(jit, 1, 0s)) \(decide(jit, 2, 0s)) \(decide(jit, 3, 0s)) \(decide(jit, 4, 0s))\n"
+	out = out + "jit2 \(decide(jit2, 1, 0s)) \(decide(jit2, 2, 0s)) \(decide(jit2, 3, 0s))\n"
+	out + "nested \(decide(schedule.And(schedule.Or(rec, up), schedule.UpTo(jit, ms(1000))), 2, ms(3)))\n"
+}

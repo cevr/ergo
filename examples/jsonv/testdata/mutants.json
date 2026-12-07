@@ -1,0 +1,239 @@
+{
+  "about": "jsonv mutants across JSON parsing/location diagnostics, printing, schema inference, validation, schema codec, CLI commands, and document loading, each killed by an existing test or law.",
+  "mutants": [
+    {
+      "name": "jsonv-parse-maxdepth-off-by-one",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/parse.ergo",
+      "from": "MaxDepth: MaxDepth",
+      "to": "MaxDepth: MaxDepth + 1",
+      "rule": "Parse rejects nesting deeper than MaxDepth.",
+      "killers": [
+        "examples/jsonv/json:DepthIsLimited"
+      ]
+    },
+    {
+      "name": "jsonv-locate-zero-based-line",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/parse.ergo",
+      "from": "\tlet mut line = 1\n\tlet mut col = 1",
+      "to": "\tlet mut line = 0\n\tlet mut col = 1",
+      "rule": "Locate counts lines from 1.",
+      "killers": [
+        "examples/jsonv/json:FailuresNameTheirPlace"
+      ]
+    },
+    {
+      "name": "jsonv-locate-newline-keeps-col",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/parse.ergo",
+      "from": "\t\tif text[i] == '\\n' {\n\t\t\tline = line + 1\n\t\t\tcol = 1",
+      "to": "\t\tif text[i] == '\\n' {\n\t\t\tline = line + 1\n\t\t\tcol = col + 1",
+      "rule": "A newline in Locate resets the column to 1.",
+      "killers": [
+        "examples/jsonv/json:FailuresNameTheirPlace"
+      ]
+    },
+    {
+      "name": "jsonv-get-first-key-wins",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/value.ergo",
+      "from": "\t\tif m.Key == key {\n\t\t\tfound = option.Some[json.Value]{Value: m.Value}\n\t\t}",
+      "to": "\t\tif m.Key == key {\n\t\t\tmatch found {\n\t\t\tcase option.None:\n\t\t\t\tfound = option.Some[json.Value]{Value: m.Value}\n\t\t\tcase option.Some[json.Value]:\n\t\t\t}\n\t\t}",
+      "rule": "Get returns the value of the last member with the given key.",
+      "killers": [
+        "examples/jsonv/json:LastKeyWins"
+      ]
+    },
+    {
+      "name": "jsonv-pretty-empty-array-multiline",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/print.ergo",
+      "from": "\t\tif a.Items.Len() == 0 {\n\t\t\tput(w, \"[]\")\n\t\t\treturn\n\t\t}",
+      "to": "\t\tif a.Items.Len() < 0 {\n\t\t\tput(w, \"[]\")\n\t\t\treturn\n\t\t}",
+      "rule": "Indent prints an empty array as [].",
+      "killers": [
+        "examples/jsonv/json:IndentIsJqLayout"
+      ]
+    },
+    {
+      "name": "jsonv-quote-skips-del-escape",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/print.ergo",
+      "from": "\t\tif c < 0x20 || c == 0x7f {",
+      "to": "\t\tif c < 0x20 {",
+      "rule": "quote escapes DEL (0x7f) as \\u007f.",
+      "killers": [
+        "examples/jsonv/json:QuotedEscapes"
+      ]
+    },
+    {
+      "name": "jsonv-quote-keeps-invalid-utf8",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/json/print.ergo",
+      "from": "\tlet s = strings.ToValidUTF8(raw, \"\\ufffd\")",
+      "to": "\tlet s = raw",
+      "rule": "quote replaces invalid UTF-8 bytes with U+FFFD.",
+      "killers": [
+        "examples/jsonv/json:QuotedEscapes"
+      ]
+    },
+    {
+      "name": "jsonv-infer-all-numbers-float",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/schema.ergo",
+      "from": "\tcase stdjson.Num as n:\n\t\tIsNumber{Integer: isInteger(json.Spelling(n)), Min: option.None, Max: option.None}",
+      "to": "\tcase stdjson.Num:\n\t\tIsNumber{Integer: false, Min: option.None, Max: option.None}",
+      "rule": "Infer marks a whole number as an integer schema.",
+      "killers": [
+        "examples/jsonv/schema:InferIsNarrow"
+      ]
+    },
+    {
+      "name": "jsonv-infer-array-last-item-only",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/schema.ergo",
+      "from": "\t\tfor item in a.Items {\n\t\t\titems = Join(items, Infer(item))\n\t\t}",
+      "to": "\t\tfor item in a.Items {\n\t\t\titems = Infer(item)\n\t\t}",
+      "rule": "Infer joins the schemas of all array elements rather than keeping only the last element's schema.",
+      "killers": [
+        "examples/jsonv/schema:law:InferredAccepts",
+        "examples/jsonv/schema:InferIsNarrow"
+      ]
+    },
+    {
+      "name": "jsonv-infer-object-open",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/schema.ergo",
+      "from": "IsObject{Props: props, Required: names, Closed: true}",
+      "to": "IsObject{Props: props, Required: names, Closed: false}",
+      "rule": "Infer produces a closed object schema (additionalProperties: false).",
+      "killers": [
+        "examples/jsonv/schema:InferIsNarrow"
+      ]
+    },
+    {
+      "name": "jsonv-join-integer-or",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/schema.ergo",
+      "from": "IsNumber{Integer: x.Integer && y.Integer, Min: lower(x.Min, y.Min), Max: upper(x.Max, y.Max)}",
+      "to": "IsNumber{Integer: x.Integer || y.Integer, Min: lower(x.Min, y.Min), Max: upper(x.Max, y.Max)}",
+      "rule": "Join keeps Integer only when both schemas require an integer.",
+      "killers": [
+        "examples/jsonv/schema:law:JoinAcceptsBoth",
+        "examples/jsonv/schema:InferIsNarrow"
+      ]
+    },
+    {
+      "name": "jsonv-join-keeps-all-required",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/schema.ergo",
+      "from": "\t\tfor r in x.Required {\n\t\t\tif slices.Contains(y.Required, r) {\n\t\t\t\trequired = required.Append(r)\n\t\t\t}\n\t\t}",
+      "to": "\t\tfor r in x.Required {\n\t\t\trequired = required.Append(r)\n\t\t}",
+      "rule": "Join of two object schemas requires only the keys required by both.",
+      "killers": [
+        "examples/jsonv/schema:law:JoinAcceptsBoth",
+        "examples/jsonv/schema:JoinOfObjectsKeepsCommonRequired"
+      ]
+    },
+    {
+      "name": "jsonv-validate-minitems-strict",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/validate.ergo",
+      "from": "\t\t\tif a.Items.Len() < arr.MinItems {",
+      "to": "\t\t\tif a.Items.Len() <= arr.MinItems {",
+      "rule": "An array with exactly minItems elements satisfies minItems.",
+      "killers": [
+        "examples/jsonv/schema:ValidPersonHasNoViolation"
+      ]
+    },
+    {
+      "name": "jsonv-validate-extra-member-not-deduped",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/validate.ergo",
+      "from": "if slices.IndexFunc(obj.Props, func(p Prop) bool { p.Name == m.Key }) < 0 && !slices.Contains(seen, m.Key) {",
+      "to": "if slices.IndexFunc(obj.Props, func(p Prop) bool { p.Name == m.Key }) < 0 {",
+      "rule": "Repeated unknown members in a closed object produce one ExtraMember violation per key.",
+      "killers": [
+        "examples/jsonv/schema:EveryViolationIsNamed"
+      ]
+    },
+    {
+      "name": "jsonv-validate-member-always-dot",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/validate.ergo",
+      "from": "\tpath + \"[\" + json.Quoted(name) + \"]\"",
+      "to": "\tpath + \".\" + name",
+      "rule": "Member bracket-quotes keys that are not identifier words.",
+      "killers": [
+        "examples/jsonv/schema:BadSchemasNameTheirPath"
+      ]
+    },
+    {
+      "name": "jsonv-codec-empty-object-not-anything",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/codec.ergo",
+      "from": "\t\tif o.Members.Len() == 0 {\n\t\t\treturn Anything\n\t\t}",
+      "to": "\t\tif o.Members.Len() < 0 {\n\t\t\treturn Anything\n\t\t}",
+      "rule": "FromJSON accepts an empty object {} as Anything.",
+      "killers": [
+        "examples/jsonv/schema:BadSchemasNameTheirPath"
+      ]
+    },
+    {
+      "name": "jsonv-codec-duplicate-prop-allowed",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/codec.ergo",
+      "from": "\t\t\t\tif slices.IndexFunc(out, func(q Prop) bool { q.Name == m.Key }) >= 0 {",
+      "to": "\t\t\t\tif slices.IndexFunc(out, func(q Prop) bool { q.Name == m.Key }) < -1 {",
+      "rule": "FromJSON rejects an object schema that defines the same property twice.",
+      "killers": [
+        "examples/jsonv/schema:BadSchemasNameTheirPath"
+      ]
+    },
+    {
+      "name": "jsonv-codec-tojson-emits-minlength-zero",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/schema/codec.ergo",
+      "from": "\t\tif str.MinLength > 0 {",
+      "to": "\t\tif str.MinLength >= 0 {",
+      "rule": "ToJSON omits minLength when it is at its default 0.",
+      "killers": [
+        "examples/jsonv/schema:InferIsNarrow"
+      ]
+    },
+    {
+      "name": "jsonv-commands-indent-zero-rejected",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/app/commands.ergo",
+      "from": "\tif n < 0 || n > 8 {",
+      "to": "\tif n <= 0 || n > 8 {",
+      "rule": "-indent 0 is accepted as a valid indent.",
+      "killers": [
+        "examples/jsonv/cmd/jsonv:FormatsAndMinifies"
+      ]
+    },
+    {
+      "name": "jsonv-run-stdin-not-named",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/app/run.ergo",
+      "from": "func nameOf(name string) string { if name == \"-\" { \"<stdin>\" } else { name } }",
+      "to": "func nameOf(name string) string { name }",
+      "rule": "Diagnostics and ok messages display standard input \"-\" as \"<stdin>\".",
+      "killers": [
+        "examples/jsonv/cmd/jsonv:ChecksStandardInput"
+      ]
+    },
+    {
+      "name": "jsonv-disk-stdin-not-cached",
+      "origin": "wf10 T-H-LEDGER-EX-JSONV",
+      "file": "examples/jsonv/files/disk.ergo",
+      "from": "\t\tmatch d.kept.Get() {\n\t\tcase option.Some[string] as t:\n\t\t\treturn t.Value\n\t\tcase option.None:\n\t\t}",
+      "to": "\t\tmatch d.kept.Get() {\n\t\tcase option.Some[string]:\n\t\tcase option.None:\n\t\t}",
+      "rule": "Disk caches standard input on first read so repeated reads of \"-\" agree.",
+      "killers": [
+        "examples/jsonv/files:law:app.Documents.ReadIsRepeatable"
+      ]
+    }
+  ]
+}

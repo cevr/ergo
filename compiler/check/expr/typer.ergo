@@ -83,6 +83,10 @@ type Conv { At dense.ID[store.PNode], From dense.ID[store.TKey], To dense.ID[sto
 // infers, the failures its trys raise, when the typer reads them all.
 type LitRows { At dense.ID[store.PNode], Errs option.Option[dense.ID[store.TKey]], Uses option.Option[dense.ID[store.TKey]], Raised option.Option[dense.ID[store.TKey]] }
 
+// BlockRow is the fails row the typer gave a trailing block argument,
+// keyed by the block's node (call.go blockLit).
+type BlockRow { At dense.ID[store.PNode], Errs []dense.ID[store.TKey] }
+
 // DecodeRow is a call decode[T](r) with its row, what T's wire form may
 // fail (wire.ergo; the Go checker's wireRow).
 type DecodeRow { Call dense.ID[store.PNode], Errs []dense.ID[store.TKey] }
@@ -121,6 +125,9 @@ type Typer {
 	// context's function type's when closed; none for a row it infers
 	// (compiler/check/rows; the Go checker's funcLit).
 	Lits []LitRows,
+	// BlockRows is each trailing block argument's inferred fails row
+	// (rows.md, Error rows 2).
+	BlockRows []BlockRow,
 	// Decodes is each decode[T](r) whose row this typer reads: a T whose
 	// wire form reaches only the package's records, unions, refined types
 	// and by-name pairs, Go's basic types, slices, maps and tuples
@@ -435,7 +442,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -2267,6 +2274,43 @@ func isStringType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	store.KindOfType(*s, u) == store.KBasic && basicOrdOf(*s, u) == bString
 }
 
+// BitwiseBinaryPreservesIntegerType: x & y, x | y, x ^ y and x &^ y on
+// two operands of one integer type have that type, not an untyped one, so
+// lowering has an integer BinaryExpr (the row xor-bitwise-untyped).
+law BitwiseBinaryPreservesIntegerType(n int) {
+	let src = "func f(a int, b int) int {\n\tlet c = a & b\n\tlet d = a | b\n\tlet e = a ^ (b + \(n))\n\tlet g = a &^ b\n\tc + d + e + g\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut want = 0
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr {
+			let bx = syntax.BinaryExprOf(tr, x)
+			let op = syntax.TokKind(k.Parsed[0], bx.Op)
+			if op == syntax.And || op == syntax.Or || op == syntax.Xor || op == syntax.AndNot {
+				want = want + 1
+				let at = bind.PNodeOf(ps, 0, x)
+				let mut found = false
+				for e in t.Entries {
+					if e.At == at && store.KindOfType(s, e.T) == store.KBasic && basicOrdOf(s, e.T) == bInt {
+						found = true
+					}
+				}
+				if found {
+					typed = typed + 1
+				}
+			}
+		}
+	}
+	want == 4 && typed == want
+}
+
 // binary types x op y: a comparison or a logical operation is bool, an
 // arithmetic one has its operands' type; a constant operand takes the
 // other's type.
@@ -2300,9 +2344,35 @@ func binary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], b sy
 	}
 	match ft {
 	case option.Some[dense.ID[store.TKey]] as f:
-		if basic(s, f.Value) > 0 { ft } else { option.None }
+		if basic(s, f.Value) > 0 {
+			ft
+		} else {
+			// A defined type keeps its own type through arithmetic its
+			// underlying basic type defines (Go's rule: Length + Length is
+			// a Length), where both operands are that one type
+			// (operandPair refuses a mixed pair).
+			let u = underType(s, k, k.facts, f.Value)
+			let ord = basicOrdOf(*s, u)
+			if ord > 0 && arithOpDefined(ord, op) { ft } else { option.None }
+		}
 	case option.None:
 		option.None
+	}
+}
+
+// arithOpDefined is whether the arithmetic operator op is defined on a
+// type whose underlying basic ordinal is ord: the numbers, a string's
+// concatenation and a duration's sums and differences, as checkBinaryOp
+// holds them, and the bit operators' integer operands.
+func arithOpDefined(ord int, op uint8) bool {
+	if op == syntax.Add {
+		isNumOrd(ord) || ord == bString || ord == bDuration
+	} else if op == syntax.Sub {
+		isNumOrd(ord) || ord == bDuration
+	} else if op == syntax.And || op == syntax.Or || op == syntax.Xor || op == syntax.AndNot || op == syntax.Rem {
+		isIntOrd(ord)
+	} else {
+		isNumOrd(ord)
 	}
 }
 
@@ -2350,6 +2420,12 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 				if !cmp {
 					return option.None
 				}
+			} else if !cmp && !isConst(k, t.file, second) && basic(s, f.Value) <= 0 && !sameDefType(st, f.Value) {
+				// A defined type's arithmetic takes two operands of that one
+				// type: A + B of two defined types is no int arithmetic, and
+				// Go refuses it. The pair is left untyped, as it was before
+				// defined types were typed here.
+				return option.None
 			}
 		} else {
 			expr(s, k, t, second, Unsure)
@@ -2364,6 +2440,17 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 		expr(s, k, t, second, if cmp && !isConst(k, t.file, second) { Free } else { Unsure })
 	}
 	ft
+}
+
+// sameDefType is whether the typed expression st has exactly the type f:
+// a defined type's arithmetic needs both operands of that defined type.
+func sameDefType(st option.Option[dense.ID[store.TKey]], f dense.ID[store.TKey]) bool {
+	match st {
+	case option.Some[dense.ID[store.TKey]] as g:
+		g.Value == f
+	case option.None:
+		false
+	}
 }
 
 // nameAt is the text of the name x.
@@ -2673,6 +2760,74 @@ law TupleLiteralsAreTyped(n int) {
 	seen == 1
 }
 
+// TupleIfBranchesBindTyped: the tuple a branch of a value if or match
+// yields is the tuple of its elements' types, recorded at the branch's
+// tuple node, so let (a, b) = if vertical { (x, y) } else { (y, x) }
+// binds a and b, and its defined-type elements keep their own type (as
+// the Go checker types it, expr.go tupleValue: ui.PlaceLayer's Length
+// tuples).
+law TupleIfBranchesBindTyped(n int) {
+	let good = "type Length float64\n\ntype Rect { X Length, Y Length, W Length, H Length }\n\nfunc place(vertical bool, view Rect, a Rect, w Length, h Length) Length {\n\tlet (lo, hi, at, span, size) = if vertical { (view.Y, view.Y + view.H, a.Y, a.H, h) } else { (view.X, view.X + view.W, a.X, a.W, w) }\n\tlo + hi + at + span + size\n}\n\nfunc pick(k int, y Length) Length {\n\tlet (a, b) = match k {\n\tcase \(n % 7):\n\t\t(y, y + y)\n\tcase _:\n\t\t(y * y, y)\n\t}\n\ta + b\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(good)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KTupleExpr {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at && store.KindOfType(s, e.T) == store.KTuple {
+					seen = seen + 1
+				}
+			}
+		}
+	}
+	// A defined type whose underlying is not numeric stays refused: + on a
+	// Blob is its S108, and the expression is no value.
+	let notNum = "type Blob []string\n\nfunc f(a Blob, b Blob) Blob { a + b }\n"
+	let nf = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(notNum)}}
+	let nps = bind.BuildParents(nf)
+	let (nb, nu) = bind.Bind(bind.Collect("p", nf), []store.Frozen{}, nps, nf, 1)
+	let mut ns = nb
+	let nk = Load(&ns, nf, nu, nps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let nt = Check(&ns, nk)
+	if binTyped(nt, nps, nf[0].Parsed.Tree) != 0 || nt.LookupDiags.Len() != 1 {
+		return false
+	}
+	// Two different defined types stay refused: A + B is no int
+	// arithmetic, as Go refuses it, and the expression is no value.
+	let mixed = "type A int\n\ntype B int\n\nfunc f(a A, b B) A { a + b }\n"
+	let mf = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mixed)}}
+	let mps = bind.BuildParents(mf)
+	let (mb, mu) = bind.Bind(bind.Collect("p", mf), []store.Frozen{}, mps, mf, 1)
+	let mut ms = mb
+	let mk = Load(&ms, mf, mu, mps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mt = Check(&ms, mk)
+	if binTyped(mt, mps, mf[0].Parsed.Tree) != 0 {
+		return false
+	}
+	// Two element tuples: the if's branches and the match's arms. The two
+	// patterns are tuple nodes too, and no value.
+	seen == 4 && t.Diags.Len() == 0 && t.LookupDiags.Len() == 0
+}
+
+// binTyped is how many of the tree's binary expressions have an entry.
+func binTyped(t Typer, ps bind.Parents, tr syntax.Tree) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr && entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			n = n + 1
+		}
+	}
+	n
+}
+
 // BuiltinWrapperCallsAreRecorded: a call of a builtin wrapper (maps.Hash,
 // the pair BuiltinWrappers lists) is recorded with its builtin's name and
 // its instance's type arguments, in a generic body too (Hash[K](k), as
@@ -2765,4 +2920,26 @@ law DerivedProviderWrapsAreTyped(n int) {
 		}
 	}
 	typed == 1 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// BlockRowsAreRecorded: a trailing block argument that binds its generic
+// callee's fails row parameter has the row the typer inferred for it
+// recorded at the block's node (rows.md, Error rows 2), the failures its
+// trys raise.
+test BlockRowsAreRecorded {
+	let src = "type A { N int }\n\ntype B { N int }\n\ntype C { N int }\n\nfunc inner(n int) int fails A | B {\n\tif n > 0 {\n\t\tfail A{N: n}\n\t}\n\tfail B{N: n}\n}\n\nfunc run[T, E](f func() T fails E) T fails E | C {\n\tlet v = try f()\n\tv\n}\n\nfunc g(n int) int {\n\trun() {\n\t\ttry inner(n)\n\t} catch {\n\tcase A as a:\n\t\ta.N\n\tcase B as b:\n\t\tb.N\n\tcase C as c:\n\t\tc.N\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut rows = 0
+	for r in t.BlockRows {
+		rows = rows + 1
+		assert r.Errs.Len() == 2 && store.KindOfType(s, r.Errs[0]) == store.KNamed && store.KindOfType(s, r.Errs[1]) == store.KNamed
+	}
+	assert t.LookupDiags.Len() == 0
+	assert t.Diags.Len() == 0
+	assert rows == 1
 }

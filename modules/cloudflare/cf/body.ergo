@@ -1,0 +1,340 @@
+// The REST-JSON body and request rules a generated Cloudflare v4 client
+// writes and reads (Cloudflare's protocol, distilled's v4Json): a body is
+// a JSON object whose keys are the model's member names, written from a
+// Pair list and read through a Body; a request's query and header fields
+// are put by name; a path label is escaped, its "/" path separators kept
+// when the label is greedy.
+
+import json
+import option
+import strconv
+import strings
+import url
+
+// Pair is one member of a JSON object: its key and its value's text.
+type Pair { Key string, Value string }
+
+// Body is a value being read, with the answer's status and result_info: a
+// shape failure is a MalformedEnvelope of that status, as the envelope
+// codec's own result failures are.
+type Body { Status int, Value json.Value, Info option.Option[ResultInfo] }
+
+// Of is v as a body of an answer with status and no result_info.
+func Of(status int, v json.Value) Body { Body{Status: status, Value: v, Info: option.None} }
+
+// Object is the object ps write.
+func Object(ps []Pair) string {
+	let mut b = []string{}
+	for p in ps {
+		b = b.Append(Text(p.Key) + ":" + p.Value)
+	}
+	"{" + strings.Join(b, ",") + "}"
+}
+
+// Array is the array items write.
+func Array(items []string) string { "[" + strings.Join(items, ",") + "]" }
+
+// Items is Array of xs, each item written by f.
+func Items[T](xs []T, f func(T) string) string {
+	let mut out = []string{}
+	for x in xs {
+		out = out.Append(f(x))
+	}
+	Array(out)
+}
+
+// Text is s's JSON text.
+func Text(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
+
+// Int is n's JSON text.
+func Int(n int) string { json.Encode(json.Codec[int]{MaxBytes: 0, MaxDepth: 0}, n) }
+
+// Float is f's JSON text.
+func Float(f float64) string { json.Encode(json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}, f) }
+
+// Bool is b's JSON text.
+func Bool(b bool) string { json.Encode(json.Codec[bool]{MaxBytes: 0, MaxDepth: 0}, b) }
+
+// Value is v's JSON text.
+func Value(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// Add is ps with key's pair when v is some, its value written by f.
+func Add[T](ps []Pair, key string, v option.Option[T], f func(T) string) []Pair {
+	match v {
+	case option.Some{x}:
+		ps.Append(Pair{Key: key, Value: f(x)})
+	case option.None:
+		ps
+	}
+}
+
+// AddList is ps with key's pair when xs is not empty, its items written
+// by f.
+func AddList[T](ps []Pair, key string, xs []T, f func(T) string) []Pair {
+	if xs.Len() == 0 {
+		return ps
+	}
+	ps.Append(Pair{Key: key, Value: Items(xs, f)})
+}
+
+// Field is ps with key's pair whatever v is, its value written by f.
+func Field[T](ps []Pair, key string, v T, f func(T) string) []Pair {
+	ps.Append(Pair{Key: key, Value: f(v)})
+}
+
+// Member is b's member named key: an absent key and a null are both None.
+func Member(b Body, key string) option.Option[json.Value] {
+	let mut found option.Option[json.Value] = option.None
+	match b.Value {
+	case json.Object{ms}:
+		for m in ms {
+			if m.Key == key {
+				found = match m.Value {
+				case json.Null:
+					option.None
+				case _:
+					option.Some{m.Value}
+				}
+			}
+		}
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
+	}
+	found
+}
+
+// MemberOf is Member read by read, or None.
+func MemberOf[T](b Body, key string, read func(Body) T fails MalformedEnvelope) option.Option[T] fails MalformedEnvelope {
+	match Member(b, key) {
+	case option.Some{v}:
+		option.Some{try read(Of(b.Status, v))}
+	case option.None:
+		option.None
+	}
+}
+
+// FieldOf is b's member key read by read, which must be there.
+func FieldOf[T](b Body, key string, read func(Body) T fails MalformedEnvelope) T fails MalformedEnvelope {
+	match Member(b, key) {
+	case option.Some{v}:
+		try read(Of(b.Status, v))
+	case option.None:
+		return missing(b, key)
+	}
+}
+
+// ListField is ps with key's pair and xs' items written by f, whatever
+// xs is.
+func ListField[T](ps []Pair, key string, xs []T, f func(T) string) []Pair {
+	ps.Append(Pair{Key: key, Value: Items(xs, f)})
+}
+
+// EncodeResult is a success envelope around a result's text, for a
+// provider answering a client (EncodeEnvelope's text form).
+func EncodeResult(result string) string {
+	"{\"success\":true,\"errors\":[],\"result\":" + result + "}"
+}
+
+// DecodeResult is an answer's envelope result as a Body: the success
+// envelope's result, or the typed failure of a non-2xx status or a
+// failure envelope. A result that is not one JSON value is a
+// MalformedEnvelope of the answer's status.
+func DecodeResult(status int, body string) Body fails Error {
+	let env = try DecodeEnvelope[json.Value](status, body) catch {
+	case WireWrongKind | WireMissingField | WireUnknownTag | json.Malformed:
+		return MalformedEnvelope{Status: status, Reason: "a result that is not one JSON value"}
+	}
+	Body{Status: status, Value: env.Result, Info: env.ResultInfo}
+}
+
+// NextCursorOf is the non-empty cursor of info, or None.
+func NextCursorOf(info option.Option[ResultInfo]) option.Option[string] {
+	match info {
+	case option.Some{ri}:
+		NextCursor(Envelope{Result: "", ResultInfo: option.Some{ri}})
+	case option.None:
+		option.None
+	}
+}
+
+// EncodeCursor is EncodeResult around a result and the answer's next
+// page cursor, which is the envelope's result_info.cursor.
+func EncodeCursor(result string, cursor string) string {
+	if cursor == "" {
+		return EncodeResult(result)
+	}
+	EncodeResultInfo(result, NewResultInfo(cursor))
+}
+
+// EncodeResultInfo is EncodeResult around a result and the answer's
+// result_info.
+func EncodeResultInfo(result string, info ResultInfo) string {
+	"{\"success\":true,\"errors\":[],\"result\":" + result + ",\"result_info\":" + json.Encode(json.Codec[ResultInfo]{MaxBytes: 0, MaxDepth: 0}, info) + "}"
+}
+
+// EncodeCursorKeepsTheCursor: an EncodeCursor answer's body carries the
+// cursor as its result_info, and an empty cursor no result_info.
+law EncodeCursorKeepsTheCursor(s string, cursor string) {
+	let text = Object([]Pair{Pair{Key: "s", Value: Text(s)}})
+	let answer = DecodeResult(200, EncodeCursor(text, cursor)) catch {
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope:
+		return false
+	}
+	let back = MemberOf(answer, "s", TextOf) catch { case MalformedEnvelope: return false }
+	let want = if cursor == "" { option.None } else { option.Some{cursor} }
+	back == option.Some{s} && NextCursorOf(answer.Info) == want
+}
+
+// EncodeResultDecodes: a body read from an EncodeResult envelope is the
+// body written, by every member the writers wrote.
+law EncodeResultDecodes(n int, s string) {
+	let text = Object([]Pair{Pair{Key: "n", Value: Int(n)}, Pair{Key: "s", Value: Text(s)}})
+	let b = DecodeResult(200, EncodeResult(text)) catch {
+	case AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope:
+		return false
+	}
+	let back = MemberOf(b, "n", IntOf) catch { case MalformedEnvelope: return false }
+	let word = MemberOf(b, "s", TextOf) catch { case MalformedEnvelope: return false }
+	back == option.Some{n} && word == option.Some{s}
+}
+
+// ListOf is b's array, each item read by read.
+func ListOf[T](b Body, read func(Body) T fails MalformedEnvelope) []T fails MalformedEnvelope {
+	let items = try ArrayOf(b)
+	let mut out = []T{}
+	for item in items {
+		out = out.Append(try read(Of(b.Status, item)))
+	}
+	out
+}
+
+// ListMemberOf is b's member key as an array read by read, empty when
+// the key is absent.
+func ListMemberOf[T](b Body, key string, read func(Body) T fails MalformedEnvelope) []T fails MalformedEnvelope {
+	match Member(b, key) {
+	case option.Some{v}:
+		try ListOf(Of(b.Status, v), read)
+	case option.None:
+		[]T{}
+	}
+}
+
+// RequiredListOf is b's member key as an array read by read, which must
+// be there.
+func RequiredListOf[T](b Body, key string, read func(Body) T fails MalformedEnvelope) []T fails MalformedEnvelope {
+	match Member(b, key) {
+	case option.Some{v}:
+		try ListOf(Of(b.Status, v), read)
+	case option.None:
+		return missing(b, key)
+	}
+}
+
+// ArrayOf is b's array's items.
+func ArrayOf(b Body) []json.Value fails MalformedEnvelope {
+	match b.Value {
+	case json.Array{xs}:
+		xs
+	case json.Null | json.Boolean | json.Num | json.Str | json.Object:
+		return wrong(b, "an array")
+	}
+}
+
+// ObjectOf is b's object's members.
+func ObjectOf(b Body) []json.Member fails MalformedEnvelope {
+	match b.Value {
+	case json.Object{ms}:
+		ms
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
+		return wrong(b, "an object")
+	}
+}
+
+// Single is a union value's one member: its name and its value.
+func Single(b Body) (string, Body) fails MalformedEnvelope {
+	let ms = try ObjectOf(b)
+	if ms.Len() != 1 {
+		return MalformedEnvelope{Status: b.Status, Reason: "a union value with " + strconv.Itoa(ms.Len()) + " members, not one"}
+	}
+	(ms[0].Key, Of(b.Status, ms[0].Value))
+}
+
+// TextOf is b's string.
+func TextOf(b Body) string fails MalformedEnvelope {
+	match b.Value {
+	case json.Str{s}:
+		s
+	case json.Null | json.Boolean | json.Num | json.Array | json.Object:
+		return wrong(b, "a string")
+	}
+}
+
+// IntOf is b's integer.
+func IntOf(b Body) int fails MalformedEnvelope {
+	let s = try numberText(b)
+	strconv.Atoi(s) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return MalformedEnvelope{Status: b.Status, Reason: "an integer, not " + s}
+	}
+}
+
+// FloatOf is b's number.
+func FloatOf(b Body) float64 fails MalformedEnvelope {
+	let s = try numberText(b)
+	strconv.ParseFloat(s) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return MalformedEnvelope{Status: b.Status, Reason: "a number, not " + s}
+	}
+}
+
+// numberText is b's number's spelling.
+func numberText(b Body) string fails MalformedEnvelope {
+	match b.Value {
+	case json.Num as n:
+		n.Wire()
+	case json.Null | json.Boolean | json.Str | json.Array | json.Object:
+		return wrong(b, "a number")
+	}
+}
+
+// BoolOf is b's boolean.
+func BoolOf(b Body) bool fails MalformedEnvelope {
+	match b.Value {
+	case json.Boolean as x:
+		x.Value
+	case json.Null | json.Num | json.Str | json.Array | json.Object:
+		return wrong(b, "a boolean")
+	}
+}
+
+// ValueOf is b's value itself, for a Document member.
+func ValueOf(b Body) json.Value { b.Value }
+
+func missing(b Body, key string) MalformedEnvelope {
+	MalformedEnvelope{Status: b.Status, Reason: "missing member " + Text(key)}
+}
+
+func wrong(b Body, want string) MalformedEnvelope {
+	MalformedEnvelope{Status: b.Status, Reason: "a member that is not " + want}
+}
+
+// Label is s as a path segment, its "/" separators kept when greedy.
+func Label(s string, greedy bool) string {
+	if !greedy {
+		return url.PathEscape(s)
+	}
+	let mut parts = []string{}
+	for seg in strings.Split(s, "/") {
+		parts = parts.Append(url.PathEscape(seg))
+	}
+	strings.Join(parts, "/")
+}
+
+// LabelDecodes: a greedy label's text, split at "/" and each part
+// unescaped, is the value again, and a plain label holds no "/".
+law LabelDecodes(s string) {
+	let mut back = []string{}
+	for seg in strings.Split(Label(s, true), "/") {
+		back = back.Append(url.PathUnescape(seg) catch { case url.Malformed: return false })
+	}
+	strings.Join(back, "/") == s && strings.Index(Label(s, false), "/") < 0
+}

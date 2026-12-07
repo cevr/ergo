@@ -13,6 +13,8 @@
 // its dispatch and the conversion of the sizer to a Writer at each write
 // (WRITER-IFACE-8X). One unit is one write.
 
+import codec
+import io
 import os
 import strconv
 
@@ -23,7 +25,7 @@ let one = box{Label: "crate", Count: 12, Tags: []string{"wood", "heavy"}, Weight
 let four = []box{one, one, one, one}
 
 // sizer has no state: each event is a call that does nothing.
-type sizer { id int } implements Writer
+type sizer { id int } implements codec.Writer
 
 func Null(s sizer)                  {}
 func Number(s sizer, text string)   {}
@@ -40,12 +42,12 @@ func Tag(s sizer, name string)      {}
 func Key(s sizer, k string)         {}
 func EndObject(s sizer)             {}
 
-func putBox(w Writer, b box) {
-	encode(b, w)
+func putBox(w codec.Writer, b box) {
+	codec.Encode(b, w)
 }
 
-func putList(w Writer, bs []box) {
-	encode(bs, w)
+func putList(w codec.Writer, bs []box) {
+	codec.Encode(bs, w)
 }
 
 // bench writes n times and is n.
@@ -61,16 +63,16 @@ func bench(kind string, n int) int {
 	n
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: writerbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "writerbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

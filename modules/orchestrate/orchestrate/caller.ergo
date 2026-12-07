@@ -185,6 +185,9 @@ type ProjectSetInput {
 // ProjectListInput lists the projects.
 type ProjectListInput {}
 
+// UnknownRowsInput counts the rows of tags this binary does not know.
+type UnknownRowsInput {}
+
 // ProjectResolveInput tells the project of the caller's directory (--cwd, else the working directory).
 type ProjectResolveInput {}
 
@@ -197,6 +200,11 @@ func ProjectSet(s Service, req ProjectSetInput) Project fails NotFound | Already
 		}
 	}
 	StoreFailed{"project missing after execute"}
+}
+
+// UnknownRows reads the count of stored rows whose tag this binary does not know.
+func UnknownRows(s Service, _ UnknownRowsInput) SkippedRows fails StoreFailed {
+	try s.store.UnknownRows()
 }
 
 // ProjectList reads the projects by key.

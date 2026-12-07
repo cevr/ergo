@@ -9,6 +9,7 @@
 // One unit is one check. Check i verifies token i%1024 at a time within
 // its session's renewal window. It prints how many checks were Valid.
 
+import io
 import os
 import session
 import session/memory
@@ -36,10 +37,10 @@ func bench(n int) int fails session.BadPolicy | session.Conflict | session.Faile
 	valid
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: sessionbench bench verify N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
@@ -50,6 +51,6 @@ func main() fails os.Exit needs Console | Ambient {
 		case session.BadPolicy, session.Conflict, session.Failed:
 			return os.Exit{Code: 1, Message: "sessionbench: the store failed"}
 		}
-		Console.Println("\(valid)")
+		io.Console.Println("\(valid)")
 	}
 }

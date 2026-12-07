@@ -124,6 +124,7 @@ civil AppendIsFormat	TestStdCivilLawsRun
 civil ArithmeticSaturates	TestStdCivilLawsRun
 civil BetweenInvertsAdd	TestStdCivilLawsRun
 civil CivilAgreesWithCalendar	TestStdCivilLawsRun
+civil CivilBufferAgreesWithGo	none
 civil ClockHourWhere	none
 civil ClockMinuteWhere	none
 civil CompareIsTotalOrder	TestStdCivilLawsRun
@@ -854,6 +855,7 @@ profile Counters.RegionsNest	none
 profile DisabledProfilerCostsOneBranch	none
 profile Sampler.NoProgramIsAFailure	none
 profile TextNamesEverySpan	none
+profile WholeRejectsOversizedChainLen	none
 process Runner.CleanupRunsBeforeReturn	TestStdProcessLaws
 process Runner.DefectIsCrashed	TestStdProcessLaws
 process Runner.ModelAgrees	TestStdProcessLaws
@@ -952,6 +954,7 @@ session/memory StartChecksValid	TestStdSessionLawsRun
 set AddHasRemoveHasNot	TestStdSetLawsRun
 set SetAlgebra	TestStdSetLawsRun
 set SetValuesStops	TestStdSetLawsRun
+sha1 SumAgreesWithGo	none
 sha1 SumIs20Bytes	none
 sha1dc DetectsBlessedCollision	TestStdSha1dcLawsRun
 sha1dc MatchesStdSha1	TestStdSha1dcLawsRun
@@ -1197,6 +1200,7 @@ time DateNormalises	TestStdTimeLawsRun
 time DateRoundTrip	TestStdTimeLawsRun
 time DivideInvertsTimes	none
 time DurationISORoundTrips	none
+time DurationNativeAgreesWithGo	none
 time DurationTextRoundTrips	none
 time FormatAgreesWithGo	none
 time FormatParseRoundTrip	TestStdTimeLawsRun
@@ -1277,6 +1281,7 @@ ui AdvanceTakesThePosted	TestUIHostModel
 ui AmbiguousActFails	TestUIHostModel
 ui AnnounceSaysEachNewText	TestUIHostModel
 ui AwaitIsTheMatch	TestUILoadModel
+ui BoxStyleAndRunesAgree	none
 ui BoundaryFollowsModel	TestUILoadModel
 ui CancelledFetchStops	TestUIHostModel
 ui CaptureKeepsThePointer	TestUIHostModel
@@ -1540,3 +1545,8 @@ ui/raster ClipNeverWritesOutside	none
 ui/raster DamagePaintEqualsFullPaint	none
 ui/raster OpaqueRectIsExact	none
 ui/raster TilesEqualWhole	none
+rpc DieAgreesWithGo	none
+queue ValuesBodyAgreesWithGo	none
+sha512 SumAgreesWithGo	none
+hmac HmacAgreesWithGo	none
+math NarrowAgreeWithGo	none

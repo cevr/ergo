@@ -20,6 +20,47 @@ func TestStdTargetIsTestOnly(t *testing.T) {
 	}
 }
 
+// TestManyStdTargetsRunAndPropagateFailure: `ergo test std:cmp std:bits`
+// runs both std packages in the order given and exits non-zero when one
+// fails, and a std target still mixes with no file or folder target in test
+// or check. Mutant: cmd-many-std-targets-ignores-failure.
+func TestManyStdTargetsRunAndPropagateFailure(t *testing.T) {
+	opts, err := fileOptionsOf("test", []string{"std:cmp", "std:bits"})
+	if err != nil || opts.file != "std:cmp" || len(opts.more) != 1 || opts.more[0] != "std:bits" {
+		t.Fatalf("ergo test std:cmp std:bits: %+v %v, want both std targets", opts, err)
+	}
+	if _, err := fileOptionsOf("test", []string{"std:cmp", "cmd"}); err == nil {
+		t.Error("ergo test std:cmp cmd parsed; want a mixed std and folder refusal")
+	}
+	if _, err := fileOptionsOf("check", []string{"std:cmp", "std:bits"}); err == nil {
+		t.Error("ergo check std:cmp std:bits parsed; want the .ergo extension refusal")
+	}
+	failed := exitStatusError{code: 1, message: "std:bits failed"}
+	var ran []string
+	err = stdTestTargets(opts, func(one fileOptions) error {
+		ran = append(ran, one.file)
+		if one.file == "std:bits" {
+			return failed
+		}
+		return nil
+	})
+	if len(ran) != 2 || ran[0] != "std:cmp" || ran[1] != "std:bits" {
+		t.Fatalf("ran %v, want both targets in the order given", ran)
+	}
+	if err != failed {
+		t.Fatalf("stdTestTargets returned %v, want the second target's failure", err)
+	}
+	first := exitStatusError{code: 1, message: "std:cmp failed"}
+	if err := stdTestTargets(opts, func(one fileOptions) error {
+		if one.file == "std:cmp" {
+			return first
+		}
+		return failed
+	}); err != first {
+		t.Fatalf("stdTestTargets returned %v, want the first target's failure", err)
+	}
+}
+
 // TestStdPreludeSelectorUsesShippedSource catches std-selector-reads-checkout:
 // a checkout copy of a prelude law can change without changing the checked
 // input to the native build selected by std:prelude.

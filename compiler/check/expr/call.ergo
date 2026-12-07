@@ -583,6 +583,7 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 			// The call's instantiated signature, whose fails row a `try` of
 			// it raises (noteTry).
 			t.valueCalls = t.valueCalls.Append(fnValueCall{call: at, sig: store.TSubst(s, f.Sig, targs)})
+			t.BlockRows = t.BlockRows.Append(BlockRow{At: pnode(k, t.file, b), Errs: raised.errs})
 		case option.None:
 		}
 	}

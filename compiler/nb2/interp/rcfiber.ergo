@@ -1,0 +1,346 @@
+import compiler/nb2/mir
+
+// The counted interpreter's fibers (touched for U-SCHED-INTERP-FIBERS):
+// the counted interpreter (CallChecked) runs every call on the frames the
+// plain one does (fiber.ergo): one stack per fiber (stack), one
+// trampoline (runRCFiber), calls inline up to HostDepth (invokeRC) and
+// heap frames past it (pushCallRC), one bound in value slots
+// (StackSlotBound, pastBoundRC), and the externs that call a function
+// (a Ref's Update and Modify, task.Go, Set.Go, tasks.Transform, an exit
+// segment's leave) as continuations (extStepRC, feedRC). A frame's end
+// drops its pinned slots (endFrameRC); a defect first runs its open exit
+// segments' actions as frames, each action dropped once it ran
+// (unwindStepRC). Only the entry (callRC) starts a fiber on the host's
+// stack. The counted interpreter has no run queue: no counted extern
+// parks a fiber.
+
+// rcFrame is a call in flight of the counted interpreter: frame's parts
+// over rv, and its locals' counts (lrefs; which are counted is
+// rcHeap.counts).
+type rcFrame { fi int, ls []rv, lrefs []int, pins Map[int, int], pc int, mark int, em int, k rcThen }
+
+// rcThen is then over rv: args the extern's arguments, ty its result's
+// type; acc a transform's results so far, or the exit action that runs
+// now (a leave's or an unwind's), of type ty, dropped once it ran.
+type rcThen { k int, fn int, c int, acc []rv, args []rv, ty int, name string, msg string }
+
+// rcFiber is a fiber of the counted interpreter.
+type rcFiber { st stack[rcFrame] }
+
+func rcThenOf(k int) rcThen { rcThen{k: k, fn: -1, c: -1, acc: []rv{}, args: []rv{}, ty: mir.TUnit, name: "", msg: ""} }
+
+func rcKindOnly(k int) rcResult { rcResult{kind: k, v: rvZero(), fail: -1, msg: "", muts: []rv{}} }
+
+func rcValueOf(v rv) rcResult { rcResult{kind: RValue, v: v, fail: -1, msg: "", muts: []rv{}} }
+
+// callRC runs function fi on args (owned) on a fiber of its own, to its
+// end: the counted interpreter's one host entry.
+func callRC(h mut rcHeap, fi int, args []rv) rcResult {
+	if pastBoundRC(h, fi) {
+		return rcDefect(depthRefused())
+	}
+	let mut fb = rcFiber{st: stack[rcFrame]{at: []rcFrame{newFrameRC(h, fi, args)}, top: 1, spill: []rcFrame{}}}
+	runRCFiber(h, &fb)
+}
+
+// runRCFiber runs fb until its last frame ends: its end.
+func runRCFiber(h mut rcHeap, fb mut rcFiber) rcResult {
+	let mut r = rcKindOnly(rNone)
+	for fb.st.top > 0 {
+		let n = fb.st.top - 1
+		let c = fb.st.at[n]
+		fb.st.top = n
+		if c.k.k == kUnwind {
+			r = unwindStepRC(h, fb, c)
+		} else {
+			let fi = c.fi
+			let mark = c.mark
+			let em = c.em
+			r = resumeRC(h, fb, fi, c.ls, c.lrefs, c.pins, c.pc, mark, em, c.k, r)
+			if r.kind == rPushed {
+				settle(&fb.st, n)
+			} else {
+				r = endFrameRC(h, fb, fi, mark, em, r)
+			}
+		}
+		if r.kind == rPushed {
+			r = rcKindOnly(rNone)
+		}
+	}
+	r
+}
+
+// newFrameRC is a fresh frame of function fi on args, its slots counted.
+func newFrameRC(h mut rcHeap, fi int, args []rv) rcFrame {
+	let mark = h.slots.Len()
+	let em = h.exitFrames.Len()
+	let (ls, lrefs) = newLocalsRC(h, fi, args)
+	rcFrame{fi: fi, ls: ls, lrefs: lrefs, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: rcThenOf(kFresh)}
+}
+
+// newLocalsRC is the locals of a fresh frame of function fi on args and
+// their counts (an argument's 1), its slots counted.
+func newLocalsRC(h mut rcHeap, fi int, args []rv) ([]rv, []int) {
+	let tys = h.p.Funcs[fi].Locals
+	let cs = h.counts[fi]
+	let nl = tys.Len()
+	let mut ls = []rv{}
+	let mut lrefs = []int{}
+	for i in 0..nl {
+		let ty = tys[i]
+		if i < args.Len() {
+			ls = ls.Append(args[i])
+			lrefs = lrefs.Append(if cs[i] { 1 } else { 0 })
+		} else {
+			ls = ls.Append(zeroRV(h.p.Types, ty))
+			lrefs = lrefs.Append(0)
+		}
+	}
+	h.stackSlots = h.stackSlots + nl
+	(ls, lrefs)
+}
+
+// pastBoundRC is whether a frame of fn would pass the slot bound.
+func pastBoundRC(h mut rcHeap, fn int) bool {
+	h.stackSlots+h.p.Funcs[fn].Locals.Len() > h.slotBound
+}
+
+// pushCallRC puts the caller's frame back and the callee's (fn on args)
+// above it: rPushed, or the refusal past the bound, as the call's result.
+func pushCallRC(h mut rcHeap, fb mut rcFiber, caller rcFrame, fn int, args []rv) rcResult {
+	if pastBoundRC(h, fn) {
+		return rcDefect(depthRefused())
+	}
+	push(&fb.st, caller)
+	push(&fb.st, newFrameRC(h, fn, args))
+	rcKindOnly(rPushed)
+}
+
+// invokeRC runs a call of fn on args inline: its end, or rPushed when
+// control left for the trampoline.
+func invokeRC(h mut rcHeap, fb mut rcFiber, fn int, args []rv) rcResult {
+	if pastBoundRC(h, fn) {
+		return rcDefect(depthRefused())
+	}
+	let mark = h.slots.Len()
+	let em = h.exitFrames.Len()
+	let (ls, lrefs) = newLocalsRC(h, fn, args)
+	h.hostDepth = h.hostDepth + 1
+	let r = callRCFrame(h, fb, fn, ls, lrefs, Map[int, int]{}, 0, mark, em)
+	h.hostDepth = h.hostDepth - 1
+	if r.kind == rPushed {
+		return r
+	}
+	endFrameRC(h, fb, fn, mark, em, r)
+}
+
+// endFrameRC ends the frame of function fi that began at mark and em
+// with r: a defect first runs its open exit segments' actions
+// (unwindStepRC), then its pinned slots end, each dropped.
+func endFrameRC(h mut rcHeap, fb mut rcFiber, fi int, mark int, em int, r rcResult) rcResult {
+	h.stackSlots = h.stackSlots - h.p.Funcs[fi].Locals.Len()
+	if r.kind == RDefect && h.exitFrames.Len() > em {
+		return unwindStepRC(h, fb, rcFrame{fi: fi, ls: []rv{}, lrefs: []int{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: rcThen{..rcThenOf(kUnwind), msg: r.msg}})
+	}
+	dropSlotsRC(h, fi, mark)
+	r
+}
+
+// dropSlotsRC ends the pinned slots from mark on, the frame of function
+// fi's, dropping what each holds.
+func dropSlotsRC(h mut rcHeap, fi int, mark int) {
+	for i in mark..h.slots.Len() {
+		dropVal(h, h.slotTys[i], h.slots[i], "\(h.p.Funcs[fi].Name):slot")
+	}
+	h.slots = h.slots[0:mark]
+	h.slotTys = h.slotTys[0:mark]
+	h.slotGens = h.slotGens[0:mark]
+}
+
+// unwindStepRC runs the next open exit action of frame c, which ended by
+// the defect c.k.msg, innermost first, as at a leave, dropping the action
+// that ran (c.k.acc); once none is left its pinned slots end and its
+// defect goes on.
+func unwindStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame) rcResult {
+	if c.k.acc.Len() > 0 {
+		dropVal(h, c.k.ty, c.k.acc[0], "exit:run")
+	}
+	for h.exitFrames.Len() > c.em {
+		let n = h.exitFrames.Len()
+		if h.exits.Len() > h.exitFrames[n-1] {
+			let k = h.exits.Len() - 1
+			let a = h.exits[k]
+			let ty = h.exitTys[k]
+			h.exits = h.exits[0:k]
+			h.exitTys = h.exitTys[0:k]
+			let p = pushCallRC(h, fb, rcFrame{..c, k: rcThen{..c.k, acc: []rv{a}, ty: ty}}, a.n, capsRC(h, a, "task:body"))
+			if p.kind == rPushed {
+				return p
+			}
+			dropVal(h, ty, a, "exit:run")
+		} else {
+			h.exitFrames = h.exitFrames[0 : n-1]
+		}
+	}
+	dropSlotsRC(h, c.fi, c.mark)
+	rcDefect(c.k.msg)
+}
+
+// capsRC is the captures of the closure f (borrowed), each dup'd for a
+// call that takes them over.
+func capsRC(h mut rcHeap, f rv, ctx string) []rv {
+	let mut vs = []rv{}
+	if f.cell != 0 && checkCellLive(h, f.cell, ctx) {
+		let fc = h.cells[f.cell]
+		for i, e in fc.elems {
+			vs = vs.Append(dupVal(h, fc.capTys[i], e, ctx))
+		}
+	}
+	vs
+}
+
+// extStepRC is extStep for the counted interpreter: the extern of frame c
+// that calls a function value, given its last call's result (rNone when
+// it starts): rPushed when it calls again, else its value or its defect.
+func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
+	let t = c.k
+	let a = t.args
+	let name = t.name
+	if t.k == kRef {
+		if got.kind == rNone {
+			let id = a[0].cell
+			if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
+				return rcDefect("nb2 interp: \(name) of no Ref cell")
+			}
+			if h.cells[id].kind == rcKindRefPoisoned {
+				return rcDefect("panic: sync: Ref poisoned by a defect in Update")
+			}
+			let vs = capsRC(h, a[1], name)
+			return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, c: id}}, a[1].n, vs.Append(h.cells[id].elems[0]))
+		}
+		if got.kind == RDefect {
+			h.cells[t.c] = rcCell{..h.cells[t.c], kind: rcKindRefPoisoned, elems: []rv{}}
+			return got
+		}
+		if got.kind != RValue {
+			return rcDefect("nb2 interp: a Ref function failed")
+		}
+		if name == "ergo_ref_update" {
+			h.cells[t.c] = rcCell{..h.cells[t.c], elems: []rv{got.v}}
+			return rcValueOf(rvZero())
+		}
+		h.cells[t.c] = rcCell{..h.cells[t.c], elems: []rv{got.v.xs[1]}}
+		return rcValueOf(got.v.xs[0])
+	}
+	if t.k == kTaskGo {
+		if got.kind == rNone {
+			return feedRC(h, fb, c, a[0].n, capsRC(h, a[0], "task:body"))
+		}
+		if got.kind == RDefect {
+			return got
+		}
+		let tag = if got.kind == RFail { 1 } else { 0 }
+		let ty = if tag == 0 { a[1].n } else { a[2].n }
+		let id = allocCell(h, rcCell{kind: rcKindTask, str: "", elems: []rv{got.v}, capTys: []int{ty}, entries: []rcMapEntry{}, elemTy: tag, keyTy: a[1].n, valTy: a[2].n, rc: 1, shared: true, freed: false})
+		return rcValueOf(rv{..rvZero(), cell: id})
+	}
+	if t.k == kSetGo {
+		if got.kind == rNone {
+			let id = a[0].cell
+			if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
+				return rcDefect("nb2 interp: \(name) of no task cell")
+			}
+			if h.cells[id].keyTy != 0 {
+				return rcValueOf(rvInt(1))
+			}
+			return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, c: id}}, a[1].n, capsRC(h, a[1], "task:body"))
+		}
+		if got.kind == RDefect {
+			return got
+		}
+		if got.kind == RFail {
+			let now = h.cells[t.c]
+			if now.elems.Len() == 0 {
+				h.cells[t.c] = rcCell{..now, keyTy: 1, elems: []rv{got.v}, capTys: []int{now.elemTy}}
+			} else {
+				dropVal(h, now.elemTy, got.v, name)
+				h.cells[t.c] = rcCell{..now, keyTy: 1}
+			}
+		}
+		return rcValueOf(rvInt(0))
+	}
+	if t.k == kTransform {
+		if got.kind == rNone && a[3].n < 1 {
+			return rcDefect(transformLimit(a[3].n))
+		}
+		let mut acc = t.acc
+		if got.kind == RDefect {
+			return got
+		}
+		if got.kind == RFail {
+			for o in acc {
+				dropVal(h, a[1].n, o, name)
+			}
+			return rcValueOf(rv{..rvZero(), xs: []rv{rvInt(got.fail + 1), rvZero(), got.v}})
+		}
+		if got.kind == RValue {
+			acc = acc.Append(got.v)
+		}
+		let xs = a[2]
+		if acc.Len() < xs.slen {
+			let x = dupVal(h, a[0].n, h.cells[xs.cell].elems[acc.Len()], name)
+			return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, acc: acc}}, a[4].n, capsRC(h, a[4], "task:body").Append(x))
+		}
+		let fields = if t.ty >= 0 { typeAt(h, t.ty).Fields } else { []mir.Field{} }
+		let zero = zeroRV(h.p.Types, if fields.Len() > 2 { fields[2].T } else { mir.TUnit })
+		return rcValueOf(rv{..rvZero(), xs: []rv{rvInt(0), allocSlice(h, a[1].n, acc, false), zero}})
+	}
+	// kLeave: the innermost segment's actions, last registered first, each
+	// dropped once it ran.
+	let mut msg = t.msg
+	if got.kind != rNone {
+		if got.kind == RDefect && msg == "" {
+			msg = got.msg + inAction
+		}
+		dropVal(h, t.ty, t.acc[0], "exit:run")
+	}
+	let n = h.exitFrames.Len()
+	if n == 0 {
+		return rcValueOf(rvZero())
+	}
+	if h.exits.Len() > h.exitFrames[n-1] {
+		let k = h.exits.Len() - 1
+		let x = h.exits[k]
+		let ty = h.exitTys[k]
+		h.exits = h.exits[0:k]
+		h.exitTys = h.exitTys[0:k]
+		return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, msg: msg, acc: []rv{x}, ty: ty}}, x.n, capsRC(h, x, "task:body"))
+	}
+	h.exitFrames = h.exitFrames[0 : n-1]
+	if msg != "" {
+		return rcDefect(msg)
+	}
+	rcValueOf(rvZero())
+}
+
+// feedRC calls fn on args (owned) for frame c's extern and gives the
+// extern its result, as feed does: inline while in reach of HostDepth,
+// else as a heap frame; the refusal past the bound is that call's result.
+func feedRC(h mut rcHeap, fb mut rcFiber, c rcFrame, fn int, args []rv) rcResult {
+	if h.hostDepth >= HostDepth {
+		let p = pushCallRC(h, fb, c, fn, args)
+		if p.kind == rPushed {
+			return p
+		}
+		return extStepRC(h, fb, c, p)
+	}
+	let r = invokeRC(h, fb, fn, args)
+	if r.kind == rPushed {
+		fb.st.spill = fb.st.spill.Append(c)
+		return r
+	}
+	h.hostDepth = h.hostDepth + 1
+	let x = extStepRC(h, fb, c, r)
+	h.hostDepth = h.hostDepth - 1
+	x
+}

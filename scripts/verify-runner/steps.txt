@@ -22,6 +22,7 @@ check-builds-agree 3600 16G go test -count=1 -run '^TestCheckBuildsAgreeOnEveryP
 @tests ./internal/selfhostcheck 5400 48G
 nb2stage 1800 16G sh compiler/nb2/nb2stage.sh "$SCRATCH/nb2stage"
 nb2agree 7200 32G GOMAXPROCS=16 sh compiler/nb2/nb2agree.sh "$SCRATCH/nb2agree"
+@when compiler/nb2/nb2agree.sh,compiler/nb2/cmd/nb2 nb2agree-jobs 10800 32G NB2AGREE_JOBS=1 sh compiler/nb2/nb2agree.sh "$SCRATCH/agree-one" >"$SCRATCH/agree-one.txt"; a=$?; sh compiler/nb2/nb2agree.sh "$SCRATCH/agree-many" >"$SCRATCH/agree-many.txt"; b=$?; echo "exit $a and $b"; [ "$a" = "$b" ] && cmp "$SCRATCH/agree-one.txt" "$SCRATCH/agree-many.txt"
 nb2order 7200 32G sh compiler/nb2/nb2order.sh "$SCRATCH/nb2order"
 nb2-self-by-cause 3600 16G cd compiler && ../bin/ergo build -o "$SCRATCH/ergo-nb2" ./cmd/ergo-nb2 && "$SCRATCH/ergo-nb2" self -by-cause
 # N8 FIRST-RUN: the bring-up ladder (compiler/nb2/nb2ladder.sh), six oracle rows against the Go-built ergo-nb2;
@@ -37,3 +38,11 @@ background 5400 32G sh scripts/linked/background.sh
 # CLI-TEST-RACE: the killer of the mutant cmd-fresh-stores-unlocked (cmd/ergo/testdata/mutants.json) kills only
 # under the race detector; this step is its runner, when cmd/ergo changed.
 @when cmd/ergo cli-fresh-stores-race 1800 8G make -C cmd/ergo race-fresh-stores
+runtime 1800 8G go test -count=1 ./runtime/...
+nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding
+nativert-std 1800 8G make -C compiler/nativert test-std
+nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-map test-ref test-std-compile test-sched test-sched-free test-io test-io-free test-actor test-actor-free test-host
+nativert-sanitizers 1800 8G make -C compiler/nativert test-asan test-sched-asan test-sched-tsan test-io-asan test-io-tsan
+nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan
+nativert-stack 600 8G make -C compiler/nativert test-stack
+site-snippets-test 1800 8G bin/ergo test ./site/snippets

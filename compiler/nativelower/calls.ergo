@@ -67,6 +67,10 @@ func sameInBothABIs(p nativeobj.Package, f nativeobj.Func) bool fails nativeplan
 }
 
 func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails nativeplan.NotLowered {
+	if isNarrowTarget(x.Target) {
+		try emitNarrow(a, o, c, x)
+		return
+	}
 	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) && !isExternSym(x.Target) {
 		return nativeplan.Refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
 	}

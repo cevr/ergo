@@ -1,9 +1,11 @@
 // Package crc32 computes the CRC-32 checksum of text with the IEEE
 // polynomial (docs/spec/stdlib.md, encodings and digests; G3 std-digest).
 // It is Go's hash/crc32 with IEEETable over Ergo's strings, which hold
-// bytes (types.md, Strings 1). Checksum calls Go's hash/crc32 through
-// import go, as a user binds it (NP4f), on a view of s's bytes (interop.md,
-// Foreign facts 8); Update passes Go's package variable IEEETable (GBX3).
+// bytes (types.md, Strings 1). Checksum binds Go's hash/crc32.ChecksumIEEE
+// through import go, as a user binds it (NP4f), on a view of s's bytes
+// (interop.md, Foreign facts 8); Update is the IEEE table's recurrence in
+// Ergo (native.ergo), so both routes run it and neither reads Go's
+// IEEETable global.
 
 import go hash/crc32
 import strings
@@ -13,7 +15,7 @@ func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) }
 
 // Update is the checksum crc carried over the bytes of s, as Go's Update
 // with IEEETable: a checksum of a text read in parts.
-func Update(crc uint32, s string) uint32 { crc32.Update(crc, crc32.IEEETable, strings.Bytes(s)) }
+func Update(crc uint32, s string) uint32 { updateIEEE(crc, strings.Bytes(s)) }
 
 // ChecksumBytes is the IEEE CRC-32 of data, as Go's ChecksumIEEE: Checksum
 // for bytes a caller already holds, with no string made of them.
@@ -21,7 +23,7 @@ func ChecksumBytes(data []byte) uint32 { crc32.ChecksumIEEE(data) }
 
 // UpdateBytes is the checksum crc carried over data, as Go's Update with
 // IEEETable.
-func UpdateBytes(crc uint32, data []byte) uint32 { crc32.Update(crc, crc32.IEEETable, data) }
+func UpdateBytes(crc uint32, data []byte) uint32 { updateIEEE(crc, data) }
 
 // BytesAgree: the byte forms give the checksums of the text forms over the
 // same bytes.

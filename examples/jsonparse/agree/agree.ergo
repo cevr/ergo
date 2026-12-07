@@ -32,7 +32,7 @@ func FlatReading(text string) string {
 	case text.Malformed as m:
 		return "fail \(m.Offset)"
 	}
-	"ok " + flat.Compact(t, t.Root)
+	"ok " + flat.Compact(t, flat.Root(t))
 }
 
 // space is whitespace between tokens: none two times in three, else one

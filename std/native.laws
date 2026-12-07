@@ -131,7 +131,6 @@ math.Log10	math.ElementaryIsWithinAnUlpOfTheReference
 math.Pow	math.ElementaryIsWithinAnUlpOfTheReference
 math.Hypot	math.ElementaryIsWithinAnUlpOfTheReference
 hash/crc32.ChecksumIEEE	crc32.ChecksumAgreesWithGo
-hash/crc32.Update	crc32.ChecksumAgreesWithGo
 sort.SearchInts	slices.SortsAgreeWithGo
 github.com/cevr/ergo/runtime/v1.SlicesSort	slices.SortsAgreeWithGo
 github.com/cevr/ergo/runtime/v1.SlicesSortFunc	slices.SortsAgreeWithGo
@@ -166,6 +165,7 @@ github.com/cevr/ergo/runtime/v1.StringsBuilderText	slices.TextPrimitivesAgree	te
 github.com/cevr/ergo/runtime/v1.UTF8String	slices.TextPrimitivesAgree	text
 github.com/cevr/ergo/runtime/v1.UTF8RuneText	slices.TextPrimitivesAgree	runetext
 github.com/cevr/ergo/runtime/v1.CivilText	slices.TextPrimitivesAgree	text
+github.com/cevr/ergo/runtime/v1.CivilBuffer	civil.CivilBufferAgreesWithGo
 github.com/cevr/ergo/runtime/v1.SlicesClone	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.SlicesConcat	slices.CopyBodiesAgree
 github.com/cevr/ergo/runtime/v1.SlicesReverse	slices.ReverseAgreesWithGo
@@ -188,11 +188,14 @@ github.com/cevr/ergo/runtime/v1.TimeRound	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeFormat	time.FormatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TimeParse	time.ParseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TimeAppendUTC	time.FormatAgreesWithGo
+github.com/cevr/ergo/runtime/v1.TimeCount	time.DurationNativeAgreesWithGo
+github.com/cevr/ergo/runtime/v1.TimeDurationText	time.DurationNativeAgreesWithGo
+github.com/cevr/ergo/runtime/v1.TimeParseDuration	time.DurationNativeAgreesWithGo
 github.com/cevr/ergo/runtime/v1.IORead	io.HostReadsFollowTheirRaw
 github.com/cevr/ergo/runtime/v1.IOLines	io.HostReadsFollowTheirRaw
 github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
-github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
-github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
+github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.DieAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.DieAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSHostReadFile	fs.HostBodiesAgreeWithGo	ergo_fs_read_file
 github.com/cevr/ergo/runtime/v1.FSHostReadDir	fs.HostBodiesAgreeWithGo	ergo_fs_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostStat	fs.HostBodiesAgreeWithGo	ergo_fs_stat
@@ -281,3 +284,15 @@ github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	fs.RootAgreesWithGo	ergo_root
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	fs.RootAgreesWithGo	ergo_root_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_stat
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root
+github.com/cevr/ergo/runtime/v1.Queue.Values	queue.ValuesBodyAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1.SumAgreesWithGo
+github.com/cevr/ergo/runtime/v1.MathToInt8	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToInt16	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToInt32	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToUint8	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToUint16	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToUint32	math.NarrowAgreeWithGo

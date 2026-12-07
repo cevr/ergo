@@ -17,7 +17,7 @@ func main() {
 func run(args []string) int {
 	fs := flag.NewFlagSet("dodfloor", flag.ContinueOnError)
 	checkFlag := fs.Bool("check", true, "check static DoD invariants across compiler/**")
-	measureFlag := fs.Bool("measure", false, "run counted corpus benchmarks across syntax, format, ir, checkdump, irdump, nativebuild")
+	measureFlag := fs.Bool("measure", false, "run counted corpus benchmarks across syntax, format, ir, checkdump, irdump")
 	strictFlag := fs.Bool("strict", true, "exit non-zero if static DoD invariants report violations")
 	rounds := fs.Int("rounds", 5, "rounds per workload (both GOGC=off and GOGC=100)")
 	ergoBin := fs.String("ergo", "", "path to ergo CLI binary")
