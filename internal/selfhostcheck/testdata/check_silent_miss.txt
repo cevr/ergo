@@ -4,8 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 212 groups, 431 sites
-#      6 S104 decl.go:2479 "%s is not %s"
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 211 groups, 426 sites
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
 #      6 S108 match.go:607 "a record pattern names its fields, %s{F: p}; only a record of one field may omit the key (rows.md, Totality 1)"
 #      5 S108 decl.go:2535 "a capability's type arguments are concrete types, and %s names a type parameter"
@@ -63,6 +62,7 @@
 #      3 S108 typeset.go:77 "a type-set term is a type with values; %s is an operation type: include it with ..%s (types.md, Generics 2)"
 #      3 S109 expr.go:409 "a value of type %s has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"
 #      2 S102 contextvalues.go:112 "this context binds no %s, a capability of %s (rows.md, Context values)"
+#      2 S104 decl.go:2479 "%s is not %s"
 #      2 S106 functionclaims.go:689 "%s does not implement %s: %s"
 #      2 S106 implements.go:545 "%s implements %s, and %s's %s must satisfy %s: %s"
 #      2 S107 call.go:1137 "%s returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
@@ -178,7 +178,6 @@
 #      1 S108 implements.go:41 "an operation type includes another with ..%s as a member; implements is written on a type with functions (types.md, Interface assignability 1)"
 #      1 S108 implements.go:79 "%s is named twice in this implements clause"
 #      1 S108 include.go:144 "..%s gives the field %s, which %s already gives; a name has one declaration in a record (types.md, Structs 7)"
-#      1 S108 include.go:31 "..%s includes a record of this package; %s is declared in package %s: write a field, %s %s (types.md, Structs 7)"
 #      1 S108 laws.go:163 "law %s is declared twice"
 #      1 S108 laws.go:223 "%s is not a variant of %s, the state of machine %s"
 #      1 S108 laws.go:290 "law %s of machine %s is a liveness law, decided only on the machine's whole graph, and %s (types.md, Laws 13)"
@@ -265,15 +264,6 @@
 #      1 S110 decl.go:1028 "package %s is imported and not used"
 
 # ==== ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place
-
-# == S104 decl.go:2479 "%s is not %s": 6 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
-#   
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 11:23+5: S104 inner is not an exported field of lib.Q (grammar.md, Visibility 2)
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 18:30+5: S104 inner is not an exported operation of lib.Ops (grammar.md, Visibility 3)
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 33:10+7: S104 the capability lib.Act is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 3:28+5: S104 inner is not an exported field of lib.Q (grammar.md, Visibility 2)
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 7:38+5: S104 inner is not an exported field of lib.Q (grammar.md, Visibility 2)
-2026-11-30 silent miss: S104 missing in neg typing seed 1: p.ergo 5:22+6: S104 string is not an error type: Async's parameter F holds a failure, which ui.Await fails (types.md, Error types 1)
 
 # == S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)": 6 sites; smallest program, neg declarations seed 28:
 #   type Sq8 { Gq8() int }
@@ -992,6 +982,11 @@
 #   func main() {}
 2026-11-30 silent miss: S102 missing in neg contextvalues seed 12: p.ergo 6:25+24: S102 this context binds no B, a capability of Context[A | B] (rows.md, Context values)
 2026-11-30 silent miss: S102 missing in neg contextvalues seed 1: p.ergo 6:25+24: S102 this context binds no B, a capability of Context[A | B] (rows.md, Context values)
+
+# == S104 decl.go:2479 "%s is not %s": 2 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+#   
+2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 33:10+7: S104 the capability lib.Act is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 missing in neg typing seed 1: p.ergo 5:22+6: S104 string is not an error type: Async's parameter F holds a failure, which ui.Await fails (types.md, Error types 1)
 
 # == S106 functionclaims.go:689 "%s does not implement %s: %s": 2 sites; smallest program, neg resources seed 1:
 #   type Eq7 {}
@@ -2372,10 +2367,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 21: p.ergo 2:12+5: S108 ..Aq0 gives the field X, which an own field already gives; a name has one declaration in a record (types.md, Structs 7)
-
-# == S108 include.go:31 "..%s includes a record of this package; %s is declared in package %s: write a field, %s %s (types.md, Structs 7)": 1 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
-#   
-2026-11-30 silent miss: S108 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 37:14+5: S108 ..lib.P includes a record of this package; lib.P is declared in package lib: write a field, P lib.P (types.md, Structs 7)
 
 # == S108 laws.go:163 "law %s is declared twice": 1 sites; smallest program, neg laws seed 5:
 #   type Sq2 {
