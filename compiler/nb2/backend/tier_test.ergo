@@ -265,3 +265,14 @@ test SelfScoreProbesCheckedConversion {
 	let s = reachProgram("func Narrow(x int) int8 { int8(x) }\nfunc Main(argc int) int { int(Narrow(argc)) }\n")
 	assert s.Total == 2 && s.Emitted == s.Total
 }
+
+// RealProgramLinksWithClosureRowsOutsideIt: a real whole program links
+// ("links yes") on its own object even when the build closure has a row
+// main never reaches (an exported function that refuses): that row stays
+// in the by-closure line only.
+test RealProgramLinksWithClosureRowsOutsideIt {
+	let s = reachProgram("extern go test/rt.Box type Box {\n\tName() string,\n}\nextern go test/rt.MkBox func mkBox() Box\nfunc Unused(x int) int { x + mkBox().Name().Len() }\nfunc Main(argc int) int { argc + 1 }\n")
+	assert RefusalRows(s).Len() >= 1 && ReachRows(s).Len() == 0
+	assert s.Tier.Real && s.Tier.Links
+	assert strings.HasPrefix(LastLine(s), "links yes: ")
+}

@@ -20,7 +20,7 @@ let onRangeHost = context needs os.TestAmbient {
 }
 
 // rangeProgram is src's Main lowered by nb2 and given its counts (rc.Insert).
-func rangeProgram(dir string, src string) mir.Program fails fromcheck.Refused needs fs.Writes | fs.Files | modcheck.Expander {
+func rangeProgram(dir string, src string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Writes | fs.Files | modcheck.Expander {
 	fs.Writes.MkdirAll(dir) catch {
 	case _:
 		return fromcheck.Refused{Why: "mkdir \(dir)"}
@@ -45,6 +45,9 @@ test IndexWritesInARangeCopyNothing {
 		let p = rangeProgram("indexwrite", indexWriteSrc) catch {
 		case fromcheck.Refused as r:
 			assert r.Why == ""
+			return
+		case nb2.CheckFailed as c:
+			assert c.Findings.Len() == 0
 			return
 		}
 		let (r1, _, s1) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)

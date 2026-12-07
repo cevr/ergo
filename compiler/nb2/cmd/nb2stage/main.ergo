@@ -45,6 +45,9 @@ func main() needs Console {
 		case fromcheck.Refused as r:
 			Console.Println("nb2stage: refused: " + r.Why)
 			return
+		case nb2.CheckFailed as c:
+			Console.Println("nb2stage: refused by the checker: " + nb2.FindingLine(c.Findings[0]))
+			return
 		}
 		backend.Direct.Build(p, "hello/hello", "") catch {
 		case backend.Refused as r:
