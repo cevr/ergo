@@ -22,6 +22,7 @@ import (
 // row that names nothing.
 func TestNativeExternRowsResolve(t *testing.T) {
 	declared := map[string]bool{}
+	declaredType := map[string]bool{}
 	pkgText := map[string]string{}
 	externRe := regexp.MustCompile(`(?m)^extern go (\S+) func `)
 	// An extern go type is declared too, and so is each of its operations
@@ -58,6 +59,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		}
 		for _, m := range typeRe.FindAllStringSubmatch(string(b), -1) {
 			declared[m[1]] = true
+			declaredType[m[1]] = true
 			typeTarget[m[2]] = m[1]
 			for _, op := range opRe.FindAllStringSubmatch(m[3], -1) {
 				declared[m[1]+"."+op[1]] = true
@@ -88,10 +90,13 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		// A law may be a member law of a provider (fstest's Confined), indented
 		// in its implements block.
 		indent := ""
+		after := `[\[(]`
 		if kind == "law" {
 			indent = `\t?`
+		} else if kind == "type" {
+			after = `[ \[{]`
 		}
-		return regexp.MustCompile(`(?m)^` + indent + kind + ` ` + regexp.QuoteMeta(name) + `[\[(]`).MatchString(pkgText[pkg])
+		return regexp.MustCompile(`(?m)^` + indent + kind + ` ` + regexp.QuoteMeta(name) + after).MatchString(pkgText[pkg])
 	}
 	stdC := ""
 	for _, f := range nativeCFiles {
@@ -141,7 +146,11 @@ func TestNativeExternRowsResolve(t *testing.T) {
 				t.Errorf("native.externs:%d: %s has two rows", r.line, ext)
 			}
 			ergoRows[ext] = true
-			if !has(f[0], "func", f[1]) {
+			if declaredType[ext] {
+				if !has(f[0], "type", f[1]) {
+					t.Errorf("native.externs:%d: package %s has no type %s", r.line, f[0], f[1])
+				}
+			} else if !has(f[0], "func", f[1]) {
 				t.Errorf("native.externs:%d: package %s has no func %s", r.line, f[0], f[1])
 			}
 		default:
