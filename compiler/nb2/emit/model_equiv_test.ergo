@@ -1,0 +1,576 @@
+import bits
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/objfmt/amd64model
+
+// meNext is the next state of the deterministic LCG.
+func meNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// meSeed mixes seed and variant into a non-negative LCG state.
+func meSeed(seed int, variant int) int {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	meNext(meNext((s + variant*7919) % 2147483648))
+}
+
+// meIns builds a MIR instruction with no float, list or text operand.
+func meIns(op uint8, d int, a int, b int, c int, k int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// meEdgeVal picks a boundary 64-bit integer value by index.
+func meEdgeVal(idx int) int {
+	let min64 = -9223372036854775807 - 1
+	let edges = []int{0, 1, -1, 2, -2, 7, -8, 127, -128, 255, 32767, -32768, 2147483647, -2147483648, 9223372036854775807, min64}
+	edges[idx%edges.Len()]
+}
+
+// meDrawInt draws a 64-bit integer mixing boundary values and pseudo-random bits.
+func meDrawInt(s int, tag int) (int, int) {
+	let s1 = meNext(s)
+	let s2 = meNext(s1)
+	let s3 = meNext(s2)
+	let hi = s1 / 65536
+	let lo = s2 / 65536
+	let v = if tag%3 == 0 {
+		meEdgeVal(hi)
+	} else if tag%3 == 1 {
+		(hi << 33) ^ (lo << 17) ^ (s3 / 256)
+	} else {
+		0 - ((hi << 32) | lo)
+	}
+	(v, s3)
+}
+
+// meBinOp chooses a safe binary arithmetic/bitwise/shift/div/rem op by index.
+func meBinOp(idx int) int {
+	let ops = []int{mir.BAdd, mir.BSub, mir.BMul, mir.BAnd, mir.BOr, mir.BXor, mir.BAndNot, mir.BDiv, mir.BRem, mir.BShl, mir.BShr}
+	ops[idx%ops.Len()]
+}
+
+// meCmpOp chooses one of the six integer comparison operators by index.
+func meCmpOp(idx int) int {
+	let ops = []int{mir.BEq, mir.BNe, mir.BLt, mir.BLe, mir.BGt, mir.BGe}
+	ops[idx%ops.Len()]
+}
+
+// meAppendBin appends a binary op on dst = lhs op rhs, guarding divisors against
+// zero (rhs | one) and shift counts to [0, 127] (rhs & mask127) so both signed
+// and unsigned paths execute without defect calls while exercising <64 and >=64
+// shifts as well as -1 divisors (including MinInt64 / -1).
+func meAppendBin(code []mir.Ins, op int, dst int, lhs int, rhs int, tmp int, one int, mask127 int) []mir.Ins {
+	let mut out = code
+	if op == mir.BDiv || op == mir.BRem {
+		out = out.Append(meIns(mir.OBin, tmp, rhs, one, mir.BOr, 0))
+		return out.Append(meIns(mir.OBin, dst, lhs, tmp, op, 0))
+	}
+	if op == mir.BShl || op == mir.BShr {
+		out = out.Append(meIns(mir.OBin, tmp, rhs, mask127, mir.BAnd, 0))
+		return out.Append(meIns(mir.OBin, dst, lhs, tmp, op, 0))
+	}
+	out.Append(meIns(mir.OBin, dst, lhs, rhs, op, 0))
+}
+
+// genModelFunc deterministically generates a 1-to-3-arg MIR function over
+// int64, uint64 and bool (plus narrow int8/int32/uint32 conversions) using
+// OConst, OMove, OUn, OBin, OConv, OLabel, OBranch, OJump (DAG forward
+// diamonds + a bounded countdown loop) and ORet, along with three argument
+// tuples to evaluate it on.
+func genModelFunc(seed int, variant int) (mir.Program, [][]int) {
+	let mut s = meSeed(seed, variant)
+	let mut picks = []int{}
+	for _ in 0..24 {
+		s = meNext(s)
+		picks = picks.Append(s / 65536)
+	}
+	let mut tab = mir.NewTable()
+	let tI64 = mir.TInt
+	let tU64 = mir.Int(&tab, 8, false)
+	let tBool = mir.TBool
+	let tI8 = mir.Int(&tab, 1, true)
+	let tI32 = mir.Int(&tab, 4, true)
+	let tU32 = mir.Int(&tab, 4, false)
+
+	let arity = (variant % 3) + 1
+	let retKind = (variant / 3) % 3
+	let retTy = if retKind == 0 { tI64 } else if retKind == 1 { tU64 } else { tBool }
+
+	let mut locals = []int{}
+	let mut paramKinds = []int{}
+	for p in 0..arity {
+		let pk = (picks[p] + p + variant) % 3
+		paramKinds = paramKinds.Append(pk)
+		locals = locals.Append(if pk == 0 { tI64 } else if pk == 1 { tU64 } else { tBool })
+	}
+
+	// Working locals (multi-write Stack homes).
+	let sA = locals.Len()
+	let sB = sA + 1
+	let sTmp = sA + 2
+	let sRes = sA + 3
+	let sCnt = sA + 4
+	let sGuard = sA + 5
+	locals = locals.Append(tI64).Append(tI64).Append(tI64).Append(tI64).Append(tI64).Append(tI64)
+
+	let uA = locals.Len()
+	let uB = uA + 1
+	let uTmp = uA + 2
+	let uRes = uA + 3
+	let uGuard = uA + 4
+	locals = locals.Append(tU64).Append(tU64).Append(tU64).Append(tU64).Append(tU64)
+
+	let bA = locals.Len()
+	let bB = bA + 1
+	let bCond = bA + 2
+	let bRes = bA + 3
+	locals = locals.Append(tBool).Append(tBool).Append(tBool).Append(tBool)
+
+	// Narrow locals for signed/unsigned extension checks.
+	let nI8 = locals.Len()
+	let nI32 = nI8 + 1
+	let nU32 = nI8 + 2
+	locals = locals.Append(tI8).Append(tI32).Append(tU32)
+
+	// Single-write constant locals (Imm homes).
+	let kSZero = locals.Len()
+	let kSOne = kSZero + 1
+	let kSMask7 = kSZero + 2
+	let kSMask127 = kSZero + 3
+	let kSBig = kSZero + 4
+	locals = locals.Append(tI64).Append(tI64).Append(tI64).Append(tI64).Append(tI64)
+
+	let kUOne = locals.Len()
+	let kUMask127 = kUOne + 1
+	let kUBig = kUOne + 2
+	locals = locals.Append(tU64).Append(tU64).Append(tU64)
+
+	let kBTrue = locals.Len()
+	let kBFalse = kBTrue + 1
+	locals = locals.Append(tBool).Append(tBool)
+
+	let (cBigS, s1) = meDrawInt(s, picks[4])
+	let (cBigU, s2) = meDrawInt(s1, picks[5])
+	let (cInitS, s3) = meDrawInt(s2, picks[6])
+	let (cInitU, s4) = meDrawInt(s3, picks[7])
+	s = s4
+
+	// Labels: 0..2 first diamond, 3..5 second diamond, 6..8 bounded countdown loop.
+	let lThen1 = 0
+	let lElse1 = 1
+	let lJoin1 = 2
+	let lThen2 = 3
+	let lElse2 = 4
+	let lJoin2 = 5
+	let lHead = 6
+	let lBody = 7
+	let lExit = 8
+
+	let mut code = []mir.Ins{}
+	// Single-write constants (Imm homes).
+	code = code.Append(meIns(mir.OConst, kSZero, -1, -1, -1, 0))
+	code = code.Append(meIns(mir.OConst, kSOne, -1, -1, -1, 1))
+	code = code.Append(meIns(mir.OConst, kSMask7, -1, -1, -1, 7))
+	code = code.Append(meIns(mir.OConst, kSMask127, -1, -1, -1, 127))
+	code = code.Append(meIns(mir.OConst, kSBig, -1, -1, -1, cBigS))
+	code = code.Append(meIns(mir.OConst, kUOne, -1, -1, -1, 1))
+	code = code.Append(meIns(mir.OConst, kUMask127, -1, -1, -1, 127))
+	code = code.Append(meIns(mir.OConst, kUBig, -1, -1, -1, cBigU))
+	code = code.Append(meIns(mir.OConst, kBTrue, -1, -1, -1, 1))
+	code = code.Append(meIns(mir.OConst, kBFalse, -1, -1, -1, 0))
+
+	// Initialize working Stack locals so no frame slot is ever read uninitialized.
+	code = code.Append(meIns(mir.OConst, sA, -1, -1, -1, cInitS))
+	code = code.Append(meIns(mir.OConst, sB, -1, -1, -1, cBigS))
+	code = code.Append(meIns(mir.OConst, uA, -1, -1, -1, cInitU))
+	code = code.Append(meIns(mir.OConst, uB, -1, -1, -1, cBigU))
+	code = code.Append(meIns(mir.OConst, bA, -1, -1, -1, picks[8]%2))
+	code = code.Append(meIns(mir.OConst, bB, -1, -1, -1, picks[9]%2))
+
+	// Fold each parameter (1 to 3) into sA/sB, uA/uB, bA/bB.
+	for p in 0..arity {
+		let pk = paramKinds[p]
+		if pk == 0 {
+			if p == 0 {
+				code = code.Append(meIns(mir.OMove, sA, p, -1, -1, 0))
+				code = code.Append(meIns(mir.OConv, uA, p, -1, -1, 0))
+			} else {
+				code = code.Append(meIns(mir.OBin, sB, sB, p, mir.BXor, 0))
+				code = code.Append(meIns(mir.OConv, uTmp, p, -1, -1, 0))
+				code = code.Append(meIns(mir.OBin, uB, uB, uTmp, mir.BAdd, 0))
+			}
+			code = code.Append(meIns(mir.OBin, bA, p, kSZero, mir.BNe, 0))
+		} else if pk == 1 {
+			if p == 0 {
+				code = code.Append(meIns(mir.OMove, uA, p, -1, -1, 0))
+				code = code.Append(meIns(mir.OConv, sA, p, -1, -1, 0))
+			} else {
+				code = code.Append(meIns(mir.OBin, uB, uB, p, mir.BXor, 0))
+				code = code.Append(meIns(mir.OConv, sTmp, p, -1, -1, 0))
+				code = code.Append(meIns(mir.OBin, sB, sB, sTmp, mir.BAdd, 0))
+			}
+			code = code.Append(meIns(mir.OBin, bB, p, kUOne, mir.BGt, 0))
+		} else {
+			if p == 0 {
+				code = code.Append(meIns(mir.OMove, bA, p, -1, -1, 0))
+			} else {
+				code = code.Append(meIns(mir.OMove, bB, p, -1, -1, 0))
+			}
+		}
+	}
+
+	// Straight-line scalar arithmetic, bitwise, unary, shift, div/rem and narrow sign/zero extensions.
+	code = code.Append(meIns(mir.OMove, sRes, sA, -1, -1, 0))
+	code = code.Append(meIns(mir.OMove, uRes, uA, -1, -1, 0))
+	code = code.Append(meIns(mir.OMove, bRes, bA, -1, -1, 0))
+
+	code = meAppendBin(code, meBinOp(picks[10]), sRes, sRes, sB, sGuard, kSOne, kSMask127)
+	code = meAppendBin(code, meBinOp(picks[11]), uRes, uRes, uB, uGuard, kUOne, kUMask127)
+	code = code.Append(meIns(mir.OUn, sTmp, sRes, -1, if picks[12]%2 == 0 { mir.UNeg } else { mir.UCompl }, 0))
+	code = code.Append(meIns(mir.OBin, sRes, sRes, sTmp, mir.BXor, 0))
+	code = code.Append(meIns(mir.OUn, uTmp, uRes, -1, if picks[13]%2 == 0 { mir.UNeg } else { mir.UCompl }, 0))
+	code = code.Append(meIns(mir.OBin, uRes, uRes, uTmp, mir.BAdd, 0))
+	code = code.Append(meIns(mir.OUn, bRes, bRes, -1, mir.UNot, 0))
+
+	// Narrow signed and unsigned round-trip conversions exercising Load sign/zero extension.
+	code = code.Append(meIns(mir.OConv, nI8, sRes, -1, -1, 0))
+	code = code.Append(meIns(mir.OConv, sTmp, nI8, -1, -1, 0))
+	code = code.Append(meIns(mir.OBin, sRes, sRes, sTmp, mir.BAdd, 0))
+	code = code.Append(meIns(mir.OConv, nI32, sB, -1, -1, 0))
+	code = code.Append(meIns(mir.OConv, sTmp, nI32, -1, -1, 0))
+	code = code.Append(meIns(mir.OBin, sRes, sRes, sTmp, mir.BSub, 0))
+	code = code.Append(meIns(mir.OConv, nU32, uRes, -1, -1, 0))
+	code = code.Append(meIns(mir.OConv, uTmp, nU32, -1, -1, 0))
+	code = code.Append(meIns(mir.OBin, uRes, uRes, uTmp, mir.BXor, 0))
+
+	// DAG forward diamond 1: signed comparison or bool comparison.
+	if picks[14]%3 == 0 {
+		code = code.Append(meIns(mir.OBin, bCond, sA, sB, meCmpOp(picks[15]), 0))
+	} else if picks[14]%3 == 1 {
+		code = code.Append(meIns(mir.OBin, bCond, uA, uB, meCmpOp(picks[15]), 0))
+	} else {
+		code = code.Append(meIns(mir.OBin, bCond, bA, bB, if picks[15]%2 == 0 { mir.BEq } else { mir.BNe }, 0))
+	}
+	code = code.Append(meIns(mir.OBranch, -1, bCond, lThen1, lElse1, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lThen1, -1, -1, 0))
+	code = meAppendBin(code, meBinOp(picks[16]), sRes, sRes, kSBig, sGuard, kSOne, kSMask127)
+	code = meAppendBin(code, meBinOp(picks[17]), uRes, uRes, kUBig, uGuard, kUOne, kUMask127)
+	code = code.Append(meIns(mir.OMove, bRes, kBTrue, -1, -1, 0))
+	if variant%4 == 3 {
+		let earlyLocal = if retKind == 0 { sRes } else if retKind == 1 { uRes } else { bRes }
+		code = code.Append(meIns(mir.ORet, -1, earlyLocal, -1, -1, 0))
+	} else {
+		code = code.Append(meIns(mir.OJump, -1, lJoin1, -1, -1, 0))
+	}
+
+	code = code.Append(meIns(mir.OLabel, -1, lElse1, -1, -1, 0))
+	code = meAppendBin(code, meBinOp(picks[18]), sRes, sRes, sA, sGuard, kSOne, kSMask127)
+	code = meAppendBin(code, meBinOp(picks[19]), uRes, uRes, uA, uGuard, kUOne, kUMask127)
+	code = code.Append(meIns(mir.OMove, bRes, kBFalse, -1, -1, 0))
+	code = code.Append(meIns(mir.OJump, -1, lJoin1, -1, -1, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lJoin1, -1, -1, 0))
+
+	// DAG forward diamond 2: branch directly on bool local bB / !bA.
+	code = code.Append(meIns(mir.OUn, bCond, bB, -1, mir.UNot, 0))
+	code = code.Append(meIns(mir.OBranch, -1, bCond, lThen2, lElse2, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lThen2, -1, -1, 0))
+	code = code.Append(meIns(mir.OBin, sRes, sRes, kSOne, mir.BAdd, 0))
+	code = code.Append(meIns(mir.OBin, uRes, uRes, kUOne, mir.BSub, 0))
+	code = code.Append(meIns(mir.OJump, -1, lJoin2, -1, -1, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lElse2, -1, -1, 0))
+	code = code.Append(meIns(mir.OBin, sRes, sRes, kSBig, mir.BXor, 0))
+	code = code.Append(meIns(mir.OBin, uRes, uRes, kUBig, mir.BOr, 0))
+	code = code.Append(meIns(mir.OJump, -1, lJoin2, -1, -1, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lJoin2, -1, -1, 0))
+
+	// Bounded countdown loop: cnt in [1, 8].
+	code = code.Append(meIns(mir.OBin, sCnt, sA, kSMask7, mir.BAnd, 0))
+	code = code.Append(meIns(mir.OBin, sCnt, sCnt, kSOne, mir.BAdd, 0))
+	code = code.Append(meIns(mir.OJump, -1, lHead, -1, -1, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lHead, -1, -1, 0))
+	code = code.Append(meIns(mir.OBin, bCond, sCnt, kSZero, mir.BGt, 0))
+	code = code.Append(meIns(mir.OBranch, -1, bCond, lBody, lExit, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lBody, -1, -1, 0))
+	code = meAppendBin(code, meBinOp(picks[20]), sRes, sRes, sCnt, sGuard, kSOne, kSMask127)
+	code = meAppendBin(code, meBinOp(picks[21]), uRes, uRes, uB, uGuard, kUOne, kUMask127)
+	code = code.Append(meIns(mir.OUn, bRes, bRes, -1, mir.UNot, 0))
+	code = code.Append(meIns(mir.OBin, sCnt, sCnt, kSOne, mir.BSub, 0))
+	code = code.Append(meIns(mir.OJump, -1, lHead, -1, -1, 0))
+
+	code = code.Append(meIns(mir.OLabel, -1, lExit, -1, -1, 0))
+	if retKind == 0 {
+		code = code.Append(meIns(mir.ORet, -1, sRes, -1, -1, 0))
+	} else if retKind == 1 {
+		code = code.Append(meIns(mir.ORet, -1, uRes, -1, -1, 0))
+	} else {
+		code = code.Append(meIns(mir.OBin, bCond, sRes, kSZero, meCmpOp(picks[22]), 0))
+		code = code.Append(meIns(mir.OBin, bRes, bRes, bCond, mir.BNe, 0))
+		code = code.Append(meIns(mir.ORet, -1, bRes, -1, -1, 0))
+	}
+
+	let f = mir.NewFunc("model_fn", arity, locals, retTy, []int{}, code, 9)
+	let p = mir.Program{Types: tab, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+
+	// Build three argument tuples: pseudo-random, signed/unsigned edges, and complementary edges.
+	let mut tuples = [][]int{}
+	for t in 0..3 {
+		let mut args = []int{}
+		for i in 0..arity {
+			if paramKinds[i] == 2 {
+				args = args.Append((picks[i+t] + t) % 2)
+			} else if t == 0 {
+				let (v, sn) = meDrawInt(s, picks[i]+i+variant)
+				s = sn
+				args = args.Append(v)
+			} else if t == 1 {
+				args = args.Append(meEdgeVal(picks[i+3] + i*5))
+			} else {
+				args = args.Append(meEdgeVal(15 - ((picks[i+6] + i*3) % 16)))
+			}
+		}
+		tuples = tuples.Append(args)
+	}
+	(p, tuples)
+}
+
+// runInterpScalar evaluates function 0 of p in interp and returns its 64-bit
+// bit pattern (sign-extended for signed ints, zero-extended for unsigned/bool).
+func runInterpScalar(p mir.Program, args []int) (uint64, bool) {
+	let mut m = interp.New(p, 10000)
+	let mut vs = []interp.V{}
+	for a in args {
+		vs = vs.Append(interp.IntV(a))
+	}
+	let r = interp.Call(&m, 0, vs)
+	if r.Kind != interp.RValue {
+		return (uint64(0), false)
+	}
+	(bits.Unsigned64(int64(r.V.N)), true)
+}
+
+// runModelScalar executes an already-emitted ModelEmitter on args with budget 10000.
+func runModelScalar(me amd64model.ModelEmitter, args []int) (uint64, bool) {
+	let mut argBits = []uint64{}
+	for a in args {
+		argBits = argBits.Append(bits.Unsigned64(int64(a)))
+	}
+	let out = me.Run(argBits, 10000) catch { case objfmt.UndefinedLabel | objfmt.Unencodable | amd64model.OutOfBudget | amd64model.FrameFault | amd64model.NotRun | amd64model.Trapped: return (uint64(0), false) }
+	(out.Ret0, true)
+}
+
+// EmitScalarAndBranchMatchesInterpOnAmd64Model: for deterministically drawn
+// 1-to-3-argument scalar MIR functions (int64, uint64, bool, narrow sign/zero
+// conversions, OConst, OMove, OUn, OBin, DAG forward OBranch/OJump diamonds,
+// bounded countdown loops and ORet), emitting function 0 via emitFunc into
+// amd64model.ModelEmitter and executing it in process produces the exact same
+// RAX result as interp.Call without ELF linking or subprocess execution.
+law EmitScalarAndBranchMatchesInterpOnAmd64Model(seed int) {
+	for variant in 0..9 {
+		let (p, tuples) = genModelFunc(seed, variant)
+		let mut c = newCtx(p)
+		c.guard = false
+		let mut me = amd64model.New()
+		c.regs = regsOf(me)
+		emitFunc(&c, &me, 0) catch { case NotEmitted: return false }
+		for args in tuples {
+			let (want, okI) = runInterpScalar(p, args)
+			let (got, okM) = runModelScalar(me, args)
+			if !okI || !okM || got != want {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// mutModelEmitter forwards every objfmt.Emitter form to amd64model.ModelEmitter,
+// optionally injecting a wrong sign-extension on narrow signed Loads or a wrong
+// branch target on JumpIf, so WrongSignExtendOrBranchTargetFailsModelLaw tests
+// that the equivalence law is non-vacuous over real emitFunc output.
+type mutModelEmitter {
+	inner          amd64model.ModelEmitter,
+	dropSignExtend bool,
+	swapBranch     bool,
+	fromLabel      uint32,
+	toLabel        uint32,
+} implements objfmt.Emitter
+
+func ArgCount(m mutModelEmitter) int { m.inner.ArgCount() }
+
+func ArgReg(m mutModelEmitter, i int) uint8 { m.inner.ArgReg(i) }
+
+func RetReg(m mutModelEmitter, i int) uint8 { m.inner.RetReg(i) }
+
+func TmpCount(m mutModelEmitter) int { m.inner.TmpCount() }
+
+func TmpReg(m mutModelEmitter, i int) uint8 { m.inner.TmpReg(i) }
+
+func FrameReg(m mutModelEmitter) uint8 { m.inner.FrameReg() }
+
+func StackReg(m mutModelEmitter) uint8 { m.inner.StackReg() }
+
+func ShiftCountReg(m mutModelEmitter) uint8 { m.inner.ShiftCountReg() }
+
+func Label(m mut mutModelEmitter) uint32 { m.inner.Label() }
+
+func Place(m mut mutModelEmitter, l uint32) { m.inner.Place(l) }
+
+func Move(m mut mutModelEmitter, dst uint8, src uint8) { m.inner.Move(dst, src) }
+
+func MoveImm(m mut mutModelEmitter, dst uint8, v uint64) { m.inner.MoveImm(dst, v) }
+
+func Load(m mut mutModelEmitter, dst uint8, base uint8, disp int, width int, signed bool) {
+	let s = if m.dropSignExtend && width < 8 && signed { false } else { signed }
+	m.inner.Load(dst, base, disp, width, s)
+}
+
+func Store(m mut mutModelEmitter, src uint8, base uint8, disp int, width int) { m.inner.Store(src, base, disp, width) }
+
+func LoadIndex(m mut mutModelEmitter, dst uint8, base uint8, idx uint8, width int) { m.inner.LoadIndex(dst, base, idx, width) }
+
+func AddrOf(m mut mutModelEmitter, dst uint8, base uint8, disp int) { m.inner.AddrOf(dst, base, disp) }
+
+func AddrSym(m mut mutModelEmitter, dst uint8, sym uint32, addend uint64) { m.inner.AddrSym(dst, sym, addend) }
+
+func Arith(m mut mutModelEmitter, op int, dst uint8, src uint8) { m.inner.Arith(op, dst, src) }
+
+func ArithImm(m mut mutModelEmitter, op int, dst uint8, imm int) { m.inner.ArithImm(op, dst, imm) }
+
+func Unary(m mut mutModelEmitter, op int, dst uint8) { m.inner.Unary(op, dst) }
+
+func Divide(m mut mutModelEmitter, dst uint8, src uint8, signed bool, rem bool) { m.inner.Divide(dst, src, signed, rem) }
+
+func Shift(m mut mutModelEmitter, op int, dst uint8, src uint8) { m.inner.Shift(op, dst, src) }
+
+func ShiftImm(m mut mutModelEmitter, op int, dst uint8, n int) { m.inner.ShiftImm(op, dst, n) }
+
+func Extend(m mut mutModelEmitter, dst uint8, width int, signed bool) { m.inner.Extend(dst, width, signed) }
+
+func Compare(m mut mutModelEmitter, lhs uint8, rhs uint8) { m.inner.Compare(lhs, rhs) }
+
+func CompareImm(m mut mutModelEmitter, lhs uint8, imm int) { m.inner.CompareImm(lhs, imm) }
+
+func SetIf(m mut mutModelEmitter, cond uint8, dst uint8) { m.inner.SetIf(cond, dst) }
+
+func Jump(m mut mutModelEmitter, l uint32) { m.inner.Jump(l) }
+
+func JumpIf(m mut mutModelEmitter, cond uint8, l uint32) {
+	let target = if m.swapBranch && l == m.fromLabel { m.toLabel } else { l }
+	m.inner.JumpIf(cond, target)
+}
+
+func Call(m mut mutModelEmitter, sym uint32) { m.inner.Call(sym) }
+
+func CallReg(m mut mutModelEmitter, r uint8) { m.inner.CallReg(r) }
+
+func Enter(m mut mutModelEmitter, frameBytes uint32) { m.inner.Enter(frameBytes) }
+
+func Leave(m mut mutModelEmitter, frameBytes uint32) { m.inner.Leave(frameBytes) }
+
+func Return(m mut mutModelEmitter) { m.inner.Return() }
+
+func Pos(m mut mutModelEmitter, file string, line uint32, col uint32, stmt bool) { m.inner.Pos(file, line, col, stmt) }
+
+func Frame(m mut mutModelEmitter, kind uint8) { m.inner.Frame(kind) }
+
+func Debug(m mut mutModelEmitter) objfmt.AsmDebug { m.inner.Debug() }
+
+func Pc(m mut mutModelEmitter) uint32 { m.inner.Pc() }
+
+func Trap(m mut mutModelEmitter) { m.inner.Trap() }
+
+func FloatFromBits(m mut mutModelEmitter, fd uint8, src uint8, double bool) { m.inner.FloatFromBits(fd, src, double) }
+
+func FloatToBits(m mut mutModelEmitter, dst uint8, fs uint8, double bool) { m.inner.FloatToBits(dst, fs, double) }
+
+func FloatArith(m mut mutModelEmitter, op int, fd uint8, fs uint8, double bool) { m.inner.FloatArith(op, fd, fs, double) }
+
+func FloatSqrt(m mut mutModelEmitter, fd uint8, fs uint8, double bool) { m.inner.FloatSqrt(fd, fs, double) }
+
+func FloatFMA(m mut mutModelEmitter, fd uint8, fa uint8, fb uint8, double bool) { m.inner.FloatFMA(fd, fa, fb, double) }
+
+func FloatJumpIf(m mut mutModelEmitter, rel uint8, fa uint8, fb uint8, double bool, l uint32) { m.inner.FloatJumpIf(rel, fa, fb, double, l) }
+
+func IntToFloat(m mut mutModelEmitter, fd uint8, src uint8, double bool) { m.inner.IntToFloat(fd, src, double) }
+
+func FloatToInt(m mut mutModelEmitter, dst uint8, fs uint8, double bool) { m.inner.FloatToInt(dst, fs, double) }
+
+func FloatResize(m mut mutModelEmitter, fd uint8, fs uint8, toDouble bool) { m.inner.FloatResize(fd, fs, toDouble) }
+
+func Finish(m mut mutModelEmitter) ([]byte, []objfmt.AsmReloc) fails objfmt.UndefinedLabel | objfmt.Unencodable {
+	try m.inner.Finish()
+}
+
+func emitModelOk(p mir.Program) (amd64model.ModelEmitter, bool) {
+	let mut c = newCtx(p)
+	c.guard = false
+	let mut me = amd64model.New()
+	c.regs = regsOf(me)
+	emitFunc(&c, &me, 0) catch { case NotEmitted: return (me, false) }
+	(me, true)
+}
+
+func emitMutModelOk(p mir.Program, dropSignExtend bool, swapBranch bool, fromLabel uint32, toLabel uint32) (amd64model.ModelEmitter, bool) {
+	let mut c = newCtx(p)
+	c.guard = false
+	let mut me = mutModelEmitter{inner: amd64model.New(), dropSignExtend: dropSignExtend, swapBranch: swapBranch, fromLabel: fromLabel, toLabel: toLabel}
+	c.regs = regsOf(me)
+	emitFunc(&c, &me, 0) catch { case NotEmitted: return (me.inner, false) }
+	(me.inner, true)
+}
+
+test WrongSignExtendOrBranchTargetFailsModelLaw {
+	// Case 1: int64 -> int8 -> int64 on -5.
+	let mut t1 = mir.NewTable()
+	let i8 = mir.Int(&t1, 1, true)
+	let f1 = mir.NewFunc("sext", 1, []int{mir.TInt, i8, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		meIns(mir.OConv, 1, 0, -1, -1, 0),
+		meIns(mir.OConv, 2, 1, -1, -1, 0),
+		meIns(mir.ORet, -1, 2, -1, -1, 0),
+	}, 0)
+	let p1 = mir.Program{Types: t1, Funcs: []mir.Func{f1}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (want1, okI1) = runInterpScalar(p1, []int{-5})
+	assert okI1 && want1 == bits.Unsigned64(int64(-5))
+
+	let (me1Ok, em1Ok) = emitModelOk(p1)
+	assert em1Ok
+	let (got1Ok, okM1) = runModelScalar(me1Ok, []int{-5})
+	assert okM1 && got1Ok == want1
+
+	let (me1Bad, em1Bad) = emitMutModelOk(p1, true, false, uint32(0), uint32(0))
+	assert em1Bad
+	let (got1Bad, okM1Bad) = runModelScalar(me1Bad, []int{-5})
+	assert okM1Bad && got1Bad == uint64(251) && got1Bad != want1
+
+	// Case 2: OBranch(cond, L_then=0, L_else=1) returning a vs b on (true, 111, 222).
+	let t2 = mir.NewTable()
+	let f2 = mir.NewFunc("br", 3, []int{mir.TBool, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		meIns(mir.OBranch, -1, 0, 0, 1, 0),
+		meIns(mir.OLabel, -1, 0, -1, -1, 0),
+		meIns(mir.ORet, -1, 1, -1, -1, 0),
+		meIns(mir.OLabel, -1, 1, -1, -1, 0),
+		meIns(mir.ORet, -1, 2, -1, -1, 0),
+	}, 2)
+	let p2 = mir.Program{Types: t2, Funcs: []mir.Func{f2}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (want2, okI2) = runInterpScalar(p2, []int{1, 111, 222})
+	assert okI2 && want2 == uint64(111)
+
+	let (me2Ok, em2Ok) = emitModelOk(p2)
+	assert em2Ok
+	let (got2Ok, okM2) = runModelScalar(me2Ok, []int{1, 111, 222})
+	assert okM2 && got2Ok == want2
+
+	let (me2Bad, em2Bad) = emitMutModelOk(p2, false, true, uint32(0), uint32(1))
+	assert em2Bad
+	let (got2Bad, okM2Bad) = runModelScalar(me2Bad, []int{1, 111, 222})
+	assert okM2Bad && got2Bad == uint64(222) && got2Bad != want2
+}
