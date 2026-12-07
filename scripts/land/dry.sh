@@ -82,6 +82,11 @@
 #      two heads continue the two sides of a merge main already resolved, the
 #      old pairwise judge holds them, the sequential judge says OK to both,
 #      and --write-trial leaves refs/land/trial at the trial holding both
+#  23  the reach lines run on a scratch checkout of the trial, not the hub:
+#      with the tools on for that step and a cheap table through LAND_REACH, a
+#      line that reads a file only the head has succeeds inside a tree git
+#      accepts as a checkout (the residue guard's tracked tree), and the hub's
+#      checkout never holds it
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -97,7 +102,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -995,9 +1000,31 @@ case22() {
   report 22 ok "a pairwise-conflicting criss-cross passes the one sequential pre-check and --write-trial leaves refs/land/trial at the trial with both heads"
 }
 
+case23() {
+  before=$(main_of)
+  h=$(mkhead dry-23 "$before" dry-23-head-only.txt 'dry 23') || { report 23 fail 'mkhead'; return; }
+  # The line proves both halves: it reads a file only the trial has, and it
+  # records the folder it ran in, which must be the scratch checkout.
+  printf '%s\n' 'test -f dry-23-head-only.txt && [ "$(git rev-parse --show-toplevel)" = "$PWD" ] && [ "$PWD" != "$LAND_HUB" ] && printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-23"' >"$T/reach-23.line" ||
+    { report 23 fail 'writing the reach line'; return; }
+  out=$(LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-23.line"' LAND_ERGO=/bin/true \
+    sh "$LAND" precheck --head "dry-23=$h" 2>&1)
+  [ $? = 0 ] || { report 23 fail "the tools-on pre-check refused the reach line: $out"; return; }
+  got=$(cat "$T/reach-23" 2>/dev/null)
+  [ -n "$got" ] || { report 23 fail "the reach line did not run on a git checkout holding the head-only file: $out"; return; }
+  case $got in */tree) ;; *) report 23 fail "the reach line ran in '$got', not the trial's tree: $out"; return ;; esac
+  [ ! -e "$T/hub/dry-23-head-only.txt" ] ||
+    { report 23 fail 'the head-only file was written into the hub checkout'; return; }
+  printf '%s\n' "$out" | grep -qF -- '== test -f dry-23-head-only.txt' ||
+    { report 23 fail "the pre-check does not show the reach line: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^exit 0 ' ||
+    { report 23 fail "the reach line's exit is not logged: $out"; return; }
+  report 23 ok "the reach lines run on a scratch checkout of the trial: a git tree with the head-only file, not the hub's checkout, and the line's exit is logged"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

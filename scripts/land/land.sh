@@ -328,9 +328,10 @@ source_counts() {
 # reach_checks asks scripts/land/reach for the checks the trial diff ($1 to
 # $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
 # of every touched Ergo package and its importers. Each line runs on a
-# scratch checkout of the trial commit, so a landing's guards judge what it
-# would test; a failed line is a REFUSED line, before a group, log, state or
-# lease exists. Under LAND_TOOLS=skip the lines are logged, not run (a dry
+# scratch checkout of the trial commit, a shared clone at that commit, so a
+# landing's guards judge what it would test and a guard that asks git (its
+# tracked tree) sees the trial's files; a failed line is a REFUSED line,
+# before a group, log, state or lease exists. Under LAND_TOOLS=skip the lines are logged, not run (a dry
 # case names LAND_REACH to see them); LAND_ERGO names the checker (the hub's
 # bin/ergo when it holds one).
 reach_checks() {
@@ -361,8 +362,8 @@ reach_checks() {
   if [ "$TOOLS" = run ]; then
     rc_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make a scratch checkout"; return 1; }
     rc_tree=$rc_dir/tree
-    GIT_INDEX_FILE=$rc_dir/index git -C "$HUB" read-tree "$2" &&
-      GIT_INDEX_FILE=$rc_dir/index git -C "$HUB" --work-tree="$rc_tree" checkout-index -a --prefix="$rc_tree/" ||
+    git clone -q --shared --no-checkout "$HUB" "$rc_tree" &&
+      git -C "$rc_tree" checkout -q --detach "$2" ||
       { echo "REFUSED reach: cannot check out the trial $2"; rm -rf "$rc_dir"; return 1; }
   fi
   rc_lines=$(mktemp) || { [ -z "$rc_dir" ] || rm -rf "$rc_dir"; echo "REFUSED reach: cannot keep the check lines"; return 1; }
