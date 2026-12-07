@@ -77,7 +77,7 @@ func typeSelect(tables []Table, src string, ts []token) Typed fails Refused {
 		i = i + 1
 		let lt = ts[i]
 		if lt.kind == Param {
-			params = try bind(params, src, lt, Column{Name: "LIMIT", Type: Integer, NotNull: true, PrimaryKey: false}, false)
+			params = try bind(params, src, lt, Column{Name: "LIMIT", Type: Integer, NotNull: true, PrimaryKey: false, Rowid: false}, false)
 			i = i + 1
 		} else if lt.kind == Number && !isRealLiteral(src, lt) {
 			let n = try parseLimitInt(src, lt)
