@@ -1,5 +1,12 @@
 {
   "about": "compiler/cmd/ergo: zero-leakage help pages, unified flag dispatch, retired Go-tier rejection, and wired fmt/check commands (SELFHOST-DRIVER-CLI).",
+  "commands": {
+    "selfcli": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\nmkdir -p \"$tmp/selfdir\"\nln -s {root}/std \"$tmp/selfdir/std\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdimport \"$tmp/selfdir/cmdimport\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdexit \"$tmp/selfdir/cmdexit\"\ncd \"$tmp/selfdir/cmdimport\"\nset +e\n\"$tmp/self\" build -o bad.bin ./cmd/app > \"$tmp/import.out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 1\ngrep -q 'S104: unknown name unknownName' \"$tmp/import.out\"\ntest ! -e bad.bin\ncd \"$tmp/selfdir/cmdexit\"\n\"$tmp/self\" build -o app.bin ./cmd/app\nset +e\n\"$tmp/self\" run ./cmd/app > \"$tmp/run.out\" 2>&1\nran=$?\nset -e\ntest \"$ran\" -ne 0\n"
+    ]
+  },
   "mutants": [
     {
       "name": "check-all-in-one-lint-checked-skips-the-check",
@@ -180,8 +187,7 @@
       "from": "\tchildRes.Status\n",
       "to": "\t0\n",
       "rule": "ergo run propagates the executed child program's exit status.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
-      "gap": "not-run-crunch"
+      "killers": ["command:selfcli"]
     },
     {
       "name": "cmd-ergo-build-stub-banner",
@@ -223,8 +229,7 @@
       "from": "\t\t\t\tif files.Len() > 0 {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
       "to": "\t\t\t\tif false {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
       "rule": "A build reads every package the root's imports reach, so a program of several packages builds (the oracle's imports kind).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
-      "gap": "not-run-crunch"
+      "killers": ["command:selfcli"]
     },
     {
       "name": "selfhost-cli-wire-dispatch-routes-lint-to-stub",

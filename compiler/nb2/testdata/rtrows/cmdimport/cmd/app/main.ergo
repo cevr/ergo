@@ -1,0 +1,10 @@
+import cmdimport/lib
+
+// main reads only Pair, so a build that leaves lib out of its check writes
+// a binary and never reports lib's error.
+func main() {
+	let p = lib.Pair{A: 1, B: 2}
+	if p.A == 99 {
+		return
+	}
+}
