@@ -67,6 +67,9 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 		}
 		try valueOf(pb, fb, syntax.Item(tr, b.List, k-1), want)
 	case syntax.ExprStmt as es:
+		if want != mir.TUnit {
+			try noBarePlace(pb, fb, es.X)
+		}
 		try exprTo(pb, fb, es.X, want)
 	case syntax.IfStmt as is:
 		try ifValue(pb, fb, n, is, want)
@@ -203,6 +206,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	case syntax.ReturnStmt as r:
 		match dense.Unpack(r.Result) {
 		case option.Some as x:
+			try noBarePlace(pb, fb, x.Value)
 			if r.Fail {
 				// fail e (q106; touched for FAIL-EXPLICIT, a seam for CORE):
 				// the function fails with e whatever its result type is.
@@ -528,9 +532,9 @@ func refuseMultiline(pb mut Pb, fb mut Fb, l int, r int) fails Refused {
 // semantics: a later update of the source does not reach it).
 func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
-	let spec = match syntax.ViewOf(tr, decl) {
+	let (spec, isMut) = match syntax.ViewOf(tr, decl) {
 	case syntax.VarDecl as vd:
-		vd.Spec
+		(vd.Spec, vd.Mut >= 0)
 	case _:
 		return refuse("let: declaration kind \(syntax.KindOf(tr, decl))")
 	}
@@ -571,6 +575,9 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 				pb.owed = pb.owed + 1
 			}
 			try optType(pb, fb, nm)
+		}
+		if try bindPlace(pb, fb, nm, value, want, isMut) {
+			return
 		}
 		let v = try exprTo(pb, fb, value, want)
 		if try text(pb, fb, nm) == "_" {
@@ -652,6 +659,9 @@ func varOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
+			if l.Value < 0 {
+				return try placeRead(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-l.Value))
+			}
 			let t = match fb.refs.Get(dense.Index(dc.At)) {
 			case option.Some as e:
 				newLocal(fb, e.Value)
@@ -762,11 +772,160 @@ func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	}
 }
 
-// localPlace is the local &x names outside a mut argument: a local
-// variable or a mut parameter only, since nothing would store a nested
-// place back.
+// A let-bound place is its path: `let b = &sc.Buf` binds b in fb.vars to
+// -1 - nodeIx(sc.Buf), with no new MIR op, so each use of b lowers as
+// that place (a mut-argument or assignment use reads it into a local and
+// stores it back with back, as a direct `&sc.Buf` argument does; a value
+// read lowers the place expression directly). Valid when the path is
+// made of names, fields, parentheses and dereferences only (no index, no
+// call): all four compiler/gen sites (GenerateAPI, GenerateCLI,
+// GenerateLLM, GenerateMCP) are `sc.Buf`. Anything outside that rule
+// (an index, a call, a mutable `let mut b = ...`, or `&` outside a mut
+// argument or single-name let) is refused by form.
+func bindPlace(pb mut Pb, fb mut Fb, nm dense.ID[syntax.Node], value dense.ID[syntax.Node], want int, isMut bool) bool fails Refused {
+	if want >= 0 && pb.tab.Types[want].Kind == mir.KCap {
+		match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, nm)) {
+		case option.Some as dt:
+			if store.KindOfType((try typedOf(pb, fb)).S, dt.Value) != store.KPointer {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	let v = try unparen(pb, fb, value)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let encoded = match syntax.ViewOf(tr, v) {
+	case syntax.UnaryExpr as u:
+		if syntax.TokKind(try parsedOf(pb, fb), u.Op) != syntax.And {
+			return false
+		}
+		let _ = try placePath(pb, fb, u.X)
+		-1 - dense.Index(u.X)
+	case syntax.Name:
+		let l = try placeBinding(pb, fb, v)
+		if l >= 0 {
+			return false
+		}
+		l
+	case _:
+		return false
+	}
+	if try text(pb, fb, nm) == "_" {
+		return true
+	}
+	if isMut {
+		return refuse("mut: a mutable let-bound place (let mut)")
+	}
+	fb.vars = fb.vars.Put(try pnodeIx(pb, fb, nm), encoded)
+	true
+}
+
+// noBarePlace refuses a let-bound place used directly as a value (an if or
+// match arm, a block tail, a tuple element, or a return), where lowering
+// it by value would copy the pointee and lose later writes through it.
+func noBarePlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
+	let u = try unparen(pb, fb, n)
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, u) {
+	case syntax.Name:
+		if try placeBinding(pb, fb, u) < 0 {
+			return refuse("mut: a let-bound place outside a mut argument or let")
+		}
+	case _:
+	}
+}
+
+// noPlaceCapture refuses a closure, trailing block, or range-over-func
+// body that references a let-bound place of an enclosing frame, since a
+// let-bound place has no local slot to capture.
+func noPlaceCapture(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{body}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			if try placeBinding(pb, fb, x) < 0 {
+				return refuse("closure: captured let-bound place \(try text(pb, fb, x))")
+			}
+		case _:
+		}
+		for c in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+		}
+	}
+}
+
+// placeBinding is fb.vars's entry for the name n when n is a bound local,
+// else 0 (a let-bound place is negative, -1 - nodeIx).
+func placeBinding(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+	case bind.Declared as dc:
+		match fb.vars.Get(dense.Index(dc.At)) {
+		case option.Some as l:
+			return l.Value
+		case option.None:
+		}
+	case _:
+	}
+	0
+}
+
+// placePath checks that n is a valid let-bound place path of names,
+// fields, parentheses and dereferences rooted in fb.vars, and returns
+// the mir type of the place.
+func placePath(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try placePath(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try placePath(pb, fb, st.X)
+	case syntax.SelectorExpr as se:
+		let bt = try placePath(pb, fb, se.X)
+		let t = pb.tab.Types[bt]
+		if t.Kind != mir.KRecord && t.Kind != mir.KTuple {
+			return refuse("place: .\(try text(pb, fb, se.Sel)) of a \(t.Name)")
+		}
+		let fi = try fieldIndex(pb, fb, bt, try text(pb, fb, se.Sel))
+		t.Fields[fi].T
+	case syntax.Name:
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+		case bind.Declared as dc:
+			match fb.vars.Get(dense.Index(dc.At)) {
+			case option.Some as l:
+				if l.Value < 0 {
+					return try placePath(pb, fb, syntax.NodeAt(tr, -1-l.Value))
+				}
+				return match fb.refs.Get(dense.Index(dc.At)) {
+				case option.Some as e:
+					e.Value
+				case option.None:
+					fb.locals[l.Value]
+				}
+			case option.None:
+			}
+		case _:
+		}
+		refuse("mut: &\(try text(pb, fb, n)) is no local or mut parameter")
+	case syntax.IndexExpr:
+		refuse("mut: a let-bound place with an index")
+	case syntax.CallExpr:
+		refuse("mut: a let-bound place with a call")
+	case syntax.CompositeLit:
+		refuse("mut: a let-bound place of a literal")
+	case _:
+		refuse("mut: a let-bound place of kind \(syntax.KindOf(tr, n))")
+	}
+}
+
+// localPlace is the local &x names outside a mut argument and outside a
+// single-name let: a local variable or a mut parameter only, since
+// nothing would store a nested place or a let-bound place back.
 func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
 	case syntax.ParenExpr as pe:
 		try localPlace(pb, fb, pe.X)
 	case syntax.StarExpr as st:
@@ -775,9 +934,16 @@ func localPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused
 		if try isRef(pb, fb, n) {
 			fail refuse("mut: &\(try text(pb, fb, n)) of a shared slot outside a mut argument")
 		}
+		if try placeBinding(pb, fb, n) < 0 {
+			fail refuse("mut: &\(try text(pb, fb, n)) of a let-bound place outside a mut argument or let")
+		}
 		try varOf(pb, fb, n)
+	case syntax.SelectorExpr:
+		refuse("mut: & of a field outside a mut argument or let")
+	case syntax.IndexExpr:
+		refuse("mut: & with an index outside a mut argument or let")
 	case _:
-		refuse("mut: a nested place outside a mut argument")
+		refuse("mut: & of kind \(syntax.KindOf(tr, n)) outside a mut argument or let")
 	}
 }
 
@@ -951,7 +1117,10 @@ func placeRoot(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	case syntax.Name:
 		let k = (try bindingOf(pb, fb, n))
 		match fb.vars.Get(k) {
-		case option.Some:
+		case option.Some as l:
+			if l.Value < 0 {
+				return try placeRoot(pb, fb, syntax.NodeAt(tr, -1-l.Value))
+			}
 			k
 		case option.None:
 			-1
@@ -1147,6 +1316,7 @@ func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
 			return
 		}
 		if st.Kind == mir.KFunc {
+			try noPlaceCapture(pb, fb, rs.Body)
 			try funcRange(pb, fb, rs, seq)
 			return
 		}
