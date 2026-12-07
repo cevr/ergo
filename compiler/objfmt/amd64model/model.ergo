@@ -107,6 +107,34 @@ let poisonByte = byte(0xaa)
 
 let minInt64Bits uint64 = 0x8000000000000000
 
+// Traffic is the frame loads, frame stores, and register moves recorded
+// by a ModelEmitter.
+type Traffic {
+	Loads  int,
+	Stores int,
+	Moves  int,
+}
+
+// FrameTraffic counts the frame loads (Load whose base is FrameReg),
+// frame stores (Store whose base is FrameReg), and register-to-register
+// moves (Move) recorded in m.
+func FrameTraffic(m ModelEmitter) Traffic {
+	let fp = FrameReg(m)
+	let mut loads = 0
+	let mut stores = 0
+	let mut moves = 0
+	for o in m.ops {
+		if o.kind == kLoad && o.b == fp {
+			loads = loads + 1
+		} else if o.kind == kStore && o.b == fp {
+			stores = stores + 1
+		} else if o.kind == kMove {
+			moves = moves + 1
+		}
+	}
+	Traffic{Loads: loads, Stores: stores, Moves: moves}
+}
+
 // Outcome is a run's result: RetReg(0) and RetReg(1) when it returned, and
 // the ops it ran.
 type Outcome {

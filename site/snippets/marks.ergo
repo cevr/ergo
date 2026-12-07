@@ -4,6 +4,8 @@
 // files of its TypeScript and Go sides and the receipts a page may show.
 // Every judgment gives problems, one line each; none means it holds.
 
+import exec
+import fs
 import strconv
 import strings
 
@@ -26,16 +28,16 @@ type Marks { Rows []Mark, Problems []string }
 // ParseMarks reads the marks file named file.
 func ParseMarks(file string, text string) Marks {
 	let lines = rows(text)
-	if len(lines) == 0 || lines[0] != marksHeader {
+	if lines.Len() == 0 || lines[0] != marksHeader {
 		return Marks{Rows: []Mark{}, Problems: []string{"\(file):1: the first line is not \(strconv.Quote(marksHeader))"}}
 	}
 	let mut marks = []Mark{}
 	let mut problems = []string{}
-	for i in 1..len(lines) {
+	for i in 1..lines.Len() {
 		let cells = strings.Split(lines[i], "\t")
 		let at = "\(file):\(i + 1)"
-		if len(cells) != 5 {
-			problems = problems.Append("\(at): a row has 5 cells, this one \(len(cells))")
+		if cells.Len() != 5 {
+			problems = problems.Append("\(at): a row has 5 cells, this one \(cells.Len())")
 			continue
 		}
 		let line = number(cells[0])
@@ -48,6 +50,16 @@ func ParseMarks(file string, text string) Marks {
 		marks = marks.Append(Mark{Line: line, Col: col, End: end, Class: cells[3], Text: cells[4]})
 	}
 	Marks{Rows: marks, Problems: problems}
+}
+
+// FormatMarks is the text of a marks file holding marks: the header, then
+// one tab-separated row per mark.
+func FormatMarks(marks []Mark) string {
+	let mut out = marksHeader + "\n"
+	for m in marks {
+		out = out + strconv.Itoa(m.Line) + "\t" + strconv.Itoa(m.Col) + "\t" + strconv.Itoa(m.End) + "\t" + m.Class + "\t" + m.Text + "\n"
+	}
+	out
 }
 
 // Span is a token's byte range in its source, End exclusive.
@@ -63,7 +75,7 @@ func JudgeMarks(file string, src string, marks []Mark, tokens []Span) []string {
 	let mut prev = Mark{Line: 0, Col: 0, End: 0, Class: "", Text: ""}
 	for m in marks {
 		let at = "\(file).marks.tsv \(m.Line):\(m.Col)"
-		if m.Line > len(starts) {
+		if m.Line > starts.Len() {
 			problems = problems.Append("\(at): \(file) has no line \(m.Line)")
 			continue
 		}
@@ -97,6 +109,124 @@ func JudgeMarks(file string, src string, marks []Mark, tokens []Span) []string {
 	problems
 }
 
+// ReanchorMarks moves each mark to where its Text now sits on its line,
+// when one place alone holds it at token boundaries nearest the mark: an
+// edit earlier on the line shifts the columns after it, and the text a
+// mark holds places it again. A mark it cannot place keeps its columns and
+// comes with a problem saying why.
+func ReanchorMarks(src string, marks []Mark, tokens []Span) ([]Mark, []string) {
+	let starts = lineStarts(src)
+	let mut moved = []Mark{}
+	let mut problems = []string{}
+	for m in marks {
+		let at = "\(m.Line):\(m.Col) \(strconv.Quote(m.Text))"
+		if m.Text.Len() == 0 {
+			moved = moved.Append(m)
+			continue
+		}
+		if m.Line < 1 || m.Line > starts.Len() {
+			problems = problems.Append("\(at): the snippet has no line \(m.Line)")
+			moved = moved.Append(m)
+			continue
+		}
+		let first = starts[m.Line-1]
+		let width = lineEnd(src, first) - first
+		let line = src.Slice(first, first+width)
+		let mut found = []int{}
+		let mut from = 0
+		for from+m.Text.Len() <= line.Len() {
+			let i = strings.Index(line.Slice(from, line.Len()), m.Text)
+			if i < 0 {
+				break
+			}
+			let idx = from + i
+			if boundary(tokens, first+idx) && boundary(tokens, first+idx+m.Text.Len()) {
+				found = found.Append(idx)
+			}
+			from = idx + 1
+		}
+		if found.Len() == 0 {
+			problems = problems.Append("\(at): no place on line \(m.Line) holds it at token boundaries")
+			moved = moved.Append(m)
+			continue
+		}
+		let mut idx = found[0]
+		let mut tied = false
+		for place in found {
+			let d = distance(place+1, m.Col)
+			let bd = distance(idx+1, m.Col)
+			if d < bd {
+				idx = place
+				tied = false
+			} else if d == bd && place != idx {
+				tied = true
+			}
+		}
+		if tied {
+			problems = problems.Append("\(at): line \(m.Line) holds it at \(found.Len()) places, none nearest")
+			moved = moved.Append(m)
+			continue
+		}
+		moved = moved.Append(Mark{Line: m.Line, Col: idx + 1, End: idx + 1 + m.Text.Len(), Class: m.Class, Text: m.Text})
+	}
+	(moved, problems)
+}
+
+// ReanchorMarksPreservesClassesAndSpans: a mark keeps its class and the
+// text it names when an edit before it on its line moves it. Indenting the
+// line or qualifying its token shifts every column after the edit;
+// re-anchored, the mark sits on the token again, and the marks file it
+// formats reads back and judges clean.
+law ReanchorMarksPreservesClassesAndSpans(pad int) {
+	let n = (pad%8+8)%8 + 1
+	let line = "func Lookup(ctx context) {}"
+	let original = Mark{Line: 1, Col: 6, End: 12, Class: "failure", Text: "Lookup"}
+	let base = []Span{Span{Start: 0, End: 4}, Span{Start: 5, End: 11}, Span{Start: 11, End: 12}, Span{Start: 12, End: 15}, Span{Start: 16, End: 23}, Span{Start: 23, End: 24}, Span{Start: 25, End: 26}, Span{Start: 26, End: 27}}
+	let mut src = ""
+	let mut tokens = []Span{}
+	let mut col = 0
+	if pad%2 == 0 {
+		src = strings.Repeat(" ", n) + line + "\n"
+		for t in base {
+			tokens = tokens.Append(Span{Start: t.Start + n, End: t.End + n})
+		}
+		col = 6 + n
+	} else {
+		src = "func option." + line.Slice(5, line.Len()) + "\n"
+		tokens = []Span{Span{Start: 0, End: 4}, Span{Start: 5, End: 11}, Span{Start: 11, End: 12}, Span{Start: 12, End: 18}}
+		for t in []Span{Span{Start: 11, End: 12}, Span{Start: 12, End: 15}, Span{Start: 16, End: 23}, Span{Start: 23, End: 24}, Span{Start: 25, End: 26}, Span{Start: 26, End: 27}} {
+			tokens = tokens.Append(Span{Start: t.Start + 7, End: t.End + 7})
+		}
+		col = 13
+	}
+	let (rows, problems) = ReanchorMarks(src, []Mark{original}, tokens)
+	if problems.Len() > 0 {
+		return false
+	}
+	let back = ParseMarks("a.ergo.marks.tsv", FormatMarks(rows))
+	back.Problems.Len() == 0 && JudgeMarks("a.ergo", src, back.Rows, tokens).Len() == 0 && rows.Len() == 1 && rows[0].Class == original.Class && rows[0].Text == original.Text && rows[0].Col == col && rows[0].End == col+original.Text.Len()
+}
+
+// boundary reports whether p sits on a token boundary of tokens: no token
+// holds p strictly inside itself.
+func boundary(tokens []Span, p int) bool {
+	for t in tokens {
+		if p > t.Start && p < t.End {
+			return false
+		}
+	}
+	true
+}
+
+// distance is how far apart cols a and b are.
+func distance(a int, b int) int {
+	if a < b {
+		b - a
+	} else {
+		a - b
+	}
+}
+
 // known reports whether class is one of the seven.
 func known(class string) bool {
 	for c in Classes {
@@ -110,8 +240,8 @@ func known(class string) bool {
 // rows is the lines of text, without a last empty line.
 func rows(text string) []string {
 	let lines = strings.Split(text, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		return lines[:len(lines)-1]
+	if lines.Len() > 0 && lines[lines.Len()-1] == "" {
+		return lines[:lines.Len()-1]
 	}
 	lines
 }
@@ -127,19 +257,100 @@ func number(s string) int {
 // lineStarts is the byte offset of the start of each line of src.
 func lineStarts(src string) []int {
 	let mut starts = []int{0}
-	for i in 0..len(src) {
-		if src[i] == '\n' && i+1 < len(src) {
+	for i in 0..src.Len() {
+		if src[i] == '\n' && i+1 < src.Len() {
 			starts = starts.Append(i + 1)
 		}
 	}
 	starts
 }
 
+// ReanchorTree re-anchors the marks files of the snippet tree below root,
+// writing each whose columns moved, and gives the files it wrote and the
+// marks it could not place. Its tokens come from the same scandump and
+// tokens files the guard reads: a marks file whose tokens do not read is
+// left for the guard to report.
+func ReanchorTree(root string, ergo string) ([]string, []string) needs fs.Files | fs.Writes | exec.Runner {
+	let checked = walk(root + "/examples/checked")
+	let planned = walk(root + "/examples/planned")
+	let files = checked.Files.Concat(planned.Files)
+	let mut problems = checked.Problems.Concat(planned.Problems)
+	let mut ergoMarked = []string{}
+	for f in files {
+		let source = strings.TrimSuffix(f, ".marks.tsv")
+		if strings.HasSuffix(f, ".marks.tsv") && holds(files, source) && strings.HasSuffix(source, ".ergo") {
+			ergoMarked = ergoMarked.Append(source)
+		}
+	}
+	let mut scanned = Map[string, []Span]{}
+	if ergoMarked.Len() > 0 {
+		let r = run(ergo, []string{"run", "./compiler/cmd/scandump"}.Concat(ergoMarked))
+		if r.Status != 0 {
+			problems = problems.Append("scandump exits \(r.Status):\n" + indent(r.Stdout+r.Stderr))
+		}
+		scanned = Scanned(r.Stdout)
+	}
+	let mut changed = []string{}
+	for f in files {
+		if !strings.HasSuffix(f, ".marks.tsv") {
+			continue
+		}
+		let source = strings.TrimSuffix(f, ".marks.tsv")
+		if !holds(files, source) {
+			continue
+		}
+		let mut log = Log{[]string{}}
+		let body = read(f, &log)
+		let src = read(source, &log)
+		let m = ParseMarks(f, body)
+		problems = problems.Concat(log.Lines)
+		problems = problems.Concat(m.Problems)
+		if m.Problems.Len() > 0 {
+			continue
+		}
+		let mut spans = []Span{}
+		let mut usable = true
+		if strings.HasSuffix(source, ".ergo") {
+			spans = spansOf(scanned, source)
+		} else if holds(files, source+".tokens.json") {
+			let file = source + ".tokens.json"
+			let mut tlog = Log{[]string{}}
+			let t = ParseTokens(file, read(file, &tlog))
+			problems = problems.Concat(tlog.Lines)
+			problems = problems.Concat(t.Problems)
+			spans = TokenSpans(src, t.Rows)
+			usable = t.Problems.Len() == 0
+		} else {
+			usable = false
+		}
+		if !usable {
+			continue
+		}
+		let (rows, unplaced) = ReanchorMarks(src, m.Rows, spans)
+		problems = problems.Concat(unplaced)
+		let text = FormatMarks(rows)
+		if text != body {
+			if writeMarksFile(f, text) {
+				changed = changed.Append(f)
+			} else {
+				problems = problems.Append("\(f): cannot write it")
+			}
+		}
+	}
+	(changed, problems)
+}
+
+// writeMarksFile writes text at path, or reports that it could not.
+func writeMarksFile(path string, text string) bool needs fs.Writes {
+	fs.Writes.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
+}
+
 // lineEnd is the offset of the line feed that ends the line starting at
 // first, or the length of src.
 func lineEnd(src string, first int) int {
 	let mut i = first
-	for i < len(src) && src[i] != '\n' {
+	for i < src.Len() && src[i] != '\n' {
 		i = i + 1
 	}
 	i

@@ -1309,6 +1309,7 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 		b.States = r.states
 		b.Source = ob.pkgDir
 		b.Select = func(name string) bool { return name == ob.evalName }
+		b.HandsOn = true
 		rep, err := a.Evaluate(b)
 		if err == nil {
 			for _, res := range rep.Results {

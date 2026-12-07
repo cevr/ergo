@@ -1,6 +1,94 @@
 {
-  "about": "Board command flag parsers and SQLite store resource release.",
+  "about": "Board CLI/server entrypoint mutants (each killed by examples/board's recorded cases, examples:board) and board command flag parsers and SQLite store resource release mutants (killed by examples/board/cmd/board laws). Domain, memory-store, and sqlite-store mutants live in modules/board/testdata/mutants.json.",
   "mutants": [
+    {
+      "name": "board-profile-extract-ignored",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\t\tprofile = args[i+1]\n",
+      "to": "\t\t\tprofile = \"\"\n",
+      "rule": "extractSessionProfile records the profile named after --as rather than dropping it.",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-env-or-returns-default",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\tcase option.Some[string] as v:\n\t\tv.Value\n",
+      "to": "\tcase option.Some[string] as v:\n\t\tif v.Value == def { def } else { def }\n",
+      "rule": "envOr returns a set environment variable's value rather than falling back to the default.",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-serve-inline-flag-keeps-eq",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\t\tlet v option.Option[string] = option.Some[string]{a[at+1:]}\n",
+      "to": "\t\t\tlet v option.Option[string] = option.Some[string]{a[at:]}\n",
+      "rule": "parseServeFlags strips the '=' separator from an inline --flag=value argument.",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-serve-missing-logins-exit-code",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\tcase fs.NotFound:\n\t\treturn os.Exit{Code: 2, Message: \"board serve: no login list at \\(path) (set BOARD_LOGINS or --logins)\"}\n",
+      "to": "\tcase fs.NotFound:\n\t\treturn os.Exit{Code: 1, Message: \"board serve: no login list at \\(path) (set BOARD_LOGINS or --logins)\"}\n",
+      "rule": "A missing logins file on board serve exits with status 2 (bad invocation).",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-serve-admit-refused-exit-code",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\tident.Admit(checked) catch {\n\tcase identity.ListenerRefused as e:\n\t\treturn os.Exit{Code: 2, Message: \"board serve: refused bind \\(e.Addr): \\(e.Reason)\"}\n\t}\n",
+      "to": "\tident.Admit(checked) catch {\n\tcase identity.ListenerRefused as e:\n\t\treturn os.Exit{Code: 1, Message: \"board serve: refused bind \\(e.Addr): \\(e.Reason)\"}\n\t}\n",
+      "rule": "Refusing a non-loopback listener through identity.Admit exits with status 2.",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-bad-invocation-runs-preflight",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\tlet _ = boardcli.Parse(args) catch {\n\tcase flag.Failure:\n\t\treturn false\n\t}\n",
+      "to": "\tlet _ = boardcli.Parse(args) catch {\n\tcase flag.Failure:\n\t\treturn true\n\t}\n",
+      "rule": "An unparseable CLI invocation fails locally without running the server whoami preflight.",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-unreachable-swallows-transport",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\treturn option.Some{api.Output{Out: \"\", Err: \"no board server answers at \\(where): \\(t.Reason)\\n\", Code: 1}}\n",
+      "to": "\t\treturn option.None\n",
+      "rule": "A non-401 transport failure on the whoami preflight returns an unreachable error before running the CLI command.",
+      "killers": [
+        "examples:board"
+      ]
+    },
+    {
+      "name": "board-serve-allows-session-profile",
+      "origin": "wf10 B-H-LEDGER-EX-BOARD",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\t\tif profile != \"\" {\n\t\t\treturn os.Exit{Code: 2, Message: \"board serve: a server has no session profile (--as is a client's)\"}\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn os.Exit{Code: 2, Message: \"board serve: a server has no session profile (--as is a client's)\"}\n\t\t}\n",
+      "rule": "board serve rejects a client session profile (--as or BOARD_PROFILE).",
+      "killers": [
+        "examples:board"
+      ]
+    },
     {
       "name": "board-cmd-stop-keeps-dashdash",
       "origin": "wf10/V-EX-BOARD-FLAG-AND-CLOSE-LAWS",

@@ -1,0 +1,15 @@
+// A value of an error type that leaves a function is a failure unless the
+// one result is that type (rows.md, Error rows 4): an error type is one a
+// written row names, a function literal's included (types.md, Error types
+// 1), and a function with no result has no success value to take it.
+type Fault {}
+
+func Identity(v Fault) int { return v }
+
+let _ = func() fails Fault { return Fault }
+
+type Bang {}
+
+func mark() fails Bang { return Bang }
+
+func f() { return Bang }

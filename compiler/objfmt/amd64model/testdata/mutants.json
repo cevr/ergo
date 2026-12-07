@@ -168,6 +168,18 @@
       "killers": [
         "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
       ]
+    },
+    {
+      "name": "amd64model-traffic-counts-store-as-load",
+      "origin": "wf10 W-NB2-EMIT-TRAFFIC-COUNT r1",
+      "file": "compiler/objfmt/amd64model/model.ergo",
+      "decl": "FrameTraffic",
+      "from": "\t\tif o.kind == kLoad && o.b == fp {\n",
+      "to": "\t\tif (o.kind == kLoad || o.kind == kStore) && o.b == fp {\n",
+      "rule": "FrameTraffic counts frame stores as Stores, never as Loads.",
+      "killers": [
+        "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
+      ]
     }
   ]
 }

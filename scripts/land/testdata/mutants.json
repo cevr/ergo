@@ -27,6 +27,11 @@
       "{root}/scripts/land/dry.sh",
       "14"
     ],
+    "dry-15": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "15"
+    ],
     "dry-2": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -332,6 +337,17 @@
       "rule": "The pre-check runs the lander's source counts on the batch's trial merge tree, so a landing a count would fail is refused before a group number, log, state file or lease exists.",
       "killers": [
         "command:dry-14"
+      ]
+    },
+    {
+      "name": "land-base-merges-fetch-head",
+      "origin": "wf10 LAND-BASE-MERGES-BY-HASH (Landing 460, 2026-12-06T07:36Z: a lane creation fetched into the base between the base step's fetch and its merge, so it merged FETCH_HEAD)",
+      "file": "scripts/land/land.sh",
+      "from": "  h=${C:-$(git -C \"$HUB\" rev-parse main)}\n  git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only \"$h\" ||\n",
+      "to": "  git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only FETCH_HEAD ||\n",
+      "rule": "The base fast-forwards to the hash the landing landed, named before its fetch: a fetch into the base between the two commands replaces FETCH_HEAD, and merging it lands another commit or fails.",
+      "killers": [
+        "command:dry-15"
       ]
     }
   ]

@@ -36,7 +36,6 @@ query-table
 transfers
 weather
 permit-wizard
-flattree
 fluid-gallery
 gent
 jobq
@@ -76,3 +75,6 @@ work
 stackvm
 tally-board
 gointerop
+objstore
+qualify
+board

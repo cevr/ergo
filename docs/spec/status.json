@@ -25,9 +25,12 @@
     {
       "file": "facts.md",
       "heading": "Value-tied facts",
-      "status": "designed",
-      "text": ": no compiler support yet. The parser refuses the clauses `given`, `gives` and `keeps`, and a `where` after a record type, with S001.",
-      "witnesses": []
+      "status": "partly implemented",
+      "text": ": the clauses `given`, `gives` and `keeps`, and a `where` after a record type, parse and format cleanly (`internal/stage0/syntax/facts_syntax_test.go`), and the checker refuses each with S109 (`internal/stage0/check/facts_syntax_test.go`).",
+      "witnesses": [
+        "internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip",
+        "internal/stage0/check:TestFactsSyntaxS109Gate"
+      ]
     },
     {
       "file": "grammar.md",
@@ -634,10 +637,13 @@
     },
     {
       "construct": "Value-tied facts: `given`, `gives`, `keeps`; record invariants `type T { … } where P(it)`",
-      "status": "designed",
-      "cell": "Designed, not yet implemented: the parser refuses the clauses and a `where` after a record type with S001",
+      "status": "partly implemented",
+      "cell": "Partly implemented: the clauses and a `where` after a record type parse and format cleanly (`internal/stage0/syntax/facts_syntax_test.go`); the checker refuses each with S109 (`internal/stage0/check/facts_syntax_test.go`)",
       "section": "[facts](facts.md)",
-      "witnesses": []
+      "witnesses": [
+        "internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip",
+        "internal/stage0/check:TestFactsSyntaxS109Gate"
+      ]
     },
     {
       "construct": "Derived types `type T derive E`: `Provider` scripts and userland content mappers (`std/regex`)",

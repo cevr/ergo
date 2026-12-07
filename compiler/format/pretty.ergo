@@ -110,7 +110,8 @@ func CheckCanonical(src string) string {
 // treeKey is a parse's tree as TreePreserved compares it: the kinds of
 // its nodes in preorder with their children in brackets, a parenthesis
 // node left out and its child in its place, an import left out; then its
-// tokens but parentheses, commas and semicolons, the imports' sorted first.
+// tokens but parentheses, commas and semicolons, a case head's separators
+// (`|` and `,` spell the same list), the imports' sorted first.
 func treeKey(p syntax.Parsed) string {
 	let mut b = strings.NewBuilder()
 	let mut kids = []uint32{}
@@ -122,6 +123,8 @@ func treeKey(p syntax.Parsed) string {
 	let mut rest = strings.NewBuilder()
 	let mut cur = strings.NewBuilder()
 	let mut inImport = false
+	let mut inCase = false
+	let mut caseDepth = 0
 	let mut prev = uint8(0)
 	for i in 0..syntax.NumToks(s.Toks) {
 		let id = syntax.TokAt(s.Toks, i)
@@ -137,8 +140,22 @@ func treeKey(p syntax.Parsed) string {
 			}
 			continue
 		}
-		// A union's leading `|` is a spelling of the layout, not of the tree.
-		if k == syntax.LParen || k == syntax.RParen || k == syntax.Comma || k == syntax.Or && prev == syntax.Assign {
+		if k == syntax.Case {
+			inCase = true
+			caseDepth = 0
+		}
+		if inCase && (k == syntax.LParen || k == syntax.LBrack || k == syntax.LBrace) {
+			caseDepth += 1
+		}
+		if inCase && (k == syntax.RParen || k == syntax.RBrack || k == syntax.RBrace) && caseDepth > 0 {
+			caseDepth -= 1
+		}
+		if inCase && caseDepth == 0 && k == syntax.Colon {
+			inCase = false
+		}
+		// A union's leading `|` is a spelling of the layout, not of the tree;
+		// a case head's `|` and `,` spell the same pattern list.
+		if k == syntax.LParen || k == syntax.RParen || k == syntax.Comma || k == syntax.Or && prev == syntax.Assign || inCase && k == syntax.Or {
 			continue
 		}
 		prev = k
@@ -1402,7 +1419,7 @@ func rsCatch(p mut Printer, c syntax.CatchExpr) {
 	p.D.end(g)
 }
 
-// rsCaseHead prints `case P, Q:`: the patterns on one line when they fit,
+// rsCaseHead prints `case P | Q:`: the patterns on one line when they fit,
 // else one per line at one indent (R11).
 func rsCaseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 	p.dtok(casePos, "case")
@@ -1415,18 +1432,20 @@ func rsCaseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 		p.dind()
 		for i in 0..n {
 			if i > 0 {
-				// The separator the source writes: `A | B` or `A, B`. A
-				// broken line ends with it: the parser reads no line break
-				// before a case's `|`.
+				// A case's alternatives print with a bar whatever separator
+				// the source writes: `A | B`, never `A, B`. A broken line
+				// ends with it: the parser reads no line break before a
+				// case's `|`.
 				let sep = syntax.TokAtOrAfter(p.P, p.stop(p.nth(patterns, i-1)))
+				p.dspace()
 				if int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {
-					p.dspace()
 					p.dtok(p.tp(sep), "|")
-					p.dline(false)
 				} else {
-					p.dsynth(",")
-					p.dline(false)
+					// A comma is not the text the source spells; a text the
+					// source does not hold is a literal, not a source slice.
+					p.dlit("|")
 				}
+				p.dline(false)
 			}
 			p.rsExpr(p.nth(patterns, i))
 		}
@@ -1434,6 +1453,23 @@ func rsCaseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 		p.D.end(g)
 	}
 	p.dtok(colon, ":")
+}
+
+// CanonicalCaseCommasBecomeBars: Canonical prints a case's alternatives
+// with ` | ` whatever separator the source writes, `,` or `|`, in a match
+// and in a catch; the tree is kept and the result formats to itself.
+law CanonicalCaseCommasBecomeBars(n int) {
+	let k = 2 + ((n%3)+3)%3
+	let mut tight = ""
+	let mut want = ""
+	for i in 0..k {
+		let comma = i > 0 && (n+i)%2 == 0
+		tight = tight + (if i == 0 { "" } else if comma { " ," } else { "|" }) + "V" + strconv.Itoa(i)
+		want = want + (if i == 0 { "" } else { " | " }) + "V" + strconv.Itoa(i)
+	}
+	let src = func(alts string) string { "func f(u U) int {\n\tlet v = g() catch {\n\tcase " + alts + ":\n\t\t0\n\t\t1\n\t}\n\tmatch u {\n\tcase " + alts + ":\n\t\tv\n\t}\n}\n" }
+	let got = Canonical(src(tight), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == src(want) && keepsTree(src(tight)) && idempotentOn(got)
 }
 
 // ---------------------------------------------------------------- expressions

@@ -249,8 +249,54 @@ type CmdApplyBootReconcile {
 	PendingRequestsSurviveBoot bool,
 }
 
+// CmdCommitTurn records a completed turn on a session within a thread and project.
+type CmdCommitTurn {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+}
+
+// CmdHandOffSession records an explicit handoff boundary from Prev to Next on a thread and project.
+type CmdHandOffSession {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+	Prev    handle.SessionID,
+	Next    handle.SessionID,
+	Reason  HandoffReason,
+}
+
+// CmdAddressThread records a durable item addressed to Thread within Project and Session.
+type CmdAddressThread {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+	Kind    ThreadItemKind,
+	Key     string,
+	Value   string,
+}
+
+// CmdRecordFact records a cited fact derived during execution on Thread and Session.
+type CmdRecordFact {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+	Key     string,
+	Value   string,
+}
+
+// CmdSupersedeFact invalidates a prior cited fact (by Key and PriorSeq) and optionally records a replacement Value.
+type CmdSupersedeFact {
+	Project  ProjectID,
+	Thread   handle.ThreadID,
+	Session  handle.SessionID,
+	Key      string,
+	PriorSeq int,
+	Value    string,
+}
+
 // Command is the closed union of store commands validated by Decide and executed atomically.
-type Command = CmdCreateThread | CmdAddBranchEdge | CmdSwitchDriver | CmdEnqueuePrompt | CmdDequeuePrompt | CmdStartTurn | CmdStepTurn | CmdArchiveThread | CmdInitSubagentTree | CmdSpawnSubagent | CmdSubagentControlHandle | CmdSubagentSettleHandle | CmdSubagentHandBack | CmdOpenHandle | CmdMarkHandleHanded | CmdSettleHandle | CmdRetireOwnerCalls | CmdRecordWake | CmdMarkWakeDelivered | CmdOpenPoolHold | CmdTransitionHold | CmdAskUserAsync | CmdAnswerAsyncQuestion | CmdWithdrawAsyncQuestion | CmdUpsertPoolAccount | CmdAdjustPoolInflight | CmdClaimResetDispatch | CmdSetOwnerPush | CmdStepLimitRecovery | CmdSaveKernelSnapshot | CmdRecordKernelCut | CmdAcquireLease | CmdStepLeaseCutover | CmdApplyBootReconcile | CmdRecordRefusal | CmdRecordMeter | CmdEndRun | CmdRemoveRun | CmdRunRemoved | CmdHoldDown | CmdReleaseHold | CmdRecordUnitStep | CmdRecordPlanStep | CmdTakeLandLease | CmdReleaseLandLease | CmdRecordExperiment | CmdTakeMeasureSlot | CmdGiveMeasureSlot
+type Command = CmdCreateThread | CmdAddBranchEdge | CmdSwitchDriver | CmdEnqueuePrompt | CmdDequeuePrompt | CmdStartTurn | CmdStepTurn | CmdArchiveThread | CmdInitSubagentTree | CmdSpawnSubagent | CmdSubagentControlHandle | CmdSubagentSettleHandle | CmdSubagentHandBack | CmdOpenHandle | CmdMarkHandleHanded | CmdSettleHandle | CmdRetireOwnerCalls | CmdRecordWake | CmdMarkWakeDelivered | CmdOpenPoolHold | CmdTransitionHold | CmdAskUserAsync | CmdAnswerAsyncQuestion | CmdWithdrawAsyncQuestion | CmdUpsertPoolAccount | CmdAdjustPoolInflight | CmdClaimResetDispatch | CmdSetOwnerPush | CmdStepLimitRecovery | CmdSaveKernelSnapshot | CmdRecordKernelCut | CmdAcquireLease | CmdStepLeaseCutover | CmdApplyBootReconcile | CmdRecordRefusal | CmdRecordMeter | CmdEndRun | CmdRemoveRun | CmdRunRemoved | CmdHoldDown | CmdReleaseHold | CmdRecordUnitStep | CmdRecordPlanStep | CmdTakeLandLease | CmdReleaseLandLease | CmdRecordExperiment | CmdTakeMeasureSlot | CmdGiveMeasureSlot | CmdCommitTurn | CmdHandOffSession | CmdAddressThread | CmdRecordFact | CmdSupersedeFact
 
 // Envelope wraps one Command with its idempotent CommandID, actor, timestamp, and optional lease fence.
 type Envelope {

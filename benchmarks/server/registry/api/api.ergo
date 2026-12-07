@@ -18,6 +18,7 @@ import hex
 import hmac
 import http
 import json
+import option
 import registry/catalog
 import strconv
 
@@ -73,9 +74,9 @@ func Handle(r http.Request) http.Response fails http.Started needs catalog.Pins 
 			add(f.Route, r.Body)
 		case ShowPins:
 			let client = match f.Params.Get("client") {
-			case Some[string] as c:
+			case option.Some[string] as c:
 				c.Value
-			case None:
+			case option.None:
 				""
 			}
 			http.Success(f.Route, json.Encode(json.Codec[Held]{MaxBytes: 0, MaxDepth: 0}, Held{Client: client, Pins: catalog.Pins.Of(client)}))
@@ -103,9 +104,9 @@ func add(route http.Route[Endpoint], body http.Body) http.Response needs catalog
 			return Refuse(400, "bad body")
 		}
 		match catalog.Find(a.Name) {
-		case None:
+		case option.None:
 			Refuse(404, "no package "+a.Name)
-		case Some[int]:
+		case option.Some[int]:
 			let n = catalog.Pins.Add(a.Client, catalog.Pin{Name: a.Name, Version: a.Version})
 			http.Success(route, json.Encode(json.Codec[Kept]{MaxBytes: 0, MaxDepth: 0}, Kept{Client: a.Client, Pins: n}))
 		}
@@ -123,9 +124,9 @@ func hook(route http.Route[Endpoint], r http.Request) http.Response {
 		return Refuse(400, "bad body")
 	}
 	let signature = match http.Header(r.Header, "X-Signature") {
-	case Some[string] as s:
+	case option.Some[string] as s:
 		s.Value
-	case None:
+	case option.None:
 		""
 	}
 	if !hmac.Equal(signature, Sign(text)) {
@@ -165,9 +166,9 @@ func Disagreement(pins catalog.Pins, ops []int) string fails http.Started {
 			}
 			if pin != "" {
 				let kept = match model.Get(client) {
-				case Some[[]string] as k:
+				case option.Some[[]string] as k:
 					k.Value
-				case None:
+				case option.None:
 					[]string{}
 				}
 				model[client] = kept.Append(pin)
@@ -214,15 +215,15 @@ func expect(model Map[string, []string], total int, r http.Request, op int) (int
 	let k = (op%1000000 + 1000000) % 1000000
 	let client = "c\(k % 5)"
 	let mine = match model.Get(client) {
-	case Some[[]string] as m:
+	case option.Some[[]string] as m:
 		m.Value
-	case None:
+	case option.None:
 		[]string{}
 	}
 	match k % 8 {
 	case 0, 1, 2:
 		let pin = "{\"name\":\"" + catalog.NameOf(k%catalog.Count) + "\",\"version\":\"1.\(k % 3).0\"}"
-		(201, "{\"client\":\"" + client + "\",\"pins\":\(len(mine) + 1)}", client, pin)
+		(201, "{\"client\":\"" + client + "\",\"pins\":\(mine.Len() + 1)}", client, pin)
 	case 3:
 		(404, "{\"error\":\"no package pkx" + strconv.Itoa(k%10) + "\"}", "", "")
 	case 4:

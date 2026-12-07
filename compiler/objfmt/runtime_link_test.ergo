@@ -1,0 +1,137 @@
+import compiler/nativert
+
+import exec
+import fs
+import os
+import strings
+
+// cObject is one relocatable object cc built, or the first reason it did
+// not.
+type cObject { Bytes []byte, Err string }
+
+// cBuild is the freestanding runtime's objects cc built, or the first
+// reason one did not.
+type cBuild { Objs [][]byte, Err string }
+
+// compileCFreestanding compiles one C unit beside the runtime's headers with
+// nativert.FreestandingFlags, the flags the Makefile's test-freestanding
+// build and compiler/nativert/prebuilt_linux_amd64.ergo use: no libc, no
+// stack canary, position-dependent code (R_X86_64_32S absolute addresses
+// the link patches) and ERGO_FREESTANDING, ergo_os.h's freestanding half.
+func compileCFreestanding(name string, src string) cObject needs fs.Files | fs.Writes | exec.Runner {
+	fs.Writes.WriteFile(name, src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return cObject{Bytes: []byte{}, Err: "cannot write \(name)"}
+	}
+	let out = name + ".o"
+	let cc = exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", out, name})).WithEnv("PATH", "/usr/bin:/bin")
+	let ran = exec.Runner.Run(cc) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return cObject{Bytes: []byte{}, Err: "cc did not run"}
+	}
+	if ran.Status != 0 {
+		return cObject{Bytes: []byte{}, Err: "cc \(name): " + ran.Stderr}
+	}
+	let obj = fs.Files.ReadFile(out) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return cObject{Bytes: []byte{}, Err: "cannot read \(out)"}
+	}
+	cObject{Bytes: obj.Bytes(), Err: ""}
+}
+
+// compileFreestandingRuntime writes the runtime's headers beside its C
+// files and compiles Freestanding() with FreestandingFlags: the objects a
+// program links with RuntimeStartX64 and no libc.
+func compileFreestandingRuntime() cBuild needs fs.Files | fs.Writes | exec.Runner {
+	for h in nativert.Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return cBuild{Objs: [][]byte{}, Err: "cannot write the runtime header \(h.Name)"}
+		}
+	}
+	let mut objs = [][]byte{}
+	for s in nativert.Freestanding() {
+		let o = compileCFreestanding(s.Name, s.Bytes.Text())
+		if o.Err != "" {
+			return cBuild{Objs: [][]byte{}, Err: o.Err}
+		}
+		objs = objs.Append(o.Bytes)
+	}
+	cBuild{Objs: objs, Err: ""}
+}
+
+// envProbeC is the C main the freestanding runtime's start hands a program:
+// it accepts only an envp that holds the marker entry the test sets, then
+// allocates and frees through the runtime's thread block. It reads main's
+// envp argument (the start restores it after ergo_rt_init), takes the
+// marker's absolute address (a -fno-pie R_X86_64_32S relocation, as cc's
+// objects carry) and its allocation reads the thread pointer (ergo_rt_init
+// sets it).
+let envProbeC = "#include <stddef.h>\n#include <stdint.h>\n\nvoid *ergo_os_alloc(size_t n);\nvoid ergo_os_free(void *p);\n\nint main(int argc, char **argv, char **envp) {\n    const char *want = \"ERGO_OBJFMT_ENVP=1\";\n    if (argc < 1 || argv == NULL) {\n        return 1;\n    }\n    if (envp == NULL) {\n        return 2;\n    }\n    int found = 0;\n    for (char **e = envp; *e != NULL; e++) {\n        const char *p = *e;\n        const char *q = want;\n        while (*q != '\\0' && *p == *q) {\n            p++;\n            q++;\n        }\n        if (*q == '\\0') {\n            found = 1;\n            break;\n        }\n    }\n    if (!found) {\n        return 3;\n    }\n    unsigned char *b = (unsigned char *)ergo_os_alloc(64);\n    if (b == NULL) {\n        return 4;\n    }\n    b[0] = 7;\n    ergo_os_free(b);\n    return 0;\n}\n"
+
+// threadLocalProbeC is the C unit whose __thread variable is a thread-local
+// section ("WAT" flags) with an R_X86_64_TPOFF32 access: the dev-tier start
+// sets up no thread pointer for it.
+let threadLocalProbeC = "__thread int ergo_tls_x = 1;\nint main(void) {\n    return ergo_tls_x;\n}\n"
+
+// FreestandingRuntimeLinksAndRuns: compiler/nativert's freestanding runtime
+// (compiled by cc with FreestandingFlags, as compiler/nb2's backend links
+// it) links in process with RuntimeStartX64 and a C main, and runs: main
+// gets the envp the kernel passed (the start restores r14 after
+// ergo_rt_init clobbered it), the start's init call carries its relocation
+// (ergo_rt_init points %fs at the thread-0 block, which main's allocation
+// reads), and cc's non-PIE absolute addresses (R_X86_64_32S) resolve to the
+// linked sections. Mutants: objfmt-runtime-start-loses-envp,
+// objfmt-runtime-start-no-init-reloc, objfmt-link-32s-drops-symbol,
+// nativert-freestanding-flags-hosted-half.
+test FreestandingRuntimeLinksAndRuns {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onNativeExecHost {
+		let rt = compileFreestandingRuntime()
+		assert rt.Err == ""
+		let probe = compileCFreestanding("env_probe.c", envProbeC)
+		assert probe.Err == ""
+		let start = try WriteELF64(RuntimeStartX64("main", "ergo_rt_init"))
+		let mut objs = [][]byte{start}.Concat(rt.Objs)
+		objs = objs.Append(probe.Bytes)
+		let linked = try LinkExecutable(LinkELF64, objs, DevStartSym)
+		assert linked.Stats.RelocsApplied == linked.Stats.InputRelocs
+		let dir = try os.Self.HomeDir()
+		try fs.Writes.WriteFileMode("freestanding_prog", linked.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+		let bounded = []string{"--as=268435456", "--cpu=10", "--", dir + "/freestanding_prog"}
+		let cmd = exec.New("/usr/bin/prlimit", bounded).WithEnv("PATH", "/usr/bin:/bin").WithEnv("ERGO_OBJFMT_ENVP", "1")
+		let ran = try exec.Runner.Run(cmd)
+		assert ran.Status == 0
+	}
+}
+
+// LinkRefusesThreadLocalObjects: a thread-local section is a typed NotLinked
+// naming it (op section), never an unknown relocation: the decoder reads
+// the R_X86_64_TPOFF32 access and the link refuses the "WAT" section the
+// thread variable lives in, since the dev-tier start sets up no thread
+// pointer (compiler/nativert's actors stay refused until NB-5). Mutants:
+// objfmt-link-tls-accepted, objfmt-decode-tpoff32-unsupported.
+test LinkRefusesThreadLocalObjects {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onNativeExecHost {
+		let tls = compileCFreestanding("tls_probe.c", threadLocalProbeC)
+		assert tls.Err == ""
+		let start = try WriteELF64(RuntimeStartX64("main", "ergo_rt_init"))
+		let mut op = ""
+		let mut reason = ""
+		let _ = LinkExecutable(LinkELF64, [][]byte{start, tls.Bytes}, DevStartSym) catch {
+		case NotLinked as n:
+			op = n.Op
+			reason = n.Reason
+			Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
+		}
+		assert op == "section"
+		assert strings.Contains(reason, "thread-local section .tdata")
+	}
+}
