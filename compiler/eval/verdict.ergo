@@ -51,6 +51,34 @@ type LawVerdict {
 	VerdictLine     string,
 	Escaped         bool,
 	BodyFalse       bool,
+	InitFault       bool,
+}
+
+// DefectStopsRun is the one decision of whether r stops its package's run:
+// a run out of budget, or a defect raised while the package initialized
+// (before the body ran) stops it. A defect in a test's or law's body fails
+// only that obligation, with its site, and the later ones run: each case
+// runs in a fresh VM whose globals are initialized again (runSingleLawCase).
+// To stop at every defect again, return true for every StatusDefect here.
+func DefectStopsRun(r LawVerdict) bool {
+	r.Status == StatusIncomplete || (r.Status == StatusDefect && r.InitFault)
+}
+
+// OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
+// budget, or a defect raised while the package initialized (initFault, from
+// before an obligation's body ran) stops the package's run. A defect in a
+// test's or law's body fails only that obligation and the later ones run:
+// each obligation starts in a fresh VM whose globals are initialized again
+// (runZeroArgTarget). To stop at every defect again, drop the initFault
+// test here.
+func OutcomeStopsRun(out Outcome, initFault bool) bool {
+	out.Status == StatusIncomplete || (out.Status == StatusDefect && initFault)
+}
+
+// isBodyDefect reports whether r is a defect in its body: a FAIL verdict
+// that lets the run go on, and that makes the run exit 2.
+func isBodyDefect(r LawVerdict) bool {
+	r.Status == StatusDefect && !DefectStopsRun(r)
 }
 
 // SometimesState tracks per-statement hit counts for `sometimes` assertions in one law body.
@@ -412,7 +440,7 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 		}
 		return ("", false)
 	}
-	if r.Status != StatusRefuted || r.Message == "" {
+	if (r.Status != StatusRefuted && !isBodyDefect(r)) || r.Message == "" {
 		return ("", false)
 	}
 	let isLaw = strings.HasPrefix(r.Name, "law ")
@@ -466,6 +494,7 @@ func FormatSummary(results []LawVerdict, source string) ([]string, string, int, 
 	}
 	let mut stdout = slices.WithCapacity[string](results.Len() + 1)
 	let mut failed = 0
+	let mut defected = false
 	for r in results {
 		let (line, decided) = FormatVerdictLine(r, source)
 		if !decided {
@@ -475,12 +504,14 @@ func FormatSummary(results []LawVerdict, source string) ([]string, string, int, 
 		if r.Status != StatusPassed {
 			failed = failed + 1
 		}
+		defected = defected || r.Status == StatusDefect
 	}
 	let n = strconv.Itoa(results.Len())
 	if failed > 0 {
 		let k = strconv.Itoa(failed)
 		stdout = stdout.Append("FAIL (" + k + " of " + n + " tests)")
-		return (stdout, "error: " + k + " of " + n + " tests failed", 1, true)
+		// A run in which a defect happened exits 2, a failed test 1.
+		return (stdout, "error: " + k + " of " + n + " tests failed", if defected { 2 } else { 1 }, true)
 	}
 	stdout = stdout.Append("PASS (" + n + " tests)")
 	(stdout, "", 0, true)
@@ -536,6 +567,7 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		VerdictLine:     "",
 		Escaped:         false,
 		BodyFalse:       false,
+		InitFault:       false,
 	}
 	let failDrawn = LawVerdict{
 		Name:            "law Broken",
@@ -563,6 +595,7 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		VerdictLine:     "",
 		Escaped:         false,
 		BodyFalse:       false,
+		InitFault:       false,
 	}
 	let (l1, ok1) = FormatVerdictLine(passProved, "")
 	assert ok1

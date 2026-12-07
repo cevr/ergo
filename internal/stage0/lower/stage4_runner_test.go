@@ -24,7 +24,8 @@ import (
 // test's index, and the report line the rule gives it.
 type runnerOutcome struct {
 	src string
-	// line is the report line's text (eq) or prefix; defect stops the run.
+	// line is the report line's text (eq) or prefix; defect says the case
+	// printed a defect's FAIL line, so the run exits 2.
 	line   string
 	prefix bool
 	failed bool
@@ -35,30 +36,31 @@ type runnerOutcome struct {
 // position of a body: a pass, a false assert, an escaped typed failure, a
 // defect, a passing and a refuted property, and each of these inside a
 // with body, and a defect that an exit action raises after a false assert
-// (E3a M3: the defect wins, and the run stops).
+// (E3a M3: the defect wins, fails the case, and the run goes on).
 var runnerOutcomes = map[string]runnerOutcome{
 	"pass":        {src: "test T{i} {{ assert {i} == {i} }}", line: "ok T{i}"},
 	"assert":      {src: "test T{i} {{ assert {i} == {i}+1 }}", line: "FAIL T{i}: assert failed at main.ergo:", prefix: true, failed: true},
 	"fail":        {src: "test T{i} {{ try bad() }}", line: "FAIL T{i}: a failure escaped the test at main.ergo:", prefix: true, failed: true},
-	"defect":      {src: "test T{i} {{ assert at([]int{{}}, {i}) == 0 }}", line: "FAIL T{i}: a defect, which stops the run", failed: true, defect: true},
+	"defect":      {src: "test T{i} {{ assert at([]int{{}}, {i}) == 0 }}", line: "FAIL T{i}: defect: runtime error: index out of range [{i}] with length 0 at main.ergo:", prefix: true, failed: true, defect: true},
 	"ppass":       {src: "test T{i}(v int) {{ assert v == v }}", line: "ok T{i} (100 cases)"},
 	"pfail":       {src: "test T{i}(v int, s string) {{ assert v != v }}", line: "FAIL T{i} (case 1 of 100, seed 1, size 0: v = ", prefix: true, failed: true},
 	"withAssert":  {src: "test T{i} {{\n\twith Live {{\n\t\tassert {i} > {i}\n\t}}\n}}", line: "FAIL T{i}: assert failed at main.ergo:", prefix: true, failed: true},
 	"withFail":    {src: "test T{i} {{\n\twith Live {{\n\t\ttry bad()\n\t}}\n}}", line: "FAIL T{i}: a failure escaped the test at main.ergo:", prefix: true, failed: true},
-	"withDefect":  {src: "test T{i} {{\n\twith Live {{\n\t\tassert at([]int{{}}, {i}) == 0\n\t}}\n}}", line: "FAIL T{i}: a defect, which stops the run", failed: true, defect: true},
-	"exitDefect":  {src: "test T{i} {{\n\tscope.OnExit() {{\n\t\tassert at([]int{{}}, {i}) == 0\n\t}}\n\tassert false\n}}", line: "FAIL T{i}: a defect, which stops the run", failed: true, defect: true},
+	"withDefect":  {src: "test T{i} {{\n\twith Live {{\n\t\tassert at([]int{{}}, {i}) == 0\n\t}}\n}}", line: "FAIL T{i}: defect: runtime error: index out of range [{i}] with length 0 at main.ergo:", prefix: true, failed: true, defect: true},
+	"exitDefect":  {src: "test T{i} {{\n\tscope.OnExit() {{\n\t\tassert at([]int{{}}, {i}) == 0\n\t}}\n\tassert false\n}}", line: "FAIL T{i}: defect: runtime error: index out of range [{i}] with length 0 at main.ergo:", prefix: true, failed: true, defect: true},
 	"propertyRow": {src: "test T{i}(n int) {{\n\tif n == n {{\n\t\ttry bad()\n\t}}\n}}", line: "FAIL T{i} (case 1 of 100, seed 1, size 0: n = ", prefix: true, failed: true},
 }
 
 const runnerPrelude = "import scope\nimport time\n\ntype Bad {}\n\nfunc bad() fails Bad { Bad }\n\nfunc at(xs []int, i int) int { xs[i] }\n\nlet Live = context { Scheduler: time.NewManual(0) }\n\nfunc cleanup() {\n\tscope.OnExit() {}\n}\n\nfunc main() needs Console { Console.Println(\"MAIN-MUST-NOT-RUN\") }\n"
 
 // runnerModel is the rule: each test runs once in source order; a pass
-// prints ok; a failed assert, a typed failure or a refuted property fails
-// its test and the run goes on; a defect fails its test and stops the run
-// with exit 2; otherwise the run ends with FAIL (k of n tests) and exit 1,
-// or PASS (n tests) and exit 0.
+// prints ok; a failed assert, a typed failure, a refuted property or a
+// defect fails its test and the run goes on. A defect prints the reason and
+// the faulting expression's site; the run's summary is FAIL (k of n tests)
+// and its exit 2 when any defect happened, else 1, or PASS (n tests) and
+// exit 0.
 func runnerModel(seq []string) (lines []runnerOutcome, exit int) {
-	failed := 0
+	failed, defected := 0, false
 	for i, name := range seq {
 		o := runnerOutcomes[name]
 		o.line = strings.ReplaceAll(o.line, "{i}", strconv.Itoa(i))
@@ -66,12 +68,14 @@ func runnerModel(seq []string) (lines []runnerOutcome, exit int) {
 		if o.failed {
 			failed++
 		}
-		if o.defect {
-			return lines, 2
-		}
+		defected = defected || o.defect
 	}
 	if failed > 0 {
-		return append(lines, runnerOutcome{line: fmt.Sprintf("FAIL (%d of %d tests)", failed, len(seq))}), 1
+		exit = 1
+		if defected {
+			exit = 2
+		}
+		return append(lines, runnerOutcome{line: fmt.Sprintf("FAIL (%d of %d tests)", failed, len(seq))}), exit
 	}
 	return append(lines, runnerOutcome{line: fmt.Sprintf("PASS (%d tests)", len(seq))}), 0
 }
@@ -106,8 +110,8 @@ func runnerSeqs() [][]string {
 // TestTestRunnerModel builds, through LowerTests, one test file per
 // sequence of outcomes (runnerSeqs), runs each test binary and compares
 // its report and exit status with the rule (runnerModel). A run that
-// fails names its count on standard error; a defect leaves the runtime's
-// report; main never runs. The unsplit test took 16.1 s (25.6 s under
+// fails names its count on standard error; a defect prints its reason and
+// site on standard output, not a runtime report; main never runs. The unsplit test took 16.1 s (25.6 s under
 // load), more than a shard's target, so the sequences are a split
 // (check-split-2, batch 9) with the domain of the unsplit test at
 // 0a8e52fd; each part builds its own module. The parts run in the full
@@ -183,7 +187,7 @@ func runnerModelCheck(t *testing.T, seqs [][]string) {
 		switch {
 		case exit == 1 && !strings.Contains(stderr, "tests failed"):
 			okay = false
-		case exit == 2 && !strings.Contains(stderr, "panic: "):
+		case exit == 2 && (strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "tests failed")):
 			okay = false
 		}
 		if !okay {

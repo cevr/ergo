@@ -188,12 +188,12 @@
       ]
     },
     {
-      "name": "defect-continues",
-      "origin": "wf10/l7-eval/EV1",
+      "name": "eval-defect-runs-later",
+      "origin": "wf10 STAGE0-EVAL-DEFECT-ISOLATE (was defect-continues, EV1)",
       "file": "internal/stage0/eval/eval.go",
-      "from": "\t\t\tstopped = \"a defect stopped the run\"",
-      "to": "\t\t\tstopped = \"\"",
-      "rule": "A defect stops the run (runtime.md, Tests 3).",
+      "from": "\t\tcase initStopsRun(initFail, res) && res.Status == Defect:",
+      "to": "\t\tcase res.Status == Defect || initStopsRun(initFail, res):",
+      "rule": "A defect inside a test's or law's body fails only that obligation so the later tests and laws run, while a defect while the package initializes stops the run (runtime.md, Tests 3; decisions.md, Owner direction 2026-12-06).",
       "killers": [
         "internal/stage0/eval:TestRunStopsTheRun"
       ]
@@ -2049,13 +2049,13 @@
       "killers": ["internal/stage0/eval:TestTiersAgree"]
     },
     {
-      "name": "oracle-ft1-defect-decided",
-      "origin": "wf10 ORACLE FT1",
+      "name": "oracle-ft1-defect-undecided",
+      "origin": "wf10 ORACLE FT1 (was oracle-ft1-defect-decided)",
       "file": "internal/stage0/eval/verdict.go",
-      "from": "\tcase Refuted:\n",
-      "to": "\tcase Refuted, Defect:\n",
-      "rule": "A defect stops the native run, so the evaluator does not decide a package with one: the native runner answers it.",
-      "killers": ["internal/stage0/eval:TestTiersAgree"]
+      "from": "\tcase Refuted, Defect:\n",
+      "to": "\tcase Refuted:\n",
+      "rule": "A defect with its own report is a FAIL verdict the run decides and goes on past; only a package-init defect (no report) leaves the package undecided (decisions.md, Owner direction 2026-12-06).",
+      "killers": ["internal/stage0/eval:TestRunStopsTheRun"]
     },
     {
       "name": "oracle-o35-last-release-skipped",

@@ -203,19 +203,10 @@ func (p runnerProgram) source() string {
 func (p runnerProgram) model() (names, statuses []string, minBytes int64) {
 	padBytes := func(n int) int64 { return int64(n) * int64(n+1) / 2 }
 	minBytes = padBytes(p.init)
-	stopped := false
 	add := func(o runnerObligation, status string) {
-		names = append(names, o.name)
-		if stopped {
-			statuses = append(statuses, "not run")
-			return
-		}
-		statuses = append(statuses, status)
+		names, statuses = append(names, o.name), append(statuses, status)
 		if status != "skipped" {
 			minBytes += padBytes(o.work)
-		}
-		if status == "defect" {
-			stopped = true
 		}
 	}
 	for _, o := range p.tests {
@@ -249,8 +240,9 @@ func modelSummary(statuses []string) string {
 // what ergo check reports) over generated programs against the reference
 // model above (plan section 1): a static error runs nothing; a false
 // assert or an escaping typed failure refutes its obligation and the run
-// goes on; a defect stops the run; a skip is never passed; every
-// obligation has one record, in ergo test's order. It then cuts each
+// goes on; a defect in a test's body fails only that obligation and the
+// tests after it run; a skip is never passed; every obligation has one
+// record, in ergo test's order. It then cuts each
 // program's run short at a random point of either budget, the steps or the
 // value bytes, which bound the initializer and each obligation apart: an
 // initializer that needs more stops every obligation (incomplete, then not

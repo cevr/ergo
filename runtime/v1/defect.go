@@ -1,6 +1,8 @@
 package v1
 
 import (
+	"path"
+	"runtime"
 	"strings"
 	"sync/atomic"
 
@@ -203,6 +205,87 @@ func DefectHas[T any](d *Defect) bool {
 	}
 	_, ok := sd.Payload.(T)
 	return ok
+}
+
+// DefectReport is the FAIL-line report of err's first defect, as the test
+// runner writes it: "defect: <reason> at <file>:<line>:<col>". The reason is
+// the text the runtime's report writes after "panic: ". The site is the
+// defect's own position when it carries one (die, unreachable, conversion);
+// otherwise it is the innermost Ergo frame of the defect's stack, whose
+// column a Go stack does not name, so that site ends ":0". It is "" when err
+// holds no defect.
+//
+//ergo:wait none
+func DefectReport(err error) string {
+	c, ok := err.(*rt.Cause)
+	if !ok || c == nil {
+		return ""
+	}
+	for _, r := range c.Reasons {
+		if r.Kind != rt.KindDefect {
+			continue
+		}
+		text := defectReason(err)
+		if _, ok := unwrapDefectValue(r.Value).(runtime.Error); ok && !strings.HasPrefix(text, "runtime error: ") {
+			text = "runtime error: " + text
+		}
+		if site := defectValueSite(r.Value); site != "" {
+			return "defect: " + text + " at " + site
+		}
+		return "defect: " + text
+	}
+	return ""
+}
+
+// unwrapDefectValue is v without the Panic a captured defect carries it in.
+func unwrapDefectValue(v any) any {
+	if p, ok := v.(*Panic); ok && p != nil {
+		return p.Value
+	}
+	return v
+}
+
+// defectValueSite is the source position a defect value carries, "": the
+// value's own position when it is a source defect, else the innermost Ergo
+// frame of its stack.
+func defectValueSite(v any) string {
+	switch x := unwrapDefectValue(v).(type) {
+	case *SourceDefect:
+		if x != nil && x.At != "" {
+			return x.At
+		}
+	case *UnreachableDefect:
+		if x != nil && x.At != "" {
+			return x.At
+		}
+	case *ConversionDefect:
+		if x != nil && x.At != "" {
+			return x.At
+		}
+	}
+	p, ok := v.(*Panic)
+	if !ok || p == nil {
+		return ""
+	}
+	frames := ergoStack(p.Stack)
+	if len(frames) == 0 {
+		return ""
+	}
+	i := strings.LastIndex(frames[0], " at ")
+	if i < 0 {
+		return ""
+	}
+	site := frames[0][i+len(" at "):]
+	if strings.Count(site, ":") < 2 {
+		site += ":0"
+	}
+	// The FAIL line names a source file as the runner's sites do, by its
+	// base name (the stack's file can carry the emitted module's folder).
+	line := strings.LastIndex(site, ":")
+	if colon := strings.LastIndex(site[:line], ":"); colon >= 0 {
+		site = path.Base(site[:colon]) + site[colon:]
+	}
+	return site
 }
 
 // DefectAs returns the payload of d's first deliberate source defect at type T,

@@ -22,15 +22,20 @@ import (
 // self-hosted CLI's `ergo test` (compiler/cmd/ergo, compiler/testexec)
 // with the Go-built bin/ergo, the reference model, over seeded generated
 // packages: tests that pass, fail by an assert and fail by an escaped
-// failure, tests over the forms the evaluator compiles (unions matched by
-// positional, keyed, as and alternative patterns, value matches, mut
-// parameters, borrows of fields and elements, loops over ranges, slices
+// failure, a test or law whose body defects (an index out of range, a
+// division by zero) among the passing and failing ones and with obligations
+// before and after it, tests over the forms the evaluator compiles (unions
+// matched by positional, keyed, as and alternative patterns, value matches,
+// mut parameters, borrows of fields and elements, loops over ranges, slices
 // and maps, closures, catch, tuples, slices, interpolation), each
 // asserting what the generator computed or one off it, laws that hold and
 // that a drawn case refutes, run whole or
 // selected by --run, --law and --skip-law (a name that matches and one that
-// does not). Each side runs in a fresh copy of the package (bin/ergo
-// writes ergo.cases after a refutation). Where the self-hosted runner
+// does not), and, beside the seeds, the one fixed defect program (a body
+// defect between passing tests, a failing test and laws), whose decided
+// text a generator cannot pin. Each side runs in a fresh copy of the
+// package (bin/ergo writes ergo.cases after a refutation). Where the
+// self-hosted runner
 // answers, its stdout, its error line and its exit equal bin/ergo's, the
 // evaluated mark aside (bin/ergo answers some of these with its compiled
 // binary, the self-hosted runner from its evaluator: same verdict, same
@@ -89,6 +94,16 @@ func TestSelfHostedTestAgreesWithErgo(t *testing.T) {
 				t.Errorf("coverage: the evaluator compiled no %s over %d generated packages; compiled %v", k, len(seeds), compiled)
 			}
 		}
+	}
+	// The fixed defect program, beside the seeds: a body defect's decided
+	// text (its reason, its site, the order of the obligations after it,
+	// the exit) must not depend on what the generator draws today.
+	args := []string{"test", "--fresh", "./p"}
+	self := runTestexecCase(t, ctx, selfCLI, fixedDefectProgram, args)
+	ref := runTestexecCase(t, ctx, goCLI, fixedDefectProgram, args)
+	if why := testexecDisagreement(self, ref); why != "" {
+		t.Errorf("defect: %s\nsource (p/p.ergo):\n%s\nargs: %v\n--- self-hosted (exit %d)\n%s--- stderr\n%s--- bin/ergo (exit %d)\n%s--- stderr\n%s\nreplay: go test ./internal/selfhostcheck -run TestSelfHostedTestAgreesWithErgo",
+			why, fixedDefectProgram, args, self.exit, self.stdout, self.stderr, ref.exit, ref.stdout, ref.stderr)
 	}
 }
 
@@ -342,19 +357,35 @@ func genTestexecCase(seed uint64) (string, []string) {
 	var tests, laws []string
 	need := map[string]bool{}
 	var bodies []string
+	defected := false
 	for i := range 1 + r.IntN(6) {
 		name := fmt.Sprintf("T%d", i)
 		tests = append(tests, name)
 		var body string
-		switch k := r.IntN(3 + len(testexecFeatures)); k {
-		case 0:
+		switch k := r.IntN(5 + len(testexecFeatures)); {
+		case k == 0:
 			body = "\tassert v() == 3\n"
-		case 1:
+		case k == 1:
 			body = fmt.Sprintf("\tassert v() == %d\n", 4+r.IntN(5))
-		case 2:
+		case k == 2:
 			body = fmt.Sprintf("\tlet x = try boom(%d)\n\tassert x == 0\n", r.IntN(3))
+		case k == 3 || k == 4:
+			// A body defect among the passing and failing tests: an index
+			// out of range or a division by zero. It is never the first
+			// test, so every defect drawn has an obligation before it, and
+			// a passing test is appended after the tests when one was.
+			if i == 0 {
+				body = "\tassert v() == 3\n"
+				break
+			}
+			defected = true
+			if k == 3 {
+				body = "\tlet xs = []int{}\n\tassert xs[1] == 0\n"
+			} else {
+				body = "\tassert 10 / (v() - 3) == 0\n"
+			}
 		default:
-			f := testexecFeatures[k-3]
+			f := testexecFeatures[k-5]
 			for _, d := range f.decls {
 				need[d] = true
 			}
@@ -368,6 +399,15 @@ func genTestexecCase(seed uint64) (string, []string) {
 		}
 		bodies = append(bodies, fmt.Sprintf("\ntest %s {\n%s}\n", name, body))
 	}
+	if defected {
+		// Z sorts after the drawn names: the usage error's canonical name
+		// list is the discovery order (tests sorted, then laws), and the Go
+		// route's is source order, so an obligation appended after the drawn
+		// ones must sort last too (a follow-up: the two list orders differ
+		// for any program whose declarations are not).
+		tests = append(tests, "ZAfterDefect")
+		bodies = append(bodies, "\ntest ZAfterDefect {\n\tassert v() == 3\n}\n")
+	}
 	var names []string
 	for d := range need {
 		names = append(names, d)
@@ -379,10 +419,18 @@ func genTestexecCase(seed uint64) (string, []string) {
 	for _, body := range bodies {
 		b.WriteString(body)
 	}
+	lawDefected := false
 	for i := range r.IntN(4) {
 		name := fmt.Sprintf("L%d", i)
 		laws = append(laws, name)
-		switch r.IntN(4) {
+		switch k := r.IntN(6); k {
+		case 4:
+			// A law's body defects after the tests: the later laws run.
+			lawDefected = true
+			fmt.Fprintf(&b, "\nlaw %s(x uint8) {\n\tlet ys = []uint8{}\n\tys[1] == x\n}\n", name)
+		case 5:
+			lawDefected = true
+			fmt.Fprintf(&b, "\nlaw %s(x int) {\n\tx / (x - x) == 0\n}\n", name)
 		case 0:
 			fmt.Fprintf(&b, "\nlaw %s(x uint8) {\n\tx == x\n}\n", name)
 		case 1:
@@ -392,6 +440,10 @@ func genTestexecCase(seed uint64) (string, []string) {
 		default:
 			fmt.Fprintf(&b, "\nlaw %s(x int) {\n\tx < %d\n}\n", name, 1+r.IntN(5000))
 		}
+	}
+	if lawDefected {
+		laws = append(laws, "ZAfterDefectLaw")
+		fmt.Fprintf(&b, "\nlaw ZAfterDefectLaw(x uint8) {\n\tx == x\n}\n")
 	}
 	args := []string{"test", "--fresh", "./p"}
 	switch r.IntN(6) {
@@ -412,6 +464,45 @@ func genTestexecCase(seed uint64) (string, []string) {
 	}
 	return b.String(), args
 }
+
+// fixedDefectProgram is STAGE0-EVAL-DEFECT-ISOLATE's defect.ergo, the fixed
+// program of owner q17: a body defect (Divides divides by zero) between a
+// passing test, a law, a failing test and a law after it. It is compared
+// beside the seeds because a defect's decided text (its site, its reason,
+// the order of the obligations after it, the exit) is not something a
+// generator alone pins. The test is named Divides, not Boom, which
+// genTestexecCase declares as its failure type.
+const fixedDefectProgram = `func clamp(n int) int {
+	if n > 294 {
+		return 294
+	}
+	n
+}
+
+test Example() {
+	assert clamp(295) == 294
+}
+
+law Idempotent(n int) {
+	clamp(clamp(n)) == clamp(n)
+}
+
+test Divides(n int) {
+	assert 10 / (n - n) == 0
+}
+
+test Wrong() {
+	assert clamp(1) == 2
+}
+
+test After() {
+	assert true
+}
+
+law Either(a bool, b bool) {
+	a || !a || b
+}
+`
 
 // runTestexecCase runs cli with args in a fresh module holding src as
 // package p, in its own process group, under the kernel memory limit.
