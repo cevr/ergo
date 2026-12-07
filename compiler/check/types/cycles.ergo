@@ -9,6 +9,7 @@
 
 import slices
 import strings
+import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -718,4 +719,861 @@ func ImportPath(p syntax.Parsed, name string) string {
 		}
 	}
 	""
+}
+
+// ValueCycle is one reported value or defined-type declaration cycle
+// (R2'; S108 at the first member's name): "Name contains itself by
+// value…" or "Name is defined over itself…".
+type ValueCycle { File int, Offset int, Length int, Message string }
+
+type valEdge { to int, value bool, argument bool, path string }
+
+type valOrigin {
+	declIdx     int,
+	file        int,
+	name        string,
+	nameNode    dense.ID[syntax.Node],
+	pnames      []string,
+	isDefined   bool,
+	isStruct    bool,
+	definedType dense.Opt[store.TKey],
+	fields      []dense.ID[store.TKey],
+}
+
+type valGroup { members []int, value bool }
+
+func monoBadGens(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) []bool {
+	let mut ownMap = false
+	match store.Lookup(s, "Map") {
+	case option.Some{d}:
+		ownMap = store.KindName(int(store.DeclOf(s, d).Kind)) == "type"
+	case option.None:
+	}
+	let gens = gensOf(files)
+	let mut c = cyc{s: s, files: files, gens: gens, kinds: kinds, ext: ext, foreign: foreign, deps: deps, ownMap: ownMap, m: mono{edges: []monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: solve{s: s, gens: gens, genAt: genSide(s, files, gens), ext: ext, sv: solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: kinds}}
+	let mut next = 0
+	for i, g in gens {
+		let mut verts = []int{}
+		for j, _ in g.params {
+			verts = verts.Append(g.base + j)
+		}
+		next = g.base + g.params.Len()
+		let o = owner{names: g.params, verts: verts, typed: typedOf(kinds.Of[i]), kinds: kinds.Of[i]}
+		match syntax.ViewOf(files[g.file].Tree, g.body) {
+		case syntax.FieldList:
+			cfields(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
+		case _:
+			cwalk(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
+		}
+	}
+	let mut t = tarjan{index: []int{}, low: []int{}, on: []bool{}, comp: []int{}, stack: []int{}, next: 0, ncomp: 0}
+	for _ in 0..next {
+		t.index = t.index.Append(-1)
+		t.low = t.low.Append(0)
+		t.on = t.on.Append(false)
+		t.comp = t.comp.Append(-1)
+	}
+	for e in c.m.edges {
+		for v in []int{e.from, e.to} {
+			if t.index[v] < 0 {
+				visit(c.m, &t, v)
+			}
+		}
+	}
+	let mut badComp = slices.Repeat([]bool{false}, t.ncomp)
+	for e in c.m.edges {
+		if e.weight != 0 && t.comp[e.from] == t.comp[e.to] && t.comp[e.from] >= 0 {
+			badComp[t.comp[e.from]] = true
+		}
+	}
+	let mut bad = slices.Repeat([]bool{false}, gens.Len())
+	for i, g in gens {
+		for j, _ in g.params {
+			let comp = t.comp[g.base+j]
+			if comp >= 0 && badComp[comp] {
+				bad[i] = true
+				break
+			}
+		}
+	}
+	bad
+}
+
+func unwrapLocalAlias(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, isAlias []bool, aliasExpr []dense.Opt[syntax.Node], fileOf []int, paramsOf [][]string, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut cur = t
+	let mut seen = []int{}
+	for _ in 0..25 {
+		if isInvalid(*s, cur) {
+			return cur
+		}
+		match Nominal(*s, cur) {
+		case option.Some{ref}:
+			if ref.Import == uint32(0) {
+				let dj = int(ref.Decl)
+				if dj >= 0 && dj < isAlias.Len() && isAlias[dj] {
+					if slices.Contains(seen, dj) {
+						return invalidType(s)
+					}
+					seen = seen.Append(dj)
+					let aenv = NewEnv(*s, files, files[fileOf[dj]], paramsOf[dj], kinds, ext, foreign, deps)
+					let ae = match dense.Unpack(aliasExpr[dj]) {
+					case option.Some{aen}:
+						aen
+					case option.None:
+						return invalidType(s)
+					}
+					let bt = Resolve(s, aenv, ae)
+					if isInvalid(*s, bt) {
+						return invalidType(s)
+					}
+					cur = if store.KindOfType(*s, cur) == store.KInstance { store.TSubst(s, bt, store.OperandsOf(*s, cur)) } else { bt }
+					continue
+				}
+			}
+		case option.None:
+		}
+		return cur
+	}
+	cur
+}
+
+func valTarjan(g [][]valEdge, keep func(int, valEdge) bool) ([][]int, []int, []bool) {
+	let n = g.Len()
+	let mut index = slices.Repeat([]int{0}, n)
+	let mut low = slices.Repeat([]int{0}, n)
+	let mut at = slices.Repeat([]int{0}, n)
+	let mut on = slices.Repeat([]bool{false}, n)
+	let mut stack = []int{}
+	let mut all = [][]int{}
+	let mut infinite = []bool{}
+	let mut serial = 0
+	for root in 0..n {
+		if index[root] != 0 {
+			continue
+		}
+		let mut workNode = []int{root}
+		let mut workNext = []int{0}
+		serial = serial + 1
+		index[root] = serial
+		low[root] = serial
+		on[root] = true
+		stack = stack.Append(root)
+		for workNode.Len() > 0 {
+			let top = workNode.Len() - 1
+			let u = workNode[top]
+			let ni = workNext[top]
+			if ni < g[u].Len() {
+				let e = g[u][ni]
+				workNext[top] = ni + 1
+				if !keep(u, e) {
+					continue
+				}
+				if index[e.to] == 0 {
+					serial = serial + 1
+					index[e.to] = serial
+					low[e.to] = serial
+					on[e.to] = true
+					stack = stack.Append(e.to)
+					workNode = workNode.Append(e.to)
+					workNext = workNext.Append(0)
+				} else if on[e.to] {
+					if index[e.to] < low[u] {
+						low[u] = index[e.to]
+					}
+				}
+				continue
+			}
+			workNode = workNode[0:top]
+			workNext = workNext[0:top]
+			if workNode.Len() > 0 {
+				let p = workNode[workNode.Len()-1]
+				if low[u] < low[p] {
+					low[p] = low[u]
+				}
+			}
+			if low[u] != index[u] {
+				continue
+			}
+			let mut group = []int{}
+			for {
+				let m = stack[stack.Len()-1]
+				stack = stack[0 : stack.Len()-1]
+				on[m] = false
+				at[m] = all.Len()
+				group = group.Append(m)
+				if m == u {
+					break
+				}
+			}
+			let mut cyclic = group.Len() > 1
+			for e in g[u] {
+				if e.to == u && keep(u, e) {
+					cyclic = true
+				}
+			}
+			all = all.Append(group)
+			infinite = infinite.Append(cyclic)
+		}
+	}
+	(all, at, infinite)
+}
+
+func findParent(parent mut []int, x int) int {
+	let mut cur = x
+	for (*parent)[cur] != cur {
+		(*parent)[cur] = (*parent)[(*parent)[cur]]
+		cur = (*parent)[cur]
+	}
+	cur
+}
+
+func directStructKeys(files []syntax.Parsed) []string {
+	let mut names = []string{}
+	let mut filesOf = []int{}
+	let mut offsets = []int{}
+	let mut specs = []dense.ID[syntax.Node]{}
+	let mut index = Map[string, int]{}
+	for f, p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if isSome(dense.Unpack(td.TypeParams)) {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				if syntax.KindOf(p.Tree, sp) == syntax.KStructType {
+					let nm = nameText(p, td.Name)
+					index[nm] = names.Len()
+					names = names.Append(nm)
+					filesOf = filesOf.Append(f)
+					offsets = offsets.Append(syntax.NodePos(p, td.Name))
+					specs = specs.Append(sp)
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut g = [][]valEdge{}
+	for i in 0..names.Len() {
+		let p = files[filesOf[i]]
+		let mut out = []valEdge{}
+		match syntax.ViewOf(p.Tree, syntax.StructTypeOf(p.Tree, specs[i]).Fields) {
+		case syntax.FieldList as fl:
+			for j in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+				case syntax.Field as fd:
+					match dense.Unpack(fd.Type) {
+					case option.Some{ty}:
+						directStructEdges(p, index, ty, &out)
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+		g = g.Append(out)
+	}
+	let (comps, _, inf) = valTarjan(g, func(_ int, _ valEdge) bool { true })
+	let mut keys = []string{}
+	for ci, comp in comps {
+		if !inf[ci] {
+			continue
+		}
+		let mut ms = []string{}
+		let mut first = comp[0]
+		for idx in comp {
+			ms = ms.Append(names[idx])
+			if strings.Compare(names[idx], names[first]) < 0 {
+				first = idx
+			}
+		}
+		let sorted = slices.Sort(ms)
+		let others = sorted[1:sorted.Len()]
+		let withText = if others.Len() > 0 { " with " + strings.Join(others, ", ") } else { "" }
+		let msg = "\(names[first]) contains itself by value\(withText), through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+		keys = keys.Append("\(filesOf[first]):\(offsets[first]):\(msg)")
+	}
+	keys
+}
+
+func directStructEdges(p syntax.Parsed, index Map[string, int], ty dense.ID[syntax.Node], out mut []valEdge) {
+	match syntax.ViewOf(p.Tree, ty) {
+	case syntax.Name:
+		match index.Get(nameText(p, ty)) {
+		case option.Some{j}:
+			*out = (*out).Append(valEdge{to: j, value: true, argument: false, path: ""})
+		case option.None:
+		}
+	case syntax.TupleExpr as tt:
+		for i in 0..syntax.Len(tt.Elts) {
+			directStructEdges(p, index, syntax.Item(p.Tree, tt.Elts, i), out)
+		}
+	case _:
+	}
+}
+
+// ValueCycles returns the E1c/R2' value and defined-type declaration
+// cycles of the package (Stage 0 entry.go checkRecursiveStructs),
+// skipping pure non-generic record cycles already reported by
+// diag.RecursiveRecords.
+func ValueCycles(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) []ValueCycle {
+	let mut st = s
+	let nDecls = store.NumDecls(st)
+	let badGen = monoBadGens(st, files, kinds, ext, foreign, deps)
+	let gens = gensOf(files)
+	let mut monoBadDecl = slices.Repeat([]bool{false}, nDecls)
+	for gi, g in gens {
+		if gi < badGen.Len() && badGen[gi] {
+			let p = files[g.file]
+			match store.Lookup(st, nameText(p, g.name)) {
+			case option.Some{d}:
+				let di = dense.Index(d)
+				if di >= 0 && di < nDecls {
+					monoBadDecl[di] = true
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut isAlias = slices.Repeat([]bool{false}, nDecls)
+	let mut aliasExpr = slices.Repeat([]dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, nDecls)
+	let mut fileOf = slices.Repeat([]int{0}, nDecls)
+	let mut paramsOf = [][]string{}
+	for _ in 0..nDecls {
+		paramsOf = paramsOf.Append([]string{})
+	}
+	for file, p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in topDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || bind.Aliased(p, dn) {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			let di = match store.Lookup(st, nameText(p, td.Name)) {
+			case option.Some{d}:
+				dense.Index(d)
+			case option.None:
+				-1
+			}
+			if di < 0 || di >= nDecls {
+				continue
+			}
+			fileOf[di] = file
+			paramsOf[di] = match dense.Unpack(td.TypeParams) {
+			case option.Some{tp}:
+				BracketNames(p, tp)
+			case option.None:
+				[]string{}
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				match syntax.ViewOf(p.Tree, sp) {
+				case syntax.InterfaceType as it:
+					let ms = listIDs(p, it.Members)
+					if ms.Len() == 1 {
+						let mk = syntax.KindOf(p.Tree, ms[0])
+						if mk != syntax.KVariantSpec && mk != syntax.KField && mk != syntax.KLawDecl && mk != syntax.KTestDecl {
+							isAlias[di] = true
+							aliasExpr[di] = dense.OptOf(ms[0])
+						}
+					}
+				case _:
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut origins = []valOrigin{}
+	let mut declToOrigin = slices.Repeat([]int{-1}, nDecls)
+	let prelude = store.PathOf(st) == "prelude"
+	let mut structFieldsRaw = [][]dense.ID[syntax.Node]{}
+	let mut structIncludeRaw = [][]dense.ID[syntax.Node]{}
+	for file, p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in topDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || bind.Aliased(p, dn) {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			let tname = nameText(p, td.Name)
+			let di = match store.Lookup(st, tname) {
+			case option.Some{d}:
+				dense.Index(d)
+			case option.None:
+				-1
+			}
+			if di < 0 || di >= nDecls || isAlias[di] || monoBadDecl[di] {
+				continue
+			}
+			let pnames = paramsOf[di]
+			let env = NewEnv(st, files, p, pnames, kinds, ext, foreign, deps)
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				let sk = syntax.KindOf(p.Tree, sp)
+				if sk == syntax.KStructType {
+					let snode = syntax.StructTypeOf(p.Tree, sp)
+					if prelude && tname == "Never" && pnames.Len() == 0 && fieldCount(p, snode.Fields) == 0 {
+						continue
+					}
+					declToOrigin[di] = origins.Len()
+					let mut flds = []dense.ID[store.TKey]{}
+					let mut incs = []dense.ID[syntax.Node]{}
+					if syntax.KindOf(p.Tree, snode.Fields) == syntax.KFieldList {
+						let fl = syntax.FieldListOf(p.Tree, snode.Fields)
+						for fi in 0..syntax.Len(fl.List) {
+							let fn = syntax.Item(p.Tree, fl.List, fi)
+							if syntax.KindOf(p.Tree, fn) != syntax.KField {
+								continue
+							}
+							let fd = syntax.FieldOf(p.Tree, fn)
+							match dense.Unpack(fd.Type) {
+							case option.Some{ft}:
+								if fd.Dots >= 0 {
+									incs = incs.Append(ft)
+								} else {
+									let resolved = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, env, ft))
+									for _ in 0..syntax.Len(fd.Names) {
+										flds = flds.Append(resolved)
+									}
+								}
+							case option.None:
+							}
+						}
+					}
+					origins = origins.Append(valOrigin{declIdx: di, file: file, name: tname, nameNode: td.Name, pnames: pnames, isDefined: false, isStruct: true, definedType: dense.NoID[store.TKey](), fields: flds})
+					structFieldsRaw = structFieldsRaw.Append([]dense.ID[syntax.Node]{})
+					structIncludeRaw = structIncludeRaw.Append(incs)
+				} else if sk == syntax.KInterfaceType {
+					let it = syntax.InterfaceTypeOf(p.Tree, sp)
+					for m in listIDs(p, it.Members) {
+						match syntax.ViewOf(p.Tree, m) {
+						case syntax.VariantSpec as vs:
+							let vname = nameText(p, vs.Name)
+							match store.Lookup(st, vname) {
+							case option.Some{vd}:
+								let vdi = dense.Index(vd)
+								if vdi >= 0 && vdi < nDecls && vdi != di && !monoBadDecl[vdi] {
+									let used = mentioned(p, vs.Fields)
+									let mut vp = []string{}
+									for n in pnames {
+										if contains(used, n) {
+											vp = vp.Append(n)
+										}
+									}
+									let venv = NewEnv(st, files, p, vp, kinds, ext, foreign, deps)
+									let mut flds = []dense.ID[store.TKey]{}
+									let mut incs = []dense.ID[syntax.Node]{}
+									if syntax.KindOf(p.Tree, vs.Fields) == syntax.KFieldList {
+										let fl = syntax.FieldListOf(p.Tree, vs.Fields)
+										for fi in 0..syntax.Len(fl.List) {
+											let fn = syntax.Item(p.Tree, fl.List, fi)
+											if syntax.KindOf(p.Tree, fn) != syntax.KField {
+												continue
+											}
+											let fd = syntax.FieldOf(p.Tree, fn)
+											match dense.Unpack(fd.Type) {
+											case option.Some{ft}:
+												if fd.Dots >= 0 {
+													incs = incs.Append(ft)
+												} else {
+													let resolved = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, venv, ft))
+													for _ in 0..syntax.Len(fd.Names) {
+														flds = flds.Append(resolved)
+													}
+												}
+											case option.None:
+											}
+										}
+									}
+									declToOrigin[vdi] = origins.Len()
+									origins = origins.Append(valOrigin{declIdx: vdi, file: file, name: vname, nameNode: vs.Name, pnames: vp, isDefined: false, isStruct: true, definedType: dense.NoID[store.TKey](), fields: flds})
+									structFieldsRaw = structFieldsRaw.Append([]dense.ID[syntax.Node]{})
+									structIncludeRaw = structIncludeRaw.Append(incs)
+								}
+							case option.None:
+							}
+						case _:
+						}
+					}
+				} else if sk != syntax.KMachineType {
+					let bt = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, env, sp))
+					declToOrigin[di] = origins.Len()
+					origins = origins.Append(valOrigin{declIdx: di, file: file, name: tname, nameNode: td.Name, pnames: pnames, isDefined: true, isStruct: false, definedType: dense.OptOf(bt), fields: []dense.ID[store.TKey]{}})
+					structFieldsRaw = structFieldsRaw.Append([]dense.ID[syntax.Node]{})
+					structIncludeRaw = structIncludeRaw.Append([]dense.ID[syntax.Node]{})
+				}
+			case option.None:
+			}
+		}
+	}
+	// Splice non-cyclic local record includes (..R) into struct fields,
+	// matching Stage 0 expandIncludes before checkRecursiveStructs.
+	for oi in 0..origins.Len() {
+		if structIncludeRaw[oi].Len() == 0 {
+			continue
+		}
+		let mut expanded = origins[oi].fields
+		let p = files[origins[oi].file]
+		let env = NewEnv(st, files, p, origins[oi].pnames, kinds, ext, foreign, deps)
+		for incNode in structIncludeRaw[oi] {
+			let ty = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, env, incNode))
+			let mut queue = []dense.ID[store.TKey]{ty}
+			let mut seen = []int{oi}
+			for queue.Len() > 0 {
+				let qt = queue[0]
+				queue = queue[1:queue.Len()]
+				match Nominal(st, qt) {
+				case option.Some{ref}:
+					if ref.Import == uint32(0) {
+						let ti = declToOrigin[int(ref.Decl)]
+						if ti >= 0 && origins[ti].isStruct && !slices.Contains(seen, ti) {
+							seen = seen.Append(ti)
+							let targs = if store.KindOfType(st, qt) == store.KInstance { store.OperandsOf(st, qt) } else { []dense.ID[store.TKey]{} }
+							for gf in origins[ti].fields {
+								let sf = if targs.Len() > 0 { store.TSubst(&st, gf, targs) } else { gf }
+								expanded = expanded.Append(sf)
+							}
+							let tp = files[origins[ti].file]
+							let tenv = NewEnv(st, files, tp, origins[ti].pnames, kinds, ext, foreign, deps)
+							for inc2 in structIncludeRaw[ti] {
+								let sub = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, tenv, inc2))
+								let subSubst = if targs.Len() > 0 { store.TSubst(&st, sub, targs) } else { sub }
+								queue = queue.Append(subSubst)
+							}
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+		origins[oi] = valOrigin{..origins[oi], fields: expanded}
+	}
+	let mut nodeKeys = []dense.ID[store.TKey]{}
+	let mut nodeOrig = []int{}
+	let mut graph = [][]valEdge{}
+	let mut indices = Map[int, int]{}
+	let mut identities = []int{}
+	let mut paramBase = 10000
+	for oi, o in origins {
+		let kt = if o.pnames.Len() == 0 {
+			store.TNamed(&st, store.DeclAt(st, o.declIdx))
+		} else {
+			let mut args = []dense.ID[store.TKey]{}
+			for pi in 0..o.pnames.Len() {
+				args = args.Append(store.TParam(&st, paramBase+pi))
+			}
+			paramBase = paramBase + o.pnames.Len()
+			store.TInstance(&st, store.XRef{Import: uint32(0), Decl: uint32(o.declIdx)}, args)
+		}
+		let ni = nodeKeys.Len()
+		indices[dense.Index(kt)] = ni
+		nodeKeys = nodeKeys.Append(kt)
+		nodeOrig = nodeOrig.Append(oi)
+		graph = graph.Append([]valEdge{})
+		identities = identities.Append(ni)
+	}
+	let mut ni = 0
+	for ni < nodeKeys.Len() {
+		let nt = nodeKeys[ni]
+		let oi = nodeOrig[ni]
+		let o = origins[oi]
+		let args = if store.KindOfType(st, nt) == store.KInstance { store.OperandsOf(st, nt) } else { []dense.ID[store.TKey]{} }
+		let mut workWritten = []dense.Opt[store.TKey]{}
+		let mut workActual = []dense.ID[store.TKey]{}
+		let mut workValue = []bool{}
+		let mut workArg = []bool{}
+		let mut workPath = []string{}
+		if o.isDefined {
+			match dense.Unpack(o.definedType) {
+			case option.Some{w}:
+				if !isInvalid(st, w) {
+					let act = if args.Len() > 0 { store.TSubst(&st, w, args) } else { w }
+					workWritten = workWritten.Append(dense.OptOf(w))
+					workActual = workActual.Append(act)
+					workValue = workValue.Append(false)
+					workArg = workArg.Append(false)
+					workPath = workPath.Append("")
+				}
+			case option.None:
+			}
+		} else if o.isStruct {
+			for fi, w in o.fields {
+				if !isInvalid(st, w) {
+					let act = if args.Len() > 0 { store.TSubst(&st, w, args) } else { w }
+					workWritten = workWritten.Append(dense.OptOf(w))
+					workActual = workActual.Append(act)
+					workValue = workValue.Append(true)
+					workArg = workArg.Append(false)
+					workPath = workPath.Append("{\(fi)")
+				}
+			}
+		}
+		for workActual.Len() > 0 {
+			let top = workActual.Len() - 1
+			let written = workWritten[top]
+			let actual = workActual[top]
+			let value = workValue[top]
+			let argFlag = workArg[top] || match dense.Unpack(written) {
+			case option.Some{wt}:
+				store.KindOfType(st, wt) == store.KParam
+			case option.None:
+				false
+			}
+			let path = workPath[top]
+			workWritten = workWritten[0:top]
+			workActual = workActual[0:top]
+			workValue = workValue[0:top]
+			workArg = workArg[0:top]
+			workPath = workPath[0:top]
+			if isInvalid(st, actual) {
+				continue
+			}
+			let ak = store.KindOfType(st, actual)
+			if ak == store.KNamed || ak == store.KInstance {
+				match Nominal(st, actual) {
+				case option.Some{ref}:
+					if ref.Import == uint32(0) {
+						let toi = declToOrigin[int(ref.Decl)]
+						if toi >= 0 {
+							let to = origins[toi]
+							if to.isDefined || to.isStruct {
+								let canon = if ak == store.KNamed && to.pnames.Len() > 0 {
+									identities[toi]
+								} else {
+									let keyIdx = dense.Index(actual)
+									match indices.Get(keyIdx) {
+									case option.Some{existing}:
+										existing
+									case option.None:
+										let idx = nodeKeys.Len()
+										indices[keyIdx] = idx
+										nodeKeys = nodeKeys.Append(actual)
+										nodeOrig = nodeOrig.Append(toi)
+										graph = graph.Append([]valEdge{})
+										idx
+									}
+								}
+								graph[ni] = graph[ni].Append(valEdge{to: canon, value: value, argument: argFlag, path: path})
+							}
+						}
+					}
+				case option.None:
+				}
+			} else if ak == store.KTuple {
+				let aOps = store.OperandsOf(st, actual)
+				let wOps = match dense.Unpack(written) {
+				case option.Some{wt}:
+					if store.KindOfType(st, wt) == store.KTuple { store.OperandsOf(st, wt) } else { []dense.ID[store.TKey]{} }
+				case option.None:
+					[]dense.ID[store.TKey]{}
+				}
+				for j in 0..aOps.Len() {
+					let tmpl = if j < wOps.Len() { dense.OptOf(wOps[j]) } else { dense.NoID[store.TKey]() }
+					workWritten = workWritten.Append(tmpl)
+					workActual = workActual.Append(aOps[j])
+					workValue = workValue.Append(true)
+					workArg = workArg.Append(argFlag)
+					workPath = workPath.Append("\(path)(\(j)")
+				}
+			}
+		}
+		ni = ni + 1
+	}
+	let (cycles, home, infinite) = valTarjan(graph, func(_ int, _ valEdge) bool { true })
+	let mut intrinsic = slices.Repeat([]bool{false}, origins.Len())
+	for d, id in identities {
+		intrinsic[d] = infinite[home[id]]
+	}
+	let mut relation = [][]valEdge{}
+	for _ in 0..origins.Len() {
+		relation = relation.Append([]valEdge{})
+	}
+	for d, id in identities {
+		if !intrinsic[d] {
+			continue
+		}
+		for n in cycles[home[id]] {
+			let eo = nodeOrig[n]
+			if eo >= 0 && intrinsic[eo] {
+				relation[d] = relation[d].Append(valEdge{to: eo, value: false, argument: false, path: ""})
+			}
+		}
+	}
+	let mut reports = []valGroup{}
+	let (groups, _, _) = valTarjan(relation, func(_ int, _ valEdge) bool { true })
+	for members in groups {
+		if members.Len() == 0 || !intrinsic[members[0]] {
+			continue
+		}
+		let mut val = false
+		for d in members {
+			for n in cycles[home[identities[d]]] {
+				for e in graph[n] {
+					if e.value && home[n] == home[e.to] {
+						val = true
+					}
+				}
+			}
+		}
+		reports = reports.Append(valGroup{members: members, value: val})
+	}
+	let mut intrinsicPaths = Map[string, bool]{}
+	for d, id in identities {
+		if !intrinsic[d] {
+			continue
+		}
+		for e in graph[id] {
+			if home[e.to] == home[id] {
+				intrinsicPaths["\(d):\(e.path)"] = true
+			}
+		}
+	}
+	let keepOrphan = func(n int, e valEdge) bool {
+		if e.argument {
+			return true
+		}
+		let d = nodeOrig[n]
+		if d < 0 {
+			return true
+		}
+		!isSome(intrinsicPaths.Get("\(d):\(e.path)"))
+	}
+	let (orphans, orphanAt, orphanInfinite) = valTarjan(graph, keepOrphan)
+	let mut parent = []int{}
+	for d in 0..origins.Len() {
+		parent = parent.Append(d)
+	}
+	let mut orphanGroups = []valGroup{}
+	for id, cyc in orphans {
+		if !orphanInfinite[id] {
+			continue
+		}
+		let mut val = false
+		let mut ms = []int{}
+		for n in cyc {
+			for e in graph[n] {
+				if !keepOrphan(n, e) || orphanAt[n] != orphanAt[e.to] {
+					continue
+				}
+				if e.value {
+					val = true
+				}
+				let d = nodeOrig[n]
+				if d >= 0 && !e.argument {
+					ms = ms.Append(d)
+				}
+			}
+		}
+		if ms.Len() == 0 {
+			continue
+		}
+		let r0 = findParent(&parent, ms[0])
+		for k in 1..ms.Len() {
+			let rk = findParent(&parent, ms[k])
+			parent[rk] = r0
+		}
+		orphanGroups = orphanGroups.Append(valGroup{members: ms, value: val})
+	}
+	let mut mergedOrder = []int{}
+	let mut mergedMap = Map[int, valGroup]{}
+	for g in orphanGroups {
+		let root = findParent(&parent, g.members[0])
+		match mergedMap.Get(root) {
+		case option.Some{prev}:
+			let mut ms = prev.members
+			for m in g.members {
+				ms = ms.Append(m)
+			}
+			mergedMap[root] = valGroup{members: ms, value: prev.value || g.value}
+		case option.None:
+			mergedOrder = mergedOrder.Append(root)
+			mergedMap[root] = g
+		}
+	}
+	for root in mergedOrder {
+		match mergedMap.Get(root) {
+		case option.Some{g}:
+			reports = reports.Append(g)
+		case option.None:
+		}
+	}
+	let covered = directStructKeys(files)
+	let mut rawOut = []ValueCycle{}
+	for g in reports {
+		let sortedIdx = slices.SortFunc(g.members, func(a int, b int) int { strings.Compare(origins[a].name, origins[b].name) })
+		let mut uniq = []int{}
+		for m in sortedIdx {
+			if uniq.Len() == 0 || uniq[uniq.Len()-1] != m {
+				uniq = uniq.Append(m)
+			}
+		}
+		if uniq.Len() == 0 {
+			continue
+		}
+		let first = origins[uniq[0]]
+		let mut others = []string{}
+		for k in 1..uniq.Len() {
+			others = others.Append(origins[uniq[k]].name)
+		}
+		let withText = if others.Len() > 0 { " with " + strings.Join(others, ", ") } else { "" }
+		let msg = if g.value {
+			"\(first.name) contains itself by value\(withText), through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+		} else {
+			"\(first.name) is defined over itself\(withText) (types.md, Defined types)"
+		}
+		let p = files[first.file]
+		let off = syntax.NodePos(p, first.nameNode)
+		let key = "\(first.file):\(off):\(msg)"
+		if slices.Contains(covered, key) {
+			continue
+		}
+		rawOut = rawOut.Append(ValueCycle{File: first.file, Offset: off, Length: syntax.NodeEnd(p, first.nameNode) - off, Message: msg})
+	}
+	let sortedOut = slices.SortFunc(rawOut, func(a ValueCycle, b ValueCycle) int { strings.Compare(a.Message, b.Message) })
+	let mut out = []ValueCycle{}
+	for c in sortedOut {
+		if out.Len() == 0 || out[out.Len()-1].Message != c.Message {
+			out = out.Append(c)
+		}
+	}
+	out
+}
+
+// ValueAndDefinedCyclesAreRefused: E1c/R2' value and defined-type
+// cycles (defined over itself, generic record, swapped type arguments,
+// concrete self instance, tuple defined self, R2/P5 orphan behind
+// intrinsic) are S108 at the first member's name; finite generic and
+// slice cycles are admitted.
+test ValueAndDefinedCyclesAreRefused {
+	let check = func(src string) string {
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+		let kinds = SolveKinds(s, files, []Ext{})
+		let cs = ValueCycles(s, files, kinds, []Ext{}, []Foreign{}, []Iface{})
+		let mut out = []string{}
+		for c in cs {
+			out = out.Append("\(c.Offset) S108 \(c.Message)")
+		}
+		strings.Join(out, "\n")
+	}
+	assert check("type Abc Abc\n") == "5 S108 Abc is defined over itself (types.md, Defined types)"
+	assert check("type Loop[T] { Next Loop[T] }\n") == "5 S108 Loop contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type Pair[T, U] { Next Pair[U, T] }\n") == "5 S108 Pair contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type P[T] { A T, B P[int] }\n") == "5 S108 P contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type A (A, int)\n") == "5 S108 A contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type D0[T] { F0 D0[T], F1 D0[int] }\n") == "5 S108 D0 contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type D0[T] { F0 D2[T] }\ntype D1[T] { F0 D2[int] }\ntype D2[T] { F0 D0[T], F1 D1[int] }\n") == "5 S108 D0 contains itself by value with D2, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)\n29 S108 D1 contains itself by value with D2, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type W[T] { V T }\ntype Ok { F W[int], Xs []Ok }\n") == ""
 }
