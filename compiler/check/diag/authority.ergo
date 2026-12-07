@@ -682,16 +682,9 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 					special = authSpecialContextKeyKind(p, key, imps)
 				}
 			}
-			if special == "Ambient" {
-				let at = syntax.NodePos(p, val)
-				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds Ambient: its one provider is the program entry, for a main that lists it (stdlib.md, Host packages 3)")
-			} else if special == "TestAmbient" {
-				let at = syntax.NodePos(p, val)
-				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds TestAmbient: its one provider is the test runner, for a named context whose header says needs TestAmbient (rows.md, Test's ambient)")
-			} else if special == "TestLoopback" {
-				let at = syntax.NodePos(p, val)
-				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds TestLoopback: its one provider is the test runner (rows.md, Test loopback)")
-			} else if special == "go.Foreign" {
+			// Ambient, TestAmbient and TestLoopback as keys are contexts.ergo's
+			// (entries, hostOnly), which knows a package's own type of the name.
+			if special == "go.Foreign" {
 				let at = syntax.NodePos(p, val)
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds go.Foreign: its one provider is the program entry, for a main that lists it (rows.md, Capability rows 4)")
 			}
@@ -1825,11 +1818,9 @@ law AuthorityAndFieldVisibilityRefusalsHold(seed int) {
 	let sealedImpl = authCheckPair(libSrc, "import lib\ntype Mine {} implements lib.Ops\n")
 	let unkPkg = authCheckPair(libSrc, "func f(v lib.Impl) int { v.inner() }\n")
 	let bareHost = authCheckPair(libSrc, "import lib\nfunc f() lib.Q { lib.Q }\n")
-	let ambEntry = authCheckPair(libSrc, "type Fake {}\nfunc f() { with context { Ambient: Fake } {} }\n")
 	let taOutside = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\nfunc f() { with onDisk {} }\n")
 	let taEmbed = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\nlet emb = context { onDisk }\n")
 	let taValue = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\ntest T { let v Context[int] = onDisk\n let _ = v }\n")
-	let taForged = authCheckPair(libSrc, "type Fake {}\ntest T { with context { TestAmbient: Fake } {} }\n")
 	let untyped = authCheckPair(libSrc, "let Z\n")
 	let okExported = authCheckPair(libSrc, "import lib\nfunc f(q lib.Q, o lib.Ops, v lib.Impl) int { q.N + o.Outer() + v.Outer() }\n")
 	let okInside = authCheckPair(libSrc, "type Q { N int, units int }\nfunc f(q Q) int { q.units }\n")
@@ -1849,11 +1840,9 @@ law AuthorityAndFieldVisibilityRefusalsHold(seed int) {
 		authHas(sealedImpl, "S106", "so only a type of package lib implements it") &&
 		authHas(unkPkg, "S104", "unknown package lib") &&
 		authHas(bareHost, "S114", "lib.Q has an unexported field, so only package lib builds it; use lib.ParseQ") &&
-		authHas(ambEntry, "S106", "no context binds Ambient") &&
 		authHas(taOutside, "S102", "context onDisk needs TestAmbient") &&
 		authHas(taEmbed, "S108", "context onDisk needs TestAmbient and is not embedded") &&
 		authHas(taValue, "S108", "a Context value cannot hold context onDisk") &&
-		authHas(taForged, "S106", "no context binds TestAmbient") &&
 		authHas(untyped, "S108", "let Z needs a type or a value") &&
 		okExported.Len() == 0 &&
 		okInside.Len() == 0 &&
