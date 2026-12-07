@@ -1,0 +1,1184 @@
+// Package automations folds alarms (at, after, every), detached interval
+// monitors and pool or Sabbath held-start latches into one Automations
+// operation type over the unified event log. Items that come due for one
+// session join one outbox lane, and a lane stages them into a single
+// BatchedLetter: DrainDue deletes nothing, and AckLetter deletes only what
+// its letter delivered. A monitor runs detached from the scheduler tick: its
+// check reports later, a late check delays no sibling item, and a crash
+// re-folds the same letter from the StoredEvent log.
+
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/session
+import maps
+import option
+import slices
+import strconv
+import strings
+import sync
+
+// FloorMs is the shortest cadence an every alarm or a monitor may name: the
+// 1 s floor the folded automation concept keeps.
+func FloorMs() int64 { int64(1000) }
+
+// MinuteMs is the length of the minute window GatherSettled notices in.
+func MinuteMs() int64 { int64(60000) }
+
+// AlarmAt is a one-shot alarm due at AtMs on the wall clock.
+type AlarmAt { AtMs int64 }
+
+// AlarmAfter is a one-shot alarm due DelayMs after it is armed.
+type AlarmAfter { DelayMs int64 }
+
+// AlarmEvery is a recurring alarm due EveryMs after it is armed and after
+// every delivery.
+type AlarmEvery { EveryMs int64 }
+
+// MonitorCheck is a detached interval check: Armed due at the arm time plus
+// IntervalMs, it reports through ReportDetachedCheck. It settles when its
+// condition holds or when a report arrives TimeoutMs after its due time, and
+// re-arms by IntervalMs otherwise. Condition is the check the detached child
+// runs, carried as text.
+type MonitorCheck {
+	IntervalMs int64,
+	Condition  string,
+	TimeoutMs  int64,
+}
+
+// PoolHeld marks a held start on the shared pool.
+type PoolHeld {}
+
+// SabbathHeld marks a held start across the Sabbath latch.
+type SabbathHeld {}
+
+// HeldKind classifies why a start is held.
+type HeldKind = PoolHeld | SabbathHeld
+
+// HeldLatch is a held-start latch; it is folded from a waiting PoolHold, not
+// armed directly, and its due time is the hold's RetryAtMs.
+type HeldLatch {
+	Kind    HeldKind,
+	HoldKey string,
+}
+
+// AutomationSpec is the one specification of the folded concept: an at,
+// after or every alarm, a detached monitor check, or a held-start latch.
+type AutomationSpec = AlarmAt | AlarmAfter | AlarmEvery | MonitorCheck | HeldLatch
+
+// AutomationItem is one pending occurrence of an automation.
+type AutomationItem {
+	ID          string,
+	Session     handle.SessionID,
+	Thread      handle.ThreadID,
+	Spec        AutomationSpec,
+	DueAtMs     int64,
+	DeliveryID  string,
+	Settled     bool,
+	SettledAtMs int64,
+}
+
+// LetterItem is one delivered line of a BatchedLetter.
+type LetterItem {
+	DeliveryID   string,
+	AutomationID string,
+	DueAtMs      int64,
+	Summary      string,
+}
+
+// BatchedLetter is the single idempotent delivery for one session's lane:
+// every item that came due while the lane's previous call was in flight,
+// ordered by due time and then delivery id, with how late the batch is.
+type BatchedLetter {
+	LetterID   string,
+	Session    handle.SessionID,
+	Items      []LetterItem,
+	StagedAtMs int64,
+	LateByMs   int64,
+}
+
+// SettledNotice is the orchestrator notice GatherSettled emits at most once a
+// minute: every settled, not yet noticed item gathered into one message.
+type SettledNotice {
+	Minute  int64,
+	ItemIDs []string,
+	Text    string,
+}
+
+// ErrEmptyAutomationID refuses an arm whose id is empty.
+type ErrEmptyAutomationID {}
+
+// ErrEmptySession refuses an arm whose session is empty.
+type ErrEmptySession {}
+
+// ErrCadenceTooFast refuses an alarm or monitor cadence under FloorMs or a
+// negative time.
+type ErrCadenceTooFast { CadenceMs int64 }
+
+// ErrHoldLatchIsFolded refuses arming a held latch: latches are folded from
+// PoolHold events, never armed by hand.
+type ErrHoldLatchIsFolded {}
+
+// ArmError is every refusal of Arm.
+type ArmError = ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded
+
+// ErrAutomationNotFound refuses a report or cancel of an id with no pending item.
+type ErrAutomationNotFound { AutomationID string }
+
+// ErrNotDetachedMonitor refuses a check report for an item that is not a monitor.
+type ErrNotDetachedMonitor { AutomationID string }
+
+// ErrCheckBeforeDue refuses a check report that arrives before its check was due.
+type ErrCheckBeforeDue {
+	AtMs    int64,
+	DueAtMs int64,
+}
+
+// CheckError is every refusal of ReportDetachedCheck.
+type CheckError = ErrAutomationNotFound | ErrNotDetachedMonitor | ErrCheckBeforeDue
+
+// CancelError is every refusal of Cancel.
+type CancelError = ErrAutomationNotFound
+
+// ArmResult is the item Arm registered and the command that persists it.
+type ArmResult {
+	Item     AutomationItem,
+	Already  bool,
+	Commands []memory.Command,
+}
+
+// CheckResult is what a detached report decided and the command that
+// persists it: Settled marks a delivery, Rearmed marks the next interval.
+type CheckResult {
+	Settled  bool,
+	Rearmed  bool,
+	Commands []memory.Command,
+}
+
+// AckResult is the delivery ids AckLetter deleted and the commands that
+// persist the delivery plus any recurring re-arm.
+type AckResult {
+	Delivered []string,
+	Commands  []memory.Command,
+}
+
+// CancelResult is the delivery ids Cancel removed and the commands that
+// persist the cancellation.
+type CancelResult {
+	Removed  []string,
+	Commands []memory.Command,
+}
+
+// AutomationState is the mutable projection LogAutomations carries: the
+// pending items, the delivered ids (items and letters), and the last minute
+// GatherSettled noticed.
+type AutomationState {
+	Items         []AutomationItem,
+	Delivered     Map[string, bool],
+	NoticedMinute int64,
+	Noticed       []string,
+}
+
+// Automations is the one operation type of the folded concept: alarms,
+// detached monitors and held-start latches share its arm, drain, acknowledge,
+// cancel, list and gather operations, so one law covers all three.
+type Automations {
+	// Arm registers spec for id and stages it in its session's lane.
+	Arm(session handle.SessionID, thread handle.ThreadID, id string, spec AutomationSpec, nowMs int64) ArmResult fails ArmError,
+	// ReportDetachedCheck records the detached report of monitor id.
+	ReportDetachedCheck(session handle.SessionID, id string, ok bool, atMs int64) CheckResult fails CheckError,
+	// DrainDue stages one BatchedLetter per session for every due item.
+	DrainDue(nowMs int64) []BatchedLetter,
+	// AckLetter deletes exactly the items letter delivered and re-arms recurring specs.
+	AckLetter(letter BatchedLetter) AckResult,
+	// Cancel removes id's pending item of session.
+	Cancel(session handle.SessionID, id string) CancelResult fails CancelError,
+	// List returns session's pending items, ordered by due time.
+	List(session handle.SessionID) []AutomationItem,
+	// GatherSettled returns at most one notice a minute of settled, unnotified items.
+	GatherSettled(nowMs int64) option.Option[SettledNotice],
+}
+
+// LogAutomations is the Automations provider over the unified log's projection.
+type LogAutomations {
+	Project memory.ProjectID,
+	State   sync.Ref[AutomationState],
+} implements Automations
+
+// NewLog is an empty automations projection for project.
+func NewLog(project memory.ProjectID) LogAutomations {
+	NewLogWithState(project, AutomationState{
+		Items:         []AutomationItem{},
+		Delivered:     Map[string, bool]{},
+		NoticedMinute: int64(-1),
+		Noticed:       []string{},
+	})
+}
+
+// NewLogWithState is a projection of state for project.
+func NewLogWithState(project memory.ProjectID, state AutomationState) LogAutomations {
+	LogAutomations{Project: project, State: sync.NewRef(state)}
+}
+
+// itemDeliveryID is the stable idempotency key of one occurrence of id at dueAtMs.
+func itemDeliveryID(session handle.SessionID, id string, dueAtMs int64) string {
+	"automation:" + string(session) + ":" + id + ":" + strconv.FormatInt(dueAtMs, 10)
+}
+
+// compareItem orders items by due time, then by delivery id, so a batch is
+// deterministic however it was folded.
+func compareItem(x AutomationItem, y AutomationItem) int {
+	if x.DueAtMs < y.DueAtMs {
+		return -1
+	}
+	if x.DueAtMs > y.DueAtMs {
+		return 1
+	}
+	if x.DeliveryID < y.DeliveryID {
+		return -1
+	}
+	if x.DeliveryID > y.DeliveryID {
+		return 1
+	}
+	0
+}
+
+// findItem is the pending item with deliveryID, if any.
+func findItem(items []AutomationItem, deliveryID string) option.Option[AutomationItem] {
+	for it in items {
+		if it.DeliveryID == deliveryID {
+			return option.Some{it}
+		}
+	}
+	option.None
+}
+
+// findByIdent is the first pending item of session with id.
+func findByIdent(items []AutomationItem, session handle.SessionID, id string) option.Option[AutomationItem] {
+	for it in items {
+		if it.Session == session && it.ID == id {
+			return option.Some{it}
+		}
+	}
+	option.None
+}
+
+// indexItem is the index of the pending item with deliveryID, if any.
+func indexItem(items []AutomationItem, deliveryID string) option.Option[int] {
+	for i, it in items {
+		if it.DeliveryID == deliveryID {
+			return option.Some{i}
+		}
+	}
+	option.None
+}
+
+// replaceItem swaps the item with deliveryID for next.
+func replaceItem(items []AutomationItem, deliveryID string, next AutomationItem) []AutomationItem {
+	let mut out = []AutomationItem{}
+	for it in items {
+		if it.DeliveryID == deliveryID {
+			out = out.Append(next)
+		} else {
+			out = out.Append(it)
+		}
+	}
+	out
+}
+
+// withoutIDs is items without any of ids.
+func withoutIDs(items []AutomationItem, ids []string) []AutomationItem {
+	let mut out = []AutomationItem{}
+	for it in items {
+		if !slices.Contains(ids, it.DeliveryID) {
+			out = out.Append(it)
+		}
+	}
+	out
+}
+
+// deliveryIDs is the delivery ids of items, in order.
+func deliveryIDs(items []AutomationItem) []string {
+	let mut out = []string{}
+	for it in items {
+		out = out.Append(it.DeliveryID)
+	}
+	out
+}
+
+// letterHas reports whether letter delivered deliveryID.
+func letterHas(letter BatchedLetter, deliveryID string) bool {
+	for it in letter.Items {
+		if it.DeliveryID == deliveryID {
+			return true
+		}
+	}
+	false
+}
+
+// heldKind is the latch kind a hold key names: sabbath keys are the Sabbath
+// latch and every other key is the shared pool.
+func heldKind(holdKey string) HeldKind {
+	if strings.HasPrefix(holdKey, "sabbath") {
+		SabbathHeld
+	} else {
+		PoolHeld
+	}
+}
+
+// heldKindNamed is the latch kind latch encodes.
+func heldKindNamed(name string) HeldKind {
+	if name == "sabbath" {
+		SabbathHeld
+	} else {
+		PoolHeld
+	}
+}
+
+// kindOf is the durable thread item kind an automation spec registers as.
+func kindOf(spec AutomationSpec) memory.ThreadItemKind {
+	match spec {
+	case MonitorCheck:
+		memory.ItemMonitor
+	case AlarmAt | AlarmAfter | AlarmEvery | HeldLatch:
+		memory.ItemWake
+	}
+}
+
+// summaryOf is one line naming item's spec, for a letter or a notice.
+func summaryOf(it AutomationItem) string {
+	match it.Spec {
+	case AlarmAt as s:
+		"at " + strconv.FormatInt(s.AtMs, 10)
+	case AlarmAfter as s:
+		"after " + strconv.FormatInt(s.DelayMs, 10)
+	case AlarmEvery as s:
+		"every " + strconv.FormatInt(s.EveryMs, 10)
+	case MonitorCheck as s:
+		"monitor " + s.Condition
+	case HeldLatch as s:
+		match s.Kind {
+		case PoolHeld:
+			"pool hold " + s.HoldKey
+		case SabbathHeld:
+			"sabbath hold " + s.HoldKey
+		}
+	}
+}
+
+// encodeSpec writes spec as the durable text armCommand and settleCommand carry.
+func encodeSpec(spec AutomationSpec) string {
+	match spec {
+	case AlarmAt as s:
+		"at:" + strconv.FormatInt(s.AtMs, 10)
+	case AlarmAfter as s:
+		"after:" + strconv.FormatInt(s.DelayMs, 10)
+	case AlarmEvery as s:
+		"every:" + strconv.FormatInt(s.EveryMs, 10)
+	case MonitorCheck as s:
+		"monitor:" + strconv.FormatInt(s.IntervalMs, 10) + ":" + strconv.FormatInt(s.TimeoutMs, 10) + ":" + s.Condition
+	case HeldLatch as s:
+		match s.Kind {
+		case PoolHeld:
+			"latch:pool:" + s.HoldKey
+		case SabbathHeld:
+			"latch:sabbath:" + s.HoldKey
+		}
+	}
+}
+
+// parseInt is text as an int64, or None when it is malformed or out of range.
+func parseInt(text string) option.Option[int64] {
+	let n = strconv.ParseInt(text, 10, 64) catch { case strconv.Malformed | strconv.OutOfRange: return option.None }
+	option.Some{n}
+}
+
+// decodeSpec is the spec encodeSpec wrote, or None for text it did not write.
+func decodeSpec(text string) option.Option[AutomationSpec] {
+	let head = strings.SplitN(text, ":", 2)
+	if head.Len() != 2 {
+		return option.None
+	}
+	match head[0] {
+	case "at":
+		match parseInt(head[1]) {
+		case option.Some as n:
+			option.Some{AlarmAt{n.Value}}
+		case option.None:
+			option.None
+		}
+	case "after":
+		match parseInt(head[1]) {
+		case option.Some as n:
+			option.Some{AlarmAfter{n.Value}}
+		case option.None:
+			option.None
+		}
+	case "every":
+		match parseInt(head[1]) {
+		case option.Some as n:
+			option.Some{AlarmEvery{n.Value}}
+		case option.None:
+			option.None
+		}
+	case "monitor":
+		let parts = strings.SplitN(text, ":", 4)
+		if parts.Len() != 4 {
+			return option.None
+		}
+		let iv = parseInt(parts[1])
+		let tv = parseInt(parts[2])
+		match iv {
+		case option.Some as a:
+			match tv {
+			case option.Some as b:
+				option.Some{MonitorCheck{IntervalMs: a.Value, Condition: parts[3], TimeoutMs: b.Value}}
+			case option.None:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case "latch":
+		let parts = strings.SplitN(text, ":", 3)
+		if parts.Len() != 3 {
+			return option.None
+		}
+		option.Some{HeldLatch{Kind: heldKindNamed(parts[1]), HoldKey: parts[2]}}
+	case _:
+		option.None
+	}
+}
+
+// dueAt is spec's first due time from nowMs, or the refusal its cadence earns.
+func dueAt(spec AutomationSpec, nowMs int64) int64 fails ArmError {
+	match spec {
+	case AlarmAt as s:
+		if s.AtMs < 0 {
+			return ErrCadenceTooFast{s.AtMs}
+		}
+		s.AtMs
+	case AlarmAfter as s:
+		if s.DelayMs < 0 {
+			return ErrCadenceTooFast{s.DelayMs}
+		}
+		nowMs + s.DelayMs
+	case AlarmEvery as s:
+		if s.EveryMs < FloorMs() {
+			return ErrCadenceTooFast{s.EveryMs}
+		}
+		nowMs + s.EveryMs
+	case MonitorCheck as s:
+		if s.IntervalMs < FloorMs() {
+			return ErrCadenceTooFast{s.IntervalMs}
+		}
+		if s.TimeoutMs < 0 {
+			return ErrCadenceTooFast{s.TimeoutMs}
+		}
+		nowMs + s.IntervalMs
+	case HeldLatch:
+		return ErrHoldLatchIsFolded
+	}
+}
+
+// itemOf is the pending occurrence id has when it is armed at dueAtMs.
+func itemOf(session handle.SessionID, thread handle.ThreadID, id string, spec AutomationSpec, dueAtMs int64) AutomationItem {
+	AutomationItem{
+		ID:          id,
+		Session:     session,
+		Thread:      thread,
+		Spec:        spec,
+		DueAtMs:     dueAtMs,
+		DeliveryID:  itemDeliveryID(session, id, dueAtMs),
+		Settled:     false,
+		SettledAtMs: int64(0),
+	}
+}
+
+// holdItem is the latch a waiting PoolHold folds into.
+func holdItem(hold memory.PoolHold) AutomationItem {
+	AutomationItem{
+		ID:          hold.HoldKey,
+		Session:     handle.SessionID(""),
+		Thread:      hold.ThreadID,
+		Spec:        HeldLatch{Kind: heldKind(hold.HoldKey), HoldKey: hold.HoldKey},
+		DueAtMs:     hold.RetryAtMs,
+		DeliveryID:  pool.WakeDeliveryID(hold.ThreadID, hold.RetryAtMs),
+		Settled:     false,
+		SettledAtMs: int64(0),
+	}
+}
+
+// withSession is item addressed to session.
+func withSession(item AutomationItem, session handle.SessionID) AutomationItem {
+	AutomationItem{..item, Session: session}
+}
+
+// isDue reports whether item may enter a letter at nowMs: its time has come,
+// and a monitor has also reported settled (a running check never holds the lane).
+func isDue(it AutomationItem, nowMs int64) bool {
+	if it.DueAtMs > nowMs {
+		return false
+	}
+	match it.Spec {
+	case MonitorCheck:
+		it.Settled
+	case AlarmAt | AlarmAfter | AlarmEvery | HeldLatch:
+		true
+	}
+}
+
+// nextDue is the occurrence after dueAtMs for a recurring spec, if any.
+func nextDue(spec AutomationSpec, dueAtMs int64) option.Option[int64] {
+	match spec {
+	case AlarmEvery as s:
+		option.Some{dueAtMs + s.EveryMs}
+	case MonitorCheck as s:
+		option.Some{dueAtMs + s.IntervalMs}
+	case AlarmAt | AlarmAfter | HeldLatch:
+		option.None
+	}
+}
+
+// applyReport is item after a detached check reported ok at atMs: a true
+// condition or a report at or past the timeout settles it, and any other
+// report re-arms it one interval later.
+func applyReport(item AutomationItem, ok bool, atMs int64) AutomationItem {
+	match item.Spec {
+	case MonitorCheck as m:
+		if ok || atMs >= item.DueAtMs+m.TimeoutMs {
+			AutomationItem{..item, Settled: true, SettledAtMs: atMs}
+		} else {
+			let due = item.DueAtMs + m.IntervalMs
+			AutomationItem{..item, DueAtMs: due, DeliveryID: itemDeliveryID(item.Session, item.ID, due), Settled: false, SettledAtMs: int64(0)}
+		}
+	case AlarmAt | AlarmAfter | AlarmEvery | HeldLatch:
+		item
+	}
+}
+
+// armCommand is the durable CmdAddressThread that registers item's automation.
+func armCommand(project memory.ProjectID, item AutomationItem) memory.CmdAddressThread {
+	memory.CmdAddressThread{
+		Project: project,
+		Thread:  item.Thread,
+		Session: item.Session,
+		Kind:    kindOf(item.Spec),
+		Key:     "automation:" + item.ID,
+		Value:   "due:" + strconv.FormatInt(item.DueAtMs, 10) + ":" + encodeSpec(item.Spec),
+	}
+}
+
+// settleCommand is the durable CmdAddressThread that records a check report of item.
+func settleCommand(project memory.ProjectID, item AutomationItem, ok bool, atMs int64) memory.CmdAddressThread {
+	memory.CmdAddressThread{
+		Project: project,
+		Thread:  item.Thread,
+		Session: item.Session,
+		Kind:    memory.ItemMonitor,
+		Key:     "automation-settled:" + item.ID,
+		Value:   "settled:" + strconv.FormatInt(item.DueAtMs, 10) + ":" + strconv.FormatInt(atMs, 10) + ":" + (if ok { "true" } else { "false" }),
+	}
+}
+
+// cancelCommand is the durable CmdAddressThread that cancels item.
+func cancelCommand(project memory.ProjectID, item AutomationItem) memory.CmdAddressThread {
+	memory.CmdAddressThread{
+		Project: project,
+		Thread:  item.Thread,
+		Session: item.Session,
+		Kind:    memory.ItemWake,
+		Key:     "automation-cancelled:" + item.ID,
+		Value:   "cancelled:" + strconv.FormatInt(item.DueAtMs, 10),
+	}
+}
+
+// EventOf is the committed event a persisted command appends, for the two
+// commands this package emits; another command is None.
+func EventOf(cmd memory.Command) option.Option[memory.Event] {
+	match cmd {
+	case memory.CmdAddressThread as c:
+		option.Some{memory.EvThreadAddressed{Project: c.Project, Thread: c.Thread, Session: c.Session, Kind: c.Kind, Key: c.Key, Value: c.Value}}
+	case memory.CmdMarkWakeDelivered as c:
+		option.Some{memory.EvWakeDelivered{c.WakeDeliveryID}}
+	case _:
+		option.None
+	}
+}
+
+// Arm registers spec for id and stages it in its session's lane.
+func Arm(a LogAutomations, session handle.SessionID, thread handle.ThreadID, id string, spec AutomationSpec, nowMs int64) ArmResult fails ArmError {
+	if id == "" {
+		return ErrEmptyAutomationID
+	}
+	if string(session) == "" {
+		return ErrEmptySession
+	}
+	let due = try dueAt(spec, nowMs)
+	let item = itemOf(session, thread, id, spec, due)
+	let st = a.State.Get()
+	if st.Delivered.Get(item.DeliveryID) != option.None || findItem(st.Items, item.DeliveryID) != option.None {
+		return ArmResult{Item: item, Already: true, Commands: []memory.Command{}}
+	}
+	let _ = sync.Modify(a.State, func(cur AutomationState) (bool, AutomationState) {
+		(true, AutomationState{..cur, Items: cur.Items.Append(item)})
+	})
+	ArmResult{Item: item, Already: false, Commands: []memory.Command{armCommand(a.Project, item)}}
+}
+
+// ReportDetachedCheck records the detached report of monitor id: a true
+// condition or a report at or past the timeout settles the check for
+// delivery, and any other report re-arms it one interval later.
+func ReportDetachedCheck(a LogAutomations, session handle.SessionID, id string, ok bool, atMs int64) CheckResult fails CheckError {
+	let st = a.State.Get()
+	match findByIdent(st.Items, session, id) {
+	case option.None:
+		return ErrAutomationNotFound{id}
+	case option.Some as found:
+		let item = found.Value
+		match item.Spec {
+		case MonitorCheck:
+		case AlarmAt | AlarmAfter | AlarmEvery | HeldLatch:
+			return ErrNotDetachedMonitor{id}
+		}
+		if item.Settled {
+			return CheckResult{Settled: true, Rearmed: false, Commands: []memory.Command{}}
+		}
+		if atMs < item.DueAtMs {
+			return ErrCheckBeforeDue{AtMs: atMs, DueAtMs: item.DueAtMs}
+		}
+		let next = applyReport(item, ok, atMs)
+		let _ = sync.Modify(a.State, func(cur AutomationState) (bool, AutomationState) {
+			(true, AutomationState{..cur, Items: replaceItem(cur.Items, item.DeliveryID, next)})
+		})
+		CheckResult{Settled: next.Settled, Rearmed: !next.Settled, Commands: []memory.Command{settleCommand(a.Project, item, ok, atMs)}}
+	}
+}
+
+// nextLane is the next unused letter lane number of session.
+func nextLane(delivered Map[string, bool], session string) int {
+	let prefix = "letter:" + session + ":"
+	let mut best = 0
+	for pair in maps.Entries(delivered) {
+		let (id, _) = pair
+		if strings.HasPrefix(id, prefix) {
+			let lane = laneNumber(strings.TrimPrefix(id, prefix))
+			if lane > best {
+				best = lane
+			}
+		}
+	}
+	best + 1
+}
+
+// laneNumber is text as a non-negative lane number, or 0 when it is no number.
+func laneNumber(text string) int {
+	let n = strconv.Atoi(text) catch { case strconv.Malformed | strconv.OutOfRange: return 0 }
+	n
+}
+
+// DrainDue stages one BatchedLetter per session holding every due item, in
+// due order. It deletes nothing: only AckLetter deletes a delivered item.
+func DrainDue(a LogAutomations, nowMs int64) []BatchedLetter {
+	let st = a.State.Get()
+	let mut sessions = []string{}
+	for it in st.Items {
+		if isDue(it, nowMs) && st.Delivered.Get(it.DeliveryID) == option.None {
+			let name = string(it.Session)
+			if !slices.Contains(sessions, name) {
+				sessions = sessions.Append(name)
+			}
+		}
+	}
+	let mut letters = []BatchedLetter{}
+	for name in slices.Sorted(slices.Values(sessions)) {
+		let mut batch = []AutomationItem{}
+		for it in st.Items {
+			if string(it.Session) == name && isDue(it, nowMs) && st.Delivered.Get(it.DeliveryID) == option.None {
+				batch = batch.Append(it)
+			}
+		}
+		if batch.Len() == 0 {
+			continue
+		}
+		let ordered = slices.SortStableFunc(batch, compareItem)
+		let mut lines = []LetterItem{}
+		for it in ordered {
+			lines = lines.Append(LetterItem{DeliveryID: it.DeliveryID, AutomationID: it.ID, DueAtMs: it.DueAtMs, Summary: summaryOf(it)})
+		}
+		letters = letters.Append(BatchedLetter{
+			LetterID:   "letter:" + name + ":" + strconv.Itoa(nextLane(st.Delivered, name)),
+			Session:    handle.SessionID(name),
+			Items:      lines,
+			StagedAtMs: nowMs,
+			LateByMs:   nowMs - ordered[0].DueAtMs,
+		})
+	}
+	letters
+}
+
+// AckLetter deletes exactly the items letter delivered, records the delivery
+// of each and of the letter, and stages the next occurrence of every
+// recurring spec. An already delivered letter delivers nothing.
+func AckLetter(a LogAutomations, letter BatchedLetter) AckResult {
+	let st = a.State.Get()
+	let mut delivered = st.Delivered
+	let mut cmds = []memory.Command{}
+	let mut removed = []string{}
+	let mut readded = []AutomationItem{}
+	for it in st.Items {
+		if letterHas(letter, it.DeliveryID) {
+			delivered = delivered.Put(it.DeliveryID, true)
+			cmds = cmds.Append(memory.CmdMarkWakeDelivered{it.DeliveryID})
+			removed = removed.Append(it.DeliveryID)
+			match nextDue(it.Spec, it.DueAtMs) {
+			case option.Some as due:
+				let next = AutomationItem{..it, DueAtMs: due.Value, DeliveryID: itemDeliveryID(it.Session, it.ID, due.Value), Settled: false, SettledAtMs: int64(0)}
+				readded = readded.Append(next)
+				cmds = cmds.Append(armCommand(a.Project, next))
+			case option.None:
+			}
+		}
+	}
+	if removed.Len() == 0 {
+		return AckResult{Delivered: []string{}, Commands: []memory.Command{}}
+	}
+	delivered = delivered.Put(letter.LetterID, true)
+	cmds = cmds.Append(memory.CmdMarkWakeDelivered{letter.LetterID})
+	let nextItems = withoutIDs(st.Items, removed).Concat(readded)
+	let _ = sync.Modify(a.State, func(cur AutomationState) (bool, AutomationState) {
+		(true, AutomationState{..cur, Items: nextItems, Delivered: delivered})
+	})
+	AckResult{Delivered: removed, Commands: cmds}
+}
+
+// Cancel removes id's pending item of session.
+func Cancel(a LogAutomations, session handle.SessionID, id string) CancelResult fails CancelError {
+	let st = a.State.Get()
+	let mut removed = []AutomationItem{}
+	let mut cmds = []memory.Command{}
+	for it in st.Items {
+		if it.Session == session && it.ID == id {
+			removed = removed.Append(it)
+			cmds = cmds.Append(cancelCommand(a.Project, it))
+		}
+	}
+	if removed.Len() == 0 {
+		return ErrAutomationNotFound{id}
+	}
+	let ids = deliveryIDs(removed)
+	let _ = sync.Modify(a.State, func(cur AutomationState) (bool, AutomationState) {
+		(true, AutomationState{..cur, Items: withoutIDs(cur.Items, ids)})
+	})
+	CancelResult{Removed: ids, Commands: cmds}
+}
+
+// List is session's pending items, ordered by due time.
+func List(a LogAutomations, session handle.SessionID) []AutomationItem {
+	let st = a.State.Get()
+	let mut out = []AutomationItem{}
+	for it in st.Items {
+		if it.Session == session {
+			out = out.Append(it)
+		}
+	}
+	slices.SortStableFunc(out, compareItem)
+}
+
+// GatherSettled returns at most one notice a minute, gathering every settled
+// item it has not noticed yet into the one message.
+func GatherSettled(a LogAutomations, nowMs int64) option.Option[SettledNotice] {
+	let st = a.State.Get()
+	let minute = nowMs / MinuteMs()
+	if minute <= st.NoticedMinute {
+		return option.None
+	}
+	let mut ids = []string{}
+	let mut lines = []string{}
+	for it in st.Items {
+		if it.Settled && !slices.Contains(st.Noticed, it.DeliveryID) {
+			ids = ids.Append(it.DeliveryID)
+			lines = lines.Append(summaryOf(it))
+		}
+	}
+	if ids.Len() == 0 {
+		return option.None
+	}
+	let _ = sync.Modify(a.State, func(cur AutomationState) (bool, AutomationState) {
+		(true, AutomationState{..cur, NoticedMinute: minute, Noticed: cur.Noticed.Concat(ids)})
+	})
+	option.Some{SettledNotice{Minute: minute, ItemIDs: ids, Text: strings.Join(lines, ", ")}}
+}
+
+// withArmed is items plus the automation e registers, unless it is malformed
+// or already pending.
+func withArmed(items []AutomationItem, e memory.EvThreadAddressed) []AutomationItem {
+	let parts = strings.SplitN(e.Value, ":", 3)
+	if parts.Len() != 3 || parts[0] != "due" {
+		return items
+	}
+	match parseInt(parts[1]) {
+	case option.None:
+		items
+	case option.Some as due:
+		match decodeSpec(parts[2]) {
+		case option.None:
+			items
+		case option.Some as spec:
+			let id = strings.TrimPrefix(e.Key, "automation:")
+			let item = AutomationItem{
+				ID:          id,
+				Session:     e.Session,
+				Thread:      e.Thread,
+				Spec:        spec.Value,
+				DueAtMs:     due.Value,
+				DeliveryID:  itemDeliveryID(e.Session, id, due.Value),
+				Settled:     false,
+				SettledAtMs: int64(0),
+			}
+			if findItem(items, item.DeliveryID) != option.None {
+				items
+			} else {
+				items.Append(item)
+			}
+		}
+	}
+}
+
+// withSettlement is items after e's detached report: the matching occurrence
+// settles or re-arms exactly as applyReport decides.
+func withSettlement(items []AutomationItem, e memory.EvThreadAddressed) []AutomationItem {
+	let parts = strings.SplitN(e.Value, ":", 4)
+	if parts.Len() != 4 || parts[0] != "settled" {
+		return items
+	}
+	match parseInt(parts[1]) {
+	case option.None:
+		items
+	case option.Some as due:
+		match parseInt(parts[2]) {
+		case option.None:
+			items
+		case option.Some as atMs:
+			let id = strings.TrimPrefix(e.Key, "automation-settled:")
+			let target = itemDeliveryID(e.Session, id, due.Value)
+			match findItem(items, target) {
+			case option.None:
+				items
+			case option.Some as item:
+				replaceItem(items, target, applyReport(item.Value, parts[3] == "true", atMs.Value))
+			}
+		}
+	}
+}
+
+// withoutItemAt is items without the automation e cancels.
+func withoutItemAt(items []AutomationItem, e memory.EvThreadAddressed) []AutomationItem {
+	let id = strings.TrimPrefix(e.Key, "automation-cancelled:")
+	let mut out = []AutomationItem{}
+	for it in items {
+		if it.Session != e.Session || it.ID != id {
+			out = out.Append(it)
+		}
+	}
+	out
+}
+
+// Fold rebuilds the automations projection from the unified log: armed
+// automations and theirs reports and cancellations, the waiting pool holds
+// addressed to a known session, and the delivered ids that delete items.
+func Fold(project memory.ProjectID, events []memory.StoredEvent) LogAutomations {
+	let mut items = []AutomationItem{}
+	let mut delivered = Map[string, bool]{}
+	let mut holds = Map[string, memory.PoolHold]{}
+	let mut threads = Map[string, handle.SessionID]{}
+	for se in events {
+		match se.Event {
+		case memory.EvThreadUpserted as e:
+			match e.Thread.ActiveSession {
+			case option.Some as rec:
+				threads = threads.Put(string(e.Thread.ID), rec.Value.ID)
+			case option.None:
+			}
+		case memory.EvSessionHandedOff as e:
+			threads = threads.Put(string(e.Thread), e.Next)
+		case memory.EvWakeDelivered as e:
+			delivered = delivered.Put(e.DeliveryID, true)
+		case memory.EvHoldUpserted as e:
+			holds = holds.Put(e.Hold.HoldKey, e.Hold)
+		case memory.EvThreadAddressed as e:
+			if strings.HasPrefix(e.Key, "automation-settled:") {
+				items = withSettlement(items, e)
+			} else if strings.HasPrefix(e.Key, "automation-cancelled:") {
+				items = withoutItemAt(items, e)
+			} else if strings.HasPrefix(e.Key, "automation:") {
+				items = withArmed(items, e)
+			}
+		case _:
+		}
+	}
+	let mut pending = []AutomationItem{}
+	for it in items {
+		if delivered.Get(it.DeliveryID) == option.None {
+			pending = pending.Append(it)
+		}
+	}
+	for pair in maps.Entries(holds) {
+		let (_, hold) = pair
+		match hold.Status {
+		case memory.HoldWaiting:
+			match threads.Get(string(hold.ThreadID)) {
+			case option.Some as sid:
+				let item = withSession(holdItem(hold), sid.Value)
+				if delivered.Get(item.DeliveryID) == option.None && findItem(pending, item.DeliveryID) == option.None {
+					pending = pending.Append(item)
+				}
+			case option.None:
+			}
+		case memory.HoldWoken | memory.HoldCancelled:
+		}
+	}
+	NewLogWithState(project, AutomationState{
+		Items:         pending,
+		Delivered:     delivered,
+		NoticedMinute: int64(-1),
+		Noticed:       []string{},
+	})
+}
+
+// BatchingCoalescesIntersectingDueItems: N alarms, monitors and held items
+// due or settling for one session while its lane delivery is staged produce
+// one BatchedLetter listing all N in due order and deleting none until
+// AckLetter, a due item that joins the staged lane keeps the same LetterID,
+// and an acknowledged letter leaves only what it did not list.
+law BatchingCoalescesIntersectingDueItems(n int) {
+	let now = int64(1000000)
+	let log = NewLog(memory.ProjectID("proj-batch"))
+	let sess = handle.SessionID("s-batch")
+	let thread = handle.ThreadID("t-batch")
+	let count = 3 + ((n%3)+3)%3
+	let _ = Arm(log, sess, thread, "at", AlarmAt{now - int64(3000)}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let _ = Arm(log, sess, thread, "every", AlarmEvery{int64(1000)}, now-int64(1000)) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let _ = Arm(log, sess, thread, "monitor", MonitorCheck{IntervalMs: int64(5000), Condition: "free", TimeoutMs: int64(3000)}, now-int64(6000)) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let _ = ReportDetachedCheck(log, sess, "monitor", true, now) catch { case ErrAutomationNotFound | ErrNotDetachedMonitor | ErrCheckBeforeDue: return false }
+	let extra = count - 3
+	for i in 0..3 {
+		if i < extra {
+			let _ = Arm(log, sess, thread, "after-"+strconv.Itoa(i), AlarmAt{now - int64(10+i)}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+		}
+	}
+	if List(log, sess).Len() != count {
+		return false
+	}
+	let first = DrainDue(log, now)
+	if first.Len() != 1 || first[0].Items.Len() != count {
+		return false
+	}
+	if List(log, sess).Len() != count {
+		return false
+	}
+	let letter = first[0]
+	let mut ordered = true
+	let mut unique = true
+	for k in 0..letter.Items.Len() {
+		if k > 0 && letter.Items[k].DueAtMs < letter.Items[k-1].DueAtMs {
+			ordered = false
+		}
+		for j in 0..letter.Items.Len() {
+			if j != k && letter.Items[j].DeliveryID == letter.Items[k].DeliveryID {
+				unique = false
+			}
+		}
+	}
+	if !ordered || !unique {
+		return false
+	}
+	let _ = Arm(log, sess, thread, "late", AlarmAt{now - int64(1)}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let joined = DrainDue(log, now)
+	if joined.Len() != 1 || joined[0].LetterID != letter.LetterID || joined[0].Items.Len() != count+1 {
+		return false
+	}
+	let ack = AckLetter(log, letter)
+	if ack.Delivered.Len() != count {
+		return false
+	}
+	let rest = DrainDue(log, now)
+	if rest.Len() != 1 || rest[0].Items.Len() != 1 || rest[0].Items[0].AutomationID != "late" || rest[0].LetterID == letter.LetterID {
+		return false
+	}
+	let replay = AckLetter(log, letter)
+	if replay.Delivered.Len() != 0 {
+		return false
+	}
+	let _ = AckLetter(log, rest[0])
+	DrainDue(log, now).Len() == 0
+}
+
+// DetachedMonitorNeverStallsTickAndDeliversOnceAcrossRestart: a detached
+// check that reports late delays no sibling due item, a failed report before
+// its timeout re-arms without delivering, the timeout settles it, and a
+// re-fold of the persisted log stages the same one LetterID with one monitor
+// delivery and no duplicate after its acknowledgement.
+law DetachedMonitorNeverStallsTickAndDeliversOnceAcrossRestart(n int) {
+	let interval = int64(1000) * int64(1+((n%4)+4)%4)
+	let timeout = interval * int64(2)
+	let now = int64(2000000)
+	let project = memory.ProjectID("proj-monitor")
+	let sess = handle.SessionID("s-monitor")
+	let thread = handle.ThreadID("t-monitor")
+	let log = NewLog(project)
+	let mut cmds = []memory.Command{}
+	let sibling = Arm(log, sess, thread, "sibling", AlarmAt{now}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	cmds = cmds.Concat(sibling.Commands)
+	let monitor = Arm(log, sess, thread, "monitor", MonitorCheck{IntervalMs: interval, Condition: "quiet", TimeoutMs: timeout}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	cmds = cmds.Concat(monitor.Commands)
+	let due = now + interval
+	let first = DrainDue(log, due)
+	if first.Len() != 1 || first[0].Items.Len() != 1 || first[0].Items[0].AutomationID != "sibling" {
+		return false
+	}
+	let ackSibling = AckLetter(log, first[0])
+	cmds = cmds.Concat(ackSibling.Commands)
+	let early = due + interval/2
+	let failed = ReportDetachedCheck(log, sess, "monitor", false, early) catch { case ErrAutomationNotFound | ErrNotDetachedMonitor | ErrCheckBeforeDue: return false }
+	cmds = cmds.Concat(failed.Commands)
+	if failed.Settled || !failed.Rearmed || DrainDue(log, early).Len() != 0 {
+		return false
+	}
+	let late = due + interval + timeout
+	let timedOut = ReportDetachedCheck(log, sess, "monitor", false, late) catch { case ErrAutomationNotFound | ErrNotDetachedMonitor | ErrCheckBeforeDue: return false }
+	cmds = cmds.Concat(timedOut.Commands)
+	if !timedOut.Settled || timedOut.Rearmed {
+		return false
+	}
+	let secondArm = Arm(log, sess, thread, "sibling-2", AlarmAt{late}, late) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	cmds = cmds.Concat(secondArm.Commands)
+	let second = DrainDue(log, late)
+	if second.Len() != 1 || second[0].Items.Len() != 2 {
+		return false
+	}
+	let mut monitorLines = 0
+	for line in second[0].Items {
+		if line.AutomationID == "monitor" {
+			monitorLines = monitorLines + 1
+		}
+	}
+	if monitorLines != 1 {
+		return false
+	}
+	let folded = Fold(project, logOf(cmds))
+	let replayed = DrainDue(folded, late)
+	if replayed.Len() != 1 || replayed[0].LetterID != second[0].LetterID || replayed[0].Items.Len() != 2 {
+		return false
+	}
+	let ackSecond = AckLetter(folded, replayed[0])
+	let mut all = logOf(cmds)
+	all = all.Concat(logOf(ackSecond.Commands))
+	let restarted = Fold(project, all)
+	DrainDue(restarted, late).Len() == 0
+}
+
+// HeldStartLatchFoldsFromPoolHold: a waiting pool hold whose thread has an
+// active session folds into its session's one lane as the hold's own
+// idempotent delivery id, acknowledged once, and a woken hold never folds.
+law HeldStartLatchFoldsFromPoolHold(n int) {
+	let now = int64(3000000) + int64(1+((n%4)+4)%4)*int64(1000)
+	let project = memory.ProjectID("proj-hold")
+	let thread = handle.ThreadID("t-hold")
+	let sess = handle.SessionID("s-hold")
+	let retry = now + int64(2000)
+	let hold = memory.PoolHold{
+		HoldKey:        "pool-hold",
+		ThreadID:       thread,
+		AccountID:      session.AccountID("acc-hold"),
+		RetryAtMs:      retry,
+		DeliveryID:     pool.WakeDeliveryID(thread, retry),
+		Status:         memory.HoldWaiting,
+		ParentNotified: false,
+		CreatedAtMs:    now,
+		UpdatedAtMs:    now,
+	}
+	let mut events = []memory.StoredEvent{
+		memory.StoredEvent{Seq: 0, CommandID: memory.CommandID("h-0"), Event: memory.EvSessionHandedOff{Project: project, Thread: thread, Session: sess, Prev: sess, Next: sess, Reason: memory.ReasonOperatorHandoff}},
+		memory.StoredEvent{Seq: 1, CommandID: memory.CommandID("h-1"), Event: memory.EvHoldUpserted{hold}},
+	}
+	let folded = Fold(project, events)
+	let letters = DrainDue(folded, retry)
+	if letters.Len() != 1 || letters[0].Items.Len() != 1 || letters[0].Items[0].DeliveryID != pool.WakeDeliveryID(thread, retry) {
+		return false
+	}
+	let ack = AckLetter(folded, letters[0])
+	events = events.Concat(logOf(ack.Commands))
+	let restarted = Fold(project, events)
+	if DrainDue(restarted, retry).Len() != 0 {
+		return false
+	}
+	let woken = memory.PoolHold{..hold, Status: memory.HoldWoken, UpdatedAtMs: retry}
+	let wokenEvents = []memory.StoredEvent{
+		memory.StoredEvent{Seq: 0, CommandID: memory.CommandID("w-0"), Event: memory.EvSessionHandedOff{Project: project, Thread: thread, Session: sess, Prev: sess, Next: sess, Reason: memory.ReasonOperatorHandoff}},
+		memory.StoredEvent{Seq: 1, CommandID: memory.CommandID("w-1"), Event: memory.EvHoldUpserted{woken}},
+	}
+	DrainDue(Fold(project, wokenEvents), retry).Len() == 0
+}
+
+// SettledNoticesGatherAtMostOncePerMinute: the first gather of a minute
+// returns one notice holding every settled and not yet noticed item, a
+// second gather in that minute returns none even when another item settled
+// meanwhile, and the next minute notices the item that settled since.
+law SettledNoticesGatherAtMostOncePerMinute(n int) {
+	let minute = MinuteMs() * int64(1+((n%4)+4)%4)
+	let now = minute
+	let log = NewLog(memory.ProjectID("proj-notice"))
+	let sess = handle.SessionID("s-notice")
+	let thread = handle.ThreadID("t-notice")
+	let _ = Arm(log, sess, thread, "mon-a", MonitorCheck{IntervalMs: int64(1000), Condition: "a", TimeoutMs: int64(60000)}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let _ = ReportDetachedCheck(log, sess, "mon-a", true, now+int64(1000)) catch { case ErrAutomationNotFound | ErrNotDetachedMonitor | ErrCheckBeforeDue: return false }
+	let first = match GatherSettled(log, now+int64(2000)) {
+	case option.Some as notice:
+		notice.Value
+	case option.None:
+		return false
+	}
+	if first.ItemIDs.Len() != 1 {
+		return false
+	}
+	let _ = Arm(log, sess, thread, "mon-b", MonitorCheck{IntervalMs: int64(1000), Condition: "b", TimeoutMs: int64(60000)}, now+int64(2000)) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let _ = ReportDetachedCheck(log, sess, "mon-b", true, now+int64(3000)) catch { case ErrAutomationNotFound | ErrNotDetachedMonitor | ErrCheckBeforeDue: return false }
+	match GatherSettled(log, now+int64(4000)) {
+	case option.Some:
+		return false
+	case option.None:
+	}
+	match GatherSettled(log, now+MinuteMs()+int64(1000)) {
+	case option.Some as notice:
+		notice.Value.ItemIDs.Len() == 1
+	case option.None:
+		false
+	}
+}
+
+// CancelledAutomationNeverDelivers: cancelling a pending automation removes
+// its item and stages nothing.
+law CancelledAutomationNeverDelivers(n int) {
+	let now = int64(4000000) + int64(((n%4)+4)%4)
+	let log = NewLog(memory.ProjectID("proj-cancel"))
+	let sess = handle.SessionID("s-cancel")
+	let thread = handle.ThreadID("t-cancel")
+	let _ = Arm(log, sess, thread, "a", AlarmAt{now}, now) catch { case ErrEmptyAutomationID | ErrEmptySession | ErrCadenceTooFast | ErrHoldLatchIsFolded: return false }
+	let cancelled = Cancel(log, sess, "a") catch { case ErrAutomationNotFound: return false }
+	cancelled.Removed.Len() == 1 && List(log, sess).Len() == 0 && DrainDue(log, now).Len() == 0
+}
+
+// logOf is the StoredEvent log that replays cmds, for a restart law.
+func logOf(cmds []memory.Command) []memory.StoredEvent {
+	let mut out = []memory.StoredEvent{}
+	for c in cmds {
+		match EventOf(c) {
+		case option.Some as ev:
+			let seq = out.Len()
+			out = out.Append(memory.StoredEvent{Seq: seq, CommandID: memory.CommandID("c-" + strconv.Itoa(seq)), Event: ev.Value})
+		case option.None:
+		}
+	}
+	out
+}
