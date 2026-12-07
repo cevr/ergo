@@ -74,15 +74,27 @@
       ]
     },
     {
-      "name": "nb2rccost-ceiling-checks-dups-only",
-      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "name": "nb2rccost-against-drops-same-key-check",
+      "origin": "wf10 RCCOST-HOLDS-UNCHANGED-PACKAGES-AGAINST-A-BASE r1",
       "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
-      "decl": "Rise",
-      "from": "\tif c.RcOps > ceil.RcOps {\n\t\treturn \"rc_ops \" + strconv.Itoa(c.RcOps) + \" above ceiling \" + strconv.Itoa(ceil.RcOps)\n\t}\n",
-      "to": "",
-      "rule": "A package's rc_ops is held to its ceiling too: a drop or refdrop rise above it fails, not only a dup rise.",
+      "decl": "Compare",
+      "from": "\t\tif b.Src != now.Src {\n",
+      "to": "\t\tif false {\n",
+      "rule": "-against holds only a package whose src key matches its base row's: a row with a different key never fails the run, however its counts rose.",
       "killers": [
-        "compiler/nb2/cmd/nb2rccost:law:CeilingRefusesRCOpsSpike"
+        "compiler/nb2/cmd/nb2rccost:law:AgainstHoldsOnlyUnchangedPackages"
+      ]
+    },
+    {
+      "name": "nb2rccost-against-key-leaves-a-file-out",
+      "origin": "wf10 RCCOST-HOLDS-UNCHANGED-PACKAGES-AGAINST-A-BASE r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "SourceKey",
+      "from": "\t\tif !strings.HasSuffix(f.Name, \"_test.ergo\") {\n",
+      "to": "\t\tif !strings.HasSuffix(f.Name, \"_test.ergo\") && f.Name != \"b.ergo\" {\n",
+      "rule": "Every counted production file is in the src key: leaving one out hides a change to that file.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:SourceKeyChangesWithAnyCountedFile"
       ]
     }
   ]
