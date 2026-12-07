@@ -195,8 +195,8 @@
       "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
       "file": "compiler/mutants/derive.ergo",
       "decl": "visitCatchArm",
-      "from": "\t\temitDropStmt(ctx, st, isLast && valueTail, false)\n\t\tvisitStmt(ctx, st, isLast && valueTail)\n",
-      "to": "\t\tlet _ = isLast && valueTail\n\t\tvisitStmt(ctx, st, isLast && valueTail)\n",
+      "from": "\t\temitDropStmt(ctx, st, isLast && valueTail, false)\n\t\tvisitStmt(ctx, st, isLast && valueTail, false)\n",
+      "to": "\t\tlet _ = isLast && valueTail\n\t\tvisitStmt(ctx, st, isLast && valueTail, false)\n",
       "rule": "drop-stmt visits catch arm bodies (dropping AssignStmt and non-tail ExprStmt), matching internal/stage0/mutantderive.",
       "killers": ["compiler/mutants:TestDropStmtCoversVoidTailCaseAndCatchArms"],
       "anchor": {

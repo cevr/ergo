@@ -665,6 +665,20 @@ func setFnSignatureInfo(ctx mut deriveCtx, ftNode dense.ID[syntax.Node]) {
 				ctx.normalRetCount = 1
 				ctx.normalRet = option.Some{resT}
 			}
+			let mut frow = []dense.ID[store.TKey]{}
+			collectRowTypes(ctx.checked.s, ops[ops.Len()-2], 0, &frow)
+			ctx.failsRow = frow
+		}
+	}
+}
+
+func collectRowTypes(s store.Store, r dense.ID[store.TKey], depth int, out mut []dense.ID[store.TKey]) {
+	for e in store.OperandsOf(s, r) {
+		let ek = store.KindOfType(s, e)
+		if (ek == store.KRow || ek == store.KRowValue) && depth < 8 {
+			collectRowTypes(s, e, depth+1, out)
+		} else {
+			*out = (*out).Append(e)
 		}
 	}
 }
@@ -838,27 +852,22 @@ func errorTypeNodeKey(ctx deriveCtx, te dense.ID[syntax.Node]) string {
 	""
 }
 
-func recordReturnedErrType(ctx deriveCtx, ty dense.ID[store.TKey], out mut Map[string, bool]) {
+func typeErrKey(ctx deriveCtx, ty dense.ID[store.TKey]) string {
 	let s = ctx.checked.s
 	let kind = store.KindOfType(s, ty)
 	if kind == store.KNamed {
-		let nm = store.TypeNameText(s, store.ArgOf(s, ty))
-		if nm != "" {
-			(*out)[nm] = true
-		}
-		return
+		return store.TypeNameText(s, store.ArgOf(s, ty))
 	}
 	if kind == store.KForeign {
 		let fi = store.ArgOf(s, ty)
 		if fi >= 0 && fi < ctx.checked.k.Foreign.Len() {
 			let f = ctx.checked.k.Foreign[fi]
 			if f.Path != "" {
-				(*out)["\(f.Path).\(f.Name)"] = true
-			} else {
-				(*out)[f.Name] = true
+				return "\(f.Path).\(f.Name)"
 			}
+			return f.Name
 		}
-		return
+		return ""
 	}
 	if kind == store.KInstance {
 		let xr = store.OriginOfType(s, ty)
@@ -866,13 +875,48 @@ func recordReturnedErrType(ctx deriveCtx, ty dense.ID[store.TKey], out mut Map[s
 			let di = int(xr.Decl)
 			if di >= 0 && di < store.NumDecls(s) {
 				let d = store.DeclOf(s, store.DeclAt(s, di))
-				(*out)[store.Text(s, d.Name)] = true
+				return store.Text(s, d.Name)
 			}
 		}
 	}
+	""
+}
+
+func recordReturnedErrType(ctx deriveCtx, ty dense.ID[store.TKey], out mut Map[string, bool]) {
+	let key = typeErrKey(ctx, ty)
+	if key != "" {
+		(*out)[key] = true
+	}
+}
+
+func isInFailsRow(ctx deriveCtx, ty dense.ID[store.TKey]) bool {
+	let tyKey = typeErrKey(ctx, ty)
+	for fe in ctx.failsRow {
+		if fe == ty {
+			return true
+		}
+		if tyKey != "" && typeErrKey(ctx, fe) == tyKey {
+			return true
+		}
+	}
+	false
+}
+
+func isUnionVariant(s store.Store, k expr.Pkg, rt dense.ID[store.TKey], ty dense.ID[store.TKey]) bool {
+	let mut ms = s
+	let vars = infer.VariantsOf(&ms, k.Unions, rt)
+	for v in vars {
+		if v == ty {
+			return true
+		}
+	}
+	false
 }
 
 func isErrorReturnValue(ctx deriveCtx, x dense.ID[syntax.Node]) bool {
+	if !ctx.hasFails {
+		return false
+	}
 	let ty = match nodeType(ctx, x) {
 	case option.Some{Value: v}:
 		v
@@ -881,22 +925,12 @@ func isErrorReturnValue(ctx deriveCtx, x dense.ID[syntax.Node]) bool {
 	}
 	match ctx.normalRet {
 	case option.Some{Value: rt}:
-		if ty == rt {
+		if ty == rt || isUnionVariant(ctx.checked.s, ctx.checked.k, rt, ty) {
 			return false
 		}
 	case option.None:
 	}
-	let s = ctx.checked.s
-	let kind = store.KindOfType(s, ty)
-	if kind == store.KNamed {
-		let nm = store.TypeNameText(s, store.ArgOf(s, ty))
-		for r in ctx.checked.k.Recs {
-			if r.Name == nm {
-				return !r.Op && r.Params.Len() == 0 && r.Fields.Len() == 0
-			}
-		}
-	}
-	false
+	isInFailsRow(ctx, ty)
 }
 
 func collectReturnedErrTypes(ctx deriveCtx, id dense.ID[syntax.Node], tail bool, out mut Map[string, bool]) {
@@ -1071,7 +1105,7 @@ func isUnreachableCallStmt(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
 }
 
 func isTailFailureExpr(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
-	if !ctx.hasFails || ctx.normalRetCount != 0 {
+	if !ctx.hasFails {
 		return false
 	}
 	let tr = ctx.p.Tree
@@ -1079,14 +1113,42 @@ func isTailFailureExpr(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
 		return false
 	}
 	let es = syntax.ExprStmtOf(tr, st)
-	match nodeType(ctx, es.X) {
-	case option.Some{Value: ty}:
-		let kind = store.KindOfType(ctx.checked.s, ty)
-		if kind == store.KNamed {
-			let idx = store.ArgOf(ctx.checked.s, ty)
-			if idx >= 0 && idx < ctx.checked.k.Recs.Len() {
-				let rec = ctx.checked.k.Recs[idx]
-				return !rec.Op && rec.Params.Len() == 0 && rec.Fields.Len() == 0
+	isErrorReturnValue(ctx, es.X)
+}
+
+func isFallibleTailExpr(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
+	if !ctx.hasFails {
+		return false
+	}
+	let tr = ctx.p.Tree
+	if syntax.KindOf(tr, st) != syntax.KExprStmt {
+		return false
+	}
+	let x = unparenNode(tr, syntax.ExprStmtOf(tr, st).X)
+	if syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return false
+	}
+	let pnode = bind.PNodeOf(ctx.checked.k.Ps, ctx.file, x)
+	for c in ctx.checked.t.Calls {
+		if c.Call == pnode {
+			let ops = store.OperandsOf(ctx.checked.s, c.Callee.Sig)
+			if ops.Len() >= 3 {
+				let mut frow = []dense.ID[store.TKey]{}
+				collectRowTypes(ctx.checked.s, ops[ops.Len()-2], 0, &frow)
+				return frow.Len() > 0
+			}
+			return false
+		}
+	}
+	let ce = syntax.CallExprOf(tr, x)
+	match nodeType(ctx, ce.Fun) {
+	case option.Some{Value: ft}:
+		if store.KindOfType(ctx.checked.s, ft) == store.KSig {
+			let ops = store.OperandsOf(ctx.checked.s, ft)
+			if ops.Len() >= 3 {
+				let mut frow = []dense.ID[store.TKey]{}
+				collectRowTypes(ctx.checked.s, ops[ops.Len()-2], 0, &frow)
+				return frow.Len() > 0
 			}
 		}
 		false
@@ -1095,7 +1157,7 @@ func isTailFailureExpr(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
 	}
 }
 
-func emitDropStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], isTailValue bool, isDirectFnTail bool) {
+func emitDropStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], isTailValue bool, isFnTail bool) {
 	if !ctx.inFunc {
 		return
 	}
@@ -1107,7 +1169,10 @@ func emitDropStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], isTailValue bool,
 	if kd == syntax.KExprStmt && isTailValue && !isUnreachableCallStmt(*ctx, st) {
 		return
 	}
-	if kd == syntax.KExprStmt && !isTailValue && isDirectFnTail && isTailFailureExpr(*ctx, st) {
+	if kd == syntax.KExprStmt && isFnTail && isTailFailureExpr(*ctx, st) {
+		return
+	}
+	if kd == syntax.KExprStmt && !isTailValue && isFnTail && isFallibleTailExpr(*ctx, st) {
 		return
 	}
 	let ss = syntax.NodePos(ctx.p, st)
@@ -1115,7 +1180,7 @@ func emitDropStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], isTailValue bool,
 	addCandidate(ctx, OpDropStmt, ss, se, "", "drop statement")
 }
 
-func visitBlockStmt(ctx mut deriveCtx, blkNode dense.ID[syntax.Node], valueTail bool, isFnBody bool) {
+func visitBlockStmt(ctx mut deriveCtx, blkNode dense.ID[syntax.Node], valueTail bool, fnTail bool) {
 	let tr = ctx.p.Tree
 	if syntax.KindOf(tr, blkNode) != syntax.KBlockStmt {
 		visitNode(ctx, blkNode)
@@ -1126,8 +1191,8 @@ func visitBlockStmt(ctx mut deriveCtx, blkNode dense.ID[syntax.Node], valueTail 
 	for i in 0..n {
 		let st = syntax.Item(tr, blk.List, i)
 		let isLast = i == n-1
-		emitDropStmt(ctx, st, isLast && valueTail, isLast && isFnBody)
-		visitStmt(ctx, st, isLast && valueTail)
+		emitDropStmt(ctx, st, isLast && valueTail, isLast && fnTail)
+		visitStmt(ctx, st, isLast && valueTail, isLast && fnTail)
 	}
 }
 
@@ -1200,11 +1265,11 @@ func visitCatchArm(ctx mut deriveCtx, caNode dense.ID[syntax.Node], valueTail bo
 		let st = syntax.Item(tr, ca.Body, i)
 		let isLast = i == n-1
 		emitDropStmt(ctx, st, isLast && valueTail, false)
-		visitStmt(ctx, st, isLast && valueTail)
+		visitStmt(ctx, st, isLast && valueTail, false)
 	}
 }
 
-func visitCaseClause(ctx mut deriveCtx, ccNode dense.ID[syntax.Node], valueTail bool) {
+func visitCaseClause(ctx mut deriveCtx, ccNode dense.ID[syntax.Node], valueTail bool, fnTail bool) {
 	let tr = ctx.p.Tree
 	let cc = syntax.CaseClauseOf(tr, ccNode)
 	for i in 0..syntax.Len(cc.List) {
@@ -1214,8 +1279,8 @@ func visitCaseClause(ctx mut deriveCtx, ccNode dense.ID[syntax.Node], valueTail 
 	for i in 0..n {
 		let st = syntax.Item(tr, cc.Body, i)
 		let isLast = i == n-1
-		emitDropStmt(ctx, st, isLast && valueTail, false)
-		visitStmt(ctx, st, isLast && valueTail)
+		emitDropStmt(ctx, st, isLast && valueTail, isLast && fnTail)
+		visitStmt(ctx, st, isLast && valueTail, isLast && fnTail)
 	}
 }
 
@@ -1244,24 +1309,24 @@ func funcLitHasResult(tr syntax.Tree, ftNode dense.ID[syntax.Node]) bool {
 	false
 }
 
-func visitStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], tailPos bool) {
+func visitStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], tailPos bool, fnTail bool) {
 	let tr = ctx.p.Tree
 	let kd = syntax.KindOf(tr, st)
 	if kd == syntax.KBlockStmt {
-		visitBlockStmt(ctx, st, tailPos, false)
+		visitBlockStmt(ctx, st, tailPos, fnTail)
 		return
 	}
 	if kd == syntax.KIfStmt {
 		let ifs = syntax.IfStmtOf(tr, st)
 		visitNode(ctx, ifs.Cond)
-		visitBlockStmt(ctx, ifs.Body, tailPos, false)
+		visitBlockStmt(ctx, ifs.Body, tailPos, fnTail)
 		match dense.Unpack(ifs.Else) {
 		case option.Some{Value: els}:
 			let ekd = syntax.KindOf(tr, els)
 			if ekd == syntax.KIfStmt {
-				visitStmt(ctx, els, tailPos)
+				visitStmt(ctx, els, tailPos, fnTail)
 			} else if ekd == syntax.KBlockStmt {
-				visitBlockStmt(ctx, els, tailPos, false)
+				visitBlockStmt(ctx, els, tailPos, fnTail)
 			} else {
 				visitNode(ctx, els)
 			}
@@ -1272,13 +1337,13 @@ func visitStmt(ctx mut deriveCtx, st dense.ID[syntax.Node], tailPos bool) {
 	if kd == syntax.KSwitchStmt {
 		let sw = syntax.SwitchStmtOf(tr, st)
 		visitNode(ctx, sw.Tag)
-		emitMatchArmsWithTail(ctx, st, sw.Clauses, tailPos)
+		emitMatchArmsWithTail(ctx, st, sw.Clauses, tailPos, fnTail)
 		return
 	}
 	if kd == syntax.KTypeSwitchStmt {
 		let ts = syntax.TypeSwitchStmtOf(tr, st)
 		visitNode(ctx, ts.Subject)
-		emitMatchArmsWithTail(ctx, st, ts.Clauses, tailPos)
+		emitMatchArmsWithTail(ctx, st, ts.Clauses, tailPos, fnTail)
 		return
 	}
 	if kd == syntax.KForStmt {
@@ -1330,7 +1395,7 @@ func visitNode(ctx mut deriveCtx, id dense.ID[syntax.Node]) {
 		case option.Some{Value: els}:
 			let ekd = syntax.KindOf(tr, els)
 			if ekd == syntax.KIfStmt {
-				visitStmt(ctx, els, true)
+				visitStmt(ctx, els, true, false)
 			} else if ekd == syntax.KBlockStmt {
 				visitBlockStmt(ctx, els, true, false)
 			} else {
@@ -1417,17 +1482,17 @@ func visitNode(ctx mut deriveCtx, id dense.ID[syntax.Node]) {
 	if kd == syntax.KSwitchStmt {
 		let sw = syntax.SwitchStmtOf(tr, id)
 		visitNode(ctx, sw.Tag)
-		emitMatchArmsWithTail(ctx, id, sw.Clauses, true)
+		emitMatchArmsWithTail(ctx, id, sw.Clauses, true, false)
 		return
 	}
 	if kd == syntax.KTypeSwitchStmt {
 		let ts = syntax.TypeSwitchStmtOf(tr, id)
 		visitNode(ctx, ts.Subject)
-		emitMatchArmsWithTail(ctx, id, ts.Clauses, true)
+		emitMatchArmsWithTail(ctx, id, ts.Clauses, true, false)
 		return
 	}
 	if kd == syntax.KCaseClause {
-		visitCaseClause(ctx, id, false)
+		visitCaseClause(ctx, id, false, false)
 		return
 	}
 	if kd == syntax.KIdent || kd == syntax.KSelectorExpr || kd == syntax.KCompositeLit || kd == syntax.KCallExpr {
@@ -1490,7 +1555,7 @@ func emitOffByOne(ctx mut deriveCtx, boundNode dense.ID[syntax.Node], upper bool
 	}
 }
 
-func emitMatchArmsWithTail(ctx mut deriveCtx, switchNode dense.ID[syntax.Node], clauses syntax.List, valueTail bool) {
+func emitMatchArmsWithTail(ctx mut deriveCtx, switchNode dense.ID[syntax.Node], clauses syntax.List, valueTail bool, fnTail bool) {
 	let switchT = nodeType(*ctx, switchNode)
 	let armType = match switchT {
 	case option.Some[dense.ID[store.TKey]] as st:
@@ -1523,7 +1588,7 @@ func emitMatchArmsWithTail(ctx mut deriveCtx, switchNode dense.ID[syntax.Node], 
 				case option.None:
 				}
 			}
-			visitCaseClause(ctx, cnode, valueTail)
+			visitCaseClause(ctx, cnode, valueTail, fnTail)
 		}
 	}
 }
