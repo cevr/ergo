@@ -576,3 +576,41 @@ test SometimesLoweringEmitsItsSiteAndCondition {
 	// for it: the tracker reads a missing index as 0.
 	assert r2.Kind == interp.RValue && m.SometimesHits.Len() == 1 && m.SometimesHits[0] == 1
 }
+
+// DurationOperandWritesTheGoLiteral: 2026-12-07, a duration operand of a
+// shown comparison refused (NB2-LAWS-SOMETIMES: three std law bodies reached
+// it once their sometimes statements lowered). The literal is the Go route's
+// $LitDuration text (literal.go litExpr): the largest exact unit, and the
+// least int64 in two parts because its negation overflows. Mutant:
+// fromcheck-lit-duration-least-value (control.ergo's durationLitText).
+test DurationOperandWritesTheGoLiteral {
+	let units = "func T(n int) duration { duration(int64(n)) }\n\nlaw DurationText() {\n\tlet a = T(1500000000)\n\tlet b = T(2500000000)\n\tassert a == b\n\ttrue\n}\n"
+	let least = "func T(n int) duration { duration(int64(n)) }\n\nlaw DurationText() {\n\tlet a = T(-9223372036854775807) - T(1)\n\tlet b = T(0)\n\tassert a == b\n\ttrue\n}\n"
+	let p1 = match lowerDemo(units, "DurationText") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let mut m1 = interp.New(p1, 100000)
+	let r1 = interp.Run(&m1, []interp.V{interp.IntV(1)})
+	if r1.Kind != interp.RDefect || !strings.Contains(r1.Msg, ": left 1500ms, right 2500ms") {
+		assert false
+		return
+	}
+	let p2 = match lowerDemo(least, "DurationText") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let mut m2 = interp.New(p2, 100000)
+	let r2 = interp.Run(&m2, []interp.V{interp.IntV(1)})
+	if r2.Kind != interp.RDefect {
+		assert false
+		return
+	}
+	assert r2.Msg == "panic: assert failed at p.ergo:6:2: a == b: left -9223372036854775807ns - 1ns, right 0ns"
+}

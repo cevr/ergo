@@ -508,7 +508,7 @@ func cat(fb mut Fb, a int, b int) int {
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
-		return refuse("assert: a duration operand (its literal is Go's)")
+		return try durationLitText(pb, fb, l)
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool {
 		return try textOf(pb, fb, l)
@@ -538,7 +538,77 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		}
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
-	refuse("assert: an operand of \(t.Name), whose literal // sliceLitText is the literal of the slice l of type t, as the Go route
+	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// durationLitText is the literal of the duration l, as the Go route's
+// harness writes an operand (literal.go litExpr, $LitDuration): its largest
+// exact unit among h, m, s, ms and us, else ns, and Go's two-part text of
+// the one value whose own negation overflows, -9223372036854775808ns.
+func durationLitText(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let t = fb.locals[l]
+	let res = newLocal(fb, mir.TString)
+	let done = newLabel(fb)
+	// The least int64, written as 0-max-1: 9223372036854775808 is no literal.
+	let zero = constInt(fb, t, 0)
+	let top = constInt(fb, t, 9223372036854775807)
+	let one = constInt(fb, t, 1)
+	let negTop = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, negTop, zero, top, mir.BSub))
+	let least = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, least, negTop, one, mir.BSub))
+	let isLeast = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, isLeast, l, least, mir.BEq))
+	let atLeast = newLabel(fb)
+	let pastLeast = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, isLeast, atLeast, pastLeast))
+	label(fb, atLeast)
+	emit(fb, ins(mir.OMove, res, constStr(pb, fb, "-9223372036854775807ns - 1ns"), -1, -1))
+	jump(fb, done)
+	label(fb, pastLeast)
+	let nonzero = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, nonzero, l, constInt(fb, t, 0), mir.BNe))
+	try durationUnit(pb, fb, l, nonzero, res, done, "h", 3600000000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "m", 60000000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "s", 1000000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "ms", 1000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "us", 1000)
+	emit(fb, ins(mir.OMove, res, cat(fb, itoaOf(fb, l), constStr(pb, fb, "ns")), -1, -1))
+	jump(fb, done)
+	label(fb, done)
+	res
+}
+
+// durationUnit writes res = (l / size) + suffix and jumps to done when l
+// is not zero and size divides it exactly, else falls through to next.
+func durationUnit(pb mut Pb, fb mut Fb, l int, nonzero int, res int, done int, suffix string, size int) fails Refused {
+	let t = fb.locals[l]
+	let body = newLabel(fb)
+	let next = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, nonzero, body, next))
+	label(fb, body)
+	let rem = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, rem, l, constInt(fb, t, size), mir.BRem))
+	let exact = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, exact, rem, constInt(fb, t, 0), mir.BEq))
+	let hit = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, exact, hit, next))
+	label(fb, hit)
+	let q = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, q, l, constInt(fb, t, size), mir.BDiv))
+	emit(fb, ins(mir.OMove, res, cat(fb, itoaOf(fb, q), constStr(pb, fb, suffix)), -1, -1))
+	jump(fb, done)
+	label(fb, next)
+}
+
+// itoaOf is n as decimal text.
+func itoaOf(fb mut Fb, n int) int {
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{n}, S: "itoa"})
+	d
+}
+
+// sliceLitText is the literal of the slice l of type t, as the Go route
 // writes it: []E{e0, e1, …}, each element's literal (litText), E the
 // element type's Ergo spelling.
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
