@@ -70,6 +70,16 @@
       "{root}/scripts/land/dry.sh",
       "20"
     ],
+    "dry-21": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "21"
+    ],
+    "dry-22": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "22"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -365,7 +375,7 @@
       "name": "land-precheck-source-count-removed",
       "origin": "wf10 LANDER-PRECHECK-RATCHETS r1 (Landing 456 claimed its group and ran two hours before the lander's own Unreachable ratchet, a source count the trial merge already determined, failed it)",
       "file": "scripts/land/land.sh",
-      "from": "  source_counts \"$main\" \"$2\" || held=$((held + 1))\n",
+      "from": "  source_counts \"$main\" \"$cur\" || held=$((held + 1))\n",
       "to": "",
       "rule": "The pre-check runs the lander's source counts on the batch's trial merge tree, so a landing a count would fail is refused before a group number, log, state file or lease exists.",
       "killers": [
@@ -592,6 +602,85 @@
       "killers": [
         "command:changed-test",
         "command:dry-20"
+      ]
+    },
+    {
+      "name": "land-reach-drops-importers",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tclosure := g.closure(g.touchedPkgs(paths))",
+      "to": "\tclosure := g.touchedPkgs(paths)",
+      "rule": "A touched Ergo package is checked together with every package that imports it, directly or transitively, so a deleted name in an exporter is caught in its importers on the trial tree.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-no-capture",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "func (g guard) command(capture string) string { return strings.ReplaceAll(g.cmd, \"{1}\", capture) }",
+      "to": "func (g guard) command(capture string) string { return g.cmd }",
+      "rule": "A guard row whose command names {1} runs with its glob's captured module name, not the literal {1}.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-guard-rows-ignored",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tout = append(out, guard{glob: fields[0], cmd: fields[1], re: re})",
+      "to": "\t\t_ = re",
+      "rule": "The checked guard table is read: a changed path that matches a row emits and runs that row's cross-tree check.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-recheck-always-clean",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\t\treturn 0\n\t\t}",
+      "to": "\t\t_ = lines\n\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\treturn 0",
+      "rule": "-recheck prints CLEAN only when the landed diff is disjoint; an intersection emits its checks.",
+      "killers": [
+        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
+      ]
+    },
+    {
+      "name": "land-reach-recheck-never-clean",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
+      "to": "\t\tif false {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
+      "rule": "A landed diff disjoint from the head's read closure and guard rows prints CLEAN.",
+      "killers": [
+        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
+      ]
+    },
+    {
+      "name": "land-seq-trial-merges-main",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/land.sh",
+      "from": "pm_out=$(git -C \"$HUB\" merge-tree --write-tree --name-only --no-messages \"$cur\" \"$h\")",
+      "to": "pm_out=$(git -C \"$HUB\" merge-tree --write-tree --name-only --no-messages \"$main\" \"$h\")",
+      "rule": "Each head is merged onto the running trial of the heads before it, so the trial holds every passing head; merging each onto main alone loses the head before it.",
+      "killers": [
+        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
+        "command:dry-22"
+      ]
+    },
+    {
+      "name": "land-seq-trial-no-ref",
+      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
+      "file": "scripts/land/land.sh",
+      "from": "    git -C \"$HUB\" update-ref refs/land/trial \"$TRIAL_CUR\" ||\n      { rm -f \"$tmp\" \"$tmp.in\"; fail 'cannot write refs/land/trial'; }",
+      "to": "    :",
+      "rule": "precheck --write-trial leaves refs/land/trial at the passing heads' trial commit, so a merge round targets one ref.",
+      "killers": [
+        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
+        "command:dry-22"
       ]
     }
   ]

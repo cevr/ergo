@@ -5,8 +5,12 @@
 # always-checks, the regenerate commit, then under one lock: the candidate to
 # the hub, a fast-forward of the hub's main, origin's main, the work base.
 #
-#   land.sh precheck --head BRANCH=HASH...   pre-check heads; one OK or HOLD line each, and
-#                                            a REFUSED line per failed source count (run does it first)
+#   land.sh precheck [--write-trial] --head BRANCH=HASH...
+#                                            pre-check heads by one sequential trial merge;
+#                                            one OK or HOLD line each, and a REFUSED line
+#                                            per failed source count or reach check (run does
+#                                            it first); --write-trial leaves refs/land/trial
+#                                            at the passing heads' trial commit
 #   land.sh run --group G [--mode ordinary|bump] [--drop-bad] --head BRANCH=HASH... [--verify CMD]... [--verify-for BRANCH CMD]...
 #                                            land the heads (log: $LAND_LOG_DIR/gG.log); the mode is
 #                                            read from the candidate's diff unless stated: a head
@@ -189,19 +193,26 @@ base_head() { git -C "$BASE" rev-parse --verify --quiet HEAD; }
 # precheck reads "BRANCH HASH" lines from $1 and writes "BRANCH HASH SIDE"
 # for each head that may land to $2; it prints OK or HOLD per head and
 # fails when it holds any. A head is held when the hub's branch is not at
-# its hash, or when it conflicts in a source file with main or with a head
-# before it. A conflict in derived files alone takes the head's side of them
-# ("theirs"), and that head ends the group: a later head waits for the next.
-# Then it runs the source counts on the trial merge of the heads it passes,
-# and fails, after every HOLD and REFUSED line, when any count is over.
+# its hash, or when it conflicts in a source file with the trial merge of
+# main and the heads before it. One running commit ($cur) is judged against
+# each head in order, the merge the landing would actually test, never the
+# head pairs from their old common ancestor (a criss-cross conflicts
+# pairwise while it merges cleanly in order, Landing 480). A conflict in
+# derived files alone takes the head's side of them ("theirs"), and that
+# head ends the group: a later head waits for the next. Then it runs the
+# source counts and reach's checks on the trial merge of the heads it
+# passes, and fails, after every HOLD and REFUSED line, when any is over or
+# fails.
 precheck() {
   main=$(hub_main) || fail "the hub $HUB has no main"
   held=0
   ended=
   : >"$2"
+  cur=$main
   while read -r b h; do
     reason=
     side=ours
+    pm_out=
     tip=$(git -C "$HUB" rev-parse --verify --quiet "refs/heads/$b^{commit}" || true)
     if [ -n "$ended" ]; then
       reason="waits for the next landing: $ended takes its side of a derived file"
@@ -209,23 +220,32 @@ precheck() {
       reason="the hub's $b is at ${tip:-nothing}, not $h"
       fix=$(lane_fix "$b" "$h" "$tip") && reason="$reason; fix: $fix"
     else
-      files=$(conflicts "$main" "$h") || exit 2
-      src=$(sources "$files")
-      if [ -n "$src" ]; then
-        reason="conflict with main in source: $src"
-      elif [ -n "$files" ]; then
-        side=theirs
+      pm_out=$(git -C "$HUB" merge-tree --write-tree --name-only --no-messages "$cur" "$h")
+      pm_r=$?
+      case $pm_r in
+        0) pm_files= ;;
+        1) pm_files=$(printf '%s\n' "$pm_out" | sed 1d | sort -u) ;;
+        *) printf 'land: git merge-tree failed (%s) on the trial and %s\n' "$pm_r" "$b" >&2; exit 2 ;;
+      esac
+      if [ -n "$pm_files" ]; then
+        src=$(sources "$pm_files")
+        if [ -n "$src" ]; then
+          if [ "$cur" = "$main" ]; then
+            reason="conflict with main in source: $src"
+          else
+            reason="conflict with the heads before it in source: $src"
+          fi
+        else
+          side=theirs
+          pm_out=$(git -C "$HUB" merge-tree --write-tree --no-messages -Xtheirs "$cur" "$h")
+          pm_r=$?
+          [ "$pm_r" -le 1 ] || { printf 'land: git merge-tree -Xtheirs failed (%s) on the trial and %s\n' "$pm_r" "$b" >&2; exit 2; }
+        fi
       fi
       if [ -z "$reason" ]; then
-        while read -r b2 h2 s2; do
-          f2=$(conflicts "$h2" "$h") || exit 2
-          s=$(sources "$f2")
-          if [ -n "$s" ]; then
-            reason="conflict with $b2 in source: $s"
-            break
-          fi
-          [ -z "$f2" ] || side=theirs
-        done <"$2"
+        pm_tree=$(printf '%s\n' "$pm_out" | head -n 1)
+        cur=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
+          git -C "$HUB" commit-tree "$pm_tree" -p "$cur" -p "$h" -m "land: pre-check trial merge of $b") || exit 2
       fi
     fi
     if [ -n "$reason" ]; then
@@ -237,7 +257,9 @@ precheck() {
       [ "$side" = ours ] || ended=$b
     fi
   done <"$1"
-  source_counts "$main" "$2" || held=$((held + 1))
+  TRIAL_CUR=$cur
+  source_counts "$main" "$cur" || held=$((held + 1))
+  [ "$held" -ne 0 ] || reach_checks "$main" "$cur" || held=$((held + 1))
   [ "$held" -eq 0 ]
 }
 
@@ -290,18 +312,77 @@ batch_tree() {
   echo "$bt_t"
 }
 
-# source_counts runs, on the batch's trial merge tree, every check of the
-# lander that reads only source text, against main ($1) with the heads of
-# $2: today the Unreachable ratchet (the rest build or run Go). It prints
-# each refusal with the line the landing's own check prints, so a count a
-# landing would fail refuses it before a group, log, state or lease exists.
+# source_counts runs, on the batch's trial merge commit ($2), every check
+# of the lander that reads only source text, against main ($1): today the
+# Unreachable ratchet (the rest build or run Go). It prints each refusal
+# with the line the landing's own check prints, so a count a landing would
+# fail refuses it before a group, log, state or lease exists.
 source_counts() {
-  sc_tree=$(batch_tree "$1" "$2") || { echo "REFUSED: the trial merge of the batch failed: refused in precheck: nothing claimed"; return 1; }
   sc_max=${UNREACHABLE_MAX:-$(unreachable_count "$1" "$HUB")}
-  sc_have=$(unreachable_count "$sc_tree" "$HUB")
+  sc_have=$(unreachable_count "$2" "$HUB")
   [ "$sc_have" -le "$sc_max" ] && return 0
   echo "REFUSED $(unreachable_line "$sc_have" "$sc_max"): refused in precheck: nothing claimed"
   return 1
+}
+
+# reach_checks asks scripts/land/reach for the checks the trial diff ($1 to
+# $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
+# of every touched Ergo package and its importers. Each line runs on a
+# scratch checkout of the trial commit, so a landing's guards judge what it
+# would test; a failed line is a REFUSED line, before a group, log, state or
+# lease exists. Under LAND_TOOLS=skip the lines are logged, not run (a dry
+# case names LAND_REACH to see them); LAND_ERGO names the checker (the hub's
+# bin/ergo when it holds one).
+reach_checks() {
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
+    echo "-- reach: skipped (LAND_TOOLS=skip)"
+    return 0
+  fi
+  rc_diff="$1..$2"
+  rc_ergo=${LAND_ERGO:-$HUB/bin/ergo}
+  if [ ! -x "$rc_ergo" ]; then
+    echo "-- reach: no ergo binary at $rc_ergo; the importer checks are skipped"
+    rc_ergo=
+  fi
+  rc_cmd=${LAND_REACH:-go run ./scripts/land/reach}
+  REACH_ROOT=$HUB REACH_DIFF=$rc_diff REACH_TSV=$HERE/reach.tsv REACH_ERGO=$rc_ergo
+  export REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
+  rc_out=$(cd "$HUB" && sh -c "$rc_cmd" 2>&1)
+  rc_r=$?
+  unset REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
+  if [ "$rc_r" != 0 ]; then
+    echo "REFUSED reach: $rc_out"
+    return 1
+  fi
+  echo "== reach $rc_diff"
+  [ -n "$rc_out" ] || { echo "-- reach: no check"; return 0; }
+  rc_dir=
+  rc_tree=
+  if [ "$TOOLS" = run ]; then
+    rc_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make a scratch checkout"; return 1; }
+    rc_tree=$rc_dir/tree
+    GIT_INDEX_FILE=$rc_dir/index git -C "$HUB" read-tree "$2" &&
+      GIT_INDEX_FILE=$rc_dir/index git -C "$HUB" --work-tree="$rc_tree" checkout-index -a --prefix="$rc_tree/" ||
+      { echo "REFUSED reach: cannot check out the trial $2"; rm -rf "$rc_dir"; return 1; }
+  fi
+  rc_lines=$(mktemp) || { [ -z "$rc_dir" ] || rm -rf "$rc_dir"; echo "REFUSED reach: cannot keep the check lines"; return 1; }
+  printf '%s\n' "$rc_out" >"$rc_lines"
+  rc_fail=0
+  while IFS= read -r rc_line; do
+    [ -n "$rc_line" ] || continue
+    if [ "$TOOLS" = skip ]; then
+      echo "-- $rc_line (skipped: LAND_TOOLS=skip)"
+      continue
+    fi
+    echo "== $rc_line"
+    ( cd "$rc_tree" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null )
+    rc_line_r=$?
+    echo "exit $rc_line_r $(now)"
+    [ "$rc_line_r" = 0 ] || { echo "REFUSED reach: $rc_line"; rc_fail=1; }
+  done <"$rc_lines"
+  rm -f "$rc_lines"
+  [ -z "$rc_dir" ] || rm -rf "$rc_dir"
+  [ "$rc_fail" = 0 ]
 }
 
 # lane_fix prints the fetch that moves the hub's branch $1 (at $3) to $2
@@ -645,6 +726,10 @@ failed() {
 }
 
 landed() {
+  # Merge rounds target one ref, never a main hash that rots during a pace
+  # hold: the trial is the landed main until the next pre-check moves it.
+  git -C "$HUB" update-ref refs/land/trial "$(git -C "$HUB" rev-parse main)" ||
+    echo "land: cannot reset refs/land/trial to the landed main"
   echo "LANDED main $(git -C "$HUB" rev-parse --short=9 main) origin $(origin_main | cut -c1-9) base $(git -C "$BASE" rev-parse --short=9 HEAD) $(now)"
   git -C "$HUB" diff --shortstat "$P..main"
   why=$(ledger_moves "$C")
@@ -1126,8 +1211,10 @@ parse_heads() {
   G=
   MODE=
   DROP_BAD=0
+  WRITE_TRIAL=0
   while [ "$#" -gt 0 ]; do
     case $1 in
+      --write-trial) WRITE_TRIAL=1; shift ;;
       --head)
         [ "$#" -ge 2 ] || fail '--head needs BRANCH=HASH'
         b=${2%%=*}
@@ -1173,6 +1260,11 @@ cmd_precheck() {
   printf '%s' "$HEADS" >"$tmp.in"
   precheck "$tmp.in" "$tmp"
   r=$?
+  if [ "$r" = 0 ] && [ "$WRITE_TRIAL" = 1 ]; then
+    git -C "$HUB" update-ref refs/land/trial "$TRIAL_CUR" ||
+      { rm -f "$tmp" "$tmp.in"; fail 'cannot write refs/land/trial'; }
+    echo "TRIAL refs/land/trial $TRIAL_CUR"
+  fi
   rm -f "$tmp" "$tmp.in"
   return "$r"
 }
