@@ -961,6 +961,7 @@ sha1dc MatchesStdSha1	TestStdSha1dcLawsRun
 sha1dc StreamingMatchesOneShot	TestStdSha1dcLawsRun
 sha256 CloneForks	TestStdDigestLaws
 sha256 DigestKeepsTheHasher	TestStdDigestLaws
+sha256 HasherAgreesWithGo	none
 sha256 NothingIsSumOfEmpty	TestStdDigestLaws
 sha256 PartsAreTheWhole	TestStdDigestLaws
 sha256 SumIs32Bytes	none
