@@ -1,0 +1,129 @@
+{
+  "about": "Mutants of compiler/nb2 (nb2.ergo): direct backend entry (Check and Compile over in-memory fs.Files).",
+  "mutants": [
+    {
+      "name": "nb2-check-ignores-targets",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tlet st = driver.Discover(root, targets) catch {\n",
+      "to": "\tlet st = driver.Discover(root, []string{}) catch {\n",
+      "rule": "Check forwards targets to driver.Discover so explicit subpackage targets are found when root holds no .ergo files.",
+      "killers": [
+        "compiler/nb2:CheckAndCompileRefuseDiscoverAndExternErrors",
+        "compiler/nb2:law:CheckAndCompileValidModulePreservesResult"
+      ]
+    },
+    {
+      "name": "nb2-check-discover-drops-prefix",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tcase driver.DiscoverError as e:\n\t\treturn fromcheck.Refused{Why: \"check: discover \" + e.Reason}\n",
+      "to": "\tcase driver.DiscoverError as e:\n\t\treturn fromcheck.Refused{Why: e.Reason}\n",
+      "rule": "Check prefixes driver.DiscoverError refusals with \"check: discover \" before e.Reason.",
+      "killers": [
+        "compiler/nb2:CheckAndCompileRefuseDiscoverAndExternErrors"
+      ]
+    },
+    {
+      "name": "nb2-check-parse-error-drops-location",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tcase driver.ParseError as e:\n\t\treturn fromcheck.Refused{Why: \"check: \" + driver.FormatParseError(e)}\n",
+      "to": "\tcase driver.ParseError as e:\n\t\treturn fromcheck.Refused{Why: \"check: \" + e.Message}\n",
+      "rule": "Check formats a driver.ParseError with driver.FormatParseError so the manifest file path and line number appear in Refused.Why.",
+      "killers": [
+        "compiler/nb2:CheckAndCompileRefuseParseError"
+      ]
+    },
+    {
+      "name": "nb2-check-ignores-std",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tlet (r, p) = modcheck.CheckLoaded(st, root, std, false, []string{}, 1) catch {\n",
+      "to": "\tlet (r, p) = modcheck.CheckLoaded(st, root, \"\", false, []string{}, 1) catch {\n",
+      "rule": "Check passes std to modcheck.CheckLoaded so packages importing std resolve.",
+      "killers": [
+        "compiler/nb2:law:CompileWithStdRespectsNativeExterns"
+      ]
+    },
+    {
+      "name": "nb2-check-cycle-misreported",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tcase driver.CycleError:\n\t\treturn fromcheck.Refused{Why: \"check: import cycle\"}\n",
+      "to": "\tcase driver.CycleError:\n\t\treturn fromcheck.Refused{Why: \"check: read\"}\n",
+      "rule": "Check refuses driver.CycleError as \"check: import cycle\" rather than a read error.",
+      "killers": [
+        "compiler/nb2:law:CheckAndCompileRefuseCycleInvariant"
+      ]
+    },
+    {
+      "name": "nb2-check-accepts-diagnostics",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\tif !r.Checked {\n",
+      "to": "\tif false {\n",
+      "rule": "Check refuses with fromcheck.Refused whenever modcheck.CheckLoaded reports !r.Checked.",
+      "killers": [
+        "compiler/nb2:CheckAndCompileRefuseCheckerDiagnostic",
+        "compiler/nb2:CheckAndCompileRefuseParseError"
+      ]
+    },
+    {
+      "name": "nb2-check-diagnostic-drops-code-and-pos",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Check",
+      "from": "\t\treturn fromcheck.Refused{Why: \"check: \\(d.Code) \\(d.Line):\\(d.Column) \\(d.Message)\"}\n",
+      "to": "\t\treturn fromcheck.Refused{Why: \"check: \\(d.Message)\"}\n",
+      "rule": "Check includes the diagnostic code and line:column position before the message when !r.Checked.",
+      "killers": [
+        "compiler/nb2:CheckAndCompileRefuseCheckerDiagnostic",
+        "compiler/nb2:CheckAndCompileRefuseParseError"
+      ]
+    },
+    {
+      "name": "nb2-compile-reads-externs-when-std-empty",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Compile",
+      "from": "\tlet text = if std == \"\" {\n\t\t\"\"\n\t} else {\n",
+      "to": "\tlet text = if false {\n\t\t\"\"\n\t} else {\n",
+      "rule": "Compile skips reading native.externs when std is empty so std-free modules compile without /native.externs.",
+      "killers": [
+        "compiler/nb2:law:CheckAndCompileValidModulePreservesResult"
+      ]
+    },
+    {
+      "name": "nb2-compile-ignores-std-externs",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Compile",
+      "from": "\tlet text = if std == \"\" {\n\t\t\"\"\n\t} else {\n",
+      "to": "\tlet text = if true {\n\t\t\"\"\n\t} else {\n",
+      "rule": "Compile reads std/native.externs when std is non-empty, binding extern rows and refusing when the file is missing or malformed.",
+      "killers": [
+        "compiler/nb2:law:CompileWithStdRespectsNativeExterns",
+        "compiler/nb2:CheckAndCompileRefuseDiscoverAndExternErrors"
+      ]
+    },
+    {
+      "name": "nb2-compile-missing-externs-wrong-why",
+      "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
+      "file": "compiler/nb2/nb2.ergo",
+      "decl": "Compile",
+      "from": "\t\t\treturn fromcheck.Refused{Why: \"cannot read \\(std)/native.externs\"}\n",
+      "to": "\t\t\treturn fromcheck.Refused{Why: \"check: read\"}\n",
+      "rule": "Compile reports \"cannot read <std>/native.externs\" when fs.Files fails to read native.externs.",
+      "killers": [
+        "compiler/nb2:law:CompileWithStdRespectsNativeExterns"
+      ]
+    }
+  ]
+}

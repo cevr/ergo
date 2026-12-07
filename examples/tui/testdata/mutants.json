@@ -1,0 +1,176 @@
+{
+  "about": "tui's application mutants across key round trips, picker cancellation, cursor bounds, filtering, frame rendering, and scripted sessions; each row is killed by an existing law or test.",
+  "mutants": [
+    {
+      "name": "keys-encode-up-as-down",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/keys/key.ergo",
+      "from": "\tcase Up:\n\t\tesc + \"[A\"",
+      "to": "\tcase Up:\n\t\tesc + \"[B\"",
+      "rule": "RoundTrip: Encode writes Up as ESC [ A, distinct from Down's ESC [ B.",
+      "killers": [
+        "examples/tui/keys:law:RoundTrip"
+      ]
+    },
+    {
+      "name": "keys-decode-allows-control-bytes",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/keys/key.ergo",
+      "from": "\t\t} else if c >= 32 {\n",
+      "to": "\t\t} else if c >= 0 {\n",
+      "rule": "DecodeTakesEveryText: Decode skips control bytes below 32 rather than emitting them as Char.",
+      "killers": [
+        "examples/tui/keys:law:DecodeTakesEveryText"
+      ]
+    },
+    {
+      "name": "keys-decode-arrow-step-too-short",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/keys/key.ergo",
+      "from": "\t\t\t\ti = i + 3\n",
+      "to": "\t\t\t\ti = i + 2\n",
+      "rule": "RoundTrip: an arrow escape sequence consumes all three bytes ESC [ A/B so its final byte is not decoded again as a Char.",
+      "killers": [
+        "examples/tui/keys:law:RoundTrip",
+        "examples/tui/keys:TheBytesOfEachKey"
+      ]
+    },
+    {
+      "name": "keys-decode-del-becomes-char",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/keys/key.ergo",
+      "from": "\t\t} else if c == 127 || c == 8 {\n",
+      "to": "\t\t} else if c == 8 {\n",
+      "rule": "DecodeTakesEveryText: Decode reads DEL (127) as Backspace, never letting it fall through as a printable Char.",
+      "killers": [
+        "examples/tui/keys:law:DecodeTakesEveryText",
+        "examples/tui/keys:law:RoundTrip",
+        "examples/tui/keys:TheBytesOfEachKey"
+      ]
+    },
+    {
+      "name": "picker-interrupt-filtering-ignored",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "\tcase (Browsing, keys.Escape), (Browsing, keys.Interrupt), (Filtering, keys.Interrupt):\n\t\tmachines.Done[Choice]{Output: Cancelled}\n",
+      "to": "\tcase (Browsing, keys.Escape), (Browsing, keys.Interrupt):\n\t\tmachines.Done[Choice]{Output: Cancelled}\n\tcase (Filtering, keys.Interrupt):\n\t\tmachines.Ignore\n",
+      "rule": "InterruptCancels: Ctrl-C ends the picker with Cancelled in Filtering mode as well as Browsing.",
+      "killers": [
+        "examples/tui/picker:law:InterruptCancels"
+      ]
+    },
+    {
+      "name": "picker-backspace-keeps-char",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "\tfor i, _ in text {\n\t\tlast = i\n\t}",
+      "to": "\tfor i, _ in text {\n\t\tlast = i + 1\n\t}",
+      "rule": "TypeThenDeleteIsNoChange: Backspace drops the last character of the filter rather than keeping the text unchanged.",
+      "killers": [
+        "examples/tui/picker:law:TypeThenDeleteIsNoChange"
+      ]
+    },
+    {
+      "name": "picker-visible-case-sensitive",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "\t\tif strings.Contains(strings.ToLower(item), want) {\n",
+      "to": "\t\tif strings.Contains(item, want) {\n",
+      "rule": "VisibleIsTheMatches: Visible matches items against the filter case-insensitively.",
+      "killers": [
+        "examples/tui/picker:law:VisibleIsTheMatches"
+      ]
+    },
+    {
+      "name": "picker-return-picks-empty-item",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "\t\tmachines.Done[Choice]{Output: Picked{Item: shown[b.View.Cursor]}}\n",
+      "to": "\t\tmachines.Done[Choice]{Output: Picked{Item: \"\"}}\n",
+      "rule": "APickIsVisible: Return picks the visible item under the cursor rather than an empty string.",
+      "killers": [
+        "examples/tui/picker:law:APickIsVisible"
+      ]
+    },
+    {
+      "name": "picker-moved-allows-len",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "\tif to < 0 || to >= Visible(v).Len() {\n",
+      "to": "\tif to < 0 || to > Visible(v).Len() {\n",
+      "rule": "CursorStaysOnTheList: moving the cursor clamps strictly below the count of visible items.",
+      "killers": [
+        "examples/tui/picker:law:CursorStaysOnTheList",
+        "examples/tui/picker:ArrowsMoveAndReturnPicks"
+      ]
+    },
+    {
+      "name": "picker-filtering-char-keeps-cursor",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "Filter: f.View.Filter + c.Text, Cursor: 0",
+      "to": "Filter: f.View.Filter + c.Text, Cursor: f.View.Cursor",
+      "rule": "CursorStaysOnTheList: typing a filter character resets the cursor to 0 so narrowing the list never leaves the cursor past the visible items.",
+      "killers": [
+        "examples/tui/picker:law:CursorStaysOnTheList"
+      ]
+    },
+    {
+      "name": "picker-run-skips-reject-count",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/picker/run.ergo",
+      "from": "\t\tcase machines.Reject:\n\t\t\trejected = rejected + 1\n",
+      "to": "\t\tcase machines.Reject:\n\t\t\trejected = rejected + 0\n",
+      "rule": "Run counts every rejected key in Outcome.Rejected.",
+      "killers": [
+        "examples/tui/picker:EndingsAndRejects"
+      ]
+    },
+    {
+      "name": "screen-frame-marks-first-not-cursor",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/screen/frame.ergo",
+      "from": "if i == v.Cursor { Marked(item) } else { \"  \" + item }",
+      "to": "if i == 0 { Marked(item) } else { \"  \" + item }",
+      "rule": "OneLineIsMarked: Frame marks the item at v.Cursor, not always the first item.",
+      "killers": [
+        "examples/tui/screen:law:OneLineIsMarked",
+        "examples/tui/screen:AFrameOfEachMode"
+      ]
+    },
+    {
+      "name": "screen-frame-omits-no-match-line",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/screen/frame.ergo",
+      "from": "\tif shown.Len() == 0 {\n\t\treturn out + \"  (no match)\\r\\n\"\n\t}\n",
+      "to": "\tif shown.Len() == 0 {\n\t\treturn out\n\t}\n",
+      "rule": "OneLineIsMarked: when no item is visible, Frame emits the (no match) line so the frame has two lines after clearing.",
+      "killers": [
+        "examples/tui/screen:law:OneLineIsMarked",
+        "examples/tui/screen:AFrameOfEachMode"
+      ]
+    },
+    {
+      "name": "tui-cancel-exits-two",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/cmd/tui/main.ergo",
+      "from": "\t\tcase picker.Cancelled:\n\t\t\treturn os.Exit{Code: 1, Message: \"tui: cancelled\"}\n",
+      "to": "\t\tcase picker.Cancelled:\n\t\t\treturn os.Exit{Code: 2, Message: \"tui: cancelled\"}\n",
+      "rule": "Cancelling the picker exits with status 1, distinct from ending before a pick (status 2).",
+      "killers": [
+        "examples/tui/cmd/tui:AScriptedSession"
+      ]
+    },
+    {
+      "name": "tui-frames-flag-ignored",
+      "origin": "wf10 T-H-LEDGER-EX-TUI",
+      "file": "examples/tui/cmd/tui/main.ergo",
+      "from": "\tif framesFlag.Get(v) || io.Stdout.IsTerminal() {\n",
+      "to": "\tif io.Stdout.IsTerminal() {\n",
+      "rule": "The -frames flag draws every mode frame even when standard output is not a terminal.",
+      "killers": [
+        "examples/tui/cmd/tui:AScriptedSession"
+      ]
+    }
+  ]
+}

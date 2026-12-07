@@ -1,0 +1,5 @@
+// duration_interp: a duration inside a string interpolation.
+func Main(argc int) string {
+	let d = duration(int64(argc) * 1000)
+	"\(d)"
+}

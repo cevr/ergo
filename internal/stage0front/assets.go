@@ -26,6 +26,9 @@ type mapRule struct {
 	companions []string
 	line       int
 	col        int
+	// mapperCol is the column of the mapper's PKG.FUNC on the map line,
+	// where a diagnostic about the mapper is located.
+	mapperCol int
 }
 
 type assetMeta struct {
@@ -34,9 +37,13 @@ type assetMeta struct {
 	absPath    string
 	bytes      []byte
 	companions []eval.MapperCompanion
-	importFile loadedFile
-	importSpec *syntax.ImportSpec
-	importPkg  *loadedPackage
+	// companionPaths are the absolute paths of companions, beside the
+	// MapperCompanions' diagnostic keys, for an inventory of what a check
+	// read (Analysis.MappedPaths).
+	companionPaths []string
+	importFile     loadedFile
+	importSpec     *syntax.ImportSpec
+	importPkg      *loadedPackage
 }
 
 func defaultMapperCache() (check.MapperCache, string) {
@@ -89,7 +96,35 @@ func parseMapRule(line, text string, lines []int, lineNum int, fields []string) 
 		companions: companions,
 		line:       lineNum,
 		col:        col,
+		mapperCol:  mCol,
 	}, nil
+}
+
+// mapperImportDiagnostic is why the map rule's mapper package cannot be
+// imported, located at the mapper name on its line of ergo.mod. A mapper
+// of the program's own module is read with it; a mapper of another module
+// needs the go.mod beside ergo.mod to require that module (grammar.md,
+// Source files 1, Required modules), and when no requirement holds it the
+// message names the require and replace lines that add it, so a map line
+// that reaches another module is one located diagnostic instead of a
+// silent refusal.
+func (l *loader) mapperImportDiagnostic(meta *assetMeta, impErr error) report.Diagnostic {
+	message := fmt.Sprintf("map rule names mapper %q, which is not std, not in module %s, and in no module that %s requires; add to %s: require MODULE v0.0.0 and replace MODULE => DIR", meta.rule.mapperPkg, l.module, GoModFile, GoModFile)
+	if impErr != nil && (l.required(meta.rule.mapperPkg) != "" || l.inModule(meta.rule.mapperPkg)) {
+		message = fmt.Sprintf("map rule names mapper %q: %s", meta.rule.mapperPkg, impErr)
+	}
+	d := modDiagnostic(l.texts[ModFile], lineStarts(l.texts[ModFile]), meta.rule.line, meta.rule.mapperCol, message)
+	d.File = ModFile
+	d.Code = check.CodeUnknown
+	if d.Span.Line > 0 {
+		d.Span.Length = len(meta.rule.mapperPkg) + 1 + len(meta.rule.mapperFunc)
+	}
+	return *d
+}
+
+// inModule reports whether path names a package of the program's own module.
+func (l *loader) inModule(path string) bool {
+	return l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
 }
 
 func assetPatternProblem(raw, cleaned string) string {
@@ -265,7 +300,7 @@ func (l *loader) visitAssetImport(p *loadedPackage, imp localImport, stack []*lo
 	}
 	l.texts[relSlash] = string(data)
 
-	companions, compReason := l.loadCompanions(modRoot, p.mod, rule.companions)
+	companions, companionPaths, compReason := l.loadCompanions(modRoot, p.mod, rule.companions)
 	if compReason != "" {
 		l.missing[canonPath] = compReason
 		return true, nil
@@ -278,14 +313,15 @@ func (l *loader) visitAssetImport(p *loadedPackage, imp localImport, stack []*lo
 		isAsset:     true,
 		importOwner: p,
 		assetMeta: &assetMeta{
-			rule:       rule,
-			relPath:    relSlash,
-			absPath:    absAsset,
-			bytes:      data,
-			companions: companions,
-			importFile: p.files[imp.file],
-			importSpec: imp.spec,
-			importPkg:  p,
+			rule:           rule,
+			relPath:        relSlash,
+			absPath:        absAsset,
+			bytes:          data,
+			companions:     companions,
+			companionPaths: companionPaths,
+			importFile:     p.files[imp.file],
+			importSpec:     imp.spec,
+			importPkg:      p,
 		},
 	}
 	ap.imports = []localImport{{path: rule.mapperPkg, file: imp.file, spec: imp.spec}}
@@ -296,22 +332,23 @@ func (l *loader) visitAssetImport(p *loadedPackage, imp localImport, stack []*lo
 	return true, nil
 }
 
-func (l *loader) loadCompanions(modRoot string, mod *depModule, patterns []string) ([]eval.MapperCompanion, string) {
+func (l *loader) loadCompanions(modRoot string, mod *depModule, patterns []string) ([]eval.MapperCompanion, []string, string) {
 	if len(patterns) == 0 {
-		return nil, ""
+		return nil, nil, ""
 	}
 	seen := map[string]bool{}
 	var out []eval.MapperCompanion
+	var absPaths []string
 	for _, pat := range patterns {
 		matches, err := l.collectCompanionPaths(modRoot, pat)
 		if err != nil {
-			return nil, fmt.Sprintf("invalid companion pattern %s: %v", pat, err)
+			return nil, nil, fmt.Sprintf("invalid companion pattern %s: %v", pat, err)
 		}
 		for _, abs := range matches {
 			rel, _ := filepath.Rel(modRoot, abs)
 			relSlash := filepath.ToSlash(rel)
 			if strings.HasPrefix(relSlash, "..") || filepath.IsAbs(rel) {
-				return nil, fmt.Sprintf("companion path %s escapes module root", relSlash)
+				return nil, nil, fmt.Sprintf("companion path %s escapes module root", relSlash)
 			}
 			if seen[relSlash] {
 				continue
@@ -319,14 +356,15 @@ func (l *loader) loadCompanions(modRoot string, mod *depModule, patterns []strin
 			seen[relSlash] = true
 			bytes, rErr := l.fsys.ReadFile(abs)
 			if rErr != nil {
-				return nil, fmt.Sprintf("cannot read companion asset %s: %v", relSlash, rErr)
+				return nil, nil, fmt.Sprintf("cannot read companion asset %s: %v", relSlash, rErr)
 			}
 			diagKey := l.relIn(mod, abs)
 			l.texts[diagKey] = string(bytes)
 			out = append(out, eval.MapperCompanion{Path: diagKey, Bytes: bytes})
+			absPaths = append(absPaths, abs)
 		}
 	}
-	return out, ""
+	return out, absPaths, ""
 }
 
 func (l *loader) collectCompanionPaths(root, pattern string) ([]string, error) {
@@ -395,6 +433,7 @@ func (l *loader) checkAssetPackage(p *loadedPackage) {
 	mapperPkg, impErr := l.Import(meta.rule.mapperPkg)
 	if impErr != nil || mapperPkg == nil {
 		p.broken = true
+		l.diags = append(l.diags, l.mapperImportDiagnostic(meta, impErr))
 		return
 	}
 	var mapperFn *check.Func

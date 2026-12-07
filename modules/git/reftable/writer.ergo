@@ -181,7 +181,7 @@ func encodeLogKey(refName string, updateIndex uint64) []byte {
 	appendU64BE(key, comp)
 }
 
-func encodeLogValuePayload(val LogValue, fmt oid.Format) (int, []byte) fails HashFormatMismatch {
+func encodeLogValuePayload(val LogValue, fmt oid.Format) (int, []byte) fails HashFormatMismatch | CorruptRecord {
 	match val {
 	case LogDelete:
 		(0, []byte{})
@@ -203,7 +203,7 @@ func encodeLogValuePayload(val LogValue, fmt oid.Format) (int, []byte) fails Has
 		buf = slices.AppendAll(buf, PutVarInt(uint64(emailB.Len())))
 		buf = slices.AppendAll(buf, emailB)
 		buf = slices.AppendAll(buf, PutVarInt(u.Time))
-		buf = appendI16BE(buf, u.TzOffset)
+		buf = try appendI16BE(buf, u.TzOffset)
 		buf = slices.AppendAll(buf, PutVarInt(uint64(msgB.Len())))
 		buf = slices.AppendAll(buf, msgB)
 		(1, buf)
@@ -271,4 +271,35 @@ func WriteTable(header Header, refs []RefRecord, logs []LogRecord) []byte fails 
 
 	let footerBytes = try EncodeFooter(header, uint64(0), uint64(0), 0, uint64(0), logPos, uint64(0))
 	slices.AppendAll(out, footerBytes)
+}
+
+func checkWriteTableRejectsTz(tz int) bool {
+	let hdr = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(1), MaxUpdateIndex: uint64(1), Format: oid.Sha1}
+	let z = oid.Zero(oid.Sha1)
+	let log = LogRecord{
+		RefName:     "refs/heads/main",
+		UpdateIndex: uint64(1),
+		Value:       LogUpdate{
+			OldOID:   z,
+			NewOID:   z,
+			Name:     "n",
+			Email:    "e",
+			Time:     uint64(0),
+			TzOffset: tz,
+			Message:  "m",
+		},
+	}
+	let _ = WriteTable(hdr, []RefRecord{}, []LogRecord{log}) catch {
+	case CorruptRecord:
+		return true
+	case UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex:
+		return false
+	}
+	false
+}
+
+// WriteTableRejectsOutOfRangeTzOffset verifies that TzOffset outside int16
+// fails WriteTable with CorruptRecord rather than faulting in appendI16BE.
+law WriteTableRejectsOutOfRangeTzOffset() {
+	checkWriteTableRejectsTz(-65537) && checkWriteTableRejectsTz(65536) && checkWriteTableRejectsTz(-32769) && checkWriteTableRejectsTz(32768)
 }

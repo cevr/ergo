@@ -4,6 +4,7 @@
 // formatter's. The layout laws are Layouter's, pure, and run on generated
 // command lists.
 
+import bits
 import compiler/syntax
 import strings
 
@@ -109,6 +110,179 @@ func Comments(p syntax.Parsed) []string {
 		out = out.Append(if strings.HasPrefix(text, "//") { strings.TrimRight(text, " \t\r") } else { strings.ReplaceAll(text, "\r", "") })
 	}
 	out
+}
+
+// DocStringsRoundTrip: on a generated source with comments in every
+// placement a doc string can take (genDocSource), format.Source and the
+// canonical form each keep every comment group's text, its kind (a doc
+// string or ordinary), its position (own line or trailing) and its
+// attachment (the declaration it is the Doc of, or none), so no blank line
+// comes between a doc string, its directive lines and its declaration and
+// none that detached one goes; and each output formats to itself.
+law DocStringsRoundTrip(seed int) {
+	let src = genDocSource(seed)
+	docsKept(src, false) && docsKept(src, true)
+}
+
+// docsKept reports that src parses and its format (the canonical one when
+// canon) parses with src's comment groups (docGroups) and formats to
+// itself.
+func docsKept(src string, canon bool) bool {
+	let before = syntax.Parse(src)
+	if before.Failed {
+		return false
+	}
+	let out = formatBy(src, canon) catch { case SyntaxFailure | OutputLimit: return false }
+	let again = formatBy(out, canon) catch { case SyntaxFailure | OutputLimit: return false }
+	let after = syntax.Parse(out)
+	!after.Failed && docGroups(before) == docGroups(after) && again == out
+}
+
+// formatBy is Canonical of src when canon, else Source of it.
+func formatBy(src string, canon bool) string fails SyntaxFailure | OutputLimit {
+	if canon {
+		return try Canonical(src, 0)
+	}
+	try Source(src, 0)
+}
+
+// docGroups describes p's comment groups in order: doc or ordinary
+// (syntax.IsDocGroup), own line or trailing, the declaration whose Doc it
+// is (its kind and its ordinal among the rows that carry a Doc) or none,
+// and its lines with their blanks trimmed.
+func docGroups(p syntax.Parsed) []string {
+	let n = syntax.NumGroups(p)
+	let mut owner = []string{}
+	for _ in 0..n {
+		owner = owner.Append("none")
+	}
+	let mut k = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let (kind, doc) = docOf(syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)))
+		if kind != "" {
+			if doc >= 0 && doc < n {
+				owner[doc] = kind + "#\(k)"
+			}
+			k += 1
+		}
+	}
+	let src = syntax.SourceOf(p)
+	let mut out = []string{}
+	for g in 0..n {
+		let at = syntax.GroupPos(p, g)
+		let mut b = strings.NewBuilder()
+		b.WriteString(if syntax.IsDocGroup(p, g) { "doc " } else { "plain " })
+		b.WriteString(if ownLine(src, at) { "own " } else { "trailing " })
+		b.WriteString(owner[g])
+		for l in strings.Split(src[at:syntax.GroupEnd(p, g)], "\n") {
+			b.WriteString("|" + strings.TrimSpace(l))
+		}
+		out = out.Append(b.String())
+	}
+	out
+}
+
+// docOf is the kind of a row that carries a Doc and its Doc's group, or
+// "" for another row. An import is left out: the canonical form sorts
+// imports.
+func docOf(v syntax.View) (string, int) {
+	match v {
+	case syntax.VarDecl as d:
+		("let", d.Doc)
+	case syntax.TypeDecl as d:
+		("type", d.Doc)
+	case syntax.FuncDecl as d:
+		("func", d.Doc)
+	case syntax.ContextDecl as d:
+		("context", d.Doc)
+	case syntax.TestDecl as d:
+		("test", d.Doc)
+	case syntax.LawDecl as d:
+		("law", d.Doc)
+	case syntax.ContextEntry as d:
+		("entry", d.Doc)
+	case syntax.Field as d:
+		("field", d.Doc)
+	case syntax.MachineEntry as d:
+		("machine", d.Doc)
+	case _:
+		("", -1)
+	}
+}
+
+// ownLine reports offset at first on its line but for blanks.
+func ownLine(src string, at int) bool {
+	let mut i = at
+	for i > 0 && (src[i-1] == ' ' || src[i-1] == '\t') {
+		i -= 1
+	}
+	i == 0 || src[i-1] == '\n'
+}
+
+// docLeads are the comments a generated declaration or member may carry
+// above it.
+let docLeads = []string{
+	"",
+	"/// Doc says.\n",
+	"/// One.\n/// Two.   \n",
+	"/// Doc says.\n// ergo:was Old\n",
+	"/// Doc says.\n// ergo-lint-disable-next-line no-comments\n// ergo:was Old\n",
+	"/// Doc says.\n//\n// ergo:was Old\n",
+	"// Plain says.\n",
+	"//// Four says.\n",
+	"/// Detached.\n\n",
+	"// Plain.\n\n/// Doc says.\n",
+	"/// Doc says.\n\n// Plain.\n",
+	"// Plain.\n/// Doc says.\n",
+	"/* block */ /// Doc says.\n",
+}
+
+// docTrails are the comments a generated line may end with.
+let docTrails = []string{"", "", " /// Trailing.", " // Trailing.", " //// Trailing."}
+
+// genDocSource is a seeded source with comments in every placement a doc
+// string can take: own-line `///` above a declaration or member, exported
+// or not, with directive lines or a bare `//` line between; `//` and
+// `////` groups; a trailing `///` after code, after `{` and after a
+// `;`; a `///` detached by a blank line or at the end; a `/* */` before a
+// `///` on one line; one or two line breaks between declarations.
+func genDocSource(seed int) string {
+	let mut g = programGen{s: bits.Unsigned64(int64(seed))*uint64(2246822519) + uint64(3), b: strings.NewBuilder()}
+	let nd = 1 + g.roll(5)
+	for i in 0..nd {
+		if i > 0 {
+			g.put(if g.roll(2) == 0 { "\n" } else { "\n\n" })
+		}
+		g.put(g.pickOf(docLeads))
+		g.genDocDecl(i)
+	}
+	g.put(g.pickOf([]string{"", "", "\n/// At the end.\n", "\n// Plain end.\n"}))
+	g.b.String()
+}
+
+// genDocDecl writes declaration i and a line break.
+func genDocDecl(g mut programGen, i int) {
+	match g.roll(7) {
+	case 0:
+		g.put("func F\(i)() int { 1 }" + g.pickOf(docTrails) + "\n")
+	case 1:
+		g.put("let X\(i) = 1" + g.pickOf(docTrails) + "\n")
+	case 2:
+		g.put("let X\(i) = 1; /// After a semicolon.\n")
+	case 3:
+		g.put("func F\(i)() int { /// After a brace.\n\t1\n}\n")
+	case 4:
+		g.put("law L\(i)(n int) { n == n }" + g.pickOf(docTrails) + "\n")
+	case 5:
+		g.put("func g\(i)() int { 1 }\n")
+	case _:
+		g.put((if g.roll(2) == 0 { "type T" } else { "type t" }) + "\(i) {\n")
+		for m in 0..1+g.roll(3) {
+			g.put(g.pickOf(docLeads))
+			g.put((if g.roll(2) == 0 { "\tA" } else { "\tb" }) + "\(m) int," + g.pickOf(docTrails) + "\n")
+		}
+		g.put("}\n")
+	}
 }
 
 // ---------------------------------------------------------------- layout laws

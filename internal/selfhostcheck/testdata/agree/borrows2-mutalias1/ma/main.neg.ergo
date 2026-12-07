@@ -1,0 +1,13 @@
+// package prog
+type B { xs []int }
+
+func Main(argc int) int {
+	let mut b = B{[]int{}}
+	let mut seen = 0
+	let w = func(x mut B) {
+		x.xs = x.xs.Append(1)
+		seen = b.xs.Len()
+	}
+	w(&b)
+	seen*10 + b.xs.Len()
+}

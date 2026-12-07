@@ -21,14 +21,26 @@ type BadPages { Reason string }
 func NoPages() Pages { Pages{Size: 0, Count: 0, List: []Page{}} }
 
 func putUint32(b mut strings.Builder, n int) {
-	b.WriteByte(byte(n >> 24))
-	b.WriteByte(byte(n >> 16))
-	b.WriteByte(byte(n >> 8))
-	b.WriteByte(byte(n))
+	b.WriteByte(byte(n >> 24 & 0xff))
+	b.WriteByte(byte(n >> 16 & 0xff))
+	b.WriteByte(byte(n >> 8 & 0xff))
+	b.WriteByte(byte(n & 0xff))
 }
 
 func uint32At(s string, at int) int {
 	int(s[at])<<24 | int(s[at+1])<<16 | int(s[at+2])<<8 | int(s[at+3])
+}
+
+// aboveBytePage is a page of size bytes, its content drawn from seed and
+// its number, for the law above a byte.
+func aboveBytePage(seed int, no int, size int) string {
+	let mark = (seed%251 + 251) % 251
+	let mut b = strings.NewBuilder()
+	b.Grow(size)
+	for i in 0..size {
+		b.WriteByte(byte((mark + no + i) % 256))
+	}
+	b.String()
 }
 
 // EncodePages is p as bytes: the page size and the count, then each page's
@@ -47,6 +59,19 @@ func EncodePages(p Pages) string {
 		b.WriteString(pg.Bytes)
 	}
 	b.String()
+}
+
+// PagesRoundTripAboveAByte: a set whose page size, count and page numbers
+// run past a byte's 255 encodes and decodes to itself, no word losing its
+// top bits.
+law PagesRoundTripAboveAByte(size int, count int, first int) {
+	let s = 256 + (size%769+769)%769
+	let top = 65536 + (first%1024+1024)%1024
+	let c = top + (count%16+16)%16
+	let f = top - 2
+	let p = Pages{Size: s, Count: c, List: []Page{Page{No: f, Bytes: aboveBytePage(size, f, s)}, Page{No: f + 1, Bytes: aboveBytePage(size, f+1, s)}, Page{No: top, Bytes: aboveBytePage(size, top, s)}}}
+	let back = DecodePages(EncodePages(p)) catch { case BadPages: return false }
+	back == p
 }
 
 // DecodePages is the page set bytes hold, as EncodePages writes it.

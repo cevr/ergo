@@ -1,0 +1,18 @@
+// package prog
+
+// copyelem: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: (e) a record that is an element of a copied slice. The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type S { m Map[string, int], n int }
+
+func Main(argc int) string {
+	let mut m0 = Map[string, int]{}
+	m0["x"] = 1
+	let xs = []S{S{m: m0, n: 1}, S{m: m0, n: 2}}
+	let mut ys = xs
+	ys[0].m["y"] = 2
+	ys[1].n = 9
+	let mut z = ys[0]
+	z.m["z"] = 3
+	"xs \(xs[0].m.Len()) \(xs[1].n) | ys \(ys[0].m.Len()) \(ys[1].n) | z \(z.m.Len()) | argc \(argc)"
+}

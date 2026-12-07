@@ -1,0 +1,231 @@
+import strings
+
+// Kind is what a token of SQLite's text is. End is not one: it marks
+// the end of a text, for the parser.
+type Kind =
+	| Word{}
+	| Quoted{}
+	| Number{}
+	| Str{}
+	| BlobLit{}
+	| Op{}
+	| Param{}
+	| OtherParam{}
+	| Unreadable{}
+	| End{}
+
+// token is one token of a text: its kind and its bytes [start, end).
+type token { kind Kind, start int, end int }
+
+// classes is the class of each byte for the lexer: ' ' whitespace, 'a' a
+// byte a bare name starts with (a letter, _, or any byte of a multi-byte
+// character), 'b' a digit, 'c' $, which only continues a name, '+' a
+// byte that is a token alone ( ) , ; + * % & ~, '.' any other. A name
+// continues with any class from 'a' up.
+let classes = ".........     .................. ...c++.+++++...bbbbbbbbbb.+.....aaaaaaaaaaaaaaaaaaaaaaaaaa....a.aaaaaaaaaaaaaaaaaaaaaaaaaa...+." + strings.Repeat("a", 128)
+
+func isDigit(c byte) bool { c >= byte('0') && c <= byte('9') }
+
+func isHex(c byte) bool {
+	isDigit(c) || (c >= byte('a') && c <= byte('f')) || (c >= byte('A') && c <= byte('F'))
+}
+
+// lex is src as SQLite's tokens, by index into src; whitespace and
+// comments are dropped. A token SQLite would refuse is Unreadable, and
+// the parameter forms other than :name are OtherParam.
+func lex(src string) []token {
+	let n = src.Len()
+	let mut out = []token{}
+	let mut i = 0
+	for i < n {
+		let c = src[i]
+		let k = classes[int(c)]
+		if k == byte(' ') {
+			i = i + 1
+			continue
+		}
+		if k == byte('a') && !(i+1 < n && src[i+1] == byte('\'') && (c == byte('x') || c == byte('X'))) {
+			let start = i
+			i = i + 1
+			for i < n && classes[int(src[i])] >= byte('a') {
+				i = i + 1
+			}
+			out = out.Append(token{kind: Word, start: start, end: i})
+			continue
+		}
+		if k == byte('+') {
+			out = out.Append(token{kind: Op, start: i, end: i + 1})
+			i = i + 1
+			continue
+		}
+		let after = if i+1 < n { src[i+1] } else { byte(0) }
+		if c == byte('-') && after == byte('-') {
+			for i < n && src[i] != byte('\n') {
+				i = i + 1
+			}
+			continue
+		}
+		if c == byte('/') && after == byte('*') {
+			i = i + 2
+			for i < n && !(src[i] == byte('*') && i+1 < n && src[i+1] == byte('/')) {
+				i = i + 1
+			}
+			i = if i < n { i + 2 } else { n }
+			continue
+		}
+		let (kind, end) = scan(src, i, c, after)
+		out = out.Append(token{kind: kind, start: i, end: end})
+		i = end
+	}
+	out
+}
+
+// scan is the kind and the end of the token at i, whose first byte is c
+// and whose next byte is after (0 at the end of src).
+func scan(src string, i int, c byte, after byte) (Kind, int) {
+	let n = src.Len()
+	if (c == byte('x') || c == byte('X')) && after == byte('\'') {
+		let mut j = i + 2
+		for j < n && isHex(src[j]) {
+			j = j + 1
+		}
+		if j < n && src[j] == byte('\'') && (j-i)%2 == 0 {
+			return (BlobLit, j + 1)
+		}
+		return (Unreadable, if j < n { j + 1 } else { n })
+	}
+	if isDigit(c) || (c == byte('.') && isDigit(after)) {
+		let j = number(src, i)
+		return (if j < n && classes[int(src[j])] == byte('a') { Unreadable } else { Number }, j)
+	}
+	if c == byte('\'') || c == byte('"') || c == byte('`') || c == byte('[') {
+		let j = quoted(src, i, if c == byte('[') { byte(']') } else { c })
+		if j < 0 {
+			return (Unreadable, n)
+		}
+		return (if c == byte('\'') { Str } else { Quoted }, j)
+	}
+	if c == byte(':') || c == byte('@') || c == byte('$') || c == byte('?') {
+		let mut j = i + 1
+		for j < n && (if c == byte('?') { isDigit(src[j]) } else { classes[int(src[j])] >= byte('a') }) {
+			j = j + 1
+		}
+		if c != byte('?') && j == i+1 {
+			return (Unreadable, j)
+		}
+		return (if c == byte(':') { Param } else { OtherParam }, j)
+	}
+	let j = operator(src, i, c, after)
+	if j == i {
+		return (Unreadable, i + 1)
+	}
+	(Op, j)
+}
+
+// number is the end of the numeric literal at i: decimal digits with an
+// optional fraction and exponent, or 0x and hex digits.
+func number(src string, at int) int {
+	let n = src.Len()
+	let mut i = at
+	if src[i] == byte('0') && i+1 < n && (src[i+1] == byte('x') || src[i+1] == byte('X')) {
+		i = i + 2
+		for i < n && isHex(src[i]) {
+			i = i + 1
+		}
+		return i
+	}
+	for i < n && isDigit(src[i]) {
+		i = i + 1
+	}
+	if i < n && src[i] == byte('.') {
+		i = i + 1
+		for i < n && isDigit(src[i]) {
+			i = i + 1
+		}
+	}
+	if i < n && (src[i] == byte('e') || src[i] == byte('E')) {
+		let mut j = i + 1
+		if j < n && (src[j] == byte('+') || src[j] == byte('-')) {
+			j = j + 1
+		}
+		if j < n && isDigit(src[j]) {
+			i = j
+			for i < n && isDigit(src[i]) {
+				i = i + 1
+			}
+		}
+	}
+	i
+}
+
+// quoted is the end of the text at i that q closes, where a doubled q
+// stands for one (no doubling inside [ ]), or -1 when it never closes.
+func quoted(src string, at int, q byte) int {
+	let n = src.Len()
+	let mut i = at + 1
+	for i < n {
+		if src[i] == q {
+			if q != byte(']') && i+1 < n && src[i+1] == q {
+				i = i + 2
+				continue
+			}
+			return i + 1
+		}
+		i = i + 1
+	}
+	-1
+}
+
+// operator is the end of the operator or punctuation at i, whose first
+// byte is c and next is after, or i when no SQLite token starts with c.
+func operator(src string, i int, c byte, after byte) int {
+	if (c == byte('|') && after == byte('|')) || (c == byte('<') && (after == byte('<') || after == byte('=') || after == byte('>'))) || (c == byte('>') && (after == byte('>') || after == byte('='))) || (c == byte('=') && after == byte('=')) || (c == byte('!') && after == byte('=')) {
+		return i + 2
+	}
+	if c == byte('-') && after == byte('>') {
+		return if i+2 < src.Len() && src[i+2] == byte('>') { i + 3 } else { i + 2 }
+	}
+	let ops = "+-*/%<>=&|~(),;."
+	for k in 0..ops.Len() {
+		if ops[k] == c {
+			return i + 1
+		}
+	}
+	i
+}
+
+// upper is c in upper case when it is an ASCII letter.
+func upper(c byte) byte { if c >= byte('a') && c <= byte('z') { c - byte(32) } else { c } }
+
+// is holds when t is the word kw, which is upper case, in any case.
+func is(src string, t token, kw string) bool {
+	if t.kind != Word || t.end-t.start != kw.Len() {
+		return false
+	}
+	for k in 0..kw.Len() {
+		if upper(src[t.start+k]) != kw[k] {
+			return false
+		}
+	}
+	true
+}
+
+// punct holds when t is the one-byte operator or punctuation p.
+func punct(src string, t token, p byte) bool { t.kind == Op && t.end-t.start == 1 && src[t.start] == p }
+
+// sameName holds when SQLite takes a and b for one name: ASCII letters
+// compare in any case.
+func sameName(a string, b string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for k in 0..a.Len() {
+		if upper(a[k]) != upper(b[k]) {
+			return false
+		}
+	}
+	true
+}
+
+// text is the bytes of t.
+func text(src string, t token) string { src[t.start:t.end] }

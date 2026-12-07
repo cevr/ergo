@@ -178,7 +178,10 @@ func testPackageIO(opts fileOptions, outW, errW io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !l.result.Checked {
+	// A program whose root package is nil did not check, whatever its result
+	// says (a package that imported a broken one keeps no diagnostics of its
+	// own): refuse it as unchecked rather than ask about a package's tests.
+	if !l.result.Checked || l.analysis.Root().Package == nil {
 		return refuseUncheckedIO(l, opts, outW, errW)
 	}
 	return testLoadedPackageIO(opts, l, outW, errW, func(result []byte) {

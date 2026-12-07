@@ -1,0 +1,18 @@
+// machines.Start binds its type parameters only through the machine value,
+// so the checker leaves the call untyped and fromcheck refuses it
+// (compiler/check/expr/call.ergo; fromcheck/calls.ergo:512,545).
+import machines
+
+type S { n int }
+
+type Tick { n int }
+
+type Counter machine[S, Tick] {
+	initial: func(input int) S { S{input} },
+	step:    func(s S, e Tick) Decision[S, int] { Done{s.n + e.n} },
+}
+
+func Main(argc int) int {
+	let m = machines.Start(Counter, 4)
+	machines.Initial(m).n
+}

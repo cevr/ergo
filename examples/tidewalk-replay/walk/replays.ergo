@@ -12,6 +12,8 @@ type Library {
 	law NamedOnce() { NamedOnce(Replays()) },
 }
 
+law UnnamedBreaksNamedOnce(moves string) { !NamedOnce([]Replay{Replay{Name: "", Moves: moves}}) }
+
 // NamedOnce reports whether every replay in rs has a name and no two
 // share one: the Library law, as a function a provider's test calls.
 func NamedOnce(rs []Replay) bool {

@@ -15,7 +15,10 @@ import (
 const omitVariable = "ERGO_GATE_OMIT"
 
 // omittable is every directory a run may omit, with the reason. The list is
-// closed, so no red package is quieted by an environment variable.
+// closed, so no red package is quieted by an environment variable. It is
+// also the one list of packages the fast tier gives no step (tier.go
+// planOf): a frozen package costs that step for nothing. The full tier and
+// the deep runner still run it.
 var omittable = map[string]string{
 	"internal/experimental/irspike": "frozen Go-route IR path: the deep runner runs it on a bump or a diff under itself, internal/stage0 or internal/linked",
 }

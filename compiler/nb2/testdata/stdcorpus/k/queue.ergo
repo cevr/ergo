@@ -1,0 +1,79 @@
+// queue is an oracle program for std/queue: Queue (New, Push, Offer with
+// Full and Closed, Pop with Closed, Poll, Len, Cap, End) and OpenQueue
+// (NewOpen, Push, Offer with Full, Pop, Poll, Len, Cap). It has one task,
+// so no call waits: pushes stay under capacity, offers fail on a full
+// queue, and pops and polls read only values that are there.
+import queue
+
+func push(q queue.Queue[int], v int) string {
+	q.Push(v) catch { case queue.Closed: return "closed" }
+	"in"
+}
+
+func offer(q queue.Queue[int], v int) string {
+	q.Offer(v) catch {
+	case queue.Full:
+		return "full"
+	case queue.Closed:
+		return "closed"
+	}
+	"in"
+}
+
+func pop(q queue.Queue[int]) string {
+	let v = q.Pop() catch { case queue.Closed: return "closed" }
+	"\(v)"
+}
+
+func poll(q queue.Queue[int]) string {
+	match q.Poll() {
+	case Some as s:
+		"\(s.Value)"
+	case None:
+		"none"
+	}
+}
+
+func openOffer(o queue.OpenQueue[string], v string) string {
+	o.Offer(v) catch { case queue.Full: return "full" }
+	"in"
+}
+
+func openPoll(o queue.OpenQueue[string]) string {
+	match o.Poll() {
+	case Some as s:
+		"\(s.Value)"
+	case None:
+		"none"
+	}
+}
+
+// Main folds every queue result into one line.
+func Main(argc int) string {
+	let q = queue.New[int](argc + 2)
+	let a = push(q, 1)
+	let b = push(q, 2)
+	let c = offer(q, 3)
+	let d = offer(q, 4)
+	let n1 = q.Len()
+	let p1 = pop(q)
+	let p2 = poll(q)
+	let p3 = poll(q)
+	let p4 = poll(q)
+	q.End()
+	let e = push(q, 5)
+	let f = offer(q, 5)
+	let g = pop(q)
+	let n2 = q.Len()
+	let zero = queue.New[int](0)
+	let h = offer(zero, 9)
+	let i = poll(zero)
+	let w = queue.NewOpen[string](2)
+	w.Push("a")
+	let j = openOffer(w, "b")
+	let k = openOffer(w, "c")
+	let l = w.Pop()
+	let m = openPoll(w)
+	let o = openPoll(w)
+	"queue \(a)\(b)\(c)\(d) \(n1) \(p1) \(p2) \(p3) \(p4) \(e)\(f)\(g) \(n2)/\(q.Cap()) \(h)\(i) \(j)\(k)\(l)\(m) \(o) \(w.Len())/\(w.Cap())\n"
+}
