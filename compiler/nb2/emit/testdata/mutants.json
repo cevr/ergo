@@ -1736,9 +1736,9 @@
       "name": "emit-traffic-skips-first-function",
       "origin": "wf10 W-NB2-EMIT-TRAFFIC-COUNT r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "EmitFunc",
-      "from": "\tif fi < 0 || fi >= p.Funcs.Len() {\n",
-      "to": "\tif fi <= 0 || fi >= p.Funcs.Len() {\n",
+      "decl": "EmitFuncIn",
+      "from": "\tif fi < 0 || fi >= fe.c.P.Funcs.Len() {\n",
+      "to": "\tif fi <= 0 || fi >= fe.c.P.Funcs.Len() {\n",
       "rule": "EmitFunc emits every function starting at index 0, never skipping the first function.",
       "killers": [
         "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
@@ -1778,6 +1778,18 @@
       "rule": "A home register is none the emitter's own code writes between calls: a scratch register is clobbered by the next op.",
       "killers": [
         "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "ectx-reghome-type-bound",
+      "origin": "wf10 NB2-EMIT-CTX-COPY-ROW-AFTER-TRAFFIC r2",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "storeFrom",
+      "from": "\t\tlet (size, sk) = scalarOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif size < 8 {\n\t\t\te.Extend(r.R, size, sk)\n",
+      "to": "\t\tlet t = typeOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif t.Size < 8 {\n\t\t\te.Extend(r.R, t.Size, signedKind(t))\n",
+      "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
+      "killers": [
+        "internal/stage0front:TestNb2EmitCopiesNoContext"
       ]
     }
   ]
