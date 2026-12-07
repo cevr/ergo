@@ -329,7 +329,11 @@ func emitAdaptReturn[E objfmt.Emitter](c Ctx, e mut E, sFrom RetShape, sTo RetSh
 // receiver of type srcTy from box+0 into its register or stack slot,
 // forwarding own parameters (register or stack), calling c.P.Funcs[fi],
 // and adapting the callee's return shape and failure tags into opFails via
-// emitAdaptReturn.
+// emitAdaptReturn. A callee taking its receiver mut (a provider cell,
+// docs/spec/types.md Interface assignability 6) takes the box's value as
+// it is, its count with it, and the thunk stores the value the callee
+// writes back into the box, after the value exit and the failure exit
+// alike: the box is the cell every copy of the interface value shares.
 func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) uint32 fails NotEmitted {
 	if fi < 0 || fi >= c.P.Funcs.Len() || fi >= c.fnSyms.Len() {
 		return refuse(*c, "ifacemake", "method function index \(fi) out of range")
@@ -338,10 +342,13 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 		return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) has no receiver parameter")
 	}
 	let tab = c.P.Types
-	let (_, fwb) = mutPlan(tab, c.P.Funcs[fi])
-	if fwb > 0 {
-		return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) with mut parameters")
+	let (moffs, fwb) = mutPlan(tab, c.P.Funcs[fi])
+	for q, o in moffs {
+		if q > 0 && o >= 0 {
+			return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) with mut parameters")
+		}
 	}
+	let cell = moffs[0] >= 0
 	let st = tab.Types[srcTy]
 	let opHash = if opTyIdx >= 0 && opTyIdx < tab.Types.Len() { tdHex64(tab.Types[opTyIdx].Desc.Hash) } else { "0" }
 	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash)).\(opHash)"
@@ -372,7 +379,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 	let sp = stackOf(a)
 	let t = scratch(*c, 0)
 	let q = scratch(*c, 1)
-	stackGuard(c, &a, 16+frame+outArea+bufBytes(sCallee)+spillBytes)
+	stackGuard(c, &a, 16+frame+outArea+bufBytes(sCallee)+fwb+spillBytes)
 	objfmt.Open(&a, shape)
 	a.Store(c.regs.args[0], fr, -8, 8)
 	for i, p in own {
@@ -382,13 +389,14 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 			}
 		}
 	}
-	if c.rcMode && st.Desc.Drop {
+	if c.rcMode && st.Desc.Drop && !cell {
 		let recvDesc = try TypeDescSym(c, srcTy)
 		a.AddrSym(c.regs.args[0], recvDesc, uint64(0))
 		a.Load(c.regs.args[1], fr, -8, 8, false)
 		a.Call(rtSym(c, "ergo_desc_dup"))
 	}
-	let total = outArea + bufBytes(sCallee)
+	let back = outArea + bufBytes(sCallee)
+	let total = back + fwb
 	subArea(*c, &a, total)
 	for j, p in all {
 		let size = tab.Types[p].Size
@@ -421,6 +429,16 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 		}
 	}
 	a.Call(c.fnSyms[fi])
+	if cell && st.Size > 0 {
+		a.Load(q, fr, -8, 8, false)
+		let mut off = 0
+		for off < st.Size {
+			let w = chunk(st.Size - off)
+			a.Load(t, sp, back+moffs[0]+off, w, false)
+			a.Store(t, q, off, w)
+			off = off + w
+		}
+	}
 	emitAdaptReturn[objfmt.Amd64Asm](*c, &a, sCallee, sOp, calleeFails, opFails, outArea, inArea)
 	if total > 0 {
 		a.ArithImm(objfmt.ArithAdd, sp, total)
