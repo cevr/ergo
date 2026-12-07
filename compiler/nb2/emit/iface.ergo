@@ -25,7 +25,7 @@ func EmitIfaceMake[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, metho
 		return refuse(*c, "ifacemake", "destination \(dt.Name) (kind \(dt.Kind), \(dt.Size) B) is not a 16-byte KCap interface")
 	}
 	let st = c.P.Types.Types[srcTy]
-	if tdIsIface(st) {
+	if tdIsIface(st) && methods.Len() == 0 {
 		if st.Size != 16 {
 			return refuse(*c, "ifacemake", "source interface \(st.Name) is \(st.Size) B, want 16 B")
 		}

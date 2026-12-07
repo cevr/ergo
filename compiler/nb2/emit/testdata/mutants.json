@@ -2,6 +2,18 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "cell-provider-narrow-boxes-forwarders",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "EmitIfaceMake",
+      "from": "if tdIsIface(st) && methods.Len() == 0 {",
+      "to": "if tdIsIface(st) {",
+      "rule": "An interface value narrowed to another operation type (forwarder methods) is boxed with its own table: copying the source's two words keeps the source's method table, whose slots do not line up with the narrower type's.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
       "name": "cell-provider-thunk-writes-back",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",

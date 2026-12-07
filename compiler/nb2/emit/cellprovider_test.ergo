@@ -30,7 +30,13 @@ func cellProgram(seed int) (string, string) {
 		r = cellNext(r)
 		let on = if r%2 == 0 { "l" } else { "k" }
 		let word = "w\(r % 10)"
-		lines.WriteString("\t\(on).add(\"\(word)\")\n")
+		// A third of the adds go through feed, which takes the value as a
+		// Sink, the operation type Log includes (narrowIface).
+		if r/2%3 == 0 {
+			lines.WriteString("\tfeed(\(on), \"\(word)\")\n")
+		} else {
+			lines.WriteString("\t\(on).add(\"\(word)\")\n")
+		}
 		text = text + word
 		n = n + 1
 	}
@@ -39,7 +45,9 @@ func cellProgram(seed int) (string, string) {
 	text = text + "!"
 	let want = if t > n { text + "/\(n) over \(n)" } else { text + "/\(n - t) \(n - t)" }
 	let src = "type Over { N int }\n\n" +
-		"type Log {\n\tmut add(s string),\n\tmut take(t int) int fails Over,\n\ttext() string,\n}\n\n" +
+		"type Sink {\n\tmut add(s string),\n}\n\n" +
+		"func feed(s Sink, w string) { s.add(w) }\n\n" +
+		"type Log {\n\t..Sink,\n\tmut take(t int) int fails Over,\n\ttext() string,\n}\n\n" +
 		"type Buf { s string, n int } implements Log\n\n" +
 		"func add(b mut Buf, s string) {\n\tb.s = b.s + s\n\tb.n = b.n + 1\n}\n\n" +
 		"func take(b mut Buf, t int) int fails Over {\n\tb.s = b.s + \"!\"\n\tif t > b.n {\n\t\treturn Over{b.n}\n\t}\n\tb.n = b.n - t\n\tb.n\n}\n\n" +
