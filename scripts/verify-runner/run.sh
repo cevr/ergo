@@ -7,6 +7,8 @@
 #   sh run.sh loop                         the runner: one run at a time; takes the queued hash, runs it, repeats;
 #                                          with nothing queued, runs one backlog item (backlog.sh) and looks again
 #   sh run.sh run <hash> [STEPS] [NAME]    run one hash now, in the foreground: results in out/NAME (default the hash)
+#   sh run.sh trim                         bound what the runner keeps (every run's end does it too): empty tmp/,
+#                                          and clean the Go build cache when it is over ERGO_VERIFY_GOCACHE_MAX_KB
 #
 # Everything stays under ~/.cache/ergo-verify: a mirror of origin (mirror.git, fetched from GitHub), a fresh
 # shared clone of it at the hash per run (src/), Go caches, scratch. A run executes every step of STEPS (default:
@@ -201,6 +203,29 @@ finish() {
 	for d in "$V"/src/* "$V"/scratch/*; do
 		[ -d "$d" ] && [ "${d##*/}" != "$NAME" ] && [ -f "$V/out/${d##*/}/done" ] && rm -rf "$d"
 	done
+	trim
+	return 0
+}
+
+# trim: what the runner keeps stays bounded. Every child of $V/tmp goes (the folder stays), and the Go build cache
+# is cleaned with go clean -cache when du puts it over ERGO_VERIFY_GOCACHE_MAX_KB (default 83886080, 80 GiB).
+# Nothing goes while another runner holds the lock: its steps use both. finish calls it once a run is done; a cut
+# run's leftovers go at the next run's end. Refuses a V that is not an absolute path below /.
+trim() {
+	case "$V" in /*[!/]*) ;; *) echo "trim: refused: the runner's home must be an absolute path below / (it is '$V')" >&2; return 2 ;; esac
+	lp=$(cat "$RL/pid" 2>/dev/null) && [ "$lp" != $$ ] && alive "$lp" && { echo "trim: skipped: runner $lp holds $RL"; return 0; }
+	goenv
+	find "$V/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+	# A test can leave a read-only tree (a module cache) that rm cannot enter: make it writable, then again.
+	if [ -n "$(ls -A "$V/tmp")" ]; then
+		find "$V/tmp" -mindepth 1 -maxdepth 1 -exec chmod -R u+w {} +
+		find "$V/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+	fi
+	max=${ERGO_VERIFY_GOCACHE_MAX_KB:-83886080}
+	kb=$(du -sk "$V/gocache" | cut -f1)
+	if [ "$kb" -gt "$max" ]; then
+		(cd "$V" && go clean -cache) && echo "$(stamp) trim: gocache was $kb KB (cap $max KB): cleaned"
+	fi
 	return 0
 }
 
@@ -271,5 +296,6 @@ case "${1:-}" in
 enqueue) ishash "${2:-}" || { echo "usage: sh run.sh enqueue <40-hex hash>" >&2; exit 2; }; enqueue "$2" ;;
 loop) loop ;;
 run) ishash "${2:-}" || { echo "usage: sh run.sh run <40-hex hash> [STEPS] [NAME]" >&2; exit 2; }; run_hash "$2" "${3:-}" "${4:-}"; cat "$O/summary.txt" ;;
-*) echo "usage: sh run.sh enqueue <hash> | loop | run <hash> [STEPS] [NAME]" >&2; exit 2 ;;
+trim) trim ;;
+*) echo "usage: sh run.sh enqueue <hash> | loop | run <hash> [STEPS] [NAME] | trim" >&2; exit 2 ;;
 esac

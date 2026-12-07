@@ -589,6 +589,26 @@
       "to": "let SilentFixes = []string{\"one-field-key\"}",
       "rule": "ergo check moves a group of exact copies itself instead of reporting it (the owner: a fixable finding is fixed, not reported).",
       "killers": ["compiler/cmd/ergo:law:FixHoistKeepsMeaning"]
+    },
+    {
+      "name": "nopre-fix-stdpkg-prefix-dropped",
+      "origin": "wf10 NOPRE-FIX-STDPKG",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "runQualifiedModePass",
+      "from": "\t\tstrings.TrimPrefix(pkgPath, stdPrefix)",
+      "to": "\t\tpkgPath",
+      "rule": "Qualified fix passes inside github.com/cevr/ergo/std/<p> receive <p> with the std module prefix cut off.",
+      "killers": ["compiler/cmd/ergo:law:RunQualifiedModePassRespectsStdPkg"]
+    },
+    {
+      "name": "cli-fix-doc-comments-writes-under-check",
+      "origin": "wf10 V-DOC-FIX-CLI",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeDocCommentFix",
+      "from": "\t\t\t\tif write {\n",
+      "to": "\t\t\t\tif true {\n",
+      "rule": "ergo fix --doc-comments --check (and --dry-run) reports the doc strings it would write and leaves every file as it was.",
+      "killers": ["compiler/cmd/ergo:FixDocStringsFlag"]
     }
   ]
 }

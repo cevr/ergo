@@ -1,0 +1,2 @@
+// A constant index is not negative (expr.go intIndex).
+func F(xs []int) int { return xs[-1] }

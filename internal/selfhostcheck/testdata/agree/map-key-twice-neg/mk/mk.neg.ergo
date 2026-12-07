@@ -1,0 +1,2 @@
+// A constant key appears once in a map literal (expr.go mapElements).
+func F() Map[int, int] { return Map[int, int]{1: 1, 1: 2} }

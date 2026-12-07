@@ -137,6 +137,18 @@ func (f *fixture) good() {
 	f.program("good", "#!/bin/sh\necho hi\n", "default\n", map[string]map[string]string{"basic": {"expected.out": "hi\n"}}, nil)
 }
 
+// provenance writes valid port provenance under conformance/upstream/up/ports/<name>/
+// so checkPorts and finishProgram accept a port fixture with record.sh.
+func (f *fixture) provenance(name string) {
+	f.t.Helper()
+	up := "conformance/upstream/up/" + name
+	f.write(up+"/story.test.ts", "test('works', () => {})\n")
+	ports := "conformance/upstream/up/ports/" + name
+	f.write(ports+"/README.md", "# "+name+"\n")
+	f.write(ports+"/source", up+"\n")
+	f.write(ports+"/tests.txt", "story.test.ts: works -> TestWorks\n")
+}
+
 // run runs the runner over the fixture with the fake compiler.
 func (f *fixture) run(args ...string) (int, string) {
 	f.t.Helper()
@@ -573,6 +585,8 @@ func TestRecordLegWritesGoldensFromTheOriginal(t *testing.T) {
 	original := func(word string) string {
 		return "#!/bin/sh\nif [ \"$1\" = quiet ]; then exit 0; fi\nprintf '" + word + ":%s\\n' \"$@\"\nprintf 'warn\\n' >&2\nexit 3\n"
 	}
+	f.provenance("porter")
+	f.provenance("drifter")
 	port := f.program("porter", original("orig"), "default\n", map[string]map[string]string{
 		"r1": {"args": "a\n"},
 		"r2": {"args": "quiet\n", "expected.out": "stale\n", "expected.err": "stale\n", "expected.status": "9\n"},
@@ -642,6 +656,7 @@ func TestRecordLegWritesNothingWhenTheOriginalCannotStart(t *testing.T) {
 		if stdin {
 			files["stdin"] = "input\n"
 		}
+		f.provenance("port")
 		dir := f.program("port", "#!/bin/sh\necho port\n", "default\n", map[string]map[string]string{"basic": files},
 			map[string]string{"record.sh": "echo original out; echo original err >&2; exit 3\n"})
 		return f, filepath.Join(dir, "cases", "basic")

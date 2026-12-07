@@ -28,10 +28,10 @@ func word(s string, at int) int {
 }
 
 func writeWord(b mut strings.Builder, n int) {
-	b.WriteByte(byte(n >> 24 & 255))
-	b.WriteByte(byte(n >> 16 & 255))
-	b.WriteByte(byte(n >> 8 & 255))
-	b.WriteByte(byte(n & 255))
+	b.WriteByte(byte(n >> 24 & 0xff))
+	b.WriteByte(byte(n >> 16 & 0xff))
+	b.WriteByte(byte(n >> 8 & 0xff))
+	b.WriteByte(byte(n & 0xff))
 }
 
 // callFrame is the frame of call id of text to cell.

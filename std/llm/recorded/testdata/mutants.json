@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std llm/recorded, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "llm-recorded-ask-count-not-advanced",
+      "origin": "wf10 V-STD-LLM-RECORDED-MODIFY",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "next",
+      "from": "\t\t(n, m.Put(digest, n+1))",
+      "to": "\t\t(n, m.Put(digest, n))",
+      "rule": "next advances a request's ask count, so a replay serves its k-th exchange for its k-th ask: ReplayIsTheRecording (four picks over three requests ask some request twice).",
+      "killers": [
+        "std/llm/recorded:law:ReplayIsTheRecording"
+      ]
+    }
+  ]
+}

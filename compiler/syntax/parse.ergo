@@ -2,6 +2,7 @@ import slices
 import strings
 import tasks
 import dense
+import option
 
 // noNode is what a parse function returns when the parse failed before it
 // built its node: no row has this index, and every reader of a row treats
@@ -970,7 +971,10 @@ func cmtEnd(p mut parser, c int) int { CommentEnd(p.cmts, CommentAt(p.cmts, c)) 
 
 // groupComments forms comment groups as go/parser does: comments with no
 // token and no blank line between them; a comment on the line of a token
-// before it starts its own (trailing) group.
+// before it starts its own (trailing) group. A doc line (IsDocText) and
+// any other comment never share a group, and a doc line is own-line only
+// when nothing but white space stands before it on its line: a block
+// comment before it on that line makes it trailing too.
 func groupComments(p mut parser) {
 	let nc = NumComments(p.cmts)
 	if nc == 0 {
@@ -982,6 +986,7 @@ func groupComments(p mut parser) {
 	let mut curOwn = false
 	let mut curLast = 0
 	let mut curTokens = -1
+	let mut curDoc = false
 	for c in 0..nc {
 		let slash = cmtStart(p, c)
 		// The first token at or after the comment, by a galloping search of the
@@ -1013,9 +1018,11 @@ func groupComments(p mut parser) {
 		if j >= from {
 			lastTok = j
 		}
-		// Own line: a newline lies between the last token and the comment.
-		let own = lastTok < 0 || newlines(p, tend(p, lastTok), slash) > 0
-		if cur >= 0 && curTokens == ti {
+		// Own line: a newline lies between the last token and the comment;
+		// for a doc line, also between the comment before it and it.
+		let doc = isDocCmt(p, c)
+		let own = (lastTok < 0 || newlines(p, tend(p, lastTok), slash) > 0) && (!doc || c == 0 || newlines(p, cmtEnd(p, c-1), slash) > 0)
+		if cur >= 0 && curTokens == ti && curDoc == doc {
 			// The comment is on the group's last line or the next one.
 			let apart = newlines(p, cmtEnd(p, curLast), slash)
 			if apart <= 1 && (curOwn || apart == 0) {
@@ -1031,7 +1038,165 @@ func groupComments(p mut parser) {
 		curOwn = own
 		curLast = c
 		curTokens = ti
+		curDoc = doc
 	}
+}
+
+func isDocCmt(p mut parser, c int) bool { IsDocText(p.src[cmtStart(p, c):cmtEnd(p, c)]) }
+
+// isDocGroup reports group g a doc group: its comments are all doc lines,
+// so its first one says.
+func isDocGroup(p mut parser, g int) bool { isDocCmt(p, int(p.gFirst[g])) }
+
+// directiveGroup reports every comment of group g a directive line.
+func directiveGroup(p mut parser, g int) bool {
+	for c in int(p.gFirst[g])..int(p.gLast[g])+1 {
+		if !IsDirectiveText(p.src[cmtStart(p, c):cmtEnd(p, c)]) {
+			return false
+		}
+	}
+	true
+}
+
+// docAbove is the group that leads a declaration whose nearest own-line
+// group, directly above it, is g: the doc group that stands directly
+// above g across own-line groups of directive lines only (the bridge), else
+// g itself, as an ordinary group leads today.
+func docAbove(p mut parser, g int) int {
+	let mut k = g
+	for !isDocGroup(p, k) && directiveGroup(p, k) && k > 0 && p.gOwn[k-1] && oneLineApart(p, cmtEnd(p, int(p.gLast[k-1])), cmtStart(p, int(p.gFirst[k]))) {
+		k = k - 1
+	}
+	if isDocGroup(p, k) { k } else { g }
+}
+
+// DocGroupsAndDirectives: in the sources docLawSource(n, form) writes
+// (forms 0 to 5: one declaration of kind n%3, after an optional earlier
+// one, with prose and up to three directive lines above it), (i) a `////`
+// line is no doc line and leads as an ordinary group (form 2); (ii) a
+// `///` group directly above the declaration is its Doc, across the
+// directive lines between (form 0); (iii) a `///` after a block comment
+// or code on its line attaches to nothing (forms 4 and 5); (iv) a `//`
+// group with no `///` group above it leads as before: prose, a bare `//`
+// line and the directives one group (form 1); and (v) DirectiveAbove
+// reads each directive's argument the same in the `//` and the `///`
+// form, and none across a blank line (form 3). A failing seed's n, which
+// the runner prints, gives each source: docLawSource(n, form).
+law DocGroupsAndDirectives(n int) {
+	let dirs = docLawDirectives(n)
+	let lead = docLawSource(n, -1)
+	let declLen = docLawDecl(n).Len()
+	let pd = Parse(docLawSource(n, 0))
+	let po = Parse(docLawSource(n, 1))
+	let pq = Parse(docLawSource(n, 2))
+	let pa = Parse(docLawSource(n, 3))
+	let dd = docLawLast(pd)
+	let od = docLawLast(po)
+	let qd = docLawLast(pq)
+	let mut ok = !pd.Failed && !po.Failed && !pq.Failed && !pa.Failed
+	ok = ok && dd >= 0 && IsDocGroup(pd, dd) && GroupPos(pd, dd) == lead.Len() && GroupLen(pd, dd) == 2
+	ok = ok && od >= 0 && !IsDocGroup(po, od) && GroupPos(po, od) == lead.Len() && GroupEnd(po, od) == SourceOf(po).Len()-declLen-1
+	ok = ok && qd >= 0 && !IsDocGroup(pq, qd) && GroupPos(pq, qd) == lead.Len() && GroupEnd(pq, qd) == SourceOf(pq).Len()-declLen-1
+	ok = ok && docLawLast(Parse(docLawSource(n, 4))) == -1 && docLawLast(Parse(docLawSource(n, 5))) == -1
+	let at = docLawAt(pd)
+	let ao = docLawAt(po)
+	let aa = docLawAt(pa)
+	for key in []string{"ergo:alias", "ergo:was", "ergo:aswritten", "ergo-lint-disable-next-line", "ergo:builtin"} {
+		let want = docLawWant(dirs, key)
+		ok = ok && DirectiveAbove(pd, at, key) == want && DirectiveAbove(po, ao, key) == want && !HasDirectiveAbove(pa, aa, key)
+	}
+	ok && HasAliasDirective(pd, dd) == HasAliasDirective(po, od) && HasAliasDirective(po, od) == option.IsSome(docLawWant(dirs, "ergo:alias"))
+}
+
+// docLawSource is the law's source of seed n in form: 0 the `///` form,
+// 1 the `//` form (a bare `//` line between prose and directives by n),
+// 2 a `////` line, 3 the `///` form with a blank line above the
+// declaration, 4 and 5 a `///` after a block comment and after code on
+// its line; -1 the text before them all (an earlier declaration by n).
+func docLawSource(n int, form int) string {
+	let m = docLawSeed(n)
+	let lead = if m/96%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let dirs = docLawDirectives(n)
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + docLawDecl(n)
+	match form {
+	case 0:
+		lead + "/// Prose one.\n/// Prose two.\n" + below
+	case 1:
+		lead + "// Prose one.\n// Prose two.\n" + (if m/48%2 == 1 { "//\n" } else { "" }) + below
+	case 2:
+		lead + "//// Rule.\n" + below
+	case 3:
+		lead + "/// Prose.\n" + strings.Join(dirs, "\n") + "\n\n" + docLawDecl(n)
+	case 4:
+		lead + "/* Note. */ /// Trailing.\n" + docLawDecl(n)
+	case 5:
+		lead + "let Max = 10 /// Trailing.\n" + docLawDecl(n)
+	case _:
+		lead
+	}
+}
+
+func docLawSeed(n int) int { (n%100000 + 100000) % 100000 }
+
+// docLawDirectives is seed n's directive lines: zero to three of four,
+// rotated.
+func docLawDirectives(n int) []string {
+	let m = docLawSeed(n)
+	let all = []string{"// ergo:alias Alias", "// ergo:was Old", "// ergo:aswritten", "// ergo-lint-disable-next-line no-comments"}
+	let mut out = []string{}
+	for i in 0..m/3%4 {
+		out = out.Append(all[(i+m/12)%4])
+	}
+	out
+}
+
+// docLawDecl is seed n's declaration: a func, a type or a let.
+func docLawDecl(n int) string {
+	match docLawSeed(n) % 3 {
+	case 0:
+		"func F() int { 1 }\n"
+	case 1:
+		"type T { A int }\n"
+	case _:
+		"let Max = 10\n"
+	}
+}
+
+// docLawWant is the argument of key's line among dirs, as DirectiveAbove
+// reads it.
+func docLawWant(dirs []string, key string) option.Option[string] {
+	for d in dirs {
+		let head = "// " + key
+		if strings.HasPrefix(d, head) {
+			return option.Some{strings.TrimSpace(d[head.Len():])}
+		}
+	}
+	option.None
+}
+
+// docLawLast is the Doc of p's last declaration: -1 for no doc, -2 for
+// no declaration.
+func docLawLast(p Parsed) int {
+	let ds = TopDecls(p)
+	if ds.Len() == 0 {
+		return -2
+	}
+	match ViewOf(p.Tree, ds[ds.Len()-1]) {
+	case FuncDecl as d:
+		d.Doc
+	case TypeDecl as d:
+		d.Doc
+	case VarDecl as d:
+		d.Doc
+	case _:
+		-2
+	}
+}
+
+// docLawAt is the position of p's last declaration.
+func docLawAt(p Parsed) int {
+	let ds = TopDecls(p)
+	if ds.Len() == 0 { -1 } else { NodePos(p, ds[ds.Len()-1]) }
 }
 
 func leadComment(p mut parser) uint32 {
@@ -1055,7 +1220,8 @@ func leadComment(p mut parser) uint32 {
 	if !oneLineApart(p, cmtEnd(p, int(p.gLast[g])), at) {
 		return uint32(0)
 	}
-	let gpos = cmtStart(p, int(p.gFirst[g]))
+	let lead = docAbove(p, g)
+	let gpos = cmtStart(p, int(p.gFirst[lead]))
 	let mut j = p.i - 1
 	for j >= 0 {
 		if !inserted(p, j) {
@@ -1066,7 +1232,7 @@ func leadComment(p mut parser) uint32 {
 		}
 		j = j - 1
 	}
-	uint32(g + 1)
+	uint32(lead + 1)
 }
 
 // ---------------------------------------------------------------- rows

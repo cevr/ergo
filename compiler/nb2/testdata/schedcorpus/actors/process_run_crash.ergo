@@ -1,0 +1,40 @@
+// Rule: docs/spec/stdlib.md, Process 1: process.Run gives a block's defect as the typed failure Crashed, whose Reason is the report's text, and the caller goes on afterwards.
+//
+// process_run_crash runs one block that dies and one that returns. The
+// first ends as Crashed, with the report's text ending in the die's
+// payload text; the second gives its value, which shows the caller went
+// on. Both joins are synchronous, so the line is the same on every
+// schedule.
+import process
+import strings
+import time
+
+func boom() int defects {
+	die "run-crashed"
+}
+
+func Main(argc int) string {
+	with context { time.Scheduler: time.NewManual(0) } {
+		let crashed = process.Run(process.Unlimited) { boom() } catch {
+		case process.OverTime:
+			0
+		case process.OverSteps:
+			1
+		case process.Crashed as c:
+			if strings.HasSuffix(c.Reason, ": run-crashed") {
+				2
+			} else {
+				3
+			}
+		}
+		let after = process.Run(process.Unlimited) { 3 } catch {
+		case process.OverTime:
+			0
+		case process.OverSteps:
+			0
+		case process.Crashed:
+			0
+		}
+		"crashed \(crashed == 2) alive \(after)\n"
+	}
+}

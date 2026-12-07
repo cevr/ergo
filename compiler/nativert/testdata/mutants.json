@@ -1,6 +1,11 @@
 {
   "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
   "commands": {
+    "freestanding-c": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run FreestandingCTests ./nativert"
+    ],
     "nb2agree-prebuilt": [
       "sh",
       "-c",
@@ -26,7 +31,7 @@
       "to": "    RootParts parts",
       "rule": "A read of a root its release closed fails \"file already closed\" (Go's closed os.Root: ErrClosed), never a read of the closed descriptor. nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -37,7 +42,7 @@
       "to": "            if (count > i + 1) {\n                err = ROOT_ESCAPES;",
       "rule": "A \"..\" that would remove more components than precede it escapes the root (Go's doInRoot: count > i). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -48,7 +53,7 @@
       "to": "",
       "rule": "A path or a link target starting \"/\" escapes the root (Go's splitPathInRoot: errPathEscapes). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -59,7 +64,7 @@
       "to": "            if (false && endsInSlash) {\n                HostKStat st;",
       "rule": "A path ending in \"/\" names a folder: a file there is ENOTDIR, a link is followed first (Go's doInRoot terminal slash). nb2agree's fsroot, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
       "killers": [
-        "command:nb2agree-prebuilt"
+        "command:freestanding-c"
       ]
     },
     {
@@ -69,7 +74,9 @@
       "from": "    if (turn_held(p, n)) {",
       "to": "    if (false && turn_held(p, n)) {",
       "rule": "A path whose turn this process holds is never taken again before UnlockFile, and is no kernel contender: none after the wait, no gate file made (Go's takeTurn). nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-lock-gate-name",
@@ -78,7 +85,9 @@
       "from": "__builtin_memcpy(g + n, \".gate\", 6);",
       "to": "__builtin_memcpy(g + n, \".gats\", 6);",
       "rule": "The gate is path + \".gate\", the file Go's flockFile makes and another process's LockFile takes. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-unlock-keeps-descriptor",
@@ -87,7 +96,9 @@
       "from": "            (void)ergo_sys_close((int32_t)l->fd);\n            (void)ergo_sys_unmap",
       "to": "            (void)ergo_sys_unmap",
       "rule": "UnlockFile closes the lock's descriptor, which releases the kernel lock: another open takes it after. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-lock-dir-not-reopened",
@@ -96,7 +107,9 @@
       "from": "    if (fd == -H_EISDIR) {",
       "to": "    if (fd == -H_EISDIR && false) {",
       "rule": "A folder's lock opens it read-only after EISDIR, as Go's openLockFile: a folder is lockable. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-lock-gate-failure-at-path",
@@ -105,7 +118,9 @@
       "from": "            r.err = -gfd;\n            r.gate = true;",
       "to": "            r.err = -gfd;\n            r.gate = false;",
       "rule": "A failure to open the gate is at path + \".gate\", as Go's fsErr(gate) names it. nb2agree's fslocks, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-entry-link-kind-other",
@@ -114,7 +129,9 @@
       "from": "(t == H_S_IFLNK ? 2 : 3)",
       "to": "(t == H_S_IFLNK ? 3 : 3)",
       "rule": "An entry's Kind is 2 for a symbolic link (FSEntry: 0 file, 1 folder, 2 link, 3 other), as Go's lstat mode gives it. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-dir-page-keeps-dots",
@@ -123,7 +140,9 @@
       "from": "            if ((nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {\n                continue;\n            }\n            if (pg.names.len == limit) {",
       "to": "            if (pg.names.len == limit) {",
       "rule": "A page never lists . or .., as Go's readDirPagePlatform skips them. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-resolve-notdir-einval",
@@ -132,7 +151,9 @@
       "from": "end < path.n) {\n                err = H_ENOTDIR;",
       "to": "end < path.n) {\n                err = H_EINVAL;",
       "rule": "Resolve through a file with more path after it fails \"not a directory\" (ENOTDIR), as Go's walkSymlinks gives syscall.ENOTDIR. nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "host-symlink-args-swapped",
@@ -141,7 +162,9 @@
       "from": "e = ergo_sys_symlinkat(t, H_AT_FDCWD, c);",
       "to": "e = ergo_sys_symlinkat(c, H_AT_FDCWD, t);",
       "rule": "symlinkat takes the target first and the link's path last, as os.Symlink(target, path). nb2agree's fsentries, natively, with the prebuilt regenerated from the mutant (nb2 embeds it); measured killed 2026-12-03.",
-      "killers": ["command:nb2agree-prebuilt"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-scope-words-short",
@@ -164,6 +187,7 @@
       "to": "\"-fno-common\"}",
       "rule": "The freestanding objects take ergo_os.h's freestanding half: without ERGO_FREESTANDING they compile the hosted one (pthreads, libc's thread pointer) and the in-process link has no libc to resolve it.",
       "killers": [
+        "compiler/objfmt:FreestandingRuntimeLinksAndRuns",
         "compiler/nativelower:FreeSchedulerLinksAndRuns",
         "compiler/nativelower:NativeRuntimeFreesWhatItCounts"
       ]
@@ -265,7 +289,9 @@
       "from": "    if (out.direct) {\n",
       "to": "    if (true) {\n",
       "rule": "Standard output not on a terminal reaches the host in no more writes than runtime/v1's 4096-byte buffer makes: the leak check's executable exits 4 (WriteStatus). Killed by hand on extern0 (status 4). Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-str-sub-from-start",
@@ -274,7 +300,9 @@
       "from": "    __builtin_memcpy(q, p + i, (size_t)(j - i));",
       "to": "    __builtin_memcpy(q, p, (size_t)(j - i));",
       "rule": "s[i:j] of a string copies the bytes from i (ergo_str_sub): from 0, the tuple programs' text parts differ. Killed by hand: 9 of 16 outputs differ (2026-11-30).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-strs-drop-half-the-elements",
@@ -283,7 +311,9 @@
       "from": "    uint64_t n = ergo_rc_payload_size(p) / sizeof(ErgoStr);",
       "to": "    uint64_t n = ergo_rc_payload_size(p) / sizeof(ErgoStr) / 2u;",
       "rule": "ergo_strs_drop drops the data word of every 16-byte slot of the block (payload_size / 16): half of them leaves the later elements live.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "command:freestanding-c"
+      ]
     },
     {
       "name": "nativert-os-args-counted",
@@ -419,7 +449,7 @@
       "to": "void ergo_set_stop(void *h) { (void)h; }",
       "rule": "Stop closes admission: a later Go on the Set is Closed and runs nothing.",
       "killers": [
-        "compiler/nb2/emit:TasksAtTheirEdgesRunAsGo"
+        "command:freestanding-c"
       ]
     },
     {
@@ -430,7 +460,7 @@
       "to": "",
       "rule": "A negative limit is written with its sign, as the Go route's panic text (strconv.Itoa) does.",
       "killers": [
-        "compiler/nb2/emit:TransformLimitBelowOneIsGosDefect"
+        "command:freestanding-c"
       ]
     },
     {
@@ -441,7 +471,7 @@
       "to": "",
       "rule": "A Transform that fails drops the values it made before the failure (counted: no live block at exit).",
       "killers": [
-        "compiler/nb2/emit:TaskProgramsLeakNothingCounted"
+        "command:freestanding-c"
       ]
     },
     {
@@ -452,7 +482,7 @@
       "to": "",
       "rule": "A path of PATH_MAX bytes or more is ENAMETOOLONG before any copy, as the kernel and Go give it, never a write past the name buffer.",
       "killers": [
-        "compiler/nb2/emit:HostWritesRefuseOverlongPaths"
+        "command:freestanding-c"
       ]
     },
     {
@@ -463,7 +493,8 @@
       "to": "    if (1) {\n        exit_unwinding = 1;\n        exit_first = text;",
       "rule": "A defect inside an exit action that a defect runs is not reported: the first defect is.",
       "killers": [
-        "command:nb2agree"
+        "command:nb2agree",
+        "command:freestanding-c"
       ],
       "regenerate": {
         "dir": ".",
@@ -478,11 +509,12 @@
       "name": "nativert-exit-defect-no-in-action",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "        exit_first_in_action = exit_in_action > 0;",
+      "from": "        exit_first_in_action = exits_now()->in_action > 0;",
       "to": "        exit_first_in_action = 0;",
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
       "killers": [
-        "command:nb2agree"
+        "command:nb2agree",
+        "command:freestanding-c"
       ],
       "regenerate": {
         "dir": ".",
@@ -501,7 +533,8 @@
       "to": "    ergo_stdout_flush();\n    if (exit_first_in_action",
       "rule": "A panic runs every pending exit action before its report.",
       "killers": [
-        "command:nb2agree"
+        "command:nb2agree",
+        "command:freestanding-c"
       ],
       "regenerate": {
         "dir": ".",
@@ -516,22 +549,22 @@
       "name": "nativert-exit-push-no-reference",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "void ergo_on_exit(void *body) { exit_push(ergo_rc_dup(body)); }",
-      "to": "void ergo_on_exit(void *body) { exit_push(body); }",
+      "from": "void ergo_on_exit(void *body) { exit_push(exits_now(), ergo_rc_dup(body)); }",
+      "to": "void ergo_on_exit(void *body) { exit_push(exits_now(), body); }",
       "rule": "The exit stack holds a reference of its own to each action: OExt borrows its argument.",
       "killers": [
-        "compiler/nb2/emit:ExitActionsOfAFailingFrameLeakNothing"
+        "command:freestanding-c"
       ]
     },
     {
       "name": "nativert-exit-run-no-drop",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "    exit_in_action--;\n    ergo_closure_drop(a);",
-      "to": "    exit_in_action--;",
+      "from": "    x->in_action--;\n    ergo_closure_drop(a);",
+      "to": "    x->in_action--;",
       "rule": "An action's reference is dropped after it runs.",
       "killers": [
-        "compiler/nb2/emit:ExitActionsOfAFailingFrameLeakNothing"
+        "command:freestanding-c"
       ]
     },
     {
@@ -542,7 +575,7 @@
       "to": "    static const char head[] = \"\";",
       "rule": "A failed assert ends as the Go route's panic of its assertion: \"panic: \" and the report on standard error, exit status 2.",
       "killers": [
-        "command:nb2asserts"
+        "command:freestanding-c"
       ]
     },
     {
@@ -553,7 +586,8 @@
       "to": "",
       "rule": "A task that ended with no failure leaves its exit pair's failure words zero, so the counted pass's drop of the pair on the success edge drops nothing.",
       "killers": [
-        "command:nb2agree"
+        "command:nb2agree",
+        "command:freestanding-c"
       ],
       "regenerate": {
         "dir": ".",
@@ -628,6 +662,72 @@
       "rule": "Main's reserve is a quarter of RLIMIT_AS when that is below 1 GiB, so the heap keeps the rest (ruling 1).",
       "killers": [
         "make:compiler/nativert:test-stack"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-drops-stack-limit",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/sched.c",
+      "from": "    t->stack_limit = (uintptr_t)f->slot + ERGO_STACK_RED_ZONE;\n",
+      "to": "",
+      "rule": "A fiber runs with its own stack limit at the thread block's %fs:16 (its slot's low end plus the red zone), set at every switch in, so a prologue's compare catches its overflow on whichever worker it resumes. sched_test.c's outer_main and test_stack_overflow, freestanding.",
+      "killers": [
+        "make:compiler/nativert:test-sched-free"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-clobbers-caller-words",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/sched.c",
+      "from": "\n    *tls_now() = outer;",
+      "to": "\n    (void)outer;",
+      "rule": "ergo_sched_run gives the calling thread (worker 0) its %fs:8 steps_remaining and %fs:16 stack_limit back when the run ends. sched_test.c's test_outer_words, freestanding.",
+      "killers": [
+        "make:compiler/nativert:test-sched-free"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-sched-twice",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/nativert.ergo",
+      "from": "\t\tSource{Name: \"actor.h\", Bytes: actorH},\n\t\tSource{Name: \"scope.c\", Bytes: scopeC},",
+      "to": "\t\tSource{Name: \"actor.h\", Bytes: actorH},\n\t\tSource{Name: \"scope.c\", Bytes: scopeC},\n\t\tSource{Name: \"sched.c\", Bytes: schedC},",
+      "rule": "FreeScheduler shares no C unit with Freestanding, which now holds the scheduler: a program that links both defines no symbol twice.",
+      "killers": [
+        "compiler/nativert:PrebuiltIncludesFiberSchedulerAndTaskBridge"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-shared-exit-stack",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "    if (f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {",
+      "to": "    if (false && f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {",
+      "rule": "A task fiber's exit frames are its own stack: with tasks interleaved at their yields, one shared stack runs another task's action at a leave. ergo_task_fiber_test.c's ActionOfItsOwnTask, freestanding.",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-leaks-body",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/ergo_task_fiber.c",
+      "from": "    ergo_closure_drop(r->body);\n",
+      "to": "",
+      "rule": "A task fiber's end drops the reference to its body it took at spawn. ergo_task_fiber_test.c's NoBlockOutlivesTheTasks, freestanding.",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "nativert-fiber-bridge-runs-inline",
+      "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
+      "file": "compiler/nativert/ergo_task_fiber.c",
+      "from": "    if (ergo_fiber_self() == NULL) {\n        ergo_task_run(k, body, tags, poff);",
+      "to": "    if (true) {\n        ergo_task_run(k, body, tags, poff);",
+      "rule": "Under the scheduler a spawned task runs on a fiber of its own, not inline at its spawn. ergo_task_fiber_test.c's SpawnedTaskRunsOnAFiber, freestanding.",
+      "killers": [
+        "command:freestanding-c"
       ]
     }
   ]

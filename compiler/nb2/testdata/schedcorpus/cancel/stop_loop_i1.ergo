@@ -1,0 +1,34 @@
+// stop_loop_i1: docs/spec/runtime.md, I1 rule 1: a stopped task stops at its next interruption point.
+// The worker's next point is a rendezvous Push (rule 2, a queue operation's point), so the stop
+// ends that wait and the item it had offered is never delivered: the queue stays empty.
+import queue
+import task
+
+// stoppedAtHandoff starts a worker that hands off v and every later value on a rendezvous queue,
+// takes the first value, stops the worker at its next point, and reads what the stop left behind.
+func stoppedAtHandoff(v int) string {
+	let gate = queue.New[int](0)
+	let worker = task.Go() {
+		let mut i = v
+		for {
+			gate.Push(i) catch { case queue.Closed: break }
+			i = i + 1
+		}
+		i
+	}
+	let first = gate.Pop() catch { case queue.Closed: -1 }
+	worker.Stop()
+	let rest = match gate.Poll() {
+	case Some as s:
+		"\(s.Value)"
+	case None:
+		"none"
+	}
+	"\(first) \(rest) \(gate.Len())"
+}
+
+func Main(argc int) string {
+	let a = stoppedAtHandoff(3)
+	let b = stoppedAtHandoff(11)
+	"\(a) | \(b)\n"
+}

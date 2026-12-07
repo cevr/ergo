@@ -1,0 +1,173 @@
+{
+  "about": "compiler/cmd/ergo-nb2: helpers (FindingLine, stdDirOf, Run, checkOf, readExterns, selfTargetOf, and build/self flag parsing), excluding the self link-score computation and printing.",
+  "mutants": [
+    {
+      "name": "ergonb2-findingline-swaps-line-and-col",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "FindingLine",
+      "from": "\tf.File + \":\" + strconv.Itoa(f.Line) + \":\" + strconv.Itoa(f.Column) + \": error \" + f.Code + \": \" + f.Message\n",
+      "to": "\tf.File + \":\" + strconv.Itoa(f.Column) + \":\" + strconv.Itoa(f.Line) + \": error \" + f.Code + \": \" + f.Message\n",
+      "rule": "FindingLine formats Line before Column (file:line:col: error code: message), matching ergo check.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:FindingLineFormatsLocationCodeAndMessage"
+      ]
+    },
+    {
+      "name": "ergonb2-findingline-drops-error-tag",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "FindingLine",
+      "from": "\": error \" + f.Code + \": \"",
+      "to": "\": \" + f.Code + \": \"",
+      "rule": "FindingLine includes the ': error ' severity tag before the diagnostic code.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:FindingLineFormatsLocationCodeAndMessage"
+      ]
+    },
+    {
+      "name": "ergonb2-stddirof-prefers-root-over-workdir",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "stdDirOf",
+      "from": "\tfor base in []string{workDir, root} {\n",
+      "to": "\tfor base in []string{root, workDir} {\n",
+      "rule": "stdDirOf searches at or above workDir before falling back to the module root.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:StdDirOfPrefersWorkDirAndRequiresDir"
+      ]
+    },
+    {
+      "name": "ergonb2-stddirof-accepts-file-named-std",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "stdDirOf",
+      "from": "\t\t\tif st.Dir {\n\t\t\t\treturn cand\n\t\t\t}\n",
+      "to": "\t\t\tif st.Name != \"\" {\n\t\t\t\treturn cand\n\t\t\t}\n",
+      "rule": "stdDirOf selects only a directory named std, skipping regular files named std.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:StdDirOfPrefersWorkDirAndRequiresDir"
+      ]
+    },
+    {
+      "name": "ergonb2-run-empty-args-exits-zero",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "Run",
+      "from": "\tif args.Len() == 0 {\n\t\treturn usage()\n\t}\n",
+      "to": "\tif args.Len() == 0 {\n\t\treturn 0\n\t}\n",
+      "rule": "Run with empty args prints usage to stderr and exits with code 2.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestRunDispatchAndUsage"
+      ]
+    },
+    {
+      "name": "ergonb2-run-unknown-subcommand-exits-one",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "Run",
+      "from": "\tcase _:\n\t\tusage()\n",
+      "to": "\tcase _:\n\t\t1\n",
+      "rule": "Run with an unknown subcommand prints usage to stderr and exits with code 2.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestRunDispatchAndUsage"
+      ]
+    },
+    {
+      "name": "ergonb2-build-accepts-unknown-dashed-flag",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "runBuild",
+      "from": "\t\tif strings.HasPrefix(args[i], \"-\") {\n\t\t\treturn usage()\n\t\t}\n",
+      "to": "\t\tif false && strings.HasPrefix(args[i], \"-\") {\n\t\t\treturn usage()\n\t\t}\n",
+      "rule": "runBuild rejects unknown dashed flags and dangling -o with usage (exit 2).",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildAndSelfFlagValidationRejectsBadFlags"
+      ]
+    },
+    {
+      "name": "ergonb2-build-allows-two-targets",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "runBuild",
+      "from": "\tif targets.Len() > 1 {\n\t\treturn usage()\n\t}\n",
+      "to": "\tif targets.Len() > 2 {\n\t\treturn usage()\n\t}\n",
+      "rule": "runBuild accepts at most one target path and returns usage (exit 2) for extra targets.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildAndSelfFlagValidationRejectsBadFlags"
+      ]
+    },
+    {
+      "name": "ergonb2-build-ignores-output-flag-path",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "runBuild",
+      "from": "\t\tif args[i] == \"-o\" && i+1 < args.Len() {\n\t\t\tout = args[i+1]\n\t\t\ti = i + 2\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif args[i] == \"-o\" && i+1 < args.Len() {\n\t\t\tout = \"\"\n\t\t\ti = i + 2\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "runBuild writes the built executable to the -o path when -o is specified.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestBuildAndTestSubcommandsInMemory"
+      ]
+    },
+    {
+      "name": "ergonb2-self-accepts-unknown-dashed-flag",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "runSelf",
+      "from": "\t\t} else if strings.HasPrefix(arg, \"-\") {\n\t\t\treturn usage()\n",
+      "to": "\t\t} else if false && strings.HasPrefix(arg, \"-\") {\n\t\t\treturn usage()\n",
+      "rule": "runSelf rejects unknown dashed flags and dangling -closure with usage (exit 2).",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildAndSelfFlagValidationRejectsBadFlags"
+      ]
+    },
+    {
+      "name": "ergonb2-self-drops-closure-flag-path",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "runSelf",
+      "from": "\t\t} else if arg == \"-closure\" && i+1 < args.Len() {\n\t\t\tclosureFlag = args[i+1]\n\t\t\ti = i + 2\n",
+      "to": "\t\t} else if arg == \"-closure\" && i+1 < args.Len() {\n\t\t\tclosureFlag = \"\"\n\t\t\ti = i + 2\n",
+      "rule": "runSelf records the -closure path and fails with exit 2 when that file cannot be read.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestRunSelfRejectsMissingClosureAndBadTargets"
+      ]
+    },
+    {
+      "name": "ergonb2-readexterns-reads-relative-on-empty-stddir",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "readExterns",
+      "from": "\tif stdDir == \"\" {\n\t\treturn \"\"\n\t}\n",
+      "to": "\tif false && stdDir == \"\" {\n\t\treturn \"\"\n\t}\n",
+      "rule": "readExterns returns empty string when stdDir is empty instead of reading relative native.externs.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestReadExternsAndSelfTargetOf"
+      ]
+    },
+    {
+      "name": "ergonb2-selftargetof-accepts-dir-named-main-ergo",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "selfTargetOf",
+      "from": "\t\t\tif st.Name != \"\" && !st.Dir {\n\t\t\t\treturn dir\n\t\t\t}\n",
+      "to": "\t\t\tif st.Name != \"\" {\n\t\t\t\treturn dir\n\t\t\t}\n",
+      "rule": "selfTargetOf requires main.ergo to be a regular file, ignoring directories named main.ergo.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestReadExternsAndSelfTargetOf"
+      ]
+    },
+    {
+      "name": "ergonb2-checkof-parse-error-exits-two",
+      "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "checkOf",
+      "from": "\tcase driver.ParseError as e:\n\t\treturn Unchecked{Message: driver.FormatParseError(e), Code: 1}\n",
+      "to": "\tcase driver.ParseError as e:\n\t\treturn Unchecked{Message: driver.FormatParseError(e), Code: 2}\n",
+      "rule": "checkOf exits with status 1 on driver.ParseError (unlike usage or read failures which exit 2).",
+      "killers": [
+        "compiler/cmd/ergo-nb2:TestCheckOfAndRunCheckReportDiagnosticsAndCodes"
+      ]
+    }
+  ]
+}

@@ -7,10 +7,12 @@
 // The law SceneAgreesWithStory says both end in the same desk.
 
 import actor
+import bits
 import gen
 import github.com/cevr/ergo/modules/domain
 import github.com/cevr/ergo/modules/domain/memory
 import machines
+import math
 import option
 import pipeline/board
 import pipeline/retry
@@ -518,7 +520,21 @@ func sceneModel(flaky []int) testing.Model[sceneState, Act, string] {
 // SceneAgreesWithStory: the program, driven step by step through
 // testing.Model against the reference story with state-dependent acts, a
 // scripted runner and a manual clock, agrees with the story at every step.
-law SceneAgreesWithStory(flaky []int, seed int) {
+law SceneAgreesWithStory(flaky []int, seed int) { sceneStoryHolds(flaky, seed) }
+
+// SceneAgreesWithStoryMinIntSeed: the 459 deep runner's conversion panic,
+// at the seed that showed it. MinInt's negation stays negative, so the law
+// reads the seed's bits (bits.Unsigned64) instead; 0 and -1 are the
+// neighbours: -1 is every bit, so its +1 wraps to 0.
+test SceneAgreesWithStoryMinIntSeed {
+	assert sceneStoryHolds([]int{}, math.MinInt())
+	assert sceneStoryHolds([]int{}, 0)
+	assert sceneStoryHolds([]int{}, -1)
+}
+
+// sceneStoryHolds is SceneAgreesWithStory's body, which its MinInt test
+// calls at the seed that panicked.
+func sceneStoryHolds(flaky []int, seed int) bool {
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline {
 		match answerOf(flaky, stage, attempt) {
@@ -530,8 +546,7 @@ law SceneAgreesWithStory(flaky []int, seed int) {
 	})
 	let clock = time.NewManual(0)
 	let m = sceneModel(flaky)
-	let rawSeed = if seed < 0 { -seed } else { seed }
-	let cfg = gen.Config{Seed: uint64(rawSeed) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}
+	let cfg = gen.Config{Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}
 	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		with context { time.Scheduler: clock, Runner: s } {
 			let (model, desk) = opened(memory.New[Entry]()) catch {

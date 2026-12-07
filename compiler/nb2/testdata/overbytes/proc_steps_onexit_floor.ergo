@@ -1,0 +1,63 @@
+// proc_steps_onexit_floor: the Go route's floor for a process over its
+// step budget and the exit actions of the stopped child. A child under
+// Limits{Steps: small} registers three scope.OnExit actions and then works
+// past the budget; process.Run fails OverSteps, the three actions have run
+// last registered first, and the program reports that order before the
+// cause. nb2agree runs it on the Go route as the floor the native runtime
+// is compared with.
+
+import option
+import process
+import queue
+import scope
+import time
+
+func work(n int, q queue.Queue[int]) int {
+	let _ = q.Len()
+	if n <= 1 {
+		return 0
+	}
+	work(n-1, q)
+}
+
+func drained(marks queue.Queue[int]) string {
+	let mut out = ""
+	for _ in 0..3 {
+		match marks.Poll() {
+		case option.Some as v:
+			out = out + "cleanup \(v.Value)\n"
+		case option.None:
+			out = out + "cleanup none\n"
+		}
+	}
+	out
+}
+
+func Main(argc int) string {
+	let l = process.Limits{..process.Unlimited, Steps: 8}
+	let marks = queue.New[int](4)
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let cause = process.Run(l) {
+			scope.OnExit() {
+				marks.Push(1) catch { case queue.Closed: }
+			}
+			scope.OnExit() {
+				marks.Push(2) catch { case queue.Closed: }
+			}
+			scope.OnExit() {
+				marks.Push(3) catch { case queue.Closed: }
+			}
+			let w = work(10, marks)
+			"looped \(w)"
+		} catch {
+		case process.OverTime as o:
+			"OverTime \(o.Limit)"
+		case process.OverSteps as o:
+			"OverSteps \(o.Limit)"
+		case process.Crashed as c:
+			"Crashed \(c.Reason)"
+		}
+		drained(marks) + cause + "\n"
+	}
+}

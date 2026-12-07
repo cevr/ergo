@@ -1,0 +1,4 @@
+// A constant slice bound is within an array's length (expr.go sliceExpr).
+func f(a [3]int) []int {
+	a[1:4]
+}

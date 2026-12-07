@@ -1,6 +1,7 @@
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/nb2/mir
 import compiler/syntax
 import dense
@@ -18,9 +19,10 @@ import strings
 // "cap:PATH.NAME" by the capability's declaration; an operation call is
 // OIfaceCall.
 
-// capRef is a capability type of the checker's: its key (PATH.NAME), the
-// package declaring it and its name there.
-type capRef { key string, at int, name string }
+// capRef is a capability type of the checker's: its key (PATH.NAME, and
+// an instance's argKey), the package declaring it, its name there and,
+// for an instance of a generic operation type, its type arguments.
+type capRef { key string, at int, name string, args []int }
 
 // capOf is the capability the checker's type t of package at names.
 func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
@@ -32,19 +34,19 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 	}
 	if k == store.KNamed {
 		let name = store.TypeNameText(s, store.ArgOf(s, t))
-		return capRef{key: pb.paths[at] + "." + name, at: at, name: name}
+		return capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}}
 	}
 	// A row variable (needs R) and wired[P] stand for capabilities an
 	// instance names: one value, a bundle of them the caller packs.
 	if k == store.KParam {
-		return capRef{key: "row:P\(store.ArgOf(s, t))", at: at, name: ""}
+		return capRef{key: "row:P\(store.ArgOf(s, t))", at: at, name: "", args: []int{}}
 	}
 	if k == store.KWiredNeeds {
 		let p = store.OperandsOf(s, t)[0]
 		if store.KindOfType(s, p) != store.KParam {
 			return refuse("capability: wired[T] of a concrete T (an instance packs it)")
 		}
-		return capRef{key: "wired:P\(store.ArgOf(s, p))", at: at, name: ""}
+		return capRef{key: "wired:P\(store.ArgOf(s, p))", at: at, name: "", args: []int{}}
 	}
 	if k == store.KForeign || k == store.KInstance {
 		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
@@ -54,15 +56,17 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		if targs.Len() > 0 {
 			return refuse("capability: generic \(path).\(name)")
 		}
-		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name}
+		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name, args: []int{}}
 	}
 	refuse("capability: a type of kind \(k)")
 }
 
 // capOp is an operation of a capability: its name, its signature, and
 // the package whose pool holds the signature (an included or aliased
-// type's operation is in its own package's pool, not the capability's).
-type capOp { Name string, T dense.ID[store.TKey], at int }
+// type's operation is in its own package's pool, not the capability's),
+// and the arguments the signature's type parameters stand for (an
+// instance of a generic operation type's).
+type capOp { Name string, T dense.ID[store.TKey], at int, sub []int }
 
 // capOps is the operations of the capability c: each one's name and
 // signature with its package; none for an authority (a type of no
@@ -95,7 +99,7 @@ func declaredOps(pb mut Pb, c capRef) []capOp fails Refused {
 			}
 			let mut out = []capOp{}
 			for f in r.Fields {
-				out = out.Append(capOp{Name: f.Name, T: f.T, at: c.at})
+				out = out.Append(capOp{Name: f.Name, T: f.T, at: c.at, sub: []int{}})
 			}
 			for inc in try includes(pb, c) {
 				for f in try capOps(pb, inc) {
@@ -107,11 +111,99 @@ func declaredOps(pb mut Pb, c capRef) []capOp fails Refused {
 			return out
 		}
 	}
+	match try genericOps(pb, c) {
+	case option.Some as g:
+		return g.Value
+	case option.None:
+	}
 	let target = aliasOf(d, c.name)
 	if target != "" {
-		return try capOps(pb, capRef{key: "prelude." + target, at: try pkgIndex(pb, "prelude"), name: target})
+		return try capOps(pb, capRef{key: "prelude." + target, at: try pkgIndex(pb, "prelude"), name: target, args: []int{}})
 	}
 	refuse("capability: no type \(c.key)")
+}
+
+// genericOps is declaredOps of c when it names a generic operation type:
+// its operations, each signature resolved in its package's pool with the
+// type's parameters as type parameters, which c.args stand for (the
+// checker lists only non-generic operation types among its records).
+// None when c names no generic operation type.
+func genericOps(pb mut Pb, c capRef) option.Option[[]capOp] fails Refused {
+	let d = try typedAt(pb, c.at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for decl in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, decl) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, decl)
+			if nameText(p, td.Name) != c.name {
+				continue
+			}
+			let tp = match dense.Unpack(td.TypeParams) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				return option.None
+			}
+			let sp = match dense.Unpack(td.Spec) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				return option.None
+			}
+			if syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType {
+				return option.None
+			}
+			let params = types.BracketNames(p, tp)
+			if params.Len() != c.args.Len() {
+				return refuse("capability: generic \(c.key) of \(c.args.Len()) type arguments for \(params.Len()) parameters")
+			}
+			let mut s = d.S
+			let env = types.NewEnv(s, d.K.Parsed, p, params, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+			let it = syntax.InterfaceTypeOf(p.Tree, sp)
+			let mut out = []capOp{}
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				if syntax.KindOf(p.Tree, m) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, m)
+				match dense.Unpack(fd.Type) {
+				case option.Some as ft:
+					if syntax.KindOf(p.Tree, ft.Value) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
+						out = out.Append(capOp{Name: nameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(&s, env, ft.Value), at: c.at, sub: c.args})
+					}
+				case option.None:
+				}
+			}
+			// The resolved signatures are interned in the package's pool:
+			// the grown pool is kept as the package's, so opType and
+			// callSig read them there.
+			if store.TypeCount(s) != store.TypeCount(d.S) {
+				pb.typed[c.at] = load.Typed{..d, S: s}
+			}
+			for inc in try includes(pb, c) {
+				for f in try capOps(pb, inc) {
+					if !hasOp(out, f.Name) {
+						out = out.Append(f)
+					}
+				}
+			}
+			return option.Some{out}
+		}
+	}
+	option.None
+}
+
+// GenericOpIsItsInstance: a value of a generic operation type's instance
+// (Gen[int]) is called as a value of the operation type that spells the
+// instance's signatures (Plain) is: one program through either runs on
+// the interpreter to one value, for any argument.
+law GenericOpIsItsInstance(n int) {
+	genericRunsAsPlain(n % 100)
 }
 
 // capType is the record type of the capability c's values.
@@ -131,7 +223,7 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 		return spoil(pb, i, r)
 	}
 	for op in ops {
-		let ft = opType(pb, op.at, op.T) catch {
+		let ft = opType(pb, op.at, op.T, op.sub) catch {
 		case Refused as r:
 			return spoil(pb, i, r)
 		}
@@ -142,10 +234,10 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 }
 
 // opType is the function type of an operation's signature t (of package
-// at's pool).
-func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
+// at's pool, its type parameters standing for sub).
+func opType(pb mut Pb, at int, t dense.ID[store.TKey], sub []int) int fails Refused {
 	let d = try typedAt(pb, at)
-	let sg = try sigOf(d.S, t)
+	let sg = try sigOf(d.S, d.K, t)
 	let ops = store.OperandsOf(d.S, sg)
 	let np = ops.Len() - 3
 	if !emptyRow(d.S, ops[np+2]) {
@@ -153,19 +245,47 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey]) int fails Refused {
 	}
 	let mut ps = []int{}
 	for i in 0..np {
-		ps = ps.Append(try typeIn(pb, at, ops[i], []int{}))
+		ps = ps.Append(try typeIn(pb, at, ops[i], sub))
 	}
-	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], []int{}), try failsOf(pb, at, ops[np+1], []int{}))
+	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], sub), try failsOf(pb, at, ops[np+1], sub))
+}
+
+// rowMembers is the members of the needs row (of package at's pool) in
+// the one order every package computes alike: by capability key (the
+// declaring package's import path and the name). The pool's order is its
+// interning order, which differs between packages, so a call across
+// packages would pass each capability in another's slot (NB2-LINK F2).
+func rowMembers(pb mut Pb, at int, s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut ts = []dense.ID[store.TKey]{}
+	let mut keys = []string{}
+	for t in store.OperandsOf(s, row) {
+		// A member capOf refuses (wired[T] of a concrete T) is skipped by
+		// every reader; its place is any one.
+		let c = capOf(pb, at, t) catch { case Refused: capRef{key: "", at: at, name: "", args: []int{}} }
+		let mut j = ts.Len()
+		ts = ts.Append(t)
+		keys = keys.Append(c.key)
+		for j > 0 && keys[j] < keys[j-1] {
+			let k = keys[j]
+			keys[j] = keys[j-1]
+			keys[j-1] = k
+			let x = ts[j]
+			ts[j] = ts[j-1]
+			ts[j-1] = x
+			j = j - 1
+		}
+	}
+	ts
 }
 
 // capParams adds the capabilities of the needs row (of fb's package) as
-// parameters after the function's own.
+// parameters after the function's own, in rowMembers' order.
 func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
-	for t in store.OperandsOf(s, row) {
+	for t in rowMembers(pb, fb.pkg, s, row) {
 		if store.KindOfType(s, t) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, t)[0], fb.subst) {
 			continue
 		}
@@ -244,7 +364,7 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fail
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
-	for t in store.OperandsOf(s, row) {
+	for t in rowMembers(pb, fb.pkg, s, row) {
 		let c = try capOf(pb, fb.pkg, t)
 		let b = bundleType(pb, s, t, sub)
 		if b < 0 {
@@ -287,14 +407,14 @@ func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] 
 }
 
 // capArgs is the caller's capability of each member of a callee's needs
-// row (of fb's package's pool), in the row's order.
+// row (of fb's package's pool), in rowMembers' order, the callee's.
 func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[store.TKey]) []int fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	let mut out = []int{}
 	if store.KindOfType(s, row) != store.KRow {
 		return out
 	}
-	for t0 in store.OperandsOf(s, row) {
+	for t0 in rowMembers(pb, fb.pkg, s, row) {
 		if wiredBound(s, t0, inst, fb.subst) {
 			continue
 		}
@@ -338,7 +458,7 @@ func instMember(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[st
 		return refuse("capability: a generic callee's row bound to concrete capabilities (the instance packs them)")
 	}
 	let pre = if k == store.KParam { "row" } else { "wired" }
-	capRef{key: pre + ":P\(store.ArgOf(s, a))", at: fb.pkg, name: ""}
+	capRef{key: pre + ":P\(store.ArgOf(s, a))", at: fb.pkg, name: "", args: []int{}}
 }
 
 // capCall is the call n of operation op of the capability the checker
@@ -366,7 +486,7 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	for i in 0..syntax.Len(ce.Args) {
 		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 	}
-	try callSig(pb, fb, n, l, op, ops[k].at, ops[k].T, []int{}, argNodes)
+	try callSig(pb, fb, n, l, op, ops[k].at, ops[k].T, ops[k].sub, argNodes)
 }
 
 // capCallOf is the capability type the checker charged the call n to.
@@ -607,9 +727,18 @@ func capRefOf(pb mut Pb, t int) capRef fails Refused {
 		return refuse("interface: \(pb.tab.Types[t].Name) is no operation type")
 	}
 	let k = key[4:key.Len()]
-	let dot = strings.LastIndex(k, ".")
-	let path = k[0:dot]
-	capRef{key: k, at: try pkgIndex(pb, path), name: k[dot+1 : k.Len()]}
+	// An instance's key ends in its argKey ([string]), whose keys may hold
+	// dots; its arguments are its operations' (capType read them first).
+	let br = strings.Index(k, "[")
+	let base = if br < 0 { k } else { k[0:br] }
+	let dot = strings.LastIndex(base, ".")
+	let args = match pb.opsOf.Get(k) {
+	case option.Some as o:
+		if br >= 0 && o.Value.Len() > 0 { o.Value[0].sub } else { []int{} }
+	case option.None:
+		[]int{}
+	}
+	capRef{key: k, at: try pkgIndex(pb, base[0:dot]), name: base[dot+1 : base.Len()], args: args}
 }
 
 // toIface is l, a value of a type implementing the operation type want,
@@ -635,7 +764,7 @@ func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 			for i in 0..syntax.Len(ce.Args) {
 				argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
 			}
-			return try callSig(pb, fb, n, f, op, o.at, o.T, []int{}, argNodes)
+			return try callSig(pb, fb, n, f, op, o.at, o.T, o.sub, argNodes)
 		}
 	}
 	refuse("interface: \(c.key) has no operation \(op)")
@@ -771,7 +900,7 @@ func includeRef(pb mut Pb, c capRef, p syntax.Parsed, x dense.ID[syntax.Node]) c
 	let k = syntax.KindOf(p.Tree, x)
 	if k == syntax.KIdent {
 		let name = src[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
-		return capRef{key: pb.paths[c.at] + "." + name, at: c.at, name: name}
+		return capRef{key: pb.paths[c.at] + "." + name, at: c.at, name: name, args: []int{}}
 	}
 	if k == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(p.Tree, x)
@@ -781,7 +910,7 @@ func includeRef(pb mut Pb, c capRef, p syntax.Parsed, x dense.ID[syntax.Node]) c
 		if path == "" {
 			fail refuse("capability: \(c.key) includes \(q).\(name), of no import")
 		}
-		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name}
+		return capRef{key: path + "." + name, at: try pkgIndex(pb, path), name: name, args: []int{}}
 	}
 	fail refuse("capability: \(c.key) includes an operation type of node kind \(k)")
 }

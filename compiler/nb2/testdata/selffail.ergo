@@ -1,0 +1,54 @@
+// package prog
+
+// selffail: a self-update whose operand fails (try) leaves its place as
+// it was, the field taken out for the update or not, and a copy taken
+// before an update keeps its own value (T-OPUS-NATIVE-APPEND-COST r2).
+// Go: 1 2 | 1 2 3 9 | 1 | k=2 | ab | 1 2 3.
+type E { N int }
+
+type S { xs []int, m Map[string, int], b []byte }
+
+type Box { s S }
+
+func pick(v int) int fails E {
+	if v > 3 {
+		return E{v}
+	}
+	v
+}
+
+func add(s mut S, v int) fails E { s.xs = s.xs.Append(try pick(v)) }
+
+func addm(s mut S, v int) fails E { s.m = s.m.Put("k", try pick(v)) }
+
+func addb(b mut Box, v int) fails E { b.s.b = b.s.b.AppendString(if try pick(v) > 0 { "b" } else { "" }) }
+
+func show(xs []int) string {
+	let mut out = ""
+	for i, x in xs {
+		out = out + (if i > 0 { " " } else { "" }) + "\(x)"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut s = S{xs: []int{1}, m: Map[string, int]{}, b: []byte{}}
+	add(&s, 2) catch { case E: }
+	add(&s, 7) catch { case E: }
+	let snap = s
+	add(&s, 3) catch { case E: }
+	s.xs = s.xs.Append(9)
+	addm(&s, 2) catch { case E: }
+	addm(&s, 5) catch { case E: }
+	let mut b = Box{s: S{xs: []int{1}, m: Map[string, int]{}, b: []byte{}}}
+	b.s.b = b.s.b.AppendString("a")
+	addb(&b, 1) catch { case E: }
+	addb(&b, 8) catch { case E: }
+	let k = match s.m.Get("k") {
+	case Some as v:
+		v.Value
+	case None:
+		0
+	}
+	"\(show(snap.xs)) | \(show(s.xs)) | \(show(b.s.xs)) | k=\(k) | \(b.s.b.Text()) | \(snap.xs.Len()) \(s.xs.Len()) \(s.m.Len())"
+}
