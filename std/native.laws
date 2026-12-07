@@ -295,3 +295,5 @@ github.com/cevr/ergo/runtime/v1.MathToInt32	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToUint8	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToUint16	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToUint32	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
