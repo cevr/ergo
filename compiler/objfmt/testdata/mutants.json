@@ -675,9 +675,7 @@
       "from": "\t\tif b == bits {",
       "to": "\t\tif b != bits {",
       "rule": "Two float constants share a .rodata word only when their bits are equal. Unjudged (crunch): floatexpr programs read several constants.",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
+      "killers": ["compiler/objfmt:RodataWordSharesOnlyEqualBits"]
     },
     {
       "name": "objfmt-imul-imm-always-short",

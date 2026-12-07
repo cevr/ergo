@@ -119,8 +119,7 @@
       "from": "\tInlineFrames(fr, img.Obs)\n",
       "to": "\t[]Frame{fr}\n",
       "rule": "A defect report lists a frame per call inlined at an address, as the calls would have had (not-run-crunch).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/objfmt/debug:FramesAtNamesInlinedCalls"]
     },
     {
       "name": "debug-inline-sites-outer-first",

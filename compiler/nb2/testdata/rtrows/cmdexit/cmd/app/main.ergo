@@ -1,0 +1,9 @@
+// Stop ends main: the program exits non-zero, which the CLI's run hands
+// back as its own status.
+type Stop { Code int }
+
+func main() fails Stop {
+	if 1+1 == 2 {
+		return Stop{7}
+	}
+}
