@@ -1,6 +1,14 @@
 {
   "about": "scripts/land/land.sh: the orchestrator's lander, run on any host by parameters (wf10 HOST-SCRIPTS). Each mutant restores a way a landing can go wrong, and a case of the dry landing (scripts/land/dry.sh N, against a scratch origin, hub, base, lane and ledger store) kills it.",
   "commands": {
+    "changed-test": [
+      "go",
+      "test",
+      "-count=1",
+      "-timeout",
+      "120s",
+      "./scripts/land/changed"
+    ],
     "dry-1": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -41,6 +49,16 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "17"
+    ],
+    "dry-18": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "18"
+    ],
+    "dry-19": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "19"
     ],
     "dry-2": [
       "sh",
@@ -391,6 +409,161 @@
       "rule": "A regeneration inside a landing may drop or move sites, and fails without landing when any per-(code, kind) count rises above the candidate's pre-regeneration file.",
       "killers": [
         "command:dry-17"
+      ]
+    },
+    {
+      "name": "land-input-gate-bodies-always",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$r\" = 1 ]; then\n    echo \"-- bodies: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "bodies_make skips exportgen and update-bodies.sh when scripts/land/changed reports no input changed in bodies' closure.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-bodies-never",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  prebuilt_make\n  bodies_make\n",
+      "to": "  prebuilt_make\n",
+      "rule": "When bodies' closure changed, do_landing runs bodies_make.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-stdsnap-always",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$r\" = 1 ]; then\n    echo \"-- stdsnap: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "stdsnap_make skips stdlaws and -update-std-snapshot when scripts/land/changed reports no input changed in stdsnap's closure.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-stdsnap-never",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  stdsnap_make\n  if [ \"$MODE\" = bump ]; then\n",
+      "to": "  if [ \"$MODE\" = bump ]; then\n",
+      "rule": "When stdsnap's closure changed, do_landing runs stdsnap_make.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-dodfloor-always",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$r\" = 1 ]; then\n    echo \"-- dodfloor: no input changed\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "dodfloor_make skips dodfloor -check when scripts/land/changed reports no input changed in dodfloor's closure.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-dodfloor-never",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "rule": "When dodfloor's closure changed, do_landing runs dodfloor_make.",
+      "killers": [
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-changed-no-golist",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\tfiles, dirs, err := goListClosure(*dir, spec.pkgs)\n",
+      "to": "\tfiles, dirs, err := map[string]bool{}, map[string]bool{}, error(nil)\n",
+      "rule": "scripts/land/changed computes each target's Go package closure via go list -deps rather than matching only extra file patterns.",
+      "killers": [
+        "command:changed-test",
+        "command:dry-18"
+      ]
+    },
+    {
+      "name": "land-input-gate-changed-no-deleted-go",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\t\t\t(dirs[path.Dir(rel)] && (strings.HasSuffix(rel, \".go\") || strings.HasSuffix(rel, \".s\"))) {\n",
+      "to": "\t\t\tfalse {\n",
+      "rule": "Deleted .go/.s files and _test.go generator files inside a closure package directory still match the closure.",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-input-gate-changed-unknown-target-ok",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\tif !ok {\n\t\tfmt.Fprintf(stderr, \"changed: unknown target %q (want bodies, stdsnap, or dodfloor)\\n\", name)\n\t\treturn 2\n\t}\n",
+      "to": "\tif !ok {\n\t\treturn 1\n\t}\n",
+      "rule": "An unknown target is a typed refusal (exit 2), never mistaken for unchanged (exit 1).",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-drop-bad-never-drops-verify",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "    if [ \"$DROP_BAD\" = 1 ] && [ \"$ACTIVE_N\" -gt 1 ]; then\n      DROP_RETRY=1\n    fi\n",
+      "to": "",
+      "rule": "Under --drop-bad with |ACTIVE_HF| > 1, a verify or build failure drops H_bad, cleans the lane, and rebuilds from clean $P.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-drops-single-head",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "    if [ \"$DROP_BAD\" = 1 ] && [ \"$ACTIVE_N\" -gt 1 ]; then\n",
+      "to": "    if [ \"$DROP_BAD\" = 1 ] && [ \"$ACTIVE_N\" -ge 1 ]; then\n",
+      "rule": "Under --drop-bad, dropping on verify failure happens only when |ACTIVE_HF| > 1, never on a single remaining head.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-never-drops-conflict",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "      if [ \"$DROP_BAD\" = 1 ] && [ \"$qn\" -gt 1 ]; then\n        echo \"== merge_tip $h $s\"\n        if ! merge_tip \"$h\" \"$s\" </dev/null; then\n          echo \"DROPPED $b $h conflict\"\n          continue\n        fi\n        echo \"exit 0 $(now)\"\n      else\n",
+      "to": "      if false; then\n",
+      "rule": "Under --drop-bad with |QUEUE| > 1, a head whose merge_tip fails with a source conflict is logged DROPPED conflict and skipped.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-keeps-dropped-verify",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "    elif awk -v b=\"$fv_owner\" '$1 == b { found = 1; exit } END { exit !found }' \"$1\"; then\n      printf '%s\\n' \"$line\" >>\"$3\"\n    fi\n",
+      "to": "    else\n      printf '%s\\n' \"$line\" >>\"$3\"\n    fi\n",
+      "rule": "filter_verify keeps only verify lines owned by ACTIVE_HF plus global lines, dropping verify lines of dropped heads.",
+      "killers": [
+        "command:dry-19"
+      ]
+    },
+    {
+      "name": "land-drop-bad-wrong-owner",
+      "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ -n \"${CURRENT_OWNER:-}\" ] && [ -z \"${FAILED_OWNER:-}\" ]; then\n    FAILED_OWNER=$CURRENT_OWNER\n  fi\n",
+      "to": "",
+      "rule": "When an owned verify line fails under --drop-bad, H_bad is the owner of the failed verify line rather than blindly the last head.",
+      "killers": [
+        "command:dry-19"
       ]
     }
   ]
