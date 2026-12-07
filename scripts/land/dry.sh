@@ -74,6 +74,14 @@
 #      hashes unmoved and the group not burnt; with --mode left out it lands as
 #      a bump; a docs-only head lands ordinary with --mode left out, and a bump
 #      when stated, the log saying so
+#  21  land.sh's pre-check runs scripts/land/reach on the trial diff: a head
+#      under compiler/nb2/emit emits and runs the emit guard row and the emit
+#      package's importer check (logged under LAND_TOOLS=skip), while a
+#      docs-only head reaches no guard
+#  22  one sequential pre-check passes a criss-cross that conflicts pairwise:
+#      two heads continue the two sides of a merge main already resolved, the
+#      old pairwise judge holds them, the sequential judge says OK to both,
+#      and --write-trial leaves refs/land/trial at the trial holding both
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -89,7 +97,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -929,9 +937,67 @@ case20() {
   report 20 ok "the mode is read from the diff: an input of the linked compiler is refused in ordinary naming the file (nothing landed, the group not burnt), lands a bump with no --mode; a docs head lands ordinary with no --mode and a bump when stated, the log saying so"
 }
 
+case21() {
+  before=$(main_of)
+  h=$(mkhead dry-21 "$before" compiler/nb2/emit/dry21.ergo 'func dry21() {}') || { report 21 fail 'mkhead'; return; }
+  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
+  [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
+  for want in \
+    "== reach $before.." \
+    "-- go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front (skipped: LAND_TOOLS=skip)" \
+    "-- CI=1 /bin/true check compiler/nb2/emit (skipped: LAND_TOOLS=skip)"; do
+    printf '%s\n' "$out" | grep -qF -- "$want" ||
+      { report 21 fail "the pre-check does not show '$want': $out"; return; }
+  done
+  d=$(mkhead dry-21-docs "$before" docs/dry-21.md 'dry 21') || { report 21 fail 'mkhead docs'; return; }
+  out=$(LAND_REACH='go run ./scripts/land/reach' sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
+  [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: no check' ||
+    { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'TestNb2EmitCopiesNoContext' &&
+    { report 21 fail "a docs-only head reached the emit guard: $out"; return; }
+  report 21 ok "land.sh's pre-check runs reach on the trial: the emit row's guard and the emit package's importer check are emitted and run (logged under LAND_TOOLS=skip); a docs-only head reaches none"
+}
+
+case22() {
+  before=$(main_of)
+  base=$(mkhead dry-22-base "$before" f 0 g 0 h 0) || { report 22 fail 'mkhead base'; return; }
+  advance "$base" || { report 22 fail 'moving main to base'; return; }
+  a=$(mkhead dry-22-a "$base" f A) || { report 22 fail 'mkhead a'; return; }
+  b=$(mkhead dry-22-b "$base" f B) || { report 22 fail 'mkhead b'; return; }
+  idx=$T/index.dry22m
+  GIT_INDEX_FILE=$idx git -C "$T/hub" read-tree "$a" || { report 22 fail 'read-tree'; return; }
+  blob=$(printf 'AB\n' | git -C "$T/hub" hash-object -w --stdin) || { report 22 fail 'hash-object'; return; }
+  GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --add --cacheinfo "100644,$blob,f" ||
+    { report 22 fail 'update-index'; return; }
+  tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || { report 22 fail 'write-tree'; return; }
+  m=$(git -C "$T/hub" commit-tree "$tree" -p "$a" -p "$b" -m 'dry: 22 M') || { report 22 fail 'commit-tree'; return; }
+  advance "$m" || { report 22 fail 'moving main to M'; return; }
+  ha=$(mkhead dry-22-ha "$a" g 1) || { report 22 fail 'mkhead ha'; return; }
+  hb=$(mkhead dry-22-hb "$b" h 1) || { report 22 fail 'mkhead hb'; return; }
+  # The head pair conflicts from its old common ancestor: this is the shape
+  # the pairwise judge held (Landing 480) and the sequential judge must pass.
+  git -C "$T/hub" merge-tree --write-tree --no-messages "$ha" "$hb" >/dev/null
+  [ $? = 1 ] || { report 22 fail 'the heads do not conflict pairwise, so this is not a criss-cross'; return; }
+  out=$(sh "$LAND" precheck --write-trial --head "dry-22-ha=$ha" --head "dry-22-hb=$hb" 2>&1)
+  [ $? = 0 ] || { report 22 fail "the sequential pre-check held the criss-cross: $out"; return; }
+  printf '%s\n' "$out" | grep -qx "OK dry-22-ha $ha (ours)" &&
+    printf '%s\n' "$out" | grep -qx "OK dry-22-hb $hb (ours)" ||
+    { report 22 fail "the pre-check did not pass both heads: $out"; return; }
+  trial=$(git -C "$T/hub" rev-parse refs/land/trial)
+  [ "$trial" != "$m" ] || { report 22 fail 'refs/land/trial is main, not the sequential trial'; return; }
+  for f in 'AB f' '1 g' '1 h'; do
+    want=${f%% *}
+    file=${f##* }
+    got=$(git -C "$T/hub" show "$trial:$file")
+    [ "$got" = "$want" ] || { report 22 fail "the trial tree's $file is '$got', want '$want'"; return; }
+  done
+  report 22 ok "a pairwise-conflicting criss-cross passes the one sequential pre-check and --write-trial leaves refs/land/trial at the trial with both heads"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
