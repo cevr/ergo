@@ -274,3 +274,4 @@ copyelem=compiler/nb2/testdata/copyelem.ergo
 copyparam=compiler/nb2/testdata/copyparam.ergo
 eqnone=compiler/nb2/testdata/eqnone.ergo
 layoutkeysign=compiler/nb2/testdata/layoutkeysign.ergo
+duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
