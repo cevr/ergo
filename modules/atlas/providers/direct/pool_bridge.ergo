@@ -9,30 +9,7 @@ import option
 import strings
 
 // DriverPoolProviderName returns the normalized pool registry provider identifier for a driver.
-func DriverPoolProviderName(driver adapter.DriverKind) string {
-	match driver {
-	case adapter.CodexDirect:
-		"codex"
-	case adapter.OpenCodeConsoleDirect:
-		"opencode-console"
-	case adapter.OpenCodeGoDirect:
-		"opencode-go"
-	case adapter.AnthropicDirect:
-		"anthropic"
-	case adapter.AntigravityDirect:
-		"antigravity"
-	case adapter.ClaudeMeta:
-		"claude-meta"
-	case adapter.CodexMeta:
-		"codex-meta"
-	case adapter.AntigravityMeta:
-		"agy-meta"
-	case adapter.GenericAcpMeta:
-		"generic-acp"
-	case adapter.PaneFallbackMeta:
-		"pane-fallback"
-	}
-}
+func DriverPoolProviderName(driver adapter.DriverKind) string { pool.PlacementFamily(driver) }
 
 func resolveFailureResetAt(after option.Option[int], rate option.Option[RateLimitInfo], nowMs int64) int64 {
 	match after {

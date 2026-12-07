@@ -1,0 +1,534 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/session
+import config
+import option
+import slices
+import strings
+import sync
+
+// PlacementFamily is the pool's provider family for a driver, the registry key an account is registered under and the keyring family its keys live in.
+func PlacementFamily(driver adapter.DriverKind) string {
+	match driver {
+	case adapter.CodexDirect:
+		"codex"
+	case adapter.OpenCodeConsoleDirect:
+		"opencode-console"
+	case adapter.OpenCodeGoDirect:
+		"opencode-go"
+	case adapter.AnthropicDirect:
+		"anthropic"
+	case adapter.AntigravityDirect:
+		"antigravity"
+	case adapter.ClaudeMeta:
+		"claude-meta"
+	case adapter.CodexMeta:
+		"codex-meta"
+	case adapter.AntigravityMeta:
+		"agy-meta"
+	case adapter.GenericAcpMeta:
+		"generic-acp"
+	case adapter.PaneFallbackMeta:
+		"pane-fallback"
+	}
+}
+
+// PlaceRequest is one turn the pool places: the driver and model it names, the moment, its estimated weekly cost and its start id.
+type PlaceRequest {
+	Driver           adapter.DriverKind,
+	Model            adapter.ModelID,
+	NowMs            int64,
+	EstimatedCostPpm int64,
+	StartID          string,
+}
+
+// ProviderAttempt is one signed attempt: the account slot it sends on, the family and model it asks for, and the slot's key that signs it. The key stays here only; no log event holds it.
+type ProviderAttempt {
+	AccountID session.AccountID,
+	Provider  string,
+	Model     string,
+	Key       config.Redacted[string],
+}
+
+// ProviderSent is a reply a provider sent for an attempt, with its text.
+type ProviderSent { Text string }
+
+// ProviderRejected is an attempt a provider rejected before its first delta, with the HTTP status it answered.
+type ProviderRejected { Status int }
+
+// ProviderReply is how one attempt ended: sent, or rejected before any delta.
+type ProviderReply = ProviderSent | ProviderRejected
+
+// ProviderTransport sends one signed attempt to a provider and answers how it ended.
+type ProviderTransport {
+	// Send is the attempt's send; a scripted transport answers without a network.
+	Send(attempt ProviderAttempt) ProviderReply,
+}
+
+// PlaceRan is a request placed on AccountID and sent; its cost is metered against that account alone.
+type PlaceRan {
+	AccountID session.AccountID,
+	Reply     ProviderReply,
+}
+
+// PlaceHeld is a request the pool holds until RetryAtMs, with the reason no account had room or evidence.
+type PlaceHeld {
+	RetryAtMs int64,
+	Reason    HoldReason,
+}
+
+// PlaceOutcome is how one place-and-send ended: ran or held.
+type PlaceOutcome = PlaceRan | PlaceHeld
+
+// PlacerLog is one log event: the kind, the account as an opaque slot index, the provider family and a status. It never holds a login label, an email or a key.
+type PlacerLog {
+	Event   string,
+	Account string,
+	Family  string,
+	Status  int,
+}
+
+// PlacerLogText is a log event as one line.
+func PlacerLogText(entry PlacerLog) string {
+	"\(entry.Event) account=\(entry.Account) family=\(entry.Family) status=\(entry.Status)"
+}
+
+// AccountAdded registers an account's quota entry and its slot key at runtime.
+type AccountAdded {
+	Entry AccountEntry,
+	Key   config.Redacted[string],
+}
+
+// AccountRemoved drops an account and its slot key at runtime.
+type AccountRemoved { Account session.AccountID }
+
+// AccountEvent is a runtime credential event the placer applies at once, without a restart.
+type AccountEvent = AccountAdded | AccountRemoved
+
+// PlacerState is the placer's mutable pool: the account registry, the inflight ledger and the owner's pushes.
+type PlacerState {
+	Registry Registry,
+	Ledger   InflightLedger,
+	Pushes   []OwnerPushSpec,
+}
+
+// CapacityAnswer is the room the pool has now for a provider and model: the fleet's weekly headroom, the accounts under their pace line, and, when none is, the earliest moment to ask again.
+type CapacityAnswer {
+	RoomPpm   int64,
+	UnderLine int,
+	RetryAtMs int64,
+}
+
+// PoolPlacer is the one placement operation type every provider uses: it chooses an account from the pool, signs and sends on that account, meters its spend, applies runtime credential events and answers available capacity.
+type PoolPlacer {
+	// PlaceAndSend places one request on a pool account, signs it with that account's key, sends it, and meters the account's spend. A 429 or 401 before the first delta marks the account unhealthy and retries the next account.
+	PlaceAndSend(req PlaceRequest) PlaceOutcome fails credential.KeysFailed,
+	// ApplyAccountEvent adds or removes an account and its key at once, with no restart.
+	ApplyAccountEvent(event AccountEvent) bool fails credential.KeysFailed,
+	// AvailableNow is the room the pool has now for provider and model.
+	AvailableNow(provider string, model string, nowMs int64) CapacityAnswer,
+}
+
+// LivePlacer is a PoolPlacer over a key store, a transport and a pool.
+type LivePlacer {
+	keys      credential.Keys,
+	transport ProviderTransport,
+	state     sync.Ref[PlacerState],
+	logs      sync.Ref[[]PlacerLog],
+} implements PoolPlacer
+
+// NewLivePlacer is a placer over keys, transport and the pool state.
+func NewLivePlacer(keys credential.Keys, transport ProviderTransport, state PlacerState) LivePlacer {
+	LivePlacer{keys: keys, transport: transport, state: sync.NewRef(state), logs: sync.NewRef([]PlacerLog{})}
+}
+
+// Snapshot is the placer's pool as it is now.
+func Snapshot(p LivePlacer) PlacerState { p.state.Get() }
+
+// Logs is every log event the placer wrote.
+func Logs(p LivePlacer) []PlacerLog { p.logs.Get() }
+
+func writeLog(p LivePlacer, entry PlacerLog) {
+	p.logs.Update(func(xs []PlacerLog) []PlacerLog { xs.Append(entry) })
+}
+
+func placeCost(req PlaceRequest) int64 {
+	if req.EstimatedCostPpm > int64(0) {
+		req.EstimatedCostPpm
+	} else {
+		DefaultCostPpm()
+	}
+}
+
+func placeToPoolRequest(req PlaceRequest) PlacementRequest {
+	PlacementRequest{
+		Provider:         PlacementFamily(req.Driver),
+		Model:            string(req.Model),
+		NowMs:            req.NowMs,
+		EstimatedCostPpm: placeCost(req),
+		PreferredAccount: option.None,
+		IsPriority:       false,
+		IsAuxiliary:      false,
+		StaleAfterMs:     StaleAfterMs(),
+		UnreadRetryMs:    UnreadRetryMs(),
+		SkewMs:           DefaultSkewMs(),
+		LeewayPpm:        WeeklyLeewayPpm(),
+		StartID:          req.StartID,
+		SettleHorizonMs:  DefaultSettleMs(),
+	}
+}
+
+func maxPlaceAttempts() int { 5 }
+
+// PlaceAndSend places, signs and sends one request on the pool's best account.
+func PlaceAndSend(p LivePlacer, req PlaceRequest) PlaceOutcome fails credential.KeysFailed {
+	attemptPlace(p, req, 0)
+}
+
+func attemptPlace(p LivePlacer, req PlaceRequest, tries int) PlaceOutcome fails credential.KeysFailed {
+	let st = p.state.Get()
+	let preq = placeToPoolRequest(req)
+	match Admit(st.Registry, st.Ledger, st.Pushes, preq) {
+	case AdmitHeld as held:
+		writeLog(p, PlacerLog{Event: "held", Account: "", Family: PlacementFamily(req.Driver), Status: 0})
+		PlaceHeld{RetryAtMs: held.RetryAtMs, Reason: held.Reason}
+	case AdmitAllowed as allow:
+		let family = PlacementFamily(req.Driver)
+		let slot = string(allow.AccountID)
+		let storedKey = try p.keys.GetAccount(family, slot)
+		match storedKey {
+		case option.None:
+			// A placed account with no key cannot be signed; it is unhealthy until an event adds its key.
+			writeLog(p, PlacerLog{Event: "no-key", Account: slot, Family: family, Status: 0})
+			p.state.Set(PlacerState{..st, Registry: SetAccountHealthy(st.Registry, allow.AccountID, false)})
+			retryOrHold(p, req, tries)
+		case option.Some as keyWrap:
+			let attempt = ProviderAttempt{AccountID: allow.AccountID, Provider: family, Model: string(req.Model), Key: keyWrap.Value}
+			match p.transport.Send(attempt) {
+			case ProviderSent as text:
+				p.state.Set(PlacerState{..st, Ledger: RecordInflightStart(st.Ledger, allow.Start)})
+				writeLog(p, PlacerLog{Event: "sent", Account: slot, Family: family, Status: 200})
+				PlaceRan{AccountID: allow.AccountID, Reply: text}
+			case ProviderRejected as rejected:
+				writeLog(p, PlacerLog{Event: "rejected", Account: slot, Family: family, Status: rejected.Status})
+				if rejected.Status == 401 || rejected.Status == 429 {
+					p.state.Set(PlacerState{..st, Registry: SetAccountHealthy(st.Registry, allow.AccountID, false)})
+					retryOrHold(p, req, tries)
+				} else {
+					PlaceRan{AccountID: allow.AccountID, Reply: rejected}
+				}
+			}
+		}
+	}
+}
+
+func retryOrHold(p LivePlacer, req PlaceRequest, tries int) PlaceOutcome fails credential.KeysFailed {
+	if tries+1 < maxPlaceAttempts() {
+		attemptPlace(p, req, tries+1)
+	} else {
+		PlaceHeld{RetryAtMs: req.NowMs + UnreadRetryMs(), Reason: HoldHardQuotaLimit}
+	}
+}
+
+// ApplyAccountEvent adds or removes an account and its key at once; the next placement sees it.
+func ApplyAccountEvent(p LivePlacer, event AccountEvent) bool fails credential.KeysFailed {
+	match event {
+	case AccountAdded as added:
+		let family = added.Entry.Config.Provider
+		try p.keys.PutAccount(family, string(added.Entry.Config.ID), added.Key)
+		let st = p.state.Get()
+		writeLog(p, PlacerLog{Event: "added", Account: string(added.Entry.Config.ID), Family: family, Status: 0})
+		p.state.Set(PlacerState{..st, Registry: UpsertAccount(st.Registry, added.Entry)})
+		true
+	case AccountRemoved as removed:
+		let st = p.state.Get()
+		let wasThere = optionIsSome(GetAccount(st.Registry, removed.Account))
+		let family = match GetAccount(st.Registry, removed.Account) {
+		case option.Some as found:
+			found.Value.Config.Provider
+		case option.None:
+			""
+		}
+		if family != "" {
+			try p.keys.RemoveAccount(family, string(removed.Account))
+		}
+		writeLog(p, PlacerLog{Event: "removed", Account: string(removed.Account), Family: family, Status: 0})
+		p.state.Set(PlacerState{..st, Registry: RemoveAccount(st.Registry, removed.Account)})
+		wasThere
+	}
+}
+
+// AvailableNow answers the room the pool has now for provider and model.
+func AvailableNow(p LivePlacer, provider string, model string, nowMs int64) CapacityAnswer {
+	let st = p.state.Get()
+	let req = PlacementRequest{
+		Provider:         provider,
+		Model:            model,
+		NowMs:            nowMs,
+		EstimatedCostPpm: DefaultCostPpm(),
+		PreferredAccount: option.None,
+		IsPriority:       false,
+		IsAuxiliary:      false,
+		StaleAfterMs:     StaleAfterMs(),
+		UnreadRetryMs:    UnreadRetryMs(),
+		SkewMs:           DefaultSkewMs(),
+		LeewayPpm:        WeeklyLeewayPpm(),
+		StartID:          "",
+		SettleHorizonMs:  DefaultSettleMs(),
+	}
+	let ranked = RankPlacement(st.Registry, st.Ledger, st.Pushes, req)
+	let mut under = 0
+	for _, r in ranked {
+		match r.HardBlockedAtMs {
+		case option.None:
+			if r.UnderLine {
+				under = under + 1
+			}
+		case option.Some:
+			let _ = r
+		}
+	}
+	let retry = if under > 0 { int64(0) } else { earliestCatchUpOrHardRetry(ranked, st.Ledger, req) }
+	CapacityAnswer{RoomPpm: FleetWeeklyRoomPpm(ranked), UnderLine: under, RetryAtMs: retry}
+}
+
+// ScriptedTransport is a ProviderTransport for laws: it records every attempt and rejects the slots in rejects with rejectStatus before any delta.
+type ScriptedTransport {
+	seen         sync.Ref[[]ProviderAttempt],
+	rejects      sync.Ref[[]session.AccountID],
+	rejectStatus sync.Ref[int],
+} implements ProviderTransport
+
+// NewScriptedTransport is a transport that sends every attempt and rejects none.
+func NewScriptedTransport() ScriptedTransport {
+	ScriptedTransport{
+		seen:         sync.NewRef([]ProviderAttempt{}),
+		rejects:      sync.NewRef([]session.AccountID{}),
+		rejectStatus: sync.NewRef(429),
+	}
+}
+
+// Seen is every attempt the transport was sent, in order.
+func Seen(t ScriptedTransport) []ProviderAttempt { t.seen.Get() }
+
+// RejectSlot makes the transport reject account with status before any delta.
+func RejectSlot(t ScriptedTransport, account session.AccountID, status int) {
+	t.rejects.Set([]session.AccountID{account})
+	t.rejectStatus.Set(status)
+}
+
+func Send(t ScriptedTransport, attempt ProviderAttempt) ProviderReply {
+	t.seen.Update(func(xs []ProviderAttempt) []ProviderAttempt { xs.Append(attempt) })
+	if slices.Contains(t.rejects.Get(), attempt.AccountID) {
+		ProviderRejected{t.rejectStatus.Get()}
+	} else {
+		ProviderSent{"ok"}
+	}
+}
+
+// lawProvider is one driver and the family the pool must register it under.
+type lawProvider {
+	Driver adapter.DriverKind,
+	Family string,
+}
+
+func placementLawRequest(driver adapter.DriverKind, startID string, nowMs int64) PlaceRequest {
+	PlaceRequest{
+		Driver:           driver,
+		Model:            adapter.ModelID("law-model"),
+		NowMs:            nowMs,
+		EstimatedCostPpm: int64(20000),
+		StartID:          startID,
+	}
+}
+
+func placementLawEntry(family string, id session.AccountID, priority int, usedPpm int64, label string, nowMs int64) AccountEntry {
+	AccountEntry{
+		Config: AccountConfig{
+			ID:              id,
+			Provider:        family,
+			Model:           "law-model",
+			Label:           label,
+			Priority:        priority,
+			Healthy:         true,
+			PaceWithheld:    false,
+			SupportedScopes: []string{},
+		},
+		Limits: option.Some{LimitsModel{
+			Primary5h:    WinReported{UsedPpm: usedPpm, ResetAtMs: nowMs + FiveHourWindowMs()},
+			Weekly7d:     WinReported{UsedPpm: usedPpm, ResetAtMs: nowMs + int64(86400000)},
+			ModelWindows: []ModelQuota{},
+			ReadAtMs:     nowMs,
+			RateLimited:  false,
+		}},
+		Pace: option.None,
+	}
+}
+
+func emptyPlacer(keys credential.Keys, transport ProviderTransport) LivePlacer {
+	NewLivePlacer(keys, transport, PlacerState{Registry: NewRegistry(), Ledger: NewInflightLedger(), Pushes: []OwnerPushSpec{}})
+}
+
+func ranAccountId(out PlaceOutcome) option.Option[session.AccountID] {
+	match out {
+	case PlaceRan as ran:
+		option.Some{ran.AccountID}
+	case PlaceHeld:
+		option.None
+	}
+}
+
+func spreadAcross(first PlaceOutcome, second PlaceOutcome) bool {
+	match first {
+	case PlaceHeld:
+		false
+	case PlaceRan as a:
+		match second {
+		case PlaceHeld:
+			false
+		case PlaceRan as b:
+			a.AccountID != b.AccountID
+		}
+	}
+}
+
+func attemptKeyMatches(attempt ProviderAttempt, slotA string, keyA config.Redacted[string], slotB string, keyB config.Redacted[string]) bool {
+	let slot = string(attempt.AccountID)
+	if slot == slotA {
+		credential.SameKey(attempt.Key, keyA)
+	} else if slot == slotB {
+		credential.SameKey(attempt.Key, keyB)
+	} else {
+		false
+	}
+}
+
+func allAttemptsSigned(attempts []ProviderAttempt, slotA string, keyA config.Redacted[string], slotB string, keyB config.Redacted[string]) bool {
+	for attempt in attempts {
+		if !attemptKeyMatches(attempt, slotA, keyA, slotB, keyB) {
+			return false
+		}
+	}
+	true
+}
+
+func removalLeftOnly(out PlaceOutcome, kept session.AccountID) bool {
+	match out {
+	case PlaceRan as ran:
+		ran.AccountID == kept
+	case PlaceHeld:
+		false
+	}
+}
+
+// spreadsOnProvider adds two scripted accounts of one provider at runtime, spreads two requests across them, meters each alone, then removes one and places on the other.
+func spreadsOnProvider(c lawProvider, nowMs int64) bool fails credential.KeysFailed {
+	let keys credential.Keys = credential.NewMemoryKeys()
+	let transport = NewScriptedTransport()
+	let placer = emptyPlacer(keys, transport)
+	if PlacementFamily(c.Driver) != c.Family {
+		return false
+	}
+	let slotA = "slot-a"
+	let slotB = "slot-b"
+	let keyA = "sk-live-a-000111"
+	let keyB = "sk-live-b-222333"
+	let emptyRoom = AvailableNow(placer, c.Family, "law-model", nowMs)
+	let addedA = try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry(c.Family, session.AccountID(slotA), 1, int64(100000), "a", nowMs), Key: config.NewRedacted(keyA)})
+	let addedB = try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry(c.Family, session.AccountID(slotB), 2, int64(100000), "b", nowMs), Key: config.NewRedacted(keyB)})
+	let filledRoom = AvailableNow(placer, c.Family, "law-model", nowMs)
+	let first = try PlaceAndSend(placer, placementLawRequest(c.Driver, "start-1", nowMs))
+	let second = try PlaceAndSend(placer, placementLawRequest(c.Driver, "start-2", nowMs))
+	let ledger = Snapshot(placer).Ledger
+	let spendA = AccountInflightSpend(ledger, session.AccountID(slotA), nowMs, DefaultSkewMs())
+	let spendB = AccountInflightSpend(ledger, session.AccountID(slotB), nowMs, DefaultSkewMs())
+	let metered = spendA == int64(20000) && spendB == int64(20000) && FleetInflightSpend(ledger, nowMs, DefaultSkewMs()) == int64(40000)
+	let signed = allAttemptsSigned(transport.Seen(), slotA, config.NewRedacted(keyA), slotB, config.NewRedacted(keyB))
+	let removed = try ApplyAccountEvent(placer, AccountRemoved{session.AccountID(slotB)})
+	let afterRoom = AvailableNow(placer, c.Family, "law-model", nowMs)
+	let goneKey = keys.GetAccount(c.Family, slotB) catch {
+	case credential.KeysFailed:
+		option.Some{config.NewRedacted("unreadable")}
+	}
+	let third = try PlaceAndSend(placer, placementLawRequest(c.Driver, "start-3", nowMs))
+	let removalTook = removed && afterRoom.UnderLine == 1 && !optionIsSome(goneKey) && removalLeftOnly(third, session.AccountID(slotA))
+	emptyRoom.UnderLine == 0 && addedA && addedB && filledRoom.UnderLine == 2 && spreadAcross(first, second) && metered && signed && removalTook
+}
+
+// failsOverOnProvider places once with the first account rejecting status: the placer must retry the second account before any delta.
+func failsOverOnProvider(c lawProvider, status int, nowMs int64) bool fails credential.KeysFailed {
+	let keys credential.Keys = credential.NewMemoryKeys()
+	let transport = NewScriptedTransport()
+	RejectSlot(transport, session.AccountID("slot-a"), status)
+	let placer = emptyPlacer(keys, transport)
+	try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry(c.Family, session.AccountID("slot-a"), 1, int64(100000), "a", nowMs), Key: config.NewRedacted("sk-live-a-000111")})
+	try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry(c.Family, session.AccountID("slot-b"), 2, int64(100000), "b", nowMs), Key: config.NewRedacted("sk-live-b-222333")})
+	let out = try PlaceAndSend(placer, placementLawRequest(c.Driver, "fail-start", nowMs))
+	let attempts = transport.Seen()
+	let triedBoth = attempts.Len() == 2 && string(attempts[0].AccountID) == "slot-a" && string(attempts[1].AccountID) == "slot-b"
+	let roomAfter = AvailableNow(placer, c.Family, "law-model", nowMs)
+	removalLeftOnly(out, session.AccountID("slot-b")) && triedBoth && roomAfter.UnderLine == 1
+}
+
+func providerHolds(c lawProvider, nowMs int64) bool {
+	let spread = spreadsOnProvider(c, nowMs) catch { case credential.KeysFailed: false }
+	let limited = failsOverOnProvider(c, 429, nowMs) catch { case credential.KeysFailed: false }
+	let denied = failsOverOnProvider(c, 401, nowMs) catch { case credential.KeysFailed: false }
+	spread && limited && denied
+}
+
+// EveryProviderSpreadsAttributesUpdatesAndFailsOver: on every direct provider, two accounts added at runtime spread consecutive requests by the pool's own placement, their spend and window room stay per-account, an account removed at runtime is gone at once, and a 429 or 401 before the first delta fails over before the request runs.
+law EveryProviderSpreadsAttributesUpdatesAndFailsOver() {
+	let nowMs = int64(1764145200000)
+	let providers = []lawProvider{
+		lawProvider{Driver: adapter.OpenCodeGoDirect, Family: "opencode-go"},
+		lawProvider{Driver: adapter.AnthropicDirect, Family: "anthropic"},
+		lawProvider{Driver: adapter.CodexDirect, Family: "codex"},
+		lawProvider{Driver: adapter.OpenCodeConsoleDirect, Family: "opencode-console"},
+		lawProvider{Driver: adapter.AntigravityDirect, Family: "antigravity"},
+	}
+	let mut ok = true
+	for c in providers {
+		if !providerHolds(c, nowMs) {
+			ok = false
+		}
+	}
+	ok
+}
+
+func logsHoldNo(logs []PlacerLog, secrets []string) bool {
+	for entry in logs {
+		let text = PlacerLogText(entry)
+		for secret in secrets {
+			if strings.Contains(text, secret) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// logStaysPiiFree adds two accounts whose labels are emails and whose keys are secrets, sends and rejects, and checks every log line holds neither.
+func logStaysPiiFree(nowMs int64) bool fails credential.KeysFailed {
+	let keys credential.Keys = credential.NewMemoryKeys()
+	let transport = NewScriptedTransport()
+	let placer = emptyPlacer(keys, transport)
+	let labelA = "alice@example.com"
+	let labelB = "bob@example.com"
+	let keyA = "sk-live-a-000111"
+	let keyB = "sk-live-b-222333"
+	let addedA = try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry("opencode-go", session.AccountID("slot-a"), 1, int64(100000), labelA, nowMs), Key: config.NewRedacted(keyA)})
+	let addedB = try ApplyAccountEvent(placer, AccountAdded{Entry: placementLawEntry("opencode-go", session.AccountID("slot-b"), 2, int64(100000), labelB, nowMs), Key: config.NewRedacted(keyB)})
+	let _ = try PlaceAndSend(placer, placementLawRequest(adapter.OpenCodeGoDirect, "log-send", nowMs))
+	RejectSlot(transport, session.AccountID("slot-b"), 429)
+	let _ = try PlaceAndSend(placer, placementLawRequest(adapter.OpenCodeGoDirect, "log-reject", nowMs))
+	let logs = Logs(placer)
+	let secrets = []string{keyA, keyB, labelA, labelB, "alice", "bob", "@"}
+	addedA && addedB && logs.Len() >= 3 && logsHoldNo(logs, secrets)
+}
+
+// LogEventsHoldNoCredentialOrLogin: a log event holds the account's opaque slot index, provider family and status, and never its login label, email or key.
+law LogEventsHoldNoCredentialOrLogin() {
+	let nowMs = int64(1764145200000)
+	logStaysPiiFree(nowMs) catch { case credential.KeysFailed: false }
+}
