@@ -1,0 +1,120 @@
+// term: std/term's pure surface. Cut and Decode read every key sequence
+// (xterm, SS3, kitty, paste, mouse, control, Alt), Style's SGR, Paint and
+// Strip cover escapes and moves, Depth quantizes and expands colour, and
+// Decide reads an environment. The Go route is the oracle.
+import color
+import option
+import term
+
+// cut is Cut at b with end, then Decode of the bytes it found.
+func cut(b string, end bool) string {
+	let n = term.Cut(b, end)
+	if n < 0 {
+		return "wait"
+	}
+	let k = term.Decode(b[0:n])
+	let name = match term.KeyName(k) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		"-"
+	}
+	"\(n):\(name)\(unnamed(k))"
+}
+
+// unnamed is the text of the parts of a key KeyName does not name.
+func unnamed(k term.Key) string {
+	match k {
+	case term.Paste as p:
+		"paste:\(p.Text)"
+	case term.Wheel as w:
+		"wheel:\(w.Up):\(w.Col):\(w.Row)"
+	case term.Resized as r:
+		"resized:\(r.Window.Cols)x\(r.Window.Rows)"
+	case term.Other as o:
+		"other:\(o.Bytes)"
+	case term.Interrupt:
+		"interrupt"
+	case _:
+		""
+	}
+}
+
+func styleText(s term.Style, text string) string {
+	let painted = with context { term.Colors: term.Always } { term.Paint(s, text) }
+	let plain = with context { term.Colors: term.Never } { term.Paint(s, text) }
+	"\(term.SGR(s))|\(painted)|\(plain)|\(term.Strip(painted))"
+}
+
+func colorText(c term.Color) string {
+	match c {
+	case term.DefaultColor:
+		"default"
+	case term.Basic as b:
+		"basic:\(b.N)"
+	case term.Indexed as i:
+		"indexed:\(i.N)"
+	case term.RGB as r:
+		"rgb:\(r.R),\(r.G),\(r.B)"
+	}
+}
+
+// depthText is d's colour for c, what d shows for it, and d's colour again
+// from that shown one.
+func depthText(d term.Depth, c color.RGBA) string {
+	let q = d.Quantize(c)
+	match d.Expand(q) {
+	case option.Some as e:
+		"\(colorText(q))[\(e.Value.R),\(e.Value.G),\(e.Value.B),\(e.Value.A)]\(colorText(d.Quantize(e.Value)))"
+	case option.None:
+		"\(colorText(q))[none]"
+	}
+}
+
+func levelText(l term.Level) string {
+	match l {
+	case term.LevelOff:
+		"off"
+	case term.Level16:
+		"16"
+	case term.Level256:
+		"256"
+	case term.LevelTrue:
+		"true"
+	}
+}
+
+func paletteFails(cs []color.RGBA) bool {
+	term.NewPalette16(cs) catch { case term.InvalidPalette: return true }
+	false
+}
+
+func Main(argc int) string {
+	let mut keys = ""
+	for b in []string{"a", "é", "界", "\x1b", "\x1b[A", "\x1b[1;5A", "\x1bOP", "\x1b[3~", "\x1b[200~hi\x1b[201~", "\x1b[<64;3;4M", "\x01", "\r", "\x7f", "\x03", "\x04", "ab", "\x1b["} {
+		keys = keys + " " + cut(b, true) + "/" + cut(b, false)
+	}
+	let bold = term.Style{Fg: term.Red, Bg: term.Blue, Bold: true, Dim: false, Italic: true, Underline: false, Reverse: false, Strike: false}
+	let rgb = term.Style{Fg: term.RGB{R: 1, G: 2, B: 3}, Bg: term.Indexed{250}, Bold: false, Dim: true, Italic: false, Underline: true, Reverse: false, Strike: true}
+	let mut cs = []color.RGBA{}
+	for i in 0..16 {
+		cs = cs.Append(term.Palette(i))
+	}
+	let c = color.RGBA{R: 200, G: 10, B: 40, A: 255}
+	let env1 = term.Env{NoColor: option.None, ForceColor: option.None, Term: option.Some{"xterm-256color"}, ColorTerm: option.None, Terminal: true}
+	let env2 = term.Env{NoColor: option.Some{"1"}, ForceColor: option.None, Term: option.Some{"xterm-direct"}, ColorTerm: option.None, Terminal: true}
+	let env3 = term.Env{NoColor: option.None, ForceColor: option.Some{"1"}, Term: option.None, ColorTerm: option.Some{"truecolor"}, Terminal: false}
+	let d1 = term.Decide(env1)
+	let d2 = term.Decide(env2)
+	let d3 = term.Decide(env3)
+		"keys\(keys)\n" +
+		"style \(styleText(bold, "hi")) \(styleText(rgb, "x")) \(styleText(term.Plain, "p"))\n" +
+		"moves \(term.CursorUp(3))\(term.CursorDown(0))\(term.CursorForward(2))\(term.CursorBack(-1))\(term.MoveTo(2, 5))\(term.ClearScreen)\(term.CursorHome)\n" +
+		"depth \(depthText(term.TrueColor, c)) \(depthText(term.Palette256, c)) \(depthText(term.Xterm16(), c)) " +
+		"\(depthText(term.Uncolored, c))\n" +
+		"detect \(levelText(term.LevelOf(d1))):\(d1.On()) \(levelText(term.LevelOf(d2))):\(d2.On()) \(levelText(term.LevelOf(d3))):\(d3.On())\n" +
+		"detected \(depthText(d1, c))\n" +
+		"palette \(colorText(term.Indexed{term.Nearest256(c)})) \(colorText(term.Basic{term.Nearest16(c)})) " +
+		"\(term.Nearest256(color.RGBA{R: 0, G: 0, B: 255, A: 255})) \(term.Nearest16(color.RGBA{R: 255, G: 255, B: 255, A: 0}))\n" +
+		"palette16 \(paletteFails([]color.RGBA{term.Palette(0)})) \(paletteFails(cs))"
+}

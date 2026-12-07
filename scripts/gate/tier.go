@@ -302,9 +302,10 @@ func classFastSteps(full []*Step) ([]*Step, error) {
 // in internal/stage0/lower), and it has no Fuzz or Example function, which
 // -short would still run. Such a package's -short run skips every test,
 // yet it still compiles, links and starts its test binary: after a
-// checker edit that was most of the cost of internal/selfhostcheck and
-// internal/experimental/irspike (batch-18 verify B1). So the fast tier
-// gives it no step, and the full tier runs it as it runs every package.
+// checker edit that was most of the cost of the packages (batch-18 verify
+// B1). So the fast tier gives it no step, and the full tier runs it as it
+// runs every package. A frozen package the gate may omit (omittable) pays
+// that cost too, and planOf gives it no fast step the same way.
 func fullTierOnly(dir string) (bool, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
 	if err != nil {
@@ -436,6 +437,13 @@ func planOf(root string, p testPackage, relative string, measured map[string]flo
 	// wall, 392 CPU-s under -short at 2b089097, gate-minute
 	// measure.md). The full tier runs them on every batch head.
 	if slices.Contains(hostTestPackages, relative) {
+		return nil, nil
+	}
+	// A frozen package the gate may omit (omittable, the one list): its
+	// -short step would link and start a test binary that runs no test,
+	// so the fast tier gives it none. The full tier and the deep runner
+	// still run it.
+	if _, ok := omittable[relative]; ok && !round {
 		return nil, nil
 	}
 	if only, err := fullTierOnly(filepath.Join(root, filepath.FromSlash(p.dir))); err != nil {

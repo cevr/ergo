@@ -1,0 +1,14 @@
+// stage0opt FLIP P1: a loop whose every iteration calls a frame that polls
+// at its entry takes no back-edge poll (lower/pollplace.go). fib is
+// recursive, so its frame polls at entry.
+func fib(k int) int {
+	if k < 2 { k } else { fib(k-1) + fib(k-2) }
+}
+
+func Main(argc int) string {
+	let mut total = 0
+	for i in 0..10 {
+		total = total + fib(i)
+	}
+	if total == 88 { "ok\n" } else { "FAIL \(total)\n" }
+}

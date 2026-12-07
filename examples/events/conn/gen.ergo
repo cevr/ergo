@@ -17,6 +17,22 @@ func Generate(n int) string {
 	b.String()
 }
 
+// GenerateReadsBack: decoding Generate(n) as []Event gives n events, the
+// i-th equal to Nth(i); n == 0 gives none.
+law GenerateReadsBack(k int) {
+	let n = (if k < 0 { -(k + 1) } else { k }) % 50
+	let es = try json.Decode(json.Codec[[]Event]{MaxBytes: 0, MaxDepth: 0}, Generate(n))
+	if es.Len() != n {
+		return false
+	}
+	for i in 0..n {
+		if es[i] != Nth(i) {
+			return false
+		}
+	}
+	true
+}
+
 // Nth is the i-th event of a generated log.
 func Nth(i int) Event {
 	let id = i / 4

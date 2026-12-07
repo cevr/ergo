@@ -25,7 +25,7 @@ func Guard(root string, ergo string) Report needs fs.Files | exec.Runner {
 	for dir in packages {
 		problems.AddAll(JudgeChecked(dir, run(ergo, []string{"check", dir})))
 	}
-	if len(packages) > 0 {
+	if packages.Len() > 0 {
 		problems.AddAll(JudgeFormatted(root+"/examples/checked", run(ergo, []string{"fmt", "--check", root + "/examples/checked"})))
 	}
 
@@ -65,7 +65,7 @@ func Guard(root string, ergo string) Report needs fs.Files | exec.Runner {
 	}
 
 	let mut scanned = Map[string, []Span]{}
-	if len(ergoMarked) > 0 {
+	if ergoMarked.Len() > 0 {
 		let r = run(ergo, []string{"run", "./compiler/cmd/scandump"}.Concat(ergoMarked))
 		if r.Status != 0 {
 			problems.Add("scandump exits \(r.Status):\n" + indent(r.Stdout+r.Stderr))
@@ -112,7 +112,7 @@ func Guard(root string, ergo string) Report needs fs.Files | exec.Runner {
 			problems.AddAll(JudgeShown(row, read(root+"/receipts/"+row.Receipt+".json", &problems)))
 		}
 	}
-	Report{Problems: problems.Lines, Checked: len(packages), Planned: len(plannedSnippets), Marks: marks, Tokens: tokens, Shown: shown}
+	Report{Problems: problems.Lines, Checked: packages.Len(), Planned: plannedSnippets.Len(), Marks: marks, Tokens: tokens, Shown: shown}
 }
 
 // Log is the problems found so far.
@@ -176,7 +176,7 @@ func dirOf(path string) string {
 	if i < 0 { "." } else { path.Slice(0, i) }
 }
 
-func base(path string) string { path.Slice(strings.LastIndex(path, "/")+1, len(path)) }
+func base(path string) string { path.Slice(strings.LastIndex(path, "/")+1, path.Len()) }
 
 func exists(path string) bool needs fs.Files {
 	let _ = fs.Files.Stat(path) catch {

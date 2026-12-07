@@ -109,6 +109,24 @@ func (o *Op[A, F]) Unread() []A {
 	return out
 }
 
+// WaitCall waits on t until a call no Calls read is recorded: it returns
+// at once when Unread is not empty, and else parks until the next call.
+// A held call is recorded before it waits, so WaitCall returns while it
+// is held. A stop of t ends the wait with rt.Interrupted.
+//
+//ergo:wait caller
+func (o *Op[A, F]) WaitCall(t *rt.Task) {
+	o.mu.Lock()
+	stop := t.Done()
+	for len(o.calls) <= o.read {
+		if !o.wait(t, stop) && len(o.calls) <= o.read {
+			o.mu.Unlock()
+			panic(rt.Interrupted)
+		}
+	}
+	o.mu.Unlock()
+}
+
 // Hold makes every later call wait until a Release answers it.
 //
 //ergo:wait none
@@ -162,6 +180,7 @@ func (o *Op[A, F]) Call(t *rt.Task, a A) (F, bool) {
 	o.calls = append(o.calls, a)
 	if !o.hold {
 		f, ok := o.answer, o.set
+		o.signal()
 		o.mu.Unlock()
 		return f, ok
 	}
@@ -170,11 +189,13 @@ func (o *Op[A, F]) Call(t *rt.Task, a A) (F, bool) {
 		var zero F
 		o.early[0] = zero
 		o.early = o.early[1:]
+		o.signal()
 		o.mu.Unlock()
 		return f, true
 	}
 	h := &heldCall[A, F]{args: a}
 	o.held = append(o.held, h)
+	o.signal()
 	stop := t.Done()
 	for !h.done {
 		if !o.wait(t, stop) && !h.done {
@@ -186,7 +207,7 @@ func (o *Op[A, F]) Call(t *rt.Task, a A) (F, bool) {
 	return h.answer, true
 }
 
-// wait releases o.mu until the next Release or until stop closes, then
+// wait releases o.mu until the next Release or call or until stop closes, then
 // takes it again, as Queue.wait does: in an auto clock's domain the caller
 // parks under o.mu, so a VirtualClock moves past a held call. It reports
 // false when stop woke it; a nil stop (a masked task) never does.
@@ -219,7 +240,7 @@ func (o *Op[A, F]) wait(t *rt.Task, stop <-chan struct{}) bool {
 	return woke
 }
 
-// signal wakes every held caller, which looks again; a caller of an auto
+// signal wakes every held caller and every WaitCall, which looks again; a caller of an auto
 // clock's domain is unparked first. o.mu is held.
 func (o *Op[A, F]) signal() {
 	if o.wake == nil {

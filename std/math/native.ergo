@@ -6,6 +6,7 @@
 
 import bits
 import go math
+import option
 
 let signMask uint64 = 0x8000000000000000
 let fracMask uint64 = 0x000FFFFFFFFFFFFF
@@ -1265,4 +1266,97 @@ law ElementaryIsNearGo(f float64, k int, g float64, m int) {
 		assert "\(bitText(logBody(1.0))) \(bitText(log2Body(1.0))) \(bitText(log10Body(1.0))) \(bitText(powBody(x, y)))" == "\(bitText(math.Log(1.0))) \(bitText(math.Log2(1.0))) \(bitText(math.Log10(1.0))) \(bitText(math.Pow(x, y)))"
 	}
 	true
+}
+
+// The checked narrow conversions: f toward zero when it fits the type,
+// else OutOfRange, which is the Go binding's guard (runtime/v1/numbers.go).
+
+func toInt8Body(f float64) int8 fails OutOfRange {
+	if f > -129.0 && f < 128.0 { int8(f) } else { OutOfRange{f} }
+}
+
+func toInt16Body(f float64) int16 fails OutOfRange {
+	if f > -32769.0 && f < 32768.0 { int16(f) } else { OutOfRange{f} }
+}
+
+func toInt32Body(f float64) int32 fails OutOfRange {
+	if f > -2147483649.0 && f < 2147483648.0 { int32(f) } else { OutOfRange{f} }
+}
+
+func toUint8Body(f float64) uint8 fails OutOfRange {
+	if f > -1.0 && f < 256.0 { uint8(f) } else { OutOfRange{f} }
+}
+
+func toUint16Body(f float64) uint16 fails OutOfRange {
+	if f > -1.0 && f < 65536.0 { uint16(f) } else { OutOfRange{f} }
+}
+
+func toUint32Body(f float64) uint32 fails OutOfRange {
+	if f > -1.0 && f < 4294967296.0 { uint32(f) } else { OutOfRange{f} }
+}
+
+func int8Body(f float64) option.Option[int8] {
+	let v = toInt8Body(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func int8Go(f float64) option.Option[int8] {
+	let v = ToInt8(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func int16Body(f float64) option.Option[int16] {
+	let v = toInt16Body(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func int16Go(f float64) option.Option[int16] {
+	let v = ToInt16(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func int32Body(f float64) option.Option[int32] {
+	let v = toInt32Body(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func int32Go(f float64) option.Option[int32] {
+	let v = ToInt32(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func uint8Body(f float64) option.Option[uint8] {
+	let v = toUint8Body(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func uint8Go(f float64) option.Option[uint8] {
+	let v = ToUint8(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func uint16Body(f float64) option.Option[uint16] {
+	let v = toUint16Body(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func uint16Go(f float64) option.Option[uint16] {
+	let v = ToUint16(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func uint32Body(f float64) option.Option[uint32] {
+	let v = toUint32Body(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+func uint32Go(f float64) option.Option[uint32] {
+	let v = ToUint32(f) catch { case OutOfRange: return option.None }
+	option.Some{v}
+}
+
+// NarrowAgreeWithGo: each checked narrow body answers as its Go binding
+// answers, its value or its OutOfRange, on a drawn float.
+law NarrowAgreeWithGo(f float64) {
+	int8Body(f) == int8Go(f) && int16Body(f) == int16Go(f) && int32Body(f) == int32Go(f) && uint8Body(f) == uint8Go(f) && uint16Body(f) == uint16Go(f) && uint32Body(f) == uint32Go(f)
 }

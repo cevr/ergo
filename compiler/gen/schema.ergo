@@ -1,4 +1,6 @@
+import filepath
 import fs
+import fstest
 import option
 import slices
 import strconv
@@ -634,8 +636,10 @@ func GenerateSchema(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ty
 	let lower = strings.ToLower(typeName[0:1]) + typeName[1:typeName.Len()]
 	let mut b = strings.NewBuilder()
 	b.WriteString("import json\nimport jsonschema\nimport " + lp.PkgPath + "\n\n")
+	b.WriteString("// " + typeName + " is the JSON schema of " + q + "'s wire form: the JSON its derived\n// codec writes and reads.\n")
 	b.WriteString("func " + typeName + "() jsonschema.Schema { " + lower + "Schema }\n\n")
 	b.WriteString("let " + lower + "Schema = " + expr + "\n\n")
+	b.WriteString("// " + typeName + "ValuesFitTheSchema: the JSON the codec writes for any " + q + " fits\n// " + typeName + "().\n")
 	b.WriteString("law " + typeName + "ValuesFitTheSchema(v " + q + ") {\n\tlet written = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[" + q + "]{MaxBytes: 0, MaxDepth: 0}, v)) catch {\n\tcase _:\n\t\treturn false\n\t}\n\tjsonschema.Conforms(" + typeName + "(), written)\n}\n")
 	let out = try Source(b.String())
 	GeneratedPkg{
@@ -723,4 +727,31 @@ law SchemaExprCoversAllShapes(k1 string, k2 string) {
 		arr == "jsonschema.FixedArray(jsonschema.Bool(), 3)" &&
 		tup == "jsonschema.Tuple([]jsonschema.Schema{jsonschema.Number(), jsonschema.String()})" &&
 		rec == "jsonschema.Record(jsonschema.Integer())"
+}
+
+// SchemaEmitsDocCommentAndMarkerOrder: a generated schema package documents
+// its function and its law as internal/schemata does, by the type's own
+// name, and its ergo.gen lists kind, generator, subject and digest in that
+// order.
+law SchemaEmitsDocCommentAndMarkerOrder(wide bool) {
+	let mem = fstest.NewMemory()
+	let name = if wide { "Wide" } else { "Note" }
+	let field = if wide { "\tCount int64,\n" } else { "\tCount int,\n" }
+	let builtin = "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n"
+	let opt = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+	let files = []string{"/ws/ergo.mod", "/ws/svc/svc.ergo", "/std/builtin.ergo", "/std/option/option.ergo", "/std/codec/codec.ergo"}
+	let texts = []string{"module ex\n", "type " + name + " {\n" + field + "}\n", builtin, opt, "type WireOmittable {}\n"}
+	for i, p in files {
+		mem.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile(p, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem } {
+		let (pkgs, _) = GenDir("schema", "/ws/svc", name, "/std") catch { case GenError: return false }
+		assert pkgs.Len() == 1 && pkgs[0].FileNames == []string{strings.ToLower(name) + ".ergo"}
+		let text = pkgs[0].FileTexts[0]
+		assert strings.Contains(text, "// "+name+" is the JSON schema of svc."+name+"'s wire form: the JSON its derived\n// codec writes and reads.\nfunc "+name+"() jsonschema.Schema")
+		assert strings.Contains(text, "// "+name+"ValuesFitTheSchema: the JSON the codec writes for any svc."+name+" fits\n// "+name+"().\nlaw "+name+"ValuesFitTheSchema(")
+		let stamped = Stamp(pkgs[0].Marker, pkgs[0].FileNames, pkgs[0].FileTexts)
+		FormatMarker(stamped) == "kind schema\ngenerator ergo gen schema\nsubject ex/svc."+name+"\ndigest "+MarkerDigest(pkgs[0].FileNames, pkgs[0].FileTexts)+"\n"
+	}
 }

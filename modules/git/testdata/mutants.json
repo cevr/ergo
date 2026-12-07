@@ -1859,5 +1859,210 @@
         "modules/git/oid:law:DigestIsTheObjectHash"
       ]
     }
+    ,
+    {
+      "name": "git-reftable-gap-ref-prefix-varint",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "decodeRefBlockPayload",
+      "from": "\t\tif plenU > uint64(prev.Len()) {\n\t\t\treturn CorruptRecord{\"prefix length exceeds previous key\"}\n\t\t}\n\t\tlet plen = int(plenU)",
+      "to": "\t\tlet plen = int(plenU)",
+      "rule": "decodeRefBlockPayload checks plenU <= uint64(prev.Len()) before int(plenU) so 10-byte varints >= 2^63 return CorruptRecord instead of faulting.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-symref-len-varint",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "decodeRefBlockPayload",
+      "from": "\t\t\tif p4 > dataEnd || tlenU > uint64(dataEnd-p4) {\n\t\t\t\treturn TruncatedTable{\"truncated symref target\"}\n\t\t\t}\n\t\t\tlet tlen = int(tlenU)",
+      "to": "\t\t\tlet tlen = int(tlenU)\n\t\t\tif p4+tlen > dataEnd {\n\t\t\t\treturn TruncatedTable{\"truncated symref target\"}\n\t\t\t}",
+      "rule": "decodeRefBlockPayload checks symref tlenU against remaining block bytes in uint64 before int(tlenU) so varints >= 2^63 return TruncatedTable.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-log-prefix-varint",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "decodeLogBlockPayload",
+      "from": "\t\tif plenU > uint64(prev.Len()) {\n\t\t\treturn CorruptRecord{\"prefix length exceeds previous key\"}\n\t\t}\n\t\tlet plen = int(plenU)",
+      "to": "\t\tlet plen = int(plenU)",
+      "rule": "decodeLogBlockPayload checks plenU <= uint64(prev.Len()) before int(plenU) so 10-byte varints >= 2^63 return CorruptRecord instead of faulting.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-log-name-varint",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "decodeLogBlockPayload",
+      "from": "\t\t\tif p5 > dataEnd || nameLenU > uint64(dataEnd-p5) {\n\t\t\t\treturn TruncatedTable{\"truncated log name\"}\n\t\t\t}\n\t\t\tlet nameLen = int(nameLenU)",
+      "to": "\t\t\tlet nameLen = int(nameLenU)\n\t\t\tif p5+nameLen > dataEnd {\n\t\t\t\treturn TruncatedTable{\"truncated log name\"}\n\t\t\t}",
+      "rule": "decodeLogBlockPayload checks nameLenU against remaining bytes in uint64 before int(nameLenU) so varints >= 2^63 return TruncatedTable.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-log-email-varint",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "decodeLogBlockPayload",
+      "from": "\t\t\tif p6 > dataEnd || emailLenU > uint64(dataEnd-p6) {\n\t\t\t\treturn TruncatedTable{\"truncated log email\"}\n\t\t\t}\n\t\t\tlet emailLen = int(emailLenU)",
+      "to": "\t\t\tlet emailLen = int(emailLenU)\n\t\t\tif p6+emailLen > dataEnd {\n\t\t\t\treturn TruncatedTable{\"truncated log email\"}\n\t\t\t}",
+      "rule": "decodeLogBlockPayload checks emailLenU against remaining bytes in uint64 before int(emailLenU) so varints >= 2^63 return TruncatedTable.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-log-msg-varint",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "decodeLogBlockPayload",
+      "from": "\t\t\tif p8 > dataEnd || msgLenU > uint64(dataEnd-p8) {\n\t\t\t\treturn TruncatedTable{\"truncated log message\"}\n\t\t\t}\n\t\t\tlet msgLen = int(msgLenU)",
+      "to": "\t\t\tlet msgLen = int(msgLenU)\n\t\t\tif p8+msgLen > dataEnd {\n\t\t\t\treturn TruncatedTable{\"truncated log message\"}\n\t\t\t}",
+      "rule": "decodeLogBlockPayload checks msgLenU against remaining bytes in uint64 before int(msgLenU) so varints >= 2^63 return TruncatedTable.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:VarintOverflowFailsCorrupt"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-min-positive-offset",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "minPositiveOffset",
+      "from": "\tif a > 0 && b > uint64(0) && b < uint64(a) { int(b) } else { a }",
+      "to": "\tif b > uint64(0) && int(b) < a { int(b) } else { a }",
+      "rule": "minPositiveOffset compares b against a in uint64 before int(b) so footer offsets >= 2^63 do not fault.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-ref-footer-offset-bounds",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "ReadTable",
+      "from": "\tif refSectionEnd < hlen || refSectionEnd > bodyEnd || footer.RefIndexPos > uint64(bodyEnd) || footer.ObjPos > uint64(bodyEnd) || footer.ObjIndexPos > uint64(bodyEnd) {",
+      "to": "\tif refSectionEnd < hlen || refSectionEnd > bodyEnd {",
+      "rule": "ReadTable rejects footer RefIndexPos, ObjPos, and ObjIndexPos exceeding bodyEnd with CorruptBlock.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-log-pos-bounds",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "ReadTable",
+      "from": "\t\tif footer.LogPos < uint64(hlen) || footer.LogPos > uint64(bodyEnd) {\n\t\t\treturn CorruptBlock{\"invalid log section bounds\"}\n\t\t}",
+      "to": "\t\tif false && (footer.LogPos < uint64(hlen) || footer.LogPos > uint64(bodyEnd)) {\n\t\t\treturn CorruptBlock{\"invalid log section bounds\"}\n\t\t}",
+      "rule": "ReadTable checks footer.LogPos in [hlen, bodyEnd] in uint64 before int(footer.LogPos) so LogPos >= 2^63 returns CorruptBlock.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-log-index-pos-bounds",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/reader.ergo",
+      "decl": "ReadTable",
+      "from": "\t\tif footer.LogIndexPos > uint64(0) && (footer.LogIndexPos < footer.LogPos || footer.LogIndexPos > uint64(bodyEnd)) {\n\t\t\treturn CorruptBlock{\"invalid log section bounds\"}\n\t\t}",
+      "to": "\t\tif false && footer.LogIndexPos > uint64(0) && (footer.LogIndexPos < footer.LogPos || footer.LogIndexPos > uint64(bodyEnd)) {\n\t\t\treturn CorruptBlock{\"invalid log section bounds\"}\n\t\t}",
+      "rule": "ReadTable checks non-zero footer.LogIndexPos in [LogPos, bodyEnd] in uint64 before int(footer.LogIndexPos) so LogIndexPos >= 2^63 returns CorruptBlock.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:FooterLargeOffsetFailsCorruptBlock"
+      ]
+    },
+    {
+      "name": "git-reftable-gap-tzoffset-int16-bounds",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/reftable/codec.ergo",
+      "decl": "appendI16BE",
+      "from": "\tif v < -32768 || v > 32767 {\n\t\treturn CorruptRecord{\"timezone offset out of int16 range\"}\n\t}",
+      "to": "\tif false && (v < -32768 || v > 32767) {\n\t\treturn CorruptRecord{\"timezone offset out of int16 range\"}\n\t}",
+      "rule": "appendI16BE checks v is within [-32768, 32767] and fails with CorruptRecord instead of faulting on uint16 conversion.",
+      "anchor": {
+        "tests": [
+          "modules/git/reftable:law:WriteTableRejectsOutOfRangeTzOffset"
+        ]
+      },
+      "killers": [
+        "modules/git/reftable:law:WriteTableRejectsOutOfRangeTzOffset"
+      ]
+    },
+    {
+      "name": "git-index-varint-overflow",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/index/codec.ergo",
+      "decl": "decodeVarint",
+      "from": "\t\t\tif val > maxInt {\n\t\t\t\treturn BadPathCompression{Index: entryIndex, Reason: \"varint overflow\"}\n\t\t\t}",
+      "to": "\t\t\tif false && val > maxInt {\n\t\t\t\treturn BadPathCompression{Index: entryIndex, Reason: \"varint overflow\"}\n\t\t\t}",
+      "rule": "decodeVarint rejects 10-byte varints >= 2^63 with BadPathCompression instead of faulting on int(val).",
+      "anchor": {
+        "tests": [
+          "modules/git/index:law:ParseRejectsVarintOverflow"
+        ]
+      },
+      "killers": [
+        "modules/git/index:law:ParseRejectsVarintOverflow"
+      ]
+    }
   ]
 }

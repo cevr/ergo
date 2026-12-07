@@ -17,17 +17,17 @@ import (
 )
 
 // TestFlatTreeAgreesWithControl is the correctness property of
-// examples/flattree (JSON read into a flat tree on the dense stores):
-// the Ergo program over its flat tree, the same program over its plain
-// twin (`-tree`, package tree) and the hand Go control in dense form
-// (testdata/flattree/control) print the same bytes, and what the
-// reference of TestJSONParseAgreesWithControl (encoding/json's tokens,
-// printed by the test's own printers) computes. The texts are every file
+// examples/jsonparse's dense flat tree (package flat, the layout flattree
+// brought): the Ergo program over its flat tree, the same program over its
+// plain twin (`-tree`, package json) and the hand Go control in dense form
+// (testdata/flattree/control, which names the layout) print the same bytes,
+// and what the reference (encoding/json's tokens, printed by the test's own
+// printers) computes. The texts are every file
 // of JSONTestSuite (pinned in the example's testdata), seeded generated
 // documents (every escape, lone surrogates, bytes that are not UTF-8,
 // repeated keys, every number form, nesting at encoding/json's depth
 // limit), each again with one to three bytes changed, and the
-// `flattree gen` workload at two sizes; the commands are `print`,
+// `jsonparse gen` workload at two sizes; the commands are `print`,
 // `stats` (counts by kind, depth and distinct keys, against the
 // reference's own count) and `path` at the reference's pointers. A
 // failure's line and column are the reference's; its reason, and every
@@ -39,19 +39,21 @@ import (
 // and the control is Go; no in-process check runs either. Each run is
 // bounded by proclimit, and the test waits for its exit.
 //
-// It kills the example's mutants that no law sees (examples/flattree/
-// testdata/mutants.json).
+// The example's mutants are killed by its laws, CLI cases and Ergo
+// agreement tests (examples/jsonparse/testdata/mutants.json names
+// examples:jsonparse); this test is the independent Go oracle beside
+// them.
 func TestFlatTreeAgreesWithControl(t *testing.T) {
 	needsBuild(t)
-	ergoBin, work := buildCorpusExample(t, "flattree")
+	ergoBin, work := buildCorpusExample(t, "jsonparse")
 	control := buildHandControl(t, "flattree", work)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "p.json")
 	a := flatAgreement{t: t, ergo: ergoBin, control: control, path: path}
 
-	suite, err := filepath.Glob(filepath.Join("..", "..", "examples", "flattree", "testdata", "JSONTestSuite-*", "test_parsing", "*.json"))
+	suite, err := filepath.Glob(filepath.Join("..", "..", "examples", "jsonparse", "agree", "deep", "JSONTestSuite-*", "test_parsing", "*.json"))
 	if err != nil || len(suite) == 0 {
-		t.Fatalf("JSONTestSuite is not in examples/flattree/testdata: %v", err)
+		t.Fatalf("JSONTestSuite is not in examples/jsonparse/agree/deep: %v", err)
 	}
 	for _, file := range suite {
 		data, err := os.ReadFile(file)
@@ -110,7 +112,7 @@ func TestFlatTreeAgreesWithControl(t *testing.T) {
 		var out bytes.Buffer
 		gen.Stdout = &out
 		if err := proclimit.Run(gen, 1<<30); err != nil {
-			t.Fatalf("flattree gen: %v", err)
+			t.Fatalf("jsonparse gen: %v", err)
 		}
 		ref := jsonReference(out.Bytes())
 		if ref.bad >= 0 {
@@ -146,6 +148,10 @@ func (a flatAgreement) agree(ref jsonRef, what, replay, cmd string, ptr ...strin
 	var first string
 	for i, run := range runs {
 		got := flatRun(t, filepath.Dir(a.path), run)
+		if run[0] == a.control {
+			// The control is named for the layout; the program is jsonparse.
+			got = strings.Replace(got, "flattree: ", "jsonparse: ", 1)
+		}
 		if !want.MatchString(got) || (i > 0 && got != first) {
 			src, _ := os.ReadFile(a.path)
 			t.Fatalf("%s: %s %s printed\n%s\nthe reference wants\n%s\nthe first run printed\n%s\nthe document:\n%q\n%s",
@@ -155,7 +161,7 @@ func (a flatAgreement) agree(ref jsonRef, what, replay, cmd string, ptr ...strin
 	}
 }
 
-// flatOutcome is what flattree prints for cmd on file, as a pattern: the
+// flatOutcome is what jsonparse prints for cmd on file, as a pattern: the
 // reference's outcome for the jsonparse command of the same output (print
 // is min, path is get), or for stats the reference's own counts.
 func flatOutcome(ref jsonRef, file, cmd string, ptr []string) *regexp.Regexp {
@@ -171,11 +177,10 @@ func flatOutcome(ref jsonRef, file, cmd string, ptr []string) *regexp.Regexp {
 	if cmd == "stats" && ref.bad < 0 {
 		return regexp.MustCompile("^" + regexp.QuoteMeta("stdout:\n"+flatStats(ref.v)+"\nstderr:\n\nstatus 0\n") + "$")
 	}
-	pattern := ref.outcome(args, file).String()
-	return regexp.MustCompile(strings.Replace(pattern, "jsonparse: ", "flattree: ", 1))
+	return ref.outcome(args, file)
 }
 
-// flatStats is `flattree stats` of v, counted on the reference's tree.
+// flatStats is `jsonparse stats` of v, counted on the reference's tree.
 func flatStats(v *jsonValue) string {
 	counts := map[byte]int{}
 	keys := map[string]bool{}

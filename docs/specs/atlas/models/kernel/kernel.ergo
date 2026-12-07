@@ -29,6 +29,7 @@ let RegistryStealsShellMutant = 4
 let ForeignReloadRetiresMutant = 5
 let CleanNoticeMutant = 6
 let QueueRootMutant = 7
+let SkipHandOffAtBoundMutant = 8
 
 func first() World {
 	World{
@@ -89,7 +90,7 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 		if w.WaitSpent == 2 && mutant != SkipCutAtBoundMutant {
 			w.CellActive = false
 			w.CutDone = true
-			w.CallHandleOpen = true
+			w.CallHandleOpen = mutant != SkipHandOffAtBoundMutant
 		}
 		return Enter{w}
 	case RunExtraWaitPastBound:
@@ -198,6 +199,12 @@ func otherOwnerReloadKeepsLiveCalls(w World) bool { !w.ForeignCallRetired }
 func cleanRestoreEmitsNoLostNotice(w World) bool  { !w.CleanNoticeEmitted }
 func rootNeverQueuesSlots(w World) bool           { !w.RootQueued }
 
+// neverStallsPastStepBound: a cell whose call waited the step bound (2 wait
+// steps) has returned, and the call carries on behind a handle.
+func neverStallsPastStepBound(w World) bool {
+	w.WaitSpent < 2 || (!w.CellActive && (w.CallHandleOpen || w.CallHanded || w.CallLetters > 0))
+}
+
 func brokeDoubleWake(w World) bool         { !handleSettledToldOnce(w) || !handedNeverDoubleWakes(w) }
 func brokeRanAfterUnfinished(w World) bool { !noCodeAfterUnfinished(w) }
 func brokeBoundCut(w World) bool           { !cutBeforeNextWaitPastBound(w) }
@@ -205,6 +212,7 @@ func brokeDelivers(w World) bool           { !deliversExclusiveByKind(w) }
 func brokeForeignReload(w World) bool      { !otherOwnerReloadKeepsLiveCalls(w) }
 func brokeCleanNotice(w World) bool        { !cleanRestoreEmitsNoLostNotice(w) }
 func brokeRootQueue(w World) bool          { !rootNeverQueuesSlots(w) }
+func brokeStepBound(w World) bool          { !neverStallsPastStepBound(w) }
 
 func detachedCallToldOnce(w World) bool     { w.CutDone && w.CallLetters == 1 && !w.CallHanded }
 func handedOffToldOnceByOwner(w World) bool { w.CallHanded && w.CallLetters == 0 && w.OwnerLetters == 1 }
@@ -219,6 +227,7 @@ func mutStealShell(s World, a Act) Decision[World, string]      { return step(s,
 func mutForeignReload(s World, a Act) Decision[World, string]   { return step(s, a, ForeignReloadRetiresMutant) }
 func mutCleanNotice(s World, a Act) Decision[World, string]     { return step(s, a, CleanNoticeMutant) }
 func mutQueueRoot(s World, a Act) Decision[World, string]       { return step(s, a, QueueRootMutant) }
+func mutSkipHandOff(s World, a Act) Decision[World, string]     { return step(s, a, SkipHandOffAtBoundMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),
@@ -228,6 +237,7 @@ type Design machine[World, Act] {
 	law HandedNeverDoubleWakes always handedNeverDoubleWakes,
 	law NoCodeAfterUnfinished always noCodeAfterUnfinished,
 	law CutBeforeNextWaitPastBound always cutBeforeNextWaitPastBound,
+	law KernelNeverStallsPastStepBound always neverStallsPastStepBound,
 	law DeliversExclusiveByKind always deliversExclusiveByKind,
 	law OtherOwnerReloadKeepsLiveCalls always otherOwnerReloadKeepsLiveCalls,
 	law CleanRestoreEmitsNoLostNotice always cleanRestoreEmitsNoLostNotice,
@@ -279,4 +289,10 @@ type QueueRootCell machine[World, Act] {
 	initial: first(),
 	step:    mutQueueRoot,
 	law Breaks sometimes brokeRootQueue,
+}
+
+type SkipHandOffAtBound machine[World, Act] {
+	initial: first(),
+	step:    mutSkipHandOff,
+	law Breaks sometimes brokeStepBound,
 }

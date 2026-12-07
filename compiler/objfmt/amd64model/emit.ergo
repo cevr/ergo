@@ -1,0 +1,387 @@
+import bits
+import compiler/objfmt
+
+// ModelEmitter's Emitter forms. Each records one op; a form the real
+// Amd64Asm refuses (a register above 15, a displacement or immediate past
+// 32 bits, a width it has no instruction for, a Divide or Shift on a
+// register the instruction does not take) is recorded as the same
+// Unencodable, so a sequence the model runs is one Amd64Asm encodes.
+
+func ArgCount(_ ModelEmitter) int { 6 }
+
+func ArgReg(_ ModelEmitter, i int) uint8 {
+	if i >= 0 && i < 6 { modelArgs[i] } else { noReg }
+}
+
+func RetReg(_ ModelEmitter, i int) uint8 {
+	if i == 0 { objfmt.X64Rax } else if i == 1 { objfmt.X64Rdx } else { noReg }
+}
+
+func TmpCount(_ ModelEmitter) int { 2 }
+
+func TmpReg(_ ModelEmitter, i int) uint8 {
+	if i == 0 { objfmt.X64R10 } else if i == 1 { objfmt.X64R11 } else { noReg }
+}
+
+func FrameReg(_ ModelEmitter) uint8 { objfmt.X64Rbp }
+
+func StackReg(_ ModelEmitter) uint8 { objfmt.X64Rsp }
+
+func ShiftCountReg(_ ModelEmitter) uint8 { objfmt.X64Rcx }
+
+func Label(m mut ModelEmitter) uint32 {
+	m.labels = m.labels.Append(-1)
+	uint32(m.labels.Len() - 1)
+}
+
+func Place(m mut ModelEmitter, l uint32) {
+	if int(l) < m.labels.Len() {
+		m.labels[int(l)] = m.ops.Len()
+	}
+}
+
+func Move(m mut ModelEmitter, dst uint8, src uint8) {
+	if m.ok("Move", "dst", dst) && m.ok("Move", "src", src) && dst != src {
+		m.put(kMove, 0, dst, src, uint64(0))
+	}
+}
+
+func MoveImm(m mut ModelEmitter, dst uint8, v uint64) {
+	if m.ok("MoveImm", "dst", dst) {
+		m.put(kMoveImm, 0, dst, noReg, v)
+	}
+}
+
+func Load(m mut ModelEmitter, dst uint8, base uint8, disp int, width int, signed bool) {
+	if m.ok("Load", "dst", dst) && m.ok("Load", "base", base) && m.fits("Load", "disp", disp) && m.width("Load", width) {
+		m.putMem(kLoad, dst, base, noReg, disp, width, signed)
+	}
+}
+
+func Store(m mut ModelEmitter, src uint8, base uint8, disp int, width int) {
+	if m.ok("Store", "src", src) && m.ok("Store", "base", base) && m.fits("Store", "disp", disp) && m.width("Store", width) {
+		m.putMem(kStore, src, base, noReg, disp, width, false)
+	}
+}
+
+func LoadIndex(m mut ModelEmitter, dst uint8, base uint8, idx uint8, width int) {
+	if m.ok("LoadIndex", "dst", dst) && m.ok("LoadIndex", "base", base) && m.ok("LoadIndex", "idx", idx) && m.width("LoadIndex", width) {
+		m.putMem(kLoadIndex, dst, base, idx, 0, width, false)
+	}
+}
+
+func AddrOf(m mut ModelEmitter, dst uint8, base uint8, disp int) {
+	if m.ok("AddrOf", "dst", dst) && m.ok("AddrOf", "base", base) && m.fits("AddrOf", "disp", disp) {
+		m.putMem(kAddrOf, dst, base, noReg, disp, 8, false)
+	}
+}
+
+func AddrSym(m mut ModelEmitter, dst uint8, sym uint32, addend uint64) {
+	if m.ok("AddrSym", "dst", dst) {
+		m.put(kAddrSym, int(sym), dst, noReg, addend)
+	}
+}
+
+func Arith(m mut ModelEmitter, op int, dst uint8, src uint8) {
+	if !m.ok("Arith", "dst", dst) || !m.ok("Arith", "src", src) {
+		return
+	}
+	if op < objfmt.ArithAdd || op > objfmt.ArithXor {
+		m.refuse("Arith", "op", op)
+		return
+	}
+	m.put(kArith, op, dst, src, uint64(0))
+}
+
+func ArithImm(m mut ModelEmitter, op int, dst uint8, imm int) {
+	if !m.ok("ArithImm", "dst", dst) || !m.fits("ArithImm", "imm", imm) {
+		return
+	}
+	if op != objfmt.ArithAdd && op != objfmt.ArithSub {
+		m.refuse("ArithImm", "op", op)
+		return
+	}
+	m.put(kArithImm, op, dst, noReg, bits.Unsigned64(int64(imm)))
+}
+
+func Unary(m mut ModelEmitter, op int, dst uint8) {
+	if !m.ok("Unary", "dst", dst) {
+		return
+	}
+	if op != objfmt.UnaryNeg && op != objfmt.UnaryNot {
+		m.refuse("Unary", "op", op)
+		return
+	}
+	m.put(kUnary, op, dst, noReg, uint64(0))
+}
+
+func Divide(m mut ModelEmitter, dst uint8, src uint8, signed bool, rem bool) {
+	if !m.ok("Divide", "dst", dst) || !m.ok("Divide", "src", src) {
+		return
+	}
+	if dst != objfmt.X64Rax {
+		m.refuse("Divide", "dst", int(dst))
+		return
+	}
+	if src == objfmt.X64Rax || src == objfmt.X64Rdx {
+		m.refuse("Divide", "src", int(src))
+		return
+	}
+	m.putMem(kDivide, dst, src, noReg, if rem { 1 } else { 0 }, 8, signed)
+}
+
+func Shift(m mut ModelEmitter, op int, dst uint8, src uint8) {
+	if !m.ok("Shift", "dst", dst) || !m.ok("Shift", "src", src) {
+		return
+	}
+	if src != objfmt.X64Rcx {
+		m.refuse("Shift", "src", int(src))
+		return
+	}
+	if m.shiftOp("Shift", op) {
+		m.put(kShift, op, dst, src, uint64(0))
+	}
+}
+
+func ShiftImm(m mut ModelEmitter, op int, dst uint8, n int) {
+	if !m.ok("ShiftImm", "dst", dst) {
+		return
+	}
+	if n < 0 || n > 63 {
+		m.refuse("ShiftImm", "n", n)
+		return
+	}
+	if m.shiftOp("ShiftImm", op) {
+		m.put(kShiftImm, op, dst, noReg, uint64(n))
+	}
+}
+
+func Extend(m mut ModelEmitter, dst uint8, width int, signed bool) {
+	if m.ok("Extend", "dst", dst) && m.width("Extend", width) {
+		m.putMem(kExtend, dst, noReg, noReg, 0, width, signed)
+	}
+}
+
+func Compare(m mut ModelEmitter, lhs uint8, rhs uint8) {
+	if m.ok("Compare", "lhs", lhs) && m.ok("Compare", "rhs", rhs) {
+		m.put(kCompare, 0, lhs, rhs, uint64(0))
+	}
+}
+
+func CompareImm(m mut ModelEmitter, lhs uint8, imm int) {
+	if m.ok("CompareImm", "lhs", lhs) && m.fits("CompareImm", "imm", imm) {
+		m.put(kCompareImm, 0, lhs, noReg, bits.Unsigned64(int64(imm)))
+	}
+}
+
+func SetIf(m mut ModelEmitter, cond uint8, dst uint8) {
+	if m.ok("SetIf", "dst", dst) && m.cond("SetIf", cond) {
+		m.put(kSetIf, int(cond), dst, noReg, uint64(0))
+	}
+}
+
+func Jump(m mut ModelEmitter, l uint32) { m.put(kJump, int(l), noReg, noReg, uint64(0)) }
+
+func JumpIf(m mut ModelEmitter, cond uint8, l uint32) {
+	if m.cond("JumpIf", cond) {
+		m.put(kJumpIf, int(l), cond, noReg, uint64(0))
+	}
+}
+
+func Call(m mut ModelEmitter, sym uint32) { m.put(kCall, int(sym), noReg, noReg, uint64(0)) }
+
+func CallReg(m mut ModelEmitter, r uint8) {
+	if m.ok("CallReg", "r", r) {
+		m.put(kCallReg, 0, r, noReg, uint64(0))
+	}
+}
+
+func Enter(m mut ModelEmitter, frameBytes uint32) {
+	if frameBytes > uint32(0x7ffffff0) {
+		m.refuse("Enter", "frameBytes", int(frameBytes))
+		return
+	}
+	m.put(kEnter, 0, noReg, noReg, uint64(objfmt.AlignUpUint32(frameBytes, uint32(16))))
+	m.Frame(objfmt.FrameFp)
+}
+
+func Leave(m mut ModelEmitter, frameBytes uint32) {
+	m.put(kLeave, 0, noReg, noReg, uint64(objfmt.AlignUpUint32(frameBytes, uint32(16))))
+	m.Frame(objfmt.FrameFp)
+}
+
+func Return(m mut ModelEmitter) { m.put(kReturn, 0, noReg, noReg, uint64(0)) }
+
+func Pos(m mut ModelEmitter, file string, line uint32, col uint32, stmt bool) {
+	let pc = uint32(m.ops.Len())
+	let n = m.dbg.PosPc.Len()
+	if n > 0 && m.dbg.PosPc[n-1] == pc {
+		m.dbg.PosFile[n-1] = file
+		m.dbg.PosLine[n-1] = line
+		m.dbg.PosCol[n-1] = col
+		m.dbg.PosStmt[n-1] = stmt
+		return
+	}
+	m.dbg.PosPc = m.dbg.PosPc.Append(pc)
+	m.dbg.PosFile = m.dbg.PosFile.Append(file)
+	m.dbg.PosLine = m.dbg.PosLine.Append(line)
+	m.dbg.PosCol = m.dbg.PosCol.Append(col)
+	m.dbg.PosStmt = m.dbg.PosStmt.Append(stmt)
+}
+
+func Frame(m mut ModelEmitter, kind uint8) {
+	m.dbg.FramePc = m.dbg.FramePc.Append(uint32(m.ops.Len()))
+	m.dbg.FrameKind = m.dbg.FrameKind.Append(kind)
+}
+
+func Debug(m mut ModelEmitter) objfmt.AsmDebug { m.dbg }
+
+// Pc is the index of the next op: the model's code offsets count ops.
+func Pc(m mut ModelEmitter) uint32 { uint32(m.ops.Len()) }
+
+func Trap(m mut ModelEmitter) { m.put(kTrap, 0, noReg, noReg, uint64(0)) }
+
+func FloatFromBits(m mut ModelEmitter, fd uint8, src uint8, double bool) {
+	if m.ok("FloatFromBits", "fd", fd) && m.ok("FloatFromBits", "src", src) {
+		m.putMem(kFloatFromBits, fd, src, noReg, 0, 8, double)
+	}
+}
+
+func FloatToBits(m mut ModelEmitter, dst uint8, fs uint8, double bool) {
+	if m.ok("FloatToBits", "dst", dst) && m.ok("FloatToBits", "fs", fs) {
+		m.putMem(kFloatToBits, dst, fs, noReg, 0, 8, double)
+	}
+}
+
+func FloatArith(m mut ModelEmitter, op int, fd uint8, fs uint8, double bool) {
+	if !m.ok("FloatArith", "fd", fd) || !m.ok("FloatArith", "fs", fs) {
+		return
+	}
+	if op != objfmt.ArithAdd && op != objfmt.ArithSub && op != objfmt.ArithMul && op != objfmt.FloatDiv {
+		m.refuse("FloatArith", "op", op)
+		return
+	}
+	m.putMem(kFloatArith, fd, fs, noReg, op, 8, double)
+}
+
+func FloatSqrt(m mut ModelEmitter, fd uint8, fs uint8, double bool) {
+	if m.ok("FloatSqrt", "fd", fd) && m.ok("FloatSqrt", "fs", fs) {
+		m.putMem(kFloatSqrt, fd, fs, noReg, 0, 8, double)
+	}
+}
+
+func FloatFMA(m mut ModelEmitter, fd uint8, fa uint8, fb uint8, double bool) {
+	if m.ok("FloatFMA", "fd", fd) && m.ok("FloatFMA", "fa", fa) && m.ok("FloatFMA", "fb", fb) {
+		m.putMem(kFloatFMA, fd, fa, fb, 0, 8, double)
+	}
+}
+
+func FloatJumpIf(m mut ModelEmitter, rel uint8, fa uint8, fb uint8, double bool, l uint32) {
+	if !m.ok("FloatJumpIf", "fa", fa) || !m.ok("FloatJumpIf", "fb", fb) {
+		return
+	}
+	if rel != objfmt.CondEq && rel != objfmt.CondNe && rel != objfmt.CondLt && rel != objfmt.CondLe && rel != objfmt.CondGt && rel != objfmt.CondGe {
+		m.refuse("FloatJumpIf", "rel", int(rel))
+		return
+	}
+	m.putMem(kFloatJumpIf, fa, fb, rel, int(l), 8, double)
+}
+
+func IntToFloat(m mut ModelEmitter, fd uint8, src uint8, double bool) {
+	if m.ok("IntToFloat", "fd", fd) && m.ok("IntToFloat", "src", src) {
+		m.putMem(kIntToFloat, fd, src, noReg, 0, 8, double)
+	}
+}
+
+func FloatToInt(m mut ModelEmitter, dst uint8, fs uint8, double bool) {
+	if m.ok("FloatToInt", "dst", dst) && m.ok("FloatToInt", "fs", fs) {
+		m.putMem(kFloatToInt, dst, fs, noReg, 0, 8, double)
+	}
+}
+
+func FloatResize(m mut ModelEmitter, fd uint8, fs uint8, toDouble bool) {
+	if m.ok("FloatResize", "fd", fd) && m.ok("FloatResize", "fs", fs) {
+		m.putMem(kFloatResize, fd, fs, noReg, 0, 8, toDouble)
+	}
+}
+
+// Finish refuses with the first recorded Unencodable, then with the first
+// jump to a label never placed. Its code is one byte per op, the op's
+// kind: the model's code is the op list, never machine code, and it
+// records no relocations.
+func Finish(m mut ModelEmitter) ([]byte, []objfmt.AsmReloc) fails objfmt.UndefinedLabel | objfmt.Unencodable {
+	if m.refused.Len() > 0 {
+		return m.refused[0]
+	}
+	try m.labelsPlaced()
+	let mut code = []byte{}
+	for o in m.ops {
+		code = code.Append(byte(o.kind & 0xff))
+	}
+	(code, []objfmt.AsmReloc{})
+}
+
+func ok(m mut ModelEmitter, op string, field string, r uint8) bool {
+	if r > uint8(15) {
+		m.refuse(op, field, int(r))
+		return false
+	}
+	true
+}
+
+// fits is whether v takes 32 bits signed, as an amd64 displacement or
+// immediate does; one that does not is a recorded Unencodable.
+func fits(m mut ModelEmitter, op string, field string, v int) bool {
+	if v < -2147483648 || v > 2147483647 {
+		m.refuse(op, field, v)
+		return false
+	}
+	true
+}
+
+func width(m mut ModelEmitter, op string, w int) bool {
+	if w != 1 && w != 2 && w != 4 && w != 8 {
+		m.refuse(op, "width", w)
+		return false
+	}
+	true
+}
+
+func shiftOp(m mut ModelEmitter, op string, k int) bool {
+	if k != objfmt.ShiftLeft && k != objfmt.ShiftRight && k != objfmt.ShiftArith {
+		m.refuse(op, "op", k)
+		return false
+	}
+	true
+}
+
+func cond(m mut ModelEmitter, op string, c uint8) bool {
+	for k in modelConds {
+		if k == c {
+			return true
+		}
+	}
+	m.refuse(op, "cond", int(c))
+	false
+}
+
+func refuse(m mut ModelEmitter, op string, field string, v int) {
+	m.refused = m.refused.Append(objfmt.Unencodable{Op: op, Field: field, Value: v})
+}
+
+func put(m mut ModelEmitter, kind int, op int, a uint8, b uint8, v uint64) {
+	m.ops = m.ops.Append(mop{kind: kind, op: op, a: a, b: b, c: noReg, disp: 0, w: 8, v: v, alt: false})
+}
+
+func putMem(m mut ModelEmitter, kind int, a uint8, b uint8, c uint8, disp int, w int, alt bool) {
+	m.ops = m.ops.Append(mop{kind: kind, op: disp, a: a, b: b, c: c, disp: disp, w: w, v: uint64(0), alt: alt})
+}
+
+func labelsPlaced(m ModelEmitter) bool fails objfmt.UndefinedLabel {
+	for o in m.ops {
+		if (o.kind == kJump || o.kind == kJumpIf || o.kind == kFloatJumpIf) && m.target(o) < 0 {
+			return objfmt.UndefinedLabel{uint32(o.label())}
+		}
+	}
+	true
+}

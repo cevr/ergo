@@ -1,0 +1,117 @@
+{
+  "about": "Behavioural mutants for examples/binframe: magic check, length bound, CRC32 check, chunk split carry, Close transition, and truncated tail detection.",
+  "mutants": [
+    {
+      "name": "binframe-magic-check-bypassed",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/codec.ergo",
+      "from": "\tif buf[0:4] != Magic {\n\t\tfail BadMagic\n\t}",
+      "to": "\tif false && buf[0:4] != Magic {\n\t\tfail BadMagic\n\t}",
+      "rule": "StepPrefix refuses headers that do not start with Magic with BadMagic; InvalidFramesAreRefused refutes bypassing the check.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:InvalidFramesAreRefused"
+      ]
+    },
+    {
+      "name": "binframe-length-bound-off-by-one",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/codec.ergo",
+      "from": "\tif rawLen > uint32(MaxPayload) {\n\t\tfail FrameTooLarge{int(rawLen)}\n\t}",
+      "to": "\tif rawLen > uint32(MaxPayload+1) {\n\t\tfail FrameTooLarge{int(rawLen)}\n\t}",
+      "rule": "StepPrefix refuses payloads above MaxPayload with FrameTooLarge; InvalidFramesAreRefused tests MaxPayload+1.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:InvalidFramesAreRefused"
+      ]
+    },
+    {
+      "name": "binframe-crc-check-skipped",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/codec.ergo",
+      "from": "\tif want != got {\n\t\tfail ChecksumMismatch{Expected: want, Got: got}\n\t}",
+      "to": "\tif false && want != got {\n\t\tfail ChecksumMismatch{Expected: want, Got: got}\n\t}",
+      "rule": "StepPrefix verifies the IEEE CRC-32 trailer; CorruptByteFailsChecksum refutes skipping it.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:CorruptByteFailsChecksum"
+      ]
+    },
+    {
+      "name": "binframe-chunk-split-drops-carry",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/decoder.ergo",
+      "from": "\t\tif out.Len() == 0 {\n\t\t\treturn machines.Stay{Open{buf}}\n\t\t}",
+      "to": "\t\tif out.Len() == 0 {\n\t\t\treturn machines.Stay{Open{\"\"}}\n\t\t}",
+      "rule": "Decoder carries partial frame bytes across Bytes chunks in Open{Buf}; Decoder.ChunkSplitInvariance refutes dropping buf when no complete frame finished.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:Decoder.ChunkSplitInvariance"
+      ]
+    },
+    {
+      "name": "binframe-close-stays-open",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/decoder.ergo",
+      "from": "\t\tif closed {\n\t\t\tif buf.Len() > 0 {\n\t\t\t\treturn machines.Reject\n\t\t\t}\n\t\t\treturn machines.Emit{Next: Closed, Output: out}\n\t\t}",
+      "to": "\t\tif closed {\n\t\t\tif buf.Len() > 0 {\n\t\t\t\treturn machines.Reject\n\t\t\t}\n\t\t\treturn machines.Emit{Next: Open{buf}, Output: out}\n\t\t}",
+      "rule": "Decoding a Close frame transitions Decoder to Closed; Decoder.ChunkSplitInvariance and Decoder.CloseTransitionsToClosed refute staying Open.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:Decoder.ChunkSplitInvariance"
+      ]
+    },
+    {
+      "name": "binframe-truncated-tail-ignored",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/decoder.ergo",
+      "from": "\tcase (Open as st, End):\n\t\tif st.Buf.Len() > 0 {\n\t\t\tfail Truncated{Need: HeaderSize + TrailerSize, Have: st.Buf.Len()}\n\t\t}",
+      "to": "\tcase (Open as st, End):\n\t\tif false && st.Buf.Len() > 0 {\n\t\t\tfail Truncated{Need: HeaderSize + TrailerSize, Have: st.Buf.Len()}\n\t\t}",
+      "rule": "Ending Decoder with leftover buffered bytes fails Truncated; Decoder.TruncatedStreamFailsOnEnd refutes ignoring a truncated tail.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:Decoder.TruncatedStreamFailsOnEnd"
+      ]
+    },
+    {
+      "name": "binframe-closed-accepts-bytes",
+      "origin": "wf10 V-EX-BINFRAME",
+      "file": "examples/binframe/frame/decoder.ergo",
+      "from": "\tcase (Closed, Bytes):\n\t\tmachines.Reject",
+      "to": "\tcase (Closed, Bytes):\n\t\tmachines.Ignore",
+      "rule": "Decoder rejects any Bytes chunk arriving after Close; Decoder.CloseTransitionsToClosed refutes ignoring it.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/frame:law:Decoder.CloseTransitionsToClosed"
+      ]
+    }
+  ]
+}

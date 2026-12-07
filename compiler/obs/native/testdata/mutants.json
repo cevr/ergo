@@ -1,0 +1,124 @@
+{
+  "about": "Mutants of compiler/obs/native: ergo record's Recorder on this host, judged by RecordsTheFolderModule (a module at the test folder's root, built on the native route through the relative store root \"store\" and sampled). The law obs.Recorder.RunsAreWhole draws a RecordTarget, so half its cases reach the build instead of a refusal.",
+  "mutants": [
+    {
+      "name": "obs-native-dir-as-binary",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "Record",
+      "from": "if info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }",
+      "to": "if !info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }",
+      "rule": "A folder is built on the native route and a file is run as given, never the other way.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-clean-relative",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "clean",
+      "from": "\t\"/\" + strings.Join(parts, \"/\")\n",
+      "to": "\tstrings.Join(parts, \"/\")\n",
+      "rule": "A recorded path is made absolute against the working folder before it is read.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-module-wrong-directive",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "moduleOf",
+      "from": "if f.Len() == 2 && f[0] == \"module\" {",
+      "to": "if f.Len() == 2 && f[0] == \"go\" {",
+      "rule": "The module path is the ergo.mod's module line.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-sources-not-ergo",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "sourcesIn",
+      "from": "if strings.HasSuffix(name, \".ergo\") && ",
+      "to": "if strings.HasSuffix(name, \".go\") && ",
+      "rule": "A package's sources are its .ergo files.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-route-named-binary",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "build",
+      "from": "(exe, image, \"native\", []string{})",
+      "to": "(exe, image, \"binary\", []string{})",
+      "rule": "A program built here names the native route.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-relative-root-uncleaned",
+      "origin": "wf10 V-OBS-NATIVE-SAMPLE-PATH-ABS",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "build",
+      "from": "\tlet storeRoot = if strings.HasPrefix(n.root, \"/\") { clean(n.root) } else { clean(cwd + \"/\" + n.root) }\n",
+      "to": "\tlet storeRoot = n.root\n",
+      "rule": "A relative store root is resolved against the working folder before the executable is written and run, so the path profile.Sample stats is the one the build wrote.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-exe-is-folder",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "build",
+      "from": "\tlet exe = at + \"/\" + base(dir)\n",
+      "to": "\tlet exe = at\n",
+      "rule": "The executable is written inside its digest folder, named after its package.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    }
+  ]
+}

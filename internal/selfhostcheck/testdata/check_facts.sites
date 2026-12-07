@@ -153,13 +153,6 @@ case examples/fieldnotes/content
 case examples/fieldnotes/journal
 case examples/fieldnotes/memory
 case examples/fieldnotes/site
-case examples/flattree/app
-case examples/flattree/cmd/flattree
-case examples/flattree/files
-case examples/flattree/flat
-case examples/flattree/memory
-case examples/flattree/tree
-case examples/flattree/workload
 case examples/fleet/account
 case examples/fleet/account/accountapi
 case examples/fleet/account/accountfleet
@@ -491,6 +484,7 @@ case examples/timetable/cmd/timetable
 case examples/timetable/memory
 case examples/timetable/timetable
 case examples/tn1-lint/cmd/tn1-lint
+case examples/tn1-lint/protocol
 case examples/tn1/cmd/tn1
 case examples/tn1/suite
 case examples/todo-gui/cmd/todo-gui
@@ -694,26 +688,17 @@ site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 92:11 os
 site conv extra in examples/station-stats/weather: conv faulty_gen_laws.ergo 15:2 Unreadable -> fs.Mapped cell=false
 site conv extra in examples/work/cmd/work: conv main.ergo 85:11 os.Exit -> time.Clock cell=false
 site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 86:42 Gate -> jobs.Gate cell=false
-site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 92:38 testing.Faulty[jobs.Gate] -> jobs.Gate cell=false
-site conv missing in examples/atlas/cmd/atlas: conv main.ergo 77:22 host.Host -> host.System cell=false
 site conv missing in examples/backups/keeper: conv faulty_tests.ergo 23:47 memory.Log -> backup.Backups cell=false
-site conv missing in examples/backups/keeper: conv faulty_tests.ergo 24:34 testing.Faulty[backup.Backups] -> backup.Backups cell=false
 site conv missing in examples/bookmarks/disk: conv paths_faulty_tests.ergo 236:42 fstest.Memory -> fs.Writes cell=false
-site conv missing in examples/bookmarks/disk: conv paths_faulty_tests.ergo 240:41 testing.Faulty[fs.Writes] -> fs.Writes cell=false
 site conv missing in examples/chat/memory: conv replay.ergo 35:22 Server -> server.Conn cell=false
 site conv missing in examples/chat/memory: conv replay.ergo 35:27 Sender -> server.Peer cell=false
 site conv missing in examples/csvreport/report: conv faulty_gen_laws.ergo 41:39 stubReportSource -> Source cell=false
-site conv missing in examples/csvreport/report: conv faulty_gen_laws.ergo 43:36 testing.Faulty[Source] -> Source cell=false
 site conv missing in examples/deps/resolve: conv faulty_tests.ergo 52:38 Table -> Index cell=false
-site conv missing in examples/deps/resolve: conv faulty_tests.ergo 55:35 testing.Faulty[Index] -> Index cell=false
 site conv missing in examples/domain-search/domains/domainsrpc: conv server.ergo 92:28 Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
 site conv missing in examples/domain-search/loopback: conv explore.ergo 161:33 domainsrpc.Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
 site conv missing in examples/download/domain: conv faulty_tests.ergo 34:43 countingDownloader -> Downloader cell=false
-site conv missing in examples/download/domain: conv faulty_tests.ergo 35:30 testing.Faulty[Downloader] -> Downloader cell=false
 site conv missing in examples/fetchpool/pool: conv pool.ergo 118:44 retryFetcher -> domain.Fetcher cell=false
-site conv missing in examples/fetchpool/pool: conv pool.ergo 119:46 testing.Faulty[domain.Fetcher] -> domain.Fetcher cell=false
 site conv missing in examples/fetchpool/pool: conv pool.ergo 145:46 retryFetcher -> domain.Fetcher cell=false
-site conv missing in examples/fetchpool/pool: conv pool.ergo 146:34 testing.Faulty[domain.Fetcher] -> domain.Fetcher cell=false
 site conv missing in examples/fieldnotes/site: conv route.ergo 58:45 Map -> web.Routes[Route] cell=false
 site conv missing in examples/fieldnotes/site: conv view.ergo 37:39 Map -> web.Routes[Route] cell=false
 site conv missing in examples/fieldnotes/site: conv view.ergo 52:42 Map -> web.Routes[Route] cell=false
@@ -739,8 +724,6 @@ site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 136:23 Leases
 site conv missing in examples/lease-sync/replica/rpc: conv leases.ergo 58:16 Flaky -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
 site conv missing in examples/limiter/limits/limitsrpc: conv server.ergo 169:28 Wire -> api.Transport[limitsapi.Request, limitsapi.Outcome] cell=false
 site conv missing in examples/limiter/loopback: conv api_explore_tests.ergo 151:33 limitsrpc.Wire -> api.Transport[limitsapi.Request, limitsapi.Outcome] cell=false
-site conv missing in examples/pipeline/pipeline/pipelinecli: conv cli.ergo 409:102 Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
-site conv missing in examples/pipeline/pipeline/pipelinemcp: conv mcp.ergo 293:102 Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
 site conv missing in examples/pipeline/pipeline/pipelinerpc: conv server.ergo 180:28 Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome] cell=false
 site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 70:42 pipelinecli.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
 site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 81:42 pipelinemcp.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
@@ -751,18 +734,14 @@ site conv missing in examples/qualify/providers: conv providers.ergo 74:18 memor
 site conv missing in examples/qualify/providers: conv providers.ergo 88:17 local.Dirs -> infra.Driver[local.DirProps, local.Dir] cell=false
 site conv missing in examples/qualify/providers: conv providers.ergo 89:17 local.Files -> infra.Driver[local.FileProps, local.File] cell=false
 site conv missing in examples/quota/console: conv faulty_tests.ergo 35:44 memory.Store -> quota.Store cell=false
-site conv missing in examples/quota/console: conv faulty_tests.ergo 36:31 testing.Faulty[quota.Store] -> quota.Store cell=false
 site conv missing in examples/router/cmd/router: conv main.ergo 37:38 embed.FS -> fs.Files cell=false
 site conv missing in examples/router/cmd/router: conv main.ergo 63:39 embed.FS -> fs.Files cell=false
 site conv missing in examples/router/memory: conv paths_model_tests.ergo 398:47 Directory -> route.Registry cell=false
-site conv missing in examples/router/memory: conv paths_model_tests.ergo 400:44 testing.Faulty[route.Registry] -> route.Registry cell=false
 site conv missing in examples/station-stats/weather: conv faulty_gen_laws.ergo 38:41 stubWeatherReadings -> Readings cell=false
-site conv missing in examples/station-stats/weather: conv faulty_gen_laws.ergo 40:38 testing.Faulty[Readings] -> Readings cell=false
 site with missing in examples/address-routes/script: with explore_tests.ergo 63:2 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with cutover.ergo 144:2 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with cutover.ergo 74:12 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with cutover.ergo 99:2 op 0: Scheduler <- #0
-site with missing in examples/atlas/cmd/atlas: with main.ergo 159:10 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with pool.ergo 184:3 op 0: Scheduler <- #0
 site with missing in examples/canvas-scenes/script: with explore_tests.ergo 40:2 op 0: Scheduler <- #0
 site with missing in examples/chat/memory: with paths_model_concurrent_tests.ergo 274:3 op 0: Scheduler <- #0
@@ -791,11 +770,9 @@ site with missing in examples/gallery/gallery: with route.ergo 68:2 op 0: time.C
 site with missing in examples/gallery/script: with explore_tests.ergo 36:2 op 0: Scheduler <- #0
 site with missing in examples/gallery/script: with explore_tests.ergo 36:2 op 0: gallery.Drafts <- #2
 site with missing in examples/gallery/script: with explore_tests.ergo 36:2 op 0: time.Clock <- #1
-site with missing in examples/gent/cmd/gent: with chat.ergo 126:23 op 0: Scheduler <- #0
 site with missing in examples/jobs-web/cmd/jobs-web: with main.ergo 43:2 op 0: Scheduler <- #1
 site with missing in examples/lease-sync/cmd/lease-server: with main.ergo 37:2 op 0: Scheduler <- #1
 site with missing in examples/lease-sync/cmd/lease-server: with main.ergo 37:2 op 0: time.Clock <- #0
-site with missing in examples/lease-sync/replica/rpc: with at.ergo 68:4 op 0: Scheduler <- #0
 site with missing in examples/limiter/cmd/limiter: with main.ergo 68:2 op 0: Scheduler <- #1
 site with missing in examples/limiter/cmd/limiter: with main.ergo 68:2 op 0: limits.Limiter <- #0
 site with missing in examples/lru/cmd/lru: with main.ergo 174:14 op 0: time.Clock <- #0

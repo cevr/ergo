@@ -1,0 +1,5 @@
+// A conversion's literal takes int, which cannot hold this one
+// (operators.go convertedLiteralOverflow).
+func f() uint64 {
+	return uint64(18446744073709551615)
+}
