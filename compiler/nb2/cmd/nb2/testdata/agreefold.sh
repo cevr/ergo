@@ -4,7 +4,7 @@
 # killers of testdata/mutants.json's nb2agree rows. Exit 0 when the case
 # holds. NB2AGREE_NB2 names an nb2 already built (else it is built once);
 # NB2AGREE_ERGO the ergo that builds (default bin/ergo; the ledger's {bin:ergo}).
-#   split      1 and 3 jobs print the same bytes, every program counted
+#   split      1 and 3 jobs print the same bytes; each tier judges every program once
 #   missing    a result file removed: the fold fails naming the program
 #   truncated  a result without its count line: the fold fails
 #   listed     a listed program gone from the manifest: the fold fails
@@ -65,8 +65,16 @@ split)
 	run 3 many
 	[ "$rc" = 0 ] || fail "3 jobs: exit $rc: $(cat "$t/many.err")"
 	cmp -s "$t/one.txt" "$t/many.txt" || fail "1 and 3 jobs differ: $(cat "$t/one.txt") / $(cat "$t/many.txt")"
-	grep -q '^agree 2 refused 1 disagree 0 of 3 ' "$t/many.txt" || fail "$(cat "$t/many.txt")"
-	grep -q '^rc native agree 3 leak 0 crash 0 refused 0 of 3 ' "$t/many.txt" || fail "$(cat "$t/many.txt")"
+	# Every listed program is judged once on each tier: no row names these three, so
+	# a tier's counts add up to the list's length, and the line says "of" it.
+	n=$(grep -c . "$t/list.txt")
+	! grep -qE '^(arith|backslash|eprint) ' compiler/nb2/testdata/oracle-wrong.txt compiler/nb2/testdata/known-found.txt ||
+		fail "a row names a program of the list; its tiers would not be counted"
+	awk -v n="$n" '/^(agree|native agree|rc native agree) / { k++; s = 0
+		for (i = 1; $i != "of"; i++) if ($i ~ /^[0-9]+$/) s += $i
+		if (s != n || $(i + 1) != n) bad = bad $0 "\n" }
+		END { if (k != 3 || bad != "") { printf "%s", bad; exit 1 } }' "$t/many.txt" ||
+		fail "a tier does not judge each of the $n programs once: $(cat "$t/many.txt")"
 	;;
 missing | truncated | listed | once)
 	run 2 o
