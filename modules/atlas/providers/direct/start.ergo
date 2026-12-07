@@ -6,6 +6,7 @@ import github.com/cevr/ergo/modules/atlas/session
 import config
 import http
 import llm
+import option
 import sync
 
 // PoolStart is one start on the pool: its id, its session and orchestrator, the model it names, and its prompt.
@@ -49,6 +50,26 @@ func failureText(f llm.Failure) string {
 	}
 }
 
+// poolStandbys is the pool's ranked accounts for this start, so a pinned session carries the pool's order rather than a hardcoded empty set.
+func poolStandbys(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs int64) []session.AccountSlot {
+	let req = pool.PlacementRequest{
+		Provider:         DriverPoolProviderName(c.policy.Driver),
+		Model:            string(start.Model),
+		NowMs:            nowMs,
+		EstimatedCostPpm: pool.DefaultCostPpm(),
+		PreferredAccount: option.None,
+		IsPriority:       false,
+		IsAuxiliary:      false,
+		StaleAfterMs:     pool.StaleAfterMs(),
+		UnreadRetryMs:    pool.UnreadRetryMs(),
+		SkewMs:           pool.DefaultSkewMs(),
+		LeewayPpm:        int64(0),
+		StartID:          start.StartID,
+		SettleHorizonMs:  pool.DefaultSettleMs(),
+	}
+	pool.RankedToRotationSlots(pool.RankPlacement(state.Registry, state.Ledger, []pool.OwnerPushSpec{}, req))
+}
+
 // StartOnPool runs start on client c through the pool in state. A start runs on the model it names or is refused with the reason: a client bound to another model is refused through refusal.Answer, never run (R16.5). Admission holds and usage-limit failures are answered by refusal.Answer too (AdmitPinnedSessionTurn, SettlePoolOnFailure), so the pool has no other writer of a hold.
 func StartOnPool(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs int64) (PoolStateSnapshot, PoolStartResult) {
 	if c.model != start.Model {
@@ -74,7 +95,7 @@ func StartOnPool(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs
 		ThreadID:         handle.ThreadID(start.Session),
 		StartID:          start.StartID,
 		PinnedAccount:    c.account,
-		StandbyAccounts:  []session.AccountSlot{},
+		StandbyAccounts:  poolStandbys(c, start, state, nowMs),
 		Driver:           c.policy.Driver,
 		Model:            start.Model,
 		EstimatedCostPpm: pool.DefaultCostPpm(),

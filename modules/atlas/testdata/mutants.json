@@ -4637,6 +4637,66 @@
       ]
     },
     {
+      "name": "atlas-pool-placement-family-codex-wrong",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "PlacementFamily",
+      "from": "\"codex\"",
+      "to": "\"openai\"",
+      "rule": "One provider family per driver: a request's family and the account registry's provider must agree, or no account is eligible.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-sent-not-metered",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "attemptPlace",
+      "from": "Ledger: RecordInflightStart(st.Ledger, allow.Start)",
+      "to": "Ledger: st.Ledger",
+      "rule": "An admitted send is metered against its account, so the next placement sees its spend and spreads.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-no-failover",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "attemptPlace",
+      "from": "if rejected.Status == 401 || rejected.Status == 429 {",
+      "to": "if false {",
+      "rule": "A 429 or 401 before the first delta marks the account unhealthy and fails over to the next account.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.EveryProviderSpreadsAttributesUpdatesAndFailsOver"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-log-leaks-label",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "ApplyAccountEvent",
+      "from": "Account: string(added.Entry.Config.ID), Family: family",
+      "to": "Account: added.Entry.Config.Label, Family: family",
+      "rule": "A placer log names the opaque account slot, never the login label or an email.",
+      "killers": [
+        "modules/atlas/pool:law:PoolPlacer.LogEventsHoldNoCredentialOrLogin"
+      ]
+    },
+    {
+      "name": "atlas-pool-placement-slots-ignore-family",
+      "origin": "ATLAS-POOL-ONE-PLACEMENT-LAW",
+      "file": "modules/atlas/credential/keys.ergo",
+      "decl": "familySlots",
+      "from": "accountStoreKey(family, \"\")",
+      "to": "accountKeyMarker()",
+      "rule": "Slots(family) is only that family's account slots, never another family's.",
+      "killers": [
+        "modules/atlas/credential:law:Keys.AKeyIsKeptPerSlot"
+      ]
+    },
+    {
       "name": "atlas-automations-letter-lane-follows-item-count",
       "origin": "ATLAS-AUTOMATIONS",
       "file": "modules/atlas/automations/automations.ergo",
