@@ -1,0 +1,32 @@
+// package prog
+
+// selford2000: s.xs = s.xs.Append(f(&s)), where f appends to s.xs and
+// returns its length, reads the receiver s.xs before f runs (left to
+// right); the receiver is taken out of s.xs only after f, right before
+// the append, so f sees s.xs as it was, and f's append is lost under the
+// stored-back value. Go route 20023 (it reads s.xs after f): oracle-wrong.txt,
+// selford2000.want (T-OPUS-NATIVE-APPEND-COST r2).
+type S { xs []int }
+
+func f(s mut S) int {
+	s.xs = s.xs.Append(-1)
+	s.xs.Len()
+}
+
+func Main(argc int) int {
+	let mut s = S{xs: []int{}}
+	for i in 0..2000 {
+		if i%1000 == 999 {
+			s.xs = s.xs.Append(f(&s))
+		} else {
+			s.xs = s.xs.Append(i)
+		}
+	}
+	let mut neg = 0
+	for x in s.xs {
+		if x < 0 {
+			neg = neg + 1
+		}
+	}
+	s.xs.Len()*10 + neg + argc
+}

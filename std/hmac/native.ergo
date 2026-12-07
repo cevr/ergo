@@ -1,0 +1,64 @@
+// The native bodies of hmac's Go-bound sums and equality
+// (docs/specs/native-backend/std-externs.md): RFC 2104 HMAC over the pure
+// Ergo SHA-256 and SHA-512 bodies, and a constant-time compare.
+// HmacAgreesWithGo holds each equal to its runtime/v1 binding on the Go
+// route.
+
+import sha256
+import sha512
+
+let block256 = 64
+let block512 = 128
+
+// hashOf is the hash alg: 256 is SHA-256, any other value SHA-512.
+func hashOf(alg int, s string) string {
+	if alg == 256 {
+		sha256.Sum(s)
+	} else {
+		sha512.Sum(s)
+	}
+}
+
+// pad is key XOR fill, extended with fill to block bytes, as RFC 2104's
+// inner and outer pads write it.
+func pad(key string, block int, fill byte) string {
+	let mut b = MakeSlice[byte](block)
+	for i in 0..block {
+		let k = if i < key.Len() { key[i] } else { byte(0) }
+		b = b.Append(k ^ fill)
+	}
+	b.Text()
+}
+
+// hmac is RFC 2104's HMAC of message under key: hash((key ^ opad) ||
+// hash((key ^ ipad) || message)), the key hashed first when it is longer
+// than the block.
+func hmac(alg int, block int, key string, message string) string {
+	let k = if key.Len() > block { hashOf(alg, key) } else { key }
+	let inner = hashOf(alg, pad(k, block, byte(0x36))+message)
+	hashOf(alg, pad(k, block, byte(0x5c))+inner)
+}
+
+// hmac256Body is sum256: HMAC-SHA-256's 32-byte tag.
+func hmac256Body(key string, message string) string { hmac(256, block256, key, message) }
+
+// hmac512Body is sum512: HMAC-SHA-512's 64-byte tag.
+func hmac512Body(key string, message string) string { hmac(512, block512, key, message) }
+
+// equalBody is Equal: a == b, comparing every byte of equal-length texts.
+func equalBody(a string, b string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	let mut diff = byte(0)
+	for i in 0..a.Len() {
+		diff = diff | (a[i] ^ b[i])
+	}
+	diff == byte(0)
+}
+
+// HmacAgreesWithGo: hmac256Body, hmac512Body and equalBody equal their
+// runtime/v1 bindings on drawn keys and messages.
+law HmacAgreesWithGo(key string, message string) {
+	hmac256Body(key, message) == sum256(key, message) && hmac512Body(key, message) == sum512(key, message) && equalBody(key, message) == Equal(key, message) && equalBody(key, key) == Equal(key, key)
+}

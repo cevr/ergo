@@ -43,6 +43,11 @@ extern go github.com/cevr/ergo/runtime/v1.Op type Op[A, F] {
 	Held() []A,
 	// Unread is the arguments of each call no Calls read, oldest first.
 	Unread() []A,
+	// WaitCall waits until Unread is not empty: it returns at once when a
+	// call no Calls read was recorded, and else parks until the next call.
+	// A held call is recorded before it waits, so WaitCall returns while
+	// it is held. The wait parks: a VirtualClock moves past it.
+	WaitCall(),
 }
 
 // Unanswered is the report a test that ends now would fail with: for each
@@ -183,17 +188,24 @@ law ReleaseAnswersOldestFirst(k string, j string, a int) {
 // Script and the operation, which is the report a test that ended then
 // would fail with; once a Release answers it, Unanswered is "". Calls
 // marks the calls read: Unread is the calls since. The Script's package
-// qualifies its type text, so the law reads the text around it; the
-// whole text is TestScriptHeldCallFailsTheTest's (lower).
+// qualifies its type text (testing, or main when the law runs in the
+// package's own directory), so the law reads the text around it; the
+// whole text is TestScriptHeldCallFailsTheTest's (lower). The law waits
+// for the call with WaitCall, not for a time: the task sleeps before it
+// calls, and WaitCall parks, so the VirtualClock moves past the sleep and
+// a held call is recorded and held at once.
 law ScriptNamesTheHeldCall(k string) {
 	let s = Script[probe]{}
 	s.Get.Hold()
 	let c = NewVirtualClock(0)
 	with context { probe: s, time.Scheduler: c } {
-		let t = task.Go() { probe.Get(k) }
-		time.Scheduler.Sleep(1s)
+		let t = task.Go() {
+			time.Scheduler.Sleep(1s)
+			probe.Get(k)
+		}
+		s.Get.WaitCall()
 		let report = Unanswered()
-		let named = strings.HasPrefix(report, "testing.Script[") && strings.HasSuffix(report, "probe]: Get has a held call that no Release answered")
+		let named = strings.Contains(report, "Script[") && strings.HasSuffix(report, "probe]: Get has a held call that no Release answered")
 		let unread = s.Get.Unread().Len() == 1 && s.Get.Calls().Len() == 1 && s.Get.Unread().Len() == 0
 		s.Get.Release(func(key string) int fails Absent { 0 })
 		let _ = t.Wait() catch {

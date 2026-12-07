@@ -1,0 +1,15 @@
+// A closure captures a let mut local that the frame writes after the
+// capture, and the literal is not proved non-escaping, so captureGuard
+// refuses it (fromcheck/closures.ergo:522).
+import collections
+
+func Main(argc int) int {
+	let mut n = 0
+	let s = collections.FromSlice([]int{1, 2, 3})
+	s(func(v int) bool {
+		n = n + v
+		true
+	})
+	n = n + 10
+	n
+}

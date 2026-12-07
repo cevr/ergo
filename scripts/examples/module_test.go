@@ -287,7 +287,7 @@ func TestModuleProgramWorkloadPackage(t *testing.T) {
 
 // The layout of a program of packages: its binary is cmd/NAME/main.ergo,
 // cmd holds only binaries' folders, each with its main.ergo, and a package
-// folder holds .ergo files and package folders only.
+// folder holds .ergo files, an optional ergo.gen, and package folders.
 func TestModuleProgramLayout(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -300,7 +300,7 @@ func TestModuleProgramLayout(t *testing.T) {
 		{map[string]string{"cmd/walker/main.ergo": "#!/bin/sh\n", "cmd/notes.txt": "x\n"}, "cmd/notes.txt is not a folder"},
 		{map[string]string{"cmd/walker/lib.ergo": "#!/bin/sh\n"}, "no cmd/walker/main.ergo"},
 		{map[string]string{"cmd/walker/main.ergo": "#!/bin/sh\n", "cmd/serve/lib.ergo": "#!/bin/sh\n"}, "no cmd/serve/main.ergo"},
-		{map[string]string{"cmd/walker/main.ergo": "#!/bin/sh\n", "walk/notes.txt": "x\n"}, "unexpected walk/notes.txt; a package folder holds .ergo files and package folders"},
+		{map[string]string{"cmd/walker/main.ergo": "#!/bin/sh\n", "walk/notes.txt": "x\n"}, "unexpected walk/notes.txt; a package folder holds .ergo files, an optional ergo.gen, and package folders"},
 		{map[string]string{"cmd/walker/main.ergo": "#!/bin/sh\n", "stray.txt": "x\n"}, "unexpected stray.txt; a program of packages holds"},
 	} {
 		f := newFixture(t)

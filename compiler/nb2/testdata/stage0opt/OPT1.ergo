@@ -1,0 +1,16 @@
+// stage0opt OPT1: a call that passes a pure function literal for its
+// callback parameter goes to the callee's known variant (lower/known.go):
+// the callback is a plain func(int) int called directly, and the entry
+// poll is dropped.
+func fold(n int, f func(int) int) int {
+	let mut acc = 0
+	for i in 0..n {
+		acc = acc + f(i)
+	}
+	acc
+}
+
+func Main(argc int) string {
+	let got = fold(10, func(i int) int { i * i })
+	if got == 285 { "ok\n" } else { "FAIL \(got)\n" }
+}

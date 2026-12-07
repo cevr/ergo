@@ -1,0 +1,9 @@
+// A catch whose value is used yields one from every path of each arm
+// (rows.md, Catch 7): this arm's if has no else.
+type Fault {}
+
+func boom() int fails Fault { Fault }
+
+func f(b bool) int {
+	boom() catch { case Fault: if b { 1 } }
+}

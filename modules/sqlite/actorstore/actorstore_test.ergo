@@ -68,9 +68,9 @@ func runCrashableCounter(db sqlite.DB, actorID string, initial int, policy super
 			}
 			machines.Enter[int]{Next: s + sig}
 		},
-		After: func(s int) option.Option[Timeout[int]] {
+		After: func(s int) option.Option[machines.Timeout[int]] {
 			if s > 0 && s < 100 {
-				option.Some[Timeout[int]]{Value: Timeout[int]{In: 10s, Signal: 99}}
+				option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 10s, Signal: 99}}
 			} else {
 				option.None
 			}
@@ -198,7 +198,7 @@ func runFencedLeaseRejectsStaleWriter() bool needs go.Foreign {
 			Step:    func(s int, sig int) machines.Decision[int, int] {
 				machines.Emit[int, int]{Next: s + sig, Output: sig}
 			},
-			After: func(s int) option.Option[Timeout[int]] {
+			After: func(s int) option.Option[machines.Timeout[int]] {
 				let _ = s
 				option.None
 			},

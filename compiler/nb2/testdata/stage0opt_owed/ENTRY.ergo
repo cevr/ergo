@@ -1,0 +1,52 @@
+// stage0opt_owed ENTRY: a computed machine entry that is a call of a
+// builder whose body is a function literal gets a Go function of the
+// uniform shape that calls the step's functions directly, not a closure
+// called indirectly (lower/entrycopy.go, l.knownEntryCall).
+import machines
+
+type Phase = Open{N int} | Saved{N int}
+type Sig = Add{N int} | Save{}
+
+func step(s Phase, e Sig) Decision[Phase, int] {
+	match (s, e) {
+	case (Open as o, Add as a):
+		Stay[Phase]{Open{o.N + a.N}}
+	case (Open as o, Save):
+		Enter[Phase]{Saved{o.N}}
+	case (Saved as d, Add as a):
+		Enter[Phase]{Open{d.N + a.N}}
+	case (_, _):
+		Ignore
+	}
+}
+
+func wrap_step(f own func(s Phase, e Sig) Decision[Phase, int]) func(s Phase, e Sig) Decision[Phase, int] {
+	func(s Phase, e Sig) Decision[Phase, int] { f(s, e) }
+}
+
+type M machine[Phase, Sig] {
+	initial: Open{0},
+	step:    wrap_step(step),
+}
+
+func nOf(s Phase) int {
+	match s {
+	case Open as o:
+		o.N
+	case Saved as v:
+		v.N
+	}
+}
+
+func Main(argc int) string {
+	let o = machines.Run(M, []Sig{Add{2}, Add{3}, Save}) catch {
+	case machines.Rejected:
+		return "rejected\n"
+	}
+	let got = nOf(machines.LastState(o))
+	if got == 5 {
+		"ok\n"
+	} else {
+		"FAIL \(got)\n"
+	}
+}

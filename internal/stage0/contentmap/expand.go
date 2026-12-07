@@ -2,6 +2,7 @@ package contentmap
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cevr/ergo/internal/stage0/check"
@@ -427,7 +428,7 @@ func expandOneDerive(
 			if td, ok := gd.(*syntax.TypeDecl); ok && td.Name != nil && td.Name.Name == pd.target {
 				declaredTargetType = true
 			}
-			if _, collision := declsByName[name]; collision {
+			if generatedCollides(gd, name, declsByName, genFile) {
 				res.Diags = append(res.Diags, diagAtNode(pd.fileIdx, pd.file, pd.expr, check.CodeType,
 					fmt.Sprintf("%s is already declared in this package: the derive of %s generates it", name, pd.target)))
 				res.Record.Records = append(res.Record.Records, rec)
@@ -591,6 +592,51 @@ func collectNodeIdents(root syntax.Node) []string {
 		return true
 	})
 	return out
+}
+
+// generatedCollides reports whether gd, a declaration of name that a
+// derive generated into gen, collides with a declaration of the package.
+// A function whose first parameter is a named type declared in the
+// package shares its name with the functions on other types, as the
+// checker lets it (types.md, Methods 3): it collides only with a
+// declaration of name that is not a function or is a function on the
+// same type. Any other declaration collides with every one of its name.
+func generatedCollides(gd syntax.Decl, name string, declsByName map[string][]syntax.Decl, gen *syntax.File) bool {
+	prior := declsByName[name]
+	on := memberType(gd, declsByName, gen)
+	if on == "" {
+		return len(prior) > 0
+	}
+	for _, d := range prior {
+		if _, fn := d.(*syntax.FuncDecl); !fn || memberType(d, declsByName, gen) == on {
+			return true
+		}
+	}
+	return false
+}
+
+// memberType is the name of the type of d's first parameter when d is a
+// function and that type is declared in the package or in gen, else "".
+func memberType(d syntax.Decl, declsByName map[string][]syntax.Decl, gen *syntax.File) string {
+	fd, ok := d.(*syntax.FuncDecl)
+	if !ok || fd.Recv != nil || fd.Type == nil || fd.Type.Params == nil || len(fd.Type.Params.List) == 0 {
+		return ""
+	}
+	id, ok := fd.Type.Params.List[0].Type.(*syntax.Ident)
+	if !ok {
+		return ""
+	}
+	for _, td := range declsByName[id.Name] {
+		if _, ok := td.(*syntax.TypeDecl); ok {
+			return id.Name
+		}
+	}
+	for _, g := range gen.Decls {
+		if td, ok := g.(*syntax.TypeDecl); ok && slices.Contains(declDeclaredNames(td), id.Name) {
+			return id.Name
+		}
+	}
+	return ""
 }
 
 func declDeclaredNames(d syntax.Decl) []string {

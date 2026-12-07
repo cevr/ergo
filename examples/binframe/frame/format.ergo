@@ -1,0 +1,101 @@
+// Package frame defines a length-prefixed, IEEE CRC-32 checked binary frame
+// protocol and an incremental stream decoder machine.
+//
+// Wire layout of one frame:
+//
+//	magic(4) = "BFRM" | kind(1) | length(4, big-endian) | payload(length) | crc32(4, big-endian)
+//
+// The CRC-32 checksum covers magic, kind, length, and payload.
+
+import option
+
+// Magic opens every frame on the wire.
+let Magic = "BFRM"
+
+// HeaderSize is the fixed byte length of magic, kind, and length.
+let HeaderSize = 9
+
+// TrailerSize is the fixed byte length of the trailing IEEE CRC-32.
+let TrailerSize = 4
+
+// MaxPayload is the largest payload a single frame may carry.
+let MaxPayload = 4096
+
+// Kind classifies a frame on the wire.
+type Kind = Data{} | Ping{} | Ack{} | Close{}
+
+// Frame is one decoded or encoded protocol frame.
+type Frame {
+	Kind    Kind,
+	Payload string,
+}
+
+// BadMagic reports bytes that do not begin with Magic.
+type BadMagic {}
+
+// Truncated reports an incomplete frame when the stream ends.
+type Truncated {
+	Need int,
+	Have int,
+}
+
+// ChecksumMismatch reports a frame whose IEEE CRC-32 does not match.
+type ChecksumMismatch {
+	Expected uint32,
+	Got      uint32,
+}
+
+// FrameTooLarge reports a frame whose payload exceeds MaxPayload.
+type FrameTooLarge { Size int }
+
+// BadKind reports an unknown wire kind tag after CRC verification.
+type BadKind { Code byte }
+
+// DecodeError is the closed union of frame decoding failures.
+type DecodeError = BadMagic | Truncated | ChecksumMismatch | FrameTooLarge | BadKind
+
+// KindName returns the canonical lowercase name of k.
+func KindName(k Kind) string {
+	match k {
+	case Data:
+		"data"
+	case Ping:
+		"ping"
+	case Ack:
+		"ack"
+	case Close:
+		"close"
+	}
+}
+
+// ParseKind parses a canonical frame kind name.
+func ParseKind(s string) option.Option[Kind] {
+	match s {
+	case "data":
+		option.Some{Data}
+	case "ping":
+		option.Some{Ping}
+	case "ack":
+		option.Some{Ack}
+	case "close":
+		option.Some{Close}
+	case _:
+		option.None
+	}
+}
+
+// Explain formats a DecodeError for diagnostics and CLI errors.
+func Explain(err DecodeError) string {
+	match err {
+	case BadMagic:
+		"bad magic: expected BFRM"
+	case Truncated as t:
+		"truncated frame: need \(t.Need) bytes, have \(t.Have)"
+	case ChecksumMismatch as c:
+		"checksum mismatch: expected \(c.Expected), got \(c.Got)"
+	case FrameTooLarge as l:
+		"frame too large: \(l.Size) bytes exceeds \(MaxPayload)"
+	case BadKind as k:
+		"unknown frame kind: \(int(k.Code))"
+	}
+}

@@ -57,8 +57,10 @@ let kCaughtArg = 5
 let kCaughtArgOnly = 6
 
 // site is one place where a site exceeds a clause of kind: its node and
-// the elements outside the written clause.
-type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, block bool, depth int, decl []dense.ID[store.TKey] }
+// the elements outside the written clause; what is the subject of a
+// charge's message, "" for the call or expression at the node (a
+// release names its Close: releases.ergo).
+type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, block bool, depth int, decl []dense.ID[store.TKey], what string }
 
 type rowEnv {
 	types   dense.Col[store.PNode, dense.Opt[store.TKey]],
@@ -73,6 +75,16 @@ type rowEnv {
 	// Wired); -1 for any other node.
 	wired     dense.Col[store.PNode, int],
 	wiredRows []expr.DecodeRow,
+	// wiredNeeds is the index in wiredNeedsRows of a call of a generic
+	// function whose needs row writes wired[P], with that row
+	// instantiated (expr.Typer WiredNeeds); -1 for any other node.
+	wiredNeeds     dense.Col[store.PNode, int],
+	wiredNeedsRows []expr.DecodeRow,
+	// closes is the needs row of the Close of each type of the package
+	// that has one with a capability, by the receiver's index in the pool;
+	// recBy is each record of the package by name (releases.ergo).
+	closes Map[uint32, []dense.ID[store.TKey]],
+	recBy  Map[string, int],
 	// builds is the typer's Builds: each with try C of a named context
 	// with its header's fails row.
 	builds []expr.DecodeRow,
@@ -142,6 +154,9 @@ type walker {
 	// caughtBy is the call of each kCaughtArg site's argument, by the
 	// argument's node index.
 	caughtBy Map[int, dense.ID[syntax.Node]],
+	// releases is whether the walk charges releases (releases.ergo): a
+	// function declaration's body.
+	releases bool,
 }
 
 type declItem { decl uint32, fnIdx int, file int, pos int }
@@ -258,6 +273,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	let mut ls = dense.ColWithCap[store.PNode, int](rows)
 	let mut ds = dense.ColWithCap[store.PNode, int](rows)
 	let mut ws = dense.ColWithCap[store.PNode, int](rows)
+	let mut wn = dense.ColWithCap[store.PNode, int](rows)
 	let mut is = dense.ColWithCap[store.PNode, int](if facts { rows } else { 0 })
 	for _ in 0..rows {
 		dense.Push(&ts, dense.NoID[store.TKey]())
@@ -266,6 +282,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		dense.Push(&ls, -1)
 		dense.Push(&ds, -1)
 		dense.Push(&ws, -1)
+		dense.Push(&wn, -1)
 		if facts {
 			dense.Push(&is, -1)
 		}
@@ -302,18 +319,26 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 			dense.SetOf(&ws, d.Call, i)
 		}
 	}
+	for i, d in t.WiredNeeds {
+		if dense.In(wn, d.Call) {
+			dense.SetOf(&wn, d.Call, i)
+		}
+	}
 	for c in t.Caps {
 		if dense.In(ks, c.Call) {
 			dense.SetOf(&ks, c.Call, dense.OptOf(c.T))
 		}
 	}
-	let (failures, failureSet, errSteps) = errorTypes(s, k, t.Lits)
+	let (failures, failureSet, typeSteps) = errorTypes(s, k, t.Lits)
 	let mut recSet = Map[string, bool]{}
 	for r in k.Recs {
 		if !r.Op {
 			recSet[r.Name] = true
 		}
 	}
+	// The tables' steps: the error types' and the releases'.
+	let (closes, recBy, relSteps) = releaseTables(s, k)
+	let errSteps = addSat(typeSteps, relSteps)
 	let base = addSat(addSat(store.PoolSpent(s), uint32(expr.Steps(t))), errSteps)
 	let mut items = []declItem{}
 	for idx, f in k.Fns {
@@ -343,24 +368,28 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		items[ord] = declItem{..items[ord], decl: uint32(ord)}
 	}
 	let env = rowEnv{
-		types:      ts,
-		calls:      cs,
-		caps:       ks,
-		lits:       ls,
-		litRows:    t.Lits,
-		decs:       ds,
-		decRows:    t.Decodes,
-		wired:      ws,
-		wiredRows:  t.Wired,
-		builds:     t.Builds,
-		headers:    t.Headers,
-		provides:   t.Provides,
-		failures:   failures,
-		failureSet: failureSet,
-		recSet:     recSet,
-		facts:      facts,
-		insts:      is,
-		instRows:   t.Insts,
+		types:          ts,
+		calls:          cs,
+		caps:           ks,
+		lits:           ls,
+		litRows:        t.Lits,
+		decs:           ds,
+		decRows:        t.Decodes,
+		wired:          ws,
+		wiredRows:      t.Wired,
+		wiredNeeds:     wn,
+		wiredNeedsRows: t.WiredNeeds,
+		closes:         closes,
+		recBy:          recBy,
+		builds:         t.Builds,
+		headers:        t.Headers,
+		provides:       t.Provides,
+		failures:       failures,
+		failureSet:     failureSet,
+		recSet:         recSet,
+		facts:          facts,
+		insts:          is,
+		instRows:       t.Insts,
 	}
 	if base > limit {
 		let verdict = store.JoinBodyMeters(base, []store.BodyMeter{}, limit)
@@ -420,6 +449,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	if !verdict.Refused {
 		out = out.Concat(machineEntries(env, s, k, bodyCap))
 		out = out.Concat(contextBuilds(env, s, k, bodyCap))
+		out = out.Concat(embedCollisions(env, s, k))
 	}
 	let mut withs = []WithFact{}
 	if !verdict.Refused {
@@ -456,6 +486,7 @@ func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from in
 		catching:   option.None,
 		catchFails: false,
 		caughtBy:   Map[int, dense.ID[syntax.Node]]{},
+		releases:   false,
 	}
 	for idx in from..to {
 		out = out.Append(checkBody(env, &w, s, k, items[idx], bodyCap))
@@ -469,6 +500,7 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 	w.withs = []WithFact{}
 	w.lit = false
 	w.inLaw = false
+	w.releases = false
 	w.rowParams = []bool{}
 	w.result = option.None
 	let f = k.Fns[item.fnIdx]
@@ -537,9 +569,12 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 					w.known = []bool{ek, uk}
 					w.tries = 0
 					w.sites = []site{}
+					w.releases = true
+					takenParams(env, w, s, k, f, ops)
 					if !w.meter.Out {
 						body(env, w, s, k, b.Value)
 					}
+					w.releases = false
 					if !w.meter.Out {
 						ds = report(w, s, k, f, fd)
 					}
@@ -854,9 +889,9 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		let plain = syntax.KindOf(tr, y) == syntax.KCallExpr && plainTry(k, w.file, x, y)
 		let bound = plain && blockBound(env, w, s, k, y)
 		if plain && !bound && infallibleCall(env, w, s, k, y) {
-			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 		} else if !plain && syntax.KindOf(tr, y) == syntax.KCallExpr && litInfallible(env, w, s, k, x, y) {
-			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
@@ -867,7 +902,7 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				// The block binds the callee's whole row, and binds it
 				// empty: keep(1) { 2 } cannot fail (Error rows 6).
 				let mut sites = w.sites[0:at]
-				sites = sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
+				sites = sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 				for i in at..w.sites.Len() {
 					sites = sites.Append(w.sites[i])
 				}
@@ -918,6 +953,11 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			return
 		}
 		walk(env, w, s, k, syntax.NodeAt(tr, int(c)))
+	}
+	if kind == syntax.KVarSpec {
+		ownedLet(env, w, s, k, syntax.VarSpecOf(tr, x))
+	} else if kind == syntax.KCompositeLit {
+		replacedFields(env, w, s, k, x, syntax.CompositeLitOf(tr, x))
 	}
 }
 
@@ -1134,11 +1174,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
 				buildFails(env, w, k, syntax.Item(tr, c.Args, i))
 			}
-			if env.facts {
-				withFacts(env, w, s, k, x, c, b.Value)
-			} else {
-				withBlock(env, w, s, k, b.Value)
-			}
+			withFacts(env, w, s, k, x, c, b.Value)
 			return
 		}
 		if syntax.KindOf(tr, b.Value) != syntax.KBlockStmt || !blockParam(env, w, s, k, x, c) {
@@ -1184,7 +1220,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	if dense.In(env.caps, n) {
 		match dense.Unpack(dense.Of(env.caps, n)) {
 		case option.Some[dense.ID[store.TKey]] as cap:
-			charge(w, s, x, cap.Value)
+			charge(w, s, x, cap.Value, "")
 		case option.None:
 		}
 	}
@@ -1206,13 +1242,15 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		if ops.Len() < 3 {
 			return
 		}
-		let uses = store.OperandsOf(s, ops[ops.Len()-1])
+		// A wired[P] of the callee's needs row is the capabilities of its
+		// argument's wire form (expr.Typer WiredNeeds; types.md, Codecs 9).
+		let uses = if dense.In(env.wiredNeeds, n) && dense.Of(env.wiredNeeds, n) >= 0 { env.wiredNeedsRows[dense.Of(env.wiredNeeds, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-1]) }
 		if checkSimple(w, s, uses) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
 			for u in uses {
 				if w.meter.Out {
 					return
 				}
-				charge(w, s, x, u)
+				charge(w, s, x, u, "")
 			}
 		} else if w.frames.Len() > 0 {
 			instCharges(env, w, s, n, uses, 0)
@@ -1240,7 +1278,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			if caught {
 				w.catchFails = errs.Len() > 0
 			} else if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
-				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
+				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 			}
 		}
 	case option.None:
@@ -1374,8 +1412,8 @@ func instCharges(env rowEnv, w mut walker, s store.Store, n dense.ID[store.PNode
 }
 
 // charge records that the call x charges cap: a site when the capability
-// row does not hold it.
-func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[store.TKey]) {
+// row does not hold it, what its message's subject ("" for the call).
+func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[store.TKey], what string) {
 	if !step(w, uint32(1)) {
 		return
 	}
@@ -1385,7 +1423,7 @@ func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[s
 	if !w.known[kUses] || hasRowID(w.useIDs, cap) {
 		return
 	}
-	w.sites = w.sites.Append(site{at: x, kind: kUses, extra: []dense.ID[store.TKey]{cap}, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses})
+	w.sites = w.sites.Append(site{at: x, kind: kUses, extra: []dense.ID[store.TKey]{cap}, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses, what: what})
 }
 
 // escape records that the failures errs escape at x: a site with the ones
@@ -1404,8 +1442,25 @@ func escape(w mut walker, x dense.ID[syntax.Node], errs []dense.ID[store.TKey]) 
 		}
 	}
 	if extra.Len() > 0 {
-		w.sites = w.sites.Append(site{at: x, kind: kErrors, extra: extra, lit: w.lit, block: w.block, depth: w.depth, decl: w.errs})
+		w.sites = w.sites.Append(site{at: x, kind: kErrors, extra: extra, lit: w.lit, block: w.block, depth: w.depth, decl: w.errs, what: ""})
 	}
+}
+
+// WiredNeedsAreCharged: a call of a generic function whose needs row
+// writes wired[T] charges the capabilities of its argument's wire form
+// (expr.Typer WiredNeeds; types.md, Codecs 9): those n's Wire needs, or none.
+law WiredNeedsAreCharged(n int) {
+	let needy = (n%2+2)%2 == 0
+	let src = "type A { Use() }\ntype Bad { Text string }\ntype Lv { name string }\n\nfunc ParseLv(s string) Lv fails Bad { Lv{name: s} }\n\nfunc Wire(l Lv) string\(if needy { " needs A" } else { "" }) { l.name }\n\nfunc rt[T wire](v T) T needs wired[T] { v }\n\nfunc G() Lv {\n\trt(Lv{name: \"x\"})\n}\n"
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	let mut got = []string{}
+	for d in ds {
+		got = got.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	if !needy {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.Index(src, "rt(Lv")) S102 this call requires A, which is not in the capability row of function G and no with provides it; write: func G() Lv needs A"}
 }
 
 func runRowsSrc(src string, limit uint32, threads int) (int, uint32, []diag.Diag, store.BudgetVerdict) {

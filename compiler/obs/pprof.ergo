@@ -1,3 +1,4 @@
+import bits
 import strings
 import zlib
 
@@ -35,7 +36,7 @@ func PprofProto(p Profile) []byte {
 				let mut loc = field([]byte{}, 1, next)
 				loc = field(loc, 3, l.Pc)
 				if l.Fn >= 0 && l.Fn < p.Funcs.Len() {
-					loc = msg(loc, 4, field(field([]byte{}, 1, uint64(l.Fn+1)), 2, uint64(l.Line)))
+					loc = msg(loc, 4, field(field([]byte{}, 1, uint64(l.Fn+1)), 2, bits.Unsigned64(int64(l.Line))))
 				}
 				locBytes = msg(locBytes, 4, loc)
 				next
@@ -51,7 +52,7 @@ func PprofProto(p Profile) []byte {
 		fn = field(fn, 2, strs.id(f.Def))
 		fn = field(fn, 3, strs.id(f.Symbol))
 		fn = field(fn, 4, strs.id(f.File))
-		fn = field(fn, 5, uint64(f.Line))
+		fn = field(fn, 5, bits.Unsigned64(int64(f.Line)))
 		out = msg(out, 5, fn)
 	}
 	for s in strs.strs {

@@ -1,5 +1,5 @@
-law github.com/cevr/ergo/modules/simd/scan.CountByteIsTheKernel validated by eval with github.com/cevr/ergo/modules/simd/kernel@b71cdc866174 h1:zVOQVnZMJT/OmU8ra2MYRjha6ACg1/+IYbpfHVak3l8=
-law github.com/cevr/ergo/modules/simd/scan.IndexAny2IsTheKernel validated by eval with github.com/cevr/ergo/modules/simd/kernel@cbcd53a88ef5 h1:hjlGWNu4dpETJ+kCAJaC5FlKW+yfQ8Sm7/1m8jfPePM=
-law github.com/cevr/ergo/modules/simd/scan.IndexByteIsTheKernel validated by eval with github.com/cevr/ergo/modules/simd/kernel@aa69398911f3 h1:/wYED0xbAfpDr9qqmX3tOEE7miib1ZO1cmSrIXNFT8s=
-law github.com/cevr/ergo/modules/simd/scan.IndexOutsideIsTheKernel validated by eval with github.com/cevr/ergo/modules/simd/kernel@a84996ea4948 h1:+d1zr9oWpZ01pXFJoEjzqQgMYbwed3sCVH8XdOTtqWw=
-law github.com/cevr/ergo/modules/simd/scan.QuoteScanIsScalar validated by eval with github.com/cevr/ergo/modules/simd/kernel@341c65f71692 h1:8IBUNUHP/igBaoNRQjmcsZThmH1M3efol7jb9UG1THc=
+law github.com/cevr/ergo/modules/simd/scan.CountByteIsTheKernel skipped with github.com/cevr/ergo/modules/simd/kernel@b71cdc866174,go1.27.4 h1:uaZa6U5AUH2pytRTyNeefgZUCLj98iimfbqRYD0wOlw=
+law github.com/cevr/ergo/modules/simd/scan.IndexAny2IsTheKernel skipped with github.com/cevr/ergo/modules/simd/kernel@cbcd53a88ef5,go1.27.4 h1:gbHwohqVFnx6X7v7QN8JPiHoKQBLP76Y5OCuXGQvsdY=
+law github.com/cevr/ergo/modules/simd/scan.IndexByteIsTheKernel skipped with github.com/cevr/ergo/modules/simd/kernel@aa69398911f3,go1.27.4 h1:Gle4n2orek7cZ1RpgskXrUBqI7/yK4bLmWfQC0zCxks=
+law github.com/cevr/ergo/modules/simd/scan.IndexOutsideIsTheKernel skipped with github.com/cevr/ergo/modules/simd/kernel@a84996ea4948,go1.27.4 h1:Q8X3YzZh9fhvOtSFbwuk29ONhIls9hjstrYrcjN5qWU=
+law github.com/cevr/ergo/modules/simd/scan.QuoteScanIsScalar skipped with github.com/cevr/ergo/modules/simd/kernel@341c65f71692,go1.27.4 h1:v+55YISUAnP+hqq4VhhEAC5pcgCrmvYSnt7J8E5QgE4=

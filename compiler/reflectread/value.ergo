@@ -1,3 +1,4 @@
+import bits
 import dense
 import go math
 import slices
@@ -211,13 +212,13 @@ func AddMapVal(vs mut ValueStore, tid dense.ID[TypeTag], entries []uint32) dense
 
 func appendBEUint64(dst []byte, v uint64) []byte {
 	dst.Append(byte(v >> 56)).
-		Append(byte(v >> 48)).
-		Append(byte(v >> 40)).
-		Append(byte(v >> 32)).
-		Append(byte(v >> 24)).
-		Append(byte(v >> 16)).
-		Append(byte(v >> 8)).
-		Append(byte(v))
+		Append(byte(v >> 48 & 0xff)).
+		Append(byte(v >> 40 & 0xff)).
+		Append(byte(v >> 32 & 0xff)).
+		Append(byte(v >> 24 & 0xff)).
+		Append(byte(v >> 16 & 0xff)).
+		Append(byte(v >> 8 & 0xff)).
+		Append(byte(v & 0xff))
 }
 
 func appendRankString(dst []byte, s string) []byte {
@@ -650,8 +651,8 @@ law RankOrdersNegativeBelowPositive(x int, y int) {
 	let mut m = NewMetaTable()
 	let tInt = AddType(&m, TypeSpec{Kind: KindInt, PkgPath: "", Name: "int", KeyOrLen: uint32(0), Elem: NoIndex})
 	let mut vs = NewValueStore()
-	let va = AddScalarVal(&vs, tInt, uint64(a))
-	let vb = AddScalarVal(&vs, tInt, uint64(b))
+	let va = AddScalarVal(&vs, tInt, bits.Unsigned64(int64(a)))
+	let vb = AddScalarVal(&vs, tInt, bits.Unsigned64(int64(b)))
 	let view = StoreView{Meta: m, Values: vs}
 	let ra = RankValue(view, []byte{}, va, 1)
 	let rb = RankValue(view, []byte{}, vb, 1)

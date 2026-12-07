@@ -1,8 +1,13 @@
 // Pure-Ergo Go-to-Ergo declaration, signature, and type mapper matching
 // internal/gobind/map.go and Decls/ownTypeMethods semantics over SoA tables.
 
+import compiler/check/modcheck
+import compiler/driver
 import compiler/gofacts
 import dense
+import filepath
+import fs
+import fstest
 import option
 import slices
 import strconv
@@ -51,23 +56,13 @@ func IsKeyword(name string) bool {
 	}
 }
 
-// IsPredeclared reports whether name is predeclared in the universe or prelude scope.
+// IsPredeclared reports whether name is in scope with no import: a
+// universe type, constraint or built-in (the checker's universe less error,
+// uintptr, complex64, complex128, with, go and wire), or Map. The former
+// prelude's names live in std packages, which a binding imports.
 func IsPredeclared(name string) bool {
-	if name == "_" || name == "error" || name == "uintptr" || name == "complex64" || name == "complex128" || name == "with" || name == "go" || name == "wire" {
-		return false
-	}
 	match name {
-	case "Map", "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64", "duration", "byte", "rune", "comparable", "true", "false", "len", "hash", "encode", "decode", "embedded", "wired":
-		true
-	case "Option", "Some", "None", "Seq", "Ambient", "AlarmClock", "Alarms", "TestAmbient", "TestDirectory", "TestFolderHandle", "TestFolder", "TestLoopback", "Scheduler", "LiveScheduler", "NewLiveScheduler", "Random", "Unsatisfied", "NoMatch", "Writer", "Reader", "Console":
-		true
-	case "WireWrongKind", "WireNull", "WireBool", "WireNumber", "WireString", "WireList", "WireObject", "WireEnd", "WireKind", "WireMissingField", "WireUnknownTag", "WireOmittable", "WireNullable", "WireBare", "WireNumberText", "WireMembers":
-		true
-	case "Hashing", "Structural", "Hash", "Equal", "NormalForm", "NormalKey", "Get", "Put", "Delete", "Take", "Clone", "Len", "Using", "MakeMap", "Stored", "Range", "CallSite", "Context", "AsWritten":
-		true
-	case "Enter", "Stay", "Emit", "Ignore", "Reject", "Done", "Tell", "Decision", "Never", "Absurd", "Timeout", "Machine", "InputMachine", "Closer", "Keeping":
-		true
-	case "noMatch", "unsatisfied", "wireMissingField", "wireUnknownTag", "wireWrongKind", "liveOnly":
+	case "Map" | "bool" | "string" | "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16" | "uint32" | "uint64" | "float32" | "float64" | "duration" | "byte" | "rune" | "comparable" | "true" | "false" | "len" | "hash" | "encode" | "decode" | "embedded" | "wired":
 		true
 	case _:
 		false
@@ -1160,7 +1155,7 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 	if needStr == " needs go.Foreign" && !ss.ctxParam && hostActs(ctx, target) {
 		match gofacts.HostOf(ctx.ET, target) {
 		case option.Some{Value: e}:
-			needStr = " needs Ambient"
+			needStr = " needs " + placeholdStd("core") + ".Ambient"
 			ms.host = e.Reason
 		case option.None:
 		}
@@ -1186,6 +1181,62 @@ func mapFuncDecl(ctx MapContext, ms mut mapperState, fnName string, sigID uint32
 	}
 	out = out + needStr
 	mappedFuncResult{ergo: out, variadic: sr.variadic, ctx: ss.ctxParam}
+}
+
+// HostCallNamesCoreAmbient: a binding of a host call (its gofacts host row
+// acts) charges core.Ambient, qualified, with its import, and the rendered
+// file checks on a std root that has no prelude.ergo, so it names no
+// prelude name.
+law HostCallNamesCoreAmbient() {
+	let path = "github.com/cevr/ergo/runtime/v1/hostfs"
+	let target = path + ".Stat"
+	let mut gt = NewGoTypeTable()
+	let tStr = AddType(&gt, TypeSpec{Kind: TKBasic, BasicKind: BString, BasicName: "string", Name: "string", PkgPath: "", PkgName: "", TypeText: "string", ShortText: "string", Elem: NoIndex, Key: NoIndex, ArrLen: uint32(0), Underlying: NoIndex, RecvType: NoIndex, RecvName: "", Flags: uint32(0)})
+	let tInt = AddType(&gt, TypeSpec{Kind: TKBasic, BasicKind: BInt, BasicName: "int", Name: "int", PkgPath: "", PkgName: "", TypeText: "int", ShortText: "int", Elem: NoIndex, Key: NoIndex, ArrLen: uint32(0), Underlying: NoIndex, RecvType: NoIndex, RecvName: "", Flags: TFFlagBasicInteger | TFFlagBasicNumeric})
+	let tErr = AddType(&gt, TypeSpec{Kind: TKNamed, BasicKind: BInvalid, BasicName: "", Name: "error", PkgPath: "", PkgName: "", TypeText: "error", ShortText: "error", Elem: NoIndex, Key: NoIndex, ArrLen: uint32(0), Underlying: NoIndex, RecvType: NoIndex, RecvName: "", Flags: TFFlagIsError})
+	let tSig = AddType(&gt, TypeSpec{Kind: TKSignature, BasicKind: BInvalid, BasicName: "", Name: "", PkgPath: "", PkgName: "", TypeText: "func(name string) (int, error)", ShortText: "", Elem: NoIndex, Key: NoIndex, ArrLen: uint32(0), Underlying: NoIndex, RecvType: NoIndex, RecvName: "", Flags: uint32(0)})
+	SetTypeParams(&gt, tSig, []GoParamRec{GoParamRec{Name: InternTypeStr(&gt, "name"), Type: tStr}})
+	SetTypeResults(&gt, tSig, []GoParamRec{GoParamRec{Name: InternTypeStr(&gt, ""), Type: tInt}, GoParamRec{Name: InternTypeStr(&gt, ""), Type: tErr}})
+	let mut gd = NewGoDeclTable()
+	let _ = AddGoDecl(&gd, GKFunc, path, "hostfs", "Stat", tSig, "func Stat(name string) (int, error)", target, DFFlagExported)
+	let mut ctx = DefaultMapContext(gt, gd)
+	let host = match gofacts.HostOf(ctx.ET, target) {
+	case option.Some{e}:
+		e
+	case option.None:
+		return false
+	}
+	ctx.Ledger = gofacts.ParseGuardLines("fact " + gofacts.HostKey(target) + " validated by guard with " + ctx.Toolchain + " " + gofacts.HostDigest(host, ctx.Toolchain) + "\n")
+	let ds = Decls(ctx, path)
+	let text = Render(path, "hostfs", "go1.27 linux/amd64", "", ds) catch { case RenderError: return false }
+	strings.Contains(text, "\nimport core\n") && strings.Contains(text, "fails go.Error needs core.Ambient\n") && checkedWithoutPrelude(text) == ""
+}
+// checkedWithoutPrelude is the diagnostics the checker reports on a
+// binding's text as the package example.com/hostfs, over a std root that
+// has builtin.ergo, the package core and no prelude.ergo; "" when it checks.
+func checkedWithoutPrelude(text string) string {
+	let mem = fstest.NewMemory()
+	let files = []string{"/std/builtin.ergo", "/std/core/types.ergo", "/ws/ergo.mod", "/ws/hostfs/hostfs.ergo"}
+	let texts = []string{"// builtin\n", "type Ambient {\n\tambient(),\n}\n", "module example.com\n", text}
+	for i, p in files {
+		mem.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: return "cannot make " + p }
+		mem.WriteFile(p, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "cannot write " + p }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/ws", []string{"./hostfs"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return "cannot discover"
+		}
+		let r = modcheck.Check(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return "cannot check"
+		}
+		let mut out = if r.Checked { "" } else { "not checked\n" }
+		for f in r.Diagnostics {
+			out = out + f.Code + ": " + f.Message + "\n"
+		}
+		out
+	}
 }
 
 // TypeText formats a struct or interface body string for name and lines.
@@ -1766,7 +1817,7 @@ func Decls(ctx MapContext, pkgPath string) []Decl {
 // IsBinderRejectsKeywordsAndPredeclared: keywords and universe names are rejected while ordinary ASCII identifiers are kept.
 law IsBinderRejectsKeywordsAndPredeclared() {
 		!IsBinder("") && !IsBinder("_") && !IsBinder("type") && !IsBinder("map") && !IsBinder("Map") &&
-		!IsBinder("int") && !IsBinder("string") && !IsBinder("Option") && IsBinder("error") &&
+		!IsBinder("int") && !IsBinder("string") && !IsBinder("len") && IsBinder("error") &&
 		IsBinder("wire") && IsBinder("x") && IsBinder("buf2")
 }
 

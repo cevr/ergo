@@ -1,0 +1,18 @@
+// A recursion at the same instance ends, and so does a chain of aliases.
+type List[T] { next Option[List[T]], v T }
+
+type A = B
+
+type B = int
+
+func depth[T](x T, n int) int {
+	if n == 0 {
+		return 0
+	}
+	1 + depth(x, n-1)
+}
+
+func main() needs Console {
+	let b A = 2
+	Console.Println("\(depth(b, 3))")
+}

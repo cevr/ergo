@@ -1,0 +1,137 @@
+{
+  "about": "Mutants of compiler/obs/memory (wf10 S-H-LEDGER-OBS-MEMORY): the in-memory obs.Store, obs.Recorder and obs.Machine implementations, each killed by the obs contract laws run under compiler/obs/memory.",
+  "mutants": [
+    {
+      "name": "obs-memory-create-skips-objects",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Create",
+      "from": "state{objects: st.objects.Put(string(id), object{kind: obs.Prefix(k), header: header, segments: \"\"}), order: st.order.Append(string(id))}",
+      "to": "state{objects: st.objects, order: st.order.Append(string(id))}",
+      "rule": "Create stores the created object in the store's object map so later reads and exports find it.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-memory-create-skips-order",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Create",
+      "from": "order: st.order.Append(string(id))}",
+      "to": "order: st.order}",
+      "rule": "Create records each new object's id in the store's creation order so Ids lists it.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    },
+    {
+      "name": "obs-memory-append-prepends",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Append",
+      "from": "segments: o.Value.segments + text}",
+      "to": "segments: text + o.Value.segments}",
+      "rule": "Append writes each segment after the object's existing segments, preserving append order.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-memory-append-rejects-found",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Append",
+      "from": "\tif !found {\n\t\treturn missing(id)\n\t}",
+      "to": "\tif found {\n\t\treturn missing(id)\n\t}",
+      "rule": "Append succeeds when the target object exists in the store rather than failing with NoObject.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-memory-segments-zero-size",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Segments",
+      "from": "\tlet r = obs.Decode(m.Text(), m.Size())",
+      "to": "\tlet r = obs.Decode(m.Text(), 0)",
+      "rule": "Segments decodes all mapped bytes of the object's segments rather than truncating to zero.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-memory-export-omits-id",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Export",
+      "from": "\t\"memory:\" + string(id) + \"/\" + name",
+      "to": "\t\"memory:\" + name",
+      "rule": "Export returns a path containing the object's id.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.ExportIsUnderItsObject"
+      ]
+    },
+    {
+      "name": "obs-memory-export-alters-name",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Export",
+      "from": "\t\"memory:\" + string(id) + \"/\" + name",
+      "to": "\t\"memory:\" + string(id) + \"/\" + name + \".bak\"",
+      "rule": "Export returns a path ending in the exported file's name.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.ExportIsUnderItsObject"
+      ]
+    },
+    {
+      "name": "obs-memory-ids-empty",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Ids",
+      "from": "\tfor id in s.state.Get().order {",
+      "to": "\tfor id in []string{} {",
+      "rule": "Ids returns every object id recorded in the store's order.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.StoreIdsAreUniquePrefixes"
+      ]
+    },
+    {
+      "name": "obs-memory-usage-empty-kinds",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Usage",
+      "from": "\tfor k in []obs.Kind{obs.Recording, obs.Experiment, obs.Stops} {",
+      "to": "\tfor k in []obs.Kind{} {",
+      "rule": "Usage reports a StoreRow for each obs object kind.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Observe.HostAnswersAlone"
+      ]
+    },
+    {
+      "name": "obs-memory-get-misses-present",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "get",
+      "from": "\tcase Some[object] as o:\n\t\to.Value",
+      "to": "\tcase Some[object]:\n\t\tmissing(id)",
+      "rule": "get returns the stored object when its id is present in the store.",
+      "killers": [
+        "compiler/obs/memory:law:obs.Store.SegmentsReadBack"
+      ]
+    },
+    {
+      "name": "obs-memory-record-allows-partial-run",
+      "origin": "wf10 S-H-LEDGER-OBS-MEMORY",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Record",
+      "from": "\t\tif !profile.Whole(found.Value.Run) {",
+      "to": "\t\tif profile.Whole(found.Value.Run) {",
+      "rule": "Record refuses any run given to NewRecorder that is not whole (profile.Whole).",
+      "killers": [
+        "compiler/obs/memory:law:obs.Recorder.RunsAreWhole"
+      ]
+    }
+  ]
+}

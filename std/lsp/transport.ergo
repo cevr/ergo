@@ -46,19 +46,19 @@ type Transport {
 
 	law DrainsToEOF() {
 		Send("{}") catch {
-		case _:
+		case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 			return false
 		}
 		let mut reads = 0
 		for reads < 64 {
 			let msg = Read() catch {
-			case _:
+			case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 				return false
 			}
 			match msg {
 			case option.None:
 				let again = Read() catch {
-				case _:
+				case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 					return false
 				}
 				match again {
@@ -289,7 +289,7 @@ func Close(t LiveTransport) {
 func makeSeededLiveTransport() LiveTransport {
 	let lt = NewLive(256)
 	SendClient(lt, "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}") catch {
-	case _:
+	case TransportClosed:
 	}
 	CloseClient(lt)
 	lt
@@ -324,33 +324,33 @@ law StdioFramesChunkInvariant(a string, b string, cut1 int, cut2 int) {
 	let rec = io.NewRecorder()
 	let st = NewStdioTransportFrom(src, rec, DefaultLimits())
 	let m1 = st.Read() catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 		return false
 	}
 	let m2 = st.Read() catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 		return false
 	}
 	let m3 = st.Read() catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 		return false
 	}
 	st.Send(p1) catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 		return false
 	}
 	st.Send(p2) catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 		return false
 	}
 	st.Close()
 	let sentWire = rec.Text()
 	let parsed1 = ParseFrame(sentWire, DefaultLimits()) catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame:
 		return false
 	}
 	let parsed2 = ParseExactFrame(parsed1.Rest, DefaultLimits()) catch {
-	case _:
+	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame:
 		return false
 	}
 	let got1 = match m1 {

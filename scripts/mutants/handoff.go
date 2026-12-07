@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/cevr/ergo/internal/ergobuild"
 	"github.com/cevr/ergo/scripts/mutants/anchor"
@@ -182,10 +185,34 @@ func isNativeErgoKiller(absRoot, id string) bool {
 	return ergoPackage(absRoot, suite)
 }
 
+// delegatedChunkRows is how many rows of a ledger one ergo test
+// --mutants call judges, and delegatedChunkDeadline how long such a call
+// may run before its process group is stopped. One unbounded call for all
+// rows of a ledger ran 74 minutes with no verdict on a loaded host
+// (wf10-hel); a chunk that is cut now costs its deadline, and its rows go
+// to the Go judge.
+const (
+	delegatedChunkRows     = 8
+	delegatedChunkDeadline = 20 * time.Minute
+)
+
+// runDelegatedErgoJobs is runDelegatedErgoChunks with the default chunk
+// size and deadline.
 func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool, jobs []Job, log io.Writer) ([]Result, []Job, error) {
+	return runDelegatedErgoChunks(ctx, ergoBin, root, fresh, jobs, log, delegatedChunkRows, delegatedChunkDeadline)
+}
+
+// runDelegatedErgoChunks judges the .ergo rows of jobs with ergo test
+// --mutants, rows at a time, each call under deadline. The rows a call
+// does not judge (skipped, absent from its report, or the whole chunk when
+// the deadline cut the call) come back as fallback jobs for the Go judge.
+func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh bool, jobs []Job, log io.Writer, rows int, deadline time.Duration) ([]Result, []Job, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, jobs, err
+	}
+	if rows < 1 {
+		rows = 1
 	}
 	var allResults []Result
 	var fallback []Job
@@ -194,63 +221,69 @@ func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool,
 		if len(j.Ledger.Mutants) == 0 {
 			continue
 		}
-		byName := make(map[string]*Mutant, len(j.Ledger.Mutants))
-		parts := make([]string, 0, len(j.Ledger.Mutants))
-		for _, m := range j.Ledger.Mutants {
-			byName[m.Name] = m
-			parts = append(parts, regexp.QuoteMeta(m.Name))
-		}
-		pattern := "^(" + strings.Join(parts, "|") + ")$"
 		absLedger, err := filepath.Abs(j.Path)
 		if err != nil {
 			return nil, nil, err
 		}
 		ledgerDir := filepath.Dir(filepath.Dir(absLedger))
-
-		args := []string{"test", "--mutants", "--json", "--run", pattern}
-		if fresh {
-			args = append(args, "--fresh")
-		}
-		args = append(args, ledgerDir)
-
-		if log != nil {
-			fmt.Fprintf(log, "handoff: delegating %d .ergo row(s) of %s to %s test --mutants\n", len(j.Ledger.Mutants), j.Path, filepath.Base(ergoBin))
-		}
-		cmd := exec.CommandContext(ctx, ergoBin, args...)
-		cmd.Dir = absRoot
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		runErr := cmd.Run()
-
-		var rep nativeMutantReport
-		if decErr := json.Unmarshal(stdout.Bytes(), &rep); decErr != nil {
-			return nil, nil, fmt.Errorf("delegated ergo test --mutants (%s): %v (err=%v, stderr=%s)", j.Path, decErr, runErr, strings.TrimSpace(stderr.String()))
-		}
-
-		seen := map[string]bool{}
 		var missing []*Mutant
-		for _, v := range rep.Results {
-			m, ok := byName[v.Name]
-			if !ok {
-				continue
+		for chunk := range slices.Chunk(j.Ledger.Mutants, rows) {
+			byName := make(map[string]*Mutant, len(chunk))
+			parts := make([]string, 0, len(chunk))
+			for _, m := range chunk {
+				byName[m.Name] = m
+				parts = append(parts, regexp.QuoteMeta(m.Name))
 			}
-			if v.Status == "skipped" {
-				missing = append(missing, m)
-				seen[v.Name] = true
-				continue
+			pattern := "^(" + strings.Join(parts, "|") + ")$"
+			args := []string{"test", "--mutants", "--json", "--run", pattern}
+			if fresh {
+				args = append(args, "--fresh")
 			}
-			r := convertNativeVerdict(absRoot, j.Path, m, v)
-			allResults = append(allResults, r)
-			seen[v.Name] = true
+			args = append(args, ledgerDir)
+
 			if log != nil {
-				fmt.Fprintf(log, "%s: %s %s %s (%.0f s, %d run, %d stopped, %d covering)\n",
-					r.Name, r.Status, r.Killer, r.Reason, r.Seconds, len(r.Ran), len(r.Stopped), r.Covering)
+				fmt.Fprintf(log, "handoff: delegating %d of %d .ergo row(s) of %s to %s test --mutants (deadline %s)\n", len(chunk), len(j.Ledger.Mutants), j.Path, filepath.Base(ergoBin), deadline)
 			}
-		}
-		for _, m := range j.Ledger.Mutants {
-			if !seen[m.Name] {
-				missing = append(missing, m)
+			call := runDelegatedChunk(ctx, ergoBin, absRoot, args, log, deadline)
+			if call.err != nil {
+				return nil, nil, fmt.Errorf("delegated ergo test --mutants (%s): %v", j.Path, call.err)
+			}
+			if call.cut {
+				if log != nil {
+					fmt.Fprintf(log, "handoff: %d row(s) of %s cut at the deadline %s; the Go judge takes them\n", len(chunk), j.Path, deadline)
+				}
+				missing = append(missing, chunk...)
+				continue
+			}
+
+			var rep nativeMutantReport
+			if decErr := json.Unmarshal(call.stdout, &rep); decErr != nil {
+				return nil, nil, fmt.Errorf("delegated ergo test --mutants (%s): %v (err=%v, stderr=%s)", j.Path, decErr, call.runErr, strings.TrimSpace(call.stderr))
+			}
+
+			seen := map[string]bool{}
+			for _, v := range rep.Results {
+				m, ok := byName[v.Name]
+				if !ok {
+					continue
+				}
+				if v.Status == "skipped" {
+					missing = append(missing, m)
+					seen[v.Name] = true
+					continue
+				}
+				r := convertNativeVerdict(absRoot, j.Path, m, v)
+				allResults = append(allResults, r)
+				seen[v.Name] = true
+				if log != nil {
+					fmt.Fprintf(log, "%s: %s %s %s (%.0f s, %d run, %d stopped, %d covering)\n",
+						r.Name, r.Status, r.Killer, r.Reason, r.Seconds, len(r.Ran), len(r.Stopped), r.Covering)
+				}
+			}
+			for _, m := range chunk {
+				if !seen[m.Name] {
+					missing = append(missing, m)
+				}
 			}
 		}
 		if len(missing) > 0 {
@@ -264,6 +297,81 @@ func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool,
 		}
 	}
 	return allResults, fallback, nil
+}
+
+// delegatedCall is what one ergo test --mutants call left: its standard
+// output, the tail of its standard error, how it ended, and whether the
+// deadline cut it (its output is then no report). err is set when the
+// call could not start or the run was interrupted.
+type delegatedCall struct {
+	stdout []byte
+	stderr string
+	runErr error
+	cut    bool
+	err    error
+}
+
+// runDelegatedChunk runs ergoBin with args in dir as the leader of its own
+// process group, its standard error copied to log as it comes. At the
+// deadline, or when ctx ends, the group is stopped, and what the call left
+// in groups of their own is reaped by its token (reap_linux.go).
+func runDelegatedChunk(ctx context.Context, ergoBin, dir string, args []string, log io.Writer, deadline time.Duration) delegatedCall {
+	var stdout bytes.Buffer
+	errTail := &tail{}
+	cmd := exec.Command(ergoBin, args...)
+	cmd.Dir = dir
+	token := strconv.FormatUint(execTokens.Add(1), 10)
+	cmd.Env = append(os.Environ(), execTokenVariable+"="+token)
+	cmd.Stdout = &stdout
+	cmd.Stderr = errTail
+	if log != nil {
+		cmd.Stderr = io.MultiWriter(log, errTail)
+	}
+	// A process the call leaves behind may hold a pipe: Wait gives up on
+	// it a second after the leader exits, and the group stop below ends it.
+	cmd.WaitDelay = time.Second
+	ownGroup(cmd)
+	subreaper()
+	unlock := starting()
+	if err := cmd.Start(); err != nil {
+		unlock()
+		return delegatedCall{err: err}
+	}
+	track(cmd.Process.Pid)
+	unlock()
+	var mu sync.Mutex
+	exited, cut := false, false
+	stop := func(byDeadline bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !exited {
+			cut = cut || byDeadline
+			stopGroup(cmd.Process)
+		}
+	}
+	timer := time.AfterFunc(deadline, func() { stop(true) })
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			stop(false)
+		case <-done:
+		}
+	}()
+	runErr := cmd.Wait()
+	close(done)
+	timer.Stop()
+	mu.Lock()
+	stopGroup(cmd.Process)
+	exited = true
+	mu.Unlock()
+	untrack(cmd.Process.Pid)
+	reapAfter(token)
+	call := delegatedCall{stdout: stdout.Bytes(), stderr: errTail.String(), runErr: runErr, cut: cut}
+	if ctx.Err() != nil && !cut {
+		call.err = fmt.Errorf("interrupted: %v", ctx.Err())
+	}
+	return call
 }
 
 func convertNativeVerdict(absRoot, ledgerPath string, m *Mutant, v nativeMutantVerdict) Result {
