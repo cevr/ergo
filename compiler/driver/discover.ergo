@@ -229,7 +229,41 @@ func loadCompanionAssets(modRoot string, patterns []string) []content.CompanionA
 			out = out.Append(content.CompanionAsset{Path: rel, Bytes: text.Bytes()})
 		}
 	}
-	out
+	let sorted = slices.SortFunc(out, func(a content.CompanionAsset, b content.CompanionAsset) int { strings.Compare(a.Path, b.Path) })
+	sorted
+}
+
+// DiscoverAssetSortsCompanionsCanonically: rule.Companions pattern order
+// never changes the companion list, and Companions arrives strictly sorted
+// by path (docs/spec/content-mappers.md, Core contract 2).
+law DiscoverAssetSortsCompanionsCanonically(a string, b string) {
+	let m = fstest.NewMemory()
+	let files = []string{"/mod/queries/users.sql", "/mod/alpha/a.sql", "/mod/zeta/z.sql"}
+	let bodies = []string{"select 1", b, a}
+	for i in 0..files.Len() {
+		m.MkdirAll(filepath.Dir(files[i])) catch { case fs.Denied | fs.Failed: return false }
+		m.WriteFile(files[i], bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let fwd = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build alpha/*.sql zeta/*.sql\n") catch { case RuleParseError: return false }
+	let rev = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build zeta/*.sql alpha/*.sql\n") catch { case RuleParseError: return false }
+	let req = func(rules []MapRule) DiscoverRequest {
+		DiscoverRequest{ModRoot: "/mod", ModName: "demo", PackageDir: "/mod/pkg", PackagePath: "demo/pkg", ImportPath: "../queries/users.sql", Rules: rules}
+	}
+	let forward = with context { fs.Files: m } {
+		DiscoverAsset(req(fwd)) catch { case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError: return false }
+	}
+	let reverse = with context { fs.Files: m } {
+		DiscoverAsset(req(rev)) catch { case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError: return false }
+	}
+	let fc = forward.Companions
+	let rc = reverse.Companions
+		fc.Len() == 2 && rc.Len() == 2 &&
+		fc[0].Path == "alpha/a.sql" && fc[1].Path == "zeta/z.sql" &&
+		rc[0].Path == "alpha/a.sql" && rc[1].Path == "zeta/z.sql" &&
+		strings.Compare(fc[0].Path, fc[1].Path) < 0 &&
+		strings.Compare(rc[0].Path, rc[1].Path) < 0 &&
+		fc[0].Bytes == b.Bytes() && fc[1].Bytes == a.Bytes() &&
+		rc[0].Bytes == b.Bytes() && rc[1].Bytes == a.Bytes()
 }
 
 func hasGlobMeta(pattern string) bool {
