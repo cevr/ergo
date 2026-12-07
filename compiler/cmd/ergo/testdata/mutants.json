@@ -590,6 +590,42 @@
       "killers": ["compiler/cmd/ergo:law:FixHoistKeepsMeaning"]
     },
     {
+      "name": "lint-layout-ceiling-ratchet-always-present",
+      "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "ceilingRatchetAt",
+      "from": "\tcase fs.NotFound:\n\t\treturn false\n",
+      "to": "\tcase fs.NotFound:\n\t\treturn true\n",
+      "rule": "A ceiling ratchet is what asks for a rule's count: with no file the rule stays off, and reading a missing file as present counts every ceiling rule on every tree.",
+      "killers": [
+        "compiler/cmd/ergo:LintCmdHoldsCeilingOfDefaultOffRule"
+      ]
+    },
+    {
+      "name": "lint-layout-ceiling-enabled-at-off",
+      "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "enableCeilings",
+      "from": "\t\t\tseverities[idx] = if ok && meta.Default != lint.SeverityOff { meta.Default } else { lint.SeverityWarning }",
+      "to": "\t\t\tseverities[idx] = if ok && meta.Default != lint.SeverityOff { lint.SeverityOff } else { lint.SeverityWarning }",
+      "rule": "A ratcheted rule is turned on at its own default severity, so its sites are counted.",
+      "killers": [
+        "compiler/cmd/ergo:LintCmdHoldsCeilingOfDefaultOffRule"
+      ]
+    },
+    {
+      "name": "lint-layout-ceiling-at-the-ceiling-fails",
+      "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "holdCeilings",
+      "from": "\t\tif n > ceiling {",
+      "to": "\t\tif n >= ceiling {",
+      "rule": "A rule's sites at its ceiling are held; only one above the ceiling fails the run.",
+      "killers": [
+        "compiler/cmd/ergo:LintCmdHoldsCeilingOfDefaultOffRule"
+      ]
+    },
+    {
       "name": "cmd-ergo-mutants-checkinputs",
       "origin": "wf10 V-MUTANTS-EMPTYCHECKINPUTS-FIX",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
