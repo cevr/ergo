@@ -1,103 +1,52 @@
 import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
 import option
 
 // ProjectID uniquely identifies a project view aggregating durable threads.
-type ProjectID string
+type ProjectID = memory.ProjectID
 
-// LogSeq is the strictly increasing sequence number of an event in an append-only EventLog.
-type LogSeq int
+// LogSeq aliases the memory store's strictly increasing StoredEvent sequence number.
+type LogSeq = int
 
 // ReasonContextFull indicates the session handed off because its context window filled up.
-type ReasonContextFull {}
+type ReasonContextFull = memory.ReasonContextFull
 
 // ReasonLoginChanged indicates the session handed off across a credential/login boundary.
-type ReasonLoginChanged {}
+type ReasonLoginChanged = memory.ReasonLoginChanged
 
 // ReasonModelChanged indicates the session handed off across a model boundary.
-type ReasonModelChanged {}
+type ReasonModelChanged = memory.ReasonModelChanged
 
 // ReasonOperatorHandoff indicates an explicit operator or recovery handoff between sessions.
-type ReasonOperatorHandoff {}
+type ReasonOperatorHandoff = memory.ReasonOperatorHandoff
 
 // HandoffReason classifies why one disposable session handed off to its successor.
-type HandoffReason = ReasonContextFull | ReasonLoginChanged | ReasonModelChanged | ReasonOperatorHandoff
+type HandoffReason = memory.HandoffReason
 
 // ItemWake identifies a wake signal addressed to a durable thread.
-type ItemWake {}
+type ItemWake = memory.ItemWake
 
 // ItemMonitor identifies a monitor subscription addressed to a durable thread.
-type ItemMonitor {}
+type ItemMonitor = memory.ItemMonitor
 
 // ItemSubagentParentage identifies a parent-child subagent link addressed to a durable thread.
-type ItemSubagentParentage {}
+type ItemSubagentParentage = memory.ItemSubagentParentage
 
 // ItemMail identifies a mail message addressed to a durable thread.
-type ItemMail {}
+type ItemMail = memory.ItemMail
 
 // ItemQuestion identifies a question/answer item addressed to a durable thread.
-type ItemQuestion {}
+type ItemQuestion = memory.ItemQuestion
 
 // ItemCommitment identifies an open commitment addressed to a durable thread.
-type ItemCommitment {}
+type ItemCommitment = memory.ItemCommitment
 
 // ThreadItemKind enumerates the durable thread-addressed item classes that outlive disposable sessions.
-type ThreadItemKind = ItemWake | ItemMonitor | ItemSubagentParentage | ItemMail | ItemQuestion | ItemCommitment
-
-// TurnCommitted records a completed turn on a session within a thread.
-type TurnCommitted {}
-
-// SessionHandedOff records an explicit handoff boundary from Prev to Next on a thread.
-type SessionHandedOff {
-	Prev   handle.SessionID,
-	Next   handle.SessionID,
-	Reason HandoffReason,
-}
-
-// ThreadAddressed records a durable item (wake, monitor, parentage, mail, question, commitment) addressed to ThreadID.
-type ThreadAddressed {
-	Kind  ThreadItemKind,
-	Key   string,
-	Value string,
-}
-
-// FactRecorded records a cited fact derived during execution.
-type FactRecorded {
-	Key   string,
-	Value string,
-}
-
-// FactSuperseded invalidates a prior cited fact (by Key and PriorSeq) and optionally records a replacement Value.
-type FactSuperseded {
-	Key      string,
-	PriorSeq LogSeq,
-	Value    string,
-}
-
-// EventPayload is the closed union of events recorded in the immutable append-only EventLog.
-type EventPayload = TurnCommitted | SessionHandedOff | ThreadAddressed | FactRecorded | FactSuperseded
-
-// LogEvent is one immutable entry in the append-only EventLog.
-type LogEvent {
-	Seq     LogSeq,
-	Project ProjectID,
-	Thread  handle.ThreadID,
-	Session handle.SessionID,
-	Payload EventPayload,
-}
-
-// EventLog is an immutable append-only sequence of LogEvents.
-type EventLog {
-	Events []LogEvent,
-}
-
-// EmptyLog returns an empty EventLog.
-func EmptyLog() EventLog {
-	EventLog{[]LogEvent{}}
-}
+type ThreadItemKind = memory.ThreadItemKind
 
 // LogCursor returns the highest sequence cursor in events (0 when empty).
-func LogCursor(events []LogEvent) LogSeq {
-	let mut cursor = LogSeq(0)
+func LogCursor(events []memory.StoredEvent) LogSeq {
+	let mut cursor = 0
 	for e in events {
 		if e.Seq > cursor {
 			cursor = e.Seq
@@ -106,24 +55,30 @@ func LogCursor(events []LogEvent) LogSeq {
 	cursor
 }
 
-// AppendLog returns a new EventLog with a fresh event appended at LogCursor(log.Events)+1 without mutating log.
-func AppendLog(log EventLog, project ProjectID, thread handle.ThreadID, session handle.SessionID, payload EventPayload) EventLog {
-	let nextSeq = LogCursor(log.Events) + LogSeq(1)
-	let mut copied = []LogEvent{}
-	for e in log.Events {
-		copied = copied.Append(e)
-	}
-	let ev = LogEvent{
-		Seq:     nextSeq,
-		Project: project,
-		Thread:  thread,
-		Session: session,
-		Payload: payload,
-	}
-	EventLog{copied.Append(ev)}
+type turnEventMeta {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
 }
 
-// SessionView is a pure derived projection of one disposable session from an EventLog.
+func turnEventOf(ev memory.Event) option.Option[turnEventMeta] {
+	match ev {
+	case memory.EvTurnCommitted as tc:
+		option.Some{turnEventMeta{Project: tc.Project, Thread: tc.Thread, Session: tc.Session}}
+	case memory.EvSessionHandedOff as sh:
+		option.Some{turnEventMeta{Project: sh.Project, Thread: sh.Thread, Session: sh.Session}}
+	case memory.EvThreadAddressed as ta:
+		option.Some{turnEventMeta{Project: ta.Project, Thread: ta.Thread, Session: ta.Session}}
+	case memory.EvFactRecorded as fr:
+		option.Some{turnEventMeta{Project: fr.Project, Thread: fr.Thread, Session: fr.Session}}
+	case memory.EvFactSuperseded as fs:
+		option.Some{turnEventMeta{Project: fs.Project, Thread: fs.Thread, Session: fs.Session}}
+	case memory.EvCommandAccepted | memory.EvThreadUpserted | memory.EvBranchEdgeAdded | memory.EvSubagentTreeSaved | memory.EvHandleOpened | memory.EvHandleHanded | memory.EvHandleSettled | memory.EvHandlesRetired | memory.EvSessionHandlesCancelled | memory.EvWakeUpserted | memory.EvWakeDelivered | memory.EvHoldUpserted | memory.EvQuestionSaved | memory.EvPoolAccountSaved | memory.EvResetClaimed | memory.EvOwnerPushSaved | memory.EvLimitSaved | memory.EvKernelSnapshotSaved | memory.EvKernelCutRecorded | memory.EvLeaseSaved | memory.EvBootReconciled | memory.EvRefusalRecorded | memory.EvMeterRecorded | memory.EvRunEnded | memory.EvRunPhase | memory.EvHoldSet | memory.EvHoldReleased | memory.EvUnitStepped | memory.EvPlanStepped | memory.EvLandLeased | memory.EvLandLeaseReleased | memory.EvExperimentRecorded | memory.EvMeasureSlotTaken | memory.EvMeasureSlotGiven:
+		option.None
+	}
+}
+
+// SessionView is a pure derived projection of one disposable session from the unified memory log.
 type SessionView {
 	Session       handle.SessionID,
 	Project       option.Option[ProjectID],
@@ -139,11 +94,11 @@ type SessionView {
 }
 
 // ProjectSession derives the pure SessionView for session from events.
-func ProjectSession(events []LogEvent, session handle.SessionID) SessionView {
+func ProjectSession(events []memory.StoredEvent, session handle.SessionID) SessionView {
 	let mut proj option.Option[ProjectID] = option.None
 	let mut thrd option.Option[handle.ThreadID] = option.None
-	let mut start = LogSeq(0)
-	let mut end = LogSeq(0)
+	let mut start = 0
+	let mut end = 0
 	let mut turns = 0
 	let mut facts = 0
 	let mut handedOff = false
@@ -152,9 +107,15 @@ func ProjectSession(events []LogEvent, session handle.SessionID) SessionView {
 	let mut reason option.Option[HandoffReason] = option.None
 
 	for e in events {
-		let mut relevant = e.Session == session
-		match e.Payload {
-		case SessionHandedOff as h:
+		let meta = match turnEventOf(e.Event) {
+		case option.None:
+			continue
+		case option.Some[turnEventMeta] as m:
+			m.Value
+		}
+		let mut relevant = meta.Session == session
+		match e.Event {
+		case memory.EvSessionHandedOff as h:
 			if h.Prev == session {
 				relevant = true
 				handedOff = true
@@ -165,30 +126,30 @@ func ProjectSession(events []LogEvent, session handle.SessionID) SessionView {
 				relevant = true
 				handedFrom = option.Some{h.Prev}
 			}
-		case TurnCommitted | ThreadAddressed | FactRecorded | FactSuperseded:
+		case memory.EvTurnCommitted | memory.EvThreadAddressed | memory.EvFactRecorded | memory.EvFactSuperseded | memory.EvCommandAccepted | memory.EvThreadUpserted | memory.EvBranchEdgeAdded | memory.EvSubagentTreeSaved | memory.EvHandleOpened | memory.EvHandleHanded | memory.EvHandleSettled | memory.EvHandlesRetired | memory.EvSessionHandlesCancelled | memory.EvWakeUpserted | memory.EvWakeDelivered | memory.EvHoldUpserted | memory.EvQuestionSaved | memory.EvPoolAccountSaved | memory.EvResetClaimed | memory.EvOwnerPushSaved | memory.EvLimitSaved | memory.EvKernelSnapshotSaved | memory.EvKernelCutRecorded | memory.EvLeaseSaved | memory.EvBootReconciled | memory.EvRefusalRecorded | memory.EvMeterRecorded | memory.EvRunEnded | memory.EvRunPhase | memory.EvHoldSet | memory.EvHoldReleased | memory.EvUnitStepped | memory.EvPlanStepped | memory.EvLandLeased | memory.EvLandLeaseReleased | memory.EvExperimentRecorded | memory.EvMeasureSlotTaken | memory.EvMeasureSlotGiven:
 		}
 		if !relevant {
 			continue
 		}
 		if proj == option.None {
-			proj = option.Some{e.Project}
+			proj = option.Some{meta.Project}
 		}
 		if thrd == option.None {
-			thrd = option.Some{e.Thread}
+			thrd = option.Some{meta.Thread}
 		}
-		if start == LogSeq(0) || e.Seq < start {
+		if start == 0 || e.Seq < start {
 			start = e.Seq
 		}
 		if e.Seq > end {
 			end = e.Seq
 		}
-		if e.Session == session {
-			match e.Payload {
-			case TurnCommitted:
+		if meta.Session == session {
+			match e.Event {
+			case memory.EvTurnCommitted:
 				turns = turns + 1
-			case FactRecorded | FactSuperseded:
+			case memory.EvFactRecorded | memory.EvFactSuperseded:
 				facts = facts + 1
-			case SessionHandedOff | ThreadAddressed:
+			case memory.EvSessionHandedOff | memory.EvThreadAddressed | memory.EvCommandAccepted | memory.EvThreadUpserted | memory.EvBranchEdgeAdded | memory.EvSubagentTreeSaved | memory.EvHandleOpened | memory.EvHandleHanded | memory.EvHandleSettled | memory.EvHandlesRetired | memory.EvSessionHandlesCancelled | memory.EvWakeUpserted | memory.EvWakeDelivered | memory.EvHoldUpserted | memory.EvQuestionSaved | memory.EvPoolAccountSaved | memory.EvResetClaimed | memory.EvOwnerPushSaved | memory.EvLimitSaved | memory.EvKernelSnapshotSaved | memory.EvKernelCutRecorded | memory.EvLeaseSaved | memory.EvBootReconciled | memory.EvRefusalRecorded | memory.EvMeterRecorded | memory.EvRunEnded | memory.EvRunPhase | memory.EvHoldSet | memory.EvHoldReleased | memory.EvUnitStepped | memory.EvPlanStepped | memory.EvLandLeased | memory.EvLandLeaseReleased | memory.EvExperimentRecorded | memory.EvMeasureSlotTaken | memory.EvMeasureSlotGiven:
 			}
 		}
 	}
@@ -264,7 +225,7 @@ func invalidateFacts(facts []CitedFact, key string, priorSeq LogSeq) []CitedFact
 	let mut kept = []CitedFact{}
 	for f in facts {
 		let matchesKey = f.Key == key
-		let matchesSeq = priorSeq > LogSeq(0) && f.CitedSeq == priorSeq
+		let matchesSeq = priorSeq > 0 && f.CitedSeq == priorSeq
 		if !matchesKey && !matchesSeq {
 			kept = kept.Append(f)
 		}
@@ -273,9 +234,9 @@ func invalidateFacts(facts []CitedFact, key string, priorSeq LogSeq) []CitedFact
 }
 
 // ProjectThread derives the pure ThreadView for thread, aggregating sessions in hand-off order while keeping thread-addressed items.
-func ProjectThread(events []LogEvent, thread handle.ThreadID) ThreadView {
+func ProjectThread(events []memory.StoredEvent, thread handle.ThreadID) ThreadView {
 	let mut proj option.Option[ProjectID] = option.None
-	let mut cursor = LogSeq(0)
+	let mut cursor = 0
 	let mut sessions = []handle.SessionID{}
 	let mut handoffs = []SessionHandoff{}
 	let mut active option.Option[handle.SessionID] = option.None
@@ -284,45 +245,52 @@ func ProjectThread(events []LogEvent, thread handle.ThreadID) ThreadView {
 	let mut cited = []CitedFact{}
 
 	for e in events {
-		if e.Thread != thread {
+		let meta = match turnEventOf(e.Event) {
+		case option.None:
+			continue
+		case option.Some[turnEventMeta] as m:
+			m.Value
+		}
+		if meta.Thread != thread {
 			continue
 		}
 		if proj == option.None {
-			proj = option.Some{e.Project}
+			proj = option.Some{meta.Project}
 		}
 		if e.Seq > cursor {
 			cursor = e.Seq
 		}
-		if string(e.Session) != "" {
-			sessions = appendUniqueSession(sessions, e.Session)
-			active = option.Some{e.Session}
+		if string(meta.Session) != "" {
+			sessions = appendUniqueSession(sessions, meta.Session)
+			active = option.Some{meta.Session}
 		}
-		match e.Payload {
-		case TurnCommitted:
+		match e.Event {
+		case memory.EvTurnCommitted:
 			turns = turns + 1
-		case SessionHandedOff as h:
+		case memory.EvSessionHandedOff as h:
 			sessions = appendUniqueSession(sessions, h.Prev)
 			sessions = appendUniqueSession(sessions, h.Next)
 			handoffs = handoffs.Append(SessionHandoff{Prev: h.Prev, Next: h.Next, Reason: h.Reason, Seq: e.Seq})
 			if string(h.Next) != "" {
 				active = option.Some{h.Next}
 			}
-		case ThreadAddressed as ta:
+		case memory.EvThreadAddressed as ta:
 			items = items.Append(ThreadItem{
 				Kind:     ta.Kind,
 				Key:      ta.Key,
 				Value:    ta.Value,
 				CitedSeq: e.Seq,
-				Session:  e.Session,
+				Session:  meta.Session,
 			})
-		case FactRecorded as fr:
-			cited = invalidateFacts(cited, fr.Key, LogSeq(0))
+		case memory.EvFactRecorded as fr:
+			cited = invalidateFacts(cited, fr.Key, 0)
 			cited = cited.Append(CitedFact{Key: fr.Key, Value: fr.Value, CitedSeq: e.Seq})
-		case FactSuperseded as fs:
+		case memory.EvFactSuperseded as fs:
 			cited = invalidateFacts(cited, fs.Key, fs.PriorSeq)
 			if fs.Value != "" {
 				cited = cited.Append(CitedFact{Key: fs.Key, Value: fs.Value, CitedSeq: e.Seq})
 			}
+		case memory.EvCommandAccepted | memory.EvThreadUpserted | memory.EvBranchEdgeAdded | memory.EvSubagentTreeSaved | memory.EvHandleOpened | memory.EvHandleHanded | memory.EvHandleSettled | memory.EvHandlesRetired | memory.EvSessionHandlesCancelled | memory.EvWakeUpserted | memory.EvWakeDelivered | memory.EvHoldUpserted | memory.EvQuestionSaved | memory.EvPoolAccountSaved | memory.EvResetClaimed | memory.EvOwnerPushSaved | memory.EvLimitSaved | memory.EvKernelSnapshotSaved | memory.EvKernelCutRecorded | memory.EvLeaseSaved | memory.EvBootReconciled | memory.EvRefusalRecorded | memory.EvMeterRecorded | memory.EvRunEnded | memory.EvRunPhase | memory.EvHoldSet | memory.EvHoldReleased | memory.EvUnitStepped | memory.EvPlanStepped | memory.EvLandLeased | memory.EvLandLeaseReleased | memory.EvExperimentRecorded | memory.EvMeasureSlotTaken | memory.EvMeasureSlotGiven:
 		}
 	}
 
@@ -379,8 +347,8 @@ func priorSessionForHandoff(tv ThreadView, next handle.SessionID) option.Option[
 }
 
 // BuildHandoff derives a HandoffPacket for starting session next on thread from the immutable event log.
-func BuildHandoff(log []LogEvent, thread handle.ThreadID, next handle.SessionID) HandoffPacket {
-	let tv = ProjectThread(log, thread)
+func BuildHandoff(events []memory.StoredEvent, thread handle.ThreadID, next handle.SessionID) HandoffPacket {
+	let tv = ProjectThread(events, thread)
 	HandoffPacket{
 		Thread:      thread,
 		PrevSession: priorSessionForHandoff(tv, next),
@@ -410,13 +378,19 @@ func appendUniqueThread(xs []handle.ThreadID, id handle.ThreadID) []handle.Threa
 }
 
 // ProjectOfThreads derives the pure ProjectView partitioning project's events across its threads.
-func ProjectOfThreads(events []LogEvent, project ProjectID) ProjectView {
-	let mut projEvents = []LogEvent{}
+func ProjectOfThreads(events []memory.StoredEvent, project ProjectID) ProjectView {
+	let mut projEvents = []memory.StoredEvent{}
 	let mut threadIDs = []handle.ThreadID{}
 	for e in events {
-		if e.Project == project {
+		let meta = match turnEventOf(e.Event) {
+		case option.None:
+			continue
+		case option.Some[turnEventMeta] as m:
+			m.Value
+		}
+		if meta.Project == project {
 			projEvents = projEvents.Append(e)
-			threadIDs = appendUniqueThread(threadIDs, e.Thread)
+			threadIDs = appendUniqueThread(threadIDs, meta.Thread)
 		}
 	}
 	let mut threads = []ThreadView{}
@@ -443,84 +417,101 @@ func lawAbsSeed(seed int) int {
 func lawReason(i int) HandoffReason {
 	match i % 4 {
 	case 0:
-		ReasonContextFull
+		memory.ReasonContextFull
 	case 1:
-		ReasonLoginChanged
+		memory.ReasonLoginChanged
 	case 2:
-		ReasonModelChanged
+		memory.ReasonModelChanged
 	case _:
-		ReasonOperatorHandoff
+		memory.ReasonOperatorHandoff
 	}
 }
 
 func lawItemKind(i int) ThreadItemKind {
 	match i % 6 {
 	case 0:
-		ItemWake
+		memory.ItemWake
 	case 1:
-		ItemMonitor
+		memory.ItemMonitor
 	case 2:
-		ItemSubagentParentage
+		memory.ItemSubagentParentage
 	case 3:
-		ItemMail
+		memory.ItemMail
 	case 4:
-		ItemQuestion
+		memory.ItemQuestion
 	case _:
-		ItemCommitment
+		memory.ItemCommitment
 	}
 }
 
-func lawPayload(i int) EventPayload {
+func lawCommand(i int, proj ProjectID, thrd handle.ThreadID, sess handle.SessionID) memory.Command {
 	match i % 5 {
 	case 0:
-		TurnCommitted
+		memory.CmdCommitTurn{Project: proj, Thread: thrd, Session: sess}
 	case 1:
-		ThreadAddressed{Kind: lawItemKind(i), Key: "k\(i)", Value: "v\(i)"}
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: sess, Kind: lawItemKind(i), Key: "k\(i)", Value: "v\(i)"}
 	case 2:
-		FactRecorded{Key: "fact-\(i % 3)", Value: "val-\(i)"}
+		memory.CmdRecordFact{Project: proj, Thread: thrd, Session: sess, Key: "fact-\(i % 3)", Value: "val-\(i)"}
 	case 3:
-		FactSuperseded{Key: "fact-\(i % 3)", PriorSeq: LogSeq(0), Value: "new-\(i)"}
+		memory.CmdSupersedeFact{Project: proj, Thread: thrd, Session: sess, Key: "fact-\(i % 3)", PriorSeq: 0, Value: "new-\(i)"}
 	case _:
-		SessionHandedOff{Prev: handle.SessionID("s\(i)"), Next: handle.SessionID("s\(i + 1)"), Reason: lawReason(i)}
+		memory.CmdHandOffSession{Project: proj, Thread: thrd, Session: sess, Prev: handle.SessionID("s\(i)"), Next: handle.SessionID("s\(i + 1)"), Reason: lawReason(i)}
 	}
 }
 
-// AppendPreservesPrefixAndCursorSuffix verifies that AppendLog never mutates prior snapshots, preserves the exact prefix, and appends at a strictly higher cursor.
+func execOneCmd(store memory.MemStore, id string, seq int, cmd memory.Command) bool {
+	let env = memory.Envelope{ID: memory.CommandID(id), Actor: "handoff", AtMs: int64(100 + seq), LeaseFence: option.None, Command: cmd}
+	let _ = memory.Execute(store, env) catch { case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed: return false }
+	true
+}
+
+func readAllEvents(store memory.MemStore) []memory.StoredEvent {
+	memory.Events(store, 0) catch { case memory.StoreFailed: []memory.StoredEvent{} }
+}
+
+// AppendPreservesPrefixAndCursorSuffix verifies that executing turn commands against MemStore never mutates prior event snapshots, preserves the exact prefix, and appends at strictly higher cursors.
 law AppendPreservesPrefixAndCursorSuffix(seed int) {
 	let x = lawAbsSeed(seed)
 	let steps = 1 + x%8
-	let mut log = EmptyLog()
+	let store = memory.New()
 	let mut i = 0
 	for i < steps {
-		let snap = log.Events
+		let snap = readAllEvents(store)
 		let snapCount = snap.Len()
 		let prevCursor = LogCursor(snap)
-		let mut copies = []LogEvent{}
+		let mut copies = []memory.StoredEvent{}
 		for e in snap {
 			copies = copies.Append(e)
 		}
 		let proj = ProjectID("proj-\((x + i) % 2)")
 		let thrd = handle.ThreadID("thrd-\((x + i) % 3)")
 		let sess = handle.SessionID("sess-\(i)")
-		let next = AppendLog(log, proj, thrd, sess, lawPayload(x+i))
-		if snap.Len() != snapCount || next.Events.Len() != snapCount+1 {
+		if !execOneCmd(store, "append-\(x)-\(i)", i, lawCommand(x+i, proj, thrd, sess)) {
+			return false
+		}
+		let next = readAllEvents(store)
+		if snap.Len() != snapCount || next.Len() <= snapCount {
 			return false
 		}
 		let mut j = 0
 		for j < snapCount {
-			if snap[j] != copies[j] || next.Events[j] != copies[j] {
+			if snap[j] != copies[j] || next[j] != copies[j] {
 				return false
 			}
 			j = j + 1
 		}
-		let appended = next.Events[snapCount]
-		if appended.Seq <= prevCursor || appended.Seq != prevCursor+LogSeq(1) {
+		let mut k = snapCount
+		let mut expectedSeq = prevCursor + 1
+		for k < next.Len() {
+			if next[k].Seq != expectedSeq || next[k].Seq <= prevCursor {
+				return false
+			}
+			expectedSeq = expectedSeq + 1
+			k = k + 1
+		}
+		if LogCursor(next) != next[next.Len()-1].Seq {
 			return false
 		}
-		if LogCursor(next.Events) != appended.Seq {
-			return false
-		}
-		log = next
 		i = i + 1
 	}
 	true
@@ -544,49 +535,61 @@ law ThreadSurvivesSessionHandoff(seed int) {
 	let s2 = handle.SessionID("s2-\(x)")
 	let s3 = handle.SessionID("s3-\(x)")
 
-	let mut log = EmptyLog()
-	log = AppendLog(log, proj, thrd, s1, TurnCommitted)
-	log = AppendLog(log, proj, thrd, s1, ThreadAddressed{Kind: ItemWake, Key: "wake-1", Value: "timer-fired"})
-	log = AppendLog(log, proj, thrd, s1, ThreadAddressed{Kind: ItemMonitor, Key: "mon-1", Value: "watch-ci"})
-	log = AppendLog(log, proj, thrd, s1, ThreadAddressed{Kind: ItemSubagentParentage, Key: "child-1", Value: "root"})
-	log = AppendLog(log, proj, thrd, s1, SessionHandedOff{Prev: s1, Next: s2, Reason: lawReason(x)})
-	log = AppendLog(log, proj, thrd, s2, TurnCommitted)
-	log = AppendLog(log, proj, thrd, s2, ThreadAddressed{Kind: ItemMail, Key: "mail-1", Value: "patch-ready"})
-	log = AppendLog(log, proj, thrd, s2, ThreadAddressed{Kind: ItemQuestion, Key: "q-1", Value: "use-native?"})
-	log = AppendLog(log, proj, thrd, s2, ThreadAddressed{Kind: ItemCommitment, Key: "commit-1", Value: "prove-laws"})
+	let store = memory.New()
+	let setup = []memory.Command{
+		memory.CmdCommitTurn{Project: proj, Thread: thrd, Session: s1},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: s1, Kind: memory.ItemWake, Key: "wake-1", Value: "timer-fired"},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: s1, Kind: memory.ItemMonitor, Key: "mon-1", Value: "watch-ci"},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: s1, Kind: memory.ItemSubagentParentage, Key: "child-1", Value: "root"},
+		memory.CmdHandOffSession{Project: proj, Thread: thrd, Session: s1, Prev: s1, Next: s2, Reason: lawReason(x)},
+		memory.CmdCommitTurn{Project: proj, Thread: thrd, Session: s2},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: s2, Kind: memory.ItemMail, Key: "mail-1", Value: "patch-ready"},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: s2, Kind: memory.ItemQuestion, Key: "q-1", Value: "use-native?"},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: s2, Kind: memory.ItemCommitment, Key: "commit-1", Value: "prove-laws"},
+	}
+	for idx, cmd in setup {
+		if !execOneCmd(store, "surv-\(x)-\(idx)", idx, cmd) {
+			return false
+		}
+	}
 
-	let pktBefore = BuildHandoff(log.Events, thrd, s3)
-	log = AppendLog(log, proj, thrd, s2, SessionHandedOff{Prev: s2, Next: s3, Reason: lawReason(x + 1)})
-	let tvAtHandoff = ProjectThread(log.Events, thrd)
-	log = AppendLog(log, proj, thrd, s3, TurnCommitted)
-	let pktAfter = BuildHandoff(log.Events, thrd, s3)
+	let pktBefore = BuildHandoff(readAllEvents(store), thrd, s3)
+	if !execOneCmd(store, "surv-\(x)-ho2", 20, memory.CmdHandOffSession{Project: proj, Thread: thrd, Session: s2, Prev: s2, Next: s3, Reason: lawReason(x + 1)}) {
+		return false
+	}
+	let tvAtHandoff = ProjectThread(readAllEvents(store), thrd)
+	if !execOneCmd(store, "surv-\(x)-t3", 21, memory.CmdCommitTurn{Project: proj, Thread: thrd, Session: s3}) {
+		return false
+	}
+	let evs = readAllEvents(store)
+	let pktAfter = BuildHandoff(evs, thrd, s3)
 
-	let sv1 = ProjectSession(log.Events, s1)
-	let sv2 = ProjectSession(log.Events, s2)
-	let tv = ProjectThread(log.Events, thrd)
+	let sv1 = ProjectSession(evs, s1)
+	let sv2 = ProjectSession(evs, s2)
+	let tv = ProjectThread(evs, thrd)
 
 	let sessionsAtHandoff = tvAtHandoff.Sessions.Len() == 3 && tvAtHandoff.Sessions[0] == s1 && tvAtHandoff.Sessions[1] == s2 && tvAtHandoff.Sessions[2] == s3
 	let sessionsMatch = sessionsAtHandoff && tv.Sessions.Len() == 3 && tv.Sessions[0] == s1 && tv.Sessions[1] == s2 && tv.Sessions[2] == s3
 	let handoffLinksOk = sv1.HandedOff && sv1.HandedOffTo == option.Some{s2} && sv2.HandedOffFrom == option.Some{s1} && sv2.HandedOff && sv2.HandedOffTo == option.Some{s3}
 	let itemsOk = tv.ThreadItems.Len() == 6 &&
-		hasThreadItem(tv.ThreadItems, ItemWake, "wake-1", "timer-fired", s1) &&
-		hasThreadItem(tv.ThreadItems, ItemMonitor, "mon-1", "watch-ci", s1) &&
-		hasThreadItem(tv.ThreadItems, ItemSubagentParentage, "child-1", "root", s1) &&
-		hasThreadItem(tv.ThreadItems, ItemMail, "mail-1", "patch-ready", s2) &&
-		hasThreadItem(tv.ThreadItems, ItemQuestion, "q-1", "use-native?", s2) &&
-		hasThreadItem(tv.ThreadItems, ItemCommitment, "commit-1", "prove-laws", s2)
+		hasThreadItem(tv.ThreadItems, memory.ItemWake, "wake-1", "timer-fired", s1) &&
+		hasThreadItem(tv.ThreadItems, memory.ItemMonitor, "mon-1", "watch-ci", s1) &&
+		hasThreadItem(tv.ThreadItems, memory.ItemSubagentParentage, "child-1", "root", s1) &&
+		hasThreadItem(tv.ThreadItems, memory.ItemMail, "mail-1", "patch-ready", s2) &&
+		hasThreadItem(tv.ThreadItems, memory.ItemQuestion, "q-1", "use-native?", s2) &&
+		hasThreadItem(tv.ThreadItems, memory.ItemCommitment, "commit-1", "prove-laws", s2)
 	let packetOk = pktBefore.PrevSession == option.Some{s2} &&
 		pktBefore.NextSession == s3 &&
 		pktBefore.ThreadItems.Len() == 6 &&
 		pktAfter.PrevSession == option.Some{s2} &&
 		pktAfter.Cursor == tv.Cursor
 
-	let kindsOk = ThreadItemsOfKind(tv, ItemWake).Len() == 1 &&
-		ThreadItemsOfKind(tv, ItemMonitor).Len() == 1 &&
-		ThreadItemsOfKind(tv, ItemSubagentParentage).Len() == 1 &&
-		ThreadItemsOfKind(tv, ItemMail).Len() == 1 &&
-		ThreadItemsOfKind(tv, ItemQuestion).Len() == 1 &&
-		ThreadItemsOfKind(tv, ItemCommitment).Len() == 1
+	let kindsOk = ThreadItemsOfKind(tv, memory.ItemWake).Len() == 1 &&
+		ThreadItemsOfKind(tv, memory.ItemMonitor).Len() == 1 &&
+		ThreadItemsOfKind(tv, memory.ItemSubagentParentage).Len() == 1 &&
+		ThreadItemsOfKind(tv, memory.ItemMail).Len() == 1 &&
+		ThreadItemsOfKind(tv, memory.ItemQuestion).Len() == 1 &&
+		ThreadItemsOfKind(tv, memory.ItemCommitment).Len() == 1
 
 	sessionsMatch && handoffLinksOk && itemsOk && kindsOk && packetOk && tv.TurnCount == 3
 }
@@ -618,25 +621,37 @@ law CitedCacheInvalidatesOnSupersedingEvent(seed int) {
 	let s2 = handle.SessionID("cs2-\(x)")
 	let s3 = handle.SessionID("cs3-\(x)")
 
-	let mut log = EmptyLog()
-	log = AppendLog(log, proj, thrd, s1, FactRecorded{Key: "rule", Value: "old-rule-\(x)"})
-	let seqRule1 = LogCursor(log.Events)
-	log = AppendLog(log, proj, thrd, s1, FactRecorded{Key: "temp", Value: "stale-temp-\(x)"})
-	let seqTemp1 = LogCursor(log.Events)
-	log = AppendLog(log, proj, thrd, s1, FactRecorded{Key: "keep", Value: "steady-\(x)"})
-	let seqKeep = LogCursor(log.Events)
+	let store = memory.New()
+	if !execOneCmd(store, "c-\(x)-1", 1, memory.CmdRecordFact{Project: proj, Thread: thrd, Session: s1, Key: "rule", Value: "old-rule-\(x)"}) {
+		return false
+	}
+	let seqRule1 = LogCursor(readAllEvents(store))
+	if !execOneCmd(store, "c-\(x)-2", 2, memory.CmdRecordFact{Project: proj, Thread: thrd, Session: s1, Key: "temp", Value: "stale-temp-\(x)"}) {
+		return false
+	}
+	let seqTemp1 = LogCursor(readAllEvents(store))
+	if !execOneCmd(store, "c-\(x)-3", 3, memory.CmdRecordFact{Project: proj, Thread: thrd, Session: s1, Key: "keep", Value: "steady-\(x)"}) {
+		return false
+	}
+	let seqKeep = LogCursor(readAllEvents(store))
 
-	let pkt1 = BuildHandoff(log.Events, thrd, s2)
+	let pkt1 = BuildHandoff(readAllEvents(store), thrd, s2)
 	if pkt1.Cited.Len() != 3 || !hasCitedSeq(pkt1.Cited, seqRule1) || !hasCitedSeq(pkt1.Cited, seqTemp1) {
 		return false
 	}
 
-	log = AppendLog(log, proj, thrd, s1, SessionHandedOff{Prev: s1, Next: s2, Reason: ReasonContextFull})
-	log = AppendLog(log, proj, thrd, s2, FactSuperseded{Key: "rule", PriorSeq: seqRule1, Value: "new-rule-\(x)"})
-	let seqRule2 = LogCursor(log.Events)
-	log = AppendLog(log, proj, thrd, s2, FactSuperseded{Key: "temp", PriorSeq: seqTemp1, Value: ""})
+	if !execOneCmd(store, "c-\(x)-4", 4, memory.CmdHandOffSession{Project: proj, Thread: thrd, Session: s1, Prev: s1, Next: s2, Reason: memory.ReasonContextFull}) {
+		return false
+	}
+	if !execOneCmd(store, "c-\(x)-5", 5, memory.CmdSupersedeFact{Project: proj, Thread: thrd, Session: s2, Key: "rule", PriorSeq: seqRule1, Value: "new-rule-\(x)"}) {
+		return false
+	}
+	let seqRule2 = LogCursor(readAllEvents(store))
+	if !execOneCmd(store, "c-\(x)-6", 6, memory.CmdSupersedeFact{Project: proj, Thread: thrd, Session: s2, Key: "temp", PriorSeq: seqTemp1, Value: ""}) {
+		return false
+	}
 
-	let pkt2 = BuildHandoff(log.Events, thrd, s3)
+	let pkt2 = BuildHandoff(readAllEvents(store), thrd, s3)
 	let noOldSeqs = !hasCitedSeq(pkt2.Cited, seqRule1) && !hasCitedSeq(pkt2.Cited, seqTemp1)
 	let ruleUpdated = findCited(pkt2.Cited, "rule") == option.Some{CitedFact{Key: "rule", Value: "new-rule-\(x)", CitedSeq: seqRule2}}
 	let tempRetracted = findCited(pkt2.Cited, "temp") == option.None
@@ -657,22 +672,38 @@ law ProjectViewPartitionsThreads(seed int) {
 	let s2 = handle.SessionID("sb-\(x)")
 	let s3 = handle.SessionID("sc-\(x)")
 
-	let mut log = EmptyLog()
-	log = AppendLog(log, p1, t1, s1, TurnCommitted)
-	log = AppendLog(log, p1, t1, s1, TurnCommitted)
-	log = AppendLog(log, p1, t2, s2, TurnCommitted)
-	log = AppendLog(log, p1, t2, s2, ThreadAddressed{Kind: ItemMail, Key: "m", Value: "hi"})
+	let store = memory.New()
+	let p1Cmds = []memory.Command{
+		memory.CmdCommitTurn{Project: p1, Thread: t1, Session: s1},
+		memory.CmdCommitTurn{Project: p1, Thread: t1, Session: s1},
+		memory.CmdCommitTurn{Project: p1, Thread: t2, Session: s2},
+		memory.CmdAddressThread{Project: p1, Thread: t2, Session: s2, Kind: memory.ItemMail, Key: "m", Value: "hi"},
+	}
+	for idx, cmd in p1Cmds {
+		if !execOneCmd(store, "p1-\(x)-\(idx)", idx, cmd) {
+			return false
+		}
+	}
 
-	let pvBefore = ProjectOfThreads(log.Events, p1)
-	let tv1Before = ProjectThread(log.Events, t1)
+	let evsBefore = readAllEvents(store)
+	let pvBefore = ProjectOfThreads(evsBefore, p1)
+	let tv1Before = ProjectThread(evsBefore, t1)
 
-	log = AppendLog(log, p2, t3, s3, TurnCommitted)
-	log = AppendLog(log, p2, t3, s3, TurnCommitted)
-	log = AppendLog(log, p2, t3, s3, FactRecorded{Key: "other", Value: "isolated"})
+	let p2Cmds = []memory.Command{
+		memory.CmdCommitTurn{Project: p2, Thread: t3, Session: s3},
+		memory.CmdCommitTurn{Project: p2, Thread: t3, Session: s3},
+		memory.CmdRecordFact{Project: p2, Thread: t3, Session: s3, Key: "other", Value: "isolated"},
+	}
+	for idx, cmd in p2Cmds {
+		if !execOneCmd(store, "p2-\(x)-\(idx)", 10+idx, cmd) {
+			return false
+		}
+	}
 
-	let pvAfter = ProjectOfThreads(log.Events, p1)
-	let tv1After = ProjectThread(log.Events, t1)
-	let pvOther = ProjectOfThreads(log.Events, p2)
+	let evsAfter = readAllEvents(store)
+	let pvAfter = ProjectOfThreads(evsAfter, p1)
+	let tv1After = ProjectThread(evsAfter, t1)
+	let pvOther = ProjectOfThreads(evsAfter, p2)
 
 	let p1Isolated = pvBefore == pvAfter && pvAfter.Cursor == pvBefore.Cursor && tv1Before == tv1After
 	let p1Partitioned = pvAfter.ThreadCount == 2 &&
