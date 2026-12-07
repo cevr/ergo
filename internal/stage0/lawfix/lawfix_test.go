@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/cevr/ergo/internal/stage0/check"
+	_ "github.com/cevr/ergo/internal/stage0/contentmap" // registers the derive expander
 	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
@@ -633,5 +634,60 @@ func TestPlanKeepsProvidersAndNamesFiles(t *testing.T) {
 		if now[name] != want {
 			t.Errorf("%s is in %q, want %s\n%s", name, now[name], want, dump(out))
 		}
+	}
+}
+
+// mapperDecl is a content mapper a test declares beside the derive that
+// uses it (contentmap's memberMapper): it generates Run on the derive's
+// type in a __ergo_derive_*.ergo file.
+const mapperDecl = `import content
+
+type Shared {}
+
+func Members(input content.ContentInput) content.MappedErgo {
+	let on = if input.Bytes.Text() == "shared" { "func Touch(s Shared) int { 2 }\n" } else { "func Run(q " + input.Target + ") int { 1 }\n" }
+	content.MappedErgo{
+		Source: "type " + input.Target + " {}\n\n" + on,
+		Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+		Diags:  []content.MapperDiag{},
+		Digest: []byte{},
+	}
+}
+
+func plan(payload string) content.Plan {
+	let _ = Shared
+	content.Plan{Mapper: Members, MediaKind: "x", Bytes: payload.Bytes(), Companions: []content.CompanionAsset{}}
+}
+`
+
+// TestLawFixAnchorWithoutAFile is the smallest repro of the panic ergo fix
+// met on examples/regex (pattern_test.ergo): every subject of a test is a
+// declaration a content mapper generated in a __ergo_derive_*.ergo file,
+// which is not a file of the run, yet Plan took the generated declaration
+// as the test's anchor and dereferenced the file it has no entry in
+// (lawfix.go:269). The test stays where it is and the report says it is not
+// placed, naming the anchor; it never guesses a file. Mutant:
+// lawfix-anchor-without-file (the nil check removed).
+func TestLawFixAnchorWithoutAFile(t *testing.T) {
+	srcs := map[string]string{
+		"date.ergo":  mapperDecl + "\ntype Date derive plan(\"a\")\n",
+		"tests.ergo": "test DateRun {\n\tassert Date.Run() == 1\n}\n",
+	}
+	pkg, files, ds := checkSources(t, srcs)
+	for _, d := range ds {
+		if d.Code != check.CodeLawPlace {
+			t.Fatalf("the package does not check: %v\n%s", ds, dump(srcs))
+		}
+	}
+	res, err := Plan(pkg, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 0 || len(res.Deleted) != 0 {
+		t.Errorf("a test whose anchor has no file was moved: files=%v deleted=%v", res.Files, res.Deleted)
+	}
+	want := "test DateRun is not placed (anchor Date has no file in this run)"
+	if !slices.Contains(res.Unplaced, want) {
+		t.Errorf("res.Unplaced = %v, want %q", res.Unplaced, want)
 	}
 }

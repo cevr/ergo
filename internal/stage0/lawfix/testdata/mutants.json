@@ -162,6 +162,15 @@
       "to": "\t\t\t\tcase *syntax.TestDecl:\n\t\t\t\t\tname, ok = \"tests\", rank == 5",
       "rule": "An existing test file left holding only unplaced tests keeps its name (preserving platform suffixes such as *_linux_test.ergo).",
       "killers": ["internal/stage0/lawfix:TestSuffixedTestFileLeftWithUnplacedTestIsNotRenamed"]
+    },
+    {
+      "name": "lawfix-anchor-without-file",
+      "origin": "wf10 LAWFIX",
+      "file": "internal/stage0/lawfix/lawfix.go",
+      "from": "\t\tto := fileOf[main.Decl]\n\t\tif to == nil {\n\t\t\tres.Unplaced = append(res.Unplaced, fmt.Sprintf(\"%s %s is not placed (anchor %s has no file in this run)\", item.kind, item.name, declName(main.Decl)))\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tto := fileOf[main.Decl]\n",
+      "rule": "A law or test whose anchor is a declaration a content mapper generated (it has no file in the run) is reported not placed and stays where it is; the pass never dereferences a file it has no entry for (examples/regex, pattern_test.ergo).",
+      "killers": ["internal/stage0/lawfix:TestLawFixAnchorWithoutAFile"]
     }
   ]
 }
