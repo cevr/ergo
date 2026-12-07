@@ -59,7 +59,6 @@
 . group exact compiler/lower/inline.ergo:sameTexts modules/tn1/ts/nocomments_test.ergo:sameStrings
 . group exact compiler/lower/lower.ergo:pkgAlias compiler/native/native.ergo:pkgAlias
 . group exact compiler/mutants/ledger.ergo:jsonKind examples/jsonv/json/value.ergo:Kind
-. group exact compiler/nativelower/lower.ergo:rcAt compiler/wasmlower/heap.ergo:rcAt
 . group exact compiler/producer/codesign.ergo:bytesEqual compiler/toolchain/sumdb.ergo:bytesEq
 . group exact compiler/stage0front/evaluate.ergo:u64DecimalStr compiler/testexec/harness.ergo:u64Decimal
 . group exact compiler/tsffi/contract.ergo:IsIdent examples/jsonv/schema/validate.ergo:isWord
