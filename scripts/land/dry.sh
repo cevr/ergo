@@ -545,12 +545,16 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   b=$(three)
   # The head changes compiler/nativert C sources, which the linked generator
   # reads: a bump read from the diff, no --mode stated.
+  # The ratchet's regeneration is case 17's subject; this head only triggers it
+  # through compiler/nativert, and the real one is minutes long: a no-op keeps
+  # the case inside the mutant runner's deadline. (The seam replaces the
+  # command in --tools mode too: RATCHET is LAND_RATCHET.)
   out=$(LAND_PREBUILT=check sh "$LAND" run --group d13c --head "dry-13-fn=$fn" 2>&1)
   [ $? != 0 ] || { report 13 fail "a host that cannot generate landed a changed input: $out"; return; }
   [ "$(three)" = "$b" ] || { report 13 fail "the hashes moved: $b -> $(three)"; return; }
   grep -q "^PREBUILT FAILED: LAND_PREBUILT=check .*inputs changed: .*$in" "$T/logs/gd13c.log" ||
     { report 13 fail 'no PREBUILT FAILED … inputs changed line'; return; }
-  out=$(sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
+  out=$(LAND_RATCHET=true sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
@@ -562,7 +566,7 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
 /* dry-13: a comment the object does not hold */") || { report 13 fail 'mkhead comment'; return; }
-  out=$(sh "$LAND" run --group d13m --head "dry-13-comment=$cm" 2>&1)
+  out=$(LAND_RATCHET=true sh "$LAND" run --group d13m --head "dry-13-comment=$cm" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
