@@ -60,6 +60,14 @@
 #      longer drawn) lands nothing and the log holds its text; a
 #      regeneration that would add a site lands nothing, its text in the log
 #      (while moving a site carried by the head still lands)
+#  18  closure input gate: docs-only and modules-only heads skip bodies,
+#      stdsnap and dodfloor; std-touching runs bodies + stdsnap; compiler-
+#      touching runs dodfloor only; Go-package-closure heads run only their
+#      computed go list -deps targets
+#  19  --drop-bad: [good1, bad_verify, good2] drops bad_verify, rebuilds
+#      [good1, good2] from clean $P (no revert), filters verify lines, re-runs
+#      good1+good2 verify on the rebuilt tree and lands [good1, good2];
+#      conflict drop, global-verify last-head fallback, and single-head fail
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -75,7 +83,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -167,9 +175,9 @@ mkhead() {
 fails=0
 report() {
   if [ "$2" = ok ]; then
-    echo "case $1 ok: $3"
+    echo "ok $1 $3"
   else
-    echo "case $1 FAIL: $3"
+    echo "FAIL $1 $3"
     fails=$((fails + 1))
   fi
 }
@@ -654,9 +662,187 @@ $head_line") || { report 17 fail 'mkhead'; return; }
   report 17 ok "an input change ran the ratchet before the Light verify and landed its file; a doc-only head ran nothing; a gone case and an added site each landed nothing, their text in the log; a moved head-carried site landed"
 }
 
+case18() {
+  # 18a: docs-only head skips bodies, stdsnap and dodfloor.
+  before=$(main_of)
+  h=$(mkhead dry-18d "$before" docs/dry-18.md 'dry 18 docs') || { report 18 fail 'mkhead 18d'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18d-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18d-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18d-dodfloor"' \
+    sh "$LAND" run --group d18d --mode ordinary --head "dry-18d=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18d exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18d: $got"; return; }
+  [ ! -e "$T/ran-18d-bodies" ] && [ ! -e "$T/ran-18d-stdsnap" ] && [ ! -e "$T/ran-18d-dodfloor" ] ||
+    { report 18 fail 'docs-only head ran a gated regeneration'; return; }
+
+  # 18b: modules-only head skips bodies, stdsnap and dodfloor.
+  before=$got
+  h=$(mkhead dry-18m "$before" modules/dry18/mod.ergo 'func Dry18Mod() Int { 1 }') || { report 18 fail 'mkhead 18m'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18m-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18m-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18m-dodfloor"' \
+    sh "$LAND" run --group d18m --mode ordinary --head "dry-18m=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18m exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18m: $got"; return; }
+  [ ! -e "$T/ran-18m-bodies" ] && [ ! -e "$T/ran-18m-stdsnap" ] && [ ! -e "$T/ran-18m-dodfloor" ] ||
+    { report 18 fail 'modules-only head ran a gated regeneration'; return; }
+
+  # 18c: std-touching head runs bodies and stdsnap.
+  before=$got
+  h=$(mkhead dry-18s "$before" std/dry18/dry18.ergo 'func Dry18Std() Int { 2 }') || { report 18 fail 'mkhead 18s'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18s-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18s-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18s-dodfloor"' \
+    sh "$LAND" run --group d18s --mode ordinary --head "dry-18s=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18s exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18s: $got"; return; }
+  [ -f "$T/ran-18s-bodies" ] && [ -f "$T/ran-18s-stdsnap" ] ||
+    { report 18 fail 'std-touching head did not run both bodies and stdsnap'; return; }
+
+  # 18d: compiler/**/*.ergo head runs dodfloor and skips bodies and stdsnap.
+  before=$got
+  h=$(mkhead dry-18c "$before" compiler/dry18/dry18.ergo 'func Dry18Comp() Int { 3 }') || { report 18 fail 'mkhead 18c'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18c-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18c-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18c-dodfloor"' \
+    sh "$LAND" run --group d18c --mode ordinary --head "dry-18c=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18c exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18c: $got"; return; }
+  [ -f "$T/ran-18c-dodfloor" ] && [ ! -e "$T/ran-18c-bodies" ] && [ ! -e "$T/ran-18c-stdsnap" ] ||
+    { report 18 fail 'compiler-only head did not run dodfloor alone'; return; }
+
+  # 18e: Go-package closure head (scripts/exportgen) runs bodies only via go list -deps.
+  before=$got
+  h=$(mkhead dry-18e "$before" scripts/exportgen/dry18_probe.go 'package main
+func dry18ExportProbe() {}') || { report 18 fail 'mkhead 18e'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18e-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18e-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18e-dodfloor"' \
+    sh "$LAND" run --group d18e --mode ordinary --head "dry-18e=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18e exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18e: $got"; return; }
+  [ -f "$T/ran-18e-bodies" ] && [ ! -e "$T/ran-18e-stdsnap" ] && [ ! -e "$T/ran-18e-dodfloor" ] ||
+    { report 18 fail 'exportgen Go package head did not gate on go list closure (bodies only)'; return; }
+
+  # 18f: Go-package closure head (scripts/stdlaws) runs stdsnap only via go list -deps.
+  before=$got
+  h=$(mkhead dry-18l "$before" scripts/stdlaws/dry18_probe.go 'package main
+func dry18LawsProbe() {}') || { report 18 fail 'mkhead 18l'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18l-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18l-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18l-dodfloor"' \
+    sh "$LAND" run --group d18l --mode ordinary --head "dry-18l=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18l exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18l: $got"; return; }
+  [ -f "$T/ran-18l-stdsnap" ] && [ ! -e "$T/ran-18l-bodies" ] && [ ! -e "$T/ran-18l-dodfloor" ] ||
+    { report 18 fail 'stdlaws Go package head did not gate on go list closure (stdsnap only)'; return; }
+
+  # 18g: Go-package closure head (scripts/dodfloor/static) runs dodfloor only via go list -deps.
+  before=$got
+  h=$(mkhead dry-18f "$before" scripts/dodfloor/static/dry18_probe.go 'package static
+func dry18DodProbe() {}') || { report 18 fail 'mkhead 18f'; return; }
+  out=$(LAND_BODIES='touch "$LAND_DRY_ROOT/ran-18f-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-18f-stdsnap"' \
+    LAND_DODFLOOR='touch "$LAND_DRY_ROOT/ran-18f-dodfloor"' \
+    sh "$LAND" run --group d18f --mode ordinary --head "dry-18f=$h" 2>&1)
+  [ $? = 0 ] || { report 18 fail "18f exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 18 fail "18f: $got"; return; }
+  [ -f "$T/ran-18f-dodfloor" ] && [ ! -e "$T/ran-18f-bodies" ] && [ ! -e "$T/ran-18f-stdsnap" ] ||
+    { report 18 fail 'dodfloor/static Go package head did not gate on go list closure (dodfloor only)'; return; }
+
+  report 18 ok "docs/modules skip bodies+stdsnap+dodfloor; std runs bodies+stdsnap; compiler runs dodfloor; Go package closures gate each target independently"
+}
+
+case19() {
+  # 19a: [good1, bad_verify, good2] under --drop-bad drops bad_verify, rebuilds
+  # [good1, good2] cleanly from $P (never git revert), filters out bad_verify's
+  # verify line, re-runs good1+good2 verify on the rebuilt tree, and lands [good1, good2].
+  before=$(main_of)
+  h1=$(mkhead dry-19-g1 "$before" docs/dry19-g1.md 'good1') || { report 19 fail 'mkhead g1'; return; }
+  hb=$(mkhead dry-19-bad "$before" docs/dry19-bad.md 'bad') || { report 19 fail 'mkhead bad'; return; }
+  h2=$(mkhead dry-19-g2 "$before" docs/dry19-g2.md 'good2') || { report 19 fail 'mkhead g2'; return; }
+  v1='has_bad=no; [ ! -f docs/dry19-bad.md ] || has_bad=yes; echo "$has_bad $(git rev-parse HEAD)" >>"$LAND_DRY_ROOT/v19-g1.log"; test -f docs/dry19-g1.md'
+  vb='echo ran >>"$LAND_DRY_ROOT/v19-bad.log"; false'
+  v2='has_bad=no; [ ! -f docs/dry19-bad.md ] || has_bad=yes; echo "$has_bad $(git rev-parse HEAD)" >>"$LAND_DRY_ROOT/v19-g2.log"; test -f docs/dry19-g2.md'
+  out=$(sh "$LAND" run --group d19a --mode ordinary --drop-bad \
+    --head "dry-19-g1=$h1" --head "dry-19-bad=$hb" --head "dry-19-g2=$h2" \
+    --verify-for dry-19-g1 "$v1" \
+    --verify-for dry-19-bad "$vb" \
+    --verify-for dry-19-g2 "$v2" 2>&1)
+  [ $? = 0 ] || { report 19 fail "19a exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 19 fail "19a: $got"; return; }
+  git -C "$T/hub" cat-file -e "$got:docs/dry19-g1.md" 2>/dev/null &&
+    git -C "$T/hub" cat-file -e "$got:docs/dry19-g2.md" 2>/dev/null &&
+    ! git -C "$T/hub" cat-file -e "$got:docs/dry19-bad.md" 2>/dev/null ||
+    { report 19 fail '19a landed tree does not match [good1, good2]'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$h1" "$got" &&
+    git -C "$T/hub" merge-base --is-ancestor "$h2" "$got" &&
+    ! git -C "$T/hub" merge-base --is-ancestor "$hb" "$got" ||
+    { report 19 fail '19a history includes dropped head (must rebuild from clean $P, never revert)'; return; }
+  grep -q "^DROPPED dry-19-bad $hb verify$" "$T/logs/gd19a.log" ||
+    { report 19 fail '19a log lacks DROPPED dry-19-bad verify line'; return; }
+  [ "$(wc -l <"$T/v19-g1.log" | tr -d ' ')" = 2 ] && [ "$(wc -l <"$T/v19-g2.log" | tr -d ' ')" = 2 ] &&
+    [ "$(wc -l <"$T/v19-bad.log" | tr -d ' ')" = 1 ] ||
+    { report 19 fail '19a verify counts wrong (expected g1=2, g2=2, bad=1)'; return; }
+  tail -n 1 "$T/v19-g1.log" | grep -q '^no ' && tail -n 1 "$T/v19-g2.log" | grep -q '^no ' ||
+    { report 19 fail '19a rebuilt verify did not run on tree without bad head'; return; }
+  lane_clean || { report 19 fail '19a batch lane dirty'; return; }
+
+  # 19b: conflict-drop: [cg1, conf, cg2] where conf conflicts with main in README.md.
+  base19b=$got
+  m19b=$(mkhead dry-19-main "$base19b" README.md 'main-19b') || { report 19 fail 'mkhead main 19b'; return; }
+  cg1=$(mkhead dry-19-cg1 "$base19b" docs/dry19-cg1.md 'cg1') || { report 19 fail 'mkhead cg1'; return; }
+  conf=$(mkhead dry-19-conf "$base19b" README.md 'conf-19b') || { report 19 fail 'mkhead conf'; return; }
+  cg2=$(mkhead dry-19-cg2 "$base19b" docs/dry19-cg2.md 'cg2') || { report 19 fail 'mkhead cg2'; return; }
+  advance "$m19b" || { report 19 fail 'advance 19b'; return; }
+  out=$(sh "$LAND" run --group d19b --mode ordinary --drop-bad \
+    --head "dry-19-cg1=$cg1" --head "dry-19-conf=$conf" --head "dry-19-cg2=$cg2" \
+    --verify-for dry-19-cg1 'touch "$LAND_DRY_ROOT/v19-cg1-ran"' \
+    --verify-for dry-19-conf 'touch "$LAND_DRY_ROOT/v19-conf-ran"; false' \
+    --verify-for dry-19-cg2 'touch "$LAND_DRY_ROOT/v19-cg2-ran"' 2>&1)
+  [ $? = 0 ] || { report 19 fail "19b exit nonzero: $out"; return; }
+  got=$(landed_once "$m19b") || { report 19 fail "19b: $got"; return; }
+  grep -q "^DROPPED dry-19-conf $conf conflict$" "$T/logs/gd19b.log" ||
+    { report 19 fail '19b log lacks DROPPED dry-19-conf conflict line'; return; }
+  [ -f "$T/v19-cg1-ran" ] && [ -f "$T/v19-cg2-ran" ] && [ ! -e "$T/v19-conf-ran" ] ||
+    { report 19 fail '19b verify filtering failed for conflict-dropped head'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$cg1" "$got" &&
+    git -C "$T/hub" merge-base --is-ancestor "$cg2" "$got" &&
+    ! git -C "$T/hub" merge-base --is-ancestor "$conf" "$got" ||
+    { report 19 fail '19b landed history wrong'; return; }
+
+  # 19c: global verify failure falls back to dropping last head of ACTIVE_HF.
+  before=$got
+  u1=$(mkhead dry-19-u1 "$before" docs/dry19-u1.md 'u1') || { report 19 fail 'mkhead u1'; return; }
+  u2=$(mkhead dry-19-u2 "$before" docs/dry19-forbid.md 'forbid') || { report 19 fail 'mkhead u2'; return; }
+  out=$(sh "$LAND" run --group d19c --mode ordinary --drop-bad \
+    --head "dry-19-u1=$u1" --head "dry-19-u2=$u2" \
+    --verify '! test -f docs/dry19-forbid.md' 2>&1)
+  [ $? = 0 ] || { report 19 fail "19c exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 19 fail "19c: $got"; return; }
+  grep -q "^DROPPED dry-19-u2 $u2 verify$" "$T/logs/gd19c.log" ||
+    { report 19 fail '19c did not fall back to dropping last head'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$u1" "$got" &&
+    ! git -C "$T/hub" merge-base --is-ancestor "$u2" "$got" ||
+    { report 19 fail '19c landed history wrong'; return; }
+
+  # 19d: single failing head under --drop-bad must NOT drop to empty / must land nothing.
+  before_t=$(three)
+  solo=$(mkhead dry-19-solo "$(main_of)" docs/dry19-solo.md 'solo') || { report 19 fail 'mkhead solo'; return; }
+  out=$(sh "$LAND" run --group d19d --mode ordinary --drop-bad \
+    --head "dry-19-solo=$solo" --verify 'false' 2>&1)
+  [ $? != 0 ] || { report 19 fail "19d single failing head landed: $out"; return; }
+  [ "$(three)" = "$before_t" ] || { report 19 fail "19d hashes moved: $before_t -> $(three)"; return; }
+  ! grep -q '^DROPPED ' "$T/logs/gd19d.log" || { report 19 fail '19d dropped a single failing head'; return; }
+  ! lease_open || { report 19 fail '19d lease still open'; return; }
+  lane_clean || { report 19 fail '19d batch lane dirty'; return; }
+
+  report 19 ok '--drop-bad drops bad_verify and rebuilds+re-verifies [good1, good2] from clean $P, drops conflicting head, falls back to last head on global verify fail, and refuses single failing head'
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
