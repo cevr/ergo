@@ -1,7 +1,7 @@
 // nb2rccost is the native backend's static RC cost receipt (NB-4E), the
 // counterpart of compiler/cmd/rccost for the direct backend.
 //
-//	nb2rccost [-check-ceilings FILE] PKG...
+//	nb2rccost [-against FILE] PKG...
 //
 // For each package directory PKG it checks the package as nb2 build and nb2
 // gap do (compiler/nb2: the checker's result lowered to mir by
@@ -9,7 +9,7 @@
 // same-package callees lowered too), inserts the reference counts with
 // compiler/nb2/rc, and prints one line per package:
 //
-//	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n> ins=<n> dups_per_touch=<x.xxx> dups_per_ins=<x.xxx>
+//	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n> ins=<n> dups_per_touch=<x.xxx> dups_per_ins=<x.xxx> src=<hex>
 //
 // funcs is the number of the package's production functions that lowered
 // (*_test.ergo left out, as compiler/cmd/rccost does); a function fromcheck
@@ -20,12 +20,19 @@
 // reference operations stand against, counted on the code before rc.Insert;
 // count.ergo names exactly which ops those are. std is the folder "std" in
 // the package's module or a folder above it, else above the working folder.
-// -check-ceilings FILE holds each reported package to its ceiling: a rise of
-// its dups or its rc_ops above the row's max fails (exit 1), naming the
-// package, the count it got and the ceiling. The check is monotone: a count
-// at its ceiling holds, and a package with no row is not held.
+// src is the content key of the package's production source files (count.ergo's
+// SourceKey).
+//
+// -against FILE holds every reported package to an earlier run's report: for
+// a package FILE has a row for with the same src key, its dups and its rc_ops
+// may not rise above the row's, and a rise fails (exit 1) with the count it
+// got and the base count. A row whose src key differs is not held: the
+// package's own source changed, and "changed: ..." says so on standard
+// output. A package FILE has no row for prints "new: <pkg>". Other lines of
+// FILE are ignored; a malformed FILE is exit 2.
+//
 // Exit status: 0 done, 1 a package could not be read, checked or counted or
-// rose above its ceiling, 2 usage or a malformed ceiling file.
+// a held count rose, 2 usage or a malformed FILE.
 
 import compiler/check/load
 import compiler/check/modcheck
@@ -35,6 +42,7 @@ import compiler/nb2
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/nb2/rc
+import compiler/syntax
 import filepath
 import fs
 import io
@@ -44,7 +52,7 @@ import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2rccost [-check-ceilings FILE] PKG..."}
+	os.Exit{Code: 2, Message: "usage: nb2rccost [-against FILE] PKG..."}
 }
 
 func dirExists(path string) bool needs fs.Files {
@@ -149,20 +157,9 @@ func countPackage(pkgPath string, prog load.Program, at int, std string) Counts 
 	c
 }
 
-// PkgCount is one reported package: the import path the ceiling file names
-// and its counts.
-type PkgCount { Path string, Counts Counts }
-
-// riseOver is c's rise above the ceiling ceilings records for its package:
-// "" when the file records none or c holds.
-func riseOver(ceilings []Ceiling, c PkgCount) string {
-	for ceil in ceilings {
-		if ceil.Pkg == c.Path {
-			return Rise(c.Counts, ceil)
-		}
-	}
-	""
-}
+// PkgCount is one reported package: its import path, the content key of
+// its production source files, and its counts.
+type PkgCount { Path string, Src string, Counts Counts }
 
 func report(arg string, m load.Module, rel string, std string) option.Option[PkgCount] needs fs.Files | io.Stderr | modcheck.Expander {
 	let target = if rel == "." { "." } else { "./" + rel }
@@ -185,7 +182,11 @@ func report(arg string, m load.Module, rel string, std string) option.Option[Pkg
 		io.Stderr.Eprint("nb2rccost: " + arg + ": not loaded as " + pkgPath + "\n")
 		return option.None
 	}
-	option.Some{PkgCount{Path: pkgPath, Counts: countPackage(pkgPath, prog, at, std)}}
+	let mut srcFiles = []SourceFile{}
+	for f in prog.Loaded[at].K.Files {
+		srcFiles = srcFiles.Append(SourceFile{Name: filepath.Base(f.Name), Text: syntax.SourceOf(f.Parsed)})
+	}
+	option.Some{PkgCount{Path: pkgPath, Src: SourceKey(srcFiles), Counts: countPackage(pkgPath, prog, at, std)}}
 }
 
 func one(wd string, arg string) option.Option[PkgCount] needs fs.Files | io.Stderr | modcheck.Expander {
@@ -216,14 +217,15 @@ func main() fails os.Exit needs os.Ambient {
 			return usage()
 		}
 		let wd = os.Process.Getwd() catch { case os.NoWorkdir: "." }
-		let mut ceilings = []Ceiling{}
+		let mut base = []Report{}
+		let mut against = false
 		let mut fixtures = []string{}
 		let mut i = 0
 		for true {
 			if i >= args.Len() {
 				break
 			}
-			if args[i] == "-check-ceilings" {
+			if args[i] == "-against" {
 				if i+1 >= args.Len() {
 					return usage()
 				}
@@ -231,14 +233,15 @@ func main() fails os.Exit needs os.Ambient {
 				let name = args[i]
 				let text = fs.Files.ReadFile(name) catch {
 				case fs.NotFound | fs.Denied | fs.Failed:
-					io.Stderr.Eprint("nb2rccost: " + name + ": cannot read the ceiling file\n")
+					io.Stderr.Eprint("nb2rccost: " + name + ": cannot read the base report\n")
 					return os.Exit{Code: 1, Message: ""}
 				}
-				ceilings = Ceilings(text) catch {
-				case CeilingWrong as w:
+				base = Reports(text) catch {
+				case ReportWrong as w:
 					io.Stderr.Eprint("nb2rccost: " + name + ":" + strconv.Itoa(w.Line) + ": " + w.Why + "\n")
 					return os.Exit{Code: 2, Message: ""}
 				}
+				against = true
 			} else {
 				fixtures = fixtures.Append(args[i])
 			}
@@ -249,11 +252,17 @@ func main() fails os.Exit needs os.Ambient {
 			match one(wd, arg) {
 			case option.Some as pc:
 				let got = pc.Value
-				io.Stdout.Println(Line(got.Path, got.Counts))
-				let rise = riseOver(ceilings, got)
-				if rise != "" {
-					io.Stderr.Eprint("nb2rccost: " + got.Path + ": " + rise + "\n")
-					failed = true
+				io.Stdout.Println(Line(got.Path, got.Src, got.Counts))
+				if against {
+					let cmp = Compare(base, Report{Pkg: got.Path, Dups: got.Counts.Dups, RcOps: got.Counts.RcOps, Src: got.Src})
+					if cmp.Stderr {
+						io.Stderr.Eprint("nb2rccost: " + got.Path + ": " + cmp.Line + "\n")
+					} else if cmp.Line != "" {
+						io.Stdout.Println(cmp.Line)
+					}
+					if cmp.Fails {
+						failed = true
+					}
 				}
 			case option.None:
 				failed = true
