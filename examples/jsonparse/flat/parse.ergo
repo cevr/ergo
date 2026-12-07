@@ -1,52 +1,41 @@
-import stdtext text
+import dense
 import jsonparse/json
 import option
+import slices
+import stdtext text
 import strconv
 import strings
 
-// builder is the tree being read and the parser's place. Parse owns it.
-// stack holds the ids of the children of the open containers, the
-// innermost last; top is how many of its entries are live. A container
-// that closes copies its children from the stack to extras and lowers
-// top, so stack keeps its storage and grows only to the deepest
-// document's need.
-type builder {
-	src    string,
-	pos    int,
-	depth  int,
-	nodes  []Node,
-	extras []NodeId,
-	pool   []string,
-	stack  []NodeId,
-	top    int,
+// reader is the tree being built and the place in its text. A container
+// gathers each child's returned id and puts those ids in its pool when
+// it closes.
+type reader {
+	t     rows,
+	pos   int,
+	depth int,
 }
 
-// Parse is the flat tree of the JSON text src, with json.Parse's failure
-// where json.Parse fails.
+// Parse is the flat tree of the JSON text src. It fails where json.Parse
+// fails, with the same failure.
 func Parse(src string) Tree fails stdtext.Malformed {
-	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []Node{}, extras: []NodeId{}, pool: []string{}, stack: []NodeId{}, top: 0}
-	skip(&b)
-	let root = try value(&b)
-	skip(&b)
-	if b.pos < b.src.Len() {
-		return fail(&b, b.pos, "expected the end, found "+found(&b))
+	let mut r = reader{t: empty(src), pos: 0, depth: 0}
+	skip(&r)
+	let root = try value(&r)
+	skip(&r)
+	if r.pos < src.Len() {
+		return stdtext.Locate(src, r.pos, "expected the end, found "+found(r))
 	}
-	Tree{Src: src, Nodes: b.nodes, Extras: b.extras, Pool: b.pool, Root: root}
+	Tree{data: r.t, root: root}
 }
 
-// PrintsAsTheTree: for the samples of seed, both printed forms read flat
-// print as json prints the value, and count and nest as it does.
-law PrintsAsTheTree(seed int) {
+// FlatEqualsTree: for the samples of seed, both printed forms read flat
+// are the value json reads, with its stats.
+law FlatEqualsTree(seed int) {
 	for v in json.Samples(seed) {
 		for form in []string{json.Compact(v), json.Indent(v)} {
-			let t = Parse(form) catch {
-			case stdtext.Malformed:
-				return false
-			}
-			if Compact(t, t.Root) != json.Compact(v) || Indent(t, t.Root) != json.Indent(v) {
-				return false
-			}
-			if Count(t, t.Root) != json.Count(v) || Depth(t, t.Root) != json.Depth(v) {
+			let t = Parse(form) catch { case stdtext.Malformed: return false }
+			let want = json.Parse(form) catch { case stdtext.Malformed: return false }
+			if !json.Equal(ToTree(t, Root(t)), want) || json.Text(StatsOf(t)) != json.Text(json.StatsOf(want)) {
 				return false
 			}
 		}
@@ -60,10 +49,7 @@ law PrintsAsTheTree(seed int) {
 law FailsWhereTheTreeFails(seed int, at int, c byte) {
 	for v in json.Samples(seed) {
 		let text = json.Compact(v)
-		// at's remainder, made non-negative by adding the modulus: -at
-		// overflows at the least int.
-		let r = at % (text.Len() + 1)
-		let k = if r < 0 { r + text.Len() + 1 } else { r }
+		let k = if at < 0 { -at % (text.Len() + 1) } else { at % (text.Len() + 1) }
 		let mut b = strings.NewBuilder()
 		b.WriteString(strings.Slice(text, 0, k))
 		b.WriteByte(c)
@@ -80,12 +66,25 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 			}
 			return false
 		}
-		let t = Parse(broken) catch {
-		case stdtext.Malformed:
+		let t = Parse(broken) catch { case stdtext.Malformed: return false }
+		if !json.Equal(ToTree(t, Root(t)), want) {
 			return false
 		}
-		if Compact(t, t.Root) != json.Compact(want) {
-			return false
+	}
+	true
+}
+
+// PrintRoundTrips: a flat tree printed in either form reads back as the
+// same tree.
+law PrintRoundTrips(seed int) {
+	for v in json.Samples(seed) {
+		let t = Parse(json.Compact(v)) catch { case stdtext.Malformed: return false }
+		let value = ToTree(t, Root(t))
+		for form in []string{Compact(t, Root(t)), Indent(t, Root(t))} {
+			let back = Parse(form) catch { case stdtext.Malformed: return false }
+			if !json.Equal(ToTree(back, Root(back)), value) {
+				return false
+			}
 		}
 	}
 	true
@@ -95,15 +94,9 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 // pointer, prints as the place.
 law PointersReachTheTreesPlaces(seed int) {
 	for v in json.Samples(seed) {
-		let t = Parse(json.Compact(v)) catch {
-		case stdtext.Malformed:
-			return false
-		}
+		let t = Parse(json.Compact(v)) catch { case stdtext.Malformed: return false }
 		for p in json.Places(v) {
-			let id = Get(t, p.Pointer) catch {
-			case json.BadPointer, json.NoValue:
-				return false
-			}
+			let id = Get(t, p.Pointer) catch { case json.BadPointer | json.NoValue: return false }
 			if Compact(t, id) != json.Compact(p.At) {
 				return false
 			}
@@ -112,199 +105,227 @@ law PointersReachTheTreesPlaces(seed int) {
 	true
 }
 
-func fail(b mut builder, at int, reason string) stdtext.Malformed { stdtext.Locate(b.src, at, reason) }
-
-func found(b mut builder) string {
-	if b.pos >= b.src.Len() {
-		return "the end"
+// ChildrenStayInside: every item and member of a container is a value
+// put before it, so its id is less than the container's, and the
+// containers' runs together cover their pools once, in order.
+law ChildrenStayInside(seed int) {
+	for v in json.Samples(seed) {
+		let t = Parse(json.Indent(v)) catch { case stdtext.Malformed: return false }
+		let mut items = 0
+		let mut members = 0
+		for i in 0..Size(t) {
+			let id = dense.IDAt(t.data.ids, i)
+			match ViewOf(t, id) {
+			case Array as a:
+				items += a.Items.Len()
+				for x in a.Items {
+					if dense.Index(x) >= i {
+						return false
+					}
+				}
+			case Object as o:
+				members += o.Members.Len()
+				for m in o.Members {
+					if dense.Index(m.Value) >= i {
+						return false
+					}
+				}
+			case Null | Bool | Number | Str:
+			}
+		}
+		if items != dense.Items(t.data.items) || members != dense.Items(t.data.members) || dense.Index(Root(t)) != Size(t)-1 {
+			return false
+		}
 	}
-	strconv.Quote(strings.Slice(b.src, b.pos, b.pos+1))
+	true
 }
 
-func skip(b mut builder) {
-	for b.pos < b.src.Len() {
-		let c = b.src[b.pos]
+func found(r reader) string {
+	if r.pos >= r.t.src.Len() {
+		return "the end"
+	}
+	strconv.Quote(strings.Slice(r.t.src, r.pos, r.pos+1))
+}
+
+func skip(r mut reader) {
+	let src = r.t.src
+	for r.pos < src.Len() {
+		let c = src[r.pos]
 		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
 			return
 		}
-		b.pos += 1
+		r.pos += 1
 	}
 }
 
-// add appends n and is its id.
-func add(b mut builder, n Node) NodeId {
-	b.nodes = b.nodes.Append(n)
-	NodeId(int32(b.nodes.Len() - 1))
-}
-
-// push puts id on the stack of open children.
-func push(b mut builder, id NodeId) {
-	if b.top < b.stack.Len() {
-		b.stack[b.top] = id
+func value(r mut reader) dense.ID[Node] fails stdtext.Malformed {
+	let src = r.t.src
+	if r.pos >= src.Len() {
+		return stdtext.Locate(src, r.pos, "expected a value, found the end")
+	}
+	let c = src[r.pos]
+	if c == '{' {
+		try object(r)
+	} else if c == '[' {
+		try array(r)
+	} else if c == '"' {
+		try str(r)
+	} else if c == 't' {
+		try word(r, "true", kTrue)
+	} else if c == 'f' {
+		try word(r, "false", kFalse)
+	} else if c == 'n' {
+		try word(r, "null", kNull)
+	} else if c == '-' || (c >= '0' && c <= '9') {
+		try numeral(r)
 	} else {
-		b.stack = b.stack.Append(id)
-	}
-	b.top += 1
-}
-
-// close copies the stack's entries from mark to extras, lowers top to
-// mark, and is where they start in extras.
-func close(b mut builder, mark int) int32 {
-	let start = b.extras.Len()
-	for k in mark..b.top {
-		b.extras = b.extras.Append(b.stack[k])
-	}
-	b.top = mark
-	int32(start)
-}
-
-func value(b mut builder) NodeId fails stdtext.Malformed {
-	if b.pos >= b.src.Len() {
-		return fail(b, b.pos, "expected a value, found the end")
-	}
-	let c = b.src[b.pos]
-	match c {
-	case '{':
-		try object(b)
-	case '[':
-		try array(b)
-	case '"':
-		try text(b)
-	case 't':
-		try word(b, "true")
-		add(b, Node{Kind: True, A: 0, B: 0})
-	case 'f':
-		try word(b, "false")
-		add(b, Node{Kind: False, A: 0, B: 0})
-	case 'n':
-		try word(b, "null")
-		add(b, Node{Kind: Null, A: 0, B: 0})
-	case _:
-		if c != '-' && (c < '0' || c > '9') {
-			return fail(b, b.pos, "expected a value, found "+found(b))
-		}
-		try numeral(b)
+		return stdtext.Locate(src, r.pos, "expected a value, found "+found(*r))
 	}
 }
 
-func word(b mut builder, w string) fails stdtext.Malformed {
+func word(r mut reader, w string, kind uint8) dense.ID[Node] fails stdtext.Malformed {
+	let src = r.t.src
 	for k in 0..w.Len() {
-		if b.pos >= b.src.Len() || b.src[b.pos] != w[k] {
-			return fail(b, b.pos, "expected \(w), found "+found(b))
+		if r.pos >= src.Len() || src[r.pos] != w[k] {
+			return stdtext.Locate(src, r.pos, "expected \(w), found "+found(*r))
 		}
-		b.pos += 1
+		r.pos += 1
 	}
+	put(&r.t, cell{kind: kind, a: 0, b: 0})
 }
 
 // numeral reads a number with json's machine and keeps its span.
-func numeral(b mut builder) NodeId fails stdtext.Malformed {
-	let start = b.pos
-	let (n, broken) = json.Scan(strings.Slice(b.src, start, b.src.Len()))
+func numeral(r mut reader) dense.ID[Node] fails stdtext.Malformed {
+	let start = r.pos
+	let (n, broken) = json.Scan(strings.Slice(r.t.src, start, r.t.src.Len()))
 	match broken {
-	case option.Some[string] as why:
-		fail(b, start+n, why.Value)
+	case option.Some as why:
+		return stdtext.Locate(r.t.src, start+n, why.Value)
 	case option.None:
-		b.pos = start + n
-		add(b, Node{Kind: Number, A: int32(start), B: int32(n)})
+		r.pos = start + n
+		put(&r.t, cell{kind: kNumber, a: uint32(start), b: uint32(n)})
 	}
 }
 
-// text reads a string: a span of the source when it has no escape and
-// only ASCII, else json's decoding, kept in the pool.
-func text(b mut builder) NodeId fails stdtext.Malformed {
-	let start = b.pos + 1
+// text reads a string literal: a span of the source when it has no
+// escape and only ASCII, else json's decoding, interned. It is the row
+// the string has, or the first malformed byte.
+func text(r mut reader) cell fails stdtext.Malformed {
+	let src = r.t.src
+	let start = r.pos + 1
 	let mut i = start
-	for i < b.src.Len() {
-		let c = b.src[i]
+	for i < src.Len() {
+		let c = src[i]
 		if c == '"' {
-			b.pos = i + 1
-			return add(b, Node{Kind: Text, A: int32(start), B: int32(i - start)})
+			r.pos = i + 1
+			return cell{kind: kSpan, a: uint32(start), b: uint32(i - start)}
 		}
 		if c == '\\' || c < 0x20 || c >= 0x80 {
 			break
 		}
 		i += 1
 	}
-	let d = try json.ReadString(b.src, b.pos)
-	b.pos = d.End
-	b.pool = b.pool.Append(d.Text)
-	add(b, Node{Kind: Pooled, A: int32(b.pool.Len() - 1), B: 0})
+	let d = try json.ReadString(src, r.pos)
+	r.pos = d.End
+	let k = intern(&r.t, d.Text)
+	cell{kind: kText, a: uint32(dense.Index(k)), b: 0}
+}
+
+func str(r mut reader) dense.ID[Node] fails stdtext.Malformed {
+	let row = try text(r)
+	put(&r.t, row)
+}
+
+// key reads a member's key and is its interned id.
+func key(r mut reader) dense.ID[Key] fails stdtext.Malformed {
+	let row = try text(r)
+	if row.kind == kText {
+		return dense.IDOf(r.t.keys.texts, int(row.a))
+	}
+	let s = strings.Slice(r.t.src, int(row.a), int(row.a)+int(row.b))
+	intern(&r.t, s)
 }
 
 // enter opens a container: one level deeper, at most json.MaxDepth.
-func enter(b mut builder) fails stdtext.Malformed {
-	b.depth += 1
-	if b.depth > json.MaxDepth {
-		return fail(b, b.pos, "nesting deeper than \(json.MaxDepth)")
+func enter(r mut reader) fails stdtext.Malformed {
+	r.depth += 1
+	if r.depth > json.MaxDepth {
+		return stdtext.Locate(r.t.src, r.pos, "nesting deeper than \(json.MaxDepth)")
 	}
-	b.pos += 1
-	skip(b)
+	r.pos += 1
+	skip(r)
 }
 
-func array(b mut builder) NodeId fails stdtext.Malformed {
-	try enter(b)
-	let mark = b.top
-	if b.pos < b.src.Len() && b.src[b.pos] == ']' {
-		b.pos += 1
-		b.depth -= 1
-		return add(b, Node{Kind: Array, A: int32(b.extras.Len()), B: 0})
+func array(r mut reader) dense.ID[Node] fails stdtext.Malformed {
+	try enter(r)
+	let src = r.t.src
+	// Room for a typical container's children: gathering them grows no
+	// slice. (dense.Stack with marks, a scratch stack shared by every
+	// container as the control has, comes with std dense.)
+	let mut items = slices.WithCapacity[dense.ID[Node]](8)
+	if r.pos < src.Len() && src[r.pos] == ']' {
+		r.pos += 1
+		r.depth -= 1
+		return putArray(&r.t, []dense.ID[Node]{})
 	}
 	for {
-		push(b, try value(b))
-		skip(b)
-		if b.pos < b.src.Len() {
-			let c = b.src[b.pos]
+		let id = try value(r)
+		items = items.Append(id)
+		skip(r)
+		if r.pos < src.Len() {
+			let c = src[r.pos]
 			if c == ',' {
-				b.pos += 1
-				skip(b)
+				r.pos += 1
+				skip(r)
 				continue
 			}
 			if c == ']' {
-				b.pos += 1
-				b.depth -= 1
-				let count = int32(b.top - mark)
-				return add(b, Node{Kind: Array, A: close(b, mark), B: count})
+				r.pos += 1
+				r.depth -= 1
+				return putArray(&r.t, items)
 			}
 		}
-		return fail(b, b.pos, "expected ',' or ']', found "+found(b))
+		return stdtext.Locate(src, r.pos, "expected ',' or ']', found "+found(*r))
 	}
 }
 
-func object(b mut builder) NodeId fails stdtext.Malformed {
-	try enter(b)
-	let mark = b.top
-	if b.pos < b.src.Len() && b.src[b.pos] == '}' {
-		b.pos += 1
-		b.depth -= 1
-		return add(b, Node{Kind: Object, A: int32(b.extras.Len()), B: 0})
+func object(r mut reader) dense.ID[Node] fails stdtext.Malformed {
+	try enter(r)
+	let src = r.t.src
+	// Room for a typical object's members, as array's items.
+	let mut members = slices.WithCapacity[Member](8)
+	if r.pos < src.Len() && src[r.pos] == '}' {
+		r.pos += 1
+		r.depth -= 1
+		return putObject(&r.t, []Member{})
 	}
 	for {
-		if b.pos >= b.src.Len() || b.src[b.pos] != '"' {
-			return fail(b, b.pos, "expected a string key, found "+found(b))
+		if r.pos >= src.Len() || src[r.pos] != '"' {
+			return stdtext.Locate(src, r.pos, "expected a string key, found "+found(*r))
 		}
-		push(b, try text(b))
-		skip(b)
-		if b.pos >= b.src.Len() || b.src[b.pos] != ':' {
-			return fail(b, b.pos, "expected ':', found "+found(b))
+		let k = try key(r)
+		skip(r)
+		if r.pos >= src.Len() || src[r.pos] != ':' {
+			return stdtext.Locate(src, r.pos, "expected ':', found "+found(*r))
 		}
-		b.pos += 1
-		skip(b)
-		push(b, try value(b))
-		skip(b)
-		if b.pos < b.src.Len() {
-			let c = b.src[b.pos]
+		r.pos += 1
+		skip(r)
+		let id = try value(r)
+		members = members.Append(Member{Key: k, Value: id})
+		skip(r)
+		if r.pos < src.Len() {
+			let c = src[r.pos]
 			if c == ',' {
-				b.pos += 1
-				skip(b)
+				r.pos += 1
+				skip(r)
 				continue
 			}
 			if c == '}' {
-				b.pos += 1
-				b.depth -= 1
-				let count = int32((b.top - mark) / 2)
-				return add(b, Node{Kind: Object, A: close(b, mark), B: count})
+				r.pos += 1
+				r.depth -= 1
+				return putObject(&r.t, members)
 			}
 		}
-		return fail(b, b.pos, "expected ',' or '}', found "+found(b))
+		return stdtext.Locate(src, r.pos, "expected ',' or '}', found "+found(*r))
 	}
 }

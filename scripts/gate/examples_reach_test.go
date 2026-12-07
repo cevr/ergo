@@ -120,8 +120,12 @@ func TestFastTierReachOfAnExampleEdit(t *testing.T) {
 		}
 		for _, dir := range readers {
 			// A package whose every test builds Go has no fast step
-			// (fullTierOnly: internal/selfhostcheck); the full tier runs it.
+			// (fullTierOnly), and neither has a frozen one the gate may
+			// omit (omittable, tier.go planOf); the full tier runs both.
 			if isFullOnly(dir) {
+				continue
+			}
+			if _, ok := omittable[dir]; ok {
 				continue
 			}
 			at := slices.IndexFunc(packages, func(p testPackage) bool { return p.dir == dir })

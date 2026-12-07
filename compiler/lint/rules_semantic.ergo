@@ -801,7 +801,9 @@ func deprecatedReasonInDocGroup(p syntax.Parsed, groupIdx int) string {
 	let lines = strings.Split(src[gp:ge], "\n")
 	for raw in lines {
 		let mut line = strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "//") {
+		if syntax.IsDocText(line) {
+			line = strings.TrimSpace(line[3:])
+		} else if strings.HasPrefix(line, "//") {
 			line = strings.TrimSpace(line[2:])
 		}
 		if strings.HasPrefix(line, "Deprecated:") {
@@ -882,6 +884,18 @@ func CheckDeprecated(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
 		let msg = "\(g.Rows.Nodes[e.To].Name) is deprecated: \(depNotice[e.To])"
 		*out = (*out).Append(graphFinding("deprecated", sev, span, msg, []Related{}))
 	}
+}
+
+test DeprecatedDocString {
+	let p2 = syntax.Parse("// Deprecated: use NewThing.\nfunc OldThing() int { 1 }\n")
+	let p3 = syntax.Parse("/// Deprecated: use NewThing.\nfunc OldThing() int { 1 }\n")
+	assert !p2.Failed && !p3.Failed
+	let d2 = syntax.Item(p2.Tree, syntax.FileOf(p2.Tree, syntax.Root(p2.Tree)).Decls, 0)
+	let d3 = syntax.Item(p3.Tree, syntax.FileOf(p3.Tree, syntax.Root(p3.Tree)).Decls, 0)
+	let reason2 = deprecatedReasonInDocGroup(p2, syntax.FuncDeclOf(p2.Tree, d2).Doc)
+	let reason3 = deprecatedReasonInDocGroup(p3, syntax.FuncDeclOf(p3.Tree, d3).Doc)
+	assert reason3 == reason2
+	assert reason3 == "use NewThing."
 }
 
 func packageLastSeg(pkgPath string) string {

@@ -1,0 +1,139 @@
+// nb2traffic lowers one Ergo program as 'nb2 build' does, emits each
+// function through compiler/objfmt/amd64model's recording emitter, and
+// prints per-function and total frame loads, frame stores, and register
+// moves.
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nativelower/agree
+import compiler/nb2
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import compiler/objfmt/amd64model
+import filepath
+import fs
+import io
+import option
+import os
+import strings
+
+func usage() os.Exit {
+	os.Exit{Code: 2, Message: "usage: nb2traffic [-std STD] FILE.ergo"}
+}
+
+func checkOneFile(root string, std string, file string, src string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+	fs.Writes.WriteFile(root+"/ergo.mod", "module prog\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{Why: "cannot write ergo.mod"}
+	}
+	fs.Writes.WriteFile(filepath.Join([]string{root, file}), src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{Why: "cannot write \(file)"}
+	}
+	try nb2.Check(root, std, []string{"."})
+}
+
+func lowerOneFile(host fs.Host, std string, file string, src string, result string) mir.Program fails fromcheck.Refused needs os.Process | fs.Files | fs.Writes | modcheck.Expander {
+	let tmp = match os.Process.Getenv("TMPDIR") {
+	case option.Some as v:
+		if v.Value != "" { v.Value } else { "/tmp" }
+	case option.None:
+		"/tmp"
+	}
+	let scratch = fs.NewScratch(host, host, tmp, "nb2traffic.") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{Why: "cannot make scratch directory in \(tmp)"}
+	}
+	let p = try checkOneFile(scratch.Path, std, filepath.Base(file), src)
+	let extText = if std == "" {
+		""
+	} else {
+		fs.Files.ReadFile(std + "/native.externs") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
+		}
+	}
+	let rows = try fromcheck.Rows(extText)
+	try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows)
+}
+
+func run(host fs.Host, args []string) fails os.Exit needs os.Process | fs.Files | fs.Writes | io.Stdout | modcheck.Expander {
+	let mut std = ""
+	let mut file = ""
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-std" && i+1 < args.Len() {
+			std = args[i+1]
+			i = i + 2
+		} else if strings.HasPrefix(args[i], "-") || file != "" {
+			return usage()
+		} else {
+			file = args[i]
+			i = i + 1
+		}
+	}
+	if file == "" {
+		return usage()
+	}
+	let src = fs.Files.ReadFile(file) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2traffic: cannot read \(file)"}
+	}
+	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+	let prog = lowerOneFile(host, std, file, src, result) catch {
+	case fromcheck.Refused as r:
+		return os.Exit{Code: 1, Message: "nb2traffic: refused: " + r.Why}
+	}
+	let rcp = rc.Insert(prog)
+	let mut funcs = 0
+	let mut totalLoads = 0
+	let mut totalStores = 0
+	let mut totalMoves = 0
+	for fi in 0..rcp.Funcs.Len() {
+		let name = rcp.Funcs[fi].Name
+		let mut m = amd64model.New()
+		let mut failed = false
+		let mut why = ""
+		emit.EmitFunc(rcp, &m, fi, true) catch {
+		case emit.NotEmitted as n:
+			failed = true
+			why = if n.Op == "" { n.Why } else { "\(n.Op): \(n.Why)" }
+		}
+		if failed {
+			io.Stdout.Println("traffic \(name) refused \(why)")
+			continue
+		}
+		let _ = m.Finish() catch {
+		case objfmt.UndefinedLabel:
+			failed = true
+			why = "finish: a jump to a label never placed"
+			([]byte{}, []objfmt.AsmReloc{})
+		case objfmt.Unencodable as u:
+			failed = true
+			why = "finish: \(u.Op) cannot encode \(u.Field) \(u.Value)"
+			([]byte{}, []objfmt.AsmReloc{})
+		}
+		if failed {
+			io.Stdout.Println("traffic \(name) refused \(why)")
+			continue
+		}
+		let t = amd64model.FrameTraffic(m)
+		io.Stdout.Println("traffic \(name) loads \(t.Loads) stores \(t.Stores) moves \(t.Moves)")
+		funcs = funcs + 1
+		totalLoads = totalLoads + t.Loads
+		totalStores = totalStores + t.Stores
+		totalMoves = totalMoves + t.Moves
+	}
+	io.Stdout.Println("traffic total functions \(funcs) loads \(totalLoads) stores \(totalStores) moves \(totalMoves)")
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let host = fs.NewHost()
+	with context { os.Process: os.NewHost(), fs.Files: host, fs.Writes: host, io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
+		try run(host, os.Process.Args())
+	}
+}

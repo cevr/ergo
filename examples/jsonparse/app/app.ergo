@@ -1,9 +1,12 @@
 // Package app is jsonparse's commands: each reads a document through
-// Documents, parses it, and gives what the user reads, with each failure
-// as the line jsonparse: FILE:LINE:COL: reason.
+// Documents, parses it flat (package flat) or into a plain tree (package
+// json), and gives what the user reads, with each failure as the line
+// jsonparse: FILE:LINE:COL: reason. The two sides give the same bytes for
+// every command.
 
-import text
+import jsonparse/flat
 import jsonparse/json
+import text
 
 // Unreadable is a document that cannot be read.
 type Unreadable { Path string, Reason string }
@@ -15,14 +18,8 @@ type Documents {
 
 	// Repeatable: two reads of one document give one text.
 	law Repeatable(path string) {
-		let a = Read(path) catch {
-		case Unreadable:
-			return true
-		}
-		let b = Read(path) catch {
-		case Unreadable:
-			return false
-		}
+		let a = Read(path) catch { case Unreadable: return true }
+		let b = Read(path) catch { case Unreadable: return false }
 		a == b
 	},
 }
@@ -36,57 +33,118 @@ type Failed { Line string }
 
 func failed(line string) Outcome { Outcome{Out: "", Err: "jsonparse: " + line, Status: 1} }
 
-// Load is the value of the document at path.
-func Load(path string) json.Value fails Failed needs Documents {
-	let src = Documents.Read(path) catch {
-	case Unreadable as u:
-		return Failed{Line: u.Path + ": " + u.Reason}
-	}
-	json.Parse(src) catch {
-	case text.Malformed as m:
-		return Failed{Line: path + ":\(m.Line):\(m.Col): " + m.Reason}
-	}
+func done(out string) Outcome { Outcome{Out: out, Err: "", Status: 0} }
+
+// Side is how a command reads a document.
+type Side =
+	| Flat{}
+	| Plain{}
+
+func read(path string) string fails Failed needs Documents {
+	Documents.Read(path) catch { case Unreadable as u: return Failed{u.Path + ": " + u.Reason} }
 }
 
+func malformed(path string, m text.Malformed) Failed {
+	Failed{path + ":\(m.Line):\(m.Col): " + m.Reason}
+}
+
+// LoadFlat is the flat tree of the document at path.
+func LoadFlat(path string) flat.Tree fails Failed needs Documents {
+	let src = try read(path)
+	flat.Parse(src) catch { case text.Malformed as m: return malformed(path, m) }
+}
+
+// Load is the value of the document at path.
+func Load(path string) json.Value fails Failed needs Documents {
+	let src = try read(path)
+	json.Parse(src) catch { case text.Malformed as m: return malformed(path, m) }
+}
+
+func badPointer(b json.BadPointer) Outcome { failed(b.Pointer + ": " + b.Why) }
+
+func noValue(path string, n json.NoValue) Outcome { failed(path + ": no value at " + n.At) }
+
 // Fmt is the document at path, indented.
-func Fmt(path string) Outcome needs Documents {
-	let v = Load(path) catch {
-	case Failed as f:
-		return failed(f.Line)
+func Fmt(side Side, path string) Outcome needs Documents {
+	match side {
+	case Flat:
+		let t = LoadFlat(path) catch { case Failed as f: return failed(f.Line) }
+		done(flat.Indent(t, flat.Root(t)) + "\n")
+	case Plain:
+		let v = Load(path) catch { case Failed as f: return failed(f.Line) }
+		done(json.Indent(v) + "\n")
 	}
-	Outcome{Out: json.Indent(v) + "\n", Err: "", Status: 0}
 }
 
 // Min is the document at path on one line.
-func Min(path string) Outcome needs Documents {
-	let v = Load(path) catch {
-	case Failed as f:
-		return failed(f.Line)
+func Min(side Side, path string) Outcome needs Documents {
+	match side {
+	case Flat:
+		let t = LoadFlat(path) catch { case Failed as f: return failed(f.Line) }
+		done(flat.Compact(t, flat.Root(t)) + "\n")
+	case Plain:
+		let v = Load(path) catch { case Failed as f: return failed(f.Line) }
+		done(json.Compact(v) + "\n")
 	}
-	Outcome{Out: json.Compact(v) + "\n", Err: "", Status: 0}
 }
 
-// Get is the value at ptr in the document at path, indented.
-func Get(ptr string, path string) Outcome needs Documents {
-	let v = Load(path) catch {
-	case Failed as f:
-		return failed(f.Line)
+// Get is the value at ptr (RFC 6901) in the document at path, indented.
+func Get(side Side, ptr string, path string) Outcome needs Documents {
+	match side {
+	case Flat:
+		let t = LoadFlat(path) catch { case Failed as f: return failed(f.Line) }
+		let at = flat.Get(t, ptr) catch {
+		case json.BadPointer as b:
+			return badPointer(b)
+		case json.NoValue as n:
+			return noValue(path, n)
+		}
+		done(flat.Indent(t, at) + "\n")
+	case Plain:
+		let v = Load(path) catch { case Failed as f: return failed(f.Line) }
+		let at = json.Get(v, ptr) catch {
+		case json.BadPointer as b:
+			return badPointer(b)
+		case json.NoValue as n:
+			return noValue(path, n)
+		}
+		done(json.Indent(at) + "\n")
 	}
-	let at = json.Get(v, ptr) catch {
-	case json.BadPointer as b:
-		return failed(b.Pointer + ": " + b.Why)
-	case json.NoValue as n:
-		return failed(path + ": no value at " + n.At)
-	}
-	Outcome{Out: json.Indent(at) + "\n", Err: "", Status: 0}
 }
 
 // Check is how many values the document at path holds and how deep they
 // nest.
-func Check(path string) Outcome needs Documents {
-	let v = Load(path) catch {
-	case Failed as f:
-		return failed(f.Line)
+func Check(side Side, path string) Outcome needs Documents {
+	match side {
+	case Flat:
+		let t = LoadFlat(path) catch { case Failed as f: return failed(f.Line) }
+		let s = flat.StatsOf(t)
+		done("values \(s.Values)\ndepth \(s.Depth)\n")
+	case Plain:
+		let v = Load(path) catch { case Failed as f: return failed(f.Line) }
+		done("values \(json.Count(v))\ndepth \(json.Depth(v))\n")
 	}
-	Outcome{Out: "values \(json.Count(v))\ndepth \(json.Depth(v))\n", Err: "", Status: 0}
+}
+
+// Stats is how many values of each kind the document at path holds, how
+// deep they nest and how many distinct keys it uses.
+func Stats(side Side, path string) Outcome needs Documents {
+	match side {
+	case Flat:
+		let t = LoadFlat(path) catch { case Failed as f: return failed(f.Line) }
+		done(json.Text(flat.StatsOf(t)))
+	case Plain:
+		let v = Load(path) catch { case Failed as f: return failed(f.Line) }
+		done(json.Text(json.StatsOf(v)))
+	}
+}
+
+// Path is the value at ptr (RFC 6901) in the document at path, indented.
+func Path(side Side, path string, ptr string) Outcome needs Documents {
+	Get(side, ptr, path)
+}
+
+// Print is the document at path on one line.
+func Print(side Side, path string) Outcome needs Documents {
+	Min(side, path)
 }

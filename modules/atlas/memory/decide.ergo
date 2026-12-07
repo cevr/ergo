@@ -940,6 +940,40 @@ func dispatchCommand(s State, env Envelope) []Event fails Refusal {
 		try decideExperimentCmd(s, env)
 	case CmdApplyBootReconcile as b:
 		try decideBootReconcileCmd(s, b)
+	case CmdCommitTurn | CmdHandOffSession | CmdAddressThread | CmdRecordFact | CmdSupersedeFact:
+		try decideTurnLogCmd(env.Command)
+	}
+}
+
+func decideTurnLogCmd(cmd Command) []Event fails Refusal {
+	match cmd {
+	case CmdCommitTurn as c:
+		if string(c.Project) == "" || c.Thread == handle.ThreadID("") || c.Session == handle.SessionID("") {
+			return InvalidInput{Field: "turn_committed", Reason: "empty project, thread, or session"}
+		}
+		[]Event{EvTurnCommitted{Project: c.Project, Thread: c.Thread, Session: c.Session}}
+	case CmdHandOffSession as c:
+		if string(c.Project) == "" || c.Thread == handle.ThreadID("") || c.Session == handle.SessionID("") || c.Prev == handle.SessionID("") || c.Next == handle.SessionID("") {
+			return InvalidInput{Field: "session_handed_off", Reason: "empty project, thread, session, prev, or next"}
+		}
+		[]Event{EvSessionHandedOff{Project: c.Project, Thread: c.Thread, Session: c.Session, Prev: c.Prev, Next: c.Next, Reason: c.Reason}}
+	case CmdAddressThread as c:
+		if string(c.Project) == "" || c.Thread == handle.ThreadID("") || c.Session == handle.SessionID("") || c.Key == "" {
+			return InvalidInput{Field: "thread_addressed", Reason: "empty project, thread, session, or key"}
+		}
+		[]Event{EvThreadAddressed{Project: c.Project, Thread: c.Thread, Session: c.Session, Kind: c.Kind, Key: c.Key, Value: c.Value}}
+	case CmdRecordFact as c:
+		if string(c.Project) == "" || c.Thread == handle.ThreadID("") || c.Session == handle.SessionID("") || c.Key == "" {
+			return InvalidInput{Field: "fact_recorded", Reason: "empty project, thread, session, or key"}
+		}
+		[]Event{EvFactRecorded{Project: c.Project, Thread: c.Thread, Session: c.Session, Key: c.Key, Value: c.Value}}
+	case CmdSupersedeFact as c:
+		if string(c.Project) == "" || c.Thread == handle.ThreadID("") || c.Session == handle.SessionID("") || c.Key == "" || c.PriorSeq < 0 {
+			return InvalidInput{Field: "fact_superseded", Reason: "empty project, thread, session, key, or negative prior_seq"}
+		}
+		[]Event{EvFactSuperseded{Project: c.Project, Thread: c.Thread, Session: c.Session, Key: c.Key, PriorSeq: c.PriorSeq, Value: c.Value}}
+	case _:
+		[]Event{}
 	}
 }
 

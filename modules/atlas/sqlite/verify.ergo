@@ -621,6 +621,12 @@ type PersistenceChecks {
 	CheckMeterTwoWriters(tag int) bool,
 	CheckRunLivesSurviveReopen(tag int) bool,
 	CheckSixOpensUnderSeven(tag int) bool,
+	CheckSevenOpensUnderEight(tag int) bool,
+
+	// VersionSevenLedgerOpensUnderEight: a ledger written at schema version 7 opens under version 8 with every record read back equal (snapshot and events), raises schema_version to 8 without modifying existing rows, refuses a version-9 file via the version fence, and takes and keeps turn events across reopen.
+	law VersionSevenLedgerOpensUnderEight(tag int) {
+		CheckSevenOpensUnderEight(tag)
+	},
 
 	// VersionSixLedgerOpensUnderSeven: a ledger written at schema version 6 (before the experiment log and the measuring slots) opens under version 7 with every record read back equal (snapshot and events), gains the two tables, and takes and keeps an experiment record. Version 7 only adds tables, so no existing row changes; an older binary refuses a v7 ledger by its version fence (SchemaVersionFenceRefusesFutureVersion) rather than reading it.
 	law VersionSixLedgerOpensUnderSeven(tag int) {
@@ -715,6 +721,147 @@ func CheckSixOpensUnderSeven(_ localChecks, tag int) bool needs go.Foreign {
 	case memory.StoreFailed:
 		false
 	}
+}
+
+func CheckSevenOpensUnderEight(_ localChecks, tag int) bool needs go.Foreign {
+	runSevenOpensUnderEight(tag) catch { case memory.StoreFailed: false }
+}
+
+func hasSevenTurnEvent(events []memory.StoredEvent, proj memory.ProjectID, thrd handle.ThreadID, sess handle.SessionID) bool {
+	for _, se in events {
+		match se.Event {
+		case memory.EvTurnCommitted as tc:
+			if tc.Project == proj && tc.Thread == thrd && tc.Session == sess {
+				return true
+			}
+		case memory.EvCommandAccepted | memory.EvThreadUpserted | memory.EvBranchEdgeAdded | memory.EvSubagentTreeSaved | memory.EvHandleOpened | memory.EvHandleHanded | memory.EvHandleSettled | memory.EvHandlesRetired | memory.EvSessionHandlesCancelled | memory.EvWakeUpserted | memory.EvWakeDelivered | memory.EvHoldUpserted | memory.EvQuestionSaved | memory.EvPoolAccountSaved | memory.EvResetClaimed | memory.EvOwnerPushSaved | memory.EvLimitSaved | memory.EvKernelSnapshotSaved | memory.EvKernelCutRecorded | memory.EvLeaseSaved | memory.EvBootReconciled | memory.EvRefusalRecorded | memory.EvMeterRecorded | memory.EvRunEnded | memory.EvRunPhase | memory.EvHoldSet | memory.EvHoldReleased | memory.EvUnitStepped | memory.EvPlanStepped | memory.EvLandLeased | memory.EvLandLeaseReleased | memory.EvExperimentRecorded | memory.EvMeasureSlotTaken | memory.EvMeasureSlotGiven | memory.EvSessionHandedOff | memory.EvThreadAddressed | memory.EvFactRecorded | memory.EvFactSuperseded:
+		}
+	}
+	false
+}
+
+func runSevenOpensUnderEight(tag int) bool fails memory.StoreFailed needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("v7-\(tag)")
+	let path = dir + "/" + name
+	let s0 = try Open(path)
+	let x = ((tag % 1000) + 1000) % 1000
+	let mut i = 0
+	for i < 6+x%7 {
+		let env = memory.ScriptedEnvelope(i, (x*7+i*5)%33, "v7")
+		let _ = s0.Execute(env) catch { case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed: memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false} }
+		i = i + 1
+	}
+	let before = try s0.Snapshot()
+	let beforeEvents = try s0.Events(0)
+	closeSafe(s0)
+
+	let raw = sqlite.Open(path) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let _ = with context { sql.DB: raw } {
+		sqlite.WriteTransaction() {
+			let _ = try execTx("UPDATE schema_meta SET schema_version = 7 WHERE id = 1", []sql.Value{})
+			let _ = try execTx("PRAGMA user_version = 7", []sql.Value{})
+			true
+		}
+	} catch {
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		sqlite.CloseQuietly(raw)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	sqlite.CloseQuietly(raw)
+
+	let s1 = try Open(path)
+	let after = try s1.Snapshot()
+	let afterEvents = try s1.Events(0)
+
+	let proj = memory.ProjectID("proj-v8-\(x)")
+	let thrd = handle.ThreadID("th-v8-\(x)")
+	let sess1 = handle.SessionID("s1-v8-\(x)")
+	let sess2 = handle.SessionID("s2-v8-\(x)")
+	let turnCmds = []memory.Command{
+		memory.CmdCommitTurn{Project: proj, Thread: thrd, Session: sess1},
+		memory.CmdAddressThread{Project: proj, Thread: thrd, Session: sess1, Kind: memory.ItemMail, Key: "m", Value: "ready"},
+		memory.CmdRecordFact{Project: proj, Thread: thrd, Session: sess1, Key: "f", Value: "v1"},
+		memory.CmdHandOffSession{Project: proj, Thread: thrd, Session: sess1, Prev: sess1, Next: sess2, Reason: memory.ReasonContextFull},
+		memory.CmdSupersedeFact{Project: proj, Thread: thrd, Session: sess2, Key: "f", PriorSeq: 0, Value: "v2"},
+	}
+	for idx, cmd in turnCmds {
+		let env = memory.Envelope{ID: memory.CommandID("v8-turn-\(x)-\(idx)"), Actor: "v8", AtMs: int64(200 + idx), LeaseFence: option.None, Command: cmd}
+		let res = s1.Execute(env) catch {
+		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
+			closeSafe(s1)
+			cleanupVerifyDB(dir, name)
+			return false
+		}
+		if res.Duplicate {
+			closeSafe(s1)
+			cleanupVerifyDB(dir, name)
+			return false
+		}
+	}
+	let beforeCloseEvents = try s1.Events(0)
+	closeSafe(s1)
+
+	let rawVer = sqlite.Open(path) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let verOK = with context { sql.DB: rawVer } {
+		sqlite.WriteTransaction() {
+			let metaRows = try queryTx("SELECT schema_version FROM schema_meta WHERE id = 1", []sql.Value{})
+			let uvRows = try queryTx("PRAGMA user_version", []sql.Value{})
+			let metaV = if metaRows.Len() > 0 { try intAt(metaRows[0], 0) } else { 0 }
+			let uvV = if uvRows.Len() > 0 { try intAt(uvRows[0], 0) } else { 0 }
+			let _ = try execTx("UPDATE schema_meta SET schema_version = 9 WHERE id = 1", []sql.Value{})
+			let _ = try execTx("PRAGMA user_version = 9", []sql.Value{})
+			metaV == 8 && uvV == 8
+		}
+	} catch {
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		sqlite.CloseQuietly(rawVer)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	sqlite.CloseQuietly(rawVer)
+
+	let mut refusedV9 = false
+	let sBad = Open(path) catch {
+	case memory.StoreFailed:
+		refusedV9 = true
+		Store{db: option.None, err: "expected"}
+	}
+	closeSafe(sBad)
+
+	let rawRestore = sqlite.Open(path) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let _ = with context { sql.DB: rawRestore } {
+		sqlite.WriteTransaction() {
+			let _ = try execTx("UPDATE schema_meta SET schema_version = 8 WHERE id = 1", []sql.Value{})
+			let _ = try execTx("PRAGMA user_version = 8", []sql.Value{})
+			true
+		}
+	} catch {
+	case memory.StoreFailed | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		sqlite.CloseQuietly(rawRestore)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	sqlite.CloseQuietly(rawRestore)
+
+	let s2 = try Open(path)
+	let finalEvents = try s2.Events(0)
+	let finalSnap = try s2.Snapshot()
+	closeSafe(s2)
+	cleanupVerifyDB(dir, name)
+	after == before && afterEvents == beforeEvents && verOK && refusedV9 && beforeCloseEvents.Len() == beforeEvents.Len()+10 && finalEvents == beforeCloseEvents && memory.Fold(finalEvents) == finalSnap && hasSevenTurnEvent(finalEvents, proj, thrd, sess1)
 }
 
 func CheckOldStoreOpens(_ localChecks, tag int) bool needs go.Foreign {

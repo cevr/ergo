@@ -1,0 +1,9 @@
+let capGrownSrc = "extern go append func appendElem[T](xs []T, x T) []T\n\nextern go len func sliceLen[T](xs []T) int\n\nextern go cap func room[T](xs []T) int\n\nfunc Main(argc int) int {\n\tlet mut xs = []int{}\n\tfor i in 0..5 {\n\t\txs = appendElem(xs, i + argc)\n\t}\n\troom(xs) * 10 + sliceLen(xs)\n}\n"
+
+// ExternGoCapReadsSliceCapacity: extern go cap lowers to mir.OCap, not
+// mir.OLen. Growing an empty slice by 5 appends yields len 5 and cap 8
+// (mir.Grown: 0 -> 1 -> 2 -> 4 -> 4 -> 8), so Main(1) returns 85 under
+// mir.OCap and 55 under the mutant fromcheck-cap-is-len (mir.OLen).
+test ExternGoCapReadsSliceCapacity {
+	assert mainRunsTo(capGrownSrc, 85)
+}

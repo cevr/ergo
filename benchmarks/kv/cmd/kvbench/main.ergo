@@ -12,9 +12,11 @@
 // values the gets found, or the count of puts.
 
 import fs
+import io
 import kv
 import kv/file
 import kv/memory
+import option
 import os
 import strconv
 
@@ -36,9 +38,9 @@ func gets(n int) int fails kv.Failed {
 	let mut found = 0
 	for i in 0..n {
 		match try s.Get(ks[i%64]) {
-		case Some[string] as v:
-			found += len(v.Value)
-		case None:
+		case option.Some[string] as v:
+			found += v.Value.Len()
+		case option.None:
 		}
 	}
 	found
@@ -52,7 +54,7 @@ func puts(s kv.Store, n int) int fails kv.Failed {
 	n
 }
 
-func bench(kind string, n int, dir string) int fails kv.Failed needs Ambient {
+func bench(kind string, n int, dir string) int fails kv.Failed needs os.Ambient {
 	if kind == "get" {
 		return try gets(n)
 	}
@@ -68,10 +70,10 @@ func bench(kind string, n int, dir string) int fails kv.Failed needs Ambient {
 	try puts(try file.Open(host, host, path), n)
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: kvbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
@@ -79,15 +81,15 @@ func main() fails os.Exit needs Console | Ambient {
 			return os.Exit{Code: 2, Message: "kvbench: N is not a count"}
 		}
 		let dir = match os.Process.Getenv("TMPDIR") {
-		case Some[string] as d:
+		case option.Some[string] as d:
 			d.Value
-		case None:
+		case option.None:
 			"/tmp"
 		}
 		let sum = bench(args[1], n, dir) catch {
 		case kv.Failed as f:
 			return os.Exit{Code: 1, Message: "kvbench: " + f.Reason}
 		}
-		Console.Println("\(sum)")
+		io.Console.Println("\(sum)")
 	}
 }

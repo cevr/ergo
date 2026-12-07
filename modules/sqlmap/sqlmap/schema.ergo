@@ -6,20 +6,24 @@ import strings
 // sqlmap types: INTEGER, REAL, TEXT and BLOB.
 type Affinity = Integer{} | Real{} | Text{} | Blob{}
 
-// Column is one column of a CREATE TABLE statement.
-type Column { Name string, Type Affinity, NotNull bool, PrimaryKey bool }
+// Column is one column of a table.
+type Column { Name string, Type Affinity, NotNull bool, PrimaryKey bool, Rowid bool }
 
-// Table is the columns a CREATE TABLE statement declares.
+// Table is the columns a table declares.
 type Table { Name string, Columns []Column }
 
 // nullable holds when a read of c can be NULL: a column is NULL unless
-// it is NOT NULL or an INTEGER PRIMARY KEY, the rowid. A PRIMARY KEY of
-// another type takes NULL in a rowid table (sqlite.org/lang_createtable.html).
+// it is NOT NULL or the integer rowid alias. A PRIMARY KEY of another
+// type, a composite key, or an INTEGER PRIMARY KEY DESC takes NULL in
+// a rowid table (sqlite.org/lang_createtable.html).
 func nullable(c Column) bool { !c.NotNull && !rowid(c) }
 
-// rowid holds when c is an INTEGER PRIMARY KEY: the rowid, never NULL,
-// which an INSERT that leaves it unset assigns.
-func rowid(c Column) bool { c.PrimaryKey && c.Type == Integer }
+// Nullable holds when a read of c can be NULL.
+func Nullable(c Column) bool { nullable(c) }
+
+// rowid holds when c is the integer rowid alias, never NULL, which an
+// INSERT that leaves it unset assigns.
+func rowid(c Column) bool { c.Rowid }
 
 // sqlType is the declared type of a.
 func sqlType(a Affinity) string {
@@ -49,7 +53,7 @@ func stepText(s migrate.Step) string {
 	b.String()
 }
 
-// Fold is the tables the CREATE TABLE statements of steps declare, in
+// Fold is the tables the DDL statements of steps declare and alter, in
 // order. Any other statement, or a part of one that sqlmap does not
 // type, is Refused in the step that holds it.
 func Fold(steps []migrate.Step) []Table fails Refused {
@@ -60,8 +64,8 @@ func Fold(steps []migrate.Step) []Table fails Refused {
 	tables
 }
 
-// foldStep is tables and the tables the step numbered step, with text
-// src, creates.
+// foldStep is tables after applying the statements of the step numbered
+// step, with text src.
 func foldStep(tables []Table, step uint32, src string) []Table fails Refused {
 	foldText(tables, src) catch { case Refused as r: return inStep(r, step) }
 }
@@ -70,23 +74,47 @@ func foldText(tables []Table, src string) []Table fails Refused {
 	let ts = try tokens(src)
 	let last = ts.Len() - 1
 	let mut out = tables
-	let mut names = slices.WithCapacity[string](tables.Len())
-	let mut keys = slices.WithCapacity[string](tables.Len())
-	for t in tables {
-		names = names.Append(t.Name)
-		keys = keys.Append(strings.ToUpper(t.Name))
-	}
 	let mut i = 0
 	for i < last {
 		if punct(src, ts[i], byte(';')) {
 			i = i + 1
 			continue
 		}
-		let (t, next) = try createTable(names, keys, src, ts, i)
-		out = out.Append(t)
-		names = names.Append(t.Name)
-		keys = keys.Append(strings.ToUpper(t.Name))
-		i = next
+		let kw = keyword(src, ts[i])
+		if kw == "CREATE" {
+			let kw2 = keyword(src, ts[i+1])
+			if kw2 == "TABLE" {
+				let (nextOut, next) = try createTable(out, src, ts, i)
+				out = nextOut
+				i = next
+			} else if kw2 == "INDEX" {
+				let next = try createIndex(out, src, ts, i, false)
+				i = next
+			} else if kw2 == "UNIQUE" && keyword(src, ts[i+2]) == "INDEX" {
+				let next = try createIndex(out, src, ts, i, true)
+				i = next
+			} else {
+				return refuse(ts[i+1], "SQ001", "sqlmap folds CREATE TABLE and CREATE INDEX statements, not CREATE "+text(src, ts[i+1]))
+			}
+		} else if kw == "ALTER" {
+			let (nextOut, next) = try alterTable(out, src, ts, i)
+			out = nextOut
+			i = next
+		} else if kw == "DROP" {
+			let kw2 = keyword(src, ts[i+1])
+			if kw2 == "TABLE" {
+				let (nextOut, next) = try dropTable(out, src, ts, i)
+				out = nextOut
+				i = next
+			} else if kw2 == "INDEX" {
+				let next = try dropIndex(src, ts, i)
+				i = next
+			} else {
+				return refuse(ts[i+1], "SQ001", "sqlmap folds DROP TABLE and DROP INDEX statements, not DROP "+text(src, ts[i+1]))
+			}
+		} else {
+			return refuse(ts[i], "SQ001", "sqlmap folds DDL statements, not "+text(src, ts[i]))
+		}
 	}
 	out
 }
@@ -105,51 +133,120 @@ func keyword(src string, t token) string {
 	w
 }
 
-// declared holds when name is one of names, whose upper cases are keys:
-// the keys find a candidate in one comparison each, sameName decides it.
-func declared(names []string, keys []string, name string) bool {
-	let key = strings.ToUpper(name)
-	for k, n in names {
-		if keys[k] == key && sameName(n, name) {
+// findTable is the index of the table named name in tables, or -1.
+func findTable(tables []Table, name string) int {
+	for k, t in tables {
+		if sameName(t.Name, name) {
+			return k
+		}
+	}
+	-1
+}
+
+// findColumn is the index of the column named name in cols, or -1.
+func findColumn(cols []Column, name string) int {
+	for k, c in cols {
+		if sameName(c.Name, name) {
+			return k
+		}
+	}
+	-1
+}
+
+// replaceTable is tables with index idx replaced by t.
+func replaceTable(tables []Table, idx int, t Table) []Table {
+	let mut out = slices.WithCapacity[Table](tables.Len())
+	for k, cur in tables {
+		out = out.Append(if k == idx { t } else { cur })
+	}
+	out
+}
+
+// removeTable is tables without index idx.
+func removeTable(tables []Table, idx int) []Table {
+	let mut out = slices.WithCapacity[Table](tables.Len() - 1)
+	for k, cur in tables {
+		if k != idx {
+			out = out.Append(cur)
+		}
+	}
+	out
+}
+
+// tableHasPK holds when any column of tb is part of its PRIMARY KEY.
+func tableHasPK(tb Table) bool {
+	for c in tb.Columns {
+		if c.PrimaryKey {
 			return true
 		}
 	}
 	false
 }
 
-// createTable is the table of the CREATE TABLE statement at i, after the
-// tables names declared so far (keys their upper cases), and the index
-// of the token after it.
-func createTable(names []string, keys []string, src string, ts []token, i int) (Table, int) fails Refused {
-	if keyword(src, ts[i]) != "CREATE" {
-		return refuse(ts[i], "SQ001", "sqlmap folds CREATE TABLE statements, not "+text(src, ts[i]))
+// finishDDL checks that i is at ; or the end of ts, returning i.
+func finishDDL(src string, ts []token, i int) int fails Refused {
+	if !punct(src, ts[i], byte(';')) && i != ts.Len()-1 {
+		return unexpected(src, ts[i], "; or the end")
 	}
-	if keyword(src, ts[i+1]) != "TABLE" {
-		return refuse(ts[i+1], "SQ001", "sqlmap folds CREATE TABLE statements, not CREATE "+text(src, ts[i+1]))
+	i
+}
+
+// createTable is tables after the CREATE TABLE statement at i, and the
+// index of the token after it.
+func createTable(tables []Table, src string, ts []token, i int) ([]Table, int) fails Refused {
+	let mut j = i + 2
+	let mut ifNotExists = false
+	if keyword(src, ts[j]) == "IF" {
+		if keyword(src, ts[j+1]) != "NOT" {
+			return unexpected(src, ts[j+1], "NOT")
+		}
+		if keyword(src, ts[j+2]) != "EXISTS" {
+			return unexpected(src, ts[j+2], "EXISTS")
+		}
+		ifNotExists = true
+		j = j + 3
 	}
-	let nt = ts[i+2]
-	if nt.kind != Word || keyword(src, nt) == "IF" {
+	let nt = ts[j]
+	if nt.kind != Word {
 		return unexpected(src, nt, "a table name")
 	}
 	let name = text(src, nt)
-	if declared(names, keys, name) {
+	let existingIdx = findTable(tables, name)
+	j = j + 1
+	if keyword(src, ts[j]) == "AS" {
+		return refuse(ts[j], "SQ001", "sqlmap does not fold CREATE TABLE ... AS SELECT")
+	}
+	if existingIdx >= 0 && !ifNotExists {
 		return refuse(nt, "SQ010", "table "+name+" is created twice")
 	}
-	if !punct(src, ts[i+3], byte('(')) {
-		return unexpected(src, ts[i+3], "( and the columns")
+	if !punct(src, ts[j], byte('(')) {
+		return unexpected(src, ts[j], "( and the columns")
 	}
+	j = j + 1
 	let mut cols = []Column{}
-	let mut colNames = []string{}
-	let mut colKeys = []string{}
-	let mut key = false
-	let mut j = i + 4
+	let mut hasColPK = false
+	let mut hasTablePK = false
+	let mut sawConstraint = false
 	for {
-		let (c, next) = try columnDef(src, ts, j, colNames, colKeys, key)
-		cols = cols.Append(c)
-		colNames = colNames.Append(c.Name)
-		colKeys = colKeys.Append(strings.ToUpper(c.Name))
-		key = key || c.PrimaryKey
-		j = next
+		let kw = keyword(src, ts[j])
+		if kw == "PRIMARY" || kw == "UNIQUE" || kw == "CHECK" || kw == "FOREIGN" || kw == "CONSTRAINT" {
+			if cols.Len() == 0 {
+				return unexpected(src, ts[j], "a column definition")
+			}
+			sawConstraint = true
+			let (nextCols, addedPK, next) = try parseTableConstraint(cols, hasColPK || hasTablePK, src, ts, j)
+			cols = nextCols
+			hasTablePK = hasTablePK || addedPK
+			j = next
+		} else {
+			if sawConstraint {
+				return unexpected(src, ts[j], "a table constraint")
+			}
+			let (c, next) = try columnDef(src, ts, j, cols, hasColPK || hasTablePK)
+			cols = cols.Append(c)
+			hasColPK = hasColPK || c.PrimaryKey
+			j = next
+		}
 		if punct(src, ts[j], byte(',')) {
 			j = j + 1
 			continue
@@ -164,26 +261,22 @@ func createTable(names []string, keys []string, src string, ts []token, i int) (
 	if opt == "STRICT" || opt == "WITHOUT" {
 		return refuse(ts[j], "SQ009", "sqlmap types rowid tables, without STRICT or WITHOUT ROWID")
 	}
-	if !punct(src, ts[j], byte(';')) && j != ts.Len()-1 {
-		return unexpected(src, ts[j], "; or the end")
+	j = try finishDDL(src, ts, j)
+	if ifNotExists && existingIdx >= 0 {
+		return (tables, j)
 	}
-	(Table{Name: name, Columns: cols}, j)
+	(tables.Append(Table{Name: name, Columns: cols}), j)
 }
 
 // columnDef is the column whose definition starts at i and the index of
-// the token after it. names are the columns before it, keys their upper
-// cases, and keyed holds when one of them is the PRIMARY KEY.
-func columnDef(src string, ts []token, i int, names []string, keys []string, keyed bool) (Column, int) fails Refused {
+// the token after it.
+func columnDef(src string, ts []token, i int, existing []Column, hasPK bool) (Column, int) fails Refused {
 	let nt = ts[i]
-	let nw = keyword(src, nt)
-	if nw == "PRIMARY" || nw == "UNIQUE" || nw == "CHECK" || nw == "FOREIGN" || nw == "CONSTRAINT" {
-		return refuse(nt, "SQ004", "sqlmap types no table constraint; write PRIMARY KEY on its column")
-	}
 	if nt.kind != Word {
 		return unexpected(src, nt, "a column name")
 	}
 	let name = text(src, nt)
-	if declared(names, keys, name) {
+	if findColumn(existing, name) >= 0 {
 		return refuse(nt, "SQ010", "column "+name+" is declared twice")
 	}
 	let tt = ts[i+1]
@@ -196,15 +289,25 @@ func columnDef(src string, ts []token, i int, names []string, keys []string, key
 		Text
 	} else if tw == "BLOB" {
 		Blob
-	} else if tt.kind == Word && tw != "NOT" && tw != "PRIMARY" {
+	} else if tw == "GENERATED" || tw == "AS" {
+		return refuse(tt, "SQ004", "sqlmap does not fold GENERATED columns")
+	} else if tt.kind == Word && tw != "NOT" && tw != "PRIMARY" && tw != "NULL" && tw != "UNIQUE" && tw != "CHECK" && tw != "DEFAULT" && tw != "COLLATE" && tw != "REFERENCES" && tw != "CONSTRAINT" {
 		return refuse(tt, "SQ006", "sqlmap types columns declared INTEGER, REAL, TEXT or BLOB, not "+text(src, tt))
 	} else {
 		return refuse(nt, "SQ006", "declare the type of "+name+": INTEGER, REAL, TEXT or BLOB")
 	}
 	let mut notNull = false
 	let mut key = false
+	let mut descPK = false
+	let last = ts.Len() - 1
 	let mut j = i + 2
-	for !punct(src, ts[j], byte(',')) && !punct(src, ts[j], byte(')')) {
+	for j < last && !punct(src, ts[j], byte(',')) && !punct(src, ts[j], byte(')')) && !punct(src, ts[j], byte(';')) {
+		if keyword(src, ts[j]) == "CONSTRAINT" {
+			if ts[j+1].kind != Word {
+				return unexpected(src, ts[j+1], "a constraint name")
+			}
+			j = j + 2
+		}
 		let t = ts[j]
 		let w = keyword(src, t)
 		if w == "NOT" {
@@ -212,19 +315,556 @@ func columnDef(src string, ts []token, i int, names []string, keys []string, key
 				return unexpected(src, ts[j+1], "NULL")
 			}
 			notNull = true
-			j = j + 2
+			j = try skipConflictClause(src, ts, j+2)
+		} else if w == "NULL" {
+			j = j + 1
 		} else if w == "PRIMARY" {
 			if keyword(src, ts[j+1]) != "KEY" {
 				return unexpected(src, ts[j+1], "KEY")
 			}
-			if keyed || key {
-				return refuse(t, "SQ010", "a table has one PRIMARY KEY column in sqlmap")
+			if hasPK || key {
+				return refuse(t, "SQ010", "a table has one PRIMARY KEY")
 			}
 			key = true
 			j = j + 2
+			let dir = keyword(src, ts[j])
+			if dir == "ASC" {
+				j = j + 1
+			} else if dir == "DESC" {
+				descPK = true
+				j = j + 1
+			}
+			j = try skipConflictClause(src, ts, j)
+			if keyword(src, ts[j]) == "AUTOINCREMENT" {
+				j = j + 1
+			}
+		} else if w == "UNIQUE" {
+			j = try skipConflictClause(src, ts, j+1)
+		} else if w == "CHECK" {
+			if !punct(src, ts[j+1], byte('(')) {
+				return unexpected(src, ts[j+1], "(")
+			}
+			j = try skipParens(src, ts, j+1)
+		} else if w == "DEFAULT" {
+			j = try skipDefault(src, ts, j+1)
+		} else if w == "COLLATE" {
+			if ts[j+1].kind != Word {
+				return unexpected(src, ts[j+1], "a collation name")
+			}
+			j = j + 2
+		} else if w == "REFERENCES" {
+			j = try skipForeignKeyClause(src, ts, j+1)
+		} else if w == "GENERATED" || w == "AS" {
+			return refuse(t, "SQ004", "sqlmap does not fold GENERATED columns")
 		} else {
-			return refuse(t, "SQ004", "sqlmap types NOT NULL and PRIMARY KEY on a column, not "+text(src, t))
+			return refuse(t, "SQ004", "sqlmap does not type column constraint "+text(src, t))
 		}
 	}
-	(Column{Name: name, Type: ty, NotNull: notNull, PrimaryKey: key}, j)
+	let isRowid = key && !descPK && ty == Integer
+	(Column{Name: name, Type: ty, NotNull: notNull, PrimaryKey: key, Rowid: isRowid}, j)
+}
+
+// parseTableConstraint parses a table-level constraint at i and returns
+// updated cols, whether this constraint added a PRIMARY KEY, and next.
+func parseTableConstraint(cols []Column, hasPK bool, src string, ts []token, i int) ([]Column, bool, int) fails Refused {
+	let mut j = i
+	if keyword(src, ts[j]) == "CONSTRAINT" {
+		if ts[j+1].kind != Word {
+			return unexpected(src, ts[j+1], "a constraint name")
+		}
+		j = j + 2
+	}
+	let t = ts[j]
+	let w = keyword(src, t)
+	if w == "PRIMARY" {
+		if keyword(src, ts[j+1]) != "KEY" {
+			return unexpected(src, ts[j+1], "KEY")
+		}
+		if hasPK {
+			return refuse(t, "SQ010", "a table has one PRIMARY KEY")
+		}
+		if !punct(src, ts[j+2], byte('(')) {
+			return unexpected(src, ts[j+2], "(")
+		}
+		let (pkIdxs, afterList) = try parseIndexedCols(cols, src, ts, j+3)
+		j = try skipConflictClause(src, ts, afterList)
+		let mut nextCols = slices.WithCapacity[Column](cols.Len())
+		for c in cols {
+			nextCols = nextCols.Append(c)
+		}
+		let single = pkIdxs.Len() == 1
+		let mut out = slices.WithCapacity[Column](nextCols.Len())
+		for k, c in nextCols {
+			let mut inPK = false
+			for idx in pkIdxs {
+				if idx == k {
+					inPK = true
+				}
+			}
+			if inPK {
+				out = out.Append(Column{..c, PrimaryKey: true, Rowid: single && c.Type == Integer})
+			} else {
+				out = out.Append(c)
+			}
+		}
+		return (out, true, j)
+	}
+	if w == "UNIQUE" {
+		if !punct(src, ts[j+1], byte('(')) {
+			return unexpected(src, ts[j+1], "(")
+		}
+		let (_, afterList) = try parseIndexedCols(cols, src, ts, j+2)
+		j = try skipConflictClause(src, ts, afterList)
+		return (cols, false, j)
+	}
+	if w == "CHECK" {
+		if !punct(src, ts[j+1], byte('(')) {
+			return unexpected(src, ts[j+1], "(")
+		}
+		j = try skipParens(src, ts, j+1)
+		return (cols, false, j)
+	}
+	if w == "FOREIGN" {
+		if keyword(src, ts[j+1]) != "KEY" {
+			return unexpected(src, ts[j+1], "KEY")
+		}
+		if !punct(src, ts[j+2], byte('(')) {
+			return unexpected(src, ts[j+2], "(")
+		}
+		let (_, afterList) = try parseColList(cols, src, ts, j+3)
+		if keyword(src, ts[afterList]) != "REFERENCES" {
+			return unexpected(src, ts[afterList], "REFERENCES")
+		}
+		j = try skipForeignKeyClause(src, ts, afterList+1)
+		return (cols, false, j)
+	}
+	unexpected(src, t, "a table constraint")
+}
+
+// parseIndexedCols parses (col [COLLATE name] [ASC|DESC], ...) starting
+// after '(', returning the column indices in cols and the index after ')'.
+func parseIndexedCols(cols []Column, src string, ts []token, i int) ([]int, int) fails Refused {
+	let mut idxs = []int{}
+	let mut j = i
+	for {
+		let ct = ts[j]
+		if ct.kind != Word {
+			return unexpected(src, ct, "a column name")
+		}
+		let cidx = findColumn(cols, text(src, ct))
+		if cidx < 0 {
+			return refuse(ct, "SQ003", "table has no column "+text(src, ct))
+		}
+		idxs = idxs.Append(cidx)
+		j = j + 1
+		if keyword(src, ts[j]) == "COLLATE" {
+			if ts[j+1].kind != Word {
+				return unexpected(src, ts[j+1], "a collation name")
+			}
+			j = j + 2
+		}
+		let dir = keyword(src, ts[j])
+		if dir == "ASC" || dir == "DESC" {
+			j = j + 1
+		}
+		if punct(src, ts[j], byte(',')) {
+			j = j + 1
+			continue
+		}
+		if punct(src, ts[j], byte(')')) {
+			return (idxs, j + 1)
+		}
+		return unexpected(src, ts[j], ", or )")
+	}
+	(idxs, j)
+}
+
+// parseColList parses (col, ...) starting after '(', checking each column
+// exists in cols.
+func parseColList(cols []Column, src string, ts []token, i int) ([]int, int) fails Refused {
+	let mut idxs = []int{}
+	let mut j = i
+	for {
+		let ct = ts[j]
+		if ct.kind != Word {
+			return unexpected(src, ct, "a column name")
+		}
+		let cidx = findColumn(cols, text(src, ct))
+		if cidx < 0 {
+			return refuse(ct, "SQ003", "table has no column "+text(src, ct))
+		}
+		idxs = idxs.Append(cidx)
+		j = j + 1
+		if punct(src, ts[j], byte(',')) {
+			j = j + 1
+			continue
+		}
+		if punct(src, ts[j], byte(')')) {
+			return (idxs, j + 1)
+		}
+		return unexpected(src, ts[j], ", or )")
+	}
+	(idxs, j)
+}
+
+// skipConflictClause skips an optional ON CONFLICT action at i.
+func skipConflictClause(src string, ts []token, i int) int fails Refused {
+	if keyword(src, ts[i]) != "ON" {
+		return i
+	}
+	if keyword(src, ts[i+1]) != "CONFLICT" {
+		return unexpected(src, ts[i+1], "CONFLICT")
+	}
+	let act = keyword(src, ts[i+2])
+	if act == "ROLLBACK" || act == "ABORT" || act == "FAIL" || act == "IGNORE" || act == "REPLACE" {
+		return i + 3
+	}
+	unexpected(src, ts[i+2], "ROLLBACK, ABORT, FAIL, IGNORE, or REPLACE")
+}
+
+// skipParens skips balanced parentheses starting at '(' at index i.
+func skipParens(src string, ts []token, i int) int fails Refused {
+	let last = ts.Len() - 1
+	let mut depth = 1
+	let mut j = i + 1
+	for j < last && depth > 0 {
+		if punct(src, ts[j], byte('(')) {
+			depth = depth + 1
+		} else if punct(src, ts[j], byte(')')) {
+			depth = depth - 1
+		}
+		j = j + 1
+	}
+	if depth > 0 {
+		return unexpected(src, ts[last], ")")
+	}
+	j
+}
+
+// skipDefault skips a DEFAULT value: (expr), signed number, literal, or
+// SQLite keyword literal.
+func skipDefault(src string, ts []token, i int) int fails Refused {
+	if punct(src, ts[i], byte('(')) {
+		return try skipParens(src, ts, i)
+	}
+	if punct(src, ts[i], byte('+')) || punct(src, ts[i], byte('-')) {
+		if ts[i+1].kind != Number {
+			return unexpected(src, ts[i+1], "a number")
+		}
+		return i + 2
+	}
+	let k = ts[i].kind
+	if k == Number || k == Str || k == BlobLit {
+		return i + 1
+	}
+	let w = keyword(src, ts[i])
+	if w == "NULL" || w == "TRUE" || w == "FALSE" || w == "CURRENT_TIME" || w == "CURRENT_DATE" || w == "CURRENT_TIMESTAMP" {
+		return i + 1
+	}
+	unexpected(src, ts[i], "a DEFAULT literal or (expr)")
+}
+
+// skipForeignKeyClause skips a REFERENCES clause starting at the
+// referenced table name at i.
+func skipForeignKeyClause(src string, ts []token, i int) int fails Refused {
+	if ts[i].kind != Word {
+		return unexpected(src, ts[i], "a foreign table name")
+	}
+	let mut j = i + 1
+	if punct(src, ts[j], byte('(')) {
+		j = j + 1
+		for {
+			if ts[j].kind != Word {
+				return unexpected(src, ts[j], "a column name")
+			}
+			j = j + 1
+			if punct(src, ts[j], byte(',')) {
+				j = j + 1
+				continue
+			}
+			if punct(src, ts[j], byte(')')) {
+				j = j + 1
+				break
+			}
+			return unexpected(src, ts[j], ", or )")
+		}
+	}
+	for {
+		let w = keyword(src, ts[j])
+		if w == "ON" {
+			let ev = keyword(src, ts[j+1])
+			if ev != "DELETE" && ev != "UPDATE" {
+				return unexpected(src, ts[j+1], "DELETE or UPDATE")
+			}
+			j = j + 2
+			let act = keyword(src, ts[j])
+			if act == "CASCADE" || act == "RESTRICT" {
+				j = j + 1
+			} else if act == "SET" {
+				let tgt = keyword(src, ts[j+1])
+				if tgt != "NULL" && tgt != "DEFAULT" {
+					return unexpected(src, ts[j+1], "NULL or DEFAULT")
+				}
+				j = j + 2
+			} else if act == "NO" {
+				if keyword(src, ts[j+1]) != "ACTION" {
+					return unexpected(src, ts[j+1], "ACTION")
+				}
+				j = j + 2
+			} else {
+				return unexpected(src, ts[j], "SET NULL, SET DEFAULT, CASCADE, RESTRICT, or NO ACTION")
+			}
+		} else if w == "MATCH" {
+			if ts[j+1].kind != Word {
+				return unexpected(src, ts[j+1], "a match name")
+			}
+			j = j + 2
+		} else if w == "NOT" && keyword(src, ts[j+1]) == "DEFERRABLE" {
+			j = try skipInitially(src, ts, j+2)
+		} else if w == "DEFERRABLE" {
+			j = try skipInitially(src, ts, j+1)
+		} else {
+			break
+		}
+	}
+	j
+}
+
+func skipInitially(src string, ts []token, i int) int fails Refused {
+	if keyword(src, ts[i]) != "INITIALLY" {
+		return i
+	}
+	let mode = keyword(src, ts[i+1])
+	if mode != "DEFERRED" && mode != "IMMEDIATE" {
+		return unexpected(src, ts[i+1], "DEFERRED or IMMEDIATE")
+	}
+	i + 2
+}
+
+// alterTable applies ALTER TABLE at i to tables.
+func alterTable(tables []Table, src string, ts []token, i int) ([]Table, int) fails Refused {
+	if keyword(src, ts[i+1]) != "TABLE" {
+		return refuse(ts[i+1], "SQ001", "sqlmap folds ALTER TABLE statements, not ALTER "+text(src, ts[i+1]))
+	}
+	let tt = ts[i+2]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let tidx = findTable(tables, text(src, tt))
+	if tidx < 0 {
+		return refuse(tt, "SQ002", "no migration step creates table "+text(src, tt))
+	}
+	let tb = tables[tidx]
+	let act = keyword(src, ts[i+3])
+	let mut j = i + 4
+	if act == "ADD" {
+		if keyword(src, ts[j]) == "COLUMN" {
+			j = j + 1
+		}
+		let (col, next) = try columnDef(src, ts, j, tb.Columns, tableHasPK(tb))
+		j = try finishDDL(src, ts, next)
+		let updated = Table{..tb, Columns: tb.Columns.Append(col)}
+		return (replaceTable(tables, tidx, updated), j)
+	}
+	if act == "RENAME" {
+		if keyword(src, ts[j]) == "TO" {
+			let nt = ts[j+1]
+			if nt.kind != Word {
+				return unexpected(src, nt, "a table name")
+			}
+			let newName = text(src, nt)
+			if findTable(tables, newName) >= 0 {
+				return refuse(nt, "SQ010", "table "+newName+" is created twice")
+			}
+			j = try finishDDL(src, ts, j+2)
+			let updated = Table{..tb, Name: newName}
+			return (replaceTable(tables, tidx, updated), j)
+		}
+		if keyword(src, ts[j]) == "COLUMN" {
+			j = j + 1
+		}
+		let ot = ts[j]
+		if ot.kind != Word {
+			return unexpected(src, ot, "a column name")
+		}
+		let cidx = findColumn(tb.Columns, text(src, ot))
+		if cidx < 0 {
+			return refuse(ot, "SQ003", "table "+tb.Name+" has no column "+text(src, ot))
+		}
+		if keyword(src, ts[j+1]) != "TO" {
+			return unexpected(src, ts[j+1], "TO")
+		}
+		let nt = ts[j+2]
+		if nt.kind != Word {
+			return unexpected(src, nt, "a column name")
+		}
+		let newCol = text(src, nt)
+		if findColumn(tb.Columns, newCol) >= 0 {
+			return refuse(nt, "SQ010", "column "+newCol+" is declared twice")
+		}
+		j = try finishDDL(src, ts, j+3)
+		let mut cols = slices.WithCapacity[Column](tb.Columns.Len())
+		for k, c in tb.Columns {
+			cols = cols.Append(if k == cidx { Column{..c, Name: newCol} } else { c })
+		}
+		return (replaceTable(tables, tidx, Table{..tb, Columns: cols}), j)
+	}
+	if act == "DROP" {
+		if keyword(src, ts[j]) == "COLUMN" {
+			j = j + 1
+		}
+		let ct = ts[j]
+		if ct.kind != Word {
+			return unexpected(src, ct, "a column name")
+		}
+		let cidx = findColumn(tb.Columns, text(src, ct))
+		if cidx < 0 {
+			return refuse(ct, "SQ003", "table "+tb.Name+" has no column "+text(src, ct))
+		}
+		j = try finishDDL(src, ts, j+1)
+		let mut cols = slices.WithCapacity[Column](tb.Columns.Len() - 1)
+		for k, c in tb.Columns {
+			if k != cidx {
+				cols = cols.Append(c)
+			}
+		}
+		return (replaceTable(tables, tidx, Table{..tb, Columns: cols}), j)
+	}
+	refuse(ts[i+3], "SQ004", "sqlmap folds ALTER TABLE ADD, RENAME and DROP COLUMN, not "+text(src, ts[i+3]))
+}
+
+// dropTable removes the named table at i if present (when IF EXISTS) or
+// refuses SQ002 if missing.
+func dropTable(tables []Table, src string, ts []token, i int) ([]Table, int) fails Refused {
+	let mut j = i + 2
+	let mut ifExists = false
+	if keyword(src, ts[j]) == "IF" {
+		if keyword(src, ts[j+1]) != "EXISTS" {
+			return unexpected(src, ts[j+1], "EXISTS")
+		}
+		ifExists = true
+		j = j + 2
+	}
+	let tt = ts[j]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let tidx = findTable(tables, text(src, tt))
+	j = try finishDDL(src, ts, j+1)
+	if tidx < 0 {
+		if ifExists {
+			return (tables, j)
+		}
+		return refuse(tt, "SQ002", "no migration step creates table "+text(src, tt))
+	}
+	(removeTable(tables, tidx), j)
+}
+
+// createIndex checks the table and columns of CREATE [UNIQUE] INDEX at i.
+func createIndex(tables []Table, src string, ts []token, i int, unique bool) int fails Refused {
+	let mut j = if unique { i + 3 } else { i + 2 }
+	if keyword(src, ts[j]) == "IF" {
+		if keyword(src, ts[j+1]) != "NOT" {
+			return unexpected(src, ts[j+1], "NOT")
+		}
+		if keyword(src, ts[j+2]) != "EXISTS" {
+			return unexpected(src, ts[j+2], "EXISTS")
+		}
+		j = j + 3
+	}
+	if ts[j].kind != Word {
+		return unexpected(src, ts[j], "an index name")
+	}
+	j = j + 1
+	if keyword(src, ts[j]) != "ON" {
+		return unexpected(src, ts[j], "ON")
+	}
+	j = j + 1
+	let tt = ts[j]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let tidx = findTable(tables, text(src, tt))
+	if tidx < 0 {
+		return refuse(tt, "SQ002", "no migration step creates table "+text(src, tt))
+	}
+	let tb = tables[tidx]
+	j = j + 1
+	if !punct(src, ts[j], byte('(')) {
+		return unexpected(src, ts[j], "(")
+	}
+	let (_, afterCols) = try parseIndexedCols(tb.Columns, src, ts, j+1)
+	j = afterCols
+	if keyword(src, ts[j]) == "WHERE" {
+		j = try skipWhereClause(src, ts, j+1)
+	}
+	finishDDL(src, ts, j)
+}
+
+// skipWhereClause skips the expression after WHERE until top-level ; or End.
+func skipWhereClause(src string, ts []token, i int) int fails Refused {
+	let last = ts.Len() - 1
+	let mut depth = 0
+	let mut j = i
+	for j < last {
+		if depth == 0 && punct(src, ts[j], byte(';')) {
+			break
+		}
+		if punct(src, ts[j], byte('(')) {
+			depth = depth + 1
+		} else if punct(src, ts[j], byte(')')) {
+			if depth == 0 {
+				return unexpected(src, ts[j], "; or the end")
+			}
+			depth = depth - 1
+		}
+		j = j + 1
+	}
+	if depth != 0 {
+		return unexpected(src, ts[last], ")")
+	}
+	if j == i {
+		return unexpected(src, ts[i], "a WHERE expression")
+	}
+	j
+}
+
+// dropIndex parses DROP INDEX [IF EXISTS] name at i.
+func dropIndex(src string, ts []token, i int) int fails Refused {
+	let mut j = i + 2
+	if keyword(src, ts[j]) == "IF" {
+		if keyword(src, ts[j+1]) != "EXISTS" {
+			return unexpected(src, ts[j+1], "EXISTS")
+		}
+		j = j + 2
+	}
+	if ts[j].kind != Word {
+		return unexpected(src, ts[j], "an index name")
+	}
+	finishDDL(src, ts, j+1)
+}
+func foldRefused(stmt string) Refused {
+	let _ = Fold([]migrate.Step{migrate.Step{Name: "001", Stmts: []string{stmt}}}) catch { case Refused as r: return r }
+	Refused{Step: None, Offset: uint32(0), Length: uint32(0), Code: "", Message: "did not refuse"}
+}
+
+test FoldRefusesUnsupportedAtKeyword {
+	let rStrict = foldRefused("CREATE TABLE t (id INTEGER PRIMARY KEY) STRICT")
+	assert rStrict.Step == Some{uint32(0)} && rStrict.Offset == uint32(40) && rStrict.Length == uint32(6) && rStrict.Code == "SQ009"
+	let rWithout = foldRefused("CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT ROWID")
+	assert rWithout.Step == Some{uint32(0)} && rWithout.Offset == uint32(40) && rWithout.Length == uint32(7) && rWithout.Code == "SQ009"
+	let rVirtual = foldRefused("CREATE VIRTUAL TABLE t USING fts5(x)")
+	assert rVirtual.Step == Some{uint32(0)} && rVirtual.Offset == uint32(7) && rVirtual.Length == uint32(7) && rVirtual.Code == "SQ001"
+	let rView = foldRefused("CREATE VIEW v AS SELECT 1")
+	assert rView.Step == Some{uint32(0)} && rView.Offset == uint32(7) && rView.Length == uint32(4) && rView.Code == "SQ001"
+	let rTrigger = foldRefused("CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END")
+	assert rTrigger.Step == Some{uint32(0)} && rTrigger.Offset == uint32(7) && rTrigger.Length == uint32(7) && rTrigger.Code == "SQ001"
+	let rGenerated = foldRefused("CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + 1))")
+	assert rGenerated.Step == Some{uint32(0)} && rGenerated.Offset == uint32(37) && rGenerated.Length == uint32(9) && rGenerated.Code == "SQ004"
+	let rGenAs = foldRefused("CREATE TABLE t (a INTEGER, b AS (a + 1))")
+	assert rGenAs.Step == Some{uint32(0)} && rGenAs.Offset == uint32(29) && rGenAs.Length == uint32(2) && rGenAs.Code == "SQ004"
+	let rAsSelect = foldRefused("CREATE TABLE t AS SELECT 1")
+	assert rAsSelect.Step == Some{uint32(0)} && rAsSelect.Offset == uint32(15) && rAsSelect.Length == uint32(2) && rAsSelect.Code == "SQ001"
+	let rType = foldRefused("CREATE TABLE t (id INT PRIMARY KEY)")
+	assert rType.Step == Some{uint32(0)} && rType.Offset == uint32(19) && rType.Length == uint32(3) && rType.Code == "SQ006"
 }

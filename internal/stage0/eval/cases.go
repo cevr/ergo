@@ -404,6 +404,19 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 		}
 		return in.runBodyFrame(cf, body, law, res), shows
 	}
+	runCapped := func(k int) (Result, []func() Argument) {
+		if in.budget.HandsOn && in.perCase > 1 {
+			in.caseEnd = in.steps + in.budget.Steps
+			if in.caseEnd < in.stepsEnd {
+				in.stepsEnd = in.caseEnd
+			}
+		}
+		defer func() {
+			in.caseEnd = 0
+			in.stepsEnd = in.stepsAt + in.stepLimit()
+		}()
+		return run(k)
+	}
 	// Replay stored shrunk tapes from ergo.cases BEFORE drawing random cases
 	// (PROPERTY-TESTING P8).
 	replayStored := func() bool {
@@ -417,7 +430,7 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			r.Start(0)
 			r.Replay(sc.Tape)
 			in.resetCaseEv()
-			result, shows := run(0)
+			result, shows := runCapped(0)
 			r.EndReplay()
 			if result.Status == Refuted {
 				best := slices.Clone(sc.Tape)
@@ -469,7 +482,7 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 				r.Start(k + 1)
 				r.Record()
 				in.resetCaseEv()
-				result, shows := run(k)
+				result, shows := runCapped(k)
 				out.Cases = k + 1
 				if result.Status == Passed {
 					out.Status, out.Reason, out.Site, out.escaped, out.Message = result.Status, result.Reason, result.Site, result.escaped, result.Message
@@ -516,7 +529,7 @@ func (in *interp) cases(fr *frame, body *syntax.BlockStmt, law, existential bool
 			r.Start(k + 1)
 			r.Record()
 			in.resetCaseEv()
-			result, shows := run(k)
+			result, shows := runCapped(k)
 			out.Cases = k + 1
 			if result.Status == Refuted && !p.Listed && len(p.Inputs) > 0 {
 				result, shows = in.shrinkCase(r, result, shows, func() (Result, []func() Argument) { in.resetCaseEv(); return run(k) })

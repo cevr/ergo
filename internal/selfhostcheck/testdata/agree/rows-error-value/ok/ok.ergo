@@ -1,0 +1,13 @@
+// The neighbours of neg: a result of the error type takes the value as
+// the success value, and a row that lists the type lets it escape.
+type Fault {}
+
+func Identity(v Fault) Fault { return v }
+
+let _ = func() fails Fault { return Fault }
+
+type Bang {}
+
+func mark() fails Bang { return Bang }
+
+func f() fails Bang { return Bang }

@@ -8,6 +8,8 @@
 // One unit is one URL parsed: the parts' lengths are summed, so a parse
 // whose result went unread cannot be dropped.
 
+import io
+import option
 import os
 import strconv
 import url
@@ -31,7 +33,7 @@ func parsed(s string) int {
 	case url.Malformed:
 		return -1
 	}
-	len(u.Scheme) + len(u.Opaque) + len(u.Host) + len(u.Path) + len(u.RawQuery) + len(u.Fragment) + if u.User == None { 0 } else { 1 }
+	u.Scheme.Len() + u.Opaque.Len() + u.Host.Len() + u.Path.Len() + u.RawQuery.Len() + u.Fragment.Len() + if u.User == option.None { 0 } else { 1 }
 }
 
 func bench(n int) int {
@@ -42,16 +44,16 @@ func bench(n int) int {
 	t
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: urlbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "urlbench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }
