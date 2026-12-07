@@ -262,7 +262,8 @@ func isNone(o option.Option[int]) bool {
 // indexing checks bounds as a slice does, == compares the elements and a
 // copy is the slice's copy-on-write.
 func arrayOf(pb mut Pb, n int, e int) int {
-	let st = pb.tab.Types[mir.SliceOf(&pb.tab, e)]
+	let si = mir.SliceOf(&pb.tab, e)
+	let st = pb.tab.Types[si]
 	mir.Intern(&pb.tab, mir.Type{..st, Name: "[\(n)]" + pb.tab.Types[e].Name, Key: "[\(n)]" + pb.tab.Types[e].Key})
 }
 

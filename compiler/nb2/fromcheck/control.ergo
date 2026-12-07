@@ -1,9 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -544,14 +550,15 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	case _:
 		return refuse("let: spec")
 	}
-	let value = match dense.Unpack(vs.Value) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		return refuse("let: no value")
-	}
+	let valOpt = dense.Unpack(vs.Value)
 	match dense.Unpack(vs.Pattern) {
 	case option.Some as pat:
+		let value = match valOpt {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			return refuse("let: no value")
+		}
 		let v = try lowerExpr(pb, fb, value, -1)
 		try bindPattern(pb, fb, pat.Value, v)
 		return
@@ -576,10 +583,18 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 			}
 			try optType(pb, fb, nm)
 		}
-		if try bindPlace(pb, fb, nm, value, want, isMut) {
-			return
+		let v = match valOpt {
+		case option.Some as val:
+			if try bindPlace(pb, fb, nm, val.Value, want, isMut) {
+				return
+			}
+			try exprTo(pb, fb, val.Value, want)
+		case option.None:
+			if want < 0 {
+				return refuse("let: no value")
+			}
+			try zeroOf(pb, fb, want)
 		}
-		let v = try exprTo(pb, fb, value, want)
 		if try text(pb, fb, nm) == "_" {
 			return
 		}
@@ -587,6 +602,12 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 		emit(fb, ins(mir.OMove, l, v, -1, -1))
 		bindVar(pb, fb, try pnodeIx(pb, fb, nm), l)
 		return
+	}
+	let value = match valOpt {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return refuse("let: no value")
 	}
 	let v = try lowerExpr(pb, fb, value, -1)
 	let tt = pb.tab.Types[fb.locals[v]]
@@ -1377,4 +1398,86 @@ func bindName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int) fails Refuse
 	case _:
 		refuse("range: a pattern binding")
 	}
+}
+
+func lowerMemProg(src string) mir.Program fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir /m"} }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write ergo.mod"} }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write p.ergo"} }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"discover"} }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"check"} }
+		if !r.Checked {
+			return Refused{if r.Diagnostics.Len() > 0 { "check: " + r.Diagnostics[0].Message } else { "not checked" }}
+		}
+		try Program(p, "m", "Main", []nativert.Row{})
+	}
+}
+
+func runProg(p mir.Program) int fails Refused {
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if res.Kind != interp.RValue {
+		return Refused{"interp: \(res.Msg)"}
+	}
+	res.V.N
+}
+
+func sameZeroArray(zeroSrc string, litSrc string, want int) string {
+	let pz = lowerMemProg(zeroSrc) catch { case Refused as rf: return "zero: " + rf.Why }
+	let pl = lowerMemProg(litSrc) catch { case Refused as rf: return "lit: " + rf.Why }
+	let errs = mir.Verify(mir.ProgramToSSA(pz), pz.Entry)
+	if errs.Len() != 0 {
+		return "verify: " + errs[0]
+	}
+	if mir.Text(pz) != mir.Text(pl) {
+		return "mir differs"
+	}
+	if pz.Strs.Len() != pl.Strs.Len() {
+		return "strs len differs"
+	}
+	for i, s in pz.Strs {
+		if pl.Strs[i] != s {
+			return "str \(i) differs"
+		}
+	}
+	let vz = runProg(pz) catch { case Refused as rf: return "run zero: " + rf.Why }
+	let vl = runProg(pl) catch { case Refused as rf: return "run lit: " + rf.Why }
+	if vz != want || vl != want {
+		return "got \(vz) / \(vl), want \(want)"
+	}
+	""
+}
+
+// LetZeroArray: a local array declared without a value (let mut xs [N]T)
+// lowers to N zero elements of T (the same verified MIR as [N]T{zero, ...},
+// so interp and rc -> emit see one program) across int, string, record,
+// nested array, and zero-length array element types.
+test LetZeroArray {
+	assert sameZeroArray(
+		"func Main(argc int) int {\n\tlet mut xs [3]int\n\txs[0] = argc + 2\n\txs[0]*100 + xs[1]*10 + xs[2]\n}\n",
+		"func Main(argc int) int {\n\tlet mut xs = [3]int{0, 0, 0}\n\txs[0] = argc + 2\n\txs[0]*100 + xs[1]*10 + xs[2]\n}\n",
+		300,
+	) == ""
+	assert sameZeroArray(
+		"func Main(argc int) int {\n\tlet mut xs [3]string\n\txs[1] = \"ab\"\n\tif xs[0] == \"\" && xs[2] == \"\" && xs[0]+xs[1]+xs[2] == \"ab\" { 20 + argc } else { 0 }\n}\n",
+		"func Main(argc int) int {\n\tlet mut xs = [3]string{\"\", \"\", \"\"}\n\txs[1] = \"ab\"\n\tif xs[0] == \"\" && xs[2] == \"\" && xs[0]+xs[1]+xs[2] == \"ab\" { 20 + argc } else { 0 }\n}\n",
+		21,
+	) == ""
+	assert sameZeroArray(
+		"type Cell { n int, s string }\nfunc Main(argc int) int {\n\tlet mut xs [2]Cell\n\txs[0] = Cell{n: argc + 4, s: \"ok\"}\n\tif xs[0].s == \"ok\" && xs[1].s == \"\" { xs[0].n*10 + xs[1].n } else { 0 }\n}\n",
+		"type Cell { n int, s string }\nfunc Main(argc int) int {\n\tlet mut xs = [2]Cell{Cell{n: 0, s: \"\"}, Cell{n: 0, s: \"\"}}\n\txs[0] = Cell{n: argc + 4, s: \"ok\"}\n\tif xs[0].s == \"ok\" && xs[1].s == \"\" { xs[0].n*10 + xs[1].n } else { 0 }\n}\n",
+		50,
+	) == ""
+	assert sameZeroArray(
+		"func Main(argc int) int {\n\tlet mut xs [2][3]int\n\txs[0][1] = argc + 6\n\txs[0][0]*1000 + xs[0][1]*100 + xs[1][0]*10 + xs[1][2]\n}\n",
+		"func Main(argc int) int {\n\tlet mut xs = [2][3]int{[3]int{0, 0, 0}, [3]int{0, 0, 0}}\n\txs[0][1] = argc + 6\n\txs[0][0]*1000 + xs[0][1]*100 + xs[1][0]*10 + xs[1][2]\n}\n",
+		700,
+	) == ""
+	assert sameZeroArray(
+		"func Main(argc int) int {\n\tlet xs [0]int\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
+		"func Main(argc int) int {\n\tlet xs = [0]int{}\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
+		1,
+	) == ""
 }
