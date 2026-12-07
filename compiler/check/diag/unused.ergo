@@ -519,7 +519,16 @@ func imports(p syntax.Parsed) []anImport {
 			}
 			let is = syntax.ImportSpecOf(p.Tree, spec)
 			let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
-			let last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+			let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+			// A file asset's import (./ or ../) binds its file's stem, as
+			// bind's importOf does (a copy: bind is linked, so one shared
+			// rule waits on a bump).
+			if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
+				let dot = strings.LastIndex(last, ".")
+				if dot > 0 {
+					last = last[0:dot]
+				}
+			}
 			let pathAt = syntax.NodePos(p, is.Path)
 			let end = syntax.NodeEnd(p, is.Path)
 			match dense.Unpack(is.Name) {
@@ -541,4 +550,13 @@ func imports(p syntax.Parsed) []anImport {
 	case _:
 	}
 	out
+}
+
+// AssetImportsAreNamedByTheirStem is the smallest repro of the bug where
+// an import of a file asset (import ../data/names.txt) was named by its
+// file's name, so a file that reads names.Size() was told the package
+// names.txt is imported and not used.
+test AssetImportsAreNamedByTheirStem {
+	let ims = imports(syntax.Parse("import ../data/names.txt\nimport ./q.sql\nimport app/x.y\n\nfunc f() int { names.Size() }\n"))
+	assert ims.Len() == 3 && ims[0].name == "names" && ims[1].name == "q" && ims[2].name == "x.y"
 }

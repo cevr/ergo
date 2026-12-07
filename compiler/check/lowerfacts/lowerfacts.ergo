@@ -41,6 +41,27 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
 	Facts{Entry: entryOf(s, k), Convs: t.Convs, Withs: withs}
 }
 
+// WithDischargesGenericCalleeNeed: a with's block that calls a generic
+// function whose needs row lists a capability beside a row parameter
+// (actor.StartMachine's R | W | time.Scheduler) charges that capability,
+// and the with's operand that binds it discharges it.
+test WithDischargesGenericCalleeNeed {
+	let src = "type Clock { Now() int }\n\ntype Fixed {} implements Clock\n\nfunc Now(f Fixed) int { 0 }\n\nfunc run[R](f func() needs R) int needs R | Clock { 0 }\n\nfunc main() {\n\twith context { Clock: Fixed{} } {\n\t\tlet _ = run(func() {})\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut withs = []string{}
+	for l in Lines(s, k, Of(s, k, t)) {
+		if strings.HasPrefix(l, "with ") {
+			withs = withs.Append(l)
+		}
+	}
+	assert withs == []string{"with p.ergo 10:2 op 0: Clock <- #0"}
+}
+
 // entryOf is k's function main of no parameters, none when k has none.
 func entryOf(s store.Store, k expr.Pkg) option.Option[Entry] {
 	for f in k.Fns {

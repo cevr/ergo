@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // A module of modules/ (MK0) is an Ergo library of this repository: its
@@ -301,20 +299,12 @@ func moduleGoProblems(p *program, goModule string) []string {
 		folders[filepath.Dir(source)] = true
 	}
 	for _, folder := range slices.Sorted(maps.Keys(folders)) {
-		a, err := p.checkedDir(folder)
+		fc, err := p.checkedDir(folder)
 		if err != nil {
 			continue
 		}
-		for _, pkg := range a.Checked() {
-			for _, f := range pkg.Funcs {
-				if _, ok := check.ModuleBody(f); ok {
-					path, _ := f.Decl.Extern.Split()
-					claimed[path] = true
-				}
-			}
-			for _, g := range check.GoImports(pkg) {
-				claimed[g.Path] = true
-			}
+		for _, path := range fc.goClaimed {
+			claimed[path] = true
 		}
 	}
 	for _, folder := range slices.Sorted(maps.Keys(p.goFiles)) {

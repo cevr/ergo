@@ -55,8 +55,8 @@ test UnknownTableIsRefusedInsideTheLiteral {
 }
 
 test UnsupportedStatementIsRefusedAtItsKeyword {
-	let out = mapped("  DELETE FROM users WHERE id = :id")
+	let out = mapped("  DROP TABLE users")
 	assert out.Source == "" && out.Diags.Len() == 1
-	assert out.Diags[0].Span == content.NewSpan(uint32(2), uint32(8))
-	assert out.Diags[0].Code == "SQ001" && out.Diags[0].Message == "sqlmap types SELECT and INSERT statements, not DELETE"
+	assert out.Diags[0].Span == content.NewSpan(uint32(2), uint32(6))
+	assert out.Diags[0].Code == "SQ001" && out.Diags[0].Message == "sqlmap types SELECT, INSERT, UPDATE and DELETE statements, not DROP"
 }

@@ -98,6 +98,11 @@ type rowEnv {
 	// facts is whether the pass records with facts (RowsAndWiths): it
 	// then also walks law bodies, for their withs only.
 	facts bool,
+	// insts is the index in instRows of a call of a generic function, its
+	// type arguments (expr.Typer Insts); -1 for any other node. Filled
+	// only when facts is (instCharges).
+	insts    dense.Col[store.PNode, int],
+	instRows []expr.Inst,
 }
 
 // walker is one function body's walk: the declared rows (known is false
@@ -269,6 +274,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	let mut ds = dense.ColWithCap[store.PNode, int](rows)
 	let mut ws = dense.ColWithCap[store.PNode, int](rows)
 	let mut wn = dense.ColWithCap[store.PNode, int](rows)
+	let mut is = dense.ColWithCap[store.PNode, int](if facts { rows } else { 0 })
 	for _ in 0..rows {
 		dense.Push(&ts, dense.NoID[store.TKey]())
 		dense.Push(&cs, dense.NoID[store.TKey]())
@@ -277,6 +283,16 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		dense.Push(&ds, -1)
 		dense.Push(&ws, -1)
 		dense.Push(&wn, -1)
+		if facts {
+			dense.Push(&is, -1)
+		}
+	}
+	if facts {
+		for i, ins in t.Insts {
+			if dense.In(is, ins.Call) {
+				dense.SetOf(&is, ins.Call, i)
+			}
+		}
 	}
 	for e in t.Entries {
 		if dense.In(ts, e.At) {
@@ -372,6 +388,8 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		failureSet:     failureSet,
 		recSet:         recSet,
 		facts:          facts,
+		insts:          is,
+		instRows:       t.Insts,
 	}
 	if base > limit {
 		let verdict = store.JoinBodyMeters(base, []store.BodyMeter{}, limit)
@@ -1234,6 +1252,8 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				}
 				charge(w, s, x, u, "")
 			}
+		} else if w.frames.Len() > 0 {
+			instCharges(env, w, s, n, uses, 0)
 		}
 		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
 		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
@@ -1364,6 +1384,30 @@ func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[synta
 		if store.KindOfType(s, ty.Value) == store.KSig { option.Some[dense.ID[store.TKey]]{Value: ty.Value} } else { option.None }
 	case option.None:
 		option.None
+	}
+}
+
+// instCharges adds to what the innermost with's block charges the
+// capabilities of the needs row uses of the call n of a generic function
+// (actor.StartMachine's R | W | time.Scheduler): each one it names, and
+// those of the row its type argument gives a parameter of it (rows.md,
+// With 2). An element this pass does not read is left out (D3).
+func instCharges(env rowEnv, w mut walker, s store.Store, n dense.ID[store.PNode], uses []dense.ID[store.TKey], depth int) {
+	for u in uses {
+		if !step(w, uint32(1)) {
+			return
+		}
+		let kind = store.KindOfType(s, u)
+		if kind == store.KParam && depth == 0 && dense.In(env.insts, n) && dense.Of(env.insts, n) >= 0 {
+			let args = env.instRows[dense.Of(env.insts, n)].Args
+			if store.ArgOf(s, u) < args.Len() {
+				instCharges(env, w, s, n, []dense.ID[store.TKey]{args[store.ArgOf(s, u)]}, 1)
+			}
+		} else if kind == store.KRowValue || kind == store.KRow {
+			instCharges(env, w, s, n, store.OperandsOf(s, u), depth)
+		} else if kind != store.KWired && kind != store.KWiredNeeds && simple(s, []dense.ID[store.TKey]{u}) {
+			addCharge(w, u)
+		}
 	}
 }
 

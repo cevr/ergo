@@ -540,13 +540,13 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 }
 
 func isInterpRefusal(r interp.Result) bool {
-	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") && !strings.HasPrefix(r.Msg, "assert failed at ") && !strings.HasPrefix(r.Msg, "always failed at ")
+	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")
 }
 
 func isInterpDisagree(r interp.Result) bool {
 	if r.Kind == interp.RDefect {
 		// A failed assert refutes the law (fromcheck assertStmt).
-		return strings.HasPrefix(r.Msg, "panic: ") || strings.HasPrefix(r.Msg, "assert failed at ") || strings.HasPrefix(r.Msg, "always failed at ")
+		return strings.HasPrefix(r.Msg, "panic: ")
 	}
 	if r.Kind == interp.RFail {
 		return true

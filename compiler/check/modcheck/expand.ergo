@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/diag
 import compiler/check/load
 import compiler/check/task
+import compiler/driver
 import compiler/syntax
 import dense
 import fs
@@ -25,7 +26,33 @@ type Expander {
 		let x = Expand(derivingUnit(src), []string{src}, []task.Package{})
 		x.Orig == 1 && x.Srcs.Len() == x.Orig+x.Gen.Len() && x.Unit.Files.Len() == x.Srcs.Len()
 	},
+
+	// MapAsset is the package the file asset a generates: its mapper
+	// (a's rule's) run on a's bytes and companions, with imported the
+	// packages the mapper reaches (load.Imported).
+	MapAsset(a Asset, imported []task.Package) MappedAsset,
 }
+
+// Asset is a mapped file asset an import names: what discovery found
+// (driver.DiscoverAsset), the package path it has, the import's file
+// (module-relative), the import's place in it, and the tables the
+// mapper's packages are read with.
+type Asset {
+	Found  driver.DiscoveredAsset,
+	Path   string,
+	Import string,
+	Offset int,
+	Length int,
+	Line   int,
+	Column int,
+	Tab    load.Tables,
+}
+
+// MappedAsset is the package a file asset generates: its source when Ok,
+// the findings of its mapper (each File module-relative), and At, the
+// finding at an offset and length of the source, written in the asset
+// or its companion.
+type MappedAsset { Ok bool, Source string, Findings []Finding, At func(int, int, string, string) Finding }
 
 // derivingSource is a file whose one type is an inline derive with
 // argument n.
@@ -145,6 +172,13 @@ func Expand(n NoDerives, u load.Unit, srcs []string, imported []task.Package) Ex
 	x
 }
 
+// MapAsset is no package: one finding at the import, which needs the
+// evaluator this binary does not link.
+func MapAsset(n NoDerives, a Asset, imported []task.Package) MappedAsset {
+	let at = Finding{Code: noDeriveCode, File: a.Import, Line: a.Line, Column: a.Column, Length: a.Length, Message: noAssetMessage}
+	MappedAsset{Ok: false, Source: "", Findings: []Finding{at}, At: func(_ int, _ int, _ string, _ string) Finding { at }}
+}
+
 // NoDerivesRefusesAtTheDerive: an inline derive is one finding at its
 // derive expression, and the unit comes back as it is.
 test NoDerivesRefusesAtTheDerive {
@@ -159,3 +193,5 @@ test NoDerivesRefusesAtTheDerive {
 let noDeriveCode = "E_DERIVE"
 
 let noDeriveMessage = "inline derives need the full ergo: this binary has no evaluator"
+
+let noAssetMessage = "mapped file assets need the full ergo: this binary has no evaluator"

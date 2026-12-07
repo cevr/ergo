@@ -317,3 +317,5 @@ github.com/cevr/ergo/runtime/v1.MathToInt32	math	toInt32Body
 github.com/cevr/ergo/runtime/v1.MathToUint8	math	toUint8Body
 github.com/cevr/ergo/runtime/v1.MathToUint16	math	toUint16Body
 github.com/cevr/ergo/runtime/v1.MathToUint32	math	toUint32Body
+github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
+github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher

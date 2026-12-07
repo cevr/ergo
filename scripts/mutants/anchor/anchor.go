@@ -180,7 +180,9 @@ func recvName(e ast.Expr) string {
 // doc comment, the comment lines right above it, starts its span) and ends
 // at the end of its last non-blank line before the next declaration's span.
 // An import is a span with no name: a text in it is outside every named
-// declaration.
+// declaration. The scanner's two tokens that span lines, a raw string and a
+// block comment, hold no declarations: a keyword at a line they are open on
+// is their text.
 func ErgoDecls(src []byte) []Decl {
 	text := string(src)
 	var lines []int // the start offset of each line
@@ -199,14 +201,21 @@ func ErgoDecls(src []byte) []Decl {
 		}
 		return text[lines[k]:end]
 	}
+	inside := multiLineAt(text, lines)
 	var out []Decl
 	for k := range lines {
+		if inside[k] {
+			continue
+		}
 		name, ok := ergoDeclName(line(k))
 		if !ok {
 			continue
 		}
 		start := k
 		for start > 0 && strings.HasPrefix(line(start-1), "//") {
+			if inside[start-1] {
+				break
+			}
 			start--
 		}
 		if n := len(out); n > 0 {
@@ -218,6 +227,113 @@ func ErgoDecls(src []byte) []Decl {
 		out[n-1].End = trimEnd(text, out[n-1].Start, len(text))
 	}
 	return out
+}
+
+// multiLineAt answers, per line, whether the line starts inside one of the
+// tokens compiler/syntax's scanner lets span lines: a raw string (a
+// backtick to the next backtick) or a block comment (/* to */). An interpreted
+// string and a rune literal end before a newline. The stack is the open
+// contexts: c an interpolation's code (the scanner's StringHead/StringMid),
+// q an interpreted string, r a raw string and b a block comment; an empty
+// stack is top-level code.
+func multiLineAt(text string, lines []int) []bool {
+	inside := make([]bool, len(lines))
+	var stack []byte
+	for k, start := range lines {
+		if n := len(stack); n > 0 && (stack[n-1] == 'r' || stack[n-1] == 'b') {
+			inside[k] = true
+		}
+		end := len(text)
+		if k+1 < len(lines) {
+			end = lines[k+1] - 1
+		}
+		for i := start; i < end; {
+			top := byte('c')
+			if n := len(stack); n > 0 {
+				top = stack[n-1]
+			}
+			switch top {
+			case 'r':
+				if text[i] == '`' {
+					stack = stack[:len(stack)-1]
+				}
+				i++
+			case 'b':
+				if text[i] == '*' && i+1 < end && text[i+1] == '/' {
+					stack = stack[:len(stack)-1]
+					i += 2
+				} else {
+					i++
+				}
+			case 'q':
+				switch text[i] {
+				case '\\':
+					if i+1 < end && text[i+1] == '(' {
+						stack = append(stack, 'c')
+						i += 2
+					} else {
+						i += 2
+					}
+				case '"':
+					stack = stack[:len(stack)-1]
+					i++
+				default:
+					i++
+				}
+			case 'c':
+				switch text[i] {
+				case '/':
+					if i+1 < end && text[i+1] == '/' {
+						i = end
+					} else if i+1 < end && text[i+1] == '*' {
+						stack = append(stack, 'b')
+						i += 2
+					} else {
+						i++
+					}
+				case '`':
+					stack = append(stack, 'r')
+					i++
+				case '"':
+					stack = append(stack, 'q')
+					i++
+				case '\'':
+					i = runeEnd(text, i, end)
+				case ')':
+					if len(stack) > 0 {
+						stack = stack[:len(stack)-1]
+					}
+					i++
+				case '(':
+					if len(stack) > 0 {
+						stack = append(stack, 'c')
+					}
+					i++
+				default:
+					i++
+				}
+			}
+		}
+		// An interpreted string or interpolation cannot hold the newline
+		// (S001, "newline in string"), so an unclosed one ends here.
+		for n := len(stack); n > 0 && (stack[n-1] == 'q' || stack[n-1] == 'c'); n = len(stack) {
+			stack = stack[:n-1]
+		}
+	}
+	return inside
+}
+
+// runeEnd is the index after the rune literal at text[start], or end.
+func runeEnd(text string, start, end int) int {
+	for i := start + 1; i < end; i++ {
+		switch text[i] {
+		case '\\':
+			i++
+		case '\'':
+			return i + 1
+		}
+	}
+	return end
 }
 
 // trimEnd is end moved back past trailing blank lines, to the end of the

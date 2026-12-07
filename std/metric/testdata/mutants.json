@@ -1,0 +1,41 @@
+{
+  "about": "Mutants of std metric's Frequency key budget, each killed by FrequencyBudgetIsWhatWasStated beside the constructor it checks.",
+  "mutants": [
+    {
+      "name": "std-metric-frequency-budget-at-most-ignored",
+      "origin": "wf10 V-STD-METRIC-FREQUENCY-BUDGET-REQUIRED",
+      "file": "std/metric/frequency_summary.ergo",
+      "decl": "keyBudgetMaxKeys",
+      "from": "\tcase AtMost{n}:\n\t\tif n < 1 {\n\t\t\treturn InvalidBudget{MaxSeries: n, Reason: \"maxKeys must be at least 1\"}\n\t\t}\n\t\tn\n\t}",
+      "to": "\tcase AtMost{n}:\n\t\tif n < 1 {\n\t\t\treturn InvalidBudget{MaxSeries: n, Reason: \"maxKeys must be at least 1\"}\n\t\t}\n\t\t0\n\t}",
+      "rule": "NewFrequency with AtMost n records the cap its caller stated, so the recorder refuses the (n+1)-th distinct key.",
+      "killers": [
+        "std/metric:law:FrequencyBudgetIsWhatWasStated"
+      ]
+    },
+    {
+      "name": "std-metric-frequency-budget-at-most-zero-admitted",
+      "origin": "wf10 V-STD-METRIC-FREQUENCY-BUDGET-REQUIRED",
+      "file": "std/metric/frequency_summary.ergo",
+      "decl": "keyBudgetMaxKeys",
+      "from": "\t\tif n < 1 {",
+      "to": "\t\tif n < 0 {",
+      "rule": "AtMost below 1 is InvalidBudget: only Unbounded states no limit.",
+      "killers": [
+        "std/metric:law:FrequencyBudgetIsWhatWasStated"
+      ]
+    },
+    {
+      "name": "std-metric-frequency-budget-unbounded-capped",
+      "origin": "wf10 V-STD-METRIC-FREQUENCY-BUDGET-REQUIRED",
+      "file": "std/metric/frequency_summary.ergo",
+      "decl": "keyBudgetMaxKeys",
+      "from": "\tcase Unbounded:\n\t\t0",
+      "to": "\tcase Unbounded:\n\t\t1",
+      "rule": "Unbounded reports the unbounded value and admits every distinct key.",
+      "killers": [
+        "std/metric:law:FrequencyBudgetIsWhatWasStated"
+      ]
+    }
+  ]
+}

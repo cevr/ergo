@@ -166,8 +166,8 @@ func main() needs io.Console {
 		io.Console.Println("ERR hist")
 		return
 	}
-	let errFreq = metric.NewFrequency("http.errors", "HTTP error classes") catch {
-	case metric.InvalidMetric:
+	let errFreq = metric.NewFrequency("http.errors", "HTTP error classes", metric.Unbounded) catch {
+	case metric.InvalidMetric | metric.InvalidBudget:
 		io.Console.Println("ERR freq")
 		return
 	}

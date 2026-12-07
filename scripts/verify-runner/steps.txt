@@ -45,4 +45,6 @@ nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-map test-ref 
 nativert-sanitizers 1800 8G make -C compiler/nativert test-asan test-sched-asan test-sched-tsan test-io-asan test-io-tsan
 nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan
 nativert-stack 600 8G make -C compiler/nativert test-stack
+nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan
+nativert-heap 1800 8G make -C compiler/nativert test-heap-free test-heap-tsan test-heap-check
 site-snippets-test 1800 8G bin/ergo test ./site/snippets

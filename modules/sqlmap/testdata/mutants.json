@@ -64,6 +64,314 @@
       "killers": [
         "modules/sqlmap/sqlmap:UnknownColumnIsRefusedInsideTheLiteral"
       ]
+    },
+    {
+      "name": "sqlmap-filters-or-is-a-key-match",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\t\tlet keys = if prec == 2 { concatCols(left.KeyCols, right.KeyCols) } else { []Column{} }\n",
+      "to": "\t\tlet keys = concatCols(left.KeyCols, right.KeyCols)\n",
+      "rule": "An OR at the top level of WHERE is never a primary-key match: only a top-level conjunction yields Option[Row].",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-nullable-claimed-plain",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/select.ergo",
+      "from": "\t\tcolumns = columns.Append(Field{SQL: c.Name, Name: field, Type: c.Type, Nullable: nullable(c)})\n",
+      "to": "\t\tcolumns = columns.Append(Field{SQL: c.Name, Name: field, Type: c.Type, Nullable: false})\n",
+      "rule": "A nullable column in SELECT is claimed as Option (Nullable: true), never as plain T.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-param-order-by-name",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\tparams.Append(Field{SQL: name, Name: field, Type: c.Type, Nullable: nullable})\n",
+      "to": "\tlet f = Field{SQL: name, Name: field, Type: c.Type, Nullable: nullable}\n\tlet mut out = []Field{}\n\tlet mut put = false\n\tfor p in params {\n\t\tif !put && name < p.SQL {\n\t\t\tout = out.Append(f)\n\t\t\tput = true\n\t\t}\n\t\tout = out.Append(p)\n\t}\n\tif !put {\n\t\tout = out.Append(f)\n\t}\n\tout\n",
+      "rule": "Parameters are ordered by first appearance in the statement, never sorted alphabetically by name.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-limit-1-ignored",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/select.ergo",
+      "from": "\t\t\tlimitOne = n == int64(1)\n",
+      "to": "\t\t\tlimitOne = n >= int64(0)\n",
+      "rule": "Only LIMIT 1 narrows a query to Option[Row]; any other LIMIT returns a slice of rows.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-in-list-types-first-only",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/expr.ergo",
+      "from": "\t\tcase OpParam:\n\t\t\toutParams = try bind(outParams, src, item.tok, c, false)\n",
+      "to": "\t\tcase OpParam:\n\t\t\tif k == i+1 {\n\t\t\t\toutParams = try bind(outParams, src, item.tok, c, false)\n\t\t\t}\n",
+      "rule": "Every element in an IN (...) list is typed and bound against the left-hand column, not only the first.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-filters-update-set-param-untyped",
+      "origin": "wf10 SQL-WRITES-FILTERS",
+      "file": "modules/sqlmap/sqlmap/write.ergo",
+      "from": "\t\tcase OpParam:\n\t\t\tparams = try bind(params, src, rhs.tok, c, nullable(c))\n",
+      "to": "\t\tcase OpParam:\n\t\t\tparams = try bind(params, src, rhs.tok, table.Columns[0], nullable(table.Columns[0]))\n",
+      "rule": "An UPDATE SET :param takes the type and nullability of the column being assigned, never another column.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Claims.HoldOnRealRows"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-text-key-not-null",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "columnDef",
+      "from": "\tlet isRowid = key && !descPK && ty == Integer",
+      "to": "\tlet isRowid = key && !descPK",
+      "rule": "Only an INTEGER PRIMARY KEY (without DESC) is a rowid alias; a TEXT PRIMARY KEY is nullable unless NOT NULL.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-add-column-dropped",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "alterTable",
+      "from": "\t\tlet updated = Table{..tb, Columns: tb.Columns.Append(col)}",
+      "to": "\t\tlet updated = if col.Name == \"\" { Table{..tb, Columns: tb.Columns.Append(col)} } else { tb }",
+      "rule": "ALTER TABLE ADD COLUMN appends the new column to the table.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-rename-keeps-old-name",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "alterTable",
+      "from": "\t\t\tcols = cols.Append(if k == cidx { Column{..c, Name: newCol} } else { c })",
+      "to": "\t\t\tcols = cols.Append(if k == cidx && newCol == \"\" { Column{..c, Name: newCol} } else { c })",
+      "rule": "ALTER TABLE RENAME COLUMN renames the column to the new name.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-drop-column-kept",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "alterTable",
+      "from": "\t\t\tif k != cidx {\n\t\t\t\tcols = cols.Append(c)\n\t\t\t}",
+      "to": "\t\t\tif k != cidx || k == cidx {\n\t\t\t\tcols = cols.Append(c)\n\t\t\t}",
+      "rule": "ALTER TABLE DROP COLUMN removes the dropped column from the table.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-if-not-exists-replaces",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "createTable",
+      "from": "\tif ifNotExists && existingIdx >= 0 {\n\t\treturn (tables, j)\n\t}",
+      "to": "\tif ifNotExists && existingIdx >= 0 {\n\t\treturn (replaceTable(tables, existingIdx, Table{Name: name, Columns: cols}), j)\n\t}",
+      "rule": "CREATE TABLE IF NOT EXISTS keeps the existing table untouched when a table with that name already exists.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-fold-table-key-not-null",
+      "origin": "wf10 SQL-FOLD-AGREES-WITH-SQLITE",
+      "file": "modules/sqlmap/sqlmap/schema.ergo",
+      "decl": "parseTableConstraint",
+      "from": "\t\t\tif inPK {\n\t\t\t\tout = out.Append(Column{..c, PrimaryKey: true, Rowid: single && c.Type == Integer})\n\t\t\t}",
+      "to": "\t\t\tif inPK {\n\t\t\t\tout = out.Append(Column{..c, NotNull: true, PrimaryKey: true, Rowid: single && c.Type == Integer})\n\t\t\t}",
+      "rule": "Columns in a table-level PRIMARY KEY remain nullable unless explicitly declared NOT NULL (except a single INTEGER column rowid alias).",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Folding.AgreesWithSQLite"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-ledger-row-last",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/up.ergo",
+      "decl": "runStep",
+      "from": "\tsql.DB.Exec(insertLedgerSQL, []sql.Value{sql.Text{s.Name}, sql.Text{sum}}) catch {\n\tcase sql.Unique as u:\n\t\treturn ledgerConflict{u}\n\tcase sql.Serialization as e:\n\t\treturn e\n\tcase sql.Deadlock as e:\n\t\treturn e\n\tcase sql.Timeout as e:\n\t\treturn e\n\tcase sql.Closed as e:\n\t\treturn e\n\tcase sql.Other as e:\n\t\treturn e\n\t}\n\tfor st in s.Stmts {\n\t\tlet _ = try sql.DB.Exec(st, []sql.Value{})\n\t}",
+      "to": "\tfor st in s.Stmts {\n\t\tlet _ = try sql.DB.Exec(st, []sql.Value{})\n\t}\n\tsql.DB.Exec(insertLedgerSQL, []sql.Value{sql.Text{s.Name}, sql.Text{sum}}) catch {\n\tcase sql.Unique as u:\n\t\treturn ledgerConflict{u}\n\tcase sql.Serialization as e:\n\t\treturn e\n\tcase sql.Deadlock as e:\n\t\treturn e\n\tcase sql.Timeout as e:\n\t\treturn e\n\tcase sql.Closed as e:\n\t\treturn e\n\tcase sql.Other as e:\n\t\treturn e\n\t}",
+      "rule": "Apply inserts the ledger row inside the transaction before running the step's statements so a stale-plan concurrent runner hits sql.Unique before re-running DDL: Migrating.StalePlanAppliesNothingTwice.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Migrating.StalePlanAppliesNothingTwice"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Migrating.StalePlanAppliesNothingTwice"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-no-transaction",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/up.ergo",
+      "decl": "applyStep",
+      "from": "\tsql.Transaction() {\n\t\ttry runStep(s, sum)\n\t}",
+      "to": "\trunStep(s, sum)",
+      "rule": "Each migration step runs inside its own sql.Transaction so a failing statement rolls back earlier statements and the ledger row: Migrating.FailedStepLeavesNoTrace.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:law:Migrating.FailedStepLeavesNoTrace"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:law:Migrating.FailedStepLeavesNoTrace"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-edited-accepted",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/plan.ergo",
+      "decl": "Plan",
+      "from": "\t\t\tif a.Sum != want.Value {\n\t\t\t\treturn Edited{Name: a.Name, Applied: a.Sum, Now: want.Value}\n\t\t\t}",
+      "to": "\t\t\tif false && a.Sum != want.Value {\n\t\t\t\treturn Edited{Name: a.Name, Applied: a.Sum, Now: want.Value}\n\t\t\t}",
+      "rule": "Plan refuses an already-applied step whose digest changed with Edited: Migrating.RefusesEdited and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-ahead-accepted",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/plan.ergo",
+      "decl": "Plan",
+      "from": "\t\tcase None:\n\t\t\treturn Ahead{a.Name}",
+      "to": "\t\tcase None:",
+      "rule": "Plan refuses a ledger entry that steps does not hold with Ahead: Migrating.RefusesAhead and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.RefusesAhead"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.RefusesAhead"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-plan-reapplies",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/plan.ergo",
+      "decl": "Plan",
+      "from": "\tfor s in steps {\n\t\tmatch done.Get(s.Name) {\n\t\tcase None:\n\t\t\tout = out.Append(s)\n\t\tcase Some:\n\t\t}\n\t}",
+      "to": "\tfor s in steps {\n\t\tout = out.Append(s)\n\t}",
+      "rule": "Plan returns only steps not already in applied so Up never reapplies applied steps: Migrating.AppliesOnceInOrder and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.AppliesOnceInOrder"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.AppliesOnceInOrder"
+      ]
+    },
+    {
+      "name": "sqlmap-migrate-sum-of-name",
+      "origin": "wf10 SQL-MIGRATE",
+      "file": "modules/sqlmap/migrate/step.ergo",
+      "decl": "Sum",
+      "from": "\thex.Encode(sha256.Sum(strings.Join(s.Stmts, \";\\n\")))",
+      "to": "\thex.Encode(sha256.Sum(strings.Join([]string{s.Name}, \";\\n\")))",
+      "rule": "Sum hashes the step's statements rather than its name so editing a statement under the same name changes the digest: Migrating.RefusesEdited and PlanIsTheUnappliedSuffix.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+          "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
+        "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
+      ]
     }
   ]
 }

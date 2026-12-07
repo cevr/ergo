@@ -52,6 +52,30 @@
         "std/url:law:UnescapeKeepsBadEscapes"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "url-addr-text-compresses-first-short-run",
+      "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
+      "file": "std/url/url.ergo",
+      "decl": "AddrText",
+      "from": "\t\t\t\tif l >= 2 && l > zeroLen {\n",
+      "to": "\t\t\t\tif l >= 2 && zeroLen == 0 {\n",
+      "rule": "RFC 5952 section 4.2.3: :: compresses the longest run of two or more zero groups, not an earlier shorter run.",
+      "killers": [
+        "std/url:law:AddrTextIsCanonical"
+      ]
+    },
+    {
+      "name": "url-addr-text-keeps-leading-zero",
+      "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
+      "file": "std/url/url.ergo",
+      "decl": "writeHex16",
+      "from": "\tif x >= uint16(0x10) {\n\t\tb.WriteByte(hexLower[int((x>>uint16(4))&uint16(0xf))])\n\t}",
+      "to": "\tb.WriteByte(hexLower[int((x>>uint16(4))&uint16(0xf))])",
+      "rule": "RFC 5952 section 4.1: leading zeros in each 16-bit hex field must be suppressed.",
+      "killers": [
+        "std/url:law:AddrTextIsCanonical"
+      ]
     }
   ]
 }

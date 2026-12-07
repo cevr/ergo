@@ -377,7 +377,52 @@ func resolveLintConfiguration(
 	case lint.BadConfig as bc:
 		return lintConfigFail{Code: 2, Message: lint.ConfigFile + ": " + bc.Message}
 	}
-	(conf, glossaries)
+	(enableCeilings(workDir, paths, conf), glossaries)
+}
+
+// ratchetDir is the directory a run's ratchets sit in: the directory of
+// the lint configuration the run reads, else workDir.
+func ratchetDir(workDir string, paths []string) string needs fs.Files {
+	match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
+	case option.Some{d}:
+		d
+	case option.None:
+		filepath.Clean(workDir)
+	}
+}
+
+// enableCeilings is conf with each ceiling rule a ratchet file in
+// ratchetDir names turned on: a default-off rule is counted and held at
+// its ratchet rather than skipped, the ratchet file being the request
+// for its count.
+func enableCeilings(workDir string, paths []string, conf lint.Configuration) lint.Configuration needs fs.Files {
+	let dir = ratchetDir(workDir, paths)
+	let mut severities = conf.Severities
+	for rule in ceilingRules {
+		match lint.RuleIndex(rule) {
+		case option.Some{idx}:
+			if severities[idx] != lint.SeverityOff || !ceilingRatchetAt(dir, rule) {
+				continue
+			}
+			let (meta, ok) = lint.RuleByName(rule)
+			severities[idx] = if ok && meta.Default != lint.SeverityOff { meta.Default } else { lint.SeverityWarning }
+		case option.None:
+		}
+	}
+	lint.Configuration{..conf, Severities: severities}
+}
+
+// ceilingRatchetAt reports whether dir holds rule's ceiling ratchet. A
+// file this run cannot read still turns the rule on, so holdCeilings
+// reports the refusal.
+func ceilingRatchetAt(dir string, rule string) bool needs fs.Files {
+	let _ = fs.Files.ReadFile(filepath.Join([]string{dir, RatchetFileOf(rule)})) catch {
+	case fs.NotFound:
+		return false
+	case fs.Denied | fs.Failed:
+		return true
+	}
+	true
 }
 
 func resolveConfigSearchDir(workDir string, paths []string) string needs fs.Files {
@@ -630,12 +675,21 @@ func loadLintWorkspace(
 					miss = miss.Append(imp)
 				}
 			}
+			// The unit was bound without its inline derives expanded:
+			// a name a derive generates reads as unknown (S104) and the
+			// binding it would reach as unread (S110), findings ergo
+			// check, which expands them, makes. Those two codes are not
+			// this check's here; every other diagnostic is.
+			let unexpandedDerive = modcheck.HasInlineDerive(units[uIdx].Files)
 			let ds = modcheck.Diags(typed, modcheck.Unexpanded(units[uIdx], allSrcs[uIdx]), miss, deps)
 			let mut lines = []syntax.Lines{}
 			for s in allSrcs[uIdx] {
 				lines = lines.Append(syntax.LinesOf(s))
 			}
 			for g in ds {
+				if unexpandedDerive && (g.Code == "S104" || g.Code == "S110") {
+					continue
+				}
 				let fIdx = g.File
 				let disp = if fIdx < typed.K.Files.Len() { typed.K.Files[fIdx].Name } else { units[uIdx].Path }
 				let pos = if fIdx < lines.Len() { syntax.PositionOf(lines[fIdx], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
@@ -885,12 +939,7 @@ type ratchetHold { refusals []string, held []string, writes []ratchetWrite }
 // a count line, is refused and its group lines are the write ergo fix
 // makes, so one merge that carries the form back fails and migrates.
 func groupRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) ratchetHold needs fs.Files {
-	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
-	case option.Some{d}:
-		d
-	case option.None:
-		filepath.Clean(workDir)
-	}
+	let dir = ratchetDir(workDir, paths)
 	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
 	let mut hold = ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}}
 	for rule in lint.WorkspaceReachRules {
@@ -1004,23 +1053,21 @@ func importedStd(
 // ceilingRules are the rules a ceiling ratchet may hold: a file
 // RULE.ratchet beside the lint configuration whose one line is
 // "ceiling N". While the rule's sites are at most N, the run prints one
-// line for the rule in place of its findings; above N it fails. A run
-// whose count falls leaves the file: only the unit that adopts the rule
-// lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
+// line for the rule in place of its findings, its count even at 0, so a
+// reader never takes an uncounted rule for a rule with no sites; above N
+// it fails. A run whose count falls leaves the file: only the unit that
+// adopts the rule lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
 // rule here with no file (worthless-test, at 0) is an ordinary rule whose
-// findings fail the run, with no group ratchet.
-let ceilingRules = []string{"case-commas", "compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
+// findings fail the run, with no group ratchet. enableCeilings turns a
+// rule the configuration leaves off on when its file exists, so the file
+// counts the rule either way.
+let ceilingRules = []string{"case-commas", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "one-field-key", "redundant-type-args", "with-at-entry", "worthless-test"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the
 // line each held rule prints.
 func holdCeilings(workDir string, paths []string, conf lint.Configuration, res lint.Result) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
-	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
-	case option.Some{d}:
-		d
-	case option.None:
-		filepath.Clean(workDir)
-	}
+	let dir = ratchetDir(workDir, paths)
 	let mut findings = res.Findings
 	let mut ok = true
 	let mut lines = []string{}
@@ -1058,9 +1105,7 @@ func holdCeilings(workDir string, paths []string, conf lint.Configuration, res l
 			continue
 		}
 		findings = kept
-		if n > 0 {
-			lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + "); ergo fix converts them")
-		}
+		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + "); ergo fix converts them")
 	}
 	(lint.Result{..res, Findings: findings}, ok, lines)
 }
@@ -1072,6 +1117,46 @@ func ceilingOf(text string) int {
 		return -1
 	}
 	strconv.Atoi(strings.TrimSpace(line["ceiling ".Len():line.Len()])) catch { case _: -1 }
+}
+
+// A ceiling ratchet for a rule the configuration leaves off counts that
+// rule and holds it at its ceiling; a site above the ceiling fails the
+// run, and with no ratchet the rule stays off and prints no line.
+test LintCmdHoldsCeilingOfDefaultOffRule {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/ws/ergo.mod", "module m\n"),
+		("/ws/pkg/clean.ergo", "func Add(a int, b int) int {\n\ta + b\n}\n"),
+		("/ws/pkg/greeting_service.ergo", "func Greet() int {\n\t1\n}\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let tryLint = func() (string, int) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+			RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+		}
+		(rec.Text(), code)
+	}
+	let record = func(text string) {
+		mem.WriteFile("/ws/"+RatchetFileOf("concept-file-names"), text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+	}
+	let (offText, offCode) = tryLint()
+	assert offCode == 0 && !strings.Contains(offText, "concept-file-names")
+	record("ceiling 1\n")
+	let (heldText, heldCode) = tryLint()
+	assert heldCode == 0
+	assert strings.Contains(heldText, "concept-file-names: 1 sites under the ratchet")
+	assert !strings.Contains(heldText, "[concept-file-names]")
+	record("ceiling 0\n")
+	let (roseText, roseCode) = tryLint()
+	assert roseCode == 1
+	assert strings.Contains(roseText, "concept-file-names sites rose above /ws/concept-file-names.ratchet: 1 > ceiling 0")
 }
 
 func lintFileRelPath(workDir string, modDir string, fp string) string {

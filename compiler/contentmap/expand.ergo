@@ -145,7 +145,7 @@ func evaluateDeriveOutcome(req ExpandInlineRequest, pt pendingDeriveTable, pid d
 	let exprEnd = dense.Of(pt.ExprEnd, pid)
 	let tgt = dense.Of(pt.Target, pid)
 	let lines = syntax.LinesOf(req.Files[int(fi)].Src)
-	let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lines, Code: "E2001"}
+	let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lines, Code: mapperCode}
 	match res {
 	case DeriveEvalFailed as f:
 		return (emptyState, option.Some[ContentDiagnostic]{Value: diagAtSpan(site, int(exprPos), int(exprEnd), formatEvalErrWithFrame(f.Err))})
@@ -228,7 +228,7 @@ type inlineDiagEnv {
 }
 
 func inlineMapperDiag(env inlineDiagEnv, md content.MapperDiag, msg string, isWarn bool) (ContentDiagnostic, MapperDiagRecord) {
-	let site = spanDiagSite{FileIdx: env.FileIdx, FileName: env.Source.Name, Lines: env.Lines, Code: "E2001"}
+	let site = spanDiagSite{FileIdx: env.FileIdx, FileName: env.Source.Name, Lines: env.Lines, Code: mapperCode}
 	match md.Companion {
 	case option.Some{Value: ci}:
 		if int(ci) < env.Companions.Len() {
@@ -256,7 +256,7 @@ func inlineMapperDiag(env inlineDiagEnv, md content.MapperDiag, msg string, isWa
 	match resolveInlineByteSpan(env.FileIdx, env.Source.Name, env.Lines, env.Origins, md.Span) {
 	case option.Some{Value: mapped}:
 		let mut d = mapped
-		d.Code = "E2001"
+		d.Code = mapperCode
 		d.Message = msg
 		d.Warning = isWarn
 		let rec = MapperDiagRecord{
@@ -435,7 +435,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 		if dense.FindText(declaredNames, tgt) != option.None || dense.FindText(seenPendingTargets, tgt) != option.None {
 			dense.SetOf(&pt.Refused, pid, true)
 			refusedTargets = refusedTargets.Append(tgt)
-			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: "E2001"}
+			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: mapperCode}
 			diags = diags.Append(diagAtSpan(site, syntax.NodePos(parsedFiles[int(fi)], declID), syntax.NodeEnd(parsedFiles[int(fi)], declID), tgt+" is already declared in this package"))
 			continue
 		}
@@ -469,7 +469,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 			let exprEnd = dense.Of(pt.ExprEnd, pid)
 			let exprLen = if exprEnd > exprPos { exprEnd - exprPos } else { uint32(1) }
 			let exprText = req.Files[int(fi)].Src[int(exprPos):int(exprEnd)]
-			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: "E2001"}
+			let site = spanDiagSite{FileIdx: fi, FileName: req.Files[int(fi)].Name, Lines: lineTables[int(fi)], Code: mapperCode}
 			let pEnv = phase1BuildEnv{
 				Files:         req.Files,
 				ParsedFiles:   parsedFiles,
@@ -505,7 +505,7 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 			case DerivePlanMapper as pm:
 				if pm.ByteOrigins.Len() == 0 {
 					let declID = syntax.NodeAt(p.Tree, int(dense.Of(pt.DeclNode, pid)))
-					DerivePlanMapper{MapperPkg: pm.MapperPkg, MapperFn: pm.MapperFn, Plan: pm.Plan, ByteOrigins: CollectExprByteOrigins(fi, p, declID), Steps: pm.Steps, BytesUsed: pm.BytesUsed, Runner: pm.Runner}
+					DerivePlanMapper{MapperPkg: pm.MapperPkg, MapperFn: pm.MapperFn, Plan: pm.Plan, ByteOrigins: CollectExprByteOrigins(fi, p, declID, pm.Plan.Bytes), Steps: pm.Steps, BytesUsed: pm.BytesUsed, Runner: pm.Runner}
 				} else {
 					pm
 				}
@@ -604,26 +604,8 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 				refusedTargets = refusedTargets.Append(tgt)
 				continue
 			}
-			let genDeclNames, hasTypeDecl, _ = collectTopDeclaredNames(genParsed)
-			let mut declaredTargetType = false
-			let mut collisionName = ""
-			if hasTypeDecl {
-				match syntax.ViewOf(genParsed.Tree, syntax.Root(genParsed.Tree)) {
-				case syntax.File as fv:
-					for gi in 0..syntax.Len(fv.Decls) {
-						let gd = syntax.Item(genParsed.Tree, fv.Decls, gi)
-						match syntax.ViewOf(genParsed.Tree, gd) {
-						case syntax.TypeDecl as gtd:
-							if syntax.NodeText(genParsed, gtd.Name) == tgt {
-								declaredTargetType = true
-							}
-						case _:
-						}
-					}
-				case _:
-				}
-			}
-			collisionName = generatedCollision(genParsed, declaredNames, kinds)
+			let genPlan = collectGenDeclPlan(genParsed, tgt)
+			let collisionName = generatedCollision(genPlan, declaredNames, kinds)
 			if collisionName != "" {
 				diags = diags.Append(diagAtSpan(site, int(exprPos), int(exprEnd), collisionName+" is already declared in this package: the derive of "+tgt+" generates it"))
 				records = records.Append(rec)
@@ -631,25 +613,15 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 				refusedTargets = refusedTargets.Append(tgt)
 				continue
 			}
-			if !declaredTargetType {
+			if !genPlan.DeclaredTarget {
 				diags = diags.Append(diagAtSpan(site, int(exprPos), int(exprEnd), "content mapper output for derive "+tgt+" did not declare type "+tgt))
 				records = records.Append(rec)
 				dense.SetOf(&pt.Refused, pid, true)
 				refusedTargets = refusedTargets.Append(tgt)
 				continue
 			}
-			for gnm in genDeclNames {
-				let _ = dense.InternText(&declaredNames, gnm)
-			}
-			match syntax.ViewOf(genParsed.Tree, syntax.Root(genParsed.Tree)) {
-			case syntax.File as gf:
-				for gi in 0..syntax.Len(gf.Decls) {
-					let gd = syntax.Item(genParsed.Tree, gf.Decls, gi)
-					noteDeclKinds(&kinds, genParsed, gd, declNodeDeclaredNames(genParsed, gd))
-				}
-			case _:
-			}
-			rec.Decls = genDeclNames
+			noteGenDeclPlan(&declaredNames, &kinds, genPlan)
+			rec.Decls = genPlan.GenDeclNames
 			records = records.Append(rec)
 			dense.SetOf(&pt.Done, pid, true)
 			replacedDecls = replacedDecls.Append(ReplacedDeclRef{
@@ -703,6 +675,56 @@ law ExpandDetectsCycleLength(suffix string) {
 	res.Generated.Len() == 0 && res.RefusedTargets.Len() == 2 && res.Diags.Len() >= 1 && strings.Contains(res.Diags[0].Message, "content mapper cycle: A -> B -> A")
 }
 
+// ErrorDiagSkipsBrokenGeneratedSyntax checks that a mapper error diagnostic stops
+// expansion before the generated text is parsed: the discarded text contributes
+// no cascade syntax diagnostic, only the mapper's own asset-origin diagnostic.
+law ErrorDiagSkipsBrokenGeneratedSyntax(seed int) {
+	let msg = "mapper refused the schema " + strconv.Itoa(seed)
+	let src = "type User derive makePlan(\"id\")\nfunc makePlan(s string) string { s }\n"
+	let runMapper = func(_ MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+		InvokeOutput{
+			Out: content.MappedErgo{
+				Source: "type " + input.Target + " { ID int",
+				Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
+				Diags:  []content.MapperDiag{content.ErrorDiag(uint32(0), uint32(2), "E900", msg, "")},
+				Digest: []byte{},
+			},
+			Steps:     uint32(1),
+			BytesUsed: uint32(1),
+		}
+	}
+	let planMapper = func(x content.ContentInput) content.MappedErgo {
+		content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	}
+	let evalDerive = func(_ Phase1DeriveRequest) DerivePlanResult {
+		DerivePlanMapper{
+			MapperPkg: "",
+			MapperFn:  "",
+			Plan:      content.Plan{
+				Mapper:     planMapper,
+				MediaKind:  "ergo/inline",
+				Bytes:      "id".Bytes(),
+				Companions: []content.CompanionAsset{},
+			},
+			ByteOrigins: []ByteOrigin{},
+			Steps:       uint32(1),
+			BytesUsed:   uint32(1),
+			Runner:      MapperRunner{runMapper},
+		}
+	}
+	let res = ExpandInlineDerives(ExpandInlineRequest{
+		PkgPath:  "app/prose",
+		Files:    []SourceFile{SourceFile{Name: "p.ergo", Src: src}},
+		Graph:    BuildPackageGraph([]ParsedPackage{}),
+		Cache:    lawcache.Memory("prose"),
+		UseCache: false,
+		BuildID:  "b1",
+		Budget:   DefaultBudget(),
+	}, DeriveEvaluator{evalDerive})
+	let want = "E900: " + msg
+	res.Generated.Len() == 0 && res.RefusedTargets.Len() == 1 && res.Diags.Len() == 1 && !res.Diags[0].Warning && res.Diags[0].Message == want && !strings.Contains(res.Diags[0].Message, "generated code")
+}
+
 test ExpandInlineDerivesTopoSortCycleCollisionAndRebase {
 	let mapperMod = BuildParsedPackage("app/gen", []SourceFile{
 		SourceFile{Name: "gen.ergo", Src: "import content\nfunc Schema(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"type \" + input.Target + \" { ID int }\\n\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"},
@@ -732,7 +754,7 @@ test ExpandInlineDerivesTopoSortCycleCollisionAndRebase {
 	}
 	let evalFn = DeriveEvaluator{
 		Call: func(preq Phase1DeriveRequest) DerivePlanResult {
-			let origins = CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)))
+			let origins = CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)), "id\nerr".Bytes())
 			DerivePlanMapper{
 				MapperPkg:   "app/gen",
 				MapperFn:    "Schema",
@@ -854,46 +876,144 @@ func firstParamTypeName(p syntax.Parsed, fd syntax.FuncDecl) string {
 	}
 }
 
+// genDeclEntry is one top-level declaration of a generated file, collected
+// once so collision checking and kind recording share one AST pass.
+type genDeclEntry {
+	Names     []string,
+	IsType    bool,
+	IsFunc    bool,
+	ParamType string,
+}
+
+// genDeclPlan holds the declarations, type names, and target check from
+// one pass over a generated file's top-level declarations.
+type genDeclPlan {
+	DeclaredTarget bool,
+	GenDeclNames   []string,
+	GenTypes       dense.Strings,
+	Entries        []genDeclEntry,
+}
+
+// collectGenDeclPlan walks gen's top-level declarations once and records
+// their declared names, types, first-parameter types, and whether tgt is
+// declared as a type.
+func collectGenDeclPlan(gen syntax.Parsed, tgt string) genDeclPlan {
+	let mut genDeclNames = []string{}
+	let mut genTypes = dense.NewStrings()
+	let mut entries = []genDeclEntry{}
+	let mut declaredTarget = false
+	match syntax.ViewOf(gen.Tree, syntax.Root(gen.Tree)) {
+	case syntax.File as gf:
+		for gi in 0..syntax.Len(gf.Decls) {
+			let gd = syntax.Item(gen.Tree, gf.Decls, gi)
+			match syntax.ViewOf(gen.Tree, gd) {
+			case syntax.TypeDecl as td:
+				let mut names = []string{}
+				let tName = syntax.NodeText(gen, td.Name)
+				if tName != "" {
+					if tName == tgt {
+						declaredTarget = true
+					}
+					names = names.Append(tName)
+					genDeclNames = genDeclNames.Append(tName)
+					let _ = dense.InternText(&genTypes, tName)
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: specID}:
+					match syntax.ViewOf(gen.Tree, specID) {
+					case syntax.InterfaceType as it:
+						for mi in 0..syntax.Len(it.Members) {
+							let m = syntax.Item(gen.Tree, it.Members, mi)
+							match syntax.ViewOf(gen.Tree, m) {
+							case syntax.VariantSpec as vs:
+								let vn = syntax.NodeText(gen, vs.Name)
+								if vn != "" {
+									names = names.Append(vn)
+									genDeclNames = genDeclNames.Append(vn)
+									let _ = dense.InternText(&genTypes, vn)
+								}
+							case _:
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+				if names.Len() > 0 {
+					entries = entries.Append(genDeclEntry{Names: names, IsType: true, IsFunc: false, ParamType: ""})
+				}
+			case syntax.FuncDecl as fd:
+				if dense.Unpack(fd.Recv) == option.None {
+					let fn = syntax.NodeText(gen, fd.Name)
+					if fn != "" {
+						genDeclNames = genDeclNames.Append(fn)
+						let pt = firstParamTypeName(gen, fd)
+						entries = entries.Append(genDeclEntry{Names: []string{fn}, IsType: false, IsFunc: true, ParamType: pt})
+					}
+				}
+			case _:
+				let names = declNodeDeclaredNames(gen, gd)
+				if names.Len() > 0 {
+					for nm in names {
+						genDeclNames = genDeclNames.Append(nm)
+					}
+					entries = entries.Append(genDeclEntry{Names: names, IsType: false, IsFunc: false, ParamType: ""})
+				}
+			}
+		}
+	case _:
+	}
+	genDeclPlan{DeclaredTarget: declaredTarget, GenDeclNames: genDeclNames, GenTypes: genTypes, Entries: entries}
+}
+
+// noteGenDeclPlan records the accepted generated declarations in declared and k.
+func noteGenDeclPlan(declared mut dense.Strings, k mut declKinds, plan genDeclPlan) {
+	for entry in plan.Entries {
+		for nm in entry.Names {
+			let _ = dense.InternText(declared, nm)
+		}
+		if entry.IsType {
+			for nm in entry.Names {
+				let _ = dense.InternText(&k.Others, nm)
+				let _ = dense.InternText(&k.Types, nm)
+			}
+		} else if entry.IsFunc {
+			if entry.ParamType != "" {
+				for nm in entry.Names {
+					let _ = dense.InternText(&k.Members, nm+"."+entry.ParamType)
+				}
+			}
+		} else {
+			for nm in entry.Names {
+				let _ = dense.InternText(&k.Others, nm)
+			}
+		}
+	}
+}
+
 // generatedCollision is the first name the generated file gen declares
 // that collides with a declaration of the package (declared, of kinds k),
 // or "". A function on a type declared in the package or in gen collides
 // only with a declaration of its name that is not a function or is a
 // function on the same type, as the checker lets functions share a name
 // (types.md, Methods 3); any other declaration with every one of its name.
-func generatedCollision(gen syntax.Parsed, declared dense.Strings, k declKinds) string {
-	match syntax.ViewOf(gen.Tree, syntax.Root(gen.Tree)) {
-	case syntax.File as gf:
-		let mut genTypes = dense.NewStrings()
-		for gi in 0..syntax.Len(gf.Decls) {
-			let gd = syntax.Item(gen.Tree, gf.Decls, gi)
-			if syntax.KindOf(gen.Tree, gd) == syntax.KTypeDecl {
-				for nm in declNodeDeclaredNames(gen, gd) {
-					let _ = dense.InternText(&genTypes, nm)
-				}
+func generatedCollision(plan genDeclPlan, declared dense.Strings, k declKinds) string {
+	for entry in plan.Entries {
+		let on = if entry.IsFunc && entry.ParamType != "" && (dense.FindText(k.Types, entry.ParamType) != option.None || dense.FindText(plan.GenTypes, entry.ParamType) != option.None) {
+			entry.ParamType
+		} else {
+			""
+		}
+		for nm in entry.Names {
+			if on == "" && dense.FindText(declared, nm) != option.None {
+				return nm
+			}
+			if on != "" && (dense.FindText(k.Others, nm) != option.None || dense.FindText(k.Members, nm+"."+on) != option.None) {
+				return nm
 			}
 		}
-		for gi in 0..syntax.Len(gf.Decls) {
-			let gd = syntax.Item(gen.Tree, gf.Decls, gi)
-			let on = match syntax.ViewOf(gen.Tree, gd) {
-			case syntax.FuncDecl as fd:
-				let t = firstParamTypeName(gen, fd)
-				if t != "" && (dense.FindText(k.Types, t) != option.None || dense.FindText(genTypes, t) != option.None) { t } else { "" }
-			case _:
-				""
-			}
-			for nm in declNodeDeclaredNames(gen, gd) {
-				if on == "" && dense.FindText(declared, nm) != option.None {
-					return nm
-				}
-				if on != "" && (dense.FindText(k.Others, nm) != option.None || dense.FindText(k.Members, nm+"."+on) != option.None) {
-					return nm
-				}
-			}
-		}
-		""
-	case _:
-		""
 	}
+	""
 }
 
 // expandGenerating expands the inline derives of src, whose mapper
@@ -922,11 +1042,12 @@ func expandGenerating(src string, gen string) ExpandInlineResult {
 		Budget:   DefaultBudget(),
 	}, DeriveEvaluator{
 		func(preq Phase1DeriveRequest) DerivePlanResult {
+			let plan = content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}}
 			DerivePlanMapper{
 				MapperPkg:   "app/gen",
 				MapperFn:    "Schema",
-				Plan:        content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}},
-				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx))),
+				Plan:        plan,
+				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)), plan.Bytes),
 				Steps:       uint32(3),
 				BytesUsed:   uint32(16),
 				Runner:      runner,

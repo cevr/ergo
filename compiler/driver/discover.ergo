@@ -1,3 +1,5 @@
+import content
+import dense
 import filepath
 import fs
 import fstest
@@ -80,6 +82,273 @@ func NewPkgStore(root string, workDir string) PkgStore {
 		FileRel:          []string{},
 		FilePkgID:        []uint32{},
 	}
+}
+
+// IsRelativeAssetPath reports whether importPath begins with "./" or "../".
+func IsRelativeAssetPath(importPath string) bool {
+	strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../")
+}
+
+// AssetStem returns the default binding identifier stem of an asset path.
+func AssetStem(assetPath string) string {
+	let base = filepath.Base(assetPath)
+	let dot = strings.LastIndex(base, ".")
+	if dot > 0 {
+		return base[0:dot]
+	}
+	base
+}
+
+// DiscoverRequest describes an asset import to resolve against ergo.mod map rules.
+type DiscoverRequest {
+	ModRoot     string,
+	ModName     string,
+	PackageDir  string,
+	PackagePath string,
+	ImportPath  string,
+	Rules       []MapRule,
+}
+
+// DiscoveryProblem describes why asset discovery or companion loading failed.
+type DiscoveryProblem =
+	| MissingModule{}
+	| OutsideModule{ImportPath string, Reason string}
+	| TargetIsErgo{ImportPath string}
+	| NoMatchingRule{RelPath string}
+	| UnreadableAsset{Path string, Reason string}
+	| CompanionError{Pattern string, Reason string}
+
+// FormatDiscoveryProblem returns a diagnostic string describing p.
+func FormatDiscoveryProblem(p DiscoveryProblem) string {
+	match p {
+	case MissingModule:
+		"no ergo.mod declares a module or map rules for asset imports"
+	case OutsideModule as o:
+		o.Reason
+	case TargetIsErgo as t:
+		"asset import " + t.ImportPath + " cannot target an .ergo source file directly"
+	case NoMatchingRule as n:
+		"no ergo.mod map rule matches asset " + n.RelPath
+	case UnreadableAsset as u:
+		"cannot read asset " + u.Path + ": " + u.Reason
+	case CompanionError as c:
+		c.Reason
+	}
+}
+
+// DiscoveredAsset contains the resolved asset payload and canonically ordered companions.
+type DiscoveredAsset {
+	Rule       MapRule,
+	RelPath    string,
+	AbsPath    string,
+	CanonPath  string,
+	Bytes      []byte,
+	Companions []content.CompanionAsset,
+}
+
+func resolveAssetAbsPath(req DiscoverRequest) string fails DiscoveryProblem needs fs.Files {
+	if IsRelativeAssetPath(req.ImportPath) {
+		return filepath.Clean(filepath.Join([]string{req.PackageDir, req.ImportPath}))
+	}
+	if req.ModName == "" {
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+	}
+	let prefix = req.ModName + "/"
+	if !strings.HasPrefix(req.ImportPath, prefix) {
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " is outside module " + req.ModName}
+	}
+	let relInMod = req.ImportPath[prefix.Len():req.ImportPath.Len()]
+	let candidate = filepath.Clean(filepath.Join([]string{req.ModRoot, relInMod}))
+	let info = fs.Files.Stat(candidate) catch {
+	case fs.NotFound:
+		return UnreadableAsset{Path: candidate, Reason: "not found"}
+	case fs.Denied:
+		return UnreadableAsset{Path: candidate, Reason: "permission denied"}
+	case fs.Failed as f:
+		return UnreadableAsset{Path: candidate, Reason: f.Reason}
+	}
+	if info.Dir {
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " resolves to a directory"}
+	}
+	candidate
+}
+
+// DiscoverAsset resolves, confines, reads, and loads companions for an imported asset.
+func DiscoverAsset(req DiscoverRequest) DiscoveredAsset fails DiscoveryProblem needs fs.Files {
+	if req.ModRoot == "" {
+		return MissingModule
+	}
+	let absAsset = try resolveAssetAbsPath(req)
+	let rel = filepath.Rel(req.ModRoot, absAsset) catch {
+	case filepath.NotRelative:
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+	}
+	if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+	}
+	if strings.HasSuffix(rel, ".ergo") {
+		return TargetIsErgo{ImportPath: req.ImportPath}
+	}
+	let rule = match MatchAssetRule(req.Rules, rel) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return NoMatchingRule{RelPath: rel}
+	}
+	let rawText = fs.Files.ReadFile(absAsset) catch {
+	case fs.NotFound:
+		return UnreadableAsset{Path: rel, Reason: "not found"}
+	case fs.Denied:
+		return UnreadableAsset{Path: rel, Reason: "permission denied"}
+	case fs.Failed as f:
+		return UnreadableAsset{Path: rel, Reason: f.Reason}
+	}
+	let comps = try loadCompanionAssets(req.ModRoot, rule.Companions)
+	let canon = if req.ModName == "" { rel } else { req.ModName + "/" + rel }
+	DiscoveredAsset{
+		Rule:       rule,
+		RelPath:    rel,
+		AbsPath:    absAsset,
+		CanonPath:  canon,
+		Bytes:      rawText.Bytes(),
+		Companions: comps,
+	}
+}
+
+func loadCompanionAssets(modRoot string, patterns []string) []content.CompanionAsset fails DiscoveryProblem needs fs.Files {
+	if patterns.Len() == 0 {
+		return []content.CompanionAsset{}
+	}
+	let mut seen = dense.NewStrings()
+	let mut out = []content.CompanionAsset{}
+	for pat in patterns {
+		let matches = try collectCompanionPaths(modRoot, pat)
+		for abs in matches {
+			let rel = filepath.Rel(modRoot, abs) catch {
+			case filepath.NotRelative:
+				return CompanionError{Pattern: pat, Reason: "companion path escapes module root"}
+			}
+			if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+				return CompanionError{Pattern: pat, Reason: "companion path " + rel + " escapes module root"}
+			}
+			if dense.FindText(seen, rel) != option.None {
+				continue
+			}
+			let _ = dense.InternText(&seen, rel)
+			let text = fs.Files.ReadFile(abs) catch {
+			case fs.NotFound:
+				return CompanionError{Pattern: pat, Reason: "cannot read companion asset " + rel + ": not found"}
+			case fs.Denied:
+				return CompanionError{Pattern: pat, Reason: "cannot read companion asset " + rel + ": denied"}
+			case fs.Failed as f:
+				return CompanionError{Pattern: pat, Reason: "cannot read companion asset " + rel + ": " + f.Reason}
+			}
+			out = out.Append(content.CompanionAsset{Path: rel, Bytes: text.Bytes()})
+		}
+	}
+	out
+}
+
+func hasGlobMeta(pattern string) bool {
+	strings.Contains(pattern, "*") || strings.Contains(pattern, "?") || strings.Contains(pattern, "[")
+}
+
+func collectCompanionPaths(root string, pattern string) []string fails DiscoveryProblem needs fs.Files {
+	if !hasGlobMeta(pattern) {
+		let abs = filepath.Clean(filepath.Join([]string{root, pattern}))
+		let info = fs.Files.Stat(abs) catch {
+		case fs.NotFound:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": not found"}
+		case fs.Denied:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": denied"}
+		case fs.Failed as f:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": " + f.Reason}
+		}
+		if info.Dir {
+			return CompanionError{Pattern: pattern, Reason: pattern + " is not a regular file"}
+		}
+		return []string{abs}
+	}
+	let mut out = []string{}
+	try walkCompanionDir(root, root, pattern, &out)
+	out = slices.Sort(out)
+	out
+}
+
+func walkCompanionDir(root string, dir string, pattern string, out mut []string) fails DiscoveryProblem needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		if dir == root {
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": unreadable root"}
+		}
+		return
+	}
+	for name in entries {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		let full = filepath.Join([]string{dir, name})
+		let info = fs.Files.Stat(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if info.Dir {
+			try walkCompanionDir(root, full, pattern, out)
+			continue
+		}
+		let rel = filepath.Rel(root, full) catch {
+		case filepath.NotRelative:
+			continue
+		}
+		let matched = filepath.Match(pattern, rel) catch {
+		case filepath.BadPattern:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern}
+		}
+		if matched {
+			*out = (*out).Append(full)
+		}
+	}
+}
+
+test DiscoverAssetSandboxAndCompanions {
+	let rules = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build schema/*.sql\nmap *.json demo/jsonmap.Decode\n") catch {
+	case RuleParseError:
+		assert false
+		return
+	}
+	assert rules.Len() == 2 && rules[0].MapperPkg == "demo/sqlmap" && rules[0].MapperFunc == "Build" && rules[0].Companions == ([]string{"schema/*.sql"})
+	let m = fstest.NewMemory()
+	let paths = []string{"/mod/queries/users.sql", "/mod/schema/b.sql", "/mod/schema/a.sql", "/mod/pkg/main.ergo", "/secret.txt"}
+	for p in paths {
+		m.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: assert false }
+		m.WriteFile(p, "x") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let at = func(imp string) DiscoverRequest { DiscoverRequest{ModRoot: "/mod", ModName: "demo", PackageDir: "/mod/pkg", PackagePath: "demo/pkg", ImportPath: imp, Rules: rules} }
+	let (found, outside, ergo) = with context { fs.Files: m } { (problemOf(at("../queries/users.sql")), problemOf(at("../../secret.txt")), problemOf(at("./main.ergo"))) }
+	assert found == "" && outside == "outside" && ergo == "ergo"
+	let asset = with context { fs.Files: m } {
+		DiscoverAsset(at("../queries/users.sql")) catch {
+		case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError:
+			assert false
+			return
+		}
+	}
+	assert asset.RelPath == "queries/users.sql" && asset.CanonPath == "demo/queries/users.sql"
+	assert asset.Companions.Len() == 2 && asset.Companions[0].Path == "schema/a.sql" && asset.Companions[1].Path == "schema/b.sql"
+}
+
+// problemOf is the kind of problem DiscoverAsset meets for req: "" when
+// it finds the asset.
+func problemOf(req DiscoverRequest) string needs fs.Files {
+	let _ = DiscoverAsset(req) catch {
+	case OutsideModule:
+		return "outside"
+	case TargetIsErgo:
+		return "ergo"
+	case MissingModule | NoMatchingRule | UnreadableAsset | CompanionError:
+		return "other"
+	}
+	""
 }
 
 // AdmitFolder reports whether a directory basename should be entered during recursive discovery.
@@ -240,6 +509,42 @@ func PackageFiles(s PkgStore, id uint32) []string {
 		return []string{}
 	}
 	s.FileNames[start : start+count]
+}
+
+// AssetModule is the module of a package as its asset imports read it:
+// its folder, its name and its map rules (none in no module).
+type AssetModule { Dir string, Name string, Maps []MapRule }
+
+// AssetModuleOf is the module of the folder dir as its asset imports
+// read it: the nearest ergo.mod in dir or a folder above it
+// (FindModuleDir); none when there is none.
+func AssetModuleOf(dir string) AssetModule fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let none = AssetModule{Dir: "", Name: "", Maps: []MapRule{}}
+	let md = match FindModuleDir(dir) {
+	case option.Some{m}:
+		m
+	case option.None:
+		return none
+	}
+	let path = filepath.Join([]string{md, "ergo.mod"})
+	if !existsRegularFile(path) {
+		return AssetModule{..none, Dir: md}
+	}
+	let m = try ParseModFile(try fs.Files.ReadFile(path), path)
+	AssetModule{Dir: md, Name: m.Name, Maps: m.Maps}
+}
+
+// IsAssetImport is whether imp, an import of a package in pkgDir of the
+// module m, names a file asset: a relative path, or, when m maps
+// assets, m's path of a regular file.
+func IsAssetImport(m AssetModule, imp string) bool needs fs.Files {
+	if IsRelativeAssetPath(imp) {
+		return true
+	}
+	if m.Maps.Len() == 0 || m.Dir == "" || !strings.HasPrefix(imp, m.Name+"/") {
+		return false
+	}
+	existsRegularFile(filepath.Join([]string{m.Dir, imp[m.Name.Len()+1 : imp.Len()]}))
 }
 
 // FindPackageByPath looks up a uint32 package ID by canonical import path.
