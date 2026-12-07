@@ -922,11 +922,12 @@ func expandGenerating(src string, gen string) ExpandInlineResult {
 		Budget:   DefaultBudget(),
 	}, DeriveEvaluator{
 		func(preq Phase1DeriveRequest) DerivePlanResult {
+			let plan = content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}}
 			DerivePlanMapper{
 				MapperPkg:   "app/gen",
 				MapperFn:    "Schema",
-				Plan:        content.Plan{Mapper: func(x content.ContentInput) content.MappedErgo { content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }, MediaKind: "ergo/inline", Bytes: "x".Bytes(), Companions: []content.CompanionAsset{}},
-				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx))),
+				Plan:        plan,
+				ByteOrigins: CollectExprByteOrigins(preq.DeriveFileIdx, pSrc, syntax.NodeAt(pSrc.Tree, int(preq.DeclNodeIdx)), plan.Bytes),
 				Steps:       uint32(3),
 				BytesUsed:   uint32(16),
 				Runner:      runner,

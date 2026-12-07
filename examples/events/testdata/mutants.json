@@ -32,6 +32,30 @@
       "to": "json.NewStream(stdin, 0, 0)",
       "rule": "events lines reads newline-delimited JSON, a sequence of values (case lines).",
       "anchor": {"tests": ["examples:events"]}, "killers": ["examples:events"]
+    },
+    {
+      "name": "events-generate-open-bracket", "origin": "wf10 V-EX-EVENTS-GENERATE-READS-BACK",
+      "file": "examples/events/conn/gen.ergo",
+      "from": "\tb.WriteString(\"[\")\n",
+      "to": "",
+      "rule": "Generate writes the opening '[' of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
+      "killers": ["examples/events/conn:law:GenerateReadsBack"]
+    },
+    {
+      "name": "events-generate-comma-sep", "origin": "wf10 V-EX-EVENTS-GENERATE-READS-BACK",
+      "file": "examples/events/conn/gen.ergo",
+      "from": "\t\t\tb.WriteString(\",\\n\")\n",
+      "to": "",
+      "rule": "Generate writes the ',\\n' separator between elements of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
+      "killers": ["examples/events/conn:law:GenerateReadsBack"]
+    },
+    {
+      "name": "events-generate-close-bracket", "origin": "wf10 V-EX-EVENTS-GENERATE-READS-BACK",
+      "file": "examples/events/conn/gen.ergo",
+      "from": "\tb.WriteString(\"]\\n\")\n",
+      "to": "",
+      "rule": "Generate writes the closing ']\\n' of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
+      "killers": ["examples/events/conn:law:GenerateReadsBack"]
     }
   ]
 }
