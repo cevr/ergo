@@ -72,8 +72,8 @@
       "name": "lower-agree-guess-split-export",
       "origin": "wf10/selfhost/S4-PORT DRIVER (not-run-crunch)",
       "file": "internal/selfhostcheck/irbuild_test.go",
-      "from": "if name, ok := originals[e.Name]; ok {\n\t\t\t\t\t\te.Name = name\n\t\t\t\t\t}",
-      "to": "e.Name = irSplitName(e.Name)",
+      "from": "case \"mcall\":\n\t\t\t\t\tif name, ok := originals[e.Name]; ok {\n\t\t\t\t\t\te.Name = name\n\t\t\t\t\t}",
+      "to": "case \"mcall\":\n\t\t\t\t\te.Name = irSplitName(e.Name)",
       "rule": "An X-prefixed method remains a genuine difference unless this build's split exported it.",
       "killers": [
         "internal/selfhostcheck:TestIRAgreementKeepsUnrenamedOperands"
@@ -250,12 +250,14 @@
       "name": "sh-one-line-body-holds-two",
       "origin": "wf10/selfhost/SH1",
       "file": "compiler/format/nodes.ergo",
-      "from": "len(contents) > 1 {",
-      "to": "len(contents) > 2 {",
+      "decl": "oneLine",
+      "from": "syntax.Len(contents) > 1 {",
+      "to": "syntax.Len(contents) > 2 {",
       "rule": "A braced body stays on one line with at most one element: an explicit ; becomes a line break.",
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
-      ]
+      ],
+      "gap": "survived fresh at its named Go killer and at every compiler/format law and test green at the base (scripts/mutants -fresh -run, 2026-12-06, SELFHOSTCHECK-LEDGER-STALE-ROWS): the Go killer answers through linked.Laws, the pinned Go translation in internal/linked that a mutated .ergo file never reaches (STAGE0-FREEZE, 2026-12-01); the 20 green compiler/format laws and R-tests pass on the mutant, and the generator laws Idempotent, OneLayoutPerTree and TreePreserved fail on the unmutated tree (conversion at programs.ergo:248:28 does not fit uint64), so they judge nothing; it needs an Ergo-side killer (follow-up, with these rows as its mutants)"
     },
     {
       "name": "rsi-case-bar-printed-as-comma",
@@ -441,12 +443,14 @@
       "name": "sh-implements-dropped",
       "origin": "wf10/selfhost/S1a",
       "file": "compiler/format/nodes.ergo",
-      "from": "\tif len(implements) > 0 {\n",
+      "decl": "typeDecl",
+      "from": "\tif nImpl > 0 {\n",
       "to": "\tif false {\n",
       "rule": "A type's implements clause is printed (types.md, Interface assignability 1).",
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
-      ]
+      ],
+      "gap": "survived fresh at its named Go killer and at every compiler/format law and test green at the base (scripts/mutants -fresh -run, 2026-12-06, SELFHOSTCHECK-LEDGER-STALE-ROWS): the Go killer answers through linked.Laws, the pinned Go translation in internal/linked that a mutated .ergo file never reaches (STAGE0-FREEZE, 2026-12-01); the 20 green compiler/format laws and R-tests pass on the mutant, and the generator laws Idempotent, OneLayoutPerTree and TreePreserved fail on the unmutated tree (conversion at programs.ergo:248:28 does not fit uint64), so they judge nothing; it needs an Ergo-side killer (follow-up, with these rows as its mutants)"
     },
     {
       "name": "sh-own-dropped",
@@ -541,12 +545,14 @@
       "name": "sh-format-own-dropped",
       "origin": "wf10/selfhost/RED29b",
       "file": "compiler/format/nodes.ergo",
-      "from": "\t\tif own {\n\t\t\tif len(names) > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
-      "to": "\t\tif false {\n\t\t\tif len(names) > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
+      "decl": "fieldList",
+      "from": "\t\tif own {\n\t\t\tif nNames > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tif nNames > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
       "rule": "A parameter's mode word own is printed (grammar Declarations 13); dropped, the formatted text loses it.",
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
-      ]
+      ],
+      "gap": "survived fresh at its named Go killer and at every compiler/format law and test green at the base (scripts/mutants -fresh -run, 2026-12-06, SELFHOSTCHECK-LEDGER-STALE-ROWS): the Go killer answers through linked.Laws, the pinned Go translation in internal/linked that a mutated .ergo file never reaches (STAGE0-FREEZE, 2026-12-01); the 20 green compiler/format laws and R-tests pass on the mutant, and the generator laws Idempotent, OneLayoutPerTree and TreePreserved fail on the unmutated tree (conversion at programs.ergo:248:28 does not fit uint64), so they judge nothing; it needs an Ergo-side killer (follow-up, with these rows as its mutants)"
     },
     {
       "name": "lower-union-injects-tag-zero",
@@ -694,11 +700,12 @@
       "name": "ir-zero-pos-not-written",
       "origin": "wf10/selfhost/S4a",
       "file": "compiler/ir/json.ergo",
-      "from": "w.b.WriteString(\"[0,0,0]\")",
-      "to": "w.b.WriteString(\"[]\")",
+      "decl": "value",
+      "from": "b.WriteString(\"[0,0,0]\")",
+      "to": "b.WriteString(\"[]\")",
       "rule": "A position that is not set is Go's zero [3]int.",
       "killers": [
-        "internal/selfhostcheck:TestIRWriteAgreesWithGo"
+        "compiler/ir:law:WriteZeroesUnslottedFields"
       ]
     },
     {
@@ -760,7 +767,8 @@
       "name": "lower-union-native-type-uses-wrong-declaration",
       "origin": "wf10/selfhost/S4-PORT UNION & MATCH (not-run-crunch)",
       "file": "compiler/lower/union_shape.ergo",
-      "from": "let mut name = f.Name + \"[\"",
+      "decl": "unionInstanceShape",
+      "from": "let mut name = head + \"[\"",
       "to": "let mut name = \"Decision[\"",
       "rule": "The generic spelling keeps the checked type's actual declaration (PortUnionOptionValues).",
       "killers": [
@@ -797,9 +805,10 @@
     {
       "name": "lower-param-local-zero",
       "origin": "wf10/selfhost/S4c2",
-      "file": "compiler/lower/lower.ergo",
-      "from": "st.locals = st.locals.Append(i)",
-      "to": "st.locals = st.locals.Append(0)",
+      "file": "compiler/lower/frame.ergo",
+      "decl": "parameterSlots",
+      "from": "locals = locals.Append(if st.frame.env >= 0 && i >= st.frame.env { i + 1 } else { i })",
+      "to": "locals = locals.Append(0)",
       "rule": "A pure function's parameter is the local of its place in the parameter list.",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -888,7 +897,8 @@
       "name": "lower-method-name",
       "origin": "wf10/selfhost/S4c3",
       "file": "compiler/lower/lower.ergo",
-      "from": "(try declName(st, st.k.Recs[r].Name)) + \".\" + name",
+      "decl": "goName",
+      "from": "(try declName(st, recName)) + \".\" + name",
       "to": "name",
       "rule": "A function whose first parameter is a plain record of its package is the Go method T.name.",
       "killers": [
@@ -936,8 +946,9 @@
     {
       "name": "lower-lit-keys-dropped",
       "origin": "wf10/selfhost/S4c4",
-      "file": "compiler/lower/lower.ergo",
-      "from": "keyIDs = keyIDs.Append(ir.Text(b, k))",
+      "file": "compiler/lower/aggregate.ergo",
+      "decl": "emitAggregate",
+      "from": "keyIDs = keyIDs.Append(ir.Text(b, name))",
       "to": "keyIDs = keyIDs.Append(ir.Text(b, \"\"))",
       "rule": "A record literal's IR keys are its fields' Go names, in its elements' order.",
       "killers": [
@@ -960,19 +971,21 @@
       "name": "sh-format-include-dropped",
       "origin": "wf10/selfhost/FMT-MODES (SELFHOST-MERGE x batch 23: on compiler/format; killer to judge at the batch)",
       "file": "compiler/format/nodes.ergo",
-      "from": "\t\tif f.Dots >= 0 {\n\t\t\tp.fieldMember(m, aligned)\n\t\t\treturn\n\t\t}\n",
-      "to": "\t\tif f.Dots >= 0 {\n\t\t\treturn\n\t\t}\n",
+      "decl": "opMember",
+      "from": "\tif f.Dots >= 0 {\n\t\tp.fieldMember(m, aligned)\n\t\treturn\n\t}\n",
+      "to": "\tif f.Dots >= 0 {\n\t\treturn\n\t}\n",
       "rule": "An operation type's includes (..I) are printed among its members in source order.",
       "killers": [
         "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
       ],
-      "gap": "survived at its named Go killer (scripts/mutants -run, 2026-11-19, SELFHOST-MERGE x batch 23): the killer runs the linked Go of compiler/, which the runner does not regenerate from the mutated .ergo; it needs an Ergo-test killer (ergotests) or a regenerate step (follow-up, every compiler/ row)"
+      "gap": "survived at its named Go killer (scripts/mutants -run, 2026-11-19, SELFHOST-MERGE x batch 23): the killer runs the linked Go of compiler/, which the runner does not regenerate from the mutated .ergo; it needs an Ergo-test killer (ergotests) or a regenerate step (follow-up, every compiler/ row); re-anchored and judged fresh 2026-12-06 (SELFHOSTCHECK-LEDGER-STALE-ROWS): survives the 20 compiler/format laws and tests green at the base too"
     },
     {
       "name": "lower-alias-dropped",
       "origin": "wf10/selfhost/S4c6",
       "file": "compiler/lower/lower.ergo",
-      "from": "if st.alias == \"\" { base } else { st.alias + \"__\" + base }",
+      "decl": "declName",
+      "from": "if st.alias == \"\" { base } else { st.alias + \"__\" + resolved }",
       "to": "base",
       "rule": "A declaration of a package other than the build's root is spelled alias__name (NAME-LOCAL rule 2).",
       "killers": [
@@ -982,9 +995,10 @@
     {
       "name": "lower-let-local-index",
       "origin": "wf10/selfhost/S4c6",
-      "file": "compiler/lower/lower.ergo",
-      "from": "let l = try letOf(*st, syntax.Item(p.Tree, list, i), n+i)",
-      "to": "let l = try letOf(*st, syntax.Item(p.Tree, list, i), i)",
+      "file": "compiler/lower/control.ergo",
+      "decl": "controlStatementYield",
+      "from": "let (l, mutable) = try letOf(st, *binds, node, p.formals+p.locals.Len())",
+      "to": "let (l, mutable) = try letOf(st, *binds, node, p.locals.Len())",
       "rule": "A let's local follows the function's parameters' slots.",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1070,8 +1084,9 @@
       "name": "lower-call-name-bare",
       "origin": "wf10/selfhost/S4c7",
       "file": "compiler/lower/lower.ergo",
-      "from": "aCall{name: g, method: false, args: args}",
-      "to": "aCall{name: name, method: false, args: args}",
+      "decl": "callee",
+      "from": "aCall{name: g, method: false, args: args, folded: option.None}",
+      "to": "aCall{name: name, method: false, args: args, folded: option.None}",
       "rule": "A call names its callee by the callee's Go name: alias__name outside the build's root (NAME-LOCAL).",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1119,8 +1134,9 @@
       "name": "lower-dep-alias-caller",
       "origin": "wf10/selfhost/S4-PORT S4c8",
       "file": "compiler/lower/lower.ergo",
-      "from": "out.alias = pkgAlias(d.Path)",
-      "to": "out.alias = st.alias",
+      "decl": "callee",
+      "from": "alias: pkgAlias(d.Path)",
+      "to": "alias: st.alias",
       "rule": "A call of another package's function names it by that package's alias (alias__name), not the caller's (NAME-LOCAL rule 2).",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1138,8 +1154,9 @@
       "name": "lower-stop-sourced-leaf-call",
       "origin": "wf10/selfhost/S4-PORT S4c10 (not-run-crunch)",
       "file": "compiler/lower/lower.ergo",
-      "from": "\tlet first = try leafCallee(cst, i, name)\n",
-      "to": "\tif st.alias == \"\" {\n\t\treturn stop(\"call in a sourced body (inline decision)\")\n\t}\n\tlet first = try leafCallee(cst, i, name)\n",
+      "decl": "callee",
+      "from": "\tlet target = try callHeader(cst, i, name, true)\n",
+      "to": "\tif st.alias == \"\" {\n\t\treturn stop(\"call in a sourced body (inline decision)\")\n\t}\n\tlet target = try callHeader(cst, i, name, true)\n",
       "rule": "An unboxed leaf never gets an inline site, even when it is called in a sourced root or is larger than the Go cost budget.",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1252,8 +1269,9 @@
       "name": "lower-control-tail-does-not-yield",
       "origin": "wf10/selfhost/S4-PORT CONTROL-1 (not-run-crunch)",
       "file": "compiler/lower/control.ergo",
-      "from": "row.first = try controlBlock(st, p, iff.Body, tail, loops)",
-      "to": "row.first = try controlBlock(st, p, iff.Body, false, loops)",
+      "decl": "controlIfStmt",
+      "from": "row.first = try controlBlock(st, binds, p, iff.Body, tail, loops)",
+      "to": "row.first = try controlBlock(st, binds, p, iff.Body, false, loops)",
       "rule": "A tail if yields from its then arm, not only from its else arm (ControlTail).",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1290,6 +1308,7 @@
       "name": "lower-control-shadow-reuses-name",
       "origin": "wf10/selfhost/S4-PORT CONTROL-1 (not-run-crunch)",
       "file": "compiler/lower/control.ergo",
+      "decl": "controlBind",
       "from": "p.locals = p.locals.Append(controlLocal{name: name,",
       "to": "p.locals = p.locals.Append(controlLocal{name: base,",
       "rule": "A shadow has a distinct Go local name even when its source name is already in use (ControlShadow).",
@@ -1437,8 +1456,9 @@
       "name": "lower-shape-slice-parameter-rejected",
       "origin": "wf10/selfhost/S4-PORT SHAPES-1 (not-run-crunch)",
       "file": "compiler/lower/lower.ergo",
-      "from": "if sig == \"\" && shapeGo(*st, ops[i]) == \"\" {",
-      "to": "if sig == \"\" && (shapeGo(*st, ops[i]) == \"\" || store.KindOfType(st.s, ops[i]) == store.KSlice) {",
+      "decl": "function",
+      "from": "if sig == \"\" && shapeGo(stF, ops[i]) == \"\" {",
+      "to": "if sig == \"\" && (shapeGo(stF, ops[i]) == \"\" || store.KindOfType(stF.s, ops[i]) == store.KSlice) {",
       "rule": "A read-only slice parameter has a direct local operand; KeepSlice must not disappear.",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1524,8 +1544,9 @@
       "name": "lower-frame-task-argument-last",
       "origin": "wf10/selfhost/S4-PORT FRAME-1 (not-run-crunch)",
       "file": "compiler/lower/effects.ergo",
-      "from": "args = args.Append(try value(st, b, a))",
-      "to": "args = []uint32{try value(st, b, a)}.Append(args[0])",
+      "decl": "operationRows",
+      "from": "args = args.Append(try value(st, binds, b, a))",
+      "to": "args = []uint32{try value(st, binds, b, a)}.Append(args[0])",
       "rule": "A provider operation takes the running task before its source arguments (UseMeter).",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1727,9 +1748,10 @@
     {
       "name": "lower-record-implements-refused",
       "origin": "wf10/selfhost/S4-PORT BORROW-2 step 2 (not-run-crunch)",
-      "file": "compiler/lower/lower.ergo",
-      "from": "if td.Name != n || dense.Unpack(td.Extern) != None || dense.Unpack(td.TypeParams) != None || dense.Unpack(td.Where) != None || dense.Unpack(td.Derive) != None {",
-      "to": "if td.Name != n || dense.Unpack(td.Extern) != None || dense.Unpack(td.TypeParams) != None || dense.Unpack(td.Where) != None || dense.Unpack(td.Derive) != None || syntax.Len(td.Implements) > 0 {",
+      "file": "compiler/lower/cache.ergo",
+      "decl": "structDeclWithParamsIn",
+      "from": "if dense.Unpack(td.Extern) != option.None || dense.Unpack(td.Where) != option.None || dense.Unpack(td.Derive) != option.None {",
+      "to": "if dense.Unpack(td.Extern) != option.None || dense.Unpack(td.Where) != option.None || dense.Unpack(td.Derive) != option.None || syntax.Len(td.Implements) > 0 {",
       "rule": "A local record implementing an operation type remains a record; its mut formal makes a pointer receiver (ChangeCount).",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1784,26 +1806,6 @@
       }
     },
     {
-      "name": "lower-shapes2-imported-literal-root-spelling",
-      "origin": "wf10/selfhost/S4-PORT SHAPES-2 (not-run-crunch)",
-      "file": "compiler/lower/imported_shape.ergo",
-      "decl": "importedOwner",
-      "from": "alias: pkgAlias(src.dep.Path)",
-      "to": "alias: \"\"",
-      "rule": "An imported Ergo literal uses the defining package's joined Go spelling, not the root's.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
-      ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
-        ]
-      }
-    },
-    {
       "name": "lower-shapes2-imported-empty-refused",
       "origin": "wf10/selfhost/S4-PORT SHAPES-2 (not-run-crunch)",
       "file": "compiler/lower/imported_shape.ergo",
@@ -1828,7 +1830,7 @@
       "origin": "wf10/selfhost/S4-PORT SHAPES-2 (not-run-crunch)",
       "file": "compiler/lower/shape.ergo",
       "decl": "shapeWithin",
-      "from": "return unionGo(owner, named)",
+      "from": "return unionGoWithin(owner, named, trail)",
       "to": "return \"\"",
       "rule": "A non-generic imported union can move directly when its defining package supplies the UNION descriptor.",
       "killers": [
@@ -1868,8 +1870,8 @@
       "origin": "wf10/selfhost/S4-PORT SHAPES-2 (not-run-crunch)",
       "file": "compiler/lower/frame_imported_member_hook.ergo",
       "decl": "frameImportedMemberAdmitted",
-      "from": "importedRecord(owner, t) != None",
-      "to": "importedRecord(owner, t) != None && ordinaryRecord(owner, t) < 0",
+      "from": "importedRecord(owner, t) != option.None",
+      "to": "importedRecord(owner, t) != option.None && ordinaryRecord(owner, t) < 0",
       "rule": "A closed failure row may charge an ordinary imported record whose exact shape is admitted.",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
@@ -1888,7 +1890,7 @@
       "origin": "wf10/selfhost/S4-PORT SHAPES-2 (not-run-crunch)",
       "file": "compiler/lower/frame_imported_member_hook.ergo",
       "decl": "frameImportedMemberAdmitted",
-      "from": "importedRecord(owner, t) != None",
+      "from": "importedRecord(owner, t) != option.None",
       "to": "ordinaryRecord(owner, t) >= 0",
       "rule": "The same correctly bound runtime record is admissible in a closed failure row when declared by a user package.",
       "killers": [
@@ -2229,8 +2231,8 @@
       "origin": "wf10/selfhost/S4-PORT LAWS-L1",
       "file": "compiler/lower/laws.ergo",
       "decl": "lawFrame",
-      "from": "framePlan{env: 0, slots: n + 1, pure: false, fallible: None, pollEntry: false, op: None}",
-      "to": "framePlan{env: -1, slots: n, pure: false, fallible: None, pollEntry: false, op: None}",
+      "from": "framePlan{env: 0, slots: n + 1, pure: false, fallible: option.None, pollEntry: false, op: option.None}",
+      "to": "framePlan{env: -1, slots: n, pure: false, fallible: option.None, pollEntry: false, op: option.None}",
       "rule": "A law body reserves leading env slot 0 before its quantified parameters.",
       "killers": [
         "internal/selfhostcheck:TestIRLawBuildAndProductionControl"
@@ -2369,8 +2371,8 @@
       "origin": "wf10/selfhost/S4-PORT LAWS-SHAPES",
       "file": "compiler/lower/tests.ergo",
       "decl": "testParamFrame",
-      "from": "framePlan{env: 0, slots: n + 1, pure: false, fallible: None, pollEntry: false, op: None}",
-      "to": "framePlan{env: 0, slots: 1, pure: false, fallible: None, pollEntry: false, op: None}",
+      "from": "framePlan{env: 0, slots: n + 1, pure: false, fallible: option.None, pollEntry: false, op: option.None}",
+      "to": "framePlan{env: 0, slots: 1, pure: false, fallible: option.None, pollEntry: false, op: option.None}",
       "rule": "A parameterized test reserves slots for env plus all n parameters before body locals.",
       "killers": [
         "internal/selfhostcheck:TestIRTestBuildAndProductionControl"
@@ -2588,8 +2590,8 @@
       "name": "lower-fail-frame-unit-return-operand-stops",
       "origin": "wf10/selfhost/S4-PORT FAIL-FRAME-SHAPES",
       "file": "compiler/lower/control.ergo",
-      "decl": "controlStatement",
-      "from": "\t\t\tif p.unit && (try frameFailureOperands(*st, x)) == option.None {",
+      "decl": "controlStatementYield",
+      "from": "\t\t\tif p.unit && (try frameFailureOperands(st, x)) == option.None {",
       "to": "\t\t\tif p.unit {",
       "rule": "A unit fallible frame returns its recorded failure exits; only a return of another operand stops.",
       "killers": [
@@ -3068,11 +3070,20 @@
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R2",
       "file": "compiler/lower/lower.ergo",
       "decl": "function",
-      "from": "\tlet unit = !uses && isUnit(stF, ops[n])\n\tlet borrowUnit = unit && !hasGenericBinders(stF.generic) && controlUnitAdmitted(stF, f, body)\n\tif unit {\n\t\tsig = \"\"\n\t}",
-      "to": "\tlet unit = !uses && isUnit(stF, ops[n])\n\tlet borrowUnit = unit && !hasGenericBinders(stF.generic) && controlUnitAdmitted(stF, f, body)\n\tif unit && !hasGenericBinders(stF.generic) {\n\t\tsig = \"\"\n\t}",
+      "from": "\tlet unit = !uses && isUnit(stF, ops[n])\n\tlet borrowUnit = unit && !genericDecl(stF.generic) && controlUnitAdmitted(stF, f, body)\n\tif unit {\n\t\tsig = \"\"\n\t}",
+      "to": "\tlet unit = !uses && isUnit(stF, ops[n])\n\tlet borrowUnit = unit && !genericDecl(stF.generic) && controlUnitAdmitted(stF, f, body)\n\tif unit && !genericDecl(stF.generic) {\n\t\tsig = \"\"\n\t}",
       "rule": "Generic functions with unit results and no owned parameters admit unit-frame lowering (GenericUnit).",
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
-      "killers": ["internal/selfhostcheck:TestIRS4R2Cutover"]
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      },
+      "killers": [
+        "internal/selfhostcheck:TestIRS4R2Cutover"
+      ]
     },
     {
       "name": "dod-floor-builtin-type-slot-dropped",
