@@ -143,7 +143,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func gitDiffNames(dir, base, head string) ([]string, error) {
-	cmd := exec.Command("git", "-C", dir, "diff", "--name-only", base, head, "--")
+	// --no-optional-locks: a read-only diff must never refresh the index of
+	// the tree it reads (internal/residue GitCallsTakeNoOptionalLocks).
+	cmd := exec.Command("git", "--no-optional-locks", "-C", dir, "diff", "--name-only", base, head, "--")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
