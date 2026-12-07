@@ -191,8 +191,8 @@
       "name": "eval-defect-runs-later",
       "origin": "wf10 STAGE0-EVAL-DEFECT-ISOLATE (was defect-continues, EV1)",
       "file": "internal/stage0/eval/eval.go",
-      "from": "\t\tif initStopsRun(initFail, res) {",
-      "to": "\t\tif res.Status == Defect || initStopsRun(initFail, res) {",
+      "from": "\t\tcase initStopsRun(initFail, res) && res.Status == Defect:",
+      "to": "\t\tcase res.Status == Defect || initStopsRun(initFail, res):",
       "rule": "A defect inside a test's or law's body fails only that obligation so the later tests and laws run, while a defect while the package initializes stops the run (runtime.md, Tests 3; decisions.md, Owner direction 2026-12-06).",
       "killers": [
         "internal/stage0/eval:TestRunStopsTheRun"

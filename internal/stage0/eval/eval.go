@@ -409,13 +409,12 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 		// its obligation; an exhausted initializer or one that defected
 		// stops every one (initFail). With HandsOn, a later tier runs, so
 		// the first undecided obligation ends the run.
-		if initStopsRun(initFail, res) {
-			if res.Status == Defect {
-				stopped = "a defect stopped the run"
-			} else {
-				stopped = "the evaluation budget ran out"
-			}
-		} else if b.HandsOn && !resultDecided(res, b.Source) {
+		switch {
+		case initStopsRun(initFail, res) && res.Status == Defect:
+			stopped = "a defect stopped the run"
+		case initStopsRun(initFail, res):
+			stopped = "the evaluation budget ran out"
+		case b.HandsOn && !resultDecided(res, b.Source):
 			stopped = "an earlier obligation ended undecided"
 		}
 	}
