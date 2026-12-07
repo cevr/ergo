@@ -1,0 +1,4 @@
+// A die payload is no borrowed reference.
+func f(x mut int) int defects {
+	die x
+}

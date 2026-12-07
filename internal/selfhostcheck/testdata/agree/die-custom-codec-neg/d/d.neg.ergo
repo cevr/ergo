@@ -1,0 +1,7 @@
+// A die payload has no custom wire codec.
+type Custom { name string }
+func ParseCustom(s string) Custom { Custom{name: s} }
+func Wire(c Custom) string { c.name }
+func f(c Custom) int defects {
+	die c
+}

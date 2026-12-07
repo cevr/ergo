@@ -1,0 +1,5 @@
+// A die payload holds no function.
+type Bad { Fn func(int) int }
+func f() int defects {
+	die Bad{Fn: func(x int) int { x }}
+}

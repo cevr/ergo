@@ -1,0 +1,2 @@
+// An extern go declaration cannot declare defects.
+extern go strings.ToUpper func bad(s string) string defects

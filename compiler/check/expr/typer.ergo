@@ -485,6 +485,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	if record {
 		checkMatchTotalityAndControl(s, k, &t)
 		checkDeclCycles(s, k, &t)
+		checkDieRules(s, k, &t)
 	}
 	t
 }
