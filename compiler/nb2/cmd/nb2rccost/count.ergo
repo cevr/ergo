@@ -1,23 +1,89 @@
 import compiler/nb2/mir
 import compiler/nb2/rc
+import strconv
+import strings
 
 // Counts is one function's or one package's static RC cost: the functions
 // counted, the reference operations rc.Insert wrote into them, and the
-// variable and field touches those operations stand against.
-type Counts { Funcs int, RcOps int, Dups int, Drops int, RefDrops int, Touches int }
+// variable and field touches those operations stand against. Ins is the MIR
+// instructions of the counted functions after rc.Insert: what the reference
+// operations are counted per.
+type Counts { Funcs int, RcOps int, Dups int, Drops int, RefDrops int, Touches int, Ins int }
 
 // Zero is the empty count.
-func Zero() Counts { Counts{Funcs: 0, RcOps: 0, Dups: 0, Drops: 0, RefDrops: 0, Touches: 0} }
+func Zero() Counts { Counts{Funcs: 0, RcOps: 0, Dups: 0, Drops: 0, RefDrops: 0, Touches: 0, Ins: 0} }
 
 // AddCounts is a plus b, field by field: a package's counts are its
 // functions' counts added.
 func AddCounts(a Counts, b Counts) Counts {
-	Counts{Funcs: a.Funcs + b.Funcs, RcOps: a.RcOps + b.RcOps, Dups: a.Dups + b.Dups, Drops: a.Drops + b.Drops, RefDrops: a.RefDrops + b.RefDrops, Touches: a.Touches + b.Touches}
+	Counts{Funcs: a.Funcs + b.Funcs, RcOps: a.RcOps + b.RcOps, Dups: a.Dups + b.Dups, Drops: a.Drops + b.Drops, RefDrops: a.RefDrops + b.RefDrops, Touches: a.Touches + b.Touches, Ins: a.Ins + b.Ins}
 }
 
-// Line is c as nb2rccost's one report line for the package at path.
+// Ratio is n per d to three decimal places; a zero denominator has no ratio
+// and reads 0.000, never a division by zero.
+func Ratio(n int, d int) string {
+	if d == 0 {
+		return "0.000"
+	}
+	strconv.FormatFloat(float64(n)/float64(d), byte('f'), 3)
+}
+
+// Line is c as nb2rccost's one report line for the package at path: the
+// counts, the MIR instructions they stand against, and the dups per touch
+// and per instruction.
 func Line(path string, c Counts) string {
-	"pkg=" + path + " funcs=\(c.Funcs) rc_ops=\(c.RcOps) dups=\(c.Dups) drops=\(c.Drops) refdrops=\(c.RefDrops) touches=\(c.Touches)"
+	"pkg=" + path + " funcs=\(c.Funcs) rc_ops=\(c.RcOps) dups=\(c.Dups) drops=\(c.Drops) refdrops=\(c.RefDrops) touches=\(c.Touches) ins=\(c.Ins) dups_per_touch=" + Ratio(c.Dups, c.Touches) + " dups_per_ins=" + Ratio(c.Dups, c.Ins)
+}
+
+// Ceiling is the most reference operations one package may cost: its ODups
+// and its rc_ops (dups plus drops plus refdrops). A rise above either is a
+// regression on the direct backend.
+type Ceiling { Pkg string, Dups int, RcOps int }
+
+// CeilingWrong is a ceiling file nb2rccost cannot read: a row that is not
+// "PKG MAX_DUPS MAX_RC_OPS".
+type CeilingWrong { Line int, Why string }
+
+// Ceilings reads a ceiling file's rows, "PKG MAX_DUPS MAX_RC_OPS", one
+// package each; a blank line and a line starting with # is skipped.
+func Ceilings(text string) []Ceiling fails CeilingWrong {
+	let mut out = []Ceiling{}
+	for i, line0 in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(line0)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let f = strings.Fields(line)
+		if f.Len() != 3 {
+			return CeilingWrong{Line: i + 1, Why: "want PKG MAX_DUPS MAX_RC_OPS"}
+		}
+		let dups = strconv.Atoi(f[1]) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return CeilingWrong{Line: i + 1, Why: "MAX_DUPS is not a count"}
+		}
+		let ops = strconv.Atoi(f[2]) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return CeilingWrong{Line: i + 1, Why: "MAX_RC_OPS is not a count"}
+		}
+		if dups < 0 || ops < 0 {
+			return CeilingWrong{Line: i + 1, Why: "a ceiling is not negative"}
+		}
+		out = out.Append(Ceiling{Pkg: f[0], Dups: dups, RcOps: ops})
+	}
+	out
+}
+
+// Rise is c's rise above ceil, naming the count and its ceiling as
+// nb2rccost prints it; "" when c holds. A count equal to its ceiling holds:
+// the check is monotone, so only a rise fails.
+func Rise(c Counts, ceil Ceiling) string {
+	if c.Dups > ceil.Dups {
+		return "dups " + strconv.Itoa(c.Dups) + " above ceiling " + strconv.Itoa(ceil.Dups)
+	}
+	if c.RcOps > ceil.RcOps {
+		return "rc_ops " + strconv.Itoa(c.RcOps) + " above ceiling " + strconv.Itoa(ceil.RcOps)
+	}
+	""
 }
 
 func countedLocal(t mir.Table, f mir.Func, l int) bool {
@@ -94,6 +160,7 @@ func CountInserted(t mir.Table, before mir.Func, inserted mir.Func) Counts {
 		}
 	}
 	c.RcOps = c.Dups + c.Drops + c.RefDrops
+	c.Ins = inserted.Code.Len()
 	c
 }
 
@@ -110,7 +177,7 @@ func CountProgram(t mir.Table, before mir.Program, inserted mir.Program) Counts 
 }
 
 func sameCounts(a Counts, b Counts) bool {
-	a.Funcs == b.Funcs && a.RcOps == b.RcOps && a.Dups == b.Dups && a.Drops == b.Drops && a.RefDrops == b.RefDrops && a.Touches == b.Touches
+	a.Funcs == b.Funcs && a.RcOps == b.RcOps && a.Dups == b.Dups && a.Drops == b.Drops && a.RefDrops == b.RefDrops && a.Touches == b.Touches && a.Ins == b.Ins
 }
 
 func ins(op uint8, d int, a int, b int, c int, k int, xs []int, s string) mir.Ins {
@@ -153,11 +220,12 @@ func blockCopy() mir.Func {
 }
 
 // ScalarFunctionsCountNothing: a function of heap-free locals has no
-// reference operation and no touch.
+// reference operation and no touch, and its counted instructions are its
+// own two: ins is the MIR counted, not 0.
 law ScalarFunctionsCountNothing() {
 	let p = programOf([]mir.Func{scalarFunction()})
 	let c = CountProgram(p.Types, p, rc.Insert(p))
-	c.Funcs == 1 && c.RcOps == 0 && c.Dups == 0 && c.Drops == 0 && c.RefDrops == 0 && c.Touches == 0
+	c.Funcs == 1 && c.RcOps == 0 && c.Dups == 0 && c.Drops == 0 && c.RefDrops == 0 && c.Touches == 0 && c.Ins == 2
 }
 
 // RCOpsAreDupDropAndRefDrop: every reference operation is counted, and
@@ -202,4 +270,16 @@ law CountingTwiceIsTheSame() {
 // counting visits every block of the function, not its first one only.
 law TouchesFollowEveryBlock() {
 	Touches(mir.NewTable(), blockCopy()) == 1
+}
+
+// CeilingRefusesRCOpsSpike: a package is held to the ceiling it is recorded
+// with: a count at its ceiling holds, and a rise of its dups, or of the
+// rc_ops its drops count in, is refused, naming the count and its max. This
+// is what catches a Perceus ODup or ODrop spike on the direct backend.
+law CeilingRefusesRCOpsSpike() {
+	let ceil = Ceiling{Pkg: "compiler/nb2/emit", Dups: 219, RcOps: 1000}
+	let holds = Counts{Funcs: 1, RcOps: 1000, Dups: 219, Drops: 781, RefDrops: 0, Touches: 40, Ins: 500}
+	let dupsSpike = Counts{Funcs: 1, RcOps: 1000, Dups: 220, Drops: 780, RefDrops: 0, Touches: 40, Ins: 500}
+	let dropSpike = Counts{Funcs: 1, RcOps: 1001, Dups: 219, Drops: 782, RefDrops: 0, Touches: 40, Ins: 500}
+	Rise(holds, ceil) == "" && Rise(dupsSpike, ceil) == "dups 220 above ceiling 219" && Rise(dropSpike, ceil) == "rc_ops 1001 above ceiling 1000"
 }

@@ -60,6 +60,30 @@
       "killers": [
         "compiler/nb2/cmd/nb2rccost:law:DropsAreNotRefDrops"
       ]
+    },
+    {
+      "name": "nb2rccost-ceiling-ins-not-counted",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.Ins = inserted.Code.Len()\n",
+      "to": "\tc.Ins = 0\n",
+      "rule": "Ins is the MIR instruction count after rc.Insert, not 0: dups_per_ins divides by it.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:ScalarFunctionsCountNothing"
+      ]
+    },
+    {
+      "name": "nb2rccost-ceiling-checks-dups-only",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "Rise",
+      "from": "\tif c.RcOps > ceil.RcOps {\n\t\treturn \"rc_ops \" + strconv.Itoa(c.RcOps) + \" above ceiling \" + strconv.Itoa(ceil.RcOps)\n\t}\n",
+      "to": "",
+      "rule": "A package's rc_ops is held to its ceiling too: a drop or refdrop rise above it fails, not only a dup rise.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:CeilingRefusesRCOpsSpike"
+      ]
     }
   ]
 }

@@ -35,6 +35,12 @@
 // tier excused by that list; a program excused on one tier and failing on
 // another counts there and in the failing tier's count.
 //
+// A program's result may also carry one "NAME rccost dups=D drops=R ins=I"
+// row: nb2rccost's static counts for the code the program emitted. The judge
+// adds an agreement run's rows into one "rc cost dups D drops R ins I" line
+// after the count lines; a run with no rccost row prints none, so its output
+// is unchanged.
+//
 // It exits 1 when a failure counts or a row is stale, 2 when an input is
 // malformed, 0 otherwise.
 package main
@@ -67,12 +73,20 @@ type row struct {
 	wrong                                bool
 }
 
+// cost is one program's static RC cost as its result file records it. The
+// judge adds a run's rows into one "rc cost" scoreboard line.
+type cost struct {
+	name             string
+	dups, drops, ins int
+}
+
 type outcomes struct {
 	laws   bool
 	names  []string
 	got    map[string]map[string]outcome
 	scope  []string
 	totals map[string][3]int
+	costs  []cost
 }
 
 func failing(kind string) bool {
@@ -111,6 +125,19 @@ func parseOutcomes(data string, laws bool) (*outcomes, error) {
 				return nil, fmt.Errorf("outcomes line %d: want @count TIER HOLDS REFUSED TOTAL: %q", i+1, line)
 			}
 			v.totals[f[1]] = n
+			continue
+		}
+		if !laws && len(f) >= 2 && f[1] == "rccost" {
+			c, err := parseCost(f[0], strings.Join(f[2:], " "))
+			if err != nil {
+				return nil, fmt.Errorf("outcomes line %d: %v: %q", i+1, err, line)
+			}
+			for _, old := range v.costs {
+				if old.name == c.name {
+					return nil, fmt.Errorf("outcomes line %d: %s rccost repeats", i+1, c.name)
+				}
+			}
+			v.costs = append(v.costs, c)
 			continue
 		}
 		if len(f) < 3 {
@@ -173,6 +200,28 @@ func (v *outcomes) inScope(name string) bool {
 		}
 	}
 	return false
+}
+
+// parseCost reads a cost row's tail, "dups=D drops=R ins=I": all three
+// counts, in that order, each a non-negative integer.
+func parseCost(name, tail string) (cost, error) {
+	c := cost{name: name}
+	f := strings.Fields(tail)
+	if len(f) != 3 {
+		return c, fmt.Errorf("rccost row wants dups=D drops=R ins=I, not %q", tail)
+	}
+	vals := []*int{&c.dups, &c.drops, &c.ins}
+	for j, key := range []string{"dups=", "drops=", "ins="} {
+		if !strings.HasPrefix(f[j], key) {
+			return c, fmt.Errorf("rccost row wants dups=D drops=R ins=I, not %q", tail)
+		}
+		n, err := strconv.Atoi(strings.TrimPrefix(f[j], key))
+		if err != nil || n < 0 {
+			return c, fmt.Errorf("rccost %s is not a count: %q", strings.TrimSuffix(key, "="), f[j])
+		}
+		*vals[j] = n
+	}
+	return c, nil
 }
 
 func parseRows(list, data string, wrong bool, seen map[string]bool) ([]row, error) {
@@ -328,6 +377,13 @@ func judge(w io.Writer, v *outcomes, rows []row, oracle string) bool {
 		fmt.Fprintf(w, "native agree %d refused %d disagree %d of %d (%s)\n", c.agree["native"], c.refused["native"], c.fail["native"], n, oracle)
 		fmt.Fprintf(w, "rc native agree %d leak %d crash %d%s refused %d of %d (%s)\n", c.agree["rcnative"], c.leak, c.crash, rcfail, c.refused["rcnative"], n, oracle)
 		fmt.Fprintf(w, "oracle wrong %d known found %d stale rows %d\n", c.wrong, c.found, c.stale)
+		if len(v.costs) > 0 {
+			dups, drops, ins := 0, 0, 0
+			for _, x := range v.costs {
+				dups, drops, ins = dups+x.dups, drops+x.drops, ins+x.ins
+			}
+			fmt.Fprintf(w, "rc cost dups %d drops %d ins %d\n", dups, drops, ins)
+		}
 	}
 	return c.fail["interp"] == 0 && c.fail["native"] == 0 && c.leak == 0 && c.crash == 0 && c.rcdis == 0 && c.stale == 0
 }
