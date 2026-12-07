@@ -13,21 +13,45 @@ type Frequency {
 	labels  []Label,
 }
 
+// KeyBudget states a Frequency's distinct-key allowance per budgeted label
+// series: AtMost caps it, Unbounded permits any number.
+type KeyBudget = AtMost | Unbounded
+
+// AtMost is a KeyBudget permitting at most Keys distinct keys per series,
+// Keys >= 1.
+type AtMost {
+	Keys int,
+}
+
+// Unbounded is a KeyBudget with no per-series limit on distinct keys.
+type Unbounded {}
+
 // NewFrequency constructs a validated Frequency descriptor counting distinct
-// keys per budgeted label series.
-func NewFrequency(name string, help string) Frequency fails InvalidMetric {
+// keys per budgeted label series, capped as budget states.
+func NewFrequency(name string, help string, budget KeyBudget) Frequency fails InvalidMetric | InvalidBudget {
 	let validName = try validateName(name)
-	Frequency{name: validName, help: help, unit: "", maxKeys: 0, labels: []Label{}}
+	let limit = try keyBudgetMaxKeys(budget)
+	Frequency{name: validName, help: help, unit: "", maxKeys: limit, labels: []Label{}}
 }
 
 // NewFrequencyBounded constructs a Frequency descriptor capping distinct keys
 // per series at maxKeys >= 1.
 func NewFrequencyBounded(name string, help string, maxKeys int) Frequency fails InvalidMetric | InvalidBudget {
-	let validName = try validateName(name)
-	if maxKeys < 1 {
-		return InvalidBudget{MaxSeries: maxKeys, Reason: "maxKeys must be at least 1"}
+	try NewFrequency(name, help, AtMost{maxKeys})
+}
+
+// keyBudgetMaxKeys is budget in the descriptor's key-cap encoding: 0 for
+// Unbounded, the cap for AtMost, which must be at least 1.
+func keyBudgetMaxKeys(budget KeyBudget) int fails InvalidBudget {
+	match budget {
+	case Unbounded:
+		0
+	case AtMost{n}:
+		if n < 1 {
+			return InvalidBudget{MaxSeries: n, Reason: "maxKeys must be at least 1"}
+		}
+		n
 	}
-	Frequency{name: validName, help: help, unit: "", maxKeys: maxKeys, labels: []Label{}}
 }
 
 // LabelFrequency returns a copy of f with extra canonical labels merged.
@@ -40,7 +64,8 @@ func FrequencySpec(f Frequency) Spec {
 	Spec{Name: f.name, Help: f.help, Unit: f.unit, Labels: slices.Clone(f.labels)}
 }
 
-// FrequencyMaxKeys returns the per-series key cap of f (0 when unbounded).
+// FrequencyMaxKeys returns the per-series key cap of f: the AtMost keys, or
+// 0 for Unbounded.
 func FrequencyMaxKeys(f Frequency) int { f.maxKeys }
 
 // Record increments the occurrence count of key by 1 in Frequency f.
@@ -193,8 +218,8 @@ law FrequencyCountsExact(k1 string, k2 string, n1Raw int64, n2Raw int64) {
 	let bKey = if k2 == "" || k2 == aKey { aKey + "_alt" } else { k2 }
 	let n1 = int64(1) + (if n1Raw < int64(0) { -(n1Raw + int64(1)) } else { n1Raw })%int64(50)
 	let n2 = int64(1) + (if n2Raw < int64(0) { -(n2Raw + int64(1)) } else { n2Raw })%int64(50)
-	let f = NewFrequency("error.kinds", "Error frequency") catch {
-	case InvalidMetric:
+	let f = NewFrequency("error.kinds", "Error frequency", Unbounded) catch {
+	case InvalidMetric | InvalidBudget:
 		return false
 	}
 	let rec = DefaultRecorder()
@@ -252,6 +277,68 @@ law FrequencyCountsExact(k1 string, k2 string, n1Raw int64, n2Raw int64) {
 		}
 		always capped
 	}
+	true
+}
+
+// FrequencyBudgetIsWhatWasStated: NewFrequency reports the budget its caller
+// states: AtMost n reports n and refuses the (n+1)-th distinct key under
+// FailOverflow, Unbounded reports 0 and admits the key, and AtMost below 1
+// fails InvalidBudget.
+law FrequencyBudgetIsWhatWasStated(nRaw int) {
+	let n = 1 + (((nRaw % 5) + 5) % 5)
+	let bounded = NewFrequency("budget.keys", "Bounded keys", AtMost{n}) catch {
+	case InvalidMetric | InvalidBudget:
+		return false
+	}
+	let unbounded = NewFrequency("budget.open", "Unbounded keys", Unbounded) catch {
+	case InvalidMetric | InvalidBudget:
+		return false
+	}
+	always FrequencyMaxKeys(bounded) == n
+	always FrequencyMaxKeys(unbounded) == 0
+	let rec = NewRecorder(StrictBudget(4) catch { case InvalidBudget: return false })
+	with context { Sink: rec } {
+		for i in 0..n {
+			bounded.TryRecord("key\(i)", []Label{}) catch {
+			case InvalidDelta | BudgetExceeded:
+				return false
+			}
+			unbounded.TryRecord("key\(i)", []Label{}) catch {
+			case InvalidDelta | BudgetExceeded:
+				return false
+			}
+		}
+		let mut capped = false
+		bounded.TryRecord("key\(n)", []Label{}) catch {
+		case BudgetExceeded:
+			capped = true
+		case InvalidDelta:
+			return false
+		}
+		always capped
+		let mut open = true
+		unbounded.TryRecord("key\(n)", []Label{}) catch {
+		case InvalidDelta | BudgetExceeded:
+			open = false
+		}
+		always open
+	}
+	let mut zeroRejected = false
+	NewFrequency("budget.zero", "Zero keys", AtMost{0}) catch {
+	case InvalidBudget:
+		zeroRejected = true
+	case InvalidMetric:
+		return false
+	}
+	always zeroRejected
+	let mut negativeRejected = false
+	NewFrequency("budget.negative", "Negative keys", AtMost{-3}) catch {
+	case InvalidBudget:
+		negativeRejected = true
+	case InvalidMetric:
+		return false
+	}
+	always negativeRejected
 	true
 }
 

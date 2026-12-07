@@ -751,6 +751,7 @@ math ToUintFailsOnlyOutside	TestStdLawsRun
 math ToUintptrFailsOnlyOutside	TestStdLawsRun
 math TruncTowardZero	none
 metric CounterMonotonic	TestStdMetricLawsRun
+metric FrequencyBudgetIsWhatWasStated	none
 metric FrequencyCountsExact	TestStdMetricLawsRun
 metric GaugeTracksDelta	TestStdMetricLawsRun
 metric HistogramBucketsOrderedAndTotal	TestStdMetricLawsRun
