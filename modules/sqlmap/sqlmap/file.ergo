@@ -1,0 +1,600 @@
+import content
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import slices
+import strings
+
+let downMigrationMsg = "down migrations are not supported: a down file is a second program no query is typed against and no test runs; write a new migration"
+
+type namedQuery {
+	Name        string,
+	HeaderStart int,
+	HeaderEnd   int,
+	BodyStart   int,
+	BodyEnd     int,
+}
+
+type typedQuery {
+	Name        string,
+	HeaderStart int,
+	HeaderEnd   int,
+	Typed       Typed,
+}
+
+type filePlan {
+	Steps   []migrate.Step,
+	Queries []typedQuery,
+}
+
+// MapSQLite maps a .sql file of named queries (-- name: X) typed against
+// the module's migration companions, emitting each query's types and Run
+// function alongside Migrations []migrate.Step.
+func MapSQLite(input content.ContentInput) content.MappedErgo {
+	let plan = mapFilePlan(input) catch { case Refused as r: return refused(r) }
+	let mut b = strings.NewBuilder()
+	if plan.Queries.Len() == 0 {
+		b.WriteString("import github.com/cevr/ergo/modules/sqlmap/migrate\n\n")
+	} else {
+		b.WriteString("import github.com/cevr/ergo/modules/sqlmap/migrate\nimport slices\nimport sql\n\n")
+	}
+	for q in plan.Queries {
+		b.WriteString(strings.TrimPrefix(emit(q.Name, q.Typed), "import slices\nimport sql\n\n"))
+		b.WriteString("\n")
+	}
+	b.WriteString(emitMigrations(plan.Steps))
+	content.MappedErgo{Source: b.String(), Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+// mapFilePlan folds input.Companions, splits input.Bytes into named
+// queries, and types each query against the folded tables.
+func mapFilePlan(input content.ContentInput) filePlan fails Refused {
+	let mut tables = []Table{}
+	for k, c in input.Companions {
+		let text = c.Bytes.Text()
+		try checkNoDownMigration(uint32(k), text)
+		tables = foldText(tables, text) catch { case Refused as r: return inStep(r, uint32(k)) }
+	}
+	let src = input.Bytes.Text()
+	let queries = try splitQueries(src)
+	if input.Companions.Len() == 0 {
+		return Refused{Step: None, Offset: uint32(0), Length: uint32(if src.Len() > 0 { 1 } else { 0 }), Code: "SQ002", Message: "no migration file matched"}
+	}
+	let steps = companionSteps(input.Companions)
+	let mut typed = slices.WithCapacity[typedQuery](queries.Len())
+	let mut emittedNames = []string{"Migrations"}
+	for q in queries {
+		let body = src[q.BodyStart:q.BodyEnd]
+		let t = TypeQuery(tables, body) catch { case Refused as r: return shiftRefused(r, q.BodyStart) }
+		if nameInList(emittedNames, q.Name) {
+			return Refused{Step: None, Offset: uint32(q.HeaderStart), Length: uint32(q.HeaderEnd - q.HeaderStart), Code: "SQ010", Message: "query name " + q.Name + " collides with an emitted declaration"}
+		}
+		emittedNames = emittedNames.Append(q.Name)
+		let reads = match t.Card {
+		case Exec:
+			false
+		case Single | Many:
+			true
+		}
+		if reads {
+			let rowName = q.Name + "Row"
+			if nameInList(emittedNames, rowName) {
+				return Refused{Step: None, Offset: uint32(q.HeaderStart), Length: uint32(q.HeaderEnd - q.HeaderStart), Code: "SQ010", Message: "row type " + rowName + " collides with an emitted declaration"}
+			}
+			emittedNames = emittedNames.Append(rowName)
+		}
+		typed = typed.Append(typedQuery{Name: q.Name, HeaderStart: q.HeaderStart, HeaderEnd: q.HeaderEnd, Typed: t})
+	}
+	filePlan{Steps: steps, Queries: typed}
+}
+
+// companionSteps builds the migrate.Step slice emitted as Migrations from
+// companions in canonical order.
+func companionSteps(companions []content.CompanionAsset) []migrate.Step {
+	let mut steps = slices.WithCapacity[migrate.Step](companions.Len())
+	for k in 0..companions.Len() {
+		let c = companions[k]
+		steps = steps.Append(migrate.Step{Name: baseName(c.Path), Stmts: splitStatements(c.Bytes.Text())})
+	}
+	steps
+}
+
+// baseName is the final path segment of p.
+func baseName(p string) string {
+	let idx = strings.LastIndex(p, "/")
+	if idx < 0 {
+		return p
+	}
+	p[idx+1 : p.Len()]
+}
+
+// splitStatements splits src into non-empty statements at ';' tokens
+// produced by lex, so ';' inside string literals, quoted names or
+// comments does not split.
+func splitStatements(src string) []string {
+	let ts = lex(src)
+	let mut out = []string{}
+	let mut start = 0
+	let mut hasTok = false
+	for t in ts {
+		if punct(src, t, byte(';')) {
+			if hasTok {
+				let part = strings.TrimSpace(src[start:t.start])
+				if part.Len() > 0 {
+					out = out.Append(part)
+				}
+			}
+			start = t.end
+			hasTok = false
+		} else {
+			hasTok = true
+		}
+	}
+	if hasTok {
+		let tail = strings.TrimSpace(src[start:src.Len()])
+		if tail.Len() > 0 {
+			out = out.Append(tail)
+		}
+	}
+	out
+}
+
+// checkNoDownMigration refuses a companion holding a down-migration marker
+// comment outside string literals, quoted names and block comments.
+func checkNoDownMigration(step uint32, src string) fails Refused {
+	let n = src.Len()
+	let mut i = 0
+	let mut inBlock = false
+	let mut quote = byte(0)
+	for i < n {
+		let c = src[i]
+		let next = if i+1 < n { src[i+1] } else { byte(0) }
+		if inBlock {
+			if c == byte('*') && next == byte('/') {
+				inBlock = false
+				i = i + 2
+			} else {
+				i = i + 1
+			}
+			continue
+		}
+		if quote != byte(0) {
+			if c == quote {
+				if quote != byte(']') && next == quote {
+					i = i + 2
+					continue
+				}
+				quote = byte(0)
+			}
+			i = i + 1
+			continue
+		}
+		if c == byte('/') && next == byte('*') {
+			inBlock = true
+			i = i + 2
+			continue
+		}
+		if c == byte('\'') || c == byte('"') || c == byte('`') {
+			quote = c
+			i = i + 1
+			continue
+		}
+		if c == byte('[') {
+			quote = byte(']')
+			i = i + 1
+			continue
+		}
+		if c == byte('-') && next == byte('-') {
+			let start = i
+			i = i + 2
+			for i < n && src[i] != byte('\n') {
+				i = i + 1
+			}
+			let comment = strings.TrimSpace(src[start:i])
+			if isDownMarker(comment) {
+				return Refused{Step: Some{step}, Offset: uint32(start), Length: uint32(comment.Len()), Code: "SQ012", Message: downMigrationMsg}
+			}
+			continue
+		}
+		i = i + 1
+	}
+}
+
+// isDownMarker reports whether a trimmed line comment is a down-migration header.
+func isDownMarker(comment string) bool {
+	hasMarkerPrefix(comment, "-- migrate:down") || hasMarkerPrefix(comment, "-- +goose Down") || hasMarkerPrefix(comment, "-- +migrate Down")
+}
+
+// hasMarkerPrefix reports whether comment equals marker or has whitespace right after it.
+func hasMarkerPrefix(comment string, marker string) bool {
+	if comment == marker {
+		return true
+	}
+	strings.HasPrefix(comment, marker+" ") || strings.HasPrefix(comment, marker+"\t")
+}
+
+// splitQueries splits src at each '-- name: X' line outside string
+// literals, quoted names and block comments.
+func splitQueries(src string) []namedQuery fails Refused {
+	let n = src.Len()
+	let mut i = 0
+	let mut inBlock = false
+	let mut quote = byte(0)
+	let mut queries = []namedQuery{}
+	let mut seen = []string{}
+	let mut hasCur = false
+	let mut curName = ""
+	let mut curHStart = 0
+	let mut curHEnd = 0
+	let mut curBodyStart = 0
+	for i < n {
+		let lineStart = i
+		let linePlain = !inBlock && quote == byte(0)
+		let mut inLineComment = false
+		for i < n && src[i] != byte('\n') {
+			let c = src[i]
+			let next = if i+1 < n { src[i+1] } else { byte(0) }
+			if inLineComment {
+				i = i + 1
+				continue
+			}
+			if inBlock {
+				if c == byte('*') && next == byte('/') {
+					inBlock = false
+					i = i + 2
+				} else {
+					i = i + 1
+				}
+				continue
+			}
+			if quote != byte(0) {
+				if c == quote {
+					if quote != byte(']') && next == quote {
+						i = i + 2
+						continue
+					}
+					quote = byte(0)
+				}
+				i = i + 1
+				continue
+			}
+			if c == byte('-') && next == byte('-') {
+				inLineComment = true
+				i = i + 2
+				continue
+			}
+			if c == byte('/') && next == byte('*') {
+				inBlock = true
+				i = i + 2
+				continue
+			}
+			if c == byte('\'') || c == byte('"') || c == byte('`') {
+				quote = c
+				i = i + 1
+				continue
+			}
+			if c == byte('[') {
+				quote = byte(']')
+				i = i + 1
+				continue
+			}
+			i = i + 1
+		}
+		let mut lineEnd = i
+		if lineEnd > lineStart && src[lineEnd-1] == byte('\r') {
+			lineEnd = lineEnd - 1
+		}
+		let nextLineStart = if i < n && src[i] == byte('\n') { i + 1 } else { i }
+		i = nextLineStart
+		if !linePlain {
+			continue
+		}
+		let trimmed = strings.TrimSpace(src[lineStart:lineEnd])
+		if !strings.HasPrefix(trimmed, "-- name:") {
+			continue
+		}
+		let rawName = strings.TrimSpace(trimmed[8:trimmed.Len()])
+		if rawName.Len() == 0 {
+			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ013", Message: "query name is missing; write -- name: Name"}
+		}
+		if hasSpaceOrTab(rawName) {
+			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ013", Message: "unexpected text after query name in -- name: header; write only -- name: Name (cardinality comes from the query)"}
+		}
+		if !isExportedErgoIdent(rawName) {
+			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ013", Message: "query name " + rawName + " must be an exported Ergo identifier"}
+		}
+		if rawName == "Migrations" {
+			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ010", Message: "query name Migrations is reserved for the emitted migration steps"}
+		}
+		if nameInList(seen, rawName) {
+			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ010", Message: "duplicate query name " + rawName}
+		}
+		if !hasCur {
+			let prelude = src[0:lineStart]
+			let pts = lex(prelude)
+			if pts.Len() > 0 {
+				return Refused{Step: None, Offset: uint32(pts[0].start), Length: uint32(pts[0].end - pts[0].start), Code: "SQ013", Message: "statement has no -- name: header"}
+			}
+		} else {
+			let body = src[curBodyStart:lineStart]
+			if lex(body).Len() == 0 {
+				return Refused{Step: None, Offset: uint32(curHStart), Length: uint32(curHEnd - curHStart), Code: "SQ001", Message: "query " + curName + " has no SQL statement"}
+			}
+			queries = queries.Append(namedQuery{Name: curName, HeaderStart: curHStart, HeaderEnd: curHEnd, BodyStart: curBodyStart, BodyEnd: lineStart})
+		}
+		seen = seen.Append(rawName)
+		hasCur = true
+		curName = rawName
+		curHStart = lineStart
+		curHEnd = lineEnd
+		curBodyStart = nextLineStart
+	}
+	if !hasCur {
+		let ts = lex(src)
+		if ts.Len() > 0 {
+			return Refused{Step: None, Offset: uint32(ts[0].start), Length: uint32(ts[0].end - ts[0].start), Code: "SQ013", Message: "statement has no -- name: header"}
+		}
+		return queries
+	}
+	let tailBody = src[curBodyStart:n]
+	if lex(tailBody).Len() == 0 {
+		return Refused{Step: None, Offset: uint32(curHStart), Length: uint32(curHEnd - curHStart), Code: "SQ001", Message: "query " + curName + " has no SQL statement"}
+	}
+	queries.Append(namedQuery{Name: curName, HeaderStart: curHStart, HeaderEnd: curHEnd, BodyStart: curBodyStart, BodyEnd: n})
+}
+
+func hasSpaceOrTab(s string) bool {
+	for k in 0..s.Len() {
+		if s[k] == byte(' ') || s[k] == byte('\t') {
+			return true
+		}
+	}
+	false
+}
+
+func isExportedErgoIdent(s string) bool {
+	if s.Len() == 0 || !(s[0] >= byte('A') && s[0] <= byte('Z')) {
+		return false
+	}
+	for k in 1..s.Len() {
+		let c = s[k]
+		if !((c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || isDigit(c) || c == byte('_')) {
+			return false
+		}
+	}
+	true
+}
+
+func nameInList(xs []string, target string) bool {
+	for x in xs {
+		if x == target {
+			return true
+		}
+	}
+	false
+}
+
+func shiftRefused(r Refused, base int) Refused {
+	match r.Step {
+	case Some:
+		r
+	case None:
+		Refused{Step: None, Offset: uint32(base) + r.Offset, Length: r.Length, Code: r.Code, Message: r.Message}
+	}
+}
+
+func emitMigrations(steps []migrate.Step) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("// Migrations is the migration steps the queries were typed against.\nlet Migrations = []migrate.Step{")
+	for k, s in steps {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("migrate.Step{Name: " + quote(s.Name) + ", Stmts: []string{")
+		for j, st in s.Stmts {
+			if j > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(quote(st))
+		}
+		b.WriteString("}}")
+	}
+	b.WriteString("}\n")
+	b.String()
+}
+
+// mappedFile runs MapSQLite on a ContentInput with the given companions and query source.
+func mappedFile(companions []content.CompanionAsset, src string) content.MappedErgo {
+	MapSQLite(content.ContentInput{
+		Target:     "users",
+		Origin:     content.FileAsset{Path: "sqlite/queries/users.sql", Package: "app/sqlite/queries/users.sql"},
+		MediaKind:  "sql",
+		Bytes:      src.Bytes(),
+		Companions: companions,
+	})
+}
+
+let usersMigration = "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, bio TEXT);\n"
+
+test UnknownColumnIsRefusedAtItsToken {
+	let companions = []content.CompanionAsset{content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: usersMigration.Bytes()}}
+	let src = "-- name: GetUser\nSELECT id, nope FROM users WHERE id = :id;\n"
+	let out = mappedFile(companions, src)
+	assert out.Source == "" && out.Diags.Len() == 1
+	assert out.Diags[0].Companion == None
+	assert out.Diags[0].Span == content.NewSpan(uint32(28), uint32(32))
+	assert out.Diags[0].Code == "SQ003" && out.Diags[0].Message == "table users has no column nope"
+}
+
+test CompanionMistakeIsReportedInTheCompanion {
+	let companions = []content.CompanionAsset{
+		content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: usersMigration.Bytes()},
+		content.CompanionAsset{Path: "sqlite/migrations/002_bad.sql", Bytes: "CREATE TABLE posts (id INTEGER PRIMARY KEY, body VARCHAR);\n".Bytes()},
+	}
+	let src = "-- name: GetUser\nSELECT id FROM users WHERE id = :id;\n"
+	let out = mappedFile(companions, src)
+	assert out.Source == "" && out.Diags.Len() == 1
+	assert out.Diags[0].Companion == Some{uint32(1)}
+	assert out.Diags[0].Span == content.NewSpan(uint32(49), uint32(56))
+	assert out.Diags[0].Code == "SQ006"
+}
+
+test DownMigrationIsRefused {
+	let markers = []string{"-- migrate:down", "-- +goose Down", "-- +migrate Down"}
+	for m in markers {
+		let mig = "CREATE TABLE users (id INTEGER PRIMARY KEY);\n" + m + "\nDROP TABLE users;\n"
+		let companions = []content.CompanionAsset{content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: mig.Bytes()}}
+		let out = mappedFile(companions, "-- name: GetUser\nSELECT id FROM users;\n")
+		assert out.Source == "" && out.Diags.Len() == 1
+		assert out.Diags[0].Companion == Some{uint32(0)}
+		assert out.Diags[0].Span == content.NewSpan(uint32(45), uint32(45+m.Len()))
+		assert out.Diags[0].Message == downMigrationMsg
+	}
+}
+
+test QueryWithoutANameIsRefused {
+	let companions = []content.CompanionAsset{content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: usersMigration.Bytes()}}
+	let unnamed = mappedFile(companions, "SELECT id FROM users;\n")
+	assert unnamed.Source == "" && unnamed.Diags.Len() == 1
+	assert unnamed.Diags[0].Companion == None
+	assert unnamed.Diags[0].Span == content.NewSpan(uint32(0), uint32(6))
+	let dup = mappedFile(companions, "-- name: GetUser\nSELECT id FROM users;\n-- name: GetUser\nSELECT email FROM users;\n")
+	assert dup.Source == "" && dup.Diags.Len() == 1
+	assert dup.Diags[0].Companion == None
+	assert dup.Diags[0].Span == content.NewSpan(uint32(39), uint32(55))
+	assert dup.Diags[0].Message == "duplicate query name GetUser"
+	let two = mappedFile(companions, "-- name: GetUser\nSELECT id FROM users;\nSELECT email FROM users;\n")
+	assert two.Source == "" && two.Diags.Len() == 1
+	assert two.Diags[0].Companion == None
+	assert two.Diags[0].Span == content.NewSpan(uint32(39), uint32(45))
+	let card = mappedFile(companions, "-- name: GetUser :one\nSELECT id FROM users;\n")
+	assert card.Source == "" && card.Diags.Len() == 1
+	assert card.Diags[0].Companion == None
+}
+
+// MigrationsAreTheCompanions holds when the steps emitted for drawn
+// companions (with comments and string literals holding ';') fold to
+// the exact same tables as the companions folded directly.
+law MigrationsAreTheCompanions(seed int) {
+	let companions = drawnCompanions(seed)
+	let firstTable = "tbl_0_0_" + drawnIdent(seed, 0)
+	let firstCol = "col_0_" + drawnIdent(seed, 1)
+	let query = "-- name: FetchFirst\nSELECT " + firstCol + " FROM " + firstTable + ";\n"
+	let out = mappedFile(companions, query)
+	if out.Diags.Len() != 0 || out.Source == "" {
+		return false
+	}
+	let steps = companionSteps(companions)
+	if steps.Len() != companions.Len() {
+		return false
+	}
+	for k, c in companions {
+		if steps[k].Name != baseName(c.Path) {
+			return false
+		}
+	}
+	let emittedTables = Fold(steps) catch { case Refused: return false }
+	let mut directTables = []Table{}
+	for k, c in companions {
+		directTables = foldStep(directTables, uint32(k), c.Bytes.Text()) catch { case Refused: return false }
+	}
+	if !sameTables(emittedTables, directTables) {
+		return false
+	}
+	let litSql = "INSERT INTO " + firstTable + " (" + firstCol + ") VALUES ('" + drawnSafe(seed, 2) + ";" + drawnSafe(seed, 3) + "')"
+	let split = splitStatements(litSql + ";")
+	split.Len() == 1 && split[0] == litSql
+}
+
+func drawnCompanions(seed int) []content.CompanionAsset {
+	let nComp = 1 + posMod(seed, 3)
+	let mut out = slices.WithCapacity[content.CompanionAsset](nComp)
+	for k in 0..nComp {
+		let nTbl = 1 + posMod(seed+k*7, 2)
+		let mut b = strings.NewBuilder()
+		b.WriteString("-- note: " + drawnSafe(seed, k*20+1) + ";" + drawnSafe(seed, k*20+2) + "\n")
+		for t in 0..nTbl {
+			let tname = "tbl_\(k)_\(t)_" + drawnIdent(seed, k*10+t)
+			b.WriteString("CREATE TABLE " + tname + " (")
+			let nCol = 1 + posMod(seed+k*11+t*5, 3)
+			let mut hasPK = false
+			for c in 0..nCol {
+				if c > 0 {
+					b.WriteString(", /* " + drawnSafe(seed, k*30+c) + ";" + drawnSafe(seed, k*30+c+1) + " */ ")
+				}
+				let cname = "col_\(c)_" + drawnIdent(seed, k*10+t*3+c+1)
+				let ty = drawnType(seed + k*17 + t*13 + c*3)
+				let isPK = !hasPK && posMod(seed+k+t+c, 3) == 0
+				let isNN = posMod(seed+k*3+c, 2) == 0
+				hasPK = hasPK || isPK
+				b.WriteString(cname + " " + ty)
+				if isNN {
+					b.WriteString(" NOT NULL")
+				}
+				if isPK {
+					b.WriteString(" PRIMARY KEY")
+				}
+			}
+			b.WriteString(");\n")
+		}
+		out = out.Append(content.CompanionAsset{Path: "sqlite/migrations/00\(k + 1)_m.sql", Bytes: b.String().Bytes()})
+	}
+	out
+}
+
+func posMod(x int, m int) int {
+	let r = x % m
+	if r < 0 { r + m } else { r }
+}
+
+func drawnIdent(seed int, k int) string {
+	let alpha = "abcdefghijklmnopqrstuvwxyz"
+	let mut x = posMod(seed+k*7919, 2147483647)
+	let mut b = strings.NewBuilder()
+	for _ in 0..5 {
+		x = posMod(x*1103515245+12345, 2147483647)
+		b.WriteByte(alpha[posMod(x, 26)])
+	}
+	b.String()
+}
+
+func drawnSafe(seed int, k int) string {
+	let chars = "abcdefghijklmnopqrstuvwxyz0123456789_ "
+	let mut x = posMod(seed+k*3571, 2147483647)
+	let mut b = strings.NewBuilder()
+	for _ in 0..4 {
+		x = posMod(x*1103515245+12345, 2147483647)
+		b.WriteByte(chars[posMod(x, chars.Len())])
+	}
+	b.String()
+}
+
+func drawnType(seed int) string {
+	let r = posMod(seed, 4)
+	if r == 0 {
+		"INTEGER"
+	} else if r == 1 {
+		"REAL"
+	} else if r == 2 {
+		"TEXT"
+	} else {
+		"BLOB"
+	}
+}
+
+func sameTables(a []Table, b []Table) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, ta in a {
+		let tb = b[i]
+		if ta.Name != tb.Name || ta.Columns.Len() != tb.Columns.Len() {
+			return false
+		}
+		for j, ca in ta.Columns {
+			let cb = tb.Columns[j]
+			if ca.Name != cb.Name || ca.Type != cb.Type || ca.NotNull != cb.NotNull || ca.PrimaryKey != cb.PrimaryKey {
+				return false
+			}
+		}
+	}
+	true
+}
