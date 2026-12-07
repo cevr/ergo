@@ -37,7 +37,7 @@ docs/spec/rows.md	the entry that provides it, and
 # fleet's gate (FLEET route): "only package owner provides it, and only owner.Ack binds it": prose
 modules/fleet/testdata/gate.sh	package owner provides it, and only owner.Ack binds it
 # nativelower's agreement seed: "a function that needs io.Stdout, by Print": prose
-compiler/nativelower/agree/agree.ergo	function that needs io.Stdout, by Print
+compiler/agreegen/agree.ergo	function that needs io.Stdout, by Print
 internal/stage0/check/context.go	written needs row, the
 internal/stage0/check/context.go	// the needs row, then
 internal/stage0/check/contextsum.go	in needs rows, and
