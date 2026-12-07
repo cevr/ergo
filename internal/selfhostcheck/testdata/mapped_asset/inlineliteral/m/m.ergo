@@ -1,0 +1,29 @@
+import content
+import strings
+
+// Step is a named list of statements.
+type Step { Name string, Stmts []string }
+
+// Q plans a mapping of text, each step a companion.
+func Q(steps []Step, text string) content.Plan {
+	let mut cs = []content.CompanionAsset{}
+	for s in steps {
+		cs = cs.Append(content.CompanionAsset{Path: s.Name, Bytes: strings.Join(s.Stmts, ";").Bytes()})
+	}
+	content.Plan{Mapper: Map, MediaKind: "txt", Bytes: text.Bytes(), Companions: cs}
+}
+
+// Map refuses the word BAD of the text, and the word WRONG of a companion.
+func Map(input content.ContentInput) content.MappedErgo {
+	let at = strings.Index(input.Bytes.Text(), "BAD")
+	if at >= 0 {
+		return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{content.ErrorDiag(uint32(at), uint32(at+3), "Q001", "BAD is refused", "")}, Digest: []byte{}}
+	}
+	for i, c in input.Companions {
+		let w = strings.Index(c.Bytes.Text(), "WRONG")
+		if w >= 0 {
+			return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{content.MapperDiag{Severity: content.Error, Companion: Some{uint32(i)}, Span: content.SourceSpan{Start: uint32(w), End: uint32(w + 5)}, Code: "Q002", Message: "WRONG is refused", Hint: ""}}, Digest: []byte{}}
+		}
+	}
+	content.MappedErgo{Source: "// \(input.Target) holds N.\ntype \(input.Target) { N int }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}

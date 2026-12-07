@@ -1,4 +1,5 @@
 import compiler/check/modcheck
+import compiler/driver
 import compiler/syntax
 import content
 import dense
@@ -19,56 +20,69 @@ type GeneratedFileInfo {
 	Companions    []content.CompanionAsset,
 }
 
-// CollectExprByteOrigins walks an expression in p and builds per-byte ByteOrigin coordinates
-// from decoded string literals and `+` concatenations.
-func CollectExprByteOrigins(fileIdx uint32, p syntax.Parsed, exprID dense.ID[syntax.Node]) []ByteOrigin {
+// CollectExprByteOrigins is the place in p of each byte of payload, the
+// bytes a derive's plan maps: the origins of the first string of exprID
+// (itself, then each argument of a call, depth first) whose decoded
+// bytes are payload; none when no string written there holds them.
+func CollectExprByteOrigins(fileIdx uint32, p syntax.Parsed, exprID dense.ID[syntax.Node], payload []byte) []ByteOrigin {
+	match stringOf(fileIdx, p, exprID) {
+	case option.Some{s}:
+		if s.bytes == payload {
+			return s.origins
+		}
+	case option.None:
+	}
 	match syntax.ViewOf(p.Tree, exprID) {
 	case syntax.ParenExpr as pe:
-		CollectExprByteOrigins(fileIdx, p, pe.X)
-	case syntax.BasicLit as bl:
-		if bl.Tok < 0 {
-			return []ByteOrigin{}
-		}
-		let kind = syntax.TokKind(p, bl.Tok)
-		let base = uint32(syntax.TokPos(p, bl.Tok))
-		let raw = syntax.TokText(p, bl.Tok)
-		let dec = DecodeStringWithOrigins(base, kind, raw) catch {
-		case DecodeLiteralError:
-			return []ByteOrigin{}
-		}
-		let mut out = slices.WithCapacity[ByteOrigin](dec.Origins.Len())
-		for sp in dec.Origins {
-			out = out.Append(ByteOrigin{FileIndex: fileIdx, Start: sp.Start, End: sp.End, Valid: true})
-		}
-		out
-	case syntax.BinaryExpr as be:
-		if be.Op >= 0 && syntax.TokKind(p, be.Op) == syntax.Add {
-			let left = CollectExprByteOrigins(fileIdx, p, be.X)
-			let right = CollectExprByteOrigins(fileIdx, p, be.Y)
-			let mut out = slices.WithCapacity[ByteOrigin](left.Len() + right.Len())
-			for o in left {
-				out = out.Append(o)
-			}
-			for o in right {
-				out = out.Append(o)
-			}
-			return out
-		}
-		[]ByteOrigin{}
+		CollectExprByteOrigins(fileIdx, p, pe.X, payload)
 	case syntax.CallExpr as ce:
-		if syntax.Len(ce.Args) == 1 {
-			return CollectExprByteOrigins(fileIdx, p, syntax.Item(p.Tree, ce.Args, 0))
+		for i in 0..syntax.Len(ce.Args) {
+			let o = CollectExprByteOrigins(fileIdx, p, syntax.Item(p.Tree, ce.Args, i), payload)
+			if o.Len() > 0 {
+				return o
+			}
 		}
 		[]ByteOrigin{}
 	case syntax.TypeDecl as td:
 		match dense.Unpack(td.Derive) {
-		case option.Some{Value: eid}:
-			CollectExprByteOrigins(fileIdx, p, eid)
+		case option.Some{eid}:
+			CollectExprByteOrigins(fileIdx, p, eid, payload)
 		case option.None:
 			[]ByteOrigin{}
 		}
 	case _:
 		[]ByteOrigin{}
+	}
+}
+
+// writtenString is a string expression's decoded bytes and the place of
+// each.
+type writtenString { bytes []byte, origins []ByteOrigin }
+
+// stringOf is the string the expression exprID of p writes: a literal, a
+// parenthesized one or a `+` of them; none for any other expression.
+func stringOf(fileIdx uint32, p syntax.Parsed, exprID dense.ID[syntax.Node]) option.Option[writtenString] {
+	match syntax.ViewOf(p.Tree, exprID) {
+	case syntax.ParenExpr as pe:
+		stringOf(fileIdx, p, pe.X)
+	case syntax.BasicLit as bl:
+		if bl.Tok < 0 {
+			return option.None
+		}
+		let dec = DecodeStringWithOrigins(uint32(syntax.TokPos(p, bl.Tok)), syntax.TokKind(p, bl.Tok), syntax.TokText(p, bl.Tok)) catch { case DecodeLiteralError: return option.None }
+		option.Some{writtenString{bytes: dec.Bytes, origins: slices.Transform(dec.Origins, func(sp content.SourceSpan) ByteOrigin { ByteOrigin{FileIndex: fileIdx, Start: sp.Start, End: sp.End, Valid: true} })}}
+	case syntax.BinaryExpr as be:
+		if be.Op < 0 || syntax.TokKind(p, be.Op) != syntax.Add {
+			return option.None
+		}
+		match (stringOf(fileIdx, p, be.X), stringOf(fileIdx, p, be.Y)) {
+		case (option.Some{l}, option.Some{r}):
+			option.Some{writtenString{bytes: l.bytes.Concat(r.bytes), origins: l.origins.Concat(r.origins)}}
+		case _:
+			option.None
+		}
+	case _:
+		option.None
 	}
 }
 
@@ -263,7 +277,7 @@ func detectAndReportDeriveCycles(env cycleCheckEnv, pt mut pendingDeriveTable, d
 				let opid = dense.IDAt((*pt).Count, int(originIdx))
 				let ofi = dense.Of((*pt).FileIdx, opid)
 				let msg = "content mapper cycle: " + strings.Join(names, " -> ")
-				let site = spanDiagSite{FileIdx: ofi, FileName: env.Files[int(ofi)].Name, Lines: env.LineTables[int(ofi)], Code: "E2001"}
+				let site = spanDiagSite{FileIdx: ofi, FileName: env.Files[int(ofi)].Name, Lines: env.LineTables[int(ofi)], Code: mapperCode}
 				*diags = (*diags).Append(diagAtSpan(site, int(dense.Of((*pt).ExprPos, opid)), int(dense.Of((*pt).ExprEnd, opid)), msg))
 				break
 			}
@@ -283,7 +297,7 @@ func detectAndReportDeriveCycles(env cycleCheckEnv, pt mut pendingDeriveTable, d
 			let fi = dense.Of((*pt).FileIdx, pid)
 			let tgt = dense.Of((*pt).Target, pid)
 			*refusedTargets = (*refusedTargets).Append(tgt)
-			let site = spanDiagSite{FileIdx: fi, FileName: env.Files[int(fi)].Name, Lines: env.LineTables[int(fi)], Code: "E2001"}
+			let site = spanDiagSite{FileIdx: fi, FileName: env.Files[int(fi)].Name, Lines: env.LineTables[int(fi)], Code: mapperCode}
 			*diags = (*diags).Append(diagAtSpan(site, int(dense.Of((*pt).ExprPos, pid)), int(dense.Of((*pt).ExprEnd, pid)), "content mapper cycle involving derive "+tgt))
 		}
 	}
@@ -299,12 +313,12 @@ func importNeededForPhase1(p syntax.Parsed, declID dense.ID[syntax.Node], used d
 			case option.Some{Value: nm}:
 				nodeFirstTokText(p, nm)
 			case option.None:
-				if IsRelativeAssetPath(pathRaw) { AssetStem(pathRaw) } else { defaultPkgLocalName(pathRaw) }
+				if driver.IsRelativeAssetPath(pathRaw) { driver.AssetStem(pathRaw) } else { defaultPkgLocalName(pathRaw) }
 			}
 			if localName == "_" || localName == "." || dense.FindText(used, localName) != option.None {
 				return true
 			}
-			if pathRaw != "" && dense.FindText(used, AssetStem(pathRaw)) != option.None {
+			if pathRaw != "" && dense.FindText(used, driver.AssetStem(pathRaw)) != option.None {
 				return true
 			}
 			false
@@ -481,7 +495,7 @@ law CollectExprByteOriginsDecodesString(prefix string) {
 			case syntax.VarSpec as vs:
 				match dense.Unpack(vs.Value) {
 				case option.Some{Value: valID}:
-					let origs = CollectExprByteOrigins(uint32(0), p, valID)
+					let origs = CollectExprByteOrigins(uint32(0), p, valID, (safe + "\n").Bytes())
 					origs.Len() == safe.Len()+1 && origs[safe.Len()].Start+uint32(2) == origs[safe.Len()].End
 				case option.None:
 					false
