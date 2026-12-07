@@ -1,0 +1,6 @@
+import mappedinlineliteral/m
+
+let good = []m.Step{m.Step{Name: "001", Stmts: []string{"CREATE fine"}}}
+
+// V is the query's row.
+type V derive m.Q(good, "SELECT \"a\",\tBAD FROM t")

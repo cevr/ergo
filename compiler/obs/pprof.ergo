@@ -36,7 +36,7 @@ func PprofProto(p Profile) []byte {
 				let mut loc = field([]byte{}, 1, next)
 				loc = field(loc, 3, l.Pc)
 				if l.Fn >= 0 && l.Fn < p.Funcs.Len() {
-					loc = msg(loc, 4, field(field([]byte{}, 1, uint64(l.Fn+1)), 2, bits.Unsigned64(int64(l.Line))))
+					loc = msg(loc, 4, field(field([]byte{}, 1, uint64(l.Fn+1)), 2, int64Wire(l.Line)))
 				}
 				locBytes = msg(locBytes, 4, loc)
 				next
@@ -52,7 +52,7 @@ func PprofProto(p Profile) []byte {
 		fn = field(fn, 2, strs.id(f.Def))
 		fn = field(fn, 3, strs.id(f.Symbol))
 		fn = field(fn, 4, strs.id(f.File))
-		fn = field(fn, 5, bits.Unsigned64(int64(f.Line)))
+		fn = field(fn, 5, int64Wire(f.Line))
 		out = msg(out, 5, fn)
 	}
 	for s in strs.strs {
@@ -71,6 +71,11 @@ func varint(b []byte, v uint64) []byte {
 	}
 	out.Append(byte(x))
 }
+
+// int64Wire is v as profile.proto's int64 fields (Line.line,
+// Function.start_line) carry it: its two's-complement bits as a varint,
+// so a negative line is ten bytes a pprof reader reads back as itself.
+func int64Wire(v int) uint64 { bits.Unsigned64(int64(v)) }
 
 func field(b []byte, n int, v uint64) []byte { varint(varint(b, uint64(n<<3)), v) }
 

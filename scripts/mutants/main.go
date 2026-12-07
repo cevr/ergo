@@ -99,6 +99,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var checkEditedKillers bool
 	var baseRev string
 	var dryRun bool
+	var checkTouched string
+	flags.StringVar(&checkTouched, "check-touched", "", "judge only the existing rows whose file changed from git rev BASE to HEAD, by their named killers alone (phase A, no coverage pass, no phase B); exit 1 when a row survives, its edit no longer applies, or a named killer is broken")
 	flags.BoolVar(&checkEditedKillers, "check-edited-killers", false, "anti-assertion-weakening guard: find test/law files edited since -base, map them to affected ledger rows, and re-judge those rows fresh (exit 1 if any survive, fail to apply, or become invalid)")
 	flags.StringVar(&baseRev, "base", "", "git base `REV` for -check-edited-killers")
 	flags.BoolVar(&dryRun, "dry-run", false, "with -check-edited-killers, list affected mutant rows and exit 0 without judging")
@@ -137,6 +139,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return runEditedKillers(cfg, baseRev, dryRun, selectRE, ergoFlag, noNativeErgo, flags.Args(), stdout, stderr)
+	}
+	if checkTouched != "" {
+		var err error
+		if cfg.Memory, err = proclimit.ParseSize(memory); err != nil {
+			fmt.Fprintf(stderr, "mutants: -memory: %v\n", err)
+			return 2
+		}
+		return runCheckTouched(cfg, checkTouched, selectRE, flags.Args(), stdout, stderr)
 	}
 	if dryRun {
 		fmt.Fprintln(stderr, "mutants: -dry-run requires -check-edited-killers")

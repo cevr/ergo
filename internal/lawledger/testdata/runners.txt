@@ -751,6 +751,7 @@ math ToUintFailsOnlyOutside	TestStdLawsRun
 math ToUintptrFailsOnlyOutside	TestStdLawsRun
 math TruncTowardZero	none
 metric CounterMonotonic	TestStdMetricLawsRun
+metric FrequencyBudgetIsWhatWasStated	none
 metric FrequencyCountsExact	TestStdMetricLawsRun
 metric GaugeTracksDelta	TestStdMetricLawsRun
 metric HistogramBucketsOrderedAndTotal	TestStdMetricLawsRun
@@ -856,6 +857,7 @@ profile DisabledProfilerCostsOneBranch	none
 profile Sampler.NoProgramIsAFailure	none
 profile TextNamesEverySpan	none
 profile WholeRejectsOversizedChainLen	none
+profile WholeCountsTheChains	none
 process Runner.CleanupRunsBeforeReturn	TestStdProcessLaws
 process Runner.DefectIsCrashed	TestStdProcessLaws
 process Runner.ModelAgrees	TestStdProcessLaws

@@ -219,6 +219,7 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 	let bootstrapCount = units.Len()
 	let (boot, pext, pforeign) = Bootstrapped(units, threads)
 	units = boot
+	let mapped = mapAssets(pkgs, workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""})
 	let mut expanded = []Expanded{}
 	for p in pkgs {
 		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
@@ -232,8 +233,28 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 		expanded = expanded.Append(x)
 		units = units.Append(x.Unit)
 	}
+	// A package that imports a broken asset, or a package that is
+	// broken so, is loaded but not diagnosed, as Stage 0 leaves it.
+	let mut brokenPaths = mapped.broken
+	let mut skip = []bool{}
+	for i, p in pkgs {
+		let broken = slices.Any(bind.Imports(expanded[i].Unit.Files), func(imp string) bool { isSome(brokenPaths.Get(imp)) })
+		if broken {
+			brokenPaths[p.Path] = true
+		}
+		skip = skip.Append(broken)
+	}
+	for a, u in mapped.units {
+		expanded = expanded.Append(Unexpanded(u, []string{mapped.sources[a]}))
+		units = units.Append(u)
+	}
 	let checkedEnd = units.Len()
 	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
+	for i, found in mapped.findings {
+		if diagnose[i] {
+			per[i] = found
+		}
+	}
 	let mut facts = []string{}
 	let mut known = Map[string, bool]{}
 	for u in units {
@@ -261,23 +282,42 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 	// Each checked package types and diagnoses on its own task: it reads
 	// the loaded program and the resources, which no task writes, and
 	// its findings join in the packages' order.
+	// An asset's findings are its importer's, and an importer waits on
+	// the assets it imports: one whose generated package does not check
+	// is not diagnosed itself (Stage 0's broken asset).
 	let mut jobs = []int{}
 	let mut weights = []int{}
+	let mut assetJob = Map[string, int]{}
 	for i in 0..prog.Loaded.Len() {
 		let ui = prog.Units[i]
-		if ui >= bootstrapCount && ui < checkedEnd && diagnose[ui-bootstrapCount] {
+		if ui < bootstrapCount || ui >= checkedEnd {
+			continue
+		}
+		let pi = ui - bootstrapCount
+		let wanted = if pi < pkgs.Len() { diagnose[pi] && !skip[pi] } else { diagnose[mapped.owner[pi-pkgs.Len()]] }
+		if wanted {
+			if pi >= pkgs.Len() {
+				assetJob[units[ui].Path] = jobs.Len()
+			}
 			jobs = jobs.Append(i)
 			weights = weights.Append(task.WeightOf(task.Package{Path: units[ui].Path, Files: units[ui].Files}))
 		}
 	}
-	let typedOut = task.Ready(slices.Repeat([][]int{[]int{}}, jobs.Len()), weights, threads, task.Together, func(at int, _ []option.Option[typedPkg]) typedPkg {
-		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts)
+	let inputs = slices.Transform(jobs, func(i int) []int { slices.FilterMap(bind.Imports(units[prog.Units[i]].Files), func(imp string) option.Option[int] { assetJob.Get(imp) }) })
+	let typedOut = task.Ready(inputs, weights, threads, task.Together, func(at int, ins []option.Option[typedPkg]) typedPkg {
+		if slices.Any(ins, brokeAsset) {
+			return typedPkg{facts: []string{}, findings: []Finding{}}
+		}
+		let pi = prog.Units[jobs[at]] - bootstrapCount
+		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
+		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts, remap)
 	})
 	for k, t in typedOut {
 		for l in t.facts {
 			facts = facts.Append(l)
 		}
-		let pi = prog.Units[jobs[k]] - bootstrapCount
+		let ui = prog.Units[jobs[k]] - bootstrapCount
+		let pi = if ui < pkgs.Len() { ui } else { mapped.owner[ui-pkgs.Len()] }
 		for f in t.findings {
 			per[pi] = per[pi].Append(f)
 		}
@@ -291,8 +331,9 @@ type typedPkg { facts []string, findings []Finding }
 
 // typePkg types the program's i-th loaded package (load.TypeAt) and
 // diagnoses it by every pass (Diags), with its facts for the lowering
-// when withFacts; path names a finding past its files.
-func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool) typedPkg {
+// when withFacts; path names a finding past its files. remap places
+// each finding of a mapped asset's generated package in the asset.
+func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding]) typedPkg {
 	let ui = prog.Units[i]
 	let typed = load.TypeAt(prog, i)
 	let mut facts = []string{}
@@ -315,6 +356,12 @@ func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstr
 	}
 	let mut findings = []Finding{}
 	for g in Diags(typed, x, miss, deps) {
+		match remap {
+		case option.Some{at}:
+			findings = findings.Append(at(g.Offset, g.Length, g.Code, g.Message))
+			continue
+		case option.None:
+		}
 		let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { path }
 		let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
 		findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
@@ -326,6 +373,117 @@ func isSome[T](o option.Option[T]) bool {
 	match o {
 	case option.Some:
 		true
+	case option.None:
+		false
+	}
+}
+
+// mappedAssets is the file assets of a check's packages, each mapped
+// once by the bound Expander: the generated packages' units (an import's
+// path is its unit's) with their sources, the index of the package that
+// first imports each and At for each, the findings of each package's
+// assets, and the import paths of the assets that are broken.
+type mappedAssets { units []load.Unit, sources []string, owner []int, at []func(int, int, string, string) Finding, findings [][]Finding, broken Map[string, bool] }
+
+// importSite is an import of a file: its path and its place.
+type importSite { path string, offset int, length int, line int, column int }
+
+// importSites is each import of the file s.
+func importSites(s Source) []importSite {
+	let p = s.Parsed
+	if p.Failed {
+		return []importSite{}
+	}
+	let lines = syntax.LinesOf(s.Text)
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	let mut out = []importSite{}
+	for k in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, k)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, syntax.ImportSpecOf(p.Tree, spec).Path))
+		if j < 0 {
+			continue
+		}
+		let at = syntax.NodePos(p, spec)
+		let pos = syntax.PositionOf(lines, at)
+		out = out.Append(importSite{path: strings.TrimRight(strings.TrimLeft(syntax.TokText(p, j), "\""), "\""), offset: at, length: syntax.NodeEnd(p, spec) - at, line: pos.Line, column: pos.Column})
+	}
+	out
+}
+
+// mapAssets maps each file asset an import of pkgs names (a relative
+// path, or a path of its module that a map rule of the module's ergo.mod
+// can match), reading std from stdDir and the mapper's packages with
+// tab's prelude: an asset discovery cannot find is an unknown package at
+// the import, and two imports of one path naming two assets a refusal.
+func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables) mappedAssets needs fs.Files | Expander {
+	let mut out = mappedAssets{units: []load.Unit{}, sources: []string{}, owner: []int{}, at: []func(int, int, string, string) Finding{}, findings: slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len()), broken: Map[string, bool]{}}
+	let mut canonOf = Map[string, string]{}
+	for i, p in pkgs {
+		let none = driver.AssetModule{Dir: "", Name: "", Maps: []driver.MapRule{}}
+		let m = driver.AssetModuleOf(p.Dir) catch { case driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: none }
+		for s in p.Files {
+			for site in importSites(s) {
+				if !driver.IsAssetImport(m, site.path) {
+					continue
+				}
+				let importFile = filepath.Rel(m.Dir, s.Path) catch { case filepath.NotRelative: s.Path }
+				let place = func(code string, msg string) Finding { Finding{Code: code, File: DisplayPath(workDir, s.Path), Line: site.line, Column: site.column, Length: site.length, Message: msg} }
+				let found = driver.DiscoverAsset(driver.DiscoverRequest{ModRoot: m.Dir, ModName: m.Name, PackageDir: p.Dir, PackagePath: p.Path, ImportPath: site.path, Rules: m.Maps}) catch {
+				case driver.DiscoveryProblem as problem:
+					out.findings[i] = out.findings[i].Append(place(unknownCode, "unknown package \""+site.path+"\": "+driver.FormatDiscoveryProblem(problem)))
+					out.broken[site.path] = true
+					continue
+				}
+				match canonOf.Get(site.path) {
+				case option.Some{canon}:
+					if canon != found.CanonPath {
+						out.findings[i] = out.findings[i].Append(place(unknownCode, "unknown package \""+site.path+"\": it names "+canon+" in another package and "+found.CanonPath+" here"))
+						out.broken[site.path] = true
+					}
+					continue
+				case option.None:
+				}
+				canonOf[site.path] = found.CanonPath
+				let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, load.ModuleOf(p.Dir), stdDir)
+				let asset = Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab}
+				let x = Expander.MapAsset(asset, imported)
+				let shown = func(f Finding) Finding { Finding{..f, File: DisplayPath(workDir, filepath.Join([]string{m.Dir, f.File}))} }
+				out.findings[i] = out.findings[i].Concat(slices.Transform(x.Findings, shown))
+				if !x.Ok {
+					out.broken[site.path] = true
+					continue
+				}
+				let gen = found.AbsPath + ".ergo"
+				out.units = out.units.Append(load.Unit{
+					Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: driver.AssetStem(found.RelPath), PkgPath: found.CanonPath},
+					Files: []bind.File{bind.File{Name: DisplayPath(workDir, gen), Parsed: syntax.Parse(x.Source)}},
+					Paths: []string{gen},
+					Path:  site.path,
+					Dir:   filepath.Dir(found.AbsPath),
+				})
+				out.sources = out.sources.Append(x.Source)
+				out.owner = out.owner.Append(i)
+				out.at = out.at.Append(func(offset int, length int, code string, msg string) Finding { shown(x.At(offset, length, code, msg)) })
+			}
+		}
+	}
+	out
+}
+
+let unknownCode = "S104"
+
+// brokeAsset is whether o is an asset's typing that found something.
+func brokeAsset(o option.Option[typedPkg]) bool {
+	match o {
+	case option.Some{t}:
+		t.findings.Len() > 0
 	case option.None:
 		false
 	}

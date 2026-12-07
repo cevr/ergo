@@ -205,6 +205,9 @@ func (tab *typeTable) charge(w int) {
 	if tab.b != nil {
 		tab.b.charge(w)
 	}
+	if tab.c != nil && tab.c.pkg != nil && tab.c == tab.c.pkg.lawSelf {
+		return
+	}
 	if tab.work > tab.limit {
 		tab.out = true
 		if tab.c != nil {

@@ -1,0 +1,41 @@
+{
+  "about": "The agreement write ratchet (wf10 RIFF-SITES-RATCHET-MONOTONE): ERGO_WRITE_RATCHET=1 records a drop, a line move and a clean new case, and refuses a new disagreement site or a vanished case; only ERGO_RAISE_RATCHET=1 with it records a raise.",
+  "mutants": [
+    {
+      "name": "sitesratchet-gone-admitted",
+      "origin": "wf10 RIFF-SITES-RATCHET-MONOTONE",
+      "file": "internal/sitesratchet/sites.go",
+      "from": "\tif !allow {\n\t\tvar gone []string",
+      "to": "\tif false {\n\t\tvar gone []string",
+      "rule": "A case of the ratchet the run no longer draws refuses the write unless ERGO_RAISE_RATCHET=1 records it.",
+      "killers": ["internal/sitesratchet:TestWriteRatchetRefusesAddedSitesAndGoneCases"]
+    },
+    {
+      "name": "sitesratchet-raise-without-write",
+      "origin": "wf10 RIFF-SITES-RATCHET-MONOTONE",
+      "file": "internal/sitesratchet/sites.go",
+      "from": "\tallow := writeMode && raiseMode",
+      "to": "\tallow := raiseMode",
+      "rule": "Only write mode together with the raise mode records a raise or a gone case; a plain run still fails.",
+      "killers": ["internal/sitesratchet:TestWriteRatchetRefusesAddedSitesAndGoneCases"]
+    },
+    {
+      "name": "sitesratchet-move-refused",
+      "origin": "wf10 RIFF-SITES-RATCHET-MONOTONE",
+      "file": "internal/sitesratchet/sites.go",
+      "from": "\t\t\tif nowCount[k] > oldCount[k] {",
+      "to": "\t\t\tif nowCount[k] != oldCount[k] {",
+      "rule": "A site that moves lines within one (case, code, kind) keeps its count and is recorded.",
+      "killers": ["internal/sitesratchet:TestWriteRatchetRefusesAddedSitesAndGoneCases"]
+    },
+    {
+      "name": "sitesratchet-added-lines-hidden",
+      "origin": "wf10 RIFF-SITES-RATCHET-MONOTONE",
+      "file": "internal/sitesratchet/sites.go",
+      "from": "\t\t\t\tfor _, l := range addedLines(oldLines[k], nowLines[k]) {\n\t\t\t\t\tfmt.Fprintf(&b, \"\\n  site %s\", l)",
+      "to": "\t\t\t\tfor _, l := range addedLines(oldLines[k], nowLines[k]) {\n\t\t\t\t\t_ = l",
+      "rule": "A refused raise names each site line it would add.",
+      "killers": ["internal/sitesratchet:TestWriteRatchetRefusesAddedSitesAndGoneCases"]
+    }
+  ]
+}

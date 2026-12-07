@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/evalgen"
 	"github.com/cevr/ergo/internal/opcount"
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/eval"
@@ -1087,6 +1088,13 @@ func TestCompilerEvalAgrees(t *testing.T) {
 		for _, mc := range multiCases {
 			runEvalCaseParity(t, ctx, bin, []evalCase{mc}, false, 1_000_000, 256)
 		}
+	})
+	t.Run("generated_nested_exit", func(t *testing.T) {
+		var cases []evalCase
+		for _, p := range evalgen.All() {
+			cases = append(cases, singlePkgCase(p.Name, p.Source, true))
+		}
+		runEvalCaseParity(t, ctx, bin, cases, true, 1_000_000, 256)
 	})
 }
 
