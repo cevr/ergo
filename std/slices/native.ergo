@@ -79,6 +79,24 @@ func deleteBody[T](xs []T, i int, j int) []T {
 	out
 }
 
+// insertBody is Insert: xs with ys before index i, in a new array; an i
+// outside 0..len(xs) is the bounds fault of xs.Slice(0, i), as Go's
+// xs[:i:i] check is.
+func insertBody[T](xs []T, i int, ys []T) []T {
+	let head = xs.Slice(0, i)
+	let mut out = MakeSlice[T](xs.Len() + ys.Len())
+	for x in head {
+		out = out.Append(x)
+	}
+	for y in ys {
+		out = out.Append(y)
+	}
+	for k in i..xs.Len() {
+		out = out.Append(xs[k])
+	}
+	out
+}
+
 // searchInts is Go's sort.SearchInts: the least index whose element is
 // at least x in the ascending a, len(a) when none is.
 func searchInts(a []int, x int) int {
@@ -285,4 +303,19 @@ law CopyBodiesAgree(xs []int, ys []int, n int, m Map[string, int]) {
 	}
 	assert same == true
 	true
+}
+
+// InsertBodyAgrees: insertBody equals Insert at every valid index and
+// leaves roomy and ys isolated from later appends.
+law InsertBodyAgrees(xs []int, ys []int, i int, x int) {
+	let n = xs.Len() + 1
+	let k = ((i % n) + n) % n
+	let mut roomy = MakeSlice[int](xs.Len() + ys.Len() + 1)
+	for v in xs {
+		roomy = roomy.Append(v)
+	}
+	let got = insertBody(roomy, k, ys)
+	let want = Insert(roomy, k, ys)
+	let grown = roomy.Append(x)
+	ints(got) == ints(want) && ints(grown.Slice(0, xs.Len())) == ints(xs)
 }
