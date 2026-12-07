@@ -57,6 +57,9 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		return try unresolvedCall(pb, fb, n, ce, want)
 	}
 	let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+	if to.Callee.Builtin == "embedded" {
+		return try embedded(pb, fb, n, ce)
+	}
 	// An operation of a runtime handle whose type the checker resolved
 	// through an embedded type (fs.HostRoot's ..Root) is the handle's
 	// row's, as an unresolved one is.
