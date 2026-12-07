@@ -4416,29 +4416,12 @@
       ]
     },
     {
-      "name": "atlas-handoff-append-reuses-cursor",
-      "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
-      "file": "modules/atlas/handoff/handoff.ergo",
-      "decl": "AppendLog",
-      "from": "\tlet nextSeq = LogCursor(log.Events) + LogSeq(1)\n",
-      "to": "\tlet nextSeq = LogCursor(log.Events)\n",
-      "rule": "AppendLog must assign a strictly higher sequence cursor than every prior event in the log.",
-      "anchor": {
-        "tests": [
-          "modules/atlas/handoff:law:AppendPreservesPrefixAndCursorSuffix"
-        ]
-      },
-      "killers": [
-        "modules/atlas/handoff:law:AppendPreservesPrefixAndCursorSuffix"
-      ]
-    },
-    {
       "name": "atlas-handoff-thread-drops-items-on-handoff",
       "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
       "file": "modules/atlas/handoff/handoff.ergo",
       "decl": "ProjectThread",
-      "from": "\t\tcase SessionHandedOff as h:\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
-      "to": "\t\tcase SessionHandedOff as h:\n\t\t\titems = []ThreadItem{}\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "from": "\t\tcase memory.EvSessionHandedOff as h:\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
+      "to": "\t\tcase memory.EvSessionHandedOff as h:\n\t\t\titems = []ThreadItem{}\n\t\t\tsessions = appendUniqueSession(sessions, h.Prev)\n",
       "rule": "Thread-addressed wakes, monitors, parentage, mail, questions, and commitments survive across disposable session handoffs.",
       "anchor": {
         "tests": [
@@ -4471,8 +4454,8 @@
       "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
       "file": "modules/atlas/handoff/handoff.ergo",
       "decl": "ProjectThread",
-      "from": "\t\tcase FactSuperseded as fs:\n\t\t\tcited = invalidateFacts(cited, fs.Key, fs.PriorSeq)\n",
-      "to": "\t\tcase FactSuperseded as fs:\n",
+      "from": "\t\tcase memory.EvFactSuperseded as fs:\n\t\t\tcited = invalidateFacts(cited, fs.Key, fs.PriorSeq)\n",
+      "to": "\t\tcase memory.EvFactSuperseded as fs:\n",
       "rule": "FactSuperseded must invalidate prior cited entries matching the superseded key or PriorSeq.",
       "anchor": {
         "tests": [
@@ -4505,8 +4488,8 @@
       "origin": "V-ATLAS-LOG-VIEWS-HANDOFF",
       "file": "modules/atlas/handoff/handoff.ergo",
       "decl": "ProjectOfThreads",
-      "from": "\t\tif e.Project == project {\n\t\t\tprojEvents = projEvents.Append(e)\n\t\t\tthreadIDs = appendUniqueThread(threadIDs, e.Thread)\n\t\t}\n",
-      "to": "\t\tprojEvents = projEvents.Append(e)\n\t\tthreadIDs = appendUniqueThread(threadIDs, e.Thread)\n",
+      "from": "\t\tif meta.Project == project {\n\t\t\tprojEvents = projEvents.Append(e)\n\t\t\tthreadIDs = appendUniqueThread(threadIDs, meta.Thread)\n\t\t}\n",
+      "to": "\t\tprojEvents = projEvents.Append(e)\n\t\tthreadIDs = appendUniqueThread(threadIDs, meta.Thread)\n",
       "rule": "ProjectOfThreads must partition events by ProjectID so unrelated projects never leak into a project view.",
       "anchor": {
         "tests": [
@@ -4532,6 +4515,76 @@
       },
       "killers": [
         "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+      ]
+    },
+    {
+      "name": "atlas-onelog-decoder-drops-turn-event",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "decl": "decodeEvent",
+      "from": "func decodeEvent(text string) memory.Event fails memory.StoreFailed {\n\tjson.Decode(json.Codec[memory.Event]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {\n",
+      "to": "func decodeEvent(text string) memory.Event fails memory.StoreFailed {\n\tif strings.Contains(text, \"\\\"EvTurnCommitted\\\"\") {\n\t\treturn memory.StoreFailed{Reason: \"decode event: dropped turn event\"}\n\t}\n\tjson.Decode(json.Codec[memory.Event]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {\n",
+      "rule": "SQLite decodeEvent must decode turn events stored in events.event_json without dropping them.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+      ]
+    },
+    {
+      "name": "atlas-onelog-version-left-at-7",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "decl": "CurrentSchemaVersion",
+      "from": "\t8\n",
+      "to": "\t7\n",
+      "rule": "Atlas SQLite schema version must be raised from 7 to 8 for the additive one-log migration.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.VersionSevenLedgerOpensUnderEight"
+      ]
+    },
+    {
+      "name": "atlas-onelog-view-reads-second-list",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/handoff/handoff.ergo",
+      "decl": "ProjectThread",
+      "from": "\tfor e in events {\n\t\tlet meta = match turnEventOf(e.Event) {\n",
+      "to": "\tlet secondList = []memory.StoredEvent{}\n\tfor e in secondList {\n\t\tlet meta = match turnEventOf(e.Event) {\n",
+      "rule": "Handoff views must derive projections from the unified stored log rather than a second empty list.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handoff:law:ThreadSurvivesSessionHandoff",
+        "modules/atlas/handoff:law:CitedCacheInvalidatesOnSupersedingEvent",
+        "modules/atlas/handoff:law:ProjectViewPartitionsThreads"
+      ]
+    },
+    {
+      "name": "atlas-onelog-decide-drops-turn-committed",
+      "origin": "V-ATLAS-ONE-LOG",
+      "file": "modules/atlas/memory/decide.ergo",
+      "decl": "decideTurnLogCmd",
+      "from": "\t\t[]Event{EvTurnCommitted{Project: c.Project, Thread: c.Thread, Session: c.Session}}\n",
+      "to": "\t\t[]Event{}\n",
+      "rule": "CmdCommitTurn must emit EvTurnCommitted into the unified memory event log.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:TurnEventsReplayToTheSameState"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:TurnEventsReplayToTheSameState"
       ]
     }
   ]
