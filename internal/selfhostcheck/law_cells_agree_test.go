@@ -287,10 +287,11 @@ func okObligations(t *testing.T, out string) map[string]string {
 // route (ergo test: the checker's evaluator runs each law's cases and each
 // test body) and on the native route (nb2 laws and nb2 asserts: the
 // checker's result lowered to mir and run by its interpreter), and requires
-// the same verdict for each obligation. The question is what two
-// independently lowered routes do with these shapes, and one route is a
-// binary this checkout builds (nb2), so the checker's result in process
-// cannot answer it: this is a full-tier test that builds and runs both.
+// the same verdict for each obligation.
+//
+// builds Go because the question is what two independently lowered routes
+// do with these shapes, and one route is the binary this test builds (nb2):
+// the checker's result in process cannot answer it.
 func TestLawAndTestCellsAgree(t *testing.T) {
 	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
