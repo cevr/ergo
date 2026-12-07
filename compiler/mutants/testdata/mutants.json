@@ -220,10 +220,10 @@
       "name": "mutants-derive-conform-drop-fails-returned-skip",
       "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
       "file": "compiler/mutants/derive.ergo",
-      "decl": "collectDropFails",
-      "from": "\t\tif teKey != \"\" {\n\t\t\tmatch retErrs.Get(teKey) {\n",
-      "to": "\t\tif false && teKey != \"\" {\n\t\t\tmatch retErrs.Get(teKey) {\n",
-      "rule": "drop-fails drops an unused error type from the fails row and skips failure types the body returns, matching internal/stage0/mutantderive.",
+      "decl": "DeriveFiles",
+      "from": "\t\tif hasNewDiag(mutChecked.k.Parsed, baseChecked.diagKeys, mutChecked.diagKeys) {\n",
+      "to": "\t\tif false && hasNewDiag(mutChecked.k.Parsed, baseChecked.diagKeys, mutChecked.diagKeys) {\n",
+      "rule": "drop-fails keeps a failure type the body returns: the recheck of each candidate is the one place that decides, as a drop of a returned type adds a diagnostic, matching internal/stage0/mutantderive.",
       "killers": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"],
       "anchor": {
         "tests": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"]
