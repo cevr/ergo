@@ -376,17 +376,15 @@ func peekOf(b string, end bool, resized bool, e int) peeked fails io.ReadFailed 
 
 extern go github.com/cevr/ergo/runtime/v1/signal.TermHostPeek func rawPeek(have int) (string, bool, bool, int)
 
-extern go github.com/cevr/ergo/runtime/v1.OSErrnoGoText func goErrnoText(e int) string
-
 // PeekBodyAgreesWithGo: peekBody gives, for each answer of its primitive,
 // what Go's TermPeek gives for the same answer of the reader: the buffer
 // as it is, or ReadFailed with Go's text of the errno (v1.FSReason of the
-// read's error).
+// read's error), which os.ErrnoText is (os's law beside it holds that).
 law PeekBodyAgreesWithGo(b string, end bool, resized bool, e uint8) {
 	let errno = int(e) % 134
 	let got = peekOf(b, end, resized, errno) catch {
 	case io.ReadFailed as f:
-		return f.Reason == goErrnoText(errno) && errno != 0
+		return f.Reason == os.ErrnoText(errno) && errno != 0
 	}
 	errno == 0 && got.Bytes == b && got.End == end && got.Resized == resized
 }
