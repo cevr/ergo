@@ -1,0 +1,200 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import scope
+import sql
+import strconv
+
+// Migrating proves migrate.Up and migrate.Apply against a real SQLite
+// database.
+type Migrating {
+	CheckAppliesOnceInOrder(seed int) bool,
+	CheckRefusesEdited() bool,
+	CheckRefusesAhead() bool,
+	CheckFailedStepLeavesNoTrace() bool,
+	CheckStalePlanAppliesNothingTwice() bool,
+
+	// AppliesOnceInOrder: Up twice applies each step once, leaves the
+	// ledger matching steps, and later steps see earlier steps' tables.
+	law AppliesOnceInOrder(seed int) { CheckAppliesOnceInOrder(seed) },
+
+	// RefusesEdited: Up refuses an already-applied step whose statements
+	// changed with migrate.Edited.
+	law RefusesEdited() { CheckRefusesEdited() },
+
+	// RefusesAhead: Up refuses a database whose ledger holds a step the
+	// program does not hold with migrate.Ahead.
+	law RefusesAhead() { CheckRefusesAhead() },
+
+	// FailedStepLeavesNoTrace: a step whose second statement fails
+	// leaves neither its first statement's table nor its ledger row.
+	law FailedStepLeavesNoTrace() { CheckFailedStepLeavesNoTrace() },
+
+	// StalePlanAppliesNothingTwice: Apply on an already-migrated
+	// database runs nothing twice and fails nothing.
+	law StalePlanAppliesNothingTwice() { CheckStalePlanAppliesNothingTwice() },
+}
+
+// MigratingHost runs Migrating on an in-memory SQLite database via Host.
+type MigratingHost { host Host } implements Migrating
+
+func CheckAppliesOnceInOrder(_ MigratingHost, seed int) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		appliesOnceInOrder(seed) catch { case migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func appliesOnceInOrder(seed int) bool fails migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let tag = strconv.Itoa((seed%10000 + 10000) % 10000)
+	let email = "user_" + tag + "@example.com"
+	let steps = []migrate.Step{
+		migrate.Step{
+			Name:  "001_accounts",
+			Stmts: []string{
+				"CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL)",
+				"INSERT INTO accounts (id, email) VALUES (1, '" + email + "')",
+			},
+		},
+		migrate.Step{
+			Name:  "002_profiles",
+			Stmts: []string{
+				"CREATE TABLE profiles (account_id INTEGER PRIMARY KEY, label TEXT NOT NULL)",
+				"INSERT INTO profiles (account_id, label) SELECT id, email FROM accounts",
+			},
+		},
+	}
+	try migrate.Up(steps)
+	try migrate.Up(steps)
+	let ledgerOk = try ledgerMatches(steps)
+	if !ledgerOk {
+		return false
+	}
+	let rows = try sql.DB.Query("SELECT label FROM profiles WHERE account_id = 1", []sql.Value{})
+	rows.Len() == 1 && try sql.TextAt(rows[0], 0) == email
+}
+
+func CheckRefusesEdited(_ MigratingHost) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		refusesEdited() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func refusesEdited() bool fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let orig = []migrate.Step{
+		migrate.Step{Name: "001_items", Stmts: []string{"CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"}},
+	}
+	migrate.Up(orig) catch { case migrate.Edited | migrate.Ahead | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let edited = []migrate.Step{
+		migrate.Step{Name: "001_items", Stmts: []string{"CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"}},
+	}
+	migrate.Up(edited) catch {
+	case migrate.Edited as e:
+		return e.Name == "001_items" && e.Applied == migrate.Sum(orig[0]) && e.Now == migrate.Sum(edited[0])
+	case migrate.Ahead | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return false
+	}
+	false
+}
+
+func CheckRefusesAhead(_ MigratingHost) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		refusesAhead()
+	}
+}
+
+func refusesAhead() bool needs sql.DB {
+	let steps = []migrate.Step{
+		migrate.Step{Name: "001_a", Stmts: []string{"CREATE TABLE a (id INTEGER PRIMARY KEY)"}},
+		migrate.Step{Name: "002_b", Stmts: []string{"CREATE TABLE b (id INTEGER PRIMARY KEY)"}},
+	}
+	migrate.Up(steps) catch { case migrate.Edited | migrate.Ahead | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	migrate.Up(steps[:1]) catch {
+	case migrate.Ahead as a:
+		return a.Name == "002_b"
+	case migrate.Edited | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return false
+	}
+	false
+}
+
+func CheckFailedStepLeavesNoTrace(_ MigratingHost) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		failedStepLeavesNoTrace() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func failedStepLeavesNoTrace() bool fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let bad = []migrate.Step{
+		migrate.Step{
+			Name:  "001_broken",
+			Stmts: []string{
+				"CREATE TABLE half_done (id INTEGER PRIMARY KEY)",
+				"NOT VALID SQL SYNTAX",
+			},
+		},
+	}
+	let failed = expectSQLOther(bad)
+	if !failed {
+		return false
+	}
+	let tables = try sql.DB.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'half_done'", []sql.Value{})
+	if tables.Len() != 0 {
+		return false
+	}
+	let ledger = try sql.DB.Query("SELECT name FROM ergo_migrations WHERE name = '001_broken'", []sql.Value{})
+	ledger.Len() == 0
+}
+
+func expectSQLOther(steps []migrate.Step) bool needs sql.DB {
+	migrate.Up(steps) catch {
+	case sql.Other:
+		return true
+	case migrate.Edited | migrate.Ahead | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
+		return false
+	}
+	false
+}
+
+func CheckStalePlanAppliesNothingTwice(_ MigratingHost) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		stalePlanAppliesNothingTwice() catch { case migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func stalePlanAppliesNothingTwice() bool fails migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let steps = []migrate.Step{
+		migrate.Step{Name: "001_events", Stmts: []string{"CREATE TABLE events (id INTEGER PRIMARY KEY, kind TEXT NOT NULL)"}},
+		migrate.Step{Name: "002_seed", Stmts: []string{"INSERT INTO events (kind) VALUES ('boot')"}},
+	}
+	try migrate.Up(steps)
+	try migrate.Apply(steps)
+	if !try ledgerMatches(steps) {
+		return false
+	}
+	let rows = try sql.DB.Query("SELECT kind FROM events", []sql.Value{})
+	rows.Len() == 1 && try sql.TextAt(rows[0], 0) == "boot"
+}
+
+func ledgerMatches(steps []migrate.Step) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let rows = try sql.DB.Query("SELECT name, sum FROM ergo_migrations ORDER BY name", []sql.Value{})
+	if rows.Len() != steps.Len() {
+		return false
+	}
+	for i, s in steps {
+		let name = try sql.TextAt(rows[i], 0)
+		let sum = try sql.TextAt(rows[i], 1)
+		if name != s.Name || sum != migrate.Sum(s) {
+			return false
+		}
+	}
+	true
+}
