@@ -1,5 +1,7 @@
 package main
 
+import "github.com/cevr/ergo/scripts/vetgoos/vetplan"
+
 // A gate step may run a shell script (sh -c SCRIPT) only when the script is
 // one of reviewedScripts, byte for byte. No program can read what a shell
 // script runs: a parameter expansion, a glob or eval can name any program in
@@ -42,7 +44,7 @@ var (
 	// frozen), and every other analyzer stays on there.
 	vetScript = &reviewedScript{
 		name: "go vet",
-		text: `go vet $(go list ./... | grep -v -e '/internal/linked$' -e '/internal/linked/') && go vet -unreachable=false -assign=false ./internal/linked/...`,
+		text: vetplan.GateScript(),
 	}
 	// stagedBuildScript builds $3 to the staging file $1 and renames it onto
 	// $2 only when the bytes differ (stagedBuild), with the ergo tool's
