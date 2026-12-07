@@ -1,0 +1,325 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func gitCmd(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=reach-test", "GIT_AUTHOR_EMAIL=reach@test",
+		"GIT_COMMITTER_NAME=reach-test", "GIT_COMMITTER_EMAIL=reach@test")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func newRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	gitCmd(t, dir, "init", "-q")
+	gitCmd(t, dir, "config", "user.email", "reach@test")
+	gitCmd(t, dir, "config", "user.name", "reach-test")
+	return dir
+}
+
+func writeFile(t *testing.T, dir, rel, content string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func commit(t *testing.T, dir, msg string) string {
+	t.Helper()
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", msg)
+	return gitCmd(t, dir, "rev-parse", "HEAD")
+}
+
+// copyTable puts the real guard table in the scratch checkout, so the
+// default <root>/scripts/land/reach.tsv path is the one under test.
+func copyTable(t *testing.T, dir string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "reach.tsv"))
+	if err != nil {
+		t.Fatalf("reading the checked table: %v", err)
+	}
+	writeFile(t, dir, "scripts/land/reach.tsv", string(data))
+}
+
+func reachOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := run(append([]string{"-root", dir}, args...), &out, &errb)
+	if code != 0 {
+		t.Fatalf("reach %s: exit %d\n%s", strings.Join(args, " "), code, errb.String())
+	}
+	return out.String()
+}
+
+func lines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// TestReachTableAndImporterClosure covers the guard table and the Ergo
+// importer closure: one changed file in compiler/nb2/emit reaches its guard,
+// every package that imports it (directly or through another package), and
+// the standard, module and test-runner guards of the table, each command
+// once. Mutants: land-reach-drops-importers (touched packages only),
+// land-reach-no-capture ({1} left in the module command) and
+// land-reach-guard-rows-ignored (no guard lines at all).
+func TestReachTableAndImporterClosure(t *testing.T) {
+	dir := newRepo(t)
+	copyTable(t, dir)
+	writeFile(t, dir, "compiler/nb2/mir/mir.ergo", "func M() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/emit/emit.ergo", "import nb2/mir\n\nfunc Emit() int { 0 }\n")
+	writeFile(t, dir, "compiler/reghome/reghome.ergo", "import nb2/emit\n\nfunc Home() int { 0 }\n")
+	writeFile(t, dir, "compiler/consumer/consumer.ergo", "import reghome\n\nfunc Use() int { 0 }\n")
+	writeFile(t, dir, "std/http/http.ergo", "import nb2/emit\n\nfunc Serve() int { 0 }\n")
+	writeFile(t, dir, "modules/git/ergo.mod", "module github.com/cevr/ergo/modules/git\n")
+	writeFile(t, dir, "modules/git/locks/locks.ergo", "import reghome\n\nfunc Lock() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/fromcheck/fromcheck.ergo", "func Fb() int { 0 }\n")
+	writeFile(t, dir, "scripts/land/testdata/mutants.json", "{}\n")
+	writeFile(t, dir, "cmd/ergo/test.go", "package main\n")
+	writeFile(t, dir, "docs/dry.md", "x\n")
+	base := commit(t, dir, "base")
+
+	// Two changed files in the emit package: one guard and one check.
+	writeFile(t, dir, "compiler/nb2/emit/emit.ergo", "import nb2/mir\n\nfunc Emit() int { 1 }\n")
+	writeFile(t, dir, "compiler/nb2/emit/emit2.ergo", "func Other() int { 2 }\n")
+	writeFile(t, dir, "compiler/nb2/fromcheck/fromcheck.ergo", "func Fb() int { 1 }\n")
+	writeFile(t, dir, "std/http/http.ergo", "import nb2/emit\n\nfunc Serve() int { 1 }\n")
+	writeFile(t, dir, "modules/git/locks/locks.ergo", "import reghome\n\nfunc Lock() int { 1 }\n")
+	writeFile(t, dir, "scripts/land/testdata/mutants.json", "{\"x\":1}\n")
+	writeFile(t, dir, "cmd/ergo/test.go", "package main\n\nfunc T() {}\n")
+	head := commit(t, dir, "head")
+
+	out := reachOutput(t, dir, "-diff", base+".."+head)
+	got := lines(out)
+	want := []string{
+		"go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front",
+		"go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck",
+		"go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib",
+		"go run ./scripts/examples -modules git",
+		"go run ./scripts/residue",
+		"go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo",
+	}
+	index := map[string]int{}
+	for i, line := range got {
+		index[line] = i + 1
+	}
+	for _, w := range want {
+		if index[w] == 0 {
+			t.Errorf("missing check %q in:\n%s", w, out)
+		}
+	}
+	if n := strings.Count(out, "TestNb2EmitCopiesNoContext"); n != 1 {
+		t.Errorf("the emit guard is emitted %d times, want once:\n%s", n, out)
+	}
+	if n := strings.Count(out, "CI=1 bin/ergo check compiler/nb2/emit\n"); n != 1 {
+		t.Errorf("compiler/nb2/emit is checked %d times, want once:\n%s", n, out)
+	}
+	for _, pkg := range []string{
+		"compiler/nb2/emit", "compiler/reghome", "compiler/consumer",
+		"std/http", "modules/git/locks", "compiler/nb2/fromcheck",
+	} {
+		if !strings.Contains(out, "CI=1 bin/ergo check "+pkg+"\n") {
+			t.Errorf("missing check for the touched package or an importer %q:\n%s", pkg, out)
+		}
+	}
+	if strings.Contains(out, "check compiler/nb2/mir") {
+		t.Errorf("an unchanged, importing-only package is checked:\n%s", out)
+	}
+	if got[0] != want[0] {
+		t.Errorf("the first line is %q, want the emit guard", got[0])
+	}
+}
+
+// TestRecheckSkipsDisjointLanding covers -recheck: a landed diff disjoint
+// from the head's read closure and guard rows is CLEAN; one that touches the
+// head's package, an importer of it, or a guard row it reached emits only
+// the intersection. Mutants: land-reach-recheck-always-clean (CLEAN on every
+// landed diff) and land-reach-recheck-never-clean (no CLEAN at all).
+func TestRecheckSkipsDisjointLanding(t *testing.T) {
+	dir := newRepo(t)
+	copyTable(t, dir)
+	writeFile(t, dir, "compiler/syntax/s.ergo", "func S() int { 0 }\n")
+	writeFile(t, dir, "compiler/check/c.ergo", "import syntax\n\nfunc C() int { 0 }\n")
+	writeFile(t, dir, "compiler/other/o.ergo", "func O() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/emit/e.ergo", "func E() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/fromcheck/f.ergo", "func F() int { 0 }\n")
+	base := commit(t, dir, "base")
+
+	writeFile(t, dir, "compiler/syntax/s.ergo", "func S() int { 1 }\n")
+	head := commit(t, dir, "head")
+
+	// Each landed diff branches from base alone, so it is the only change in
+	// base..landed.
+	landed := func(msg, file, content string) string {
+		t.Helper()
+		gitCmd(t, dir, "checkout", "-q", "-B", "landed", base)
+		writeFile(t, dir, file, content)
+		return commit(t, dir, msg)
+	}
+	disjoint := landed("landed-disjoint", "compiler/other/o.ergo", "func O() int { 1 }\n")
+	importer := landed("landed-importer", "compiler/check/c.ergo", "import syntax\n\nfunc C() int { 1 }\n")
+	same := landed("landed-same", "compiler/syntax/s.ergo", "func S() int { 2 }\n")
+
+	out := reachOutput(t, dir, "-recheck", "-head-diff", base+".."+head, "-landed-diff", base+".."+disjoint)
+	if strings.TrimSpace(out) != "CLEAN" {
+		t.Errorf("a disjoint landed diff is not CLEAN:\n%s", out)
+	}
+
+	out = reachOutput(t, dir, "-recheck", "-head-diff", base+".."+head, "-landed-diff", base+".."+importer)
+	if strings.TrimSpace(out) == "CLEAN" {
+		t.Errorf("a landed diff touching the head's importer is CLEAN")
+	}
+	if !strings.Contains(out, "CI=1 bin/ergo check compiler/check\n") {
+		t.Errorf("the intersection does not check the importer compiler/check:\n%s", out)
+	}
+	if strings.Contains(out, "CI=1 bin/ergo check compiler/other\n") {
+		t.Errorf("the intersection checks a package outside the head's closure:\n%s", out)
+	}
+
+	out = reachOutput(t, dir, "-recheck", "-head-diff", base+".."+head, "-landed-diff", base+".."+same)
+	if !strings.Contains(out, "CI=1 bin/ergo check compiler/syntax\n") {
+		t.Errorf("the intersection does not check the head's own package:\n%s", out)
+	}
+
+	// Guard rows: the emit guard is in the head's read set, fromcheck's is not.
+	gitCmd(t, dir, "checkout", "-q", "-B", "emit-head", base)
+	writeFile(t, dir, "compiler/nb2/emit/e.ergo", "func E() int { 1 }\n")
+	emitHead := commit(t, dir, "emit-head")
+	emitLanded := landed("emit-landed", "compiler/nb2/emit/e.ergo", "func E() int { 2 }\n")
+	out = reachOutput(t, dir, "-recheck", "-head-diff", base+".."+emitHead, "-landed-diff", base+".."+emitLanded)
+	if !strings.Contains(out, "TestNb2EmitCopiesNoContext") {
+		t.Errorf("the landed diff reaches the emit guard but the intersection has no guard:\n%s", out)
+	}
+	otherGuard := landed("other-guard-landed", "compiler/nb2/fromcheck/f.ergo", "func F() int { 1 }\n")
+	out = reachOutput(t, dir, "-recheck", "-head-diff", base+".."+emitHead, "-landed-diff", base+".."+otherGuard)
+	if strings.TrimSpace(out) != "CLEAN" {
+		t.Errorf("a landed diff on another guard row's package is not CLEAN:\n%s", out)
+	}
+}
+
+// TestSequentialPrecheckAndTrialRef covers land.sh's precheck: two heads
+// branched off different sides of a criss-cross that conflict pairwise merge
+// cleanly in order on main, and --write-trial leaves refs/land/trial at the
+// sequential trial. Mutants: land-seq-trial-merges-main (each head merged
+// onto main alone, losing the head before it) and land-seq-trial-no-ref (the
+// flag writes no ref).
+func TestSequentialPrecheckAndTrialRef(t *testing.T) {
+	hub := newRepo(t)
+	writeFile(t, hub, "f", "0\n")
+	writeFile(t, hub, "g", "0\n")
+	writeFile(t, hub, "h", "0\n")
+	c0 := commit(t, hub, "c0")
+	gitCmd(t, hub, "branch", "side-a", c0)
+	gitCmd(t, hub, "branch", "side-b", c0)
+
+	gitCmd(t, hub, "checkout", "-q", "side-a")
+	writeFile(t, hub, "f", "A\n")
+	sideA := commit(t, hub, "A")
+	gitCmd(t, hub, "checkout", "-q", "side-b")
+	writeFile(t, hub, "f", "B\n")
+	sideB := commit(t, hub, "B")
+
+	// main is the criss-cross's resolved merge: both sides' files, f taken
+	// from neither side alone.
+	gitCmd(t, hub, "checkout", "-q", "-B", "main", sideA)
+	mergeCmd := exec.Command("git", "--no-optional-locks", "-C", hub, "merge", "-q", "--no-ff", "-m", "M", sideB)
+	mergeCmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=reach-test", "GIT_AUTHOR_EMAIL=reach@test",
+		"GIT_COMMITTER_NAME=reach-test", "GIT_COMMITTER_EMAIL=reach@test")
+	if err := mergeCmd.Run(); err == nil {
+		t.Fatalf("the sides' merge did not conflict, so the criss-cross is not set up")
+	}
+	writeFile(t, hub, "f", "AB\n")
+	gitCmd(t, hub, "add", "f")
+	gitCmd(t, hub, "commit", "-q", "--no-edit")
+	main := gitCmd(t, hub, "rev-parse", "HEAD")
+
+	// Each head continues its own side without touching the criss-crossed
+	// file: pairwise they conflict, sequentially onto main they do not.
+	gitCmd(t, hub, "checkout", "-q", "-B", "ha", sideA)
+	writeFile(t, hub, "g", "1\n")
+	gitCmd(t, hub, "add", "g")
+	gitCmd(t, hub, "commit", "-q", "-m", "HA")
+	ha := gitCmd(t, hub, "rev-parse", "HEAD")
+	gitCmd(t, hub, "checkout", "-q", "-B", "hb", sideB)
+	writeFile(t, hub, "h", "1\n")
+	gitCmd(t, hub, "add", "h")
+	gitCmd(t, hub, "commit", "-q", "-m", "HB")
+	hb := gitCmd(t, hub, "rev-parse", "HEAD")
+	gitCmd(t, hub, "checkout", "-q", "main")
+
+	land := filepath.Join("..", "land.sh")
+	args := []string{land, "precheck", "--head", "ha=" + ha, "--head", "hb=" + hb}
+	runPrecheck := func(extra ...string) (string, int) {
+		t.Helper()
+		cmd := exec.Command("sh", append(append([]string{}, args...), extra...)...)
+		cmd.Env = append(os.Environ(),
+			"LAND_HUB="+hub, "LAND_TOOLS=skip", "LAND_REACH=", "LAND_ORIGIN=origin",
+			"REACH_ROOT=", "REACH_DIFF=", "REACH_TSV=", "REACH_ERGO=")
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &out
+		err := cmd.Run()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatalf("precheck: %v\n%s", err, out.String())
+		}
+		return out.String(), code
+	}
+
+	out, code := runPrecheck()
+	if code != 0 {
+		t.Fatalf("the sequential pre-check held a head that merges cleanly in order (exit %d):\n%s", code, out)
+	}
+	for _, want := range []string{"OK ha " + ha, "OK hb " + hb} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the pre-check does not say %q:\n%s", want, out)
+		}
+	}
+	if err := exec.Command("git", "--no-optional-locks", "-C", hub, "rev-parse", "--verify", "--quiet", "refs/land/trial").Run(); err == nil {
+		t.Errorf("precheck wrote refs/land/trial without --write-trial")
+	}
+
+	out, code = runPrecheck("--write-trial")
+	if code != 0 {
+		t.Fatalf("precheck --write-trial exited %d:\n%s", code, out)
+	}
+	trial := gitCmd(t, hub, "rev-parse", "refs/land/trial")
+	if trial == main {
+		t.Errorf("refs/land/trial is main %s, not the sequential trial", main)
+	}
+	if got := gitCmd(t, hub, "rev-parse", trial+"^2"); got != hb {
+		t.Errorf("the trial's second parent is %s, want hb %s", got, hb)
+	}
+	for file, want := range map[string]string{"f": "AB", "g": "1", "h": "1"} {
+		if got := gitCmd(t, hub, "show", trial+":"+file); got != want {
+			t.Errorf("the trial tree's %s is %q, want %q", file, got, want)
+		}
+	}
+}

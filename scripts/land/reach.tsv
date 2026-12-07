@@ -1,0 +1,25 @@
+# scripts/land/reach.tsv: the cross-tree guards a landing's trial diff reaches,
+# one GLOB<TAB>COMMAND row each. scripts/land/reach reads it with preflight,
+# myrun and land.sh alike: a changed path that matches GLOB makes the row's
+# COMMAND part of the pre-check. A '*' in GLOB captures, and {1} in COMMAND is
+# that capture (modules/*/** -> the module name); '**' matches zero or more
+# folders. '#' starts a comment; blank lines are skipped.
+#
+# compiler/nb2 emit, mir and cmd/nb2: the copy report of emit.Ctx must hold
+# no per-element copy (Landing 478's 219 copies of emit.Ctx).
+compiler/nb2/emit/**	go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front
+compiler/nb2/mir/**	go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front
+compiler/nb2/cmd/nb2/**	go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front
+# fromcheck: Fb shares its package and the transitive clone walk (Landing 477's
+# ergoTypeIn regression).
+compiler/nb2/fromcheck/**	go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck
+# std: every law of std source has its ledger line (Landing 475's runners.txt).
+std/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+# a module's layout and laws (Landing 471's modules/git/locks).
+modules/*/**	go run ./scripts/examples -modules {1}
+# any checked mutant ledger: its rows still apply once (residue).
+**/testdata/mutants.json	go run ./scripts/residue
+# the test runner's own cases (Landing 478's :92 defect-line regression).
+cmd/ergo/test*	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
+compiler/testexec/**	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
+runtime/v1/**	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
