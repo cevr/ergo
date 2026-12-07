@@ -811,6 +811,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExtern(m, name, args)
 	}
+	if strings.HasPrefix(name, "ergo_atomic_") {
+		return try atomicExtern(m, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_queue_") {
 		return try queueExtern(m, name, args)
 	}

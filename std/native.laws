@@ -230,6 +230,17 @@ github.com/cevr/ergo/runtime/v1.RefModify	sync.ModifyReturnsAndStores	ergo_ref_m
 github.com/cevr/ergo/runtime/v1.Ref.Get	sync.GetAfterSet	ergo_ref_get
 github.com/cevr/ergo/runtime/v1.Ref.Set	sync.GetAfterSet	ergo_ref_set
 github.com/cevr/ergo/runtime/v1.Ref.Update	sync.UpdateComposes	ergo_ref_update
+github.com/cevr/ergo/runtime/v1.NewInt64	atomic.InitialValues	ergo_atomic_new_int64
+github.com/cevr/ergo/runtime/v1.Int64.Load	atomic.StoresAndAdds	ergo_atomic_int64_load
+github.com/cevr/ergo/runtime/v1.Int64.Store	atomic.StoresAndAdds	ergo_atomic_int64_store
+github.com/cevr/ergo/runtime/v1.Int64.Add	atomic.StoresAndAdds	ergo_atomic_int64_add
+github.com/cevr/ergo/runtime/v1.Int64.Swap	atomic.StoresAndAdds	ergo_atomic_int64_swap
+github.com/cevr/ergo/runtime/v1.Int64.CompareAndSwap	atomic.StoresAndAdds	ergo_atomic_int64_compare_and_swap
+github.com/cevr/ergo/runtime/v1.NewBool	atomic.InitialValues	ergo_atomic_new_bool
+github.com/cevr/ergo/runtime/v1.Bool.Load	atomic.Exchanges	ergo_atomic_bool_load
+github.com/cevr/ergo/runtime/v1.Bool.Store	atomic.Exchanges	ergo_atomic_bool_store
+github.com/cevr/ergo/runtime/v1.Bool.Swap	atomic.Exchanges	ergo_atomic_bool_swap
+github.com/cevr/ergo/runtime/v1.Bool.CompareAndSwap	atomic.Exchanges	ergo_atomic_bool_compare_and_swap
 github.com/cevr/ergo/runtime/v1/redacted.NewRedacted	config.RevealIsTheValue	ergo_redacted_new
 github.com/cevr/ergo/runtime/v1/redacted.Redacted.Reveal	config.RevealIsTheValue	ergo_redacted_reveal
 github.com/cevr/ergo/runtime/v1.New	queue.FirstInFirstOut	ergo_queue_new
@@ -296,5 +307,10 @@ github.com/cevr/ergo/runtime/v1.MathToInt32	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToUint8	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToUint16	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToUint32	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana.EveryNameLoads
+github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana.EveryNameLoads
+github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana.EveryNameLoads
+github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
+github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo

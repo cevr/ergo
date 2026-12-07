@@ -57,3 +57,22 @@ func TestZonesBinIsEncoded(t *testing.T) {
 		t.Errorf("Encode of zones.bin's %d zones is %d bytes, not zones.bin's %d", len(zones), len(again), len(data))
 	}
 }
+
+// TestZonesErgoIsEncoded holds std/tz/iana/zones.ergo to ErgoSource of the
+// checked-in runtime/tzdata/zones.bin: the native route reads the same bytes
+// the Go route does, and a change to either file alone is red here (run go
+// run ./scripts/tzdata). Mutant t2-tzdata-ergo-hex-upper (a byte's escape in
+// uppercase hex) gives other bytes.
+func TestZonesErgoIsEncoded(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "runtime", "tzdata", "zones.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join("..", "..", "std", "tz", "iana", "zones.ergo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ErgoSource(data); !bytes.Equal(got, want) {
+		t.Errorf("std/tz/iana/zones.ergo (%d bytes) is not ErgoSource of runtime/tzdata/zones.bin (%d bytes, want %d); run go run ./scripts/tzdata", len(got), len(data), len(want))
+	}
+}

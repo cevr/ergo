@@ -89,6 +89,92 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 	Defect{Msg: "nb2 interp: no Ref operation " + name}
 }
 
+// atomicExternRC is the atomic cells' operations under reference counting
+// (atomicExtern): the cell holds one scalar, which is copied by value, so
+// a load dups it and a store drops the old one (no work for a scalar).
+func atomicExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_atomic_new_int64" || name == "ergo_atomic_new_bool" {
+		let ty = if argTys.Len() > 0 { argTys[0] } else { mir.TInt }
+		let id = allocCell(h, rcCell{kind: rcKindRef, str: "", elems: []rv{args[0]}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: ty, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
+		return Defect{Msg: "nb2 interp: \(name) of no atomic cell"}
+	}
+	let c = h.cells[id]
+	match name {
+	case "ergo_atomic_int64_load" | "ergo_atomic_bool_load":
+		dupVal(h, c.elemTy, c.elems[0], "atomic:load")
+	case "ergo_atomic_int64_store" | "ergo_atomic_bool_store":
+		let v = dupVal(h, c.elemTy, args[1], "atomic:store")
+		dropVal(h, c.elemTy, c.elems[0], "atomic:store")
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		rvZero()
+	case "ergo_atomic_int64_add":
+		let v = rvInt(c.elems[0].n + args[1].n)
+		dropVal(h, c.elemTy, c.elems[0], "atomic:add")
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		dupVal(h, c.elemTy, v, "atomic:add")
+	case "ergo_atomic_int64_swap" | "ergo_atomic_bool_swap":
+		let v = dupVal(h, c.elemTy, args[1], "atomic:swap")
+		let old = c.elems[0]
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		old
+	case "ergo_atomic_int64_compare_and_swap" | "ergo_atomic_bool_compare_and_swap":
+		if c.elems[0].n == args[1].n {
+			let v = dupVal(h, c.elemTy, args[2], "atomic:cas")
+			dropVal(h, c.elemTy, c.elems[0], "atomic:cas")
+			h.cells[id] = rcCell{..c, elems: []rv{v}}
+			rvInt(1)
+		} else {
+			rvInt(0)
+		}
+	case _:
+		Defect{Msg: "nb2 interp: no atomic operation " + name}
+	}
+}
+
+// An atomic cell (std/atomic's Int64 and Bool, t row kind cell) is a cell
+// of one scalar, the runtime operations the c rows' symbols:
+//   ergo_atomic_new_int64(v) h      ergo_atomic_new_bool(v) h
+//   ergo_atomic_int64_load(h) int64 ergo_atomic_bool_load(h) bool
+//   ergo_atomic_int64_store(h, v)   ergo_atomic_bool_store(h, v)
+//   ergo_atomic_int64_add(h, d) int64
+//   ergo_atomic_int64_swap(h, v) int64  ergo_atomic_bool_swap(h, v) bool
+//   ergo_atomic_{int64,bool}_compare_and_swap(h, old, v) bool
+// A bool is an int 0 or 1, as the interpreter's values hold it.
+func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_atomic_new_int64" || name == "ergo_atomic_new_bool" {
+		return newCell(m, mir.TInt, args[0])
+	}
+	let c = try refCell(*m, args[0], name)
+	match name {
+	case "ergo_atomic_int64_load" | "ergo_atomic_bool_load":
+		m.cells[c]
+	case "ergo_atomic_int64_store" | "ergo_atomic_bool_store":
+		m.cells[c] = args[1]
+		unit()
+	case "ergo_atomic_int64_add":
+		let sum = m.cells[c].N + args[1].N
+		m.cells[c] = IntV(sum)
+		IntV(sum)
+	case "ergo_atomic_int64_swap" | "ergo_atomic_bool_swap":
+		let old = m.cells[c]
+		m.cells[c] = args[1]
+		old
+	case "ergo_atomic_int64_compare_and_swap" | "ergo_atomic_bool_compare_and_swap":
+		if m.cells[c].N == args[1].N {
+			m.cells[c] = args[2]
+			IntV(1)
+		} else {
+			IntV(0)
+		}
+	case _:
+		Defect{Msg: "nb2 interp: no atomic operation " + name}
+	}
+}
+
 // A queue's cell (std/queue Queue and OpenQueue): N its capacity, F 1.0
 // once ended, Xs its values oldest first. The runtime operations:
 //   ergo_queue_new(desc, cap) h          ergo_queue_end(h)
@@ -338,4 +424,75 @@ law HandleCopiesShareTheCell(a int, b int) {
 	let poisonedByF = Call(&m, 3, []V{h, fn(1)}).Kind == RDefect
 	let raisesAfter = raises(&m, "ergo_ref_get", []V{copy})
 	seen && updated && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
+}
+
+// AtomicCellsShareAndSwap: an atomic cell starts at the value it was given,
+// operations through two copies of its handle see one value, as std/atomic's
+// laws state for the Go route: Store's value is what a Load reads, Add gives
+// the sum, Swap the value it replaced, and CompareAndSwap changes the cell
+// only when it holds old.
+law AtomicCellsShareAndSwap(a int, b int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let h = external(&m, "ergo_atomic_new_int64", []V{IntV(a)}) catch { case Defect: return false }
+	let initN = (external(&m, "ergo_atomic_int64_load", []V{h}) catch { case Defect: return false }).N
+	let copy = h
+	let _ = external(&m, "ergo_atomic_int64_store", []V{copy, IntV(b)}) catch { case Defect: return false }
+	let seen = (external(&m, "ergo_atomic_int64_load", []V{h}) catch { case Defect: return false }).N
+	let sum = (external(&m, "ergo_atomic_int64_add", []V{copy, IntV(3)}) catch { case Defect: return false }).N
+	let old = (external(&m, "ergo_atomic_int64_swap", []V{h, IntV(a)}) catch { case Defect: return false }).N
+	let swapped = (external(&m, "ergo_atomic_int64_compare_and_swap", []V{copy, IntV(a), IntV(b)}) catch { case Defect: return false }).N
+	let unchanged = (external(&m, "ergo_atomic_int64_compare_and_swap", []V{h, IntV(b + 1), IntV(a)}) catch { case Defect: return false }).N
+	let after = (external(&m, "ergo_atomic_int64_load", []V{copy}) catch { case Defect: return false }).N
+	let flag = external(&m, "ergo_atomic_new_bool", []V{IntV(1)}) catch { case Defect: return false }
+	let initB = (external(&m, "ergo_atomic_bool_load", []V{flag}) catch { case Defect: return false }).N
+	let _ = external(&m, "ergo_atomic_bool_store", []V{flag, IntV(0)}) catch { case Defect: return false }
+	let held = (external(&m, "ergo_atomic_bool_load", []V{flag}) catch { case Defect: return false }).N
+	let was = (external(&m, "ergo_atomic_bool_swap", []V{flag, IntV(1)}) catch { case Defect: return false }).N
+	let changed = (external(&m, "ergo_atomic_bool_compare_and_swap", []V{flag, IntV(1), IntV(0)}) catch { case Defect: return false }).N
+	let flagZero = external(&m, "ergo_atomic_new_bool", []V{IntV(0)}) catch { case Defect: return false }
+	let initZero = (external(&m, "ergo_atomic_bool_load", []V{flagZero}) catch { case Defect: return false }).N
+	initN == a && seen == b && sum == b+3 && old == b+3 && swapped == 1 && unchanged == 0 && after == b && initB == 1 && held == 0 && was == 0 && changed == 1 && (external(&m, "ergo_atomic_bool_load", []V{flag}) catch { case Defect: return false }).N == 0 && initZero == 0
+}
+
+// AtomicCellsShareAndSwapRC: under reference counting (atomicExternRC), a new
+// cell holds the value it was given, copies of its handle created with dupVal
+// and released with dropVal share one cell across loads, stores, adds, swaps
+// and compare-and-swaps, and dropping all copies frees the cell with zero
+// live cells and no RC errors.
+law AtomicCellsShareAndSwapRC(a int, b int) {
+	let mut t = mir.NewTable()
+	let hc = mir.Handle(&t, "cell:atomic", mir.TInt)
+	let hb = mir.Handle(&t, "cell:atomic", mir.TBool)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut h = newRCHeap(p, 1000)
+	let cell = externalRC(&h, "ergo_atomic_new_int64", []rv{rvInt(a)}, []int{mir.TInt}, hc) catch { case Defect: return false }
+	let initN = (externalRC(&h, "ergo_atomic_int64_load", []rv{cell}, []int{hc}, mir.TInt) catch { case Defect: return false }).n
+	let copy = dupVal(&h, hc, cell, "law:dup")
+	let _ = externalRC(&h, "ergo_atomic_int64_store", []rv{copy, rvInt(b)}, []int{hc, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	let seen = (externalRC(&h, "ergo_atomic_int64_load", []rv{cell}, []int{hc}, mir.TInt) catch { case Defect: return false }).n
+	dropVal(&h, hc, cell, "law:drop-orig")
+	let sum = (externalRC(&h, "ergo_atomic_int64_add", []rv{copy, rvInt(3)}, []int{hc, mir.TInt}, mir.TInt) catch { case Defect: return false }).n
+	let old = (externalRC(&h, "ergo_atomic_int64_swap", []rv{copy, rvInt(a)}, []int{hc, mir.TInt}, mir.TInt) catch { case Defect: return false }).n
+	let swapped = (externalRC(&h, "ergo_atomic_int64_compare_and_swap", []rv{copy, rvInt(a), rvInt(b)}, []int{hc, mir.TInt, mir.TInt}, mir.TBool) catch { case Defect: return false }).n
+	let unchanged = (externalRC(&h, "ergo_atomic_int64_compare_and_swap", []rv{copy, rvInt(b + 1), rvInt(a)}, []int{hc, mir.TInt, mir.TInt}, mir.TBool) catch { case Defect: return false }).n
+	let after = (externalRC(&h, "ergo_atomic_int64_load", []rv{copy}, []int{hc}, mir.TInt) catch { case Defect: return false }).n
+	dropVal(&h, hc, copy, "law:drop-copy")
+
+	let flag = externalRC(&h, "ergo_atomic_new_bool", []rv{rvInt(1)}, []int{mir.TBool}, hb) catch { case Defect: return false }
+	let initB = (externalRC(&h, "ergo_atomic_bool_load", []rv{flag}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	let flagCopy = dupVal(&h, hb, flag, "law:dup-bool")
+	let _ = externalRC(&h, "ergo_atomic_bool_store", []rv{flagCopy, rvInt(0)}, []int{hb, mir.TBool}, mir.TUnit) catch { case Defect: return false }
+	let held = (externalRC(&h, "ergo_atomic_bool_load", []rv{flag}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	let was = (externalRC(&h, "ergo_atomic_bool_swap", []rv{flag, rvInt(1)}, []int{hb, mir.TBool}, mir.TBool) catch { case Defect: return false }).n
+	let changed = (externalRC(&h, "ergo_atomic_bool_compare_and_swap", []rv{flagCopy, rvInt(1), rvInt(0)}, []int{hb, mir.TBool, mir.TBool}, mir.TBool) catch { case Defect: return false }).n
+	let afterB = (externalRC(&h, "ergo_atomic_bool_load", []rv{flag}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	dropVal(&h, hb, flag, "law:drop-bool1")
+	dropVal(&h, hb, flagCopy, "law:drop-bool2")
+
+	let flagZero = externalRC(&h, "ergo_atomic_new_bool", []rv{rvInt(0)}, []int{mir.TBool}, hb) catch { case Defect: return false }
+	let initZero = (externalRC(&h, "ergo_atomic_bool_load", []rv{flagZero}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	dropVal(&h, hb, flagZero, "law:drop-bool0")
+
+	initN == a && seen == b && sum == b+3 && old == b+3 && swapped == 1 && unchanged == 0 && after == b && initB == 1 && held == 0 && was == 0 && changed == 1 && afterB == 0 && initZero == 0 && h.live == 0 && h.errors.Len() == 0
 }

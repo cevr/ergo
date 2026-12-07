@@ -1,0 +1,50 @@
+// parserows: std/toml's Parse (TOMLParse) and std/csv's ReadAll on the
+// native route (their native bodies in std/toml/native.ergo and
+// std/csv/native.ergo): a document's JSON value, and one document and one
+// text each parser refuses, with the typed failure's fields. nb2agree runs
+// it with -pkg parserows=….
+import csv
+import strings
+import toml
+
+func tomlText() string {
+	"name = \"ergo\"\nport = 8080\ndebug = true\nratio = 0.5\ntags = [\"a\", \"b\"]\n"
+}
+
+func showToml() string {
+	toml.Parse(tomlText(), 0, 0) catch {
+	case toml.Malformed as e:
+		return "malformed \(e.Line) \(e.Key) \(e.Reason)"
+	}
+}
+
+func showTomlFailure() string {
+	toml.Parse("name = \n", 0, 0) catch {
+	case toml.Malformed as e:
+		return "malformed \(e.Line) \(e.Key) \(e.Reason)"
+	}
+}
+
+func showCsv() string {
+	let rows = csv.ReadAll("a,b\n1,\"x y\"\n") catch {
+	case csv.ParseError as e:
+		return "parse \(e.Line) \(e.Column) \(e.Reason)"
+	}
+	let mut out = ""
+	for r in rows {
+		out = out + "[" + strings.Join(r, "|") + "]"
+	}
+	out
+}
+
+func showCsvFailure() string {
+	let _ = csv.ReadAll("a,b\nc\n") catch {
+	case csv.ParseError as e:
+		return "parse \(e.Line) \(e.Column) \(e.Reason) \(e.Message)"
+	}
+	"read"
+}
+
+func Main(argc int) string {
+	"\(showToml())\n\(showTomlFailure())\n\(showCsv())\n\(showCsvFailure())\n"
+}

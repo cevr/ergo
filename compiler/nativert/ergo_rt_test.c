@@ -866,6 +866,43 @@ static void test_profile(void) {
     ergo_profile_reset();
 }
 
+/* std/atomic's Int64 and Bool: the values, the results Swap and Add give,
+   CompareAndSwap's decision, and that the cell every copy of a handle
+   names is one cell (ergo_atomic.c). */
+static void drop_atomic_handle(void *h) { ergo_rc_drop(h, *(ErgoDropFn *)h); }
+
+static void test_atomic(void) {
+    void *n = ergo_atomic_new_int64(7);
+    CHECK(ergo_atomic_int64_load(n) == 7);
+    ergo_atomic_int64_store(n, 10);
+    CHECK(ergo_atomic_int64_load(n) == 10);
+    CHECK(ergo_atomic_int64_add(n, 5) == 15);
+    CHECK(ergo_atomic_int64_swap(n, 3) == 15);
+    CHECK(ergo_atomic_int64_load(n) == 3);
+    CHECK(ergo_atomic_int64_compare_and_swap(n, 3, 4));
+    CHECK(ergo_atomic_int64_load(n) == 4);
+    CHECK(!ergo_atomic_int64_compare_and_swap(n, 3, 5));
+    CHECK(ergo_atomic_int64_load(n) == 4);
+    CHECK(ergo_atomic_int64_add(n, -4) == 0);
+    drop_atomic_handle(n);
+
+    void *f = ergo_atomic_new_bool(true);
+    CHECK(ergo_atomic_bool_load(f));
+    ergo_atomic_bool_store(f, false);
+    CHECK(!ergo_atomic_bool_load(f));
+    CHECK(!ergo_atomic_bool_swap(f, true));
+    CHECK(ergo_atomic_bool_load(f));
+    CHECK(ergo_atomic_bool_compare_and_swap(f, true, false));
+    CHECK(!ergo_atomic_bool_load(f));
+    CHECK(!ergo_atomic_bool_compare_and_swap(f, true, true));
+    CHECK(!ergo_atomic_bool_load(f));
+    drop_atomic_handle(f);
+
+    void *bf = ergo_atomic_new_bool(false);
+    CHECK(!ergo_atomic_bool_load(bf));
+    drop_atomic_handle(bf);
+}
+
 static bool arg_is(const char *a, const char *b) {
     size_t i = 0;
     while (a[i] != '\0' && a[i] == b[i]) {
@@ -1508,6 +1545,7 @@ int main(int argc, char **argv) {
     if (!skip_wide) {
         test_rc_wide();
     }
+    test_atomic();
     test_arena();
     test_profile();
 #ifdef ERGO_RT_TEST_FULL

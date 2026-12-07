@@ -35,6 +35,15 @@ func Open(text string, maxBytes int, maxDepth int) json.Reader fails Malformed {
 	}
 }
 
+// Parse is the JSON document of text's value, in the representation
+// TOMLParse writes: keys sorted in each object, dates and times as Go's
+// text of them, NaN and the infinities as JSON's strings. Open's Reader and
+// Decode read it; a program on the native route, whose json.Reader's Cursor
+// is Go-bound, parses without one.
+func Parse(text string, maxBytes int, maxDepth int) string fails Malformed {
+	try parse(text, maxBytes, maxDepth)
+}
+
 // Decode reads a record with the same codec used by json. Syntax failures
 // carry TOML's line/key; derived type/ParseX failures keep their paths and
 // their own typed failures in wired[T].
