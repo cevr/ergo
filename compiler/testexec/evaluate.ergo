@@ -32,8 +32,9 @@ type EvalSelection { Law string, Run string }
 // bin/ergo's evaluated tier prints (its verdict lines, each marked
 // EvaluatedMark, and its summary line), its error line, its exit, the
 // obligations whose bodies ran (a verdict that took evaluator steps) and
-// the verdicts reported.
-type EvalAnswer { Stdout string, Stderr string, Exit int, Ran int, Reported int }
+// the verdicts reported, and Reach, ReachLines of the verdicts: `ergo test
+// --reach` prints it on stderr.
+type EvalAnswer { Stdout string, Stderr string, Exit int, Ran int, Reported int, Reach string }
 
 // EvaluatedMark ends each verdict line the evaluator computed, as bin/ergo
 // marks its evaluated tier's lines.
@@ -128,7 +129,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			ran = ran + 1
 		}
 		let mut why = ""
-		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted {
+		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv)) {
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
 			if lv.Site.File != "" {
 				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
@@ -186,7 +187,20 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	if undecided.Len() > 0 {
 		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: b.String()}
 	}
-	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran, Reported: results.Len()}
+	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran, Reported: results.Len(), Reach: ReachLines(pkgPath, results)}
+}
+
+// ReachLines is one line for each law of results that ran a case: "reach
+// N of M <package> <verdict name>", N its cases that reached the claim (its
+// body's last expression ran, or the case refuted it) of the M it ran.
+func ReachLines(pkgPath string, results []eval.LawVerdict) string {
+	let mut b = strings.NewBuilder()
+	for lv in results {
+		if lv.Kind == "law" && lv.CasesRun > uint32(0) {
+			b.WriteString("reach " + strconv.Itoa(int(lv.CasesReached)) + " of " + strconv.Itoa(int(lv.CasesRun)) + " " + pkgPath + " " + lv.Name + "\n")
+		}
+	}
+	b.String()
 }
 
 func undecidedNamed(undecided []string, name string) bool {
@@ -242,12 +256,30 @@ law SelectedRunReportsOnlyTheSelection(pickLaw bool) {
 }
 
 test UndeclaredOrUndecidedIsRefused {
-	let src = "test Defect {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest Alpha {\n\tassert 1 == 1\n}\n"
-	let _ = evaluateSource(src, []string{"Defect", "Alpha", "Gamma"}, EvalSelection{Law: "", Run: ""}) catch {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n"
+	let _ = evaluateSource(src, []string{"Alpha", "Gamma"}, EvalSelection{Law: "", Run: ""}) catch {
 	case Undecided as u:
-		assert u.Name == "Defect"
-		assert u.Others.Len() == 1 && u.Others[0] == "Gamma: the evaluator does not run it"
+		assert u.Name == "Gamma" && u.Others.Len() == 0
 		assert u.Decided == "ok Alpha (evaluated)\n"
+		return
+	}
+	assert false
+}
+
+// BodyDefectIsolatesAndReportsSite: a test whose body defects is a FAIL
+// verdict naming the faulting expression's site, the later tests and laws
+// run and are reported, and the run exits 2; a defect while the package
+// initializes leaves the package undecided.
+test BodyDefectIsolatesAndReportsSite {
+	let src = "test First {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest Second {\n\tassert 1 == 1\n}\n\ntest Third {\n\tassert 1 == 2\n}\n\nlaw Fourth(x bool) {\n\tx == x\n}\n"
+	let a = evaluateSource(src, []string{"First", "Second", "Third", "law Fourth"}, EvalSelection{Law: "", Run: ""}) catch { case Undecided: EvalAnswer{Stdout: "", Stderr: "", Exit: -1, Ran: 0, Reported: 0, Reach: ""} }
+	assert a.Exit == 2 && a.Reported == 4 && a.Ran == 4
+	assert strings.HasPrefix(a.Stdout, "FAIL First: defect: runtime error: index out of range [1] with length 0 at p.ergo:3:9 (evaluated)\nok Second (evaluated)\nFAIL Third: ")
+	assert strings.HasSuffix(a.Stdout, "FAIL (2 of 4 tests)\n")
+	let initSrc = "let bad = []int{}[1]\n\ntest First {\n\tassert bad == 0\n}\n"
+	let _ = evaluateSource(initSrc, []string{"First"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		assert u.Name == "First"
 		return
 	}
 	assert false

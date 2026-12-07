@@ -632,7 +632,7 @@
       "decl": "prepareMutantInputs",
       "from": "mutants.DeriveFiles(srcFiles, inputsOf[pidx])",
       "to": "mutants.DeriveFiles(srcFiles, mutants.EmptyCheckInputs())",
-      "rule": "Deriving mutants checks a package with its imports' real inputs (their frozen stores, interfaces and loaded packages), so an imported failure return is typed and the mutant that drops it is derived, which the empty standalone tables cannot see.",
+      "rule": "Deriving mutants checks a package with its imports' real inputs (their frozen stores, interfaces and loaded packages), so an imported failure the body returns is typed and the fails row keeps it, where the empty standalone tables derive a drop-fails mutant that cannot type-check.",
       "killers": ["compiler/cmd/ergo:DerivedMutantsLoadImportedPackageInputs"]
     },
     {

@@ -79,13 +79,12 @@
       "name": "nb2-check-diagnostic-drops-code-and-pos",
       "origin": "wf10 N-H-LEDGER-NB2-ENTRY r1",
       "file": "compiler/nb2/nb2.ergo",
-      "decl": "Check",
-      "from": "\t\treturn fromcheck.Refused{Why: \"check: \\(d.Code) \\(d.Line):\\(d.Column) \\(d.Message)\"}\n",
-      "to": "\t\treturn fromcheck.Refused{Why: \"check: \\(d.Message)\"}\n",
-      "rule": "Check includes the diagnostic code and line:column position before the message when !r.Checked.",
+      "decl": "FindingLine",
+      "from": "\tf.File + \":\" + strconv.Itoa(f.Line) + \":\" + strconv.Itoa(f.Column) + \": error \" + f.Code + \": \" + f.Message\n",
+      "to": "\tf.File + \":\" + strconv.Itoa(f.Line) + \": error \" + f.Message\n",
+      "rule": "FindingLine names the diagnostic's code and its line:column, not only its file and line.",
       "killers": [
-        "compiler/nb2:CheckAndCompileRefuseCheckerDiagnostic",
-        "compiler/nb2:CheckAndCompileRefuseParseError"
+        "compiler/cmd/ergo-nb2:law:FindingLineFormatsLocationCodeAndMessage"
       ]
     },
     {

@@ -13,6 +13,13 @@ let onNativeHost = context needs os.TestAmbient {
 	os.Self:     os.NewTestHost(),
 }
 
+let onUnlinkHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
 // NativeRouteExecutesAndCatchesFalse: RunNative compiles a wrapped law with
 // compiler/nb2/emit.Linked into an ELF64 binary, runs it under prlimit, and
 // returns NativeHolds when every case is true and NativeDisagree with the
@@ -34,6 +41,31 @@ test NativeRouteExecutesAndCatchesFalse {
 		(p1, p2)
 	}
 	assert rPass.Status == NativeHolds && rFail.Status == NativeDisagree && rFail.FailCase == 1
+}
+
+// NativeCaseUnlinksBinary: RunNative removes the case's compiled ELF binary
+// once prlimit has run it, so a law run leaves no executable behind.
+test NativeCaseUnlinksBinary {
+	let tab = mir.NewTable()
+	let idBool = mir.Func{
+		..mir.NewFunc("test.IdBool", 1, []int{mir.TBool}, mir.TBool, []int{}, []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)}, 0),
+		MutArgs: []bool{false},
+	}
+	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (r, gone) = with onUnlinkHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let tag = "nb2_laws_unlinks"
+		let res = RunNative(prog, 0, [][]interp.V{[]interp.V{interp.IntV(1)}}, [][]byte{}, dir, tag)
+		let st = fs.Files.Stat(dir + "/" + tag) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		(res, st.Name == "")
+	}
+	assert r.Status == NativeHolds && gone
 }
 
 // NativeRouteRunsMemberLawOverSelf: a member law over Self bound with

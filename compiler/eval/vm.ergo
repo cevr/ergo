@@ -102,10 +102,14 @@ type VM {
 	OpCells        OpArena,
 	InFold         bool,
 	SometimesNodes []uint32,
-	LastCmpValid   bool,
-	LastCmpNode    uint32,
-	LastCmpLeft    Val,
-	LastCmpRight   Val,
+	// ReturnNode is the node of the return the outermost frame (a test's
+	// or law's body) last left through: its body block, or a return
+	// statement (the law runner's reach count reads it).
+	ReturnNode   uint32,
+	LastCmpValid bool,
+	LastCmpNode  uint32,
+	LastCmpLeft  Val,
+	LastCmpRight Val,
 }
 
 // NewVM initializes a clean VM configured with budget and global slots matching prog.
@@ -144,6 +148,7 @@ func NewVM(prog Program, budget Budget) VM {
 		OpCells:        NewOpArena(),
 		InFold:         false,
 		SometimesNodes: []uint32{},
+		ReturnNode:     uint32(0),
 		LastCmpValid:   false,
 		LastCmpNode:    uint32(0),
 		LastCmpLeft:    UnitVal(),
@@ -1055,6 +1060,9 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		}
 		vm.RetVal = v
 		vm.Ctl = CtlReturn
+		if fIdx == 0 {
+			vm.ReturnNode = insn.Node
+		}
 		return
 	}
 	if op == OpReturnFail {

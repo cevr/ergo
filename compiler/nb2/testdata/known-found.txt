@@ -1,2 +1,21 @@
-idx8000 the plain native tier (no counts) copies the slice on every index write through a field and frees nothing, by its design (emit/seq.ergo emitSetIndex, pre-RC value semantics); bytes mmapped above the counted tier's, measured with strace at this head: N=2000 82.6 MB, N=4000 625.6 MB, N=8000 1,773.5 MB, past the 1 GiB address bound the run sets; the counted tier writes in place (T-OPUS-NATIVE-APPEND-COST); owner: the plain native tier's lane (native emit)
-mapput8000 the plain native tier (no counts) copies the Map on every Put through a field and frees nothing, by its design (pre-RC value semantics, as idx8000); bytes mmapped above the counted tier's, measured with strace at this head: N=2000 263.5 MB, N=4000 827.9 MB, N=8000 2,815.9 MB, past the 1 GiB address bound; the counted tier puts in place (T-OPUS-NATIVE-APPEND-COST r2); owner: the plain native tier's lane (native emit)
+# known-found.txt: findings of compiler/nb2/nb2agree.sh whose owner lane is
+# fixing them; the fixing head deletes its row (or the tier from it).
+# A row is one line, "NAME TIERS KIND TEXT -- REASON" (# starts a comment):
+#   NAME    a program of the corpus (compiler/nb2/testdata/agree-programs.txt
+#           or the conformance cases);
+#   TIERS   the tiers it excuses, comma-separated: interp (the interpreter,
+#           OUT/corpus/NAME.nb2), native (NAME.native), rcnative (the counted
+#           native executable, NAME.native.rc, with its leak check);
+#   KIND    what it excuses there: disagree on any tier, leak or crash on
+#           rcnative only;
+#   TEXT    up to the first " -- ": a fixed text the tier's failing line must
+#           contain (for disagree, its observation, newlines written as \n;
+#           for leak, the first "rc: live blocks at exit" line; for crash,
+#           "exit N");
+#   REASON  why, and who fixes it.
+# A (NAME, tier) pair has at most one row across oracle-wrong.txt and
+# known-found.txt. Any other failure of a listed program counts, and a tier a
+# row names that does not fail (agrees, is refused, or the program is gone)
+# makes the row stale: both fail the run (scripts/agreejudge judges them).
+idx8000 native disagree exit 2 fatal error: runtime: out of memory -- the plain native tier (no counts) copies the slice on every index write through a field and frees nothing, by its design (emit/seq.ergo emitSetIndex, pre-RC value semantics); bytes mmapped above the counted tier's, measured with strace at this head: N=2000 82.6 MB, N=4000 625.6 MB, N=8000 1,773.5 MB, past the 1 GiB address bound the run sets; the counted tier writes in place (T-OPUS-NATIVE-APPEND-COST); owner: the plain native tier's lane (native emit)
+mapput8000 native disagree exit 2 fatal error: runtime: out of memory -- the plain native tier (no counts) copies the Map on every Put through a field and frees nothing, by its design (pre-RC value semantics, as idx8000); bytes mmapped above the counted tier's, measured with strace at this head: N=2000 263.5 MB, N=4000 827.9 MB, N=8000 2,815.9 MB, past the 1 GiB address bound; the counted tier puts in place (T-OPUS-NATIVE-APPEND-COST r2); owner: the plain native tier's lane (native emit)

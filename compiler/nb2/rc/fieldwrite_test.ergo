@@ -1,3 +1,4 @@
+import compiler/nb2
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import embed
@@ -18,6 +19,9 @@ test FieldWritesCopyNothing {
 		let p = rangeProgram("fieldwrites", fieldWritesSrc) catch {
 		case fromcheck.Refused as r:
 			assert r.Why == ""
+			return
+		case nb2.CheckFailed as c:
+			assert c.Findings.Len() == 0
 			return
 		}
 		let (r1, _, s1) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)

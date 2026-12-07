@@ -2,7 +2,7 @@
 // lowered to mir (compiler/nb2/fromcheck) and run by mir's interpreter
 // (compiler/nb2/interp).
 //
-//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-manifest | -shard I/K]
+//	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-manifest | -shard I/K]
 //	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
@@ -62,7 +62,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -70,6 +70,16 @@ func write(path string, text string) fails os.Exit needs fs.Writes {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot write \(path)"}
 	}
+}
+
+// checkerLines is a checker's refusal as the command prints it: one line
+// per finding, as ergo check prints it.
+func checkerLines(c nb2.CheckFailed) string {
+	let mut lines = []string{}
+	for f in c.Findings {
+		lines = lines.Append("nb2: refused by the checker: " + nb2.FindingLine(f))
+	}
+	strings.Join(lines, "\n")
 }
 
 // Source is one package of an in-memory program.
@@ -80,7 +90,7 @@ type Source { Path string, Text string }
 // from std, as ergo check loads one. The root package's file is named
 // file, as the Go route names it (a defect's position names the file);
 // each other package's is prog.ergo.
-func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func checkSources(root string, std string, pkgs []Source, file string) load.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let mut module = ""
 	for s in pkgs {
 		if module == "" || s.Path.Len() < module.Len() {
@@ -88,6 +98,9 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 		}
 	}
 	let mut targets = []string{}
+	// touched for STORE-NB2-SCRATCH-CAP: a reused OUT never keeps an earlier
+	// run's sources in the folder this one fills.
+	dropCorpusSources(root)
 	fs.Writes.MkdirAll(root) catch {
 	case fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot make \(root)"}
@@ -115,7 +128,7 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise; the root
 // package's source is the file named file.
-func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused needs fs.Files | fs.Writes | modcheck.Expander {
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSources(root, std, pkgs, file)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -344,6 +357,83 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	try write(dir+"/main.ergo", main)
 }
 
+// pkgDirRefused is a -pkg-dir spec that is not NAME=DIR.
+type pkgDirRefused { Why string }
+
+// parsePkgDir splits a -pkg-dir NAME=DIR spec at its first "="; a spec
+// with no "=" or an empty side is refused, naming the flag.
+func parsePkgDir(spec string) (string, string) fails pkgDirRefused {
+	let eq = strings.Index(spec, "=")
+	if eq <= 0 || eq == spec.Len()-1 {
+		return pkgDirRefused{"-pkg-dir wants NAME=DIR, not \"" + spec + "\""}
+	}
+	(spec[0:eq], spec[eq+1 : spec.Len()])
+}
+
+// pkgDirText is parsePkgDir's outcome as one line: "ok NAME=DIR" or
+// "refused WHY".
+func pkgDirText(spec string) string {
+	let (name, dir) = parsePkgDir(spec) catch { case pkgDirRefused as r: return "refused " + r.Why }
+	"ok " + name + "=" + dir
+}
+
+// PkgDirSpecSplitsOrNamesTheFlag: a -pkg-dir spec splits at its first "="
+// into both sides, and one with a missing "=" or an empty side is
+// refused with a message naming the flag.
+law PkgDirSpecSplitsOrNamesTheFlag() {
+	let (name, dir) = parsePkgDir("two=compiler/nb2/cmd/nb2/testdata/multipkg/two") catch {
+	case pkgDirRefused:
+		return false
+	}
+	let unnamed = pkgDirText("=two")
+	let undirected = pkgDirText("two=")
+	let nosplit = pkgDirText("two")
+	let firstSplit = pkgDirText("a=b=c")
+	name == "two" && dir == "compiler/nb2/cmd/nb2/testdata/multipkg/two" && strings.HasPrefix(unnamed, "refused ") && strings.Contains(unnamed, "-pkg-dir") && strings.HasPrefix(undirected, "refused ") && strings.Contains(undirected, "-pkg-dir") && strings.HasPrefix(nosplit, "refused ") && strings.Contains(nosplit, "-pkg-dir") && firstSplit == "ok a=b=c"
+}
+
+// pkgDirEntry reads the module directory DIR of a -pkg-dir NAME=DIR spec
+// as one corpus entry: its root package is "prog", each package below it
+// "prog/<folder>", and each package is one .ergo file.
+func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
+	let clean = filepath.Clean(dir)
+	let st = fs.Files.Stat(clean) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): cannot read \(dir)"}
+	}
+	if !st.Dir {
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): \(dir) is not a directory"}
+	}
+	let rootFiles = driver.SourcesOf(clean)
+	if rootFiles.Len() != 1 {
+		return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): \(dir) has \(rootFiles.Len()) root .ergo files; a package is one file"}
+	}
+	let root = fs.Files.ReadFile(rootFiles[0]) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(rootFiles[0])"}
+	}
+	let mut pkgs = []Source{Source{Path: "prog", Text: root}}
+	for folder in driver.Folders(clean) {
+		if folder == clean {
+			continue
+		}
+		let files = driver.SourcesOf(folder)
+		if files.Len() == 0 {
+			continue
+		}
+		if files.Len() > 1 {
+			return os.Exit{Code: 1, Message: "nb2: -pkg-dir \(name): the package in \(folder) has \(files.Len()) .ergo files; a package is one file"}
+		}
+		let text = fs.Files.ReadFile(files[0]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return os.Exit{Code: 1, Message: "nb2: cannot read \(files[0])"}
+		}
+		pkgs = pkgs.Append(Source{Path: "prog/" + folder[clean.Len()+1:folder.Len()], Text: text})
+	}
+	let result = if strings.Contains(root, "func main()") { "main" } else { agree.ResultOf(root) }
+	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
+}
+
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock {
 	let mut dir = ""
 	let mut extra = []entry{}
@@ -393,6 +483,12 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			// touched for CALL: a program with func main() runs as build's does.
 			let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
+		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
+			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
+			case pkgDirRefused as r:
+				return os.Exit{Code: 2, Message: "nb2: " + r.Why}
+			}
+			extra = extra.Append(try pkgDirEntry(pkgName, pkgDir))
 		} else {
 			return usage()
 		}
@@ -436,6 +532,10 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		try goRoute(dir+"/goroute", es)
 		return
 	}
+	// A program the checker refuses is no row: it is reported, no route
+	// writes its output, and the command fails once every program is run.
+	let mut invalid = []string{}
+	let mut kept = []entry{}
 	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
 		let mut all = strings.NewBuilder()
 		for p in e.pkgs {
@@ -443,7 +543,16 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
 		let prog = lowered(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo") catch {
+		case nb2.CheckFailed as c:
+			for f in c.Findings {
+				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
+			}
+			for ext in []string{".nb2", ".native", ".native.why", ".native.rc", ".native.rc.why"} {
+				try drop(dir + "/" + e.name + ext)
+			}
+			continue
 		case fromcheck.Refused as r:
+			kept = kept.Append(e)
 			try write(dir+"/"+e.name+".nb2", "refused "+r.Why+"\n")
 			try drop(dir + "/" + e.name + ".native")
 			try write(dir+"/"+e.name+".native.why", "refused "+r.Why+"\n")
@@ -452,6 +561,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 			continue
 		}
+		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
@@ -463,7 +573,10 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		return
 	}
 	try write(dir+"/manifest.txt", manifest.String())
-	try goRoute(dir+"/goroute", es)
+	try goRoute(dir+"/goroute", kept)
+	if invalid.Len() > 0 {
+		return os.Exit{Code: 1, Message: strings.Join(invalid, "\n")}
+	}
 }
 
 // runtimeObjects is compiler/nativert's freestanding runtime compiled with
@@ -603,6 +716,8 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
 	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
+	case nb2.CheckFailed as c:
+		return os.Exit{Code: 1, Message: checkerLines(c)}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
@@ -702,9 +817,17 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read the program"}
 	}
-	if !r.Checked && r.Diagnostics.Len() > 0 {
-		let d = r.Diagnostics[0]
-		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
+	// gap is a score, so it lowers past a checker error; a package with a
+	// finding counts none of its functions as lowered.
+	let mut invalid = Map[string, string]{}
+	for f in r.Diagnostics {
+		io.Stdout.Println("refused by the checker: " + nb2.FindingLine(f) + " (lowering anyway; its package counts as refused)")
+		let at = filepath.Clean(filepath.Dir(filepath.AbsFrom(dir, f.File)))
+		for id in 0..int(driver.PackageCount(st)) {
+			if filepath.Clean(driver.PackageDir(st, uint32(id))) == at {
+				invalid = invalid.Put(driver.PackagePath(st, uint32(id)), "refused by the checker: "+nb2.FindingLine(f))
+			}
+		}
 	}
 	let rowsFile = filepath.Join([]string{filepath.Clean(st.Root), "std", "native.externs"})
 	let rowsText = fs.Files.ReadFile(rowsFile) catch {
@@ -730,8 +853,18 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expa
 	let mut order = []string{}
 	for pkg in s.ByPkg {
 		order = order.Append(pkg.Path)
-		low = low.Put(pkg.Path, pkg.Lowered)
-		why = why.Put(pkg.Path, pkg.Refusals)
+		match invalid.Get(pkg.Path) {
+		case option.Some as bad:
+			let mut rs = pkg.Refusals
+			for _ in 0..pkg.Lowered {
+				rs = rs.Append(backend.Refusal{Func: pkg.Path, Stage: "check", Node: "package", Lane: "CHECKER", Why: bad.Value})
+			}
+			low = low.Put(pkg.Path, 0)
+			why = why.Put(pkg.Path, rs)
+		case option.None:
+			low = low.Put(pkg.Path, pkg.Lowered)
+			why = why.Put(pkg.Path, pkg.Refusals)
+		}
 	}
 	let all = closure{name: "loaded", paths: order, compiled: []int{}}
 	for cl in []closure{all}.Concat(lists) {
@@ -895,6 +1028,8 @@ func main() fails os.Exit needs os.Ambient {
 			// DIR (import path PATH) of the module ROOT and run it in the
 			// interpreter, both forms (B*: compiler/nb2/nb2stage.sh).
 			let prog = nb2.Compile(args[1], args[2], []string{args[3]}, args[4], "main") catch {
+			case nb2.CheckFailed as c:
+				return os.Exit{Code: 1, Message: checkerLines(c)}
 			case fromcheck.Refused as r:
 				return os.Exit{Code: 1, Message: "nb2 stage: refused: " + r.Why}
 			}

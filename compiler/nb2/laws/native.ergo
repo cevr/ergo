@@ -18,6 +18,15 @@ let NativeCrash = 4
 
 let nativeExeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
+// unlinkBin removes a case's executable once it has run, so a law run leaves
+// no compiled binary behind; a removal that fails changes no verdict.
+func unlinkBin(binPath string) needs fs.Writes {
+	fs.Writes.Remove(binPath) catch {
+	case fs.NotFound:
+	case fs.Denied | fs.Failed:
+	}
+}
+
 // NativeResult is the outcome of compiling and running a law natively over its
 // input cases. FailCase is the 0-based index of the first disagreeing case, or
 // -1 when none or when the failure was a whole-binary defect.
@@ -236,6 +245,7 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
 	}
+	unlinkBin(binPath)
 	if r.Status == 0 && r.Stderr == "" {
 		let raw = strings.TrimSpace(r.Stdout)
 		if raw == "0" {
@@ -279,6 +289,7 @@ func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
 	}
+	unlinkBin(binPath)
 	if r.Status == 0 && r.Stderr == "" {
 		let raw = strings.TrimSpace(r.Stdout)
 		if raw == "0" {

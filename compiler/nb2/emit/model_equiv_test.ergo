@@ -393,7 +393,8 @@ law EmitScalarAndBranchMatchesInterpOnAmd64Model(seed int) {
 }
 
 // mutModelEmitter forwards every objfmt.Emitter form to amd64model.ModelEmitter,
-// optionally injecting a wrong sign-extension on narrow signed Loads or a wrong
+// optionally injecting a wrong sign-extension on narrow signed Loads and
+// Extends (a register home is extended, not loaded) or a wrong
 // branch target on JumpIf, so WrongSignExtendOrBranchTargetFailsModelLaw tests
 // that the equivalence law is non-vacuous over real emitFunc output.
 type mutModelEmitter {
@@ -453,7 +454,10 @@ func Shift(m mut mutModelEmitter, op int, dst uint8, src uint8) { m.inner.Shift(
 
 func ShiftImm(m mut mutModelEmitter, op int, dst uint8, n int) { m.inner.ShiftImm(op, dst, n) }
 
-func Extend(m mut mutModelEmitter, dst uint8, width int, signed bool) { m.inner.Extend(dst, width, signed) }
+func Extend(m mut mutModelEmitter, dst uint8, width int, signed bool) {
+	let s = if m.dropSignExtend && width < 8 && signed { false } else { signed }
+	m.inner.Extend(dst, width, s)
+}
 
 func Compare(m mut mutModelEmitter, lhs uint8, rhs uint8) { m.inner.Compare(lhs, rhs) }
 
@@ -529,7 +533,9 @@ func emitMutModelOk(p mir.Program, dropSignExtend bool, swapBranch bool, fromLab
 }
 
 test WrongSignExtendOrBranchTargetFailsModelLaw {
-	// Case 1: int64 -> int8 -> int64 on -5.
+	// Case 1: int64 -> int8 -> int64 on -5. The int8 local is block-local,
+	// so it lives in a register: the wrong sign extension reaches it
+	// through Extend.
 	let mut t1 = mir.NewTable()
 	let i8 = mir.Int(&t1, 1, true)
 	let f1 = mir.NewFunc("sext", 1, []int{mir.TInt, i8, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
@@ -550,6 +556,26 @@ test WrongSignExtendOrBranchTargetFailsModelLaw {
 	assert em1Bad
 	let (got1Bad, okM1Bad) = runModelScalar(me1Bad, []int{-5})
 	assert okM1Bad && got1Bad == uint64(251) && got1Bad != want1
+
+	// Case 3: an int8 parameter -> int64 on -5. A parameter keeps its
+	// stack slot, so the wrong sign extension reaches it through Load.
+	let mut t3 = mir.NewTable()
+	let p8 = mir.Int(&t3, 1, true)
+	let f3 = mir.NewFunc("sextParam", 1, []int{p8, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		meIns(mir.OConv, 1, 0, -1, -1, 0),
+		meIns(mir.ORet, -1, 1, -1, -1, 0),
+	}, 0)
+	let p3 = mir.Program{Types: t3, Funcs: []mir.Func{f3}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (want3, okI3) = runInterpScalar(p3, []int{-5})
+	assert okI3 && want3 == bits.Unsigned64(int64(-5))
+	let (me3Ok, em3Ok) = emitModelOk(p3)
+	assert em3Ok
+	let (got3Ok, okM3) = runModelScalar(me3Ok, []int{-5})
+	assert okM3 && got3Ok == want3
+	let (me3Bad, em3Bad) = emitMutModelOk(p3, true, false, uint32(0), uint32(0))
+	assert em3Bad
+	let (got3Bad, okM3Bad) = runModelScalar(me3Bad, []int{-5})
+	assert okM3Bad && got3Bad == uint64(251) && got3Bad != want3
 
 	// Case 2: OBranch(cond, L_then=0, L_else=1) returning a vs b on (true, 111, 222).
 	let t2 = mir.NewTable()

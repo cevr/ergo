@@ -139,6 +139,9 @@ func main() needs os.Ambient | go.Foreign {
 		case fromcheck.Refused as r:
 			refuse(r.Why)
 			return
+		case nb2.CheckFailed as c:
+			refuse("by the checker: " + nb2.FindingLine(c.Findings[0]))
+			return
 		}
 		let bad = mir.ProgramLayoutErrs(prog)
 		if bad.Len() > 0 {

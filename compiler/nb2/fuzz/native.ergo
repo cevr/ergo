@@ -10,6 +10,15 @@ import strings
 
 let nativeBinMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
+// unlinkBin removes a fuzz case's executable once it has run, so a sweep
+// leaves no compiled binary behind; a removal that fails changes no outcome.
+func unlinkBin(binName string) needs fs.Writes {
+	fs.Writes.Remove(binName) catch {
+	case fs.NotFound:
+	case fs.Denied | fs.Failed:
+	}
+}
+
 // NativeSummary reports the outcome counts of running compiler/nb2/interp
 // against compiler/nb2/emit across a seeded sweep. Refused seeds are never
 // counted as agreement.
@@ -40,8 +49,10 @@ func runNativeImage(p mir.Program, image []byte) Outcome needs fs.Writes | exec.
 	}
 	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=1", "--", dir + "/" + binName}).WithEnv("PATH", "/usr/bin:/bin")) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
+		unlinkBin(binName)
 		return Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: "native: failed to execute", Out: ""}
 	}
+	unlinkBin(binName)
 	if r.Status == 0 && r.Stderr == "" {
 		let raw = strings.TrimSuffix(r.Stdout, "\n")
 		let f = p.Funcs[p.Entry]

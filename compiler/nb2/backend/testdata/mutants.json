@@ -430,6 +430,16 @@
       "to": "\t\t} else if ins.Op == mir.OConv && ins.B == 2 && ins.K >= 0 && ins.K < snap.Strs.Len() {\n",
       "rule": "The trimmed probe program keeps each checked conversion's fault text (mir.OConv B 1 reads Strs[K]), so the self score never indexes past it.",
       "killers": ["compiler/nb2/backend:SelfScoreProbesCheckedConversion"]
+    },
+    {
+      "name": "nb2-backend-links-gate-by-closure",
+      "origin": "wf10 NB2-LINK r25",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "wholeTier",
+      "from": "\tif real && t.Whole.Len() == 0 && t.Undefined.Len() == 0 {\n",
+      "to": "\tif real && before+t.Counted.Len()+t.Globals.Len()+t.Whole.Len() == 0 && t.Undefined.Len() == 0 && reach.ExternsTotal == reach.ExternsBound {\n",
+      "rule": "A real whole program links on its own object: closure rows main never reaches do not stop links yes.",
+      "killers": ["compiler/nb2/backend:RealProgramLinksWithClosureRowsOutsideIt"]
     }
   ]
 }

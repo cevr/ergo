@@ -260,6 +260,48 @@
       "to": "\tlet half = if t.Kind == mir.KUint && t.Width == 8 { int(uint64(n) / uint64(2)) } else { n / 2 }\n",
       "rule": "intCandidates reads a uint64 value >= 2^63 held in an int's bits via bits.Unsigned64 so shrinking does not fault.",
       "killers": ["compiler/nb2/laws:law:ShrinkInputShrinksHighUint64"]
+    },
+    {
+      "name": "nb2-laws-unlinks-bin",
+      "origin": "wf10 U-STORE-NB2-SCRATCH-CAP",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "unlinkBin",
+      "from": "\tfs.Writes.Remove(binPath) catch {\n",
+      "to": "\tfs.Writes.Remove(binPath + \".kept\") catch {\n",
+      "rule": "A law's native case removes its compiled executable once prlimit has run it, so a run leaves no ELF binary behind.",
+      "killers": ["compiler/nb2/laws:NativeCaseUnlinksBinary"]
+    },
+    {
+      "name": "nb2-laws-slot-closer-skipped",
+      "origin": "wf10 V-NB2-LAWS-SLOT-PROVIDER-RELEASE",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "wrapBareCtorLaw",
+      "from": "\t\tcode = code.Concat(closeIns)\n\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t} else {\n",
+      "to": "\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t} else {\n",
+      "rule": "wrapBareCtorLaw releases a provider its constructor made with one call of its Close after the law returns, so a passing or refuted case owns nothing past its end.",
+      "killers": ["compiler/nb2/laws:SlotProviderCloserRunsEveryCase"]
+    },
+    {
+      "name": "nb2-laws-slot-closer-fallible-return-skipped",
+      "origin": "wf10 V-NB2-LAWS-SLOT-PROVIDER-RELEASE",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "wrapBareCtorLaw",
+      "from": "\t\tcode = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: 0, C: failLocal, K: 0, F: 0.0, Xs: fullLawArgs, S: \"\"})\n\t\tcode = code.Concat(closeIns)\n\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n",
+      "to": "\t\tcode = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: 0, C: failLocal, K: 0, F: 0.0, Xs: fullLawArgs, S: \"\"})\n\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n",
+      "rule": "wrapBareCtorLaw releases the provider on the success path of a law whose failure can escape too: the case that returns releases it exactly as the case that fails does.",
+      "killers": [
+        "compiler/nb2/laws:SlotProviderCloserRunsEveryCase"
+      ]
+    },
+    {
+      "name": "nb2-laws-slot-closer-fail-path-skipped",
+      "origin": "wf10 V-NB2-LAWS-SLOT-PROVIDER-RELEASE",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "wrapBareCtorLaw",
+      "from": "\t\tcode = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t\tcode = code.Concat(closeIns)\n\t\tlet tagLocal = locals.Len()\n",
+      "to": "\t\tcode = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t\tlet tagLocal = locals.Len()\n",
+      "rule": "wrapBareCtorLaw releases the case's provider on the path where the law's failure escapes too: a case that fails leaves no resource behind.",
+      "killers": ["compiler/nb2/laws:SlotProviderCloserRunsEveryCase"]
     }
   ]
 }

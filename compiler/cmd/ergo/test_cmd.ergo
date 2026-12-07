@@ -34,6 +34,7 @@ type TestOptions {
 	Trace         bool,
 	Tapes         bool,
 	EvalKinds     bool,
+	Reach         bool,
 	Help          bool,
 	HelpAll       bool,
 }
@@ -64,6 +65,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 		Trace:         false,
 		Tapes:         false,
 		EvalKinds:     false,
+		Reach:         false,
 		Help:          false,
 		HelpAll:       false,
 	}
@@ -134,6 +136,11 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			if arg == "--eval-kinds" {
 				opts.EvalKinds = true
+				i = i + 1
+				continue
+			}
+			if arg == "--reach" {
+				opts.Reach = true
 				i = i + 1
 				continue
 			}
@@ -505,6 +512,9 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		case testexec.Undecided as u:
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 			continue
+		}
+		if opts.Reach {
+			io.Stderr.Eprint(a.Reach)
 		}
 		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 	}
