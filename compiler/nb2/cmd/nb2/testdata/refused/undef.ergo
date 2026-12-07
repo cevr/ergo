@@ -1,0 +1,3 @@
+func Main(argc int) int {
+	argc + nope
+}

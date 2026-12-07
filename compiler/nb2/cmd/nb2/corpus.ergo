@@ -1,0 +1,42 @@
+import compiler/check/modcheck
+import compiler/nb2
+import compiler/nb2/fromcheck
+import fs
+import fstest
+
+// dropCorpusSources removes the source folder an earlier run left, so a
+// folder filled again holds only the sources this run writes and the
+// checker reads one declaration per name.
+func dropCorpusSources(src string) needs fs.Files | fs.Writes {
+	fs.RemoveAll(src) catch {
+	case fs.Denied | fs.Failed:
+	}
+}
+
+// CorpusReusedOutReplacesStaleSource: checkSources clears the source folder
+// an earlier run left, so a reused OUT holds one declaration and the checker
+// does not refuse the entry "Main is already declared".
+test CorpusReusedOutReplacesStaleSource {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/out/src/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/out/src/demo/prog.ergo", "func Main(argc int) string { \"stale\" }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let mut ok = true
+	with context { fs.Files: mem, fs.Writes: mem, modcheck.Expander: modcheck.NoDerives } {
+		let fresh = "func Main(argc int) string { \"fresh\" }\n"
+		checkSources("/out/src/demo", "", []Source{Source{Path: "prog", Text: fresh}}, "demo.ergo") catch {
+		case nb2.CheckFailed:
+			ok = false
+		case fromcheck.Refused:
+			ok = false
+		}
+	}
+	assert ok
+}
