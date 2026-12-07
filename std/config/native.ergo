@@ -2,7 +2,6 @@
 // (docs/specs/native-backend/std-externs.md). The law holds it equal to
 // runtime/v1's ConfigFlagKey on the Go route.
 
-import base64
 import strings
 import utf8
 
@@ -59,17 +58,6 @@ func envKeyBody(rest string) string {
 	}
 	strings.Join(parts, ".")
 }
-
-// Single-argument base64 forwarders for std/native.externs (std/base64's
-// Encode and Decode are already pure Ergo; std/base64/** is outside this
-// unit's writable paths).
-func base64StdEncode(s string) string { base64.Encode(base64.StdEncoding, s) }
-
-func base64URLEncode(s string) string { base64.Encode(base64.URLEncoding, s) }
-
-func base64StdDecode(s string) string fails base64.Malformed { try base64.Decode(base64.StdEncoding, s) }
-
-func base64URLDecode(s string) string fails base64.Malformed { try base64.Decode(base64.URLEncoding, s) }
 
 // flagKeyBody is the key of the flag name: each "."-part's "-"-words
 // joined in camel case, each word but the first with its first rune in
