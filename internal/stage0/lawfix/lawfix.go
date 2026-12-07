@@ -177,9 +177,18 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 			continue
 		}
 		main := mainSubject(item.name, subjects)
+		// The anchor must be declared in a file of this run. A subject a
+		// content mapper generated lives in a __ergo_derive_*.ergo file the
+		// pass does not edit, so it has no home to move the law to: the law
+		// stays where it is and is reported, never moved to a guessed file.
+		to := fileOf[main.Decl]
+		if to == nil {
+			res.Unplaced = append(res.Unplaced, fmt.Sprintf("%s %s is not placed (anchor %s has no file in this run)", item.kind, item.name, declName(main.Decl)))
+			continue
+		}
 		put(main.Decl, item.decl)
-		home[item.decl] = main.File
-		mv.To = main.File.Name
+		home[item.decl] = to
+		mv.To = to.Name
 	}
 	// A helper stays where one of its users stays or arrives, so a second
 	// run moves nothing; else it goes beside its first user, where that
