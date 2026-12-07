@@ -1,0 +1,70 @@
+import os
+import strconv
+import strings
+
+// shard is the entries of es that shard i of k takes (nb2 corpus -shard
+// I/K, nb2agree.sh's jobs): those whose index is i modulo k, in es's
+// order. Shards 0 to k-1 split es: each entry falls in exactly one, and the
+// listed and generated programs of one kind spread over all of them.
+func shard[T](es []T, i int, k int) []T {
+	let mut out = []T{}
+	for j, e in es {
+		if j%k == i {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// ShardsSplitTheList: for every k from 1 to 64 and a seeded list, shards 0
+// to k-1 are pairwise disjoint, their union is the list, and each keeps
+// the list's order.
+law ShardsSplitTheList(seed int) {
+	let n = (seed%300 + 300) % 300
+	let mut xs = []int{}
+	for j in 0..n {
+		xs = xs.Append(j)
+	}
+	for k in 1..65 {
+		let mut seen = []int{}
+		for _ in 0..n {
+			seen = seen.Append(0)
+		}
+		for i in 0..k {
+			let mut last = -1
+			for x in shard(xs, i, k) {
+				if x <= last {
+					return false
+				}
+				last = x
+				seen[x] = seen[x] + 1
+			}
+		}
+		for c in seen {
+			if c != 1 {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// shardFlag reads -shard's I/K: shard I of K, 0 <= I < K.
+func shardFlag(s string) (int, int) fails os.Exit {
+	let slash = strings.Index(s, "/")
+	if slash <= 0 {
+		fail usage()
+	}
+	let i = strconv.Atoi(s[0:slash]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		fail usage()
+	}
+	let k = strconv.Atoi(s[slash+1 : s.Len()]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		fail usage()
+	}
+	if i < 0 || k < 1 || i >= k {
+		fail usage()
+	}
+	(i, k)
+}

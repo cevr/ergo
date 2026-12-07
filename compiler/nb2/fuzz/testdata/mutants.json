@@ -230,6 +230,16 @@
       "to": "\tloadTo(*c, e, x, v, 0, size, true)",
       "rule": "intText extends an unsigned value with zeroes (its extern is utoa), never from its sign bit.",
       "killers": ["compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"]
+    },
+    {
+      "name": "conv-nb2-fuzz-newrng-checked-uint64",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/nb2/fuzz/gen.ergo",
+      "decl": "newRng",
+      "from": "\tlet x = bits.Unsigned64(int64(seed)) ^ c\n",
+      "to": "\tlet x = uint64(seed) ^ c\n",
+      "rule": "newRng mixes a signed int seed into uint64 bits with bits.Unsigned64 so negative seeds do not fault.",
+      "killers": ["compiler/nb2/fuzz:law:GenAcceptsNegativeSeed"]
     }
   ]
 }

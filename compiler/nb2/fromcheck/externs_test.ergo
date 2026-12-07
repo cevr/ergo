@@ -1,0 +1,70 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+
+let appendStrSrc = "extern go append func appendElem[T](xs []T, x T) []T\n\nextern go len func sliceLen[T](xs []T) int\n\nfunc Main(argc int) int {\n\tlet xs = appendElem(appendElem([]string{}, \"a\"), \"bb\")\n\tif xs[1] == \"bb\" { sliceLen(xs) * 10 } else { sliceLen(xs) }\n}\n"
+
+// AppendOfAStringElementIsAnElement: 2026-12-04, builtinFunc lowered
+// Go's append of a string onto any slice as append([]byte, s...), so
+// appendElem[string] (collections.Map over a string result) added the
+// string's bytes to a []string: the interpreter read empty strings and the
+// counted native tier crashed (NB2-LINK F3; N-DS-STDCORPUS-J 1).
+test AppendOfAStringElementIsAnElement {
+	assert mainRunsTo(appendStrSrc, 20)
+}
+
+let arenaTakeSrc = "extern go github.com/cevr/ergo/runtime/v1.ArenaValue type cell[T] { Value T }\n\nextern go github.com/cevr/ergo/runtime/v1.ArenaTake func take[T](s mut cell[T]) T\n\nfunc Main(argc int) int {\n\tlet mut c = cell[string]{\"kept-\" + \"\\(argc)\"}\n\tlet v = take(&c)\n\tlet empty = if c.Value == \"\" { 1 } else { 0 }\n\tlet got = if v == \"kept-1\" { 40 } else { 0 }\n\tempty + got + 1\n}\n"
+
+// arenaTakeTakesItsCell is whether the ArenaTake test program lowers and
+// its Main(1) gives 42 on the interpreter: the cell reads empty after the
+// take and the taken value is intact (nb2agree's arenatake_rc holds the
+// counted forms to no leak).
+func arenaTakeTakesItsCell() bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/p.ergo", arenaTakeSrc) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused:
+			return false
+		}
+		let args = []interp.V{interp.IntV(1)}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, args)
+		res.Kind == interp.RValue && res.V.N == 42
+	}
+}
+
+// ArenaTakeEmptiesItsSlot: runtime/v1.ArenaTake's intrinsic lowering reads
+// the cell's value and stores the cell's zero (OField, OZero, OSetField),
+// so the value leaves with the one count its result holds. It agrees with
+// the interpreter's general path on the shape it handles: the cell reads
+// empty after the take. Mutant nb2-arena-take-clears-slot (storing the
+// value back) reads a non-empty cell and answers 41.
+law ArenaTakeEmptiesItsSlot() {
+	arenaTakeTakesItsCell()
+}

@@ -4,13 +4,14 @@
 // provides a well-formedness verifier, a readable MIR formatter, an
 // op-removal shrinker, and a two-route differential agreement hook.
 
+import bits
 import compiler/nb2/mir
 
 type rng { s uint64 }
 
 func newRng(seed int) rng {
 	let c uint64 = 11400714819323198485
-	let x = uint64(seed) ^ c
+	let x = bits.Unsigned64(int64(seed)) ^ c
 	rng{if x == uint64(0) { uint64(6840423706236263100) } else { x }}
 }
 
@@ -1789,4 +1790,13 @@ func Gen(seed int, size int) mir.Program {
 	let f1 = buildMidFunc(tab, ts, &r, sz, leafP1Ty)
 	let f2 = buildMainFunc(tab, ts, &r, sz, leafP1Ty, 5, allowDefect)
 	mir.Program{Types: tab, Funcs: []mir.Func{f0, f1, f2}, Strs: strs, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// GenAcceptsNegativeSeed: Gen accepts any negative seed as bits and
+// produces a verified program.
+law GenAcceptsNegativeSeed(seed int) {
+	let hiBit uint64 = 0x8000000000000000
+	let s = int(bits.Signed64(bits.Unsigned64(int64(seed)) | hiBit))
+	let p = Gen(s, 4)
+	p.Funcs.Len() > 0 && Verify(p).Len() == 0
 }

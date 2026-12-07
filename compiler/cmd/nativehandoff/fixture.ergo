@@ -1,3 +1,4 @@
+import bits
 import compiler/ir
 import compiler/ir/handoff
 import slices
@@ -62,7 +63,7 @@ func le32(s string, off int) uint32 {
 }
 
 func seedConstants(seed int) (uint32, uint32) {
-	let s = uint32(seed)
+	let s = uint32(bits.Unsigned64(int64(seed)) & 0xffffffff)
 	let k1 = uint32(101) + (s*uint32(37))%uint32(997)
 	let k2 = uint32(257) + (s*uint32(73))%uint32(991)
 	(k1, k2)

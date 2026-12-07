@@ -2323,13 +2323,13 @@ case unused internal/selfhostcheck/testdata/bind/wired.ergo
 case unused std/api/api.ergo
 case unused std/archive/archive.ergo
 case unused std/bench/stats.ergo
+case unused std/bits/intbits.ergo
 case unused std/cache/cache.ergo
 case unused std/codec/codec.ergo
 case unused std/codegraph/codegraph.ergo
 case unused std/collections/collections.ergo
 case unused std/color/names.ergo
 case unused std/content/content.ergo
-case unused std/crc32/crc32.ergo
 case unused std/crc32/native.ergo
 case unused std/cron/expr.ergo
 case unused std/decimal/u128.ergo

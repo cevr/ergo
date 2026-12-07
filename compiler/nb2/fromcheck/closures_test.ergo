@@ -89,3 +89,39 @@ test WritesAfterCaptureShareASlot {
 		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam slot; viaParam shares; leaves slot; leaves shares"
 	}
 }
+
+let namedFnLib = "type Mapper func(x int) int\n\nfunc Apply(f Mapper, x int) int { f(x) + 1 }\n"
+
+let namedFnMain = "import m/lib\n\ntype Step func(x int) int\n\nfunc double(x int) int { x * 2 }\n\nfunc Main(argc int) int {\n\tlet f Step = double\n\tlet g lib.Mapper = double\n\tf(10) + g(5) + lib.Apply(double, 3)\n}\n"
+
+// NamedFunctionTypeIsItsSignature: 2026-12-04, a value of a named function
+// type (type Mapper func(x int) int) was refused at its call ("closure: a
+// function value of type kind 2"; Go 42; refusals_s/kind10_fn): sigOf
+// read only a signature, not a name for one.
+test NamedFunctionTypeIsItsSignature {
+	assert packagesRunTo([]string{".", "./lib"}, []string{namedFnMain, namedFnLib}, 37)
+}
+
+let mutParamSrc = "type B { n int }\n\ntype E { N int }\n\nfunc push(b mut B) { b.n = b.n*10 + 7 }\n\nfunc Main(argc int) int {\n\tlet mut b = B{0}\n\tlet f = func(x mut B, k int) fails E {\n\t\tx.n = x.n*10 + k\n\t\tif k > 1 {\n\t\t\treturn E{k}\n\t\t}\n\t}\n\tf(&b, 1) catch { case E: }\n\tf(&b, 2) catch { case E: }\n\tlet g = push\n\tg(&b)\n\tb.n\n}\n"
+
+// MutParameterOfAFunctionValueIsThePlace: 2026-12-04, a function value
+// with a mut parameter (func(x mut B), a literal or a named function) was
+// refused ("type: a function value with a mut parameter"; Go 1;
+// refusals_s/mut_param_fn). It takes a ref to the caller's place, Go's
+// pointer, and a write before a failure stays in the place, as Go's does.
+test MutParameterOfAFunctionValueIsThePlace {
+	assert mainRunsTo(mutParamSrc, 127)
+}
+
+let seqLib = "type Seq[T own] func(yield func(v T) bool)\n\nfunc Of[T](a T, b T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tif yield(a) {\n\t\t\tlet _ = yield(b)\n\t\t}\n\t})\n}\n"
+
+let seqMain = "import m/lib\n\nfunc Main(argc int) int {\n\tlet mut n = 0\n\tlet s = lib.Of(1, 2)\n\ts(func(v int) bool {\n\t\tn = n + v\n\t\ttrue\n\t})\n\tn = n + 10\n\tn\n}\n"
+
+// LiteralPassedToAnImportedFunctionTypeStays: 2026-12-04, a literal
+// passed to a value of a function type another package names
+// (collections.Seq[int]) was not proved to stay, so its capture of a let
+// mut written after it was refused ("a frame nb2 cannot prove
+// non-escaping captures n"; Go 16; refusals_s/seq_mut_capture).
+test LiteralPassedToAnImportedFunctionTypeStays {
+	assert packagesRunTo([]string{".", "./lib"}, []string{seqMain, seqLib}, 13)
+}

@@ -641,11 +641,12 @@ func boxable(f mir.Func, n int) bool { n >= 0 && f.Params-n <= 1 }
 // the value. The runtime calls closures this way, knowing the values
 // only by address (ergo_call_closure).
 func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
-	let f = c.P.Funcs[fi]
+	// fi's record is read in place, field by field: binding it would copy
+	// its blocks and locals whole (the value rule's V2), once per thunk.
 	let tab = c.P.Types
-	let own = f.Params-n == 1
-	let pts = if own { []int{f.Locals[f.Params-1]} } else { []int{} }
-	let s = shapeOf(tab, f.Result, thunkFails(c.P, fi))
+	let own = c.P.Funcs[fi].Params-n == 1
+	let pts = if own { []int{c.P.Funcs[fi].Locals[c.P.Funcs[fi].Params-1]} } else { []int{} }
+	let s = shapeOf(tab, c.P.Funcs[fi].Result, thunkFails(c.P, fi))
 	let (slots, area) = planOf(tab, pts, 1, c.regs.args.Len())
 	let shape = objfmt.FrameShape{Bytes: uint32(48), Calls: true}
 	let fr = c.regs.frame

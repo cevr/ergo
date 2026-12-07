@@ -46,6 +46,7 @@ type CallFrame {
 	SlotBase     uint32,
 	SlotCount    uint32,
 	CatchBase    uint32,
+	IterBase     uint32,
 	TypeArgStart uint32,
 	TypeArgCount uint32,
 	ClosureIdx   uint32,
@@ -280,6 +281,7 @@ func pushFnFrame(prog Program, vm mut VM, fnIdx uint32, args []Val, targs []uint
 		SlotBase:     slotBase,
 		SlotCount:    slotCnt,
 		CatchBase:    uint32(vm.Catches.Len()),
+		IterBase:     uint32(vm.Iters.Len()),
 		TypeArgStart: taStart,
 		TypeArgCount: uint32(targs.Len()),
 		ClosureIdx:   closureIdx,
@@ -299,6 +301,13 @@ func popTopFrame(prog mut Program, vm mut VM) {
 	}
 	if int(fr.CatchBase) <= vm.Catches.Len() {
 		vm.Catches = vm.Catches[0:int(fr.CatchBase)]
+	}
+	// A frame that ends from inside a range loop leaves its iterators;
+	// they end with it, so the caller's loop steps its own.
+	for vm.Iters.Len() > int(fr.IterBase) {
+		let top = vm.Iters.Len() - 1
+		ReleaseVal(&prog.Arena, vm.Iters[top].Container)
+		vm.Iters = vm.Iters[0:top]
 	}
 	if int(fr.TypeArgStart) <= vm.FrameTypeArgs.Len() {
 		vm.FrameTypeArgs = vm.FrameTypeArgs[0:int(fr.TypeArgStart)]

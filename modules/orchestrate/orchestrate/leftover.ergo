@@ -220,6 +220,18 @@ func lifecycle(state State, env Envelope, evs []Event) []Event fails InvalidInpu
 			out = out.Append(ReviewWasSet{try ownerReview(state, UnitThing(e.Unit), e.To, env.Actor, env.At, "transferred")})
 		case CommitmentWasAssigned as e:
 			out = out.Append(ReviewWasSet{try ownerReview(state, CommitmentThing(e.ID), e.Owner, env.Actor, env.At, "assigned")})
+		case LedgerEventAppended as e:
+			match MoveOf(e.Event) {
+			case option.Some[LedgerMove] as m:
+				match m.Value {
+				case CommitmentWasReleased as r:
+					out = out.Append(ReviewWasSet{try ownerReview(state, CommitmentThing(r.ID), env.Actor, env.Actor, env.At, "released: "+r.Why)})
+				case CommitmentWasReopened as r:
+					out = out.Append(ReviewWasSet{try openReview(CommitmentThing(r.ID), env.Actor, env.Actor, env.At, "reopened: "+r.Why, ThingRepo(after, CommitmentThing(r.ID)))})
+				case QueueWasReplaced | CommitmentWasSet:
+				}
+			case option.None:
+			}
 		case UnitWasClosed as e:
 			match env.Command {
 			case CloseUnit as c:
@@ -510,6 +522,10 @@ func CommandThings(cmd Command) []ThingRef {
 		[]ThingRef{UnitThing(c.Unit)}
 	case AssignCommitment as c:
 		[]ThingRef{CommitmentThing(c.ID)}
+	case ReleaseCommitment as c:
+		[]ThingRef{CommitmentThing(c.ID)}
+	case ReopenCommitment as c:
+		[]ThingRef{CommitmentThing(c.ID)}
 	case SetRun as c:
 		[]ThingRef{RunThing(c.Repo, c.Run)}
 	case CloseRun as c:
@@ -737,6 +753,25 @@ func foldLeftoverModel(evs []Event) leftoverModel {
 			m = modelEnd(m, CommitmentThing(e.ID), false)
 		case CommitmentWasWithdrawn as e:
 			m = modelEnd(m, CommitmentThing(e.ID), false)
+		case LedgerEventAppended as e:
+			let t = match MoveOf(e.Event) {
+			case option.Some[LedgerMove] as mv:
+				match mv.Value {
+				case CommitmentWasReopened as r:
+					CommitmentThing(r.ID)
+				case QueueWasReplaced | CommitmentWasSet | CommitmentWasReleased:
+					continue
+				}
+			case option.None:
+				continue
+			}
+			let mut kept = []ThingRef{}
+			for x in m.EndedNotLanded {
+				if x != t {
+					kept = kept.Append(x)
+				}
+			}
+			m = leftoverModel{..m, EndedNotLanded: kept}
 		case QueueRemoved as e:
 			m = modelEnd(m, QueueThing(e.Key), false)
 		case QuestionWasAnswered as e:
@@ -997,6 +1032,18 @@ func openedThing(ev Event) option.Option[ThingRef] {
 		option.Some[ThingRef]{UnitThing(e.Key)}
 	case CommitmentAdded as e:
 		option.Some[ThingRef]{CommitmentThing(e.ID)}
+	case LedgerEventAppended as e:
+		match MoveOf(e.Event) {
+		case option.Some[LedgerMove] as m:
+			match m.Value {
+			case CommitmentWasReopened as r:
+				option.Some[ThingRef]{CommitmentThing(r.ID)}
+			case QueueWasReplaced | CommitmentWasSet | CommitmentWasReleased:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
 	case QueueUpserted as e:
 		option.Some[ThingRef]{QueueThing(e.Item.Key)}
 	case QuestionAsked as e:

@@ -145,7 +145,7 @@ func yieldFunc(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, key string, keys []int
 	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TBool, []int{}, []mir.Ins{}, 0))
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, i)
-	let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: fb.result, failset: fb.failset, open: false, params: 0, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}}
+	let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: fb.result, failset: fb.failset, open: false, params: 0, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, take: noTake}
 	for j, o in held {
 		let l = newLocal(&cfb, fb.locals[o])
 		cfb.vars = cfb.vars.Put(keys[j], l)

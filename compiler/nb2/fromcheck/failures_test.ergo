@@ -7,3 +7,43 @@ let partialCatchSrc = "type A { N int }\n\ntype B { N int }\n\nfunc bottom(n int
 test PartialCatchPassesTheRestOn {
 	assert mainRunsTo(partialCatchSrc, 22)
 }
+
+let catchWithSrc = "type E { N int }\n\nfunc f(n int) int fails E {\n\tif n > 2 {\n\t\treturn E{n}\n\t}\n\tn\n}\n\nfunc Main(argc int) int {\n\tlet v = with context { } { f(argc + 5) } catch { case E as e: e.N * 10 }\n\tv\n}\n"
+
+// CatchOverAWithTakesItsBlocksFailures: 2026-12-04, with C { f() } catch
+// { case E: … } put its handler on the with call, so f's failure inside
+// the block took a handler of its own and passed E on to the enclosing
+// function (refused "try: failure E is not in the function's fails row";
+// Go 60; std gen's run, refusals_s/lit_try_fails).
+test CatchOverAWithTakesItsBlocksFailures {
+	assert mainRunsTo(catchWithSrc, 60)
+}
+let rowParamTrySrc = "type A { N int }\n\ntype B { N int }\n\ntype C { N int }\n\nfunc inner(n int) int fails A | B {\n\tif n > 0 {\n\t\tfail A{N: n}\n\t}\n\tfail B{N: n}\n}\n\nfunc run[T, E](f func() T fails E) T fails E | C {\n\tlet v = try f()\n\tv\n}\n\nfunc Main(argc int) int {\n\tlet v = run() {\n\t\ttry inner(argc)\n\t} catch {\n\tcase A as a:\n\t\ta.N\n\tcase B as b:\n\t\tb.N\n\tcase C as c:\n\t\tc.N\n\t}\n\tv\n}\n"
+
+let unionCatchSrc = "type RateLimited { N int }\n\ntype Overloaded { N int }\n\ntype Failure = RateLimited | Overloaded\n\nfunc ask(n int) int fails RateLimited | Overloaded {\n\tif n > 0 {\n\t\tfail RateLimited{N: 7}\n\t}\n\tfail Overloaded{N: 9}\n}\n\nfunc name(f Failure) int {\n\tmatch f {\n\tcase RateLimited as r:\n\t\tr.N\n\tcase Overloaded as o:\n\t\to.N\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet v = ask(argc) catch {\n\tcase Failure as f:\n\t\tname(f)\n\t}\n\tlet w = ask(argc) catch {\n\tcase Failure:\n\t\t1\n\t}\n\tv + w\n}\n"
+
+// FailuresShapeAgreesWithTheInterpreter: 2026-12-06, the shapes this
+// lowering handles, each lowered by fromcheck and run by the interpreter's
+// general path to the value the Go route gives: a trailing block whose
+// generic callee's fails row is the row parameter E next to a concrete
+// failure (sql.Transaction[T, E, R] of a block with a bare try; an empty E
+// refused "try: failure Closed is not in the function's fails row",
+// stdcorpus/s/sqltest), a catch arm naming a union type (llm.Failure of a
+// Generate whose row holds each variant; refused "catch: Failure is not a
+// failure of the call", stdcorpus/s/llm_mem): the arm takes each variant
+// the call can fail with and binds the failure at the union (rows.md,
+// Catch 9), and the same arm over a union of another package (case
+// lib.Failure: and case lib.Failure as f:, its failure taken back into the
+// import; the unbound arm was refused because its name was resolved at the
+// package name, where no use is recorded).
+law FailuresShapeAgreesWithTheInterpreter() {
+	mainRunsTo(rowParamTrySrc, 1) && mainRunsTo(unionCatchSrc, 8) && packagesRunTo([]string{".", "./lib"}, []string{crossPkgMain, crossPkgLib}, 9)
+}
+
+let crossPkgLib = "type Refusal { Why string }\n\ntype Bad { N int }\n\ntype Worse { N int }\n\ntype Failure = Bad | Worse\n\nfunc Calc(n int) int fails Refusal {\n\tif n > 0 {\n\t\tfail Refusal{Why: \"no\"}\n\t}\n\tn\n}\n\nfunc Ask(n int) int fails Bad | Worse {\n\tif n > 0 {\n\t\tfail Bad{N: n}\n\t}\n\tfail Worse{N: 9}\n}\n\nfunc Weight(f Failure) int {\n\tmatch f {\n\tcase Bad as b:\n\t\tb.N\n\tcase Worse as w:\n\t\tw.N\n\t}\n}\n"
+
+let crossPkgMain = "import m/lib\n\nfunc Main(argc int) int {\n\tlet a = lib.Calc(argc) catch {\n\tcase lib.Refusal as r:\n\t\tif r.Why == \"no\" { 3 } else { 0 }\n\t}\n\tlet b = lib.Calc(0) catch {\n\tcase lib.Refusal:\n\t\t4\n\t}\n\tlet c = lib.Ask(argc) catch {\n\tcase lib.Failure as f:\n\t\tlib.Weight(f)\n\t}\n\tlet d = lib.Ask(0) catch {\n\tcase lib.Failure:\n\t\t5\n\t}\n\ta + b + c + d\n}\n"
+
+// crossPkgMain catches the failures of an imported package: lib.Refusal's,
+// and lib.Failure's (a union, bound and unbound), the bound one taken back
+// into the import through lib.Weight.
