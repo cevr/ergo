@@ -115,12 +115,10 @@ observation() {
 	stdout=$(cat "$3")
 	if [ "$2" = 2 ] && grep -qx 'fatal error: stack overflow' "$4"; then
 		printf '%s\n' "stack overflow|$stdout"
-	elif [ "$1" = main ]; then
+	elif [ "$1" = main ] || { [ "$2" != 0 ] && ! { [ "$2" = 2 ] && grep -q '^panic: ' "$4"; }; }; then
 		printf '%s\n' "exit $2 $first|$stdout"
 	elif [ "$2" = 2 ] && grep -q '^panic: ' "$4"; then
 		printf '%s\n' "defect"
-	elif [ "$2" != 0 ]; then
-		printf '%s\n' "exit $2 $first|$stdout"
 	else
 		printf '%s\n' "value $stdout"
 	fi
