@@ -3,12 +3,16 @@ import os
 import slices
 import strings
 
-// Run's host half (Host's Run) is Ergo over one primitive: rawRun below,
-// compiler/nativert's ergo_exec.c on the native route and runtime/v1/exec's
-// ExecHostRun on the Go route (internal/selfhostcheck
-// TestNativeHostPrimitivesAgreeWithGo holds the two equal). The body takes
-// the Host, the authority; RunBodyAgreesWithGo holds it equal to its Go
-// binding, goRun.
+// The host's commands are Ergo over primitives (compiler/nativert's
+// ergo_exec.c on the native route, their Go twins in runtime/v1/exec on
+// the Go route): Run over rawRun (internal/selfhostcheck
+// TestNativeHostPrimitivesAgreeWithGo holds the two equal), RunIn, Spawn,
+// PollDetached, WaitDetached and Replace over the raw primitives below
+// (runtime/v1/exec TestNativeExecPrimitivesAgreeWithGo). Each takes one
+// request (hostRequest) and gives a failure as a kind and an errno, which
+// the body names as the Go binding does; the law beside each body holds it
+// equal to that binding. Alive and Kill are primitives themselves, and the
+// confinement of a test's commands is Ergo over fs's rawConfine.
 
 // hostRun is runtime/v1/exec's ExecRun: the empty name is NotFound and an
 // environment entry with an empty key, a key holding "=" or NUL, or a value
@@ -16,7 +20,12 @@ import strings
 // the lookup on env's PATH and the start, each failure as Go's names it.
 // With one task the call has no stop, so the command's grace (which serves
 // only a stop) is not used.
-func hostRun(_ Host, name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed {
+func hostRun(_ Host, name string, args []string, env Map[string, string], dir string, stdin string, grace duration) Result fails NotFound | Denied | Failed {
+	try runBody(name, args, env, dir, stdin, grace)
+}
+
+// runBody is ExecRun's native body, hostRun without the Host.
+func runBody(name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed {
 	try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
 }
 
@@ -24,6 +33,17 @@ func hostRun(_ Host, name string, args []string, env Map[string, string], dir st
 // through that function value: the law, which holds no Host, gives it
 // rawRun itself.
 func runVia(name string, args []string, env Map[string, string], dir string, stdin string, run func(string) (int, string, string, int, int)) Result fails NotFound | Denied | Failed {
+	let (status, out, errText, kind, e) = run(try hostRequest(name, args, env, dir, stdin))
+	try commandFailed(name, dir, kind, e)
+	Result{Status: status, Stdout: out, Stderr: errText}
+}
+
+// hostRequest is the primitives' request for a command: each field its
+// length in decimal, ":" and its bytes; the name, the directory, the
+// standard input, env's PATH, the count of arguments, the arguments and
+// env's entries "k=v" by key. The empty name and a bad entry fail as
+// runtime/v1/exec's ExecCommand fails them.
+func hostRequest(name string, args []string, env Map[string, string], dir string, stdin string) string fails NotFound | Failed {
 	if name == "" {
 		fail NotFound{Name: name}
 	}
@@ -55,7 +75,14 @@ func runVia(name string, args []string, env Map[string, string], dir string, std
 		case option.None:
 		}
 	}
-	let (status, out, errText, kind, e) = run(req.String())
+	req.String()
+}
+
+// commandFailed fails the command name's failure of kind with errno e, as
+// Go's ExecCommand and execErr name it: 1 no program found, 2 one found
+// that may not run, 3 the directory (e 0: not a directory), 4 the start.
+// Kind 0 is no failure.
+func commandFailed(name string, dir string, kind int, e int) fails NotFound | Denied | Failed {
 	if kind == 1 {
 		fail NotFound{Name: name}
 	}
@@ -75,7 +102,6 @@ func runVia(name string, args []string, env Map[string, string], dir string, std
 		}
 		fail Failed{Name: name, Reason: os.ErrnoText(e)}
 	}
-	Result{Status: status, Stdout: out, Stderr: errText}
 }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRun func rawRun(req string) (int, string, string, int, int)
@@ -132,4 +158,62 @@ func runText(f func() Result fails NotFound | Denied | Failed) string {
 		return "Failed \(x.Name) \(x.Reason)"
 	}
 	"ran \(r.Status) \(r.Stdout.Len()):\(r.Stdout) \(r.Stderr)"
+}
+
+// confineBody is ExecConfine's native body: dir resolved in the folder
+// root (root itself for ""), then each argument read as a path relative to
+// it, over fs's primitive rawConfine; Denied names the first that leads
+// out.
+func confineBody(root string, dir string, args []string) string fails Denied {
+	let (d, ok) = rawConfine(root, if dir == "" { root } else { dir })
+	if !ok {
+		fail Denied{Name: dir}
+	}
+	for a in args {
+		let (_, inside) = rawConfine(root, if strings.HasPrefix(a, "/") { a } else { d + "/" + a })
+		if !inside {
+			fail Denied{Name: a}
+		}
+	}
+	d
+}
+
+// confineSinkBody is ExecConfineSink's native body: a file sink's path
+// resolved in the folder root, the empty path kept.
+func confineSinkBody(root string, path string) string fails Denied {
+	if path == "" {
+		return ""
+	}
+	let (p, ok) = rawConfine(root, path)
+	if !ok {
+		fail Denied{Name: path}
+	}
+	p
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostConfine func rawConfine(root string, path string) (string, bool)
+
+// ConfineBodiesAgreeWithGo: confineBody and confineSinkBody give what Go's
+// ExecConfine and ExecConfineSink give, Denied included, for the
+// directories, arguments and paths of seed k in a folder that need not
+// exist.
+law ConfineBodiesAgreeWithGo(k int) {
+	let paths = []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "-v", "x/../../y", "/nonexistent/loop-probe-xy", "sub"}
+	let n = paths.Len()
+	let at = func(j int) string { paths[((j%n)+n)%n] }
+	let root = "/nonexistent/loop-probe-x"
+	let dir = at(k)
+	let args = []string{at(k / n), at(k / (n * n))}
+	assert confinedText(func() string fails Denied { try confineBody(root, dir, args) }) == confinedText(func() string fails Denied { try confine(root, dir, args) })
+	assert confinedText(func() string fails Denied { try confineSinkBody(root, dir) }) == confinedText(func() string fails Denied { try confineSink(root, dir) })
+	true
+}
+
+// confinedText is f's answer as text.
+func confinedText(f func() string fails Denied) string {
+	let p = f() catch {
+	case Denied as d:
+		return "Denied \(d.Name)"
+	}
+	"in \(p)"
 }

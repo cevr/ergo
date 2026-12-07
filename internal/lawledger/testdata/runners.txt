@@ -1555,3 +1555,4 @@ queue ValuesBodyAgreesWithGo	none
 sha512 SumAgreesWithGo	none
 hmac HmacAgreesWithGo	none
 math NarrowAgreeWithGo	none
+exec ConfineBodiesAgreeWithGo	none

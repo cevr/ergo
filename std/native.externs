@@ -228,6 +228,13 @@ github.com/cevr/ergo/runtime/v1.IOEprint	c	ergo_io_eprint	string
 github.com/cevr/ergo/runtime/v1.IOLinesFailed	c	ergo_io_lines_failed	string	
 github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	c	ergo_io_stderr_is_terminal		bool
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	c	ergo_exec_run	string	int,string,string,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecAlive	c	ergo_exec_alive	int,int64	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecKill	c	ergo_exec_kill	int,int64,int64	
+github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave		
+github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
+github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
+github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
+github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
 # Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
 # operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
 # handles.ergo): a c row keyed by a handle type's Go target and an
