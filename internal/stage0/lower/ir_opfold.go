@@ -152,6 +152,11 @@ func foldBin(op string, l, r constant.Value, t *check.Basic) constant.Value {
 		default:
 			return nil
 		}
+		if (tok == token.MUL || tok == token.QUO) &&
+			(constant.Sign(l) == 0 && constant.Sign(r) < 0 ||
+				tok == token.MUL && constant.Sign(r) == 0 && constant.Sign(l) < 0) {
+			return nil
+		}
 		return foldFit(constant.BinaryOp(constant.ToFloat(l), tok, constant.ToFloat(r)), t)
 	}
 	return nil
@@ -166,6 +171,9 @@ func foldUn(op string, x constant.Value, t *check.Basic) constant.Value {
 	case op == "!" && t.Kind == check.Bool && x.Kind() == constant.Bool:
 		return constant.UnaryOp(token.NOT, x, 0)
 	case (op == "-" || op == "+") && (foldInteger(t) || t.Kind == check.Float32 || t.Kind == check.Float64):
+		if op == "-" && (t.Kind == check.Float32 || t.Kind == check.Float64) && constant.Sign(x) == 0 {
+			return nil
+		}
 		tok := token.SUB
 		if op == "+" {
 			tok = token.ADD
@@ -212,12 +220,12 @@ func foldFit(v constant.Value, t *check.Basic) constant.Value {
 	// operation.
 	switch t.Kind {
 	case check.Float64:
-		if f, _ := constant.Float64Val(constant.ToFloat(v)); math.IsInf(f, 0) {
+		if f, _ := constant.Float64Val(constant.ToFloat(v)); math.IsInf(f, 0) || f == 0 && constant.Sign(v) < 0 {
 			return nil
 		}
 		return v
 	case check.Float32:
-		if f, _ := constant.Float32Val(constant.ToFloat(v)); math.IsInf(float64(f), 0) {
+		if f, _ := constant.Float32Val(constant.ToFloat(v)); math.IsInf(float64(f), 0) || f == 0 && constant.Sign(v) < 0 {
 			return nil
 		}
 		return v
