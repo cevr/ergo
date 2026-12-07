@@ -84,7 +84,7 @@ func TestEveryGoBoundFunctionLowers(t *testing.T) {
 			}
 			// ReadDir gives []hostfs.Entry, plain values that keep no file
 			// (GB1), so the literal returns the call's result.
-			if path == "os" && strings.Contains(o.src, "\tlet f = func(p0 int) []hostfs.Entry fails go.Error needs Ambient { try recv.ReadDir(p0) }\n\tlet r = if c { try f(") {
+			if path == "os" && strings.Contains(o.src, "\tlet f = func(p0 int) []hostfs.Entry fails go.Error needs core.Ambient { try recv.ReadDir(p0) }\n\tlet r = if c { try f(") {
 				sawMethodValue = true
 			}
 		}
