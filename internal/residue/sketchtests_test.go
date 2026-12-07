@@ -61,3 +61,29 @@ func TestBuildsGoRule(t *testing.T) {
 		}
 	}
 }
+
+// TestSketchRulesReadTheWholeRepository holds both sketch rules to every
+// tracked test file, not only internal/stage0: the listing holds a path
+// outside it, and each rule reports its finding at that path. Mutant:
+// residue-sketch-rules-stage0-only (sketchTestFiles lists only the
+// internal/stage0 tree).
+func TestSketchRulesReadTheWholeRepository(t *testing.T) {
+	outside := ""
+	for name := range sketchTestFiles(t) {
+		if !strings.HasPrefix(name, sketchTests) {
+			outside = name
+			break
+		}
+	}
+	if outside == "" {
+		t.Fatalf("sketchTestFiles read no test file outside %s: the rules cover the repository", sketchTests)
+	}
+	buildSrc := []byte("package p\n\nfunc TestA(t *testing.T) { buildAll(t, nil, true) }\n")
+	if got := unexplainedBuilds(t, outside, buildSrc); len(got) != 1 || !strings.HasPrefix(got[0].at, outside+":") {
+		t.Errorf("unexplainedBuilds at %s: got %v, want one finding there", outside, got)
+	}
+	pinSrc := []byte("package p\n\nvar s = newSplit(split[int]{name: \"TestA\", count: 3})\n")
+	if got := splitPins(t, outside, pinSrc); len(got) != 1 || got[0].name != "TestA" || !strings.HasPrefix(got[0].at, outside+":") {
+		t.Errorf("splitPins at %s: got %v, want the pin TestA there", outside, got)
+	}
+}

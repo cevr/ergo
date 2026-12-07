@@ -36,8 +36,9 @@ type Ext { Head string, Kinds []int }
 
 // gen is one generic type declaration of the package, in collect order:
 // its file, its name row, its bracket parameter names, whether its body is
-// an operation type, and the first variable of the system it owns.
-type gen { file int, name dense.ID[syntax.Node], body dense.ID[syntax.Node], params []string, typed []bool, ops bool, base int }
+// an operation type, the first variable of the system it owns, and for an
+// inline variant the index of its union in gens (-1 for a declaration).
+type gen { file int, name dense.ID[syntax.Node], body dense.ID[syntax.Node], params []string, typed []bool, ops bool, base int, owner int }
 
 // solver is the union-find of the kind system: a variable per bracket
 // parameter, the positions seen at each root, and the steps its finds
@@ -470,7 +471,8 @@ func gensOf(files []syntax.Parsed) []gen {
 					case option.None:
 						continue
 					}
-					gens = gens.Append(gen{file: f, name: td.Name, body: spec, params: names, typed: typed, ops: ops, base: base})
+					let owner = gens.Len()
+					gens = gens.Append(gen{file: f, name: td.Name, body: spec, params: names, typed: typed, ops: ops, base: base, owner: -1})
 					// An inline variant of a union is a record with the
 					// union's parameters its fields mention, in the union's
 					// order (shapes.go variantParams).
@@ -491,7 +493,7 @@ func gensOf(files []syntax.Parsed) []gen {
 								}
 								next = next + vnames.Len()
 								if vnames.Len() > 0 {
-									gens = gens.Append(gen{file: f, name: vs.Name, body: vs.Fields, params: vnames, typed: vtyped, ops: false, base: vbase})
+									gens = gens.Append(gen{file: f, name: vs.Name, body: vs.Fields, params: vnames, typed: vtyped, ops: false, base: vbase, owner: owner})
 								}
 							case _:
 							}
@@ -523,6 +525,23 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 		for i, _ in g.params {
 			st.sv.parent = st.sv.parent.Append(g.base + i)
 			st.sv.seen = st.sv.seen.Append(if g.typed[i] { kindType } else { 0 })
+		}
+	}
+	// An inline variant's parameters are its union's, by name, so each has
+	// its union parameter's kind: `Run{Go func() int fails F}` makes the
+	// union's F an error row, and the F of a sibling `Failed{Error F}` with
+	// it (kinds.go; ROW-PARAM AC1, AC2).
+	for g in st.gens {
+		if g.owner < 0 {
+			continue
+		}
+		let u = st.gens[g.owner]
+		for j, vn in g.params {
+			for i, un in u.params {
+				if un == vn {
+					union(&st.sv, g.base+j, u.base+i)
+				}
+			}
 		}
 	}
 	// Each declaration's body.
@@ -868,6 +887,68 @@ law KindSolveWorkIsNearLinear(xs []int) {
 	let mut ok = b.Steps <= 2*a.Steps+2*n
 	for ks in b.Of {
 		ok = ok && ks.Len() == 1 && ks[0] == kindErrors
+	}
+	ok
+}
+
+// variantGroup is a union U[A, B] of n inline variants drawn from xs:
+// variant j takes A or B (takes[j]) and writes it in a type, an
+// error-row or a capability-row position. It returns the source, the
+// parameter each variant takes and the positions each parameter is
+// written in.
+func variantGroup(xs []int, n int) (string, []string, int, int) {
+	let mut b = strings.NewBuilder()
+	b.WriteString("type U[A, B] = ")
+	let mut takes = []string{}
+	let mut seenA = 0
+	let mut seenB = 0
+	for j in 0..n {
+		let x = if xs.Len() == 0 { j } else { xs[j%xs.Len()] + j }
+		let at = if x < 0 { -x } else { x }
+		let name = if (at/3)%2 == 0 { "A" } else { "B" }
+		let pos = if at%3 == 0 { kindType } else if at%3 == 1 { kindErrors } else { kindUses }
+		let field = if at%3 == 0 { name } else if at%3 == 1 { "func() int fails " + name } else { "func() int needs " + name }
+		if name == "A" {
+			seenA = seenA | pos
+		} else {
+			seenB = seenB | pos
+		}
+		takes = takes.Append(name)
+		if j > 0 {
+			b.WriteString(" | ")
+		}
+		b.WriteString("V\(j)[" + name + "]{x " + field + "}")
+	}
+	b.WriteString("\n")
+	(b.String(), takes, seenA, seenB)
+}
+
+// VariantsShareTheirUnionsKinds: an inline variant's parameters are its
+// union's, by name, so the union and every variant that takes A solve A
+// to the kind of all of A's positions across the variants (a conflict
+// when they disagree), and the same for B.
+law VariantsShareTheirUnionsKinds(xs []int) {
+	let n = 2 + xs.Len()%5
+	let (src, takes, seenA, seenB) = variantGroup(xs, n)
+	let p = syntax.Parse(src)
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let k = SolveKinds(s, []syntax.Parsed{p}, []Ext{})
+	let wantA = class(seenA)
+	let wantB = class(seenB)
+	let mut ok = k.Names.Len() == n+1
+	for i, name in k.Names {
+		let ks = k.Of[i]
+		if name == "U" {
+			ok = ok && ks.Len() == 2 && ks[0] == wantA && ks[1] == wantB
+		} else {
+			let mut want = -1
+			for v, t in takes {
+				if name == "V\(v)" {
+					want = if t == "A" { wantA } else { wantB }
+				}
+			}
+			ok = ok && ks.Len() == 1 && ks[0] == want
+		}
 	}
 	ok
 }

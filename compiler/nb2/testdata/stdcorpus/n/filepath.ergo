@@ -1,0 +1,40 @@
+// stdfilepath: std/filepath's pure surface on the native route: Join,
+// Split, Base, Dir, Ext, Clean, IsAbs, Rel (with NotRelative), AbsFrom and
+// Match (with BadPattern), over empty, relative, rooted and dotted paths,
+// folded into one text.
+import filepath
+
+func rel(b string, t string) string {
+	filepath.Rel(b, t) catch { case filepath.NotRelative as e: return "!" + e.Base + ">" + e.Target }
+}
+
+func glob(p string, n string) string {
+	let ok = filepath.Match(p, n) catch { case filepath.BadPattern as e: return "!" + e.Pattern }
+	if ok { "y" } else { "n" }
+}
+
+func split(p string) string {
+	let s = filepath.Split(p)
+	"[" + s.Dir + "|" + s.File + "]"
+}
+
+func Main(argc int) string {
+	let paths = []string{"", ".", "/", "//", "a", "a/b", "/a/b/", "a/./b/../c", "../a//b", "a.txt", "/a/.hidden", "a/b/c.d.e", "dir/", "..", "x.y/"}
+	let mut walk = ""
+	for p in paths {
+		walk = walk + " " + filepath.Clean(p) + ":" + filepath.Base(p) + ":" + filepath.Dir(p) + ":" + filepath.Ext(p) + ":" + "\(filepath.IsAbs(p))" + split(p)
+	}
+	let joins = filepath.Join([]string{}) + "|" + filepath.Join([]string{"", ""}) + "|" + filepath.Join([]string{"a", "", "b"}) + "|" + filepath.Join([]string{"/a/", "../b", "./c"}) + "|" + filepath.Join([]string{"a", "/b"})
+	let rels = rel("/a/b", "/a/c/d") + "|" + rel("a/b", "a/b") + "|" + rel("a", "/b") + "|" + rel("/a/b", "a/b") + "|" + rel("a/../b", "b/c") + "|" + rel("/x/y", "/x") + "|" + rel("./a", "b")
+	let cleans = filepath.Clean("//a//b/../") + "|" + filepath.Clean("a/b/") + "|" + filepath.Clean("/../x") + "|" + filepath.Clean("../../g") + "|" + filepath.Ext("a/b.") + "|" + filepath.Ext(".bashrc")
+	let abs = filepath.AbsFrom("/w", "a/../b") + "|" + filepath.AbsFrom("/w", "/x/./y") + "|" + filepath.AbsFrom("rel", "z")
+	let edge = rel("/a/b/c", "/a/b/c/d/../e") + "|" + filepath.Base("/") + "|" + filepath.Dir("/") + "|" + split("/") + "|" + filepath.Join([]string{"a/", "b/"})
+	let matches = glob("*.ergo", "a.ergo") + glob("*", "a/b") + glob("a?c", "abc") + glob("[a-c]x", "bx") + glob("[a-c]x", "dx") + glob("a\\*b", "a*b") + glob("[", "a") + glob("a/**/b", "a/x/b")
+	let deep = filepath.Join([]string{"/", "a", "..", "b", "."}) + "|" + filepath.Clean("./") + "|" + filepath.Dir("a") + "|" + filepath.Dir("/a") + "|" + filepath.Base("a/") + "|" + filepath.Ext("a/b.tar.gz")
+	let roots = filepath.Clean("/") + "|" + filepath.Clean("//x//") + "|" + filepath.Join([]string{"/a/b", "/c"}) + "|" + filepath.Join([]string{".", "."})
+	let globs = glob("[!a]x", "bx") + glob("[a-]x", "-x") + glob("[]a]", "]") + glob("a\\*", "ab")
+	let dirs = filepath.Dir("a/b/") + "|" + filepath.Dir("") + "|" + filepath.Base("..") + "|" + filepath.Ext("a.")
+	let both = rel("/a/b", "/a/b/../b/c") + "|" + rel("", "a/b") + "|" + rel("a", "a")
+	let slashes = filepath.Clean("a//b") + "|" + filepath.Clean("a/../..") + "|" + filepath.Join([]string{"", "."})
+	"cleans \(cleans) paths \(walk) joins \(joins) rels \(rels) abs \(abs) match \(matches) edge \(edge) deep \(deep) roots \(roots) globs \(globs) dirs \(dirs) both \(both) slashes \(slashes) argc \(argc)"
+}

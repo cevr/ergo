@@ -1,3 +1,5 @@
+import core
+import option
 import regex
 
 // Date parses an ISO calendar date using Direct DFA with optional day.
@@ -26,7 +28,7 @@ type EscapedLit derive regex.Pattern("\\.\\\\\\(\\)\\[\\]\\{\\}\\|\\*\\+\\?\\^\\
 
 func parseDateFailAt(s string) int {
 	let _ = ParseDate(s) catch {
-	case NoMatch as m:
+	case core.NoMatch as m:
 		return m.At
 	}
 	-1
@@ -36,29 +38,29 @@ test DirectDFAAndOptionalsWork {
 	let d1 = try ParseDate("2026-11-27")
 	assert d1.Year == "2026" && d1.Month == "11"
 	match d1.Day {
-	case Some as day:
+	case option.Some as day:
 		assert day.Value == "27"
-	case None:
+	case option.None:
 		assert false
 	}
 	let d2 = try ParseDate("2026-11")
-	assert d2.Year == "2026" && d2.Month == "11" && d2.Day == None
+	assert d2.Year == "2026" && d2.Month == "11" && d2.Day == option.None
 	assert parseDateFailAt("2026-1x-27") == 6
 	assert parseDateFailAt("2026-11-") == 8
 
 	match FindDate("date=2026-11-27!", 0) {
-	case Some:
+	case option.Some:
 		assert false
-	case None:
+	case option.None:
 	}
 	match FindDate("2026-11-27", 0) {
-	case Some as found:
+	case option.Some as found:
 		let (dv, s, e) = found.Value
 		assert s == 0 && e == 10 && dv.Year == "2026"
-	case None:
+	case option.None:
 		assert false
 	}
-	assert FindDate("2026-11-27", 1) == None
+	assert FindDate("2026-11-27", 1) == option.None
 
 	match try ParseToken("42") {
 	case Num as x:
@@ -67,7 +69,7 @@ test DirectDFAAndOptionalsWork {
 		assert false
 	}
 	match FindToken("...abc 123", 0) {
-	case Some as f:
+	case option.Some as f:
 		let (tok, s, e) = f.Value
 		assert s == 3 && e == 6
 		match tok {
@@ -76,7 +78,7 @@ test DirectDFAAndOptionalsWork {
 		case Num:
 			assert false
 		}
-	case None:
+	case option.None:
 		assert false
 	}
 }
@@ -85,12 +87,12 @@ test TableDFACaseFoldingUTF8AndAnchors {
 	let lc = try ParseLongCode("Tk-abcdefghijklmnopqrstuvwxyz-0042")
 	assert lc.Prefix == "abcdefghijklmnopqrstuvwxyz" && lc.Num == "0042"
 	let badPrefix = ParseLongCode("tk-abcdefghijklmnopqrstuvwxy-0042") catch {
-	case NoMatch as m:
+	case core.NoMatch as m:
 		assert m.At == 28
 		LongCode{Prefix: "", Num: ""}
 	}
 	assert badPrefix.Num == ""
-	assert FindLongCode("xxTK-abcdefghijklmnopqrstuvwxyz-9999", 0) == None
+	assert FindLongCode("xxTK-abcdefghijklmnopqrstuvwxyz-9999", 0) == option.None
 
 	let em = try ParseUniEmail("élan.user@exámple.org")
 	assert em.User == "élan.user" && em.Host == "exámple.org"
@@ -103,10 +105,10 @@ test CanonicalNFAFallbackAndLazyAndNestedCaptures {
 	let amb = try ParseAmbTag("abab")
 	assert amb.Head == "aba"
 	match FindAmbTag("ccababb", 0) {
-	case Some as f:
+	case option.Some as f:
 		let (v, s, e) = f.Value
 		assert s == 2 && e == 7 && v.Head == "abab"
-	case None:
+	case option.None:
 		assert false
 	}
 

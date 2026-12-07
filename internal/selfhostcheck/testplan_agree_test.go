@@ -755,12 +755,17 @@ func agreeTestplanCorpus(t *testing.T, ctx context.Context, dump string) {
 		t.Fatal("no corpus directories selected for testplan-pkg")
 	}
 	tmp := t.TempDir()
-	var manifestLines []string
 	type goPkgExpect struct {
 		path  string
 		tests map[string]testplan.Plan
 	}
-	var expects []goPkgExpect
+	// eachGoPackage runs its callbacks concurrently, so each callback writes
+	// only slot i; the slices are built in index order once it returns. A
+	// folder the Go checker refuses leaves its slot unfilled and is skipped in
+	// both slices, so the manifest line and the expectation keep one index.
+	slots := make([]goPkgExpect, len(picked))
+	lines := make([]string, len(picked))
+	filled := make([]bool, len(picked))
 	eachGoPackage(picked, func(i int, pkg *check.Package) {
 		if pkg == nil {
 			return
@@ -776,9 +781,27 @@ func agreeTestplanCorpus(t *testing.T, ctx context.Context, dump string) {
 		for _, tc := range pkg.Tests {
 			testsMap[tc.Name] = testplan.Test(tc)
 		}
-		expects = append(expects, goPkgExpect{path: pkg.Path, tests: testsMap})
-		manifestLines = append(manifestLines, strings.Join(append([]string{pkg.Path, ePath, fPath}, files...), " "))
+		slots[i] = goPkgExpect{path: pkg.Path, tests: testsMap}
+		lines[i] = strings.Join(append([]string{pkg.Path, ePath, fPath}, files...), " ")
+		filled[i] = true
 	})
+	checked := 0
+	for _, ok := range filled {
+		if ok {
+			checked++
+		}
+	}
+	expects := make([]goPkgExpect, checked)
+	manifestLines := make([]string, checked)
+	next := 0
+	for i := range picked {
+		if !filled[i] {
+			continue
+		}
+		expects[next] = slots[i]
+		manifestLines[next] = lines[i]
+		next++
+	}
 	if len(manifestLines) == 0 {
 		t.Fatal("no Go-checked corpus directories for testplan-pkg")
 	}

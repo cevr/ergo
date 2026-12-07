@@ -1,0 +1,159 @@
+{
+  "about": "Mutant ledger for internal/source: source-file admission (regular-file checks, size bounds, read-only non-blocking open flags, descriptor reading, and Linux descriptor path resolution).",
+  "mutants": [
+    {
+      "name": "source-negative-limit-admitted",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/source.go",
+      "from": "if maxBytes < 0 {",
+      "to": "if maxBytes < -10 {",
+      "rule": "ReadRegularFile rejects negative maxBytes size limits.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ]
+    },
+    {
+      "name": "source-preopen-admits-nonregular",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/source.go",
+      "from": "\tif !info.Mode().IsRegular() {\n\t\treturn nil, fmt.Errorf(\"source must be a regular file\")\n\t}",
+      "to": "\tif !info.Mode().IsRegular() {\n\t\treturn nil, nil\n\t}",
+      "rule": "ReadRegularFile refuses non-regular nodes (such as FIFOs and directories) before opening them.",
+      "killers": [
+        "internal/source:TestReadRegularFileRejectsFIFOBeforeOpen"
+      ]
+    },
+    {
+      "name": "source-zero-limit-bounded",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/source.go",
+      "from": "if maxBytes <= 0 {",
+      "to": "if maxBytes < 0 {",
+      "rule": "ReadRegularFile treats a zero maxBytes as unbounded rather than a zero-byte limit.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ]
+    },
+    {
+      "name": "source-limit-reader-truncates",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/source.go",
+      "from": "data, err := io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))",
+      "to": "data, err := io.ReadAll(io.LimitReader(file, int64(maxBytes)))",
+      "rule": "ReadRegularFile reads one byte past maxBytes so an oversized file returns ErrTooLarge rather than truncating.",
+      "killers": [
+        "internal/source:TestReadRegularFileChecksConfiguredBound"
+      ]
+    },
+    {
+      "name": "source-exact-limit-rejected",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/source.go",
+      "from": "if len(data) > maxBytes {",
+      "to": "if len(data) >= maxBytes {",
+      "rule": "ReadRegularFile admits a regular file whose byte length equals maxBytes.",
+      "killers": [
+        "internal/source:TestSourceAgreesWithErgo"
+      ]
+    },
+    {
+      "name": "source-too-large-sentinel-lost",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/source.go",
+      "from": "return nil, ErrTooLarge",
+      "to": "return nil, fmt.Errorf(\"source exceeds configured limit\")",
+      "rule": "ReadRegularFile returns the ErrTooLarge sentinel when a source exceeds maxBytes so callers can match it with errors.Is.",
+      "killers": [
+        "internal/source:TestReadRegularFileChecksConfiguredBound"
+      ]
+    },
+    {
+      "name": "open-skip-regular-check",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open.go",
+      "from": "if err == nil && !info.Mode().IsRegular() {",
+      "to": "if false && !info.Mode().IsRegular() {",
+      "rule": "Open refuses non-regular nodes (directories and FIFOs) after opening the descriptor.",
+      "killers": [
+        "internal/source:TestOpenRefusesDirectoriesAndMissingFiles"
+      ]
+    },
+    {
+      "name": "open-keeps-spelled-path",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open.go",
+      "from": "physical, err = physicalPath(file, info, path)",
+      "to": "physical = path",
+      "rule": "Open records the opened descriptor's resolved physical path in File.Path rather than the caller's symlinked spelling.",
+      "killers": [
+        "internal/source:TestOpenReadsTheOpenFileAndNamesItsPhysicalPath"
+      ]
+    },
+    {
+      "name": "open-read-negative-bound-accepted",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open.go",
+      "from": "if maxBytes < 0 {",
+      "to": "if maxBytes < -10 {",
+      "rule": "File.Read rejects negative maxBytes size bounds.",
+      "killers": [
+        "internal/source:TestOpenReadsTheOpenFileAndNamesItsPhysicalPath"
+      ]
+    },
+    {
+      "name": "open-read-advances-cursor",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open.go",
+      "from": "reader := io.Reader(io.NewSectionReader(f.file, 0, 1<<62))",
+      "to": "reader := io.Reader(f.file)",
+      "rule": "File.Read reads from offset 0 on each call so earlier Reads do not advance the descriptor offset.",
+      "killers": [
+        "internal/source:TestOpenReadsTheOpenFileAndNamesItsPhysicalPath"
+      ]
+    },
+    {
+      "name": "open-read-zero-bound-limits",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open.go",
+      "from": "if maxBytes > 0 {\n\t\treader = io.LimitReader(reader, int64(maxBytes)+1)",
+      "to": "if maxBytes >= 0 {\n\t\treader = io.LimitReader(reader, int64(maxBytes)+1)",
+      "rule": "File.Read treats a zero maxBytes as unbounded rather than capping reads at one byte.",
+      "killers": [
+        "internal/source:TestOpenReadsTheOpenFileAndNamesItsPhysicalPath"
+      ]
+    },
+    {
+      "name": "open-read-limit-truncates",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open.go",
+      "from": "reader = io.LimitReader(reader, int64(maxBytes)+1)",
+      "to": "reader = io.LimitReader(reader, int64(maxBytes))",
+      "rule": "File.Read reads maxBytes+1 bytes so an oversized file returns ErrTooLarge rather than truncating.",
+      "killers": [
+        "internal/source:TestOpenReadsTheOpenFileAndNamesItsPhysicalPath"
+      ]
+    },
+    {
+      "name": "open-unix-write-only",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/open_unix.go",
+      "from": "const OpenFlags = os.O_RDONLY | syscall.O_NONBLOCK",
+      "to": "const OpenFlags = os.O_WRONLY | syscall.O_NONBLOCK",
+      "rule": "OpenFlags opens sources read-only on Unix so Open can admit regular files and refuse FIFOs as non-regular rather than failing with ENXIO.",
+      "killers": [
+        "internal/source:TestOpenRefusesFIFOWithoutBlocking"
+      ]
+    },
+    {
+      "name": "fdpath-linux-wrong-fd",
+      "origin": "wf10 H-LEDGER-INTERNAL-SOURCE",
+      "file": "internal/source/fdpath_linux.go",
+      "from": "target, readErr = os.Readlink(\"/proc/self/fd/\" + strconv.FormatUint(uint64(fd), 10))",
+      "to": "target, readErr = os.Readlink(\"/proc/self/fd/\" + strconv.FormatUint(0*uint64(fd), 10))",
+      "rule": "descriptorPath on Linux reads /proc/self/fd for the opened file's descriptor rather than another descriptor.",
+      "killers": [
+        "internal/source:TestOpenReadsTheOpenFileAndNamesItsPhysicalPath"
+      ]
+    }
+  ]
+}

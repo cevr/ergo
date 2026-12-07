@@ -104,13 +104,15 @@ var declared = map[string][]allowance{
 		{"internal/report", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/stage0front", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/stage0/syntax", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/stage0/format", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/stage0/check", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/stage0/lower", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/stage0/machinegraph", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 	},
 	"internal/residue": {
 		{".", subtree, "the law of the residue rules (TestMemoKeepsWhatARuleReads) runs them over every tracked file by design: git ls-files and Go's reads of each file"},
+	},
+	"internal/closure": {
+		{".", subtree, "TestDeclaredAllowancesExistOnDisk looks up every declared path of every package and globs every declared pattern"},
 	},
 	"scripts/gs25-move-std-api": {
 		{".", subtree, "TestCheckoutKeepsStdALeaf walks every Go file of the checkout for importers of std (GS25)"},
@@ -705,6 +707,75 @@ func TestDeclaredAllowanceIsWellFormed(t *testing.T) {
 					t.Errorf("%s: %q (%v) covers %s %s, so an edit of docs/tooling.md reruns the package", dir, a.path, a.grant, e.op, e.path)
 				}
 			}
+		}
+	}
+}
+
+// builtOutputs are the declared paths a build writes, so a checkout may
+// lack them, each with the package directory whose program is built there.
+// A test that looks one up records the lookup even when it is absent, and
+// building it changes what the test sees, so the entry stays declared.
+var builtOutputs = map[string]string{
+	// examples/lintpack/cmd/policy-lint/main.go: go build -o
+	// examples/lintpack/bin/policy-lint ./examples/lintpack/cmd/policy-lint
+	// (examples/lintpack/.gitignore ignores bin/); the policy tests load
+	// the manifest, which looks the program up (lint/run.go).
+	"examples/lintpack/bin/policy-lint": "examples/lintpack/cmd/policy-lint",
+}
+
+// upwardLookups are the module files the Ergo loader looks for in a
+// package's folder and in each folder above it, up to the checkout root.
+// Each lookup is an input even where the file is absent (adding one makes
+// the folder a module), so an entry for one in the declaring package's
+// folder or above it may name an absent path.
+var upwardLookups = map[string]bool{"ergo.mod": true}
+
+// lookedUpward reports whether p is a module file the loader looks up from
+// the package folder dir: in dir or in a folder above it.
+func lookedUpward(dir, p string) bool {
+	up := path.Dir(p)
+	return upwardLookups[path.Base(p)] && (up == "." || dir == up || strings.HasPrefix(dir, up+"/"))
+}
+
+// TestDeclaredAllowancesExistOnDisk: every package of declared is a
+// directory of the checkout, every declared entry without a pattern names a
+// path of the checkout (a built output may be absent while the package that
+// builds it is there, and a module file the loader looks up from the
+// package folder upward may be absent), and every pattern matches at least
+// one path. An
+// entry for a path that is gone grants nothing and hides that no test reads
+// it any more; the sweep would say so, but only the full tier runs it. The
+// entries every package has (everyPackage) are lookups that are absent by
+// nature and are not checked. Mutant: closure-allowance-keeps-deleted-path.
+func TestDeclaredAllowancesExistOnDisk(t *testing.T) {
+	onDisk := func(p string) string { return filepath.Join("..", "..", filepath.FromSlash(p)) }
+	exists := func(p string) bool {
+		_, err := os.Stat(onDisk(p))
+		return err == nil
+	}
+	built := map[string]bool{}
+	for _, dir := range slices.Sorted(maps.Keys(declared)) {
+		if info, err := os.Stat(onDisk(dir)); err != nil || !info.IsDir() {
+			t.Errorf("declared package %s is not a directory of the checkout", dir)
+		}
+		for _, a := range declared[dir] {
+			switch {
+			case strings.ContainsAny(a.path, `*?[\`):
+				if matches, err := filepath.Glob(onDisk(a.path)); err != nil || len(matches) == 0 {
+					t.Errorf("%s: the %v entry %q matches no path of the checkout", dir, a.grant, a.path)
+				}
+			case exists(a.path):
+			case builtOutputs[a.path] != "" && exists(builtOutputs[a.path]):
+				built[a.path] = true
+			case lookedUpward(dir, a.path):
+			default:
+				t.Errorf("%s: the %v entry %q names no path of the checkout; delete it", dir, a.grant, a.path)
+			}
+		}
+	}
+	for _, out := range slices.Sorted(maps.Keys(builtOutputs)) {
+		if !built[out] && !exists(out) {
+			t.Errorf("built output %s: no declared entry names it, or %s that builds it is gone", out, builtOutputs[out])
 		}
 	}
 }

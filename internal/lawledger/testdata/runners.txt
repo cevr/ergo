@@ -954,6 +954,7 @@ session/memory StartChecksValid	TestStdSessionLawsRun
 set AddHasRemoveHasNot	TestStdSetLawsRun
 set SetAlgebra	TestStdSetLawsRun
 set SetValuesStops	TestStdSetLawsRun
+sha1 SumAgreesWithGo	none
 sha1 SumIs20Bytes	none
 sha1dc DetectsBlessedCollision	TestStdSha1dcLawsRun
 sha1dc MatchesStdSha1	TestStdSha1dcLawsRun
@@ -1280,6 +1281,7 @@ ui AdvanceTakesThePosted	TestUIHostModel
 ui AmbiguousActFails	TestUIHostModel
 ui AnnounceSaysEachNewText	TestUIHostModel
 ui AwaitIsTheMatch	TestUILoadModel
+ui BoxStyleAndRunesAgree	none
 ui BoundaryFollowsModel	TestUILoadModel
 ui CancelledFetchStops	TestUIHostModel
 ui CaptureKeepsThePointer	TestUIHostModel

@@ -23,7 +23,7 @@ const procMarker = "ERGO_CLOSURE_PROCS_TEST=1"
 func markedRead(int, string) []byte { return []byte("A=1\x00" + procMarker + "\x00") }
 
 // A listed id that is gone (ESRCH) or now names a thread that leads no
-// process (EINVAL) is no process of the listing: with returns no error and
+// process (EINVAL before Linux 6.16, ENOENT from 6.16 on) is no process of the listing: with returns no error and
 // no process for it.
 func TestProcessesWithSkipsAGoneOrThreadID(t *testing.T) {
 	maxData, err := os.ReadFile("/proc/sys/kernel/pid_max")

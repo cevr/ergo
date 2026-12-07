@@ -911,8 +911,630 @@ static bool arg_is(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
+
+#ifdef ERGO_RT_TEST_FULL
+#include "ergo_sysno.h"
+
+#if defined(__x86_64__)
+enum { TEST_NR_DUP3 = 292, TEST_NR_WAIT4 = 61 };
+#elif defined(__aarch64__)
+enum { TEST_NR_DUP3 = 24, TEST_NR_WAIT4 = 260 };
+#endif
+
+enum { TEST_SIGCHLD = 17, TEST_EINTR = 4, TEST_AT_FDCWD = -100, TEST_O_RDWR = 2, TEST_LOCK_EX = 2, TEST_LOCK_NB = 4 };
+
+int64_t ergo_sys_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode);
+int64_t ergo_sys_flock(int32_t fd, int32_t how);
+int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[4096]);
+int64_t ergo_fs_mkdir(const uint8_t *p, int64_t n, int64_t perm);
+int64_t ergo_fs_chmod(const uint8_t *p, int64_t n, int64_t perm);
+int64_t ergo_fs_remove(const uint8_t *p, int64_t n);
+int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how);
+
+typedef struct TestHostEntry {
+    ErgoSlice f;
+    int64_t err;
+    ErgoStr reason;
+} TestHostEntry;
+
+typedef struct TestHostPage {
+    ErgoSlice names;
+    ErgoSlice f;
+    int64_t next;
+    int64_t more;
+    int64_t err;
+    ErgoStr ename;
+    ErgoStr reason;
+} TestHostPage;
+
+typedef struct TestHostResolved {
+    ErgoStr v;
+    int64_t err;
+    ErgoStr reason;
+} TestHostResolved;
+
+typedef struct TestHostDone {
+    int64_t err;
+    ErgoStr reason;
+} TestHostDone;
+
+typedef struct TestHostLock {
+    int64_t n;
+    int64_t err;
+    bool gate;
+    ErgoStr reason;
+} TestHostLock;
+
+typedef struct TestRootOpen {
+    void *h;
+    int64_t err;
+    ErgoStr reason;
+} TestRootOpen;
+
+typedef struct TestRootText {
+    ErgoStr v;
+    int64_t err;
+    ErgoStr reason;
+} TestRootText;
+
+typedef struct TestRootStat {
+    int64_t size;
+    int64_t mode;
+    int64_t err;
+    ErgoStr reason;
+} TestRootStat;
+
+TestHostEntry ergo_fs_lstat_entry(const uint8_t *p, int64_t n);
+TestHostPage ergo_fs_dir_page(const uint8_t *p, int64_t n, int64_t from, int64_t limit);
+TestHostResolved ergo_fs_resolve(const uint8_t *p, int64_t n);
+TestHostResolved ergo_fs_readlink(const uint8_t *p, int64_t n);
+TestHostDone ergo_fs_symlink(const uint8_t *tp, int64_t tn, const uint8_t *p, int64_t n);
+TestHostLock ergo_fs_lock(const uint8_t *p, int64_t n, int64_t wait);
+void ergo_fs_unlock(int64_t n);
+void ergo_root_drop_payload(void *h);
+TestRootOpen ergo_root_open(const uint8_t *p, int64_t n);
+void ergo_root_close(void *h);
+TestRootText ergo_root_read_file(void *h, const uint8_t *p, int64_t n);
+TestRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n);
+ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j);
+void ergo_strs_drop(void *p);
+
+typedef int64_t (*TestBoxedFn)(void *clo, const void *arg, void *out);
+typedef struct TestClo {
+    void *thunk;
+    TestBoxedFn boxed;
+    const ErgoTypeDesc *desc;
+} TestClo;
+
+typedef struct StaticTestClo {
+    _Alignas(max_align_t) ErgoRCHeader hdr;
+    TestClo clo;
+} StaticTestClo;
+
+static size_t test_cstr_len(const char *s) {
+    size_t n = 0;
+    while (s[n] != '\0') {
+        n++;
+    }
+    return n;
+}
+
+static bool test_str_eq(ErgoStr s, const char *lit) {
+    size_t n = test_cstr_len(lit);
+    return s.len == (int64_t)n && (n == 0u || __builtin_memcmp(s.ptr, lit, n) == 0);
+}
+
+static bool test_buf_eq(const uint8_t *buf, size_t n, const char *lit) {
+    size_t m = test_cstr_len(lit);
+    return n == m && (m == 0u || __builtin_memcmp(buf, lit, m) == 0);
+}
+
+static void test_drop_str(ErgoStr s) {
+    ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL);
+}
+
+static size_t test_read_all(int32_t fd, uint8_t *buf, size_t cap) {
+    size_t n = 0;
+    while (n < cap) {
+        int64_t r = ergo_sys_read(fd, buf + n, cap - n);
+        if (r == -TEST_EINTR) {
+            continue;
+        }
+        if (r <= 0) {
+            break;
+        }
+        n += (size_t)r;
+    }
+    return n;
+}
+
+typedef void (*TestChildFn)(void *arg, int32_t aux_fd);
+
+static bool test_run_child(
+    TestChildFn fn, void *arg, int *out_status,
+    uint8_t *err_buf, size_t err_cap, size_t *out_err_len,
+    uint8_t *aux_buf, size_t aux_cap, size_t *out_aux_len
+) {
+    int32_t ep[2] = {-1, -1};
+    int32_t ap[2] = {-1, -1};
+    if (ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)ep, 0, 0, 0, 0, 0) != 0) {
+        return false;
+    }
+    if (ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)ap, 0, 0, 0, 0, 0) != 0) {
+        (void)ergo_sys_close(ep[0]);
+        (void)ergo_sys_close(ep[1]);
+        return false;
+    }
+    int64_t pid = ergo_sys_call6(ERGO_NR_CLONE, TEST_SIGCHLD, 0, 0, 0, 0, 0);
+    if (pid < 0) {
+        (void)ergo_sys_close(ep[0]);
+        (void)ergo_sys_close(ep[1]);
+        (void)ergo_sys_close(ap[0]);
+        (void)ergo_sys_close(ap[1]);
+        return false;
+    }
+    if (pid == 0) {
+        (void)ergo_sys_close(ep[0]);
+        (void)ergo_sys_close(ap[0]);
+        if (ep[1] != 2) {
+            (void)ergo_sys_call6(TEST_NR_DUP3, ep[1], 2, 0, 0, 0, 0);
+            (void)ergo_sys_close(ep[1]);
+        }
+        fn(arg, ap[1]);
+        (void)ergo_sys_close(ap[1]);
+        ergo_sys_exit(0);
+    }
+    (void)ergo_sys_close(ep[1]);
+    (void)ergo_sys_close(ap[1]);
+    *out_err_len = test_read_all(ep[0], err_buf, err_cap);
+    *out_aux_len = test_read_all(ap[0], aux_buf, aux_cap);
+    (void)ergo_sys_close(ep[0]);
+    (void)ergo_sys_close(ap[0]);
+    int32_t wstatus = 0;
+    int64_t wr;
+    do {
+        wr = ergo_sys_call6(TEST_NR_WAIT4, pid, (int64_t)(uintptr_t)&wstatus, 0, 0, 0, 0);
+    } while (wr == -TEST_EINTR);
+    if (wr != pid || (wstatus & 0x7f) != 0) {
+        return false;
+    }
+    *out_status = (wstatus >> 8) & 0xff;
+    return true;
+}
+
+static int64_t g_test_set_ran = 0;
+
+static int64_t test_set_clo_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    g_test_set_ran++;
+    return 0;
+}
+
+static int64_t test_transform_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    int64_t x = *(const int64_t *)arg;
+    if (x == 0) {
+        uint8_t *p = (uint8_t *)ergo_rc_alloc(8u, 0u, 0u);
+        __builtin_memcpy(p, "ok", 2u);
+        ErgoStr s;
+        s.ptr = p;
+        s.len = 2;
+        *(ErgoStr *)out = s;
+        return 0;
+    }
+    *(int64_t *)out = 7;
+    return 1;
+}
+
+static int64_t test_task_ok_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    *(int64_t *)out = 42;
+    return 0;
+}
+
+static int64_t g_test_exit_ran = 0;
+
+static int64_t test_exit_noop_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    g_test_exit_ran++;
+    return 0;
+}
+
+static int32_t g_test_aux_fd = -1;
+
+static int64_t test_exit_aux_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    (void)ergo_sys_write(g_test_aux_fd, "ran", 3u);
+    return 0;
+}
+
+static int64_t test_exit_second_defect_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    ergo_exit_defect((const uint8_t *)"second\n", 7);
+}
+
+static void child_transform_neg_limit(void *arg, int32_t aux_fd) {
+    (void)arg;
+    (void)aux_fd;
+    TestClo clo = {NULL, test_task_ok_fn, NULL};
+    ErgoSlice xs = {NULL, 0, 0};
+    uint8_t out[32];
+    ergo_tasks_transform(out, &ergo_desc_int64, &ergo_desc_int64, &xs, -5, &clo, 8u, 16u, 8u, 0u, -1);
+}
+
+static void child_exit_defect_runs_actions(void *arg, int32_t aux_fd) {
+    (void)arg;
+    static StaticTestClo s_clo = {ERGO_RC_STATIC_HEADER(sizeof(TestClo), 0u), {NULL, test_exit_aux_fn, NULL}};
+    g_test_aux_fd = aux_fd;
+    ergo_exit_enter();
+    ergo_on_exit(&s_clo.clo);
+    ergo_exit_defect((const uint8_t *)"boom\n", 5);
+}
+
+static void child_exit_defect_reports_first(void *arg, int32_t aux_fd) {
+    (void)arg;
+    (void)aux_fd;
+    static StaticTestClo s_clo = {ERGO_RC_STATIC_HEADER(sizeof(TestClo), 0u), {NULL, test_exit_second_defect_fn, NULL}};
+    ergo_exit_enter();
+    ergo_on_exit(&s_clo.clo);
+    ergo_exit_defect((const uint8_t *)"first\n", 6);
+}
+
+static void child_exit_defect_in_action(void *arg, int32_t aux_fd) {
+    (void)arg;
+    (void)aux_fd;
+    static StaticTestClo s_clo = {ERGO_RC_STATIC_HEADER(sizeof(TestClo), 0u), {NULL, test_exit_second_defect_fn, NULL}};
+    ergo_exit_enter();
+    ergo_on_exit(&s_clo.clo);
+    ergo_exit_leave();
+}
+
+static void child_assert_panic_head(void *arg, int32_t aux_fd) {
+    (void)arg;
+    (void)aux_fd;
+    ergo_assert_failed((const uint8_t *)"assert failed", 13);
+}
+
+static void child_stdout_buffered(void *arg, int32_t aux_fd) {
+    (void)arg;
+    if (aux_fd != 1) {
+        (void)ergo_sys_call6(TEST_NR_DUP3, aux_fd, 1, 0, 0, 0, 0);
+    }
+    for (int i = 0; i < 100; i++) {
+        ergo_io_print((const uint8_t *)"ab", 2);
+    }
+    int64_t over = ergo_stdout_over_budget();
+    ergo_stdout_flush();
+    ergo_sys_exit(over != 0 ? 1 : 0);
+}
+
+typedef struct TestTransformOut {
+    int64_t tag;
+    ErgoSlice s;
+    int64_t err;
+} TestTransformOut;
+
+typedef struct TestTaskExitOut {
+    int64_t tag;
+    ErgoStr err;
+} TestTaskExitOut;
+
+static void test_task_and_exit(void) {
+    ErgoAllocStats before = ergo_alloc_stats();
+
+    /* 1. Set.Stop closes admission */
+    void *set = ergo_set_new(&ergo_desc_int64, 0, -1);
+    ergo_set_stop(set);
+    g_test_set_ran = 0;
+    TestClo set_clo = {NULL, test_set_clo_fn, NULL};
+    CHECK(ergo_set_go(set, &set_clo, 0u) == 1);
+    CHECK(g_test_set_ran == 0);
+    ergo_rc_drop(set, ergo_set_drop_payload);
+
+    /* 2. Transform failure drops elements made before failure */
+    int64_t *vals = (int64_t *)ergo_rc_alloc(2u * sizeof(int64_t), 0u, 0u);
+    vals[0] = 0;
+    vals[1] = 1;
+    ErgoSlice xs = {vals, 2, 2};
+    TestClo tr_clo = {NULL, test_transform_fn, NULL};
+    TestTransformOut tr_out;
+    __builtin_memset(&tr_out, 0, sizeof(tr_out));
+    ergo_tasks_transform(&tr_out, &ergo_desc_int64, &ergo_desc_string, &xs, 1, &tr_clo,
+                         (uint64_t)offsetof(TestTransformOut, s),
+                         (uint64_t)offsetof(TestTransformOut, err),
+                         (uint64_t)sizeof(int64_t), 0u, -1);
+    CHECK(tr_out.tag == 1 && tr_out.err == 7);
+    ergo_rc_drop(vals, NULL);
+
+    /* 3. Task.Exit writes zero failure bytes when tag == 0 */
+    TestClo ok_clo = {NULL, test_task_ok_fn, NULL};
+    void *task = ergo_task_go(&ok_clo, &ergo_desc_int64, &ergo_desc_string, 0u, -1);
+    TestTaskExitOut exit_out;
+    __builtin_memset(&exit_out, 0xAA, sizeof(exit_out));
+    ergo_task_exit(&exit_out, task, (uint64_t)offsetof(TestTaskExitOut, err));
+    CHECK(exit_out.tag == 0 && exit_out.err.ptr == NULL && exit_out.err.len == 0);
+    ergo_rc_drop(task, ergo_task_drop_payload);
+
+    /* 4. OnExit takes a reference and drops it after running */
+    TestClo *exit_clo = (TestClo *)ergo_rc_alloc(sizeof(TestClo), 0u, 0u);
+    exit_clo->thunk = NULL;
+    exit_clo->boxed = test_exit_noop_fn;
+    exit_clo->desc = NULL;
+    g_test_exit_ran = 0;
+    ergo_exit_enter();
+    ergo_on_exit(exit_clo);
+    uint32_t rc_on_stack = ergo_rc_count(exit_clo);
+    CHECK(rc_on_stack == 2u);
+    if (rc_on_stack == 2u) {
+        ergo_closure_drop(exit_clo);
+    }
+    ergo_exit_leave();
+    CHECK(g_test_exit_ran == 1);
+    CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
+
+    /* 5. Child-process checks for _Noreturn defect/assert paths */
+    int st = 0;
+    uint8_t eb[256];
+    uint8_t ab[64];
+    size_t el = 0, al = 0;
+
+    CHECK(test_run_child(child_transform_neg_limit, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 2 && test_buf_eq(eb, el, "panic: tasks.Transform: limit -5 is less than 1\n"));
+
+    CHECK(test_run_child(child_exit_defect_runs_actions, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 2 && test_buf_eq(eb, el, "boom\n") && test_buf_eq(ab, al, "ran"));
+
+    CHECK(test_run_child(child_exit_defect_reports_first, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 2 && test_buf_eq(eb, el, "first\n"));
+
+    CHECK(test_run_child(child_exit_defect_in_action, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 2 && test_buf_eq(eb, el, "second (in an exit action)\n"));
+
+    CHECK(test_run_child(child_assert_panic_head, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 2 && test_buf_eq(eb, el, "panic: assert failed\n"));
+
+    /* 6. Stdout buffering on a non-terminal fd, ergo_str_sub, and ergo_strs_drop */
+    uint8_t out_b[256];
+    size_t ol = 0;
+    CHECK(test_run_child(child_stdout_buffered, NULL, &st, eb, sizeof(eb), &el, out_b, sizeof(out_b), &ol));
+    CHECK(st == 0 && el == 0 && ol == 200u);
+
+    ErgoStr sub = ergo_str_sub((const uint8_t *)"abcdef", 6, 2, 5);
+    CHECK(test_str_eq(sub, "cde"));
+    test_drop_str(sub);
+
+    ErgoStr *arr = (ErgoStr *)ergo_rc_alloc(4u * sizeof(ErgoStr), 0u, 0u);
+    for (int i = 0; i < 4; i++) {
+        uint8_t *sp = (uint8_t *)ergo_rc_alloc(4u, 0u, 0u);
+        __builtin_memcpy(sp, "elem", 4u);
+        arr[i].ptr = sp;
+        arr[i].len = 4;
+    }
+    ergo_rc_drop(arr, ergo_strs_drop);
+    CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
+}
+
+static size_t test_make_path(char *dst, const char *dir, const char *name) {
+    size_t dn = test_cstr_len(dir);
+    size_t nn = test_cstr_len(name);
+    __builtin_memcpy(dst, dir, dn);
+    dst[dn] = '/';
+    __builtin_memcpy(dst + dn + 1u, name, nn + 1u);
+    return dn + 1u + nn;
+}
+
+static void child_unlock_check(void *arg, int32_t aux_fd) {
+    (void)aux_fd;
+    const char *lk = (const char *)arg;
+    TestHostLock lc = ergo_fs_lock((const uint8_t *)lk, (int64_t)test_cstr_len(lk), 0);
+    int code = (lc.err == 0 && lc.n > 0) ? 0 : 1;
+    if (lc.n > 0) {
+        ergo_fs_unlock(lc.n);
+    }
+    ergo_sys_exit(code);
+}
+
+static void test_fs_and_root(void) {
+    ErgoAllocStats before = ergo_alloc_stats();
+
+    /* 1. ergo_host_cpath refuses length >= HOST_PATH_MAX before copying */
+    struct {
+        char buf[4096];
+        uint8_t guard[16];
+    } cp;
+    __builtin_memset(cp.guard, 0xA5, sizeof(cp.guard));
+    uint8_t long_path[4096];
+    __builtin_memset(long_path, 'a', sizeof(long_path));
+    CHECK(ergo_host_cpath(long_path, 4096, cp.buf) == -36);
+    CHECK(cp.guard[0] == 0xA5);
+
+    char dir[64];
+    const char *prefix = "ergo_rt_fs_";
+    size_t pn = test_cstr_len(prefix);
+    __builtin_memcpy(dir, prefix, pn);
+    uint64_t pid = (uint64_t)ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0);
+    size_t dn = pn;
+    char digits[20];
+    int nd = 0;
+    do {
+        digits[nd++] = (char)('0' + (int)(pid % 10u));
+        pid /= 10u;
+    } while (pid != 0u);
+    while (nd > 0) {
+        dir[dn++] = digits[--nd];
+    }
+    dir[dn] = '\0';
+    CHECK(ergo_fs_mkdir((const uint8_t *)dir, (int64_t)dn, 0700) == 0);
+
+    char f[96], sub[96], lnk[96], f_sub[96], lk[96], gate[96];
+    size_t fn = test_make_path(f, dir, "f");
+    size_t subn = test_make_path(sub, dir, "sub");
+    size_t lnkn = test_make_path(lnk, dir, "lnk");
+    size_t fsubn = test_make_path(f_sub, dir, "f/x");
+    size_t lkn = test_make_path(lk, dir, "lk");
+    size_t gaten = test_make_path(gate, dir, "lk.gate");
+
+    CHECK(ergo_fs_write_file((const uint8_t *)f, (int64_t)fn, (const uint8_t *)"hi", 2, 0600, 0) == 0);
+    CHECK(ergo_fs_mkdir((const uint8_t *)sub, (int64_t)subn, 0700) == 0);
+
+    /* 2. Symlink target/link order and LstatEntry kind == 2 */
+    TestHostDone sd = ergo_fs_symlink((const uint8_t *)"f", 1, (const uint8_t *)lnk, (int64_t)lnkn);
+    CHECK(sd.err == 0);
+    test_drop_str(sd.reason);
+    TestHostResolved rl = ergo_fs_readlink((const uint8_t *)lnk, (int64_t)lnkn);
+    CHECK(rl.err == 0 && test_str_eq(rl.v, "f"));
+    test_drop_str(rl.v);
+    test_drop_str(rl.reason);
+
+    TestHostEntry ent = ergo_fs_lstat_entry((const uint8_t *)lnk, (int64_t)lnkn);
+    CHECK(ent.err == 0 && ent.f.len == 10 && ((const int64_t *)ent.f.ptr)[0] == 2);
+    ergo_rc_drop(ent.f.ptr, NULL);
+    test_drop_str(ent.reason);
+
+    /* 3. DirPage skips "." and ".." */
+    TestHostPage pg = ergo_fs_dir_page((const uint8_t *)dir, (int64_t)dn, 0, 16);
+    CHECK(pg.err == 0 && pg.names.len >= 3);
+    ErgoStr *pg_names = (ErgoStr *)pg.names.ptr;
+    for (int64_t i = 0; i < pg.names.len; i++) {
+        CHECK(!test_str_eq(pg_names[i], ".") && !test_str_eq(pg_names[i], ".."));
+        test_drop_str(pg_names[i]);
+    }
+    ergo_rc_drop(pg.names.ptr, NULL);
+    ergo_rc_drop(pg.f.ptr, NULL);
+    test_drop_str(pg.ename);
+    test_drop_str(pg.reason);
+
+    /* 4. Resolve through a regular file fails ENOTDIR (20) */
+    TestHostResolved rv = ergo_fs_resolve((const uint8_t *)f_sub, (int64_t)fsubn);
+    CHECK(rv.err == 20);
+    test_drop_str(rv.v);
+    test_drop_str(rv.reason);
+
+    /* 5. HostRoot contracts */
+    TestRootOpen ro = ergo_root_open((const uint8_t *)dir, (int64_t)dn);
+    CHECK(ro.err == 0);
+    test_drop_str(ro.reason);
+
+    TestRootText r_dotdot = ergo_root_read_file(ro.h, (const uint8_t *)"../f", 4);
+    CHECK(r_dotdot.err == -1 && test_str_eq(r_dotdot.reason, "path escapes from parent"));
+    test_drop_str(r_dotdot.v);
+    test_drop_str(r_dotdot.reason);
+
+    TestRootText r_abs = ergo_root_read_file(ro.h, (const uint8_t *)"/f", 2);
+    CHECK(r_abs.err == -1 && test_str_eq(r_abs.reason, "path escapes from parent"));
+    test_drop_str(r_abs.v);
+    test_drop_str(r_abs.reason);
+
+    TestRootStat r_slash = ergo_root_stat(ro.h, (const uint8_t *)"f/", 2);
+    CHECK(r_slash.err == 20);
+    test_drop_str(r_slash.reason);
+
+    ergo_root_close(ro.h);
+    TestRootText r_closed = ergo_root_read_file(ro.h, (const uint8_t *)"f", 1);
+    CHECK(r_closed.err == -1 && test_str_eq(r_closed.reason, "file already closed"));
+    test_drop_str(r_closed.v);
+    test_drop_str(r_closed.reason);
+    ergo_rc_drop(ro.h, ergo_root_drop_payload);
+
+    /* 6. LockFile directory reopen, turn tracking, UnlockFile fd close, gate path */
+    TestHostLock ld = ergo_fs_lock((const uint8_t *)sub, (int64_t)subn, 0);
+    CHECK(ld.err == 0 && ld.n > 0);
+    test_drop_str(ld.reason);
+    ergo_fs_unlock(ld.n);
+
+    TestHostLock l1 = ergo_fs_lock((const uint8_t *)lk, (int64_t)lkn, 0);
+    CHECK(l1.err == 0 && l1.n > 0);
+    test_drop_str(l1.reason);
+    CHECK(ergo_fs_remove((const uint8_t *)lk, (int64_t)lkn) == 0);
+    TestHostLock l2 = ergo_fs_lock((const uint8_t *)lk, (int64_t)lkn, 0);
+    CHECK(l2.err == 0 && l2.n == -1 && !l2.gate);
+    test_drop_str(l2.reason);
+    ergo_fs_unlock(l1.n);
+
+    TestHostLock l3 = ergo_fs_lock((const uint8_t *)lk, (int64_t)lkn, 0);
+    CHECK(l3.err == 0 && l3.n > 0);
+    test_drop_str(l3.reason);
+    ergo_fs_unlock(l3.n);
+    int st = 0;
+    uint8_t eb[64];
+    uint8_t ab[64];
+    size_t el = 0, al = 0;
+    CHECK(test_run_child(child_unlock_check, lk, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 0);
+
+    CHECK(ergo_fs_write_file((const uint8_t *)gate, (int64_t)gaten, (const uint8_t *)"", 0, 0444, 0) == 0);
+    CHECK(ergo_fs_chmod((const uint8_t *)gate, (int64_t)gaten, 0444) == 0);
+    int32_t ready_p[2] = {-1, -1};
+    int32_t hold_p[2] = {-1, -1};
+    CHECK(ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)ready_p, 0, 0, 0, 0, 0) == 0);
+    CHECK(ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)hold_p, 0, 0, 0, 0, 0) == 0);
+    int64_t cpid = ergo_sys_call6(ERGO_NR_CLONE, TEST_SIGCHLD, 0, 0, 0, 0, 0);
+    CHECK(cpid >= 0);
+    if (cpid == 0) {
+        (void)ergo_sys_close(ready_p[0]);
+        (void)ergo_sys_close(hold_p[1]);
+        int64_t cfd = ergo_sys_openat(TEST_AT_FDCWD, lk, TEST_O_RDWR, 0);
+        if (cfd >= 0) {
+            (void)ergo_sys_flock((int32_t)cfd, TEST_LOCK_EX | TEST_LOCK_NB);
+        }
+        (void)ergo_sys_write(ready_p[1], "1", 1u);
+        (void)ergo_sys_close(ready_p[1]);
+        uint8_t ch = 0;
+        (void)ergo_sys_read(hold_p[0], &ch, 1u);
+        if (cfd >= 0) {
+            (void)ergo_sys_close((int32_t)cfd);
+        }
+        (void)ergo_sys_close(hold_p[0]);
+        ergo_sys_exit(0);
+    }
+    (void)ergo_sys_close(ready_p[1]);
+    (void)ergo_sys_close(hold_p[0]);
+    uint8_t ready_b = 0;
+    CHECK(ergo_sys_read(ready_p[0], &ready_b, 1u) == 1);
+    (void)ergo_sys_close(ready_p[0]);
+
+    TestHostLock lg = ergo_fs_lock((const uint8_t *)lk, (int64_t)lkn, 0);
+    CHECK(lg.n == -1 && lg.err == 13 && lg.gate);
+    test_drop_str(lg.reason);
+
+    (void)ergo_sys_close(hold_p[1]);
+    int32_t wst = 0;
+    int64_t wr;
+    do {
+        wr = ergo_sys_call6(TEST_NR_WAIT4, cpid, (int64_t)(uintptr_t)&wst, 0, 0, 0, 0);
+    } while (wr == -TEST_EINTR);
+    CHECK(wr == cpid);
+
+    (void)ergo_fs_remove((const uint8_t *)gate, (int64_t)gaten);
+    (void)ergo_fs_remove((const uint8_t *)lk, (int64_t)lkn);
+    (void)ergo_fs_remove((const uint8_t *)lnk, (int64_t)lnkn);
+    (void)ergo_fs_remove((const uint8_t *)f, (int64_t)fn);
+    (void)ergo_fs_remove((const uint8_t *)sub, (int64_t)subn);
+    (void)ergo_fs_remove((const uint8_t *)dir, (int64_t)dn);
+
+    CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
+}
+#endif /* ERGO_RT_TEST_FULL */
+
 int main(int argc, char **argv) {
-    bool verbose_layout = (argc > 1 && arg_is(argv[1], "--layout"));
+    bool verbose_layout = false;
+    bool skip_wide = false;
+    for (int i = 1; i < argc; i++) {
+        if (arg_is(argv[i], "--layout")) {
+            verbose_layout = true;
+        } else if (arg_is(argv[i], "--skip-wide")) {
+            skip_wide = true;
+        }
+    }
     emit_and_check_layouts(verbose_layout);
     test_sys();
     test_env();
@@ -920,10 +1542,16 @@ int main(int argc, char **argv) {
     test_rc_dup_drop_recursive();
     test_rc_shared_and_static();
     test_rc_reuse_or_alloc();
-    test_rc_wide();
+    if (!skip_wide) {
+        test_rc_wide();
+    }
     test_atomic();
     test_arena();
     test_profile();
+#ifdef ERGO_RT_TEST_FULL
+    test_task_and_exit();
+    test_fs_and_root();
+#endif
 #ifndef ERGO_FREESTANDING
     test_actor_heap_limits();
     test_actor_isolation_and_steps();

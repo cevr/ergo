@@ -138,16 +138,64 @@ type ScriptedEngine {
 	LostMap  sync.Ref[Map[handle.SessionID, []string]],
 	Cuts     sync.Ref[Map[string, CutReport]],
 	Killed   sync.Ref[Map[string, bool]],
+	// CallSteps maps a cell's code to the wait steps its tool call needs to end.
+	CallSteps sync.Ref[Map[string, int]],
+	// HeldSteps maps a cell ID to the wait steps its call held the kernel.
+	HeldSteps sync.Ref[Map[string, int]],
 } implements KernelEngine
 
 // NewScriptedEngine creates a deterministic ScriptedEngine preloaded with outcomes keyed by code.
 func NewScriptedEngine(outcomes Map[string, ScriptedOutcome]) ScriptedEngine {
 	ScriptedEngine{
-		ByCode:   sync.NewRef(outcomes),
-		Bindings: sync.NewRef(Map[handle.SessionID, string]{}),
-		LostMap:  sync.NewRef(Map[handle.SessionID, []string]{}),
-		Cuts:     sync.NewRef(Map[string, CutReport]{}),
-		Killed:   sync.NewRef(Map[string, bool]{}),
+		ByCode:    sync.NewRef(outcomes),
+		Bindings:  sync.NewRef(Map[handle.SessionID, string]{}),
+		LostMap:   sync.NewRef(Map[handle.SessionID, []string]{}),
+		Cuts:      sync.NewRef(Map[string, CutReport]{}),
+		Killed:    sync.NewRef(Map[string, bool]{}),
+		CallSteps: sync.NewRef(Map[string, int]{}),
+		HeldSteps: sync.NewRef(Map[string, int]{}),
+	}
+}
+
+// SlowCall makes the tool call of the cell whose code is code need steps wait
+// steps to end; past MaxCallWaitSteps() the kernel hands it off.
+func SlowCall(e ScriptedEngine, code string, steps int) {
+	e.CallSteps.Set(e.CallSteps.Get().Put(code, steps))
+}
+
+// HeldStepsOf returns the wait steps the call of cellID held the kernel.
+func HeldStepsOf(e ScriptedEngine, cellID string) int {
+	match e.HeldSteps.Get().Get(cellID) {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		0
+	}
+}
+
+// stepBoundCut journals each active call of a cell cut at the step bound as
+// started, so the call's handle carries its end.
+func stepBoundCut(req EvalRequest) CutReport {
+	let mut calls = []CallJournalEntry{}
+	for hid in req.ActiveHandles {
+		calls = calls.Append(CallJournalEntry{HandleID: hid, Tool: "", Action: "", Status: CallStarted, Summary: "handed at the step bound"})
+	}
+	BuildCutReport(CutJournalInput{Started: true, Reason: CutWaiting, Calls: calls, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
+}
+
+// handedAtStepBound is the result of a cell whose call was still open at the
+// step bound: the cell returns at once, handed, with its cut journal.
+func handedAtStepBound(rep CutReport) EvalResult {
+	EvalResult{
+		Status:          EvalHanded,
+		ValueJSON:       "null",
+		Logs:            "",
+		ErrorKind:       "unfinished",
+		ErrorMessage:    "handed at the step bound",
+		BindingsJSON:    "{}",
+		SnapshotBytes:   2,
+		Cut:             option.Some[CutReport]{rep},
+		PostCutExecuted: false,
 	}
 }
 
@@ -183,6 +231,16 @@ func Eval(e ScriptedEngine, req EvalRequest) EvalResult fails KernelError {
 			Cut:             option.Some[CutReport]{Value: rep},
 			PostCutExecuted: false,
 		}
+	}
+	match e.CallSteps.Get().Get(req.Code) {
+	case option.Some[int] as need:
+		e.HeldSteps.Set(e.HeldSteps.Get().Put(req.CellID, CallStepsHeld(need.Value)))
+		if HandsOffCall(need.Value) {
+			let rep = stepBoundCut(req)
+			e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
+			return handedAtStepBound(rep)
+		}
+	case option.None:
 	}
 	let scripted = match e.ByCode.Get().Get(req.Code) {
 	case option.Some[ScriptedOutcome] as s:
@@ -300,7 +358,19 @@ func PrepareEvalRequest(req EvalRequest) EvalRequest fails KernelError {
 	}
 }
 
-// RunCellWithEngine executes a cell via any KernelEngine and hands off active KindCall handles when EvalHanded.
+// LandHandleID returns the ID of the land handle a handed-off call's end settles.
+func LandHandleID(call handle.HandleID) handle.HandleID { handle.HandleID("land:\(call)") }
+
+// handOffCall marks an open call handed (it never wakes again) and opens its
+// land handle in the registry, whose settlement wakes the caller exactly once.
+func handOffCall(reg handles.Registry, call handles.UnifiedHandle) handles.Registry fails KernelError {
+	let land = LandHandleID(call.ID)
+	let handed = handles.MarkHanded(reg, call.ID, land) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
+	let spec = handle.OpenHandleSpec{ID: land, Kind: handle.KindLand, Owner: call.Owner, Session: call.Session, Summary: call.Summary}
+	handles.OpenCallOrLand(handed, spec, call.Thread, call.Metadata) catch { case handles.HandleServiceError as hs: return HandleBridgeFailure{hs} }
+}
+
+// RunCellWithEngine executes a cell via any KernelEngine and hands off active KindCall handles when EvalHanded: each is marked handed and its land handle opened.
 func RunCellWithEngine[E KernelEngine](engine E, reg handles.Registry, req EvalRequest) (handles.Registry, EvalResult) fails KernelError {
 	let safeReq = try PrepareEvalRequest(req)
 	let res = try engine.Eval(safeReq)
@@ -319,11 +389,7 @@ func RunCellWithEngine[E KernelEngine](engine E, reg handles.Registry, req EvalR
 			match handles.GetUnified(nextReg, hid) {
 			case option.Some[handles.UnifiedHandle] as uh:
 				if uh.Value.Kind == handle.KindCall && handle.IsOpen(uh.Value.Disposition) {
-					let spawnID = handle.HandleID("land:\(hid)")
-					nextReg = handles.MarkHanded(nextReg, hid, spawnID) catch {
-					case handles.HandleServiceError as hs:
-						return HandleBridgeFailure{Cause: hs}
-					}
+					nextReg = try handOffCall(nextReg, uh.Value)
 				}
 			case option.None:
 			}
@@ -418,4 +484,33 @@ law RunCellHandedAndFilterLaw() {
 	}
 	let (_, flushed) = handles.FlushSessionBurst(nextReg, "sess-k1", 5000, handles.TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0})
 	res.Status == EvalHanded && isHanded && !flushed.Delivered
+}
+
+// SlowToolReturnsHandleAndWakesOnce proves a cell whose tool call never ends
+// inside the step bound returns at the bound, handed, with the call in its cut
+// journal, and that the call's end wakes the caller exactly once: settling the
+// land handle twice and the call's owner exiting add no second wake.
+law SlowToolReturnsHandleAndWakesOnce() {
+	let owner = handle.OwnerID{ServerID: "srv", Location: "worker-1", Epoch: 1}
+	let reg = handles.OpenCallOrLand(handles.NewRegistry(), handle.OpenHandleSpec{ID: "c-slow", Kind: handle.KindCall, Owner: owner, Session: "sess-k1", Summary: "slow tool"}, "th-k1", "") catch { case handles.HandleServiceError: return false }
+	let eng = NewScriptedEngine(Map[string, ScriptedOutcome]{})
+	eng.SlowCall("slow()", MaxCallWaitSteps()*1000)
+	let req = makeTestEvalReq(subagent.RoleWorker, "slow()", []string{"shell"}, []handle.HandleID{"c-slow"})
+	let (handedReg, res) = RunCellWithEngine(eng, reg, req) catch { case KernelError: return false }
+	let mut carriesCall = false
+	match res.Cut {
+	case option.Some[CutReport] as c:
+		for call in c.Value.Calls {
+			carriesCall = carriesCall || call.HandleID == "c-slow"
+		}
+	case option.None:
+	}
+	let land = LandHandleID("c-slow")
+	let (settled, first) = handles.Settle(handedReg, land, handle.DispSucceeded, "slow tool ended", 1000) catch { case handles.HandleServiceError: return false }
+	let (again, second) = handles.Settle(settled, land, handle.DispSucceeded, "slow tool ended", 1500) catch { case handles.HandleServiceError: return false }
+	let (retired, _) = handles.RetireOwnerCalls(again, owner, 1500)
+	let idle = handles.TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0}
+	let (flushedReg, flush) = handles.FlushSessionBurst(retired, "sess-k1", 1500+handles.BurstWindowMs(), idle)
+	let (_, flushAgain) = handles.FlushSessionBurst(flushedReg, "sess-k1", 1000000, idle)
+	res.Status == EvalHanded && eng.HeldStepsOf(req.CellID) == MaxCallWaitSteps() && carriesCall && first && !second && flush.Delivered && flush.DeliveryIDs.Len() == 1 && !flushAgain.Delivered
 }

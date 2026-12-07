@@ -6,6 +6,11 @@ type Counter {
 	mut Add(n Digit),
 	Total() Digit,
 	law AddJoins(a Digit, b Digit) { Add(a); Add(b) } == { Add(Plus(a, b)) },
+	law AddMovesTheTotal(a Digit) {
+		let before = Total()
+		Add(a)
+		Total() == Plus(before, a)
+	},
 }
 
 // Plus is addition on a ten-position wheel. Its result is a Digit on every
@@ -13,7 +18,7 @@ type Counter {
 func Plus(a Digit, b Digit) Digit {
 	match (int(a) + int(b)) % 10 {
 	case 0:
-		0
+		Digit(0)
 	case 1:
 		1
 	case 2:
@@ -33,4 +38,8 @@ func Plus(a Digit, b Digit) Digit {
 	case _:
 		9
 	}
+}
+
+law PlusIsAdditionOnTheWheel(a Digit, b Digit) {
+	int(Plus(a, b)) == (int(a)+int(b))%10
 }

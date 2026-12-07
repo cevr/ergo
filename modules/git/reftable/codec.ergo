@@ -71,7 +71,10 @@ func appendU16BE(dst []byte, v uint16) []byte {
 	out
 }
 
-func appendI16BE(dst []byte, v int) []byte {
+func appendI16BE(dst []byte, v int) []byte fails CorruptRecord {
+	if v < -32768 || v > 32767 {
+		return CorruptRecord{"timezone offset out of int16 range"}
+	}
 	let u = if v < 0 { uint16(65536 + v) } else { uint16(v) }
 	appendU16BE(dst, u)
 }

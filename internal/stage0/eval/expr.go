@@ -1204,7 +1204,7 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 			// The block is the native's last argument: a function of its
 			// own, run where the native runs it (task.Go, scope.OnExit).
 			fr.escaped = true
-			args = append(args, &closure{key: x.Trailing, body: x.Trailing, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, inline: true})
+			args = append(args, &closure{key: x.Trailing, body: x.Trailing, vars: fr.vars.capture(), env: fr.env, home: fr, caps: fr.caps, inline: true})
 		}
 		var v Value
 		if len(c.Func.Sig.TParams) == 0 {

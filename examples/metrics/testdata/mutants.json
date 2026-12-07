@@ -1,0 +1,209 @@
+{
+  "about": "metrics' mutant ledger: rate-limiter accounting, calendar span tiling, tumbling and sliding windows, sample parsing, and CLI command handling, each judged against an existing law or test.",
+  "mutants": [
+    {
+      "name": "metrics-recent-drops-window",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/alert/limiter.ergo",
+      "decl": "recent",
+      "from": "if t > now-window {",
+      "to": "if t > now {",
+      "rule": "recent keeps sent alert times within window ms of now so rate-limiting enforces Window.",
+      "killers": [
+        "examples/metrics/alert:law:NeverExceedsRate"
+      ]
+    },
+    {
+      "name": "metrics-step-strict-limit",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/alert/limiter.ergo",
+      "decl": "Step",
+      "from": "if sent.Len() >= q.Policy.Limit {",
+      "to": "if sent.Len() > q.Policy.Limit {",
+      "rule": "A breach while quiet is muted once Limit alerts were sent in Window, not Limit+1.",
+      "killers": [
+        "examples/metrics/alert:law:NeverExceedsRate"
+      ]
+    },
+    {
+      "name": "metrics-step-forgets-sent-time",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/alert/limiter.ergo",
+      "decl": "Step",
+      "from": "Sent: sent.Append(b.At), Muted: q.Muted",
+      "to": "Sent: sent, Muted: q.Muted",
+      "rule": "Alerting appends the breach timestamp to Sent so later breaches count it against Limit.",
+      "killers": [
+        "examples/metrics/alert:law:NeverExceedsRate"
+      ]
+    },
+    {
+      "name": "metrics-step-firing-breach-mutes",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/alert/limiter.ergo",
+      "decl": "Step",
+      "from": "\tcase (Firing, Breach):\n\t\tmachines.Ignore",
+      "to": "\tcase (Firing as f, Breach as b):\n\t\tmachines.Emit[State, Event]{Next: f, Output: Muted{At: b.At}}",
+      "rule": "A breach while already firing belongs to the open incident and is ignored rather than emitted as Muted.",
+      "killers": [
+        "examples/metrics/alert:law:BreachesAreAccounted"
+      ]
+    },
+    {
+      "name": "metrics-step-resolve-wrong-since",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/alert/limiter.ergo",
+      "decl": "Step",
+      "from": "Output: Resolved{At: c.At, Since: f.Since}",
+      "to": "Output: Resolved{At: c.At, Since: c.At}",
+      "rule": "Resolving an incident emits Since equal to the opening alert timestamp, not the calm check timestamp.",
+      "killers": [
+        "examples/metrics/alert:law:BreachesAreAccounted"
+      ]
+    },
+    {
+      "name": "metrics-calendar-no-skip-before",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/calendar.ergo",
+      "decl": "Calendar",
+      "from": "\tfor i < samples.Len() && civil.Before(DayOf(samples[i].At), civil.From(s)) {\n\t\ti += 1\n\t}",
+      "to": "\tfor false && i < samples.Len() && civil.Before(DayOf(samples[i].At), civil.From(s)) {\n\t\ti += 1\n\t}",
+      "rule": "Calendar skips samples whose UTC day precedes the span start before tiling periods.",
+      "killers": [
+        "examples/metrics/series:law:CalendarTilesTheSpan"
+      ]
+    },
+    {
+      "name": "metrics-calendar-counts-at-most-one",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/calendar.ergo",
+      "decl": "Calendar",
+      "from": "for i < samples.Len() && civil.Contains(part, DayOf(samples[i].At)) {",
+      "to": "if i < samples.Len() && civil.Contains(part, DayOf(samples[i].At)) {",
+      "rule": "Calendar counts every sample whose UTC day falls inside a period rather than at most one per period.",
+      "killers": [
+        "examples/metrics/series:law:CalendarTilesTheSpan"
+      ]
+    },
+    {
+      "name": "metrics-startof-truncates-negative",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "StartOf",
+      "from": "if r < 0 { at - r - width } else { at - r }",
+      "to": "at - r",
+      "rule": "StartOf floors negative timestamps with a nonzero remainder to the enclosing width-ms boundary instead of truncating toward zero.",
+      "killers": [
+        "examples/metrics/series:law:TumblingSumsEqualFold"
+      ]
+    },
+    {
+      "name": "metrics-tumbling-never-merges",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Tumbling",
+      "from": "if out.Len() > 0 && out[out.Len()-1].Start == start {",
+      "to": "if false && out.Len() > 0 && out[out.Len()-1].Start == start {",
+      "rule": "Tumbling folds consecutive samples with the same window start into the existing bucket.",
+      "killers": [
+        "examples/metrics/series:law:TumblingSumsEqualFold"
+      ]
+    },
+    {
+      "name": "metrics-sliding-keeps-boundary-expired",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Add",
+      "from": "for w.samples[w.head].At <= s.At-w.width {",
+      "to": "for w.samples[w.head].At < s.At-w.width {",
+      "rule": "Sliding.Add evicts samples at or before s.At - width so the window holds (s.At - width, s.At].",
+      "killers": [
+        "examples/metrics/series:law:SlidingAgrees"
+      ]
+    },
+    {
+      "name": "metrics-sliding-compact-forgets-head",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Add",
+      "from": "\t\tw.samples = slices.Clone(slices.Slice(w.samples, w.head, w.samples.Len()))\n\t\tw.head = 0",
+      "to": "\t\tw.samples = slices.Clone(slices.Slice(w.samples, w.head, w.samples.Len()))",
+      "rule": "Sliding.Add resets head to 0 when compacting the dead prefix out of w.samples.",
+      "killers": [
+        "examples/metrics/series:law:SlidingAgrees"
+      ]
+    },
+    {
+      "name": "metrics-percentile-floor-rank",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Percentile",
+      "from": "let rank = (q*sorted.Len() + 99) / 100",
+      "to": "let rank = (q * sorted.Len()) / 100",
+      "rule": "Percentile uses ceiling division for nearest-rank so at least p percent of values are at or below the result.",
+      "killers": [
+        "examples/metrics/series:law:PercentileIsARank"
+      ]
+    },
+    {
+      "name": "metrics-parse-keeps-comments",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/sample.ergo",
+      "decl": "Parse",
+      "from": "if fields.Len() == 0 || strings.HasPrefix(fields[0], \"#\") {",
+      "to": "if fields.Len() == 0 {",
+      "rule": "Parse skips lines starting with # as comments instead of failing with BadSample.",
+      "killers": [
+        "examples/metrics/series:ParseReadsSamples"
+      ]
+    },
+    {
+      "name": "metrics-parse-allows-unordered",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/sample.ergo",
+      "decl": "Parse",
+      "from": "if out.Len() > 0 && at < out[out.Len()-1].At {",
+      "to": "if false && out.Len() > 0 && at < out[out.Len()-1].At {",
+      "rule": "Parse rejects a sample older than the preceding sample with Unordered.",
+      "killers": [
+        "examples/metrics/series:ParseRefusesBadLines"
+      ]
+    },
+    {
+      "name": "metrics-millis-drops-subsecond",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/series/sample.ergo",
+      "decl": "Millis",
+      "from": "time.UnixSeconds(t)*1000 + time.Nanosecond(t)/1000000",
+      "to": "time.UnixSeconds(t) * 1000",
+      "rule": "Millis preserves the subsecond nanosecond fraction converted to milliseconds.",
+      "killers": [
+        "examples/metrics/series:StampReadsTheClock"
+      ]
+    },
+    {
+      "name": "metrics-cmd-month-uses-days",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/cmd/metrics/main.ergo",
+      "decl": "Parse",
+      "from": "\t\tcase \"month\":\n\t\t\tCalendar{Unit: civil.Months}",
+      "to": "\t\tcase \"month\":\n\t\t\tCalendar{Unit: civil.Days}",
+      "rule": "Parse maps the calendar \"month\" subcommand to civil.Months.",
+      "killers": [
+        "examples/metrics/cmd/metrics:ParseReadsEachCommand"
+      ]
+    },
+    {
+      "name": "metrics-cmd-alertlines-drops-alert-count",
+      "origin": "wf10 T-H-LEDGER-EX-METRICS",
+      "file": "examples/metrics/cmd/metrics/main.ergo",
+      "decl": "AlertLines",
+      "from": "\t\tcase alert.Alerted as a:\n\t\t\talerts += 1",
+      "to": "\t\tcase alert.Alerted as a:\n\t\t\talerts += 0",
+      "rule": "AlertLines increments the emitted alerts total for each Alerted event.",
+      "killers": [
+        "examples/metrics/cmd/metrics:VirtualClockFeed"
+      ]
+    }
+  ]
+}

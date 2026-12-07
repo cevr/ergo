@@ -45,6 +45,7 @@ let timelineC = embed.File[[]byte]("ergo_timeline.c")
 let mappedC = embed.File[[]byte]("ergo_mapped.c")
 let tokensC = embed.File[[]byte]("ergo_tokens.c")
 let taskC = embed.File[[]byte]("ergo_task.c")
+let taskFiberC = embed.File[[]byte]("ergo_task_fiber.c")
 let stackC = embed.File[[]byte]("ergo_stack.c")
 let profileC = embed.File[[]byte]("ergo_profile.c")
 let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
@@ -59,13 +60,17 @@ type Source { Name string, Bytes []byte }
 // a build writes each beside them (and a cache keys on them too).
 // ergo_os.h is the operating-system seam and the thread block
 // (compiler/nativeabi/thread.ergo); ergo_sysno.h the system-call numbers;
-// ergo_rc_check.h the block layout ergo_rc.c and ergo_rc_alloc.c share.
+// ergo_rc_check.h the block layout ergo_rc.c and ergo_rc_alloc.c share;
+// sched.h and fiber.h the fiber scheduler's (Freestanding's fiber.c and
+// sched.c, and FreeScheduler's layers over them).
 func Headers() []Source {
 	[]Source{
 		Source{Name: "ergo_rt.h", Bytes: Header},
 		Source{Name: "ergo_os.h", Bytes: osH},
 		Source{Name: "ergo_sysno.h", Bytes: sysnoH},
 		Source{Name: "ergo_rc_check.h", Bytes: rcCheckH},
+		Source{Name: "sched.h", Bytes: schedH},
+		Source{Name: "fiber.h", Bytes: fiberH},
 	}
 }
 
@@ -81,7 +86,13 @@ func Headers() []Source {
 // environment, working directory, standard input and files (ergo_os.c,
 // ergo_fs.c over ergo_sys_fs.c's system calls, std exec's Run in
 // ergo_exec.c; a program that calls no
-// host extern links none of them, objfmt's archive rule). Its entry needs
+// host extern links none of them, objfmt's archive rule), and the M:N
+// fiber scheduler (NB-5A): pooled 256 KiB fiber stacks, reduction
+// counting through the thread block's %fs:8 and the stack limit at
+// %fs:16 (fiber.c, sched.c), the io_uring reactor and the deterministic
+// mode's fake (io_linux_uring.c, io_fake.c), and a std/task Task on a
+// fiber of its own over them (ergo_task_fiber.c); a program that spawns no
+// fiber links none of them either. Its entry needs
 // ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
 	[]Source{
@@ -110,6 +121,11 @@ func Freestanding() []Source {
 		Source{Name: "ergo_fs.c", Bytes: fsC},
 		Source{Name: "ergo_os.c", Bytes: osC},
 		Source{Name: "ergo_exec.c", Bytes: execC},
+		Source{Name: "fiber.c", Bytes: fiberC},
+		Source{Name: "sched.c", Bytes: schedC},
+		Source{Name: "io_linux_uring.c", Bytes: uringC},
+		Source{Name: "io_fake.c", Bytes: fakeC},
+		Source{Name: "ergo_task_fiber.c", Bytes: taskFiberC},
 	}
 }
 
@@ -150,21 +166,17 @@ func Scheduler() []Source {
 	}
 }
 
-// FreeScheduler is Scheduler with no libc (NB-5A r7): its headers and C
-// files, compiled with FreestandingFlags and linked with Freestanding
-// (which holds ergo_thread.c, the threads, futex locks and thread block
-// they run on) by nativelower.LinkProgram. Linux only, amd64 and arm64:
-// the kqueue reactor is the hosted macOS build's.
+// FreeScheduler is Scheduler's layers with no libc (NB-5A r7): the frame
+// scopes and actors over the scheduler, their headers and C files,
+// compiled with FreestandingFlags and linked with Freestanding (which
+// holds the scheduler itself, fiber.c, sched.c and the Linux reactors, and
+// ergo_thread.c, the threads, futex locks and thread block they run on)
+// by nativelower.LinkProgram, so no symbol is defined twice. Linux only,
+// amd64 and arm64: the kqueue reactor is the hosted macOS build's.
 func FreeScheduler() []Source {
 	[]Source{
-		Source{Name: "sched.h", Bytes: schedH},
-		Source{Name: "fiber.h", Bytes: fiberH},
 		Source{Name: "scope.h", Bytes: scopeH},
 		Source{Name: "actor.h", Bytes: actorH},
-		Source{Name: "fiber.c", Bytes: fiberC},
-		Source{Name: "sched.c", Bytes: schedC},
-		Source{Name: "io_linux_uring.c", Bytes: uringC},
-		Source{Name: "io_fake.c", Bytes: fakeC},
 		Source{Name: "scope.c", Bytes: scopeC},
 		Source{Name: "actor.c", Bytes: actorRtC},
 		Source{Name: "sup.c", Bytes: supC},

@@ -1,0 +1,11 @@
+// stage0opt CF2: a call of an empty row whose arguments are partly
+// constants is computed as far as its constants go; the local name is a
+// hole evaluated once, and the constants around it are one value
+// (lower/ir_template.go).
+func show(n int, s string) string { s + ":" + "\(n)" }
+
+func Main(argc int) string {
+	let name = "bo"
+	let got = show(7, name)
+	if got == "bo:7" { "ok\n" } else { "FAIL \(got)\n" }
+}

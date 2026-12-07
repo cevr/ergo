@@ -1,6 +1,24 @@
 {
-  "about": "jsonparse's mutants (wf10 corpus wave 1, PA1): each law's mutant, killed by `ergo test` of its package, and the edits no law or case sees, which the Ergo tests of agree/ and agree/deep/ (JSONTestSuite, drawn documents and the depth limit; killer examples:jsonparse) kill. They replaced cmd/ergo's TestJSONParseAgreesWithControl (wf10 TP-BUILT); the examples suite runs them as the test leg of every package folder, and the TPROBE kill matrix (scripts/buildcost/testdata/tprobe/families.json, built) shows them killing each row at seeds 1, 2 and 3.",
+  "about": "jsonparse's mutants (wf10 PA1 + DF1 merge): each law's mutant, killed by `ergo test` of its package or by a CLI case, and the edits no law or case sees, which the Ergo tests of agree/ and agree/deep/ (JSONTestSuite, drawn documents and the depth limit; killer examples:jsonparse) kill.",
+  "commands": {
+    "unrooted": [
+      "sh",
+      "{root}/examples/jsonparse/testdata/unrooted/check.sh",
+      "{bin:ergo}"
+    ]
+  },
   "mutants": [
+    {
+      "name": "nou-flattree-exposes-empty-root",
+      "origin": "wf10 NOU-DATA-REP (from flattree)",
+      "file": "examples/jsonparse/flat/tree.ergo",
+      "from": "func Root(t Tree) dense.ID[Node] { t.root }",
+      "to": "func Root(t Tree) dense.ID[Node] { t.root }\n\nfunc Empty(src string) Tree {\n\tlet mut ids = dense.NewCount[Node]()\n\tTree{data: empty(src), root: dense.Next(&ids)}\n}",
+      "rule": "An empty builder is not a document and does not supply a root. Positive parsing and round-trip laws cannot detect an exported invalid constructor.",
+      "killers": [
+        "command:unrooted"
+      ]
+    },
     {
       "name": "jsonparse-pointer-escapes-slash-first",
       "origin": "wf10 PA1",
@@ -156,100 +174,177 @@
       ]
     },
     {
-      "name": "flat-close-keeps-the-stack",
-      "origin": "wf10 PA flat",
+      "name": "flattree-flat-span-keeps-escape",
+      "origin": "wf10 DF1",
       "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "\tb.top = mark",
-      "to": "\tb.top = b.top",
-      "rule": "A container that closes takes its children off the stack, so they are no children of its parent (law flat.PrintsAsTheTree).",
+      "from": "if c == '\\\\' || c < 0x20 || c >= 0x80 {",
+      "to": "if c < 0x20 || c >= 0x80 {",
+      "rule": "A string with an escape is decoded, not kept as its span (law flat.FlatEqualsTree).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
-      "name": "flat-object-counts-ids-not-members",
-      "origin": "wf10 PA flat",
-      "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "let count = int32((b.top - mark) / 2)",
-      "to": "let count = int32(b.top - mark)",
-      "rule": "An object's B counts members, each a key id and a value id in Extras (law flat.PrintsAsTheTree).",
+      "name": "flattree-flat-intern-forgets",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/tree.ergo",
+      "from": "t.keys.ids = t.keys.ids.Put(s, id)",
+      "to": "t.keys.ids = t.keys.ids",
+      "rule": "Interning remembers a text, so one text has one id (law flat.KeysAreInterned).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
-      "name": "flat-span-takes-the-quote",
-      "origin": "wf10 PA flat",
-      "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "B: int32(i - start)})",
-      "to": "B: int32(i - start + 1)})",
-      "rule": "A plain string's span ends before its closing quote (law flat.PrintsAsTheTree).",
+      "name": "flattree-flat-array-depth-short",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/tree.ergo",
+      "from": "\t\t\ts.Arrays += 1\n\t\t\tlet mut d = 0",
+      "to": "\t\t\ts.Arrays += 1\n\t\t\tlet mut d = -1",
+      "rule": "An array is one deeper than its deepest item (law flat.FlatEqualsTree compares the stats).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
-      "name": "flat-pointer-gets-the-key",
-      "origin": "wf10 PA flat",
+      "name": "flattree-flat-keys-counted-twice",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/tree.ergo",
+      "from": "if !seen[key] {",
+      "to": "if key >= 0 {",
+      "rule": "stats counts distinct keys (law flat.FlatEqualsTree).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flattree-flat-object-keeps-last-member",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/parse.ergo",
+      "from": "members = members.Append(Member{Key: k, Value: id})",
+      "to": "members = []Member{Member{Key: k, Value: id}}",
+      "rule": "An object keeps every member, in order (law flat.FlatEqualsTree).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flattree-flat-array-keeps-last-item",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/parse.ergo",
+      "from": "items = items.Append(id)",
+      "to": "items = []dense.ID[Node]{id}",
+      "rule": "An array keeps every item, in order (law flat.FlatEqualsTree).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flattree-flat-false-is-true",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/tree.ergo",
+      "from": "return Bool{k == kTrue}",
+      "to": "return Bool{k != kNull}",
+      "rule": "The view of false is false (law flat.ViewRoundTrips).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flattree-flat-number-short",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/parse.ergo",
+      "from": "b: uint32(n)}",
+      "to": "b: uint32(n - 1)}",
+      "rule": "A number's span is all its bytes (law flat.FlatEqualsTree).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flattree-flat-view-number-len-is-offset",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/flat/tree.ergo",
+      "from": "return Number{At: int(r.a), Len: int(r.b)}",
+      "to": "return Number{At: int(r.a), Len: int(r.a)}",
+      "rule": "A number's view is its offset and its length (law flat.ViewRoundTrips).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flattree-flat-pointer-first-member-only",
+      "origin": "wf10 DF1",
       "file": "examples/jsonparse/flat/pointer.ergo",
-      "from": "return Child(t, n, 2*k+1)",
-      "to": "return Child(t, n, 2*k)",
-      "rule": "A member's value is the second id of its pair (law flat.PointersReachTheTreesPlaces).",
+      "from": "let mut i = o.Members.Len() - 1",
+      "to": "let mut i = 0",
+      "rule": "A pointer's token is looked for among all the members, the last first (law flat.PointersReachTheTreesPlaces).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
-      "name": "flat-stack-entry-not-reused",
-      "origin": "wf10 PA flat",
+      "name": "flattree-flat-root-is-first",
+      "origin": "wf10 DF1",
       "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "b.stack[b.top] = id",
-      "to": "b.stack[b.top] = b.stack[0]",
-      "rule": "A push over a stack entry that a closed container left writes the new id (law flat.PrintsAsTheTree).",
+      "from": "Tree{data: r.t, root: root}",
+      "to": "Tree{data: r.t, root: if dense.Index(root) > 0 { dense.IDAt(r.t.ids, 0) } else { root }}",
+      "rule": "The root is the last value put: children come first (law flat.ChildrenStayInside).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
-      "name": "flat-return-is-no-space",
-      "origin": "wf10 PA flat",
-      "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "if c != ' ' && c != '\\n' && c != '\\t' && c != '\\r' {",
-      "to": "if c != ' ' && c != '\\n' && c != '\\t' {",
-      "rule": "The flat reader takes a carriage return as whitespace, as the tree reader does. The law FailsWhereTheTreeFails draws a byte for a place of compact text, where a return is rarely whitespace; the suite's and the generator's whitespace reach it.",
+      "name": "flattree-tree-stats-bools-twice",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/json/stats.ergo",
+      "from": "s.Bools += 1",
+      "to": "s.Bools += 2",
+      "rule": "The plain twin's stats count each bool once (law flat.FlatEqualsTree; case stats-tree).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
-      "name": "flat-pool-id-one-past",
-      "origin": "wf10 PA flat",
-      "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "A: int32(b.pool.Len() - 1)",
-      "to": "A: int32(b.pool.Len())",
-      "rule": "A Pooled node names the string just added to the pool (law flat.PrintsAsTheTree).",
+      "name": "flattree-app-path-on-one-line",
+      "origin": "wf10 DF1",
+      "file": "examples/jsonparse/app/app.ergo",
+      "from": "done(flat.Indent(t, at) + \"\\n\")",
+      "to": "done(flat.Compact(t, at) + \"\\n\")",
+      "rule": "path and get -flat print the value indented (case path-object).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
       "name": "flat-depth-limit-one-past",
-      "origin": "wf10 PA flat",
+      "origin": "wf10 PA flat + DF1",
       "file": "examples/jsonparse/flat/parse.ergo",
-      "from": "if b.depth > json.MaxDepth {",
-      "to": "if b.depth > json.MaxDepth+1 {",
-      "rule": "The flat reader nests at most json.MaxDepth deep, as the tree reader and encoding/json do.",
+      "from": "if r.depth > json.MaxDepth {",
+      "to": "if r.depth > json.MaxDepth+1 {",
+      "rule": "The flat reader nests at most json.MaxDepth deep, as the tree reader and encoding/json do (agree/deep DepthLimit).",
+      "killers": [
+        "examples:jsonparse"
+      ]
+    },
+    {
+      "name": "flat-return-is-no-space",
+      "origin": "wf10 PA flat + DF1",
+      "file": "examples/jsonparse/flat/parse.ergo",
+      "from": "if c != ' ' && c != '\\n' && c != '\\t' && c != '\\r' {",
+      "to": "if c != ' ' && c != '\\n' && c != '\\t' {",
+      "rule": "The flat reader takes a carriage return as whitespace, as the tree reader does (agree GeneratedDocumentsReadAsBuilt; agree/deep SuiteVerdicts).",
       "killers": [
         "examples:jsonparse"
       ]
     },
     {
       "name": "flat-index-one-past-the-end",
-      "origin": "wf10 PA flat",
+      "origin": "wf10 PA flat + DF1",
       "file": "examples/jsonparse/flat/pointer.ergo",
-      "from": "if i < 0 || i >= int(n.B) {",
-      "to": "if i < 0 || i > int(n.B) {",
-      "rule": "A pointer's index names an element of the flat tree only below the array's count.",
+      "from": "if i < 0 || i >= a.Items.Len() {",
+      "to": "if i < 0 || i > a.Items.Len() {",
+      "rule": "A pointer's index names an element of the flat tree only below the array's count (agree GeneratedDocumentsReadAsBuilt).",
       "killers": [
         "examples:jsonparse"
       ]

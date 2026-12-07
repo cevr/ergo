@@ -1,0 +1,112 @@
+// glob: std/glob compiles patterns (stars, double stars, classes,
+// braces and escapes), matches paths, reads the static prefix and prunes
+// with CanDescend, and reports InvalidPattern offset and reason for the
+// malformed ones.
+import glob
+
+func bad(p glob.InvalidPattern) string { "bad:\(p.Pattern):\(p.Offset):\(p.Reason)" }
+
+func prefix(p glob.Pattern) string {
+	let mut out = ""
+	for s in glob.StaticPrefix(p) {
+		out = out + "/" + s
+	}
+	out
+}
+
+func matches(p glob.Pattern, paths []string) string {
+	let mut out = ""
+	for path in paths {
+		out = out + if glob.Match(p, path) { "1" } else { "0" }
+	}
+	out
+}
+
+func descend(p glob.Pattern, dirs []string) string {
+	let mut out = ""
+	for dir in dirs {
+		out = out + if glob.CanDescend(p, dir) { "1" } else { "0" }
+	}
+	out
+}
+
+func one(pattern string, paths []string, dirs []string) string {
+	let p = glob.Compile(pattern) catch { case glob.InvalidPattern as b: return "bad:" + bad(b) }
+	"ok:\(pattern):\(p.Branches.Len()):\(p.ExplicitDot):\(prefix(p))|\(matches(p, paths))|\(descend(p, dirs))"
+}
+
+func Main(argc int) string {
+	let paths = []string{
+		"",
+		"a",
+		"abc",
+		"a.txt",
+		"a/b",
+		"a/b/c",
+		"a/b/c.txt",
+		"axc",
+		"axc.txt",
+		"dir/a.go",
+		"dir/sub/a.go",
+		"dir/sub/deep/b.go",
+		"dirx/a.go",
+		"x/y/z.go",
+		".hidden",
+		"dir/.hidden",
+		"a/.b/c",
+		"file[1].txt",
+		"file*star",
+		"file?q",
+		"dir/b/c/d.go",
+	}
+	let dirs = []string{"", ".", "a", "a/b", "dir", "dir/sub", "dir/sub/deep", "dirx", "x", "x/y", ".hidden", "file[1].txt"}
+	let patterns = []string{
+		"*",
+		"**",
+		"**/*",
+		"**/*.go",
+		"dir/*",
+		"dir/**",
+		"dir/**/a.go",
+		"a/*.txt",
+		"a/{b,c}/d",
+		"{a,b}/[0-9].txt",
+		"[a-z]*.txt",
+		"a?c",
+		"[!a-z]x",
+		"[^0-9]x",
+		"a\\*b",
+		"\\?",
+		"*/",
+		"**/",
+		"",
+		"/",
+		"dir/",
+		"[]",
+		"[a-]",
+		"{}",
+		"{,a}",
+		"[!]",
+		"file[1].txt",
+		"file\\[1].txt",
+		"file*",
+		"file?q",
+	}
+	let broken = []string{"[", "[z-a]", "{a,b", "a\\", "[a-\\", "{a,b}{", "a**b"}
+	let mut out = ""
+	for pattern in patterns {
+		out = out + "p:" + one(pattern, paths, dirs) + "\n"
+	}
+	for pattern in broken {
+		let p = glob.Compile(pattern) catch {
+		case glob.InvalidPattern as b:
+			out = out + "f:" + bad(b) + "\n"
+			continue
+		}
+		out = out + "f:ok:" + pattern + ":\(p.Raw)\n"
+	}
+	let q = glob.MatchString("**/*.go", "dir/sub/a.go") catch { case glob.InvalidPattern as b: return bad(b) }
+	let r = glob.MatchString("[z-a]", "a") catch { case glob.InvalidPattern as b: return bad(b) }
+	out = out + "mt:\(q):\(r)"
+	"\(argc):" + out
+}

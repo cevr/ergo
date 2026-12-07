@@ -60,6 +60,23 @@ func Parse(line string) Request fails Problem {
 	Request{Addr: addr.text, At: at, Method: parts[0], Target: parts[1], Proto: parts[2], Status: status, Bytes: bytes, Micros: micros}
 }
 
+// ParseRejectsOverlongFields: Parse reads no request line of more than
+// three parts, no size of 19 digits (an int64 holds it, but Valid's bound
+// does not), and no whole seconds of more than nine digits, for each made
+// from the line Format writes of r made Valid by Plain.
+law ParseRejectsOverlongFields(r Request) {
+	let x = Request{..Plain(r), Micros: 0}
+	let line = Format(x)
+	let whole = strings.TrimSuffix(line, " 0.000") + " 1000000000"
+	rejects(Format(Request{..x, Proto: x.Proto + " " + x.Proto})) && rejects(Format(Request{..x, Bytes: 1000000000000000000})) && rejects(whole)
+}
+
+// rejects reports whether Parse fails on line.
+func rejects(line string) bool {
+	let _ = Parse(line) catch { case Problem: return true }
+	false
+}
+
 // field is the text of a field and the column it starts at.
 type field { text string, column int }
 

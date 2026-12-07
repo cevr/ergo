@@ -281,6 +281,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		try applyRecordEventSQL(ev)
 	case orchestrate.LedgerEventAppended as e:
 		let entry = e.Event
+		try applyMoveSQL(entry)
 		let _ = try execTx(
 			"INSERT INTO event_log (id, repo, run, kind, unit_id, summary, actor, created_at, source_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
@@ -380,7 +381,11 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 	for row in cmdRows {
 		let id = orchestrate.CommandID(try textAt(row, 0, "command_id"))
 		let payload = try textAt(row, 1, "payload_json")
-		commands = commands.Put(id, try decodeCommand(payload))
+		match try knownCommand(payload) {
+		case option.Some[orchestrate.Command] as cmd:
+			commands = commands.Put(id, cmd.Value)
+		case option.None:
+		}
 	}
 	orchestrate.State{
 		Units:              units,
@@ -411,6 +416,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		Projects:           try projectsTx(),
 		Documents:          try documentsWhereTx("", []sql.Value{}),
 		LandQueue:          try landQueueWhereTx("", []sql.Value{}),
+		QueueRevisions:     try queueRevisionsTx(),
 	}
 }
 
@@ -476,8 +482,16 @@ func loadCommandScopeTx(env orchestrate.Envelope) orchestrate.State fails orches
 		try scopeCommitmentTx(out, c.ID)
 	case orchestrate.DecideCommitment as c:
 		try scopeCommitmentTx(out, c.ID)
+	case orchestrate.SetCommitment as c:
+		try scopeCommitmentTx(out, c.ID)
+	case orchestrate.ReleaseCommitment as c:
+		try scopeCommitmentTx(out, c.ID)
+	case orchestrate.ReopenCommitment as c:
+		try scopeCommitmentTx(out, c.ID)
 	case orchestrate.UpsertQueueItem:
 		out
+	case orchestrate.ReplaceQueue as c:
+		try scopeReplaceQueueTx(out, c)
 	case orchestrate.RemoveQueueItem as c:
 		let rows = try queryTx("SELECT key, priority, title, body, status, tags_json, updated_at, session_id, meta_json, refs_json, repo FROM queue WHERE key = ?", []sql.Value{sql.Text{c.Key}})
 		if rows.Len() == 0 {
@@ -493,8 +507,10 @@ func loadCommandScopeTx(env orchestrate.Envelope) orchestrate.State fails orches
 		case option.None:
 			out
 		}
-	case orchestrate.RecordDecision | orchestrate.RecordLanding:
+	case orchestrate.RecordDecision:
 		out
+	case orchestrate.RecordLanding as c:
+		try scopeLandingTx(out, c)
 	case orchestrate.RecordLedgerEvent as c:
 		match c.SourceKey {
 		case option.Some[string] as sk:
@@ -612,6 +628,23 @@ func scopeCommitmentTx(out orchestrate.State, id string) orchestrate.State fails
 	}
 }
 
+// unknownRowsTx counts the command and event rows whose tag this binary does not know.
+func unknownRowsTx() orchestrate.SkippedRows fails orchestrate.StoreFailed needs sql.Tx {
+	let mut commands = 0
+	for row in try queryTx("SELECT payload_json FROM commands", []sql.Value{}) {
+		if try knownCommand(try textAt(row, 0, "payload_json")) == option.None {
+			commands = commands + 1
+		}
+	}
+	let mut events = 0
+	for row in try queryTx("SELECT event_json FROM events", []sql.Value{}) {
+		if try knownEvent(try textAt(row, 0, "event_json")) == option.None {
+			events = events + 1
+		}
+	}
+	orchestrate.SkippedRows{Commands: commands, Events: events}
+}
+
 func queryEventsTx(fromSeq int) []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT seq, event_json FROM events WHERE seq > ? ORDER BY seq ASC",
@@ -620,8 +653,11 @@ func queryEventsTx(fromSeq int) []orchestrate.StoredEvent fails orchestrate.Stor
 	let mut out = []orchestrate.StoredEvent{}
 	for row in rows {
 		let seq = try intAt(row, 0, "seq")
-		let ev = try decodeEvent(try textAt(row, 1, "event_json"))
-		out = out.Append(orchestrate.StoredEvent{Seq: seq, Event: ev})
+		match try knownEvent(try textAt(row, 1, "event_json")) {
+		case option.Some[orchestrate.Event] as ev:
+			out = out.Append(orchestrate.StoredEvent{Seq: seq, Event: ev.Value})
+		case option.None:
+		}
 	}
 	out
 }

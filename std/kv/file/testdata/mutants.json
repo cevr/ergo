@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std kv/file, each killed by a law beside the code.",
+  "mutants": [
+    {
+      "name": "kv-file-compact-drops-entry",
+      "origin": "wf10 V-STD-KV-FILE-COMPACT-CLOSURE",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Compact",
+      "from": "\tlet text = b.String()\n",
+      "to": "\tlet text = \"\"\n",
+      "rule": "Compact rewrites the log with every accumulated entry so a later reopen keeps them.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "kv-file-open-keeps-cut-line",
+      "origin": "wf10 V-STD-KV-FILE-COMPACT-CLOSURE",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Open",
+      "from": "\tif whole < text.Len() {\n\t\ttry write(writes, path, strings.Slice(text, 0, whole))\n\t}\n",
+      "to": "\tif false {\n\t\ttry write(writes, path, strings.Slice(text, 0, whole))\n\t}\n",
+      "rule": "Open drops a cut last line and writes the log back without it so a later append starts on a fresh line.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    }
+  ]
+}

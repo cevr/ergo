@@ -1,0 +1,1164 @@
+// The Cloudflare REST-JSON (v4Json) target of the emitter: the plan a
+// model slice gives (what each operation sends and reads, in the model's
+// own member names) and the text written from it, over the module
+// modules/cloudflare/cf. EmitCloudflare is untouched by Emit, the AWS
+// restXml target: a model's provider names the runtime, and the two
+// protocols' wire rules differ too much for one plan (restXml bodies are
+// elements, v4Json bodies are objects, and a v4Json answer is the result
+// of a success envelope).
+//
+// A v4Json operation's failure row is cf's closed envelope Error union,
+// which already dispatches every Cloudflare error code the models name
+// (com.cloudflare.protocols#errorMatchers) into a kind, plus the request's
+// own failure: the same row for every operation of a service.
+
+import github.com/cevr/ergo/modules/clientgen/smithy
+import json
+import option
+import slices
+import strings
+
+// CfTy is a member's Ergo type: a scalar, a model enum, a list, a body
+// structure or union by name, or a Document (json.Value).
+type CfTy = CfString{} | CfInt{} | CfFloat{} | CfBool{} | CfEnum{Name string} | CfList{Of CfTy} | CfStruct{Name string} | CfUnion{Name string} | CfDocument{}
+
+// CfWhere is a member's place on the wire: a path label, a query or
+// header field by name, a body object's member by the model's name, or
+// the answer envelope's whole result (com.cloudflare.protocols#envelopePayload).
+type CfWhere = CfLabel{Greedy bool} | CfQuery{Name string} | CfHeader{Name string} | CfBody{Key string} | CfDeepQuery{Name string} | CfResult{}
+
+// CfField is one member of a request, an output or a body shape.
+type CfField { Name string, Key string, Ty CfTy, Where CfWhere, Required bool }
+
+// CfOp is one operation's plan: its path, its fixed query pairs, its
+// input's and output's members.
+type CfOp { Name string, Doc string, Method string, Path []Seg, Query []Lit, Input string, Output string, In []CfField, Out []CfField }
+
+// CfShape is a body structure's record.
+type CfShape { Name string, Doc string, Fields []CfField }
+
+// CfVariant is one arm of a body union: its wire name (the model
+// member's) and its payload type's name.
+type CfVariant { Name string, Wire string, Type string }
+
+// CfUnionShape is a body union, read as an object with one member.
+type CfUnionShape { Name string, Doc string, Variants []CfVariant }
+
+// CfNames are the body shapes a plan reached, in the order met.
+type CfNames { Structs []string, Unions []string, Enums []string }
+
+// CfPlan is the whole package's plan.
+type CfPlan { Service string, Doc string, Ops []CfOp, Structs []CfShape, Unions []CfUnionShape, Enums []Enum }
+
+// CfPlanOf is the plan of p's operations in m, or the first refusal.
+func CfPlanOf(m smithy.Model, p Provider) CfPlan fails Refused {
+	let index = indexOf(m)
+	let mut ops = []CfOp{}
+	let mut names = CfNames{Structs: []string{}, Unions: []string{}, Enums: []string{}}
+	for id in p.Operations {
+		let op = try cfOpOf(index, id)
+		for f in op.In.Concat(op.Out) {
+			names = try cfCollect(index, f.Ty, names, op.Name)
+		}
+		ops = ops.Append(op)
+	}
+	let mut structs = []CfShape{}
+	for name in names.Structs {
+		structs = structs.Append(try cfStructOf(index, name))
+	}
+	let mut unions = []CfUnionShape{}
+	for name in names.Unions {
+		unions = unions.Append(try cfUnionOf(index, name))
+	}
+	let mut enums = []Enum{}
+	for name in names.Enums {
+		enums = enums.Append(try cfEnumOf(index, name))
+	}
+	CfPlan{Service: p.Service, Doc: cfServiceDoc(index), Ops: ops, Structs: structs, Unions: unions, Enums: enums}
+}
+
+// cn is a local name as a declarable identifier: a name that is a keyword
+// takes a Value suffix (a member named type is the field Type, but a
+// parameter cannot be named type).
+func cn(name string) string {
+	if keyword(lowerFirst(name)) {
+		return lowerFirst(name) + "Value"
+	}
+	lowerFirst(name)
+}
+
+func keyword(s string) bool {
+	for k in []string{"case", "else", "for", "func", "if", "import", "return", "type", "try", "catch", "needs", "context", "machine", "let", "mut", "in", "match", "fails", "test", "law", "assert", "extern", "with", "as", "break", "continue", "chan", "const", "default", "defer", "fallthrough", "go", "goto", "interface", "map", "package", "range", "select", "struct", "switch", "var"} {
+		if s == k {
+			return true
+		}
+	}
+	false
+}
+
+// fieldName is a model member's name as a record field: account_id is
+// AccountId, locationHint LocationHint.
+func fieldName(name string) string {
+	let mut out = ""
+	for part in strings.Split(name, "_") {
+		if part.Len() > 0 {
+			out = out + strings.ToUpper(strings.Slice(part, 0, 1)) + strings.Slice(part, 1, part.Len())
+		}
+	}
+	out
+}
+
+func cfOpOf(index Map[string, smithy.Shape], id string) CfOp fails Refused {
+	let s = try shapeAt(index, id, id)
+	let o = match s.Kind {
+	case smithy.Operation as o:
+		o
+	case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Service | smithy.Resource | smithy.Unsupported:
+		return Refused{Operation: id, Reason: "not an operation"}
+	}
+	let http = match traitOf(s.Traits, "smithy.api#http") {
+	case option.Some{h}:
+		h
+	case option.None:
+		return Refused{Operation: id, Reason: "no smithy.api#http trait"}
+	}
+	let uri = textOf(member(http, "uri"))
+	let (path, query) = try templateOf(uri, id)
+	let input = match o.Input {
+	case option.Some{t}:
+		t
+	case option.None:
+		return Refused{Operation: id, Reason: "no input shape"}
+	}
+	let output = match o.Output {
+	case option.Some{t}:
+		t
+	case option.None:
+		return Refused{Operation: id, Reason: "no output shape"}
+	}
+	let ins = cfGreedy(try cfFieldsOf(index, input, id, true), path)
+	let outs = try cfFieldsOf(index, output, id, false)
+	CfOp{Name: local(id), Doc: docOf(s.Traits), Method: textOf(member(http, "method")), Path: path, Query: query, Input: local(input), Output: local(output), In: ins, Out: outs}
+}
+
+func cfFieldsOf(index Map[string, smithy.Shape], id string, op string, input bool) []CfField fails Refused {
+	if id == "smithy.api#Unit" {
+		return []CfField{}
+	}
+	let s = try shapeAt(index, id, op)
+	let members = match s.Kind {
+	case smithy.Structure{ms}:
+		ms
+	case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
+		return Refused{Operation: op, Reason: "(id) is not a structure"}
+	}
+	let mut out = []CfField{}
+	for m in members {
+		out = out.Append(try cfFieldOf(index, m, op, input))
+	}
+	out
+}
+
+func cfFieldOf(index Map[string, smithy.Shape], m smithy.Member, op string, input bool) CfField fails Refused {
+	let where = try cfWhereOf(m, op, input)
+	let t = try cfTyOf(index, m, op, where)
+	match where {
+	case CfLabel | CfQuery | CfHeader:
+		match t {
+		case CfString | CfInt | CfFloat | CfBool | CfEnum:
+		case CfList | CfStruct | CfUnion | CfDocument:
+			return Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is not a scalar in a query, a header or a label"}
+		}
+	case CfDeepQuery:
+		match t {
+		case CfStruct:
+		case CfString | CfInt | CfFloat | CfBool | CfEnum | CfList | CfUnion | CfDocument:
+			return Refused{Operation: op, Reason: "member \(m.Name): a deep query that is not a structure"}
+		}
+	case CfBody | CfResult:
+	}
+	CfField{Name: fieldName(m.Name), Key: m.Name, Ty: t, Where: where, Required: has(m.Traits, "smithy.api#required")}
+}
+
+func cfWhereOf(m smithy.Member, op string, input bool) CfWhere fails Refused {
+	if has(m.Traits, "smithy.api#httpLabel") {
+		return CfLabel{false}
+	}
+	if has(m.Traits, "smithy.api#httpQuery") {
+		return CfQuery{traitText(m.Traits, "smithy.api#httpQuery")}
+	}
+	if has(m.Traits, "smithy.api#httpHeader") {
+		if !input {
+			return Refused{Operation: op, Reason: "member \(m.Name): an output read from a header; a v4Json client reads the envelope's result only"}
+		}
+		return CfHeader{traitText(m.Traits, "smithy.api#httpHeader")}
+	}
+	if has(m.Traits, "smithy.api#httpPrefixHeaders") || has(m.Traits, "smithy.api#httpQueryParams") || has(m.Traits, "smithy.api#httpPayload") {
+		return Refused{Operation: op, Reason: "member \(m.Name): a prefix-header map, query map or payload, which the Cloudflare emitter does not write yet"}
+	}
+	if has(m.Traits, "com.cloudflare.protocols#envelopePayload") {
+		return CfResult
+	}
+	if has(m.Traits, "com.cloudflare.protocols#deepQuery") {
+		if !input {
+			return Refused{Operation: op, Reason: "member \(m.Name): an output deep query"}
+		}
+		return CfDeepQuery{m.Name}
+	}
+	CfBody{m.Name}
+}
+
+// cfTyOf is m's type at where. A list in a body is a JSON array; a list
+// in a query or a header is refused (Cloudflare's models name no such
+// member in the operations emitted here).
+func cfTyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where CfWhere) CfTy fails Refused {
+	match cfPrelude(m.Target) {
+	case option.Some{t}:
+		return t
+	case option.None:
+	}
+	let target = try shapeAt(index, m.Target, op)
+	match target.Kind {
+	case smithy.Simple{sc}:
+		match sc {
+		case smithy.StringType:
+			CfString
+		case smithy.IntegerType | smithy.LongType | smithy.ShortType | smithy.ByteType:
+			CfInt
+		case smithy.BooleanType:
+			CfBool
+		case smithy.DoubleType | smithy.FloatType:
+			CfFloat
+		case smithy.DocumentType:
+			CfDocument
+		case smithy.TimestampType | smithy.BlobType | smithy.BigIntegerType | smithy.BigDecimalType:
+			Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) has a type the Cloudflare emitter does not write yet"}
+		}
+	case smithy.Enum:
+		CfEnum{local(m.Target)}
+	case smithy.Structure:
+		CfStruct{local(m.Target)}
+	case smithy.Union:
+		CfUnion{local(m.Target)}
+	case smithy.List as l:
+		match where {
+		case CfBody | CfResult:
+			let of = try cfTyOf(index, smithy.Member{Name: m.Name, Target: l.Member.Target, Traits: l.Member.Traits}, op, CfBody{""})
+			match of {
+			case CfList:
+				return Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a list of lists"}
+			case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion | CfDocument:
+			}
+			CfList{of}
+		case CfLabel | CfQuery | CfHeader | CfDeepQuery:
+			return Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a list outside a body"}
+		}
+	case smithy.Mapping | smithy.IntEnum | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
+		Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a shape the Cloudflare emitter does not write"}
+	}
+}
+
+// cfPrelude is a smithy.api scalar's type: distilled's models name the
+// prelude shapes without declaring them, so a slice holds no shape to
+// read.
+func cfPrelude(id string) option.Option[CfTy] {
+	if id == "smithy.api#String" {
+		return option.Some{CfString}
+	}
+	if id == "smithy.api#Integer" || id == "smithy.api#Long" || id == "smithy.api#Short" || id == "smithy.api#Byte" {
+		return option.Some{CfInt}
+	}
+	if id == "smithy.api#Double" || id == "smithy.api#Float" || id == "smithy.api#BigDecimal" {
+		return option.Some{CfFloat}
+	}
+	if id == "smithy.api#Boolean" {
+		return option.Some{CfBool}
+	}
+	if id == "smithy.api#Document" {
+		return option.Some{CfDocument}
+	}
+	option.None
+}
+
+// cfGreedy marks the labels the path template writes as {Name+}.
+func cfGreedy(fs []CfField, path []Seg) []CfField {
+	let mut out = []CfField{}
+	for f in fs {
+		let mut g = f
+		match f.Where {
+		case CfLabel:
+			for seg in path {
+				match seg {
+				case SegLabel as l:
+					if l.Member == f.Key && l.Greedy {
+						g = CfField{..f, Where: CfLabel{true}}
+					}
+				case SegText:
+				}
+			}
+		case CfQuery | CfHeader | CfBody | CfDeepQuery | CfResult:
+		}
+		out = out.Append(g)
+	}
+	out
+}
+
+func cfStructOf(index Map[string, smithy.Shape], name string) CfShape fails Refused {
+	let s = try shapeNamed(index, name)
+	let members = match s.Kind {
+	case smithy.Structure{ms}:
+		ms
+	case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
+		return Refused{Operation: name, Reason: "not a structure"}
+	}
+	let mut fields = []CfField{}
+	for m in members {
+		let where = CfBody{m.Name}
+		fields = fields.Append(CfField{Name: fieldName(m.Name), Key: m.Name, Ty: try cfTyOf(index, m, name, where), Where: where, Required: has(m.Traits, "smithy.api#required")})
+	}
+	CfShape{Name: name, Doc: docOf(s.Traits), Fields: fields}
+}
+
+func cfUnionOf(index Map[string, smithy.Shape], name string) CfUnionShape fails Refused {
+	let s = try shapeNamed(index, name)
+	let members = match s.Kind {
+	case smithy.Union{ms}:
+		ms
+	case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
+		return Refused{Operation: name, Reason: "not a union"}
+	}
+	let mut variants = []CfVariant{}
+	for m in members {
+		let target = try shapeAt(index, m.Target, name)
+		match target.Kind {
+		case smithy.Structure:
+		case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
+			return Refused{Operation: name, Reason: "variant (m.Name): (m.Target) is not a structure"}
+		}
+		variants = variants.Append(CfVariant{Name: m.Name, Wire: m.Name, Type: local(m.Target)})
+	}
+	CfUnionShape{Name: name, Doc: docOf(s.Traits), Variants: variants}
+}
+
+func cfEnumOf(index Map[string, smithy.Shape], name string) Enum fails Refused {
+	let s = try shapeNamed(index, name)
+	match s.Kind {
+	case smithy.Enum{ms}:
+		let mut vs = []Value{}
+		for m in ms {
+			let wireText = match traitOf(m.Traits, "smithy.api#enumValue") {
+			case option.Some{v}:
+				textOf(v)
+			case option.None:
+				m.Name
+			}
+			vs = vs.Append(Value{Variant: name + pascal(m.Name), Wire: wireText})
+		}
+		Enum{Name: name, Doc: docOf(s.Traits), Values: vs}
+	case smithy.Simple | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
+		Refused{Operation: name, Reason: "not an enum"}
+	}
+}
+
+// shapeNamed is the shape whose local name is name.
+func shapeNamed(index Map[string, smithy.Shape], name string) smithy.Shape fails Refused {
+	for _, s in index {
+		if local(s.Id) == name {
+			return s
+		}
+	}
+	Refused{Operation: name, Reason: "no shape (name) in the slice"}
+}
+
+// cfCollect is names with t's shapes and what they reach.
+func cfCollect(index Map[string, smithy.Shape], t CfTy, names CfNames, op string) CfNames fails Refused {
+	match t {
+	case CfStruct{name}:
+		if slices.Contains(names.Structs, name) {
+			return names
+		}
+		let mut n = CfNames{..names, Structs: names.Structs.Append(name)}
+		let s = try cfStructOf(index, name)
+		for f in s.Fields {
+			n = try cfCollect(index, f.Ty, n, op)
+		}
+		n
+	case CfUnion{name}:
+		if slices.Contains(names.Unions, name) {
+			return names
+		}
+		let mut n = CfNames{..names, Unions: names.Unions.Append(name)}
+		let u = try cfUnionOf(index, name)
+		for v in u.Variants {
+			n = try cfCollect(index, CfStruct{v.Type}, n, op)
+		}
+		n
+	case CfEnum{name}:
+		if slices.Contains(names.Enums, name) {
+			return names
+		}
+		CfNames{..names, Enums: names.Enums.Append(name)}
+	case CfList{of}:
+		cfCollect(index, of, names, op)
+	case CfString | CfInt | CfFloat | CfBool | CfDocument:
+		names
+	}
+}
+
+// cfServiceDoc is the model's service shape's documentation.
+func cfServiceDoc(index Map[string, smithy.Shape]) string {
+	for _, s in index {
+		match s.Kind {
+		case smithy.Service:
+			return docOf(s.Traits)
+		case smithy.Simple | smithy.Enum | smithy.IntEnum | smithy.List | smithy.Mapping | smithy.Structure | smithy.Union | smithy.Operation | smithy.Resource | smithy.Unsupported:
+		}
+	}
+	""
+}
+
+// EmitCloudflare is the client package p names, for the operations it
+// keeps in m, written over p.Runtime (modules/cloudflare/cf): one file,
+// or the first refusal.
+func EmitCloudflare(m smithy.Model, p Provider) []File fails Refused {
+	let plan = try CfPlanOf(m, p)
+	let mut b = []string{}
+	b = b.Append("// Code generated by clientgen emit (Cloudflare v4Json); DO NOT EDIT.")
+	b = b.Append("// Model " + provenance(m) + ".")
+	b = b.Append("")
+	b = b.Concat(comment("Package \(p.Package) is a client of \(p.Service): \(plan.Doc)", ""))
+	b = b.Append("")
+	b = b.Append("import " + p.Runtime)
+	b = b.Append("import http")
+	if cfUsesJSON(plan) {
+		b = b.Append("import json")
+	}
+	if cfUsesOption(plan) {
+		b = b.Append("import option")
+	}
+	b = b.Append("")
+	b = b.Concat(cfService(plan, p)).Concat(cfApi(plan, p))
+	for op in plan.Ops {
+		b = b.Concat(cfRecords(op, p))
+		b = b.Concat(cfCall(plan, op, p))
+		if cfHasBody(op.In) {
+			b = b.Concat(cfWriter(op.Input, op.In, p.RuntimeName))
+		}
+		b = b.Concat(cfReader(op.Output, op.Out, p.RuntimeName, true))
+	}
+	for s in plan.Structs {
+		b = b.Concat(cfStructText(s, p.RuntimeName))
+	}
+	for u in plan.Unions {
+		b = b.Concat(cfUnionText(u, p.RuntimeName))
+	}
+	for e in plan.Enums {
+		b = b.Concat(cfEnumText(e, p.RuntimeName))
+	}
+	[]File{File{Path: p.Package + ".ergo", Text: strings.Join(b, "\n")}}
+}
+
+func cfUsesOption(plan CfPlan) bool {
+	for op in plan.Ops {
+		for f in op.In.Concat(op.Out) {
+			if cfOptional(f) {
+				return true
+			}
+		}
+	}
+	for s in plan.Structs {
+		for f in s.Fields {
+			if cfOptional(f) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// cfOptional is whether f's record field is an Option.
+func cfOptional(f CfField) bool {
+	if f.Required {
+		return false
+	}
+	match f.Where {
+	case CfLabel | CfResult:
+		return false
+	case CfQuery | CfHeader | CfBody | CfDeepQuery:
+	}
+	match f.Ty {
+	case CfList:
+		false
+	case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion | CfDocument:
+		true
+	}
+}
+
+func cfUsesJSON(plan CfPlan) bool {
+	for op in plan.Ops {
+		for f in op.In.Concat(op.Out) {
+			if cfJSON(f.Ty) {
+				return true
+			}
+		}
+	}
+	for s in plan.Structs {
+		for f in s.Fields {
+			if cfJSON(f.Ty) {
+				return true
+			}
+		}
+	}
+	plan.Unions.Len() > 0
+}
+
+func cfJSON(t CfTy) bool {
+	match t {
+	case CfDocument:
+		true
+	case CfList as l:
+		cfJSON(l.Of)
+	case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion:
+		false
+	}
+}
+
+// cfTyText is t's Ergo type.
+func cfTyText(t CfTy) string {
+	match t {
+	case CfString:
+		"string"
+	case CfInt:
+		"int"
+	case CfFloat:
+		"float64"
+	case CfBool:
+		"bool"
+	case CfDocument:
+		"json.Value"
+	case CfEnum{Name}:
+		Name
+	case CfStruct{Name}:
+		Name
+	case CfUnion{Name}:
+		Name
+	case CfList as l:
+		"[]" + cfTyText(l.Of)
+	}
+}
+
+// cfFieldType is f's Ergo type: an Option unless the member is required,
+// a label, the whole result, or a list (an absent list is empty; a
+// required list's presence is the reader's).
+func cfFieldType(f CfField) string {
+	if cfOptional(f) {
+		return optionName + "[" + cfTyText(f.Ty) + "]"
+	}
+	cfTyText(f.Ty)
+}
+
+// cfRow is every operation's failure row: cf's envelope Error union (each
+// kind of failure of a v4Json answer) and the request's own failure.
+func cfRow(rt string) string {
+	strings.Join([]string{rt + ".AuthError", rt + ".RateLimited", rt + ".NotFound", rt + ".Conflict", rt + ".ValidationError", rt + ".ServerError", rt + ".MalformedEnvelope", "http.RequestFailed"}, " | ")
+}
+
+func cfSignature(op CfOp, p Provider) string {
+	"\(op.Name)(r \(op.Input)) \(op.Output) fails \(cfRow(p.RuntimeName))"
+}
+
+func cfService(plan CfPlan, p Provider) []string {
+	let mut b = comment("\(p.Service) is the service's operations. Api sends them over a \(p.RuntimeName).Transport; a memory provider (another package) answers them for tests. The laws come from each operation's HTTP method: a GET or HEAD is repeatable, a PUT or DELETE idempotent (RFC 9110 9.2).", "")
+	b = b.Append("type \(p.Service) {")
+	for op in plan.Ops {
+		b = b.Concat(comment(op.Doc, "\t"))
+		b = b.Append("\t" + cfSignature(op, p) + ",")
+	}
+	for op in plan.Ops {
+		b = b.Concat(cfLaw(op, p.RuntimeName))
+	}
+	b.Append("}").Append("")
+}
+
+func cfLaw(op CfOp, rt string) []string {
+	let name = if op.Method == "GET" || op.Method == "HEAD" { op.Name + "IsRepeatable" } else if op.Method == "PUT" || op.Method == "DELETE" { op.Name + "IsIdempotent" } else { "" }
+	if name == "" {
+		return []string{}
+	}
+	let mut params = []string{}
+	let mut args = []string{}
+	for f in cfRequired(op) {
+		params = params.Append(cn(f.Name) + " " + cfTyText(f.Ty))
+		args = args.Append(cn(f.Name))
+	}
+	let what = if op.Method == "GET" || op.Method == "HEAD" { "two calls give one outcome" } else { "a second call gives the first call's outcome" }
+	[]string{
+		"",
+		"\t// \(name): \(what): the same output, or the same failure.",
+		"\tlaw \(name)(\(strings.Join(params, ", "))) {",
+		"\t\tlet r = New\(op.Input)(\(strings.Join(args, ", ")))",
+		"\t\t\(rt).SameOutcome(func() \(op.Output) { try \(op.Name)(r) }, func(a, b) { a == b }, func(a, b) { a == b })",
+		"\t},",
+	}
+}
+
+// cfRequired is the members New takes: every required one.
+func cfRequired(op CfOp) []CfField {
+	let mut out = []CfField{}
+	for f in op.In {
+		if f.Required {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+func cfApi(plan CfPlan, p Provider) []string {
+	let mut b = comment("Api is \(p.Service) over a \(p.RuntimeName).Transport: every request is built here and the transport supplies the credential, so a bearer transport or a memory fake answers alike.", "")
+	b = b.Append("type Api { transport \(p.RuntimeName).Transport } implements \(p.Service)").Append("")
+	b = b.Append("// New is the client that sends over transport.")
+	b.Append("func New(transport \(p.RuntimeName).Transport) Api { Api{transport} }").Append("")
+}
+
+func cfCall(plan CfPlan, op CfOp, p Provider) []string {
+	let rt = p.RuntimeName
+	let mut b = comment("\(op.Name) sends r: \(op.Method) \(cfPathText(op)).", "")
+	b = b.Append("func \(op.Name)(a Api, r \(op.Input)) \(op.Output) fails \(cfRow(rt)) {")
+	b = b.Append(if op.Query.Len() > 0 || hasWhere(op.In, "query") { "\tlet mut q = []http.Field{}" } else { "\tlet q = []http.Field{}" })
+	for l in op.Query {
+		b = b.Append("\tq = q.Append(http.Field{Name: \(quote(l.Name)), Value: \(quote(l.Value))})")
+	}
+	b = b.Append(if hasWhere(op.In, "header") { "\tlet mut h = []http.Field{}" } else { "\tlet h = []http.Field{}" })
+	for f in op.In {
+		match f.Where {
+		case CfQuery{Name}:
+			b = b.Append(cfPut("q", Name, f, rt))
+		case CfHeader{Name}:
+			b = b.Append(cfPut("h", Name, f, rt))
+		case CfDeepQuery{Name}:
+			for line in cfDeepLines(plan, Name, f, "q") {
+				b = b.Append(line)
+			}
+		case CfLabel | CfBody | CfResult:
+		}
+	}
+	let (path, raw) = cfPaths(op, rt)
+	let body = if cfHasBody(op.In) { "write" + op.Input + "(r)" } else { quote("") }
+	b = b.Append("\tlet req = http.Request{Method: \(quote(op.Method)), Path: \(path), RawPath: \(raw), Query: q, Header: h, Body: http.Buffered{\(body)}}")
+	b = b.Append("\tlet resp = try a.transport.Send(req)")
+	b = b.Append("\tlet b = try \(rt).DecodeResult(resp.Status, resp.Body)")
+	b = b.Append("\ttry read\(op.Output)(b)")
+	b.Append("}").Append("")
+}
+
+// hasWhere is whether fs has a query or a header member.
+func hasWhere(fs []CfField, place string) bool {
+	for f in fs {
+		match f.Where {
+		case CfQuery:
+			if place == "query" {
+				return true
+			}
+		case CfHeader:
+			if place == "header" {
+				return true
+			}
+		case CfLabel | CfBody | CfDeepQuery | CfResult:
+		}
+	}
+	false
+}
+
+// cfDeepLines are the query fields a deep query member sends: one
+// \"member.field\" per field of its structure that is set.
+func cfDeepLines(plan CfPlan, name string, f CfField, list string) []string {
+	let mut out = []string{}
+	let d = cfTyText(f.Ty)
+	for s in plan.Structs {
+		if s.Name == d {
+			for x in s.Fields {
+				let field = "func(c " + d + ") option.Option[" + cfTyText(x.Ty) + "] { c." + x.Name + " }"
+				match x.Ty {
+				case CfString:
+					out = out.Append("\t\(list) = cf.PutText(\(list), \(quote(name + "." + x.Key)), cf.DeepWith(r.\(f.Name), \(field)))")
+				case CfBool:
+					out = out.Append("\t\(list) = cf.PutBool(\(list), \(quote(name + "." + x.Key)), cf.DeepWith(r.\(f.Name), \(field)))")
+				case CfInt | CfFloat | CfEnum | CfList | CfStruct | CfUnion | CfDocument:
+					out = out.Append("")
+				}
+			}
+		}
+	}
+	out
+}
+
+// cfHasBody is whether fs has a member in the body.
+func cfHasBody(fs []CfField) bool {
+	for f in fs {
+		match f.Where {
+		case CfBody:
+			return true
+		case CfLabel | CfQuery | CfHeader | CfDeepQuery | CfResult:
+		}
+	}
+	false
+}
+
+func cfPathText(op CfOp) string {
+	let mut s = ""
+	for seg in op.Path {
+		match seg {
+		case SegText{t}:
+			s = s + t
+		case SegLabel as l:
+			s = s + "{" + l.Member + (if l.Greedy { "+" } else { "" }) + "}"
+		}
+	}
+	s
+}
+
+func cfPaths(op CfOp, rt string) (string, string) {
+	let mut path = []string{}
+	let mut raw = []string{}
+	for seg in op.Path {
+		match seg {
+		case SegText{t}:
+			path = path.Append(quote(t))
+			raw = raw.Append(quote(t))
+		case SegLabel as l:
+			let name = cfLabelName(op, l.Member)
+			path = path.Append("r." + name)
+			raw = raw.Append("\(rt).Label(r.\(name), \(l.Greedy))")
+		}
+	}
+	(strings.Join(path, " + "), strings.Join(raw, " + "))
+}
+
+// cfLabelName is the record field a path label names.
+func cfLabelName(op CfOp, member string) string {
+	for f in op.In {
+		if f.Key == member {
+			return f.Name
+		}
+	}
+	fieldName(member)
+}
+
+// cfPut is the statement that adds f to list (q or h) when it is set.
+func cfPut(list string, name string, f CfField, rt string) string {
+	if f.Required {
+		return "\t\(list) = \(list).Append(http.Field{Name: \(quote(name)), Value: \(cfText(f.Ty, "r."+f.Name, rt))})"
+	}
+	match f.Ty {
+	case CfString:
+		"\t\(list) = \(rt).PutText(\(list), \(quote(name)), r.\(f.Name))"
+	case CfInt:
+		"\t\(list) = \(rt).PutInt(\(list), \(quote(name)), r.\(f.Name))"
+	case CfFloat:
+		"\t\(list) = \(rt).PutFloat(\(list), \(quote(name)), r.\(f.Name))"
+	case CfBool:
+		"\t\(list) = \(rt).PutBool(\(list), \(quote(name)), r.\(f.Name))"
+	case CfEnum{Name}:
+		"\t\(list) = \(rt).PutBy(\(list), \(quote(name)), r.\(f.Name), \(lowerFirst(Name))Wire)"
+	case CfList | CfStruct | CfUnion | CfDocument:
+		""
+	}
+}
+
+// cfText is x's wire text, of type t.
+func cfText(t CfTy, x string, rt string) string {
+	match t {
+	case CfString:
+		x
+	case CfInt:
+		"\(rt).Int(\(x))"
+	case CfFloat:
+		"\(rt).Float(\(x))"
+	case CfBool:
+		"\(rt).Bool(\(x))"
+	case CfEnum{Name}:
+		"\(lowerFirst(Name))Wire(\(x))"
+	case CfDocument:
+		"\(rt).Value(\(x))"
+	case CfList | CfStruct | CfUnion:
+		x
+	}
+}
+
+func cfRecords(op CfOp, p Provider) []string {
+	let mut b = comment("\(op.Input) is what \(op.Name) sends. New\(op.Input) makes one with every optional member None.", "")
+	b = b.Concat(cfRecord(op.Input, op.In))
+	let req = cfRequired(op)
+	let mut params = []string{}
+	let mut args = []string{}
+	for f in req {
+		params = params.Append(cn(f.Name) + " " + cfTyText(f.Ty))
+		args = args.Append(cn(f.Name))
+	}
+	b = b.Append("func New\(op.Input)(\(strings.Join(params, ", "))) \(op.Input) {")
+	let mut keys = []string{}
+	let mut values = []string{}
+	for f in op.In {
+		keys = keys.Append(f.Name)
+		values = values.Append(cfInitial(f, req))
+	}
+	b = b.Concat(literal(op.Input, keys, values, "\t")).Append("}").Append("")
+	b = b.Concat(comment("\(op.Output) is what \(op.Name) reads from the answer's envelope result; Info is the answer's result_info, the cursor or page a listing operation carries.", ""))
+	b.Concat(cfOutputRecord(op.Output, op.Out, p.RuntimeName))
+}
+
+// cfOutputRecord is an operation's output record: its members and the
+// answer's result_info.
+func cfOutputRecord(name string, fs []CfField, rt string) []string {
+	let mut keys = []string{}
+	let mut values = []string{}
+	for f in fs {
+		keys = keys.Append(f.Name)
+		values = values.Append(cfFieldType(f))
+	}
+	keys = keys.Append("Info")
+	values = values.Append(optionName + "[" + rt + ".ResultInfo]")
+	[]string{"type " + name + " {"}.Concat(aligned(keys, values, "\t", "", ",")).Append("}").Append("")
+}
+
+func cfInitial(f CfField, req []CfField) string {
+	for r in req {
+		if r.Name == f.Name {
+			return cn(f.Name)
+		}
+	}
+	match f.Ty {
+	case CfList:
+		cfTyText(f.Ty) + "{}"
+	case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion | CfDocument:
+		noneName
+	}
+}
+
+func cfRecord(name string, fs []CfField) []string {
+	if fs.Len() == 0 {
+		return []string{"type " + name + " {}", ""}
+	}
+	let mut keys = []string{}
+	let mut values = []string{}
+	for f in fs {
+		keys = keys.Append(f.Name)
+		values = values.Append(cfFieldType(f))
+	}
+	[]string{"type " + name + " {"}.Concat(aligned(keys, values, "\t", "", ",")).Append("}").Append("")
+}
+
+func cfReader(name string, fs []CfField, rt string, info bool) []string {
+	let mut b = comment("read\(name) reads \(name) from a member of the answer's envelope result, b.", "")
+	b = b.Append("func read\(name)(b \(rt).Body) \(name) fails \(rt).MalformedEnvelope {")
+	let mut keys = []string{}
+	let mut values = []string{}
+	for f in fs {
+		match f.Where {
+		case CfBody as x:
+			keys = keys.Append(f.Name)
+			values = values.Append(cfRead(x.Key, f))
+		case CfLabel | CfQuery | CfHeader | CfDeepQuery:
+		case CfResult:
+			keys = keys.Append(f.Name)
+			values = values.Append(cfReadResult(f, rt))
+		}
+	}
+	if info {
+		keys = keys.Append("Info")
+		values = values.Append("b.Info")
+	}
+	b = b.Concat(literal(name, keys, values, "\t"))
+	b.Append("}").Append("")
+}
+
+func cfRead(key string, f CfField) string {
+	match f.Ty {
+	case CfList as l:
+		if f.Required {
+			return "try b.RequiredListOf(\(quote(key)), \(cfReaderOf(l.Of)))"
+		}
+		"try b.ListMemberOf(\(quote(key)), \(cfReaderOf(l.Of)))"
+	case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion | CfDocument:
+		if f.Required {
+			return "try b.FieldOf(\(quote(key)), \(cfReaderOf(f.Ty)))"
+		}
+		"try b.MemberOf(\(quote(key)), \(cfReaderOf(f.Ty)))"
+	}
+}
+
+func cfReadResult(f CfField, rt string) string {
+	match f.Ty {
+	case CfDocument:
+		"\(rt).ValueOf(b)"
+	case CfList as l:
+		"try \(rt).ListOf(b, \(cfReaderOf(l.Of)))"
+	case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion:
+		"try \(cfReaderOf(f.Ty))(b)"
+	}
+}
+
+// cfReaderOf is the function that reads a value of t from a Body.
+func cfReaderOf(t CfTy) string {
+	match t {
+	case CfString:
+		"cf.TextOf"
+	case CfInt:
+		"cf.IntOf"
+	case CfFloat:
+		"cf.FloatOf"
+	case CfBool:
+		"cf.BoolOf"
+	case CfDocument:
+		"cf.ValueOf"
+	case CfEnum{Name}:
+		lowerFirst(Name) + "Of"
+	case CfStruct{Name}:
+		"read" + Name
+	case CfUnion{Name}:
+		"read" + Name
+	case CfList as l:
+		"func(x cf.Body) []" + cfTyText(l.Of) + " fails cf.MalformedEnvelope { try x.ListOf(\(cfReaderOf(l.Of))) }"
+	}
+}
+
+func cfStructText(s CfShape, rt string) []string {
+	let mut b = comment(s.Name+" is a body structure"+(if s.Doc == "" { "." } else { ": " + s.Doc }), "")
+	b = b.Concat(cfRecord(s.Name, s.Fields))
+	b = b.Concat(cfReader(s.Name, s.Fields, rt, false))
+	b.Concat(cfWriter(s.Name, s.Fields, rt))
+}
+
+func cfWriter(name string, fs []CfField, rt string) []string {
+	let mut b = comment("write\(name) is \(name) as the JSON object a request sends or a provider answers.", "")
+	b = b.Append("func write\(name)(v \(name)) string {")
+	b = b.Append("\tlet mut ps = []\(rt).Pair{}")
+	for f in fs {
+		match f.Where {
+		case CfBody as x:
+			b = b.Append(cfWrite(x.Key, f, rt))
+		case CfLabel | CfQuery | CfHeader | CfDeepQuery | CfResult:
+		}
+	}
+	b.Append("\t\(rt).Object(ps)").Append("}").Append("")
+}
+
+func cfWrite(key string, f CfField, rt string) string {
+	match f.Ty {
+	case CfList as l:
+		if f.Required {
+			return "\tps = \(rt).ListField(ps, \(quote(key)), v.\(f.Name), \(cfWriterOf(l.Of)))"
+		}
+		return "\tps = \(rt).AddList(ps, \(quote(key)), v.\(f.Name), \(cfWriterOf(l.Of)))"
+	case CfString | CfInt | CfFloat | CfBool | CfEnum | CfStruct | CfUnion | CfDocument:
+		if f.Required {
+			return "\tps = \(rt).Field(ps, \(quote(key)), v.\(f.Name), \(cfWriterOf(f.Ty)))"
+		}
+		"\tps = \(rt).Add(ps, \(quote(key)), v.\(f.Name), \(cfWriterOf(f.Ty)))"
+	}
+}
+
+// cfWriterOf is the function that writes a value of t as JSON text.
+func cfWriterOf(t CfTy) string {
+	match t {
+	case CfString:
+		"cf.Text"
+	case CfInt:
+		"cf.Int"
+	case CfFloat:
+		"cf.Float"
+	case CfBool:
+		"cf.Bool"
+	case CfDocument:
+		"cf.Value"
+	case CfEnum as e:
+		lowerFirst(e.Name) + "Text"
+	case CfStruct as s:
+		"write" + s.Name
+	case CfUnion as u:
+		"write" + u.Name
+	case CfList as l:
+		"func(xs []" + cfTyText(l.Of) + ") string { cf.Items(xs, \(cfWriterOf(l.Of))) }"
+	}
+}
+
+func cfUnionText(u CfUnionShape, rt string) []string {
+	let mut b = comment(u.Name+" is a body union"+(if u.Doc == "" { "." } else { ": " + u.Doc })+" Its arm names its wire member and its payload; "+u.Name+"Other holds a member this model does not name.", "")
+	let mut arms = []string{}
+	for v in u.Variants {
+		arms = arms.Append(u.Name + v.Name + "Case{Value " + v.Type + "}")
+	}
+	let other = u.Name + "Other"
+	arms = arms.Append(other + "{Tag string, Value json.Value}")
+	b = b.Append("type \(u.Name) = \(strings.Join(arms, " | "))").Append("")
+	b = b.Append("func read\(u.Name)(b \(rt).Body) \(u.Name) fails \(rt).MalformedEnvelope {")
+	b = b.Append("\tlet (tag, value) = try \(rt).Single(b)")
+	b = b.Append("\tmatch tag {")
+	for v in u.Variants {
+		b = b.Append("\tcase \(quote(v.Wire)):")
+		b = b.Append("\t\tlet x = try read\(v.Type)(value)")
+		b = b.Append("\t\t\(u.Name)\(v.Name)Case{x}")
+	}
+	b = b.Append("\tcase _:")
+	b = b.Append("\t\t\(other){Tag: tag, Value: value.Value}")
+	b = b.Append("\t}").Append("}").Append("")
+	b = b.Append("func write\(u.Name)(v \(u.Name)) string {")
+	b = b.Append("\tmatch v {")
+	for v in u.Variants {
+		b = b.Append("\tcase \(u.Name)\(v.Name)Case as x:")
+		b = b.Append("\t\t\(rt).Object([]\(rt).Pair{\(rt).Pair{Key: \(quote(v.Wire)), Value: write\(v.Type)(x.Value)}})")
+	}
+	b = b.Append("\tcase \(other) as x:")
+	b = b.Append("\t\t\(rt).Object([]\(rt).Pair{\(rt).Pair{Key: x.Tag, Value: \(rt).Value(x.Value)}})")
+	b = b.Append("\t}").Append("}").Append("")
+	b
+}
+
+func cfEnumText(e Enum, rt string) []string {
+	let low = lowerFirst(e.Name)
+	let mut variants = []string{}
+	for v in e.Values {
+		variants = variants.Append(v.Variant + "{}")
+	}
+	let other = e.Name + "Other"
+	variants = variants.Append(other + "{Value string}")
+	let mut b = comment(e.Name+(if e.Doc == "" { " is a value the service names." } else { ": " + e.Doc })+" "+other+" holds a value this model does not name.", "")
+	b = b.Append("type \(e.Name) = \(strings.Join(variants, " | "))").Append("")
+	b = b.Append("func \(low)Wire(v \(e.Name)) string {")
+	b = b.Append("\tmatch v {")
+	for v in e.Values {
+		b = b.Append("\tcase \(v.Variant):")
+		b = b.Append("\t\t\(quote(v.Wire))")
+	}
+	b = b.Append("\tcase \(other) as o:")
+	b = b.Append("\t\to.Value")
+	b = b.Append("\t}").Append("}").Append("")
+	b = b.Append("func \(low)Text(e \(e.Name)) string { \(rt).Text(\(low)Wire(e)) }").Append("")
+	b = b.Append("func \(low)Of(b \(rt).Body) \(e.Name) fails \(rt).MalformedEnvelope {")
+	b = b.Append("\tlet s = try \(rt).TextOf(b)")
+	b = b.Append("\tmatch s {")
+	for v in e.Values {
+		b = b.Append("\tcase \(quote(v.Wire)):")
+		b = b.Append("\t\t\(v.Variant)")
+	}
+	b = b.Append("\tcase _:")
+	b = b.Append("\t\t\(other){s}")
+	b = b.Append("\t}").Append("}").Append("")
+	b
+}
+
+let cfDrawnProvider = Provider{Package: "t", Runtime: "github.com/cevr/ergo/modules/cloudflare/cf", RuntimeName: "cf", Service: "T", Operations: []string{"t#Op"}}
+
+func cfSimple(id string, sc smithy.Scalar) smithy.Shape {
+	smithy.Shape{Id: id, Kind: smithy.Simple{sc}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+}
+
+func cfMember(name string, target string, ts []smithy.Trait) smithy.Member {
+	smithy.Member{Name: name, Target: target, Traits: ts}
+}
+
+func cfShape(id string, kind smithy.Kind) smithy.Shape {
+	smithy.Shape{Id: id, Kind: kind, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+}
+
+// cfDrawn is a drawn v4Json model: one GET over a label and a query, a
+// header enum, and a body holding a required and an optional text, an
+// enum, a list, a structure, a union and a Document; its output holds a
+// required list and a member named created_on (CreatedOn, key
+// created_on).
+func cfDrawn() smithy.Model {
+	let str = "smithy.api#String"
+	let kindEnum = cfShape("t#Kind", smithy.Enum{[]smithy.Member{cfMember("FAST", "smithy.api#Unit", []smithy.Trait{trait("smithy.api#enumValue", json.Str{"fast"})})}})
+	let tagList = cfShape("t#Tag", smithy.List{cfMember("member", str, []smithy.Trait{})})
+	let inner = cfShape("t#Inner", smithy.Structure{[]smithy.Member{cfMember("v", str, []smithy.Trait{})}})
+	let a = cfShape("t#A", smithy.Structure{[]smithy.Member{cfMember("v", str, []smithy.Trait{})}})
+	let b = cfShape("t#B", smithy.Structure{[]smithy.Member{cfMember("v", str, []smithy.Trait{})}})
+	let pick = cfShape("t#Pick", smithy.Union{[]smithy.Member{cfMember("A", "t#A", []smithy.Trait{}), cfMember("B", "t#B", []smithy.Trait{})}})
+	let filter = cfShape("t#Filter", smithy.Structure{[]smithy.Member{cfMember("exact", str, []smithy.Trait{}), cfMember("present", "smithy.api#Boolean", []smithy.Trait{})}})
+	let inShape = cfShape("t#In", smithy.Structure{[]smithy.Member{
+		cfMember("id", str, []smithy.Trait{trait("smithy.api#httpLabel", json.Object{[]json.Member{}}), trait("smithy.api#required", json.Object{[]json.Member{}})}),
+		cfMember("q", str, []smithy.Trait{trait("smithy.api#httpQuery", json.Str{"q"})}),
+		cfMember("tier", "t#Kind", []smithy.Trait{trait("smithy.api#httpHeader", json.Str{"x-tier"})}),
+		cfMember("name", str, []smithy.Trait{trait("smithy.api#required", json.Object{[]json.Member{}})}),
+		cfMember("kind", "t#Kind", []smithy.Trait{}),
+		cfMember("tags", "t#Tag", []smithy.Trait{}),
+		cfMember("inner", "t#Inner", []smithy.Trait{}),
+		cfMember("pick", "t#Pick", []smithy.Trait{}),
+		cfMember("data", "smithy.api#Document", []smithy.Trait{}),
+		cfMember("filter", "t#Filter", []smithy.Trait{trait("com.cloudflare.protocols#deepQuery", json.Object{[]json.Member{}})}),
+	}})
+	let outShape = cfShape("t#Out", smithy.Structure{[]smithy.Member{
+		cfMember("created_on", str, []smithy.Trait{}),
+		cfMember("ids", "t#Tag", []smithy.Trait{trait("smithy.api#required", json.Object{[]json.Member{}})}),
+	}})
+	let http = json.Object{[]json.Member{json.Member{Key: "method", Value: json.Str{"GET"}}, json.Member{Key: "uri", Value: json.Str{"/things/{id}?x-id=Op"}}}}
+	let op = cfShape("t#Op", smithy.Operation{Input: option.Some{"t#In"}, Output: option.Some{"t#Out"}, Errors: []string{}})
+	let opWith = smithy.Shape{..op, Traits: []smithy.Trait{trait("smithy.api#http", http)}}
+	smithy.Model{Version: "2.0", Metadata: json.Object{[]json.Member{}}, Shapes: []smithy.Shape{opWith, inShape, outShape, kindEnum, tagList, inner, a, b, pick, filter, cfSimple(str, smithy.StringType), cfSimple("smithy.api#Boolean", smithy.BooleanType), cfSimple("smithy.api#Document", smithy.DocumentType)}}
+}
+
+// CloudflareEmissionShapes: the v4Json target writes the model's own member
+// names as JSON keys, a label escaped by cf.Label, required body members
+// by cf.Field and optionals by cf.Add, a header enum by cf.PutBy, a body
+// enum by cf.Text around its wire, lists by cf.AddList/cf.RequiredListOf, and
+// the answer read from cf.DecodeResult.
+test CloudflareEmissionShapes {
+	let files = try EmitCloudflare(cfDrawn(), cfDrawnProvider)
+	let code = files[0].Text
+	assert strings.Contains(code, "import github.com/cevr/ergo/modules/cloudflare/cf\n")
+	assert strings.Contains(code, "type Api { transport cf.Transport } implements T")
+	assert strings.Contains(code, "\tq = cf.PutText(q, \"q\", r.Q)\n")
+	assert strings.Contains(code, "\th = cf.PutBy(h, \"x-tier\", r.Tier, kindWire)\n")
+	assert strings.Contains(code, "\tps = cf.Field(ps, \"name\", v.Name, cf.Text)\n")
+	assert strings.Contains(code, "\tps = cf.Add(ps, \"kind\", v.Kind, kindText)\n")
+	assert strings.Contains(code, "\tps = cf.AddList(ps, \"tags\", v.Tags, cf.Text)\n")
+	assert strings.Contains(code, "\tps = cf.Add(ps, \"inner\", v.Inner, writeInner)\n")
+	assert strings.Contains(code, "\tps = cf.Add(ps, \"pick\", v.Pick, writePick)\n")
+	assert strings.Contains(code, "\tps = cf.Add(ps, \"data\", v.Data, cf.Value)\n")
+	assert strings.Contains(code, "cf.Label(r.Id, false)")
+	assert strings.Contains(code, "\tq = cf.PutText(q, \"filter.exact\", cf.DeepWith(r.Filter, func(c Filter) option.Option[string] { c.Exact }))\n")
+	assert strings.Contains(code, "\tq = cf.PutBool(q, \"filter.present\", cf.DeepWith(r.Filter, func(c Filter) option.Option[bool] { c.Present }))\n")
+	assert strings.Contains(code, "\tFilter option.Option[Filter],\n")
+	assert strings.Contains(code, "\tlet b = try cf.DecodeResult(resp.Status, resp.Body)\n")
+	assert strings.Contains(code, "\t\tCreatedOn: try b.MemberOf(\"created_on\", cf.TextOf),\n")
+	assert strings.Contains(code, "\t\tIds:       try b.RequiredListOf(\"ids\", cf.TextOf),\n")
+	assert strings.Contains(code, "type Pick = PickACase{Value A} | PickBCase{Value B} | PickOther{Tag string, Value json.Value}\n")
+	assert strings.Contains(code, "type Kind = KindFast{} | KindOther{Value string}\n")
+	assert strings.Contains(code, "func kindOf(b cf.Body) Kind fails cf.MalformedEnvelope {\n")
+	assert strings.Contains(code, "\tlaw OpIsRepeatable(id string, name string) {\n")
+	assert strings.Contains(code, "cf.SameOutcome(func() Out { try Op(r) }")
+}
+
+// CloudflareEmitIsDeterministic: a v4Json model emits the same file twice.
+test CloudflareEmitIsDeterministic {
+	let m = cfDrawn()
+	let first = try EmitCloudflare(m, cfDrawnProvider)
+	let second = try EmitCloudflare(m, cfDrawnProvider)
+	assert first == second
+}
+
+// CloudflareRefusesUnwritten: a body member of a type the v4Json target
+// does not write is a typed refusal naming it, never a skip.
+law CloudflareRefusesUnwritten(seed int) {
+	let m = cfDrawn()
+	let mut shapes = []smithy.Shape{}
+	for s in m.Shapes {
+		if s.Id == "t#In" {
+			shapes = shapes.Append(smithy.Shape{..s, Kind: smithy.Structure{[]smithy.Member{cfMember("at", "smithy.api#Timestamp", []smithy.Trait{})}}})
+		} else {
+			shapes = shapes.Append(s)
+		}
+	}
+	let mut extra = []smithy.Shape{}
+	for s in shapes {
+		extra = extra.Append(s)
+	}
+	extra = extra.Append(cfSimple("smithy.api#Timestamp", smithy.TimestampType))
+	let model = smithy.Model{..m, Shapes: extra}
+	let r = EmitCloudflare(model, cfDrawnProvider) catch {
+	case Refused as e:
+		return strings.Contains(e.Reason, "smithy.api#Timestamp") && e.Operation == "t#Op"
+	}
+	let _ = r
+	false
+}

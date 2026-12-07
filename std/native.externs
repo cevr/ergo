@@ -323,6 +323,7 @@ github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512	sum512
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac	hmac256Body
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac	hmac512Body
 github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac	equalBody
+github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1	nativeSum
 github.com/cevr/ergo/runtime/v1.MathToInt8	math	toInt8Body
 github.com/cevr/ergo/runtime/v1.MathToInt16	math	toInt16Body
 github.com/cevr/ergo/runtime/v1.MathToInt32	math	toInt32Body
