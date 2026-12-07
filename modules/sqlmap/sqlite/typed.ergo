@@ -1,33 +1,33 @@
 // Package sqlite is the proof of sqlmap against a real engine: queries
-// mapped inline run on an in-memory SQLite. It is gostd-only: modules/sqlite
-// reaches SQLite through import go (modernc), so this package moves to the
-// native route when SQLite is bound through extern c.
+// from users.sql and an inline derive against users.Migrations run on an
+// in-memory SQLite. It is gostd-only: modules/sqlite reaches SQLite
+// through import go (modernc), so this package moves to the native route
+// when SQLite is bound through extern c.
 
+import ./queries/users.sql
 import github.com/cevr/ergo/modules/sqlite/sqlite
-import github.com/cevr/ergo/modules/sqlmap/migrate
 import github.com/cevr/ergo/modules/sqlmap/sqlmap
 import scope
 import slices
 import sql
 import strings
 
-// steps is the schema the queries below are typed against.
-let steps = []migrate.Step{migrate.Step{Name: "001_users", Stmts: []string{"CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, bio TEXT)"}}}
-
-type AddUser derive sqlmap.SQLite(steps, "INSERT INTO users (email, bio) VALUES (:email, :bio)")
-
-type GetUser derive sqlmap.SQLite(steps, "SELECT id, email, bio FROM users WHERE id = :id")
-
-type ByEmail derive sqlmap.SQLite(steps, "SELECT id, email, bio FROM users WHERE email = :email")
+type GetUser derive sqlmap.SQLite(users.Migrations, "SELECT id, email, bio FROM users WHERE id = :id")
 
 // Typed holds the mapped queries against a real SQLite.
 type Typed {
 	CheckRoundTrip(seed int) bool,
+	CheckFileRoundTrip(seed int) bool,
 
-	// RoundTrip: what AddUser writes, GetUser reads back by key (None for
-	// a key no row has) and ByEmail by a plain column, NULL included, for
-	// strings of any bytes drawn from seed.
+	// RoundTrip: what AddUser writes, the inline GetUser reads back by
+	// key (None for a key no row has) and ByEmail by a plain column, NULL
+	// included, for strings of any bytes drawn from seed.
 	law RoundTrip(seed int) { CheckRoundTrip(seed) },
+
+	// FileRoundTrip: what users.AddUser writes, users.GetUser reads back
+	// by key (None for a key no row has) and users.ByEmail by a plain
+	// column, NULL included, after running users.Migrations' statements.
+	law FileRoundTrip(seed int) { CheckFileRoundTrip(seed) },
 }
 
 // Host runs Typed on an in-memory SQLite.
@@ -41,21 +41,40 @@ func CheckRoundTrip(_ Host, seed int) bool needs go.Foreign {
 	}
 }
 
-func roundTrip(seed int) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
-	for s in steps {
+func CheckFileRoundTrip(_ Host, seed int) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		fileRoundTrip(seed) catch { case sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func applyMigrations() fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	for s in users.Migrations {
 		for st in s.Stmts {
 			let _ = try sql.DB.Exec(st, []sql.Value{})
 		}
 	}
+}
+
+func roundTrip(seed int) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	try applyMigrations()
 	let a = drawn(seed, 0)
 	let b = drawn(seed, 1)
 	let bio = drawn(seed, 2)
-	try AddUser{Email: a, Bio: None}.Run()
-	try AddUser{Email: b, Bio: Some{bio}}.Run()
-	let first = ByEmailRow{Id: 1, Email: a, Bio: None}
-	let second = ByEmailRow{Id: 2, Email: b, Bio: Some{bio}}
+	try users.AddUser{Email: a, Bio: None}.Run()
+	try users.AddUser{Email: b, Bio: Some{bio}}.Run()
+	let first = users.ByEmailRow{Id: 1, Email: a, Bio: None}
+	let second = users.ByEmailRow{Id: 2, Email: b, Bio: Some{bio}}
+	let gotFirst = try GetUser{1}.Run()
 	let got = try GetUser{2}.Run()
 	let missing = try GetUser{3}.Run()
+	let firstOk = match gotFirst {
+	case Some as u:
+		u.Value == GetUserRow{Id: 1, Email: a, Bio: None}
+	case None:
+		false
+	}
 	let byKey = match got {
 	case Some as u:
 		u.Value == GetUserRow{Id: 2, Email: b, Bio: Some{bio}}
@@ -68,9 +87,44 @@ func roundTrip(seed int) bool fails sql.Mismatch | sql.Unique | sql.Serializatio
 	case None:
 		true
 	}
-	let list = try ByEmail{a}.Run()
+	let list = try users.ByEmail{a}.Run()
 	let listed = if a == b { list.Len() == 2 && list[0] == first && list[1] == second } else { list.Len() == 1 && list[0] == first }
-	byKey && absent && listed
+	firstOk && byKey && absent && listed
+}
+
+func fileRoundTrip(seed int) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	try applyMigrations()
+	let a = drawn(seed, 0)
+	let b = drawn(seed, 1)
+	let bio = drawn(seed, 2)
+	try users.AddUser{Email: a, Bio: None}.Run()
+	try users.AddUser{Email: b, Bio: Some{bio}}.Run()
+	let first = users.ByEmailRow{Id: 1, Email: a, Bio: None}
+	let second = users.ByEmailRow{Id: 2, Email: b, Bio: Some{bio}}
+	let gotFirst = try users.GetUser{1}.Run()
+	let got = try users.GetUser{2}.Run()
+	let missing = try users.GetUser{3}.Run()
+	let firstOk = match gotFirst {
+	case Some as u:
+		u.Value == users.GetUserRow{Id: 1, Email: a, Bio: None}
+	case None:
+		false
+	}
+	let byKey = match got {
+	case Some as u:
+		u.Value == users.GetUserRow{Id: 2, Email: b, Bio: Some{bio}}
+	case None:
+		false
+	}
+	let absent = match missing {
+	case Some:
+		false
+	case None:
+		true
+	}
+	let list = try users.ByEmail{a}.Run()
+	let listed = if a == b { list.Len() == 2 && list[0] == first && list[1] == second } else { list.Len() == 1 && list[0] == first }
+	firstOk && byKey && absent && listed
 }
 
 // drawn is the k-th string of seed: up to seven bytes, each any byte.
