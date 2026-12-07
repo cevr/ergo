@@ -131,7 +131,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	let rev = Revision(names, slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { s.Path }) }), slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { report.Revision(s.Text) }) }), strict, environ)
 	let failed = ParseFindings(ordered, workDir)
 	if failed.Len() > 0 {
-		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.Program{Loaded: []expr.Dep{}, Units: []int{}})
+		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
 	}
 	let d = Diagnose(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts)
 	let mut all = []Finding{}
@@ -306,12 +306,13 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 	let inputs = slices.Transform(jobs, func(i int) []int { slices.FilterMap(bind.Imports(units[prog.Units[i]].Files), func(imp string) option.Option[int] { assetJob.Get(imp) }) })
 	let typedOut = task.Ready(inputs, weights, threads, task.Together, func(at int, ins []option.Option[typedPkg]) typedPkg {
 		if slices.Any(ins, brokeAsset) {
-			return typedPkg{facts: []string{}, findings: []Finding{}}
+			return typedPkg{facts: []string{}, findings: []Finding{}, emb: option.None}
 		}
 		let pi = prog.Units[jobs[at]] - bootstrapCount
 		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
 		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts, remap)
 	})
+	let mut typeds = slices.Repeat([]option.Option[load.Typed]{option.None}, prog.Loaded.Len())
 	for k, t in typedOut {
 		for l in t.facts {
 			facts = facts.Append(l)
@@ -321,13 +322,25 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 		for f in t.findings {
 			per[pi] = per[pi].Append(f)
 		}
+		typeds[jobs[k]] = t.emb
 	}
-	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: prog}
+	let (filledProg, assetFindings) = load.FillAssets(prog, units, typeds)
+	for af in assetFindings {
+		let ui = prog.Units[af.Unit]
+		let pi = ui - bootstrapCount
+		let x = expanded[pi]
+		let (f, off, n, msg) = RemapOf(x, af.File, af.Offset, af.Length, "S108", af.Message)
+		let m = if f >= 0 && f < x.Unit.Files.Len() { diag.FirstLine(x.Unit.Files[f].Parsed, off, n) } else { n }
+		let disp = if f >= 0 && f < x.Unit.Files.Len() { x.Unit.Files[f].Name } else { units[ui].Path }
+		let pos = if f >= 0 && f < x.Srcs.Len() { syntax.PositionOf(syntax.LinesOf(x.Srcs[f]), off) } else { syntax.Position{Line: 1, Column: 1} }
+		per[pi] = per[pi].Append(Finding{Code: "S108", File: disp, Line: pos.Line, Column: pos.Column, Length: m, Message: msg})
+	}
+	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: filledProg}
 }
 
-// typedPkg is one checked package typed: its facts' lines and its
-// findings.
-type typedPkg { facts []string, findings []Finding }
+// typedPkg is one checked package typed: its facts' lines, its findings,
+// and its typing when it contains an embed.File builtin call.
+type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed] }
 
 // typePkg types the program's i-th loaded package (load.TypeAt) and
 // diagnoses it by every pass (Diags), with its facts for the lowering
@@ -366,7 +379,15 @@ func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstr
 		let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
 		findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
 	}
-	typedPkg{facts: facts, findings: findings}
+	let mut hasEmb = false
+	for bc in typed.T.Builtins {
+		if bc.Name == "embedded" {
+			hasEmb = true
+			break
+		}
+	}
+	let emb = if hasEmb { option.Some{typed} } else { option.None }
+	typedPkg{facts: facts, findings: findings, emb: emb}
 }
 
 func isSome[T](o option.Option[T]) bool {
