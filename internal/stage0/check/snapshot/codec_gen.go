@@ -8615,6 +8615,7 @@ func (e *encoder) encFieldshand(v *check.Codec_hand) {
 	e.encT15(*f.F_endLoans)
 	e.encT15(*f.F_endKept)
 	e.encT15(*f.F_hostLend)
+	e.encT15(*f.F_withLend)
 	e.encSyntax_Expr(*f.F_ret)
 }
 
@@ -21629,6 +21630,7 @@ func (d *decoder) decFieldshand(v *check.Codec_hand) {
 	*f.F_endLoans = d.decT15()
 	*f.F_endKept = d.decT15()
 	*f.F_hostLend = d.decT15()
+	*f.F_withLend = d.decT15()
 	*f.F_ret = d.decSyntax_Expr()
 }
 
