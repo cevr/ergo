@@ -1,0 +1,101 @@
+{
+  "about": "compiler/report mutants covering NoSpan checks, target refusal, revision hex encoding, status rank and default, index origin validity, position lookup, and range endpoint ordering.",
+  "mutants": [
+    {
+      "name": "report-is-no-span-column-nonzero",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "isNoSpan",
+      "from": "func isNoSpan(s Span) bool { s.Offset == 0 && s.Length == 0 && s.Line == 0 && s.Column == 0 }",
+      "to": "func isNoSpan(s Span) bool { s.Offset == 0 && s.Length == 0 && s.Line == 0 && s.Column != 0 }",
+      "rule": "isNoSpan returns true only when all four Span fields including Column are zero.",
+      "killers": [
+        "compiler/report:law:OnlyGoIsSupported"
+      ]
+    },
+    {
+      "name": "report-unsupported-target-inverted",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "UnsupportedTarget",
+      "from": "\tif target == Target {\n\t\treturn option.None\n\t}\n",
+      "to": "\tif target != Target {\n\t\treturn option.None\n\t}\n",
+      "rule": "UnsupportedTarget accepts only Target (go) with None and refuses every other target with EF110.",
+      "killers": [
+        "compiler/report:law:OnlyGoIsSupported"
+      ]
+    },
+    {
+      "name": "report-revision-uppercase-hex",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "Revision",
+      "from": "func Revision(source string) string { hex.Encode(sha256.Sum(source)) }",
+      "to": "func Revision(source string) string { strings.ToUpper(hex.Encode(sha256.Sum(source))) }",
+      "rule": "Revision encodes the SHA-256 digest in 64 lower-case hex digits.",
+      "killers": [
+        "compiler/report:law:RevisionIsHex"
+      ]
+    },
+    {
+      "name": "report-status-rank-unknown-as-passed",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "statusRank",
+      "from": "\t5 // defect, and an unknown status: it is never read as a pass\n",
+      "to": "\t1 // defect, and an unknown status: it is never read as a pass\n",
+      "rule": "statusRank never reads an unknown status as passed (rank 1); unknowns rank as defect (rank 5).",
+      "killers": [
+        "compiler/report:law:OnlyPassesPass"
+      ]
+    },
+    {
+      "name": "report-evaluation-status-empty-defaults-passed",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "EvaluationStatus",
+      "from": "\tlet mut worst = 0\n",
+      "to": "\tlet mut worst = 1\n",
+      "rule": "EvaluationStatus defaults to none (rank 0) rather than passed (rank 1) when given no statuses.",
+      "killers": [
+        "compiler/report:law:OnlyPassesPass"
+      ]
+    },
+    {
+      "name": "report-new-index-origin-invalid",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "NewIndex",
+      "from": "\tvalid[0] = true\n",
+      "to": "\tvalid[0] = false\n",
+      "rule": "NewIndex marks byte offset 0 valid so the whole-text range starts at the origin.",
+      "killers": [
+        "compiler/report:law:RangesRunForward"
+      ]
+    },
+    {
+      "name": "report-position-skips-valid-lookup",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "position",
+      "from": "\tif x.valid[offset] {\n",
+      "to": "\tif !x.valid[offset] {\n",
+      "rule": "position returns the indexed Position only when x.valid[offset] is true.",
+      "killers": [
+        "compiler/report:law:RangesRunForward"
+      ]
+    },
+    {
+      "name": "report-range-of-swapped-endpoints",
+      "origin": "wf10 B-H-LEDGER-COMP-REPORT",
+      "file": "compiler/report/report.ergo",
+      "decl": "RangeOf",
+      "from": "\t\t\toption.Some[Range]{Value: Range{Start: start.Value, End: end.Value}}\n",
+      "to": "\t\t\toption.Some[Range]{Value: Range{Start: end.Value, End: start.Value}}\n",
+      "rule": "RangeOf returns a forward range whose Start precedes or equals End.",
+      "killers": [
+        "compiler/report:law:RangesRunForward"
+      ]
+    }
+  ]
+}

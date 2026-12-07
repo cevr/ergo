@@ -1,0 +1,149 @@
+// typeSelect types SELECT col, ... FROM t [WHERE ...] [ORDER BY col [ASC|DESC], ...] [LIMIT (n | :p)].
+func typeSelect(tables []Table, src string, ts []token) Typed fails Refused {
+	let mut names = []token{}
+	let mut i = 1
+	for {
+		let t = ts[i]
+		if t.kind != Word || is(src, t, "DISTINCT") || is(src, t, "ALL") {
+			return unexpected(src, t, "a column name")
+		}
+		names = names.Append(t)
+		i = i + 1
+		if punct(src, ts[i], byte(',')) {
+			i = i + 1
+			continue
+		}
+		if is(src, ts[i], "FROM") {
+			break
+		}
+		return unexpected(src, ts[i], ", or FROM")
+	}
+	let tt = ts[i+1]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let table = try lookupTable(tables, src, tt)
+	i = i + 2
+	let mut columns = []Field{}
+	for t in names {
+		let c = try lookupColumn(table, src, t)
+		let field = try fieldName(t, c.Name)
+		for f in columns {
+			if f.Name == field {
+				return refuse(t, "SQ010", "the statement reads the field "+field+" twice")
+			}
+		}
+		columns = columns.Append(Field{SQL: c.Name, Name: field, Type: c.Type, Nullable: nullable(c)})
+	}
+	let mut params = []Field{}
+	let mut compared = []Column{}
+	let filtered = is(src, ts[i], "WHERE")
+	if filtered {
+		let wr = try parseWhere(table, src, ts, i+1, params)
+		params = wr.Params
+		compared = wr.KeyCols
+		i = wr.Next
+	}
+	let ordered = is(src, ts[i], "ORDER")
+	if ordered {
+		if !is(src, ts[i+1], "BY") {
+			return unexpected(src, ts[i+1], "BY")
+		}
+		i = i + 2
+		for {
+			let ct = ts[i]
+			if ct.kind != Word {
+				return unexpected(src, ct, "a column name")
+			}
+			if punct(src, ts[i+1], byte('(')) {
+				return refuse(ct, "SQ004", "sqlmap does not type function calls")
+			}
+			let _ = try lookupColumn(table, src, ct)
+			i = i + 1
+			if is(src, ts[i], "ASC") || is(src, ts[i], "DESC") {
+				i = i + 1
+			}
+			try checkNoBinaryOp(src, ts[i])
+			if punct(src, ts[i], byte(',')) {
+				i = i + 1
+				continue
+			}
+			break
+		}
+	}
+	let mut limitOne = false
+	let limited = is(src, ts[i], "LIMIT")
+	if limited {
+		i = i + 1
+		let lt = ts[i]
+		if lt.kind == Param {
+			params = try bind(params, src, lt, Column{Name: "LIMIT", Type: Integer, NotNull: true, PrimaryKey: false}, false)
+			i = i + 1
+		} else if lt.kind == Number && !isRealLiteral(src, lt) {
+			let n = try parseLimitInt(src, lt)
+			limitOne = n == int64(1)
+			i = i + 1
+			try checkNoBinaryOp(src, ts[i])
+		} else {
+			return unexpected(src, lt, "a non-negative integer or :parameter")
+		}
+	}
+	let want = if limited {
+		"the end"
+	} else if ordered {
+		"LIMIT or the end"
+	} else if filtered {
+		"AND, OR, ORDER, LIMIT or the end"
+	} else {
+		"WHERE, ORDER, LIMIT or the end"
+	}
+	let end = try finish(src, ts, i, want)
+	Typed{SQL: render(src, ts, 0, end, params), Params: params, Columns: columns, Card: if keyed(table, compared) || limitOne { Single } else { Many }}
+}
+
+// parseLimitInt parses a non-negative integer literal for LIMIT.
+func parseLimitInt(src string, t token) int64 fails Refused {
+	let s = text(src, t)
+	if s.Len() >= 2 && s[0] == byte('0') && (s[1] == byte('x') || s[1] == byte('X')) {
+		if s.Len()-2 > 16 || s.Len() == 2 {
+			return refuse(t, "SQ004", "LIMIT hex literal out of range: "+s)
+		}
+		let mut v = int64(0)
+		for k in 2..s.Len() {
+			let c = s[k]
+			let d = if c >= byte('0') && c <= byte('9') { int64(c - byte('0')) } else if c >= byte('a') && c <= byte('f') { int64(c-byte('a')) + int64(10) } else { int64(c-byte('A')) + int64(10) }
+			if v > int64(922337203685477580) {
+				return int64(2)
+			}
+			v = v*int64(16) + d
+		}
+		return v
+	}
+	if !int64Fits(s, false) {
+		return refuse(t, "SQ004", "LIMIT integer literal out of range: "+s)
+	}
+	let mut v = int64(0)
+	for k in 0..s.Len() {
+		v = v*int64(10) + int64(s[k]-byte('0'))
+	}
+	v
+}
+
+// keyed holds when tb has a primary key and every column of it is in
+// compared, so the statement gives at most one row.
+func keyed(tb Table, compared []Column) bool {
+	let mut any = false
+	for c in tb.Columns {
+		if c.PrimaryKey {
+			any = true
+			let mut seen = false
+			for d in compared {
+				seen = seen || d.Name == c.Name
+			}
+			if !seen {
+				return false
+			}
+		}
+	}
+	any
+}

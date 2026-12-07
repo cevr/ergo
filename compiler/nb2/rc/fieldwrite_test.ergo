@@ -1,0 +1,29 @@
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import embed
+
+let fieldWritesSrc = embed.File[string]("testdata/fieldwrites.ergo")
+
+// FieldWritesCopyNothing: a slice held in a field, written element by
+// element through a mut parameter (s.xs[i] = v), through a mut call on the
+// field (set(&u.at, …)) and through a chain of fields (u.at.xs[i] = v), is
+// written in place: on the interpreter's counted route (interp.CallChecked,
+// its TotalAllocs) the blocks allocated by 16, 32 and 64 writes are the
+// same. A copy per write (the field and the place both counting the
+// slice) would allocate a block for each. T-OPUS-NATIVE-APPEND-COST: the
+// native build-itself spent its time copying such slices (dense.SideSet
+// from compiler/check/bind.Join).
+test FieldWritesCopyNothing {
+	with onRangeHost {
+		let p = rangeProgram("fieldwrites", fieldWritesSrc) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		}
+		let (r1, _, s1) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		let (r2, _, s2) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(2)}, 1000000)
+		let (r4, _, s4) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(4)}, 1000000)
+		assert r1.Kind == interp.RValue && r1.V.N == 0 && r2.Kind == interp.RValue && r2.V.N == 2 && r4.Kind == interp.RValue && r4.V.N == 6
+		assert s2.TotalAllocs == s1.TotalAllocs && s4.TotalAllocs == s1.TotalAllocs && s1.Errors.Len() == 0 && s4.Errors.Len() == 0
+	}
+}

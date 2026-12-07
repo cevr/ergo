@@ -50,6 +50,16 @@
       "to": "\t\tif seen.v[idx] || hasCtor {\n",
       "rule": "ByConstructor inspects the root type's own fields rather than assuming a constructor-backed root prints structurally.",
       "killers": ["compiler/testplan:ByConstructorMatchesSpecTest", "internal/selfhostcheck:TestCompilerTestplanAgrees"]
+    },
+    {
+      "name": "testplan-deps-typing-order",
+      "origin": "wf10 V-TESTPLAN-DEPS-BY-IMPORT-INDEX",
+      "file": "compiler/testplan/package.ergo",
+      "decl": "depFrozen",
+      "from": "\tfor d in depsInImportOrder(s, k) {\n",
+      "to": "\tfor d in k.Deps {\n",
+      "rule": "depFrozen orders a package's deps by the store's import list, because store.Canon names a type's origin at the import place the store bound it with; the typing deps put the prelude and the bases first, so an imported package's type reads a prelude declaration as its origin.",
+      "killers": ["compiler/testplan:law:PlanReadsOriginsByImportIndex", "internal/selfhostcheck:TestCompilerTestplanAgrees"]
     }
   ]
 }

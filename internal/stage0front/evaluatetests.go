@@ -107,6 +107,7 @@ func (a Analysis) evaluateTests(seed uint64, states int, admitted, source string
 	b.StoredCases = storedCases
 	b.PruneCases = pruneCases
 	b.Select = run
+	b.HandsOn = true
 	pkg := a.rootPackage()
 	foreign := foreignKeys(a, nil)
 	var notes map[string]string

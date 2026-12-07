@@ -1,0 +1,94 @@
+// sqltest: std/sqltest's Script on the native route. A script is a sql.DB
+// and a sql.Conn that runs nothing: it logs one line per call, in order,
+// and answers from rules. A transaction runs between BEGIN and COMMIT, or
+// rolls back when its block fails.
+import sql
+import sqltest
+import strings
+
+func rules() []sqltest.Rule {
+	[]sqltest.Rule{
+		sqltest.Answer{Statement: "UPDATE t", Rows: []sql.Row{}, Affected: 3},
+		sqltest.Answer{Statement: "SELECT n", Rows: []sql.Row{sql.Row{Columns: []string{"n"}, Values: []sql.Value{sql.Int{7}}}}, Affected: 0},
+		sqltest.Refuse{Statement: "INSERT dup", With: sql.Unique{"t_key"}},
+	}
+}
+
+func intAt(r sql.Row) string {
+	let n = sql.IntAt(r, 0) catch {
+	case sql.Mismatch:
+		return "mismatch"
+	}
+	"\(n)"
+}
+
+func tx() string {
+	let s = sqltest.NewScript(rules())
+	let got = with context { sql.DB: s } {
+		sql.Transaction() {
+			let a = try sql.DB.Exec("UPDATE t", []sql.Value{})
+			let rows = try sql.DB.Query("SELECT n", []sql.Value{})
+			"\(a.Affected)/\(intAt(rows[0]))/\(rows.Len())"
+		} catch {
+		case f:
+			"failed:" + failName(f)
+		}
+	}
+	got + ":" + strings.Join(sqltest.Log(s), ",")
+}
+
+func refused() string {
+	let s = sqltest.NewScript(rules())
+	let got = with context { sql.DB: s } {
+		sql.Transaction() {
+			let _ = try sql.DB.Exec("INSERT dup", []sql.Value{})
+			"committed"
+		} catch {
+		case sql.Unique as u:
+			"unique:" + u.Constraint
+		case f:
+			"other:" + failName(f)
+		}
+	}
+	got + ":" + strings.Join(sqltest.Log(s), ",")
+}
+
+func direct() string {
+	let s = sqltest.NewScript(rules())
+	let step = func() string fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+		let c = try s.Begin()
+		try c.Savepoint("a")
+		try c.Release("a")
+		try c.RollbackTo("a")
+		try c.Commit()
+		"committed"
+	}
+	let got = step() catch {
+	case f:
+		"failed:" + failName(f)
+	}
+	got + ":" + strings.Join(sqltest.Log(s), ",")
+}
+
+func failName(f sql.Failure) string {
+	match f {
+	case sql.Unique:
+		"unique"
+	case sql.Serialization:
+		"serialization"
+	case sql.Deadlock:
+		"deadlock"
+	case sql.Timeout:
+		"timeout"
+	case sql.NoRows:
+		"norows"
+	case sql.Closed:
+		"closed"
+	case sql.Other as o:
+		"other:" + o.Message
+	}
+}
+
+func Main(argc int) string {
+	"\(tx())|\(refused())|\(direct())|\(argc)"
+}

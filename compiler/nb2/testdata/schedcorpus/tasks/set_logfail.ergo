@@ -1,0 +1,45 @@
+// Rule: docs/spec/runtime.md, G4 2 and docs/spec/stdlib.md, Tasks 13: under LogFailures a member's defect is written to standard error and dropped, and the Set goes on admitting members.
+//
+// set_logfail owns a Set under LogFailures. Its first member dies with a
+// payload; the defect is logged to standard error and dropped. The second
+// member marks ran, and Wait returns when no member runs. A third Go then
+// succeeds, because the logged failure did not close the Set, and its
+// member moves the mark to two. The printed result counts marker moves,
+// so it is fixed by the policy: a Set that closed on the first defect
+// would return "closed" at the third Go instead.
+import sync
+import tasks
+
+type Fault { Note int }
+
+func Main(argc int) string {
+	let ran = sync.NewRef[int](0)
+	let set = tasks.NewSet[Fault](tasks.LogFailures)
+	tasks.Go(set, func() fails Fault defects {
+		die Fault{Note: 1}
+	}) catch {
+	case tasks.Closed:
+		return "closed one\n"
+	}
+	tasks.Go(set, func() fails Fault defects {
+		ran.Set(1)
+	}) catch {
+	case tasks.Closed:
+		return "closed two\n"
+	}
+	set.Wait() catch {
+	case Fault:
+		return "failed\n"
+	}
+	tasks.Go(set, func() fails Fault defects {
+		ran.Set(2)
+	}) catch {
+	case tasks.Closed:
+		return "closed three\n"
+	}
+	set.Wait() catch {
+	case Fault:
+		return "failed again\n"
+	}
+	"logged \(ran.Get())\n"
+}

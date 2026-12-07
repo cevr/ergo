@@ -9,17 +9,20 @@
 // new entry of the whole machine, as XState's exit and entry of the
 // regions' leaves do here (no entry action or timer in S3 and S4).
 
+import machines
+import option
+
 // S1: a flat toggle. Press flips Inactive and Active.
 type Light = Inactive{} | Active{}
 
 type Press {}
 
-func toggle(s Light, e Press) Decision[Light, int] {
+func toggle(s Light, e Press) machines.Decision[Light, int] {
 	match s {
 	case Inactive:
-		Enter[Light]{Next: Active}
+		machines.Enter[Light]{Next: Active}
 	case Active:
-		Enter[Light]{Next: Inactive}
+		machines.Enter[Light]{Next: Inactive}
 	}
 }
 
@@ -31,11 +34,11 @@ type Counter { Count int, Limit int }
 
 type Inc {}
 
-func count(s Counter, e Inc) Decision[Counter, int] {
+func count(s Counter, e Inc) machines.Decision[Counter, int] {
 	if s.Count < s.Limit {
-		return Stay[Counter]{Next: Counter{..s, Count: s.Count + 1}}
+		return machines.Stay[Counter]{Next: Counter{..s, Count: s.Count + 1}}
 	}
-	Ignore
+	machines.Ignore
 }
 
 // Limit is plusthree's S2 limit, 2^53 - 1: the guard never fails in a run
@@ -57,12 +60,12 @@ type LeafB = B1x{}
 
 type Jump {}
 
-func jump(s Tree, e Jump) Decision[Tree, int] {
+func jump(s Tree, e Jump) machines.Decision[Tree, int] {
 	match s {
 	case A:
-		Enter[Tree]{Next: B{Mid: MidB{Leaf: B1x}}}
+		machines.Enter[Tree]{Next: B{Mid: MidB{Leaf: B1x}}}
 	case B:
-		Enter[Tree]{Next: A{Mid: MidA{Leaf: A1x}}}
+		machines.Enter[Tree]{Next: A{Mid: MidA{Leaf: A1x}}}
 	}
 }
 
@@ -96,8 +99,8 @@ func flip2(r Region2) Region2 {
 	}
 }
 
-func flip(s Both, e Flip) Decision[Both, int] {
-	Enter[Both]{Next: Both{R1: flip1(s.R1), R2: flip2(s.R2)}}
+func flip(s Both, e Flip) machines.Decision[Both, int] {
+	machines.Enter[Both]{Next: Both{R1: flip1(s.R1), R2: flip2(s.R2)}}
 }
 
 type S4 machine[Both, Flip] { initial: Both{R1: Ra, R2: Rc}, step: flip }
@@ -109,17 +112,17 @@ type Phase = PA{} | PB{}
 
 type Due {}
 
-func swap(s Phase, e Due) Decision[Phase, int] {
+func swap(s Phase, e Due) machines.Decision[Phase, int] {
 	match s {
 	case PA:
-		Enter[Phase]{Next: PB}
+		machines.Enter[Phase]{Next: PB}
 	case PB:
-		Enter[Phase]{Next: PA}
+		machines.Enter[Phase]{Next: PA}
 	}
 }
 
-func second(s Phase) Option[Timeout[Due]] {
-	Some[Timeout[Due]]{Value: Timeout[Due]{In: 1s, Signal: Due}}
+func second(s Phase) option.Option[machines.Timeout[Due]] {
+	option.Some[machines.Timeout[Due]]{Value: machines.Timeout[Due]{In: 1s, Signal: Due}}
 }
 
 type S7 machine[Phase, Due] { initial: PA, step: swap, after: second }
@@ -171,10 +174,10 @@ func PhaseProbe(s Phase) int {
 
 // Step functions, for the direct loop: the step and machines.Next, with no
 // runner.
-func Toggle(s Light, e Press) Decision[Light, int] { toggle(s, e) }
+func Toggle(s Light, e Press) machines.Decision[Light, int] { toggle(s, e) }
 
-func CountStep(s Counter, e Inc) Decision[Counter, int] { count(s, e) }
+func CountStep(s Counter, e Inc) machines.Decision[Counter, int] { count(s, e) }
 
-func JumpStep(s Tree, e Jump) Decision[Tree, int] { jump(s, e) }
+func JumpStep(s Tree, e Jump) machines.Decision[Tree, int] { jump(s, e) }
 
-func FlipStep(s Both, e Flip) Decision[Both, int] { flip(s, e) }
+func FlipStep(s Both, e Flip) machines.Decision[Both, int] { flip(s, e) }

@@ -1,0 +1,232 @@
+import compiler/check/modcheck
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+import slices
+import strconv
+import strings
+
+func memWith(dirs []string, paths []string, texts []string) (fstest.Memory, bool) {
+	let mem = fstest.NewMemory()
+	for d in dirs {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (mem, false) }
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (mem, false) }
+	}
+	(mem, true)
+}
+
+func checkPaths(mem fstest.Memory, root string, std string, targets []string) ([]string, string) {
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let p = Check(root, std, targets) catch { case fromcheck.Refused as e: return ([]string{}, e.Why) }
+		let mut out = []string{}
+		for d in p.Loaded {
+			out = out.Append(d.Path)
+		}
+		(out, "")
+	}
+}
+
+func checkRefusal(mem fstest.Memory, root string, std string, targets []string) string {
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let _ = Check(root, std, targets) catch { case fromcheck.Refused as e: return e.Why }
+		""
+	}
+}
+
+func compileRefusal(mem fstest.Memory, root string, std string, targets []string, rootPath string, entry string) string {
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let _ = Compile(root, std, targets, rootPath, entry) catch { case fromcheck.Refused as e: return e.Why }
+		""
+	}
+}
+
+func compileAndVerify(mem fstest.Memory, root string, std string, targets []string, rootPath string, entry string, args []int, want []int) (bool, string) {
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let prog = Compile(root, std, targets, rootPath, entry) catch { case fromcheck.Refused as e: return (false, e.Why) }
+		let ssa = mir.ProgramToSSA(prog)
+		let errs = mir.Verify(ssa, ssa.Entry)
+		if errs.Len() > 0 {
+			return (false, strings.Join(errs, "; "))
+		}
+		for i, arg in args {
+			let mut m = interp.New(prog, 100000)
+			let res = interp.Run(&m, []interp.V{interp.IntV(arg)})
+			if res.Kind != interp.RValue {
+				return (false, res.Msg)
+			}
+			if res.V.N != want[i] {
+				return (false, "got \(res.V.N), want \(want[i])")
+			}
+		}
+		(true, "")
+	}
+}
+
+// CheckAndCompileValidModulePreservesResult: Check loads the requested target
+// package through fs.Files and Compile lowers it to verified MIR that
+// evaluates Main as written without reading native.externs when std is empty.
+law CheckAndCompileValidModulePreservesResult(useSubPkg bool) {
+	let dir = if useSubPkg { "/m/app" } else { "/m" }
+	let srcPath = if useSubPkg { "/m/app/app.ergo" } else { "/m/p.ergo" }
+	let target = if useSubPkg { "./app" } else { "." }
+	let rootPath = if useSubPkg { "m/app" } else { "m" }
+	let (mem, ok) = memWith(
+		[]string{dir},
+		[]string{"/m/ergo.mod", srcPath},
+		[]string{"module m\n", "func Main(n int) int { n*2 + 3 }\n"},
+	)
+	if !ok {
+		return false
+	}
+	let (paths, why) = checkPaths(mem, "/m", "", []string{target})
+	if why != "" || !slices.Contains(paths, rootPath) {
+		return false
+	}
+	let (ran, cerr) = compileAndVerify(mem, "/m", "", []string{target}, rootPath, "Main", []int{-17, -1, 0, 1, 42}, []int{-31, 1, 3, 5, 87})
+	ran && cerr == ""
+}
+
+// CompileWithStdRespectsNativeExterns: Check forwards std so packages
+// importing std resolve, and Compile requires and reads std/native.externs
+// to bind an extern go call to its native Ergo implementation.
+law CompileWithStdRespectsNativeExterns(hasExterns bool) {
+	let mut paths = []string{
+		"/std/option/option.ergo",
+		"/std/builtin.ergo",
+		"/std/prelude.ergo",
+		"/std/ext/ext.ergo",
+		"/m/ergo.mod",
+		"/m/app/app.ergo",
+	}
+	let mut texts = []string{
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"",
+		"type Console {\n\tPrintln(line string),\n}\n",
+		"extern go example.org/rt.Bump func Bump(v int) int\n\nfunc bumpNative(v int) int { v + 7 }\n",
+		"module m\n",
+		"import ext\n\nfunc Main(n int) int { ext.Bump(n) }\n",
+	}
+	if hasExterns {
+		paths = paths.Append("/std/native.externs")
+		texts = texts.Append("example.org/rt.Bump\text\tbumpNative\n")
+	}
+	let (mem, ok) = memWith([]string{"/std/option", "/std/ext", "/m/app"}, paths, texts)
+	if !ok {
+		return false
+	}
+	let (loaded, checkWhy) = checkPaths(mem, "/m", "/std", []string{"./app"})
+	if checkWhy != "" || !slices.Contains(loaded, "m/app") {
+		return false
+	}
+	if !hasExterns {
+		let w = compileRefusal(mem, "/m", "/std", []string{"./app"}, "m/app", "Main")
+		return w == "cannot read /std/native.externs"
+	}
+	let (ran, cerr) = compileAndVerify(mem, "/m", "/std", []string{"./app"}, "m/app", "Main", []int{-8, 0, 5}, []int{-1, 7, 12})
+	ran && cerr == ""
+}
+
+// CheckAndCompileRefuseCycleInvariant: any ring of k in 2..5 packages
+// importing each other in a cycle is refused by both Check and Compile.
+law CheckAndCompileRefuseCycleInvariant() {
+	for k in 2..6 {
+		let mut dirs = []string{}
+		let mut paths = []string{"/m/ergo.mod"}
+		let mut texts = []string{"module m\n"}
+		let mut targets = []string{}
+		for i in 0..k {
+			let cur = "p" + strconv.Itoa(i)
+			let nxt = "p" + strconv.Itoa((i+1)%k)
+			dirs = dirs.Append("/m/" + cur)
+			paths = paths.Append("/m/" + cur + "/" + cur + ".ergo")
+			texts = texts.Append("import m/" + nxt + "\n\nfunc F" + strconv.Itoa(i) + "() int { 1 }\n")
+			targets = targets.Append("./" + cur)
+		}
+		let (mem, ok) = memWith(dirs, paths, texts)
+		if !ok {
+			return false
+		}
+		let w1 = checkRefusal(mem, "/m", "", targets)
+		let w2 = compileRefusal(mem, "/m", "", targets, "m/p0", "F0")
+		if w1 != "check: import cycle" || w2 != "check: import cycle" {
+			return false
+		}
+	}
+	true
+}
+
+test CheckAndCompileRefuseParseError {
+	// Source parse error reports diagnostic code, line:col, and message.
+	let (memSrc, okSrc) = memWith(
+		[]string{"/m"},
+		[]string{"/m/ergo.mod", "/m/bad.ergo"},
+		[]string{"module m\n", "func broken( {\n"},
+	)
+	assert okSrc
+	let wCheckSrc = checkRefusal(memSrc, "/m", "", []string{"."})
+	let wCompileSrc = compileRefusal(memSrc, "/m", "", []string{"."}, "m", "broken")
+	assert wCheckSrc == wCompileSrc
+	assert strings.HasPrefix(wCheckSrc, "check: ")
+	assert strings.Contains(wCheckSrc, " 1:")
+
+	// Manifest parse error reports driver.FormatParseError (file:line: msg).
+	let (memMod, okMod) = memWith(
+		[]string{"/badmod"},
+		[]string{"/badmod/ergo.mod", "/badmod/p.ergo"},
+		[]string{"bogus directive\n", "func f() int { 1 }\n"},
+	)
+	assert okMod
+	let wCheckMod = checkRefusal(memMod, "/badmod", "", []string{"."})
+	let wCompileMod = compileRefusal(memMod, "/badmod", "", []string{"."}, "badmod", "f")
+	assert wCheckMod == wCompileMod
+	assert strings.Contains(wCheckMod, "/badmod/ergo.mod:1:")
+}
+
+test CheckAndCompileRefuseCheckerDiagnostic {
+	let (mem, ok) = memWith(
+		[]string{"/m"},
+		[]string{"/m/ergo.mod", "/m/p.ergo"},
+		[]string{"module m\n", "func Main(n int) int {\n\tunknownIdent\n}\n"},
+	)
+	assert ok
+	let wCheck = checkRefusal(mem, "/m", "", []string{"."})
+	let wCompile = compileRefusal(mem, "/m", "", []string{"."}, "m", "Main")
+	assert wCheck == wCompile
+	assert strings.HasPrefix(wCheck, "check: S104")
+	assert strings.Contains(wCheck, " 2:2 ")
+	assert strings.Contains(wCheck, "unknownIdent")
+}
+
+test CheckAndCompileRefuseDiscoverAndExternErrors {
+	let (mem, ok) = memWith(
+		[]string{"/std/option", "/m/app"},
+		[]string{
+			"/std/option/option.ergo",
+			"/std/builtin.ergo",
+			"/std/prelude.ergo",
+			"/m/ergo.mod",
+			"/m/app/app.ergo",
+		},
+		[]string{
+			"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+			"",
+			"type Console {\n\tPrintln(line string),\n}\n",
+			"module m\n",
+			"func Main(n int) int { n + 1 }\n",
+		},
+	)
+	assert ok
+	// Missing target directory triggers driver.DiscoverError.
+	let wMiss = checkRefusal(mem, "/m", "", []string{"./missing"})
+	assert strings.HasPrefix(wMiss, "check: discover ")
+	assert strings.Contains(wMiss, "does not exist")
+
+	// Malformed std/native.externs refuses Compile with line info.
+	mem.WriteFile("/std/native.externs", "malformed\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let wBadExt = compileRefusal(mem, "/m", "/std", []string{"./app"}, "m/app", "Main")
+	assert strings.Contains(wBadExt, "extern: native.externs line 1:")
+}

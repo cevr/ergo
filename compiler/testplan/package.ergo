@@ -45,12 +45,63 @@ func hasRowNonEmpty(s store.Store, r dense.ID[store.TKey]) bool {
 	store.OperandsOf(s, r).Len() > 0
 }
 
-func depFrozen(k expr.Pkg) []store.Frozen {
-	let mut out = []store.Frozen{}
+// depsInImportOrder is k's deps by the store's import list, in the store's
+// import order: store.Canon reads a type's origin at the import place the
+// store bound it with, and the typing deps put the prelude and the bases
+// first.
+func depsInImportOrder(s store.Store, k expr.Pkg) []expr.Dep {
+	let mut byPath = Map[string, expr.Dep]{}
 	for d in k.Deps {
+		byPath[d.Path] = d
+	}
+	let mut out = []expr.Dep{}
+	for path in store.ImportPaths(s) {
+		match byPath.Get(path) {
+		case option.Some{d}:
+			out = out.Append(d)
+		case option.None:
+		}
+	}
+	out
+}
+
+// depFrozen is the frozen interfaces of k's deps in s's import order, the
+// order store.Canon names an origin's package by.
+func depFrozen(s store.Store, k expr.Pkg) []store.Frozen {
+	let mut out = []store.Frozen{}
+	for d in depsInImportOrder(s, k) {
 		out = out.Append(store.Freeze(d.S))
 	}
 	out
+}
+
+// PlanReadsOriginsByImportIndex: PlanPackage reads a type's origin through
+// the package's deps in the store's import order, even when the typing deps
+// put the prelude and the bases first. Canon names an imported type's
+// origin at the import place the store bound it with, so the typing order
+// reads the prelude's declaration at that place instead.
+law PlanReadsOriginsByImportIndex() {
+	let rootSrc = "import option\n\ntest HoldsOption(x option.Option[int]) {\n\tassert x == x\n}\n"
+	let rootFiles = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(rootSrc)}}
+	let mut root = load.UnitOf(load.TablesOf("", ""), rootFiles, []string{"/main/a.ergo"})
+	root.Path = "pkg"
+	let preludeSrc = "type Nothing {}\n"
+	let preludeFiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}
+	let prelude = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), preludeFiles, []string{"/prelude.ergo"})
+	let optionSrc = "type Option[T own] { Value T }\n"
+	let optionFiles = []bind.File{bind.File{Name: "option.ergo", Parsed: syntax.Parse(optionSrc)}}
+	let option = load.UnitOf(load.TablesOf("", "@pkg option option 1\n"), optionFiles, []string{"/option/option.ergo"})
+	let prog = load.LoadAll([]load.Unit{root, prelude, option}, []types.Iface{}, 1)
+	let typed = load.TypeAt(prog, 0)
+	assert typed.K.Deps.Len() > 0 && typed.K.Deps[0].Path == "prelude"
+	let pp = PlanPackage("pkg", "/main", typed)
+	let mut origins = []string{}
+	for text in pp.Pool.Print {
+		if strings.HasPrefix(text, "I(") {
+			origins = origins.Append(text)
+		}
+	}
+	origins.Len() == 1 && strings.HasPrefix(origins[0], "I(option.Option;")
 }
 
 func declTypeNameText(s store.Store, d dense.ID[store.Decl]) string {
@@ -192,7 +243,7 @@ func resolveNamedSpec(pool mut TypePool, tid uint32, name string, d dense.ID[sto
 }
 
 func bridgeType(pool mut TypePool, s store.Store, k expr.Pkg, recs Map[string, expr.Rec], refs Map[string, facts.Refinement], cache mut bridgeCache, t dense.ID[store.TKey]) uint32 {
-	let printText = store.Canon(s, depFrozen(k), t)
+	let printText = store.Canon(s, depFrozen(s, k), t)
 	let key = "\(dense.Index(t)):" + printText
 	match cache.m.Get(key) {
 	case option.Some{Value: id}:

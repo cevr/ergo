@@ -1,0 +1,62 @@
+import content
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import slices
+
+// SQLite is the plan of the inline form `type T derive sqlmap.SQLite(steps,
+// text)`: the one statement text, typed for SQLite against the tables the
+// CREATE TABLE statements of steps declare. Each step is a companion, its
+// statements joined by ";\n".
+func SQLite(steps []migrate.Step, text string) content.Plan {
+	let mut companions = slices.WithCapacity[content.CompanionAsset](steps.Len())
+	for s in steps {
+		companions = companions.Append(content.CompanionAsset{Path: s.Name, Bytes: stepText(s).Bytes()})
+	}
+	content.Plan{Mapper: MapSQLiteInline, MediaKind: "sql/sqlite", Bytes: text.Bytes(), Companions: companions}
+}
+
+// MapSQLiteInline maps the statement of a SQLite plan: T, TRow and Run on
+// T, or the one diagnostic at the token sqlmap does not type.
+func MapSQLiteInline(input content.ContentInput) content.MappedErgo {
+	let mut tables = []Table{}
+	for k, c in input.Companions {
+		tables = foldStep(tables, uint32(k), c.Bytes.Text()) catch { case Refused as r: return refused(r) }
+	}
+	let typed = TypeQuery(tables, input.Bytes.Text()) catch { case Refused as r: return refused(r) }
+	content.MappedErgo{Source: emit(input.Target, typed), Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+// refused is the output of a mapping that r stops: no source, one error.
+func refused(r Refused) content.MappedErgo {
+	let d = content.MapperDiag{Severity: content.Error, Companion: r.Step, Span: content.NewSpan(r.Offset, r.Offset+r.Length), Code: r.Code, Message: r.Message, Hint: ""}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{d}, Digest: []byte{}}
+}
+
+// users is the one step the rows below map against.
+let users = []migrate.Step{migrate.Step{Name: "001_users", Stmts: []string{"CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, bio TEXT)"}}}
+
+// mapped is MapSQLiteInline of the query text against users.
+func mapped(text string) content.MappedErgo {
+	let p = SQLite(users, text)
+	p.Mapper(content.ContentInput{Target: "Q", Origin: content.InlineDerive{Package: "app", File: "app.ergo", Target: "Q", Line: uint32(1), Col: uint32(1)}, MediaKind: p.MediaKind, Bytes: p.Bytes, Companions: p.Companions})
+}
+
+test UnknownColumnIsRefusedInsideTheLiteral {
+	let out = mapped("SELECT id, nope FROM users WHERE id = :id")
+	assert out.Source == "" && out.Diags.Len() == 1
+	assert out.Diags[0].Span == content.NewSpan(uint32(11), uint32(15)) && out.Diags[0].Companion == None
+	assert out.Diags[0].Code == "SQ003" && out.Diags[0].Message == "table users has no column nope"
+}
+
+test UnknownTableIsRefusedInsideTheLiteral {
+	let out = mapped("SELECT id FROM people")
+	assert out.Source == "" && out.Diags.Len() == 1
+	assert out.Diags[0].Span == content.NewSpan(uint32(15), uint32(21))
+	assert out.Diags[0].Code == "SQ002" && out.Diags[0].Message == "no migration step creates table people"
+}
+
+test UnsupportedStatementIsRefusedAtItsKeyword {
+	let out = mapped("  DROP TABLE users")
+	assert out.Source == "" && out.Diags.Len() == 1
+	assert out.Diags[0].Span == content.NewSpan(uint32(2), uint32(6))
+	assert out.Diags[0].Code == "SQ001" && out.Diags[0].Message == "sqlmap types SELECT, INSERT, UPDATE and DELETE statements, not DROP"
+}

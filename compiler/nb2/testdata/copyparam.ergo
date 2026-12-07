@@ -1,0 +1,23 @@
+// package prog
+
+// copyparam: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: (f) the copy made by passing the record to a function that writes its parameter copy. The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type S { m Map[string, int], xs []int, n int }
+
+func grow(s S) string {
+	let mut t = s
+	t.m["y"] = 2
+	t.xs[0] = 9
+	t.xs = t.xs.Append(4)
+	t.n = 5
+	"\(t.m.Len()) \(t.xs.Len()) \(t.xs[0]) \(t.n)"
+}
+
+func Main(argc int) string {
+	let mut m0 = Map[string, int]{}
+	m0["x"] = 1
+	let s = S{m: m0, xs: []int{1}, n: 1}
+	let got = grow(s)
+	"in \(got) | out \(s.m.Len()) \(s.xs.Len()) \(s.xs[0]) \(s.n) | argc \(argc)"
+}

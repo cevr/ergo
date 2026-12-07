@@ -1,0 +1,90 @@
+{
+  "about": "objstore's application mutants; each is judged by the example's CLI case two-processes (examples:objstore).",
+  "mutants": [
+    {
+      "name": "objstore-keys-99",
+      "origin": "wf10 B-H-LEDGER-EX-OBJSTORE",
+      "file": "examples/objstore/cmd/objstore/main.ergo",
+      "decl": "keys",
+      "from": "let keys = 100",
+      "to": "let keys = 99",
+      "rule": "Each race creates, updates, and verifies 100 keys.",
+      "anchor": {
+        "tests": [
+          "examples:objstore"
+        ]
+      },
+      "killers": [
+        "examples:objstore"
+      ]
+    },
+    {
+      "name": "objstore-main-racer-dispatch",
+      "origin": "wf10 B-H-LEDGER-EX-OBJSTORE",
+      "file": "examples/objstore/cmd/objstore/main.ergo",
+      "decl": "main",
+      "from": "\tif args.Len() == 4 && args[0] == \"racer\" {\n",
+      "to": "\tif args.Len() == 4 && args[0] == \"race\" {\n",
+      "rule": "main dispatches child processes invoked with subcommand \"racer\" and three arguments to racer.",
+      "anchor": {
+        "tests": [
+          "examples:objstore"
+        ]
+      },
+      "killers": [
+        "examples:objstore"
+      ]
+    },
+    {
+      "name": "objstore-race-swaps-racer-ids",
+      "origin": "wf10 B-H-LEDGER-EX-OBJSTORE",
+      "file": "examples/objstore/cmd/objstore/main.ergo",
+      "decl": "race",
+      "from": "\t\tlet id = if i == 0 { \"a\" } else { \"b\" }\n",
+      "to": "\t\tlet id = if i == 0 { \"b\" } else { \"a\" }\n",
+      "rule": "race attributes each child's stdout wins to the same racer id passed to that child process.",
+      "anchor": {
+        "tests": [
+          "examples:objstore"
+        ]
+      },
+      "killers": [
+        "examples:objstore"
+      ]
+    },
+    {
+      "name": "objstore-readsas-drops-prefix",
+      "origin": "wf10 B-H-LEDGER-EX-OBJSTORE",
+      "file": "examples/objstore/cmd/objstore/main.ergo",
+      "decl": "readsAs",
+      "from": "\t\tgot.Bytes == \"racer \"+id\n",
+      "to": "\t\tgot.Bytes == id\n",
+      "rule": "readsAs verifies that the stored object bytes equal \"racer \" plus the winning racer id.",
+      "anchor": {
+        "tests": [
+          "examples:objstore"
+        ]
+      },
+      "killers": [
+        "examples:objstore"
+      ]
+    },
+    {
+      "name": "objstore-racer-writes-base-on-cas",
+      "origin": "wf10 B-H-LEDGER-EX-OBJSTORE",
+      "file": "examples/objstore/cmd/objstore/main.ergo",
+      "decl": "racer",
+      "from": "\t\tstore.PutIfMatch(try keyOf(name), \"racer \"+id, objstore.Tag(bases[i])) catch {\n",
+      "to": "\t\tstore.PutIfMatch(try keyOf(name), \"base\", objstore.Tag(bases[i])) catch {\n",
+      "rule": "racer overwrites cas/0.. with the winning racer's \"racer \"+id payload on PutIfMatch.",
+      "anchor": {
+        "tests": [
+          "examples:objstore"
+        ]
+      },
+      "killers": [
+        "examples:objstore"
+      ]
+    }
+  ]
+}

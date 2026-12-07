@@ -313,6 +313,7 @@ func applyThreadAndHandleEventSQL(ev memory.Event, seq int) fails memory.StoreFa
 		for _, row in rows {
 			try settleHandleSQL(handle.HandleID(try textAt(row, 0)), handle.DispCancelled, false)
 		}
+	case memory.EvTurnCommitted | memory.EvSessionHandedOff | memory.EvThreadAddressed | memory.EvFactRecorded | memory.EvFactSuperseded:
 	case _:
 	}
 }

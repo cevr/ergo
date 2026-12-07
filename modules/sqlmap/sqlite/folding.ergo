@@ -1,0 +1,720 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import github.com/cevr/ergo/modules/sqlmap/migrate
+import github.com/cevr/ergo/modules/sqlmap/sqlmap
+import go fmt
+import scope
+import slices
+import sql
+import strings
+
+// Folding holds the schema-folding agreement law against a real SQLite engine.
+type Folding {
+	CheckAgreesWithSQLite(seed int) bool,
+
+	// AgreesWithSQLite: for migration steps drawn from the DDL grammar,
+	// sqlmap.Fold agrees with SQLite in table names, column names,
+	// declared types, primary keys and nullability (both pragma_table_xinfo
+	// and INSERT NULL behaviour).
+	law AgreesWithSQLite(seed int) { CheckAgreesWithSQLite(seed) },
+}
+
+// FoldingHost runs Folding on an in-memory SQLite, reusing Host from
+// typed.ergo.
+type FoldingHost { Host Host } implements Folding
+
+func CheckAgreesWithSQLite(_ FoldingHost, seed int) bool needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		agreesWithSQLite(seed) catch { case sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
+	}
+}
+
+func agreesWithSQLite(seed int) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB | go.Foreign {
+	let steps = drawSteps(seed)
+	for s in steps {
+		for st in s.Stmts {
+			let _ = sql.DB.Exec(st, []sql.Value{}) catch {
+			case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+				reportMismatch(seed, steps, "SQLite refused statement: "+st, "", "")
+				return false
+			}
+		}
+	}
+	let folded = sqlmap.Fold(steps) catch {
+	case sqlmap.Refused as r:
+		let stepNum = match r.Step {
+		case Some as s:
+			"\(s.Value)"
+		case None:
+			"none"
+		}
+		reportMismatch(seed, steps, "sqlmap.Fold refused at step "+stepNum+" offset \(r.Offset): \(r.Code) \(r.Message)", "", "")
+		return false
+	}
+	let sqliteTables = try listSQLiteTables()
+	if !sameTableNames(folded, sqliteTables) {
+		reportMismatch(seed, steps, "table list differs", formatFoldedTables(folded), strings.Join(sqliteTables, ", "))
+		return false
+	}
+	for tb in folded {
+		let infoRows = try sql.DB.Query("SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?)", []sql.Value{sql.Text{tb.Name}})
+		if !(try columnsMatchPragma(tb, infoRows)) {
+			reportMismatch(seed, steps, "pragma_table_xinfo differs for table "+tb.Name, formatFoldedCols(tb), formatPragmaCols(infoRows))
+			return false
+		}
+	}
+	let _ = try sql.DB.Exec("PRAGMA foreign_keys = OFF", []sql.Value{})
+	for tb in folded {
+		let ok = try columnsMatchInsertBehaviour(seed, steps, tb)
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+func listSQLiteTables() []string fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
+	let rows = try sql.DB.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid ASC", []sql.Value{})
+	let mut out = slices.WithCapacity[string](rows.Len())
+	for r in rows {
+		out = out.Append(try sql.TextAt(r, 0))
+	}
+	out
+}
+
+func sameTableNames(folded []sqlmap.Table, sqliteNames []string) bool {
+	if folded.Len() != sqliteNames.Len() {
+		return false
+	}
+	for tb in folded {
+		let mut found = false
+		for n in sqliteNames {
+			if strings.EqualFold(tb.Name, n) {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+func columnsMatchPragma(tb sqlmap.Table, rows []sql.Row) bool fails sql.Mismatch {
+	if tb.Columns.Len() != rows.Len() {
+		return false
+	}
+	for k, c in tb.Columns {
+		let r = rows[k]
+		let name = try sql.TextAt(r, 0)
+		let typ = strings.ToUpper(try sql.TextAt(r, 1))
+		let nn = (try sql.IntAt(r, 2)) != int64(0)
+		let pk = (try sql.IntAt(r, 3)) != int64(0)
+		if c.Name != name || affinitySQL(c.Type) != typ || c.NotNull != nn || c.PrimaryKey != pk {
+			return false
+		}
+	}
+	true
+}
+
+func columnsMatchInsertBehaviour(seed int, steps []migrate.Step, tb sqlmap.Table) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB | go.Foreign {
+	let mut colList = strings.NewBuilder()
+	let mut placeholders = strings.NewBuilder()
+	for k, c in tb.Columns {
+		if k > 0 {
+			colList.WriteString(", ")
+			placeholders.WriteString(", ")
+		}
+		colList.WriteString(c.Name)
+		placeholders.WriteString("?")
+	}
+	let insertSQL = "INSERT INTO " + tb.Name + " (" + colList.String() + ") VALUES (" + placeholders.String() + ")"
+	let delSQL = "DELETE FROM " + tb.Name
+	for k, c in tb.Columns {
+		let mut args = slices.WithCapacity[sql.Value](tb.Columns.Len())
+		for j, other in tb.Columns {
+			if j == k {
+				args = args.Append(sql.Null)
+			} else {
+				args = args.Append(dummyValue(other.Type, k*31+j+1))
+			}
+		}
+		let mut inserted = true
+		let _ = sql.DB.Exec(insertSQL, args) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			inserted = false
+			sql.Result{int64(0)}
+		}
+		let mut sqliteNullable = false
+		if inserted {
+			let qRows = try sql.DB.Query("SELECT "+c.Name+" FROM "+tb.Name, []sql.Value{})
+			if qRows.Len() == 1 {
+				sqliteNullable = try sql.IsNull(qRows[0], 0)
+			}
+			let _ = try sql.DB.Exec(delSQL, []sql.Value{})
+		}
+		let foldNullable = sqlmap.Nullable(c)
+		if foldNullable != sqliteNullable {
+			let foldStr = formatFoldedCols(tb)
+			let infoRows = try sql.DB.Query("SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?)", []sql.Value{sql.Text{tb.Name}})
+			let sqlStr = formatPragmaCols(infoRows)
+			reportMismatch(seed, steps, "nullability mismatch on "+tb.Name+"."+c.Name+": fold Option=\(foldNullable), sqlite NULL=\(sqliteNullable)", foldStr, sqlStr)
+			return false
+		}
+	}
+	true
+}
+
+func dummyValue(a sqlmap.Affinity, n int) sql.Value {
+	match a {
+	case sqlmap.Integer:
+		sql.Int{int64(n)}
+	case sqlmap.Real:
+		sql.Float{float64(n) + 0.5}
+	case sqlmap.Text:
+		sql.Text{"v_\(n)"}
+	case sqlmap.Blob:
+		sql.Bytes{[]byte{byte(n % 256)}}
+	}
+}
+
+func affinitySQL(a sqlmap.Affinity) string {
+	match a {
+	case sqlmap.Integer:
+		"INTEGER"
+	case sqlmap.Real:
+		"REAL"
+	case sqlmap.Text:
+		"TEXT"
+	case sqlmap.Blob:
+		"BLOB"
+	}
+}
+
+func reportMismatch(seed int, steps []migrate.Step, reason string, foldCols string, sqliteCols string) needs go.Foreign {
+	let mut b = strings.NewBuilder()
+	b.WriteString("Folding.AgreesWithSQLite failed: " + reason + "\n")
+	b.WriteString("Script:\n")
+	for k, s in steps {
+		b.WriteString("  step \(k) (" + s.Name + "):\n")
+		for st in s.Stmts {
+			b.WriteString("    " + st + "\n")
+		}
+	}
+	if foldCols != "" || sqliteCols != "" {
+		b.WriteString("Folded: " + foldCols + "\n")
+		b.WriteString("SQLite: " + sqliteCols + "\n")
+	}
+	b.WriteString("Replay: ergo test --fresh -k \"^Folding.AgreesWithSQLite$\" --seed \(seed) ./sqlite")
+	let _ = fmt.Println([]go.Any{b.String()}) catch { case go.Error: 0 }
+}
+
+func formatFoldedTables(ts []sqlmap.Table) string {
+	let mut b = strings.NewBuilder()
+	for k, t in ts {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(t.Name)
+	}
+	b.String()
+}
+
+func formatFoldedCols(t sqlmap.Table) string {
+	let mut b = strings.NewBuilder()
+	for k, c in t.Columns {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(c.Name + " " + affinitySQL(c.Type) + " nn=\(c.NotNull) pk=\(c.PrimaryKey) opt=\(sqlmap.Nullable(c))")
+	}
+	b.String()
+}
+
+func formatPragmaCols(rows []sql.Row) string {
+	let mut b = strings.NewBuilder()
+	for k, r in rows {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		let name = sql.TextAt(r, 0) catch { case sql.Mismatch: "?" }
+		let typ = sql.TextAt(r, 1) catch { case sql.Mismatch: "?" }
+		let nn = sql.IntAt(r, 2) catch { case sql.Mismatch: int64(-1) }
+		let pk = sql.IntAt(r, 3) catch { case sql.Mismatch: int64(-1) }
+		b.WriteString(name + " " + typ + " nn=\(nn) pk=\(pk)")
+	}
+	b.String()
+}
+
+// --- Seeded DDL generator ---
+
+type genCol {
+	name      string,
+	typ       string,
+	notNull   bool,
+	isPK      bool,
+	isUnique  bool,
+	isIndexed bool,
+	hasFK     bool,
+}
+
+type genTable {
+	name string,
+	cols []genCol,
+}
+
+type genIndex {
+	name    string,
+	tblName string,
+	colIdx  []int,
+}
+
+type genState {
+	rng     int,
+	nextId  int,
+	tables  []genTable,
+	indexes []genIndex,
+}
+
+func advanceRng(st int) int {
+	let m = 2147483648
+	let x = ((st % m) + m) % m
+	(x*1103515245 + 12345) % m
+}
+
+func pickN(g genState, n int) (int, genState) {
+	let next = advanceRng(g.rng)
+	let v = (next / 65536) % n
+	(v, genState{..g, rng: next})
+}
+
+func drawType(g genState) (string, genState) {
+	let (k, g1) = pickN(g, 4)
+	let t = if k == 0 {
+		"INTEGER"
+	} else if k == 1 {
+		"REAL"
+	} else if k == 2 {
+		"TEXT"
+	} else {
+		"BLOB"
+	}
+	(t, g1)
+}
+
+func defaultForType(typ string, g genState) (string, genState) {
+	let (k, g1) = pickN(g, 3)
+	if typ == "INTEGER" {
+		if k == 0 {
+			return ("0", g1)
+		}
+		if k == 1 {
+			return ("-1", g1)
+		}
+		return ("(1 + 2)", g1)
+	}
+	if typ == "REAL" {
+		return (if k == 0 { "0.0" } else { "-1.5" }, g1)
+	}
+	if typ == "TEXT" {
+		return (if k == 0 { "'dflt'" } else { "'a''b'" }, g1)
+	}
+	("X'00ff'", g1)
+}
+
+func freshColName(g genState) (string, genState) {
+	let n = g.nextId
+	let (upperFlag, g1) = pickN(g, 4)
+	let prefix = if upperFlag == 0 { "Col" } else { "c" }
+	(prefix + "\(n)", genState{..g1, nextId: n + 1})
+}
+
+func freshTableName(g genState) (string, genState) {
+	let n = g.nextId
+	let (upperFlag, g1) = pickN(g, 4)
+	let prefix = if upperFlag == 0 { "Tbl" } else { "t" }
+	(prefix + "\(n)", genState{..g1, nextId: n + 1})
+}
+
+func freshIndexName(g genState) (string, genState) {
+	let n = g.nextId
+	("idx\(n)", genState{..g, nextId: n + 1})
+}
+
+func drawColDef(g genState, allowPK bool, allowUnique bool, forceDefaultOnNN bool, refTarget string) (string, genCol, genState) {
+	let (cName, g1) = freshColName(g)
+	let (typ, g2) = drawType(g1)
+	let mut cur = g2
+	let mut b = strings.NewBuilder()
+	b.WriteString(cName + " " + typ)
+	let mut nn = false
+	let mut pk = false
+	let mut uq = false
+	let mut fk = false
+	let (nnDraw, g3) = pickN(cur, 3)
+	cur = g3
+	if nnDraw == 0 {
+		nn = true
+		b.WriteString(" NOT NULL")
+		let (oc, gOc) = pickN(cur, 3)
+		cur = gOc
+		if oc == 0 {
+			b.WriteString(" ON CONFLICT ABORT")
+		}
+	} else if nnDraw == 1 {
+		b.WriteString(" NULL")
+	}
+	if allowPK {
+		pk = true
+		b.WriteString(" PRIMARY KEY")
+		let (dir, gDir) = pickN(cur, 3)
+		cur = gDir
+		if dir == 0 {
+			b.WriteString(" ASC")
+		} else if dir == 1 {
+			b.WriteString(" DESC")
+		}
+		if typ == "INTEGER" && dir != 1 {
+			let (ai, gAi) = pickN(cur, 2)
+			cur = gAi
+			if ai == 0 {
+				b.WriteString(" AUTOINCREMENT")
+			}
+		}
+	}
+	if !pk && allowUnique {
+		let (uqDraw, gUq) = pickN(cur, 4)
+		cur = gUq
+		if uqDraw == 0 {
+			uq = true
+			b.WriteString(" UNIQUE")
+		}
+	}
+	let (defDraw, gDef) = pickN(cur, 3)
+	cur = gDef
+	if (nn && forceDefaultOnNN) || defDraw == 0 {
+		let (dVal, gDv) = defaultForType(typ, cur)
+		cur = gDv
+		b.WriteString(" DEFAULT " + dVal)
+	}
+	let (chkDraw, gChk) = pickN(cur, 3)
+	cur = gChk
+	if chkDraw == 0 {
+		b.WriteString(" CHECK (1 = 1)")
+	}
+	if typ == "TEXT" {
+		let (colDraw, gCol) = pickN(cur, 3)
+		cur = gCol
+		if colDraw == 0 {
+			b.WriteString(" COLLATE NOCASE")
+		}
+	}
+	if refTarget != "" && !pk {
+		let (fkDraw, gFk) = pickN(cur, 4)
+		cur = gFk
+		if fkDraw == 0 {
+			fk = true
+			b.WriteString(" REFERENCES " + refTarget + " ON DELETE SET NULL ON UPDATE CASCADE")
+		}
+	}
+	(b.String(), genCol{name: cName, typ: typ, notNull: nn, isPK: pk, isUnique: uq, isIndexed: false, hasFK: fk}, cur)
+}
+
+func drawCreateTable(g genState, ifNotExists bool, forceExistingName string) (string, genState) {
+	let mut cur = g
+	let mut tblName = forceExistingName
+	if tblName == "" {
+		let (fresh, gN) = freshTableName(cur)
+		tblName = fresh
+		cur = gN
+	}
+	let (numColsBase, gC) = pickN(cur, 4)
+	cur = gC
+	let numCols = 2 + numColsBase
+	let (pkMode, gPk) = pickN(cur, 4)
+	cur = gPk
+	let mut refTarget = ""
+	if cur.tables.Len() > 0 {
+		let t0 = cur.tables[0]
+		for c in t0.cols {
+			if c.isPK {
+				let mut pkCount = 0
+				for cc in t0.cols {
+					if cc.isPK {
+						pkCount = pkCount + 1
+					}
+				}
+				if pkCount == 1 {
+					refTarget = t0.name + " (" + c.name + ")"
+				}
+			}
+		}
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString("CREATE TABLE ")
+	if ifNotExists {
+		b.WriteString("IF NOT EXISTS ")
+	}
+	b.WriteString(tblName + " (")
+	let mut cols = slices.WithCapacity[genCol](numCols)
+	for k in 0..numCols {
+		if k > 0 {
+			b.WriteString(", ")
+		}
+		let colPK = pkMode == 0 && k == 0
+		let (defStr, col, gNext) = drawColDef(cur, colPK, true, false, refTarget)
+		cur = gNext
+		b.WriteString(defStr)
+		cols = cols.Append(col)
+	}
+	if pkMode == 1 {
+		let (dir, gDir) = pickN(cur, 3)
+		cur = gDir
+		let dStr = if dir == 0 { " ASC" } else if dir == 1 { " DESC" } else { "" }
+		let c0 = cols[0]
+		b.WriteString(", PRIMARY KEY (" + c0.name + dStr + ")")
+		cols = setColPK(cols, 0)
+	} else if pkMode == 2 {
+		let c0 = cols[0]
+		let c1 = cols[1]
+		b.WriteString(", CONSTRAINT pk_tbl PRIMARY KEY (" + c0.name + ", " + c1.name + " DESC)")
+		cols = setColPK(cols, 0)
+		cols = setColPK(cols, 1)
+	}
+	let (tcDraw, gTc) = pickN(cur, 3)
+	cur = gTc
+	if tcDraw == 0 {
+		b.WriteString(", CHECK (1 = 1)")
+	} else if tcDraw == 1 && numCols >= 2 {
+		b.WriteString(", UNIQUE (" + cols[1].name + ")")
+		cols = setColUnique(cols, 1)
+	}
+	if refTarget != "" && pkMode != 0 {
+		let (fkDraw, gFk) = pickN(cur, 3)
+		cur = gFk
+		if fkDraw == 0 {
+			let lastIdx = cols.Len() - 1
+			b.WriteString(", FOREIGN KEY (" + cols[lastIdx].name + ") REFERENCES " + refTarget + " ON DELETE NO ACTION ON UPDATE RESTRICT")
+			cols = setColFK(cols, lastIdx)
+		}
+	}
+	b.WriteString(")")
+	if forceExistingName == "" {
+		cur = genState{..cur, tables: cur.tables.Append(genTable{name: tblName, cols: cols})}
+	}
+	(b.String(), cur)
+}
+
+func setColPK(cols []genCol, idx int) []genCol {
+	let mut out = slices.WithCapacity[genCol](cols.Len())
+	for k, c in cols {
+		out = out.Append(if k == idx { genCol{..c, isPK: true} } else { c })
+	}
+	out
+}
+
+func setColUnique(cols []genCol, idx int) []genCol {
+	let mut out = slices.WithCapacity[genCol](cols.Len())
+	for k, c in cols {
+		out = out.Append(if k == idx { genCol{..c, isUnique: true} } else { c })
+	}
+	out
+}
+
+func setColFK(cols []genCol, idx int) []genCol {
+	let mut out = slices.WithCapacity[genCol](cols.Len())
+	for k, c in cols {
+		out = out.Append(if k == idx { genCol{..c, hasFK: true} } else { c })
+	}
+	out
+}
+
+func setColIndexed(cols []genCol, idx int) []genCol {
+	let mut out = slices.WithCapacity[genCol](cols.Len())
+	for k, c in cols {
+		out = out.Append(if k == idx { genCol{..c, isIndexed: true} } else { c })
+	}
+	out
+}
+
+func drawSteps(seed int) []migrate.Step {
+	let mut cur = genState{rng: seed, nextId: 0, tables: []genTable{}, indexes: []genIndex{}}
+	let (s0, g0) = drawCreateTable(cur, false, "")
+	cur = g0
+	let (s1, g1) = drawCreateTable(cur, true, "")
+	cur = g1
+	let mut steps = []migrate.Step{migrate.Step{Name: "000_init", Stmts: []string{s0, s1}}}
+	let (extraSteps, g2) = pickN(cur, 3)
+	cur = g2
+	let totalExtra = 2 + extraSteps
+	for stepNum in 0..totalExtra {
+		let (numStmtsBase, gNs) = pickN(cur, 3)
+		cur = gNs
+		let numStmts = 1 + numStmtsBase
+		let mut stmts = slices.WithCapacity[string](numStmts)
+		for _ in 0..numStmts {
+			let (st, gNext) = drawOneStmt(cur)
+			cur = gNext
+			stmts = stmts.Append(st)
+		}
+		steps = steps.Append(migrate.Step{Name: "00\(stepNum + 1)_mig", Stmts: stmts})
+	}
+	steps
+}
+
+func drawOneStmt(g genState) (string, genState) {
+	let (op, g1) = pickN(g, 9)
+	let mut cur = g1
+	if op == 0 {
+		return drawCreateTable(cur, true, "")
+	}
+	if op == 1 && cur.tables.Len() > 0 {
+		let (tidx, gT) = pickN(cur, cur.tables.Len())
+		return drawCreateTable(gT, true, cur.tables[tidx].name)
+	}
+	if op == 2 && cur.tables.Len() > 0 {
+		let (tidx, gT) = pickN(cur, cur.tables.Len())
+		cur = gT
+		let tb = cur.tables[tidx]
+		let (defStr, col, gC) = drawColDef(cur, false, false, true, "")
+		cur = gC
+		let (useColKw, gKw) = pickN(cur, 2)
+		cur = gKw
+		let kw = if useColKw == 0 { "COLUMN " } else { "" }
+		let updated = genTable{..tb, cols: tb.cols.Append(col)}
+		cur = replaceGenTable(cur, tidx, updated)
+		return ("ALTER TABLE " + tb.name + " ADD " + kw + defStr, cur)
+	}
+	if op == 3 && cur.tables.Len() > 0 {
+		let (tidx, gT) = pickN(cur, cur.tables.Len())
+		cur = gT
+		let tb = cur.tables[tidx]
+		let (cidx, gC) = pickN(cur, tb.cols.Len())
+		cur = gC
+		let (newCol, gN) = freshColName(cur)
+		cur = gN
+		let (useColKw, gKw) = pickN(cur, 2)
+		cur = gKw
+		let kw = if useColKw == 0 { "COLUMN " } else { "" }
+		let oldCol = tb.cols[cidx].name
+		let mut nextCols = slices.WithCapacity[genCol](tb.cols.Len())
+		for k, c in tb.cols {
+			nextCols = nextCols.Append(if k == cidx { genCol{..c, name: newCol} } else { c })
+		}
+		cur = replaceGenTable(cur, tidx, genTable{..tb, cols: nextCols})
+		return ("ALTER TABLE " + tb.name + " RENAME " + kw + oldCol + " TO " + newCol, cur)
+	}
+	if op == 4 && cur.tables.Len() > 0 {
+		let (tidx, gT) = pickN(cur, cur.tables.Len())
+		cur = gT
+		let tb = cur.tables[tidx]
+		let (newTbl, gN) = freshTableName(cur)
+		cur = gN
+		let mut nextIdxs = slices.WithCapacity[genIndex](cur.indexes.Len())
+		for ix in cur.indexes {
+			nextIdxs = nextIdxs.Append(if ix.tblName == tb.name { genIndex{..ix, tblName: newTbl} } else { ix })
+		}
+		cur = replaceGenTable(genState{..cur, indexes: nextIdxs}, tidx, genTable{..tb, name: newTbl})
+		return ("ALTER TABLE " + tb.name + " RENAME TO " + newTbl, cur)
+	}
+	if op == 5 && cur.tables.Len() > 0 {
+		let (tidx, gT) = pickN(cur, cur.tables.Len())
+		cur = gT
+		let tb = cur.tables[tidx]
+		if tb.cols.Len() > 1 {
+			let mut dropIdx = -1
+			for k, c in tb.cols {
+				if !c.isPK && !c.isUnique && !c.isIndexed && !c.hasFK {
+					dropIdx = k
+				}
+			}
+			if dropIdx >= 0 {
+				let (useColKw, gKw) = pickN(cur, 2)
+				cur = gKw
+				let kw = if useColKw == 0 { "COLUMN " } else { "" }
+				let colName = tb.cols[dropIdx].name
+				let mut nextCols = slices.WithCapacity[genCol](tb.cols.Len() - 1)
+				for k, c in tb.cols {
+					if k != dropIdx {
+						nextCols = nextCols.Append(c)
+					}
+				}
+				cur = replaceGenTable(cur, tidx, genTable{..tb, cols: nextCols})
+				return ("ALTER TABLE " + tb.name + " DROP " + kw + colName, cur)
+			}
+		}
+	}
+	if op == 6 && cur.tables.Len() > 0 {
+		let (tidx, gT) = pickN(cur, cur.tables.Len())
+		cur = gT
+		let tb = cur.tables[tidx]
+		let (cidx, gC) = pickN(cur, tb.cols.Len())
+		cur = gC
+		let (ixName, gIx) = freshIndexName(cur)
+		cur = gIx
+		let (uq, gUq) = pickN(cur, 2)
+		cur = gUq
+		let (ine, gIne) = pickN(cur, 2)
+		cur = gIne
+		let (desc, gDesc) = pickN(cur, 2)
+		cur = gDesc
+		let (wh, gWh) = pickN(cur, 2)
+		cur = gWh
+		let uqStr = if uq == 0 { "UNIQUE " } else { "" }
+		let ineStr = if ine == 0 { "IF NOT EXISTS " } else { "" }
+		let dirStr = if desc == 0 { " DESC" } else { "" }
+		let whStr = if wh == 0 { " WHERE " + tb.cols[cidx].name + " IS NOT NULL" } else { "" }
+		let nextCols = setColIndexed(tb.cols, cidx)
+		cur = replaceGenTable(cur, tidx, genTable{..tb, cols: nextCols})
+		cur = genState{..cur, indexes: cur.indexes.Append(genIndex{name: ixName, tblName: tb.name, colIdx: []int{cidx}})}
+		return ("CREATE " + uqStr + "INDEX " + ineStr + ixName + " ON " + tb.name + " (" + tb.cols[cidx].name + dirStr + ")" + whStr, cur)
+	}
+	if op == 7 {
+		if cur.indexes.Len() > 0 {
+			let ix = cur.indexes[cur.indexes.Len()-1]
+			let mut nextIdxs = slices.WithCapacity[genIndex](cur.indexes.Len() - 1)
+			for k in 0..cur.indexes.Len()-1 {
+				nextIdxs = nextIdxs.Append(cur.indexes[k])
+			}
+			return ("DROP INDEX " + ix.name, genState{..cur, indexes: nextIdxs})
+		}
+		let (ghost, gGh) = freshIndexName(cur)
+		return ("DROP INDEX IF EXISTS " + ghost, gGh)
+	}
+	if cur.tables.Len() > 2 {
+		let lastIdx = cur.tables.Len() - 1
+		let tb = cur.tables[lastIdx]
+		let mut canDrop = true
+		for other in cur.tables {
+			for c in other.cols {
+				if c.hasFK {
+					canDrop = false
+				}
+			}
+		}
+		if canDrop {
+			let mut nextTables = slices.WithCapacity[genTable](lastIdx)
+			for k in 0..lastIdx {
+				nextTables = nextTables.Append(cur.tables[k])
+			}
+			let mut nextIdxs = []genIndex{}
+			for ix in cur.indexes {
+				if ix.tblName != tb.name {
+					nextIdxs = nextIdxs.Append(ix)
+				}
+			}
+			return ("DROP TABLE " + tb.name, genState{..cur, tables: nextTables, indexes: nextIdxs})
+		}
+	}
+	let (ghostTbl, gGt) = freshTableName(cur)
+	("DROP TABLE IF EXISTS " + ghostTbl, gGt)
+}
+
+func replaceGenTable(g genState, idx int, tb genTable) genState {
+	let mut next = slices.WithCapacity[genTable](g.tables.Len())
+	for k, cur in g.tables {
+		next = next.Append(if k == idx { tb } else { cur })
+	}
+	genState{..g, tables: next}
+}

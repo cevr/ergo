@@ -171,15 +171,15 @@ func prepareSQLiteHooks[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m ac
 		Step:    func(s S, e E) machines.Decision[S, O] fails F needs R | go.Foreign | time.Clock defects {
 			try baseStep(s, e)
 		},
-		After: func(s S) option.Option[Timeout[E]] {
+		After: func(s S) option.Option[machines.Timeout[E]] {
 			let raw = baseAfter(s)
 			match pendingDelayRef.Get() {
 			case option.None:
 				raw
 			case option.Some[duration] as rem:
 				match raw {
-				case option.Some[Timeout[E]] as to:
-					option.Some[Timeout[E]]{Value: Timeout[E]{In: rem.Value, Signal: to.Value.Signal}}
+				case option.Some[machines.Timeout[E]] as to:
+					option.Some[machines.Timeout[E]]{Value: machines.Timeout[E]{In: rem.Value, Signal: to.Value.Signal}}
 				case option.None:
 					option.None
 				}
@@ -208,7 +208,7 @@ func prepareSQLiteHooks[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m ac
 		case option.None:
 			pendingDelayRef.Set(option.None)
 			match baseAfter(m.Initial) {
-			case option.Some[Timeout[E]] as to:
+			case option.Some[machines.Timeout[E]] as to:
 				anchorRef.Set(actor.AnchorTimer(to.Value.In))
 			case option.None:
 				anchorRef.Set(actor.NoAnchor())
@@ -226,7 +226,7 @@ func prepareSQLiteHooks[S, E, O, F, CF, R, W](db sqlite.DB, actorID string, m ac
 		}
 		pendingDelayRef.Set(option.None)
 		let nextAnchor = match baseAfter(next) {
-		case option.Some[Timeout[E]] as to:
+		case option.Some[machines.Timeout[E]] as to:
 			let existing = anchorRef.Get()
 			if existing.Active && time.Sub(existing.TargetMono, time.Clock.Now()) > 0s {
 				existing

@@ -1,0 +1,184 @@
+// typeInsert types INSERT INTO t (col, ...) VALUES (:p, ...).
+func typeInsert(tables []Table, src string, ts []token) Typed fails Refused {
+	if !is(src, ts[1], "INTO") {
+		return unexpected(src, ts[1], "INTO")
+	}
+	let tt = ts[2]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let table = try lookupTable(tables, src, tt)
+	if !punct(src, ts[3], byte('(')) {
+		return unexpected(src, ts[3], "( and the columns")
+	}
+	let mut cols = []Column{}
+	let mut i = 4
+	for {
+		let t = ts[i]
+		if t.kind != Word {
+			return unexpected(src, t, "a column name")
+		}
+		let c = try lookupColumn(table, src, t)
+		for d in cols {
+			if d.Name == c.Name {
+				return refuse(t, "SQ010", "the statement writes "+c.Name+" twice")
+			}
+		}
+		cols = cols.Append(c)
+		i = i + 1
+		if punct(src, ts[i], byte(',')) {
+			i = i + 1
+			continue
+		}
+		if punct(src, ts[i], byte(')')) {
+			break
+		}
+		return unexpected(src, ts[i], ", or )")
+	}
+	if !is(src, ts[i+1], "VALUES") {
+		return unexpected(src, ts[i+1], "VALUES")
+	}
+	if !punct(src, ts[i+2], byte('(')) {
+		return unexpected(src, ts[i+2], "( and the values")
+	}
+	i = i + 3
+	let mut params = []Field{}
+	let mut k = 0
+	for {
+		let t = ts[i]
+		if t.kind != Param {
+			return unexpected(src, t, "a :parameter")
+		}
+		if k == cols.Len() {
+			return refuse(t, "SQ011", "the statement names \(cols.Len()) columns and more values")
+		}
+		params = try bind(params, src, t, cols[k], nullable(cols[k]))
+		k = k + 1
+		i = i + 1
+		if punct(src, ts[i], byte(',')) {
+			i = i + 1
+			continue
+		}
+		if punct(src, ts[i], byte(')')) {
+			break
+		}
+		return unexpected(src, ts[i], ", or )")
+	}
+	if k < cols.Len() {
+		return refuse(ts[i], "SQ011", "the statement names \(cols.Len()) columns and \(k) values")
+	}
+	let end = try finish(src, ts, i+1, "the end")
+	for c in table.Columns {
+		if c.NotNull && !rowid(c) && !written(cols, c) {
+			return refuse(tt, "SQ011", "the statement leaves "+c.Name+", which is NOT NULL, unset")
+		}
+	}
+	Typed{SQL: render(src, ts, 0, end, params), Params: params, Columns: []Field{}, Card: Exec}
+}
+
+// typeUpdate types UPDATE t SET col = expr, ... [WHERE ...].
+func typeUpdate(tables []Table, src string, ts []token) Typed fails Refused {
+	let tt = ts[1]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let table = try lookupTable(tables, src, tt)
+	if !is(src, ts[2], "SET") {
+		return unexpected(src, ts[2], "SET")
+	}
+	let mut cols = []Column{}
+	let mut params = []Field{}
+	let mut i = 3
+	for {
+		let ct = ts[i]
+		if ct.kind != Word {
+			return unexpected(src, ct, "a column name")
+		}
+		let c = try lookupColumn(table, src, ct)
+		if written(cols, c) {
+			return refuse(ct, "SQ010", "the statement writes "+c.Name+" twice")
+		}
+		cols = cols.Append(c)
+		if !punct(src, ts[i+1], byte('=')) {
+			return unexpected(src, ts[i+1], "=")
+		}
+		let rhs = try parseOperand(table, src, ts, i+2)
+		try checkNoBinaryOp(src, ts[rhs.next])
+		match rhs.kind {
+		case OpParam:
+			params = try bind(params, src, rhs.tok, c, nullable(c))
+		case OpNull:
+			if !nullable(c) {
+				return refuse(rhs.tok, "SQ011", "column "+c.Name+" is NOT NULL")
+			}
+		case OpInt | OpReal | OpText | OpBlob:
+			try checkLiteralType(rhs.kind, src, rhs.tok, c)
+		case OpCol as sc:
+			if sc.Col.Type != c.Type {
+				return refuse(rhs.tok, "SQ006", "cannot assign "+sqlType(sc.Col.Type)+" column "+sc.Col.Name+" to "+sqlType(c.Type)+" column "+c.Name)
+			}
+			if nullable(sc.Col) && !nullable(c) {
+				return refuse(rhs.tok, "SQ011", "nullable column "+sc.Col.Name+" cannot be assigned to NOT NULL column "+c.Name)
+			}
+		}
+		i = rhs.next
+		if punct(src, ts[i], byte(',')) {
+			i = i + 1
+			continue
+		}
+		break
+	}
+	let filtered = is(src, ts[i], "WHERE")
+	if filtered {
+		let wr = try parseWhere(table, src, ts, i+1, params)
+		params = wr.Params
+		i = wr.Next
+	}
+	let end = try finish(src, ts, i, if filtered { "AND, OR or the end" } else { "WHERE or the end" })
+	Typed{SQL: render(src, ts, 0, end, params), Params: params, Columns: []Field{}, Card: Exec}
+}
+
+// typeDelete types DELETE FROM t [WHERE ...].
+func typeDelete(tables []Table, src string, ts []token) Typed fails Refused {
+	if !is(src, ts[1], "FROM") {
+		return unexpected(src, ts[1], "FROM")
+	}
+	let tt = ts[2]
+	if tt.kind != Word {
+		return unexpected(src, tt, "a table name")
+	}
+	let table = try lookupTable(tables, src, tt)
+	let mut i = 3
+	let mut params = []Field{}
+	let filtered = is(src, ts[i], "WHERE")
+	if filtered {
+		let wr = try parseWhere(table, src, ts, i+1, params)
+		params = wr.Params
+		i = wr.Next
+	}
+	let end = try finish(src, ts, i, if filtered { "AND, OR or the end" } else { "WHERE or the end" })
+	Typed{SQL: render(src, ts, 0, end, params), Params: params, Columns: []Field{}, Card: Exec}
+}
+
+// written holds when c is one of cols.
+func written(cols []Column, c Column) bool {
+	for d in cols {
+		if d.Name == c.Name {
+			return true
+		}
+	}
+	false
+}
+
+func updateRefusal(src string) Refused {
+	let ts = tokens(src) catch { case Refused as r: return r }
+	let _ = typeUpdate([]Table{sampleUsersTable()}, src, ts) catch { case Refused as r: return r }
+	Refused{Step: None, Offset: uint32(0), Length: uint32(0), Code: "", Message: ""}
+}
+
+test UpdateOfUnknownColumnIsRefusedAtItsToken {
+	let r = updateRefusal("UPDATE users SET nope = :v WHERE id = :id")
+	assert r.Code == "SQ003"
+	assert r.Offset == uint32(17) && r.Length == uint32(4)
+	assert r.Message == "table users has no column nope"
+}

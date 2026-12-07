@@ -93,6 +93,29 @@ func importedLet(pb mut Pb, fb mut Fb, ref store.XRef) option.Option[letDecl] fa
 	(try lets(pb, at)).Get(ifc.Decls[di].Name)
 }
 
+// importedFunc is the function of another package that the name n
+// (resolved to ref) is, as a value: a reference to it (OFuncRef); none
+// when ref names no function of that package.
+func importedFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ref store.XRef) option.Option[int] fails Refused {
+	let imp = int(ref.Import)
+	if imp < 1 || imp > (try typedOf(pb, fb)).K.Ifaces.Len() {
+		return option.None
+	}
+	let ifc = (try typedOf(pb, fb)).K.Ifaces[imp-1]
+	let di = int(ref.Decl)
+	if di < 0 || di >= ifc.Decls.Len() || ifc.Decls[di].Type {
+		return option.None
+	}
+	let at = match pb.index.Get(ifc.Path) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return option.None
+	}
+	let fi = fnNamed(pb, at, ifc.Decls[di].Name) catch { case Refused: return option.None }
+	option.Some{try funcValue(pb, fb, n, at, fi, try typeOf(pb, fb, n))}
+}
+
 // globalOf is the value of the package let g where fb reads it: a literal
 // in place, else a read of g's slot (OGlobal), its initializer lowered
 // once into the program's Init.

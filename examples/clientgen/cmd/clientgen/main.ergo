@@ -11,11 +11,12 @@
 // the note. The corpus under modules/clientgen/testdata/models is made by
 // this binary and no other tool (orchestrator, q11: one path).
 //
-// emit writes the client package of a provider this binary names (s3)
-// from its slice into dir (emit.Emit); with --check it writes nothing and
-// fails when dir's files are not what emit writes, the drift guard until
-// a gen line can run an Ergo program (GEN-TASK). A module is a library
-// with no cmd/, so the binary lives here.
+// emit writes the client package of a provider this binary names (s3
+// through Emit's restXml target; r2 and dns through EmitCloudflare's v4Json
+// one) from its slice into dir; with --check it writes nothing and fails
+// when dir's files are not what the target writes, the drift guard until a
+// gen line can run an Ergo program (GEN-TASK). A module is a library with
+// no cmd/, so the binary lives here.
 
 import github.com/cevr/ergo/modules/clientgen/emit
 import github.com/cevr/ergo/modules/clientgen/smithy
@@ -31,16 +32,56 @@ import strings
 
 let usage = "usage: clientgen slice <model.json> <out.json> <source> <note> [drop:<trait id>]... <operation id>...\n       clientgen emit [--check] <provider> <slice.json> <dir>"
 
+// provider is what this binary writes for one name: the model facts the
+// target does not read, and whether the client is Cloudflare's REST-JSON
+// (EmitCloudflare) rather than AWS's restXml (Emit).
+type provider {
+	Provider   emit.Provider,
+	Cloudflare bool,
+}
+
 // providers are the clients this binary writes: what the model does not
 // say about each.
-let providers = Map[string, emit.Provider]{
-	"s3": emit.Provider{
-		Package:     "s3",
-		Runtime:     "github.com/cevr/ergo/modules/aws/aws",
-		RuntimeName: "aws",
-		Service:     "S3",
-		Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject", "com.amazonaws.s3#ListObjectsV2"},
+let providers = Map[string, provider]{
+	"s3": provider{
+		Provider: emit.Provider{
+			Package:     "s3",
+			Runtime:     "github.com/cevr/ergo/modules/aws/aws",
+			RuntimeName: "aws",
+			Service:     "S3",
+			Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject", "com.amazonaws.s3#ListObjectsV2"},
+		},
+		Cloudflare: false,
 	},
+	"r2": provider{
+		Provider: emit.Provider{
+			Package:     "r2",
+			Runtime:     "github.com/cevr/ergo/modules/cloudflare/cf",
+			RuntimeName: "cf",
+			Service:     "R2",
+			Operations:  []string{"com.cloudflare.r2#CreateBucket", "com.cloudflare.r2#GetBucket", "com.cloudflare.r2#DeleteBucket", "com.cloudflare.r2#ListBuckets"},
+		},
+		Cloudflare: true,
+	},
+	"dns": provider{
+		Provider: emit.Provider{
+			Package:     "dns",
+			Runtime:     "github.com/cevr/ergo/modules/cloudflare/cf",
+			RuntimeName: "cf",
+			Service:     "DNS",
+			Operations:  []string{"com.cloudflare.dns#CreateRecord", "com.cloudflare.dns#ListRecords", "com.cloudflare.dns#DeleteRecord"},
+		},
+		Cloudflare: true,
+	},
+}
+
+// filesOf is the client files of the named provider: EmitCloudflare's
+// v4Json target for Cloudflare's services, Emit's restXml one otherwise.
+func filesOf(m smithy.Model, spec provider) []emit.File fails emit.Refused {
+	if spec.Cloudflare {
+		return try emit.EmitCloudflare(m, spec.Provider)
+	}
+	try emit.Emit(m, spec.Provider)
 }
 
 func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
@@ -103,14 +144,14 @@ func write(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 	if rest.Len() != 3 {
 		return os.Exit{Code: 2, Message: usage}
 	}
-	let p = match providers.Get(rest[0]) {
+	let spec = match providers.Get(rest[0]) {
 	case option.Some{v}:
 		v
 	case option.None:
-		return os.Exit{Code: 2, Message: "clientgen: no provider \(rest[0]); this binary writes s3"}
+		return os.Exit{Code: 2, Message: "clientgen: no provider \(rest[0]); this binary writes s3, r2 and dns"}
 	}
 	let (m, _) = try readModel(rest[1])
-	let files = emit.Emit(m, p) catch {
+	let files = filesOf(m, spec) catch {
 	case emit.Refused as r:
 		return os.Exit{Code: 1, Message: "clientgen: refused \(r.Operation): \(r.Reason)"}
 	}

@@ -43,6 +43,17 @@ func basicType(pb mut Pb, n int) int fails Refused {
 	refuse("type: basic \(n)")
 }
 
+// sigParam is the mir type of the parameter p of a function value's
+// signature (in package at's pool s): a mut parameter is a ref to the
+// caller's place, which the callee reads and writes through, as Go's
+// pointer is; any other, its type.
+func sigParam(pb mut Pb, at int, s store.Store, p dense.ID[store.TKey], subst []int) int fails Refused {
+	if store.KindOfType(s, p) == store.KPointer {
+		return mir.RefOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, p)[0], subst))
+	}
+	try typeIn(pb, at, p, subst)
+}
+
 // typeIn is the mir type of the checker's type t of the package at, whose
 // type parameters stand for subst.
 func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
@@ -92,10 +103,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let n = ops.Len() - 3
 		let mut ps = []int{}
 		for i in 0..n {
-			if store.KindOfType(s, ops[i]) == store.KPointer {
-				return refuse("type: a function value with a mut parameter")
-			}
-			ps = ps.Append(try typeIn(pb, at, ops[i], subst))
+			ps = ps.Append(try sigParam(pb, at, s, ops[i], subst))
 		}
 		let failset = if emptyRow(s, ops[n+1]) { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
 		return mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), failset)
@@ -144,12 +152,15 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			}
 			if r.Name == name && r.Op {
 				if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
-					try hostType(pb, at, name)
+					let _ = try hostType(pb, at, name)
 				}
-				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name})
+				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}})
 			}
 		}
-		try hostType(pb, at, name)
+		if try hostType(pb, at, name) {
+			// A generic operation type named with no arguments.
+			return try capType(pb, capRef{key: key, at: at, name: name, args: []int{}})
+		}
 		return try newtypeIn(pb, at, t, subst, name)
 	}
 	if kind == store.KForeign || kind == store.KInstance {
@@ -196,12 +207,14 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			}
 			if r.Name == name && r.Op {
 				if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
-					try hostType(pb, dep, name)
+					let _ = try hostType(pb, dep, name)
 				}
-				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name})
+				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name, args: []int{}})
 			}
 		}
-		try hostType(pb, dep, name)
+		if try hostType(pb, dep, name) {
+			return try capType(pb, capRef{key: key, at: dep, name: name, args: args})
+		}
 		// An imported newtype: its declared type, read in its own package
 		// with the instance's arguments for its parameters.
 		match try declaredUnder(pb, dep, name) {
@@ -335,11 +348,12 @@ func typeTarget(pb mut Pb, at int, name string) string fails Refused {
 
 // hostType refuses the type name of package at when its values are no
 // Ergo data nb2 lowers: an extern go type of methods (a host value, whose
-// methods the host gives) or a generic operation type used as a value
-// (the checker lists only non-generic ones among its records). An extern
-// type over a data spec (a record of fields, int, string) is that data.
-// A handle (handles.ergo) is decided before it is asked.
-func hostType(pb mut Pb, at int, name string) fails Refused {
+// methods the host gives). An extern type over a data spec (a record of
+// fields, int, string) is that data. A handle (handles.ergo) is decided
+// before it is asked. It is whether name is a generic operation type,
+// whose values are interface values of an instance (genericOps: the
+// checker lists only non-generic ones among its records).
+func hostType(pb mut Pb, at int, name string) bool fails Refused {
 	let d = try typedAt(pb, at)
 	for p in d.K.Parsed {
 		if p.Failed {
@@ -360,7 +374,7 @@ func hostType(pb mut Pb, at int, name string) fails Refused {
 						false
 					}
 					if !methods {
-						return
+						return false
 					}
 					match dense.Unpack(td.Extern) {
 					case option.Some as ex:
@@ -370,17 +384,14 @@ func hostType(pb mut Pb, at int, name string) fails Refused {
 						return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target)")
 					case option.None:
 					}
-					match dense.Unpack(td.TypeParams) {
-					case option.Some:
-						return refuse("type: a generic operation type as a value: \(pb.paths[at]).\(name)")
-					case option.None:
-					}
+					return dense.Unpack(td.TypeParams) != option.None
 				case _:
 				}
 			}
 		case _:
 		}
 	}
+	false
 }
 
 // variantsIn is the variants of the union type t of the package at, none

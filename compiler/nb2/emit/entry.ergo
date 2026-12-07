@@ -69,7 +69,19 @@ func ObjectRC(p mir.Program, withRt bool) []byte fails NotEmitted {
 	try objectWith(p, withRt, true, false)
 }
 
-func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
+// EmitFunc emits function fi of p through e (with rcMode matching Native
+// and ObjectRC when true, or Object and Executable when false).
+func EmitFunc[E objfmt.Emitter](p mir.Program, e mut E, fi int, rcMode bool) fails NotEmitted {
+	if fi < 0 || fi >= p.Funcs.Len() {
+		return NotEmitted{Func: "", Op: "func", Why: "function index \(fi) out of range"}
+	}
+	let (c0, _) = try initEmitCtx(p, rcMode, rcMode)
+	let mut c = c0
+	c.regs = regsOf(*e)
+	try emitFunc(&c, e, fi)
+}
+
+func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
 	let mut c = newCtx(p)
 	c.rcMode = rcMode
 	c.guard = withRt
@@ -93,6 +105,12 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 		syms = syms.Append(if !boxable(p.Funcs[i], n) { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).boxed", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
 	}
 	c.fnSyms = syms
+	(c, caps)
+}
+
+func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
+	let (c0, caps) = try initEmitCtx(p, withRt, rcMode)
+	let mut c = c0
 	for fi in 0..p.Funcs.Len() {
 		let mut a = objfmt.NewAmd64Asm()
 		try emitFunc(&c, &a, fi)
