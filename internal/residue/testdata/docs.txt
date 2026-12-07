@@ -20,6 +20,7 @@ docs/decisions.md	-	delete: PRINCIPLES (each live decision to its home)
 docs/design.md	-	the high-level design: the pipeline and its seams as built
 docs/domain.md	-	how to model a domain in Ergo; every quote is held to examples/
 docs/receipts/check-speed.md	-	delete: DEL-DEAD
+docs/receipts/check-summary-cost.md	-	the measured cost of a body-only dependency edit and the decision it gives
 docs/receipts/checker-maps.md	-	delete: DEL-DEAD
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
