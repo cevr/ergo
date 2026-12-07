@@ -7,6 +7,7 @@ import filepath
 import fs
 import fstest
 import option
+import slices
 import strconv
 import strings
 
@@ -213,27 +214,27 @@ func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files
 }
 
 // FillAssets resolves every single-file embed.File[T]("lit") call across
-// prog's typed packages using each declaring unit's folder (Unit.Dir).
-func FillAssets(prog Program, units []Unit, typeds []option.Option[Typed]) (Program, []AssetFinding) needs fs.Files {
+// prog's packages using each declaring unit's folder (Unit.Dir): those
+// typeds holds (the caller typed them; their findings are returned) and
+// each package untyped marks that a file of it imports embed, typed here
+// (TypeAt) for its calls alone: an asset its folder does not hold is no
+// finding (the package is not diagnosed), so the program holds none for
+// that call.
+func FillAssets(prog Program, units []Unit, typeds []option.Option[Typed], untyped []bool) (Program, []AssetFinding) needs fs.Files {
 	let mut assets = []EmbeddedAsset{}
 	let mut findings = []AssetFinding{}
 	for i in 0..prog.Loaded.Len() {
-		if i >= typeds.Len() {
-			break
-		}
-		let typed = match typeds[i] {
-		case option.Some as t:
-			t.Value
-		case option.None:
-			continue
-		}
 		let ui = prog.Units[i]
-		let ua = ReadUnitAssets(i, units[ui].Dir, typed)
-		for a in ua.Assets {
-			assets = assets.Append(a)
-		}
-		for f in ua.Findings {
-			findings = findings.Append(f)
+		let typed = if i < typeds.Len() { typeds[i] } else { option.None }
+		match typed {
+		case option.Some as t:
+			let ua = ReadUnitAssets(i, units[ui].Dir, t.Value)
+			assets = assets.Concat(ua.Assets)
+			findings = findings.Concat(ua.Findings)
+		case option.None:
+			if i < untyped.Len() && untyped[i] && slices.Contains(bind.Imports(units[ui].Files), "embed") {
+				assets = assets.Concat(ReadUnitAssets(i, units[ui].Dir, TypeAt(prog, i)).Assets)
+			}
 		}
 	}
 	(Program{..prog, Assets: assets}, findings)
@@ -255,7 +256,7 @@ law EmbeddedAssetReachesTheProgram(text string) {
 	let prog0 = LoadAll(units, []types.Iface{}, 1)
 	let typed = TypeAt(prog0, 1)
 	let (prog, findings) = with context { fs.Files: m } {
-		FillAssets(prog0, units, []option.Option[Typed]{option.None, option.Some{typed}})
+		FillAssets(prog0, units, []option.Option[Typed]{option.None, option.Some{typed}}, []bool{})
 	}
 	findings.Len() == 0 && prog.Assets.Len() == 1 && prog.Assets[0].Unit == 1 && prog.Assets[0].Pattern == "a.txt" && prog.Assets[0].Bytes == text.Bytes()
 }
