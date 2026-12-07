@@ -13,10 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cevr/ergo/internal/cases"
@@ -119,6 +121,7 @@ type mutantReport struct {
 	DerivedLawSurvived int               `json:"derivedLawSurvived,omitempty"`
 	DerivedInvalid     int               `json:"derivedInvalid,omitempty"`
 	DerivedUnjudged    int               `json:"derivedUnjudged,omitempty"`
+	IndexedPackages    int               `json:"indexedPackages,omitempty"`
 	Duplicates         []mutantDuplicate `json:"duplicates,omitempty"`
 	Results            []mutantVerdict   `json:"results"`
 }
@@ -199,18 +202,53 @@ type mutantRunner struct {
 	timeoutExplicit bool
 	stderr          io.Writer
 
-	repoRoots map[string]string
-	pkgLoaded map[string]*loadedPkgInfo
-	obsByID   map[string]*mutantObligation
-	obsByPkg  map[string][]*mutantObligation
-	allObs    []*mutantObligation
-	examples  map[string]*exampleCaseTarget
+	repoRoots     map[string]string
+	pkgLoaded     map[string]*loadedPkgInfo
+	pkgCheckCount int
+	checkCache    *stage0front.CheckCache
+	obsByID       map[string]*mutantObligation
+	obsByPkg      map[string][]*mutantObligation
+	allObs        []*mutantObligation
+	examples      map[string]*exampleCaseTarget
 
 	fmtCache    map[string]formatState
 	chkCache    map[string]checkState
+	storeMu     sync.Mutex
+	tcMu        sync.Mutex
+	baseMu      sync.Mutex
+	pkgBaseMu   map[string]*sync.Mutex
 	baseCache   map[string]baselineOutcome
 	baseBinDirs map[string]string // pkgDir -> temp dir holding baseline .test binary
 	baseBins    map[string]string // pkgDir -> baseline .test binary path
+}
+
+func (r *mutantRunner) storeGet(key string) (string, bool) {
+	if r.store == nil {
+		return "", false
+	}
+	r.storeMu.Lock()
+	defer r.storeMu.Unlock()
+	return r.store.Get(key)
+}
+
+func (r *mutantRunner) storePut(key, val string) {
+	if r.store == nil {
+		return
+	}
+	r.storeMu.Lock()
+	defer r.storeMu.Unlock()
+	r.store.Put(key, val)
+}
+
+func (r *mutantRunner) pkgBaseLock(pkgDir string) *sync.Mutex {
+	r.baseMu.Lock()
+	defer r.baseMu.Unlock()
+	m := r.pkgBaseMu[pkgDir]
+	if m == nil {
+		m = &sync.Mutex{}
+		r.pkgBaseMu[pkgDir] = m
+	}
+	return m
 }
 
 func (r *mutantRunner) close() {
@@ -224,6 +262,7 @@ type rowSession struct {
 	errs     map[string]error
 	binDirs  map[string]string
 	bins     map[string]string
+	digests  map[string]*lower.Digests
 }
 
 func newRowSession() *rowSession {
@@ -232,6 +271,7 @@ func newRowSession() *rowSession {
 		errs:     map[string]error{},
 		binDirs:  map[string]string{},
 		bins:     map[string]string{},
+		digests:  map[string]*lower.Digests{},
 	}
 }
 
@@ -249,6 +289,34 @@ func (s *rowSession) checkPkg(overlay stage0front.FS, pkgDir string, platform go
 	s.analyses[pkgDir] = a
 	s.errs[pkgDir] = err
 	return a, err
+}
+
+func (s *rowSession) prefetchPkgs(overlay stage0front.FS, dirs []string, platform gobind.Platform) {
+	var pending []string
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		if dir == "" || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		if _, ok := s.analyses[dir]; ok {
+			continue
+		}
+		pending = append(pending, dir)
+	}
+	if len(pending) <= 1 {
+		return
+	}
+	analyses, err := stage0front.CheckPackagesFS(overlay, pending, platform)
+	if err != nil || len(analyses) != len(pending) {
+		return
+	}
+	digests := lower.NewDigests()
+	for i, dir := range pending {
+		s.analyses[dir] = analyses[i]
+		s.errs[dir] = nil
+		s.digests[dir] = digests
+	}
 }
 
 type loadedPkgInfo struct {
@@ -349,6 +417,7 @@ func mutantsTestCommand(opts fileOptions, stdout, stderr io.Writer) error {
 	if opts.derived {
 		runner.runDerivedMutants(derivedTargets, jobs, nameRe, &rep)
 	}
+	rep.IndexedPackages = runner.pkgCheckCount
 	if opts.json {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -407,11 +476,13 @@ func newMutantRunner(opts fileOptions, stderr io.Writer) (*mutantRunner, error) 
 		stderr:          stderr,
 		repoRoots:       map[string]string{},
 		pkgLoaded:       map[string]*loadedPkgInfo{},
+		checkCache:      stage0front.NewCheckCache(),
 		obsByID:         map[string]*mutantObligation{},
 		obsByPkg:        map[string][]*mutantObligation{},
 		examples:        map[string]*exampleCaseTarget{},
 		fmtCache:        map[string]formatState{},
 		chkCache:        map[string]checkState{},
+		pkgBaseMu:       map[string]*sync.Mutex{},
 		baseCache:       map[string]baselineOutcome{},
 		baseBinDirs:     map[string]string{},
 		baseBins:        map[string]string{},
@@ -419,6 +490,8 @@ func newMutantRunner(opts fileOptions, stderr io.Writer) (*mutantRunner, error) 
 }
 
 func (r *mutantRunner) toolchain() (build.Toolchain, string, error) {
+	r.tcMu.Lock()
+	defer r.tcMu.Unlock()
 	if !r.tcReady {
 		r.tcReady = true
 		r.tc, r.tcErr = buildAction(r.opts)
@@ -684,10 +757,65 @@ func (r *mutantRunner) loadPkgDir(dir, repoRoot string) *loadedPkgInfo {
 		r.pkgLoaded[abs] = nil
 		return nil
 	}
-	analysis, err := stage0front.CheckDirForPlatform(abs, r.platform)
+	r.pkgCheckCount++
+	var analysis stage0front.Analysis
+	if r.checkCache != nil && r.platform.GOOS == runtime.GOOS && r.platform.GOARCH == runtime.GOARCH {
+		analysis, err = r.checkCache.CheckDir(abs)
+	} else {
+		analysis, err = stage0front.CheckDirForPlatform(abs, r.platform)
+	}
 	if err != nil || len(analysis.Diagnostics) > 0 || analysis.Root().Package == nil {
 		r.pkgLoaded[abs] = nil
 		return nil
+	}
+	return r.indexAnalysis(abs, repoRoot, analysis, nil)
+}
+
+func (r *mutantRunner) loadPkgDirsShared(dirs []string, repoRoot string) {
+	var pending []string
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		abs, err := absClean(dir)
+		if err != nil || seen[abs] {
+			continue
+		}
+		seen[abs] = true
+		if _, ok := r.pkgLoaded[abs]; ok {
+			continue
+		}
+		if !dirHasErgo(abs) {
+			r.pkgLoaded[abs] = nil
+			continue
+		}
+		pending = append(pending, abs)
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if len(pending) > 1 {
+		analyses, err := stage0front.CheckPackages(pending, r.platform)
+		if err == nil && len(analyses) == len(pending) {
+			digests := lower.NewDigests()
+			for i, abs := range pending {
+				r.pkgCheckCount++
+				a := analyses[i]
+				if len(a.Diagnostics) > 0 || a.Root().Package == nil {
+					r.pkgLoaded[abs] = nil
+					continue
+				}
+				r.indexAnalysis(abs, repoRoot, a, digests)
+			}
+			return
+		}
+	}
+	for _, abs := range pending {
+		r.loadPkgDir(abs, repoRoot)
+	}
+}
+
+func (r *mutantRunner) indexAnalysis(abs, repoRoot string, analysis stage0front.Analysis, digests *lower.Digests) *loadedPkgInfo {
+	if digests == nil {
+		digests = lower.NewDigests()
 	}
 	pkg := analysis.Root().Package
 	rel := abs
@@ -713,15 +841,15 @@ func (r *mutantRunner) loadPkgDir(dir, repoRoot string) *loadedPkgInfo {
 		}
 	}
 	for _, t := range pkg.Tests {
-		reach := lower.TestReach(pkg, t)
-		ob := buildObligation(abs, info.path, rel, "test", t.Name, t.Name, lower.TestLabel(t), lower.TestDigest(pkg, t), reach, pkgDirs, dirMap)
+		pr := lower.TestProof(digests, pkg, t, nil)
+		ob := buildObligation(abs, info.path, rel, "test", t.Name, t.Name, lower.TestLabel(t), pr.Digest, pr.Reach, pkgDirs, dirMap)
 		info.obs = append(info.obs, ob)
 		r.obsByID[ob.id] = ob
 		r.allObs = append(r.allObs, ob)
 	}
 	for _, rt := range lower.RunTargets(pkg) {
-		reach := rt.Reach(pkg)
-		ob := buildObligation(abs, info.path, rel, "law", rt.Law.Title(pkg), rt.Label, rt.Label, rt.Digest(pkg), reach, pkgDirs, dirMap)
+		pr := rt.Proof(digests, pkg, nil)
+		ob := buildObligation(abs, info.path, rel, "law", rt.Law.Title(pkg), rt.Label, rt.Label, pr.Digest, pr.Reach, pkgDirs, dirMap)
 		info.obs = append(info.obs, ob)
 		r.obsByID[ob.id] = ob
 		r.allObs = append(r.allObs, ob)
@@ -883,8 +1011,9 @@ func (r *mutantRunner) judgeRow(j ledgerJob, row *mutantRow, absFile, baseRoot s
 		unrun["examples:"+ex.name] = "did not run"
 	}
 
+	prefetchedCross := false
 candidateLoop:
-	for _, ob := range candidates {
+	for idx, ob := range candidates {
 		base := r.checkBaseline(ob)
 		if !base.passed {
 			baselineReds = append(baselineReds, ob.id+" ("+base.detail+")")
@@ -893,8 +1022,12 @@ candidateLoop:
 			}
 			continue
 		}
+		if !prefetchedCross && ob.pkgDir != mutPkgDir {
+			prefetchedCross = true
+			r.prefetchSessionCrossPkgs(sess, overlay, mutPkgDir, candidates[idx:])
+		}
 		ranAny = true
-		outcome, runnerKind, mutDigest, extraDecls := r.runObligationOnMutant(ob, overlay, sess, base.duration, row.Refused != "")
+		outcome, runnerKind, mutDigest, extraDecls := r.runObligationOnMutant(ob, overlay, sess, base.duration, row.Refused != "", base.detail == "native")
 		if outcome == "killed" || outcome == "passed" {
 			v.KillerRuns++
 		}
@@ -1147,9 +1280,13 @@ func lawNameMatches(title, label, want string) bool {
 }
 
 func (r *mutantRunner) reachingObligations(absFile string, declSpan declLineSpan, mutPkgDir string) []*mutantObligation {
+	mutPkgPath := ""
+	if info := r.pkgLoaded[mutPkgDir]; info != nil {
+		mutPkgPath = info.path
+	}
 	var samePkg, otherPkg []*mutantObligation
 	for _, ob := range r.allObs {
-		if !obligationReaches(ob, absFile, declSpan) {
+		if !obligationReaches(ob, absFile, declSpan, mutPkgDir, mutPkgPath) {
 			continue
 		}
 		if ob.pkgDir == mutPkgDir {
@@ -1159,7 +1296,7 @@ func (r *mutantRunner) reachingObligations(absFile string, declSpan declLineSpan
 		}
 	}
 	sortObligations(samePkg)
-	sortObligations(otherPkg)
+	r.sortOtherObligations(otherPkg)
 	return append(samePkg, otherPkg...)
 }
 
@@ -1170,11 +1307,15 @@ func (r *mutantRunner) reachingObligationsInRoot(absFile string, declSpan declLi
 	}
 	var samePkg, otherPkg []*mutantObligation
 	mutPkgDir := filepath.Dir(absFile)
+	mutPkgPath := ""
+	if info := r.pkgLoaded[mutPkgDir]; info != nil {
+		mutPkgPath = info.path
+	}
 	for _, ob := range r.allObs {
 		if !pathWithin(ob.pkgDir, absRoot) {
 			continue
 		}
-		if !obligationReaches(ob, absFile, declSpan) {
+		if !obligationReaches(ob, absFile, declSpan, mutPkgDir, mutPkgPath) {
 			continue
 		}
 		if ob.pkgDir == mutPkgDir {
@@ -1184,8 +1325,49 @@ func (r *mutantRunner) reachingObligationsInRoot(absFile string, declSpan declLi
 		}
 	}
 	sortObligations(samePkg)
-	sortObligations(otherPkg)
+	r.sortOtherObligations(otherPkg)
 	return append(samePkg, otherPkg...)
+}
+
+func (r *mutantRunner) sortOtherObligations(obs []*mutantObligation) {
+	weight := func(ob *mutantObligation) int {
+		if info := r.pkgLoaded[ob.pkgDir]; info != nil {
+			return len(info.analysis.Packages())
+		}
+		return 1 << 20
+	}
+	sort.Slice(obs, func(i, j int) bool {
+		wi, wj := weight(obs[i]), weight(obs[j])
+		if wi != wj {
+			return wi < wj
+		}
+		if obs[i].kind != obs[j].kind {
+			// Tests (examples) tend to be cheaper than sampled laws.
+			return obs[i].kind == "test"
+		}
+		return obs[i].id < obs[j].id
+	})
+}
+
+func (r *mutantRunner) prefetchSessionCrossPkgs(sess *rowSession, overlay stage0front.FS, mutPkgDir string, obs []*mutantObligation) {
+	byMod := map[string][]string{}
+	var modOrder []string
+	for _, ob := range obs {
+		if ob.pkgDir == "" || ob.pkgDir == mutPkgDir {
+			continue
+		}
+		info := r.pkgLoaded[ob.pkgDir]
+		if info == nil || info.modRoot == "" {
+			continue
+		}
+		if _, ok := byMod[info.modRoot]; !ok {
+			modOrder = append(modOrder, info.modRoot)
+		}
+		byMod[info.modRoot] = append(byMod[info.modRoot], ob.pkgDir)
+	}
+	for _, modRoot := range modOrder {
+		sess.prefetchPkgs(overlay, byMod[modRoot], r.platform)
+	}
 }
 
 func sortObligations(obs []*mutantObligation) {
@@ -1212,7 +1394,7 @@ func mergeObligations(first, second []*mutantObligation) []*mutantObligation {
 	return out
 }
 
-func obligationReaches(ob *mutantObligation, absFile string, span declLineSpan) bool {
+func obligationReaches(ob *mutantObligation, absFile string, span declLineSpan, mutPkgDir, mutPkgPath string) bool {
 	lines, ok := ob.reachPos[filepath.Clean(absFile)]
 	if !ok {
 		return false
@@ -1226,6 +1408,19 @@ func obligationReaches(ob *mutantObligation, absFile string, span declLineSpan) 
 		}
 	}
 	if span.name != "" {
+		if mutPkgPath != "" {
+			pkgSuffix := " " + mutPkgPath + "." + span.name
+			mainSuffix := " main." + span.name
+			for k := range ob.reachKeys {
+				if strings.HasSuffix(k, pkgSuffix) {
+					return true
+				}
+				if ob.pkgDir == mutPkgDir && strings.HasSuffix(k, mainSuffix) {
+					return true
+				}
+			}
+			return false
+		}
 		suffix := "." + span.name
 		for k := range ob.reachKeys {
 			if strings.HasSuffix(k, suffix) {
@@ -1250,14 +1445,28 @@ func (r *mutantRunner) baselineTimeout() time.Duration {
 }
 
 func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
+	r.baseMu.Lock()
 	if got, ok := r.baseCache[ob.id]; ok {
+		r.baseMu.Unlock()
 		return got
 	}
+	r.baseMu.Unlock()
+	pkgMu := r.pkgBaseLock(ob.pkgDir)
+	pkgMu.Lock()
+	defer pkgMu.Unlock()
+	r.baseMu.Lock()
+	if got, ok := r.baseCache[ob.id]; ok {
+		r.baseMu.Unlock()
+		return got
+	}
+	r.baseMu.Unlock()
 	start := time.Now()
 	info := r.pkgLoaded[ob.pkgDir]
 	if info == nil {
 		out := baselineOutcome{passed: false, detail: "package failed to check"}
+		r.baseMu.Lock()
 		r.baseCache[ob.id] = out
+		r.baseMu.Unlock()
 		return out
 	}
 	status, detail := r.runObligationAnalysis(ob, info.analysis, nil, r.baselineTimeout(), true)
@@ -1267,11 +1476,13 @@ func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
 		detail:   detail,
 		duration: time.Since(start),
 	}
+	r.baseMu.Lock()
 	r.baseCache[ob.id] = out
+	r.baseMu.Unlock()
 	return out
 }
 
-func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal bool) (outcome, runnerKind, mutDigest string, extraDecls []string) {
+func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal, skipEval bool) (outcome, runnerKind, mutDigest string, extraDecls []string) {
 	a, err := sess.checkPkg(overlay, ob.pkgDir, r.platform)
 	if err != nil {
 		return "unjudged", "", "", nil
@@ -1283,49 +1494,65 @@ func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage
 		}
 		return "unjudged", "", "", nil
 	}
-	mutDigest, extraDecls = mutatedObligationDigest(a, ob)
 	timeout := r.timeout
 	if !r.timeoutExplicit && baseDur > 0 {
 		// Derived from the run on the unmutated tree, uncapped: a law that
 		// takes a minute there is not stopped at the default.
 		timeout = max(5*time.Second, 6*baseDur)
 	}
-	status, kind := r.runObligationAnalysisWithRunner(ob, a, sess, timeout, false)
+	status, kind := r.runObligationAnalysisWithRunner(ob, a, sess, timeout, false, skipEval)
+	if status == "killed" {
+		var digests *lower.Digests
+		if sess != nil {
+			digests = sess.digests[ob.pkgDir]
+		}
+		mutDigest, extraDecls = mutatedObligationDigest(a, ob, digests)
+	}
 	return status, kind, mutDigest, extraDecls
 }
 
 func (r *mutantRunner) runObligationAnalysis(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
-	st, kind := r.runObligationAnalysisWithRunner(ob, a, sess, timeout, isBaseline)
+	st, kind := r.runObligationAnalysisWithRunner(ob, a, sess, timeout, isBaseline, false)
 	if st == "passed" {
 		return "passed", kind
 	}
 	return st, kind
 }
 
-func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, runnerOrDetail string) {
+func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline, skipEval bool) (status, runnerOrDetail string) {
+	hasBin := false
+	if isBaseline {
+		r.baseMu.Lock()
+		hasBin = r.baseBins[ob.pkgDir] != ""
+		r.baseMu.Unlock()
+	} else if sess != nil {
+		hasBin = sess.bins[ob.pkgDir] != ""
+	}
 	if !r.opts.native {
-		b := eval.DefaultBudget()
-		b.Seed = r.seed
-		b.States = r.states
-		b.Source = ob.pkgDir
-		b.Select = func(name string) bool { return name == ob.evalName }
-		b.HandsOn = true
-		rep, err := a.Evaluate(b)
-		if err == nil {
-			for _, res := range rep.Results {
-				if res.Name != ob.evalName {
-					continue
-				}
-				switch res.Status {
-				case eval.Passed:
-					return "passed", "eval"
-				case eval.Refuted, eval.Defect:
-					if isBaseline {
-						return "failed", string(res.Status) + ": " + res.Reason
+		if !skipEval && !hasBin {
+			b := eval.DefaultBudget()
+			b.Seed = r.seed
+			b.States = r.states
+			b.Source = ob.pkgDir
+			b.Select = func(name string) bool { return name == ob.evalName }
+			b.HandsOn = true
+			rep, err := a.Evaluate(b)
+			if err == nil {
+				for _, res := range rep.Results {
+					if res.Name != ob.evalName {
+						continue
 					}
-					return "killed", "eval"
-				case eval.Skipped, eval.Incomplete, eval.Native:
-					// Undecided at check time: fall through to native binary.
+					switch res.Status {
+					case eval.Passed:
+						return "passed", "eval"
+					case eval.Refuted, eval.Defect:
+						if isBaseline {
+							return "failed", string(res.Status) + ": " + res.Reason
+						}
+						return "killed", "eval"
+					case eval.Skipped, eval.Incomplete, eval.Native:
+						// Undecided at check time: fall through to native binary.
+					}
 				}
 			}
 		}
@@ -1335,7 +1562,10 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 
 func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analysis, sess *rowSession) (string, error) {
 	if sess == nil {
-		if bin, ok := r.baseBins[pkgDir]; ok {
+		r.baseMu.Lock()
+		bin, ok := r.baseBins[pkgDir]
+		r.baseMu.Unlock()
+		if ok {
 			return bin, nil
 		}
 	} else {
@@ -1372,8 +1602,10 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analys
 		return "", err
 	}
 	if sess == nil {
+		r.baseMu.Lock()
 		r.baseBinDirs[pkgDir] = tmp
 		r.baseBins[pkgDir] = binary
+		r.baseMu.Unlock()
 	} else {
 		sess.binDirs[pkgDir] = tmp
 		sess.bins[pkgDir] = binary
@@ -1601,25 +1833,30 @@ func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay stage0front.FS,
 	}
 }
 
-func mutatedObligationDigest(a stage0front.Analysis, ob *mutantObligation) (digest string, extra []string) {
+func mutatedObligationDigest(a stage0front.Analysis, ob *mutantObligation, digests *lower.Digests) (digest string, extra []string) {
 	pkg := a.Root().Package
 	if pkg == nil {
 		return "", nil
+	}
+	if digests == nil {
+		digests = lower.NewDigests()
 	}
 	var reach []lower.ReachedDecl
 	if ob.kind == "test" {
 		for _, t := range pkg.Tests {
 			if t.Name == ob.name {
-				digest = lower.TestDigest(pkg, t)
-				reach = lower.TestReach(pkg, t)
+				pr := lower.TestProof(digests, pkg, t, nil)
+				digest = pr.Digest
+				reach = pr.Reach
 				break
 			}
 		}
 	} else {
 		for _, rt := range lower.RunTargets(pkg) {
 			if rt.Label == ob.label {
-				digest = rt.Digest(pkg)
-				reach = rt.Reach(pkg)
+				pr := rt.Proof(digests, pkg, nil)
+				digest = pr.Digest
+				reach = pr.Reach
 				break
 			}
 		}
@@ -1659,7 +1896,7 @@ func (r *mutantRunner) lookupCache(rowKey, declFP string, row *mutantRow, overla
 	if r.store == nil {
 		return mutantCacheEntry{}, false
 	}
-	raw, ok := r.store.Get(rowKey)
+	raw, ok := r.storeGet(rowKey)
 	if !ok {
 		return mutantCacheEntry{}, false
 	}
@@ -1674,7 +1911,7 @@ func (r *mutantRunner) lookupCache(rowKey, declFP string, row *mutantRow, overla
 		for _, ex := range examples {
 			if "examples:"+ex.name == entry.Killer && ex.digest != "" && ex.digest == entry.BaseDigest {
 				vk := mutantVerdictKey(declFP, row.From, row.To, row.Decl, row.Refused, entry.KillerPkg, entry.KillerLabel, entry.MutatedDigest, entry.Mode, r.seed, r.states)
-				if _, ok := r.store.Get(vk); ok {
+				if _, ok := r.storeGet(vk); ok {
 					return entry, true
 				}
 			}
@@ -1699,14 +1936,18 @@ func (r *mutantRunner) lookupCache(rowKey, declFP string, row *mutantRow, overla
 		if err != nil || len(a.Diagnostics) > 0 {
 			return mutantCacheEntry{}, false
 		}
-		curMutDigest, _ := mutatedObligationDigest(a, matched)
+		var digests *lower.Digests
+		if sess != nil {
+			digests = sess.digests[matched.pkgDir]
+		}
+		curMutDigest, _ := mutatedObligationDigest(a, matched, digests)
 		if curMutDigest == "" || curMutDigest != entry.MutatedDigest {
 			return mutantCacheEntry{}, false
 		}
 		mutDigest = curMutDigest
 	}
 	vk := mutantVerdictKey(declFP, row.From, row.To, row.Decl, row.Refused, entry.KillerPkg, entry.KillerLabel, mutDigest, entry.Mode, r.seed, r.states)
-	if _, ok := r.store.Get(vk); !ok {
+	if _, ok := r.storeGet(vk); !ok {
 		return mutantCacheEntry{}, false
 	}
 	return entry, true
@@ -1720,9 +1961,9 @@ func (r *mutantRunner) storeCache(rowKey string, entry mutantCacheEntry, row *mu
 	if err != nil {
 		return
 	}
-	r.store.Put(rowKey, string(data))
+	r.storePut(rowKey, string(data))
 	vk := mutantVerdictKey(entry.DeclFP, row.From, row.To, row.Decl, row.Refused, entry.KillerPkg, entry.KillerLabel, entry.MutatedDigest, entry.Mode, r.seed, r.states)
-	r.store.Put(vk, "ok")
+	r.storePut(vk, "ok")
 }
 
 type declLineSpan struct {

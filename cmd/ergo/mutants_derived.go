@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,17 +115,244 @@ func discoverDerivedTargets(targets []string) ([]derivedTarget, error) {
 }
 
 func (r *mutantRunner) indexPackagesForDerivedTargets(targets []derivedTarget) {
-	indexedRoots := map[string]bool{}
+	graphs := map[string]*reverseImportGraph{}
 	for _, t := range targets {
 		r.loadPkgDir(t.pkgDir, t.baseRoot)
-		// Also index sibling packages in the same module so cross-package
-		// laws and tests (e.g. modules/board/memory covering modules/board/board)
-		// are discovered as killers and covering laws.
-		if t.modRoot != "" && !indexedRoots[t.modRoot] {
-			indexedRoots[t.modRoot] = true
-			r.discoverAndIndexDir(t.modRoot, t.baseRoot)
+	}
+	// Also index sibling packages in the same module so cross-package
+	// laws and tests (e.g. modules/board/memory covering modules/board/board)
+	// are discovered as killers and covering laws. Only packages in the
+	// target's reverse import closure can reach its declarations.
+	for _, t := range targets {
+		if t.modRoot == "" {
+			continue
+		}
+		modKey, err := absClean(t.modRoot)
+		if err != nil {
+			modKey = filepath.Clean(t.modRoot)
+		}
+		g, ok := graphs[modKey]
+		if !ok {
+			g = buildReverseImportGraph(modKey)
+			graphs[modKey] = g
+		}
+		dirs := g.closure(t.pkgDir)
+		r.loadPkgDirsShared(dirs, t.baseRoot)
+	}
+}
+
+type reverseImportGraph struct {
+	dirs      []string
+	importers map[string][]string
+}
+
+func buildReverseImportGraph(modRoot string) *reverseImportGraph {
+	g := &reverseImportGraph{
+		importers: map[string][]string{},
+	}
+	pkgs, err := stage0front.DiscoverPackagesThrough(nil, modRoot)
+	if err != nil {
+		return g
+	}
+	dirByPath := map[string]string{}
+	pkgDirs := make([]string, 0, len(pkgs))
+	for _, p := range pkgs {
+		if p.Root != "" {
+			if rc, err := absClean(p.Root); err == nil && rc != modRoot {
+				continue
+			}
+		}
+		dir, err := absClean(p.Dir)
+		if err != nil {
+			dir = filepath.Clean(p.Dir)
+		}
+		dirByPath[p.Path] = dir
+		pkgDirs = append(pkgDirs, dir)
+	}
+	g.dirs = pkgDirs
+	seenEdge := map[string]bool{}
+	for _, dir := range pkgDirs {
+		for _, impPath := range readPackageImports(dir) {
+			depDir, ok := dirByPath[impPath]
+			if !ok || depDir == dir {
+				continue
+			}
+			edgeKey := depDir + "\x00" + dir
+			if seenEdge[edgeKey] {
+				continue
+			}
+			seenEdge[edgeKey] = true
+			g.importers[depDir] = append(g.importers[depDir], dir)
 		}
 	}
+	for depDir := range g.importers {
+		sort.Strings(g.importers[depDir])
+	}
+	return g
+}
+
+func (g *reverseImportGraph) closure(targetDir string) []string {
+	start, err := absClean(targetDir)
+	if err != nil {
+		start = filepath.Clean(targetDir)
+	}
+	seen := map[string]bool{start: true}
+	queue := []string{start}
+	out := []string{start}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, imp := range g.importers[cur] {
+			if !seen[imp] {
+				seen[imp] = true
+				queue = append(queue, imp)
+				out = append(out, imp)
+			}
+		}
+	}
+	return out
+}
+
+func readPackageImports(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sort.Strings(names)
+	texts := make([]string, 0, len(names))
+	for _, name := range names {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		if hdr := leadingImportLines(string(data)); hdr != "" {
+			texts = append(texts, hdr)
+		}
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	parsedAll, _ := syntax.ParseFiles(texts)
+	var out []string
+	seen := map[string]bool{}
+	for _, parsed := range parsedAll {
+		if parsed == nil {
+			continue
+		}
+		for _, d := range parsed.Decls {
+			id, ok := d.(*syntax.ImportDecl)
+			if !ok {
+				continue
+			}
+			for _, s := range id.Specs {
+				if s.Path == nil || s.Kind == syntax.ImportGo {
+					continue
+				}
+				impPath := ""
+				if s.Path.Kind == syntax.PATH {
+					impPath = s.Path.Value
+				} else if u, err := strconv.Unquote(s.Path.Value); err == nil {
+					impPath = u
+				}
+				if impPath != "" && !seen[impPath] {
+					seen[impPath] = true
+					out = append(out, impPath)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func leadingImportLines(src string) string {
+	var b strings.Builder
+	i, n := 0, len(src)
+	for i < n {
+		// Skip whitespace, semicolons, line comments and block comments.
+		for i < n {
+			switch src[i] {
+			case ' ', '\t', '\r', '\n', ';':
+				i++
+			case '/':
+				if i+1 < n && src[i+1] == '/' {
+					i += 2
+					for i < n && src[i] != '\n' {
+						i++
+					}
+					continue
+				}
+				if i+1 < n && src[i+1] == '*' {
+					end := strings.Index(src[i+2:], "*/")
+					if end < 0 {
+						return b.String()
+					}
+					i += 2 + end + 2
+					continue
+				}
+				goto checkImport
+			default:
+				goto checkImport
+			}
+		}
+	checkImport:
+		if i >= n || !strings.HasPrefix(src[i:], "import") {
+			break
+		}
+		after := i + len("import")
+		if after < n && (src[after] == '_' || (src[after] >= 'a' && src[after] <= 'z') || (src[after] >= 'A' && src[after] <= 'Z') || (src[after] >= '0' && src[after] <= '9')) {
+			break
+		}
+		start := i
+		inStr := false
+		for i < n && src[i] != '\n' {
+			if !inStr {
+				if src[i] == ';' {
+					break
+				}
+				if src[i] == '/' && i+1 < n && src[i+1] == '/' {
+					for i < n && src[i] != '\n' {
+						i++
+					}
+					break
+				}
+				if src[i] == '/' && i+1 < n && src[i+1] == '*' {
+					end := strings.Index(src[i+2:], "*/")
+					if end < 0 {
+						i = n
+						break
+					}
+					i += 2 + end + 2
+					continue
+				}
+				if src[i] == '"' {
+					inStr = true
+				}
+			} else if src[i] == '\\' && i+1 < n {
+				i += 2
+				continue
+			} else if src[i] == '"' {
+				inStr = false
+			}
+			i++
+		}
+		b.WriteString(src[start:i])
+		b.WriteByte('\n')
+		if i < n {
+			i++
+		}
+	}
+	return b.String()
 }
 
 func collectHandEdits(jobs []ledgerJob) map[string][]handEditRecord {
@@ -270,8 +499,42 @@ func (r *mutantRunner) runDerivedMutants(targets []derivedTarget, jobs []ledgerJ
 	rep.Duplicates = detectDerivedDuplicates(handEdits, allDerived)
 	fileCache := map[string][]byte{}
 	for _, item := range items {
+		cleanAbs := filepath.Clean(item.m.AbsFile)
+		if _, ok := fileCache[cleanAbs]; !ok {
+			if data, err := os.ReadFile(cleanAbs); err == nil {
+				fileCache[cleanAbs] = data
+			}
+		}
+	}
+	results := make([]mutantVerdict, len(items))
+	workers := max(1, min(runtime.GOMAXPROCS(0), 4))
+	if workers > len(items) {
+		workers = len(items)
+	}
+	if workers <= 1 {
+		for i, item := range items {
+			results[i] = r.judgeDerived(item.m, fileCache)
+		}
+	} else {
+		jobsCh := make(chan int, len(items))
+		for i := range items {
+			jobsCh <- i
+		}
+		close(jobsCh)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobsCh {
+					results[i] = r.judgeDerived(items[i].m, fileCache)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	for _, v := range results {
 		rep.DerivedGenerated++
-		v := r.judgeDerived(item.m, fileCache)
 		rep.Results = append(rep.Results, v)
 		switch v.Status {
 		case mutantKilled:
@@ -316,7 +579,6 @@ func (r *mutantRunner) judgeDerived(dm mutantderive.Mutant, fileCache map[string
 			return v
 		}
 		orig = data
-		fileCache[cleanAbs] = orig
 	}
 
 	declSpan := declSpanForDerived(orig, dm.Decl, dm.Line)
@@ -375,7 +637,7 @@ func (r *mutantRunner) judgeDerived(dm mutantderive.Mutant, fileCache map[string
 			return v
 		}
 		if r.store != nil {
-			if _, ok := r.store.Get(survKey); ok {
+			if _, ok := r.storeGet(survKey); ok {
 				v.Status = mutantSurvived
 				v.Cached = true
 				for _, ob := range reachObs {
@@ -394,12 +656,22 @@ func (r *mutantRunner) judgeDerived(dm mutantderive.Mutant, fileCache map[string
 	timedOut := false
 	ranAny := false
 
+	firstCrossPkg := ""
+	prefetchedCross := false
 candidateLoop:
-	for _, ob := range reachObs {
+	for idx, ob := range reachObs {
 		base := r.checkBaseline(ob)
 		if !base.passed {
 			baselineReds = append(baselineReds, ob.id+" ("+base.detail+")")
 			continue
+		}
+		if ob.pkgDir != mutPkgDir {
+			if firstCrossPkg == "" {
+				firstCrossPkg = ob.pkgDir
+			} else if !prefetchedCross && ob.pkgDir != firstCrossPkg {
+				prefetchedCross = true
+				r.prefetchSessionCrossPkgs(sess, overlay, mutPkgDir, reachObs[idx:])
+			}
 		}
 		ranAny = true
 		// Guard against an unviable derived mutant ever counting as killed by a check failure
@@ -415,7 +687,7 @@ candidateLoop:
 				return v
 			}
 		}
-		outcome, runnerKind, mutDigest, extraDecls := r.runObligationOnMutant(ob, overlay, sess, base.duration, false)
+		outcome, runnerKind, mutDigest, extraDecls := r.runObligationOnMutant(ob, overlay, sess, base.duration, false, base.detail == "native")
 		if outcome == "killed" || outcome == "passed" {
 			v.KillerRuns++
 		}
@@ -462,12 +734,11 @@ candidateLoop:
 			v.Detail = fmt.Sprintf("derived %s survived in law-covered %s (line %d)", dm.Operator, dm.Decl, dm.Line)
 		}
 		if r.store != nil {
-			r.store.Put(survKey, "survived")
+			r.storePut(survKey, "survived")
 		}
 	}
 	return v
 }
-
 func derivedSurvivedCacheKey(rowKey string, reachObs []*mutantObligation) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "derived-survived-v1\x00%s\x00", rowKey)
