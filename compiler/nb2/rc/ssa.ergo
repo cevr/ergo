@@ -239,7 +239,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 
 			if two && idx == termIdx {
 				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-				let borrowed = movedOut(f, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+				let borrowed = movedOut(f, funcs, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
 				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
@@ -347,7 +347,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 			}
 
 			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-			let borrowed = movedOut(f, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+			let borrowed = movedOut(f, funcs, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
 			let distinct = uniqueInts(consumed, borrowed)
 			for u in distinct {
 				let c = countInt(consumed, u)
@@ -396,14 +396,21 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 // movedOut is borrowed less the mut arguments of the call at idx when it
 // names them anew (SSA): the old name's reference moves into the call and
 // comes back under the new name, so it is neither borrowed nor dropped.
-func movedOut(f mir.Func, idx int, borrowed []int) []int {
+// An argument lent read-only (mir.LentAt) keeps its name and stays borrowed.
+func movedOut(f mir.Func, funcs []mir.Func, idx int, borrowed []int) []int {
 	if mir.OutsAt(f, idx).Len() == 0 {
 		return borrowed
 	}
 	let ins = f.Code[idx]
 	let mut out = []int{}
 	for u in borrowed {
-		if !slices.Contains(ins.Xs, u) {
+		let mut moved = false
+		for i, x in ins.Xs {
+			if x == u && !mir.LentAt(funcs, ins, i) {
+				moved = true
+			}
+		}
+		if !moved {
 			out = out.Append(u)
 		}
 	}
