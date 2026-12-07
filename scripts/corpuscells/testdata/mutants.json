@@ -1,0 +1,77 @@
+{
+  "about": "The corpus cell counter's mutants: edits of scripts/corpuscells/cells.go that the package's table test must notice. Each row changes how a production shape is classified, counted or sorted, so a cell leaves the table or its status flips.",
+  "mutants": [
+    {
+      "name": "corpuscells-sort-reversed",
+      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "Build",
+      "from": "sort.Slice(rows, func(i, j int) bool { return rows[i].Key() < rows[j].Key() })",
+      "to": "sort.Slice(rows, func(i, j int) bool { return rows[i].Key() > rows[j].Key() })",
+      "rule": "Build sorts rows by cell key, so the table's order is a function of its content and not of Go's map order.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-record-field-map-collapsed",
+      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "classifyAssignTarget",
+      "from": "\t\tcase *syntax.SelectorExpr:\n\t\t\treturn \"RecordFieldMapIndex\"",
+      "to": "\t\tcase *syntax.SelectorExpr:\n\t\t\treturn \"SliceIndex\"",
+      "rule": "An index target whose base is a selector is a record-field map write, a cell of its own and not a slice index.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-narrowed-chain-dropped",
+      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "narrowingChain",
+      "from": "\treturn ok && iw <= ow",
+      "to": "\treturn ok && iw > ow",
+      "rule": "A mask over uintN(uintM(x)) with N at least M is the narrowed signed chain, not the plain unsigned mask.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-oracle-counted-as-prod",
+      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "Build",
+      "from": "\t\t\t\tif isOracle {\n\t\t\t\t\tr.Oracle++\n\t\t\t\t} else {\n\t\t\t\t\tr.Prod++\n\t\t\t\t}",
+      "to": "\t\t\t\tr.Prod++",
+      "rule": "An oracle observation counts in the oracle corpus, not production; the two counts decide whether a cell is covered.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-status-inverted",
+      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "Row.Status",
+      "from": "\tif r.Uncovered() {\n\t\treturn \"UNCOVERED\"\n\t}\n\treturn \"COVERED\"",
+      "to": "\tif r.Uncovered() {\n\t\treturn \"COVERED\"\n\t}\n\treturn \"UNCOVERED\"",
+      "rule": "A production cell the oracle never writes is UNCOVERED.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    },
+    {
+      "name": "corpuscells-map-names-dropped",
+      "origin": "wf10 RIFF-CORPUS-SHAPE-COUNTER",
+      "file": "scripts/corpuscells/cells.go",
+      "decl": "mapNames",
+      "from": "\tadd := func(id *syntax.Ident) { names[id.Name] = true }",
+      "to": "\tadd := func(id *syntax.Ident) { _ = id }",
+      "rule": "A name declared with a Map type is evidence that an index target is a map, so its cell is MapIndex.",
+      "killers": [
+        "scripts/corpuscells:TestCorpusCellsTableDeterministicAndFindsUncoveredCells"
+      ]
+    }
+  ]
+}
