@@ -492,6 +492,54 @@ law VerifySpansAcceptsSortedDisjoint(a uint8, b uint8, c uint8) {
 	hit1 != option.None && hit2 != option.None && SpanCount(st) == uint32(2)
 }
 
+// VerifySpansRefusesBadCompanionAndSourceBounds checks that VerifySpans accepts a
+// well-formed mapping and refuses a generated, source, or companion bound that
+// overruns its limit, an inverted range (a wrapped negative offset), or an
+// unknown companion index.
+law VerifySpansRefusesBadCompanionAndSourceBounds(genLen int, compLen int, kind int) {
+	let gl = uint32((genLen%12+12)%12 + 1)
+	let cl = uint32((compLen%12+12)%12 + 1)
+	let comps = []uint32{cl}
+	let good = content.SpanMapping{
+		Generated: content.SourceSpan{Start: gl - uint32(1), End: gl},
+		Companion: option.Some{uint32(0)},
+		Source:    content.SourceSpan{Start: cl - uint32(1), End: cl},
+		Label:     "good",
+	}
+	let mut accepted = true
+	VerifySpans(gl, cl, comps, []content.SpanMapping{good}) catch {
+	case SpanViolation:
+		accepted = false
+	}
+	let k = (kind%6 + 6) % 6
+	let bad = match k {
+	case 0:
+		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: gl + uint32(1)}, Companion: option.None, Source: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Label: "gen-end"}
+	case 1:
+		content.SpanMapping{Generated: content.SourceSpan{Start: gl, End: uint32(0)}, Companion: option.None, Source: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Label: "gen-inverted"}
+	case 2:
+		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Companion: option.None, Source: content.SourceSpan{Start: uint32(0), End: cl + uint32(1)}, Label: "asset-end"}
+	case 3:
+		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Companion: option.None, Source: content.SourceSpan{Start: uint32(4294967295), End: uint32(0)}, Label: "wrapped-negative"}
+	case 4:
+		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Companion: option.Some{uint32(1)}, Source: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Label: "unknown-companion"}
+	case _:
+		content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: uint32(0)}, Companion: option.Some{uint32(0)}, Source: content.SourceSpan{Start: uint32(0), End: cl + uint32(1)}, Label: "companion-end"}
+	}
+	let mut refused = false
+	VerifySpans(gl, cl, comps, []content.SpanMapping{bad}) catch {
+	case GenBounds as g:
+		refused = (k == 0 || k == 1) && g.Limit == gl
+	case SpanOrder:
+		refused = false
+	case MissingCompanion as mc:
+		refused = k == 4 && int(mc.Companion) == 1
+	case SourceBounds as s:
+		refused = (k == 2 || k == 3 || k == 5) && s.Limit == cl
+	}
+	accepted && refused
+}
+
 // LookupGeneratedSpanFindsCovering checks that LookupGeneratedSpan resolves the covering mapping across sorted spans.
 law LookupGeneratedSpanFindsCovering(off uint8, spanLen uint8) {
 	let w = uint32(1) + uint32(spanLen)%uint32(10)
