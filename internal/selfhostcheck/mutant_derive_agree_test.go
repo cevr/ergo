@@ -86,6 +86,7 @@ func seedMutantSource(seed uint64) string {
 	b.WriteString("type ErrA {}\n")
 	b.WriteString("type ErrB {}\n")
 	b.WriteString("type ErrC {}\n")
+	b.WriteString("type ErrMsg { Msg string }\n")
 	b.WriteString("type Unit {}\n")
 	b.WriteString("type Pair { A int, B int }\n")
 	b.WriteString("type Meter int\n")
@@ -112,7 +113,7 @@ func seedMutantSource(seed uint64) string {
 			retType = retTypes[(int(seed)+fnIdx+r.IntN(len(retTypes)))%len(retTypes)]
 		}
 
-		failsMode := r.IntN(5)
+		failsMode := r.IntN(6)
 		var failsList []string
 		var retErrs []string
 		switch failsMode {
@@ -132,6 +133,9 @@ func seedMutantSource(seed uint64) string {
 			} else {
 				retErrs = []string{"ErrB"}
 			}
+		case 5:
+			failsList = []string{"ErrMsg", "ErrC"}
+			retErrs = []string{"ErrMsg"}
 		}
 
 		b.WriteString(fmt.Sprintf("func fn%d(n int, c Color) ", fnIdx))
@@ -177,10 +181,14 @@ func seedMutantSource(seed uint64) string {
 
 		for ei, errName := range retErrs {
 			cond := fmt.Sprintf("n == %d", -(ei + 1))
+			expr := errName
+			if errName == "ErrMsg" {
+				expr = "ErrMsg{Msg: \"bad\"}"
+			}
 			if r.IntN(2) == 0 {
-				b.WriteString(fmt.Sprintf("\tif %s {\n\t\treturn %s\n\t}\n", cond, errName))
+				b.WriteString(fmt.Sprintf("\tif %s {\n\t\treturn %s\n\t}\n", cond, expr))
 			} else {
-				b.WriteString(fmt.Sprintf("\tif %s {\n\t\tfail %s\n\t}\n", cond, errName))
+				b.WriteString(fmt.Sprintf("\tif %s {\n\t\tfail %s\n\t}\n", cond, expr))
 			}
 		}
 
@@ -248,14 +256,24 @@ func seedMutantSource(seed uint64) string {
 		}
 
 		if !hasResult {
-			switch r.IntN(3) {
-			case 0:
-				b.WriteString("\tsink(acc)\n")
-			case 1:
-				b.WriteString("\tacc = acc + 7\n")
-				b.WriteString("\tsink(acc)\n")
-			case 2:
-				b.WriteString("\tif acc > 0 {\n\t\tsink(acc)\n\t}\n")
+			if failsMode == 5 && r.IntN(2) == 0 {
+				if r.IntN(2) == 0 {
+					b.WriteString("\tErrMsg{Msg: \"tail\"}\n")
+				} else {
+					b.WriteString("\tif acc > 0 {\n\t\tErrMsg{Msg: \"branch\"}\n\t} else {\n\t\tsink(acc)\n\t}\n")
+				}
+			} else if failsMode == 4 && r.IntN(2) == 0 {
+				b.WriteString("\tvoidHelper(acc)\n")
+			} else {
+				switch r.IntN(3) {
+				case 0:
+					b.WriteString("\tsink(acc)\n")
+				case 1:
+					b.WriteString("\tacc = acc + 7\n")
+					b.WriteString("\tsink(acc)\n")
+				case 2:
+					b.WriteString("\tif acc > 0 {\n\t\tsink(acc)\n\t}\n")
+				}
 			}
 		} else {
 			if retType == "ErrA" {
