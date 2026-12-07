@@ -188,12 +188,12 @@
       ]
     },
     {
-      "name": "defect-continues",
-      "origin": "wf10/l7-eval/EV1",
+      "name": "eval-defect-runs-later",
+      "origin": "wf10 STAGE0-EVAL-DEFECT-ISOLATE (was defect-continues, EV1)",
       "file": "internal/stage0/eval/eval.go",
-      "from": "\t\t\tstopped = \"a defect stopped the run\"",
-      "to": "\t\t\tstopped = \"\"",
-      "rule": "A defect stops the run (runtime.md, Tests 3).",
+      "from": "\t\tcase initStopsRun(initFail, res) && res.Status == Defect:",
+      "to": "\t\tcase res.Status == Defect || initStopsRun(initFail, res):",
+      "rule": "A defect inside a test's or law's body fails only that obligation so the later tests and laws run, while a defect while the package initializes stops the run (runtime.md, Tests 3; decisions.md, Owner direction 2026-12-06).",
       "killers": [
         "internal/stage0/eval:TestRunStopsTheRun"
       ]
@@ -2049,13 +2049,13 @@
       "killers": ["internal/stage0/eval:TestTiersAgree"]
     },
     {
-      "name": "oracle-ft1-defect-decided",
-      "origin": "wf10 ORACLE FT1",
+      "name": "oracle-ft1-defect-undecided",
+      "origin": "wf10 ORACLE FT1 (was oracle-ft1-defect-decided)",
       "file": "internal/stage0/eval/verdict.go",
-      "from": "\tcase Refuted:\n",
-      "to": "\tcase Refuted, Defect:\n",
-      "rule": "A defect stops the native run, so the evaluator does not decide a package with one: the native runner answers it.",
-      "killers": ["internal/stage0/eval:TestTiersAgree"]
+      "from": "\tcase Refuted, Defect:\n",
+      "to": "\tcase Refuted:\n",
+      "rule": "A defect with its own report is a FAIL verdict the run decides and goes on past; only a package-init defect (no report) leaves the package undecided (decisions.md, Owner direction 2026-12-06).",
+      "killers": ["internal/stage0/eval:TestRunStopsTheRun"]
     },
     {
       "name": "oracle-o35-last-release-skipped",
@@ -2320,6 +2320,13 @@
     {"name":"mtr-literal-type-unrooted","origin":"wf10 MODULE-TEST-REDS","file":"internal/stage0/eval/expr.go","decl":"interp.composite","from":"\t\treturn nil, fr.unsupported(x, \"a literal of %s yet\", typeStringWithRoot(in.root, t.t))\n","to":"\t\treturn nil, fr.unsupported(x, \"a literal of %s yet\", t.t)\n","rule":"A check-time message names a type the root owns as main, as the package's own check does: ergo check ./... printed testing.Script[p0.Photos0] where ergo check p0 prints testing.Script[main.Photos0].","killers":["cmd/ergo:TestModuleCheckMatchesEachPackage"]},
     {"name":"eval-context-read-folds","origin":"wf10 STD-NATIVE-LAW-REDS r1","file":"internal/stage0/eval/natives.go","decl":"registerNatives","from":"\t\tnatives[p+\".contextBound\"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {\n\t\t\tif in.fold {\n\t\t\t\treturn nil, fr.unsupported(at, \"reading dynamic context in a build-time fold\")\n\t\t\t}\n\t\t\t_, ok := in.contextLookup(fn.Pkg.Path, args[0].(string))","to":"\t\tnatives[p+\".contextBound\"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {\n\t\t\t_, ok := in.contextLookup(fn.Pkg.Path, args[0].(string))","rule":"Build-time folding refuses dynamic task context reads (contextBound/contextValue) instead of folding them against an empty fold context.","killers":["internal/experimental/irspike:TestIRReprosMatchSource"]},
     {"name":"sft-callguard-admits-rows","origin":"wf10 STD-FLOAT-TEXT (not-run-crunch)","file":"internal/stage0/eval/interp.go","decl":"interp.callPlanned","from":"\t\tif !rowless(fn) {\n\t\t\treturn nil, fr.abrupt(ctlUnsupported, siteOf(at), nil, fn.Name+\" has a needs or fails row\")\n\t\t}\n","to":"","rule":"A symbolic run stops at a call of a function with a needs or fails row before its body runs, so such a call is never kept as the term fn(args) (types.md Laws 14): tagged(p0), which reads the provider Cfg, would be one term under two providers and prove WrapA == WrapB (measured killed, 2026-11-30).","killers":["internal/stage0/lower:TestSymbolicProofsSound"],"gap":"not-run-crunch"},
-    {"name":"sft-bodyterm-never","origin":"wf10 STD-FLOAT-TEXT (not-run-crunch)","file":"internal/stage0/eval/interp.go","decl":"interp.callPlanned","from":"\t\tif t, ok := bodyTerm(fn, args); ok {","to":"\t\tif t, ok := bodyTerm(fn, args); ok && false {","rule":"A rowless Ergo function of its arguments whose run stops on a term is kept as its term, as an extern go call is, so WrapE(p0); SetC(b) == SetC(b); WrapE(p0) is proved (measured killed, 2026-11-30).","killers":["internal/stage0/lower:TestSymbolicProofsSound"],"gap":"not-run-crunch"}
+    {"name":"sft-bodyterm-never","origin":"wf10 STD-FLOAT-TEXT (not-run-crunch)","file":"internal/stage0/eval/interp.go","decl":"interp.callPlanned","from":"\t\tif t, ok := bodyTerm(fn, args); ok {","to":"\t\tif t, ok := bodyTerm(fn, args); ok && false {","rule":"A rowless Ergo function of its arguments whose run stops on a term is kept as its term, as an extern go call is, so WrapE(p0); SetC(b) == SetC(b); WrapE(p0) is proved (measured killed, 2026-11-30).","killers":["internal/stage0/lower:TestSymbolicProofsSound"],"gap":"not-run-crunch"},
+    {"name":"handson-stop-ignores-switch","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"runOrdered","from":"\t\tcase b.HandsOn && !resultDecided(res, b.Source):\n","to":"\t\tcase !resultDecided(res, b.Source):\n","rule":"When no later tier runs (Budget.HandsOn false, as in ergo check), an incomplete or skipped obligation does not stop the run.","killers":["internal/stage0/eval:TestRunStopsTheRun"]},
+    {"name":"handson-stop-missing","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"runOrdered","from":"\t\tcase b.HandsOn && !resultDecided(res, b.Source):\n","to":"\t\tcase false && b.HandsOn && !resultDecided(res, b.Source):\n","rule":"With Budget.HandsOn set, the run stops at its first undecided obligation instead of spending budget on the remaining ones.","killers":["internal/stage0/eval:TestHandsOnStopsAtFirstUndecided"]},
+    {"name":"handson-cap-missing","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/cases.go","decl":"interp.cases","from":"\t\tif in.budget.HandsOn && in.perCase > 1 {\n","to":"\t\tif false && in.budget.HandsOn && in.perCase > 1 {\n","rule":"With Budget.HandsOn set, each case of a multi-case obligation is capped at Budget.Steps instead of spending the full p.Count*Budget.Steps pool.","killers":["internal/stage0/eval:TestHandsOnCapsEachCase"]},
+    {"name":"handson-cap-applies-without-tier","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/cases.go","decl":"interp.cases","from":"\t\tif in.budget.HandsOn && in.perCase > 1 {\n","to":"\t\tif in.perCase > 1 {\n","rule":"The per-case step cap applies only when Budget.HandsOn is set; without a later tier, a multi-case obligation shares p.Count*Budget.Steps across its cases.","killers":["internal/stage0/eval:TestCapAppliesOnlyUnderHandsOn"]},
+    {"name":"handson-undecided-reruns-map-descending","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"Run","from":"\tif b.HandsOn && rep.hasUndecided(b.Source) {\n\t\treturn rep, nil\n\t}\n","to":"\tif false && b.HandsOn && rep.hasUndecided(b.Source) {\n\t\treturn rep, nil\n\t}\n","rule":"With Budget.HandsOn set, once the Map-ascending pass already ended undecided, Run skips the Map-descending rerun instead of paying it again.","killers":["internal/stage0/eval:TestHandsOnSkipsMapDescendingWhenUndecided"]},
+    {"name":"eval-run-drops-descending-steps","origin":"wf10 MODCHECK-FRESH-TEST-COST r2","file":"internal/stage0/eval/eval.go","decl":"Run","from":"\trep.Steps += other.Steps\n","to":"\t_ = other.Steps\n","rule":"eval.Run adds the Map-descending pass's steps to Report.Steps so eval_steps counts all work done.","killers":["internal/stage0/eval:TestRunCountsDescendingMapPassSteps"]},
+    {"name":"eval-fold-neg-zero","origin":"wf10 STAGE0-NEG-ZERO-FOLD","file":"internal/stage0/eval/fold.go","decl":"toConstant","from":"\tcase float32:\n\t\tif math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) || v == 0 && math.Signbit(float64(v)) {\n\t\t\treturn nil\n\t\t}\n\t\treturn constant.MakeFloat64(float64(v))\n\tcase float64:\n\t\tif math.IsInf(v, 0) || math.IsNaN(v) || v == 0 && math.Signbit(v) {\n\t\t\treturn nil\n\t\t}\n","to":"\tcase float32:\n\t\tif math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) {\n\t\t\treturn nil\n\t\t}\n\t\treturn constant.MakeFloat64(float64(v))\n\tcase float64:\n\t\tif math.IsInf(v, 0) || math.IsNaN(v) {\n\t\t\treturn nil\n\t\t}\n","rule":"eval.toConstant refuses IEEE -0.0 (as Inf and NaN), so FoldValue never drops the sign bit of -0.0 into a Go constant +0.0.","killers":["internal/stage0/lower:TestIRNegZeroNotAConstant"]}
   ]
 }

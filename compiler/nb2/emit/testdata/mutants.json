@@ -2,6 +2,66 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "nb2-emit-maskfolds-checked",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "maskFolds",
+      "from": "ins.Op != mir.OConv || ins.B == 1 || ins.A < 0",
+      "to": "ins.Op != mir.OConv || ins.A < 0",
+      "rule": "A checked conversion (B 1) keeps its and: its check reads the masked value, so T(x) could fail where T(x & K) does not.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-width",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "maskFolds",
+      "from": "!isInt(tt) || !isInt(ft) || tt.Size > ft.Size {",
+      "to": "!isInt(tt) || !isInt(ft) {",
+      "rule": "Only a conversion no wider than the and's result folds: a wider T would read bytes of x the and's narrow result dropped.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-one-reader",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "maskFolds",
+      "from": "defs[ins.A] != 1 || uses[ins.A] != 1 {",
+      "to": "defs[ins.A] != 1 {",
+      "rule": "The and is dropped only when the conversion is its one reader; another reader would read a value never written.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-untouched",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "untouched",
+      "from": "if ins.Op == mir.OLabel || slices.Contains(mir.Defs(ins), x) {",
+      "to": "if ins.Op == mir.OLabel || slices.Contains(mir.Defs(ins), -1) {",
+      "rule": "No write of x comes between the and and the conversion: the folded conversion reads x where the and read it.",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
+      "name": "nb2-emit-maskfolds-narrow-unsigned",
+      "origin": "wf10 V-RIFF-NB2-EMIT-MASKFOLDS-EQUIV-LAW r1",
+      "file": "compiler/nb2/emit/conv.ergo",
+      "decl": "holdsMask",
+      "from": "\t\t\tif xt.Kind == mir.KUint {\n\t\t\t\treturn false\n\t\t\t}\n",
+      "to": "",
+      "rule": "A mask written through an unsigned local narrower than the bytes the fold needs holds zeros above it, so it holds no mask (k = uint8(int16(-1)) is 0xff, not -1).",
+      "killers": [
+        "compiler/nb2/emit:law:MaskFoldsKeepsTheInterpretersResult"
+      ]
+    },
+    {
       "name": "emit-task-union-payload-at-tag",
       "origin": "wf10 NB2-TASKS r2",
       "file": "compiler/nb2/emit/extern.ergo",
@@ -1634,6 +1694,90 @@
       "rule": "Only a function that calls nothing AND takes at most 1 KiB is exempt from the compare (ruling 2).",
       "killers": [
         "compiler/nb2/emit:law:StackCompareCoversEveryMove"
+      ]
+    },
+    {
+      "name": "nb2-emit-core-branch-cond",
+      "origin": "wf10 RIFF-NB2-EMIT-MODEL-FIRST-USER r2",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "emitCore",
+      "from": "\t\te.JumpIf(objfmt.CondNe, label(*c, ins.B))\n",
+      "to": "\t\te.JumpIf(objfmt.CondEq, label(*c, ins.B))\n",
+      "rule": "OBranch jumps to its true label (ins.B) when the 1-byte boolean operand is non-zero (CondNe), not zero (CondEq).",
+      "killers": [
+        "compiler/nb2/emit:law:EmitScalarAndBranchMatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "nb2-emit-core-signed-load",
+      "origin": "wf10 RIFF-NB2-EMIT-MODEL-FIRST-USER r2",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "emitConv",
+      "from": "\t\tloadTo(*c, e, x, ins.A, 0, ft.Size, ft.Kind == mir.KInt)\n",
+      "to": "\t\tloadTo(*c, e, x, ins.A, 0, ft.Size, false)\n",
+      "rule": "Integer conversions sign-extend narrow signed sources (ft.Kind == mir.KInt) when loading into 64-bit registers instead of zero-extending.",
+      "killers": [
+        "compiler/nb2/emit:law:EmitScalarAndBranchMatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "nb2-emit-core-signed-cmp-cond",
+      "origin": "wf10 RIFF-NB2-EMIT-MODEL-FIRST-USER r2",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "condOf",
+      "from": "\t\tif signed { objfmt.CondLt } else { objfmt.CondLo }\n",
+      "to": "\t\tif signed { objfmt.CondLo } else { objfmt.CondLt }\n",
+      "rule": "Signed less-than comparison (BLt on mir.KInt) uses CondLt while unsigned uses CondLo; swapping them miscompares negative vs non-negative values.",
+      "killers": [
+        "compiler/nb2/emit:law:EmitScalarAndBranchMatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-traffic-skips-first-function",
+      "origin": "wf10 W-NB2-EMIT-TRAFFIC-COUNT r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "EmitFunc",
+      "from": "\tif fi < 0 || fi >= p.Funcs.Len() {\n",
+      "to": "\tif fi <= 0 || fi >= p.Funcs.Len() {\n",
+      "rule": "EmitFunc emits every function starting at index 0, never skipping the first function.",
+      "killers": [
+        "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
+      ]
+    },
+    {
+      "name": "emit-reg-home-live-across-call",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "homeSafe",
+      "from": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch {\n",
+      "to": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch || op == mir.OCall {\n",
+      "rule": "A call clobbers every caller-saved register: a local live across one keeps its slot.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-home-two-locals-one-register",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "regHomes",
+      "from": "\t\t\t\t\tuntil[r] = last[v]\n",
+      "to": "\t\t\t\t\tuntil[r] = at\n",
+      "rule": "A register stays taken until its local's last mention: two locals live at once never share one.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-home-scratch-clobbered",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "homeRegs",
+      "from": "[]uint8{e.ArgReg(4), e.ArgReg(5)}",
+      "to": "[]uint8{e.TmpReg(0), e.ArgReg(5)}",
+      "rule": "A home register is none the emitter's own code writes between calls: a scratch register is clobbered by the next op.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
       ]
     }
   ]

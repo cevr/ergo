@@ -75,6 +75,13 @@ type Budget struct {
 	// PruneCases, when true, replays only StoredCases (no random draws) and
 	// records which stored indices passed on Result.PassedStored.
 	PruneCases bool
+	// HandsOn, when true, says a later tier (such as the native test
+	// runner) runs whatever this evaluation leaves undecided: the run
+	// stops at its first undecided obligation, and each case of a
+	// multi-case obligation is capped at Budget.Steps instead of sharing
+	// the full case pool. Callers with no later tier (such as ergo check's
+	// envelope) leave it false.
+	HandsOn bool
 }
 
 // StoredCase is one persisted shrunk draw tape from ergo.cases to replay
@@ -161,7 +168,9 @@ const (
 	// Refuted: an assert was false, a law's body was false, or a typed
 	// failure escaped the body. The run goes on.
 	Refuted Status = "refuted"
-	// Defect: the body hit a defect; it stops the run (runtime.md, Tests 3).
+	// Defect: the body hit a defect. A body defect fails only its
+	// obligation and the run goes on; one raised while the package
+	// initialized stops the run before any test (runtime.md, Tests 3).
 	Defect Status = "defect"
 	// Skipped: the obligation cannot run at check time; Reason says why.
 	Skipped Status = "skipped"
@@ -231,7 +240,7 @@ type Result struct {
 	// Message is a refuted or defective result's report as the native
 	// runner prints it after "): " on its FAIL line: "assert failed at
 	// main.ergo:9:2: x < 3: left 4, right 3", "law refuted at …: the law is
-	// false" with its declaration's line, "a defect, which stops the run".
+	// false" with its declaration's line, "defect: <reason> at <file:line:col>".
 	// It is empty when the evaluator cannot write the native text (a typed
 	// failure that escaped, an assert under a try whose operands the native
 	// runner shows): that verdict's line is the native runner's to write
@@ -282,12 +291,28 @@ type Report struct {
 // Refuted reports whether some obligation was refuted.
 func (r Report) Refuted() bool { return r.has(Refuted) }
 
-// Defected reports whether a defect stopped the run.
+// Defected reports whether a defect happened: a body defect fails its
+// obligation and the run goes on; a defect raised while the package
+// initialized is the run's last obligation.
 func (r Report) Defected() bool { return r.has(Defect) }
 
 func (r Report) has(s Status) bool {
 	for _, res := range r.Results {
 		if res.Status == s {
+			return true
+		}
+	}
+	return false
+}
+
+func resultDecided(res Result, source string) bool {
+	_, ok := VerdictLine(res, source)
+	return ok
+}
+
+func (r Report) hasUndecided(source string) bool {
+	for _, res := range r.Results {
+		if !resultDecided(res, source) {
 			return true
 		}
 	}
@@ -322,12 +347,16 @@ func Run(pkg *check.Package, b Budget) (rep Report, err error) {
 	if err != nil || !ranged {
 		return rep, err
 	}
+	if b.HandsOn && rep.hasUndecided(b.Source) {
+		return rep, nil
+	}
 	// A for over a Map ran: only what the other order also reaches is a
 	// verdict (maporder.go).
 	other, _, err := runOrdered(pkg, b, mapDescending)
 	if err != nil {
 		return rep, err
 	}
+	rep.Steps += other.Steps
 	for i := range rep.Results {
 		if i >= len(other.Results) || !sameResult(rep.Results[i], other.Results[i]) {
 			r := &rep.Results[i]
@@ -376,13 +405,17 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 			h(res) // a receipt's per-obligation work (export_test.go)
 		}
 		// An incomplete obligation used its own budget (begin): the next
-		// one has the whole budget again. An exhausted initializer stops
-		// every one (initFail).
+		// one has the whole budget again. A defect in a body fails only
+		// its obligation; an exhausted initializer or one that defected
+		// stops every one (initFail). With HandsOn, a later tier runs, so
+		// the first undecided obligation ends the run.
 		switch {
-		case res.Status == Defect:
+		case initStopsRun(initFail, res) && res.Status == Defect:
 			stopped = "a defect stopped the run"
-		case res.Status == Incomplete && initFail != nil:
+		case initStopsRun(initFail, res):
 			stopped = "the evaluation budget ran out"
+		case b.HandsOn && !resultDecided(res, b.Source):
+			stopped = "an earlier obligation ended undecided"
 		}
 	}
 	for _, t := range pkg.Tests {
@@ -578,7 +611,7 @@ func (in *interp) runBodyFrame(fr *frame, body *syntax.BlockStmt, law bool, res 
 		res.Site = in.site(pkg, decl, decl.Pos())
 		res.escaped = true
 	case ctlDefect:
-		res.Status, res.Reason, res.Message = Defect, ab.msg, defectMessage
+		res.Status, res.Reason, res.Message = Defect, ab.msg, defectMessage(ab.msg, res.Site)
 	case ctlExhausted:
 		res.Status, res.Reason = Incomplete, ab.msg
 	case ctlUnsupported:
@@ -586,7 +619,7 @@ func (in *interp) runBodyFrame(fr *frame, body *syntax.BlockStmt, law bool, res 
 	case ctlInterrupt:
 		// Nothing stops the root task; an interruption that reaches it
 		// came from a task it waited for.
-		res.Status, res.Reason, res.Message = Defect, "interrupted", defectMessage
+		res.Status, res.Reason, res.Message = Defect, "interrupted", defectMessage("interrupted", res.Site)
 	default:
 		ice("the control %d left the body", ab.kind)
 	}

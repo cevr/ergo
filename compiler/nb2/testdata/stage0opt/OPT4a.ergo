@@ -1,0 +1,12 @@
+// stage0opt OPT4a: small pure bodies are written at their call site in a
+// Go block of the caller (lower/inline.go, the cost rule): add and twice
+// below are inlined rather than called.
+func add(a int, b int) int { a + b }
+
+func twice(n int) int { add(n, n) }
+
+func Main(argc int) string {
+	let a = twice(3)
+	let b = add(a, 4)
+	if b == 10 { "ok\n" } else { "FAIL \(b)\n" }
+}

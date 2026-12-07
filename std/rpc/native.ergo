@@ -5,6 +5,7 @@
 import json
 import strconv
 import strings
+import task
 import utf8
 
 // taggedBody is Tagged: "_tag" first, then the members of object; an
@@ -340,4 +341,45 @@ law TagOfAgreesWithGo(k int, m int, s string) {
 		assert tagOfBody(t) == TagOf(t)
 	}
 	true
+}
+
+// dieCause is the payload of a defect the rpc server answers as a Die
+// cause {Name, Message}: the native form of runtime/v1's rpcDefect. A
+// refused int also carries its Path and Value.
+type dieCause { Name string, Message string, Path string, Value string }
+
+// dieBody is Die: it raises the defect {name, message}.
+func dieBody[T](name string, message string) T defects {
+	die dieCause{Name: name, Message: message, Path: "", Value: ""}
+}
+
+// refuseBody is Refuse: it raises the defect of an int the wire cannot
+// carry, Unrepresentable with u's path and value.
+func refuseBody[T](u Unrepresentable) T defects {
+	die dieCause{Name: "Unrepresentable", Message: "the int " + u.Value + " at " + u.Path + " is beyond +-(2^53-1), which a JavaScript number holds exactly", Path: u.Path, Value: u.Value}
+}
+
+// cannotFail is the failure row of a child that only ends or defects.
+type cannotFail {}
+
+// defected is whether f ends in a defect.
+func defected(f own func() defects) bool {
+	let t = task.Go(func() int fails cannotFail defects {
+		f()
+		0
+	})
+	match task.ExitOf(t) {
+	case task.Defected:
+		true
+	case _:
+		false
+	}
+}
+
+// DieAgreesWithGo: dieBody and refuseBody raise the defect their binding
+// raises, a Defected exit (the native server reads the payload's name and
+// message; the Go route's recover of it is the server's, not a law's).
+law DieAgreesWithGo(name string, message string) {
+	let u = Unrepresentable{Path: "p", Value: "9007199254740992"}
+	defected(func() defects { let _ = dieBody[string](name, message) }) && defected(func() defects { let _ = Die[string](name, message) }) && defected(func() defects { let _ = refuseBody[string](u) }) && defected(func() defects { let _ = Refuse[string](u) })
 }

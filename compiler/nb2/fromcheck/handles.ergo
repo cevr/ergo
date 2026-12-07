@@ -1,9 +1,16 @@
+import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/types
 import compiler/nativert
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -32,19 +39,94 @@ import strings
 let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root"}
 
 // handleDecl is where a handle type is declared: its package, its name
-// there and its extern Go target.
-type handleDecl { at int, name string, target string }
+// there, its extern Go target, and (for an Ergo-bodied extern type) the
+// package index and name of its Ergo type (-1, "" for a runtime handle).
+type handleDecl { at int, name string, target string, ergoAt int, ergoName string }
 
 // handleOf is the mir handle type of the extern type name of package at
 // holding elem, when a t row gives its Go target a handle kind.
 func handleOf(pb mut Pb, at int, name string, elem int) option.Option[int] fails Refused {
-	let (kind, target) = try typeRowKind(pb, at, name)
-	if !slices.Contains(handleKinds, kind) {
+	let args = if elem == mir.TUnit { []int{} } else { []int{elem} }
+	try handleTypeOf(pb, at, name, args)
+}
+
+// handleTypeOf is the mir handle type of the extern type name of
+// package at with type arguments args: either a runtime t-row handle or
+// an Ergo-bodied extern type (a counted cell holding the row's Ergo
+// type so pointer identity and aliasing stay Go's).
+func handleTypeOf(pb mut Pb, at int, name string, args []int) option.Option[int] fails Refused {
+	let target = try typeTarget(pb, at, name)
+	if target == "" {
 		return option.None
 	}
-	let hn = kind + ":" + target
-	pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target})
-	option.Some{Value: mir.Handle(&pb.tab, hn, elem)}
+	let row = match pb.rows.Get(target) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		return option.None
+	}
+	if slices.Contains(handleKinds, row.Kind) {
+		if args.Len() > 1 {
+			return option.None
+		}
+		let elem = if args.Len() == 1 { args[0] } else { mir.TUnit }
+		let hn = row.Kind + ":" + target
+		pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: -1, ergoName: ""})
+		return option.Some{mir.Handle(&pb.tab, hn, elem)}
+	}
+	if row.Package != "" {
+		let (rat, rname) = try rowOf(pb, row)
+		if rat == at && rname == name {
+			return refuse("extern: \(target)'s row names itself")
+		}
+		let elem = try ergoTypeIn(pb, rat, rname, args, target)
+		let hn = "ergo:" + target
+		pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: rat, ergoName: rname})
+		return option.Some{mir.Handle(&pb.tab, hn, elem)}
+	}
+	option.None
+}
+
+// ergoTypeIn is the mir type of the Ergo type name of package at
+// instantiated at args, refused by name when missing or no type.
+func ergoTypeIn(pb mut Pb, at int, name string, args []int, target string) int fails Refused {
+	let rd = try typedAt(pb, at)
+	let decl = match store.Lookup(rd.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("extern: no type \(pb.paths[at]).\(name) for \(target)")
+	}
+	if store.KindName(int(store.DeclOf(rd.S, decl).Kind)) != "type" {
+		return refuse("extern: \(pb.paths[at]).\(name) is no type for \(target)")
+	}
+	let mut sm = rd.S
+	let nt = if args.Len() == 0 {
+		store.TNamed(&sm, decl)
+	} else {
+		let mut tps = []dense.ID[store.TKey]{}
+		for i in 0..args.Len() {
+			tps = tps.Append(store.TParam(&sm, i))
+		}
+		store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, tps)
+	}
+	if store.TypeCount(sm) != store.TypeCount(rd.S) {
+		pb.typed[at] = load.Typed{..rd, S: sm}
+	}
+	try typeIn(pb, at, nt, args)
+}
+
+// isErgoHandle is whether ty is a mir.KHandle backed by an Ergo type row.
+func isErgoHandle(pb mut Pb, ty int) bool {
+	if ty < 0 || ty >= pb.tab.Types.Len() || pb.tab.Types[ty].Kind != mir.KHandle {
+		return false
+	}
+	match pb.handles.Get(pb.tab.Types[ty].Name) {
+	case option.Some as hd:
+		hd.Value.ergoAt >= 0
+	case option.None:
+		false
+	}
 }
 
 // typeRowKind is the kind the t row of the extern type name of package at
@@ -88,6 +170,9 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	}
 	match pb.handles.Get(pb.tab.Types[rt].Name) {
 	case option.Some as h:
+		if h.Value.ergoAt >= 0 {
+			return true
+		}
 		pb.rows.Get(h.Value.target+"."+op) != option.None
 	case option.None:
 		false
@@ -162,6 +247,13 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	if strings.HasPrefix(ht.Name, "taskset:") || ht.Name == "prelude.Task" {
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
 	}
+	match pb.handles.Get(ht.Name) {
+	case option.Some as hd:
+		if hd.Value.ergoAt >= 0 {
+			return try handleErgoTypeMethod(pb, fb, n, ce, se, rt, hd.Value, name)
+		}
+	case option.None:
+	}
 	let (hd, row) = try handleRow(pb, rt, name)
 	if row.Package != "" {
 		return try handleErgoMethod(pb, fb, n, ce, se, rt, row)
@@ -216,9 +308,8 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 // and then the arguments, failing as it does.
 func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, row nativert.Row) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
-	let (at, name) = try rowOf(pb, row)
-	let fi = try fnNamed(pb, at, name)
-	let (ps, result, failset) = try signatureOf(pb, at, fi, []int{})
+	let (at, name, fi, targs) = try handleRowFunc(pb, fb, se.X, row)
+	let (ps, result, failset) = try signatureOf(pb, at, fi, targs)
 	let nargs = syntax.Len(ce.Args)
 	if ps.Len() != nargs+1 || !sameLayout(pb, ps[0], rt) {
 		return refuse("handle: \(pb.paths[at]).\(name) does not take the handle and \(nargs) arguments")
@@ -227,10 +318,109 @@ func handleErgoMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.C
 	for i in 0..nargs {
 		xs = xs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), ps[i+1]))
 	}
-	let r = try funcRef(pb, at, fi, []int{})
+	let r = try funcRef(pb, at, fi, targs)
 	let d = newLocal(fb, result)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: xs}, failset, fb.backs.Len())
 	d
+}
+
+// handleRowFunc is the package, name and index of the function the Ergo
+// row of an operation on the handle x names, and the type arguments it
+// takes: the handle type's (handleTypeArgs), refused when their counts
+// differ.
+func handleRowFunc(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], row nativert.Row) (int, string, int, []int) fails Refused {
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let targs = try handleTypeArgs(pb, fb, x)
+	let tparams = typeParamCount(try typedAt(pb, at), (try typedAt(pb, at)).K.Fns[fi])
+	if tparams != targs.Len() {
+		return refuse("handle: \(pb.paths[at]).\(name) has \(tparams) type parameters, the handle type \(targs.Len()) type arguments")
+	}
+	(at, name, fi, targs)
+}
+
+// handleTypeArgs are the type arguments of the handle x's type as the
+// checker typed it (Queue[int] gives [int]), none when it is no instance.
+func handleTypeArgs(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) []int fails Refused {
+	let mut out = []int{}
+	match try checkedType(pb, fb, x) {
+	case option.Some as t:
+		let d = try typedOf(pb, fb)
+		let k = store.KindOfType(d.S, t.Value)
+		if k == store.KForeign || k == store.KInstance {
+			let (_, _, targs) = instanceOf(pb, fb.pkg, d, t.Value)
+			for a in targs {
+				out = out.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// handleRowStd is std's queue cut down to the operations the law below
+// calls, with Values's Ergo row's body (core and collections: their Seq).
+let handleRowStd = "import core\n\nextern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n\tEnd(),\n\tValues() core.Seq[T],\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n\nfunc valuesBody[T](q Queue[T]) core.Seq[T] {\n\tcore.Seq[T](func(yield func(v T) bool) {\n\t\tfor true {\n\t\t\tlet v = q.Pop() catch { case Closed: return }\n\t\t\tif !yield(v) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n"
+
+// handleRowRows are std/native.externs's rows of that cut-down queue.
+let handleRowRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.Queue.End\tc\tergo_queue_end\th\t\ngithub.com/cevr/ergo/runtime/v1.Queue.Values\tqueue\tvaluesBody\n"
+
+// handleRowRun is what Main of src gives on the interpreter, lowered with
+// the queue of handleRowStd and its rows, its mir verified; "" when a
+// step refuses.
+func handleRowRun(src string) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/queue", "/std/core", "/std/collections", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "" }
+	}
+	let paths = []string{"/std/queue/queue.ergo", "/std/core/types.ergo", "/std/collections/collections.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = []string{handleRowStd, "// ergo:alias Seq\ntype Seq[T own] {}\n", "type Seq[T own] func(yield func(v T) bool)\n", "module m\n", src}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "" }
+		if !r.Checked {
+			return "check: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(handleRowRows) catch { case Refused: return "" }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		res.V.S
+	}
+}
+
+// HandleRowTakesTheHandleTypeArguments: for v in q.Values() on a queue of
+// ints, strings or records runs the row's generic function at the queue's
+// element type (2026-12-06: "extern: queue.valuesBody is generic"), giving
+// the values pushed, in order, then stopping at the closed, empty queue.
+law HandleRowTakesTheHandleTypeArguments(xs []int, kind int) {
+	let k = (kind%3 + 3) % 3
+	let n = if xs.Len() > 6 { 6 } else { xs.Len() }
+	let elem = if k == 0 { "int" } else if k == 1 { "string" } else { "P" }
+	let shown = if k == 0 { "\"\\(v)\"" } else if k == 1 { "v" } else { "\"\\(v.n)\"" }
+	let mut pushes = ""
+	let mut want = ""
+	for i in 0..n {
+		let x = xs[i]
+		let lit = if k == 0 { "\(x)" } else if k == 1 { "\"s\(x)\"" } else { "P{\(x)}" }
+		pushes = pushes + "\tq.Push(" + lit + ") catch { case queue.Closed: return \"closed\" }\n"
+		want = want + (if k == 1 { "s\(x)" } else { "\(x)" }) + ","
+	}
+	let src = "import queue\n\ntype P { n int }\n\nfunc Main(argc int) string {\n\tlet q = queue.New[" + elem + "](\(n + 1))\n" + pushes + "\tq.End()\n\tlet mut s = \"\"\n\tfor v in q.Values() {\n\t\ts = s + " + shown + " + \",\"\n\t}\n\ts + \".\"\n}\n"
+	handleRowRun(src) == want+"."
 }
 
 // handleResult is the handle a method's row spells h for: the type the
@@ -452,13 +642,27 @@ func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Ref
 		return -1
 	}
 	let name = try text(pb, fb, se.Sel)
+	match pb.handles.Get(pb.tab.Types[rt].Name) {
+	case option.Some as hd:
+		if hd.Value.ergoAt >= 0 {
+			let (at, _, fi, _) = try ergoMethodOf(pb, hd.Value, name)
+			let targs = try handleTypeArgs(pb, fb, se.X)
+			let (_, rr, _) = try signatureOf(pb, at, fi, targs)
+			pb.owed = pb.owed + 1
+			if sameLayout(pb, rr, pb.tab.Types[rt].Elem) && try externMethodReturnsSelf(pb, hd.Value, name) {
+				return rt
+			}
+			return rr
+		}
+	case option.None:
+	}
 	let (hd, row) = handleRow(pb, rt, name) catch {
 	case Refused:
 		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
 	}
 	if row.Package != "" {
-		let (at, fname) = try rowOf(pb, row)
-		let (_, rr, _) = try signatureOf(pb, at, try fnNamed(pb, at, fname), []int{})
+		let (at, _, fi, targs) = try handleRowFunc(pb, fb, se.X, row)
+		let (_, rr, _) = try signatureOf(pb, at, fi, targs)
 		pb.owed = pb.owed + 1
 		return rr
 	}
@@ -484,4 +688,298 @@ func optionOfElem(pb mut Pb, e int) int fails Refused {
 		pb.typed[at] = load.Typed{..d, S: sm}
 	}
 	try typeIn(pb, at, nt, []int{e})
+}
+
+// ergoMethodOf finds the function in hd.ergoAt implementing operation op
+// on hd.ergoName (named op or lowercased op, first parameter hd.ergoName
+// or mut hd.ergoName), returning (at, fname, fi, isMut).
+func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) fails Refused {
+	let at = hd.ergoAt
+	let d = try typedAt(pb, at)
+	let lowerOp = if op.Len() > 0 { strings.ToLower(op[0:1]) + op[1:op.Len()] } else { op }
+	let mut bestFi = -1
+	let mut bestName = ""
+	let mut bestMut = false
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) {
+			continue
+		}
+		let fname = nameText(d.K.Parsed[f.File], f.Name)
+		if fname != op && fname != lowerOp {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 {
+			continue
+		}
+		let pk = store.KindOfType(d.S, ops[0])
+		let isMut = pk == store.KPointer
+		let base = if isMut || pk == store.KOwn || pk == store.KEntry { store.OperandsOf(d.S, ops[0])[0] } else { ops[0] }
+		let bk = store.KindOfType(d.S, base)
+		let matchRecv = if bk == store.KNamed {
+			store.TypeNameText(d.S, store.ArgOf(d.S, base)) == hd.ergoName
+		} else if bk == store.KInstance {
+			let (_, bname, _) = instanceOf(pb, at, d, base)
+			bname == hd.ergoName
+		} else {
+			false
+		}
+		if !matchRecv {
+			continue
+		}
+		if fname == op {
+			return (at, fname, i, isMut)
+		}
+		if bestFi < 0 {
+			bestFi = i
+			bestName = fname
+			bestMut = isMut
+		}
+	}
+	if bestFi >= 0 {
+		return (at, bestName, bestFi, bestMut)
+	}
+	refuse("handle: \(hd.target).\(op) has no Ergo method on \(pb.paths[at]).\(hd.ergoName)")
+}
+
+// externMethodReturnsSelf is whether operation op of the extern go type
+// declaration hd declares hd.name as its result type.
+func externMethodReturnsSelf(pb mut Pb, hd handleDecl, op string) bool fails Refused {
+	let d = try typedAt(pb, hd.at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if types.NameText(p, td.Name) != hd.name {
+						continue
+					}
+					match dense.Unpack(td.Spec) {
+					case option.Some as sp:
+						if syntax.KindOf(p.Tree, sp.Value) != syntax.KInterfaceType {
+							continue
+						}
+						let it = syntax.InterfaceTypeOf(p.Tree, sp.Value)
+						for j in 0..syntax.Len(it.Members) {
+							let m = syntax.Item(p.Tree, it.Members, j)
+							if syntax.KindOf(p.Tree, m) != syntax.KField {
+								continue
+							}
+							let fd = syntax.FieldOf(p.Tree, m)
+							if syntax.Len(fd.Names) != 1 || nameText(p, syntax.Item(p.Tree, fd.Names, 0)) != op {
+								continue
+							}
+							match dense.Unpack(fd.Type) {
+							case option.Some as ft:
+								if syntax.KindOf(p.Tree, ft.Value) == syntax.KFuncType {
+									let fty = syntax.FuncTypeOf(p.Tree, ft.Value)
+									match dense.Unpack(fty.Results) {
+									case option.Some as rs:
+										let rname = strings.TrimSpace(syntax.SourceOf(p)[syntax.NodePos(p, rs.Value):syntax.NodeEnd(p, rs.Value)])
+										return rname == hd.name || strings.HasPrefix(rname, hd.name+"[")
+									case option.None:
+									}
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// ergoReturnsHandle is whether the method call n on rt should wrap its
+// Ergo result (of type result) in a fresh handle cell of type rt.
+func ergoReturnsHandle(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int, hd handleDecl, op string, result int) bool fails Refused {
+	let elem = pb.tab.Types[rt].Elem
+	if !sameLayout(pb, result, elem) {
+		return false
+	}
+	match try checkedType(pb, fb, n) {
+	case option.Some as ct:
+		let wt = try typeIn(pb, fb.pkg, ct.Value, fb.subst)
+		wt == rt || isErgoHandle(pb, wt) && sameLayout(pb, result, pb.tab.Types[wt].Elem)
+	case option.None:
+		try externMethodReturnsSelf(pb, hd, op)
+	}
+}
+
+// ergoMutCallOp builds a wrapper function for a fallible mutating
+// method on an Ergo-bodied handle so ergo_ref_set writes the state back
+// on both normal return and failure.
+func ergoMutCallOp(pb mut Pb, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
+	let key = "nb2.ergoMut." + hd.target + "." + nameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let elem = pb.tab.Types[rt].Elem
+	let nx = ps.Len()
+	let mut wf = try newFb(pb, hd.at, 0, []int{}, nx)
+	wf.locals = []int{rt}
+	for i in 1..ps.Len() {
+		wf.locals = wf.locals.Append(ps[i])
+	}
+	let mut muts = []bool{}
+	for _ in 0..nx {
+		muts = muts.Append(false)
+	}
+	wf.result = result
+	wf.failset = failset
+	let st = newLocal(&wf, elem)
+	emit(&wf, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"})
+	let mut callXs = []int{st}
+	for i in 1..ps.Len() {
+		callXs = callXs.Append(i)
+	}
+	callXs = callXs.Concat(tokenArgs(&wf, toks))
+	let r = try funcRef(pb, at, fi, targs)
+	let res = newLocal(&wf, result)
+	let failLab = newLabel(&wf)
+	let failLoc = newLocal(&wf, failUnion(pb, failset))
+	emit(&wf, mir.Ins{..ins(mir.OCall, res, r, failLab, failLoc), Xs: callXs})
+	emit(&wf, mir.Ins{..ins(mir.OExt, unitLocal(&wf), -1, -1, -1), Xs: []int{0, st}, S: "ergo_ref_set"})
+	emit(&wf, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { res }, -1, -1))
+	label(&wf, failLab)
+	emit(&wf, mir.Ins{..ins(mir.OExt, unitLocal(&wf), -1, -1, -1), Xs: []int{0, st}, S: "ergo_ref_set"})
+	let tag = newLocal(&wf, mir.TInt)
+	emit(&wf, ins(mir.OTag, tag, failLoc, -1, -1))
+	for i, ft in failset {
+		let miss = newLabel(&wf)
+		let iv = constInt(&wf, mir.TInt, i)
+		let c = newLocal(&wf, mir.TBool)
+		emit(&wf, ins(mir.OBin, c, tag, iv, mir.BEq))
+		let hit = newLabel(&wf)
+		emit(&wf, ins(mir.OBranch, -1, c, hit, miss))
+		label(&wf, hit)
+		let p = newLocal(&wf, ft)
+		emit(&wf, ins(mir.OPayload, p, failLoc, -1, -1))
+		emit(&wf, ins(mir.OFail, -1, p, i, -1))
+		label(&wf, miss)
+	}
+	emit(&wf, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: no failure matched in ergo method"), -1, -1))
+	let wi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, wf.locals, result, failset, wf.code, wf.labels), MutArgs: muts})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, wi)
+	wi
+}
+
+// handleErgoTypeMethod lowers x.op(args) on an Ergo-bodied extern type
+// handle rt: reads the referent state from the handle cell, calls the
+// row's Ergo method (storing the updated state back if its receiver is
+// mut), and wraps a returned state in a fresh handle cell.
+func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, rt int, hd handleDecl, op string) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let (at, fname, fi, isMut) = try ergoMethodOf(pb, hd, op)
+	let targs = try handleTypeArgs(pb, fb, se.X)
+	let (ps, result, failset) = try signatureOf(pb, at, fi, targs)
+	let nargs = syntax.Len(ce.Args)
+	let elem = pb.tab.Types[rt].Elem
+	if ps.Len() != nargs+1 || !sameLayout(pb, ps[0], elem) {
+		return refuse("handle: \(pb.paths[at]).\(fname) does not take \(hd.ergoName) and \(nargs) arguments")
+	}
+	let h = try exprTo(pb, fb, se.X, rt)
+	let mut argLocals = []int{}
+	for i in 0..nargs {
+		let an = syntax.Item(tr, ce.Args, i)
+		let pt = ps[i+1]
+		let aty = try optType(pb, fb, an)
+		if aty >= 0 && isErgoHandle(pb, aty) && !sameLayout(pb, pt, aty) && sameLayout(pb, pt, pb.tab.Types[aty].Elem) {
+			let ah = try exprTo(pb, fb, an, aty)
+			let av = newLocal(fb, pt)
+			emit(fb, mir.Ins{..ins(mir.OExt, av, -1, -1, -1), Xs: []int{ah}, S: "ergo_ref_get"})
+			argLocals = argLocals.Append(av)
+		} else {
+			argLocals = argLocals.Append(try exprTo(pb, fb, an, pt))
+		}
+	}
+	let toks = try tokenCaps(pb, at, fi)
+	let mut res = -1
+	if failset.Len() > 0 && isMut {
+		let wi = try ergoMutCallOp(pb, rt, hd, at, fi, targs, ps, result, failset, toks)
+		res = newLocal(fb, result)
+		let wxs = []int{h}.Concat(argLocals)
+		try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, res, wi, -1, -1), Xs: wxs}, failset, fb.backs.Len())
+	} else {
+		let st = newLocal(fb, elem)
+		emit(fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
+		let xs = []int{st}.Concat(argLocals).Concat(tokenArgs(fb, toks))
+		let r = try funcRef(pb, at, fi, targs)
+		res = newLocal(fb, result)
+		if failset.Len() > 0 {
+			try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, res, r, -1, -1), Xs: xs}, failset, fb.backs.Len())
+		} else {
+			emit(fb, mir.Ins{..ins(mir.OCall, res, r, -1, -1), Xs: xs})
+			if isMut {
+				emit(fb, mir.Ins{..ins(mir.OExt, unitLocal(fb), -1, -1, -1), Xs: []int{h, st}, S: "ergo_ref_set"})
+			}
+		}
+	}
+	if try ergoReturnsHandle(pb, fb, n, rt, hd, op, result) {
+		let desc = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: elem})
+		let out = newLocal(fb, rt)
+		emit(fb, mir.Ins{..ins(mir.OExt, out, -1, -1, -1), Xs: []int{desc, res}, S: "ergo_ref_new"})
+		return out
+	}
+	if result == mir.TUnit { unitLocal(fb) } else { res }
+}
+
+let ergoTypeStd = "extern go example.com/ext.Box type Box {\n\truntimeOnly(),\n\tAdd(s string),\n\tGet() string,\n\tClone() Box,\n}\n\nextern go example.com/ext.NewBox func New() Box\n\ntype box { s string }\n\nfunc newBox() box { box{s: \"\"} }\n\nfunc add(b mut box, s string) { b.s = b.s + s }\n\nfunc get(b box) string { b.s }\n\nfunc clone(b box) box { box{s: b.s} }\n"
+
+let ergoTypeRows = "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n"
+
+func ergoTypeRun(src string) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/ext", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "" }
+	}
+	let paths = []string{"/std/ext/ext.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = []string{ergoTypeStd, "module m\n", src}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "" }
+		if !r.Checked {
+			return "check: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(ergoTypeRows) catch { case Refused: return "" }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		res.V.S
+	}
+}
+
+// ErgoTypeRowLowersWithAliasAndClone: an extern go type with an Ergo
+// type row lowers as a counted handle holding the Ergo state, keeps
+// alias identity when passed by value to a helper that mutates it, and
+// forks cleanly on Clone.
+law ErgoTypeRowLowersWithAliasAndClone() {
+	let src = "import ext\n\nfunc feed(x ext.Box, s string) {\n\tx.Add(s)\n}\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"a\")\n\tfeed(h, \"b\")\n\tlet k = h.Clone()\n\th.Add(\"c\")\n\tk.Add(\"d\")\n\th.Get() + \"|\" + k.Get()\n}\n"
+	ergoTypeRun(src) == "abc|abd"
 }

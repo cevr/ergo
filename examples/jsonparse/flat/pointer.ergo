@@ -1,10 +1,14 @@
+import dense
 import jsonparse/json
+import option
 
 // Get is the id of the value at ptr (RFC 6901) in t, with json.Get's
-// failures and its choice of the last member of a repeated key.
-func Get(t Tree, ptr string) NodeId fails json.BadPointer | json.NoValue {
+// failures and its choice of the last member of a repeated key. A token
+// is looked up once among the interned keys, and members are matched by
+// key id: no text is compared in an object.
+func Get(t Tree, ptr string) dense.ID[Node] fails json.BadPointer | json.NoValue {
 	let tokens = try json.Tokens(ptr)
-	let mut at = t.Root
+	let mut at = Root(t)
 	let mut prefix = ""
 	for tok in tokens {
 		prefix = prefix + "/" + json.Escaped(tok)
@@ -13,25 +17,30 @@ func Get(t Tree, ptr string) NodeId fails json.BadPointer | json.NoValue {
 	at
 }
 
-func step(t Tree, id NodeId, tok string, prefix string) NodeId fails json.NoValue {
-	let n = At(t, id)
-	match n.Kind {
-	case Object:
-		let mut k = int(n.B) - 1
-		for k >= 0 {
-			if TextOf(t, At(t, Child(t, n, 2*k))) == tok {
-				return Child(t, n, 2*k+1)
+func step(t Tree, id dense.ID[Node], tok string, prefix string) dense.ID[Node] fails json.NoValue {
+	match ViewOf(t, id) {
+	case Object as o:
+		let k = match Lookup(t, tok) {
+		case option.Some as k:
+			k.Value
+		case option.None:
+			return json.NoValue{prefix}
+		}
+		let mut i = o.Members.Len() - 1
+		for i >= 0 {
+			if o.Members[i].Key == k {
+				return o.Members[i].Value
 			}
-			k -= 1
+			i -= 1
 		}
-		json.NoValue{At: prefix}
-	case Array:
+		json.NoValue{prefix}
+	case Array as a:
 		let i = json.Index(tok)
-		if i < 0 || i >= int(n.B) {
-			return json.NoValue{At: prefix}
+		if i < 0 || i >= a.Items.Len() {
+			return json.NoValue{prefix}
 		}
-		Child(t, n, i)
-	case Null, True, False, Number, Text, Pooled:
-		json.NoValue{At: prefix}
+		a.Items[i]
+	case Null | Bool | Number | Str:
+		json.NoValue{prefix}
 	}
 }

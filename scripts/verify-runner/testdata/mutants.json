@@ -1,0 +1,186 @@
+{
+  "about": "Package-accounting guard mutants for scripts/verify-runner: verifies that dropped steps, dropped exclusions, empty exclusion reasons, duplicate placements, and uncovered packages all fail.",
+  "mutants": [
+    {
+      "name": "vr-step-line-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/steps.txt",
+      "from": "nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding\n",
+      "to": "",
+      "rule": "Every green compiler/nativert test target is covered by a step in steps.txt unless listed in exclusions.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "runner-drops-nativert-scope-step",
+      "origin": "wf10 V-RUNNER-NATIVERT-SCOPE-STEPS r1",
+      "file": "scripts/verify-runner/steps.txt",
+      "from": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan\n",
+      "to": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan\n",
+      "rule": "Every green compiler/nativert scope and heap target is a make target of a step in steps.txt, so the runner compiles and runs it.",
+      "killers": [
+        "scripts/verify-runner:TestNativertMakefileTestTargetsCovered",
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-irspike-step-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/steps.txt",
+      "from": "@when internal/experimental/irspike,internal/stage0,internal/linked,std irspike 14400 48G go test -count=1 -timeout 4h ./internal/experimental/irspike\n",
+      "to": "",
+      "rule": "A package omitted from gate-full by ERGO_GATE_OMIT is covered by its own step in steps.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-exclusion-line-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/exclusions.txt",
+      "from": "hosts/mygo\tseparate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh\n",
+      "to": "",
+      "rule": "Every Go test package outside the gates and steps.txt is accounted for in exclusions.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-exclusion-no-reason-accepted",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "parseExclusions",
+      "from": "\t\tif reason == \"\" {\n\t\t\treturn nil, fmt.Errorf(\"exclusions.txt:%d: %s has empty reason\", lineNo, pkg)\n\t\t}\n",
+      "to": "",
+      "rule": "Every line of exclusions.txt must carry a non-empty verifiable reason after its tab separator.",
+      "killers": [
+        "scripts/verify-runner:TestExclusionsFormatAndConflicts"
+      ]
+    },
+    {
+      "name": "vr-double-counted-accepted",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "auditCoverage",
+      "from": "\t\t} else if len(places) > 1 {\n",
+      "to": "\t\t} else if false {\n",
+      "rule": "A package accounted for in more than one place fails the coverage guard.",
+      "killers": [
+        "scripts/verify-runner:TestExclusionsFormatAndConflicts"
+      ]
+    },
+    {
+      "name": "vr-uncovered-package-accepted",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "auditCoverage",
+      "from": "\t\tif len(places) == 0 {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"%s: accounted for in none of {fast gate, full gate, steps.txt, exclusions.txt}\", pkg))\n",
+      "to": "\t\tif false {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"%s: accounted for in none of {fast gate, full gate, steps.txt, exclusions.txt}\", pkg))\n",
+      "rule": "A package accounted for in none of {fast gate, full gate, steps.txt, exclusions.txt} fails the coverage guard.",
+      "killers": [
+        "scripts/verify-runner:TestExclusionsFormatAndConflicts"
+      ]
+    },
+    {
+      "name": "vr-partial-go-test-counts-as-full",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/coverage_test.go",
+      "decl": "stepTargets",
+      "from": "if len(fields) >= 3 && fields[0] == \"go\" && fields[1] == \"test\" && !isPartialGoTest(fields[2:]) {",
+      "to": "if len(fields) >= 3 && fields[0] == \"go\" && fields[1] == \"test\" {",
+      "rule": "A partial go test step (-short, -run, or -skip) must not claim whole-package coverage.",
+      "killers": [
+        "scripts/verify-runner:TestStepsParsing"
+      ]
+    },
+    {
+      "name": "vr-underscore-go-dir-exclusion-dropped",
+      "origin": "wf10 H-RUNNER-COVERAGE r1",
+      "file": "scripts/verify-runner/exclusions.txt",
+      "from": "toolchain/ir/_go/src/cmd/compile/internal/ergoir\tfrozen: stage 0 Go compiler fork patch under toolchain/ir/_go\n",
+      "to": "",
+      "rule": "A Go test package under an underscore-prefixed directory ignored by go list ./... must be accounted for in exclusions.txt.",
+      "killers": [
+        "scripts/verify-runner:TestPackageCoverage"
+      ]
+    },
+    {
+      "name": "vr-trim-tmp-kept",
+      "origin": "wf10 V-VERIFY-RUNNER-TRIM r1",
+      "file": "scripts/verify-runner/run.sh",
+      "from": "\tfind \"$V/tmp\" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null\n\t# A test can leave a read-only tree (a module cache) that rm cannot enter: make it writable, then again.\n\tif [ -n \"$(ls -A \"$V/tmp\")\" ]; then\n\t\tfind \"$V/tmp\" -mindepth 1 -maxdepth 1 -exec chmod -R u+w {} +\n\t\tfind \"$V/tmp\" -mindepth 1 -maxdepth 1 -exec rm -rf {} +\n\tfi\n",
+      "to": "",
+      "rule": "trim removes every child of the runner's tmp/ and keeps tmp/ itself.",
+      "killers": [
+        "scripts/verify-runner:TestTrimBoundsTheRunnersCaches"
+      ]
+    },
+    {
+      "name": "vr-trim-readonly-kept",
+      "origin": "wf10 V-VERIFY-RUNNER-TRIM r1",
+      "file": "scripts/verify-runner/run.sh",
+      "from": "\t\tfind \"$V/tmp\" -mindepth 1 -maxdepth 1 -exec chmod -R u+w {} +\n",
+      "to": "",
+      "rule": "trim removes a read-only tree a test left in tmp/ too.",
+      "killers": [
+        "scripts/verify-runner:TestTrimBoundsTheRunnersCaches"
+      ]
+    },
+    {
+      "name": "vr-trim-cap-ignored",
+      "origin": "wf10 V-VERIFY-RUNNER-TRIM r1",
+      "file": "scripts/verify-runner/run.sh",
+      "from": "\tif [ \"$kb\" -gt \"$max\" ]; then\n",
+      "to": "\tif true; then\n",
+      "rule": "trim cleans the Go build cache only when du puts it over ERGO_VERIFY_GOCACHE_MAX_KB.",
+      "killers": [
+        "scripts/verify-runner:TestTrimBoundsTheRunnersCaches"
+      ]
+    },
+    {
+      "name": "vr-trim-lock-ignored",
+      "origin": "wf10 V-VERIFY-RUNNER-TRIM r1",
+      "file": "scripts/verify-runner/run.sh",
+      "from": "\tlp=$(cat \"$RL/pid\" 2>/dev/null) && [ \"$lp\" != $$ ] && alive \"$lp\" && { echo \"trim: skipped: runner $lp holds $RL\"; return 0; }\n",
+      "to": "",
+      "rule": "trim removes nothing while another live runner holds runner.lock.",
+      "killers": [
+        "scripts/verify-runner:TestTrimBoundsTheRunnersCaches"
+      ]
+    },
+    {
+      "name": "vr-trim-home-guard-dropped",
+      "origin": "wf10 V-VERIFY-RUNNER-TRIM r1",
+      "file": "scripts/verify-runner/run.sh",
+      "from": "\tcase \"$V\" in /*[!/]*) ;; *) echo \"trim: refused: the runner's home must be an absolute path below / (it is '$V')\" >&2; return 2 ;; esac\n",
+      "to": "",
+      "rule": "trim refuses a runner home that is not an absolute path below / (empty, /, or relative).",
+      "killers": [
+        "scripts/verify-runner:TestTrimBoundsTheRunnersCaches"
+      ]
+    },
+    {
+      "name": "vr-backlog-scope-not-stopped",
+      "origin": "wf10 V-VERIFY-RUNNER-BACKLOG-SCOPE-NAME r1",
+      "file": "scripts/verify-runner/backlog.sh",
+      "from": "\tsystemctl --user stop \"$U.scope\" 2>/dev/null || :\n",
+      "to": "",
+      "rule": "The item's scope is stopped after the item ends, so a process the item left behind no longer holds the scope active and refuses the fixed name to the next item.",
+      "killers": [
+        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+      ]
+    },
+    {
+      "name": "vr-backlog-scope-not-collected",
+      "origin": "wf10 V-VERIFY-RUNNER-BACKLOG-SCOPE-NAME r1",
+      "file": "scripts/verify-runner/backlog.sh",
+      "from": "\tsystemctl --user reset-failed \"$U.scope\" 2>/dev/null || :\n\tsystemd-run --user --scope -q --unit=\"$U\" --collect -p MemoryMax=\"$MEM\" -p MemorySwapMax=0 -- \\\n\t\tnice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c \"$1\"\n",
+      "to": "\tsystemd-run --user --scope -q --unit=\"$U\" -p MemoryMax=\"$MEM\" -p MemorySwapMax=0 -- \\\n\t\tnice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c \"$1\"\n",
+      "rule": "An item's scope is collected when it ends, and a failed scope of the name is reset before the next start, so an item killed for memory no longer refuses the fixed name to the next item.",
+      "killers": [
+        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+      ]
+    }
+  ]
+}

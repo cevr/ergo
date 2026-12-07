@@ -31,6 +31,9 @@ type interp struct {
 	// stepsEnd caches stepsAt + stepLimit() for charge; it is never past
 	// the true end (steps only grow), so a stale one only takes chargeSlow.
 	stepsEnd int64
+	// caseEnd, when > 0, caps the active case at one case's step budget
+	// (Budget.HandsOn).
+	caseEnd int64
 	// perCase is the case count the obligation in progress multiplies the
 	// step budget by (casesBudget); 0 is one, as for an initializer, a
 	// test without parameters or a machine search.
@@ -250,7 +253,7 @@ const (
 	// frame handles it.
 	ctlEscape
 	ctlAssert      // a false assert
-	ctlDefect      // a defect: stops the run, no catch handles it
+	ctlDefect      // a defect: ends its obligation, no catch handles it
 	ctlExhausted   // the budget ran out
 	ctlUnsupported // a form check-time evaluation does not run
 	// ctlInterrupt is a stopped task's exit from an interruption point:
@@ -317,11 +320,17 @@ func (in *interp) charge(fr *frame, at syntax.Node, n int64) *abrupt {
 // cached end of the budget, then charges or stops the obligation.
 func (in *interp) chargeSlow(fr *frame, at syntax.Node, n int64) *abrupt {
 	in.stepsEnd = in.stepsAt + in.stepLimit()
+	if in.caseEnd > 0 && in.caseEnd < in.stepsEnd {
+		in.stepsEnd = in.caseEnd
+	}
 	if n >= 0 && n <= in.stepsEnd-in.steps {
 		in.steps += n
 		return nil
 	}
 	in.steps = in.stepsEnd
+	if in.caseEnd > 0 && in.steps == in.caseEnd {
+		return fr.abrupt(ctlExhausted, at, nil, fmt.Sprintf("the evaluation used its %d steps for one case", in.budget.Steps))
+	}
 	if in.perCase > 1 {
 		return fr.abrupt(ctlExhausted, at, nil, fmt.Sprintf("the evaluation used its %d steps (%d for each of its %d cases)", in.stepLimit(), in.budget.Steps, in.perCase))
 	}

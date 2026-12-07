@@ -32,8 +32,8 @@ type crate { Count int, Extra json.Optional[int] }
 
 type parcel[T] { Count int, Extra T }
 
-func takeParcel[T wire](r Reader) parcel[T] fails wired[parcel[T]] needs wired[T] {
-	decode[parcel[T]](r)
+func takeParcel[T wire](r codec.Reader) parcel[T] fails wired[parcel[T]] needs wired[T] {
+	codec.Decode[parcel[T]](r)
 }
 
 type reading { At time.Time, Data json.Raw }
@@ -47,11 +47,11 @@ func wireLeafSum(n int) int64 {
 		case _:
 			return -1
 		}
-		let v = decode[reading](r) catch {
+		let v = codec.Decode[reading](r) catch {
 		case _:
 			return -1
 		}
-		total = total + v.At.UnixSeconds()%1000 + int64(len(v.Data.String()))
+		total = total + v.At.UnixSeconds()%1000 + int64(v.Data.String().Len())
 	}
 	total
 }
@@ -79,8 +79,8 @@ type BadMode { Value string }
 type Limit int where 0 <= it && it <= 99
 type Parsed { Mode Mode, Limit Limit }
 
-func takeDuo(r Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int], int)] {
-	decode[(json.Nullable[int], int)](r)
+func takeDuo(r codec.Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int], int)] {
+	codec.Decode[(json.Nullable[int], int)](r)
 }
 
 func nullableSum(n int) int {
@@ -125,8 +125,8 @@ func Wire(m Mode) string {
 	}
 }
 
-func takeParsed(r Reader) Parsed fails wired[Parsed] {
-	decode[Parsed](r)
+func takeParsed(r codec.Reader) Parsed fails wired[Parsed] {
+	codec.Decode[Parsed](r)
 }
 
 func parsedSum(n int) int {
@@ -151,8 +151,8 @@ func parsedSum(n int) int {
 	sum
 }
 
-func takeEntry(r Reader) Entry fails wired[Entry] {
-	decode[Entry](r)
+func takeEntry(r codec.Reader) Entry fails wired[Entry] {
+	codec.Decode[Entry](r)
 }
 
 func taggedSum(n int) int {
@@ -175,14 +175,14 @@ func taggedSum(n int) int {
 		case Unlabelled as x:
 			sum = sum + x.Count
 		case Labelled as x:
-			sum = sum + x.Count + len(x.Label)
+			sum = sum + x.Count + x.Label.Len()
 		}
 	}
 	sum
 }
 
 func readRow[T wire](_ json.Codec[T], r json.Reader) (T, bool) fails wired[T] needs wired[T] {
-	let member = try decode[T](r)
+	let member = try codec.Decode[T](r)
 	(member, true)
 }
 
@@ -206,14 +206,14 @@ func rowSum(n int) int {
 		case PlainEntry as x:
 			sum = sum + x.Count
 		case NoteItem as x:
-			sum = sum + x.Count + len(x.Label)
+			sum = sum + x.Count + x.Label.Len()
 		}
 	}
 	sum
 }
 
-func takeCrate(r Reader) crate fails wired[crate] {
-	decode[crate](r)
+func takeCrate(r codec.Reader) crate fails wired[crate] {
+	codec.Decode[crate](r)
 }
 
 func omittableSum(n int, generic bool) int {
@@ -250,20 +250,20 @@ let one = "{\"label\":\"crate\",\"count\":12,\"tags\":[\"wood\",\"heavy\"],\"wei
 
 let four = "[" + one + "," + one + "," + one + "," + one + "]"
 
-func takeBox(r Reader) box fails wired[box] {
-	decode[box](r)
+func takeBox(r codec.Reader) box fails wired[box] {
+	codec.Decode[box](r)
 }
 
-func takeList(r Reader) []box fails wired[[]box] {
-	decode[[]box](r)
+func takeList(r codec.Reader) []box fails wired[[]box] {
+	codec.Decode[[]box](r)
 }
 
 // A Map of four keys (JSON-CURSOR-ALLOC): its decode keeps each key, so
 // each is a copy (stdlib.md json 2).
 let counts = "{\"crate\":12,\"barrel\":3,\"sack\":40,\"chest\":1}"
 
-func takeMap(r Reader) Map[string, int] fails wired[Map[string, int]] {
-	decode[Map[string, int]](r)
+func takeMap(r codec.Reader) Map[string, int] fails wired[Map[string, int]] {
+	codec.Decode[Map[string, int]](r)
 }
 
 // mapSum is the sum of the values of N reads of counts from the reader
@@ -275,7 +275,7 @@ func mapSum(mode string, n int) int {
 	case _:
 		return -1
 	}
-	encode(first, e)
+	codec.Encode(first, e)
 	let events = codec.Recorded(e)
 	let mut sum = 0
 	for _ in 0..n {
@@ -318,7 +318,7 @@ func valueSum(n int) int {
 		}
 		match v {
 		case json.Object as o:
-			sum = sum + len(o.Members)
+			sum = sum + o.Members.Len()
 		case _:
 		}
 	}
@@ -380,16 +380,16 @@ func bench(kind string, n int) int {
 	sum
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 {
+		if args.Len() != 3 {
 			return os.Exit{Code: 2, Message: "usage: readerbench bench KIND N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "readerbench: N is not a count"}
 		}
-		Console.Println("\(bench(args[1], n))")
+		io.Console.Println("\(bench(args[1], n))")
 	}
 }

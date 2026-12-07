@@ -194,8 +194,8 @@ github.com/cevr/ergo/runtime/v1.TimeParseDuration	time.DurationNativeAgreesWithG
 github.com/cevr/ergo/runtime/v1.IORead	io.HostReadsFollowTheirRaw
 github.com/cevr/ergo/runtime/v1.IOLines	io.HostReadsFollowTheirRaw
 github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
-github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
-github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
+github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.DieAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.DieAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSHostReadFile	fs.HostBodiesAgreeWithGo	ergo_fs_read_file
 github.com/cevr/ergo/runtime/v1.FSHostReadDir	fs.HostBodiesAgreeWithGo	ergo_fs_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostStat	fs.HostBodiesAgreeWithGo	ergo_fs_stat
@@ -284,3 +284,17 @@ github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	fs.RootAgreesWithGo	ergo_root
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	fs.RootAgreesWithGo	ergo_root_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_stat
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root
+github.com/cevr/ergo/runtime/v1.Queue.Values	queue.ValuesBodyAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1.SumAgreesWithGo
+github.com/cevr/ergo/runtime/v1.MathToInt8	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToInt16	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToInt32	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToUint8	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToUint16	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1.MathToUint32	math.NarrowAgreeWithGo
+github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo

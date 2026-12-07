@@ -1306,7 +1306,7 @@ func separateRuns(mem fstest.Memory, files []string) (string, bool) {
 // The fixture's state after the edits seed picks: three packages, each
 // file in one of checkVariant's variants.
 func editsOf(seed int, steps int) []Map[string, string] {
-	let s = if seed < 0 { -seed } else { seed }
+	let s = (seed%4611686018427387904 + 4611686018427387904) % 4611686018427387904
 	let mut state = Map[string, string]{"/ws/ergo.mod": "module sample\n", checkPath("a"): checkVariant("a", s%6), checkPath("b"): checkVariant("b", (s/6)%6), checkPath("c"): checkVariant("c", (s/36)%6)}
 	let mut out = []Map[string, string]{state}
 	let mut r = s/216 + 1
@@ -1328,7 +1328,7 @@ func editsOf(seed int, steps int) []Map[string, string] {
 // serial) print the same; and a second run with no edit parses nothing,
 // loads and checks no package and rewrites nothing.
 law CheckAllAgreesWithParts(seed int) {
-	let workers = []int{1, 2, 4}[(if seed < 0 { -seed } else { seed })%3]
+	let workers = []int{1, 2, 4}[(seed%3+3)%3]
 	let paths = []string{checkPath("a"), checkPath("b"), checkPath("c")}
 	let store = MemoryCheckStore()
 	let mut warm = fstest.NewMemory()

@@ -1,13 +1,9 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/driver
-import compiler/evict
-import compiler/nativelower
-import compiler/nativeplan
-import compiler/nativert
+import compiler/nb2/backend
 import compiler/syntax
 import compiler/testexec
-import exec
 import filepath
 import fs
 import option
@@ -18,26 +14,35 @@ let nativePlatform = "linux/amd64"
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
-// refusalText is a native refusal as build and run print it: the stage
-// that refused, the kind it does not lower, and why.
-func refusalText(n nativeplan.NotLowered) string {
-	"native route refused: " + n.Stage + " " + n.Kind + ": " + n.Why
+// NotBuilt is a program build and run do not make an executable of, and
+// why: the direct backend's own refusal (compiler/nb2/backend), or the
+// command's (a platform it does not link, a file it cannot read or write).
+type NotBuilt { Why string }
+
+// refusalText is a native refusal as build and run print it.
+func refusalText(n NotBuilt) string {
+	"native route refused: " + n.Why
 }
+
+// nativeSource is a package as the build reads it to find the program's
+// packages: its import path, its files as the check displays them, and
+// their texts.
+type nativeSource { Path string, Files []string, Texts []string }
 
 // readSources is the package of import path path in dir as the native
 // route reads it: its admitted files, each named as the check displays it.
-func readSources(workDir string, path string, files []string) nativelower.Source fails nativeplan.NotLowered needs fs.Files {
+func readSources(workDir string, path string, files []string) nativeSource fails NotBuilt needs fs.Files {
 	let mut names = []string{}
 	let mut texts = []string{}
 	for f in files {
 		let text = fs.Files.ReadFile(f) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return nativeplan.Refuse("read", "file", "cannot read \(f)")
+			return NotBuilt{Why: "read file: cannot read \(f)"}
 		}
 		names = names.Append(displayPath(workDir, f))
 		texts = texts.Append(text)
 	}
-	nativelower.Source{Path: path, Files: names, Texts: texts}
+	nativeSource{Path: path, Files: names, Texts: texts}
 }
 
 func displayPath(workDir string, full string) string {
@@ -74,7 +79,7 @@ func importDir(store driver.PkgStore, id uint32, imp string, stdDir string) opti
 	option.None
 }
 
-func importsOf(src nativelower.Source) []string {
+func importsOf(src nativeSource) []string {
 	let mut files = []bind.File{}
 	for i, text in src.Texts {
 		files = files.Append(bind.File{Name: src.Files[i], Parsed: syntax.Parse(text)})
@@ -86,12 +91,12 @@ func importsOf(src nativelower.Source) []string {
 // root first, then every package its imports reach, from the module or
 // std, each with its folder. An import no folder holds is left out: the
 // check refuses it by name.
-func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]nativelower.Source, []string) fails nativeplan.NotLowered needs fs.Files {
+func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]nativeSource, []string) fails NotBuilt needs fs.Files {
 	if driver.PackageCount(store) == uint32(0) {
-		return nativeplan.Refuse("read", "package", "no package to build")
+		return NotBuilt{Why: "read package: no package to build"}
 	}
 	let root = try readSources(workDir, driver.PackagePath(store, uint32(0)), driver.PackageFiles(store, uint32(0)))
-	let mut out = []nativelower.Source{root}
+	let mut out = []nativeSource{root}
 	let mut dirs = []string{driver.PackageDir(store, uint32(0))}
 	let mut seen = Map[string, bool]{}.Put(root.Path, true)
 	let mut at = 0
@@ -120,7 +125,7 @@ func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]na
 // package: its folder and the folder of every package of its module its
 // imports reach (std's are the check's own), so the check sees the whole
 // program the build lowers.
-func programTargets(store driver.PkgStore, workDir string) []string fails nativeplan.NotLowered needs fs.Files {
+func programTargets(store driver.PkgStore, workDir string) []string fails NotBuilt needs fs.Files {
 	let stdDir = resolveStdDir("", store.Root, workDir)
 	let (_, dirs) = try programPackages(store, workDir, stdDir)
 	let mut out = []string{}
@@ -132,177 +137,50 @@ func programTargets(store driver.PkgStore, workDir string) []string fails native
 	out
 }
 
-// programObjects lowers the program the build's check loaded (loaded,
-// the root at import path root) natively (nativelower.BuildChecked): one
-// ELF64 object per package, the root's with the C-ABI main of its entry.
-// The front takes the check's program and runs no check of its own.
-func programObjects(loaded load.Program, root string) [][]byte fails nativeplan.NotLowered {
-	try nativelower.BuildChecked(loaded, root)
-}
-
-func envValue(environ []string, name string) string {
-	for kv in environ {
-		if strings.HasPrefix(kv, name+"=") {
-			return kv[name.Len()+1 : kv.Len()]
-		}
+// nativeExterns is std's native.externs text, the extern table the direct
+// backend lowers std's host calls with; empty when no std is found.
+func nativeExterns(stdDir string) string needs fs.Files {
+	if stdDir == "" {
+		return ""
 	}
-	""
-}
-
-// runtimeCacheRoot is where the compiled runtime objects are kept: the
-// store (runtimeStoreRoot), else the build's own folder.
-func runtimeCacheRoot(environ []string, workDir string) string {
-	let root = runtimeStoreRoot(environ)
-	if root != "" {
-		return filepath.Join([]string{root, "nativert"})
-	}
-	filepath.Join([]string{workDir, ".ergo-build", "nativert"})
-}
-
-// nativeStore is the store the runtime objects are written to, on disk.
-func nativeStore(environ []string, disk evict.Disk) evict.Store {
-	evict.Open(disk, runtimeStoreRoot(environ), envValue(environ, evict.CapVariable))
-}
-
-// runtimeStoreRoot is the store the runtime objects are kept in:
-// ERGO_CACHE, XDG_CACHE_HOME/ergo or HOME/.cache/ergo, else "" (none).
-func runtimeStoreRoot(environ []string) string {
-	let explicit = envValue(environ, "ERGO_CACHE")
-	if explicit != "" {
-		return explicit
-	}
-	let xdg = envValue(environ, "XDG_CACHE_HOME")
-	if xdg != "" {
-		return filepath.Join([]string{xdg, "ergo"})
-	}
-	let home = envValue(environ, "HOME")
-	if home != "" {
-		return filepath.Join([]string{home, ".cache", "ergo"})
-	}
-	""
-}
-
-// runtimeKey is the content key of the runtime's objects: every C file
-// and header the build compiles and the flags it compiles them with.
-func runtimeKey() string {
-	let mut files = []testexec.EmittedFile{testexec.EmittedFile{Path: "flags", Content: strings.Join(nativert.FreestandingFlags(), "\n")}}
-	for h in nativert.Headers() {
-		files = files.Append(testexec.EmittedFile{Path: "h/" + h.Name, Content: h.Bytes.Text()})
-	}
-	for s in nativert.Freestanding() {
-		files = files.Append(testexec.EmittedFile{Path: "rt/" + s.Name, Content: s.Bytes.Text()})
-	}
-	for s in nativert.FreeScheduler() {
-		files = files.Append(testexec.EmittedFile{Path: "sched/" + s.Name, Content: s.Bytes.Text()})
-	}
-	testexec.EmittedDigest(files)
-}
-
-func ensureWritten(path string, text string) int64 fails nativeplan.NotLowered needs fs.Files | fs.Writes {
-	let have = fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
-	if have == text {
-		return int64(0)
-	}
-	fs.Writes.WriteFile(path, text) catch {
+	fs.Files.ReadFile(filepath.Join([]string{stdDir, "native.externs"})) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return nativeplan.Refuse("runtime", "write", "cannot write \(path)")
+		""
 	}
-	int64(text.Len())
 }
 
-// compiledPart is the objects of the runtime part srcs, compiled in dir
-// with the C compiler (cc on the PATH) once per content key: an object
-// already in dir is read, not compiled again.
-func compiledPart(dir string, srcs []nativert.Source, envMap Map[string, string], st evict.Store) [][]byte fails nativeplan.NotLowered needs exec.Runner | fs.Files | fs.Writes {
-	fs.Writes.MkdirAll(dir) catch {
-	case fs.Denied | fs.Failed:
-		return nativeplan.Refuse("runtime", "write", "cannot create \(dir)")
-	}
-	let mut wrote = int64(0)
-	for h in nativert.Headers() {
-		wrote = wrote + try ensureWritten(filepath.Join([]string{dir, h.Name}), h.Bytes.Text())
-	}
-	for s in srcs {
-		if !strings.HasSuffix(s.Name, ".c") {
-			wrote = wrote + try ensureWritten(filepath.Join([]string{dir, s.Name}), s.Bytes.Text())
-		}
-	}
-	let mut objs = [][]byte{}
-	for s in srcs {
-		if !strings.HasSuffix(s.Name, ".c") {
-			continue
-		}
-		let src = filepath.Join([]string{dir, s.Name})
-		let obj = strings.TrimSuffix(src, ".c") + ".o"
-		let have = fs.Files.ReadFile(obj) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
-		if have != "" {
-			objs = objs.Append(have.Bytes())
-			continue
-		}
-		wrote = wrote + try ensureWritten(src, s.Bytes.Text())
-		let args = nativert.FreestandingFlags().Concat([]string{"-c", "-o", obj, src})
-		let res = exec.Runner.Run(exec.New("cc", args).WithDir(dir).WithEnvFrom(envMap)) catch {
-		case exec.NotFound:
-			return nativeplan.Refuse("runtime", "cc", "the native runtime is compiled by a C compiler, and no cc is on the PATH")
-		case exec.Denied as d:
-			return nativeplan.Refuse("runtime", "cc", "\(d.Name): execution denied")
-		case exec.Failed as f:
-			return nativeplan.Refuse("runtime", "cc", "\(f.Name): \(f.Reason)")
-		}
-		if res.Status != 0 {
-			return nativeplan.Refuse("runtime", "cc", "cc \(s.Name): "+strings.TrimSpace(res.Stderr))
-		}
-		let built = fs.Files.ReadFile(obj) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			return nativeplan.Refuse("runtime", "cc", "cc wrote no \(obj)")
-		}
-		wrote = wrote + int64(built.Len())
-		objs = objs.Append(built.Bytes())
-	}
-	// What this part wrote under the store root may take it over its cap.
-	evict.Wrote(st, wrote)
-	objs
-}
-
-// runtimeObjects are compiler/nativert's freestanding runtime and its
-// scheduler compiled to objects, kept under the cache root by content.
-func runtimeObjects(environ []string, workDir string, envMap Map[string, string], st evict.Store) [][]byte fails nativeplan.NotLowered needs exec.Runner | fs.Files | fs.Writes {
-	let cache = runtimeCacheRoot(environ, workDir)
-	let dir = filepath.Join([]string{cache, runtimeKey()})
-	let rt = try compiledPart(filepath.Join([]string{dir, "rt"}), nativert.Freestanding(), envMap, st)
-	rt.Concat(try compiledPart(filepath.Join([]string{dir, "sched"}), nativert.FreeScheduler(), envMap, st))
-}
-
-// nativeEmitted is the digest of the objects the native route lowers the
-// program of store to: what a build links, before the runtime joins it.
-func nativeEmitted(loaded load.Program, root string, platform string) string fails nativeplan.NotLowered {
+// nativeImage is the executable the direct backend (compiler/nb2/backend)
+// makes of the program the build's check loaded (loaded, the root at
+// import path root), linked with the prebuilt runtime: the check's program
+// goes in as it is, so nothing is checked twice.
+func nativeImage(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
 	if platform != nativePlatform {
-		return nativeplan.Refuse("link", "platform", "the native route links \(nativePlatform) only, not \(platform)")
+		return NotBuilt{Why: "link platform: the native route links \(nativePlatform) only, not \(platform)"}
 	}
-	let mut files = []testexec.EmittedFile{}
-	for i, o in try programObjects(loaded, root) {
-		files = files.Append(testexec.EmittedFile{Path: "\(i).o", Content: o.Text()})
+	backend.Direct.Build(loaded, root, nativeExterns(stdDir)) catch {
+	case backend.Refused as r:
+		return NotBuilt{Why: r.Why}
 	}
-	testexec.EmittedDigest(files)
 }
 
-// nativeExecutable builds the program of store on the native route and
-// writes it to out: lowered (programObjects), linked in process with the
-// runtime's objects (nativelower.LinkProgram) and written only when every
-// stage built it. A refusal writes nothing.
-func nativeExecutable(loaded load.Program, root string, workDir string, environ []string, platform string, out string, st evict.Store) fails nativeplan.NotLowered needs exec.Runner | fs.Files | fs.Writes {
-	if platform != nativePlatform {
-		return nativeplan.Refuse("link", "platform", "the native route links \(nativePlatform) only, not \(platform)")
-	}
-	let objs = try programObjects(loaded, root)
-	let rt = try runtimeObjects(environ, workDir, envListToMap(testexec.BoundedChildEnv(environ, uint64(0))), st)
-	let image = try nativelower.LinkProgram(objs, rt)
+// nativeEmitted is the digest of the executable the direct backend makes
+// of the program (nativeImage).
+func nativeEmitted(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
+	let image = try nativeImage(loaded, root, stdDir, platform)
+	testexec.EmittedDigest([]testexec.EmittedFile{testexec.EmittedFile{Path: "image", Content: image}})
+}
+
+// nativeExecutable builds the program on the native route (nativeImage)
+// and writes it to out, only when the backend built it. A refusal writes
+// nothing.
+func nativeExecutable(loaded load.Program, root string, stdDir string, platform string, out string) fails NotBuilt needs fs.Files | fs.Writes {
+	let image = try nativeImage(loaded, root, stdDir, platform)
 	fs.Writes.MkdirAll(filepath.Dir(out)) catch {
 	case fs.Denied | fs.Failed:
-		return nativeplan.Refuse("write", "output", "cannot create \(filepath.Dir(out))")
+		return NotBuilt{Why: "write output: cannot create \(filepath.Dir(out))"}
 	}
-	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
+	fs.Writes.WriteFileMode(out, image, exeMode) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return nativeplan.Refuse("write", "output", "cannot write \(out)")
+		return NotBuilt{Why: "write output: cannot write \(out)"}
 	}
 }

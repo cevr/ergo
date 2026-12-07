@@ -23,9 +23,9 @@ import (
 // standard input and environment, in an empty working directory, and
 // holds its standard output, standard error and exit status to the case's
 // recorded files, which the built program matches (scripts/examples). A
-// case's setup.sh runs as the examples runner runs it, with sh in an empty
-// directory that is also $HOME, and the tree it leaves seeds the
-// simulated file system (setupFiles). A ts program's case (Bun runs it,
+// case's setup.sh runs as the examples runner runs it: sh in an empty
+// directory that is also $HOME, with the case's own environment lines, and
+// the tree it leaves seeds the simulated file system (setupFiles). A ts program's case (Bun runs it,
 // and drives the built program), a setup that leaves what the simulated
 // file system does not hold (a special file), and a run that reaches a form the evaluator
 // does not run are listed and counted, never passed; any other difference
@@ -99,7 +99,7 @@ func TestEvalAgreesOnExamples(t *testing.T) {
 					var files []eval.File
 					if g.setup {
 						var why string
-						files, why = setupFiles(t, filepath.Join(dir, "cases", c.Name()))
+						files, why = setupFiles(t, filepath.Join(dir, "cases", c.Name()), g.env)
 						if why != "" {
 							skips[why] = append(skips[why], label)
 							return
@@ -227,25 +227,31 @@ func disagreement(g golden, got eval.Exit) string {
 	return strings.Join(what, "; ")
 }
 
-// setupFiles runs the case's setup.sh as the examples runner does (sh
-// with the case directory as $1, in an empty directory that is $HOME) and
-// returns the tree it leaves, relative to that directory. why names what
-// the simulated file system cannot hold (a special file),
+// setupFiles runs the case's setup.sh as the examples runner does
+// (cases.Exec: sh with the case directory as $1, in an empty directory
+// that is $HOME, with the case's environment lines) and returns the tree it
+// leaves, relative to that directory. The case's own identity, a git
+// commit's author and committer among them, is in those lines: no setup
+// reads the host's git configuration, and this runner's HOME is empty
+// (examples/work/cases was red here on a host with no global identity).
+// why names what the simulated file system cannot hold (a special file),
 // or the setup's failure; files is then nil.
-func setupFiles(t *testing.T, caseDir string) (files []eval.File, why string) {
+func setupFiles(t *testing.T, caseDir string, env []string) (files []eval.File, why string) {
 	t.Helper()
 	work := t.TempDir()
 	cmd := exec.Command("sh", filepath.Join(caseDir, "setup.sh"), caseDir)
 	cmd.Dir = work
+	cmd.Env = append([]string{"HOME=" + work}, env...)
+	if p, ok := os.LookupEnv("PATH"); ok {
+		cmd.Env = append([]string{"PATH=" + p}, cmd.Env...)
+	}
 	// git commit starts a detached `git maintenance run --auto` (git 2.47
 	// on), which outlives setup.sh and takes and drops
 	// .git/objects/maintenance.lock while the walk below reads the tree:
 	// a race that failed the walk's lstat now and then (MX-EVSLOT). The
-	// setup's git runs no maintenance.
-	cmd.Env = []string{"HOME=" + work, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0"}
-	if p, ok := os.LookupEnv("PATH"); ok {
-		cmd.Env = append(cmd.Env, "PATH="+p)
-	}
+	// setup's git runs no maintenance. Only this runner walks the tree
+	// while a detached git may still run, so only this runner needs it.
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := proclimit.Run(cmd, proclimit.DefaultLimit); err != nil {

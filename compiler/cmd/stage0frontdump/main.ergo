@@ -1,4 +1,5 @@
 import compiler/contentmap
+import compiler/driver
 import compiler/front
 import compiler/lawcache
 import compiler/stage0front
@@ -311,9 +312,9 @@ func runAssetsMode(cfg cliConfig) string {
 	let cErr = stage0front.CompanionPatternProblem(cfg.cases)
 	let (mp, mf, splitOK) = stage0front.SplitMapperSpec(cfg.pkg)
 	let modText = "module app\nmap *.sql gen/sql.Compile\n"
-	let rules = contentmap.ParseMapRules(modText) catch {
+	let rules = driver.ParseMapRules(modText) catch {
 	case _:
-		[]contentmap.MapRule{}
+		[]driver.MapRule{}
 	}
 	let matched = stage0front.MatchAssetForPath(rules, cfg.dir) != option.None
 	"{\"patternErr\":" + jsonString(pErr) + ",\"companionErr\":" + jsonString(cErr) + ",\"splitOK\":" + jsonBool(splitOK) + ",\"mapperPkg\":" + jsonString(mp) + ",\"mapperFunc\":" + jsonString(mf) + ",\"matched\":" + jsonBool(matched) + "}"

@@ -106,7 +106,11 @@ func writeOneModule(t *testing.T, seed uint64) oneModule {
 			fmt.Fprintf(&b, "\ntest D%d {\n\tlet s = testing.Script[%s]{}\n\tlet n = with context { %s: s } { %s.Get(\"a\") }\n\tassert n == 0\n}\n", i, photos, photos, photos)
 			m.reaches["defect"] = true
 		case i == defect:
-			fmt.Fprintf(&b, "\nfunc at%d(xs []int, i int) int { xs[i] }\n\ntest D%d { assert at%d([]int{}, 1) == 0 }\n", i, i, i)
+			// A package-init defect: it stops this package's run before
+			// any test, and so the module run (docs/decisions.md
+			// 2026-12-06). A test's body defect would let the later
+			// packages run.
+			fmt.Fprintf(&b, "\nfunc at%d(xs []int, i int) int { xs[i] }\n\nlet bad%d = at%d([]int{}, 1)\n", i, i, i)
 			m.reaches["defect"] = true
 		}
 		name := fmt.Sprintf("p%d/p.ergo", i)
@@ -138,8 +142,9 @@ func writeOneModule(t *testing.T, seed uint64) oneModule {
 // programs of packages, `ergo test DIR/...`, which checks the module once
 // and runs one test binary, prints for each package what `ergo test` of
 // that package alone prints, writes the same receipt, and exits as the
-// recursive command's rule reads the packages' own exits (a defect stops
-// the run). The packages' own runs are the reference: each builds its own
+// recursive command's rule reads the packages' own exits (a package-init
+// defect stops the run; a test's or law's body defect lets it go on). The
+// packages' own runs are the reference: each builds its own
 // test binary. It builds Go because the claim is about the linked test
 // binary's reports, receipts and exit status, which no in-process check
 // produces. A failing seed prints the program and the replay command.
@@ -148,8 +153,8 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 	bin := buildTestCLI(t)
 	reached := map[string]bool{}
 	defer func() {
-		// The seeds reach a failed test, a refuted law and a defect,
-		// which stops the run before later packages.
+		// The seeds reach a failed test, a refuted law and a package-init
+		// defect, which stops the run before later packages.
 		for _, branch := range []string{"fail", "refuted", "defect", "escaped import", "escape in an imported package", "record in an imported package", "defect in an imported package", "script defect in an imported package", "script defect over an imported type"} {
 			if !reached[branch] {
 				t.Errorf("no seed reaches a %s; choose seeds that do", branch)
@@ -186,7 +191,13 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 				wantErr.WriteString(withoutBuildNote(errText))
 				if code > 1 {
 					wantCode = code
-					break
+					// A body defect reaches the run's summary and the
+					// run goes on (docs/decisions.md 2026-12-06); a
+					// package-init defect stops before it.
+					if !reachedSummary([]byte(out)) {
+						break
+					}
+					continue
 				}
 				wantCode = max(wantCode, code)
 			}

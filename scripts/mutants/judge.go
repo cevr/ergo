@@ -62,6 +62,15 @@ func selected(jobs []Job) []item {
 	return items
 }
 
+// journalVerdict answers the verdict an earlier run of the tree wrote for
+// the row it, and whether the journal holds one.
+func journalVerdict(jr *journal, it item) (Result, bool) {
+	if r, ok := jr.results[resultKey(it.ledger, it.m.Name)]; ok {
+		return r, true
+	}
+	return Result{}, false
+}
+
 // judgeAll judges the selected rows of jobs: those the journal holds are
 // taken from it, the rest in phase A and, where still open, phase B.
 func (e *engine) judgeAll(ctx context.Context, jobs []Job) ([]Result, error) {
@@ -74,7 +83,7 @@ func (e *engine) judgeAll(ctx context.Context, jobs []Job) ([]Result, error) {
 	e.base = jr.baselines
 	var pending []int
 	for i, it := range items {
-		if r, ok := jr.results[resultKey(it.ledger, it.m.Name)]; ok {
+		if r, ok := journalVerdict(jr, it); ok {
 			results[i] = r
 			continue
 		}
@@ -164,6 +173,77 @@ func (e *engine) judgeAll(ctx context.Context, jobs []Job) ([]Result, error) {
 	err = errors.Join(err, journalErr, ctx.Err())
 	complete := err == nil && !slices.ContainsFunc(results, func(r Result) bool { return r.Status == "" })
 	return results, errors.Join(err, jr.close(complete))
+}
+
+// judgeNamedOnly judges every selected row of jobs by the tests it names
+// alone: phase A, without the coverage pass or phase B. Each named test
+// runs once on the unmutated tree, then on the row's mutated copy; a row
+// its named tests do not kill keeps the empty status (open), and the caller
+// refuses it. A row whose edit no longer applies is stale, as in judgeAll.
+func judgeNamedOnly(ctx context.Context, cfg Config, jobs []Job) ([]Result, error) {
+	e, err := newEngine(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var ledgers []string
+	for _, j := range jobs {
+		ledgers = append(ledgers, j.Path)
+	}
+	if err := e.load(ledgers); err != nil {
+		return nil, err
+	}
+	items := selected(jobs)
+	results := make([]Result, len(items))
+	jr, err := e.openJournal()
+	if err != nil {
+		return nil, err
+	}
+	e.base = jr.baselines
+	var pending []int
+	for i, it := range items {
+		if r, ok := journalVerdict(jr, it); ok {
+			results[i] = r
+			continue
+		}
+		pending = append(pending, i)
+	}
+	var mu sync.Mutex
+	var journalErr error
+	finish := func(i int, r Result) {
+		r.Ledger = items[i].ledger
+		if ctx.Err() != nil {
+			// A verdict that lands as the run stops may rest on a child the
+			// stop cut: the next run judges the row again.
+			r.Status, r.Detail = "", "interrupted"
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		results[i] = r
+		if r.Status == "" {
+			return // open: no verdict to keep
+		}
+		if err := jr.add(journalEntry{Result: &r}); err != nil && journalErr == nil {
+			journalErr = err
+		}
+	}
+	runErr := e.baselines(ctx, items, pending, jr)
+	if runErr == nil {
+		runErr = e.each(ctx, pending, func(w *worker, i int) {
+			// more (a row still open after its named tests) is the report's
+			// survivor: this path never prepares coverage or runs phase B.
+			r, _ := w.judgeNamed(ctx, items[i].m)
+			finish(i, r)
+		})
+	}
+	// Anything a child left that its own end did not stop ends with the run.
+	reapAfter("")
+	for _, w := range e.workers {
+		runErr = errors.Join(runErr, w.err, e.verifyCopy(w.root, w.touched))
+	}
+	runErr = errors.Join(runErr, journalErr, ctx.Err())
+	complete := runErr == nil && !slices.ContainsFunc(results, func(r Result) bool { return r.Status == "" })
+	runErr = errors.Join(runErr, jr.close(complete))
+	return results, runErr
 }
 
 // workerPool makes the Workers copies of the checkout, once.

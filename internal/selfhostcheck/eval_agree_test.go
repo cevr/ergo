@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/evalgen"
 	"github.com/cevr/ergo/internal/opcount"
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/eval"
@@ -348,7 +349,7 @@ test SkippedCase {
 }
 `, false),
 
-		singlePkgCase("defect_stops_following", `
+		singlePkgCase("body_defect_following_runs", `
 func zZero() int { 0 }
 
 test FirstPasses {
@@ -359,11 +360,25 @@ test SecondDefects {
 	assert (1 / zZero()) == 0
 }
 
-test ThirdNotRun {
+test ThirdRuns {
 	assert true
 }
 
-law FourthLawNotRun() { true }
+law FourthLawRuns() { true }
+`, false),
+
+		singlePkgCase("init_defect_stops_following", `
+let bad = []int{}[1]
+
+test FirstCarriesInitDefect {
+	assert bad == 0
+}
+
+test SecondNotRun {
+	assert true
+}
+
+law ThirdLawNotRun() { true }
 `, false),
 
 		singlePkgCase("cow_nested_place_assign", `
@@ -1087,6 +1102,13 @@ func TestCompilerEvalAgrees(t *testing.T) {
 		for _, mc := range multiCases {
 			runEvalCaseParity(t, ctx, bin, []evalCase{mc}, false, 1_000_000, 256)
 		}
+	})
+	t.Run("generated_nested_exit", func(t *testing.T) {
+		var cases []evalCase
+		for _, p := range evalgen.All() {
+			cases = append(cases, singlePkgCase(p.Name, p.Source, true))
+		}
+		runEvalCaseParity(t, ctx, bin, cases, true, 1_000_000, 256)
 	})
 }
 

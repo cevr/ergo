@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 	"github.com/cevr/ergo/runtime/rt"
 	v1http "github.com/cevr/ergo/runtime/v1/http"
 )
@@ -52,7 +53,10 @@ func TestHTTPPolicyAgreesWithRuntime(t *testing.T) {
 			funcs[p.Path+"."+f.Name] = f
 		}
 	}
-	in := &interp{budget: DefaultBudget(), host: &host{}}
+	in := &interp{budget: DefaultBudget(), root: pkg, files: map[syntax.Decl]*syntax.File{}, initials: map[*check.TypeName]Value{}, host: &host{}}
+	if f := in.initialize(pkg); f != nil {
+		t.Fatalf("initializers: %s", f.reason)
+	}
 	fr := in.newFrame(pkg, pkg.Tests[0].Decl)
 	call := func(name string, args ...Value) string {
 		in.steps, in.bytes = 0, 0

@@ -1,0 +1,38 @@
+// package prog
+
+// selffamily: the shapes that could break a self-update whose receiver is
+// taken out of its place after its operands (T-OPUS-NATIVE-APPEND-COST
+// r2): (a) an operand replaces a prefix of the chain; (b) an operand reads
+// the place through a closure made before the statement; (c) the update
+// in a loop over the place's own field. Left to right, the place and its
+// chain are read before the operands and stored back after the update,
+// as fieldorder is (selffamily.want).
+type A { b []int, k int }
+
+type P { a A, xs []int }
+
+func g(p mut P) int {
+	p.a = A{b: []int{100}, k: 7}
+	5
+}
+
+func show(xs []int) string {
+	let mut out = ""
+	for i, x in xs {
+		out = out + (if i > 0 { " " } else { "" }) + "\(x)"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut p = P{a: A{b: []int{1}, k: 1}, xs: []int{1, 2}}
+	p.a.b = p.a.b.Append(g(&p))
+	let ra = "\(show(p.a.b)) k \(p.a.k)"
+	let f = func() int { p.xs.Len()*10 + p.xs[p.xs.Len()-1] }
+	p.xs = p.xs.Append(f())
+	let rb = show(p.xs)
+	for x in p.xs {
+		p.xs = p.xs.Append(x + 100)
+	}
+	"a \(ra) | b \(rb) | c \(show(p.xs)) | argc \(argc)"
+}

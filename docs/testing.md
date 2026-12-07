@@ -82,11 +82,14 @@ one does. Both tiers draw a property's or a law's cases from the same
 
 The test binary answers the whole package (tier 2) when the evaluator
 leaves any obligation undecided: a run that outgrows its budget of steps,
-a skip line or a provider note, a defect (the binary stops at one), a
-machine's reachability law, a failure the evaluator does not write in the
-binary's words, or a host it does not have. `--native` always runs the
-binary; the gate and CI use it. So do `--receipt`, `--explore`, a
-schedule search and the selections `--law`, `--skip-law` and `--run`.
+a skip line or a provider note, a defect while the package initializes
+(the binary stops before its summary), a machine's reachability law, a
+failure the evaluator does not write in the binary's words, or a host it
+does not have. `--native` always runs the
+binary; the gate and CI use it. So do `--receipt`, `--explore` and a
+schedule search, and `--skip-law`. A run that selects one law (`--law`) or
+one test or law (`--run`) asks the evaluator first, as a whole run does,
+so its replay line runs the route that refuted it ([Laws](#laws)).
 `ergo test DIR/...` still runs the module's one test binary (TEST-one).
 `TestTiersAgree` (internal/stage0/eval) holds `ergo test` to
 `ergo test --native`: the same output but the marks, the same exit status
@@ -157,7 +160,9 @@ for a `--run` name, and `FAIL no law NAME in this package (--law)` (exit 1)
 for a `--law` name. This holds for one package and for `./...`; only a
 schedule search (`--explore dfs|pct|random`) still builds it. An assertion or law
 failure does not hide later packages: the command exits 1 if any selected package
-failed. A defect or signal stops the run and keeps its status. `--seed`, `-work`
+failed. A defect in a test's or law's body does not hide them either; a
+defect while a package initializes, or a signal, stops the run and keeps
+its status. `--seed`, `-work`
 and target options keep their per-package meaning. Recursive check writes one
 JSON check envelope per package, one per line, and exits 1 if any failed.
 
@@ -363,9 +368,9 @@ fresh-reads-law-verdicts.
 | --- | --- |
 | 0 | every test passed |
 | 1 | at least one test failed; the other tests still ran |
-| 2 | a defect (a Go panic, for example a division by zero) stopped the run |
+| 2 | a defect happened (a Go panic, for example a division by zero), or the invocation was invalid |
 
-A defect is not a failed assert. The runner prints the test's `FAIL` line, `FAIL Divides: a defect, which stops the run`, then the runtime's report of every reason with the Ergo frames, and stops: no later test runs.
+A defect is not a failed assert. It fails its own test or law only: the runner prints `FAIL Divides: defect: runtime error: integer divide by zero at tests.ergo:12:2`, the later tests and laws run, and the run exits 2. The evaluator and the self-hosted runner name the faulting expression's column; the built Go-route binary names its line and prints column 0, since a Go panic's stack keeps no column (the direct backend's test binary owns its fault sites and must carry the column). A defect while the package initializes, before any test runs, stops the run with the runtime's report and exit 2.
 
 ## Builds
 
@@ -477,7 +482,7 @@ The rules are the rules of `ergo test`, not a second test language:
 
 A skip is not a pass. A package whose obligations are all skipped is listed in full, and its summary status is `skipped`.
 
-**Budgets.** The work is bounded by counts, never by time. `--eval-steps N` is the number of steps, 1,000,000 by default: each evaluated node, call, loop turn, drawn value, copied element and machine step (each edge of a search is stepped once) costs a step before it is done, and a std function costs the bytes and elements Go's function reads (a substring reads none of its text, a prefix test its prefix). `--eval-bytes N` bounds the bytes of the values the evaluation builds, 64 MiB by default: a conservative count of the allocations, which is never freed, and not a measure of the process's memory. The call depth is at most 1024. `--seed N` selects the drawn cases, 1 by default, as for `ergo test`. Each option takes a positive decimal number (the seed may be 0); another value is an invalid invocation. The step and byte budgets bound the package's initializers and then each obligation apart, so an obligation that runs leaves the whole budget to the next. The step budget is each case's: a test with parameters or a law that runs n cases (100 drawn, or every listed value) may spend n times `--eval-steps` in all, spread over its cases as they need, so a property costs per case what a plain test costs (TP-BUILT-FAST); a test without parameters, a machine search and the initializers have one case's. When a budget runs out, the obligation in progress is `incomplete`, and the next one runs; when the initializers' budget runs out, the first obligation is `incomplete` and each later one is `not run`, with the budget in the reason. Neither is a pass. The `steps` and `bytes` of the evaluation are the whole run's; `stepsLimit` and `bytesLimit` bound each obligation.
+**Budgets.** The work is bounded by counts, never by time. `--eval-steps N` is the number of steps, 1,000,000 by default: each evaluated node, call, loop turn, drawn value, copied element and machine step (each edge of a search is stepped once) costs a step before it is done, and a std function costs the bytes and elements Go's function reads (a substring reads none of its text, a prefix test its prefix). `--eval-bytes N` bounds the bytes of the values the evaluation builds, 64 MiB by default: a conservative count of the allocations, which is never freed, and not a measure of the process's memory. The call depth is at most 1024. `--seed N` selects the drawn cases, 1 by default, as for `ergo test`. Each option takes a positive decimal number (the seed may be 0); another value is an invalid invocation. The step and byte budgets bound the package's initializers and then each obligation apart, so an obligation that runs leaves the whole budget to the next. The step budget is each case's: a test with parameters or a law that runs n cases (100 drawn, or every listed value) may spend n times `--eval-steps` in all, spread over its cases as they need, so a property costs per case what a plain test costs (TP-BUILT-FAST); a test without parameters, a machine search and the initializers have one case's. When a budget runs out, the obligation in progress is `incomplete`, and the next one runs; when the initializers' budget runs out, the first obligation is `incomplete` and each later one is `not run`, with the budget in the reason. When a later tier will run whatever the evaluator leaves undecided (`Budget.HandsOn`, set by `ergo test` and not by `ergo check`), the run stops at its first undecided obligation (each later one is `not run`) and caps each case at one case's share of steps. Neither is a pass. The `steps` and `bytes` of the evaluation are the whole run's; `stepsLimit` and `bytesLimit` bound each obligation.
 
 **Statuses and exit.** An obligation is `passed`, `refuted` (a false assert or law body, or an escaping typed failure; the run goes on), `defect` (it stops the run, and the later obligations are `not run`), `skipped`, `incomplete` or `not run`. The summary status is the worst: `defect`, `refuted`, `incomplete`, `skipped`, `passed`, or `none` when the package has no obligation. `ergo check` exits 2 on a defect, 1 on a refutation (or when the source does not check), and 0 otherwise. A skipped or incomplete obligation leaves the exit status 0, but the summary never reads `passed` for it.
 

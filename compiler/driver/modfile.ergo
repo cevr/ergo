@@ -16,12 +16,219 @@ func FormatParseError(e ParseError) string {
 	e.File + ":" + strconv.Itoa(e.Line) + ": " + e.Message
 }
 
-// ModFile describes a parsed ergo.mod manifest.
+// ModFile describes a parsed ergo.mod manifest: its module, ergo version,
+// trusted Go modules, claim feeds and map rules, in file order.
 type ModFile {
 	Name   string,
 	Ergo   string,
 	Trust  []string,
 	Claims []string,
+	Maps   []MapRule,
+}
+
+// MapRule represents one validated `map PATTERN PKG.FUNC [COMPANIONS...]` directive from ergo.mod.
+type MapRule {
+	Pattern    string,
+	MapperPkg  string,
+	MapperFunc string,
+	Companions []string,
+	Line       uint32,
+	Col        uint32,
+}
+
+// RuleParseError reports a malformed `map` directive or invalid glob/mapper spec in ergo.mod.
+type RuleParseError {
+	Line    uint32,
+	Col     uint32,
+	Message string,
+}
+
+func columnOfToken(line string, tok string) uint32 {
+	let idx = strings.Index(line, tok)
+	if idx >= 0 {
+		return uint32(idx + 1)
+	}
+	uint32(1)
+}
+
+func lastColumnOfToken(line string, tok string) uint32 {
+	let idx = strings.LastIndex(line, tok)
+	if idx >= 0 {
+		return uint32(idx + 1)
+	}
+	uint32(1)
+}
+
+func validateAssetPattern(raw string, cleaned string) string {
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, "\\") || strings.HasPrefix(cleaned, "..") || cleaned == "." {
+		return "invalid map pattern \"" + raw + "\": must be a relative path or glob inside the module"
+	}
+	let base = filepath.Base(cleaned)
+	if strings.HasSuffix(base, ".ergo") || base == "ergo.mod" || base == "ergo.laws" || base == "go.mod" {
+		return "invalid map pattern \"" + raw + "\": content mappers cannot override Ergo source or manifest files"
+	}
+	let _ = filepath.Match(cleaned, "test") catch {
+	case filepath.BadPattern:
+		return "invalid map pattern \"" + raw + "\": malformed glob syntax"
+	}
+	""
+}
+
+func validateCompanionPattern(raw string, cleaned string) string {
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, "\\") || strings.HasPrefix(cleaned, "..") || cleaned == "." {
+		return "invalid companion pattern \"" + raw + "\": must stay inside the module root"
+	}
+	let _ = filepath.Match(cleaned, "test") catch {
+	case filepath.BadPattern:
+		return "invalid companion pattern \"" + raw + "\": malformed glob syntax"
+	}
+	""
+}
+
+func isValidErgoIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		let isLower = c >= byte(97) && c <= byte(122)
+		let isUpper = c >= byte(65) && c <= byte(90)
+		let isUnderscore = c == byte(95)
+		let isDigit = c >= byte(48) && c <= byte(57)
+		if !(isLower || isUpper || isUnderscore || (i > 0 && isDigit)) {
+			return false
+		}
+	}
+	true
+}
+
+type specParseErr {
+	Msg string,
+}
+
+type splitSpec {
+	Pkg  string,
+	Func string,
+}
+
+func splitMapperSpec(spec string) splitSpec fails specParseErr {
+	let lastSlash = strings.LastIndex(spec, "/")
+	let tail = spec[(lastSlash + 1):spec.Len()]
+	let dot = strings.LastIndex(tail, ".")
+	if dot <= 0 || dot == tail.Len()-1 {
+		return specParseErr{Msg: "invalid mapper \"" + spec + "\" in ergo.mod: expected PKG.Func"}
+	}
+	let splitAt = lastSlash + 1 + dot
+	let pkgPath = spec[0:splitAt]
+	let fnName = spec[(splitAt + 1):spec.Len()]
+	if pkgPath == "" || !isValidErgoIdent(fnName) {
+		return specParseErr{Msg: "invalid mapper \"" + spec + "\" in ergo.mod: expected PKG.Func with a valid Ergo function name"}
+	}
+	for seg in strings.Split(pkgPath, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "\\") {
+			return specParseErr{Msg: "invalid mapper package path \"" + pkgPath + "\" in ergo.mod"}
+		}
+	}
+	splitSpec{Pkg: pkgPath, Func: fnName}
+}
+
+// ParseMapRules is the map rules of the ergo.mod text modText, in file
+// order (parseMapLine): the first malformed one fails.
+func ParseMapRules(modText string) []MapRule fails RuleParseError {
+	let lines = strings.Split(modText, "\n")
+	let mut out = []MapRule{}
+	for idx in 0..lines.Len() {
+		let fields = strings.Fields(stripLineComment(lines[idx]))
+		if fields.Len() > 0 && fields[0] == "map" {
+			out = out.Append(try parseMapLine(lines[idx], fields, uint32(idx+1)))
+		}
+	}
+	out
+}
+
+// parseMapLine is the rule of rawLine, line lineNum of an ergo.mod whose
+// words (comment stripped) are fields, the first "map": map PATTERN
+// PKG.FUNC [COMPANIONS...], its asset pattern, mapper and companion
+// patterns validated.
+func parseMapLine(rawLine string, fields []string, lineNum uint32) MapRule fails RuleParseError {
+	if fields.Len() < 3 {
+		return RuleParseError{Line: lineNum, Col: uint32(1), Message: "ergo.mod map line needs: map PATTERN PKG.FUNC [COMPANIONS...]"}
+	}
+	let rawPat = fields[1]
+	let cleanedPat = filepath.Clean(rawPat)
+	let patErr = validateAssetPattern(rawPat, cleanedPat)
+	if patErr != "" {
+		return RuleParseError{Line: lineNum, Col: columnOfToken(rawLine, rawPat), Message: patErr}
+	}
+	let spec = splitMapperSpec(fields[2]) catch { case specParseErr as spErr: return RuleParseError{Line: lineNum, Col: columnOfToken(rawLine, fields[2]), Message: spErr.Msg} }
+	let mut comps = []string{}
+	for ci in 3..fields.Len() {
+		let rawComp = fields[ci]
+		let cleanComp = filepath.Clean(rawComp)
+		let compErr = validateCompanionPattern(rawComp, cleanComp)
+		if compErr != "" {
+			return RuleParseError{Line: lineNum, Col: lastColumnOfToken(rawLine, rawComp), Message: compErr}
+		}
+		comps = comps.Append(cleanComp)
+	}
+	MapRule{Pattern: cleanedPat, MapperPkg: spec.Pkg, MapperFunc: spec.Func, Companions: comps, Line: lineNum, Col: columnOfToken(rawLine, "map")}
+}
+
+func matchesRulePattern(pattern string, relSlash string) bool {
+	let direct = filepath.Match(pattern, relSlash) catch {
+	case filepath.BadPattern:
+		false
+	}
+	if direct {
+		return true
+	}
+	if !strings.Contains(pattern, "/") {
+		let byBase = filepath.Match(pattern, filepath.Base(relSlash)) catch {
+		case filepath.BadPattern:
+			false
+		}
+		return byBase
+	}
+	false
+}
+
+// MatchAssetRule finds the first MapRule matching relSlash.
+func MatchAssetRule(rules []MapRule, relSlash string) option.Option[MapRule] {
+	for r in rules {
+		if matchesRulePattern(r.Pattern, relSlash) {
+			return option.Some[MapRule]{Value: r}
+		}
+	}
+	option.None
+}
+
+// MapRuleValidatesAndMatchesExact checks that valid ergo.mod map rules parse cleanly and match both relative and basename patterns.
+law MapRuleValidatesAndMatchesExact(stem string) {
+	if stem == "" || strings.Contains(stem, "/") || strings.Contains(stem, "\\") || strings.Contains(stem, ".") || strings.Contains(stem, " ") || strings.Contains(stem, "\t") || strings.Contains(stem, "\n") || strings.Contains(stem, "\r") || strings.Contains(stem, "*") || strings.Contains(stem, "?") || strings.Contains(stem, "[") {
+		return true
+	}
+	let modTxt = "module app\nmap *.sql app/sqlgen.MapSQL schema/*.sql\n"
+	let rules = ParseMapRules(modTxt) catch {
+	case RuleParseError:
+		return false
+	}
+	if rules.Len() != 1 {
+		return false
+	}
+	let matched = MatchAssetRule(rules, "queries/"+stem+".sql")
+	matched != option.None && IsRelativeAssetPath("./queries/"+stem+".sql") && AssetStem("queries/"+stem+".sql") == stem
+}
+
+// EscapePatternRejected ensures ParseMapRules rejects rooted paths, parent traversals, backslashes, and .ergo pattern overrides.
+law EscapePatternRejected(kind uint8) {
+	let sel = int(kind) % 4
+	let badPat = if sel == 0 { "/abs/*.sql" } else if sel == 1 { "../up/*.sql" } else if sel == 2 { "win\\*.sql" } else { "*.ergo" }
+	let modTxt = "module app\nmap " + badPat + " app/m.Map\n"
+	let got = ParseMapRules(modTxt) catch {
+	case RuleParseError:
+		return true
+	}
+	got.Len() < 0
 }
 
 // GoRequire describes one required module in go.mod.
@@ -95,6 +302,7 @@ func ParseModFile(text string, file string) ModFile fails ParseError {
 	let mut ergoVer = ""
 	let mut trust = []string{}
 	let mut claims = []string{}
+	let mut maps = []MapRule{}
 	for idx in 0..lines.Len() {
 		let lineNo = idx + 1
 		let stripped = stripLineComment(lines[idx])
@@ -130,6 +338,9 @@ func ParseModFile(text string, file string) ModFile fails ParseError {
 				return ParseError{File: file, Line: lineNo, Message: "claimfeed expects at least one argument"}
 			}
 			claims = claims.Append(stripped)
+		} else if head == "map" {
+			let r = parseMapLine(lines[idx], words, uint32(lineNo)) catch { case RuleParseError as e: return ParseError{File: file, Line: lineNo, Message: e.Message} }
+			maps = maps.Append(r)
 		} else {
 			return ParseError{File: file, Line: lineNo, Message: "unknown directive: " + head}
 		}
@@ -137,7 +348,7 @@ func ParseModFile(text string, file string) ModFile fails ParseError {
 	if !hasMod {
 		return ParseError{File: file, Line: 1, Message: "missing module directive"}
 	}
-	ModFile{Name: modName, Ergo: ergoVer, Trust: trust, Claims: claims}
+	ModFile{Name: modName, Ergo: ergoVer, Trust: trust, Claims: claims, Maps: maps}
 }
 
 // FormatModFile renders m in canonical ergo.mod form.
@@ -151,6 +362,13 @@ func FormatModFile(m ModFile) string {
 	}
 	for c in m.Claims {
 		out = out + c + "\n"
+	}
+	for r in m.Maps {
+		out = out + "map " + r.Pattern + " " + r.MapperPkg + "." + r.MapperFunc
+		for c in r.Companions {
+			out = out + " " + c
+		}
+		out = out + "\n"
 	}
 	out
 }
@@ -373,13 +591,15 @@ law ModFileRoundtrip(name string) {
 	if !IsValidModPath(name) {
 		return true
 	}
-	let m = ModFile{Name: name, Ergo: "1", Trust: []string{"example.com/dep"}, Claims: []string{}}
+	let rule = MapRule{Pattern: "q/*.sql", MapperPkg: name + "/gen", MapperFunc: "Map", Companions: []string{"schema/*.sql"}, Line: uint32(0), Col: uint32(0)}
+	let m = ModFile{Name: name, Ergo: "1", Trust: []string{"example.com/dep"}, Claims: []string{}, Maps: []MapRule{rule}}
 	let text = FormatModFile(m)
 	let parsed = ParseModFile(text, "ergo.mod") catch {
 	case ParseError:
 		return false
 	}
-	parsed.Name == m.Name && parsed.Ergo == m.Ergo && parsed.Trust.Len() == 1 && parsed.Trust[0] == "example.com/dep"
+	let back = if parsed.Maps.Len() == 1 { parsed.Maps[0] } else { return false }
+	parsed.Name == m.Name && parsed.Ergo == m.Ergo && parsed.Trust.Len() == 1 && parsed.Trust[0] == "example.com/dep" && back.Pattern == rule.Pattern && back.MapperPkg == rule.MapperPkg && back.MapperFunc == rule.MapperFunc && back.Companions == rule.Companions
 }
 
 test ParseModFileValidates {
@@ -394,19 +614,19 @@ test ParseModFileValidates {
 
 	let missing = ParseModFile("ergo 1\n", "ergo.mod") catch {
 	case ParseError:
-		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}}
+		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}, Maps: []MapRule{}}
 	}
 	assert missing.Name == "failed"
 
 	let dup = ParseModFile("module a\nmodule b\n", "ergo.mod") catch {
 	case ParseError:
-		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}}
+		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}, Maps: []MapRule{}}
 	}
 	assert dup.Name == "failed"
 
 	let bad = ParseModFile("module a/../b\n", "ergo.mod") catch {
 	case ParseError:
-		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}}
+		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}, Maps: []MapRule{}}
 	}
 	assert bad.Name == "failed"
 }

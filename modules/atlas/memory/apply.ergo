@@ -127,8 +127,93 @@ type EvBootReconciled {
 	SubagentTree       option.Option[SubagentTreeSnapshot],
 }
 
+// ProjectID uniquely identifies a project view aggregating durable threads in the log.
+type ProjectID string
+
+// ReasonContextFull indicates the session handed off because its context window filled up.
+type ReasonContextFull {}
+
+// ReasonLoginChanged indicates the session handed off across a credential/login boundary.
+type ReasonLoginChanged {}
+
+// ReasonModelChanged indicates the session handed off across a model boundary.
+type ReasonModelChanged {}
+
+// ReasonOperatorHandoff indicates an explicit operator or recovery handoff between sessions.
+type ReasonOperatorHandoff {}
+
+// HandoffReason classifies why one disposable session handed off to its successor.
+type HandoffReason = ReasonContextFull | ReasonLoginChanged | ReasonModelChanged | ReasonOperatorHandoff
+
+// ItemWake identifies a wake signal addressed to a durable thread.
+type ItemWake {}
+
+// ItemMonitor identifies a monitor subscription addressed to a durable thread.
+type ItemMonitor {}
+
+// ItemSubagentParentage identifies a parent-child subagent link addressed to a durable thread.
+type ItemSubagentParentage {}
+
+// ItemMail identifies a mail message addressed to a durable thread.
+type ItemMail {}
+
+// ItemQuestion identifies a question/answer item addressed to a durable thread.
+type ItemQuestion {}
+
+// ItemCommitment identifies an open commitment addressed to a durable thread.
+type ItemCommitment {}
+
+// ThreadItemKind enumerates the durable thread-addressed item classes that outlive disposable sessions.
+type ThreadItemKind = ItemWake | ItemMonitor | ItemSubagentParentage | ItemMail | ItemQuestion | ItemCommitment
+
+// EvTurnCommitted records a completed turn on a session within a thread.
+type EvTurnCommitted {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+}
+
+// EvSessionHandedOff records an explicit handoff boundary from Prev to Next on a thread.
+type EvSessionHandedOff {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+	Prev    handle.SessionID,
+	Next    handle.SessionID,
+	Reason  HandoffReason,
+}
+
+// EvThreadAddressed records a durable item (wake, monitor, parentage, mail, question, commitment) addressed to Thread.
+type EvThreadAddressed {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+	Kind    ThreadItemKind,
+	Key     string,
+	Value   string,
+}
+
+// EvFactRecorded records a cited fact derived during execution.
+type EvFactRecorded {
+	Project ProjectID,
+	Thread  handle.ThreadID,
+	Session handle.SessionID,
+	Key     string,
+	Value   string,
+}
+
+// EvFactSuperseded invalidates a prior cited fact (by Key and PriorSeq) and optionally records a replacement Value.
+type EvFactSuperseded {
+	Project  ProjectID,
+	Thread   handle.ThreadID,
+	Session  handle.SessionID,
+	Key      string,
+	PriorSeq int,
+	Value    string,
+}
+
 // Event is the closed union of committed domain events persisted in Atlas stores.
-type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped | EvPlanStepped | EvLandLeased | EvLandLeaseReleased | EvExperimentRecorded | EvMeasureSlotTaken | EvMeasureSlotGiven
+type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped | EvPlanStepped | EvLandLeased | EvLandLeaseReleased | EvExperimentRecorded | EvMeasureSlotTaken | EvMeasureSlotGiven | EvTurnCommitted | EvSessionHandedOff | EvThreadAddressed | EvFactRecorded | EvFactSuperseded
 
 // StoredEvent pairs a committed monotonic sequence number and CommandID with its Event.
 type StoredEvent {
@@ -470,6 +555,9 @@ func applySingleEvent(s State, ev Event) State {
 
 	case EvMeasureSlotGiven as e:
 		applyMeasureSlotGiven(s, e)
+
+	case EvTurnCommitted | EvSessionHandedOff | EvThreadAddressed | EvFactRecorded | EvFactSuperseded:
+		s
 	}
 }
 
@@ -518,4 +606,50 @@ law ReplayMatchesIncremental(a []StoredEvent, b []StoredEvent) {
 		combined = combined.Append(e)
 	}
 	Fold(combined) == ApplyAll(Fold(a), b)
+}
+
+func turnAbsSeed(seed int) int {
+	let r = seed % 1000003
+	if r < 0 { r + 1000003 } else { r }
+}
+
+func hasEvTurnCommitted(events []StoredEvent, proj ProjectID, thrd handle.ThreadID, sess handle.SessionID) bool {
+	for _, se in events {
+		match se.Event {
+		case EvTurnCommitted as tc:
+			if tc.Project == proj && tc.Thread == thrd && tc.Session == sess {
+				return true
+			}
+		case EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped | EvPlanStepped | EvLandLeased | EvLandLeaseReleased | EvExperimentRecorded | EvMeasureSlotTaken | EvMeasureSlotGiven | EvSessionHandedOff | EvThreadAddressed | EvFactRecorded | EvFactSuperseded:
+		}
+	}
+	false
+}
+
+// TurnEventsReplayToTheSameState verifies that replaying a seeded log holding turn events gives the state the live run reached.
+law TurnEventsReplayToTheSameState(seed int) {
+	let x = turnAbsSeed(seed)
+	let proj = ProjectID("proj-replay-\(x % 11)")
+	let thrd = handle.ThreadID("th-replay-\(x % 17)")
+	let s1 = handle.SessionID("s1-\(x)")
+	let s2 = handle.SessionID("s2-\(x)")
+	let store = New()
+	let mut live = InitialState()
+	let cmds = []Command{
+		CmdCommitTurn{Project: proj, Thread: thrd, Session: s1},
+		CmdAddressThread{Project: proj, Thread: thrd, Session: s1, Kind: ItemMail, Key: "m-\(x)", Value: "ready"},
+		CmdRecordFact{Project: proj, Thread: thrd, Session: s1, Key: "rule", Value: "v1-\(x)"},
+		CmdHandOffSession{Project: proj, Thread: thrd, Session: s1, Prev: s1, Next: s2, Reason: ReasonContextFull},
+		CmdSupersedeFact{Project: proj, Thread: thrd, Session: s2, Key: "rule", PriorSeq: 0, Value: "v2-\(x)"},
+		CmdCommitTurn{Project: proj, Thread: thrd, Session: s2},
+	}
+	for i, cmd in cmds {
+		let cid = CommandID("turn-replay-\(x)-\(i)")
+		let res = Execute(store, Envelope{ID: cid, Actor: "replay", AtMs: int64(100 + i), LeaseFence: option.None, Command: cmd}) catch { case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed: return false }
+		live = ApplyNewEvents(live, cid, res.Events)
+	}
+	let stored = Events(store, 0) catch { case StoreFailed: return false }
+	let snap = Snapshot(store) catch { case StoreFailed: return false }
+	let replayed = Fold(stored)
+	replayed == snap && live == snap && hasEvTurnCommitted(stored, proj, thrd, s1) && hasEvTurnCommitted(stored, proj, thrd, s2)
 }

@@ -1,0 +1,16 @@
+// stage0opt ARRAY: a fixed-length array lowers as a slice of its length
+// (lower/expr.go, arrayLowering): the zero value is n zero elements, Len is
+// n, and a copy is its own value.
+func sum(a [4]int) int {
+	let mut s = 0
+	for x in a { s = s + x }
+	s
+}
+
+func Main(argc int) string {
+	let z = [4]int{}
+	let mut a = [4]int{1, 2, 3, 4}
+	let b = a
+	a[0] = 9
+	if z.Len() == 4 && sum(a) == 18 && sum(b) == 10 { "ok\n" } else { "FAIL \(sum(a)) \(sum(b))\n" }
+}

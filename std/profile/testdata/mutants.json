@@ -32,6 +32,16 @@
       "to": "at+int(n) > r.Chains.Len()",
       "rule": "Whole bounds a chain length against the words left in Chains before converting it to int, so an oversized uint64 length answers false instead of faulting.",
       "killers": ["std/profile:law:WholeRejectsOversizedChainLen"]
+    },
+    {
+      "name": "profile-whole-converts-chain-length",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "std/profile/sample.ergo",
+      "decl": "Whole",
+      "from": "n > uint64(r.Chains.Len()-at)",
+      "to": "at+int(n) > r.Chains.Len()",
+      "rule": "A chain length past the words left, up to the largest word, makes a run not whole; it is compared as a word, never converted to an int first (a checked conversion faults past the largest int).",
+      "killers": ["std/profile:law:WholeCountsTheChains"]
     }
   ]
 }

@@ -1,4 +1,5 @@
 import compiler/contentmap
+import compiler/driver
 import compiler/front
 import compiler/lawcache
 import compiler/syntax
@@ -64,8 +65,8 @@ func SplitMapperSpec(spec string) (string, string, bool) {
 }
 
 // ParseMapRulesFromMod delegates map directive parsing and validation to compiler/contentmap.
-func ParseMapRulesFromMod(modText string) []MapRuleSpec fails contentmap.RuleParseError {
-	let rules = try contentmap.ParseMapRules(modText)
+func ParseMapRulesFromMod(modText string) []MapRuleSpec fails driver.RuleParseError {
+	let rules = try driver.ParseMapRules(modText)
 	let mut out = []MapRuleSpec{}
 	for r in rules {
 		out = out.Append(MapRuleSpec{
@@ -80,49 +81,51 @@ func ParseMapRulesFromMod(modText string) []MapRuleSpec fails contentmap.RulePar
 }
 
 // MatchAssetForPath matches relPath against parsed contentmap rules using compiler/contentmap.
-func MatchAssetForPath(rules []contentmap.MapRule, relPath string) option.Option[contentmap.MapRule] {
+func MatchAssetForPath(rules []driver.MapRule, relPath string) option.Option[driver.MapRule] {
 	let cleanRel = strings.ReplaceAll(filepath.Clean(relPath), "\\", "/")
-	contentmap.MatchAssetRule(rules, cleanRel)
+	driver.MatchAssetRule(rules, cleanRel)
 }
 
 // RunMappedFileAsset discovers companion files via compiler/contentmap and invokes RunFileAsset.
-func RunMappedFileAsset(fsys fs.Files, modRoot string, modName string, pkgDir string, pkgPath string, pkgRelPath string, rules []contentmap.MapRule, importFile string, line uint32, col uint32, cache lawcache.Store, useCache bool, buildID string, graph contentmap.PackageGraph, runner contentmap.MapperRunner) (contentmap.FileAssetResult, option.Option[string]) {
-	let discovered = contentmap.DiscoverAsset(fsys, contentmap.DiscoverRequest{
-		ModRoot:     modRoot,
-		ModName:     modName,
-		PackageDir:  pkgDir,
-		PackagePath: pkgPath,
-		ImportPath:  pkgRelPath,
-		Rules:       rules,
-	}) catch {
-	case p:
-		let msg = contentmap.FormatDiscoveryProblem(p)
-		return (contentmap.FileAssetResult{
-			Source: "",
-			Parsed: syntax.Parse(""),
-			Spans:  []content.SpanMapping{},
-			Record: contentmap.MapperRecord{
-				Target:     pkgRelPath,
-				Kind:       contentmap.FileMapper,
-				AssetPath:  pkgRelPath,
-				FileName:   importFile,
-				Line:       line,
-				Col:        col,
-				MapperPkg:  "",
-				MapperFunc: "",
-				MediaKind:  "asset",
-				CacheKey:   "",
-				CacheHit:   false,
-				Steps:      uint32(0),
-				BytesUsed:  uint32(0),
-				Generated:  "",
-				Spans:      []contentmap.SpanEntryRecord{},
-				Diags:      []contentmap.MapperDiagRecord{},
-				Decls:      []string{},
-			},
-			Diags:  []contentmap.ContentDiagnostic{},
-			Broken: true,
-		}, option.Some[string]{Value: msg})
+func RunMappedFileAsset(fsys fs.Files, modRoot string, modName string, pkgDir string, pkgPath string, pkgRelPath string, rules []driver.MapRule, importFile string, line uint32, col uint32, cache lawcache.Store, useCache bool, buildID string, graph contentmap.PackageGraph, runner contentmap.MapperRunner) (contentmap.FileAssetResult, option.Option[string]) {
+	let discovered = with context { fs.Files: fsys } {
+		driver.DiscoverAsset(driver.DiscoverRequest{
+			ModRoot:     modRoot,
+			ModName:     modName,
+			PackageDir:  pkgDir,
+			PackagePath: pkgPath,
+			ImportPath:  pkgRelPath,
+			Rules:       rules,
+		}) catch {
+		case p:
+			let msg = driver.FormatDiscoveryProblem(p)
+			return (contentmap.FileAssetResult{
+				Source: "",
+				Parsed: syntax.Parse(""),
+				Spans:  []content.SpanMapping{},
+				Record: contentmap.MapperRecord{
+					Target:     pkgRelPath,
+					Kind:       contentmap.FileMapper,
+					AssetPath:  pkgRelPath,
+					FileName:   importFile,
+					Line:       line,
+					Col:        col,
+					MapperPkg:  "",
+					MapperFunc: "",
+					MediaKind:  "asset",
+					CacheKey:   "",
+					CacheHit:   false,
+					Steps:      uint32(0),
+					BytesUsed:  uint32(0),
+					Generated:  "",
+					Spans:      []contentmap.SpanEntryRecord{},
+					Diags:      []contentmap.MapperDiagRecord{},
+					Decls:      []string{},
+				},
+				Diags:  []contentmap.ContentDiagnostic{},
+				Broken: true,
+			}, option.Some[string]{Value: msg})
+		}
 	}
 	let res = contentmap.RunFileAsset(contentmap.FileAssetRequest{
 		Target:          pkgRelPath,
@@ -172,7 +175,7 @@ test AssetsPatternSplitAndDiscovery {
 		return
 	}
 	assert parsed.Len() == 1 && parsed[0].MapperPkg == "gen/sql" && parsed[0].MapperFunc == "Compile"
-	let rules = contentmap.ParseMapRules("module app\nmap *.sql gen/sql.Compile\n") catch {
+	let rules = driver.ParseMapRules("module app\nmap *.sql gen/sql.Compile\n") catch {
 	case _:
 		assert false
 		return

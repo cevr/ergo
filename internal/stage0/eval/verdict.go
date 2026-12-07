@@ -26,10 +26,11 @@ const (
 // the law's file).
 //
 // ok is false when the evaluator cannot write the native line: r is
-// skipped, incomplete, not run or a defect (the native run stops at a
-// defect, and the runtime reports its reasons), its report is one the
-// evaluator does not write (Message is empty), or it is a machine law. That obligation's
-// verdict is the native runner's (tier 2).
+// skipped, incomplete, not run or a defect with no report (a defect raised
+// while the package initialized: the native run stops before any
+// obligation and the runtime reports its reasons), its report is one the
+// evaluator does not write (Message is empty), or it is a machine law.
+// That obligation's verdict is the native runner's (tier 2).
 func VerdictLine(r Result, source string) (line string, ok bool) {
 	if r.Machine != nil || r.form == formNone {
 		return "", false
@@ -52,10 +53,14 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 			return "ok " + r.Name + " (" + text + ")", true
 		}
 		return "", false
-	case Refuted:
+	case Refuted, Defect:
+		// A refutation and a body defect are FAIL verdicts the run goes on
+		// past. A defect raised while the package initialized has no
+		// report this run decides (Message is empty): the native runner
+		// stops before any obligation and the runtime reports it.
 	default:
-		// A defect stops the native run: the obligations after it print
-		// nothing, and the runtime reports its reasons. Tier 2 answers it.
+		// A skip, an incomplete run, a not-run obligation or a machine law
+		// is not a verdict this run decides.
 		return "", false
 	}
 	if r.Message == "" {
@@ -122,19 +127,20 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 // contexts in order): its standard output, line by line (each verdict
 // line, then "PASS (n tests)" or "FAIL (k of n tests)"), the line its
 // runtime writes to standard error ("error: k of n tests failed", "" on a
-// pass) and its exit status (1 when a test failed, else 0), byte for byte
-// (TESTSPEED FT1).
+// pass) and its exit status (2 when a defect happened, 1 when a test
+// failed, else 0), byte for byte (TESTSPEED FT1).
 //
 // ok is false unless the evaluator decides every result (VerdictLine): a
-// package with a skipped, incomplete, defective or machine-law obligation,
-// or with none at all, is the native runner's whole. A run that --law or
-// --run selects is results' selected obligations; --skip-law and the
-// other filters are the native runner's.
+// package with a skipped, incomplete or undecided obligation (a
+// package-init defect included), a machine law, or no obligation at all,
+// is the native runner's whole. A run that --law or --run selects is
+// results' selected obligations; --skip-law and the other filters are the
+// native runner's.
 func Summary(results []Result, source string) (stdout []string, stderr string, exit int, ok bool) {
 	if len(results) == 0 {
 		return nil, "", 0, false
 	}
-	failed := 0
+	failed, defected := 0, false
 	for _, r := range results {
 		line, decided := VerdictLine(r, source)
 		if !decided {
@@ -144,11 +150,17 @@ func Summary(results []Result, source string) (stdout []string, stderr string, e
 		if r.Status != Passed {
 			failed++
 		}
+		defected = defected || r.Status == Defect
 	}
 	n := strconv.Itoa(len(results))
 	if failed > 0 {
 		k := strconv.Itoa(failed)
-		return append(stdout, "FAIL ("+k+" of "+n+" tests)"), "error: " + k + " of " + n + " tests failed", 1, true
+		// A run in which a defect happened exits 2, a failed test 1.
+		exit := 1
+		if defected {
+			exit = 2
+		}
+		return append(stdout, "FAIL ("+k+" of "+n+" tests)"), "error: " + k + " of " + n + " tests failed", exit, true
 	}
 	return append(stdout, "PASS ("+n+" tests)"), "", 0, true
 }

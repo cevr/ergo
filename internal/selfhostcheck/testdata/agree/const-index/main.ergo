@@ -1,0 +1,8 @@
+// Constant indexes and slice bounds within the length are accepted.
+func first(xs []int) int { xs[0] }
+
+func tail(a [3]int) []int { a[1:3] }
+
+func main() needs Console {
+	Console.Println("\(first([]int{1})) \(tail([3]int{1, 2, 3}).Len()) \("ab"[1])")
+}

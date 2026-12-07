@@ -304,7 +304,7 @@ func Int(r mut input) int64 fails WireWrongKind {
 	if c == 3 {
 		r.at = r.at + 1
 		let z = varint(r)
-		return int64(z>>1) ^ -int64(z&1)
+		return bits.Signed64((z >> 1) ^ (uint64(0) - (z & 1)))
 	}
 	if c == 4 {
 		r.at = r.at + 1

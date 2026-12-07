@@ -48,7 +48,10 @@ import (
 // dist/ or the module, and runs it as a child with --seed, through the
 // same child path as run (runEntryProcess), so SIGINT gives 130 and
 // SIGTERM 143. Its exit status is the runner's: 0 when every test passes,
-// 1 when one fails, 2 when a defect stops the run. An invalid invocation, a
+// 1 when a test fails (the later ones still run), 2 when a defect happened
+// (a body defect fails only its obligation and the run goes on; a defect
+// while the package initializes stops the run) or the invocation was
+// invalid. An invalid invocation, a
 // malformed --seed included, is a usage error (exit 2) that runs nothing
 // and prints no report line; a check, lowering or Go build failure prints
 // its diagnostics and exits 1 with no PASS line. -work prints WORK=DIR on
@@ -175,7 +178,10 @@ func testPackageIO(opts fileOptions, outW, errW io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !l.result.Checked {
+	// A program whose root package is nil did not check, whatever its result
+	// says (a package that imported a broken one keeps no diagnostics of its
+	// own): refuse it as unchecked rather than ask about a package's tests.
+	if !l.result.Checked || l.analysis.Root().Package == nil {
 		return refuseUncheckedIO(l, opts, outW, errW)
 	}
 	return testLoadedPackageIO(opts, l, outW, errW, func(result []byte) {

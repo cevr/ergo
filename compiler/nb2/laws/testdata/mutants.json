@@ -56,8 +56,8 @@
       "origin": "wf10 NB2-LAWS",
       "file": "compiler/nb2/laws/asserts.ergo",
       "decl": "runOneAssert",
-      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: preR.Msg}\n",
-      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: preR.Msg}\n",
+      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg}\n",
+      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: msg}\n",
       "rule": "A failing assert defect from interp.Run must be reported as AssertFail, never as AssertPass.",
       "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
     },

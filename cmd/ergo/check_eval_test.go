@@ -20,8 +20,9 @@ import (
 // command adapter, checkCommand) over generated programs, as one file or
 // as a package folder of two files, each rewritten in place from run to
 // run: pure tests that pass, fail an assert, let a typed failure escape,
-// hit a defect or call a Go function (a skip), laws that hold or not, an
-// unused declaration that calls Go, and sometimes a static error. Go is
+// hit a body defect or call a Go function (a skip), laws that hold or not,
+// an unused declaration that calls Go, and sometimes a static error; a body
+// defect fails only its own obligation and the run goes on. Go is
 // not on PATH and the emission cache and temporary roots are empty
 // folders. For each run the test wants: the exit status of the model (2
 // defect, 1 refuted or static error, 0 else); an evaluation only for a
@@ -244,22 +245,15 @@ func (p checkProgram) sources() (helpers, tests string) {
 	return h.String(), b.String()
 }
 
-// model is each record's status: a defect stops the run.
+// model is each record's status: a defect in a test's body fails only
+// that obligation and the run goes on (decisions.md, Owner direction
+// 2026-12-06).
 func (p checkProgram) model() (names, statuses []string) {
-	stopped := false
-	add := func(name, status string) {
-		names = append(names, name)
-		if stopped {
-			status = "not run"
-		}
-		statuses = append(statuses, status)
-		stopped = stopped || status == "defect"
-	}
 	for _, o := range p.tests {
-		add(o.name, []string{"passed", "refuted", "refuted", "defect", "skipped"}[o.kind])
+		names, statuses = append(names, o.name), append(statuses, []string{"passed", "refuted", "refuted", "defect", "skipped"}[o.kind])
 	}
 	for _, o := range p.laws {
-		add(o.name, []string{"passed", "refuted"}[o.kind])
+		names, statuses = append(names, o.name), append(statuses, []string{"passed", "refuted"}[o.kind])
 	}
 	return names, statuses
 }

@@ -11,9 +11,11 @@ import (
 )
 
 // nothingToTest reports whether a package's test build would run nothing:
-// it has no test and no law run.
+// it has no test and no law run. A nil package is one that did not check: it
+// is not a package with nothing to test (the caller refuses it before this
+// question, test.go), and asking about its tests must not panic.
 func nothingToTest(pkg *check.Package) bool {
-	return len(pkg.Tests) == 0 && len(pkg.LawRuns) == 0
+	return pkg != nil && len(pkg.Tests) == 0 && len(pkg.LawRuns) == 0
 }
 
 // nativeObligations is the number of obligations a run of the test binary

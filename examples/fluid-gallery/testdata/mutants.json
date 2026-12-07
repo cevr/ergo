@@ -1,0 +1,159 @@
+{
+  "about": "fluid-gallery's application mutants; each is judged by the example's laws and cases (scripts/examples).",
+  "mutants": [
+    {
+      "name": "fg-gui-starts-at-zero",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/cmd/fluid-gallery/main.ergo",
+      "from": "\t\tfor i in 1..args.Len() {\n",
+      "to": "\t\tfor i in 0..args.Len() {\n",
+      "rule": "fluid-gallery gui PATH... skips the gui subcommand word in args[0] and renders only the paths after it (cases button-gui, badge-gui).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-ts-falls-through",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/cmd/fluid-gallery/main.ergo",
+      "from": "\tif args[0] == \"ts\" {\n\t\tio.Console.Println(gallery.Island())\n\t\treturn\n\t}\n",
+      "to": "\tif args[0] == \"ts\" {\n\t\tio.Console.Println(gallery.Island())\n\t}\n",
+      "rule": "fluid-gallery ts returns after printing the TypeScript island module instead of falling through to fetch \"ts\" as a route (case ts).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-parse-badge-maps-to-button",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/site.ergo",
+      "from": "\tif s[1] == \"badge\" {\n\t\treturn option.Some[Route]{Value: BadgeDocs}\n\t}\n",
+      "to": "\tif s[1] == \"badge\" {\n\t\treturn option.Some[Route]{Value: ButtonDocs}\n\t}\n",
+      "rule": "Docs.Parse maps /docs/badge to BadgeDocs rather than ButtonDocs (law web.Routes.HrefParses for Docs, cases badge, badge-gui).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-href-drops-docs-prefix",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/site.ergo",
+      "from": "\tcase ButtonDocs:\n\t\tui.URL{Path: \"/docs/button\", Query: \"\", Fragment: \"\"}\n",
+      "to": "\tcase ButtonDocs:\n\t\tui.URL{Path: \"/button\", Query: \"\", Fragment: \"\"}\n",
+      "rule": "Docs.Href formats ButtonDocs under /docs/button so Docs.Parse round-trips it (law web.Routes.HrefParses for Docs).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-headless-skips-badge-outline",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/headless.ergo",
+      "from": "\tcase BadgeDocs:\n\t\tfor outline in []bool{false, true} {\n",
+      "to": "\tcase BadgeDocs:\n\t\tfor outline in []bool{false} {\n",
+      "rule": "Specimens(BadgeDocs) draws both filled and outlined palette chips on the headless frame (case badge-gui).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-glyph-eight-stroked",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/glyph.ergo",
+      "from": "\tcase Eight:\n\t\tfalse\n",
+      "to": "\tcase Eight:\n\t\ttrue\n",
+      "rule": "The busy Eight glyph sets its own stroke attributes on its path and is not stroked on the SVG root (case button).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-glyph-markup-omits-aria-hidden",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/glyph.ergo",
+      "from": "stroke-linejoin=\\\"round\\\" aria-hidden=\\\"true\\\">",
+      "to": "stroke-linejoin=\\\"round\\\">",
+      "rule": "Stroked SVG glyphs carry aria-hidden=\"true\" so decorative icons stay hidden from assistive trees (cases button, badge).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-stage-preview-not-selected",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/stage.ergo",
+      "from": "tabOf(\"Preview\", true), tabOf(\"Code\", false)",
+      "to": "tabOf(\"Preview\", false), tabOf(\"Code\", false)",
+      "rule": "Each stage header opens with the Preview tab selected and Code unselected (cases button, badge).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-stage-ignores-tall",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/stage.ergo",
+      "from": "if tall { kit.DemoTall } else { kit.Demo }",
+      "to": "kit.Demo",
+      "rule": "A playground stage with tall set to true uses kit.DemoTall rather than kit.Demo (case button).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-doc-controls-omitted",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/doc.ergo",
+      "from": "\tif s.Controls {\n\t\tkids = kids.Append(html.Div([]html.Child{s.Stage, html.Div([]html.Child{html.Class(docKit.Controls)})}))\n\t} else {\n\t\tkids = kids.Append(s.Stage)\n\t}\n",
+      "to": "\tif false {\n\t\tkids = kids.Append(html.Div([]html.Child{s.Stage, html.Div([]html.Child{html.Class(docKit.Controls)})}))\n\t} else {\n\t\tkids = kids.Append(s.Stage)\n\t}\n",
+      "rule": "Sections with Controls set to true wrap the stage alongside the playground controls box (case button).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-button-disabled-stays-enabled",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/button.ergo",
+      "from": "On: if p.Disabled || p.Busy { option.None } else { option.Some[int]{Value: 0} }",
+      "to": "On: if p.Disabled { option.None } else { option.Some[int]{Value: 0} }",
+      "rule": "A busy button disables activation just like a disabled button (cases button, button-gui).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-button-busy-drops-busy-state",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/button.ergo",
+      "from": "States: if p.Busy { []part.State{part.Busy} } else { []part.State{} }",
+      "to": "States: if false { []part.State{part.Busy} } else { []part.State{} }",
+      "rule": "A busy button carries part.Busy in its semantics so web and GUI agree on aria-busy (cases button, button-gui).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-badge-chip-skips-dot",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/badge.ergo",
+      "from": "\tif outline {\n\t\tkids = kids.Append(part.Box{Sem: part.Hidden(), Skin: c.Dot, Inline: true, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{}})\n\t}\n",
+      "to": "\tif false {\n\t\tkids = kids.Append(part.Box{Sem: part.Hidden(), Skin: c.Dot, Inline: true, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{}})\n\t}\n",
+      "rule": "An outlined badge chip prepends a hidden dot box before its label (case badge).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fg-badge-index-ignores-outline",
+      "origin": "wf10 B-H-LEDGER-EX-FLUID-GALLERY",
+      "file": "examples/fluid-gallery/gallery/badge.ergo",
+      "from": "return i*2 + (if outline { 1 } else { 0 })",
+      "to": "return i * 2",
+      "rule": "chipIndex offsets by 1 when outline is true to pick the outlined ChipParts entry (case badge).",
+      "killers": [
+        "examples:fluid-gallery"
+      ]
+    }
+  ]
+}

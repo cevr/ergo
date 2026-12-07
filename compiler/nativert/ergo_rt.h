@@ -429,6 +429,29 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
+/* The parts of Go (ergo_task.c): the cell of a task of value t and
+   failure e, the body run into it (its tag and value or failure), and the
+   cell's fiber word, which a task on a fiber holds until it is joined. */
+void *ergo_task_cell(const ErgoTypeDesc *t, const ErgoTypeDesc *e);
+void ergo_task_run(void *h, void *body, uint64_t tags, int64_t poff);
+void **ergo_task_fiber_word(void *h);
+/* A task on its own fiber (ergo_task_fiber.c, over the M:N scheduler):
+   spawn is Go's twin that runs body on a pooled fiber, inline when no
+   scheduler runs (outside ergo_sched_run); join waits for its end, after
+   which ergo_task_exit and ergo_task_value read the cell as Go's. Join
+   is idempotent; a task that ran past its stack ends the run as Go's
+   goroutine does (ergo_stack_overflow). */
+void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
+void ergo_task_join(void *h);
+/* A task fiber's entry; its argument's first word is its exit stack. */
+void ergo_task_fiber_main(void *arg);
+/* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. */
+typedef struct ErgoExits {
+    void **stack;
+    uint64_t len;
+    uint64_t cap;
+    int64_t in_action;
+} ErgoExits;
 /* scope.OnExit on the single-task runtime (ergo_task.c): enter opens the
    calling frame's segment of the exit stack, on_exit puts the closure
    action on the innermost segment (holding a reference of its own), and

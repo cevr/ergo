@@ -625,15 +625,57 @@ func runTestplanSpec(argv []string) string fails os.Exit needs fs.Files {
 	t.Written() + "\n"
 }
 
-func needsOutside(ims []string, held Map[string, bool]) bool {
-	for path in ims {
-		match held.Get(path) {
-		case option.Some:
-		case option.None:
-			return true
-		}
+// pkgPathOf is dir's import path: its place under std, or its module's
+// path and its place under it. The manifest names a package by the Go
+// checker's path (main for a package with no package clause), which no
+// Ergo import of it reads.
+func pkgPathOf(dir string, given string, std string) string needs fs.Files {
+	if std != "" && strings.HasPrefix(dir, std+"/") {
+		return dir[std.Len()+1 : dir.Len()]
 	}
-	false
+	match load.ModuleOf(dir) {
+	case option.Some{m}:
+		let root = m.Dir
+		if dir == root {
+			return m.Path
+		}
+		if strings.HasPrefix(dir, root+"/") {
+			return m.Path + "/" + dir[root.Len()+1:dir.Len()]
+		}
+		return given
+	case option.None:
+		return given
+	}
+}
+
+// OutsideUnitsTypeBesideTheCorpus: a corpus unit that names a std package
+// types it beside the corpus, and the plan reads that package's types:
+// PlanPackage orders the deps by the store's import list itself, so the
+// typing deps' prelude and bases first cannot misread an origin.
+test OutsideUnitsTypeBesideTheCorpus {
+	let m = fstest.NewMemory()
+	let (pp, unitsLen, parsed) = with context { fs.Files: m, fs.Writes: m } {
+		try fs.Writes.MkdirAll("/std/option")
+		try fs.Writes.MkdirAll("/main")
+		try fs.Writes.WriteFile("/std/ergo.mod", "module std\n")
+		try fs.Writes.WriteFile("/std/prelude.ergo", "// The prelude, smallest here.\n\ntype Nothing {}\n")
+		try fs.Writes.WriteFile("/std/option/option.ergo", "type None {}\n\ntype Option[T own] { Value T }\n")
+		let src = "import option\n\ntest HoldsOption(x option.Option[int]) {\n\tassert x == x\n}\n"
+		try fs.Writes.WriteFile("/main/a.ergo", src)
+		let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}
+		let mut unit = load.UnitOf(load.TablesOf("", ""), files, []string{"/main/a.ergo"})
+		unit.Path = "pkg"
+		let mut units = []load.Unit{unit}
+		for u in load.OutsideUnits(units, "/std") {
+			units = units.Append(u)
+		}
+		let prog = load.LoadAll(units, []types.Iface{}, 1)
+		(testplan.PlanPackage(units[0].Path, units[0].Dir, load.TypeAt(prog, 0)), units.Len(), prog.Loaded.Len())
+	}
+	assert pp.Path == "pkg"
+	assert pp.TypeNames.Len() == 0
+	assert pp.Decls.Len() == 1 && pp.Decls[0].Kind == "test" && pp.Decls[0].Title == "HoldsOption"
+	assert unitsLen == parsed && unitsLen > 1
 }
 
 func runTestplanPkg(argv0 []string) string fails os.Exit needs fs.Files {
@@ -655,18 +697,13 @@ func runTestplanPkg(argv0 []string) string fails os.Exit needs fs.Files {
 		return os.Exit{Code: 2, Message: "testplandump testplan-pkg: missing -corpus"}
 	}
 	let mut units = []load.Unit{}
-	let mut held = []string{}
-	let mut heldSet = Map[string, bool]{}
 	let mut rawSpecs = [][]string{}
 	for l in strings.Split(try readFileText(corpus), "\n") {
 		let g = strings.Fields(l)
 		if g.Len() >= 3 {
 			rawSpecs = rawSpecs.Append(g)
-			held = held.Append(g[0])
-			heldSet[g[0]] = true
 		}
 	}
-	let mut outside = []types.Iface{}
 	for sp in rawSpecs {
 		let extText = try readFileText(sp[1])
 		let foreignText = try readFileText(sp[2])
@@ -680,26 +717,24 @@ func runTestplanPkg(argv0 []string) string fails os.Exit needs fs.Files {
 			files = files.Append(bind.File{Name: bn, Parsed: syntax.Parse(src)})
 		}
 		let mut unit = load.UnitOf(tab, files, paths)
-		unit.Path = sp[0]
+		unit.Path = pkgPathOf(unit.Dir, sp[0], std)
 		units = units.Append(unit)
-		let ims = bind.Imports(files)
-		if std != "" && needsOutside(ims, heldSet) {
-			let dir = if paths.Len() > 0 { load.Dir(paths[0]) } else { "." }
-			let prev = held.Len()
-			let (h, o) = load.OutsideOne(ims, dir, tab, held, outside, std)
-			held = h
-			outside = o
-			for k in prev..held.Len() {
-				heldSet[held[k]] = true
-			}
-		}
 	}
-	let prog = load.LoadAll(units, outside, 1)
+	let n = units.Len()
+	// The std packages the corpus reads load as units beside it, so a
+	// typed unit's deps cover its whole import list (PlanPackage orders
+	// them by the store's import list itself).
+	for u in load.OutsideUnits(units, std) {
+		units = units.Append(u)
+	}
+	let prog = load.LoadAll(units, []types.Iface{}, 1)
 	let mut out = strings.NewBuilder()
 	for idx in 0..prog.Loaded.Len() {
 		let uIdx = prog.Units[idx]
-		let typed = load.TypeAt(prog, idx)
-		let pp = testplan.PlanPackage(units[uIdx].Path, units[uIdx].Dir, typed)
+		if uIdx >= n {
+			continue
+		}
+		let pp = testplan.PlanPackage(units[uIdx].Path, units[uIdx].Dir, load.TypeAt(prog, idx))
 		out.WriteString("@pkg \(uIdx) \(pp.Path)\n")
 		for k, nm in pp.TypeNames {
 			let tid = pp.TypeIDs[k]

@@ -79,6 +79,9 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 // expects (-1: none), read only where the checker leaves a literal to it.
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
+	if fb.take.node == dense.Index(n) {
+		return readTaken(pb, fb)
+	}
 	match syntax.ViewOf(tr, n) {
 	case syntax.ParenExpr as pe:
 		try lowerExpr(pb, fb, pe.X, want)
@@ -93,6 +96,19 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.BinaryExpr as b:
 		try binary(pb, fb, n, b, want)
 	case syntax.CallExpr as ce:
+		match dense.Unpack(ce.Trailing) {
+		case option.Some as b:
+			try noPlaceCapture(pb, fb, b.Value)
+		case option.None:
+		}
+		for i in 0..syntax.Len(ce.Args) {
+			let an = try unparen(pb, fb, syntax.Item(tr, ce.Args, i))
+			match syntax.ViewOf(tr, an) {
+			case syntax.FuncLit as fl:
+				try noPlaceCapture(pb, fb, fl.Body)
+			case _:
+			}
+		}
 		try call(pb, fb, n, ce, want)
 	case syntax.SelectorExpr as se:
 		try selector(pb, fb, n, se)
@@ -105,6 +121,9 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.InterpolatedString as is:
 		try interpolated(pb, fb, is)
 	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			try noBarePlace(pb, fb, syntax.Item(tr, te.Elts, i))
+		}
 		try tuple(pb, fb, n, te, want)
 	case syntax.TryExpr as te:
 		try tryExpr(pb, fb, n, te, want)
@@ -118,7 +137,8 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 		try valueOf(pb, fb, n, want)
 	case syntax.BlockStmt:
 		try valueOf(pb, fb, n, want)
-	case syntax.FuncLit:
+	case syntax.FuncLit as fl:
+		try noPlaceCapture(pb, fb, fl.Body)
 		try funcLit(pb, fb, n, want)
 	case _:
 		refuse("expression: kind \(syntax.KindOf(tr, n))")
@@ -275,6 +295,9 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 	case bind.Declared as dc:
 		match fb.vars.Get(dense.Index(dc.At)) {
 		case option.Some as l:
+			if l.Value < 0 {
+				return try lowerExpr(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-l.Value), want)
+			}
 			match fb.refs.Get(dense.Index(dc.At)) {
 			case option.Some as e:
 				let d = newLocal(fb, e.Value)
@@ -292,11 +315,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 		}
 		let fi = expr.FnAt((try typedOf(pb, fb)).K, dc.At)
 		if fi >= 0 {
-			let t = try typeOf(pb, fb, n)
-			let r = try funcRef(pb, fb.pkg, fi, []int{})
-			let d = newLocal(fb, t)
-			emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
-			return d
+			return try funcValue(pb, fb, n, fb.pkg, fi, try typeOf(pb, fb, n))
 		}
 	case _:
 	}
@@ -458,11 +477,38 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let wide = if cmp { widerOf(pb, xt1, yt1) } else { -1 }
 	let xt = if wide >= 0 { wide } else { xt1 }
 	let yt = if wide >= 0 { wide } else { yt1 }
-	let x = try exprTo(pb, fb, b.X, xt)
-	let y = try exprTo(pb, fb, b.Y, yt)
+	// Against a variant with no fields, equality is its tag's: the other
+	// side's payload is never compared (a payload may hold a Map, which
+	// has no native equality), and the variant side is not widened.
+	let vi = if (op == mir.BEq || op == mir.BNe) && wide >= 0 { bareVariant(pb, wide, if xt1 == wide { yt1 } else { xt1 }) } else { -1 }
+	let x = try exprTo(pb, fb, b.X, if vi >= 0 { xt1 } else { xt })
+	let y = try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else { yt })
+	if vi >= 0 {
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, if xt1 == wide { x } else { y }, -1, -1))
+		let at = constInt(fb, mir.TInt, vi)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, at, op))
+		return c
+	}
 	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
 	emit(fb, ins(mir.OBin, d, x, y, op))
 	d
+}
+
+// bareVariant is v's index among union u's variants when v has no
+// fields, else -1.
+func bareVariant(pb mut Pb, u int, v int) int {
+	let vt = pb.tab.Types[v]
+	if vt.Kind != mir.KRecord || vt.Fields.Len() != 0 {
+		return -1
+	}
+	for i, w in pb.tab.Types[u].Variants {
+		if w == v {
+			return i
+		}
+	}
+	-1
 }
 
 // widerOf is the union of a and b when one is a union and the other one
@@ -507,12 +553,17 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 // ask 10; Types the checker owes, fromcheck.ergo): a local a pattern or a
 // let of a match expression bound (its own mir type), a field of one, or
 // a call of a method whose declaration fixes its result as the receiver's
-// own type (a slice's Append, a slice's or string's Slice); a refusal by
+// own type (a slice's Append, a slice's or string's Slice) or an interface
+// value's operation's (its signature's result); a refusal by
 // name for any other method on such a receiver, -1 for any other node.
 // Each type it gives counts in Owed.
 func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
 	case syntax.Name:
+		let pl = try placeBinding(pb, fb, n)
+		if pl < 0 {
+			return try optType(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-pl))
+		}
 		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
 		case bind.Declared as dc:
 			let t = match fb.vars.Get(dense.Index(dc.At)) {
@@ -556,6 +607,17 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		if (k == mir.KSlice && name == "Append") || ((k == mir.KSlice || k == mir.KString) && name == "Slice") {
 			pb.owed = pb.owed + 1
 			return rt
+		}
+		// An operation of an interface value (a generic operation type's
+		// instance, whose calls the checker leaves untyped): its result in
+		// the instance's signature.
+		if k == mir.KCap {
+			for fl in pb.tab.Types[rt].Fields {
+				if fl.Name == name {
+					pb.owed = pb.owed + 1
+					return pb.tab.Types[fl.T].Elem
+				}
+			}
 		}
 		refuse("untyped: the checker left \(name)(…) on a pattern-bound receiver untyped (checker ask 10), and its declaration does not fix its result")
 	case _:

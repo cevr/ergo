@@ -167,6 +167,9 @@ type Fb {
 	muts     Map[int, bool],
 	mutSlots Map[int, int],
 	selfLoc  int,
+	// take is the receiver of the self-update being lowered (selfUpdate):
+	// its read, and the field it is read out of.
+	take take,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -218,8 +221,19 @@ func NewPb(p load.Program, follow bool) Pb {
 // Program lowers the program's entry: the function named entry (Main or
 // main) of the package at path root, and every function it reaches.
 func Program(p load.Program, root string, entry string, rows []nativert.Row) mir.Program fails Refused {
-	let mut pb = NewPb(p, true)
-	pb.lazy = true
+	let mut paths = []string{}
+	let mut index = Map[string, int]{}
+	let mut ls = []option.Option[Map[string, letDecl]]{}
+	let mut dp = [][]string{}
+	for i, d in p.Loaded {
+		paths = paths.Append(d.Path)
+		if index.Get(d.Path) == option.None {
+			index = index.Put(d.Path, i)
+		}
+		ls = ls.Append(option.None)
+		dp = dp.Append([]string{})
+	}
+	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -473,7 +487,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake}
 }
 
 // typedOf is the checker's typing of fb's package.

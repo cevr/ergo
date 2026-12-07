@@ -28,6 +28,7 @@ import (
 // instruction, allocation, and memory floors on compiler/, plus exact IR
 // agreement on generated and example IR files.
 func TestCompilerDoDFloor(t *testing.T) {
+	needsBuild(t)
 	root := repoRoot()
 	checkCompilerStaticDoD(t, root)
 

@@ -513,6 +513,7 @@ html TemplateIsItsTree	TestStdHTMLLawsRun
 html TextIsInert	TestStdHTMLLawsRun
 http AllowIsWhatMatches	TestStdHTTPLawsRun
 http BuiltPathMatches	TestStdHTTPLawsRun
+http CanonicalOriginNormalizesIPv6	none
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
 http CredentialPassesUnseen	none
 http CutIsNotAnEvent	TestStdHTTPLawsRun
@@ -751,6 +752,7 @@ math ToUintFailsOnlyOutside	TestStdLawsRun
 math ToUintptrFailsOnlyOutside	TestStdLawsRun
 math TruncTowardZero	none
 metric CounterMonotonic	TestStdMetricLawsRun
+metric FrequencyBudgetIsWhatWasStated	none
 metric FrequencyCountsExact	TestStdMetricLawsRun
 metric GaugeTracksDelta	TestStdMetricLawsRun
 metric HistogramBucketsOrderedAndTotal	TestStdMetricLawsRun
@@ -856,6 +858,7 @@ profile DisabledProfilerCostsOneBranch	none
 profile Sampler.NoProgramIsAFailure	none
 profile TextNamesEverySpan	none
 profile WholeRejectsOversizedChainLen	none
+profile WholeCountsTheChains	none
 process Runner.CleanupRunsBeforeReturn	TestStdProcessLaws
 process Runner.DefectIsCrashed	TestStdProcessLaws
 process Runner.ModelAgrees	TestStdProcessLaws
@@ -954,12 +957,14 @@ session/memory StartChecksValid	TestStdSessionLawsRun
 set AddHasRemoveHasNot	TestStdSetLawsRun
 set SetAlgebra	TestStdSetLawsRun
 set SetValuesStops	TestStdSetLawsRun
+sha1 SumAgreesWithGo	none
 sha1 SumIs20Bytes	none
 sha1dc DetectsBlessedCollision	TestStdSha1dcLawsRun
 sha1dc MatchesStdSha1	TestStdSha1dcLawsRun
 sha1dc StreamingMatchesOneShot	TestStdSha1dcLawsRun
 sha256 CloneForks	TestStdDigestLaws
 sha256 DigestKeepsTheHasher	TestStdDigestLaws
+sha256 HasherAgreesWithGo	none
 sha256 NothingIsSumOfEmpty	TestStdDigestLaws
 sha256 PartsAreTheWhole	TestStdDigestLaws
 sha256 SumIs32Bytes	none
@@ -1280,6 +1285,7 @@ ui AdvanceTakesThePosted	TestUIHostModel
 ui AmbiguousActFails	TestUIHostModel
 ui AnnounceSaysEachNewText	TestUIHostModel
 ui AwaitIsTheMatch	TestUILoadModel
+ui BoxStyleAndRunesAgree	none
 ui BoundaryFollowsModel	TestUILoadModel
 ui CancelledFetchStops	TestUIHostModel
 ui CaptureKeepsThePointer	TestUIHostModel
@@ -1398,6 +1404,7 @@ ui/layout Measure.MinFitsMax	TestStdLayoutLawsRun
 ui/layout Measure.WiderIsNoTaller	TestStdLayoutLawsRun
 ui/layout MeasuresOnceAtAWidth	TestStdLayoutLawsRun
 ui/layout TextTakesItsMeasure	TestStdLayoutLawsRun
+url AddrTextIsCanonical	none
 url QueryRoundTrips	TestStdURLLawsRun
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none
@@ -1543,3 +1550,8 @@ ui/raster ClipNeverWritesOutside	none
 ui/raster DamagePaintEqualsFullPaint	none
 ui/raster OpaqueRectIsExact	none
 ui/raster TilesEqualWhole	none
+rpc DieAgreesWithGo	none
+queue ValuesBodyAgreesWithGo	none
+sha512 SumAgreesWithGo	none
+hmac HmacAgreesWithGo	none
+math NarrowAgreeWithGo	none
