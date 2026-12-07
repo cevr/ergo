@@ -1,0 +1,13 @@
+// A die in a block of a catch arm is in the arm.
+type Transport { Code int }
+type Lost { Code int }
+func read() int fails Transport { return Transport{Code: 1} }
+func bad(flag bool) int defects {
+	read() catch {
+	case Transport as e:
+		if flag {
+			die Lost{Code: e.Code}
+		}
+		0
+	}
+}

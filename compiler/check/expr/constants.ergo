@@ -1,9 +1,11 @@
+import compiler/check/bind
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
 import strconv
+import strings
 
 // constIndex checks the constant index or slice bound x as Go does
 // (expr.go intIndex): a negative one is S108. It is x's value when x is a
@@ -162,4 +164,235 @@ func checkSliceBounds(s mut store.Store, k Pkg, t mut Typer, se syntax.SliceExpr
 		case option.None:
 		}
 	}
+}
+
+// floatConst is the value of a constant float expression as Stage 0 holds
+// it: a float literal takes float64 (D-A3), and a typed float64 constant
+// holds its correctly rounded value after every step (operators.go
+// representable: constant.MakeFloat64), so each +, -, * and / is exact
+// arithmetic rounded once to the nearest float64, which is IEEE 754's
+// float64 arithmetic itself. ok is false for any other form (an integer
+// operand, a conversion, a name), a zero divisor, or a value float64
+// cannot hold, each refused where it stands or not a float constant.
+type floatConst { ok bool, v float64 }
+
+// evalFloatConst is the value of the constant float expression x: float
+// literals and their unary and binary arithmetic.
+func evalFloatConst(p syntax.Parsed, x dense.ID[syntax.Node]) floatConst {
+	let bad = floatConst{ok: false, v: 0.0}
+	let u = unparenExpr(p.Tree, x)
+	let kd = syntax.KindOf(p.Tree, u)
+	if kd == syntax.KBasicLit {
+		let tok = syntax.BasicLitOf(p.Tree, u).Tok
+		if syntax.TokKind(p, tok) != syntax.Float {
+			return bad
+		}
+		let raw = syntax.TokText(p, tok)
+		let mut clean = ""
+		for i in 0..raw.Len() {
+			if int(raw[i]) != 95 {
+				clean = clean + raw[i:i+1]
+			}
+		}
+		let v = strconv.ParseFloat(clean) catch { case strconv.Malformed | strconv.OutOfRange: return bad }
+		return floatConst{ok: true, v: v}
+	}
+	if kd == syntax.KUnaryExpr {
+		let ue = syntax.UnaryExprOf(p.Tree, u)
+		let op = syntax.TokKind(p, ue.Op)
+		let a = evalFloatConst(p, ue.X)
+		if !a.ok || op != syntax.Add && op != syntax.Sub {
+			return bad
+		}
+		return if op == syntax.Sub { floatConst{ok: true, v: -a.v} } else { a }
+	}
+	if kd != syntax.KBinaryExpr {
+		return bad
+	}
+	let be = syntax.BinaryExprOf(p.Tree, u)
+	let op = syntax.TokKind(p, be.Op)
+	let a = evalFloatConst(p, be.X)
+	let b = evalFloatConst(p, be.Y)
+	if !a.ok || !b.ok {
+		return bad
+	}
+	let v = if op == syntax.Add {
+		a.v + b.v
+	} else if op == syntax.Sub {
+		a.v - b.v
+	} else if op == syntax.Mul {
+		a.v * b.v
+	} else if op == syntax.Quo && b.v != 0.0 {
+		a.v / b.v
+	} else {
+		return bad
+	}
+	// An infinity (v - v is NaN) overflows float64, Stage 0's own refusal.
+	if v-v != 0.0 {
+		return bad
+	}
+	floatConst{ok: true, v: v}
+}
+
+// floatParts is the finite f as m * 2^e with m odd (or f zero), and
+// whether f is negative: halving an integer of 2^53 or more and doubling
+// a fraction below it are exact.
+func floatParts(f float64) (bool, uint64, int) {
+	let neg = f < 0.0
+	let mut x = if neg { -f } else { f }
+	let mut e = 0
+	for x >= 9007199254740992.0 {
+		x = x / 2.0
+		e = e + 1
+	}
+	for x != float64(int64(x)) {
+		x = x * 2.0
+		e = e - 1
+	}
+	let mut m = uint64(int64(x))
+	for m != uint64(0) && m%uint64(2) == uint64(0) {
+		m = m / uint64(2)
+		e = e + 1
+	}
+	(neg, m, e)
+}
+
+// floatConstText is the finite f as Go's constant.ExactString writes the
+// rational it is: an integer in decimal, else num/den in lowest terms.
+func floatConstText(f float64) string {
+	let (neg, m, e) = floatParts(f)
+	let sign = if neg && m != uint64(0) { "-" } else { "" }
+	if e >= 0 {
+		return sign + natText(natShl(natSmall(m), e))
+	}
+	sign + "\(m)/" + natText(natShl(natSmall(uint64(1)), -e))
+}
+
+// floatIntConst is the integer f as an intConst: huge past 64 bits.
+func floatIntConst(f float64) intConst {
+	let (neg, m, e) = floatParts(f)
+	let n = natShl(natSmall(m), e)
+	if n.Len() > 2 {
+		return intConst{ok: true, neg: neg, mag: uint64(0), huge: true}
+	}
+	let lo = if n.Len() > 0 { uint64(n[0]) } else { uint64(0) }
+	let hi = if n.Len() > 1 { uint64(n[1]) } else { uint64(0) }
+	intConst{ok: true, neg: neg && (lo != uint64(0) || hi != uint64(0)), mag: lo | hi<<uint64(32), huge: false}
+}
+
+// checkFloatConversion checks the conversion call of the constant float
+// expression arg to the integer basic type target of ordinal ord as Stage
+// 0 does (operators.go conversion): the value must be an integer, and
+// one the target holds. It reports whether it refused the conversion.
+func checkFloatConversion(s mut store.Store, k Pkg, t mut Typer, call dense.ID[syntax.Node], target dense.ID[store.TKey], ord int, arg dense.ID[syntax.Node]) bool {
+	let f = evalFloatConst(k.Parsed[t.file], arg)
+	if !f.ok {
+		return false
+	}
+	let (_, _, e) = floatParts(f.v)
+	if e < 0 {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: call, Code: "S108", Message: "the constant \(floatConstText(f.v)) truncates to an integer"})
+		return true
+	}
+	if intOverflows(floatIntConst(f.v), ord) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: call, Code: "S108", Message: "the constant \(floatConstText(f.v)) overflows \(typePrint(*s, k, *t, target)) (types.md, Basic types 2)"})
+		return true
+	}
+	false
+}
+
+// ExactFloatConstantTruncationRefused: a constant float expression
+// converted to an integer type holds an integer the type holds, valued as
+// Stage 0 values it (each step rounded to float64): m and a half
+// truncates and its double does not; 0.1 * 3.0 * 10.0 is not 3 in
+// float64 while 1.0 / 3.0 * 3.0 is 1; 300.0 overflows int8.
+law ExactFloatConstantTruncationRefused(n int) {
+	let m = if n < 0 { -(n % 1000000) } else { n % 1000000 }
+	let pre = "func f() int64 { return "
+	let at = pre.Len()
+	typerDiags(pre+"int64(\(m).5) }\n") == "\(at) S108 the constant \(2*m + 1)/2 truncates to an integer" && typerDiags(pre+"int64(\(m).5 * 2.0) }\n") == "" && typerDiags(pre+"int64(0.1 * 3.0 * 10.0) }\n") == "\(at) S108 the constant 6755399441055745/2251799813685248 truncates to an integer" && typerDiags(pre+"int64(1.0 / 3.0 * 3.0) }\n") == "" && typerDiags("type Count int64\nfunc f() Count { return Count(int64(-2.5 * 2.0 - 0.5)) }\n") == "47 S108 the constant -11/2 truncates to an integer" && typerDiags("func f() int8 { return int8(300.0) }\n") == "23 S108 the constant 300 overflows int8 (types.md, Basic types 2)" && floatConstText(1e30) == "1000000000000000019884624838656"
+}
+
+// typerDiags is the diagnostics the typer reports itself on the package
+// of the one file src, each "OFFSET CODE MESSAGE", one per line.
+func typerDiags(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// A natural number in base 2^32, least significant digit first, with no
+// zero digit on top (zero is empty): the exact decimal of a float64
+// constant's numerator and denominator, which pass 2^64.
+
+func natSmall(v uint64) []uint32 { natTrim([]uint32{uint32(v & uint64(4294967295)), uint32(v >> uint64(32))}) }
+
+func natTrim(a []uint32) []uint32 {
+	let mut n = a.Len()
+	for n > 0 && a[n-1] == uint32(0) {
+		n = n - 1
+	}
+	a[0:n]
+}
+
+// natShl is a times 2^n.
+func natShl(a []uint32, n int) []uint32 {
+	if a.Len() == 0 {
+		return a
+	}
+	let mut out = []uint32{}
+	for _ in 0..n/32 {
+		out = out.Append(uint32(0))
+	}
+	let b = uint64(n % 32)
+	let mut carry = uint64(0)
+	for x in a {
+		let v = uint64(x)<<b | carry
+		out = out.Append(uint32(v & uint64(4294967295)))
+		carry = v >> uint64(32)
+	}
+	natTrim(out.Append(uint32(carry)))
+}
+
+// natText is a in decimal, nine digits per division.
+func natText(a0 []uint32) string {
+	if a0.Len() == 0 {
+		return "0"
+	}
+	let mut a = a0
+	let mut text = ""
+	for a.Len() > 0 {
+		let mut q = []uint32{}
+		for _ in a {
+			q = q.Append(uint32(0))
+		}
+		let mut rem = uint64(0)
+		let mut i = a.Len() - 1
+		for i >= 0 {
+			let cur = rem<<uint64(32) | uint64(a[i])
+			q[i] = uint32(cur / uint64(1000000000))
+			rem = cur % uint64(1000000000)
+			i = i - 1
+		}
+		a = natTrim(q)
+		let mut chunk = "\(rem)"
+		if a.Len() > 0 {
+			for chunk.Len() < 9 {
+				chunk = "0" + chunk
+			}
+		}
+		text = chunk + text
+	}
+	text
 }

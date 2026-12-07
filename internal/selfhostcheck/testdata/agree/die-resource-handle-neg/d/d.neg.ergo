@@ -1,0 +1,8 @@
+// A die payload holds no live resource handle (die.go defectPayloadReason).
+import queue
+
+type Lost { Q queue.Queue[int] }
+
+func f(q queue.Queue[int]) int defects {
+	die Lost{Q: q}
+}

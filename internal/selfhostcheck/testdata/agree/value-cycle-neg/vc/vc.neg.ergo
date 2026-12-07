@@ -1,0 +1,3 @@
+// Intrinsic generic value cycles and defined-type self-cycles are S108.
+type Abc Abc
+type Loop[T] { Next Loop[T] }
