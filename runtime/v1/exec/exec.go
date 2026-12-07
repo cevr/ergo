@@ -545,3 +545,84 @@ func execErr(name string, err error) error {
 	}
 	return ExecFailed{Name: name, Reason: err.Error() + " (" + strconv.Quote(name) + ")"}
 }
+
+// The Go twins of compiler/nativert ergo_exec.c's primitives past Run's
+// (ExecHostRun) are ExecHostRunIn here, ExecHostSpawn (exec_spawn.go),
+// ExecHostPollDetached and ExecHostWaitDetached (exec_pty.go) and
+// ExecHostReplace (exec_replace_unix.go): std exec's bodies of RunIn,
+// Spawn, PollDetached, WaitDetached and Replace are Ergo over them
+// (hostrun.ergo), and TestNativeExecPrimitivesAgreeWithGo holds each C
+// primitive to its twin. Each takes ExecHostRun's request and gives a
+// failure as a kind and an errno, which the Ergo body names as the Go
+// binding does.
+
+// hostFields are the fields of a request: each its length in decimal,
+// ':' and its bytes.
+func hostFields(req string) []string {
+	var fs []string
+	for req != "" {
+		n, rest, ok := strings.Cut(req, ":")
+		k, err := strconv.Atoi(n)
+		if !ok || err != nil || k > len(rest) {
+			panic("exec: a malformed host request")
+		}
+		fs, req = append(fs, rest[:k]), rest[k:]
+	}
+	return fs
+}
+
+// hostCommand is ExecHostRun's command of the request fields fs, or its
+// failure's kind and errno.
+func hostCommand(fs []string) (*exec.Cmd, int, int) {
+	name, dir, stdin, path := fs[0], fs[1], fs[2], fs[3]
+	argc, _ := strconv.Atoi(fs[4])
+	args, env := fs[5:5+argc], fs[5+argc:]
+	if dir != "" {
+		fi, err := os.Stat(dir)
+		if err != nil {
+			return nil, 3, errnoOf(err)
+		}
+		if !fi.IsDir() {
+			return nil, 3, 0
+		}
+	}
+	prog, err := ExecLookPath(name, path)
+	switch err.(type) {
+	case ExecNotFound:
+		return nil, 1, 0
+	case ExecDenied:
+		return nil, 2, 0
+	}
+	cmd := &exec.Cmd{Path: prog, Args: append([]string{name}, args...), Dir: dir, Env: append([]string{}, env...)}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	return cmd, 0, 0
+}
+
+// ExecHostRunIn is ExecHostRun for a command of exec.NewTestHost's folder
+// root (ExecRunIn): kind 5 is a failure of the sandbox, whose reason Go's
+// helper gives as text, in the second result (ergo_exec_run_in gives its
+// step and errno instead, from which std exec's body writes that text).
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostRunIn(t *rt.Task, root string, req string) (int, string, string, int, int) {
+	cmd, kind, e := hostCommand(hostFields(req))
+	if kind != 0 {
+		return 0, "", "", kind, e
+	}
+	res, err := execRunCmd(t, root, cmd.Args[0], cmd, 0)
+	if err != nil {
+		var se execStartError
+		if !errors.As(err, &se) {
+			panic("exec: ExecHostRunIn: " + err.Error())
+		}
+		var sb execSandboxError
+		if errors.As(se.err, &sb) {
+			return 0, sandboxReason(sb.err), "", 5, 0
+		}
+		return 0, "", "", 4, errnoOf(se.err)
+	}
+	return res.Status, res.Stdout, res.Stderr, 0, 0
+}

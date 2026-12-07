@@ -3,6 +3,7 @@
 package signal
 
 import (
+	"errors"
 	"os"
 	"os/signal"
 	"sync"
@@ -35,6 +36,29 @@ func TermPeek(t *rt.Task, have int) (v1.TermPeeked, error) {
 		return v1.TermPeeked{}, v1.ReadFailed{Reason: v1.FSReason(err)}
 	}
 	return v1.TermPeeked{Bytes: string(b), End: end, Resized: resized}, nil
+}
+
+// TermHostPeek is TermPeek as a primitive: the buffer, whether the input
+// ended after it, whether the window's size changed, or the errno of a
+// read failure, which std term's body names ReadFailed (os.ErrnoText, Go's
+// text of it). compiler/nativert's ergo_term_peek is its C twin.
+//
+//ergo:host
+//ergo:wait caller
+func TermHostPeek(t *rt.Task, have int) (string, bool, bool, int) {
+	t.Check()
+	b, end, resized, err, ok := v1.StdinPeek(t, have, termResizes())
+	switch {
+	case !ok:
+		panic(rt.Interrupted)
+	case err != nil:
+		var e syscall.Errno
+		if !errors.As(err, &e) {
+			panic("signal: a read of standard input failed with no errno: " + err.Error())
+		}
+		return "", false, false, int(e)
+	}
+	return string(b), end, resized, 0
 }
 
 var termResizesOnce struct {
