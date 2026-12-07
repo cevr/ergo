@@ -60,7 +60,7 @@ func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text)
 // TestNativeAgreesWithGoRoute is the native route's compliance gate
 // (docs/specs/native-backend/architecture.md, the Go route as the
 // compliance oracle; units.md, NB-4): each program of the seeded corpus
-// compiler/nativelower/agree writes (arith, control, record, union, wide,
+// compiler/agreegen writes (arith, control, record, union, wide,
 // slice; imports, programs of several packages; the frontier kinds of
 // agree.Frontiers; main and fail, programs of a func main; context,
 // escape, extern, exit and the rest of headKinds, func main programs read
@@ -1018,7 +1018,7 @@ func failsClause(types []string) string {
 }
 
 // headKinds are the corpus kinds the native route reads from the Go IR
-// builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
+// builder's IR file (compiler/agreegen: Contexts, Escapes,
 // Externs, Exits).
 var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "floatexpr", "share", "tuple", "bytes", "ifacepkg"}
 
