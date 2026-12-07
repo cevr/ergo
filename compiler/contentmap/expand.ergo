@@ -836,7 +836,7 @@ func firstParamTypeName(p syntax.Parsed, fd syntax.FuncDecl) string {
 				case option.Some{ty}:
 					match syntax.ViewOf(p.Tree, ty) {
 					case syntax.Name:
-						nodeFirstTokText(p, ty)
+						syntax.NodeText(p, ty)
 					case _:
 						""
 					}

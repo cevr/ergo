@@ -256,7 +256,7 @@ func patternNames(p syntax.Parsed, x dense.ID[syntax.Node], out0 []dense.ID[synt
 	let mut out = out0
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
-		if textAt(p, x) != "_" {
+		if syntax.NodeText(p, x) != "_" {
 			out = out.Append(x)
 		}
 	case syntax.TupleExpr as te:
@@ -482,7 +482,7 @@ func ifaceType(c overlapCtx, q syntax.Parsed, t dense.Opt[syntax.Node]) bool {
 		if syntax.KindOf(q.Tree, ux) != syntax.KIdent {
 			return false
 		}
-		let name = textAt(q, ux)
+		let name = syntax.NodeText(q, ux)
 		for f in c.files {
 			let p = f.Parsed
 			if p.Failed {
@@ -491,7 +491,7 @@ func ifaceType(c overlapCtx, q syntax.Parsed, t dense.Opt[syntax.Node]) bool {
 			for d in syntax.TopDecls(p) {
 				match syntax.ViewOf(p.Tree, d) {
 				case syntax.TypeDecl as td:
-					if textAt(p, td.Name) == name {
+					if syntax.NodeText(p, td.Name) == name {
 						match dense.Unpack(td.Spec) {
 						case option.Some{sp}:
 							return syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType
@@ -1204,7 +1204,7 @@ func providerAccess(lf lendFile, st mut cbState, site lendSite, x dense.ID[synta
 	if syntax.KindOf(p.Tree, capX) != syntax.KIdent || isSome(varDecl(c, capX)) {
 		return
 	}
-	let name = textAt(p, capX)
+	let name = syntax.NodeText(p, capX)
 	let mut from = x
 	for _ in 0..2 {
 		let mut cur = from

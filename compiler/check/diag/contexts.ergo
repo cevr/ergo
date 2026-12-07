@@ -25,7 +25,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 		if !p.Failed {
 			for d in syntax.TopDecls(p) {
 				if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
-					own[textAt(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
+					own[syntax.NodeText(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
 				}
 			}
 		}

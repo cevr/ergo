@@ -139,7 +139,7 @@ func genericOps(pb mut Pb, c capRef) option.Option[[]capOp] fails Refused {
 				continue
 			}
 			let td = syntax.TypeDeclOf(p.Tree, decl)
-			if nameText(p, td.Name) != c.name {
+			if syntax.NameText(p, td.Name) != c.name {
 				continue
 			}
 			let tp = match dense.Unpack(td.TypeParams) {
@@ -174,7 +174,7 @@ func genericOps(pb mut Pb, c capRef) option.Option[[]capOp] fails Refused {
 				match dense.Unpack(fd.Type) {
 				case option.Some as ft:
 					if syntax.KindOf(p.Tree, ft.Value) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
-						out = out.Append(capOp{Name: nameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(&s, env, ft.Value), at: c.at, sub: c.args})
+						out = out.Append(capOp{Name: syntax.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(&s, env, ft.Value), at: c.at, sub: c.args})
 					}
 				case option.None:
 				}
