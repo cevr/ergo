@@ -70,4 +70,3 @@ test DefinedTypesAreDistinctInAssignment {
 	assert typerDiags("type Ints []int\nfunc f(xs []int) Ints { let named Ints = xs; named }\n") == ""
 	assert typerDiags("type A = []int\ntype B []int\nfunc f(x A) B { x }\n") == ""
 }
-
