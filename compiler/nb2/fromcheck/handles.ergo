@@ -704,7 +704,7 @@ func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) 
 		if !expr.IsOwn(f) {
 			continue
 		}
-		let fname = nameText(d.K.Parsed[f.File], f.Name)
+		let fname = syntax.NameText(d.K.Parsed[f.File], f.Name)
 		if fname != op && fname != lowerOp {
 			continue
 		}
@@ -770,7 +770,7 @@ func externMethodReturnsSelf(pb mut Pb, hd handleDecl, op string) bool fails Ref
 								continue
 							}
 							let fd = syntax.FieldOf(p.Tree, m)
-							if syntax.Len(fd.Names) != 1 || nameText(p, syntax.Item(p.Tree, fd.Names, 0)) != op {
+							if syntax.Len(fd.Names) != 1 || syntax.NameText(p, syntax.Item(p.Tree, fd.Names, 0)) != op {
 								continue
 							}
 							match dense.Unpack(fd.Type) {
@@ -818,7 +818,7 @@ func ergoReturnsHandle(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int, hd
 // method on an Ergo-bodied handle so ergo_ref_set writes the state back
 // on both normal return and failure.
 func ergoMutCallOp(pb mut Pb, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
-	let key = "nb2.ergoMut." + hd.target + "." + nameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
+	let key = "nb2.ergoMut." + hd.target + "." + syntax.NameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
