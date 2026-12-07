@@ -45,8 +45,10 @@ func frameOf(t mir.Table, f mir.Func) ([]Home, int) {
 // width, floats, bools, strings and units; some parameters; constants
 // written once or twice), every local's bytes lie inside the frame at its
 // alignment, no two locals share a byte, the frame is a multiple of 16,
-// and a local is Imm only when it is no parameter and its one write is
-// the OConst of its constant.
+// a local is Imm only when it is no parameter and its one write is the
+// OConst of its constant, and no local is in a register (only regHomes
+// gives one, after the frame is laid out, so a register home always has
+// a slot of its own and never shares another local's bytes).
 law FrameKeepsValuesApart(codes []int) {
 	let mut t = mir.NewTable()
 	let kinds = []int{mir.TBool, mir.TInt, mir.TString, mir.TUnit, mir.Int(&t, 1, true), mir.Int(&t, 2, false), mir.Int(&t, 4, true), mir.Int(&t, 8, false), mir.Float(&t, 4), mir.Float(&t, 8)}
@@ -87,6 +89,8 @@ law FrameKeepsValuesApart(codes []int) {
 				}
 			}
 			ok = ok && v >= params && writes == 1 && konst
+		case Reg:
+			ok = false
 		case Stack:
 		}
 	}

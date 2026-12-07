@@ -401,9 +401,17 @@ func Run(opts Options) (Report, error) {
 	return rep, nil
 }
 
+// skipDir reports whether a walk of root skips the folder at path named
+// name: a folder named testdata or gostd, or starting with a dot, below the
+// root. The root itself is never skipped, so a folder the user names is
+// read even when it is a testdata folder.
+func skipDir(root, path, name string) bool {
+	return path != root && (strings.HasPrefix(name, ".") || name == "gostd" || name == "testdata")
+}
+
 // walk calls file for each .ergo file under root that no module holds, and
-// module for each module folder. A folder named gostd or starting with a
-// dot is skipped.
+// module for each module folder. A folder named testdata or gostd, or
+// starting with a dot, is skipped (skipDir).
 func walk(root string, file func(string), module func(string)) error {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -421,8 +429,7 @@ func walk(root string, file func(string), module func(string)) error {
 			return err
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || name == "gostd") {
+			if skipDir(root, path, d.Name()) {
 				return filepath.SkipDir
 			}
 			if _, err := os.Stat(filepath.Join(path, stage0front.ModFile)); err == nil {

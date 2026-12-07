@@ -513,6 +513,7 @@ html TemplateIsItsTree	TestStdHTMLLawsRun
 html TextIsInert	TestStdHTMLLawsRun
 http AllowIsWhatMatches	TestStdHTTPLawsRun
 http BuiltPathMatches	TestStdHTTPLawsRun
+http CanonicalOriginNormalizesIPv6	none
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
 http CredentialPassesUnseen	none
 http CutIsNotAnEvent	TestStdHTTPLawsRun
@@ -963,6 +964,7 @@ sha1dc MatchesStdSha1	TestStdSha1dcLawsRun
 sha1dc StreamingMatchesOneShot	TestStdSha1dcLawsRun
 sha256 CloneForks	TestStdDigestLaws
 sha256 DigestKeepsTheHasher	TestStdDigestLaws
+sha256 HasherAgreesWithGo	none
 sha256 NothingIsSumOfEmpty	TestStdDigestLaws
 sha256 PartsAreTheWhole	TestStdDigestLaws
 sha256 SumIs32Bytes	none
@@ -1402,6 +1404,7 @@ ui/layout Measure.MinFitsMax	TestStdLayoutLawsRun
 ui/layout Measure.WiderIsNoTaller	TestStdLayoutLawsRun
 ui/layout MeasuresOnceAtAWidth	TestStdLayoutLawsRun
 ui/layout TextTakesItsMeasure	TestStdLayoutLawsRun
+url AddrTextIsCanonical	none
 url QueryRoundTrips	TestStdURLLawsRun
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none

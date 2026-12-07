@@ -79,12 +79,12 @@ func toConstant(v Value) constant.Value {
 	case uint64:
 		return constant.MakeUint64(v)
 	case float32:
-		if math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) {
+		if math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) || v == 0 && math.Signbit(float64(v)) {
 			return nil
 		}
 		return constant.MakeFloat64(float64(v))
 	case float64:
-		if math.IsInf(v, 0) || math.IsNaN(v) {
+		if math.IsInf(v, 0) || math.IsNaN(v) || v == 0 && math.Signbit(v) {
 			return nil
 		}
 		return constant.MakeFloat64(v)

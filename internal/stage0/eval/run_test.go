@@ -9,10 +9,18 @@ import (
 
 func checked(t *testing.T, src string) *check.Package {
 	t.Helper()
+	return checkedNamed(t, "", src)
+}
+
+// checkedNamed is checked with the file named name: a verdict's report
+// names the file as ergo test names it (main.ergo).
+func checkedNamed(t *testing.T, name, src string) *check.Package {
+	t.Helper()
 	f, err := syntax.Parse(src)
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.Name = name
 	pkg, diags := check.Check("main", []*syntax.File{f}, nil)
 	if len(diags) > 0 {
 		t.Fatalf("check: %v", diags)
@@ -21,13 +29,17 @@ func checked(t *testing.T, src string) *check.Package {
 }
 
 // TestRunStopsTheRun is the smallest repro of the run's stop rules: a
-// defect stops the run and every later obligation is reported not run
-// (runtime.md, Tests 3); a loop that never ends exhausts its step budget
-// and is incomplete, never passed, and the obligations after it run with
-// a whole budget each. Mutants: defect-continues, fuel-ignored (the loop
-// never ends: the test's deadline kills it), budget-shared.
+// defect in a test's body fails only that obligation, with its reason and
+// the faulting expression's site, and the later tests and laws run
+// (runtime.md, Tests 3; decisions.md, Owner direction 2026-12-06); a
+// defect while the package initializes stops the run and every obligation
+// after it is reported not run; a loop that never ends exhausts its step
+// budget and is incomplete, never passed, and the obligations after it run
+// with a whole budget each. Mutants: eval-defect-runs-later (a body defect
+// stops the run again), fuel-ignored (the loop never ends: the test's
+// deadline kills it), budget-shared.
 func TestRunStopsTheRun(t *testing.T) {
-	pkg := checked(t, `func half(x int) int { x / x }
+	pkg := checkedNamed(t, "main.ergo", `func half(x int) int { x / x }
 
 test Defects {
 	assert half(0) == 1
@@ -45,11 +57,49 @@ func Same(n int) int { n }
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Status{Defect, NotRun, NotRun}
+	want := []Status{Defect, Passed, Passed}
 	for i, res := range rep.Results {
 		if i >= len(want) || res.Status != want[i] {
 			t.Fatalf("results %+v, want statuses %v", rep.Results, want)
 		}
+	}
+	const defect = "defect: runtime error: integer divide by zero at main.ergo:1:24"
+	if r := rep.Results[0]; r.Reason != "runtime error: integer divide by zero" || r.Message != defect || r.Site != (Site{File: "main.ergo", Line: 1, Column: 24}) {
+		t.Fatalf("the defect's report is %q at %+v (reason %q); want %q at main.ergo:1:24", r.Message, r.Site, r.Reason, defect)
+	}
+	lines, stderr, exit, ok := Summary(rep.Results, "main.ergo")
+	if !ok || exit != 2 || stderr != "error: 1 of 3 tests failed" ||
+		lines[0] != "FAIL Defects: "+defect || lines[len(lines)-1] != "FAIL (1 of 3 tests)" {
+		t.Fatalf("the evaluated run: ok %v, exit %d, stderr %q, lines %q", ok, exit, stderr, lines)
+	}
+
+	pkg = checked(t, `let bad = half(0)
+
+test First {
+	assert bad == 0
+}
+
+test After {
+	assert true
+}
+
+func half(x int) int { x / x }
+`)
+	rep, err = Run(pkg, DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []Status{Defect, NotRun}
+	for i, res := range rep.Results {
+		if i >= len(want) || res.Status != want[i] {
+			t.Fatalf("package-init results %+v, want statuses %v", rep.Results, want)
+		}
+	}
+	if r := rep.Results[0]; r.Message != "" {
+		t.Fatalf("a package-init defect was decided by the evaluator: %q", r.Message)
+	}
+	if _, _, _, ok := Summary(rep.Results, "main.ergo"); ok {
+		t.Fatal("the evaluator decided a run a package-init defect stopped: the native runner's tier answers it")
 	}
 
 	pkg = checked(t, `test Forever {

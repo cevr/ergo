@@ -70,6 +70,16 @@
       "to": "\t_, err := Locate(file, src, decl, from)\n\tat := strings.Index(string(src), from)\n",
       "rule": "The edit is made at the located occurrence, not the first in the file.",
       "killers": ["scripts/mutants/anchor:TestApply"]
+    },
+    {
+      "name": "anchor-ergo-raw-string-keyword",
+      "origin": "wf10 RESIDUE-DECL-SPANS-MUTANTS-CMD",
+      "file": "scripts/mutants/anchor/anchor.go",
+      "decl": "multiLineAt",
+      "from": "\t\tif n := len(stack); n > 0 && (stack[n-1] == 'r' || stack[n-1] == 'b') {",
+      "to": "\t\tif n := len(stack); n > 0 && false && (stack[n-1] == 'r' || stack[n-1] == 'b') {",
+      "rule": "A declaration keyword on a line inside a raw string is the string's text, not a declaration.",
+      "killers": ["internal/residue:TestErgoDeclSpansMatchTheParser"]
     }
   ]
 }

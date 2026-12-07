@@ -1,13 +1,10 @@
-// The origin checks of NewClient and the Network's policy, over Go's own
-// url.Parse and netip.ParseAddr (NP4f-URL: a Go-path entry any program's
-// import go reaches, trusted as Go's). Each reads the parsed URL's fields
-// in the frame that parsed it: a fresh Go handle (interop.md, Checking 4).
+// The origin checks of NewClient and the Network's policy, over std/url's
+// Parse, Hostname, Port, AddrText and Text.
 
-import go net/netip
-import go net/url
 import go strconv
 import option
 import strings
+import url
 
 // limitsValid reports whether every budget of limits is positive.
 func limitsValid(limits Limits) bool {
@@ -26,10 +23,7 @@ func checkOrigin(origin string, limits Limits) fails InvalidClient | InvalidLimi
 	if !limitsValid(limits) {
 		return limitsRefused(limits)
 	}
-	let u = url.Parse(origin) catch {
-	case go.Error as e:
-		return InvalidClient{Origin: origin, Reason: e.Text}
-	}
+	let u = url.Parse(origin) catch { case url.Malformed as m: return InvalidClient{Origin: origin, Reason: url.MalformedText(m)} }
 	let user = match u.User {
 	case option.Some:
 		true
@@ -60,10 +54,7 @@ func shapeRefusal(scheme string, host string, user bool, path string, rawQuery s
 // checkNetwork is each origin checked as checkOrigin does, in its
 // canonical form (canonicalOrigin), or the first failure.
 func parseOrigin(origin string) string fails InvalidClient {
-	let u = url.Parse(origin) catch {
-	case go.Error as e:
-		return InvalidClient{Origin: origin, Reason: e.Text}
-	}
+	let u = url.Parse(origin) catch { case url.Malformed as m: return InvalidClient{Origin: origin, Reason: url.MalformedText(m)} }
 	let user = match u.User {
 	case option.Some:
 		true
@@ -74,7 +65,7 @@ func parseOrigin(origin string) string fails InvalidClient {
 	if reason != "" {
 		return InvalidClient{Origin: origin, Reason: reason}
 	}
-	match canonicalOrigin(u.Scheme, u.Hostname(), u.Port(), user, u.Opaque) {
+	match canonicalOrigin(u.Scheme, url.Hostname(u), url.Port(u), user, u.Opaque) {
 	case option.Some as c:
 		c.Value
 	case option.None:
@@ -111,14 +102,13 @@ func canonicalOrigin(scheme string, hostname string, rawPort string, user bool, 
 			strings.Halves{Before: host, After: ""}
 		}
 		let zoned = strings.Contains(host, "%")
-		let ip = netip.ParseAddr(parts.Before) catch {
-		case go.Error:
+		let addr = match url.AddrText(parts.Before) {
+		case option.Some as a:
+			a.Value
+		case option.None:
 			return option.None
 		}
-		if !ip.Is6() {
-			return option.None
-		}
-		host = ip.String()
+		host = addr
 		if zoned {
 			host = host + "%" + parts.After
 		}
@@ -126,9 +116,16 @@ func canonicalOrigin(scheme string, hostname string, rawPort string, user bool, 
 		host = strings.ToLower(host)
 	}
 	if port != "" {
-		let n = strconv.ParseUint(port, 10, 16) catch {
-		case go.Error:
-			return option.None
+		let mut n = uint64(0)
+		for i in 0..port.Len() {
+			let c = port[i]
+			if c < '0' || c > '9' {
+				return option.None
+			}
+			n = n*uint64(10) + uint64(c-'0')
+			if n > uint64(65535) {
+				return option.None
+			}
 		}
 		port = strconv.FormatUint(n, 10)
 	}
@@ -141,6 +138,60 @@ func canonicalOrigin(scheme string, hostname string, rawPort string, user bool, 
 	if port != "" {
 		host = host + ":" + port
 	}
-	let canonical = go.New(url.URL{..go.Zero[url.URL](), Scheme: scheme, Host: host})
-	option.Some[string]{Value: canonical.String()}
+	let canonical = url.Text(url.URL{Scheme: scheme, Opaque: "", User: option.None, Host: host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+	option.Some{canonical}
+}
+
+func hex4(x uint16, upper bool) string {
+	let digits = if upper { "0123456789ABCDEF" } else { "0123456789abcdef" }
+	let mut b = strings.NewBuilder()
+	b.WriteByte(digits[int(x>>uint16(12))])
+	b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+	b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+	b.WriteByte(digits[int(x&uint16(0xf))])
+	b.String()
+}
+
+func hexMin(x uint16) string {
+	let digits = "0123456789abcdef"
+	let mut b = strings.NewBuilder()
+	if x >= uint16(0x1000) {
+		b.WriteByte(digits[int(x>>uint16(12))])
+	}
+	if x >= uint16(0x100) {
+		b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+	}
+	if x >= uint16(0x10) {
+		b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+	}
+	b.WriteByte(digits[int(x&uint16(0xf))])
+	b.String()
+}
+
+// CanonicalOriginNormalizesIPv6: canonicalOrigin normalizes equivalent
+// IPv6 spellings (upper case, leading zeros, uncollapsed zero runs,
+// default and zero-padded ports, optional zone keeping its case) to the
+// same canonical origin, and refuses invalid IPv6 literals.
+law CanonicalOriginNormalizesIPv6(https bool, a uint16, b uint16, upper bool, zoned bool, portMode uint8) {
+	let scheme = if https { "https" } else { "http" }
+	let schemeIn = if upper { strings.ToUpper(scheme) } else { scheme }
+	let ga = if a == uint16(0) { uint16(0x2001) } else { a }
+	let gb = if b == uint16(0) { uint16(0x0db8) } else { b }
+	let rawHost = hex4(ga, upper) + ":0000:0000:0000:" + hex4(gb, upper) + ":0000:0000:0001" + if zoned { "%En1" } else { "" }
+	let rawURLHost = hex4(ga, upper) + ":0000:0000:0000:" + hex4(gb, upper) + ":0000:0000:0001" + if zoned { "%25En1" } else { "" }
+	let canonHost = hexMin(ga) + "::" + hexMin(gb) + ":0:0:1" + if zoned { "%25En1" } else { "" }
+	let pm = int(portMode) % 4
+	let rawPort = if pm == 0 { "" } else if pm == 1 { "0080" } else if pm == 2 { "0443" } else { "08080" }
+	let portSuffix = if pm == 0 { "" } else if pm == 1 { if https { ":80" } else { "" } } else if pm == 2 { if https { "" } else { ":443" } } else { ":8080" }
+	let expected = scheme + "://[" + canonHost + "]" + portSuffix
+	let got = canonicalOrigin(scheme, rawHost, rawPort, false, "")
+	if got != (option.Some{expected}) {
+		return false
+	}
+	let urlText = schemeIn + "://[" + rawURLHost + "]" + if rawPort != "" { ":" + rawPort } else { "" } + "/"
+	let parsed = parseOrigin(urlText) catch { case InvalidClient: return false }
+	if parsed != expected {
+		return false
+	}
+	canonicalOrigin(scheme, "zz::1", "", false, "") == option.None && canonicalOrigin(scheme, "1.2.3.4:80", "", false, "") == option.None
 }
