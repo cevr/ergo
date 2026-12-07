@@ -86,7 +86,7 @@ func TestModuleProgramLoadsItsPackagesOnce(t *testing.T) {
 	}
 	shared, sharedProblems, sharedLoads := load()
 	prior := loadPackageFolders
-	loadPackageFolders = func(string, []os.DirEntry) map[string]stage0front.Analysis { return nil }
+	loadPackageFolders = func(string, []os.DirEntry) map[string]*folderCheck { return nil }
 	alone, aloneProblems, aloneLoads := load()
 	loadPackageFolders = prior
 	if shared == nil || alone == nil || len(sharedProblems)+len(aloneProblems) > 0 {
