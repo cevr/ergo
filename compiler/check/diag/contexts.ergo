@@ -12,10 +12,24 @@ import option
 //   - S109 at an entry whose provider names a function of the package: a
 //     constructor entry waits for context construction;
 //   - S111 at an entry's key that an earlier entry of the same context
-//     already binds: a context binds a capability once (rows.md,
-//     Context 1).
+//     already binds, or that its own entry lists before: a context binds
+//     a capability once (rows.md, Context 1);
+//   - S106 at the provider of an entry whose key is the prelude's
+//     Ambient, TestAmbient or TestLoopback: the program entry or the test
+//     runner is its one provider (authority.go; stdlib.md, Host packages
+//     3).
 func Contexts(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
+	let mut own = Map[string, bool]{}
+	for p in k {
+		if !p.Failed {
+			for d in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+					own[textAt(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
+				}
+			}
+		}
+	}
 	for f, p in k {
 		if p.Failed {
 			continue
@@ -50,7 +64,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 				}
 				out = out.Concat(waitsAt(p, f, cl.Needs, "needs"))
 			case syntax.ContextBody as cb:
-				out = out.Concat(entries(p, f, cb.Entries, funcs))
+				out = out.Concat(entries(p, f, cb.Entries, funcs, own))
 			case _:
 			}
 		}
@@ -68,9 +82,26 @@ func waitsAt(p syntax.Parsed, f int, clause dense.Opt[syntax.Node], word string)
 	}
 }
 
-func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool]) []Diag {
+// hostOnly is the S106 text of an entry whose key is a capability of the
+// prelude that only the program entry or the test runner provides, by its
+// name; none for any other key.
+func hostOnly(name string) option.Option[string] {
+	match name {
+	case "Ambient":
+		option.Some{"no context binds Ambient: its one provider is the program entry, for a main that lists it (stdlib.md, Host packages 3)"}
+	case "TestAmbient":
+		option.Some{"no context binds TestAmbient: its one provider is the test runner, for a named context whose header says needs TestAmbient (rows.md, Test's ambient)"}
+	case "TestLoopback":
+		option.Some{"no context binds TestLoopback: its one provider is the test runner (rows.md, Test loopback)"}
+	case _:
+		option.None
+	}
+}
+
+func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool], own Map[string, bool]) []Diag {
 	let mut out = []Diag{}
 	let mut first = Map[string, int]{}
+	let mut firstKey = Map[string, int]{}
 	for i in 0..syntax.Len(l) {
 		let e = syntax.Item(p.Tree, l, i)
 		if syntax.KindOf(p.Tree, e) != syntax.KContextEntry {
@@ -83,16 +114,28 @@ func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool]) []D
 			for j in 0..syntax.Len(ce.Keys) {
 				keys = keys.Append(syntax.Item(p.Tree, ce.Keys, j))
 			}
-			for key in keys {
+			for j, key in keys {
 				let name = syntax.SourceOf(p)[syntax.NodePos(p, key):syntax.NodeEnd(p, key)]
+				let at = syntax.NodePos(p, key)
 				match first.Get(name) {
 				case option.Some{Value: n}:
 					if n != i+1 {
-						let at = syntax.NodePos(p, key)
 						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, key) - at, Code: "S111", Message: "\(name) has a second entry in this context, entry \(i + 1); the first is entry \(n), and a context binds a capability once (rows.md, Context 1)"})
+					} else {
+						let k1 = option.GetOr(firstKey.Get(name), 0)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, key) - at, Code: "S111", Message: "\(name) is listed twice in entry \(i + 1), as its keys \(k1) and \(j + 1), and a context binds a capability once (rows.md, Context 1)"})
 					}
 				case option.None:
 					first[name] = i + 1
+					firstKey[name] = j + 1
+				}
+				if !isSome(own.Get(name)) {
+					match hostOnly(name) {
+					case option.Some{msg}:
+						let vat = syntax.NodePos(p, v)
+						out = out.Append(Diag{File: f, Offset: vat, Length: syntax.NodeEnd(p, v) - vat, Code: "S106", Message: msg})
+					case option.None:
+					}
 				}
 			}
 			if syntax.KindOf(p.Tree, v) == syntax.KIdent && isSome(funcs.Get(syntax.NodeText(p, v))) {

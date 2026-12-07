@@ -16,6 +16,8 @@ import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/memory
 import github.com/cevr/ergo/modules/aws/s3
 import http
+import io
+import option
 import os
 import strconv
 import strings
@@ -25,7 +27,7 @@ func bench(n int) int {
 	let store = memory.NewMemory()
 	let api = s3.New(http.InMemory(memory.Handler(store)), aws.Unsigned)
 	let body = strings.Repeat("0123456789abcdef", 4096)
-	let put = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", "dir/obj"), Body: body, ContentType: Some[string]{"application/octet-stream"}, Metadata: Map[string, string]{"owner": "bench"}}
+	let put = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", "dir/obj"), Body: body, ContentType: option.Some[string]{"application/octet-stream"}, Metadata: Map[string, string]{"owner": "bench"}}
 	let _ = api.PutObject(put) catch {
 	case _:
 		return -1
@@ -41,11 +43,11 @@ func bench(n int) int {
 			return -1
 		}
 		match h.ContentLength {
-		case Some as v:
+		case option.Some as v:
 			t = t + v.Value
-		case None:
+		case option.None:
 		}
-		let _ = api.GetObject(get, func(part string) fails http.SinkFailed { size.Update(func(s int) int { s + len(part) }) }) catch {
+		let _ = api.GetObject(get, func(part string) fails http.SinkFailed { size.Update(func(s int) int { s + part.Len() }) }) catch {
 		case _:
 			return -1
 		}
@@ -57,16 +59,16 @@ func bench(n int) int {
 	t + size.Get()
 }
 
-func main() fails os.Exit needs Console | Ambient {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { os.Process: os.NewHost() } {
 		let args = os.Process.Args()
-		if len(args) != 3 || args[0] != "bench" || args[1] != "calls" {
+		if args.Len() != 3 || args[0] != "bench" || args[1] != "calls" {
 			return os.Exit{Code: 2, Message: "usage: awss3bench bench calls N"}
 		}
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "awss3bench: N is not a count"}
 		}
-		Console.Println("\(bench(n))")
+		io.Console.Println("\(bench(n))")
 	}
 }

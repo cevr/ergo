@@ -23,7 +23,9 @@ func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
 // ergotests-run-ignored, ergotests-empty-run-passes,
 // ergotests-testdata-walked, lawkiller-skipped-law-kills,
 // lawkiller-law-name-ignored, lawkiller-test-matches-law,
-// lawkiller-undecided-trusted, lawkiller-ergo-skip-trusted.
+// lawkiller-undecided-trusted, lawkiller-ergo-skip-trusted,
+// testkiller-undecided-not-decided, testkiller-decided-as-law,
+// testkiller-relative-ergo-kept.
 func TestErgoTestsJudgeEachObligation(t *testing.T) {
 	root := t.TempDir()
 	write := func(name, text string) {
@@ -44,7 +46,7 @@ func TestErgoTestsJudgeEachObligation(t *testing.T) {
 	write("kern/kern.go", "package kern\n\n//ergo:wait none\nfunc Upper(s string) string { return s }\n")
 	write("a/a.ergo", "extern go example.com/app/kern.Upper func upper(s string) string\n\nfunc twice(n int) int { n + n }\n\n"+
 		"test Good {\n\tassert twice(2) == 4\n}\n\ntest Bad {\n\tassert twice(2) == 5\n}\n\n"+
-		"test Skips {\n\tskip \"not on this host\"\n}\n\nlaw Doubles(n int) { twice(n) - n == n }\n\nlaw Shouts(s string) { upper(s) == upper(s) }\n")
+		"test Skips {\n\tskip \"not on this host\"\n}\n\nlaw Doubles(n int) { twice(n) - n == n }\n\nlaw Shouts(s string) { upper(s) == upper(s) }\n\ntest Upper {\n\tassert upper(\"a\") == upper(\"a\")\n}\n")
 	write("a/b/b.ergo", "test Nested {\n\tassert 1 + 1 == 2\n}\n")
 	write("a/testdata/bad/bad.ergo", "this does not parse\n")
 	dir := filepath.Join(root, "a")
@@ -104,17 +106,33 @@ func TestErgoTestsJudgeEachObligation(t *testing.T) {
 		}
 		return bin, log
 	}
+	// A test check time leaves undecided is decided by ergo test -k
+	// ^NAME$, the test alone (the host test of compiler/nb2/emit).
 	for _, c := range []struct {
 		law, answer string
 		exit, code  int
 		ran         bool
+		words       string
+		relative    bool // -ergo ./bin/ergo from the root, as the gap's command
 	}{
-		{"law:Shouts", "ok law Shouts", 0, 0, true},
-		{"law:Shouts", "refuted law Shouts", 1, 1, true},
-		{"law:Shouts", "skipped law Shouts", 0, 1, true},
-		{"law:Doubles", "never asked", 1, 0, false},
+		{"law:Shouts", "ok law Shouts", 0, 0, true, "test . --law Shouts", false},
+		{"law:Shouts", "refuted law Shouts", 1, 1, true, "test . --law Shouts", false},
+		{"law:Shouts", "skipped law Shouts", 0, 1, true, "test . --law Shouts", false},
+		{"law:Doubles", "never asked", 1, 0, false, "", false},
+		{"Upper", "ok Upper", 0, 0, true, "test . -k ^Upper$", false},
+		{"Upper", "fail Upper", 1, 1, true, "test . -k ^Upper$", false},
+		{"Upper", "ok Upper relative", 0, 0, true, "test . -k ^Upper$", true},
 	} {
 		bin, log := ergo(c.answer, c.exit)
+		if c.relative {
+			wd, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bin, err = filepath.Rel(wd, bin); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var out strings.Builder
 		if code := runKiller(&out, []string{dir}, c.law, bin); code != c.code {
 			t.Errorf("-ergo, -killer %s, ergo says %q: exit %d, want %d\n%s", c.law, c.answer, code, c.code, out.String())
@@ -126,7 +144,7 @@ func TestErgoTestsJudgeEachObligation(t *testing.T) {
 			}
 			continue
 		}
-		if want := dir + " test . --law Shouts\n"; string(data) != want {
+		if want := dir + " " + c.words + "\n"; string(data) != want {
 			t.Errorf("ergo ran as %q; want %q", data, want)
 		}
 	}

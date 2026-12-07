@@ -1,5 +1,6 @@
 import compiler/syntax
-import strings
+import dense
+import option
 
 // Replacement is the type or function of files whose doc says
 // `// ergo:was old`, the declaration that replaces the package's former
@@ -12,11 +13,11 @@ func Replacement(files []syntax.Parsed, old string) string {
 		for d in topDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
-				if wasNamed(p, td.Doc, old) {
+				if wasNamed(p, d, old) {
 					return nameText(p, td.Name)
 				}
 			case syntax.FuncDecl as fd:
-				if wasNamed(p, fd.Doc, old) {
+				if wasNamed(p, d, old) {
 					return nameText(p, fd.Name)
 				}
 			case _:
@@ -26,16 +27,14 @@ func Replacement(files []syntax.Parsed, old string) string {
 	""
 }
 
-// wasNamed is whether the doc group doc holds the line `// ergo:was old`.
-func wasNamed(p syntax.Parsed, doc int, old string) bool {
-	if doc < 0 {
-		return false
+// wasNamed is whether the line `// ergo:was old` stands above declaration
+// d, read by position (syntax.DirectiveAbove), so that the `//` form and
+// the `///` form answer alike.
+func wasNamed(p syntax.Parsed, d dense.ID[syntax.Node], old string) bool {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:was") {
+	case option.Some{w}:
+		w == old
+	case option.None:
+		false
 	}
-	for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, doc):syntax.GroupEnd(p, doc)], "\n") {
-		let t = strings.TrimSpace(l)
-		if strings.HasPrefix(t, "// ergo:was ") && strings.TrimSpace(t["// ergo:was ".Len():t.Len()]) == old {
-			return true
-		}
-	}
-	false
 }

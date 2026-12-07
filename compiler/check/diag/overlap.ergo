@@ -54,7 +54,7 @@ func Overlaps(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 				}
 				for b in 1..places.Len() {
 					for a in 0..b {
-						let (ok, mi, mj) = overlapOf(c, x, places[a], places[b])
+						let (ok, mi, mj) = overlapOf(c, guardSite{from: x, stop: dense.NoID[syntax.Node](), then: dense.NoID[syntax.Node]()}, places[a], places[b])
 						if !ok {
 							continue
 						}
@@ -97,7 +97,7 @@ func placeOf(p syntax.Parsed, x dense.ID[syntax.Node], tail []placeStep) borrowP
 	}
 }
 
-func overlapOf(c overlapCtx, call dense.ID[syntax.Node], a borrowPlace, b borrowPlace) (bool, string, string) {
+func overlapOf(c overlapCtx, g guardSite, a borrowPlace, b borrowPlace) (bool, string, string) {
 	if a.root != b.root {
 		return (false, "", "")
 	}
@@ -116,7 +116,7 @@ func overlapOf(c overlapCtx, call dense.ID[syntax.Node], a borrowPlace, b borrow
 		if !y.isIndex {
 			return (false, "", "")
 		}
-		let rel = indexRel(c, call, x.index, y.index)
+		let rel = indexRel(c, g, x.index, y.index)
 		if rel == relApart {
 			return (false, "", "")
 		}
@@ -133,7 +133,7 @@ func constText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	if syntax.KindOf(p.Tree, y) == syntax.KBasicLit { srcText(p, y) } else { "" }
 }
 
-func indexRel(c overlapCtx, call dense.ID[syntax.Node], x dense.ID[syntax.Node], y dense.ID[syntax.Node]) int {
+func indexRel(c overlapCtx, g guardSite, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) int {
 	let cx = constText(c.p, x)
 	let cy = constText(c.p, y)
 	if cx != "" && cy != "" {
@@ -143,7 +143,7 @@ func indexRel(c overlapCtx, call dense.ID[syntax.Node], x dense.ID[syntax.Node],
 	if kx != "" && kx == pathKey(c, y, true) {
 		return relSame
 	}
-	if guarded(c, call, x, y) { relApart } else { relMaybe }
+	if guarded(c, g, x, y) { relApart } else { relMaybe }
 }
 
 func ovDeclOf(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[store.PNode]] {
@@ -247,13 +247,33 @@ func stable(c overlapCtx, g dense.ID[syntax.Node], x dense.ID[syntax.Node]) bool
 	kg != "" && kg == pathKey(c, x, false)
 }
 
-func guarded(c overlapCtx, call dense.ID[syntax.Node], x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
-	let mut child = bind.PNodeOf(c.ps, c.f, call)
+// guardSite is where a dominating guard is looked for: the ancestors of
+// from, below stop when it is set, and then the ancestors of then when it
+// is set (a callback bound elsewhere, run by the call at then).
+type guardSite { from dense.ID[syntax.Node], stop dense.Opt[syntax.Node], then dense.Opt[syntax.Node] }
+
+func guarded(c overlapCtx, g guardSite, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	if guardedFrom(c, g.from, g.stop, x, y) {
+		return true
+	}
+	match dense.Unpack(g.then) {
+	case option.Some{t}:
+		guardedFrom(c, t, dense.NoID[syntax.Node](), x, y)
+	case option.None:
+		false
+	}
+}
+
+func guardedFrom(c overlapCtx, from dense.ID[syntax.Node], stop dense.Opt[syntax.Node], x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	let mut child = bind.PNodeOf(c.ps, c.f, from)
 	for {
 		match parentNode(c, child) {
 		case option.Some{Value: up}:
 			let (_, ux) = nodeOf(c, up)
 			let (_, cx) = nodeOf(c, child)
+			if optIs(stop, ux) {
+				return false
+			}
 			match syntax.ViewOf(c.p.Tree, ux) {
 			case syntax.IfStmt as s:
 				if cx == s.Body && proves(c, ovParts(c.p, s.Cond, "&&"), "!=", x, y) {

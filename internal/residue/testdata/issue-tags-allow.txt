@@ -16,7 +16,7 @@ compiler/gobind/binding.ergo	1	STD-REGEN (the Ergo port mirrors internal/gobind/
 compiler/gobind/map.ergo	4	STD-REGEN (the Ergo port mirrors internal/gobind/map.go's messages; change both with the std regeneration)
 compiler/syntax/lexerror.ergo	1	ISSUE-TAGS (comments and test texts)
 docs/decisions.md	9	PRINCIPLES
-docs/spec/README.md	9	SPEC-GRAMMAR-DIAG
+docs/spec/README.md	8	SPEC-GRAMMAR-DIAG
 docs/spec/diagnostics.md	17	SPEC-GRAMMAR-DIAG
 docs/spec/grammar.md	24	SPEC-GRAMMAR-DIAG
 docs/spec/interop.md	2	SPEC-INTEROP-SMALL

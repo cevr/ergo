@@ -1,0 +1,7 @@
+name	target_unit	go_answer	nb2_interp_today	nb2_native_today	source_line
+qual_bare_ignore	T-CHECK-OFF-FRONTLANE	1	refused name: Ignore is no local, function or value the checker typed	refused name: Ignore is no local, function or value the checker typed	compiler/check/expr/typer.ergo:1848-1849
+provider_cell_mut	T-EMIT-PROVIDER-CELL-THUNK	7	refused interface: a provider whose operation Written takes it by pointer (a cell)	refused interface: a provider whose operation Written takes it by pointer (a cell)	compiler/nb2/emit/iface.ergo:340-343
+crc32_go_global	T-EXT-PURE-STD-CORPUS	891568578	refused type: basic 0	refused type: basic 0	std/crc32/crc32.ergo:16,24
+field_append_quad	T-OPUS-NATIVE-APPEND-COST	2000 1999	value 2000 1999	2000 1999	compiler/nb2/fromcheck/control.ergo:670-684
+field_setindex_quad	T-OPUS-NATIVE-APPEND-COST	2000 2000	value 2000 2000	2000 2000	compiler/nb2/fromcheck/control.ergo:686-706
+strings_trimfunc	T-EXT-PURE-STD-CORPUS	x	refused extern: no native.externs row for strings.TrimFunc	refused extern: no native.externs row for strings.TrimFunc	std/strings/strings.ergo:55

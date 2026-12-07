@@ -1,0 +1,910 @@
+import bits
+import compiler/objfmt
+import go math
+
+// The x86-64 side of the model: a decoder for the instructions
+// objfmt.Amd64Asm emits for the Emitter forms, and a machine that runs
+// what it decodes on the model's own state (cpu, its frame and flags), by
+// the SDM's rules for each instruction rather than by the model's ops.
+// Amd64EncodedBytesMatchModelStep holds the two together: the bytes an
+// Emitter form encodes to do what the model's op does.
+
+// Undecodable: the bytes at At are no instruction of the subset
+// Amd64Asm emits for the Emitter forms; Why says which part.
+type Undecodable {
+	At  int,
+	Why string,
+}
+
+// Amd64Inst is one decoded instruction. Op is its opcode byte, 0x0F00|b
+// for a two-byte opcode and 0x0F3800|b for a VEX 0F38 one; Pfx its
+// mandatory or operand-size prefix (0x66, 0xF2, 0xF3, or 0; VEX's pp
+// folded in). Reg is the ModR/M reg field, or the register of a +r
+// opcode, with REX.R (REX.B) in its bit 3; Rm the ModR/M register when
+// Direct, else the base of the memory operand Base + Index*Scale + Disp
+// (Index noReg when none). Imm is the immediate or rel32, sign-extended
+// where the instruction sign-extends it; Vvvv VEX's second source.
+type Amd64Inst {
+	Len    int,
+	Pfx    int,
+	Rex    bool,
+	W      bool,
+	Op     int,
+	Reg    uint8,
+	Direct bool,
+	Rm     uint8,
+	Index  uint8,
+	Scale  uint64,
+	Disp   int,
+	Imm    uint64,
+	Vvvv   uint8,
+}
+
+func byteAt(code []byte, p int) int fails Undecodable {
+	if p < 0 || p >= code.Len() {
+		return Undecodable{At: p, Why: "past the end of the code"}
+	}
+	int(code[p])
+}
+
+// leAt is the n bytes at p, little-endian.
+func leAt(code []byte, p int, n int) uint64 fails Undecodable {
+	let mut v = uint64(0)
+	for k in 0..n {
+		let b = try byteAt(code, p+k)
+		v = v | (uint64(b) << uint64(8*k))
+	}
+	v
+}
+
+// Immediate kinds: none, imm8 sign-extended, imm8 as is, imm32
+// sign-extended (rel32 too), imm32 zero-extended, imm64.
+let immNone = 0
+let imm8s = 1
+let imm8u = 2
+let imm32s = 3
+let imm32u = 4
+let imm64 = 5
+
+// opShape is whether opcode op takes a ModR/M byte and its immediate
+// kind, or -1 for an opcode outside the subset.
+func opShape(op int, w bool) (bool, int) {
+	if op == 0x01 || op == 0x09 || op == 0x21 || op == 0x29 || op == 0x31 || op == 0x39 || op == 0x63 || op == 0x88 || op == 0x89 || op == 0x8B || op == 0x8D || op == 0xD3 || op == 0xF7 || op == 0xFF {
+		return (true, immNone)
+	}
+	if op == 0x99 || op == 0xC3 || op >= 0x50 && op <= 0x5F || op == 0x0F0B {
+		return (false, immNone)
+	}
+	if op >= 0xB8 && op <= 0xBF {
+		return (false, if w { imm64 } else { imm32u })
+	}
+	if op == 0x83 {
+		return (true, imm8s)
+	}
+	if op == 0xC1 {
+		return (true, imm8u)
+	}
+	if op == 0x81 || op == 0xC7 {
+		return (true, imm32s)
+	}
+	if op == 0xE8 || op == 0xE9 || op >= 0x0F80 && op <= 0x0F8F {
+		return (false, imm32s)
+	}
+	if op >= 0x0F90 && op <= 0x0F9F || op == 0x0FAF || op == 0x0FB6 || op == 0x0FB7 || op == 0x0FBE || op == 0x0FBF || op == 0x0F38B9 {
+		return (true, immNone)
+	}
+	if op == 0x0F2A || op == 0x0F2C || op == 0x0F2E || op == 0x0F51 || op == 0x0F58 || op == 0x0F59 || op == 0x0F5A || op == 0x0F5C || op == 0x0F5E || op == 0x0F6E || op == 0x0F7E {
+		return (true, immNone)
+	}
+	(false, -1)
+}
+
+// DecodeAmd64 decodes the instruction at byte at of code: prefixes, REX
+// or a three-byte VEX, the opcode, ModR/M with its SIB and disp8 or
+// disp32, and the immediate. A RIP-relative or base-less operand, a VEX
+// form other than 66.0F38 with L 0, or an opcode Amd64Asm does not emit
+// for an Emitter form is Undecodable.
+func DecodeAmd64(code []byte, at int) Amd64Inst fails Undecodable {
+	let mut i = Amd64Inst{Len: 0, Pfx: 0, Rex: false, W: false, Op: 0, Reg: uint8(0), Direct: true, Rm: uint8(0), Index: noReg, Scale: uint64(1), Disp: 0, Imm: uint64(0), Vvvv: uint8(0)}
+	let mut p = at
+	let mut rexR = 0
+	let mut rexX = 0
+	let mut rexB = 0
+	let first = try byteAt(code, p)
+	if first == 0x66 || first == 0xF2 || first == 0xF3 {
+		i.Pfx = first
+		p = p + 1
+	}
+	let mut b = try byteAt(code, p)
+	if b == 0xC4 && i.Pfx == 0 {
+		let v1 = try byteAt(code, p+1)
+		let v2 = try byteAt(code, p+2)
+		if v1&0x1F != 2 || v2&0x07 != 1 {
+			return Undecodable{At: p, Why: "a VEX form other than 66.0F38 with L 0"}
+		}
+		rexR = ((v1 >> 7) & 1) ^ 1
+		rexX = ((v1 >> 6) & 1) ^ 1
+		rexB = ((v1 >> 5) & 1) ^ 1
+		i.W = v2>>7 == 1
+		i.Vvvv = uint8(((v2 >> 3) & 15) ^ 15)
+		i.Pfx = 0x66
+		i.Op = 0x0F3800 | (try byteAt(code, p+3))
+		p = p + 4
+	} else {
+		if b&0xF0 == 0x40 {
+			i.Rex = true
+			i.W = b&8 != 0
+			rexR = (b >> 2) & 1
+			rexX = (b >> 1) & 1
+			rexB = b & 1
+			p = p + 1
+			b = try byteAt(code, p)
+		}
+		if b == 0x0F {
+			i.Op = 0x0F00 | (try byteAt(code, p+1))
+			p = p + 2
+		} else {
+			i.Op = b
+			p = p + 1
+		}
+	}
+	let (modrm, imm) = opShape(i.Op, i.W)
+	if imm < 0 {
+		return Undecodable{At: at, Why: "an opcode Amd64Asm does not emit for an Emitter form"}
+	}
+	if i.Op >= 0x50 && i.Op <= 0x5F || i.Op >= 0xB8 && i.Op <= 0xBF {
+		i.Reg = uint8((i.Op & 7) | (rexB << 3))
+	}
+	if modrm {
+		let m = try byteAt(code, p)
+		p = p + 1
+		let mode = m >> 6
+		let rm = m & 7
+		i.Reg = uint8(((m >> 3) & 7) | (rexR << 3))
+		i.Direct = mode == 3
+		if mode == 3 {
+			i.Rm = uint8(rm | (rexB << 3))
+		} else if rm == 4 {
+			let s = try byteAt(code, p)
+			p = p + 1
+			i.Scale = uint64(1) << uint64(s>>6)
+			let idx = ((s >> 3) & 7) | (rexX << 3)
+			i.Index = if idx == 4 { noReg } else { uint8(idx) }
+			if mode == 0 && s&7 == 5 {
+				return Undecodable{At: at, Why: "a SIB operand with no base"}
+			}
+			i.Rm = uint8((s & 7) | (rexB << 3))
+		} else {
+			if mode == 0 && rm == 5 {
+				return Undecodable{At: at, Why: "a RIP-relative operand"}
+			}
+			i.Rm = uint8(rm | (rexB << 3))
+		}
+		if mode == 1 {
+			i.Disp = int(bits.Signed8(uint8(try byteAt(code, p))))
+			p = p + 1
+		} else if mode == 2 {
+			i.Disp = int(bits.Signed32(uint32(try leAt(code, p, 4))))
+			p = p + 4
+		}
+	}
+	if imm == imm8s {
+		i.Imm = bits.Unsigned64(int64(bits.Signed8(uint8(try byteAt(code, p)))))
+		p = p + 1
+	} else if imm == imm8u {
+		i.Imm = uint64(try byteAt(code, p))
+		p = p + 1
+	} else if imm == imm32s {
+		i.Imm = bits.Unsigned64(int64(bits.Signed32(uint32(try leAt(code, p, 4)))))
+		p = p + 4
+	} else if imm == imm32u {
+		i.Imm = try leAt(code, p, 4)
+		p = p + 4
+	} else if imm == imm64 {
+		i.Imm = try leAt(code, p, 8)
+		p = p + 8
+	}
+	i.Len = p - at
+	i
+}
+
+// amd64Machine is the model's state as x86-64 sees it: the flags as the
+// last flag-setting instruction left them (valid false once one left
+// them undefined, pf the parity flag the model does not keep), and c.known
+// true only while they are a 64-bit CMP's, the model's Compare.
+type amd64Machine {
+	c     cpu,
+	pf    bool,
+	valid bool,
+}
+
+func widthMask(w int) uint64 {
+	if w == 8 { ^uint64(0) } else { (uint64(1) << uint64(8*w)) - uint64(1) }
+}
+
+// gpr is the low w bytes of register r; a byte register 4 to 7 with no
+// REX prefix is AH, CH, DH or BH.
+func gpr(m amd64Machine, r uint8, w int, rex bool) uint64 {
+	if w == 1 && !rex && r >= uint8(4) && r < uint8(8) {
+		return (m.c.r[int(r)-4] >> uint64(8)) & uint64(0xff)
+	}
+	m.c.r[int(r)] & widthMask(w)
+}
+
+// setGpr writes v's low w bytes to r: a 32-bit write zero-extends, an
+// 8- or 16-bit one keeps the rest. Lowering the stack pointer below the
+// open frame grows the frame by poison bytes.
+func setGpr(m mut amd64Machine, r uint8, w int, rex bool, v uint64) {
+	if w == 1 && !rex && r >= uint8(4) && r < uint8(8) {
+		let h = int(r) - 4
+		m.c.r[h] = (m.c.r[h] & ^uint64(0xff00)) | ((v & uint64(0xff)) << uint64(8))
+		return
+	}
+	let old = m.c.r[int(r)]
+	m.c.r[int(r)] = if w >= 4 { v & widthMask(w) } else { (old & ^widthMask(w)) | (v & widthMask(w)) }
+	if r == objfmt.X64Rsp {
+		let sp = m.c.r[int(r)]
+		if m.c.open && sp < m.c.lo && m.c.lo-sp <= uint64(0x100000) {
+			let mut grown = []byte{poisonByte}.Repeat(int(m.c.lo - sp))
+			for b in m.c.frame {
+				grown = grown.Append(b)
+			}
+			m.c.frame = grown
+			m.c.lo = sp
+		}
+		m.c.sp = sp
+	}
+}
+
+// ea is the memory operand's address, wrapping.
+func ea(m amd64Machine, i Amd64Inst) uint64 {
+	let index = if i.Index == noReg { uint64(0) } else { m.c.r[int(i.Index)] * i.Scale }
+	m.c.r[int(i.Rm)] + index + bits.Unsigned64(int64(i.Disp))
+}
+
+func readRm(m amd64Machine, i Amd64Inst, w int, at int) uint64 fails FrameFault {
+	if i.Direct {
+		return m.gpr(i.Rm, w, i.Rex)
+	}
+	let off = try m.c.span(m.ea(i), w, at)
+	m.c.read(off, w)
+}
+
+func writeRm(m mut amd64Machine, i Amd64Inst, w int, v uint64, at int) bool fails FrameFault {
+	if i.Direct {
+		m.setGpr(i.Rm, w, i.Rex, v)
+		return true
+	}
+	let off = try m.c.span(m.ea(i), w, at)
+	m.c.write(off, w, v)
+	true
+}
+
+// cmpFlags is CMP's flags of l - r at width w.
+func cmpFlags(m mut amd64Machine, l uint64, r uint64, w int) {
+	let mask = widthMask(w)
+	let top = uint64(8*w - 1)
+	let x = l & mask
+	let y = r & mask
+	let d = (x - y) & mask
+	m.c.zf = d == uint64(0)
+	m.c.sf = (d>>top)&uint64(1) == uint64(1)
+	m.c.cf = x < y
+	m.c.of = (((x^y)&(x^d))>>top)&uint64(1) == uint64(1)
+	m.pf = bits.OnesCount64(d&uint64(0xff))%2 == 0
+	m.valid = true
+	m.c.known = w == 8
+}
+
+// clobber: the instruction left the flags undefined (or the model does
+// not follow them).
+func clobber(m mut amd64Machine) {
+	m.valid = false
+	m.c.known = false
+}
+
+// cc is whether x86 condition code cc (the low nibble of Jcc and SETcc)
+// holds: its bits 3-1 name the flag test, bit 0 negates it.
+func cc(m amd64Machine, code int) bool {
+	let t = code >> 1
+	let v = if t == 0 { m.c.of } else if t == 1 { m.c.cf } else if t == 2 { m.c.zf } else if t == 3 { m.c.cf || m.c.zf } else if t == 4 { m.c.sf } else if t == 5 { m.pf } else if t == 6 { m.c.sf != m.c.of } else { m.c.zf || m.c.sf != m.c.of }
+	if code&1 == 1 { !v } else { v }
+}
+
+func lowSingle(v uint64) float32 { math.Float32frombits(uint32(v & uint64(0xffffffff))) }
+
+// withSingle is register old with its bits 0-31 a single's and 32-63
+// kept, as a legacy-SSE scalar single write leaves it.
+func withSingle(old uint64, f float32) uint64 {
+	(old & ^uint64(0xffffffff)) | uint64(math.Float32bits(f))
+}
+
+// cvtt is CVTTSD2SI's 64-bit result: f toward zero, or the integer
+// indefinite for a NaN or a value out of range.
+func cvtt(f float64) uint64 {
+	if f != f || f >= 9223372036854775808.0 || f < -9223372036854775808.0 {
+		return minInt64Bits
+	}
+	bits.Unsigned64(int64(f))
+}
+
+func sseOp(op int, x float64, y float64) float64 {
+	if op == 0x0F58 { x + y } else if op == 0x0F5C { x - y } else if op == 0x0F59 { x * y } else { x / y }
+}
+
+func sseOp32(op int, x float32, y float32) float32 {
+	if op == 0x0F58 { x + y } else if op == 0x0F5C { x - y } else if op == 0x0F59 { x * y } else { x / y }
+}
+
+func opHex(op int) string {
+	let d = "0123456789abcdef"
+	let mut s = ""
+	let mut v = op
+	for s.Len() == 0 || v > 0 {
+		s = d.Slice(v%16, v%16+1) + s
+		v = v / 16
+	}
+	"0x" + s
+}
+
+func refused(at int, i Amd64Inst, why string) NotRun {
+	NotRun{Pc: at, Op: "x86 opcode " + opHex(i.Op), Why: why}
+}
+
+// exec runs i, decoded at byte at, and is the byte the next instruction
+// starts at, or -1 after a RET.
+func exec(m mut amd64Machine, i Amd64Inst, at int) int fails FrameFault | NotRun | Trapped {
+	let op = i.Op
+	let next = at + i.Len
+	let osz = if i.W { 8 } else if i.Pfx == 0x66 { 2 } else { 4 }
+	let ext = int(i.Reg & uint8(7))
+	let rax = int(objfmt.X64Rax)
+	let rdx = int(objfmt.X64Rdx)
+	if op == 0x01 || op == 0x09 || op == 0x21 || op == 0x29 || op == 0x31 || op == 0x39 {
+		let x = try m.readRm(i, osz, at)
+		let y = m.gpr(i.Reg, osz, i.Rex)
+		if op == 0x39 {
+			m.cmpFlags(x, y, osz)
+		} else {
+			let v = if op == 0x01 { x + y } else if op == 0x09 { x | y } else if op == 0x21 { x & y } else if op == 0x29 { x - y } else { x ^ y }
+			let _ = try m.writeRm(i, osz, v, at)
+			m.clobber()
+		}
+	} else if op == 0x63 && i.W {
+		let v = try m.readRm(i, 4, at)
+		m.setGpr(i.Reg, 8, true, bits.Unsigned64(int64(bits.Signed32(uint32(v)))))
+	} else if op == 0x88 {
+		let _ = try m.writeRm(i, 1, m.gpr(i.Reg, 1, i.Rex), at)
+	} else if op == 0x89 {
+		let _ = try m.writeRm(i, osz, m.gpr(i.Reg, osz, i.Rex), at)
+	} else if op == 0x8B {
+		let v = try m.readRm(i, osz, at)
+		m.setGpr(i.Reg, osz, i.Rex, v)
+	} else if op == 0x8D && !i.Direct {
+		m.setGpr(i.Reg, osz, i.Rex, m.ea(i))
+	} else if op == 0x99 && i.W {
+		m.c.r[rdx] = if m.c.r[rax]>>uint64(63) == uint64(1) { ^uint64(0) } else { uint64(0) }
+	} else if op >= 0x50 && op <= 0x57 {
+		if m.c.open || m.c.r[int(objfmt.X64Rsp)] != stackTop-uint64(8) {
+			return refused(at, i, "a push the model keeps no slot for (only the frame record's)")
+		}
+		m.c.savedBp = m.gpr(i.Reg, 8, i.Rex)
+		m.c.open = true
+		m.c.lo = stackTop - uint64(16)
+		m.c.frame = []byte{}
+		m.setGpr(objfmt.X64Rsp, 8, true, stackTop-uint64(16))
+	} else if op >= 0x58 && op <= 0x5F {
+		if !m.c.open || m.c.r[int(objfmt.X64Rsp)] != stackTop-uint64(16) {
+			return refused(at, i, "a pop of a slot other than the frame record")
+		}
+		m.c.open = false
+		m.setGpr(objfmt.X64Rsp, 8, true, stackTop-uint64(8))
+		m.setGpr(i.Reg, 8, i.Rex, m.c.savedBp)
+	} else if op >= 0xB8 && op <= 0xBF {
+		m.setGpr(i.Reg, if i.W { 8 } else { 4 }, i.Rex, i.Imm)
+	} else if (op == 0xC1 || op == 0xD3) && i.W && (ext == 4 || ext == 5 || ext == 7) {
+		let n = (if op == 0xC1 { i.Imm } else { m.c.r[int(objfmt.X64Rcx)] }) & uint64(63)
+		let x = try m.readRm(i, 8, at)
+		let v = if ext == 4 { x << n } else if ext == 5 { x >> n } else { bits.Unsigned64(bits.Signed64(x) >> n) }
+		let _ = try m.writeRm(i, 8, v, at)
+		m.clobber()
+	} else if op == 0xC7 && i.W && ext == 0 {
+		let _ = try m.writeRm(i, 8, i.Imm, at)
+	} else if (op == 0x81 || op == 0x83) && (ext == 0 || ext == 5 || ext == 7) {
+		let x = try m.readRm(i, osz, at)
+		if ext == 7 {
+			m.cmpFlags(x, i.Imm, osz)
+		} else {
+			let _ = try m.writeRm(i, osz, if ext == 0 { x + i.Imm } else { x - i.Imm }, at)
+			m.clobber()
+		}
+	} else if op == 0xC3 {
+		return -1
+	} else if op == 0xF7 && i.W && ext == 2 {
+		let x = try m.readRm(i, 8, at)
+		let _ = try m.writeRm(i, 8, ^x, at)
+	} else if op == 0xF7 && i.W && ext == 3 {
+		let x = try m.readRm(i, 8, at)
+		let _ = try m.writeRm(i, 8, uint64(0)-x, at)
+		m.clobber()
+	} else if op == 0xF7 && i.W && (ext == 6 || ext == 7) {
+		let d = try m.readRm(i, 8, at)
+		let x = m.c.r[rax]
+		if d == uint64(0) {
+			return Trapped{Pc: at, Why: "#DE: divide by zero"}
+		}
+		if ext == 6 {
+			if m.c.r[rdx] != uint64(0) {
+				return refused(at, i, "a 128-bit dividend")
+			}
+			m.c.r[rax] = x / d
+			m.c.r[rdx] = x % d
+		} else {
+			if m.c.r[rdx] != (if x>>uint64(63) == uint64(1) { ^uint64(0) } else { uint64(0) }) {
+				return refused(at, i, "a 128-bit dividend")
+			}
+			if x == minInt64Bits && d == ^uint64(0) {
+				return Trapped{Pc: at, Why: "#DE: quotient overflow"}
+			}
+			m.c.r[rax] = bits.Unsigned64(bits.Signed64(x) / bits.Signed64(d))
+			m.c.r[rdx] = bits.Unsigned64(bits.Signed64(x) % bits.Signed64(d))
+		}
+		m.clobber()
+	} else if op == 0xE9 {
+		return next + int(bits.Signed64(i.Imm))
+	} else if op == 0x0F0B {
+		return Trapped{Pc: at, Why: "UD2"}
+	} else if op >= 0x0F80 && op <= 0x0F8F {
+		if !m.valid {
+			return refused(at, i, "a branch on undefined flags")
+		}
+		return if m.cc(op & 15) { next + int(bits.Signed64(i.Imm)) } else { next }
+	} else if op >= 0x0F90 && op <= 0x0F9F {
+		if !m.valid {
+			return refused(at, i, "a SETcc on undefined flags")
+		}
+		let _ = try m.writeRm(i, 1, if m.cc(op & 15) { uint64(1) } else { uint64(0) }, at)
+	} else if op == 0x0FAF && i.W {
+		let y = try m.readRm(i, 8, at)
+		m.setGpr(i.Reg, 8, true, m.c.r[int(i.Reg)]*y)
+		m.clobber()
+	} else if op == 0x0FB6 || op == 0x0FB7 || op == 0x0FBE || op == 0x0FBF {
+		let sw = if op == 0x0FB6 || op == 0x0FBE { 1 } else { 2 }
+		let v = try m.readRm(i, sw, at)
+		let x = if op == 0x0FB6 || op == 0x0FB7 { v } else if sw == 1 { bits.Unsigned64(int64(bits.Signed8(uint8(v)))) } else { bits.Unsigned64(int64(bits.Signed16(uint16(v)))) }
+		m.setGpr(i.Reg, osz, i.Rex, x)
+	} else {
+		return try m.execSse(i, at)
+	}
+	next
+}
+
+// execSse runs the SSE and VEX forms, register to register only.
+func execSse(m mut amd64Machine, i Amd64Inst, at int) int fails FrameFault | NotRun {
+	let op = i.Op
+	let a = int(i.Reg)
+	let b = int(i.Rm)
+	if !i.Direct {
+		return refused(at, i, "a memory operand of a float form no Emitter form emits")
+	}
+	if op == 0x0F6E && i.Pfx == 0x66 {
+		m.c.x[a] = try m.readRm(i, if i.W { 8 } else { 4 }, at)
+	} else if op == 0x0F7E && i.Pfx == 0x66 {
+		let w = if i.W { 8 } else { 4 }
+		let _ = try m.writeRm(i, w, m.c.x[a]&widthMask(w), at)
+	} else if (op == 0x0F58 || op == 0x0F5C || op == 0x0F59 || op == 0x0F5E) && i.Pfx == 0xF2 {
+		m.c.x[a] = math.Float64bits(sseOp(op, math.Float64frombits(m.c.x[a]), math.Float64frombits(m.c.x[b])))
+	} else if (op == 0x0F58 || op == 0x0F5C || op == 0x0F59 || op == 0x0F5E) && i.Pfx == 0xF3 {
+		m.c.x[a] = withSingle(m.c.x[a], sseOp32(op, lowSingle(m.c.x[a]), lowSingle(m.c.x[b])))
+	} else if op == 0x0F51 && i.Pfx == 0xF2 {
+		m.c.x[a] = math.Float64bits(math.Sqrt(math.Float64frombits(m.c.x[b])))
+	} else if op == 0x0F51 && i.Pfx == 0xF3 {
+		m.c.x[a] = withSingle(m.c.x[a], float32(math.Sqrt(float64(lowSingle(m.c.x[b])))))
+	} else if op == 0x0F2A && i.W && i.Pfx == 0xF2 {
+		m.c.x[a] = math.Float64bits(float64(bits.Signed64(m.c.r[b])))
+	} else if op == 0x0F2A && i.W && i.Pfx == 0xF3 {
+		m.c.x[a] = withSingle(m.c.x[a], float32(bits.Signed64(m.c.r[b])))
+	} else if op == 0x0F2C && i.W && (i.Pfx == 0xF2 || i.Pfx == 0xF3) {
+		let f = if i.Pfx == 0xF2 { math.Float64frombits(m.c.x[b]) } else { float64(lowSingle(m.c.x[b])) }
+		m.setGpr(i.Reg, 8, true, cvtt(f))
+	} else if op == 0x0F5A && i.Pfx == 0xF3 {
+		m.c.x[a] = math.Float64bits(float64(lowSingle(m.c.x[b])))
+	} else if op == 0x0F5A && i.Pfx == 0xF2 {
+		m.c.x[a] = withSingle(m.c.x[a], float32(math.Float64frombits(m.c.x[b])))
+	} else if op == 0x0F2E && (i.Pfx == 0x66 || i.Pfx == 0) {
+		let x = if i.Pfx == 0x66 { math.Float64frombits(m.c.x[a]) } else { float64(lowSingle(m.c.x[a])) }
+		let y = if i.Pfx == 0x66 { math.Float64frombits(m.c.x[b]) } else { float64(lowSingle(m.c.x[b])) }
+		let unordered = x != x || y != y
+		m.c.zf = unordered || x == y
+		m.pf = unordered
+		m.c.cf = unordered || x < y
+		m.c.of = false
+		m.c.sf = false
+		m.valid = true
+		m.c.known = false
+	} else if op == 0x0F38B9 && i.W {
+		m.c.x[a] = math.Float64bits(math.FMA(math.Float64frombits(m.c.x[int(i.Vvvv)]), math.Float64frombits(m.c.x[b]), math.Float64frombits(m.c.x[a])))
+	} else {
+		return refused(at, i, "an instruction the machine does not run")
+	}
+	at + i.Len
+}
+
+// The law's side: a seeded trial is one Emitter form with operands drawn
+// at and between their bounds, issued through both emitters, run on a
+// drawn state by the model's op and by the decoded bytes.
+
+type lawRng {
+	s uint64,
+}
+
+func drawNext(r mut lawRng) uint64 {
+	let mut x = r.s
+	x = x ^ (x << uint64(13))
+	x = x ^ (x >> uint64(7))
+	x = x ^ (x << uint64(17))
+	r.s = x
+	x
+}
+
+func drawBelow(r mut lawRng, n int) int { int(r.drawNext() % uint64(n)) }
+
+let wordTable = []uint64{0, 1, 0x7f, 0x80, 0xff, 0x7fffffff, 0x80000000, 0xffffffff, 0x100000000, 0xffffffff80000000, 0x7fffffffffffffff, 0x8000000000000000, 0xffffffffffffffff}
+
+// floatTable is doubles' bits: 1, -2.5, 0, -0, +Inf, a quiet NaN, 2^63,
+// -2^63, 1e300, 3e9; singleTable singles': 1, a quiet NaN, -0, 2^24+2,
+// 3e9, 2^63, the least subnormal.
+let floatTable = []uint64{0x3ff0000000000000, 0xc004000000000000, 0, 0x8000000000000000, 0x7ff0000000000000, 0x7ff8000000000001, 0x43e0000000000000, 0xc3e0000000000000, 0x7e37e43c8800759c, 0x41e65a0bc0000000}
+
+let singleTable = []uint64{0x3f800000, 0x7fc00000, 0x80000000, 0x4b800001, 0x4f32d05e, 0x5f000000, 0x00000001}
+
+func drawWord(r mut lawRng) uint64 {
+	let k = r.drawBelow(4)
+	if k == 0 {
+		return wordTable[r.drawBelow(wordTable.Len())]
+	}
+	if k == 1 {
+		return r.drawNext()
+	}
+	if k == 2 {
+		return bits.Unsigned64(int64(r.drawBelow(601) - 300))
+	}
+	r.drawNext() & uint64(0xffffffff)
+}
+
+func drawFloatBits(r mut lawRng) uint64 {
+	let k = r.drawBelow(4)
+	if k == 0 {
+		return floatTable[r.drawBelow(floatTable.Len())]
+	}
+	if k == 1 {
+		return r.drawNext()
+	}
+	if k == 2 {
+		return (r.drawNext() & ^uint64(0xffffffff)) | singleTable[r.drawBelow(singleTable.Len())]
+	}
+	math.Float64bits(float64(r.drawBelow(2001)-1000) / 8.0)
+}
+
+func drawReg(r mut lawRng) uint8 { uint8(r.drawBelow(16)) }
+
+// drawDst is any register but the stack pointer, which only Enter and
+// Leave may change in a program the model runs.
+func drawDst(r mut lawRng) uint8 {
+	let x = r.drawBelow(15)
+	uint8(if x >= 4 { x + 1 } else { x })
+}
+
+// drawCpu is a state with drawn registers and flags (Compare's), and an
+// open frame of size bytes of drawn contents, as Enter leaves it, when
+// open.
+func drawCpu(r mut lawRng, open bool, size int) cpu {
+	let mut c = newCpu()
+	for i in 0..16 {
+		if i != int(objfmt.X64Rsp) {
+			c.r[i] = r.drawWord()
+		}
+		c.x[i] = r.drawFloatBits()
+	}
+	let l = r.drawWord()
+	c.setFlags(l, if r.drawBelow(4) == 0 { l } else { r.drawWord() })
+	if open {
+		c.savedBp = poison | uint64(objfmt.X64Rbp)
+		c.r[int(objfmt.X64Rbp)] = stackTop - uint64(16)
+		c.lo = stackTop - uint64(16) - uint64(size)
+		c.sp = c.lo
+		c.r[int(objfmt.X64Rsp)] = c.lo
+		c.open = true
+		for _ in 0..size {
+			c.frame = c.frame.Append(byte(r.drawNext() & uint64(0xff)))
+		}
+	}
+	c
+}
+
+func copied(c cpu) cpu {
+	cpu{r: c.r.Clone(), x: c.x.Clone(), zf: c.zf, sf: c.sf, cf: c.cf, of: c.of, known: c.known, frame: c.frame.Clone(), lo: c.lo, open: c.open, sp: c.sp, savedBp: c.savedBp}
+}
+
+// trial is one Emitter form: kind a k constant, and its operands as the
+// model's mop keeps them.
+type trial {
+	kind int,
+	op   int,
+	a    uint8,
+	b    uint8,
+	c    uint8,
+	disp int,
+	w    int,
+	v    uint64,
+	alt  bool,
+	rem  bool,
+}
+
+// aim points base into the open frame (the stack pointer stays where it
+// is, and in an open frame the frame pointer often does) and is a displacement that puts
+// base+disp at a drawn offset in the frame, or a few bytes past either
+// end.
+func aim(r mut lawRng, c mut cpu, base uint8, w int) int {
+	let size = c.frame.Len()
+	let keep = base == objfmt.X64Rsp || base == objfmt.X64Rbp && c.open && r.drawBelow(2) == 0
+	if !keep {
+		c.r[int(base)] = c.lo + uint64(r.drawBelow(size+1))
+	}
+	let off = if r.drawBelow(8) == 0 { r.drawBelow(size+17) - 8 } else if size >= w { r.drawBelow(size - w + 1) } else { 0 }
+	let target = c.lo + bits.Unsigned64(int64(off))
+	int(bits.Signed64(target - c.r[int(base)]))
+}
+
+let widths = []int{1, 2, 4, 8}
+
+let floatConds = []uint8{objfmt.CondEq, objfmt.CondNe, objfmt.CondLt, objfmt.CondLe, objfmt.CondGt, objfmt.CondGe}
+
+let floatOps = []int{objfmt.ArithAdd, objfmt.ArithSub, objfmt.ArithMul, objfmt.FloatDiv}
+
+// drawTrial draws a form of kind k and fits c to it: an address register
+// into the frame, a divisor, the callee-saved registers as at entry
+// before a Return or Leave.
+func drawTrial(r mut lawRng, k int, c mut cpu) trial {
+	let mut t = trial{kind: k, op: 0, a: r.drawDst(), b: r.drawReg(), c: noReg, disp: 0, w: widths[r.drawBelow(4)], v: r.drawWord(), alt: r.drawBelow(2) == 0, rem: r.drawBelow(2) == 0}
+	if k == kLoad || k == kStore {
+		if k == kStore {
+			t.a = r.drawReg()
+		}
+		t.disp = r.aim(c, t.b, t.w)
+	} else if k == kLoadIndex {
+		t.b = r.drawReg()
+		t.c = r.drawDst()
+		for t.c == t.b {
+			t.c = r.drawDst()
+		}
+		if t.b != objfmt.X64Rsp {
+			c.r[int(t.b)] = c.lo + uint64(r.drawBelow(8))
+		}
+		c.r[int(t.c)] = if r.drawBelow(8) == 0 { r.drawWord() } else { uint64(r.drawBelow(c.frame.Len()/t.w + 2)) }
+	} else if k == kAddrOf || k == kArithImm || k == kCompareImm {
+		t.disp = int(bits.Signed32(uint32(r.drawWord() & uint64(0xffffffff))))
+		t.op = r.drawBelow(2)
+	} else if k == kArith {
+		t.op = r.drawBelow(6)
+	} else if k == kUnary {
+		t.op = r.drawBelow(2)
+	} else if k == kDivide {
+		t.a = objfmt.X64Rax
+		for t.b == objfmt.X64Rax || t.b == objfmt.X64Rdx || t.b == objfmt.X64Rsp {
+			t.b = r.drawReg()
+		}
+		let d = r.drawBelow(4)
+		if d == 0 {
+			c.r[int(t.b)] = uint64(0)
+		} else if d == 1 {
+			c.r[int(t.b)] = ^uint64(0)
+			if r.drawBelow(2) == 0 {
+				c.r[int(objfmt.X64Rax)] = minInt64Bits
+			}
+		}
+	} else if k == kShift || k == kShiftImm {
+		t.op = r.drawBelow(3)
+		t.b = objfmt.X64Rcx
+		t.disp = r.drawBelow(64)
+	} else if k == kSetIf || k == kJumpIf {
+		t.c = modelConds[r.drawBelow(modelConds.Len())]
+	} else if k == kEnter {
+		t.v = uint64(r.drawBelow(200))
+	} else if k == kLeave {
+		t.v = uint64(c.frame.Len())
+		if t.v > uint64(0) {
+			t.v = t.v - uint64(r.drawBelow(16))
+		}
+	} else if k == kFloatArith {
+		t.op = floatOps[r.drawBelow(4)]
+	} else if k == kFloatFMA {
+		t.alt = true
+		t.c = r.drawReg()
+	} else if k == kFloatJumpIf {
+		t.c = floatConds[r.drawBelow(floatConds.Len())]
+	}
+	if k == kReturn || k == kLeave {
+		for reg in calleeSaved {
+			c.r[int(reg)] = poison | uint64(reg)
+		}
+		if k == kLeave {
+			c.r[int(objfmt.X64Rbp)] = stackTop - uint64(16)
+		}
+	}
+	t
+}
+
+// issue gives e trial t's form, then a Trap and the label t's jumps
+// take, placed after the Trap.
+func issue[E objfmt.Emitter](e mut E, t trial) {
+	let l = e.Label()
+	let k = t.kind
+	if k == kMove {
+		e.Move(t.a, t.b)
+	} else if k == kMoveImm {
+		e.MoveImm(t.a, t.v)
+	} else if k == kLoad {
+		e.Load(t.a, t.b, t.disp, t.w, t.alt)
+	} else if k == kStore {
+		e.Store(t.a, t.b, t.disp, t.w)
+	} else if k == kLoadIndex {
+		e.LoadIndex(t.a, t.b, t.c, t.w)
+	} else if k == kAddrOf {
+		e.AddrOf(t.a, t.b, t.disp)
+	} else if k == kArith {
+		e.Arith(t.op, t.a, t.b)
+	} else if k == kArithImm {
+		e.ArithImm(t.op, t.a, t.disp)
+	} else if k == kUnary {
+		e.Unary(t.op, t.a)
+	} else if k == kDivide {
+		e.Divide(t.a, t.b, t.alt, t.rem)
+	} else if k == kShift {
+		e.Shift(t.op, t.a, t.b)
+	} else if k == kShiftImm {
+		e.ShiftImm(t.op, t.a, t.disp)
+	} else if k == kExtend {
+		e.Extend(t.a, t.w, t.alt)
+	} else if k == kCompare {
+		e.Compare(t.a, t.b)
+	} else if k == kCompareImm {
+		e.CompareImm(t.b, t.disp)
+	} else if k == kSetIf {
+		e.SetIf(t.c, t.a)
+	} else if k == kJump {
+		e.Jump(l)
+	} else if k == kJumpIf {
+		e.JumpIf(t.c, l)
+	} else if k == kEnter {
+		e.Enter(uint32(t.v))
+	} else if k == kLeave {
+		e.Leave(uint32(t.v))
+	} else if k == kReturn {
+		e.Return()
+	} else if k == kTrap {
+		e.Trap()
+	} else if k == kFloatFromBits {
+		e.FloatFromBits(t.a, t.b, t.alt)
+	} else if k == kFloatToBits {
+		e.FloatToBits(t.a, t.b, t.alt)
+	} else if k == kFloatArith {
+		e.FloatArith(t.op, t.a, t.b, t.alt)
+	} else if k == kFloatSqrt {
+		e.FloatSqrt(t.a, t.b, t.alt)
+	} else if k == kFloatFMA {
+		e.FloatFMA(t.a, t.b, t.c, t.alt)
+	} else if k == kFloatJumpIf {
+		e.FloatJumpIf(t.c, t.a, t.b, t.alt, l)
+	} else if k == kIntToFloat {
+		e.IntToFloat(t.a, t.b, t.alt)
+	} else if k == kFloatToInt {
+		e.FloatToInt(t.a, t.b, t.alt)
+	} else if k == kFloatResize {
+		e.FloatResize(t.a, t.b, t.alt)
+	}
+	e.Trap()
+	e.Place(l)
+}
+
+// ending is how a run of one form stopped: kind 0 at pc (-1 returned),
+// 1 trapped, 2 a FrameFault at addr of w bytes, 3 refused.
+type ending {
+	kind int,
+	pc   int,
+	addr uint64,
+	w    int,
+}
+
+// modelEnding runs the model's ops of the form (all but the Trap) on c.
+func modelEnding(c mut cpu, m ModelEmitter) ending {
+	let end = m.ops.Len() - 1
+	let mut pc = 0
+	for pc >= 0 && pc < end {
+		pc = c.advance(m, pc, false, noCall) catch {
+		case FrameFault as f:
+			return ending{kind: 2, pc: 0, addr: f.Addr, w: f.Width}
+		case Trapped:
+			return ending{kind: 1, pc: 0, addr: uint64(0), w: 0}
+		case NotRun:
+			return ending{kind: 3, pc: 0, addr: uint64(0), w: 0}
+		}
+	}
+	ending{kind: 0, pc: pc, addr: uint64(0), w: 0}
+}
+
+// bytesEnding decodes and runs code below end (the form's bytes, the
+// Trap after them excluded), at most 8 instructions.
+func bytesEnding(m mut amd64Machine, code []byte, end int) ending {
+	let mut pc = 0
+	let mut n = 0
+	for pc >= 0 && pc < end && n < 8 {
+		n = n + 1
+		let i = DecodeAmd64(code, pc) catch { case Undecodable: return ending{kind: 3, pc: pc, addr: uint64(0), w: 0} }
+		pc = m.exec(i, pc) catch {
+		case FrameFault as f:
+			return ending{kind: 2, pc: 0, addr: f.Addr, w: f.Width}
+		case Trapped:
+			return ending{kind: 1, pc: 0, addr: uint64(0), w: 0}
+		case NotRun:
+			return ending{kind: 3, pc: 0, addr: uint64(0), w: 0}
+		}
+	}
+	ending{kind: if n >= 8 && pc >= 0 && pc < end { 3 } else { 0 }, pc: pc, addr: uint64(0), w: 0}
+}
+
+// sameState: every register, the frame and the stack as the model has
+// them; the flags too while the model says they are Compare's.
+func sameState(want cpu, got cpu) bool {
+	let flags = !want.known || got.known && want.zf == got.zf && want.sf == got.sf && want.cf == got.cf && want.of == got.of
+	want.r == got.r && want.x == got.x && want.frame == got.frame && want.lo == got.lo && want.open == got.open && want.sp == got.sp && want.savedBp == got.savedBp && flags
+}
+
+// matchesModel draws a state and a form of kind k and holds the form's
+// bytes to its op: the same ending (op n of the form's n ops ending at
+// its last byte, the label after the Trap at the byte after it), every
+// byte consumed, and the same state.
+func matchesModel(r mut lawRng, k int) bool {
+	let memory = k == kLoad || k == kStore || k == kLoadIndex
+	let open = k == kLeave || k != kEnter && k != kReturn && (if memory { r.drawBelow(8) != 0 } else { r.drawBelow(2) == 0 })
+	let size = 16*r.drawBelow(if k == kLeave { 9 } else { 8 }) + (if open && k != kLeave { 16 } else { 0 })
+	let mut c = r.drawCpu(open, size)
+	let t = r.drawTrial(k, &c)
+	let mut model = New()
+	issue(&model, t)
+	let mut asm = objfmt.NewAmd64Asm()
+	issue(&asm, t)
+	let (code, _) = asm.Finish() catch { case objfmt.UndefinedLabel | objfmt.Unencodable: return false }
+	let mut want = c.copied()
+	let mut got = amd64Machine{c: c.copied(), pf: false, valid: c.known}
+	let we = want.modelEnding(model)
+	let ge = got.bytesEnding(code, code.Len()-2)
+	if we.kind != ge.kind || we.kind == 3 {
+		return false
+	}
+	if we.kind == 2 {
+		return we.addr == ge.addr && we.w == ge.w
+	}
+	if we.kind == 1 {
+		return true
+	}
+	let n = model.ops.Len() - 1
+	let at = if we.pc == n { code.Len() - 2 } else if we.pc == n+1 { code.Len() } else { -1 }
+	at == ge.pc && sameState(want, got.c)
+}
+
+// Amd64EncodedBytesMatchModelStep: for each form the model runs (all but
+// AddrSym, Call and CallReg, which it refuses), on a drawn state, the
+// bytes objfmt.Amd64Asm encodes for the form, decoded and run by x86-64's
+// rules, end as the model's op does (at the same place, after the same
+// trap or at the same faulting address), consume exactly their own
+// bytes, and leave the same registers, frame, stack and flags.
+law Amd64EncodedBytesMatchModelStep(seed uint64) {
+	let mut r = lawRng{seed | uint64(1)}
+	for k in 0..kFloatResize+1 {
+		if k != kAddrSym && k != kCall && k != kCallReg && !r.matchesModel(k) {
+			return false
+		}
+	}
+	true
+}

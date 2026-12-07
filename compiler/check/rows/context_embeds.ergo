@@ -1,0 +1,249 @@
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// embedCollisions is the S111 of a named context of the package that
+// binds one capability twice through its embeddings (the Go checker's
+// contextsum.go prepareBody and finishBody; rows.md, Context 1 and 7):
+//
+//  1. at an embedding, each capability an earlier embedding of the same
+//     context binds too, unless a replace entry of the context names it;
+//  2. at the key of an entry of its own, other than a replace or a
+//     constructor's and other than a second own entry (diag's S111), a
+//     capability an embedding binds.
+//
+// A capability is the one the typer resolved for the entry's key
+// (expr.Typer Provides). An embedding on the context's own cycle is left
+// out, as the Go checker leaves it (what it binds depends on how the
+// cycle is fixed), and an embedding of an import's context or of an
+// unknown name binds nothing read here.
+func embedCollisions(env rowEnv, s store.Store, k expr.Pkg) []diag.Diag {
+	let mut ctxs = Map[string, (int, syntax.ContextDecl)]{}
+	let mut embeds = false
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KContextDecl {
+				continue
+			}
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			ctxs[srcOf(p, cd.Name)] = (f, cd)
+			embeds = embeds || embedNames(p, cd).Len() > 0
+		}
+	}
+	let mut out = []diag.Diag{}
+	if !embeds {
+		return out
+	}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KContextDecl {
+				out = out.Concat(declCollisions(env, s, k, names, ctxs, f, syntax.ContextDeclOf(p.Tree, d)))
+			}
+		}
+	}
+	out
+}
+
+// embedNames is the names of the contexts cd embeds by a bare name.
+func embedNames(p syntax.Parsed, cd syntax.ContextDecl) []string {
+	let mut out = []string{}
+	if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
+		return out
+	}
+	let cb = syntax.ContextBodyOf(p.Tree, cd.Body)
+	for i in 0..syntax.Len(cb.Entries) {
+		let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+		if !option.IsSome(dense.Unpack(e.Value)) && syntax.KindOf(p.Tree, e.Key) == syntax.KIdent {
+			out = out.Append(srcOf(p, e.Key))
+		}
+	}
+	out
+}
+
+// declCollisions is rules 1 and 2 for the context cd of file f.
+func declCollisions(env rowEnv, s store.Store, k expr.Pkg, names types.Names, ctxs Map[string, (int, syntax.ContextDecl)], f int, cd syntax.ContextDecl) []diag.Diag {
+	let p = k.Parsed[f]
+	let mut out = []diag.Diag{}
+	if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
+		return out
+	}
+	let self = srcOf(p, cd.Name)
+	let cb = syntax.ContextBodyOf(p.Tree, cd.Body)
+	let mut replaced = []dense.ID[store.TKey]{}
+	for i in 0..syntax.Len(cb.Entries) {
+		let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+		if e.Replace >= 0 && option.IsSome(dense.Unpack(e.Value)) {
+			replaced = replaced.Concat(entryKeys(env, k, f, e.Key))
+		}
+	}
+	let mut embedded = []dense.ID[store.TKey]{}
+	for i in 0..syntax.Len(cb.Entries) {
+		let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+		if option.IsSome(dense.Unpack(e.Value)) || syntax.KindOf(p.Tree, e.Key) != syntax.KIdent {
+			continue
+		}
+		let name = srcOf(p, e.Key)
+		if embedReaches(k, ctxs, name, self) {
+			continue
+		}
+		let binds = ctxBinds(env, k, ctxs, name)
+		for c in binds {
+			if slices.Contains(embedded, c) && !slices.Contains(replaced, c) {
+				out = out.Append(s111At(p, f, e.Key, "\(types.Text(s, names, c)) is bound by two embedded contexts; replace one entry (rows.md, Context 7)"))
+			}
+		}
+		for c in binds {
+			if !slices.Contains(embedded, c) {
+				embedded = embedded.Append(c)
+			}
+		}
+	}
+	let mut own = []dense.ID[store.TKey]{}
+	for i in 0..syntax.Len(cb.Entries) {
+		let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+		let v = match dense.Unpack(e.Value) {
+		case option.Some{v}:
+			v
+		case option.None:
+			continue
+		}
+		let caps = entryKeys(env, k, f, e.Key)
+		let mut keys = []dense.ID[syntax.Node]{e.Key}
+		for j in 0..syntax.Len(e.Keys) {
+			keys = keys.Append(syntax.Item(p.Tree, e.Keys, j))
+		}
+		let constructor = match typeAt(env, k, f, v) {
+		case option.Some{t}:
+			store.KindOfType(s, t) == store.KSig
+		case option.None:
+			false
+		}
+		for j, c in caps {
+			if slices.Contains(own, c) {
+				continue
+			}
+			own = own.Append(c)
+			if e.Replace < 0 && !constructor && j < keys.Len() && slices.Contains(embedded, c) {
+				out = out.Append(s111At(p, f, keys[j], "\(types.Text(s, names, c)) has a second entry in this context; only replace overrides an embedded entry (rows.md, Context 1; README Gap 28)"))
+			}
+		}
+	}
+	out
+}
+
+// s111At is an S111 at the node x of file f.
+func s111At(p syntax.Parsed, f int, x dense.ID[syntax.Node], msg string) diag.Diag {
+	let pos = syntax.NodePos(p, x)
+	diag.Diag{File: f, Offset: pos, Length: spanLen(p, pos, syntax.NodeEnd(p, x)), Code: "S111", Message: msg}
+}
+
+// embedReaches is whether the context from, of the package, is target or
+// embeds it, transitively.
+func embedReaches(k expr.Pkg, ctxs Map[string, (int, syntax.ContextDecl)], from string, target string) bool {
+	let mut seen = []string{}
+	let mut stack = []string{from}
+	for stack.Len() > 0 {
+		let name = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if name == target {
+			return true
+		}
+		if slices.Contains(seen, name) {
+			continue
+		}
+		seen = seen.Append(name)
+		match ctxs.Get(name) {
+		case option.Some{fc}:
+			let (f, cd) = fc
+			stack = stack.Concat(embedNames(k.Parsed[f], cd))
+		case option.None:
+		}
+	}
+	false
+}
+
+// ctxBinds is the capabilities the context name of the package binds:
+// its entries' and, transitively, its embeddings', each once.
+func ctxBinds(env rowEnv, k expr.Pkg, ctxs Map[string, (int, syntax.ContextDecl)], name string) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	let mut seen = []string{}
+	let mut stack = []string{name}
+	for stack.Len() > 0 {
+		let n = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if slices.Contains(seen, n) {
+			continue
+		}
+		seen = seen.Append(n)
+		let (f, cd) = match ctxs.Get(n) {
+		case option.Some{fc}:
+			fc
+		case option.None:
+			continue
+		}
+		let p = k.Parsed[f]
+		if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
+			continue
+		}
+		let cb = syntax.ContextBodyOf(p.Tree, cd.Body)
+		for i in 0..syntax.Len(cb.Entries) {
+			let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+			if option.IsSome(dense.Unpack(e.Value)) {
+				for c in entryKeys(env, k, f, e.Key) {
+					if !slices.Contains(out, c) {
+						out = out.Append(c)
+					}
+				}
+			} else if syntax.KindOf(p.Tree, e.Key) == syntax.KIdent {
+				stack = stack.Append(srcOf(p, e.Key))
+			}
+		}
+	}
+	out
+}
+
+// EmbeddedContextsBindOnce: a context whose two embeddings bind one
+// capability is S111 at the later one, unless a replace entry of its own
+// names it (rule 1); an own entry for a capability an embedding binds is
+// S111 at its key (rule 2); an embedding on the context's own cycle binds
+// nothing read here.
+law EmbeddedContextsBindOnce(n int) {
+	let m = (n%4 + 4) % 4
+	let head = "type I { M() }\ntype S {} implements I\nfunc M(_ S) {}\nlet A = context { I: S }\nlet B = context { I: S }\n"
+	let src = head + match m {
+	case 1:
+		"let W = context { A, B, replace I: S }\n"
+	case 2:
+		"let W = context { I: S, A }\n"
+	case 3:
+		"let W = context { A, X }\nlet X = context { W }\n"
+	case _:
+		"let W = context { A, B }\n"
+	}
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	let mut got = []string{}
+	for d in ds {
+		got = got.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	match m {
+	case 0:
+		got == []string{"\(strings.Index(src, "A, B") + 3) S111 I is bound by two embedded contexts; replace one entry (rows.md, Context 7)"}
+	case 2:
+		got == []string{"\(strings.Index(src, "I: S, A")) S111 I has a second entry in this context; only replace overrides an embedded entry (rows.md, Context 1; README Gap 28)"}
+	case _:
+		got.Len() == 0
+	}
+}

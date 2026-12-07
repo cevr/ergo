@@ -223,8 +223,8 @@ func (w Workload) FromStdin() bool {
 }
 
 // Path is where the program folder dir keeps its workload file: dir/workload,
-// or, when workload is a package folder (the document writers of flattree,
-// jsonparse, mdhtml, tomlparse and twig, behind their gen commands), the
+// or, when workload is a package folder (the document writers of jsonparse,
+// mdhtml, tomlparse and twig, behind their gen commands), the
 // file workload in that folder.
 func Path(dir string) string {
 	p := filepath.Join(dir, WorkloadFile)

@@ -1,0 +1,6 @@
+// Distinct constant keys in a map literal are accepted.
+func table() Map[int, int] { Map[int, int]{1: 1, 2: 2} }
+
+func main() needs Console {
+	Console.Println("\(table().Len())")
+}

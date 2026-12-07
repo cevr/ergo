@@ -18,7 +18,8 @@ test RefusedCapTypeLeavesNoReservation {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
-	mem.WriteFile("/m/p.ergo", "type Gen[T] {\n\tGet() T,\n}\n\ntype Outer {\n\tRun() Gen[int],\n}\n\nfunc a(n int) int needs Outer { n }\n\nfunc b(n int) int needs Outer { n + 1 }\n") catch {
+	// Gen's include of a generic Base is the operation type nb2 refuses.
+	mem.WriteFile("/m/p.ergo", "type Base[T] {\n\tB() T,\n}\n\ntype Gen[T] {\n\t..Base[T],\n\tGet() T,\n}\n\ntype Outer {\n\tRun() Gen[int],\n}\n\nfunc a(n int) int needs Outer { n }\n\nfunc b(n int) int needs Outer { n + 1 }\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
@@ -71,11 +72,22 @@ let authQ = "import m/lib\n\ntype Alpha {\n\tA() int,\n}\n\ntype AImpl {} implem
 
 let authMain = "import m/lib\nimport m/q\n\nfunc run() int needs lib.Beta | q.Alpha { q.Both() }\n\nfunc Main(argc int) int {\n\twith context { q.Alpha: q.AImpl, lib.Beta: lib.BImpl } { run() }\n}\n"
 
+// The same-package repro (T-DS-STDCORPUS-Q 2, fs.TallyTree's Pages |
+// Owns): q declares Beta before Alpha, so q's pool interns Beta first,
+// and the main package names q.Alpha first.
+let sameQ = "type Beta {\n\tB() int,\n}\n\ntype BImpl {} implements Beta\n\nfunc B(x BImpl) int { 2 }\n\ntype Alpha {\n\tA() int,\n}\n\ntype AImpl {} implements Alpha\n\nfunc A(x AImpl) int { 1 }\n\nfunc Both() int needs Alpha | Beta { Alpha.A()*10 + Beta.B() }\n"
+
+let sameMain = "import m/q\n\nfunc run() int needs q.Alpha | q.Beta { q.Both() }\n\nfunc Main(argc int) int {\n\twith context { q.Alpha: q.AImpl, q.Beta: q.BImpl } { run() }\n}\n"
+
 // AuthoritiesCrossPackagesInOneOrder: 2026-12-04, a call across packages
 // passed the callee's capabilities in the caller's pool order while the
 // callee took them in its own, so each provider landed in the other's
 // slot (nb2 21, Go 12; NB2-LINK F2: Stage 1's modcheck.ExpandUnit got
-// fs.Files in Expander's slot). Both sides order a row by rowMembers.
+// fs.Files in Expander's slot). Both sides order a row by rowMembers,
+// by the whole key: two capabilities of one package take one order too
+// (fs.TallyTree's Pages | Owns: "ssa invalid" and the interpreter's
+// index out of range at c450).
 test AuthoritiesCrossPackagesInOneOrder {
 	assert packagesRunTo([]string{".", "./lib", "./q"}, []string{authMain, authLib, authQ}, 12)
+	assert packagesRunTo([]string{".", "./q"}, []string{sameMain, sameQ}, 12)
 }

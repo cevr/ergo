@@ -1,0 +1,8 @@
+// Another function is a value.
+func helper() {}
+
+func F() func() { return helper }
+
+func main() {
+	F()()
+}

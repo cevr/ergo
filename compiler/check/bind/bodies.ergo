@@ -504,7 +504,7 @@ func plainFuncs(ps Parents, files []File) Map[string, uint32] {
 		for d in topDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
-				if !syntax.HasAliasDirective(p, td.Doc) {
+				if !Aliased(p, d) {
 					local[text(p, td.Name)] = true
 				}
 			case _:
@@ -774,6 +774,48 @@ func bindIn(s store.Store, deps []store.Frozen, ps Parents, files []File, thread
 func BindUses(s store.Store, ps Parents, files []File) Uses {
 	let (_, u) = bindIn(s, []store.Frozen{}, ps, files, 1, 1)
 	u
+}
+
+// PreludeTypeShadowAndExprScopeAreRefused: a package type named Map hides
+// the prelude's, so Map[K, V]{name: …} is its record literal, whose keys
+// are field names: a local of a key's name is not read by it and stays
+// unused, which S110 refuses (Stage 0 TestPackageTypeHidesPreludeType,
+// map-literal-fields). A literal of the prelude's Map reads its keys.
+// Seed n picks the key's name and whether the package declares Map.
+law PreludeTypeShadowAndExprScopeAreRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"keys", "k", "vals", "size"}[m/2%4]
+	let shadowed = m%2 == 1
+	let src = if shadowed {
+		"type Map[K, V] { \(name) []K }\n\nfunc f() int {\n\tlet \(name) = 1\n\tlet m = Map[string, int]{\(name): []string{\"a\"}}\n\t0\n}\n"
+	} else {
+		"func f() int {\n\tlet \(name) = \"a\"\n\tlet m = Map[string, int]{\(name): 1}\n\t0\n}\n"
+	}
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}}
+	let ps = BuildParents(files)
+	let u = BindUses(Collect("p", files), ps, files)
+	let p = files[0].Parsed
+	let mut local = -1
+	let mut reads = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		let at = PNodeOf(ps, 0, id)
+		match DefOf(u, at) {
+		case Local:
+			if text(p, id) == name {
+				local = dense.Index(at)
+			}
+		case _:
+		}
+		match ResolutionOf(u, ps, at) {
+		case Declared as d:
+			if dense.Index(d.At) == local {
+				reads = reads + 1
+			}
+		case _:
+		}
+	}
+	!p.Failed && local >= 0 && (reads == 0) == shadowed
 }
 
 // each walks the items of l.
@@ -1058,9 +1100,12 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		opt(b, e.Base)
 		let isMap = match dense.Unpack(e.Type) {
 		case option.Some{Value: t}:
+			// Map[K, V] is a map literal only while Map is the prelude's: a
+			// package type named Map hides it, and its literal is a record's,
+			// whose keys are field names (Stage 0 prelude_type_shadow_test.go).
 			match syntax.ViewOf(b.p.Tree, t) {
-			case syntax.MapType:
-				true
+			case syntax.MapType as mt:
+				int(resolveText(b, text(b.p, mt.X))) == outside
 			case _:
 				false
 			}
@@ -1080,7 +1125,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			}
 		}
 	case syntax.TypeDecl as d:
-		if syntax.HasAliasDirective(b.p, d.Doc) {
+		if Aliased(b.p, x) {
 			// A re-export names the prelude's type, which declares its
 			// parameters; this one declares nothing (collectDecl).
 			return

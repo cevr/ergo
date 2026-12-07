@@ -28,7 +28,7 @@ func Add(t Tally, entry Entry) int fails Negative {
 	if entry.N < 0 {
 		return Negative{N: entry.N}
 	}
-	len(entry.Key) + entry.N
+	entry.Key.Len() + entry.N
 }
 
 // ergo-lint-disable-next-line duplicate-func -- the apifirst benchmark ports one counter to each surface (cli, mcp, session) to compare their lowering; each port must stand alone
@@ -36,5 +36,5 @@ func Get(t Tally, key string) int fails Unknown {
 	if key == "" || key[0] == 'z' {
 		return Unknown{Key: key}
 	}
-	len(key)
+	key.Len()
 }

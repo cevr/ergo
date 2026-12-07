@@ -1,0 +1,299 @@
+{
+  "about": "tidewalk-replay's mutant ledger (wf10 T-H-LEDGER-EX-TIDEWALK): edits across turn and tide monotonicity, terminal state finality, shell accounting, move validation, level bounds, replay uniqueness, and frame rendering, each killed by an existing test, law, or example case.",
+  "mutants": [
+    {
+      "name": "tidewalk-start-tide-nonzero",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/game.ergo",
+      "decl": "Start",
+      "from": "return Playing{W: Walk{At: at, Tide: 0, Turn: 0, Shells: 0, Left: left}}",
+      "to": "return Playing{W: Walk{At: at, Tide: 1, Turn: 0, Shells: 0, Left: left}}",
+      "rule": "Start begins with Tide at 0, matching Turn/6 (law TideFollowsTurn).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:TideFollowsTurn"
+      ]
+    },
+    {
+      "name": "tidewalk-shellleft-wrong-marker",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/game.ergo",
+      "decl": "ShellLeft",
+      "from": "return k >= 0 && k < w.Left.Len() && w.Left[k] == 's'",
+      "to": "return k >= 0 && k < w.Left.Len() && w.Left[k] == '.'",
+      "rule": "ShellLeft is true only on cells holding an uncollected 's' marker (ShoreCollectsEveryShell).",
+      "killers": [
+        "examples/tidewalk-replay/walk:ShoreCollectsEveryShell"
+      ]
+    },
+    {
+      "name": "tidewalk-walked-decrements-turn",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "evolveWalk",
+      "from": "return Playing{W: Walk{..w, At: x.To, Turn: w.Turn + 1}}",
+      "to": "return Playing{W: Walk{..w, At: x.To, Turn: w.Turn - 1}}",
+      "rule": "Walked advances Turn monotonically rather than decreasing it (law TurnNeverFalls).",
+      "killers": [
+        "examples/tidewalk-replay/walk:BumpRejectsBlockedMoves",
+        "examples/tidewalk-replay/walk:law:TurnNeverFalls"
+      ]
+    },
+    {
+      "name": "tidewalk-waited-skips-turn",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "evolveWalk",
+      "from": "return Playing{W: Walk{..w, Turn: w.Turn + 1}}",
+      "to": "return Playing{W: Walk{..w, Turn: w.Turn}}",
+      "rule": "Waited still consumes one turn (BumpRejectsBlockedMoves, law TideFollowsTurn).",
+      "killers": [
+        "examples/tidewalk-replay/walk:BumpRejectsBlockedMoves",
+        "examples/tidewalk-replay/walk:law:TideFollowsTurn"
+      ]
+    },
+    {
+      "name": "tidewalk-tide-period-five",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "if (w.Turn+1)%6 == 0 {",
+      "to": "if (w.Turn+1)%5 == 0 {",
+      "rule": "The tide rises on every sixth turn so Tide equals Turn/6 (law TideFollowsTurn).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:TideFollowsTurn"
+      ]
+    },
+    {
+      "name": "tidewalk-tide-falls",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "tide = tide + 1",
+      "to": "tide = tide - 1",
+      "rule": "When the tide changes on a sixth turn, it rises rather than falling (law TideNeverFalls).",
+      "killers": [
+        "examples/tidewalk-replay/walk:GreedyDrowns",
+        "examples/tidewalk-replay/walk:law:TideNeverFalls"
+      ]
+    },
+    {
+      "name": "tidewalk-shell-decrements-count",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "evolveWalk",
+      "from": "return Playing{W: Walk{..w, Shells: w.Shells + 1, Left: w.Left[0:k] + \".\" + w.Left[k+1:]}}",
+      "to": "return Playing{W: Walk{..w, Shells: w.Shells - 1, Left: w.Left[0:k] + \".\" + w.Left[k+1:]}}",
+      "rule": "Collecting a shell never decreases the collected shell count (law ShellsNeverFall).",
+      "killers": [
+        "examples/tidewalk-replay/walk:GreedyDrowns",
+        "examples/tidewalk-replay/walk:law:ShellsNeverFall"
+      ]
+    },
+    {
+      "name": "tidewalk-shell-kept-as-s",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "evolveWalk",
+      "from": "return Playing{W: Walk{..w, Shells: w.Shells + 1, Left: w.Left[0:k] + \".\" + w.Left[k+1:]}}",
+      "to": "return Playing{W: Walk{..w, Shells: w.Shells + 1, Left: w.Left[0:k] + \"s\" + w.Left[k+1:]}}",
+      "rule": "Collecting a shell clears it from Left so revisiting the cell does not collect it again (ShoreCollectsEveryShell).",
+      "killers": [
+        "examples/tidewalk-replay/walk:ShoreCollectsEveryShell"
+      ]
+    },
+    {
+      "name": "tidewalk-drown-stays-playing",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "evolveWalk",
+      "from": "case WalkerDrowned:\n\t\treturn Drowned{W: w}",
+      "to": "case WalkerDrowned:\n\t\treturn Playing{W: w}",
+      "rule": "WalkerDrowned transitions the game to Drowned rather than staying Playing (GreedyDrowns).",
+      "killers": [
+        "examples/tidewalk-replay/walk:GreedyDrowns"
+      ]
+    },
+    {
+      "name": "tidewalk-drown-strict-below-tide",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "if h < tide {",
+      "to": "if h <= tide {",
+      "rule": "The walker drowns only on sand strictly below the tide, surviving at equal height (ShoreCollectsEveryShell).",
+      "killers": [
+        "examples/tidewalk-replay/walk:ShoreCollectsEveryShell"
+      ]
+    },
+    {
+      "name": "tidewalk-won-rejects-instead-of-ignore",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/machine.ergo",
+      "decl": "Step",
+      "from": "case Won:\n\t\treturn machines.Ignore",
+      "to": "case Won:\n\t\treturn machines.Reject",
+      "rule": "A Won game is terminal and ignores every later move rather than rejecting it (law FinishedIsFinal).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:FinishedIsFinal"
+      ]
+    },
+    {
+      "name": "tidewalk-drowned-enters-instead-of-ignore",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/machine.ergo",
+      "decl": "Step",
+      "from": "case Drowned:\n\t\treturn machines.Ignore",
+      "to": "case Drowned:\n\t\treturn machines.Enter[Game]{Next: g}",
+      "rule": "A Drowned game is terminal and ignores every later move rather than re-entering (law FinishedIsFinal).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:FinishedIsFinal"
+      ]
+    },
+    {
+      "name": "tidewalk-blocked-ignores-instead-of-reject",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/machine.ergo",
+      "decl": "Step",
+      "from": "if Blocked(target(p.W.At, m)) {\n\t\t\treturn machines.Reject\n\t\t}",
+      "to": "if Blocked(target(p.W.At, m)) {\n\t\t\treturn machines.Ignore\n\t\t}",
+      "rule": "A move into a blocked cell is rejected rather than ignored (law BlockedIsRejected).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:BlockedIsRejected"
+      ]
+    },
+    {
+      "name": "tidewalk-west-oob-not-blocked",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/level.ergo",
+      "decl": "Blocked",
+      "from": "if p.X < 0 || p.Y < 0 || p.Y >= ground.Len() || p.X >= ground[0].Len() {",
+      "to": "if false || p.Y < 0 || p.Y >= ground.Len() || p.X >= ground[0].Len() {",
+      "rule": "A cell past the west boundary (X < 0) is blocked (law BlockedIsRejected).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:BlockedIsRejected"
+      ]
+    },
+    {
+      "name": "tidewalk-rock-not-blocked",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/level.ergo",
+      "decl": "Blocked",
+      "from": "return ground[p.Y][p.X] == '#'",
+      "to": "return false",
+      "rule": "Cells marked '#' on the level grid are blocked rock (law BlockedIsRejected, BumpRejectsBlockedMoves).",
+      "killers": [
+        "examples/tidewalk-replay/walk:BumpRejectsBlockedMoves",
+        "examples/tidewalk-replay/walk:law:BlockedIsRejected"
+      ]
+    },
+    {
+      "name": "tidewalk-badmove-zero-based",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/moves.ergo",
+      "decl": "parseMove",
+      "from": "return BadMove{At: at}",
+      "to": "return BadMove{At: at - 1}",
+      "rule": "BadMove reports the 1-based position of an invalid move character (TypoIsRejected).",
+      "killers": [
+        "examples/tidewalk-replay/walk:TypoIsRejected"
+      ]
+    },
+    {
+      "name": "tidewalk-target-east-goes-west",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/moves.ergo",
+      "decl": "target",
+      "from": "case East:\n\t\treturn Pos{X: p.X + 1, Y: p.Y}",
+      "to": "case East:\n\t\treturn Pos{X: p.X - 1, Y: p.Y}",
+      "rule": "East moves one column east (X + 1) rather than west (ShoreCollectsEveryShell).",
+      "killers": [
+        "examples/tidewalk-replay/walk:ShoreCollectsEveryShell"
+      ]
+    },
+    {
+      "name": "tidewalk-memory-duplicate-replay-name",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/memory/library.ergo",
+      "decl": "Replays",
+      "from": "walk.Replay{Name: \"greedy\", Moves: \"NWNEESEENN\"},",
+      "to": "walk.Replay{Name: \"shore\", Moves: \"NWNEESEENN\"},",
+      "rule": "Every replay in the fixed library has a distinct name (law walk.Library.NamedOnce).",
+      "killers": [
+        "examples/tidewalk-replay/memory:law:walk.Library.NamedOnce",
+        "examples/tidewalk-replay/memory:FixedNamesEachReplayOnce"
+      ]
+    },
+    {
+      "name": "tidewalk-frame-water-at-equal-height",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/frame/frame.ergo",
+      "decl": "cell",
+      "from": "if h < w.Tide {",
+      "to": "if h <= w.Tide {",
+      "rule": "Frame renders '~' only for sand strictly below the tide, leaving dry sand at tide height visible (examples:tidewalk-replay).",
+      "killers": [
+        "examples:tidewalk-replay"
+      ]
+    },
+    {
+      "name": "tidewalk-main-zero-based-move-step",
+      "origin": "wf10 T-H-LEDGER-EX-TIDEWALK",
+      "file": "examples/tidewalk-replay/cmd/tidewalk-replay/main.ergo",
+      "decl": "play",
+      "from": "frame.Show(frame.Step{Name: r.Name, I: i + 1, N: n, Move: moves.Letter(i), Decision: walk.Word(d)}, g, es)",
+      "to": "frame.Show(frame.Step{Name: r.Name, I: i, N: n, Move: moves.Letter(i), Decision: walk.Word(d)}, g, es)",
+      "rule": "Frame step headers number each played move starting at 1 (examples:tidewalk-replay).",
+      "killers": [
+        "examples:tidewalk-replay"
+      ]
+    },
+    {
+      "name": "tidewalk-collect-shell-underwater",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "if ShellLeft(w, to) && h >= w.Tide {",
+      "to": "if ShellLeft(w, to) {",
+      "rule": "A shell on a cell under the tide is not collected (law DrownedShellStays).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:DrownedShellStays"
+      ]
+    },
+    {
+      "name": "tidewalk-namedonce-allows-empty",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/replays.ergo",
+      "decl": "NamedOnce",
+      "from": "if a.Name == \"\" {",
+      "to": "if false {",
+      "rule": "A replay with an empty name breaks NamedOnce (law UnnamedBreaksNamedOnce).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:UnnamedBreaksNamedOnce"
+      ]
+    },
+    {
+      "name": "tidewalk-evolve-won-mutates",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "Evolve",
+      "from": "case Won:\n\t\treturn g",
+      "to": "case Won as w:\n\t\treturn evolveWalk(w.W, e)",
+      "rule": "Evolve leaves a won game as it is for every event (law FinishedEvolvesNot).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:FinishedEvolvesNot"
+      ]
+    },
+    {
+      "name": "tidewalk-decide-ignores-blocked",
+      "origin": "wf10 U-H-EX-KILLERS-TIDEWALK",
+      "file": "examples/tidewalk-replay/walk/events.ergo",
+      "decl": "record",
+      "from": "if Blocked(to) {",
+      "to": "if false {",
+      "rule": "Decide records no event for a move onto a blocked cell (law BlockedRecordsNothing).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:BlockedRecordsNothing"
+      ]
+    }
+  ]
+}

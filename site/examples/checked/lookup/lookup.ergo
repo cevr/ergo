@@ -1,3 +1,4 @@
+import time
 import timeout
 
 type NotFound { Name string }
@@ -16,11 +17,11 @@ type Resolver {
 	},
 }
 
-func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver | Scheduler {
+func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver | time.Scheduler {
 	timeout.After(2s) { Resolver.Resolve(name) }
 }
 
-func Address(name string) string needs Resolver | Scheduler {
+func Address(name string) string needs Resolver | time.Scheduler {
 	let answer = Lookup(name) catch {
 	case NotFound:
 		Answer{Name: name, Addr: "unknown"}

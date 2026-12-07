@@ -3,6 +3,11 @@ import profile
 import strconv
 import strings
 
+// RecordTarget is a path a law draws: the working folder ("") or a short
+// relative name, so a draw reaches the recorder more often than it is
+// refused.
+type RecordTarget string where len(it) <= 1
+
 // Recorder makes the program a path names and runs it under the counter
 // tree and the instruction sampler (std profile): the recorder half of
 // ergo record, which package native binds on this host.
@@ -14,7 +19,7 @@ type Recorder {
 
 	// RunsAreWhole: a run the recorder answers has whole samples, one
 	// weight and one chain led by its leaf for each.
-	law RunsAreWhole(path string, args []string) { runsAreWhole(path, args) },
+	law RunsAreWhole(target RecordTarget, args []string) { runsAreWhole(string(target), args) },
 }
 
 // Recorded is one run a Recorder made: the executable it ran, the route

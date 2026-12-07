@@ -20,7 +20,7 @@ func AsWritten(k []syntax.Parsed) []Diag {
 		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
-				if fd.Doc < 0 || !asWrittenLine(p, fd.Doc) || asWrittenShape(p, fd) {
+				if !asWrittenLine(p, d) || asWrittenShape(p, fd) {
 					continue
 				}
 				let name = syntax.NodeText(p, fd.Name)
@@ -33,15 +33,53 @@ func AsWritten(k []syntax.Parsed) []Diag {
 	out
 }
 
-// asWrittenLine reports a doc comment group g that holds the marker line.
-func asWrittenLine(p syntax.Parsed, g int) bool {
-	let text = syntax.SourceOf(p)[syntax.GroupPos(p, g):syntax.GroupEnd(p, g)]
-	for l in strings.Split(text, "\n") {
-		if strings.TrimSpace(l) == "// ergo:aswritten" {
-			return true
+// asWrittenLine reports the marker line `// ergo:aswritten` above
+// declaration d, read by position (syntax.DirectiveAbove), so that the
+// `//` form and the `///` form answer alike.
+func asWrittenLine(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:aswritten") {
+	case option.Some{a}:
+		a == ""
+	case option.None:
+		false
+	}
+}
+
+// AsWrittenReadsAlikeInBothForms: a function under seed n's directive
+// lines (`// ergo:aswritten`, an alias and a lint line, each by n, in
+// either order), in the `//` form and the `///` form (directiveForms):
+// asWrittenLine reads the marker the same in both, and as written.
+law AsWrittenReadsAlikeInBothForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let all = []string{if m%2 == 1 { "// ergo:aswritten" } else { "" }, if m/4%2 == 1 { "// ergo:alias Al" } else { "" }, if m/8%2 == 1 { "// ergo-lint-disable-next-line no-comments" } else { "" }}
+	let mut dirs = []string{}
+	for i in 0..3 {
+		let d = all[if m/16%2 == 1 { 2 - i } else { i }]
+		if d != "" {
+			dirs = dirs.Append(d)
 		}
 	}
-	false
+	let mut ok = true
+	for p in directiveForms(m, dirs, "func Id[T](v T) T { v }\n") {
+		ok = ok && !p.Failed && asWrittenLine(p, lastDecl(p)) == (m%2 == 1)
+	}
+	ok
+}
+
+// directiveForms is declaration decl under the directive lines dirs in
+// the two forms of seed m: the `//` form (prose, a bare `//` line by m
+// and the directives, one group) and the `///` form (a doc string, then
+// the directive lines), after an earlier declaration by m.
+func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
+}
+
+// lastDecl is p's last top-level declaration.
+func lastDecl(p syntax.Parsed) dense.ID[syntax.Node] {
+	let ds = syntax.TopDecls(p)
+	ds[ds.Len()-1]
 }
 
 // has reports a word that holds a node.
