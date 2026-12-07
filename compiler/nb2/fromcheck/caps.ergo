@@ -636,9 +636,6 @@ func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refus
 	let at = try pnode(pb, fb, v)
 	for c in (try typedOf(pb, fb)).T.Convs {
 		if c.At == at {
-			if c.Cell {
-				return refuse("with: a provider whose operation takes it by pointer")
-			}
 			return c
 		}
 	}
@@ -646,7 +643,9 @@ func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refus
 }
 
 // provide is the capability c of the provider in local prov: an
-// interface value of the provider and, for each of c's operations, the
+// interface value of the provider (in a cell when an operation takes it
+// mut, its function's MutArgs fact: types.md, Interface assignability 6;
+// OIfaceMake and OIfaceCall keep the cell) and, for each of c's operations, the
 // provider's function of its name whose first parameter is the provider's
 // type (slotRef: lowered once a call names the operation).
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
@@ -657,13 +656,6 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let mut fs = []int{}
 	for k, op in ops {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
-		let md = try typedAt(pb, at)
-		if store.KindOfType(md.S, store.OperandsOf(md.S, md.K.Fns[fi].Sig)[0]) == store.KPointer {
-			// The provider moves into a cell its operations write
-			// (types.md, Interface assignability 6): a copy in the
-			// interface value would drop their writes.
-			return refuse("interface: a provider whose operation \(op.Name) takes it by pointer (a cell)")
-		}
 		let r = try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
