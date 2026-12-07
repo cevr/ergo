@@ -65,6 +65,21 @@ func OperandsOf(s Store, t dense.ID[TKey]) []dense.ID[TKey] {
 	Operands(s.pool, t)
 }
 
+// TypeHasSelf is whether t is Self or holds one among its operands: a
+// method's or law's receiver type names Self, directly or inside a slice,
+// map, tuple or function signature.
+func TypeHasSelf(s Store, t dense.ID[TKey]) bool {
+	if KindOfType(s, t) == KSelf {
+		return true
+	}
+	for o in OperandsOf(s, t) {
+		if TypeHasSelf(s, o) {
+			return true
+		}
+	}
+	false
+}
+
 // OriginOfType is the declaration an instance instantiates.
 func OriginOfType(s Store, t dense.ID[TKey]) XRef { OriginOf(s.pool, t) }
 

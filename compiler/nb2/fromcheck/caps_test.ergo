@@ -1,5 +1,6 @@
 import compiler/check/modcheck
 import compiler/driver
+import compiler/syntax
 import fs
 import fstest
 
@@ -49,7 +50,7 @@ test RefusedCapTypeLeavesNoReservation {
 		}
 		let mut refused = 0
 		for fi, f in d.K.Fns {
-			let name = nameText(d.K.Parsed[f.File], f.Name)
+			let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
 			if name == "a" || name == "b" {
 				let _ = Func(&pb, at, fi, []int{}) catch {
 				case Refused:

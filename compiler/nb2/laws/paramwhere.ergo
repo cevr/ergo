@@ -15,16 +15,8 @@ type pwDomain {
 	isLen bool,
 }
 
-func pwUnparen(p syntax.Parsed, x0 dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	let mut x = x0
-	for syntax.KindOf(p.Tree, x) == syntax.KParenExpr {
-		x = syntax.ParenExprOf(p.Tree, x).X
-	}
-	x
-}
-
 func pwIdentIs(p syntax.Parsed, x dense.ID[syntax.Node], want string) bool {
-	syntax.KindOf(p.Tree, x) == syntax.KIdent && nameText(p, x) == want
+	syntax.KindOf(p.Tree, x) == syntax.KIdent && syntax.NameText(p, x) == want
 }
 
 func pwNegate(n facts.Num) facts.Num {
@@ -50,7 +42,7 @@ func pwClip(lo facts.Num, hi facts.Num, dom facts.Span) []facts.Span {
 }
 
 func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts.Num] {
-	let mut x = pwUnparen(p, x0)
+	let mut x = syntax.Unparen(p, x0)
 	let mut neg = false
 	for syntax.KindOf(p.Tree, x) == syntax.KUnaryExpr {
 		let u = syntax.UnaryExprOf(p.Tree, x)
@@ -61,7 +53,7 @@ func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts
 		if op == syntax.Sub {
 			neg = !neg
 		}
-		x = pwUnparen(p, u.X)
+		x = syntax.Unparen(p, u.X)
 	}
 	if syntax.KindOf(p.Tree, x) != syntax.KBasicLit {
 		return option.None
@@ -79,7 +71,7 @@ func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts
 }
 
 func pwIsSubject(p syntax.Parsed, subject string, isLen bool, x0 dense.ID[syntax.Node]) bool {
-	let x = pwUnparen(p, x0)
+	let x = syntax.Unparen(p, x0)
 	if !isLen {
 		return pwIdentIs(p, x, subject)
 	}
@@ -94,15 +86,15 @@ func pwIsSubject(p syntax.Parsed, subject string, isLen bool, x0 dense.ID[syntax
 		if !pwIdentIs(p, c.Fun, "len") {
 			return false
 		}
-		return pwIdentIs(p, pwUnparen(p, syntax.Item(p.Tree, c.Args, 0)), subject)
+		return pwIdentIs(p, syntax.Unparen(p, syntax.Item(p.Tree, c.Args, 0)), subject)
 	}
 	if syntax.Len(c.Args) == 0 {
-		let fun = pwUnparen(p, c.Fun)
+		let fun = syntax.Unparen(p, c.Fun)
 		if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
 			return false
 		}
 		let se = syntax.SelectorExprOf(p.Tree, fun)
-		return pwIdentIs(p, se.Sel, "Len") && pwIdentIs(p, pwUnparen(p, se.X), subject)
+		return pwIdentIs(p, se.Sel, "Len") && pwIdentIs(p, syntax.Unparen(p, se.X), subject)
 	}
 	false
 }
@@ -280,7 +272,7 @@ func inspectLawParamsWithWhere(p syntax.Parsed, params dense.Opt[syntax.Node]) (
 						wheres = wheres.Append(wh)
 					}
 					for j in 0..n {
-						names = names.Append(nameText(p, syntax.Item(p.Tree, fd.Names, j)))
+						names = names.Append(syntax.NameText(p, syntax.Item(p.Tree, fd.Names, j)))
 						wheres = wheres.Append(wh)
 					}
 				case _:

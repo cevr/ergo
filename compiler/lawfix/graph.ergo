@@ -130,7 +130,7 @@ func IsValidImportName(s string) bool {
 
 // ImportPath extracts the unquoted import path string from an ImportSpec node.
 func ImportPath(p syntax.Parsed, is syntax.ImportSpec) string {
-	let raw = tokenTextOfNode(p, is.Path)
+	let raw = syntax.NodeText(p, is.Path)
 	if raw.Len() >= 2 && raw[0] == byte(34) && raw[raw.Len()-1] == byte(34) {
 		return raw[1 : raw.Len()-1]
 	}
@@ -190,11 +190,6 @@ func ImportLocalName(p syntax.Parsed, is syntax.ImportSpec) string {
 	case option.None:
 		ImportDefaultName(ImportPath(p, is), isGo)
 	}
-}
-
-func tokenTextOfNode(p syntax.Parsed, id dense.ID[syntax.Node]) string {
-	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))
-	if j < 0 { "" } else { syntax.TokText(p, j) }
 }
 
 func identText(p syntax.Parsed, id dense.ID[syntax.Node]) string {

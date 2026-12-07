@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import exec
@@ -57,7 +58,7 @@ test ConcatOntoOneBufferIsLinear {
 	}
 	let p = rc.Insert(concatLoop())
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let img = try LinkedRC(p, rt, true)
 		try fs.Writes.WriteFileMode("concat_linear", img.Text(), testExeMode)
 		let dir = try os.Self.HomeDir()
@@ -125,7 +126,7 @@ test ConcatOntoASubSliceLeavesItsBlock {
 	}
 	let p = rc.Insert(concatOntoSub())
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let img = try LinkedRC(p, rt, true)
 		try fs.Writes.WriteFileMode("concat_sub", img.Text(), testExeMode)
 		let dir = try os.Self.HomeDir()
@@ -197,7 +198,7 @@ test SubSlicesCostNoMoreThanTheirValues {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let dir = try os.Self.HomeDir()
 		let mut outs = []string{}
 		for size in []int{65536, 1048576, 4194304} {

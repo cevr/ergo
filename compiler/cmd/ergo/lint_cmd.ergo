@@ -912,8 +912,9 @@ func stdPackages(dir string, prefix string, out mut Map[string, bool]) needs fs.
 }
 
 // RatchetFileOf is the file beside the lint configuration that records a
-// workspace-reach rule's group counts, per set of linted paths; a count
-// may only fall.
+// workspace-reach rule's groups, per set of linted paths: its group
+// lines, and a "PATHS group" line for a key that holds none; the record
+// only falls.
 func RatchetFileOf(rule string) string { rule + ".ratchet" }
 
 // killSetsOf is the text of dir's testdata/killsets.json, "" when there
@@ -934,7 +935,9 @@ type ratchetHold { refusals []string, held []string, writes []ratchetWrite }
 // name is a refusal, each such group named by its sites and destination;
 // a fall, or the first record of a run that names no path (the whole
 // workspace), is a write ergo fix makes and a line ergo lint prints. A run
-// over the paths of no record records nothing.
+// over the paths of no record records nothing. A record in the old form,
+// a count line, is refused and its group lines are the write ergo fix
+// makes, so one merge that carries the form back fails and migrates.
 func groupRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) ratchetHold needs fs.Files {
 	let dir = ratchetDir(workDir, paths)
 	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
@@ -951,8 +954,18 @@ func groupRatchets(workDir string, paths []string, conf lint.Configuration, res 
 			hold.refusals = hold.refusals.Append("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
 			continue
 		}
-		let was = lint.ParseRatchet(text)
-		if paths.Len() > 0 && was.Lines.Get(key) == option.None {
+		let (was, oldForm) = lint.ParseRatchet(file, text)
+		if oldForm.Len() > 0 {
+			for said in oldForm {
+				hold.refusals = hold.refusals.Append("ergo lint: " + said)
+			}
+			let migrated = lint.FormatRatchet(was)
+			if migrated != text {
+				hold.writes = hold.writes.Append(ratchetWrite{file: file, text: migrated})
+			}
+			continue
+		}
+		if paths.Len() > 0 && was.Groups.Get(key) == option.None {
 			continue
 		}
 		let now = lint.RatchetGroupsOf(res.Findings, rule)
@@ -969,9 +982,10 @@ func groupRatchets(workDir string, paths []string, conf lint.Configuration, res 
 		if written != text {
 			hold.writes = hold.writes.Append(ratchetWrite{file: file, text: written})
 			let nowText = "exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar)
-			hold.held = hold.held.Append(match was.Lines.Get(key) {
-			case option.Some{c}:
-				rule + ": " + nowText + " under the ratchet's exact " + strconv.Itoa(c.Exact) + ", similar " + strconv.Itoa(c.Similar) + " (" + file + ", " + key + "); ergo fix records it"
+			hold.held = hold.held.Append(match was.Groups.Get(key) {
+			case option.Some{named}:
+				let exact = slices.Filter(named, func(id string) bool { strings.HasPrefix(id, "exact ") }).Len()
+				rule + ": " + nowText + " under the ratchet's exact " + strconv.Itoa(exact) + ", similar " + strconv.Itoa(named.Len()-exact) + " (" + file + ", " + key + "); ergo fix records it"
 			case option.None:
 				rule + ": " + nowText + ", which " + file + " does not record for " + key + "; ergo fix records it"
 			})
@@ -1459,7 +1473,7 @@ test LintAndFixCmdHoldTableRows {
 	assert fixed == 0
 	let kept = read("/ws/p/twice.ergo")
 	assert strings.Count(kept, "assert Twice(2) == 4") == 1 && strings.Contains(kept, "test Trims") && strings.Contains(frec.Text(), "table-rows")
-	assert strings.HasPrefix(read("/ws/"+RatchetFileOf("table-rows")), ". exact 1 similar 0\n. group exact ")
+	assert strings.HasPrefix(read("/ws/"+RatchetFileOf("table-rows")), ". group exact ")
 	let again = io.NewRecorder()
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: again, io.Stderr: again } {
 		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
@@ -1468,7 +1482,7 @@ test LintAndFixCmdHoldTableRows {
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
 		RunFix([]string{}, "/ws", []string{})
 	}
-	assert read("/ws/"+RatchetFileOf("table-rows")) == ". exact 0 similar 0\n"
+	assert read("/ws/"+RatchetFileOf("table-rows")) == ". group\n"
 }
 
 // Plain ergo lint over a module with no lint configuration runs the
@@ -1510,14 +1524,22 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 			return
 		}
 	}
-	record(". exact 1 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n")
+	record(". group exact a/a.ergo:other b/b.ergo:other\na,b group exact a/a.ergo:other b/b.ergo:other\n")
+	// A path-scoped run over a key the record holds refuses a group it
+	// does not name, as the whole-workspace run does (the record holds no
+	// count a rise could be read from).
+	let heldPart = io.NewRecorder()
+	let heldPartCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: heldPart, io.Stderr: heldPart } {
+		RunLint([]string{"a", "b"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert heldPartCode == 1 && strings.Contains(heldPart.Text(), "duplicate-func groups rose above /ws/duplicate-func.ratchet for a,b")
 	let rose = io.NewRecorder()
 	let roseCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rose, io.Stderr: rose } {
 		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
 	}
 	assert roseCode == 1 && strings.Contains(rose.Text(), "duplicate-func groups rose")
 	assert strings.Contains(rose.Text(), "exact: a/a.ergo:4 total, b/b.ergo:4 total; hoist it into m/app")
-	let wide = ". exact 2 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n. group exact a/a.ergo:total b/b.ergo:total\n"
+	let wide = ". group exact a/a.ergo:other b/b.ergo:other\n. group exact a/a.ergo:total b/b.ergo:total\n"
 	record(wide)
 	let under = io.NewRecorder()
 	let underCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: under, io.Stderr: under } {
@@ -1529,7 +1551,7 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: fixed, io.Stderr: fixed } {
 		RunFix([]string{}, "/ws", []string{})
 	}
-	assert ratchet() == ". exact 1 similar 0\n. group exact a/a.ergo:total b/b.ergo:total\n"
+	assert ratchet() == ". group exact a/a.ergo:total b/b.ergo:total\n"
 }
 
 let warmFiles = []string{"/ws/util/util.ergo", "/ws/app/app.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo"}

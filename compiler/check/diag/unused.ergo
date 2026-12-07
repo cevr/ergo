@@ -70,7 +70,7 @@ func UnusedWithDiags(files []bind.File, s store.Store, u bind.Uses, ps bind.Pare
 						read[dense.Index(d.At)] = true
 					}
 				case bind.Outside:
-					names[textAt(p, id)] = true
+					names[syntax.NodeText(p, id)] = true
 				case bind.Imported:
 					// The selector's name; the import's own name is the
 					// row before it, which resolves outside.
@@ -98,7 +98,7 @@ func UnusedWithDiags(files []bind.File, s store.Store, u bind.Uses, ps bind.Pare
 		let (f, row) = bind.RowOf(ps, n)
 		let p = files[f].Parsed
 		let id = syntax.NodeAt(p.Tree, row)
-		let name = textAt(p, id)
+		let name = syntax.NodeText(p, id)
 		let arm = "the binding \(name) is read nowhere in its arm; "
 		let tail = "\(hint(name)) (rows.md, Totality 1)"
 		let message = match binderOf(files, ps, n) {
@@ -518,7 +518,7 @@ func imports(p syntax.Parsed) []anImport {
 				continue
 			}
 			let is = syntax.ImportSpecOf(p.Tree, spec)
-			let path = strings.TrimRight(strings.TrimLeft(textAt(p, is.Path), "\""), "\"")
+			let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
 			let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
 			// A file asset's import (./ or ../) binds its file's stem, as
 			// bind's importOf does (a copy: bind is linked, so one shared
@@ -533,7 +533,7 @@ func imports(p syntax.Parsed) []anImport {
 			let end = syntax.NodeEnd(p, is.Path)
 			match dense.Unpack(is.Name) {
 			case option.Some[dense.ID[syntax.Node]] as nm:
-				let alias = textAt(p, nm.Value)
+				let alias = syntax.NodeText(p, nm.Value)
 				let name = if alias == "go" { last } else { alias }
 				// import go NAME PATH: the go word is its NamePos.
 				let isGo = alias == "go" || is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go

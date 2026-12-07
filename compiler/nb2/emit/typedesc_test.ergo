@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2
 import compiler/nb2/mir
 import compiler/nb2/rc
@@ -352,7 +353,7 @@ test EmitTypeDescSliceAndMapLiveBlocksZero {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -451,7 +452,7 @@ test EmitTypeDescOneDescriptorPerTypeLinksToOneAddress {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objA, objB}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -663,7 +664,7 @@ test EmitTypeDescOverlappingUnionSliceAndMapLiveBlocksZero {
 		return
 	}
 	with onIfaceCompileHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -791,7 +792,7 @@ test EmitOTypeDescLoadsRuntimeAndWeakDescriptors {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("td_otypedesc_e2e", p, rt)
 		assert nativeObs(st, out, err, false) == "int:42"
 
@@ -981,7 +982,7 @@ test EmitHandleInRecordTupleUnionSliceDropsAndSharesOnce {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objBytes}.Concat(rt), objfmt.DevStartSym) catch {
 		case objfmt.NotLinked:
 			assert false
@@ -1063,7 +1064,7 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 	}
 	let prog = mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{"alice", "SUPER-SECRET-TOKEN"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("td_redacted_report", prog, rt)
 		assert st == 1
 		assert out == ""

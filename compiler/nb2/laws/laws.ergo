@@ -15,6 +15,7 @@ import dense
 import exec
 import fs
 import fstest
+import maps
 import option
 import os
 import slices
@@ -120,15 +121,6 @@ type judgedProgram {
 	paramTypes []int,
 }
 
-func nameText(p syntax.Parsed, n dense.ID[syntax.Node]) string {
-	match syntax.ViewOf(p.Tree, n) {
-	case syntax.Name as nm:
-		syntax.TokText(p, nm.Tok)
-	case _:
-		""
-	}
-}
-
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
 }
@@ -145,7 +137,7 @@ func hasContextInNode(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
 		}
 		if kd == syntax.KCallExpr {
 			let ce = syntax.CallExprOf(tr, x)
-			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && nameText(p, ce.Fun) == "with" {
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NameText(p, ce.Fun) == "with" {
 				return true
 			}
 		}
@@ -179,7 +171,7 @@ func hasMatchesInWhere(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
 		stack = stack[0 : stack.Len()-1]
 		if syntax.KindOf(tr, x) == syntax.KCallExpr {
 			let ce = syntax.CallExprOf(tr, x)
-			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && nameText(p, ce.Fun) == "matches" {
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NameText(p, ce.Fun) == "matches" {
 				return true
 			}
 		}
@@ -199,7 +191,7 @@ func typeWhereHasPattern(p syntax.Parsed, name string) bool {
 			continue
 		}
 		let td = syntax.TypeDeclOf(p.Tree, d)
-		if nameText(p, td.Name) != name {
+		if syntax.NameText(p, td.Name) != name {
 			continue
 		}
 		match dense.Unpack(td.Where) {
@@ -411,7 +403,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		if capParam {
 			continue
 		}
-		let nm = nameText(p, f.Name)
+		let nm = syntax.NameText(p, f.Name)
 		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
 		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites})
@@ -424,7 +416,7 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 	for r in facts.Refinements(&s, d.K) {
 		match r.R {
 		case option.Some as rf:
-			let nm = nameText(d.K.Parsed[r.File], r.Name)
+			let nm = syntax.NameText(d.K.Parsed[r.File], r.Name)
 			if nm != "" {
 				let hasPat = typeWhereHasPattern(d.K.Parsed[r.File], nm)
 				*refs = (*refs).Put(pkgPath+"."+nm, RefinedType{Ref: rf.Value, HasPattern: hasPat})
@@ -817,19 +809,10 @@ func bumpTally(t mut causeTally, cause string, lane0 string) {
 	}
 }
 
-func mapGetStr(m Map[string, string], k string) string {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		""
-	}
-}
-
 func sortedTally(t causeTally) []CauseCount {
 	let mut out = []CauseCount{}
 	for k, v in t.counts {
-		out = out.Append(CauseCount{Cause: mapGetStr(t.causes, k), Lane: mapGetStr(t.lanes, k), Count: v})
+		out = out.Append(CauseCount{Cause: maps.GetOr(t.causes, k, ""), Lane: maps.GetOr(t.lanes, k, ""), Count: v})
 	}
 	slices.SortFunc(out, func(a CauseCount, b CauseCount) int {
 		if a.Count != b.Count {

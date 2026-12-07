@@ -44,7 +44,7 @@ func Harnesses(k expr.Pkg) []Diag {
 // operation type td, whose body is it, to out.
 func harnessMembers(k expr.Pkg, p syntax.Parsed, f int, td syntax.TypeDecl, it dense.ID[syntax.Node], out0 []Diag) []Diag {
 	let mut out = out0
-	let tname = textAt(p, td.Name)
+	let tname = syntax.NodeText(p, td.Name)
 	let members = syntax.InterfaceTypeOf(p.Tree, it).Members
 	let mut n = 0
 	for j in 0..syntax.Len(members) {
@@ -52,7 +52,7 @@ func harnessMembers(k expr.Pkg, p syntax.Parsed, f int, td syntax.TypeDecl, it d
 		if syntax.KindOf(p.Tree, m) != syntax.KTestDecl {
 			continue
 		}
-		let hname = textAt(p, syntax.TestDeclOf(p.Tree, m).Name)
+		let hname = syntax.NodeText(p, syntax.TestDeclOf(p.Tree, m).Name)
 		let msg = if n > 0 {
 			"\(tname) declares a second test harness \(hname); an operation type has one"
 		} else {

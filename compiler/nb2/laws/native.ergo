@@ -217,14 +217,6 @@ func ClassifyEmitRefusal(op string, why string) string {
 	"emit: \(op): \(why)"
 }
 
-func firstLine(s string) string {
-	let nl = strings.Index(s, "\n")
-	if nl >= 0 {
-		return s[0:nl]
-	}
-	s
-}
-
 // RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Linked
 // (using rt for freestanding runtime objects, or empty for unlinked) and runs
 // the resulting ELF64 binary under a 256 MiB / 10s prlimit bound.
@@ -269,7 +261,8 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 		return NativeResult{Status: NativeDisagree, Why: "native returned out-of-range case index \(k)", FailCase: -1}
 	}
 	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		return NativeResult{Status: NativeDisagree, Why: "native defect: " + firstLine(r.Stderr), FailCase: -1}
+		let first, _ = strings.CutOrAll(r.Stderr, "\n")
+		return NativeResult{Status: NativeDisagree, Why: "native defect: " + first, FailCase: -1}
 	}
 	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
 }
@@ -319,13 +312,15 @@ func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt
 		}
 		return NativeResult{Status: NativeCrash, Why: "rc native returned out-of-range case index \(k)", FailCase: -1}
 	}
+	let trimmedFirst, _ = strings.CutOrAll(strings.TrimSpace(r.Stderr), "\n")
+	let rawFirst, _ = strings.CutOrAll(r.Stderr, "\n")
 	if r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
-		return NativeResult{Status: NativeLeak, Why: "rc native leak: " + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}
+		return NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}
 	}
 	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		return NativeResult{Status: NativeCrash, Why: "rc native defect: " + firstLine(r.Stderr), FailCase: -1}
+		return NativeResult{Status: NativeCrash, Why: "rc native defect: " + rawFirst, FailCase: -1}
 	}
-	NativeResult{Status: NativeCrash, Why: "rc native exit \(r.Status): " + firstLine(strings.TrimSpace(r.Stderr)), FailCase: -1}
+	NativeResult{Status: NativeCrash, Why: "rc native exit \(r.Status): " + trimmedFirst, FailCase: -1}
 }
 
 // RunNativeRC compiles p's law lawFi over cases through rc.Insert and

@@ -22,7 +22,7 @@ func lets(pb mut Pb, at int) Map[string, letDecl] fails Refused {
 		for dn in syntax.TopDecls(p) {
 			match letOf(p, dn) {
 			case option.Some as g:
-				m = m.Put(nameText(p, g.Value.name), letDecl{..g.Value, pkg: at, file: fi})
+				m = m.Put(syntax.NameText(p, g.Value.name), letDecl{..g.Value, pkg: at, file: fi})
 			case option.None:
 			}
 		}
@@ -180,7 +180,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		gfb.result = pb.gtypes[s]
 		let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
 		emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
-		let key = pb.paths[g.pkg] + "." + nameText(try parsedOf(pb, &gfb), g.name) + "$init"
+		let key = pb.paths[g.pkg] + "." + syntax.NameText(try parsedOf(pb, &gfb), g.name) + "$init"
 		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, gfb.locals, gfb.result, []int{}, gfb.code, gfb.labels))
 		pb.keys = pb.keys.Append(key)
 		inits = inits.Append(pb.funcs.Len() - 1)

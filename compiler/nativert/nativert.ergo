@@ -4,6 +4,8 @@
 // runs the runtime's own C tests).
 
 import embed
+import exec
+import fs
 import strings
 
 // Header is ergo_rt.h, the runtime's C ABI.
@@ -124,6 +126,27 @@ func Freestanding() []Source {
 		Source{Name: "io_fake.c", Bytes: fakeC},
 		Source{Name: "ergo_task_fiber.c", Bytes: taskFiberC},
 	}
+}
+
+// CompileRuntime compiles the freestanding runtime objects once via
+// /usr/bin/cc: the objects emit.Linked links a program's image against.
+func CompileRuntime() [][]byte fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed needs fs.Files | fs.Writes | exec.Runner {
+	for h in Headers() {
+		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
+	}
+	let mut objs = [][]byte{}
+	for s in Freestanding() {
+		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
+		let out = s.Name + ".o"
+		let args = FreestandingFlags().Concat([]string{"-c", "-o", out, s.Name})
+		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin"))
+		if r.Status != 0 {
+			return fs.Failed{Path: s.Name, Reason: "cc failed: " + r.Stderr}
+		}
+		let raw = try fs.Files.ReadFile(out)
+		objs = objs.Append(raw.Bytes())
+	}
+	objs
 }
 
 // Actors is the hosted part of the runtime, per-actor heaps and crash

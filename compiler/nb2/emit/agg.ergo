@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import slices
 
 func emitAgg[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
@@ -374,22 +375,13 @@ func emitAggEq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	e.Place(done)
 }
 
-func inTypes(xs []int, ty int) bool {
-	for x in xs {
-		if x == ty {
-			return true
-		}
-	}
-	false
-}
-
 func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB int, ty int, ne uint32, visiting []int) fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
 	if k == mir.KUnit {
 		return
 	}
-	if k == mir.KSlice || inTypes(visiting, ty) {
+	if k == mir.KSlice || slices.Contains(visiting, ty) {
 		let eqSym = try ensureEqFn(c, ty)
 		if lt.Size == 0 {
 			return

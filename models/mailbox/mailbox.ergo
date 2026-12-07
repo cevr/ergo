@@ -1,3 +1,5 @@
+import slices
+
 // The package mailbox is the design model of the native runtime's actor
 // mailbox and activation protocol (compiler/nativert/actor.c, NB-5A r4)
 // over its scheduler's wake rule (models/sched), checked by `ergo test
@@ -164,15 +166,6 @@ func concat(a []int, b []int) []int {
 		out = out.Append(x)
 	}
 	out
-}
-
-func has(xs []int, v int) bool {
-	for x in xs {
-		if x == v {
-			return true
-		}
-	}
-	false
 }
 
 // activate starts a runner in a free slot (the winner of Idle to
@@ -370,7 +363,7 @@ func noDeadDelivery(w World) bool {
 		return false
 	}
 	for id, o in w.Out {
-		if o == StoppedOut && (has(w.Mail, id) || has(w.Delivered, id) || has(w.Dropped, id)) {
+		if o == StoppedOut && (slices.Contains(w.Mail, id) || slices.Contains(w.Delivered, id) || slices.Contains(w.Dropped, id)) {
 			return false
 		}
 	}
@@ -381,7 +374,7 @@ func sendersDone(w World) bool { w.SNext[0] >= Msgs && w.SNext[1] >= Msgs && w.S
 
 func settled(w World) bool {
 	for id, o in w.Out {
-		if o == Accepted && !has(w.Delivered, id) && !has(w.Dropped, id) {
+		if o == Accepted && !slices.Contains(w.Delivered, id) && !slices.Contains(w.Dropped, id) {
 			return false
 		}
 	}

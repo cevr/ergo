@@ -226,11 +226,11 @@ func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string) []Diag {
 				match dense.Unpack(n) {
 				case option.Some[dense.ID[syntax.Node]] as x:
 					let at = bind.PNodeOf(k.Ps, f.File, x.Value)
-					ps = ps.Append(param{decl: dense.Index(at), name: textAt(p, x.Value), t: expr.DefType(t, at), taken: decl == syntax.KFuncDecl && i < f.Takes.Len() && f.Takes[i], site: dense.OptOf(x.Value)})
+					ps = ps.Append(param{decl: dense.Index(at), name: syntax.NodeText(p, x.Value), t: expr.DefType(t, at), taken: decl == syntax.KFuncDecl && i < f.Takes.Len() && f.Takes[i], site: dense.OptOf(x.Value)})
 				case option.None:
 				}
 			}
-			frame(&w, s, k, t, b.Value, ps, textAt(p, f.Name), "", close, yields(s, f.Sig))
+			frame(&w, s, k, t, b.Value, ps, syntax.NodeText(p, f.Name), "", close, yields(s, f.Sig))
 			heldScan(&w, s, k, t, b.Value)
 			out = report(&w, s, k, t, f, decl, close, srcs[f.File], out)
 		case option.None:
@@ -311,7 +311,7 @@ func takesFix(p syntax.Parsed, f expr.Fn, missing []int, src string) string {
 			}
 			for j in 0..n {
 				fields = fields.Append(x)
-				pnames = pnames.Append(textAt(p, syntax.Item(p.Tree, fd2.Names, j)))
+				pnames = pnames.Append(syntax.NodeText(p, syntax.Item(p.Tree, fd2.Names, j)))
 			}
 		}
 	}
@@ -334,7 +334,7 @@ func takesFix(p syntax.Parsed, f expr.Fn, missing []int, src string) string {
 			spellable = false
 		}
 		for j in 0..syntax.Len(field.Names) {
-			let k = slices.Index(pnames, textAt(p, syntax.Item(p.Tree, field.Names, j)))
+			let k = slices.Index(pnames, syntax.NodeText(p, syntax.Item(p.Tree, field.Names, j)))
 			if k < 0 || !slices.Contains(ix, k) {
 				spellable = false
 			}
@@ -410,7 +410,7 @@ func paramFreeType(w mut walker, wk expr.Pkg, x dense.ID[syntax.Node]) bool {
 	if syntax.KindOf(wk.Parsed[w.file].Tree, x) != syntax.KIdent {
 		return false
 	}
-	match w.infos.Get(textAt(wk.Parsed[w.file], x)) {
+	match w.infos.Get(syntax.NodeText(wk.Parsed[w.file], x)) {
 	case option.Some{Value: info}:
 		info.params.Len() == 0
 	case option.None:
@@ -805,7 +805,7 @@ func withLent(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x
 func loanConflict(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, h hand) {
 	for l in w.st.slots[i].loans {
 		if slices.Contains(w.active, l.call) {
-			let n = textAt(wk.Parsed[w.file], l.at)
+			let n = syntax.NodeText(wk.Parsed[w.file], l.at)
 			refuse(w, ws, wk, wt, w.vars[i].ty, l.at, "\(n) is lent and handed off in one call", "\(n) is lent to \(l.name) here and handed off at \(pos(w, ws, wk, wt, h.at)) (\(h.how)) in the same call (resources R17); hand it off in a statement of its own", 0)
 		}
 	}
@@ -1023,7 +1023,7 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 					let si = if syntax.KindOf(tr, subj) == syntax.KIdent { slotOf(w, ws, wk, wt, subj) } else { -1 }
 					if tracked(w, ws, wk, wt, ty) && si >= 0 && !w.vars[si].lent && w.vars[si].depth == w.depth && w.st.reached {
 						move(w, ws, wk, wt, si, subj, handAt(at(w, ws, wk, wt, subj), "the match pattern moves it"))
-						acquire(w, ws, wk, wt, local{decl: dense.Index(d), name: textAt(wk.Parsed[w.file], ap.Name), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(ap.Name), from: ""})
+						acquire(w, ws, wk, wt, local{decl: dense.Index(d), name: syntax.NodeText(wk.Parsed[w.file], ap.Name), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(ap.Name), from: ""})
 					}
 				case syntax.CompositeLit as cl:
 					if syntax.Len(cc.List) == 1 {
@@ -1077,11 +1077,11 @@ func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense
 	for j in 0..count {
 		match syntax.ViewOf(tr, syntax.Item(tr, elts, j)) {
 		case syntax.KeyValueExpr as kv:
-			if syntax.KindOf(tr, kv.Value) == syntax.KIdent && textAt(wk.Parsed[w.file], kv.Value) != "_" {
+			if syntax.KindOf(tr, kv.Value) == syntax.KIdent && syntax.NodeText(wk.Parsed[w.file], kv.Value) != "_" {
 				let d = bind.PNodeOf(wk.Ps, w.file, kv.Value)
 				let ty = defType(w, ws, wk, wt, d)
 				if tracked(w, ws, wk, wt, ty) {
-					binds = binds.Append(local{decl: dense.Index(d), name: textAt(wk.Parsed[w.file], kv.Value), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(kv.Value), from: ""})
+					binds = binds.Append(local{decl: dense.Index(d), name: syntax.NodeText(wk.Parsed[w.file], kv.Value), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(kv.Value), from: ""})
 				}
 			}
 		case _:
@@ -1198,13 +1198,13 @@ func rangeBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, rs syn
 	}
 	ids = ids.Append(rs.Value)
 	for id in ids {
-		if syntax.KindOf(p.Tree, id) != syntax.KIdent || textAt(p, id) == "_" {
+		if syntax.KindOf(p.Tree, id) != syntax.KIdent || syntax.NodeText(p, id) == "_" {
 			continue
 		}
 		let d = bind.PNodeOf(wk.Ps, w.file, id)
 		let ty = defType(w, ws, wk, wt, d)
 		if tracked(w, ws, wk, wt, ty) {
-			out = out.Append(local{decl: dense.Index(d), name: textAt(p, id), lent: true, depth: 0, param: 0, ty: ty, site: dense.OptOf(id), from: textAt(p, x)})
+			out = out.Append(local{decl: dense.Index(d), name: syntax.NodeText(p, id), lent: true, depth: 0, param: 0, ty: ty, site: dense.OptOf(id), from: syntax.NodeText(p, x)})
 		}
 	}
 	out
@@ -1270,9 +1270,9 @@ func takenUse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	let root = un(w, ws, wk, wt, se.X)
 	let i = slotOf(w, ws, wk, wt, root)
 	let s = w.st.slots[i]
-	let f = textAt(p, se.Sel)
+	let f = syntax.NodeText(p, se.Sel)
 	if live(s) && slices.Contains(s.taken, f) {
-		let place = "\(textAt(p, root)).\(f)"
+		let place = "\(syntax.NodeText(p, root)).\(f)"
 		refuse(w, ws, wk, wt, w.vars[i].ty, se.Sel, "\(place) is used after it is taken", "\(place) was taken in place (on this path or another) and cannot be used after that (resources R39, R20)", 0)
 	}
 }
@@ -1296,7 +1296,7 @@ func fieldTake(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	}
 	let s = w.st.slots[i]
 	let l = w.vars[i]
-	let f = textAt(p, se.Sel)
+	let f = syntax.NodeText(p, se.Sel)
 	let place = "\(l.name).\(f)"
 	let closes = match rootInfo(w, ws, wk, wt, root) {
 	case option.Some[typeInfo] as ti:
@@ -1341,12 +1341,12 @@ func placeMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 		if syntax.KindOf(p.Tree, root) != syntax.KIdent || !containerAt(w, ws, wk, wt, root) {
 			return
 		}
-		let r = textAt(p, root)
+		let r = syntax.NodeText(p, root)
 		refuse(w, ws, wk, wt, ty, x, "an element \(r)[…] is handed off", "\(r)[…] cannot be handed off: it is an element of \(r), lent by the index; an element cannot be moved or taken out by index (resources R35, R36); hand off \(r) whole, or lend the element", 0)
 	} else if fieldPlace(w, ws, wk, wt, x) {
 		let se = syntax.SelectorExprOf(p.Tree, x)
-		let r = textAt(p, un(w, ws, wk, wt, se.X))
-		let f = textAt(p, se.Sel)
+		let r = syntax.NodeText(p, un(w, ws, wk, wt, se.X))
+		let f = syntax.NodeText(p, se.Sel)
 		let tn = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
 		case option.Some{Value: rt}:
 			text(w, ws, wk, wt, rt)
@@ -1375,7 +1375,7 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 	}
 	let count = syntax.Len(vs.Names)
 	let first = w.vars.Len()
-	let mode = if count == 1 && textAt(wk.Parsed[w.file], syntax.Item(wk.Parsed[w.file].Tree, vs.Names, 0)) == "_" { mDiscard } else { mMove }
+	let mode = if count == 1 && syntax.NodeText(wk.Parsed[w.file], syntax.Item(wk.Parsed[w.file].Tree, vs.Names, 0)) == "_" { mDiscard } else { mMove }
 	eval(w, ws, wk, wt, value, mode, handAt(at(w, ws, wk, wt, value), "let moves it"))
 	if count > 1 {
 		match typeOf(w, ws, wk, wt, value) {
@@ -1384,7 +1384,7 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 				let parts = store.OperandsOf(ws, tt.Value)
 				for i in 0..count {
 					let id = syntax.Item(wk.Parsed[w.file].Tree, vs.Names, i)
-					if textAt(wk.Parsed[w.file], id) == "_" && i < parts.Len() && holds(ws, wk, w.res, []bool{}, parts[i]) {
+					if syntax.NodeText(wk.Parsed[w.file], id) == "_" && i < parts.Len() && holds(ws, wk, w.res, []bool{}, parts[i]) {
 						reportAt(w, ws, wk, wt, id, "the \(text(w, ws, wk, wt, parts[i])) bound to _ is discarded, and a resource has one owner; bind it to a name, so its scope releases it, or hand it off (resources R42)", 0)
 					}
 				}
@@ -1395,7 +1395,7 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 	close(w, ws, wk, wt, first)
 	for i in 0..count {
 		let id = syntax.Item(wk.Parsed[w.file].Tree, vs.Names, i)
-		let name = textAt(wk.Parsed[w.file], id)
+		let name = syntax.NodeText(wk.Parsed[w.file], id)
 		if name == "_" {
 			continue
 		}
@@ -1672,7 +1672,7 @@ func pkgLetMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	if d < 0 || !slices.Contains(w.pkgLets, d) {
 		return
 	}
-	reportAt(w, ws, wk, wt, x, "\(textAt(wk.Parsed[w.file], x)) is a package let, which has no owner to hand it off (\(h.how)) (resources R11, R15); lend it, or make a new value", 0)
+	reportAt(w, ws, wk, wt, x, "\(syntax.NodeText(wk.Parsed[w.file], x)) is a package let, which has no owner to hand it off (\(h.how)) (resources R11, R15); lend it, or make a new value", 0)
 }
 
 // letsHolding is the rows of the names of the package's lets whose type,
@@ -1871,9 +1871,9 @@ func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	let f = un(w, ws, wk, wt, fun)
 	let kind = syntax.KindOf(wk.Parsed[w.file].Tree, f)
 	if kind == syntax.KIdent {
-		textAt(wk.Parsed[w.file], f)
+		syntax.NodeText(wk.Parsed[w.file], f)
 	} else if kind == syntax.KSelectorExpr {
-		textAt(wk.Parsed[w.file], syntax.SelectorExprOf(wk.Parsed[w.file].Tree, f).Sel)
+		syntax.NodeText(wk.Parsed[w.file], syntax.SelectorExprOf(wk.Parsed[w.file].Tree, f).Sel)
 	} else if kind == syntax.KIndexExpr {
 		calleeName(w, ws, wk, wt, syntax.IndexExprOf(wk.Parsed[w.file].Tree, f).X)
 	} else {
@@ -1886,10 +1886,10 @@ func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) string {
 	let kind = syntax.KindOf(wk.Parsed[w.file].Tree, fun)
 	if kind == syntax.KIdent {
-		textAt(wk.Parsed[w.file], fun)
+		syntax.NodeText(wk.Parsed[w.file], fun)
 	} else if kind == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun)
-		if syntax.KindOf(wk.Parsed[w.file].Tree, se.X) == syntax.KIdent { textAt(wk.Parsed[w.file], se.X) + "." + textAt(wk.Parsed[w.file], se.Sel) } else { textAt(wk.Parsed[w.file], se.Sel) }
+		if syntax.KindOf(wk.Parsed[w.file].Tree, se.X) == syntax.KIdent { syntax.NodeText(wk.Parsed[w.file], se.X) + "." + syntax.NodeText(wk.Parsed[w.file], se.Sel) } else { syntax.NodeText(wk.Parsed[w.file], se.Sel) }
 	} else {
 		"the call"
 	}
@@ -2146,7 +2146,7 @@ func pkgLetRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 		} else if kind == syntax.KIdent {
 			let d = declOf(w, ws, wk, wt, y)
 			if d >= 0 && slotOf(w, ws, wk, wt, y) < 0 && slices.Contains(w.pkgLets, d) {
-				return textAt(wk.Parsed[w.file], y)
+				return syntax.NodeText(wk.Parsed[w.file], y)
 			}
 			return ""
 		} else {
@@ -2487,7 +2487,7 @@ func heldBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense
 			for i in 0..count {
 				let id = syntax.Item(p.Tree, vs.Names, i)
 				let d = dense.Index(bind.PNodeOf(wk.Ps, w.file, id))
-				if textAt(p, id) == "_" || slices.Contains(w.held, d) {
+				if syntax.NodeText(p, id) == "_" || slices.Contains(w.held, d) {
 					continue
 				}
 				let val = if count == 1 { v.Value } else if vals.Len() == count { vals[i] } else { v.Value }
@@ -2553,7 +2553,7 @@ func heldFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense
 		let rhs = parts(w, ws, wk, wt, a.Rhs)
 		for i, l in lhs {
 			if i < rhs.Len() && !assignedInside(w, ws, wk, wt, l, lo, hi) && isHeld(w, ws, wk, wt, rhs[i]) {
-				heldReport(w, ws, wk, wt, rhs[i], wat, "it is assigned to \(textAt(p, l)), declared outside the block")
+				heldReport(w, ws, wk, wt, rhs[i], wat, "it is assigned to \(syntax.NodeText(p, l)), declared outside the block")
 			}
 		}
 	}
@@ -2615,11 +2615,11 @@ func heldReport(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 func exprText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	let kind = syntax.KindOf(p.Tree, x)
 	if kind == syntax.KIdent {
-		return textAt(p, x)
+		return syntax.NodeText(p, x)
 	}
 	if kind == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(p.Tree, x)
-		return exprText(p, se.X) + "." + textAt(p, se.Sel)
+		return exprText(p, se.X) + "." + syntax.NodeText(p, se.Sel)
 	}
 	if kind == syntax.KParenExpr {
 		return exprText(p, syntax.ParenExprOf(p.Tree, x).X)
@@ -2667,7 +2667,7 @@ func isInForce(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	if syntax.KindOf(p.Tree, f) == syntax.KIndexExpr {
 		f = un(w, ws, wk, wt, syntax.IndexExprOf(p.Tree, f).X)
 	}
-	syntax.KindOf(p.Tree, f) == syntax.KIdent && textAt(p, f) == "InForce" && declOf(w, ws, wk, wt, f) < 0
+	syntax.KindOf(p.Tree, f) == syntax.KIdent && syntax.NodeText(p, f) == "InForce" && declOf(w, ws, wk, wt, f) < 0
 }
 
 // isHeld is whether x is a held value.

@@ -189,23 +189,28 @@ law RecursionPastTheBoundIsRefused() {
 
 func defect(msg string) Result { Result{Kind: RDefect, V: unit(), Fail: -1, Msg: msg, Muts: []V{}} }
 
-// wrap is n as the integer type ty holds it: truncated to its width,
-// sign-extended when signed.
-func wrap(t mir.Table, ty int, n int) int {
+// TextOf is a failure's text as the Go route's report writes it: a string
+// as itself, an integer in decimal, a bool as true or false, and a record
+// as its shown name and its fields' texts.
+func TextOf(t mir.Table, ty int, v V, entry string) string {
 	let tt = t.Types[ty]
+	if tt.Kind == mir.KString {
+		return v.S
+	}
+	if tt.Kind == mir.KInt || tt.Kind == mir.KUint {
+		return "\(v.N)"
+	}
 	if tt.Kind == mir.KBool {
-		return n & 1
+		return if v.N != 0 { "true" } else { "false" }
 	}
-	if tt.Kind != mir.KInt && tt.Kind != mir.KUint || tt.Width >= 8 {
-		return n
+	if tt.Kind == mir.KRecord {
+		let mut parts = []string{}
+		for i, f in tt.Fields {
+			parts = parts.Append(f.Name + ":" + TextOf(t, f.T, v.Xs[i], entry))
+		}
+		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
 	}
-	let bitsN = tt.Width * 8
-	let mask = (1 << bitsN) - 1
-	let v = n & mask
-	if tt.Kind == mir.KInt && v >= (1<<(bitsN-1)) {
-		return v - (1 << bitsN)
-	}
-	v
+	"?"
 }
 
 func isUnsigned64(t mir.Table, ty int) bool { t.Types[ty].Kind == mir.KUint && t.Types[ty].Width == 8 }
@@ -321,7 +326,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			case Defect as d:
 				return defect(d.Msg)
 			}
-			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && m.P.Types.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(wrap(m.P.Types, f.Locals[ins.D], r.N)) } else { narrow(m.P.Types, f.Locals[ins.D], r) }
+			ls[ins.D] = if r.S == "" && xsOf(r).Len() == 0 && m.P.Types.Types[f.Locals[ins.D]].Kind != mir.KFloat { IntV(mir.Wrap(m.P.Types, f.Locals[ins.D], r.N)) } else { narrow(m.P.Types, f.Locals[ins.D], r) }
 		} else if op == mir.OUn {
 			let x = ls[ins.A]
 			let ty = f.Locals[ins.D]
@@ -330,9 +335,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			} else if m.P.Types.Types[ty].Kind == mir.KFloat {
 				V{..unit(), F: -x.F}
 			} else if ins.C == mir.UNeg {
-				IntV(wrap(m.P.Types, ty, 0-x.N))
+				IntV(mir.Wrap(m.P.Types, ty, 0-x.N))
 			} else {
-				IntV(wrap(m.P.Types, ty, x.N^-1))
+				IntV(mir.Wrap(m.P.Types, ty, x.N^-1))
 			}
 		} else if op == mir.OConv {
 			match convDefect(m.P.Types, m.P.Strs, ins, f.Locals[ins.A], f.Locals[ins.D], ls[ins.A].N) {
@@ -796,7 +801,7 @@ func convert(t mir.Table, from int, to int, v V) V {
 		return V{..unit(), S: utf8.RuneText(rune(v.N))}
 	}
 	if tk == mir.KInt || tk == mir.KUint {
-		return IntV(wrap(t, to, v.N))
+		return IntV(mir.Wrap(t, to, v.N))
 	}
 	v
 }

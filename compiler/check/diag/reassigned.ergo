@@ -50,7 +50,7 @@ func NeverReassigned(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 				let sp = syntax.VarSpecOf(p.Tree, vd.Spec)
 				for j in 0..syntax.Len(sp.Names) {
 					let n = syntax.Item(p.Tree, sp.Names, j)
-					let name = textAt(p, n)
+					let name = syntax.NodeText(p, n)
 					let uses = usesOf(cf, n)
 					if name == "_" || uses.Len() == 0 || rewritten(c, uses) {
 						continue

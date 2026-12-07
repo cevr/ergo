@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import exec
 import fs
@@ -53,7 +54,7 @@ test RuntimeCallsAgreeOnLiveBlocks {
 	}
 	with onEmitHost {
 		let dir = try os.Self.HomeDir()
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let mut outs = []string{}
 		for i, shape in [][]int{[]int{0, 0}, []int{1, 1}, []int{2, 1}, []int{3, 3}} {
 			let image = try Linked(statsProgram(shape[0], shape[1]), rt)

@@ -352,11 +352,11 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 			return bad("\(f.Name): closure call through slot \(c.Fn) does not match its func type")
 		}
 	case Jump as j:
-		if !has(labels, j.To) {
+		if !slices.Contains(labels, j.To) {
 			return bad("\(f.Name): jump to label \(j.To), which is not placed")
 		}
 	case JumpIf as j:
-		if !has(labels, j.To) {
+		if !slices.Contains(labels, j.To) {
 			return bad("\(f.Name): branch to label \(j.To), which is not placed")
 		}
 		if !inRange(j.Cond, 4) {
@@ -562,7 +562,7 @@ func checkFunc(p Package, layouts LayoutTable, f Func) fails Malformed {
 	for op in f.Ops {
 		match op {
 		case Label as l:
-			if l.Id < 0 || has(labels, l.Id) {
+			if l.Id < 0 || slices.Contains(labels, l.Id) {
 				return bad("\(f.Name): label \(l.Id) placed twice or negative")
 			}
 			labels = labels.Append(l.Id)
@@ -688,7 +688,7 @@ func Check(p Package) fails Malformed {
 		}
 	}
 	for i, f in p.Funcs {
-		if f.Name == "init" && !has(p.Inits, i) {
+		if f.Name == "init" && !slices.Contains(p.Inits, i) {
 			return bad("init function \(i) is not listed")
 		}
 	}

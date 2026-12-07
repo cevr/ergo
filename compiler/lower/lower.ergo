@@ -164,9 +164,9 @@ func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, s
 				for i in 0..syntax.Len(decls) {
 					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, i)) {
 					case syntax.FuncDecl as fd:
-						prelude = prelude.Append(nameText(p, fd.Name))
+						prelude = prelude.Append(syntax.NameText(p, fd.Name))
 					case syntax.TypeDecl as td:
-						prelude = prelude.Append(nameText(p, td.Name))
+						prelude = prelude.Append(syntax.NameText(p, td.Name))
 					case _:
 					}
 				}
@@ -360,7 +360,7 @@ func genericConstraintList(st fnb, file int, tpOpt dense.Opt[syntax.Node]) optio
 		}
 		let c = match dense.Unpack(fld.Type) {
 		case option.Some{Value: ct}:
-			let cname = nameText(p, ct)
+			let cname = syntax.NameText(p, ct)
 			if !outside(at, ct) || (cname != "any" && cname != "comparable" && cname != "ordered") {
 				return option.None
 			}
@@ -686,7 +686,7 @@ func namedCause(st fnb, name string) string {
 		for i in 0..syntax.Len(decls) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, i)) {
 			case syntax.TypeDecl as td:
-				if nameText(p, td.Name) != name {
+				if syntax.NameText(p, td.Name) != name {
 					continue
 				}
 				match dense.Unpack(td.Spec) {
@@ -780,7 +780,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		st0.generic
 	}
 	let stG = fnb{..st0, generic: generic}
-	let name = nameText(p, d.Name)
+	let name = syntax.NameText(p, d.Name)
 	if name == "main" && !st0.plan.MainBody || name == "Close" {
 		return stop("main or Close")
 	}
@@ -979,7 +979,7 @@ func letOf(st fnb, binds localBinds, s dense.ID[syntax.Node], local int) (aLet, 
 		return stop("let without a value")
 	}
 	let at = syntax.Item(p.Tree, spec.Names, 0)
-	let name = nameText(p, at)
+	let name = syntax.NameText(p, at)
 	if name == "" || name == "_" {
 		return stop("let _")
 	}
@@ -1095,7 +1095,7 @@ func callee(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallExp
 		return stop("call of a function value")
 	}
 	let f = cst.k.Fns[i]
-	let name = nameText(cst.k.Parsed[f.File], f.Name)
+	let name = syntax.NameText(cst.k.Parsed[f.File], f.Name)
 	let target = try callHeader(cst, i, name, true)
 	let first = target.receiver
 	let nonleaf = callsIn(cst.k.Parsed[f.File], target.body)
@@ -1208,7 +1208,7 @@ let builtinTypes = []string{"bool", "string", "int", "int8", "int16", "int32", "
 // builtinName is the universe's name fun spells when it is len or a basic
 // type's (bind's Outside: no declaration shadows it), else "".
 func builtinName(st fnb, fun dense.ID[syntax.Node]) string {
-	let name = nameText(st.p, fun)
+	let name = syntax.NameText(st.p, fun)
 	if name == "" || !outside(st, fun) {
 		return ""
 	}
@@ -1520,10 +1520,10 @@ func calleeNames(st fnb, x dense.ID[syntax.Node], out []string) []string {
 	case syntax.CallExpr as ce:
 		match syntax.ViewOf(p.Tree, ce.Fun) {
 		case syntax.SelectorExpr as se:
-			names = names.Append(nameText(p, se.X) + "." + nameText(p, se.Sel))
+			names = names.Append(syntax.NameText(p, se.X) + "." + syntax.NameText(p, se.Sel))
 		case _:
 			if builtinName(st, ce.Fun) == "" {
-				names = names.Append(nameText(p, ce.Fun))
+				names = names.Append(syntax.NameText(p, ce.Fun))
 			}
 		}
 	case _:
@@ -1566,7 +1566,7 @@ func lawOverPkg(k expr.Pkg, name string) bool {
 func names(p syntax.Parsed, x dense.ID[syntax.Node], name string) bool {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
-		if nameText(p, x) == name {
+		if syntax.NameText(p, x) == name {
 			return true
 		}
 	case _:
@@ -1602,11 +1602,11 @@ func declCount(st fnb, name string) int {
 		for i in 0..syntax.Len(decls) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, i)) {
 			case syntax.FuncDecl as fd:
-				if nameText(p, fd.Name) == name {
+				if syntax.NameText(p, fd.Name) == name {
 					n = n + 1
 				}
 			case syntax.TypeDecl as td:
-				if nameText(p, td.Name) == name {
+				if syntax.NameText(p, td.Name) == name {
 					n = n + 1
 				}
 			case _:
@@ -1633,18 +1633,18 @@ func pkgDecl(st fnb, name string) bool {
 			let d = syntax.Item(p.Tree, decls, i)
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
-				if nameText(p, fd.Name) == name {
+				if syntax.NameText(p, fd.Name) == name {
 					return true
 				}
 			case syntax.TypeDecl as td:
-				if nameText(p, td.Name) == name {
+				if syntax.NameText(p, td.Name) == name {
 					return true
 				}
 			case syntax.VarDecl as vd:
 				match syntax.ViewOf(p.Tree, vd.Spec) {
 				case syntax.VarSpec as sp:
 					for j in 0..syntax.Len(sp.Names) {
-						if nameText(p, syntax.Item(p.Tree, sp.Names, j)) == name {
+						if syntax.NameText(p, syntax.Item(p.Tree, sp.Names, j)) == name {
 							return true
 						}
 					}
@@ -1655,15 +1655,6 @@ func pkgDecl(st fnb, name string) bool {
 		}
 	}
 	false
-}
-
-func nameText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
-	match syntax.ViewOf(p.Tree, x) {
-	case syntax.Name as nm:
-		syntax.TokText(p, nm.Tok)
-	case _:
-		""
-	}
 }
 
 // The binary operators of the IR: Go's, on the basic types (lower's

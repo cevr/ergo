@@ -469,14 +469,6 @@ func existsRegularFile(path string) bool needs fs.Files {
 	!st.Dir
 }
 
-func existsDir(path string) bool needs fs.Files {
-	let st = fs.Files.Stat(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
-	}
-	st.Dir
-}
-
 // PackageCount returns the number of discovered packages in s.
 func PackageCount(s PkgStore) uint32 {
 	s.PkgCount
@@ -587,7 +579,7 @@ func discover(workDir string, targets []string, across bool) PkgStore fails Disc
 				strings.TrimSuffix(raw, "/...")
 			}
 			let startDir = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
-			if !existsDir(startDir) {
+			if !fs.IsDir(startDir) {
 				return DiscoverError{Path: raw, Reason: "target directory does not exist"}
 			}
 			let modID = try ensureEnclosingModule(&store, startDir)

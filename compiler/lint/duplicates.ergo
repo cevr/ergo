@@ -553,50 +553,55 @@ func CountsOfGroups(gs []RatchetGroup) DuplicateCounts {
 	DuplicateCounts{Exact: gs.Len() - similar, Similar: similar}
 }
 
-// Ratchet is what a ratchet file records for each set of linted paths:
-// a line "PATHS exact N similar M", the counts, and a line "PATHS group
-// ID" for each group, PATHS joined by commas.
-type Ratchet { Lines Map[string, DuplicateCounts], Groups Map[string, []string] }
+// Ratchet is what a ratchet file records for each set of linted paths: a
+// line "PATHS group ID" for each group of that key, and a line "PATHS
+// group" for a key that holds no group, PATHS joined by commas. The
+// counts are read off the ids, so no count is stored.
+type Ratchet { Groups Map[string, []string] }
 
-// ParseRatchet reads a ratchet file's text; a line it cannot read counts
-// as no line.
-func ParseRatchet(text string) Ratchet {
-	let mut lines = Map[string, DuplicateCounts]{}
+// ParseRatchet reads a ratchet file's text into its groups and the lines
+// it refuses: the old count line "PATHS exact N similar M", a count that
+// was derived state and a line 1 every head conflicted on, is gone, and
+// one a merge brings back is refused by file and line. The count line's
+// key stays held so the record that held it keeps holding it. A line
+// that is neither a group line nor a count line reads as no line.
+func ParseRatchet(file string, text string) (Ratchet, []string) {
 	let mut groups = Map[string, []string]{}
-	for line in strings.Split(text, "\n") {
+	let mut refused = []string{}
+	for n, line in strings.Split(text, "\n") {
 		let f = strings.Fields(line)
+		if f.Len() == 2 && f[1] == "group" {
+			groups[f[0]] = maps.GetOr(groups, f[0], []string{})
+			continue
+		}
 		if f.Len() > 2 && f[1] == "group" {
 			groups[f[0]] = maps.GetOr(groups, f[0], []string{}).Append(strings.Join(f[2:f.Len()], " "))
 			continue
 		}
-		if f.Len() != 5 || f[1] != "exact" || f[3] != "similar" {
-			continue
+		if f.Len() == 5 && f[1] == "exact" && f[3] == "similar" {
+			groups[f[0]] = maps.GetOr(groups, f[0], []string{})
+			refused = refused.Append(file + ":" + strconv.Itoa(n+1) + ": the count line is gone: a group record is its group lines")
 		}
-		let e = strconv.Atoi(f[2]) catch {
-		case _:
-			continue
-		}
-		let s = strconv.Atoi(f[4]) catch {
-		case _:
-			continue
-		}
-		lines[f[0]] = DuplicateCounts{Exact: e, Similar: s}
 	}
-	Ratchet{Lines: lines, Groups: groups}
+	(Ratchet{groups}, refused)
 }
 
-// FormatRatchet writes a ratchet's lines sorted by their paths, each
-// count line before its groups, sorted.
+// FormatRatchet writes a ratchet's group lines, sorted by their paths and
+// by id, and the "PATHS group" line of a key that holds no group. It
+// writes no count: the counts are read off the ids.
 func FormatRatchet(r Ratchet) string {
 	let mut keys = []string{}
-	for k, _ in r.Lines {
+	for k, _ in r.Groups {
 		keys = keys.Append(k)
 	}
 	let mut out = strings.NewBuilder()
 	for k in slices.Sort(keys) {
-		let c = maps.GetOr(r.Lines, k, DuplicateCounts{Exact: 0, Similar: 0})
-		out.WriteString("\(k) exact \(c.Exact) similar \(c.Similar)\n")
-		for id in slices.Sort(maps.GetOr(r.Groups, k, []string{})) {
+		let ids = slices.Sort(maps.GetOr(r.Groups, k, []string{}))
+		if ids.Len() == 0 {
+			out.WriteString("\(k) group\n")
+			continue
+		}
+		for id in ids {
 			out.WriteString("\(k) group \(id)\n")
 		}
 	}
@@ -604,42 +609,40 @@ func FormatRatchet(r Ratchet) string {
 }
 
 // Ratcheted is the ratchet after a run found now over paths, and the
-// groups of now that arrived: those the record does not name, or every
-// group when a record that names none counts fewer. A run with an
-// arrival keeps the record; any other run, a first one included, records
-// now, so the record only falls.
+// groups of now that arrived: those the record does not name. A run with
+// an arrival keeps the record; any other run, a first one included,
+// records now, so the record only falls. A key the record holds and now
+// has no group for keeps its line, so a group arriving there later is
+// still an arrival.
 func Ratcheted(r Ratchet, paths string, now []RatchetGroup) (Ratchet, []RatchetGroup) {
-	let counts = CountsOfGroups(now)
-	match r.Lines.Get(paths) {
-	case option.Some{Value: was}:
-		let named = maps.GetOr(r.Groups, paths, []string{})
-		let arrived = if named.Len() == 0 {
-			if counts.Exact > was.Exact || counts.Similar > was.Similar { now } else { []RatchetGroup{} }
-		} else {
-			slices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(named, g.Id) })
-		}
+	match r.Groups.Get(paths) {
+	case option.Some{named}:
+		let arrived = slices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(named, g.Id) })
 		if arrived.Len() > 0 {
 			return (r, arrived)
 		}
 	case option.None:
 	}
 	let ids = slices.Dedupe(slices.Sort(slices.Transform(now, func(g RatchetGroup) string { g.Id })))
-	(Ratchet{Lines: r.Lines.Put(paths, counts), Groups: r.Groups.Put(paths, ids)}, []RatchetGroup{})
+	(Ratchet{r.Groups.Put(paths, ids)}, []RatchetGroup{})
 }
 
 // RatchetOnlyFalls: whatever groups the runs find, the record read back
 // never gains a group, and a run is refused exactly when it finds a group
 // the record does not name, the refusal naming those.
 law RatchetOnlyFalls(runs []int) {
-	let mut r = Ratchet{Lines: Map[string, DuplicateCounts]{}, Groups: Map[string, []string]{}}
+	let mut r = Ratchet{Map[string, []string]{}}
 	let mut last option.Option[[]string] = option.None
 	for v in runs {
 		let now = ratchetRun(v)
 		let (next, arrived) = Ratcheted(r, "a,b", now)
-		let back = ParseRatchet(FormatRatchet(next))
+		let (back, refused) = ParseRatchet("ratchet", FormatRatchet(next))
+		if refused.Len() > 0 {
+			return false
+		}
 		let kept = maps.GetOr(back.Groups, "a,b", []string{})
-		let counts = maps.GetOr(back.Lines, "a,b", DuplicateCounts{Exact: -1, Similar: -1})
-		if counts != CountsOfGroups(slices.Filter(ratchetUniverse, func(g RatchetGroup) bool { slices.Contains(kept, g.Id) })) {
+		let ids = slices.Sort(slices.Dedupe(maps.GetOr(next.Groups, "a,b", []string{})))
+		if !slices.Equal(kept, ids) {
 			return false
 		}
 		match last {
@@ -657,6 +660,36 @@ law RatchetOnlyFalls(runs []int) {
 		r = next
 	}
 	true
+}
+
+// A record is its group lines: a key's groups, a key with none as its
+// "PATHS group" line, and no count line, which a merge that brings the
+// old form back refuses by file and line (mutants duprec-count-line-read
+// and duprec-writer-count-line).
+test RatchetReadsOnlyGroupLines {
+	let one = ". group exact m/x.ergo:f m/y.ergo:f\n"
+	let (read, refused) = ParseRatchet("r.ratchet", one)
+	assert refused.Len() == 0 && slices.Equal(maps.GetOr(read.Groups, ".", []string{}), []string{"exact m/x.ergo:f m/y.ergo:f"})
+	assert FormatRatchet(read) == one
+	let (held, empty) = ParseRatchet("r.ratchet", ". group\n")
+	assert empty.Len() == 0 && held.Groups.Get(".") != option.None
+	assert FormatRatchet(held) == ". group\n"
+	let (_, old) = ParseRatchet("r.ratchet", ". exact 1 similar 0\n. group exact a a\n")
+	assert old.Len() == 1 && strings.Contains(old[0], "r.ratchet:1: the count line is gone")
+	assert FormatRatchet(Ratchet{Map[string, []string]{"b": []string{}, "a": []string{"exact m/x.ergo:f m/y.ergo:f"}}}) == "a group exact m/x.ergo:f m/y.ergo:f\nb group\n"
+}
+
+// A group the record does not name arrives even when its count is the one
+// the record held, and a key the record holds with no group refuses the
+// first group that arrives (mutant duprec-swap-passes).
+test RatchetSwapOfOneGroupRefuses {
+	let was = Ratchet{Map[string, []string]{"a,b": []string{"exact m/x.ergo:f m/y.ergo:f"}}}
+	let now = []RatchetGroup{RatchetGroup{Id: "exact m/x.ergo:g m/y.ergo:g", Similar: false, Sites: "m/x.ergo:1 g, m/y.ergo:2 g", Dest: "hoist it into std"}}
+	let (kept, arrived) = Ratcheted(was, "a,b", now)
+	assert arrived.Len() == 1 && arrived[0].Id == "exact m/x.ergo:g m/y.ergo:g"
+	assert slices.Equal(maps.GetOr(kept.Groups, "a,b", []string{}), []string{"exact m/x.ergo:f m/y.ergo:f"})
+	let (_, arrivedAtEmpty) = Ratcheted(Ratchet{Map[string, []string]{"a,b": []string{}}}, "a,b", now)
+	assert arrivedAtEmpty.Len() == 1
 }
 
 let ratchetUniverse = []RatchetGroup{

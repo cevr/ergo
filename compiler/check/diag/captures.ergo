@@ -56,7 +56,7 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 					for use in usesOf(cf, n) {
 						match escFrom(cf, use, fr) {
 						case option.Some{Value: _}:
-							let name = textAt(p, use)
+							let name = syntax.NodeText(p, use)
 							let at = syntax.NodePos(p, use)
 							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is a borrow (mut T), and this function literal or block may outlive the call that lent it or run on another task; an escaping frame never captures a borrow: copy what it needs into a let before it (types.md, Borrows 1)"})
 						case option.None:
@@ -333,7 +333,7 @@ func mutCaptures(cf capFile, n dense.ID[syntax.Node], out []Diag) []Diag {
 	let mut res = out
 	let mut reported = []dense.ID[syntax.Node]{}
 	let mut seen = []dense.ID[syntax.Node]{}
-	let name = textAt(c.p, n)
+	let name = syntax.NodeText(c.p, n)
 	for ce in evs {
 		let e = match ce.esc {
 		case option.Some{Value: x}:

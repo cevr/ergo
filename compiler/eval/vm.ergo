@@ -1602,7 +1602,7 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	if recv.Type != TypeVoid && int(recv.Type) < prog.Types.Name.Len() {
 		let rPkg = prog.Types.Pkg[int(recv.Type)]
-		let base = stripBracketName(prog.Types.Name[int(recv.Type)])
+		let base, _ = strings.CutOrAll(prog.Types.Name[int(recv.Type)], "[")
 		match prog.FnByKey.Get("\(rPkg):\(base).\(methodName)") {
 		case option.Some{Value: fnIdx}:
 			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)

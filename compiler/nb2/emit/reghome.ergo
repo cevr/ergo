@@ -2,6 +2,7 @@ import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import compiler/objfmt/amd64model
+import slices
 import strings
 
 // homesOf is the home of each local of f as emitFunc emits it from code
@@ -170,7 +171,7 @@ func reads(ins mir.Ins, x int) bool {
 	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OBranch {
 		return ins.A == x
 	}
-	ins.A == x || ins.B == x || ins.C == x || indexOf(ins.Xs, x) >= 0
+	ins.A == x || ins.B == x || ins.C == x || slices.Index(ins.Xs, x) >= 0
 }
 
 // BlockLocalRegistersAgreeWithStackHomes: for a drawn function of
@@ -312,7 +313,7 @@ func rhDraw(seed int) mir.Program {
 				}
 			}
 			code = code.Append(ins)
-			if indexOf(defined, d) < 0 {
+			if slices.Index(defined, d) < 0 {
 				defined = defined.Append(d)
 			}
 		}

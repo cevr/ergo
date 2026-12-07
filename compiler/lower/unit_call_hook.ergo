@@ -51,7 +51,7 @@ func planUnitCall(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) option.Op
 	if dense.Unpack(d.Extern) != option.None || dense.Unpack(d.Recv) != option.None || dense.Unpack(d.TypeParams) != option.None {
 		return option.None
 	}
-	let name = nameText(fp, f.Name)
+	let name = syntax.NameText(fp, f.Name)
 	if name == "main" || name == "Close" || f.Close || declCount(st, name) != 1 || lawOver(st, name) {
 		return option.None
 	}

@@ -40,15 +40,15 @@ func MergeText(base string, ours string, theirs string) Hunks {
 		let os = part(o, j, oe)
 		let ts = part(t, k, te)
 		if slices.Equal(os, bs) {
-			out = slicesAppend(out, ts)
+			out = slices.Concat(out, ts)
 		} else if slices.Equal(ts, bs) || slices.Equal(os, ts) {
-			out = slicesAppend(out, os)
+			out = slices.Concat(out, os)
 		} else {
 			clashes = clashes + 1
 			out = out.Append("<<<<<<< ours")
-			out = slicesAppend(out, os)
+			out = slices.Concat(out, os)
 			out = out.Append("=======")
-			out = slicesAppend(out, ts)
+			out = slices.Concat(out, ts)
 			out = out.Append(">>>>>>> theirs")
 		}
 		if next >= b.Len() {
@@ -67,14 +67,6 @@ func part(lines []string, from int, to int) []string {
 	let mut out = []string{}
 	for i in from..to {
 		out = out.Append(lines[i])
-	}
-	out
-}
-
-func slicesAppend(a []string, b []string) []string {
-	let mut out = a
-	for x in b {
-		out = out.Append(x)
 	}
 	out
 }
@@ -273,8 +265,8 @@ law OneBlockBothAddedIsOnce(n int, extra bool) {
 	}
 	base = base.Append("b")
 	base = base.Append("c")
-	let ours = slicesAppend(slicesAppend([]string{"a"}, []string{"f(", ")"}), part(base, 1, base.Len()))
-	let mut theirs = slicesAppend([]string{}, ours)
+	let ours = slices.Concat(slices.Concat([]string{"a"}, []string{"f(", ")"}), part(base, 1, base.Len()))
+	let mut theirs = slices.Concat([]string{}, ours)
 	if extra {
 		theirs[theirs.Len()-1] = "c2"
 	}
@@ -294,9 +286,9 @@ law InsertionAfterAChangeStaysApart(n int, lines int) {
 	}
 	block = block.Append("")
 	let base = []string{"x", "", "y"}
-	let ours = slicesAppend(slicesAppend([]string{"x", ""}, block), []string{"y"})
+	let ours = slices.Concat(slices.Concat([]string{"x", ""}, block), []string{"y"})
 	let theirs = []string{"x2", "", "y"}
-	let want = slicesAppend(slicesAppend([]string{"x2", ""}, block), []string{"y"})
+	let want = slices.Concat(slices.Concat([]string{"x2", ""}, block), []string{"y"})
 	let got = MergeText(strings.Join(base, "\n"), strings.Join(ours, "\n"), strings.Join(theirs, "\n"))
 	got.Clashes == 0 && Text(got) == strings.Join(want, "\n")
 }

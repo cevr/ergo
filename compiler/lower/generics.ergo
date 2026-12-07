@@ -34,7 +34,7 @@ func hasGenericBinders(plan GenericBodyPlan) bool {
 func genericDecl(plan GenericBodyPlan) bool { plan.Binders.Len() > 0 || plan.Rows > 0 }
 
 func admittedGenericConstraint(st fnb, ct dense.ID[syntax.Node]) bool {
-	let name = nameText(st.p, ct)
+	let name = syntax.NameText(st.p, ct)
 	if name == "" || !outside(st, ct) {
 		return false
 	}
@@ -90,7 +90,7 @@ func planGenericBody(st fnb, f expr.Fn, tpNode dense.ID[syntax.Node]) GenericBod
 			return stop("generic: type parameters")
 		}
 		for j in 0..count {
-			let tpName = nameText(p, syntax.Item(p.Tree, fld.Names, j))
+			let tpName = syntax.NameText(p, syntax.Item(p.Tree, fld.Names, j))
 			if tpName == "" || tpName == "_" {
 				return stop("generic: type parameters")
 			}

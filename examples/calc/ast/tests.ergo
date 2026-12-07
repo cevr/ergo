@@ -2,6 +2,7 @@
 // the laws of the other packages draw from (Samples).
 
 import bits
+import maps
 import option
 import rand
 
@@ -38,22 +39,13 @@ func shapes(n int, typed bool) Map[string, int] {
 		with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 			let e = if typed { Gen(5, AnyType(), Top) } else { GenAny(5) }
 			let name = shape(e)
-			seen[name] = count(seen, name) + 1
+			seen[name] = maps.GetOr(seen, name, 0) + 1
 			if Size(e) >= 10 {
-				seen["big"] = count(seen, "big") + 1
+				seen["big"] = maps.GetOr(seen, "big", 0) + 1
 			}
 		}
 	}
 	seen
-}
-
-func count(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some as n:
-		n.Value
-	case option.None:
-		0
-	}
 }
 
 func shape(e Expr) string {
@@ -81,8 +73,8 @@ test GeneratorsReachEveryShape {
 	for typed in []bool{true, false} {
 		let seen = shapes(300, typed)
 		for name in []string{"num", "bool", "neg", "not", "bin", "if", "let", "big"} {
-			assert count(seen, name) > 0
+			assert maps.GetOr(seen, name, 0) > 0
 		}
-		assert count(seen, "big") > 50
+		assert maps.GetOr(seen, "big", 0) > 50
 	}
 }

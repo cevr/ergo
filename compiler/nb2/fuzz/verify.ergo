@@ -274,7 +274,7 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 	if op == mir.OConst {
 		if dt.Kind != mir.KBool && !isIntKind(dt.Kind) && dt.Kind != mir.KFloat {
 			addErr(errs, "\(where): OConst dest is not scalar")
-		} else if dt.Kind != mir.KFloat && wrapForType(tab, dty, ins.K) != ins.K {
+		} else if dt.Kind != mir.KFloat && mir.Wrap(tab, dty, ins.K) != ins.K {
 			addErr(errs, "\(where): OConst value \(ins.K) out of range for \(dt.Name)")
 		}
 		return

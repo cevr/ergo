@@ -239,7 +239,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	let d = try typedAt(&pb, at)
 	let mut fi = -1
 	for i, f in d.K.Fns {
-		if nameText(d.K.Parsed[f.File], f.Name) == entry {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
 			fi = i
 		}
 	}
@@ -291,7 +291,7 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	}
 	let mut fi = -1
 	for i, f in d.K.Fns {
-		if nameText(d.K.Parsed[f.File], f.Name) == entry {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
 			fi = i
 		}
 	}
@@ -349,7 +349,7 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 	let d = try typedAt(pb, at)
 	let mut c = Counts{Lowered: 0, Refusals: []string{}}
 	for i, f in d.K.Fns {
-		let name = nameText(d.K.Parsed[f.File], f.Name)
+		let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
 		let _ = Func(pb, at, i, []int{}) catch {
 		case Refused as r:
 			c.Refusals = c.Refusals.Append(pb.paths[at] + "." + name + "\t" + r.Why)
@@ -359,15 +359,6 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 		pb.pending = []want{}
 	}
 	c
-}
-
-func nameText(p syntax.Parsed, n dense.ID[syntax.Node]) string {
-	match syntax.ViewOf(p.Tree, n) {
-	case syntax.Name as nm:
-		syntax.TokText(p, nm.Tok)
-	case _:
-		""
-	}
 }
 
 // funcRef is the index of the function fn of package pkg instantiated at
@@ -434,7 +425,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i in 0..fb.params {
 		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
 	}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+nameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts}
 }
 
 // sides is a package's typing by node: each expression's type, and the
@@ -551,6 +542,6 @@ func strIndex(pb mut Pb, s string) int {
 	pb.strs.Len() - 1
 }
 
-func text(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused { nameText(try parsedOf(pb, fb), n) }
+func text(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused { syntax.NameText(try parsedOf(pb, fb), n) }
 
 func depOf(d load.Typed, f expr.Fn) int { expr.DepOf(f) }

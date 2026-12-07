@@ -1,3 +1,4 @@
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import os
@@ -151,7 +152,7 @@ test TasksAtTheirEdgesRunAsGo {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRt("taskedges", taskEdges(), rt)
 		assert nativeObs(st, out, err, false) == "int:2030321155006001"
 	}
@@ -194,7 +195,7 @@ test TransformLimitBelowOneIsGosDefect {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (s0, _, e0) = try runNativeRt("tlimit0", limitProg(-1), rt)
 		assert (s0, e0) == (2, "panic: tasks.Transform: limit 0 is less than 1\n")
 		let (s5, _, e5) = try runNativeRt("tlimit5", limitProg(-6), rt)
@@ -215,7 +216,7 @@ test TaskProgramsLeakNothingCounted {
 		return
 	}
 	with onEmitHost {
-		let rt = try compileFreestandingRuntime()
+		let rt = try nativert.CompileRuntime()
 		let (s1, o1, e1) = try runNativeRC("rc_taskedges", rc.Insert(taskEdges()), rt, true)
 		assert nativeObs(s1, o1, e1, false) == "int:2030321155006001"
 		let (s2, o2, e2) = try runNativeRC("rc_taskunion", rc.Insert(taskUnion()), rt, true)

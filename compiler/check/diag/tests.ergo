@@ -62,7 +62,7 @@ func TestNames(k []syntax.Parsed) []Diag {
 			}
 			let kind = if kd == syntax.KTestDecl { "test" } else { "law" }
 			let nameNode = if kd == syntax.KTestDecl { syntax.TestDeclOf(p.Tree, d).Name } else { syntax.LawDeclOf(p.Tree, d).Name }
-			let name = textAt(p, nameNode)
+			let name = syntax.NodeText(p, nameNode)
 			let at = syntax.NodePos(p, nameNode)
 			match kinds.Get(name) {
 			case option.Some{Value: prior}:

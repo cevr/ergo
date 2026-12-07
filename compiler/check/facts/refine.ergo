@@ -518,11 +518,11 @@ func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], s
 			return option.Some{Value: at(w, x, shape)}
 		}
 		let a0 = syntax.Item(p.Tree, c.Args, 0)
-		if !identIs(p, unparen(p, a0), w.subject) {
+		if !identIs(p, syntax.Unparen(p, a0), w.subject) {
 			return option.Some{Value: at(w, a0, shape)}
 		}
 		let a1 = syntax.Item(p.Tree, c.Args, 1)
-		let lit = unparen(p, a1)
+		let lit = syntax.Unparen(p, a1)
 		if syntax.KindOf(p.Tree, lit) != syntax.KBasicLit || syntax.TokKind(p, syntax.BasicLitOf(p.Tree, lit).Tok) != syntax.String {
 			return option.Some{Value: at(w, a1, shape)}
 		}
@@ -532,7 +532,7 @@ func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], s
 
 // conjuncts are the operands of the top-level && chain of x.
 func conjuncts(p syntax.Parsed, x0 dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
-	let x = unparen(p, x0)
+	let x = syntax.Unparen(p, x0)
 	if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
 		let b = syntax.BinaryExprOf(p.Tree, x)
 		if syntax.TokKind(p, b.Op) == syntax.Land {
@@ -821,14 +821,6 @@ func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
 // conjunct, which set admits as the whole domain.
 type refiner { p syntax.Parsed, subject string, isLen bool, dom Span, allowed dense.Opt[syntax.Node] }
 
-func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	let mut y = x
-	for syntax.KindOf(p.Tree, y) == syntax.KParenExpr {
-		y = syntax.ParenExprOf(p.Tree, y).X
-	}
-	y
-}
-
 func isSome(o dense.Opt[syntax.Node]) bool {
 	match dense.Unpack(o) {
 	case option.Some:
@@ -850,7 +842,7 @@ func isMatchesCall(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 // of where (the Go checker's pattern marks it; a second one, or one on a
 // base that is no string, refuses the where).
 func allowedPattern(p syntax.Parsed, where dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
-	let x = unparen(p, where)
+	let x = syntax.Unparen(p, where)
 	if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
 		let b = syntax.BinaryExprOf(p.Tree, x)
 		if syntax.TokKind(p, b.Op) == syntax.Land {
@@ -969,7 +961,7 @@ func compare(r refiner, x dense.ID[syntax.Node], b syntax.BinaryExpr, op0 uint8)
 
 // isSubject is whether x is the subject: it, or len(it) / it.Len() for a length.
 func isSubject(r refiner, x0 dense.ID[syntax.Node]) bool {
-	let x = unparen(r.p, x0)
+	let x = syntax.Unparen(r.p, x0)
 	if !r.isLen {
 		return identIs(r.p, x, r.subject)
 	}
@@ -984,22 +976,22 @@ func isSubject(r refiner, x0 dense.ID[syntax.Node]) bool {
 		if !identIs(r.p, c.Fun, "len") {
 			return false
 		}
-		return identIs(r.p, unparen(r.p, syntax.Item(r.p.Tree, c.Args, 0)), r.subject)
+		return identIs(r.p, syntax.Unparen(r.p, syntax.Item(r.p.Tree, c.Args, 0)), r.subject)
 	}
 	if syntax.Len(c.Args) == 0 {
-		let fun = unparen(r.p, c.Fun)
+		let fun = syntax.Unparen(r.p, c.Fun)
 		if syntax.KindOf(r.p.Tree, fun) != syntax.KSelectorExpr {
 			return false
 		}
 		let se = syntax.SelectorExprOf(r.p.Tree, fun)
-		return identIs(r.p, se.Sel, "Len") && identIs(r.p, unparen(r.p, se.X), r.subject)
+		return identIs(r.p, se.Sel, "Len") && identIs(r.p, syntax.Unparen(r.p, se.X), r.subject)
 	}
 	false
 }
 
 // intLiteral is the value of an integer literal with optional signs.
 func intLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[Num] {
-	let mut x = unparen(p, x0)
+	let mut x = syntax.Unparen(p, x0)
 	let mut neg = false
 	for syntax.KindOf(p.Tree, x) == syntax.KUnaryExpr {
 		let u = syntax.UnaryExprOf(p.Tree, x)
@@ -1010,7 +1002,7 @@ func intLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[Num] {
 		if op == syntax.Sub {
 			neg = !neg
 		}
-		x = unparen(p, u.X)
+		x = syntax.Unparen(p, u.X)
 	}
 	if syntax.KindOf(p.Tree, x) != syntax.KBasicLit {
 		return option.None
