@@ -51,6 +51,7 @@ func TestNb2EmitCopiesNoContext(t *testing.T) {
 	}
 	main := `import compiler/nb2/emit
 import compiler/nb2/mir
+import compiler/objfmt
 
 func main() {
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
@@ -67,6 +68,20 @@ func main() {
 		[]byte{}
 	}
 	let _ = emit.ProbeFuncs(p, []int{})
+	let mut fe = emit.NewFuncEmitter(p, true) catch {
+	case emit.NotEmitted:
+		return
+	}
+	for fi in 0..p.Funcs.Len() {
+		let mut a = objfmt.NewAmd64Asm()
+		emit.EmitFuncIn(&fe, &a, fi) catch {
+		case emit.NotEmitted:
+		}
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	emit.EmitFunc(p, &a, 0, true) catch {
+	case emit.NotEmitted:
+	}
 }
 `
 	a, err := checkDir(singleFileFS{root: root, name: "main.ergo", text: main}, root)

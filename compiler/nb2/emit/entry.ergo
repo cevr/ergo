@@ -70,15 +70,32 @@ func ObjectRC(p mir.Program, withRt bool) []byte fails NotEmitted {
 }
 
 // EmitFunc emits function fi of p through e (with rcMode matching Native
-// and ObjectRC when true, or Object and Executable when false).
+// and ObjectRC when true, or Object and Executable when false). It sets p
+// up for one function; emitting many, NewFuncEmitter sets it up once.
 func EmitFunc[E objfmt.Emitter](p mir.Program, e mut E, fi int, rcMode bool) fails NotEmitted {
-	if fi < 0 || fi >= p.Funcs.Len() {
+	let mut fe = try NewFuncEmitter(p, rcMode)
+	try EmitFuncIn(&fe, e, fi)
+}
+
+// FuncEmitter is a program's emission set up once (initEmitCtx: every
+// function's symbol, its closures' captures) to emit its functions one at
+// a time through any Emitter (EmitFuncIn), in one Ctx as objectWith emits
+// them: one copy of the program for all of its functions.
+type FuncEmitter { c Ctx }
+
+// NewFuncEmitter is p's FuncEmitter, with rcMode as EmitFunc's.
+func NewFuncEmitter(p mir.Program, rcMode bool) FuncEmitter fails NotEmitted {
+	let (c, _) = try initEmitCtx(p, rcMode, rcMode)
+	FuncEmitter{c: c}
+}
+
+// EmitFuncIn emits function fi of fe's program through e.
+func EmitFuncIn[E objfmt.Emitter](fe mut FuncEmitter, e mut E, fi int) fails NotEmitted {
+	if fi < 0 || fi >= fe.c.P.Funcs.Len() {
 		return NotEmitted{Func: "", Op: "func", Why: "function index \(fi) out of range"}
 	}
-	let (c0, _) = try initEmitCtx(p, rcMode, rcMode)
-	let mut c = c0
-	c.regs = regsOf(*e)
-	try emitFunc(&c, e, fi)
+	fe.c.regs = regsOf(*e)
+	try emitFunc(&fe.c, e, fi)
 }
 
 func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {

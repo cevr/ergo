@@ -89,16 +89,35 @@ func run(host fs.Host, args []string) fails os.Exit needs os.Process | fs.Files 
 		return os.Exit{Code: 1, Message: "nb2traffic: refused: " + r.Why}
 	}
 	let rcp = rc.Insert(prog)
+	let mut names = []string{}
+	for f in rcp.Funcs {
+		names = names.Append(f.Name)
+	}
+	traffic(rcp, names) catch {
+	case emit.NotEmitted as n:
+		// The emission set-up refused: so is each function.
+		let why = if n.Op == "" { n.Why } else { "\(n.Op): \(n.Why)" }
+		for name in names {
+			io.Stdout.Println("traffic \(name) refused \(why)")
+		}
+		io.Stdout.Println("traffic total functions 0 loads 0 stores 0 moves 0")
+	}
+}
+
+// traffic prints the frame traffic of each function of rcp, named names
+// in order, and the totals. The emission is set up once for all of them
+// (emit.NewFuncEmitter), never once per function.
+func traffic(rcp mir.Program, names []string) fails emit.NotEmitted needs io.Stdout {
+	let mut fe = try emit.NewFuncEmitter(rcp, true)
 	let mut funcs = 0
 	let mut totalLoads = 0
 	let mut totalStores = 0
 	let mut totalMoves = 0
-	for fi in 0..rcp.Funcs.Len() {
-		let name = rcp.Funcs[fi].Name
+	for fi, name in names {
 		let mut m = amd64model.New()
 		let mut failed = false
 		let mut why = ""
-		emit.EmitFunc(rcp, &m, fi, true) catch {
+		emit.EmitFuncIn(&fe, &m, fi) catch {
 		case emit.NotEmitted as n:
 			failed = true
 			why = if n.Op == "" { n.Why } else { "\(n.Op): \(n.Why)" }
