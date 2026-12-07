@@ -4700,7 +4700,18 @@ func typeDeclIdentity(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Optio
 	let u = infer.Unmarked(s, t)
 	let f = foreignIdxOf(s, u)
 	if f >= 0 && f < k.Foreign.Len() {
-		let (cp, cn) = canonicalDeclId(k.Foreign[f].Path, k.Foreign[f].Name)
+		let entry = k.Foreign[f]
+		if foreignAlias(k, entry) {
+			// An alias is its target, with no conversion (types.md, Unions
+			// 7), and its row's Key is the target's path.Name
+			// (types.AliasEntries), so the two are one declaration.
+			let at = strings.LastIndex(entry.Key, ".")
+			if at > 0 && at < entry.Key.Len()-1 {
+				let (cp, cn) = canonicalDeclId(entry.Key[0:at], entry.Key[at+1:])
+				return option.Some{Value: types.DeclIdentity{Path: cp, Name: cn}}
+			}
+		}
+		let (cp, cn) = canonicalDeclId(entry.Path, entry.Name)
 		return option.Some{Value: types.DeclIdentity{Path: cp, Name: cn}}
 	}
 	match types.Nominal(s, u) {
@@ -4840,21 +4851,28 @@ func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[stor
 	cur
 }
 
+// foreignAlias is whether the foreign row f is an exported alias of its
+// package (types.AliasEntries): its Path and Name are the alias's and its
+// Key its target's declaration.
+func foreignAlias(k Pkg, f types.Foreign) bool {
+	for ic in k.Ifaces {
+		if ic.Path != f.Path {
+			continue
+		}
+		for dec in ic.Decls {
+			if dec.Name == f.Name {
+				return dec.Alias
+			}
+		}
+	}
+	false
+}
+
 func isAliasType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	let u = infer.Unmarked(s, t)
 	let f = foreignIdxOf(s, u)
 	if f >= 0 && f < k.Foreign.Len() {
-		let entry = k.Foreign[f]
-		for ic in k.Ifaces {
-			if ic.Path != entry.Path {
-				continue
-			}
-			for dec in ic.Decls {
-				if dec.Name == entry.Name {
-					return dec.Alias
-				}
-			}
-		}
+		return foreignAlias(k, k.Foreign[f])
 	}
 	match types.Nominal(s, u) {
 	case option.Some{Value: ref}:

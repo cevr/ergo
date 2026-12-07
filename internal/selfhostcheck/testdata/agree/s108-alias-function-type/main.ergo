@@ -1,0 +1,9 @@
+import agrees108aliasfunctiontype/aliases
+import agrees108aliasfunctiontype/lib
+
+// use reads through the alias's function type: an alias is its target, so
+// lib.Read's function type is the written one.
+func use(n lib.N) int {
+	let read func(n aliases.A) int = lib.Read
+	read(n)
+}
