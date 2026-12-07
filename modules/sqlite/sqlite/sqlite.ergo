@@ -147,21 +147,21 @@ func Commit(t Tx) fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Time
 // with it.
 type FailedCommitChecks {
 	Check() bool,
+
+	// FailedCommitLeavesNoTransaction: a COMMIT that fails ends the transaction
+	// on the connection that ran it: the provider's next Begin succeeds and the
+	// failed transaction's row is not there. It runs on a file database in
+	// rollback-journal mode, because the failure needs a second connection
+	// holding a SHARED lock: a memory database has one connection, and WAL mode
+	// lets a writer commit past a reader.
+	law FailedCommitLeavesNoTransaction() {
+		Check()
+	},
 }
 
 type localFailedCommitChecks {} implements FailedCommitChecks
 
 func Check(_ localFailedCommitChecks) bool needs go.Foreign { failedCommitEndsTransaction() }
-
-// FailedCommitLeavesNoTransaction: a COMMIT that fails ends the transaction
-// on the connection that ran it: the provider's next Begin succeeds and the
-// failed transaction's row is not there. It runs on a file database in
-// rollback-journal mode, because the failure needs a second connection
-// holding a SHARED lock: a memory database has one connection, and WAL mode
-// lets a writer commit past a reader.
-law FailedCommitLeavesNoTransaction(checks FailedCommitChecks) {
-	checks.Check()
-}
 
 func failedCommitEndsTransaction() bool needs go.Foreign {
 	let dir = os.MkdirTemp("", "ergo-sqlite-failed-commit-*") catch { case go.Error: return false }

@@ -142,11 +142,11 @@
       "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlite law FailedCommitLeavesNoTransaction.",
       "anchor": {
         "tests": [
-          "modules/sqlite/sqlite:law:FailedCommitLeavesNoTransaction"
+          "modules/sqlite/sqlite:law:FailedCommitChecks.FailedCommitLeavesNoTransaction"
         ]
       },
       "killers": [
-        "modules/sqlite/sqlite:law:FailedCommitLeavesNoTransaction"
+        "modules/sqlite/sqlite:law:FailedCommitChecks.FailedCommitLeavesNoTransaction"
       ]
     }
   ]
