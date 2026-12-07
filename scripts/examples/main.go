@@ -127,10 +127,11 @@ type program struct {
 	others []string
 	tests  []string
 	// checked holds, while a program of packages or a module loads, the
-	// checked analysis of each of its package folders by absolute path,
+	// layout summary of each of its package folders by absolute path,
 	// from one load of them all (checkPackageFolders); checkedDir adds a
-	// folder it checks alone. The asset scan and the law rule read it.
-	checked map[string]stage0front.Analysis
+	// folder it checks alone. Holding only the extracted strings lets each
+	// stage0front.Analysis be collected immediately.
+	checked map[string]*folderCheck
 	// mapped are the absolute paths of the mapped assets those checks
 	// selected through an ergo.mod map line, and of their companions
 	// (mappedAssets): the only files a folder with no .ergo file may hold
@@ -714,7 +715,7 @@ func checkCommands(p *program, dir string) []string {
 // diagnostic, a binding, an asset import) checks each folder alone, once
 // each, as checkedDir did: the layout still reads what every folder
 // selected.
-func checkPackageFolders(dir string, entries []os.DirEntry) map[string]stage0front.Analysis {
+func checkPackageFolders(dir string, entries []os.DirEntry) map[string]*folderCheck {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil
@@ -751,19 +752,20 @@ func checkPackageFolders(dir string, entries []os.DirEntry) map[string]stage0fro
 	analyses, err := stage0front.CheckPackages(dirs, platform)
 	if err != nil {
 		// No load to share (a diagnostic, a binding, an asset import):
-		// check each folder alone, as checkedDir would, once each. The
-		// asset scan needs every folder's mapped assets even then.
-		checked := make(map[string]stage0front.Analysis, len(dirs))
+		// check each folder alone, as checkedDir would, once each, and
+		// keep only the summary strings so each Analysis is collected
+		// before the next folder runs.
+		checked := make(map[string]*folderCheck, len(dirs))
 		for _, folder := range dirs {
-			if a, err := stage0front.CheckDir(folder); err == nil {
-				checked[folder] = a
-			}
+			a, cerr := stage0front.CheckDir(folder)
+			checked[folder] = summarizeFolderCheck(folder, dir, a, cerr)
 		}
 		return checked
 	}
-	checked := make(map[string]stage0front.Analysis, len(dirs))
+	checked := make(map[string]*folderCheck, len(dirs))
 	for i, folder := range dirs {
-		checked[folder] = analyses[i]
+		checked[folder] = summarizeFolderCheck(folder, dir, analyses[i], nil)
+		analyses[i] = stage0front.Analysis{}
 	}
 	return checked
 }
@@ -772,28 +774,30 @@ func checkPackageFolders(dir string, entries []os.DirEntry) map[string]stage0fro
 // nothing, the reference of every folder checked alone.
 var loadPackageFolders = checkPackageFolders
 
-// checkedDir is the checked analysis of the package folder dir, an
+// checkedDir is the layout summary of the package folder dir, an
 // absolute path: the program's shared load's (checkPackageFolders), or the
-// folder checked alone and kept, so no folder is checked twice.
-func (p *program) checkedDir(dir string) (stage0front.Analysis, error) {
-	if a, ok := p.checked[dir]; ok {
-		return a, nil
+// folder checked alone and summarized, so no folder is checked twice and
+// no Analysis is retained across folders.
+func (p *program) checkedDir(dir string) (*folderCheck, error) {
+	if fc, ok := p.checked[dir]; ok {
+		return fc, fc.err
 	}
 	a, err := stage0front.CheckDir(dir)
-	if err == nil && p.checked != nil {
-		p.checked[dir] = a
+	fc := summarizeFolderCheck(dir, p.dir, a, err)
+	if p.checked != nil {
+		p.checked[dir] = fc
 	}
-	return a, err
+	return fc, fc.err
 }
 
 // mappedAssets is the absolute paths of the mapped assets the module's
 // checks selected, and of their companions (Analysis.MappedPaths). A
 // folder below the module root that holds no .ergo file still holds them,
 // so the scan reads the set once for the whole module.
-func mappedAssets(checked map[string]stage0front.Analysis) map[string]bool {
+func mappedAssets(checked map[string]*folderCheck) map[string]bool {
 	assets := map[string]bool{}
-	for _, a := range checked {
-		for _, name := range a.MappedPaths() {
+	for _, fc := range checked {
+		for _, name := range fc.mapped {
 			assets[name] = true
 		}
 	}
@@ -836,8 +840,8 @@ func packageAssetSources(p *program, dir, label string, assets map[string]bool) 
 	var problems []string
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".ergo") {
-			if a, err := p.checkedDir(dir); err == nil {
-				for _, name := range a.EmbeddedPaths() {
+			if fc, err := p.checkedDir(dir); err == nil {
+				for _, name := range fc.embedded {
 					assets[name] = true
 				}
 			}
