@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the corpus harness (a -pkg-dir spec's split, a checker refusal is a refusal row and no route lowers it, a reused OUT's stale sources cleared) and for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the laws PkgDirSpecSplitsOrNamesTheFlag and ShardsSplitTheList, by compiler/nb2:law:CheckErrorsEndTheRoute and by testdata/agreefold.sh CASE on a three-program list.",
+  "about": "compiler/nb2/cmd/nb2: the nb2 driver. Rows for the corpus harness (a -pkg-dir spec's split, a checker refusal is a refusal row and no route lowers it, a reused OUT's stale sources cleared) and for the agreement run's split (shard, nb2 corpus -shard I/K) and compiler/nb2/nb2agree.sh's fold, killed by the laws PkgDirSpecSplitsOrNamesTheFlag and ShardsSplitTheList, by compiler/nb2:law:CheckErrorsEndTheRoute and by testdata/agreefold.sh CASE on a three-program list. Also the corpus driver's Go route module and the interpreter's entry rule (wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE), each row applied once by hand and killed.",
   "commands": {
     "agreefold-split": [
       "env",
@@ -222,6 +222,30 @@
       "rule": "NB2AGREE_JOBS is a count from 1.",
       "killers": [
         "command:agreefold-jobs"
+      ]
+    },
+    {
+      "name": "nb2-cmd-entry-io-os",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "goRoute",
+      "from": "\t\tlet alias = if bound == e.name { \"\" } else { bound + \" \" }\n\t\timports.WriteString(\"import \\(alias)agree/\\(e.name)\\n\")\n",
+      "to": "\t\tlet alias = \"\"\n\t\timports.WriteString(\"import \\(alias)agree/\\(e.name)\\n\")\n",
+      "rule": "An entry whose name another import of the goroute main binds (io, os, a failure's package) is imported under nb2_<name>, so no two imports of the one file bind one name (S108).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:GoRouteHandlesIOAndOSEntryNames"
+      ]
+    },
+    {
+      "name": "nb2-cmd-stage-args",
+      "origin": "wf10 V-NB2-CORPUS-ENTRY-NAMES-AND-STAGE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "entryRefused",
+      "from": "\t\tlet bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != \"cap:prelude.Ambient\"\n",
+      "to": "\t\tlet bad = ty.Kind != mir.KCap\n",
+      "rule": "A func main's capability with an operation the program calls is refused by name, as emit's entry refuses it, never run as the zero value the entry passes (the panic it replaces).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:StageRefusesAMainWhoseCapabilitiesItCalls"
       ]
     }
   ]
