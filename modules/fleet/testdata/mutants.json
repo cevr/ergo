@@ -347,9 +347,8 @@
       "file": "modules/fleet/owner/pages.ergo", "decl": "putUint32",
       "from": "\tb.WriteByte(byte(n >> 24 & 0xff))\n\tb.WriteByte(byte(n >> 16 & 0xff))\n\tb.WriteByte(byte(n >> 8 & 0xff))\n\tb.WriteByte(byte(n & 0xff))",
       "to": "\tb.WriteByte(byte(n >> 24))\n\tb.WriteByte(byte(n >> 16))\n\tb.WriteByte(byte(n >> 8))\n\tb.WriteByte(byte(n))",
-      "rule": "putUint32 masks each shifted byte before converting to byte so page sizes, counts, and page numbers above 255 do not fault under checked conversions.",
-      "anchor": {"tests": ["modules/fleet/owner:law:FoldKeepsTheLastWrite"]}, "killers": ["modules/fleet/owner:law:FoldKeepsTheLastWrite"],
-      "gap": "all 28 covering tests in modules/fleet pass Size <= 64 and Count/No <= 61 (< 256); killing requires a >= 256 case in owner/pages.ergo (not in writable paths) or examples:fleet in fast-tier.txt"
+      "rule": "putUint32 masks each shifted byte before converting to byte so page sizes, counts, and page numbers above 255 do not fault under checked conversions (law PagesRoundTripAboveAByte).",
+      "anchor": {"tests": ["modules/fleet/owner:law:PagesRoundTripAboveAByte"]}, "killers": ["modules/fleet/owner:law:PagesRoundTripAboveAByte"]
     },
     {
       "name": "fleet-wire-zigzag-encode", "origin": "wf10 V-FLEET-CONV-AND-TESTS",
