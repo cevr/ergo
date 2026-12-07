@@ -481,13 +481,6 @@ var stdPrivilegesBaseline = []string{
 	`internal/tsproj/http.go:httpTables name "Route"`,
 	`internal/tsproj/http.go:httpTables name "http"`,
 	`internal/tsproj/project.go:emitter.schema name "option"`,
-	`scripts/nou/go_literals.go:goDiagnosticArg name "strings.Contains"`,
-	`scripts/nou/go_literals.go:goDiagnosticArg name "strings.Count"`,
-	`scripts/nou/go_literals.go:goDiagnosticArg name "strings.HasPrefix"`,
-	`scripts/nou/go_literals.go:goDiagnosticArg name "strings.HasSuffix"`,
-	`scripts/nou/go_literals.go:goDiagnosticArg name "strings.Index"`,
-	`scripts/nou/inventory.go:boundSites flag "IsUnreachable"`,
-	`scripts/nou/inventory.go:legacyIdent name "Unreachable"`,
 	`scripts/stdlaws/main.go:main mark "stdlib.Ledger"`,
 }
 
