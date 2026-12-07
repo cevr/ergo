@@ -1503,12 +1503,47 @@ func countsOf(p mir.Program) [][]bool {
 	let mut out = [][]bool{}
 	for f in p.Funcs {
 		let mut c = []bool{}
-		for ty in f.Locals {
-			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop)
+		for i, ty in f.Locals {
+			// A lent parameter is its caller's: counted there.
+			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop && !mir.LentParam(f, i))
 		}
 		out = out.Append(c)
 	}
 	out
+}
+
+func lentIns(op uint8, d int, a int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: ""}
+}
+
+// lentRun is the counted run of a caller that lends a string to a callee
+// reading its length: dropAfter, the caller releases it after the call;
+// calleeDrops, the callee releases it too.
+func lentRun(dropAfter bool, calleeDrops bool) RCStats {
+	let mut body = []mir.Ins{lentIns(mir.OLen, 1, 0, []int{})}
+	if calleeDrops {
+		body = body.Append(lentIns(mir.ODrop, -1, 0, []int{}))
+	}
+	let read = mir.Func{..mir.NewFunc("lent.read", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, body.Append(lentIns(mir.ORet, -1, 1, []int{})), 0), MutArgs: []bool{false}, BorrowedArgs: []bool{true}}
+	let mut code = []mir.Ins{lentIns(mir.OStr, 0, 0, []int{}), lentIns(mir.OCall, 1, 1, []int{0})}
+	if dropAfter {
+		code = code.Append(lentIns(mir.ODrop, -1, 0, []int{}))
+	}
+	let main = mir.NewFunc("lent.main", 0, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, code.Append(lentIns(mir.ORet, -1, 1, []int{})), 0)
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, read}, Strs: []string{"lent"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (_, _, st) = CallChecked(p, 0, []V{}, 1000)
+	st
+}
+
+// LentArgumentStaysTheCallers: an argument lent to a borrowed parameter
+// (mir.LentAt) is the caller's: released once by the caller after the
+// call it balances; a callee that releases it too is refuted, and so is a
+// caller that never releases it (a live cell at exit).
+law LentArgumentStaysTheCallers() {
+	let ok = lentRun(true, false)
+	let twice = lentRun(true, true)
+	let leak = lentRun(false, false)
+	ok.Errors.Len() == 0 && ok.LiveCells == 0 && twice.Errors.Len() > 0 && (leak.Errors.Len() > 0 || leak.LiveCells > 0)
 }
 
 // calleeRC is the function a call instruction ins of f calls (OCall,
@@ -1518,10 +1553,13 @@ func countsOf(p mir.Program) [][]bool {
 func calleeRC(h mut rcHeap, f mir.Func, ins mir.Ins, ls mut []rv, counted []bool, lrefs mut []int, ctx string) (int, []rv) fails Defect {
 	if ins.Op == mir.OCall {
 		let mut vs = []rv{}
-		for x in ins.Xs {
+		for i, x in ins.Xs {
 			if counted[x] {
 				if (*lrefs)[x] < 0 {
 					rcErr(h, "call-arg-after-drop local \(x) in \(ctx)")
+				} else if mir.LentAt(h.p.Funcs, ins, i) {
+					// A lent argument stays the caller's.
+					checkValLive(h, f.Locals[x], (*ls)[x], ctx)
 				} else if (*lrefs)[x] > 0 {
 					checkValLive(h, f.Locals[x], (*ls)[x], ctx)
 					(*lrefs)[x] = (*lrefs)[x] - 1
@@ -1716,6 +1754,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		}
 		if op == mir.ODrop {
 			let a = ins.A
+			if mir.LentParam(f, a) {
+				rcErr(h, "drop of lent parameter \(a) in \(ctx)")
+			}
 			if a >= 0 && a < nl && counted[a] {
 				if lrefs[a] < 0 {
 					rcErr(h, "double-drop local \(a) in \(ctx)")
