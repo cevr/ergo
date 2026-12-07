@@ -237,6 +237,15 @@ func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Ar
 // for those units (Assets).
 type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset }
 
+// EmptyProgram is a run with no loaded package, unit or asset.
+func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}} }
+
+// EmptyProgramIsEmpty: the empty program stays empty.
+law EmptyProgramIsEmpty() {
+	let p = EmptyProgram()
+	p.Loaded.Len() == 0 && p.Units.Len() == 0 && p.Assets.Len() == 0
+}
+
 // Typed is one package typed: its store, what Load made of it and the
 // typer's result.
 type Typed { S store.Store, K expr.Pkg, T expr.Typer }

@@ -131,7 +131,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	let rev = Revision(names, slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { s.Path }) }), slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { report.Revision(s.Text) }) }), strict, environ)
 	let failed = ParseFindings(ordered, workDir)
 	if failed.Len() > 0 {
-		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []load.EmbeddedAsset{}})
+		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
 	}
 	let d = Diagnose(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts)
 	let mut all = []Finding{}

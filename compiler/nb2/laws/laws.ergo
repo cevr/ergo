@@ -613,7 +613,7 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 			units = units.Append(if i < p.Units.Len() { p.Units[i] } else { i })
 		}
 	}
-	load.Program{Loaded: deps, Units: units}
+	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}}
 }
 
 func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
@@ -924,7 +924,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 	fromcheck.SetRows(&pbCache, loadedMut.Rows)
 	let mut lastTrimPkg = ""
-	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
+	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
 	for i, c in cands {
 		let (r0, jpOpt) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
@@ -985,7 +985,7 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 	fromcheck.SetRows(&pbCache, loadedMut.Rows)
 	let mut lastTrimPkg = ""
-	let mut trimmed = load.Program{Loaded: []expr.Dep{}, Units: []int{}}
+	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
 	for c in cands {
 		let (r, _) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
