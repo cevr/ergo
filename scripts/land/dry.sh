@@ -178,6 +178,27 @@ mkhead() {
   echo "$c"
 }
 
+# mkhead_edit NAME PARENT PATH...: like mkhead, for a commit on PARENT whose
+# files PATH hold their PARENT content with one marker line appended; prints
+# its hash. It keeps a tree buildable where mkhead's replacement text would
+# not: land.sh builds scripts/land/changed from main before it merges.
+mkhead_edit() {
+  name=$1
+  parent=$2
+  shift 2
+  idx=$T/index.$name
+  GIT_INDEX_FILE=$idx git -C "$T/hub" read-tree "$parent" || return 1
+  for f in "$@"; do
+    text=$(git -C "$T/hub" show "$parent:$f") || return 1
+    blob=$(printf '%s\n%s\n' "$text" "// dry: $name" | git -C "$T/hub" hash-object -w --stdin) || return 1
+    GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --add --cacheinfo "100644,$blob,$f" || return 1
+  done
+  tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || return 1
+  c=$(git -C "$T/hub" commit-tree "$tree" -p "$parent" -m "dry: $name") || return 1
+  git -C "$T/hub" update-ref "refs/heads/$name" "$c" || return 1
+  echo "$c"
+}
+
 fails=0
 report() {
   if [ "$2" = ok ]; then
@@ -267,16 +288,13 @@ case5() {
   before=$(main_of)
   set -- internal/linked/code/code.go std/ergo.laws internal/stage0front/stdsnap/std.snap \
     internal/stage0front/stdsnap_gen.go runtime/v1/files_gen.go internal/selfhostcheck/testdata/check_agree.sites
-  mainside=
-  headside=
-  for f in "$@"; do
-    mainside="$mainside $f main-side"
-    headside="$headside $f head-side"
-  done
-  # shellcheck disable=SC2086
-  m=$(mkhead dry-5-main "$before" README.md main-side $mainside) || { report 5 fail 'mkhead main'; return; }
-  # shellcheck disable=SC2086
-  x=$(mkhead dry-5-derived "$before" $headside) || { report 5 fail 'mkhead derived'; return; }
+  # Both sides change every derived file, but by a marker line rather than by
+  # text that would leave the tree unbuildable: land.sh builds its changed
+  # tool from main before it merges, so main stays a tree a landing can start
+  # from.
+  m=$(mkhead dry-5-main "$before" README.md main-side) || { report 5 fail 'mkhead main'; return; }
+  m=$(mkhead_edit dry-5-main2 "$m" "$@") || { report 5 fail 'mkhead main derived'; return; }
+  x=$(mkhead_edit dry-5-derived "$before" "$@") || { report 5 fail 'mkhead derived'; return; }
   y=$(mkhead dry-5-source "$before" README.md head-side) || { report 5 fail 'mkhead source'; return; }
   # main moves to m, as a landing before this one moved it.
   git -C "$T/hub" merge -q --ff-only dry-5-main && git -C "$T/hub" push -q origin main &&
@@ -297,7 +315,8 @@ case5() {
   [ $? = 0 ] || { report 5 fail "the derived-only head did not land: $out"; return; }
   got=$(landed_once "$m") || { report 5 fail "$got"; return; }
   for f in "$@"; do
-    [ "$(git -C "$T/hub" show "$got:$f")" = head-side ] || { report 5 fail "$f did not take the head's side"; return; }
+    [ "$(git -C "$T/hub" show "$got:$f")" = "$(git -C "$T/hub" show "$x:$f")" ] ||
+      { report 5 fail "$f did not take the head's side"; return; }
   done
   report 5 ok "derived-only conflict passed the pre-check and landed; source conflict held naming README.md"
 }
