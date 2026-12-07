@@ -6,7 +6,7 @@
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/contentmap
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nb2
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
@@ -83,7 +83,7 @@ func run(host fs.Host, args []string) fails os.Exit needs os.Process | fs.Files 
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2traffic: cannot read \(file)"}
 	}
-	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+	let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
 	let prog = lowerOneFile(host, std, file, src, result) catch {
 	case nb2.CheckFailed as c:
 		let mut lines = []string{}

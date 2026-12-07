@@ -1,4 +1,4 @@
-// Package agree is the seeded corpus the native route is held to: the
+// Package agreegen is the seeded corpus the native route is held to: the
 // programs compiler/nativelower's tests and internal/selfhostcheck's
 // TestNativeAgreesWithGoRoute build both ways, and compiler/eval's result
 // for each, the third oracle (docs/specs/native-backend/architecture.md,
