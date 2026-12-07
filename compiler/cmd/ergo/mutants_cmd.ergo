@@ -1,4 +1,9 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
 import compiler/driver
 import compiler/mutants
 import compiler/report
@@ -11,6 +16,7 @@ import fstest
 import io
 import json
 import option
+import slices
 import strconv
 import strings
 
@@ -238,6 +244,133 @@ func RunMutantsExec(args []string, workDir string, environ []string) int needs e
 	1
 }
 
+// mutantCheckInputs is each package's real check inputs, in store order:
+// the prelude's tables and, for each import, the frozen store, interface
+// and loaded package the type check reads, loaded from the package's
+// module and std as the check loads them, so a derived mutant of a package
+// that names an import is checked as the package is.
+func mutantCheckInputs(store driver.PkgStore, workDir string, stdDir string, threads int) []mutants.CheckInputs needs fs.Files {
+	let n = int(store.PkgCount)
+	let mut userUnits = slices.WithCapacity[load.Unit](n)
+	for u in 0..n {
+		let uid = uint32(u)
+		let pkgPath = driver.PackagePath(store, uid)
+		let mut bFiles = []bind.File{}
+		let mut paths = []string{}
+		for fp in driver.PackageFiles(store, uid) {
+			let src = fs.Files.ReadFile(fp) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+			bFiles = bFiles.Append(bind.File{Name: filepath.Base(fp), Parsed: syntax.Parse(src)})
+			paths = paths.Append(fp)
+		}
+		userUnits = userUnits.Append(load.Unit{Tab: load.Tables{Ext: []types.Ext{}, Foreign: []types.Foreign{}, PkgName: modcheck.PkgName(pkgPath), PkgPath: pkgPath}, Files: bFiles, Paths: paths, Path: pkgPath, Dir: driver.PackageDir(store, uid)})
+	}
+	let mut userSet = Map[string, bool]{}
+	for u in userUnits {
+		userSet[u.Path] = true
+	}
+	let mut boot = []load.Unit{}
+	if stdDir != "" {
+		for bPath in []string{"collections", "option", "core", "prelude"} {
+			if userSet.Get(bPath) != option.None {
+				continue
+			}
+			match modcheck.BootstrapUnit(stdDir, bPath) {
+			case option.Some{Value: bu}:
+				boot = boot.Append(bu)
+			case option.None:
+			}
+		}
+	}
+	let (bootUnits, ext, foreign) = modcheck.Bootstrapped(boot, threads)
+	let mut units = bootUnits
+	for u in userUnits {
+		units = units.Append(load.Unit{..u, Tab: load.Tables{Ext: ext, Foreign: foreign, PkgName: u.Tab.PkgName, PkgPath: u.Tab.PkgPath}})
+	}
+	units = units.Concat(load.OutsideUnits(units, stdDir))
+	let mut paths = []string{}
+	let mut imps = [][]string{}
+	for u in units {
+		paths = paths.Append(u.Path)
+		imps = imps.Append(bind.Imports(u.Files))
+	}
+	let plan = load.PlanOf(paths, imps)
+	let mut arts = Map[string, option.Option[load.Art]]{}
+	for wave in plan.Waves {
+		for i in wave {
+			let stepped = load.Step(units[i], arts, []types.Iface{}, threads, true)
+			match stepped.A {
+			case option.Some{Value: a}:
+				arts[units[i].Path] = option.Some[load.Art]{a}
+			case option.None:
+			}
+		}
+	}
+	let mut out = slices.WithCapacity[mutants.CheckInputs](n)
+	for u in userUnits {
+		let imps0 = bind.Imports(u.Files)
+		let mut frozen = []store.Frozen{}
+		let mut ifaces = []types.Iface{}
+		for path in imps0 {
+			frozen = frozen.Append(mutantArtFrozen(path, arts))
+			ifaces = ifaces.Append(mutantArtIface(path, arts))
+		}
+		let mut deps = []expr.Dep{}
+		for path in load.TypingPaths(u.Path, imps0) {
+			match mutantArtOf(path, arts) {
+			case option.Some{Value: a}:
+				deps = deps.Append(a.Dep)
+			case option.None:
+			}
+		}
+		out = out.Append(mutants.CheckInputs{
+			PkgPath: u.Tab.PkgPath,
+			Ext:     ext,
+			Foreign: foreign,
+			Ifaces:  ifaces,
+			Frozen:  frozen,
+			Deps:    deps,
+			Prelude: u.Tab.PkgName == "",
+		})
+	}
+	out
+}
+
+// mutantArtOf is the checked package at path in arts, no art when the
+// plan placed none (an import outside the run, or a package on a cycle).
+func mutantArtOf(path string, arts Map[string, option.Option[load.Art]]) option.Option[load.Art] {
+	match arts.Get(path) {
+	case option.Some{Value: inner}:
+		inner
+	case option.None:
+		option.None
+	}
+}
+
+// mutantArtFrozen is the frozen store a package binding against path
+// reads: the import's, or an empty one.
+func mutantArtFrozen(path string, arts Map[string, option.Option[load.Art]]) store.Frozen {
+	match mutantArtOf(path, arts) {
+	case option.Some{Value: a}:
+		a.Frozen
+	case option.None:
+		store.Freeze(store.New(path, []string{}))
+	}
+}
+
+// mutantArtIface is the interface a package loading path reads: the
+// import's, or an empty one.
+func mutantArtIface(path string, arts Map[string, option.Option[load.Art]]) types.Iface {
+	match mutantArtOf(path, arts) {
+	case option.Some{Value: a}:
+		a.Iface
+	case option.None:
+		types.EmptyIface(path)
+	}
+}
+
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
@@ -248,6 +381,12 @@ func prepareMutantInputs(
 	let mut loadedPkgs = []loadedMutantPackage{}
 	let mut oblSpecs = []mutants.ObligationSpec{}
 	let emptyLedger = mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}}
+	let stdDir = resolveStdDir("", store.Root, workDir)
+	let inputsOf = if includeDerived {
+		mutantCheckInputs(store, workDir, stdDir, 1)
+	} else {
+		[]mutants.CheckInputs{}
+	}
 
 	for pidx in 0..int(store.PkgCount) {
 		let uid = uint32(pidx)
@@ -315,8 +454,8 @@ func prepareMutantInputs(
 			}
 		}
 
-		let derived = if includeDerived && srcFiles.Len() > 0 {
-			mutants.DeriveFiles(srcFiles, mutants.EmptyCheckInputs())
+		let derived = if includeDerived && pidx < inputsOf.Len() && srcFiles.Len() > 0 {
+			mutants.DeriveFiles(srcFiles, inputsOf[pidx])
 		} else {
 			[]mutants.DerivedMutant{}
 		}
@@ -342,6 +481,98 @@ func prepareMutantInputs(
 		})
 	}
 	(pkgInputs, loadedPkgs, oblSpecs)
+}
+
+// mutantInputSource is a package naming two imports: Greet drops the first
+// of two statements, and Parse and Check return a failure of an imported
+// type, a failure return only a check holding the import's types sees.
+func mutantInputSource() string {
+	`import failpkg
+import strings
+
+func Greet(name string) string {
+	strings.TrimSpace(name)
+	strings.ToUpper(name)
+}
+
+func Parse(s string) int fails failpkg.Bad {
+	if s == "" {
+		return failpkg.Bad{Reason: "blank"}
+	}
+	1
+}
+
+func Check(s string) int fails failpkg.Bad {
+	if s == "" {
+		return failpkg.Bad{Reason: "empty"}
+	}
+	2
+}
+`
+}
+
+// mutantInputFixture is a module whose one package names two stub std
+// packages: a package deriving mutants across a package boundary without a
+// std of its own reads.
+func mutantInputFixture() fstest.Memory {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/pkg", "/ws/std/failpkg", "/ws/std/strings"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/std/strings/strings.ergo", "func TrimSpace(s string) string { s }\n\nfunc ToUpper(s string) string { s }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/std/failpkg/failpkg.ergo", "type Bad { Reason string }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/pkg/calc.ergo", mutantInputSource()) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem
+}
+
+// mutantInputPackages is the fixture loaded through prepareMutantInputs, or
+// nothing when the fixture is unreadable: the test asserts on what it holds.
+func mutantInputPackages() ([]mutants.PackageInput, []loadedMutantPackage, []mutants.ObligationSpec) needs fs.Files {
+	let store = driver.Discover("/ws", []string{"./pkg"}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
+	}
+	let obStore = testexec.DiscoverFromDisk(store) catch {
+	case testexec.ParseFailure | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
+	}
+	prepareMutantInputs(store, obStore, "/ws", true) catch {
+	case mutantsFail:
+		([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
+	}
+}
+
+// DerivedMutantsLoadImportedPackageInputs: a package that names imported
+// packages derives the mutants its imports' types make possible -- the drop
+// of Greet's first statement and the drop of Parse's failure return, which a
+// check without the imported failure type cannot see -- because its check
+// reads each import's frozen store, interface and loaded package rather than
+// the empty standalone tables (the cmd-ergo-mutants-checkinputs row).
+test DerivedMutantsLoadImportedPackageInputs {
+	let mem = mutantInputFixture()
+	let (_, loaded, _) = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+	} {
+		mutantInputPackages()
+	}
+	let mut derived = []mutants.DerivedMutant{}
+	for lp in loaded {
+		derived = derived.Concat(lp.Derived)
+	}
+	let mut droppedStatement = false
+	let mut droppedFailure = false
+	for d in derived {
+		if d.Op == mutants.OpDropStmt {
+			droppedStatement = true
+		}
+		if d.Decl == "Parse" && d.Op == mutants.OpDropFails {
+			droppedFailure = true
+		}
+	}
+	assert droppedStatement
+	assert droppedFailure
 }
 
 func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string) mutants.ExecutionPlan fails testexec.PatternError {
