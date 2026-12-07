@@ -1046,6 +1046,21 @@ case internal/selfhostcheck/testdata/agree/context-host-provider/ok
 case internal/selfhostcheck/testdata/agree/context-needs-neg/use
 case internal/selfhostcheck/testdata/agree/conv-literal
 case internal/selfhostcheck/testdata/agree/conv-literal-neg/cl
+case internal/selfhostcheck/testdata/agree/defined-assign
+case internal/selfhostcheck/testdata/agree/defined-assign-neg/da
+case internal/selfhostcheck/testdata/agree/defined-base
+case internal/selfhostcheck/testdata/agree/defined-base-neg/db
+case internal/selfhostcheck/testdata/agree/die-borrowed-ref-neg/d
+case internal/selfhostcheck/testdata/agree/die-capability-neg/d
+case internal/selfhostcheck/testdata/agree/die-catch-direct-neg/d
+case internal/selfhostcheck/testdata/agree/die-catch-helper-neg/d
+case internal/selfhostcheck/testdata/agree/die-catch-nested-neg/d
+case internal/selfhostcheck/testdata/agree/die-closure-neg/d
+case internal/selfhostcheck/testdata/agree/die-custom-codec-neg/d
+case internal/selfhostcheck/testdata/agree/die-extern-go-neg/d
+case internal/selfhostcheck/testdata/agree/die-generic-identity-neg/d
+case internal/selfhostcheck/testdata/agree/die-go-any-neg/d
+case internal/selfhostcheck/testdata/agree/die-resource-handle-neg/d
 case internal/selfhostcheck/testdata/agree/entry-needs-neg
 case internal/selfhostcheck/testdata/agree/func-claim/client
 case internal/selfhostcheck/testdata/agree/func-claim/crossing
@@ -1068,6 +1083,8 @@ case internal/selfhostcheck/testdata/agree/import-names/clash
 case internal/selfhostcheck/testdata/agree/import-names/twice
 case internal/selfhostcheck/testdata/agree/imported-resource/cmd
 case internal/selfhostcheck/testdata/agree/imported-resource/res
+case internal/selfhostcheck/testdata/agree/include-non-record
+case internal/selfhostcheck/testdata/agree/include-non-record-neg/ir
 case internal/selfhostcheck/testdata/agree/inst-cycle
 case internal/selfhostcheck/testdata/agree/inst-cycle-neg/ic
 case internal/selfhostcheck/testdata/agree/keyed-literal
@@ -1098,6 +1115,10 @@ case internal/selfhostcheck/testdata/agree/rows-law-unhandled/neg
 case internal/selfhostcheck/testdata/agree/rows-law-unhandled/ok
 case internal/selfhostcheck/testdata/agree/rows-row-param-charge/neg
 case internal/selfhostcheck/testdata/agree/rows-row-param-charge/ok
+case internal/selfhostcheck/testdata/agree/s104-authority
+case internal/selfhostcheck/testdata/agree/s104-authority-neg/app
+case internal/selfhostcheck/testdata/agree/s104-authority-neg/lib
+case internal/selfhostcheck/testdata/agree/s104-authority/lib
 case internal/selfhostcheck/testdata/agree/s108-alias-function-type
 case internal/selfhostcheck/testdata/agree/s108-alias-function-type/aliases
 case internal/selfhostcheck/testdata/agree/s108-alias-function-type/lib
@@ -1117,6 +1138,8 @@ case internal/selfhostcheck/testdata/agree/try-once
 case internal/selfhostcheck/testdata/agree/type-qualifier
 case internal/selfhostcheck/testdata/agree/value-branch
 case internal/selfhostcheck/testdata/agree/value-branch-neg/vb
+case internal/selfhostcheck/testdata/agree/value-cycle
+case internal/selfhostcheck/testdata/agree/value-cycle-neg/vc
 case internal/selfhostcheck/testdata/bind
 case internal/stage0/check/testdata/fixtures/negative/argument-mismatch.ergo
 case internal/stage0/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo
@@ -2450,7 +2473,6 @@ case unused std/session/memory/memory.ergo
 case unused std/session/session.ergo
 case unused std/set/set.ergo
 case unused std/sha1dc/ubc.ergo
-case unused std/sha256/native.ergo
 case unused std/sha512/native.ergo
 case unused std/sql/sql.ergo
 case unused std/sqltest/script.ergo
