@@ -30,29 +30,40 @@ func constIndex(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) 
 // (one that does not is the conversion's own S108).
 func constIndexValue(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) intConst {
 	let p = k.Parsed[t.file]
-	let c = evalIntConst(p, x)
-	if c.ok {
+	let bad = intConst{ok: false, neg: false, mag: uint64(0), huge: false}
+	// Walk the chain of one-argument calls down to a constant before
+	// resolving any callee: an index that is no constant costs no type work.
+	let mut funs = []dense.ID[syntax.Node]{}
+	let mut at = x
+	let mut c = evalIntConst(p, at)
+	for !c.ok {
+		let u = unparenExpr(p.Tree, at)
+		if syntax.KindOf(p.Tree, u) != syntax.KCallExpr {
+			return bad
+		}
+		let ce = syntax.CallExprOf(p.Tree, u)
+		if syntax.Len(ce.Args) != 1 {
+			return bad
+		}
+		funs = funs.Append(ce.Fun)
+		at = syntax.Item(p.Tree, ce.Args, 0)
+		c = evalIntConst(p, at)
+	}
+	if funs.Len() == 0 {
 		return c
 	}
-	let bad = intConst{ok: false, neg: false, mag: uint64(0), huge: false}
-	let u = unparenExpr(p.Tree, x)
-	if syntax.KindOf(p.Tree, u) != syntax.KCallExpr {
-		return bad
+	for f in funs {
+		let ft = types.Resolve(s, envOf(*s, k, t), f)
+		if !valid(*s, ft) {
+			return bad
+		}
+		let ut = underType(s, k, k.facts, ft)
+		let ord = basicOrdOf(*s, ut)
+		if !isIntOrd(ord) || intOverflows(c, ord) {
+			return bad
+		}
 	}
-	let ce = syntax.CallExprOf(p.Tree, u)
-	if syntax.Len(ce.Args) != 1 {
-		return bad
-	}
-	let ft = types.Resolve(s, envOf(*s, k, t), ce.Fun)
-	if !valid(*s, ft) {
-		return bad
-	}
-	let ord = basicOrdOf(*s, underType(s, k, k.facts, ft))
-	let a = constIndexValue(s, k, t, syntax.Item(p.Tree, ce.Args, 0))
-	if !isIntOrd(ord) || !a.ok || intOverflows(a, ord) {
-		return bad
-	}
-	a
+	c
 }
 
 // constStringLen is the length in bytes of x when it is a string literal.
