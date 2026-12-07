@@ -1262,7 +1262,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return Defect{Msg: "panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
 	}
 	if name == "ergo_assert_failed" {
-		return Defect{Msg: strOfRC(h, args[0], "ext:ergo_assert_failed")}
+		return Defect{Msg: "panic: " + strOfRC(h, args[0], "ext:ergo_assert_failed")}
 	}
 	if name == "ergo_law_sometimes" {
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR).
