@@ -1791,6 +1791,54 @@
       "killers": [
         "internal/stage0front:TestNb2EmitCopiesNoContext"
       ]
+    },
+    {
+      "name": "emit-divpow2-bias-shift-left",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.ShiftImm(objfmt.ShiftRight, t, 64-k)",
+      "to": "e.ShiftImm(objfmt.ShiftLeft, t, 64-k)",
+      "rule": "The rounding bias is the dividend's sign bits moved down (a logical right shift by 64-k), so a negative dividend adds 2^k-1 and the quotient rounds toward zero.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-divpow2-sign-not-replicated",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.ShiftImm(objfmt.ShiftArith, t, 63)",
+      "to": "e.ShiftImm(objfmt.ShiftRight, t, 63)",
+      "rule": "A negative dividend's bias needs the sign bit replicated (arithmetic shift by 63); a logical shift leaves t at one bit instead of 2^k-1.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-divpow2-mask-keeps-low-bits",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.MoveImm(mask, bits.Unsigned64(int64(-(1 << k))))",
+      "to": "e.MoveImm(mask, bits.Unsigned64(int64(1<<k)))",
+      "rule": "A remainder clears the low k bits (n & -2^k) to subtract the quotient times 2^k, not n with its low bits kept.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-divpow2-quotient-one-bit-short",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.ShiftImm(objfmt.ShiftArith, t, k)",
+      "to": "e.ShiftImm(objfmt.ShiftArith, t, k-1)",
+      "rule": "The quotient shifts by exactly k bits after the bias; k-1 doubles every quotient.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
     }
   ]
 }
