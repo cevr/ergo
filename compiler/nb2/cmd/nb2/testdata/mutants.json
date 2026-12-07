@@ -125,9 +125,9 @@
       "name": "nb2agree-fold-reads-truncated",
       "origin": "wf10 NB2AGREE-SHARDS",
       "file": "compiler/nb2/nb2agree.sh",
-      "from": "grep -Eq '^= [0-9]+( [0-9]+){14}$' || die",
+      "from": "grep -Eq '^= [0-9]+$' || die",
       "to": "grep -Eq '' || die",
-      "rule": "A result without its fifteen counts as its last line fails the run.",
+      "rule": "A result without its line count as its last line fails the run.",
       "killers": [
         "command:agreefold-truncated"
       ]
