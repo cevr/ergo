@@ -436,6 +436,11 @@ struct ActiveEval {
     std::vector<std::string> logs;
     size_t log_bytes = 0;
     size_t max_output_bytes = 65536;
+    int max_call_wait_steps = 2;
+    int declared_wait_steps = 0;
+    int call_wait_steps = 0;
+    int held_steps = 0;
+    bool call_handed = false;
 };
 
 } // namespace
@@ -544,6 +549,10 @@ int dispatch_tool(lua_State* L, kp_engine* engine, const char* tool_name, int st
             return 1;
         }
         if (ev) {
+            ev->call_wait_steps += 1;
+            int need = ev->call_wait_steps > ev->declared_wait_steps ? ev->call_wait_steps : ev->declared_wait_steps;
+            ev->held_steps = need > ev->max_call_wait_steps ? ev->max_call_wait_steps : need;
+            if (need > ev->max_call_wait_steps) ev->call_handed = true;
             ev->cut_started.store(true, std::memory_order_release);
             ev->cut_reason = "started";
         }
@@ -764,6 +773,11 @@ char* kp_eval(kp_engine* e, const char* req_json) {
 
     ActiveEval ev;
     ev.max_output_bytes = max_out > 0 ? max_out : 65536;
+    int max_call_wait_steps = req.get("max_call_wait_steps") ? static_cast<int>(req.get("max_call_wait_steps")->as_num(2)) : 2;
+    if (max_call_wait_steps <= 0 || max_call_wait_steps > 2) max_call_wait_steps = 2;
+    ev.max_call_wait_steps = max_call_wait_steps;
+    ev.declared_wait_steps = req.get("call_wait_steps") ? static_cast<int>(req.get("call_wait_steps")->as_num(0)) : 0;
+    if (ev.declared_wait_steps < 0) ev.declared_wait_steps = 0;
     if (compute_ms > 0) {
         ev.has_deadline = true;
         ev.deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(compute_ms);
@@ -887,6 +901,7 @@ char* kp_eval(kp_engine* e, const char* req_json) {
     resp.obj["lost_bindings"] = lost_arr;
     resp.obj["compile_ns"] = JsonVal::make_num(static_cast<double>(compile_ns));
     resp.obj["compute_ns"] = JsonVal::make_num(static_cast<double>(compute_ns));
+    resp.obj["held_steps"] = JsonVal::make_num(static_cast<double>(ev.held_steps));
 
     if (ev.killed.load(std::memory_order_relaxed) || ev.timed_out.load(std::memory_order_relaxed)) {
         resp.obj["status"] = JsonVal::make_str("killed");
@@ -899,9 +914,9 @@ char* kp_eval(kp_engine* e, const char* req_json) {
     }
 
     if (resume_rc == LUA_YIELD || resume_rc == LUA_BREAK || ev.cut_started.load() || ev.cut_requested.load()) {
-        resp.obj["status"] = JsonVal::make_str("cut");
+        resp.obj["status"] = JsonVal::make_str(ev.call_handed ? "handed" : "cut");
         JsonVal cut = JsonVal::make_obj();
-        std::string reason = ev.cut_started.load() ? "started" : ev.cut_reason;
+        std::string reason = ev.call_handed ? "waiting" : (ev.cut_started.load() ? "started" : ev.cut_reason);
         cut.obj["reason"] = JsonVal::make_str(reason);
         cut.obj["lost_bindings"] = lost_arr;
         resp.obj["cut"] = std::move(cut);

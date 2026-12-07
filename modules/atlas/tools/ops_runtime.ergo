@@ -252,19 +252,21 @@ type kernelEnv {
 func runKernelEval(env kernelEnv) (ToolState, ToolResult) fails ToolError needs KernelPort {
 	let active = activeCallHandles(env.State.Handles, env.Context.SessionID)
 	let rawReq = kernel.EvalRequest{
-		CellID:        env.Args.CellID,
-		SessionID:     env.Context.SessionID,
-		ThreadID:      env.Context.ThreadID,
-		RootThreadID:  env.Context.RootThreadID,
-		Owner:         env.Context.Owner,
-		Role:          env.Context.Role,
-		Code:          env.Args.Code,
-		ComputeMs:     env.Args.ComputeMs,
-		WaitMs:        env.Args.WaitMs,
-		AskMs:         env.Args.AskMs,
-		IsAutomation:  false,
-		ToolNames:     questions.FilterVisibleTools(env.Context.Role, CoreToolNames()),
-		ActiveHandles: active,
+		CellID:           env.Args.CellID,
+		SessionID:        env.Context.SessionID,
+		ThreadID:         env.Context.ThreadID,
+		RootThreadID:     env.Context.RootThreadID,
+		Owner:            env.Context.Owner,
+		Role:             env.Context.Role,
+		Code:             env.Args.Code,
+		ComputeMs:        env.Args.ComputeMs,
+		WaitMs:           env.Args.WaitMs,
+		AskMs:            env.Args.AskMs,
+		IsAutomation:     false,
+		ToolNames:        questions.FilterVisibleTools(env.Context.Role, CoreToolNames()),
+		ActiveHandles:    active,
+		MaxCallWaitSteps: kernel.MaxCallWaitSteps(),
+		CallWaitSteps:    0,
 	}
 	let (nextReg, res) = KernelPort.RunCell(env.State.Handles, rawReq) catch {
 	case kernel.KernelError as ke:
