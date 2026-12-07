@@ -1,12 +1,17 @@
 #!/bin/sh
 # nb2laws.sh OUT [PKG...]: runs the repository's own top-level laws as a
 # Go-free oracle for compiler/nb2. Builds compiler/nb2/cmd/nb2 with the
-# tree's bin/ergo, then runs "nb2 laws" on the named packages, printing
-# FOUND lines on any unlisted disagree, KNOWN FOUND on rows listed in
-# compiler/nb2/testdata/known-found-laws.txt, STALE ROW on any listed row
-# that no longer disagrees, refusals by cause, and
-# "laws holds H refused R disagree D of N". Exits 1 on any unlisted disagree,
-# stale known-found row, or load error.
+# tree's bin/ergo, then runs "nb2 laws" on the named packages and has
+# scripts/agreejudge -laws judge its failures against
+# compiler/nb2/testdata/known-found-laws.txt (rows "PKG.LAW TIERS KIND TEXT
+# -- REASON", the format of known-found.txt: a row excuses only the tier,
+# kind and text it names). Prints refusals by cause, a FOUND line per
+# failure no row excuses, KNOWN FOUND per excused law, STALE ROW per named
+# tier of a covered law that no longer fails, then "laws holds H refused R
+# disagree D of N", "native laws holds H refused R disagree D of N", "rc
+# native laws holds H leak L crash C refused R of N" (D, L and C count the
+# failures no row excuses) and "known found K stale rows S". Exits 1 on any
+# such failure, stale row, or load error.
 # With no PKG arguments, runs the clean fast oracle set (compiler/syntax,
 # compiler/check/facts, and the std packages unaffected by open CORE
 # fromcheck bugs in found.md); pass ./std/... explicitly to sweep all std.
@@ -29,7 +34,6 @@ if [ "$#" -eq 0 ]; then
 		./std/graph ./std/json ./std/math ./std/semver ./std/strings \
 		./std/tasks ./std/time ./std/utf8
 fi
-pkgs="$*"
 kf_file=${NB2_KNOWN_FOUND_LAWS:-"$root/compiler/nb2/testdata/known-found-laws.txt"}
 log="$out/laws.out"
 rc=0
@@ -39,117 +43,25 @@ if ! grep -q '^laws holds ' "$log"; then
 	if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 	exit 1
 fi
-awk -v kf_file="$kf_file" -v default_set="$default_set" -v pkgs="$pkgs" '
-function pkg_in_targets(pkg,    n, i, t) {
-	if (default_set == 1) return 1
-	n = split(pkgs, arr, /[[:space:]]+/)
-	for (i = 1; i <= n; i++) {
-		t = arr[i]
-		sub(/^\.\//, "", t)
-		if (t == "std/..." && index(pkg, "/") == 0) return 1
-		if (t == "std/" pkg) return 1
-		if (t == pkg) return 1
-		if (sub(/\/\.\.\.$/, "", t) && (pkg == t || index(pkg, t "/") == 1)) return 1
-	}
-	return 0
-}
-BEGIN {
-	nkeys = 0
-	if (kf_file != "") {
-		while ((getline line < kf_file) > 0) {
-			sub(/^[[:space:]]+/, "", line)
-			if (line == "" || substr(line, 1, 1) == "#") continue
-			sp1 = index(line, " ")
-			if (sp1 == 0) continue
-			name = substr(line, 1, sp1 - 1)
-			rest = substr(line, sp1 + 1)
-			sub(/^[[:space:]]+/, "", rest)
-			sp2 = index(rest, " ")
-			if (sp2 == 0) continue
-			route = substr(rest, 1, sp2 - 1)
-			why = substr(rest, sp2 + 1)
-			sub(/^[[:space:]]+/, "", why)
-			key = name " " route
-			if (!(key in kf)) {
-				nkeys++
-				order[nkeys] = key
-			}
-			kf[key] = why
-			kname[key] = name
-			kroute[key] = route
-		}
-		close(kf_file)
-	}
-	kfound = 0
-	kf_interp = 0
-	kf_native = 0
-	kf_rc_leak = 0
-	kf_rc_crash = 0
-	disagree = 0
-	ndisagree = 0
-	rc_leak = 0
-	rc_crash = 0
-	stale = 0
-}
-/^FOUND / {
-	name = $2
-	route = $3
-	sub(/:$/, "", route)
-	key = name " " route
-	if (key in kf) {
-		seen[key] = 1
-		kfound++
-		if (route == "interp") kf_interp++
-		else if (route == "native") kf_native++
-		else if (route == "rc-native") {
-			if (index($0, "rc native leak:") > 0) kf_rc_leak++
-			else kf_rc_crash++
-		}
-		printf "KNOWN FOUND %s %s (%s)\n", name, route, kf[key]
-		next
-	}
-	print
-	next
-}
-/^laws holds / {
-	d = $7 - kf_interp
-	if (d < 0) d = 0
-	disagree = d
-	printf "laws holds %s refused %s disagree %d of %s\n", $3, $5, d, $9
-	next
-}
-/^native laws holds / {
-	nd = $8 - kf_native
-	if (nd < 0) nd = 0
-	ndisagree = nd
-	printf "native laws holds %s refused %s disagree %d of %s\n", $4, $6, nd, $10
-	next
-}
-/^rc native laws holds / {
-	rl = $7 - kf_rc_leak
-	if (rl < 0) rl = 0
-	rc_leak = rl
-	rcr = $9 - kf_rc_crash
-	if (rcr < 0) rcr = 0
-	rc_crash = rcr
-	printf "rc native laws holds %s leak %s crash %s refused %s of %s\n", $5, $7, $9, $11, $13
-	next
-}
-{ print }
-END {
-	for (i = 1; i <= nkeys; i++) {
-		key = order[i]
-		if (seen[key]) continue
-		name = kname[key]
-		dot = length(name)
-		while (dot > 0 && substr(name, dot, 1) != ".") dot--
-		pkg = (dot > 1) ? substr(name, 1, dot - 1) : name
-		if (pkg_in_targets(pkg)) {
-			stale++
-			printf "STALE ROW %s %s: listed but no longer disagrees; delete its row\n", name, kroute[key]
-		}
-	}
-	printf "known found %d stale rows %d\n", kfound, stale
-	if (disagree > 0 || ndisagree > 0 || rc_leak > 0 || rc_crash > 0 || stale > 0) exit 1
-}
-' "$log"
+# The judge: one line per failing (law, tier) in scripts/agreejudge's form,
+# "PKG.LAW TIER KIND DETAIL" (rc-native's "rc native leak:" lines are kind
+# leak, its other lines kind crash), the targets as "@scope" lines and each
+# tier's "@count TIER HOLDS REFUSED TOTAL".
+outcomes="$out/outcomes.txt"
+{
+	if [ "$default_set" = 1 ]; then
+		echo "@scope all"
+	else
+		for p in "$@"; do echo "@scope $p"; done
+	fi
+	sed -n -e 's/^FOUND \([^ ]*\) interp: /\1 interp disagree /p' \
+		-e 's/^FOUND \([^ ]*\) native: /\1 native disagree /p' \
+		-e 's/^FOUND \([^ ]*\) rc-native: \(rc native leak:\)/\1 rcnative leak \2/p' \
+		-e 's/^FOUND \([^ ]*\) rc-native: /\1 rcnative crash /p' "$log"
+	awk '/^laws holds / { print "@count interp", $3, $5, $9 }
+		/^native laws holds / { print "@count native", $4, $6, $10 }
+		/^rc native laws holds / { print "@count rcnative", $5, $11, $13 }' "$log"
+} >"$outcomes"
+grep -v -e '^FOUND ' -e '^laws holds ' -e '^native laws holds ' -e '^rc native laws holds ' "$log" || true
+go build -o "$out/agreejudge" ./scripts/agreejudge
+exec "$out/agreejudge" -laws -outcomes "$outcomes" -known "$kf_file"
