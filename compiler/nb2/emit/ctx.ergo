@@ -11,9 +11,12 @@ import compiler/objfmt
 import option
 
 // Home is where a local lives: Stack at Off bytes below the frame
-// register, or Imm, a constant the local is set to once, whose slot at
-// Off is written only when its address is taken.
-type Home = Stack{Off int} | Imm{K int, Off int}
+// register; Imm, a constant the local is set to once, whose slot at Off
+// is written only when its address is taken; or Reg, register R, which
+// holds the value extended to 64 bits as its type is signed (regHomes
+// gives it to a local live only inside one block between two calls; its
+// slot at Off stays reserved and unused).
+type Home = Stack{Off int} | Imm{K int, Off int} | Reg{R uint8, Off int}
 
 // NotEmitted is a program the emitter refuses: the function, the op or
 // part, and why.
@@ -93,8 +96,9 @@ test GlobalSlotsHaveBssSymbols {
 
 // Regs is the target's registers the emitter names, read once from its
 // Emitter's ABI operations: the frame register, the shift count register,
-// the argument, result and scratch registers.
-type Regs { frame uint8, shift uint8, args []uint8, rets []uint8, tmps []uint8 }
+// the argument, result and scratch registers, and the registers a local
+// may live in (homes, see homeRegs).
+type Regs { frame uint8, shift uint8, args []uint8, rets []uint8, tmps []uint8, homes []uint8 }
 
 func regsOf[E objfmt.Emitter](e E) Regs {
 	let mut args = []uint8{}
@@ -105,8 +109,16 @@ func regsOf[E objfmt.Emitter](e E) Regs {
 	for i in 0..e.TmpCount() {
 		tmps = tmps.Append(e.TmpReg(i))
 	}
-	Regs{frame: e.FrameReg(), shift: e.ShiftCountReg(), args: args, rets: []uint8{e.RetReg(0), e.RetReg(1)}, tmps: tmps}
+	Regs{frame: e.FrameReg(), shift: e.ShiftCountReg(), args: args, rets: []uint8{e.RetReg(0), e.RetReg(1)}, tmps: tmps, homes: homeRegs(e)}
 }
+
+// homeRegs is the table of registers a local may live in: the fifth and
+// sixth argument registers (r8 and r9 on amd64). They are caller-saved,
+// and the emitter writes them only to pass a call's fifth and sixth words
+// or on a path that never returns (a fault's report), so between two
+// calls the code of the ops regHomes admits leaves them be. The scratch,
+// result, shift and first four argument registers are the emitter's own.
+func homeRegs[E objfmt.Emitter](e E) []uint8 { []uint8{e.ArgReg(4), e.ArgReg(5)} }
 
 // HomeOf is local v's home in the function being emitted.
 func HomeOf(c Ctx, v int) Home { c.homes[v] }
@@ -125,8 +137,13 @@ func slotOff(h Home) int {
 		s.Off
 	case Imm as k:
 		k.Off
+	case Reg as r:
+		r.Off
 	}
 }
+
+// signedKind is whether a value of type t is read sign-extended.
+func signedKind(t mir.Type) bool { t.Kind == mir.KInt }
 
 // loadTo puts width (1, 2, 4 or 8) bytes of local v, from byte off of its
 // value, in reg, sign-extended when signed. An Imm is a scalar: off is 0.
@@ -136,6 +153,14 @@ func loadTo[E objfmt.Emitter](c Ctx, e mut E, reg uint8, v int, off int, width i
 		e.Load(reg, c.regs.frame, off-s.Off, width, signed)
 	case Imm as k:
 		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
+	case Reg as r:
+		// The register holds the value extended as its type is signed: a
+		// read at another width or sign extends it again.
+		let t = typeOf(c, v)
+		e.Move(reg, r.R)
+		if width < 8 && (width != t.Size || signed != signedKind(t)) {
+			e.Extend(reg, width, signed)
+		}
 	}
 }
 
@@ -146,6 +171,14 @@ func storeFrom[E objfmt.Emitter](c Ctx, e mut E, v int, off int, reg uint8, widt
 	case Stack as s:
 		e.Store(reg, c.regs.frame, off-s.Off, width)
 	case Imm:
+	case Reg as r:
+		// A register home is a scalar written whole (regHomes admits only
+		// such writes): the value, extended as its type is signed.
+		let t = typeOf(c, v)
+		e.Move(r.R, reg)
+		if t.Size < 8 {
+			e.Extend(r.R, t.Size, signedKind(t))
+		}
 	}
 }
 
@@ -159,6 +192,11 @@ func addrTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, v int) {
 		e.MoveImm(reg, bits.Unsigned64(int64(k.K)))
 		e.Store(reg, c.regs.frame, -k.Off, typeOf(*c, v).Size)
 		e.AddrOf(reg, c.regs.frame, -k.Off)
+	case Reg as r:
+		// regHomes gives no register to a local whose address an op takes;
+		// were it asked, the value is written to its slot first, as Imm's.
+		e.Store(r.R, c.regs.frame, -r.Off, typeOf(*c, v).Size)
+		e.AddrOf(reg, c.regs.frame, -r.Off)
 	}
 }
 

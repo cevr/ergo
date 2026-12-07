@@ -1743,6 +1743,42 @@
       "killers": [
         "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
       ]
+    },
+    {
+      "name": "emit-reg-home-live-across-call",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "homeSafe",
+      "from": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch {\n",
+      "to": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch || op == mir.OCall {\n",
+      "rule": "A call clobbers every caller-saved register: a local live across one keeps its slot.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-home-two-locals-one-register",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "regHomes",
+      "from": "\t\t\t\t\tuntil[r] = last[v]\n",
+      "to": "\t\t\t\t\tuntil[r] = at\n",
+      "rule": "A register stays taken until its local's last mention: two locals live at once never share one.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-home-scratch-clobbered",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
+      "file": "compiler/nb2/emit/ctx.ergo",
+      "decl": "homeRegs",
+      "from": "[]uint8{e.ArgReg(4), e.ArgReg(5)}",
+      "to": "[]uint8{e.TmpReg(0), e.ArgReg(5)}",
+      "rule": "A home register is none the emitter's own code writes between calls: a scratch register is clobbered by the next op.",
+      "killers": [
+        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+      ]
     }
   ]
 }

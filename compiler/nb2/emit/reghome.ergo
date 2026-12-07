@@ -1,0 +1,378 @@
+import bits
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/objfmt/amd64model
+import strings
+
+// homesOf is the home of each local of f as emitFunc emits it from code
+// (maskFolds' code of f, skip its dropped instructions): frameOf's slots
+// and constants, a local a call writes back on the stack (mutHomes), and
+// the block-local scalars in the registers regs (regHomes). retCalls is
+// whether f's return makes a call (retNeedsCall).
+func homesOf(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, regs []uint8, rcMode bool, retCalls bool) []Home {
+	let (homes, _) = frameOf(p.Types, f)
+	regHomes(p, f, code, skip, mutHomes(p, f, homes), regs, rcMode, retCalls)
+}
+
+// regHomes is homes with a register of regs for each local that lives
+// inside one block between two calls: a scalar (an integer or a bool of
+// 1, 2, 4 or 8 bytes), no parameter, on the stack in homes, whose first
+// mention in code writes it without reading it, whose last mention is in
+// the same block, and every instruction from the first mention to the
+// last one homeSafe admits (no call, no other write of a home register,
+// no label). Two such locals share a register only when the first's last
+// mention is at or before the second's write: each op homeSafe admits
+// reads its operands before it writes its result. A local that finds no
+// free register keeps its slot: no spilling, no splitting. One pass over
+// code and one over the locals.
+func regHomes(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Home, regs []uint8, rcMode bool, retCalls bool) []Home {
+	let n = f.Locals.Len()
+	if regs.Len() == 0 || n == 0 {
+		return homes
+	}
+	let mut hasRef = false
+	for ins in code {
+		hasRef = hasRef || ins.Op == mir.OLocalRef
+	}
+	let plainRet = !retCalls && !(rcMode && hasRef)
+	let mut first = []int{-1}.Repeat(n)
+	let mut last = []int{-1}.Repeat(n)
+	let mut pure = []bool{false}.Repeat(n)
+	let mut barred = []bool{false}.Repeat(n)
+	let mut block = []int{}
+	let mut unsafe = []int{0}
+	let mut b = 0
+	let mut u = 0
+	for at, ins in code {
+		if !skip[at] && ins.Op == mir.OLabel {
+			b = b + 1
+		}
+		block = block.Append(b)
+		if !skip[at] {
+			if !homeSafe(p, f, ins, plainRet) {
+				u = u + 1
+			}
+			for x in mentions(ins) {
+				if x >= 0 && x < n {
+					if first[x] < 0 {
+						first[x] = at
+						pure[x] = ins.D == x && !reads(ins, x)
+					}
+					last[x] = at
+				}
+			}
+			if mir.IsTerm(ins) {
+				b = b + 1
+			}
+		}
+		unsafe = unsafe.Append(u)
+	}
+	for edges in f.LabelParams.Concat(f.EdgeA).Concat(f.EdgeB) {
+		for x in edges {
+			if x >= 0 && x < n {
+				barred[x] = true
+			}
+		}
+	}
+	let mut out = homes
+	let mut until = []int{-1}.Repeat(regs.Len())
+	for at, ins in code {
+		let v = ins.D
+		if skip[at] || v < f.Params || v >= n || first[v] != at || !pure[v] || barred[v] {
+			continue
+		}
+		let t = p.Types.Types[f.Locals[v]]
+		let scalar = t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool
+		let sized = t.Size == 1 || t.Size == 2 || t.Size == 4 || t.Size == 8
+		if !scalar || !sized || block[last[v]] != block[at] || unsafe[last[v]+1] != unsafe[at] {
+			continue
+		}
+		match out[v] {
+		case Stack as s:
+			for r, busy in until {
+				if busy <= at {
+					out[v] = Reg{R: regs[r], Off: s.Off}
+					until[r] = last[v]
+					break
+				}
+			}
+		case Imm | Reg:
+		}
+	}
+	out
+}
+
+// homeSafe is whether the code emitCore writes for ins makes no call that
+// returns and writes no home register (homeRegs) but through storeFrom of
+// its result, reading its operands first: a constant, a zero value, a
+// move, an integer or bool operator, an integer conversion, a branch,
+// and a return that makes no call (plainRet). A defect or a failed
+// conversion's report is a call that never returns.
+func homeSafe(p mir.Program, f mir.Func, ins mir.Ins, plainRet bool) bool {
+	let op = ins.Op
+	if op == mir.OConst || op == mir.OZero || op == mir.OBranch {
+		return true
+	}
+	if op == mir.ORet {
+		return plainRet
+	}
+	let n = f.Locals.Len()
+	if ins.A < 0 || ins.A >= n || ins.D < 0 || ins.D >= n {
+		return false
+	}
+	let a = p.Types.Types[f.Locals[ins.A]]
+	let d = p.Types.Types[f.Locals[ins.D]]
+	if op == mir.OMove {
+		return d.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants
+	}
+	if op == mir.OBin || op == mir.OUn {
+		return a.Kind == mir.KInt || a.Kind == mir.KUint || a.Kind == mir.KBool
+	}
+	op == mir.OConv && isInt(a) && isInt(d)
+}
+
+// mentions is every local ins may name: the operands of the ops homeSafe
+// admits, none for a label or a jump, and for any other op each of its
+// D, A, B, C and Xs (a number there that is no local only keeps a
+// register from a local of that index).
+func mentions(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OLabel || op == mir.OJump {
+		return []int{}
+	}
+	if op == mir.OBranch {
+		return []int{ins.A}
+	}
+	if op == mir.OConst || op == mir.OZero {
+		return []int{ins.D}
+	}
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv {
+		return []int{ins.D, ins.A}
+	}
+	if op == mir.OBin {
+		return []int{ins.D, ins.A, ins.B}
+	}
+	if op == mir.ORet {
+		return ins.Xs.Append(ins.A)
+	}
+	ins.Xs.Concat([]int{ins.D, ins.A, ins.B, ins.C})
+}
+
+// reads is whether ins, an op homeSafe admits, reads local x.
+func reads(ins mir.Ins, x int) bool {
+	let op = ins.Op
+	if op == mir.OConst || op == mir.OZero {
+		return false
+	}
+	if op == mir.OBin {
+		return ins.A == x || ins.B == x
+	}
+	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OBranch {
+		return ins.A == x
+	}
+	ins.A == x || ins.B == x || ins.C == x || indexOf(ins.Xs, x) >= 0
+}
+
+// BlockLocalRegistersAgreeWithStackHomes: for a drawn function of
+// several blocks (scalars of every width and sign and bools, written by
+// constants, operators, unary ops, conversions, moves and calls, folded
+// into a result, branching forward), the code emitted with register homes
+// and the code emitted with stack homes only return the same value on
+// amd64model.RunCalling for drawn arguments, each call answered by the
+// same function of its arguments and clobbering the caller-saved
+// registers.
+law BlockLocalRegistersAgreeWithStackHomes(seed int, x int, y int) {
+	let p = rhDraw(seed)
+	let args = []uint64{bits.Unsigned64(int64(x)), bits.Unsigned64(int64(y))}
+	let withRegs = rhRun(p, true, args)
+	strings.HasPrefix(withRegs, "ret ") && withRegs == rhRun(p, false, args)
+}
+
+// rhRun is function 0 of p emitted through a ModelEmitter (with the
+// register homes, or with none) and run on args: "ret" and its result,
+// or why it did not return.
+func rhRun(p mir.Program, regs bool, args []uint64) string {
+	let (c0, _) = initEmitCtx(p, false, false) catch { case NotEmitted as n: return "refused \(n.Why)" }
+	let mut c = c0
+	let mut m = amd64model.New()
+	c.regs = regsOf(m)
+	if !regs {
+		c.regs = Regs{..c.regs, homes: []uint8{}}
+	}
+	emitFunc(&c, &m, 0) catch { case NotEmitted as n: return "refused \(n.Op): \(n.Why)" }
+	let o = amd64model.RunCalling(m, args, 100000, rhCallee) catch {
+	case objfmt.UndefinedLabel:
+		return "undefined label"
+	case objfmt.Unencodable as e:
+		return "unencodable \(e.Op)"
+	case amd64model.OutOfBudget:
+		return "out of budget"
+	case amd64model.FrameFault:
+		return "frame fault"
+	case amd64model.NotRun as r:
+		return "not run \(r.Op): \(r.Why)"
+	case amd64model.Trapped as t:
+		return "trapped \(t.Why)"
+	}
+	"ret \(o.Ret0)"
+}
+
+// rhCallee answers every call of a drawn function: a fixed function of
+// its first two arguments.
+func rhCallee(_ uint32, args []uint64) (uint64, uint64) {
+	(args[0]*uint64(31) + args[1] + uint64(7), uint64(0))
+}
+
+// rhNext is the next state of the drawing's linear congruence.
+func rhNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// rhIns is an instruction with no float, list or text.
+func rhIns(op uint8, d int, a int, b int, c int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+
+// rhDraw is a drawn two-parameter function (function 0) and the callee
+// its calls name (function 1). Locals: 0 and 1 the parameters, 2 the
+// result it folds into, 3 a value every block reads, 4 a constant
+// multiplier, then for each block a fold temporary and its own values.
+// Each block writes its values before it reads them, folds some into
+// local 2, and branches or jumps to a later block; the last returns
+// local 2. No op it draws can fail or stop the program.
+func rhDraw(seed int) mir.Program {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	s = rhNext(rhNext(s + 7919))
+	let mut tab = mir.NewTable()
+	let tys = []int{mir.TInt, mir.TBool, mir.Int(&tab, 1, true), mir.Int(&tab, 2, false), mir.Int(&tab, 4, true), mir.Int(&tab, 8, false), mir.Int(&tab, 1, false), mir.Int(&tab, 4, false)}
+	let callee = mir.NewFunc("callee", 2, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{rhIns(mir.ORet, -1, 0, -1, -1)}, 0)
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{rhIns(mir.OMove, 2, 0, -1, -1), rhIns(mir.OBin, 3, 0, 1, mir.BXor), mir.Ins{..rhIns(mir.OConst, 4, -1, -1, -1), K: 1000003}}
+	s = rhNext(s)
+	let blocks = 1 + s/65536%4
+	let arith = []int{mir.BAdd, mir.BSub, mir.BMul, mir.BAnd, mir.BOr, mir.BXor, mir.BAndNot, mir.BShl, mir.BShr}
+	let cmps = []int{mir.BEq, mir.BNe, mir.BLt, mir.BLe, mir.BGt, mir.BGe}
+	for k in 0..blocks {
+		if k > 0 {
+			code = code.Append(rhIns(mir.OLabel, -1, k-1, -1, -1))
+		}
+		let w = locals.Len()
+		locals = locals.Append(mir.TInt)
+		s = rhNext(s)
+		let base = locals.Len()
+		let count = 2 + s/65536%5
+		for _ in 0..count {
+			s = rhNext(s)
+			locals = locals.Append(tys[s/65536%tys.Len()])
+		}
+		let mut defined = []int{0, 1, 2, 3}
+		s = rhNext(s)
+		let steps = 3 + s/65536%10
+		for _ in 0..steps {
+			s = rhNext(s)
+			let d = base + s/65536%count
+			let dt = tab.Types[locals[d]]
+			let same = rhOfType(locals, defined, locals[d])
+			s = rhNext(s)
+			let pick = s / 65536
+			let choice = pick % 8
+			let mut ins = mir.Ins{..rhIns(mir.OConst, d, -1, -1, -1), K: pick*40503 - 1<<30}
+			if dt.Kind == mir.KBool {
+				let ints = rhInts(tab, locals, defined)
+				if choice < 3 && ints.Len() > 0 {
+					let a = ints[pick/8%ints.Len()]
+					let bs = rhOfType(locals, defined, locals[a])
+					ins = rhIns(mir.OBin, d, a, bs[pick/64%bs.Len()], cmps[pick/512%cmps.Len()])
+				} else if choice < 5 && same.Len() > 0 {
+					let ops = []int{mir.BAnd, mir.BOr, mir.BXor}
+					ins = rhIns(mir.OBin, d, same[pick/8%same.Len()], same[pick/64%same.Len()], ops[pick/512%3])
+				} else if choice == 5 && same.Len() > 0 {
+					ins = rhIns(mir.OUn, d, same[pick/8%same.Len()], -1, mir.UNot)
+				} else if choice == 6 && same.Len() > 0 {
+					ins = rhIns(mir.OMove, d, same[pick/8%same.Len()], -1, -1)
+				} else {
+					ins = mir.Ins{..ins, K: pick % 2}
+				}
+			} else {
+				let ints = rhInts(tab, locals, defined)
+				let counts = rhUnsigned(tab, locals, defined)
+				if choice < 2 && same.Len() > 0 {
+					let op = arith[pick/8%7]
+					ins = rhIns(mir.OBin, d, same[pick/64%same.Len()], same[pick/1024%same.Len()], op)
+				} else if choice == 2 && same.Len() > 0 && counts.Len() > 0 {
+					ins = rhIns(mir.OBin, d, same[pick/8%same.Len()], counts[pick/64%counts.Len()], arith[7+pick/1024%2])
+				} else if choice == 3 && same.Len() > 0 {
+					ins = rhIns(mir.OUn, d, same[pick/8%same.Len()], -1, if pick/64%2 == 0 { mir.UNeg } else { mir.UCompl })
+				} else if choice == 4 && ints.Len() > 0 {
+					ins = rhIns(mir.OConv, d, ints[pick/8%ints.Len()], -1, -1)
+				} else if choice == 5 && same.Len() > 0 {
+					ins = rhIns(mir.OMove, d, same[pick/8%same.Len()], -1, -1)
+				} else if choice == 6 && locals[d] == mir.TInt {
+					let xs = rhOfType(locals, defined, mir.TInt)
+					ins = mir.Ins{..rhIns(mir.OCall, d, 1, -1, -1), Xs: []int{xs[pick/8%xs.Len()], xs[pick/64%xs.Len()]}}
+				}
+			}
+			code = code.Append(ins)
+			if indexOf(defined, d) < 0 {
+				defined = defined.Append(d)
+			}
+		}
+		let mut cond = -1
+		for v in defined {
+			if v >= base {
+				s = rhNext(s)
+				let vt = tab.Types[locals[v]]
+				if vt.Kind == mir.KBool {
+					cond = v
+				} else if s/65536%3 != 0 {
+					code = code.Append(rhIns(mir.OConv, w, v, -1, -1))
+					code = code.Append(rhIns(mir.OBin, 2, 2, 4, mir.BMul))
+					code = code.Append(rhIns(mir.OBin, 2, 2, w, mir.BAdd))
+				}
+			}
+		}
+		if k == blocks-1 {
+			code = code.Append(rhIns(mir.ORet, -1, 2, -1, -1))
+		} else if cond >= 0 {
+			s = rhNext(s)
+			code = code.Append(rhIns(mir.OBranch, -1, cond, k, k+s/65536%(blocks-1-k)))
+		} else {
+			code = code.Append(rhIns(mir.OJump, -1, k, -1, -1))
+		}
+	}
+	let f = mir.NewFunc("drawn", 2, locals, mir.TInt, []int{}, code, blocks-1)
+	mir.Program{Types: tab, Funcs: []mir.Func{f, callee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rhOfType is the locals of defined whose type is t.
+func rhOfType(locals []int, defined []int, t int) []int {
+	let mut out = []int{}
+	for v in defined {
+		if locals[v] == t {
+			out = out.Append(v)
+		}
+	}
+	out
+}
+
+// rhInts is the integer locals of defined.
+func rhInts(tab mir.Table, locals []int, defined []int) []int {
+	let mut out = []int{}
+	for v in defined {
+		if isInt(tab.Types[locals[v]]) {
+			out = out.Append(v)
+		}
+	}
+	out
+}
+
+// rhUnsigned is the unsigned integer locals of defined: a shift's count
+// that cannot be negative.
+func rhUnsigned(tab mir.Table, locals []int, defined []int) []int {
+	let mut out = []int{}
+	for v in defined {
+		if tab.Types[locals[v]].Kind == mir.KUint {
+			out = out.Append(v)
+		}
+	}
+	out
+}
