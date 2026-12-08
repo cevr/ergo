@@ -1,0 +1,5 @@
+// A defined type over a union or operation type is S108.
+type Fault {}
+type MyOpt Option[int]
+type MyTask Task[int, Fault]
+func f(o MyOpt) MyOpt { o }

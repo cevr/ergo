@@ -1,0 +1,1850 @@
+// Package-level enforcement of Stage 0 S104, construction/host authority,
+// sealed operation types, and TestAmbient rules in compiler/check/diag:
+//   - Unexported field visibility across packages (S104, grammar.md Visibility 2)
+//   - Unexported operation / hidden method visibility across packages (S104, Visibility 3)
+//   - Sealed operation types in implements (S106)
+//   - Host authority bare values (fs.Host, LiveScheduler, etc., S114) and
+//     Ambient / TestAmbient / TestLoopback / go.Foreign context entries (S106)
+//   - TestAmbient / TestLoopback context rules 1-3 (with outside test S102,
+//     embedding S108, Context[R] value S108)
+//   - Unknown package qualifiers in type/pattern/context-key positions (S104),
+//     unknown contexts in embeddings (S104), unknown names in context decls (S104),
+//     and untyped uninitialized let declarations (S108).
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+type authTestGrant { grant string, life string, section string }
+
+// authCx is what the authority pass reads and never writes: the package and
+// the maps built once before the walk. It is apart from authEnv, the state
+// the walk writes, so that a value read from it never shares storage with a
+// later write and the lowering hands it over instead of copying it.
+type authCx {
+	k         expr.Pkg,
+	names     types.Names,
+	depMap    Map[string, int],
+	fileImps  []Map[string, string],
+	localCtxs Map[string, authTestGrant],
+	depCtxs   Map[string, authTestGrant],
+	pkgDecls  Map[string, bool],
+}
+
+// authEnv is the state the authority pass writes: the type store and the
+// types it learns for local and imported lets.
+type authEnv {
+	s          store.Store,
+	localTypes Map[int, dense.ID[store.TKey]],
+	depLetTys  Map[string, dense.ID[store.TKey]],
+}
+
+func authorityDiags(s store.Store, k expr.Pkg) []Diag {
+	let mut depMap = Map[string, int]{}
+	for i, d in k.Deps {
+		depMap[d.Path] = i
+	}
+	let mut fileImps = []Map[string, string]{}
+	for p in k.Parsed {
+		fileImps = fileImps.Append(authFileImports(p))
+	}
+	let (localCtxs, depCtxs) = authCollectCtxGrants(s, k)
+	let mut pkgDecls = Map[string, bool]{}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				pkgDecls[syntax.NodeText(p, td.Name)] = true
+			case syntax.FuncDecl as fd:
+				if !has(fd.Recv) {
+					pkgDecls[syntax.NodeText(p, fd.Name)] = true
+				}
+			case syntax.ContextDecl as cd:
+				pkgDecls[syntax.NodeText(p, cd.Name)] = true
+			case syntax.VarDecl as vd:
+				if syntax.KindOf(p.Tree, vd.Spec) == syntax.KVarSpec {
+					let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+					for j in 0..syntax.Len(vs.Names) {
+						pkgDecls[syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j))] = true
+					}
+				}
+			case _:
+			}
+		}
+	}
+	let cx = authCx{
+		k:         k,
+		names:     types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces},
+		depMap:    depMap,
+		fileImps:  fileImps,
+		localCtxs: localCtxs,
+		depCtxs:   depCtxs,
+		pkgDecls:  pkgDecls,
+	}
+	let mut env = authEnv{
+		s:          s,
+		localTypes: Map[int, dense.ID[store.TKey]]{},
+		depLetTys:  Map[string, dense.ID[store.TKey]]{},
+	}
+	let mut out = []Diag{}
+	let mut seen = Map[string, bool]{}
+	authSeedFns(cx, &env)
+	authSeedLets(cx, &env)
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		authCheckUntypedLets(cx, &env, f, p, &out, &seen)
+		authCheckTypesAndContexts(cx, &env, f, p, &out, &seen)
+		authCheckSealedImplements(cx, &env, f, p, &out, &seen)
+		authWalkFile(cx, &env, f, p, &out, &seen)
+	}
+	Sorted(out)
+}
+
+func authAddDiag(out mut []Diag, seen mut Map[string, bool], f int, at int, length int, code string, msg string) {
+	let key = "\(f):\(at):\(code):\(msg)"
+	if isSome((*seen).Get(key)) {
+		return
+	}
+	(*seen)[key] = true
+	*out = (*out).Append(Diag{File: f, Offset: at, Length: length, Code: code, Message: msg})
+}
+
+func authFileImports(p syntax.Parsed) Map[string, string] {
+	let mut m = Map[string, string]{}
+	if p.Failed {
+		return m
+	}
+	for im in imports(p) {
+		if im.name != "_" && im.name != "." {
+			m[im.name] = if im.isGo { "" } else { im.path }
+		}
+		if im.isGo {
+			m["go"] = ""
+		}
+	}
+	m
+}
+
+func authIsExported(name string) bool {
+	name.Len() > 0 && name[0] >= 65 && name[0] <= 90
+}
+
+func authIsPredeclared(s store.Store, k expr.Pkg, name string) bool {
+	match name {
+	case "bool" | "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16" | "uint32" | "uint64" | "uintptr" | "float32" | "float64" | "string" | "byte" | "rune" | "error":
+		return true
+	case "true" | "false" | "len" | "hash" | "with" | "within" | "encode" | "decode" | "embedded" | "wired" | "go" | "Map" | "lent" | "wire" | "comparable" | "ordered" | "number" | "MakeSlice":
+		return true
+	case "Option" | "Some" | "None" | "Ambient" | "TestAmbient" | "TestLoopback" | "TestDirectory" | "TestFolderHandle" | "TestFolder" | "CallSite" | "Closer" | "Console" | "Context" | "Decision" | "Done" | "Emit" | "Enter" | "Ignore" | "InputMachine" | "Keeping" | "LiveScheduler" | "Machine" | "Never" | "NoMatch" | "Random" | "Range" | "Reader" | "Reject" | "Scheduler" | "Seq" | "Stay" | "Tell" | "Timeout" | "Unsatisfied" | "Writer":
+		return true
+	case "Absurd" | "NewLiveScheduler" | "noMatch" | "unsatisfied" | "wireMissingField" | "wireUnknownTag" | "wireWrongKind" | "liveOnly":
+		return true
+	case "WireBare" | "WireBool" | "WireEnd" | "WireKind" | "WireList" | "WireMembers" | "WireMissingField" | "WireNull" | "WireNullable" | "WireNumber" | "WireNumberText" | "WireObject" | "WireOmittable" | "WireString" | "WireUnknownTag" | "WireWrongKind":
+		return true
+	case _:
+	}
+	for d in k.Deps {
+		if d.Path == "prelude" {
+			return isSome(store.Lookup(d.S, name))
+		}
+	}
+	let _ = s
+	false
+}
+
+func authIsKnownInScope(cx authCx, env authEnv, f int, id dense.ID[syntax.Node], name string) bool {
+	if authIsPredeclared(env.s, cx.k, name) {
+		return true
+	}
+	if isSome(cx.pkgDecls.Get(name)) || isSome(store.Lookup(env.s, name)) {
+		return true
+	}
+	if f >= 0 && f < cx.fileImps.Len() && isSome(cx.fileImps[f].Get(name)) {
+		return true
+	}
+	let pn = bind.PNodeOf(cx.k.Ps, f, id)
+	match bind.ResolutionOf(cx.k.U, cx.k.Ps, pn) {
+	case bind.Declared | bind.Imported:
+		true
+	case bind.NotUse | bind.Outside:
+		false
+	}
+}
+
+func authCheckUntypedLets(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KVarSpec {
+			continue
+		}
+		let vs = syntax.VarSpecOf(tr, x)
+		if has(vs.Pattern) || has(vs.Type) || has(vs.Value) {
+			continue
+		}
+		for j in 0..syntax.Len(vs.Names) {
+			let id = syntax.Item(tr, vs.Names, j)
+			let nm = syntax.NodeText(p, id)
+			if nm == "" || nm == "_" {
+				continue
+			}
+			let at = syntax.NodePos(p, id)
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, id)-at, CodeType, "let \(nm) needs a type or a value: write let \(nm) T or let \(nm) = e")
+		}
+	}
+}
+
+// authCollectCtxGrants records which named contexts (in this package and
+// in imported packages) list TestAmbient or TestLoopback in their header
+// needs row.
+func authCollectCtxGrants(s store.Store, k expr.Pkg) (Map[string, authTestGrant], Map[string, authTestGrant]) {
+	let mut local = Map[string, authTestGrant]{}
+	let mut deps = Map[string, authTestGrant]{}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KContextDecl {
+				continue
+			}
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			let g = authNeedsTestGrant(p, cd.Needs, authFileImports(p))
+			if g.grant != "" {
+				local[syntax.NodeText(p, cd.Name)] = g
+			}
+		}
+	}
+	for d in k.Deps {
+		for p in d.K.Parsed {
+			if p.Failed {
+				continue
+			}
+			for decl in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, decl) != syntax.KContextDecl {
+					continue
+				}
+				let cd = syntax.ContextDeclOf(p.Tree, decl)
+				let g = authNeedsTestGrant(p, cd.Needs, authFileImports(p))
+				if g.grant != "" {
+					deps["\(d.Path)\u0000\(syntax.NodeText(p, cd.Name))"] = g
+				}
+			}
+		}
+	}
+	let _ = s
+	(local, deps)
+}
+
+func authNeedsTestGrant(p syntax.Parsed, needsClause dense.Opt[syntax.Node], imps Map[string, string]) authTestGrant {
+	match dense.Unpack(needsClause) {
+	case option.Some{nc}:
+		if syntax.KindOf(p.Tree, nc) == syntax.KNeedsClause {
+			let list = syntax.NeedsClauseOf(p.Tree, nc).Names
+			for i in 0..syntax.Len(list) {
+				let item = syntax.Item(p.Tree, list, i)
+				let g = authIsTestGrantNode(p, item, imps)
+				if g.grant != "" {
+					return g
+				}
+			}
+		}
+	case option.None:
+	}
+	authTestGrant{grant: "", life: "", section: ""}
+}
+
+func authIsTestGrantNode(p syntax.Parsed, x dense.ID[syntax.Node], imps Map[string, string]) authTestGrant {
+	let tr = p.Tree
+	let y = syntax.Unparen(p, x)
+	if syntax.KindOf(tr, y) == syntax.KIdent {
+		let nm = syntax.NodeText(p, y)
+		if nm == "TestAmbient" {
+			return authTestGrant{grant: "TestAmbient", life: "its folder lives for one with of it", section: "Test's ambient"}
+		}
+		if nm == "TestLoopback" {
+			return authTestGrant{grant: "TestLoopback", life: "its grant lives for one build", section: "Test loopback"}
+		}
+	} else if syntax.KindOf(tr, y) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, y)
+		if syntax.KindOf(tr, se.X) == syntax.KIdent {
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
+			let path = option.GetOr(imps.Get(pkg), "")
+			if (path == "prelude" || path == "os" || path == "testing") && sel == "TestAmbient" {
+				return authTestGrant{grant: "TestAmbient", life: "its folder lives for one with of it", section: "Test's ambient"}
+			}
+			if (path == "prelude" || path == "os" || path == "testing") && sel == "TestLoopback" {
+				return authTestGrant{grant: "TestLoopback", life: "its grant lives for one build", section: "Test loopback"}
+			}
+		}
+	}
+	authTestGrant{grant: "", life: "", section: ""}
+}
+
+func authSpecialContextKeyKind(p syntax.Parsed, x dense.ID[syntax.Node], imps Map[string, string]) string {
+	let tr = p.Tree
+	let y = syntax.Unparen(p, x)
+	if syntax.KindOf(tr, y) == syntax.KIdent {
+		let nm = syntax.NodeText(p, y)
+		if nm == "Ambient" || nm == "TestAmbient" || nm == "TestLoopback" {
+			return nm
+		}
+	} else if syntax.KindOf(tr, y) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, y)
+		if syntax.KindOf(tr, se.X) == syntax.KIdent {
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
+			if pkg == "go" && sel == "Foreign" {
+				return "go.Foreign"
+			}
+			let path = option.GetOr(imps.Get(pkg), "")
+			if (path == "prelude" || path == "os" || path == "io") && sel == "Ambient" {
+				return "Ambient"
+			}
+			if (path == "prelude" || path == "os" || path == "testing") && (sel == "TestAmbient" || sel == "TestLoopback") {
+				return sel
+			}
+		}
+	}
+	""
+}
+
+func authCheckTypesAndContexts(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(tr, d) {
+		case syntax.TypeDecl as td:
+			authWalkTypeOpt(cx, env, f, p, td.TypeParams, out, seen)
+			authWalkTypeOpt(cx, env, f, p, td.Spec, out, seen)
+			for j in 0..syntax.Len(td.Implements) {
+				authWalkTypeNode(cx, env, f, p, syntax.Item(tr, td.Implements, j), out, seen)
+			}
+		case syntax.FuncDecl as fd:
+			authWalkTypeOpt(cx, env, f, p, fd.Recv, out, seen)
+			authWalkTypeOpt(cx, env, f, p, fd.TypeParams, out, seen)
+			authWalkTypeNode(cx, env, f, p, fd.Type, out, seen)
+			authWalkTypeOpt(cx, env, f, p, fd.Implements, out, seen)
+			match dense.Unpack(fd.Body) {
+			case option.Some{b}:
+				authWalkBodyTypeSites(cx, env, f, p, b, false, out, seen)
+			case option.None:
+			}
+		case syntax.TestDecl as td:
+			authWalkTypeOpt(cx, env, f, p, td.Params, out, seen)
+			match dense.Unpack(td.Body) {
+			case option.Some{b}:
+				authWalkBodyTypeSites(cx, env, f, p, b, true, out, seen)
+			case option.None:
+			}
+		case syntax.LawDecl as ld:
+			authWalkTypeOpt(cx, env, f, p, ld.TypeParams, out, seen)
+			authWalkTypeOpt(cx, env, f, p, ld.Params, out, seen)
+			match dense.Unpack(ld.Body) {
+			case option.Some{b}:
+				authWalkBodyTypeSites(cx, env, f, p, b, false, out, seen)
+			case option.None:
+			}
+		case syntax.ContextDecl as cd:
+			authWalkTypeOpt(cx, env, f, p, cd.Fails, out, seen)
+			authWalkTypeOpt(cx, env, f, p, cd.Needs, out, seen)
+			authCheckContextBody(cx, env, f, p, cd.Body, true, out, seen)
+		case syntax.VarDecl as vd:
+			if syntax.KindOf(tr, vd.Spec) == syntax.KVarSpec {
+				let vs = syntax.VarSpecOf(tr, vd.Spec)
+				authWalkTypeOpt(cx, env, f, p, vs.Type, out, seen)
+				match dense.Unpack(vs.Value) {
+				case option.Some{v}:
+					authWalkBodyTypeSites(cx, env, f, p, v, false, out, seen)
+					if authIsContextTypeNode(p, vs.Type) {
+						authCheckContextValConv(cx, env, f, p, v, out, seen)
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+}
+
+func authWalkTypeOpt(cx authCx, env mut authEnv, f int, p syntax.Parsed, o dense.Opt[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	match dense.Unpack(o) {
+	case option.Some{x}:
+		authWalkTypeNode(cx, env, f, p, x, out, seen)
+	case option.None:
+	}
+}
+
+func authWalkTypeNode(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.SelectorExpr as se:
+		if syntax.KindOf(tr, se.X) == syntax.KIdent {
+			let pkg = syntax.NodeText(p, se.X)
+			if !authIsKnownInScope(cx, *env, f, se.X, pkg) {
+				let at = syntax.NodePos(p, se.X)
+				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, se.X)-at, "S104", "unknown package \(pkg)")
+			}
+		}
+	case syntax.ParenExpr as pe:
+		authWalkTypeNode(cx, env, f, p, pe.X, out, seen)
+	case syntax.StarExpr as st:
+		authWalkTypeNode(cx, env, f, p, st.X, out, seen)
+	case syntax.ArrayType as at:
+		authWalkTypeNode(cx, env, f, p, at.Elt, out, seen)
+	case syntax.MapType as mt:
+		authWalkTypeNode(cx, env, f, p, mt.Key, out, seen)
+		authWalkTypeNode(cx, env, f, p, mt.Value, out, seen)
+	case syntax.IndexExpr as ie:
+		authWalkTypeNode(cx, env, f, p, ie.X, out, seen)
+		for i in 0..syntax.Len(ie.Indices) {
+			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, ie.Indices, i), out, seen)
+		}
+	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, te.Elts, i), out, seen)
+		}
+	case syntax.BinaryExpr as be:
+		authWalkTypeNode(cx, env, f, p, be.X, out, seen)
+		authWalkTypeNode(cx, env, f, p, be.Y, out, seen)
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, fl.List, i), out, seen)
+		}
+	case syntax.Field as fd:
+		authWalkTypeOpt(cx, env, f, p, fd.Type, out, seen)
+	case syntax.FuncType as ft:
+		authWalkTypeNode(cx, env, f, p, ft.Params, out, seen)
+		authWalkTypeOpt(cx, env, f, p, ft.Results, out, seen)
+		authWalkTypeOpt(cx, env, f, p, ft.Needs, out, seen)
+	case syntax.StructType as st:
+		authWalkTypeNode(cx, env, f, p, st.Fields, out, seen)
+	case syntax.InterfaceType as it:
+		for i in 0..syntax.Len(it.Members) {
+			let m = syntax.Item(tr, it.Members, i)
+			match syntax.ViewOf(tr, m) {
+			case syntax.Field as fd:
+				authWalkTypeOpt(cx, env, f, p, fd.Type, out, seen)
+			case syntax.VariantSpec as vs:
+				authWalkTypeNode(cx, env, f, p, vs.Fields, out, seen)
+			case syntax.LawDecl | syntax.TestDecl:
+			case _:
+				authWalkTypeNode(cx, env, f, p, m, out, seen)
+			}
+		}
+	case syntax.MachineType as mt:
+		authWalkTypeNode(cx, env, f, p, mt.State, out, seen)
+		authWalkTypeNode(cx, env, f, p, mt.Signal, out, seen)
+		for i in 0..syntax.Len(mt.Members) {
+			let m = syntax.Item(tr, mt.Members, i)
+			match syntax.ViewOf(tr, m) {
+			case syntax.Field as fd:
+				authWalkTypeOpt(cx, env, f, p, fd.Type, out, seen)
+			case syntax.VariantSpec as vs:
+				authWalkTypeNode(cx, env, f, p, vs.Fields, out, seen)
+			case _:
+			}
+		}
+	case syntax.ErrorRow as er:
+		for i in 0..syntax.Len(er.Types) {
+			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, er.Types, i), out, seen)
+		}
+	case syntax.NeedsClause as nc:
+		for i in 0..syntax.Len(nc.Names) {
+			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, nc.Names, i), out, seen)
+		}
+	case _:
+	}
+}
+
+func authWalkBodyTypeSites(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], inTest bool, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.VarSpec as vs:
+		authWalkTypeOpt(cx, env, f, p, vs.Type, out, seen)
+		match dense.Unpack(vs.Pattern) {
+		case option.Some{pat}:
+			authWalkPatternTypeSites(cx, env, f, p, pat, out, seen)
+		case option.None:
+		}
+		match dense.Unpack(vs.Value) {
+		case option.Some{val}:
+			authWalkBodyTypeSites(cx, env, f, p, val, inTest, out, seen)
+			if authIsContextTypeNode(p, vs.Type) {
+				authCheckContextValConv(cx, env, f, p, val, out, seen)
+			}
+		case option.None:
+		}
+		return
+	case syntax.CompositeLit as cl:
+		authWalkTypeOpt(cx, env, f, p, cl.Type, out, seen)
+		match dense.Unpack(cl.Base) {
+		case option.Some{b}:
+			authWalkBodyTypeSites(cx, env, f, p, b, inTest, out, seen)
+		case option.None:
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, cl.Elts, i), inTest, out, seen)
+		}
+		return
+	case syntax.FuncLit as fl:
+		authWalkTypeNode(cx, env, f, p, fl.Type, out, seen)
+		authWalkBodyTypeSites(cx, env, f, p, fl.Body, inTest, out, seen)
+		return
+	case syntax.ContextLit as cl:
+		authWalkTypeOpt(cx, env, f, p, cl.Fails, out, seen)
+		authWalkTypeOpt(cx, env, f, p, cl.Needs, out, seen)
+		authCheckContextBody(cx, env, f, p, cl.Body, false, out, seen)
+		return
+	case syntax.CatchArm as ca:
+		for i in 0..syntax.Len(ca.Types) {
+			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, ca.Types, i), out, seen)
+		}
+		for i in 0..syntax.Len(ca.Body) {
+			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, ca.Body, i), inTest, out, seen)
+		}
+		return
+	case syntax.CaseClause as cc:
+		for i in 0..syntax.Len(cc.List) {
+			authWalkPatternTypeSites(cx, env, f, p, syntax.Item(tr, cc.List, i), out, seen)
+		}
+		for i in 0..syntax.Len(cc.Body) {
+			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, cc.Body, i), inTest, out, seen)
+		}
+		return
+	case syntax.CallExpr as ce:
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "with" && has(ce.Trailing) && !inTest && !authIsKnownShadowed(cx, f, ce.Fun) {
+			for i in 0..syntax.Len(ce.Args) {
+				let mut arg = syntax.Unparen(p, syntax.Item(tr, ce.Args, i))
+				if syntax.KindOf(tr, arg) == syntax.KTryExpr {
+					arg = syntax.Unparen(p, syntax.TryExprOf(tr, arg).X)
+				}
+				let (cname, g) = authLookupCtxGrant(cx, f, p, arg)
+				if g.grant != "" {
+					let at = syntax.NodePos(p, arg)
+					authAddDiag(out, seen, f, at, syntax.NodeEnd(p, arg)-at, "S102", "context \(cname) needs \(g.grant); only the test runner provides it: with it in a test, or let a law run under it (rows.md, \(g.section))")
+				}
+			}
+		}
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIndexExpr {
+			let ie = syntax.IndexExprOf(tr, ce.Fun)
+			authWalkBodyTypeSites(cx, env, f, p, ie.X, inTest, out, seen)
+			for i in 0..syntax.Len(ie.Indices) {
+				authWalkTypeNode(cx, env, f, p, syntax.Item(tr, ie.Indices, i), out, seen)
+			}
+		} else {
+			authWalkBodyTypeSites(cx, env, f, p, ce.Fun, inTest, out, seen)
+		}
+		for i in 0..syntax.Len(ce.Args) {
+			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, ce.Args, i), inTest, out, seen)
+		}
+		match dense.Unpack(ce.Trailing) {
+		case option.Some{b}:
+			authWalkBodyTypeSites(cx, env, f, p, b, inTest, out, seen)
+		case option.None:
+		}
+		return
+	case _:
+	}
+	for ci in syntax.Children(tr, x, []uint32{}) {
+		authWalkBodyTypeSites(cx, env, f, p, syntax.NodeAt(tr, int(ci)), inTest, out, seen)
+	}
+}
+
+func authWalkPatternTypeSites(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.CompositeLit as cl:
+		authWalkTypeOpt(cx, env, f, p, cl.Type, out, seen)
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(tr, cl.Elts, i)
+			if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+				authWalkPatternTypeSites(cx, env, f, p, syntax.KeyValueExprOf(tr, e).Value, out, seen)
+			} else {
+				authWalkPatternTypeSites(cx, env, f, p, e, out, seen)
+			}
+		}
+	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			authWalkPatternTypeSites(cx, env, f, p, syntax.Item(tr, te.Elts, i), out, seen)
+		}
+	case syntax.AsPattern as ap:
+		authWalkPatternTypeSites(cx, env, f, p, ap.X, out, seen)
+	case syntax.OrPattern as op:
+		for i in 0..syntax.Len(op.Alts) {
+			authWalkPatternTypeSites(cx, env, f, p, syntax.Item(tr, op.Alts, i), out, seen)
+		}
+	case syntax.ParenExpr as pe:
+		authWalkPatternTypeSites(cx, env, f, p, pe.X, out, seen)
+	case _:
+	}
+}
+
+func authIsKnownShadowed(cx authCx, f int, id dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(cx.k.U, cx.k.Ps, bind.PNodeOf(cx.k.Ps, f, id)) {
+	case bind.Declared | bind.Imported:
+		true
+	case bind.NotUse | bind.Outside:
+		false
+	}
+}
+
+func authIsContextTypeNode(p syntax.Parsed, o dense.Opt[syntax.Node]) bool {
+	let n = match dense.Unpack(o) {
+	case option.Some{x}:
+		syntax.Unparen(p, x)
+	case option.None:
+		return false
+	}
+	if syntax.KindOf(p.Tree, n) == syntax.KIndexExpr {
+		let x = syntax.IndexExprOf(p.Tree, n).X
+		return syntax.KindOf(p.Tree, x) == syntax.KIdent && syntax.NodeText(p, x) == "Context"
+	}
+	false
+}
+
+func authLookupCtxGrant(cx authCx, f int, p syntax.Parsed, arg dense.ID[syntax.Node]) (string, authTestGrant) {
+	let empty = authTestGrant{grant: "", life: "", section: ""}
+	let y = syntax.Unparen(p, arg)
+	if syntax.KindOf(p.Tree, y) == syntax.KIdent {
+		let nm = syntax.NodeText(p, y)
+		match cx.localCtxs.Get(nm) {
+		case option.Some{g}:
+			return (nm, g)
+		case option.None:
+		}
+	} else if syntax.KindOf(p.Tree, y) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, y)
+		if syntax.KindOf(p.Tree, se.X) == syntax.KIdent && f >= 0 && f < cx.fileImps.Len() {
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
+			match cx.fileImps[f].Get(pkg) {
+			case option.Some{path}:
+				if path != "" {
+					match cx.depCtxs.Get("\(path)\u0000\(sel)") {
+					case option.Some{g}:
+						return ("\(pkg).\(sel)", g)
+					case option.None:
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	("", empty)
+}
+
+func authCheckContextValConv(cx authCx, env mut authEnv, f int, p syntax.Parsed, val dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	let (cname, g) = authLookupCtxGrant(cx, f, p, val)
+	if g.grant != "" {
+		let y = syntax.Unparen(p, val)
+		let at = syntax.NodePos(p, y)
+		authAddDiag(out, seen, f, at, syntax.NodeEnd(p, y)-at, CodeType, "a Context value cannot hold context \(cname), which needs \(g.grant): \(g.life); bind it with with in a test (rows.md, \(g.section))")
+	}
+}
+
+func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, body dense.ID[syntax.Node], isDecl bool, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	let cb = match syntax.ViewOf(tr, body) {
+	case syntax.ContextBody as v:
+		v
+	case _:
+		return
+	}
+	let imps = if f >= 0 && f < cx.fileImps.Len() { cx.fileImps[f] } else { Map[string, string]{} }
+	for i in 0..syntax.Len(cb.Entries) {
+		let e = syntax.Item(tr, cb.Entries, i)
+		if syntax.KindOf(tr, e) != syntax.KContextEntry {
+			continue
+		}
+		let ce = syntax.ContextEntryOf(tr, e)
+		match dense.Unpack(ce.Value) {
+		case option.Some{val}:
+			let mut keys = []dense.ID[syntax.Node]{ce.Key}
+			for j in 0..syntax.Len(ce.Keys) {
+				keys = keys.Append(syntax.Item(tr, ce.Keys, j))
+			}
+			let mut special = ""
+			for key in keys {
+				authWalkTypeNode(cx, env, f, p, key, out, seen)
+				if special == "" {
+					special = authSpecialContextKeyKind(p, key, imps)
+				}
+			}
+			// Ambient, TestAmbient and TestLoopback as keys are contexts.ergo's
+			// (entries, hostOnly), which knows a package's own type of the name.
+			if special == "go.Foreign" {
+				let at = syntax.NodePos(p, val)
+				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds go.Foreign: its one provider is the program entry, for a main that lists it (rows.md, Capability rows 4)")
+			}
+			if isDecl {
+				authCheckUnknownNamesInValue(cx, env, f, p, val, out, seen)
+			}
+			authWalkBodyTypeSites(cx, env, f, p, val, false, out, seen)
+		case option.None:
+			let k = ce.Key
+			let ky = syntax.Unparen(p, k)
+			if syntax.KindOf(tr, ky) == syntax.KIdent {
+				let cname = syntax.NodeText(p, ky)
+				if !authIsKnownInScope(cx, *env, f, ky, cname) {
+					let at = syntax.NodePos(p, ky)
+					authAddDiag(out, seen, f, at, syntax.NodeEnd(p, ky)-at, "S104", "unknown context \(cname)")
+				} else {
+					let (qn, g) = authLookupCtxGrant(cx, f, p, ky)
+					if g.grant != "" {
+						let at = syntax.NodePos(p, ky)
+						authAddDiag(out, seen, f, at, syntax.NodeEnd(p, ky)-at, CodeType, "context \(qn) needs \(g.grant) and is not embedded: \(g.life) (rows.md, \(g.section))")
+					}
+				}
+			} else if syntax.KindOf(tr, ky) == syntax.KSelectorExpr {
+				let se = syntax.SelectorExprOf(tr, ky)
+				if syntax.KindOf(tr, se.X) == syntax.KIdent {
+					let pkg = syntax.NodeText(p, se.X)
+					if !isSome(imps.Get(pkg)) {
+						let at = syntax.NodePos(p, ky)
+						let end = syntax.NodeEnd(p, ky)
+						let txt = syntax.SourceOf(p)[at:end]
+						authAddDiag(out, seen, f, at, end-at, "S104", "unknown context \(txt)")
+					} else {
+						let (qn, g) = authLookupCtxGrant(cx, f, p, ky)
+						if g.grant != "" {
+							let at = syntax.NodePos(p, ky)
+							authAddDiag(out, seen, f, at, syntax.NodeEnd(p, ky)-at, CodeType, "context \(qn) needs \(g.grant) and is not embedded: \(g.life) (rows.md, \(g.section))")
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func authCheckUnknownNamesInValue(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.Name:
+		let nm = syntax.NodeText(p, x)
+		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *env, f, x, nm) {
+			let at = syntax.NodePos(p, x)
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, x)-at, "S104", "unknown name \(nm)")
+		}
+		return
+	case syntax.SelectorExpr as se:
+		authCheckUnknownNamesInValue(cx, env, f, p, se.X, out, seen)
+		return
+	case syntax.CompositeLit as cl:
+		match dense.Unpack(cl.Base) {
+		case option.Some{b}:
+			authCheckUnknownNamesInValue(cx, env, f, p, b, out, seen)
+		case option.None:
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(tr, cl.Elts, i)
+			if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(tr, e)
+				if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+					authCheckUnknownNamesInValue(cx, env, f, p, kv.Key, out, seen)
+				}
+				authCheckUnknownNamesInValue(cx, env, f, p, kv.Value, out, seen)
+			} else {
+				authCheckUnknownNamesInValue(cx, env, f, p, e, out, seen)
+			}
+		}
+		return
+	case syntax.CallExpr as ce:
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIndexExpr {
+			let ie = syntax.IndexExprOf(tr, ce.Fun)
+			authCheckUnknownNamesInValue(cx, env, f, p, ie.X, out, seen)
+		} else {
+			authCheckUnknownNamesInValue(cx, env, f, p, ce.Fun, out, seen)
+		}
+		for i in 0..syntax.Len(ce.Args) {
+			authCheckUnknownNamesInValue(cx, env, f, p, syntax.Item(tr, ce.Args, i), out, seen)
+		}
+		return
+	case syntax.FuncLit as fl:
+		authCheckUnknownOutsideOnly(cx, env, f, p, fl.Body, out, seen)
+		return
+	case _:
+	}
+	for ci in syntax.Children(tr, x, []uint32{}) {
+		authCheckUnknownNamesInValue(cx, env, f, p, syntax.NodeAt(tr, int(ci)), out, seen)
+	}
+}
+
+func authCheckUnknownOutsideOnly(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	if syntax.KindOf(tr, x) == syntax.KIdent {
+		let nm = syntax.NodeText(p, x)
+		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *env, f, x, nm) {
+			let at = syntax.NodePos(p, x)
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, x)-at, "S104", "unknown name \(nm)")
+		}
+		return
+	}
+	if syntax.KindOf(tr, x) == syntax.KSelectorExpr {
+		authCheckUnknownOutsideOnly(cx, env, f, p, syntax.SelectorExprOf(tr, x).X, out, seen)
+		return
+	}
+	for ci in syntax.Children(tr, x, []uint32{}) {
+		authCheckUnknownOutsideOnly(cx, env, f, p, syntax.NodeAt(tr, int(ci)), out, seen)
+	}
+}
+
+func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	let imps = if f >= 0 && f < cx.fileImps.Len() { cx.fileImps[f] } else { Map[string, string]{} }
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(tr, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(tr, d)
+		let tname = syntax.NodeText(p, td.Name)
+		for j in 0..syntax.Len(td.Implements) {
+			let imp = syntax.Item(tr, td.Implements, j)
+			let head = authTypeHead(p, imp)
+			if syntax.KindOf(tr, head) != syntax.KSelectorExpr {
+				continue
+			}
+			let se = syntax.SelectorExprOf(tr, head)
+			if syntax.KindOf(tr, se.X) != syntax.KIdent {
+				continue
+			}
+			let pkg = syntax.NodeText(p, se.X)
+			let opName = syntax.NodeText(p, se.Sel)
+			let path = option.GetOr(imps.Get(pkg), "")
+			if path == "" {
+				continue
+			}
+			let di = option.GetOr(cx.depMap.Get(path), -1)
+			if di < 0 {
+				continue
+			}
+			let dep = cx.k.Deps[di]
+			let hidden = authFirstHiddenOp(dep, opName)
+			if hidden != "" {
+				let mut hasIssue = false
+				for issue in cx.k.FunctionClaimIssues {
+					if issue.File == f && issue.At == imp {
+						hasIssue = true
+						break
+					}
+				}
+				if !hasIssue {
+					let at = syntax.NodePos(p, imp)
+					let len = syntax.NodeEnd(p, imp) - at
+					let qual = syntax.SourceOf(p)[at : at+len]
+					authAddDiag(out, seen, f, at, len, "S106", "\(tname) does not implement \(qual): \(hidden) is an unexported operation of \(pkg).\(opName), so only a type of package \(pkg) implements it (types.md, Interface assignability 1)")
+				}
+			}
+		}
+	}
+}
+
+func authTypeHead(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let y = syntax.Unparen(p, x)
+	if syntax.KindOf(p.Tree, y) == syntax.KIndexExpr {
+		return syntax.Unparen(p, syntax.IndexExprOf(p.Tree, y).X)
+	}
+	y
+}
+
+func authOpNamesOfDep(dep expr.Dep, opTypeName string) (bool, []string) {
+	for r in dep.K.Recs {
+		if r.Op && r.Name == opTypeName {
+			let mut out = []string{}
+			for fd in r.Fields {
+				out = out.Append(fd.Name)
+			}
+			return (true, out)
+		}
+	}
+	for p in dep.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(tr, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(tr, d)
+			if syntax.NodeText(p, td.Name) != opTypeName {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				if syntax.KindOf(tr, sp) == syntax.KInterfaceType {
+					let it = syntax.InterfaceTypeOf(tr, sp)
+					let mut out = []string{}
+					let mut isOp = false
+					for i in 0..syntax.Len(it.Members) {
+						let m = syntax.Item(tr, it.Members, i)
+						if syntax.KindOf(tr, m) == syntax.KField {
+							let fd = syntax.FieldOf(tr, m)
+							if has(fd.Type) && syntax.Len(fd.Names) == 1 {
+								isOp = true
+								out = out.Append(syntax.NodeText(p, syntax.Item(tr, fd.Names, 0)))
+							}
+						}
+					}
+					if isOp {
+						return (true, out)
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	(false, []string{})
+}
+
+func authFirstHiddenOp(dep expr.Dep, opTypeName string) string {
+	let (isOp, ops) = authOpNamesOfDep(dep, opTypeName)
+	if !isOp {
+		return ""
+	}
+	for op in ops {
+		if !authIsExported(op) {
+			return op
+		}
+	}
+	""
+}
+
+// ============================================================
+// Pass 2: Cross-package field/operation visibility and host authority
+// ============================================================
+
+func authSeedFns(cx authCx, env mut authEnv) {
+	for fn in cx.k.Fns {
+		if !expr.IsOwn(fn) {
+			continue
+		}
+		let ops = store.OperandsOf(env.s, fn.Sig)
+		for i, no in fn.Names {
+			if i >= ops.Len()-3 {
+				break
+			}
+			match dense.Unpack(no) {
+			case option.Some{nm}:
+				let pn = bind.PNodeOf(cx.k.Ps, fn.File, nm)
+				env.localTypes[dense.Index(pn)] = ops[i]
+			case option.None:
+			}
+		}
+	}
+}
+
+func authSeedLets(cx authCx, env mut authEnv) {
+	for d in cx.k.Deps {
+		for lt in d.K.Lets {
+			let ported = authPortType(&env.s, cx.k, d, lt.T)
+			match ported {
+			case option.Some{pt}:
+				env.depLetTys["\(d.Path)\u0000\(lt.Name)"] = pt
+			case option.None:
+			}
+		}
+	}
+	for f, p in cx.k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(tr, d) != syntax.KVarDecl {
+				continue
+			}
+			let vd = syntax.VarDeclOf(tr, d)
+			if syntax.KindOf(tr, vd.Spec) != syntax.KVarSpec {
+				continue
+			}
+			let vs = syntax.VarSpecOf(tr, vd.Spec)
+			if syntax.Len(vs.Names) == 0 {
+				continue
+			}
+			let tyOpt = if has(vs.Type) {
+				match dense.Unpack(vs.Type) {
+				case option.Some{tn}:
+					let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, []string{}), tn)
+					if authValidType(env.s, r) { option.Some{r} } else { option.None }
+				case option.None:
+					option.None
+				}
+			} else {
+				option.None
+			}
+			match tyOpt {
+			case option.Some{wt}:
+				let nm = syntax.Item(tr, vs.Names, 0)
+				env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, nm))] = wt
+			case option.None:
+			}
+		}
+	}
+}
+
+// authTypesEnv is the resolver's view of file p at the current store; it
+// is built at each use, so no binding holds the store while it grows.
+func authTypesEnv(s store.Store, k expr.Pkg, p syntax.Parsed, tparams []string) types.Env {
+	types.NewEnv(s, k.Parsed, p, tparams, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+}
+
+func authValidType(s store.Store, t dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(s, t)
+	!(k == store.KBasic && store.ArgOf(s, t) == 0)
+}
+
+func authWalkFile(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(tr, d) {
+		case syntax.FuncDecl as fd:
+			match dense.Unpack(fd.Body) {
+			case option.Some{b}:
+				authWalkStmt(cx, env, f, p, b, []string{}, out, seen)
+			case option.None:
+			}
+		case syntax.TestDecl as td:
+			match dense.Unpack(td.Body) {
+			case option.Some{b}:
+				authWalkStmt(cx, env, f, p, b, []string{}, out, seen)
+			case option.None:
+			}
+		case syntax.LawDecl as ld:
+			match dense.Unpack(ld.Body) {
+			case option.Some{b}:
+				authWalkStmt(cx, env, f, p, b, []string{}, out, seen)
+			case option.None:
+			}
+		case syntax.VarDecl as vd:
+			if syntax.KindOf(tr, vd.Spec) == syntax.KVarSpec {
+				let vs = syntax.VarSpecOf(tr, vd.Spec)
+				match dense.Unpack(vs.Value) {
+				case option.Some{v}:
+					let vt = authWalkExpr(cx, env, f, p, v, []string{}, out, seen)
+					if !has(vs.Type) && syntax.Len(vs.Names) == 1 {
+						match vt {
+						case option.Some{ty}:
+							let nm = syntax.Item(tr, vs.Names, 0)
+							env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, nm))] = ty
+						case option.None:
+						}
+					}
+				case option.None:
+				}
+			}
+		case syntax.ContextDecl as cd:
+			authWalkContextBodyValues(cx, env, f, p, cd.Body, out, seen)
+		case _:
+		}
+	}
+}
+
+func authWalkContextBodyValues(cx authCx, env mut authEnv, f int, p syntax.Parsed, body dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, body) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			let e = syntax.Item(tr, cb.Entries, i)
+			if syntax.KindOf(tr, e) != syntax.KContextEntry {
+				continue
+			}
+			let ce = syntax.ContextEntryOf(tr, e)
+			match dense.Unpack(ce.Value) {
+			case option.Some{val}:
+				let _ = authWalkExpr(cx, env, f, p, val, []string{}, out, seen)
+			case option.None:
+			}
+		}
+	case _:
+	}
+}
+
+func authWalkStmt(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], tparams []string, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.BlockStmt as bs:
+		for i in 0..syntax.Len(bs.List) {
+			authWalkStmt(cx, env, f, p, syntax.Item(tr, bs.List, i), tparams, out, seen)
+		}
+	case syntax.DeclStmt as ds:
+		authWalkStmt(cx, env, f, p, ds.Decl, tparams, out, seen)
+	case syntax.VarDecl as vd:
+		authWalkStmt(cx, env, f, p, vd.Spec, tparams, out, seen)
+	case syntax.VarSpec as vs:
+		let mut ann option.Option[dense.ID[store.TKey]] = option.None
+		match dense.Unpack(vs.Type) {
+		case option.Some{tn}:
+			let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), tn)
+			if authValidType(env.s, r) {
+				ann = option.Some{r}
+			}
+		case option.None:
+		}
+		let mut rhsT option.Option[dense.ID[store.TKey]] = option.None
+		match dense.Unpack(vs.Value) {
+		case option.Some{val}:
+			rhsT = authWalkExpr(cx, env, f, p, val, tparams, out, seen)
+		case option.None:
+		}
+		let effT = if isSome(ann) { ann } else { rhsT }
+		match dense.Unpack(vs.Pattern) {
+		case option.Some{pat}:
+			authCheckPattern(cx, env, f, p, pat, effT, tparams, out, seen)
+		case option.None:
+			if syntax.Len(vs.Names) == 1 {
+				match effT {
+				case option.Some{ty}:
+					let nm = syntax.Item(tr, vs.Names, 0)
+					env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, nm))] = ty
+				case option.None:
+				}
+			}
+		}
+	case syntax.ExprStmt as es:
+		let _ = authWalkExpr(cx, env, f, p, es.X, tparams, out, seen)
+	case syntax.AssignStmt as asg:
+		let _ = authWalkExpr(cx, env, f, p, asg.Lhs, tparams, out, seen)
+		let _ = authWalkExpr(cx, env, f, p, asg.Rhs, tparams, out, seen)
+	case syntax.ReturnStmt as rs:
+		match dense.Unpack(rs.Result) {
+		case option.Some{r}:
+			let _ = authWalkExpr(cx, env, f, p, r, tparams, out, seen)
+		case option.None:
+		}
+	case syntax.IfStmt as ifs:
+		let _ = authWalkExpr(cx, env, f, p, ifs.Cond, tparams, out, seen)
+		authWalkStmt(cx, env, f, p, ifs.Body, tparams, out, seen)
+		match dense.Unpack(ifs.Else) {
+		case option.Some{el}:
+			authWalkStmt(cx, env, f, p, el, tparams, out, seen)
+		case option.None:
+		}
+	case syntax.SwitchStmt as sw:
+		let subjT = authWalkExpr(cx, env, f, p, sw.Tag, tparams, out, seen)
+		for i in 0..syntax.Len(sw.Clauses) {
+			let c = syntax.Item(tr, sw.Clauses, i)
+			if syntax.KindOf(tr, c) != syntax.KCaseClause {
+				continue
+			}
+			let cc = syntax.CaseClauseOf(tr, c)
+			for j in 0..syntax.Len(cc.List) {
+				authCheckPattern(cx, env, f, p, syntax.Item(tr, cc.List, j), subjT, tparams, out, seen)
+			}
+			for j in 0..syntax.Len(cc.Body) {
+				authWalkStmt(cx, env, f, p, syntax.Item(tr, cc.Body, j), tparams, out, seen)
+			}
+		}
+	case syntax.TypeSwitchStmt as ts:
+		let subjT = authWalkExpr(cx, env, f, p, ts.Subject, tparams, out, seen)
+		for i in 0..syntax.Len(ts.Clauses) {
+			let c = syntax.Item(tr, ts.Clauses, i)
+			if syntax.KindOf(tr, c) == syntax.KCaseClause {
+				let cc = syntax.CaseClauseOf(tr, c)
+				for j in 0..syntax.Len(cc.List) {
+					authCheckPattern(cx, env, f, p, syntax.Item(tr, cc.List, j), subjT, tparams, out, seen)
+				}
+				for j in 0..syntax.Len(cc.Body) {
+					authWalkStmt(cx, env, f, p, syntax.Item(tr, cc.Body, j), tparams, out, seen)
+				}
+			}
+		}
+	case syntax.ForStmt as fs:
+		match dense.Unpack(fs.Cond) {
+		case option.Some{c}:
+			let _ = authWalkExpr(cx, env, f, p, c, tparams, out, seen)
+		case option.None:
+		}
+		authWalkStmt(cx, env, f, p, fs.Body, tparams, out, seen)
+	case syntax.RangeStmt as rs:
+		let _ = authWalkExpr(cx, env, f, p, rs.X, tparams, out, seen)
+		authWalkStmt(cx, env, f, p, rs.Body, tparams, out, seen)
+	case syntax.AssertStmt as ast:
+		let _ = authWalkExpr(cx, env, f, p, ast.X, tparams, out, seen)
+	case syntax.DieStmt as ds:
+		let _ = authWalkExpr(cx, env, f, p, ds.X, tparams, out, seen)
+	case syntax.AlwaysStmt as asw:
+		let _ = authWalkExpr(cx, env, f, p, asw.X, tparams, out, seen)
+	case syntax.SometimesStmt as ss:
+		let _ = authWalkExpr(cx, env, f, p, ss.X, tparams, out, seen)
+	case _:
+	}
+}
+
+func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], tparams []string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.ParenExpr as pe:
+		return authWalkExpr(cx, env, f, p, pe.X, tparams, out, seen)
+	case syntax.Name:
+		let nm = syntax.NodeText(p, x)
+		let pn = bind.PNodeOf(cx.k.Ps, f, x)
+		match bind.ResolutionOf(cx.k.U, cx.k.Ps, pn) {
+		case bind.Declared as d:
+			match env.localTypes.Get(dense.Index(d.At)) {
+			case option.Some{ty}:
+				return option.Some{ty}
+			case option.None:
+			}
+		case bind.Outside:
+			if authCheckBarePreludeRecord(cx, env, f, p, x, nm, out, seen) {
+				return option.None
+			}
+		case _:
+		}
+		return option.None
+	case syntax.SelectorExpr as se:
+		if syntax.KindOf(tr, se.X) == syntax.KIdent && f >= 0 && f < cx.fileImps.Len() {
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
+			match cx.fileImps[f].Get(pkg) {
+			case option.Some{path}:
+				if path != "" {
+					let di = option.GetOr(cx.depMap.Get(path), -1)
+					if di >= 0 {
+						let d = cx.k.Deps[di]
+						if authCheckImportedBareRecord(cx, env, f, p, x, pkg, d, sel, out, seen) {
+							return option.None
+						}
+						match env.depLetTys.Get("\(path)\u0000\(sel)") {
+						case option.Some{lt}:
+							return option.Some{lt}
+						case option.None:
+						}
+					}
+					return option.None
+				}
+			case option.None:
+			}
+		}
+		let xtOpt = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
+		match xtOpt {
+		case option.Some{xt}:
+			let fieldName = syntax.NodeText(p, se.Sel)
+			return authCheckFieldAccess(cx, env, f, p, se.Sel, xt, fieldName, out, seen)
+		case option.None:
+			return option.None
+		}
+	case syntax.CallExpr as ce:
+		return authWalkCall(cx, env, f, p, x, ce, tparams, out, seen)
+	case syntax.CompositeLit as cl:
+		let mut litTy option.Option[dense.ID[store.TKey]] = option.None
+		match dense.Unpack(cl.Type) {
+		case option.Some{tn}:
+			let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), tn)
+			if authValidType(env.s, r) {
+				litTy = option.Some{r}
+			}
+		case option.None:
+		}
+		match dense.Unpack(cl.Base) {
+		case option.Some{b}:
+			let bt = authWalkExpr(cx, env, f, p, b, tparams, out, seen)
+			if !isSome(litTy) {
+				litTy = bt
+			}
+		case option.None:
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(tr, cl.Elts, i)
+			if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(tr, e)
+				match litTy {
+				case option.Some{rt}:
+					if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+						let fname = syntax.NodeText(p, kv.Key)
+						let _ = authCheckFieldAccess(cx, env, f, p, kv.Key, rt, fname, out, seen)
+					}
+				case option.None:
+				}
+				let _ = authWalkExpr(cx, env, f, p, kv.Value, tparams, out, seen)
+			} else {
+				let _ = authWalkExpr(cx, env, f, p, e, tparams, out, seen)
+			}
+		}
+		return litTy
+	case syntax.FuncLit as fl:
+		authWalkStmt(cx, env, f, p, fl.Body, tparams, out, seen)
+		return option.None
+	case syntax.ContextLit as cl:
+		authWalkContextBodyValues(cx, env, f, p, cl.Body, out, seen)
+		return option.None
+	case syntax.UnaryExpr as ue:
+		let xt = authWalkExpr(cx, env, f, p, ue.X, tparams, out, seen)
+		if syntax.TokKind(p, ue.Op) == syntax.And {
+			match xt {
+			case option.Some{t}:
+				return option.Some{store.TPointer(&env.s, t)}
+			case option.None:
+			}
+		}
+		return xt
+	case syntax.TryExpr as te:
+		return authWalkExpr(cx, env, f, p, te.X, tparams, out, seen)
+	case syntax.CatchExpr as ce:
+		let xt = authWalkExpr(cx, env, f, p, ce.X, tparams, out, seen)
+		for i in 0..syntax.Len(ce.Arms) {
+			let arm = syntax.Item(tr, ce.Arms, i)
+			if syntax.KindOf(tr, arm) == syntax.KCatchArm {
+				let ca = syntax.CatchArmOf(tr, arm)
+				for j in 0..syntax.Len(ca.Body) {
+					authWalkStmt(cx, env, f, p, syntax.Item(tr, ca.Body, j), tparams, out, seen)
+				}
+			}
+		}
+		return xt
+	case syntax.IfStmt | syntax.SwitchStmt | syntax.TypeSwitchStmt | syntax.BlockStmt:
+		authWalkStmt(cx, env, f, p, x, tparams, out, seen)
+		return option.None
+	case syntax.BinaryExpr as be:
+		let _ = authWalkExpr(cx, env, f, p, be.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, env, f, p, be.Y, tparams, out, seen)
+		return option.None
+	case syntax.IndexExpr as ie:
+		let _ = authWalkExpr(cx, env, f, p, ie.X, tparams, out, seen)
+		for i in 0..syntax.Len(ie.Indices) {
+			let _ = authWalkExpr(cx, env, f, p, syntax.Item(tr, ie.Indices, i), tparams, out, seen)
+		}
+		return option.None
+	case syntax.SliceExpr as se:
+		let xt = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
+		match dense.Unpack(se.Low) {
+		case option.Some{l}:
+			let _ = authWalkExpr(cx, env, f, p, l, tparams, out, seen)
+		case option.None:
+		}
+		match dense.Unpack(se.High) {
+		case option.Some{h}:
+			let _ = authWalkExpr(cx, env, f, p, h, tparams, out, seen)
+		case option.None:
+		}
+		return xt
+	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			let _ = authWalkExpr(cx, env, f, p, syntax.Item(tr, te.Elts, i), tparams, out, seen)
+		}
+		return option.None
+	case syntax.InterpolatedString as is:
+		for i in 0..syntax.Len(is.Parts) {
+			let part = syntax.Item(tr, is.Parts, i)
+			if syntax.KindOf(tr, part) != syntax.KBasicLit {
+				let _ = authWalkExpr(cx, env, f, p, part, tparams, out, seen)
+			}
+		}
+		return option.None
+	case _:
+	}
+	option.None
+}
+
+func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode dense.ID[syntax.Node], ce syntax.CallExpr, tparams []string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
+	let _ = callNode
+	let tr = p.Tree
+	for i in 0..syntax.Len(ce.Args) {
+		let _ = authWalkExpr(cx, env, f, p, syntax.Item(tr, ce.Args, i), tparams, out, seen)
+	}
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{b}:
+		authWalkStmt(cx, env, f, p, b, tparams, out, seen)
+	case option.None:
+	}
+	let fun = syntax.Unparen(p, ce.Fun)
+	let fk = syntax.KindOf(tr, fun)
+	let funHead = if fk == syntax.KIndexExpr { syntax.Unparen(p, syntax.IndexExprOf(tr, fun).X) } else { fun }
+	let fhk = syntax.KindOf(tr, funHead)
+	if fhk == syntax.KIdent {
+		let nm = syntax.NodeText(p, funHead)
+		if types.IsKnownTypeName(env.s, authTypesEnv(env.s, cx.k, p, tparams), funHead) {
+			let convT = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), fun)
+			if authValidType(env.s, convT) {
+				return option.Some{convT}
+			}
+			return option.None
+		}
+		for fn in cx.k.Fns {
+			if expr.IsOwn(fn) && syntax.NodeText(cx.k.Parsed[fn.File], fn.Name) == nm {
+				return authSigResult(env.s, fn.Sig)
+			}
+		}
+		return option.None
+	}
+	if fhk == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, funHead)
+		if syntax.KindOf(tr, se.X) == syntax.KIdent && f >= 0 && f < cx.fileImps.Len() {
+			let pkg = syntax.NodeText(p, se.X)
+			let sel = syntax.NodeText(p, se.Sel)
+			match cx.fileImps[f].Get(pkg) {
+			case option.Some{path}:
+				if path != "" {
+					let di = option.GetOr(cx.depMap.Get(path), -1)
+					if di >= 0 {
+						let d = cx.k.Deps[di]
+						if authDepHasType(d, sel) {
+							let convT = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), fun)
+							if authValidType(env.s, convT) {
+								return option.Some{convT}
+							}
+							return option.None
+						}
+						for fn in d.K.Fns {
+							if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == sel {
+								match authSigResult(d.S, fn.Sig) {
+								case option.Some{rt}:
+									return authPortType(&env.s, cx.k, d, rt)
+								case option.None:
+								}
+							}
+						}
+					}
+					return option.None
+				}
+			case option.None:
+			}
+		}
+		let recvT = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
+		match recvT {
+		case option.Some{xt}:
+			let mname = syntax.NodeText(p, se.Sel)
+			authCheckMethodOrOpCall(cx, env, f, p, se.Sel, xt, mname, out, seen)
+		case option.None:
+		}
+	}
+	option.None
+}
+
+func authDepHasType(d expr.Dep, name string) bool {
+	for r in d.K.Recs {
+		if r.Name == name {
+			return true
+		}
+	}
+	match store.Lookup(d.S, name) {
+	case option.Some{decl}:
+		store.KindName(int(store.DeclOf(d.S, decl).Kind)) == "type"
+	case option.None:
+		false
+	}
+}
+
+func authSigResult(s store.Store, sig dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	if store.KindOfType(s, sig) != store.KSig {
+		return option.None
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return option.None
+	}
+	option.Some{ops[ops.Len()-3]}
+}
+
+func authPortType(s mut store.Store, k expr.Pkg, d expr.Dep, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let kind = store.KindOfType(d.S, t)
+	if kind == store.KBasic {
+		return option.Some{store.TBasic(s, store.ArgOf(d.S, t))}
+	}
+	if kind == store.KNamed {
+		let nm = store.TypeNameText(d.S, store.ArgOf(d.S, t))
+		match types.ImportRef(*s, k.Ifaces, d.Path, nm) {
+		case option.Some{xref}:
+			return option.Some{store.TInstance(s, xref, []dense.ID[store.TKey]{})}
+		case option.None:
+		}
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(d.S, t)
+		if int(o.Import) == 0 && int(o.Decl) < store.NumDecls(d.S) {
+			let nm = store.DeclText(d.S, int(o.Decl))
+			match types.ImportRef(*s, k.Ifaces, d.Path, nm) {
+			case option.Some{xref}:
+				let mut args = []dense.ID[store.TKey]{}
+				for a in store.OperandsOf(d.S, t) {
+					match authPortType(s, k, d, a) {
+					case option.Some{pa}:
+						args = args.Append(pa)
+					case option.None:
+						return option.None
+					}
+				}
+				return option.Some{store.TInstance(s, xref, args)}
+			case option.None:
+			}
+		}
+	}
+	if kind == store.KPointer {
+		let ops = store.OperandsOf(d.S, t)
+		if ops.Len() == 1 {
+			match authPortType(s, k, d, ops[0]) {
+			case option.Some{pe}:
+				return option.Some{store.TPointer(s, pe)}
+			case option.None:
+			}
+		}
+	}
+	option.None
+}
+
+func authCheckBarePreludeRecord(cx authCx, env mut authEnv, f int, p syntax.Parsed, node dense.ID[syntax.Node], name string, out mut []Diag, seen mut Map[string, bool]) bool {
+	let di = option.GetOr(cx.depMap.Get("prelude"), -1)
+	if di < 0 {
+		return false
+	}
+	let d = cx.k.Deps[di]
+	for r in d.K.Recs {
+		if r.Name == name && !r.Op && !r.Derived && authRecHasUnexportedField(r) {
+			let at = syntax.NodePos(p, node)
+			let msg = authAuthorityText(d, "prelude", name, true)
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, node)-at, "S114", msg)
+			return true
+		}
+	}
+	false
+}
+
+func authCheckImportedBareRecord(cx authCx, env mut authEnv, f int, p syntax.Parsed, node dense.ID[syntax.Node], pkgName string, d expr.Dep, recName string, out mut []Diag, seen mut Map[string, bool]) bool {
+	for r in d.K.Recs {
+		if r.Name == recName && !r.Op && !r.Derived && authRecHasUnexportedField(r) {
+			let at = syntax.NodePos(p, node)
+			let msg = authAuthorityText(d, pkgName, recName, d.Path == "prelude")
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, node)-at, "S114", msg)
+			return true
+		}
+	}
+	false
+}
+
+func authRecHasUnexportedField(r expr.Rec) bool {
+	for fd in r.Fields {
+		if !authIsExported(fd.Name) {
+			return true
+		}
+	}
+	false
+}
+
+func authAuthorityText(d expr.Dep, pkgName string, recName string, isPrelude bool) string {
+	let mut ways = []string{}
+	for fn in d.K.Fns {
+		if ways.Len() == 3 {
+			break
+		}
+		if !expr.IsOwn(fn) || fn.File < 0 || fn.File >= d.K.Parsed.Len() || d.K.Parsed[fn.File].Failed {
+			continue
+		}
+		if syntax.KindOf(d.K.Parsed[fn.File].Tree, fn.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if has(syntax.FuncDeclOf(d.K.Parsed[fn.File].Tree, fn.Decl).Recv) {
+			continue
+		}
+		let fnName = syntax.NodeText(d.K.Parsed[fn.File], fn.Name)
+		if !authIsExported(fnName) {
+			continue
+		}
+		match authSigResult(d.S, fn.Sig) {
+		case option.Some{res}:
+			let rkind = store.KindOfType(d.S, res)
+			let mut matched = false
+			if rkind == store.KNamed {
+				matched = store.TypeNameText(d.S, store.ArgOf(d.S, res)) == recName
+			} else if rkind == store.KInstance {
+				let ro = store.OriginOfType(d.S, res)
+				if int(ro.Import) == 0 && int(ro.Decl) < store.NumDecls(d.S) {
+					matched = store.DeclText(d.S, int(ro.Decl)) == recName
+				}
+			}
+			if matched {
+				let q = if isPrelude { fnName } else { "\(pkgName).\(fnName)" }
+				if !slices.Contains(ways, q) {
+					ways = ways.Append(q)
+				}
+			}
+		case option.None:
+		}
+	}
+	let head = "\(pkgName).\(recName) has an unexported field, so only package \(pkgName) builds it"
+	if ways.Len() == 0 {
+		return "\(head); no exported function of package \(pkgName) returns it"
+	}
+	if ways.Len() == 1 {
+		return "\(head); use \(ways[0])"
+	}
+	"\(head); use \(strings.Join(ways[0:ways.Len()-1], ", ")) or \(ways[ways.Len()-1])"
+}
+
+type authRecOrigin { found bool, depIdx int, pkgName string, rec expr.Rec, targs []dense.ID[store.TKey] }
+
+func authUnwrapToImportedRec(cx authCx, env mut authEnv, t0 dense.ID[store.TKey]) authRecOrigin {
+	let empty = authRecOrigin{found: false, depIdx: -1, pkgName: "", rec: expr.Rec{Name: "", Params: []string{}, Fields: []expr.Field{}, Op: false, Derived: false, Provider: false}, targs: []dense.ID[store.TKey]{}}
+	let mut t = t0
+	for _ in 0..16 {
+		if store.KindOfType(env.s, t) == store.KPointer {
+			let ops = store.OperandsOf(env.s, t)
+			if ops.Len() != 1 {
+				return empty
+			}
+			t = ops[0]
+			continue
+		}
+		let (path, recName, targs) = expr.ImportedRec(env.s, cx.k, t)
+		if recName != "" {
+			let di = option.GetOr(cx.depMap.Get(path), -1)
+			if di < 0 {
+				return empty
+			}
+			let d = cx.k.Deps[di]
+			let mut pkgName = path
+			for ifc in cx.k.Ifaces {
+				if ifc.Path == path {
+					pkgName = ifc.Name
+					break
+				}
+			}
+			for r in d.K.Recs {
+				if r.Name == recName {
+					return authRecOrigin{found: true, depIdx: di, pkgName: pkgName, rec: r, targs: targs}
+				}
+			}
+			let (isOp, opNames) = authOpNamesOfDep(d, recName)
+			if isOp {
+				let mut fds = []expr.Field{}
+				for on in opNames {
+					fds = fds.Append(expr.Field{Name: on, T: store.TBasic(&env.s, 0)})
+				}
+				return authRecOrigin{found: true, depIdx: di, pkgName: pkgName, rec: expr.Rec{Name: recName, Params: []string{}, Fields: fds, Op: true, Derived: false, Provider: false}, targs: targs}
+			}
+			return empty
+		}
+		match expr.Underlying(&env.s, cx.k, t) {
+		case option.Some{ut}:
+			t = ut
+		case option.None:
+			return empty
+		}
+	}
+	empty
+}
+
+func authCheckFieldAccess(cx authCx, env mut authEnv, f int, p syntax.Parsed, atNode dense.ID[syntax.Node], xt dense.ID[store.TKey], fieldName string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
+	let orig = authUnwrapToImportedRec(cx, env, xt)
+	if !orig.found || orig.rec.Op {
+		return option.None
+	}
+	let d = cx.k.Deps[orig.depIdx]
+	for fd in orig.rec.Fields {
+		if fd.Name == fieldName {
+			if !authIsExported(fieldName) {
+				let at = syntax.NodePos(p, atNode)
+				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, atNode)-at, "S104", "\(fieldName) is not an exported field of \(orig.pkgName).\(orig.rec.Name) (grammar.md, Visibility 2)")
+			}
+			match authPortType(&env.s, cx.k, d, fd.T) {
+			case option.Some{ft}:
+				if orig.targs.Len() == orig.rec.Params.Len() && orig.targs.Len() > 0 {
+					return option.Some{store.TSubst(&env.s, ft, orig.targs)}
+				}
+				return option.Some{ft}
+			case option.None:
+			}
+			return option.None
+		}
+	}
+	option.None
+}
+
+func authCheckMethodOrOpCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, selNode dense.ID[syntax.Node], xt dense.ID[store.TKey], name string, out mut []Diag, seen mut Map[string, bool]) {
+	if authIsExported(name) {
+		return
+	}
+	let orig = authUnwrapToImportedRec(cx, env, xt)
+	if !orig.found {
+		return
+	}
+	let d = cx.k.Deps[orig.depIdx]
+	if orig.rec.Op {
+		for fd in orig.rec.Fields {
+			if fd.Name == name {
+				let at = syntax.NodePos(p, selNode)
+				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, selNode)-at, "S104", "\(name) is not an exported operation of \(orig.pkgName).\(orig.rec.Name) (grammar.md, Visibility 3)")
+				return
+			}
+		}
+		return
+	}
+	for fd in orig.rec.Fields {
+		if fd.Name == name {
+			let at = syntax.NodePos(p, selNode)
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, selNode)-at, "S104", "\(name) is not an exported field of \(orig.pkgName).\(orig.rec.Name) (grammar.md, Visibility 2)")
+			return
+		}
+	}
+	for fn in d.K.Fns {
+		if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == name {
+			let at = syntax.NodePos(p, selNode)
+			let recvText = types.Text(env.s, cx.names, xt)
+			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, selNode)-at, "S104", "\(recvText) has no field or method \(name)")
+			return
+		}
+	}
+}
+
+func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat dense.ID[syntax.Node], subjT option.Option[dense.ID[store.TKey]], tparams []string, out mut []Diag, seen mut Map[string, bool]) {
+	let tr = p.Tree
+	match syntax.ViewOf(tr, pat) {
+	case syntax.CompositeLit as cl:
+		let mut patT = subjT
+		match dense.Unpack(cl.Type) {
+		case option.Some{tn}:
+			let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), tn)
+			if authValidType(env.s, r) {
+				patT = option.Some{r}
+			}
+		case option.None:
+		}
+		match patT {
+		case option.Some{rt}:
+			let orig = authUnwrapToImportedRec(cx, env, rt)
+			let elts = syntax.Len(cl.Elts)
+			if elts == 1 && syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) != syntax.KKeyValueExpr {
+				let e0 = syntax.Item(tr, cl.Elts, 0)
+				if orig.found && !orig.rec.Op && orig.rec.Fields.Len() == 1 && !authIsExported(orig.rec.Fields[0].Name) {
+					let fname = orig.rec.Fields[0].Name
+					let at = syntax.NodePos(p, e0)
+					authAddDiag(out, seen, f, at, syntax.NodeEnd(p, e0)-at, "S104", "\(fname) is not an exported field of \(orig.pkgName).\(orig.rec.Name) (grammar.md, Visibility 2)")
+				}
+				return
+			}
+			for i in 0..elts {
+				let e = syntax.Item(tr, cl.Elts, i)
+				if syntax.KindOf(tr, e) != syntax.KKeyValueExpr {
+					continue
+				}
+				let kv = syntax.KeyValueExprOf(tr, e)
+				let mut fieldT option.Option[dense.ID[store.TKey]] = option.None
+				if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+					let fname = syntax.NodeText(p, kv.Key)
+					fieldT = authCheckFieldAccess(cx, env, f, p, kv.Key, rt, fname, out, seen)
+				}
+				authCheckPattern(cx, env, f, p, kv.Value, fieldT, tparams, out, seen)
+			}
+		case option.None:
+		}
+	case syntax.AsPattern as ap:
+		authCheckPattern(cx, env, f, p, ap.X, subjT, tparams, out, seen)
+		match subjT {
+		case option.Some{st}:
+			env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, ap.Name))] = st
+		case option.None:
+		}
+	case syntax.OrPattern as op:
+		for i in 0..syntax.Len(op.Alts) {
+			authCheckPattern(cx, env, f, p, syntax.Item(tr, op.Alts, i), subjT, tparams, out, seen)
+		}
+	case syntax.ParenExpr as pe:
+		authCheckPattern(cx, env, f, p, pe.X, subjT, tparams, out, seen)
+	case syntax.Name:
+		match subjT {
+		case option.Some{st}:
+			let nm = syntax.NodeText(p, pat)
+			if nm != "_" {
+				env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, pat))] = st
+			}
+		case option.None:
+		}
+	case _:
+	}
+}
+
+func authCheckPair(libSrc string, mainSrc string) []string {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = expr.Dep{Path: "lib", S: sLib, K: kLib}
+
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
+	let mut out = []string{}
+	for d in authorityDiags(sMain, kMain) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+func authHas(ds []string, code string, sub string) bool {
+	for d in ds {
+		if strings.HasPrefix(d, "\(code):") && strings.Contains(d, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// AuthorityAndFieldVisibilityRefusalsHold covers all 4 sub-families of S104
+// authority, field/operation visibility, host authority, and TestAmbient rules,
+// plus positive intra-package and exported-access controls.
+law AuthorityAndFieldVisibilityRefusalsHold(seed int) {
+	let libSrc = "type Q { N int, units int }\nfunc ParseQ(n int) Q { Q{N: n, units: 1} }\ntype Open { A int }\ntype Ops { inner() int, Outer() int }\ntype Impl {} implements Ops\nfunc inner(_ Impl) int { 1 }\nfunc Outer(_ Impl) int { 2 }\nfunc MakeOps() Ops { Impl }\ntype G[T] { v T, N int }\nfunc NewG[T](v T) G[T] { G{v: v, N: 0} }\ntype Box[T] { val T }\nfunc NewBox[T](v T) Box[T] { Box{val: v} }\n"
+	let m = (seed%8 + 8) % 8
+	let useG = m%2 == 1
+	let fieldRead = authCheckPair(libSrc, "import lib\nfunc f(q lib.Q, g lib.G[int]) int { q.units + (if \(useG) { g.v } else { 0 }) }\n")
+	let fieldWrite = authCheckPair(libSrc, "import lib\nfunc f() { let mut q = lib.ParseQ(1)\n q.units = 2\n let _ = q }\n")
+	let fieldLit = authCheckPair(libSrc, "import lib\nfunc f() lib.Q { lib.Q{N: 1, units: 2} }\n")
+	let fieldUpd = authCheckPair(libSrc, "import lib\nfunc f() lib.Q { let q = lib.ParseQ(1)\n lib.Q{..q, units: 2} }\n")
+	let fieldPat = authCheckPair(libSrc, "import lib\nfunc f(q lib.Q) int { match q { case lib.Q{units: n}: n } }\n")
+	let fieldLetPat = authCheckPair(libSrc, "import lib\nfunc f(q lib.Q) int { let lib.Q{units: n} = q\n n }\n")
+	let fieldPosPat = authCheckPair(libSrc, "import lib\nfunc f(b lib.Box[int]) int { match b { case lib.Box{x}: x } }\n")
+	let fieldDef = authCheckPair(libSrc, "import lib\ntype M lib.Q\nfunc f(m M) int { m.units }\n")
+	let opHidden = authCheckPair(libSrc, "import lib\nfunc f(o lib.Ops) int { o.inner() }\n")
+	let genOpHidden = authCheckPair(libSrc+"type Peek[T] { peek() T }\nfunc peek(_ Impl) int { 1 }\n", "import lib\nfunc f(v lib.Peek[int]) int { v.peek() }\n")
+	let implHidden = authCheckPair(libSrc, "import lib\nfunc f(v lib.Impl) int { v.inner() }\n")
+	let sealedImpl = authCheckPair(libSrc, "import lib\ntype Mine {} implements lib.Ops\n")
+	let unkPkg = authCheckPair(libSrc, "func f(v lib.Impl) int { v.inner() }\n")
+	let bareHost = authCheckPair(libSrc, "import lib\nfunc f() lib.Q { lib.Q }\n")
+	let taOutside = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\nfunc f() { with onDisk {} }\n")
+	let taEmbed = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\nlet emb = context { onDisk }\n")
+	let taValue = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\ntest T { let v Context[int] = onDisk\n let _ = v }\n")
+	let untyped = authCheckPair(libSrc, "let Z\n")
+	let okExported = authCheckPair(libSrc, "import lib\nfunc f(q lib.Q, o lib.Ops, v lib.Impl) int { q.N + o.Outer() + v.Outer() }\n")
+	let okInside = authCheckPair(libSrc, "type Q { N int, units int }\nfunc f(q Q) int { q.units }\n")
+	let okInTest = authCheckPair(libSrc, "let onDisk = context needs TestAmbient {}\ntest T { with onDisk {} }\n")
+		authHas(fieldRead, "S104", "units is not an exported field of lib.Q") &&
+		(!useG || authHas(fieldRead, "S104", "v is not an exported field of lib.G")) &&
+		authHas(fieldWrite, "S104", "units is not an exported field of lib.Q") &&
+		authHas(fieldLit, "S104", "units is not an exported field of lib.Q") &&
+		authHas(fieldUpd, "S104", "units is not an exported field of lib.Q") &&
+		authHas(fieldPat, "S104", "units is not an exported field of lib.Q") &&
+		authHas(fieldLetPat, "S104", "units is not an exported field of lib.Q") &&
+		authHas(fieldPosPat, "S104", "val is not an exported field of lib.Box") &&
+		authHas(fieldDef, "S104", "units is not an exported field of lib.Q") &&
+		authHas(opHidden, "S104", "inner is not an exported operation of lib.Ops") &&
+		authHas(genOpHidden, "S104", "peek is not an exported operation of lib.Peek") &&
+		authHas(implHidden, "S104", "has no field or method inner") &&
+		authHas(sealedImpl, "S106", "so only a type of package lib implements it") &&
+		authHas(unkPkg, "S104", "unknown package lib") &&
+		authHas(bareHost, "S114", "lib.Q has an unexported field, so only package lib builds it; use lib.ParseQ") &&
+		authHas(taOutside, "S102", "context onDisk needs TestAmbient") &&
+		authHas(taEmbed, "S108", "context onDisk needs TestAmbient and is not embedded") &&
+		authHas(taValue, "S108", "a Context value cannot hold context onDisk") &&
+		authHas(untyped, "S108", "let Z needs a type or a value") &&
+		okExported.Len() == 0 &&
+		okInside.Len() == 0 &&
+		okInTest.Len() == 0
+}

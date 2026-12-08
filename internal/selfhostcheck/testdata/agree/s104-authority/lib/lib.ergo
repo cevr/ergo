@@ -1,0 +1,8 @@
+type Q { N int, units int }
+func ParseQ(n int) Q { Q{N: n, units: 1} }
+func priv(q Q) int   { q.units }
+type Ops { inner() int, Outer() int }
+type Impl {} implements Ops
+func inner(_ Impl) int { 1 }
+func Outer(_ Impl) int { 2 }
+func MakeOps() Ops     { Impl }

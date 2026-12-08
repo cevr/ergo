@@ -1,0 +1,4 @@
+// A die payload is no go.Any.
+func f(v go.Any) int defects {
+	die v
+}
