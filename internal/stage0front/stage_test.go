@@ -46,6 +46,14 @@ var importLine = regexp.MustCompile(`(?m)^import\s+(\S+)`)
 // counted from the files alone: the folders main reaches through the
 // import lines of their .ergo files, their files and bytes, and the std
 // packages reached the same way through std's sources.
+// bootstrapStd are the std packages checked above the universe as the
+// prelude's base (check.isBootstrapStd): std/time and std/strings import
+// option and core since 3ae7851eec (NO-PRELUDE), putting them in a
+// program's closure, and a check does not count them as its std work
+// (check.Work: "The prelude is not counted"; 79b74de12 made the snapshot's
+// decoded path skip them too). The reference counts what the check counts.
+var bootstrapStd = map[string]bool{"collections": true, "option": true, "core": true}
+
 type referenceCount struct {
 	files, bytes, packages int64
 	stdFiles, stdPackages  int64
@@ -64,7 +72,7 @@ func countReference(t *testing.T, root, module, main string) referenceCount {
 	var visitStd func(path string)
 	visitStd = func(path string) {
 		files, ok := stdlib.Package(path)
-		if !ok || stdSeen[path] {
+		if !ok || stdSeen[path] || bootstrapStd[path] {
 			return
 		}
 		stdSeen[path] = true

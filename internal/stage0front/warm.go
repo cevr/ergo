@@ -69,6 +69,10 @@ var warmEnv = map[string]bool{
 	"GOROOT": true, "GOTOOLCHAIN": true, "CGO_ENABLED": true,
 	"CGO_CFLAGS": true, "CGO_CPPFLAGS": true, "CGO_CXXFLAGS": true, "CGO_LDFLAGS": true,
 	"ERGO_GO": true, "ERGO_FALLBACK": true, schemata.SpecEnv: true, "ERGO_LAWCACHE": true, "ERGO_SHARED_FALLBACK": true,
+	// The land runner's check ratchet (scripts/land/land.sh: a batch that
+	// changes what the ratchet reads writes it again): a run under it reads
+	// a different agreement, so its value can change an answer.
+	"ERGO_WRITE_RATCHET": true,
 	// Location: caches, scratch, the store's own folder, reports and the
 	// run budget's scheduling.
 	"GOTMPDIR": false, "GOCACHE": false, "GOMODCACHE": false, "GOPATH": false, "GOENV": false,

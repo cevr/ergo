@@ -3,6 +3,7 @@ package snapshot
 import (
 	"encoding/binary"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/cevr/ergo/internal/stage0/check"
@@ -81,6 +82,13 @@ func NewUserExport(importers ...any) (u *UserExport, err error) {
 		return nil, err
 	}
 	e := newEncoder()
+	// The first importer is the check's own: a checker the codec cannot
+	// name whose importer has its type (one an earlier check left on std)
+	// is written as its slot (snapshot.go, checkImporter).
+	if len(importers) > 0 {
+		e.checkImpType = reflect.TypeOf(importers[0])
+		e.checkImpSlot = uint64(len(externals()))
+	}
 	importers = withGoBindings(importers)
 	for i, imp := range importers {
 		e.ext[imp] = uint64(len(externals()) + i)
