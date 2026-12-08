@@ -1,6 +1,6 @@
 import compiler/ir
 import compiler/native
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nativeplan
 import option
 import slices
@@ -230,8 +230,8 @@ func refuseStop(units []native.Unit, st frontStop) []native.Unit fails nativepla
 // signature the native route does not take) builds to the same objects as
 // the program without it, or both are refused alike.
 law UnreachedNeverChangesTheBuild(k uint16) {
-	let kind = agree.Kinds()[int(k)%agree.Kinds().Len()]
-	let src = agree.Source(kind, int(k)/agree.Kinds().Len()) + "\ntype Store {\n\tCount() int,\n}\n"
+	let kind = agreegen.Kinds()[int(k)%agreegen.Kinds().Len()]
+	let src = agreegen.Source(kind, int(k)/agreegen.Kinds().Len()) + "\ntype Store {\n\tCount() int,\n}\n"
 	let ext = src + "\nfunc unreached(n int) int needs Store {\n\tStore.Count() + n\n}\n"
 	let want = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
 	case nativeplan.NotLowered as n:
