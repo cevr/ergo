@@ -54,16 +54,22 @@ type declFact {
 	claims    []dense.ID[store.TKey],
 }
 
+// errImportRef is one imported type an error row of a package names: the
+// index of its import among the package's imports (Pkg.Ifaces, 1-based) and
+// the declaration's index in that import's interface.
+type errImportRef { imp uint32, decl uint32 }
+
 type typeFacts {
-	decls     []declFact,
-	fnCons    [][]paramCons,
-	fnLaw     []bool,
-	testOrLaw []bool,
-	errDecls  []bool,
+	decls      []declFact,
+	fnCons     [][]paramCons,
+	fnLaw      []bool,
+	testOrLaw  []bool,
+	errDecls   []bool,
+	errImports []errImportRef,
 }
 
 func emptyTypeFacts() typeFacts {
-	typeFacts{decls: []declFact{}, fnCons: [][]paramCons{}, fnLaw: []bool{}, testOrLaw: []bool{}, errDecls: []bool{}}
+	typeFacts{decls: []declFact{}, fnCons: [][]paramCons{}, fnLaw: []bool{}, testOrLaw: []bool{}, errDecls: []bool{}, errImports: []errImportRef{}}
 }
 
 func basicOrdOf(s store.Store, t dense.ID[store.TKey]) int {
@@ -536,10 +542,11 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	for _ in 0..nDecls {
 		errDecls = errDecls.Append(false)
 	}
+	let mut errImports = []errImportRef{}
 	for f in fns {
 		match sigErrors(*s, f.Sig) {
 		case option.Some{Value: er}:
-			markErrTypes(*s, &errDecls, er)
+			markErrTypes(*s, &errDecls, &errImports, er)
 		case option.None:
 		}
 	}
@@ -547,7 +554,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 		for m in r.Members {
 			match sigErrors(*s, m.Sig) {
 			case option.Some{Value: er}:
-				markErrTypes(*s, &errDecls, er)
+				markErrTypes(*s, &errDecls, &errImports, er)
 			case option.None:
 			}
 		}
@@ -564,16 +571,21 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 				for j in 0..syntax.Len(er.Types) {
 					let et = types.Resolve(s, baseEnv, syntax.Item(p.Tree, er.Types, j))
 					if !isInvalidT(*s, et) {
-						markErrTypes(*s, &errDecls, et)
+						markErrTypes(*s, &errDecls, &errImports, et)
 					}
 				}
 			}
 		}
 	}
-	typeFacts{decls: decls, fnCons: fnCons, fnLaw: fnLaw, testOrLaw: testOrLaw, errDecls: errDecls}
+	typeFacts{decls: decls, fnCons: fnCons, fnLaw: fnLaw, testOrLaw: testOrLaw, errDecls: errDecls, errImports: errImports}
 }
 
-func markErrTypes(s store.Store, errDecls mut []bool, root dense.ID[store.TKey]) {
+// markErrTypes records that the error row value root names each of its
+// elements: a local declaration in errDecls, an imported one in errImports
+// (a row of this package, types.md, Error types 1). A row value is its
+// operands; any other type is named as it resolves, and IsErrorType counts
+// only the structs among them.
+func markErrTypes(s store.Store, errDecls mut []bool, errImports mut []errImportRef, root dense.ID[store.TKey]) {
 	let mut stack = []dense.ID[store.TKey]{root}
 	for stack.Len() > 0 {
 		let cur = stack[stack.Len()-1]
@@ -593,6 +605,8 @@ func markErrTypes(s store.Store, errDecls mut []bool, root dense.ID[store.TKey])
 				if di >= 0 && di < (*errDecls).Len() {
 					(*errDecls)[di] = true
 				}
+			} else if !namesImport(*errImports, ref) {
+				*errImports = (*errImports).Append(errImportRef{imp: ref.Import, decl: ref.Decl})
 			}
 		case option.None:
 		}
@@ -681,6 +695,85 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 		}
 	}
 	steps > 0
+}
+
+// IsErrorType is whether ty, the type of a value, is an error type of
+// package k (types.md, Error types 1-2): a struct named by an error row of k
+// (a local declaration, or one of k's imports, errDecls and errImports), a
+// struct named by an error row of the package that declares it (Stage 0's
+// collectBodyErrorRows and isErrorValue: p.IsErrorType at OwnerProduction),
+// the prelude's Error, or go.Error. A union is no error type, even one a row
+// names: a row names its variants, each a struct (decl.go errorRowHead and
+// namedRowHeads), and Stage 0 asks isErrorValue of the value's own type.
+func IsErrorType(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let u = infer.Unmarked(s, ty)
+	match typeDeclIdentity(s, k, u) {
+	case option.Some{Value: id}:
+		if (id.Path == "go" || id.Path == "prelude") && id.Name == "Error" {
+			return true
+		}
+	case option.None:
+	}
+	match lookupTypeDeclRef(s, k, u) {
+	case option.Some{Value: ref}:
+		if ref.Import == uint32(0) {
+			let di = int(ref.Decl)
+			return di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] && di < k.facts.decls.Len() && k.facts.decls[di].isStruct
+		}
+		importedErrorType(s, k, ref)
+	case option.None:
+		false
+	}
+}
+
+// importedErrorType is whether the imported type ref is an error type of
+// package k: k's own error row names the struct, or the error rows of its
+// declaring package do (the row facts of the checked dependency). An import
+// with no checked package here answers only from k's row, and then only when
+// its interface declares no union there (a union is no error type, its
+// variants are).
+func importedErrorType(s store.Store, k Pkg, ref store.XRef) bool {
+	if ref.Import == uint32(0) || int(ref.Import) > k.Ifaces.Len() {
+		return false
+	}
+	let ic = k.Ifaces[int(ref.Import)-1]
+	let owns = namesImport(k.facts.errImports, ref)
+	let di = depIdxForPath(k, ic.Path)
+	if di < 0 {
+		return owns && int(ref.Decl) < ic.Decls.Len() && ic.Decls[int(ref.Decl)].Variants.Len() == 0
+	}
+	let d = k.Deps[di]
+	let ddi = importDeclIndex(d, ic, int(ref.Decl))
+	if ddi < 0 || ddi >= d.K.facts.decls.Len() || !d.K.facts.decls[ddi].isStruct {
+		return false
+	}
+	owns || (ddi < d.K.facts.errDecls.Len() && d.K.facts.errDecls[ddi])
+}
+
+// importDeclIndex is the index of the declaration of import interface ic at
+// index decl in dependency d's own declarations, -1 when it has none (an
+// interface of reach, not of import).
+func importDeclIndex(d Dep, ic types.Iface, decl int) int {
+	if decl < 0 || decl >= ic.Decls.Len() {
+		return -1
+	}
+	match store.Lookup(d.S, ic.Decls[decl].Name) {
+	case option.Some{Value: dd}:
+		dense.Index(dd)
+	case option.None:
+		-1
+	}
+}
+
+// namesImport is whether ref is one of the imported types an error row of
+// the package names.
+func namesImport(imports []errImportRef, ref store.XRef) bool {
+	for r in imports {
+		if r.imp == ref.Import && r.decl == ref.Decl {
+			return true
+		}
+	}
+	false
 }
 
 func isBodyLaw(k Pkg, t Typer) bool {
