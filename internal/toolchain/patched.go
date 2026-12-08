@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -84,8 +85,10 @@ type PatchConfig struct {
 // the compile: the first build in a cache, once per release and patch.
 const BuildNote = "ergo: building the IR compiler for "
 
-// patchedSchema versions the artifact's key.
-const patchedSchema = "ergo-ir-patched-1"
+// patchedSchema versions the artifact's key: the second carries the
+// entry's hold file (irc.go, holdName), so entries of the first are
+// another key and never taken.
+const patchedSchema = "ergo-ir-patched-2"
 
 // Patch returns the release at c.Source with the patched compile, building
 // the compile first when the cache does not hold it. A release that
@@ -97,9 +100,20 @@ func Patch(c PatchConfig) (Patched, error) {
 		return Patched{}, err
 	}
 	source, release, port, inputs, unknown, key, dir, name, out, p := l.source, l.release, l.port, l.inputs, l.unknown, l.key, l.dir, l.name, l.out, l.p
+	// What this process takes stays until it ends: the hold excludes the
+	// entry's removal (evict, and the replacement below). It is taken
+	// after the entry proves itself, so a damaged entry nobody holds is
+	// still replaced; and taken again after a miss, for an entry that
+	// went between the check and the hold.
 	if entryProblem(out, key) == "" {
-		markUsed(dir, name)
-		return p, nil
+		fresh, err := takeHold(dir, name)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Patched{}, err
+		}
+		if err == nil && (!fresh || entryProblem(out, key) == "") {
+			markUsed(dir, name)
+			return p, nil
+		}
 	}
 	if !filepath.IsAbs(c.Cache) {
 		return Patched{}, fmt.Errorf("toolchain cache %q is not absolute", c.Cache)
@@ -114,6 +128,11 @@ func Patch(c PatchConfig) (Patched, error) {
 	defer unlock()
 	problem := entryProblem(out, key)
 	if problem == "" {
+		// Another process built it while this one missed it, or waited on
+		// the lock: the hold above, if any, is on the entry that is gone.
+		if err := retakeHold(dir, name); err != nil {
+			return Patched{}, err
+		}
 		markUsed(dir, name)
 		return p, nil
 	}
@@ -126,12 +145,24 @@ func Patch(c PatchConfig) (Patched, error) {
 		}
 	}
 	// An entry that is there but does not prove itself is replaced, and
-	// said so: never read, never kept.
+	// said so: never read, never kept. It is not replaced while a process
+	// holds it -- that process executes its compile -- and the call fails
+	// naming the entry instead: a wait would not end with that process.
 	if _, err := os.Lstat(out); err == nil {
+		release, free, err := freeHold(dir, name)
+		if err != nil {
+			return Patched{}, err
+		}
+		if !free {
+			release()
+			return Patched{}, fmt.Errorf("the IR compiler entry %s does not prove itself (%s) and a process is using it: it is replaced when that process ends", out, problem)
+		}
 		if c.Log != nil {
 			fmt.Fprintf(c.Log, "ergo: replacing the IR compiler %s: %s\n", name, problem)
 		}
-		if err := removeEntry(out); err != nil {
+		err = removeEntry(out)
+		release()
+		if err != nil {
 			return Patched{}, err
 		}
 	}
@@ -153,6 +184,11 @@ func Patch(c PatchConfig) (Patched, error) {
 	}
 	err = patchInto(tmp, source, port, build)
 	if err == nil {
+		// The entry's hold: a process takes the shared lock on it while it
+		// uses the entry (lock_unix.go).
+		err = os.WriteFile(filepath.Join(tmp, holdName), nil, 0o444)
+	}
+	if err == nil {
 		err = writeManifest(tmp, key, inputs)
 	}
 	if err == nil {
@@ -165,11 +201,18 @@ func Patch(c PatchConfig) (Patched, error) {
 	if err := os.Rename(tmp, out); err != nil {
 		removeEntry(tmp)
 		if entryProblem(out, key) == "" {
-			return p, nil // another build won the rename (no flock)
+			// Another build won the rename (no flock): take its entry.
+			if err := retakeHold(dir, name); err != nil {
+				return Patched{}, err
+			}
+			return p, nil
 		}
 		return Patched{}, err
 	}
 	verified.Store(out, true) // this process wrote and listed every file
+	if err := retakeHold(dir, name); err != nil {
+		return Patched{}, err
+	}
 	markUsed(dir, name)
 	// The root keeps the entries used last, and always this one: the
 	// current lock's (a removal that fails is left to the next build).

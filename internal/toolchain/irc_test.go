@@ -36,6 +36,13 @@ func ircDir(t *testing.T) string {
 // entryOf is the entry folder of a patched GOROOT.
 func entryOf(p Patched) string { return filepath.Dir(p.Root) }
 
+// releaseEntry drops this process's hold on p's entry, as the end of the
+// process that took it would.
+func releaseEntry(p Patched) {
+	entry := entryOf(p)
+	dropHold(filepath.Dir(entry), filepath.Base(entry))
+}
+
 // TestSharedEntryProvesItself: an entry is taken only when its manifest
 // names the key and each file has its digest (once a process); a missing
 // manifest or a changed file is a miss that rebuilds and replaces the
@@ -43,6 +50,9 @@ func entryOf(p Patched) string { return filepath.Dir(p.Root) }
 // catches: irc-digest-unchecked, irc-reads-without-manifest
 // (internal/toolchain/testdata/mutants.json).
 func TestSharedEntryProvesItself(t *testing.T) {
+	if !holds {
+		t.Skip("replacement needs a hold on this system")
+	}
 	var builds atomic.Int32
 	var log bytes.Buffer
 	c := PatchConfig{Cache: ircDir(t), Source: fakeRelease(t, "go1.27.0"), lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds), Log: &log}
@@ -73,6 +83,10 @@ func TestSharedEntryProvesItself(t *testing.T) {
 			return os.Remove(filepath.Join(entry, manifestName))
 		}},
 	} {
+		// The process that took the entry ends, and another process finds
+		// it damaged: the entry no process holds is a miss that replaces
+		// it.
+		releaseEntry(p)
 		if err := tc.spoil(entryOf(p)); err != nil {
 			t.Fatal(err)
 		}
@@ -124,6 +138,9 @@ func TestSharedKeyHoldsTheBuildEnvironment(t *testing.T) {
 // (an entry with no mark counts from its own time), and removes the rest.
 // Mutant it alone catches: irc-evicts-current.
 func TestSharedRootKeepsTheUsedLast(t *testing.T) {
+	if !holds {
+		t.Skip("eviction needs a hold on this system")
+	}
 	for seed := uint64(1); seed <= 20; seed++ {
 		r := rand.New(rand.NewPCG(seed, 7))
 		dir := ircDir(t)
