@@ -715,7 +715,7 @@ func detectByNamePair(lp LoadedProgram, ui int, typeName string, tKey dense.ID[s
 			continue
 		}
 		// Wire fails nothing.
-		if store.OperandsOf(u.S, ws[ws.Len() - 2]).Len() > 0 {
+		if store.OperandsOf(u.S, ws[ws.Len()-2]).Len() > 0 {
 			continue
 		}
 		if ws.Len() == 5 {
