@@ -111,12 +111,12 @@ func ReplySchema(op Op) json.Value {
 // its variants write. NoFailure conforms to nothing.
 func FailureSchema(f Failure) json.Value {
 	match f {
-	case RejectedFailure:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Rejected\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"Rejected: the spec cannot run; Reason says why.\"}")
-	case NoSuchJob:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSuchJob\"},\"id\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"id\"],\"description\":\"NoSuchJob: no job has the number.\"}")
 	case AlreadyDone:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyDone\"},\"id\":{\"type\":\"integer\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"_tag\",\"id\",\"state\"],\"description\":\"AlreadyDone: the job is in the terminal State, so a cancel has nothing to stop.\"}")
+	case NoSuchJob:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSuchJob\"},\"id\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"id\"],\"description\":\"NoSuchJob: no job has the number.\"}")
+	case RejectedFailure:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Rejected\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"Rejected: the spec cannot run; Reason says why.\"}")
 	}
 }
 
@@ -495,12 +495,12 @@ law ReplyFitsItsSchema(r Request, g Given) {
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
-		case RejectedFailure as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Rejected", json.Literal(rpc.Encode(failure.E))))
-		case NoSuchJob as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSuchJob", json.Literal(rpc.Encode(failure.E))))
 		case AlreadyDone as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyDone", json.Literal(rpc.Encode(failure.E))))
+		case NoSuchJob as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSuchJob", json.Literal(rpc.Encode(failure.E))))
+		case RejectedFailure as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Rejected", json.Literal(rpc.Encode(failure.E))))
 		}
 	}
 }

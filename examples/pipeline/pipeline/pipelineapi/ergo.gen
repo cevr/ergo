@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject pipeline/pipeline.Pipeline
 contract sha256:9551527a1455c9f7c1e837e99fbf827e9ac389f4f4a7265393bd017aac0ec26f
-digest sha256:5f0a598ae1b56489b74b14f5d98464cd03d30f5fc61a21835f90c59661493a76
+digest sha256:ceca219a0cd909fb64d3353dc54cde37990e0722ab94d61bacd95057abbb9a66

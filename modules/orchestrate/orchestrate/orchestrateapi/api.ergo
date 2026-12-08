@@ -771,42 +771,42 @@ func ReplySchema(op Op) json.Value {
 // its variants write. NoFailure conforms to nothing.
 func FailureSchema(f Failure) json.Value {
 	match f {
-	case NotFound:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFound\"},\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"kind\",\"id\"],\"description\":\"NotFound reports that a referenced entity does not exist.\"}")
 	case AlreadyExists:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyExists\"},\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"kind\",\"id\"],\"description\":\"AlreadyExists reports that an entity with the same ID already exists.\"}")
-	case InvalidTransition:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidTransition\"},\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"from\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"kind\",\"id\",\"from\",\"action\"],\"description\":\"InvalidTransition reports that an action is not valid from the entity's current status.\"}")
 	case CommandReused:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"CommandReused\"},\"id\":{\"type\":\"string\",\"description\":\"CommandID uniquely identifies one caller-submitted command for idempotency.\"}},\"required\":[\"_tag\",\"id\"],\"description\":\"CommandReused reports that an existing CommandID was resubmitted with a different payload.\"}")
+	case GitFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"GitFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"GitFailed reports that git could not answer: not on PATH, no checkout there, no such branch.\"}")
 	case InvalidInput:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidInput\"},\"field\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"field\",\"why\"],\"description\":\"InvalidInput reports that a command field failed pure domain validation.\"}")
-	case Unverified:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unverified\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"head\":{\"type\":\"string\"},\"missing\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"red\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"unit\",\"head\",\"missing\",\"red\"],\"description\":\"Unverified refuses a verdict at Head: the unit's required receipt kinds with no receipt at Head (Missing) and those whose latest receipt at Head did not exit 0 (Red).\"}")
-	case NotAcceptedHead:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAcceptedHead\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"accepted\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"unit\",\"accepted\",\"head\"],\"description\":\"NotAcceptedHead refuses landing a unit at a head other than the one it was accepted at.\"}")
-	case LaneHeld:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"LaneHeld\"},\"lane\":{\"type\":\"string\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"actor\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"lane\",\"unit\",\"actor\"],\"description\":\"LaneHeld refuses opening a unit on a lane that Unit, owned by Actor, holds while it is neither landed nor closed.\"}")
-	case NotOwner:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotOwner\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"owner\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"unit\",\"owner\",\"actor\"],\"description\":\"NotOwner refuses a mutation of Unit by Actor, who is not its Owner.\"}")
+	case InvalidTransition:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidTransition\"},\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"from\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"kind\",\"id\",\"from\",\"action\"],\"description\":\"InvalidTransition reports that an action is not valid from the entity's current status.\"}")
 	case LandingBusy:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"LandingBusy\"},\"actor\":{\"type\":\"string\"},\"since\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"actor\",\"since\"],\"description\":\"LandingBusy refuses a landing step while Actor holds the run's live landing lease, taken at Since.\"}")
-	case StaleHead:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"StaleHead\"},\"have\":{\"type\":\"string\"},\"want\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"have\",\"want\"],\"description\":\"StaleHead refuses a landing begun from Have while the run head is Want.\"}")
+	case LaneHeld:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"LaneHeld\"},\"lane\":{\"type\":\"string\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"actor\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"lane\",\"unit\",\"actor\"],\"description\":\"LaneHeld refuses opening a unit on a lane that Unit, owned by Actor, holds while it is neither landed nor closed.\"}")
+	case Malformed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Malformed\"},\"source\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"source\",\"reason\"],\"description\":\"Malformed is the failure when host telemetry input fails syntactic or invariant validation.\"}")
 	case NoLease:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoLease\"},\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"repo\",\"run\",\"actor\"],\"description\":\"NoLease refuses a landing step by Actor, who holds no live landing lease on the run (Repo, Run).\"}")
 	case NoProject:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoProject\"},\"dir\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"dir\",\"why\"],\"description\":\"NoProject refuses a call whose project cannot be told: Dir has no origin remote or one no project names, a repo no project row names, or a repo that is not the project of Dir. It writes nothing.\"}")
+	case NotAcceptedHead:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAcceptedHead\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"accepted\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"unit\",\"accepted\",\"head\"],\"description\":\"NotAcceptedHead refuses landing a unit at a head other than the one it was accepted at.\"}")
+	case NotFound:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFound\"},\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"kind\",\"id\"],\"description\":\"NotFound reports that a referenced entity does not exist.\"}")
+	case NotOwner:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotOwner\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"owner\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"unit\",\"owner\",\"actor\"],\"description\":\"NotOwner refuses a mutation of Unit by Actor, who is not its Owner.\"}")
+	case QueryUnsupported:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"QueryUnsupported\"},\"store\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"store\"],\"description\":\"QueryUnsupported is the refusal of a store that keeps no SQL tables to answer a query.\"}")
+	case StaleHead:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"StaleHead\"},\"have\":{\"type\":\"string\"},\"want\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"have\",\"want\"],\"description\":\"StaleHead refuses a landing begun from Have while the run head is Want.\"}")
 	case StoreFailed:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"StoreFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"StoreFailed reports a persistence or transaction failure outside pure domain logic.\"}")
 	case Unavailable:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unavailable\"},\"target\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"target\",\"reason\"],\"description\":\"Unavailable is the failure when a host resource or path cannot be read or queried from the operating system.\"}")
-	case Malformed:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Malformed\"},\"source\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"source\",\"reason\"],\"description\":\"Malformed is the failure when host telemetry input fails syntactic or invariant validation.\"}")
-	case QueryUnsupported:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"QueryUnsupported\"},\"store\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"store\"],\"description\":\"QueryUnsupported is the refusal of a store that keeps no SQL tables to answer a query.\"}")
-	case GitFailed:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"GitFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"GitFailed reports that git could not answer: not on PATH, no checkout there, no such branch.\"}")
+	case Unverified:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unverified\"},\"unit\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"}},\"required\":[\"repo\",\"run\",\"id\"],\"description\":\"UnitKey identifies one unit: its repository, its run and its name in the run.\"},\"head\":{\"type\":\"string\"},\"missing\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"red\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"unit\",\"head\",\"missing\",\"red\"],\"description\":\"Unverified refuses a verdict at Head: the unit's required receipt kinds with no receipt at Head (Missing) and those whose latest receipt at Head did not exit 0 (Red).\"}")
 	}
 }
 
@@ -10391,42 +10391,42 @@ law ReplyFitsItsSchema(r Request, g Given) {
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
-		case NotFound as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFound", json.Literal(rpc.Encode(failure.E))))
 		case AlreadyExists as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyExists", json.Literal(rpc.Encode(failure.E))))
-		case InvalidTransition as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidTransition", json.Literal(rpc.Encode(failure.E))))
 		case CommandReused as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("CommandReused", json.Literal(rpc.Encode(failure.E))))
+		case GitFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("GitFailed", json.Literal(rpc.Encode(failure.E))))
 		case InvalidInput as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidInput", json.Literal(rpc.Encode(failure.E))))
-		case Unverified as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unverified", json.Literal(rpc.Encode(failure.E))))
-		case NotAcceptedHead as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAcceptedHead", json.Literal(rpc.Encode(failure.E))))
-		case LaneHeld as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("LaneHeld", json.Literal(rpc.Encode(failure.E))))
-		case NotOwner as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotOwner", json.Literal(rpc.Encode(failure.E))))
+		case InvalidTransition as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidTransition", json.Literal(rpc.Encode(failure.E))))
 		case LandingBusy as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("LandingBusy", json.Literal(rpc.Encode(failure.E))))
-		case StaleHead as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("StaleHead", json.Literal(rpc.Encode(failure.E))))
+		case LaneHeld as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("LaneHeld", json.Literal(rpc.Encode(failure.E))))
+		case Malformed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Malformed", json.Literal(rpc.Encode(failure.E))))
 		case NoLease as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoLease", json.Literal(rpc.Encode(failure.E))))
 		case NoProject as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoProject", json.Literal(rpc.Encode(failure.E))))
+		case NotAcceptedHead as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAcceptedHead", json.Literal(rpc.Encode(failure.E))))
+		case NotFound as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFound", json.Literal(rpc.Encode(failure.E))))
+		case NotOwner as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotOwner", json.Literal(rpc.Encode(failure.E))))
+		case QueryUnsupported as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("QueryUnsupported", json.Literal(rpc.Encode(failure.E))))
+		case StaleHead as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("StaleHead", json.Literal(rpc.Encode(failure.E))))
 		case StoreFailed as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("StoreFailed", json.Literal(rpc.Encode(failure.E))))
 		case Unavailable as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unavailable", json.Literal(rpc.Encode(failure.E))))
-		case Malformed as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Malformed", json.Literal(rpc.Encode(failure.E))))
-		case QueryUnsupported as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("QueryUnsupported", json.Literal(rpc.Encode(failure.E))))
-		case GitFailed as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("GitFailed", json.Literal(rpc.Encode(failure.E))))
+		case Unverified as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unverified", json.Literal(rpc.Encode(failure.E))))
 		}
 	}
 }

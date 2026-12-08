@@ -430,76 +430,76 @@ func ReplySchema(op Op) json.Value {
 // its variants write. NoFailure conforms to nothing.
 func FailureSchema(f Failure) json.Value {
 	match f {
-	case Unauthenticated:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unauthenticated\"}},\"required\":[\"_tag\"]}")
-	case Gone:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}")
+	case AlreadyTask:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyTask\"}},\"required\":[\"_tag\"]}")
+	case AskClosed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AskClosed\"}},\"required\":[\"_tag\"]}")
+	case BoardArchived:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardArchived\"}},\"required\":[\"_tag\"]}")
+	case BoardNameTaken:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardNameTaken\"}},\"required\":[\"_tag\"]}")
 	case BoardNotFound:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardNotFound\"}},\"required\":[\"_tag\"]}")
-	case StoreFailed:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"StoreFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"StoreFailed reports an operational storage failure (crash, unavailable).\"}")
-	case Forbidden:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Forbidden\"},\"permission\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"permission\",\"channel\"]}")
-	case Invalid:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Invalid\"},\"field\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"field\",\"why\"]}")
 	case ChannelExists:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ChannelExists\"}},\"required\":[\"_tag\"]}")
 	case ChannelGranted:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ChannelGranted\"}},\"required\":[\"_tag\"]}")
-	case BoardArchived:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardArchived\"}},\"required\":[\"_tag\"]}")
-	case NotFound:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFound\"},\"what\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"what\"]}")
-	case TooLarge:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TooLarge\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"limit\"]}")
-	case SecretDetected:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SecretDetected\"},\"kind\":{\"type\":\"string\"},\"at\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"kind\",\"at\"]}")
-	case IdempotencyConflict:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"IdempotencyConflict\"}},\"required\":[\"_tag\"]}")
-	case ReservedLabel:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ReservedLabel\"},\"use\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"use\"]}")
-	case NewerMessage:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NewerMessage\"}},\"required\":[\"_tag\"]}")
-	case NotAuthor:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAuthor\"}},\"required\":[\"_tag\"]}")
-	case RevisionConflict:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"RevisionConflict\"}},\"required\":[\"_tag\"]}")
-	case LabelConflict:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"LabelConflict\"}},\"required\":[\"_tag\"]}")
-	case NotAsker:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAsker\"}},\"required\":[\"_tag\"]}")
-	case AskClosed:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AskClosed\"}},\"required\":[\"_tag\"]}")
-	case AlreadyTask:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyTask\"}},\"required\":[\"_tag\"]}")
-	case InvalidNeeds:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidNeeds\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]}")
-	case TaskOwnerUntrusted:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskOwnerUntrusted\"},\"owner\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"owner\"]}")
-	case PlanTooLarge:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PlanTooLarge\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"limit\"]}")
-	case TaskClaimedRefusal:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskClaimedRefusal\"}},\"required\":[\"_tag\"]}")
-	case TaskAssignedRefusal:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskAssignedRefusal\"}},\"required\":[\"_tag\"]}")
-	case TaskWaitingRefusal:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskWaitingRefusal\"}},\"required\":[\"_tag\"]}")
-	case TaskBlockedRefusal:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskBlockedRefusal\"}},\"required\":[\"_tag\"]}")
-	case TaskFinished:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskFinished\"}},\"required\":[\"_tag\"]}")
-	case NothingReady:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NothingReady\"}},\"required\":[\"_tag\"]}")
 	case ClaimLost:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ClaimLost\"}},\"required\":[\"_tag\"]}")
-	case TaskNotOwned:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskNotOwned\"}},\"required\":[\"_tag\"]}")
+	case Forbidden:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Forbidden\"},\"permission\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"permission\",\"channel\"]}")
+	case Gone:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}")
+	case IdempotencyConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"IdempotencyConflict\"}},\"required\":[\"_tag\"]}")
+	case Invalid:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Invalid\"},\"field\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"field\",\"why\"]}")
+	case InvalidNeeds:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidNeeds\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]}")
+	case LabelConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"LabelConflict\"}},\"required\":[\"_tag\"]}")
+	case NewerMessage:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NewerMessage\"}},\"required\":[\"_tag\"]}")
+	case NotAsker:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAsker\"}},\"required\":[\"_tag\"]}")
+	case NotAuthor:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAuthor\"}},\"required\":[\"_tag\"]}")
 	case NotBlocked:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotBlocked\"}},\"required\":[\"_tag\"]}")
 	case NotFailed:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFailed\"}},\"required\":[\"_tag\"]}")
-	case BoardNameTaken:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardNameTaken\"}},\"required\":[\"_tag\"]}")
+	case NotFound:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFound\"},\"what\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"what\"]}")
+	case NothingReady:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NothingReady\"}},\"required\":[\"_tag\"]}")
+	case PlanTooLarge:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PlanTooLarge\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"limit\"]}")
+	case ReservedLabel:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ReservedLabel\"},\"use\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"use\"]}")
+	case RevisionConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"RevisionConflict\"}},\"required\":[\"_tag\"]}")
+	case SecretDetected:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SecretDetected\"},\"kind\":{\"type\":\"string\"},\"at\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"kind\",\"at\"]}")
+	case StoreFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"StoreFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"StoreFailed reports an operational storage failure (crash, unavailable).\"}")
+	case TaskAssignedRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskAssignedRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskBlockedRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskBlockedRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskClaimedRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskClaimedRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskFinished:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskFinished\"}},\"required\":[\"_tag\"]}")
+	case TaskNotOwned:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskNotOwned\"}},\"required\":[\"_tag\"]}")
+	case TaskOwnerUntrusted:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskOwnerUntrusted\"},\"owner\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"owner\"]}")
+	case TaskWaitingRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskWaitingRefusal\"}},\"required\":[\"_tag\"]}")
+	case TooLarge:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TooLarge\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"limit\"]}")
+	case Unauthenticated:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unauthenticated\"}},\"required\":[\"_tag\"]}")
 	}
 }
 
@@ -5312,76 +5312,76 @@ law ReplyFitsItsSchema(r Request, g Given) {
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
-		case Unauthenticated as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unauthenticated", json.Literal(rpc.Encode(failure.E))))
-		case Gone as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Gone", json.Literal(rpc.Encode(failure.E))))
+		case AlreadyTask as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyTask", json.Literal(rpc.Encode(failure.E))))
+		case AskClosed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("AskClosed", json.Literal(rpc.Encode(failure.E))))
+		case BoardArchived as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardArchived", json.Literal(rpc.Encode(failure.E))))
+		case BoardNameTaken as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardNameTaken", json.Literal(rpc.Encode(failure.E))))
 		case BoardNotFound as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardNotFound", json.Literal(rpc.Encode(failure.E))))
-		case StoreFailed as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("StoreFailed", json.Literal(rpc.Encode(failure.E))))
-		case Forbidden as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Forbidden", json.Literal(rpc.Encode(failure.E))))
-		case Invalid as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Invalid", json.Literal(rpc.Encode(failure.E))))
 		case ChannelExists as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("ChannelExists", json.Literal(rpc.Encode(failure.E))))
 		case ChannelGranted as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("ChannelGranted", json.Literal(rpc.Encode(failure.E))))
-		case BoardArchived as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardArchived", json.Literal(rpc.Encode(failure.E))))
-		case NotFound as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFound", json.Literal(rpc.Encode(failure.E))))
-		case TooLarge as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TooLarge", json.Literal(rpc.Encode(failure.E))))
-		case SecretDetected as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("SecretDetected", json.Literal(rpc.Encode(failure.E))))
-		case IdempotencyConflict as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("IdempotencyConflict", json.Literal(rpc.Encode(failure.E))))
-		case ReservedLabel as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("ReservedLabel", json.Literal(rpc.Encode(failure.E))))
-		case NewerMessage as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NewerMessage", json.Literal(rpc.Encode(failure.E))))
-		case NotAuthor as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAuthor", json.Literal(rpc.Encode(failure.E))))
-		case RevisionConflict as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("RevisionConflict", json.Literal(rpc.Encode(failure.E))))
-		case LabelConflict as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("LabelConflict", json.Literal(rpc.Encode(failure.E))))
-		case NotAsker as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAsker", json.Literal(rpc.Encode(failure.E))))
-		case AskClosed as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("AskClosed", json.Literal(rpc.Encode(failure.E))))
-		case AlreadyTask as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyTask", json.Literal(rpc.Encode(failure.E))))
-		case InvalidNeeds as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidNeeds", json.Literal(rpc.Encode(failure.E))))
-		case TaskOwnerUntrusted as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskOwnerUntrusted", json.Literal(rpc.Encode(failure.E))))
-		case PlanTooLarge as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("PlanTooLarge", json.Literal(rpc.Encode(failure.E))))
-		case TaskClaimedRefusal as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskClaimedRefusal", json.Literal(rpc.Encode(failure.E))))
-		case TaskAssignedRefusal as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskAssignedRefusal", json.Literal(rpc.Encode(failure.E))))
-		case TaskWaitingRefusal as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskWaitingRefusal", json.Literal(rpc.Encode(failure.E))))
-		case TaskBlockedRefusal as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskBlockedRefusal", json.Literal(rpc.Encode(failure.E))))
-		case TaskFinished as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskFinished", json.Literal(rpc.Encode(failure.E))))
-		case NothingReady as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NothingReady", json.Literal(rpc.Encode(failure.E))))
 		case ClaimLost as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("ClaimLost", json.Literal(rpc.Encode(failure.E))))
-		case TaskNotOwned as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskNotOwned", json.Literal(rpc.Encode(failure.E))))
+		case Forbidden as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Forbidden", json.Literal(rpc.Encode(failure.E))))
+		case Gone as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Gone", json.Literal(rpc.Encode(failure.E))))
+		case IdempotencyConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("IdempotencyConflict", json.Literal(rpc.Encode(failure.E))))
+		case Invalid as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Invalid", json.Literal(rpc.Encode(failure.E))))
+		case InvalidNeeds as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidNeeds", json.Literal(rpc.Encode(failure.E))))
+		case LabelConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("LabelConflict", json.Literal(rpc.Encode(failure.E))))
+		case NewerMessage as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NewerMessage", json.Literal(rpc.Encode(failure.E))))
+		case NotAsker as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAsker", json.Literal(rpc.Encode(failure.E))))
+		case NotAuthor as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAuthor", json.Literal(rpc.Encode(failure.E))))
 		case NotBlocked as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotBlocked", json.Literal(rpc.Encode(failure.E))))
 		case NotFailed as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFailed", json.Literal(rpc.Encode(failure.E))))
-		case BoardNameTaken as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardNameTaken", json.Literal(rpc.Encode(failure.E))))
+		case NotFound as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFound", json.Literal(rpc.Encode(failure.E))))
+		case NothingReady as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NothingReady", json.Literal(rpc.Encode(failure.E))))
+		case PlanTooLarge as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("PlanTooLarge", json.Literal(rpc.Encode(failure.E))))
+		case ReservedLabel as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("ReservedLabel", json.Literal(rpc.Encode(failure.E))))
+		case RevisionConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("RevisionConflict", json.Literal(rpc.Encode(failure.E))))
+		case SecretDetected as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("SecretDetected", json.Literal(rpc.Encode(failure.E))))
+		case StoreFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("StoreFailed", json.Literal(rpc.Encode(failure.E))))
+		case TaskAssignedRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskAssignedRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskBlockedRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskBlockedRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskClaimedRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskClaimedRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskFinished as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskFinished", json.Literal(rpc.Encode(failure.E))))
+		case TaskNotOwned as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskNotOwned", json.Literal(rpc.Encode(failure.E))))
+		case TaskOwnerUntrusted as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskOwnerUntrusted", json.Literal(rpc.Encode(failure.E))))
+		case TaskWaitingRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskWaitingRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TooLarge as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TooLarge", json.Literal(rpc.Encode(failure.E))))
+		case Unauthenticated as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unauthenticated", json.Literal(rpc.Encode(failure.E))))
 		}
 	}
 }

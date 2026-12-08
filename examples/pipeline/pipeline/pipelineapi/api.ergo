@@ -112,18 +112,18 @@ func ReplySchema(op Op) json.Value {
 // its variants write. NoFailure conforms to nothing.
 func FailureSchema(f Failure) json.Value {
 	match f {
-	case WrongState:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"WrongState\"},\"status\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"status\",\"command\"],\"description\":\"WrongState: the run is not in a state that takes the command. Status names the state, Command the command.\"}")
-	case WrongStage:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"WrongStage\"},\"expected\":{\"type\":\"integer\"},\"got\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"expected\",\"got\"],\"description\":\"WrongStage: the command names a stage the run is not at.\"}")
-	case Closed:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Closed\"},\"status\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"status\"],\"description\":\"Closed: the run has ended; it takes no command.\"}")
 	case BadLength:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadLength\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"stages\"],\"description\":\"BadLength: a run has 1 to 9 stages.\"}")
+	case Closed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Closed\"},\"status\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"status\"],\"description\":\"Closed: the run has ended; it takes no command.\"}")
 	case NoSuchRun:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSuchRun\"},\"run\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"run\"],\"description\":\"NoSuchRun: no run has the name.\"}")
 	case Unavailable:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unavailable\"}},\"required\":[\"_tag\"],\"description\":\"Unavailable: the context does not run (it stopped).\"}")
+	case WrongStage:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"WrongStage\"},\"expected\":{\"type\":\"integer\"},\"got\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"expected\",\"got\"],\"description\":\"WrongStage: the command names a stage the run is not at.\"}")
+	case WrongState:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"WrongState\"},\"status\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"status\",\"command\"],\"description\":\"WrongState: the run is not in a state that takes the command. Status names the state, Command the command.\"}")
 	}
 }
 
@@ -651,18 +651,18 @@ law ReplyFitsItsSchema(r Request, g Given) {
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
-		case WrongState as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("WrongState", json.Literal(rpc.Encode(failure.E))))
-		case WrongStage as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("WrongStage", json.Literal(rpc.Encode(failure.E))))
-		case Closed as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("Closed", json.Literal(rpc.Encode(failure.E))))
 		case BadLength as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadLength", json.Literal(rpc.Encode(failure.E))))
+		case Closed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Closed", json.Literal(rpc.Encode(failure.E))))
 		case NoSuchRun as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSuchRun", json.Literal(rpc.Encode(failure.E))))
 		case Unavailable as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unavailable", json.Literal(rpc.Encode(failure.E))))
+		case WrongStage as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("WrongStage", json.Literal(rpc.Encode(failure.E))))
+		case WrongState as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("WrongState", json.Literal(rpc.Encode(failure.E))))
 		}
 	}
 }

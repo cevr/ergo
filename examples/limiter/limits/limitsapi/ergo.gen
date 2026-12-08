@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject limiter/limits.Limiter
 contract sha256:250bde175fb81ff064550e40c6d31e629f0ceae3f45f2ca00697a6f7e3105372
-digest sha256:6285a32264db3dad122bd852856a2de7bb8342e2023db62f2cca48d703acfaa8
+digest sha256:5e73a01c747cf05e7d8c9b462e620115f307f465de8e575af63028bb1dd6a36d
