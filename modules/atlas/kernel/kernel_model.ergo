@@ -1,55 +1,58 @@
 import github.com/cevr/ergo/modules/atlas/handle
 
-// KernelCellPhase represents the execution phase of a modeled code cell.
-type KernelCellPhase = CellIdle{} | CellRunning{} | CellCutHanded{} | CellFinished{}
+// KernelCellPhase represents the execution phase of a modeled code cell. A
+// cell is a task from its first step: CellRunning while its turn holds it,
+// CellTask once the turn handed it back at the hold and it runs on, then
+// CellFinished or CellCancelled.
+type KernelCellPhase = CellIdle{} | CellRunning{} | CellTask{} | CellFinished{} | CellCancelled{}
 
 // KernelModelState captures the full bounded state space from docs/specs/atlas/models/kernel/kernel.ergo.
 type KernelModelState {
-	Phase              KernelCellPhase,
-	CallADisp          handle.Disposition,
-	CallBDisp          handle.Disposition,
-	ShellOwner         handle.Deliverer,
-	CallWakeCount      int,
-	HandedWakeCount    int,
-	ShellWakeCount     int,
-	RanAfterUnfinished bool,
-	CallWaitSteps      int,
-	SkippedCut         bool,
-	OwnerAReloaded     bool,
-	OwnerBReloaded     bool,
-	Restored           bool,
-	BindingsLost       bool,
-	LostNoticeEmitted  bool,
-	LostNoticeLen      int,
-	WorkerSlotsUsed    int,
-	RootQueued         bool,
-	WorkerQueued       bool,
+	Phase             KernelCellPhase,
+	CallADisp         handle.Disposition,
+	CallBDisp         handle.Disposition,
+	ShellOwner        handle.Deliverer,
+	CallWakeCount     int,
+	HandedWakeCount   int,
+	ShellWakeCount    int,
+	TaskRan           bool,
+	CallWaitSteps     int,
+	SkippedCut        bool,
+	OwnerAReloaded    bool,
+	OwnerBReloaded    bool,
+	Restored          bool,
+	BindingsLost      bool,
+	LostNoticeEmitted bool,
+	LostNoticeLen     int,
+	WorkerSlotsUsed   int,
+	RootQueued        bool,
+	WorkerQueued      bool,
 }
 
 // KernelModelAction drives KernelRuntimeLifecycle exhaustive state exploration.
-type KernelModelAction = ActStartCell{} | ActWaitStep{} | ActFinishCell{} | ActHandOffCall{} | ActSettleCallA{} | ActSettleShell{} | ActReloadOwnerA{} | ActReloadOwnerB{} | ActRestoreClean{} | ActRestoreLost{} | ActAcquireWorkerMax{} | ActRunRootCell{}
+type KernelModelAction = ActStartCell{} | ActWaitStep{} | ActFinishCell{} | ActHandOffCall{} | ActSettleCallA{} | ActSettleShell{} | ActReloadOwnerA{} | ActReloadOwnerB{} | ActRestoreClean{} | ActRestoreLost{} | ActAcquireWorkerMax{} | ActRunRootCell{} | ActTaskStep{} | ActCancelCell{}
 
 func initKernelModel(_ bool) KernelModelState {
 	KernelModelState{
-		Phase:              CellIdle,
-		CallADisp:          handle.DispOpen,
-		CallBDisp:          handle.DispOpen,
-		ShellOwner:         handle.DelivererOf(handle.KindShell),
-		CallWakeCount:      0,
-		HandedWakeCount:    0,
-		ShellWakeCount:     0,
-		RanAfterUnfinished: false,
-		CallWaitSteps:      0,
-		SkippedCut:         false,
-		OwnerAReloaded:     false,
-		OwnerBReloaded:     false,
-		Restored:           false,
-		BindingsLost:       false,
-		LostNoticeEmitted:  false,
-		LostNoticeLen:      0,
-		WorkerSlotsUsed:    0,
-		RootQueued:         false,
-		WorkerQueued:       false,
+		Phase:             CellIdle,
+		CallADisp:         handle.DispOpen,
+		CallBDisp:         handle.DispOpen,
+		ShellOwner:        handle.DelivererOf(handle.KindShell),
+		CallWakeCount:     0,
+		HandedWakeCount:   0,
+		ShellWakeCount:    0,
+		TaskRan:           false,
+		CallWaitSteps:     0,
+		SkippedCut:        false,
+		OwnerAReloaded:    false,
+		OwnerBReloaded:    false,
+		Restored:          false,
+		BindingsLost:      false,
+		LostNoticeEmitted: false,
+		LostNoticeLen:     0,
+		WorkerSlotsUsed:   0,
+		RootQueued:        false,
+		WorkerQueued:      false,
 	}
 }
 
@@ -59,7 +62,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 		match s.Phase {
 		case CellIdle:
 			Stay[KernelModelState]{Next: KernelModelState{..s, Phase: CellRunning}}
-		case CellRunning, CellCutHanded, CellFinished:
+		case CellRunning, CellTask, CellFinished, CellCancelled:
 			Ignore
 		}
 	case ActWaitStep:
@@ -70,21 +73,35 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 				let handedA handle.Disposition = if handle.IsOpen(s.CallADisp) { handle.DispHanded } else { s.CallADisp }
 				Stay[KernelModelState]{Next: KernelModelState{
 					..s,
-					Phase:         CellCutHanded,
+					Phase:         CellTask,
 					CallADisp:     handedA,
 					CallWaitSteps: MaxCallWaitSteps(),
 				}}
 			} else {
 				Stay[KernelModelState]{Next: KernelModelState{..s, CallWaitSteps: nextSteps}}
 			}
-		case CellIdle, CellCutHanded, CellFinished:
+		case CellIdle, CellTask, CellFinished, CellCancelled:
 			Ignore
 		}
 	case ActFinishCell:
 		match s.Phase {
-		case CellRunning:
+		case CellRunning, CellTask:
 			Stay[KernelModelState]{Next: KernelModelState{..s, Phase: CellFinished}}
-		case CellIdle, CellCutHanded, CellFinished:
+		case CellIdle, CellFinished, CellCancelled:
+			Ignore
+		}
+	case ActTaskStep:
+		match s.Phase {
+		case CellTask:
+			Stay[KernelModelState]{Next: KernelModelState{..s, TaskRan: true}}
+		case CellIdle, CellRunning, CellFinished, CellCancelled:
+			Ignore
+		}
+	case ActCancelCell:
+		match s.Phase {
+		case CellRunning, CellTask:
+			Stay[KernelModelState]{Next: KernelModelState{..s, Phase: CellCancelled}}
+		case CellIdle, CellFinished, CellCancelled:
 			Ignore
 		}
 	case ActHandOffCall:
@@ -194,8 +211,15 @@ func kHandedNeverDoubleWakes(s KernelModelState) bool {
 	}
 }
 
-func kNoCodeAfterUnfinished(s KernelModelState) bool {
-	!s.RanAfterUnfinished
+// kRestRunsOnlyAsTheTask replaces NoCodeAfterUnfinished: the rest of a cell
+// past its hold does run, but only as the task the turn handed back, never in
+// the turn.
+func kRestRunsOnlyAsTheTask(s KernelModelState) bool {
+	if s.TaskRan {
+		s.CallWaitSteps == MaxCallWaitSteps() && s.Phase != CellRunning && s.Phase != CellIdle
+	} else {
+		true
+	}
 }
 
 func kCutBeforeNextWaitPastBound(s KernelModelState) bool {
@@ -207,7 +231,7 @@ func kCutBeforeNextWaitPastBound(s KernelModelState) bool {
 // cell runs at the bound and no call is left open behind the cut.
 func kNeverStallsPastStepBound(s KernelModelState) bool {
 	if s.CallWaitSteps >= MaxCallWaitSteps() {
-		s.Phase == CellCutHanded && !handle.IsOpen(s.CallADisp)
+		s.Phase != CellRunning && !handle.IsOpen(s.CallADisp)
 	} else {
 		true
 	}
@@ -218,7 +242,7 @@ func kDeliversExclusiveByKind(s KernelModelState) bool {
 }
 
 func kOtherOwnerReloadKeepsLiveCalls(s KernelModelState) bool {
-	if s.OwnerBReloaded && !s.OwnerAReloaded && s.CallWakeCount == 0 && s.Phase != CellCutHanded {
+	if s.OwnerBReloaded && !s.OwnerAReloaded && s.CallWakeCount == 0 && s.Phase != CellTask {
 		handle.IsOpen(s.CallADisp) || s.CallADisp == handle.DispHanded
 	} else {
 		true
@@ -241,7 +265,7 @@ func kRootNeverQueuesSlots(s KernelModelState) bool {
 func kAllInvariants(s KernelModelState) bool {
 		kHandleSettledToldOnce(s) &&
 		kHandedNeverDoubleWakes(s) &&
-		kNoCodeAfterUnfinished(s) &&
+		kRestRunsOnlyAsTheTask(s) &&
 		kCutBeforeNextWaitPastBound(s) &&
 		kNeverStallsPastStepBound(s) &&
 		kDeliversExclusiveByKind(s) &&
@@ -255,7 +279,13 @@ func kWitnessDetachedCallToldOnce(s KernelModelState) bool {
 }
 
 func kWitnessHandedOffToldOnce(s KernelModelState) bool {
-	s.Phase == CellCutHanded && s.CallADisp == handle.DispHanded && s.HandedWakeCount == 0 && s.ShellWakeCount == 1
+	s.Phase == CellTask && s.CallADisp == handle.DispHanded && s.HandedWakeCount == 0 && s.ShellWakeCount == 1
+}
+
+// kWitnessRestOfHandedCellEnds: a cell handed back at its hold runs the rest
+// of its code as the task and ends, which NoCodeAfterUnfinished forbade.
+func kWitnessRestOfHandedCellEnds(s KernelModelState) bool {
+	s.TaskRan && s.Phase == CellFinished
 }
 
 func kWitnessReloadBLeavesALive(s KernelModelState) bool {
@@ -266,14 +296,14 @@ func kWitnessLostBindingsToldOnce(s KernelModelState) bool {
 	s.Restored && s.BindingsLost && s.LostNoticeEmitted && s.LostNoticeLen > 0 && s.LostNoticeLen <= MaxLostBindingsNoticeChars()
 }
 
-// KernelRuntimeLifecycle proves all 9 always-laws and 4 sometimes-witnesses of docs/specs/atlas/models/kernel/kernel.ergo.
+// KernelRuntimeLifecycle proves all 9 always-laws and 5 sometimes-witnesses of docs/specs/atlas/models/kernel/kernel.ergo.
 type KernelRuntimeLifecycle machine[KernelModelState, KernelModelAction] {
 	initial: initKernelModel,
 	step:    stepKernelModel,
 
 	law HandleSettledToldOnce always kHandleSettledToldOnce,
 	law HandedNeverDoubleWakes always kHandedNeverDoubleWakes,
-	law NoCodeAfterUnfinished always kNoCodeAfterUnfinished,
+	law RestOfCellRunsOnlyAsTheTask always kRestRunsOnlyAsTheTask,
 	law CutBeforeNextWaitPastBound always kCutBeforeNextWaitPastBound,
 	law KernelNeverStallsPastStepBound always kNeverStallsPastStepBound,
 	law DeliversExclusiveByKind always kDeliversExclusiveByKind,
@@ -285,16 +315,17 @@ type KernelRuntimeLifecycle machine[KernelModelState, KernelModelAction] {
 	law HandedOffToldOnceByOwner sometimes kWitnessHandedOffToldOnce,
 	law ReloadBLeavesALive sometimes kWitnessReloadBLeavesALive,
 	law LostBindingsToldOnce sometimes kWitnessLostBindingsToldOnce,
+	law RestOfHandedCellEnds sometimes kWitnessRestOfHandedCellEnds,
 }
 
 // KernelMutantChecksRefuteBugs verifies all 9 kernel model mutants fail the invariant suite.
 law KernelMutantChecksRefuteBugs() {
 	let base = initKernelModel(false)
 	let doubleWakeUnfinished = KernelModelState{..base, CallADisp: handle.DispHanded, HandedWakeCount: 1}
-	let runAfterUnfinished = KernelModelState{..base, RanAfterUnfinished: true}
+	let runAfterUnfinished = KernelModelState{..base, Phase: CellRunning, TaskRan: true}
 	let skipCutAtBound = KernelModelState{..base, CallWaitSteps: MaxCallWaitSteps() + 1, SkippedCut: true}
 	let stallsAtBound = KernelModelState{..base, Phase: CellRunning, CallWaitSteps: MaxCallWaitSteps()}
-	let cutLeavesCallOpen = KernelModelState{..base, Phase: CellCutHanded, CallWaitSteps: MaxCallWaitSteps()}
+	let cutLeavesCallOpen = KernelModelState{..base, Phase: CellTask, CallWaitSteps: MaxCallWaitSteps()}
 	let registryStealsShell = KernelModelState{..base, ShellOwner: handle.DelivererRegistry}
 	let foreignOwnerRetires = KernelModelState{..base, OwnerBReloaded: true, OwnerAReloaded: false, CallADisp: handle.DispLost}
 	let cleanRestoreNotice = KernelModelState{..base, Restored: true, BindingsLost: false, LostNoticeEmitted: true, LostNoticeLen: 12}
@@ -308,4 +339,113 @@ law KernelMutantChecksRefuteBugs() {
 		!kAllInvariants(foreignOwnerRetires) &&
 		!kAllInvariants(cleanRestoreNotice) &&
 		!kAllInvariants(queueRootCell)
+}
+
+// TaskModelState is one cell's task in CellTaskLifecycle: a cell of at most
+// two host calls that may start one child and write one binding. Its log is
+// the calls it issued and settled; a restart rebuilds the task from it.
+type TaskModelState {
+	Phase          KernelCellPhase,
+	Handed         bool,
+	CallsIssued    int,
+	CallsSettled   int,
+	HostCalls      int,
+	Restarted      bool,
+	BindingWritten bool,
+	BindingShown   bool,
+	ChildStarted   bool,
+	ChildLive      bool,
+	EndPending     bool,
+	EndTold        int,
+}
+
+// TaskModelAction drives CellTaskLifecycle: the turn's hold, a host call's
+// issue and its answer, a binding, a child, the end, a cancel, a restart and
+// the delivery of the end.
+type TaskModelAction = TActStart{} | TActHold{} | TActIssueCall{} | TActSettleCall{} | TActWriteBinding{} | TActSpawnChild{} | TActChildEnds{} | TActEnd{} | TActCancel{} | TActRestart{} | TActDeliver{}
+
+func initTaskModel(_ bool) TaskModelState {
+	TaskModelState{Phase: CellIdle, Handed: false, CallsIssued: 0, CallsSettled: 0, HostCalls: 0, Restarted: false, BindingWritten: false, BindingShown: false, ChildStarted: false, ChildLive: false, EndPending: false, EndTold: 0}
+}
+
+func taskModelLive(s TaskModelState) bool {
+	match s.Phase {
+	case CellRunning, CellTask:
+		true
+	case CellIdle, CellFinished, CellCancelled:
+		false
+	}
+}
+
+func stepTaskModel(s TaskModelState, a TaskModelAction) Decision[TaskModelState, int] {
+	let live = taskModelLive(s)
+	match a {
+	case TActStart:
+		if s.Phase == CellIdle { Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellRunning}} } else { Ignore }
+	case TActHold:
+		if s.Phase == CellRunning { Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellTask, Handed: true}} } else { Ignore }
+	case TActIssueCall:
+		if live && s.CallsIssued == s.CallsSettled && s.CallsIssued < 2 {
+			Stay[TaskModelState]{Next: TaskModelState{..s, CallsIssued: s.CallsIssued + 1, HostCalls: s.HostCalls + 1}}
+		} else {
+			Ignore
+		}
+	case TActSettleCall:
+		if live && s.CallsIssued > s.CallsSettled { Stay[TaskModelState]{Next: TaskModelState{..s, CallsSettled: s.CallsSettled + 1}} } else { Ignore }
+	case TActWriteBinding:
+		if live && !s.BindingWritten { Stay[TaskModelState]{Next: TaskModelState{..s, BindingWritten: true}} } else { Ignore }
+	case TActSpawnChild:
+		if live && !s.ChildStarted { Stay[TaskModelState]{Next: TaskModelState{..s, ChildStarted: true, ChildLive: true}} } else { Ignore }
+	case TActChildEnds:
+		if s.ChildLive { Stay[TaskModelState]{Next: TaskModelState{..s, ChildLive: false}} } else { Ignore }
+	case TActEnd:
+		if live && s.CallsIssued == s.CallsSettled {
+			Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellFinished, BindingShown: s.BindingWritten, EndPending: s.Handed}}
+		} else {
+			Ignore
+		}
+	case TActCancel:
+		if live { Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellCancelled, ChildLive: false, EndPending: s.Handed}} } else { Ignore }
+	case TActRestart:
+		if s.Phase == CellTask && !s.Restarted { Stay[TaskModelState]{Next: TaskModelState{..s, Restarted: true}} } else { Ignore }
+	case TActDeliver:
+		if s.EndPending { Stay[TaskModelState]{Next: TaskModelState{..s, EndPending: false, EndTold: s.EndTold + 1}} } else { Ignore }
+	}
+}
+
+func tEndToldOnce(s TaskModelState) bool { s.EndTold <= 1 && !(s.EndPending && s.EndTold > 0) }
+
+func tEndOfHandedIsNeverLost(s TaskModelState) bool {
+	if s.Handed && (s.Phase == CellFinished || s.Phase == CellCancelled) { s.EndPending || s.EndTold == 1 } else { true }
+}
+
+func tCancelEndsChildren(s TaskModelState) bool { s.Phase != CellCancelled || !s.ChildLive }
+
+func tHostGetsEachCallOnce(s TaskModelState) bool { s.HostCalls == s.CallsIssued }
+
+func tBindingsShownOnlyAtEnd(s TaskModelState) bool { !s.BindingShown || (s.Phase == CellFinished && s.BindingWritten) }
+
+func tWitnessRestartedTaskEnds(s TaskModelState) bool {
+	s.Restarted && s.Phase == CellFinished && s.CallsSettled == 2 && s.HostCalls == 2 && s.BindingShown && s.EndTold == 1
+}
+
+func tWitnessCancelEndsChild(s TaskModelState) bool { s.Phase == CellCancelled && s.ChildStarted && s.EndTold == 1 }
+
+// CellTaskLifecycle is the model of a cell as a task: host calls are its only
+// effects and its log; the turn hands it back at the hold and it runs on; its
+// end is told once; cancel ends it and the child it started; a restart
+// rebuilds it from its log without a host call made twice; its bindings show
+// at its end only.
+type CellTaskLifecycle machine[TaskModelState, TaskModelAction] {
+	initial: initTaskModel,
+	step:    stepTaskModel,
+
+	law TaskEndToldOnce always tEndToldOnce,
+	law EndOfHandedTaskIsNeverLost always tEndOfHandedIsNeverLost,
+	law CancelEndsTheTaskAndItsChild always tCancelEndsChildren,
+	law HostGetsEachCallOnce always tHostGetsEachCallOnce,
+	law BindingsShownOnlyAtTheEnd always tBindingsShownOnlyAtEnd,
+
+	law RestartedTaskEndsToldOnce sometimes tWitnessRestartedTaskEnds,
+	law CancelEndsAStartedChild sometimes tWitnessCancelEndsChild,
 }

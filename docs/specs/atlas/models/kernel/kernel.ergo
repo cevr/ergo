@@ -1,4 +1,4 @@
-type Act = RunSyncCell{} | CallHitsUnfinished{} | RunLineAfterAwait{} | WaitHitsBound{} | RunExtraWaitPastBound{} | CutToHandle{} | DetachedAnswersUnfinished{} | RegistryWakeCall{} | OwnerWakeSpawned{} | RegistryClaimsShell{} | ReloadOwnerB{} | RestoreClean{} | RestoreLostBindings{} | RootWantsSlot{}
+type Act = RunSyncCell{} | CallHitsUnfinished{} | TaskRunsRest{} | WaitHitsBound{} | RunExtraWaitPastBound{} | CutToHandle{} | DetachedAnswersUnfinished{} | RegistryWakeCall{} | OwnerWakeSpawned{} | RegistryClaimsShell{} | ReloadOwnerB{} | RestoreClean{} | RestoreLostBindings{} | RootWantsSlot{}
 
 type World {
 	IsRoot             bool,
@@ -10,7 +10,8 @@ type World {
 	CallHanded         bool,
 	CallLetters        int,
 	OwnerLetters       int,
-	RanAfterUnfinished bool,
+	RestRanInTurn      bool,
+	TaskRanRest        bool,
 	MissedBoundCut     bool,
 	DelivererCollision bool,
 	OwnerACallLive     bool,
@@ -23,7 +24,7 @@ type World {
 
 let NoMutant = 0
 let DoubleWakeUnfinishedMutant = 1
-let RunAfterUnfinishedMutant = 2
+let RunRestInTurnMutant = 2
 let SkipCutAtBoundMutant = 3
 let RegistryStealsShellMutant = 4
 let ForeignReloadRetiresMutant = 5
@@ -42,7 +43,8 @@ func first() World {
 		CallHanded:         false,
 		CallLetters:        0,
 		OwnerLetters:       0,
-		RanAfterUnfinished: false,
+		RestRanInTurn:      false,
+		TaskRanRest:        false,
 		MissedBoundCut:     false,
 		DelivererCollision: false,
 		OwnerACallLive:     true,
@@ -68,20 +70,23 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 			return Ignore
 		}
 		w.AwaitedUnfinished = true
-		if mutant != RunAfterUnfinishedMutant {
+		if mutant != RunRestInTurnMutant {
 			w.CellActive = false
 			w.CutDone = true
 		}
 		return Enter{w}
-	case RunLineAfterAwait:
-		if !w.AwaitedUnfinished || !w.CellActive || w.RanAfterUnfinished {
+	case TaskRunsRest:
+		// The cell is a task: the code after an await that outlived the
+		// hold runs on as the task, never in the turn.
+		if !w.AwaitedUnfinished || w.TaskRanRest || w.RestRanInTurn {
 			return Ignore
 		}
-		if mutant == RunAfterUnfinishedMutant {
-			w.RanAfterUnfinished = true
+		if w.CellActive {
+			w.RestRanInTurn = true
 			return Enter{w}
 		}
-		return Ignore
+		w.TaskRanRest = true
+		return Enter{w}
 	case WaitHitsBound:
 		if !w.CellActive || w.WaitSpent >= 2 {
 			return Ignore
@@ -192,7 +197,7 @@ func step(s World, act Act, mutant int) Decision[World, string] {
 
 func handleSettledToldOnce(w World) bool          { w.CallLetters <= 1 && w.OwnerLetters <= 1 }
 func handedNeverDoubleWakes(w World) bool         { !(w.CallHanded && w.CallLetters > 0) }
-func noCodeAfterUnfinished(w World) bool          { !w.RanAfterUnfinished }
+func restRunsOnlyAsTheTask(w World) bool          { !w.RestRanInTurn }
 func cutBeforeNextWaitPastBound(w World) bool     { !w.MissedBoundCut }
 func deliversExclusiveByKind(w World) bool        { !w.DelivererCollision }
 func otherOwnerReloadKeepsLiveCalls(w World) bool { !w.ForeignCallRetired }
@@ -205,29 +210,30 @@ func neverStallsPastStepBound(w World) bool {
 	w.WaitSpent < 2 || (!w.CellActive && (w.CallHandleOpen || w.CallHanded || w.CallLetters > 0))
 }
 
-func brokeDoubleWake(w World) bool         { !handleSettledToldOnce(w) || !handedNeverDoubleWakes(w) }
-func brokeRanAfterUnfinished(w World) bool { !noCodeAfterUnfinished(w) }
-func brokeBoundCut(w World) bool           { !cutBeforeNextWaitPastBound(w) }
-func brokeDelivers(w World) bool           { !deliversExclusiveByKind(w) }
-func brokeForeignReload(w World) bool      { !otherOwnerReloadKeepsLiveCalls(w) }
-func brokeCleanNotice(w World) bool        { !cleanRestoreEmitsNoLostNotice(w) }
-func brokeRootQueue(w World) bool          { !rootNeverQueuesSlots(w) }
-func brokeStepBound(w World) bool          { !neverStallsPastStepBound(w) }
+func brokeDoubleWake(w World) bool    { !handleSettledToldOnce(w) || !handedNeverDoubleWakes(w) }
+func brokeRestInTurn(w World) bool    { !restRunsOnlyAsTheTask(w) }
+func brokeBoundCut(w World) bool      { !cutBeforeNextWaitPastBound(w) }
+func brokeDelivers(w World) bool      { !deliversExclusiveByKind(w) }
+func brokeForeignReload(w World) bool { !otherOwnerReloadKeepsLiveCalls(w) }
+func brokeCleanNotice(w World) bool   { !cleanRestoreEmitsNoLostNotice(w) }
+func brokeRootQueue(w World) bool     { !rootNeverQueuesSlots(w) }
+func brokeStepBound(w World) bool     { !neverStallsPastStepBound(w) }
 
 func detachedCallToldOnce(w World) bool     { w.CutDone && w.CallLetters == 1 && !w.CallHanded }
 func handedOffToldOnceByOwner(w World) bool { w.CallHanded && w.CallLetters == 0 && w.OwnerLetters == 1 }
 func reloadBLeavesALive(w World) bool       { !w.OwnerBCallLive && w.OwnerACallLive }
 func lostBindingsToldOnce(w World) bool     { w.LostNoticeEmitted && !w.CleanNoticeEmitted }
+func restOfHandedCellRuns(w World) bool     { w.TaskRanRest && w.CutDone }
 
-func design(s World, a Act) Decision[World, string]             { return step(s, a, NoMutant) }
-func mutDoubleWake(s World, a Act) Decision[World, string]      { return step(s, a, DoubleWakeUnfinishedMutant) }
-func mutAfterUnfinished(s World, a Act) Decision[World, string] { return step(s, a, RunAfterUnfinishedMutant) }
-func mutSkipCut(s World, a Act) Decision[World, string]         { return step(s, a, SkipCutAtBoundMutant) }
-func mutStealShell(s World, a Act) Decision[World, string]      { return step(s, a, RegistryStealsShellMutant) }
-func mutForeignReload(s World, a Act) Decision[World, string]   { return step(s, a, ForeignReloadRetiresMutant) }
-func mutCleanNotice(s World, a Act) Decision[World, string]     { return step(s, a, CleanNoticeMutant) }
-func mutQueueRoot(s World, a Act) Decision[World, string]       { return step(s, a, QueueRootMutant) }
-func mutSkipHandOff(s World, a Act) Decision[World, string]     { return step(s, a, SkipHandOffAtBoundMutant) }
+func design(s World, a Act) Decision[World, string]           { return step(s, a, NoMutant) }
+func mutDoubleWake(s World, a Act) Decision[World, string]    { return step(s, a, DoubleWakeUnfinishedMutant) }
+func mutRestInTurn(s World, a Act) Decision[World, string]    { return step(s, a, RunRestInTurnMutant) }
+func mutSkipCut(s World, a Act) Decision[World, string]       { return step(s, a, SkipCutAtBoundMutant) }
+func mutStealShell(s World, a Act) Decision[World, string]    { return step(s, a, RegistryStealsShellMutant) }
+func mutForeignReload(s World, a Act) Decision[World, string] { return step(s, a, ForeignReloadRetiresMutant) }
+func mutCleanNotice(s World, a Act) Decision[World, string]   { return step(s, a, CleanNoticeMutant) }
+func mutQueueRoot(s World, a Act) Decision[World, string]     { return step(s, a, QueueRootMutant) }
+func mutSkipHandOff(s World, a Act) Decision[World, string]   { return step(s, a, SkipHandOffAtBoundMutant) }
 
 type Design machine[World, Act] {
 	initial: first(),
@@ -235,7 +241,7 @@ type Design machine[World, Act] {
 
 	law HandleSettledToldOnce always handleSettledToldOnce,
 	law HandedNeverDoubleWakes always handedNeverDoubleWakes,
-	law NoCodeAfterUnfinished always noCodeAfterUnfinished,
+	law RestOfCellRunsOnlyAsTheTask always restRunsOnlyAsTheTask,
 	law CutBeforeNextWaitPastBound always cutBeforeNextWaitPastBound,
 	law KernelNeverStallsPastStepBound always neverStallsPastStepBound,
 	law DeliversExclusiveByKind always deliversExclusiveByKind,
@@ -247,6 +253,7 @@ type Design machine[World, Act] {
 	law HandedOffToldOnceByOwner sometimes handedOffToldOnceByOwner,
 	law ReloadBLeavesALive sometimes reloadBLeavesALive,
 	law LostBindingsToldOnce sometimes lostBindingsToldOnce,
+	law RestOfHandedCellRuns sometimes restOfHandedCellRuns,
 }
 
 type DoubleWakeUnfinished machine[World, Act] {
@@ -255,10 +262,10 @@ type DoubleWakeUnfinished machine[World, Act] {
 	law Breaks sometimes brokeDoubleWake,
 }
 
-type RunCodeAfterUnfinished machine[World, Act] {
+type RunRestInTurn machine[World, Act] {
 	initial: first(),
-	step:    mutAfterUnfinished,
-	law Breaks sometimes brokeRanAfterUnfinished,
+	step:    mutRestInTurn,
+	law Breaks sometimes brokeRestInTurn,
 }
 
 type SkipCutAtBound machine[World, Act] {
