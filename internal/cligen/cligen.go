@@ -26,7 +26,6 @@ package cligen
 import (
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 
@@ -54,39 +53,61 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 		return Files{}, fmt.Errorf("the cli package is written over the hub; run ergo gen api first")
 	}
 	pkgName := lastElem(path)
-	g := &gen{pkg: pkg, path: path, op: opName, imports: map[string]string{"flag": "flag", "io": "io", "json": "json", "prompt": "prompt", "rpc": "rpc", "slices": "slices", "strconv": "strconv", "strings": "strings", "term": "term"}}
-	g.importOf(pkg)
+	api := lastElem(apiPath)
+	imp := rpcgen.NewImports()
+	imp.AddFixedMap(map[string]string{"flag": "flag", "io": "io", "json": "json", "prompt": "prompt", "rpc": "rpc", "slices": "slices", "strconv": "strconv", "strings": "strings", "term": "term"})
+	imp.AddFixed(apiPath, api)
+	imp.SetContractPkg(pkg)
+	imp.SetContract(path, pkgName)
+	g := &gen{pkg: pkg, path: path, op: opName, imp: imp, api: api, reqQual: api + "."}
 	// The templates below write option.Some and option.None: the import is
 	// the package that declares the Option the checker gives a lookup.
-	if opt := check.PreludeType("Option"); opt != nil {
+	if opt := check.PreludeType("Option"); opt != nil && opt.Obj != nil {
 		g.importOf(opt.Obj.Pkg)
 	}
-	g.stdAPI = rpcgen.StdAPIName(g.imports)
-	g.imports["api"] = g.stdAPI
-	g.api = lastElem(apiPath)
-	g.reqQual = g.api + "."
-	g.imports[apiPath] = g.api
-	cmds := make([]*command, 0, len(ops))
-	names := map[string]string{}
+	seen := map[string]bool{}
 	for _, op := range ops {
-		c := g.command(op)
-		if g.err != nil {
-			return Files{}, g.err
+		for _, p := range op.Params {
+			collectCLIType(g, p.Type, seen)
 		}
-		if other, ok := names[c.name]; ok {
-			return Files{}, fmt.Errorf("%s.%s and %s.%s have one command name, %s", opName, other, opName, op.Name, c.name)
+		rpcgen.CollectType(op.Result, g.importOf)
+		for _, f := range op.Fails {
+			rpcgen.CollectType(f, g.importOf)
 		}
-		names[c.name] = op.Name
-		cmds = append(cmds, c)
 	}
+	imp.SetStdAPI()
+	imp.Resolve()
+	g.stdAPI = imp.StdAPI()
 	if err := g.checkNames(); err != nil {
 		return Files{}, err
 	}
-	body := g.file(pkgName, ops, cmds)
-	if g.err != nil {
-		return Files{}, g.err
+	var body string
+	for pass := 0; pass < 2; pass++ {
+		cmds := make([]*command, 0, len(ops))
+		names := map[string]string{}
+		for _, op := range ops {
+			c := g.command(op)
+			if g.err != nil {
+				return Files{}, g.err
+			}
+			if other, ok := names[c.name]; ok {
+				return Files{}, fmt.Errorf("%s.%s and %s.%s have one command name, %s", opName, other, opName, op.Name, c.name)
+			}
+			names[c.name] = op.Name
+			cmds = append(cmds, c)
+		}
+		body = g.file(pkgName, ops, cmds)
+		if g.err != nil {
+			return Files{}, g.err
+		}
+		if nextImp, retry := g.imp.RestrictUsed(body, true); retry {
+			g.imp = nextImp
+			g.stdAPI = nextImp.StdAPI()
+			continue
+		}
+		break
 	}
-	src := g.importBlock(body) + "\n" + body
+	src := rpcgen.ImportBlock(g.imp.Map(), body, true, true) + "\n" + body
 	out, err := rpcgen.Source(src)
 	if err != nil {
 		return Files{}, fmt.Errorf("cligen: cli.ergo does not format: %v\n%s", err, src)
@@ -105,9 +126,8 @@ type gen struct {
 	pkg  *check.Package
 	path string
 	op   string
-	// imports are every package the file may name, by path, with the
-	// name source uses for it.
-	imports map[string]string
+	// imp records every package the file may name and resolves name clashes.
+	imp *rpcgen.Imports
 	// api is the name the file uses for the hub's package; reqQual, api
 	// and a dot, qualifies Request's variants; stdAPI is the name of std
 	// api.
@@ -121,20 +141,55 @@ func (g *gen) fail(format string, args ...any) {
 	}
 }
 
+func collectCLIType(g *gen, t check.Type, seen map[string]bool) {
+	if t == nil {
+		return
+	}
+	switch u := t.(type) {
+	case *check.Named:
+		if a := u.Alias(); a != nil {
+			collectCLIType(g, a, seen)
+			return
+		}
+		g.importOf(u.Obj.Pkg)
+		for _, a := range u.TArgs {
+			collectCLIType(g, a, seen)
+		}
+		k := u.String()
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		switch under := u.Underlying().(type) {
+		case *check.Struct:
+			for _, f := range under.Fields {
+				collectCLIType(g, f.Type, seen)
+			}
+		case *check.Union:
+			for _, v := range under.Variants {
+				collectCLIType(g, v, seen)
+			}
+		}
+	case *check.Slice:
+		collectCLIType(g, u.Elem, seen)
+	case *check.Array:
+		collectCLIType(g, u.Elem, seen)
+	case *check.Map:
+		collectCLIType(g, u.Key, seen)
+		collectCLIType(g, u.Elem, seen)
+	case *check.Tuple:
+		for _, e := range u.Types {
+			collectCLIType(g, e, seen)
+		}
+	}
+}
+
 // importOf records p's import and is the name source uses for it.
 func (g *gen) importOf(p *check.Package) string {
 	if p == nil || p.Path == stdlib.PreludePath {
 		return ""
 	}
-	if p == g.pkg {
-		// The contract's package: checked as a root, the checker names
-		// it main; source imports it by its path.
-		name := lastElem(g.path)
-		g.imports[g.path] = name
-		return name
-	}
-	g.imports[p.Path] = p.Name
-	return p.Name
+	return g.imp.Of(p)
 }
 
 // expr is t written in source of the generated package.
@@ -703,7 +758,7 @@ var localName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile
 // shadow.
 func (g *gen) checkNames() error {
 	byName := map[string]string{}
-	for path, name := range g.imports {
+	for path, name := range g.imp.Map() {
 		if reserved()[name] || localName().MatchString(name) {
 			return fmt.Errorf("%s: the package %s is one the generated code names as a local; rename it", g.op, name)
 		}
@@ -959,39 +1014,3 @@ func (g *gen) signature(op rpcgen.Op) string {
 	}
 	return s
 }
-
-// importBlock imports each package the declarations text names.
-func (g *gen) importBlock(text string) string {
-	var code strings.Builder
-	for _, line := range strings.Split(text, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
-			code.WriteString(line + "\n")
-		}
-	}
-	// Names in string literals (usage texts) are not uses.
-	src := stringLit().ReplaceAllString(code.String(), `""`)
-	var paths []string
-	for p, name := range g.imports {
-		if regexp.MustCompile(`(^|[^A-Za-z0-9_.])` + regexp.QuoteMeta(name) + `\.`).MatchString(src) {
-			paths = append(paths, p)
-		}
-	}
-	sort.Slice(paths, func(i, j int) bool {
-		si, sj := !strings.Contains(paths[i], "/"), !strings.Contains(paths[j], "/")
-		if si != sj {
-			return si // std first
-		}
-		return paths[i] < paths[j]
-	})
-	var b strings.Builder
-	for _, p := range paths {
-		if name := g.imports[p]; name != lastElem(p) {
-			fmt.Fprintf(&b, "import %s %s\n", name, p)
-		} else {
-			fmt.Fprintf(&b, "import %s\n", p)
-		}
-	}
-	return b.String()
-}
-
-var stringLit = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`"(?:[^"\\]|\\.)*"`) }) // compiled on first use, not at process start (TestStartBuildsNoTables)

@@ -488,216 +488,239 @@ func GenerateCLI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	if apiPath == "" {
 		return GenError{Reason: "the cli package is written over the hub; run ergo gen api first"}
 	}
-	ResetScratch(sc)
 	let opName = st.OpName[sid]
 	let pkgPath = st.PkgPath[sid]
 	let pkgName = st.PkgName[sid]
-	let mut impPaths = []string{"flag", "io", "json", "prompt", "rpc", "slices", "strconv", "strings", "term", "option"}
-	let mut impNames = []string{"flag", "io", "json", "prompt", "rpc", "slices", "strconv", "strings", "term", "option"}
-	recordImport(&impPaths, &impNames, pkgPath, pkgName)
-	let stdAPI = StdAPIName(impPaths, impNames)
-	recordImport(&impPaths, &impNames, "api", stdAPI)
 	let api = LastElem(apiPath)
 	let reqQual = api + "."
-	recordImport(&impPaths, &impNames, apiPath, api)
+	let mut impSet = NewImportSet()
+	for fp in []string{"flag", "io", "json", "prompt", "rpc", "slices", "strconv", "strings", "term", "option"} {
+		AddFixedImport(&impSet, fp, fp)
+	}
+	AddFixedImport(&impSet, apiPath, api)
+	SetContractImport(&impSet, pkgPath, pkgName)
+	let impSt = int(st.ImportStart[sid])
+	let impEn = impSt + int(st.ImportLen[sid])
+	for ii in impSt..impEn {
+		AddDepImport(&impSet, st.ImportPaths[ii], LastElem(st.ImportPaths[ii]))
+	}
+	impSet = ImportSet{..impSet, NeedStdAPI: true}
+	ResolveImportSet(&impSet)
+	try cliCheckNames(opName, impSet.Paths, impSet.Names)
 
 	let opSt = int(st.OpStart[sid])
 	let opEn = opSt + int(st.OpLen[sid])
+	let mut impPaths = []string{}
+	let mut impNames = []string{}
+	let mut stdAPI = ""
 	let mut cmds = []cliCommand{}
-	let mut seenCmdNames = []string{}
-	let mut seenOpNames = []string{}
-	for oi in opSt..opEn {
-		let c = try planCLICommand(tp, ot, ft, pkgPath, opName, reqQual, oi, &impPaths, &impNames)
-		for j in 0..seenCmdNames.Len() {
-			if seenCmdNames[j] == c.name {
-				return GenError{Reason: opName + "." + seenOpNames[j] + " and " + opName + "." + c.opName + " have one command name, " + c.name}
-			}
-		}
-		seenCmdNames = seenCmdNames.Append(c.name)
-		seenOpNames = seenOpNames.Append(c.opName)
-		cmds = cmds.Append(c)
-	}
-	try cliCheckNames(opName, impPaths, impNames)
-
-	let capName = pkgName + "." + opName
-	let b = &sc.Buf
-	(*b).WriteString("// Request is one call of " + capName + ": the hub's Request.\n")
-	(*b).WriteString("type Request = " + reqQual + "Request\n\n")
-	(*b).WriteString("// Output is what Run prints: std api's Output (Out to standard output,\n// Err to standard error, and the exit status).\ntype Output = " + stdAPI + ".Output\n\n")
-
-	let mut cmdCalls = []string{}
-	for c in cmds {
-		cmdCalls = cmdCalls.Append("command" + c.opName + "()")
-	}
-	(*b).WriteString("// Commands are the commands of " + capName + ", one per operation, in its order.\n")
-	(*b).WriteString("func Commands() []flag.Command[Request] {\n[]flag.Command[Request]{" + strings.Join(cmdCalls, ", ") + "}\n}\n")
-
-	for c in cmds {
-		let mut flags = []string{}
-		for d in c.decls {
-			let l = strings.Fields(d)[1]
-			if l[0] == 'f' {
-				flags = flags.Append(l)
-			}
-		}
-		(*b).WriteString("\n// command" + c.opName + " is the command of " + c.opName + "; its help is the operation's doc\n// comment (the hub's Doc).\n")
-		(*b).WriteString("func command" + c.opName + "() flag.Command[Request] {\n")
-		for d in c.decls {
-			(*b).WriteString(d + "\n")
-		}
-		(*b).WriteString("let usage = " + api + ".Doc(" + api + "." + c.opName + "Op)\n")
-		(*b).WriteString("flag.Command[Request]{Name: " + Quote(c.name) + ", Usage: usage, Set: flag.Set{Name: " + Quote(c.name) + ", Usage: usage, Flags: []flag.Flag{" + strings.Join(flags, ", ") + "}, Args: []flag.ArgSpec{" + strings.Join(c.args, ", ") + "}}, Build: func(v flag.Values) Request fails flag.Failure {\n")
-		for l in c.build {
-			(*b).WriteString(l + "\n")
-		}
-		(*b).WriteString(c.variant + "\n}, Commands: []flag.Command[Request]{}}\n}\n")
-	}
-
-	(*b).WriteString("")
-
-	let root = cmds.Len() == 1
-	if root {
-		(*b).WriteString("\n// Parse reads args as a command line of " + capName + ", whose one operation\n// is the program itself: its flags and arguments, with no command name.\n")
-		(*b).WriteString("func Parse(args []string) Request fails flag.Failure {\nlet c = command" + cmds[0].opName + "()\nlet v = try flag.Parse(c.Set, args)\ntry c.Build(v)\n}\n")
-	} else {
-		(*b).WriteString("\n// Parse reads args as a command line of " + capName + ": a command and its\n// flags and arguments. It builds only the command args[0] names; the\n// list of every command is built only for help or an unknown command.\n")
-		(*b).WriteString("func Parse(args []string) Request fails flag.Failure {\nlet first = if args.Len() > 0 { args[0] } else { \"\" }\nmatch first {\n")
-		for c in cmds {
-			(*b).WriteString("case " + Quote(c.name) + ":\nlet c = command" + c.opName + "()\nlet v = try flag.Parse(flag.Set{..c.Set, Name: " + Quote(pkgName+" "+c.name) + "}, slices.Slice(args, 1, args.Len()))\ntry c.Build(v)\n")
-		}
-		(*b).WriteString("case _:\ntry flag.ParseCommand(" + Quote(pkgName) + ", " + Quote(capName+" on a command line") + ", Commands(), args)\n}\n}\n")
-	}
-
-	(*b).WriteString("\n// Print is a command line that Parse reads as r again: the command,\n// each flag as -name=value, then \"--\" and the positional arguments.\n")
-	(*b).WriteString("func Print(r Request) []string {\nmatch r {\n")
-	for c in cmds {
-		let v = reqQual + c.opName + "Request"
-		let first = if root { "" } else { Quote(c.name) }
-		if c.print.Len() == 0 {
-			(*b).WriteString("case " + v + ":\n[]string{" + first + "}\n")
-			continue
-		}
-		(*b).WriteString("case " + v + " as x:\nlet mut out = []string{" + first + "}\n")
-		for l in c.print {
-			(*b).WriteString(l + "\n")
-		}
-		(*b).WriteString("out\n")
-	}
-	(*b).WriteString("}\n}\n")
-
-	(*b).WriteString("\n// RoundTrips reports whether Parse reads what Print writes of r as r.\n")
-	(*b).WriteString("func RoundTrips(r Request) bool {\nlet back = Parse(Print(r)) catch {\ncase flag.Failure:\nreturn false\n}\nback == r\n}\n")
-	(*b).WriteString("\n// ArgsRoundTrip: Parse reads what Print writes as the same Request.\n")
-	(*b).WriteString("law ArgsRoundTrip(r Request) { RoundTrips(r) }\n")
-
-	(*b).WriteString("\n// Policy is what a binary decides of its command line: Code, the exit\n// status of a typed failure (default 1); Text, the text of a value\n// without --json (default None: a basic value as its text, else its\n// JSON; --json never calls it); Confirm, the question a call asks before\n// it runs (default None: none; --yes answers it).\ntype Policy { Code func(f " + api + ".Failure) int, Text func(r " + api + ".Reply) option.Option[string], Confirm func(r Request) option.Option[string] }\n")
-	(*b).WriteString("\n// Defaults is the Policy of a binary that decides nothing.\nfunc Defaults() Policy {\nPolicy{Code: func(f " + api + ".Failure) int { 1 }, Text: func(r " + api + ".Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}\n}\n")
-
-	(*b).WriteString("")
-	(*b).WriteString("")
-	(*b).WriteString("")
-
-	(*b).WriteString("\n// Show is what Run prints of the outcome o under the policy p: the value\n// (p's Text when it has one and there is no --json; else its text when it\n// is a basic value, else its JSON; its JSON with --json), or a typed\n// failure (failed) with p's Code.\n")
-	(*b).WriteString("func Show(o " + api + ".Outcome, asJSON bool, p Policy) Output {\n")
-	(*b).WriteString("match o {\ncase " + api + ".Done as done:\nif !asJSON {\nmatch p.Text(done.Reply) {\ncase option.Some[string] as s:\nreturn Output{Out: " + stdAPI + ".OutLine(s.Value), Err: \"\", Code: 0}\ncase option.None:\n}\n}\nmatch done.Reply {\n")
-	for c in cmds {
-		let reply = reqQual + c.opName + "Reply"
-		if c.resultTID == NoIndex() {
-			(*b).WriteString("case " + reply + ":\n" + stdAPI + ".Answer(asJSON, \"\", \"null\")\n")
-			continue
-		}
-		(*b).WriteString("case " + reply + " as reply:\nlet v = reply.Value\n")
-		let (_, _, isSc) = cliScalar(tp, ft, pkgPath, c.resultTID, &impPaths, &impNames)
-		if isSc {
-			(*b).WriteString("" + stdAPI + ".Answer(asJSON, \"\\(v)\", rpc.Encode(v))\n")
-		} else {
-			(*b).WriteString("let encoded = rpc.Encode(v)\n" + stdAPI + ".Answer(asJSON, encoded, encoded)\n")
-		}
-	}
-	(*b).WriteString("}\ncase " + api + ".Rejected as rejected:\nlet status = p.Code(rejected.Failure)\nmatch rejected.Failure {\n")
-	let sfSt = int(st.FailStart[sid])
-	let sfEn = sfSt + int(st.FailLen[sid])
-	for si in sfSt..sfEn {
-		(*b).WriteString("case " + reqQual + st.FailVariants[si] + " as failure:\n")
-		if st.FailTags[si] != "" {
-			(*b).WriteString("" + stdAPI + ".Failed(asJSON, rpc.Tagged(" + Quote(st.FailTags[si]) + ", rpc.Encode(failure.E)), status)\n")
-		} else {
-			(*b).WriteString("" + stdAPI + ".Failed(asJSON, rpc.Encode(failure.E), status)\n")
-		}
-	}
-	if sfEn == sfSt {
-		(*b).WriteString("case " + reqQual + "NoFailure:\nOutput{Out: \"\", Err: \"the hub answered NoFailure, which no operation fails\\n\", Code: status}\n")
-	}
-	(*b).WriteString("}\n}\n}\n")
-
-	(*b).WriteString("\n// Read is the outcome of r that the Output of Run with --json and its\n// default status policy says: its value's JSON on standard output with\n// status 0, or an admitted failure's tagged JSON with status 1. Invalid\n// or missing replies fail Transport, outside the operation's own row.\n")
-	(*b).WriteString("func Read(r Request, out Output) " + api + ".Outcome fails rpc.Transport {\n")
-	(*b).WriteString("let text = strings.TrimSuffix(out.Out, \"\\n\")\nif out.Code == 0 {\nmatch r {\n")
-	for c in cmds {
-		let req = reqQual + c.opName + "Request"
-		let reply = reqQual + c.opName + "Reply"
-		if c.resultTID == NoIndex() {
-			(*b).WriteString("case " + req + ":\nif text != \"null\" {\nreturn rpc.Transport{Reason: \"the command line answered " + c.opName + " with \" + text + \", not null\"}\n}\n" + api + ".Done{Reply: " + reply + "}\n")
-			continue
-		}
-		let rEx = TupleExpr(tp, ft, pkgPath, c.resultTID, &impPaths, &impNames)
-		(*b).WriteString("case " + req + ":\nlet v = try rpc.Decode[" + rEx + "](\"value\", text)\n" + api + ".Done{Reply: " + reply + "{Value: v}}\n")
-	}
-	(*b).WriteString("}\n} else if out.Code == 1 {\nmatch r {\n")
-	for c in cmds {
-		(*b).WriteString("case " + reqQual + c.opName + "Request:\n")
-		if c.failLen != 0 {
-			(*b).WriteString("match rpc.TagOf(text) {\n")
-			for fi in c.failStart..(c.failStart + c.failLen) {
-				let ftid = ot.FailTypeIDs[fi]
-				let mut quoted = []string{}
-				for tg in FailTags(tp, ftid) {
-					quoted = quoted.Append(Quote(tg))
+	let mut body = ""
+	for _ in 0..2 {
+		ResetScratch(sc)
+		impPaths = slices.Clone(impSet.Paths)
+		impNames = slices.Clone(impSet.Names)
+		stdAPI = ImportOf(impSet, "api")
+		cmds = []cliCommand{}
+		let mut seenCmdNames = []string{}
+		let mut seenOpNames = []string{}
+		for oi in opSt..opEn {
+			let c = try planCLICommand(tp, ot, ft, pkgPath, opName, reqQual, oi, &impPaths, &impNames)
+			for j in 0..seenCmdNames.Len() {
+				if seenCmdNames[j] == c.name {
+					return GenError{Reason: opName + "." + seenOpNames[j] + " and " + opName + "." + c.opName + " have one command name, " + c.name}
 				}
-				let fEx = TupleExpr(tp, ft, pkgPath, ftid, &impPaths, &impNames)
-				(*b).WriteString("case " + strings.Join(quoted, ", ") + ":\nlet e = try rpc.Decode[" + fEx + "](\"failure\", text)\n" + api + ".Rejected{Failure: " + reqQual + specFailureVariant(st, tp, sid, ftid) + "{E: e}}\n")
 			}
-			(*b).WriteString("case _:\n")
+			seenCmdNames = seenCmdNames.Append(c.name)
+			seenOpNames = seenOpNames.Append(c.opName)
+			cmds = cmds.Append(c)
 		}
-		(*b).WriteString("return rpc.Transport{Reason: \"the command line answered " + c.opName + " with an undeclared failure: \" + text}\n")
-		if c.failLen != 0 {
-			(*b).WriteString("}\n")
+
+		let capName = ImportOf(impSet, pkgPath) + "." + opName
+		let b = &sc.Buf
+		(*b).WriteString("// Request is one call of " + capName + ": the hub's Request.\n")
+		(*b).WriteString("type Request = " + reqQual + "Request\n\n")
+		(*b).WriteString("// Output is what Run prints: std api's Output (Out to standard output,\n// Err to standard error, and the exit status).\ntype Output = " + stdAPI + ".Output\n\n")
+
+		let mut cmdCalls = []string{}
+		for c in cmds {
+			cmdCalls = cmdCalls.Append("command" + c.opName + "()")
 		}
+		(*b).WriteString("// Commands are the commands of " + capName + ", one per operation, in its order.\n")
+		(*b).WriteString("func Commands() []flag.Command[Request] {\n[]flag.Command[Request]{" + strings.Join(cmdCalls, ", ") + "}\n}\n")
+
+		for c in cmds {
+			let mut flags = []string{}
+			for d in c.decls {
+				let l = strings.Fields(d)[1]
+				if l[0] == 'f' {
+					flags = flags.Append(l)
+				}
+			}
+			(*b).WriteString("\n// command" + c.opName + " is the command of " + c.opName + "; its help is the operation's doc\n// comment (the hub's Doc).\n")
+			(*b).WriteString("func command" + c.opName + "() flag.Command[Request] {\n")
+			for d in c.decls {
+				(*b).WriteString(d + "\n")
+			}
+			(*b).WriteString("let usage = " + api + ".Doc(" + api + "." + c.opName + "Op)\n")
+			(*b).WriteString("flag.Command[Request]{Name: " + Quote(c.name) + ", Usage: usage, Set: flag.Set{Name: " + Quote(c.name) + ", Usage: usage, Flags: []flag.Flag{" + strings.Join(flags, ", ") + "}, Args: []flag.ArgSpec{" + strings.Join(c.args, ", ") + "}}, Build: func(v flag.Values) Request fails flag.Failure {\n")
+			for l in c.build {
+				(*b).WriteString(l + "\n")
+			}
+			(*b).WriteString(c.variant + "\n}, Commands: []flag.Command[Request]{}}\n}\n")
+		}
+
+		(*b).WriteString("")
+
+		let root = cmds.Len() == 1
+		if root {
+			(*b).WriteString("\n// Parse reads args as a command line of " + capName + ", whose one operation\n// is the program itself: its flags and arguments, with no command name.\n")
+			(*b).WriteString("func Parse(args []string) Request fails flag.Failure {\nlet c = command" + cmds[0].opName + "()\nlet v = try flag.Parse(c.Set, args)\ntry c.Build(v)\n}\n")
+		} else {
+			(*b).WriteString("\n// Parse reads args as a command line of " + capName + ": a command and its\n// flags and arguments. It builds only the command args[0] names; the\n// list of every command is built only for help or an unknown command.\n")
+			(*b).WriteString("func Parse(args []string) Request fails flag.Failure {\nlet first = if args.Len() > 0 { args[0] } else { \"\" }\nmatch first {\n")
+			for c in cmds {
+				(*b).WriteString("case " + Quote(c.name) + ":\nlet c = command" + c.opName + "()\nlet v = try flag.Parse(flag.Set{..c.Set, Name: " + Quote(pkgName+" "+c.name) + "}, slices.Slice(args, 1, args.Len()))\ntry c.Build(v)\n")
+			}
+			(*b).WriteString("case _:\ntry flag.ParseCommand(" + Quote(pkgName) + ", " + Quote(capName+" on a command line") + ", Commands(), args)\n}\n}\n")
+		}
+
+		(*b).WriteString("\n// Print is a command line that Parse reads as r again: the command,\n// each flag as -name=value, then \"--\" and the positional arguments.\n")
+		(*b).WriteString("func Print(r Request) []string {\nmatch r {\n")
+		for c in cmds {
+			let v = reqQual + c.opName + "Request"
+			let first = if root { "" } else { Quote(c.name) }
+			if c.print.Len() == 0 {
+				(*b).WriteString("case " + v + ":\n[]string{" + first + "}\n")
+				continue
+			}
+			(*b).WriteString("case " + v + " as x:\nlet mut out = []string{" + first + "}\n")
+			for l in c.print {
+				(*b).WriteString(l + "\n")
+			}
+			(*b).WriteString("out\n")
+		}
+		(*b).WriteString("}\n}\n")
+
+		(*b).WriteString("\n// RoundTrips reports whether Parse reads what Print writes of r as r.\n")
+		(*b).WriteString("func RoundTrips(r Request) bool {\nlet back = Parse(Print(r)) catch {\ncase flag.Failure:\nreturn false\n}\nback == r\n}\n")
+		(*b).WriteString("\n// ArgsRoundTrip: Parse reads what Print writes as the same Request.\n")
+		(*b).WriteString("law ArgsRoundTrip(r Request) { RoundTrips(r) }\n")
+
+		(*b).WriteString("\n// Policy is what a binary decides of its command line: Code, the exit\n// status of a typed failure (default 1); Text, the text of a value\n// without --json (default None: a basic value as its text, else its\n// JSON; --json never calls it); Confirm, the question a call asks before\n// it runs (default None: none; --yes answers it).\ntype Policy { Code func(f " + api + ".Failure) int, Text func(r " + api + ".Reply) option.Option[string], Confirm func(r Request) option.Option[string] }\n")
+		(*b).WriteString("\n// Defaults is the Policy of a binary that decides nothing.\nfunc Defaults() Policy {\nPolicy{Code: func(f " + api + ".Failure) int { 1 }, Text: func(r " + api + ".Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}\n}\n")
+
+		(*b).WriteString("")
+		(*b).WriteString("")
+		(*b).WriteString("")
+
+		(*b).WriteString("\n// Show is what Run prints of the outcome o under the policy p: the value\n// (p's Text when it has one and there is no --json; else its text when it\n// is a basic value, else its JSON; its JSON with --json), or a typed\n// failure (failed) with p's Code.\n")
+		(*b).WriteString("func Show(o " + api + ".Outcome, asJSON bool, p Policy) Output {\n")
+		(*b).WriteString("match o {\ncase " + api + ".Done as done:\nif !asJSON {\nmatch p.Text(done.Reply) {\ncase option.Some[string] as s:\nreturn Output{Out: " + stdAPI + ".OutLine(s.Value), Err: \"\", Code: 0}\ncase option.None:\n}\n}\nmatch done.Reply {\n")
+		for c in cmds {
+			let reply = reqQual + c.opName + "Reply"
+			if c.resultTID == NoIndex() {
+				(*b).WriteString("case " + reply + ":\n" + stdAPI + ".Answer(asJSON, \"\", \"null\")\n")
+				continue
+			}
+			(*b).WriteString("case " + reply + " as reply:\nlet v = reply.Value\n")
+			let (_, _, isSc) = cliScalar(tp, ft, pkgPath, c.resultTID, &impPaths, &impNames)
+			if isSc {
+				(*b).WriteString("" + stdAPI + ".Answer(asJSON, \"\\(v)\", rpc.Encode(v))\n")
+			} else {
+				(*b).WriteString("let encoded = rpc.Encode(v)\n" + stdAPI + ".Answer(asJSON, encoded, encoded)\n")
+			}
+		}
+		(*b).WriteString("}\ncase " + api + ".Rejected as rejected:\nlet status = p.Code(rejected.Failure)\nmatch rejected.Failure {\n")
+		let sfSt = int(st.FailStart[sid])
+		let sfEn = sfSt + int(st.FailLen[sid])
+		for si in sfSt..sfEn {
+			(*b).WriteString("case " + reqQual + st.FailVariants[si] + " as failure:\n")
+			if st.FailTags[si] != "" {
+				(*b).WriteString("" + stdAPI + ".Failed(asJSON, rpc.Tagged(" + Quote(st.FailTags[si]) + ", rpc.Encode(failure.E)), status)\n")
+			} else {
+				(*b).WriteString("" + stdAPI + ".Failed(asJSON, rpc.Encode(failure.E), status)\n")
+			}
+		}
+		if sfEn == sfSt {
+			(*b).WriteString("case " + reqQual + "NoFailure:\nOutput{Out: \"\", Err: \"the hub answered NoFailure, which no operation fails\\n\", Code: status}\n")
+		}
+		(*b).WriteString("}\n}\n}\n")
+
+		(*b).WriteString("\n// Read is the outcome of r that the Output of Run with --json and its\n// default status policy says: its value's JSON on standard output with\n// status 0, or an admitted failure's tagged JSON with status 1. Invalid\n// or missing replies fail Transport, outside the operation's own row.\n")
+		(*b).WriteString("func Read(r Request, out Output) " + api + ".Outcome fails rpc.Transport {\n")
+		(*b).WriteString("let text = strings.TrimSuffix(out.Out, \"\\n\")\nif out.Code == 0 {\nmatch r {\n")
+		for c in cmds {
+			let req = reqQual + c.opName + "Request"
+			let reply = reqQual + c.opName + "Reply"
+			if c.resultTID == NoIndex() {
+				(*b).WriteString("case " + req + ":\nif text != \"null\" {\nreturn rpc.Transport{Reason: \"the command line answered " + c.opName + " with \" + text + \", not null\"}\n}\n" + api + ".Done{Reply: " + reply + "}\n")
+				continue
+			}
+			let rEx = TupleExpr(tp, ft, pkgPath, c.resultTID, &impPaths, &impNames)
+			(*b).WriteString("case " + req + ":\nlet v = try rpc.Decode[" + rEx + "](\"value\", text)\n" + api + ".Done{Reply: " + reply + "{Value: v}}\n")
+		}
+		(*b).WriteString("}\n} else if out.Code == 1 {\nmatch r {\n")
+		for c in cmds {
+			(*b).WriteString("case " + reqQual + c.opName + "Request:\n")
+			if c.failLen != 0 {
+				(*b).WriteString("match rpc.TagOf(text) {\n")
+				for fi in c.failStart..(c.failStart + c.failLen) {
+					let ftid = ot.FailTypeIDs[fi]
+					let mut quoted = []string{}
+					for tg in FailTags(tp, ftid) {
+						quoted = quoted.Append(Quote(tg))
+					}
+					let fEx = TupleExpr(tp, ft, pkgPath, ftid, &impPaths, &impNames)
+					(*b).WriteString("case " + strings.Join(quoted, ", ") + ":\nlet e = try rpc.Decode[" + fEx + "](\"failure\", text)\n" + api + ".Rejected{Failure: " + reqQual + specFailureVariant(st, tp, sid, ftid) + "{E: e}}\n")
+				}
+				(*b).WriteString("case _:\n")
+			}
+			(*b).WriteString("return rpc.Transport{Reason: \"the command line answered " + c.opName + " with an undeclared failure: \" + text}\n")
+			if c.failLen != 0 {
+				(*b).WriteString("}\n")
+			}
+		}
+		(*b).WriteString("}\n} else {\nreturn rpc.Transport{Reason: \"the command line answered status \\(out.Code): \" + out.Err}\n}\n}\n")
+
+		(*b).WriteString("\n// front is a command line read up to its call: the call and the global\n// flags before it (--json, --yes), or the Output that ends the run first\n// (the help, status 0; a usage error, status 2, which no policy changes).\ntype front = asked{R Request, JSON bool, Yes bool} | ended{O Output}\n")
+		(*b).WriteString("\nfunc frontOf(args []string) front {\nlet g = " + stdAPI + ".GlobalsOf(args)\n")
+		(*b).WriteString("let r = Parse(g.Rest) catch {\ncase err:\nreturn ended{O: " + stdAPI + ".Refused(err)}\n}\nasked{R: r, JSON: g.JSON, Yes: g.Yes}\n}\n")
+		(*b).WriteString("")
+		(*b).WriteString("")
+
+		(*b).WriteString("\n// runOver reads args as [--json] [--yes] COMMAND ARGS..., answers the\n// Request with answer and is what to print (Show) under p; a call p asks a\n// question of, with no --yes, ends with status 2 (needsYes): runOver has\n// no terminal (RunOnTerminal has).\n")
+		(*b).WriteString("func runOver[R](args []string, p Policy, answer func(r Request) " + api + ".Outcome needs R) Output needs R {\n")
+		(*b).WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase option.Some[string] as q:\nreturn " + stdAPI + ".NeedsYes(q.Value)\ncase option.None:\n}\n}\nShow(answer(a.R), a.JSON, p)\n}\n}\n")
+
+		(*b).WriteString("\n// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call\n// through the hub's Call on the " + capName + " the caller binds, and is what to\n// print under the policy p: the value, a typed failure with p's Code, the\n// help (status 0) or a usage error (status 2). It asks nothing: a call p\n// asks a question of needs --yes (status 2 without it).\n")
+		(*b).WriteString("func Run(args []string, p Policy) Output needs " + capName + " {\nrunOver(args, p, " + api + ".Call)\n}\n")
+
+		(*b).WriteString("\n// RunOnTerminal is Run that asks p's question on the terminal (std\n// prompt) when there is no --yes: a yes runs the call, a no or a cancel\n// ends with status 1, and standard input that is not a terminal ends with\n// status 2, as Run does.\n")
+		(*b).WriteString("func RunOnTerminal(args []string, p Policy) Output needs " + capName + " | term.Terminal | io.Stderr {\n")
+		(*b).WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase option.Some[string] as q:\nlet yes = prompt.Confirm(q.Value, false) catch {\ncase prompt.NotInteractive:\nreturn " + stdAPI + ".NeedsYes(q.Value)\ncase prompt.Cancelled:\nreturn " + stdAPI + ".Declined(q.Value)\ncase io.ReadFailed:\nreturn Output{Out: \"\", Err: q.Value + \": the answer could not be read\\n\", Code: 2}\n}\nif !yes {\nreturn " + stdAPI + ".Declined(q.Value)\n}\ncase option.None:\n}\n}\n")
+		(*b).WriteString("Show(" + api + ".Call(a.R), a.JSON, p)\n}\n}\n")
+
+		let mut entries = []string{}
+		for c in cmds {
+			entries = entries.Append(stdAPI + ".Entry{Name: " + api + ".Name(" + api + "." + c.opName + "Op), Doc: " + api + ".Doc(" + api + "." + c.opName + "Op)}")
+		}
+		(*b).WriteString("\n// Completion is the script that completes " + pkgName + "'s commands in shell.\nfunc Completion(shell " + stdAPI + ".Shell) string {\n" + stdAPI + ".Completion(" + Quote(pkgName) + ", shell, []" + stdAPI + ".Entry{" + strings.Join(entries, ", ") + "})\n}\n")
+
+		(*b).WriteString("\n// Wire is the command line as a transport of the hub's calls.\ntype Wire {} implements " + stdAPI + ".Transport[Request, " + api + ".Outcome, rpc.Transport]\n")
+		(*b).WriteString("\n// Carry prints c with --json, runs it against answer using the default\n// status policy, and reads back the reply. Delivery can fail separately\n// from answer's outcome.\nfunc Carry(w Wire, c Request, answer own func(c Request) " + api + ".Outcome) " + api + ".Outcome fails rpc.Transport {\n")
+		(*b).WriteString("try Read(c, runOver(slices.Concat([]string{\"--json\"}, Print(c)), Defaults(), answer))\n}\n")
+		(*b).WriteString("\n// Agrees: the command line carries every call and every outcome the\n// call can have unchanged.\nlaw Agrees(r Request, g " + api + ".Given) { " + stdAPI + ".Agrees[Request, " + api + ".Outcome, rpc.Transport](Wire, r, " + api + ".OutcomeOf(r, g)) }\n")
+		(*b).WriteString("\n// CodeIsThePolicy: a call's status is 0 for a value and the policy's\n// Code for a typed failure.\nlaw CodeIsThePolicy(r Request, g " + api + ".Given, k int) {\nlet status = 1 + ((k%125)+125)%125\nlet d = Defaults()\nlet p = Policy{..d, Code: func(f " + api + ".Failure) int { status }}\nlet o = " + api + ".OutcomeOf(r, g)\nlet out = runOver(Print(r), p, func(c Request) " + api + ".Outcome { o })\nmatch o {\ncase " + api + ".Done:\nout.Code == 0\ncase " + api + ".Rejected:\nout.Code == status\n}\n}\n")
+		(*b).WriteString("\n// TextIsThePolicy: without --json a value prints as the policy's Text;\n// with --json every outcome prints as the wire's JSON, whatever Text says.\nlaw TextIsThePolicy(r Request, g " + api + ".Given, t string) {\nlet d = Defaults()\nlet p = Policy{..d, Text: func(reply " + api + ".Reply) option.Option[string] { option.Some[string]{Value: t} }}\nlet o = " + api + ".OutcomeOf(r, g)\nlet same = Show(o, true, p) == Show(o, true, d)\nmatch o {\ncase " + api + ".Done:\nsame && Show(o, false, p).Out == " + stdAPI + ".OutLine(t)\ncase " + api + ".Rejected:\nsame && Show(o, false, p) == Show(o, false, d)\n}\n}\n")
+
+		body = (*b).String()
+		let (nextSet, retry) = RestrictUsedImportSet(impSet, body, true)
+		if retry {
+			impSet = nextSet
+			continue
+		}
+		break
 	}
-	(*b).WriteString("}\n} else {\nreturn rpc.Transport{Reason: \"the command line answered status \\(out.Code): \" + out.Err}\n}\n}\n")
-
-	(*b).WriteString("\n// front is a command line read up to its call: the call and the global\n// flags before it (--json, --yes), or the Output that ends the run first\n// (the help, status 0; a usage error, status 2, which no policy changes).\ntype front = asked{R Request, JSON bool, Yes bool} | ended{O Output}\n")
-	(*b).WriteString("\nfunc frontOf(args []string) front {\nlet g = " + stdAPI + ".GlobalsOf(args)\n")
-	(*b).WriteString("let r = Parse(g.Rest) catch {\ncase err:\nreturn ended{O: " + stdAPI + ".Refused(err)}\n}\nasked{R: r, JSON: g.JSON, Yes: g.Yes}\n}\n")
-	(*b).WriteString("")
-	(*b).WriteString("")
-
-	(*b).WriteString("\n// runOver reads args as [--json] [--yes] COMMAND ARGS..., answers the\n// Request with answer and is what to print (Show) under p; a call p asks a\n// question of, with no --yes, ends with status 2 (needsYes): runOver has\n// no terminal (RunOnTerminal has).\n")
-	(*b).WriteString("func runOver[R](args []string, p Policy, answer func(r Request) " + api + ".Outcome needs R) Output needs R {\n")
-	(*b).WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase option.Some[string] as q:\nreturn " + stdAPI + ".NeedsYes(q.Value)\ncase option.None:\n}\n}\nShow(answer(a.R), a.JSON, p)\n}\n}\n")
-
-	(*b).WriteString("\n// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call\n// through the hub's Call on the " + capName + " the caller binds, and is what to\n// print under the policy p: the value, a typed failure with p's Code, the\n// help (status 0) or a usage error (status 2). It asks nothing: a call p\n// asks a question of needs --yes (status 2 without it).\n")
-	(*b).WriteString("func Run(args []string, p Policy) Output needs " + capName + " {\nrunOver(args, p, " + api + ".Call)\n}\n")
-
-	(*b).WriteString("\n// RunOnTerminal is Run that asks p's question on the terminal (std\n// prompt) when there is no --yes: a yes runs the call, a no or a cancel\n// ends with status 1, and standard input that is not a terminal ends with\n// status 2, as Run does.\n")
-	(*b).WriteString("func RunOnTerminal(args []string, p Policy) Output needs " + capName + " | term.Terminal | io.Stderr {\n")
-	(*b).WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase option.Some[string] as q:\nlet yes = prompt.Confirm(q.Value, false) catch {\ncase prompt.NotInteractive:\nreturn " + stdAPI + ".NeedsYes(q.Value)\ncase prompt.Cancelled:\nreturn " + stdAPI + ".Declined(q.Value)\ncase io.ReadFailed:\nreturn Output{Out: \"\", Err: q.Value + \": the answer could not be read\\n\", Code: 2}\n}\nif !yes {\nreturn " + stdAPI + ".Declined(q.Value)\n}\ncase option.None:\n}\n}\n")
-	(*b).WriteString("Show(" + api + ".Call(a.R), a.JSON, p)\n}\n}\n")
-
-	let mut entries = []string{}
-	for c in cmds {
-		entries = entries.Append(stdAPI + ".Entry{Name: " + api + ".Name(" + api + "." + c.opName + "Op), Doc: " + api + ".Doc(" + api + "." + c.opName + "Op)}")
-	}
-	(*b).WriteString("\n// Completion is the script that completes " + pkgName + "'s commands in shell.\nfunc Completion(shell " + stdAPI + ".Shell) string {\n" + stdAPI + ".Completion(" + Quote(pkgName) + ", shell, []" + stdAPI + ".Entry{" + strings.Join(entries, ", ") + "})\n}\n")
-
-	(*b).WriteString("\n// Wire is the command line as a transport of the hub's calls.\ntype Wire {} implements " + stdAPI + ".Transport[Request, " + api + ".Outcome, rpc.Transport]\n")
-	(*b).WriteString("\n// Carry prints c with --json, runs it against answer using the default\n// status policy, and reads back the reply. Delivery can fail separately\n// from answer's outcome.\nfunc Carry(w Wire, c Request, answer own func(c Request) " + api + ".Outcome) " + api + ".Outcome fails rpc.Transport {\n")
-	(*b).WriteString("try Read(c, runOver(slices.Concat([]string{\"--json\"}, Print(c)), Defaults(), answer))\n}\n")
-	(*b).WriteString("\n// Agrees: the command line carries every call and every outcome the\n// call can have unchanged.\nlaw Agrees(r Request, g " + api + ".Given) { " + stdAPI + ".Agrees[Request, " + api + ".Outcome, rpc.Transport](Wire, r, " + api + ".OutcomeOf(r, g)) }\n")
-	(*b).WriteString("\n// CodeIsThePolicy: a call's status is 0 for a value and the policy's\n// Code for a typed failure.\nlaw CodeIsThePolicy(r Request, g " + api + ".Given, k int) {\nlet status = 1 + ((k%125)+125)%125\nlet d = Defaults()\nlet p = Policy{..d, Code: func(f " + api + ".Failure) int { status }}\nlet o = " + api + ".OutcomeOf(r, g)\nlet out = runOver(Print(r), p, func(c Request) " + api + ".Outcome { o })\nmatch o {\ncase " + api + ".Done:\nout.Code == 0\ncase " + api + ".Rejected:\nout.Code == status\n}\n}\n")
-	(*b).WriteString("\n// TextIsThePolicy: without --json a value prints as the policy's Text;\n// with --json every outcome prints as the wire's JSON, whatever Text says.\nlaw TextIsThePolicy(r Request, g " + api + ".Given, t string) {\nlet d = Defaults()\nlet p = Policy{..d, Text: func(reply " + api + ".Reply) option.Option[string] { option.Some[string]{Value: t} }}\nlet o = " + api + ".OutcomeOf(r, g)\nlet same = Show(o, true, p) == Show(o, true, d)\nmatch o {\ncase " + api + ".Done:\nsame && Show(o, false, p).Out == " + stdAPI + ".OutLine(t)\ncase " + api + ".Rejected:\nsame && Show(o, false, p) == Show(o, false, d)\n}\n}\n")
-
-	let body = (*b).String()
 	let src = ImportBlock(impPaths, impNames, body, true, true) + "\n" + body
 	let out = try Source(src)
 	GeneratedPkg{
