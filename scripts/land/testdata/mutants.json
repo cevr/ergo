@@ -105,6 +105,11 @@
       "{root}/scripts/land/dry.sh",
       "27"
     ],
+    "dry-28": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "28"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -773,6 +778,28 @@
       "rule": "A reach line red on the trial and red at the base too is a red the landing did not bring: KNOWN, never a hold; only a line green at the base is REFUSED.",
       "killers": [
         "command:dry-27"
+      ]
+    },
+    {
+      "name": "land-reach-trial-verdict-store",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r2",
+      "file": "scripts/land/land.sh",
+      "from": "    ( cd \"$rc_tree\" && export ERGO_LAWCACHE=off && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rc_line\" </dev/null )",
+      "to": "    ( cd \"$rc_tree\" && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rc_line\" </dev/null )",
+      "rule": "The trial's reach line runs with the law-verdict store off too: otherwise a verdict kept by the check leg of the same tree, or by an earlier run, answers the trial line, and the trial line and the base line are not the same question.",
+      "killers": [
+        "command:dry-28"
+      ]
+    },
+    {
+      "name": "land-reach-base-verdict-store",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r2",
+      "file": "scripts/land/land.sh",
+      "from": "    ( cd \"$rc_base_tree\" && export ERGO_LAWCACHE=off && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rb_line\" </dev/null )",
+      "to": "    ( cd \"$rc_base_tree\" && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rb_line\" </dev/null )",
+      "rule": "The base's rerun of a red reach line is a run made the same way as the trial's: both arms run with the law-verdict store off (ERGO_LAWCACHE=off), so a verdict an earlier run, the trial's own check leg, or the trial arm itself kept cannot answer for the base.",
+      "killers": [
+        "command:dry-28"
       ]
     }
   ]

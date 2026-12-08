@@ -101,6 +101,11 @@
 #  27  reach-red-at-the-base-is-not-held: a reach line red on the trial and
 #      red at the base too prints a KNOWN line and the pre-check passes; the
 #      landing is not held for a red it did not bring
+#  28  reach-kept-verdict-does-not-answer: a reach line that would take a kept
+#      verdict for an answer is red in both arms (the reach lines run with the
+#      law-verdict store off), so the base rerun of a red trial line is a run
+#      made the same way as the trial's, never a replay; the pre-check passes
+#      with one KNOWN line and no REFUSED
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -116,7 +121,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1135,9 +1140,32 @@ case27() {
   report 27 ok "reach-red-at-the-base-is-not-held: a reach line red on the trial and red at the base too prints KNOWN and the pre-check passes, so a landing is not held for a red it did not bring"
 }
 
+case28() {
+  before=$(main_of)
+  h=$(mkhead dry-28 "$before" compiler/dry28/dry28.ergo 'func dry28() {}') || { report 28 fail 'mkhead'; return; }
+  # A verdict a run before this landing kept, in the store both runs see.
+  store=$T/reach-28-store
+  mkdir -p "$store" && : >"$store/verdict" || { report 28 fail 'seeding the kept verdict'; return; }
+  # The line keeps a verdict of its own and is red; a second run is red too
+  # unless it reads one. With the law store off (the lander's line
+  # environment) both runs are red and the line is KNOWN, not REFUSED.
+  printf '%s\n' 'd="${ERGO_CACHE:?}"; if [ "${ERGO_LAWCACHE:-on}" != off ] && [ -e "$d/verdict" ]; then exit 0; fi; : >"$d/verdict"; exit 1' >"$T/reach-28.line" ||
+    { report 28 fail 'writing the reach line'; return; }
+  out=$(ERGO_CACHE=$store LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-28.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
+    sh "$LAND" precheck --head "dry-28=$h" 2>&1)
+  [ $? = 0 ] || { report 28 fail "a kept verdict answered for the base: $out"; return; }
+  n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
+  [ "$n" = 1 ] || { report 28 fail "the run prints $n KNOWN lines, want one: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^== base:' ||
+    { report 28 fail "the line was not judged at the base: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^REFUSED' &&
+    { report 28 fail "a kept verdict still refuses the landing: $out"; return; }
+  report 28 ok "reach-kept-verdict-does-not-answer: a reach line runs with the law-verdict store off in both arms, so a verdict an earlier run or the trial's own run kept cannot answer for the base's rerun; both are judged red and the line is KNOWN"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

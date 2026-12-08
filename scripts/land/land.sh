@@ -341,9 +341,13 @@ source_counts() {
 # hub's bin/ergo is never used). A failed line is judged once more on a
 # scratch checkout of the base $1, with the base's own checker: red there
 # too it is KNOWN (a red the landing did not bring, not a hold), while green
-# there it is REFUSED, before a group, log, state or lease exists. Under
-# LAND_TOOLS=skip the lines are logged, not run (a dry case names LAND_REACH
-# to see them).
+# there it is REFUSED, before a group, log, state or lease exists. Every line
+# runs with the law-verdict store off (ERGO_LAWCACHE=off) in both arms, as
+# scripts/examples' check legs already run it, so no verdict a run kept — this
+# landing's own check leg, an earlier run, or the trial arm itself — can answer
+# for a line: the base arm is a run made the same way as the trial's, in the
+# base tree. Under LAND_TOOLS=skip the lines are logged, not run (a dry case
+# names LAND_REACH to see them).
 reach_checks() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
     echo "-- reach: skipped (LAND_TOOLS=skip)"
@@ -414,7 +418,7 @@ reach_checks() {
       continue
     fi
     echo "== $rc_line"
-    ( cd "$rc_tree" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null )
+    ( cd "$rc_tree" && export ERGO_LAWCACHE=off && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null )
     rc_line_r=$?
     echo "exit $rc_line_r $(now)"
     [ "$rc_line_r" = 0 ] && continue
@@ -443,7 +447,7 @@ reach_checks() {
       rb_line=$(printf '%s\n' "$rc_line" | sed "s|$rc_tree|$rc_base_tree|g")
     fi
     echo "== base: $rb_line"
-    ( cd "$rc_base_tree" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rb_line" </dev/null )
+    ( cd "$rc_base_tree" && export ERGO_LAWCACHE=off && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rb_line" </dev/null )
     rb_r=$?
     echo "exit $rb_r $(now) (base)"
     if [ "$rb_r" != 0 ]; then
