@@ -49,10 +49,9 @@ ergo.work, else the version-control root, else the nearest ergo.mod).
 
 It runs only what a change can reach: a test or law whose proof (a pass
 kept in the shared cache under the key of its full input) is stored prints
-its line with "(proof KEY at DIGEST)" and does not run. A plain run prints
-no plan of its own; --json prints that plan of proofs as JSON, saying what
-was skipped and why the rest runs. --fresh runs everything and reads no
-stored answer or proof.
+its line with "(proof KEY at DIGEST)" and does not run; stderr says what
+was skipped and why the rest runs (--json prints that plan as JSON).
+--fresh runs everything and reads no stored answer or proof.
 
 Examples:
   ergo test                    Test the workspace, from any folder of it

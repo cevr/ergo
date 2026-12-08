@@ -221,14 +221,13 @@ An obligation whose key holds a proof prints the proof's line marked
 `(proof KEY at DIGEST)` and does not run; a package whose every obligation is
 proved is neither built nor run. The others run, on the check-time evaluator
 when it decides them, else in the test binary (`--select`), and the run
-writes the law ledger as a full run does. A plain run prints no plan of its
-own, so a signal ends it with no message of its own. With `--json`
-each package's plan is one JSON line on stdout, saying how many obligations
-were proved and skipped and, for each one that runs, why: `no proof of it
-is kept`, `reaches func lib.Tally (lib/tally.ergo:4), changed`, `a file
-beside its declarations changed …`, `its flags, its toolchain or its
-environment changed`, `its proof was dropped: …` (an entry of another
-version, or whose inputs are not its key's, is dropped and runs). So a
+writes the law ledger as a full run does. Each package's run says on stderr
+how many obligations were proved and skipped and, for each one that runs,
+why: `no proof of it is kept`, `reaches func lib.Tally (lib/tally.ergo:4),
+changed`, `a file beside its declarations changed …`, `its flags, its
+toolchain or its environment changed`, `its proof was dropped: …` (an entry
+of another version, or whose inputs are not its key's, is dropped and runs).
+With `--json` the same plan is one JSON line on stdout per package. So a
 comment, a reformat or a moved declaration runs nothing; an edit in an
 imported package runs every obligation that reaches the edited declaration.
 
