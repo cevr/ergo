@@ -4045,6 +4045,11 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 		CheckTestReadsUnexported(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
+	match RuleIndex("law-names-test-decl") {
+	case option.Some{idx}:
+		CheckLawNamesTestDecl(inp, g, conf.Severities[idx], out)
+	case option.None:
+	}
 	match RuleIndex("unused-declaration") {
 	case option.Some{Value: idx}:
 		CheckUnusedDeclaration(inp, g, conf.Severities[idx], out)

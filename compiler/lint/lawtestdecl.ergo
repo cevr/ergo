@@ -1,0 +1,152 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import option
+import strings
+
+// CheckLawNamesTestDecl emits law-names-test-decl (L183) findings: a law or
+// a test declared in a file of the program (one whose name does not end in
+// _test.ergo) names a declaration of a test file of its package. The build
+// without tests does not read those files, so it does not know the name:
+// the linked compiler and the direct build check without them. The checker's
+// S104 (check/diag/test_only.ergo) exempts a test or a law body in any file,
+// which is right for a test file and wrong for a law a product file carries.
+func CheckLawNamesTestDecl(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let typed = match u.Typed {
+		case option.Some{td}:
+			td
+		case option.None:
+			continue
+		}
+		let mut hasTestFile = false
+		for bf in u.BindFiles {
+			if strings.HasSuffix(bf.Name, "_test.ergo") {
+				hasTestFile = true
+			}
+		}
+		if !hasTestFile {
+			continue
+		}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed || strings.HasSuffix(f.Rel, "_test.ergo") {
+				continue
+			}
+			let t = f.Parsed.Tree
+			let fi = g.FileIndexes[uIdx][fIdx]
+			for dr in fi.Decls {
+				if dr.Kind != syntax.KLawDecl && dr.Kind != syntax.KTestDecl {
+					continue
+				}
+				for ii in int(dr.IdentStart)..int(dr.IdentEnd) {
+					let idNode = syntax.NodeAt(t, int(fi.Idents[ii]))
+					let pn = bind.PNodeOf(typed.K.Ps, fIdx, idNode)
+					match bind.ResolutionOf(typed.K.U, typed.K.Ps, pn) {
+					case bind.Declared as d:
+						let (df, _) = bind.RowOf(typed.K.Ps, d.At)
+						if df < 0 || df >= u.BindFiles.Len() || !strings.HasSuffix(u.BindFiles[df].Name, "_test.ergo") {
+							continue
+						}
+						let name = syntax.NodeText(f.Parsed, idNode)
+						let off = syntax.NodePos(f.Parsed, idNode)
+						let spanLen = syntax.NodeEnd(f.Parsed, idNode) - off
+						let msg = "\(name) is declared only in \(SlashBase(u.BindFiles[df].Name)), a test file, which the build without tests does not read: declare it in a file of the program beside the law, or move the law into a test file"
+						*out = (*out).Append(semFinding("law-names-test-decl", sev, f.Rel, fi, off, spanLen, msg, []Related{}))
+					case _:
+					}
+				}
+			}
+		}
+	}
+}
+
+// lawTestDeclMessages is the findings of CheckLawNamesTestDecl on a package
+// of the given files, one line "\(line) \(code) \(message)" each.
+func lawTestDeclMessages(files [](string, string)) []string {
+	let mut bfiles = []bind.File{}
+	let mut paths = []string{}
+	let mut finputs = []FileInput{}
+	for pair in files {
+		let (rel, src) = pair
+		let p = syntax.Parse(src)
+		if p.Failed {
+			return []string{"parse failed"}
+		}
+		bfiles = bfiles.Append(bind.File{Name: rel, Parsed: p})
+		paths = paths.Append(rel)
+		finputs = finputs.Append(FileInput{Rel: rel, Src: src, Parsed: p})
+	}
+	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, paths)
+	lu.Path = "m/p"
+	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
+	if prog.Units.Len() == 0 {
+		return []string{"not loaded"}
+	}
+	let mut li = 0
+	for i, ui in prog.Units {
+		if ui == 0 {
+			li = i
+		}
+	}
+	let inp = Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      finputs, BindFiles: bfiles, Typed: option.Some{load.TypeAt(prog, li)},
+		}},
+	}
+	let mut out = []Finding{}
+	CheckLawNamesTestDecl(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut got = []string{}
+	for fd in out {
+		got = got.Append("\(fd.Line) \(fd.Code) \(fd.Message)")
+	}
+	got
+}
+
+// LawNamingATestDeclIsReported: a law in a product file that names a
+// test-file declaration is reported, while a law naming a product-file
+// declaration and a test in a test file naming one are spared.
+law LawNamingATestDeclIsReported() {
+	let lawOnTest = [](string, string){
+		("p/a.ergo", "law UsesTestHelper(n int) {\n\tassert testHelper(n) == n\n}\n"),
+		("p/a_test.ergo", "func testHelper(n int) int { n }\n"),
+	}
+	assert lawTestDeclMessages(lawOnTest) == []string{
+		"2 L183 testHelper is declared only in a_test.ergo, a test file, which the build without tests does not read: declare it in a file of the program beside the law, or move the law into a test file",
+	}
+	let lawOnProduct = [](string, string){
+		("p/a.ergo", "law UsesProdHelper(n int) {\n\tassert prodHelper(n) == n\n}\n"),
+		("p/b.ergo", "func prodHelper(n int) int { n }\n"),
+	}
+	assert lawTestDeclMessages(lawOnProduct) == []string{}
+	let testOnTestHelper = [](string, string){
+		("p/a_test.ergo", "func testHelper(n int) int { n }\n\ntest UsesTestHelper {\n\tassert testHelper(1) == 1\n}\n"),
+	}
+	assert lawTestDeclMessages(testOnTestHelper) == []string{}
+	true
+}
+
+// Catches mutant lint-law-names-test-decl-skips-laws: with the law-body arm
+// gone, a law in a product file that names a test-file declaration is no
+// longer reported.
+test LawNamingATestDeclIsReportedInATest {
+	let files = [](string, string){
+		("p/a.ergo", "law UsesTestHelper(n int) {\n\tassert testHelper(n) == n\n}\n"),
+		("p/a_test.ergo", "func testHelper(n int) int { n }\n"),
+	}
+	assert lawTestDeclMessages(files) == []string{
+		"2 L183 testHelper is declared only in a_test.ergo, a test file, which the build without tests does not read: declare it in a file of the program beside the law, or move the law into a test file",
+	}
+}

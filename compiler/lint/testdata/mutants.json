@@ -842,6 +842,16 @@
     {"name":"lint-sem-test-reads-unexported-non-test","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckTestReadsUnexported","from":"\t\t\t\t\tif targetFn >= 0 && candidate[targetFn] && nonTestCalled[targetFn] {\n","to":"\t\t\t\t\tif targetFn >= 0 && candidate[targetFn] && !nonTestCalled[targetFn] {\n","rule":"CheckTestReadsUnexported flags test calls to production unexported functions while sparing test-only helpers (killed only by SemanticRuleTestReadsUnexported).","killers":["compiler/lint:SemanticRuleTestReadsUnexported"]},
     {"name":"lint-sem-unused-declaration-func","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckUnusedDeclaration","from":"\t\t\t\t\tlet pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))\n\t\t\t\t\tif pi >= 0 && pi < pTotal && !usedElsewhere[pi] {\n","to":"\t\t\t\t\tlet pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))\n\t\t\t\t\tif pi >= 0 && pi < pTotal && usedElsewhere[pi] {\n","rule":"CheckUnusedDeclaration flags unreferenced unexported top-level functions while sparing used ones (killed only by SemanticRuleUnusedDeclaration).","killers":["compiler/lint:SemanticRuleUnusedDeclaration"]},
     {"name":"lint-sem-silent-catch-trace-check","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckSilentCatch","from":"\t\t\t\t\tif catchArmReadsFailure(f.Parsed, fIdx, typed, arm) {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n\t\t\t\t\tif catchArmLeavesTrace(&sc, g, uIdx, fIdx, typed, f.Parsed, arm) {\n","to":"\t\t\t\t\tif !catchArmReadsFailure(f.Parsed, fIdx, typed, arm) {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n\t\t\t\t\tif catchArmLeavesTrace(&sc, g, uIdx, fIdx, typed, f.Parsed, arm) {\n","rule":"CheckSilentCatch flags catch arms that do not read the failure and spares arms that read it (killed only by SemanticRuleSilentCatch).","killers":["compiler/lint:SemanticRuleSilentCatch"]},
-    {"name":"lint-deprecated-strips-slash3","origin":"wf10 DOC-LINT-GEN","file":"compiler/lint/rules_semantic.ergo","decl":"deprecatedReasonInDocGroup","from":"\t\t\tline = strings.TrimSpace(line[3:])\n","to":"\t\t\tline = strings.TrimSpace(line[2:])\n","rule":"A Deprecated: reason reads the same whether its doc is written with // or with ///: a doc line loses all three slashes, so the reason does not keep a stray slash.","killers":["compiler/lint:DeprecatedDocString"]}
+    {"name":"lint-deprecated-strips-slash3","origin":"wf10 DOC-LINT-GEN","file":"compiler/lint/rules_semantic.ergo","decl":"deprecatedReasonInDocGroup","from":"\t\t\tline = strings.TrimSpace(line[3:])\n","to":"\t\t\tline = strings.TrimSpace(line[2:])\n","rule":"A Deprecated: reason reads the same whether its doc is written with // or with ///: a doc line loses all three slashes, so the reason does not keep a stray slash.","killers":["compiler/lint:DeprecatedDocString"]},
+    {
+      "name": "lint-law-names-test-decl-skips-laws",
+      "origin": "wf10 W-LINT-PRODUCT-LAW-NAMES-TEST-DECL",
+      "file": "compiler/lint/lawtestdecl.ergo",
+      "decl": "CheckLawNamesTestDecl",
+      "from": "\t\t\t\tif dr.Kind != syntax.KLawDecl && dr.Kind != syntax.KTestDecl {\n",
+      "to": "\t\t\t\tif dr.Kind != syntax.KTestDecl {\n",
+      "rule": "A law declared in a product file that names a test-file declaration is reported (killed only by LawNamingATestDeclIsReportedInATest).",
+      "killers": ["compiler/lint:LawNamingATestDeclIsReportedInATest"]
+    }
   ]
 }
