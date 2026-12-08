@@ -1,3 +1,10 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/mir
+import compiler/syntax
+import fs
+import fstest
+
 let tailFailureSrc = "type E { N int }\n\nfunc f(n int) fails E { E{N: n} }\n\nfunc Main(argc int) int {\n\tlet mut out = 0\n\tf(argc + 6) catch { case E as e: out = e.N }\n\tout\n}\n"
 
 // TailFailureOfAUnitBodyFails: 2026-12-04, the tail E{N: n} of a function
@@ -44,4 +51,128 @@ let fieldKeepSrc = "type S { xs []int }\n\nfunc f(xs mut []int, s S) int {\n\t(*
 // is another argument of the call (releaseFields keep): Go 19.
 test MutFieldArgumentBesideItsRecord {
 	assert mainRunsTo(fieldKeepSrc, 19)
+}
+
+// BlockEndRunsItsExits: a let's value of a record type that declares Close
+// is owned by the block that binds it (resources R5, R6): the block's
+// normal end calls its Close, last declared first; each way the block is
+// left (a return, a break, a continue) calls them too, and a block whose
+// tail hands its owner out closes nothing itself. The MIR of run, loop,
+// early and moved counts those calls; blockexit.ergo is their runtime
+// oracle.
+test BlockEndRunsItsExits {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	// The prelude's Closer is the release contract (resources R1); a
+	// stdDir needs at least builtin.ergo and prelude.ergo.
+	mem.MkdirAll("/std") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", blockExitSrc) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		assert r.Checked
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let d = typedAt(&pb, at) catch {
+		case Refused:
+			assert false
+			return
+		}
+		let mut closeFi = -1
+		for fi, f in d.K.Fns {
+			if f.Close {
+				closeFi = fi
+			}
+		}
+		assert closeFi >= 0
+		let close = funcRef(&pb, at, closeFi, []int{}) catch {
+		case Refused:
+			assert false
+			return
+		}
+		assert blockExitCalls(&pb, at, close, "run") == "2 desc"
+		assert blockExitCalls(&pb, at, close, "loop") == "2 desc"
+		assert blockExitCalls(&pb, at, close, "early") == "1"
+		assert blockExitCalls(&pb, at, close, "moved") == "1"
+	}
+}
+
+// blockExitSrc is BlockEndRunsItsExits' program: a Probe whose Close is
+// the empty release, and four functions that own one per block.
+let blockExitSrc = "type Probe { Id int } implements Closer\n\nfunc Close(p Probe) {}\n\nfunc run(n int) int {\n\tlet mut k = 0\n\tif n > 0 {\n\t\tlet a = Probe{Id: 1}\n\t\tlet b = Probe{Id: 2}\n\t\tlet _ = a.Id\n\t\tlet _ = b.Id\n\t\tk = k + 1\n\t}\n\tk\n}\n\nfunc loop(n int) int {\n\tlet k = 0\n\tfor _ in 0..3 {\n\t\tlet a = Probe{Id: 1}\n\t\tlet b = Probe{Id: 2}\n\t\tlet _ = a.Id\n\t\tlet _ = b.Id\n\t\tcontinue\n\t}\n\tk\n}\n\nfunc early(n int) int {\n\tlet k = 0\n\tif n > 0 {\n\t\tlet a = Probe{Id: 1}\n\t\tlet _ = a.Id\n\t\treturn 5\n\t}\n\tk\n}\n\nfunc moved(n int) int {\n\tlet mut k = 0\n\tif n > 0 {\n\t\tlet x = if n == 1 {\n\t\t\tlet p = Probe{Id: 20}\n\t\t\tp\n\t\t} else {\n\t\t\tProbe{Id: 21}\n\t\t}\n\t\tlet _ = x.Id\n\t\tk = 1\n\t}\n\tk\n}\n"
+
+// blockExitCalls is how the function named name calls close: the count of
+// its OCall instructions and, past the first, whether their receiver
+// locals descend, as "<count>" or "<count> desc"; "no fn" or "refused"
+// when the function is missing or does not lower.
+func blockExitCalls(pb mut Pb, at int, close int, name string) string {
+	let d = typedAt(pb, at) catch {
+	case Refused:
+		return "no typing"
+	}
+	let mut fi = -1
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			fi = i
+		}
+	}
+	if fi < 0 {
+		return "no fn"
+	}
+	let mf = Func(pb, at, fi, []int{}) catch {
+	case Refused:
+		return "refused"
+	}
+	let mut n = 0
+	let mut last = -1
+	let mut desc = true
+	for x in mf.Code {
+		if x.Op == mir.OCall && x.A == close && x.Xs.Len() > 0 {
+			if last >= 0 && x.Xs[0] >= last {
+				desc = false
+			}
+			last = x.Xs[0]
+			n = n + 1
+		}
+	}
+	if n > 1 && desc {
+		"\(n) desc"
+	} else {
+		"\(n)"
+	}
 }
