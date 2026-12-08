@@ -22,7 +22,7 @@ type Sub {
 	b int,
 }
 
-func work(r Rec, xs []int, pp *int, n int64) {
+func work(r Rec, xs []int, pp mut int, n int64) {
 	let mut local = Map[string, int]{}
 	local["a"] = 1
 	r.m["b"] = 2
