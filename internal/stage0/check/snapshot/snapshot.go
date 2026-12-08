@@ -27,6 +27,7 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -592,13 +593,26 @@ type encoder struct {
 	// earlier user segment by its node path (CS5b-4); every node
 	// reference then carries a tag (encoder.node).
 	symbolicNode func(x any) (seg int, p nodePath, ok bool)
-	// hasCheckImp and checkImpSlot, when set (UserExport), name the check's
+	// checkImpType and checkImpSlot, when set (UserExport), name the check's
 	// importer: an Importer the codec has no case for and the export does
-	// not name (a checker an earlier check left on a std package, such as a
-	// claim's instance) is written as this slot, since a decoded checker
-	// holds the current check's importer (user.go, SetImporter).
-	hasCheckImp  bool
+	// not name is written as this slot when its dynamic type is
+	// checkImpType, since a decoded checker holds the current check's
+	// importer (user.go, SetImporter). The type is the one a check that
+	// claims a std contract leaves on the completed std package, its own
+	// loader's; an Importer of any other type would be silently aliased to
+	// an importer it is not, so it stays an error, as it was before the
+	// slot existed.
+	checkImpType reflect.Type
 	checkImpSlot uint64
+}
+
+// checkImporter reports whether x is written as the check's importer slot:
+// its dynamic type is the check's own importer's (checkImpType). An Importer
+// of another type that the codec has no case for is a bug in the export's
+// caller, not an importer to alias silently (AGENTS.md, "Do not silently
+// admit").
+func (e *encoder) checkImporter(x any) bool {
+	return e.checkImpType != nil && reflect.TypeOf(x) == e.checkImpType
 }
 
 // node writes a reference to the syntax object x, not nil: its id, or,

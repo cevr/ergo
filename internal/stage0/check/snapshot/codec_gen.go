@@ -2266,7 +2266,7 @@ func (e *encoder) encImporter(v check.Importer) {
 			e.uint(i)
 			return
 		}
-		if e.hasCheckImp {
+		if e.checkImporter(x) {
 			e.uint(6)
 			e.uint(e.checkImpSlot)
 			return
