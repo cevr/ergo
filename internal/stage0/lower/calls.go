@@ -35,6 +35,11 @@ func (fc *funcCtx) call(x *syntax.CallExpr) operand {
 		if len(x.Args) != 1 {
 			ice(x, "a conversion with %d arguments", len(x.Args))
 		}
+		if check.WrappingProviderOf(c.Type) != nil {
+			if n, ok := c.Type.(*check.Named); ok {
+				return operand{val: fc.wrapProviderLit(x, n)}
+			}
+		}
 		target := fc.goType(c.Type)
 		if cv, ok := fc.l.info.Values[x.Args[0]]; ok && c.Bits {
 			// A same-width sign change of a constant: the constant its bits
