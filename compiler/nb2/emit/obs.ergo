@@ -9,7 +9,7 @@ import compiler/nb2/mir
 // the entry -- each naming the declaration it was lowered from
 // (mir.Func.Pos) and the symbol the image holds it under. A function the
 // lowering made with no declaration in hand (a package's init aggregate)
-// keeps its symbol with an empty Id and position.
+// keeps its name as the id, with no file or line.
 func ObsTable(o objfmt.Object, funcs []mir.Func, entryAt int, syms []uint32, caps []int, mainSym uint32, bodySym uint32) debug.Obs {
 	let mut obs = debug.NewObs()
 	let n = funcs.Len()
