@@ -1293,13 +1293,9 @@ func TypeExpr(tp TypePool, contractPath string, tid uint32, impPaths mut []strin
 	let pName = if pPath == "prelude" {
 		""
 	} else if pPath == contractPath {
-		let nm = LastElem(contractPath)
-		recordImport(impPaths, impNames, contractPath, nm)
-		nm
+		recordImport(impPaths, impNames, contractPath, LastElem(contractPath))
 	} else {
-		let nm = LastElem(pPath)
-		recordImport(impPaths, impNames, pPath, nm)
-		nm
+		recordImport(impPaths, impNames, pPath, LastElem(pPath))
 	}
 	let mut out = if pName == "" { tp.TypeName[tid] } else { pName + "." + tp.TypeName[tid] }
 	let aLen = int(tp.ArgLen[tid])
@@ -1348,13 +1344,9 @@ func TupleExpr(tp TypePool, ft FieldTable, contractPath string, tid uint32, impP
 	let pName = if pPath == "prelude" {
 		""
 	} else if pPath == contractPath {
-		let nm = LastElem(contractPath)
-		recordImport(impPaths, impNames, contractPath, nm)
-		nm
+		recordImport(impPaths, impNames, contractPath, LastElem(contractPath))
 	} else {
-		let nm = LastElem(pPath)
-		recordImport(impPaths, impNames, pPath, nm)
-		nm
+		recordImport(impPaths, impNames, pPath, LastElem(pPath))
 	}
 	let mut out = if pName == "" { tp.TypeName[tid] } else { pName + "." + tp.TypeName[tid] }
 	let aLen = int(tp.ArgLen[tid])
@@ -1369,18 +1361,23 @@ func TupleExpr(tp TypePool, ft FieldTable, contractPath string, tid uint32, impP
 	out
 }
 
-func recordImport(impPaths mut []string, impNames mut []string, path string, name string) {
+func recordImport(impPaths mut []string, impNames mut []string, path string, name string) string {
 	if path == "" || path == "prelude" {
-		return
+		return ""
 	}
 	for i, p in *impPaths {
 		if p == path {
-			(*impNames)[i] = name
-			return
+			return (*impNames)[i]
 		}
 	}
+	let assigned = if ValidImportIdent(name) && !slices.Contains(*impNames, name) {
+		name
+	} else {
+		ClashAlias(path, *impNames)
+	}
 	*impPaths = (*impPaths).Append(path)
-	*impNames = (*impNames).Append(name)
+	*impNames = (*impNames).Append(assigned)
+	assigned
 }
 
 func wireKeyCheck(tp TypePool, ft FieldTable, tid uint32, tagged bool, visited mut []bool) string fails GenError {
@@ -1890,6 +1887,16 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 	}
 	st.FailStart[sid] = sfStart
 	st.FailLen[sid] = uint32(specFailIDs.Len())
+
+	let mut resolvedSpecImp = NewImportSet()
+	AddFixedImport(&resolvedSpecImp, "rpc", "rpc")
+	SetContractImport(&resolvedSpecImp, lp.PkgPath, LastElem(lp.PkgPath))
+	for i in 0..impPaths.Len() {
+		AddDepImport(&resolvedSpecImp, impPaths[i], LastElem(impPaths[i]))
+	}
+	ResolveImportSet(&resolvedSpecImp)
+	impPaths = resolvedSpecImp.Paths
+	impNames = resolvedSpecImp.Names
 
 	for oi in int(st.OpStart[sid])..opEnd {
 		let pSt = int(ot.ParamStart[oi])

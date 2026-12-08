@@ -28,8 +28,6 @@ package rpcgen
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
-	"sort"
 	"strings"
 	"sync"
 
@@ -48,8 +46,21 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 		return Files{}, err
 	}
 	pkgName := lastElem(path)
-	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "rpc": "rpc", "scope": "scope", "sync": "sync"}}
-	g.importOf(pkg)
+	imp := NewImports()
+	imp.AddFixedMap(map[string]string{"json": "json", "rpc": "rpc", "scope": "scope", "sync": "sync"})
+	imp.SetContractPkg(pkg)
+	imp.SetContract(path, pkgName)
+	g := &hubGen{pkg: pkg, path: path, op: opName, imp: imp}
+	for _, op := range ops {
+		for _, p := range op.Params {
+			CollectType(p.Type, g.importOf)
+		}
+		CollectType(op.Result, g.importOf)
+		for _, f := range op.Fails {
+			CollectType(f, g.importOf)
+		}
+	}
+	imp.Resolve()
 	g.failures(ops)
 	docs := Docs(pkg, opName)
 	if g.err == nil {
@@ -58,11 +69,19 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 	if g.err != nil {
 		return Files{}, g.err
 	}
-	body := g.file(ops, docs)
-	if g.err != nil {
-		return Files{}, g.err
+	var body string
+	for pass := 0; pass < 2; pass++ {
+		body = g.file(ops, docs)
+		if g.err != nil {
+			return Files{}, g.err
+		}
+		if nextImp, retry := g.imp.RestrictUsed(body, true); retry {
+			g.imp = nextImp
+			continue
+		}
+		break
 	}
-	src := g.importBlock(body) + "\n" + body
+	src := ImportBlock(g.imp.Map(), body, true, true) + "\n" + body
 	out, err := Source(src)
 	if err != nil {
 		return Files{}, fmt.Errorf("apigen: api.ergo does not format: %v\n%s", err, src)
@@ -195,12 +214,11 @@ type hubGen struct {
 	pkg  *check.Package
 	path string
 	op   string
-	// imports are every package the file may name, by path, with the name
-	// source uses for it.
-	imports map[string]string
-	fails   []check.Type
-	ops     []Op
-	err     error
+	// imp records every package the file may name and resolves name clashes.
+	imp   *Imports
+	fails []check.Type
+	ops   []Op
+	err   error
 	// defs is the "$defs" of the schema being written: each recursive
 	// type's `"key":schema`, in the order its walk ended; defined holds
 	// their keys and recur the keys of the types reached again while
@@ -267,7 +285,7 @@ func (g *hubGen) checkNames(ops []Op) {
 			if hubLocals()[p.Name] {
 				g.fail("%s.%s: the parameter name %s is one the hub uses for a local; rename it", g.op, op.Name, p.Name)
 			}
-			for _, name := range g.imports {
+			for _, name := range g.imp.Map() {
 				if p.Name == name {
 					g.fail("%s.%s: the parameter name %s is the package %s the hub imports; rename it", g.op, op.Name, p.Name, name)
 				}
@@ -283,7 +301,7 @@ func (g *hubGen) checkNames(ops []Op) {
 func (g *hubGen) variant(f check.Type) string { return FailureVariant(g.ops, f) }
 
 // importOf records p's import and is the name source uses for it.
-func (g *hubGen) importOf(p *check.Package) string { return importName(g.imports, g.pkg, g.path, p) }
+func (g *hubGen) importOf(p *check.Package) string { return importName(g.imp, g.pkg, g.path, p) }
 
 // expr is t written in source of the generated package.
 func (g *hubGen) expr(t check.Type) string {
@@ -521,7 +539,7 @@ func (g *hubGen) hasTransport(op Op) bool {
 // imported package name, in which case it appends a small integer suffix.
 func (g *hubGen) freshName(base string, ops []Op) string {
 	used := map[string]bool{}
-	for _, name := range g.imports {
+	for _, name := range g.imp.Map() {
 		used[name] = true
 	}
 	for _, op := range ops {
@@ -801,38 +819,6 @@ func (g *hubGen) laws(b *strings.Builder, capName string, ops []Op) {
 	fmt.Fprintf(b, "// CallIsTheOperation: Call(r) calls r's operation once, with r's\n// arguments, and answers its value or failure as r's own Outcome.\nlaw CallIsTheOperation(r Request, g Given) {\nlet want = OutcomeOf(r, g)\nlet sent = sync.NewRef[[]Request]([]Request{})\nlet got = with context { %s: scripted(g, sent) } { Call(r) }\ngot == want && sent.Get() == []Request{r}\n}\n\n", capName)
 	fmt.Fprintf(b, "// ClientIsCall: a direct Client and a CheckedClient over Call both\n// answer each call as the provider Call is bound to does.\nlaw ClientIsCall(r Request, g Given) {\nlet want = OutcomeOf(r, g)\nlet sent = sync.NewRef[[]Request]([]Request{})\nlet inner = scripted(g, sent)\nlet outer = NewClient(inner)\nlet got = with context { %s: outer } { Call(r) }\nlet sentChecked = sync.NewRef[[]Request]([]Request{})\nlet innerChecked = scripted(g, sentChecked)\nlet checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {\nwith context { %s: innerChecked } { Call(q) }\n})\nlet gotChecked = callChecked(checked, r) catch {\ncase rpc.Transport:\nreturn false\n}\ngot == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}\n}\n", capName, capName)
 }
-
-// importBlock imports each package the declarations text names.
-func (g *hubGen) importBlock(text string) string {
-	var code strings.Builder
-	for _, line := range strings.Split(text, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
-			code.WriteString(line + "\n")
-		}
-	}
-	// Names in string literals (docs, schemas) are not uses.
-	src := stringLit().ReplaceAllString(code.String(), `""`)
-	var paths []string
-	for p, name := range g.imports {
-		if regexp.MustCompile(`(^|[^A-Za-z0-9_.])` + regexp.QuoteMeta(name) + `\.`).MatchString(src) {
-			paths = append(paths, p)
-		}
-	}
-	sort.Slice(paths, func(i, j int) bool {
-		si, sj := !strings.Contains(paths[i], "/"), !strings.Contains(paths[j], "/")
-		if si != sj {
-			return si // std first
-		}
-		return paths[i] < paths[j]
-	})
-	var b strings.Builder
-	for _, p := range paths {
-		fmt.Fprintf(&b, "import %s\n", p)
-	}
-	return b.String()
-}
-
-var stringLit = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`"(?:[^"\\]|\\.)*"`) }) // compiled on first use, not at process start (TestStartBuildsNoTables)
 
 // The JSON schema of an operation's arguments (moved here from mcpgen).
 

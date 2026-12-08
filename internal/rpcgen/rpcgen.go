@@ -23,7 +23,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -200,11 +199,15 @@ func readContract(pkg *check.Package, path, opName string) (*gen, []Op, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	g := &gen{pkg: pkg, path: path, op: opName, imports: map[string]string{"rpc": "rpc"}, wide: map[string]bool{}, walkers: map[string]*walker{}, describe: map[string]string{}}
-	g.importOf(pkg)
+	imp := NewImports()
+	imp.AddFixedMap(map[string]string{"rpc": "rpc"})
+	imp.SetContractPkg(pkg)
+	imp.SetContract(path, lastElem(path))
+	g := &gen{pkg: pkg, path: path, op: opName, imp: imp, wide: map[string]bool{}, walkers: map[string]*walker{}, describe: map[string]string{}}
 	for _, op := range ops {
 		g.reach(op)
 	}
+	g.imp.Resolve()
 	if g.err == nil {
 		g.err = g.checkNames(ops)
 	}
@@ -230,22 +233,23 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 		return Files{}, fmt.Errorf("the rpc package is written over the hub; run ergo gen api first")
 	}
 	g.api = lastElem(apiPath)
-	g.imports[apiPath] = g.api
-	g.stdAPI = StdAPIName(g.imports)
-	g.imports["api"] = g.stdAPI
+	g.imp.AddFixed(apiPath, g.api)
+	g.imp.SetStdAPI()
+	g.imp.Resolve()
+	g.stdAPI = g.imp.StdAPI()
 	if err := g.checkNames(ops); err != nil {
 		return Files{}, err
 	}
 	pkgName := lastElem(path)
-	wire := g.wireFile(pkgName, ops)
-	server := g.serverFile(ops)
-	client := g.clientFile(ops)
+	wire := g.wireFile(pkgName, apiPath, ops)
+	server := g.serverFile(apiPath, ops)
+	client := g.clientFile(apiPath, ops)
 	if g.err != nil {
 		return Files{}, g.err
 	}
 	files := map[string]string{}
 	for name, body := range map[string]fileText{"wire.ergo": wire, "server.ergo": server, "client.ergo": client} {
-		src := g.importBlock(body.text) + "\n" + body.text
+		src := ImportBlock(body.imports, body.text, true, false) + "\n" + body.text
 		out, err := Source(src)
 		if err != nil {
 			return Files{}, fmt.Errorf("rpcgen: %s does not format: %v\n%s", name, err, src)
@@ -257,7 +261,10 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 
 // fileText is a generated file's declarations; its imports are the
 // packages the declarations name.
-type fileText struct{ text string }
+type fileText struct {
+	text    string
+	imports map[string]string
+}
 
 func lastElem(path string) string {
 	if i := strings.LastIndex(path, "/"); i >= 0 {
@@ -271,16 +278,15 @@ func lastElem(path string) string {
 type walker struct {
 	name string
 	t    check.Type
-	body string
 }
 
 type gen struct {
 	pkg  *check.Package
 	path string
 	op   string
-	// imports are every package a generated file may name, by path, with
-	// the name source uses for it.
-	imports map[string]string
+	// imp records every package a generated file may name and resolves name
+	// clashes.
+	imp *Imports
 	// stdAPI is the name of std api.
 	stdAPI string
 	// wide holds, by type text, whether a type reaches an int the wire
@@ -305,23 +311,25 @@ func (g *gen) fail(format string, args ...any) {
 }
 
 // importOf records p's import and is the name source uses for it.
-func (g *gen) importOf(p *check.Package) string { return importName(g.imports, g.pkg, g.path, p) }
+func (g *gen) importOf(p *check.Package) string { return importName(g.imp, g.pkg, g.path, p) }
 
-// importName records p's import in imports and is the name source uses for
+// importName records p's import in imp and is the name source uses for
 // it: "" for a prelude name, which is written unqualified. contract is the
 // contract's package, whose import path is path: checked as a root, the
 // checker names it main, so source imports it by its path.
-func importName(imports map[string]string, contract *check.Package, path string, p *check.Package) string {
+func importName(imp *Imports, contract *check.Package, path string, p *check.Package) string {
 	if p == nil || p.Path == stdlib.PreludePath {
 		return ""
 	}
-	if p == contract {
-		name := lastElem(path)
-		imports[path] = name
-		return name
+	if imp.names == nil {
+		if p == contract {
+			imp.SetContract(path, lastElem(path))
+		} else {
+			imp.Add(p)
+		}
+		return ""
 	}
-	imports[p.Path] = p.Name
-	return p.Name
+	return imp.Of(p)
 }
 
 // expr is t written in source of the generated package.
@@ -517,30 +525,9 @@ func (g *gen) walkerOf(t check.Type) *walker {
 	w := &walker{t: t, name: "exact" + mangle(g.expr(t))}
 	g.walkers[key] = w
 	g.order = append(g.order, w)
-	var b strings.Builder
-	// at writes the check of x, of type u, at the wire key key.
-	at := func(b *strings.Builder, x string, u check.Type, key string) {
-		if c := g.walkerOf(u); c != nil {
-			fmt.Fprintf(b, "%s(%s) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(%s, u)\n}\n", c.name, x, key)
-		}
-	}
 	if f := pairOf(t); f != nil {
-		c := g.walkerOf(f.Sig.Results[0])
-		fmt.Fprintf(&b, "try %s(%s.%s(v))\n", c.name, g.importOf(f.Pkg), f.Name)
-	} else if bk, ok := underBasic(t); ok {
-		k := wideKind(bk.Kind)
-		conv := "int64"
-		if k == "ExactUint" {
-			conv = "uint64"
-		}
-		// A defined or refined int converts through its base: Ergo
-		// converts a refined value in one step only to its base.
-		x := "v"
-		if _, named := t.(*check.Named); named {
-			x = bk.String() + "(v)"
-		}
-		fmt.Fprintf(&b, "try rpc.%s(\"\", %s(%s))\n", k, conv, x)
-	} else {
+		g.walkerOf(f.Sig.Results[0])
+	} else if _, ok := underBasic(t); !ok {
 		under := t
 		if n, ok := t.(*check.Named); ok {
 			under = n.Underlying()
@@ -548,43 +535,28 @@ func (g *gen) walkerOf(t check.Type) *walker {
 		switch u := under.(type) {
 		case *check.Struct:
 			for _, f := range u.Fields {
-				at(&b, "v."+f.Name, f.Type, quote(check.WireFieldName(f)))
+				g.walkerOf(f.Type)
 			}
 		case *check.Union:
-			b.WriteString("match v {\n")
 			for _, vt := range u.Variants {
-				var inner strings.Builder
 				if vn, ok := vt.(*check.Named); ok {
 					if fields, ok := vn.Underlying().(*check.Struct); ok {
 						for _, f := range fields.Fields {
-							at(&inner, "x."+f.Name, f.Type, quote(check.WireFieldName(f)))
+							g.walkerOf(f.Type)
 						}
 					}
 				}
-				if inner.Len() > 0 {
-					fmt.Fprintf(&b, "case %s as x:\n%s", g.expr(vt), inner.String())
-				} else {
-					fmt.Fprintf(&b, "case %s:\n", g.expr(vt))
-				}
 			}
-			b.WriteString("}\n")
 		case *check.Slice:
-			c := g.walkerOf(u.Elem)
-			fmt.Fprintf(&b, "for i, x in v {\n%s(x) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(\"\\(i)\", u)\n}\n}\n", c.name)
+			g.walkerOf(u.Elem)
 		case *check.Map:
-			c := g.walkerOf(u.Elem)
-			fmt.Fprintf(&b, "for k, x in v {\n%s(x) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(\"\\(k)\", u)\n}\n}\n", c.name)
+			g.walkerOf(u.Elem)
 		case *check.Tuple:
-			var names []string
-			var inner strings.Builder
-			for i, e := range u.Types {
-				names = append(names, fmt.Sprintf("x%d", i))
-				at(&inner, names[i], e, quote(fmt.Sprint(i)))
+			for _, e := range u.Types {
+				g.walkerOf(e)
 			}
-			fmt.Fprintf(&b, "let (%s) = v\n%s", strings.Join(names, ", "), inner.String())
 		}
 	}
-	w.body = b.String()
 	return w
 }
 
@@ -694,7 +666,7 @@ func (g *gen) checkNames(ops []Op) error {
 			if reserved()[p.Name] {
 				return fmt.Errorf("%s.%s: the parameter name %s is one the generated code uses; rename it", g.op, op.Name, p.Name)
 			}
-			for _, name := range g.imports {
+			for _, name := range g.imp.Map() {
 				if p.Name == name {
 					return fmt.Errorf("%s.%s: the parameter name %s is the package %s the generated code imports; rename it", g.op, op.Name, p.Name, name)
 				}
@@ -755,48 +727,99 @@ func isUnion(t check.Type) bool {
 	return ok
 }
 
-// importBlock imports each package the declarations text names.
-func (g *gen) importBlock(text string) string {
-	// The code, without its comments, which name packages in prose.
-	var code strings.Builder
-	for _, line := range strings.Split(text, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
-			code.WriteString(line + "\n")
+func (g *gen) renderFile(imp *Imports, build func() string) fileText {
+	saved := g.imp
+	g.imp = imp
+	defer func() { g.imp = saved }()
+	var body string
+	for pass := 0; pass < 2; pass++ {
+		body = build()
+		if nextImp, retry := g.imp.RestrictUsed(body, false); retry {
+			g.imp = nextImp
+			continue
 		}
+		break
 	}
-	var paths []string
-	for p, name := range g.imports {
-		if regexp.MustCompile(`(^|[^A-Za-z0-9_.])` + regexp.QuoteMeta(name) + `\.`).MatchString(code.String()) {
-			paths = append(paths, p)
-		}
-	}
-	sort.Slice(paths, func(i, j int) bool {
-		si, sj := !strings.Contains(paths[i], "/"), !strings.Contains(paths[j], "/")
-		if si != sj {
-			return si // std first
-		}
-		return paths[i] < paths[j]
-	})
+	return fileText{text: body, imports: g.imp.Map()}
+}
+
+func requestName(op string) string { return op + "Request" }
+
+func (g *gen) walkerBody(t check.Type) string {
 	var b strings.Builder
-	for _, p := range paths {
-		if name := g.imports[p]; name != lastElem(p) {
-			fmt.Fprintf(&b, "import %s %s\n", name, p)
-		} else {
-			fmt.Fprintf(&b, "import %s\n", p)
+	at := func(b *strings.Builder, x string, u check.Type, key string) {
+		if c := g.walkerName(u); c != "" {
+			fmt.Fprintf(b, "%s(%s) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(%s, u)\n}\n", c, x, key)
+		}
+	}
+	if f := pairOf(t); f != nil {
+		c := g.walkerName(f.Sig.Results[0])
+		fmt.Fprintf(&b, "try %s(%s.%s(v))\n", c, g.importOf(f.Pkg), f.Name)
+	} else if bk, ok := underBasic(t); ok {
+		k := wideKind(bk.Kind)
+		conv := "int64"
+		if k == "ExactUint" {
+			conv = "uint64"
+		}
+		x := "v"
+		if _, named := t.(*check.Named); named {
+			x = bk.String() + "(v)"
+		}
+		fmt.Fprintf(&b, "try rpc.%s(\"\", %s(%s))\n", k, conv, x)
+	} else {
+		under := t
+		if n, ok := t.(*check.Named); ok {
+			under = n.Underlying()
+		}
+		switch u := under.(type) {
+		case *check.Struct:
+			for _, f := range u.Fields {
+				at(&b, "v."+f.Name, f.Type, quote(check.WireFieldName(f)))
+			}
+		case *check.Union:
+			b.WriteString("match v {\n")
+			for _, vt := range u.Variants {
+				var inner strings.Builder
+				if vn, ok := vt.(*check.Named); ok {
+					if fields, ok := vn.Underlying().(*check.Struct); ok {
+						for _, f := range fields.Fields {
+							at(&inner, "x."+f.Name, f.Type, quote(check.WireFieldName(f)))
+						}
+					}
+				}
+				if inner.Len() > 0 {
+					fmt.Fprintf(&b, "case %s as x:\n%s", g.expr(vt), inner.String())
+				} else {
+					fmt.Fprintf(&b, "case %s:\n", g.expr(vt))
+				}
+			}
+			b.WriteString("}\n")
+		case *check.Slice:
+			c := g.walkerName(u.Elem)
+			fmt.Fprintf(&b, "for i, x in v {\n%s(x) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(\"\\(i)\", u)\n}\n}\n", c)
+		case *check.Map:
+			c := g.walkerName(u.Elem)
+			fmt.Fprintf(&b, "for k, x in v {\n%s(x) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(\"\\(k)\", u)\n}\n}\n", c)
+		case *check.Tuple:
+			var names []string
+			var inner strings.Builder
+			for i, e := range u.Types {
+				names = append(names, fmt.Sprintf("x%d", i))
+				at(&inner, names[i], e, quote(fmt.Sprint(i)))
+			}
+			fmt.Fprintf(&b, "let (%s) = v\n%s", strings.Join(names, ", "), inner.String())
 		}
 	}
 	return b.String()
 }
 
-func requestName(op string) string { return op + "Request" }
-
 // wireFile is wire.ergo: Request and the walkers.
-func (g *gen) wireFile(pkgName string, ops []Op) fileText {
-	var body strings.Builder
-	fmt.Fprintf(&body, "// Request is one call of %s.%s: the hub's Request, a variant per\n// operation whose fields are the operation's parameters, so its payload is\n// the variant's JSON. Each variant is named here too.\n", pkgName, g.op)
-	fmt.Fprintf(&body, "type Request = %s.Request\n", g.api)
+func (g *gen) wireFile(pkgName, apiPath string, ops []Op) fileText {
+	var head strings.Builder
+	fmt.Fprintf(&head, "// Request is one call of %s.%s: the hub's Request, a variant per\n// operation whose fields are the operation's parameters, so its payload is\n// the variant's JSON. Each variant is named here too.\n", pkgName, g.op)
+	fmt.Fprintf(&head, "type Request = %s.Request\n", g.api)
 	for _, op := range ops {
-		fmt.Fprintf(&body, "\ntype %s = %s.%s\n", requestName(op.Name), g.api, requestName(op.Name))
+		fmt.Fprintf(&head, "\ntype %s = %s.%s\n", requestName(op.Name), g.api, requestName(op.Name))
 	}
 	g.requests = map[string]string{}
 	for _, op := range ops {
@@ -809,7 +832,7 @@ func (g *gen) wireFile(pkgName string, ops []Op) fileText {
 		if lines.Len() > 0 {
 			name := "exact" + requestName(op.Name)
 			g.requests[op.Name] = name
-			fmt.Fprintf(&body, "\nfunc %s(v %s) fails rpc.Unrepresentable {\n%s}\n", name, requestName(op.Name), lines.String())
+			fmt.Fprintf(&head, "\nfunc %s(v %s) fails rpc.Unrepresentable {\n%s}\n", name, requestName(op.Name), lines.String())
 		}
 	}
 	// The walkers the server and the client need, planned before their
@@ -822,11 +845,36 @@ func (g *gen) wireFile(pkgName string, ops []Op) fileText {
 			g.walkerOf(f)
 		}
 	}
-	for i := 0; i < len(g.order); i++ {
-		w := g.order[i]
-		fmt.Fprintf(&body, "\nfunc %s(v %s) fails rpc.Unrepresentable {\n%s}\n", w.name, g.expr(w.t), w.body)
+	wireImp := NewImports()
+	wireImp.AddFixed("rpc", "rpc")
+	wireImp.AddFixed(apiPath, g.api)
+	wireImp.SetContractPkg(g.pkg)
+	addWire := func(p *check.Package) string { return importName(wireImp, g.pkg, g.path, p) }
+	for _, w := range g.order {
+		CollectType(w.t, addWire)
+		if f := pairOf(w.t); f != nil {
+			addWire(f.Pkg)
+		}
+		under := w.t
+		if n, ok := w.t.(*check.Named); ok {
+			under = n.Underlying()
+		}
+		if u, ok := under.(*check.Union); ok {
+			for _, vt := range u.Variants {
+				CollectType(vt, addWire)
+			}
+		}
 	}
-	return fileText{text: body.String()}
+	wireImp.Resolve()
+	return g.renderFile(wireImp, func() string {
+		var body strings.Builder
+		body.WriteString(head.String())
+		for i := 0; i < len(g.order); i++ {
+			w := g.order[i]
+			fmt.Fprintf(&body, "\nfunc %s(v %s) fails rpc.Unrepresentable {\n%s}\n", w.name, g.expr(w.t), g.walkerBody(w.t))
+		}
+		return body.String()
+	})
 }
 
 // check writes the range check of x, by the walker name, that raises the
@@ -851,112 +899,121 @@ func (g *gen) walkerName(t check.Type) string {
 }
 
 // serverFile is server.ergo: Handle.
-func (g *gen) serverFile(ops []Op) fileText {
-	capName := g.importOf(g.pkg) + "." + g.op
-	var b strings.Builder
-	fmt.Fprintf(&b, "// Handle runs one call of %s on the provider the caller binds,\n// through the hub's Call: tag names the operation and payload is its\n// Request's JSON. Its value is the result's JSON; a typed failure is\n// Failed with the failure's tagged JSON. A request the contract does not\n// hold and an int the wire cannot carry are defects, which the server\n// answers as Die.\n", capName)
-	fmt.Fprintf(&b, "func Handle(tag string, payload string) string fails rpc.Failed needs %s {\ntry handle(tag, payload, %s.Call)\n}\n\n", capName, g.api)
-	b.WriteString("// handle is Handle with the Request answered by answer.\n")
-	fmt.Fprintf(&b, "func handle[R](tag string, payload string, answer func(r Request) %s.Outcome needs R) string fails rpc.Failed needs R {\n", g.api)
-	b.WriteString("let req = rpc.Decode[Request](\"request\", rpc.Tagged(tag + \"Request\", payload)) catch {\ncase rpc.Transport as t:\nreturn rpc.Die[string](\"RpcError\", t.Reason)\n}\n")
-	// The arguments' int check, for the operations that carry one.
-	checked := 0
-	for _, op := range ops {
-		if g.requests[op.Name] != "" {
-			checked++
-		}
-	}
-	if checked > 0 {
-		b.WriteString("match req {\n")
+func (g *gen) serverFile(apiPath string, ops []Op) fileText {
+	srvImp := NewImports()
+	srvImp.AddFixed("rpc", "rpc")
+	srvImp.AddFixed(apiPath, g.api)
+	srvImp.SetContractPkg(g.pkg)
+	srvImp.SetContract(g.path, lastElem(g.path))
+	srvImp.SetStdAPI()
+	srvImp.Resolve()
+	return g.renderFile(srvImp, func() string {
+		capName := g.importOf(g.pkg) + "." + g.op
+		var b strings.Builder
+		fmt.Fprintf(&b, "// Handle runs one call of %s on the provider the caller binds,\n// through the hub's Call: tag names the operation and payload is its\n// Request's JSON. Its value is the result's JSON; a typed failure is\n// Failed with the failure's tagged JSON. A request the contract does not\n// hold and an int the wire cannot carry are defects, which the server\n// answers as Die.\n", capName)
+		fmt.Fprintf(&b, "func Handle(tag string, payload string) string fails rpc.Failed needs %s {\ntry handle(tag, payload, %s.Call)\n}\n\n", capName, g.api)
+		b.WriteString("// handle is Handle with the Request answered by answer.\n")
+		fmt.Fprintf(&b, "func handle[R](tag string, payload string, answer func(r Request) %s.Outcome needs R) string fails rpc.Failed needs R {\n", g.api)
+		b.WriteString("let req = rpc.Decode[Request](\"request\", rpc.Tagged(tag + \"Request\", payload)) catch {\ncase rpc.Transport as t:\nreturn rpc.Die[string](\"RpcError\", t.Reason)\n}\n")
+		// The arguments' int check, for the operations that carry one.
+		checked := 0
 		for _, op := range ops {
-			if w := g.requests[op.Name]; w != "" {
-				fmt.Fprintf(&b, "case %s as r:\n", requestName(op.Name))
-				g.check(&b, w, "r", "string")
+			if g.requests[op.Name] != "" {
+				checked++
 			}
 		}
-		if checked < len(ops) {
-			b.WriteString("case _:\n")
+		if checked > 0 {
+			b.WriteString("match req {\n")
+			for _, op := range ops {
+				if w := g.requests[op.Name]; w != "" {
+					fmt.Fprintf(&b, "case %s as r:\n", requestName(op.Name))
+					g.check(&b, w, "r", "string")
+				}
+			}
+			if checked < len(ops) {
+				b.WriteString("case _:\n")
+			}
+			b.WriteString("}\n")
 		}
-		b.WriteString("}\n")
-	}
-	// The one dispatch (Handle's is the hub's Call); then its Outcome on
-	// the wire.
-	fmt.Fprintf(&b, "match answer(req) {\ncase %s.Done as done:\nmatch done.Reply {\n", g.api)
-	for _, op := range ops {
-		reply := g.api + "." + op.Name + "Reply"
-		if op.Result == nil {
-			fmt.Fprintf(&b, "case %s:\n\"null\"\n", reply)
-			continue
+		// The one dispatch (Handle's is the hub's Call); then its Outcome on
+		// the wire.
+		fmt.Fprintf(&b, "match answer(req) {\ncase %s.Done as done:\nmatch done.Reply {\n", g.api)
+		for _, op := range ops {
+			reply := g.api + "." + op.Name + "Reply"
+			if op.Result == nil {
+				fmt.Fprintf(&b, "case %s:\n\"null\"\n", reply)
+				continue
+			}
+			fmt.Fprintf(&b, "case %s as reply:\nlet v = reply.Value\n", reply)
+			g.check(&b, g.walkerName(op.Result), "v", "string")
+			b.WriteString("rpc.Encode(v)\n")
 		}
-		fmt.Fprintf(&b, "case %s as reply:\nlet v = reply.Value\n", reply)
-		g.check(&b, g.walkerName(op.Result), "v", "string")
-		b.WriteString("rpc.Encode(v)\n")
-	}
-	fmt.Fprintf(&b, "}\ncase %s.Rejected as rejected:\nmatch rejected.Failure {\n", g.api)
-	fails := Failures(ops)
-	for _, f := range fails {
-		fmt.Fprintf(&b, "case %s.%s as failure:\nlet e = failure.E\n", g.api, FailureVariant(ops, f))
-		g.check(&b, g.walkerName(f), "e", "string")
-		if isUnion(f) {
-			b.WriteString("return rpc.Failed{Text: rpc.Encode(e)}\n")
-		} else {
-			fmt.Fprintf(&b, "return rpc.Failed{Text: rpc.Tagged(%s, rpc.Encode(e))}\n", quote(failTags(f)[0]))
+		fmt.Fprintf(&b, "}\ncase %s.Rejected as rejected:\nmatch rejected.Failure {\n", g.api)
+		fails := Failures(ops)
+		for _, f := range fails {
+			fmt.Fprintf(&b, "case %s.%s as failure:\nlet e = failure.E\n", g.api, FailureVariant(ops, f))
+			g.check(&b, g.walkerName(f), "e", "string")
+			if isUnion(f) {
+				b.WriteString("return rpc.Failed{Text: rpc.Encode(e)}\n")
+			} else {
+				fmt.Fprintf(&b, "return rpc.Failed{Text: rpc.Tagged(%s, rpc.Encode(e))}\n", quote(failTags(f)[0]))
+			}
 		}
-	}
-	if len(fails) == 0 {
-		fmt.Fprintf(&b, "case %s.NoFailure:\nrpc.Die[string](\"RpcError\", \"the hub answered NoFailure, which no operation fails\")\n", g.api)
-	}
-	b.WriteString("}\n}\n}\n")
+		if len(fails) == 0 {
+			fmt.Fprintf(&b, "case %s.NoFailure:\nrpc.Die[string](\"RpcError\", \"the hub answered NoFailure, which no operation fails\")\n", g.api)
+		}
+		b.WriteString("}\n}\n}\n")
 
-	// The transport: carry, Wire and its law.
-	fmt.Fprintf(&b, "\n// carry is c over Effect RPC's wire: the hub's Call on the Client of a\n// server in this process (rpc.Loopback) whose handle answers with\n// answer, so the call crosses the Client's encoding, the server's\n// envelopes and Handle's reading, and its outcome comes back the same way.\nfunc carry(c Request, answer own func(c Request) %s.Outcome) %s.Outcome {\n", g.api, g.api)
-	fmt.Fprintf(&b, "let client = NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {\ntry handle(tag, payload, answer)\n}))\nwith context { %s: client } { %s.Call(c) }\n}\n", capName, g.api)
-	fmt.Fprintf(&b, "\n// Wire is Effect RPC as a transport of the hub's calls.\ntype Wire {} implements %s.Transport[Request, %s.Outcome]\n", g.stdAPI, g.api)
-	fmt.Fprintf(&b, "\n// Carry is carry.\nfunc Carry(w Wire, c Request, answer own func(c Request) %s.Outcome) %s.Outcome { carry(c, answer) }\n", g.api, g.api)
-	// Fits: the wire's int rule (rpc.md 5) is the only loss Agrees admits.
-	fmt.Fprintf(&b, "\n// Fits reports whether r and o hold only ints the wire carries exactly\n// (an int beyond 2^53-1 is Unrepresentable, a defect on either side).\nfunc Fits(r Request, o %s.Outcome) bool {\n", g.api)
-	reqChecks := 0
-	for _, op := range ops {
-		if g.requests[op.Name] != "" {
-			reqChecks++
-		}
-	}
-	if reqChecks > 0 {
-		b.WriteString("match r {\n")
+		// The transport: carry, Wire and its law.
+		fmt.Fprintf(&b, "\n// carry is c over Effect RPC's wire: the hub's Call on the Client of a\n// server in this process (rpc.Loopback) whose handle answers with\n// answer, so the call crosses the Client's encoding, the server's\n// envelopes and Handle's reading, and its outcome comes back the same way.\nfunc carry(c Request, answer own func(c Request) %s.Outcome) %s.Outcome {\n", g.api, g.api)
+		fmt.Fprintf(&b, "let client = NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {\ntry handle(tag, payload, answer)\n}))\nwith context { %s: client } { %s.Call(c) }\n}\n", capName, g.api)
+		fmt.Fprintf(&b, "\n// Wire is Effect RPC as a transport of the hub's calls.\ntype Wire {} implements %s.Transport[Request, %s.Outcome]\n", g.imp.StdAPI(), g.api)
+		fmt.Fprintf(&b, "\n// Carry is carry.\nfunc Carry(w Wire, c Request, answer own func(c Request) %s.Outcome) %s.Outcome { carry(c, answer) }\n", g.api, g.api)
+		// Fits: the wire's int rule (rpc.md 5) is the only loss Agrees admits.
+		fmt.Fprintf(&b, "\n// Fits reports whether r and o hold only ints the wire carries exactly\n// (an int beyond 2^53-1 is Unrepresentable, a defect on either side).\nfunc Fits(r Request, o %s.Outcome) bool {\n", g.api)
+		reqChecks := 0
 		for _, op := range ops {
-			if w := g.requests[op.Name]; w != "" {
-				fmt.Fprintf(&b, "case %s.%s as x:\n%s(x) catch {\ncase rpc.Unrepresentable:\nreturn false\n}\n", g.api, requestName(op.Name), w)
+			if g.requests[op.Name] != "" {
+				reqChecks++
 			}
 		}
-		if reqChecks < len(ops) {
-			b.WriteString("case _:\n")
+		if reqChecks > 0 {
+			b.WriteString("match r {\n")
+			for _, op := range ops {
+				if w := g.requests[op.Name]; w != "" {
+					fmt.Fprintf(&b, "case %s.%s as x:\n%s(x) catch {\ncase rpc.Unrepresentable:\nreturn false\n}\n", g.api, requestName(op.Name), w)
+				}
+			}
+			if reqChecks < len(ops) {
+				b.WriteString("case _:\n")
+			}
+			b.WriteString("}\n")
 		}
-		b.WriteString("}\n")
-	}
-	fmt.Fprintf(&b, "match o {\ncase %s.Done as done:\nmatch done.Reply {\n", g.api)
-	for _, op := range ops {
-		reply := g.api + "." + op.Name + "Reply"
-		if w := g.resultWalker(op); w != "" {
-			fmt.Fprintf(&b, "case %s as reply:\n%s(reply.Value) catch {\ncase rpc.Unrepresentable:\nreturn false\n}\n", reply, w)
-		} else {
-			fmt.Fprintf(&b, "case %s:\n", reply)
+		fmt.Fprintf(&b, "match o {\ncase %s.Done as done:\nmatch done.Reply {\n", g.api)
+		for _, op := range ops {
+			reply := g.api + "." + op.Name + "Reply"
+			if w := g.resultWalker(op); w != "" {
+				fmt.Fprintf(&b, "case %s as reply:\n%s(reply.Value) catch {\ncase rpc.Unrepresentable:\nreturn false\n}\n", reply, w)
+			} else {
+				fmt.Fprintf(&b, "case %s:\n", reply)
+			}
 		}
-	}
-	fmt.Fprintf(&b, "}\ncase %s.Rejected as rejected:\nmatch rejected.Failure {\n", g.api)
-	for _, f := range fails {
-		variant := g.api + "." + FailureVariant(ops, f)
-		if w := g.walkerName(f); w != "" {
-			fmt.Fprintf(&b, "case %s as failure:\n%s(failure.E) catch {\ncase rpc.Unrepresentable:\nreturn false\n}\n", variant, w)
-		} else {
-			fmt.Fprintf(&b, "case %s:\n", variant)
+		fmt.Fprintf(&b, "}\ncase %s.Rejected as rejected:\nmatch rejected.Failure {\n", g.api)
+		for _, f := range fails {
+			variant := g.api + "." + FailureVariant(ops, f)
+			if w := g.walkerName(f); w != "" {
+				fmt.Fprintf(&b, "case %s as failure:\n%s(failure.E) catch {\ncase rpc.Unrepresentable:\nreturn false\n}\n", variant, w)
+			} else {
+				fmt.Fprintf(&b, "case %s:\n", variant)
+			}
 		}
-	}
-	if len(fails) == 0 {
-		fmt.Fprintf(&b, "case %s.NoFailure:\n", g.api)
-	}
-	b.WriteString("}\n}\ntrue\n}\n")
-	fmt.Fprintf(&b, "\n// Agrees: the wire carries every call and every outcome the call can\n// have unchanged, when they hold only ints it carries exactly (Fits).\nlaw Agrees(r Request, g %s.Given) {\nlet o = %s.OutcomeOf(r, g)\n!Fits(r, o) || %s.Agrees(Wire, r, o)\n}\n", g.api, g.api, g.stdAPI)
-	return fileText{text: b.String()}
+		if len(fails) == 0 {
+			fmt.Fprintf(&b, "case %s.NoFailure:\n", g.api)
+		}
+		b.WriteString("}\n}\ntrue\n}\n")
+		fmt.Fprintf(&b, "\n// Agrees: the wire carries every call and every outcome the call can\n// have unchanged, when they hold only ints it carries exactly (Fits).\nlaw Agrees(r Request, g %s.Given) {\nlet o = %s.OutcomeOf(r, g)\n!Fits(r, o) || %s.Agrees(Wire, r, o)\n}\n", g.api, g.api, g.imp.StdAPI())
+		return b.String()
+	})
 }
 
 // wideOp reports whether op carries an int the wire may refuse: in an
@@ -979,116 +1036,134 @@ func (g *gen) wideOp(op Op) bool {
 // checked function, whose row adds the wire's failures to the
 // operation's; the providing function has the operation's own signature
 // and raises those failures as defects (rpc.Refuse, rpc.Lost).
-func (g *gen) clientFile(ops []Op) fileText {
-	capName := g.importOf(g.pkg) + "." + g.op
-	var b strings.Builder
-	fmt.Fprintf(&b, "// Client is %s over the wire: each operation is one call to the\n// server its Conn names. <Op>Checked fails the wire's failures as typed\n// failures: rpc.Unrepresentable for an int the wire cannot carry (an\n// operation that carries one), rpc.Transport for a lost server, a refused\n// call or an answer that is not the contract's. <Op> provides the\n// operation type, whose row cannot name them, so there they are defects.\n", capName)
-	fmt.Fprintf(&b, "type Client { conn rpc.Conn } implements %s\n\n", capName)
-	fmt.Fprintf(&b, "// NewClient is the %s that conn serves.\n", capName)
-	b.WriteString("func NewClient(conn rpc.Conn) Client { Client{conn: conn} }\n")
+func (g *gen) clientFile(apiPath string, ops []Op) fileText {
+	cliImp := NewImports()
+	cliImp.AddFixed("rpc", "rpc")
+	cliImp.AddFixed(apiPath, g.api)
+	cliImp.SetContractPkg(g.pkg)
+	cliImp.SetContract(g.path, lastElem(g.path))
+	addCli := func(p *check.Package) string { return importName(cliImp, g.pkg, g.path, p) }
 	for _, op := range ops {
-		res := "string"
-		if op.Result != nil {
-			res = g.expr(op.Result)
-		}
-		wide := g.wideOp(op)
-		var params, fields, args []string
 		for _, p := range op.Params {
-			params = append(params, p.Name+" "+g.expr(p.Type))
-			fields = append(fields, FieldName(p.Name)+": "+p.Name)
-			args = append(args, p.Name)
+			CollectType(p.Type, addCli)
 		}
-		var fs []string
+		CollectType(op.Result, addCli)
 		for _, f := range op.Fails {
-			fs = append(fs, g.expr(f))
+			CollectType(f, addCli)
 		}
-		head := func(name string, fails []string) string {
-			sig := fmt.Sprintf("func %s(client Client", name)
-			if len(params) > 0 {
-				sig += ", " + strings.Join(params, ", ")
-			}
-			sig += ")"
-			if op.Result != nil {
-				sig += " " + res
-			}
-			if len(fails) > 0 {
-				sig += " fails " + strings.Join(fails, " | ")
-			}
-			return sig
-		}
-		checked := op.Name + "Checked"
-		wireFails := append([]string{}, fs...)
-		if wide {
-			wireFails = append(wireFails, "rpc.Unrepresentable")
-		}
-		wireFails = append(wireFails, "rpc.Transport")
-
-		// The checked function: the call itself.
-		fmt.Fprintf(&b, "\n// %s calls %s's %s on the server; the wire's failures are\n// typed failures.\n%s {\n", checked, capName, op.Name, head(checked, wireFails))
-		rn := requestName(op.Name)
-		if len(op.Params) == 0 {
-			fmt.Fprintf(&b, "let p = %s.%s\n", g.api, rn)
-		} else {
-			fmt.Fprintf(&b, "let p = %s.%s{%s}\n", g.api, rn, strings.Join(fields, ", "))
-			if w := g.requests[op.Name]; w != "" {
-				fmt.Fprintf(&b, "try %s(p)\n", w)
-			}
-		}
-		lead := "let text = "
-		if op.Result == nil {
-			lead = "let _ = "
-		}
-		unnamed := fmt.Sprintf("return rpc.Transport{Reason: \"%s failed with a failure the contract does not name: \\(f.Text)\"}\n", op.Name)
-		fmt.Fprintf(&b, "%stry rpc.Call(client.conn, %s, rpc.Encode(p)) catch {\ncase rpc.Failed as f:\n", lead, quote(op.Name))
-		if len(op.Fails) == 0 {
-			b.WriteString(unnamed)
-		} else {
-			b.WriteString("match rpc.TagOf(f.Text) {\n")
-			for _, f := range op.Fails {
-				var cases []string
-				for _, tag := range failTags(f) {
-					cases = append(cases, quote(tag))
-				}
-				fmt.Fprintf(&b, "case %s:\n", strings.Join(cases, ", "))
-				fmt.Fprintf(&b, "let e = try rpc.Decode[%s](\"failure\", f.Text)\n", g.expr(f))
-				if w := g.walkerName(f); w != "" {
-					fmt.Fprintf(&b, "try %s(e)\n", w)
-				}
-				b.WriteString("return e\n")
-			}
-			fmt.Fprintf(&b, "case _:\n%s}\n", unnamed)
-		}
-		if !wide {
-			// A contract with no int: a server that refuses one is not
-			// this contract's.
-			fmt.Fprintf(&b, "case rpc.Unrepresentable as u:\nreturn rpc.Transport{Reason: \"%s: the server refused the int \\(u.Value) at \\(u.Path), which the contract does not carry\"}\n", op.Name)
-		}
-		b.WriteString("}\n")
-		if op.Result != nil {
-			fmt.Fprintf(&b, "let v = try rpc.Decode[%s](\"value\", text)\n", res)
-			if w := g.walkerName(op.Result); w != "" {
-				fmt.Fprintf(&b, "try %s(v)\n", w)
-			}
-			b.WriteString("v\n")
-		}
-		b.WriteString("}\n")
-
-		// The providing function: the operation's signature.
-		fmt.Fprintf(&b, "\n// %s calls %s's %s on the server, as %s does; an int the\n// wire cannot carry and a failure of the wire are defects.\n%s {\n", op.Name, capName, op.Name, checked, head(op.Name, fs))
-		ret := "return "
-		if op.Result == nil {
-			ret = "" // a function with no value returns none
-		}
-		if len(op.Fails) > 0 {
-			b.WriteString("try ")
-		}
-		fmt.Fprintf(&b, "%s(%s) catch {\n", checked, strings.Join(append([]string{"client"}, args...), ", "))
-		if wide {
-			fmt.Fprintf(&b, "case rpc.Unrepresentable as u:\n%srpc.Refuse[%s](u)\n", ret, res)
-		}
-		fmt.Fprintf(&b, "case rpc.Transport as t:\n%srpc.Lost[%s](t)\n}\n}\n", ret, res)
 	}
-	return fileText{text: b.String()}
+	cliImp.Resolve()
+	return g.renderFile(cliImp, func() string {
+		capName := g.importOf(g.pkg) + "." + g.op
+		var b strings.Builder
+		fmt.Fprintf(&b, "// Client is %s over the wire: each operation is one call to the\n// server its Conn names. <Op>Checked fails the wire's failures as typed\n// failures: rpc.Unrepresentable for an int the wire cannot carry (an\n// operation that carries one), rpc.Transport for a lost server, a refused\n// call or an answer that is not the contract's. <Op> provides the\n// operation type, whose row cannot name them, so there they are defects.\n", capName)
+		fmt.Fprintf(&b, "type Client { conn rpc.Conn } implements %s\n\n", capName)
+		fmt.Fprintf(&b, "// NewClient is the %s that conn serves.\n", capName)
+		b.WriteString("func NewClient(conn rpc.Conn) Client { Client{conn: conn} }\n")
+		for _, op := range ops {
+			res := "string"
+			if op.Result != nil {
+				res = g.expr(op.Result)
+			}
+			wide := g.wideOp(op)
+			var params, fields, args []string
+			for _, p := range op.Params {
+				params = append(params, p.Name+" "+g.expr(p.Type))
+				fields = append(fields, FieldName(p.Name)+": "+p.Name)
+				args = append(args, p.Name)
+			}
+			var fs []string
+			for _, f := range op.Fails {
+				fs = append(fs, g.expr(f))
+			}
+			head := func(name string, fails []string) string {
+				sig := fmt.Sprintf("func %s(client Client", name)
+				if len(params) > 0 {
+					sig += ", " + strings.Join(params, ", ")
+				}
+				sig += ")"
+				if op.Result != nil {
+					sig += " " + res
+				}
+				if len(fails) > 0 {
+					sig += " fails " + strings.Join(fails, " | ")
+				}
+				return sig
+			}
+			checked := op.Name + "Checked"
+			wireFails := append([]string{}, fs...)
+			if wide {
+				wireFails = append(wireFails, "rpc.Unrepresentable")
+			}
+			wireFails = append(wireFails, "rpc.Transport")
+
+			// The checked function: the call itself.
+			fmt.Fprintf(&b, "\n// %s calls %s's %s on the server; the wire's failures are\n// typed failures.\n%s {\n", checked, capName, op.Name, head(checked, wireFails))
+			rn := requestName(op.Name)
+			if len(op.Params) == 0 {
+				fmt.Fprintf(&b, "let p = %s.%s\n", g.api, rn)
+			} else {
+				fmt.Fprintf(&b, "let p = %s.%s{%s}\n", g.api, rn, strings.Join(fields, ", "))
+				if w := g.requests[op.Name]; w != "" {
+					fmt.Fprintf(&b, "try %s(p)\n", w)
+				}
+			}
+			lead := "let text = "
+			if op.Result == nil {
+				lead = "let _ = "
+			}
+			unnamed := fmt.Sprintf("return rpc.Transport{Reason: \"%s failed with a failure the contract does not name: \\(f.Text)\"}\n", op.Name)
+			fmt.Fprintf(&b, "%stry rpc.Call(client.conn, %s, rpc.Encode(p)) catch {\ncase rpc.Failed as f:\n", lead, quote(op.Name))
+			if len(op.Fails) == 0 {
+				b.WriteString(unnamed)
+			} else {
+				b.WriteString("match rpc.TagOf(f.Text) {\n")
+				for _, f := range op.Fails {
+					var cases []string
+					for _, tag := range failTags(f) {
+						cases = append(cases, quote(tag))
+					}
+					fmt.Fprintf(&b, "case %s:\n", strings.Join(cases, ", "))
+					fmt.Fprintf(&b, "let e = try rpc.Decode[%s](\"failure\", f.Text)\n", g.expr(f))
+					if w := g.walkerName(f); w != "" {
+						fmt.Fprintf(&b, "try %s(e)\n", w)
+					}
+					b.WriteString("return e\n")
+				}
+				fmt.Fprintf(&b, "case _:\n%s}\n", unnamed)
+			}
+			if !wide {
+				// A contract with no int: a server that refuses one is not
+				// this contract's.
+				fmt.Fprintf(&b, "case rpc.Unrepresentable as u:\nreturn rpc.Transport{Reason: \"%s: the server refused the int \\(u.Value) at \\(u.Path), which the contract does not carry\"}\n", op.Name)
+			}
+			b.WriteString("}\n")
+			if op.Result != nil {
+				fmt.Fprintf(&b, "let v = try rpc.Decode[%s](\"value\", text)\n", res)
+				if w := g.walkerName(op.Result); w != "" {
+					fmt.Fprintf(&b, "try %s(v)\n", w)
+				}
+				b.WriteString("v\n")
+			}
+			b.WriteString("}\n")
+
+			// The providing function: the operation's signature.
+			fmt.Fprintf(&b, "\n// %s calls %s's %s on the server, as %s does; an int the\n// wire cannot carry and a failure of the wire are defects.\n%s {\n", op.Name, capName, op.Name, checked, head(op.Name, fs))
+			ret := "return "
+			if op.Result == nil {
+				ret = "" // a function with no value returns none
+			}
+			if len(op.Fails) > 0 {
+				b.WriteString("try ")
+			}
+			fmt.Fprintf(&b, "%s(%s) catch {\n", checked, strings.Join(append([]string{"client"}, args...), ", "))
+			if wide {
+				fmt.Fprintf(&b, "case rpc.Unrepresentable as u:\n%srpc.Refuse[%s](u)\n", ret, res)
+			}
+			fmt.Fprintf(&b, "case rpc.Transport as t:\n%srpc.Lost[%s](t)\n}\n}\n", ret, res)
+		}
+		return b.String()
+	})
 }
 
 // resultWalker is the walker of op's value, "" for none or no value.

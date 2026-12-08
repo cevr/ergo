@@ -707,10 +707,20 @@ func GenerateSchema(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ty
 	let schemaText = try TypeSchema(*tp, *ft, tid, typeName)
 	let expr = try SchemaExpr(schemaText)
 	let pkgName = LastElem(lp.PkgPath)
-	let q = pkgName + "." + typeName
+	let mut impSet = NewImportSet()
+	AddFixedImport(&impSet, "json", "json")
+	AddFixedImport(&impSet, "jsonschema", "jsonschema")
+	SetContractImport(&impSet, lp.PkgPath, pkgName)
+	ResolveImportSet(&impSet)
+	let pkgQual = ImportOf(impSet, lp.PkgPath)
+	let q = pkgQual + "." + typeName
 	let lower = strings.ToLower(typeName[0:1]) + typeName[1:typeName.Len()]
 	let mut b = strings.NewBuilder()
-	b.WriteString("import json\nimport jsonschema\nimport " + lp.PkgPath + "\n\n")
+	if pkgQual != pkgName {
+		b.WriteString("import json\nimport jsonschema\nimport " + pkgQual + " " + lp.PkgPath + "\n\n")
+	} else {
+		b.WriteString("import json\nimport jsonschema\nimport " + lp.PkgPath + "\n\n")
+	}
 	b.WriteString("// " + typeName + " is the JSON schema of " + q + "'s wire form: the JSON its derived\n// codec writes and reads.\n")
 	b.WriteString("func " + typeName + "() jsonschema.Schema { " + lower + "Schema }\n\n")
 	b.WriteString("let " + lower + "Schema = " + expr + "\n\n")

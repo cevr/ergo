@@ -707,6 +707,82 @@ type Tree {
 		assertGenParity(t, ctx, bin, "schema", treeDir, "Scene")
 	})
 
+	// When a generated file imports two packages of one name, the first
+	// keeps its name and a later one gets a deterministic alias derived from
+	// its import path (and used at every reference), and the generated code
+	// checks cleanly.
+	t.Run("synthetic/import-name-clash", func(t *testing.T) {
+		tmp := t.TempDir()
+		writeTreeFiles(t, tmp, map[string]string{
+			"ergo.mod": "module clash\n",
+			"paint/scene/scene.ergo": `// Rect is a pixel rectangle.
+type Rect { X0 int, Y0 int, X1 int, Y1 int }
+
+// PaintErr is a painting failure.
+type PaintErr { Reason string }
+`,
+			"a/tag/tag.ergo": `// Badge identifies a tagged item.
+type Badge { Code int, Label string }
+`,
+			"b/tag/tag.ergo": `// Stamp records a stamped item.
+type Stamp { Seq int, Note string }
+
+// StampErr is a stamping failure.
+type StampErr { Code int }
+`,
+			"scene/scene.ergo": `import clash/paint/scene
+import clash/a/tag
+import b_tag clash/b/tag
+
+// Node is one item of a scene.
+type Node { Id string, Bounds scene.Rect, Badge tag.Badge }
+
+// Scene is nodes in paint order.
+type Scene { Nodes []Node, Clip scene.Rect }
+
+// Api is the clash fixture's Api (reaching clash/scene, clash/paint/scene,
+// clash/a/tag, and clash/b/tag, with b/tag ordered before a/tag).
+type Api {
+	// Bounds returns the clip of s and accepts a stamped item.
+	Bounds(s Scene, st b_tag.Stamp) scene.Rect fails b_tag.StampErr,
+	// Count returns how many nodes s has.
+	Count(s Scene) int fails scene.PaintErr,
+	// Label echoes a badge.
+	Label(g tag.Badge) tag.Badge,
+}
+`,
+		})
+		sceneDir := filepath.Join(tmp, "scene")
+		for _, kind := range []string{"api", "rpc", "cli", "mcp"} {
+			assertGenParity(t, ctx, bin, kind, sceneDir, "Api")
+		}
+		for _, kind := range []string{"rpc", "cli", "mcp"} {
+			if out, err := runGenDump(t, ctx, bin, "-std", stdDir(), "-write", kind, sceneDir+".Api"); err != nil {
+				t.Fatalf("gendump -write %s: %v\n%s", kind, err, out)
+			}
+		}
+		for _, sub := range []string{"sceneapi", "scenerpc", "scenecli", "scenemcp"} {
+			genDir := filepath.Join(sceneDir, sub)
+			a, err := stage0front.CheckDir(genDir)
+			if err != nil {
+				t.Fatalf("CheckDir %s: %v", sub, err)
+			}
+			if len(a.Diagnostics) > 0 {
+				t.Fatalf("CheckDir %s diagnostics: %v", sub, a.Diagnostics)
+			}
+		}
+		// Order independence: clash/b/tag appeared in Bounds before clash/a/tag in
+		// Label, yet clash/a/tag keeps tag and clash/b/tag gets b_tag.
+		clientBytes, err := os.ReadFile(filepath.Join(sceneDir, "scenerpc", "client.ergo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientSrc := string(clientBytes)
+		if !strings.Contains(clientSrc, "import clash/a/tag") || !strings.Contains(clientSrc, "import b_tag clash/b/tag") {
+			t.Fatalf("expected clash/a/tag unaliased and clash/b/tag aliased as b_tag in client.ergo:\n%s", clientSrc)
+		}
+	})
+
 	t.Run("synthetic/refusals", func(t *testing.T) {
 		tmp := t.TempDir()
 		writeTreeFiles(t, tmp, map[string]string{
