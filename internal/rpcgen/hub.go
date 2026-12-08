@@ -105,14 +105,39 @@ func Docs(pkg *check.Package, opName string) map[string]string {
 			if m.Doc == nil || len(m.Names) == 0 {
 				continue
 			}
-			var lines []string
-			for _, c := range m.Doc.List {
-				lines = append(lines, strings.TrimSpace(strings.TrimPrefix(c.Text, "//")))
+			if doc := docText(m.Doc); doc != "" {
+				out[m.Names[0].Name] = doc
 			}
-			out[m.Names[0].Name] = strings.Join(lines, " ")
 		}
 	}
 	return out
+}
+
+func isDirectiveText(text string) bool {
+	return strings.HasPrefix(text, "// ergo:") ||
+		strings.HasPrefix(text, "// ergo-lint-disable-next-line") ||
+		strings.HasPrefix(text, "// Code generated ")
+}
+
+func docText(g *syntax.CommentGroup) string {
+	if g == nil {
+		return ""
+	}
+	var lines []string
+	for _, c := range g.List {
+		for _, l := range strings.Split(c.Text, "\n") {
+			t := strings.TrimSpace(l)
+			if isDirectiveText(t) {
+				continue
+			}
+			marker := "//"
+			if strings.HasPrefix(t, "///") && !strings.HasPrefix(t, "////") {
+				marker = "///"
+			}
+			lines = append(lines, strings.TrimSpace(strings.TrimPrefix(t, marker)))
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, " "))
 }
 
 // Kebab is a name as every transport writes it: lower case, with a "-"
@@ -226,6 +251,17 @@ type hubGen struct {
 	defs    []string
 	defined map[string]bool
 	recur   map[string]bool
+	// pendingFieldDoc and suppressNamed coordinate field-over-type description
+	// precedence without duplicating "description" or mutating "$defs" docs.
+	pendingFieldDoc string
+	suppressNamed   bool
+	fieldDocs       map[*check.Package]map[*check.Field]string
+	fieldPos        map[*check.Package]map[fieldPosKey]string
+}
+
+type fieldPosKey struct {
+	pos  syntax.Pos
+	name string
 }
 
 func (g *hubGen) fail(format string, args ...any) {
@@ -894,6 +930,126 @@ func jsonQuote(s string) string {
 	return string(b)
 }
 
+func withDescription(s, desc string) string {
+	if desc == "" {
+		return s
+	}
+	if s == "{}" {
+		return `{"description":` + jsonQuote(desc) + "}"
+	}
+	return s[:len(s)-1] + `,"description":` + jsonQuote(desc) + "}"
+}
+
+func (g *hubGen) typeDoc(n *check.Named) string {
+	if n == nil {
+		return ""
+	}
+	if n.Obj != nil && n.Obj.Decl != nil && n.Obj.Decl.Doc != nil {
+		return docText(n.Obj.Decl.Doc)
+	}
+	if n.Orig != nil && n.Orig.Obj != nil && n.Orig.Obj.Decl != nil && n.Orig.Obj.Decl.Doc != nil {
+		return docText(n.Orig.Obj.Decl.Doc)
+	}
+	return ""
+}
+
+func (g *hubGen) pkgFieldDocs(pkg *check.Package) (map[*check.Field]string, map[fieldPosKey]string) {
+	if pkg == nil {
+		return nil, nil
+	}
+	if docs, ok := g.fieldDocs[pkg]; ok {
+		return docs, g.fieldPos[pkg]
+	}
+	if g.fieldDocs == nil {
+		g.fieldDocs = map[*check.Package]map[*check.Field]string{}
+		g.fieldPos = map[*check.Package]map[fieldPosKey]string{}
+	}
+	docs := map[*check.Field]string{}
+	posMap := map[fieldPosKey]string{}
+	for _, t := range pkg.Types {
+		if t.Decl == nil {
+			continue
+		}
+		st, ok := t.Decl.Spec.(*syntax.StructType)
+		if !ok || st.Fields == nil {
+			continue
+		}
+		for _, fd := range st.Fields.List {
+			if fd.Include || fd.Doc == nil {
+				continue
+			}
+			d := docText(fd.Doc)
+			if d == "" {
+				continue
+			}
+			for _, name := range fd.Names {
+				if pkg.Info != nil && pkg.Info.Defs != nil {
+					if cf, ok := pkg.Info.Defs[name].(*check.Field); ok {
+						docs[cf] = d
+					}
+				}
+				posMap[fieldPosKey{pos: name.Pos(), name: name.Name}] = d
+			}
+		}
+	}
+	g.fieldDocs[pkg] = docs
+	g.fieldPos[pkg] = posMap
+	return docs, posMap
+}
+
+func (g *hubGen) fieldDocInPkg(pkg *check.Package, orig *check.Field) (string, bool) {
+	if pkg == nil || orig == nil {
+		return "", false
+	}
+	docs, posMap := g.pkgFieldDocs(pkg)
+	if len(docs) > 0 {
+		if d, ok := docs[orig]; ok {
+			return d, true
+		}
+	}
+	if pkg.Info == nil || pkg.Info.Defs == nil {
+		if d, ok := posMap[fieldPosKey{pos: orig.Pos, name: orig.Name}]; ok {
+			return d, true
+		}
+	}
+	return "", false
+}
+
+func (g *hubGen) structFieldDoc(n *check.Named, f *check.Field) string {
+	if n == nil || f == nil {
+		return ""
+	}
+	orig := f.Origin()
+	if n.Obj != nil {
+		if d, ok := g.fieldDocInPkg(n.Obj.Pkg, orig); ok {
+			return d
+		}
+	}
+	if n.Orig != nil && n.Orig.Obj != nil {
+		if d, ok := g.fieldDocInPkg(n.Orig.Obj.Pkg, orig); ok {
+			return d
+		}
+	}
+	for cur := n.Defined(); cur != nil; {
+		dn, ok := unalias(cur).(*check.Named)
+		if !ok {
+			break
+		}
+		if dn.Obj != nil {
+			if d, ok := g.fieldDocInPkg(dn.Obj.Pkg, orig); ok {
+				return d
+			}
+		}
+		if dn.Orig != nil && dn.Orig.Obj != nil {
+			if d, ok := g.fieldDocInPkg(dn.Orig.Obj.Pkg, orig); ok {
+				return d
+			}
+		}
+		cur = dn.Defined()
+	}
+	return ""
+}
+
 // object is an object schema with the properties props (each `"key":schema`)
 // and the required keys.
 func object(props, required []string) string {
@@ -972,6 +1128,17 @@ func (g *hubGen) formSchema(n *check.Named, seen map[*check.Named]bool, where st
 // schema is the JSON schema of t's JSON form (docs/spec/types.md, Codecs
 // 2): where names the parameter for a refusal.
 func (g *hubGen) schema(t check.Type, seen map[*check.Named]bool, where string) string {
+	pendingDoc := g.pendingFieldDoc
+	g.pendingFieldDoc = ""
+	suppress := g.suppressNamed
+	g.suppressNamed = false
+	if pendingDoc != "" {
+		suppress = true
+	}
+	return withDescription(g.schemaBody(t, seen, where, suppress), pendingDoc)
+}
+
+func (g *hubGen) schemaBody(t check.Type, seen map[*check.Named]bool, where string, suppressNamed bool) string {
 	t = unalias(t)
 	switch u := t.(type) {
 	case *check.Basic:
@@ -998,6 +1165,7 @@ func (g *hubGen) schema(t check.Type, seen map[*check.Named]bool, where string) 
 	case *check.Map:
 		return `{"type":"object","additionalProperties":` + g.schema(u.Elem, seen, where) + `}`
 	case *check.Named:
+		g.suppressNamed = suppressNamed
 		return g.named(u, seen, where)
 	}
 	g.fail("%s.%s: %s has the type %s, which has no JSON schema here", g.op, where, where, t)
@@ -1005,14 +1173,32 @@ func (g *hubGen) schema(t check.Type, seen map[*check.Named]bool, where string) 
 }
 
 func (g *hubGen) named(n *check.Named, seen map[*check.Named]bool, where string) string {
+	suppress := g.suppressNamed
+	g.suppressNamed = false
+	typeDoc := g.typeDoc(n)
 	if s, ok := g.formSchema(n, seen, where); ok {
+		if !suppress {
+			return withDescription(s, typeDoc)
+		}
 		return s
+	}
+	if check.PairOf(n) != nil {
+		if suppress {
+			g.suppressNamed = true
+		} else if typeDoc != "" {
+			g.pendingFieldDoc = typeDoc
+		}
 	}
 	if p := check.PairOf(n); p != nil {
 		return g.schema(p.Base, seen, where)
 	}
 	if check.RefinementOf(n) != nil {
-		return g.schema(n.Underlying(), seen, where)
+		g.suppressNamed = true
+		s := g.schema(n.Underlying(), seen, where)
+		if !suppress {
+			return withDescription(s, typeDoc)
+		}
+		return s
 	}
 	if len(g.defined) > 0 {
 		if key := g.defKey(n); g.defined[key] {
@@ -1039,9 +1225,13 @@ func (g *hubGen) named(n *check.Named, seen map[*check.Named]bool, where string)
 				g.defined = map[string]bool{}
 			}
 			g.defined[key] = true
+			s = withDescription(s, typeDoc)
 			g.defs = append(g.defs, jsonQuote(key)+":"+s)
 			return defRef(key)
 		}
+	}
+	if !suppress {
+		return withDescription(s, typeDoc)
 	}
 	return s
 }
@@ -1052,7 +1242,7 @@ func (g *hubGen) body(n *check.Named, seen map[*check.Named]bool, where string) 
 	defer delete(seen, n)
 	switch u := n.Underlying().(type) {
 	case *check.Struct:
-		return g.record(u, "", seen, where)
+		return g.record(n, u, "", seen, where)
 	case *check.Union:
 		var vs []string
 		for _, v := range u.Variants {
@@ -1066,7 +1256,7 @@ func (g *hubGen) body(n *check.Named, seen map[*check.Named]bool, where string) 
 				g.fail("%s.%s: the variant %s of %s is not a record", g.op, where, vn, n)
 				return "{}"
 			}
-			vs = append(vs, g.record(s, vn.Obj.Name, seen, where))
+			vs = append(vs, withDescription(g.record(vn, s, vn.Obj.Name, seen, where), g.typeDoc(vn)))
 		}
 		return `{"anyOf":[` + strings.Join(vs, ",") + `]}`
 	case *check.Basic, *check.Slice, *check.Map, *check.Tuple, *check.Array:
@@ -1078,13 +1268,14 @@ func (g *hubGen) body(n *check.Named, seen map[*check.Named]bool, where string) 
 
 // record is the object schema of s; tag, when set, is the union variant's
 // "_tag". A json.Optional field is not required.
-func (g *hubGen) record(s *check.Struct, tag string, seen map[*check.Named]bool, where string) string {
+func (g *hubGen) record(owner *check.Named, s *check.Struct, tag string, seen map[*check.Named]bool, where string) string {
 	var props, required []string
 	if tag != "" {
 		props = append(props, `"_tag":{"const":`+jsonQuote(tag)+`}`)
 		required = append(required, `"_tag"`)
 	}
 	for _, f := range s.Fields {
+		g.pendingFieldDoc = g.structFieldDoc(owner, f)
 		key := check.WireFieldName(f)
 		if check.WireFormOf(unalias(f.Type)) == check.WireOmittable {
 			if p := PayloadOf(f.Type); p != nil {
@@ -1095,5 +1286,6 @@ func (g *hubGen) record(s *check.Struct, tag string, seen map[*check.Named]bool,
 		props = append(props, jsonQuote(key)+":"+g.schema(f.Type, seen, where))
 		required = append(required, jsonQuote(key))
 	}
+	g.pendingFieldDoc = ""
 	return object(props, required)
 }

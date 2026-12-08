@@ -108,15 +108,49 @@ func SchemaExpr(text string) (string, error) {
 		return "", fmt.Errorf("schema json: trailing tokens")
 	}
 	if obj, ok := val.(orderedObject); ok {
-		if _, ok := obj.get("$defs"); ok {
+		_, hasDefs := obj.get("$defs")
+		if hasDefs || hasSchemaDescription(val) {
 			// A recursive type's schema refers to its "$defs" by "$ref", which
 			// no constructor of std jsonschema builds: the text is parsed once.
+			// A schema carrying "description" members likewise uses Parse so every
+			// description survives in exact member order.
 			// The mapper wrote it, so Parse does not fail; were it to, the
 			// schema would admit only null and the type's law would say so.
 			return fmt.Sprintf("jsonschema.Parse(%s) catch {\ncase _:\njsonschema.Null()\n}", lit(text)), nil
 		}
 	}
 	return orderedJSONToSchemaExpr(val)
+}
+
+func hasSchemaDescription(v any) bool {
+	switch x := v.(type) {
+	case orderedObject:
+		for _, m := range x {
+			if m.key == "description" {
+				return true
+			}
+			if m.key == "properties" || m.key == "$defs" {
+				if sub, ok := m.val.(orderedObject); ok {
+					for _, sm := range sub {
+						if hasSchemaDescription(sm.val) {
+							return true
+						}
+					}
+				}
+				continue
+			}
+			if hasSchemaDescription(m.val) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if hasSchemaDescription(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type orderedMember struct {
