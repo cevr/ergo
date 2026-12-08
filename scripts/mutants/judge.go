@@ -707,48 +707,99 @@ func (w *worker) runTests(ctx context.Context, m *Mutant, ids []string, r *Resul
 		r.Status, r.Detail = "", "interrupted"
 		return true
 	}
+	aborted := ""
 	for i, id := range runs {
-		o := outcomes[i]
-		switch {
-		case o == nil:
-		case o.reason == "interrupted":
-			r.Stopped = append(r.Stopped, id) // stopped by an earlier kill
-		case hangKill(m, id, *o):
-			r.Ran, r.Killers = append(r.Ran, id), append(r.Killers, id)
-			if r.Killer == "" {
-				r.Killer, r.Reason = id, "deadline"
-				r.Detail = id + " stopped by its deadline; the row hangs: " + m.Hangs + "\n" + lastLines(o.tail, 30)
-			}
-		case o.timeout:
-			r.Ran, r.Hung = append(r.Ran, id), append(r.Hung, id)
-			if r.Killer == "" && r.Detail == "" {
-				r.Detail = id + " timeout (no kill): " + lastLines(o.tail, 30)
-			}
-		case !o.started:
-			// The binary ended before the test started (a usage error, a
-			// panic in an init, no test of that name): no kill, and no
-			// pass either (GT-NOTESTS: Lane A's S2e run counted every row
-			// killed when its test command errored before any test ran).
-			r.NotStarted = append(r.NotStarted, id)
-			if r.Killer == "" && r.Detail == "" {
-				r.Detail = id + " ended before the test started (" + cmp.Or(o.reason, "exit 0") + ", no kill): " + lastLines(o.tail, 30)
-			}
-		case o.reason == "":
-			r.Ran = append(r.Ran, id)
-		default:
-			r.Ran, r.Killers = append(r.Ran, id), append(r.Killers, id)
-			if r.Killer == "" {
-				r.Killer, r.Reason, r.Detail = id, o.reason, lastLines(o.tail, 30)
-			}
+		if foldRun(r, m, id, outcomes[i]) {
+			aborted = id
+		}
+	}
+	if aborted != "" && r.Killer == "" {
+		// The infrastructure, not a test, failed before the row could be
+		// judged: the row is unjudged (a run that cannot be trusted fails
+		// the run), never killed on the abort.
+		r.Status = Unjudged
+		return true
+	}
+	return false
+}
+
+// foldRun folds o, the run of test id on m, into r: whether it killed the
+// row, hung it, never started it, or could not run it at all. It returns
+// true when the infrastructure aborted the test (the cgroup's OOM killer,
+// a subprocess memory cap, an evicted toolchain): that kills nothing, and
+// the row is unjudged.
+func foldRun(r *Result, m *Mutant, id string, o *outcome) (couldNotRun bool) {
+	switch {
+	case o == nil:
+	case o.reason == "interrupted":
+		r.Stopped = append(r.Stopped, id) // stopped by an earlier kill
+	case hangKill(m, id, *o):
+		r.Ran, r.Killers = append(r.Ran, id), append(r.Killers, id)
+		if r.Killer == "" {
+			r.Killer, r.Reason = id, "deadline"
+			r.Detail = id + " stopped by its deadline; the row hangs: " + m.Hangs + "\n" + lastLines(o.tail, 30)
+		}
+	case o.timeout:
+		r.Ran, r.Hung = append(r.Ran, id), append(r.Hung, id)
+		if r.Killer == "" && r.Detail == "" {
+			r.Detail = id + " timeout (no kill): " + lastLines(o.tail, 30)
+		}
+	case infraAbort(*o):
+		// The test did not run to its end: an infrastructure abort says
+		// nothing of the mutant (a killed test is no kill).
+		if r.Killer == "" && r.Detail == "" {
+			r.Detail = id + " could not run: the infrastructure aborted it: " + lastLines(o.tail, 30)
+		}
+		return true
+	case !o.started:
+		// The binary ended before the test started (a usage error, a
+		// panic in an init, no test of that name): no kill, and no
+		// pass either (GT-NOTESTS: Lane A's S2e run counted every row
+		// killed when its test command errored before any test ran).
+		r.NotStarted = append(r.NotStarted, id)
+		if r.Killer == "" && r.Detail == "" {
+			r.Detail = id + " ended before the test started (" + cmp.Or(o.reason, "exit 0") + ", no kill): " + lastLines(o.tail, 30)
+		}
+	case o.reason == "":
+		r.Ran = append(r.Ran, id)
+	default:
+		r.Ran, r.Killers = append(r.Ran, id), append(r.Killers, id)
+		if r.Killer == "" {
+			r.Killer, r.Reason, r.Detail = id, o.reason, lastLines(o.tail, 30)
 		}
 	}
 	return false
 }
 
 // killedBy says whether o is a kill: a failure of a test that started
-// (startLine), and not by its timeout.
+// (startLine) and completed, not by its timeout and not by an
+// infrastructure abort (infraAbort).
 func killedBy(o outcome) bool {
-	return o.reason != "" && o.reason != "interrupted" && !o.timeout && o.started
+	return o.reason != "" && o.reason != "interrupted" && !o.timeout && o.started && !infraAbort(o)
+}
+
+// infraAbort reports whether o, a failed run, is the infrastructure's
+// abort rather than a test's verdict: the cgroup's OOM killer stopped it
+// ("signal: killed"), a subprocess memory cap refused it ("exceeded its
+// memory limit", "cannot allocate memory"), or the toolchain it needed was
+// evicted from under it (a "patched-…/goroot/bin/go" gone). A test stopped
+// by its own -memory RLIMIT_DATA (reason "memory", internal/proclimit)
+// fails on purpose: that is a kill, never an abort.
+func infraAbort(o outcome) bool {
+	return !o.timeout && o.reason != "" && o.reason != "interrupted" && o.reason != "memory" && infraTail(o.tail)
+}
+
+// infraTail reports whether a child's output shows an infrastructure
+// abort: the kernel's OOM ("signal: killed"), a subprocess memory cap, an
+// out-of-memory runtime report, or the evicted toolchain such an aborted
+// build leaves behind.
+func infraTail(tail string) bool {
+	for _, line := range []string{"signal: killed", "exceeded its memory limit", "cannot allocate memory", "fatal error: out of memory"} {
+		if strings.Contains(tail, line) {
+			return true
+		}
+	}
+	return strings.Contains(tail, "patched-") && strings.Contains(tail, "no such file or directory")
 }
 
 // hangKill says whether o, a run of the killer id on m, kills m by its
