@@ -6,8 +6,8 @@
       "origin": "wf10 STD-HOIST-DUPLICATES-R2 (moved from examples/kvstore test SortedMeansStrictlyAscending)",
       "file": "std/slices/slices.ergo",
       "decl": "IsStrictlySorted",
-      "from": "\t\tif xs[i-1] >= xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n// IsStrictlySortedIsSortedDeduped",
-      "to": "\t\tif xs[i-1] > xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n// IsStrictlySortedIsSortedDeduped",
+      "from": "\t\tif xs[i-1] >= xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
+      "to": "\t\tif xs[i-1] > xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
       "rule": "A slice with an element twice is not strictly sorted.",
       "killers": [
         "std/slices:law:IsStrictlySortedIsSortedDeduped"

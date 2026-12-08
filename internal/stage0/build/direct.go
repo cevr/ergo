@@ -56,9 +56,12 @@ import (
 // cache; Gleam's and Mix's incremental compilers, which also skip the host
 // build tool and call the host compiler per module.
 
-// directSchema versions every key and plan this file writes (4: the
-// compile runs in the package's folder, FT6).
-const directSchema = "ergo-go-direct-4"
+// directSchema versions every key and plan this file writes (5: the
+// build reads the module's directory with its symbolic links resolved, so
+// an object records the trimmed name of every file under -trimpath; an
+// object a 4 store holds may record an absolute one, and its key cannot
+// tell, so no 4 key is read).
+const directSchema = "ergo-go-direct-5"
 
 // GoBuildVariable set to "go" in the environment selects go build, the
 // reference path, for every build of the process.
@@ -204,6 +207,10 @@ func (d *direct) build() error {
 	}
 	if d.t.GOFLAGS != "" {
 		return refuse("GOFLAGS is set")
+	}
+	// Before scan: it reads every package's directory from the module's.
+	if err := d.resolveModuleDir(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Join(d.c.Root, "staging"), 0o755); err != nil {
 		return err
@@ -597,6 +604,30 @@ func (d *direct) archive(importPath string) (archive, bool) {
 	}
 	a, ok := d.plan.Std[importPath]
 	return a, ok
+}
+
+// resolveModuleDir makes the module's directory the one spelling every
+// path of the build carries. The compiler resolves a relative //line name
+// and an IR body's file name (ergoir.json's files) against the directory it
+// runs in, which it reads from PWD when PWD names that directory and from
+// the kernel (getcwd(2)) else, and getcwd(2) resolves symbolic links while
+// PWD keeps the spelling the cache gave. The -trimpath rules are built from
+// the package's and the module's directory as the build spells them, so a
+// module directory reached through a symbolic link (a TMPDIR of
+// /var/folders/... on darwin, /tmp on some hosts) records the absolute
+// resolved name for a body's line: no rule covers it, the compile key
+// cannot see it (the object was to be a function of the file names and
+// contents alone), and every later build of the same source in any cache
+// reuses the object, so the defect report drops the frame it cannot name.
+// Resolving once keeps the rule, the compile's working folder, the link's
+// and PWD in one spelling (TESTCOMMAND-DEFECT-LINE).
+func (d *direct) resolveModuleDir() error {
+	dir, err := filepath.EvalSymlinks(d.module.Dir)
+	if err != nil {
+		return err
+	}
+	d.module.Dir = dir
+	return nil
 }
 
 // toolHome is the HOME of the compiles and links the direct path runs,

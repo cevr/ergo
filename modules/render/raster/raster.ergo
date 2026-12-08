@@ -1,0 +1,85 @@
+// Package raster is the Renderer contract every backend proves, and its
+// reference provider CpuRef: it lowers a render scene to std/ui's paint
+// list and paints it with std/ui's CPU rasterizer, the pixel reference.
+// Every rectangle reaches std/ui on whole pixels inside the frame, so
+// coverage is exactly 0 or 1 and a pixel is integer source-over blending
+// of 8-bit colours: the same bytes on every host.
+
+import color
+import github.com/cevr/ergo/modules/render/scene
+import ui/raster
+import uiscene ui/scene
+
+// MaxSide is the longest side a frame may have, in pixels.
+let MaxSide = 8192
+
+// InvalidSize is a frame size outside 1..MaxSide on a side.
+type InvalidSize { W int, H int }
+
+// Renderer paints scenes into frames.
+type Renderer {
+	// Render paints s into a w by h frame of premultiplied RGBA.
+	Render(s scene.Scene, w int, h int) raster.Frame fails InvalidSize,
+
+	// PureDeterministic: a scene rendered twice, with another rendered
+	// between, gives the same w by h frame, byte for byte.
+	law PureDeterministic(s scene.Scene, t scene.Scene, x int, y int) {
+		let w = (x%40+40)%40 + 1
+		let h = (y%30+30)%30 + 1
+		let a = Render(s, w, h) catch {
+		case InvalidSize:
+			return false
+		}
+		let _ = Render(t, h, w) catch {
+		case InvalidSize:
+			return false
+		}
+		let b = Render(s, w, h) catch {
+		case InvalidSize:
+			return false
+		}
+		a.W == w && a.H == h && a.Pix.Len() == 4*w*h && a.Pix == b.Pix
+	},
+
+	// RejectsNonPositiveSize: a side below 1 fails InvalidSize.
+	law RejectsNonPositiveSize(s scene.Scene, x int, wide bool) {
+		let bad = 0 - (x%64+64)%64
+		let _ = Render(s, if wide { 8 } else { bad }, if wide { bad } else { 8 }) catch {
+		case InvalidSize:
+			return true
+		}
+		false
+	},
+}
+
+// CpuRef is the reference Renderer on the CPU.
+type CpuRef {} implements Renderer
+
+// Render implements Renderer.Render on CpuRef.
+func Render(_ CpuRef, s scene.Scene, w int, h int) raster.Frame fails InvalidSize {
+	if w < 1 || h < 1 || w > MaxSide || h > MaxSide {
+		return InvalidSize{W: w, H: h}
+	}
+	let mut p = uiscene.New(color.RGBA32(s.Clear))
+	lower(&p, s.Nodes, uiscene.Rect{X0: 0, Y0: 0, X1: w, Y1: h})
+	let mut f = raster.NewFrame(w, h)
+	raster.Paint(&f, p, uiscene.Assets{Atlas: uiscene.Mask{W: 0, H: 0, Pix: []byte{}}, Images: []uiscene.Image{}})
+	f
+}
+
+// lower writes nodes as std/ui ops, each rectangle cut to the frame: the
+// clipping itself is std/ui's.
+func lower(p mut uiscene.Scene, nodes []scene.Node, frame uiscene.Rect) {
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			let r = scene.Cut(f.Bounds, frame)
+			uiscene.Fill(p, float32(r.X0), float32(r.Y0), float32(r.X1-r.X0), float32(r.Y1-r.Y0), 0, color.RGBA32(f.Color))
+		case scene.Clip as c:
+			let r = scene.Cut(c.Bounds, frame)
+			uiscene.Clip(p, float32(r.X0), float32(r.Y0), float32(r.X1-r.X0), float32(r.Y1-r.Y0))
+			lower(p, c.Children, frame)
+			uiscene.Unclip(p)
+		}
+	}
+}

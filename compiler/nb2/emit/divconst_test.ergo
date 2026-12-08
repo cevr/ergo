@@ -1,0 +1,119 @@
+import bits
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/objfmt/amd64model
+
+// dkNext is the next state of the deterministic LCG.
+func dkNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// dkSeed mixes seed into a non-negative LCG state.
+func dkSeed(seed int) int {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	dkNext(dkNext(s))
+}
+
+// dkIns builds a MIR instruction with no float, list or text operand.
+func dkIns(op uint8, d int, a int, b int, c int, k int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// dkProgram is a one-block function divs(n int) int: for every k in 1..62
+// it takes n / 2^k and n % 2^k (each divisor an OConst local, so an Imm
+// home) and folds both into acc through an odd multiplier, so one
+// execution checks every power-of-two divisor.
+func dkProgram() mir.Program {
+	let t = mir.NewTable()
+	let n = 0
+	let acc = 1
+	let q = 2
+	let r = 3
+	let m = 4
+	let c31 = 5
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{
+		dkIns(mir.OConst, acc, -1, -1, -1, 0),
+		dkIns(mir.OConst, c31, -1, -1, -1, 31),
+	}
+	for k in 1..63 {
+		let d = locals.Len()
+		locals = locals.Append(mir.TInt)
+		code = code.Append(dkIns(mir.OConst, d, -1, -1, -1, 1<<k))
+		code = code.Append(dkIns(mir.OBin, q, n, d, mir.BDiv, 0))
+		code = code.Append(dkIns(mir.OBin, r, n, d, mir.BRem, 0))
+		code = code.Append(dkIns(mir.OBin, m, acc, c31, mir.BMul, 0))
+		code = code.Append(dkIns(mir.OBin, acc, m, q, mir.BAdd, 0))
+		code = code.Append(dkIns(mir.OBin, m, acc, c31, mir.BMul, 0))
+		code = code.Append(dkIns(mir.OBin, acc, m, r, mir.BAdd, 0))
+	}
+	code = code.Append(dkIns(mir.ORet, -1, acc, -1, -1, 0))
+	mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("divs", 1, locals, mir.TInt, []int{}, code, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// dkDividends is seed's dividends for one law case: zero, both signs, the
+// ends of int, the values around a power of two drawn from the seed, and
+// drawn 64-bit values of either sign.
+func dkDividends(seed int) []int {
+	let s = dkSeed(seed)
+	let near = 1 << (1 + s%62)
+	let mut out = []int{0, 1, -1, 2, -2, -7, 9223372036854775807, -9223372036854775807 - 1}
+	out = out.Append(near - 1).Append(near).Append(near + 1)
+	out = out.Append(1 - near).Append(-near).Append(-near - 1)
+	let mut r = dkNext(s)
+	for i in 0..4 {
+		let a = r
+		r = dkNext(r)
+		let b = r
+		r = dkNext(r)
+		let c = r
+		r = dkNext(r)
+		let v = (a << 33) ^ (b << 17) ^ (c / 256)
+		out = out.Append(if i%2 == 0 { v } else { -v - 1 })
+	}
+	out
+}
+
+// dkInterp evaluates function 0 of p on n in interp and returns its 64-bit
+// result bits.
+func dkInterp(p mir.Program, n int) (uint64, bool) {
+	let mut m = interp.New(p, 10000)
+	let res = interp.Call(&m, 0, []interp.V{interp.IntV(n)})
+	if res.Kind != interp.RValue {
+		return (uint64(0), false)
+	}
+	(bits.Unsigned64(int64(res.V.N)), true)
+}
+
+// dkModel runs the emitted function on n in amd64model and returns its
+// RAX bits.
+func dkModel(me amd64model.ModelEmitter, n int) (uint64, bool) {
+	let out = me.Run([]uint64{bits.Unsigned64(int64(n))}, 10000) catch { case objfmt.UndefinedLabel | objfmt.Unencodable | amd64model.OutOfBudget | amd64model.FrameFault | amd64model.NotRun | amd64model.Trapped: return (uint64(0), false) }
+	(out.Ret0, true)
+}
+
+// DivPow2MatchesInterpOnAmd64Model: a signed division and remainder by
+// every power of two 2^k, k in 1..62 (each divisor a constant, so emit
+// strength-reduces it to shifts and a bias instead of idiv), give the
+// interpreter's result for zero, negative, MinInt64, boundary and drawn
+// dividends. Emitting function 0 through emitFunc into
+// amd64model.ModelEmitter runs the machine code in process, with no ELF
+// link or subprocess.
+law DivPow2MatchesInterpOnAmd64Model(seed int) {
+	let p = dkProgram()
+	let mut c = newCtx(p)
+	c.guard = false
+	let mut me = amd64model.New()
+	c.regs = regsOf(me)
+	emitFunc(&c, &me, 0) catch { case NotEmitted: return false }
+	for n in dkDividends(seed) {
+		let (want, okI) = dkInterp(p, n)
+		let (got, okM) = dkModel(me, n)
+		if !okI || !okM || got != want {
+			return false
+		}
+	}
+	true
+}

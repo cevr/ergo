@@ -440,6 +440,56 @@
       "to": "\tif real && before+t.Counted.Len()+t.Globals.Len()+t.Whole.Len() == 0 && t.Undefined.Len() == 0 && reach.ExternsTotal == reach.ExternsBound {\n",
       "rule": "A real whole program links on its own object: closure rows main never reaches do not stop links yes.",
       "killers": ["compiler/nb2/backend:RealProgramLinksWithClosureRowsOutsideIt"]
+    },
+    {
+      "name": "backend-score-member-law-not-classified",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreMemberLawOwner",
+      "from": "\tif p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || f.SelfArity <= 0 {\n\t\treturn (-1, \"\", false)\n\t}\n",
+      "to": "\tif true {\n\t\treturn (-1, \"\", false)\n\t}\n",
+      "rule": "Operation-type member laws are classified as provider templates rather than lowered unspecialized with pb.self == -1.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-skips-bare-op",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreHasBareOpCall",
+      "from": "\t\t\t\tif memberNames.Get(nm) != option.None {\n\t\t\t\t\treturn true\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && memberNames.Get(nm) != option.None {\n\t\t\t\t\treturn true\n\t\t\t\t}\n",
+      "rule": "Bare-operation member laws with no Self parameter are classified and specialized alongside Self-parameter member laws.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-skips-fn-claims",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "collectMemberProviders",
+      "from": "\t\tlet fcCount = store.FunctionClaimCount(d.S)\n\t\tfor ci in 0..fcCount {\n",
+      "to": "\t\tlet fcCount = 0\n\t\tfor ci in 0..fcCount {\n",
+      "rule": "Member law provider discovery enumerates function claims alongside type claims.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-no-bind-self",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "LawAtProvider",
+      "from": "\tfromcheck.BindSelf(pb, selfTy, ops)\n\tlet f = fromcheck.Func(pb, pkg, fn, targs) catch {\n",
+      "to": "\tlet f = fromcheck.Func(pb, pkg, fn, targs) catch {\n",
+      "rule": "LawAtProvider binds Self and the provider OpImpl map via fromcheck.BindSelf before lowering the member law.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-multiplies-needs",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreMemberLawOwner",
+      "from": "\t\t\tif !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {\n\t\t\t\treturn (-1, \"\", false)\n\t\t\t}\n",
+      "to": "\t\t\tif false && !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {\n\t\t\t\treturn (-1, \"\", false)\n\t\t\t}\n",
+      "rule": "Member laws that use needs-Row capabilities rather than Self or bare operation calls are not multiplied across providers.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
     }
   ]
 }

@@ -220,6 +220,7 @@ func help(command string) string {
 		for _, name := range commandNames {
 			fmt.Fprintf(&out, "  %-9s %s\n", name, commandHelp[name])
 		}
+		out.WriteString("\nstatuses: map closed claimed blocked rollup hitl ready\nThe frontier is the ready tickets.\n")
 		return out.String()
 	}
 	out.WriteString(commandHelp[command] + "\n\noptions:\n")

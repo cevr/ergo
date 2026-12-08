@@ -168,7 +168,9 @@ func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
 // (Go's wrapping). Division by zero is Go's defect; MinInt / -1 is MinInt
 // and its remainder 0, as in Go; a shift by 64 or more is 0 (or -1 for a
 // negative signed value shifted right); a negative signed count is Go's
-// defect. Floats go to float.ergo.
+// defect. A signed division or remainder by a constant power of two emits
+// shifts and a bias (divconst.ergo), not idiv: its divisor is never zero
+// and never -1. Floats go to float.ergo.
 func emitBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let at = typeOf(*c, ins.A)
 	let k = at.Kind
@@ -186,13 +188,20 @@ func emitBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	loadTo(*c, e, x, ins.A, 0, at.Size, signed)
 	if op == mir.BShl || op == mir.BShr {
 		shift(c, e, ins, op == mir.BShl, signed)
+	} else if op == mir.BDiv || op == mir.BRem {
+		let rem = op == mir.BRem
+		let p = if signed { divPow2(c, ins.B) } else { -1 }
+		if p >= 0 {
+			emitDivPow2(c, e, !rem, p)
+		} else {
+			loadTo(*c, e, y, ins.B, 0, at.Size, signed)
+			divide(c, e, rem, signed)
+		}
 	} else {
 		loadTo(*c, e, y, ins.B, 0, at.Size, signed)
 		if op >= mir.BEq {
 			e.Compare(x, y)
 			e.SetIf(condOf(op, signed), x)
-		} else if op == mir.BDiv || op == mir.BRem {
-			divide(c, e, op == mir.BRem, signed)
 		} else if op == mir.BAndNot {
 			e.Unary(objfmt.UnaryNot, y)
 			e.Arith(objfmt.ArithAnd, x, y)
