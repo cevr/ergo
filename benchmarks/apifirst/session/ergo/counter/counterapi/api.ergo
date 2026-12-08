@@ -57,7 +57,7 @@ func Doc(op Op) string {
 func Schema(op Op) json.Value {
 	match op {
 	case AddOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"key\",\"n\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"key\",\"n\"],\"description\":\"Entry is an amount to add to a key.\"}")
 	case GetOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")
 	}
