@@ -70,6 +70,11 @@
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
 # LAND_BODIES, LAND_STDSNAP or LAND_DODFLOOR still runs: each variable is a
 # dry case's seam, as LAND_AFTER is.
+#   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
+#                     built in the trial's scratch checkout, never the hub's)
+#   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
+#                     checkout before its first reach line (go build -o bin/ergo
+#                     ./cmd/ergo; dry cases replace it with a cheap stand-in)
 #
 # A landing writes landing.state as it goes (group, mode, main at its start,
 # step reached, candidate, lease attempt) and holds run.lock while it, or a
@@ -327,47 +332,80 @@ source_counts() {
 
 # reach_checks asks scripts/land/reach for the checks the trial diff ($1 to
 # $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
-# of every touched Ergo package and its importers. Each line runs on a
-# scratch checkout of the trial commit, a shared clone at that commit, so a
-# landing's guards judge what it would test and a guard that asks git (its
-# tracked tree) sees the trial's files; a failed line is a REFUSED line,
-# before a group, log, state or lease exists. Under LAND_TOOLS=skip the lines are logged, not run (a dry
-# case names LAND_REACH to see them); LAND_ERGO names the checker (the hub's
-# bin/ergo when it holds one).
+# of every touched Ergo package and its importers. reach reads the trial
+# tree, a scratch checkout of $2, so a package a head deletes (or leaves
+# without .ergo files) is not named as one, while its importers at the trial
+# still are. Each line runs in that checkout with the trial's own checker:
+# bin/ergo built there once, before the first line, so a guard row finds it
+# and the importer checks run the trial's binary (LAND_ERGO overrides; the
+# hub's bin/ergo is never used). A failed line is judged once more on a
+# scratch checkout of the base $1, with the base's own checker: red there
+# too it is KNOWN (a red the landing did not bring, not a hold), while green
+# there it is REFUSED, before a group, log, state or lease exists. Under
+# LAND_TOOLS=skip the lines are logged, not run (a dry case names LAND_REACH
+# to see them).
 reach_checks() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
     echo "-- reach: skipped (LAND_TOOLS=skip)"
     return 0
   fi
   rc_diff="$1..$2"
-  rc_ergo=${LAND_ERGO:-$HUB/bin/ergo}
-  if [ ! -x "$rc_ergo" ]; then
-    echo "-- reach: no ergo binary at $rc_ergo; the importer checks are skipped"
-    rc_ergo=
+  rc_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make the trial checkout"; return 1; }
+  rc_tree=$rc_dir/tree
+  if ! { git clone -q --shared --no-checkout "$HUB" "$rc_tree" &&
+    git -C "$rc_tree" checkout -q --detach "$2"; }; then
+    echo "REFUSED reach: cannot check out the trial $2"
+    rm -rf "$rc_dir"
+    return 1
   fi
+  rc_build=
+  rc_own=
+  rc_ergo=
+  if [ -n "${LAND_ERGO:-}" ]; then
+    rc_ergo=$LAND_ERGO
+    if [ ! -x "$rc_ergo" ]; then
+      echo "-- reach: no ergo binary at $rc_ergo; the importer checks are skipped"
+      rc_ergo=
+    fi
+  elif [ "$TOOLS" = skip ]; then
+    echo "-- reach: the trial's checker is not built (LAND_TOOLS=skip); the importer checks are skipped"
+  else
+    rc_ergo=$rc_tree/bin/ergo
+    rc_own=1
+  fi
+  [ "$TOOLS" = skip ] || rc_build=1
   rc_cmd=${LAND_REACH:-go run ./scripts/land/reach}
-  REACH_ROOT=$HUB REACH_DIFF=$rc_diff REACH_TSV=$HERE/reach.tsv REACH_ERGO=$rc_ergo
+  REACH_ROOT=$rc_tree REACH_DIFF=$rc_diff REACH_TSV=$HERE/reach.tsv REACH_ERGO=$rc_ergo
   export REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
   rc_out=$(cd "$HUB" && sh -c "$rc_cmd" 2>&1)
   rc_r=$?
   unset REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
   if [ "$rc_r" != 0 ]; then
     echo "REFUSED reach: $rc_out"
+    rm -rf "$rc_dir"
     return 1
   fi
   echo "== reach $rc_diff"
-  [ -n "$rc_out" ] || { echo "-- reach: no check"; return 0; }
-  rc_dir=
-  rc_tree=
-  if [ "$TOOLS" = run ]; then
-    rc_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make a scratch checkout"; return 1; }
-    rc_tree=$rc_dir/tree
-    git clone -q --shared --no-checkout "$HUB" "$rc_tree" &&
-      git -C "$rc_tree" checkout -q --detach "$2" ||
-      { echo "REFUSED reach: cannot check out the trial $2"; rm -rf "$rc_dir"; return 1; }
+  if [ -z "$rc_out" ]; then
+    echo "-- reach: no check"
+    rm -rf "$rc_dir"
+    return 0
   fi
-  rc_lines=$(mktemp) || { [ -z "$rc_dir" ] || rm -rf "$rc_dir"; echo "REFUSED reach: cannot keep the check lines"; return 1; }
+  rc_lines=$(mktemp) || { rm -rf "$rc_dir"; echo "REFUSED reach: cannot keep the check lines"; return 1; }
   printf '%s\n' "$rc_out" >"$rc_lines"
+  if [ -n "$rc_build" ]; then
+    echo "== build the trial's checker"
+    if ! rc_bout=$( cd "$rc_tree" && bounded sh -c "${LAND_ERGO_BUILD:-go build -o bin/ergo ./cmd/ergo}" </dev/null 2>&1 ); then
+      [ -z "$rc_bout" ] || printf '%s\n' "$rc_bout"
+      echo "REFUSED reach: the trial's checker did not build in $rc_tree"
+      rm -f "$rc_lines"
+      rm -rf "$rc_dir"
+      return 1
+    fi
+    echo "exit 0 $(now)"
+  fi
+  rc_base_dir=
+  rc_base_tree=
   rc_fail=0
   while IFS= read -r rc_line; do
     [ -n "$rc_line" ] || continue
@@ -379,10 +417,45 @@ reach_checks() {
     ( cd "$rc_tree" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null )
     rc_line_r=$?
     echo "exit $rc_line_r $(now)"
-    [ "$rc_line_r" = 0 ] || { echo "REFUSED reach: $rc_line"; rc_fail=1; }
+    [ "$rc_line_r" = 0 ] && continue
+    if [ -z "$rc_base_tree" ]; then
+      rc_base_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make the base checkout"; rc_fail=1; break; }
+      rc_base_tree=$rc_base_dir/tree
+      if ! { git clone -q --shared --no-checkout "$HUB" "$rc_base_tree" &&
+        git -C "$rc_base_tree" checkout -q --detach "$1"; }; then
+        echo "REFUSED reach: cannot check out the base $1"
+        rc_fail=1
+        break
+      fi
+      if [ -n "$rc_build" ]; then
+        echo "== build the base's checker"
+        if ! rc_bout=$( cd "$rc_base_tree" && bounded sh -c "${LAND_ERGO_BUILD:-go build -o bin/ergo ./cmd/ergo}" </dev/null 2>&1 ); then
+          [ -z "$rc_bout" ] || printf '%s\n' "$rc_bout"
+          echo "REFUSED reach: the base's checker did not build in $rc_base_tree"
+          rc_fail=1
+          break
+        fi
+        echo "exit 0 $(now)"
+      fi
+    fi
+    rb_line=$rc_line
+    if [ -n "$rc_own" ]; then
+      rb_line=$(printf '%s\n' "$rc_line" | sed "s|$rc_tree|$rc_base_tree|g")
+    fi
+    echo "== base: $rb_line"
+    ( cd "$rc_base_tree" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rb_line" </dev/null )
+    rb_r=$?
+    echo "exit $rb_r $(now) (base)"
+    if [ "$rb_r" != 0 ]; then
+      echo "KNOWN reach (red at the base too): $rb_line"
+      continue
+    fi
+    echo "REFUSED reach: $rc_line"
+    rc_fail=1
   done <"$rc_lines"
   rm -f "$rc_lines"
-  [ -z "$rc_dir" ] || rm -rf "$rc_dir"
+  [ -z "$rc_base_dir" ] || rm -rf "$rc_base_dir"
+  rm -rf "$rc_dir"
   [ "$rc_fail" = 0 ]
 }
 

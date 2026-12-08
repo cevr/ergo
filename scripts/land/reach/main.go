@@ -344,7 +344,7 @@ func importsIn(file string) []string {
 // the path itself, a std name, a package of the importer's module, a module
 // name, or a package beside the importer's top-level root.
 func (g *graph) resolve(importer, target string) string {
-	if g.dirs[target] {
+	if g.dirs[target] || underSourceRoot(target) {
 		return target
 	}
 	if g.dirs["std/"+target] {
@@ -352,15 +352,15 @@ func (g *graph) resolve(importer, target string) string {
 	}
 	if mr := g.modRoot[importer]; mr != "" {
 		mn := g.modName[importer]
-		if target == mn && g.dirs[mr] {
+		if target == mn {
 			return mr
 		}
 		if rest, ok := strings.CutPrefix(target, mn+"/"); ok {
-			if d := mr + "/" + rest; g.dirs[d] {
+			if d := mr + "/" + rest; g.dirs[d] || underSourceRoot(d) {
 				return d
 			}
 		}
-		if d := path.Join(mr, target); g.dirs[d] {
+		if d := path.Join(mr, target); g.dirs[d] || underSourceRoot(d) {
 			return d
 		}
 	}
@@ -368,27 +368,52 @@ func (g *graph) resolve(importer, target string) string {
 		return d
 	}
 	if top, _, _ := strings.Cut(importer, "/"); top != "" {
-		if d := top + "/" + target; g.dirs[d] {
+		if d := top + "/" + target; g.dirs[d] || underSourceRoot(d) {
 			return d
 		}
 	}
 	return ""
 }
 
-// touchedPkgs is the set of package folders the changed paths land in: a
-// known package folder, or any folder a new .ergo file makes one.
-func (g *graph) touchedPkgs(paths []string) map[string]bool {
+// touchedDirs is every folder the changed paths land in under a scanned
+// root, whether or not it holds .ergo files at this tree: a folder a diff
+// deletes or empties is still a start for its importers' closure.
+func touchedDirs(paths []string) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range paths {
 		d := path.Dir(p)
-		if d == "." || inTestdata(d) {
+		if d == "." || inTestdata(d) || !underSourceRoot(d) {
 			continue
 		}
-		if g.dirs[d] || strings.HasSuffix(p, ".ergo") {
+		out[d] = true
+	}
+	return out
+}
+
+// touchedPkgs is the touched folders that are packages at this tree: a
+// deleted folder, or one a diff leaves without .ergo files, is no package
+// and is never checked as one.
+func (g *graph) touchedPkgs(paths []string) map[string]bool {
+	out := map[string]bool{}
+	for d := range touchedDirs(paths) {
+		if g.dirs[d] {
 			out[d] = true
 		}
 	}
 	return out
+}
+
+// underSourceRoot reports whether dir lies under one of the four scanned
+// source roots: a target there names a package path, which a trial diff may
+// have deleted, so the import graph keeps the edge and its importers.
+func underSourceRoot(dir string) bool {
+	top, _, _ := strings.Cut(dir, "/")
+	for _, r := range sourceRoots {
+		if top == r {
+			return true
+		}
+	}
+	return false
 }
 
 // inTestdata reports whether the folder, or an ancestor of it, is a testdata
@@ -471,10 +496,12 @@ func trialChecks(g *graph, guards []guard, paths []string, ergoBin string) []str
 	if ergoBin == "" {
 		return out
 	}
-	closure := g.closure(g.touchedPkgs(paths))
+	closure := g.closure(touchedDirs(paths))
 	var dirs []string
 	for d := range closure {
-		dirs = append(dirs, d)
+		if g.dirs[d] {
+			dirs = append(dirs, d)
+		}
 	}
 	sort.Strings(dirs)
 	for _, d := range dirs {
@@ -494,7 +521,7 @@ func recheckChecks(root string, g *graph, guards []guard, headRange, landedRange
 	if err != nil {
 		return nil, err
 	}
-	headClosure := g.closure(g.touchedPkgs(headPaths))
+	headClosure := g.closure(touchedDirs(headPaths))
 	landedPkgs := g.touchedPkgs(landedPaths)
 	var out []string
 	seen := map[string]bool{}

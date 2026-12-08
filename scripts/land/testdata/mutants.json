@@ -90,6 +90,21 @@
       "{root}/scripts/land/dry.sh",
       "24"
     ],
+    "dry-25": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "25"
+    ],
+    "dry-26": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "26"
+    ],
+    "dry-27": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "27"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -618,7 +633,7 @@
       "name": "land-reach-drops-importers",
       "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
       "file": "scripts/land/reach/main.go",
-      "from": "\tclosure := g.closure(g.touchedPkgs(paths))",
+      "from": "\tclosure := g.closure(touchedDirs(paths))",
       "to": "\tclosure := g.touchedPkgs(paths)",
       "rule": "A touched Ergo package is checked together with every package that imports it, directly or transitively, so a deleted name in an exporter is caught in its importers on the trial tree.",
       "killers": [
@@ -697,8 +712,8 @@
       "name": "land-reach-checkout-skipped",
       "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
       "file": "scripts/land/land.sh",
-      "from": "    git clone -q --shared --no-checkout \"$HUB\" \"$rc_tree\" &&\n      git -C \"$rc_tree\" checkout -q --detach \"$2\" ||\n",
-      "to": "    mkdir \"$rc_tree\" ||\n",
+      "from": "    git -C \"$rc_tree\" checkout -q --detach \"$2\"; }; then",
+      "to": "    :; }; then",
       "rule": "The reach lines run on a scratch checkout of the trial: a shared clone at the trial commit, a git tree with the head's files (the residue guard reads the tracked tree), never an empty folder.",
       "killers": [
         "command:dry-23"
@@ -719,11 +734,45 @@
       "name": "land-reach-checks-testdata",
       "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
       "file": "scripts/land/reach/main.go",
-      "from": "\t\tif d == \".\" || inTestdata(d) {",
-      "to": "\t\tif d == \".\" {",
+      "from": "\t\tif d == \".\" || inTestdata(d) || !underSourceRoot(d) {",
+      "to": "\t\tif d == \".\" || !underSourceRoot(d) {",
       "rule": "testdata holds fixture programs, not a package: a fixture folder is never checked as one, so a landing that edits a fixture is not refused by ergo check's diagnostics.",
       "killers": [
         "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-hub-checker",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
+      "file": "scripts/land/land.sh",
+      "from": "    rc_ergo=$rc_tree/bin/ergo\n    rc_own=1",
+      "to": "    rc_ergo=$HUB/bin/ergo\n    rc_own=1",
+      "rule": "The importer checks run the trial's own checker, bin/ergo built in the trial's scratch checkout; the hub's bin/ergo may come from another commit and must never judge the trial.",
+      "killers": [
+        "command:dry-25"
+      ]
+    },
+    {
+      "name": "land-reach-deleted-package",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tfor d := range closure {\n\t\tif g.dirs[d] {",
+      "to": "\tfor d := range closure {\n\t\tif true {",
+      "rule": "A folder a trial diff deletes, or leaves without .ergo files, is no package there: reach names no check for it, only for the packages that still exist and import it.",
+      "killers": [
+        "scripts/land/reach:TestDeletedPackageKeepsImporters",
+        "command:dry-26"
+      ]
+    },
+    {
+      "name": "land-reach-base-red-held",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
+      "file": "scripts/land/land.sh",
+      "from": "    if [ \"$rb_r\" != 0 ]; then\n      echo \"KNOWN reach (red at the base too): $rb_line\"\n      continue\n    fi\n    echo \"REFUSED reach: $rc_line\"\n    rc_fail=1",
+      "to": "    echo \"REFUSED reach: $rc_line\"\n    rc_fail=1",
+      "rule": "A reach line red on the trial and red at the base too is a red the landing did not bring: KNOWN, never a hold; only a line green at the base is REFUSED.",
+      "killers": [
+        "command:dry-27"
       ]
     }
   ]
