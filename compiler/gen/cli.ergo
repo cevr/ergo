@@ -161,7 +161,7 @@ func cliOmittableOf(tp TypePool, ft FieldTable, tid uint32) cliOmittable {
 }
 
 func cliRecordOf(tp TypePool, tid uint32) bool {
-	if tp.TypeName[tid] == "" || tp.ArgLen[tid] > uint32(0) || tp.IsRefined[tid] {
+	if tp.TypeName[tid] == "" || tp.ArgLen[tid] > uint32(0) || tp.IsByName[tid] || tp.IsRefined[tid] || tp.WireForm[tid] != WireDefault {
 		return false
 	}
 	tp.Kind[tid] == TypeStruct && !tp.UnexportedField[tid]
@@ -184,78 +184,33 @@ func cliChoice(tp TypePool, tid uint32) ([]uint32, bool) {
 	(out, true)
 }
 
-func cliIsFlat(tp TypePool, ft FieldTable, tid uint32, seen []string) bool {
-	let mut dummyP = []string{}
-	let mut dummyN = []string{}
-	let (_, _, sOK) = cliScalar(tp, ft, "", tid, &dummyP, &dummyN)
-	if sOK {
-		return true
-	}
-	let (_, cOK) = cliChoice(tp, tid)
-	if cOK {
-		return true
-	}
-	if tp.Kind[tid] == TypeSlice && tp.TypeName[tid] == "" {
-		return cliBasicElem(tp, tp.ElemType[tid]) != ""
-	}
-	let (optElem, optOK) = cliOptionOf(tp, tid)
-	if optOK {
-		let k = cliBasicElem(tp, optElem)
-		return k == "string" || k == "int"
-	}
-	let om = cliOmittableOf(tp, ft, tid)
-	if om.ok {
-		if tp.Kind[om.elem] == TypeSlice && tp.TypeName[om.elem] == "" {
-			return cliBasicElem(tp, tp.ElemType[om.elem]) != ""
-		}
-		let (k, _, ok) = cliScalar(tp, ft, "", om.elem, &dummyP, &dummyN)
-		return ok && (k == "string" || k == "int")
-	}
-	if cliRecordOf(tp, tid) {
-		let name = tp.PrintText[tid]
-		if slices.Contains(seen, name) {
-			return false
-		}
-		let nextSeen = slices.Clone(seen).Append(name)
-		let fSt = int(tp.FieldStart[tid])
-		let fEn = fSt + int(tp.FieldLen[tid])
-		for fi in fSt..fEn {
-			if !cliIsFlat(tp, ft, ft.TypeID[fi], nextSeen) {
-				return false
-			}
-		}
-		return true
-	}
-	false
-}
-
 func cliLocal(c mut cliCommand, prefix string) string {
 	let res = prefix + strconv.Itoa(c.n)
 	c.n = c.n + 1
 	res
 }
 
-func cliNoForm(opTypeName string, opName string, where string, tPrint string) GenError {
-	GenError{Reason: opTypeName + "." + opName + ": " + where + " has the type " + tPrint + ", which has no command-line form: a flag is a string, an int, an int64 or a bool (or a type defined over one), a slice of a plain string, int or bool, an Option of a plain string or int, a WireOmittable (such as json.Optional) of a string or int (or a type defined over one), or a record of them; a positional argument is a string, an int, an int64 or a bool"}
-}
-
 func cliOptFlagCtor(kind string) string {
 	if kind == "int" { "OptionalInt" } else { "OptionalString" }
 }
 
-func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, name string, path string, acc string, seen []string, impPaths mut []string, impNames mut []string) string fails GenError {
-	if cliRecordOf(tp, tid) {
-		return try cliRecord(tp, ft, pkgPath, opTypeName, c, tid, name+".", path, acc, seen, impPaths, impNames)
-	}
+func cliReserveFlag(opTypeName string, c mut cliCommand, name string) fails GenError {
 	if slices.Contains(c.flags, name) {
 		return GenError{Reason: opTypeName + "." + c.opName + ": two fields have the flag -" + name}
 	}
 	c.flags = c.flags.Append(name)
+}
+
+func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, name string, path string, acc string, impPaths mut []string, impNames mut []string) string fails GenError {
+	if cliRecordOf(tp, tid) {
+		return try cliRecord(tp, ft, pkgPath, opTypeName, c, tid, name+".", path, acc, impPaths, impNames)
+	}
 	let ex = TupleExpr(tp, ft, pkgPath, tid, impPaths, impNames)
 	let usage = path + " (" + ex + ")"
 	let f = cliLocal(c, "f")
 	let (vs, isChoice) = cliChoice(tp, tid)
 	if isChoice {
+		try cliReserveFlag(opTypeName, c, name)
 		let mut words = []string{}
 		let mut arms = []string{}
 		let mut prints = []string{}
@@ -279,6 +234,7 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 	}
 	let (sKind, sConv, sOK) = cliScalar(tp, ft, pkgPath, tid, impPaths, impNames)
 	if sOK {
+		try cliReserveFlag(opTypeName, c, name)
 		if sKind == "string" {
 			c.decls = c.decls.Append("let " + f + " = flag.RequiredString(" + Quote(name) + ", " + Quote(usage) + ")")
 		} else if sKind == "int" || sKind == "int64" {
@@ -292,6 +248,7 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 	if tp.Kind[tid] == TypeSlice && tp.TypeName[tid] == "" {
 		let bk = cliBasicElem(tp, tp.ElemType[tid])
 		if bk != "" {
+			try cliReserveFlag(opTypeName, c, name)
 			let defVal = if bk == "string" { "\"\"" } else if bk == "int" { "0" } else { "false" }
 			let ctor = if bk == "string" { "String" } else if bk == "int" { "Int" } else { "Bool" }
 			c.decls = c.decls.Append("let " + f + " = flag." + ctor + "(" + Quote(name) + ", " + defVal + ", " + Quote(usage) + ").Repeated()")
@@ -303,6 +260,7 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 	if optOK {
 		let bk = cliBasicElem(tp, optElem)
 		if bk == "string" || bk == "int" {
+			try cliReserveFlag(opTypeName, c, name)
 			c.decls = c.decls.Append("let " + f + " = flag." + cliOptFlagCtor(bk) + "(" + Quote(name) + ", " + Quote(usage) + ")")
 			c.print = c.print.Append("match " + acc + " {\ncase option.Some[" + bk + "] as s:\nout = out.Append(\"-" + name + "=\\(s.Value)\")\ncase option.None:\n}")
 			return f + ".Get(v)"
@@ -310,11 +268,9 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 	}
 	let om = cliOmittableOf(tp, ft, tid)
 	if om.ok {
-		if tp.Kind[om.elem] == TypeSlice && tp.TypeName[om.elem] == "" && cliBasicElem(tp, tp.ElemType[om.elem]) != "" {
-			return try cliOptionalJsonFlag(tp, ft, pkgPath, opTypeName, c, om, name+"-json", path, acc, impPaths, impNames)
-		}
 		let (k, conv, ok) = cliScalar(tp, ft, pkgPath, om.elem, impPaths, impNames)
 		if ok && (k == "string" || k == "int") {
+			try cliReserveFlag(opTypeName, c, name)
 			c.decls = c.decls.Append("let " + f + " = flag." + cliOptFlagCtor(k) + "(" + Quote(name) + ", " + Quote(usage) + ")")
 			let presentExpr = TupleExpr(tp, ft, pkgPath, om.present, impPaths, impNames)
 			let absentExpr = TupleExpr(tp, ft, pkgPath, om.absent, impPaths, impNames)
@@ -324,16 +280,12 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 			c.print = c.print.Append("match " + acc + " {\ncase " + presentExpr + " as s:\nout = out.Append(\"-" + name + "=\\(s." + om.field + ")\")\ncase " + absentExpr + ":\n}")
 			return u
 		}
+		return try cliOptionalJsonFlag(tp, ft, pkgPath, opTypeName, c, om, name+"-json", path, acc, impPaths, impNames)
 	}
-	cliNoForm(opTypeName, c.opName, "the field "+path, tp.PrintText[tid])
+	try cliJsonFlag(tp, ft, pkgPath, opTypeName, c, tid, name+"-json", path, acc, "fields", impPaths, impNames)
 }
 
-func cliRecord(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, prefix string, path string, acc string, seen []string, impPaths mut []string, impNames mut []string) string fails GenError {
-	let pText = tp.PrintText[tid]
-	if slices.Contains(seen, pText) {
-		return GenError{Reason: opTypeName + "." + c.opName + ": " + path + " is recursive (" + pText + "), so it has no command-line form"}
-	}
-	let nextSeen = slices.Clone(seen).Append(pText)
+func cliRecord(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, prefix string, path string, acc string, impPaths mut []string, impNames mut []string) string fails GenError {
 	let fSt = int(tp.FieldStart[tid])
 	let fEn = fSt + int(tp.FieldLen[tid])
 	let mut parts = []string{}
@@ -341,7 +293,7 @@ func cliRecord(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c 
 		let fName = prefix + Kebab(ft.WireKey[fi])
 		let fPath = path + "." + ft.Name[fi]
 		let fAcc = acc + "." + ft.Name[fi]
-		let e = try cliLeaf(tp, ft, pkgPath, opTypeName, c, ft.TypeID[fi], fName, fPath, fAcc, nextSeen, impPaths, impNames)
+		let e = try cliLeaf(tp, ft, pkgPath, opTypeName, c, ft.TypeID[fi], fName, fPath, fAcc, impPaths, impNames)
 		parts = parts.Append(ft.Name[fi] + ": " + e)
 	}
 	let rEx = TupleExpr(tp, ft, pkgPath, tid, impPaths, impNames)
@@ -368,9 +320,9 @@ func cliOptionalJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName 
 	u
 }
 
-func cliJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, name string, path string, acc string, impPaths mut []string, impNames mut []string) string fails GenError {
+func cliJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, name string, path string, acc string, dupLabel string, impPaths mut []string, impNames mut []string) string fails GenError {
 	if slices.Contains(c.flags, name) {
-		return GenError{Reason: opTypeName + "." + c.opName + ": two parameters have the flag -" + name}
+		return GenError{Reason: opTypeName + "." + c.opName + ": two " + dupLabel + " have the flag -" + name}
 	}
 	c.flags = c.flags.Append(name)
 	let f = cliLocal(c, "f")
@@ -404,7 +356,7 @@ func planCLICommand(tp TypePool, ot OpTable, ft FieldTable, pkgPath string, opTy
 	let pEn = pSt + int(ot.ParamLen[oi])
 	let mut records = 0
 	for pi in pSt..pEn {
-		if cliRecordOf(tp, ft.TypeID[pi]) && cliIsFlat(tp, ft, ft.TypeID[pi], []string{}) {
+		if cliRecordOf(tp, ft.TypeID[pi]) {
 			records = records + 1
 		}
 	}
@@ -433,9 +385,9 @@ func planCLICommand(tp TypePool, ot OpTable, ft FieldTable, pkgPath string, opTy
 			c.args = c.args.Append(a)
 			continue
 		}
-		if cliRecordOf(tp, tid) && cliIsFlat(tp, ft, tid, []string{}) {
+		if cliRecordOf(tp, tid) {
 			let prefix = if records > 1 { Kebab(pName) + "." } else { "" }
-			let e = try cliRecord(tp, ft, pkgPath, opTypeName, &c, tid, prefix, pName, acc, []string{}, impPaths, impNames)
+			let e = try cliRecord(tp, ft, pkgPath, opTypeName, &c, tid, prefix, pName, acc, impPaths, impNames)
 			fields = fields.Append(field + ": " + e)
 			continue
 		}
@@ -443,9 +395,9 @@ func planCLICommand(tp TypePool, ot OpTable, ft FieldTable, pkgPath string, opTy
 		if !sOK {
 			let (_, chOK) = cliChoice(tp, tid)
 			if chOK {
-				fields = fields.Append(field + ": " + (try cliLeaf(tp, ft, pkgPath, opTypeName, &c, tid, Kebab(pName), pName, acc, []string{}, impPaths, impNames)))
+				fields = fields.Append(field + ": " + (try cliLeaf(tp, ft, pkgPath, opTypeName, &c, tid, Kebab(pName), pName, acc, impPaths, impNames)))
 			} else {
-				fields = fields.Append(field + ": " + (try cliJsonFlag(tp, ft, pkgPath, opTypeName, &c, tid, Kebab(pName)+"-json", pName, acc, impPaths, impNames)))
+				fields = fields.Append(field + ": " + (try cliJsonFlag(tp, ft, pkgPath, opTypeName, &c, tid, Kebab(pName)+"-json", pName, acc, "parameters", impPaths, impNames)))
 			}
 			continue
 		}
