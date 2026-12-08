@@ -119,6 +119,23 @@
       "killers": [
         "compiler/obs/native:RecordsTheFolderModule"
       ]
+    },
+    {
+      "name": "obs-native-direct-build",
+      "origin": "wf10 W-OBS-NATIVE-ON-DIRECT",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "buildDirect",
+      "from": "\tlet target = if dir == root { \".\" } else { \"./\" + strings.TrimPrefix(dir, root+\"/\") }\n",
+      "to": "\tlet target = \".\"\n",
+      "rule": "buildDirect passes the relative subpackage target to nb2.Check so packages below the module root build through the direct backend.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:law:RecorderBuildsAPackage"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:law:RecorderBuildsAPackage"
+      ]
     }
   ]
 }

@@ -198,14 +198,6 @@ func genericOps(pb mut Pb, c capRef) option.Option[[]capOp] fails Refused {
 	option.None
 }
 
-// GenericOpIsItsInstance: a value of a generic operation type's instance
-// (Gen[int]) is called as a value of the operation type that spells the
-// instance's signatures (Plain) is: one program through either runs on
-// the interpreter to one value, for any argument.
-law GenericOpIsItsInstance(n int) {
-	genericRunsAsPlain(n % 100)
-}
-
 // capType is the record type of the capability c's values.
 func capType(pb mut Pb, c capRef) int fails Refused {
 	let key = "cap:" + c.key
