@@ -341,7 +341,7 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	if (strings.HasPrefix(ht.Name, "queue:") || strings.HasPrefix(ht.Name, "openqueue:")) && next > 0 && try closerType(pb, e) {
 		return refuse("handle: a queue of Closer values (nb2 runs no Close of a value the queue rejects or drops)")
 	}
-	let fi = try statusOp(pb, row, rt, xs.Len(), result, failset)
+	let fi = try statusOp(pb, fb.pos, row, rt, xs.Len(), result, failset)
 	let d = newLocal(fb, result)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: xs}, failset, fb.backs.Len())
 	d
@@ -486,7 +486,7 @@ func handleResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], hd handleDecl, 
 // statusOp is the function that calls the status-giving symbol of row
 // with nx arguments (the handle rt's operation) and turns its status into
 // the declared result or failure (the row's status:S0/S1/… spelling).
-func statusOp(pb mut Pb, row nativert.Row, rt int, nx int, result int, failset []int) int fails Refused {
+func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result int, failset []int) int fails Refused {
 	let e = pb.tab.Types[rt].Elem
 	let key = "nb2.handle." + row.Extern.Symbol + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
@@ -503,6 +503,7 @@ func statusOp(pb mut Pb, row nativert.Row, rt int, nx int, result int, failset [
 	let means = strings.Split(row.Extern.Results[0][7:row.Extern.Results[0].Len()], "/")
 	let withValue = row.Extern.Results.Len() == 2
 	let mut fb = try newFb(pb, hd.at, 0, []int{}, nx)
+	fb.pos = pos
 	let mut xs = []int{}
 	let mut muts = []bool{}
 	for p in row.Extern.Params {
@@ -548,7 +549,7 @@ func statusOp(pb mut Pb, row nativert.Row, rt int, nx int, result int, failset [
 	}
 	emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave a status its row does not name"), -1, -1))
 	let fi = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, fi)
 	fi
@@ -861,7 +862,7 @@ func ergoReturnsHandle(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int, hd
 // ergoMutCallOp builds a wrapper function for a fallible mutating
 // method on an Ergo-bodied handle so ergo_ref_set writes the state back
 // on both normal return and failure.
-func ergoMutCallOp(pb mut Pb, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
+func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
 	let key = "nb2.ergoMut." + hd.target + "." + syntax.NameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -871,6 +872,7 @@ func ergoMutCallOp(pb mut Pb, rt int, hd handleDecl, at int, fi int, targs []int
 	let elem = pb.tab.Types[rt].Elem
 	let nx = ps.Len()
 	let mut wf = try newFb(pb, hd.at, 0, []int{}, nx)
+	wf.pos = pos
 	wf.locals = []int{rt}
 	for i in 1..ps.Len() {
 		wf.locals = wf.locals.Append(ps[i])
@@ -914,7 +916,7 @@ func ergoMutCallOp(pb mut Pb, rt int, hd handleDecl, at int, fi int, targs []int
 	}
 	emit(&wf, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: no failure matched in ergo method"), -1, -1))
 	let wi = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, wf.locals, result, failset, wf.code, wf.labels), MutArgs: muts})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, wf.locals, result, failset, wf.code, wf.labels), MutArgs: muts, Pos: pos})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, wi)
 	wi
@@ -952,7 +954,7 @@ func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce synt
 	let toks = try tokenCaps(pb, at, fi)
 	let mut res = -1
 	if failset.Len() > 0 && isMut {
-		let wi = try ergoMutCallOp(pb, rt, hd, at, fi, targs, ps, result, failset, toks)
+		let wi = try ergoMutCallOp(pb, fb.pos, rt, hd, at, fi, targs, ps, result, failset, toks)
 		res = newLocal(fb, result)
 		let wxs = []int{h}.Concat(argLocals)
 		try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, res, wi, -1, -1), Xs: wxs}, failset, fb.backs.Len())

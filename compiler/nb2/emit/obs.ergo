@@ -1,0 +1,45 @@
+import compiler/objfmt
+import compiler/objfmt/debug
+import compiler/nb2/mir
+
+// ObsTable is p's observability table, the .ergo_obs section of the object
+// objectWith writes: one definition row for every function symbol the
+// emitter makes for the program -- each function's nb2.<i>.<name>, the
+// .clo thunk and .boxed body its captures make, and main and nb2.main for
+// the entry -- each naming the declaration it was lowered from
+// (mir.Func.Pos) and the symbol the image holds it under. A function the
+// lowering made with no declaration in hand (a package's init aggregate)
+// keeps its symbol with an empty Id and position.
+func ObsTable(o objfmt.Object, funcs []mir.Func, entryAt int, syms []uint32, caps []int, mainSym uint32, bodySym uint32) debug.Obs {
+	let mut obs = debug.NewObs()
+	let n = funcs.Len()
+	for i in 0..n {
+		let _ = debug.AddDef(&obs, defRow(o, syms[i], funcs[i].Pos))
+	}
+	for i, c in caps {
+		if c >= 0 {
+			let _ = debug.AddDef(&obs, defRow(o, syms[n+i], funcs[i].Pos))
+		}
+		// boxable (call.ergo), read here without copying the function.
+		if c >= 0 && funcs[i].Params-c <= 1 {
+			let _ = debug.AddDef(&obs, defRow(o, syms[2*n+i], funcs[i].Pos))
+		}
+	}
+	let mut entry = mir.Pos{Def: "", File: "", Line: 0, Col: 0}
+	if entryAt >= 0 && entryAt < n {
+		entry = funcs[entryAt].Pos
+	}
+	let _ = debug.AddDef(&obs, defRow(o, mainSym, entry))
+	if bodySym != mainSym {
+		let _ = debug.AddDef(&obs, defRow(o, bodySym, entry))
+	}
+	obs
+}
+
+// defRow is sym's definition row: the symbol the image holds it under, and
+// the declaration's id, file, 1-based line and byte column (a span of the
+// one line the declaration starts at).
+func defRow(o objfmt.Object, sym uint32, pos mir.Pos) debug.Def {
+	let line = if pos.Line > 0 { uint32(pos.Line) } else { uint32(0) }
+	debug.Def{Sym: objfmt.SymName(o, sym), Id: pos.Def, Hash: "", Rev: "", File: pos.File, Line: line, Col: uint32(pos.Col), EndLine: line, EndCol: uint32(pos.Col)}
+}

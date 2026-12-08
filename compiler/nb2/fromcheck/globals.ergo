@@ -149,7 +149,9 @@ func globalOf(pb mut Pb, fb mut Fb, g letDecl) int fails Refused {
 
 // letFb is a lowering in the file of the let g: its value lowers there.
 func letFb(pb mut Pb, g letDecl) Fb fails Refused {
-	try newFb(pb, g.pkg, g.file, []int{}, 0)
+	let mut fb = try newFb(pb, g.pkg, g.file, []int{}, 0)
+	fb.pos = try declPos(pb, g.pkg, g.file, g.name, pb.paths[g.pkg]+"."+syntax.NameText((try typedAt(pb, g.pkg)).K.Parsed[g.file], g.name))
+	fb
 }
 
 // letType is the type of the let g: its name's checked type, else its
@@ -181,7 +183,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
 		emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
 		let key = pb.paths[g.pkg] + "." + syntax.NameText(try parsedOf(pb, &gfb), g.name) + "$init"
-		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, gfb.locals, gfb.result, []int{}, gfb.code, gfb.labels))
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, gfb.locals, gfb.result, []int{}, gfb.code, gfb.labels), Pos: gfb.pos})
 		pb.keys = pb.keys.Append(key)
 		inits = inits.Append(pb.funcs.Len() - 1)
 		try drain(pb)
