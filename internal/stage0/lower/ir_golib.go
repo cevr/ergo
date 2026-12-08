@@ -109,8 +109,25 @@ func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 		args = append(append(append([]*irExpr{}, args[:at]...), recv), args[at:]...)
 	}
 	path, goName := f.Decl.Extern.Split()
-	b.keepImport("var _ = " + b.l.hostPkg(path, x) + "." + goName)
+	b.keepImport(b.hostKeep(b.l.hostPkg(path, x)+"."+goName, x))
 	return pre, &irExpr{K: "pcall", Pos: p, T: path, Name: goName, Op: spread, Args: args}
+}
+
+// hostKeep is the declaration in main.go that keeps the import of name,
+// the Go target the call x names. Go type-checks it before the IR body,
+// so a binding that lies about its target (Howdy for Hello) is go build's
+// error at this declaration: its inline /*line*/ directive names x's
+// .ergo position, as the text route's call stands under x's //line
+// (calls.go hostStmt, gocall.go goCall), so the error names the Ergo use.
+// Each use keeps its own declaration, as each text call is its own
+// statement. A call no program source holds (a std body, which has no
+// directives) keeps the plain declaration.
+func (b *irBuilder) hostKeep(name string, x syntax.Node) string {
+	if _, ok := b.l.sourceOf(x); !ok {
+		return "var _ = " + name
+	}
+	_, src, line, column := b.l.at(x, x.Pos())
+	return "var _ = " + InlineDirective(src, line, column) + name
 }
 
 // hostBound is hostCall's form of a Go call that cannot fail and takes
