@@ -1246,6 +1246,26 @@ func hostLstat(_ Host, path string) Info fails NotFound | Denied | Failed {
 	try statOf(path, size, mode, e)
 }
 
+func readFileHost(path string) string fails NotFound | Denied | Failed needs os.Ambient {
+	let (text, e) = rawReadFile(path)
+	try readFileOf(path, text, e)
+}
+
+func readDirHost(path string) []string fails NotFound | Denied | Failed needs os.Ambient {
+	let (names, e) = rawReadDir(path)
+	try readDirOf(path, names, e)
+}
+
+func statHost(path string) Info fails NotFound | Denied | Failed needs os.Ambient {
+	let (size, mode, _, _, e) = rawStat(path)
+	try statOf(path, size, mode, e)
+}
+
+func lstatHost(path string) Info fails NotFound | Denied | Failed needs os.Ambient {
+	let (size, mode, _, _, e) = rawLstat(path)
+	try statOf(path, size, mode, e)
+}
+
 // statOf is Stat's answer from its primitive's: Go's os.FileInfo of the
 // file (its Name the path's last element), or the failure errno e names.
 func statOf(path string, size int, mode int, e int) Info fails NotFound | Denied | Failed {

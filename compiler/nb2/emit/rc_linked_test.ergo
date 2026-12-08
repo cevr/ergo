@@ -658,7 +658,7 @@ test EmitLinkedRCSeed23MapDeleteTombstone {
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let rcp = rc.Insert(p)
 	let (plainRes, _) = interpRunObs(p)
-	let (rcRes, _, _) = interp.CallCheckedHost(rcp, 0, []interp.V{interp.IntV(1)}, 100000, []interp.HostFile{})
+	let (rcRes, _, _) = interp.CallCheckedTape(rcp, 0, []interp.V{interp.IntV(1)}, 100000, []interp.HostOp{})
 	assert plainRes.Kind == interp.RDefect
 	assert rcRes.Kind == interp.RDefect
 	assert strings.Contains(plainRes.Msg, "[1] with length 1")

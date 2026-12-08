@@ -1,4 +1,4 @@
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nativeobj
 import compiler/nativeplan
 
@@ -36,10 +36,10 @@ func samePc(r ran) ran {
 func offAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
 	let mut differs = false
-	for kind in agree.Kinds() {
-		for i in 0..agree.Cases {
-			let k = agree.Seed(i)
-			let src = agree.Source(kind, k)
+	for kind in agreegen.Kinds() {
+		for i in 0..agreegen.Cases {
+			let k = agreegen.Seed(i)
+			let src = agreegen.Source(kind, k)
 			let on = runIn("regon", src, regPool, rt)
 			let off = runIn("regoff", src, []uint8{}, rt)
 			if samePc(on) != samePc(off) || on.Err != "" {
@@ -56,8 +56,8 @@ func offAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 			differs = differs || a.Text() != b.Text()
 		}
 	}
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
 		let src = acrossSource(k)
 		let on = runIn("regon", src, regPool, rt)
 		let off = runIn("regoff", src, []uint8{}, rt)
@@ -102,8 +102,8 @@ func pressSource(k int) string {
 
 func pressAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
 		let rep = agreeInt("press", pressSource(k), "SpilledSlotsAgreeWithEval", k, rt)
 		if rep != "" {
 			return rep
@@ -142,8 +142,8 @@ func acrossSource(k int) string {
 
 func acrossAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
 		let rep = agreeInt("across", acrossSource(k), "ValuesLiveAcrossCallsAgreeWithEval", k, rt)
 		if rep != "" {
 			return rep
@@ -168,8 +168,8 @@ func leafDefectSource(k int) string {
 func leafAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
 	let mut defects = 0
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
 		let src = leafDefectSource(k)
 		let on = runIn("regon", src, regPool, rt)
 		let off = runIn("regoff", src, []uint8{}, rt)

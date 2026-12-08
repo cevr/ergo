@@ -133,6 +133,45 @@ func TestFixIncludeTakesTheModeWord(t *testing.T) {
 	}
 }
 
+// TestFixCheckSaysWouldWrite (the report's defect: a check run said it
+// wrote) runs the implements pass twice over one module: the reporting run
+// writes nothing and says what it would write; the writing run says it
+// wrote.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-check-says-wrote.
+func TestFixCheckSaysWouldWrite(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "x.ergo")
+	src := "type Op { A() int }\ntype T { n int, s string }\nfunc A(t T) int { t.n }\nfunc to() Op { T{n: 1, s: \"\"} }\nfunc main() {}\n"
+	writeFile(t, file, src)
+	dry, err := fix.Run(fix.Options{Paths: []string{root}})
+	if err != nil {
+		t.Fatalf("fix: %v", err)
+	}
+	if len(dry.Written) == 0 {
+		t.Fatalf("the reporting run names no pair to write:\n%s", dry.Text(false))
+	}
+	if got := readFile(t, file); got != src {
+		t.Fatalf("the reporting run wrote the file:\n%s", got)
+	}
+	text := dry.Text(false)
+	if !strings.Contains(text, "would write "+file+":") {
+		t.Errorf("the reporting run does not say what it would write:\n%s", text)
+	}
+	if strings.Contains(text, "wrote ") || strings.Contains(text, "written in ") {
+		t.Errorf("the reporting run says it wrote:\n%s", text)
+	}
+	wet, err := fix.Run(fix.Options{Paths: []string{root}, Write: true})
+	if err != nil {
+		t.Fatalf("fix: %v", err)
+	}
+	text = wet.Text(true)
+	if !strings.Contains(text, "wrote "+file+":") || strings.Contains(text, "would write ") {
+		t.Errorf("the writing run does not say it wrote:\n%s", text)
+	}
+}
+
 // TestFixWalksSkipTestdata (the report's defect 2) is one tree per pass that
 // walks a path for its rewrites: a folder a and its a/testdata hold the same
 // source, the pass rewrites a and leaves a/testdata as written. The folder

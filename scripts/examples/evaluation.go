@@ -91,7 +91,25 @@ type nativeEvaluation struct {
 	cases            int
 }
 
+// nativeCases reads the case count of a native verdict's detail: "(3
+// cases)" and "(proved: all 3 cases)".
 var nativeCases = regexp.MustCompile(`^\((?:proved: (?:all )?)?(\d+) cases?\)`)
+
+// nativeWitnessCases reads the count a sometimes law's witness names:
+// "(proved: witness found at case 2 of 3, every value: ...)" is one case of
+// 3, not a single case.
+var nativeWitnessCases = regexp.MustCompile(`^\(proved: witness found at case \d+ of (\d+),`)
+
+// nativeCaseCount reads the number of cases a native verdict's detail names.
+func nativeCaseCount(details string) (int, bool) {
+	for _, re := range []*regexp.Regexp{nativeCases, nativeWitnessCases} {
+		if m := re.FindStringSubmatch("(" + details); m != nil {
+			n, err := strconv.Atoi(m[1])
+			return n, err == nil
+		}
+	}
+	return 0, false
+}
 
 // proofMark ends a verdict line a proof answered (cmd/ergo affected.go,
 // provedLine): where the verdict came from, not what it is.
@@ -126,8 +144,8 @@ func nativeEvaluations(stdout []byte) map[string]nativeEvaluation {
 			if strings.HasPrefix(details, "proved:") || strings.HasPrefix(details, "proved by ") {
 				v.evidence = "proved"
 			}
-			if m := nativeCases.FindStringSubmatch("(" + details); m != nil {
-				v.cases, _ = strconv.Atoi(m[1])
+			if n, ok := nativeCaseCount(details); ok {
+				v.cases = n
 			}
 		}
 		out[name] = v

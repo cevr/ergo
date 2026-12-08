@@ -1,4 +1,4 @@
-import compiler/nativelower/agree
+import compiler/agreegen
 
 import exec
 import fs
@@ -18,8 +18,8 @@ func abiSource(k int) string {
 
 func abiAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
 		let rep = agreeInt("abi", abiSource(k), "InternalConventionAgreesWithEval", k, rt)
 		if rep != "" {
 			return rep

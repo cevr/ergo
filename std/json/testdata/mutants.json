@@ -26,6 +26,102 @@
         "std/json:law:AppendFloatAgreesWithGo"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "json-cursor-depth-off-by-one",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "vValue",
+      "from": "\t\tif depth >= v.max {",
+      "to": "\t\tif depth > v.max {",
+      "rule": "MaxDepth rejects containers nested at depth >= MaxDepth.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-maxbytes-off-by-one",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "openBody",
+      "from": "\tif maxBytes > 0 && text.Len() > maxBytes {",
+      "to": "\tif maxBytes > 0 && text.Len() >= maxBytes {",
+      "rule": "MaxBytes accepts texts whose length equals MaxBytes.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-surrogate-pair-offset",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "unescape",
+      "from": "\t\t\t\t\t\tr = ((r - 0xD800) << 10) + (r2 - 0xDC00) + 0x10000",
+      "to": "\t\t\t\t\t\tr = ((r - 0xD800) << 10) + (r2 - 0xDC00)",
+      "rule": "A UTF-16 surrogate pair adds +0x10000 to enter the astral plane.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-surrogateescape-dropped",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "unescape",
+      "from": "\t\t\t\tif r >= 0xDC80 && r <= 0xDCFF {",
+      "to": "\t\t\t\tif false && r >= 0xDC80 && r <= 0xDCFF {",
+      "rule": "Lone surrogates \\udc80..\\udcff decode back to raw bytes 0x80..0xFF.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-takenull-false-probe-advances",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "TakeNull",
+      "from": "\tcWs(c)\n\tif c.i >= c.s.Len() || c.s[c.i] != 'n' {\n\t\treturn false\n\t}\n\tcAt(c)",
+      "to": "\tcAt(c)\n\tif c.i >= c.s.Len() || c.s[c.i] != 'n' {\n\t\treturn false\n\t}",
+      "rule": "A false TakeNull probe changes no path or list index.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-tag-forgets-rewind",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "readTag",
+      "from": "\t\tif k == \"_tag\" && c.i < c.s.Len() && c.s[c.i] == '\"' {\n\t\t\tlet v = cursorStr(c)\n\t\t\tc.i = save\n\t\t\treturn (v, true)\n\t\t}",
+      "to": "\t\tif k == \"_tag\" && c.i < c.s.Len() && c.s[c.i] == '\"' {\n\t\t\tlet v = cursorStr(c)\n\t\t\treturn (v, true)\n\t\t}",
+      "rule": "Tag peeks for _tag and rewinds the cursor to the start of the object members.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-more-checked-skips-comma",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "moreChecked",
+      "from": "\tif has {\n\t\tif ch != ',' {",
+      "to": "\tif has {\n\t\tif false && ch != ',' {",
+      "rule": "moreChecked requires a comma between elements or members.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-settle-accepts-blank",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "settleTextBody",
+      "from": "\t\tif c.root && c.frames.Len() == 0 && i == c.s.Len() && !jsonBlank(c.s) {",
+      "to": "\t\tif c.root && c.frames.Len() == 0 && i == c.s.Len() {",
+      "rule": "settleText rejects whitespace-only inputs that had no root JSON value.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
     }
   ]
 }

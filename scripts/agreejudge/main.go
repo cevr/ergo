@@ -4,7 +4,7 @@
 // run's outcomes and the lists of excused rows and prints the failures, the
 // excused rows, the stale rows and the run's count lines.
 //
-//	go run ./scripts/agreejudge -outcomes FILE -wrong FILE -known FILE -oracle TEXT
+//	go run ./scripts/agreejudge -outcomes FILE -wrong FILE -known FILE -interp-bound FILE -oracle TEXT
 //	go run ./scripts/agreejudge -laws -outcomes FILE -known FILE
 //
 // An outcome line is "NAME TIER KIND DETAIL": TIER is go (the oracle, KIND
@@ -35,6 +35,16 @@
 // tier excused by that list; a program excused on one tier and failing on
 // another counts there and in the failing tier's count.
 //
+// An interpreter-bound refusal (TIER interp, KIND refused, DETAIL holding
+// one of interpBounds) is a program the interpreter cannot run although the
+// Go route and the native tiers do. A program named in -interp-bound FILE
+// (one name per line, # a comment) is pinned: it prints "INTERP BOUND NAME:
+// DETAIL" and counts apart from agree, refused and disagree, and it is
+// stale (the run fails) when its interp is not refused by a bound or its
+// native or rcnative tier fails, a disagreement only oracle-wrong.txt
+// excusing. A bound refusal neither list names fails with "FOUND NAME
+// interp: unlisted interpreter bound refusal".
+//
 // A program's result may also carry one "NAME rccost dups=D drops=R ins=I"
 // row: nb2rccost's static counts for the code the program emitted. The judge
 // adds an agreement run's rows into one "rc cost dups D drops R ins I" line
@@ -61,6 +71,29 @@ var kinds = map[string][]string{
 	"interp":   {"disagree"},
 	"native":   {"disagree"},
 	"rcnative": {"disagree", "leak", "crash"},
+}
+
+// interpBounds are the interpreter's own bounds: a program they refuse runs
+// on the Go route and the native tiers. compiler/nb2/testdata/interp-bound.txt
+// pins the programs the interpreter may refuse this way (INTERP BOUND); one
+// it does not pin fails (FOUND).
+var interpBounds = []string{
+	"interp: the call stack passes the interpreter's bound",
+	"nb2 interp: step budget spent",
+}
+
+// interpBound reports whether the interpreter refused a program at one of
+// its own bounds, rather than for a reason the language shares.
+func interpBound(o outcome) bool {
+	if o.kind != "refused" {
+		return false
+	}
+	for _, b := range interpBounds {
+		if strings.Contains(o.detail, b) {
+			return true
+		}
+	}
+	return false
 }
 
 type outcome struct {
@@ -250,8 +283,43 @@ func parseRows(list, data string, wrong bool, seen map[string]bool) ([]row, erro
 	return rows, nil
 }
 
+// parseBound reads the interpreter-bound list: one program name per line, a
+// line starting with # a comment. A line of more than one field or a
+// repeated name is malformed.
+func parseBound(list, data string) ([]string, error) {
+	var names []string
+	seen := map[string]bool{}
+	for i, line := range strings.Split(data, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if len(strings.Fields(line)) != 1 {
+			return nil, fmt.Errorf("%s:%d: want one program name per line: %q", list, i+1, line)
+		}
+		if seen[line] {
+			return nil, fmt.Errorf("%s:%d: %s repeats", list, i+1, line)
+		}
+		seen[line] = true
+		names = append(names, line)
+	}
+	return names, nil
+}
+
 func excuses(r row, tier string, o outcome) bool {
 	return has(r.tiers, tier) && r.kind == o.kind && strings.Contains(o.detail, r.text)
+}
+
+// excusedWrong reports whether an oracle-wrong row excuses a failure: the
+// Go route is wrong, so the language's tiers are held to the row, not Go.
+// Only that list excuses an interpreter-bound line's native tier.
+func excusedWrong(rows []row, name, tier string, o outcome) bool {
+	for _, r := range rows {
+		if r.wrong && excuses(r, tier, o) {
+			return true
+		}
+	}
+	return false
 }
 
 type counts struct {
@@ -278,24 +346,43 @@ func failLine(laws bool, name, tier string, o, g outcome) string {
 	return fmt.Sprintf("RC NATIVE DISAGREE %s: rc [%s] go [%s]", name, o.detail, g.detail)
 }
 
-func judge(w io.Writer, v *outcomes, rows []row, oracle string) bool {
+func judge(w io.Writer, v *outcomes, rows []row, bound []string, oracle string) bool {
 	c := counts{agree: map[string]int{}, refused: map[string]int{}, fail: map[string]int{}}
 	byName := map[string][]row{}
 	for _, r := range rows {
 		byName[r.name] = append(byName[r.name], r)
 	}
+	pinned := map[string]bool{}
+	for _, name := range bound {
+		pinned[name] = true
+	}
 	for _, name := range v.names {
 		g := v.got[name]["go"]
+		// pin: the program is refused at an interpreter bound and its line
+		// promises the native tiers run it, so it counts apart from agree,
+		// refused and disagree and its native tiers must agree below.
+		pin := interpBound(v.got[name]["interp"]) && pinned[name]
 		excused := map[int][]string{}
 		for _, tier := range tiers {
 			o, ran := v.got[name][tier]
 			switch {
 			case !ran:
 				continue
+			case tier == "interp" && interpBound(o):
+				if !pinned[name] {
+					c.fail["interp"]++
+					fmt.Fprintf(w, "FOUND %s interp: unlisted interpreter bound refusal: %s\n", name, o.detail)
+				}
+				continue
 			case o.kind == "agree":
 				c.agree[tier]++
 				continue
 			case o.kind == "refused":
+				if pin {
+					// A pinned program's native tier that did not run makes
+					// the line stale, named by the bound pass below.
+					continue
+				}
 				c.refused[tier]++
 				if tier == "interp" {
 					fmt.Fprintf(w, "REFUSED %s: %s\n", name, o.detail)
@@ -310,6 +397,10 @@ func judge(w io.Writer, v *outcomes, rows []row, oracle string) bool {
 			}
 			if by >= 0 {
 				excused[by] = append(excused[by], tier)
+				continue
+			}
+			if pin {
+				// The bound pass names the failing tier of the line.
 				continue
 			}
 			switch {
@@ -346,6 +437,45 @@ func judge(w io.Writer, v *outcomes, rows []row, oracle string) bool {
 		if found {
 			c.found++
 		}
+	}
+	// The interpreter-bound lines: each pins a program the interpreter
+	// refuses at its own bound while the Go route and the native tiers run
+	// it. A line whose program is no longer refused that way, or whose
+	// native or rcnative tier fails (a disagreement only oracle-wrong.txt
+	// excuses), is stale and names why.
+	for _, name := range bound {
+		if !v.inScope(name) {
+			continue
+		}
+		o := v.got[name]["interp"]
+		if !interpBound(o) {
+			c.stale++
+			state := o.kind
+			if state == "" {
+				state = "not in the run"
+			}
+			fmt.Fprintf(w, "STALE ROW interp-bound %s: its interp is %s, not an interpreter bound refusal; delete its line\n", name, state)
+			continue
+		}
+		bad := ""
+		for _, tier := range []string{"native", "rcnative"} {
+			t := v.got[name][tier]
+			if t.kind == "agree" || excusedWrong(rows, name, tier, t) {
+				continue
+			}
+			state := t.kind
+			if state == "" {
+				state = "not in the run"
+			}
+			bad = fmt.Sprintf("%s is %s %s", tier, state, strings.TrimSpace(t.detail))
+			break
+		}
+		if bad != "" {
+			c.stale++
+			fmt.Fprintf(w, "STALE ROW interp-bound %s: %s; its line promises native and rcnative agree\n", name, bad)
+			continue
+		}
+		fmt.Fprintf(w, "INTERP BOUND %s: %s\n", name, strings.TrimSpace(o.detail))
 	}
 	for _, r := range rows {
 		for _, tier := range r.tiers {
@@ -394,10 +524,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	file := fs.String("outcomes", "", "the run loop's outcome file")
 	wrongFile := fs.String("wrong", "", "the oracle-wrong list")
 	knownFile := fs.String("known", "", "the known-found list")
+	boundFile := fs.String("interp-bound", "", "the interpreter-bound list")
 	oracle := fs.String("oracle", "oracle", "the oracle text of nb2agree's count lines")
 	laws := fs.Bool("laws", false, "judge an nb2laws.sh run")
 	if err := fs.Parse(args); err != nil || *file == "" {
-		fmt.Fprintln(stderr, "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-oracle TEXT]")
+		fmt.Fprintln(stderr, "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]")
 		return 2
 	}
 	data, err := os.ReadFile(*file)
@@ -431,7 +562,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		rows = append(rows, rs...)
 	}
-	if !judge(stdout, v, rows, *oracle) {
+	var bound []string
+	if *boundFile != "" {
+		data, err := os.ReadFile(*boundFile)
+		if err != nil {
+			fmt.Fprintln(stderr, "agreejudge:", err)
+			return 2
+		}
+		bound, err = parseBound(filepath.Base(*boundFile), string(data))
+		if err != nil {
+			fmt.Fprintln(stderr, "agreejudge:", err)
+			return 2
+		}
+	}
+	if !judge(stdout, v, rows, bound, *oracle) {
 		return 1
 	}
 	return 0

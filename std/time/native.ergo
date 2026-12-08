@@ -234,6 +234,145 @@ func count(d duration, unit duration) int {
 	int(x / u)
 }
 
+// divideBody is Divide's body on the native route: d / n toward zero,
+// saturating the one quotient past int64 (minDuration / -1); n == 0
+// defects as Go's division panics.
+func divideBody(d duration, n int) duration {
+	let x = int64(d)
+	let m = int64(n)
+	if m == int64(-1) && x == minDuration {
+		return duration(maxDuration)
+	}
+	duration(x / m)
+}
+
+// durationISO is DurationISO's body on the native route: ISO 8601's
+// duration of time as Temporal writes it ("PT1H30M", "-PT0.5S", "PT0S").
+func durationISO(d duration) string {
+	if d == 0ns {
+		return "PT0S"
+	}
+	let x = int64(d)
+	let mut out = if d < 0ns { "-PT" } else { "PT" }
+	let h = x / int64(3600000000000)
+	let m = (x % int64(3600000000000)) / int64(60000000000)
+	let s = (x % int64(60000000000)) / int64(1000000000)
+	let ns = x % int64(1000000000)
+	let absI = func(v int64) int64 {
+		if v < int64(0) { -v } else { v }
+	}
+	if h != int64(0) {
+		out = out + strconv.FormatInt(absI(h), 10) + "H"
+	}
+	if m != int64(0) {
+		out = out + strconv.FormatInt(absI(m), 10) + "M"
+	}
+	if s != int64(0) || ns != int64(0) {
+		out = out + strconv.FormatInt(absI(s), 10)
+		if ns != int64(0) {
+			let frac = strings.TrimRight(strconv.FormatInt(absI(ns)+int64(1000000000), 10)[1:], "0")
+			out = out + "." + frac
+		}
+		out = out + "S"
+	}
+	out
+}
+
+// parseDurationISO is ParseDurationISO's body on the native route: ISO
+// 8601's duration of time, matching runtime/v1's TimeParseDurationISO.
+func parseDurationISO(s string) duration fails ParseError {
+	let isoFail = func(msg string) ParseError { ParseError{Layout: "ISO 8601 duration", Value: s, Message: msg} }
+	let n = s.Len()
+	let mut i = 0
+	let mut neg = false
+	if i < n && (s[i] == byte('+') || s[i] == byte('-')) {
+		neg = s[i] == byte('-')
+		i = i + 1
+	}
+	if i >= n || s[i] != byte('P') {
+		fail isoFail("want P")
+	}
+	i = i + 1
+	if i >= n || s[i] != byte('T') {
+		fail isoFail("want T: a duration of years, months, weeks or days has no fixed length; civil.ParsePeriod reads it")
+	}
+	i = i + 1
+	if i >= n {
+		fail isoFail("want a number after PT")
+	}
+	let limit = if neg { uint64(1) << 63 } else { (uint64(1) << 63) - uint64(1) }
+	let mut total = uint64(0)
+	let mut units = "HMS"
+	for i < n {
+		let start = i
+		let mut v = uint64(0)
+		for i < n && s[i] >= byte('0') && s[i] <= byte('9') {
+			if v > limit/uint64(10) {
+				fail isoFail("out of range")
+			}
+			v = v*uint64(10) + uint64(s[i]-byte('0'))
+			i = i + 1
+		}
+		if i == start {
+			fail isoFail("want a digit")
+		}
+		let mut frac = uint64(0)
+		let mut hasFrac = false
+		if i < n && (s[i] == byte('.') || s[i] == byte(',')) {
+			i = i + 1
+			let mut k = 0
+			for i < n && s[i] >= byte('0') && s[i] <= byte('9') {
+				if k == 9 {
+					fail isoFail("a fraction has at most nine digits")
+				}
+				frac = frac*uint64(10) + uint64(s[i]-byte('0'))
+				k = k + 1
+				i = i + 1
+			}
+			if k == 0 {
+				fail isoFail("want a digit after the point")
+			}
+			for k < 9 {
+				frac = frac * uint64(10)
+				k = k + 1
+			}
+			hasFrac = true
+		}
+		if i >= n {
+			fail isoFail("want H, M or S")
+		}
+		let uc = s[i]
+		let uIdx = strings.IndexByte(units, uc)
+		if uIdx < 0 {
+			fail isoFail("want H, M or S, in that order, each once")
+		}
+		units = units.Slice(uIdx+1, units.Len())
+		if hasFrac && uc != byte('S') {
+			fail isoFail("only seconds take a fraction")
+		}
+		let unit = if uc == byte('H') {
+			uint64(3600000000000)
+		} else if uc == byte('M') {
+			uint64(60000000000)
+		} else {
+			uint64(1000000000)
+		}
+		if v > (limit-total)/unit {
+			fail isoFail("out of range")
+		}
+		total = total + v*unit
+		if frac > limit-total {
+			fail isoFail("out of range")
+		}
+		total = total + frac
+		i = i + 1
+	}
+	if neg {
+		return duration(bits.Signed64(uint64(0) - total))
+	}
+	duration(bits.Signed64(total))
+}
+
 // DurationNativeAgreesWithGo: the native bodies of duration text, parse
 // and count give Go's Duration.String, time.ParseDuration (its error text
 // included) and Count on the same input; Count of a zero unit is a defect
@@ -243,7 +382,23 @@ law DurationNativeAgreesWithGo(ns int64, s string, unit int64) {
 	let text = durationText(d) == DurationText(d)
 	let parsed = durationOutcome(func() duration fails ParseError { try parseDuration(s) }) == durationOutcome(func() duration fails ParseError { try ParseDuration(s) })
 	let counted = if unit == 0 { true } else { count(d, duration(unit)) == Count(d, duration(unit)) }
-	text && parsed && counted
+	let divided = if unit == 0 { true } else { divideBody(d, int(unit)) == Divide(d, int(unit)) }
+	let minDiv = divideBody(duration(minDuration), -1) == Divide(duration(minDuration), -1)
+	text && parsed && counted && divided && minDiv
+}
+
+// DurationISONativeAgreesWithGo: durationISO and parseDurationISO match
+// DurationISO and ParseDurationISO on drawn durations, bounds and texts.
+law DurationISONativeAgreesWithGo(ns int64, s string) {
+	let d = duration(ns)
+	let iso = durationISO(d) == DurationISO(d) && durationISO(duration(minDuration)) == DurationISO(duration(minDuration)) && durationISO(0ns) == DurationISO(0ns)
+	let p1 = durationOutcome(func() duration fails ParseError { try parseDurationISO(s) }) == durationOutcome(func() duration fails ParseError { try ParseDurationISO(s) })
+	let p2 = durationOutcome(func() duration fails ParseError { try parseDurationISO(durationISO(d)) }) == durationOutcome(func() duration fails ParseError { try ParseDurationISO(DurationISO(d)) })
+	let mut probes = true
+	for cand in []string{"", "P1D", "P1M", "PT", "PT1H2M3.5S", "-PT2562047H47M16.854775808S", "PT2562047H47M16.854775808S", "PT1,25S", "PT1.5H", "PT1.1234567890S", "PT1."} {
+		probes = probes && durationOutcome(func() duration fails ParseError { try parseDurationISO(cand) }) == durationOutcome(func() duration fails ParseError { try ParseDurationISO(cand) })
+	}
+	iso && p1 && p2 && probes
 }
 
 // durationOutcome is a parse's result as text: the nanoseconds, or every

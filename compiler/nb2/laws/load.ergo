@@ -7,6 +7,7 @@
 
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/store
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/fromcheck
@@ -225,6 +226,30 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 	targetPaths = slices.Sort(targetPaths)
 	let diagnose = slices.Repeat([]bool{false}, pkgs.Len())
 	let res = modcheck.Diagnose(pkgs, diagnose, cleanWD, stdDir, 1, false)
+	// Diagnose reads no assets (every package is undiagnosed), so the
+	// program would hold none for a package whose files import embed: read
+	// each such package's single-file embed.File[T]("lit") calls from the
+	// package folder (load.FillAssets' untyped pass, typeAt over the loaded
+	// program), so the lowering finds a program.Assets entry for each call
+	// (fromcheck's embedded). A package of the run is its own target folder;
+	// a bootstrap, std or module package is rooted where load.FolderOf
+	// puts it.
+	let prog0 = res.Prog
+	let module = load.ModuleOf(cleanWD)
+	let mut assets = []load.EmbeddedAsset{}
+	for i, dep in prog0.Loaded {
+		if !slices.Contains(store.ImportPaths(dep.S), "embed") {
+			continue
+		}
+		let typed = load.TypeAt(prog0, i)
+		let ua = load.ReadUnitAssets(i, folderOf(pkgs, dep.Path, module, stdDir), typed)
+		if ua.Findings.Len() > 0 {
+			let f = ua.Findings[0]
+			return LoadError{"\(typed.K.Files[f.File].Name): \(f.Message)"}
+		}
+		assets = assets.Concat(ua.Assets)
+	}
+	let prog = load.Program{..prog0, Assets: assets}
 	let mut rows = []nativert.Row{}
 	if stdDir != "" {
 		let extPath = filepath.Join([]string{stdDir, "native.externs"})
@@ -239,5 +264,18 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 			}
 		}
 	}
-	Loaded{Program: res.Prog, Targets: targetPaths, Rows: rows, StdDir: stdDir}
+	Loaded{Program: prog, Targets: targetPaths, Rows: rows, StdDir: stdDir}
+}
+
+// folderOf is where the loaded package at path keeps its files: a target's
+// own folder when pkgs holds it (its module may be the workDir's or a
+// nested one), else the std or workDir-relative folder load.FolderOf
+// resolves.
+func folderOf(pkgs []modcheck.Pkg, path string, module option.Option[load.Module], stdDir string) string {
+	for p in pkgs {
+		if p.Path == path {
+			return p.Dir
+		}
+	}
+	load.FolderOf(path, module, stdDir)
 }
