@@ -30,10 +30,13 @@ import (
 // pipe's end is the child's death, and it is the only thing that ends the
 // wait.
 const (
-	mutantProcModeVariable = "ERGO_TEST_MUTANT_PROC_MODE"
+	mutantProcModeVariable  = "ERGO_TEST_MUTANT_PROC_MODE"
+	mutantProcChildVariable = "ERGO_TEST_MUTANT_PROC_CHILD"
 
 	mutantProcJudge = "judge" // holds a bounded child, as the mutant judge does
 	mutantProcChild = "child" // writes its pid and spins: the law a mutant looped
+	mutantProcTree  = "tree"  // starts a spinning grandchild in its group, reports both, spins
+	mutantProcSpin  = "spin"  // spins, writes nothing: the grandchild
 )
 
 // init takes the mode before TestMain (main_test.go) would run the
@@ -42,13 +45,15 @@ func init() {
 	switch mode := os.Getenv(mutantProcModeVariable); mode {
 	case mutantProcJudge:
 		mutantProcRunJudge()
-	case mutantProcChild:
-		mutantProcRunChild()
+	case mutantProcChild, mutantProcTree:
+		mutantProcRunChild(mode == mutantProcTree)
+	case mutantProcSpin:
+		mutantProcSpinForever()
 	}
 }
 
 // TestMutantChildDiesWithItsRunner: a mutant judge that the kernel ends
-// with SIGKILL (timeout(1), a job's stop, the out-of-memory killer) takes
+// with SIGKILL (timeout(1), a job's stop, the kernel's OOM killer) takes
 // the test binary it started with it. On Linux the kernel sends each child
 // SIGKILL when the thread that forked it ends (PR_SET_PDEATHSIG), and
 // runBoundedChild holds that thread until the child is reaped. A system
@@ -58,14 +63,27 @@ func TestMutantChildDiesWithItsRunner(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("no parent-death signal on this system: a SIGKILLed runner's child cannot be ended")
 	}
-	mutantProcEndsWithRunner(t, syscall.SIGKILL)
+	mutantProcEndsWithRunner(t, syscall.SIGKILL, false)
 }
 
-// mutantProcEndsWithRunner runs one judge, holds it until its child
-// reports, sends sig to the judge, and waits for the pipe to end. pids
-// still alive at the end of the test's deadline are the failure's
-// evidence, and cleanup ends whatever survived.
-func mutantProcEndsWithRunner(t *testing.T, sig syscall.Signal) {
+// TestMutantRunnerSignalKillsItsChildren: a TERM or INT of the mutant
+// judge kills the process group of every child it still runs before it
+// exits, on every unix, then ends by the signal as it would have without a
+// handler. The kernel's parent-death signal (the Linux fact above) reaches
+// the judge's own child only, so the child in tree mode also starts a
+// grandchild in its group: the grandchild's end is what the handler's
+// group kill alone can produce.
+func TestMutantRunnerSignalKillsItsChildren(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
+		mutantProcEndsWithRunner(t, sig, true)
+	}
+}
+
+// mutantProcEndsWithRunner runs one judge, holds it until its child (in
+// tree mode also its grandchild) reports, sends sig to the judge, and waits
+// for the pipe to end. pids still alive at the end of the test's deadline
+// are the failure's evidence, and cleanup ends whatever survived.
+func mutantProcEndsWithRunner(t *testing.T, sig syscall.Signal, tree bool) {
 	t.Helper()
 	read, write, err := os.Pipe()
 	if err != nil {
@@ -74,6 +92,9 @@ func mutantProcEndsWithRunner(t *testing.T, sig syscall.Signal) {
 	defer read.Close()
 	runner := exec.Command(os.Args[0])
 	runner.Env = mutantProcEnv(mutantProcModeVariable, mutantProcJudge)
+	if tree {
+		runner.Env = append(runner.Env, mutantProcChildVariable+"="+mutantProcTree)
+	}
 	runner.ExtraFiles = []*os.File{write}
 	var stderr bytes.Buffer
 	runner.Stdout, runner.Stderr = io.Discard, &stderr
@@ -97,7 +118,10 @@ func mutantProcEndsWithRunner(t *testing.T, sig syscall.Signal) {
 		judge.kill(true)
 		<-exited
 	})
-	const want = 1
+	want := 1
+	if tree {
+		want = 2
+	}
 	pipe := mutantProcRead(read, want)
 	var pids []int
 	select {
@@ -108,13 +132,20 @@ func mutantProcEndsWithRunner(t *testing.T, sig syscall.Signal) {
 	case <-testwait.After(t):
 		t.Fatalf("the child did not report itself (judge stderr %q)", stderr.String())
 	}
+	// The judge still runs its child: a child that died before the judge
+	// would let the wait below pass with nothing to prove.
+	for _, pid := range pids {
+		if !processAlive(pid) {
+			t.Fatalf("child %d died before its judge", pid)
+		}
+	}
 	children := make([]mutantProcStarted, len(pids))
 	for i, pid := range pids {
 		children[i] = mutantProcOf(pid)
 	}
 	t.Cleanup(func() {
-		for _, child := range children {
-			child.kill(true)
+		for i, child := range children {
+			child.kill(i == 0) // only the child leads a group; the grandchild joins it
 		}
 	})
 	if err := runner.Process.Signal(sig); err != nil {
@@ -151,13 +182,17 @@ func mutantProcRunJudge() {
 		fmt.Fprintln(os.Stderr, "mutant proc judge: no ready pipe")
 		os.Exit(2)
 	}
+	childMode := os.Getenv(mutantProcChildVariable)
+	if childMode == "" {
+		childMode = mutantProcChild
+	}
 	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mutant proc judge:", err)
 		os.Exit(2)
 	}
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = mutantProcEnv(mutantProcModeVariable, mutantProcChild)
+	cmd.Env = mutantProcEnv(mutantProcModeVariable, childMode)
 	cmd.Stdout = ready
 	cmd.Stderr = io.Discard
 	if err := runBoundedChild(context.Background(), cmd, limit); err != nil {
@@ -167,10 +202,30 @@ func mutantProcRunJudge() {
 	os.Exit(0)
 }
 
-// mutantProcRunChild is the child the judge holds: it reports its pid and
-// then spins forever.
-func mutantProcRunChild() {
+// mutantProcRunChild is the child the judge holds: it reports its pid (in
+// tree mode a grandchild's too, a member of its own process group) and then
+// spins forever.
+func mutantProcRunChild(tree bool) {
 	fmt.Fprintf(os.Stdout, "%d\n", os.Getpid())
+	if tree {
+		grandchild := exec.Command(os.Args[0])
+		grandchild.Env = mutantProcEnv(mutantProcModeVariable, mutantProcSpin)
+		grandchild.Stdout, grandchild.Stderr = os.Stdout, io.Discard
+		// Pgid joins the grandchild to this child's group (proclimit's
+		// ownGroup leaves a named group alone), so the group a judge stops
+		// reaches it, and the limit is what every program a test runs gets.
+		grandchild.SysProcAttr = &syscall.SysProcAttr{Pgid: syscall.Getpgrp()}
+		limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mutant proc child:", err)
+			os.Exit(2)
+		}
+		if err := proclimit.Start(grandchild, limit); err != nil {
+			fmt.Fprintln(os.Stderr, "mutant proc child:", err)
+			os.Exit(2)
+		}
+		fmt.Fprintf(os.Stdout, "%d\n", grandchild.Process.Pid)
+	}
 	mutantProcSpinForever()
 }
 
