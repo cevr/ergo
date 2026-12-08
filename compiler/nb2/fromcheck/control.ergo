@@ -72,10 +72,9 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 			try stmt(pb, fb, syntax.Item(tr, b.List, i))
 		}
 		let v = try valueOf(pb, fb, syntax.Item(tr, b.List, k-1), want)
-		let done = try blockEndsEarly(pb, fb, n)
-		if !done {
-			try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
-		}
+		// A tail that returns, fails or branches leaves no way here, so
+		// this close is unreachable then: the block's end runs its exits.
+		try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
 		v
 	case syntax.ExprStmt as es:
 		if want != mir.TUnit {
@@ -208,10 +207,9 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		for i in 0..syntax.Len(b.List) {
 			try stmt(pb, fb, syntax.Item(tr, b.List, i))
 		}
-		let done = try blockEndsEarly(pb, fb, n)
-		if !done {
-			try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
-		}
+		// A tail that returns, fails or branches leaves no way here, as in
+		// valueOf's arm.
+		try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
 	case syntax.ExprStmt as es:
 		let _ = try lowerExpr(pb, fb, es.X, (try discardedWant(pb, fb, es.X)))
 	case syntax.DeclStmt as ds:
@@ -460,32 +458,6 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 	case _:
 	}
 	true
-}
-
-// blockEndsEarly is whether the block's last statement returns, fails or
-// branches: that path already ran the exits of every block it left, so the
-// block's own end must not run them again (a double release).
-func blockEndsEarly(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) bool fails Refused {
-	let tr = (try parsedOf(pb, fb)).Tree
-	let b = match syntax.ViewOf(tr, block) {
-	case syntax.BlockStmt as b:
-		b
-	case _:
-		return false
-	}
-	if syntax.Len(b.List) == 0 {
-		return false
-	}
-	match syntax.ViewOf(tr, syntax.Item(tr, b.List, syntax.Len(b.List)-1)) {
-	case syntax.ReturnStmt:
-		true
-	case syntax.DieStmt:
-		true
-	case syntax.BranchStmt:
-		true
-	case _:
-		false
-	}
 }
 
 // closeOwned emits the Close of each Closer local block still owns, last

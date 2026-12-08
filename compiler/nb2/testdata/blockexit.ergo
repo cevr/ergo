@@ -6,7 +6,8 @@ import sync
 // blockexit: an owner bound in a block (a record type implementing
 // Closer) closes at that block's end, on every way it is left, in the Go
 // route's order: the normal end, each loop iteration with break and
-// continue, an early return, a failure leaving the block, and a value the
+// continue, an early return, a failure leaving the block (a fail at the
+// site, and a failure a try propagates through it), and a value the
 // block's tail hands out (which moves instead). Probe.Close appends its id
 // to Log, so the order and the moment of every release are what the
 // program prints.
@@ -41,6 +42,19 @@ func failing(log sync.Ref[string]) int fails Bad {
 		let a = Probe{Id: 7, Log: log}
 		let _ = a.Id
 		fail Bad{N: 8}
+	}
+	0
+}
+
+// propagates lets failing's failure leave a block through a try: no fail
+// stands at this site, so the block's owner closes on the failure edge
+// before the caller catches it.
+func propagates(log sync.Ref[string]) int fails Bad {
+	if true {
+		let a = Probe{Id: 9, Log: log}
+		let _ = a.Id
+		let x = try failing(log)
+		let _ = x
 	}
 	0
 }
@@ -90,5 +104,11 @@ func main() fails Stop needs Ambient {
 			mid = log.Get()
 		}
 		io.Stdout.Print("e \(mid) -> \(log.Get())\n")
+		// (f) a failure a try propagates through the block releases it too.
+		let g = propagates(log) catch {
+		case Bad as b:
+			b.N
+		}
+		io.Stdout.Print("f \(log.Get()) \(g)\n")
 	}
 }
