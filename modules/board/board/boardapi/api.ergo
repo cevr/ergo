@@ -1,4 +1,5 @@
 import json
+import jsonschema
 import rpc
 import scope
 import sync
@@ -340,6 +341,165 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"}},\"required\":[\"board\"],\"description\":\"BoardArchiveInput archives a board (refuses profile or narrowed sessions).\"}")
 	case TrustUpdateOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\"},\"takesFrom\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"subject\",\"takesFrom\"],\"description\":\"TrustUpdateInput updates a subject's task trust set (refuses profile or narrowed sessions).\"}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case WhoamiOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"actor\":{\"type\":\"string\"},\"principal\":{\"type\":\"string\"},\"profile\":{\"type\":\"string\"},\"auth\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"role\":{\"type\":\"string\"},\"narrowed\":{\"type\":\"boolean\"},\"can\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"trust\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"retention\":{\"type\":\"string\"}},\"required\":[\"actor\",\"principal\",\"profile\",\"auth\",\"board\",\"role\",\"narrowed\",\"can\",\"trust\",\"retention\"],\"description\":\"WhoamiReply reports the authenticated session identity, the identity provider that verified it (Auth: \\\"tailnet\\\" for the pilot), effective channel permissions, trust set, and retention notice.\"}")
+	case BoardsOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"archived\":{\"type\":\"boolean\"},\"head\":{\"type\":\"integer\"}},\"required\":[\"id\",\"name\",\"archived\",\"head\"],\"description\":\"BoardSummary is the projected wire summary of a board.\"}}")
+	case ChannelsOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"private\":{\"type\":\"boolean\"},\"threads\":{\"type\":\"integer\"},\"lastAt\":{\"type\":\"integer\"}},\"required\":[\"path\",\"private\",\"threads\",\"lastAt\"],\"description\":\"ChannelSummary is the wire summary of one readable channel.\"}}")
+	case ChannelCreateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"private\":{\"type\":\"boolean\"}},\"required\":[\"board\",\"path\",\"private\"],\"description\":\"ChannelCreatedReply confirms a newly created channel path.\"}")
+	case ActorsOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"handle\":{\"type\":\"string\"},\"shown\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"handle\",\"shown\",\"kind\",\"state\"],\"description\":\"ActorSummary is the wire summary of a workspace principal.\"}}")
+	case ReadOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"threads\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"re\":{\"type\":\"string\"},\"replyTo\":{\"type\":\"string\"},\"labels\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"reactions\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"mentions\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"from\":{\"type\":\"string\"},\"noSync\":{\"type\":\"boolean\"},\"revision\":{\"type\":\"integer\"},\"createdAt\":{\"type\":\"integer\"},\"editedAt\":{\"type\":\"integer\"},\"deleted\":{\"type\":\"boolean\"},\"origin\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoOrigin\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SessionOrigin\"},\"host\":{\"type\":\"string\"},\"harness\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"host\",\"harness\",\"session\"]}],\"description\":\"Origin is the agent session that wrote a message (the host it ran on, its harness, and the harness's session id), or none. The server sets a caller's origin from its verified identity; no request input reaches it.\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"re\",\"replyTo\",\"labels\",\"reactions\",\"mentions\",\"unresolved\",\"from\",\"noSync\",\"revision\",\"createdAt\",\"editedAt\",\"deleted\",\"origin\"],\"description\":\"MessageView carries board text with explicit author and trust metadata.\"},\"replies\":{\"type\":\"integer\"},\"lastAt\":{\"type\":\"integer\"}},\"required\":[\"message\",\"replies\",\"lastAt\"],\"description\":\"ThreadSummary summarizes one thread in a channel listing.\"}},\"message\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"re\":{\"type\":\"string\"},\"replyTo\":{\"type\":\"string\"},\"labels\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"reactions\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"mentions\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"from\":{\"type\":\"string\"},\"noSync\":{\"type\":\"boolean\"},\"revision\":{\"type\":\"integer\"},\"createdAt\":{\"type\":\"integer\"},\"editedAt\":{\"type\":\"integer\"},\"deleted\":{\"type\":\"boolean\"},\"origin\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoOrigin\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SessionOrigin\"},\"host\":{\"type\":\"string\"},\"harness\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"host\",\"harness\",\"session\"]}],\"description\":\"Origin is the agent session that wrote a message (the host it ran on, its harness, and the harness's session id), or none. The server sets a caller's origin from its verified identity; no request input reaches it.\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"re\",\"replyTo\",\"labels\",\"reactions\",\"mentions\",\"unresolved\",\"from\",\"noSync\",\"revision\",\"createdAt\",\"editedAt\",\"deleted\",\"origin\"],\"description\":\"MessageView carries board text with explicit author and trust metadata.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"replies\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"re\":{\"type\":\"string\"},\"replyTo\":{\"type\":\"string\"},\"labels\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"reactions\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"mentions\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"from\":{\"type\":\"string\"},\"noSync\":{\"type\":\"boolean\"},\"revision\":{\"type\":\"integer\"},\"createdAt\":{\"type\":\"integer\"},\"editedAt\":{\"type\":\"integer\"},\"deleted\":{\"type\":\"boolean\"},\"origin\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoOrigin\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SessionOrigin\"},\"host\":{\"type\":\"string\"},\"harness\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"host\",\"harness\",\"session\"]}],\"description\":\"Origin is the agent session that wrote a message (the host it ran on, its harness, and the harness's session id), or none. The server sets a caller's origin from its verified identity; no request input reaches it.\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"re\",\"replyTo\",\"labels\",\"reactions\",\"mentions\",\"unresolved\",\"from\",\"noSync\",\"revision\",\"createdAt\",\"editedAt\",\"deleted\",\"origin\"],\"description\":\"MessageView carries board text with explicit author and trust metadata.\"}},\"task\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"state\":{\"type\":\"string\"},\"owner\":{\"type\":\"string\"},\"for\":{\"type\":\"string\"},\"needs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"holder\":{\"type\":\"string\"},\"epoch\":{\"type\":\"integer\"},\"leaseUntil\":{\"type\":\"integer\"},\"holdKind\":{\"type\":\"string\"},\"holdReason\":{\"type\":\"string\"},\"result\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"},\"createdAt\":{\"type\":\"integer\"},\"readyAt\":{\"type\":\"integer\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"state\",\"owner\",\"for\",\"needs\",\"holder\",\"epoch\",\"leaseUntil\",\"holdKind\",\"holdReason\",\"result\",\"reason\",\"createdAt\",\"readyAt\"],\"description\":\"TaskView is the wire view of a task with explicit text, author, and trust boundary (trusted is true only in TasksClaim results).\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"ask\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"asker\":{\"type\":\"string\"},\"to\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"onlyFromAsked\":{\"type\":\"boolean\"},\"state\":{\"type\":\"string\"},\"answer\":{\"type\":\"string\"},\"expiresAt\":{\"type\":\"integer\"}},\"required\":[\"id\",\"asker\",\"to\",\"onlyFromAsked\",\"state\",\"answer\",\"expiresAt\"],\"description\":\"AskView is the wire summary of an ask attached to a thread.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}},\"required\":[\"kind\",\"board\",\"cursor\",\"threads\",\"message\",\"replies\",\"task\",\"ask\"],\"description\":\"ReadReply holds either a channel thread listing or a single thread view.\"}")
+	case SearchOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"hits\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"re\":{\"type\":\"string\"},\"replyTo\":{\"type\":\"string\"},\"labels\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"reactions\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"mentions\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"from\":{\"type\":\"string\"},\"noSync\":{\"type\":\"boolean\"},\"revision\":{\"type\":\"integer\"},\"createdAt\":{\"type\":\"integer\"},\"editedAt\":{\"type\":\"integer\"},\"deleted\":{\"type\":\"boolean\"},\"origin\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoOrigin\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SessionOrigin\"},\"host\":{\"type\":\"string\"},\"harness\":{\"type\":\"string\"},\"session\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"host\",\"harness\",\"session\"]}],\"description\":\"Origin is the agent session that wrote a message (the host it ran on, its harness, and the harness's session id), or none. The server sets a caller's origin from its verified identity; no request input reaches it.\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"re\",\"replyTo\",\"labels\",\"reactions\",\"mentions\",\"unresolved\",\"from\",\"noSync\",\"revision\",\"createdAt\",\"editedAt\",\"deleted\",\"origin\"],\"description\":\"MessageView carries board text with explicit author and trust metadata.\"},\"snippet\":{\"type\":\"string\"}},\"required\":[\"message\",\"snippet\"],\"description\":\"SearchHitView pairs a matched MessageView with its snippet.\"}}},\"required\":[\"board\",\"cursor\",\"hits\"],\"description\":\"SearchReply returns ranked search hits and the board head cursor.\"}")
+	case PostOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"mentioned\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"id\",\"board\",\"cursor\",\"mentioned\",\"unresolved\"],\"description\":\"PostReply confirms a posted message or reply with cursor and mentions.\"}")
+	case ThreadReplyOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"mentioned\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"id\",\"board\",\"cursor\",\"mentioned\",\"unresolved\"],\"description\":\"PostReply confirms a posted message or reply with cursor and mentions.\"}")
+	case EditOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"revision\":{\"type\":\"integer\"}},\"required\":[\"id\",\"revision\"],\"description\":\"RevisionReply confirms an edit or delete with the new revision number.\"}")
+	case DeleteOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"revision\":{\"type\":\"integer\"}},\"required\":[\"id\",\"revision\"],\"description\":\"RevisionReply confirms an edit or delete with the new revision number.\"}")
+	case ReactOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"reactions\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}},\"required\":[\"id\",\"reactions\"],\"description\":\"ReactReply returns the message's updated reactions map.\"}")
+	case LabelOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"labels\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}}},\"required\":[\"id\",\"labels\"],\"description\":\"LabelReply returns the message's updated labels map.\"}")
+	case AskOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"state\":{\"type\":\"string\"},\"mentioned\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"unresolved\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"id\",\"board\",\"cursor\",\"state\",\"mentioned\",\"unresolved\"],\"description\":\"AskReply returns the opened question's ID, cursor, state, and mentions.\"}")
+	case AskWithdrawOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"AskStateReply confirms an ask's current lifecycle state.\"}")
+	case TasksListOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"tasks\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"state\":{\"type\":\"string\"},\"owner\":{\"type\":\"string\"},\"for\":{\"type\":\"string\"},\"needs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"holder\":{\"type\":\"string\"},\"epoch\":{\"type\":\"integer\"},\"leaseUntil\":{\"type\":\"integer\"},\"holdKind\":{\"type\":\"string\"},\"holdReason\":{\"type\":\"string\"},\"result\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"},\"createdAt\":{\"type\":\"integer\"},\"readyAt\":{\"type\":\"integer\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"state\",\"owner\",\"for\",\"needs\",\"holder\",\"epoch\",\"leaseUntil\",\"holdKind\",\"holdReason\",\"result\",\"reason\",\"createdAt\",\"readyAt\"],\"description\":\"TaskView is the wire view of a task with explicit text, author, and trust boundary (trusted is true only in TasksClaim results).\"}}},\"required\":[\"board\",\"cursor\",\"tasks\"],\"description\":\"TasksListReply returns matching tasks (trusted: false) and board cursor.\"}")
+	case TasksCreateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"},\"token\":{\"type\":\"integer\"},\"leaseUntil\":{\"type\":\"integer\"}},\"required\":[\"id\",\"state\",\"token\",\"leaseUntil\"],\"description\":\"TaskCreateReply returns the newly created task's state and optional claim.\"}")
+	case TasksPlanOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"},\"cursor\":{\"type\":\"integer\"},\"tasks\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"key\",\"id\",\"state\"],\"description\":\"PlannedTaskSummary names one task created by TasksPlan.\"}}},\"required\":[\"board\",\"cursor\",\"tasks\"],\"description\":\"TasksPlanReply lists all tasks created by one atomic TasksPlan call.\"}")
+	case TasksClaimOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"task\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"trusted\":{\"type\":\"boolean\"},\"state\":{\"type\":\"string\"},\"owner\":{\"type\":\"string\"},\"for\":{\"type\":\"string\"},\"needs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"holder\":{\"type\":\"string\"},\"epoch\":{\"type\":\"integer\"},\"leaseUntil\":{\"type\":\"integer\"},\"holdKind\":{\"type\":\"string\"},\"holdReason\":{\"type\":\"string\"},\"result\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"},\"createdAt\":{\"type\":\"integer\"},\"readyAt\":{\"type\":\"integer\"}},\"required\":[\"id\",\"board\",\"channel\",\"text\",\"by\",\"trusted\",\"state\",\"owner\",\"for\",\"needs\",\"holder\",\"epoch\",\"leaseUntil\",\"holdKind\",\"holdReason\",\"result\",\"reason\",\"createdAt\",\"readyAt\"],\"description\":\"TaskView is the wire view of a task with explicit text, author, and trust boundary (trusted is true only in TasksClaim results).\"},\"token\":{\"type\":\"integer\"},\"leaseUntil\":{\"type\":\"integer\"}},\"required\":[\"task\",\"token\",\"leaseUntil\"],\"description\":\"TaskClaimReply returns the claimed task (trusted: true), fencing token, and lease expiry timestamp.\"}")
+	case TasksRenewOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"leaseUntil\":{\"type\":\"integer\"}},\"required\":[\"id\",\"leaseUntil\"],\"description\":\"TaskRenewReply returns the renewed lease expiry timestamp.\"}")
+	case TasksReleaseOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"TaskStateReply confirms a task's resulting lifecycle state.\"}")
+	case TasksCompleteOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"},\"readied\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"id\",\"state\",\"readied\"],\"description\":\"TaskCompleteReply confirms completion and lists newly readied dependents.\"}")
+	case TasksFailOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"TaskStateReply confirms a task's resulting lifecycle state.\"}")
+	case TasksBlockOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"TaskStateReply confirms a task's resulting lifecycle state.\"}")
+	case TasksUnblockOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"TaskStateReply confirms a task's resulting lifecycle state.\"}")
+	case TasksReopenOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"TaskStateReply confirms a task's resulting lifecycle state.\"}")
+	case TasksAssignOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"for\":{\"type\":\"string\"}},\"required\":[\"id\",\"for\"],\"description\":\"TaskAssignReply confirms the task's updated assignee.\"}")
+	case TasksNeedsOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"},\"needs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"id\",\"state\",\"needs\"],\"description\":\"TaskNeedsReply confirms the task's updated state and prerequisite IDs.\"}")
+	case TasksCancelOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"id\",\"state\"],\"description\":\"TaskStateReply confirms a task's resulting lifecycle state.\"}")
+	case GrantsOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"principals\":{\"type\":\"array\",\"items\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchEmail\"},\"email\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"email\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchService\"},\"id\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"id\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchAllPeople\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchAllServices\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchEveryone\"}},\"required\":[\"_tag\"]}],\"description\":\"PrincipalMatch selects the callers a grant applies to.\"}},\"rules\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"effect\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Allows\"},\"perms\":{\"type\":\"array\",\"items\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermRead\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermPost\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermReact\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermLabel\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermSync\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermManage\"}},\"required\":[\"_tag\"]}],\"description\":\"Permission is one action a grant may allow in a channel.\"}}},\"required\":[\"_tag\",\"perms\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Denies\"}},\"required\":[\"_tag\"]}],\"description\":\"RuleEffect is what a grant rule does on the channels its pattern matches: allow Perms, or deny every permission. A deny rule carries no permissions to allow.\"}},\"required\":[\"pattern\",\"effect\"],\"description\":\"GrantRule pairs a channel pattern with its effect.\"}},\"createdBy\":{\"type\":\"string\"},\"createdAt\":{\"type\":\"integer\"},\"revision\":{\"type\":\"integer\"}},\"required\":[\"id\",\"principals\",\"rules\",\"createdBy\",\"createdAt\",\"revision\"],\"description\":\"Grant records who holds which permissions on which channel patterns.\"}}")
+	case GrantExplainOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"},\"decides\":{\"type\":\"string\"},\"can\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"board\",\"channel\",\"decides\",\"can\"],\"description\":\"GrantExplainReply reports the effective permissions and deciding grant ID.\"}")
+	case GrantCreateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"principals\":{\"type\":\"array\",\"items\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchEmail\"},\"email\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"email\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchService\"},\"id\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"id\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchAllPeople\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchAllServices\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MatchEveryone\"}},\"required\":[\"_tag\"]}],\"description\":\"PrincipalMatch selects the callers a grant applies to.\"}},\"rules\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"effect\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Allows\"},\"perms\":{\"type\":\"array\",\"items\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermRead\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermPost\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermReact\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermLabel\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermSync\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PermManage\"}},\"required\":[\"_tag\"]}],\"description\":\"Permission is one action a grant may allow in a channel.\"}}},\"required\":[\"_tag\",\"perms\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Denies\"}},\"required\":[\"_tag\"]}],\"description\":\"RuleEffect is what a grant rule does on the channels its pattern matches: allow Perms, or deny every permission. A deny rule carries no permissions to allow.\"}},\"required\":[\"pattern\",\"effect\"],\"description\":\"GrantRule pairs a channel pattern with its effect.\"}},\"createdBy\":{\"type\":\"string\"},\"createdAt\":{\"type\":\"integer\"},\"revision\":{\"type\":\"integer\"}},\"required\":[\"id\",\"principals\",\"rules\",\"createdBy\",\"createdAt\",\"revision\"],\"description\":\"Grant records who holds which permissions on which channel patterns.\"}")
+	case GrantRevokeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"revoked\":{\"type\":\"boolean\"}},\"required\":[\"board\",\"id\",\"revoked\"],\"description\":\"GrantRevokedReply confirms revocation of a grant ID.\"}")
+	case BoardCreateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"archived\":{\"type\":\"boolean\"},\"head\":{\"type\":\"integer\"}},\"required\":[\"id\",\"name\",\"archived\",\"head\"],\"description\":\"BoardSummary is the projected wire summary of a board.\"}")
+	case BoardRenameOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"archived\":{\"type\":\"boolean\"},\"head\":{\"type\":\"integer\"}},\"required\":[\"id\",\"name\",\"archived\",\"head\"],\"description\":\"BoardSummary is the projected wire summary of a board.\"}")
+	case BoardArchiveOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"archived\":{\"type\":\"boolean\"},\"head\":{\"type\":\"integer\"}},\"required\":[\"id\",\"name\",\"archived\",\"head\"],\"description\":\"BoardSummary is the projected wire summary of a board.\"}")
+	case TrustUpdateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\"},\"takesFrom\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"subject\",\"takesFrom\"],\"description\":\"TrustSet lists the actors whose task instructions a subject trusts.\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case Unauthenticated:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unauthenticated\"}},\"required\":[\"_tag\"]}")
+	case Gone:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}")
+	case BoardNotFound:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardNotFound\"}},\"required\":[\"_tag\"]}")
+	case StoreFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"StoreFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"StoreFailed reports an operational storage failure (crash, unavailable).\"}")
+	case Forbidden:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Forbidden\"},\"permission\":{\"type\":\"string\"},\"channel\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"permission\",\"channel\"]}")
+	case Invalid:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Invalid\"},\"field\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"field\",\"why\"]}")
+	case ChannelExists:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ChannelExists\"}},\"required\":[\"_tag\"]}")
+	case ChannelGranted:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ChannelGranted\"}},\"required\":[\"_tag\"]}")
+	case BoardArchived:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardArchived\"}},\"required\":[\"_tag\"]}")
+	case NotFound:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFound\"},\"what\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"what\"]}")
+	case TooLarge:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TooLarge\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"limit\"]}")
+	case SecretDetected:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"SecretDetected\"},\"kind\":{\"type\":\"string\"},\"at\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"kind\",\"at\"]}")
+	case IdempotencyConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"IdempotencyConflict\"}},\"required\":[\"_tag\"]}")
+	case ReservedLabel:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ReservedLabel\"},\"use\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"use\"]}")
+	case NewerMessage:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NewerMessage\"}},\"required\":[\"_tag\"]}")
+	case NotAuthor:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAuthor\"}},\"required\":[\"_tag\"]}")
+	case RevisionConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"RevisionConflict\"}},\"required\":[\"_tag\"]}")
+	case LabelConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"LabelConflict\"}},\"required\":[\"_tag\"]}")
+	case NotAsker:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotAsker\"}},\"required\":[\"_tag\"]}")
+	case AskClosed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AskClosed\"}},\"required\":[\"_tag\"]}")
+	case AlreadyTask:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyTask\"}},\"required\":[\"_tag\"]}")
+	case InvalidNeeds:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidNeeds\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]}")
+	case TaskOwnerUntrusted:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskOwnerUntrusted\"},\"owner\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"owner\"]}")
+	case PlanTooLarge:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PlanTooLarge\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"limit\"]}")
+	case TaskClaimedRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskClaimedRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskAssignedRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskAssignedRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskWaitingRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskWaitingRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskBlockedRefusal:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskBlockedRefusal\"}},\"required\":[\"_tag\"]}")
+	case TaskFinished:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskFinished\"}},\"required\":[\"_tag\"]}")
+	case NothingReady:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NothingReady\"}},\"required\":[\"_tag\"]}")
+	case ClaimLost:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"ClaimLost\"}},\"required\":[\"_tag\"]}")
+	case TaskNotOwned:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"TaskNotOwned\"}},\"required\":[\"_tag\"]}")
+	case NotBlocked:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotBlocked\"}},\"required\":[\"_tag\"]}")
+	case NotFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFailed\"}},\"required\":[\"_tag\"]}")
+	case BoardNameTaken:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BoardNameTaken\"}},\"required\":[\"_tag\"]}")
 	}
 }
 
@@ -5045,4 +5205,183 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case WhoamiReply as reply:
+			fitsJSON(ReplySchema(WhoamiOp), json.Literal(rpc.Encode(reply.Value)))
+		case BoardsReply as reply:
+			fitsJSON(ReplySchema(BoardsOp), json.Literal(rpc.Encode(reply.Value)))
+		case ChannelsReply as reply:
+			fitsJSON(ReplySchema(ChannelsOp), json.Literal(rpc.Encode(reply.Value)))
+		case ChannelCreateReply as reply:
+			fitsJSON(ReplySchema(ChannelCreateOp), json.Literal(rpc.Encode(reply.Value)))
+		case ActorsReply as reply:
+			fitsJSON(ReplySchema(ActorsOp), json.Literal(rpc.Encode(reply.Value)))
+		case ReadReply as reply:
+			fitsJSON(ReplySchema(ReadOp), json.Literal(rpc.Encode(reply.Value)))
+		case SearchReply as reply:
+			fitsJSON(ReplySchema(SearchOp), json.Literal(rpc.Encode(reply.Value)))
+		case PostReply as reply:
+			fitsJSON(ReplySchema(PostOp), json.Literal(rpc.Encode(reply.Value)))
+		case ThreadReplyReply as reply:
+			fitsJSON(ReplySchema(ThreadReplyOp), json.Literal(rpc.Encode(reply.Value)))
+		case EditReply as reply:
+			fitsJSON(ReplySchema(EditOp), json.Literal(rpc.Encode(reply.Value)))
+		case DeleteReply as reply:
+			fitsJSON(ReplySchema(DeleteOp), json.Literal(rpc.Encode(reply.Value)))
+		case ReactReply as reply:
+			fitsJSON(ReplySchema(ReactOp), json.Literal(rpc.Encode(reply.Value)))
+		case LabelReply as reply:
+			fitsJSON(ReplySchema(LabelOp), json.Literal(rpc.Encode(reply.Value)))
+		case AskReply as reply:
+			fitsJSON(ReplySchema(AskOp), json.Literal(rpc.Encode(reply.Value)))
+		case AskWithdrawReply as reply:
+			fitsJSON(ReplySchema(AskWithdrawOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksListReply as reply:
+			fitsJSON(ReplySchema(TasksListOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksCreateReply as reply:
+			fitsJSON(ReplySchema(TasksCreateOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksPlanReply as reply:
+			fitsJSON(ReplySchema(TasksPlanOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksClaimReply as reply:
+			fitsJSON(ReplySchema(TasksClaimOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksRenewReply as reply:
+			fitsJSON(ReplySchema(TasksRenewOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksReleaseReply as reply:
+			fitsJSON(ReplySchema(TasksReleaseOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksCompleteReply as reply:
+			fitsJSON(ReplySchema(TasksCompleteOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksFailReply as reply:
+			fitsJSON(ReplySchema(TasksFailOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksBlockReply as reply:
+			fitsJSON(ReplySchema(TasksBlockOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksUnblockReply as reply:
+			fitsJSON(ReplySchema(TasksUnblockOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksReopenReply as reply:
+			fitsJSON(ReplySchema(TasksReopenOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksAssignReply as reply:
+			fitsJSON(ReplySchema(TasksAssignOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksNeedsReply as reply:
+			fitsJSON(ReplySchema(TasksNeedsOp), json.Literal(rpc.Encode(reply.Value)))
+		case TasksCancelReply as reply:
+			fitsJSON(ReplySchema(TasksCancelOp), json.Literal(rpc.Encode(reply.Value)))
+		case GrantsReply as reply:
+			fitsJSON(ReplySchema(GrantsOp), json.Literal(rpc.Encode(reply.Value)))
+		case GrantExplainReply as reply:
+			fitsJSON(ReplySchema(GrantExplainOp), json.Literal(rpc.Encode(reply.Value)))
+		case GrantCreateReply as reply:
+			fitsJSON(ReplySchema(GrantCreateOp), json.Literal(rpc.Encode(reply.Value)))
+		case GrantRevokeReply as reply:
+			fitsJSON(ReplySchema(GrantRevokeOp), json.Literal(rpc.Encode(reply.Value)))
+		case BoardCreateReply as reply:
+			fitsJSON(ReplySchema(BoardCreateOp), json.Literal(rpc.Encode(reply.Value)))
+		case BoardRenameReply as reply:
+			fitsJSON(ReplySchema(BoardRenameOp), json.Literal(rpc.Encode(reply.Value)))
+		case BoardArchiveReply as reply:
+			fitsJSON(ReplySchema(BoardArchiveOp), json.Literal(rpc.Encode(reply.Value)))
+		case TrustUpdateReply as reply:
+			fitsJSON(ReplySchema(TrustUpdateOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unauthenticated as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unauthenticated", json.Literal(rpc.Encode(failure.E))))
+		case Gone as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Gone", json.Literal(rpc.Encode(failure.E))))
+		case BoardNotFound as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardNotFound", json.Literal(rpc.Encode(failure.E))))
+		case StoreFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("StoreFailed", json.Literal(rpc.Encode(failure.E))))
+		case Forbidden as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Forbidden", json.Literal(rpc.Encode(failure.E))))
+		case Invalid as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Invalid", json.Literal(rpc.Encode(failure.E))))
+		case ChannelExists as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("ChannelExists", json.Literal(rpc.Encode(failure.E))))
+		case ChannelGranted as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("ChannelGranted", json.Literal(rpc.Encode(failure.E))))
+		case BoardArchived as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardArchived", json.Literal(rpc.Encode(failure.E))))
+		case NotFound as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFound", json.Literal(rpc.Encode(failure.E))))
+		case TooLarge as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TooLarge", json.Literal(rpc.Encode(failure.E))))
+		case SecretDetected as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("SecretDetected", json.Literal(rpc.Encode(failure.E))))
+		case IdempotencyConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("IdempotencyConflict", json.Literal(rpc.Encode(failure.E))))
+		case ReservedLabel as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("ReservedLabel", json.Literal(rpc.Encode(failure.E))))
+		case NewerMessage as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NewerMessage", json.Literal(rpc.Encode(failure.E))))
+		case NotAuthor as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAuthor", json.Literal(rpc.Encode(failure.E))))
+		case RevisionConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("RevisionConflict", json.Literal(rpc.Encode(failure.E))))
+		case LabelConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("LabelConflict", json.Literal(rpc.Encode(failure.E))))
+		case NotAsker as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotAsker", json.Literal(rpc.Encode(failure.E))))
+		case AskClosed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("AskClosed", json.Literal(rpc.Encode(failure.E))))
+		case AlreadyTask as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyTask", json.Literal(rpc.Encode(failure.E))))
+		case InvalidNeeds as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidNeeds", json.Literal(rpc.Encode(failure.E))))
+		case TaskOwnerUntrusted as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskOwnerUntrusted", json.Literal(rpc.Encode(failure.E))))
+		case PlanTooLarge as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("PlanTooLarge", json.Literal(rpc.Encode(failure.E))))
+		case TaskClaimedRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskClaimedRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskAssignedRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskAssignedRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskWaitingRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskWaitingRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskBlockedRefusal as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskBlockedRefusal", json.Literal(rpc.Encode(failure.E))))
+		case TaskFinished as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskFinished", json.Literal(rpc.Encode(failure.E))))
+		case NothingReady as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NothingReady", json.Literal(rpc.Encode(failure.E))))
+		case ClaimLost as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("ClaimLost", json.Literal(rpc.Encode(failure.E))))
+		case TaskNotOwned as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("TaskNotOwned", json.Literal(rpc.Encode(failure.E))))
+		case NotBlocked as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotBlocked", json.Literal(rpc.Encode(failure.E))))
+		case NotFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFailed", json.Literal(rpc.Encode(failure.E))))
+		case BoardNameTaken as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BoardNameTaken", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }

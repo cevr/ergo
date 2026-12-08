@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject jobsweb/jobs.Jobs
 contract sha256:50a9107372d5c3db6ab26e8f8421b182dc9c610f79c6f9bf1e4bf0c4feebd0b7
-digest sha256:c980d373e4a30b493db9ed5426142482ffafb769a227bbf88ecfeff2d88cb000
+digest sha256:7bd6ea42745f672e603f81332db6c1b4b25261deb1af0ba24b05069b0409c259
