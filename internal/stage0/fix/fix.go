@@ -59,8 +59,8 @@ type Written struct {
 
 // Unwritten is a pair the fix could not write, with why.
 type Unwritten struct {
-	Pair string
-	Why  string
+	Pair string `json:"pair"`
+	Why  string `json:"why"`
 }
 
 // Report is what Run found and did.
@@ -101,11 +101,75 @@ func Run(opts Options) (Report, error) {
 	rep := Report{Files: map[string]string{}}
 	pairs := map[pairKey]*pairRec{}
 	var order []pairKey
+	var roots []string
+	for _, p := range opts.Paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return rep, err
+		}
+		roots = append(roots, abs)
+	}
+	stdRoot := ""
+	if opts.StdRoot != "" {
+		abs, err := filepath.Abs(opts.StdRoot)
+		if err != nil {
+			return rep, err
+		}
+		stdRoot = abs
+	}
+	under := func(file string) bool {
+		if strings.Contains(filepath.ToSlash(file), "/gostd/") {
+			return false
+		}
+		for _, r := range roots {
+			if file == r || strings.HasPrefix(file, r+string(filepath.Separator)) || strings.HasPrefix(file, r+"#") {
+				return true
+			}
+		}
+		return false
+	}
+	underEval := func(dir string) bool {
+		if under(dir) {
+			return true
+		}
+		for _, r := range roots {
+			er := evalDir(r)
+			if dir == er || strings.HasPrefix(dir, er+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
 	where, alone := "", false
+	fixedPkgDirs := map[string]string{}
+	siteUnder := func(sitePkg string) bool {
+		if alone {
+			return sitePkg == "main" && under(where)
+		}
+		if sitePkg == "main" {
+			return where != "" && underEval(where)
+		}
+		if fixedPkgDirs[sitePkg] != "" {
+			return true
+		}
+		if stdRoot != "" {
+			if sitePkg == stdlib.PreludePath {
+				return under(stdRoot)
+			}
+			if slices.Contains(stdlib.Packages(), sitePkg) {
+				return under(filepath.Join(stdRoot, filepath.FromSlash(sitePkg)))
+			}
+		}
+		return false
+	}
 	pkgDirs := map[string]string{}
+	pkgMods := map[string]string{}
 	owns := map[ownKey]bool{}
 	var ownOrder []ownKey
-	restore := check.RecordLegacy(func(p check.LegacyPair) {
+	restore := check.RecordLegacyWithSite(func(p check.LegacyPair, sitePkg string) {
+		if !siteUnder(sitePkg) {
+			return
+		}
 		if p.Own != "" {
 			// [T own]: a resource bound T, which the old inference
 			// admitted (MODES-5).
@@ -145,21 +209,7 @@ func Run(opts Options) (Report, error) {
 		}
 	})
 	defer restore()
-	var roots []string
-	for _, p := range opts.Paths {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return rep, err
-		}
-		roots = append(roots, abs)
-	}
-	stdRoot := ""
-	if opts.StdRoot != "" {
-		abs, err := filepath.Abs(opts.StdRoot)
-		if err != nil {
-			return rep, err
-		}
-		stdRoot = abs
+	if stdRoot != "" {
 		for _, path := range stdlib.Packages() {
 			if _, err := check.Std.Import(path); err != nil {
 				return rep, fmt.Errorf("std %s: %w", path, err)
@@ -214,6 +264,11 @@ func Run(opts Options) (Report, error) {
 				return
 			}
 			for _, t := range targets {
+				if underEval(t.Dir) {
+					fixedPkgDirs[t.Path] = t.Dir
+				}
+			}
+			for _, t := range targets {
 				where, alone = t.Dir, false
 				a, err := stage0front.CheckDir(t.Dir)
 				where = ""
@@ -222,6 +277,7 @@ func Run(opts Options) (Report, error) {
 				}
 				for _, p := range a.Packages() {
 					pkgDirs[p.Path] = p.Dir
+					pkgMods[p.Path] = p.Module
 				}
 			}
 		}); err != nil {
@@ -229,17 +285,6 @@ func Run(opts Options) (Report, error) {
 		}
 	}
 	restore()
-	under := func(file string) bool {
-		if strings.Contains(filepath.ToSlash(file), "/gostd/") {
-			return false
-		}
-		for _, r := range roots {
-			if file == r || strings.HasPrefix(file, r+string(filepath.Separator)) || strings.HasPrefix(file, r+"#") {
-				return true
-			}
-		}
-		return false
-	}
 	ed := &editor{texts: map[string]string{}, parsed: map[string]*syntax.File{}}
 	for name, text := range litTexts {
 		f, _ := syntax.Parse(text)
@@ -266,6 +311,7 @@ func Run(opts Options) (Report, error) {
 			rep.Unwritten = append(rep.Unwritten, Unwritten{desc, "a Go-bound type: wrap it in a record that implements the operation type"})
 			continue
 		}
+		isStd := p.Pkg == stdlib.PreludePath || slices.Contains(stdlib.Packages(), p.Pkg)
 		var files []string
 		switch {
 		case r.alone:
@@ -276,15 +322,22 @@ func Run(opts Options) (Report, error) {
 			files = []string{filepath.Join(stdRoot, "prelude.ergo")}
 		case pkgDirs[p.Pkg] != "":
 			files = ergoFiles(pkgDirs[p.Pkg])
-		case stdRoot != "" && slices.Contains(stdlib.Packages(), p.Pkg):
+		case stdRoot != "" && isStd:
 			files = ergoFiles(filepath.Join(stdRoot, filepath.FromSlash(p.Pkg)))
 		}
 		file, decl := ed.find(files, p.Type.Name)
 		if decl == nil {
+			if why := outsideOwnerReason(p.Pkg, p.Type.Name, isStd, pkgMods[p.Pkg], pkgDirs[p.Pkg], under); why != "" {
+				rep.Unwritten = append(rep.Unwritten, Unwritten{desc, why})
+				continue
+			}
 			rep.Unwritten = append(rep.Unwritten, Unwritten{desc, "its declaration was not found under the fixed paths"})
 			continue
 		}
 		if !under(file) {
+			if why := outsideOwnerReason(p.Pkg, p.Type.Name, isStd, pkgMods[p.Pkg], filepath.Dir(file), under); why != "" {
+				rep.Unwritten = append(rep.Unwritten, Unwritten{desc, why})
+			}
 			continue
 		}
 		if p.MutOp != "" {
@@ -447,6 +500,22 @@ func walk(root string, file func(string), module func(string)) error {
 		}
 		return nil
 	})
+}
+
+// outsideOwnerReason returns the owner-naming reason when pkg.name is
+// declared outside the fixed paths (std, another module, or an unfixed
+// package), or "" when the declaration belongs under the fixed paths.
+func outsideOwnerReason(pkg, name string, isStd bool, mod, dir string, under func(string) bool) string {
+	switch {
+	case isStd:
+		return fmt.Sprintf("%s.%s is declared in std, which fix does not edit: wrap it in a record that implements the operation type", pkg, name)
+	case mod != "":
+		return fmt.Sprintf("%s.%s is declared in module %s, which fix does not edit: wrap it in a record that implements the operation type", pkg, name, mod)
+	case dir != "" && !under(dir):
+		return fmt.Sprintf("%s.%s is declared in package %s (outside the fixed paths), which fix does not edit: wrap it in a record that implements the operation type", pkg, name, pkg)
+	default:
+		return ""
+	}
 }
 
 // emptyOps reports an operation type with no operations.

@@ -623,6 +623,9 @@ func (c *checker) lawRuns() []LawRun {
 					parts = append(parts, p.Type.Obj.Pkg)
 				}
 				if least(parts) {
+					for _, p := range b {
+						c.recordLegacy(p.Type, p.Slot, "law")
+					}
 					run.Bindings = append(run.Bindings, c.lawInstance(law, b))
 				}
 			}
@@ -776,6 +779,9 @@ func (c *checker) lawProvider(tn *TypeName, own *Named) (LawProvider, bool) {
 	// test binary does (rows.md, Entry 4; owner q277): its binding runs
 	// natively, built by a constructor whose row may be go.Foreign alone
 	// (nativeConstructor) or by a generated value.
+	savedProbing := legacyProbing
+	legacyProbing = true
+	defer func() { legacyProbing = savedProbing }()
 	var held captured
 	c.capture = &held
 	a, _ := c.providerAssignability(p, slot)
@@ -803,7 +809,6 @@ func (c *checker) lawProvider(tn *TypeName, own *Named) (LawProvider, bool) {
 		}
 		ptr = true
 	}
-	c.recordLegacy(p, slot, "law")
 	if held.ambient != nil {
 		// A provider whose operations read the host (HOST-ROW) is built
 		// holding Ambient, which a law case does not hold: a test holds
