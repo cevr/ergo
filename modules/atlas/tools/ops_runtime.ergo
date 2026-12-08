@@ -161,6 +161,7 @@ type KernelPort {
 			BindingsJSON:      strings.Repeat("x", kernel.MaxSnapshotBytes()+1),
 			LostBindings:      []string{},
 			EngineBytesBase64: "",
+			Tasks:             []kernel.TaskRecord{},
 		}
 		let mut refused = false
 		let _ = RestoreSession("sess-port-law", oversized) catch {
@@ -291,6 +292,7 @@ func runKernelRestore(env kernelEnv) (ToolState, ToolResult) fails ToolError nee
 		BindingsJSON:      env.Args.BindingsJSON,
 		LostBindings:      env.Args.LostBindings,
 		EngineBytesBase64: "",
+		Tasks:             []kernel.TaskRecord{},
 	}
 	let rr = KernelPort.RestoreSession(env.Context.SessionID, blob) catch {
 	case kernel.KernelError as ke:

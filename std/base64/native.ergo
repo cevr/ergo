@@ -1,0 +1,13 @@
+// The single-argument native forwarders of base64's Go-bound externs
+// (docs/specs/native-backend/std-externs.md): the runtime's standard and
+// URL encoders and decoders, which live in this package's domain. The
+// laws in base64.ergo hold the route's answers equal to Encode's and
+// Decode's.
+
+func base64StdEncode(s string) string { Encode(StdEncoding, s) }
+
+func base64URLEncode(s string) string { Encode(URLEncoding, s) }
+
+func base64StdDecode(s string) string fails Malformed { try Decode(StdEncoding, s) }
+
+func base64URLDecode(s string) string fails Malformed { try Decode(URLEncoding, s) }

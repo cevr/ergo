@@ -201,6 +201,13 @@ type hubGen struct {
 	fails   []check.Type
 	ops     []Op
 	err     error
+	// defs is the "$defs" of the schema being written: each recursive
+	// type's `"key":schema`, in the order its walk ended; defined holds
+	// their keys and recur the keys of the types reached again while
+	// their walk ran (docs/spec/api.md, ergo gen schema).
+	defs    []string
+	defined map[string]bool
+	recur   map[string]bool
 }
 
 func (g *hubGen) fail(format string, args ...any) {
@@ -842,8 +849,9 @@ func Flat(op Op) string {
 
 // arguments is the JSON schema text of op's arguments.
 func (g *hubGen) arguments(op Op) string {
+	g.defs, g.defined, g.recur = nil, nil, nil
 	if Flat(op) != "" {
-		return g.schema(op.Params[0].Type, map[*check.Named]bool{}, op.Name+" "+op.Params[0].Name)
+		return g.document(g.schema(op.Params[0].Type, map[*check.Named]bool{}, op.Name+" "+op.Params[0].Name))
 	}
 	var props, required []string
 	for _, p := range op.Params {
@@ -851,7 +859,43 @@ func (g *hubGen) arguments(op Op) string {
 		props = append(props, jsonQuote(key)+":"+g.schema(p.Type, map[*check.Named]bool{}, op.Name+" "+p.Name))
 		required = append(required, jsonQuote(key))
 	}
-	return object(props, required)
+	return g.document(object(props, required))
+}
+
+// document is the schema root s with the "$defs" of the recursive types
+// its walk reached as its last member; s itself when it reached none.
+func (g *hubGen) document(s string) string {
+	if len(g.defs) == 0 {
+		return s
+	}
+	return s[:len(s)-1] + `,"$defs":{` + strings.Join(g.defs, ",") + "}}"
+}
+
+// defKey is the "$defs" key of the named type n: its package's import path,
+// a dot and its name with its type arguments, as in "app/scene.Node", so
+// two packages' types of one name have two keys.
+func (g *hubGen) defKey(n *check.Named) string {
+	s := n.String()
+	if p := n.Obj.Pkg; p != nil {
+		path := p.Path
+		if p == g.pkg {
+			path = g.path
+		}
+		if path != "" {
+			args := ""
+			if i := strings.IndexByte(s, '['); i >= 0 {
+				args = s[i:]
+			}
+			s = path + "." + n.Obj.Name + args
+		}
+	}
+	return s
+}
+
+// defRef is the schema that refers to the "$defs" entry key: its key as a
+// JSON pointer token (RFC 6901: ~ as ~0, / as ~1).
+func defRef(key string) string {
+	return `{"$ref":` + jsonQuote("#/$defs/"+strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")) + "}"
 }
 
 // paramKey is the JSON key of the Request field of the parameter name.
@@ -984,12 +1028,40 @@ func (g *hubGen) named(n *check.Named, seen map[*check.Named]bool, where string)
 	if check.RefinementOf(n) != nil {
 		return g.schema(n.Underlying(), seen, where)
 	}
-	for s := range seen {
-		if s.String() == n.String() {
-			g.fail("%s.%s: %s reaches %s again (a recursive type), which has no JSON schema here", g.op, where, where, n)
-			return "{}"
+	if len(g.defined) > 0 {
+		if key := g.defKey(n); g.defined[key] {
+			return defRef(key)
 		}
 	}
+	for s := range seen {
+		if s.String() == n.String() {
+			// A type reached again inside its own walk is written once, under
+			// "$defs", and referred to: the walk of n that is running
+			// writes the entry when it ends.
+			key := g.defKey(n)
+			if g.recur == nil {
+				g.recur = map[string]bool{}
+			}
+			g.recur[key] = true
+			return defRef(key)
+		}
+	}
+	s := g.body(n, seen, where)
+	if len(g.recur) > 0 {
+		if key := g.defKey(n); g.recur[key] {
+			if g.defined == nil {
+				g.defined = map[string]bool{}
+			}
+			g.defined[key] = true
+			g.defs = append(g.defs, jsonQuote(key)+":"+s)
+			return defRef(key)
+		}
+	}
+	return s
+}
+
+// body is the schema of the named type n written out, n on the walk.
+func (g *hubGen) body(n *check.Named, seen map[*check.Named]bool, where string) string {
 	seen[n] = true
 	defer delete(seen, n)
 	switch u := n.Underlying().(type) {

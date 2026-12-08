@@ -89,6 +89,90 @@
       "killers": [
         "scripts/agreejudge:TestJudgePrintsAggregateRCCostLine"
       ]
+    },
+    {
+      "name": "agreejudge-interp-bound-listed-still-refused",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\tcase tier == \"interp\" && interpBound(o):\n\t\t\t\tif !pinned[name] {",
+      "to": "\t\t\tcase tier == \"interp\" && interpBound(o):\n\t\t\t\tc.refused[tier]++\n\t\t\t\tif !pinned[name] {",
+      "rule": "A listed interpreter-bound refusal is pinned, not counted in the interpreter's refused score.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundListedIsPinned"
+      ]
+    },
+    {
+      "name": "agreejudge-interp-bound-unlisted-refused",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\t\tif !pinned[name] {",
+      "to": "\t\t\t\tif false && !pinned[name] {",
+      "rule": "A bound refusal no line lists is a finding (FOUND), not a refusal the run ignores.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundUnlistedIsFound"
+      ]
+    },
+    {
+      "name": "agreejudge-interp-bound-stale-not-checked",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\tif !interpBound(o) {\n\t\t\tc.stale++",
+      "to": "\t\tif false && !interpBound(o) {\n\t\t\tc.stale++",
+      "rule": "A listed program the interpreter no longer refuses at a bound makes its line stale.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundStaleWhenNotRefused"
+      ]
+    },
+    {
+      "name": "agreejudge-interp-bound-stale-ignores-native",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\tif t.kind == \"agree\" || excusedWrong(rows, name, tier, t) {",
+      "to": "\t\t\tif t.kind != \"\" {",
+      "rule": "A listed line promises both native tiers agree: a disagreeing native tier makes it stale.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundStaleWhenNativeFails"
+      ]
+    },
+    {
+      "name": "agreejudge-interp-bound-rcnative-skipped",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\tfor _, tier := range []string{\"native\", \"rcnative\"} {",
+      "to": "\t\tfor _, tier := range []string{\"native\"} {",
+      "rule": "Both native tiers are checked, the counted one too.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundStaleWhenRCNativeFails"
+      ]
+    },
+    {
+      "name": "agreejudge-interp-bound-native-excuse-ignored",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\tif t.kind == \"agree\" || excusedWrong(rows, name, tier, t) {",
+      "to": "\t\t\tif t.kind == \"agree\" {",
+      "rule": "An oracle-wrong row excuses a listed program's native disagreement, because the Go route is the wrong tier there.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundNativeExcusedByOracleWrong"
+      ]
+    },
+    {
+      "name": "agreejudge-interp-bound-step-budget-missed",
+      "origin": "wf10 W-NB2-AGREE-INTERP-BOUND-LIST r1",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "interpBounds",
+      "from": "\t\"nb2 interp: step budget spent\",\n",
+      "to": "",
+      "rule": "Both of the interpreter's own bounds are recognized: the step budget as well as the call stack.",
+      "killers": [
+        "scripts/agreejudge:TestInterpBoundListedIsPinned"
+      ]
     }
   ]
 }

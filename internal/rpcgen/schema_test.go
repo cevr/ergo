@@ -107,17 +107,17 @@ func TestGenSchemaFits(t *testing.T) {
 }
 
 // TestGenSchemaRefusesNoWireForm: ergo gen schema names the type it cannot
-// write a schema for (a recursive type, an operation type) rather than
-// writing a schema that admits other values.
+// write a schema for (an operation type) rather than writing a schema that
+// admits other values.
 func TestGenSchemaRefusesNoWireForm(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "ergo.mod"), "module loop\n")
-	writeFile(t, filepath.Join(dir, "shapes", "shapes.ergo"), "type Node { Next []Node }\n\ntype Svc { Get() int }\n")
+	writeFile(t, filepath.Join(dir, "shapes", "shapes.ergo"), "type Svc { Get() int }\n")
 	a, err := stage0front.CheckDir(filepath.Join(dir, "shapes"))
 	if err != nil || a.Root().Package == nil {
 		t.Fatalf("the fixture does not check: %v %v", err, a.Diagnostics)
 	}
-	for name, want := range map[string]string{"Node": "recursive", "Svc": "operation type", "Missing": "declares no type"} {
+	for name, want := range map[string]string{"Svc": "operation type", "Missing": "declares no type"} {
 		if _, err := rpcgen.GenerateSchema(a.Root().Package, "loop/shapes", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want an error naming %q, got %v", name, want, err)
 		}

@@ -1,5 +1,5 @@
 import compiler/nativeplan
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nativert
 import compiler/objfmt
 import embed
@@ -102,7 +102,7 @@ func runLinked(name string, obj []byte, rt rtObj) ran needs fs.Writes | exec.Run
 }
 
 func agreeInt(name string, src string, lawName string, k int, rt rtObj) string needs fs.Writes | exec.Runner | os.Self {
-	let want = agree.Eval(src, "int")
+	let want = agreegen.Eval(src, "int")
 	let got = nativeRun(name, src, rt)
 	let replay = "replay (from the repository root): bin/ergo test compiler/nativelower --run \(lawName) (case k=\(k))"
 	if want.Defect && defected(got) {
@@ -124,9 +124,9 @@ func agreeInt(name string, src string, lawName string, k int, rt rtObj) string n
 
 func agreeAll(kind string, testName string) string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
-		let rep = agreeInt(kind, agree.Source(kind, k), testName, k, rt)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
+		let rep = agreeInt(kind, agreegen.Source(kind, k), testName, k, rt)
 		if rep != "" {
 			return rep
 		}
@@ -221,9 +221,9 @@ func leakAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	if drv.Err != "" {
 		return drv.Err
 	}
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
-		let src = agree.Source("slice", k)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
+		let src = agreegen.Source("slice", k)
 		let got = leakRun(src, drv, rt)
 		if defected(got) {
 			continue
@@ -249,9 +249,9 @@ test NativeDropsFreeEverySlice {
 // lentAcrossPackages: lib.Size only reads its string (a lent parameter
 // in lib), and prog passes it a fresh one ("ab", argc 1) it does not use
 // again.
-let lentAcrossPackages = []agree.Package{
-	agree.Package{Path: "prog/lib", Text: "func Size(s string) int {\n\tif s == \"ab\" {\n\t\treturn 2\n\t}\n\t1\n}\n"},
-	agree.Package{Path: "prog", Text: "import prog/lib\n\nfunc Main(argc int) int {\n\tlet mut s = \"a\"\n\tif argc > 0 {\n\t\ts = s + \"b\"\n\t}\n\tlib.Size(s)\n}\n"},
+let lentAcrossPackages = []agreegen.Package{
+	agreegen.Package{Path: "prog/lib", Text: "func Size(s string) int {\n\tif s == \"ab\" {\n\t\treturn 2\n\t}\n\t1\n}\n"},
+	agreegen.Package{Path: "prog", Text: "import prog/lib\n\nfunc Main(argc int) int {\n\tlet mut s = \"a\"\n\tif argc > 0 {\n\t\ts = s + \"b\"\n\t}\n\tlib.Size(s)\n}\n"},
 }
 
 func lendsAcross() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
@@ -337,7 +337,7 @@ test ConcatPastThePayloadLimitDefects {
 	assert rep == ""
 }
 
-func sourcesOf(pkgs []agree.Package) []Source {
+func sourcesOf(pkgs []agreegen.Package) []Source {
 	let mut out = []Source{}
 	for p in pkgs {
 		out = out.Append(Source{Path: p.Path, Files: []string{"prog.ergo"}, Texts: []string{p.Text}})
@@ -345,7 +345,7 @@ func sourcesOf(pkgs []agree.Package) []Source {
 	out
 }
 
-func programRun(name string, pkgs []agree.Package, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
+func programRun(name string, pkgs []agreegen.Package, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
 	let objs = BuildProgram(sourcesOf(pkgs)) catch {
 	case nativeplan.NotLowered as n:
 		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
@@ -369,10 +369,10 @@ func programRun(name string, pkgs []agree.Package, rt rtObj) ran needs fs.Writes
 	ran{Status: r.Status, Stdout: r.Stdout, Stderr: r.Stderr, Err: ""}
 }
 
-func withMain(pkgs []agree.Package) []agree.Package {
-	let mut out = []agree.Package{}
+func withMain(pkgs []agreegen.Package) []agreegen.Package {
+	let mut out = []agreegen.Package{}
 	for p in pkgs {
-		out = out.Append(if p.Path == "prog" { agree.Package{Path: p.Path, Text: p.Text + "\nfunc main() {\n}\n"} } else { p })
+		out = out.Append(if p.Path == "prog" { agreegen.Package{Path: p.Path, Text: p.Text + "\nfunc main() {\n}\n"} } else { p })
 	}
 	out
 }
@@ -382,16 +382,16 @@ func programsAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	if rt.Err != "" {
 		return rt.Err
 	}
-	for kind in agree.Programs() {
-		for i in 0..agree.Cases {
-			let k = agree.Seed(i)
-			let pkgs = agree.Program(kind, k)
+	for kind in agreegen.Programs() {
+		for i in 0..agreegen.Cases {
+			let k = agreegen.Seed(i)
+			let pkgs = agreegen.Program(kind, k)
 			let mut src = ""
 			for p in pkgs {
 				src = src + "package \(p.Path):\n\(p.Text)\n"
 			}
 			let replay = "replay (from the repository root): bin/ergo test compiler/nativelower --run NativeProgramsAgreeWithEval (case \(kind) k=\(k))"
-			let want = agree.EvalProgram(pkgs, "int")
+			let want = agreegen.EvalProgram(pkgs, "int")
 			let got = programRun("program", pkgs, rt)
 			if want.Defect && defected(got) {
 				continue
@@ -435,9 +435,9 @@ func failsAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	case os.NoDir:
 		return "no home dir"
 	}
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
-		let (src, want) = agree.FailSource(k)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
+		let (src, want) = agreegen.FailSource(k)
 		let replay = "replay (from the repository root): bin/ergo test compiler/nativelower --run NativeFailingMainExits (case k=\(k))"
 		let objs = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
 		case nativeplan.NotLowered as n:
@@ -479,7 +479,7 @@ test NativeFailingMainExits {
 // ergo_write, is the case's expected.out, is eval's Main(), and the status
 // is 0. It builds and runs the executable: the claim is about the machine code.
 test NativeHelloMatchesTheExampleCase {
-	let want = agree.Eval(helloSource, "string")
+	let want = agreegen.Eval(helloSource, "string")
 	assert want.Ok && want.Text == helloExpected
 	let got = with onExecHost {
 		nativeRun("hello", helloSource, compileRuntime())
@@ -575,8 +575,8 @@ func rcAgreeAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	if rt.Err != "" {
 		return rt.Err
 	}
-	for i in 0..agree.Cases {
-		let seed = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let seed = agreegen.Seed(i)
 		let (src, allocs) = rcProgram(seed)
 		let drv = compileC("rc_driver.c", src)
 		if drv.Err != "" {
@@ -776,7 +776,7 @@ test NativeRefusesWhatItDoesNotLower {
 	}
 	assert refused == "type slice of struct"
 	let mut narrow = ""
-	let _ = Build("prog", "prog.ergo", agree.Source("narrow", agree.SeedBase)) catch {
+	let _ = Build("prog", "prog.ergo", agreegen.Source("narrow", agreegen.SeedBase)) catch {
 	case nativeplan.NotLowered as n:
 		narrow = n.Stage + " " + n.Kind
 		[]byte{}

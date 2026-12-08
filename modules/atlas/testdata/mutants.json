@@ -1235,6 +1235,66 @@
       ]
     },
     {
+      "name": "atlas-kernel-task-turn-runs-spin-past-hold",
+      "origin": "ATLAS-KERNEL-CELL-IS-A-TASK",
+      "file": "modules/atlas/kernel/task.ergo",
+      "decl": "runTask",
+      "from": "\t\t\tlet take = if remaining < room { remaining } else { room }",
+      "to": "\t\t\tlet take = if remaining < room { remaining } else { room + remaining }",
+      "rule": "A loop that never calls the host is cut at the hold like an await: the turn never runs a step past it, and the rest of the spin runs on as the task.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelEngine.TurnNeverWaitsPastTheHold"
+      ]
+    },
+    {
+      "name": "atlas-kernel-task-end-told-twice",
+      "origin": "ATLAS-KERNEL-CELL-IS-A-TASK",
+      "file": "modules/atlas/kernel/task.ergo",
+      "decl": "Deliveries",
+      "from": "\t\t\tputTask(e, scriptedTask{..t, Record: TaskRecord{..t.Record, Delivered: true}})",
+      "to": "\t\t\tputTask(e, scriptedTask{..t, Record: TaskRecord{..t.Record, Delivered: false}})",
+      "rule": "A task's end is delivered to its session exactly once, however often the engine is asked.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelEngine.TaskEndIsDeliveredOnce"
+      ]
+    },
+    {
+      "name": "atlas-kernel-task-cancel-leaves-children",
+      "origin": "ATLAS-KERNEL-CELL-IS-A-TASK",
+      "file": "modules/atlas/kernel/task.ergo",
+      "decl": "cancelTask",
+      "from": "\t\t\tcancelTask(e, child)",
+      "to": "\t\t\tcancelTask(e, child+\"-gone\")",
+      "rule": "Cancelling a cell ends its task and every task it started.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelEngine.CancelEndsTheTaskAndItsChildren"
+      ]
+    },
+    {
+      "name": "atlas-kernel-task-replay-reissues-calls",
+      "origin": "ATLAS-KERNEL-CELL-IS-A-TASK",
+      "file": "modules/atlas/kernel/task.ergo",
+      "decl": "replayTask",
+      "from": "\tlet (t, _) = runTask(e, newScriptedTask(rec, program), 0, true)",
+      "to": "\tlet (t, _) = runTask(e, newScriptedTask(TaskRecord{..rec, Calls: []TaskCall{}}, program), 0, false)",
+      "rule": "A restarted task is the fold of its recorded calls: replay answers each from the log and the host never receives a call twice.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelEngine.RestartedTaskReplaysItsRecordedCalls"
+      ]
+    },
+    {
+      "name": "atlas-kernel-task-bindings-shown-before-end",
+      "origin": "ATLAS-KERNEL-CELL-IS-A-TASK",
+      "file": "modules/atlas/kernel/task.ergo",
+      "decl": "runTask",
+      "from": "\t\t\tt = scriptedTask{..t, Bindings: upsertBinding(t.Bindings, b.Name, t.Last), PC: t.PC + 1}",
+      "to": "\t\t\tt = scriptedTask{..t, Bindings: upsertBinding(t.Bindings, b.Name, t.Last), PC: t.PC + 1}\n\t\t\te.Bindings.Set(e.Bindings.Get().Put(t.Record.SessionID, publishBindings(sessionBindings(e, t.Record.SessionID), t.Bindings)))",
+      "rule": "A task's bindings become visible to later cells at its end only, never while it runs and never when it is cancelled.",
+      "killers": [
+        "modules/atlas/kernel:law:KernelEngine.TaskBindingsAppearOnlyAtDefinedPoints"
+      ]
+    },
+    {
       "name": "atlas-kernel-wake-hourly-15pct-never-flags",
       "origin": "ATLAS-KERNEL-WAKE",
       "file": "modules/atlas/kernel/slots_usage.ergo",

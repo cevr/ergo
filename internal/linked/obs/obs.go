@@ -672,15 +672,15 @@ func strings__FromBytes(bs []uint8) string {
 //line obs.go:462
 
 func (h os__Host) Getwd(env *ergo__Env) (string, error) {
-	/*line std/os/os.ergo:264:1*/ env.task.Check()
-	/*line std/os/os.ergo:265:1*/ if h.root != "" {
-		/*line std/os/os.ergo:266:2*/ return h.root, nil
+	/*line std/os/os.ergo:272:1*/ env.task.Check()
+	/*line std/os/os.ergo:273:1*/ if h.root != "" {
+		/*line std/os/os.ergo:274:2*/ return h.root, nil
 	}
-	/*line std/os/os.ergo:268:5*/ v, err := h.hostGetwd(env)
-	/*line std/os/os.ergo:268:5*/ if err != nil {
-		/*line std/os/os.ergo:268:5*/ return "", err
+	/*line std/os/os.ergo:276:5*/ v, err := h.hostGetwd(env)
+	/*line std/os/os.ergo:276:5*/ if err != nil {
+		/*line std/os/os.ergo:276:5*/ return "", err
 	}
-	/*line std/os/os.ergo:268:1*/ return v, nil
+	/*line std/os/os.ergo:276:1*/ return v, nil
 }
 
 //line obs.go:464
@@ -785,15 +785,15 @@ func (_p fs__Host) hostStat(env *ergo__Env, path string) (ergo.Info, error) {
 //line obs.go:501
 
 func (h fs__Host) at(env *ergo__Env, path string) (string, error) {
-	/*line std/fs/confined.ergo:16:1*/ env.task.Check()
-	/*line std/fs/confined.ergo:17:1*/ if h.root == "" {
-		/*line std/fs/confined.ergo:18:2*/ return path, nil
+	/*line std/fs/confined.ergo:18:1*/ env.task.Check()
+	/*line std/fs/confined.ergo:19:1*/ if h.root == "" {
+		/*line std/fs/confined.ergo:20:2*/ return path, nil
 	}
-	/*line std/fs/confined.ergo:20:5*/ v, err := h.confine(env, path)
-	/*line std/fs/confined.ergo:20:5*/ if err != nil {
-		/*line std/fs/confined.ergo:20:5*/ return "", err
+	/*line std/fs/confined.ergo:22:5*/ v, err := h.confine(env, path)
+	/*line std/fs/confined.ergo:22:5*/ if err != nil {
+		/*line std/fs/confined.ergo:22:5*/ return "", err
 	}
-	/*line std/fs/confined.ergo:20:1*/ return v, nil
+	/*line std/fs/confined.ergo:22:1*/ return v, nil
 }
 
 //line obs.go:503
@@ -935,17 +935,17 @@ func (h fs__Host) WriteFileMode(env *ergo__Env, path string, text string, mode f
 //line obs.go:560
 
 func (_p os__Host) hostGetwd(env *ergo__Env) (string, error) {
-	/*line std/os/os.ergo:206:1*/ env.task.Check()
-	/*line std/os/os.ergo:207:5*/ v_1, err := os__getwdWith(env, func(env_1 *ergo__Env, p string) (struct {
+	/*line std/os/os.ergo:209:1*/ env.task.Check()
+	/*line std/os/os.ergo:210:5*/ v_1, err := os__getwdWith(env, func(env_1 *ergo__Env, p string) (struct {
 		F0 int
 		F1 int
 		F2 int
 		F3 int
 		F4 int
 	}, error) {
-		/*line std/os/os.ergo:207:15*/ env_1.task.Check()
-		/*line std/os/os.ergo:207:58*/ r, r_1, r_2, r_3, r_4 := ergo.FSHostStat(p)
-		/*line std/os/os.ergo:207:58*/ return struct {
+		/*line std/os/os.ergo:210:15*/ env_1.task.Check()
+		/*line std/os/os.ergo:210:58*/ r, r_1, r_2, r_3, r_4 := ergo.FSHostStat(p)
+		/*line std/os/os.ergo:210:58*/ return struct {
 			F0 int
 			F1 int
 			F2 int
@@ -953,24 +953,24 @@ func (_p os__Host) hostGetwd(env *ergo__Env) (string, error) {
 			F4 int
 		}{F0: r, F1: r_1, F2: r_2, F3: r_3, F4: r_4}, nil
 	}, func(env_2 *ergo__Env, k string) (string, error) {
-		/*line std/os/os.ergo:207:72*/ env_2.task.Check()
-		/*line std/os/os.ergo:207:96*/ v := ergo.OSGetenv(k)
-		/*line std/os/os.ergo:207:96*/ return v, nil
+		/*line std/os/os.ergo:210:72*/ env_2.task.Check()
+		/*line std/os/os.ergo:210:96*/ v := ergo.OSGetenv(k)
+		/*line std/os/os.ergo:210:96*/ return v, nil
 	}, func(env_3 *ergo__Env) (struct {
 		F0 string
 		F1 int
 	}, error) {
-		/*line std/os/os.ergo:207:113*/ env_3.task.Check()
-		/*line std/os/os.ergo:207:136*/ r_5, r_6 := ergo.OSHostGetwd()
-		/*line std/os/os.ergo:207:136*/ return struct {
+		/*line std/os/os.ergo:210:113*/ env_3.task.Check()
+		/*line std/os/os.ergo:210:136*/ r_5, r_6 := ergo.OSHostGetwd()
+		/*line std/os/os.ergo:210:136*/ return struct {
 			F0 string
 			F1 int
 		}{F0: r_5, F1: r_6}, nil
 	})
-	/*line std/os/os.ergo:207:5*/ if err != nil {
-		/*line std/os/os.ergo:207:5*/ return "", err
+	/*line std/os/os.ergo:210:5*/ if err != nil {
+		/*line std/os/os.ergo:210:5*/ return "", err
 	}
-	/*line std/os/os.ergo:207:1*/ return v_1, nil
+	/*line std/os/os.ergo:210:1*/ return v_1, nil
 }
 
 //line obs.go:562
@@ -12631,23 +12631,23 @@ func strings__Bytes_1(s string) []uint8 {
 //line obs.go:1235
 
 func fs__statOf(path string, size int, mode int, e int) (ergo.Info, error) {
-	/*line std/fs/fs.ergo:1252:5*/ err := fs__errnoFails(path, e)
-	/*line std/fs/fs.ergo:1252:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1252:5*/ return ergo.Info{}, err
+	/*line std/fs/fs.ergo:1272:5*/ err := fs__errnoFails(path, e)
+	/*line std/fs/fs.ergo:1272:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1272:5*/ return ergo.Info{}, err
 	}
-	/*line std/fs/fs.ergo:1253:1*/ return ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}, nil
+	/*line std/fs/fs.ergo:1273:1*/ return ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}, nil
 }
 
 //line obs.go:1237
 
 func (h fs__Host) confine(env *ergo__Env, path string) (string, error) {
-	/*line std/fs/confined.ergo:23:1*/ env.task.Check()
-	/*line std/fs/confined.ergo:24:15*/ p, ok := ergo.FSHostConfine(h.root, path)
-	/*line std/fs/confined.ergo:25:5*/ var res ergoFlat[string, ergo.Denied]
-	/*line std/fs/confined.ergo:25:5*/ if fs__confinedOfFlat(path, p, ok, &res) {
-		/*line std/fs/confined.ergo:25:5*/ return "", res.Err
+	/*line std/fs/confined.ergo:25:1*/ env.task.Check()
+	/*line std/fs/confined.ergo:26:15*/ p, ok := ergo.FSHostConfine(h.root, path)
+	/*line std/fs/confined.ergo:27:5*/ var res ergoFlat[string, ergo.Denied]
+	/*line std/fs/confined.ergo:27:5*/ if fs__confinedOfFlat(path, p, ok, &res) {
+		/*line std/fs/confined.ergo:27:5*/ return "", res.Err
 	}
-	/*line std/fs/confined.ergo:25:1*/ return res.Val, nil
+	/*line std/fs/confined.ergo:27:1*/ return res.Val, nil
 }
 
 //line obs.go:1239
@@ -12714,14 +12714,14 @@ func (m fs__Mode) Perm() int {
 //line obs.go:1257
 
 func fs__writeVia(env *ergo__Env, path string, text string, perm int, how int, o fs__writeOps) error {
-	/*line std/fs/hostwrites.ergo:79:1*/ env.task.Check()
-	/*line std/fs/hostwrites.ergo:80:22*/ v, err := o.write(env, path, text, perm, how)
-	/*line std/fs/hostwrites.ergo:80:22*/ _ = err
-	/*line std/fs/hostwrites.ergo:80:5*/ err_1 := fs__errnoFails(path, v)
-	/*line std/fs/hostwrites.ergo:80:5*/ if err_1 != nil {
-		/*line std/fs/hostwrites.ergo:80:5*/ return err_1
+	/*line std/fs/hostwrites.ergo:127:1*/ env.task.Check()
+	/*line std/fs/hostwrites.ergo:128:22*/ v, err := o.write(env, path, text, perm, how)
+	/*line std/fs/hostwrites.ergo:128:22*/ _ = err
+	/*line std/fs/hostwrites.ergo:128:5*/ err_1 := fs__errnoFails(path, v)
+	/*line std/fs/hostwrites.ergo:128:5*/ if err_1 != nil {
+		/*line std/fs/hostwrites.ergo:128:5*/ return err_1
 	}
-	/*line std/fs/hostwrites.ergo:81:1*/ return nil
+	/*line std/fs/hostwrites.ergo:129:1*/ return nil
 }
 
 //line obs.go:1259
@@ -12825,51 +12825,51 @@ func os__getwdWith(env *ergo__Env, stat func(*ergo__Env, string) (struct {
 	F0 string
 	F1 int
 }, error)) (string, error) {
-	/*line std/os/os.ergo:213:1*/ env.task.Check()
-	/*line std/os/os.ergo:214:33*/ v, err := stat(env, ".")
-	/*line std/os/os.ergo:214:33*/ _ = err
-	/*line std/os/os.ergo:214:1*/ p := v
-	/*line std/os/os.ergo:214:1*/ dotDev := p.F2
-	/*line std/os/os.ergo:214:1*/ dotIno := p.F3
-	/*line std/os/os.ergo:214:1*/ e := p.F4
-	/*line std/os/os.ergo:215:1*/ if e != 0 {
-		/*line std/os/os.ergo:216:2*/ return "", ergo.NoWorkdir{Message: "stat .: " + os__ErrnoText(e)}
+	/*line std/os/os.ergo:221:1*/ env.task.Check()
+	/*line std/os/os.ergo:222:33*/ v, err := stat(env, ".")
+	/*line std/os/os.ergo:222:33*/ _ = err
+	/*line std/os/os.ergo:222:1*/ p := v
+	/*line std/os/os.ergo:222:1*/ dotDev := p.F2
+	/*line std/os/os.ergo:222:1*/ dotIno := p.F3
+	/*line std/os/os.ergo:222:1*/ e := p.F4
+	/*line std/os/os.ergo:223:1*/ if e != 0 {
+		/*line std/os/os.ergo:224:2*/ return "", ergo.NoWorkdir{Message: "stat .: " + os__ErrnoText(e)}
 	}
-	/*line std/os/os.ergo:218:11*/ v_1, err_1 := getenv(env, "PWD")
-	/*line std/os/os.ergo:218:11*/ _ = err_1
-	/*line std/os/os.ergo:218:1*/ pwd := v_1
-	/*line std/os/os.ergo:219:1*/ if len(pwd) > 0 && pwd[0] == uint8(47) {
-		/*line std/os/os.ergo:220:29*/ v_2, err_2 := stat(env, pwd)
-		/*line std/os/os.ergo:220:29*/ _ = err_2
-		/*line std/os/os.ergo:220:2*/ p_1 := v_2
-		/*line std/os/os.ergo:220:2*/ dev := p_1.F2
-		/*line std/os/os.ergo:220:2*/ ino := p_1.F3
-		/*line std/os/os.ergo:220:2*/ pe := p_1.F4
-		/*line std/os/os.ergo:221:2*/ if pe == 0 && dev == dotDev && ino == dotIno {
-			/*line std/os/os.ergo:222:3*/ return pwd, nil
+	/*line std/os/os.ergo:226:11*/ v_1, err_1 := getenv(env, "PWD")
+	/*line std/os/os.ergo:226:11*/ _ = err_1
+	/*line std/os/os.ergo:226:1*/ pwd := v_1
+	/*line std/os/os.ergo:227:1*/ if len(pwd) > 0 && pwd[0] == uint8(47) {
+		/*line std/os/os.ergo:228:29*/ v_2, err_2 := stat(env, pwd)
+		/*line std/os/os.ergo:228:29*/ _ = err_2
+		/*line std/os/os.ergo:228:2*/ p_1 := v_2
+		/*line std/os/os.ergo:228:2*/ dev := p_1.F2
+		/*line std/os/os.ergo:228:2*/ ino := p_1.F3
+		/*line std/os/os.ergo:228:2*/ pe := p_1.F4
+		/*line std/os/os.ergo:229:2*/ if pe == 0 && dev == dotDev && ino == dotIno {
+			/*line std/os/os.ergo:230:3*/ return pwd, nil
 		}
 	}
-	/*line std/os/os.ergo:225:17*/ v_3, err_3 := getcwd(env)
-	/*line std/os/os.ergo:225:17*/ _ = err_3
-	/*line std/os/os.ergo:225:1*/ p_2 := v_3
-	/*line std/os/os.ergo:225:1*/ dir := p_2.F0
-	/*line std/os/os.ergo:225:1*/ ge := p_2.F1
-	/*line std/os/os.ergo:226:1*/ if ge != 0 {
-		/*line std/os/os.ergo:227:2*/ return "", ergo.NoWorkdir{Message: dir + ": " + os__ErrnoText(ge)}
+	/*line std/os/os.ergo:233:17*/ v_3, err_3 := getcwd(env)
+	/*line std/os/os.ergo:233:17*/ _ = err_3
+	/*line std/os/os.ergo:233:1*/ p_2 := v_3
+	/*line std/os/os.ergo:233:1*/ dir := p_2.F0
+	/*line std/os/os.ergo:233:1*/ ge := p_2.F1
+	/*line std/os/os.ergo:234:1*/ if ge != 0 {
+		/*line std/os/os.ergo:235:2*/ return "", ergo.NoWorkdir{Message: dir + ": " + os__ErrnoText(ge)}
 	}
-	/*line std/os/os.ergo:229:28*/ v_4, err_4 := stat(env, dir)
-	/*line std/os/os.ergo:229:28*/ _ = err_4
-	/*line std/os/os.ergo:229:1*/ p_3 := v_4
-	/*line std/os/os.ergo:229:1*/ dev_1 := p_3.F2
-	/*line std/os/os.ergo:229:1*/ ino_1 := p_3.F3
-	/*line std/os/os.ergo:229:1*/ se := p_3.F4
-	/*line std/os/os.ergo:230:1*/ if se != 0 {
-		/*line std/os/os.ergo:231:2*/ return "", ergo.NoWorkdir{Message: "stat " + dir + ": " + os__ErrnoText(se)}
+	/*line std/os/os.ergo:237:28*/ v_4, err_4 := stat(env, dir)
+	/*line std/os/os.ergo:237:28*/ _ = err_4
+	/*line std/os/os.ergo:237:1*/ p_3 := v_4
+	/*line std/os/os.ergo:237:1*/ dev_1 := p_3.F2
+	/*line std/os/os.ergo:237:1*/ ino_1 := p_3.F3
+	/*line std/os/os.ergo:237:1*/ se := p_3.F4
+	/*line std/os/os.ergo:238:1*/ if se != 0 {
+		/*line std/os/os.ergo:239:2*/ return "", ergo.NoWorkdir{Message: "stat " + dir + ": " + os__ErrnoText(se)}
 	}
-	/*line std/os/os.ergo:233:1*/ if dev_1 != dotDev || ino_1 != dotIno {
-		/*line std/os/os.ergo:234:2*/ return "", ergo.NoWorkdir{Message: "getwd: " + dir + " no longer names the working directory"}
+	/*line std/os/os.ergo:241:1*/ if dev_1 != dotDev || ino_1 != dotIno {
+		/*line std/os/os.ergo:242:2*/ return "", ergo.NoWorkdir{Message: "getwd: " + dir + " no longer names the working directory"}
 	}
-	/*line std/os/os.ergo:236:1*/ return dir, nil
+	/*line std/os/os.ergo:244:1*/ return dir, nil
 }
 
 //line obs.go:1278
@@ -13002,26 +13002,26 @@ func ergo__ClonePackage_1(v compiler_snativeobj__Package) compiler_snativeobj__P
 }
 
 func os__environOf(entries []string) map[string]string {
-	/*line std/os/os.ergo:169:1*/ env := map[string]string{}
-	/*line std/os/os.ergo:170:1*/ for _, entry := range entries {
-		/*line std/os/os.ergo:171:2*/ eq := 0
-		/*line std/os/os.ergo:172:2*/ for eq < len(entry) && entry[eq] != uint8(61) {
-			/*line std/os/os.ergo:173:3*/ eq = eq + 1
+	/*line std/os/os.ergo:172:1*/ env := map[string]string{}
+	/*line std/os/os.ergo:173:1*/ for _, entry := range entries {
+		/*line std/os/os.ergo:174:2*/ eq := 0
+		/*line std/os/os.ergo:175:2*/ for eq < len(entry) && entry[eq] != uint8(61) {
+			/*line std/os/os.ergo:176:3*/ eq = eq + 1
 		}
-		/*line std/os/os.ergo:175:2*/ if eq == 0 || eq == len(entry) {
-			/*line std/os/os.ergo:176:3*/ continue
+		/*line std/os/os.ergo:178:2*/ if eq == 0 || eq == len(entry) {
+			/*line std/os/os.ergo:179:3*/ continue
 		}
-		/*line std/os/os.ergo:178:2*/ name := entry[0:eq]
-		/*line std/os/os.ergo:179:5*/ value, found := env[name]
-		/*line std/os/os.ergo:179:5*/ entry_1 := option__Option[string]{}.of1(option__None{})
-		/*line std/os/os.ergo:179:5*/ if found {
-			/*line std/os/os.ergo:179:5*/ entry_1 = option__Option[string]{}.of0(option__Some[string]{Value: value})
+		/*line std/os/os.ergo:181:2*/ name := entry[0:eq]
+		/*line std/os/os.ergo:182:5*/ value, found := env[name]
+		/*line std/os/os.ergo:182:5*/ entry_1 := option__Option[string]{}.of1(option__None{})
+		/*line std/os/os.ergo:182:5*/ if found {
+			/*line std/os/os.ergo:182:5*/ entry_1 = option__Option[string]{}.of0(option__Some[string]{Value: value})
 		}
-		/*line std/os/os.ergo:179:5*/ if entry_1 == (option__Option[string]{}).of1((option__None{})) {
-			/*line std/os/os.ergo:180:3*/ env[name] = entry[eq+1 : len(entry)]
+		/*line std/os/os.ergo:182:5*/ if entry_1 == (option__Option[string]{}).of1((option__None{})) {
+			/*line std/os/os.ergo:183:3*/ env[name] = entry[eq+1 : len(entry)]
 		}
 	}
-	/*line std/os/os.ergo:183:1*/ return env
+	/*line std/os/os.ergo:186:1*/ return env
 }
 
 //line obs.go:1390
@@ -15321,101 +15321,101 @@ func fs__errnoFails(path string, e int) error {
 //line obs.go:1910
 
 func fs__statName(path string) string {
-	/*line std/fs/fs.ergo:1257:1*/ end := len(path)
-	/*line std/fs/fs.ergo:1258:1*/ for end > 1 && path[end-1] == uint8(47) {
-		/*line std/fs/fs.ergo:1259:2*/ end = end - 1
+	/*line std/fs/fs.ergo:1277:1*/ end := len(path)
+	/*line std/fs/fs.ergo:1278:1*/ for end > 1 && path[end-1] == uint8(47) {
+		/*line std/fs/fs.ergo:1279:2*/ end = end - 1
 	}
-	/*line std/fs/fs.ergo:1261:1*/ i := end - 2
-	/*line std/fs/fs.ergo:1262:1*/ for i >= 0 && path[i] != uint8(47) {
-		/*line std/fs/fs.ergo:1263:2*/ i = i - 1
+	/*line std/fs/fs.ergo:1281:1*/ i := end - 2
+	/*line std/fs/fs.ergo:1282:1*/ for i >= 0 && path[i] != uint8(47) {
+		/*line std/fs/fs.ergo:1283:2*/ i = i - 1
 	}
-	/*line std/fs/fs.ergo:1265:1*/ arg := path
-	/*line std/fs/fs.ergo:1265:6*/ var if3 int
-	/*line std/fs/fs.ergo:1265:6*/ if i < 0 {
-		/*line std/fs/fs.ergo:1265:17*/ if3 = 0
+	/*line std/fs/fs.ergo:1285:1*/ arg := path
+	/*line std/fs/fs.ergo:1285:6*/ var if3 int
+	/*line std/fs/fs.ergo:1285:6*/ if i < 0 {
+		/*line std/fs/fs.ergo:1285:17*/ if3 = 0
 	} else {
-		/*line std/fs/fs.ergo:1265:28*/ if3 = i + 1
+		/*line std/fs/fs.ergo:1285:28*/ if3 = i + 1
 	}
-	/*line std/fs/fs.ergo:1265:1*/ return arg[if3:end]
+	/*line std/fs/fs.ergo:1285:1*/ return arg[if3:end]
 }
 
 //line obs.go:1912
 
 func fs__confinedOf(path string, p string, ok bool) (string, error) {
-	/*line std/fs/confined.ergo:30:1*/ var res ergoFlat[string, ergo.Denied]
-	/*line std/fs/confined.ergo:30:1*/ if fs__confinedOfFlat(path, p, ok, &res) {
-		/*line std/fs/confined.ergo:30:1*/ return "", res.Err
+	/*line std/fs/confined.ergo:37:1*/ var res ergoFlat[string, ergo.Denied]
+	/*line std/fs/confined.ergo:37:1*/ if fs__confinedOfFlat(path, p, ok, &res) {
+		/*line std/fs/confined.ergo:37:1*/ return "", res.Err
 	}
-	/*line std/fs/confined.ergo:35:1*/ return res.Val, nil
+	/*line std/fs/confined.ergo:42:1*/ return res.Val, nil
 }
 
 //line obs.go:1914
 
 func fs__allFails(path string, e int) error {
-	/*line std/fs/hostwrites.ergo:161:1*/ if e == 1 || e == 13 {
-		/*line std/fs/hostwrites.ergo:162:2*/ return ergo.Denied{Path: path}
+	/*line std/fs/hostwrites.ergo:209:1*/ if e == 1 || e == 13 {
+		/*line std/fs/hostwrites.ergo:210:2*/ return ergo.Denied{Path: path}
 	}
-	/*line std/fs/hostwrites.ergo:164:1*/ if e != 0 {
-		/*line std/fs/hostwrites.ergo:165:2*/ return ergo.Failed{Path: path, Reason: os__ErrnoText(e)}
+	/*line std/fs/hostwrites.ergo:212:1*/ if e != 0 {
+		/*line std/fs/hostwrites.ergo:213:2*/ return ergo.Failed{Path: path, Reason: os__ErrnoText(e)}
 	}
-	/*line std/fs/hostwrites.ergo:167:1*/ return nil
+	/*line std/fs/hostwrites.ergo:215:1*/ return nil
 }
 
 //line obs.go:1916
 
 func fs__mkdirAllVia(env *ergo__Env, path string, perm int, exact bool, o fs__writeOps) int {
-	/*line std/fs/hostwrites.ergo:116:1*/ env.task.Check()
-	/*line std/fs/hostwrites.ergo:117:27*/ v, err := o.stat(env, path)
-	/*line std/fs/hostwrites.ergo:117:27*/ _ = err
-	/*line std/fs/hostwrites.ergo:117:1*/ p := v
-	/*line std/fs/hostwrites.ergo:117:1*/ mode := p.F1
-	/*line std/fs/hostwrites.ergo:117:1*/ se := p.F4
-	/*line std/fs/hostwrites.ergo:118:1*/ if se == 0 {
-		/*line std/fs/hostwrites.ergo:119:2*/ if fs__isDirMode(mode) {
-			/*line std/fs/hostwrites.ergo:120:3*/ return 0
+	/*line std/fs/hostwrites.ergo:164:1*/ env.task.Check()
+	/*line std/fs/hostwrites.ergo:165:27*/ v, err := o.stat(env, path)
+	/*line std/fs/hostwrites.ergo:165:27*/ _ = err
+	/*line std/fs/hostwrites.ergo:165:1*/ p := v
+	/*line std/fs/hostwrites.ergo:165:1*/ mode := p.F1
+	/*line std/fs/hostwrites.ergo:165:1*/ se := p.F4
+	/*line std/fs/hostwrites.ergo:166:1*/ if se == 0 {
+		/*line std/fs/hostwrites.ergo:167:2*/ if fs__isDirMode(mode) {
+			/*line std/fs/hostwrites.ergo:168:3*/ return 0
 		}
-		/*line std/fs/hostwrites.ergo:122:2*/ return 20
+		/*line std/fs/hostwrites.ergo:170:2*/ return 20
 	}
-	/*line std/fs/hostwrites.ergo:124:1*/ if exact {
-		/*line std/fs/hostwrites.ergo:125:2*/ trimmed := strings__TrimRight(path, "/")
-		/*line std/fs/hostwrites.ergo:126:2*/ parent := filepath__Dir(trimmed)
-		/*line std/fs/hostwrites.ergo:127:2*/ if trimmed != "" && parent != trimmed && parent != "." {
-			/*line std/fs/hostwrites.ergo:128:12*/ v_1 := fs__mkdirAllVia(env, parent, perm, exact, o)
-			/*line std/fs/hostwrites.ergo:128:3*/ pe := v_1
-			/*line std/fs/hostwrites.ergo:129:3*/ if pe != 0 {
-				/*line std/fs/hostwrites.ergo:130:4*/ return pe
+	/*line std/fs/hostwrites.ergo:172:1*/ if exact {
+		/*line std/fs/hostwrites.ergo:173:2*/ trimmed := strings__TrimRight(path, "/")
+		/*line std/fs/hostwrites.ergo:174:2*/ parent := filepath__Dir(trimmed)
+		/*line std/fs/hostwrites.ergo:175:2*/ if trimmed != "" && parent != trimmed && parent != "." {
+			/*line std/fs/hostwrites.ergo:176:12*/ v_1 := fs__mkdirAllVia(env, parent, perm, exact, o)
+			/*line std/fs/hostwrites.ergo:176:3*/ pe := v_1
+			/*line std/fs/hostwrites.ergo:177:3*/ if pe != 0 {
+				/*line std/fs/hostwrites.ergo:178:4*/ return pe
 			}
 		}
 	} else {
-		/*line std/fs/hostwrites.ergo:134:2*/ k := strings__LastIndex(strings__TrimRight(path, "/"), "/")
-		/*line std/fs/hostwrites.ergo:135:2*/ if k > 0 {
-			/*line std/fs/hostwrites.ergo:136:12*/ v_2 := fs__mkdirAllVia(env, ergo.StringsSlice(path, 0, k), perm, exact, o)
-			/*line std/fs/hostwrites.ergo:136:3*/ pe_1 := v_2
-			/*line std/fs/hostwrites.ergo:137:3*/ if pe_1 != 0 {
-				/*line std/fs/hostwrites.ergo:138:4*/ return pe_1
+		/*line std/fs/hostwrites.ergo:182:2*/ k := strings__LastIndex(strings__TrimRight(path, "/"), "/")
+		/*line std/fs/hostwrites.ergo:183:2*/ if k > 0 {
+			/*line std/fs/hostwrites.ergo:184:12*/ v_2 := fs__mkdirAllVia(env, ergo.StringsSlice(path, 0, k), perm, exact, o)
+			/*line std/fs/hostwrites.ergo:184:3*/ pe_1 := v_2
+			/*line std/fs/hostwrites.ergo:185:3*/ if pe_1 != 0 {
+				/*line std/fs/hostwrites.ergo:186:4*/ return pe_1
 			}
 		}
 	}
-	/*line std/fs/hostwrites.ergo:142:10*/ v_3, err_1 := o.mkdir(env, path, perm)
-	/*line std/fs/hostwrites.ergo:142:10*/ _ = err_1
-	/*line std/fs/hostwrites.ergo:142:1*/ me := v_3
-	/*line std/fs/hostwrites.ergo:143:1*/ if me != 0 {
-		/*line std/fs/hostwrites.ergo:144:29*/ v_4, err_2 := o.lstat(env, path)
-		/*line std/fs/hostwrites.ergo:144:29*/ _ = err_2
-		/*line std/fs/hostwrites.ergo:144:2*/ p_1 := v_4
-		/*line std/fs/hostwrites.ergo:144:2*/ lmode := p_1.F1
-		/*line std/fs/hostwrites.ergo:144:2*/ le := p_1.F4
-		/*line std/fs/hostwrites.ergo:145:2*/ if le == 0 && fs__isDirMode(lmode) {
-			/*line std/fs/hostwrites.ergo:146:3*/ return 0
+	/*line std/fs/hostwrites.ergo:190:10*/ v_3, err_1 := o.mkdir(env, path, perm)
+	/*line std/fs/hostwrites.ergo:190:10*/ _ = err_1
+	/*line std/fs/hostwrites.ergo:190:1*/ me := v_3
+	/*line std/fs/hostwrites.ergo:191:1*/ if me != 0 {
+		/*line std/fs/hostwrites.ergo:192:29*/ v_4, err_2 := o.lstat(env, path)
+		/*line std/fs/hostwrites.ergo:192:29*/ _ = err_2
+		/*line std/fs/hostwrites.ergo:192:2*/ p_1 := v_4
+		/*line std/fs/hostwrites.ergo:192:2*/ lmode := p_1.F1
+		/*line std/fs/hostwrites.ergo:192:2*/ le := p_1.F4
+		/*line std/fs/hostwrites.ergo:193:2*/ if le == 0 && fs__isDirMode(lmode) {
+			/*line std/fs/hostwrites.ergo:194:3*/ return 0
 		}
-		/*line std/fs/hostwrites.ergo:148:2*/ return me
+		/*line std/fs/hostwrites.ergo:196:2*/ return me
 	}
-	/*line std/fs/hostwrites.ergo:150:1*/ if exact {
-		/*line std/fs/hostwrites.ergo:151:9*/ v_5, err_3 := o.chmod(env, path, perm)
-		/*line std/fs/hostwrites.ergo:151:9*/ _ = err_3
-		/*line std/fs/hostwrites.ergo:151:2*/ return v_5
+	/*line std/fs/hostwrites.ergo:198:1*/ if exact {
+		/*line std/fs/hostwrites.ergo:199:9*/ v_5, err_3 := o.chmod(env, path, perm)
+		/*line std/fs/hostwrites.ergo:199:9*/ _ = err_3
+		/*line std/fs/hostwrites.ergo:199:2*/ return v_5
 	}
-	/*line std/fs/hostwrites.ergo:153:1*/ return 0
+	/*line std/fs/hostwrites.ergo:201:1*/ return 0
 }
 
 //line obs.go:1918
@@ -17659,7 +17659,7 @@ func json__EncodeMono_i403506515(env *ergo__Env, wT struct {
 //line obs.go:2946
 
 func fs__isDirMode(mode int) bool {
-	/*line std/fs/hostwrites.ergo:156:32*/ return mode&61440 == 16384
+	/*line std/fs/hostwrites.ergo:204:32*/ return mode&61440 == 16384
 }
 
 //line obs.go:2948
@@ -31335,12 +31335,12 @@ func flag__validateFlagsFlat(flags []flag__Flag, out *ergoFlat[struct{}, flag__I
 //line obs.go:8792
 
 func fs__confinedOfFlat(path string, p string, ok bool, out *ergoFlat[string, ergo.Denied]) bool {
-	/*line std/fs/confined.ergo:31:1*/ if !ok {
-		/*line std/fs/confined.ergo:32:2*/ out.Err = ergo.Denied{Path: path}
-		/*line std/fs/confined.ergo:32:2*/ return true
+	/*line std/fs/confined.ergo:38:1*/ if !ok {
+		/*line std/fs/confined.ergo:39:2*/ out.Err = ergo.Denied{Path: path}
+		/*line std/fs/confined.ergo:39:2*/ return true
 	}
-	/*line std/fs/confined.ergo:34:1*/ out.Val = p
-	/*line std/fs/confined.ergo:34:1*/ return false
+	/*line std/fs/confined.ergo:41:1*/ out.Val = p
+	/*line std/fs/confined.ergo:41:1*/ return false
 }
 
 //line obs.go:8794

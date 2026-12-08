@@ -8,7 +8,7 @@ import compiler/fold
 import compiler/lower
 import compiler/native
 import compiler/nativeobj
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nativeplan
 import compiler/syntax
 import dense
@@ -394,25 +394,25 @@ func ProgramOf(p load.Program, root string) []native.Unit fails nativeplan.NotLo
 // with the signature the program declares. A refusal is a lowering stop
 // (stage lower), never a check of the front's own.
 law FrontLowersWhatTheCheckAccepted(k uint16) {
-	let kinds = agree.Kinds().Concat(agree.Mains()).Concat(agree.Programs())
+	let kinds = agreegen.Kinds().Concat(agreegen.Mains()).Concat(agreegen.Programs())
 	let kind = kinds[int(k)%kinds.Len()]
 	let seed = int(k) / kinds.Len()
 	let mut pkgs = []Source{}
 	let mut params = []string{"int"}
 	let mut results = []string{}
-	if slices.Contains(agree.Programs(), kind) {
-		for pk in agree.Program(kind, seed) {
+	if slices.Contains(agreegen.Programs(), kind) {
+		for pk in agreegen.Program(kind, seed) {
 			pkgs = pkgs.Append(Source{Path: pk.Path, Files: []string{"prog.ergo"}, Texts: []string{pk.Text}})
 		}
 		results = []string{"int"}
-	} else if slices.Contains(agree.Mains(), kind) {
-		pkgs = []Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{agree.MainKindSource(kind, seed)}}}
+	} else if slices.Contains(agreegen.Mains(), kind) {
+		pkgs = []Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{agreegen.MainKindSource(kind, seed)}}}
 		params = []string{}
 		results = if kind == "fail" { []string{"error"} } else { []string{} }
 	} else {
-		let src = agree.Source(kind, seed)
+		let src = agreegen.Source(kind, seed)
 		pkgs = []Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}
-		results = []string{agree.ResultOf(src)}
+		results = []string{agreegen.ResultOf(src)}
 	}
 	let p = CheckSources(pkgs) catch {
 	case nativeplan.NotLowered:

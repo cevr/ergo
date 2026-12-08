@@ -1,4 +1,4 @@
-import compiler/nativelower/agree
+import compiler/agreegen
 
 import exec
 import fs
@@ -21,8 +21,8 @@ func divSource(k int) string {
 
 func divAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
-	for i in 0..agree.Cases {
-		let k = agree.Seed(i)
+	for i in 0..agreegen.Cases {
+		let k = agreegen.Seed(i)
 		let rep = agreeInt("divs", divSource(k), "ConstantDivisionAgreesWithEval", k, rt)
 		if rep != "" {
 			return rep

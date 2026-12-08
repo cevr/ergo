@@ -225,6 +225,9 @@
       "killers": [
         "compiler/gen:law:GenCliMcpApiContractsHold"
       ]
-    }
+    },
+    {"name":"selfhost-gen-schema-rec-defs-empty","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\t\t\td.Entries = d.Entries.Append(JsonQuote(key) + \":\" + body)\n","to":"\t\t\td.Entries = d.Entries.Append(JsonQuote(key) + \":{}\")\n","rule":"The Ergo generator writes a recursive type's \"$defs\" entry as its schema, as the Go generator does (the agreement's synthetic/recursive).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
+    {"name":"selfhost-gen-schema-rec-key-unqualified","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\tpp + \".\" + tp.TypeName[tid] + args\n","to":"\ttp.TypeName[tid] + args\n","rule":"The Ergo generator qualifies a \"$defs\" key by its package's import path, as the Go generator does (the agreement's synthetic/recursive: two packages' Node).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
+    {"name":"selfhost-gen-schema-rec-ref-unescaped","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\t\"{\\\"$ref\\\":\" + JsonQuote(\"#/$defs/\" + strings.ReplaceAll(strings.ReplaceAll(key, \"~\", \"~0\"), \"/\", \"~1\")) + \"}\"\n","to":"\t\"{\\\"$ref\\\":\" + JsonQuote(\"#/$defs/\" + key) + \"}\"\n","rule":"The Ergo generator writes a \"$ref\" to a \"$defs\" key as a JSON pointer token (/ as ~1), as the Go generator does (the agreement's synthetic/recursive).","killers":["internal/selfhostcheck:TestCompilerGenFast"]}
   ]
 }

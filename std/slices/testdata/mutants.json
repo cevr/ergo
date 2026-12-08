@@ -77,6 +77,18 @@
       "killers": [
         "std/slices:law:ReverseAgreesWithGo"
       ]
+    },
+    {
+      "name": "ext-insert-body-drops-tail",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/slices/native.ergo",
+      "decl": "insertBody",
+      "from": "\tfor k in i..xs.Len() {\n\t\tout = out.Append(xs[k])\n\t}",
+      "to": "\tfor k in i+1..xs.Len() {\n\t\tout = out.Append(xs[k])\n\t}",
+      "rule": "insertBody keeps the tail elements from index i onward after inserting ys.",
+      "killers": [
+        "std/slices:law:InsertBodyAgrees"
+      ]
     }
   ]
 }
