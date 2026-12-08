@@ -249,11 +249,73 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		try assertStmt(pb, fb, n, a.X, "assert failed")
 	case syntax.AlwaysStmt as a:
 		try assertStmt(pb, fb, n, a.X, "always failed")
-	case syntax.SometimesStmt:
-		refuse("statement: sometimes (the law runner registers its site and counts its hits: LAWS, routed.md)")
+	case syntax.SometimesStmt as ss:
+		try sometimesStmt(pb, fb, n, ss.X)
 	case _:
 		refuse("statement: kind \(syntax.KindOf(tr, n))")
 	}
+}
+
+// sometimesStmt is sometimes x in a law body: x's value, and the site's
+// index for the law runner's witness counter, the OExt
+// ergo_law_sometimes(site, cond) interp counts (poly.ergo) and
+// laws/sometimes.ergo wraps into a native counter (routed.md). A sometimes
+// outside a law body has no runner to count it.
+func sometimesStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
+	let (site, inLaw) = SometimesSiteIndex(try parsedOf(pb, fb), n)
+	if !inLaw {
+		return refuse("statement: sometimes outside a law body")
+	}
+	let cond = try exprTo(pb, fb, x, mir.TBool)
+	let siteL = constInt(fb, mir.TInt, site)
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{siteL, cond}, S: "ergo_law_sometimes"})
+}
+
+// SometimesSiteIndex is the 0-based position of the sometimes statement n
+// among the sometimes statements of the law body that holds it, in the
+// pre-order walk laws/sometimes.ergo's collectSometimesSites numbers with
+// (the law runner registers that table's sites for its witness counters;
+// the Go route numbers the same walk, lawSometimesSites in
+// internal/stage0/lower/tests.go), and whether a law body holds it.
+func SometimesSiteIndex(p syntax.Parsed, n dense.ID[syntax.Node]) (int, bool) {
+	let tr = p.Tree
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(tr, d) != syntax.KLawDecl {
+			continue
+		}
+		let body = match dense.Unpack(syntax.LawDeclOf(tr, d).Body) {
+		case option.Some as b:
+			b.Value
+		case option.None:
+			continue
+		}
+		let mut count = 0
+		let i = sometimesIndexIn(tr, body, n, &count)
+		if i >= 0 {
+			return (i, true)
+		}
+	}
+	(0, false)
+}
+
+// sometimesIndexIn is the index of the sometimes statement target among
+// the sometimes statements before it in root's subtree, or -1 when target
+// is not in root; count is how many the walk before target has seen.
+func sometimesIndexIn(tr syntax.Tree, root dense.ID[syntax.Node], target dense.ID[syntax.Node], count mut int) int {
+	if syntax.KindOf(tr, root) == syntax.KSometimesStmt {
+		if root == target {
+			return *count
+		}
+		*count = (*count) + 1
+	}
+	let kids = syntax.Children(tr, root, []uint32{})
+	for kid in kids {
+		let i = sometimesIndexIn(tr, syntax.NodeAt(tr, int(kid)), target, count)
+		if i >= 0 {
+			return i
+		}
+	}
+	-1
 }
 
 // dieStmt is die x as the Go route raises it (runtime DieAt): a defect
@@ -446,7 +508,7 @@ func cat(fb mut Fb, a int, b int) int {
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
-		return refuse("assert: a duration operand (its literal is Go's)")
+		return try durationLitText(pb, fb, l)
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool {
 		return try textOf(pb, fb, l)
@@ -477,6 +539,73 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
 	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// durationLitText is the literal of the duration l, as the Go route's
+// harness writes an operand (literal.go litExpr, $LitDuration): its largest
+// exact unit among h, m, s, ms and us, else ns, and Go's two-part text of
+// the one value whose own negation overflows, -9223372036854775808ns.
+func durationLitText(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let t = fb.locals[l]
+	let res = newLocal(fb, mir.TString)
+	let done = newLabel(fb)
+	// The least int64, written as 0-max-1: 9223372036854775808 is no literal.
+	let zero = constInt(fb, t, 0)
+	let top = constInt(fb, t, 9223372036854775807)
+	let one = constInt(fb, t, 1)
+	let negTop = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, negTop, zero, top, mir.BSub))
+	let least = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, least, negTop, one, mir.BSub))
+	let isLeast = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, isLeast, l, least, mir.BEq))
+	let atLeast = newLabel(fb)
+	let pastLeast = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, isLeast, atLeast, pastLeast))
+	label(fb, atLeast)
+	emit(fb, ins(mir.OMove, res, constStr(pb, fb, "-9223372036854775807ns - 1ns"), -1, -1))
+	jump(fb, done)
+	label(fb, pastLeast)
+	let nonzero = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, nonzero, l, constInt(fb, t, 0), mir.BNe))
+	try durationUnit(pb, fb, l, nonzero, res, done, "h", 3600000000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "m", 60000000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "s", 1000000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "ms", 1000000)
+	try durationUnit(pb, fb, l, nonzero, res, done, "us", 1000)
+	emit(fb, ins(mir.OMove, res, cat(fb, itoaOf(fb, l), constStr(pb, fb, "ns")), -1, -1))
+	jump(fb, done)
+	label(fb, done)
+	res
+}
+
+// durationUnit writes res = (l / size) + suffix and jumps to done when l
+// is not zero and size divides it exactly, else falls through to next.
+func durationUnit(pb mut Pb, fb mut Fb, l int, nonzero int, res int, done int, suffix string, size int) fails Refused {
+	let t = fb.locals[l]
+	let body = newLabel(fb)
+	let next = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, nonzero, body, next))
+	label(fb, body)
+	let rem = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, rem, l, constInt(fb, t, size), mir.BRem))
+	let exact = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, exact, rem, constInt(fb, t, 0), mir.BEq))
+	let hit = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, exact, hit, next))
+	label(fb, hit)
+	let q = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, q, l, constInt(fb, t, size), mir.BDiv))
+	emit(fb, ins(mir.OMove, res, cat(fb, itoaOf(fb, q), constStr(pb, fb, suffix)), -1, -1))
+	jump(fb, done)
+	label(fb, next)
+}
+
+// itoaOf is n as decimal text.
+func itoaOf(fb mut Fb, n int) int {
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{n}, S: "itoa"})
+	d
 }
 
 // sliceLitText is the literal of the slice l of type t, as the Go route
