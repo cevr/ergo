@@ -19908,7 +19908,7 @@ func (t *json__text) Float(f float64) {
 		}
 	}
 	/*line std/json/json.ergo:244:1*/ {
-		/*line std/json/json.ergo:244:1*/ t.out = slices.Clone[[]uint8, uint8](ergo__json__appendFloatOwned(t.out, f))
+		/*line std/json/json.ergo:244:1*/ t.out = ergo__json__appendFloatOwned(t.out, f)
 	}
 	/*line std/json/json.ergo:245:1*/ t.setComma(true)
 }
@@ -20044,7 +20044,7 @@ func (t *json__text) bytesBody(b []uint8) {
 //line obs.go:4216
 
 func (t *json__text) floatBody(f float64) {
-	/*line std/json/json.ergo:222:40*/ t.out = slices.Clone[[]uint8, uint8](ergo__json__appendFloatOwned(t.out, f))
+	/*line std/json/json.ergo:222:40*/ t.out = ergo__json__appendFloatOwned(t.out, f)
 }
 
 //line obs.go:4218
@@ -191510,7 +191510,7 @@ func compiler_scheck_sfootprint__Of(s compiler_scheck_sstore__Store, k compiler_
 			/*line check/footprint/footprint.ergo:104:3*/ if p_1.Failed {
 				/*line check/footprint/footprint.ergo:105:4*/ g.opaque[len(g.opaque)-1] = true
 			} else {
-				/*line check/footprint/footprint.ergo:107:4*/ work = slices.Clone[[]uint32, uint32]((&g).walk(s, k, typed, capOf, types, f.File, b, work))
+				/*line check/footprint/footprint.ergo:107:4*/ work = (&g).walk(s, k, typed, capOf, types, f.File, b, work)
 			}
 		}
 		/*line check/footprint/footprint.ergo:111:2*/ goto known1_end
