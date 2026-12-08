@@ -10,6 +10,13 @@ let optionName = "option.Option"
 let someName = "option.Some"
 let noneName = "option.None"
 
+// sharedPath is the package the transport helpers every provider shares
+// live in (Label, SameOutcome); sharedName is how a client names it. A
+// client that writes a path label or a repeatable or idempotent law
+// imports it.
+let sharedPath = "github.com/cevr/ergo/modules/cloud/wire"
+let sharedName = "wire"
+
 // Emit is the client package p names, for the operations it keeps in m:
 // one file, or the first refusal.
 func Emit(m smithy.Model, p Provider) []File fails Refused {
@@ -33,6 +40,9 @@ func Emit(m smithy.Model, p Provider) []File fails Refused {
 	b = b.Append("")
 	b = b.Append("import " + p.Runtime)
 	b = b.Append("import http")
+	if usesShared(plan) {
+		b = b.Append("import " + sharedPath)
+	}
 	if usesOption(plan, p.RuntimeName) {
 		b = b.Append("import option")
 	}
@@ -157,6 +167,24 @@ func usesEscape(plan Plan) bool {
 		case TString, TEnum:
 			return true
 		case TInt, TBool, TTime, TMap, TBlob, TList, TStruct:
+		}
+	}
+	false
+}
+
+// usesShared is whether the client writes a path label or a repeatable or
+// idempotent law, so it imports the shared transport helpers.
+func usesShared(plan Plan) bool {
+	for op in plan.Ops {
+		if op.Method == "GET" || op.Method == "HEAD" || op.Method == "PUT" || op.Method == "DELETE" {
+			return true
+		}
+		for seg in op.Path {
+			match seg {
+			case SegLabel:
+				return true
+			case SegText:
+			}
 		}
 	}
 	false
@@ -344,7 +372,6 @@ func required(op Op) []Field {
 }
 
 func service(plan Plan, p Provider) []string {
-	let rt = p.RuntimeName
 	let mut b = comment("\(p.Service) is the service's operations. Api sends them over an http.Net; a memory provider (another package) answers them for tests. The laws come from each operation's HTTP method: a GET or HEAD is repeatable, a PUT or DELETE idempotent (RFC 9110 9.2).", "")
 	b = b.Append("type \(p.Service) {")
 	for op in plan.Ops {
@@ -352,7 +379,7 @@ func service(plan Plan, p Provider) []string {
 		b = b.Append("\t" + signature(op, p) + ",")
 	}
 	for op in plan.Ops {
-		b = b.Concat(lawOf(op, rt))
+		b = b.Concat(lawOf(op, sharedName))
 	}
 	b.Append("}").Append("")
 }
@@ -444,7 +471,7 @@ func call(op Op, p Provider) []string {
 		case AtLabel, AtBody:
 		}
 	}
-	let (path, raw) = paths(op, rt)
+	let (path, raw) = paths(op, sharedName)
 	b = b.Append("\tlet req = http.Request{Method: \(quote(op.Method)), Path: \(path), RawPath: \(raw), Query: q, Header: h, Body: http.Buffered{Text: \(body)}}")
 	if streamed(op) {
 		b = b.Append("\tlet resp = try a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch { case http.StatusRefused as s: return try \(low)Failed(s.Status, s.Prefix) }")
@@ -1031,7 +1058,8 @@ test CleanEmissionShapes {
 	assert strings.Contains(code, "\trt.PutTime(&h, \"x-t\", r.T, rt.HTTPDate)\n")
 	assert strings.Contains(code, "\trt.PutBy(&h, \"x-tier\", r.Tier, tierInWire)\n")
 	assert strings.Contains(code, "rt.TextIn(h, \"x-tier-out\").Map(tierOutOf)")
-	assert strings.Contains(code, "\t\trt.SameOutcome(func() Out { try Op(r) }, func(a, b) { a == b }, func(a, b) { a == b })\n")
+	assert strings.Contains(code, "import github.com/cevr/ergo/modules/cloud/wire\n")
+	assert strings.Contains(code, "\t\twire.SameOutcome(func() Out { try Op(r) }, func(a, b) { a == b }, func(a, b) { a == b })\n")
 	assert strings.Contains(code, "type TierIn = TierInFast{} | TierInOther{Value string}\n")
 	assert strings.Contains(code, "func tierInWire(v TierIn) string {\n")
 	assert !strings.Contains(code, "func tierInOf(")

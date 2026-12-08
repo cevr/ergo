@@ -4,8 +4,8 @@
     {
       "name": "emit-label-not-greedy", "origin": "wf10 GEN-EMIT",
       "file": "modules/aws/s3/s3.ergo",
-      "from": "Method: \"HEAD\", Path: \"/\" + r.Bucket + \"/\" + r.Key, RawPath: \"/\" + aws.Label(r.Bucket, false) + \"/\" + aws.Label(r.Key, true),",
-      "to": "Method: \"HEAD\", Path: \"/\" + r.Bucket + \"/\" + r.Key, RawPath: \"/\" + aws.Label(r.Bucket, false) + \"/\" + aws.Label(r.Key, false),",
+      "from": "Method: \"HEAD\", Path: \"/\" + r.Bucket + \"/\" + r.Key, RawPath: \"/\" + wire.Label(r.Bucket, false) + \"/\" + wire.Label(r.Key, true),",
+      "to": "Method: \"HEAD\", Path: \"/\" + r.Bucket + \"/\" + r.Key, RawPath: \"/\" + wire.Label(r.Bucket, false) + \"/\" + wire.Label(r.Key, false),",
       "rule": "A {Key+} label keeps each '/' as a path separator, each segment escaped once: SlashesStayInThePath (drawn keys hold '/'). S3 decodes %2F to the same key, so ApiIsTheFake cannot see it; SigV4 signs the path as sent.",
       "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
     },
@@ -104,14 +104,6 @@
       "to": "\t*h = *h\n\t_ = name\n\t_ = value\n",
       "rule": "PutField appends the field it is given: PutRoundTrips (the field's count and text) catches a mut builder that drops its append.",
       "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["modules/aws/aws:law:PutRoundTrips"]
-    },
-    {
-      "name": "aws-same-outcome-ignores-err-mismatch", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
-      "file": "modules/aws/aws/aws.ergo",
-      "from": "\t\tcase again:\n\t\t\treturn sameErr(again, e)\n",
-      "to": "\t\tcase again:\n\t\t\treturn sameErr(again, e) || true\n",
-      "rule": "SameOutcome must compare failures with sameErr when both runs fail: SameOutcomeChecksEquality fails when unequal errors report true.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
     },
     {
       "name": "emit-put-int-header-dropped", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
