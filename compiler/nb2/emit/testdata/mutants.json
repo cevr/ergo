@@ -1759,13 +1759,13 @@
     {
       "name": "emit-reg-home-two-locals-one-register",
       "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
-      "file": "compiler/nb2/emit/reghome.ergo",
-      "decl": "regHomes",
-      "from": "\t\t\t\t\tuntil[r] = last[v]\n",
-      "to": "\t\t\t\t\tuntil[r] = at\n",
-      "rule": "A register stays taken until its local's last mention: two locals live at once never share one.",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "assignIntervals",
+      "from": "\t\t\tout[ivs[h].Local] = homes[ivs[h].Local]\n",
+      "to": "\t\t\tout[ivs[h].Local] = Reg{R: regs[far], Off: slotOff(homes[ivs[h].Local])}\n",
+      "rule": "A spilled holder gives its register up whole: two locals live at once never share one.",
       "killers": [
-        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+        "compiler/nb2/emit:law:IntervalRegistersAgreeWithStackHomes"
       ]
     },
     {
@@ -1790,6 +1790,42 @@
       "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
       "killers": [
         "internal/stage0front:TestNb2EmitCopiesNoContext"
+      ]
+    },
+    {
+      "name": "emit-reg-interval-overlap-shares-register",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-BLOCKS r1",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "assignIntervals",
+      "from": "if h >= 0 && ivs[h].End < iv.Start {",
+      "to": "if h >= 0 && ivs[h].Start < iv.Start {",
+      "rule": "A register is free again only after its holder's interval ends: overlapping intervals never share one.",
+      "killers": [
+        "compiler/nb2/emit:law:IntervalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-interval-back-edge-not-live",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-BLOCKS r1",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "liveRanges",
+      "from": "\t\t\t\tif pr >= 0 {\n",
+      "to": "\t\t\t\tif pr >= 0 && pr < i {\n",
+      "rule": "A local live at a loop head is live along the back edge into it: its interval spans the loop.",
+      "killers": [
+        "compiler/nb2/emit:law:IntervalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-interval-clear-whole-code",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-BLOCKS r1",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "liveRanges",
+      "from": "\t\tfor at in live {\n",
+      "to": "\t\tfor at in 0..m {\n",
+      "rule": "A walk clears only the points it marked: the walks cost the sum of the live ranges, never locals times code.",
+      "killers": [
+        "compiler/nb2/emit:law:IntervalWorkIsLinear"
       ]
     }
   ]
