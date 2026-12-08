@@ -592,6 +592,13 @@ type encoder struct {
 	// earlier user segment by its node path (CS5b-4); every node
 	// reference then carries a tag (encoder.node).
 	symbolicNode func(x any) (seg int, p nodePath, ok bool)
+	// hasCheckImp and checkImpSlot, when set (UserExport), name the check's
+	// importer: an Importer the codec has no case for and the export does
+	// not name (a checker an earlier check left on a std package, such as a
+	// claim's instance) is written as this slot, since a decoded checker
+	// holds the current check's importer (user.go, SetImporter).
+	hasCheckImp  bool
+	checkImpSlot uint64
 }
 
 // node writes a reference to the syntax object x, not nil: its id, or,

@@ -824,7 +824,16 @@ func (e *emitter) emitSwitch(name, ts string, impls []types.Type) {
 		// Any syntax object rides in the syntax codec's table; any value the
 		// encoder names as an external (export.go: Std, and the importers
 		// of UserSegmentRefs) by its index.
-		fmt.Fprintf(&enc, "\tdefault:\n\t\tif syntax.IsObject(x) {\n\t\t\te.uint(%d)\n\t\t\te.node(x)\n\t\t\treturn\n\t\t}\n\t\tif i, ok := e.external(x); ok {\n\t\t\te.uint(%d)\n\t\t\te.uint(i)\n\t\t\treturn\n\t\t}\n\t\te.failf(\"no codec for a %%T in %s\", x)\n\t}\n", tag, tag+1, ts)
+		// A user export also has the check's importer slot: an Importer the
+		// codec has no case for and the export does not name (a checker an
+		// earlier check left on a std package, such as a claim's instance)
+		// is written as that slot, because a decoded checker holds the
+		// current check's importer (snapshot/user.go, SetImporter).
+		extra := ""
+		if ts == "check.Importer" {
+			extra = fmt.Sprintf("\t\tif e.hasCheckImp {\n\t\t\te.uint(%d)\n\t\t\te.uint(e.checkImpSlot)\n\t\t\treturn\n\t\t}\n", tag+1)
+		}
+		fmt.Fprintf(&enc, "\tdefault:\n\t\tif syntax.IsObject(x) {\n\t\t\te.uint(%d)\n\t\t\te.node(x)\n\t\t\treturn\n\t\t}\n\t\tif i, ok := e.external(x); ok {\n\t\t\te.uint(%d)\n\t\t\te.uint(i)\n\t\t\treturn\n\t\t}\n%s\t\te.failf(\"no codec for a %%T in %s\", x)\n\t}\n", tag, tag+1, extra, ts)
 		fmt.Fprintf(&dec, "\tcase %d:\n\t\treturn d.node().(%s)\n\tcase %d:\n\t\treturn d.external().(%s)\n\t}\n\td.failf(\"bad tag in %s\")\n\treturn nil\n", tag, ts, tag+1, ts, ts)
 	} else {
 		fmt.Fprintf(&enc, "\tdefault:\n\t\te.failf(\"no codec for a %%T in %s\", x)\n\t}\n", ts)

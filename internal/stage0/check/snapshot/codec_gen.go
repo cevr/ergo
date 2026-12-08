@@ -2266,6 +2266,11 @@ func (e *encoder) encImporter(v check.Importer) {
 			e.uint(i)
 			return
 		}
+		if e.hasCheckImp {
+			e.uint(6)
+			e.uint(e.checkImpSlot)
+			return
+		}
 		e.failf("no codec for a %T in check.Importer", x)
 	}
 }
