@@ -268,6 +268,7 @@ func Run(opts Options) (Report, error) {
 			rep.Unwritten = append(rep.Unwritten, Unwritten{desc, "a Go-bound type: wrap it in a record that implements the operation type"})
 			continue
 		}
+		isStd := p.Pkg == stdlib.PreludePath || slices.Contains(stdlib.Packages(), p.Pkg)
 		var files []string
 		switch {
 		case r.alone:
@@ -278,12 +279,12 @@ func Run(opts Options) (Report, error) {
 			files = []string{filepath.Join(stdRoot, "prelude.ergo")}
 		case pkgDirs[p.Pkg] != "":
 			files = ergoFiles(pkgDirs[p.Pkg])
-		case stdRoot != "" && slices.Contains(stdlib.Packages(), p.Pkg):
+		case stdRoot != "" && isStd:
 			files = ergoFiles(filepath.Join(stdRoot, filepath.FromSlash(p.Pkg)))
 		}
 		file, decl := ed.find(files, p.Type.Name)
 		if decl == nil {
-			if why := outsideOwnerReason(p.Pkg, p.Type.Name, pkgMods[p.Pkg], pkgDirs[p.Pkg], under); why != "" {
+			if why := outsideOwnerReason(p.Pkg, p.Type.Name, isStd, pkgMods[p.Pkg], pkgDirs[p.Pkg], under); why != "" {
 				rep.Unwritten = append(rep.Unwritten, Unwritten{desc, why})
 				continue
 			}
@@ -291,7 +292,7 @@ func Run(opts Options) (Report, error) {
 			continue
 		}
 		if !under(file) {
-			if why := outsideOwnerReason(p.Pkg, p.Type.Name, pkgMods[p.Pkg], filepath.Dir(file), under); why != "" {
+			if why := outsideOwnerReason(p.Pkg, p.Type.Name, isStd, pkgMods[p.Pkg], filepath.Dir(file), under); why != "" {
 				rep.Unwritten = append(rep.Unwritten, Unwritten{desc, why})
 			}
 			continue
@@ -461,9 +462,9 @@ func walk(root string, file func(string), module func(string)) error {
 // outsideOwnerReason returns the owner-naming reason when pkg.name is
 // declared outside the fixed paths (std, another module, or an unfixed
 // package), or "" when the declaration belongs under the fixed paths.
-func outsideOwnerReason(pkg, name, mod, dir string, under func(string) bool) string {
+func outsideOwnerReason(pkg, name string, isStd bool, mod, dir string, under func(string) bool) string {
 	switch {
-	case pkg == stdlib.PreludePath || slices.Contains(stdlib.Packages(), pkg):
+	case isStd:
 		return fmt.Sprintf("%s.%s is declared in std, which fix does not edit: wrap it in a record that implements the operation type", pkg, name)
 	case mod != "":
 		return fmt.Sprintf("%s.%s is declared in module %s, which fix does not edit: wrap it in a record that implements the operation type", pkg, name, mod)
