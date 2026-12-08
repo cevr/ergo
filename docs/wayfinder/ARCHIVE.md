@@ -1,6 +1,6 @@
 # Wayfinder archive
 
-Until 2026-10-09 the repository carried a second copy of the Wayfinder map: a local Markdown tracker and a hash-pinned migration apparatus that bound it to the GitHub issues. GitHub is now the only map (see [README](README.md)). The retired files remain reachable in Git history; the last commit that contains all of them is `43af514c` (`git show 43af514c:<path>`, or `git checkout 43af514c -- <path>` in a scratch worktree).
+Until 2026-10-09 the repository carried a second copy of the Wayfinder map: a local Markdown tracker and a hash-pinned migration apparatus that bound it to the GitHub issues. GitHub is now the only map, and `wayfinder --help` states what the command reads. The retired files remain reachable in Git history; the last commit that contains all of them is `43af514c` (`git show 43af514c:<path>`, or `git checkout 43af514c -- <path>` in a scratch worktree).
 
 ## What was retired
 

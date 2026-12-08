@@ -192,6 +192,22 @@
           "cmd/wayfinder:TestStructuralErrorsFail"
         ]
       }
+    },
+    {
+      "name": "wayfinder-help-omits-a-subcommand",
+      "origin": "wf10 W-PROSE-WAYFINDER-README-IS-THE-HELP",
+      "file": "cmd/wayfinder/main.go",
+      "from": "\t\tfor _, name := range commandNames {",
+      "to": "\t\tfor _, name := range commandNames[:len(commandNames)-1] {",
+      "rule": "The help names every subcommand the dispatcher accepts.",
+      "killers": [
+        "cmd/wayfinder:TestHelpDocumentsCommands"
+      ],
+      "anchor": {
+        "tests": [
+          "cmd/wayfinder:TestHelpDocumentsCommands"
+        ]
+      }
     }
   ]
 }

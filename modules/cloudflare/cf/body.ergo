@@ -9,7 +9,6 @@ import json
 import option
 import strconv
 import strings
-import url
 
 // Pair is one member of a JSON object: its key and its value's text.
 type Pair { Key string, Value string }
@@ -315,26 +314,4 @@ func missing(b Body, key string) MalformedEnvelope {
 
 func wrong(b Body, want string) MalformedEnvelope {
 	MalformedEnvelope{Status: b.Status, Reason: "a member that is not " + want}
-}
-
-// Label is s as a path segment, its "/" separators kept when greedy.
-func Label(s string, greedy bool) string {
-	if !greedy {
-		return url.PathEscape(s)
-	}
-	let mut parts = []string{}
-	for seg in strings.Split(s, "/") {
-		parts = parts.Append(url.PathEscape(seg))
-	}
-	strings.Join(parts, "/")
-}
-
-// LabelDecodes: a greedy label's text, split at "/" and each part
-// unescaped, is the value again, and a plain label holds no "/".
-law LabelDecodes(s string) {
-	let mut back = []string{}
-	for seg in strings.Split(Label(s, true), "/") {
-		back = back.Append(url.PathUnescape(seg) catch { case url.Malformed: return false })
-	}
-	strings.Join(back, "/") == s && strings.Index(Label(s, false), "/") < 0
 }

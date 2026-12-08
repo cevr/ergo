@@ -1,0 +1,178 @@
+// render draws a scene of modules/render and answers questions about it,
+// for an agent: data on stdout, a typed failure that says what to pass.
+//
+//	render frame (--demo | --scene FILE) --size WxH --out FILE   write the frame as PNG
+//	render query (--demo | --scene FILE) --size WxH --at X,Y     print the node at a pixel as JSON
+//
+// This binary is the only place that chooses the providers: the host's
+// arguments and files, and the reference renderer CpuRef.
+
+import color
+import fs
+import github.com/cevr/ergo/modules/image/png
+import imgraster github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/render/query
+import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
+import io
+import json
+import option
+import os
+import strconv
+import strings
+import uiscene ui/scene
+
+// Usage is the text of a usage failure.
+let Usage = "usage: render frame (--demo | --scene FILE) --size WxH --out FILE | render query (--demo | --scene FILE) --size WxH --at X,Y"
+
+// Source is where the scene comes from: the demo, or a JSON file.
+type Source = Demo{} | File{Path string}
+
+// Command is what the arguments ask for.
+type Command = Frame{From Source, W int, H int, Out string} | Ask{From Source, W int, H int, X int, Y int}
+
+func usage(why string) os.Exit { os.Exit{Code: 2, Message: "render: \(why)\n\(Usage)"} }
+
+// pair is the two numbers of text written A{sep}B.
+func pair(flag string, text string, sep string) (int, int) fails os.Exit {
+	let parts = strings.Split(text, sep)
+	if parts.Len() != 2 {
+		return usage("\(flag) takes two numbers A\(sep)B, not \(text)")
+	}
+	let a = strconv.Atoi(parts[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return usage("\(flag) takes two numbers A\(sep)B, not \(text)")
+	}
+	let b = strconv.Atoi(parts[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return usage("\(flag) takes two numbers A\(sep)B, not \(text)")
+	}
+	(a, b)
+}
+
+// Parse is the command of args.
+func Parse(args []string) Command fails os.Exit {
+	if args.Len() == 0 || args[0] != "frame" && args[0] != "query" {
+		return usage("say frame or query")
+	}
+	let mut from option.Option[Source] = option.None
+	let mut values Map[string, string] = Map[string, string]{}
+	let mut i = 1
+	for i < args.Len() {
+		if args[i] == "--demo" {
+			from = option.Some[Source]{Demo}
+			i = i + 1
+			continue
+		}
+		if i+1 == args.Len() || args[i] != "--scene" && args[i] != "--size" && args[i] != if args[0] == "frame" { "--out" } else { "--at" } {
+			return usage("unexpected \(args[i])")
+		}
+		if args[i] == "--scene" {
+			from = option.Some[Source]{File{Path: args[i+1]}}
+		}
+		values[args[i]] = args[i+1]
+		i = i + 2
+	}
+	let src = match from {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return usage("pass --demo or --scene FILE")
+	}
+	let (w, h) = try pair("--size", try need(values, "--size"), "x")
+	if args[0] == "frame" {
+		return Frame{From: src, W: w, H: h, Out: try need(values, "--out")}
+	}
+	let (x, y) = try pair("--at", try need(values, "--at"), ",")
+	Ask{From: src, W: w, H: h, X: x, Y: y}
+}
+
+func need(values Map[string, string], flag string) string fails os.Exit {
+	match values.Get(flag) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		usage("pass \(flag)")
+	}
+}
+
+func rect(x0 int, y0 int, x1 int, y1 int) uiscene.Rect { uiscene.Rect{X0: x0, Y0: y0, X1: x1, Y1: y1} }
+
+// demo is a panel with a card that clips a larger button.
+let demo = scene.Scene{Clear: color.RGB(0, 0, 0), Nodes: []scene.Node{
+	scene.Node{Id: "panel", Prim: scene.Fill{Bounds: rect(0, 0, 16, 16), Color: color.RGB(30, 30, 46)}},
+	scene.Node{Id: "card", Prim: scene.Clip{Bounds: rect(4, 4, 12, 12), Children: []scene.Node{
+		scene.Node{Id: "button", Prim: scene.Fill{Bounds: rect(2, 2, 14, 14), Color: color.RGB(137, 180, 250)}},
+	}}},
+}}
+
+// load is the scene src names.
+func load(src Source) scene.Scene fails os.Exit needs fs.Files {
+	match src {
+	case Demo:
+		demo
+	case File as f:
+		let text = fs.Files.ReadFile(f.Path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "render: \(f.Path): cannot be read; pass --scene with a readable JSON file"}
+		}
+		scene.Decode(text) catch {
+		case scene.BadScene as e:
+			return os.Exit{Code: 1, Message: "render: \(f.Path): \(e.Reason)"}
+		}
+	}
+}
+
+// straight is premultiplied RGBA as straight alpha, as PNG stores it.
+func straight(pix []byte) []byte {
+	let mut out = []byte{}
+	for p in 0..pix.Len()/4 {
+		let a = int(pix[4*p+3])
+		for c in 0..3 {
+			out = out.Append(if a == 0 { 0 } else { byte((int(pix[4*p+c])*255 + a/2) / a) })
+		}
+		out = out.Append(byte(a))
+	}
+	out
+}
+
+// frame writes the frame f asks for as a PNG.
+func frame(f Frame) fails os.Exit needs fs.Files | fs.Writes | raster.Renderer {
+	let fr = raster.Renderer.Render(try load(f.From), f.W, f.H) catch {
+	case raster.InvalidSize:
+		return usage("--size \(f.W)x\(f.H): each side must be 1 to \(raster.MaxSide)")
+	}
+	let data = png.Write(imgraster.Image{Width: f.W, Height: f.H, Layout: imgraster.RGBA, Depth: imgraster.Bits8, Pix: straight(fr.Pix)}, png.DefaultOptions()) catch {
+	case imgraster.BadBuffer:
+		return os.Exit{Code: 1, Message: "render: the frame is not \(f.W)x\(f.H)"}
+	}
+	fs.Writes.WriteFile(f.Out, data.Text()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "render: \(f.Out): cannot be written; pass --out a writable path"}
+	}
+}
+
+// ask prints the node at the pixel a asks about, as JSON: its id and the
+// part of it shown, or a null id.
+func ask(a Ask) fails os.Exit needs fs.Files | io.Console {
+	match query.HitTest(try load(a.From), a.W, a.H, a.X, a.Y) {
+	case option.Some as hit:
+		let r = hit.Value.Shown
+		io.Console.Println("{\"id\":\(json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, hit.Value.Id)),\"shown\":[\(r.X0),\(r.Y0),\(r.X1),\(r.Y1)]}")
+	case option.None:
+		io.Console.Println("{\"id\":null}")
+	}
+}
+
+// main does what the arguments ask, on the host's arguments and files and
+// the reference renderer.
+func main() fails os.Exit needs io.Console | os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), raster.Renderer: raster.CpuRef } {
+		match try Parse(os.Process.Args()) {
+		case Frame as f:
+			try frame(f)
+		case Ask as a:
+			try ask(a)
+		}
+	}
+}

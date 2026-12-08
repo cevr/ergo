@@ -5,6 +5,7 @@
 
 import github.com/cevr/ergo/modules/cloudflare/cf
 import http
+import github.com/cevr/ergo/modules/cloud/wire
 import json
 import option
 
@@ -26,19 +27,19 @@ type R2 {
 	// GetBucketIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law GetBucketIsRepeatable(accountId string, bucketName string) {
 		let r = NewGetBucketRequest(accountId, bucketName)
-		cf.SameOutcome(func() GetBucketResponse { try GetBucket(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() GetBucketResponse { try GetBucket(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// DeleteBucketIsIdempotent: a second call gives the first call's outcome: the same output, or the same failure.
 	law DeleteBucketIsIdempotent(accountId string, bucketName string) {
 		let r = NewDeleteBucketRequest(accountId, bucketName)
-		cf.SameOutcome(func() DeleteBucketResponse { try DeleteBucket(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() DeleteBucketResponse { try DeleteBucket(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// ListBucketsIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law ListBucketsIsRepeatable(accountId string) {
 		let r = NewListBucketsRequest(accountId)
-		cf.SameOutcome(func() ListBucketsResponse { try ListBuckets(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() ListBucketsResponse { try ListBuckets(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 }
 
@@ -87,7 +88,7 @@ func CreateBucket(a Api, r CreateBucketRequest) CreateBucketResponse fails cf.Au
 	let q = []http.Field{}
 	let mut h = []http.Field{}
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsCreateRequestCfR2JurisdictionWire)
-	let req = http.Request{Method: "POST", Path: "/accounts/" + r.AccountId + "/r2/buckets", RawPath: "/accounts/" + cf.Label(r.AccountId, false) + "/r2/buckets", Query: q, Header: h, Body: http.Buffered{writeCreateBucketRequest(r)}}
+	let req = http.Request{Method: "POST", Path: "/accounts/" + r.AccountId + "/r2/buckets", RawPath: "/accounts/" + wire.Label(r.AccountId, false) + "/r2/buckets", Query: q, Header: h, Body: http.Buffered{writeCreateBucketRequest(r)}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readCreateBucketResponse(b)
@@ -149,7 +150,7 @@ func GetBucket(a Api, r GetBucketRequest) GetBucketResponse fails cf.AuthError |
 	let q = []http.Field{}
 	let mut h = []http.Field{}
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsGetRequestCfR2JurisdictionWire)
-	let req = http.Request{Method: "GET", Path: "/accounts/" + r.AccountId + "/r2/buckets/" + r.BucketName, RawPath: "/accounts/" + cf.Label(r.AccountId, false) + "/r2/buckets/" + cf.Label(r.BucketName, false), Query: q, Header: h, Body: http.Buffered{""}}
+	let req = http.Request{Method: "GET", Path: "/accounts/" + r.AccountId + "/r2/buckets/" + r.BucketName, RawPath: "/accounts/" + wire.Label(r.AccountId, false) + "/r2/buckets/" + wire.Label(r.BucketName, false), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readGetBucketResponse(b)
@@ -198,7 +199,7 @@ func DeleteBucket(a Api, r DeleteBucketRequest) DeleteBucketResponse fails cf.Au
 	let q = []http.Field{}
 	let mut h = []http.Field{}
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsDeleteRequestCfR2JurisdictionWire)
-	let req = http.Request{Method: "DELETE", Path: "/accounts/" + r.AccountId + "/r2/buckets/" + r.BucketName, RawPath: "/accounts/" + cf.Label(r.AccountId, false) + "/r2/buckets/" + cf.Label(r.BucketName, false), Query: q, Header: h, Body: http.Buffered{""}}
+	let req = http.Request{Method: "DELETE", Path: "/accounts/" + r.AccountId + "/r2/buckets/" + r.BucketName, RawPath: "/accounts/" + wire.Label(r.AccountId, false) + "/r2/buckets/" + wire.Label(r.BucketName, false), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readDeleteBucketResponse(b)
@@ -258,7 +259,7 @@ func ListBuckets(a Api, r ListBucketsRequest) ListBucketsResponse fails cf.AuthE
 	q = cf.PutFloat(q, "per_page", r.PerPage)
 	q = cf.PutText(q, "start_after", r.StartAfter)
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsListRequestCfR2JurisdictionWire)
-	let req = http.Request{Method: "GET", Path: "/accounts/" + r.AccountId + "/r2/buckets", RawPath: "/accounts/" + cf.Label(r.AccountId, false) + "/r2/buckets", Query: q, Header: h, Body: http.Buffered{""}}
+	let req = http.Request{Method: "GET", Path: "/accounts/" + r.AccountId + "/r2/buckets", RawPath: "/accounts/" + wire.Label(r.AccountId, false) + "/r2/buckets", Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readListBucketsResponse(b)

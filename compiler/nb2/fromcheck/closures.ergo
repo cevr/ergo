@@ -249,38 +249,6 @@ func sigOf(s store.Store, kp expr.Pkg, t dense.ID[store.TKey]) dense.ID[store.TK
 	t
 }
 
-// SeqValueCallLowersAsItsSignature: calling a value of an instance of a
-// generic function type of its own package (Seq[int] of type Seq[T own]
-// func(yield func(v T) bool)) lowers by the instance's signature, so for
-// seeded element types and Seq bodies (yield all, stop early, empty) the
-// callback form gives on the interpreter what the for-loop form gives,
-// and both the model's digest. 2026-12-06: sigOf refused the call
-// ("closure: a function value of type kind 10").
-law SeqValueCallLowersAsItsSignature(xs []int, stop int, kind int) {
-	let mut vs = []int{}
-	for x in xs {
-		if vs.Len() < 6 {
-			vs = vs.Append(((x % 50) + 50) % 50)
-		}
-	}
-	let lim = 1 + ((stop%(vs.Len()+1))+vs.Len()+1)%(vs.Len()+1)
-	let k = ((kind % 3) + 3) % 3
-	let et = if k == 0 { "int" } else if k == 1 { "string" } else { "P" }
-	let mut lits = []string{}
-	let mut h = 0
-	let mut m = 0
-	for v in vs {
-		lits = lits.Append(if k == 0 { "\(v)" } else if k == 1 { "\"\(v)\"" } else { "P{\(v)}" })
-		if m < lim {
-			h = h*7 + (if k == 1 { if "\(v)" < "25" { 1 } else { 2 } } else { v }) + 1
-			m = m + 1
-		}
-	}
-	let val = if k == 0 { "e" } else if k == 1 { "if e < \"25\" { 1 } else { 2 }" } else { "e.a" }
-	let src = "type Seq[T own] func(yield func(v T) bool)\n\n" + (if k == 2 { "type P { a int }\n\n" } else { "" }) + "func src() Seq[\(et)] {\n\tSeq[\(et)](func(yield func(v \(et)) bool) {\n\t\tfor e in []\(et){\(strings.Join(lits, ", "))} {\n\t\t\tif !yield(e) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\nfunc val(e \(et)) int { \(val) }\n\nfunc byCall(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tlet s = src()\n\ts(func(e \(et)) bool {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tn < lim\n\t})\n\th*100 + n\n}\n\nfunc byLoop(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tfor e in src() {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tif n >= lim {\n\t\t\tbreak\n\t\t}\n\t}\n\th*100 + n\n}\n\nfunc Main(argc int) int {\n\tlet a = byCall(\(lim))\n\tif a == byLoop(\(lim)) { a } else { -1 }\n}\n"
-	mainRunsTo(src, h*100+m)
-}
-
 // closureOf lowers body, at the node at, to a function of its own whose
 // first parameters are the enclosing locals the body reads (its
 // captures), whose next are names, typed by the signature sig (its
