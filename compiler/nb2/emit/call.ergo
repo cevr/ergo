@@ -542,7 +542,15 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	}
 	let (_, fwb) = mutPlan(tab, c.P.Funcs[fi])
 	if fwb > 0 {
-		return refuse(*c, "closure", "a closure of a function with mut parameters")
+		if n > 0 || !onlyOperations(c.P, fi) {
+			return refuse(*c, "closure", "a closure of a function with mut parameters")
+		}
+		// Every value of fi is an operation of an interface value, which
+		// its method thunk calls directly (iface.ergo, ifaceMethodThunk):
+		// no call reaches this thunk.
+		e.Enter(uint32(16))
+		e.Trap()
+		return
 	}
 	let own = all[n:all.Len()]
 	let nregs = c.regs.args.Len()
@@ -626,6 +634,41 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	}
 	objfmt.Close(e, shape)
 }
+// onlyOperations is whether every local an OFuncRef of function fi
+// defines is read only as an OIfaceMake operation (or dup'd or dropped):
+// the provider's operation of an interface value, never a closure called
+// or stored.
+func onlyOperations(p mir.Program, fi int) bool {
+	for f in p.Funcs {
+		let mut refs = []int{}
+		for ins in f.Code {
+			if ins.Op == mir.OClosure && ins.A == fi {
+				return false
+			}
+			if ins.Op == mir.OFuncRef && ins.A == fi {
+				refs = refs.Append(ins.D)
+			}
+		}
+		if refs.Len() == 0 {
+			continue
+		}
+		for ins in f.Code {
+			if ins.Op == mir.OIfaceMake || ins.Op == mir.ODup || ins.Op == mir.ODrop {
+				if ins.Op == mir.OIfaceMake && slices.Index(refs, ins.A) >= 0 {
+					return false
+				}
+				continue
+			}
+			for u in mir.Uses(ins) {
+				if slices.Index(refs, u) >= 0 {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
 // boxable is whether function f, closed over n captures, gets a boxed
 // entry: at most one own parameter, the shapes the runtime calls
 // (ergo_call_closure: Ref's Update and Modify, a Set's member,

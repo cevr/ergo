@@ -14,7 +14,6 @@ with_multi	go=value 3	nb2=refused with: 2 contexts	native=refused with: 2 contex
 local_context	go=value 1 3 2	nb2=refused expression: kind 40	native=refused expression: kind 40
 let_record_pat	go=value 3	nb2=refused let: pattern kind 26	native=refused let: pattern kind 26
 func_pkg_let	go=value 6	nb2=refused call: unresolved addLocal	native=refused call: unresolved addLocal
-ptr_provider	go=value 3	nb2=refused interface: a provider whose operation get takes it by pointer (a cell)	native=refused interface: a provider whose operation get takes it by pointer (a cell)
 duration_interp	go=value 1µs	nb2=value 1µs	native=value 1µs
 float_interp_nostrconv	go=value 0.25	nb2=refused interpolation: a float's text is strconv.formatFloatGo (the strconv.FormatFloat row), and the program loads no strconv: import it	native=refused interpolation: a float's text is strconv.formatFloatGo (the strconv.FormatFloat row), and the program loads no strconv: import it
 map_eq	go=value true false false	nb2=value true true true	native=refused prog.Main: bin: an operator on Map (E2: strings and aggregates)
