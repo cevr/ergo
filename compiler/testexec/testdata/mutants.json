@@ -139,7 +139,7 @@
       "from": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tcontinue\n",
       "to": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tbreak\n",
       "rule": "A refusal names every undecided obligation and keeps the verdicts of the ones the evaluator decided.",
-      "killers": ["compiler/testexec:UndeclaredOrUndecidedIsRefused"]
+      "killers": ["compiler/testexec:law:RefusalStopsAtFirst"]
     },
     {
       "name": "testexec-runs-bodies-select-ignores-run",
