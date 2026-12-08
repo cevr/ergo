@@ -159,7 +159,7 @@ func main() {
 	}
 	want := strings.Replace(src, "\tBump() int,", "\tmut Bump() int,", 1)
 	if string(got) != want {
-		t.Fatalf("ergo fix wrote (%s):\n%s", rep.Text(), got)
+		t.Fatalf("ergo fix wrote (%s):\n%s", rep.Text(true), got)
 	}
 	if _, diags := check.CheckSource(want); len(diags) != 0 {
 		t.Fatalf("the fixed program does not check: %v", diags)
@@ -169,7 +169,7 @@ func main() {
 		t.Fatal(err)
 	}
 	if len(again.Written) != 0 || len(again.Unwritten) != 0 {
-		t.Fatalf("a second pass writes: %s", again.Text())
+		t.Fatalf("a second pass writes: %s", again.Text(true))
 	}
 }
 
