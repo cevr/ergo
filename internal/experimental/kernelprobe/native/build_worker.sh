@@ -16,12 +16,19 @@ OUT="${1:?usage: build_worker.sh OUT}"
 NATIVE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$NATIVE/../../../.." && pwd)"
 JOBS="${GOMAXPROCS:-6}"
+CXX="${CXX:-c++}"
+# Linux links the worker statically with libstdc++; macOS has no static libc,
+# so there it links libSystem and libc++ dynamically.
+case "$(uname -s)" in
+  Darwin) CXXLIB=-lc++; LDFLAGS_GO='-s -w'; digest() { shasum -a 256 "$1" | cut -c1-16; } ;;
+  *) CXXLIB=-lstdc++; LDFLAGS_GO='-s -w -linkmode external -extldflags -static'; digest() { sha256sum "$1" | cut -c1-16; } ;;
+esac
 mkdir -p "$OUT/obj"
 OUT="$(cd "$OUT" && pwd)"
 
 INC=""
 for d in Common Ast Bytecode Compiler VM; do INC="$INC -I$LUAU_SRC/$d/include"; done
-export INC LUAU_SRC OUT
+export INC LUAU_SRC OUT CXX
 
 echo "==> luau $(git -C "$LUAU_SRC" rev-parse HEAD 2>/dev/null || echo unknown)"
 for d in Common Ast Bytecode Compiler VM; do
@@ -29,12 +36,12 @@ for d in Common Ast Bytecode Compiler VM; do
 done | xargs -P "$JOBS" -n 2 sh -c '
   o="$OUT/obj/$0_$(basename "$1").o"
   if [ ! -f "$o" ] || [ "$1" -nt "$o" ]; then
-    g++ -O2 -DNDEBUG -fno-math-errno -fPIC -std=c++17 $INC -I"$LUAU_SRC/$0/src" -c "$1" -o "$o"
+    $CXX -O2 -DNDEBUG -fno-math-errno -fPIC -std=c++17 $INC -I"$LUAU_SRC/$0/src" -c "$1" -o "$o"
   fi'
-g++ -O2 -DNDEBUG -fPIC -std=c++17 -Wall -I"$NATIVE/include" $INC -c "$NATIVE/luau_c/luau_c.cpp" -o "$OUT/luau_c.o"
+"$CXX" -O2 -DNDEBUG -fPIC -std=c++17 -Wall -I"$NATIVE/include" $INC -c "$NATIVE/luau_c/luau_c.cpp" -o "$OUT/luau_c.o"
 rm -f "$OUT/libluau_c.a"
 ar rcs "$OUT/libluau_c.a" "$OUT/luau_c.o" "$OUT"/obj/*.o
-g++ -shared -O2 -o "$OUT/libluau_c.so" "$OUT/luau_c.o" "$OUT"/obj/*.o -lm -lpthread
+"$CXX" -shared -O2 -o "$OUT/libluau_c.so" "$OUT/luau_c.o" "$OUT"/obj/*.o -lm -lpthread
 
 ERGO="$ROOT/bin/ergo"
 if [ ! -x "$ERGO" ]; then
@@ -49,10 +56,10 @@ echo "==> go build with cgo in $OUT/go"
 # Go's build cache keys a cgo link on the text of CGO_LDFLAGS, not on the
 # archive's bytes: the archive is linked under a name of its digest, so a
 # changed VM or shim is never linked from the cache.
-SUM="$(sha256sum "$OUT/libluau_c.a" | cut -c1-16)"
+SUM="$(digest "$OUT/libluau_c.a")"
 rm -f "$OUT"/luau-*.a
 cp "$OUT/libluau_c.a" "$OUT/luau-$SUM.a"
 cd "$OUT/go"
-GOWORK=off GOFLAGS= CGO_ENABLED=1 CGO_LDFLAGS="$OUT/luau-$SUM.a -lstdc++ -lm" \
-  go build -trimpath -buildvcs=false -ldflags '-s -w -linkmode external -extldflags -static' -o "$OUT/atlas-kernel" .
+GOWORK=off GOFLAGS= CGO_ENABLED=1 CGO_LDFLAGS="$OUT/luau-$SUM.a $CXXLIB -lm" \
+  go build -trimpath -buildvcs=false -ldflags "$LDFLAGS_GO" -o "$OUT/atlas-kernel" .
 ls -l "$OUT/atlas-kernel"
