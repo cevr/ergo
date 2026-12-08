@@ -569,6 +569,9 @@ func (p *irPrinter) call(x *irExpr, fun string, sig *types.Signature) gx {
 	for i, a := range x.Args {
 		args[i] = p.expr(a, true).s
 	}
+	// A call is never a Go constant expression: the flag its arguments
+	// left (the last one may be a constant) is not the call's (lastConst).
+	p.lastConst = false
 	dots := ""
 	if x.Op == "..." && sig.Variadic() {
 		dots = "..."
