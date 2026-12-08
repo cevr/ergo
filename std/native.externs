@@ -139,6 +139,11 @@ github.com/cevr/ergo/runtime/v1.JSONAppendInt	json	appendIntBody
 github.com/cevr/ergo/runtime/v1.JSONAppendUint	json	appendUintBody
 github.com/cevr/ergo/runtime/v1.JSONAppendBool	json	appendBoolBody
 github.com/cevr/ergo/runtime/v1.JSONIsNumber	json	isNumberBody
+github.com/cevr/ergo/runtime/v1.JSONAppendFloat	json	appendFloat
+github.com/cevr/ergo/runtime/v1.Cursor	json	nativeCursor
+github.com/cevr/ergo/runtime/v1.JSONOpen	json	openBody
+github.com/cevr/ergo/runtime/v1.JSONOpenChecked	json	openCheckedBody
+github.com/cevr/ergo/runtime/v1.JSONSettle	json	settleTextBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc	taggedBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc	tagOfBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc	exactBody

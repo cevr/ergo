@@ -144,6 +144,11 @@ github.com/cevr/ergo/runtime/v1.JSONAppendInt	json.AppendAgreesWithGo
 github.com/cevr/ergo/runtime/v1.JSONAppendUint	json.AppendAgreesWithGo
 github.com/cevr/ergo/runtime/v1.JSONAppendBool	json.AppendAgreesWithGo
 github.com/cevr/ergo/runtime/v1.JSONIsNumber	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONAppendFloat	json.AppendFloatAgreesWithGo
+github.com/cevr/ergo/runtime/v1.Cursor	json.CursorAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONOpen	json.CursorAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONOpenChecked	json.CursorAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONSettle	json.CursorAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc.TagOfAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc.WireAgreesWithGo

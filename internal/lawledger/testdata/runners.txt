@@ -1500,6 +1500,7 @@ cmp MaxMinAreGoBuiltins	none
 config FlagKeyAgreesWithGo	none
 crc32 ChecksumAgreesWithGo	none
 json AppendAgreesWithGo	none
+json CursorAgreesWithGo	none
 math BitCastsRoundTrip	none
 math ExactAgreesWithGo	none
 math SqrtIsCorrectlyRounded	none
