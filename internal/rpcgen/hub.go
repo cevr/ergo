@@ -30,6 +30,7 @@ package rpcgen
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -531,7 +532,7 @@ func (g *hubGen) file(ops []Op, docs map[string]string) string {
 	if len(g.fails) == 0 {
 		fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", NoFailure, lit("false"))
 	} else {
-		for _, f := range g.fails {
+		for _, f := range g.sortedFails() {
 			fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", g.variant(f), lit(g.failureSchema(f)))
 		}
 	}
@@ -888,7 +889,7 @@ func (g *hubGen) laws(b *strings.Builder, capName string, ops []Op) {
 	if len(g.fails) == 0 {
 		fmt.Fprintf(b, "case %s:\ntrue\n", NoFailure)
 	}
-	for _, f := range g.fails {
+	for _, f := range g.sortedFails() {
 		fmt.Fprintf(b, "case %s as failure:\n", g.variant(f))
 		if tag := failureTag(f); tag != "" {
 			fmt.Fprintf(b, "fitsJSON(FailureSchema(rejected.Failure), tagObject(%s, json.Literal(rpc.Encode(failure.E))))\n", lit(tag))
@@ -958,6 +959,15 @@ func (g *hubGen) failureSchema(f check.Type) string {
 	}
 	g.fail("%s: the failure %s is not a record or a union of records", g.op, f)
 	return "{}"
+}
+
+// sortedFails is g.fails in the order FailureSchema and ReplyFitsItsSchema
+// write their arms: by hub variant. The Failure union keeps the row order of
+// the failures, which a fixture may declare in another order than its rows.
+func (g *hubGen) sortedFails() []check.Type {
+	fails := slices.Clone(g.fails)
+	slices.SortFunc(fails, func(a, b check.Type) int { return strings.Compare(g.variant(a), g.variant(b)) })
+	return fails
 }
 
 // document is the schema root s with the "$defs" of the recursive types

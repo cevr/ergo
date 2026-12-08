@@ -343,10 +343,17 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		(*b).WriteString("}\n}\n\n")
 
 		(*b).WriteString("// FailureSchema is the JSON schema of f's wire JSON form: the tagged\n// object every transport writes a record failure as, or the union value\n// its variants write. NoFailure conforms to nothing.\nfunc FailureSchema(f Failure) json.Value {\nmatch f {\n")
+		let mut failOrder = []int{}
+		for si in sfSt..sfEn {
+			failOrder = failOrder.Append(si)
+		}
+		failOrder = slices.SortFunc(failOrder, func(lo int, hi int) int {
+			strings.Compare(st.FailVariants[lo], st.FailVariants[hi])
+		})
 		if sfEn == sfSt {
 			(*b).WriteString("case " + noFailure + ":\njson.Literal(\"false\")\n")
 		} else {
-			for si in sfSt..sfEn {
+			for si in failOrder {
 				let failSch = try FailureSchema(tp, ft, st, sid, st.FailTypeIDs[si])
 				(*b).WriteString("case " + st.FailVariants[si] + ":\njson.Literal(" + Lit(failSch) + ")\n")
 			}
@@ -668,7 +675,7 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		if sfEn == sfSt {
 			(*b).WriteString("case " + noFailure + ":\ntrue\n")
 		} else {
-			for si in sfSt..sfEn {
+			for si in failOrder {
 				let variant = st.FailVariants[si]
 				let ftid = st.FailTypeIDs[si]
 				if tp.Kind[ftid] == TypeStruct {
