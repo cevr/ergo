@@ -4,7 +4,7 @@ This document defines Ergo's end-to-end native execution architecture following 
 
 Ergo replaces Go as its product runtime and object format with direct native code generation (ELF64 on Linux, Mach-O64 on macOS, `.wasm` on browser/edge) over zero-GC deterministic memory management (Perceus RC + compile-time `own` unique reuse, scoped O(1) bump arenas, and BEAM/OTP per-actor bounded heaps) and standard platform C ABI interoperability. Go remains **Stage-0 bootstrap only** until self-hosted Ergo passes identical `Stage-1 -> Stage-2` native bootstrap in [`NB-7`](units.md#nb-7-stage-1---stage-2-native-bootstrap--stage-0-go-deletion).
 
-The pre-2026-12-08 lowering (`compiler/nativelower/`, `compiler/ssaopt/`, `compiler/native/`) and the wasm road are deleted: the direct backend [`compiler/nb2/`](direct-backend.md) is the road, and the sections below that name the old road describe its history. Wasm has no build until the direct backend's emitter lands.
+The pre-2026-12-08 lowering (`nativelower/`, `ssaopt/`, `native/`) and the wasm road are deleted: the direct backend [`compiler/nb2/`](direct-backend.md) is the road, and the sections below that name the old road describe its history. Wasm has no build until the direct backend's emitter lands.
 
 Related documents:
 - [units.md](units.md) — ordered vertical implementation slices (`NB-1` through `NB-12` and their lettered sub-units), owned paths, and verification gates
@@ -31,13 +31,13 @@ Every target shares one frontend, one typed IR, and one check-time evaluator:
         v                               v                               v
   [compiler/eval]                 [compiler/ir]                   [compiler/tsffi]
   In-process VM                   Typed SoA/SSA IR                Checked contracts ->
-  <50ms incremental               + compiler/ir/handoff           bun:ffi / N-API / .d.ts
+  <50ms incremental               + ir/handoff (deleted)         bun:ffi / N-API / .d.ts
   tests, laws, mutants            |                               (for --lib & .wasm)
                                   +-------------------+
                                   |                   |
                                   v                   v
                       Dev / Test Tier             Release Tier
-                      [compiler/nativelower]      Optimizing SSA Backend
+                      [nativelower, deleted]     Optimizing SSA Backend
                       Perceus RC + Arenas +       (Cranelift/QBE/LLVM or
                       x86_64/arm64 baseline       native SSA + SIMD + LTO;
                                                   decided: Ergo's own)
@@ -62,9 +62,9 @@ Every target shares one frontend, one typed IR, and one check-time evaluator:
 | --- | --- | --- |
 | Frontend & Check | `compiler/syntax`, `compiler/format`, `compiler/front`, `compiler/check/*`, `compiler/contentmap`, `compiler/lawcache`, `compiler/lawledger` | Retained and extended with static `own`/escape/arena facts; zero Go dependency |
 | Check-time VM | [`compiler/eval/vm.ergo`](../../../compiler/eval/vm.ergo) (`compiler/eval/*`) | Retained as primary `<50ms` incremental runner for pure tests, laws, and mutants |
-| Typed IR | [`compiler/ir/ir.ergo`](../../../compiler/ir/ir.ergo), [`compiler/ir/handoff.ergo`](../../../compiler/ir/handoff.ergo) | Evolves from Stage-0 Go-IR JSON/EIR handoff into target-neutral typed SSA + ownership/arena annotations |
-| Baseline Object Emission | [`compiler/nativeobj/amd64.ergo`](../../../compiler/nativeobj/amd64.ergo), `compiler/nativeobj/*` | `amd64` instruction encoder and buffer layout seed `compiler/objfmt/` (ELF64/Mach-O64); `goobj.ergo` (`\x00go120ld`), Go stack-maps, and `R14` register conventions freeze in Stage-0 and delete in `NB-7` |
-| Native Lowering | `compiler/lower/`, `compiler/native/` | `compiler/nativelower/` adds Perceus RC insertion, `own` unique reuse, arena lowering, reduction checkpoints, and C-ABI calling conventions |
+| Typed IR | [`compiler/ir/ir.ergo`](../../../compiler/ir/ir.ergo), `handoff.ergo` of [`compiler/ir`](../../../compiler/ir) | Evolves from Stage-0 Go-IR JSON/EIR handoff into target-neutral typed SSA + ownership/arena annotations |
+| Baseline Object Emission | `nativeobj/amd64.ergo`, `nativeobj/*` | `amd64` instruction encoder and buffer layout seed `compiler/objfmt/` (ELF64/Mach-O64); `goobj.ergo` (`\x00go120ld`), Go stack-maps, and `R14` register conventions freeze in Stage-0 and delete in `NB-7` |
+| Native Lowering | `compiler/lower/`, `native/` | `nativelower/` adds Perceus RC insertion, `own` unique reuse, arena lowering, reduction checkpoints, and C-ABI calling conventions |
 | C FFI Generator | [`compiler/bindc/abi.ergo`](../../../compiler/bindc/abi.ergo), `compiler/bindc/*` | Retains C11 header/contract parser and SysV/AAPCS64 classifier; emits direct native C-ABI calls instead of `purego` Go trampolines |
 | TS / RPC Interop | `internal/tsproj`, `cmd/ergo/tsmap.go`, `tools/ts/` | `tsproj` remains for network/IPC RPC; `compiler/tsffi/` adds in-process `bun:ffi`, Node N-API, `.d.ts`, and `.wasm` glue |
 | Driver & CLI | `compiler/driver/`, `compiler/cmd/ergo/` | Eliminates `GOCACHE`, `go tool compile`, `go tool link`, and Go pin management after Stage-1 cutover |
@@ -73,10 +73,10 @@ Every target shares one frontend, one typed IR, and one check-time evaluator:
 
 1. **Dev / Test Tier (Default during development):**
    - Pure tests, laws, and mutant suites with no foreign OS/FFI dependencies execute immediately inside [`compiler/eval`](../../../compiler/eval/vm.ergo) (`<50ms` incremental loop, zero backend compile or link).
-   - Native tests (`--native`/FFI/actor/I/O) and `ergo run` / `ergo build` lower through `compiler/nativelower/` directly into `compiler/objfmt/`, emitting standard ELF64 (`.o`/executable/`.so`) or Mach-O64 (`.o`/executable/`.dylib`) bytes in memory with **zero `goobj`, zero Go stack-maps (`PCDATA`/`FUNCDATA`), zero write barriers, zero `GOCACHE`, and zero `toolchain/ir` patched Go compiler**.
+   - Native tests (`--native`/FFI/actor/I/O) and `ergo run` / `ergo build` lower through `nativelower/` directly into `compiler/objfmt/`, emitting standard ELF64 (`.o`/executable/`.so`) or Mach-O64 (`.o`/executable/`.dylib`) bytes in memory with **zero `goobj`, zero Go stack-maps (`PCDATA`/`FUNCDATA`), zero write barriers, zero `GOCACHE`, and zero `toolchain/ir` patched Go compiler**.
    - Emits standard DWARF `.debug_line` / `__debug_line` and `.eh_frame` / `__unwind_info` tables so `lldb`, `gdb`, `perf`, and crash backtraces resolve directly to `.ergo` file:line:col spans.
 2. **Release Optimizing Tier (`ergo build --release` and `--platform wasm32`):**
-   - Consumes the identical typed SSA IR and checked optimization facts (`given`/`gives`/`keeps`, `own` uniqueness, proved laws, loop fusion) through Ergo's own optimizing SSA backend, `compiler/ssaopt` ([decided 2026-11-27](#release-optimizer-ergos-own-compilerssaopt)), with register allocation, instruction scheduling, SIMD auto-vectorization/kernels, dead-code elimination, and LTO.
+   - Consumes the identical typed SSA IR and checked optimization facts (`given`/`gives`/`keeps`, `own` uniqueness, proved laws, loop fusion) through Ergo's own optimizing SSA backend, `ssaopt` ([decided 2026-11-27](#release-optimizer-ergos-own-compilerssaopt)), with register allocation, instruction scheduling, SIMD auto-vectorization/kernels, dead-code elimination, and LTO.
    - Targets `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, and `wasm32`.
    - Every optimization preserves identical semantics to Dev Tier and `compiler/eval`, enforced by seeded cross-tier agreement suites.
 
@@ -143,7 +143,7 @@ _Static_assert(sizeof(ErgoHdr) == 16, "ErgoHdr must be 16 bytes");
 
 Following Ergo's value semantics ([docs/spec/types.md](../../spec/types.md#bindings)) and Perceus reuse analysis:
 
-1. **Deterministic last-use drops:** `compiler/nativelower/` tracks every binding's liveness across control flow (including early `return`, `try` failure edges, and loop exits). No `dup` is emitted on move/last use; `drop` is inserted immediately after the last read, never deferred to function exit unless held by a live borrow.
+1. **Deterministic last-use drops:** `nativelower/` tracks every binding's liveness across control flow (including early `return`, `try` failure edges, and loop exits). No `dup` is emitted on move/last use; `drop` is inserted immediately after the last read, never deferred to function exit unless held by a live borrow.
 2. **Statically guaranteed reuse (`own` parameter / dead fresh local):** When a value is `own`-qualified or provably unshared (`rc == 1` by construction), mutating constructs (`xs = xs.Append(v)`, `T{..r, f: e}`, `m = m.Put(k, v)`, `match` arm reconstruction) rewrite the backing buffer or heap slot **in place** with zero `rc` branch and zero allocator round-trip.
 3. **Dynamic uniqueness fallback (`rc == 1` check):** Where static uniqueness is unknown across branches or aliases, codegen emits:
    ```c
@@ -172,7 +172,7 @@ Ergo partitions memory across four explicit tiers so normal code pays zero GC pa
 
 ### Scoped O(1) Bump Arenas
 
-- When `compiler/nativelower/` proves an allocation cannot escape a lexical scope, request handler, or function frame (by `escaping`/`own` rules and `compiler/check/facts`), it lowers the allocation to `ergo_arena_alloc(&arena, size, align)` instead of `ergo_heap_alloc`.
+- When `nativelower/` proves an allocation cannot escape a lexical scope, request handler, or function frame (by `escaping`/`own` rules and `compiler/check/facts`), it lowers the allocation to `ergo_arena_alloc(&arena, size, align)` instead of `ergo_heap_alloc`.
 - Arena allocations carry `ERGO_F_ARENA` in `ErgoHdr.flags` (or omit `ErgoHdr` altogether when non-escaping and never converted to a dynamic slice/closure).
 - Exiting the scope resets the arena cursor in O(1) (`arena->cur = saved_mark`) and runs destructors only for registered `Closer` OS handles (`fd`, sockets) if any, never scanning pure data.
 
@@ -234,7 +234,7 @@ Ergo provides one symmetric, zero-GC FFI boundary in both directions, plus RPC f
 ### Outbound: `extern c` via `compiler/bindc/`
 
 - Existing [`compiler/bindc/`](../../../compiler/bindc/abi.ergo) parses the strict C11 header subset, evaluates constant macros on LP64 rules, verifies struct offsets/alignments, and classifies pointer ownership (`Value`, `InBuffer`, `OutBuffer`, `Handle`, `Callback`) via `CONTRACT` JSON.
-- In native builds, `compiler/nativelower/` lowers `extern c` calls **directly to standard C ABI calls** (`SysV AMD64` / `AAPCS64` / `wasm32`) — eliminating the Stage-0 `purego` Go reflection/trampoline layer (`internal/bindc/emitgo.go`) entirely.
+- In native builds, `nativelower/` lowers `extern c` calls **directly to standard C ABI calls** (`SysV AMD64` / `AAPCS64` / `wasm32`) — eliminating the Stage-0 `purego` Go reflection/trampoline layer (`internal/bindc/emitgo.go`) entirely.
 - `ErgoStr` and `ErgoBytes`/`ErgoSlice` pass `(ptr, len)` straight into C buffers with zero copy when annotated `reads` / `in_buffer`.
 - Enables zero-overhead native linking to SQLite, DuckDB, `libvips`, OpenTUI, BoringSSL/`rustls`, OS syscalls, and C-ABI libraries written in Rust or Zig.
 
@@ -297,7 +297,7 @@ This section turns that goal into budgets that a unit's gate carries, and settle
 
 | Budget | Target (owner) | First enforceable step | Gate |
 | --- | --- | --- | --- |
-| Cold `ergo build` of the subject, Dev tier, empty store | tree total <= 3,000 M instr: front (parse, check, IR) <= 1,950 M, backend (`compiler/perceus`, `compiler/nativelower`, `compiler/objfmt` encode) <= 800 M, link and write <= 250 M | Counted work at small sizes: each IR instruction is visited at most 3 times by the backend (`lower.visits <= 3 * ir.insts`), every function is encoded once, no stage reads a file twice. The tree total and the three cells are recorded and ratcheted. | `NB-4` (counted work), `NB-7` (the instruction ceilings, on `ergo-stage2`) |
+| Cold `ergo build` of the subject, Dev tier, empty store | tree total <= 3,000 M instr: front (parse, check, IR) <= 1,950 M, backend (`compiler/perceus`, `nativelower`, `compiler/objfmt` encode) <= 800 M, link and write <= 250 M | Counted work at small sizes: each IR instruction is visited at most 3 times by the backend (`lower.visits <= 3 * ir.insts`), every function is encoded once, no stage reads a file twice. The tree total and the three cells are recorded and ratcheted. | `NB-4` (counted work), `NB-7` (the instruction ceilings, on `ergo-stage2`) |
 | Rebuild after a one-function body edit, in the resident compiler | <= 3 M instr on the daemon for the request (one millisecond) | Counted work: 1 file read, 1 declaration checked, 1 function lowered, 1 function's bytes patched, 0 other functions touched, 0 processes started. | `NB-11` (counted work), `NB-7` (the 3 M ceiling) |
 | Link of the subject | cold <= 250 M instr; after a one-function edit: bytes written <= the function's new code plus its relocations and line-table rows | In-process link (0 processes started), work linear in relocations; the patched executable runs the same as a fresh one. | `NB-1` (in-process link), `NB-11` (patch) |
 
@@ -321,7 +321,7 @@ The Go classes (`go`, `toolchain`, `modules`, `std`, `irc`: 127.5 of the 128 GB)
 
 The compiler is a service: `ergo dev`, the daemon that exists ([tooling](../../tooling.md), "ergo dev": one per workspace and release, socket and lock under `dev/` in the cache root, lifecycle model `models/dev`). Today it answers only a warm check from memory and holds no checked program. `NB-11` makes it hold the checked tables, each function's semantic hash and each function's machine code, recompile only the functions whose hash changed, and patch the dev-layout output in place. `ergo build`, `ergo run` and `ergo test` start it by themselves (owner, 2026-11-27: "Yes, start it automatically"); `ERGO_DEV=off` refuses. It is the same daemon, never a second one (the model's first invariant), and the CLI stays its client with the in-process answer as the fallback. Its laws: the daemon's answer equals the cold in-process answer for every seeded edit sequence, and the counted work of the build-budget table.
 
-### Release optimizer: Ergo's own (`compiler/ssaopt`)
+### Release optimizer: Ergo's own (`ssaopt`)
 
 Decided: the Release tier is an SSA optimizer written in Ergo. Cranelift and QBE are rejected; LLVM is a measuring control (`clang -O2` on the matched C kernel), never a linked dependency and never on the bootstrap path.
 
@@ -405,9 +405,9 @@ Owner direction through the orchestrator, 2026-11-29 (NB-4, route B): the native
   - `scope`: when the program holds a row (InForce, rows.md), the role of the environment's field that holds the scope of the innermost owning `with` in force (`with`, a pointer to runtime/v1's frame scope): its type and the field.
   - `entry`: in the package that holds Go's `main` (the package whose functions hold the builder's own entry function, never a comparison of the names `main` or `init`): the function `main` calls, the environment type it passes, whether it returns the program's failure, and the capabilities the host provides. A failing entry has `exit`, main's exit cause (runtime.md, Exit causes): the Go type runtime/v1's exit report treats as the exit (`v1.Exit`, read by reflect) and its fields that hold the status and the message; the head declares that type and its fields' defined types.
 - **No recognition by names:** a reader learns what a thing is only from the head (the task's poll, an alias the `assert` names). It never compares Go-mangled names.
-- **How source reaches a native binary on this route:** `ergo build -work -o BIN DIR` runs the Go front, inside the `ergo` process, and prints `WORK=` (the module directory that holds `ergoir.json`). A program that imports std is built with `ERGO_LOWER=single` (the package split's one-package reference, docs/tooling.md): one `ergoir.json` holds every function it reaches, std's included. Then `nativeagree ir -o OUT NAME=PATH` lowers the file with `compiler/nativelower.BuildIR`, and `nativeagree link` links it with `compiler/nativert`. No new flag is involved. `nativeagree forms PATH` lists each function of an IR file, its source file and why the native route does not lower it (`RefusalsOfIR`).
+- **How source reaches a native binary on this route:** `ergo build -work -o BIN DIR` runs the Go front, inside the `ergo` process, and prints `WORK=` (the module directory that holds `ergoir.json`). A program that imports std is built with `ERGO_LOWER=single` (the package split's one-package reference, docs/tooling.md): one `ergoir.json` holds every function it reaches, std's included. Then `nativeagree ir -o OUT NAME=PATH` lowers the file with `nativelower.BuildIR`, and `nativeagree link` links it with `compiler/nativert`. No new flag is involved. `nativeagree forms PATH` lists each function of an IR file, its source file and why the native route does not lower it (`RefusalsOfIR`).
 - **What the native route does with it:**
-  - It allocates the zeroed environment the entry names on `main`'s stack and passes its address. Only the functions a run of the entry can reach are lowered (`Reached`, `compiler/nativelower/reach.ergo`: by name, and an interface call by every method of its name).
+  - It allocates the zeroed environment the entry names on `main`'s stack and passes its address. Only the functions a run of the entry can reach are lowered (`Reached`, `nativelower/reach.ergo`: by name, and an interface call by every method of its name).
   - An extern (a body's `pcall` of a Go package's function) is lowered through one table, `compiler/nativert`'s `Externs`: the extern's IR identity (its Go package path and name) gives the runtime symbol and its ABI (parameters and results). Today it holds runtime/v1's `IOPrint` (`ergo_io_print`). An extern the table does not hold is refused by name (`extern PATH.NAME`) before any link. A capability the host provides to the entry (the head's `host`) has an environment field that stays zero unless a call goes through its interface, which is refused.
   - Standard output is held as runtime/v1 holds it (stdlib.md io 11): direct on a terminal, else in one buffer of 4096 bytes that reaches the host when full, before any other write, and when `main` returns. The leak check's executable also counts its writes against that buffer and exits 4 when they are more (`WriteStatus`).
   - A failing entry's failure of the head's exit-cause type ends the program with its `Code` as the status, after its `Message` and a newline on standard error when the message is not empty. Its code is refined to 1..125 and 129..192 (`os.Code`), so runtime/v1's out-of-range report is not reached from a checked program. Any other failure of a record prints `error: Name{label:value ...}` in the text's order and ends with status 1, byte for byte as the Go route does. No package path or type name is compared.
@@ -415,9 +415,9 @@ Owner direction through the orchestrator, 2026-11-29 (NB-4, route B): the native
   - **The environment record** (NB-4 r7): the program's `Env` struct, laid out as any record: the task word (nil), the scope word when the head states the scope role (a pointer to a record the native route does not look into, nil until an owning `with` sets it: ergo.Scope's form), then one field per capability. A capability field is its Go type's layout: an operation type's interface is two words (the provider's type word, then its box), a record provider its fields. An interface is two words whatever its methods are: a method whose types do not lower is left out of the interface (`native.Lowerable`), and only a call of it is refused, at the call, naming the type that does not lower. The host's capabilities (io's Stdin and Stdout, os's Process, fs's Files) are such interfaces, so an environment that holds them lowers; a call of a host method lowers when its extern is in the table.
   - **A capability call** is `CallIface` on the field's interface: the compare chain over the methods of that name, then a direct call of the provider's adapter, which forwards (a return of a call that gives all its results forwards them as they are). Where the provider is known, the adapter's call is direct and inlines, and so does the task's poll: `Counter.Next` in a loop is 41.0 instructions per call against the Go route's 47.9, with Stdin, Stdout, Process and Files in the same environment (measured, `perf stat -e instructions:u`, 10^6 calls: 41,001,597 against 47,870,095).
   - **Only what the entry reaches must lower:** a record or an interface method of the program that does not lower is left out of the unit, and a reached function that names it is refused by it.
-  - An interface method call is a compare chain of type words over the package's methods of that name (`compiler/nativelower/dispatch.ergo`).
+  - An interface method call is a compare chain of type words over the package's methods of that name (`nativelower/dispatch.ergo`).
   - A reference-counted value read through a pointer is duplicated. A store through a pointer drops the value it replaces and moves the new one in. A slot whose address goes further than the ops that read and write through it is memory the frame owns. It starts zeroed and is dropped when the function returns.
-  - The frame's addresses stay in the frame. A function literal does not capture its context's capabilities, because its row is checked at its call. A task started inside `with` is not lowered. The environment's address therefore never needs to outlive its `with`. `Escaped` (`compiler/nativelower/escape.ergo`) proves this for each program, by a summary per function iterated to a fixpoint. A frame address that reaches a result, a global, a slice, a closure, an interface or closure call, a call outside the package, or a store through a pointer that is not the frame's is refused (`escape stack address`) with the construct's name. It is never lowered as a pointer that can dangle.
+  - The frame's addresses stay in the frame. A function literal does not capture its context's capabilities, because its row is checked at its call. A task started inside `with` is not lowered. The environment's address therefore never needs to outlive its `with`. `Escaped` (`nativelower/escape.ergo`) proves this for each program, by a summary per function iterated to a fixpoint. A frame address that reaches a result, a global, a slice, a closure, an interface or closure call, a call outside the package, or a store through a pointer that is not the frame's is refused (`escape stack address`) with the construct's name. It is never lowered as a pointer that can dangle.
   - The IR file carries a constant as its decimal text (`"v":"5000000000"`), never as a JSON number. Every JSON number in it is an id, an offset, a count, the version or a signed 32-bit field, so the reader holds each as 32 bits and refuses one outside them.
 
 ### The IR file's binary form
@@ -429,7 +429,7 @@ The native route reads an IR file in one of two forms: the JSON form (`ergoir.js
   - `ReadBinary(text, extra, extraSigs)` is `ReadProgram` for this form.
   - `ReadBinaryHead(text)` is `ReadHead` for it.
   - `ir.Open(text)` picks the form, and it is the one place that does: a text that starts with the magic is the binary form, anything else the JSON form. `ir.ProgramOf` then reads the program from the opened file.
-  - `compiler/nativelower`'s `unitOf` opens each IR file once and reads its head and program from that one opening. Every `nativeagree` path (`ir`, `ops`, `forms`) therefore reads either form.
+  - `nativelower`'s `unitOf` opens each IR file once and reads its head and program from that one opening. Every `nativeagree` path (`ir`, `ops`, `forms`) therefore reads either form.
 - **Input:** the reader takes the file's text as a string. That is what `IRSource.Text` already is. Its strings are substrings of that text, so no string is copied.
 
 #### Layout (version 1)
@@ -538,8 +538,8 @@ None. This is a file format. The Go route neither reads nor writes it.
 | Stage | Compiler Host | Backend Used | Purpose & Exit Criteria |
 | --- | --- | --- | --- |
 | **Stage-0 (Current Frozen Bridge)** | Go-compiled `bin/ergo` | Go toolchain + `toolchain/ir` + `runtime/v1` + `runtime/rt` | Keeps CI/tests running while `NB-1`..`NB-6` are built; Go text path and runtime shims are frozen |
-| **Stage-1 (First Native Compiler)** | Stage-0 `bin/ergo` compiles `compiler/cmd/ergo` via `NB-1..NB-6` | Native ELF64/Mach-O64 (`compiler/nativelower` + `compiler/objfmt`) + `compiler/nativert` | Produces standalone native binary `ergo-stage1` linking zero Go runtime (`ldd`/`otool` shows libc/libSystem only) |
-| **Stage-2 (Self-Hosted Fixpoint)** | `ergo-stage1` compiles `compiler/cmd/ergo` natively | Native ELF64/Mach-O64 (`compiler/nativelower` + `compiler/objfmt`) + `compiler/nativert` | Produces `ergo-stage2`; **`ergo-stage2` builds `ergo-stage3` byte-identically** (`sha256(stage2) == sha256(stage3)`, and `sha256(stage1) == sha256(stage2)` when Stage-0 drives identical linked native emission) with **zero Go toolchain on `PATH`** |
+| **Stage-1 (First Native Compiler)** | Stage-0 `bin/ergo` compiles `compiler/cmd/ergo` via `NB-1..NB-6` | Native ELF64/Mach-O64 (`nativelower` + `compiler/objfmt`) + `compiler/nativert` | Produces standalone native binary `ergo-stage1` linking zero Go runtime (`ldd`/`otool` shows libc/libSystem only) |
+| **Stage-2 (Self-Hosted Fixpoint)** | `ergo-stage1` compiles `compiler/cmd/ergo` natively | Native ELF64/Mach-O64 (`nativelower` + `compiler/objfmt`) + `compiler/nativert` | Produces `ergo-stage2`; **`ergo-stage2` builds `ergo-stage3` byte-identically** (`sha256(stage2) == sha256(stage3)`, and `sha256(stage1) == sha256(stage2)` when Stage-0 drives identical linked native emission) with **zero Go toolchain on `PATH`** |
 
 ### Go Deletion Criteria (`NB-7`)
 
@@ -547,5 +547,5 @@ The Stage-0 Go backend and Go-interop surface are deleted **in full** once all o
 
 1. **Identical native bootstrap:** `ergo-stage1 -> ergo-stage2 -> ergo-stage3` completes natively on both Linux (`amd64`/`arm64`) and macOS (`arm64`) with deterministic byte-identical binaries and zero Go toolchain invocation.
 2. **Full suite parity under `ERGO_FALLBACK=off`:** Every std package law suite (`std/*`), every example program (`examples/*`), the conformance suite, `modules/*`, and `--mutants` passes on the native runtime (`compiler/nativert/`).
-3. **Deleted Stage-0 trees (`NB-7`):** Remove `toolchain/ir/`, `internal/gobind/`, `std/gostd/`, `internal/stage0/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, `compiler/nativeobj/goobj.ergo`, and Go-specific CLI/language forms (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`).
+3. **Deleted Stage-0 trees (`NB-7`):** Remove `toolchain/ir/`, `internal/gobind/`, `std/gostd/`, `internal/stage0/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, `nativeobj/goobj.ergo`, and Go-specific CLI/language forms (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`).
 4. **Core spec budget (`<250 KB`):** Remove retired Go-interop sections from `docs/spec/` (primarily `docs/spec/interop.md` Go rules and Go-runtime internals across `docs/spec/*.md`) and land surface-diet units so total byte size of `docs/spec/*.md` excluding `docs/spec/stdlib.md` is **`< 250 KB`** (`< 256,000` bytes).

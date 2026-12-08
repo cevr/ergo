@@ -13,7 +13,7 @@ import (
 // nativeKindsPath is the ratchet of the routes TestNativeAgreesWithGoRoute
 // judges: one line per route and corpus kind, "ROUTE KIND lowers", "ROUTE
 // KIND refused" or "ROUTE KIND disagrees REASON". The route is native
-// (compiler/nativelower's objects) or a consumer of nativeRoutesPath. It
+// (the deleted nativelower's objects) or a consumer of nativeRoutesPath. It
 // is generated (nativeKindsCommand writes it) and a line only gets
 // better: a lowering lane's Done is its kind's line moving to lowers.
 var nativeKindsPath = filepath.Join("testdata", "native_kinds.ratchet")

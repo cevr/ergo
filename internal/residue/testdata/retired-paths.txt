@@ -13,3 +13,11 @@ internal/sketch/sketchtest
 internal/sketch/std
 internal/sketchfront
 scripts/reorg
+compiler/nativelower
+compiler/native
+compiler/ssaopt
+compiler/cmd/nativeagree
+compiler/nativeplan
+compiler/nativeobj
+compiler/cmd/nativeobj
+compiler/ir/handoff

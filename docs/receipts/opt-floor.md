@@ -1,10 +1,10 @@
 # Optimizer floor: register allocation on the native route (NB-6C r1)
 
-Owner goal (2026-11-29): match Go as the floor, then go under it. This receipt is the first pass of `compiler/ssaopt`: slots live in registers. It records what that pass alone does to instruction counts, and why. The counts use `perf stat -e instructions:u` (user mode) on the workbox, amd64. They count instructions and never time them.
+Owner goal (2026-11-29): match Go as the floor, then go under it. This receipt is the first pass of `ssaopt`: slots live in registers. It records what that pass alone does to instruction counts, and why. The counts use `perf stat -e instructions:u` (user mode) on the workbox, amd64. They count instructions and never time them.
 
 ## The pass
 
-`compiler/ssaopt.Allocate` is a linear scan over a function's slots (Poletto and Sarkar 1999):
+`ssaopt.Allocate` is a linear scan over a function's slots (Poletto and Sarkar 1999):
 
 - **Liveness:** a slot's interval is the hull of the ops it is live into, out of or written at, by backward dataflow over the jumps. Bitset rows, one word per 64 slots.
 - **Spill choice:** the cheapest slot to spill goes to memory, whole: reads and writes weighted 8^loop depth, then the latest end. An op on a path out of a loop (a return in its body) is not counted in the loop.
@@ -16,7 +16,7 @@ Owner goal (2026-11-29): match Go as the floor, then go under it. This receipt i
   - a slot wider than three words (a slice is three: pointer, length, capacity).
 - **Parameters:** a parameter takes its arrival register when the pool holds it. The entry's moves go through `ssaopt.Sequence`, a parallel move with cycles broken through rax.
 
-Laws: `AllocationRespectsInterference` checks against `nativeobj.LiveAfter`, the independent dataflow. The others are `LoopValuesKeepRegisters`, `SpillsWhatThePoolCannotHold` and `SequenceIsParallel`. In compiler/nativelower: `AllocatorKeepsEveryOutput` (the seeded corpus behaves the same with the allocator on and off, and its code differs), `SpilledSlotsAgreeWithEval` (8 to 14 live values in a loop, six registers), and the whole oracle corpus `TestNativeAgreesWithGoRoute`, 250 programs including generic, green with the allocator on.
+Laws: `AllocationRespectsInterference` checks against `nativeobj.LiveAfter`, the independent dataflow. The others are `LoopValuesKeepRegisters`, `SpillsWhatThePoolCannotHold` and `SequenceIsParallel`. In nativelower: `AllocatorKeepsEveryOutput` (the seeded corpus behaves the same with the allocator on and off, and its code differs), `SpilledSlotsAgreeWithEval` (8 to 14 live values in a loop, six registers), and the whole oracle corpus `TestNativeAgreesWithGoRoute`, 250 programs including generic, green with the allocator on.
 
 ## Numbers (nb-6c-regalloc 67de13b52, which carries main ecc829733 with the lowering's borrowed parameters; allocator off = an empty pool, the test-only build mode)
 
