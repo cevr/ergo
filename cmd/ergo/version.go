@@ -130,7 +130,7 @@ func irCompilerLine(t toolchain.Toolchain, installed bool, root string) string {
 		var irc string
 		if irc, err = toolchain.IRCRoot(os.Getenv); err == nil {
 			var key, entry, miss string
-			if key, entry, miss, err = toolchain.PatchedState(toolchain.PatchConfig{Cache: irc, Source: source}); err == nil {
+			if key, entry, miss, err = toolchain.PatchedState(toolchain.PatchConfig{Cache: irc, Source: source, ReleaseRoot: root}); err == nil {
 				if miss == "" {
 					return fmt.Sprintf("ir compiler: present, key %s, %s", key, entry)
 				}

@@ -48,7 +48,6 @@ debt	internal/rpcgen/hub.go:GenerateAPI	table	"scope"	GenerateAPI: a table key t
 go-boundary	internal/rpcgen/hub.go:GenerateAPI	table	"sync"	GenerateAPI: a fact about Go's sync (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/rpcgen/hub.go:hubGen.hasTransport	name	"rpc.Transport"	hubGen.hasTransport: a name key taken on after PRIVILEGE-KEYS (c5f8a3073d); dies with the Go route	MR2-R3
 language	internal/rpcgen/rpcgen.go:importName	mark	"stdlib.PreludePath"	a prelude name is written unqualified	-
-language	internal/rpcgen/rpcgen.go:pairOf	name	"Wire"	Wire, the codec's conversion protocol	-
 debt	internal/rpcgen/rpcgen.go:readContract	table	"rpc"	readContract: a table key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/stage0/check/aspattern.go:checker.refusedRest	flag	"preludeObject"	checker.refusedRest: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/stage0/check/authority.go:authorityText	mark	"stdlib.PreludePath"	a prelude constructor is named unqualified in a diagnostic	-

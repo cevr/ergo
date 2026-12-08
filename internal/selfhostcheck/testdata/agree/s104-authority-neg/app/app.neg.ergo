@@ -1,0 +1,19 @@
+import s104authorityneg/lib
+
+let onDisk = context needs TestAmbient {}
+
+let embeds = context { onDisk }
+
+func readField(q lib.Q) int { q.units }
+
+func callHidden(v lib.Impl) int { v.inner() }
+
+func callHiddenOp(o lib.Ops) int { o.inner() }
+
+func outsideTest() {
+	with onDisk {}
+}
+
+test Forged {
+	with context { TestAmbient: lib.Impl } {}
+}

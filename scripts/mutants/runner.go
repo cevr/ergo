@@ -1108,6 +1108,17 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 	if s.Module != "" && s.Package != "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoCacheVariable+"=") }) {
 		env = append(env, ergoCacheVariable+"="+filepath.Join(bin, "ergo-cache", filepath.FromSlash(s.Name), test))
 	}
+	// A command suite (scripts/ergotests judging an Ergo package's killers)
+	// starts the ergo CLI once per undecided killer. Left without a cache,
+	// each run would make one of its own (scripts/ergotests), cold-rebuilding
+	// the package's emission and Go closure every time. One cache under the
+	// copy's bin, shared by every test of the suite on that tree, lets the
+	// later killers reuse what the first built. The bin belongs to one
+	// worker's copy of the checkout, so no mutated tree shares the cache of
+	// another (MUTANT-RUN-COST); a ledger's ERGO_CACHE still wins.
+	if s.Package == "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoCacheVariable+"=") }) {
+		env = append(env, ergoCacheVariable+"="+filepath.Join(bin, "ergo-suite-cache", filepath.FromSlash(s.Name)))
+	}
 	if s.Package != "" {
 		run := "^" + regexp.QuoteMeta(test) + "$"
 		if slices.Contains(s.Families, test) {

@@ -1,0 +1,6 @@
+// Nearest accepted: recursion broken by Option.
+type Ok[T] { next Option[Ok[T]], v T }
+func main() needs Console {
+	let x = Ok[int]{next: None, v: 42}
+	Console.Println("\(x.v)")
+}

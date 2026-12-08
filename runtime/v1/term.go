@@ -86,6 +86,27 @@ func TermGetSize() (TermWindow, error) {
 	return TermWindow{}, TermNotTerminal{}
 }
 
+// TermHostEnter is TermEnterRaw (mode 0) and TermEnterNoEcho (mode 1)
+// as a primitive: whether the mode was entered (false: standard input is
+// no terminal). std term's body names the failure; compiler/nativert's
+// ergo_term_enter is its C twin.
+//
+//ergo:host
+//ergo:wait none
+func TermHostEnter(mode int) bool {
+	return termEnter(0, termMode(mode)) == nil
+}
+
+// TermHostSize is the size of the terminal of fd, in columns and rows,
+// and whether fd is one: std term's Size body asks standard output, then
+// standard input. compiler/nativert's ergo_term_size is its C twin.
+//
+//ergo:host
+//ergo:wait none
+func TermHostSize(fd int) (int, int, bool) {
+	return termSize(fd)
+}
+
 // TermPeeked is term's peeked: what TermPeek found in standard input's
 // buffer, not taken from it. Bytes is all the buffer holds; End is whether
 // the input ended after them; Resized is whether the window's size changed

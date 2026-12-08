@@ -1,0 +1,11 @@
+// A catch arm's own body cannot call a defects function.
+type Transport { Code int }
+type Lost { Code int }
+func read() int fails Transport { return Transport{Code: 1} }
+func boom(code int) int defects { die Lost{Code: code} }
+func bad() int defects {
+	read() catch {
+	case Transport as e:
+		boom(e.Code)
+	}
+}

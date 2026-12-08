@@ -1264,6 +1264,7 @@ law LintGatePreservesNonPrecision(thresholdIdx uint32) {
 		Message:      "comment",
 		Instead:      "say it in code",
 		File:         "a.ergo",
+		Module:       "",
 		Offset:       0,
 		Length:       2,
 		Line:         1,

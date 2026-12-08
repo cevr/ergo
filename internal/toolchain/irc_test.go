@@ -33,8 +33,15 @@ func ircDir(t *testing.T) string {
 	return dir
 }
 
-// entryOf is the entry folder of a patched GOROOT.
-func entryOf(p Patched) string { return filepath.Dir(p.Root) }
+// entryOf is the shared entry folder of a patched GOROOT.
+func entryOf(p Patched) string { return p.Entry }
+
+// releaseEntry drops this process's hold on p's entry, as the end of the
+// process that took it would.
+func releaseEntry(p Patched) {
+	entry := entryOf(p)
+	dropHold(filepath.Dir(entry), filepath.Base(entry))
+}
 
 // TestSharedEntryProvesItself: an entry is taken only when its manifest
 // names the key and each file has its digest (once a process); a missing
@@ -43,14 +50,17 @@ func entryOf(p Patched) string { return filepath.Dir(p.Root) }
 // catches: irc-digest-unchecked, irc-reads-without-manifest
 // (internal/toolchain/testdata/mutants.json).
 func TestSharedEntryProvesItself(t *testing.T) {
+	if !holds {
+		t.Skip("replacement needs a hold on this system")
+	}
 	var builds atomic.Int32
 	var log bytes.Buffer
-	c := PatchConfig{Cache: ircDir(t), Source: fakeRelease(t, "go1.27.0"), lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds), Log: &log}
+	c := PatchConfig{Cache: ircDir(t), Source: fakeRelease(t, "go1.27.0"), ReleaseRoot: t.TempDir(), lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds), Log: &log}
 	p, err := Patch(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	compile := filepath.Join(p.Root, "pkg", "tool", hostTools(), "compile"+exe())
+	compile := filepath.Join(p.Entry, compileName())
 	for _, path := range []string{compile, filepath.Join(entryOf(p), manifestName)} {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o222 != 0 {
 			t.Errorf("%s is writable after the rename: %v %v", path, info.Mode(), err)
@@ -73,6 +83,10 @@ func TestSharedEntryProvesItself(t *testing.T) {
 			return os.Remove(filepath.Join(entry, manifestName))
 		}},
 	} {
+		// The process that took the entry ends, and another process finds
+		// it damaged: the entry no process holds is a miss that replaces
+		// it.
+		releaseEntry(p)
 		if err := tc.spoil(entryOf(p)); err != nil {
 			t.Fatal(err)
 		}
@@ -97,9 +111,9 @@ func TestSharedEntryProvesItself(t *testing.T) {
 // variable the build sets itself is not. Mutant it alone catches:
 // irc-key-drops-unknown-env.
 func TestSharedKeyHoldsTheBuildEnvironment(t *testing.T) {
-	source := fakeRelease(t, "go1.27.0")
+	source, root := fakeRelease(t, "go1.27.0"), ircDir(t)
 	key := func(environ ...string) (string, []string) {
-		in, unknown, err := ircInputs(source, "go1.27.0", "d", environ)
+		in, unknown, err := ircInputs(root, source, "go1.27.0", "d", environ)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,11 +133,177 @@ func TestSharedKeyHoldsTheBuildEnvironment(t *testing.T) {
 	}
 }
 
+// copyTree writes a copy of the release tree at src in a new folder.
+func copyTree(t *testing.T, src string) string {
+	t.Helper()
+	return copyTreeTo(t, src, t.TempDir())
+}
+
+// copyTreeTo writes a copy of the release tree at src at dst, so two
+// sources of one content stand at two paths (the key ignores the path).
+func copyTreeTo(t *testing.T, src, dst string) string {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(to, 0o755)
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, to)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, data, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// TestIRCKeyIgnoresSourcePathForSameRelease: two copies of one Go release
+// at different paths are one key, so one Patch builds the compile once and
+// both paths use that entry; an edit to a file of the release is another
+// compile for a tree whose digest is read (releaseDigest, or a source with
+// no memo), never the key of the tree it was. Mutants it alone catches:
+// irc-key-source-path, irc-key-source-not-content
+// (internal/toolchain/testdata/mutants.json).
+func TestIRCKeyIgnoresSourcePathForSameRelease(t *testing.T) {
+	cache, releaseRoot := ircDir(t), t.TempDir()
+	a := fakeRelease(t, "go1.27.0")
+	b := copyTree(t, a)
+	key := func(source string) string {
+		in, _, err := ircInputs(cache, source, "go1.27.0", plantedDigest(t), os.Environ())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyOf(in)
+	}
+	ka, kb := key(a), key(b)
+	if ka != kb {
+		t.Fatalf("one release copied to another path is another key: %s at %s, %s at %s", ka[:20], a, kb[:20], b)
+	}
+	var builds atomic.Int32
+	c := PatchConfig{Cache: cache, Source: a, ReleaseRoot: releaseRoot, lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds)}
+	first, err := Patch(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Source = b
+	second, err := Patch(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Entry != first.Entry || second.Release != first.Release || second.Digest != first.Digest || builds.Load() != 1 {
+		t.Fatalf("the copy at %s: %+v after %d builds; want %+v after 1", b, second, builds.Load(), first)
+	}
+	// An edit to a file of the release is another compile; the patch still
+	// applies to the edited file (a, b and c stay). A memoized path keeps
+	// its key, as the path-keyed key kept its own: the edit is seen by
+	// releaseDigest and by a source whose tree has not been read yet.
+	digestA, err := releaseDigest(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := filepath.Join(b, "src", "cmd", "compile", "x.go")
+	if err := os.WriteFile(edited, []byte("a\nb\nc\nd\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if digestB, err := releaseDigest(b); err != nil || digestB == digestA {
+		t.Fatalf("releaseDigest of the edited tree %q %v, want another than %q", digestB, err, digestA)
+	}
+	c.Source = copyTree(t, b)
+	if k := key(c.Source); k == ka {
+		t.Fatalf("a source whose tree was read after the edit has the key of the tree it was: %s", k[:20])
+	}
+	third, err := Patch(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third == first || builds.Load() != 2 {
+		t.Fatalf("the edited release: %+v after %d builds; want a new compile", third, builds.Load())
+	}
+}
+
+// TestIRCTreeDigestIsReadOncePerSource: the first locate of a source in a
+// root hashes the release tree once; each later locate of the same source
+// reads the memo and hashes no release file, so a build pays no walk for
+// its key. Another source (another path, the same tree) pays one walk of
+// its own, and its later locates none. Mutant it alone catches:
+// irc-tree-memo-never-read (internal/toolchain/testdata/mutants.json).
+func TestIRCTreeDigestIsReadOncePerSource(t *testing.T) {
+	cache, releaseRoot := ircDir(t), t.TempDir()
+	a := fakeRelease(t, "go1.27.0")
+	c := PatchConfig{Cache: cache, Source: a, ReleaseRoot: releaseRoot, lock: plantedLock("go1.27.0", "B")}
+	hashed := func() int64 { return treeDigestFiles.Load() }
+	before := hashed()
+	if _, _, _, err := PatchedState(c); err != nil {
+		t.Fatal(err)
+	}
+	first := hashed() - before
+	if first == 0 {
+		t.Fatalf("the first locate hashed no release file")
+	}
+	for i := range 3 {
+		before := hashed()
+		if _, _, _, err := PatchedState(c); err != nil {
+			t.Fatal(err)
+		}
+		if got := hashed() - before; got != 0 {
+			t.Fatalf("locate %d of one source hashed %d release files, want none", i+2, got)
+		}
+	}
+	b := copyTree(t, a)
+	before = hashed()
+	keyA, entryA, _, err := PatchedState(PatchConfig{Cache: cache, Source: a, ReleaseRoot: releaseRoot, lock: c.lock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Source = b
+	keyB, entryB, _, err := PatchedState(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hashed() - before; got != first {
+		t.Fatalf("the copy at another path hashed %d release files, want its own tree's %d", got, first)
+	}
+	if keyA != keyB || entryA != entryB {
+		t.Fatalf("the copy at %s: key %s entry %s, want %s %s", b, keyB, entryB, keyA, entryA)
+	}
+	before = hashed()
+	if _, _, _, err := PatchedState(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := hashed() - before; got != 0 {
+		t.Fatalf("the copy's second locate hashed %d release files, want none", got)
+	}
+}
+
 // TestSharedRootKeepsTheUsedLast: under a seeded set of entries and last
 // uses, evict keeps the entry it is told to and the n-1 others used last
 // (an entry with no mark counts from its own time), and removes the rest.
 // Mutant it alone catches: irc-evicts-current.
 func TestSharedRootKeepsTheUsedLast(t *testing.T) {
+	if !holds {
+		t.Skip("eviction needs a hold on this system")
+	}
 	for seed := uint64(1); seed <= 20; seed++ {
 		r := rand.New(rand.NewPCG(seed, 7))
 		dir := ircDir(t)
@@ -209,7 +389,7 @@ func TestSharedRootRaceBuildsOnce(t *testing.T) {
 		t.Skip("no install lock on this system")
 	}
 	dir := t.TempDir()
-	cache := ircDir(t)
+	cache, releaseRoot := ircDir(t), t.TempDir()
 	source := fakeRelease(t, "go1.27.0")
 	if err := syscall.Mkfifo(filepath.Join(dir, "waiting"), 0o600); err != nil {
 		t.Skip("no fifo:", err)
@@ -218,7 +398,7 @@ func TestSharedRootRaceBuildsOnce(t *testing.T) {
 	outs := make([]*bytes.Buffer, 2)
 	for i := range 2 {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestSharedRootRaceBuildsOnce$", "-test.count=1")
-		cmd.Env = append(os.Environ(), raceChild+"="+dir, "RACE_CACHE="+cache, "RACE_SOURCE="+source)
+		cmd.Env = append(os.Environ(), raceChild+"="+dir, "RACE_CACHE="+cache, "RACE_SOURCE="+source, "RACE_RELEASE="+releaseRoot)
 		outs[i] = &bytes.Buffer{}
 		cmd.Stdout, cmd.Stderr = outs[i], outs[i]
 		if err := cmd.Start(); err != nil {
@@ -246,7 +426,7 @@ func TestSharedRootRaceBuildsOnce(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("entries %q, want one", entries)
 	}
-	in, _, err := ircInputs(source, "go1.27.0", plantedDigest(t), os.Environ())
+	in, _, err := ircInputs(cache, source, "go1.27.0", plantedDigest(t), os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +451,7 @@ func raceChildMain(t *testing.T, dir string) {
 	fifo := filepath.Join(dir, "waiting")
 	var builds atomic.Int32
 	inner := fakeBuild(&builds)
-	c := PatchConfig{Cache: os.Getenv("RACE_CACHE"), Source: os.Getenv("RACE_SOURCE"), lock: plantedLock("go1.27.0", "B"),
+	c := PatchConfig{Cache: os.Getenv("RACE_CACHE"), Source: os.Getenv("RACE_SOURCE"), ReleaseRoot: os.Getenv("RACE_RELEASE"), lock: plantedLock("go1.27.0", "B"),
 		build: func(source, overlay, out string) error {
 			f, err := os.OpenFile(filepath.Join(dir, "builds"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			if err != nil {

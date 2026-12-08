@@ -1,0 +1,10 @@
+// A generic identity keeps its argument's defects, so the call needs a defects signature.
+type Simulated { Attempt int }
+func child(n int) int defects {
+	die Simulated{Attempt: n}
+}
+func id[F](f F) F { f }
+func bad() int {
+	let g = id(child)
+	g(1)
+}

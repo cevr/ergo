@@ -2,6 +2,7 @@ import compiler/check/modcheck
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/interp
+import compiler/syntax
 import fs
 import fstest
 
@@ -50,5 +51,58 @@ test MutArgumentIsReadAtTheCall {
 		let mut m = interp.New(prog, 100000)
 		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
 		assert res.Kind == interp.RValue && res.V.N == 91
+	}
+}
+
+let placeholderSrc = "type T { n int }\n\nfunc push(t mut T, v int) { t.n = t.n + v }\n\nfunc Main(argc int) int {\n\tlet mut t = T{n: 0}\n\tpush(&t, argc)\n\tt.n\n}\n"
+
+// PlaceholderLendsItsMutArguments: the smallest repro of a fixed bug
+// (2026-12-07): a function reference to a callee lowered alone (funcRef's
+// placeholder, a callee of another package as nb2rccost lowers one) lost
+// the callee's mut parameters, so rc.Insert handed &t over instead of
+// lending it (2,360 calls in compiler/nb2/emit counted a copy of their mut
+// receiver). Kills nb2-fromcheck-placeholder-mut-mask (sigMuts appends
+// false).
+test PlaceholderLendsItsMutArguments {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/m/p.ergo", placeholderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		let (_, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		let mut pb = NewPb(p, false)
+		for i, f in p.Loaded[at].K.Fns {
+			if syntax.NameText(p.Loaded[at].K.Parsed[f.File], f.Name) == "Main" {
+				let lowered = Func(&pb, at, i, []int{}) catch {
+				case Refused as r:
+					assert r.Why == ""
+					return
+				}
+				assert lowered.Code.Len() > 0
+			}
+		}
+		let mut found = false
+		for f in Snapshot(&pb).Funcs {
+			if f.Code.Len() == 0 {
+				found = true
+				assert f.MutArgs.Len() == 2 && f.MutArgs[0] && !f.MutArgs[1]
+			}
+		}
+		assert found
 	}
 }

@@ -1,0 +1,7 @@
+// An included member ..X must be a record of this package with fields.
+type A {}
+type B { N int }
+type U = A | B
+type R { ..U, X int }
+func f() R  { R{X: 1} }
+func main() {}

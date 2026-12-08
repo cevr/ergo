@@ -413,21 +413,31 @@ func TestMachineLawsAgreeWithModel(t *testing.T) {
 		if most > 1 {
 			b := DefaultBudget()
 			b.Steps = 1 + r.Int63n(most-1)
-			cut, err := Run(pkg, b)
-			if err != nil {
-				fail("%v", err)
-			}
-			for i, res := range cut.Results {
-				whole := rep.Results[i]
-				switch {
-				case res.Status == NotRun && res.Reason == "the evaluation budget ran out":
-					// A budget below the machines' initial values cuts the
-					// package's initializer, and then no law runs (eval.go,
-					// initFail). Seed 48 drew one after the invariant laws
-					// joined the generator.
-				case perCase(whole) > b.Steps && res.Status != Incomplete,
-					perCase(whole) <= b.Steps && res.Status != whole.Status:
-					fail("budget %d: %s is %s (%s), the whole run's %s in %d steps", b.Steps, res.Name, res.Status, res.Reason, whole.Status, whole.Steps)
+			// One cut per law, each selected alone: the package pool gives
+			// the first obligation b.Steps for each of its cases (as a
+			// package of one law would), so the per-case rule is what is
+			// checked, not how many laws share the pool.
+			for _, whole := range rep.Results {
+				b.Select = func(name string) bool { return name == whole.Name }
+				cut, err := Run(pkg, b)
+				if err != nil {
+					fail("%v", err)
+				}
+				for _, res := range cut.Results {
+					if res.Name != whole.Name {
+						continue
+					}
+					switch {
+					case res.Status == NotRun && res.Reason == "the evaluation budget ran out",
+						res.Status == Incomplete && strings.Contains(res.Reason, "the package initializers"):
+						// A budget below the machines' initial values cuts the
+						// package's initializer, and then no law runs (eval.go,
+						// initFail). Seed 48 drew one after the invariant laws
+						// joined the generator.
+					case perCase(whole) > b.Steps && res.Status != Incomplete,
+						perCase(whole) <= b.Steps && res.Status != whole.Status:
+						fail("budget %d: %s is %s (%s), the whole run's %s in %d steps", b.Steps, res.Name, res.Status, res.Reason, whole.Status, whole.Steps)
+					}
 				}
 			}
 			reach["cut"]++

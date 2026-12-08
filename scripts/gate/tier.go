@@ -307,16 +307,43 @@ func classFastSteps(full []*Step) ([]*Step, error) {
 // runs every package. A frozen package the gate may omit (omittable) pays
 // that cost too, and planOf gives it no fast step the same way.
 func fullTierOnly(dir string) (bool, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
-	if err != nil {
+	tests, other, err := readTestFunctions(dir)
+	if err != nil || other || len(tests) == 0 {
 		return false, err
 	}
+	for _, test := range tests {
+		if !test.needsBuild {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// testDecl is one Test function of a package: its name, and whether its first
+// statement calls needsBuild, the -short skip of a test that builds or runs
+// Go.
+type testDecl struct {
+	name       string
+	needsBuild bool
+}
+
+// readTestFunctions reads the Test functions of the package in dir and says
+// whether the package declares a Fuzz or Example function (-short runs those,
+// so fullTierOnly refuses such a package). It is the one reading of the
+// needsBuild-first fact: fullTierOnly reads it to give a package no fast
+// step, and the counted budget (fastTestCount) reads it to leave out of the
+// count a test whose -short run skips, because the fast tier runs nothing of
+// it.
+func readTestFunctions(dir string) (tests []testDecl, other bool, err error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	if err != nil {
+		return nil, false, err
+	}
 	fset := token.NewFileSet()
-	tests := 0
 	for _, file := range files {
 		f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
 		if err != nil {
-			return false, err
+			return nil, false, err
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -326,17 +353,13 @@ func fullTierOnly(dir string) (bool, error) {
 			name := fn.Name.Name
 			switch {
 			case strings.HasPrefix(name, "Fuzz"), strings.HasPrefix(name, "Example"):
-				return false, nil
-			case !strings.HasPrefix(name, "Test"):
-				continue
-			}
-			tests++
-			if fn.Body == nil || len(fn.Body.List) == 0 || !callsNeedsBuild(fn.Body.List[0]) {
-				return false, nil
+				other = true
+			case strings.HasPrefix(name, "Test"):
+				tests = append(tests, testDecl{name: name, needsBuild: fn.Body != nil && len(fn.Body.List) > 0 && callsNeedsBuild(fn.Body.List[0])})
 			}
 		}
 	}
-	return tests > 0, nil
+	return tests, other, nil
 }
 
 // callsNeedsBuild says whether the statement is a call of needsBuild, its

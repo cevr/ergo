@@ -78,6 +78,10 @@ func TestEvalEffectsAgreeWithModel(t *testing.T) {
 			}
 			b := DefaultBudget()
 			b.Steps = (res.Steps + int64(res.TotalCases) - 1) / int64(res.TotalCases)
+			// Only the law under test: the package pool gives the first
+			// obligation b.Steps for each of its cases (the others would
+			// spend the pool first).
+			b.Select = func(name string) bool { return name == res.Name }
 			cut, err := Run(pkg, b)
 			if err != nil {
 				t.Fatalf("seed %d: %v", seed, err)

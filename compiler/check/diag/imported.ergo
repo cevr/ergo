@@ -40,7 +40,7 @@ func ImportedMembers(s store.Store, k expr.Pkg) []Diag {
 		}
 		out = out.Append(Diag{File: file, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S104", Message: msg})
 	}
-	out
+	Sorted(out.Concat(authorityDiags(s, k)))
 }
 
 // reexported is whether the import path's alias directives make name the

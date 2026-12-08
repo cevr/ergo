@@ -91,6 +91,21 @@
 #      that each add a row to one testdata/mutants.json make the rows driver
 #      print on standard error, and a landing with --mode left out still lands,
 #      the log naming the derived mode
+#  25  reach-checker-is-built-from-the-trial: with the tools on and a cheap
+#      build seam, bin/ergo is built in the scratch checkout of the trial
+#      before the first line, and the importer check runs that binary (it sees
+#      a file only the head has), never the hub's bin/ergo
+#  26  reach-skips-a-deleted-package: a head that deletes a package gets no
+#      check line for it (the folder remains, without .ergo files), while the
+#      package importing it at the trial is still checked
+#  27  reach-red-at-the-base-is-not-held: a reach line red on the trial and
+#      red at the base too prints a KNOWN line and the pre-check passes; the
+#      landing is not held for a red it did not bring
+#  28  reach-kept-verdict-does-not-answer: a reach line that would take a kept
+#      verdict for an answer is red in both arms (the reach lines run with the
+#      law-verdict store off), so the base rerun of a red trial line is a run
+#      made the same way as the trial's, never a replay; the pre-check passes
+#      with one KNOWN line and no REFUSED
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -106,7 +121,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -210,6 +225,21 @@ mkhead_edit() {
     blob=$(printf '%s\n%s\n' "$text" "// dry: $name" | git -C "$T/hub" hash-object -w --stdin) || return 1
     GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --add --cacheinfo "100644,$blob,$f" || return 1
   done
+  tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || return 1
+  c=$(git -C "$T/hub" commit-tree "$tree" -p "$parent" -m "dry: $name") || return 1
+  git -C "$T/hub" update-ref "refs/heads/$name" "$c" || return 1
+  echo "$c"
+}
+
+# mkhead_rm NAME PARENT PATH...: a commit on PARENT deleting PATH, as the
+# hub's branch NAME; prints its hash.
+mkhead_rm() {
+  name=$1
+  parent=$2
+  shift 2
+  idx=$T/index.$name
+  GIT_INDEX_FILE=$idx git -C "$T/hub" read-tree "$parent" || return 1
+  GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --force-remove -- "$@" || return 1
   tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || return 1
   c=$(git -C "$T/hub" commit-tree "$tree" -p "$parent" -m "dry: $name") || return 1
   git -C "$T/hub" update-ref "refs/heads/$name" "$c" || return 1
@@ -1011,7 +1041,7 @@ case23() {
   # records the folder it ran in, which must be the scratch checkout.
   printf '%s\n' 'test -f dry-23-head-only.txt && [ "$(git rev-parse --show-toplevel)" = "$PWD" ] && [ "$PWD" != "$LAND_HUB" ] && printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-23"' >"$T/reach-23.line" ||
     { report 23 fail 'writing the reach line'; return; }
-  out=$(LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-23.line"' LAND_ERGO=/bin/true \
+  out=$(LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-23.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
     sh "$LAND" precheck --head "dry-23=$h" 2>&1)
   [ $? = 0 ] || { report 23 fail "the tools-on pre-check refused the reach line: $out"; return; }
   got=$(cat "$T/reach-23" 2>/dev/null)
@@ -1052,9 +1082,90 @@ case24() {
   report 24 ok "a landing with --mode left out derives ordinary from the trial tree alone: two heads adding rows make the rows driver print on standard error, the landing lands and its log names the mode"
 }
 
+case25() {
+  before=$(main_of)
+  h=$(mkhead dry-25 "$before" compiler/dry25/dry25.ergo 'func dry25() {}' dry-25-head-only.txt 'dry 25') ||
+    { report 25 fail 'mkhead'; return; }
+  # The cheap checker proves two things: it was built where a file only the
+  # trial has exists, and it prints the folder it runs in.
+  printf '%s\n' '#!/bin/sh' \
+    'test -f dry-25-head-only.txt || exit 1' \
+    'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-25"' >"$T/reach-25.ergo" ||
+    { report 25 fail 'writing the trial checker'; return; }
+  out=$(LAND_TOOLS=run LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-25.ergo" bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-25=$h" 2>&1)
+  [ $? = 0 ] || { report 25 fail "the pre-check refused the trial's checker: $out"; return; }
+  got=$(cat "$T/reach-25" 2>/dev/null)
+  [ -n "$got" ] || { report 25 fail "the trial's checker did not run: $out"; return; }
+  case $got in */tree) ;; *) report 25 fail "the checker ran in '$got', not the trial's checkout: $out"; return ;; esac
+  [ "$got" != "$T/hub" ] || { report 25 fail 'the checker is the hub checkout'; return; }
+  printf '%s\n' "$out" | grep -qF "CI=1 $got/bin/ergo check compiler/dry25" ||
+    { report 25 fail "the importer check does not name the trial's checker: $out"; return; }
+  [ ! -e "$T/hub/compiler/dry25" ] ||
+    { report 25 fail 'the head-only package was written into the hub'; return; }
+  report 25 ok "reach-checker-is-built-from-the-trial: bin/ergo is built in the scratch checkout of the trial before the first line; the importer check runs that binary, which sees the trial-only file, not the hub's"
+}
+
+case26() {
+  before=$(main_of)
+  h=$(mkhead_rm dry-26 "$before" compiler/fold/fold.ergo) || { report 26 fail 'mkhead_rm'; return; }
+  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
+  [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- CI=1 /bin/true check compiler/cmd/folddump (skipped: LAND_TOOLS=skip)' ||
+    { report 26 fail "the deleted package's importer is not checked: $out"; return; }
+  printf '%s\n' "$out" | grep -Eq 'check compiler/fold( |$)' &&
+    { report 26 fail "the deleted package is checked: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: no check' &&
+    { report 26 fail "the deleted package reached no check at all: $out"; return; }
+  report 26 ok "reach-skips-a-deleted-package: a head deleting a package (the folder left without .ergo files) names no check for it, while its importer at the trial is still checked"
+}
+
+case27() {
+  before=$(main_of)
+  h=$(mkhead dry-27 "$before" compiler/dry27/dry27.ergo 'func dry27() {}') || { report 27 fail 'mkhead'; return; }
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$T/reach-27.ergo" ||
+    { report 27 fail 'writing the red checker'; return; }
+  out=$(LAND_TOOLS=run LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-27=$h" 2>&1)
+  [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
+  n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
+  [ "$n" = 1 ] || { report 27 fail "the run prints $n KNOWN lines, want one: $out"; return; }
+  printf '%s\n' "$out" | grep -qF 'KNOWN reach (red at the base too): CI=1 ' &&
+    printf '%s\n' "$out" | grep -q 'check compiler/dry27' ||
+    { report 27 fail "the KNOWN line does not name the check: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^REFUSED' &&
+    { report 27 fail "a red at the base is still refused: $out"; return; }
+  report 27 ok "reach-red-at-the-base-is-not-held: a reach line red on the trial and red at the base too prints KNOWN and the pre-check passes, so a landing is not held for a red it did not bring"
+}
+
+case28() {
+  before=$(main_of)
+  h=$(mkhead dry-28 "$before" compiler/dry28/dry28.ergo 'func dry28() {}') || { report 28 fail 'mkhead'; return; }
+  # A verdict a run before this landing kept, in the store both runs see.
+  store=$T/reach-28-store
+  mkdir -p "$store" && : >"$store/verdict" || { report 28 fail 'seeding the kept verdict'; return; }
+  # The line keeps a verdict of its own and is red; a second run is red too
+  # unless it reads one. With the law store off (the lander's line
+  # environment) both runs are red and the line is KNOWN, not REFUSED.
+  printf '%s\n' 'd="${ERGO_CACHE:?}"; if [ "${ERGO_LAWCACHE:-on}" != off ] && [ -e "$d/verdict" ]; then exit 0; fi; : >"$d/verdict"; exit 1' >"$T/reach-28.line" ||
+    { report 28 fail 'writing the reach line'; return; }
+  out=$(ERGO_CACHE=$store LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-28.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
+    sh "$LAND" precheck --head "dry-28=$h" 2>&1)
+  [ $? = 0 ] || { report 28 fail "a kept verdict answered for the base: $out"; return; }
+  n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
+  [ "$n" = 1 ] || { report 28 fail "the run prints $n KNOWN lines, want one: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^== base:' ||
+    { report 28 fail "the line was not judged at the base: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^REFUSED' &&
+    { report 28 fail "a kept verdict still refuses the landing: $out"; return; }
+  report 28 ok "reach-kept-verdict-does-not-answer: a reach line runs with the law-verdict store off in both arms, so a verdict an earlier run or the trial's own run kept cannot answer for the base's rerun; both are judged red and the line is KNOWN"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

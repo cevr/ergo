@@ -1,0 +1,142 @@
+import compiler/nativert
+import compiler/nb2
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import fs
+import os
+import strings
+
+// A provider whose operations take it mut (docs/spec/types.md, Interface
+// assignability 6) lives in a cell its interface values share: an
+// operation's write is seen through every copy, after its value exit and
+// its failure exit alike, as Go's adapter over *P sees it.
+
+// cellNext is the next draw of a property's generator from r.
+func cellNext(r int) int { (r*31 + 17) % 9973 }
+
+// cellProgram is a program of seed's draws: a Buf provider of Log moved
+// into a cell by its interface value l, a copy k of l, adds of words on l
+// or k in the seed's order, then a take(t) that fails Over when t passes
+// the count; and the answer the same steps give folded over a plain
+// string and count (the reference model).
+func cellProgram(seed int) (string, string) {
+	let mut r = cellNext((seed%1000 + 1000) % 1000)
+	let mut lines = strings.NewBuilder()
+	let mut text = ""
+	let mut n = 0
+	let adds = r % 6
+	for _ in 0..adds {
+		r = cellNext(r)
+		let on = if r%2 == 0 { "l" } else { "k" }
+		let word = "w\(r % 10)"
+		// A third of the adds go through feed, which takes the value as a
+		// Sink, the operation type Log includes (narrowIface).
+		if r/2%3 == 0 {
+			lines.WriteString("\tfeed(\(on), \"\(word)\")\n")
+		} else {
+			lines.WriteString("\t\(on).add(\"\(word)\")\n")
+		}
+		text = text + word
+		n = n + 1
+	}
+	r = cellNext(r)
+	let t = r % (n + 3)
+	text = text + "!"
+	let want = if t > n { text + "/\(n) over \(n)" } else { text + "/\(n - t) \(n - t)" }
+	let src = "type Over { N int }\n\n" +
+		"type Sink {\n\tmut add(s string),\n}\n\n" +
+		"func feed(s Sink, w string) { s.add(w) }\n\n" +
+		"type Log {\n\t..Sink,\n\tmut take(t int) int fails Over,\n\ttext() string,\n}\n\n" +
+		"type Buf { s string, n int } implements Log\n\n" +
+		"func add(b mut Buf, s string) {\n\tb.s = b.s + s\n\tb.n = b.n + 1\n}\n\n" +
+		"func take(b mut Buf, t int) int fails Over {\n\tb.s = b.s + \"!\"\n\tif t > b.n {\n\t\treturn Over{b.n}\n\t}\n\tb.n = b.n - t\n\tb.n\n}\n\n" +
+		"func text(b Buf) string { b.s + \"/\\(b.n)\" }\n\n" +
+		"func Main(argc int) string {\n\tlet l Log = Buf{s: \"\", n: 0}\n\tlet k = l\n" + lines.String() +
+		"\tlet got = k.take(\(t)) catch { case Over as o: return l.text() + \" over \\(o.N)\" }\n" +
+		"\tl.text() + \" \\(got)\"\n}\n"
+	(src, want)
+}
+
+// CellProvidersShareTheirWrites: for programs of seeded add orders on two
+// copies of one interface value and a take that fails or not, the plain
+// interpreter, the counted interpreter (interp.CheckRC) and the counted
+// executable (leak checked) all give the reference model's answer. It
+// builds and runs an executable because the fact is the emitted method
+// thunk's write into the shared box and its counts, which no in-process
+// check observes.
+test CellProvidersShareTheirWrites {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onIfaceCompileHost {
+		let rt = try nativert.CompileRuntime()
+		for seed in 0..6 {
+			let (src, want) = cellProgram(seed)
+			let dir = "cellprov\(seed)"
+			try fs.Writes.MkdirAll(dir)
+			try fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\n")
+			try fs.Writes.WriteFile(dir+"/prog.ergo", src)
+			let p = try nb2.Compile(dir, "", []string{"."}, "prog", "Main")
+			let (res, obs) = interpRunObs(p)
+			let rcp = rc.Insert(p)
+			let rcWhy = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, res, "")
+			let (st, out, err) = try runNativeRC("cellprov\(seed).exe", rcp, rt, true)
+			let native = nativeObs(st, out, err, true)
+			// A failure names the seed, the source and each tier's answer.
+			assert (seed, src, obs, rcWhy, native) == (seed, src, "str:" + want, "", "str:" + want)
+		}
+	}
+}
+
+// cellUse is the op of kind k reading local 1, an OFuncRef of function 1
+// (kinds 0-2 read it as an interface operation or count it; the rest call,
+// move, return or close over it, or hold it as a provider).
+func cellUse(k int) mir.Ins {
+	let base = mir.Ins{Op: mir.ODup, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	match k {
+	case 0:
+		mir.Ins{..base, Op: mir.OIfaceMake, D: 2, A: 0, Xs: []int{1}}
+	case 1:
+		base
+	case 2:
+		mir.Ins{..base, Op: mir.ODrop}
+	case 3:
+		mir.Ins{..base, Op: mir.OCallClo, D: 2, Xs: []int{0}}
+	case 4:
+		mir.Ins{..base, Op: mir.OMove, D: 2}
+	case 5:
+		mir.Ins{..base, Op: mir.ORet}
+	case 6:
+		mir.Ins{..base, Op: mir.OIfaceMake, D: 2}
+	case _:
+		mir.Ins{..base, Op: mir.OClosure, D: 3, Xs: []int{0}}
+	}
+}
+
+// OnlyOperationsIsEveryUseAnOperation: of a program whose function 1
+// takes a mut parameter and whose entry makes an OFuncRef of it and reads
+// that local by a seeded list of ops, onlyOperations holds exactly when
+// every op reads it as an interface operation or counts it.
+law OnlyOperationsIsEveryUseAnOperation(seed int) {
+	let mut r = cellNext((seed%1000 + 1000) % 1000)
+	for _ in 0..16 {
+		r = cellNext(r)
+		let mut code = []mir.Ins{mir.Ins{Op: mir.OFuncRef, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}
+		let mut want = true
+		for _ in 0..(1 + r%4) {
+			r = cellNext(r)
+			let k = r % 8
+			want = want && k < 3
+			code = code.Append(cellUse(k))
+		}
+		let g = mir.Func{..mir.NewFunc("g", 1, []int{mir.TInt}, mir.TUnit, []int{}, []mir.Ins{}, 0), MutArgs: []bool{true}}
+		let f = mir.NewFunc("f", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TUnit, []int{}, code, 0)
+		let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f, g}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+		if onlyOperations(p, 1) != want {
+			return false
+		}
+	}
+	true
+}

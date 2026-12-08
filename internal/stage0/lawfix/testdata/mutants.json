@@ -164,12 +164,21 @@
       "killers": ["internal/stage0/lawfix:TestSuffixedTestFileLeftWithUnplacedTestIsNotRenamed"]
     },
     {
-      "name": "lawfix-anchor-without-file",
-      "origin": "wf10 LAWFIX",
+      "name": "lawfix-derive-anchor-unplaced",
+      "origin": "wf10 LAWFIX places-beside-derive",
       "file": "internal/stage0/lawfix/lawfix.go",
-      "from": "\t\tto := fileOf[main.Decl]\n\t\tif to == nil {\n\t\t\tres.Unplaced = append(res.Unplaced, fmt.Sprintf(\"%s %s is not placed (anchor %s has no file in this run)\", item.kind, item.name, declName(main.Decl)))\n\t\t\tcontinue\n\t\t}\n",
-      "to": "\t\tto := fileOf[main.Decl]\n",
-      "rule": "A law or test whose anchor is a declaration a content mapper generated (it has no file in the run) is reported not placed and stays where it is; the pass never dereferences a file it has no entry for (examples/regex, pattern_test.ergo).",
+      "from": "\t\t\tif h, ok := virtualHome[main.File]; ok {\n\t\t\t\tanchor, to = h.decl, h.file\n\t\t\t}",
+      "to": "\t\t\tif h, ok := virtualHome[main.File]; ok && false {\n\t\t\t\tanchor, to = h.decl, h.file\n\t\t\t}",
+      "rule": "A law or test whose anchor a content mapper generated goes beside the unexpanded type T derive declaration in a file of the run (examples/regex/pattern, pattern_test.ergo), never unplaced.",
+      "killers": ["internal/stage0/lawfix:TestPlacesBesideDeriveAnchor"]
+    },
+    {
+      "name": "lawfix-anchor-without-file",
+      "origin": "wf10 LAWFIX (places-beside-derive round 2)",
+      "file": "internal/stage0/lawfix/lawfix.go",
+      "from": "\t\tif to == nil {\n\t\t\tres.Unplaced = append(res.Unplaced, fmt.Sprintf(\"%s %s is not placed (anchor %s has no file in this run)\", item.kind, item.name, declName(main.Decl)))\n\t\t\tcontinue\n\t\t}\n\t\tput(anchor, item.decl)",
+      "to": "\t\tput(anchor, item.decl)",
+      "rule": "A law or test whose anchor has no file of the run (a partial run that leaves out the file with the type T derive declaration) is reported not placed and stays where it is; the pass never dereferences a file it has no entry for.",
       "killers": ["internal/stage0/lawfix:TestLawFixAnchorWithoutAFile"]
     }
   ]

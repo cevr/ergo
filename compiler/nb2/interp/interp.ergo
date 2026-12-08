@@ -285,6 +285,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 					ls[ins.D] = got.V
 				}
 			} else {
+				if ins.Op == mir.OIfaceCall && got.Kind != RDefect {
+					cellBack(m, ls[ins.A], kfn, got)
+				}
 				let s = callOut(m, f, ins, &ls, kfn, got)
 				if s.Ret {
 					return s.R
@@ -536,8 +539,18 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			if ins.D >= 0 {
 				ls[ins.D] = r
 			}
+		} else if op == mir.OIfaceMake && takesCell(m.P.Funcs, ls, ins.Xs) {
+			let mut xs = []V{newCell(m, f.Locals[ins.A], ls[ins.A])}
+			for x in ins.Xs {
+				xs = xs.Append(ls[x])
+			}
+			ls[ins.D] = V{..unit(), N: f.Locals[ins.A], Xs: xs}
+		} else if op == mir.OIfaceData && cellOf(m.P.Funcs, ls[ins.A]) >= 0 {
+			ls[ins.D] = m.cells[cellOf(m.P.Funcs, ls[ins.A])]
 		} else if op == mir.OCallClo || op == mir.OIfaceCall {
-			let (fn, lead) = callee(m, f, ins, ls)
+			let (fn, lead0) = callee(m, f, ins, ls)
+			let c = if op == mir.OIfaceCall { cellOf(m.P.Funcs, ls[ins.A]) } else { -1 }
+			let lead = if c >= 0 { []V{m.cells[c]} } else { lead0 }
 			if fn < 0 {
 				return defect("nb2 interp: no operation \(ins.S)")
 			}
@@ -1013,4 +1026,49 @@ law FloatsConvertToIntegersAsErgoDoes() {
 	let z = 0.0
 	let nan = z / z
 	to(i8, 300.0) == 127 && to(i8, -300.0) == -128 && to(u8, 300.0) == 255 && to(u8, -300.0) == 0 && to(i16, 1e6) == 32767 && to(i8, -2.9) == -2 && to(i8, nan) == 0 && to(u8, nan) == 0 && to(u64, nan) == 0 && to(u64, 1e30) == -1 && to(u64, -1.0) == 0 && to(u64, 1.5e19) == -3446744073709551616
+}
+
+// A provider whose operations take it mut (docs/spec/types.md, Interface
+// assignability 6) moves into a cell of the machine (newCell) when it
+// becomes an interface value: the value holds the cell's handle where it
+// would hold the provider, so every copy of the value names the one cell,
+// an operation's call takes the provider the cell holds and writes back
+// the receiver it ended with (cellBack), and OIfaceData reads the cell.
+
+// takesCell is whether one of the functions in locals xs (an OIfaceMake's
+// operations) takes its receiver mut.
+func takesCell(fs []mir.Func, ls []V, xs []int) bool {
+	for x in xs {
+		if mutRecv(fs, ls[x].N) {
+			return true
+		}
+	}
+	false
+}
+
+// mutRecv is whether function fn takes its first parameter mut.
+func mutRecv(fs []mir.Func, fn int) bool {
+	fn >= 0 && fn < fs.Len() && fs[fn].MutArgs.Len() > 0 && fs[fn].MutArgs[0]
+}
+
+// cellOf is the cell an interface value v holds its provider in, -1 when
+// it holds the provider itself.
+func cellOf(fs []mir.Func, v V) int {
+	let xs = xsOf(v)
+	for k, x in xs {
+		if k > 0 && mutRecv(fs, x.N) {
+			return xs[0].N - 1
+		}
+	}
+	-1
+}
+
+// cellBack writes the receiver r's call of fn ended with into the cell of
+// v, the interface value it was called on, after its value exit and its
+// failure exit alike.
+func cellBack(m mut Machine, v V, fn int, r Result) {
+	let c = cellOf(m.P.Funcs, v)
+	if c >= 0 && mutRecv(m.P.Funcs, fn) && r.Muts.Len() > 0 {
+		m.cells[c] = r.Muts[0]
+	}
 }

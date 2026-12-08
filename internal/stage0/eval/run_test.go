@@ -33,11 +33,12 @@ func checkedNamed(t *testing.T, name, src string) *check.Package {
 // the faulting expression's site, and the later tests and laws run
 // (runtime.md, Tests 3; decisions.md, Owner direction 2026-12-06); a
 // defect while the package initializes stops the run and every obligation
-// after it is reported not run; a loop that never ends exhausts its step
-// budget and is incomplete, never passed, and the obligations after it run
-// with a whole budget each. Mutants: eval-defect-runs-later (a body defect
-// stops the run again), fuel-ignored (the loop never ends: the test's
-// deadline kills it), budget-shared.
+// after it is reported not run; a loop that never ends exhausts the
+// package's step pool and is incomplete, never passed, and each later
+// obligation gets the pool's one remaining step and is incomplete too
+// (the package pool of an evaluation with no later tier). Mutants:
+// eval-defect-runs-later (a body defect stops the run again), fuel-ignored
+// (the loop never ends: the test's deadline kills it), budget-shared.
 func TestRunStopsTheRun(t *testing.T) {
 	pkg := checkedNamed(t, "main.ergo", `func half(x int) int { x / x }
 
@@ -121,7 +122,7 @@ func Same(n int) int { n }
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []Status{Incomplete, Passed, Passed}
+	want = []Status{Incomplete, Incomplete, Incomplete}
 	for i, res := range rep.Results {
 		if i >= len(want) || res.Status != want[i] {
 			t.Fatalf("results %+v, want statuses %v", rep.Results, want)
@@ -129,6 +130,12 @@ func Same(n int) int { n }
 		if res.Steps > rep.Limit*int64(max(1, res.TotalCases)) {
 			t.Fatalf("%s used %d steps of %d for each of %d cases", res.Name, res.Steps, rep.Limit, res.TotalCases)
 		}
+	}
+	// The pool is spent by Forever: each later obligation gets the one
+	// step it has left, not the whole budget again (begin resets the
+	// obligation's start; mutant budget-shared).
+	if got := rep.Results[1].Steps; got != 1 {
+		t.Fatalf("After used %d steps, want the pool's one remaining step", got)
 	}
 
 }

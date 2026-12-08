@@ -191,8 +191,13 @@ type Finding {
 	Message string,
 	// Instead states the recommended action.
 	Instead string,
-	// File is the module-relative path where the finding stands.
+	// File is the path where the finding stands, relative to the root of
+	// Module when Module is set.
 	File string,
+	// Module is the name of the module File is relative to, set for a
+	// source-rule finding whose file, alone, names no one module; empty
+	// when File is the run's display path.
+	Module string,
 	// Offset is the zero-based byte offset of the finding span.
 	Offset int,
 	// Length is the byte length of the finding span.
@@ -385,6 +390,7 @@ func EmptyFinding() Finding {
 		Message:      "",
 		Instead:      "",
 		File:         "",
+		Module:       "",
 		Offset:       0,
 		Length:       0,
 		Line:         0,

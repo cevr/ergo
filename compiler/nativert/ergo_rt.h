@@ -748,6 +748,45 @@ typedef struct {
 } ErgoExecRun;
 ErgoExecRun ergo_exec_run(const uint8_t *p, int64_t n);
 
+/* std exec's host primitives past Run (ergo_exec.c; their Go twins are
+   runtime/v1/exec's ExecHost*). A result's fields lie as the tuple's in
+   compiler/nb2's mir: each at its natural alignment, a bool one byte. */
+ErgoExecRun ergo_exec_run_in(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n);
+typedef struct {
+    int64_t pid, start, kind, errnum, which;
+} ErgoExecSpawn;
+ErgoExecSpawn ergo_exec_spawn(const uint8_t *p, int64_t n);
+int64_t ergo_exec_alive(int64_t pid, int64_t start);
+void ergo_exec_kill(int64_t pid, int64_t start, int64_t grace);
+typedef struct {
+    int64_t kind, status, signal;
+    bool not_child;
+    ErgoStr reason;
+} ErgoExecOutcome;
+ErgoExecOutcome ergo_exec_poll_detached(int64_t pid, int64_t start);
+ErgoExecOutcome ergo_exec_wait_detached(int64_t pid, int64_t start);
+typedef struct {
+    int64_t kind, errnum;
+} ErgoExecReplace;
+ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n);
+
+/* std term's host primitives (ergo_os.c; runtime/v1 term.go and
+   runtime/v1/signal term.go have their Go twins). */
+int64_t ergo_term_enter(int64_t mode);
+void ergo_term_leave(void);
+typedef struct {
+    int64_t cols, rows;
+    bool ok;
+} ErgoTermSize;
+ErgoTermSize ergo_term_size(int64_t fd);
+void ergo_term_drop(int64_t n);
+typedef struct {
+    ErgoStr bytes;
+    bool end, resized;
+    int64_t err;
+} ErgoTermPeek;
+ErgoTermPeek ergo_term_peek(int64_t have);
+
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096
 
