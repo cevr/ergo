@@ -28,11 +28,14 @@ import compiler/check/bind
 import compiler/check/diag
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/task
 import compiler/check/types
 import compiler/contentmap
 import compiler/driver
 import compiler/syntax
+import filepath
 import fs
+import fstest
 import io
 import json
 import option
@@ -67,19 +70,158 @@ func isSome[T](o option.Option[T]) bool {
 	}
 }
 
-// specUnit is the package sp names, its inline derives expanded
-// (contentmap.ExpandUnit): the generated files join it after its own.
-func specUnit(sp spec, std string) modcheck.Expanded fails os.Exit needs fs.Files {
+func absPath(wd string, p string) string {
+	if wd == "" || filepath.IsAbs(p) { p } else { filepath.AbsFrom(wd, p) }
+}
+
+func bootTables(std string, threads int) load.Tables needs fs.Files {
+	if std == "" {
+		return load.TablesOf("", "")
+	}
+	let mut units = []load.Unit{}
+	for bPath in []string{"collections", "option", "core", "prelude"} {
+		match modcheck.BootstrapUnit(std, bPath) {
+		case option.Some{bu}:
+			units = units.Append(bu)
+		case option.None:
+		}
+	}
+	let (_, pext, pforeign) = modcheck.Bootstrapped(units, threads)
+	load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}
+}
+
+type bootCache { set bool, tab load.Tables }
+
+func getBoot(std string, threads int, cached mut bootCache) load.Tables needs fs.Files {
+	if (*cached).set {
+		return (*cached).tab
+	}
+	let t = bootTables(std, threads)
+	*cached = bootCache{set: true, tab: t}
+	t
+}
+
+type importSite { path string, offset int, length int, line int, column int }
+
+func importSites(p syntax.Parsed, src string) []importSite {
+	if p.Failed {
+		return []importSite{}
+	}
+	let lines = syntax.LinesOf(src)
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	let mut out = []importSite{}
+	for k in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, k)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let sp = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, sp) != syntax.KImportSpec {
+			continue
+		}
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, syntax.ImportSpecOf(p.Tree, sp).Path))
+		if j < 0 {
+			continue
+		}
+		let at = syntax.NodePos(p, sp)
+		let pos = syntax.PositionOf(lines, at)
+		out = out.Append(importSite{path: strings.TrimRight(strings.TrimLeft(syntax.TokText(p, j), "\""), "\""), offset: at, length: syntax.NodeEnd(p, sp) - at, line: pos.Line, column: pos.Column})
+	}
+	out
+}
+
+func hasAssetImports(m driver.AssetModule, files []bind.File) bool needs fs.Files {
+	for imp in bind.Imports(files) {
+		if driver.IsAssetImport(m, imp) {
+			return true
+		}
+	}
+	false
+}
+
+func assetModuleOf(dir string, cache mut Map[string, driver.AssetModule]) driver.AssetModule needs fs.Files {
+	match (*cache).Get(dir) {
+	case option.Some{m}:
+		m
+	case option.None:
+		let none = driver.AssetModule{Dir: "", Name: "", Maps: []driver.MapRule{}}
+		let m = driver.AssetModuleOf(dir) catch { case driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: none }
+		(*cache)[dir] = m
+		m
+	}
+}
+
+func mapSpecAssets(pkgPath string, pkgDir string, m driver.AssetModule, files []bind.File, paths []string, srcs []string, std string, tab load.Tables) []load.Unit needs fs.Files | modcheck.Expander {
+	if std == "" || files.Len() == 0 || !hasAssetImports(m, files) {
+		return []load.Unit{}
+	}
+	let mut out = []load.Unit{}
+	let mut canonOf = Map[string, string]{}
+	let modOpt = load.ModuleOf(pkgDir)
+	for i, f in files {
+		for site in importSites(f.Parsed, srcs[i]) {
+			if !driver.IsAssetImport(m, site.path) {
+				continue
+			}
+			let importFile = filepath.Rel(m.Dir, paths[i]) catch { case filepath.NotRelative: paths[i] }
+			let found = driver.DiscoverAsset(driver.DiscoverRequest{ModRoot: m.Dir, ModName: m.Name, PackageDir: pkgDir, PackagePath: pkgPath, ImportPath: site.path, Rules: m.Maps}) catch {
+			case driver.DiscoveryProblem:
+				continue
+			}
+			match canonOf.Get(site.path) {
+			case option.Some{canon}:
+				let _ = canon
+				continue
+			case option.None:
+			}
+			canonOf[site.path] = found.CanonPath
+			let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, modOpt, std)
+			let asset = modcheck.Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab}
+			let x = modcheck.Expander.MapAsset(asset, imported)
+			if !x.Ok {
+				continue
+			}
+			let gen = found.AbsPath + ".ergo"
+			out = out.Append(load.Unit{
+				Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: driver.AssetStem(found.RelPath), PkgPath: found.CanonPath},
+				Files: []bind.File{bind.File{Name: base(gen), Parsed: syntax.Parse(x.Source)}},
+				Paths: []string{gen},
+				Path:  site.path,
+				Dir:   filepath.Dir(found.AbsPath),
+			})
+		}
+	}
+	out
+}
+
+type expandedSpec { expanded modcheck.Expanded, mapped []load.Unit }
+
+// specUnit is the package sp names, its file assets mapped and its
+// inline derives expanded (modcheck.ExpandUnit): the generated files
+// join it after its own.
+func specUnit(sp spec, std string, wd string, threads int, boot mut bootCache, mods mut Map[string, driver.AssetModule]) expandedSpec fails os.Exit needs fs.Files | modcheck.Expander {
 	let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 	let mut files = []bind.File{}
 	let mut srcs = []string{}
+	let mut paths = []string{}
 	for path in sp.files {
 		let src = try read(path)
 		srcs = srcs.Append(src)
+		paths = paths.Append(absPath(wd, path))
 		files = files.Append(bind.File{Name: base(path), Parsed: syntax.Parse(src)})
 	}
-	let dir = if sp.files.Len() > 0 { load.Dir(sp.files[0]) } else { "." }
-	contentmap.ExpandUnit(load.Unit{Tab: tab, Files: files, Paths: sp.files, Path: sp.path, Dir: dir}, srcs, std)
+	let dir = if paths.Len() > 0 { load.Dir(paths[0]) } else { "." }
+	let am = assetModuleOf(dir, mods)
+	let hasAssets = std != "" && hasAssetImports(am, files)
+	let needsExpand = std != "" && (hasAssets || modcheck.HasInlineDerive(files))
+	if !needsExpand {
+		return expandedSpec{expanded: modcheck.Unexpanded(load.Unit{Tab: tab, Files: files, Paths: paths, Path: sp.path, Dir: dir}, srcs), mapped: []load.Unit{}}
+	}
+	let btab = getBoot(std, threads, boot)
+	let mapped = mapSpecAssets(sp.path, dir, am, files, paths, srcs, std, btab)
+	let expandTab = if tab.Ext.Len() == 0 && tab.Foreign.Len() == 0 { btab } else { tab }
+	let x = modcheck.ExpandUnit(load.Unit{Tab: expandTab, Files: files, Paths: paths, Path: sp.path, Dir: dir}, srcs, std, mapped)
+	expandedSpec{expanded: modcheck.Expanded{..x, Unit: load.Unit{..x.Unit, Tab: tab}}, mapped: mapped}
 }
 
 func needsOutside(ims []string, held Map[string, bool]) bool {
@@ -270,7 +412,7 @@ func dropSchedule(waves [][]int, last []int) [][]int {
 	dropAt
 }
 
-func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander {
+func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander | os.Process {
 	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET..."}
 	let mut std = ""
 	let mut threads = 1
@@ -313,13 +455,19 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 			paths = paths.Append(g[0])
 		}
 	}
+	let wd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
+	io.Stdout.Print(try checkCorpus(specs, paths, std, threads, derived, wd))
+}
+
+func checkCorpus(specs []spec, paths []string, std string, threads int, derived bool, wd string) string fails os.Exit needs fs.Files | modcheck.Expander {
+	let mut boot = bootCache{set: false, tab: load.TablesOf("", "")}
+	let mut mods = Map[string, driver.AssetModule]{}
 	if derived {
 		let mut b = strings.NewBuilder()
 		for i, sp in specs {
-			b.WriteString(derivedOf(i, try specUnit(sp, std)))
+			b.WriteString(derivedOf(i, (try specUnit(sp, std, wd, threads, &boot, &mods)).expanded))
 		}
-		io.Stdout.Print(b.String())
-		return
+		return b.String()
 	}
 	let mut held = paths
 	let mut heldSet = Map[string, bool]{}
@@ -329,21 +477,55 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 	let mut imports = [][]string{}
 	let mut outside = []types.Iface{}
 	let mut outsideArts = Map[string, option.Option[load.Art]]{}
+	let mut cached = []option.Option[expandedSpec]{}
+	let mut mappedKnown = Map[string, bool]{}
+	let mut mappedPaths = []string{}
 	for sp in specs {
 		let mut files = []bind.File{}
+		let mut srcs = []string{}
+		let mut fpaths = []string{}
 		for path in sp.files {
-			files = files.Append(bind.File{Name: base(path), Parsed: syntax.Parse(try read(path))})
+			let src = try read(path)
+			srcs = srcs.Append(src)
+			fpaths = fpaths.Append(absPath(wd, path))
+			files = files.Append(bind.File{Name: base(path), Parsed: syntax.Parse(src)})
 		}
-		let ims = bind.Imports(files)
+		let dir = if fpaths.Len() > 0 { load.Dir(fpaths[0]) } else { "." }
+		let am = assetModuleOf(dir, &mods)
+		let hasAssets = std != "" && hasAssetImports(am, files)
+		let needsExpand = std != "" && (hasAssets || modcheck.HasInlineDerive(files))
+		let mut ims = bind.Imports(files)
+		let mut extraReads = []string{}
+		if needsExpand {
+			let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
+			let btab = getBoot(std, threads, &boot)
+			let mapped = mapSpecAssets(sp.path, dir, am, files, fpaths, srcs, std, btab)
+			let expandTab = if tab.Ext.Len() == 0 && tab.Foreign.Len() == 0 { btab } else { tab }
+			let x0 = modcheck.ExpandUnit(load.Unit{Tab: expandTab, Files: files, Paths: fpaths, Path: sp.path, Dir: dir}, srcs, std, mapped)
+			let es = expandedSpec{expanded: modcheck.Expanded{..x0, Unit: load.Unit{..x0.Unit, Tab: tab}}, mapped: mapped}
+			cached = cached.Append(option.Some{es})
+			ims = bind.Imports(es.expanded.Unit.Files)
+			for mu in mapped {
+				if !isSome(mappedKnown.Get(mu.Path)) {
+					mappedKnown[mu.Path] = true
+					mappedPaths = mappedPaths.Append(mu.Path)
+				}
+				for r in load.TypingPaths(mu.Path, bind.Imports(mu.Files)) {
+					extraReads = extraReads.Append(r)
+				}
+			}
+		} else {
+			cached = cached.Append(option.None)
+		}
 		imports = imports.Append(ims)
 		// The prelude and the bases are read as every package is typed,
 		// whether the manifest names them or not (load.TypingPaths).
-		let reads = load.TypingPaths(sp.path, ims)
+		let reads = load.TypingPaths(sp.path, ims).Concat(extraReads)
 		if std != "" && needsOutside(reads, heldSet) {
 			let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
-			let dir = if sp.files.Len() > 0 { load.Dir(sp.files[0]) } else { "." }
+			let outTab = if tab.Ext.Len() == 0 && tab.Foreign.Len() == 0 { getBoot(std, threads, &boot) } else { tab }
 			let prev = held.Len()
-			let (h, o, a) = load.OutsideArts(reads, dir, tab, held, outside, outsideArts, std, threads)
+			let (h, o, a) = load.OutsideArts(reads, dir, outTab, held, outside, outsideArts, std, threads)
 			held = h
 			outside = o
 			outsideArts = a
@@ -359,16 +541,35 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 	for x in outside {
 		known[x.Path] = true
 	}
+	for p in mappedPaths {
+		known[p] = true
+	}
 	let plan = load.PlanOf(paths, imports)
 	if plan.Whole {
 		let mut units = []load.Unit{}
 		let mut xs = []modcheck.Expanded{}
-		for sp in specs {
-			let x = try specUnit(sp, std)
-			units = units.Append(x.Unit)
-			xs = xs.Append(x)
+		let mut allMapped = []load.Unit{}
+		let mut seenMapped = Map[string, bool]{}
+		for i, sp in specs {
+			let es = match cached[i] {
+			case option.Some{v}:
+				v
+			case option.None:
+				try specUnit(sp, std, wd, threads, &boot, &mods)
+			}
+			units = units.Append(es.expanded.Unit)
+			xs = xs.Append(es.expanded)
+			for mu in es.mapped {
+				if !isSome(seenMapped.Get(mu.Path)) {
+					seenMapped[mu.Path] = true
+					allMapped = allMapped.Append(mu)
+				}
+			}
 		}
 		let n = units.Len()
+		for mu in allMapped {
+			units = units.Append(mu)
+		}
 		for u in load.OutsideUnits(units, std) {
 			units = units.Append(u)
 		}
@@ -396,8 +597,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 			let d = load.TypeAt(p, i)
 			b.WriteString(dumpOne(i, xs[at], missingOf(imports[at], known), d, deps))
 		}
-		io.Stdout.Print(b.String())
-		return
+		return b.String()
 	}
 	let dropAt = dropSchedule(plan.Waves, plan.Last)
 	let mut arts = Map[string, option.Option[load.Art]]{}
@@ -418,12 +618,25 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 	let mut blocks = slices.Repeat([]string{""}, specs.Len())
 	for w, wave in plan.Waves {
 		for i in wave {
-			let x = try specUnit(specs[i], std)
+			let es = match cached[i] {
+			case option.Some{v}:
+				v
+			case option.None:
+				try specUnit(specs[i], std, wd, threads, &boot, &mods)
+			}
+			let x = es.expanded
 			let u = x.Unit
 			let keep = plan.Last[i] >= 0
 			let path = u.Path
-			let st = load.Step(u, load.WithOutside(u.Path, u.Files, arts, outsideArts), outside, threads, keep)
-			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, resDeps)
+			let mut stepArts = arts
+			let mut stepDeps = resDeps
+			for mu in es.mapped {
+				let mst = load.Step(mu, load.WithOutside(mu.Path, mu.Files, stepArts, outsideArts), outside, threads, true)
+				stepArts[mu.Path] = mst.A
+				stepDeps[mu.Path] = diag.Resources(mst.T.S, mst.T.K, stepDeps)
+			}
+			let st = load.Step(u, load.WithOutside(u.Path, u.Files, stepArts, outsideArts), outside, threads, keep)
+			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, stepDeps)
 			match st.A {
 			case option.Some{Value: a}:
 				arts[path] = option.Some[load.Art]{Value: a}
@@ -444,7 +657,96 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 	for block in blocks {
 		b.WriteString(block)
 	}
-	io.Stdout.Print(b.String())
+	b.String()
+}
+
+// assetDeriver is a test modcheck.Expander that maps each asset to "let V = <bytes>"
+// and expands "type T derive ..." to a discard plus "func Derived() int { <pkg>.V }"
+// for each mapped package handed to Expand.
+type assetDeriver {} implements modcheck.Expander
+
+func Expand(_ assetDeriver, u load.Unit, srcs []string, _ []task.Package, mapped []load.Unit) modcheck.Expanded {
+	let mut x = modcheck.Unexpanded(u, srcs)
+	let mut files = []bind.File{}
+	for i, f in u.Files {
+		x.Srcs[i] = strings.ReplaceAll(srcs[i], "type T derive ", "let _ =       ")
+		files = files.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(x.Srcs[i])})
+	}
+	for m in mapped {
+		let src = "import " + m.Path + "\n\nfunc Derived() int { " + m.Tab.PkgName + ".V }\n"
+		files = files.Append(bind.File{Name: "derived.ergo", Parsed: syntax.Parse(src)})
+		x.Srcs = x.Srcs.Append(src)
+		x.Unit.Paths = x.Unit.Paths.Append("derived.ergo")
+		x.Gen = x.Gen.Append(modcheck.Generated{Target: "T", Source: src, At: func(_ int, _ int, code string, message string) diag.Diag { diag.Diag{File: 0, Offset: 0, Length: 0, Code: code, Message: message} }})
+	}
+	x.Unit.Files = files
+	x
+}
+
+func MapAsset(_ assetDeriver, a modcheck.Asset, _ []task.Package) modcheck.MappedAsset {
+	let none = modcheck.Finding{Code: "", File: a.Import, Line: a.Line, Column: a.Column, Length: a.Length, Message: ""}
+	modcheck.MappedAsset{Ok: true, Source: "let V = " + a.Found.Bytes.Text() + "\n", Findings: []modcheck.Finding{}, At: func(_ int, _ int, _ string, _ string) modcheck.Finding { none }}
+}
+
+// SpecUnitMapsAndExpandsFileAssets: specUnit maps the package's imported file
+// assets and hands them to ExpandUnit so an inline derive sees them.
+law SpecUnitMapsAndExpandsFileAssets(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/app/vals"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/vals/n.num", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\nmap app/vals/*.num sample/m.Map\n",
+		"",
+		"",
+		"",
+		"",
+		"\(n)",
+		"import ./vals/n.num\n\ntype T derive n.V\n\nlet W = Derived() + n.V\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
+	let mut boot = bootCache{set: false, tab: load.TablesOf("", "")}
+	let mut mods = Map[string, driver.AssetModule]{}
+	let x = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+		(specUnit(sp, "/std", "", 1, &boot, &mods) catch { case os.Exit: return false }).expanded
+	}
+	x.Diags.Len() == 0 && x.Gen.Len() == 1
+}
+
+// CorpusChecksMappedAssetClean: checkCorpus maps imported file assets,
+// expands inline derives with them, and loads them for type-checking
+// so the package checks with no unknown package or derive error.
+test CorpusChecksMappedAssetClean {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/app/vals"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/vals/n.num", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\nmap app/vals/*.num sample/m.Map\n",
+		"",
+		"",
+		"",
+		"",
+		"7",
+		"import ./vals/n.num\n\ntype T derive n.V\n\nlet W = Derived() + n.V\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
+	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, "") catch {
+		case os.Exit:
+			assert false
+			""
+		}
+	}
+	assert out == "@pkg 0\n"
 }
 
 func main() fails os.Exit needs os.Ambient {
