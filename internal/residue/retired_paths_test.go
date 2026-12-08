@@ -49,14 +49,15 @@ func retiredAt(s, old string) []int {
 // (docs/decisions.md, changelogs), the move's own table and this list.
 func retiredKept(name string) bool {
 	return name == "docs/decisions.md" || strings.HasPrefix(path.Base(name), "CHANGELOG") ||
-		name == "scripts/reorg/layout.table" || name == "internal/residue/testdata/retired-paths.txt"
+		name == "internal/residue/testdata/retired-paths.txt"
 }
 
-// TestNoRetiredPathIsNamed holds the layout move (docs/specs/repo-layout.md):
-// once scripts/reorg has moved a folder or the module path, no tracked
-// file names the old one, so a lane that merged an unmoved file or wrote
-// an old path by hand is caught. The list is written by the move; before
-// it, the list holds no path and the test says so.
+// TestNoRetiredPathIsNamed holds the layout move and later retirements
+// (docs/specs/repo-layout.md): once a path is retired, no tracked file
+// names the old one, so a lane that merged an unmoved file or wrote an
+// old path by hand is caught. The list is written by the move and by a
+// retirement; before the first, the list holds no path and the test says
+// so.
 func TestNoRetiredPathIsNamed(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -96,7 +97,7 @@ func TestNoRetiredPathIsNamed(t *testing.T) {
 		s := string(text)
 		for _, old := range retired {
 			for _, at := range retiredAt(s, old) {
-				t.Errorf("%s:%d names the retired path %s; write its new path (scripts/reorg/layout.table)", name, 1+strings.Count(s[:at], "\n"), old)
+				t.Errorf("%s:%d names the retired path %s; see internal/residue/testdata/retired-paths.txt", name, 1+strings.Count(s[:at], "\n"), old)
 			}
 		}
 	}
