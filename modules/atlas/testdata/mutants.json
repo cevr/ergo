@@ -4863,6 +4863,18 @@
       "killers": [
         "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
       ]
+    },
+    {
+      "name": "atlas-direct-prefix-fake-clock",
+      "origin": "ATLAS-DIRECT-FROZEN-PREFIX",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "\t\tlet turnNow = TurnNowMs()\n",
+      "to": "\t\tlet turnNow = int64(initTools.NowMs) + int64(st.Turns*100)\n",
+      "rule": "Each turn's stamp is one read of the session clock, so TurnAtMs records real elapsed gaps; a synthetic per-turn step from the tool state erases them.",
+      "killers": [
+        "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
+      ]
     }
   ]
 }

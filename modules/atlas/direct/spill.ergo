@@ -8,6 +8,7 @@ import github.com/cevr/ergo/modules/atlas/tools
 import llm
 import llm/memory
 import strings
+import time
 
 // ResultCap is the most bytes of one tool result the loop delivers inline, as the provider's adapter declares it, or why there is no cap.
 type ResultCap = CapBytes{N int} | Uncapped{Why string}
@@ -267,7 +268,7 @@ func loopSpillsWithinBudget() bool {
 	})
 	let base = DefaultDirectConfig("/repo", adapter.AnthropicDirect, false, adapter.ModeAutoEdit)
 	let cfg = DirectConfig{..base, ResultCap: CapBytes{N: 1024}, SpillDir: "/repo/.spill", SpillBudget: big.Len() + big.Len()/2}
-	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model } {
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		fs.Writes.WriteFile("/repo/big.txt", big) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return false

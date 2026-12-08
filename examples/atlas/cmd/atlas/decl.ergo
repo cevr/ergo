@@ -5,6 +5,7 @@ import exec
 import fs
 import fstest
 import github.com/cevr/ergo/modules/atlas/adapter
+import loop github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
@@ -19,6 +20,7 @@ import option
 import os
 import strings
 import sync
+import time
 
 func declSource() string {
 	"func Parse(text string) int {\n\tlet n = text.Len()\n\tn + 1\n}\n\nfunc Render(n int) string {\n\tlet s = \"value\"\n\ts\n}\n"
@@ -92,6 +94,7 @@ func runDeclDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreig
 		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		time.Clock:       loop.NewStepClock(now, int64(100)),
 	} {
 		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-4", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-4")) catch {
 		case direct.DirectProviderError:

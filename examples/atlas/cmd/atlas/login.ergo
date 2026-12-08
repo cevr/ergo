@@ -12,6 +12,7 @@ import io
 import option
 import os
 import strings
+import time
 
 // keysPathOf is the credential store of a store at path: beside it, as <path>.keys; none for a memory store.
 func keysPathOf(path string) string {
@@ -32,28 +33,33 @@ func gatewayLimits() http.Limits {
 	http.Limits{MaxBodyBytes: 33554432, MaxHeaderBytes: 65536, IdleTimeout: 90s, ReadHeaderTimeout: 120s, ReadBodyTimeout: 600s}
 }
 
+// noLiveNets is a process with no live gateway, on the process clock: every live thread is refused, and any scripted turn still stamps in real time.
+func noLiveNets() unitrun.LiveNets needs os.Ambient {
+	unitrun.LiveNets{Nets: Map[string, unitrun.LiveNet]{}, Clock: time.NewHost()}
+}
+
 // liveNetsOf are the live gateways of the families keys has a key for, made now (a process may dial only from its start): each a Net that holds its key, which no turn reads.
 func liveNetsOf(keys credential.Keys) unitrun.LiveNets needs os.Ambient {
 	let mut nets = Map[string, unitrun.LiveNet]{}
 	let key = keys.Get("opencode-go") catch {
 	case credential.KeysFailed:
-		return unitrun.NoLiveNets()
+		return noLiveNets()
 	}
 	match key {
 	case option.Some[config.Redacted[string]] as k:
 		let auth = direct.BearerAuth{Token: k.Value}
 		let pol = direct.ValidateEndpointPolicy(direct.EndpointSpec{Driver: adapter.OpenCodeGoDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []direct.EnvEntry{}, ChatGPTAccountID: option.None, Gate: direct.DefaultOfficialSupportGate()}) catch {
 		case direct.DirectProviderError:
-			return unitrun.NoLiveNets()
+			return noLiveNets()
 		}
 		let net = direct.NewLiveHTTPClient(pol, session.AccountID("opencode-go"), auth, gatewayLimits()) catch {
 		case direct.DirectProviderError, http.InvalidClient, http.InvalidLimits:
-			return unitrun.NoLiveNets()
+			return noLiveNets()
 		}
 		nets = nets.Put("opencode-go", unitrun.LiveNet{Net: net, Auth: auth})
 	case option.None:
 	}
-	unitrun.LiveNets{Nets: nets}
+	unitrun.LiveNets{Nets: nets, Clock: time.NewHost()}
 }
 
 func runLogin(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
