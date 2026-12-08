@@ -27,12 +27,12 @@ func TestWorkerHoldsOneLiveVM(t *testing.T) {
 		t.Skipf("no worker at %s (%v); build it with native/build_worker.sh", bin, err)
 	}
 	in := strings.Join([]string{
-		`{"t":"open","session":"s","clock":0,"seed":1}`,
-		`{"t":"eval","cell":"a","code":"y = 1","tools":[]}`,
-		`{"t":"eval","cell":"b","code":"local v = tools.echo({}) return y + v","tools":["echo"]}`,
-		`{"t":"eval","cell":"c","code":"y = 10 print({}) return y","tools":[]}`,
-		`{"t":"result","call":"k1","ok":true,"value":5}`,
-		`{"t":"close"}`,
+		`{"type":"open","session":"s","limits":{"computeMs":1,"outputChars":1},"clock":0,"seed":1}`,
+		`{"type":"eval","cell":"a","code":"y = 1","tools":[]}`,
+		`{"type":"eval","cell":"b","code":"local v = tools.echo({}) return y + v","tools":[{"id":"echo","description":"e"}]}`,
+		`{"type":"eval","cell":"c","code":"y = 10 print({}) return y","tools":[]}`,
+		`{"type":"result","call":"k1","ok":true,"value":5}`,
+		`{"type":"close"}`,
 	}, "\n") + "\n"
 	cmd := exec.Command(bin)
 	cmd.Stdin = strings.NewReader(in)
@@ -48,8 +48,8 @@ func TestWorkerHoldsOneLiveVM(t *testing.T) {
 	}
 	text := out.String()
 	for _, want := range []string{
-		`{"seq":6,"cell":"c","kind":"output","text":"table: #1\n"}`,
-		`{"seq":8,"cell":"b","kind":"ended","status":"ok","value":15}`,
+		`{"seq":7,"cell":"c","type":"output","text":"table: #1\n"}`,
+		`{"seq":10,"cell":"b","type":"ended","status":"ok","value":15,"bindings":[],"lost":[]}`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the worker's frames lack %s:\n%s", want, text)

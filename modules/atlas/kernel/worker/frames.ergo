@@ -1,22 +1,23 @@
-// Package worker is the kernel worker's loop as data. The worker is one
-// process per session holding one Luau VM; the host speaks to it in
-// line-delimited JSON frames on its standard input and reads frames on its
-// standard output. This file is the one place their encoding lives, so a
-// renamed field is one edit. The step (step.ergo) turns a host frame, or how
-// the VM stopped, into the frames the worker writes and the one thing the VM
-// does next; the binary (cmd/atlas-kernel) is transport.
+// Package worker is the kernel worker: one process per session holding one
+// Luau VM, speaking the line-JSON protocol of the kernel worker contract (the
+// dotfiles root's mods/kernel/contract/line-json.ts) on its standard input and
+// output. This file is the one place the frames' encoding lives, so a renamed
+// field is one edit. The worker's decisions are step.ergo's; the VM it drives
+// is the operation type VM (vm.ergo), which a binary binds.
 
 import json
 import strconv
+import strings
 
 // HostFrame is one line the host writes: open a session, eval a cell, the
 // result of a host call, cut a cell, close; or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error json.Value} | CutFrame{Cell string, Reason string} | CloseFrame{} | BadFrame{Cell string, Reason string}
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | CloseFrame{} | BadFrame{Reason string}
 
-// Event is what one frame the worker writes says about its cell: the cell
-// started, it printed text, it made a host call (and waits for its result),
-// it ended with a value, an error or a cut, or the host's frame was refused.
-type Event = Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value} | EndedOk{Value json.Value} | EndedError{Kind string, Message string} | EndedCut{Reason string} | Rejected{Reason string}
+// Event is what one frame the worker writes says about its cell: it started,
+// it printed text, it made a host call, a call settled, it waits on its open
+// calls, it ended (with its value or its error message, and the bindings it
+// wrote), it was cut, or the worker refused a frame.
+type Event = Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -26,27 +27,27 @@ type Frame { Seq int, Cell string, Event Event }
 func ReadHost(line string) HostFrame {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, line) catch {
 	case _:
-		return BadFrame{Cell: "", Reason: "the line is not one JSON value"}
+		return BadFrame{Reason: "the line is not one JSON value"}
 	}
 	match v {
 	case json.Object as o:
 		hostOf(o)
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		BadFrame{Cell: "", Reason: "the line is not a JSON object"}
+		BadFrame{Reason: "the line is not a JSON object"}
 	}
 }
 
 func hostOf(o json.Object) HostFrame {
-	let t = text(member(o, "t"))
+	let t = text(member(o, "type"))
 	let cell = text(member(o, "cell"))
 	if t == "open" {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: texts(member(o, "tools"))}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools"))}
 	}
 	if t == "result" {
-		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: member(o, "error")}
+		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error"))}
 	}
 	if t == "cut" {
 		return CutFrame{Cell: cell, Reason: text(member(o, "reason"))}
@@ -54,27 +55,30 @@ func hostOf(o json.Object) HostFrame {
 	if t == "close" {
 		return CloseFrame
 	}
-	BadFrame{Cell: cell, Reason: "unknown frame t: " + t}
+	BadFrame{Reason: "unknown frame type: " + t}
 }
 
 // Line is the frame's text: one JSON object, its members in a fixed order.
 func Line(f Frame) string {
-	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"kind\":"
+	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"type\":"
 	match f.Event {
 	case Started:
 		head + "\"started\"}"
 	case Output as o:
 		head + "\"output\",\"text\":" + Quote(o.Text) + "}"
 	case CallOut as c:
-		head + "\"call\",\"call\":" + Quote(c.ID) + ",\"name\":" + Quote(c.Name) + ",\"args\":" + Raw(c.Args) + ",\"mode\":\"wait\"}"
-	case EndedOk as e:
-		head + "\"ended\",\"status\":\"ok\",\"value\":" + Raw(e.Value) + "}"
-	case EndedError as e:
-		head + "\"ended\",\"status\":\"error\",\"error\":{\"kind\":" + Quote(e.Kind) + ",\"message\":" + Quote(e.Message) + "}}"
-	case EndedCut as e:
-		head + "\"ended\",\"status\":\"cut\",\"reason\":" + Quote(e.Reason) + "}"
-	case Rejected as r:
-		head + "\"rejected\",\"reason\":" + Quote(r.Reason) + "}"
+		head + "\"call\",\"call\":" + Quote(c.ID) + ",\"name\":" + Quote(c.Name) + ",\"args\":" + Raw(c.Args) + ",\"mode\":" + Quote(c.Mode) + "}"
+	case Settled as s:
+		head + "\"settled\",\"call\":" + Quote(s.ID) + "}"
+	case Yielded as y:
+		head + "\"yielded\",\"open\":" + quoteAll(y.Open) + "}"
+	case Ended as e:
+		let status = if e.Ok { "ok" } else { "error" }
+		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + "}"
+	case CutOut as c:
+		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[]}"
+	case Refused as r:
+		head + "\"error\",\"kind\":" + Quote(r.Kind) + ",\"message\":" + Quote(r.Message) + "}"
 	}
 }
 
@@ -83,6 +87,14 @@ func Quote(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDep
 
 // Raw is v's JSON text.
 func Raw(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+func quoteAll(list []string) string {
+	let mut parts = []string{}
+	for s in list {
+		parts = parts.Append(Quote(s))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
 
 // member is the value of o's last member named key, or null.
 func member(o json.Object, key string) json.Value {
@@ -104,12 +116,17 @@ func text(v json.Value) string {
 	}
 }
 
-func texts(v json.Value) []string {
+// toolIDs is the ids of a tool listing ([{id, description}]).
+func toolIDs(v json.Value) []string {
 	let mut out = []string{}
 	match v {
 	case json.Array as a:
 		for item in a.Items {
-			out = out.Append(text(item))
+			match item {
+			case json.Object as o:
+				out = out.Append(text(member(o, "id")))
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			}
 		}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
 	}
