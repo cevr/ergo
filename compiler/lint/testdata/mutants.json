@@ -554,8 +554,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/lint/run.ergo",
       "decl": "runWith",
-      "from": "runCommentRules(conf, f.Parsed, fi, f.Rel, &raw)",
-      "to": "runCommentRules(conf, u.Files[u.Files.Len()-1].Parsed, fi, f.Rel, &raw)",
+      "from": "runCommentRules(conf, f.Parsed, fi, f.Rel, &fileFinds)",
+      "to": "runCommentRules(conf, u.Files[u.Files.Len()-1].Parsed, fi, f.Rel, &fileFinds)",
       "rule": "A file-reach rule reads the file its findings stand in alone.",
       "killers": ["compiler/lint:law:FileReachReadsItsFile"]
     },
