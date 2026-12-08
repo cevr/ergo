@@ -419,7 +419,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		// with … { body } is its body's value (with context too).
 		return match dense.Unpack(c.Trailing) {
 		case option.Some[dense.ID[syntax.Node]] as b:
-			blockValue(s, k, t, b.Value)
+			blockValue(s, k, t, b.Value, w)
 		case option.None:
 			option.None
 		}
@@ -1795,6 +1795,47 @@ law WithBodiesHaveTheirValue(n int) {
 		}
 	}
 	calls == 5
+}
+
+// WithBodyTailTakesItsExpectedType: a with body's tail is checked against
+// the type the with is checked against, as a block's tail elsewhere: a
+// tuple tail's elements take the result's parts, so a variant element is the
+// union the result names, not the variant alone. An element that does not
+// fit the result is still refused, S108 at the element, as the Go checker
+// refuses it (its with, context.go, passes the expected type into the
+// block, whose tail tuple takes the parts, expr.go tupleValue).
+law WithBodyTailTakesItsExpectedType(n int) {
+	let pre = "type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype Store { Get() int }\n\ntype Free { n int } implements Store\n\nfunc Get(f Free) int { f.n }\n\n"
+	// The tuple's width, the variant's place in it, and whether the with is
+	// of an inline context or of a package-level one.
+	let width = 2 + n%2
+	let at = (n / 2) % width
+	let named = (n/4)%2 == 0
+	let decl = if named { "let Ctx = context { Store: Free{n: 1} }\n\n" } else { "" }
+	let ctx = if named { "Ctx" } else { "context { Store: Free{n: p} }" }
+	let v = "Some{Value: Store.Get()}"
+	let tail = if width == 2 {
+		if at == 0 { "(\(v), \"\")" } else { "(p, \(v))" }
+	} else {
+		if at == 0 { "(\(v), p, \"\")" } else if at == 1 { "(p, \(v), \"\")" } else { "(p, \"\", \(v))" }
+	}
+	let res = if width == 2 {
+		if at == 0 { "(Opt[int], string)" } else { "(int, Opt[int])" }
+	} else {
+		if at == 0 { "(Opt[int], int, string)" } else if at == 1 { "(int, Opt[int], string)" } else { "(int, string, Opt[int])" }
+	}
+	// The twin's variant slot holds a call's int, not the union: refused at
+	// that element, as the Go checker refuses it.
+	let elt = "Get(Free{n: p})"
+	let badTail = if width == 2 {
+		if at == 0 { "(\(elt), \"\")" } else { "(p, \(elt))" }
+	} else {
+		if at == 0 { "(\(elt), p, \"\")" } else if at == 1 { "(p, \(elt), \"\")" } else { "(p, \"\", \(elt))" }
+	}
+	let good = "\(pre)\(decl)func pair(p int) \(res) {\n\twith \(ctx) {\n\t\t\(tail)\n\t}\n}\n"
+	let bad = "\(pre)\(decl)func pair(p int) \(res) {\n\twith \(ctx) {\n\t\t\(badTail)\n\t}\n}\n"
+	let atElt = strings.Index(bad, elt)
+	typerDiags(good) == "" && typerDiags(bad) == "\(atElt) S108 cannot use int as Opt[int] in tuple element"
 }
 
 // MakeSliceIsItsSlice: MakeSlice[T](n) is a []T (its instance func(int)
