@@ -210,6 +210,31 @@ func (w *worker) regenerated(ctx context.Context, m *Mutant, restore func()) (fu
 	return undo, w.regenerate(ctx, g)
 }
 
+// infraDetail marks a detail that the infrastructure (memory exhaustion,
+// an evicted toolchain) explains, not the mutant: its row is unjudged.
+const infraDetail = "could not run: "
+
+// infraDetailOf reports whether detail is the infrastructure's failure.
+func infraDetailOf(detail string) bool { return strings.HasPrefix(detail, infraDetail) }
+
+// checkStatus is the status of a row whose copy check (applyChecked)
+// failed with detail: unjudged when the infrastructure could not run it,
+// invalid when the mutant does not compile or its regenerate step fails.
+func checkStatus(detail string) string {
+	if infraDetailOf(detail) {
+		return Unjudged
+	}
+	return Invalid
+}
+
+// infraBuildAbort reports whether o, the run of a build or regenerate
+// step, is an infrastructure abort: memory exhaustion (a "memory" reason
+// is the runner's own -memory cap reaching a build too, never an
+// intentional kill here) or an evicted toolchain.
+func infraBuildAbort(o outcome) bool {
+	return !o.timeout && o.reason != "" && o.reason != "interrupted" && (o.reason == "memory" || infraTail(o.tail))
+}
+
 // regenerate runs the row's regenerate step in the worker's copy. It
 // returns why it failed, or "".
 func (w *worker) regenerate(ctx context.Context, g *Regenerate) string {
@@ -218,7 +243,11 @@ func (w *worker) regenerate(ctx context.Context, g *Regenerate) string {
 	}
 	o := w.e.exec(ctx, filepath.Join(w.root, filepath.FromSlash(g.Dir)), g.Argv, w.e.env(), w.e.cfg.CoverDeadline)
 	if o.reason != "" {
-		return fmt.Sprintf("regenerate %q in %s: %s: %s", g.Argv, g.Dir, o.reason, lastLines(o.tail, 20))
+		detail := fmt.Sprintf("regenerate %q in %s: %s: %s", g.Argv, g.Dir, o.reason, lastLines(o.tail, 20))
+		if infraBuildAbort(o) {
+			detail = infraDetail + detail
+		}
+		return detail
 	}
 	// verifyCopy checks that restoreUnder put back what the step wrote.
 	for _, f := range w.e.files {
