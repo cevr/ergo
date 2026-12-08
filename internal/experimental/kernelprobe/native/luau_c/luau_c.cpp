@@ -1034,3 +1034,356 @@ void kp_kill(kp_engine* e) {
 }
 
 } // extern "C"
+
+// ---------------------------------------------------------------------------
+// The session entries (kp_session_*, kp_cell_*): one VM held for a process,
+// a cell is a coroutine of it, and a host call is a yield. The caller starts
+// a cell and gets back how it stopped: it ended, it yielded a host call, or
+// it was cut. It resumes a yielded cell with the call's result. Nothing here
+// waits on the host, reads a clock, or prints an address: what a cell sees
+// comes from kp_session_new's arguments and the results it is resumed with.
+// ---------------------------------------------------------------------------
+
+struct kp_session {
+    lua_State* L = nullptr;      // the main state: the libraries, read-only
+    lua_State* S = nullptr;      // the session thread: its globals are the cells' globals
+    int s_ref = 0;
+    int ids_ref = 0;             // weak table object -> deterministic id, for tostring
+    int next_id = 0;
+    struct Cell { lua_State* T; int ref; };
+    std::map<std::string, Cell> cells;
+    lua_State* running = nullptr; // the cell thread being resumed, if any
+    bool pending = false;         // the running cell yielded a host call
+    std::string pending_name;
+    JsonVal pending_args;
+    std::vector<std::string> output;
+};
+
+namespace {
+
+kp_session* session_of(lua_State* L) {
+    return static_cast<kp_session*>(lua_callbacks(L)->userdata);
+}
+
+// safe_tostring pushes the text of the value at idx: Luau's own text for a
+// nil, boolean, number or string, the __tostring of a value that has one, and
+// "<type>: #<n>" for any other, n counted from 1 per session in the order the
+// session first shows the value, so no text carries an address.
+const char* safe_tostring(lua_State* L, int idx, size_t* len) {
+    idx = lua_absindex(L, idx);
+    int t = lua_type(L, idx);
+    bool plain = t == LUA_TNIL || t == LUA_TBOOLEAN || t == LUA_TNUMBER || t == LUA_TSTRING;
+    if (!plain && luaL_getmetafield(L, idx, "__tostring")) {
+        lua_pop(L, 1);
+        plain = true;
+    }
+    if (plain) return luaL_tolstring(L, idx, len);
+    kp_session* s = session_of(L);
+    lua_getref(L, s->ids_ref);
+    lua_pushvalue(L, idx);
+    lua_rawget(L, -2);
+    int id = 0;
+    if (lua_isnumber(L, -1)) {
+        id = lua_tointeger(L, -1);
+        lua_pop(L, 1);
+    } else {
+        lua_pop(L, 1);
+        id = ++s->next_id;
+        lua_pushvalue(L, idx);
+        lua_pushinteger(L, id);
+        lua_rawset(L, -3);
+    }
+    lua_pop(L, 1);
+    lua_pushfstring(L, "%s: #%d", luaL_typename(L, idx), id);
+    return lua_tolstring(L, -1, len);
+}
+
+int l_session_tostring(lua_State* L) {
+    luaL_checkany(L, 1);
+    size_t len = 0;
+    safe_tostring(L, 1, &len);
+    return 1;
+}
+
+int l_session_print(lua_State* L) {
+    kp_session* s = session_of(L);
+    int n = lua_gettop(L);
+    std::string line;
+    for (int i = 1; i <= n; ++i) {
+        if (i > 1) line.push_back('\t');
+        size_t len = 0;
+        const char* p = safe_tostring(L, i, &len);
+        if (p) line.append(p, len);
+        lua_pop(L, 1);
+    }
+    line.push_back('\n');
+    s->output.push_back(std::move(line));
+    return 0;
+}
+
+// l_session_yieldcall is the prelude's host call: (name, args...) leaves the
+// cell as a yield that kp_cell_start or kp_cell_resume reports as a call; the
+// resume's (ok, value) are its results.
+int l_session_yieldcall(lua_State* L) {
+    kp_session* s = session_of(L);
+    const char* name = luaL_checkstring(L, 1);
+    if (L != s->running) {
+        luaL_error(L, "HostCallOutsideCell: a host call is made only from the cell's own code, not from inside a coroutine");
+    }
+    if (!lua_isyieldable(L)) {
+        luaL_error(L, "HostCallOutsideCell: a host call cannot be made across a metamethod or a C call");
+    }
+    int nargs = lua_gettop(L) - 1;
+    JsonVal args = JsonVal::make_obj();
+    std::set<const void*> seen;
+    if (nargs == 1) {
+        if (!lua_to_json(L, 2, args, seen, 0)) luaL_error(L, "InvalidDataValue: tool argument is not JSON-serializable");
+    } else if (nargs > 1) {
+        args = JsonVal::make_arr();
+        for (int i = 2; i <= nargs + 1; ++i) {
+            JsonVal item;
+            if (!lua_to_json(L, i, item, seen, 0)) luaL_error(L, "InvalidDataValue: tool argument is not JSON-serializable");
+            args.arr.push_back(std::move(item));
+        }
+    }
+    s->pending = true;
+    s->pending_name = name;
+    s->pending_args = std::move(args);
+    lua_settop(L, 0);
+    return lua_yield(L, 0);
+}
+
+const char* SESSION_PRELUDE = R"lua(
+local yieldcall = ...
+local function caller(name)
+    return function(...)
+        local ok, v = yieldcall(name, ...)
+        if not ok then error(v, 0) end
+        return v
+    end
+end
+return setmetatable({}, { __index = function(_, name) return caller(name) end })
+)lua";
+
+JsonVal error_of(const std::string& text) {
+    std::string err = text;
+    std::string kind = "ExecutionFailure";
+    auto colon = err.find(": ");
+    if (colon != std::string::npos && colon > 0 && colon < 40) {
+        std::string prefix = err.substr(0, colon);
+        bool alpha = true;
+        for (char ch : prefix) {
+            if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_') { alpha = false; break; }
+        }
+        if (alpha) {
+            kind = prefix;
+            err = err.substr(colon + 2);
+        }
+    }
+    JsonVal eo = JsonVal::make_obj();
+    eo.obj["kind"] = JsonVal::make_str(kind);
+    eo.obj["message"] = JsonVal::make_str(err);
+    return eo;
+}
+
+void drop_cell(kp_session* s, const std::string& cell) {
+    auto it = s->cells.find(cell);
+    if (it == s->cells.end()) return;
+    lua_unref(s->L, it->second.ref);
+    s->cells.erase(it);
+}
+
+JsonVal take_output(kp_session* s) {
+    JsonVal out = JsonVal::make_arr();
+    for (auto& line : s->output) out.arr.push_back(JsonVal::make_str(std::move(line)));
+    s->output.clear();
+    return out;
+}
+
+JsonVal ended_error(kp_session* s, const std::string& cell, JsonVal err) {
+    drop_cell(s, cell);
+    JsonVal r = JsonVal::make_obj();
+    r.obj["state"] = JsonVal::make_str("ended");
+    r.obj["status"] = JsonVal::make_str("error");
+    r.obj["error"] = std::move(err);
+    return r;
+}
+
+// run resumes the cell's thread with nargs values on its stack and reports how it stopped.
+char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
+    s->running = T;
+    s->pending = false;
+    int rc = lua_resume(T, nullptr, nargs);
+    s->running = nullptr;
+    JsonVal r = JsonVal::make_obj();
+    if (rc == LUA_YIELD && s->pending) {
+        s->pending = false;
+        r.obj["state"] = JsonVal::make_str("call");
+        r.obj["name"] = JsonVal::make_str(s->pending_name);
+        r.obj["args"] = std::move(s->pending_args);
+    } else if (rc == LUA_YIELD || rc == LUA_BREAK) {
+        r = ended_error(s, cell, error_of("CellYielded: a cell yields only through a host call"));
+    } else if (rc == LUA_OK) {
+        JsonVal v = JsonVal::make_null();
+        std::set<const void*> seen;
+        if (lua_gettop(T) >= 1 && !lua_to_json(T, 1, v, seen, 0)) {
+            r = ended_error(s, cell, error_of("InvalidDataValue: cell return value is not JSON-serializable"));
+        } else {
+            drop_cell(s, cell);
+            r.obj["state"] = JsonVal::make_str("ended");
+            r.obj["status"] = JsonVal::make_str("ok");
+            r.obj["value"] = std::move(v);
+        }
+    } else {
+        size_t len = 0;
+        const char* m = safe_tostring(T, -1, &len);
+        std::string text = m ? std::string(m, len) : "runtime error";
+        r = ended_error(s, cell, error_of(text));
+    }
+    r.obj["output"] = take_output(s);
+    return alloc_c_str(dump_json(r));
+}
+
+char* state_only(const char* state) {
+    JsonVal r = JsonVal::make_obj();
+    r.obj["state"] = JsonVal::make_str(state);
+    r.obj["output"] = JsonVal::make_arr();
+    return alloc_c_str(dump_json(r));
+}
+
+} // namespace
+
+extern "C" {
+
+kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed) {
+    auto* s = new kp_session();
+    lua_State* L = luaL_newstate();
+    s->L = L;
+    lua_callbacks(L)->userdata = s;
+
+    luaopen_base(L); lua_pop(L, 1);
+    luaopen_table(L); lua_pop(L, 1);
+    luaopen_string(L); lua_pop(L, 1);
+    luaopen_math(L); lua_pop(L, 1);
+    luaopen_bit32(L); lua_pop(L, 1);
+    luaopen_utf8(L); lua_pop(L, 1);
+    luaopen_coroutine(L); lua_pop(L, 1);
+    luaopen_buffer(L); lua_pop(L, 1);
+
+    // The random source is the seed open gave, never the time or an address.
+    lua_getglobal(L, "math");
+    lua_getfield(L, -1, "randomseed");
+    lua_pushnumber(L, static_cast<double>(seed));
+    lua_call(L, 1, 0);
+    lua_pop(L, 1);
+
+    lua_newtable(L);
+    lua_newtable(L);
+    lua_pushstring(L, "k");
+    lua_setfield(L, -2, "__mode");
+    lua_setmetatable(L, -2);
+    s->ids_ref = lua_ref(L, -1);
+    lua_pop(L, 1);
+
+    lua_pushcfunction(L, l_session_print, "print");
+    lua_setglobal(L, "print");
+    lua_pushcfunction(L, l_session_tostring, "tostring");
+    lua_setglobal(L, "tostring");
+
+    lua_newtable(L);
+    lua_pushstring(L, session_id ? session_id : "");
+    lua_setfield(L, -2, "session");
+    lua_pushnumber(L, static_cast<double>(clock_ms));
+    lua_setfield(L, -2, "clock");
+    lua_pushnumber(L, static_cast<double>(seed));
+    lua_setfield(L, -2, "seed");
+    lua_setglobal(L, "kernel");
+
+    size_t bc_size = 0;
+    lua_CompileOptions copts{};
+    copts.optimizationLevel = 1;
+    copts.debugLevel = 1;
+    char* bc = luau_compile(SESSION_PRELUDE, std::strlen(SESSION_PRELUDE), &copts, &bc_size);
+    if (bc && luau_load(L, "=prelude", bc, bc_size, 0) == 0) {
+        lua_pushcfunction(L, l_session_yieldcall, "yieldcall");
+        lua_call(L, 1, 1);
+        lua_setglobal(L, "tools");
+    }
+    std::free(bc);
+
+    luaL_sandbox(L);
+    s->S = lua_newthread(L);
+    s->s_ref = lua_ref(L, -1);
+    lua_pop(L, 1);
+    luaL_sandboxthread(s->S);
+    // Cells load code again and again into threads that share these globals,
+    // and a later cell may change a global an earlier one read: no import is
+    // resolved at load time.
+    lua_setsafeenv(s->S, LUA_GLOBALSINDEX, false);
+    return s;
+}
+
+void kp_session_free(kp_session* s) {
+    if (!s) return;
+    lua_close(s->L);
+    delete s;
+}
+
+char* kp_cell_start(kp_session* s, const char* cell, const char* code) {
+    std::string id = cell ? cell : "";
+    if (!s || s->running || s->cells.count(id)) {
+        JsonVal r = JsonVal::make_obj();
+        r.obj["state"] = JsonVal::make_str("refused");
+        r.obj["output"] = JsonVal::make_arr();
+        return alloc_c_str(dump_json(r));
+    }
+    std::string src = code ? code : "";
+    size_t bc_size = 0;
+    lua_CompileOptions copts{};
+    copts.optimizationLevel = 1;
+    copts.debugLevel = 1;
+    char* bc = luau_compile(src.data(), src.size(), &copts, &bc_size);
+    lua_State* T = lua_newthread(s->S);
+    int ref = lua_ref(s->S, -1);
+    lua_pop(s->S, 1);
+    s->cells[id] = kp_session::Cell{T, ref};
+    int load_rc = bc ? luau_load(T, "=cell", bc, bc_size, 0) : 1;
+    std::free(bc);
+    if (load_rc != 0) {
+        std::string err = bc && lua_tostring(T, -1) ? lua_tostring(T, -1) : "syntax error";
+        JsonVal eo = JsonVal::make_obj();
+        eo.obj["kind"] = JsonVal::make_str("ParseError");
+        eo.obj["message"] = JsonVal::make_str(err);
+        JsonVal r = ended_error(s, id, std::move(eo));
+        r.obj["output"] = JsonVal::make_arr();
+        return alloc_c_str(dump_json(r));
+    }
+    return run(s, id, T, 0);
+}
+
+char* kp_cell_resume(kp_session* s, const char* cell, int ok, const char* value_json) {
+    std::string id = cell ? cell : "";
+    if (!s || s->running) return state_only("refused");
+    auto it = s->cells.find(id);
+    if (it == s->cells.end()) return state_only("unknown");
+    lua_State* T = it->second.T;
+    if (lua_status(T) != LUA_YIELD) return state_only("refused");
+    JsonVal v = JsonVal::make_null();
+    if (value_json && *value_json) {
+        JsonParser p(value_json);
+        if (!p.parse(v)) v = JsonVal::make_null();
+    }
+    lua_pushboolean(T, ok ? 1 : 0);
+    push_json(T, v);
+    return run(s, id, T, 2);
+}
+
+char* kp_cell_cut(kp_session* s, const char* cell) {
+    std::string id = cell ? cell : "";
+    if (!s || s->running) return state_only("refused");
+    if (!s->cells.count(id)) return state_only("unknown");
+    drop_cell(s, id);
+    return state_only("cut");
+}
+
+} // extern "C"
