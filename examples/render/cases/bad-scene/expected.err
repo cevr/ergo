@@ -1,1 +1,1 @@
-render: invalid value "{\"scene\":{\"clear\":\"#000000\",\"nodes\":[{\"prim\":{\"_tag\":\"Fill\"}}]},\"w\":8,\"h\":8,\"x\":1,\"y\":1}" for flag -pixel-json: not the JSON of a api.Pixel
+render: invalid value "[{\"prim\":{\"_tag\":\"Fill\"}}]" for flag -scene.nodes-json: not the JSON of a []scene.Node

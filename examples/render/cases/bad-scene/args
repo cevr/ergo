@@ -1,3 +1,13 @@
 hit-test
---pixel-json
-{"scene":{"clear":"#000000","nodes":[{"prim":{"_tag":"Fill"}}]},"w":8,"h":8,"x":1,"y":1}
+--scene.clear-json
+"#000000"
+--scene.nodes-json
+[{"prim":{"_tag":"Fill"}}]
+--w
+8
+--h
+8
+--x
+1
+--y
+1

@@ -2,10 +2,10 @@
 // (modules/render/api/apicli): an agent draws a scene, asks which node
 // paints a pixel and reads the scene's tree, each answer data on stdout.
 //
-//	render frame --draw-json '{"scene":SCENE,"w":16,"h":16}'           the frame as JSON
-//	render --out FILE frame --draw-json '{"scene":SCENE,"w":16,"h":16}' the frame as a PNG file
-//	render hit-test --pixel-json '{"scene":SCENE,"w":16,"h":16,"x":6,"y":6}'
-//	render tree --draw-json '{"scene":SCENE,"w":16,"h":16}'
+//	render frame --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16           the frame as JSON
+//	render --out FILE frame --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16 the frame as a PNG file
+//	render hit-test --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16 --x 6 --y 6
+//	render tree --scene.clear-json '"#000000"' --scene.nodes-json NODES --w 16 --h 16
 //
 // What stays here is the binary's policy: the exit code of each failure,
 // --out (where a frame's bytes go, as a PNG), and the context that chooses
