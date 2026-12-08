@@ -101,12 +101,75 @@ func Run(opts Options) (Report, error) {
 	rep := Report{Files: map[string]string{}}
 	pairs := map[pairKey]*pairRec{}
 	var order []pairKey
+	var roots []string
+	for _, p := range opts.Paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return rep, err
+		}
+		roots = append(roots, abs)
+	}
+	stdRoot := ""
+	if opts.StdRoot != "" {
+		abs, err := filepath.Abs(opts.StdRoot)
+		if err != nil {
+			return rep, err
+		}
+		stdRoot = abs
+	}
+	under := func(file string) bool {
+		if strings.Contains(filepath.ToSlash(file), "/gostd/") {
+			return false
+		}
+		for _, r := range roots {
+			if file == r || strings.HasPrefix(file, r+string(filepath.Separator)) || strings.HasPrefix(file, r+"#") {
+				return true
+			}
+		}
+		return false
+	}
+	underEval := func(dir string) bool {
+		if under(dir) {
+			return true
+		}
+		for _, r := range roots {
+			er := evalDir(r)
+			if dir == er || strings.HasPrefix(dir, er+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
 	where, alone := "", false
+	fixedPkgDirs := map[string]string{}
+	siteUnder := func(sitePkg string) bool {
+		if alone {
+			return sitePkg == "main" && under(where)
+		}
+		if sitePkg == "main" {
+			return where != "" && underEval(where)
+		}
+		if fixedPkgDirs[sitePkg] != "" {
+			return true
+		}
+		if stdRoot != "" {
+			if sitePkg == stdlib.PreludePath {
+				return under(stdRoot)
+			}
+			if slices.Contains(stdlib.Packages(), sitePkg) {
+				return under(filepath.Join(stdRoot, filepath.FromSlash(sitePkg)))
+			}
+		}
+		return false
+	}
 	pkgDirs := map[string]string{}
 	pkgMods := map[string]string{}
 	owns := map[ownKey]bool{}
 	var ownOrder []ownKey
-	restore := check.RecordLegacy(func(p check.LegacyPair) {
+	restore := check.RecordLegacyWithSite(func(p check.LegacyPair, sitePkg string) {
+		if !siteUnder(sitePkg) {
+			return
+		}
 		if p.Own != "" {
 			// [T own]: a resource bound T, which the old inference
 			// admitted (MODES-5).
@@ -146,21 +209,7 @@ func Run(opts Options) (Report, error) {
 		}
 	})
 	defer restore()
-	var roots []string
-	for _, p := range opts.Paths {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return rep, err
-		}
-		roots = append(roots, abs)
-	}
-	stdRoot := ""
-	if opts.StdRoot != "" {
-		abs, err := filepath.Abs(opts.StdRoot)
-		if err != nil {
-			return rep, err
-		}
-		stdRoot = abs
+	if stdRoot != "" {
 		for _, path := range stdlib.Packages() {
 			if _, err := check.Std.Import(path); err != nil {
 				return rep, fmt.Errorf("std %s: %w", path, err)
@@ -215,6 +264,11 @@ func Run(opts Options) (Report, error) {
 				return
 			}
 			for _, t := range targets {
+				if underEval(t.Dir) {
+					fixedPkgDirs[t.Path] = t.Dir
+				}
+			}
+			for _, t := range targets {
 				where, alone = t.Dir, false
 				a, err := stage0front.CheckDir(t.Dir)
 				where = ""
@@ -231,17 +285,6 @@ func Run(opts Options) (Report, error) {
 		}
 	}
 	restore()
-	under := func(file string) bool {
-		if strings.Contains(filepath.ToSlash(file), "/gostd/") {
-			return false
-		}
-		for _, r := range roots {
-			if file == r || strings.HasPrefix(file, r+string(filepath.Separator)) || strings.HasPrefix(file, r+"#") {
-				return true
-			}
-		}
-		return false
-	}
 	ed := &editor{texts: map[string]string{}, parsed: map[string]*syntax.File{}}
 	for name, text := range litTexts {
 		f, _ := syntax.Parse(text)

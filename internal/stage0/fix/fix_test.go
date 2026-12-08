@@ -244,6 +244,9 @@ func AsRandom(m mut rand.SplitMix64) Random { m }
 		if err != nil {
 			t.Fatalf("fix: %v", err)
 		}
+		if len(rep.Written) != 0 {
+			t.Fatalf("expected no written pairs, got %+v", rep.Written)
+		}
 		var got *fix.Unwritten
 		for i := range rep.Unwritten {
 			if strings.Contains(rep.Unwritten[i].Pair, "rand.SplitMix64 implements Random") {
@@ -281,6 +284,9 @@ func AsOp(v ext.Val) HasGet { v }
 		if err != nil {
 			t.Fatalf("fix: %v", err)
 		}
+		if len(rep.Written) != 0 {
+			t.Fatalf("expected no written pairs, got %+v", rep.Written)
+		}
 		var got *fix.Unwritten
 		for i := range rep.Unwritten {
 			if strings.Contains(rep.Unwritten[i].Pair, "other/ext.Val implements") {
@@ -294,6 +300,63 @@ func AsOp(v ext.Val) HasGet { v }
 		wantWhy := "other/ext.Val is declared in module other@v0.0.0, which fix does not edit: wrap it in a record that implements the operation type"
 		if got.Why != wantWhy {
 			t.Fatalf("unwritten why = %q, want %q", got.Why, wantWhy)
+		}
+	})
+}
+
+// TestFixOutsideSiteDropped checks that fix.Run drops legacy records whose
+// site package lies outside the fixed paths (while std loads, or in an imported
+// external module), so a clean program using rand.Seeded(1) reports neither
+// written nor unwritten entries.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-outside-site-collected.
+func TestFixOutsideSiteDropped(t *testing.T) {
+	t.Run("fixture-dice-roll", func(t *testing.T) {
+		check.ResetStdForTest()
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "ergo.mod"), "module dice\n")
+		writeFile(t, filepath.Join(root, "roll", "roll.ergo"), `import rand
+
+// Roll is a die's face, from 1 to 6.
+func Roll() int needs Random { 1 + Random.IntN(6) }
+
+// FirstRoll is the first roll of the stream seed 1 starts.
+func FirstRoll() int {
+	with context { Random: rand.Seeded(1) } { Roll() }
+}
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{root}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		if len(rep.Written) != 0 || len(rep.Unwritten) != 0 {
+			t.Fatalf("expected empty report, got written=%+v unwritten=%+v", rep.Written, rep.Unwritten)
+		}
+	})
+
+	t.Run("imported-module-site", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "other", "ergo.mod"), "module other\n")
+		writeFile(t, filepath.Join(root, "other", "go.mod"), "module other\n\ngo 1.27\n")
+		writeFile(t, filepath.Join(root, "other", "ext", "ext.ergo"), `type Op { Get() int }
+type Val { n int }
+func Get(v Val) int { v.n }
+func AsOp(v Val) Op { v }
+`)
+		appDir := filepath.Join(root, "app")
+		writeFile(t, filepath.Join(appDir, "ergo.mod"), "module app\n")
+		writeFile(t, filepath.Join(appDir, "go.mod"), "module app\n\ngo 1.27\n\nrequire other v0.0.0\n\nreplace other => ../other\n")
+		writeFile(t, filepath.Join(appDir, "use", "app.ergo"), `import other/ext
+
+func ok() int { 1 }
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{appDir}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		if len(rep.Written) != 0 || len(rep.Unwritten) != 0 {
+			t.Fatalf("expected empty report for app, got written=%+v unwritten=%+v", rep.Written, rep.Unwritten)
 		}
 	})
 }
