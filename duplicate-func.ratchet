@@ -1,8 +1,8 @@
 . group exact compiler/bindc/contract.ergo:joinJSONPath compiler/cases/ledger.ergo:PropertyKey
 . group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/stage0front/tree.ergo:isRootID
 . group exact compiler/budget/decide.ergo:jsonStr compiler/producer/identity.ergo:decodeString
-. group exact compiler/build/input.ergo:emptyBuckets compiler/build/pin.ergo:emptyPinBuckets compiler/fingerprint/fingerprint.ergo:zeroBuckets compiler/format/align.ergo:allocZero32 compiler/graphrows/graphrows.ergo:seedEmptyBucket
-. group exact compiler/build/input.ergo:fnvHash compiler/fingerprint/fingerprint.ergo:hashStr compiler/graphrows/graphrows.ergo:hashStr compiler/objfmt/buf.ergo:fnvHashStr
+. group exact compiler/build/input.ergo:emptyBuckets compiler/build/pin.ergo:emptyPinBuckets compiler/fingerprint/fingerprint.ergo:zeroBuckets compiler/format/align.ergo:allocZero32
+. group exact compiler/build/input.ergo:fnvHash compiler/fingerprint/fingerprint.ergo:hashStr compiler/objfmt/buf.ergo:fnvHashStr
 . group exact compiler/check/bind/collect.ergo:hasAliasDirective compiler/check/types/records.ergo:hasAliasDirective
 . group exact compiler/check/bind/collect.ergo:nodeText compiler/check/diag/diag.ergo:textAt compiler/contentmap/cache.ergo:nodeFirstTokText compiler/lawfix/graph.ergo:tokenTextOfNode
 . group exact compiler/check/diag/aswritten.ergo:has compiler/format/nodes.ergo:some compiler/mutants/derive.ergo:isSomeNode
@@ -38,7 +38,6 @@
 . group exact compiler/eval/cases.ergo:CallbackSecond compiler/testplan/plan.ergo:CallbackSecond
 . group exact compiler/eval/compile.ergo:appendFrontStr examples/address-routes/people/people.ergo:front
 . group exact compiler/eval/value.ergo:Int64FromBits compiler/objfmt/wasm/leb.ergo:Int64FromBits
-. group exact compiler/fingerprint/source.ergo:identString compiler/graphrows/workspace.ergo:identText
 . group exact compiler/fingerprint/source.ergo:isExported compiler/lint/shape.ergo:isExportedShapeName
 . group exact compiler/fix/file_case.ergo:jsonFieldValue examples/jsonv/json/value.ergo:Get
 . group exact compiler/fix/imports.ergo:lineEndAfter compiler/mutants/anchor.ergo:extendThroughLineEnd
@@ -138,8 +137,6 @@
 . group similar compiler/eval/types.ergo:StatusName compiler/mutants/report.ergo:StatusName
 . group similar compiler/fix/imports.ergo:DeclStartWithDoc compiler/lawfix/graph.ergo:DeclStartWithDoc
 . group similar compiler/front/loader.ergo:ExternPkgPath examples/atlas/cmd/atlas/main.ergo:parentDir
-. group similar compiler/graphrows/graphrows.ergo:NodeKindName compiler/machinegraph/graph.ergo:DecisionName compiler/receipt/access.ergo:kindName
-. group similar compiler/graphrows/workspace.ergo:defaultAlias compiler/testexec/discover.ergo:baseIdent
 . group similar compiler/lawfix/graph.ergo:IsExported compiler/testplan/package.ergo:isUnexportedName
 . group similar compiler/lint/types.ergo:SeverityName compiler/stage0front/graph.ergo:DeclKindName compiler/stage0front/graph.ergo:NodeKindName
 . group similar compiler/obs/obsapi/api.ergo:OpOf examples/pipeline/pipeline/pipelineapi/api.ergo:OpOf
