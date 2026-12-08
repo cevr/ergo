@@ -4851,6 +4851,18 @@
       "killers": [
         "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
       ]
+    },
+    {
+      "name": "atlas-direct-prefix-mutates-subagent-system",
+      "origin": "ATLAS-DIRECT-FROZEN-PREFIX",
+      "file": "modules/atlas/direct/prefix.ergo",
+      "decl": "SubagentRequest",
+      "from": "\tChildRequest{Prefix: parent, Prompt: rolePrompt}\n",
+      "to": "\tChildRequest{Prefix: SessionPrefix{..parent, SystemText: parent.SystemText + \" (subagent)\"}, Prompt: rolePrompt}\n",
+      "rule": "A subagent session inherits the parent's exact frozen system text and tools; its role prompt is a message, never a change of the cached prefix.",
+      "killers": [
+        "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
+      ]
     }
   ]
 }
