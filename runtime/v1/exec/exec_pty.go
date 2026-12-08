@@ -879,3 +879,27 @@ func ExecPollDetached(pid int, start int64) (int, int, int, bool, string, error)
 func ExecWaitDetached(t *rt.Task, pid int, start int64) (int, int, int, bool, string, error) {
 	return execWaitDetachedOS(t, pid, start)
 }
+
+// ExecHostPollDetached is ExecPollDetached, which fails Unsupported on no
+// system this file builds for.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPollDetached(pid int, start int64) (int, int, int, bool, string) {
+	return hostOutcome(execPollDetachedOS(pid, start))
+}
+
+// ExecHostWaitDetached is ExecWaitDetached on t, as ExecHostPollDetached.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostWaitDetached(t *rt.Task, pid int, start int64) (int, int, int, bool, string) {
+	return hostOutcome(execWaitDetachedOS(t, pid, start))
+}
+
+func hostOutcome(kind, status, sig int, notChild bool, reason string, err error) (int, int, int, bool, string) {
+	if err != nil {
+		panic("exec: a detached outcome failed: " + err.Error())
+	}
+	return kind, status, sig, notChild, reason
+}

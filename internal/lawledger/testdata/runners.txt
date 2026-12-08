@@ -1556,6 +1556,13 @@ queue ValuesBodyAgreesWithGo	none
 sha512 SumAgreesWithGo	none
 hmac HmacAgreesWithGo	none
 math NarrowAgreeWithGo	none
+exec ConfineBodiesAgreeWithGo	none
+exec DetachedBodiesAgreeWithGo	none
+exec ReplaceBodyAgreesWithGo	none
+exec RunInBodyAgreesWithGo	none
+exec SpawnBodyAgreesWithGo	none
+term HostModesAgreeWithGo	none
+term PeekBodyAgreesWithGo	none
 slices InsertBodyAgrees	none
 time DurationISONativeAgreesWithGo	none
 config NamesNativeAgreeWithGo	none

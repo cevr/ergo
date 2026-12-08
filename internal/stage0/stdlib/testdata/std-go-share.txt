@@ -123,6 +123,12 @@ exec	hostSpawn	host
 exec	hostStart	host
 exec	hostStartIn	host
 exec	rawRun	host
+exec	rawConfine	host
+exec	rawPoll	host
+exec	rawReplace	host
+exec	rawRunIn	host
+exec	rawSpawn	host
+exec	rawWait	host
 exec	replay	computation	R2 (np4f-plan §8.4): it builds the runtime's Running (a replay process, channels and a filler goroutine), provider code
 exec	waitFor	provider
 explore	Replay	provider
@@ -446,6 +452,9 @@ term	hostEnterRaw	host
 term	hostLeave	host
 term	hostPeek	host
 term	hostSize	host
+term	rawEnter	host
+term	rawPeek	host
+term	rawSize	host
 term	peeked	type
 testing	At	provider
 testing	Op	type
