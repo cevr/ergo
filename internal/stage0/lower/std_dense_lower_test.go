@@ -65,19 +65,7 @@ func TestDenseLowersFlat(t *testing.T) {
 			if !ok {
 				return true
 			}
-			fun := call.Fun
-			if ix, ok := fun.(*ast.IndexExpr); ok {
-				fun = ix.X
-			}
-			var callee string
-			switch f := fun.(type) {
-			case *ast.Ident:
-				callee = f.Name
-			case *ast.SelectorExpr:
-				if x, ok := f.X.(*ast.Ident); ok {
-					callee = x.Name + "." + f.Sel.Name
-				}
-			}
+			callee := goCallee(call.Fun)
 			if name == "Put" && strings.HasSuffix(callee, "."+denseFlatOnce) {
 				return true
 			}
