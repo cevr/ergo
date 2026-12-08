@@ -9,7 +9,7 @@ This page is the road to the native backend from 2026-12-01 on. It supersedes th
 - 2026-12-01T20:47:45Z (verbatim): "Yeah, I want to do direct backend so that we can have our own back-end and forget number one and number two and I guess using Go as an Oracle we could make like comparable Go programs unless we really want to make Unless we want to compile down to Go and then have Go build these programs or whatever. I don't really see the point of an ergo written lowering"
 - 2026-12-01T20:57:35Z (verbatim): "Alright, let's make sure we encoded all the things that NEON has told us and that we've thought about in terms of speed improvements, laws and capabilities, and all the things that our compiler can kind of keep in mind. Let's encode that into our plans and our lane so that we don't lose sight of these things."
 
-"Number one" is road 1, Go's IR file fed to compiler/nativelower. "Number two" is road 2, the Ergo-written compiler/lower producing the Go-shaped IR. Both are dropped.
+"Number one" is road 1, Go's IR file fed to nativelower (deleted 2026-12-08). "Number two" is road 2, the Ergo-written compiler/lower producing the Go-shaped IR. Both are dropped.
 
 ## The pipeline
 
@@ -35,8 +35,8 @@ Until EMIT-PLAIN-TIER deletes it, the emitter keeps an uncounted tier (emit.Link
 
 | Group | Packages | Rule |
 | --- | --- | --- |
-| Frozen | compiler/lower, compiler/ir, compiler/native, compiler/nativeobj, compiler/nativeplan, compiler/nativelower; Stage 0 (internal/stage0, internal/stage0front, cmd/, runtime/, toolchain/, internal/linked) | No more work. They stay in the tree; Stage 0 stays as the oracle, and internal/linked is the pin that lags compiler/ and std/ (STAGE0-FREEZE, option (a′)). Deleting them is a later unit, at NB-7b at the earliest. |
-| Live, kept | compiler/objfmt (with debug), compiler/nativert, compiler/nativeabi, compiler/perceus, compiler/ssaopt's allocator, moves and divconst | Kept as they are, with the changes the register names: one weak type descriptor per type, a map in the runtime, the allocator decoupled behind an input contract. |
+| Frozen | compiler/lower, compiler/ir (native, nativeobj, nativeplan and nativelower were deleted on 2026-12-08, [decision](../../decisions.md#retired-2026-12-08)); Stage 0 (internal/stage0, internal/stage0front, cmd/, runtime/, toolchain/, internal/linked) | No more work. They stay in the tree; Stage 0 stays as the oracle, and internal/linked is the pin that lags compiler/ and std/ (STAGE0-FREEZE, option (a′)). Deleting them is a later unit, at NB-7b at the earliest. |
+| Live, kept | compiler/objfmt (with debug), compiler/nativert, compiler/nativeabi, compiler/perceus, ssaopt's allocator, moves and divconst (now compiler/regalloc and compiler/nb2/emit) | Kept as they are, with the changes the register names: one weak type descriptor per type, a map in the runtime, the allocator decoupled behind an input contract. |
 | Live, new | compiler/nb2 (mir, layout table, fact table, verifier, interpreter, fromcheck, rc, emit), compiler/cmd/ergo-nb2 | The road. bce and dse are rewritten on mir later; inline is rewritten on mir. |
 
 ## Milestones

@@ -1,5 +1,5 @@
 {
-  "about": "compiler/regalloc: register allocation (NB-6C), moved from compiler/ssaopt in NB2-RT r1 behind the Flow input contract so the direct backend links no nativeobj. Rows written in round 1 (2026-11-30) and re-anchored in round 2 on the priority-colouring allocator (exact liveness, callee-saved registers, split slots).",
+  "about": "compiler/regalloc: register allocation (NB-6C), moved from ssaopt (deleted 2026-12-08) in NB2-RT r1 behind the Flow input contract so the direct backend links no nativeobj. Rows written in round 1 (2026-11-30) and re-anchored in round 2 on the priority-colouring allocator (exact liveness, callee-saved registers, split slots).",
   "mutants": [
     {
       "name": "ssaopt-interference-ignored",

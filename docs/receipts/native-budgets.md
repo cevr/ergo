@@ -72,7 +72,7 @@ of three runs 857 M and 969 M (13%; source not found, a follow-up).
 | cell | native route |
 |---|---|
 | front of the Ergo-written compiler | unmeasured: waits NB-7 (`ergo-stage2` builds the subject) |
-| backend (`compiler/perceus` + `compiler/nativelower` + `compiler/objfmt` encode) | unmeasured: waits NB-4 wiring `ergo build` to the native route and writing regions (the format above) |
+| backend (`compiler/perceus` + `nativelower` + `compiler/objfmt` encode) | unmeasured: waits NB-4 wiring `ergo build` to the native route and writing regions (the format above) |
 | link, in process | unmeasured: waits NB-1 (in-process link) |
 | one-function edit in the resident compiler (`-resident`) | unmeasured: waits NB-11 |
 

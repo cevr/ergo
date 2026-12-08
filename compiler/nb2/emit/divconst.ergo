@@ -3,9 +3,9 @@ import compiler/objfmt
 
 // Signed division and remainder by a power of two, without idiv (strength
 // reduction, as Go's SSA does it): shifts and a bias that round toward
-// zero. It ports compiler/nativelower/divconst.ergo, which R-NB2-22 keeps
-// (docs/specs/native-backend/register.md) before W-DROP-NATIVELOWER drops
-// compiler/nativelower. The dividend is result register 0 and the result
+// zero. It ports nativelower's divconst.ergo, which R-NB2-22 kept
+// (docs/specs/native-backend/register.md) before W-DROP-NATIVELOWER dropped
+// nativelower. The dividend is result register 0 and the result
 // returns there; result register 1 and scratch 1 are scratch.
 
 // powerOfTwo is k when d is 2^k (k from 1 to 62), else -1.
