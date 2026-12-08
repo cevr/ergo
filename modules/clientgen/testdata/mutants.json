@@ -54,7 +54,7 @@
       "file": "modules/clientgen/emit/plan.ergo",
       "from": "\t\t\t\t\tif l.Member == f.Name && l.Greedy {\n",
       "to": "\t\t\t\t\tif l.Member == f.Name && l.Greedy && len(l.Member) < 0 {\n",
-      "rule": "A {Key+} label is planned greedy: the test GreedyLabelIsGreedy, and the drift case examples/clientgen/cases/s3-current (the committed s3.ergo writes aws.Label(r.Key, true)); its effect on the client is modules/aws's emit-label-not-greedy, killed by SlashesStayInThePath.",
+      "rule": "A {Key+} label is planned greedy: the test GreedyLabelIsGreedy, and the drift case examples/clientgen/cases/s3-current (the committed s3.ergo writes wire.Label(r.Key, true)); its effect on the client is modules/aws's emit-label-not-greedy, killed by SlashesStayInThePath.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
     },
     {
@@ -147,7 +147,7 @@
       "decl": "cfPaths",
       "from": "\t\t\traw = raw.Append(\"\\(rt).Label(r.\\(name), \\(l.Greedy))\")",
       "to": "\t\t\traw = raw.Append(\"r.\" + name)",
-      "rule": "A path label's raw path is escaped by cf.Label, its \"/\" kept when greedy: CloudflareEmissionShapes asserts the emitted cf.Label call.",
+      "rule": "A path label's raw path is escaped by wire.Label, its \"/\" kept when greedy: CloudflareEmissionShapes asserts the emitted wire.Label call.",
       "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
       "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
     },

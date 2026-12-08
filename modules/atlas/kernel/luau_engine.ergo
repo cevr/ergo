@@ -306,6 +306,7 @@ func Snapshot(e LuauEngine, sessionID handle.SessionID) SnapshotBlob fails Kerne
 		BindingsJSON:      resp.BindingsJSON,
 		LostBindings:      resp.LostBindings,
 		EngineBytesBase64: resp.EngineBytesBase64,
+		Tasks:             []TaskRecord{},
 	}
 }
 
@@ -339,6 +340,15 @@ func Restore(e LuauEngine, sessionID handle.SessionID, blob SnapshotBlob) Restor
 		Notice:       notice,
 	}
 }
+
+// Advance refuses: the Phase-1 Luau worker's host calls are not yields yet, so
+// a cell does not live on as a task the host can step.
+func Advance(_ LuauEngine, taskID string, _ int) TaskReport fails KernelError {
+	return EngineFailure{Message: "the Luau worker does not run cells as tasks yet: no task \(taskID)"}
+}
+
+// Deliveries returns none: the Phase-1 Luau worker has no tasks to end.
+func Deliveries(_ LuauEngine, _ handle.SessionID) []TaskDelivery fails KernelError { []TaskDelivery{} }
 
 // Cut instructs the Luau worker to cut cellID at reason and returns its CutReport.
 func Cut(e LuauEngine, cellID string, reason CutReason) CutReport fails KernelError {

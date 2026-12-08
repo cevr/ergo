@@ -81,7 +81,7 @@
       "to": "  readonly _tag: \"WireReplyError\";",
       "rule": "ts/wire.ts generates wire.d.ts matching tools/npm/tn1-lint/wire.d.ts (verified by case wire-current).",
       "killers": [
-        "examples:tn1-lint"
+        "examples/tn1-lint:case:wire-current"
       ]
     }
   ]

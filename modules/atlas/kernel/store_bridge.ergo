@@ -217,6 +217,7 @@ func verifyKernelStore[R](execFn func(env memory.Envelope) memory.ExecuteResult 
 		BindingsJSON:      "{\"n\":1}",
 		LostBindings:      []string{},
 		EngineBytesBase64: "",
+		Tasks:             []TaskRecord{},
 	}
 	StoreSaveSnapshot(execFn, SaveSnapshotInput{Seq: 2, NowMs: 1100, SessionID: sessID, ThreadID: rootID, RootID: rootID, Blob: cleanBlob}) catch {
 	case KernelError:

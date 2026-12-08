@@ -1,8 +1,9 @@
-// The native bodies of json's Go-bound appenders and its number test
-// (docs/specs/native-backend/std-externs.md): Ergo over byte reads and
-// the utf8 decoder. Each law holds a body equal to its runtime/v1
-// binding on the Go route.
+// The native bodies of json's Go-bound appenders, its number test, and
+// Cursor (docs/specs/native-backend/std-externs.md): Ergo over byte
+// reads and the utf8 decoder. Each law holds a body equal to its
+// runtime/v1 binding on the Go route.
 
+import go math
 import strconv
 import utf8
 
@@ -157,5 +158,1224 @@ func appendGo(t string, html bool, n int64, u uint64, b bool) string {
 // texts of every escape and number branch.
 law AppendAgreesWithGo(s string, ks []int, html bool, n int64, u uint64, b bool) {
 	assert appendBody(jsonText(s, ks), html, n, u, b) == appendGo(jsonText(s, ks), html, n, u, b)
+	true
+}
+
+// nativeCursor is the pure-Ergo Cursor body for the native route,
+// matching runtime/v1's Cursor byte-for-byte on UTF-8, escapes,
+// surrogate pairs, numbers, depth/byte limits, and Malformed rules.
+
+let jsonDefaultDepth = 10000
+
+let maxUint64Val uint64 = 18446744073709551615
+
+let uint64Cutoff uint64 = 1844674407370955161
+
+type jsonFrame {
+	list bool,
+	n    int,
+	key  string,
+	has  bool,
+}
+
+type nativeCursor {
+	s      string,
+	i      int,
+	frames []jsonFrame,
+	root   bool,
+	wrong  bool,
+	check  bool,
+	bad    bool,
+	max    int,
+}
+
+type jsonValidator {
+	s   string,
+	i   int,
+	max int,
+	why string,
+}
+
+func jsonUnhex(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c-'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c-'A') + 10
+	}
+	-1
+}
+
+func vFail(v mut jsonValidator, why string) bool {
+	if v.why == "" {
+		v.why = why
+	}
+	false
+}
+
+func vWs(v mut jsonValidator) {
+	for v.i < v.s.Len() {
+		let ch = v.s[v.i]
+		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+			v.i = v.i + 1
+		} else {
+			return
+		}
+	}
+}
+
+func vLit(v mut jsonValidator, word string) bool {
+	if v.s.Len()-v.i < word.Len() || v.s.Slice(v.i, v.i+word.Len()) != word {
+		return vFail(v, "an invalid literal")
+	}
+	v.i = v.i + word.Len()
+	true
+}
+
+func vDigits(v mut jsonValidator) int {
+	let mut n = 0
+	for v.i < v.s.Len() && v.s[v.i] >= '0' && v.s[v.i] <= '9' {
+		v.i = v.i + 1
+		n = n + 1
+	}
+	n
+}
+
+func vNum(v mut jsonValidator) bool {
+	if v.s[v.i] == '-' {
+		v.i = v.i + 1
+	}
+	if v.i < v.s.Len() && v.s[v.i] == '0' {
+		v.i = v.i + 1
+	} else if vDigits(v) == 0 {
+		return vFail(v, "a number with no digits")
+	}
+	if v.i < v.s.Len() && v.s[v.i] == '.' {
+		v.i = v.i + 1
+		if vDigits(v) == 0 {
+			return vFail(v, "no digits after a decimal point")
+		}
+	}
+	if v.i < v.s.Len() && (v.s[v.i] == 'e' || v.s[v.i] == 'E') {
+		v.i = v.i + 1
+		if v.i < v.s.Len() && (v.s[v.i] == '+' || v.s[v.i] == '-') {
+			v.i = v.i + 1
+		}
+		if vDigits(v) == 0 {
+			return vFail(v, "no digits in an exponent")
+		}
+	}
+	true
+}
+
+func vStr(v mut jsonValidator) bool {
+	v.i = v.i + 1
+	for v.i < v.s.Len() {
+		let c = v.s[v.i]
+		if c == '"' {
+			v.i = v.i + 1
+			return true
+		}
+		if c == '\\' {
+			v.i = v.i + 1
+			if v.i >= v.s.Len() {
+				return vFail(v, "the text ends inside a string")
+			}
+			let e = v.s[v.i]
+			if e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't' {
+				v.i = v.i + 1
+			} else if e == 'u' {
+				if v.s.Len()-v.i < 5 {
+					return vFail(v, "a short \\u escape")
+				}
+				for k in 1..5 {
+					if jsonUnhex(v.s[v.i+k]) < 0 {
+						v.i = v.i + k
+						return vFail(v, "a \\u escape that is not hexadecimal")
+					}
+				}
+				v.i = v.i + 5
+			} else {
+				return vFail(v, "an invalid escape")
+			}
+		} else if c < byte(0x20) {
+			return vFail(v, "a control byte inside a string")
+		} else {
+			v.i = v.i + 1
+		}
+	}
+	vFail(v, "the text ends inside a string")
+}
+
+func vContainer(v mut jsonValidator, depth int) bool {
+	let openCh = v.s[v.i]
+	let closer = if openCh == '{' { byte('}') } else { byte(']') }
+	v.i = v.i + 1
+	vWs(v)
+	if v.i < v.s.Len() && v.s[v.i] == closer {
+		v.i = v.i + 1
+		return true
+	}
+	for {
+		if openCh == '{' {
+			if v.i >= v.s.Len() || v.s[v.i] != '"' {
+				return vFail(v, "an object key that is not a string")
+			}
+			if !vStr(v) {
+				return false
+			}
+			vWs(v)
+			if v.i >= v.s.Len() || v.s[v.i] != ':' {
+				return vFail(v, "no colon after an object key")
+			}
+			v.i = v.i + 1
+			vWs(v)
+		}
+		if !vValue(v, depth+1) {
+			return false
+		}
+		vWs(v)
+		if v.i >= v.s.Len() {
+			return vFail(v, "the text ends inside a list or object")
+		}
+		let ch = v.s[v.i]
+		if ch == ',' {
+			v.i = v.i + 1
+			vWs(v)
+		} else if ch == closer {
+			v.i = v.i + 1
+			return true
+		} else {
+			return vFail(v, "no comma or closing bracket")
+		}
+	}
+	false
+}
+
+func vValue(v mut jsonValidator, depth int) bool {
+	if v.i >= v.s.Len() {
+		return vFail(v, "the text ends before a value")
+	}
+	let c = v.s[v.i]
+	if c == '{' || c == '[' {
+		if depth >= v.max {
+			return vFail(v, "nesting deeper than MaxDepth "+strconv.Itoa(v.max))
+		}
+		return vContainer(v, depth)
+	}
+	if c == '"' {
+		return vStr(v)
+	}
+	if c == 't' {
+		return vLit(v, "true")
+	}
+	if c == 'f' {
+		return vLit(v, "false")
+	}
+	if c == 'n' {
+		return vLit(v, "null")
+	}
+	if c == '-' || (c >= '0' && c <= '9') {
+		return vNum(v)
+	}
+	let d = utf8.DecodeRuneInString(v.s.Slice(v.i, v.s.Len()))
+	vFail(v, "an unexpected "+strconv.Quote(v.s.Slice(v.i, v.i+d.Size))+" where a value belongs")
+}
+
+func jsonBlank(s string) bool {
+	let mut v = jsonValidator{s: s, i: 0, max: 0, why: ""}
+	vWs(&v)
+	v.i == s.Len()
+}
+
+func openBody(text string, maxBytes int, maxDepth int) nativeCursor fails Malformed {
+	if maxBytes > 0 && text.Len() > maxBytes {
+		return Malformed{Offset: maxBytes, Reason: "the text is longer than MaxBytes " + strconv.Itoa(maxBytes)}
+	}
+	let depth = if maxDepth <= 0 { jsonDefaultDepth } else { maxDepth }
+	let mut v = jsonValidator{s: text, i: 0, max: depth, why: ""}
+	vWs(&v)
+	if !vValue(&v, 0) {
+		return Malformed{Offset: v.i, Reason: v.why}
+	}
+	vWs(&v)
+	if v.i < text.Len() {
+		return Malformed{Offset: v.i, Reason: "text after the value"}
+	}
+	nativeCursor{s: text, i: 0, frames: []jsonFrame{}, root: false, wrong: false, check: false, bad: false, max: 0}
+}
+
+func openCheckedBody(text string, maxBytes int, maxDepth int) nativeCursor fails Malformed {
+	if maxBytes > 0 && text.Len() > maxBytes {
+		return Malformed{Offset: maxBytes, Reason: "the text is longer than MaxBytes " + strconv.Itoa(maxBytes)}
+	}
+	let depth = if maxDepth <= 0 { jsonDefaultDepth } else { maxDepth }
+	nativeCursor{s: text, i: 0, frames: []jsonFrame{}, root: false, wrong: false, check: true, bad: false, max: depth}
+}
+
+func settleTextBody(c nativeCursor) fails Malformed {
+	if c.check && !c.bad {
+		let mut i = c.i
+		for i < c.s.Len() {
+			let ch = c.s[i]
+			if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+				i = i + 1
+			} else {
+				break
+			}
+		}
+		if c.root && c.frames.Len() == 0 && i == c.s.Len() && !jsonBlank(c.s) {
+			return
+		}
+	}
+	let _ = try openBody(c.s, 0, c.max)
+}
+
+func cWs(c mut nativeCursor) {
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+			c.i = c.i + 1
+		} else {
+			return
+		}
+	}
+}
+
+func cAt(c mut nativeCursor) {
+	cWs(c)
+	let n = c.frames.Len()
+	if n > 0 {
+		let mut f = c.frames[n-1]
+		if f.list {
+			f.n = f.n + 1
+		}
+		f.has = true
+		c.frames[n-1] = f
+	} else {
+		c.root = true
+	}
+}
+
+func Path(c nativeCursor) string {
+	let mut b = MakeSlice[byte](0)
+	for f in c.frames {
+		if !f.has {
+			break
+		}
+		if f.list {
+			b = b.Append('[').AppendString(strconv.Itoa(f.n - 1)).Append(']')
+			continue
+		}
+		if b.Len() > 0 {
+			b = b.Append('.')
+		}
+		b = b.AppendString(f.key)
+	}
+	b.Text()
+}
+
+func cWord(c mut nativeCursor, w string) bool {
+	if c.s.Len()-c.i >= w.Len() && c.s.Slice(c.i, c.i+w.Len()) == w {
+		c.i = c.i + w.Len()
+		return true
+	}
+	false
+}
+
+func cReadBool(c mut nativeCursor) (bool, bool) {
+	cAt(c)
+	if cWord(c, "true") {
+		return (true, true)
+	}
+	if cWord(c, "false") {
+		return (false, true)
+	}
+	(false, false)
+}
+
+func cReadNumber(c mut nativeCursor) (string, bool) {
+	let start = c.i
+	if c.check {
+		if c.i >= c.s.Len() || !(c.s[c.i] == '-' || (c.s[c.i] >= '0' && c.s[c.i] <= '9')) {
+			return ("", false)
+		}
+		let mut v = jsonValidator{s: c.s, i: c.i, max: 0, why: ""}
+		if !vNum(&v) {
+			c.bad = true
+			return ("", false)
+		}
+		c.i = v.i
+		return (c.s.Slice(start, c.i), true)
+	}
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if (ch >= '0' && ch <= '9') || ch == '-' || ch == '+' || ch == '.' || ch == 'e' || ch == 'E' {
+			c.i = c.i + 1
+			continue
+		}
+		break
+	}
+	(c.s.Slice(start, c.i), c.i > start)
+}
+
+func parseUintDecimal(text string) (uint64, bool) {
+	if text.Len() == 0 {
+		return (uint64(0), false)
+	}
+	let mut n uint64 = 0
+	let mut over = false
+	for i in 0..text.Len() {
+		let ch = text[i]
+		if ch < '0' || ch > '9' {
+			return (uint64(0), false)
+		}
+		if over {
+			continue
+		}
+		let d = uint64(ch - '0')
+		if n > uint64Cutoff || (n == uint64Cutoff && d > uint64(5)) {
+			over = true
+		} else {
+			n = n*uint64(10) + d
+		}
+	}
+	if over {
+		return (maxUint64Val, false)
+	}
+	(n, true)
+}
+
+func cReadInt(c mut nativeCursor) (int64, bool) {
+	cAt(c)
+	let (text, ok) = cReadNumber(c)
+	if !ok {
+		return (int64(0), false)
+	}
+	let n = strconv.ParseInt(text, 10, 64) catch {
+	case strconv.Malformed:
+		return (int64(0), false)
+	case strconv.OutOfRange:
+		return (if text.Len() > 0 && text[0] == '-' { -9223372036854775807 - 1 } else { 9223372036854775807 }, false)
+	}
+	(n, true)
+}
+
+func cReadUint(c mut nativeCursor) (uint64, bool) {
+	cAt(c)
+	let (text, ok) = cReadNumber(c)
+	if !ok {
+		return (uint64(0), false)
+	}
+	parseUintDecimal(text)
+}
+
+let jsonNaNBits uint64 = 0x7FF8000000000001
+
+let jsonPosInfBits uint64 = 0x7FF0000000000000
+
+let jsonNegInfBits uint64 = 0xFFF0000000000000
+
+func jsonNaN() float64 { math.Float64frombits(jsonNaNBits) }
+
+func jsonPosInf() float64 { math.Float64frombits(jsonPosInfBits) }
+
+func jsonNegInf() float64 { math.Float64frombits(jsonNegInfBits) }
+
+func cReadFloat(c mut nativeCursor) (float64, bool) {
+	cAt(c)
+	if c.i < c.s.Len() && c.s[c.i] == '"' {
+		if cWord(c, "\"NaN\"") {
+			return (jsonNaN(), true)
+		}
+		if cWord(c, "\"Infinity\"") {
+			return (jsonPosInf(), true)
+		}
+		if cWord(c, "\"-Infinity\"") {
+			return (jsonNegInf(), true)
+		}
+		return (0.0, false)
+	}
+	let (text, ok) = cReadNumber(c)
+	if !ok {
+		return (0.0, false)
+	}
+	let f = strconv.ParseFloat(text) catch {
+	case strconv.Malformed:
+		return (0.0, false)
+	case strconv.OutOfRange:
+		return (if text.Len() > 0 && text[0] == '-' { jsonNegInf() } else { jsonPosInf() }, false)
+	}
+	(f, true)
+}
+
+func cHex4(c mut nativeCursor) int {
+	if c.s.Len()-c.i < 4 {
+		c.bad = true
+		c.i = c.s.Len()
+		return 0xFFFD
+	}
+	let mut r = 0
+	for k in 0..4 {
+		let h = jsonUnhex(c.s[c.i+k])
+		if h < 0 {
+			c.bad = true
+		}
+		r = (r << 4) | (h & 0xf)
+	}
+	c.i = c.i + 4
+	r
+}
+
+func unescape(c mut nativeCursor, b0 []byte) []byte {
+	let mut b = b0
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if ch == '"' {
+			c.i = c.i + 1
+			return b
+		}
+		if ch == '\\' {
+			c.i = c.i + 1
+			if c.i >= c.s.Len() {
+				c.bad = true
+				return b
+			}
+			let e = c.s[c.i]
+			c.i = c.i + 1
+			if e == 'b' {
+				b = b.Append(byte(8))
+			} else if e == 'f' {
+				b = b.Append(byte(12))
+			} else if e == 'n' {
+				b = b.Append('\n')
+			} else if e == 'r' {
+				b = b.Append('\r')
+			} else if e == 't' {
+				b = b.Append('\t')
+			} else if e == 'u' {
+				let mut r = cHex4(c)
+				if r >= 0xD800 && r < 0xDC00 && c.s.Len()-c.i >= 6 && c.s[c.i] == '\\' && c.s[c.i+1] == 'u' {
+					let save = c.i
+					c.i = c.i + 2
+					let r2 = cHex4(c)
+					if r2 >= 0xDC00 && r2 < 0xE000 {
+						r = ((r - 0xD800) << 10) + (r2 - 0xDC00) + 0x10000
+					} else {
+						c.i = save
+					}
+				}
+				if r >= 0xDC80 && r <= 0xDCFF {
+					b = b.Append(byte(r - 0xDC00))
+				} else if r >= 0xD800 && r < 0xE000 {
+					b = utf8.AppendRune(b, rune(0xFFFD))
+				} else {
+					b = utf8.AppendRune(b, rune(r))
+				}
+			} else if e == '"' || e == '\\' || e == '/' {
+				b = b.Append(e)
+			} else {
+				c.bad = true
+				b = b.Append(e)
+			}
+		} else {
+			if ch < byte(0x20) && c.check {
+				c.bad = true
+			}
+			b = b.Append(ch)
+			c.i = c.i + 1
+		}
+	}
+	c.bad = true
+	b
+}
+
+func strText(c mut nativeCursor) (string, bool) {
+	c.i = c.i + 1
+	let start = c.i
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if ch == '"' {
+			let s = c.s.Slice(start, c.i)
+			c.i = c.i + 1
+			return (s, true)
+		}
+		if ch == '\\' {
+			break
+		}
+		if ch < byte(0x20) && c.check {
+			c.bad = true
+		}
+		c.i = c.i + 1
+	}
+	let prefix = MakeSlice[byte](0).AppendString(c.s.Slice(start, c.i))
+	(unescape(c, prefix).Text(), false)
+}
+
+func cStrBytes(c mut nativeCursor, dst []byte) []byte {
+	c.i = c.i + 1
+	let start = c.i
+	for c.i < c.s.Len() && c.s[c.i] != '"' && c.s[c.i] != '\\' {
+		if c.s[c.i] < byte(0x20) && c.check {
+			c.bad = true
+		}
+		c.i = c.i + 1
+	}
+	unescape(c, dst.AppendString(c.s.Slice(start, c.i)))
+}
+
+func cursorStr(c mut nativeCursor) string {
+	let (s, window) = strText(c)
+	if window {
+		return s.Bytes().Text()
+	}
+	s
+}
+
+func cursorKey(c mut nativeCursor) string {
+	let (k, _) = strText(c)
+	k
+}
+
+func cReadString(c mut nativeCursor) (string, bool) {
+	cAt(c)
+	if c.i >= c.s.Len() || c.s[c.i] != '"' {
+		return ("", false)
+	}
+	(cursorStr(c), true)
+}
+
+func cBegin(c mut nativeCursor, openCh byte, list bool) bool {
+	cAt(c)
+	if c.i >= c.s.Len() || c.s[c.i] != openCh {
+		return false
+	}
+	if c.check && c.frames.Len() >= c.max {
+		c.bad = true
+		return false
+	}
+	c.i = c.i + 1
+	c.frames = c.frames.Append(jsonFrame{list: list, n: 0, key: "", has: false})
+	true
+}
+
+func BeginList(c mut nativeCursor) bool { cBegin(c, '[', true) }
+
+func BeginObject(c mut nativeCursor) bool { cBegin(c, '{', false) }
+
+func TakeNull(c mut nativeCursor) bool {
+	cWs(c)
+	if c.i >= c.s.Len() || c.s[c.i] != 'n' {
+		return false
+	}
+	cAt(c)
+	if c.check {
+		if !cWord(c, "null") {
+			c.bad = true
+		}
+		return true
+	}
+	c.i = c.i + 4
+	true
+}
+
+func skipRaw(c mut nativeCursor) {
+	cWs(c)
+	if c.i >= c.s.Len() {
+		return
+	}
+	let ch = c.s[c.i]
+	if ch == '"' {
+		c.i = c.i + 1
+		for c.i < c.s.Len() {
+			let q = c.s[c.i]
+			if q == '\\' {
+				c.i = c.i + 2
+				continue
+			}
+			if q == '"' {
+				c.i = c.i + 1
+				return
+			}
+			c.i = c.i + 1
+		}
+		return
+	}
+	if ch == '{' || ch == '[' {
+		let mut depth = 0
+		for c.i < c.s.Len() {
+			let x = c.s[c.i]
+			if x == '"' {
+				skipRaw(c)
+				continue
+			}
+			if x == '{' || x == '[' {
+				depth = depth + 1
+			} else if x == '}' || x == ']' {
+				depth = depth - 1
+				if depth == 0 {
+					c.i = c.i + 1
+					return
+				}
+			}
+			c.i = c.i + 1
+		}
+		return
+	}
+	for c.i < c.s.Len() {
+		let x = c.s[c.i]
+		if x == ',' || x == ']' || x == '}' || x == ' ' || x == '\t' || x == '\n' || x == '\r' {
+			return
+		}
+		c.i = c.i + 1
+	}
+}
+
+func skipChecked(c mut nativeCursor) {
+	cWs(c)
+	let mut v = jsonValidator{s: c.s, i: c.i, max: c.max, why: ""}
+	if !vValue(&v, c.frames.Len()) {
+		c.bad = true
+		c.i = c.s.Len()
+		return
+	}
+	c.i = v.i
+}
+
+func readTag(c mut nativeCursor) (string, bool) {
+	let save = c.i
+	for {
+		cWs(c)
+		if c.i < c.s.Len() && c.s[c.i] == ',' {
+			c.i = c.i + 1
+			cWs(c)
+		}
+		if c.i >= c.s.Len() || c.s[c.i] != '"' {
+			c.i = save
+			return ("", false)
+		}
+		let k = cursorKey(c)
+		cWs(c)
+		c.i = c.i + 1
+		cWs(c)
+		if k == "_tag" && c.i < c.s.Len() && c.s[c.i] == '"' {
+			let v = cursorStr(c)
+			c.i = save
+			return (v, true)
+		}
+		skipRaw(c)
+	}
+	c.i = save
+	("", false)
+}
+
+func moreChecked(c mut nativeCursor) bool {
+	cWs(c)
+	let n = c.frames.Len()
+	if n == 0 || c.i >= c.s.Len() {
+		c.bad = true
+		return false
+	}
+	let isList = c.frames[n-1].list
+	let has = c.frames[n-1].has
+	let closer = if isList { byte(']') } else { byte('}') }
+	let mut ch = c.s[c.i]
+	if ch == closer {
+		return false
+	}
+	if has {
+		if ch != ',' {
+			c.bad = true
+			return false
+		}
+		c.i = c.i + 1
+		cWs(c)
+		if c.i >= c.s.Len() {
+			c.bad = true
+			return false
+		}
+		ch = c.s[c.i]
+	}
+	if !isList {
+		if ch != '"' {
+			c.bad = true
+			return false
+		}
+		let k = cursorKey(c)
+		let mut f = c.frames[n-1]
+		f.key = k
+		f.has = true
+		c.frames[n-1] = f
+		cWs(c)
+		if c.i >= c.s.Len() || c.s[c.i] != ':' {
+			c.bad = true
+			return false
+		}
+		c.i = c.i + 1
+	}
+	true
+}
+
+func More(c mut nativeCursor) bool {
+	if c.check {
+		return moreChecked(c)
+	}
+	cWs(c)
+	if c.i < c.s.Len() && c.s[c.i] == ',' {
+		c.i = c.i + 1
+		cWs(c)
+	}
+	if c.i >= c.s.Len() || c.s[c.i] == ']' || c.s[c.i] == '}' {
+		return false
+	}
+	let n = c.frames.Len()
+	if n > 0 && !c.frames[n-1].list {
+		let k = cursorKey(c)
+		let mut f = c.frames[n-1]
+		f.key = k
+		f.has = true
+		c.frames[n-1] = f
+		cWs(c)
+		c.i = c.i + 1
+	}
+	true
+}
+
+func Key(c nativeCursor) string {
+	let n = c.frames.Len()
+	if n > 0 {
+		return c.frames[n-1].key
+	}
+	""
+}
+
+func Skip(c mut nativeCursor) {
+	cAt(c)
+	if c.check {
+		skipChecked(c)
+		return
+	}
+	skipRaw(c)
+}
+
+func SkipText(c mut nativeCursor) string {
+	cAt(c)
+	let start = c.i
+	if c.check {
+		skipChecked(c)
+	} else {
+		skipRaw(c)
+	}
+	if c.bad || c.i <= start {
+		return ""
+	}
+	c.s.Slice(start, c.i)
+}
+
+func endChecked(c mut nativeCursor) {
+	for moreChecked(c) {
+		cAt(c)
+		skipChecked(c)
+	}
+	let n = c.frames.Len()
+	if n == 0 {
+		c.bad = true
+		return
+	}
+	let closer = if c.frames[n-1].list { byte(']') } else { byte('}') }
+	if !c.bad && c.i < c.s.Len() && c.s[c.i] == closer {
+		c.i = c.i + 1
+	} else {
+		c.bad = true
+	}
+	c.frames = c.frames[0 : n-1]
+}
+
+func End(c mut nativeCursor) {
+	if c.check {
+		endChecked(c)
+		return
+	}
+	for c.More() {
+		skipRaw(c)
+	}
+	if c.i < c.s.Len() {
+		c.i = c.i + 1
+	}
+	let n = c.frames.Len()
+	if n > 0 {
+		c.frames = c.frames[0 : n-1]
+	}
+}
+
+func Wrong(c nativeCursor) bool { c.wrong }
+
+func Bool(c mut nativeCursor) bool {
+	let (v, ok) = cReadBool(c)
+	c.wrong = !ok
+	v
+}
+
+func Int(c mut nativeCursor) int64 {
+	let (v, ok) = cReadInt(c)
+	c.wrong = !ok
+	v
+}
+
+func Uint(c mut nativeCursor) uint64 {
+	let (v, ok) = cReadUint(c)
+	c.wrong = !ok
+	v
+}
+
+func Float(c mut nativeCursor) float64 {
+	let (v, ok) = cReadFloat(c)
+	c.wrong = !ok
+	v
+}
+
+func String(c mut nativeCursor) string {
+	let (v, ok) = cReadString(c)
+	c.wrong = !ok
+	v
+}
+
+func StringBytes(c mut nativeCursor, into []byte) []byte {
+	cAt(c)
+	if c.i >= c.s.Len() || c.s[c.i] != '"' {
+		c.wrong = true
+		return into
+	}
+	c.wrong = false
+	cStrBytes(c, into)
+}
+
+func Kind(c mut nativeCursor) int {
+	cWs(c)
+	if c.i >= c.s.Len() {
+		return 6
+	}
+	let ch = c.s[c.i]
+	if ch == 'n' {
+		return 0
+	}
+	if ch == 't' || ch == 'f' {
+		return 1
+	}
+	if ch == '"' {
+		return 3
+	}
+	if ch == '[' {
+		return 4
+	}
+	if ch == '{' {
+		return 5
+	}
+	if ch == ']' || ch == '}' || ch == ',' {
+		return 6
+	}
+	2
+}
+
+func Number(c mut nativeCursor) string {
+	cAt(c)
+	let (v, ok) = cReadNumber(c)
+	c.wrong = !ok
+	if !ok {
+		return ""
+	}
+	v.Bytes().Text()
+}
+
+func Tag(c mut nativeCursor) string {
+	let (v, ok) = readTag(c)
+	c.wrong = !ok
+	v
+}
+
+let cursorSamples = []string{
+	"null",
+	"true",
+	"false",
+	"0",
+	"-42",
+	"18446744073709551615",
+	"-9223372036854775808",
+	"-9223372036854775809",
+	"9223372036854775808",
+	"18446744073709551616",
+	"1e-7",
+	"1e999",
+	"-1e999",
+	"\"NaN\"",
+	"\"Infinity\"",
+	"\"-Infinity\"",
+	"\"\"",
+	"\"plain\"",
+	"\"esc\\\"\\\\\\/\\b\\f\\n\\r\\t\"",
+	"\"pair\\uD83D\\uDE00_split\\uD83D\\u0041_lone\\uD800\\uDC00\\uDFFF_raw\\udc80\\udcff\"",
+	"[]",
+	"{}",
+	"[1,2,3]",
+	"[1,null,true]",
+	"[[[1]],[[2]],[[3]]]",
+	"{\"_tag\":\"V\",\"k\":1}",
+	"{\"k\":1,\"_tag\":\"V\"}",
+	"{\"a\":1,\"_tag\":\"T\",\"b\":[true,null,{\"c\":\"x\"}]}",
+	"{\"_tag\":123,\"k\":\"v\"}",
+	"[[[]]]",
+	"",
+	"   ",
+	"1 2",
+	"{\"a\":\"\u0001\"}",
+	"{\"a\":\"\\x01\"}",
+	"{\"a\":\"\\q\"}",
+	"{\"a\":\"\\u12\"}",
+	"{\"a\":\"\\u12xz\"}",
+	"{\"a\":\"unclosed",
+	"{\"a\":\"\\\\",
+	"{\"a\" 1}",
+	"{\"a\":1 \"b\":2}",
+	"[1 2]",
+	"[1,]",
+	"[1}",
+	"{1:2}",
+	"nul",
+}
+
+func floatTag(f float64) string {
+	if f != f {
+		return "NaN"
+	}
+	"\(math.Float64bits(f))"
+}
+
+func malformedTag(m Malformed) string { "err:\(m.Offset):\(m.Reason)" }
+
+func readScalarGo(c Cursor, op int) string {
+	let k = c.Kind()
+	let tn = if op == 0 { c.TakeNull() } else { false }
+	let res = if op == 1 {
+		"\(c.Bool())"
+	} else if op == 2 {
+		"\(c.Int())"
+	} else if op == 3 {
+		"\(c.Uint())"
+	} else if op == 4 {
+		floatTag(c.Float())
+	} else if op == 5 {
+		c.Number()
+	} else if op == 6 {
+		c.String()
+	} else if op == 7 {
+		c.StringBytes([]byte{'p'}).Text()
+	} else {
+		c.SkipText()
+	}
+	"\(k):\(tn):\(res):\(c.Wrong()):\(c.Path())"
+}
+
+func readScalarErgo(c mut nativeCursor, op int) string {
+	let k = c.Kind()
+	let tn = if op == 0 { c.TakeNull() } else { false }
+	let res = if op == 1 {
+		"\(c.Bool())"
+	} else if op == 2 {
+		"\(c.Int())"
+	} else if op == 3 {
+		"\(c.Uint())"
+	} else if op == 4 {
+		floatTag(c.Float())
+	} else if op == 5 {
+		c.Number()
+	} else if op == 6 {
+		c.String()
+	} else if op == 7 {
+		c.StringBytes([]byte{'p'}).Text()
+	} else {
+		c.SkipText()
+	}
+	"\(k):\(tn):\(res):\(c.Wrong()):\(c.Path())"
+}
+
+func walkGo(c Cursor, depth int, mode int) string {
+	if depth > 4 {
+		let st = c.SkipText()
+		return "skip:\(st):\(c.Path())"
+	}
+	if depth == 1 && mode%2 == 1 {
+		let tn = c.TakeNull()
+		if tn {
+			return "null:\(c.Path())"
+		}
+	}
+	let k = c.Kind()
+	if k == 4 {
+		let ok = c.BeginList()
+		let mut out = "L(\(ok):\(c.Path()):"
+		if ok {
+			let mut idx = 0
+			for c.More() {
+				if idx == 1 && mode%3 == 1 {
+					c.Skip()
+					out = out + "S,"
+				} else if idx == 2 && mode%5 == 2 {
+					break
+				} else {
+					out = out + walkGo(c, depth+1, mode+idx) + ","
+				}
+				idx = idx + 1
+			}
+			c.End()
+		}
+		return out + ")\(c.Path())"
+	}
+	if k == 5 {
+		let ok = c.BeginObject()
+		let mut out = "O(\(ok):\(c.Path()):"
+		if ok {
+			let tg = c.Tag()
+			out = out + "tag=\(tg):\(c.Wrong()):"
+			let mut idx = 0
+			for c.More() {
+				out = out + c.Key() + "=" + walkGo(c, depth+1, mode+idx) + ","
+				idx = idx + 1
+			}
+			c.End()
+		}
+		return out + ")\(c.Path())"
+	}
+	if k == 0 {
+		return readScalarGo(c, 0)
+	}
+	if k == 1 {
+		return readScalarGo(c, 1)
+	}
+	if k == 3 {
+		return readScalarGo(c, if mode%2 == 0 { 6 } else { 7 })
+	}
+	if k == 2 {
+		return "\(readScalarGo(c, 5))|\(readScalarGo(c, (mode%4)+2))"
+	}
+	readScalarGo(c, mode%9)
+}
+
+func walkErgo(c mut nativeCursor, depth int, mode int) string {
+	if depth > 4 {
+		let st = c.SkipText()
+		return "skip:\(st):\(c.Path())"
+	}
+	if depth == 1 && mode%2 == 1 {
+		let tn = c.TakeNull()
+		if tn {
+			return "null:\(c.Path())"
+		}
+	}
+	let k = c.Kind()
+	if k == 4 {
+		let ok = c.BeginList()
+		let mut out = "L(\(ok):\(c.Path()):"
+		if ok {
+			let mut idx = 0
+			for c.More() {
+				if idx == 1 && mode%3 == 1 {
+					c.Skip()
+					out = out + "S,"
+				} else if idx == 2 && mode%5 == 2 {
+					break
+				} else {
+					out = out + walkErgo(c, depth+1, mode+idx) + ","
+				}
+				idx = idx + 1
+			}
+			c.End()
+		}
+		return out + ")\(c.Path())"
+	}
+	if k == 5 {
+		let ok = c.BeginObject()
+		let mut out = "O(\(ok):\(c.Path()):"
+		if ok {
+			let tg = c.Tag()
+			out = out + "tag=\(tg):\(c.Wrong()):"
+			let mut idx = 0
+			for c.More() {
+				out = out + c.Key() + "=" + walkErgo(c, depth+1, mode+idx) + ","
+				idx = idx + 1
+			}
+			c.End()
+		}
+		return out + ")\(c.Path())"
+	}
+	if k == 0 {
+		return readScalarErgo(c, 0)
+	}
+	if k == 1 {
+		return readScalarErgo(c, 1)
+	}
+	if k == 3 {
+		return readScalarErgo(c, if mode%2 == 0 { 6 } else { 7 })
+	}
+	if k == 2 {
+		return "\(readScalarErgo(c, 5))|\(readScalarErgo(c, (mode%4)+2))"
+	}
+	readScalarErgo(c, mode%9)
+}
+
+func runOpenGo(text string, mb int, md int, op int, mode int) string {
+	let c = open(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	let w = walkGo(c, 0, mode)
+	let sc = open(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	"\(w)|\(readScalarGo(sc, op))"
+}
+
+func runOpenErgo(text string, mb int, md int, op int, mode int) string {
+	let mut c = openBody(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	let w = walkErgo(&c, 0, mode)
+	let mut sc = openBody(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	"\(w)|\(readScalarErgo(&sc, op))"
+}
+
+func runCheckedGo(text string, mb int, md int, op int, mode int) string {
+	let c = openChecked(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	let w = walkGo(c, 0, mode)
+	settleText(c) catch { case Malformed as m: return "\(w)|settle:\(malformedTag(m))" }
+	let sc = openChecked(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	let sr = readScalarGo(sc, op)
+	settleText(sc) catch { case Malformed as m: return "\(w)|ok|\(sr)|settle:\(malformedTag(m))" }
+	"\(w)|ok|\(sr)|ok"
+}
+
+func runCheckedErgo(text string, mb int, md int, op int, mode int) string {
+	let mut c = openCheckedBody(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	let w = walkErgo(&c, 0, mode)
+	settleTextBody(c) catch { case Malformed as m: return "\(w)|settle:\(malformedTag(m))" }
+	let mut sc = openCheckedBody(text, mb, md) catch { case Malformed as m: return malformedTag(m) }
+	let sr = readScalarErgo(&sc, op)
+	settleTextBody(sc) catch { case Malformed as m: return "\(w)|ok|\(sr)|settle:\(malformedTag(m))" }
+	"\(w)|ok|\(sr)|ok"
+}
+
+// CursorAgreesWithGo: nativeCursor, openBody, openCheckedBody, and
+// settleTextBody agree with runtime/v1's Cursor, JSONOpen,
+// JSONOpenChecked, and JSONSettle across every method, escape, limit,
+// and malformed input.
+law CursorAgreesWithGo(sample int, raw string, mb int, md int, op int, mode int) {
+	let idx = ((sample % cursorSamples.Len()) + cursorSamples.Len()) % cursorSamples.Len()
+	let text = if mode%7 == 0 { raw } else { cursorSamples[idx] }
+	let maxB = if mb%3 == 0 { 0 } else { (if mb < 0 { -(mb + 1) } else { mb }) % (text.Len() + 3) }
+	let maxD = if md%3 == 0 { 0 } else { 1 + ((md%4 + 4) % 4) }
+	let whichOp = ((op % 9) + 9) % 9
+	let whichMode = ((mode % 11) + 11) % 11
+	assert runOpenGo("[[[]]]", 0, 2, 0, 0) == runOpenErgo("[[[]]]", 0, 2, 0, 0)
+	assert runCheckedGo("{\"a\":1 \"b\":2}", 0, 0, 0, 0) == runCheckedErgo("{\"a\":1 \"b\":2}", 0, 0, 0, 0)
+	assert runCheckedGo("[1 2 3]", 0, 0, 0, 0) == runCheckedErgo("[1 2 3]", 0, 0, 0, 0)
+	assert runOpenGo("[1,2]", 5, 0, 0, 0) == runOpenErgo("[1,2]", 5, 0, 0, 0)
+	assert runCheckedGo("   ", 0, 0, 2, 0) == runCheckedErgo("   ", 0, 0, 2, 0)
+	assert runOpenGo(text, maxB, maxD, whichOp, whichMode) == runOpenErgo(text, maxB, maxD, whichOp, whichMode)
+	assert runCheckedGo(text, maxB, maxD, whichOp, whichMode) == runCheckedErgo(text, maxB, maxD, whichOp, whichMode)
 	true
 }

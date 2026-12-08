@@ -1,0 +1,1 @@
+render: scene.json: nodes[0].prim.bounds is missing; write {"clear":"#000000","nodes":[{"id":"a","prim":{"_tag":"Fill","bounds":{"x0":0,"y0":0,"x1":4,"y1":4},"color":"#ff0000"}}]}; a prim is a Fill or a Clip with bounds and children

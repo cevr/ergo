@@ -1,0 +1,2 @@
+render: --size 0x4: each side must be 1 to 8192
+usage: render frame (--demo | --scene FILE) --size WxH --out FILE | render query (--demo | --scene FILE) --size WxH --at X,Y

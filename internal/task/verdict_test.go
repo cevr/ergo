@@ -202,7 +202,11 @@ func TestStatedEnvIsTheWholeEnvironment(t *testing.T) {
 		t.Skip("no env program")
 	}
 	dir := t.TempDir()
-	const child = "ergo-task-env-fixture"
+	// The fixture keeps env's own name: on a host whose env is a multicall
+	// binary (coreutils), argv[0] selects the utility, and command gives a
+	// child the bare name it was asked for as argv[0]. It is still found
+	// only through the child's PATH: the parent's holds nothing.
+	const child = "env"
 	if err := os.Symlink(env, filepath.Join(dir, child)); err != nil {
 		t.Fatal(err)
 	}
