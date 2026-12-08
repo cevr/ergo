@@ -140,14 +140,14 @@ func ReplySchema(op Op) json.Value {
 // its variants write. NoFailure conforms to nothing.
 func FailureSchema(f Failure) json.Value {
 	match f {
-	case NoSymbol:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSymbol\"},\"address\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\"],\"description\":\"NoSymbol is the failure of an address that names no declaration.\"}")
 	case Ambiguous:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Ambiguous\"},\"address\":{\"type\":\"string\"},\"candidates\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"address\",\"candidates\"],\"description\":\"Ambiguous is the failure of a short name that fits several declarations; Candidates are their handles, in table order.\"}")
-	case NotCallable:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotCallable\"},\"address\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\",\"kind\"],\"description\":\"NotCallable is the failure of an address whose declaration neither calls nor is called: a type, a field, a variant, a package.\"}")
 	case NoPackage:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoPackage\"},\"package\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"package\"],\"description\":\"NoPackage is the failure of a package the tables do not hold.\"}")
+	case NoSymbol:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSymbol\"},\"address\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\"],\"description\":\"NoSymbol is the failure of an address that names no declaration.\"}")
+	case NotCallable:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotCallable\"},\"address\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\",\"kind\"],\"description\":\"NotCallable is the failure of an address whose declaration neither calls nor is called: a type, a field, a variant, a package.\"}")
 	case NotMachine:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotMachine\"},\"address\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\",\"kind\"],\"description\":\"NotMachine is the failure of an address whose declaration is not a machine.\"}")
 	}
@@ -793,14 +793,14 @@ law ReplyFitsItsSchema(r Request, g Given) {
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
-		case NoSymbol as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSymbol", json.Literal(rpc.Encode(failure.E))))
 		case Ambiguous as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("Ambiguous", json.Literal(rpc.Encode(failure.E))))
-		case NotCallable as failure:
-			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotCallable", json.Literal(rpc.Encode(failure.E))))
 		case NoPackage as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoPackage", json.Literal(rpc.Encode(failure.E))))
+		case NoSymbol as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSymbol", json.Literal(rpc.Encode(failure.E))))
+		case NotCallable as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotCallable", json.Literal(rpc.Encode(failure.E))))
 		case NotMachine as failure:
 			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotMachine", json.Literal(rpc.Encode(failure.E))))
 		}
