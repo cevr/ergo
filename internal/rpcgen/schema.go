@@ -23,13 +23,14 @@ func SchemaDir(pkgName string) string { return pkgName + "schema" }
 // that pkg declares (docs/spec/types.md, Codecs 2): a record is an object
 // whose keys are its fields' wire keys, a json.Optional field not
 // required; a union is anyOf its variants, each with its "_tag" const.
-func TypeSchema(pkg *check.Package, typeName string) (string, error) {
+// path is pkg's import path, which names its recursive types' "$defs".
+func TypeSchema(pkg *check.Package, path, typeName string) (string, error) {
 	n, err := wireNamed(pkg, typeName)
 	if err != nil {
 		return "", err
 	}
-	g := &hubGen{pkg: pkg, path: pkg.Path, op: typeName}
-	s := g.named(n, map[*check.Named]bool{}, "value")
+	g := &hubGen{pkg: pkg, path: path, op: typeName}
+	s := g.document(g.named(n, map[*check.Named]bool{}, "value"))
 	if g.err != nil {
 		return "", g.err
 	}
@@ -100,6 +101,15 @@ func SchemaExpr(text string) (string, error) {
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return "", fmt.Errorf("schema json: trailing tokens")
+	}
+	if obj, ok := val.(orderedObject); ok {
+		if _, ok := obj.get("$defs"); ok {
+			// A recursive type's schema refers to its "$defs" by "$ref", which
+			// no constructor of std jsonschema builds: the text is parsed once.
+			// The mapper wrote it, so Parse does not fail; were it to, the
+			// schema would admit only null and the type's law would say so.
+			return fmt.Sprintf("jsonschema.Parse(%s) catch {\ncase _:\njsonschema.Null()\n}", lit(text)), nil
+		}
 	}
 	return orderedJSONToSchemaExpr(val)
 }
@@ -329,7 +339,7 @@ func jsonInt(v any) (int, error) {
 // the law <Type>ValuesFitTheSchema: the JSON the derived codec writes for
 // any value of the type fits it.
 func GenerateSchema(pkg *check.Package, path, typeName string) (Files, error) {
-	text, err := TypeSchema(pkg, typeName)
+	text, err := TypeSchema(pkg, path, typeName)
 	if err != nil {
 		return Files{}, err
 	}
