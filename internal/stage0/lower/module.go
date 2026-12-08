@@ -968,16 +968,6 @@ func (l *lowerer) entry(b *strings.Builder, main *check.Func) {
 	fields, provided := l.hostFields(main.Sig.Uses, name, nil, func(cap check.Type) {
 		entryError(main.Decl.Name, "main needs %s, and the host provides only Console and Ambient; bind it with a with block inside main", cap)
 	})
-	if l.ir != nil {
-		l.ir.head.task = &irHeadTask{Type: "*" + taskImport + ".Task", Field: envTask, Poll: taskPoll}
-		if l.holdsRows() {
-			l.ir.head.scope = &irHeadScope{Type: "*" + runtimeImport + ".Scope", Field: envWith}
-		}
-		l.ir.head.entry = &irHeadEntry{Func: fd.name, Env: l.env(), Fails: fd.fallible, Host: append([]string{}, provided...)}
-		if fd.fallible {
-			l.ir.head.entry.Failures = l.headFailures(main, newFuncCtx(l, locals, false)) // ir_head.go
-		}
-	}
 	b.WriteString("func main() {\n")
 	// A main that needs go.Foreign may write the host's stdout through
 	// Go's os.Stdout, which v1's buffer cannot see, so its standard output
