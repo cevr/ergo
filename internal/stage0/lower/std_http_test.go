@@ -70,6 +70,7 @@ func TestHTTPHasNoTestProviderDependency(t *testing.T) {
 }
 
 const stdHTTPLawsProbe = `import fs
+import bits
 import fstest
 import http
 import strings
@@ -230,7 +231,7 @@ test HttpCutIsNotAnEvent(events []http.ServerEvent, k int, sizes []int) {
 
 test HttpFeedMatchesModel(seed int) {
 	let pieces = []string{"data", "data:", "data: ", "event: ", "event", "id: ", "id", "retry: ", "retry:", "12", "x", " ", ":", "\n", "\n", "\r", "\r\n", "\x00", "-1", "\xEF\xBB\xBF", "é"}
-	with context { Random: rand.Seeded(uint64(seed)) } {
+	with context { Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let mut text = if Random.IntN(4) == 0 { "\xEF\xBB\xBF" } else { "" }
 		for _ in 0..Random.IntN(120) {
 			text = text + pieces[Random.IntN(len(pieces))]
@@ -247,7 +248,7 @@ test HttpFeedMatchesModel(seed int) {
 
 test HttpFeedEachMatchesModel(seed int) {
 	let pieces = []string{"data", "data:", "data: ", "event: ", "event", "id: ", "id", "retry: ", "retry:", "12", "x", " ", ":", "\n", "\n", "\r", "\r\n", "\x00", "-1", "\xEF\xBB\xBF", "é"}
-	with context { Random: rand.Seeded(uint64(seed)) } {
+	with context { Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		let mut text = if Random.IntN(4) == 0 { "\xEF\xBB\xBF" } else { "" }
 		for _ in 0..Random.IntN(120) {
 			text = text + pieces[Random.IntN(len(pieces))]
@@ -428,6 +429,10 @@ test HttpStreamIsItsWrites(status int, parts []string) {
 				try w.Write(p)
 			}
 		})
+	} catch {
+	case http.Started:
+		assert false
+		return
 	}
 	let mut want = ""
 	for p in parts {
@@ -465,6 +470,10 @@ test HttpWriteAfterStreamFails(text string) {
 		http.Stream(200, []http.Field{}, func(w http.BodyWriter) fails http.WriteFailed {
 			kept.Set([]http.BodyWriter{w})
 		})
+	} catch {
+	case http.Started:
+		assert false
+		return
 	}
 	assert len(kept.Get()) == 1
 	for w in kept.Get() {
@@ -511,7 +520,11 @@ test HttpSuccessJSONIsSuccess(pick int, items []string) {
 	let status = statuses[((pick % len(statuses)) + len(statuses)) % len(statuses)]
 	let route = http.Route{Value: "reply", Method: "GET", Path: "/", Status: status}
 	let c = json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}
-	let sent = with context { http.Streaming: http.NewRecorder() } { http.SuccessJSON(route, c, items) }
+	let sent = with context { http.Streaming: http.NewRecorder() } { http.SuccessJSON(route, c, items) } catch {
+	case http.Started:
+		assert false
+		return
+	}
 	let want = http.Success(route, json.Encode(c, items))
 	assert sent.Status == want.Status && sent.Body == want.Body && slices.Equal(sent.Header, want.Header)
 }
