@@ -426,8 +426,9 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		// The files the lint read: the workspace's packages, which cross
 		// module boundaries as the self-hosted check's lint does, else the
 		// root store's. Each is keyed by its cleaned absolute path, and so
-		// is each finding: by its display path, or the module-relative
-		// path a source rule records, which absOf resolves to the same file.
+		// is each finding: a source-rule finding by its module and the
+		// module-relative path it records, a workspace finding by its
+		// display path, which absOf resolves to the same file.
 		let mut absOf = Map[string, string]{}
 		let mut fixPaths = []string{}
 		if loaded.Workspace.Packages.Len() > 0 {
@@ -459,11 +460,19 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		let mut fixesByFile = Map[string, []lint.Fix]{}
 		for f in lintRes.Findings {
 			if lintRes.Checked && f.HasFix && f.File != "" {
-				let key = match absOf.Get(f.File) {
-				case option.Some{x}:
-					x
-				case option.None:
-					fixAbsKey(workDir, f.File)
+				// A source-rule finding names its module and a
+				// module-relative path, so two modules that hold the same
+				// relative path keep two files; a workspace finding names
+				// its display path, which absOf resolves.
+				let key = if f.Module != "" {
+					fixAbsKey(maps.GetOr(loaded.Input.ModuleDirs, f.Module, workDir), f.File)
+				} else {
+					match absOf.Get(f.File) {
+					case option.Some{x}:
+						x
+					case option.None:
+						fixAbsKey(workDir, f.File)
+					}
 				}
 				let prevList = match fixesByFile.Get(key) {
 				case option.Some{xs}:
@@ -567,11 +576,27 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 // findings and the files are keyed by one cleaned absolute path (fixAbsKey)
 // over the packages the self-hosted check's lint reaches across module
 // boundaries, so a one-field-key site under /ws/sub is listed by --check
-// as one under the root is, and a plain run rewrites it in place.
+// as one under the root is, and a plain run rewrites it in place. Its two
+// case holds two member modules with a file at the same module-relative
+// path, each with a source finding at its own place: a finding names the
+// module its File is relative to (Finding.Module), so each fix lands in
+// its own file and a second run changes nothing.
 // Mutant it alone kills: cmd-ergo-fix-member-key-root-store-only (a loop
 // that keys its fixes to the root store's packages alone never plans the
-// member file's fix, so neither --check nor the write lists it).
-law FixReachesMemberModuleFindings() {
+// member file's fix, so neither --check nor the write lists it); the two
+// case alone kills cmd-ergo-fix-member-key-module-dropped (a source-rule
+// finding keyed by its module-relative path alone maps both members'
+// files to one key, so one member's fix lands on the other's file).
+law FixReachesMemberModuleFindings(two bool) {
+	if two {
+		fixReachesTwoMemberModules()
+	} else {
+		fixReachesOneMemberModule()
+	}
+}
+
+// fixReachesOneMemberModule is the one case of FixReachesMemberModuleFindings.
+func fixReachesOneMemberModule() bool {
 	let site = "type Box { Value int }\n\nfunc Get() int {\n\tlet b = Box{Value: 3}\n\tb.Value\n}\n"
 	let mem = memoryOf(Map[string, string]{
 		"/ws/ergo.mod":         "module r\n",
@@ -593,6 +618,59 @@ law FixReachesMemberModuleFindings() {
 	}
 	let after = read("/ws/sub/app/app.ergo")
 	checkCode == 1 && listed && kept && writeCode == 0 && strings.Contains(after, "Box{3}") && !strings.Contains(after, "Value:")
+}
+
+// fixReachesTwoMemberModules is the two case of
+// FixReachesMemberModuleFindings: /ws/m1 and /ws/m2 each hold app/app.ergo
+// and one no-comments finding, at a different place in each file. The
+// check lists both files and writes nothing; a plain run removes each
+// file's own comment, leaves every other file as it was, and a second run
+// changes nothing.
+func fixReachesTwoMemberModules() bool {
+	// duplicate-func is off: its near-duplicate pass would record a ratchet
+	// over the fixtures' bodies, which is not this case's subject.
+	let m1 = "func One() int {\n\t// first\n\tlet a = 1\n\ta\n}\n"
+	let m1Fixed = "func One() int {\n\tlet a = 1\n\ta\n}\n"
+	let m2 = "func Two() int {\n\tlet k = 2\n\t// second\n\tk + 1\n}\n"
+	let m2Fixed = "func Two() int {\n\tlet k = 2\n\tk + 1\n}\n"
+	let top = "func Top() int {\n\t1\n}\n"
+	let mem = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":        "module r\n",
+		"/ws/ergo.lint.json":  "{\"version\":1,\"rules\":{\"no-comments\":\"error\",\"duplicate-func\":\"off\"}}\n",
+		"/ws/top/top.ergo":    top,
+		"/ws/m1/ergo.mod":     "module m1\n",
+		"/ws/m1/app/app.ergo": m1,
+		"/ws/m2/ergo.mod":     "module m2\n",
+		"/ws/m2/app/app.ergo": m2,
+	})
+	let read = func(p string) string {
+		mem.ReadFile(p) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	}
+	let checkRec = io.NewRecorder()
+	let checkCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: checkRec, io.Stderr: checkRec } {
+		RunFix([]string{"--check", "--json"}, "/ws", []string{})
+	}
+	let checkText = checkRec.Text()
+	let listed = strings.Contains(checkText, "m1/app/app.ergo") &&
+		strings.Contains(checkText, "m2/app/app.ergo") &&
+		strings.Contains(checkText, "no-comments")
+	let kept = read("/ws/m1/app/app.ergo") == m1 && read("/ws/m2/app/app.ergo") == m2
+	let writeCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+		RunFix([]string{"--json"}, "/ws", []string{})
+	}
+	let fixed1 = read("/ws/m1/app/app.ergo")
+	let fixed2 = read("/ws/m2/app/app.ergo")
+	let others = read("/ws/top/top.ergo") == top &&
+		read("/ws/ergo.mod") == "module r\n" &&
+		read("/ws/m1/ergo.mod") == "module m1\n" &&
+		read("/ws/m2/ergo.mod") == "module m2\n"
+	let againCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+		RunFix([]string{"--json"}, "/ws", []string{})
+	}
+	let stable = read("/ws/m1/app/app.ergo") == fixed1 && read("/ws/m2/app/app.ergo") == fixed2
+		checkCode == 1 && listed && kept &&
+		writeCode == 0 && fixed1 == m1Fixed && fixed2 == m2Fixed &&
+		others && againCode == 0 && stable
 }
 
 func applySyntacticAndFormatFixes(disp string, orig string) string fails fixExecError {

@@ -373,6 +373,16 @@
       "killers": ["compiler/cmd/ergo:law:FixReachesMemberModuleFindings"]
     },
     {
+      "name": "cmd-ergo-fix-member-key-module-dropped",
+      "origin": "wf10 W-SELFHOST-FIX-MEMBER-MODULE-LINT",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\t\t\tlet key = if f.Module != \"\" {",
+      "to": "\t\t\t\tlet key = if false && f.Module != \"\" {",
+      "rule": "A source-rule finding names the module its File is relative to, so two member modules that hold the same module-relative path keep two files and a fix computed for one is never applied to the other.",
+      "killers": ["compiler/cmd/ergo:law:FixReachesMemberModuleFindings"]
+    },
+    {
       "name": "fix-skips-table-rows",
       "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
       "file": "compiler/cmd/ergo/fix_cmd.ergo",

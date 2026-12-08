@@ -220,6 +220,7 @@ func suppressionFinding(d ParsedDirective, msg string) Finding {
 		Message:      msg,
 		Instead:      "",
 		File:         d.File,
+		Module:       "",
 		Offset:       d.Offset,
 		Length:       d.Length,
 		Line:         d.Line,
@@ -512,9 +513,16 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 				continue
 			}
 			let fi = g.FileIndexes[uIdx][fIdx]
-			runFileCaseRules(conf, inp, f, fi, &raw)
-			runCommentRules(conf, f.Parsed, fi, f.Rel, &raw)
-			runComplexityRules(conf, f.Parsed, fi, f.Rel, &raw)
+			// A source rule records the file's module-relative path; the
+			// unit's module names the root it is relative to, so two
+			// modules that hold the same relative path stay two files.
+			let mut fileFinds = []Finding{}
+			runFileCaseRules(conf, inp, f, fi, &fileFinds)
+			runCommentRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
+			runComplexityRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
+			for ff in fileFinds {
+				raw = raw.Append(Finding{..ff, Module: u.Module})
+			}
 		}
 	}
 	RunGraphLayoutRules(conf, inp, g, &raw)

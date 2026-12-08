@@ -24,6 +24,7 @@ func semFinding(rule string, sev uint8, file string, fi FileIndex, off int, span
 		Message:      msg,
 		Instead:      instead,
 		File:         file,
+		Module:       "",
 		Offset:       off,
 		Length:       spanLen,
 		Line:         pos.Line,
