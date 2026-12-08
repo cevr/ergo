@@ -798,7 +798,7 @@ func forwarder(pb mut Pb, fb mut Fb, have int, op string, ft int) int fails Refu
 	} else {
 		let h = handler{node: -1, label: newLabel(&af), local: newLocal(&af, failUnion(pb, hfails)), failset: hfails, viaWith: false}
 		emit(&af, mir.Ins{..call, B: h.label, C: h.local})
-		try passOn(pb, &af, h)
+		try passOn(pb, &af, h, option.None) // a forwarder has no source, so no block to leave
 	}
 	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { v }, -1, -1))
 	let mut muts = []bool{}

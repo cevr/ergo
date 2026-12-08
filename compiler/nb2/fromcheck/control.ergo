@@ -71,7 +71,11 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 		for i in 0..k-1 {
 			try stmt(pb, fb, syntax.Item(tr, b.List, i))
 		}
-		try valueOf(pb, fb, syntax.Item(tr, b.List, k-1), want)
+		let v = try valueOf(pb, fb, syntax.Item(tr, b.List, k-1), want)
+		// A tail that returns, fails or branches leaves no way here, so
+		// this close is unreachable then: the block's end runs its exits.
+		try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
+		v
 	case syntax.ExprStmt as es:
 		if want != mir.TUnit {
 			try noBarePlace(pb, fb, es.X)
@@ -203,6 +207,9 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		for i in 0..syntax.Len(b.List) {
 			try stmt(pb, fb, syntax.Item(tr, b.List, i))
 		}
+		// A tail that returns, fails or branches leaves no way here, as in
+		// valueOf's arm.
+		try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
 	case syntax.ExprStmt as es:
 		let _ = try lowerExpr(pb, fb, es.X, (try discardedWant(pb, fb, es.X)))
 	case syntax.DeclStmt as ds:
@@ -217,13 +224,16 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 				// fail e (q106; touched for FAIL-EXPLICIT, a seam for CORE):
 				// the function fails with e whatever its result type is.
 				let v = try lowerExpr(pb, fb, x.Value, -1)
+				try closeEnclosing(pb, fb, n) // the blocks left release (R5)
 				try failLocal(pb, fb, v)
 				return
 			}
 			let want = if fb.result == mir.TUnit && fb.failset.Len() == 1 { fb.failset[0] } else { fb.result }
 			let v = try lowerExpr(pb, fb, x.Value, want)
+			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
 			try retValue(pb, fb, v)
 		case option.None:
+			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
 			emit(fb, ins(mir.ORet, -1, -1, -1, -1))
 		}
 	case syntax.BranchStmt as br:
@@ -232,6 +242,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		}
 		let lp = fb.loops[fb.loops.Len()-1]
 		let tk = syntax.TokKind(try parsedOf(pb, fb), br.Tok)
+		try closeLoop(pb, fb, n) // the iteration's blocks left release (R6)
 		jump(fb, if tk == syntax.Break { lp.brk } else { lp.cont })
 	case syntax.IfStmt as is:
 		let _ = try ifValue(pb, fb, n, is, mir.TUnit)
@@ -253,6 +264,282 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		try sometimesStmt(pb, fb, n, ss.X)
 	case _:
 		refuse("statement: kind \(syntax.KindOf(tr, n))")
+	}
+}
+
+// Block-scope release (resources R5, R6). A let's value of a record type
+// that declares Close is owned by the block that binds it: the block's
+// end closes it, last declared first, and so does each way the block is
+// left (return, fail, break, continue). A value whose uses the walk
+// cannot prove are reads (returned, handed off, closed by hand, captured,
+// written, or used any way but reading a field) is left out: a leak,
+// never a second release. A defect is not covered yet.
+
+// closerCall is where a Closer type's release lives: the Close function
+// fn of package pkg.
+type closerCall { pkg int, fn int }
+
+// closerClose is the Close that makes t an Ergo resource (R1: a record
+// type that declares Close(t), as handles.closerType reads it), none for
+// any other type.
+func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KRecord {
+		return option.None
+	}
+	if strings.Contains(tt.Key, "[") {
+		return option.None // a generic instance's release is its Close at its type arguments (not built yet)
+	}
+	let key = tt.Key
+	let dot = strings.LastIndex(key, ".")
+	if dot < 0 {
+		return option.None
+	}
+	let at = pkgIndex(pb, key[0:dot]) catch {
+	case Refused:
+		return option.None
+	}
+	let d = try typedAt(pb, at)
+	let name = key[dot+1 : key.Len()]
+	for i, f in d.K.Fns {
+		if f.Close {
+			let ops = store.OperandsOf(d.S, f.Sig)
+			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == name {
+				return option.Some{Value: closerCall{pkg: at, fn: i}}
+			}
+		}
+	}
+	option.None
+}
+
+// blockLetName is the name node a statement binds with a one-name let,
+// none for any other statement or a let of a pattern or several names.
+func blockLetName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ds = match syntax.ViewOf(tr, n) {
+	case syntax.DeclStmt as d:
+		d
+	case _:
+		return option.None
+	}
+	let vd = match syntax.ViewOf(tr, ds.Decl) {
+	case syntax.VarDecl as v:
+		v
+	case _:
+		return option.None
+	}
+	let vs = match syntax.ViewOf(tr, vd.Spec) {
+	case syntax.VarSpec as v:
+		v
+	case _:
+		return option.None
+	}
+	match dense.Unpack(vs.Pattern) {
+	case option.Some:
+		return option.None
+	case option.None:
+	}
+	if syntax.Len(vs.Names) != 1 {
+		return option.None
+	}
+	option.Some{Value: syntax.Item(tr, vs.Names, 0)}
+}
+
+// blockClosers is the locals a block still owns at this point, in
+// declaration order: each a one-name let directly in the block whose
+// value is a Closer record and whose every use is a read.
+func blockClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let b = match syntax.ViewOf(tr, block) {
+	case syntax.BlockStmt as b:
+		b
+	case _:
+		return []int{}
+	}
+	let mut out = []int{}
+	for i in 0..syntax.Len(b.List) {
+		let nm = try blockLetName(pb, fb, syntax.Item(tr, b.List, i))
+		match nm {
+		case option.Some as s:
+			let pn = try pnode(pb, fb, s.Value)
+			let l = match fb.vars.Get(dense.Index(pn)) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				continue
+			}
+			if l < 0 {
+				continue
+			}
+			match try closerClose(pb, fb.locals[l]) {
+			case option.None:
+				continue
+			case option.Some:
+			}
+			if try localReadOnly(pb, fb, pn) {
+				out = out.Append(l)
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// parentOf is the parent of node n in its file's tree, none for a root.
+func parentOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let d = try typedOf(pb, fb)
+	let (file, row) = match dense.Unpack(bind.ParentOf(d.K.Ps, try pnode(pb, fb, n))) {
+	case option.Some as p:
+		bind.RowOf(d.K.Ps, p.Value)
+	case option.None:
+		return option.None
+	}
+	option.Some{Value: syntax.NodeAt(d.K.Parsed[file].Tree, row)}
+}
+
+// localReadOnly is whether every use of the binding whose declaration
+// name has row pn reads it: the name is the X of a field selector and
+// that selector is no call. A use the walk cannot prove a read is a no.
+func localReadOnly(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{syntax.Root(tr)}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				if dense.Index(dc.At) == dense.Index(pn) && !(try readOnlyUse(pb, fb, x)) {
+					return false
+				}
+			case _:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	true
+}
+
+// readOnlyUse is whether the name x is read: the X of a field selector
+// that is no call's function.
+func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let par = match try parentOf(pb, fb, x) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let se = match syntax.ViewOf(tr, par) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return false
+	}
+	if se.X != x {
+		return false
+	}
+	let gp = match try parentOf(pb, fb, par) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return true
+	}
+	match syntax.ViewOf(tr, gp) {
+	case syntax.CallExpr as ce:
+		if ce.Fun == par {
+			return false
+		}
+	case _:
+	}
+	true
+}
+
+// closeOwned emits the Close of each Closer local block still owns, last
+// declared first: the block's normal end runs its exits (R5).
+func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
+	let ls = try blockClosers(pb, fb, block)
+	let mut i = ls.Len()
+	for i > 0 {
+		i = i - 1
+		let l = ls[i]
+		match try closerClose(pb, fb.locals[l]) {
+		case option.Some as c:
+			let r = try funcRef(pb, c.Value.pkg, c.Value.fn, []int{})
+			let cd = try typedAt(pb, c.Value.pkg)
+			let ops = store.OperandsOf(cd.S, cd.K.Fns[c.Value.fn].Sig)
+			let caps = try capArgs(pb, fb, ops[ops.Len()-1], []dense.ID[store.TKey]{}) // the release's needs are the caller's (R5)
+			let u = newLocal(fb, mir.TUnit)
+			emit(fb, mir.Ins{..ins(mir.OCall, u, r, -1, -1), Xs: []int{l}.Concat(caps)})
+		case option.None:
+		}
+	}
+}
+
+// closeEnclosing emits what the blocks that a return or fail at site
+// leaves still own, innermost block first (R5).
+func closeEnclosing(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut cur = try parentOf(pb, fb, site)
+	for true {
+		let p = match cur {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return
+		}
+		match syntax.ViewOf(tr, p) {
+		case syntax.FuncDecl:
+			return
+		case syntax.FuncLit:
+			return
+		case syntax.BlockStmt:
+			try closeOwned(pb, fb, p)
+		case _:
+		}
+		cur = try parentOf(pb, fb, p)
+	}
+}
+
+// closeLoop emits what the blocks a break or continue at site leaves
+// still own, the loop body's block last (R6).
+func closeLoop(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut cur = try parentOf(pb, fb, site)
+	for true {
+		let p = match cur {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return
+		}
+		match syntax.ViewOf(tr, p) {
+		case syntax.FuncDecl:
+			return
+		case syntax.FuncLit:
+			return
+		case syntax.BlockStmt:
+			try closeOwned(pb, fb, p)
+			match try parentOf(pb, fb, p) {
+			case option.Some as gp:
+				match syntax.ViewOf(tr, gp.Value) {
+				case syntax.ForStmt:
+					return
+				case syntax.RangeStmt:
+					return
+				case _:
+				}
+			case option.None:
+				return
+			}
+		case _:
+		}
+		cur = try parentOf(pb, fb, p)
 	}
 }
 

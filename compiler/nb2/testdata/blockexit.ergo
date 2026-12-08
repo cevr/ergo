@@ -1,0 +1,114 @@
+// package prog
+import core
+import io
+import sync
+
+// blockexit: an owner bound in a block (a record type implementing
+// Closer) closes at that block's end, on every way it is left, in the Go
+// route's order: the normal end, each loop iteration with break and
+// continue, an early return, a failure leaving the block (a fail at the
+// site, and a failure a try propagates through it), and a value the
+// block's tail hands out (which moves instead). Probe.Close appends its id
+// to Log, so the order and the moment of every release are what the
+// program prints.
+
+type Stop { Code int }
+
+type Bad { N int }
+
+type Probe { Id int, Log sync.Ref[string] } implements core.Closer
+
+func Close(p Probe) {
+	p.Log.Update(func(s string) string { s + "\(p.Id)" })
+}
+
+// early returns from inside a block that owns two probes: both close, last
+// declared first, before the caller sees the return.
+func early(log sync.Ref[string]) int {
+	if true {
+		let a = Probe{Id: 4, Log: log}
+		let b = Probe{Id: 5, Log: log}
+		let _ = a.Id
+		let _ = b.Id
+		return 6
+	}
+	0
+}
+
+// failing fails out of a block that owns a probe: it closes before the
+// caller catches the failure.
+func failing(log sync.Ref[string]) int fails Bad {
+	if true {
+		let a = Probe{Id: 7, Log: log}
+		let _ = a.Id
+		fail Bad{N: 8}
+	}
+	0
+}
+
+// propagates lets failing's failure leave a block through a try: no fail
+// stands at this site, so the block's owner closes on the failure edge
+// before the caller catches it.
+func propagates(log sync.Ref[string]) int fails Bad {
+	if true {
+		let a = Probe{Id: 9, Log: log}
+		let _ = a.Id
+		let x = try failing(log)
+		let _ = x
+	}
+	0
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let log = sync.NewRef[string]("")
+		// (a) the block's end releases what it bound.
+		if true {
+			let a = Probe{Id: 1, Log: log}
+			let _ = a.Id
+		}
+		io.Stdout.Print("a \(log.Get())\n")
+		// (b) an iteration's body is its own block: the normal end,
+		// continue and break each release it.
+		for i in 0..4 {
+			let p = Probe{Id: i + 10, Log: log}
+			let _ = p.Id
+			if i == 1 {
+				continue
+			}
+			if i == 3 {
+				break
+			}
+		}
+		io.Stdout.Print("b \(log.Get())\n")
+		// (c) an early return from inside a block releases the block's owners.
+		let r = early(log)
+		io.Stdout.Print("c \(log.Get()) \(r)\n")
+		// (d) a failure leaving a block releases its owners.
+		let f = failing(log) catch {
+		case Bad as b:
+			b.N
+		}
+		io.Stdout.Print("d \(log.Get()) \(f)\n")
+		// (e) a value the block's tail hands out moves; the block that binds
+		// the if's value closes it at that block's end.
+		let mut mid = ""
+		if true {
+			let x = if 1 == 1 {
+				let p = Probe{Id: 20, Log: log}
+				p
+			} else {
+				Probe{Id: 21, Log: log}
+			}
+			let _ = x.Id
+			mid = log.Get()
+		}
+		io.Stdout.Print("e \(mid) -> \(log.Get())\n")
+		// (f) a failure a try propagates through the block releases it too.
+		let g = propagates(log) catch {
+		case Bad as b:
+			b.N
+		}
+		io.Stdout.Print("f \(log.Get()) \(g)\n")
+	}
+}

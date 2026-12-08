@@ -110,7 +110,7 @@ func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, fail
 		if w >= 0 && fb.handlers[w].viaWith {
 			try forward(pb, fb, h, w)
 		} else {
-			try passOn(pb, fb, h)
+			try passOn(pb, fb, h, option.Some{Value: n})
 		}
 	}
 }
@@ -202,20 +202,22 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 	if h.local < 0 {
 		return v
 	}
-	try passOn(pb, fb, h)
+	try passOn(pb, fb, h, option.Some{Value: n})
 	v
 }
 
 // passOn is the failure path of handler h: each failure of the call,
 // widened to the member of the function's fails row it is, returned.
-func passOn(pb mut Pb, fb mut Fb, h handler) fails Refused {
+// site is the source node the failure leaves from, or None in a function
+// the lowering makes that has no source and so no block to leave.
+func passOn(pb mut Pb, fb mut Fb, h handler, site option.Option[dense.ID[syntax.Node]]) fails Refused {
 	let end = newLabel(fb)
 	jump(fb, end)
 	label(fb, h.label)
 	let tag = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
 	for i in 0..h.failset.Len() {
-		try raise(pb, fb, h, tag, i)
+		try raise(pb, fb, h, tag, i, site)
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: try: no failure matched"), -1, -1))
 	label(fb, end)
@@ -224,7 +226,7 @@ func passOn(pb mut Pb, fb mut Fb, h handler) fails Refused {
 // raise passes on failure i of handler h when the failure's tag is i:
 // widened to the member of the function's fails row it is, returned;
 // else it falls through.
-func raise(pb mut Pb, fb mut Fb, h handler, tag int, i int) fails Refused {
+func raise(pb mut Pb, fb mut Fb, h handler, tag int, i int, site option.Option[dense.ID[syntax.Node]]) fails Refused {
 	let ft = h.failset[i]
 	let mut j = -1
 	for k, own in fb.failset {
@@ -249,6 +251,11 @@ func raise(pb mut Pb, fb mut Fb, h handler, tag int, i int) fails Refused {
 	let p = newLocal(fb, ft)
 	emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
 	let w = try coerce(pb, fb, p, fb.failset[j])
+	match site {
+	case option.Some as s:
+		try closeEnclosing(pb, fb, s.Value) // the blocks the failure leaves release (R5)
+	case option.None:
+	}
 	emit(fb, ins(mir.OFail, -1, w, j, -1))
 	label(fb, miss)
 }
@@ -343,7 +350,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	// a catch whose arms take every failure passes nothing on.
 	for i, c in caught {
 		if !c {
-			try raise(pb, fb, h, tag, i)
+			try raise(pb, fb, h, tag, i, option.Some{Value: n})
 		}
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
