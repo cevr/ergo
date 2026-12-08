@@ -300,7 +300,7 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 		return option.None
 	}
 	let d = try typedAt(pb, at)
-	let name = key[dot+1:key.Len()]
+	let name = key[dot+1 : key.Len()]
 	for i, f in d.K.Fns {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
