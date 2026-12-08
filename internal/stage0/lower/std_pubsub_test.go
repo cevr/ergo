@@ -51,7 +51,7 @@ test QueueSlidingKeepsTheNewest(xs []int, c int) {
 }
 
 test PubsubEverySubscriberSeesEveryValueAfterItJoined(before []int, after []int) {
-	let p = pubsub.New[int](len(before) + len(after) + 1)
+	let p = pubsub.New[int](try pubsub.ParseCapacity(len(before) + len(after) + 1))
 	let early = p.Subscribe()
 	for x in before {
 		try p.Publish(x)
@@ -75,7 +75,7 @@ test PubsubEverySubscriberSeesEveryValueAfterItJoined(before []int, after []int)
 test PubsubSlowSubscriberBoundsThePublisher(c int, k int) {
 	let capacity = 1 + (c % 3 + 3) % 3
 	let n = capacity + 1 + (k % 4 + 4) % 4
-	let p = pubsub.New[int](capacity)
+	let p = pubsub.New[int](try pubsub.ParseCapacity(capacity))
 	let s = p.Subscribe()
 	let publisher = task.Go() {
 		for i in 0..n {
