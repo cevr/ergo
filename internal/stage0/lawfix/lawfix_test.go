@@ -749,3 +749,43 @@ func applyPlan(srcs map[string]string, res Result) map[string]string {
 	}
 	return out
 }
+
+// TestLawFixAnchorWithoutAFile is the smallest repro of the nil file entry:
+// Plan is handed a package whose test names a declaration a content mapper
+// generated, but the run's files do not hold the "type T derive ..." that
+// wrote it (a partial run, the derive's file left out). Taking the generated
+// declaration as the anchor would dereference a file Plan has no entry for
+// (lawfix.go, the fileOf lookup). The test is reported not placed instead and
+// nothing moves, so a partial run degrades to the old report. Mutant
+// (mutants.json): lawfix-anchor-without-file.
+func TestLawFixAnchorWithoutAFile(t *testing.T) {
+	srcs := map[string]string{
+		"date.ergo":  mapperDecl + "\ntype Date derive plan(\"a\")\n",
+		"tests.ergo": "test RunReturnsOne {\n\tassert Date.Run() == 1\n}\n",
+	}
+	pkg, files, ds := checkSources(t, srcs)
+	for _, d := range ds {
+		if d.Code != check.CodeLawPlace {
+			t.Fatalf("the package does not check: %v\n%s", ds, dump(srcs))
+		}
+	}
+	// The run holds the test's file but not the file with the derive: the
+	// generated anchor has no file of the run to move the test to.
+	var subset []*syntax.File
+	for _, f := range files {
+		if f.Name == "tests.ergo" {
+			subset = append(subset, f)
+		}
+	}
+	res, err := Plan(pkg, subset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 0 || len(res.Deleted) != 0 || len(res.Moves) != 0 {
+		t.Errorf("a test whose anchor has no file was moved: files=%v deleted=%v moves=%v", res.Files, res.Deleted, res.Moves)
+	}
+	want := "test RunReturnsOne is not placed (anchor Run has no file in this run)"
+	if !slices.Contains(res.Unplaced, want) {
+		t.Errorf("res.Unplaced = %v, want %q", res.Unplaced, want)
+	}
+}
