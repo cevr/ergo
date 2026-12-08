@@ -388,51 +388,21 @@ Decided: until `NB-7`, the Stage-0 Go route is the differential oracle of the na
 - **A known Stage-0 fault** is a listed divergence with its reason, in a sites file written by the tool (as `check_agree.sites`); nothing is skipped silently and the list may only shrink.
 - **What replaces it.** `NB-7` deletes Go only at a head where this differential is green over the whole corpus. From then the oracles are `compiler/eval` for pure code; the cross-tier agreement suites (eval, Dev tier, Release tier, `wasm32`: independent lowerings of one IR); agreement of the same suites across `linux/amd64`, `linux/arm64` and `darwin/arm64` (the portability the Go compiler gave); and, for effectful and concurrent behaviour, the std law suites, the explored models and schedule replay.
 
-### The IR contract: the IR file and its head
+### The IR file
 
-Owner direction through the orchestrator, 2026-11-29 (NB-4, route B): the native route reads the IR file the Go IR builder writes (`ergoir.json`, one per package) as well as the IR `compiler/lower` builds, so a program the self-hosted lowering does not reach yet ("with context", capability calls through a provider) still has a native build. The file stays self-describing: its functions' bodies, and an additive `head` object that says what those bodies name. The Go compiler's IR decoder ignores the head, and the Go text and the plans stay byte for byte what they were (the Go files' digest line keys the IR without its head).
-
-- **Writer:** `internal/stage0/lower/ir_head.go`, from the package's emitted Go files and the builder's own records.
-- **Reader:** `compiler/ir` (`read.ergo`: `Read`; `head.ergo`: `ReadHead`, `ReadProgram`, `WriteHead`). The laws `ReadUndoesWrite` and `HeadRoundTrips` are its encode/decode laws. The native route opens each IR file once (`ir.Open`, then `ir.ProgramOf`), in either form: this JSON form or [the binary form](#the-ir-files-binary-form) (columns and one string table, `ir.WriteBinary`, `irpack pack`), picked by the file's magic in `ir.Open` alone.
-- **Coverage:** the builder-agreement test (`TestCompilerIRAgreesWithBuilder`) holds the head of every IR file over the corpus to agree with the functions it reaches: a signature for each function and each body it adds; every local a body names is within its signature's receiver, parameters and locals; a call of a signed function passes one argument per parameter; every type a signature names is built in, declared, a type parameter or import-qualified; and the entry takes a pointer to its environment, returns an error exactly when it fails, and its environment holds the task in the field the head names.
-- **What the head holds:**
-  - `imports`: the Go files' imports.
-  - `types`: each declared type, as a struct (`fields`), an interface (`methods`), an alias or a defined type (`of`), with a generic type's `params`. A record whose text the program writes has `text`: its fields in the text's order, the record's declaration order, each its Ergo `label` and the struct `field` that holds it (the Go struct lays its fields out in another order).
-  - `funcs`: each function's signature, a method named `T.M` with its `recv`, a generic function with its `tparams`. A body's formal slots are its receiver's and its parameters', in that order; the IR wire has no formals.
-  - `vars`: the typed package variables.
-  - `bodies`: the IR of functions the Go text writes and the IR has no body for. Today these are an operation adapter's forwarding methods, written when the forward is a return or a plain call of a non-generic function. A table function that takes the environment is given the one the Go text computes: the adapter's, or a copy of it with the caller's task when it is nil or runs another task (`headEnvPrelude`). Any other adapter has no body, and the native route refuses it.
-  - `task`: the running task's role: its type, the environment's field that holds it, and the method that polls it (an interruption point).
-  - `scope`: when the program holds a row (InForce, rows.md), the role of the environment's field that holds the scope of the innermost owning `with` in force (`with`, a pointer to runtime/v1's frame scope): its type and the field.
-  - `entry`: in the package that holds Go's `main` (the package whose functions hold the builder's own entry function, never a comparison of the names `main` or `init`): the function `main` calls, the environment type it passes, whether it returns the program's failure, and the capabilities the host provides. A failing entry has `exit`, main's exit cause (runtime.md, Exit causes): the Go type runtime/v1's exit report treats as the exit (`v1.Exit`, read by reflect) and its fields that hold the status and the message; the head declares that type and its fields' defined types.
-- **No recognition by names:** a reader learns what a thing is only from the head (the task's poll, an alias the `assert` names). It never compares Go-mangled names.
-- **How source reaches a native binary on this route:** `ergo build -work -o BIN DIR` runs the Go front, inside the `ergo` process, and prints `WORK=` (the module directory that holds `ergoir.json`). A program that imports std is built with `ERGO_LOWER=single` (the package split's one-package reference, docs/tooling.md): one `ergoir.json` holds every function it reaches, std's included. Then `nativeagree ir -o OUT NAME=PATH` lowers the file with `compiler/nativelower.BuildIR`, and `nativeagree link` links it with `compiler/nativert`. No new flag is involved. `nativeagree forms PATH` lists each function of an IR file, its source file and why the native route does not lower it (`RefusalsOfIR`).
-- **What the native route does with it:**
-  - It allocates the zeroed environment the entry names on `main`'s stack and passes its address. Only the functions a run of the entry can reach are lowered (`Reached`, `compiler/nativelower/reach.ergo`: by name, and an interface call by every method of its name).
-  - An extern (a body's `pcall` of a Go package's function) is lowered through one table, `compiler/nativert`'s `Externs`: the extern's IR identity (its Go package path and name) gives the runtime symbol and its ABI (parameters and results). Today it holds runtime/v1's `IOPrint` (`ergo_io_print`). An extern the table does not hold is refused by name (`extern PATH.NAME`) before any link. A capability the host provides to the entry (the head's `host`) has an environment field that stays zero unless a call goes through its interface, which is refused.
-  - Standard output is held as runtime/v1 holds it (stdlib.md io 11): direct on a terminal, else in one buffer of 4096 bytes that reaches the host when full, before any other write, and when `main` returns. The leak check's executable also counts its writes against that buffer and exits 4 when they are more (`WriteStatus`).
-  - A failing entry's failure of the head's exit-cause type ends the program with its `Code` as the status, after its `Message` and a newline on standard error when the message is not empty. Its code is refined to 1..125 and 129..192 (`os.Code`), so runtime/v1's out-of-range report is not reached from a checked program. Any other failure of a record prints `error: Name{label:value ...}` in the text's order and ends with status 1, byte for byte as the Go route does. No package path or type name is compared.
-  - The task is a record of no words, and its poll is a function that does no work. One task runs, and nothing interrupts it until NB-5's scheduler.
-  - **The environment record** (NB-4 r7): the program's `Env` struct, laid out as any record: the task word (nil), the scope word when the head states the scope role (a pointer to a record the native route does not look into, nil until an owning `with` sets it: ergo.Scope's form), then one field per capability. A capability field is its Go type's layout: an operation type's interface is two words (the provider's type word, then its box), a record provider its fields. An interface is two words whatever its methods are: a method whose types do not lower is left out of the interface (`native.Lowerable`), and only a call of it is refused, at the call, naming the type that does not lower. The host's capabilities (io's Stdin and Stdout, os's Process, fs's Files) are such interfaces, so an environment that holds them lowers; a call of a host method lowers when its extern is in the table.
-  - **A capability call** is `CallIface` on the field's interface: the compare chain over the methods of that name, then a direct call of the provider's adapter, which forwards (a return of a call that gives all its results forwards them as they are). Where the provider is known, the adapter's call is direct and inlines, and so does the task's poll: `Counter.Next` in a loop is 41.0 instructions per call against the Go route's 47.9, with Stdin, Stdout, Process and Files in the same environment (measured, `perf stat -e instructions:u`, 10^6 calls: 41,001,597 against 47,870,095).
-  - **Only what the entry reaches must lower:** a record or an interface method of the program that does not lower is left out of the unit, and a reached function that names it is refused by it.
-  - An interface method call is a compare chain of type words over the package's methods of that name (`compiler/nativelower/dispatch.ergo`).
-  - A reference-counted value read through a pointer is duplicated. A store through a pointer drops the value it replaces and moves the new one in. A slot whose address goes further than the ops that read and write through it is memory the frame owns. It starts zeroed and is dropped when the function returns.
-  - The frame's addresses stay in the frame. A function literal does not capture its context's capabilities, because its row is checked at its call. A task started inside `with` is not lowered. The environment's address therefore never needs to outlive its `with`. `Escaped` (`compiler/nativelower/escape.ergo`) proves this for each program, by a summary per function iterated to a fixpoint. A frame address that reaches a result, a global, a slice, a closure, an interface or closure call, a call outside the package, or a store through a pointer that is not the frame's is refused (`escape stack address`) with the construct's name. It is never lowered as a pointer that can dangle.
-  - The IR file carries a constant as its decimal text (`"v":"5000000000"`), never as a JSON number. Every JSON number in it is an id, an offset, a count, the version or a signed 32-bit field, so the reader holds each as 32 bits and refuses one outside them.
+The Go IR builder writes one IR file per package (`ergoir.json`): its `v`, `files` and `funcs` (and `shared` for a split program), which the patched compile's decoder reads beside the package's Go text. Until W-DROP-IR-HEAD (2026-12-08) the file also carried a `head` object (the Go files' declarations, adapter bodies, the task, scope and entry roles) for the old native route that lowered IR; that route went with W-DROP-NATIVELOWER, the head had no reader left, and the builder no longer writes it. `compiler/nb2` builds from the checker, not from IR. `compiler/ir` reads the file (`read.ergo`: `Read`, whose `formals` give a function's formal slots, since the wire has none) and writes it (`json.ergo`: `Write`); `ReadUndoesWrite` is its encode/decode law.
 
 ### The IR file's binary form
 
-The native route reads an IR file in one of two forms: the JSON form (`ergoir.json`, which the Go IR builder writes; it goes away with Go at `NB-7`) and the binary form described here. In the binary form, the rows' columns are packed little-endian words and the texts sit in one string table. Reading it copies each column once and checks it. No text is scanned, and nothing is interned.
+An IR file has two forms: the JSON form (`ergoir.json`, which the Go IR builder writes; it goes away with Go at `NB-7`) and the binary form described here. In the binary form, the rows' columns are packed little-endian words and the texts sit in one string table. Reading it copies each column once and checks it. No text is scanned, and nothing is interned.
 
-- **Writer:** `compiler/ir`'s `WriteBinary(file, head)`. It takes the program as `ReadProgram` gives it: the file's functions, then the head's bodies, each with its formals. A producer that builds rows with `ir.Builder` (the Ergo-written lowering front, once it replaces the Go builder) calls it directly, with no JSON in between. `irpack pack IN OUT` (`compiler/cmd/irpack`) is its first caller: it writes the binary form of an IR file of either form.
+- **Writer:** `compiler/ir`'s `WriteBinary(file)`. It takes the program's functions, each with its formals. A producer that builds rows with `ir.Builder` (the Ergo-written lowering front, once it replaces the Go builder) calls it directly, with no JSON in between. `irpack pack IN OUT` (`compiler/cmd/irpack`) is its first caller: it writes the binary form of an IR file of either form.
 - **Reader:**
-  - `ReadBinary(text, extra, extraSigs)` is `ReadProgram` for this form.
-  - `ReadBinaryHead(text)` is `ReadHead` for it.
-  - `ir.Open(text)` picks the form, and it is the one place that does: a text that starts with the magic is the binary form, anything else the JSON form. `ir.ProgramOf` then reads the program from the opened file.
-  - `compiler/nativelower`'s `unitOf` opens each IR file once and reads its head and program from that one opening. Every `nativeagree` path (`ir`, `ops`, `forms`) therefore reads either form.
+  - `ReadBinary(text)` is `Read` for this form, with the formals the file was written with.
+  - `ir.ReadAny(text)` picks the form, and it is the one place that does: a text that starts with the magic is the binary form, anything else the JSON form (read with no formals). `irpack read` and `irpack agree` read through it.
 - **Input:** the reader takes the file's text as a string. That is what `IRSource.Text` already is. Its strings are substrings of that text, so no string is copied.
 
-#### Layout (version 1)
+#### Layout (version 4)
 
 All words are little-endian.
 
@@ -442,26 +412,25 @@ All words are little-endian.
 | --- | --- |
 | 0-7 | magic `ERGOIRCF` |
 | 8-11 | byte-order mark `0x01020304` (on disk `04 03 02 01`) |
-| 12-15 | version, 3 (`BinaryVersion`) |
+| 12-15 | version, 4 (`BinaryVersion`; version 3 also held a head, and is refused) |
 | 16-19 | the file's size in bytes |
-| 20-23 | the column count, 37 |
+| 20-23 | the column count, 18 |
 | 24-27 | CRC-32 (IEEE) of the columns (bytes from the end of the directory to the end of the file) |
 | 28-31 | CRC-32 of bytes 0-27 and the directory |
 
 **Directory:** 3 words per column: its byte offset, its count and its width (1, 2 or 4 bytes). The columns follow the directory in order and are contiguous. Each column starts where the one before it ends, and the last one ends at the file's size.
 
-**Columns:** two blocks of 17 columns each. Block 0 is the program's `File`; block 1 is the head's `Bodies`. After the blocks come three more columns: `ends`, `blob` and `head`. A word column is written at the width of its largest word.
+**Columns:** the program's `File` in 16 columns, then two more: `ends` and `blob`. A word column is written at the width of its largest word.
 
-| # in block | Column | Words |
+| # | Column | Words |
 | --- | --- | --- |
-| 0 | meta | V's low and high words, FilesNil, FuncsNil, the count of Strs, identity |
+| 0 | meta | V's low and high words, FilesNil, FuncsNil, the count of Strs |
 | 1, 2 | files, shared | string-table ids |
-| 3 | strs | string-table ids of Strs (empty when identity: Strs are the table's first entries) |
-| 4 | fname | each function's name (a Strs index) |
-| 5 | fpos | each function's Pos and End, 6 words |
-| 6 | fcount | each function's formals, locals, rows, extra words, Roots: 5 words |
-| 7, 8 | segbase, segbits | for each function, for each of the 8 segmented columns: its base and its width in bits |
-| 9-16 | kind, a, b, file, line, col, extra, locals | segmented: bytes |
+| 3 | fname | each function's name (a Strs index) |
+| 4 | fpos | each function's Pos and End, 6 words |
+| 5 | fcount | each function's formals, locals, rows, extra words, Roots: 5 words |
+| 6, 7 | segbase, segbits | for each function, for each of the 8 segmented columns: its base and its width in bits |
+| 8-15 | kind, a, b, file, line, col, extra, locals | segmented: bytes |
 
 **Segmented columns:** each function's words in a segmented column form one segment. A segment has its own base (its least word) and width in bits (0 to 32: the bits of its largest word minus the base). Each word is stored as the word minus the base, packed least significant bit first into `(count * bits + 7) / 8` bytes. With this layout:
 
@@ -471,16 +440,7 @@ All words are little-endian.
 
 `locals` holds 5 words per formal and local, in function order: name, type, file, line, col.
 
-**String table:** `ends` holds n+1 end offsets (the first is 0) into `blob`, which is the texts' bytes. Block 0's Strs are the table's first entries, in their order. Every other text (Files, Shared, block 1's Strs, the head's texts) is interned after them.
-
-**Head** (`head`, words): the counts and string ids of the head's fields, in `headWords`' order:
-
-1. imports;
-2. types: each one's name, kind, params, fields, methods, of and text;
-3. funcs, as signatures: name, recv, tparams, params, results;
-4. vars;
-5. task, scope and entry: each is 0, or 1 followed by its words;
-6. reads: each one's func and var.
+**String table:** `ends` holds n+1 end offsets (the first is 0) into `blob`, which is the texts' bytes. The program's Strs are the table's first entries, in their order. Every other text (Files, Shared, the formals' and locals' names and types) is interned after them.
 
 #### How a reader refuses a file
 
@@ -489,9 +449,9 @@ A refused file is never read. The reader never crashes on it either. The checks 
 1. The text is shorter than the magic and is a prefix of it: `Truncated`. It is not a prefix of the magic, or its first 8 bytes are not the magic: `NotBinary`.
 2. The text is shorter than 32 bytes: `Truncated`.
 3. The mark is `01 02 03 04`: `WrongEndian`. Any other wrong mark: `Corrupt`.
-4. The version is not 1: `WrongVersion`. Nothing else of the layout is read first, so a later version is always named as one.
+4. The version is not 4: `WrongVersion`. Nothing else of the layout is read first, so a later version is always named as one.
 5. The size field is larger than the text: `Truncated`. Smaller (trailing bytes): `Corrupt`.
-6. The column count is not 37, or the header checksum fails: `Corrupt`. The directory reaches past the text: `Truncated`.
+6. The column count is not 18, or the header checksum fails: `Corrupt`. The directory reaches past the text: `Truncated`.
 7. A column does not start where the one before it ends, or its width is not 1, 2 or 4: `Corrupt`. A column ends past the size: `Truncated`.
 8. The payload checksum fails: `Corrupt`.
 9. Every word is checked against what it refers to, as it is copied (`bodyFault`, which `WriteBinary` also runs before it writes). A failure is `Corrupt`. The checks are:
@@ -505,19 +465,15 @@ A refused file is never read. The reader never crashes on it either. The checks 
 
    So a file that passes the checksums but was written wrong is still refused before a consumer indexes past a column.
 
-`ir.Open` turns each of these failures into `Malformed`, which names it, so that the native route's existing refusal (`nativeplan.Refuse("ir", …)`) reports it.
+`ir.ReadAny` turns each of these failures into `Malformed`, which names it.
 
-`ReadBinary` refuses an added signature (`extraSigs`) that names a function the file holds with other formals (`Malformed`). The binary form fixed those formals when it was written. No reader adds such a signature: the native route adds only the task's poll, which no IR function is named after.
+#### Laws (`compiler/ir/binary.ergo`)
 
-#### Laws (`compiler/ir/binary.ergo`, `head.ergo`)
-
-- `ReadUndoesWriteBinary` covers seeded programs, built by the Builder or read from the JSON form. These hold every kind, every slot kind, nil and empty lists, negative and wide words, formals, and a head with bodies. Reading the binary form back gives the program word for word, and writing it again gives the same bytes.
-- `BinaryAgreesWithJSON`: the JSON form read back and the binary form read back are equal, with and without an added function and signature (a role's poll). `Open` and `ProgramOf` give the same result for either form. `irpack agree JSON BIN` checks the same equality over real IR files.
+- `ReadUndoesWriteBinary` covers seeded programs, built by the Builder or read from the JSON form. These hold every kind, every slot kind, nil and empty lists, negative and wide words, and formals. Reading the binary form back gives the program word for word, writing it again gives the same bytes, and the JSON form read back writes the same text. `irpack agree JSON BIN` checks the JSON and binary reads equal over real IR files.
 - `BinaryRefusesDamage` checks three kinds of damage, and each is refused with a typed failure:
   - every header and directory word changed: a big-endian mark gives `WrongEndian`, a changed version gives `WrongVersion`;
   - a cut at every boundary of the header, the directory and each column gives `Truncated`;
   - a seeded byte flip anywhere in the file is refused.
-- `OpenScansOnce`: an opened JSON file is scanned once, and its head is `ReadHead`'s.
 
 #### Measured (2026-11-30, `perf stat -e instructions:u`, `/usr/bin/time` maxrss)
 

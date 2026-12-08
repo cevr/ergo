@@ -5,7 +5,7 @@ import slices
 import strings
 
 // The binary form of the IR file (docs/specs/native-backend/architecture.md, "The IR file's binary form"):
-// the program ReadProgram reads, as columns of fixed-width little-endian
+// the program Read reads, as columns of fixed-width little-endian
 // words and one string table, beside the JSON form. Every word of the
 // File is stored as it is, so reading is copying each column once and
 // checking it, with no text to scan and no text interned.
@@ -13,46 +13,46 @@ import strings
 let binMagic = "ERGOIRCF"
 
 // BinaryVersion is the version of the binary form WriteBinary writes and
-// ReadBinary reads; a file of another version is WrongVersion.
-let BinaryVersion = uint32(3)
+// ReadBinary reads; a file of another version is WrongVersion. Version 4
+// holds the program alone: version 3 also held a head (a second block of
+// bodies and the head's words), which no reader reads any more.
+let BinaryVersion = uint32(4)
 
 let endianMark = uint32(0x01020304)
 
 // The header is 8 words; the directory follows it, 3 words per column.
 let headerBytes = 32
 
-// A file block's columns, in the file's order.
+// The program's columns, in the file's order.
 let cMeta = 0
 let cFiles = 1
 let cShared = 2
-let cStrs = 3
-let cFName = 4
-let cFPos = 5
-let cFCount = 6
-let cSegBase = 7
-let cSegWidth = 8
+let cFName = 3
+let cFPos = 4
+let cFCount = 5
+let cSegBase = 6
+let cSegWidth = 7
 // The segmented columns: each function's words are a segment of its own
 // base (the least) and width in bits (0 to 32, of the word less the
 // base, packed least significant bit first), so one large word widens
 // one function, not the file, and a column that is one word over a
 // function (its rows' file) takes no byte.
-let cKind = 9
-let cA = 10
-let cB = 11
-let cFile = 12
-let cLine = 13
-let cCol = 14
-let cExtra = 15
-let cLocals = 16
+let cKind = 8
+let cA = 9
+let cB = 10
+let cFile = 11
+let cLine = 12
+let cCol = 13
+let cExtra = 14
+let cLocals = 15
 let segCols = 8
-let blockCols = 17
+let blockCols = 16
 
-// The columns after the two blocks (the program's File, then its head's
-// Bodies): the string table's end offsets and bytes, and the head's words.
-let cEnds = 34
-let cBlob = 35
-let cHead = 36
-let numCols = 37
+// The columns after the program's: the string table's end offsets and
+// bytes.
+let cEnds = 16
+let cBlob = 17
+let numCols = 18
 
 // NotBinary is a text that is not the binary form: its first bytes are not
 // its magic.
@@ -256,7 +256,7 @@ func bitsOf(v uint32) int {
 }
 
 func rawColumn(c int) bool {
-	c == cBlob || c < 2*blockCols && c%blockCols >= cKind
+	c == cBlob || c < blockCols && c >= cKind
 }
 
 // segs reads function fi's segments of the segmented columns d[cKind..]: n
@@ -310,30 +310,23 @@ func texts(f binFile, c colAt) []string fails Corrupt {
 	out
 }
 
-// readBlock is the File of block j (0 the program, 1 the head's bodies),
-// each column copied once and every id and offset checked.
-func readBlock(f binFile, j int) File fails Corrupt {
+// readBlock is the program's File, each column copied once and every id
+// and offset checked. Its texts are the string table's first ones.
+func readBlock(f binFile) File fails Corrupt {
 	let t = f.t
-	let d = f.dir[j*blockCols : (j+1)*blockCols]
-	if d[cMeta].n != 6 {
-		return Corrupt{At: j * blockCols, Why: "block meta"}
+	let d = f.dir[0:blockCols]
+	if d[cMeta].n != 5 {
+		return Corrupt{At: 0, Why: "block meta"}
 	}
 	let v = stdbits.Signed64(uint64(val(t, d[cMeta], 0)) | uint64(val(t, d[cMeta], 1))<<32)
 	let nStrs = int(val(t, d[cMeta], 4))
 	let mut strs = slices.WithCapacity[string](nStrs)
-	if val(t, d[cMeta], 5) != 0 {
-		for i in 0..nStrs {
-			strs = strs.Append(try tableText(f, uint32(i)))
-		}
-	} else {
-		if d[cStrs].n != nStrs {
-			return Corrupt{At: j*blockCols + cStrs, Why: "texts' count"}
-		}
-		strs = try texts(f, d[cStrs])
+	for i in 0..nStrs {
+		strs = strs.Append(try tableText(f, uint32(i)))
 	}
 	let nf = d[cFName].n
 	if d[cFPos].n != 6*nf || d[cFCount].n != 5*nf || d[cSegBase].n != segCols*nf || d[cSegWidth].n != segCols*nf {
-		return Corrupt{At: j * blockCols, Why: "columns of unequal length"}
+		return Corrupt{At: 0, Why: "columns of unequal length"}
 	}
 	let mut funcs = slices.WithCapacity[Func](nf)
 	let mut segAt = slices.Repeat[int]([]int{0}, segCols)
@@ -380,7 +373,7 @@ func readBlock(f binFile, j int) File fails Corrupt {
 	}
 	for s in 0..segCols {
 		if segAt[s] != d[cKind+s].n {
-			return Corrupt{At: j*blockCols + cKind + s, Why: "bytes no function holds"}
+			return Corrupt{At: cKind + s, Why: "bytes no function holds"}
 		}
 	}
 	File{V: v, Files: try texts(f, d[cFiles]), FilesNil: val(t, d[cMeta], 2) != 0, Funcs: funcs, FuncsNil: val(t, d[cMeta], 3) != 0, Shared: try texts(f, d[cShared]), Strs: strs}
@@ -389,8 +382,8 @@ func readBlock(f binFile, j int) File fails Corrupt {
 // AnyVersionReadsBack: a File's V, any int64 and a negative one too, is
 // written as its bits in two words and reads back as itself.
 law AnyVersionReadsBack(seed uint32, v int64) {
-	let (built, head, _) = sampleProgram(seed) catch { case Malformed: return false }
-	roundTrips(File{..built, V: v}, head)
+	let (built, _) = sampleProgram(seed) catch { case Malformed: return false }
+	roundTrips(File{..built, V: v})
 }
 
 // bodyFault is the first row of body whose words are not ids and offsets
@@ -461,220 +454,68 @@ func wordFault(body Body, k uint8, w uint32, nStrs int) string {
 	""
 }
 
-type hcur { ws []uint32, at int }
-
-func next(c mut hcur) uint32 fails Corrupt {
-	if c.at >= c.ws.Len() {
-		return Corrupt{At: c.at, Why: "the head ends early"}
-	}
-	c.at = c.at + 1
-	c.ws[c.at-1]
+// ReadBinary is the binary IR file text as Read reads the JSON form: the
+// program, its functions with the formals they were written with.
+func ReadBinary(text string) File fails NotBinary | Truncated | WrongVersion | WrongEndian | Corrupt {
+	try readBlock(try binHeader(text))
 }
 
-func hText(f binFile, c mut hcur) string fails Corrupt { try tableText(f, try next(c)) }
-
-func hTexts(f binFile, c mut hcur) []string fails Corrupt {
-	let n = int(try next(c))
-	if n > c.ws.Len() {
-		return Corrupt{At: c.at, Why: "a head list longer than the head"}
+// ReadAny is the IR file text in either form: the binary form (IsBinary)
+// by ReadBinary, a refusal Malformed naming it; the JSON form by Read,
+// whose wire gives no function formals.
+func ReadAny(text string) File fails Malformed {
+	if !IsBinary(text) {
+		return try Read(text, Map[string, []string]{})
 	}
-	let mut out = slices.WithCapacity[string](n)
-	for _ in 0..n {
-		out = out.Append(try hText(f, c))
+	ReadBinary(text) catch {
+	case NotBinary:
+		return Malformed{At: 0, Why: "not the binary IR form"}
+	case Truncated as e:
+		return Malformed{At: e.Size, Why: "binary IR file truncated: \(e.Size) bytes, want \(e.Want)"}
+	case WrongVersion as e:
+		return Malformed{At: 12, Why: "binary IR file of version \(e.Version), want \(BinaryVersion)"}
+	case WrongEndian:
+		return Malformed{At: 8, Why: "binary IR file is big-endian"}
+	case Corrupt as e:
+		return Malformed{At: e.At, Why: "binary IR file corrupt: " + e.Why}
 	}
-	out
-}
-
-func hSig(f binFile, c mut hcur) HeadFunc fails Corrupt {
-	let name = try hText(f, c)
-	let recv = try hText(f, c)
-	let tparams = try hTexts(f, c)
-	let params = try hTexts(f, c)
-	HeadFunc{Name: name, Recv: recv, TParams: tparams, Params: params, Results: try hTexts(f, c)}
-}
-
-func hVar(f binFile, c mut hcur) HeadVar fails Corrupt {
-	let name = try hText(f, c)
-	HeadVar{Name: name, Type: try hText(f, c)}
-}
-
-func hCount(c mut hcur) int fails Corrupt {
-	let n = int(try next(c))
-	if n > c.ws.Len() {
-		return Corrupt{At: c.at, Why: "a head list longer than the head"}
-	}
-	n
-}
-
-// readHead is the head of f: its words (headWords) and its bodies (block 1).
-func readHead(f binFile) Head fails Corrupt {
-	let hc = f.dir[cHead]
-	let mut c = hcur{ws: column(f.t, hc, 0, hc.n), at: 0}
-	let mut h = EmptyHead()
-	for _ in 0..try hCount(&c) {
-		let name = try hText(f, &c)
-		h.Imports = h.Imports.Append(HeadImport{Name: name, Path: try hText(f, &c)})
-	}
-	for _ in 0..try hCount(&c) {
-		let name = try hText(f, &c)
-		let kind = try hText(f, &c)
-		let params = try hTexts(f, &c)
-		let mut fields = []HeadVar{}
-		for _ in 0..try hCount(&c) {
-			fields = fields.Append(try hVar(f, &c))
-		}
-		let mut methods = []HeadFunc{}
-		for _ in 0..try hCount(&c) {
-			methods = methods.Append(try hSig(f, &c))
-		}
-		let of = try hText(f, &c)
-		let mut tx = []HeadText{}
-		for _ in 0..try hCount(&c) {
-			let label = try hText(f, &c)
-			tx = tx.Append(HeadText{Label: label, Field: try hText(f, &c)})
-		}
-		h.Types = h.Types.Append(HeadType{Name: name, Kind: kind, Params: params, Fields: fields, Methods: methods, Of: of, Text: tx, Ergo: try hText(f, &c)})
-	}
-	for _ in 0..try hCount(&c) {
-		h.Funcs = h.Funcs.Append(try hSig(f, &c))
-	}
-	for _ in 0..try hCount(&c) {
-		h.Vars = h.Vars.Append(try hVar(f, &c))
-	}
-	if (try next(&c)) != 0 {
-		let ty = try hText(f, &c)
-		let fd = try hText(f, &c)
-		h.Task = option.Some[HeadTask]{Value: HeadTask{Type: ty, Field: fd, Poll: try hText(f, &c)}}
-	}
-	if (try next(&c)) != 0 {
-		let ty = try hText(f, &c)
-		h.Scope = option.Some[HeadScope]{Value: HeadScope{Type: ty, Field: try hText(f, &c)}}
-	}
-	if (try next(&c)) != 0 {
-		let fn = try hText(f, &c)
-		let env = try hText(f, &c)
-		let failing = (try next(&c)) != 0
-		let host = try hTexts(f, &c)
-		let mut exit option.Option[HeadExit] = option.None
-		if (try next(&c)) != 0 {
-			let ty = try hText(f, &c)
-			let code = try hText(f, &c)
-			exit = option.Some[HeadExit]{Value: HeadExit{Type: ty, Code: code, Message: try hText(f, &c)}}
-		}
-		h.Entry = option.Some{HeadEntry{Func: fn, Env: env, Fails: failing, Host: host, Exit: exit, Failures: try hTexts(f, &c)}}
-	}
-	for _ in 0..try hCount(&c) {
-		let fn = try hText(f, &c)
-		h.Reads = h.Reads.Append(HeadRead{Func: fn, Var: try hText(f, &c)})
-	}
-	for _ in 0..try hCount(&c) {
-		let fn = try hText(f, &c)
-		let flags = try hText(f, &c)
-		let vals = try hText(f, &c)
-		h.Tabs = h.Tabs.Append(HeadTab{Func: fn, Flags: flags, Vals: vals, Fill: try hText(f, &c)})
-	}
-	if c.at != c.ws.Len() {
-		return Corrupt{At: c.at, Why: "words after the head"}
-	}
-	h.Bodies = try readBlock(f, 1)
-	h
-}
-
-// ReadBinaryHead is the head of the binary IR file text, as ReadHead reads
-// the JSON form's.
-func ReadBinaryHead(text string) Head fails NotBinary | Truncated | WrongVersion | WrongEndian | Corrupt {
-	try readHead(try binHeader(text))
-}
-
-// ReadBinary is the binary IR file text as ReadProgram reads the JSON
-// form: the program, then the functions extra adds, with the formals of
-// the head's signatures and extraSigs, and the head. An added signature
-// whose formals differ from those the file's function of its name was
-// written with is Malformed: the binary form fixed them.
-func ReadBinary(text string, extra string, extraSigs []HeadFunc) (File, Head) fails NotBinary | Truncated | WrongVersion | WrongEndian | Corrupt | Malformed {
-	let f = try binHeader(text)
-	try binaryProgram(f, try readHead(f), extra, extraSigs)
 }
 
 // ReadUndoesWriteBinary: ReadBinary of WriteBinary's bytes is the program
-// and head written, word for word, over seeded programs (rows of every
-// slot kind, nil and empty lists, formals, a head with bodies), whether
-// built by the Builder or read from the JSON form; and writing them again
-// gives the same bytes.
+// written, word for word, over seeded programs (rows of every slot kind,
+// nil and empty lists, formals), whether built by the Builder or read
+// from the JSON form; writing them again gives the same bytes; and the
+// JSON form read back writes the same text.
 law ReadUndoesWriteBinary(seed uint32) {
-	let (built, head, text) = sampleProgram(seed) catch {
+	let (built, text) = sampleProgram(seed) catch {
 	case Malformed:
 		return false
 	}
-	let (read, rh) = ReadProgram(text, "[]", []HeadFunc{}) catch {
+	let read = Read(text, sampleFormals()) catch {
 	case Malformed:
 		return false
 	}
-	roundTrips(built, head) && roundTrips(read, rh)
+	let again = Write(read) catch {
+	case Malformed:
+		return false
+	}
+	roundTrips(built) && roundTrips(read) && again == text
 }
 
-func roundTrips(file File, head Head) bool {
-	let bin = WriteBinary(file, head) catch {
+func roundTrips(file File) bool {
+	let bin = WriteBinary(file) catch {
 	case Malformed:
 		return false
 	}
-	let (back, bh) = ReadBinary(bin, "[]", []HeadFunc{}) catch {
-	case NotBinary, Truncated, WrongVersion, WrongEndian, Corrupt, Malformed:
+	let back = ReadBinary(bin) catch {
+	case NotBinary, Truncated, WrongVersion, WrongEndian, Corrupt:
 		return false
 	}
-	let again = WriteBinary(back, bh) catch {
+	let again = WriteBinary(back) catch {
 	case Malformed:
 		return false
 	}
-	back == file && bh == head && again == bin
-}
-
-// BinaryAgreesWithJSON: a seeded program's JSON form read back
-// (ReadProgram) and its binary form read back (ReadBinary of WriteBinary
-// of the JSON read with nothing added) are equal, with the functions and
-// signatures a reader adds (a role's poll) and without; and Open and
-// ProgramOf, the native route's one read, give the same of either form.
-law BinaryAgreesWithJSON(seed uint32) {
-	let (_, _, text) = sampleProgram(seed) catch {
-	case Malformed:
-		return false
-	}
-	let (plain, ph) = ReadProgram(text, "[]", []HeadFunc{}) catch {
-	case Malformed:
-		return false
-	}
-	let bin = WriteBinary(plain, ph) catch {
-	case Malformed:
-		return false
-	}
-	let added = seed%2 == 1
-	let extra = if added { "[{\"name\":\"T.Poll\",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[]}]" } else { "[]" }
-	let sigs = if added { []HeadFunc{HeadFunc{Name: "T.Poll", Recv: "*T", TParams: []string{}, Params: []string{}, Results: []string{}}} } else { []HeadFunc{} }
-	let (j, jh) = ReadProgram(text, extra, sigs) catch {
-	case Malformed:
-		return false
-	}
-	let (b, bh) = ReadBinary(bin, extra, sigs) catch {
-	case NotBinary, Truncated, WrongVersion, WrongEndian, Corrupt, Malformed:
-		return false
-	}
-	let ob = Open(bin) catch {
-	case Malformed:
-		return false
-	}
-	let oj = Open(text) catch {
-	case Malformed:
-		return false
-	}
-	let (x, xh) = ProgramOf(ob, extra, sigs) catch {
-	case Malformed:
-		return false
-	}
-	let (y, yh) = ProgramOf(oj, extra, sigs) catch {
-	case Malformed:
-		return false
-	}
-	j == b && jh == bh && x == j && xh == jh && y == j && yh == jh && HeadOf(ob) == HeadOf(oj) && ob.Scans == 0 && oj.Scans == 1
+	back == file && again == bin
 }
 
 type rng { s uint64 }
@@ -689,9 +530,9 @@ let sampleTexts = []string{"", "a", "int", "x\"y", "é", "\n", "ergo__opsAAsB"}
 // sampleProgram is a seeded program: one to three functions of seeded
 // rows (every kind, each slot by its field's kind, nested rows of the
 // field's struct type, nil and empty lists, wide and negative words), the
-// first with formals from the head, and a head with a body; as built, and
-// as its JSON form's text.
-func sampleProgram(seed uint32) (File, Head, string) fails Malformed {
+// first with the formals sampleFormals gives; as built, and as its JSON
+// form's text.
+func sampleProgram(seed uint32) (File, string) fails Malformed {
 	let mut r = rng{s: uint64(seed) + uint64(1)}
 	let mut b = NewBuilder(int64(1) + int64(pick(&r, 3)))
 	let nf = 1 + pick(&r, 3)
@@ -716,13 +557,12 @@ func sampleProgram(seed uint32) (File, Head, string) fails Malformed {
 		Share(&b, "var g int")
 	}
 	let file = try Finish(b)
-	let headText = try headSample(pick(&r, 6), pick(&r, 2) == 0)
-	let mut head = try ReadHead("{\"v\":1,\"files\":[],\"funcs\":[],\"head\":" + headText + "}")
-	head.Funcs = head.Funcs.Append(HeadFunc{Name: "f0", Recv: "*T", TParams: []string{}, Params: []string{"int"}, Results: []string{}})
-	let ht = try WriteHead(head)
-	let json = try Write(file)
-	(file, head, json[0:json.Len()-1] + ",\"head\":" + ht + "}")
+	(file, try Write(file))
 }
+
+// sampleFormals are the formals of sampleProgram's first function, for a
+// reader of its JSON form, whose wire has none.
+func sampleFormals() Map[string, []string] { Map[string, []string]{}.Put("f0", []string{"*T", "int"}) }
 
 func sampleRow(b mut Builder, r mut rng, class uint8, depth int) uint32 fails Malformed {
 	let mut codes = []uint8{}
@@ -785,11 +625,11 @@ func sampleWord(b mut Builder, r mut rng, fd Field, depth int) uint32 fails Malf
 // is changed: a wrong magic is NotBinary, a big-endian mark WrongEndian,
 // another version WrongVersion, and the checksums refuse the rest.
 law BinaryRefusesDamage(seed uint32, salt uint32) {
-	let (file, head, _) = sampleProgram(seed) catch {
+	let (file, _) = sampleProgram(seed) catch {
 	case Malformed:
 		return false
 	}
-	let bin = WriteBinary(file, head) catch {
+	let bin = WriteBinary(file) catch {
 	case Malformed:
 		return false
 	}
@@ -830,101 +670,27 @@ func wordText(v uint32) string {
 }
 
 func refused(t string, endian bool, version bool) bool {
-	let _ = ReadBinary(t, "[]", []HeadFunc{}) catch {
+	let _ = ReadBinary(t) catch {
 	case NotBinary:
 		return !endian && !version
 	case WrongEndian:
 		return endian
 	case WrongVersion:
 		return version || !endian
-	case Truncated, Corrupt, Malformed:
+	case Truncated, Corrupt:
 		return !endian && !version
 	}
 	false
 }
 
 func truncated(t string) bool {
-	let _ = ReadBinary(t, "[]", []HeadFunc{}) catch {
+	let _ = ReadBinary(t) catch {
 	case Truncated:
 		return true
-	case NotBinary, WrongVersion, WrongEndian, Corrupt, Malformed:
+	case NotBinary, WrongVersion, WrongEndian, Corrupt:
 		return false
 	}
 	false
-}
-
-// OpenBinary is the binary IR file text opened: its header checked and its
-// head read, its functions not yet read. A refusal is Malformed naming it.
-func OpenBinary(text string) Opened fails Malformed {
-	let f = binHeader(text) catch {
-	case NotBinary:
-		return Malformed{At: 0, Why: "not the binary IR form"}
-	case Truncated as e:
-		return Malformed{At: e.Size, Why: "binary IR file truncated: \(e.Size) bytes, want \(e.Want)"}
-	case WrongVersion as e:
-		return Malformed{At: 12, Why: "binary IR file of version \(e.Version), want \(BinaryVersion)"}
-	case WrongEndian:
-		return Malformed{At: 8, Why: "binary IR file is big-endian"}
-	case Corrupt as e:
-		return Malformed{At: e.At, Why: "binary IR file corrupt: " + e.Why}
-	}
-	let h = readHead(f) catch {
-	case Corrupt as e:
-		return Malformed{At: e.At, Why: "binary IR file corrupt: " + e.Why}
-	}
-	Opened{top: jobj{Keys: []string{}, Vals: []jv{}}, head: h, Scans: 0, bin: option.Some[binFile]{Value: f}}
-}
-
-func binaryProgram(f binFile, h Head, extra string, extraSigs []HeadFunc) (File, Head) fails Malformed {
-	let file = readBlock(f, 0) catch {
-	case Corrupt as e:
-		return Malformed{At: e.At, Why: "binary IR file corrupt: " + e.Why}
-	}
-	let mut ex = scan{s: extra, at: 0}
-	let added = itemsOf(try scanValue(&ex))
-	if added.Len() == 0 {
-		return (file, h)
-	}
-	let mut formals = Map[string, []string]{}
-	for g in h.Funcs {
-		formals = formals.Put(g.Name, Formals(g))
-	}
-	let mut b = Builder{file: file, ids: Map[string, uint32]{}, files: Map[string, uint32]{}, open: false}
-	for i, s in file.Strs {
-		if b.ids.Get(s) == option.None {
-			b.ids = b.ids.Put(s, uint32(i))
-		}
-	}
-	for i, p in file.Files {
-		if b.files.Get(p) == option.None {
-			b.files = b.files.Put(p, uint32(i))
-		}
-	}
-	for g in extraSigs {
-		let fs = Formals(g)
-		for fn in file.Funcs {
-			if file.Strs[int(fn.Name)] == g.Name && !sameFormals(file, fn.Formals, fs) {
-				return Malformed{At: 0, Why: "an added signature of \(g.Name), a function the binary IR file holds with other formals"}
-			}
-		}
-		formals = formals.Put(g.Name, fs)
-	}
-	for fv in added {
-		try readFunc(&b, try objOf(fv, "an added function"), formals)
-	}
-	(try Finish(b), h)
-}
-
-func sameFormals(file File, have []Local, want []string) bool {
-	if have.Len() != want.Len() {
-		return false
-	}
-	for i, l in have {
-		if file.Strs[int(l.Type)] != want[i] || file.Strs[int(l.Name)] != "p\(i)" {
-			return false
-		}
-	}
-	true
 }
 
 type strTable { strs []string, ids Map[string, uint32] }
@@ -960,15 +726,13 @@ func checkBlock(f File) fails Malformed {
 	}
 }
 
-// WriteBinary is the binary form of the program file and its head, as
-// ReadProgram gives them (the file's functions, then the head's bodies,
-// each with its formals): ReadBinary of it gives them back. A producer
+// WriteBinary is the binary form of the program file, each function with
+// its formals: ReadBinary of it gives it back. A producer
 // that builds the rows (Builder) writes it directly, with no JSON between.
 // The functions are checked as ReadBinary checks them: IR it would refuse
 // is Malformed, never written.
-func WriteBinary(file File, head Head) string fails Malformed {
+func WriteBinary(file File) string fails Malformed {
 	try checkBlock(file)
-	try checkBlock(head.Bodies)
 	let mut t = strTable{strs: []string{}, ids: Map[string, uint32]{}}
 	for s in file.Strs {
 		let id = uint32(t.strs.Len())
@@ -977,8 +741,7 @@ func WriteBinary(file File, head Head) string fails Malformed {
 			t.ids = t.ids.Put(s, id)
 		}
 	}
-	let mut cols = blockColumns(file, &t, true).Concat(blockColumns(head.Bodies, &t, false))
-	let hw = headWords(head, &t)
+	let mut cols = blockColumns(file, &t)
 	let mut ends = slices.WithCapacity[uint32](t.strs.Len() + 1)
 	let mut blob = strings.NewBuilder()
 	ends = ends.Append(uint32(0))
@@ -989,7 +752,7 @@ func WriteBinary(file File, head Head) string fails Malformed {
 		}
 		ends = ends.Append(uint32(blob.Len()))
 	}
-	cols = cols.Append(wordsOut(ends)).Append(colOut{words: []uint32{}, raw: blob.String()}).Append(wordsOut(hw))
+	cols = cols.Append(wordsOut(ends)).Append(colOut{words: []uint32{}, raw: blob.String()})
 	let mut payload = strings.NewBuilder()
 	let mut dir = slices.WithCapacity[uint32](numCols * 3)
 	let mut at = headerBytes + numCols*12
@@ -1077,15 +840,15 @@ type colOut { words []uint32, raw string }
 
 func wordsOut(ws []uint32) colOut { colOut{words: ws, raw: ""} }
 
-// blockColumns are a File's 17 columns. Its texts' ids are its own Strs'
-// indices, as in the File; its Strs are table ids (none when identity: the
-// table starts with them). Each function's words of a segmented column are
+// blockColumns are a File's 16 columns. Its texts' ids are its own Strs'
+// indices, as in the File, and the string table starts with its Strs
+// (meta's fifth word is their count). Each function's words of a segmented column are
 // a segment: its least word is the base, and each word is written less
 // the base, at the width of the largest difference (0 when they are all
 // the base).
-func blockColumns(f File, t mut strTable, identity bool) []colOut {
+func blockColumns(f File, t mut strTable) []colOut {
 	let v = stdbits.Unsigned64(f.V)
-	let meta = []uint32{uint32(v & uint64(0xffffffff)), uint32(v >> 32), flag(f.FilesNil), flag(f.FuncsNil), uint32(f.Strs.Len()), flag(identity)}
+	let meta = []uint32{uint32(v & uint64(0xffffffff)), uint32(v >> 32), flag(f.FilesNil), flag(f.FuncsNil), uint32(f.Strs.Len())}
 	let mut files = []uint32{}
 	for s in f.Files {
 		files = files.Append(intern(t, s))
@@ -1093,12 +856,6 @@ func blockColumns(f File, t mut strTable, identity bool) []colOut {
 	let mut shared = []uint32{}
 	for s in f.Shared {
 		shared = shared.Append(intern(t, s))
-	}
-	let mut strs = []uint32{}
-	if !identity {
-		for s in f.Strs {
-			strs = strs.Append(intern(t, s))
-		}
 	}
 	let mut fname = []uint32{}
 	let mut fpos = []uint32{}
@@ -1149,98 +906,9 @@ func blockColumns(f File, t mut strTable, identity bool) []colOut {
 			}
 		}
 	}
-	let mut out = []colOut{wordsOut(meta), wordsOut(files), wordsOut(shared), wordsOut(strs), wordsOut(fname), wordsOut(fpos), wordsOut(fcount), wordsOut(bases), wordsOut(widths)}
+	let mut out = []colOut{wordsOut(meta), wordsOut(files), wordsOut(shared), wordsOut(fname), wordsOut(fpos), wordsOut(fcount), wordsOut(bases), wordsOut(widths)}
 	for s in 0..segCols {
 		out = out.Append(colOut{words: []uint32{}, raw: segOut[s].String()})
 	}
 	out
-}
-
-// headWords are the head as words, every text a table id, in this order:
-// imports (count, then name and path each); types (count, then each: name,
-// kind, params, fields, methods, of, text, ergo); funcs (signatures); vars;
-// the task, the scope and the entry (0, or 1 and their words, the entry's
-// ending in its failures); the reads (func and var each); the tables
-// (func, flags, vals, fill each). A list is its
-// count and then its elements; a signature is name, recv, params,
-// results.
-func headWords(h Head, t mut strTable) []uint32 {
-	let mut w = []uint32{uint32(h.Imports.Len())}
-	for x in h.Imports {
-		w = w.Append(intern(t, x.Name)).Append(intern(t, x.Path))
-	}
-	w = w.Append(uint32(h.Types.Len()))
-	for x in h.Types {
-		w = w.Append(intern(t, x.Name)).Append(intern(t, x.Kind))
-		w = textList(w, x.Params, t)
-		w = w.Append(uint32(x.Fields.Len()))
-		for f in x.Fields {
-			w = w.Append(intern(t, f.Name)).Append(intern(t, f.Type))
-		}
-		w = w.Append(uint32(x.Methods.Len()))
-		for m in x.Methods {
-			w = sigWords(w, m, t)
-		}
-		w = w.Append(intern(t, x.Of)).Append(uint32(x.Text.Len()))
-		for tx in x.Text {
-			w = w.Append(intern(t, tx.Label)).Append(intern(t, tx.Field))
-		}
-		w = w.Append(intern(t, x.Ergo))
-	}
-	w = w.Append(uint32(h.Funcs.Len()))
-	for f in h.Funcs {
-		w = sigWords(w, f, t)
-	}
-	w = w.Append(uint32(h.Vars.Len()))
-	for v in h.Vars {
-		w = w.Append(intern(t, v.Name)).Append(intern(t, v.Type))
-	}
-	match h.Task {
-	case option.Some[HeadTask] as x:
-		w = w.Append(uint32(1)).Append(intern(t, x.Value.Type)).Append(intern(t, x.Value.Field)).Append(intern(t, x.Value.Poll))
-	case option.None:
-		w = w.Append(uint32(0))
-	}
-	match h.Scope {
-	case option.Some[HeadScope] as x:
-		w = w.Append(uint32(1)).Append(intern(t, x.Value.Type)).Append(intern(t, x.Value.Field))
-	case option.None:
-		w = w.Append(uint32(0))
-	}
-	match h.Entry {
-	case option.Some[HeadEntry] as e:
-		w = w.Append(uint32(1)).Append(intern(t, e.Value.Func)).Append(intern(t, e.Value.Env)).Append(flag(e.Value.Fails))
-		w = textList(w, e.Value.Host, t)
-		match e.Value.Exit {
-		case option.Some[HeadExit] as x:
-			w = w.Append(uint32(1)).Append(intern(t, x.Value.Type)).Append(intern(t, x.Value.Code)).Append(intern(t, x.Value.Message))
-		case option.None:
-			w = w.Append(uint32(0))
-		}
-		w = textList(w, e.Value.Failures, t)
-	case option.None:
-		w = w.Append(uint32(0))
-	}
-	w = w.Append(uint32(h.Reads.Len()))
-	for x in h.Reads {
-		w = w.Append(intern(t, x.Func)).Append(intern(t, x.Var))
-	}
-	w = w.Append(uint32(h.Tabs.Len()))
-	for x in h.Tabs {
-		w = w.Append(intern(t, x.Func)).Append(intern(t, x.Flags)).Append(intern(t, x.Vals)).Append(intern(t, x.Fill))
-	}
-	w
-}
-
-func textList(w []uint32, xs []string, t mut strTable) []uint32 {
-	let mut out = w.Append(uint32(xs.Len()))
-	for x in xs {
-		out = out.Append(intern(t, x))
-	}
-	out
-}
-
-func sigWords(w []uint32, f HeadFunc, t mut strTable) []uint32 {
-	let out = w.Append(intern(t, f.Name)).Append(intern(t, f.Recv))
-	textList(textList(textList(out, f.TParams, t), f.Params, t), f.Results, t)
 }

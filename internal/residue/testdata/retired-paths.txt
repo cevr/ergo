@@ -13,3 +13,8 @@ internal/sketch/sketchtest
 internal/sketch/std
 internal/sketchfront
 scripts/reorg
+compiler/ir/head.ergo
+internal/stage0/lower/ir_head.go
+internal/stage0/lower/ir_head_paths_test.go
+internal/stage0/lower/ir_head_report_test.go
+internal/stage0/lower/ir_head_tabs_test.go
