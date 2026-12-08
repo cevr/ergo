@@ -88,10 +88,10 @@
       "name": "b18-full-tier-package-unrecognized",
       "origin": "wf10 batch-18 fix-tool (verify B1)",
       "file": "scripts/gate/tier.go",
-      "from": "\treturn tests > 0, nil\n",
+      "from": "\treturn true, nil\n",
       "to": "\treturn false, nil\n",
       "rule": "A package whose every test builds Go (each Test function starts with needsBuild) has no fast-tier step, so a checker edit does not compile, link and start its test binary to skip every test.",
-      "killers": ["scripts/gate:TestFastTierReachOfAnEdit"]
+      "killers": ["scripts/gate:TestFastStepsKeyEveryTestPackage"]
     },
     {
       "name": "b18-full-tier-package-stepped",
