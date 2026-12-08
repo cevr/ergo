@@ -298,23 +298,30 @@ extern go github.com/cevr/ergo/runtime/v1.TermGetSize func hostSize() Window fai
 
 // enterRawBody and enterNoEchoBody are TermEnterRaw's and TermEnterNoEcho's
 // native bodies.
-func enterRawBody() fails NotTerminal { try enterVia(0) }
+func enterRawBody() fails NotTerminal needs os.Ambient { try enterVia(0, func(m int) bool { rawEnter(m) }) }
 
-func enterNoEchoBody() fails NotTerminal { try enterVia(1) }
+func enterNoEchoBody() fails NotTerminal needs os.Ambient { try enterVia(1, func(m int) bool { rawEnter(m) }) }
 
-// enterVia enters mode (0 raw, 1 no echo), or fails NotTerminal when
-// standard input is no terminal.
-func enterVia(mode int) fails NotTerminal {
-	if !rawEnter(mode) {
+// enterVia enters mode (0 raw, 1 no echo) through the primitive enter, or
+// fails NotTerminal when standard input is no terminal. It reaches the
+// host only through enter: the law, which holds no Ambient, gives it
+// rawEnter itself.
+func enterVia(mode int, enter func(int) bool) fails NotTerminal {
+	if !enter(mode) {
 		fail NotTerminal
 	}
 }
 
 // sizeBody is TermGetSize's native body: the size of standard output's
 // terminal, or of standard input's when standard output is no terminal.
-func sizeBody() Window fails NotTerminal {
+func sizeBody() Window fails NotTerminal needs os.Ambient {
+	try sizeVia(func(fd int) (int, int, bool) { rawSize(fd) })
+}
+
+// sizeVia is sizeBody over the primitive size.
+func sizeVia(size func(int) (int, int, bool)) Window fails NotTerminal {
 	for fd in []int{1, 0} {
-		let (cols, rows, ok) = rawSize(fd)
+		let (cols, rows, ok) = size(fd)
 		if ok {
 			return Window{Cols: cols, Rows: rows}
 		}
@@ -329,25 +336,27 @@ extern go github.com/cevr/ergo/runtime/v1.TermHostSize func rawSize(fd int) (int
 // Go bindings give on this process's standard streams, a terminal or not;
 // a mode entered is left at once.
 law HostModesAgreeWithGo(noEcho bool) {
-	let viaBody = enteredText(func() fails NotTerminal { try enterVia(if noEcho { 1 } else { 0 }) })
+	let leave = func() { hostLeave() }
+	let viaBody = enteredText(func() fails NotTerminal { try enterVia(if noEcho { 1 } else { 0 }, func(m int) bool { rawEnter(m) }) }, leave)
 	let viaGo = enteredText(func() fails NotTerminal {
 		if noEcho {
 			try hostEnterNoEcho()
 		} else {
 			try hostEnterRaw()
 		}
-	})
-	let sizes = sizeText(func() Window fails NotTerminal { try sizeBody() }) == sizeText(func() Window fails NotTerminal { try hostSize() })
+	}, leave)
+	let sizes = sizeText(func() Window fails NotTerminal { try sizeVia(func(fd int) (int, int, bool) { rawSize(fd) }) }) == sizeText(func() Window fails NotTerminal { try hostSize() })
 	viaBody == viaGo && sizes
 }
 
-// enteredText is f's answer as text; a mode it entered is left.
-func enteredText(f func() fails NotTerminal) string {
+// enteredText is f's answer as text; a mode it entered is left through
+// leave.
+func enteredText(f func() fails NotTerminal, leave func()) string {
 	f() catch {
 	case NotTerminal:
 		return "NotTerminal"
 	}
-	hostLeave()
+	leave()
 	"entered"
 }
 
@@ -360,7 +369,7 @@ func sizeText(f func() Window fails NotTerminal) string {
 }
 
 // peekBody is TermPeek's native body, over rawPeek.
-func peekBody(have int) peeked fails io.ReadFailed {
+func peekBody(have int) peeked fails io.ReadFailed needs os.Ambient {
 	let (b, end, resized, e) = rawPeek(have)
 	try peekOf(b, end, resized, e)
 }

@@ -21,12 +21,13 @@ import strings
 // the lookup on env's PATH and the start, each failure as Go's names it.
 // With one task the call has no stop, so the command's grace (which serves
 // only a stop) is not used.
-func hostRun(_ Host, name string, args []string, env Map[string, string], dir string, stdin string, grace duration) Result fails NotFound | Denied | Failed {
-	try runBody(name, args, env, dir, stdin, grace)
+func hostRun(_ Host, name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed {
+	try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
 }
 
-// runBody is ExecRun's native body, hostRun without the Host.
-func runBody(name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed {
+// runBody is ExecRun's native body: hostRun with the process's Ambient in
+// place of the Host.
+func runBody(name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed needs os.Ambient {
 	try runVia(name, args, env, dir, stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
 }
 
@@ -163,7 +164,7 @@ func runText(f func() Result fails NotFound | Denied | Failed) string {
 
 // runInBody is ExecRunIn's native body: Run in the sandbox of the test's
 // folder root (runtime/v1/exec exec_sandbox_linux.go), over rawRunIn.
-func runInBody(root string, name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed {
+func runInBody(root string, name string, args []string, env Map[string, string], dir string, stdin string, _ duration) Result fails NotFound | Denied | Failed needs os.Ambient {
 	try runInVia(root, name, args, env, dir, stdin, func(r string, req string) (int, string, string, int, int) { rawRunIn(r, req) })
 }
 
@@ -237,7 +238,7 @@ law RunInBodyAgreesWithGo(k int) {
 }
 
 // spawnBody is ExecSpawn's native body, over rawSpawn.
-func spawnBody(name string, args []string, env Map[string, string], dir string, stdin string, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Detached fails NotFound | Denied | Failed {
+func spawnBody(name string, args []string, env Map[string, string], dir string, stdin string, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Detached fails NotFound | Denied | Failed needs os.Ambient {
 	try spawnVia(name, args, env, dir, stdin, outKind, outPath, outAppend, errKind, errPath, errAppend, func(req string) (int, int64, int, int, int) { rawSpawn(req) })
 }
 
@@ -320,15 +321,16 @@ func spawnText(f func() Detached fails NotFound | Denied | Failed) string {
 // pollBody and waitBody are ExecPollDetached's and ExecWaitDetached's
 // native bodies: their primitives' outcome as it is. On Linux, the only
 // host of the native route, neither is Unsupported.
-func pollBody(pid int, start int64) (int, int, int, bool, string) fails Unsupported { rawPoll(pid, start) }
+func pollBody(pid int, start int64) (int, int, int, bool, string) fails Unsupported needs os.Ambient { rawPoll(pid, start) }
 
-func waitBody(pid int, start int64) (int, int, int, bool, string) fails Unsupported { rawWait(pid, start) }
+func waitBody(pid int, start int64) (int, int, int, bool, string) fails Unsupported needs os.Ambient { rawWait(pid, start) }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPollDetached func rawPoll(pid int, start int64) (int, int, int, bool, string)
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostWaitDetached func rawWait(pid int, start int64) (int, int, int, bool, string)
 
-// DetachedBodiesAgreeWithGo: pollBody and waitBody give what Go's
+// DetachedBodiesAgreeWithGo: pollBody and waitBody (their primitives as
+// they are; the law holds no Ambient to call the bodies) give what Go's
 // bindings give for a pid no Spawn gives and, polled, for a process that
 // is no child of this one (k picks the pid and the start).
 law DetachedBodiesAgreeWithGo(k int) {
@@ -341,9 +343,9 @@ law DetachedBodiesAgreeWithGo(k int) {
 		1
 	}
 	let start = int64(((k % 5) + 5) % 5)
-	assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { try pollBody(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostPollDetached(pid, start) })
+	assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawPoll(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostPollDetached(pid, start) })
 	if pid <= 0 {
-		assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { try waitBody(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostWaitDetached(pid, start) })
+		assert outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawWait(pid, start) }) == outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostWaitDetached(pid, start) })
 	}
 	true
 }
@@ -358,7 +360,7 @@ func outcomeText(f func() (int, int, int, bool, string) fails Unsupported) strin
 }
 
 // replaceBody is ExecReplace's native body, over rawReplace.
-func replaceBody(name string, args []string, env Map[string, string], dir string) fails NotFound | Denied | Failed {
+func replaceBody(name string, args []string, env Map[string, string], dir string) fails NotFound | Denied | Failed needs os.Ambient {
 	try replaceVia(name, args, env, dir, func(req string) (int, int) { rawReplace(req) })
 }
 
@@ -422,13 +424,18 @@ func replaceText(f func() fails NotFound | Denied | Failed) string {
 // root (root itself for ""), then each argument read as a path relative to
 // it, over fs's primitive rawConfine; Denied names the first that leads
 // out.
-func confineBody(root string, dir string, args []string) string fails Denied {
-	let (d, ok) = rawConfine(root, if dir == "" { root } else { dir })
+func confineBody(root string, dir string, args []string) string fails Denied needs os.Ambient {
+	try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) })
+}
+
+// confineVia is confineBody over the primitive confine.
+func confineVia(root string, dir string, args []string, confine func(string, string) (string, bool)) string fails Denied {
+	let (d, ok) = confine(root, if dir == "" { root } else { dir })
 	if !ok {
 		fail Denied{Name: dir}
 	}
 	for a in args {
-		let (_, inside) = rawConfine(root, if strings.HasPrefix(a, "/") { a } else { d + "/" + a })
+		let (_, inside) = confine(root, if strings.HasPrefix(a, "/") { a } else { d + "/" + a })
 		if !inside {
 			fail Denied{Name: a}
 		}
@@ -438,11 +445,16 @@ func confineBody(root string, dir string, args []string) string fails Denied {
 
 // confineSinkBody is ExecConfineSink's native body: a file sink's path
 // resolved in the folder root, the empty path kept.
-func confineSinkBody(root string, path string) string fails Denied {
+func confineSinkBody(root string, path string) string fails Denied needs os.Ambient {
+	try confineSinkVia(root, path, func(r string, p string) (string, bool) { rawConfine(r, p) })
+}
+
+// confineSinkVia is confineSinkBody over the primitive confine.
+func confineSinkVia(root string, path string, confine func(string, string) (string, bool)) string fails Denied {
 	if path == "" {
 		return ""
 	}
-	let (p, ok) = rawConfine(root, path)
+	let (p, ok) = confine(root, path)
 	if !ok {
 		fail Denied{Name: path}
 	}
@@ -462,8 +474,8 @@ law ConfineBodiesAgreeWithGo(k int) {
 	let root = "/nonexistent/loop-probe-x"
 	let dir = at(k)
 	let args = []string{at(k / n), at(k / (n * n))}
-	assert confinedText(func() string fails Denied { try confineBody(root, dir, args) }) == confinedText(func() string fails Denied { try confine(root, dir, args) })
-	assert confinedText(func() string fails Denied { try confineSinkBody(root, dir) }) == confinedText(func() string fails Denied { try confineSink(root, dir) })
+	assert confinedText(func() string fails Denied { try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) }) }) == confinedText(func() string fails Denied { try confine(root, dir, args) })
+	assert confinedText(func() string fails Denied { try confineSinkVia(root, dir, func(r string, p string) (string, bool) { rawConfine(r, p) }) }) == confinedText(func() string fails Denied { try confineSink(root, dir) })
 	true
 }
 
