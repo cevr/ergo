@@ -294,9 +294,213 @@ func CodeUsesQualifier(src string, qualifier string) bool {
 	false
 }
 
-// ImportBlock emits sorted import declarations for the paths whose qualifier
-// names appear in body.
-func ImportBlock(paths []string, names []string, body string, withAliases bool, stripStrings bool) string {
+// ImportSet plans and resolves import qualifiers for a generated file under
+// one rule: the first package of a name keeps its name, and a later package
+// of the same name gets a deterministic alias derived from its import path.
+type ImportSet {
+	FixedPaths   []string,
+	FixedNames   []string,
+	ContractPath string,
+	ContractName string,
+	DepPaths     []string,
+	DepNames     []string,
+	NeedStdAPI   bool,
+	Paths        []string,
+	Names        []string,
+}
+
+func NewImportSet() ImportSet {
+	ImportSet{
+		FixedPaths:   []string{},
+		FixedNames:   []string{},
+		ContractPath: "",
+		ContractName: "",
+		DepPaths:     []string{},
+		DepNames:     []string{},
+		NeedStdAPI:   false,
+		Paths:        []string{},
+		Names:        []string{},
+	}
+}
+
+func AddFixedImport(s mut ImportSet, path string, name string) {
+	if path == "" || path == "prelude" {
+		return
+	}
+	for i in 0..(*s).FixedPaths.Len() {
+		if (*s).FixedPaths[i] == path {
+			(*s).FixedNames[i] = name
+			return
+		}
+	}
+	*s = ImportSet{
+		..*s,
+		FixedPaths: (*s).FixedPaths.Append(path),
+		FixedNames: (*s).FixedNames.Append(name),
+	}
+}
+
+func SetContractImport(s mut ImportSet, path string, name string) {
+	*s = ImportSet{..*s, ContractPath: path, ContractName: name}
+}
+
+func AddDepImport(s mut ImportSet, path string, name string) {
+	if path == "" || path == "prelude" || path == (*s).ContractPath {
+		return
+	}
+	if slices.Contains((*s).FixedPaths, path) {
+		return
+	}
+	for i in 0..(*s).DepPaths.Len() {
+		if (*s).DepPaths[i] == path {
+			(*s).DepNames[i] = name
+			return
+		}
+	}
+	*s = ImportSet{
+		..*s,
+		DepPaths: (*s).DepPaths.Append(path),
+		DepNames: (*s).DepNames.Append(name),
+	}
+}
+
+func ValidImportIdent(s string) bool {
+	if s == "" || s == "_" {
+		return false
+	}
+	let sc = syntax.Scan(s)
+	!sc.Failed && syntax.NumToks(sc.Toks) >= 1 && syntax.Kind(sc.Toks, syntax.TokAt(sc.Toks, 0)) == syntax.Ident && syntax.End(s, syntax.Ident, 0) == s.Len()
+}
+
+func sanitizeImportSegment(s string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+		if ok {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	b.String()
+}
+
+// ClashAlias derives a deterministic valid import alias from path that is
+// not in used.
+func ClashAlias(path string, used []string) string {
+	let segs = strings.Split(path, "/")
+	for k in 1..(segs.Len() + 1) {
+		let cand = sanitizeImportSegment(strings.Join(segs[(segs.Len()-k):segs.Len()], "_"))
+		if ValidImportIdent(cand) && !slices.Contains(used, cand) {
+			return cand
+		}
+	}
+	let mut base = sanitizeImportSegment(strings.Join(segs, "_"))
+	if !ValidImportIdent(base) {
+		base = "p_" + base
+	}
+	if !slices.Contains(used, base) {
+		return base
+	}
+	let mut n = 2
+	for true {
+		let cand = base + "_" + strconv.Itoa(n)
+		if !slices.Contains(used, cand) {
+			return cand
+		}
+		n = n + 1
+	}
+	base
+}
+
+func assignImportInto(path string, defName string, paths mut []string, names mut []string) {
+	if ValidImportIdent(defName) && !slices.Contains(*names, defName) {
+		*paths = (*paths).Append(path)
+		*names = (*names).Append(defName)
+		return
+	}
+	let alias = ClashAlias(path, *names)
+	*paths = (*paths).Append(path)
+	*names = (*names).Append(alias)
+}
+
+func ResolveImportSet(s mut ImportSet) {
+	let mut paths = []string{}
+	let mut names = []string{}
+	for i in 0..(*s).FixedPaths.Len() {
+		paths = paths.Append((*s).FixedPaths[i])
+		names = names.Append((*s).FixedNames[i])
+	}
+	if (*s).ContractPath != "" && !slices.Contains(paths, (*s).ContractPath) {
+		assignImportInto((*s).ContractPath, (*s).ContractName, &paths, &names)
+	}
+	let mut depOrder = []int{}
+	for i in 0..(*s).DepPaths.Len() {
+		if !slices.Contains(paths, (*s).DepPaths[i]) {
+			depOrder = depOrder.Append(i)
+		}
+	}
+	let dp = (*s).DepPaths
+	depOrder = slices.SortFunc(depOrder, func(a int, b int) int {
+		let pa = dp[a]
+		let pb = dp[b]
+		let sa = !strings.Contains(pa, "/")
+		let sb = !strings.Contains(pb, "/")
+		if sa != sb {
+			if sa { -1 } else { 1 }
+		} else if pa < pb {
+			-1
+		} else if pa > pb {
+			1
+		} else {
+			0
+		}
+	})
+	for i in depOrder {
+		assignImportInto((*s).DepPaths[i], (*s).DepNames[i], &paths, &names)
+	}
+	if (*s).NeedStdAPI && !slices.Contains(paths, "api") {
+		let mut nm = StdAPIName(paths, names)
+		if slices.Contains(names, nm) {
+			nm = ClashAlias("api", names)
+		}
+		paths = paths.Append("api")
+		names = names.Append(nm)
+	}
+	*s = ImportSet{..*s, Paths: paths, Names: names}
+}
+
+func ImportOf(s ImportSet, path string) string {
+	for i in 0..s.Paths.Len() {
+		if s.Paths[i] == path {
+			return s.Names[i]
+		}
+	}
+	""
+}
+
+func importDefName(s ImportSet, path string) string {
+	if path == "api" {
+		return "api"
+	}
+	if path == s.ContractPath {
+		return s.ContractName
+	}
+	for i in 0..s.FixedPaths.Len() {
+		if s.FixedPaths[i] == path {
+			return s.FixedNames[i]
+		}
+	}
+	for i in 0..s.DepPaths.Len() {
+		if s.DepPaths[i] == path {
+			return s.DepNames[i]
+		}
+	}
+	LastElem(path)
+}
+
+func UsedImportIndices(paths []string, names []string, body string, stripStrings bool) []int {
 	let mut codeBuf = strings.NewBuilder()
 	for line in strings.Split(body, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
@@ -307,7 +511,7 @@ func ImportBlock(paths []string, names []string, body string, withAliases bool, 
 	let src = if stripStrings { StripStringLiterals(codeBuf.String()) } else { codeBuf.String() }
 	let mut used = []int{}
 	for i in 0..paths.Len() {
-		if CodeUsesQualifier(src, names[i]) {
+		if names[i] != "" && CodeUsesQualifier(src, names[i]) {
 			used = used.Append(i)
 		}
 	}
@@ -326,6 +530,63 @@ func ImportBlock(paths []string, names []string, body string, withAliases bool, 
 			0
 		}
 	})
+	used
+}
+
+func RestrictUsedImportSet(s ImportSet, body string, stripStrings bool) (ImportSet, bool) {
+	let usedIdx = UsedImportIndices(s.Paths, s.Names, body, stripStrings)
+	let mut usedPaths = []string{}
+	for i in usedIdx {
+		usedPaths = usedPaths.Append(s.Paths[i])
+	}
+	let mut needless = false
+	for i in usedIdx {
+		let p = s.Paths[i]
+		let assigned = s.Names[i]
+		let def = importDefName(s, p)
+		if assigned == LastElem(p) || !ValidImportIdent(def) {
+			continue
+		}
+		let mut clashes = false
+		for j in usedIdx {
+			if j != i && s.Names[j] == def {
+				clashes = true
+				break
+			}
+		}
+		if !clashes {
+			needless = true
+			break
+		}
+	}
+	if !needless {
+		return (s, false)
+	}
+	let mut next = NewImportSet()
+	for i in 0..s.FixedPaths.Len() {
+		if slices.Contains(usedPaths, s.FixedPaths[i]) {
+			AddFixedImport(&next, s.FixedPaths[i], s.FixedNames[i])
+		}
+	}
+	if s.ContractPath != "" && slices.Contains(usedPaths, s.ContractPath) {
+		SetContractImport(&next, s.ContractPath, s.ContractName)
+	}
+	for i in 0..s.DepPaths.Len() {
+		if slices.Contains(usedPaths, s.DepPaths[i]) {
+			AddDepImport(&next, s.DepPaths[i], s.DepNames[i])
+		}
+	}
+	if s.NeedStdAPI && slices.Contains(usedPaths, "api") {
+		next = ImportSet{..next, NeedStdAPI: true}
+	}
+	ResolveImportSet(&next)
+	(next, true)
+}
+
+// ImportBlock emits sorted import declarations for the paths whose qualifier
+// names appear in body.
+func ImportBlock(paths []string, names []string, body string, withAliases bool, stripStrings bool) string {
+	let used = UsedImportIndices(paths, names, body, stripStrings)
 	let mut out = strings.NewBuilder()
 	for i in used {
 		let p = paths[i]
