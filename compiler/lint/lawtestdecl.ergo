@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/types
 import compiler/syntax
 import option
@@ -67,33 +68,44 @@ func CheckLawNamesTestDecl(inp Input, g ProgramGraph, sev uint8, out mut []Findi
 	}
 }
 
-// lawTestDeclMessages is the findings of CheckLawNamesTestDecl on a package
-// of the given files, one line "\(line) \(code) \(message)" each.
-func lawTestDeclMessages(files [](string, string)) []string {
+// lawTestDeclPkg is the package of files as lawTestDeclPkgOf loads it.
+type lawTestDeclPkg {
+	Prog load.Program,
+	Li   int,
+	Unit load.Unit,
+	Inp  Input,
+	Srcs []string,
+}
+
+// lawTestDeclPkgOf parses, binds, loads and types the package of files,
+// so the rule reads a case as the build reads an author's package.
+func lawTestDeclPkgOf(files [](string, string)) option.Option[lawTestDeclPkg] {
 	let mut bfiles = []bind.File{}
 	let mut paths = []string{}
 	let mut finputs = []FileInput{}
+	let mut srcs = []string{}
 	for pair in files {
 		let (rel, src) = pair
 		let p = syntax.Parse(src)
 		if p.Failed {
-			return []string{"parse failed"}
+			return option.None
 		}
 		bfiles = bfiles.Append(bind.File{Name: rel, Parsed: p})
 		paths = paths.Append(rel)
 		finputs = finputs.Append(FileInput{Rel: rel, Src: src, Parsed: p})
+		srcs = srcs.Append(src)
 	}
 	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, paths)
 	lu.Path = "m/p"
 	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
-	if prog.Units.Len() == 0 {
-		return []string{"not loaded"}
-	}
-	let mut li = 0
+	let mut li = -1
 	for i, ui in prog.Units {
 		if ui == 0 {
 			li = i
 		}
+	}
+	if li < 0 {
+		return option.None
 	}
 	let inp = Input{
 		Checked:    true,
@@ -106,8 +118,20 @@ func lawTestDeclMessages(files [](string, string)) []string {
 			Files:      finputs, BindFiles: bfiles, Typed: option.Some{load.TypeAt(prog, li)},
 		}},
 	}
+	option.Some{lawTestDeclPkg{Prog: prog, Li: li, Unit: lu, Inp: inp, Srcs: srcs}}
+}
+
+// lawTestDeclMessages is the findings of CheckLawNamesTestDecl on a package
+// of the given files, one line "\(line) \(code) \(message)" each.
+func lawTestDeclMessages(files [](string, string)) []string {
+	let pk = match lawTestDeclPkgOf(files) {
+	case option.Some{p}:
+		p
+	case option.None:
+		return []string{"not loaded"}
+	}
 	let mut out = []Finding{}
-	CheckLawNamesTestDecl(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	CheckLawNamesTestDecl(pk.Inp, BuildProgramGraph(pk.Inp), SeverityWarning, &out)
 	let mut got = []string{}
 	for fd in out {
 		got = got.Append("\(fd.Line) \(fd.Code) \(fd.Message)")
@@ -115,25 +139,43 @@ func lawTestDeclMessages(files [](string, string)) []string {
 	got
 }
 
+// lawTestDeclClean is whether the checker leaves no diagnostic on the
+// package: a case is a program its author can write and check.
+func lawTestDeclClean(files [](string, string)) bool {
+	let pk = match lawTestDeclPkgOf(files) {
+	case option.Some{p}:
+		p
+	case option.None:
+		return false
+	}
+	let typed = load.TypeAt(pk.Prog, pk.Li)
+	let ds = modcheck.Diags(typed, modcheck.Unexpanded(pk.Unit, pk.Srcs), []string{}, Map[string, Map[string, bool]]{})
+	ds.Len() == 0
+}
+
 // LawNamingATestDeclIsReported: a law in a product file that names a
 // test-file declaration is reported, while a law naming a product-file
-// declaration and a test in a test file naming one are spared.
+// declaration and a test in a test file naming one are spared. Each case
+// checks clean, so it is a program its author can write.
 law LawNamingATestDeclIsReported() {
 	let lawOnTest = [](string, string){
-		("p/a.ergo", "law UsesTestHelper(n int) {\n\tassert testHelper(n) == n\n}\n"),
+		("p/a.ergo", "law UsesTestHelper(n int) {\n\ttestHelper(n) == n\n}\n"),
 		("p/a_test.ergo", "func testHelper(n int) int { n }\n"),
 	}
+	assert lawTestDeclClean(lawOnTest)
 	assert lawTestDeclMessages(lawOnTest) == []string{
 		"2 L183 testHelper is declared only in a_test.ergo, a test file, which the build without tests does not read: declare it in a file of the program beside the law, or move the law into a test file",
 	}
 	let lawOnProduct = [](string, string){
-		("p/a.ergo", "law UsesProdHelper(n int) {\n\tassert prodHelper(n) == n\n}\n"),
+		("p/a.ergo", "law UsesProdHelper(n int) {\n\tprodHelper(n) == n\n}\n"),
 		("p/b.ergo", "func prodHelper(n int) int { n }\n"),
 	}
+	assert lawTestDeclClean(lawOnProduct)
 	assert lawTestDeclMessages(lawOnProduct) == []string{}
 	let testOnTestHelper = [](string, string){
-		("p/a_test.ergo", "func testHelper(n int) int { n }\n\ntest UsesTestHelper {\n\tassert testHelper(1) == 1\n}\n"),
+		("p/a_test.ergo", "func testHelper(n int) int { n }\n\ntest UsesTestHelper {\n\ttestHelper(1) == 1\n}\n"),
 	}
+	assert lawTestDeclClean(testOnTestHelper)
 	assert lawTestDeclMessages(testOnTestHelper) == []string{}
 	true
 }
@@ -143,9 +185,10 @@ law LawNamingATestDeclIsReported() {
 // longer reported.
 test LawNamingATestDeclIsReportedInATest {
 	let files = [](string, string){
-		("p/a.ergo", "law UsesTestHelper(n int) {\n\tassert testHelper(n) == n\n}\n"),
+		("p/a.ergo", "law UsesTestHelper(n int) {\n\ttestHelper(n) == n\n}\n"),
 		("p/a_test.ergo", "func testHelper(n int) int { n }\n"),
 	}
+	assert lawTestDeclClean(files)
 	assert lawTestDeclMessages(files) == []string{
 		"2 L183 testHelper is declared only in a_test.ergo, a test file, which the build without tests does not read: declare it in a file of the program beside the law, or move the law into a test file",
 	}
