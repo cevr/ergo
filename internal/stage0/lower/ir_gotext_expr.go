@@ -366,7 +366,25 @@ func (p *irPrinter) ret(s *irStmt) string {
 // there a nil is spelled nil, as the decoder's typed nil compiles
 // (x != error(nil) compiles to an interface comparison, x != nil to a nil
 // check), and elsewhere with its type, T(nil).
+//
+// It is the one exit that decides lastConst: a kind that can print a Go
+// constant expression (irConstKinds) sets it after its operands, and
+// every other kind clears it here, so no operand's flag (an index, a
+// call's last argument, a literal's last field) is read as its parent's.
 func (p *irPrinter) expr(x *irExpr, typed bool) gx {
+	e := p.exprOf(x, typed)
+	if !irConstKinds[x.K] {
+		p.lastConst = false
+	}
+	return e
+}
+
+// irConstKinds are the expression kinds whose text may be a Go constant
+// expression; each sets lastConst itself (exprOf, constant, zero).
+var irConstKinds = map[string]bool{"const": true, "bin": true, "un": true, "conv": true, "nil": true, "zero": true}
+
+// exprOf prints x for expr, which decides lastConst on its way out.
+func (p *irPrinter) exprOf(x *irExpr, typed bool) gx {
 	if x == nil {
 		p.fail("missing expression")
 	}
@@ -569,9 +587,6 @@ func (p *irPrinter) call(x *irExpr, fun string, sig *types.Signature) gx {
 	for i, a := range x.Args {
 		args[i] = p.expr(a, true).s
 	}
-	// A call is never a Go constant expression: the flag its arguments
-	// left (the last one may be a constant) is not the call's (lastConst).
-	p.lastConst = false
 	dots := ""
 	if x.Op == "..." && sig.Variadic() {
 		dots = "..."
