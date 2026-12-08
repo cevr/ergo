@@ -3062,14 +3062,14 @@
       "decl": "GuardPushes",
       "from": "\tfor name in exec.Split(try answer(v, root, []string{\"remote\"})) {\n",
       "to": "\tfor name in []string{\"origin\"} {\n",
-      "rule": "The push guard covers every remote (git's LocalsRemotesAndGuards).",
+      "rule": "The push guard covers every remote (git's pushGuard.GuardPushesCoversNonOriginRemote and LocalsRemotesAndGuards).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/git:law:pushGuard.GuardPushesCoversNonOriginRemote"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:law:pushGuard.GuardPushesCoversNonOriginRemote"
       ]
     },
     {
