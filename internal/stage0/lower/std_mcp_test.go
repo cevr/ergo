@@ -19,7 +19,8 @@ import (
 // MessagesStops under its own named context, overText (stdio's
 // Transport over io.NewInput and io.NewRecorder), which TestStdMCPLawsRun
 // runs with ergo test (stdioStopsWhenAsked).
-const stdMCPLawsProbe = `import http
+const stdMCPLawsProbe = `import bits
+import http
 import io
 import json
 import mcp
@@ -127,7 +128,7 @@ func stopsWhenAsked(t memory.Transport) bool {
 	n <= 1
 }
 
-test McpTransportStopsWhenAsked(input []string) { assert stopsWhenAsked(memory.New(input)) }
+test McpTransportMessagesStops(input []string) { assert stopsWhenAsked(memory.New(input)) }
 
 // add is a tool that adds the integers a and b of its arguments, and
 // fails ToolError when one is missing.
@@ -310,11 +311,17 @@ func lawProtocolHeadersAndSecurity(seed int) bool {
 		Body: http.Buffered{Text: ping},
 	}
 	with context { http.Streaming: http.NewRecorder() } {
-		let okResp = httpmcp.Handle(ep, okReq)
+		let okResp = httpmcp.Handle(ep, okReq) catch {
+		case http.Started:
+			return false
+		}
 		if okResp.Status != 200 || http.Header(okResp.Header, httpmcp.ProtocolVersionHeader) != (Some[string]{Value: mcp.Version}) {
 			return false
 		}
-		let notifResp = httpmcp.Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: notif}})
+		let notifResp = httpmcp.Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: notif}}) catch {
+		case http.Started:
+			return false
+		}
 		if notifResp.Status != 202 || notifResp.Body != "" || http.Header(notifResp.Header, httpmcp.ProtocolVersionHeader) != (Some[string]{Value: mcp.Version}) {
 			return false
 		}
@@ -322,30 +329,48 @@ func lawProtocolHeadersAndSecurity(seed int) bool {
 			http.Field{Name: "Origin", Value: "http://evil-\(seed).test"},
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "application/json"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		if evilOrigin.Status != 403 {
 			return false
 		}
 		let badAccept = httpmcp.Handle(ep, http.Request{..okReq, Header: []http.Field{
 			http.Field{Name: "Content-Type", Value: "application/json"},
 			http.Field{Name: "Accept", Value: "text/plain"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		if badAccept.Status != 406 {
 			return false
 		}
 		let badCT = httpmcp.Handle(ep, http.Request{..okReq, Header: []http.Field{
 			http.Field{Name: "Content-Type", Value: "text/plain"},
 			http.Field{Name: "Accept", Value: "application/json"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		if badCT.Status != 415 {
 			return false
 		}
-		let tooBig = httpmcp.Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: strings.Repeat("a", 128)}})
+		let tooBig = httpmcp.Handle(ep, http.Request{..okReq, Body: http.Buffered{Text: strings.Repeat("a", 128)}}) catch {
+		case http.Started:
+			return false
+		}
 		if tooBig.Status != 413 {
 			return false
 		}
-		let getResp = httpmcp.Handle(ep, http.Request{..okReq, Method: "GET"})
-		let delResp = httpmcp.Handle(ep, http.Request{..okReq, Method: "DELETE"})
+		let getResp = httpmcp.Handle(ep, http.Request{..okReq, Method: "GET"}) catch {
+		case http.Started:
+			return false
+		}
+		let delResp = httpmcp.Handle(ep, http.Request{..okReq, Method: "DELETE"}) catch {
+		case http.Started:
+			return false
+		}
 		getResp.Status == 405 && delResp.Status == 405
 	}
 }
@@ -353,7 +378,7 @@ func lawProtocolHeadersAndSecurity(seed int) bool {
 test HttpmcpProtocolHeadersAndSecurity(seed int) { assert lawProtocolHeadersAndSecurity(seed) }
 
 func lawSessionLifecycleAndIsolation(seed int) bool {
-	let store = httpmcp.NewSessions(rand.NewSeededSecure(uint64(seed) + 1))
+	let store = httpmcp.NewSessions(rand.NewSeededSecure(bits.Unsigned64(int64(seed)) + 1))
 	let opts = httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,
@@ -448,7 +473,10 @@ func lawSessionLifecycleAndIsolation(seed int) bool {
 				http.Field{Name: httpmcp.SessionHeader, Value: aliceID},
 			},
 			Body: http.Buffered{Text: whoMsg},
-		})
+		}) catch {
+		case http.Started:
+			return false
+		}
 	}
 	postDelete.Status == 404
 }
@@ -902,7 +930,7 @@ test StdioDeliversConcurrentNotifications(kinds []int, key string) {
 }
 
 func lawHttpmcpGetStreamSecurityAndLifecycle(seed int) bool {
-	let store = httpmcp.NewSessions(rand.NewSeededSecure(uint64(seed) + 1))
+	let store = httpmcp.NewSessions(rand.NewSeededSecure(bits.Unsigned64(int64(seed)) + 1))
 	let opts = httpmcp.Options{
 		AllowedOrigins: []string{"http://localhost:3000"},
 		MaxBodyBytes:   1048576,
@@ -949,37 +977,58 @@ func lawHttpmcpGetStreamSecurityAndLifecycle(seed int) bool {
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: httpmcp.SessionHeader, Value: "does-not-exist"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		let rUnauth = httpmcp.Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: httpmcp.SessionHeader, Value: "does-not-exist"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		let rAccept = httpmcp.Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "application/json"},
 			http.Field{Name: httpmcp.SessionHeader, Value: "does-not-exist"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		let rVer = httpmcp.Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: httpmcp.ProtocolVersionHeader, Value: "1999-01-01"},
 			http.Field{Name: httpmcp.SessionHeader, Value: "does-not-exist"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		let rNoSid = httpmcp.Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
-		}})
+		}}) catch {
+		case http.Started:
+			return false
+		}
 		let rBadSid = httpmcp.Handle(ep, http.Request{..baseGet, Header: []http.Field{
 			http.Field{Name: "Origin", Value: "http://localhost:3000"},
 			http.Field{Name: "Authorization", Value: "Bearer ok"},
 			http.Field{Name: "Accept", Value: "text/event-stream"},
 			http.Field{Name: httpmcp.SessionHeader, Value: "does-not-exist"},
-		}})
-		let rPut = httpmcp.Handle(ep, http.Request{..baseGet, Method: "PUT"})
+		}}) catch {
+		case http.Started:
+			return false
+		}
+		let rPut = httpmcp.Handle(ep, http.Request{..baseGet, Method: "PUT"}) catch {
+		case http.Started:
+			return false
+		}
 		(rOrigin.Status == 403, rUnauth.Status == 401, rAccept.Status == 406, rVer.Status == 400, rNoSid.Status == 400, rBadSid.Status == 404, rPut.Status == 405)
 	}
 	let streamTask = task.Go() {
@@ -1004,7 +1053,10 @@ func lawHttpmcpGetStreamSecurityAndLifecycle(seed int) bool {
 	case _:
 		return false
 	}
-	let afterDel = with context { http.Streaming: http.NewRecorder() } { httpmcp.Handle(ep, baseGet) }
+	let afterDel = with context { http.Streaming: http.NewRecorder() } { httpmcp.Handle(ep, baseGet) } catch {
+	case http.Started:
+		return false
+	}
 	badOrigin && unauth && badAccept && badVer && missingSid && unknownSid && badMethod && streamOK && afterDel.Status == 404
 }
 
