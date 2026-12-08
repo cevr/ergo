@@ -3283,6 +3283,18 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 				}
 				return "\(argTxt) does not implement \(typePrint(*s, k, t, rt))"
 			}
+			if store.KindOfType(*s, u) == store.KSelf || store.KindOfType(*s, u) == store.KReapplied {
+				// Self in a member law is the operation type at the receiver's
+				// arguments (self.go receiverOperationType, roleOf), so it
+				// satisfies a constraint that operation type meets.
+				match roleOf(s, k, t, u) {
+				case option.Some{Value: sr}:
+					if roleMatchesOrIncluded(s, k, sr, rt) {
+						return ""
+					}
+				case option.None:
+				}
+			}
 			if isRoleType(*s, k, u) && roleMatchesOrIncluded(s, k, u, rt) {
 				return ""
 			}
@@ -3294,6 +3306,52 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 	case option.None:
 	}
 	""
+}
+
+// SelfInAMemberLawSatisfiesItsInterface: a member law's Self is the
+// operation type it is about (self.go receiverOperationType), so Self
+// satisfies a type parameter constrained by that operation type, or by
+// one it includes, called directly or through a second generic function;
+// Self against an unrelated operation type is still refused.
+law SelfInAMemberLawSatisfiesItsInterface(n int) {
+	let extra = n % 3
+	let mut ops = ""
+	let mut impls = ""
+	for i in 0..extra {
+		ops = ops + "\n\tExtra\(i)() int,"
+		impls = impls + "\nfunc Extra\(i)(p Plain) int {\n\tp.Base + \(i)\n}\n"
+	}
+	let direct = "type Counter {\n\tAdd(n int) int," + ops + "\n\n\tlaw AddThroughAGenericAgrees(c Self, n int where 0 <= n && n <= 8) {\n\t\taddVia(c, n) == c.Add(n)\n\t},\n}\n\nfunc addVia[C Counter](c C, n int) int {\n\tc.Add(n)\n}\n\ntype Plain {\n\tBase int,\n} implements Counter\n\nfunc Add(p Plain, n int) int {\n\tp.Base + n\n}\n" + impls
+	if selfConsDiags(direct).Len() != 0 {
+		return false
+	}
+	let included = "type Base {\n\tGet() int,\n}\n\ntype Ext {\n\t..Base," + ops + "\n\n\tlaw GetThroughABase(c Self) {\n\t\tviaBase(c) == c.Get()\n\t},\n}\n\nfunc viaBase[B Base](b B) int {\n\tb.Get()\n}\n\ntype Plain {\n\tBase int,\n} implements Ext\n\nfunc Get(p Plain) int {\n\tp.Base\n}\n" + impls
+	if selfConsDiags(included).Len() != 0 {
+		return false
+	}
+	let second = "type Counter {\n\tAdd(n int) int," + ops + "\n\n\tlaw AddsThroughTwoGenerics(c Self, n int where 0 <= n && n <= 8) {\n\t\touter(c, n) == c.Add(n)\n\t},\n}\n\nfunc outer[C Counter](c C, n int) int {\n\tinner(c, n)\n}\n\nfunc inner[D Counter](d D, n int) int {\n\td.Add(n)\n}\n\ntype Plain {\n\tBase int,\n} implements Counter\n\nfunc Add(p Plain, n int) int {\n\tp.Base + n\n}\n" + impls
+	if selfConsDiags(second).Len() != 0 {
+		return false
+	}
+	let generic = "type Pair[T] {\n\tGet() T,\n\n\tlaw PairThroughAGeneric(c Self) {\n\t\tvia[T](c) == c.Get()\n\t},\n}\n\nfunc via[T any, C Pair[T]](c C) T {\n\tc.Get()\n}\n\ntype IntPair {\n\tv int,\n} implements Pair[int]\n\nfunc Get(p IntPair) int {\n\tp.v\n}\n"
+	if selfConsDiags(generic).Len() != 0 {
+		return false
+	}
+	let unrelated = "type Other {\n\tOther() int,\n}\n\ntype Counter {\n\tAdd(n int) int," + ops + "\n\n\tlaw AddThroughAGenericAgrees(c Self, n int where 0 <= n && n <= 8) {\n\t\tviaOther(c) == c.Add(n)\n\t},\n}\n\nfunc viaOther[O Other](o O) int {\n\to.Other()\n}\n\ntype Plain {\n\tBase int,\n} implements Counter\n\nfunc Add(p Plain, n int) int {\n\tp.Base + n\n}\n" + impls
+	let ds = selfConsDiags(unrelated)
+	ds.Len() == 1 && ds[0].Code == "S108" && strings.Contains(ds[0].Message, "does not satisfy the constraint Other")
+}
+
+// selfConsDiags is the lookup diagnostics Check finds in src, a package
+// named "selfcons".
+func selfConsDiags(src string) []LookupDiag {
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("selfcons", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.LookupDiags
 }
 
 func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
