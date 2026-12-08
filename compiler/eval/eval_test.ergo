@@ -1,0 +1,24 @@
+// The smallest repro of a double dereference (wf10 CHECK-DERIVE-EXPAND:
+// placeFirstStep answered 0 for an explicit deref the place plan starts
+// with, so the walk applied the plan's PlaceDeref to a value
+// readPlaceRootCell had already followed, refused "invalid dereference in
+// place", and (*p)[i] = v through a mut parameter wrote nothing). Mutant:
+// derive-expand-place-deref-twice.
+test ExplicitDerefThroughAMutParameterWritesOnce {
+	let src = "func put(p mut []int, i int, v int) {\n\t(*p)[i] = v\n}\n\ntest Puts {\n\tlet mut xs = []int{1, 2, 3}\n\tput(&xs, 1, 9)\n\tassert xs[1] == 9 && xs.Len() == 3\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok Puts"
+}
+
+// The smallest repro of the scanner's split `>=` (wf10
+// TESTEXEC-RUNS-BODIES): the if expression's value type was void whenever
+// its else branch carried no value, so a local holding a byte had no type
+// and a rune constant compared with it stayed an int32 and never equal.
+// Mutant: testexec-runs-bodies-if-value-untyped.
+test IfLocalWithAnEmptyElseHasTheThenBranchType {
+	let src = "func eq(b bool) bool {\n\tlet c = if b { byte(61) } else { }\n\tc == '='\n}\n\ntest IfLocal {\n\tassert eq(true)\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok IfLocal"
+}
