@@ -59,7 +59,7 @@ func embedded(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr)
 
 let embedStd = "// File embeds the asset matched by pattern as type T.\n//\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
 
-let embedMain = "import embed\n\nlet first = embed.File[string](\"a.txt\")\n\nfunc Main(argc int) string {\n\tlet b = embed.File[[]byte](\"b.txt\")\n\tfirst + \"\\(len(b))\" + embed.File[string](\"a.txt\")\n}\n"
+let embedMain = "import embed\n\nlet first = embed.File[string](\"a.txt\")\n\nlet b = embed.File[[]byte](\"b.txt\")\n\nlet second = embed.File[string](\"a.txt\")\n\nfunc Main(argc int) string {\n\tfirst + \"\\(len(b))\" + second\n}\n"
 
 // EmbeddedFileIsItsBytes: a program embedding a.txt twice (as string)
 // and b.txt (as []byte) returns a.txt's bytes, b.txt's length and a.txt's
