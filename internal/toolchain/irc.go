@@ -21,6 +21,7 @@ import (
 // every process of the host, a Go test's too, takes it from one root:
 //
 //	<irc>/toolchain/<release>.<goos>-<goarch>/patched-<key>/   the entry
+//	<irc>/toolchain/<release>.<goos>-<goarch>/patched-<key>/hold   its hold (a process's)
 //	<irc>/toolchain/<release>.<goos>-<goarch>/used/patched-<key>   its last use
 //
 // It is the one written exception to the rule that a Go test builds in a
@@ -41,7 +42,13 @@ import (
 //     the root.
 //   - One builder at a time for a release and host (the lock file).
 //   - The root keeps the ircKeep entries used last, and always the one a
-//     build just made (evict).
+//     build just made (evict). An entry a process takes stays as it is
+//     until that process ends: eviction skips it, and an entry that does
+//     not prove itself is not replaced under it either (Patch fails,
+//     naming the entry, and the next process replaces it). So of the
+//     entries no process holds a root keeps the ircKeep used last; a held
+//     entry is kept in addition, and the next eviction after its process
+//     ends removes it once it is past that keep.
 //
 // ERGO_IRSPIKE_* still name another compile for the IR tests.
 
@@ -65,7 +72,8 @@ func IRCRoot(getenv func(string) string) (string, error) {
 	return filepath.Join(base, "ergo", "irc"), nil
 }
 
-// ircKeep is how many entries a root keeps for a release and host.
+// ircKeep is how many entries a root keeps for a release and host, of
+// the entries no process holds.
 const ircKeep = 8
 
 // buildEnvLocations are the GO*/CGO_* variables the compile's build sees
@@ -132,6 +140,11 @@ type manifest struct {
 }
 
 const manifestName = "manifest.json"
+
+// holdName is the file in an entry whose shared lock says a process has
+// taken the entry, and whose exclusive lock eviction and replacement take
+// before they remove it (lock_unix.go).
+const holdName = "hold"
 
 // writeManifest writes the manifest of the entry built at dir.
 func writeManifest(dir, key string, in map[string]string) error {
@@ -267,8 +280,66 @@ func markUsed(dir, name string) {
 	}
 }
 
+// entryHold is this process's hold on one entry: the open file whose
+// shared lock excludes the entry's removal (lock_unix.go), or the entry's
+// hold file opened alone where the platform has no lock (lock_other.go).
+type entryHold struct{ f *os.File }
+
+func (h *entryHold) release() { h.f.Close() }
+
+// held remembers the entries this process holds: one hold per entry, for
+// as long as the process runs.
+var held sync.Map
+
+// takeHold makes this process hold the entry at dir/name, and reports
+// whether it took the hold now (false: it held the entry already). It
+// fails with fs.ErrNotExist when the entry is not there.
+func takeHold(dir, name string) (fresh bool, err error) {
+	path := filepath.Join(dir, name)
+	if _, ok := held.Load(path); ok {
+		return false, nil
+	}
+	h, err := acquireHold(dir, name)
+	if err != nil {
+		return false, err
+	}
+	if _, loaded := held.LoadOrStore(path, h); loaded {
+		h.release()
+		return false, nil
+	}
+	return true, nil
+}
+
+// retakeHold makes this process hold the entry a build just made at
+// dir/name: the hold it had is on the entry that build replaced, which is
+// gone. A hold on this entry is kept.
+func retakeHold(dir, name string) error {
+	path := filepath.Join(dir, name)
+	if h, ok := held.Load(path); ok {
+		was, errWas := h.(*entryHold).f.Stat()
+		now, errNow := os.Stat(filepath.Join(path, holdName))
+		if errWas == nil && errNow == nil && os.SameFile(was, now) {
+			return nil
+		}
+	}
+	dropHold(dir, name)
+	_, err := takeHold(dir, name)
+	return err
+}
+
+// dropHold releases this process's hold on the entry at dir/name, if it
+// has one. Patch does when it rebuilds the entry (retakeHold); a test
+// does to stand for a process that ends.
+func dropHold(dir, name string) {
+	if h, ok := held.LoadAndDelete(filepath.Join(dir, name)); ok {
+		h.(*entryHold).release()
+	}
+}
+
 // evict removes, from dir, the entries past the keep used last, never
-// keep's own. The caller holds dir's lock.
+// keep's own, and never one a process holds: an entry a process took stays
+// until that process ends, so the root may keep more than n. The caller
+// holds dir's lock.
 func evict(dir, keep string, n int) error {
 	names, err := filepath.Glob(filepath.Join(dir, "patched-*"))
 	if err != nil {
@@ -306,9 +377,19 @@ func evict(dir, keep string, n int) error {
 		if i < n-1 {
 			continue
 		}
+		release, free, err := freeHold(dir, e.name)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !free {
+			release() // a process holds it: it goes at a later eviction
+			continue
+		}
 		errs = append(errs, removeEntry(filepath.Join(dir, e.name)))
 		errs = append(errs, os.RemoveAll(filepath.Join(dir, "work", e.name)))
 		os.Remove(filepath.Join(dir, "used", e.name))
+		release()
 	}
 	return errors.Join(errs...)
 }
