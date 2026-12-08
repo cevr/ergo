@@ -78,11 +78,12 @@ type Api {
 	Tree(draw Draw) []Shown fails raster.InvalidSize,
 
 	// FrameIsTheSize: a frame is as wide and as high as asked, with four
-	// bytes a pixel.
+	// bytes a pixel. The scene's sides stay within what every transport
+	// carries: Effect RPC's JSON numbers hold an int exactly up to 2^53-1.
 	law FrameIsTheSize(s scene.Scene, x int, y int) {
 		let w = (x%40+40)%40 + 1
 		let h = (y%30+30)%30 + 1
-		let p = Frame(Draw{Scene: s, W: w, H: h}) catch {
+		let p = Frame(Draw{Scene: scene.Scene{..s, Nodes: carried(s.Nodes)}, W: w, H: h}) catch {
 		case raster.InvalidSize:
 			return false
 		}
@@ -136,6 +137,26 @@ func folded(nodes []scene.Node) []scene.Node {
 		}
 	}
 	out
+}
+
+// carried is nodes with each side of each rectangle cut to within
+// +-(2^53-1), the ints a JSON number holds exactly; far sides stay far.
+func carried(nodes []scene.Node) []scene.Node {
+	let mut out = []scene.Node{}
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			out = out.Append(scene.Node{..n, Prim: scene.Fill{..f, Bounds: exact(f.Bounds)}})
+		case scene.Clip as c:
+			out = out.Append(scene.Node{..n, Prim: scene.Clip{Bounds: exact(c.Bounds), Children: carried(c.Children)}})
+		}
+	}
+	out
+}
+
+func exact(r uiscene.Rect) uiscene.Rect {
+	let m = 9007199254740991
+	uiscene.Rect{X0: r.X0 % m, Y0: r.Y0 % m, X1: r.X1 % m, Y1: r.Y1 % m}
 }
 
 func fold(r uiscene.Rect) uiscene.Rect {
