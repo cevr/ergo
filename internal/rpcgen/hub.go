@@ -921,7 +921,7 @@ func object(props, required []string) string {
 // recordOf is t's struct when t is a declared record (not a union).
 func recordOf(t check.Type) (*check.Struct, bool) {
 	n, ok := unalias(t).(*check.Named)
-	if !ok || pairOf(n) != nil || check.RefinementOf(n) != nil || check.WireFormOf(n) != check.WireDefault {
+	if !ok || check.PairOf(n) != nil || check.RefinementOf(n) != nil || check.WireFormOf(n) != check.WireDefault {
 		return nil, false
 	}
 	s, ok := n.Underlying().(*check.Struct)
@@ -1022,8 +1022,8 @@ func (g *hubGen) named(n *check.Named, seen map[*check.Named]bool, where string)
 	if s, ok := g.formSchema(n, seen, where); ok {
 		return s
 	}
-	if f := pairOf(n); f != nil {
-		return g.schema(f.Sig.Results[0], seen, where)
+	if p := check.PairOf(n); p != nil {
+		return g.schema(p.Base, seen, where)
 	}
 	if check.RefinementOf(n) != nil {
 		return g.schema(n.Underlying(), seen, where)
