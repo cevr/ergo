@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -41,11 +42,28 @@ func testEngineSpecs() []engineSpec {
 	}
 }
 
+// requireNativeEngine reports whether KERNELPROBE_REQUIRE names the engine
+// (comma or space separated), making a missing native library a failure
+// instead of a skip.
+func requireNativeEngine(name string) bool {
+	for _, want := range strings.FieldsFunc(os.Getenv("KERNELPROBE_REQUIRE"), func(r rune) bool {
+		return r == ',' || r == ' '
+	}) {
+		if want == name {
+			return true
+		}
+	}
+	return false
+}
+
 func openEngineOrSkip(t *testing.T, spec engineSpec, env *kp.EvalEnv) kp.KernelEngine {
 	t.Helper()
 	eng, err := spec.factory(env)
 	if errors.Is(err, kp.ErrNativeUnavailable) {
-		t.Skipf("native engine %s unavailable (%v); build native libs via native/build_native.sh", spec.name, err)
+		if requireNativeEngine(spec.name) {
+			t.Fatalf("native engine %s is required by KERNELPROBE_REQUIRE but unavailable: %v", spec.name, err)
+		}
+		t.Skipf("native engine %s unavailable (%v); build native libs via native/build_luau.sh OUT", spec.name, err)
 	}
 	if err != nil {
 		t.Fatalf("create %s engine: %v", spec.name, err)
