@@ -13,15 +13,40 @@ import scope
 import uiscene ui/scene
 
 // Draw asks for a W by H frame of Scene.
-type Draw { Scene scene.Scene, W int, H int }
+type Draw {
+	// Scene is what to draw: nodes in paint order over a clear colour.
+	Scene scene.Scene,
+	// W is the frame's width in pixels, 1 to 8192.
+	W int,
+	// H is the frame's height in pixels, 1 to 8192.
+	H int,
+}
 
 // Pixel asks about pixel X, Y of a W by H frame of Scene.
-type Pixel { Scene scene.Scene, W int, H int, X int, Y int }
+type Pixel {
+	// Scene is what is drawn: nodes in paint order over a clear colour.
+	Scene scene.Scene,
+	// W is the frame's width in pixels, 1 to 8192.
+	W int,
+	// H is the frame's height in pixels, 1 to 8192.
+	H int,
+	// X is the pixel's column, 0 at the left; outside the frame no node paints it.
+	X int,
+	// Y is the pixel's row, 0 at the top; outside the frame no node paints it.
+	Y int,
+}
 
 // Picture is a W by H frame: Pix holds 4*W*H bytes, a pixel's red, green,
 // blue and alpha in rows from the top, alpha premultiplied, as the
 // Renderer paints it. A surface that writes a file (a PNG) encodes it.
-type Picture { W int, H int, Pix []byte }
+type Picture {
+	// W is the frame's width in pixels.
+	W int,
+	// H is the frame's height in pixels.
+	H int,
+	// Pix is 4*W*H bytes: red, green, blue, alpha (premultiplied) of each pixel, rows from the top.
+	Pix []byte,
+}
 
 // Kind is what a node draws: a Fill in its colour, or a Clip that shows
 // its children only inside its bounds.
@@ -30,7 +55,16 @@ type Kind = Fill{Color color.RGBA} | Clip{}
 // Shown is one node of a scene's tree: its Id, its Kind, how many clips
 // hold it (Depth, 0 at the top), and the part of its bounds its clips and
 // the frame show (empty when X1 <= X0 or Y1 <= Y0).
-type Shown { Id string, Kind Kind, Depth int, Shown uiscene.Rect }
+type Shown {
+	// Id is the node's id in the scene.
+	Id string,
+	// Kind is what the node draws: a Fill with its colour, or a Clip.
+	Kind Kind,
+	// Depth is how many clips hold the node, 0 at the top.
+	Depth int,
+	// Shown is the part of the node's bounds its clips and the frame show; empty when X1 <= X0 or Y1 <= Y0.
+	Shown uiscene.Rect,
+}
 
 // Api is the render engine.
 type Api {
