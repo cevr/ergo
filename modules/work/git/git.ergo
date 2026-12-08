@@ -14,7 +14,9 @@ import strconv
 import strings
 
 // Vcs runs git through a Runner.
-type Vcs { run exec.Runner } implements work.Vcs
+type Vcs { run exec.Runner } implements work.Vcs, pushGuard
+
+func runner(v Vcs) exec.Runner { v.run }
 
 // New is the Vcs over a Runner.
 func New(run exec.Runner) Vcs { Vcs{run: run} }
@@ -337,6 +339,78 @@ func Unguard(v Vcs, root string) fails work.VcsFailed {
 	for name in try Guarded(v, root) {
 		let _ = try writes(v, root, []string{"config", "--unset-all", "remote.\(name).pushurl", "^" + Guard + "$"})
 	}
+}
+
+// pushGuard is git.Vcs's multi-remote push-guard contract, holding the
+// non-origin remote guard invariant that the single-remote memory model
+// cannot express.
+type pushGuard {
+	runner() exec.Runner,
+	GuardPushes(root string) fails work.VcsFailed,
+	PushesGuarded(root string) bool fails work.VcsFailed,
+	Guarded(root string) []string fails work.VcsFailed,
+
+	// GuardPushesCoversNonOriginRemote proves GuardPushes sets Guard as the
+	// push URL on non-origin remotes as well as origin, so pushes to a
+	// non-origin remote are guarded and refused (b4-guard-origin-only).
+	law GuardPushesCoversNonOriginRemote(hasOrigin bool) {
+		let r = runner()
+		if !try setupNonOriginGuardRepo(r, hasOrigin) {
+			return false
+		}
+		try GuardPushes(".")
+		if !try PushesGuarded(".") {
+			return false
+		}
+		let guarded = try Guarded(".")
+		let wantCount = if hasOrigin { 2 } else { 1 }
+		if guarded.Len() != wantCount || !slices.Contains(guarded, "fork") || (hasOrigin && !slices.Contains(guarded, "origin")) {
+			return false
+		}
+		try pushToRemoteRefused(r, "fork")
+	},
+}
+
+func runGit(r exec.Runner, args []string) exec.Result fails work.VcsFailed {
+	r.Run(exec.New("git", args)) catch {
+	case exec.NotFound:
+		return work.VcsFailed{"git is not on PATH"}
+	case exec.Denied:
+		return work.VcsFailed{"git may not run"}
+	case exec.Failed as f:
+		return work.VcsFailed{"git: \(f.Reason)"}
+	}
+}
+
+func setupNonOriginGuardRepo(r exec.Runner, hasOrigin bool) bool fails work.VcsFailed {
+	let steps = [][]string{
+		[]string{"init", "-q", "--bare", "remote.git"},
+		[]string{"init", "-q", "-b", "main", "."},
+		[]string{"config", "user.name", "t"},
+		[]string{"config", "user.email", "t@example.com"},
+		[]string{"commit", "-q", "--allow-empty", "-m", "one"},
+		[]string{"remote", "add", "fork", "remote.git"},
+	}
+	for args in steps {
+		if (try runGit(r, args)).Status != 0 {
+			return false
+		}
+	}
+	if hasOrigin {
+		return (try runGit(r, []string{"init", "-q", "--bare", "origin.git"})).Status == 0 && (try runGit(r, []string{"remote", "add", "origin", "origin.git"})).Status == 0
+	}
+	true
+}
+
+func pushToRemoteRefused(r exec.Runner, remote string) bool fails work.VcsFailed {
+	let cfg = try runGit(r, []string{"config", "remote.\(remote).pushurl"})
+	if cfg.Status != 0 || strings.TrimSpace(cfg.Stdout) != Guard {
+		return false
+	}
+	if (try runGit(r, []string{"push", remote, "HEAD:refs/heads/main"})).Status == 0 {
+		return false
+	}
+	(try runGit(r, []string{"-C", "remote.git", "rev-parse", "--verify", "--quiet", "refs/heads/main"})).Status != 0
 }
 
 // Locals reads the branches by for-each-ref and the stash entries by

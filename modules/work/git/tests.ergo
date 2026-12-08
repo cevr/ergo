@@ -15,6 +15,7 @@ import github.com/cevr/ergo/modules/work/work
 
 let onShell = context needs os.TestAmbient {
 	work.Vcs:    New(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))),
+	pushGuard:   New(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))),
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	os.Process:  os.NewTestHost(),
 }
