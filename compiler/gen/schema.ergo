@@ -42,6 +42,43 @@ func FlatParamKey(tp TypePool, ot OpTable, ft FieldTable, oid uint32) string {
 	ft.WireKey[pi]
 }
 
+// schemaDefs is the "$defs" of the schema being written: Entries holds each
+// recursive type's "key":schema in the order its walk ended, Keys their keys
+// and Recur the keys of the types reached again while their walk ran
+// (docs/spec/api.md, ergo gen schema).
+type schemaDefs { Keys []string, Entries []string, Recur []string }
+
+func newSchemaDefs() schemaDefs { schemaDefs{Keys: []string{}, Entries: []string{}, Recur: []string{}} }
+
+// schemaDocument is the schema root s with the "$defs" of the recursive
+// types its walk reached as its last member; s itself when it reached none.
+func schemaDocument(s string, d schemaDefs) string {
+	if d.Entries.Len() == 0 {
+		return s
+	}
+	s[0:s.Len()-1] + ",\"$defs\":{" + strings.Join(d.Entries, ",") + "}}"
+}
+
+// schemaDefKey is the "$defs" key of the named type tid: its package's
+// import path, a dot and its name with its type arguments, as in
+// "app/scene.Node", so two packages' types of one name have two keys.
+func schemaDefKey(tp TypePool, tid uint32) string {
+	let pt = tp.PrintText[tid]
+	let pp = tp.PkgPath[tid]
+	if pp == "" {
+		return pt
+	}
+	let i = strings.Index(pt, "[")
+	let args = if i >= 0 { pt[i:pt.Len()] } else { "" }
+	pp + "." + tp.TypeName[tid] + args
+}
+
+// schemaDefRef is the schema that refers to the "$defs" entry key: its key
+// as a JSON pointer token (RFC 6901: ~ as ~0, / as ~1).
+func schemaDefRef(key string) string {
+	"{\"$ref\":" + JsonQuote("#/$defs/"+strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")) + "}"
+}
+
 func schemaObject(props []string, required []string) string {
 	let mut s = "{\"type\":\"object\",\"properties\":{" + strings.Join(props, ",") + "}"
 	if required.Len() > 0 {
@@ -50,9 +87,9 @@ func schemaObject(props []string, required []string) string {
 	s + "}"
 }
 
-func schemaOfType(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeName string, where string) string fails GenError {
+func schemaOfType(tp TypePool, ft FieldTable, tid uint32, seen []string, d mut schemaDefs, scopeName string, where string) string fails GenError {
 	if tp.TypeName[tid] != "" {
-		return try schemaOfNamed(tp, ft, tid, seen, scopeName, where)
+		return try schemaOfNamed(tp, ft, tid, seen, d, scopeName, where)
 	}
 	let k = tp.Kind[tid]
 	if k == TypeBasic {
@@ -61,10 +98,10 @@ func schemaOfType(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeNa
 			return bn
 		}
 	} else if k == TypeSlice {
-		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, scopeName, where)
+		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, d, scopeName, where)
 		return "{\"type\":\"array\",\"items\":" + elem + "}"
 	} else if k == TypeArray {
-		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, scopeName, where)
+		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, d, scopeName, where)
 		let n = strconv.Itoa(int(tp.ArrayLen[tid]))
 		return "{\"type\":\"array\",\"items\":" + elem + ",\"minItems\":" + n + ",\"maxItems\":" + n + "}"
 	} else if k == TypeTuple {
@@ -72,11 +109,11 @@ func schemaOfType(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeNa
 		let ln = int(tp.FieldLen[tid])
 		let mut items = []string{}
 		for i in st..(st + ln) {
-			items = items.Append(try schemaOfType(tp, ft, ft.TypeID[i], seen, scopeName, where))
+			items = items.Append(try schemaOfType(tp, ft, ft.TypeID[i], seen, d, scopeName, where))
 		}
 		return "{\"type\":\"array\",\"prefixItems\":[" + strings.Join(items, ",") + "]}"
 	} else if k == TypeMap {
-		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, scopeName, where)
+		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, d, scopeName, where)
 		return "{\"type\":\"object\",\"additionalProperties\":" + elem + "}"
 	}
 	GenError{Reason: scopeName + "." + where + ": " + where + " has the type " + tp.PrintText[tid] + ", which has no JSON schema here"}
@@ -99,7 +136,7 @@ func typesBasicSchema(ord uint8) string {
 	""
 }
 
-func schemaOfForm(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeName string, where string) (string, bool) fails GenError {
+func schemaOfForm(tp TypePool, ft FieldTable, tid uint32, seen []string, d mut schemaDefs, scopeName string, where string) (string, bool) fails GenError {
 	let wf = tp.WireForm[tid]
 	if wf == WireBare {
 		return ("{}", true)
@@ -110,7 +147,7 @@ func schemaOfForm(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeNa
 	if wf == WireNullable {
 		let pay = PayloadOf(tp, ft, tid)
 		if pay != NoIndex() {
-			let ps = try schemaOfType(tp, ft, pay, seen, scopeName, where)
+			let ps = try schemaOfType(tp, ft, pay, seen, d, scopeName, where)
 			return ("{\"anyOf\":[" + ps + ",{\"type\":\"null\"}]}", true)
 		}
 	}
@@ -121,7 +158,7 @@ func schemaOfForm(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeNa
 				let entryID = tp.ElemType[listID]
 				if tp.Kind[entryID] == TypeStruct && tp.FieldLen[entryID] == uint32(2) {
 					let valType = ft.TypeID[int(tp.FieldStart[entryID])+1]
-					let vs = try schemaOfType(tp, ft, valType, seen, scopeName, where)
+					let vs = try schemaOfType(tp, ft, valType, seen, d, scopeName, where)
 					return ("{\"type\":\"object\",\"additionalProperties\":" + vs + "}", true)
 				}
 			}
@@ -131,18 +168,18 @@ func schemaOfForm(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeNa
 	("", false)
 }
 
-func schemaOfNamed(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeName string, where string) string fails GenError {
-	let (formStr, formOK) = try schemaOfForm(tp, ft, tid, seen, scopeName, where)
+func schemaOfNamed(tp TypePool, ft FieldTable, tid uint32, seen []string, d mut schemaDefs, scopeName string, where string) string fails GenError {
+	let (formStr, formOK) = try schemaOfForm(tp, ft, tid, seen, d, scopeName, where)
 	if formOK {
 		return formStr
 	}
 	if tp.IsByName[tid] && tp.ByNameBase[tid] != NoIndex() {
-		return try schemaOfType(tp, ft, tp.ByNameBase[tid], seen, scopeName, where)
+		return try schemaOfType(tp, ft, tp.ByNameBase[tid], seen, d, scopeName, where)
 	}
 	if tp.IsRefined[tid] && tp.BaseType[tid] != NoIndex() {
 		let bt = tp.BaseType[tid]
 		if tp.TypeName[bt] != "" {
-			return try schemaOfNamed(tp, ft, bt, seen, scopeName, where)
+			return try schemaOfNamed(tp, ft, bt, seen, d, scopeName, where)
 		}
 		if tp.Kind[bt] == TypeBasic {
 			let bs = typesBasicSchema(tp.BasicOrd[bt])
@@ -150,18 +187,46 @@ func schemaOfNamed(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeN
 				return bs
 			}
 		}
-		return try schemaOfType(tp, ft, bt, seen, scopeName, where)
+		return try schemaOfType(tp, ft, bt, seen, d, scopeName, where)
 	}
 	let name = tp.PrintText[tid]
-	for s in seen {
-		if s == name {
-			return GenError{Reason: scopeName + "." + where + ": " + where + " reaches " + name + " again (a recursive type), which has no JSON schema here"}
+	if d.Keys.Len() > 0 {
+		let key = schemaDefKey(tp, tid)
+		if slices.Contains(d.Keys, key) {
+			return schemaDefRef(key)
 		}
 	}
-	let nextSeen = slices.Clone(seen).Append(name)
+	for s in seen {
+		if s == name {
+			// A type reached again inside its own walk is written once, under
+			// "$defs", and referred to: the walk of it that is running writes
+			// the entry when it ends.
+			let key = schemaDefKey(tp, tid)
+			if !slices.Contains(d.Recur, key) {
+				d.Recur = d.Recur.Append(key)
+			}
+			return schemaDefRef(key)
+		}
+	}
+	let body = try schemaOfBody(tp, ft, tid, slices.Clone(seen).Append(name), d, scopeName, where)
+	if d.Recur.Len() > 0 {
+		let key = schemaDefKey(tp, tid)
+		if slices.Contains(d.Recur, key) {
+			d.Keys = d.Keys.Append(key)
+			d.Entries = d.Entries.Append(JsonQuote(key) + ":" + body)
+			return schemaDefRef(key)
+		}
+	}
+	body
+}
+
+// schemaOfBody is the schema of the named type tid written out; nextSeen
+// holds tid.
+func schemaOfBody(tp TypePool, ft FieldTable, tid uint32, nextSeen []string, d mut schemaDefs, scopeName string, where string) string fails GenError {
+	let name = tp.PrintText[tid]
 	let k = tp.Kind[tid]
 	if k == TypeStruct {
-		return try schemaOfRecord(tp, ft, tid, "", nextSeen, scopeName, where)
+		return try schemaOfRecord(tp, ft, tid, "", nextSeen, d, scopeName, where)
 	}
 	if k == TypeUnion {
 		let vSt = int(tp.VariantStart[tid])
@@ -175,7 +240,7 @@ func schemaOfNamed(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeN
 			if tp.Kind[vid] != TypeStruct {
 				return GenError{Reason: scopeName + "." + where + ": the variant " + tp.PrintText[vid] + " of " + name + " is not a record"}
 			}
-			vs = vs.Append(try schemaOfRecord(tp, ft, vid, tp.TypeName[vid], nextSeen, scopeName, where))
+			vs = vs.Append(try schemaOfRecord(tp, ft, vid, tp.TypeName[vid], nextSeen, d, scopeName, where))
 		}
 		return "{\"anyOf\":[" + strings.Join(vs, ",") + "]}"
 	}
@@ -188,13 +253,13 @@ func schemaOfNamed(tp TypePool, ft FieldTable, tid uint32, seen []string, scopeN
 	if k == TypeSlice || k == TypeArray || k == TypeMap || k == TypeTuple {
 		let bt = tp.BaseType[tid]
 		if bt != NoIndex() {
-			return try schemaOfType(tp, ft, bt, nextSeen, scopeName, where)
+			return try schemaOfType(tp, ft, bt, nextSeen, d, scopeName, where)
 		}
 	}
 	GenError{Reason: scopeName + "." + where + ": " + where + " has the type " + name + ", which has no JSON schema here"}
 }
 
-func schemaOfRecord(tp TypePool, ft FieldTable, tid uint32, tag string, seen []string, scopeName string, where string) string fails GenError {
+func schemaOfRecord(tp TypePool, ft FieldTable, tid uint32, tag string, seen []string, d mut schemaDefs, scopeName string, where string) string fails GenError {
 	let mut props = []string{}
 	let mut req = []string{}
 	if tag != "" {
@@ -209,12 +274,12 @@ func schemaOfRecord(tp TypePool, ft FieldTable, tid uint32, tag string, seen []s
 		if tp.WireForm[fTid] == WireOmittable {
 			let pay = PayloadOf(tp, ft, fTid)
 			if pay != NoIndex() {
-				let ps = try schemaOfType(tp, ft, pay, seen, scopeName, where)
+				let ps = try schemaOfType(tp, ft, pay, seen, d, scopeName, where)
 				props = props.Append(JsonQuote(key) + ":" + ps)
 				continue
 			}
 		}
-		let fs = try schemaOfType(tp, ft, fTid, seen, scopeName, where)
+		let fs = try schemaOfType(tp, ft, fTid, seen, d, scopeName, where)
 		props = props.Append(JsonQuote(key) + ":" + fs)
 		req = req.Append(JsonQuote(key))
 	}
@@ -223,16 +288,19 @@ func schemaOfRecord(tp TypePool, ft FieldTable, tid uint32, tag string, seen []s
 
 // TypeSchema computes the JSON Schema text for the standalone named type tid.
 func TypeSchema(tp TypePool, ft FieldTable, tid uint32, typeName string) string fails GenError {
-	try schemaOfNamed(tp, ft, tid, []string{}, typeName, "value")
+	let mut d = newSchemaDefs()
+	let s = try schemaOfNamed(tp, ft, tid, []string{}, &d, typeName, "value")
+	schemaDocument(s, d)
 }
 
 // ArgumentSchema computes the JSON Schema text for operation oid's arguments.
 func ArgumentSchema(tp TypePool, ot OpTable, ft FieldTable, st SpecTable, sid uint32, oid uint32) string fails GenError {
 	let scopeName = st.OpName[sid]
 	let opName = ot.Name[oid]
+	let mut d = newSchemaDefs()
 	if FlatParamKey(tp, ot, ft, oid) != "" {
 		let pi = int(ot.ParamStart[oid])
-		return try schemaOfType(tp, ft, ft.TypeID[pi], []string{}, scopeName, opName+" "+ft.Name[pi])
+		return schemaDocument(try schemaOfType(tp, ft, ft.TypeID[pi], []string{}, &d, scopeName, opName+" "+ft.Name[pi]), d)
 	}
 	let pSt = int(ot.ParamStart[oid])
 	let pEn = pSt + int(ot.ParamLen[oid])
@@ -240,11 +308,11 @@ func ArgumentSchema(tp TypePool, ot OpTable, ft FieldTable, st SpecTable, sid ui
 	let mut req = []string{}
 	for pi in pSt..pEn {
 		let key = ft.WireKey[pi]
-		let fs = try schemaOfType(tp, ft, ft.TypeID[pi], []string{}, scopeName, opName+" "+ft.Name[pi])
+		let fs = try schemaOfType(tp, ft, ft.TypeID[pi], []string{}, &d, scopeName, opName+" "+ft.Name[pi])
 		props = props.Append(JsonQuote(key) + ":" + fs)
 		req = req.Append(JsonQuote(key))
 	}
-	schemaObject(props, req)
+	schemaDocument(schemaObject(props, req), d)
 }
 
 let jNull uint8 = uint8(1)
@@ -613,6 +681,13 @@ func SchemaExpr(text string) string fails GenError {
 	let rest = skipWS(text, after)
 	if rest < text.Len() {
 		return GenError{Reason: "schema json: trailing tokens"}
+	}
+	if p.Kind[root] == jObj && objGet(p, root, "$defs") != option.None {
+		// A recursive type's schema refers to its "$defs" by "$ref", which no
+		// constructor of std jsonschema builds: the text is parsed once. The
+		// mapper wrote it, so Parse does not fail; were it to, the schema would
+		// admit only null and the type's law would say so.
+		return "jsonschema.Parse(" + Lit(text) + ") catch {\ncase _:\njsonschema.Null()\n}"
 	}
 	try nodeToSchemaExpr(p, root)
 }

@@ -11,7 +11,11 @@
                       rename (FROM, TO), write, writemode (perm 0640) and
                       append (PATH, TEXT), perm (lstat's mode bits), exec
                       (REQUEST, ergo_exec_run's: status, kind, errno, out,
-                      err); each
+                      err), runin (ROOT, REQUEST: the same, or "sandbox"),
+                      spawn (REQUEST, ergo_exec_spawn's), then on the
+                      program it started alive, alivebad (a start not its
+                      own), kill (GRACE nanoseconds), poll and wait; and
+                      pollpid (PID, START); each
                       argument hex-encoded (a path may hold any byte)
      args A...        the arguments after "args"
      has ENVHEX KEYHEX   get ENVHEX KEYHEX   environ ENVHEX
@@ -20,6 +24,8 @@
      stdin-read N     chunks of at most N bytes until the end
      eprint HEX       "out" on standard output, then HEX's text on
                       standard error (std io's Eprint)
+     term OP...       std term's primitives on standard input (term_ops)
+     replace HEX      ergo_exec_replace of the request HEX
      --laws           the laws that need no Go
      --big            ReadFile of a 5 GiB sparse file (full tier)
 
@@ -29,9 +35,11 @@
 
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -118,6 +126,10 @@ static int64_t unhex(const char *h, uint8_t *out, int64_t cap) {
 enum { ARG_MAX_BYTES = 1 << 16 };
 static uint8_t a1[ARG_MAX_BYTES], a2[ARG_MAX_BYTES];
 
+/* The program the batch's last spawn started (spawn, alive, kill, poll,
+   wait). */
+static ErgoExecSpawn last_spawn;
+
 static int batch(void) {
     static char line[4 * ARG_MAX_BYTES + 64];
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -176,6 +188,55 @@ static int batch(void) {
             drop_text(r.out);
             drop_text(r.err);
             printf("Z %d\n", waitpid(-1, NULL, WNOHANG) < 0 ? errno : 0);
+        } else if (strcmp(op, "runin") == 0) {
+            /* A sandbox that fails is the same failure on both routes, in
+               two forms (ergo_exec_run_in's step, Go's text): named alike. */
+            ErgoExecRun r = ergo_exec_run_in(a1, n1, a2, n2);
+            if (r.kind == 5) {
+                printf("X sandbox\n");
+            } else {
+                printf("X %lld %lld %lld ", (long long)r.status, (long long)r.kind, (long long)r.errnum);
+                put_text(r.out);
+                printf(" ");
+                put_text(r.err);
+                printf("\n");
+            }
+            drop_text(r.out);
+            drop_text(r.err);
+        } else if (strcmp(op, "spawn") == 0) {
+            last_spawn = ergo_exec_spawn(a1, n1);
+            printf("N %lld %lld %lld %d %d\n", (long long)last_spawn.kind, (long long)last_spawn.errnum, (long long)last_spawn.which, last_spawn.pid > 0, last_spawn.start > 0);
+        } else if (strcmp(op, "alive") == 0 || strcmp(op, "alivebad") == 0) {
+            printf("A %lld\n", (long long)ergo_exec_alive(last_spawn.pid, last_spawn.start + (op[5] == 'b')));
+        } else if (strcmp(op, "kill") == 0) {
+            a1[n1] = 0;
+            ergo_exec_kill(last_spawn.pid, last_spawn.start, strtoll((const char *)a1, NULL, 10));
+            printf("K\n");
+        } else if (strcmp(op, "poll") == 0 || strcmp(op, "wait") == 0 || strcmp(op, "pollpid") == 0) {
+            int64_t pid = last_spawn.pid, start = last_spawn.start;
+            if (op[4] == 'p') {
+                a1[n1] = 0;
+                a2[n2] = 0;
+                pid = strtoll((const char *)a1, NULL, 10);
+                start = strtoll((const char *)a2, NULL, 10);
+            }
+            ErgoExecOutcome o = op[0] == 'w' ? ergo_exec_wait_detached(pid, start) : ergo_exec_poll_detached(pid, start);
+            printf("O %lld %lld %lld %d ", (long long)o.kind, (long long)o.status, (long long)o.signal, o.not_child);
+            put_text(o.reason);
+            printf("\n");
+            drop_text(o.reason);
+        } else if (strcmp(op, "await") == 0) {
+            /* A FIFO the spawned program writes once it is ready: read to
+               its end, so the next op sees that program's state. */
+            char buf[64];
+            a1[n1] = 0;
+            int fd = open((const char *)a1, O_RDONLY);
+            while (fd >= 0 && read(fd, buf, sizeof buf) > 0) {
+            }
+            if (fd >= 0) {
+                close(fd);
+            }
+            printf("R %d\n", fd >= 0);
         } else if (strcmp(op, "perm") == 0) {
             ErgoHostStat s = ergo_fs_lstat(a1, n1);
             printf("P %lld %llo\n", (long long)s.err, (unsigned long long)(s.mode & 07777));
@@ -296,6 +357,47 @@ static int laws(void) {
     return 0;
 }
 
+/* term OP...: std term's primitives on standard input's terminal, one
+   line each, flushed (the test acts on the terminal between them):
+   enter0, enter1 (E entered), leave (L), state (S: TCGETS's iflag, lflag,
+   cflag, VMIN, VTIME), sizeFD (W cols rows ok), peekHAVE (P hex of the
+   bytes, end, resized, errno), dropN (D). */
+static int term_ops(int n, char **ops) {
+    for (int i = 0; i < n; i++) {
+        const char *op = ops[i];
+        if (strncmp(op, "enter", 5) == 0) {
+            printf("E %lld\n", (long long)ergo_term_enter(atoll(op + 5)));
+        } else if (strcmp(op, "leave") == 0) {
+            ergo_term_leave();
+            printf("L\n");
+        } else if (strcmp(op, "state") == 0) {
+            struct { uint32_t iflag, oflag, cflag, lflag; uint8_t line, cc[19]; uint8_t pad[28]; } t;
+            memset(&t, 0, sizeof t);
+            int bad = ioctl(0, 0x5401, &t);
+            printf("S %d %o %o %o %d %d\n", bad, t.iflag, t.lflag, t.cflag, t.cc[6], t.cc[5]);
+        } else if (strncmp(op, "size", 4) == 0) {
+            ErgoTermSize w = ergo_term_size(atoll(op + 4));
+            printf("W %lld %lld %d\n", (long long)w.cols, (long long)w.rows, w.ok);
+        } else if (strncmp(op, "peek", 4) == 0) {
+            ErgoTermPeek p = ergo_term_peek(atoll(op + 4));
+            printf("P ");
+            for (int64_t k = 0; k < p.bytes.len; k++) {
+                printf("%02x", p.bytes.ptr[k]);
+            }
+            printf(" %d %d %lld\n", p.end, p.resized, (long long)p.err);
+            drop_text(p.bytes);
+        } else if (strncmp(op, "drop", 4) == 0) {
+            ergo_term_drop(atoll(op + 4));
+            printf("D\n");
+        } else {
+            fprintf(stderr, "host_test: no term op %s\n", op);
+            return 2;
+        }
+        fflush(stdout);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv, char **envp) {
     ergo_rt_init(argc, argv, envp);
     if (argc < 2) {
@@ -309,6 +411,18 @@ int main(int argc, char **argv, char **envp) {
     }
     if (strcmp(m, "--laws") == 0) {
         return laws();
+    }
+    if (strcmp(m, "term") == 0) {
+        return term_ops(argc - 2, argv + 2);
+    }
+    if (strcmp(m, "replace") == 0 && argc == 3) {
+        /* Exec's Replace: on success the program's output is the
+           driver's; a failure prints R kind errno. */
+        int64_t n = unhex(argv[2], a1, ARG_MAX_BYTES);
+        fflush(stdout);
+        ErgoExecReplace r = ergo_exec_replace(a1, n);
+        printf("R %lld %lld\n", (long long)r.kind, (long long)r.errnum);
+        return 0;
     }
     if (strcmp(m, "--big") == 0) {
         /* A 5 GiB sparse file read whole (full tier: 5 GiB resident). */

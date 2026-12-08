@@ -31,7 +31,7 @@ func TestErgoPkgRoundTripAndValidation(t *testing.T) {
 	}
 	source, pin, goos, goarch := fields[0], fields[1], fields[2], fields[3]
 
-	c := PatchConfig{Cache: ircDir(t), Source: source}
+	c := PatchConfig{Cache: ircDir(t), Source: source, ReleaseRoot: t.TempDir()}
 	if dir := os.Getenv("ERGO_TOOLCHAIN_TEST_IR"); dir != "" {
 		c.lock = os.DirFS(dir)
 	}

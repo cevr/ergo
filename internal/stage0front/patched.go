@@ -31,7 +31,7 @@ func PinnedRelease(selected toolchain.Toolchain, root string, pins *pinset.Sourc
 	if err != nil {
 		return toolchain.Patched{}, err
 	}
-	return toolchain.Patch(toolchain.PatchConfig{Cache: irc, Source: source, Log: log, Pins: pins})
+	return toolchain.Patch(toolchain.PatchConfig{Cache: irc, Source: source, ReleaseRoot: root, Log: log, Pins: pins})
 }
 
 // ReleaseSource is the GOROOT of the pristine release selected runs in a

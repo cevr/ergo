@@ -1,0 +1,10 @@
+// A catch arm's own body cannot die.
+type Transport { Code int }
+type Lost { Code int }
+func read() int fails Transport { return Transport{Code: 1} }
+func bad() int defects {
+	read() catch {
+	case Transport as e:
+		die Lost{Code: e.Code}
+	}
+}

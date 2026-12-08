@@ -184,13 +184,25 @@ var importsRoot = regexp.MustCompile(`(?m)^\s*\w+ "ergo\.local/program/?"$`)
 var bodyLiteral = regexp.MustCompile(`\b[0-9]+\b`)
 
 // bodyEdits are the offsets of the integer literals of src that a body
-// edit may change.
+// edit may change. A generic declaration's body is left out: MONO1 copies
+// it once per instantiation (630f45a47), so an edit of it changes the shard
+// of each instance, not one package. The law is a concrete body's.
 func bodyEdits(src string) []int {
 	var out []int
 	at := 0
+	generic := false
 	for _, line := range strings.SplitAfter(src, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, "  ") &&
+			(strings.HasPrefix(trimmed, "func ") || strings.HasPrefix(trimmed, "law ")) {
+			head := trimmed
+			if i := strings.IndexByte(head, '('); i >= 0 {
+				head = head[:i]
+			}
+			generic = strings.Contains(head, "[")
+		}
 		code, _, _ := strings.Cut(line, "//")
-		if (strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "  ")) && !strings.Contains(code, `"`) {
+		if !generic && (strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "  ")) && !strings.Contains(code, `"`) {
 			for _, m := range bodyLiteral.FindAllStringIndex(code, -1) {
 				out = append(out, at+m[1]-1)
 			}

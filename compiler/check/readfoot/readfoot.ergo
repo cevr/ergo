@@ -1,0 +1,706 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/footprint
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// A parameter's read footprint: what a function's body, and every
+// function it runs, can read of the value passed for that parameter. It
+// is ReadNone when nothing reads it, ReadPaths when only the field paths
+// listed are read (each a value-record field path of at most MaxPathDepth
+// fields; reading a path reads everything below it), and ReadAll
+// otherwise. A caller may skip a call whose arguments are unchanged on
+// the paths (a UI group, a projection, a memo): a footprint that misses a
+// read is a stale result, so every use this package cannot see through
+// reads all (the parameter stored, returned, compared, matched whole,
+// captured whole, passed to a function value or to a callee whose
+// footprint is not known).
+let ReadNone = 0
+
+// ReadPaths is the mode of a parameter of which only some field paths are
+// read (Paths, NumPaths and PathAt).
+let ReadPaths = 1
+
+// ReadAll is the mode of a parameter read whole or in a way the analysis
+// cannot bound.
+let ReadAll = 2
+
+// MaxPathDepth is the deepest path a footprint keeps: a read below it
+// reads the path's first MaxPathDepth fields whole.
+let MaxPathDepth = 2
+
+// Facts is every frame's read footprint, a frame being one function of
+// the package (expr.Pkg's Fns, by index), one entry per value parameter
+// in order, in flat columns: the parameters of frame f are vertices
+// fnStart[f]..fnStart[f+1]; a vertex's paths are pathStart[v]..
+// pathStart[v+1], each path the segments segStart[q]..segStart[q+1] of
+// segs, sorted and prefix-free. pure is LowerReadPure by frame; visits
+// is the work Of did (ReadFootWorkIsLinear).
+type Facts {
+	fnStart   []int,
+	mode      []uint8,
+	pathStart []int,
+	segStart  []int,
+	segs      []string,
+	pure      []bool,
+	visits    int,
+	edges     int,
+}
+
+// Foot is one parameter's footprint as a value: its mode and, for
+// ReadPaths, its paths, each a list of field names. A DepReadResolver
+// answers it for a function of an import.
+type Foot { Mode int, Paths [][]string }
+
+// Callee is a function of an import a body calls: the import's path, the
+// function's name ("" when the import's syntax is not held) and the
+// typer's resolution of it.
+type Callee { Path string, Name string, Fn expr.Fn }
+
+// DepReadResolver answers the footprint of parameter i of a function of
+// an import (the receiver of a dot call is parameter 0). It answers
+// ReadAll for a function or a parameter it does not know: Of trusts its
+// answer as it trusts its own facts.
+type DepReadResolver { Read func(Callee, int) Foot }
+
+// UnknownDeps is the resolver that knows no import: every parameter of
+// an imported function reads all.
+func UnknownDeps() DepReadResolver {
+	DepReadResolver{Read: func(_ Callee, _ int) Foot { Foot{Mode: ReadAll, Paths: [][]string{}} }}
+}
+
+// Params is the number of value parameters frame f has.
+func Params(fs Facts, f int) int { fs.fnStart[f+1] - fs.fnStart[f] }
+
+// Mode is the read mode of parameter i of frame f.
+func Mode(fs Facts, f int, i int) int { int(fs.mode[fs.fnStart[f]+i]) }
+
+// NumPaths is the number of paths parameter i of frame f reads (0 unless
+// its mode is ReadPaths).
+func NumPaths(fs Facts, f int, i int) int {
+	let v = fs.fnStart[f] + i
+	fs.pathStart[v+1] - fs.pathStart[v]
+}
+
+// PathAt is path p of parameter i of frame f, its field names in order.
+func PathAt(fs Facts, f int, i int, p int) []string {
+	let q = fs.pathStart[fs.fnStart[f]+i] + p
+	fs.segs[fs.segStart[q]:fs.segStart[q+1]]
+}
+
+// FootOf is parameter i of frame f's footprint as a value.
+func FootOf(fs Facts, f int, i int) Foot {
+	let mut paths = [][]string{}
+	for p in 0..NumPaths(fs, f, i) {
+		paths = paths.Append(PathAt(fs, f, i, p))
+	}
+	Foot{Mode: Mode(fs, f, i), Paths: paths}
+}
+
+// LowerReadPure is whether frame f's result is a function of what it
+// reads of its parameters alone: its footprint is empty (it exercises no
+// capability and runs no code of unknown footprint: footprint.Empty) and
+// it never touches a mut parameter (a mut parameter is a cell the caller
+// may change between calls).
+func LowerReadPure(fs Facts, f int) bool { fs.pure[f] }
+
+// Visits is the work Of did: a body node walked or a chain node read, a
+// vertex or an edge of the ordering, a vertex solved and an edge carried.
+func Visits(fs Facts) int { fs.visits }
+
+// Edges is the number of call edges Of solved: an argument that is a
+// parameter, or an exact chain from one, passed to a parameter of a
+// frame of the package.
+func Edges(fs Facts) int { fs.edges }
+
+// work is Of's state: by vertex its mode, its paths (dotted, depth at
+// most MaxPathDepth, prefix-free), its type and whether it is a mut
+// parameter; by package row the vertex a parameter's name declares (plus
+// one), each expression's type and the index in t.Calls of each resolved
+// call (plus one); the edges (callee vertex src, caller vertex dst, the
+// prefix the caller passes, dotted).
+type work {
+	mode   []uint8,
+	paths  [][]string,
+	vtype  []dense.Opt[store.TKey],
+	ptr    []bool,
+	slot   dense.Col[store.PNode, int],
+	types  dense.Col[store.PNode, dense.Opt[store.TKey]],
+	calls  dense.Col[store.PNode, int],
+	recs   Map[string, int],
+	eSrc   []int,
+	eDst   []int,
+	ePre   []string,
+	visits int,
+}
+
+// Of is the read footprint of every frame of the typed package k: each
+// body walked once for its reads and its prefix-labeled call edges, then
+// the edges solved to the least fixpoint in callee-first order. fp is
+// k's footprint (footprint.Of), deps the footprints of its imports'
+// functions.
+func Of(s store.Store, k expr.Pkg, t expr.Typer, fp footprint.Facts, deps DepReadResolver) Facts {
+	let mut rows = 0
+	for p in k.Parsed {
+		if !p.Failed {
+			rows = rows + syntax.NumNodes(p.Tree)
+		}
+	}
+	let mut w = work{mode: []uint8{}, paths: [][]string{}, vtype: []dense.Opt[store.TKey]{}, ptr: []bool{}, slot: dense.ColWithCap[store.PNode, int](rows), types: dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows), calls: dense.ColWithCap[store.PNode, int](rows), recs: Map[string, int]{}, eSrc: []int{}, eDst: []int{}, ePre: []string{}, visits: 0}
+	for _ in 0..rows {
+		dense.Push(&w.slot, 0)
+		dense.Push(&w.types, dense.NoID[store.TKey]())
+		dense.Push(&w.calls, 0)
+	}
+	for e in t.Entries {
+		if dense.In(w.types, e.At) {
+			dense.SetOf(&w.types, e.At, dense.OptOf(e.T))
+		}
+	}
+	for i, c in t.Calls {
+		if dense.In(w.calls, c.Call) {
+			dense.SetOf(&w.calls, c.Call, i+1)
+		}
+	}
+	for i, r in k.Recs {
+		if !r.Op && !r.Derived && r.Params.Len() == 0 {
+			w.recs[r.Name] = i
+		}
+	}
+	let mut fnStart = slices.WithCapacity[int](k.Fns.Len() + 1)
+	let mut live = slices.WithCapacity[bool](k.Fns.Len())
+	for f in k.Fns {
+		fnStart = fnStart.Append(w.mode.Len())
+		let ok = walkable(k, f)
+		live = live.Append(ok)
+		for nm in f.Names {
+			let v = w.mode.Len()
+			w.paths = w.paths.Append([]string{})
+			match dense.Unpack(nm) {
+			case option.Some{Value: name}:
+				let at = bind.PNodeOf(k.Ps, f.File, name)
+				let ty = match expr.DefType(t, at) {
+				case option.Some{Value: d}:
+					dense.OptOf(d)
+				case option.None:
+					dense.NoID[store.TKey]()
+				}
+				w.vtype = w.vtype.Append(ty)
+				w.ptr = w.ptr.Append(isPointer(s, ty))
+				if ok && dense.In(w.slot, at) {
+					dense.SetOf(&w.slot, at, v+1)
+				}
+			case option.None:
+				w.vtype = w.vtype.Append(dense.NoID[store.TKey]())
+				w.ptr = w.ptr.Append(false)
+			}
+			w.mode = w.mode.Append(uint8(if ok { ReadNone } else { ReadAll }))
+		}
+	}
+	fnStart = fnStart.Append(w.mode.Len())
+	for i, f in k.Fns {
+		if live[i] {
+			match dense.Unpack(f.Body) {
+			case option.Some{Value: b}:
+				walk(&w, s, k, t, fnStart, deps, f.File, b)
+			case option.None:
+			}
+		}
+	}
+	solve(&w)
+	pack(w, fnStart, k.Fns.Len(), fp)
+}
+
+// walkable is whether f's body is walked: it has one, its file parsed, it
+// is no builtin wrapper or alias (whose bodies are not what a call runs)
+// and no receiver declaration (whose receiver is no parameter here). The
+// parameters of any other frame read all.
+func walkable(k expr.Pkg, f expr.Fn) bool {
+	let p = k.Parsed[f.File]
+	if p.Failed || f.Builtin != "" || f.Alias || !option.IsSome(dense.Unpack(f.Body)) {
+		return false
+	}
+	syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl && !option.IsSome(dense.Unpack(syntax.FuncDeclOf(p.Tree, f.Decl).Recv))
+}
+
+func isPointer(s store.Store, ty dense.Opt[store.TKey]) bool {
+	match dense.Unpack(ty) {
+	case option.Some{Value: t}:
+		store.KindOfType(s, t) == store.KPointer
+	case option.None:
+		false
+	}
+}
+
+func unparen(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut y = x
+	for syntax.KindOf(tr, y) == syntax.KParenExpr {
+		y = syntax.ParenExprOf(tr, y).X
+	}
+	y
+}
+
+// paramOf is the vertex of the parameter the identifier x names, -1 when
+// x is no identifier or names no parameter of a walked frame.
+func paramOf(w work, k expr.Pkg, file int, x dense.ID[syntax.Node]) int {
+	if syntax.KindOf(k.Parsed[file].Tree, x) != syntax.KIdent {
+		return -1
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, x)) {
+	case bind.Declared as d:
+		if dense.In(w.slot, d.At) { dense.Of(w.slot, d.At) - 1 } else { -1 }
+	case _:
+		-1
+	}
+}
+
+func typeAt(w work, k expr.Pkg, file int, x dense.ID[syntax.Node]) dense.Opt[store.TKey] {
+	let n = bind.PNodeOf(k.Ps, file, x)
+	if dense.In(w.types, n) { dense.Of(w.types, n) } else { dense.NoID[store.TKey]() }
+}
+
+// isField is whether name is a field of ty, a value record of the package
+// or of an import held with its syntax, not generic: a path only ever
+// names fields such a record has, so a projection never reads a field
+// that is absent or a variant's.
+func isField(s store.Store, k expr.Pkg, w work, ty dense.Opt[store.TKey], name string) bool {
+	let t = match dense.Unpack(ty) {
+	case option.Some{Value: t0}:
+		t0
+	case option.None:
+		return false
+	}
+	let kind = store.KindOfType(s, t)
+	if kind == store.KNamed {
+		match w.recs.Get(store.TypeNameText(s, store.ArgOf(s, t))) {
+		case option.Some{Value: r}:
+			return hasField(k.Recs[r], name)
+		case option.None:
+			return false
+		}
+	}
+	if kind != store.KInstance || store.OperandsOf(s, t).Len() != 0 {
+		return false
+	}
+	let o = store.OriginOfType(s, t)
+	if int(o.Import) <= 0 || int(o.Import) > k.Ifaces.Len() {
+		return false
+	}
+	let dep = k.Ifaces[int(o.Import)-1]
+	if int(o.Decl) >= dep.Decls.Len() {
+		return false
+	}
+	let rec = dep.Decls[int(o.Decl)].Name
+	for d in k.Deps {
+		if d.Path == dep.Path {
+			for r in d.K.Recs {
+				if r.Name == rec {
+					return !r.Op && !r.Derived && r.Params.Len() == 0 && hasField(r, name)
+				}
+			}
+			return false
+		}
+	}
+	false
+}
+
+func hasField(r expr.Rec, name string) bool {
+	for f in r.Fields {
+		if f.Name == name {
+			return true
+		}
+	}
+	false
+}
+
+// chain is a selector chain x read from its root: the root (x with no
+// selector above it), the vertex of the parameter the root names (-1 for
+// none), the dotted path of fields it selects (truncated at
+// MaxPathDepth), and exact: x's value is the value at the path (every
+// selector a field, none below the truncation). A chain that is not
+// exact reads its path whole (a method of it, a field of a generic or a
+// union, or a field below MaxPathDepth).
+type chain { root dense.ID[syntax.Node], v int, path string, exact bool }
+
+func chainOf(w mut work, s store.Store, k expr.Pkg, file int, x dense.ID[syntax.Node]) chain {
+	let tr = k.Parsed[file].Tree
+	let mut sels = []dense.ID[syntax.Node]{}
+	let mut y = unparen(tr, x)
+	for syntax.KindOf(tr, y) == syntax.KSelectorExpr {
+		w.visits = w.visits + 1
+		sels = sels.Append(y)
+		y = unparen(tr, syntax.SelectorExprOf(tr, y).X)
+	}
+	let v = paramOf(*w, k, file, y)
+	if v < 0 {
+		return chain{root: y, v: -1, path: "", exact: false}
+	}
+	w.visits = w.visits + 1
+	let mut ty = w.vtype[v]
+	let mut path = ""
+	let mut depth = 0
+	let mut i = sels.Len() - 1
+	for i >= 0 {
+		let name = syntax.NameText(k.Parsed[file], syntax.SelectorExprOf(tr, sels[i]).Sel)
+		if depth == MaxPathDepth || !isField(s, k, *w, ty, name) {
+			return chain{root: y, v: v, path: path, exact: false}
+		}
+		path = if depth == 0 { name } else { path + "." + name }
+		depth = depth + 1
+		ty = typeAt(*w, k, file, sels[i])
+		i = i - 1
+	}
+	chain{root: y, v: v, path: path, exact: true}
+}
+
+// walk reads the body b of a frame: a parameter named bare reads all, a
+// field chain from one reads its path, and an argument of a call that is
+// a parameter or an exact chain from one is an edge from the callee's
+// parameter (or the import's footprint, deps); every other node is
+// walked through, function literals included (they see the same
+// parameters).
+func walk(w mut work, s store.Store, k expr.Pkg, t expr.Typer, fnStart []int, deps DepReadResolver, file int, b dense.ID[syntax.Node]) {
+	let tr = k.Parsed[file].Tree
+	let mut stack = []uint32{uint32(dense.Index(b))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		w.visits = w.visits + 1
+		let kind = syntax.KindOf(tr, x)
+		if kind == syntax.KIdent {
+			let v = paramOf(*w, k, file, x)
+			if v >= 0 {
+				join(w, v, "")
+			}
+		} else if kind == syntax.KSelectorExpr {
+			let c = chainOf(w, s, k, file, x)
+			if c.v >= 0 {
+				join(w, c.v, c.path)
+			} else {
+				stack = stack.Append(uint32(dense.Index(c.root)))
+			}
+		} else if kind == syntax.KCallExpr {
+			stack = call(w, s, k, t, fnStart, deps, file, x, stack)
+		} else {
+			stack = syntax.Children(tr, x, stack)
+		}
+	}
+}
+
+// target is what a call runs: frame own of the package with n
+// parameters, or a function of an import (dep, the typer's call ci), or
+// neither (own -1, dep false: a function value, a conversion, a builtin,
+// an operation). recv: the call is a dot call whose receiver is the
+// callee's parameter 0.
+type target { own int, n int, dep bool, ci int, recv bool }
+
+func targetOf(k expr.Pkg, t expr.Typer, w work, file int, x dense.ID[syntax.Node]) target {
+	let n = bind.PNodeOf(k.Ps, file, x)
+	let ci = if dense.In(w.calls, n) { dense.Of(w.calls, n) - 1 } else { -1 }
+	if ci < 0 {
+		return target{own: -1, n: 0, dep: false, ci: -1, recv: false}
+	}
+	let f = t.Calls[ci].Callee
+	let recv = t.Calls[ci].Recv
+	if expr.DepOf(f) >= 0 {
+		return target{own: -1, n: 0, dep: expr.DepOf(f) < k.Deps.Len(), ci: ci, recv: recv}
+	}
+	let j = if recv { expr.FnAt(k, bind.PNodeOf(k.Ps, f.File, f.Name)) } else { footprint.Callee(k, file, x) }
+	if j < 0 || !walkable(k, k.Fns[j]) {
+		return target{own: -1, n: 0, dep: false, ci: ci, recv: recv}
+	}
+	target{own: j, n: k.Fns[j].Names.Len(), dep: false, ci: ci, recv: recv}
+}
+
+// calleeOf is the import's function call ci runs, for the resolver.
+func calleeOf(k expr.Pkg, t expr.Typer, ci int) Callee {
+	let f = t.Calls[ci].Callee
+	let d = k.Deps[expr.DepOf(f)]
+	let name = if f.File >= 0 && f.File < d.K.Parsed.Len() && !d.K.Parsed[f.File].Failed { syntax.NameText(d.K.Parsed[f.File], f.Name) } else { "" }
+	Callee{Path: d.Path, Name: name, Fn: f}
+}
+
+// call reads the call x: the receiver of a dot call and each argument as
+// the target's parameter, the callee and a trailing block walked.
+func call(w mut work, s store.Store, k expr.Pkg, t expr.Typer, fnStart []int, deps DepReadResolver, file int, x dense.ID[syntax.Node], stack0 []uint32) []uint32 {
+	let tr = k.Parsed[file].Tree
+	let c = syntax.CallExprOf(tr, x)
+	let tg = targetOf(k, t, *w, file, x)
+	let mut stack = stack0
+	let mut first = 0
+	let fun = unparen(tr, c.Fun)
+	if tg.recv && syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
+		stack = arg(w, s, k, t, fnStart, deps, file, tg, 0, syntax.SelectorExprOf(tr, fun).X, stack)
+		first = 1
+	} else {
+		stack = stack.Append(uint32(dense.Index(c.Fun)))
+	}
+	for j in 0..syntax.Len(c.Args) {
+		stack = arg(w, s, k, t, fnStart, deps, file, tg, j+first, syntax.Item(tr, c.Args, j), stack)
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: tb}:
+		stack = stack.Append(uint32(dense.Index(tb)))
+	case option.None:
+	}
+	stack
+}
+
+// arg reads a, the argument for parameter j of the call's target: a
+// parameter or an exact chain from one passed to a known parameter reads
+// what that parameter reads, under the chain's path; any other argument
+// is walked.
+func arg(w mut work, s store.Store, k expr.Pkg, t expr.Typer, fnStart []int, deps DepReadResolver, file int, tg target, j int, a dense.ID[syntax.Node], stack []uint32) []uint32 {
+	let c = chainOf(w, s, k, file, a)
+	if c.v < 0 {
+		return stack.Append(uint32(dense.Index(c.root)))
+	}
+	if !c.exact || depthOf(c.path) == MaxPathDepth || tg.own < 0 && !tg.dep {
+		join(w, c.v, c.path)
+		return stack
+	}
+	if tg.dep {
+		let read = deps.Read
+		apply(w, c.v, c.path, read(calleeOf(k, t, tg.ci), j))
+		return stack
+	}
+	if j >= tg.n {
+		join(w, c.v, c.path)
+		return stack
+	}
+	w.eSrc = w.eSrc.Append(fnStart[tg.own] + j)
+	w.eDst = w.eDst.Append(c.v)
+	w.ePre = w.ePre.Append(c.path)
+	stack
+}
+
+func depthOf(path string) int { if path == "" { 0 } else { strings.Count(path, ".") + 1 } }
+
+// extend is path q below prefix pre, cut to MaxPathDepth fields.
+func extend(pre string, q string) string {
+	let whole = if pre == "" { q } else if q == "" { pre } else { pre + "." + q }
+	let parts = strings.Split(whole, ".")
+	if parts.Len() <= MaxPathDepth { whole } else { strings.Join(parts[0:MaxPathDepth], ".") }
+}
+
+// join adds the read of path to vertex v ("" reads all) and reports
+// whether v's footprint grew: a path under one v reads adds nothing, and
+// paths under the new one are dropped.
+func join(w mut work, v int, path string) bool {
+	if int(w.mode[v]) == ReadAll {
+		return false
+	}
+	if path == "" {
+		w.mode[v] = uint8(ReadAll)
+		w.paths[v] = []string{}
+		return true
+	}
+	let mut kept = []string{}
+	for q in w.paths[v] {
+		if q == path || strings.HasPrefix(path, q+".") {
+			return false
+		}
+		if !strings.HasPrefix(q, path+".") {
+			kept = kept.Append(q)
+		}
+	}
+	w.paths[v] = kept.Append(path)
+	w.mode[v] = uint8(ReadPaths)
+	true
+}
+
+// apply joins footprint f, of a parameter passed the value at path pre,
+// into vertex v.
+func apply(w mut work, v int, pre string, f Foot) bool {
+	if f.Mode == ReadNone {
+		return false
+	}
+	if f.Mode != ReadPaths {
+		return join(w, v, pre)
+	}
+	let mut grew = false
+	for q in f.Paths {
+		grew = join(w, v, extend(pre, strings.Join(q, "."))) || grew
+	}
+	grew
+}
+
+// transfer carries edge e: the caller's vertex reads what the callee's
+// reads, under the edge's prefix.
+func transfer(w mut work, e int) bool {
+	let src = w.eSrc[e]
+	let m = int(w.mode[src])
+	if m == ReadNone {
+		return false
+	}
+	if m == ReadAll {
+		return join(w, w.eDst[e], w.ePre[e])
+	}
+	let qs = w.paths[src]
+	let mut grew = false
+	for q in qs {
+		grew = join(w, w.eDst[e], extend(w.ePre[e], q)) || grew
+	}
+	grew
+}
+
+// solve runs the edges to the least fixpoint: vertices in callee-first
+// order (the reverse postorder of a walk along the edges), each solved
+// once, and again only when an edge into it made it grow, so an acyclic
+// call graph carries each edge once.
+func solve(w mut work) {
+	let n = w.mode.Len()
+	let m = w.eSrc.Len()
+	let mut outStart = slices.Repeat([]int{0}, n+1)
+	for e in 0..m {
+		outStart[w.eSrc[e]+1] = outStart[w.eSrc[e]+1] + 1
+	}
+	for v in 0..n {
+		outStart[v+1] = outStart[v+1] + outStart[v]
+	}
+	let mut fill = slices.Repeat([]int{0}, n)
+	for v in 0..n {
+		fill[v] = outStart[v]
+	}
+	let mut out = slices.Repeat([]int{0}, m)
+	for e in 0..m {
+		let src = w.eSrc[e]
+		out[fill[src]] = e
+		fill[src] = fill[src] + 1
+	}
+	let order = callerLast(w, outStart, out)
+	let mut queue = order
+	let mut inq = slices.Repeat([]bool{true}, n)
+	let mut head = 0
+	for head < queue.Len() {
+		let v = queue[head]
+		head = head + 1
+		inq[v] = false
+		w.visits = w.visits + 1
+		if int(w.mode[v]) == ReadNone {
+			continue
+		}
+		for i in outStart[v]..outStart[v+1] {
+			let e = out[i]
+			let d = w.eDst[e]
+			w.visits = w.visits + 1
+			if transfer(w, e) && !inq[d] {
+				inq[d] = true
+				queue = queue.Append(d)
+			}
+		}
+	}
+}
+
+// callerLast is every vertex in the reverse postorder of a depth-first
+// walk along the edges (callee to caller): callees before their callers
+// wherever the call graph is acyclic.
+func callerLast(w mut work, outStart []int, out []int) []int {
+	let n = w.mode.Len()
+	let mut seen = slices.Repeat([]bool{false}, n)
+	let mut post = slices.WithCapacity[int](n)
+	let mut vs = []int{}
+	let mut at = []int{}
+	for r in 0..n {
+		if seen[r] {
+			continue
+		}
+		seen[r] = true
+		vs = vs.Append(r)
+		at = at.Append(outStart[r])
+		w.visits = w.visits + 1
+		for vs.Len() > 0 {
+			let v = vs[vs.Len()-1]
+			let e = at[at.Len()-1]
+			if e < outStart[v+1] {
+				at[at.Len()-1] = e + 1
+				w.visits = w.visits + 1
+				let d = w.eDst[out[e]]
+				if !seen[d] {
+					seen[d] = true
+					vs = vs.Append(d)
+					at = at.Append(outStart[d])
+					w.visits = w.visits + 1
+				}
+				continue
+			}
+			vs = vs[0 : vs.Len()-1]
+			at = at[0 : at.Len()-1]
+			post = post.Append(v)
+		}
+	}
+	let mut order = slices.WithCapacity[int](n)
+	for i in 0..n {
+		order = order.Append(post[n-1-i])
+	}
+	order
+}
+
+// pack lays the solved footprints out as Facts, each vertex's paths
+// sorted; a frame is LowerReadPure when its footprint is empty and it
+// touches no mut parameter.
+func pack(w work, fnStart []int, nf int, fp footprint.Facts) Facts {
+	let n = w.mode.Len()
+	let mut pathStart = slices.WithCapacity[int](n + 1)
+	let mut segStart = []int{0}
+	let mut segs = []string{}
+	for v in 0..n {
+		pathStart = pathStart.Append(segStart.Len() - 1)
+		for p in sorted(w.paths[v]) {
+			for seg in strings.Split(p, ".") {
+				segs = segs.Append(seg)
+			}
+			segStart = segStart.Append(segs.Len())
+		}
+	}
+	pathStart = pathStart.Append(segStart.Len() - 1)
+	let mut pure = slices.WithCapacity[bool](nf)
+	for f in 0..nf {
+		let mut ok = footprint.Empty(fp, f)
+		for v in fnStart[f]..fnStart[f+1] {
+			ok = ok && !(w.ptr[v] && int(w.mode[v]) != ReadNone)
+		}
+		pure = pure.Append(ok)
+	}
+	Facts{fnStart: fnStart, mode: w.mode, pathStart: pathStart, segStart: segStart, segs: segs, pure: pure, visits: w.visits, edges: w.eSrc.Len()}
+}
+
+func sorted(xs []string) []string {
+	let mut out = []string{}
+	for x in xs {
+		let mut i = out.Len()
+		out = out.Append(x)
+		for i > 0 && out[i-1] > x {
+			out[i] = out[i-1]
+			i = i - 1
+		}
+		out[i] = x
+	}
+	out
+}
+
+// UnchangedReadFootprintGivesEqualResult: on seed n's program, run
+// evaluated in process gives one result on two inputs that agree on what
+// its footprint reads and differ everywhere else (equalRun): each
+// parameter, field and variant its frames do not read is changed, and a
+// LowerReadPure frame's hidden state is shared between the two calls.
+law UnchangedReadFootprintGivesEqualResult(n int) {
+	equalRun(n)
+}
+
+// ReadFootWorkIsLinear: Of's work on seed n's acyclic package of 1, 2, 4
+// and 8 units (each a chain of diamonds of frames forwarding a record
+// whole and by a field) is at most 4 visits a syntax node and 2 a call
+// edge: each body is walked once and each edge carried once.
+law ReadFootWorkIsLinear(n int) {
+	let mut ok = true
+	for size in []int{1, 2, 4, 8} {
+		let (visits, nodes, edges) = workOf(n, size)
+		ok = ok && edges >= 3*size && visits <= 4*nodes+2*edges
+	}
+	ok
+}

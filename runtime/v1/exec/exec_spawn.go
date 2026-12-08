@@ -2,6 +2,8 @@ package exec
 
 import (
 	"os"
+	"os/exec"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -42,6 +44,40 @@ func ExecSpawn(t *rt.Task, name string, args []string, env map[string]string, di
 	if err != nil {
 		return ExecDetached{}, err
 	}
+	return execSpawnCmd(name, cmd, [2]execSpawnSink{{outKind, outPath, outAppend}, {errKind, errPath, errAppend}}, &execSpawnHost{})
+}
+
+// execSpawnSink is a Spawn sink: its kind (execInherit, execDiscard,
+// execToFile, execToCaller or execToStdout), a ToFile's path, and whether
+// it appends.
+type execSpawnSink struct {
+	kind   int
+	path   string
+	append bool
+}
+
+// execSpawnHost is a failed Spawn as ExecHostSpawn gives it: the kind
+// (4 the start, 5 a file that would not open, 6 a ToCaller sink, 7
+// ToStdout for standard output), the errno, and the sink, 0 or 1.
+type execSpawnHost struct {
+	kind, errno, which int
+}
+
+// failed records the failure kind of sink which, with err's errno, and
+// gives e, ExecSpawn's failure.
+func (h *execSpawnHost) failed(kind, which int, err error, e error) error {
+	h.kind, h.which = kind, which
+	if err != nil {
+		h.errno = errnoOf(err)
+	}
+	return e
+}
+
+// execSpawnCmd is the start of Spawn and its twin ExecHostSpawn: cmd
+// started in a new session and process group (setsid) with standard
+// output and standard error going to sinks, a goroutine reaping it; a
+// failure is ExecSpawn's error, recorded in host too.
+func execSpawnCmd(name string, cmd *exec.Cmd, sinks [2]execSpawnSink, host *execSpawnHost) (ExecDetached, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var files []*os.File
 	closeAll := func() {
@@ -49,12 +85,8 @@ func ExecSpawn(t *rt.Task, name string, args []string, env map[string]string, di
 			_ = f.Close() // the program holds its own copies
 		}
 	}
-	for i, s := range []struct {
-		kind   int
-		path   string
-		append bool
-		label  string
-	}{{outKind, outPath, outAppend, "stdout"}, {errKind, errPath, errAppend, "stderr"}} {
+	for i, s := range sinks {
+		label := []string{"stdout", "stderr"}[i]
 		var w *os.File
 		switch s.kind {
 		case execInherit:
@@ -69,16 +101,17 @@ func ExecSpawn(t *rt.Task, name string, args []string, env map[string]string, di
 			f, err := os.OpenFile(s.path, flags, 0o644)
 			if err != nil {
 				closeAll()
-				return ExecDetached{}, ExecFailed{Name: name, Reason: s.label + " " + s.path + ": " + fsReason(err)}
+				return ExecDetached{}, host.failed(5, i, err, ExecFailed{Name: name, Reason: label + " " + s.path + ": " + fsReason(err)})
 			}
 			files = append(files, f)
 			w = f
 		case execToCaller:
 			closeAll()
-			return ExecDetached{}, ExecFailed{Name: name, Reason: s.label + ": a detached program has no caller to read it (ToCaller)"}
+			return ExecDetached{}, host.failed(6, i, nil, ExecFailed{Name: name, Reason: label + ": a detached program has no caller to read it (ToCaller)"})
 		case execToStdout:
 			if i == 0 {
 				closeAll()
+				host.kind = 7
 				return ExecDetached{}, execToItself(name)
 			}
 			cmd.Stderr = cmd.Stdout // nil (the null device) or standard output's file
@@ -95,10 +128,10 @@ func ExecSpawn(t *rt.Task, name string, args []string, env map[string]string, di
 			cmd.Stderr = w
 		}
 	}
-	err = cmd.Start()
+	err := cmd.Start()
 	closeAll()
 	if err != nil {
-		return ExecDetached{}, execErr(name, err)
+		return ExecDetached{}, host.failed(4, 0, err, execErr(name, err))
 	}
 	pid := cmd.Process.Pid
 	start := execStartTime(pid)
@@ -107,7 +140,7 @@ func ExecSpawn(t *rt.Task, name string, args []string, env map[string]string, di
 		_ = cmd.Wait()
 		status, sig := execStatusSignal(cmd.ProcessState)
 		reg.complete(status, sig)
-	}() // the reap; see the doc comment
+	}() // the reap; see ExecSpawn's doc comment
 	return ExecDetached{Pid: pid, Start: start, Name: name}, nil
 }
 
@@ -177,4 +210,37 @@ func ExecKill(t *rt.Task, pid int, start int64, grace time.Duration) {
 	for pause := execSpawnPoll; execRunning(pid, start) && time.Now().Before(deadline); pause = min(2*pause, execSpawnPollMax) {
 		time.Sleep(pause)
 	}
+}
+
+// ExecHostSpawn is ExecSpawn over a request: six fields, the sinks of
+// standard output and standard error (each its kind, as ExecSpawn's: 0
+// Inherit, 1 Discard, 2 ToFile, 3 ToCaller, 4 ToStdout; its path; "1" to
+// append), then ExecHostRun's. It gives the program's pid and start time,
+// or a failure's kind: ExecHostRun's (1, 2, 3, and 4 the start's errno),
+// 5 a file that would not open (with its errno), 6 a ToCaller sink, 7
+// ToStdout for standard output; the last result is the sink, 0 or 1.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostSpawn(t *rt.Task, req string) (int, int64, int, int, int) {
+	t.Check()
+	fs := hostFields(req)
+	cmd, kind, e := hostCommand(fs[6:])
+	if kind != 0 {
+		return 0, 0, kind, e, 0
+	}
+	var sinks [2]execSpawnSink
+	for i := range sinks {
+		k, err := strconv.Atoi(fs[3*i])
+		if err != nil {
+			panic("exec: unknown sink kind")
+		}
+		sinks[i] = execSpawnSink{k, fs[3*i+1], fs[3*i+2] == "1"}
+	}
+	var host execSpawnHost
+	d, err := execSpawnCmd(cmd.Args[0], cmd, sinks, &host)
+	if err != nil {
+		return 0, 0, host.kind, host.errno, host.which
+	}
+	return d.Pid, d.Start, 0, 0, 0
 }

@@ -1975,7 +1975,6 @@ The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH
 | Reader | Predeclared name |
 | --- | --- |
 | `internal/rpcgen/rpcgen.go:importName` | a prelude name, written unqualified |
-| `internal/rpcgen/rpcgen.go:pairOf` | `Wire`, the codec's conversion protocol |
 | `internal/stage0/check/authority.go:authorityText` | a prelude constructor, named unqualified |
 | `internal/stage0/check/authority.go:isAmbient` | `Ambient` |
 | `internal/stage0/check/call.go:checker.preludeOp` | a prelude operation, reached by the dot form |

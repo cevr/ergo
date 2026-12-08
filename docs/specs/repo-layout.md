@@ -17,25 +17,16 @@ The target layout of this repository and how it is reached: one table, one tool,
 
 ## The move
 
-`go run ./scripts/reorg -table scripts/reorg/layout.table` (S):
+The move landed at main 8048fd794 from one table. Its tool is retired; `internal/residue/testdata/retired-paths.txt` holds the paths it retired, and `TestNoRetiredPathIsNamed` fails on any tracked file that names one outside history (S):
 
-1. refuses a tree with uncommitted changes, a target folder that exists, and a quoted path opened by a slash (`"/old/...`), a suffix match whose new text could name folders the old did not, unless the table accepts the file (derived files only);
-2. computes every rewrite in memory, then moves the folders with `git mv`, an outer folder before the folders inside it;
-3. rewrites every reader: Go by its syntax tree (import paths, string literals, comments, runs of literal elements of `filepath.Join`, relative paths that climb out of a folder whose depth changes, package clauses and qualifiers of a renamed package), mutant ledger rows anchored on a renamed qualifier, Ergo import lines and qualifiers, `ergo.mod`, `ergo.work`, `go.mod`, Markdown (climbing links of a moved file recomputed) and every other text file, at path boundaries; links pinned to a commit (`/blob/<sha>/`) and `docs/decisions.md` and changelogs stay as written;
-4. runs the derived files' tools in the landing's order (`exportgen`, `linked`, the body table, `stdlaws`, the std snapshot);
-5. writes the retired paths to `internal/residue/testdata/retired-paths.txt` and commits.
+1. it refused a tree with uncommitted changes, a target folder that exists, and a quoted path opened by a slash (`"/old/...`), a suffix match whose new text could name folders the old did not, unless the table accepted the file (derived files only);
+2. it computed every rewrite in memory, then moved the folders with `git mv`, an outer folder before the folders inside it;
+3. it rewrote every reader: Go by its syntax tree (import paths, string literals, comments, runs of literal elements of `filepath.Join`, relative paths that climb out of a folder whose depth changes, package clauses and qualifiers of a renamed package), mutant ledger rows anchored on a renamed qualifier, Ergo import lines and qualifiers, `ergo.mod`, `ergo.work`, `go.mod`, Markdown (climbing links of a moved file recomputed) and every other text file, at path boundaries; links pinned to a commit (`/blob/<sha>/`) and `docs/decisions.md` and changelogs stayed as written;
+4. it ran the derived files' tools in the landing's order (`exportgen`, `linked`, the body table, `stdlaws`, the std snapshot);
+5. it wrote the retired paths to `internal/residue/testdata/retired-paths.txt` and committed.
 
-A second run changes nothing (`TestMoveIsIdempotentAndRewritesEveryReader`). After the move, `TestNoRetiredPathIsNamed` fails on any tracked file that names a retired path outside history.
+A second run changed nothing.
 
-## A lane with unlanded work
+## A lane across the move
 
-A lane merges a main whose files moved by first making the same move on its own branch, then merging: both sides then hold the same paths and the same rewritten lines, so only the lane's own edits differ.
-
-```
-git fetch MAIN main
-git show FETCH_HEAD:scripts/reorg/layout.table > /tmp/layout.table   # the table main moved by
-go run ./scripts/reorg -table /tmp/layout.table -m "refactor!: the layout move on this lane"
-git merge FETCH_HEAD
-```
-
-The lane's branch must hold `scripts/reorg` and the root-anchored std markers: it merges the main just before the move first (the tool refuses a tree whose markers are still suffix matches), or takes the tool from a checkout of main and runs it there with `-root LANE`. The derived files conflict after the merge because both sides made them (`std/ergo.laws`, the std snapshot, the linked compiler); make them again, as the tool does, and `git add` them. Measured on two lanes with the repository's merge drivers (`sh scripts/lanework/lanework.sh trial MOVED LANE`): a plain merge left 3 and 13 conflicted files; after the lane's own move, 3 and 10, and on the first lane all three were derived files. What is left is a line the lane edited that the move also rewrote, and a file the lane added as a copy of a moved one, which git's rename detection pairs with the wrong side.
+A lane made before the move made the same move on its own branch, then merged: both sides then held the same paths and the same rewritten lines, so only the lane's own edits differed. The lane's branch had to hold the move's root-anchored std markers: it merged the main just before the move first (the tool refused a tree whose markers were still suffix matches), or took the tool from a checkout of main and ran it there with `-root LANE`. The derived files conflict after the merge because both sides made them (`std/ergo.laws`, the std snapshot, the linked compiler); make them again, as the tool did, and `git add` them. Measured on two lanes with the repository's merge drivers (`sh scripts/lanework/lanework.sh trial MOVED LANE`): a plain merge left 3 and 13 conflicted files; after the lane's own move, 3 and 10, and on the first lane all three were derived files. What is left is a line the lane edited that the move also rewrote, and a file the lane added as a copy of a moved one, which git's rename detection pairs with the wrong side.

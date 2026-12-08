@@ -161,6 +161,39 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	}
 }
 
+// TestDeletedPackageKeepsImporters covers a trial diff that deletes a
+// package: reach names no check for the deleted folder (or one a diff leaves
+// without .ergo files), while the packages importing it at the trial are
+// still checked, so the deletion is judged in its importers. The graph is
+// read from the trial tree, not the hub's. Mutant:
+// land-reach-deleted-package (a .ergo-named folder checked even when it is no
+// longer a package).
+func TestDeletedPackageKeepsImporters(t *testing.T) {
+	dir := newRepo(t)
+	copyTable(t, dir)
+	writeFile(t, dir, "compiler/dead/dead.ergo", "func Dead() int { 0 }\n")
+	writeFile(t, dir, "compiler/user/user.ergo", "import compiler/dead\n\nfunc Use() int { return Dead() }\n")
+	writeFile(t, dir, "compiler/other/other.ergo", "func Other() int { 0 }\n")
+	base := commit(t, dir, "base")
+
+	// The head deletes the package but leaves the folder, without .ergo
+	// files: it is no package and its importer must still be checked.
+	gitCmd(t, dir, "rm", "-q", "compiler/dead/dead.ergo")
+	writeFile(t, dir, "compiler/dead/README.md", "gone\n")
+	head := commit(t, dir, "head")
+
+	out := reachOutput(t, dir, "-diff", base+".."+head)
+	if strings.Contains(out, "check compiler/dead") {
+		t.Errorf("reach checks the deleted package:\n%s", out)
+	}
+	if !strings.Contains(out, "CI=1 bin/ergo check compiler/user\n") {
+		t.Errorf("reach does not check the deleted package's importer:\n%s", out)
+	}
+	if strings.Contains(out, "check compiler/other") {
+		t.Errorf("reach checks an untouched package:\n%s", out)
+	}
+}
+
 // TestRecheckSkipsDisjointLanding covers -recheck: a landed diff disjoint
 // from the head's read closure and guard rows is CLEAN; one that touches the
 // head's package, an importer of it, or a guard row it reached emits only

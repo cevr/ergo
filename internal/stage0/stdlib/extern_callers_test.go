@@ -262,7 +262,7 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 	}
 	slices.Sort(hosts)
 	want := []string{
-		"exec.confine", "exec.confineSink", "exec.goRun", "exec.hostAlive", "exec.hostKill", "exec.hostOpenPTY", "exec.hostOpenPipe", "exec.hostPollDetached", "exec.hostReattachPTY", "exec.hostReattachPipe", "exec.hostReplace", "exec.hostRunIn", "exec.hostSpawn", "exec.hostSpawnWithPTY", "exec.hostStart", "exec.hostStartIn", "exec.hostStartInteractive", "exec.hostStartInteractiveIn", "exec.hostStartWithPTY", "exec.hostWaitDetached", "exec.rawRun",
+		"exec.confine", "exec.confineSink", "exec.goRun", "exec.hostAlive", "exec.hostKill", "exec.hostOpenPTY", "exec.hostOpenPipe", "exec.hostPollDetached", "exec.hostReattachPTY", "exec.hostReattachPipe", "exec.hostReplace", "exec.hostRunIn", "exec.hostSpawn", "exec.hostSpawnWithPTY", "exec.hostStart", "exec.hostStartIn", "exec.hostStartInteractive", "exec.hostStartInteractiveIn", "exec.hostStartWithPTY", "exec.hostWaitDetached", "exec.rawConfine", "exec.rawPoll", "exec.rawReplace", "exec.rawRun", "exec.rawRunIn", "exec.rawSpawn", "exec.rawWait",
 		"fs.OpenRoot", "fs.OpenTestRoot", "fs.goAppendFile", "fs.goChmod", "fs.goConfine", "fs.goConfineLast", "fs.goLstat", "fs.goMkdir", "fs.goMkdirAll", "fs.goMkdirAllMode", "fs.goReadDir", "fs.goReadFile", "fs.goRemove", "fs.goRename", "fs.goStat", "fs.goWriteFile", "fs.goWriteFileMode", "fs.hostExchange", "fs.hostIsLink", "fs.hostLink", "fs.hostLockFile", "fs.hostLstatEntry", "fs.hostMapBounded", "fs.hostMapFile", "fs.hostOwnership", "fs.hostReadDirPage", "fs.hostReadlink", "fs.hostResolve", "fs.hostSameAs", "fs.hostSameFile", "fs.hostScanDir", "fs.hostSymlink", "fs.hostUnlockFile", "fs.rawChmod", "fs.rawConfine", "fs.rawConfineLast", "fs.rawLockFile", "fs.rawLstat", "fs.rawLstatEntry", "fs.rawMkdir", "fs.rawOpenBounded", "fs.rawOpenRoot", "fs.rawPageOf", "fs.rawReadDir", "fs.rawReadFile", "fs.rawReadlink", "fs.rawRemove", "fs.rawRename", "fs.rawResolve", "fs.rawRootOpenRoot", "fs.rawRootReadDir", "fs.rawRootReadFile", "fs.rawRootStat", "fs.rawStat", "fs.rawSymlink", "fs.rawWriteFile",
 		"host.hostEnv", "host.hostLocal", "host.hostZone",
 		"http.IntoFile", "http.Listen", "http.fetch", "http.fetchInto", "http.send", "http.sendInto", "http.serve",
@@ -276,7 +276,7 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 		"rpc.call",
 		"signal.hostNumber", "signal.hostUnwatch", "signal.hostWatch",
 		"sql.hostBegin", "sql.hostCommit", "sql.hostExec", "sql.hostOpen", "sql.hostQuery", "sql.hostRollback", "sql.hostTxExec", "sql.hostTxQuery",
-		"term.hostDrop", "term.hostEnterNoEcho", "term.hostEnterRaw", "term.hostLeave", "term.hostPeek", "term.hostSize",
+		"term.hostDrop", "term.hostEnterNoEcho", "term.hostEnterRaw", "term.hostLeave", "term.hostPeek", "term.hostSize", "term.rawEnter", "term.rawPeek", "term.rawSize",
 		"time.hostMono", "time.hostNow",
 	}
 	if !slices.Equal(hosts, want) {

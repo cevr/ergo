@@ -152,6 +152,19 @@ func (i *Info) WirePairOf(t Type) *WirePair {
 	return nil
 }
 
+// PairOf is t's by-name pair (types.md, Codecs 1), or nil: the one
+// recogniser the codec, the checker and the generators share, so a type
+// has a wire form for all of them or for none.
+func PairOf(t Type) *WirePair {
+	n, ok := t.(*Named)
+	if !ok || n.Obj == nil || n.Obj.Pkg == nil {
+		return nil
+	}
+	lawSelfMu.Lock()
+	defer lawSelfMu.Unlock()
+	return n.Obj.Pkg.claimReader().wirePair(t)
+}
+
 // PreludeType is the prelude's named type name, or nil: the lowering reads
 // the codec's Writer, Reader and failure types through it.
 func PreludeType(name string) *Named { return preludeType(name) }

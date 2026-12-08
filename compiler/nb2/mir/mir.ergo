@@ -332,13 +332,49 @@ type Func {
 	// layout key (fromcheck's instanceKey), whose one body serves every
 	// instantiation of that layout.
 	ByLayout bool,
+	// BorrowedArgs[q]: value parameter q is lent read-only (rc.Insert's
+	// Perceus borrow inference): the caller keeps its reference and drops
+	// it after the call, the callee neither drops nor consumes it. Empty
+	// before rc.Insert; set by it, read by no emitter (no ABI change).
+	BorrowedArgs []bool,
 }
 
 // NewFunc is a function in the plain form, its facts and SSA columns
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}}
+}
+
+// LentParam reports whether local q of f is a parameter lent to it
+// read-only (BorrowedArgs): its caller owns it for the whole call, so f
+// counts it nowhere (no drop, no consume). The callee's side of LentAt.
+func LentParam(f Func, q int) bool {
+	q >= 0 && q < f.Params && q < f.BorrowedArgs.Len() && f.BorrowedArgs[q]
+}
+
+// LentAt reports whether argument i of the call ins, in a program whose
+// functions are funcs, is lent read-only: its callee lends slot i
+// (LentParam) and the same local goes to none of the call's mut slots.
+// A local passed both ways (f(x, &x)) is not lent at the read-only slot,
+// so the callee's update of x cannot change what it reads (rc.Insert
+// lends a copy there instead). The caller keeps a lent argument: rc.Insert
+// drops it after the call when it dies there, and the callee counts it
+// nowhere.
+func LentAt(funcs []Func, ins Ins, i int) bool {
+	if ins.Op != OCall || ins.A < 0 || ins.A >= funcs.Len() || i < 0 || i >= ins.Xs.Len() {
+		return false
+	}
+	let g = funcs[ins.A]
+	if !LentParam(g, i) || i < g.MutArgs.Len() && g.MutArgs[i] {
+		return false
+	}
+	for j, x in ins.Xs {
+		if x == ins.Xs[i] && j < g.MutArgs.Len() && g.MutArgs[j] {
+			return false
+		}
+	}
+	true
 }
 
 // Program is a lowered program: its types, functions and texts, and the
