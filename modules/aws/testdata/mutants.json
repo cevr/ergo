@@ -85,7 +85,7 @@
       "name": "aws-put-int-dropped", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
       "file": "modules/aws/aws/aws.ergo",
       "from": "\tPutBy(h, name, v, IntText)\n",
-      "to": "\tlet _ = name\n\tlet _ = v\n\th\n",
+      "to": "\tPutBy(h, name, option.None, IntText)\n",
       "rule": "PutInt encodes integer header/query options via IntText: PutRoundTrips and S3ClientOptionalWireMembers catch dropping it.",
       "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
     },
