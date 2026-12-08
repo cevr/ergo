@@ -1,0 +1,335 @@
+import json
+import maps
+import option
+import slices
+import strconv
+import strings
+
+// State is what the worker knows between frames: whether a session is open,
+// the last sequence number it wrote, how many calls it has named, the open
+// calls (call ID to its cell; a table, so results may come in any order) and
+// the open cells (cell to the tools it may call).
+type State {
+	Opened bool,
+	Seq    int,
+	Calls  int,
+	Open   Map[string, string],
+	Cells  Map[string, []string],
+}
+
+// NewState is the worker before its first frame.
+func NewState() State {
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[string, string]{}, Cells: Map[string, []string]{}}
+}
+
+// Command is the one thing the VM does next: nothing, open the session's VM,
+// start a cell, resume a cell's open call with its result (Ok) or its error
+// text (Value is JSON text either way), drop a cut cell, or end the process.
+// After StartCell and ResumeCell the binary hands OnStop how the cell stopped.
+type Command = Idle{} | OpenVM{Session string, Clock int64, Seed int64} | StartCell{Cell string, Code string} | ResumeCell{Cell string, Ok bool, Value string} | CutCell{Cell string} | Quit{}
+
+// Stopped is how a cell stopped in the VM: it ended with a value or an
+// error, or it yielded a host call; Fault is any other answer (the VM had no
+// such cell, or refused the command).
+type Stopped = StopEnded{Value json.Value} | StopFailed{Kind string, Message string} | StopCall{Name string, Args json.Value} | StopFault{State string}
+
+// Stop is a Stopped and the text the cell printed before it.
+type Stop { Output []string, How Stopped }
+
+// ReadStop is the stop the VM's JSON text reports (kp_abi.h, the session
+// entries).
+func ReadStop(body string) Stop {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return Stop{Output: []string{}, How: StopFault{State: "unreadable"}}
+	}
+	match v {
+	case json.Object as o:
+		let state = text(member(o, "state"))
+		let out = texts(member(o, "output"))
+		if state == "call" {
+			return Stop{Output: out, How: StopCall{Name: text(member(o, "name")), Args: member(o, "args")}}
+		}
+		if state == "ended" && text(member(o, "status")) == "ok" {
+			return Stop{Output: out, How: StopEnded{Value: member(o, "value")}}
+		}
+		if state == "ended" {
+			let e = member(o, "error")
+			match e {
+			case json.Object as eo:
+				return Stop{Output: out, How: StopFailed{Kind: text(member(eo, "kind")), Message: text(member(eo, "message"))}}
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+				return Stop{Output: out, How: StopFailed{Kind: "ExecutionFailure", Message: Raw(e)}}
+			}
+		}
+		Stop{Output: out, How: StopFault{State: state}}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		Stop{Output: []string{}, How: StopFault{State: "unreadable"}}
+	}
+}
+
+// OnHost is the worker's answer to one host frame: its next state, the
+// frames it writes and what the VM does next.
+func OnHost(s State, f HostFrame) (State, []Frame, Command) {
+	match f {
+	case BadFrame as b:
+		let (n, out) = emit(s, []Frame{}, b.Cell, Rejected{Reason: b.Reason})
+		(n, out, Idle)
+	case OpenFrame as o:
+		if s.Opened {
+			let (n, out) = emit(s, []Frame{}, "", Rejected{Reason: "a session is open"})
+			return (n, out, Idle)
+		}
+		let mut n = s
+		n.Opened = true
+		(n, []Frame{}, OpenVM{Session: o.Session, Clock: o.Clock, Seed: o.Seed})
+	case EvalFrame as e:
+		if !s.Opened {
+			let (n, out) = emit(s, []Frame{}, e.Cell, Rejected{Reason: "no session is open"})
+			return (n, out, Idle)
+		}
+		match s.Cells.Get(e.Cell) {
+		case option.Some[[]string]:
+			let (n, out) = emit(s, []Frame{}, e.Cell, Rejected{Reason: "the cell is open"})
+			return (n, out, Idle)
+		case option.None:
+		}
+		let mut n = s
+		n.Cells = s.Cells.Put(e.Cell, e.Tools)
+		let (n2, out) = emit(n, []Frame{}, e.Cell, Started)
+		(n2, out, StartCell{Cell: e.Cell, Code: e.Code})
+	case ResultFrame as r:
+		match s.Open.Get(r.Call) {
+		case option.Some[string] as cell:
+			let mut n = s
+			n.Open = s.Open.Delete(r.Call)
+			if r.Ok {
+				return (n, []Frame{}, ResumeCell{Cell: cell.Value, Ok: true, Value: Raw(r.Value)})
+			}
+			(n, []Frame{}, ResumeCell{Cell: cell.Value, Ok: false, Value: Quote(errorText(r.Error))})
+		case option.None:
+			(s, []Frame{}, Idle)
+		}
+	case CutFrame as c:
+		match s.Cells.Get(c.Cell) {
+		case option.Some[[]string]:
+			let mut n = s
+			n.Cells = s.Cells.Delete(c.Cell)
+			n.Open = maps.Filter(s.Open, func(_ string, cell string) bool { cell != c.Cell })
+			let (n2, out) = emit(n, []Frame{}, c.Cell, EndedCut{Reason: c.Reason})
+			(n2, out, CutCell{Cell: c.Cell})
+		case option.None:
+			(s, []Frame{}, Idle)
+		}
+	case CloseFrame:
+		(s, []Frame{}, Quit)
+	}
+}
+
+// OnStop is the worker's answer to how the cell it started or resumed
+// stopped: the text the cell printed, then its call or its end. A call to a
+// tool not in the cell's tools never leaves: the cell is resumed at once
+// with the refusal as an error it can catch.
+func OnStop(s State, cell string, st Stop) (State, []Frame, Command) {
+	let mut n = s
+	let mut out = []Frame{}
+	for t in st.Output {
+		let (n2, o2) = emit(n, out, cell, Output{Text: t})
+		n = n2
+		out = o2
+	}
+	let tools = maps.GetOr(n.Cells, cell, []string{})
+	match st.How {
+	case StopCall as c:
+		if !slices.Contains(tools, c.Name) {
+			return (n, out, ResumeCell{Cell: cell, Ok: false, Value: Quote("ToolRefused: tool " + c.Name + " is not in this cell's tools")})
+		}
+		n.Calls = n.Calls + 1
+		let id = "k" + strconv.Itoa(n.Calls)
+		n.Open = n.Open.Put(id, cell)
+		let (n2, o2) = emit(n, out, cell, CallOut{ID: id, Name: c.Name, Args: c.Args})
+		(n2, o2, Idle)
+	case StopEnded as e:
+		n.Cells = n.Cells.Delete(cell)
+		let (n2, o2) = emit(n, out, cell, EndedOk{Value: e.Value})
+		(n2, o2, Idle)
+	case StopFailed as e:
+		n.Cells = n.Cells.Delete(cell)
+		let (n2, o2) = emit(n, out, cell, EndedError{Kind: e.Kind, Message: e.Message})
+		(n2, o2, Idle)
+	case StopFault as f:
+		n.Cells = n.Cells.Delete(cell)
+		let (n2, o2) = emit(n, out, cell, EndedError{Kind: "WorkerFault", Message: "the VM answered " + f.State})
+		(n2, o2, Idle)
+	}
+}
+
+// emit appends the next frame of the process: the sequence number is the
+// state's, so frames are numbered without a gap in the order written.
+func emit(s State, out []Frame, cell string, e Event) (State, []Frame) {
+	let mut n = s
+	n.Seq = s.Seq + 1
+	(n, out.Append(Frame{Seq: n.Seq, Cell: cell, Event: e}))
+}
+
+// errorText is the text a failed host call raises in its cell: a string as
+// it is, {kind, message} as "kind: message", any other value as its JSON.
+func errorText(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Object as o:
+		let kind = text(member(o, "kind"))
+		let message = text(member(o, "message"))
+		if kind == "" {
+			return message
+		}
+		kind + ": " + message
+	case json.Null, json.Boolean, json.Num, json.Array:
+		Raw(v)
+	}
+}
+
+// ACallIsWrittenBeforeTheCellCanEnd: a cell that calls one of its tools
+// writes the call frame and stays open: no end is written until the call's
+// result comes back, and then the end follows the call.
+law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
+	let tool = "t" + strconv.Itoa(k)
+	let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + tool, Tools: []string{"x", tool}})
+	let id = callOf(f1, "c")
+	let waits = f1.Len() == 2 && id != "" && !endsIn(f1, "c") && isOpen(s1, "c")
+	let value json.Value = json.IntNumber(int64(v))
+	let (s2, f2) = feed(s1, ResultFrame{Call: id, Ok: true, Value: value, Error: json.Null})
+	let ended = f2.Len() == 1 && f2[0].Seq == f1[1].Seq+1 && Line(f2[0]) == Line(Frame{Seq: f2[0].Seq, Cell: "c", Event: EndedOk{Value: value}})
+	waits && ended && !isOpen(s2, "c")
+}
+
+// AResultForAnUnknownCallChangesNothing: a result whose call is not open (it
+// never was, or its cell was cut) writes no frame and leaves the state as
+// it was.
+law AResultForAnUnknownCallChangesNothing(k int where 0 <= k && k <= 5, ok bool) {
+	let (s1, _) = feed(opened(), EvalFrame{Cell: "c", Code: "call t", Tools: []string{"t"}})
+	let unknown = if k%2 == 0 { "k" + strconv.Itoa(k+2) } else { "x" + strconv.Itoa(k) }
+	let (s2, f2) = feed(s1, ResultFrame{Call: unknown, Ok: ok, Value: json.Null, Error: json.Null})
+	f2.Len() == 0 && sameState(s1, s2)
+}
+
+// ACutEndsExactlyTheCellItNames: of two cells each waiting on a call, a cut
+// of one writes that cell's end, as cut, and nothing else; its call's result
+// is then dropped, and the other cell's result still ends the other cell.
+law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
+	let (sa, fa) = feed(opened(), EvalFrame{Cell: "a", Code: "call t", Tools: []string{"t"}})
+	let (sb, fb) = feed(sa, EvalFrame{Cell: "b", Code: "call t", Tools: []string{"t"}})
+	let cut = if which == 0 { "a" } else { "b" }
+	let other = if which == 0 { "b" } else { "a" }
+	let cutCall = if which == 0 { callOf(fa, "a") } else { callOf(fb, "b") }
+	let otherCall = if which == 0 { callOf(fb, "b") } else { callOf(fa, "a") }
+	let (s1, f1) = feed(sb, CutFrame{Cell: cut, Reason: "user"})
+	let one = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: f1[0].Seq, Cell: cut, Event: EndedCut{Reason: "user"}})
+	let (s2, f2) = feed(s1, ResultFrame{Call: cutCall, Ok: true, Value: json.Null, Error: json.Null})
+	let (s3, f3) = feed(s2, ResultFrame{Call: otherCall, Ok: true, Value: json.Null, Error: json.Null})
+	one && f2.Len() == 0 && sameState(s1, s2) && f3.Len() == 1 && f3[0].Cell == other && endsIn(f3, other) && !isOpen(s3, other)
+}
+
+// opened is the worker after an open frame.
+func opened() State {
+	let (s, _) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1})
+	s
+}
+
+// feed is OnHost and then the scripted VM of the laws until the step asks
+// nothing more of it: a cell whose code is "call NAME" calls NAME, any other
+// ends with its code; a resumed call ends its cell with the result, or fails
+// with the error text.
+func feed(s State, f HostFrame) (State, []Frame) {
+	let (n0, out0, c0) = OnHost(s, f)
+	let mut n = n0
+	let mut out = out0
+	let mut next = c0
+	for {
+		let (cell, how) = match next {
+		case StartCell as k:
+			(k.Cell, scripted(k.Code))
+		case ResumeCell as r:
+			(r.Cell, resumed(r.Ok, r.Value))
+		case Idle, OpenVM, CutCell, Quit:
+			return (n, out)
+		}
+		let (n2, more, c2) = OnStop(n, cell, Stop{Output: []string{}, How: how})
+		n = n2
+		out = slices.Concat(out, more)
+		next = c2
+	}
+}
+
+func scripted(code string) Stopped {
+	if strings.HasPrefix(code, "call ") {
+		return StopCall{Name: strings.TrimPrefix(code, "call "), Args: json.Null}
+	}
+	StopEnded{Value: json.Str{Value: code}}
+}
+
+func resumed(ok bool, value string) Stopped {
+	if ok {
+		return StopEnded{Value: json.Literal(value)}
+	}
+	StopFailed{Kind: "Raised", Message: value}
+}
+
+// callOf is the ID of the first call frame of cell in frames, or "".
+func callOf(frames []Frame, cell string) string {
+	for f in frames {
+		match f.Event {
+		case CallOut as c:
+			if f.Cell == cell {
+				return c.ID
+			}
+		case Started, Output, EndedOk, EndedError, EndedCut, Rejected:
+		}
+	}
+	""
+}
+
+// endsIn reports whether frames end cell.
+func endsIn(frames []Frame, cell string) bool {
+	for f in frames {
+		let end = match f.Event {
+		case EndedOk, EndedError, EndedCut:
+			true
+		case Started, Output, CallOut, Rejected:
+			false
+		}
+		if end && f.Cell == cell {
+			return true
+		}
+	}
+	false
+}
+
+func isOpen(s State, cell string) bool {
+	match s.Cells.Get(cell) {
+	case option.Some[[]string]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// sameState reports whether a and b hold the same session, numbers, open
+// calls and open cells.
+func sameState(a State, b State) bool {
+	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Cells.Len() != b.Cells.Len() {
+		return false
+	}
+	for call in maps.Keys(a.Open) {
+		if maps.GetOr(a.Open, call, "") != maps.GetOr(b.Open, call, "?") {
+			return false
+		}
+	}
+	for cell in maps.Keys(a.Cells) {
+		if !isOpen(b, cell) || !slices.Equal(maps.GetOr(a.Cells, cell, []string{}), maps.GetOr(b.Cells, cell, []string{})) {
+			return false
+		}
+	}
+	true
+}

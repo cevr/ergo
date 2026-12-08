@@ -4851,6 +4851,54 @@
       "killers": [
         "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
       ]
+    },
+    {
+      "name": "atlas-kernel-worker-call-ends-the-cell",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n2, o2) = emit(n, out, cell, CallOut{ID: id, Name: c.Name, Args: c.Args})\n",
+      "to": "\t\tlet (n2, o2) = emit(n, out, cell, EndedOk{Value: c.Args})\n",
+      "rule": "A cell that calls one of its tools writes the call frame and stays open; its end is written only after the call's result.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACallIsWrittenBeforeTheCellCanEnd"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACallIsWrittenBeforeTheCellCanEnd"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-unknown-result-answers",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tcase option.None:\n\t\t\t(s, []Frame{}, Idle)\n\t\t}\n\tcase CutFrame as c:\n",
+      "to": "\t\tcase option.None:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Rejected{Reason: \"unknown call\"})\n\t\t\t(n, out, Idle)\n\t\t}\n\tcase CutFrame as c:\n",
+      "rule": "A result for a call that is not open writes no frame and changes no state.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AResultForAnUnknownCallChangesNothing"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AResultForAnUnknownCallChangesNothing"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-cut-drops-every-call",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\tn.Open = maps.Filter(s.Open, func(_ string, cell string) bool { cell != c.Cell })\n",
+      "to": "\t\t\tn.Open = Map[string, string]{}\n",
+      "rule": "A cut ends exactly the cell it names: the other cells' open calls stay open.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACutEndsExactlyTheCellItNames"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACutEndsExactlyTheCellItNames"
+      ]
     }
   ]
 }
