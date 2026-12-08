@@ -669,6 +669,44 @@ type Service {
 		}
 	})
 
+	// A recursive type is written once under "$defs" and referred to by
+	// "$ref": through a slice, an Option, a Map, a union variant, mutual
+	// recursion, and two packages' types of one name.
+	t.Run("synthetic/recursive", func(t *testing.T) {
+		tmp := t.TempDir()
+		writeTreeFiles(t, tmp, map[string]string{
+			"ergo.mod": "module rec\n",
+			"other/other.ergo": `import option
+
+type Node { Label string, Next option.Option[Node] }
+`,
+			"tree/tree.ergo": `import rec/other
+
+type Rect { X0 int, Y0 int }
+
+type Prim = Fill{Bounds Rect} | Clip{Bounds Rect, Children []Node}
+
+type Node { Id string, Prim Prim, Named Map[string, Node] }
+
+type Even { Next []Odd }
+
+type Odd { Next []Even, Other other.Node }
+
+type Scene { Nodes []Node, Head Even, Tail other.Node }
+
+type Tree {
+	Draw(s Scene, w int) int,
+	Pair(a Node, b Odd) []Node,
+}
+`,
+		})
+		treeDir := filepath.Join(tmp, "tree")
+		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+			assertGenParity(t, ctx, bin, kind, treeDir, "Tree")
+		}
+		assertGenParity(t, ctx, bin, "schema", treeDir, "Scene")
+	})
+
 	t.Run("synthetic/refusals", func(t *testing.T) {
 		tmp := t.TempDir()
 		writeTreeFiles(t, tmp, map[string]string{
