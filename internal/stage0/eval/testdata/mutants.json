@@ -450,7 +450,8 @@
       "from": "\t\tl.proved(\"proved: \"+itoa(r.States)+\" states, \"+itoa(r.Edges)+\" edges\", \"\")",
       "to": "\t\tl.proved(\"proved: \"+itoa(r.States)+\" states, \"+itoa(r.States)+\" edges\", \"\")",
       "rule": "A whole search's report names the states, edges and depth the test build names for the same law ($ExploreAll).",
-      "killers": ["internal/stage0/lower:TestMachineLawTables"]
+      "killers": ["internal/stage0/lower:TestMachineLawTables"],
+      "gap": "Survives: the four tests that reach the line, its named TestMachineLawTables among them, pass with the whole search's report reading the states where it should read the edges. Stage 0 is frozen: the row records the gap, and what those machines compare is the test build's own \"proved by the run\" report."
     },
     {
       "name": "eval-bytes-unmetered",
