@@ -155,7 +155,7 @@ func wireKeys(t check.Type, tagged bool, seen map[check.Type]bool) error {
 	if n, ok := t.(*check.Named); ok {
 		u = n.Underlying()
 	}
-	if s, ok := u.(*check.Struct); ok && pairOf(t) == nil {
+	if s, ok := u.(*check.Struct); ok && check.PairOf(t) == nil {
 		if why := check.WireRecordKeyReason(s, tagged); why != "" {
 			return fmt.Errorf("%s %s", t, why)
 		}
@@ -385,21 +385,6 @@ func (g *gen) reach(op Op) {
 	}
 }
 
-// pairOf is the Wire function of t's by-name pair (types.md, Codecs 1),
-// or nil.
-func pairOf(t check.Type) *check.Func {
-	n, ok := t.(*check.Named)
-	if !ok || n.Obj == nil || n.Obj.Pkg == nil || len(n.TArgs) > 0 {
-		return nil
-	}
-	for _, f := range n.Obj.Pkg.Funcs {
-		if (f.Name == "Wire" || f.Name == "wire") && f.Sig != nil && len(f.Sig.Params) == 1 && len(f.Sig.Results) == 1 && f.Sig.Params[0].Type.String() == t.String() {
-			return f
-		}
-	}
-	return nil
-}
-
 // wideKind is the check an int kind needs: "Exact" for a signed int wider
 // than 53 bits, "ExactUint" for such an unsigned one, "" for none.
 func wideKind(k check.BasicKind) string {
@@ -427,8 +412,8 @@ func underBasic(t check.Type) (*check.Basic, bool) {
 // parts are the types t's wire form is made of, each with how a walker
 // reaches it; a by-name pair is made of its base.
 func parts(t check.Type) []check.Type {
-	if f := pairOf(t); f != nil {
-		return []check.Type{f.Sig.Results[0]}
+	if p := check.PairOf(t); p != nil {
+		return []check.Type{p.Base}
 	}
 	under := t
 	if n, ok := t.(*check.Named); ok {
@@ -463,7 +448,7 @@ func (g *gen) visit(t check.Type) {
 		return
 	}
 	g.wide[t.String()] = false
-	if pairOf(t) == nil {
+	if check.PairOf(t) == nil {
 		if b, ok := underBasic(t); ok {
 			if wideKind(b.Kind) != "" {
 				g.markWide(t)
@@ -525,8 +510,8 @@ func (g *gen) walkerOf(t check.Type) *walker {
 	w := &walker{t: t, name: "exact" + mangle(g.expr(t))}
 	g.walkers[key] = w
 	g.order = append(g.order, w)
-	if f := pairOf(t); f != nil {
-		g.walkerOf(f.Sig.Results[0])
+	if p := check.PairOf(t); p != nil {
+		g.walkerOf(p.Base)
 	} else if _, ok := underBasic(t); !ok {
 		under := t
 		if n, ok := t.(*check.Named); ok {
@@ -604,8 +589,8 @@ func (g *gen) describeNamed(n *check.Named) {
 			}
 		}
 	}
-	if f := pairOf(n); f != nil {
-		d = "wire " + f.Sig.Results[0].String()
+	if p := check.PairOf(n); p != nil {
+		d = "wire " + p.Base.String()
 	}
 	if r := check.RefinementOf(n); r != nil {
 		d = "refined " + d
@@ -752,9 +737,9 @@ func (g *gen) walkerBody(t check.Type) string {
 			fmt.Fprintf(b, "%s(%s) catch {\ncase rpc.Unrepresentable as u:\nreturn rpc.Under(%s, u)\n}\n", c, x, key)
 		}
 	}
-	if f := pairOf(t); f != nil {
-		c := g.walkerName(f.Sig.Results[0])
-		fmt.Fprintf(&b, "try %s(%s.%s(v))\n", c, g.importOf(f.Pkg), f.Name)
+	if p := check.PairOf(t); p != nil {
+		c := g.walkerName(p.Base)
+		fmt.Fprintf(&b, "try %s(%s.%s(v))\n", c, g.importOf(p.Wire.Pkg), p.Wire.Name)
 	} else if bk, ok := underBasic(t); ok {
 		k := wideKind(bk.Kind)
 		conv := "int64"
@@ -852,8 +837,8 @@ func (g *gen) wireFile(pkgName, apiPath string, ops []Op) fileText {
 	addWire := func(p *check.Package) string { return importName(wireImp, g.pkg, g.path, p) }
 	for _, w := range g.order {
 		CollectType(w.t, addWire)
-		if f := pairOf(w.t); f != nil {
-			addWire(f.Pkg)
+		if p := check.PairOf(w.t); p != nil {
+			addWire(p.Wire.Pkg)
 		}
 		under := w.t
 		if n, ok := w.t.(*check.Named); ok {

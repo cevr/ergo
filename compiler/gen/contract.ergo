@@ -685,26 +685,87 @@ func detectWireForm(u expr.Dep, typeName string) uint8 {
 	WireDefault
 }
 
-func detectByNamePair(lp LoadedProgram, ui int, typeName string, tKey dense.ID[store.TKey]) (string, dense.ID[store.TKey], bool) {
+// detectByNamePair is a type's by-name wire pair (types.md, Codecs 1),
+// mirroring the checker's wirePair (wirecall.go): its ParseX(b B) X and its
+// Wire(x X) B, or Wire(x X, into []byte) []byte for the append form whose
+// base on the wire is the string event. It reports the Wire name, the base
+// key (unused for the append form), whether the base is that string, and
+// whether X has a pair at all.
+func detectByNamePair(lp LoadedProgram, ui int, typeName string, tKey dense.ID[store.TKey]) (string, dense.ID[store.TKey], bool, bool) {
 	let u = lp.Deps[ui]
+	let parseName = types.ParseName(typeName)
+	let mut wireName = ""
+	let mut baseKey = tKey
+	let mut baseText = false
+	let mut readKey = tKey
+	let mut found = false
 	for fn in u.K.Fns {
 		let p = u.K.Parsed[fn.File]
-		let fnName = types.NameText(p, fn.Name)
-		if fnName != "Wire" && fnName != "wire" {
+		if types.NameText(p, fn.Name) != "Wire" {
 			continue
 		}
 		if fn.Params.Len() > 0 {
 			continue
 		}
-		let ops = store.OperandsOf(u.S, fn.Sig)
-		if ops.Len() != 4 {
+		let ws = store.OperandsOf(u.S, fn.Sig)
+		if ws.Len() != 4 && ws.Len() != 5 {
 			continue
 		}
-		if ops[0] == tKey {
-			return (fnName, ops[1], true)
+		if ws[0] != tKey {
+			continue
+		}
+		// Wire fails nothing.
+		if store.OperandsOf(u.S, ws[ws.Len()-2]).Len() > 0 {
+			continue
+		}
+		if ws.Len() == 5 {
+			// The append form: both halves take []byte, and the base on
+			// the wire is the string event its bytes spell.
+			if !isByteSliceKey(u.S, ws[1]) || !isByteSliceKey(u.S, ws[2]) {
+				continue
+			}
+			wireName = "Wire"
+			baseText = true
+			readKey = ws[2]
+			found = true
+		} else {
+			wireName = "Wire"
+			baseKey = ws[1]
+			readKey = ws[1]
+			found = true
 		}
 	}
-	("", tKey, false)
+	if !found {
+		return ("", tKey, false, false)
+	}
+	for fn in u.K.Fns {
+		let p = u.K.Parsed[fn.File]
+		if types.NameText(p, fn.Name) != parseName {
+			continue
+		}
+		if fn.Params.Len() > 0 {
+			continue
+		}
+		let ps = store.OperandsOf(u.S, fn.Sig)
+		// ParseX(b read) X: one parameter, one result X.
+		if ps.Len() != 4 || ps[0] != readKey || ps[1] != tKey {
+			continue
+		}
+		return (wireName, baseKey, baseText, true)
+	}
+	("", tKey, false, false)
+}
+
+// isByteSliceKey reports a []byte type key.
+func isByteSliceKey(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSlice {
+		return false
+	}
+	let ops = store.OperandsOf(s, t)
+	if ops.Len() != 1 {
+		return false
+	}
+	store.KindOfType(s, ops[0]) == store.KBasic && types.BasicName(store.ArgOf(s, ops[0])) == "uint8"
 }
 
 type structFieldSpec {
@@ -858,6 +919,24 @@ func LowerType(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui int,
 	LowerTypeSubst(lp, tp, ft, ui, t, []uint32{})
 }
 
+// lowerBasic canonicalizes the basic type of ordinal ord into TypePool and
+// returns its TypeID: the one place a basic type is made.
+func lowerBasic(tp mut TypePool, ord int) uint32 {
+	let nm = types.BasicName(ord)
+	match tp.ByPrint.Get(nm) {
+	case option.Some{Value: existing}:
+		return existing
+	case option.None:
+	}
+	let id = AllocType(tp, TypeBasic)
+	tp.BasicOrd[id] = uint8(ord)
+	tp.ExprText[id] = nm
+	tp.PrintText[id] = nm
+	tp.UnderlyingText[id] = nm
+	tp.ByPrint = tp.ByPrint.Put(nm, id)
+	id
+}
+
 func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui int, t dense.ID[store.TKey], paramIDs []uint32) uint32 {
 	let u = lp.Deps[ui]
 	let k = store.KindOfType(u.S, t)
@@ -868,20 +947,7 @@ func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui
 		}
 	}
 	if k == store.KBasic {
-		let ord = store.ArgOf(u.S, t)
-		let nm = types.BasicName(ord)
-		match tp.ByPrint.Get(nm) {
-		case option.Some{Value: existing}:
-			return existing
-		case option.None:
-		}
-		let id = AllocType(tp, TypeBasic)
-		tp.BasicOrd[id] = uint8(ord)
-		tp.ExprText[id] = nm
-		tp.PrintText[id] = nm
-		tp.UnderlyingText[id] = nm
-		tp.ByPrint = tp.ByPrint.Put(nm, id)
-		return id
+		return lowerBasic(tp, store.ArgOf(u.S, t))
 	}
 	if k == store.KSlice {
 		let ops = store.OperandsOf(u.S, t)
@@ -1045,13 +1111,17 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 		match store.Lookup(ownerDep.S, typeName) {
 		case option.Some{Value: declID}:
 			let localKey = store.TNamed(&lp.Deps[ownerUi].S, declID)
-			let (bnFn, bnBaseKey, hasBN) = detectByNamePair(*lp, ownerUi, typeName, localKey)
+			let (bnFn, bnBaseKey, bnBaseText, hasBN) = detectByNamePair(*lp, ownerUi, typeName, localKey)
 			if hasBN {
 				tp.IsByName[id] = true
 				tp.ByNamePkgPath[id] = ownerPath
 				tp.ByNamePkgName[id] = ownerPkgName
 				tp.ByNameFunc[id] = bnFn
-				let baseID = LowerTypeSubst(lp, tp, ft, ownerUi, bnBaseKey, []uint32{})
+				let baseID = if bnBaseText {
+					lowerBasic(tp, 2)
+				} else {
+					LowerTypeSubst(lp, tp, ft, ownerUi, bnBaseKey, []uint32{})
+				}
 				tp.ByNameBase[id] = baseID
 			}
 		case option.None:

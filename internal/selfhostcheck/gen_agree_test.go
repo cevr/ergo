@@ -79,6 +79,24 @@ func runGenDump(t *testing.T, ctx context.Context, bin string, args ...string) (
 	return out.String(), runErr
 }
 
+// runErgoAt runs prog with args in dir, bounded like every program a test
+// starts (runGenDump's pattern, with the command's own working directory).
+func runErgoAt(t *testing.T, ctx context.Context, prog, dir string, args ...string) (string, error) {
+	t.Helper()
+	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, prog, args...)
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Dir = dir
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err = proclimit.Run(cmd, limit)
+	return out.String(), atDeadline(ctx, err)
+}
+
 func importPathGo(dir string) (string, error) {
 	clean := filepath.Clean(dir)
 	for root := clean; ; {
@@ -465,6 +483,11 @@ func TestCompilerGenFast(t *testing.T) {
 	runSyntheticParitySuites(t, ctx, bin)
 }
 
+// runSyntheticParitySuites runs the synthetic end-to-end cases: each case's
+// Go and pure-Ergo generators must agree byte for byte, and a case whose
+// generated laws matter also checks and tests the written module. It
+// builds Go because the generated laws run only through a built ergo CLI
+// (the module's ergo test), which the in-process generator comparison cannot do.
 func runSyntheticParitySuites(t *testing.T, ctx context.Context, bin string) {
 	t.Helper()
 
@@ -780,6 +803,46 @@ type Api {
 		clientSrc := string(clientBytes)
 		if !strings.Contains(clientSrc, "import clash/a/tag") || !strings.Contains(clientSrc, "import b_tag clash/b/tag") {
 			t.Fatalf("expected clash/a/tag unaliased and clash/b/tag aliased as b_tag in client.ergo:\n%s", clientSrc)
+		}
+	})
+
+	// A type whose JSON form is its byte-level codec pair's (std color.RGBA
+	// and time.Time write a string through Wire(x, into) []byte) gets that
+	// string's schema, in the hub and in every surface reading it, and the
+	// generated laws hold. A pair the walker missed fell through to the
+	// record's fields: {"clear":{"type":"object",...}} against the codec's
+	// "#00000000", so law Agrees and law ArgumentsFitTheSchema were refuted.
+	t.Run("synthetic/byte-wire-codec", func(t *testing.T) {
+		tmp := t.TempDir()
+		writeTreeFiles(t, tmp, map[string]string{
+			"ergo.mod": "module bytewire\n",
+			"draw/draw.ergo": `import color
+import time
+
+type Draw { Clear color.RGBA, At time.Time, W int, H int }
+
+type Api {
+	// Width is d's width.
+	Width(d Draw) int,
+}
+`,
+		})
+		drawDir := filepath.Join(tmp, "draw")
+		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+			assertGenParity(t, ctx, bin, kind, drawDir, "Api")
+		}
+		assertGenParity(t, ctx, bin, "schema", drawDir, "Draw")
+		for _, kind := range []string{"api", "cli", "mcp", "rpc"} {
+			if out, err := runGenDump(t, ctx, bin, "-std", stdDir(), "-write", kind, drawDir+".Api"); err != nil {
+				t.Fatalf("gendump -write %s: %v\n%s", kind, err, out)
+			}
+		}
+		cli := ergoCLI(t, ctx)
+		if out, err := runErgoAt(t, ctx, cli, tmp, "check", "./..."); err != nil {
+			t.Fatalf("generated module does not check: %v\n%s", err, out)
+		}
+		if out, err := runErgoAt(t, ctx, cli, tmp, "test", "./..."); err != nil {
+			t.Fatalf("generated laws fail: %v\n%s", err, out)
 		}
 	})
 
