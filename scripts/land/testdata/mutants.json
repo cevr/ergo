@@ -110,10 +110,20 @@
       "{root}/scripts/land/dry.sh",
       "28"
     ],
+    "dry-29": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "29"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
       "3"
+    ],
+    "dry-30": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "30"
     ],
     "dry-4": [
       "sh",
@@ -184,7 +194,7 @@
       "name": "land-resume-repushes",
       "origin": "wf10 HOST-SCRIPTS (Landing 423 killed by a server restart)",
       "file": "scripts/land/land.sh",
-      "from": "  if [ -n \"$C\" ] && [ \"$om\" = \"$C\" ]; then\n    echo \"origin's main is the candidate $C: landed already\"\n    [ \"$hm\" = \"$C\" ] || { echo \"but the hub's main is $hm\"; echo \"DONE FAILED\"; exit 5; }\n    exec 9>\"$LOCK\"\n    flock 9\n    [ \"$(base_head)\" = \"$C\" ] && { exec 9>&-; landed; }\n    land_base\n  elif [ -n \"$C\" ] && [ \"$hm\" = \"$C\" ] && [ \"$om\" = \"$P\" ]; then\n    echo \"the hub's main is the candidate $C; origin is at $P\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_origin\n  elif [ \"$hm\" = \"$P\" ] && [ \"$om\" = \"$P\" ]; then\n",
+      "from": "  if [ -n \"$C\" ] && [ \"$om\" = \"$C\" ]; then\n    echo \"origin's main is the candidate $C: landed already\"\n    [ \"$hm\" = \"$C\" ] || { echo \"but the hub's main is $hm\"; echo \"DONE FAILED\"; exit 5; }\n    exec 9>\"$LOCK\"\n    flock 9\n    [ \"$(base_head)\" = \"$C\" ] && { exec 9>&-; landed; }\n    land_base\n  elif [ -n \"$C\" ] && [ -n \"$om\" ] &&\n    git -C \"$HUB\" fetch -q \"$ORIGIN\" \"+refs/heads/main:refs/land/origin-main\" &&\n    git -C \"$HUB\" merge-base --is-ancestor \"$C\" \"$hm\" 2>/dev/null &&\n    git -C \"$HUB\" merge-base --is-ancestor \"$hm\" \"$om\" 2>/dev/null; then\n    echo \"origin's main fast-forwarded past the candidate $C to $om: landed already\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_base\n  elif [ -n \"$C\" ] && [ \"$hm\" = \"$C\" ] && [ \"$om\" = \"$P\" ]; then\n    echo \"the hub's main is the candidate $C; origin is at $P\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_origin\n  elif [ \"$hm\" = \"$P\" ] && [ \"$om\" = \"$P\" ]; then\n",
       "to": "  if true; then\n",
       "rule": "A landing killed after its origin push is recognised as landed: resume builds and pushes no second candidate.",
       "killers": [
@@ -416,8 +426,8 @@
       "name": "land-base-merges-fetch-head",
       "origin": "wf10 LAND-BASE-MERGES-BY-HASH (Landing 460, 2026-12-06T07:36Z: a lane creation fetched into the base between the base step's fetch and its merge, so it merged FETCH_HEAD)",
       "file": "scripts/land/land.sh",
-      "from": "  h=${C:-$(git -C \"$HUB\" rev-parse main)}\n  git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only \"$h\" ||\n",
-      "to": "  git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only FETCH_HEAD ||\n",
+      "from": "    git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only \"$target\" ||\n",
+      "to": "    git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only FETCH_HEAD ||\n",
       "rule": "The base fast-forwards to the hash the landing landed, named before its fetch: a fetch into the base between the two commands replaces FETCH_HEAD, and merging it lands another commit or fails.",
       "killers": [
         "command:dry-15"
@@ -800,6 +810,50 @@
       "rule": "The base's rerun of a red reach line is a run made the same way as the trial's: both arms run with the law-verdict store off (ERGO_LAWCACHE=off), so a verdict an earlier run, the trial's own check leg, or the trial arm itself kept cannot answer for the base.",
       "killers": [
         "command:dry-28"
+      ]
+    },
+    {
+      "name": "land-agree-trigger-narrows-to-nb2-std",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ] || return 0\n",
+      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
+      "rule": "lander_agree runs nb2agree whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "killers": [
+        "command:dry-29"
+      ]
+    },
+    {
+      "name": "land-base-concurrent-ff-refuses",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "      if git -C \"$HUB\" merge-base --is-ancestor \"$target\" \"$om\" 2>/dev/null; then\n",
+      "to": "      if false; then\n",
+      "rule": "land_base survives a concurrent fast-forward of origin/main by advancing hub and base to origin/main instead of failing.",
+      "killers": [
+        "command:dry-30"
+      ]
+    },
+    {
+      "name": "land-base-non-ff-rewrite-accepted",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "        echo \"landing step failed: base (non-fast-forward origin/main $om vs $target)\"\n        failed 4\n",
+      "to": "        echo \"-- land_base: ignoring non-fast-forward origin/main $om vs $target\"\n        break\n",
+      "rule": "land_base must still refuse a non-fast-forward history rewrite of origin/main.",
+      "killers": [
+        "command:dry-30"
+      ]
+    },
+    {
+      "name": "land-base-no-recheck-after-base-fetch",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "    om_after=$(origin_main)\n    [ -z \"$om_after\" ] || [ \"$om_after\" = \"$target\" ] && break\n",
+      "to": "    break\n",
+      "rule": "land_base re-checks origin/main after the base fetch/merge so a concurrent fast-forward during the base fetch also advances hub, base and ledger.",
+      "killers": [
+        "command:dry-30"
       ]
     }
   ]

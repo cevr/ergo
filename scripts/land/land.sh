@@ -745,11 +745,12 @@ caller_lines() {
   done <"$cl_vf"
 }
 
-# lander_agree runs nb2agree, the longest check, last, when compiler/nb2 or
-# std changed.
+# lander_agree runs nb2agree, the longest check, last, when compiler/nb2, std,
+# compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or
+# compiler/nativeabi changed.
 lander_agree() {
-  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std)" ] || return 0
-  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2 or std touched)'
+  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ] || return 0
+  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
     return 0
@@ -850,10 +851,36 @@ after_landing() {
 # landing. The hash is named before the fetch: another process that fetches
 # into the base between the two commands rewrites FETCH_HEAD, so merging
 # FETCH_HEAD lands another commit or fails (Landing 460, 2026-12-06T07:36Z).
+# If origin/main fast-forwarded concurrently past the landed candidate, hub
+# and base advance cleanly to origin/main; non-fast-forward rewrites refuse.
 land_base() {
   h=${C:-$(git -C "$HUB" rev-parse main)}
-  git -C "$BASE" fetch -q "$HUB" main && git -C "$BASE" merge -q --ff-only "$h" ||
-    { echo "landing step failed: base"; failed 4; }
+  while :; do
+    target=$h
+    if ! git -C "$HUB" fetch -q "$ORIGIN" "+refs/heads/main:refs/land/origin-main"; then
+      echo "landing step failed: base (cannot fetch $ORIGIN main)"
+      failed 4
+    fi
+    om=$(git -C "$HUB" rev-parse --verify --quiet refs/land/origin-main || true)
+    if [ -n "$om" ] && [ "$om" != "$target" ]; then
+      if git -C "$HUB" merge-base --is-ancestor "$target" "$om" 2>/dev/null; then
+        echo "-- land_base: origin/main fast-forwarded $target -> $om; advancing hub and base"
+        git -C "$HUB" merge -q --ff-only "$om" ||
+          { echo "landing step failed: base (hub fast-forward to $om)"; failed 4; }
+        target=$om
+        h=$om
+        C=$om
+        [ ! -f "$SF" ] || sset candidate "$C"
+      else
+        echo "landing step failed: base (non-fast-forward origin/main $om vs $target)"
+        failed 4
+      fi
+    fi
+    git -C "$BASE" fetch -q "$HUB" main && git -C "$BASE" merge -q --ff-only "$target" ||
+      { echo "landing step failed: base"; failed 4; }
+    om_after=$(origin_main)
+    [ -z "$om_after" ] || [ "$om_after" = "$target" ] && break
+  done
   exec 9>&-
   mark base
   landed
@@ -1412,6 +1439,14 @@ cmd_resume() {
     exec 9>"$LOCK"
     flock 9
     [ "$(base_head)" = "$C" ] && { exec 9>&-; landed; }
+    land_base
+  elif [ -n "$C" ] && [ -n "$om" ] &&
+    git -C "$HUB" fetch -q "$ORIGIN" "+refs/heads/main:refs/land/origin-main" &&
+    git -C "$HUB" merge-base --is-ancestor "$C" "$hm" 2>/dev/null &&
+    git -C "$HUB" merge-base --is-ancestor "$hm" "$om" 2>/dev/null; then
+    echo "origin's main fast-forwarded past the candidate $C to $om: landed already"
+    exec 9>"$LOCK"
+    flock 9
     land_base
   elif [ -n "$C" ] && [ "$hm" = "$C" ] && [ "$om" = "$P" ]; then
     echo "the hub's main is the candidate $C; origin is at $P"
