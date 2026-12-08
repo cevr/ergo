@@ -95,7 +95,7 @@ const ircKeep = 8
 // other one it sees is in the key (runBuildCompile sets or removes the
 // rest).
 var buildEnvLocations = []string{
-	"GOCACHE", "GOTMPDIR", "GOPATH", "GOTELEMETRY", "GOTELEMETRYDIR",
+	"GOCACHE", "GOTMPDIR", "GOCOVERDIR", "GOPATH", "GOTELEMETRY", "GOTELEMETRYDIR",
 	"GOMAXPROCS", "GOMEMLIMIT", "GODEBUG", "GOTRACEBACK", "GOPROXY",
 	"GOSUMDB", "GONOSUMDB", "GOPRIVATE", "GONOPROXY", "GOINSECURE", "GOVCS",
 }
