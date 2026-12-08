@@ -179,7 +179,7 @@ func fixCommand(args []string) error {
 		if asJSON {
 			out = os.Stderr // stdout holds only the JSON
 		}
-		fmt.Fprint(out, impl.Text())
+		fmt.Fprint(out, impl.Text(write))
 	}
 	// A body marked [T own] above holds its T to a resource's rules, so a
 	// generic callee it binds T to needs the mark too (MODES-5): the pass
@@ -196,7 +196,7 @@ func fixCommand(args []string) error {
 			if asJSON {
 				out = os.Stderr
 			}
-			fmt.Fprint(out, impl.Text())
+			fmt.Fprint(out, impl.Text(write))
 		}
 	}
 	// A sub-union re-listed and rebuilt arm by arm becomes the union
