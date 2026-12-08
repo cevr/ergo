@@ -17,9 +17,11 @@
 //   - Call(r) Outcome needs P: the one dispatch, total, its row empty;
 //   - Client, a provider of P over any send(Request) Outcome; an Outcome
 //     that is not the operation's is a defect;
-//   - the laws CallIsTheOperation and ClientIsCall, which run at check time
-//     with no provider of P: a Client whose send keeps each Request and
-//     answers a given Outcome stands in for one.
+//   - ReplySchema(op) and FailureSchema(f), the JSON schema of an
+//     operation's reply and of a failure's tagged wire form;
+//   - the laws CallIsTheOperation, ClientIsCall and ReplyFitsItsSchema,
+//     which run at check time with no provider of P: a Client whose send
+//     keeps each Request and answers a given Outcome stands in for one.
 //
 // The file carries the contract's digest, and `ergo gen api --check`
 // regenerates and compares, as the other generators do.
@@ -47,7 +49,7 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 	}
 	pkgName := lastElem(path)
 	imp := NewImports()
-	imp.AddFixedMap(map[string]string{"json": "json", "rpc": "rpc", "scope": "scope", "sync": "sync"})
+	imp.AddFixedMap(map[string]string{"json": "json", "jsonschema": "jsonschema", "rpc": "rpc", "scope": "scope", "sync": "sync"})
 	imp.SetContractPkg(pkg)
 	imp.SetContract(path, pkgName)
 	g := &hubGen{pkg: pkg, path: path, op: opName, imp: imp}
@@ -287,7 +289,7 @@ func (g *hubGen) failures(ops []Op) {
 }
 
 // hubFixed are the hub's own declarations.
-var hubFixed = []string{"Request", "Op", "Reply", "Failure", "Outcome", "Done", "Rejected", "Values", "Given", "OutcomeOf", "Client", "NewClient", "ClientInForce", "CheckedClient", "NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "Call", "CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked", "valueOf", NoFailure}
+var hubFixed = []string{"Request", "Op", "Reply", "Failure", "Outcome", "Done", "Rejected", "Values", "Given", "OutcomeOf", "Client", "NewClient", "ClientInForce", "CheckedClient", "NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "ReplySchema", "FailureSchema", "ReplyFitsItsSchema", "tagObject", "fitsJSON", "Call", "CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked", "valueOf", NoFailure}
 
 // hubLocals are the names a Client function uses beside the operation's
 // parameters (the only place they are in scope): a parameter of one of
@@ -516,6 +518,22 @@ func (g *hubGen) file(ops []Op, docs map[string]string) string {
 	b.WriteString("// Schema is the JSON schema of op's arguments: an object whose keys are\n// its parameters' JSON keys, or the fields of its one record parameter.\nfunc Schema(op Op) json.Value {\nmatch op {\n")
 	for _, op := range ops {
 		fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", OpName(op.Name), lit(g.arguments(op)))
+	}
+	b.WriteString("}\n}\n\n")
+
+	b.WriteString("// ReplySchema is the JSON schema of op's reply: the value of its done\n// Outcome, null for an operation with no value.\nfunc ReplySchema(op Op) json.Value {\nmatch op {\n")
+	for _, op := range ops {
+		fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", OpName(op.Name), lit(g.replySchema(op)))
+	}
+	b.WriteString("}\n}\n\n")
+
+	b.WriteString("// FailureSchema is the JSON schema of f's wire JSON form: the tagged\n// object every transport writes a record failure as, or the union value\n// its variants write. NoFailure conforms to nothing.\nfunc FailureSchema(f Failure) json.Value {\nmatch f {\n")
+	if len(g.fails) == 0 {
+		fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", NoFailure, lit("false"))
+	} else {
+		for _, f := range g.fails {
+			fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", g.variant(f), lit(g.failureSchema(f)))
+		}
 	}
 	b.WriteString("}\n}\n\n")
 
@@ -854,6 +872,31 @@ func (g *hubGen) laws(b *strings.Builder, capName string, ops []Op) {
 
 	fmt.Fprintf(b, "// CallIsTheOperation: Call(r) calls r's operation once, with r's\n// arguments, and answers its value or failure as r's own Outcome.\nlaw CallIsTheOperation(r Request, g Given) {\nlet want = OutcomeOf(r, g)\nlet sent = sync.NewRef[[]Request]([]Request{})\nlet got = with context { %s: scripted(g, sent) } { Call(r) }\ngot == want && sent.Get() == []Request{r}\n}\n\n", capName)
 	fmt.Fprintf(b, "// ClientIsCall: a direct Client and a CheckedClient over Call both\n// answer each call as the provider Call is bound to does.\nlaw ClientIsCall(r Request, g Given) {\nlet want = OutcomeOf(r, g)\nlet sent = sync.NewRef[[]Request]([]Request{})\nlet inner = scripted(g, sent)\nlet outer = NewClient(inner)\nlet got = with context { %s: outer } { Call(r) }\nlet sentChecked = sync.NewRef[[]Request]([]Request{})\nlet innerChecked = scripted(g, sentChecked)\nlet checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {\nwith context { %s: innerChecked } { Call(q) }\n})\nlet gotChecked = callChecked(checked, r) catch {\ncase rpc.Transport:\nreturn false\n}\ngot == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}\n}\n", capName, capName)
+
+	b.WriteString("// tagObject is v with \"_tag\": tag as its first member when v is an\n// object, else v. A record failure's wire form carries its tag, which is\n// the type's name, not the hub variant's.\nfunc tagObject(tag string, v json.Value) json.Value {\nmatch v {\ncase json.Object as o:\nlet mut members = []json.Member{json.Member{Key: \"_tag\", Value: json.Str{Value: tag}}}\nfor m in o.Members {\nmembers = members.Append(m)\n}\njson.Object{Members: members}\ncase json.Null, json.Boolean, json.Num, json.Str, json.Array:\nv\n}\n}\n\n")
+	b.WriteString("// fitsJSON reports whether v conforms to raw, a JSON schema; false\n// when raw is no schema.\nfunc fitsJSON(raw json.Value, v json.Value) bool {\nlet s = jsonschema.Of(raw) catch {\ncase _:\nreturn false\n}\njsonschema.Conforms(s, v)\n}\n\n")
+
+	b.WriteString("// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON\n// schema of its operation's reply when done, and to that of its failure\n// when rejected.\nlaw ReplyFitsItsSchema(r Request, g Given) {\nlet o = OutcomeOf(r, g)\nmatch o {\ncase Done as done:\nmatch done.Reply {\n")
+	for _, op := range ops {
+		if op.Result != nil {
+			fmt.Fprintf(b, "case %s as reply:\nfitsJSON(ReplySchema(%s), json.Literal(rpc.Encode(reply.Value)))\n", ReplyName(op.Name), OpName(op.Name))
+		} else {
+			fmt.Fprintf(b, "case %s:\nfitsJSON(ReplySchema(%s), json.Null)\n", ReplyName(op.Name), OpName(op.Name))
+		}
+	}
+	b.WriteString("}\ncase Rejected as rejected:\nmatch rejected.Failure {\n")
+	if len(g.fails) == 0 {
+		fmt.Fprintf(b, "case %s:\ntrue\n", NoFailure)
+	}
+	for _, f := range g.fails {
+		fmt.Fprintf(b, "case %s as failure:\n", g.variant(f))
+		if tag := failureTag(f); tag != "" {
+			fmt.Fprintf(b, "fitsJSON(FailureSchema(rejected.Failure), tagObject(%s, json.Literal(rpc.Encode(failure.E))))\n", lit(tag))
+		} else {
+			b.WriteString("fitsJSON(FailureSchema(rejected.Failure), json.Literal(rpc.Encode(failure.E)))\n")
+		}
+	}
+	b.WriteString("}\n}\n}\n")
 }
 
 // The JSON schema of an operation's arguments (moved here from mcpgen).
@@ -882,6 +925,39 @@ func (g *hubGen) arguments(op Op) string {
 		required = append(required, jsonQuote(key))
 	}
 	return g.document(object(props, required))
+}
+
+// replySchema is the JSON schema text of op's reply: the value its done
+// Outcome carries, null when the operation has none.
+func (g *hubGen) replySchema(op Op) string {
+	if op.Result == nil {
+		return `{"type":"null"}`
+	}
+	g.defs, g.defined, g.recur = nil, nil, nil
+	return g.document(g.schema(op.Result, map[*check.Named]bool{}, op.Name+" reply"))
+}
+
+// failureSchema is the JSON schema text of f's wire JSON form. A record
+// failure is an object tagged with its type's name, which is its JSON tag
+// (not its hub variant, which may be <Name>Failure); a union failure is
+// its variants' tagged objects. No other failure reaches a hub.
+func (g *hubGen) failureSchema(f check.Type) string {
+	g.defs, g.defined, g.recur = nil, nil, nil
+	n, ok := unalias(f).(*check.Named)
+	if !ok {
+		g.fail("%s: the failure %s is not a record or a union of records", g.op, f)
+		return "{}"
+	}
+	where := n.Obj.Name + " failure"
+	switch s := n.Underlying().(type) {
+	case *check.Struct:
+		rec := g.record(n, s, failureTag(f), map[*check.Named]bool{}, where)
+		return g.document(withDescription(rec, g.typeDoc(n)))
+	case *check.Union:
+		return g.document(g.named(n, map[*check.Named]bool{}, where))
+	}
+	g.fail("%s: the failure %s is not a record or a union of records", g.op, f)
+	return "{}"
 }
 
 // document is the schema root s with the "$defs" of the recursive types
