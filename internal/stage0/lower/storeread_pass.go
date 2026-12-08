@@ -61,7 +61,7 @@ type borrowKey struct {
 // reused, not recomputed. Without that reuse a summary of a cycle of n
 // functions was computed again at every round of every enclosing
 // summary's fixpoint, a number of rounds exponential in n (BUILD-MEMORY:
-// 32 GB allocated building cmd/nativeagree). As the outermost summary
+// 32 GB allocated building a compiler-sized program). As the outermost summary
 // settles, every tentative one that is still current is final: it was
 // computed from the summaries as they settled. This is chaotic iteration
 // from bottom, as an abstract interpreter's worklist over a call graph's

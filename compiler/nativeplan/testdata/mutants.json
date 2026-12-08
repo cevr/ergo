@@ -43,8 +43,7 @@
       "to": "} else if ins.Op == perceus.OpDrop && j < 0 {",
       "rule": "A drop that falls between two instructions of one op (a concatenation's first operand at its last use) runs after the op, never before it: before it, the op reads a dropped string. Killed by hand (2026-11-30).",
       "killers": [
-        "compiler/nativeplan:law:DropsInsideAnOpComeAfterIt",
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+        "compiler/nativeplan:law:DropsInsideAnOpComeAfterIt"
       ]
     },
     {
@@ -80,8 +79,7 @@
       "to": "\t\tmodes[fn.Name] = m\n\t}\n\tlet mut changed = true",
       "rule": "A function's parameter modes are keyed by its symbol, as its calls name it: a caller passes a lent argument without its reference (no dup), as the lent callee never drops it. Keyed by its bare name, the callee is lent and its callers own: a dup per call that nothing drops. Killed by hand (2026-11-30).",
       "killers": [
-        "compiler/nativeplan:law:LentParamsAreReadOnly",
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+        "compiler/nativeplan:law:LentParamsAreReadOnly"
       ]
     },
     {

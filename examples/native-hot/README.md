@@ -8,4 +8,4 @@ ergo query rec_… hotspots              # nativehot/hot.Spin first, by instruct
 ergo query rec_… pprof                 # profile.proto in the store, for go tool pprof
 ```
 
-`ergo record` builds the module's one package with the native entry through `compiler/nativelower` and the in-process linker, compiles `compiler/nativert`'s C runtime once (tag `cc`), and runs the executable with the instruction and cache-miss counters and the instruction sampler of std `profile`. Its samples resolve to Ergo functions by the executable's symbol table and to lines by its line table.
+`ergo record` builds the module's one package with the native entry through the direct backend and its in-process linker, compiles `compiler/nativert`'s C runtime once (tag `cc`), and runs the executable with the instruction and cache-miss counters and the instruction sampler of std `profile`. Its samples resolve to Ergo functions by the executable's symbol table and to lines by its line table.

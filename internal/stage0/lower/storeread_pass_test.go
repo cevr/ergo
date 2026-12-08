@@ -34,7 +34,7 @@ func f%d(s mut Store, i int, d int) string {
 // functions each summary's body runs at most a number of times linear in
 // n, so the pass's work grows as n squared, not exponentially (a summary
 // of the cycle computed again at every round of every enclosing one: 32
-// GB allocated building cmd/nativeagree). It counts summaryRounds; it
+// GB allocated building a compiler-sized program). It counts summaryRounds; it
 // does not time.
 //
 // Mutant (testdata/mutants.json): borrow-summary-no-tentative-reuse.

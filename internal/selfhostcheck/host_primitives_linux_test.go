@@ -12,7 +12,7 @@ import (
 // in all, and gives the names to enter in turn from root. At level deny
 // (if not negative) the folder can be entered but not read, until the test
 // ends. It builds the chain through mkdirat and openat, which only Linux's
-// syscall package offers; native_agree_other_test.go is its twin elsewhere.
+// syscall package offers; host_primitives_other_test.go is its twin elsewhere.
 func deepFolder(t *testing.T, root, top string, n, deny int) []string {
 	t.Helper()
 	comps := []string{top}

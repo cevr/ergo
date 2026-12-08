@@ -479,7 +479,7 @@
       "from": "\t\t\t} else if t == RX86_64_32S {\n\t\t\t\tlet v = s + a\n",
       "to": "\t\t\t} else if t == RX86_64_32S {\n\t\t\t\tlet v = a\n",
       "rule": "An R_X86_64_32S relocation (cc's absolute addresses of compiler/nativert's static state in a non-PIE object) patches S + A. Only cc output carries it, so only the linked runtime catches it. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns", "compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
+      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns"]
     },
     {
       "name": "objfmt-link-tls-accepted",
@@ -489,7 +489,7 @@
       "from": "\tif (f & shfTLS) != uint64(0) {\n",
       "to": "\tif false {\n",
       "rule": "A thread-local section is a typed NotLinked naming it (op section): the dev-tier start sets up no thread pointer, so compiler/nativert's actors stay refused until NB-5. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/objfmt:LinkRefusesThreadLocalObjects", "compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
+      "killers": ["compiler/objfmt:LinkRefusesThreadLocalObjects"]
     },
     {
       "name": "objfmt-decode-tpoff32-unsupported",
@@ -499,7 +499,7 @@
       "from": " || rType == RX86_64_TPOFF32 {",
       "to": " {",
       "rule": "The decoder reads an R_X86_64_TPOFF32 relocation, so the link's refusal of a thread-local object names its thread-local section, not an unknown relocation. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/objfmt:LinkRefusesThreadLocalObjects", "compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
+      "killers": ["compiler/objfmt:LinkRefusesThreadLocalObjects"]
     },
     {
       "name": "objfmt-amd64-prologue-push-unrecorded",
@@ -569,7 +569,7 @@
       "from": "0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2}",
       "to": "0x4c, 0x89, 0xee, 0x48, 0x89, 0xd2}",
       "rule": "The runtime start restores envp (r14) into rdx after ergo_rt_init clobbered it, so main gets the environment the kernel passed.",
-      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns", "compiler/nativelower:FreeSchedulerLinksAndRuns"]
+      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns"]
     },
     {
       "name": "objfmt-runtime-start-no-init-reloc",
@@ -579,7 +579,7 @@
       "from": "\tif initAt >= 0 {",
       "to": "\tif initAt >= 0 && false {",
       "rule": "The init call carries its relocation: without it the call jumps to the next instruction and the thread pointer is never set.",
-      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns", "compiler/nativelower:FreeSchedulerLinksAndRuns"]
+      "killers": ["compiler/objfmt:FreestandingRuntimeLinksAndRuns"]
     },
     {
       "name": "objfmt-link-keeps-all",

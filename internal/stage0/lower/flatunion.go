@@ -1182,8 +1182,8 @@ func headTag(tag int) *irExpr { return &irExpr{K: "const", T: "uint8", V: strcon
 // as method (name, as the head signs it): return a literal of type t with
 // keys set to elems, over the method's locals (the receiver 0, the
 // variant 1). The IR has no body of these methods, which the Go text
-// writes; a reader of the IR alone (compiler/nativelower) lowers them as
-// any function, with no rule of its own for the union's layout.
+// writes; a reader of the IR alone lowers them as any function, with no
+// rule of its own for the union's layout.
 func (l *lowerer) headFlatMethod(name, t string, keys []string, elems []*irExpr) {
 	if l.ir == nil {
 		return

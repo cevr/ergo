@@ -110,7 +110,7 @@ func headPathsProgram(seed uint64) string {
 // beside `github.com/cevr/ergo/runtime/v1.Denied`). And the head declares
 // each record of another package the file names (a host failure of std, a
 // user package's record), from the checker's resolution of it: a reader of
-// the IR (compiler/native) resolves a type by its text and lays a record
+// the IR resolves a type by its text and lays a record
 // out by its declaration. Seeded programs of functions failing with one
 // record, split flat or not; the first function of each fails with the
 // user package's record and is split flat.

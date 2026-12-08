@@ -16,8 +16,8 @@ const compilerGCPercent = 400
 
 // compilerMemoryLimit is the soft limit of the compiler's own memory when
 // GOMEMLIMIT is unset (BUILD-MEMORY). The target of 400 holds a heap of
-// five times the live one: a build of a compiler-sized program
-// (compiler/cmd/nativeagree) keeps about 300 MB live through lowering, so
+// five times the live one: a build of a compiler-sized program keeps
+// about 300 MB live through lowering, so
 // its heap grew past 1.5 GB and over the 2 GiB data limit of a program a
 // test starts. The limit caps the heap of such a build where the target
 // would not, and leaves a small program's (an example's) unchanged: its

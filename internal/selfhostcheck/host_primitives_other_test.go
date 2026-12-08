@@ -4,7 +4,7 @@ package selfhostcheck
 
 import "testing"
 
-// deepFolder is the twin of the Linux helper in native_agree_linux_test.go:
+// deepFolder is the twin of the Linux helper in host_primitives_linux_test.go:
 // the chain longer than PATH_MAX is built through mkdirat and openat, which
 // this platform's syscall package does not offer, so the test that asks for
 // it skips here (the native route it checks targets linux/amd64, NB-4).
