@@ -1,0 +1,330 @@
+import compiler/check/bind
+import compiler/check/footprint
+import compiler/check/load
+import compiler/check/types
+import compiler/eval
+import compiler/syntax
+import strings
+
+// The programs the laws of Of run: a package of records (In, whose
+// fields are a basic, a nested record two deep, a slice, a union, a
+// generic record and, with an import, an imported record), helpers that
+// read them in each way a footprint must see (a branch, a match, a
+// method call and a method value, a function value, a generic, a
+// closure, a return, a collection, a comparison, recursion, a mut
+// parameter, a function value called), and frames f0..f(m-1) of seed
+// n's terms over p In, k int, j int, h func(int) int and c mut Count,
+// calling each other under k > 0 (recursion and mutual recursion).
+// run catches f0's failure.
+
+// rng is a seeded linear congruential stream.
+type rng { s int }
+
+func next(r mut rng, n int) int {
+	r.s = (r.s*1103515245 + 12345) % 2147483648
+	(r.s / 65536) % n
+}
+
+let numTerms = 25
+
+// term is term i of a frame whose recursive call goes to frame x; dep is
+// whether the program imports m/dep.
+func term(i int, x int, dep bool) string {
+	let fx = "f\(x)"
+	if i == 0 {
+		"p.a"
+	} else if i == 1 {
+		"p.c.x"
+	} else if i == 2 {
+		"p.c.z.q"
+	} else if i == 3 {
+		"if j > 1 { p.b } else { p.h }"
+	} else if i == 4 {
+		"ua(p.e)"
+	} else if i == 5 {
+		"match p.e {\n\tcase UA as v:\n\t\tv.n\n\tcase UB as u:\n\t\t0 - u.s.Len()\n\t}"
+	} else if i == 6 {
+		"p.d[0]"
+	} else if i == 7 {
+		"inner(p.c)"
+	} else if i == 8 {
+		"deep(p.c)"
+	} else if i == 9 {
+		"if k > 0 { try \(fx)(p, k - 1, j, h, c) } else { 0 }"
+	} else if i == 10 {
+		"p.total()"
+	} else if i == 11 {
+		"cnt(p.d)"
+	} else if i == 12 {
+		"via(total, p)"
+	} else if i == 13 {
+		"pick(p.c, Inner{x: 0, y: 0, z: Deep{q: 0, r: 0}}, k).x"
+	} else if i == 14 {
+		"(func() int { p.c.y })()"
+	} else if i == 15 {
+		"keep(p).b"
+	} else if i == 16 {
+		"[]In{p}[0].b"
+	} else if i == 17 {
+		"Wrap{v: p}.v.a"
+	} else if i == 18 {
+		"if p.c.z == (Deep{q: 3, r: 4}) { 1 } else { 0 }"
+	} else if i == 19 {
+		"h(p.a)"
+	} else if i == 20 {
+		"bump(c)"
+	} else if i == 21 {
+		if dep { "dep.GetU(p.r)" } else { "p.b" }
+	} else if i == 22 {
+		if dep { "p.r.W" } else { "p.h" }
+	} else if i == 23 {
+		"ra(p.c, k)"
+	} else {
+		"unbox(p.g)"
+	}
+}
+
+let depSource = "type R { U int, W int }\n\nfunc GetU(r R) int { r.U * 3 }\n"
+
+let preamble = "type Deep { q int, r int }\n\ntype Inner { x int, y int, z Deep }\n\ntype UA { n int }\n\ntype UB { s string }\n\ntype U = UA | UB\n\ntype Box[T] { v T }\n\ntype Bad { N int }\n\ntype Count { N int }\n\ntype Wrap { v In }\n\nfunc total(p In) int { p.c.x*2 + p.h }\n\nfunc pick[T](x T, y T, k int) T { if k > 0 { x } else { y } }\n\nfunc keep(p In) In { p }\n\nfunc via(f func(In) int, q In) int { f(q) }\n\nfunc cnt(xs []int) int { xs.Len() }\n\nfunc unbox(b Box[int]) int { b.v }\n\nfunc bump(c mut Count) int {\n\tc.N = c.N + 1\n\tc.N\n}\n\nfunc ua(e U) int {\n\tmatch e {\n\tcase UA as v:\n\t\tv.n\n\tcase UB as w:\n\t\tw.s.Len()\n\t}\n}\n\nfunc inner(q Inner) int { q.y + q.z.r }\n\nfunc deep(q Inner) int { q.z.q }\n\nfunc ra(q Inner, k int) int { if k > 0 { rb(q, k - 1) } else { q.x } }\n\nfunc rb(q Inner, k int) int { if k > 0 { ra(q, k - 1) } else { q.z.r } }\n\nfunc run(p In, k int, j int, h func(int) int, c mut Count) int { f0(p, k, j, h, c) catch { case Bad as b: 0 - 1000 - b.N } }\n"
+
+// genProg is seed n's program: its main package's source and whether it
+// imports m/dep.
+type genProg { src string, dep bool }
+
+func program(n int) genProg {
+	let mut r = rng{s: (n%1000003+1000003)%1000003 + 7}
+	let dep = next(&r, 2) == 1
+	let m = 1 + next(&r, 4)
+	let mut src = if dep { "import m/dep\n\n" } else { "" }
+	src = src + "type In { a int, b int, c Inner, d []int, e U, g Box[int], h int" + (if dep { ", r dep.R" } else { "" }) + " }\n\n" + preamble
+	for f in 0..m {
+		src = src + "\nfunc f\(f)(p In, k int, j int, h func(int) int, c mut Count) int fails Bad {\n"
+		if next(&r, 3) == 0 {
+			src = src + "\tif j == 2 {\n\t\tfail Bad{N: p.c.y}\n\t}\n"
+		}
+		let terms = 1 + next(&r, 4)
+		let mut sum = []string{}
+		for t in 0..terms {
+			let i = if f == 0 && t == 0 { (n%numTerms + numTerms) % numTerms } else { next(&r, numTerms) }
+			src = src + "\tlet t\(t) = " + term(i, next(&r, m), dep) + "\n"
+			sum = sum.Append("t\(t)")
+		}
+		src = src + "\t" + strings.Join(sum, " + ") + "\n}\n"
+	}
+	genProg{src: src, dep: dep}
+}
+
+// unitsOf is g's packages, m/dep first when it imports it, then main
+// with the extra source more.
+func unitsOf(g genProg, more string) []load.Unit {
+	let root = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(g.src + more)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	if !g.dep {
+		return []load.Unit{root}
+	}
+	let d = load.UnitOf(load.TablesOf("", "@pkg dep m/dep 1\n"), []bind.File{bind.File{Name: "dep.ergo", Parsed: syntax.Parse(depSource)}}, []string{"m/dep/dep.ergo"})
+	[]load.Unit{d, root}
+}
+
+// fnNamed is the index in typed's Fns of the function named name, -1
+// for none.
+func fnNamed(typed load.Typed, name string) int {
+	for i, f in typed.K.Fns {
+		if syntax.NameText(typed.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// depResolver is the resolver of m/dep's own facts (known) or none.
+func depResolver(prog load.Program, known bool) DepReadResolver {
+	if !known || prog.Loaded.Len() < 2 {
+		return UnknownDeps()
+	}
+	let d = load.TypeWholeAt(prog, 0)
+	let facts = Of(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), UnknownDeps())
+	DepReadResolver{Read: func(c Callee, i int) Foot {
+		let f = fnNamed(d, c.Name)
+		if c.Path != "m/dep" || f < 0 || i >= Params(facts, f) { Foot{Mode: ReadAll, Paths: [][]string{}} } else { FootOf(facts, f, i) }
+	}}
+}
+
+// readsAt is whether foot reads the value at path, all of it: it reads
+// all, or a path that is path or above it.
+func readsAt(foot Foot, path string) bool {
+	if foot.Mode == ReadAll {
+		return true
+	}
+	for p in foot.Paths {
+		let q = strings.Join(p, ".")
+		if q == path || strings.HasPrefix(path, q+".") {
+			return true
+		}
+	}
+	false
+}
+
+// readsBelow is whether foot reads some path strictly below path.
+func readsBelow(foot Foot, path string) bool {
+	for p in foot.Paths {
+		if strings.HasPrefix(strings.Join(p, "."), path+".") {
+			return true
+		}
+	}
+	false
+}
+
+// value is the literal of In's path at salt 1 (the X input) or 2 (the
+// Y input), the two different at every leaf and variant.
+func value(path string, salt int, dep bool) string {
+	let a = salt == 1
+	if path == "c.z" {
+		"Deep{q: \(value("c.z.q", salt, dep)), r: \(value("c.z.r", salt, dep))}"
+	} else if path == "c" {
+		"Inner{x: \(value("c.x", salt, dep)), y: \(value("c.y", salt, dep)), z: \(value("c.z", salt, dep))}"
+	} else if path == "d" {
+		if a { "[]int{14}" } else { "[]int{33, 1}" }
+	} else if path == "e" {
+		if a { "UA{n: 15}" } else { "UB{s: \"zz\"}" }
+	} else if path == "g" {
+		if a { "Box[int]{v: 16}" } else { "Box[int]{v: 37}" }
+	} else if path == "r" {
+		"dep.R{U: \(value("r.U", salt, dep)), W: \(value("r.W", salt, dep))}"
+	} else if path == "c.z.q" {
+		if a { "3" } else { "7" }
+	} else if path == "c.z.r" {
+		if a { "4" } else { "8" }
+	} else if path == "" {
+		"In{a: \(value("a", salt, dep)), b: \(value("b", salt, dep)), c: \(value("c", salt, dep)), d: \(value("d", salt, dep)), e: \(value("e", salt, dep)), g: \(value("g", salt, dep)), h: \(value("h", salt, dep))" + (if dep { ", r: " + value("r", salt, dep) } else { "" }) + "}"
+	} else {
+		let leaves = []string{"a", "b", "h", "c.x", "c.y", "c.z.q", "c.z.r", "r.U", "r.W"}
+		let mut at = 0
+		for i, l in leaves {
+			if l == path {
+				at = i
+			}
+		}
+		"\(if a { 100 + at } else { 200 + at })"
+	}
+}
+
+// fields is the fields of In's record at path, "" for In.
+func fields(path string, dep bool) []string {
+	if path == "" {
+		if dep { []string{"a", "b", "c", "d", "e", "g", "h", "r"} } else { []string{"a", "b", "c", "d", "e", "g", "h"} }
+	} else if path == "c" {
+		[]string{"x", "y", "z"}
+	} else if path == "c.z" {
+		[]string{"q", "r"}
+	} else if path == "r" {
+		[]string{"U", "W"}
+	} else {
+		[]string{}
+	}
+}
+
+// typeName is the type literal of In's record at path.
+func typeName(path string) string {
+	if path == "" { "In" } else if path == "c" { "Inner" } else if path == "c.z" { "Deep" } else { "dep.R" }
+}
+
+// twin is Y's literal at path: X's where foot reads it whole, X's on the
+// paths read below it, Y's own value everywhere foot does not read.
+func twin(foot Foot, path string, dep bool) string {
+	if readsAt(foot, path) {
+		return value(path, 1, dep)
+	}
+	let fs = fields(path, dep)
+	if fs.Len() == 0 || !(path == "" && foot.Mode == ReadPaths || readsBelow(foot, path)) {
+		return value(path, 2, dep)
+	}
+	let mut parts = []string{}
+	for f in fs {
+		parts = parts.Append(f + ": " + twin(foot, if path == "" { f } else { path + "." + f }, dep))
+	}
+	typeName(path) + "{" + strings.Join(parts, ", ") + "}"
+}
+
+// equalRun is whether seed n's program gives one result (a value or a
+// caught failure) on inputs X and Y that agree on what run's footprint
+// reads and differ on all it does not; on a frame LowerReadPure, the two
+// calls share h's and c's state, so a hidden read shows. False too when
+// the program does not check or run.
+func equalRun(n int) bool {
+	let vs = eqLines(n)
+	vs.Len() == 1 && vs[0] == "ok Eq"
+}
+
+// eqLines is the verdict lines of seed n's program with its test Eq
+// (equalRun), "diagnosed" when the program does not check.
+func eqLines(n int) []string {
+	let g = program(n)
+	let known = (n/7)%2 == 0
+	let prog = load.LoadAll(unitsOf(g, ""), []types.Iface{}, 1)
+	let top = load.TypeWholeAt(prog, prog.Loaded.Len()-1)
+	if top.T.Diags.Len() != 0 {
+		return []string{"diagnosed"}
+	}
+	let facts = Of(top.S, top.K, top.T, footprint.Of(top.S, top.K, top.T), depResolver(prog, known))
+	let f = fnNamed(top, "run")
+	let pure = LowerReadPure(facts, f)
+	let kx = 2 + (n/5%2+2)%2
+	let jx = (n/3%4 + 4) % 4
+	let ky = if Mode(facts, f, 1) == ReadNone { kx + 1 } else { kx }
+	let jy = if Mode(facts, f, 2) == ReadNone { jx + 1 } else { jx }
+	let hm = if Mode(facts, f, 3) == ReadNone { 11 } else { 7 }
+	let cy = if Mode(facts, f, 4) == ReadNone { 5 } else { 0 }
+	let x = value("", 1, g.dep)
+	let y = twin(FootOf(facts, f, 0), "", g.dep)
+	let second = if pure { "run(\(y), \(ky), \(jy), h1, &c1)" } else { "run(\(y), \(ky), \(jy), h2, &c2)" }
+	let eq = "\ntest Eq {\n\tlet mut n1 = 0\n\tlet h1 = func(i int) int {\n\t\tn1 = n1 + 1\n\t\tn1*7 + i\n\t}\n\tlet mut n2 = 0\n\tlet h2 = func(i int) int {\n\t\tn2 = n2 + 1\n\t\tn2*\(hm) + i\n\t}\n\tlet mut c1 = Count{N: 0}\n\tlet mut c2 = Count{N: \(cy)}\n\tlet r1 = run(\(x), \(kx), \(jx), h1, &c1)\n\tlet r2 = \(second)\n\tassert r1 == r2\n}\n"
+	let (prog0, _) = eval.CompileProgram(load.LoadAll(unitsOf(g, eq), []types.Iface{}, 1))
+	let mut ev = prog0
+	let (vs, _) = eval.EvalPackageLaws(&ev, ev.RootPkg, eval.DefaultLawRunConfig(eval.DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out
+}
+
+// workOf is Of's visits, the package's syntax nodes and Of's edges on
+// seed n's package of size units (unitSource), typed in process.
+func workOf(n int, size int) (int, int, int) {
+	let mut src = "type Deep { q int, r int }\n\ntype Inner { x int, y int, z Deep }\n\ntype In { a int, b int, c Inner, h int }\n"
+	for u in 0..size {
+		src = src + unitSource(n, u, u+1 < size)
+	}
+	let g = genProg{src: src, dep: false}
+	let prog = load.LoadAll(unitsOf(g, ""), []types.Iface{}, 1)
+	let top = load.TypeWholeAt(prog, prog.Loaded.Len()-1)
+	let facts = Of(top.S, top.K, top.T, footprint.Of(top.S, top.K, top.T), UnknownDeps())
+	let mut nodes = 0
+	for p in top.K.Parsed {
+		nodes = nodes + syntax.NumNodes(p.Tree)
+	}
+	(Visits(facts), nodes, Edges(facts))
+}
+
+// unitSource is unit u of seed n's package: two diamonds (a calls b and
+// d, b calls d; d calls e and, unless it is the last unit's, the next
+// unit's a) with frames reading fields of the record they are passed
+// and forwarding a field of it.
+func unitSource(n int, u int, more bool) string {
+	let leaves = []string{"p.a", "p.b", "p.h", "p.c.x", "p.c.z.q", "p.c.z.r"}
+	let mut r = rng{s: (n%1000003+1000003)%1000003 + u*131 + 3}
+	let mut out = ""
+	for d in 0..2 {
+		let a = "a\(u)_\(d)"
+		let b = "b\(u)_\(d)"
+		let dd = "d\(u)_\(d)"
+		let e = "e\(u)_\(d)"
+		let below = if d == 0 { "a\(u)_1(p, k)" } else if more { "a\(u + 1)_0(p, k)" } else { "k" }
+		out = out + "\nfunc \(a)(p In, k int) int { \(b)(p, k) + \(dd)(p, k) + \(leaves[next(&r, 6)]) }\n"
+		out = out + "\nfunc \(b)(p In, k int) int { \(dd)(p, k) + \(leaves[next(&r, 6)]) }\n"
+		out = out + "\nfunc \(dd)(p In, k int) int { \(e)(p.c, k) + \(below) + \(leaves[next(&r, 6)]) }\n"
+		out = out + "\nfunc \(e)(q Inner, k int) int { q.y + q.z.r + k }\n"
+	}
+	out
+}
