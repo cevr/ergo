@@ -10,9 +10,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -29,10 +31,22 @@ import (
 // earned by these:
 //
 //   - The key covers every input of the binary (ircInputs): the patch's
-//     digest, the release, the release's go command by content and its
-//     path, the host, and every GO*/CGO_* variable the build still sees
-//     that is not a location (an unknown one is hashed and named in the
-//     manifest and the build's note).
+//     digest, the release, the release's whole tree by content (every
+//     file and link, so one release copied to another path is one entry
+//     and an edit to any of its files is another), the host, and every
+//     GO*/CGO_* variable the build still sees that is not a location (an
+//     unknown one is hashed and named in the manifest and the build's
+//     note). The tree is hashed once per root and source: a memo under the
+//     root remembers it (cachedTreeDigest).
+//   - The entry is the compile and its manifest and hold, and nothing
+//     that points into a release: that much is the same for every release
+//     of the key's content, so it can be shared by all of them. A GOROOT
+//     of it is a view of one release, the release with that compile: a
+//     farm of links into that release, made under the cache that holds
+//     it (PatchConfig.ReleaseRoot), never under this root. A temporary
+//     cache takes its view with it and leaves the entry whole, and a
+//     view's compile link is to the entry, which a process's hold keeps
+//     from going while it runs.
 //   - An entry proves itself: it is built beside the root and renamed in,
 //     with a manifest of its key, its inputs and each file's digest; a
 //     reader takes it only when the manifest's key is its own and, once a
@@ -91,9 +105,17 @@ var buildEnvPinned = []string{"GOROOT", "GOTOOLCHAIN", "GOFLAGS", "GOWORK", "CGO
 
 // ircInputs are the inputs of the patched compile of the release at
 // source with the patch digest, by name, and the variables the build
-// sees that no class names.
-func ircInputs(source, release, digest string, environ []string) (map[string]string, []string, error) {
+// sees that no class names. The release is in as the digest of its tree,
+// not its path: one release copied to another path is one compile, and a
+// change to any of its files is another. root remembers the digest
+// (cachedTreeDigest), so only the first call for a source there reads the
+// release's tree.
+func ircInputs(root, source, release, digest string, environ []string) (map[string]string, []string, error) {
 	goCmd, err := fileDigest(filepath.Join(source, "bin", "go"+exe()))
+	if err != nil {
+		return nil, nil, err
+	}
+	tree, err := cachedTreeDigest(root, source, release, goCmd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -101,7 +123,7 @@ func ircInputs(source, release, digest string, environ []string) (map[string]str
 		"schema":  patchedSchema,
 		"patch":   digest,
 		"release": release,
-		"source":  source,
+		"tree":    tree,
 		"go":      goCmd,
 		"host":    hostTools(),
 	}
@@ -119,6 +141,159 @@ func ircInputs(source, release, digest string, environ []string) (map[string]str
 	}
 	slices.Sort(unknown)
 	return in, unknown, nil
+}
+
+// treeDigestFiles counts the release files releaseDigest has read in this
+// process (links are not files it hashes). The read-once test counts it.
+var treeDigestFiles atomic.Int64
+
+// treeMemo is a release tree digest as a root remembers it: the source's
+// absolute path, its VERSION line and its go command name the tree.
+type treeMemo struct {
+	Schema  string `json:"schema"`
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Go      string `json:"go"`
+	Tree    string `json:"tree"`
+}
+
+const treeMemoSchema = "ergo-irc-tree-1"
+
+// cachedTreeDigest is the digest of the release tree at source, read from
+// root's memo when root has one for the source's absolute path, VERSION and
+// go command, else hashed and remembered there. Those three are the cheap
+// identity the path-keyed compile had: an edit in place to a release whose
+// go command is unchanged is not seen after its memo is written, and a new
+// path or a changed go command is hashed. A memo that does not read or is
+// another tree's is a miss; failing to write one is only a hash to pay
+// again, never an error. A root that is not absolute keeps no memo.
+func cachedTreeDigest(root, source, version, goCmd string) (string, error) {
+	name := treeMemoName(source, version, goCmd)
+	if filepath.IsAbs(root) {
+		if data, err := os.ReadFile(filepath.Join(root, "trees", name)); err == nil {
+			var m treeMemo
+			if json.Unmarshal(data, &m) == nil && m.Schema == treeMemoSchema &&
+				m.Path == source && m.Version == version && m.Go == goCmd {
+				return m.Tree, nil
+			}
+		}
+	}
+	tree, err := releaseDigest(source)
+	if err != nil {
+		return "", err
+	}
+	if filepath.IsAbs(root) {
+		writeTreeMemo(root, name, treeMemo{
+			Schema: treeMemoSchema, Path: source, Version: version, Go: goCmd, Tree: tree,
+		})
+	}
+	return tree, nil
+}
+
+// treeMemoName is the file name of one tree's memo: the sha256 of its
+// identity, so two trees never name one file by accident.
+func treeMemoName(source, version, goCmd string) string {
+	sum := sha256.Sum256([]byte(source + "\x00" + version + "\x00" + goCmd))
+	return hex.EncodeToString(sum[:]) + ".json"
+}
+
+// writeTreeMemo writes m beside its place and renames it in: a reader sees
+// the whole memo or none, and a failed write only means the next caller
+// hashes the tree again.
+func writeTreeMemo(root, name string, m treeMemo) {
+	dir := filepath.Join(root, "trees")
+	if os.MkdirAll(dir, 0o755) != nil {
+		return
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "tmp-"+name)
+	if err != nil {
+		return
+	}
+	_, werr := tmp.Write(data)
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil || os.Rename(tmp.Name(), filepath.Join(dir, name)) != nil {
+		os.Remove(tmp.Name())
+	}
+}
+
+// releaseDigest is the sha256 of the release tree at root by content:
+// one line per file and link, in slash-path order — the file's digest or
+// the link's target digest — so two releases with the same files at
+// different paths have the same digest and a change to any of them has
+// another. The files are read in parallel; the lines are hashed in name
+// order, so the digest does not depend on the host's scheduling.
+func releaseDigest(root string) (string, error) {
+	type entry struct {
+		name string
+		path string
+		link bool
+	}
+	var entries []entry
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, entry{filepath.ToSlash(rel), path, d.Type()&fs.ModeSymlink != 0})
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+	kind := make([]string, len(entries))
+	digests := make([]string, len(entries))
+	errs := make([]error, len(entries))
+	workers := min(runtime.GOMAXPROCS(0), len(entries))
+	if workers < 1 {
+		workers = 1
+	}
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := w; i < len(entries); i += workers {
+				e := entries[i]
+				if e.link {
+					target, err := os.Readlink(e.path)
+					if err != nil {
+						errs[i] = err
+						continue
+					}
+					sum := sha256.Sum256([]byte(target))
+					kind[i], digests[i] = "link", hex.EncodeToString(sum[:])
+					continue
+				}
+				sum, err := fileDigest(e.path)
+				if err != nil {
+					errs[i] = err
+					continue
+				}
+				treeDigestFiles.Add(1)
+				kind[i], digests[i] = "file", sum
+			}
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for i, e := range entries {
+		fmt.Fprintf(h, "%s %s  %s\n", kind[i], digests[i], e.name)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // keyOf is the key of inputs.
@@ -175,8 +350,9 @@ func writeManifest(dir, key string, in map[string]string) error {
 var verified sync.Map
 
 // entryProblem is why the entry at dir is not the artifact of key, or
-// "" when it is: its manifest names key, and (once a process) every file
-// it lists has its digest and the compile is among them.
+// "" when it is: its manifest names key, its compile is there, and (once
+// a process) every file it lists has its digest and the compile is among
+// them.
 func entryProblem(dir, key string) string {
 	if _, err := os.Lstat(dir); err != nil {
 		return "not built yet"
@@ -192,13 +368,14 @@ func entryProblem(dir, key string) string {
 	if m.Key != key {
 		return "its manifest names another key"
 	}
-	if !patchedReady(filepath.Join(dir, "goroot")) {
-		return "its compile or its release is missing"
+	info, err := os.Stat(filepath.Join(dir, compileName()))
+	if err != nil || !info.Mode().IsRegular() {
+		return "its compile is missing"
 	}
 	if _, ok := verified.Load(dir); ok {
 		return ""
 	}
-	compile := filepath.ToSlash(filepath.Join("goroot", "pkg", "tool", hostTools(), "compile"+exe()))
+	compile := compileName()
 	if m.Files[compile] == "" {
 		return "its manifest lists no compile"
 	}
@@ -394,13 +571,13 @@ func evict(dir, keep string, n int) error {
 	return errors.Join(errs...)
 }
 
-// PatchedWork is the writable folder of the entry whose GOROOT is root
+// PatchedWork is the writable folder of the view whose GOROOT is root
 // (Patched.Root): what builds with that compile keep, such as the IR
 // files' copies a -ergoir flag names or a Go build cache keyed by the
-// compile. The entry itself is read-only, and shared by every process of
-// the host, so this folder is beside it (work/<entry>), at the same path
-// in each process (the go command keys a compile on its flags); eviction
-// removes it with its entry.
+// compile. The entry itself is read-only and the view is a farm of links,
+// so this folder is beside the view (work/<entry>), at the same path in
+// each process (the go command keys a compile on its flags), under the
+// cache that holds the release; it ends with that cache.
 func PatchedWork(root string) string {
 	entry := filepath.Dir(root)
 	return filepath.Join(filepath.Dir(entry), "work", filepath.Base(entry))
