@@ -1,6 +1,10 @@
 package eval
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 // TestHandsOnStopsAtFirstUndecided is the growth guard for Budget.HandsOn:
 // on a two-law program whose first law exhausts its budget, HandsOn stops
@@ -156,6 +160,50 @@ law NeverEnds(n int) {
 	wantMax := rep.Results[0].Steps + rep.Results[1].Steps
 	if rep.Steps > wantMax {
 		t.Fatalf("HandsOn ran descending pass despite undecided obligation: total steps %d > ascending %d", rep.Steps, wantMax)
+	}
+}
+
+// TestCheckEnvelopeSharesPackageStepPool guards the check envelope's cost:
+// without a later tier (Budget.HandsOn false, as ergo check runs) a
+// package's obligations share one step pool of 2*Budget.Steps, one budget
+// for each order a for over a Map runs, instead of each obligation
+// spending its own p.Count*Budget.Steps. Twenty heavy single-run laws
+// therefore spend one pool, not twenty budgets, while fast laws at the
+// front of the pool still pass. Mutant: eval-envelope-pool-unbounded.
+func TestCheckEnvelopeSharesPackageStepPool(t *testing.T) {
+	var src strings.Builder
+	for i := 0; i < 3; i++ {
+		fmt.Fprintf(&src, "law Fast%d(n int) { n == n }\n\n", i)
+	}
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&src, "law NeverEnds%d() {\n\tlet mut i = 0\n\tfor i >= 0 {\n\t\ti = i + 1\n\t}\n\ti >= 0\n}\n\n", i)
+	}
+	pkg := checked(t, src.String())
+	b := Budget{Steps: 5_000, Depth: 8}
+	rep, err := Run(pkg, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 23 {
+		t.Fatalf("%d obligations, want 23", len(rep.Results))
+	}
+	if rep.Steps > 2*b.Steps {
+		t.Fatalf("the package spent %d steps of its %d-step pool: each obligation spent its own budget", rep.Steps, 2*b.Steps)
+	}
+	for i := 0; i < 3; i++ {
+		if r := rep.Results[i]; r.Status != Passed {
+			t.Fatalf("fast law %d at the front of the pool is %s (%s), want passed", i, r.Status, r.Reason)
+		}
+	}
+	for i := 3; i < len(rep.Results); i++ {
+		if r := rep.Results[i]; r.Status != Incomplete {
+			t.Fatalf("heavy law %d past the pool is %s (%s), want incomplete", i-3, r.Status, r.Reason)
+		}
+	}
+	// The first heavy law spends the pool; each later one gets its one
+	// remaining step, never a fresh budget.
+	if got := rep.Results[4].Steps; got != 1 {
+		t.Fatalf("the second heavy law used %d steps, want the pool's one remaining step", got)
 	}
 }
 

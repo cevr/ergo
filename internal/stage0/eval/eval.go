@@ -275,6 +275,10 @@ type Result struct {
 	// PassedStored records the indices into Budget.StoredCases[Name] that
 	// passed during replay.
 	PassedStored []int
+	// ranged reports that a for over a Map ran inside the obligation: its
+	// outcome is a verdict only if the other Map order agrees
+	// (maporder.go, orderNote).
+	ranged bool
 }
 
 type Argument struct{ Name, Value string }
@@ -343,16 +347,38 @@ func Run(pkg *check.Package, b Budget) (rep Report, err error) {
 	if b.Bytes == 0 {
 		b.Bytes = defaultBytes
 	}
-	rep, ranged, err := runOrdered(pkg, b, mapAscending)
+	// With no later tier (ergo check's envelope) the obligations after the
+	// initializers share one package step pool of Budget.Steps instead of
+	// each getting its own p.Count times the budget (the self-hosted
+	// compiler/testexec/evaluate.ergo): each gets what the pool leaves, or
+	// one step when it is spent.
+	pool := int64(0)
+	if !b.HandsOn {
+		pool = b.Steps
+	}
+	rep, ranged, initUsed, err := runOrdered(pkg, b, mapAscending, pool)
 	if err != nil || !ranged {
 		return rep, err
 	}
 	if b.HandsOn && rep.hasUndecided(b.Source) {
 		return rep, nil
 	}
+	used := rep.Steps - initUsed
+	if pool > 0 && used >= pool {
+		// The package pool is spent, so the other Map order has nothing
+		// to run: what this order decided after ranging over a Map is no
+		// verdict (maporder.go, orderNote).
+		demoteRanged(&rep, b.Source)
+		return rep, nil
+	}
 	// A for over a Map ran: only what the other order also reaches is a
-	// verdict (maporder.go).
-	other, _, err := runOrdered(pkg, b, mapDescending)
+	// verdict (maporder.go). The package pool is shared across the two
+	// orders.
+	descPool := int64(0)
+	if pool > 0 {
+		descPool = pool - used
+	}
+	other, _, _, err := runOrdered(pkg, b, mapDescending, descPool)
 	if err != nil {
 		return rep, err
 	}
@@ -370,9 +396,22 @@ func Run(pkg *check.Package, b Budget) (rep Report, err error) {
 // a receipt reads each one's instructions and wall time between calls.
 var obligationEnded func(Result)
 
+// demoteRanged marks every decided obligation that ranged over a Map as
+// skipped: without the other order its outcome is no verdict.
+func demoteRanged(rep *Report, source string) {
+	for i := range rep.Results {
+		r := &rep.Results[i]
+		if r.ranged && resultDecided(*r, source) {
+			r.Status, r.Reason, r.Case, r.Arguments = Skipped, orderNote, 0, nil
+		}
+	}
+}
+
 // runOrdered is Run with every Map visited in order; it says whether a
-// for over a Map ran.
-func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, ranged bool, err error) {
+// for over a Map ran and the steps the package's initializers used. pool
+// is the steps this pass may spend in all, initializers included; 0
+// leaves each obligation its own budget (Budget.HandsOn, a licence run).
+func runOrdered(pkg *check.Package, b Budget, order mapOrder, pool int64) (rep Report, ranged bool, initUsed int64, err error) {
 	in := &interp{budget: b, root: pkg, files: map[syntax.Decl]*syntax.File{}, initials: map[*check.TypeName]Value{}, mapOrder: order, walk: walkOnly.Load()}
 	rep.Limit, rep.BytesLimit = b.Steps, b.Bytes
 	defer func() {
@@ -386,6 +425,13 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 	}()
 	stopped := "" // why the rest of the run does not run
 	initFail := in.initialize(pkg)
+	initUsed = in.steps
+	if pool > 0 {
+		// The obligations after the initializers share the pool; the
+		// initializers have their own bound (initSteps, runtime.md,
+		// Tests 9) and are not drawn from it.
+		in.pool, in.poolAt = pool, in.steps
+	}
 	add := func(res Result) {
 		if initFail != nil && stopped == "" {
 			// No obligation runs without its package's initialized
@@ -422,8 +468,9 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 		if b.Select != nil && !b.Select(t.Name) {
 			continue
 		}
+		res := Result{Name: t.Name, Site: in.site(pkg, t.Decl, t.Decl.Pos())}
 		if stopped != "" || initFail != nil {
-			add(Result{Name: t.Name, Site: in.site(pkg, t.Decl, t.Decl.Pos())})
+			add(res)
 			continue
 		}
 		if b.Tests != nil {
@@ -439,6 +486,7 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 		in.mapRanged = false
 		out := in.runTest(pkg, t)
 		ranged := in.mapRanged
+		out.ranged = ranged
 		in.mapRanged = before || ranged
 		if b.Tests != nil && !ranged && out.Status == Passed && formOf(out.Evidence) != formNone {
 			b.Tests.Held(t, Verdict{Evidence: out.Evidence, Cases: out.Cases, TotalCases: out.TotalCases})
@@ -469,7 +517,12 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 				}
 			}
 			in.begin()
+			before := in.mapRanged
+			in.mapRanged = false
 			out := in.runLawTarget(run.Law, target, res)
+			ranged := in.mapRanged
+			out.ranged = ranged
+			in.mapRanged = before || ranged
 			if keyed && out.Status == Passed && (out.Evidence == "proved" || out.Evidence == "tested") {
 				b.Verdicts.Held(run.Law, target.binding, Verdict{Evidence: out.Evidence, Cases: out.Cases, TotalCases: out.TotalCases, Reason: out.Reason, Machine: out.Machine})
 			}
@@ -477,7 +530,7 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 		}
 	}
 	rep.Steps, rep.Bytes = in.steps, in.bytes
-	return rep, in.mapRanged, nil
+	return rep, in.mapRanged, initUsed, nil
 }
 
 func lawName(l *check.Law) string {
