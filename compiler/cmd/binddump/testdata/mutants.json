@@ -7,7 +7,7 @@
       "file": "compiler/cmd/binddump/main.ergo",
       "decl": "bindPackage",
       "from": "\t\t(modcheck.ExpandUnit(load.Unit{Tab: btab, Files: read0, Paths: absPaths, Path: rp, Dir: absDir}, srcs, std, mu).Unit.Files, mu)\n",
-      "to": "\t\t(modcheck.ExpandUnit(load.Unit{Tab: btab, Files: read0, Paths: absPaths, Path: rp, Dir: absDir}, srcs, std, []load.Unit{}).Unit.Files, []load.Unit{})\n",
+      "to": "\t\t(modcheck.ExpandUnit(load.Unit{Tab: btab, Files: read0, Paths: absPaths, Path: rp, Dir: absDir}, srcs, std, mu[0:0]).Unit.Files, mu[0:0])\n",
       "rule": "bindPackage maps imported file assets, passes them to modcheck.ExpandUnit, and passes them to program so generated declarations and asset symbols bind.",
       "killers": [
         "compiler/cmd/binddump:law:MappedAssetAndDerivedPackageBind"
@@ -16,8 +16,7 @@
         "tests": [
           "compiler/cmd/binddump:law:MappedAssetAndDerivedPackageBind"
         ]
-      },
-      "gap": "not-run-crunch"
+      }
     }
   ]
 }

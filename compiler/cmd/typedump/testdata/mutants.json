@@ -6,8 +6,8 @@
       "origin": "wf10 DUMPS-PASS-MAPPED-UNITS",
       "file": "compiler/cmd/typedump/main.ergo",
       "decl": "dumpTypes",
-      "from": "\t\tmapped = mapAssets(pkgPath, pkgDir, am, files, absPaths, srcs, std, btab)\n\t\tlet exp = modcheck.ExpandUnit(load.Unit{Tab: btab, Files: files, Paths: absPaths, Path: pkgPath, Dir: pkgDir}, srcs, std, mapped)\n",
-      "to": "\t\tlet exp = modcheck.ExpandUnit(load.Unit{Tab: btab, Files: files, Paths: absPaths, Path: pkgPath, Dir: pkgDir}, srcs, std, []load.Unit{})\n",
+      "from": "\t\tmapped = mapAssets(pkgPath, pkgDir, am, files, absPaths, srcs, std, btab)\n",
+      "to": "\t\tmapped = mapAssets(pkgPath, pkgDir, am, files, absPaths, srcs, std, btab)[0:0]\n",
       "rule": "dumpTypes maps imported file assets, passes them to modcheck.ExpandUnit, and loads their interfaces so derived functions and asset-typed fields resolve.",
       "killers": [
         "compiler/cmd/typedump:law:MappedAssetAndDerivedDeclsType"
@@ -16,8 +16,7 @@
         "tests": [
           "compiler/cmd/typedump:law:MappedAssetAndDerivedDeclsType"
         ]
-      },
-      "gap": "not-run-crunch"
+      }
     }
   ]
 }
