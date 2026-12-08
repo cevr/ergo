@@ -54,6 +54,9 @@ let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
 let osC = embed.File[[]byte]("ergo_os.c")
 let execC = embed.File[[]byte]("ergo_exec.c")
+let netC = embed.File[[]byte]("ergo_net.c")
+let rpcC = embed.File[[]byte]("ergo_rpc.c")
+let randC = embed.File[[]byte]("ergo_rand.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -87,7 +90,8 @@ func Headers() []Source {
 // counter tree and regions (ergo_profile.c), and the host's arguments,
 // environment, working directory, standard input and files (ergo_os.c,
 // ergo_fs.c over ergo_sys_fs.c's system calls, std exec's Run in
-// ergo_exec.c; a program that calls no
+// ergo_exec.c, std net's address check, std rpc's Request text and std
+// rand's host draws (ergo_net.c, ergo_rpc.c, ergo_rand.c); a program that calls no
 // host extern links none of them, objfmt's archive rule), and the M:N
 // fiber scheduler (NB-5A): pooled 256 KiB fiber stacks, reduction
 // counting through the thread block's %fs:8 and the stack limit at
@@ -123,6 +127,9 @@ func Freestanding() []Source {
 		Source{Name: "ergo_fs.c", Bytes: fsC},
 		Source{Name: "ergo_os.c", Bytes: osC},
 		Source{Name: "ergo_exec.c", Bytes: execC},
+		Source{Name: "ergo_net.c", Bytes: netC},
+		Source{Name: "ergo_rpc.c", Bytes: rpcC},
+		Source{Name: "ergo_rand.c", Bytes: randC},
 		Source{Name: "fiber.c", Bytes: fiberC},
 		Source{Name: "sched.c", Bytes: schedC},
 		Source{Name: "io_linux_uring.c", Bytes: uringC},

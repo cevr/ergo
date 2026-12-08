@@ -895,6 +895,83 @@
       "to": "            return peeked(false, false);",
       "rule": "A peek at the input's end says so, and every later peek too (TermHostPeek's end): a pipe's peeks after its end answer end 1, as Go's.",
       "killers": ["runtime/v1/exec:TestNativeTermPrimitivesAgreeWithGo"]
+    },
+    {
+      "name": "nativert-net-loopback-port-past-65535",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_net.c",
+      "from": "        if (v > 65535u) {\n            return 0;\n        }",
+      "to": "        if (v > 65536u) {\n            return 0;\n        }",
+      "rule": "LoopbackAddress accepts a decimal port only below 65536 (Go's check): 127.0.0.1:65536 is not a loopback address.",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "nativert-rpc-next-id-constant",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_rpc.c",
+      "from": "    uint64_t v = atomic_fetch_add_explicit(&rpc_ids, 1u, memory_order_seq_cst);",
+      "to": "    uint64_t v = 0;",
+      "rule": "RPCNextID gives the next id of one process-wide counter, counted from 0: successive calls answer 0, 1, 2, ...",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "nativert-rpc-request-quote-left-raw",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_rpc.c",
+      "from": "            if (c >= 0x20u && c != (uint8_t)'\"' && c != (uint8_t)'\\\\') {",
+      "to": "            if (c >= 0x20u) {",
+      "rule": "RPCRequest quotes the tag as Go's JSONAppendString does: a '\"' or '\\\\' in it is escaped, so the Request text is JSON.",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "nativert-rand-uint64-constant",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_rand.c",
+      "from": "uint64_t ergo_rand_host_uint64(void) { return rand_u64(); }",
+      "to": "uint64_t ergo_rand_host_uint64(void) { return 0; }",
+      "rule": "RandHostUint64 is the host source's next 64 bits: successive draws advance and are not one value.",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "nativert-rand-intn-past-n",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_rand.c",
+      "from": "    return (int64_t)rand_u64n((uint64_t)n);",
+      "to": "    return (int64_t)rand_u64n((uint64_t)n) + 1;",
+      "rule": "RandHostIntN answers a draw in 0..n-1 (0 for n of 1), never n.",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "nativert-rand-float64-constant",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_rand.c",
+      "from": "    return (double)(rand_u64() >> 11) / 9007199254740992.0;",
+      "to": "    return 0.5;",
+      "rule": "RandHostFloat64 is a draw in [0, 1) from the source's 53 high bits: successive draws are not one value.",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "nativert-rand-secure-bytes-empty",
+      "origin": "wf10 X-EXT-NET-HTTP-RPC-AND-RUNTIME-REST",
+      "file": "compiler/nativert/ergo_rand.c",
+      "from": "    s.len = n;\n    return s;",
+      "to": "    s.len = 0;\n    return s;",
+      "rule": "RandSecureBytes answers n bytes for an n of 0 or more, the operating system's, not an empty string.",
+      "killers": [
+        "compiler/nativert/kernelcheck:TestNativeHostKernelsAgreeWithGo"
+      ]
     }
   ]
 }
