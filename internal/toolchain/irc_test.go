@@ -97,9 +97,9 @@ func TestSharedEntryProvesItself(t *testing.T) {
 // variable the build sets itself is not. Mutant it alone catches:
 // irc-key-drops-unknown-env.
 func TestSharedKeyHoldsTheBuildEnvironment(t *testing.T) {
-	source := fakeRelease(t, "go1.27.0")
+	source, root := fakeRelease(t, "go1.27.0"), ircDir(t)
 	key := func(environ ...string) (string, []string) {
-		in, unknown, err := ircInputs(source, "go1.27.0", "d", environ)
+		in, unknown, err := ircInputs(root, source, "go1.27.0", "d", environ)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -161,14 +161,17 @@ func copyTree(t *testing.T, src string) string {
 
 // TestIRCKeyIgnoresSourcePathForSameRelease: two copies of one Go release
 // at different paths are one key, so one Patch builds the compile once and
-// both paths use that entry; an edit to a file of one copy is another key
-// and another compile. Mutants it alone catches: irc-key-source-path,
-// irc-key-source-not-content (internal/toolchain/testdata/mutants.json).
+// both paths use that entry; an edit to a file of the release is another
+// compile for a tree whose digest is read (releaseDigest, or a source with
+// no memo), never the key of the tree it was. Mutants it alone catches:
+// irc-key-source-path, irc-key-source-not-content
+// (internal/toolchain/testdata/mutants.json).
 func TestIRCKeyIgnoresSourcePathForSameRelease(t *testing.T) {
+	cache := ircDir(t)
 	a := fakeRelease(t, "go1.27.0")
 	b := copyTree(t, a)
 	key := func(source string) string {
-		in, _, err := ircInputs(source, "go1.27.0", plantedDigest(t), os.Environ())
+		in, _, err := ircInputs(cache, source, "go1.27.0", plantedDigest(t), os.Environ())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +182,7 @@ func TestIRCKeyIgnoresSourcePathForSameRelease(t *testing.T) {
 		t.Fatalf("one release copied to another path is another key: %s at %s, %s at %s", ka[:20], a, kb[:20], b)
 	}
 	var builds atomic.Int32
-	c := PatchConfig{Cache: ircDir(t), Source: a, lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds)}
+	c := PatchConfig{Cache: cache, Source: a, lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds)}
 	first, err := Patch(c)
 	if err != nil {
 		t.Fatal(err)
@@ -193,13 +196,23 @@ func TestIRCKeyIgnoresSourcePathForSameRelease(t *testing.T) {
 		t.Fatalf("the copy at %s: %+v after %d builds; want %+v after 1", b, second, builds.Load(), first)
 	}
 	// An edit to a file of the release is another compile; the patch still
-	// applies to the edited file (a, b and c stay).
+	// applies to the edited file (a, b and c stay). A memoized path keeps
+	// its key, as the path-keyed key kept its own: the edit is seen by
+	// releaseDigest and by a source whose tree has not been read yet.
+	digestA, err := releaseDigest(a)
+	if err != nil {
+		t.Fatal(err)
+	}
 	edited := filepath.Join(b, "src", "cmd", "compile", "x.go")
 	if err := os.WriteFile(edited, []byte("a\nb\nc\nd\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if k := key(b); k == ka {
-		t.Fatalf("an edited release has the key of the release it was: %s", k[:20])
+	if digestB, err := releaseDigest(b); err != nil || digestB == digestA {
+		t.Fatalf("releaseDigest of the edited tree %q %v, want another than %q", digestB, err, digestA)
+	}
+	c.Source = copyTree(t, b)
+	if k := key(c.Source); k == ka {
+		t.Fatalf("a source whose tree was read after the edit has the key of the tree it was: %s", k[:20])
 	}
 	third, err := Patch(c)
 	if err != nil {
@@ -207,6 +220,60 @@ func TestIRCKeyIgnoresSourcePathForSameRelease(t *testing.T) {
 	}
 	if third == first || builds.Load() != 2 {
 		t.Fatalf("the edited release: %+v after %d builds; want a new compile", third, builds.Load())
+	}
+}
+
+// TestIRCTreeDigestIsReadOncePerSource: the first locate of a source in a
+// root hashes the release tree once; each later locate of the same source
+// reads the memo and hashes no release file, so a build pays no walk for
+// its key. Another source (another path, the same tree) pays one walk of
+// its own, and its later locates none. Mutant it alone catches:
+// irc-tree-memo-never-read (internal/toolchain/testdata/mutants.json).
+func TestIRCTreeDigestIsReadOncePerSource(t *testing.T) {
+	cache := ircDir(t)
+	a := fakeRelease(t, "go1.27.0")
+	c := PatchConfig{Cache: cache, Source: a, lock: plantedLock("go1.27.0", "B")}
+	hashed := func() int64 { return treeDigestFiles.Load() }
+	before := hashed()
+	if _, _, _, err := PatchedState(c); err != nil {
+		t.Fatal(err)
+	}
+	first := hashed() - before
+	if first == 0 {
+		t.Fatalf("the first locate hashed no release file")
+	}
+	for i := range 3 {
+		before := hashed()
+		if _, _, _, err := PatchedState(c); err != nil {
+			t.Fatal(err)
+		}
+		if got := hashed() - before; got != 0 {
+			t.Fatalf("locate %d of one source hashed %d release files, want none", i+2, got)
+		}
+	}
+	b := copyTree(t, a)
+	before = hashed()
+	keyA, entryA, _, err := PatchedState(PatchConfig{Cache: cache, Source: a, lock: c.lock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Source = b
+	keyB, entryB, _, err := PatchedState(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hashed() - before; got != first {
+		t.Fatalf("the copy at another path hashed %d release files, want its own tree's %d", got, first)
+	}
+	if keyA != keyB || entryA != entryB {
+		t.Fatalf("the copy at %s: key %s entry %s, want %s %s", b, keyB, entryB, keyA, entryA)
+	}
+	before = hashed()
+	if _, _, _, err := PatchedState(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := hashed() - before; got != 0 {
+		t.Fatalf("the copy's second locate hashed %d release files, want none", got)
 	}
 }
 
@@ -337,7 +404,7 @@ func TestSharedRootRaceBuildsOnce(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("entries %q, want one", entries)
 	}
-	in, _, err := ircInputs(source, "go1.27.0", plantedDigest(t), os.Environ())
+	in, _, err := ircInputs(cache, source, "go1.27.0", plantedDigest(t), os.Environ())
 	if err != nil {
 		t.Fatal(err)
 	}
