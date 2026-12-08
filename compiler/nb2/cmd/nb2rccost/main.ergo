@@ -1,5 +1,5 @@
-// nb2rccost is the native backend's static RC cost receipt (NB-4E), the
-// counterpart of compiler/cmd/rccost for the direct backend.
+// nb2rccost is the native backend's static RC cost receipt (NB-4E): it
+// counts the reference operations compiler/nb2/rc inserts into mir.
 //
 //	nb2rccost [-against FILE] PKG...
 //
@@ -12,7 +12,7 @@
 //	pkg=<import path> funcs=<n> rc_ops=<n> dups=<n> drops=<n> refdrops=<n> touches=<n> ins=<n> dups_per_touch=<x.xxx> dups_per_ins=<x.xxx> src=<hex>
 //
 // funcs is the number of the package's production functions that lowered
-// (*_test.ergo left out, as compiler/cmd/rccost does); a function fromcheck
+// (*_test.ergo left out); a function fromcheck
 // refuses is named on standard error, never dropped silently. dups is ODup,
 // drops is ODrop of a value, refdrops is ODrop of a reference local (0
 // today: emit drops a captured frame's slots without an op), and rc_ops is
