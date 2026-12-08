@@ -1,5 +1,7 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
+import compiler/check/store
 import compiler/check/types
 import compiler/nativert
 import compiler/nb2/emit
@@ -9,6 +11,7 @@ import compiler/syntax
 import dense
 import maps
 import option
+import slices
 import strings
 
 // CauseRow is one grouped refusal cause in a scoreboard: stage ("lower"
@@ -84,16 +87,46 @@ type instOutcome {
 }
 
 type declMeta {
-	At        int,
-	Fi        int,
-	Pkg       string,
-	Name      string,
-	DeclKey   string,
-	IsFunc    bool,
-	IsGeneric bool,
-	InBuild   bool,
-	IsExtern  bool,
-	IsBuiltin bool,
+	At          int,
+	Fi          int,
+	Pkg         string,
+	Name        string,
+	DeclKey     string,
+	IsFunc      bool,
+	IsGeneric   bool,
+	IsMemberLaw bool,
+	RoleKey     string,
+	InBuild     bool,
+	IsExtern    bool,
+	IsBuiltin   bool,
+}
+
+type memberOpSpec {
+	name  string,
+	pkg   int,
+	fn    int,
+	targs []int,
+}
+
+type memberProvider {
+	roleKey  string,
+	provPkg  int,
+	provName string,
+	ops      []memberOpSpec,
+	err      string,
+}
+
+// LawAtProvider lowers an operation-type member law at one concrete
+// provider type selfTy and its operation implementations ops.
+func LawAtProvider(pb mut fromcheck.Pb, pkg int, fn int, targs []int, selfTy int, ops Map[string, fromcheck.OpImpl]) mir.Func fails fromcheck.Refused {
+	fromcheck.BindSelf(pb, selfTy, ops)
+	let f = fromcheck.Func(pb, pkg, fn, targs) catch {
+	case fromcheck.Refused as rf:
+		fromcheck.BindSelf(pb, -1, Map[string, fromcheck.OpImpl]{})
+		fail rf
+	}
+	fromcheck.BindSelf(pb, -1, Map[string, fromcheck.OpImpl]{})
+	f
 }
 
 // ParseClosure reads a scripts/nb2closure table: either the tab-separated
@@ -248,6 +281,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 	let mut metaByKey = Map[string, int]{}
 	let mut seenCl = Map[string, int]{}
 	let mut pkgOrder = []string{}
+	let mut roleByKey = Map[string, types.Role]{}
+	let mut byPath = Map[string, int]{}
+	for at in 0..p.Loaded.Len() {
+		if byPath.Get(p.Loaded[at].Path) == option.None {
+			byPath = byPath.Put(p.Loaded[at].Path, at)
+		}
+	}
 	for at in 0..p.Loaded.Len() {
 		if p.Loaded[at].Path == "prelude" {
 			continue
@@ -260,6 +300,11 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
 			let isGeneric = fnDecl.Params.Len() > 0
+			let (roleIdx, roleName, isMemberLaw) = scoreMemberLawOwner(dep, fnDecl)
+			let roleKey = if isMemberLaw { dep.Path + "." + roleName } else { "" }
+			if isMemberLaw && roleByKey.Get(roleKey) == option.None {
+				roleByKey = roleByKey.Put(roleKey, dep.K.Roles[roleIdx])
+			}
 			let mut inBuild = false
 			if hasCl && isFunc {
 				if cl.ByFunc {
@@ -276,14 +321,17 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			let dKey = "\(at)#\(fi)"
 			metaByKey = metaByKey.Put(dKey, metas.Len())
-			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin})
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin})
 		}
 	}
+	let providersByRole = collectMemberProviders(p, byPath, roleByKey)
 	let mut outcomes = []fnOutcome{}
 	let mut lowerFuncs = []mir.Func{}
 	let mut lowerOutIdx = []int{}
 	let mut insts = []instOutcome{}
 	let mut seenInst = Map[string, bool]{}
+	let mut memberSelfTy = Map[string, int]{}
+	let mut memberSelfErr = Map[string, string]{}
 	for _ in metas {
 		outcomes = outcomes.Append(fnOutcome{Pkg: "", Name: "", DeclKey: "", IsFunc: false, IsGeneric: false, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef})
 	}
@@ -302,6 +350,43 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			if m.IsGeneric {
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				continue
+			}
+			if m.IsMemberLaw {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				let provs = match providersByRole.Get(m.RoleKey) {
+				case option.Some as xs:
+					xs.Value
+				case option.None:
+					[]memberProvider{}
+				}
+				for prov in provs {
+					let instKey = "law:" + m.DeclKey + ":" + prov.provName
+					let disp = m.Pkg + "." + m.Name + "[" + prov.provName + "]"
+					if prov.err != "" {
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(prov.err), Lane: LaneOfLower(prov.err), Why: prov.err}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let provKey = "\(prov.provPkg):" + prov.provName
+					let (selfTy, selfErr) = resolveProviderSelf(&pb, &memberSelfTy, &memberSelfErr, provKey, prov.ops)
+					if selfErr != "" {
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(selfErr), Lane: LaneOfLower(selfErr), Why: selfErr}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let mut opsMap = Map[string, fromcheck.OpImpl]{}
+					for sp in prov.ops {
+						opsMap = opsMap.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: sp.targs})
+					}
+					let f = LawAtProvider(&pb, m.At, m.Fi, []int{}, selfTy, opsMap) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
+				}
 				continue
 			}
 			let f = fromcheck.Func(&pb, m.At, m.Fi, []int{}) catch {
@@ -1430,6 +1515,440 @@ func FormatRefusalList(extra []Refusal, s Scoreboard) string {
 	}
 	lines = lines.Append("nb2 refused \(lines.Len()) construct(s)")
 	strings.Join(lines, "\n")
+}
+
+func scoreMemberLawOwner(d expr.Dep, f expr.Fn) (int, string, bool) {
+	let p = d.K.Parsed[f.File]
+	if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || f.SelfArity <= 0 {
+		return (-1, "", false)
+	}
+	match dense.Unpack(f.SelfRole) {
+	case option.Some as sr:
+		match types.Nominal(d.S, sr.Value) {
+		case option.Some as o:
+			if o.Value.Import != uint32(0) {
+				return (-1, "", false)
+			}
+			let idx = int(o.Value.Decl)
+			if idx < 0 || idx >= d.K.Roles.Len() || d.K.Roles[idx].Name == "" {
+				return (-1, "", false)
+			}
+			let role = d.K.Roles[idx]
+			if !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {
+				return (-1, "", false)
+			}
+			(idx, role.Name, true)
+		case option.None:
+			(-1, "", false)
+		}
+	case option.None:
+		(-1, "", false)
+	}
+}
+
+func scoreHasSelfParam(s store.Store, sig dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, sig) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return false
+	}
+	for i in 0..(ops.Len() - 3) {
+		if store.TypeHasSelf(s, ops[i]) {
+			return true
+		}
+	}
+	false
+}
+
+func scoreHasBareOpCall(p syntax.Parsed, f expr.Fn, role types.Role) bool {
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return false
+	}
+	let mut memberNames = Map[string, bool]{}
+	for m in role.Members {
+		memberNames = memberNames.Put(m.Name, true)
+	}
+	let tr = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(body))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, x)
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent {
+				let nm = syntax.NameText(p, ce.Fun)
+				if memberNames.Get(nm) != option.None {
+					return true
+				}
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+func collectMemberProviders(p load.Program, byPath Map[string, int], roleByKey Map[string, types.Role]) Map[string, []memberProvider] {
+	let mut out = Map[string, []memberProvider]{}
+	let mut seen = Map[string, bool]{}
+	for at in 0..p.Loaded.Len() {
+		let d = p.Loaded[at]
+		if d.Path == "prelude" {
+			continue
+		}
+		for file, pf in d.K.Parsed {
+			if pf.Failed {
+				continue
+			}
+			for dn in syntax.TopDecls(pf) {
+				if syntax.KindOf(pf.Tree, dn) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(pf.Tree, dn)
+				if syntax.Len(td.Implements) == 0 {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some as sp:
+					if syntax.KindOf(pf.Tree, sp.Value) == syntax.KInterfaceType {
+						continue
+					}
+				case option.None:
+				}
+				let typeName = syntax.NameText(pf, td.Name)
+				let pParams = types.Brackets(pf, td.TypeParams)
+				let provDisp = if pParams.Len() == 0 {
+					d.Path + "." + typeName
+				} else {
+					d.Path + "." + typeName + "[" + strings.Join(slices.Repeat([]string{"int"}, pParams.Len()), ", ") + "]"
+				}
+				for j in 0..syntax.Len(td.Implements) {
+					let x = syntax.Item(pf.Tree, td.Implements, j)
+					match scoreClaimTypeForNode(d, file, x) {
+					case option.Some as ct:
+						for rk in scoreExpandClaimRoles(d, d.Path, ct.Value) {
+							match roleByKey.Get(rk) {
+							case option.Some as role:
+								let dedup = rk + "\t" + provDisp
+								if seen.Get(dedup) == option.None {
+									seen = seen.Put(dedup, true)
+									let (ops, err) = scoreTypeClaimOps(d, at, typeName, role.Value)
+									out = appendMemberProvider(out, rk, memberProvider{roleKey: rk, provPkg: at, provName: provDisp, ops: ops, err: err})
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				}
+			}
+		}
+		let fcCount = store.FunctionClaimCount(d.S)
+		for ci in 0..fcCount {
+			let g = store.FunctionClaimAt(d.S, ci)
+			match scoreRoleSlotKey(d.S, d.K.Ifaces, d.Path, g.Role) {
+			case option.Some as rk:
+				match roleByKey.Get(rk.Value) {
+				case option.Some as role:
+					let (ops, firstParams, err) = scoreFunctionClaimOps(p, byPath, role.Value, g)
+					let provDisp = scoreFormatStoreType(d.S, g.Receiver, slices.Repeat([]string{"int"}, firstParams.Len()))
+					let dedup = rk.Value + "\t" + provDisp
+					if seen.Get(dedup) == option.None {
+						seen = seen.Put(dedup, true)
+						out = appendMemberProvider(out, rk.Value, memberProvider{roleKey: rk.Value, provPkg: at, provName: provDisp, ops: ops, err: err})
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func appendMemberProvider(m Map[string, []memberProvider], rk string, p memberProvider) Map[string, []memberProvider] {
+	let prev = match m.Get(rk) {
+	case option.Some as xs:
+		xs.Value
+	case option.None:
+		[]memberProvider{}
+	}
+	m.Put(rk, prev.Append(p))
+}
+
+func scoreClaimTypeForNode(d expr.Dep, file int, at dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	for c in d.K.Claims {
+		if c.File == file && c.At == at {
+			return option.Some{c.T}
+		}
+	}
+	option.None
+}
+
+func scoreRoleSlotKey(s store.Store, ifaces []types.Iface, pkgPath string, t dense.ID[store.TKey]) option.Option[string] {
+	match types.Nominal(s, t) {
+	case option.Some as o:
+		if o.Value.Import == uint32(0) {
+			return option.Some{pkgPath + "." + store.DeclText(s, int(o.Value.Decl))}
+		}
+		let imp = int(o.Value.Import)
+		if imp >= 1 && imp <= ifaces.Len() {
+			let ifc = ifaces[imp-1]
+			let di = int(o.Value.Decl)
+			if di >= 0 && di < ifc.Decls.Len() {
+				return option.Some{ifc.Path + "." + ifc.Decls[di].Name}
+			}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+func scoreExpandClaimRoles(d expr.Dep, pkgPath string, rootT dense.ID[store.TKey]) []string {
+	let mut sm = d.S
+	let mut out = []string{}
+	let mut seen = Map[string, bool]{}
+	match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, rootT) {
+	case option.Some as rk:
+		seen = seen.Put(rk.Value, true)
+		out = out.Append(rk.Value)
+	case option.None:
+		return out
+	}
+	match types.ReadRole(&sm, d.K.Ifaces, d.K.Foreign, d.K.Roles, rootT) {
+	case option.Some as r:
+		let rootArgs = store.OperandsOf(sm, rootT)
+		for inc in r.Value.Includes {
+			let sub = store.TSubst(&sm, inc, rootArgs)
+			match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, sub) {
+			case option.Some as rk:
+				if seen.Get(rk.Value) == option.None {
+					seen = seen.Put(rk.Value, true)
+					out = out.Append(rk.Value)
+				}
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+func scoreTypeClaimOps(d expr.Dep, pkgIdx int, typeName string, ownerRole types.Role) ([]memberOpSpec, string) {
+	let mut specs = []memberOpSpec{}
+	for m in ownerRole.Members {
+		if m.Own.Len() > 0 {
+			return ([]memberOpSpec{}, "law: generic operation \(ownerRole.Name).\(m.Name) on Self")
+		}
+		let fi = scoreFindTypeClaimOp(d, typeName, m.Name)
+		if fi < 0 {
+			return ([]memberOpSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
+		}
+		let fn = d.K.Fns[fi]
+		if slices.Contains(fn.Rows, true) {
+			return ([]memberOpSpec{}, "law: provider operation \(m.Name) has row parameters")
+		}
+		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi, targs: targs})
+	}
+	(specs, "")
+}
+
+func scoreFunctionClaimOps(p load.Program, byPath Map[string, int], ownerRole types.Role, g store.ClaimHead) ([]memberOpSpec, []string, string) {
+	if g.Members.Len() != ownerRole.Members.Len() {
+		return ([]memberOpSpec{}, []string{}, "law: function claim member count mismatch for \(ownerRole.Name)")
+	}
+	let mut specs = []memberOpSpec{}
+	let mut firstParams = []string{}
+	for j, m in ownerRole.Members {
+		if m.Own.Len() > 0 {
+			return ([]memberOpSpec{}, []string{}, "law: generic operation \(ownerRole.Name).\(m.Name) on Self")
+		}
+		let fm = g.Members[j]
+		let opPkgIdx = match byPath.Get(fm.Path) {
+		case option.Some as idx:
+			idx.Value
+		case option.None:
+			return ([]memberOpSpec{}, []string{}, "law: provider package \(fm.Path) not loaded")
+		}
+		let opD = p.Loaded[opPkgIdx]
+		let fi = scoreFindFnByDecl(opD, int(fm.File), int(fm.Decl))
+		if fi < 0 {
+			return ([]memberOpSpec{}, []string{}, "law: provider function \(m.Name) not found in \(fm.Path)")
+		}
+		let fn = opD.K.Fns[fi]
+		if j == 0 {
+			firstParams = fn.Params
+		}
+		if slices.Contains(fn.Rows, true) {
+			return ([]memberOpSpec{}, []string{}, "law: provider operation \(m.Name) has row parameters")
+		}
+		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: opPkgIdx, fn: fi, targs: targs})
+	}
+	(specs, firstParams, "")
+}
+
+func scoreFindFnByDecl(d expr.Dep, file int, decl int) int {
+	for i, f in d.K.Fns {
+		if expr.IsOwn(f) && f.File == file && dense.Index(f.Decl) == decl {
+			return i
+		}
+	}
+	-1
+}
+
+func scoreFindTypeClaimOp(d expr.Dep, typeName string, opName string) int {
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if syntax.NameText(p, f.Name) != opName {
+			continue
+		}
+		if scoreFirstParamMatchesNamed(d.S, f.Sig, typeName) {
+			return i
+		}
+	}
+	-1
+}
+
+func scoreFirstParamMatchesNamed(s store.Store, sig dense.ID[store.TKey], typeName string) bool {
+	if store.KindOfType(s, sig) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 4 {
+		return false
+	}
+	let mut t = ops[0]
+	for true {
+		let k = store.KindOfType(s, t)
+		if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+			let sub = store.OperandsOf(s, t)
+			if sub.Len() == 0 {
+				return false
+			}
+			t = sub[0]
+		} else {
+			break
+		}
+	}
+	let k = store.KindOfType(s, t)
+	if k == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, t)) == typeName
+	}
+	if k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		return o.Import == uint32(0) && store.DeclText(s, int(o.Decl)) == typeName
+	}
+	false
+}
+
+func scoreFormatStoreType(s store.Store, t dense.ID[store.TKey], params []string) string {
+	let k = store.KindOfType(s, t)
+	if k == store.KBasic {
+		return types.BasicName(store.ArgOf(s, t))
+	}
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return scoreFormatStoreType(s, ops[0], params)
+		}
+		return ""
+	}
+	if k == store.KParam {
+		let i = store.ArgOf(s, t)
+		if i >= 0 && i < params.Len() {
+			return params[i]
+		}
+		return "T\(i)"
+	}
+	if k == store.KSlice {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return "[]" + scoreFormatStoreType(s, ops[0], params)
+		}
+		return "[]"
+	}
+	if k == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return "[\(store.ArrayLen(s, t))]" + scoreFormatStoreType(s, ops[ops.Len()-1], params)
+		}
+		return "[]"
+	}
+	if k == store.KMap {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() >= 2 {
+			return "Map[" + scoreFormatStoreType(s, ops[0], params) + ", " + scoreFormatStoreType(s, ops[1], params) + "]"
+		}
+		return "Map"
+	}
+	if k == store.KTuple {
+		let mut parts = []string{}
+		for o in store.OperandsOf(s, t) {
+			parts = parts.Append(scoreFormatStoreType(s, o, params))
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
+	if k == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, t))
+	}
+	if k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		let base = if o.Import == uint32(0) { store.DeclText(s, int(o.Decl)) } else { "T" }
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() == 0 {
+			return base
+		}
+		let mut parts = []string{}
+		for a in ops {
+			parts = parts.Append(scoreFormatStoreType(s, a, params))
+		}
+		return base + "[" + strings.Join(parts, ", ") + "]"
+	}
+	"_"
+}
+
+func resolveProviderSelf(pb mut fromcheck.Pb, cache mut Map[string, int], errCache mut Map[string, string], provKey string, ops []memberOpSpec) (int, string) {
+	match (*cache).Get(provKey) {
+	case option.Some as ty:
+		return (ty.Value, "")
+	case option.None:
+	}
+	match (*errCache).Get(provKey) {
+	case option.Some as err:
+		return (-1, err.Value)
+	case option.None:
+	}
+	let mut firstErr = ""
+	for sp in ops {
+		let f0 = fromcheck.Func(pb, sp.pkg, sp.fn, sp.targs) catch {
+		case fromcheck.Refused as rf:
+			if firstErr == "" {
+				firstErr = rf.Why
+			}
+			continue
+		}
+		if f0.Params >= 1 && f0.Locals.Len() >= 1 {
+			let selfTy = f0.Locals[0]
+			*cache = (*cache).Put(provKey, selfTy)
+			return (selfTy, "")
+		}
+	}
+	let msg = if firstErr != "" { firstErr } else { "law: no provider operation lowered" }
+	*errCache = (*errCache).Put(provKey, msg)
+	(-1, msg)
 }
 
 // CauseKeyNormalizesDigits: CauseKey replaces decimal digits with N so
