@@ -5,6 +5,8 @@
 // elsewhere or through a symbolic link that points out, is refused with
 // Denied of the path as written, before anything is read or written.
 
+import os
+
 // NewTestHost is the Host of the case's folder: Files and Writes on the
 // real disk, for a test. It needs the test's ambient, which only the test
 // runner provides, to a context that states it:
@@ -22,6 +24,11 @@ func at(h Host, path string) string fails Denied {
 
 func confine(h Host, path string) string fails Denied {
 	let (p, ok) = rawConfine(h.root, path)
+	try confinedOf(path, p, ok)
+}
+
+func confineHost(root string, path string) string fails Denied needs os.Ambient {
+	let (p, ok) = rawConfine(root, path)
 	try confinedOf(path, p, ok)
 }
 
@@ -49,6 +56,11 @@ func atLast(h Host, path string) string fails Denied {
 
 func confineLast(h Host, path string) string fails Denied {
 	let (p, ok) = rawConfineLast(h.root, path)
+	try confinedOf(path, p, ok)
+}
+
+func confineLastHost(root string, path string) string fails Denied needs os.Ambient {
+	let (p, ok) = rawConfineLast(root, path)
 	try confinedOf(path, p, ok)
 }
 
@@ -92,6 +104,17 @@ func TestRootFolder() TestDirectory needs TestAmbient { TestFolderHandle() }
 // handle when the case ends.
 extern go github.com/cevr/ergo/runtime/v1.FSOpenTestRoot func OpenTestRoot(folder TestDirectory, dir string) HostRoot fails NotFound | Denied | Failed needs TestAmbient
 
+// openTestRootHost is FSOpenTestRoot's body on the native route.
+func openTestRootHost(folder TestDirectory, dir string) HostRoot fails NotFound | Denied | Failed needs os.Ambient {
+	let (base, be, breason) = rawOpenRoot(folder.Name())
+	try openRootOf(dir, base, be, breason)
+	let (sub, oe, oreason) = rawRootOpenRoot(base, dir)
+	if oe == -1 && oreason == "path escapes from parent" {
+		return Denied{Path: dir}
+	}
+	try openRootOf(dir, sub, oe, oreason)
+}
+
 let onTestRoot = context fails NotFound | Denied | Failed needs TestAmbient {
 	Root: try OpenTestRoot(TestRootFolder(), "."),
 }
@@ -120,7 +143,8 @@ func openingDenied(folder TestDirectory, path string) bool needs TestAmbient {
 func checkOutsideOpening() openingVerdict fails NotFound | Denied | Failed | Escapes needs TestAmbient {
 	let folder = TestRootFolder()
 	let inside = try OpenTestRoot(folder, ".")
-	let empty = (try inside.ReadDir(".")).Len() == 0
+	let entries = try inside.ReadDir(".")
+	let empty = entries.Len() == 0
 	try Symlink(NewTestHost(), "..", "to-parent")
 	openingVerdict{denied: empty && openingDenied(folder, "..") && openingDenied(folder, "to-parent") && openingDenied(folder, TestFolder())}
 }

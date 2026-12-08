@@ -96,6 +96,30 @@
       "killers": [
         "std/time:law:ParseAgreesWithGo"
       ]
+    },
+    {
+      "name": "ext-duration-iso-comma-rejected",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/time/native.ergo",
+      "decl": "parseDurationISO",
+      "from": "if i < n && (s[i] == byte('.') || s[i] == byte(','))",
+      "to": "if i < n && s[i] == byte('.')",
+      "rule": "ISO 8601 durations accept comma as well as dot as the decimal separator.",
+      "killers": [
+        "std/time:law:DurationISONativeAgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-divide-body-min-wraps",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/time/native.ergo",
+      "decl": "divideBody",
+      "from": "\tif m == int64(-1) && x == minDuration {\n\t\treturn duration(maxDuration)\n\t}",
+      "to": "",
+      "rule": "Dividing the minimum duration by -1 saturates to maxDuration instead of wrapping.",
+      "killers": [
+        "std/time:law:DurationNativeAgreesWithGo"
+      ]
     }
   ]
 }

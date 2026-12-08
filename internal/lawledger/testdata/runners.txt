@@ -1555,3 +1555,7 @@ queue ValuesBodyAgreesWithGo	none
 sha512 SumAgreesWithGo	none
 hmac HmacAgreesWithGo	none
 math NarrowAgreeWithGo	none
+slices InsertBodyAgrees	none
+time DurationISONativeAgreesWithGo	none
+config NamesNativeAgreeWithGo	none
+toml FromJSONAgreesWithGo	none
