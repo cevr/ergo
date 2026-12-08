@@ -1,4 +1,5 @@
 import ergoapi api
+import color
 import flag
 import io
 import json
@@ -12,6 +13,7 @@ import github.com/cevr/ergo/modules/render/api
 import github.com/cevr/ergo/modules/render/api/apiapi
 import github.com/cevr/ergo/modules/render/query
 import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
 
 // Request is one call of api.Api: the hub's Request.
 type Request = apiapi.Request
@@ -26,38 +28,61 @@ func Commands() []flag.Command[Request] {
 }
 
 func commandFrame() flag.Command[Request] {
-	let f0 = flag.RequiredString("draw-json", "draw (api.Draw, as JSON)")
+	let f1 = flag.RequiredString("scene.clear-json", "draw.Scene.Clear (color.RGBA, as JSON)")
+	let f4 = flag.RequiredString("scene.nodes-json", "draw.Scene.Nodes ([]scene.Node, as JSON)")
+	let f6 = flag.RequiredInt("w", "draw.W (int)")
+	let f7 = flag.RequiredInt("h", "draw.H (int)")
 	let usage = apiapi.Doc(apiapi.FrameOp)
-	flag.Command[Request]{Name: "frame", Usage: usage, Set: flag.Set{Name: "frame", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[api.Draw]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+	flag.Command[Request]{Name: "frame", Usage: usage, Set: flag.Set{Name: "frame", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let j2 = json.Decode(json.Codec[color.RGBA]{MaxBytes: 1048576, MaxDepth: 64}, f1.Get(v)) catch {
 		case _:
-			return flag.Invalid{Name: "draw-json", Text: f0.Get(v), Reason: "not the JSON of a api.Draw"}
+			return flag.Invalid{Name: "scene.clear-json", Text: f1.Get(v), Reason: "not the JSON of a color.RGBA"}
 		}
-		apiapi.FrameRequest{Draw: j1}
+		let j5 = json.Decode(json.Codec[[]scene.Node]{MaxBytes: 1048576, MaxDepth: 64}, f4.Get(v)) catch {
+		case _:
+			return flag.Invalid{Name: "scene.nodes-json", Text: f4.Get(v), Reason: "not the JSON of a []scene.Node"}
+		}
+		apiapi.FrameRequest{Draw: api.Draw{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
 func commandHitTest() flag.Command[Request] {
-	let f0 = flag.RequiredString("pixel-json", "pixel (api.Pixel, as JSON)")
+	let f1 = flag.RequiredString("scene.clear-json", "pixel.Scene.Clear (color.RGBA, as JSON)")
+	let f4 = flag.RequiredString("scene.nodes-json", "pixel.Scene.Nodes ([]scene.Node, as JSON)")
+	let f6 = flag.RequiredInt("w", "pixel.W (int)")
+	let f7 = flag.RequiredInt("h", "pixel.H (int)")
+	let f8 = flag.RequiredInt("x", "pixel.X (int)")
+	let f9 = flag.RequiredInt("y", "pixel.Y (int)")
 	let usage = apiapi.Doc(apiapi.HitTestOp)
-	flag.Command[Request]{Name: "hit-test", Usage: usage, Set: flag.Set{Name: "hit-test", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[api.Pixel]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+	flag.Command[Request]{Name: "hit-test", Usage: usage, Set: flag.Set{Name: "hit-test", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7, f8, f9}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let j2 = json.Decode(json.Codec[color.RGBA]{MaxBytes: 1048576, MaxDepth: 64}, f1.Get(v)) catch {
 		case _:
-			return flag.Invalid{Name: "pixel-json", Text: f0.Get(v), Reason: "not the JSON of a api.Pixel"}
+			return flag.Invalid{Name: "scene.clear-json", Text: f1.Get(v), Reason: "not the JSON of a color.RGBA"}
 		}
-		apiapi.HitTestRequest{Pixel: j1}
+		let j5 = json.Decode(json.Codec[[]scene.Node]{MaxBytes: 1048576, MaxDepth: 64}, f4.Get(v)) catch {
+		case _:
+			return flag.Invalid{Name: "scene.nodes-json", Text: f4.Get(v), Reason: "not the JSON of a []scene.Node"}
+		}
+		apiapi.HitTestRequest{Pixel: api.Pixel{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v), X: f8.Get(v), Y: f9.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
 func commandTree() flag.Command[Request] {
-	let f0 = flag.RequiredString("draw-json", "draw (api.Draw, as JSON)")
+	let f1 = flag.RequiredString("scene.clear-json", "draw.Scene.Clear (color.RGBA, as JSON)")
+	let f4 = flag.RequiredString("scene.nodes-json", "draw.Scene.Nodes ([]scene.Node, as JSON)")
+	let f6 = flag.RequiredInt("w", "draw.W (int)")
+	let f7 = flag.RequiredInt("h", "draw.H (int)")
 	let usage = apiapi.Doc(apiapi.TreeOp)
-	flag.Command[Request]{Name: "tree", Usage: usage, Set: flag.Set{Name: "tree", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[api.Draw]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+	flag.Command[Request]{Name: "tree", Usage: usage, Set: flag.Set{Name: "tree", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let j2 = json.Decode(json.Codec[color.RGBA]{MaxBytes: 1048576, MaxDepth: 64}, f1.Get(v)) catch {
 		case _:
-			return flag.Invalid{Name: "draw-json", Text: f0.Get(v), Reason: "not the JSON of a api.Draw"}
+			return flag.Invalid{Name: "scene.clear-json", Text: f1.Get(v), Reason: "not the JSON of a color.RGBA"}
 		}
-		apiapi.TreeRequest{Draw: j1}
+		let j5 = json.Decode(json.Codec[[]scene.Node]{MaxBytes: 1048576, MaxDepth: 64}, f4.Get(v)) catch {
+		case _:
+			return flag.Invalid{Name: "scene.nodes-json", Text: f4.Get(v), Reason: "not the JSON of a []scene.Node"}
+		}
+		apiapi.TreeRequest{Draw: api.Draw{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -90,15 +115,26 @@ func Print(r Request) []string {
 	match r {
 	case apiapi.FrameRequest as x:
 		let mut out = []string{"frame"}
-		out = out.Append("-draw-json=" + json.Encode(json.Codec[api.Draw]{MaxBytes: 0, MaxDepth: 0}, x.Draw))
+		out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Clear))
+		out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Nodes))
+		out = out.Append("-w=\(x.Draw.W)")
+		out = out.Append("-h=\(x.Draw.H)")
 		out
 	case apiapi.HitTestRequest as x:
 		let mut out = []string{"hit-test"}
-		out = out.Append("-pixel-json=" + json.Encode(json.Codec[api.Pixel]{MaxBytes: 0, MaxDepth: 0}, x.Pixel))
+		out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Pixel.Scene.Clear))
+		out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Pixel.Scene.Nodes))
+		out = out.Append("-w=\(x.Pixel.W)")
+		out = out.Append("-h=\(x.Pixel.H)")
+		out = out.Append("-x=\(x.Pixel.X)")
+		out = out.Append("-y=\(x.Pixel.Y)")
 		out
 	case apiapi.TreeRequest as x:
 		let mut out = []string{"tree"}
-		out = out.Append("-draw-json=" + json.Encode(json.Codec[api.Draw]{MaxBytes: 0, MaxDepth: 0}, x.Draw))
+		out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Clear))
+		out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Nodes))
+		out = out.Append("-w=\(x.Draw.W)")
+		out = out.Append("-h=\(x.Draw.H)")
 		out
 	}
 }
