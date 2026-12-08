@@ -49,7 +49,7 @@ var orderForms = sync.OnceValue(func() []orderForm {
 		{"try inside an expression", 8, nil},
 		{"catch arm that continues", 9, map[string]int{"try9": 1, "try9loop": 0}},
 		{"catch arm whose value is an if", 9, map[string]int{"try9": 1, "try9loop": 1}},
-		{"positional record literal", 2, map[string]int{"calls2": 0}},
+		{"keyed record literal", 2, map[string]int{"calls2": 0}},
 		{"fallible call with an empty row", 2, map[string]int{"calls2": 1}},
 		{"call of a unit fallible function", 7, map[string]int{"try7": 0}},
 		{"catch of a match", 9, map[string]int{"try9": 0}},

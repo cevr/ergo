@@ -174,7 +174,7 @@ var orderFormRes = map[string]*regexp.Regexp{
 	"try inside an expression":                 regexp.MustCompile(`[(\[{-]\(?try chk\(`),
 	"catch arm that continues":                 regexp.MustCompile(`case E1:\n\s+continue\n`),
 	"catch arm whose value is an if":           regexp.MustCompile(`case E\d as x:\n\s+if `),
-	"positional record literal":                regexp.MustCompile(`Pt\{[^:}]*\}`),
+	"keyed record literal":                     regexp.MustCompile(`Pt\{A: [^}]*\}`),
 	"fallible call with an empty row":          regexp.MustCompile(`app\([^\n]*, func\(n int\) int \{`),
 	"call of a unit fallible function":         regexp.MustCompile(`try gateUnit\(`),
 	"catch of a match":                         regexp.MustCompile(`\tcase _:\n[^\n]*\n\s*\} catch \{`),
