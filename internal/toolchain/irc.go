@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,10 +29,12 @@ import (
 // earned by these:
 //
 //   - The key covers every input of the binary (ircInputs): the patch's
-//     digest, the release, the release's go command by content and its
-//     path, the host, and every GO*/CGO_* variable the build still sees
-//     that is not a location (an unknown one is hashed and named in the
-//     manifest and the build's note).
+//     digest, the release, the release's whole tree by content (every
+//     file and link, so one release copied to another path is one entry
+//     and an edit to any of its files is another), the host, and every
+//     GO*/CGO_* variable the build still sees that is not a location (an
+//     unknown one is hashed and named in the manifest and the build's
+//     note).
 //   - An entry proves itself: it is built beside the root and renamed in,
 //     with a manifest of its key, its inputs and each file's digest; a
 //     reader takes it only when the manifest's key is its own and, once a
@@ -83,8 +86,14 @@ var buildEnvPinned = []string{"GOROOT", "GOTOOLCHAIN", "GOFLAGS", "GOWORK", "CGO
 
 // ircInputs are the inputs of the patched compile of the release at
 // source with the patch digest, by name, and the variables the build
-// sees that no class names.
+// sees that no class names. The release is in as the digest of its tree,
+// not its path: one release copied to another path is one compile, and a
+// change to any of its files is another.
 func ircInputs(source, release, digest string, environ []string) (map[string]string, []string, error) {
+	tree, err := releaseDigest(source)
+	if err != nil {
+		return nil, nil, err
+	}
 	goCmd, err := fileDigest(filepath.Join(source, "bin", "go"+exe()))
 	if err != nil {
 		return nil, nil, err
@@ -93,7 +102,7 @@ func ircInputs(source, release, digest string, environ []string) (map[string]str
 		"schema":  patchedSchema,
 		"patch":   digest,
 		"release": release,
-		"source":  source,
+		"tree":    tree,
 		"go":      goCmd,
 		"host":    hostTools(),
 	}
@@ -111,6 +120,81 @@ func ircInputs(source, release, digest string, environ []string) (map[string]str
 	}
 	slices.Sort(unknown)
 	return in, unknown, nil
+}
+
+// releaseDigest is the sha256 of the release tree at root by content:
+// one line per file and link, in slash-path order — the file's digest or
+// the link's target digest — so two releases with the same files at
+// different paths have the same digest and a change to any of them has
+// another. The files are read in parallel; the lines are hashed in name
+// order, so the digest does not depend on the host's scheduling.
+func releaseDigest(root string) (string, error) {
+	type entry struct {
+		name string
+		path string
+		link bool
+	}
+	var entries []entry
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, entry{filepath.ToSlash(rel), path, d.Type()&fs.ModeSymlink != 0})
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+	kind := make([]string, len(entries))
+	digests := make([]string, len(entries))
+	errs := make([]error, len(entries))
+	workers := min(runtime.GOMAXPROCS(0), len(entries))
+	if workers < 1 {
+		workers = 1
+	}
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := w; i < len(entries); i += workers {
+				e := entries[i]
+				if e.link {
+					target, err := os.Readlink(e.path)
+					if err != nil {
+						errs[i] = err
+						continue
+					}
+					sum := sha256.Sum256([]byte(target))
+					kind[i], digests[i] = "link", hex.EncodeToString(sum[:])
+					continue
+				}
+				sum, err := fileDigest(e.path)
+				if err != nil {
+					errs[i] = err
+					continue
+				}
+				kind[i], digests[i] = "file", sum
+			}
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for i, e := range entries {
+		fmt.Fprintf(h, "%s %s  %s\n", kind[i], digests[i], e.name)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // keyOf is the key of inputs.

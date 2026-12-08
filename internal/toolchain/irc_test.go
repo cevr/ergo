@@ -119,6 +119,97 @@ func TestSharedKeyHoldsTheBuildEnvironment(t *testing.T) {
 	}
 }
 
+// copyTree writes a copy of the release tree at src at a new folder, for
+// the two paths of TestIRCKeyIgnoresSourcePathForSameRelease.
+func copyTree(t *testing.T, src string) string {
+	t.Helper()
+	dst := t.TempDir()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(to, 0o755)
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, to)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, data, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// TestIRCKeyIgnoresSourcePathForSameRelease: two copies of one Go release
+// at different paths are one key, so one Patch builds the compile once and
+// both paths use that entry; an edit to a file of one copy is another key
+// and another compile. Mutants it alone catches: irc-key-source-path,
+// irc-key-source-not-content (internal/toolchain/testdata/mutants.json).
+func TestIRCKeyIgnoresSourcePathForSameRelease(t *testing.T) {
+	a := fakeRelease(t, "go1.27.0")
+	b := copyTree(t, a)
+	key := func(source string) string {
+		in, _, err := ircInputs(source, "go1.27.0", plantedDigest(t), os.Environ())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyOf(in)
+	}
+	ka, kb := key(a), key(b)
+	if ka != kb {
+		t.Fatalf("one release copied to another path is another key: %s at %s, %s at %s", ka[:20], a, kb[:20], b)
+	}
+	var builds atomic.Int32
+	c := PatchConfig{Cache: ircDir(t), Source: a, lock: plantedLock("go1.27.0", "B"), build: fakeBuild(&builds)}
+	first, err := Patch(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Source = b
+	second, err := Patch(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second != first || builds.Load() != 1 {
+		t.Fatalf("the copy at %s: %+v after %d builds; want %+v after 1", b, second, builds.Load(), first)
+	}
+	// An edit to a file of the release is another compile; the patch still
+	// applies to the edited file (a, b and c stay).
+	edited := filepath.Join(b, "src", "cmd", "compile", "x.go")
+	if err := os.WriteFile(edited, []byte("a\nb\nc\nd\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if k := key(b); k == ka {
+		t.Fatalf("an edited release has the key of the release it was: %s", k[:20])
+	}
+	third, err := Patch(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third == first || builds.Load() != 2 {
+		t.Fatalf("the edited release: %+v after %d builds; want a new compile", third, builds.Load())
+	}
+}
+
 // TestSharedRootKeepsTheUsedLast: under a seeded set of entries and last
 // uses, evict keeps the entry it is told to and the n-1 others used last
 // (an entry with no mark counts from its own time), and removes the rest.
