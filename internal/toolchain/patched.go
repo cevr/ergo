@@ -155,7 +155,7 @@ func Patch(c PatchConfig) (Patched, error) {
 		}
 		if !free {
 			release()
-			return Patched{}, fmt.Errorf("the IR compiler entry %s does not prove itself (%s) and a process is using it: it is replaced when that process ends", out, problem)
+			return Patched{}, heldEntryProblem(out, problem)
 		}
 		if c.Log != nil {
 			fmt.Fprintf(c.Log, "ergo: replacing the IR compiler %s: %s\n", name, problem)

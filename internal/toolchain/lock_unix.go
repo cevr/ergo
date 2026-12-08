@@ -4,6 +4,7 @@ package toolchain
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -62,6 +63,13 @@ func acquireHold(dir, name string) (*entryHold, error) {
 		return nil, err
 	}
 	return &entryHold{f: f}, nil
+}
+
+// heldEntryProblem is Patch's refusal to replace the entry at out, which
+// does not prove itself (problem), while a process holds it: that process
+// executes the entry's compile, so it is replaced when that process ends.
+func heldEntryProblem(out, problem string) error {
+	return fmt.Errorf("the IR compiler entry %s does not prove itself (%s) and a process is using it: it is replaced when that process ends", out, problem)
 }
 
 // freeHold tries to take the exclusive lock on the entry's hold file,

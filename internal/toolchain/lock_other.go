@@ -3,6 +3,7 @@
 package toolchain
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -28,6 +29,14 @@ func acquireHold(dir, name string) (*entryHold, error) {
 		return nil, err
 	}
 	return &entryHold{f: f}, nil
+}
+
+// heldEntryProblem is Patch's refusal to replace the entry at out, which
+// does not prove itself (problem): freeHold cannot tell a live user from a
+// free entry on this host, and removing it would be a guess, so it stays
+// until a person removes it when no ergo runs.
+func heldEntryProblem(out, problem string) error {
+	return fmt.Errorf("the IR compiler entry %s does not prove itself (%s), and this host cannot tell whether a process is using it, so ergo does not remove it: remove %s by hand when no ergo runs", out, problem, out)
 }
 
 // freeHold cannot tell a live user from a free entry: it never says free.
