@@ -270,6 +270,13 @@ func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutc
 	out
 }
 
+// fixAbsKey is the one key a lint fix and the file it edits share: the
+// file's cleaned absolute path, as the self-hosted check keys them, so a
+// fix planned in a member module reaches the file the root module's does.
+func fixAbsKey(workDir string, path string) string {
+	filepath.Clean(filepath.AbsFrom(workDir, path))
+}
+
 func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
 	let targets = if opts.Paths.Len() == 0 && opts.StdDir != "" {
 		[]string{opts.StdDir}
@@ -416,36 +423,69 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 	}
 	let hoisted = workspaceFixes(workDir, conf, loaded, &remaining)
 	if lintRes.Checked || hoisted.Len() > 0 {
-		let mut fixesByRel = Map[string, []lint.Fix]{}
+		// The files the lint read: the workspace's packages, which cross
+		// module boundaries as the self-hosted check's lint does, else the
+		// root store's. Each is keyed by its cleaned absolute path, and so
+		// is each finding: by its display path, or the module-relative
+		// path a source rule records, which absOf resolves to the same file.
+		let mut absOf = Map[string, string]{}
+		let mut fixPaths = []string{}
+		if loaded.Workspace.Packages.Len() > 0 {
+			for p in loaded.Workspace.Packages {
+				if p.Generated {
+					continue
+				}
+				let modDir = maps.GetOr(loaded.Input.ModuleDirs, p.Module, "")
+				for disp in p.Files {
+					let abs = fixAbsKey(workDir, disp)
+					fixPaths = fixPaths.Append(abs)
+					absOf = absOf.Put(disp, abs)
+					absOf = absOf.Put(lintFileRelPath(workDir, modDir, abs), abs)
+				}
+			}
+		} else {
+			for uidx in 0..int(store.PkgCount) {
+				let uid = uint32(uidx)
+				let modID = store.PkgModID[uidx]
+				let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
+				for fp in driver.PackageFiles(store, uid) {
+					let abs = fixAbsKey(workDir, fp)
+					fixPaths = fixPaths.Append(abs)
+					absOf = absOf.Put(modcheck.DisplayPath(workDir, abs), abs)
+					absOf = absOf.Put(lintFileRelPath(workDir, modDir, abs), abs)
+				}
+			}
+		}
+		let mut fixesByFile = Map[string, []lint.Fix]{}
 		for f in lintRes.Findings {
 			if lintRes.Checked && f.HasFix && f.File != "" {
-				let prevList = match fixesByRel.Get(f.File) {
+				let key = match absOf.Get(f.File) {
+				case option.Some{x}:
+					x
+				case option.None:
+					fixAbsKey(workDir, f.File)
+				}
+				let prevList = match fixesByFile.Get(key) {
 				case option.Some{xs}:
 					xs
 				case option.None:
 					[]lint.Fix{}
 				}
-				fixesByRel = fixesByRel.Put(f.File, prevList.Append(f.Fix))
+				fixesByFile = fixesByFile.Put(key, prevList.Append(f.Fix))
 			}
 		}
-		for uidx in 0..int(store.PkgCount) {
-			let uid = uint32(uidx)
-			let modID = store.PkgModID[uidx]
-			let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
-			for fp in driver.PackageFiles(store, uid) {
-				let rel = lintFileRelPath(workDir, modDir, fp)
-				let moved = maps.GetOr(hoisted, filepath.Clean(fp), []lint.Fix{})
-				let fixes = maps.GetOr(fixesByRel, rel, []lint.Fix{}).Concat(moved)
-				if fixes.Len() > 0 {
-					let cur = try readFixFile(fp)
-					let patched = lint.ApplyFixes(cur, fixes)
-					let formatted = fix.FormatIfOrigValid(modcheck.DisplayPath(workDir, fp), cur, patched)
-					if formatted != cur {
-						let disp = modcheck.DisplayPath(workDir, fp)
-						linted = linted.Append(fixChangeItem{File: disp, Note: fixes[0].Rule})
-						if write {
-							try writeFixFile(fp, formatted)
-						}
+		for fp in fixPaths {
+			let moved = maps.GetOr(hoisted, fp, []lint.Fix{})
+			let fixes = maps.GetOr(fixesByFile, fp, []lint.Fix{}).Concat(moved)
+			if fixes.Len() > 0 {
+				let cur = try readFixFile(fp)
+				let patched = lint.ApplyFixes(cur, fixes)
+				let formatted = fix.FormatIfOrigValid(modcheck.DisplayPath(workDir, fp), cur, patched)
+				if formatted != cur {
+					let disp = modcheck.DisplayPath(workDir, fp)
+					linted = linted.Append(fixChangeItem{File: disp, Note: fixes[0].Rule})
+					if write {
+						try writeFixFile(fp, formatted)
 					}
 				}
 			}
@@ -520,6 +560,39 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		Linted:    linted,
 		Remaining: remaining,
 	}
+}
+
+// FixReachesMemberModuleFindings: ergo fix applies a fixable lint finding
+// in a package of a member module, not only of the run's root module. The
+// findings and the files are keyed by one cleaned absolute path (fixAbsKey)
+// over the packages the self-hosted check's lint reaches across module
+// boundaries, so a one-field-key site under /ws/sub is listed by --check
+// as one under the root is, and a plain run rewrites it in place.
+// Mutant it alone kills: cmd-ergo-fix-member-key-root-store-only (a loop
+// that keys its fixes to the root store's packages alone never plans the
+// member file's fix, so neither --check nor the write lists it).
+law FixReachesMemberModuleFindings() {
+	let site = "type Box { Value int }\n\nfunc Get() int {\n\tlet b = Box{Value: 3}\n\tb.Value\n}\n"
+	let mem = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":         "module r\n",
+		"/ws/top/top.ergo":     "func Top() int { 1 }\n",
+		"/ws/sub/ergo.mod":     "module s\n",
+		"/ws/sub/app/app.ergo": site,
+	})
+	let read = func(p string) string {
+		mem.ReadFile(p) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	}
+	let checkRec = io.NewRecorder()
+	let checkCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: checkRec, io.Stderr: checkRec } {
+		RunFix([]string{"--check", "--json"}, "/ws", []string{})
+	}
+	let listed = strings.Contains(checkRec.Text(), "sub/app/app.ergo") && strings.Contains(checkRec.Text(), "one-field-key")
+	let kept = read("/ws/sub/app/app.ergo") == site
+	let writeCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+		RunFix([]string{"--json"}, "/ws", []string{})
+	}
+	let after = read("/ws/sub/app/app.ergo")
+	checkCode == 1 && listed && kept && writeCode == 0 && strings.Contains(after, "Box{3}") && !strings.Contains(after, "Value:")
 }
 
 func applySyntacticAndFormatFixes(disp string, orig string) string fails fixExecError {

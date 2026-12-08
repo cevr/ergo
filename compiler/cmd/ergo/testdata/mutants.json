@@ -357,10 +357,20 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/cmd/ergo/fix_cmd.ergo",
       "decl": "executeFix",
-      "from": "maps.GetOr(fixesByRel, rel, []lint.Fix{}).Concat(moved)",
-      "to": "maps.GetOr(fixesByRel, rel, []lint.Fix{})",
+      "from": "maps.GetOr(fixesByFile, fp, []lint.Fix{}).Concat(moved)",
+      "to": "maps.GetOr(fixesByFile, fp, []lint.Fix{})",
       "rule": "ergo fix applies the duplicate-func moves with the other lint fixes.",
       "killers": ["compiler/cmd/ergo:FixCmdHoistsTheExactDuplicate"]
+    },
+    {
+      "name": "cmd-ergo-fix-member-key-root-store-only",
+      "origin": "wf10 W-SELFHOST-FIX-MEMBER-MODULE-LINT",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\tif loaded.Workspace.Packages.Len() > 0 {",
+      "to": "\t\tif false && loaded.Workspace.Packages.Len() > 0 {",
+      "rule": "The files ergo fix keys its lint fixes to are the workspace's packages, which cross module boundaries as the self-hosted check's lint does, not the root store's alone, which stops at a member module.",
+      "killers": ["compiler/cmd/ergo:law:FixReachesMemberModuleFindings"]
     },
     {
       "name": "fix-skips-table-rows",
