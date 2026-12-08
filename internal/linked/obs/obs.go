@@ -72876,7 +72876,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 5443, Callee: 397, File: 5429, Line: 412, Column: 22},
 	{Func: 5444, Callee: 4875, File: 5429, Line: 422, Column: 14},
 	{Func: 5444, Callee: 225, File: 5429, Line: 426, Column: 18},
-	{Func: 5444, Callee: 25, File: 5429, Line: 426, Column: 49},
+	{Func: 5444, Callee: 25, File: 5429, Line: 426, Column: 51},
 	{Func: 5444, Callee: 679, File: 5429, Line: 432, Column: 11},
 	{Func: 5444, Callee: 307, File: 5429, Line: 432, Column: 26},
 	{Func: 5444, Callee: 4967, File: 5429, Line: 433, Column: 14},
