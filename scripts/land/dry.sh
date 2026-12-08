@@ -106,6 +106,9 @@
 #      law-verdict store off), so the base rerun of a red trial line is a run
 #      made the same way as the trial's, never a replay; the pre-check passes
 #      with one KNOWN line and no REFUSED
+#  29  agree-trigger-on-compiler/check: a docs-only head lands without nb2agree;
+#      heads touching compiler/check, compiler/eval, compiler/nativert,
+#      compiler/objfmt, or compiler/nativeabi each trigger nb2agree
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -121,7 +124,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1163,9 +1166,34 @@ case28() {
   report 28 ok "reach-kept-verdict-does-not-answer: a reach line runs with the law-verdict store off in both arms, so a verdict an earlier run or the trial's own run kept cannot answer for the base's rerun; both are judged red and the line is KNOWN"
 }
 
+case29() {
+  before=$(main_of)
+  # A docs-only head must not trigger nb2agree.
+  h0=$(mkhead dry-29-docs "$before" docs/dry-29.md 'dry 29 docs') || { report 29 fail 'mkhead docs'; return; }
+  out=$(sh "$LAND" run --group d29docs --head "dry-29-docs=$h0" 2>&1)
+  [ $? = 0 ] || { report 29 fail "docs-only land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 29 fail "docs-only: $got"; return; }
+  ! grep -q 'nb2agree' "$T/logs/gd29docs.log" ||
+    { report 29 fail 'docs-only head unexpectedly ran nb2agree'; return; }
+
+  # Each widened front/runtime package must trigger nb2agree.
+  for pkg in compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi; do
+    before=$got
+    tag=$(printf '%s' "$pkg" | tr '/' '-')
+    h=$(mkhead "dry-29-$tag" "$before" "$pkg/dry-29.txt" "dry 29 $pkg") ||
+      { report 29 fail "mkhead $pkg"; return; }
+    out=$(sh "$LAND" run --group "d29-$tag" --head "dry-29-$tag=$h" 2>&1)
+    [ $? = 0 ] || { report 29 fail "$pkg land exit nonzero: $out"; return; }
+    got=$(landed_once "$before") || { report 29 fail "$pkg: $got"; return; }
+    grep -q 'nb2agree' "$T/logs/gd29-$tag.log" ||
+      { report 29 fail "$pkg did not trigger nb2agree"; return; }
+  done
+  report 29 ok "agree-trigger-on-compiler/check: docs-only skips nb2agree; compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, and compiler/nativeabi each trigger nb2agree"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

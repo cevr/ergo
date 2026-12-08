@@ -110,6 +110,11 @@
       "{root}/scripts/land/dry.sh",
       "28"
     ],
+    "dry-29": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "29"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -800,6 +805,17 @@
       "rule": "The base's rerun of a red reach line is a run made the same way as the trial's: both arms run with the law-verdict store off (ERGO_LAWCACHE=off), so a verdict an earlier run, the trial's own check leg, or the trial arm itself kept cannot answer for the base.",
       "killers": [
         "command:dry-28"
+      ]
+    },
+    {
+      "name": "land-agree-trigger-narrows-to-nb2-std",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ] || return 0\n",
+      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
+      "rule": "lander_agree runs nb2agree whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "killers": [
+        "command:dry-29"
       ]
     }
   ]

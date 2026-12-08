@@ -745,11 +745,12 @@ caller_lines() {
   done <"$cl_vf"
 }
 
-# lander_agree runs nb2agree, the longest check, last, when compiler/nb2 or
-# std changed.
+# lander_agree runs nb2agree, the longest check, last, when compiler/nb2, std,
+# compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or
+# compiler/nativeabi changed.
 lander_agree() {
-  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std)" ] || return 0
-  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2 or std touched)'
+  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ] || return 0
+  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
     return 0
