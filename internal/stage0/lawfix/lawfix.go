@@ -86,7 +86,9 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 		return e
 	}
 	fileOf := map[syntax.Decl]*syntax.File{}
+	physical := map[*syntax.File]bool{}
 	for _, f := range files {
+		physical[f] = true
 		for _, d := range f.Decls {
 			fileOf[d] = f
 		}
@@ -118,6 +120,7 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 			rank++
 		}
 	}
+	virtualHome := deriveHomes(pkg, files, physical)
 	type topItem struct {
 		kind        string
 		name        string
@@ -166,9 +169,19 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 			res.Unplaced = append(res.Unplaced, item.kind+" "+item.name)
 			continue
 		}
+		// homeOf is the file of the run a subject belongs to: its own file,
+		// or, for a declaration a content mapper generated into a virtual
+		// __ergo_derive_*.ergo file, the file of the unexpanded `type T
+		// derive ...` that wrote it.
+		homeOf := func(s check.LawSubject) *syntax.File {
+			if f, ok := fileOf[s.Decl]; ok {
+				return f
+			}
+			return virtualHome[s.File].file
+		}
 		stays := false
 		for _, s := range subjects {
-			stays = stays || s.File == from
+			stays = stays || homeOf(s) == from
 		}
 		mv := &Move{Kind: item.kind, Law: item.name, From: from.Name, To: from.Name}
 		byUser[item.decl] = mv
@@ -177,16 +190,20 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 			continue
 		}
 		main := mainSubject(item.name, subjects)
-		// The anchor must be declared in a file of this run. A subject a
-		// content mapper generated lives in a __ergo_derive_*.ergo file the
-		// pass does not edit, so it has no home to move the law to: the law
-		// stays where it is and is reported, never moved to a guessed file.
-		to := fileOf[main.Decl]
+		anchor, to := main.Decl, fileOf[main.Decl]
+		if to == nil {
+			// The anchor is a declaration the content mapper generated: the
+			// law or test goes beside the unexpanded `type T derive ...`
+			// that wrote the type, never to a guessed file.
+			if h, ok := virtualHome[main.File]; ok {
+				anchor, to = h.decl, h.file
+			}
+		}
 		if to == nil {
 			res.Unplaced = append(res.Unplaced, fmt.Sprintf("%s %s is not placed (anchor %s has no file in this run)", item.kind, item.name, declName(main.Decl)))
 			continue
 		}
-		put(main.Decl, item.decl)
+		put(anchor, item.decl)
 		home[item.decl] = to
 		mv.To = to.Name
 	}
@@ -465,6 +482,68 @@ func renameLawsFiles(res *Result, files []*syntax.File, edits map[*syntax.File]*
 }
 
 func isUpper(name string) bool { return name != "" && name[0] >= 'A' && name[0] <= 'Z' }
+
+// deriveHome is the home of a declaration a content mapper generated into
+// a virtual __ergo_derive_*.ergo file: the unexpanded `type T derive ...`
+// declaration in a file of the run that wrote it.
+type deriveHome struct {
+	decl *syntax.TypeDecl
+	file *syntax.File
+}
+
+// deriveHomes maps each file a content mapper generated to the home of the
+// type it expanded, by the derive's recorded target and origin file, so a
+// law or test beside the type stands beside the derive that wrote it
+// (examples/regex/pattern) and never beside the virtual file the pass does
+// not edit. It is empty for a package that expanded no derive.
+func deriveHomes(pkg *check.Package, files []*syntax.File, physical map[*syntax.File]bool) map[*syntax.File]deriveHome {
+	out := map[*syntax.File]deriveHome{}
+	if pkg == nil || pkg.Derive == nil {
+		return out
+	}
+	for _, rec := range pkg.Derive.Records {
+		if rec.Target == "" {
+			continue
+		}
+		td, home := deriveDecl(files, rec)
+		if td == nil {
+			continue
+		}
+		for _, vf := range pkg.Files() {
+			if !physical[vf] && declaresType(vf, rec.Target) {
+				out[vf] = deriveHome{decl: td, file: home}
+			}
+		}
+	}
+	return out
+}
+
+// deriveDecl is the `type T derive ...` declaration of record rec in files,
+// the files of the run, and its file.
+func deriveDecl(files []*syntax.File, rec check.MapperRecord) (*syntax.TypeDecl, *syntax.File) {
+	for _, f := range files {
+		if f.Name != rec.FileName {
+			continue
+		}
+		for _, d := range f.Decls {
+			if td, ok := d.(*syntax.TypeDecl); ok && td.Derive != nil && td.Name != nil && td.Name.Name == rec.Target {
+				return td, f
+			}
+		}
+	}
+	return nil, nil
+}
+
+// declaresType reports whether file declares the type named name (the body a
+// content mapper wrote, which has no derive clause of its own).
+func declaresType(file *syntax.File, name string) bool {
+	for _, d := range file.Decls {
+		if td, ok := d.(*syntax.TypeDecl); ok && td.Derive == nil && td.Name != nil && td.Name.Name == name {
+			return true
+		}
+	}
+	return false
+}
 
 // mainSubject is the subject a law or test is named for: of the subjects
 // whose name occurs in the declaration's name, the one that occurs first

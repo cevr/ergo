@@ -660,34 +660,92 @@ func plan(payload string) content.Plan {
 }
 `
 
-// TestLawFixAnchorWithoutAFile is the smallest repro of the panic ergo fix
-// met on examples/regex (pattern_test.ergo): every subject of a test is a
-// declaration a content mapper generated in a __ergo_derive_*.ergo file,
-// which is not a file of the run, yet Plan took the generated declaration
-// as the test's anchor and dereferenced the file it has no entry in
-// (lawfix.go:269). The test stays where it is and the report says it is not
-// placed, naming the anchor; it never guesses a file. Mutant:
-// lawfix-anchor-without-file (the nil check removed).
-func TestLawFixAnchorWithoutAFile(t *testing.T) {
-	srcs := map[string]string{
-		"date.ergo":  mapperDecl + "\ntype Date derive plan(\"a\")\n",
-		"tests.ergo": "test DateRun {\n\tassert Date.Run() == 1\n}\n",
-	}
-	pkg, files, ds := checkSources(t, srcs)
-	for _, d := range ds {
-		if d.Code != check.CodeLawPlace {
-			t.Fatalf("the package does not check: %v\n%s", ds, dump(srcs))
+// TestPlacesBesideDeriveAnchor is the smallest repro of what ergo fix
+// reported on examples/regex/pattern (pattern_test.ergo): every subject of
+// a test is a declaration a content mapper generated into a virtual
+// __ergo_derive_*.ergo file, so the test was "not placed (anchor ... has no
+// file in this run)", even when it already stood beside the `type T derive
+// ...` declaration that wrote its type. The anchor maps back to the
+// derive's file: a test already there stays, and one elsewhere moves beside
+// the derive. Mutant (mutants.json): lawfix-derive-anchor-unplaced.
+func TestPlacesBesideDeriveAnchor(t *testing.T) {
+	// plan("a") generates `func Run(q Date) int` on the derived type, so a
+	// test can name the type (Date), call it (Date.Run) or name the function
+	// alone (Run).
+	derive := mapperDecl + "\ntype Date derive plan(\"a\")\n"
+	checkIt := func(t *testing.T, srcs map[string]string) (*check.Package, []*syntax.File) {
+		t.Helper()
+		pkg, files, ds := checkSources(t, srcs)
+		for _, d := range ds {
+			if d.Code != check.CodeLawPlace {
+				t.Fatalf("the package does not check: %v\n%s", ds, dump(srcs))
+			}
 		}
+		return pkg, files
 	}
-	res, err := Plan(pkg, files)
-	if err != nil {
-		t.Fatal(err)
+
+	t.Run("a test elsewhere moves beside the derive", func(t *testing.T) {
+		srcs := map[string]string{
+			"date.ergo":  derive,
+			"tests.ergo": "test RunReturnsOne {\n\tassert Date.Run() == 1\n}\n",
+		}
+		pkg, files := checkIt(t, srcs)
+		res, err := Plan(pkg, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Unplaced) != 0 {
+			t.Errorf("res.Unplaced = %v, want none: the anchor is the derive's type in date.ergo", res.Unplaced)
+		}
+		out := applyPlan(srcs, res)
+		_, after, ds := checkSources(t, out)
+		if len(ds) > 0 {
+			t.Fatalf("the fixed package has diagnostics: %v\n%s", ds, dump(out))
+		}
+		if got := declsByFile(after)["RunReturnsOne"]; got != "date.ergo" {
+			t.Errorf("test RunReturnsOne is in %q, want date.ergo\n%s", got, dump(out))
+		}
+	})
+
+	t.Run("a test beside its derive stays", func(t *testing.T) {
+		srcs := map[string]string{
+			"pattern_test.ergo": derive + "\ntest DateRun {\n\tassert Date.Run() == 1\n}\n",
+		}
+		pkg, files := checkIt(t, srcs)
+		res, err := Plan(pkg, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Unplaced) != 0 {
+			t.Errorf("res.Unplaced = %v, want none: the test stands beside the derive in pattern_test.ergo", res.Unplaced)
+		}
+		if len(res.Moves) != 0 {
+			t.Errorf("a test beside its derive was moved: %v", res.Moves)
+		}
+		out := applyPlan(srcs, res)
+		_, after, ds := checkSources(t, out)
+		if len(ds) > 0 {
+			t.Fatalf("the fixed package has diagnostics: %v\n%s", ds, dump(out))
+		}
+		at := declsByFile(after)
+		if at["DateRun"] == "" || at["DateRun"] != at["Date"] {
+			t.Errorf("test DateRun is in %q, want the derive type Date's file %q\n%s", at["DateRun"], at["Date"], dump(out))
+		}
+	})
+}
+
+// applyPlan is srcs with the plan's edits applied: each changed file replaced
+// by its new text and each deleted file removed.
+func applyPlan(srcs map[string]string, res Result) map[string]string {
+	out := map[string]string{}
+	for n, s := range srcs {
+		out[n] = s
 	}
-	if len(res.Files) != 0 || len(res.Deleted) != 0 {
-		t.Errorf("a test whose anchor has no file was moved: files=%v deleted=%v", res.Files, res.Deleted)
+	for _, n := range res.Deleted {
+		delete(out, n)
 	}
-	want := "test DateRun is not placed (anchor Date has no file in this run)"
-	if !slices.Contains(res.Unplaced, want) {
-		t.Errorf("res.Unplaced = %v, want %q", res.Unplaced, want)
+	for n, s := range res.Files {
+		out[n] = s
 	}
+	return out
 }
