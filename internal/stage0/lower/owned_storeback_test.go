@@ -79,6 +79,10 @@ func main() needs Console {
 // store-back keeps the copy, and the values are the evaluator's (with no
 // copy, b.Items[0] = 9 wrote base too: "9 9"). Mutant
 // (mutants.json): lower-owned-storeback-never-copy.
+//
+// Its native subtest builds Go because only the run program shows that
+// the lowered values are the evaluator's; the copy itself is checked in
+// process on the copy report.
 func TestOwnedStoreBackCopiesASharedResult(t *testing.T) {
 	const src = `type Bag { Items []int }
 
