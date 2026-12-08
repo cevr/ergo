@@ -74,34 +74,36 @@ func main() needs Console {
 }
 
 // TestOwnedStoreBackCopiesASharedResult is the other direction: an owned
-// body that may return a value it did not own (a field of a by-value
-// parameter that the caller still reads) is not fresh, so its store-back
-// keeps the copy, and the values are the evaluator's. Mutant
+// body that may return a value it did not own (a package let, which every
+// operand being handed over does not make fresh) is not fresh, so its
+// store-back keeps the copy, and the values are the evaluator's (with no
+// copy, b.Items[0] = 9 wrote base too: "9 9"). Mutant
 // (mutants.json): lower-owned-storeback-never-copy.
 func TestOwnedStoreBackCopiesASharedResult(t *testing.T) {
 	const src = `type Bag { Items []int }
 
-func pick(xs []int, h Bag) []int {
+let base = []int{5, 6}
+
+func pick(xs []int) []int {
 	let mut s = xs
 	s = s.Append(1)
 	if len(s) > 100 {
 		return s
 	}
-	h.Items
+	base
 }
 
 func main() needs Console {
-	let h = Bag{Items: []int{5, 6}}
 	let mut b = Bag{Items: []int{1, 2}}
-	b.Items = pick(b.Items, h)
+	b.Items = pick(b.Items)
 	b.Items[0] = 9
-	Console.Println("\(b.Items[0]) \(h.Items[0])")
+	Console.Println("\(b.Items[0]) \(base[0])")
 }
 `
 	const want = "9 5\n"
 	prog := mustLower(t, "owned_storeback_shared", src)
-	if handed, copies := storeBackSites(t, src, 15); !handed || len(copies) == 0 {
-		t.Errorf("b.Items = pick(b.Items, h): handed over %v, copies %q; want handed over and a copy of the result", handed, copies)
+	if handed, copies := storeBackSites(t, src, 16); !handed || len(copies) == 0 {
+		t.Errorf("b.Items = pick(b.Items): handed over %v, copies %q; want handed over and a copy of the result", handed, copies)
 	}
 	got, err := eval.RunMain(prog.pkg, eval.DefaultBudget(), eval.Process{})
 	if err != nil || got.Status != 0 || got.Stdout != want {
