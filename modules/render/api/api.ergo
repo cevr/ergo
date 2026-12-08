@@ -35,13 +35,13 @@ type Shown { Id string, Kind Kind, Depth int, Shown uiscene.Rect }
 // Api is the render engine.
 type Api {
 	// Frame paints a scene into a frame of the size asked.
-	Frame(d Draw) Picture fails raster.InvalidSize,
+	Frame(draw Draw) Picture fails raster.InvalidSize,
 	// HitTest is the node that paints a pixel of the frame last, and the
 	// part of it shown, or none when no node paints it.
-	HitTest(p Pixel) option.Option[query.Hit] fails raster.InvalidSize,
+	HitTest(pixel Pixel) option.Option[query.Hit] fails raster.InvalidSize,
 	// Tree is every node of a scene in paint order, each with its kind,
 	// its depth and the bounds the frame shows of it.
-	Tree(d Draw) []Shown fails raster.InvalidSize,
+	Tree(draw Draw) []Shown fails raster.InvalidSize,
 
 	// FrameIsTheSize: a frame is as wide and as high as asked, with four
 	// bytes a pixel.
