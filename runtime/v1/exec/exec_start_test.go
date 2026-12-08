@@ -424,7 +424,34 @@ steps:
 				ExecWaitFor("waitfor", stopped, &countSleeper{}, r, time.Hour)
 			}()
 			sl := &countSleeper{}
-			code, err := ExecWaitFor("waitfor", task, sl, r, time.Hour)
+			var code int
+			var err error
+			waitforDone := make(chan struct{})
+			go func() {
+				defer close(waitforDone)
+				code, err = ExecWaitFor("waitfor", task, sl, r, time.Hour)
+			}()
+			if c.grace && c.ignoreTerm {
+				// The model's grace timer is fed by the ending below. A WaitFor
+				// that ended the program instead (a defect: an expired deadline
+				// leaves a running program alone) would wait for that grace
+				// inside a masked release, so give it the grace it asks for;
+				// the checks below then fail the outcome, which is the point.
+				select {
+				case graceUp <- time.Time{}:
+				case <-waitforDone:
+				}
+			}
+			<-waitforDone
+			if !ended {
+				// The event the rule names, not a wait: a program whose WaitFor
+				// expired is still running when the call returns.
+				select {
+				case <-p.exited():
+					fail("waitfor ended a program that was running")
+				default:
+				}
+			}
 			switch {
 			case ended && (err != nil || code != want || sl.armed() != 0):
 				fail(fmt.Sprintf("waitfor after exit %d: %d, %v, %d deadlines armed; want the status, no failure, none armed", want, code, err, sl.armed()))
