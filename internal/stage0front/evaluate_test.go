@@ -304,11 +304,17 @@ func TestCheckEvalRunnerModel(t *testing.T) {
 			}
 		}
 
-		// A cut of either budget, which bounds the initializer and each
-		// obligation apart: an obligation that needs more is incomplete,
-		// the others keep the full run's records. need is each record's
-		// least need of the cut axis, -1 when it does not run; init is
-		// the initializer's.
+		// A cut of either budget. A byte cut bounds the initializer and
+		// each obligation apart: an obligation that needs more is
+		// incomplete, the others keep the full run's records. A step cut
+		// bounds the initializers under their own bound and then the
+		// obligations after them with one package pool (eval.Run, the
+		// self-hosted compiler/testexec/evaluate.ergo): an obligation whose
+		// need fits what the pool has left keeps the full run's record,
+		// one that does not is incomplete, and what each spends leaves the
+		// pool for the next (one step once it is spent). need is each
+		// record's least need of the cut axis, -1 when it does not run;
+		// init is the initializer's.
 		padBytes := func(n int) int64 { return int64(n) * int64(n+1) / 2 }
 		b := eval.DefaultBudget()
 		axis := "steps"
@@ -369,16 +375,25 @@ func TestCheckEvalRunnerModel(t *testing.T) {
 		if init > limit {
 			ok = ok && initStopped
 		}
+		left := int64(0)
+		var spent int64
+		if axis == "steps" {
+			left = limit
+		}
 		for i := 0; ok && init <= limit && !(axis == "bytes" && initStopped) && i < len(cs); i++ {
+			stage := limit
+			if axis == "steps" {
+				stage = max(1, left)
+			}
 			switch {
-			case need[i] > limit && want[i] == "refuted" && cs[i] == "refuted":
+			case need[i] > stage && want[i] == "refuted" && cs[i] == "refuted":
 				// The cut fell in its shrink, after the drawn case
 				// refuted it: a counterexample is a refutation whatever
 				// the shrink's budget (EVAL-SHRINK-REFUTED, 765), so it
 				// stays refuted, with its replay, and never passes.
 				kept = true
 				ok = cut.Obligations[i].Replay != ""
-			case need[i] > limit:
+			case need[i] > stage:
 				ok = cs[i] == "incomplete"
 			case want[i] == "skipped" && cs[i] == "incomplete":
 				// A skipped test runs its pad before it reaches the Go
@@ -389,13 +404,20 @@ func TestCheckEvalRunnerModel(t *testing.T) {
 			default:
 				ok = cs[i] == want[i]
 			}
+			if axis == "steps" && i < len(cut.Obligations) {
+				// The pool is what the run says it spent: an incomplete
+				// obligation may stop before its limit, and the next gets
+				// what is left (one step once the pool is spent).
+				spent += cut.Obligations[i].Steps
+				left = max(1, limit-spent)
+			}
 			if ok && cs[i] != want[i] && want[i] == "defect" {
 				break // a stopped defect lets the records after it run
 			}
 		}
 		ok = ok && (slices.Contains(cs, "incomplete") || kept)
 		if !ok || cut.Status != modelSummary(cs) || cut.Status == "passed" {
-			fail("a %s cut (%+v): runner %v (%s), want the full run's %v with an incomplete record for each obligation that needs more than %d (initializer needs %d, obligations %v)", axis, b, cs, cut.Status, want, limit, init, need)
+			fail("a %s cut (%+v): runner %v (%s), want the full run's %v with an incomplete record for each obligation the budget cannot pay for (cut %d, initializer needs %d, obligations %v)", axis, b, cs, cut.Status, want, limit, init, need)
 		}
 		for _, o := range cut.Obligations {
 			if o.Steps > cut.StepsLimit*int64(max(1, o.TotalCases)) {
