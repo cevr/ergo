@@ -80,6 +80,16 @@
       "{root}/scripts/land/dry.sh",
       "22"
     ],
+    "dry-23": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "23"
+    ],
+    "dry-24": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "24"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -681,6 +691,39 @@
       "killers": [
         "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
         "command:dry-22"
+      ]
+    },
+    {
+      "name": "land-reach-checkout-skipped",
+      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
+      "file": "scripts/land/land.sh",
+      "from": "    git clone -q --shared --no-checkout \"$HUB\" \"$rc_tree\" &&\n      git -C \"$rc_tree\" checkout -q --detach \"$2\" ||\n",
+      "to": "    mkdir \"$rc_tree\" ||\n",
+      "rule": "The reach lines run on a scratch checkout of the trial: a shared clone at the trial commit, a git tree with the head's files (the residue guard reads the tracked tree), never an empty folder.",
+      "killers": [
+        "command:dry-23"
+      ]
+    },
+    {
+      "name": "land-mode-capture-stderr",
+      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
+      "file": "scripts/land/land.sh",
+      "from": "  dm_tree=$(batch_tree \"$1\" \"$2\") || { echo \"MODE FAILED (trial merge)\" >&2; return 2; }\n",
+      "to": "  dm_tree=$(batch_tree \"$1\" \"$2\" 2>&1) || { echo \"MODE FAILED (trial merge): $dm_tree\" >&2; return 2; }\n",
+      "rule": "The derived mode is taken from the trial merge's tree hash alone: a merge driver's report on standard error goes to the log, never into a ref.",
+      "killers": [
+        "command:dry-24"
+      ]
+    },
+    {
+      "name": "land-reach-checks-testdata",
+      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif d == \".\" || inTestdata(d) {",
+      "to": "\t\tif d == \".\" {",
+      "rule": "testdata holds fixture programs, not a package: a fixture folder is never checked as one, so a landing that edits a fixture is not refused by ergo check's diagnostics.",
+      "killers": [
+        "scripts/land/reach:TestReachTableAndImporterClosure"
       ]
     }
   ]

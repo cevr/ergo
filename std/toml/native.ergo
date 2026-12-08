@@ -743,3 +743,534 @@ func parseBody(text string, maxBytes int, maxDepth int) string fails Malformed {
 	let out = jsonOf(p, root, []byte{})
 	out.Text()
 }
+
+type jsonCheck { s string, i int, max int, why string }
+
+func jcFail(v mut jsonCheck, why string) bool {
+	if v.why == "" {
+		v.why = why
+	}
+	false
+}
+
+func jcWS(v mut jsonCheck) {
+	for v.i < v.s.Len() {
+		let c = v.s[v.i]
+		if c == byte(' ') || c == byte('\t') || c == byte('\n') || c == byte('\r') {
+			v.i = v.i + 1
+		} else {
+			return
+		}
+	}
+}
+
+func hexVal(c byte) int {
+	if c >= byte('0') && c <= byte('9') {
+		return int(c - byte('0'))
+	}
+	if c >= byte('a') && c <= byte('f') {
+		return int(c-byte('a')) + 10
+	}
+	if c >= byte('A') && c <= byte('F') {
+		return int(c-byte('A')) + 10
+	}
+	-1
+}
+
+func jcDigits(v mut jsonCheck) int {
+	let mut n = 0
+	for v.i < v.s.Len() && v.s[v.i] >= byte('0') && v.s[v.i] <= byte('9') {
+		v.i = v.i + 1
+		n = n + 1
+	}
+	n
+}
+
+func jcNum(v mut jsonCheck) bool {
+	if v.s[v.i] == byte('-') {
+		v.i = v.i + 1
+	}
+	if v.i < v.s.Len() && v.s[v.i] == byte('0') {
+		v.i = v.i + 1
+	} else if jcDigits(v) == 0 {
+		return jcFail(v, "a number with no digits")
+	}
+	if v.i < v.s.Len() && v.s[v.i] == byte('.') {
+		v.i = v.i + 1
+		if jcDigits(v) == 0 {
+			return jcFail(v, "no digits after a decimal point")
+		}
+	}
+	if v.i < v.s.Len() && (v.s[v.i] == byte('e') || v.s[v.i] == byte('E')) {
+		v.i = v.i + 1
+		if v.i < v.s.Len() && (v.s[v.i] == byte('+') || v.s[v.i] == byte('-')) {
+			v.i = v.i + 1
+		}
+		if jcDigits(v) == 0 {
+			return jcFail(v, "no digits in an exponent")
+		}
+	}
+	true
+}
+
+func jcStr(v mut jsonCheck) bool {
+	v.i = v.i + 1
+	for v.i < v.s.Len() {
+		let c = v.s[v.i]
+		if c == byte('"') {
+			v.i = v.i + 1
+			return true
+		}
+		if c == byte('\\') {
+			v.i = v.i + 1
+			if v.i >= v.s.Len() {
+				return jcFail(v, "the text ends inside a string")
+			}
+			let e = v.s[v.i]
+			if e == byte('"') || e == byte('\\') || e == byte('/') || e == byte('b') || e == byte('f') || e == byte('n') || e == byte('r') || e == byte('t') {
+				v.i = v.i + 1
+			} else if e == byte('u') {
+				if v.s.Len()-v.i < 5 {
+					return jcFail(v, "a short \\u escape")
+				}
+				for k in 1..5 {
+					if hexVal(v.s[v.i+k]) < 0 {
+						v.i = v.i + k
+						return jcFail(v, "a \\u escape that is not hexadecimal")
+					}
+				}
+				v.i = v.i + 5
+			} else {
+				return jcFail(v, "an invalid escape")
+			}
+		} else if c < byte(0x20) {
+			return jcFail(v, "a control byte inside a string")
+		} else {
+			v.i = v.i + 1
+		}
+	}
+	jcFail(v, "the text ends inside a string")
+}
+
+func jcLit(v mut jsonCheck, word string) bool {
+	if v.s.Len()-v.i < word.Len() || v.s.Slice(v.i, v.i+word.Len()) != word {
+		return jcFail(v, "an invalid literal")
+	}
+	v.i = v.i + word.Len()
+	true
+}
+
+func jcValue(v mut jsonCheck, depth int) bool {
+	if v.i >= v.s.Len() {
+		return jcFail(v, "the text ends before a value")
+	}
+	let c = v.s[v.i]
+	if c == byte('{') || c == byte('[') {
+		if depth >= v.max {
+			return jcFail(v, "nesting deeper than MaxDepth "+strconv.Itoa(v.max))
+		}
+		return jcContainer(v, depth)
+	}
+	if c == byte('"') {
+		return jcStr(v)
+	}
+	if c == byte('t') {
+		return jcLit(v, "true")
+	}
+	if c == byte('f') {
+		return jcLit(v, "false")
+	}
+	if c == byte('n') {
+		return jcLit(v, "null")
+	}
+	if c == byte('-') || (c >= byte('0') && c <= byte('9')) {
+		return jcNum(v)
+	}
+	let d = utf8.DecodeRuneInString(v.s.Slice(v.i, v.s.Len()))
+	jcFail(v, "an unexpected "+strconv.Quote(v.s.Slice(v.i, v.i+d.Size))+" where a value belongs")
+}
+
+func jcContainer(v mut jsonCheck, depth int) bool {
+	let open = v.s[v.i]
+	let closer = if open == byte('{') { byte('}') } else { byte(']') }
+	v.i = v.i + 1
+	jcWS(v)
+	if v.i < v.s.Len() && v.s[v.i] == closer {
+		v.i = v.i + 1
+		return true
+	}
+	for {
+		if open == byte('{') {
+			if v.i >= v.s.Len() || v.s[v.i] != byte('"') {
+				return jcFail(v, "an object key that is not a string")
+			}
+			if !jcStr(v) {
+				return false
+			}
+			jcWS(v)
+			if v.i >= v.s.Len() || v.s[v.i] != byte(':') {
+				return jcFail(v, "no colon after an object key")
+			}
+			v.i = v.i + 1
+			jcWS(v)
+		}
+		if !jcValue(v, depth+1) {
+			return false
+		}
+		jcWS(v)
+		if v.i >= v.s.Len() {
+			return jcFail(v, "the text ends inside a list or object")
+		}
+		let sep = v.s[v.i]
+		if sep == byte(',') {
+			v.i = v.i + 1
+			jcWS(v)
+		} else if sep == closer {
+			v.i = v.i + 1
+			return true
+		} else {
+			return jcFail(v, "no comma or closing bracket")
+		}
+	}
+}
+
+func validateJSONText(text string) fails Unrepresentable {
+	let mut v = jsonCheck{s: text, i: 0, max: 10000, why: ""}
+	jcWS(&v)
+	if !jcValue(&v, 0) {
+		fail Unrepresentable{Key: "", Reason: "the text is not JSON: json: " + v.why + " at offset " + strconv.Itoa(v.i)}
+	}
+	jcWS(&v)
+	if v.i < text.Len() {
+		fail Unrepresentable{Key: "", Reason: "the text is not JSON: json: text after the value at offset " + strconv.Itoa(v.i)}
+	}
+}
+
+type tomlEncNode { kind int, atom string, keys []string, parts []int }
+
+type tomlEncCursor { s string, i int, nodes []tomlEncNode }
+
+func encWS(c mut tomlEncCursor) {
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if ch == byte(' ') || ch == byte('\t') || ch == byte('\n') || ch == byte('\r') {
+			c.i = c.i + 1
+		} else {
+			return
+		}
+	}
+}
+
+func encHex4(c mut tomlEncCursor) int {
+	let v = (hexVal(c.s[c.i]) << 12) | (hexVal(c.s[c.i+1]) << 8) | (hexVal(c.s[c.i+2]) << 4) | hexVal(c.s[c.i+3])
+	c.i = c.i + 4
+	v
+}
+
+func encReadStr(c mut tomlEncCursor) string {
+	c.i = c.i + 1
+	let start = c.i
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if ch == byte('"') {
+			let out = c.s.Slice(start, c.i)
+			c.i = c.i + 1
+			return out
+		}
+		if ch == byte('\\') {
+			break
+		}
+		c.i = c.i + 1
+	}
+	let mut b = MakeSlice[byte](c.i - start + 8)
+	b = b.AppendString(c.s.Slice(start, c.i))
+	for c.i < c.s.Len() {
+		let ch = c.s[c.i]
+		if ch == byte('"') {
+			c.i = c.i + 1
+			return b.Text()
+		}
+		if ch == byte('\\') {
+			c.i = c.i + 1
+			let e = c.s[c.i]
+			c.i = c.i + 1
+			if e == byte('b') {
+				b = b.Append(byte('\b'))
+			} else if e == byte('f') {
+				b = b.Append(byte('\f'))
+			} else if e == byte('n') {
+				b = b.Append(byte('\n'))
+			} else if e == byte('r') {
+				b = b.Append(byte('\r'))
+			} else if e == byte('t') {
+				b = b.Append(byte('\t'))
+			} else if e == byte('u') {
+				let mut r = encHex4(c)
+				if r >= 0xD800 && r < 0xDC00 && c.s.Len()-c.i >= 6 && c.s[c.i] == byte('\\') && c.s[c.i+1] == byte('u') {
+					let save = c.i
+					c.i = c.i + 2
+					let r2 = encHex4(c)
+					if r2 >= 0xDC00 && r2 < 0xE000 {
+						r = ((r - 0xD800) << 10) + (r2 - 0xDC00) + 0x10000
+					} else {
+						c.i = save
+					}
+				}
+				if r >= 0xDC80 && r <= 0xDCFF {
+					b = b.Append(byte(r - 0xDC00))
+				} else if r >= 0xD800 && r < 0xE000 {
+					b = utf8.AppendRune(b, rune(0xFFFD))
+				} else {
+					b = utf8.AppendRune(b, rune(r))
+				}
+			} else {
+				b = b.Append(e)
+			}
+		} else {
+			b = b.Append(ch)
+			c.i = c.i + 1
+		}
+	}
+	b.Text()
+}
+
+func encQuote(s string) (string, bool) {
+	if !utf8.ValidString(s) {
+		return ("", false)
+	}
+	let digits = "0123456789abcdef"
+	let mut b = MakeSlice[byte](s.Len() + 2)
+	b = b.Append(byte('"'))
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let r = d.Rune
+		if r == rune('"') {
+			b = b.AppendString("\\\"")
+		} else if r == rune('\\') {
+			b = b.AppendString("\\\\")
+		} else if r == rune('\n') {
+			b = b.AppendString("\\n")
+		} else if r == rune('\t') {
+			b = b.AppendString("\\t")
+		} else if r == rune('\r') {
+			b = b.AppendString("\\r")
+		} else if r < rune(0x20) || r == rune(0x7f) {
+			let v = int(r)
+			b = b.AppendString("\\u00").Append(digits[v>>4]).Append(digits[v&0xf])
+		} else {
+			b = b.AppendString(s.Slice(i, i+d.Size))
+		}
+		i = i + d.Size
+	}
+	b = b.Append(byte('"'))
+	(b.Text(), true)
+}
+
+func encBareKey(k string) bool {
+	if k == "" {
+		return false
+	}
+	for i in 0..k.Len() {
+		let c = k[i]
+		let ok = (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('0') && c <= byte('9')) || c == byte('_') || c == byte('-')
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+func encKey(k string) string {
+	if encBareKey(k) {
+		return k
+	}
+	let (q, _) = encQuote(k)
+	q
+}
+
+func encParse(c mut tomlEncCursor, path string) int fails Unrepresentable {
+	encWS(c)
+	let ch = c.s[c.i]
+	if ch == byte('n') {
+		c.i = c.i + 4
+		fail Unrepresentable{Key: path, Reason: "TOML has no null"}
+	}
+	if ch == byte('t') {
+		c.i = c.i + 4
+		let idx = c.nodes.Len()
+		c.nodes = c.nodes.Append(tomlEncNode{kind: 0, atom: "true", keys: []string{}, parts: []int{}})
+		return idx
+	}
+	if ch == byte('f') {
+		c.i = c.i + 5
+		let idx = c.nodes.Len()
+		c.nodes = c.nodes.Append(tomlEncNode{kind: 0, atom: "false", keys: []string{}, parts: []int{}})
+		return idx
+	}
+	if ch == byte('"') {
+		let s = encReadStr(c)
+		let (q, ok) = encQuote(s)
+		if !ok {
+			fail Unrepresentable{Key: path, Reason: "the text is not UTF-8"}
+		}
+		let idx = c.nodes.Len()
+		c.nodes = c.nodes.Append(tomlEncNode{kind: 0, atom: q, keys: []string{}, parts: []int{}})
+		return idx
+	}
+	if ch == byte('[') {
+		c.i = c.i + 1
+		encWS(c)
+		let mut parts = []int{}
+		let mut idx = 0
+		for c.i < c.s.Len() && c.s[c.i] != byte(']') {
+			parts = parts.Append(try encParse(c, path+"["+strconv.Itoa(idx)+"]"))
+			idx = idx + 1
+			encWS(c)
+			if c.i < c.s.Len() && c.s[c.i] == byte(',') {
+				c.i = c.i + 1
+				encWS(c)
+			}
+		}
+		c.i = c.i + 1
+		let out = c.nodes.Len()
+		c.nodes = c.nodes.Append(tomlEncNode{kind: 1, atom: "", keys: []string{}, parts: parts})
+		return out
+	}
+	if ch == byte('{') {
+		c.i = c.i + 1
+		encWS(c)
+		let mut keys = []string{}
+		let mut parts = []int{}
+		for c.i < c.s.Len() && c.s[c.i] != byte('}') {
+			let k = encReadStr(c)
+			let kp = if path == "" { k } else { path + "." + k }
+			for have in keys {
+				if have == k {
+					fail Unrepresentable{Key: kp, Reason: "the key is repeated"}
+				}
+			}
+			let (_, ok) = encQuote(k)
+			if !ok {
+				fail Unrepresentable{Key: kp, Reason: "the key is not UTF-8"}
+			}
+			encWS(c)
+			c.i = c.i + 1
+			let p = try encParse(c, kp)
+			keys = keys.Append(k)
+			parts = parts.Append(p)
+			encWS(c)
+			if c.i < c.s.Len() && c.s[c.i] == byte(',') {
+				c.i = c.i + 1
+				encWS(c)
+			}
+		}
+		c.i = c.i + 1
+		let out = c.nodes.Len()
+		c.nodes = c.nodes.Append(tomlEncNode{kind: 2, atom: "", keys: keys, parts: parts})
+		return out
+	}
+	let start = c.i
+	for c.i < c.s.Len() {
+		let b = c.s[c.i]
+		let ok = (b >= byte('0') && b <= byte('9')) || b == byte('-') || b == byte('+') || b == byte('.') || b == byte('e') || b == byte('E')
+		if !ok {
+			break
+		}
+		c.i = c.i + 1
+	}
+	let n = c.s.Slice(start, c.i)
+	if !strings.Contains(n, ".") && !strings.Contains(n, "e") && !strings.Contains(n, "E") {
+		let _ = strconv.ParseInt(n, 10, 64) catch { case strconv.Malformed | strconv.OutOfRange: fail Unrepresentable{Key: path, Reason: "the integer " + n + " is outside TOML's 64 bits"} }
+	}
+	let out = c.nodes.Len()
+	c.nodes = c.nodes.Append(tomlEncNode{kind: 0, atom: n, keys: []string{}, parts: []int{}})
+	out
+}
+
+func writeEncInline(nodes []tomlEncNode, idx int, out []byte) []byte {
+	let e = nodes[idx]
+	if e.kind == 0 {
+		return out.AppendString(e.atom)
+	}
+	if e.kind == 1 {
+		let mut b = out.Append(byte('['))
+		for i, p in e.parts {
+			if i > 0 {
+				b = b.AppendString(", ")
+			}
+			b = writeEncInline(nodes, p, b)
+		}
+		return b.Append(byte(']'))
+	}
+	let mut b = out.Append(byte('{'))
+	for i, p in e.parts {
+		if i > 0 {
+			b = b.Append(byte(','))
+		}
+		b = b.AppendString(" " + encKey(e.keys[i]) + " = ")
+		b = writeEncInline(nodes, p, b)
+	}
+	if e.parts.Len() > 0 {
+		b = b.Append(byte(' '))
+	}
+	b.Append(byte('}'))
+}
+
+func writeEncTable(nodes []tomlEncNode, idx int, path []string, out []byte) []byte {
+	let e = nodes[idx]
+	let mut b = out
+	for i, p in e.parts {
+		if nodes[p].kind == 2 {
+			continue
+		}
+		b = b.AppendString(encKey(e.keys[i]) + " = ")
+		b = writeEncInline(nodes, p, b)
+		b = b.Append(byte('\n'))
+	}
+	for i, p in e.parts {
+		if nodes[p].kind != 2 {
+			continue
+		}
+		let sub = path.Clone().Append(e.keys[i])
+		if b.Len() > 0 {
+			b = b.Append(byte('\n'))
+		}
+		let mut hs = MakeSlice[string](sub.Len())
+		for k in sub {
+			hs = hs.Append(encKey(k))
+		}
+		b = b.AppendString("[" + strings.Join(hs, ".") + "]\n")
+		b = writeEncTable(nodes, p, sub, b)
+	}
+	b
+}
+
+// fromJSONBody is TOMLFromJSON's body on the native route: validates JSON
+// and writes TOML 1.0 matching runtime/v1/toml_encode.go.
+func fromJSONBody(text string) string fails Unrepresentable {
+	try validateJSONText(text)
+	let mut c = tomlEncCursor{s: text, i: 0, nodes: []tomlEncNode{}}
+	let root = try encParse(&c, "")
+	if c.nodes[root].kind != 2 {
+		fail Unrepresentable{Key: "", Reason: "the root is not a table"}
+	}
+	writeEncTable(c.nodes, root, []string{}, []byte{}).Text()
+}
+
+func encOutcome(f func() string fails Unrepresentable) string {
+	let t = f() catch { case Unrepresentable as e: return "fail " + e.Key + "|" + e.Reason }
+	"ok " + t
+}
+
+// FromJSONAgreesWithGo: fromJSONBody matches TOMLFromJSON on encoded
+// shelf values, arbitrary texts, and TOML/JSON failure boundaries.
+law FromJSONAgreesWithGo(v shelf, raw string) {
+	let encoded = json.Encode(json.Codec[shelf]{MaxBytes: 0, MaxDepth: 0}, v)
+	assert encOutcome(func() string fails Unrepresentable { try fromJSONBody(encoded) }) == encOutcome(func() string fails Unrepresentable { try fromJSON(encoded) })
+	assert encOutcome(func() string fails Unrepresentable { try fromJSONBody(raw) }) == encOutcome(func() string fails Unrepresentable { try fromJSON(raw) })
+	for cand in []string{"", "null", "[]", "{}", "{\"a\":null}", "{\"a\":9223372036854775808}", "{\"a\":\"\\udc80\"}", "{\"a\":\"\\ud83d\\ude00\"}", "{\"a\":\"\\ud800\"}", "{\"a\":1,\"a\":2}", "{\"a\":{\"b\":1},\"c\":2}", "{\"a\":[{\"x\":1},{}]}", "{\"\":1,\"a b\":\"hi\\n\\u007f\"}"} {
+		assert encOutcome(func() string fails Unrepresentable { try fromJSONBody(cand) }) == encOutcome(func() string fails Unrepresentable { try fromJSON(cand) })
+	}
+	true
+}

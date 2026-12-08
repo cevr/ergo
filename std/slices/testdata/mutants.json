@@ -6,8 +6,8 @@
       "origin": "wf10 STD-HOIST-DUPLICATES-R2 (moved from examples/kvstore test SortedMeansStrictlyAscending)",
       "file": "std/slices/slices.ergo",
       "decl": "IsStrictlySorted",
-      "from": "\t\tif xs[i-1] >= xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n// IsStrictlySortedIsSortedDeduped",
-      "to": "\t\tif xs[i-1] > xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n// IsStrictlySortedIsSortedDeduped",
+      "from": "\t\tif xs[i-1] >= xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
+      "to": "\t\tif xs[i-1] > xs[i] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
       "rule": "A slice with an element twice is not strictly sorted.",
       "killers": [
         "std/slices:law:IsStrictlySortedIsSortedDeduped"
@@ -76,6 +76,18 @@
       "rule": "reverseBody keeps every element of xs, the first one last.",
       "killers": [
         "std/slices:law:ReverseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-insert-body-drops-tail",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/slices/native.ergo",
+      "decl": "insertBody",
+      "from": "\tfor k in i..xs.Len() {\n\t\tout = out.Append(xs[k])\n\t}",
+      "to": "\tfor k in i+1..xs.Len() {\n\t\tout = out.Append(xs[k])\n\t}",
+      "rule": "insertBody keeps the tail elements from index i onward after inserting ys.",
+      "killers": [
+        "std/slices:law:InsertBodyAgrees"
       ]
     }
   ]

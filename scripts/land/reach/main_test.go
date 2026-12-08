@@ -84,9 +84,11 @@ func lines(s string) []string {
 // importer closure: one changed file in compiler/nb2/emit reaches its guard,
 // every package that imports it (directly or through another package), and
 // the standard, module and test-runner guards of the table, each command
-// once. Mutants: land-reach-drops-importers (touched packages only),
-// land-reach-no-capture ({1} left in the module command) and
-// land-reach-guard-rows-ignored (no guard lines at all).
+// once. A folder of fixtures is not a package and is never checked. Mutants:
+// land-reach-drops-importers (touched packages only),
+// land-reach-no-capture ({1} left in the module command),
+// land-reach-guard-rows-ignored (no guard lines at all) and
+// land-reach-checks-testdata (a fixture folder checked as a package).
 func TestReachTableAndImporterClosure(t *testing.T) {
 	dir := newRepo(t)
 	copyTable(t, dir)
@@ -98,6 +100,7 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	writeFile(t, dir, "modules/git/ergo.mod", "module github.com/cevr/ergo/modules/git\n")
 	writeFile(t, dir, "modules/git/locks/locks.ergo", "import reghome\n\nfunc Lock() int { 0 }\n")
 	writeFile(t, dir, "compiler/nb2/fromcheck/fromcheck.ergo", "func Fb() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/testdata/fixture.ergo", "func Broken( { 0 }\n")
 	writeFile(t, dir, "scripts/land/testdata/mutants.json", "{}\n")
 	writeFile(t, dir, "cmd/ergo/test.go", "package main\n")
 	writeFile(t, dir, "docs/dry.md", "x\n")
@@ -107,6 +110,7 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	writeFile(t, dir, "compiler/nb2/emit/emit.ergo", "import nb2/mir\n\nfunc Emit() int { 1 }\n")
 	writeFile(t, dir, "compiler/nb2/emit/emit2.ergo", "func Other() int { 2 }\n")
 	writeFile(t, dir, "compiler/nb2/fromcheck/fromcheck.ergo", "func Fb() int { 1 }\n")
+	writeFile(t, dir, "compiler/nb2/testdata/fixture.ergo", "func Broken( { 1 }\n")
 	writeFile(t, dir, "std/http/http.ergo", "import nb2/emit\n\nfunc Serve() int { 1 }\n")
 	writeFile(t, dir, "modules/git/locks/locks.ergo", "import reghome\n\nfunc Lock() int { 1 }\n")
 	writeFile(t, dir, "scripts/land/testdata/mutants.json", "{\"x\":1}\n")
@@ -148,6 +152,9 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	}
 	if strings.Contains(out, "check compiler/nb2/mir") {
 		t.Errorf("an unchanged, importing-only package is checked:\n%s", out)
+	}
+	if strings.Contains(out, "check compiler/nb2/testdata") {
+		t.Errorf("a testdata folder of fixtures is checked as a package:\n%s", out)
 	}
 	if got[0] != want[0] {
 		t.Errorf("the first line is %q, want the emit guard", got[0])

@@ -1,0 +1,6 @@
+frame
+--demo
+--size
+0x4
+--out
+out.png

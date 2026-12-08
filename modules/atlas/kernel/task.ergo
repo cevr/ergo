@@ -1,0 +1,481 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import option
+import strings
+
+// TaskState is where a cell's task stands. A cell is a task from its first
+// step: running (it has a step to take), awaiting a host call (its await
+// suspends the task, never the session), ended, or cancelled.
+type TaskState = TaskRunning{} | TaskAwaiting{} | TaskEnded{} | TaskCancelled{}
+
+// TaskIsDone reports whether a task has ended or was cancelled.
+func TaskIsDone(s TaskState) bool {
+	match s {
+	case TaskEnded, TaskCancelled:
+		true
+	case TaskRunning, TaskAwaiting:
+		false
+	}
+}
+
+// TaskCall is one host call of a task as the log records it: its issue, and
+// its result once the host answers. Host calls are a cell's only effects.
+type TaskCall {
+	Seq        int,
+	Tool       string,
+	Settled    bool,
+	ResultJSON string,
+}
+
+// TaskRecord is a task as the log holds it: the cell that started it, the host
+// calls it recorded and the events of its life (its end, its cancel, its
+// delivery). A task's state is the fold of its record over its code, so a
+// restart resumes it by replay and makes no host call twice.
+type TaskRecord {
+	TaskID    string,
+	Parent    string,
+	SessionID handle.SessionID,
+	Code      string,
+	Calls     []TaskCall,
+	Children  []string,
+	Ended     bool,
+	Cancelled bool,
+	Delivered bool,
+}
+
+// TaskReport is what one Advance of a task reports: its state, its value once
+// ended, the steps this advance ran, the host calls the host received for it
+// and its log.
+type TaskReport {
+	TaskID    string,
+	State     TaskState,
+	ValueJSON string,
+	Steps     int,
+	HostCalls int,
+	Calls     []TaskCall,
+	Children  []string,
+}
+
+// TaskDelivery is a task's end as its session receives it, exactly once.
+type TaskDelivery {
+	TaskID    string,
+	SessionID handle.SessionID,
+	State     TaskState,
+	ValueJSON string,
+}
+
+// TaskHandleID returns the ID of the handle that carries the end of the task a
+// cell became when its turn handed it back.
+func TaskHandleID(cellID string) handle.HandleID { handle.HandleID("task:\(cellID)") }
+
+// taskStmt is one statement of the scripted engine's cell language. A cell is
+// statements separated by ';': "call N" (a host call the host answers after N
+// wait steps; "call never" is never answered), "spin N" (N compute steps with
+// no host call; "spin forever"), "set NAME" (bind NAME to the last call's
+// result), "spawn N" (start a child task whose one call takes N wait steps)
+// and "return V".
+type taskStmt = callStmt{Need int, Never bool} | spinStmt{Count int, Forever bool} | setStmt{Name string} | spawnStmt{Need int, Never bool} | returnStmt{Value string}
+
+// taskBinding is one binding a task wrote.
+type taskBinding { Name string, Value string }
+
+// scriptedTask is a live task of the ScriptedEngine: its record (the log) and
+// the in-memory position that replaying the record rebuilds.
+type scriptedTask {
+	Record   TaskRecord,
+	Program  []taskStmt,
+	PC       int,
+	SpinDone int,
+	NextSeq  int,
+	Last     string,
+	Bindings []taskBinding,
+	Value    string,
+	State    TaskState,
+}
+
+// hostCall is the scripted host's side of one call: the outside world, which a
+// restart of the engine's tasks does not reset.
+type hostCall {
+	Need   int,
+	Never  bool,
+	Waited int,
+	Issues int,
+}
+
+func parseCount(word string) option.Option[int] {
+	if word.Len() == 0 {
+		return option.None
+	}
+	let mut n = 0
+	for r in word {
+		if r < '0' || r > '9' {
+			return option.None
+		}
+		n = n*10 + int(r-'0')
+	}
+	option.Some[int]{Value: n}
+}
+
+// parseTaskCode reads code as the scripted cell language; None when any
+// statement is not of it.
+func parseTaskCode(code string) option.Option[[]taskStmt] {
+	let mut out = []taskStmt{}
+	for part in strings.Split(code, ";") {
+		let words = strings.Fields(part)
+		if words.Len() == 0 {
+			continue
+		}
+		if words.Len() != 2 {
+			return option.None
+		}
+		let verb = words[0]
+		let arg = words[1]
+		let count = parseCount(arg)
+		if verb == "set" {
+			out = out.Append(setStmt{Name: arg})
+		} else if verb == "return" {
+			out = out.Append(returnStmt{Value: arg})
+		} else if verb == "call" || verb == "spin" || verb == "spawn" {
+			let endless = arg == "never" || arg == "forever"
+			let n = match count {
+			case option.Some[int] as c:
+				c.Value
+			case option.None:
+				if !endless {
+					return option.None
+				}
+				0
+			}
+			if verb == "call" {
+				out = out.Append(callStmt{Need: n, Never: endless})
+			} else if verb == "spin" {
+				out = out.Append(spinStmt{Count: n, Forever: endless})
+			} else {
+				out = out.Append(spawnStmt{Need: n, Never: endless})
+			}
+		} else {
+			return option.None
+		}
+	}
+	if out.Len() == 0 {
+		return option.None
+	}
+	option.Some[[]taskStmt]{Value: out}
+}
+
+func newScriptedTask(rec TaskRecord, program []taskStmt) scriptedTask {
+	scriptedTask{Record: rec, Program: program, PC: 0, SpinDone: 0, NextSeq: 0, Last: "null", Bindings: []taskBinding{}, Value: "", State: TaskRunning}
+}
+
+func callKey(taskID string, seq int) string { "\(taskID)#\(seq)" }
+
+func loggedCall(calls []TaskCall, seq int) option.Option[TaskCall] {
+	for c in calls {
+		if c.Seq == seq {
+			return option.Some[TaskCall]{Value: c}
+		}
+	}
+	option.None
+}
+
+func settleLogged(calls []TaskCall, seq int, result string) []TaskCall {
+	let mut out = []TaskCall{}
+	for c in calls {
+		out = out.Append(if c.Seq == seq { TaskCall{..c, Settled: true, ResultJSON: result} } else { c })
+	}
+	out
+}
+
+func upsertBinding(bs []taskBinding, name string, value string) []taskBinding {
+	let mut out = []taskBinding{}
+	let mut found = false
+	for b in bs {
+		if b.Name == name {
+			out = out.Append(taskBinding{Name: name, Value: value})
+			found = true
+		} else {
+			out = out.Append(b)
+		}
+	}
+	if !found {
+		out = out.Append(taskBinding{Name: name, Value: value})
+	}
+	out
+}
+
+// publishBindings adds a task's bindings to the session's binding object; a
+// name already there is written again after it, so a JSON reader takes the
+// task's value.
+func publishBindings(current string, bs []taskBinding) string {
+	if bs.Len() == 0 {
+		return current
+	}
+	let mut entries = ""
+	for b in bs {
+		let sep = if entries == "" { "" } else { "," }
+		entries = entries + sep + "\"\(b.Name)\":\(b.Value)"
+	}
+	let trimmed = strings.TrimSpace(current)
+	if trimmed == "" || trimmed == "{}" {
+		return "{" + entries + "}"
+	}
+	trimmed[0:trimmed.Len()-1] + "," + entries + "}"
+}
+
+func hostOf(e ScriptedEngine, key string) option.Option[hostCall] { e.Host.Get().Get(key) }
+
+// issueHostCall sends a call to the scripted host: the one place a task's call
+// reaches the outside world.
+func issueHostCall(e ScriptedEngine, key string, need int, never bool) {
+	let prior = match hostOf(e, key) {
+	case option.Some[hostCall] as h:
+		h.Value.Issues
+	case option.None:
+		0
+	}
+	e.Host.Set(e.Host.Get().Put(key, hostCall{Need: need, Never: never, Waited: 0, Issues: prior + 1}))
+}
+
+func sessionBindings(e ScriptedEngine, sessionID handle.SessionID) string {
+	match e.Bindings.Get().Get(sessionID) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"{}"
+	}
+}
+
+// endTask ends a task: its bindings become visible to later cells here, at its
+// end, and nowhere earlier. An end the log already holds (a replay after a
+// restart) publishes nothing again.
+func endTask(e ScriptedEngine, t scriptedTask) scriptedTask {
+	let value = if t.Value == "" { t.Last } else { t.Value }
+	if !t.Record.Ended {
+		let sid = t.Record.SessionID
+		e.Bindings.Set(e.Bindings.Get().Put(sid, publishBindings(sessionBindings(e, sid), t.Bindings)))
+	}
+	scriptedTask{..t, Value: value, State: TaskEnded, Record: TaskRecord{..t.Record, Ended: true}}
+}
+
+// startChild starts a child task whose one host call takes need wait steps.
+func startChild(e ScriptedEngine, parent TaskRecord, childID string, need int, never bool) {
+	let code = if never { "call never" } else { "call \(need)" }
+	let rec = TaskRecord{TaskID: childID, Parent: parent.TaskID, SessionID: parent.SessionID, Code: code, Calls: []TaskCall{}, Children: []string{}, Ended: false, Cancelled: false, Delivered: false}
+	e.Tasks.Set(e.Tasks.Get().Put(childID, newScriptedTask(rec, []taskStmt{callStmt{Need: need, Never: never}})))
+}
+
+// runTask runs a task for at most budget steps: a wait step on its open host
+// call or a compute step counts one; a call's issue, a binding and a return
+// count none. In replay it answers each call from the log, issues none, and
+// stops at the first statement the log does not cover.
+func runTask(e ScriptedEngine, t0 scriptedTask, budget int, replay bool) (scriptedTask, int) {
+	let mut t = t0
+	let mut used = 0
+	for !TaskIsDone(t.State) {
+		if t.PC >= t.Program.Len() {
+			t = endTask(e, t)
+			break
+		}
+		let stmt = t.Program[t.PC]
+		match stmt {
+		case callStmt as c:
+			let seq = t.NextSeq
+			let key = callKey(t.Record.TaskID, seq)
+			match loggedCall(t.Record.Calls, seq) {
+			case option.Some[TaskCall] as logged:
+				if logged.Value.Settled {
+					t = scriptedTask{..t, Last: logged.Value.ResultJSON, PC: t.PC + 1, NextSeq: seq + 1, State: TaskRunning}
+					continue
+				}
+			case option.None:
+				if replay {
+					t = scriptedTask{..t, State: TaskRunning}
+					break
+				}
+				issueHostCall(e, key, c.Need, c.Never)
+				t = scriptedTask{..t, Record: TaskRecord{..t.Record, Calls: t.Record.Calls.Append(TaskCall{Seq: seq, Tool: "call", Settled: false, ResultJSON: ""})}}
+			}
+			let h = match hostOf(e, key) {
+			case option.Some[hostCall] as found:
+				found.Value
+			case option.None:
+				hostCall{Need: c.Need, Never: c.Never, Waited: 0, Issues: 0}
+			}
+			if !h.Never && h.Waited >= h.Need {
+				let result = "\"r\(seq)\""
+				t = scriptedTask{..t, Record: TaskRecord{..t.Record, Calls: settleLogged(t.Record.Calls, seq, result)}, Last: result, PC: t.PC + 1, NextSeq: seq + 1, State: TaskRunning}
+				continue
+			}
+			if replay || used >= budget {
+				t = scriptedTask{..t, State: TaskAwaiting}
+				break
+			}
+			e.Host.Set(e.Host.Get().Put(key, hostCall{..h, Waited: h.Waited + 1}))
+			used = used + 1
+		case spinStmt as s:
+			if replay {
+				if t.NextSeq < t.Record.Calls.Len() {
+					t = scriptedTask{..t, PC: t.PC + 1, SpinDone: 0}
+					continue
+				}
+				t = scriptedTask{..t, State: TaskRunning}
+				break
+			}
+			if !s.Forever && t.SpinDone >= s.Count {
+				t = scriptedTask{..t, PC: t.PC + 1, SpinDone: 0}
+				continue
+			}
+			if used >= budget {
+				t = scriptedTask{..t, State: TaskRunning}
+				break
+			}
+			let room = budget - used
+			if s.Forever {
+				used = budget
+				continue
+			}
+			let remaining = s.Count - t.SpinDone
+			let take = if remaining < room { remaining } else { room }
+			used = used + take
+			t = if t.SpinDone+take >= s.Count { scriptedTask{..t, PC: t.PC + 1, SpinDone: 0} } else { scriptedTask{..t, SpinDone: t.SpinDone + take} }
+		case setStmt as b:
+			t = scriptedTask{..t, Bindings: upsertBinding(t.Bindings, b.Name, t.Last), PC: t.PC + 1}
+		case spawnStmt as sp:
+			let seq = t.NextSeq
+			let childID = "\(t.Record.TaskID)/\(seq)"
+			match loggedCall(t.Record.Calls, seq) {
+			case option.Some[TaskCall] as logged:
+				t = scriptedTask{..t, Last: logged.Value.ResultJSON, PC: t.PC + 1, NextSeq: seq + 1}
+			case option.None:
+				if replay {
+					t = scriptedTask{..t, State: TaskRunning}
+					break
+				}
+				issueHostCall(e, callKey(t.Record.TaskID, seq), 0, false)
+				startChild(e, t.Record, childID, sp.Need, sp.Never)
+				let result = "\"child \(seq)\""
+				let rec = TaskRecord{..t.Record, Calls: t.Record.Calls.Append(TaskCall{Seq: seq, Tool: "spawn", Settled: true, ResultJSON: result}), Children: t.Record.Children.Append(childID)}
+				t = scriptedTask{..t, Record: rec, Last: result, PC: t.PC + 1, NextSeq: seq + 1}
+			}
+		case returnStmt as r:
+			t = scriptedTask{..t, Value: r.Value, PC: t.Program.Len()}
+		}
+	}
+	(t, used)
+}
+
+func hostCallsOf(e ScriptedEngine, t scriptedTask) int {
+	let mut n = 0
+	for c in t.Record.Calls {
+		match hostOf(e, callKey(t.Record.TaskID, c.Seq)) {
+		case option.Some[hostCall] as h:
+			n = n + h.Value.Issues
+		case option.None:
+		}
+	}
+	n
+}
+
+func reportOf(e ScriptedEngine, t scriptedTask, steps int) TaskReport {
+	let value = if TaskIsDone(t.State) { t.Value } else { "null" }
+	TaskReport{TaskID: t.Record.TaskID, State: t.State, ValueJSON: value, Steps: steps, HostCalls: hostCallsOf(e, t), Calls: t.Record.Calls, Children: t.Record.Children}
+}
+
+func taskOf(e ScriptedEngine, taskID string) option.Option[scriptedTask] { e.Tasks.Get().Get(taskID) }
+
+func putTask(e ScriptedEngine, t scriptedTask) { e.Tasks.Set(e.Tasks.Get().Put(t.Record.TaskID, t)) }
+
+// startTask makes the cell a task and runs it for the turn's hold.
+func startTask(e ScriptedEngine, req EvalRequest, code string, program []taskStmt, hold int) (scriptedTask, int) {
+	let rec = TaskRecord{TaskID: req.CellID, Parent: "", SessionID: req.SessionID, Code: code, Calls: []TaskCall{}, Children: []string{}, Ended: false, Cancelled: false, Delivered: false}
+	let (t, used) = runTask(e, newScriptedTask(rec, program), hold, false)
+	putTask(e, t)
+	(t, used)
+}
+
+// Advance runs the task for at most steps steps: the scheduler's turn for a
+// task that outlived its cell's hold.
+func Advance(e ScriptedEngine, taskID string, steps int) TaskReport fails KernelError {
+	let t0 = match taskOf(e, taskID) {
+	case option.Some[scriptedTask] as found:
+		found.Value
+	case option.None:
+		return EngineFailure{Message: "no task \(taskID)"}
+	}
+	if TaskIsDone(t0.State) {
+		return reportOf(e, t0, 0)
+	}
+	let budget = if steps < 0 { 0 } else { steps }
+	let (t, used) = runTask(e, t0, budget, false)
+	putTask(e, t)
+	reportOf(e, t, used)
+}
+
+// cancelTask cancels a task and every task it started; a task already done
+// stays as it ended.
+func cancelTask(e ScriptedEngine, taskID string) {
+	match taskOf(e, taskID) {
+	case option.Some[scriptedTask] as found:
+		let t = found.Value
+		if !TaskIsDone(t.State) {
+			putTask(e, scriptedTask{..t, State: TaskCancelled, Record: TaskRecord{..t.Record, Cancelled: true}})
+		}
+		for child in t.Record.Children {
+			cancelTask(e, child)
+		}
+	case option.None:
+	}
+}
+
+// Deliveries hands the session each end of its tasks that it has not had yet,
+// and records the delivery so no end is told twice.
+func Deliveries(e ScriptedEngine, sessionID handle.SessionID) []TaskDelivery fails KernelError {
+	let mut out = []TaskDelivery{}
+	for _, t in e.Tasks.Get() {
+		if t.Record.SessionID == sessionID && TaskIsDone(t.State) && !t.Record.Delivered {
+			out = out.Append(TaskDelivery{TaskID: t.Record.TaskID, SessionID: sessionID, State: t.State, ValueJSON: t.Value})
+			putTask(e, scriptedTask{..t, Record: TaskRecord{..t.Record, Delivered: true}})
+		}
+	}
+	out
+}
+
+func sessionTaskRecords(e ScriptedEngine, sessionID handle.SessionID) []TaskRecord {
+	let mut out = []TaskRecord{}
+	for _, t in e.Tasks.Get() {
+		if t.Record.SessionID == sessionID {
+			out = out.Append(t.Record)
+		}
+	}
+	out
+}
+
+// replayTask rebuilds a task from its record alone: the fold of its recorded
+// calls over its code.
+func replayTask(e ScriptedEngine, rec TaskRecord) scriptedTask {
+	let program = match parseTaskCode(rec.Code) {
+	case option.Some[[]taskStmt] as p:
+		p.Value
+	case option.None:
+		[]taskStmt{}
+	}
+	let (t, _) = runTask(e, newScriptedTask(rec, program), 0, true)
+	if rec.Cancelled && !TaskIsDone(t.State) {
+		return scriptedTask{..t, State: TaskCancelled}
+	}
+	t
+}
+
+// restoreTasks replaces the session's live tasks with the ones its records
+// rebuild by replay.
+func restoreTasks(e ScriptedEngine, sessionID handle.SessionID, records []TaskRecord) {
+	let mut kept = Map[string, scriptedTask]{}
+	for id, t in e.Tasks.Get() {
+		if t.Record.SessionID != sessionID {
+			kept = kept.Put(id, t)
+		}
+	}
+	e.Tasks.Set(kept)
+	for rec in records {
+		putTask(e, replayTask(e, rec))
+	}
+}

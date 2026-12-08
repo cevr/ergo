@@ -1,4 +1,4 @@
-import compiler/nativelower/agree
+import compiler/agreegen
 import strings
 
 // DivDefectText is the report of an integer division or remainder by
@@ -23,7 +23,7 @@ let IndexDefectNegTail = "]\n"
 let OOMDefectText = "fatal error: runtime: out of memory\n"
 
 func evalDefect(body string) string {
-	let r = agree.Eval("func Main(argc int) int {\n"+body+"}\n", "int")
+	let r = agreegen.Eval("func Main(argc int) int {\n"+body+"}\n", "int")
 	if !r.Defect {
 		return ""
 	}

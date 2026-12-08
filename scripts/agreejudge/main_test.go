@@ -61,19 +61,24 @@ type verdict struct {
 
 func judgeFiles(t *testing.T, outcomes, wrong, found string) verdict {
 	t.Helper()
-	return judgeRun(t, false, outcomes, wrong, found)
+	return judgeRun(t, false, outcomes, wrong, found, "")
 }
 
-func judgeRun(t *testing.T, laws bool, outcomes, wrong, found string) verdict {
+func judgeBound(t *testing.T, outcomes, wrong, found, bound string) verdict {
+	t.Helper()
+	return judgeRun(t, false, outcomes, wrong, found, bound)
+}
+
+func judgeRun(t *testing.T, laws bool, outcomes, wrong, found, bound string) verdict {
 	t.Helper()
 	dir := t.TempDir()
-	for name, data := range map[string]string{"outcomes.txt": outcomes, "oracle-wrong.txt": wrong, "known-found.txt": found} {
+	for name, data := range map[string]string{"outcomes.txt": outcomes, "oracle-wrong.txt": wrong, "known-found.txt": found, "interp-bound.txt": bound} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var out, errs bytes.Buffer
-	args := []string{"-outcomes", filepath.Join(dir, "outcomes.txt"), "-wrong", filepath.Join(dir, "oracle-wrong.txt"), "-known", filepath.Join(dir, "known-found.txt"), "-oracle", "o"}
+	args := []string{"-outcomes", filepath.Join(dir, "outcomes.txt"), "-wrong", filepath.Join(dir, "oracle-wrong.txt"), "-known", filepath.Join(dir, "known-found.txt"), "-interp-bound", filepath.Join(dir, "interp-bound.txt"), "-oracle", "o"}
 	if laws {
 		args = append(args, "-laws")
 	}
@@ -320,11 +325,106 @@ func TestLawsJudgeScopesStaleToTheRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		fails, _, found, stale := model(v0.got, v0.names, rk, func(law string) bool { return covered[law[:strings.LastIndex(law, ".")]] })
-		v := judgeRun(t, true, outs.String(), "", rows.String())
+		v := judgeRun(t, true, outs.String(), "", rows.String(), "")
 		want := verdict{code: btoi(fails+stale > 0), fails: fails, found: found, stale: stale, out: v.out}
 		if v != want {
 			t.Fatalf("seed %d: judge %+v, model %+v\noutcomes:\n%s\nknown-found-laws.txt:\n%s\nreplay: go test ./scripts/agreejudge -run TestLawsJudgeScopesStaleToTheRun -args -seed %d",
 				seed, v, want, outs.String(), rows.String(), seed)
 		}
+	}
+}
+
+// TestInterpBoundListedIsPinned pins one program at each of the
+// interpreter's own bounds: with both native tiers agreeing it prints
+// INTERP BOUND, counts neither as refused nor as agree, and the run exits 0.
+// It catches agreejudge-interp-bound-listed-still-refused (a pinned refusal
+// still counted as refused) and agreejudge-interp-bound-step-budget-missed
+// (the step budget not recognized as a bound).
+func TestInterpBoundListedIsPinned(t *testing.T) {
+	v := judgeBound(t,
+		"deep go oracle value g\n"+
+			"deep interp refused refused interp: the call stack passes the interpreter's bound\n"+
+			"deep native agree \n"+
+			"deep rcnative agree \n"+
+			"slow go oracle value g\n"+
+			"slow interp refused refused nb2 interp: step budget spent\n"+
+			"slow native agree \n"+
+			"slow rcnative agree \n"+
+			"plain go oracle value g\n"+
+			"plain interp agree \n"+
+			"plain native agree \n"+
+			"plain rcnative agree \n",
+		"", "", "# the interpreter's bounds\nslow\ndeep\n")
+	if v.code != 0 || v.fails != 0 || v.stale != 0 {
+		t.Fatalf("a pinned bound refusal failed (exit %d):\n%s", v.code, v.out)
+	}
+	if !strings.Contains(v.out, "INTERP BOUND deep: refused interp: the call stack passes the interpreter's bound\n") ||
+		!strings.Contains(v.out, "INTERP BOUND slow: refused nb2 interp: step budget spent\n") ||
+		strings.Count(v.out, "INTERP BOUND ") != 2 {
+		t.Fatalf("the pinned bound refusals are not both printed:\n%s", v.out)
+	}
+	if !strings.Contains(v.out, "agree 1 refused 0 disagree 0 of 3 (o)\n") {
+		t.Fatalf("the pinned refusals counted as refused or agree:\n%s", v.out)
+	}
+}
+
+// TestInterpBoundUnlistedIsFound: a bound refusal the list does not name is
+// a finding: FOUND, the interp tier's failure count, exit 1. It catches
+// agreejudge-interp-bound-unlisted-refused (an unlisted bound refusal
+// silently skipped).
+func TestInterpBoundUnlistedIsFound(t *testing.T) {
+	v := judgeBound(t,
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \n",
+		"", "", "# no programs yet\n")
+	if v.code != 1 || v.fails != 1 || !strings.Contains(v.out, "FOUND deep interp: unlisted interpreter bound refusal:") {
+		t.Fatalf("an unlisted bound refusal passed (exit %d):\n%s", v.code, v.out)
+	}
+}
+
+// TestInterpBoundStaleWhenNotRefused: a pinned program whose interpreter no
+// longer refuses it at a bound makes the line stale and fails the run. It
+// catches agreejudge-interp-bound-stale-not-checked.
+func TestInterpBoundStaleWhenNotRefused(t *testing.T) {
+	v := judgeBound(t,
+		"deep go oracle value g\ndeep interp agree \ndeep native agree \ndeep rcnative agree \n",
+		"", "", "deep\n")
+	if v.code != 1 || v.stale != 1 || v.fails != 0 || !strings.Contains(v.out, "STALE ROW interp-bound deep: its interp is agree") || strings.Contains(v.out, "INTERP BOUND ") {
+		t.Fatalf("a pinned line outlived its bound refusal (exit %d):\n%s", v.code, v.out)
+	}
+}
+
+// TestInterpBoundStaleWhenNativeFails: the line promises both native tiers
+// agree, so a native disagreement with no oracle-wrong row makes it stale.
+// It catches agreejudge-interp-bound-stale-ignores-native.
+func TestInterpBoundStaleWhenNativeFails(t *testing.T) {
+	v := judgeBound(t,
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
+		"", "", "deep\n")
+	if v.code != 1 || v.stale != 1 || v.fails != 0 || !strings.Contains(v.out, "STALE ROW interp-bound deep: native is disagree value x") {
+		t.Fatalf("a pinned line whose native tier failed survived (exit %d):\n%s", v.code, v.out)
+	}
+}
+
+// TestInterpBoundStaleWhenRCNativeFails: both native tiers are checked, the
+// counted one too. It catches agreejudge-interp-bound-rcnative-skipped.
+func TestInterpBoundStaleWhenRCNativeFails(t *testing.T) {
+	v := judgeBound(t,
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative crash exit 139\n",
+		"", "", "deep\n")
+	if v.code != 1 || v.stale != 1 || v.fails != 0 || !strings.Contains(v.out, "STALE ROW interp-bound deep: rcnative is crash exit 139") {
+		t.Fatalf("a pinned line whose counted native tier failed survived (exit %d):\n%s", v.code, v.out)
+	}
+}
+
+// TestInterpBoundNativeExcusedByOracleWrong: a pinned program's native
+// disagreement that an oracle-wrong row excuses (the Go route is wrong, not
+// the language) keeps the pin. It catches
+// agreejudge-interp-bound-native-excuse-ignored.
+func TestInterpBoundNativeExcusedByOracleWrong(t *testing.T) {
+	v := judgeBound(t,
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
+		"deep native disagree value x -- the Go route prints x; the language prints g\n", "", "deep\n")
+	if v.code != 0 || v.stale != 0 || v.fails != 0 || v.wrong != 1 || !strings.Contains(v.out, "INTERP BOUND deep:") {
+		t.Fatalf("an oracle-wrong excuse did not keep the pin (exit %d):\n%s", v.code, v.out)
 	}
 }

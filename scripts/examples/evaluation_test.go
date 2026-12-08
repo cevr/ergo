@@ -44,3 +44,32 @@ func TestCheckVerdictsMatchNative(t *testing.T) {
 		})
 	}
 }
+
+// TestParseNativeSometimesWitnessCases guards the native parse of a sometimes
+// law that found its witness: non-native "sometimes" prints "witness found at
+// case K of N, ..." when every case but one passed, and K is one case of N,
+// so the runner compares N cases, not the single case it defaults to. A
+// native "always" line keeps its two forms ("proved: all N cases", "N
+// cases"). Mutant: examples-sometimes-witness-cases.
+func TestParseNativeSometimesWitnessCases(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, line, evidence string
+		cases                int
+	}{
+		{"all", "ok law Fixture (proved: all 2 cases)", "proved", 2},
+		{"witness-second", "ok law Fixture (proved: witness found at case 2 of 2, every value: pin = true)", "proved", 2},
+		{"witness-first", "ok law Fixture (proved: witness found at case 1 of 2, every value: pin = true)", "proved", 2},
+		{"tested", "ok law Fixture (4 cases)", "tested", 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v, ok := nativeEvaluations([]byte(c.line + "\n"))["law Fixture"]
+			if !ok {
+				t.Fatalf("%q: law Fixture not parsed", c.line)
+			}
+			if v.evidence != c.evidence || v.cases != c.cases {
+				t.Fatalf("%q: parsed %s with %d cases, want %s with %d", c.line, v.evidence, v.cases, c.evidence, c.cases)
+			}
+		})
+	}
+}

@@ -30,11 +30,6 @@ import time
 // scalar (Ints), text (Str) and string-slice (Strs) fields.
 type HostOp { Op string, Args string, Ints []int, Str string, Strs []string }
 
-// HostFile is a deprecated empty shim kept only for callers outside this
-// package (compiler/nb2/emit/rc_linked_test.ergo) that pass []HostFile{}
-// to CallCheckedHost.
-type HostFile {}
-
 let hostMissing = "nb2 interp: missing host tape entry for "
 
 // isHostOp reports whether name is a runtime symbol answered via the host tape.

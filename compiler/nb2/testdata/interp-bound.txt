@@ -1,0 +1,13 @@
+# interp-bound.txt: programs the interpreter refuses at one of its own bounds
+# (a call past the interpreter's call bound, or its step budget spent) while
+# the Go route and the native tiers run them. scripts/agreejudge pins each
+# listed program (INTERP BOUND, counted apart from agree and refused); a bound
+# refusal not listed here fails (FOUND), and a line whose program is no longer
+# refused that way, or whose native or rcnative tier disagrees, is stale. One
+# program name per line (# starts a comment).
+stackdirect
+stackmutual
+stackclosure
+stackiface
+stackbigframe
+stackbigarea

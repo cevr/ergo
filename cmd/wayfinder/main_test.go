@@ -888,3 +888,67 @@ func TestCaseVariantRepoWritesTheCanonicalName(t *testing.T) {
 		t.Fatal(out.stderr)
 	}
 }
+
+// TestHelpDocumentsCommands holds the help's promise: it names every subcommand the dispatcher accepts and
+// every status the model derives, read from the command's own output on the fixture rather than a copied
+// list. It kills wayfinder-help-omits-a-subcommand: a help table that skips a command prints no name for it.
+func TestHelpDocumentsCommands(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--help"}, &out, &errOut); code != 0 {
+		t.Fatalf("wayfinder --help: exit %d: %s", code, errOut.String())
+	}
+	text := out.String()
+	for _, name := range commandNames {
+		if !strings.Contains(text, "\n  "+name+" ") {
+			t.Errorf("help does not name subcommand %q:\n%s", name, text)
+		}
+		var sub, subErr bytes.Buffer
+		if code := run([]string{name, "--help"}, &sub, &subErr); code != 0 || !strings.HasPrefix(sub.String(), "usage: wayfinder "+name+" ") {
+			t.Errorf("wayfinder %s --help: exit %d, output %q, stderr %q", name, code, sub.String(), subErr.String())
+		}
+	}
+
+	h := newHarness(t)
+	derived := map[string]bool{}
+	var listed []struct {
+		Status string `json:"status"`
+	}
+	list := h.live("list", "--json")
+	if list.code != 0 {
+		t.Fatalf("list --json: exit %d: %s", list.code, list.stderr)
+	}
+	if err := json.Unmarshal([]byte(list.stdout), &listed); err != nil {
+		t.Fatalf("list --json: %v: %s", err, list.stdout)
+	}
+	for _, issue := range listed {
+		derived[issue.Status] = true
+	}
+	var shown struct {
+		Status string `json:"status"`
+	}
+	detail := h.live("show", "1", "--json")
+	if detail.code != 0 {
+		t.Fatalf("show 1 --json: exit %d: %s", detail.code, detail.stderr)
+	}
+	if err := json.Unmarshal([]byte(detail.stdout), &shown); err != nil {
+		t.Fatalf("show 1 --json: %v: %s", err, detail.stdout)
+	}
+	derived[shown.Status] = true
+
+	line := ""
+	for _, candidate := range strings.Split(text, "\n") {
+		if strings.HasPrefix(candidate, "statuses: ") {
+			line = strings.TrimPrefix(candidate, "statuses: ")
+		}
+	}
+	if line == "" {
+		t.Fatalf("help has no statuses line:\n%s", text)
+	}
+	documented := map[string]bool{}
+	for _, name := range strings.Fields(line) {
+		documented[name] = true
+	}
+	if !reflect.DeepEqual(documented, derived) {
+		t.Fatalf("help documents statuses %v, command derives %v", documented, derived)
+	}
+}

@@ -95,7 +95,8 @@ type ledgerFile struct {
 // is a fault unless testdata/ledger-drift.txt holds it: that file is the
 // ratchet of the rows a sweep or a rewrite left behind (wf10 MAIN-REDS-2),
 // which only shrinks. A row it holds that is no longer a fault fails too;
-// A run of the command drops it; a new fault is never written there.
+// a run of the command drops it and names it; a new fault is never
+// written there.
 func LedgerEditsApplyOnce(t TB) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -240,10 +241,23 @@ func holdLedgerDrift(t TB, root string, faults []ledgerFault) {
 		if err := writeChanged(ledgerDriftPath, strings.Join(kept, "\n")+"\n"); err != nil {
 			t.Fatal(err)
 		}
+		sayDriftDropped(fixed)
 		return
 	}
 	slices.Sort(fixed)
 	t.Errorf("%d rows of %s are judged again (drop them: %s):\n%s", len(fixed), ledgerDriftPath, ledgerDriftCommand, strings.Join(fixed, "\n"))
+}
+
+// sayDriftDropped names the rows a fixing run dropped from the ratchet,
+// one line each: a landing log greps "ledger-drift: dropped" to see the
+// file shrink by name, not only by count.
+func sayDriftDropped(fixed []string) {
+	slices.Sort(fixed)
+	fmt.Fprintf(os.Stdout, "ledger-drift: dropped %d rows\n", len(fixed))
+	for _, key := range fixed {
+		f := strings.Split(key, "\t")
+		fmt.Fprintf(os.Stdout, "ledger-drift: dropped %s:%s (%s)\n", f[0], f[1], f[2])
+	}
 }
 
 // testFile is a _test.go file of a package: its build constraint's tag (a

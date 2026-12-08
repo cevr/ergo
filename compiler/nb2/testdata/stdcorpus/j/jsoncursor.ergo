@@ -1,0 +1,126 @@
+// jsoncursor exercises json.Cursor and json.Open/Reader/RawOf/Indent/ParseNum
+// over Cursor's pure-Ergo native body: scalars, UTF-8 escapes, surrogate pairs,
+// surrogateescape bytes, NaN/Infinity, Tag lookup, TakeNull, Skip/End,
+// alias identity across helper calls, Malformed offsets/reasons, and WireWrongKind.
+import json
+import codec
+
+func readNextPair(r json.Reader) string fails codec.WireWrongKind {
+	if !r.More() {
+		return "none"
+	}
+	let k1 = r.Key()
+	let v1 = try r.Int()
+	if !r.More() {
+		return "\(k1)=\(v1)"
+	}
+	let k2 = r.Key()
+	let v2 = try r.String()
+	"\(k1)=\(v1),\(k2)=\(v2)"
+}
+
+func readWrongInt(r json.Reader) string {
+	let n = r.Int() catch { case codec.WireWrongKind as w: return "\(w.Path):\(w.Want)" }
+	"ok:\(n)"
+}
+
+func checkMalformed(text string, mb int, md int) string {
+	let _ = json.Open(text, mb, md) catch {
+	case json.Malformed as m:
+		return "\(m.Offset):\(m.Reason)"
+	}
+	"ok"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let doc = "{\"flag\":true,\"n\":-42,\"u\":18446744073709551615,\"f\":1.5,\"nan\":\"NaN\",\"pinf\":\"Infinity\",\"ninf\":\"-Infinity\",\"s\":\"a\\n\\t\\/\\u0041\\uD83D\\uDE00\\udcff\",\"pair\":{\"x\":7,\"y\":\"hi\"},\"tagged\":{\"v\":9,\"_tag\":\"Hit\"},\"arr\":[null,10,20,30],\"bad\":{\"_tag\":1}}"
+	let r = json.Open(doc, 0, 0) catch {
+	case json.Malformed as m:
+		return "open:\(m.Offset):\(m.Reason)"
+	}
+	r.BeginObject() catch { case codec.WireWrongKind as w: return "bo:\(w.Path)" }
+	let mut parts = ""
+	for r.More() {
+		let k = r.Key()
+		if k == "flag" {
+			let b = r.Bool() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "flag=\(b)|"
+		} else if k == "n" {
+			let n = r.Int() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "n=\(n)|"
+		} else if k == "u" {
+			let u = r.Uint() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "u=\(u)|"
+		} else if k == "f" {
+			let f = r.Float() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "f=\(f)|"
+		} else if k == "nan" {
+			let f = r.Float() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "nan=\(f != f)|"
+		} else if k == "pinf" {
+			let f = r.Float() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "pinf=\(f > 1e308)|"
+		} else if k == "ninf" {
+			let f = r.Float() catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "ninf=\(f < -1e308)|"
+		} else if k == "s" {
+			let sb = r.StringBytes([]byte{'!'}) catch { case codec.WireWrongKind as w: return w.Path }
+			parts = parts + "sb=\(sb.Len())|"
+		} else if k == "pair" {
+			r.BeginObject() catch { case codec.WireWrongKind as w: return w.Path }
+			let got = readNextPair(r) catch { case codec.WireWrongKind as w: return w.Path }
+			r.End()
+			parts = parts + "pair=\(got)|"
+		} else if k == "tagged" {
+			r.BeginObject() catch { case codec.WireWrongKind as w: return w.Path }
+			let tg = r.Tag() catch { case codec.WireMissingField as w: return "notag:\(w.Path)" }
+			let mut v = int64(0)
+			for r.More() {
+				if r.Key() == "v" {
+					v = r.Int() catch { case codec.WireWrongKind as w: return w.Path }
+				} else {
+					r.Skip()
+				}
+			}
+			r.End()
+			parts = parts + "tag=\(tg):\(v)|"
+		} else if k == "arr" {
+			r.BeginList() catch { case codec.WireWrongKind as w: return w.Path }
+			let mut arrOut = ""
+			if r.More() {
+				let p0 = r.Path()
+				let tn = r.TakeNull()
+				arrOut = arrOut + "tn=\(tn):\(p0):\(r.Path()),"
+			}
+			if r.More() {
+				let fn = r.TakeNull()
+				let num = r.Number() catch { case codec.WireWrongKind as w: return w.Path }
+				arrOut = arrOut + "fn=\(fn):\(num):\(r.Path())"
+			}
+			r.End()
+			parts = parts + "arr=\(arrOut)|"
+		} else if k == "bad" {
+			r.BeginObject() catch { case codec.WireWrongKind as w: return w.Path }
+			let miss = r.Tag() catch { case codec.WireMissingField as w: "miss:\(w.Path):\(w.Field)" }
+			r.End()
+			parts = parts + "\(miss)|"
+		} else {
+			r.Skip()
+		}
+	}
+	r.End()
+	let wrong = json.Open("{\"x\":\"abc\"}", 0, 0) catch { case json.Malformed as m: return m.Reason }
+	wrong.BeginObject() catch { case codec.WireWrongKind as w: return w.Path }
+	let _ = wrong.More()
+	let wmsg = readWrongInt(wrong)
+	wrong.End()
+	let raw = json.RawOf("  {\"k\": [1, 2]}  ") catch { case json.Malformed as m: return m.Reason }
+	let ind = json.Indent("{\"a\":[1,2]}", "", "  ") catch { case json.Malformed as m: return m.Reason }
+	let pn = json.ParseNum("-12.5e1") catch { case json.Malformed as m: return m.Reason }
+	let e1 = checkMalformed("[1,2]", 3, 0)
+	let e2 = checkMalformed("[[1]]", 0, 1)
+	let e3 = checkMalformed("{\"a\" 1}", 0, 0)
+	let e4 = checkMalformed("1 2", 0, 0)
+	"\(parts)\(wmsg)|\(raw.String())|\(ind)|\(pn.Wire())|\(e1)|\(e2)|\(e3)|\(e4)\n"
+}

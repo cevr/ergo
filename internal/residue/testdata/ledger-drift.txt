@@ -55,7 +55,6 @@ row	internal/stage0/eval	reseed-per-case	from	5ad6cf6135
 row	std/explore	paths-edge-target-dedup	from	3ae7851eec
 row	std/explore	paths-merge-ignore-reject	from	3ae7851eec
 row	std/option	sh2-getor-always-fallback	from	a8d8dd0a57
-row	std/slices	sh2-strictly-sorted-allows-ties	from	4ca65e67e3
 row	internal/stage0/stdlib	au3-expiry-ignored	from	3ae7851eec
 row	internal/stage0/stdlib	auth-io-host-unsealed	from	c7a9a08b48
 row	internal/stage0/stdlib	bn2-secondary-ungated	from	3ae7851eec

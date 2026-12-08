@@ -499,15 +499,20 @@ func (r Report) WroteOwn() bool {
 }
 
 // Text prints the report: each written clause, then each pair not written
-// with why.
-func (r Report) Text() string {
+// with why. wrote says whether the run wrote them: a run that only reports
+// (--check, --dry-run) writes nothing, so it says what it would write.
+func (r Report) Text(wrote bool) string {
+	verb, counted := "would write", "to write"
+	if wrote {
+		verb, counted = "wrote", "written"
+	}
 	var b strings.Builder
 	for _, w := range r.Written {
-		fmt.Fprintf(&b, "wrote %s: %s %s (%s)\n", w.File, w.Type, w.Text, w.Site)
+		fmt.Fprintf(&b, "%s %s: %s %s (%s)\n", verb, w.File, w.Type, w.Text, w.Site)
 	}
 	for _, u := range r.Unwritten {
 		fmt.Fprintf(&b, "not written %s: %s\n", u.Pair, u.Why)
 	}
-	fmt.Fprintf(&b, "%d written in %d files, %d not written\n", len(r.Written), len(r.Files), len(r.Unwritten))
+	fmt.Fprintf(&b, "%d %s in %d files, %d not written\n", len(r.Written), counted, len(r.Files), len(r.Unwritten))
 	return b.String()
 }

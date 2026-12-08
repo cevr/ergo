@@ -12,7 +12,6 @@ import slices
 import strconv
 import strings
 import time
-import url
 import xml
 
 // Signer adds what is computed from a request just before it is sent (a
@@ -289,24 +288,6 @@ func PutPrefixed(h mut []http.Field, prefix string, m Map[string, string]) {
 	}
 }
 
-// SameOutcome reports whether two runs of call yield equal success values
-// (by sameOut) or equal failures (by sameErr).
-func SameOutcome[T, E, R](call func() T fails E needs R, sameOut func(T, T) bool, sameErr func(E, E) bool) bool needs R {
-	let first = call() catch {
-	case e:
-		let _ = call() catch {
-		case again:
-			return sameErr(again, e)
-		}
-		return false
-	}
-	let second = call() catch {
-	case _:
-		return false
-	}
-	sameOut(second, first)
-}
-
 // PutRoundTrips: PutText, PutInt, PutBool, PutTime, PutBy, PutField and
 // PutList keep prior fields in order, append nothing on None, and
 // round-trip through *In.
@@ -358,58 +339,4 @@ law PutRoundTrips(n int, b bool, s string, rawSec int64, present bool) {
 		try TimeIn(hr, "X-DateTime", DateTime) == dtv &&
 		try TimeIn(he, "X-Epoch", EpochSeconds) == dtv
 	ok
-}
-
-// SameOutcomeChecksEquality: SameOutcome returns true only when two runs
-// both succeed with equal values or both fail with equal failures.
-law SameOutcomeChecksEquality(a int, b int, failFirst bool, failSecond bool) {
-	let mut step = 0
-	let got = SameOutcome(
-		func() int {
-			step = step + 1
-			if step == 1 {
-				if failFirst {
-					return Malformed{Reason: "e-\(a)"}
-				}
-				a
-			} else {
-				if failSecond {
-					return Malformed{Reason: "e-\(b)"}
-				}
-				b
-			}
-		},
-		func(x, y) { x == y },
-		func(x, y) { x == y },
-	)
-	let want = failFirst == failSecond && a == b
-	got == want
-}
-
-// Label is a path label's escaped text: each segment escaped as Go's
-// url.PathEscape does, and with greedy (`{Key+}`) each "/" kept as a
-// separator. SigV4's canonical URI escapes more (AWS-CORE's rule); the
-// server decodes both to the same key.
-func Label(s string, greedy bool) string {
-	if !greedy {
-		return url.PathEscape(s)
-	}
-	let mut parts = []string{}
-	for seg in strings.Split(s, "/") {
-		parts = parts.Append(url.PathEscape(seg))
-	}
-	strings.Join(parts, "/")
-}
-
-// LabelDecodes: a greedy label's text, split at "/" and each part
-// unescaped, is the value again, and a plain label holds no "/".
-law LabelDecodes(s string) {
-	let mut back = []string{}
-	for seg in strings.Split(Label(s, true), "/") {
-		back = back.Append(url.PathUnescape(seg) catch {
-		case url.Malformed:
-			return false
-		})
-	}
-	strings.Join(back, "/") == s && !strings.Contains(Label(s, false), "/")
 }
