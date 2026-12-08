@@ -3,6 +3,7 @@ package toolchain
 import (
 	"bytes"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -130,6 +131,29 @@ func TestSharedKeyHoldsTheBuildEnvironment(t *testing.T) {
 		if k, unknown := key("HOME=/h", kv); k != base || len(unknown) != 0 {
 			t.Errorf("%s changes the key or is named: %q", kv, unknown)
 		}
+	}
+}
+
+// TestIRCInputsClassifiesGoCoverDirAsLocation: GOCOVERDIR is where Go keeps
+// coverage counters, not a byte of the compile's build, so it is a location:
+// two values of it are one set of inputs, and it is never named as a variable
+// no class names. Mutant it alone catches: irc-gocoverdir-unclassified.
+func TestIRCInputsClassifiesGoCoverDirAsLocation(t *testing.T) {
+	source, root := fakeRelease(t, "go1.27.0"), ircDir(t)
+	in := func(dir string) (map[string]string, []string) {
+		m, unknown, err := ircInputs(root, source, "go1.27.0", "d", []string{"HOME=/h", "GOCOVERDIR=" + dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m, unknown
+	}
+	one, unknown := in("/tmp/cov1")
+	two, unknown2 := in("/tmp/cov2")
+	if len(unknown) != 0 || len(unknown2) != 0 {
+		t.Errorf("GOCOVERDIR is named as a variable no class names: %q %q", unknown, unknown2)
+	}
+	if !maps.Equal(one, two) {
+		t.Errorf("GOCOVERDIR changes the IR compiler's inputs: %v vs %v", one, two)
 	}
 }
 
