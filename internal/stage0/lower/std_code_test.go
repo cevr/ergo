@@ -15,7 +15,7 @@ import (
 // ledger key.
 var codeLawStatements = map[string]string{
 	"code ApiDiffBreaksOnANewTake":           `ApiDiffBreaksOnANewTake(seed int, pick int, how int) { apiDiffBreaksOnANewTake(seed, pick, how) }`,
-	"code ApiDiffOfItselfIsEmpty":            `ApiDiffOfItselfIsEmpty(seed int) { len(ApiDiff(allContracts(seed), allContracts(seed))) == 0 }`,
+	"code ApiDiffOfItselfIsEmpty":            `ApiDiffOfItselfIsEmpty(seed int) { ApiDiff(allContracts(seed), allContracts(seed)).Len() == 0 }`,
 	"code AppliedIsPlanned":                  `AppliedIsPlanned(seed int, pick int, word int) { appliedIsPlanned(seed, pick, word) }`,
 	"code ApplyIsSafe":                       `ApplyIsSafe(seed int, mode int, at int, out int) { applyIsSafe(seed, mode, at, out) }`,
 	"code CanonicalStaysCanonical":           `CanonicalStaysCanonical(seed int, pick int, word int) { canonicalStaysCanonical(seed, pick, word) }`,
