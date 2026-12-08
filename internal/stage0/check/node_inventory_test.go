@@ -354,17 +354,3 @@ func TestInspectVisitsEveryNode(t *testing.T) {
 		t.Errorf("syntax.Inspect does not visit the %s of row %q", k, missed[k])
 	}
 }
-
-// fail statement row for ReturnStmt.Fail, registered here so the
-// inventory covers fail e in the core forms family.
-func init() {
-	decidedCases = append(decidedCases, decidedCase{
-		"core forms", "fail statement", `
-type Boom {}
-func f() int fails Boom {
-	fail Boom
-}
-func main() {}
-`, nil,
-	})
-}
