@@ -95,10 +95,7 @@ func runAll(w io.Writer, patterns []string, sel *regexp.Regexp) int {
 // module's law (hosts/mygo/desktop's FitIsBroken) kills from the
 // repository root (LAW-KILLER). Its emission cache is a directory of the
 // run's own unless ERGO_CACHE is set. A std package's law runs in-package
-// (evaluate); check time leaves it incomplete for the package step pool
-// when the laws before it spent the budget, and ergo test decides it. A std
-// law check time skips or cannot reach natively is no killer: ergo test
-// cannot check a std folder (STD-LAW-RUN).
+// (evaluate) and is decided at check time or not at all (STD-LAW-RUN).
 func runKiller(w io.Writer, patterns []string, name, ergo string) int {
 	law, isLaw := strings.CutPrefix(name, "law:")
 	// A member law runs once per provider (for P) or context (under C),
@@ -112,12 +109,9 @@ func runKiller(w io.Writer, patterns []string, name, ergo string) int {
 	}
 	var undecided []string
 	code := runPickedThen(w, patterns, match, func(dir string, r eval.Result) bool {
-		atCheck := r.Status == eval.Skipped || r.Status == eval.Incomplete || r.Status == eval.Native
-		// A std law the package step pool leaves incomplete is decided by
-		// ergo test like any other package's: check decided nothing. A std
-		// law check time skips or cannot reach natively stays undecided
-		// (ergo test cannot check a std folder), and is no killer.
-		if atCheck && (!isStd(dir) || isLaw && r.Status == eval.Incomplete) {
+		// A std law ergo test cannot reach (a std folder does not check
+		// as a folder): undecided at check time, it is no killer.
+		if (r.Status == eval.Skipped || r.Status == eval.Incomplete || r.Status == eval.Native) && !isStd(dir) {
 			if !slices.Contains(undecided, dir) {
 				undecided = append(undecided, dir)
 			}
@@ -126,7 +120,6 @@ func runKiller(w io.Writer, patterns []string, name, ergo string) int {
 		return r.Status == eval.Passed
 	}, "-killer "+name)
 	for _, dir := range undecided {
-		fmt.Fprintf(w, "ergotests: %s: %s is undecided at check time; ergo test decides it\n", dir, name)
 		if !ergoTestKiller(w, ergo, dir, name) {
 			code = 1
 		}
