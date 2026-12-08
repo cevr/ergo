@@ -514,6 +514,13 @@ func Finish(m mut mutModelEmitter) ([]byte, []objfmt.AsmReloc) fails objfmt.Unde
 	try m.inner.Finish()
 }
 
+// newMutModelEmitter is the constructor a law case builds a faithful
+// mutModelEmitter with: every mutation is off, so the objfmt.Emitter laws
+// run against the model it delegates to (types.md, Laws 10).
+func newMutModelEmitter() mutModelEmitter {
+	mutModelEmitter{inner: amd64model.New(), dropSignExtend: false, swapBranch: false, fromLabel: uint32(0), toLabel: uint32(0)}
+}
+
 func emitModelOk(p mir.Program) (amd64model.ModelEmitter, bool) {
 	let mut c = newCtx(p)
 	c.guard = false

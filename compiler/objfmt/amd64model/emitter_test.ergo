@@ -1,0 +1,4 @@
+// NewModelEmitter is ModelEmitter's constructor for a test build: a law
+// case builds a fresh model and binds it as a borrow provider, so the
+// objfmt.Emitter laws run against it (types.md, Laws 10).
+func NewModelEmitter() ModelEmitter { New() }
