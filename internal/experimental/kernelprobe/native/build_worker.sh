@@ -4,11 +4,11 @@
 # LUAU_SRC names a Luau checkout at the pin; another script fetches it.
 # Steps: the Luau VM and compiler and this folder's shim (luau_c.cpp) into
 # OUT/libluau_c.a and OUT/libluau_c.so; the Ergo worker
-# (modules/atlas/cmd/atlas-kernel) emitted as readable Go into OUT/go by ergo
+# (examples/atlas/cmd/atlas-kernel) emitted as readable Go into OUT/go by ergo
 # build --go-text; that module linked with cgo against OUT/libluau_c.a,
 # statically. ergo build links with CGO_ENABLED=0 only
 # (internal/stage0/build/action.go), so the binary it links itself holds the
-# no-VM stub of kernel/luauvm (OUT/atlas-kernel.nocgo, unused), and the last
+# no-VM stub of kernel/luauvm/shim (OUT/atlas-kernel.nocgo, unused), and the last
 # step is a cgo go build of the Go text it emitted.
 set -eu
 OUT="${1:?usage: build_worker.sh OUT}"
@@ -43,7 +43,7 @@ if [ ! -x "$ERGO" ]; then
 fi
 echo "==> ergo build --go-text $OUT/go"
 rm -rf "$OUT/go"
-cd "$ROOT/modules/atlas"
+cd "$ROOT/examples/atlas"
 "$ERGO" build --go-text "$OUT/go" ./cmd/atlas-kernel -o "$OUT/atlas-kernel.nocgo" > "$OUT/ergo-build.log" 2>&1 || { tail -n 40 "$OUT/ergo-build.log"; exit 1; }
 echo "==> go build with cgo in $OUT/go"
 # Go's build cache keys a cgo link on the text of CGO_LDFLAGS, not on the

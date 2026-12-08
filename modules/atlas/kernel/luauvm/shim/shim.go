@@ -1,18 +1,19 @@
 //go:build cgo
 
-// Package luauvm is the kernel worker's one Luau VM, behind the session
+// Package shim is the kernel worker's one Luau VM, behind the session
 // entries of internal/experimental/kernelprobe/native/include/kp_abi.h. It is
 // transport only: each function hands its arguments to the C ABI and returns
 // the stop the ABI reports, as the ABI's JSON text. What a stop means is
-// decided by the worker's Ergo package (modules/atlas/kernel/worker).
+// decided by the worker's Ergo package (modules/atlas/kernel/worker); package
+// kernel/luauvm binds these functions and reads the stops.
 //
 // The static library (libluau_c.a, built by
 // internal/experimental/kernelprobe/native/build_worker.sh) is linked by the
 // build through CGO_LDFLAGS, so this file names no path to it.
-package luauvm
+package shim
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../../../internal/experimental/kernelprobe/native/include
+#cgo CFLAGS: -I${SRCDIR}/../../../../../internal/experimental/kernelprobe/native/include
 #include <stdlib.h>
 #include <string.h>
 #include "kp_abi.h"
@@ -45,12 +46,16 @@ static char* kpw_start(kp_session* s, _GoString_ cell, _GoString_ code) {
 	return r;
 }
 
-static char* kpw_resume(kp_session* s, _GoString_ cell, int ok, _GoString_ value) {
-	char* c = kpw_dup(cell);
+static void kpw_settle(kp_session* s, int64_t call, int ok, _GoString_ value) {
 	char* v = kpw_dup(value);
-	char* r = kp_cell_resume(s, c, ok, v);
-	free(c);
+	kp_cell_settle(s, call, ok, v);
 	free(v);
+}
+
+static char* kpw_resume(kp_session* s, _GoString_ cell) {
+	char* c = kpw_dup(cell);
+	char* r = kp_cell_resume(s, c);
+	free(c);
 	return r;
 }
 
@@ -96,19 +101,29 @@ func Start(cell string, code string) string {
 	return take(C.kpw_start(session, cell, code))
 }
 
-// Resume hands the cell's open host call its result (ok) or its error text
-// (value, a JSON text) and runs the cell until it stops again.
+// Settle records call n's result (ok, value a JSON text) or its error (value
+// a JSON string) without running anything.
 //
 //ergo:wait none
-func Resume(cell string, ok bool, value string) string {
+func Settle(n int64, ok bool, value string) {
 	if session == nil {
-		return noSession
+		return
 	}
 	flag := C.int(0)
 	if ok {
 		flag = 1
 	}
-	return take(C.kpw_resume(session, cell, flag, value))
+	C.kpw_settle(session, C.int64_t(n), flag, value)
+}
+
+// Resume runs the cell, which waits on its calls, until it stops again.
+//
+//ergo:wait none
+func Resume(cell string) string {
+	if session == nil {
+		return noSession
+	}
+	return take(C.kpw_resume(session, cell))
 }
 
 // Cut drops the cell: its coroutine is never resumed.

@@ -1,0 +1,118 @@
+// Package luauvm provides the kernel worker's VM (worker.VM) with the Luau
+// VM: its Go package, shim, holds it behind the C ABI's session entries
+// (internal/experimental/kernelprobe/native/include/kp_abi.h) through cgo,
+// and this package reads the stops the ABI reports. Built without cgo the
+// shim has no VM, and every cell stops as refused.
+
+import go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import json
+import strconv
+
+// Luau is the process's one Luau VM.
+type Luau {} implements worker.VM
+
+// New is the process's Luau VM; Open makes its session.
+func New() Luau { Luau }
+
+func Open(_ Luau, session string, clock int64, seed int64) needs go.Foreign { shim.Open(session, clock, seed) }
+
+func Start(_ Luau, cell string, code string) worker.Stop needs go.Foreign { ReadStop(shim.Start(cell, code)) }
+
+func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
+	shim.Settle(int64(n), ok, worker.Raw(value))
+}
+
+func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
+
+func Cut(_ Luau, cell string) needs go.Foreign {
+	let _ = shim.Cut(cell)
+}
+
+func Close(_ Luau) needs go.Foreign { shim.Close() }
+
+// ReadStop is the stop the ABI's JSON text reports.
+func ReadStop(body string) worker.Stop {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+	}
+	match v {
+	case json.Object as o:
+		let state = text(member(o, "state"))
+		let out = texts(member(o, "output"))
+		let bound = texts(member(o, "bindings"))
+		if state == "waiting" {
+			return worker.Stop{Output: out, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
+		}
+		if state == "ended" && text(member(o, "status")) == "ok" {
+			return worker.Stop{Output: out, How: worker.StopEnded{Value: member(o, "value"), Bindings: bound}}
+		}
+		if state == "ended" {
+			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
+		}
+		worker.Stop{Output: out, How: worker.StopFault{State: state}}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+	}
+}
+
+func callsOf(v json.Value) []worker.VMCall {
+	let mut out = []worker.VMCall{}
+	match v {
+	case json.Array as a:
+		for item in a.Items {
+			match item {
+			case json.Object as o:
+				out = out.Append(worker.VMCall{N: number(member(o, "n")), Name: text(member(o, "name")), Args: member(o, "args"), Mode: text(member(o, "mode"))})
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			}
+		}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+	}
+	out
+}
+
+// member is the value of o's last member named key, or null.
+func member(o json.Object, key string) json.Value {
+	let mut out json.Value = json.Null
+	for m in o.Members {
+		if m.Key == key {
+			out = m.Value
+		}
+	}
+	out
+}
+
+func text(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		""
+	}
+}
+
+func texts(v json.Value) []string {
+	let mut out = []string{}
+	match v {
+	case json.Array as a:
+		for item in a.Items {
+			out = out.Append(text(item))
+		}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+	}
+	out
+}
+
+func number(v json.Value) int {
+	match v {
+	case json.Num as n:
+		strconv.Atoi(n.Wire()) catch {
+		case _:
+			0
+		}
+	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+		0
+	}
+}
