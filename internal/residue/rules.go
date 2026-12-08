@@ -43,6 +43,7 @@ var Rules = []Rule{
 	{Name: "SketchBuildsSayWhy", Check: SketchBuildsSayWhy, Inputs: []string{"*_test.go", td("builds-go-allow.txt")}},
 	{Name: "SpecAssumptionsAreDecided", Check: SpecAssumptionsAreDecided, Inputs: []string{"docs/spec/*.md", "docs/decisions.md"}},
 	{Name: "SpecCitationsResolve", Check: SpecCitationsResolve, Inputs: []string{"*.go", "*.ergo", "docs/spec/*.md", td("spec-citations-allow.txt")}},
+	{Name: "SpecItemsCited", Check: SpecItemsCited, Inputs: []string{"*.go", "*.ergo", "docs/spec/*.md", td("spec-uncited.txt")}},
 	{Name: "SpecRulesCarryNoHistory", Check: SpecRulesCarryNoHistory, Inputs: []string{"docs/spec/*.md", td("spec-history-allow.txt")}},
 	{Name: "SpecStatusIsGenerated", Check: SpecStatusIsGenerated, Inputs: []string{"docs/spec/", td("spec-status-allow.txt"), "*_test.go"}},
 	{Name: "SpecUsesOneNamePerForm", Check: SpecUsesOneNamePerForm, Inputs: []string{"docs/spec/*.md", td("spec-names-allow.txt")}},
