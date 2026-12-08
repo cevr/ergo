@@ -154,6 +154,30 @@
       "killers": [
         "scripts/buildcost:TestNativeCellsConserve"
       ]
+    },
+    {
+      "name": "buildcost-oom-hardcodes-refusal",
+      "origin": "wf10 BUILDCOST-OOM-COUNTER-TABLE",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "firstRefusal",
+      "from": "\t\t\tfirst = line",
+      "to": "\t\t\tfirst = \"the native compiler is not self-hosted yet\"",
+      "rule": "Every REFUSED cell is the invoked tool's own stderr, never prose written in the table.",
+      "killers": [
+        "scripts/buildcost:TestOOMTableReadsCountersAndToolRefusalText"
+      ]
+    },
+    {
+      "name": "buildcost-oom-zero-for-refused",
+      "origin": "wf10 BUILDCOST-OOM-COUNTER-TABLE",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "refusedCell",
+      "from": "\treturn oomCell{Refused: first, Summary: summary}",
+      "to": "\treturn oomCell{Value: new(uint64), Summary: summary}",
+      "rule": "A refused tool has no number: its cell is its stderr and its ratio is -, never zero.",
+      "killers": [
+        "scripts/buildcost:TestOOMTableReadsCountersAndToolRefusalText"
+      ]
     }
   ]
 }
