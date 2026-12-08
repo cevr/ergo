@@ -239,15 +239,33 @@ func branches(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 
 // blockValue types a block in value position whose context the typer
 // does not read (with … { body }): its last statement's value, as a
-// branch's, the join of its branches'.
-func blockValue(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
-	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+// branch's, the join of its branches'. In w's expected type its tail is
+// that type, as a block's tail is elsewhere: a tuple tail's elements take
+// the expected tuple's parts (the Go checker's with, context.go, passes its
+// hint into the block, and the block's tail tuple takes the parts,
+// expr.go tupleValue).
+func blockValue(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
+	let mut kk = match w {
+	case Exactly as e:
+		sink{want: some(e.T), join: option.None, valued: false, bad: false, needValue: false}
+	case _:
+		sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	}
 	yieldBlock(s, k, t, b, &kk)
 	if kk.bad {
 		option.None
 	} else if kk.valued {
-		kk.join
+		// The tail took the expected type (joinBranch), else the join.
+		match kk.want {
+		case option.Some[dense.ID[store.TKey]]:
+			kk.want
+		case option.None:
+			kk.join
+		}
 	} else {
+		// A body that leaves no value (it ends in a return) stays no value:
+		// the caller refuses it against the expected type, as it does with
+		// no expectation.
 		some(infer.NoValue(s))
 	}
 }
