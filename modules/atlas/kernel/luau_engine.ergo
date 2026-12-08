@@ -1,12 +1,13 @@
 import github.com/cevr/ergo/modules/atlas/handle
-import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/subagent
 import codec
 import exec
 import json
 import option
+import queue
 import strings
+import sync
 
 // LuauEngineConfig configures the Phase-1 Luau sandbox kernel worker process.
 type LuauEngineConfig {
@@ -29,210 +30,404 @@ func LuauSystemPromptNotes() string {
 	"Luau Phase-1 kernel: 1-based table indexing (#xs, xs[1]); top-level assignments without 'local' persist across cells in the session; reserve keyword keys use bracket syntax t[\"until\"]; inequality uses ~= nil; blocking 'question' is removed across all roles (use ask_user_async with an explicit working assumption); root agents may not call subagents.wait."
 }
 
-// LuauEvalWireReq is the JSON-wire request sent to the Phase-1 Luau kernel worker for evaluation.
-type LuauEvalWireReq {
-	CellID         string,
-	SessionID      string,
-	OwnerID        string,
-	Role           string,
-	Code           string,
-	ComputeMs      int,
-	WaitMs         int,
-	AskMs          int,
-	MaxOutputBytes int,
-	MaxHeapBytes   int,
-	ToolNames      []string,
-	// MaxCallWaitSteps bounds the wait steps an open call may hold the cell; zero means the worker maximum.
-	MaxCallWaitSteps int,
-	// CallWaitSteps is how many wait steps this cell's open call needs to end; past the bound it is handed off.
-	CallWaitSteps int,
+// LuauLimits is the contract's limits object: the cell's compute and output bounds.
+type LuauLimits {
+	ComputeMs   int,
+	OutputChars int,
 }
 
-// LuauCallWireEntry is one journaled call entry returned by the Luau worker during a cut.
-type LuauCallWireEntry {
-	HandleID string,
-	Tool     string,
-	Action   string,
+// LuauToolSpec is one tool the eval frame lists: its id and description.
+type LuauToolSpec {
+	ID          string,
+	Description string,
+}
+
+// LuauBinding is one opaque worker binding: its name and the worker's own JSON
+// encoding of its value (for a top-level function, its declaration source),
+// carried as the contract's opaque per-binding JSON and never read by the
+// engine.
+type LuauBinding {
+	Name  string,
+	Value json.Raw,
+}
+
+// LuauOmitted is one binding the worker could not store, with the reason.
+type LuauOmitted {
+	Name   string,
+	Reason string,
+}
+
+// LuauBindingList is the snapshot payload SnapshotBlob.BindingsJSON carries for
+// a Luau session: the worker's opaque per-binding JSON.
+type LuauBindingList {
+	Bindings []LuauBinding,
+}
+
+// luauFunction is a top-level function declaration a worker cell bound: its
+// name and the JSON value a call returns.
+type luauFunction {
+	Name  string,
+	Value string,
+}
+
+// luauCoro is a top-level coroutine a worker cell bound: its name and the
+// JSON value its resume yields.
+type luauCoro {
+	Name  string,
+	Value string,
+}
+
+// luauScan is what the scripted worker makes of one cell's code: the value a
+// callfn/resume cell answers, the names a declaration cell binds, whether the
+// cell yields at a hold, and the refusal when a callfn/resume names nothing
+// the session holds.
+type luauScan {
+	Yield     bool,
+	ValueJSON string,
+	Bindings  []string,
+	Error     string,
+}
+
+// LuauWorkerFrame is one worker frame of the kernel worker contract's
+// line-JSON wire (the proposal in WORKER-CONTRACT.md): the seq and cell every
+// worker frame carries, and the fields its Type carries. Type names the
+// frame's kind on the wire ("ready", "started", "ended", ...); the record
+// keeps it in Type because "type" is a reserved word. Snapshot, restored and
+// the cutting ack are the contract's persistence and cut frames, which the
+// proposal otherwise leaves to a replay of the host's log.
+type LuauWorkerFrame {
+	Type     string,
+	Seq      int,
+	Cell     string,
+	Session  string,
+	Call     string,
+	ID       string,
 	Status   string,
-	Summary  string,
+	Value    string,
+	Bindings []string,
+	Lost     []string,
+	Snapshot []LuauBinding,
+	Omitted  []LuauOmitted,
+	Names    []string,
+	Open     []string,
+	// Maps is the cut frame's partial MapRecords, each as its JSON text.
+	Maps    []json.Raw,
+	Text    string,
+	Kind    string,
+	Message string,
 }
 
-// LuauMapWireEntry is the partial parallel map cut journal returned by the Luau worker.
-type LuauMapWireEntry {
-	HasMap     bool,
-	Items      int,
-	Finished   int,
-	Pending    int,
-	Started    int,
-	NotStarted int,
-	Remaining  int,
+// LuauWorkerTransport is the persistent JSON-line session transport between
+// LuauEngine and the kernel worker contract: one process per session, one JSON
+// frame a line in each direction, every worker frame with seq and cell.
+type LuauWorkerTransport {
+	// Open sends the contract's open frame. A session's first open is answered
+	// by exactly one ready frame; a second open is answered by no ready.
+	Open(sessionID string, limits LuauLimits, clock int, seed int) LuauWorkerFrame fails KernelError,
+	// Eval sends one eval frame and returns the worker frames through the
+	// cell's start and its ended or error frame.
+	Eval(sessionID string, cell string, code string, tools []LuauToolSpec, limits LuauLimits) []LuauWorkerFrame fails KernelError,
+	// Snapshot sends the snapshot frame for the session's opaque bindings.
+	Snapshot(sessionID string, id string) LuauWorkerFrame fails KernelError,
+	// Restore sends the stored opaque bindings back to the worker.
+	Restore(sessionID string, id string, bindings []LuauBinding) LuauWorkerFrame fails KernelError,
+	// Cut sends the host's cut and returns the worker's cutting and cut frames.
+	Cut(sessionID string, cell string, reason string) []LuauWorkerFrame fails KernelError,
+	// Close ends the session's worker.
+	Close() fails KernelError,
 }
 
-// LuauCutWireInfo is the cut section of a Luau worker eval or cut response.
-type LuauCutWireInfo {
-	Started      bool,
-	Reason       string,
-	Calls        []LuauCallWireEntry,
-	Maps         LuauMapWireEntry,
-	LostBindings []string,
+// ScriptedLuauTransport is a stateful in-memory worker of the kernel worker
+// contract for laws and tests: it holds each session's top-level functions and
+// coroutines, refuses a second open, and loses them if a restore carries no
+// bindings.
+type ScriptedLuauTransport {
+	Sessions sync.Ref[Map[string, scriptedLuauSession]],
+} implements LuauWorkerTransport
+
+// scriptedLuauSession is one worker session: whether open, its seq, and its
+// top-level function and coroutine declarations.
+type scriptedLuauSession {
+	Open       bool,
+	Seq        int,
+	Functions  []luauFunction,
+	Coroutines []luauCoro,
 }
 
-// LuauEvalWireResp is the JSON-wire response parsed from a Phase-1 Luau worker evaluation.
-type LuauEvalWireResp {
-	Status          string,
-	ValueJSON       string,
-	Logs            string,
-	ErrorKind       string,
-	ErrorMessage    string,
-	BindingsJSON    string,
-	SnapshotBytes   int,
-	HeldSteps       int,
-	HasCut          bool,
-	Cut             LuauCutWireInfo,
-	PostCutExecuted bool,
+// NewScriptedLuauTransport creates an in-memory worker with no session.
+func NewScriptedLuauTransport() ScriptedLuauTransport {
+	ScriptedLuauTransport{sync.NewRef(Map[string, scriptedLuauSession]{})}
 }
 
-// LuauRestoreWireReq is the JSON-wire request sent to restore a Luau kernel session snapshot.
-type LuauRestoreWireReq {
-	SessionID         string,
-	Format            int,
-	Engine            string,
-	BindingsJSON      string,
-	EngineBytesBase64 string,
+func luauSessionOf(t ScriptedLuauTransport, sessionID string) scriptedLuauSession {
+	match t.Sessions.Get().Get(sessionID) {
+	case option.Some[scriptedLuauSession] as s:
+		s.Value
+	case option.None:
+		scriptedLuauSession{Open: false, Seq: 0, Functions: []luauFunction{}, Coroutines: []luauCoro{}}
+	}
 }
 
-// LuauRestoreWireResp is the JSON-wire response parsed after restoring a Luau kernel session.
-type LuauRestoreWireResp {
-	Ok           bool,
-	Error        string,
-	LostBindings []string,
+func luauPutSession(t ScriptedLuauTransport, sessionID string, s scriptedLuauSession) {
+	t.Sessions.Set(t.Sessions.Get().Put(sessionID, s))
 }
 
-// LuauSnapshotWireResp is the JSON-wire response parsed from snapshots of a Luau kernel session.
-type LuauSnapshotWireResp {
-	Format            int,
-	Engine            string,
-	BuildID           string,
-	BindingsJSON      string,
-	LostBindings      []string,
-	EngineBytesBase64 string,
+func luauNextSeq(t ScriptedLuauTransport, sessionID string) int {
+	let s = luauSessionOf(t, sessionID)
+	let next = s.Seq + 1
+	luauPutSession(t, sessionID, scriptedLuauSession{..s, Seq: next})
+	next
 }
 
-// LuauEngine implements KernelEngine against an external Phase-1 Luau worker via std/exec.Runner.
+func luauFrame(kind string, seq int, cell string, sessionID string) LuauWorkerFrame {
+	LuauWorkerFrame{Type: kind, Seq: seq, Cell: cell, Session: sessionID, Call: "", ID: "", Status: "", Value: "", Bindings: []string{}, Lost: []string{}, Snapshot: []LuauBinding{}, Omitted: []LuauOmitted{}, Names: []string{}, Open: []string{}, Maps: []json.Raw{}, Text: "", Kind: "", Message: ""}
+}
+
+func luauFunctionByName(fs []luauFunction, name string) option.Option[string] {
+	for f in fs {
+		if f.Name == name {
+			return option.Some{f.Value}
+		}
+	}
+	option.None
+}
+
+func luauCoroByName(cs []luauCoro, name string) option.Option[string] {
+	for c in cs {
+		if c.Name == name {
+			return option.Some{c.Value}
+		}
+	}
+	option.None
+}
+
+// luauBindingText is the declaration source a binding's opaque JSON holds, or
+// "" for JSON that is not a string.
+func luauBindingText(b LuauBinding) string {
+	json.Decode(json.Codec[string]{MaxBytes: LuauMaxFrameBytes(), MaxDepth: 8}, b.Value.String()) catch {
+	case json.Malformed | codec.WireWrongKind:
+		return ""
+	}
+}
+
+func luauDeclFunction(value string) option.Option[luauFunction] {
+	let words = strings.Fields(value)
+	if words.Len() < 4 || words[0] != "function" {
+		return option.None
+	}
+	let name = strings.TrimSuffix(words[1], "()")
+	option.Some{luauFunction{Name: name, Value: words[3]}}
+}
+
+func luauDeclCoro(value string) option.Option[luauCoro] {
+	let words = strings.Fields(value)
+	if words.Len() < 3 || words[0] != "coro" {
+		return option.None
+	}
+	option.Some{luauCoro{Name: words[1], Value: words[2]}}
+}
+
+// luauScanCode reads a cell's top-level function and coroutine declarations,
+// records them for the session, and answers a callfn/resume cell with them.
+func luauScanCode(t ScriptedLuauTransport, sessionID string, code string) luauScan {
+	let s = luauSessionOf(t, sessionID)
+	let mut functions = s.Functions
+	let mut coroutines = s.Coroutines
+	let mut bindings = []string{}
+	let mut pairs = []string{}
+	let mut yields = false
+	let mut err = ""
+	for raw in strings.Split(code, "\n") {
+		let line = strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "function ") {
+			match luauDeclFunction(line) {
+			case option.Some[luauFunction] as f:
+				functions = functions.Append(f.Value)
+				bindings = bindings.Append(f.Value.Name)
+			case option.None:
+				err = "malformed function declaration: " + line
+			}
+		} else if strings.HasPrefix(line, "coro ") {
+			match luauDeclCoro(line) {
+			case option.Some[luauCoro] as c:
+				coroutines = coroutines.Append(c.Value)
+				bindings = bindings.Append(c.Value.Name)
+			case option.None:
+				err = "malformed coroutine declaration: " + line
+			}
+		} else if strings.HasPrefix(line, "callfn ") {
+			let name = strings.TrimSpace(line["callfn ".Len():])
+			match luauFunctionByName(functions, name) {
+			case option.Some[string] as v:
+				pairs = pairs.Append("\"\(name)\":" + v.Value)
+			case option.None:
+				err = "callfn \(name): no such function in the session"
+			}
+		} else if strings.HasPrefix(line, "resume ") {
+			let name = strings.TrimSpace(line["resume ".Len():])
+			match luauCoroByName(coroutines, name) {
+			case option.Some[string] as v:
+				pairs = pairs.Append("\"\(name)\":" + v.Value)
+			case option.None:
+				err = "resume \(name): no such coroutine in the session"
+			}
+		}
+	}
+	if strings.TrimSpace(code) == "yield" {
+		yields = true
+	}
+	luauPutSession(t, sessionID, scriptedLuauSession{..s, Functions: functions, Coroutines: coroutines})
+	luauScan{Yield: yields, ValueJSON: "{" + strings.Join(pairs, ",") + "}", Bindings: bindings, Error: err}
+}
+
+func Open(t ScriptedLuauTransport, sessionID string, limits LuauLimits, clock int, seed int) LuauWorkerFrame fails KernelError {
+	let _ = limits
+	let _ = clock
+	let _ = seed
+	let s = luauSessionOf(t, sessionID)
+	if s.Open {
+		let seq = luauNextSeq(t, sessionID)
+		let frame = luauFrame("error", seq, "", sessionID)
+		return LuauWorkerFrame{..frame, Kind: "open", Message: "session \(sessionID) is already open"}
+	}
+	luauPutSession(t, sessionID, scriptedLuauSession{Open: true, Seq: 1, Functions: []luauFunction{}, Coroutines: []luauCoro{}})
+	let ready = luauFrame("ready", 1, "", sessionID)
+	ready
+}
+
+func Eval(t ScriptedLuauTransport, sessionID string, cell string, code string, tools []LuauToolSpec, limits LuauLimits) []LuauWorkerFrame fails KernelError {
+	let _ = tools
+	let _ = limits
+	let started = luauFrame("started", luauNextSeq(t, sessionID), cell, sessionID)
+	let scan = luauScanCode(t, sessionID, code)
+	if scan.Yield {
+		let yielded = luauFrame("yielded", luauNextSeq(t, sessionID), cell, sessionID)
+		return []LuauWorkerFrame{started, yielded}
+	}
+	let status = if scan.Error == "" { "ok" } else { "error" }
+	let ended = LuauWorkerFrame{..luauFrame("ended", luauNextSeq(t, sessionID), cell, sessionID), Status: status, Value: if scan.Error == "" { scan.ValueJSON } else { scan.Error }, Bindings: scan.Bindings}
+	[]LuauWorkerFrame{started, ended}
+}
+
+func Snapshot(t ScriptedLuauTransport, sessionID string, id string) LuauWorkerFrame fails KernelError {
+	let s = luauSessionOf(t, sessionID)
+	let mut bindings = []LuauBinding{}
+	for f in s.Functions {
+		bindings = bindings.Append(LuauBinding{Name: f.Name, Value: json.ParseRaw(json.Str{"function \(f.Name)() return \(f.Value) end"})})
+	}
+	for c in s.Coroutines {
+		bindings = bindings.Append(LuauBinding{Name: c.Name, Value: json.ParseRaw(json.Str{"coro \(c.Name) \(c.Value)"})})
+	}
+	LuauWorkerFrame{..luauFrame("snapshot", luauNextSeq(t, sessionID), "", sessionID), ID: id, Snapshot: bindings}
+}
+
+func Restore(t ScriptedLuauTransport, sessionID string, id string, bindings []LuauBinding) LuauWorkerFrame fails KernelError {
+	let s = luauSessionOf(t, sessionID)
+	let mut functions = []luauFunction{}
+	let mut coroutines = []luauCoro{}
+	let mut names = []string{}
+	for b in bindings {
+		match luauDeclFunction(luauBindingText(b)) {
+		case option.Some[luauFunction] as f:
+			functions = functions.Append(f.Value)
+			names = names.Append(f.Value.Name)
+		case option.None:
+			match luauDeclCoro(luauBindingText(b)) {
+			case option.Some[luauCoro] as c:
+				coroutines = coroutines.Append(c.Value)
+				names = names.Append(c.Value.Name)
+			case option.None:
+			}
+		}
+	}
+	luauPutSession(t, sessionID, scriptedLuauSession{..s, Functions: functions, Coroutines: coroutines})
+	LuauWorkerFrame{..luauFrame("restored", luauNextSeq(t, sessionID), "", sessionID), ID: id, Names: names}
+}
+
+func Cut(t ScriptedLuauTransport, sessionID string, cell string, reason string) []LuauWorkerFrame fails KernelError {
+	let _ = reason
+	let cutting = luauFrame("cutting", luauNextSeq(t, sessionID), cell, sessionID)
+	let answer = luauFrame("cut", luauNextSeq(t, sessionID), cell, sessionID)
+	[]LuauWorkerFrame{cutting, answer}
+}
+
+func Close(t ScriptedLuauTransport) fails KernelError {
+	let _ = t
+}
+
+// LuauEngine implements KernelEngine against the kernel worker contract.
 type LuauEngine {
-	Config LuauEngineConfig,
-	Runner exec.Runner,
+	Config    LuauEngineConfig,
+	Transport LuauWorkerTransport,
+	Opened    sync.Ref[Map[string, bool]],
+	// Session is the one session this engine's worker serves: the contract's
+	// unit is a worker process per session, and a transport refuses a second.
+	Session sync.Ref[string],
 } implements KernelEngine
 
-// NewLuauEngine constructs a Phase-1 Luau KernelEngine backed by runner.
-func NewLuauEngine(cfg LuauEngineConfig, runner exec.Runner) LuauEngine {
-	LuauEngine{Config: cfg, Runner: runner}
+// NewLuauEngine constructs a Phase-1 Luau KernelEngine over transport.
+func NewLuauEngine(cfg LuauEngineConfig, transport LuauWorkerTransport) LuauEngine {
+	LuauEngine{Config: cfg, Transport: transport, Opened: sync.NewRef(Map[string, bool]{}), Session: sync.NewRef("")}
 }
 
 // EngineName returns "luau".
 func EngineName(_ LuauEngine) string { "luau" }
 
-func runLuauOp(e LuauEngine, op string, stdinText string) string fails KernelError {
-	let cmd = exec.New(e.Config.WorkerBinary, []string{"--op", op}).WithStdin(stdinText)
-	let res = e.Runner.Run(cmd) catch {
-	case exec.NotFound as nf:
-		return EngineFailure{Message: "luau worker not found: " + nf.Name}
-	case exec.Denied:
-		return EngineFailure{Message: "luau worker denied"}
-	case exec.Failed as fl:
-		return EngineFailure{Message: "luau worker failed: " + fl.Reason}
-	}
-	if res.Status != 0 {
-		return EngineFailure{Message: "luau worker exited non-zero: \(res.Status) " + res.Stderr}
-	}
-	res.Stdout
-}
-
-func decodeEvalStatus(s string) EvalStatus {
-	match s {
-	case "unfinished":
-		EvalUnfinished
-	case "handed":
-		EvalHanded
-	case "cut":
-		EvalCut
-	case "killed":
-		EvalKilled
-	case "failed":
-		EvalFailed
-	case _:
-		EvalCompleted
+func luauIsOpen(e LuauEngine, sessionID string) bool {
+	match e.Opened.Get().Get(sessionID) {
+	case option.Some[bool] as open:
+		open.Value
+	case option.None:
+		false
 	}
 }
 
-func decodeCutReason(s string) CutReason {
-	match s {
-	case "started":
-		CutStarted
-	case "waiting":
-		CutWaiting
-	case "asking":
-		CutAsking
-	case "compute":
-		CutCompute
-	case "idle":
-		CutIdle
-	case "killed":
-		CutKilled
-	case _:
-		CutCompleted
+func luauEnsureOpen(e LuauEngine, sessionID string) fails KernelError {
+	if luauIsOpen(e, sessionID) {
+		return
+	}
+	let limits = LuauLimits{ComputeMs: DefaultComputeMs(), OutputChars: e.Config.MaxOutputBytes}
+	let ready = try e.Transport.Open(sessionID, limits, 0, 0)
+	if ready.Type != "ready" {
+		return EngineFailure{ready.Message}
+	}
+	if ready.Session != "" && ready.Session != sessionID {
+		return EngineFailure{"the worker opened session " + ready.Session + ", not " + sessionID}
+	}
+	e.Opened.Set(e.Opened.Get().Put(sessionID, true))
+	e.Session.Set(sessionID)
+}
+
+func luauCutReason(reason CutReason) string {
+	match reason {
+	case CutStarted:
+		"started"
+	case CutWaiting:
+		"waiting"
+	case CutAsking:
+		"asking"
+	case CutCompute:
+		"compute"
+	case CutIdle:
+		"idle"
+	case CutKilled:
+		"killed"
+	case CutCompleted:
+		"status"
 	}
 }
 
-func decodeCallStatus(s string) CallStatus {
-	match s {
-	case "pending":
-		CallPending
-	case "interrupted":
-		CallInterrupted
-	case "started":
-		CallStarted
-	case _:
-		CallFinished
-	}
-}
-
-func decodeCutInfo(wire LuauCutWireInfo) CutReport {
-	let mut calls = []CallJournalEntry{}
-	for c in wire.Calls {
-		calls = calls.Append(CallJournalEntry{
-			HandleID: handle.HandleID(c.HandleID),
-			Tool:     c.Tool,
-			Action:   c.Action,
-			Status:   decodeCallStatus(c.Status),
-			Summary:  c.Summary,
-		})
-	}
-	let maps = if wire.Maps.HasMap {
-		option.Some[MapCutJournal]{
-			Value: MapCutJournal{
-				Items:      wire.Maps.Items,
-				Finished:   wire.Maps.Finished,
-				Pending:    wire.Maps.Pending,
-				Started:    wire.Maps.Started,
-				NotStarted: wire.Maps.NotStarted,
-				Remaining:  wire.Maps.Remaining,
-			},
+func luauTerminalError(frames []LuauWorkerFrame) option.Option[string] {
+	for f in frames {
+		if f.Type == "error" {
+			return option.Some{f.Message}
 		}
-	} else {
-		option.None
 	}
-	BuildCutReport(CutJournalInput{
-		Started:      wire.Started,
-		Reason:       decodeCutReason(wire.Reason),
-		Calls:        calls,
-		Maps:         maps,
-		Sleeps:       []SleepCutEntry{},
-		LostBindings: wire.LostBindings,
-	})
+	option.None
 }
 
-// Eval encodes req as JSON, executes the Phase-1 Luau worker, and decodes bounded bindings & cut journals.
+// Eval sends one eval frame, reads the cell's frames, and maps its ended frame
+// to the kernel's EvalResult. A cell the worker yields is cut at the hold.
 func Eval(e LuauEngine, req EvalRequest) EvalResult fails KernelError {
 	for t in req.ToolNames {
 		if t == questions.RemovedToolID() {
@@ -242,216 +437,584 @@ func Eval(e LuauEngine, req EvalRequest) EvalResult fails KernelError {
 	if strings.Contains(req.Code, "subagents.wait") {
 		try EnforceRoleToolPolicy(req.Role, "subagents", "wait")
 	}
-	let wireReq = LuauEvalWireReq{
-		CellID:           req.CellID,
-		SessionID:        string(req.SessionID),
-		OwnerID:          handle.OwnerText(req.Owner),
-		Role:             subagent.RoleName(req.Role),
-		Code:             req.Code,
-		ComputeMs:        req.ComputeMs,
-		WaitMs:           req.WaitMs,
-		AskMs:            req.AskMs,
-		MaxOutputBytes:   e.Config.MaxOutputBytes,
-		MaxHeapBytes:     e.Config.MaxHeapBytes,
-		ToolNames:        questions.FilterVisibleTools(req.Role, req.ToolNames),
-		MaxCallWaitSteps: ClampCallWaitSteps(req.MaxCallWaitSteps),
-		CallWaitSteps:    req.CallWaitSteps,
+	try luauEnsureOpen(e, string(req.SessionID))
+	let mut tools = []LuauToolSpec{}
+	for name in questions.FilterVisibleTools(req.Role, req.ToolNames) {
+		tools = tools.Append(LuauToolSpec{ID: name, Description: ""})
 	}
-	let rawReq = json.Encode(json.Codec[LuauEvalWireReq]{MaxBytes: 0, MaxDepth: 0}, wireReq)
-	let rawResp = try runLuauOp(e, "eval", rawReq)
-	let resp = json.Decode(json.Codec[LuauEvalWireResp]{MaxBytes: 262144, MaxDepth: 32}, rawResp) catch {
-	case json.Malformed as m:
-		return EngineFailure{Message: "luau eval malformed JSON: " + m.Reason}
-	case codec.WireMissingField, codec.WireWrongKind:
-		return EngineFailure{Message: "luau eval wire mismatch"}
+	let limits = LuauLimits{ComputeMs: req.ComputeMs, OutputChars: e.Config.MaxOutputBytes}
+	let frames = try e.Transport.Eval(string(req.SessionID), req.CellID, req.Code, tools, limits)
+	match luauTerminalError(frames) {
+	case option.Some[string] as message:
+		return EngineFailure{message.Value}
+	case option.None:
 	}
-	if resp.BindingsJSON.Len() > MaxSnapshotBytes() {
-		return SnapshotTooLarge{Bytes: resp.BindingsJSON.Len(), Limit: MaxSnapshotBytes()}
+	let mut ended option.Option[LuauWorkerFrame] = option.None
+	let mut yielded = false
+	for f in frames {
+		match f.Type {
+		case "ended":
+			ended = option.Some{f}
+		case "yielded":
+			yielded = true
+		case "started" | "output" | "call" | "settled" | "cutting" | "error":
+		case _:
+			return EngineFailure{"unexpected worker frame " + f.Type}
+		}
 	}
-	let cutOpt = if resp.HasCut {
-		option.Some[CutReport]{Value: decodeCutInfo(resp.Cut)}
-	} else {
-		option.None
-	}
-	EvalResult{
-		Status:          decodeEvalStatus(resp.Status),
-		ValueJSON:       resp.ValueJSON,
-		Logs:            resp.Logs,
-		ErrorKind:       resp.ErrorKind,
-		ErrorMessage:    resp.ErrorMessage,
-		BindingsJSON:    resp.BindingsJSON,
-		SnapshotBytes:   resp.SnapshotBytes,
-		HeldSteps:       resp.HeldSteps,
-		Cut:             cutOpt,
-		PostCutExecuted: resp.PostCutExecuted,
+	match ended {
+	case option.Some[LuauWorkerFrame] as f:
+		let ok = f.Value.Status == "ok"
+		EvalResult{
+			Status:          if ok { EvalCompleted } else { EvalFailed },
+			ValueJSON:       if ok { f.Value.Value } else { "null" },
+			Logs:            "",
+			ErrorKind:       if ok { "" } else { "worker error" },
+			ErrorMessage:    if ok { "" } else { f.Value.Value },
+			BindingsJSON:    "{}",
+			SnapshotBytes:   2,
+			HeldSteps:       0,
+			Cut:             option.None,
+			PostCutExecuted: false,
+		}
+	case option.None:
+		if !yielded {
+			return EngineFailure{"the worker ended no cell"}
+		}
+		let held = ClampCallWaitSteps(req.MaxCallWaitSteps)
+		let cutFrames = try e.Transport.Cut(string(req.SessionID), req.CellID, "waiting")
+		let mut calls = []CallJournalEntry{}
+		for f in cutFrames {
+			if f.Type == "cut" {
+				for id in f.Open {
+					calls = calls.Append(CallJournalEntry{HandleID: handle.HandleID(id), Tool: "", Action: "", Status: CallPending, Summary: "open at the cut"})
+				}
+			}
+		}
+		let report = BuildCutReport(CutJournalInput{Started: true, Reason: CutWaiting, Calls: calls, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
+		EvalResult{
+			Status:          EvalHanded,
+			ValueJSON:       "null",
+			Logs:            "",
+			ErrorKind:       "unfinished",
+			ErrorMessage:    "handed at the step bound",
+			BindingsJSON:    "{}",
+			SnapshotBytes:   2,
+			HeldSteps:       held,
+			Cut:             option.Some{report},
+			PostCutExecuted: false,
+		}
 	}
 }
 
-// Snapshot requests a JSON binding snapshot from the Luau kernel worker.
+// Snapshot asks the worker for the session's opaque bindings.
 func Snapshot(e LuauEngine, sessionID handle.SessionID) SnapshotBlob fails KernelError {
-	let rawResp = try runLuauOp(e, "snapshot", string(sessionID))
-	let resp = json.Decode(json.Codec[LuauSnapshotWireResp]{MaxBytes: 262144, MaxDepth: 16}, rawResp) catch {
-	case json.Malformed as m:
-		return EngineFailure{Message: "luau snapshot malformed JSON: " + m.Reason}
-	case codec.WireMissingField, codec.WireWrongKind:
-		return EngineFailure{Message: "luau snapshot wire mismatch"}
+	try luauEnsureOpen(e, string(sessionID))
+	let frame = try e.Transport.Snapshot(string(sessionID), "snapshot-"+string(sessionID))
+	if frame.Type != "snapshot" {
+		return EngineFailure{frame.Message}
 	}
-	if resp.BindingsJSON.Len() > MaxSnapshotBytes() {
-		return SnapshotTooLarge{Bytes: resp.BindingsJSON.Len(), Limit: MaxSnapshotBytes()}
+	let payload = json.Encode(json.Codec[LuauBindingList]{MaxBytes: 0, MaxDepth: 0}, LuauBindingList{frame.Snapshot})
+	let mut lost = []string{}
+	for o in frame.Omitted {
+		lost = lost.Append(o.Name)
+	}
+	if payload.Len() > MaxSnapshotBytes() {
+		return SnapshotTooLarge{Bytes: payload.Len(), Limit: MaxSnapshotBytes()}
 	}
 	SnapshotBlob{
-		Format:            resp.Format,
-		Engine:            resp.Engine,
-		BuildID:           resp.BuildID,
-		BindingsJSON:      resp.BindingsJSON,
-		LostBindings:      resp.LostBindings,
-		EngineBytesBase64: resp.EngineBytesBase64,
+		Format:            2,
+		Engine:            "luau",
+		BuildID:           "luau-worker-contract",
+		BindingsJSON:      payload,
+		LostBindings:      lost,
+		EngineBytesBase64: "",
 		Tasks:             []TaskRecord{},
 	}
 }
 
-// Restore restores serialized Luau globals and emits a lost-bindings notice ONLY when bindings are lost.
+func luauBindingsOf(blob SnapshotBlob) ([]LuauBinding, string) {
+	if blob.BindingsJSON == "" {
+		return ([]LuauBinding{}, "")
+	}
+	let list = json.Decode(json.Codec[LuauBindingList]{MaxBytes: 2097152, MaxDepth: 16}, blob.BindingsJSON) catch {
+	case json.Malformed as m:
+		return ([]LuauBinding{}, "luau restore bindings malformed: " + m.Reason)
+	case codec.WireMissingField | codec.WireWrongKind | codec.WireUnknownTag:
+		return ([]LuauBinding{}, "luau restore bindings wire mismatch")
+	}
+	(list.Bindings, "")
+}
+
+func luauNamesHas(names []string, name string) bool {
+	for n in names {
+		if n == name {
+			return true
+		}
+	}
+	false
+}
+
+// Restore sends the snapshot's opaque bindings back, so the worker replays the
+// top-level function and coroutine declarations they hold, and reports each
+// name the worker could not restore.
 func Restore(e LuauEngine, sessionID handle.SessionID, blob SnapshotBlob) RestoreResult fails KernelError {
 	if blob.BindingsJSON.Len() > MaxSnapshotBytes() {
 		return SnapshotTooLarge{Bytes: blob.BindingsJSON.Len(), Limit: MaxSnapshotBytes()}
 	}
-	let wireReq = LuauRestoreWireReq{
-		SessionID:         string(sessionID),
-		Format:            blob.Format,
-		Engine:            blob.Engine,
-		BindingsJSON:      blob.BindingsJSON,
-		EngineBytesBase64: blob.EngineBytesBase64,
+	let (bindings, why) = luauBindingsOf(blob)
+	if why != "" {
+		return EngineFailure{why}
 	}
-	let rawReq = json.Encode(json.Codec[LuauRestoreWireReq]{MaxBytes: 0, MaxDepth: 0}, wireReq)
-	let rawResp = try runLuauOp(e, "restore", rawReq)
-	let resp = json.Decode(json.Codec[LuauRestoreWireResp]{MaxBytes: 131072, MaxDepth: 16}, rawResp) catch {
-	case json.Malformed as m:
-		return EngineFailure{Message: "luau restore malformed JSON: " + m.Reason}
-	case codec.WireMissingField, codec.WireWrongKind:
-		return EngineFailure{Message: "luau restore wire mismatch"}
+	try luauEnsureOpen(e, string(sessionID))
+	let restored = try e.Transport.Restore(string(sessionID), "restore-"+string(sessionID), bindings)
+	if restored.Type != "restored" {
+		return EngineFailure{restored.Message}
 	}
-	if !resp.Ok {
-		return EngineFailure{Message: "luau restore failed: " + resp.Error}
+	let mut lost = []string{}
+	for b in bindings {
+		if !luauNamesHas(restored.Names, b.Name) {
+			lost = lost.Append(b.Name)
+		}
 	}
-	let notice = FormatLostBindingsNotice(resp.LostBindings)
+	for name in blob.LostBindings {
+		lost = lost.Append(name)
+	}
 	RestoreResult{
 		Restored:     true,
-		LostBindings: resp.LostBindings,
-		Notice:       notice,
+		LostBindings: lost,
+		Notice:       FormatLostBindingsNotice(lost),
 	}
 }
 
-// Advance refuses: the Phase-1 Luau worker's host calls are not yields yet, so
-// a cell does not live on as a task the host can step.
+// Advance refuses: the worker contract has no frame that resumes a cell.
 func Advance(_ LuauEngine, taskID string, _ int) TaskReport fails KernelError {
-	return EngineFailure{Message: "the Luau worker does not run cells as tasks yet: no task \(taskID)"}
+	return EngineFailure{"the worker contract has no advance frame: task \(taskID) cannot resume a cell"}
 }
 
-// Deliveries returns none: the Phase-1 Luau worker has no tasks to end.
+// Deliveries returns none: the worker contract has no task-end frame.
 func Deliveries(_ LuauEngine, _ handle.SessionID) []TaskDelivery fails KernelError { []TaskDelivery{} }
 
-// Cut instructs the Luau worker to cut cellID at reason and returns its CutReport.
+// Cut sends the host's cut and returns the worker's open calls as pending.
 func Cut(e LuauEngine, cellID string, reason CutReason) CutReport fails KernelError {
-	let rawResp = try runLuauOp(e, "cut", cellID)
-	let resp = json.Decode(json.Codec[LuauCutWireInfo]{MaxBytes: 131072, MaxDepth: 16}, rawResp) catch {
-	case json.Malformed as m:
-		return EngineFailure{Message: "luau cut malformed JSON: " + m.Reason}
-	case codec.WireMissingField, codec.WireWrongKind:
-		return EngineFailure{Message: "luau cut wire mismatch"}
+	let frames = try e.Transport.Cut(e.Session.Get(), cellID, luauCutReason(reason))
+	let mut calls = []CallJournalEntry{}
+	let mut started = false
+	for f in frames {
+		if f.Type == "cut" {
+			started = true
+			for id in f.Open {
+				calls = calls.Append(CallJournalEntry{HandleID: handle.HandleID(id), Tool: "", Action: "", Status: CallPending, Summary: "open at the cut"})
+			}
+		}
 	}
-	let rep = decodeCutInfo(resp)
-	CutReport{..rep, Reason: reason}
+	BuildCutReport(CutJournalInput{Started: started, Reason: reason, Calls: calls, Maps: option.None, Sleeps: []SleepCutEntry{}, LostBindings: []string{}})
 }
 
-// Kill instructs the Luau worker to terminate cellID cleanly.
-func Kill(e LuauEngine, cellID string) fails KernelError {
-	let _ = try runLuauOp(e, "kill", cellID)
+// Kill refuses: the worker contract has no kill frame, only close.
+func Kill(_ LuauEngine, cellID string) fails KernelError {
+	return EngineFailure{"the worker contract has no kill frame: close ends the session, not one cell \(cellID)"}
 }
 
-// Close stops the Phase-1 Luau worker cleanly.
+// Close ends the worker session.
 func Close(e LuauEngine) fails KernelError {
-	let _ = try runLuauOp(e, "close", "")
+	e.Opened.Set(Map[string, bool]{})
+	e.Session.Set("")
+	e.Transport.Close()
 }
 
-func makeLuauScriptRunner(worker string, evalJSON string, snapJSON string, restoreJSON string, cutJSON string) exec.Script {
-	let evalCmd = exec.New(worker, []string{"--op", "eval"})
-	let snapCmd = exec.New(worker, []string{"--op", "snapshot"})
-	let restoreCmd = exec.New(worker, []string{"--op", "restore"})
-	let cutCmd = exec.New(worker, []string{"--op", "cut"})
-	let killCmd = exec.New(worker, []string{"--op", "kill"})
-	let closeCmd = exec.New(worker, []string{"--op", "close"})
-	let mut results = Map[string, exec.Result]{}
-	results[exec.Key(evalCmd)] = exec.Result{Stdout: evalJSON, Stderr: "", Status: 0}
-	results[exec.Key(snapCmd)] = exec.Result{Stdout: snapJSON, Stderr: "", Status: 0}
-	results[exec.Key(restoreCmd)] = exec.Result{Stdout: restoreJSON, Stderr: "", Status: 0}
-	results[exec.Key(cutCmd)] = exec.Result{Stdout: cutJSON, Stderr: "", Status: 0}
-	results[exec.Key(killCmd)] = exec.Result{Stdout: "{\"ok\":true}", Stderr: "", Status: 0}
-	results[exec.Key(closeCmd)] = exec.Result{Stdout: "{\"ok\":true}", Stderr: "", Status: 0}
-	exec.Script{Results: results}
+// luauJSONString is s as one JSON string value.
+func luauJSONString(s string) string {
+	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
 }
 
-// LuauWireEvalAndCutLaw proves Phase-1 Luau wire evaluation, cut.maps/cut.calls decoding, and KernelEngine swap.
-law LuauWireEvalAndCutLaw() {
-	let evalResp = LuauEvalWireResp{
-		Status:        "handed",
-		ValueJSON:     "null",
-		Logs:          "started batch\n",
-		ErrorKind:     "unfinished",
-		ErrorMessage:  "120s wait bound",
-		BindingsJSON:  "{\"x\":10}",
-		SnapshotBytes: 8,
-		HeldSteps:     0,
-		HasCut:        true,
-		Cut:           LuauCutWireInfo{
-			Started: true,
-			Reason:  "waiting",
-			Calls:   []LuauCallWireEntry{
-				LuauCallWireEntry{HandleID: "h-call-1", Tool: "shell", Action: "start", Status: "started", Summary: "sleep 300"},
-			},
-			Maps: LuauMapWireEntry{
-				HasMap:     true,
-				Items:      5,
-				Finished:   2,
-				Pending:    1,
-				Started:    1,
-				NotStarted: 1,
-				Remaining:  3,
-			},
-			LostBindings: []string{},
-		},
-		PostCutExecuted: false,
+func luauLimitsText(l LuauLimits) string {
+	"{\"computeMs\":" + "\(l.ComputeMs)" + ",\"outputChars\":" + "\(l.OutputChars)" + "}"
+}
+
+func luauToolsText(tools []LuauToolSpec) string {
+	let mut parts = []string{}
+	for t in tools {
+		parts = parts.Append("{\"id\":" + luauJSONString(t.ID) + ",\"description\":" + luauJSONString(t.Description) + "}")
 	}
-	let snapResp = LuauSnapshotWireResp{
-		Format:            2,
-		Engine:            "luau",
-		BuildID:           "luau-cpp",
-		BindingsJSON:      "{\"x\":10}",
-		LostBindings:      []string{},
-		EngineBytesBase64: "",
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func luauBindingsText(bindings []LuauBinding) string {
+	let mut parts = []string{}
+	for b in bindings {
+		parts = parts.Append("{\"name\":" + luauJSONString(b.Name) + ",\"value\":" + b.Value.String() + "}")
 	}
-	let restoreClean = LuauRestoreWireResp{Ok: true, Error: "", LostBindings: []string{}}
-	let cutWire = evalResp.Cut
-	let codecEval = json.Codec[LuauEvalWireResp]{MaxBytes: 0, MaxDepth: 0}
-	let codecSnap = json.Codec[LuauSnapshotWireResp]{MaxBytes: 0, MaxDepth: 0}
-	let codecRest = json.Codec[LuauRestoreWireResp]{MaxBytes: 0, MaxDepth: 0}
-	let codecCut = json.Codec[LuauCutWireInfo]{MaxBytes: 0, MaxDepth: 0}
-	let worker = "/usr/local/bin/atlas-luau-worker"
-	let runner = makeLuauScriptRunner(
-		worker,
-		json.Encode(codecEval, evalResp),
-		json.Encode(codecSnap, snapResp),
-		json.Encode(codecRest, restoreClean),
-		json.Encode(codecCut, cutWire),
-	)
-	let eng = NewLuauEngine(DefaultLuauConfig(worker), runner)
-	let mut reg = handles.NewRegistry()
-	let owner = handle.OwnerID{ServerID: "srv", Location: "cell-1", Epoch: 1}
-	reg = handles.OpenCallOrLand(reg, handle.OpenHandleSpec{ID: "h-call-1", Kind: handle.KindCall, Owner: owner, Session: "sess-k1", Summary: ""}, "th-k1", "") catch {
-	case handles.HandleServiceError:
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+// luauFrameType is the type of a worker frame line.
+func luauFrameType(line string) string {
+	let prefix = "{\"type\":\""
+	if !strings.HasPrefix(line, prefix) {
+		return ""
+	}
+	let rest = line[prefix.Len():]
+	let quote = strings.Index(rest, "\"")
+	if quote < 0 {
+		return ""
+	}
+	rest[0:quote]
+}
+
+// LuauMaxFrameBytes is the longest worker frame line the engine reads: the
+// snapshot bound, since a bigger frame could only carry a snapshot the kernel
+// refuses to store.
+func LuauMaxFrameBytes() int { MaxSnapshotBytes() }
+
+// luauWorkerBody is any worker frame line of the contract's line-JSON wire
+// except a snapshot answer: the required envelope (seq, cell) and the fields
+// its kind carries, each optional because each kind carries its own subset.
+type luauWorkerBody {
+	Seq      int,
+	Cell     string,
+	Session  json.Optional[string],
+	Call     json.Optional[string],
+	ID       json.Optional[string] "id",
+	Status   json.Optional[string],
+	Value    json.Optional[json.Raw],
+	Bindings json.Optional[[]string],
+	Lost     json.Optional[[]string],
+	Names    json.Optional[[]string],
+	Open     json.Optional[[]string],
+	Maps     json.Optional[[]json.Raw],
+	Text     json.Optional[string],
+	Kind     json.Optional[string],
+	Message  json.Optional[string],
+}
+
+// luauSnapshotBody is a snapshot answer's body: the bindings and what the
+// worker left out, under its own key kind because the ended frame's fresh
+// names use the same "bindings" key as a list of strings.
+type luauSnapshotBody {
+	Seq      int,
+	Cell     string,
+	ID       string,
+	Bindings []LuauBinding,
+	Omitted  []LuauOmitted,
+}
+
+// luauOptionalOr is v's value, or fallback when the frame left it out.
+func luauOptionalOr[T](v json.Optional[T], fallback T) T {
+	match json.OptionOf(v) {
+	case option.Some[T] as x:
+		x.Value
+	case option.None:
+		fallback
+	}
+}
+
+// luauValueText is a frame's value as JSON text, or "null" when it has none.
+func luauValueText(v json.Optional[json.Raw]) string {
+	match json.OptionOf(v) {
+	case option.Some[json.Raw] as raw:
+		raw.Value.String()
+	case option.None:
+		"null"
+	}
+}
+
+// luauDecodeWorker reads one worker frame line of the contract's wire.
+func luauDecodeWorker(line string) LuauWorkerFrame fails EngineFailure {
+	let kind = luauFrameType(line)
+	if kind == "" {
+		return EngineFailure{"the worker sent a frame with no type: " + line}
+	}
+	if kind == "snapshot" {
+		let b = json.Decode(json.Codec[luauSnapshotBody]{MaxBytes: LuauMaxFrameBytes(), MaxDepth: 16}, line) catch {
+		case json.Malformed as m:
+			return EngineFailure{"luau worker snapshot frame malformed: " + m.Reason}
+		case codec.WireMissingField | codec.WireWrongKind | codec.WireUnknownTag:
+			return EngineFailure{"luau worker snapshot frame wire mismatch"}
+		}
+		let frame = luauFrame(kind, b.Seq, b.Cell, "")
+		return LuauWorkerFrame{..frame, ID: b.ID, Snapshot: b.Bindings, Omitted: b.Omitted}
+	}
+	let b = json.Decode(json.Codec[luauWorkerBody]{MaxBytes: LuauMaxFrameBytes(), MaxDepth: 16}, line) catch {
+	case json.Malformed as m:
+		return EngineFailure{"luau worker frame malformed: " + m.Reason}
+	case codec.WireMissingField | codec.WireWrongKind | codec.WireUnknownTag:
+		return EngineFailure{"luau worker frame wire mismatch"}
+	}
+	let frame = luauFrame(kind, b.Seq, b.Cell, luauOptionalOr(b.Session, ""))
+	LuauWorkerFrame{..frame, Call: luauOptionalOr(b.Call, ""), ID: luauOptionalOr(b.ID, ""), Status: luauOptionalOr(b.Status, ""), Value: luauValueText(b.Value), Bindings: luauOptionalOr(b.Bindings, []string{}), Lost: luauOptionalOr(b.Lost, []string{}), Names: luauOptionalOr(b.Names, []string{}), Open: luauOptionalOr(b.Open, []string{}), Maps: luauOptionalOr(b.Maps, []json.Raw{}), Text: luauOptionalOr(b.Text, ""), Kind: luauOptionalOr(b.Kind, ""), Message: luauOptionalOr(b.Message, "")}
+}
+
+// StdioLuauTransport is the stdio adapter of LuauWorkerTransport: one worker
+// process with an interactive stdin pipe, started on the session's first
+// frame, one JSON frame a line each way (WORKER-CONTRACT.md, the line-JSON
+// proposal). The contract's unit is a process per session, so a transport
+// serves one session and refuses another.
+type StdioLuauTransport {
+	Sessions exec.Sessions,
+	Worker   string,
+	Live     queue.Queue[exec.Running],
+	Session  sync.Ref[string],
+} implements LuauWorkerTransport
+
+// NewStdioLuauTransport creates a stdio transport that starts worker on the
+// session's first frame.
+func NewStdioLuauTransport(sessions exec.Sessions, worker string) StdioLuauTransport {
+	StdioLuauTransport{Sessions: sessions, Worker: worker, Live: queue.New[exec.Running](1), Session: sync.NewRef("")}
+}
+
+func stdioWorkerStart(t StdioLuauTransport) exec.Running fails KernelError {
+	let cmd = exec.New(t.Worker, []string{})
+	t.Sessions.StartInteractive(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound as nf:
+		return EngineFailure{"luau worker not found: " + nf.Name}
+	case exec.Denied:
+		return EngineFailure{"luau worker denied"}
+	case exec.Failed as fl:
+		return EngineFailure{"luau worker failed: " + fl.Reason}
+	}
+}
+
+// stdioProc is the worker process serving sessionID, started when this
+// transport has none yet.
+func stdioProc(t StdioLuauTransport, sessionID string) exec.Running fails KernelError {
+	let open = t.Session.Get()
+	if open != "" && open != sessionID {
+		return EngineFailure{"the worker contract runs one process per session: this transport serves " + open + ", not " + sessionID}
+	}
+	match t.Live.Poll() {
+	case option.Some[exec.Running]{proc}:
+		proc
+	case option.None:
+		if open == "" {
+			t.Session.Set(sessionID)
+		}
+		try stdioWorkerStart(t)
+	}
+}
+
+// stdioReadFrame is the next frame line the worker wrote.
+func stdioReadFrame(proc exec.Running) string {
+	let mut line = ""
+	for l in proc.Lines() {
+		line = l.Text
+		break
+	}
+	line
+}
+
+// stdioCallRefusal answers a call frame: the engine has no tool bridge, so
+// the contract's failed result replies instead of leaving the cell waiting.
+func stdioCallRefusal(call string) string {
+	"{\"type\":\"result\",\"call\":" + luauJSONString(call) + ",\"ok\":false,\"error\":\"the kernel engine bridges no tool call\"}"
+}
+
+// stdioExchange writes one host frame line and reads worker frames until one
+// of terminal's types or an error frame, answering the calls it meets.
+func stdioExchange(t StdioLuauTransport, sessionID string, line string, terminal []string) []LuauWorkerFrame fails KernelError {
+	let proc = try stdioProc(t, sessionID)
+	proc.WriteStdin(line + "\n") catch {
+	case exec.Failed as fl:
+		proc.Stop()
+		t.Session.Set("")
+		return EngineFailure{"luau worker write failed: " + fl.Reason}
+	}
+	let mut frames = []LuauWorkerFrame{}
+	let mut done = false
+	for !done {
+		let text = stdioReadFrame(proc)
+		if text == "" {
+			proc.Stop()
+			t.Session.Set("")
+			return EngineFailure{"luau worker closed the session"}
+		}
+		let frame = luauDecodeWorker(text) catch {
+		case EngineFailure as err:
+			proc.Stop()
+			t.Session.Set("")
+			return EngineFailure{err.Message}
+		}
+		frames = frames.Append(frame)
+		if frame.Type == "call" {
+			proc.WriteStdin(stdioCallRefusal(frame.Call) + "\n") catch {
+			case exec.Failed as fl:
+				proc.Stop()
+				t.Session.Set("")
+				return EngineFailure{"luau worker write failed: " + fl.Reason}
+			}
+		} else if frame.Type == "error" || luauNamesHas(terminal, frame.Type) {
+			done = true
+		}
+	}
+	t.Live.Push(proc) catch {
+	case queue.Closed:
+		return EngineFailure{"luau transport is closed"}
+	}
+	frames
+}
+
+func Open(t StdioLuauTransport, sessionID string, limits LuauLimits, clock int, seed int) LuauWorkerFrame fails KernelError {
+	let line = "{\"type\":\"open\",\"session\":" + luauJSONString(sessionID) + ",\"limits\":" + luauLimitsText(limits) + ",\"clock\":" + "\(clock)" + ",\"seed\":" + "\(seed)" + "}"
+	let frames = try stdioExchange(t, sessionID, line, []string{"ready"})
+	for f in frames {
+		if f.Type == "ready" {
+			return f
+		}
+	}
+	EngineFailure{"luau worker answered no ready frame"}
+}
+
+func Eval(t StdioLuauTransport, sessionID string, cell string, code string, tools []LuauToolSpec, limits LuauLimits) []LuauWorkerFrame fails KernelError {
+	let line = "{\"type\":\"eval\",\"cell\":" + luauJSONString(cell) + ",\"code\":" + luauJSONString(code) + ",\"tools\":" + luauToolsText(tools) + ",\"limits\":" + luauLimitsText(limits) + "}"
+	try stdioExchange(t, sessionID, line, []string{"ended"})
+}
+
+func Snapshot(t StdioLuauTransport, sessionID string, id string) LuauWorkerFrame fails KernelError {
+	let line = "{\"type\":\"snapshot\",\"id\":" + luauJSONString(id) + "}"
+	let frames = try stdioExchange(t, sessionID, line, []string{"snapshot"})
+	for f in frames {
+		if f.Type == "snapshot" {
+			return f
+		}
+	}
+	EngineFailure{"luau worker answered no snapshot frame"}
+}
+
+func Restore(t StdioLuauTransport, sessionID string, id string, bindings []LuauBinding) LuauWorkerFrame fails KernelError {
+	let line = "{\"type\":\"restore\",\"id\":" + luauJSONString(id) + ",\"bindings\":" + luauBindingsText(bindings) + "}"
+	let frames = try stdioExchange(t, sessionID, line, []string{"restored"})
+	for f in frames {
+		if f.Type == "restored" {
+			return f
+		}
+	}
+	EngineFailure{"luau worker answered no restored frame"}
+}
+
+func Cut(t StdioLuauTransport, sessionID string, cell string, reason string) []LuauWorkerFrame fails KernelError {
+	let session = if sessionID != "" { sessionID } else { t.Session.Get() }
+	if session == "" {
+		return EngineFailure{"no luau worker session is open to cut"}
+	}
+	let line = "{\"type\":\"cut\",\"cell\":" + luauJSONString(cell) + ",\"reason\":" + luauJSONString(reason) + "}"
+	try stdioExchange(t, session, line, []string{"cut"})
+}
+
+// Close ends the transport's worker. A closed transport starts no worker.
+func Close(t StdioLuauTransport) fails KernelError {
+	t.Session.Set("")
+	t.Live.End()
+	match t.Live.Poll() {
+	case option.Some[exec.Running] as held:
+		held.Value.WriteStdin("{\"type\":\"close\"}\n") catch {
+		case exec.Failed:
+		}
+		held.Value.Stop()
+	case option.None:
+	}
+}
+
+// PersistentWorkerHoldsCoroutinesAndFunctionsAcrossTurns proves the persistent
+// worker keeps a cell's top-level function and coroutine across turns and a
+// snapshot/restore: the first cell declares them, the snapshot stores their
+// opaque sources, the restore replays them, and a later cell calls them. A
+// second open on the same session is answered with no ready frame.
+law PersistentWorkerHoldsCoroutinesAndFunctionsAcrossTurns() {
+	let worker = NewScriptedLuauTransport()
+	let eng = NewLuauEngine(DefaultLuauConfig("/usr/local/bin/atlas-luau-worker"), worker)
+	let req = makeTestEvalReq(subagent.RoleWorker, "function answer() return 42 end\ncoro ping 7", []string{"shell"}, []handle.HandleID{})
+	let first = eng.Eval(req) catch {
+	case KernelError:
 		return false
 	}
-	let req = makeTestEvalReq(subagent.RoleImplementor, "x = 10", []string{"shell", "subagents"}, []handle.HandleID{"h-call-1"})
-	let (_, res) = RunCellWithEngine(eng, reg, req) catch {
+	let again = worker.Open("sess-k1", LuauLimits{ComputeMs: 1, OutputChars: 1}, 0, 0) catch {
+	case KernelError:
+		return false
+	}
+	let blob = eng.Snapshot("sess-k1") catch {
+	case KernelError:
+		return false
+	}
+	let restored = eng.Restore("sess-k1", blob) catch {
+	case KernelError:
+		return false
+	}
+	let use = EvalRequest{..req, CellID: "cell-use", Code: "callfn answer\nresume ping"}
+	let second = eng.Eval(use) catch {
+	case KernelError:
+		return false
+	}
+		first.Status == EvalCompleted &&
+		again.Type == "error" &&
+		strings.Contains(blob.BindingsJSON, "function answer") &&
+		strings.Contains(blob.BindingsJSON, "coro ping") &&
+		restored.Restored &&
+		restored.LostBindings.Len() == 0 &&
+		second.Status == EvalCompleted &&
+		strings.Contains(second.ValueJSON, "\"answer\":42") &&
+		strings.Contains(second.ValueJSON, "\"ping\":7")
+}
+
+// LuauWorkerWireLaw pins the line-JSON wire the engine reads and writes to the
+// worker contract: one line per worker frame kind decodes to the fields the
+// contract gives it, a line that omits every optional field still decodes, and
+// the host frames the engine builds spell the contract's keys. The wire is the
+// contract's, not the engine's, so its text is what this law holds.
+law LuauWorkerWireLaw() {
+	let started = luauDecodeWorker("{\"type\":\"started\",\"seq\":1,\"cell\":\"c1\"}") catch {
+	case EngineFailure:
+		return false
+	}
+	let ready = luauDecodeWorker("{\"type\":\"ready\",\"seq\":1,\"cell\":\"\",\"session\":\"s1\"}") catch {
+	case EngineFailure:
+		return false
+	}
+	let call = luauDecodeWorker("{\"type\":\"call\",\"seq\":2,\"cell\":\"c1\",\"call\":\"call-1\",\"name\":\"shell\",\"args\":{\"cmd\":\"ls\"},\"mode\":\"await\"}") catch {
+	case EngineFailure:
+		return false
+	}
+	let yielded = luauDecodeWorker("{\"type\":\"yielded\",\"seq\":3,\"cell\":\"c1\",\"open\":[\"call-1\"]}") catch {
+	case EngineFailure:
+		return false
+	}
+	let ended = luauDecodeWorker("{\"type\":\"ended\",\"seq\":4,\"cell\":\"c1\",\"status\":\"ok\",\"value\":{\"answer\":42},\"bindings\":[\"answer\"],\"lost\":[]}") catch {
+	case EngineFailure:
+		return false
+	}
+	let failed = luauDecodeWorker("{\"type\":\"error\",\"seq\":5,\"cell\":\"c1\",\"kind\":\"open\",\"message\":\"session s1 is already open\"}") catch {
+	case EngineFailure:
+		return false
+	}
+	let snap = luauDecodeWorker("{\"type\":\"snapshot\",\"seq\":6,\"cell\":\"\",\"id\":\"snap-1\",\"bindings\":[{\"name\":\"answer\",\"value\":\"function answer() return 42 end\"}],\"omitted\":[{\"name\":\"live\",\"reason\":\"live\"}]}") catch {
+	case EngineFailure:
+		return false
+	}
+	let restored = luauDecodeWorker("{\"type\":\"restored\",\"seq\":7,\"cell\":\"\",\"id\":\"snap-1\",\"names\":[\"answer\"]}") catch {
+	case EngineFailure:
+		return false
+	}
+	let binding = []LuauBinding{LuauBinding{Name: "answer", Value: json.ParseRaw(json.Str{"function answer() return 42 end"})}}
+		started.Type == "started" && started.Seq == 1 && started.Cell == "c1" && started.Value == "null" &&
+		ready.Type == "ready" && ready.Session == "s1" &&
+		call.Type == "call" && call.Call == "call-1" && call.Cell == "c1" &&
+		yielded.Open.Len() == 1 && yielded.Open[0] == "call-1" &&
+		ended.Type == "ended" && ended.Status == "ok" && ended.Value == "{\"answer\":42}" && ended.Bindings.Len() == 1 && ended.Bindings[0] == "answer" &&
+		failed.Kind == "open" && failed.Message == "session s1 is already open" &&
+		snap.Type == "snapshot" && snap.ID == "snap-1" && snap.Snapshot.Len() == 1 && snap.Snapshot[0].Name == "answer" &&
+		strings.Contains(snap.Snapshot[0].Value.String(), "return 42") && snap.Omitted.Len() == 1 && snap.Omitted[0].Reason == "live" &&
+		restored.Type == "restored" && restored.Names.Len() == 1 && restored.Names[0] == "answer" &&
+		luauLimitsText(LuauLimits{ComputeMs: 30000, OutputChars: 8000}) == "{\"computeMs\":30000,\"outputChars\":8000}" &&
+		luauToolsText([]LuauToolSpec{LuauToolSpec{ID: "shell", Description: "run a command"}}) == "[{\"id\":\"shell\",\"description\":\"run a command\"}]" &&
+		luauBindingsText(binding) == "[{\"name\":\"answer\",\"value\":\"function answer() return 42 end\"}]"
+}
+
+// LuauWireEvalAndCutLaw proves the contract's frames carry an eval, a
+// snapshot, a restore and the cut handshake through the scripted worker.
+law LuauWireEvalAndCutLaw() {
+	let worker = NewScriptedLuauTransport()
+	let eng = NewLuauEngine(DefaultLuauConfig("/usr/local/bin/atlas-luau-worker"), worker)
+	let req = makeTestEvalReq(subagent.RoleImplementor, "x = 10", []string{"shell"}, []handle.HandleID{})
+	let res = eng.Eval(req) catch {
 	case KernelError:
 		return false
 	}
@@ -459,37 +1022,38 @@ law LuauWireEvalAndCutLaw() {
 	case KernelError:
 		return false
 	}
-	let restClean = eng.Restore("sess-k1", snap) catch {
+	let restored = eng.Restore("sess-k1", snap) catch {
 	case KernelError:
 		return false
 	}
-	let cutRep = eng.Cut("cell-1", CutWaiting) catch {
+	let cut = eng.Cut("cell-1", CutWaiting) catch {
 	case KernelError:
 		return false
 	}
-	let restoreLost = LuauRestoreWireResp{Ok: true, Error: "", LostBindings: []string{"fn_cb"}}
-	let runnerLost = makeLuauScriptRunner(worker, "{}", "{}", json.Encode(codecRest, restoreLost), "{}")
-	let engLost = NewLuauEngine(DefaultLuauConfig(worker), runnerLost)
-	let restLost = engLost.Restore("sess-k1", snap) catch {
+		res.Status == EvalCompleted &&
+		snap.Engine == "luau" &&
+		restored.Restored &&
+		restored.Notice == "" &&
+		cut.Started
+}
+
+// LuauHeldCellIsHandedAtTheHold proves a cell the worker yields at its hold is
+// handed as a task at the step bound, not reported complete: the engine sends
+// the cut and answers EvalHanded with the cut's report.
+law LuauHeldCellIsHandedAtTheHold() {
+	let worker = NewScriptedLuauTransport()
+	let eng = NewLuauEngine(DefaultLuauConfig("/usr/local/bin/atlas-luau-worker"), worker)
+	let req = EvalRequest{..makeTestEvalReq(subagent.RoleImplementor, "yield", []string{"shell"}, []handle.HandleID{}), MaxCallWaitSteps: 3}
+	let res = eng.Eval(req) catch {
 	case KernelError:
 		return false
 	}
-	let okCutMaps = match cutRep.Maps {
-	case option.Some[MapCutJournal] as m:
-		m.Value.Items == 5 && m.Value.Remaining == 3 && m.Value.Finished == 2
+	match res.Cut {
+	case option.Some[CutReport] as cut:
+		res.Status == EvalHanded && res.HeldSteps == MaxCallWaitSteps() && cut.Value.Started
 	case option.None:
 		false
 	}
-		eng.EngineName() == "luau" &&
-		res.Status == EvalHanded &&
-		!res.PostCutExecuted &&
-		snap.Engine == "luau" &&
-		restClean.Notice == "" &&
-		restLost.Notice != "" &&
-		restLost.Notice.Len() <= MaxLostBindingsNoticeChars() &&
-		cutRep.Started &&
-		okCutMaps &&
-		cutRep.Calls.Len() == 1
 }
 
 // LuauSystemPromptNotesLaw ensures Luau prompt guidance explicitly covers 1-based indexing and globals.

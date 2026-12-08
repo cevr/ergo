@@ -4851,6 +4851,39 @@
       "killers": [
         "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
       ]
+    },
+    {
+      "name": "atlas-luau-session-drops-fn-replay",
+      "origin": "ATLAS-LUAU-WORKER-AND-PROTOCOL",
+      "file": "modules/atlas/kernel/luau_engine.ergo",
+      "decl": "luauBindingsOf",
+      "from": "\t(list.Bindings, \"\")\n",
+      "to": "\t(list.Bindings[0:0], \"\")\n",
+      "rule": "A worker restore replays the top-level function and coroutine declarations the snapshot stored; dropping the stored opaque bindings loses them, so a later cell's callfn or resume fails.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel:law:PersistentWorkerHoldsCoroutinesAndFunctionsAcrossTurns"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel:law:PersistentWorkerHoldsCoroutinesAndFunctionsAcrossTurns"
+      ]
+    },
+    {
+      "name": "atlas-luau-session-handed-reported-complete",
+      "origin": "ATLAS-LUAU-WORKER-AND-PROTOCOL",
+      "file": "modules/atlas/kernel/luau_engine.ergo",
+      "from": "\t\t\tStatus:          EvalHanded,\n",
+      "to": "\t\t\tStatus:          EvalCompleted,\n",
+      "rule": "A cell the worker yields at a hold is handed as a task at the step bound (EvalHanded with the cut's report), never reported complete: the rest of it did not run.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel:law:LuauHeldCellIsHandedAtTheHold"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel:law:LuauHeldCellIsHandedAtTheHold"
+      ]
     }
   ]
 }
