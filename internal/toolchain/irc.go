@@ -38,6 +38,15 @@ import (
 //     unknown one is hashed and named in the manifest and the build's
 //     note). The tree is hashed once per root and source: a memo under the
 //     root remembers it (cachedTreeDigest).
+//   - The entry is the compile and its manifest and hold, and nothing
+//     that points into a release: that much is the same for every release
+//     of the key's content, so it can be shared by all of them. A GOROOT
+//     of it is a view of one release, the release with that compile: a
+//     farm of links into that release, made under the cache that holds
+//     it (PatchConfig.ReleaseRoot), never under this root. A temporary
+//     cache takes its view with it and leaves the entry whole, and a
+//     view's compile link is to the entry, which a process's hold keeps
+//     from going while it runs.
 //   - An entry proves itself: it is built beside the root and renamed in,
 //     with a manifest of its key, its inputs and each file's digest; a
 //     reader takes it only when the manifest's key is its own and, once a
@@ -341,8 +350,9 @@ func writeManifest(dir, key string, in map[string]string) error {
 var verified sync.Map
 
 // entryProblem is why the entry at dir is not the artifact of key, or
-// "" when it is: its manifest names key, and (once a process) every file
-// it lists has its digest and the compile is among them.
+// "" when it is: its manifest names key, its compile is there, and (once
+// a process) every file it lists has its digest and the compile is among
+// them.
 func entryProblem(dir, key string) string {
 	if _, err := os.Lstat(dir); err != nil {
 		return "not built yet"
@@ -358,13 +368,14 @@ func entryProblem(dir, key string) string {
 	if m.Key != key {
 		return "its manifest names another key"
 	}
-	if !patchedReady(filepath.Join(dir, "goroot")) {
-		return "its compile or its release is missing"
+	info, err := os.Stat(filepath.Join(dir, compileName()))
+	if err != nil || !info.Mode().IsRegular() {
+		return "its compile is missing"
 	}
 	if _, ok := verified.Load(dir); ok {
 		return ""
 	}
-	compile := filepath.ToSlash(filepath.Join("goroot", "pkg", "tool", hostTools(), "compile"+exe()))
+	compile := compileName()
 	if m.Files[compile] == "" {
 		return "its manifest lists no compile"
 	}
@@ -560,13 +571,13 @@ func evict(dir, keep string, n int) error {
 	return errors.Join(errs...)
 }
 
-// PatchedWork is the writable folder of the entry whose GOROOT is root
+// PatchedWork is the writable folder of the view whose GOROOT is root
 // (Patched.Root): what builds with that compile keep, such as the IR
 // files' copies a -ergoir flag names or a Go build cache keyed by the
-// compile. The entry itself is read-only, and shared by every process of
-// the host, so this folder is beside it (work/<entry>), at the same path
-// in each process (the go command keys a compile on its flags); eviction
-// removes it with its entry.
+// compile. The entry itself is read-only and the view is a farm of links,
+// so this folder is beside the view (work/<entry>), at the same path in
+// each process (the go command keys a compile on its flags), under the
+// cache that holds the release; it ends with that cache.
 func PatchedWork(root string) string {
 	entry := filepath.Dir(root)
 	return filepath.Join(filepath.Dir(entry), "work", filepath.Base(entry))

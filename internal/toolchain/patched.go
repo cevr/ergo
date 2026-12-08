@@ -28,18 +28,27 @@ import (
 // Go release a build runs, to that release's own source, and builds
 // cmd/compile once:
 //
-//	<cache>/toolchain/<release>.<goos>-<goarch>/patched-<key>/goroot   a GOROOT
-//	<cache>/toolchain/<release>.<goos>-<goarch>/patched-<key>/src      the patched files
+//	<cache>/toolchain/<release>.<goos>-<goarch>/patched-<key>/compile  the compile
 //
-// The goroot is the release with the patched compile: every other entry
-// is a symbolic link to the release's own, so the go command, the linker
-// and the standard library are the release's. key digests every input of
-// the compile (ircInputs: the patch, the release's tree by content, the
-// host, the build's environment), and the directory names the release
-// and the host (compile is a host program for every target). It appears by
-// one rename under the folder's lock, whole or not at all, with a manifest
-// that proves it and read-only. Callers keep it in the host's shared root
-// (irc.go, IRCRoot).
+// key digests every input of the compile (ircInputs: the patch, the
+// release's tree by content, the host, the build's environment), and the
+// directory names the release and the host (compile is a host program for
+// every target). It appears by one rename under the folder's lock, whole
+// or not at all, with a manifest that proves it and read-only. Callers
+// keep it in the host's shared root (irc.go, IRCRoot): the shared entry is
+// the compile and nothing that can go, so it links into no release and
+// names no release's path.
+//
+// A GOROOT of that compile is a view of one release with the compile in
+// its tool directory: every other entry is a symbolic link to the
+// release's own (the go command, the linker, the standard library), and
+// the compile is a symbolic link to the shared entry's. A view points into
+// one release, so it lives with that release, under the cache that holds
+// it (<ReleaseRoot>/toolchain/<release>.<goos>-<goarch>/views/<source>/),
+// never in the shared root: a temporary cache takes its view with it and
+// leaves the shared entry whole (irc.go, TestIRCEntryOutlivesItsSource).
+// A process's hold keeps the entry, and so the view's compile link, from
+// going while it runs.
 //
 // The patched compile without -ergoir compiles exactly as the stock one
 // does (stock equivalence, checked for every port by scripts/irport), and
@@ -49,11 +58,14 @@ import (
 
 // Patched is a Go release with ergo's patched compile.
 type Patched struct {
-	// Root is the GOROOT a build runs with: the release, with the
-	// patched compile in its tool directory.
+	// Root is the GOROOT a build runs with: a view of the release, with
+	// the patched compile in its tool directory.
 	Root string
 	// Go is Root's go command.
 	Go string
+	// Entry is the shared entry's folder: the patched compile with its
+	// manifest and hold.
+	Entry string
 	// Release is the Go release, such as go1.27.4.
 	Release string
 	// Digest is the sha256 of the patch, as toolchain/ir/lock records it.
@@ -66,6 +78,12 @@ type PatchConfig struct {
 	Cache string
 	// Source is the GOROOT of the pristine release, with its source.
 	Source string
+	// ReleaseRoot is ergo's cache root, where the release at Source lives
+	// (a managed release is <ReleaseRoot>/toolchain/<release>.<goos>-
+	// <goarch>/release). The per-source GOROOT view is made under it,
+	// beside the release, so it ends with the cache that holds the
+	// release.
+	ReleaseRoot string
 	// Log receives one line when the compile is built; nil is none.
 	Log io.Writer
 
@@ -86,9 +104,10 @@ type PatchConfig struct {
 const BuildNote = "ergo: building the IR compiler for "
 
 // patchedSchema versions the artifact's key: the second carries the
-// entry's hold file (irc.go, holdName), so entries of the first are
-// another key and never taken.
-const patchedSchema = "ergo-ir-patched-2"
+// entry's hold file (irc.go, holdName), the third is the compile alone (a
+// source's GOROOT is a view under that source's cache), so entries of
+// another layout are another key and never taken.
+const patchedSchema = "ergo-ir-patched-3"
 
 // Patch returns the release at c.Source with the patched compile, building
 // the compile first when the cache does not hold it. A release that
@@ -111,6 +130,12 @@ func Patch(c PatchConfig) (Patched, error) {
 			return Patched{}, err
 		}
 		if err == nil && (!fresh || entryProblem(out, key) == "") {
+			// The view is per source, and may be another process's
+			// (the entry is shared): made after the hold, so its compile
+			// link cannot go while this process runs.
+			if err := ensureView(c, l); err != nil {
+				return Patched{}, err
+			}
 			markUsed(dir, name)
 			return p, nil
 		}
@@ -131,6 +156,9 @@ func Patch(c PatchConfig) (Patched, error) {
 		// Another process built it while this one missed it, or waited on
 		// the lock: the hold above, if any, is on the entry that is gone.
 		if err := retakeHold(dir, name); err != nil {
+			return Patched{}, err
+		}
+		if err := ensureView(c, l); err != nil {
 			return Patched{}, err
 		}
 		markUsed(dir, name)
@@ -182,7 +210,7 @@ func Patch(c PatchConfig) (Patched, error) {
 	if err != nil {
 		return Patched{}, err
 	}
-	err = patchInto(tmp, source, port, build)
+	err = buildCompileInto(tmp, source, port, build)
 	if err == nil {
 		// The entry's hold: a process takes the shared lock on it while it
 		// uses the entry (lock_unix.go).
@@ -205,12 +233,18 @@ func Patch(c PatchConfig) (Patched, error) {
 			if err := retakeHold(dir, name); err != nil {
 				return Patched{}, err
 			}
+			if err := ensureView(c, l); err != nil {
+				return Patched{}, err
+			}
 			return p, nil
 		}
 		return Patched{}, err
 	}
 	verified.Store(out, true) // this process wrote and listed every file
 	if err := retakeHold(dir, name); err != nil {
+		return Patched{}, err
+	}
+	if err := ensureView(c, l); err != nil {
 		return Patched{}, err
 	}
 	markUsed(dir, name)
@@ -227,7 +261,7 @@ type located struct {
 	inputs          map[string]string
 	unknown         []string
 	key, dir, name  string
-	out             string
+	out, view       string
 	p               Patched
 }
 
@@ -235,6 +269,9 @@ func (c PatchConfig) locate() (located, error) {
 	source, err := filepath.Abs(c.Source)
 	if err != nil {
 		return located{}, err
+	}
+	if !filepath.IsAbs(c.ReleaseRoot) {
+		return located{}, fmt.Errorf("release cache %q is not absolute", c.ReleaseRoot)
 	}
 	data, err := os.ReadFile(filepath.Join(source, "VERSION"))
 	if err != nil {
@@ -258,9 +295,72 @@ func (c PatchConfig) locate() (located, error) {
 	dir := Config{Cache: c.Cache, Version: release}.Dir()
 	name := "patched-" + key[:20]
 	out := filepath.Join(dir, name)
-	p := Patched{Root: filepath.Join(out, "goroot"), Release: release, Digest: port.digest}
+	view := viewDir(c.ReleaseRoot, source, release, name)
+	p := Patched{Root: filepath.Join(view, "goroot"), Entry: out, Release: release, Digest: port.digest}
 	p.Go = filepath.Join(p.Root, "bin", "go"+exe())
-	return located{source, release, port, inputs, unknown, key, dir, name, out, p}, nil
+	return located{source, release, port, inputs, unknown, key, dir, name, out, view, p}, nil
+}
+
+// viewDir is the folder of the GOROOT view a source takes of an entry,
+// under the cache that holds the release: one source has one view of each
+// compile it uses, named by the entry's name, and the source's absolute
+// path keeps sources of one content apart. Nothing here is in the shared
+// root, so a source's view goes with its cache, not with the root.
+func viewDir(releaseRoot, source, release, name string) string {
+	sum := sha256.Sum256([]byte(source))
+	version, goos, goarch := Config{Version: release}.platform()
+	return filepath.Join(releaseRoot, "toolchain", version+"."+goos+"-"+goarch, "views", hex.EncodeToString(sum[:])[:16], name)
+}
+
+// ensureView makes the GOROOT view of the entry l took: the release at
+// l.source with the entry's compile in its tool directory. The view is a
+// folder of links under the cache that holds the release, made whole in a
+// folder of its own and renamed in once per source and key; every later
+// call is two stats. Its compile is a link to the entry's own, so a
+// rebuild of the same key keeps it valid, and the hold keeps the entry
+// from going while this process runs. A view that does not resolve is no
+// process's (a process's entry is held, so its link resolves): it is
+// replaced.
+func ensureView(c PatchConfig, l located) error {
+	goroot := filepath.Join(l.view, "goroot")
+	if patchedReady(goroot) {
+		return nil
+	}
+	base := filepath.Dir(l.view)
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return err
+	}
+	// One maker of a source's views at a time; the fast path returned
+	// above, so this is a miss.
+	unlock, err := lock(filepath.Join(base, "lock"), nil)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if patchedReady(goroot) {
+		return nil
+	}
+	if _, err := os.Lstat(l.view); err == nil {
+		if err := removeEntry(l.view); err != nil {
+			return err
+		}
+	}
+	tmp, err := os.MkdirTemp(base, "tmp-")
+	if err != nil {
+		return err
+	}
+	err = linkRelease(l.source, filepath.Join(tmp, "goroot"), filepath.Join(l.out, compileName()))
+	if err == nil {
+		err = os.Rename(tmp, l.view)
+	}
+	if err != nil {
+		removeEntry(tmp)
+		if patchedReady(goroot) { // another process won without the lock
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // PatchedState is what `ergo version` says of c's compile: its key, its
@@ -274,8 +374,9 @@ func PatchedState(c PatchConfig) (key, entry, miss string, err error) {
 	return l.key[:20], l.out, entryProblem(l.out, l.key), nil
 }
 
-// patchedReady reports whether goroot holds a patched compile and its
-// release is still there.
+// patchedReady reports whether goroot is a view whose release is still
+// there and whose patched compile resolves: the two files a build runs
+// before it can compile anything.
 func patchedReady(goroot string) bool {
 	info, err := os.Stat(filepath.Join(goroot, "pkg", "tool", hostTools(), "compile"+exe()))
 	if err != nil || !info.Mode().IsRegular() {
@@ -287,38 +388,76 @@ func patchedReady(goroot string) bool {
 
 func hostTools() string { return runtime.GOOS + "_" + runtime.GOARCH }
 
-// patchInto applies the port's patch to the release at source, writes the
-// patched files under tmp/src, links the release into tmp/goroot and
-// builds the patched compile into it.
-func patchInto(tmp, source string, port port, build func(source, overlay, out string) error) error {
+// compileName is the patched compile's file name in an entry.
+func compileName() string { return "compile" + exe() }
+
+// applyOverlay applies the port's patch to the release at source and
+// writes the patched files and the build's overlay file under dir, which
+// is the build's own input folder: the files are inputs of the compile,
+// never files of what the build makes.
+func applyOverlay(dir, source string, port port) (string, error) {
 	applied, err := ApplyPatch(source, port.data)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(applied.Rejected) > 0 {
-		return fmt.Errorf("%s does not apply to %s: %s", port.name, source, strings.Join(applied.Rejected, "; "))
+		return "", fmt.Errorf("%s does not apply to %s: %s", port.name, source, strings.Join(applied.Rejected, "; "))
 	}
 	overlay := map[string]string{}
 	for _, name := range slices.Sorted(mapKeys(applied.Files)) {
-		file := filepath.Join(tmp, filepath.FromSlash(name))
+		file := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			return err
+			return "", err
 		}
 		if err := os.WriteFile(file, applied.Files[name], 0o644); err != nil {
-			return err
+			return "", err
 		}
 		overlay[filepath.Join(source, filepath.FromSlash(name))] = file
 	}
 	data, err := json.Marshal(struct{ Replace map[string]string }{overlay})
 	if err != nil {
+		return "", err
+	}
+	overlayFile := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlayFile, data, 0o644); err != nil {
+		return "", err
+	}
+	return overlayFile, nil
+}
+
+// buildCompileInto builds the patched compile of the release at source at
+// tmp, the staging entry, and leaves nothing else there: the patched files
+// and the overlay are written in a folder of their own and removed when
+// the build ends, so the entry holds the compile and no part of the
+// release.
+func buildCompileInto(tmp, source string, port port, build func(source, overlay, out string) error) error {
+	inputs := filepath.Join(tmp, "inputs")
+	if err := os.MkdirAll(inputs, 0o755); err != nil {
 		return err
 	}
-	overlayFile := filepath.Join(tmp, "overlay.json")
-	if err := os.WriteFile(overlayFile, data, 0o644); err != nil {
+	overlayFile, err := applyOverlay(inputs, source, port)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(inputs)
+	return build(source, overlayFile, filepath.Join(tmp, compileName()))
+}
+
+// patchInto applies the port's patch to the release at source, writes the
+// patched files under tmp/inputs, links the release into tmp/goroot and
+// builds the patched compile into it. It makes a whole GOROOT (the pins
+// producer's tools set), not a shared entry, which buildCompileInto makes.
+func patchInto(tmp, source string, port port, build func(source, overlay, out string) error) error {
+	inputs := filepath.Join(tmp, "inputs")
+	if err := os.MkdirAll(inputs, 0o755); err != nil {
+		return err
+	}
+	overlayFile, err := applyOverlay(inputs, source, port)
+	if err != nil {
 		return err
 	}
 	goroot := filepath.Join(tmp, "goroot")
-	if err := linkRelease(source, goroot); err != nil {
+	if err := linkRelease(source, goroot, ""); err != nil {
 		return err
 	}
 	return build(source, overlayFile, filepath.Join(goroot, "pkg", "tool", hostTools(), "compile"+exe()))
@@ -335,9 +474,10 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 }
 
 // linkRelease makes goroot the release at source, every entry a symbolic
-// link to the release's, except the host tool directory's compile, which
-// the build writes.
-func linkRelease(source, goroot string) error {
+// link to the release's, except the host tool directory's compile: a
+// symbolic link to compile when it is not "", else left for the build to
+// write.
+func linkRelease(source, goroot, compile string) error {
 	keep := []string{"pkg", filepath.Join("pkg", "tool"), filepath.Join("pkg", "tool", hostTools())}
 	var walk func(rel string) error
 	walk = func(rel string) error {
@@ -356,6 +496,11 @@ func linkRelease(source, goroot string) error {
 					return err
 				}
 			case name == filepath.Join("pkg", "tool", hostTools(), "compile"+exe()):
+				if compile != "" {
+					if err := os.Symlink(compile, filepath.Join(goroot, name)); err != nil {
+						return err
+					}
+				}
 			default:
 				if err := os.Symlink(filepath.Join(source, name), filepath.Join(goroot, name)); err != nil {
 					return err
