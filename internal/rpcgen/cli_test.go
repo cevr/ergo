@@ -381,7 +381,12 @@ func (p *program) contract(i int) *contract {
 			leaf.fields = append(leaf.fields, field{"Extra", &ty{kind: "jsonopt", elem: &ty{kind: "string"}}})
 		}
 		deep := &ty{kind: "record", name: "Deep", fields: []field{{"Leaf", leaf}, {"Count", &ty{kind: "int"}}}}
-		c.records = append(c.records, leaf, deep)
+		mixedSub := &ty{kind: "record", name: "MixedSub", fields: []field{{"Tag", &ty{kind: "string"}}, {"Weights", mapType}}}
+		mixed := &ty{kind: "record", name: "MixedIn", fields: []field{{"Label", &ty{kind: "string"}}, {"Counts", mapType}, {"Sub", mixedSub}}}
+		if p.optional {
+			mixed.fields = append(mixed.fields, field{"Flag", &ty{kind: "jsonopt", elem: &ty{kind: "bool"}}})
+		}
+		c.records = append(c.records, leaf, deep, mixedSub, mixed)
 	}
 	for k := 1 + p.r.IntN(3); k > 0; k-- {
 		c.records = append(c.records, &ty{kind: "record", name: fmt.Sprintf("Rec%d", len(c.records)), fields: p.fieldsOf(p.r.IntN(4), c.records)})
@@ -409,6 +414,7 @@ func (p *program) contract(i int) *contract {
 			// the tool's arguments.
 			c.ops = append(c.ops, &op{name: "Flat", params: []field{{"opts", c.records[1]}}, result: &ty{kind: "int"}})
 		}
+		c.ops = append(c.ops, &op{name: "Mixed", params: []field{{"input", c.records[3]}}, result: &ty{kind: "int"}})
 	}
 	for k := 1 + p.r.IntN(3); k > 0; k-- {
 		o := &op{name: fmt.Sprintf("C%dOp%d", i, len(c.ops))}
@@ -757,10 +763,36 @@ test C0PipeNeedsYes {
 	let o = with context { c0.Svc: c0.Ref, term.Terminal: Pipe, io.Stderr: io.NewRecorder() } { c0cli.RunOnTerminal(pick(), asking()) }
 	assert o.Code == 2
 }
+
+test C0MixedSpreadsRecordFields {
+	let req = c0api.MixedRequest{Input: c0.MixedIn{Label: "a", Counts: Map[string, int]{"k": 1}, Sub: c0.MixedSub{Tag: "t", Weights: Map[string, int]{}}, Flag: json.Absent}}
+	let printed = c0cli.Print(req)
+	let joined = strings.Join(printed, " ")
+	assert strings.Contains(joined, "-label=")
+	assert strings.Contains(joined, "-counts-json=")
+	assert strings.Contains(joined, "-sub.tag=")
+	assert strings.Contains(joined, "-sub.weights-json=")
+	assert !strings.Contains(joined, "-flag-json")
+	assert !strings.Contains(joined, "-input-json")
+	let present = c0cli.Print(c0api.MixedRequest{Input: c0.MixedIn{..req.Input, Flag: json.Present[bool]{Value: true}}})
+	assert strings.Contains(strings.Join(present, " "), "-flag-json=true")
+	let mut mixedHelp = ""
+	for cmd in c0cli.Commands() {
+		if cmd.Name == "mixed" {
+			mixedHelp = flag.Defaults(cmd.Set.Flags)
+		}
+	}
+	assert strings.Contains(mixedHelp, "-label")
+	assert strings.Contains(mixedHelp, "-counts-json")
+	assert strings.Contains(mixedHelp, "-sub.tag")
+	assert strings.Contains(mixedHelp, "-sub.weights-json")
+	assert strings.Contains(mixedHelp, "-flag-json")
+	assert !strings.Contains(mixedHelp, "-input-json")
+}
 `
 
 // policyTests are policyProbe's tests, by the names the runner prints.
-var policyTests = []string{"C0CodeIsThePolicy", "C0UsageIsTwo", "C0ChoiceRefusesOther", "C0JsonIsBounded", "C0YesAnswersTheQuestion", "C0PipeNeedsYes"}
+var policyTests = []string{"C0CodeIsThePolicy", "C0UsageIsTwo", "C0ChoiceRefusesOther", "C0JsonIsBounded", "C0YesAnswersTheQuestion", "C0PipeNeedsYes", "C0MixedSpreadsRecordFields"}
 
 // obligations are the probe's laws and tests, by the names the test
 // runner prints.

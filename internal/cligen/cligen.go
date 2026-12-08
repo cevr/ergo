@@ -341,10 +341,11 @@ func omittableOf(t check.Type) (omittable, bool) {
 }
 
 // recordOf is t's fields when t is a record the generated package can
-// build: a declared, non-generic struct whose fields are all exported.
+// build: a declared, non-generic struct whose fields are all exported,
+// with no WireForm or by-name Wire/Parse pair.
 func recordOf(t check.Type) (*check.Named, *check.Struct, bool) {
 	n, ok := unalias(t).(*check.Named)
-	if !ok || len(n.TArgs) > 0 || check.RefinementOf(n) != nil {
+	if !ok || len(n.TArgs) > 0 || check.PairOf(n) != nil || check.RefinementOf(n) != nil || check.WireFormOf(n) != check.WireDefault {
 		return nil, nil, false
 	}
 	s, ok := n.Underlying().(*check.Struct)
@@ -404,20 +405,15 @@ func (c *command) local(prefix string) string {
 	return fmt.Sprintf("%s%d", prefix, c.n-1)
 }
 
-// noForm is the refusal of a type with no command-line form.
-func (g *gen) noForm(op, where string, t check.Type) {
-	g.fail("%s.%s: %s has the type %s, which has no command-line form: a flag is a string, an int, an int64 or a bool (or a type defined over one), a slice of a plain string, int or bool, an Option of a plain string or int, a WireOmittable (such as json.Optional) of a string or int (or a type defined over one), or a record of them; a positional argument is a string, an int, an int64 or a bool", g.op, op, where, t)
-}
-
-// command plans op's command: the flags of its flat record parameters,
+// command plans op's command: the flags of its record parameters,
 // a choice flag for a union of variants with no fields, a JSON flag
-// (-<param>-json) for any other parameter that is not flat, and a
+// (-<param>-json) for any other parameter that is not a record, and a
 // positional argument for each basic one.
 func (g *gen) command(op rpcgen.Op) *command {
 	c := &command{op: op, name: kebab(op.Name), flags: map[string]bool{}}
 	records := 0
 	for _, p := range op.Params {
-		if _, _, ok := recordOf(p.Type); ok && g.flat(p.Type, map[*check.Named]bool{}) {
+		if _, _, ok := recordOf(p.Type); ok {
 			records++
 		}
 	}
@@ -446,21 +442,21 @@ func (g *gen) command(op rpcgen.Op) *command {
 			c.args = append(c.args, a)
 			continue
 		}
-		if n, s, ok := recordOf(p.Type); ok && g.flat(p.Type, map[*check.Named]bool{}) {
+		if n, s, ok := recordOf(p.Type); ok {
 			prefix := ""
 			if records > 1 {
 				prefix = kebab(p.Name) + "."
 			}
-			e := g.record(c, n, s, prefix, p.Name, acc, map[*check.Named]bool{})
+			e := g.record(c, n, s, prefix, p.Name, acc)
 			fields = append(fields, field+": "+e)
 			continue
 		}
 		kind, conv, ok := g.scalar(p.Type)
 		if !ok {
 			if g.choice(p.Type) != nil {
-				fields = append(fields, field+": "+g.leaf(c, p.Type, kebab(p.Name), p.Name, acc, map[*check.Named]bool{}))
+				fields = append(fields, field+": "+g.leaf(c, p.Type, kebab(p.Name), p.Name, acc))
 			} else {
-				fields = append(fields, field+": "+g.jsonFlag(c, p.Type, kebab(p.Name)+"-json", p.Name, acc))
+				fields = append(fields, field+": "+g.jsonFlag(c, p.Type, kebab(p.Name)+"-json", p.Name, acc, "parameters"))
 			}
 			continue
 		}
@@ -498,49 +494,6 @@ func (g *gen) command(op rpcgen.Op) *command {
 	return c
 }
 
-// flat reports whether t has the command-line form (api.md, ergo gen cli):
-// a basic value or a type defined over one, a choice, a slice of a plain
-// string, int or bool, an Option of a plain string or int, a WireOmittable
-// (such as json.Optional) of a string or int (or a type defined over one)
-// or of a slice of a plain string, int or bool, or a record of them that is
-// not recursive.
-func (g *gen) flat(t check.Type, seen map[*check.Named]bool) bool {
-	if _, _, ok := g.scalar(t); ok {
-		return true
-	}
-	if g.choice(t) != nil {
-		return true
-	}
-	if sl, ok := unalias(t).(*check.Slice); ok {
-		return basicElem(sl.Elem) != ""
-	}
-	if elem, ok := optionOf(t); ok {
-		k := basicElem(elem)
-		return k == "string" || k == "int"
-	}
-	if om, ok := omittableOf(t); ok {
-		if sl, ok := unalias(om.elem).(*check.Slice); ok {
-			return basicElem(sl.Elem) != ""
-		}
-		k, _, ok := g.scalar(om.elem)
-		return ok && (k == "string" || k == "int")
-	}
-	if n, s, ok := recordOf(t); ok {
-		if seen[n] {
-			return false
-		}
-		seen[n] = true
-		defer delete(seen, n)
-		for _, f := range s.Fields {
-			if !g.flat(f.Type, seen) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
-
 // choice is the variants of t when t is a union whose variants all have
 // no fields (a choice flag, one word per variant); nil otherwise.
 func (g *gen) choice(t check.Type) []*check.Named {
@@ -570,9 +523,9 @@ func (g *gen) choice(t check.Type) []*check.Named {
 // jsonFlag plans the required flag name whose value is t's JSON, read with
 // std json's bounds (jsonMaxBytes, jsonMaxDepth), and is the expression of
 // the value it read.
-func (g *gen) jsonFlag(c *command, t check.Type, name, path, acc string) string {
+func (g *gen) jsonFlag(c *command, t check.Type, name, path, acc, dupLabel string) string {
 	if c.flags[name] {
-		g.fail("%s.%s: two parameters have the flag -%s", g.op, c.op.Name, name)
+		g.fail("%s.%s: two %s have the flag -%s", g.op, c.op.Name, dupLabel, name)
 		return "?"
 	}
 	c.flags[name] = true
@@ -596,19 +549,13 @@ const (
 // record plans the flags of the record n (fields s) at the flag prefix
 // prefix, the Ergo path path (for usage) and the access acc (for Print),
 // and is the expression that builds it.
-func (g *gen) record(c *command, n *check.Named, s *check.Struct, prefix, path, acc string, seen map[*check.Named]bool) string {
-	if seen[n] {
-		g.fail("%s.%s: %s is recursive (%s), so it has no command-line form", g.op, c.op.Name, path, n)
-		return "?"
-	}
-	seen[n] = true
-	defer delete(seen, n)
+func (g *gen) record(c *command, n *check.Named, s *check.Struct, prefix, path, acc string) string {
 	var parts []string
 	for _, f := range s.Fields {
 		name := prefix + kebab(check.WireFieldName(f))
 		fpath := path + "." + f.Name
 		facc := acc + "." + f.Name
-		e := g.leaf(c, f.Type, name, fpath, facc, seen)
+		e := g.leaf(c, f.Type, name, fpath, facc)
 		parts = append(parts, f.Name+": "+e)
 	}
 	if len(parts) == 0 {
@@ -618,18 +565,24 @@ func (g *gen) record(c *command, n *check.Named, s *check.Struct, prefix, path, 
 }
 
 // leaf plans the flag (or, for a record, the flags) of one field.
-func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*check.Named]bool) string {
+func (g *gen) leaf(c *command, t check.Type, name, path, acc string) string {
 	if n, s, ok := recordOf(t); ok {
-		return g.record(c, n, s, name+".", path, acc, seen)
+		return g.record(c, n, s, name+".", path, acc)
 	}
-	if c.flags[name] {
-		g.fail("%s.%s: two fields have the flag -%s", g.op, c.op.Name, name)
-		return "?"
-	}
-	c.flags[name] = true
 	usage := fmt.Sprintf("%s (%s)", path, g.expr(t))
 	f := c.local("f")
+	reserve := func() bool {
+		if c.flags[name] {
+			g.fail("%s.%s: two fields have the flag -%s", g.op, c.op.Name, name)
+			return false
+		}
+		c.flags[name] = true
+		return true
+	}
 	if vs := g.choice(t); vs != nil {
+		if !reserve() {
+			return "?"
+		}
 		var words, arms, prints []string
 		seenWord := map[string]bool{}
 		for _, v := range vs {
@@ -650,6 +603,9 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 		return k
 	}
 	if kind, conv, ok := g.scalar(t); ok {
+		if !reserve() {
+			return "?"
+		}
 		switch kind {
 		case "string":
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.RequiredString(%q, %q)", f, name, usage))
@@ -663,6 +619,9 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 	}
 	if sl, ok := unalias(t).(*check.Slice); ok {
 		if k := basicElem(sl.Elem); k != "" {
+			if !reserve() {
+				return "?"
+			}
 			def := map[string]string{"string": `""`, "int": "0", "bool": "false"}[k]
 			ctor := map[string]string{"string": "String", "int": "Int", "bool": "Bool"}[k]
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %s, %q).Repeated()", f, ctor, name, def, usage))
@@ -672,16 +631,19 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 	}
 	if elem, ok := optionOf(t); ok {
 		if k := basicElem(elem); k == "string" || k == "int" {
+			if !reserve() {
+				return "?"
+			}
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, optionalFlagCtor(k), name, usage))
 			c.print = append(c.print, fmt.Sprintf("match %s {\ncase option.Some[%s] as s:\nout = out.Append(\"-%s=\\(s.Value)\")\ncase option.None:\n}", acc, k, name))
 			return f + ".Get(v)"
 		}
 	}
 	if om, ok := omittableOf(t); ok {
-		if sl, ok := unalias(om.elem).(*check.Slice); ok && basicElem(sl.Elem) != "" {
-			return g.optionalJSONFlag(c, om, name+"-json", path, acc)
-		}
 		if k, conv, ok := g.scalar(om.elem); ok && (k == "string" || k == "int") {
+			if !reserve() {
+				return "?"
+			}
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, optionalFlagCtor(k), name, usage))
 			presentExpr := g.expr(om.present)
 			absentExpr := g.expr(om.absent)
@@ -691,9 +653,9 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 			c.print = append(c.print, fmt.Sprintf("match %s {\ncase %s as s:\nout = out.Append(\"-%s=\\(s.%s)\")\ncase %s:\n}", acc, presentExpr, name, om.field, absentExpr))
 			return u
 		}
+		return g.optionalJSONFlag(c, om, name+"-json", path, acc)
 	}
-	g.noForm(c.op.Name, "the field "+path, t)
-	return "?"
+	return g.jsonFlag(c, t, name+"-json", path, acc, "fields")
 }
 
 // optionalJSONFlag plans the optional flag name whose value is the JSON of

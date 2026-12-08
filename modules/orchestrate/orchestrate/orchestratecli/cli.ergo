@@ -1900,14 +1900,28 @@ func commandEdgeMeet() flag.Command[Request] {
 }
 
 func commandEdgeList() flag.Command[Request] {
-	let f0 = flag.RequiredString("input-json", "input (orchestrate.EdgeListInput, as JSON)")
+	let f0 = flag.RequiredString("repo", "input.Repo (string)")
+	let f1 = flag.RequiredString("run", "input.Run (string)")
+	let f2 = flag.OptionalString("subject", "input.Subject (json.Optional[string])")
+	let f5 = flag.OptionalString("open-json", "input.Open (bool, as JSON)")
 	let usage = orchestrateapi.Doc(orchestrateapi.EdgeListOp)
-	flag.Command[Request]{Name: "edge-list", Usage: usage, Set: flag.Set{Name: "edge-list", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[orchestrate.EdgeListInput]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
-		case _:
-			return flag.Invalid{Name: "input-json", Text: f0.Get(v), Reason: "not the JSON of a orchestrate.EdgeListInput"}
+	flag.Command[Request]{Name: "edge-list", Usage: usage, Set: flag.Set{Name: "edge-list", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u3 = match f2.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
 		}
-		orchestrateapi.EdgeListRequest{Input: j1}
+		let u6 = match f5.Get(v) {
+		case option.Some[string] as s:
+			json.Present[bool]{Value: json.Decode(json.Codec[bool]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "open-json", Text: s.Value, Reason: "not the JSON of a bool"}
+			}}
+		case option.None:
+			json.Absent
+		}
+		orchestrateapi.EdgeListRequest{Input: orchestrate.EdgeListInput{Repo: f0.Get(v), Run: f1.Get(v), Subject: u3, Open: u6}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -3532,7 +3546,18 @@ func Print(r Request) []string {
 		out
 	case orchestrateapi.EdgeListRequest as x:
 		let mut out = []string{"edge-list"}
-		out = out.Append("-input-json=" + json.Encode(json.Codec[orchestrate.EdgeListInput]{MaxBytes: 0, MaxDepth: 0}, x.Input))
+		out = out.Append("-repo=\(x.Input.Repo)")
+		out = out.Append("-run=\(x.Input.Run)")
+		match x.Input.Subject {
+		case json.Present[string] as s:
+			out = out.Append("-subject=\(s.Value)")
+		case json.Absent:
+		}
+		match x.Input.Open {
+		case json.Present[bool] as s:
+			out = out.Append("-open-json=" + json.Encode(json.Codec[bool]{MaxBytes: 0, MaxDepth: 0}, s.Value))
+		case json.Absent:
+		}
 		out
 	case orchestrateapi.UnitLandedObservedRequest as x:
 		let mut out = []string{"unit-landed-observed"}
