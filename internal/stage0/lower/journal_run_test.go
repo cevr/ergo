@@ -192,6 +192,11 @@ func crashing() Crashing {
 	}
 }
 
+// CrashingJournal binds the crashing journal, so the Journal laws run
+// under it too: Crashing is built only by crashing(), which a law case
+// cannot draw (types.md, Laws 10).
+let CrashingJournal = context { journal.Journal[int, int]: crashing() }
+
 func recovers(j journal.Journal[int, int], arm func(mode int), all func() []int, ops []int, every int) bool needs Scheduler {
 	let n = 1 + ((every % 3) + 3) % 3
 	let mut a = journal.Start(Machine[int, int, int]{Initial: 0, Step: tallyStep, After: untimed, Work: unworked, Exit: unexited}, j, n, 4, func(o int) {}) catch {
