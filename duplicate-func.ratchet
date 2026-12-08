@@ -26,7 +26,7 @@
 . group exact compiler/check/providing/providing.ergo:names compiler/check/types/roles.ergo:roleNames
 . group exact compiler/check/rows/rows.ergo:packageNodes compiler/eval/compile.ergo:countPackagePNodes
 . group exact compiler/check/summary/extract.ergo:findExprFnIdx compiler/mutants/derive.ergo:findFnIndex
-. group exact compiler/check/types/elide.ergo:hasInt compiler/nativeobj/slots.ergo:has models/mailbox/mailbox.ergo:has
+. group exact compiler/check/types/elide.ergo:hasInt models/mailbox/mailbox.ergo:has
 . group exact compiler/cmd/binddump/main.ergo:base compiler/cmd/checkdump/main.ergo:base compiler/cmd/evaldump/main.ergo:baseName compiler/cmd/exprdump/main.ergo:base compiler/cmd/folddump/main.ergo:base compiler/cmd/footdump/main.ergo:base compiler/cmd/inferdump/main.ergo:base compiler/cmd/irdump/main.ergo:base compiler/cmd/nativeab/capture.ergo:base compiler/cmd/nativebuild/main.ergo:base compiler/cmd/typedump/main.ergo:base compiler/gen/text.ergo:LastElem compiler/gobind/binding.ergo:lastElem compiler/mutants/derive.ergo:baseName
 . group exact compiler/cmd/ergo/fmt_cmd.ergo:fmtExistsFile compiler/driver/discover.ergo:existsRegularFile compiler/front/loader.ergo:isFilePath compiler/front/stdindex.ergo:isRegularFile compiler/front/workspace.ergo:fileExistsRegular compiler/lawledger/killer.ergo:existsFile
 . group exact compiler/cmd/irdump/imports.ergo:hasSources compiler/cmd/nativebuild/main.ergo:hasSources
@@ -46,7 +46,6 @@
 . group exact compiler/gen/text.ergo:lineOpens compiler/lint/comments.ergo:opensDelimLine
 . group exact compiler/gen/text.ergo:startOfLine compiler/mutants/anchor.ergo:lineStartOf
 . group exact compiler/gobind/derive.ergo:growEscapeHead compiler/gobind/table.ergo:ensureU32Cap compiler/gofacts/ledger.ergo:growSlots
-. group exact compiler/ir/handoff/types.ergo:fieldShortName compiler/nativeobj/handoff.ergo:fieldShortName
 . group exact compiler/lawfix/graph.ergo:identText compiler/mutants/anchor.ergo:nodeIdent
 . group exact compiler/lawledger/scratch.ergo:cutFirst compiler/receipt/receipt.ergo:cutRecFirst
 . group exact compiler/lawledger/scratch.ergo:findPoolStr compiler/pinset/pinset.ergo:findPinStr compiler/receipt/receipt.ergo:findRecStr
@@ -126,10 +125,8 @@
 . group similar compiler/cmd/exprdump/main.ergo:unitOf compiler/cmd/footdump/main.ergo:unitOf
 . group similar compiler/cmd/gendump/main.ergo:main examples/clientgen/cmd/clientgen/main.ergo:main examples/fieldnotes/cmd/fieldnotes/main.ergo:main examples/ssg/cmd/ssg/main.ergo:main
 . group similar compiler/cmd/gobinddump/main.ergo:readFileText compiler/cmd/stage0frontdump/main.ergo:readFileOrExit
-. group similar compiler/cmd/ledgerdump/main.ergo:readText compiler/cmd/nativebuild/main.ergo:read compiler/cmd/nativeobj/main.ergo:read
+. group similar compiler/cmd/ledgerdump/main.ergo:readText compiler/cmd/nativebuild/main.ergo:read
 . group similar compiler/cmd/nativeab/capture.ergo:flagOf compiler/cmd/nativebuild/main.ergo:flag
-. group similar compiler/cmd/nativebuild/main.ergo:read compiler/cmd/nativeobj/main.ergo:read
-. group similar compiler/cmd/nativebuild/main.ergo:write compiler/cmd/nativeobj/main.ergo:write
 . group similar compiler/ergoversion/version.ergo:itoa compiler/testinputs/access.ergo:formatHexMinimal
 . group similar compiler/eval/runner.ergo:joinArgTexts modules/atlas/sqlite/sqlite_queries.ergo:joinWithAnd
 . group similar compiler/eval/types.ergo:StatusName compiler/mutants/report.ergo:StatusName
