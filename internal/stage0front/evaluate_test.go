@@ -248,9 +248,14 @@ func modelSummary(statuses []string) string {
 // initializer that needs more stops every obligation (incomplete, then not
 // run); otherwise each obligation that needs more is incomplete, each
 // other one keeps the full run's record, and the summary is never passed.
-// An obligation below the model's least byte count must stop. Mutants: eval-bytes-unmetered (allocations never charge the
-// byte budget), report-incomplete-as-passed (an incomplete record sums
-// up as passed). A failing seed prints its source, both outputs and
+// An obligation below the model's least byte count must stop. The step
+// budget is each case's, so a selected obligation of n cases at its
+// per-case need may spend n times it and must still run. Mutants:
+// eval-bytes-unmetered (allocations never charge the byte budget),
+// report-incomplete-as-passed (an incomplete record sums up as passed),
+// tbf-budget-one-case, whose casesBudget(1) gives an obligation of
+// several cases one case's budget. A failing seed prints its source,
+// both outputs and
 // ERGO_EVAL_RUNNER_SEED=<seed> to replay it.
 func TestCheckEvalRunnerModel(t *testing.T) {
 	seeds := make([]uint64, 0, 60)
@@ -423,6 +428,35 @@ func TestCheckEvalRunnerModel(t *testing.T) {
 			if o.Steps > cut.StepsLimit*int64(max(1, o.TotalCases)) {
 				fail("a %s cut: %s used %d of %d steps for each of %d cases", axis, o.Name, o.Steps, cut.StepsLimit, o.TotalCases)
 			}
+		}
+
+		// The step budget is each case's (TP-BUILT-FAST; casesBudget): a
+		// test or law of n cases may spend n times the cut. The whole
+		// package cut spends the pool on the obligations before it, so
+		// select a multi-case obligation alone at its per-case need: the
+		// pool is then exactly one case's, and it must still run. Mutant:
+		// tbf-budget-one-case (casesBudget(1) gives it one case's).
+		for i, o := range full.Obligations {
+			n := int64(max(1, o.TotalCases))
+			if want[i] != "passed" || n < 2 || o.Steps <= 0 {
+				continue
+			}
+			perCase := (o.Steps + n - 1) / n
+			sel := eval.DefaultBudget()
+			sel.Steps = perCase
+			sel.Select = func(name string) bool { return name == o.Name }
+			one, err := a.Evaluation(sel, "p.ergo")
+			if err != nil {
+				fail("%v", err)
+			}
+			if len(one.Obligations) != 1 || one.Obligations[0].Name != o.Name {
+				fail("the selected run is %+v, want %s alone", one.Obligations, o.Name)
+			}
+			got := one.Obligations[0]
+			if got.Status != want[i] || got.Steps > perCase*n {
+				fail("%s (%d cases) at %d steps a case is %s (%s) in %d steps, want %s: the step budget is each case's, so it may spend %d (casesBudget(1) gives it one case's)", o.Name, o.TotalCases, perCase, got.Status, got.Reason, got.Steps, want[i], perCase*n)
+			}
+			break
 		}
 	}
 }
