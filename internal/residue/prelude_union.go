@@ -169,16 +169,10 @@ func preludeUnionSites(t TB, repo string) map[string]int {
 	for _, d := range preludeUnionDirs {
 		globs = append(globs, d+"/*.go")
 	}
-	ls := exec.Command("git", append([]string{"--no-optional-locks", "ls-files", "-z", "--"}, globs...)...)
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	out := map[string]int{}
 	fset := sharedFset
 	files := 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, globs...) {
 		if name == "" || strings.HasSuffix(name, "_test.go") || !slices.Contains(preludeUnionDirs, filepath.ToSlash(filepath.Dir(name))) {
 			continue
 		}

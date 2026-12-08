@@ -33,14 +33,8 @@ func AnswerStoresHaveARow(t TB) {
 		t.Fatal(`docs/testing.md has no section "Every store an answer can come from"`)
 	}
 	table, _, _ = strings.Cut(table, "\n## ")
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "*.go")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	found := 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "*.go") {
 		if name == "" || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "internal/linked/") || strings.HasPrefix(name, Dir+"/") {
 			continue
 		}

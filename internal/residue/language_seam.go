@@ -29,12 +29,6 @@ func WorkCoreReadsNoLanguage(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "modules/work/work")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	std, err := os.ReadDir(filepath.Join(repo, "std"))
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +40,7 @@ func WorkCoreReadsNoLanguage(t TB) {
 		}
 	}
 	read, found := 0, 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "modules/work/work") {
 		if !strings.HasSuffix(name, ".ergo") || strings.Contains("/"+name, "/testdata/") {
 			continue
 		}

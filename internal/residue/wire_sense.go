@@ -40,11 +40,7 @@ var wireConstruct = regexp.MustCompile(`(?m)^with "with"\nIDENT "wire"\n|^= "="\
 // code is checked by nothing else.
 func DocsShowNoWireConstruct(t TB) {
 	repo := wireRepo(t)
-	out, err := exec.Command("git", "--no-optional-locks", "-C", repo, "ls-files", "-z", "--", "*.md").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+	for _, path := range worktreeFiles(t, repo, "*.md") {
 		if path == "" || wireIsHistory(path) {
 			continue
 		}

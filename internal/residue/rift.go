@@ -31,16 +31,10 @@ func RunScriptsCallNoRift(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "scripts", "README.md", "AGENTS.md", "NORTH_STAR.md", "docs/*.md")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	allow := readRiftAllow(t)
 	used := map[string]bool{}
 	read := 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "scripts", "README.md", "AGENTS.md", "NORTH_STAR.md", "docs/*.md") {
 		if name == "" || name == "docs/decisions.md" || strings.Contains("/"+name, "/testdata/") {
 			continue
 		}
