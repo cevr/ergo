@@ -1476,6 +1476,8 @@ math ClampHoldsToTheRange	none
 math FloorDivModSplitA	none
 math MinMaxPickAnArgument	none
 mcp CallThroughIsCall	none
+mcp OutboundSendsPendingFirst	none
+mcp PullStepEndsAfterEveryPending	none
 option GetOrIsMatch	none
 option IsSomeIsNotNone	none
 rand SplitMixMatchesTheReference	none
