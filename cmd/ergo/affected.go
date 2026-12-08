@@ -302,11 +302,11 @@ func (p proofPlan) report() proofReport {
 // --fresh's, which reads no proof and runs everything: it prints the
 // proved obligations' lines, runs the others through run (the package's
 // runner, given opts with a selection and the writer its verdict lines go
-// to), and keeps each that passed as a proof. It says on errW what it
-// skipped and why each other obligation runs; with --json it prints that
-// plan as one JSON line on outW instead. planned is false when the run
-// takes no proofs (proofBypass) or the store is off: the caller runs the
-// package as before.
+// to), and keeps each that passed as a proof. With --json it prints the
+// plan of what it skipped and why each other obligation runs as one JSON
+// line on outW; a plain run prints no plan of its own, on stderr or
+// stdout. planned is false when the run takes no proofs (proofBypass) or
+// the store is off: the caller runs the package as before.
 func provenTestRun(opts fileOptions, l loaded, outW, errW io.Writer, run func(fileOptions, io.Writer) error, keep func([]byte)) (planned bool, err error) {
 	if proofBypass(opts) != "" {
 		return false, nil
@@ -326,20 +326,10 @@ func provenTestRun(opts fileOptions, l loaded, outW, errW io.Writer, run func(fi
 		fmt.Fprintf(outW, "%s\n", data)
 	}
 	if plan.whole != "" {
-		if !opts.json {
-			fmt.Fprintf(errW, "ergo test: %s: every obligation runs: %s\n", plan.pkg, plan.whole)
-		}
 		return false, nil
 	}
 	runs := plan.runs()
 	stage.Add(stage.ObligationsAffected, int64(len(runs)))
-	skipped := len(plan.items) - len(runs)
-	if !opts.json {
-		fmt.Fprintf(errW, "ergo test: %s: %d of %d obligations proved and skipped, %d run\n", plan.pkg, skipped, len(plan.items), len(runs))
-		for _, it := range runs {
-			fmt.Fprintf(errW, "ergo test: %s: %s: %s\n", plan.pkg, it.ob.Label, it.reason)
-		}
-	}
 	var printed, out bytes.Buffer
 	outW = io.MultiWriter(outW, &printed)
 	for _, it := range plan.items {
