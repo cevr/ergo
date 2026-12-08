@@ -59,8 +59,8 @@ type Written struct {
 
 // Unwritten is a pair the fix could not write, with why.
 type Unwritten struct {
-	Pair string
-	Why  string
+	Pair string `json:"pair"`
+	Why  string `json:"why"`
 }
 
 // Report is what Run found and did.
@@ -103,6 +103,7 @@ func Run(opts Options) (Report, error) {
 	var order []pairKey
 	where, alone := "", false
 	pkgDirs := map[string]string{}
+	pkgMods := map[string]string{}
 	owns := map[ownKey]bool{}
 	var ownOrder []ownKey
 	restore := check.RecordLegacy(func(p check.LegacyPair) {
@@ -222,6 +223,7 @@ func Run(opts Options) (Report, error) {
 				}
 				for _, p := range a.Packages() {
 					pkgDirs[p.Path] = p.Dir
+					pkgMods[p.Path] = p.Module
 				}
 			}
 		}); err != nil {
@@ -281,10 +283,17 @@ func Run(opts Options) (Report, error) {
 		}
 		file, decl := ed.find(files, p.Type.Name)
 		if decl == nil {
+			if why := outsideOwnerReason(p.Pkg, p.Type.Name, pkgMods[p.Pkg], pkgDirs[p.Pkg], under); why != "" {
+				rep.Unwritten = append(rep.Unwritten, Unwritten{desc, why})
+				continue
+			}
 			rep.Unwritten = append(rep.Unwritten, Unwritten{desc, "its declaration was not found under the fixed paths"})
 			continue
 		}
 		if !under(file) {
+			if why := outsideOwnerReason(p.Pkg, p.Type.Name, pkgMods[p.Pkg], filepath.Dir(file), under); why != "" {
+				rep.Unwritten = append(rep.Unwritten, Unwritten{desc, why})
+			}
 			continue
 		}
 		if p.MutOp != "" {
@@ -447,6 +456,22 @@ func walk(root string, file func(string), module func(string)) error {
 		}
 		return nil
 	})
+}
+
+// outsideOwnerReason returns the owner-naming reason when pkg.name is
+// declared outside the fixed paths (std, another module, or an unfixed
+// package), or "" when the declaration belongs under the fixed paths.
+func outsideOwnerReason(pkg, name, mod, dir string, under func(string) bool) string {
+	switch {
+	case pkg == stdlib.PreludePath || slices.Contains(stdlib.Packages(), pkg):
+		return fmt.Sprintf("%s.%s is declared in std, which fix does not edit: wrap it in a record that implements the operation type", pkg, name)
+	case mod != "":
+		return fmt.Sprintf("%s.%s is declared in module %s, which fix does not edit: wrap it in a record that implements the operation type", pkg, name, mod)
+	case dir != "" && !under(dir):
+		return fmt.Sprintf("%s.%s is declared in package %s (outside the fixed paths), which fix does not edit: wrap it in a record that implements the operation type", pkg, name, pkg)
+	default:
+		return ""
+	}
 }
 
 // emptyOps reports an operation type with no operations.

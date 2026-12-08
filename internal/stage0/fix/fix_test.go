@@ -225,6 +225,79 @@ func TestFixWalksSkipTestdata(t *testing.T) {
 	}
 }
 
+// TestFixOutsideTypeReportsOwner checks that a conversion under the fixed
+// paths of a type declared outside them (std, or another package outside the
+// fixed paths) is reported as unwritten with a reason naming its owner rather
+// than "not found under the fixed paths" or silently skipped.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-outside-owner-reason.
+func TestFixOutsideTypeReportsOwner(t *testing.T) {
+	t.Run("std", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "ergo.mod"), "module app\n")
+		writeFile(t, filepath.Join(root, "use", "use.ergo"), `import rand
+
+func AsRandom(m mut rand.SplitMix64) Random { m }
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{root}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		var got *fix.Unwritten
+		for i := range rep.Unwritten {
+			if strings.Contains(rep.Unwritten[i].Pair, "rand.SplitMix64 implements Random") {
+				got = &rep.Unwritten[i]
+				break
+			}
+		}
+		if got == nil {
+			t.Fatalf("expected unwritten entry for rand.SplitMix64 implements Random, got %+v", rep.Unwritten)
+		}
+		wantWhy := "rand.SplitMix64 is declared in std, which fix does not edit: wrap it in a record that implements the operation type"
+		if got.Why != wantWhy {
+			t.Fatalf("unwritten why = %q, want %q", got.Why, wantWhy)
+		}
+	})
+
+	t.Run("other-module", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "other", "ergo.mod"), "module other\n")
+		writeFile(t, filepath.Join(root, "other", "go.mod"), "module other\n\ngo 1.27\n")
+		writeFile(t, filepath.Join(root, "other", "ext", "ext.ergo"), `type Val { n int }
+
+func Get(v Val) int { v.n }
+`)
+		appDir := filepath.Join(root, "app")
+		writeFile(t, filepath.Join(appDir, "ergo.mod"), "module app\n")
+		writeFile(t, filepath.Join(appDir, "go.mod"), "module app\n\ngo 1.27\n\nrequire other v0.0.0\n\nreplace other => ../other\n")
+		writeFile(t, filepath.Join(appDir, "use", "app.ergo"), `import other/ext
+
+type HasGet { Get() int }
+
+func AsOp(v ext.Val) HasGet { v }
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{appDir}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		var got *fix.Unwritten
+		for i := range rep.Unwritten {
+			if strings.Contains(rep.Unwritten[i].Pair, "other/ext.Val implements") {
+				got = &rep.Unwritten[i]
+				break
+			}
+		}
+		if got == nil {
+			t.Fatalf("expected unwritten entry for other/ext.Val, got %+v", rep.Unwritten)
+		}
+		wantWhy := "other/ext.Val is declared in module other@v0.0.0, which fix does not edit: wrap it in a record that implements the operation type"
+		if got.Why != wantWhy {
+			t.Fatalf("unwritten why = %q, want %q", got.Why, wantWhy)
+		}
+	})
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
