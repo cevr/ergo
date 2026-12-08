@@ -44,6 +44,19 @@ func hostWriteParam(c *check.Call, f *check.Func) (int, bool) {
 	return i, true
 }
 
+// goTakesContext reports a Go call whose target takes the caller's
+// context.Context, hidden in its Ergo signature: an import go binding's
+// ("// ergo:context", check.GoContext) or a user extern's AdaptSame
+// adapter of one (check.GoExternOf(f).Context; goExternCall in calls.go
+// passes it on the text route).
+func goTakesContext(f *check.Func) bool {
+	if check.GoContext(f) {
+		return true
+	}
+	ge := check.GoExternOf(f)
+	return ge != nil && ge.Context
+}
+
 func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p irPos) ([]*irStmt, *irExpr) {
 	b.goWritten = -1
 	argc := len(x.Args)
@@ -57,7 +70,7 @@ func (b *irBuilder) goTarget(x *syntax.CallExpr, c *check.Call, f *check.Func, p
 	case f.Sig.Fallible && !failsHere(c):
 		irNo("Go call whose site drops its failure")
 	}
-	ctx := check.GoContext(f)
+	ctx := goTakesContext(f)
 	if ctx && b.env < 0 {
 		irNo("Go context call from a pure function")
 	}
