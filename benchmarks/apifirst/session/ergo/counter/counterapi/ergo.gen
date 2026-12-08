@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject sessionbench/counter.Counter
 contract sha256:e77eb8a32baf682d1375d3528c719428331b18b41b5a0678e09b7de46f9a6d26
-digest sha256:066b578f040d3c7e00d2580ea701f04f0d7295ea836922646bccd996f2906e16
+digest sha256:597ff29762ea13a235fbff62cf9430e6f28db69b2ef3555802281888eb6378b9

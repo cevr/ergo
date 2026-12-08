@@ -27,8 +27,6 @@ package mcpgen
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
-	"sort"
 	"strings"
 	"sync"
 
@@ -61,10 +59,29 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 	}
 	pkgName := lastElem(path)
 	api := lastElem(apiPath)
-	g := &gen{pkg: pkg, path: path, op: opName, api: api, rq: api + ".", imports: map[string]string{"json": "json", "rpc": "rpc", "scope": "scope", ModulePath: "mcp", apiPath: api}}
-	g.importOf(pkg)
-	g.stdAPI = rpcgen.StdAPIName(g.imports)
-	g.imports["api"] = g.stdAPI
+	imp := rpcgen.NewImports()
+	imp.AddFixed("json", "json")
+	imp.AddFixed("rpc", "rpc")
+	imp.AddFixed("scope", "scope")
+	imp.AddFixed(ModulePath, "mcp")
+	imp.AddFixed(apiPath, api)
+	imp.SetContractPkg(pkg)
+	imp.SetContract(path, pkgName)
+	g := &gen{pkg: pkg, path: path, op: opName, api: api, rq: api + ".", imp: imp}
+	for _, op := range ops {
+		rpcgen.CollectType(op.Result, g.importOf)
+		for _, f := range op.Fails {
+			rpcgen.CollectType(f, g.importOf)
+		}
+	}
+	imp.SetStdAPI()
+	imp.Resolve()
+	g.stdAPI = imp.StdAPI()
+	for _, name := range g.imp.Map() {
+		if reserved()[name] {
+			return Files{}, fmt.Errorf("%s: the package %s is one the generated code names as a local; rename it", opName, name)
+		}
+	}
 	var tools []*tool
 	names := map[string]string{}
 	for _, op := range ops {
@@ -75,13 +92,17 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 		names[t.name] = op.Name
 		tools = append(tools, t)
 	}
-	body := g.file(ops, tools)
-	for _, name := range g.imports {
-		if reserved()[name] {
-			return Files{}, fmt.Errorf("%s: the package %s is one the generated code names as a local; rename it", opName, name)
+	var body string
+	for pass := 0; pass < 2; pass++ {
+		body = g.file(ops, tools)
+		if nextImp, retry := g.imp.RestrictUsed(body, true); retry {
+			g.imp = nextImp
+			g.stdAPI = nextImp.StdAPI()
+			continue
 		}
+		break
 	}
-	src := g.importBlock(body) + "\n" + body
+	src := rpcgen.ImportBlock(g.imp.Map(), body, true, true) + "\n" + body
 	out, err := rpcgen.Source(src)
 	if err != nil {
 		return Files{}, fmt.Errorf("mcpgen: mcp.ergo does not format: %v\n%s", err, src)
@@ -109,9 +130,8 @@ type gen struct {
 	rq   string // the hub's qualifier, "<pkg>api."
 	// stdAPI is the name of std api.
 	stdAPI string
-	// imports are every package the file may name, by path, with the name
-	// source uses for it.
-	imports map[string]string
+	// imp records every package the file may name and resolves name clashes.
+	imp *rpcgen.Imports
 }
 
 // importOf records p's import and is the name source uses for it.
@@ -119,13 +139,7 @@ func (g *gen) importOf(p *check.Package) string {
 	if p == nil || p.Path == stdlib.PreludePath {
 		return ""
 	}
-	if p == g.pkg {
-		name := lastElem(g.path)
-		g.imports[g.path] = name
-		return name
-	}
-	g.imports[p.Path] = p.Name
-	return p.Name
+	return g.imp.Of(p)
 }
 
 // expr is t written in source of the generated package.
@@ -359,38 +373,3 @@ func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
-
-// importBlock imports each package the declarations text names.
-func (g *gen) importBlock(text string) string {
-	var code strings.Builder
-	for _, line := range strings.Split(text, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
-			code.WriteString(line + "\n")
-		}
-	}
-	src := stringLit().ReplaceAllString(code.String(), `""`)
-	var paths []string
-	for p, name := range g.imports {
-		if regexp.MustCompile(`(^|[^A-Za-z0-9_.])` + regexp.QuoteMeta(name) + `\.`).MatchString(src) {
-			paths = append(paths, p)
-		}
-	}
-	sort.Slice(paths, func(i, j int) bool {
-		si, sj := !strings.Contains(paths[i], "/"), !strings.Contains(paths[j], "/")
-		if si != sj {
-			return si
-		}
-		return paths[i] < paths[j]
-	})
-	var b strings.Builder
-	for _, p := range paths {
-		if name := g.imports[p]; name != lastElem(p) {
-			fmt.Fprintf(&b, "import %s %s\n", name, p)
-		} else {
-			fmt.Fprintf(&b, "import %s\n", p)
-		}
-	}
-	return b.String()
-}
-
-var stringLit = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`"(?:[^"\\]|\\.)*"`) }) // compiled on first use, not at process start (TestStartBuildsNoTables)

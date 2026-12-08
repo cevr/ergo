@@ -111,7 +111,7 @@ func runKiller(w io.Writer, patterns []string, name, ergo string) int {
 	code := runPickedThen(w, patterns, match, func(dir string, r eval.Result) bool {
 		// A std law ergo test cannot reach (a std folder does not check
 		// as a folder): undecided at check time, it is no killer.
-		if (r.Status == eval.Skipped || r.Status == eval.Incomplete || r.Status == eval.Native) && !isStd(dir) {
+		if (r.Status == eval.Skipped || r.Status == eval.Incomplete || r.Status == eval.Native || r.Status == eval.NotRun) && !isStd(dir) {
 			if !slices.Contains(undecided, dir) {
 				undecided = append(undecided, dir)
 			}
@@ -246,7 +246,7 @@ func runDir(w io.Writer, dir string, match func(string) bool, judge func(dir str
 		fmt.Fprintf(w, "FAIL %s: %v\n", dir, err)
 		return 0, false
 	}
-	pkg, rep, err := evaluatePkg(abs)
+	pkg, rep, err := evaluatePkg(abs, match)
 	if err != nil {
 		fmt.Fprintf(w, "FAIL %s: %v\n", dir, err)
 		return 0, false
@@ -289,18 +289,29 @@ const stdRoot = "std"
 // runner builds this binary in the mutated copy, so it embeds the mutant.
 // Any other package is checked as `ergo check` checks a folder.
 func evaluate(abs string) (eval.Report, error) {
-	_, rep, err := evaluatePkg(abs)
+	_, rep, err := evaluatePkg(abs, nil)
 	return rep, err
 }
 
-// evaluatePkg is evaluate with the checked package it ran.
-func evaluatePkg(abs string) (*check.Package, eval.Report, error) {
+// evaluatePkg is evaluate with the checked package it ran. match, when
+// set, selects the obligations check-time evaluation runs (Budget.Select):
+// a -killer or -run pays for the obligations it names, not for every other
+// obligation of the package. The evaluation is hands-on, because a later
+// tier (ergo test, when -ergo names it) decides what check time leaves
+// undecided: it stops at that first one instead of spending the rest of
+// the package's work on obligations the tier will decide again.
+func evaluatePkg(abs string, match func(string) bool) (*check.Package, eval.Report, error) {
+	b := eval.DefaultBudget()
+	if match != nil {
+		b.Select = match
+		b.HandsOn = true
+	}
 	if rel, ok := stdPath(abs); ok {
 		pkg, err := check.Std.Import(rel)
 		if err != nil {
 			return nil, eval.Report{}, err
 		}
-		rep, err := eval.Run(pkg, eval.DefaultBudget())
+		rep, err := eval.Run(pkg, b)
 		return pkg, rep, err
 	}
 	a, err := stage0front.CheckDir(abs)
@@ -310,7 +321,7 @@ func evaluatePkg(abs string) (*check.Package, eval.Report, error) {
 	if len(a.Diagnostics) != 0 {
 		return nil, eval.Report{}, fmt.Errorf("does not check: %v", a.Diagnostics)
 	}
-	rep, err := a.Evaluate(eval.DefaultBudget())
+	rep, err := a.Evaluate(b)
 	return a.Root().Package, rep, err
 }
 

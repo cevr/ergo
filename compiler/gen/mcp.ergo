@@ -34,14 +34,29 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	let api = LastElem(apiPath)
 	let rq = api + "."
 
-	let mut impPaths = []string{"json", "rpc", "scope", mcpModulePath, apiPath}
-	let mut impNames = []string{"json", "rpc", "scope", "mcp", api}
-	recordImport(&impPaths, &impNames, pkgPath, pkgName)
-	let stdAPI = StdAPIName(impPaths, impNames)
-	recordImport(&impPaths, &impNames, "api", stdAPI)
-
+	let mut impSet = NewImportSet()
+	AddFixedImport(&impSet, "json", "json")
+	AddFixedImport(&impSet, "rpc", "rpc")
+	AddFixedImport(&impSet, "scope", "scope")
+	AddFixedImport(&impSet, mcpModulePath, "mcp")
+	AddFixedImport(&impSet, apiPath, api)
+	SetContractImport(&impSet, pkgPath, pkgName)
 	let opSt = int(st.OpStart[sid])
 	let opEn = opSt + int(st.OpLen[sid])
+	for oi in opSt..opEn {
+		if ot.ResultType[oi] != NoIndex() {
+			collectRPCTypeInto(tp, ft, pkgPath, ot.ResultType[oi], &impSet)
+		}
+		let fSt = int(ot.FailStart[oi])
+		let fEn = fSt + int(ot.FailLen[oi])
+		for fi in fSt..fEn {
+			collectRPCTypeInto(tp, ft, pkgPath, ot.FailTypeIDs[fi], &impSet)
+		}
+	}
+	impSet = ImportSet{..impSet, NeedStdAPI: true}
+	ResolveImportSet(&impSet)
+	try mcpCheckImports(opName, impSet.Names)
+
 	let mut tOps = []int{}
 	let mut tNames = []string{}
 	let mut tFlats = []string{}
@@ -57,7 +72,10 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		tFlats = tFlats.Append(FlatParamKey(tp, ot, ft, uint32(oi)))
 	}
 
-	let capName = pkgName + "." + opName
+	let mut impPaths = slices.Clone(impSet.Paths)
+	let mut impNames = slices.Clone(impSet.Names)
+	let stdAPI = ImportOf(impSet, "api")
+	let capName = ImportOf(impSet, pkgPath) + "." + opName
 	let b = &sc.Buf
 	(*b).WriteString("// Request is one call of " + capName + ": the hub's Request.\ntype Request = " + rq + "Request\n\n")
 	(*b).WriteString("")
@@ -196,7 +214,6 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	(*b).WriteString("// ArgumentsFitTheSchema: the arguments of every Request fit the schema\n// of their tool.\nlaw ArgumentsFitTheSchema(r Request) { FitsSchema(r) }\n")
 
 	let body = (*b).String()
-	try mcpCheckImports(opName, impNames)
 	let src = ImportBlock(impPaths, impNames, body, true, true) + "\n" + body
 	let out = try Source(src)
 	GeneratedPkg{

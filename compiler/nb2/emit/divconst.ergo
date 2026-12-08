@@ -1,0 +1,63 @@
+import bits
+import compiler/objfmt
+
+// Signed division and remainder by a power of two, without idiv (strength
+// reduction, as Go's SSA does it): shifts and a bias that round toward
+// zero. It ports compiler/nativelower/divconst.ergo, which R-NB2-22 keeps
+// (docs/specs/native-backend/register.md) before W-DROP-NATIVELOWER drops
+// compiler/nativelower. The dividend is result register 0 and the result
+// returns there; result register 1 and scratch 1 are scratch.
+
+// powerOfTwo is k when d is 2^k (k from 1 to 62), else -1.
+func powerOfTwo(d int) int {
+	if d < 2 {
+		return -1
+	}
+	for k in 1..63 {
+		if d == 1<<k {
+			return k
+		}
+	}
+	-1
+}
+
+// divPow2 is k when local v's home is the constant 2^k (k from 1 to 62),
+// else -1: the signed divisors emit strength-reduces. Only Imm is a known
+// constant (frameOf gives it to a non-parameter scalar whose one write is
+// its OConst), so a stack or register divisor keeps idiv; a narrow local
+// whose constant is out of its range is the program's defect, as loadTo
+// already reads the same K.
+func divPow2(c mut Ctx, v int) int {
+	match c.homes[v] {
+	case Stack | Reg:
+		-1
+	case Imm as k:
+		powerOfTwo(k.K)
+	}
+}
+
+// emitDivPow2 divides (isDiv) or takes the remainder of result register 0
+// by 2^k. A constant divisor of 2 or more is never zero and never -1, so
+// divide's zero defect and its MinInt / -1 case cannot arise here.
+func emitDivPow2[E objfmt.Emitter](c mut Ctx, e mut E, isDiv bool, k int) {
+	let x = c.regs.rets[0]
+	let t = c.regs.rets[1]
+	// t = (n >> 63) >>> (64 - k): 2^k - 1 for a negative n, else 0 (for
+	// k = 1 the sign bit alone).
+	e.Move(t, x)
+	if k > 1 {
+		e.ShiftImm(objfmt.ShiftArith, t, 63)
+	}
+	e.ShiftImm(objfmt.ShiftRight, t, 64-k)
+	e.Arith(objfmt.ArithAdd, t, x)
+	if isDiv {
+		e.ShiftImm(objfmt.ShiftArith, t, k)
+		e.Move(x, t)
+		return
+	}
+	// n - ((n + t) & -2^k)
+	let mask = scratch(*c, 1)
+	e.MoveImm(mask, bits.Unsigned64(int64(-(1 << k))))
+	e.Arith(objfmt.ArithAnd, t, mask)
+	e.Arith(objfmt.ArithSub, x, t)
+}

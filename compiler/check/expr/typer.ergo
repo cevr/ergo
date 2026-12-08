@@ -198,7 +198,8 @@ type Typer {
 	tries []tryRow,
 	// valueCalls is each call of a function value, and each generic call
 	// its trailing block instantiates, with its signature, read by noteTry.
-	valueCalls []fnValueCall,
+	valueCalls   []fnValueCall,
+	refusedTypes []bool,
 }
 
 // valueCall is a call of a function value and the value's signature.
@@ -442,7 +443,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -485,6 +486,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	if record {
 		checkMatchTotalityAndControl(s, k, &t)
 		checkDeclCycles(s, k, &t)
+		checkDieRules(s, k, &t)
 	}
 	t
 }
@@ -510,6 +512,9 @@ func checkDeclCycles(s mut store.Store, k Pkg, t mut Typer) {
 	}
 	for a in types.AliasLoops(*s, k.Parsed) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: a.File, At: a.At, Code: "S108", Message: "the alias \(a.Name) names itself (types.md, Unions 7)"})
+	}
+	for vc in types.ValueCycles(*s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces) {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: vc.File, Offset: vc.Offset, Length: vc.Length, Code: "S108", Message: vc.Message})
 	}
 }
 

@@ -91,6 +91,28 @@
 #      that each add a row to one testdata/mutants.json make the rows driver
 #      print on standard error, and a landing with --mode left out still lands,
 #      the log naming the derived mode
+#  25  reach-checker-is-built-from-the-trial: with the tools on and a cheap
+#      build seam, bin/ergo is built in the scratch checkout of the trial
+#      before the first line, and the importer check runs that binary (it sees
+#      a file only the head has), never the hub's bin/ergo
+#  26  reach-skips-a-deleted-package: a head that deletes a package gets no
+#      check line for it (the folder remains, without .ergo files), while the
+#      package importing it at the trial is still checked
+#  27  reach-red-at-the-base-is-not-held: a reach line red on the trial and
+#      red at the base too prints a KNOWN line and the pre-check passes; the
+#      landing is not held for a red it did not bring
+#  28  reach-kept-verdict-does-not-answer: a reach line that would take a kept
+#      verdict for an answer is red in both arms (the reach lines run with the
+#      law-verdict store off), so the base rerun of a red trial line is a run
+#      made the same way as the trial's, never a replay; the pre-check passes
+#      with one KNOWN line and no REFUSED
+#  29  agree-trigger-on-compiler/check: a docs-only head lands without nb2agree;
+#      heads touching compiler/check, compiler/eval, compiler/nativert,
+#      compiler/objfmt, or compiler/nativeabi each trigger nb2agree
+#  30  concurrent-fast-forward-during-land_base: a concurrent fast-forward of
+#      origin/main during land_base (and before resume after kill at origin)
+#      advances hub, base and ledger cleanly; a non-fast-forward history rewrite
+#      of origin/main still refuses
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -106,7 +128,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -210,6 +232,21 @@ mkhead_edit() {
     blob=$(printf '%s\n%s\n' "$text" "// dry: $name" | git -C "$T/hub" hash-object -w --stdin) || return 1
     GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --add --cacheinfo "100644,$blob,$f" || return 1
   done
+  tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || return 1
+  c=$(git -C "$T/hub" commit-tree "$tree" -p "$parent" -m "dry: $name") || return 1
+  git -C "$T/hub" update-ref "refs/heads/$name" "$c" || return 1
+  echo "$c"
+}
+
+# mkhead_rm NAME PARENT PATH...: a commit on PARENT deleting PATH, as the
+# hub's branch NAME; prints its hash.
+mkhead_rm() {
+  name=$1
+  parent=$2
+  shift 2
+  idx=$T/index.$name
+  GIT_INDEX_FILE=$idx git -C "$T/hub" read-tree "$parent" || return 1
+  GIT_INDEX_FILE=$idx git -C "$T/hub" update-index --force-remove -- "$@" || return 1
   tree=$(GIT_INDEX_FILE=$idx git -C "$T/hub" write-tree) || return 1
   c=$(git -C "$T/hub" commit-tree "$tree" -p "$parent" -m "dry: $name") || return 1
   git -C "$T/hub" update-ref "refs/heads/$name" "$c" || return 1
@@ -1011,7 +1048,7 @@ case23() {
   # records the folder it ran in, which must be the scratch checkout.
   printf '%s\n' 'test -f dry-23-head-only.txt && [ "$(git rev-parse --show-toplevel)" = "$PWD" ] && [ "$PWD" != "$LAND_HUB" ] && printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-23"' >"$T/reach-23.line" ||
     { report 23 fail 'writing the reach line'; return; }
-  out=$(LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-23.line"' LAND_ERGO=/bin/true \
+  out=$(LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-23.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
     sh "$LAND" precheck --head "dry-23=$h" 2>&1)
   [ $? = 0 ] || { report 23 fail "the tools-on pre-check refused the reach line: $out"; return; }
   got=$(cat "$T/reach-23" 2>/dev/null)
@@ -1052,9 +1089,196 @@ case24() {
   report 24 ok "a landing with --mode left out derives ordinary from the trial tree alone: two heads adding rows make the rows driver print on standard error, the landing lands and its log names the mode"
 }
 
+case25() {
+  before=$(main_of)
+  h=$(mkhead dry-25 "$before" compiler/dry25/dry25.ergo 'func dry25() {}' dry-25-head-only.txt 'dry 25') ||
+    { report 25 fail 'mkhead'; return; }
+  # The cheap checker proves two things: it was built where a file only the
+  # trial has exists, and it prints the folder it runs in.
+  printf '%s\n' '#!/bin/sh' \
+    'test -f dry-25-head-only.txt || exit 1' \
+    'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-25"' >"$T/reach-25.ergo" ||
+    { report 25 fail 'writing the trial checker'; return; }
+  out=$(LAND_TOOLS=run LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-25.ergo" bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-25=$h" 2>&1)
+  [ $? = 0 ] || { report 25 fail "the pre-check refused the trial's checker: $out"; return; }
+  got=$(cat "$T/reach-25" 2>/dev/null)
+  [ -n "$got" ] || { report 25 fail "the trial's checker did not run: $out"; return; }
+  case $got in */tree) ;; *) report 25 fail "the checker ran in '$got', not the trial's checkout: $out"; return ;; esac
+  [ "$got" != "$T/hub" ] || { report 25 fail 'the checker is the hub checkout'; return; }
+  printf '%s\n' "$out" | grep -qF "CI=1 $got/bin/ergo check compiler/dry25" ||
+    { report 25 fail "the importer check does not name the trial's checker: $out"; return; }
+  [ ! -e "$T/hub/compiler/dry25" ] ||
+    { report 25 fail 'the head-only package was written into the hub'; return; }
+  report 25 ok "reach-checker-is-built-from-the-trial: bin/ergo is built in the scratch checkout of the trial before the first line; the importer check runs that binary, which sees the trial-only file, not the hub's"
+}
+
+case26() {
+  before=$(main_of)
+  h=$(mkhead_rm dry-26 "$before" compiler/fold/fold.ergo) || { report 26 fail 'mkhead_rm'; return; }
+  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
+  [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- CI=1 /bin/true check compiler/cmd/folddump (skipped: LAND_TOOLS=skip)' ||
+    { report 26 fail "the deleted package's importer is not checked: $out"; return; }
+  printf '%s\n' "$out" | grep -Eq 'check compiler/fold( |$)' &&
+    { report 26 fail "the deleted package is checked: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: no check' &&
+    { report 26 fail "the deleted package reached no check at all: $out"; return; }
+  report 26 ok "reach-skips-a-deleted-package: a head deleting a package (the folder left without .ergo files) names no check for it, while its importer at the trial is still checked"
+}
+
+case27() {
+  before=$(main_of)
+  h=$(mkhead dry-27 "$before" compiler/dry27/dry27.ergo 'func dry27() {}') || { report 27 fail 'mkhead'; return; }
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$T/reach-27.ergo" ||
+    { report 27 fail 'writing the red checker'; return; }
+  out=$(LAND_TOOLS=run LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-27=$h" 2>&1)
+  [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
+  n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
+  [ "$n" = 1 ] || { report 27 fail "the run prints $n KNOWN lines, want one: $out"; return; }
+  printf '%s\n' "$out" | grep -qF 'KNOWN reach (red at the base too): CI=1 ' &&
+    printf '%s\n' "$out" | grep -q 'check compiler/dry27' ||
+    { report 27 fail "the KNOWN line does not name the check: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^REFUSED' &&
+    { report 27 fail "a red at the base is still refused: $out"; return; }
+  report 27 ok "reach-red-at-the-base-is-not-held: a reach line red on the trial and red at the base too prints KNOWN and the pre-check passes, so a landing is not held for a red it did not bring"
+}
+
+case28() {
+  before=$(main_of)
+  h=$(mkhead dry-28 "$before" compiler/dry28/dry28.ergo 'func dry28() {}') || { report 28 fail 'mkhead'; return; }
+  # A verdict a run before this landing kept, in the store both runs see.
+  store=$T/reach-28-store
+  mkdir -p "$store" && : >"$store/verdict" || { report 28 fail 'seeding the kept verdict'; return; }
+  # The line keeps a verdict of its own and is red; a second run is red too
+  # unless it reads one. With the law store off (the lander's line
+  # environment) both runs are red and the line is KNOWN, not REFUSED.
+  printf '%s\n' 'd="${ERGO_CACHE:?}"; if [ "${ERGO_LAWCACHE:-on}" != off ] && [ -e "$d/verdict" ]; then exit 0; fi; : >"$d/verdict"; exit 1' >"$T/reach-28.line" ||
+    { report 28 fail 'writing the reach line'; return; }
+  out=$(ERGO_CACHE=$store LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-28.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
+    sh "$LAND" precheck --head "dry-28=$h" 2>&1)
+  [ $? = 0 ] || { report 28 fail "a kept verdict answered for the base: $out"; return; }
+  n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
+  [ "$n" = 1 ] || { report 28 fail "the run prints $n KNOWN lines, want one: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^== base:' ||
+    { report 28 fail "the line was not judged at the base: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^REFUSED' &&
+    { report 28 fail "a kept verdict still refuses the landing: $out"; return; }
+  report 28 ok "reach-kept-verdict-does-not-answer: a reach line runs with the law-verdict store off in both arms, so a verdict an earlier run or the trial's own run kept cannot answer for the base's rerun; both are judged red and the line is KNOWN"
+}
+
+case29() {
+  before=$(main_of)
+  # A docs-only head must not trigger nb2agree.
+  h0=$(mkhead dry-29-docs "$before" docs/dry-29.md 'dry 29 docs') || { report 29 fail 'mkhead docs'; return; }
+  out=$(sh "$LAND" run --group d29docs --head "dry-29-docs=$h0" 2>&1)
+  [ $? = 0 ] || { report 29 fail "docs-only land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 29 fail "docs-only: $got"; return; }
+  ! grep -q 'nb2agree' "$T/logs/gd29docs.log" ||
+    { report 29 fail 'docs-only head unexpectedly ran nb2agree'; return; }
+
+  # Each widened front/runtime package must trigger nb2agree.
+  for pkg in compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi; do
+    before=$got
+    tag=$(printf '%s' "$pkg" | tr '/' '-')
+    h=$(mkhead "dry-29-$tag" "$before" "$pkg/dry-29.txt" "dry 29 $pkg") ||
+      { report 29 fail "mkhead $pkg"; return; }
+    out=$(sh "$LAND" run --group "d29-$tag" --head "dry-29-$tag=$h" 2>&1)
+    [ $? = 0 ] || { report 29 fail "$pkg land exit nonzero: $out"; return; }
+    got=$(landed_once "$before") || { report 29 fail "$pkg: $got"; return; }
+    grep -q 'nb2agree' "$T/logs/gd29-$tag.log" ||
+      { report 29 fail "$pkg did not trigger nb2agree"; return; }
+  done
+  report 29 ok "agree-trigger-on-compiler/check: docs-only skips nb2agree; compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, and compiler/nativeabi each trigger nb2agree"
+}
+
+case30() {
+  before=$(main_of)
+  h=$(mkhead dry-30a "$before" docs/dry-30a.md 'dry 30a') || { report 30 fail 'mkhead 30a'; return; }
+  dir=$T/bin-30a
+  mkdir -p "$dir" || { report 30 fail 'mkdir 30a'; return; }
+  real=$(command -v git) || { report 30 fail 'no git'; return; }
+  {
+    printf '%s\n' '#!/bin/sh'
+    printf '%s\n' "if [ \"\$1\" = -C ] && [ \"\$2\" = \"\$DRY30_BASE\" ] && [ \"\$3\" = fetch ] && [ ! -f \"\$DRY30_FLAG\" ]; then"
+    printf '%s\n' "  '$real' \"\$@\" || exit \$?"
+    printf '%s\n' "  om=\$('$real' -C \"\$DRY30_ORIGIN\" rev-parse refs/heads/main) || exit \$?"
+    printf '%s\n' "  blob=\$(printf 'concurrent ff\\n' | '$real' -C \"\$DRY30_ORIGIN\" hash-object -w --stdin) || exit \$?"
+    printf '%s\n' "  tree=\$(GIT_INDEX_FILE=\"\$DRY30_IDX\" '$real' -C \"\$DRY30_ORIGIN\" read-tree \"\$om\" && GIT_INDEX_FILE=\"\$DRY30_IDX\" '$real' -C \"\$DRY30_ORIGIN\" update-index --add --cacheinfo \"100644,\$blob,docs/dry-30a-ff.md\" && GIT_INDEX_FILE=\"\$DRY30_IDX\" '$real' -C \"\$DRY30_ORIGIN\" write-tree) || exit \$?"
+    printf '%s\n' "  ff=\$(GIT_AUTHOR_NAME=land-dry GIT_AUTHOR_EMAIL=land-dry@localhost GIT_COMMITTER_NAME=land-dry GIT_COMMITTER_EMAIL=land-dry@localhost '$real' -C \"\$DRY30_ORIGIN\" commit-tree \"\$tree\" -p \"\$om\" -m 'dry: concurrent ff') || exit \$?"
+    printf '%s\n' "  '$real' -C \"\$DRY30_ORIGIN\" update-ref refs/heads/main \"\$ff\" \"\$om\" || exit \$?"
+    printf '%s\n' "  printf '%s\\n' \"\$ff\" >\"\$DRY30_FLAG\""
+    printf '%s\n' '  exit 0'
+    printf '%s\n' 'fi'
+    printf '%s\n' "exec '$real' \"\$@\""
+  } >"$dir/git" || { report 30 fail 'git wrapper 30a'; return; }
+  chmod +x "$dir/git" || { report 30 fail 'chmod wrapper 30a'; return; }
+  out=$(PATH="$dir:$PATH" DRY30_BASE=$T/base DRY30_ORIGIN=$T/origin.git DRY30_IDX=$T/idx-30a \
+    DRY30_FLAG=$T/ff-30a sh "$LAND" run --group d30a --mode ordinary --head "dry-30a=$h" 2>&1)
+  [ $? = 0 ] || { report 30 fail "30a land exit nonzero: $out"; return; }
+  [ -f "$T/ff-30a" ] || { report 30 fail '30a concurrent ff was not injected'; return; }
+  ff=$(cat "$T/ff-30a")
+  got=$(landed_once "$before") || { report 30 fail "30a: $got"; return; }
+  [ "$got" = "$ff" ] || { report 30 fail "30a landed $got, want fast-forwarded $ff"; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$h" "$got" ||
+    { report 30 fail '30a landed head is not an ancestor of fast-forwarded main'; return; }
+  [ "$(ledger_head)" = "$ff" ] || { report 30 fail "30a ledger head is $(ledger_head), want $ff"; return; }
+  grep -q '^LANDED main' "$T/logs/gd30a.log" && grep -q '^DONE OK' "$T/logs/gd30a.log" ||
+    { report 30 fail '30a log lacks LANDED or DONE OK'; return; }
+
+  # 30b: concurrent fast-forward after kill at origin before land.sh resume.
+  before=$got
+  h2=$(mkhead dry-30b "$before" docs/dry-30b.md 'dry 30b') || { report 30 fail 'mkhead 30b'; return; }
+  LAND_KILL_AT=origin sh "$LAND" run --group d30b --mode ordinary --head "dry-30b=$h2" >/dev/null 2>&1
+  [ $? = 137 ] || { report 30 fail '30b kill at origin did not exit 137'; return; }
+  om2=$(origin_of)
+  ff2=$(mkhead dry-30b-ff "$om2" docs/dry-30b-ff.md 'dry 30b ff') || { report 30 fail 'mkhead 30b ff'; return; }
+  git -C "$T/origin.git" fetch -q "$T/hub" "refs/heads/dry-30b-ff:refs/heads/main" ||
+    { report 30 fail '30b advancing origin'; return; }
+  out=$(sh "$LAND" resume 2>&1)
+  [ $? = 0 ] || { report 30 fail "30b resume failed after concurrent ff: $out"; return; }
+  got=$(landed_once "$before") || { report 30 fail "30b: $got"; return; }
+  [ "$got" = "$ff2" ] || { report 30 fail "30b landed $got, want $ff2"; return; }
+  [ "$(ledger_head)" = "$ff2" ] || { report 30 fail "30b ledger head is $(ledger_head), want $ff2"; return; }
+
+  # 30c: non-fast-forward history rewrite of origin/main during land_base MUST refuse.
+  before=$got
+  h3=$(mkhead dry-30c "$before" docs/dry-30c.md 'dry 30c') || { report 30 fail 'mkhead 30c'; return; }
+  nonff=$(mkhead dry-30c-nonff "$before" docs/dry-30c-nonff.md 'dry 30c nonff') || { report 30 fail 'mkhead 30c nonff'; return; }
+  git -C "$T/origin.git" fetch -q "$T/hub" "refs/heads/dry-30c-nonff:refs/heads/dry-30c-nonff" ||
+    { report 30 fail '30c seeding nonff object in origin'; return; }
+  dir3=$T/bin-30c
+  mkdir -p "$dir3" || { report 30 fail 'mkdir 30c'; return; }
+  {
+    printf '%s\n' '#!/bin/sh'
+    printf '%s\n' "if [ \"\$1\" = -C ] && [ \"\$2\" = \"\$DRY30_BASE\" ] && [ \"\$3\" = fetch ] && [ ! -f \"\$DRY30_FLAG\" ]; then"
+    printf '%s\n' "  '$real' \"\$@\" || exit \$?"
+    printf '%s\n' "  '$real' -C \"\$DRY30_ORIGIN\" update-ref refs/heads/main \"\$DRY30_NONFF\" || exit \$?"
+    printf '%s\n' "  : >\"\$DRY30_FLAG\""
+    printf '%s\n' '  exit 0'
+    printf '%s\n' 'fi'
+    printf '%s\n' "exec '$real' \"\$@\""
+  } >"$dir3/git" || { report 30 fail 'git wrapper 30c'; return; }
+  chmod +x "$dir3/git" || { report 30 fail 'chmod wrapper 30c'; return; }
+  out=$(PATH="$dir3:$PATH" DRY30_BASE=$T/base DRY30_ORIGIN=$T/origin.git DRY30_NONFF=$nonff \
+    DRY30_FLAG=$T/nonff-30c sh "$LAND" run --group d30c --mode ordinary --head "dry-30c=$h3" 2>&1)
+  [ $? != 0 ] || { report 30 fail "30c non-fast-forward rewrite of origin/main was not refused: $out"; return; }
+  [ -f "$T/nonff-30c" ] || { report 30 fail '30c nonff rewrite was not injected'; return; }
+  grep -q 'non-fast-forward' "$T/logs/gd30c.log" && grep -q '^DONE FAILED' "$T/logs/gd30c.log" ||
+    { report 30 fail '30c log lacks non-fast-forward or DONE FAILED'; return; }
+  # Restore origin/main to hub's candidate and finish d30c so subsequent cases start clean.
+  hm3=$(main_of)
+  git -C "$T/origin.git" update-ref refs/heads/main "$hm3" || { report 30 fail '30c restore origin'; return; }
+  sh "$LAND" resume >/dev/null 2>&1 || { report 30 fail '30c cleanup resume failed'; return; }
+  report 30 ok "concurrent fast-forward during land_base and resume advances hub, base and ledger cleanly; non-fast-forward rewrite refuses"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

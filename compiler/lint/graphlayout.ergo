@@ -170,6 +170,7 @@ func graphFinding(rule string, sev uint8, span graphSpan, msg string, related []
 		Message:      msg,
 		Instead:      instead,
 		File:         span.file,
+		Module:       "",
 		Offset:       span.offset,
 		Length:       span.length,
 		Line:         span.line,

@@ -305,15 +305,15 @@ func TestForeignKeyCacheRuntimeRoundTripAndCorruptRejection(t *testing.T) {
 			{Tag: "linux/amd64", Target: GoTarget{GOOS: "darwin", GOARCH: "arm64"}},
 		},
 	}
-	target := runtimefiles.Module + "/runtime/v1.ConfigFlagName"
+	target := runtimefiles.Module + "/runtime/v1/process.ProcessStart"
 
 	// Clear in-memory runtimeKeys for this memo so we exercise the store cleanly.
 	memo := linux.ID() + "|linux/amd64=darwin/arm64 |always=|" + target
 	runtimeKeys.Delete(memo)
 
 	k1 := src.Keys()(target)
-	// Its build is the platform: it reaches runtime/v1's init, a
-	// per-platform file since c9b034f4c6.
+	// Its build is the platform: it reaches runtime/v1/process's init,
+	// a per-platform file (process_linux.go, process_other.go).
 	if !strings.HasPrefix(k1.Key, "closure ") || k1.Build != "linux/amd64" {
 		t.Fatalf("unexpected runtime key: %+v", k1)
 	}

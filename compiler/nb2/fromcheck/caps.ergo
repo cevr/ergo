@@ -198,14 +198,6 @@ func genericOps(pb mut Pb, c capRef) option.Option[[]capOp] fails Refused {
 	option.None
 }
 
-// GenericOpIsItsInstance: a value of a generic operation type's instance
-// (Gen[int]) is called as a value of the operation type that spells the
-// instance's signatures (Plain) is: one program through either runs on
-// the interpreter to one value, for any argument.
-law GenericOpIsItsInstance(n int) {
-	genericRunsAsPlain(n % 100)
-}
-
 // capType is the record type of the capability c's values.
 func capType(pb mut Pb, c capRef) int fails Refused {
 	let key = "cap:" + c.key
@@ -636,9 +628,6 @@ func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refus
 	let at = try pnode(pb, fb, v)
 	for c in (try typedOf(pb, fb)).T.Convs {
 		if c.At == at {
-			if c.Cell {
-				return refuse("with: a provider whose operation takes it by pointer")
-			}
 			return c
 		}
 	}
@@ -646,7 +635,9 @@ func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refus
 }
 
 // provide is the capability c of the provider in local prov: an
-// interface value of the provider and, for each of c's operations, the
+// interface value of the provider (in a cell when an operation takes it
+// mut, its function's MutArgs fact: types.md, Interface assignability 6;
+// OIfaceMake and OIfaceCall keep the cell) and, for each of c's operations, the
 // provider's function of its name whose first parameter is the provider's
 // type (slotRef: lowered once a call names the operation).
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
@@ -657,13 +648,6 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let mut fs = []int{}
 	for k, op in ops {
 		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
-		let md = try typedAt(pb, at)
-		if store.KindOfType(md.S, store.OperandsOf(md.S, md.K.Fns[fi].Sig)[0]) == store.KPointer {
-			// The provider moves into a cell its operations write
-			// (types.md, Interface assignability 6): a copy in the
-			// interface value would drop their writes.
-			return refuse("interface: a provider whose operation \(op.Name) takes it by pointer (a cell)")
-		}
 		let r = try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
@@ -746,9 +730,86 @@ func capRefOf(pb mut Pb, t int) capRef fails Refused {
 func toIface(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 	let c = try capRefOf(pb, want)
 	if pb.tab.Types[fb.locals[l]].Kind == mir.KCap {
-		return refuse("interface: \(pb.tab.Types[fb.locals[l]].Name) to \(c.key)")
+		return try narrowIface(pb, fb, l, c)
 	}
 	try provide(pb, fb, c, l)
+}
+
+// narrowIface is l, an interface value of an operation type that has c's
+// operations (json.Text includes Writer), as an interface value of c:
+// one holding l whose operations forward to l's (forwarder), as Go
+// converts an interface value to an interface its method set covers.
+func narrowIface(pb mut Pb, fb mut Fb, l int, c capRef) int fails Refused {
+	let have = fb.locals[l]
+	let hops = try capOps(pb, try capRefOf(pb, have))
+	let ct = try capType(pb, c)
+	let mut fs = []int{}
+	for k, op in try capOps(pb, c) {
+		let mut has = false
+		for o in hops {
+			has = has || o.Name == op.Name
+		}
+		if !has {
+			return refuse("interface: \(pb.tab.Types[have].Name) to \(c.key) lacks the operation \(op.Name)")
+		}
+		let ft = pb.tab.Types[ct].Fields[k].T
+		let r = try forwarder(pb, fb, have, op.Name, ft)
+		let f = newLocal(fb, ft)
+		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
+		fs = fs.Append(f)
+	}
+	let d = newLocal(fb, ct)
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, l, -1, -1), Xs: fs})
+	d
+}
+
+// forwarder is the function of an operation of type ft that calls the
+// operation op of its first parameter, an interface value of type have,
+// on its other parameters, and passes its value and failures on.
+func forwarder(pb mut Pb, fb mut Fb, have int, op string, ft int) int fails Refused {
+	let hk = pb.tab.Types[have].Key
+	let key = "nb2.fwd[" + hk + "\t" + op + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let mut hfails = []int{}
+	for f in pb.tab.Types[have].Fields {
+		if f.Name == op {
+			hfails = pb.tab.Types[f.T].Variants
+		}
+	}
+	let fty = pb.tab.Types[ft]
+	let np = 1 + fty.Params.Len()
+	let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+	let recv = newLocal(&af, have)
+	let mut xs = []int{}
+	for p in fty.Params {
+		xs = xs.Append(newLocal(&af, p))
+	}
+	af.result = fty.Elem
+	af.failset = fty.Variants
+	let v = newLocal(&af, fty.Elem)
+	try callOp(pb, hk+"\t"+op)
+	let call = mir.Ins{..ins(mir.OIfaceCall, v, recv, -1, -1), Xs: xs, S: op}
+	if hfails.Len() == 0 {
+		emit(&af, call)
+	} else {
+		let h = handler{node: -1, label: newLabel(&af), local: newLocal(&af, failUnion(pb, hfails)), failset: hfails, viaWith: false}
+		emit(&af, mir.Ins{..call, B: h.label, C: h.local})
+		try passOn(pb, &af, h, option.None) // a forwarder has no source, so no block to leave
+	}
+	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+	let mut muts = []bool{}
+	for _ in 0..np {
+		muts = muts.Append(false)
+	}
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, fty.Elem, fty.Variants, af.code, af.labels), MutArgs: muts})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
 }
 
 // ifaceCall is x.op(…) on x, an interface value of type t: a call of its

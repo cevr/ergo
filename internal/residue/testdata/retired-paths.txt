@@ -1,5 +1,5 @@
-# Paths and module paths the layout move retired (scripts/reorg writes this
-# file; internal/residue TestNoRetiredPathIsNamed holds it).
+# Paths and module paths the layout move and later retirements retired
+# (internal/residue TestNoRetiredPathIsNamed holds it).
 compiler/cmd/sketchfrontdump
 compiler/reflectread
 compiler/cmd/wasmbuild
@@ -12,3 +12,4 @@ internal/sketch
 internal/sketch/sketchtest
 internal/sketch/std
 internal/sketchfront
+scripts/reorg

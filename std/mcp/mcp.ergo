@@ -751,31 +751,83 @@ func WaitStream(n Notifier) bool {
 	false
 }
 
-func takePendingHead(pending sync.Ref[pendingState]) option.Option[SequencedNotification] {
-	sync.Modify(pending, func(p pendingState) (option.Option[SequencedNotification], pendingState) {
-		if p.items.Len() > 0 {
-			let head = p.items[0]
-			let rest = p.items[1:p.items.Len()]
-			return (option.Some[SequencedNotification]{Value: head}, pendingState{items: rest, closed: p.closed})
+// pull is what one read of a subscription's pending state finds: the
+// oldest pending notification, the end, or nothing yet.
+type pull = pulled{Value SequencedNotification} | pullEnded{} | pullWaiting{}
+
+// pullStep is one read of p, taken whole under the subscription's lock:
+// the oldest pending notification, taken out; else the end, once p is
+// closed; else nothing yet. A close never hides a notification accepted
+// before it: the end comes only after every pending one is taken.
+func pullStep(p pendingState) (pull, pendingState) {
+	if p.items.Len() > 0 {
+		return (pulled{Value: p.items[0]}, pendingState{items: p.items[1:p.items.Len()], closed: p.closed})
+	}
+	if p.closed {
+		return (pullEnded, p)
+	}
+	(pullWaiting, p)
+}
+
+// PullStepEndsAfterEveryPending: reading a pending state that holds
+// notifications with sequence IDs seqs gives each of them once, in order,
+// and only then the end when the state is closed, or nothing yet when it
+// is open.
+law PullStepEndsAfterEveryPending(seqs []int, closed bool) {
+	let mut items = []SequencedNotification{}
+	for s in seqs {
+		items = items.Append(SequencedNotification{Seq: s, Notification: ToolsListChanged()})
+	}
+	let mut p = pendingState{items: items, closed: closed}
+	let mut got = []int{}
+	for _ in seqs {
+		let r, next = pullStep(p)
+		p = next
+		match r {
+		case pulled as t:
+			got = got.Append(t.Value.Seq)
+		case pullEnded, pullWaiting:
+			return false
 		}
-		(option.None, p)
-	})
+	}
+	let last, _ = pullStep(p)
+	let lastOK = match last {
+	case pullEnded:
+		closed
+	case pullWaiting:
+		!closed
+	case pulled:
+		false
+	}
+	sometimes closed && seqs.Len() > 0 && got == seqs && lastOK
+	got == seqs && lastOK
+}
+
+// takePending is every notification p holds, in order, taken out.
+func takePending(p pendingState) ([]SequencedNotification, pendingState) {
+	(p.items, pendingState{items: []SequencedNotification{}, closed: p.closed})
 }
 
 // Next waits for and returns the next notification on s, or None once s is
 // closed and all already-queued notifications have been read.
 func Next(s Subscription) option.Option[SequencedNotification] {
 	for {
-		match takePendingHead(s.pending) {
-		case option.Some[SequencedNotification] as ev:
+		match sync.Modify(s.pending, pullStep) {
+		case pulled as ev:
 			return option.Some[SequencedNotification]{Value: ev.Value}
-		case option.None:
-			if s.pending.Get().closed {
-				return option.None
-			}
+		case pullEnded:
+			return option.None
+		case pullWaiting:
 			let _ = s.wake.Pop() catch {
 			case queue.Closed:
-				return takePendingHead(s.pending)
+				// Every close marks the state closed before it ends wake,
+				// so this read takes a pending notification or ends.
+				match sync.Modify(s.pending, pullStep) {
+				case pulled as ev:
+					return option.Some[SequencedNotification]{Value: ev.Value}
+				case pullEnded, pullWaiting:
+					return option.None
+				}
 			}
 		}
 	}
@@ -1295,27 +1347,83 @@ func Serve(s Server, t Transport) int {
 	n
 }
 
+// outbound is an item of ServeFull's outbox: the answer of a message, or
+// word that notifications were accepted while no answer was due.
+type outbound = answerLine{Line string} | notified{}
+
+// outboundLines is what ServeFull's writer sends for item, given the
+// notifications it took from its subscription: every one of them first,
+// in the order Notify accepted them, then the answer if item is one. So a
+// notification accepted before an answer was made is sent before that
+// answer (as Go's MCP SDK writes a request's notifications on the
+// connection before its response), and none is dropped.
+func outboundLines(pending []SequencedNotification, item outbound) []string {
+	let mut out = []string{}
+	for ev in pending {
+		out = out.Append(NotificationLine(ev.Notification))
+	}
+	match item {
+	case answerLine as a:
+		out.Append(a.Line)
+	case notified:
+		out
+	}
+}
+
+// OutboundSendsPendingFirst: the writer's lines for an item are the line of
+// each pending notification, in order, then the answer's line, and only
+// that.
+law OutboundSendsPendingFirst(seqs []int, answer bool, line string) {
+	let mut pending = []SequencedNotification{}
+	let mut want = []string{}
+	for s in seqs {
+		let n = LogMessage("info", "outbound", json.IntNumber(int64(s)))
+		pending = pending.Append(SequencedNotification{Seq: s, Notification: n})
+		want = want.Append(NotificationLine(n))
+	}
+	let item = if answer { answerLine{Line: line} } else { notified }
+	if answer {
+		want = want.Append(line)
+	}
+	let got = outboundLines(pending, item)
+	sometimes answer && seqs.Len() > 0 && got == want
+	sometimes !answer && seqs.Len() > 0 && got == want
+	got == want
+}
+
 // ServeFull answers each message of t against f while concurrently delivering
 // matching notifications emitted on n through t.Send without interleaving.
+// One writer owns the order of what t sends: a notification Notify accepted
+// before an answer was made is sent before that answer, and every one it
+// accepted is sent before ServeFull returns.
 func ServeFull(f FullServer, n Notifier, t Transport) int {
 	let subs = NewSubscriptions()
 	let sub = SubscribeWith(n, subs)
-	let outbox = queue.New[string](64)
+	let outbox = queue.New[outbound](64)
+	// The writer is the only reader of sub's pending notifications: before
+	// each item it takes all of them, so the order of t's lines is the order
+	// the outbox and Notify give, whatever the scheduler runs first.
 	let writer = task.Go() {
-		for line in outbox.Values() {
-			t.Send(line)
+		for item in outbox.Values() {
+			let pending = sync.Modify(sub.pending, takePending)
+			for line in outboundLines(pending, item) {
+				t.Send(line)
+			}
 		}
 		0
 	}
+	// The pump turns each wake of sub into an item, so a notification
+	// accepted while no message is answered is sent too. Notify appends
+	// before it wakes, and a closed wake still gives the token it holds, so
+	// every accepted notification is followed by an item before the pump ends.
 	let pump = task.Go() {
 		for {
-			match Next(sub) {
-			case option.Some[SequencedNotification] as ev:
-				outbox.Push(NotificationLine(ev.Value.Notification)) catch {
-				case queue.Closed:
-					break
-				}
-			case option.None:
+			let _ = sub.wake.Pop() catch {
+			case queue.Closed:
+				break
+			}
+			outbox.Push(notified) catch {
+			case queue.Closed:
 				break
 			}
 		}
@@ -1326,7 +1434,7 @@ func ServeFull(f FullServer, n Notifier, t Transport) int {
 		count = count + 1
 		match Line(HandleFull(f, subs, message)) {
 		case option.Some[string] as l:
-			outbox.Push(l.Value) catch {
+			outbox.Push(answerLine{Line: l.Value}) catch {
 			case queue.Closed:
 			}
 		case option.None:

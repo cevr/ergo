@@ -57,7 +57,7 @@ func Doc(op Op) string {
 func Schema(op Op) json.Value {
 	match op {
 	case FindOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"text\",\"limit\",\"tags\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"text\",\"limit\",\"tags\"],\"description\":\"Query is what a search asks for: the text, the most hits, and the tags a hit must have.\"}")
 	case CountOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"word\":{\"type\":\"string\"}},\"required\":[\"word\"]}")
 	}

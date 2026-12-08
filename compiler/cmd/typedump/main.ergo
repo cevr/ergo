@@ -17,14 +17,20 @@
 // side writes both. It is the Ergo side of S3t's type agreement.
 
 import compiler/check/bind
+import compiler/check/diag
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/task
 import compiler/check/types
 import compiler/contentmap
+import compiler/driver
 import compiler/syntax
 import dense
+import filepath
 import fs
+import fstest
 import io
 import option
 import os
@@ -82,26 +88,110 @@ func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Pa
 	}
 }
 
-func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
-	let mut std = ""
-	let mut kindsOnly = false
-	let mut args = args0
-	for args.Len() > 0 && (args[0] == "-std" || args[0] == "-kinds") {
-		if args[0] == "-kinds" {
-			kindsOnly = true
-			args = args[1:args.Len()]
-		} else if args.Len() > 1 {
-			std = args[1]
-			args = args[2:args.Len()]
-		} else {
-			return os.Exit{Code: 2, Message: "typedump: -std takes a folder"}
+func absPath(wd string, p string) string {
+	if wd == "" || filepath.IsAbs(p) { p } else { filepath.AbsFrom(wd, p) }
+}
+
+func bootTables(std string, threads int) load.Tables needs fs.Files {
+	if std == "" {
+		return load.TablesOf("", "")
+	}
+	let mut units = []load.Unit{}
+	for bPath in []string{"collections", "option", "core", "prelude"} {
+		match modcheck.BootstrapUnit(std, bPath) {
+		case option.Some{bu}:
+			units = units.Append(bu)
+		case option.None:
 		}
 	}
-	if args.Len() < 2 {
-		return os.Exit{Code: 2, Message: "usage: typedump [-std DIR] [-kinds] EXT FOREIGN FILE..."}
+	let (_, pext, pforeign) = modcheck.Bootstrapped(units, threads)
+	load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}
+}
+
+type importSite { path string, offset int, length int, line int, column int }
+
+func importSites(p syntax.Parsed, src string) []importSite {
+	if p.Failed {
+		return []importSite{}
 	}
+	let lines = syntax.LinesOf(src)
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	let mut out = []importSite{}
+	for k in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, k)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let sp = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, sp) != syntax.KImportSpec {
+			continue
+		}
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, syntax.ImportSpecOf(p.Tree, sp).Path))
+		if j < 0 {
+			continue
+		}
+		let at = syntax.NodePos(p, sp)
+		let pos = syntax.PositionOf(lines, at)
+		out = out.Append(importSite{path: strings.TrimRight(strings.TrimLeft(syntax.TokText(p, j), "\""), "\""), offset: at, length: syntax.NodeEnd(p, sp) - at, line: pos.Line, column: pos.Column})
+	}
+	out
+}
+
+func hasAssetImports(m driver.AssetModule, files []bind.File) bool needs fs.Files {
+	for imp in bind.Imports(files) {
+		if driver.IsAssetImport(m, imp) {
+			return true
+		}
+	}
+	false
+}
+
+func mapAssets(pkgPath string, pkgDir string, m driver.AssetModule, files []bind.File, paths []string, srcs []string, std string, tab load.Tables) []load.Unit needs fs.Files | modcheck.Expander {
+	if std == "" || files.Len() == 0 || !hasAssetImports(m, files) {
+		return []load.Unit{}
+	}
+	let mut out = []load.Unit{}
+	let mut canonOf = Map[string, string]{}
+	let modOpt = load.ModuleOf(pkgDir)
+	for i, f in files {
+		for site in importSites(f.Parsed, srcs[i]) {
+			if !driver.IsAssetImport(m, site.path) {
+				continue
+			}
+			let importFile = filepath.Rel(m.Dir, paths[i]) catch { case filepath.NotRelative: paths[i] }
+			let found = driver.DiscoverAsset(driver.DiscoverRequest{ModRoot: m.Dir, ModName: m.Name, PackageDir: pkgDir, PackagePath: pkgPath, ImportPath: site.path, Rules: m.Maps}) catch {
+			case driver.DiscoveryProblem:
+				continue
+			}
+			match canonOf.Get(site.path) {
+			case option.Some{canon}:
+				let _ = canon
+				continue
+			case option.None:
+			}
+			canonOf[site.path] = found.CanonPath
+			let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, modOpt, std)
+			let asset = modcheck.Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab}
+			let x = modcheck.Expander.MapAsset(asset, imported)
+			if !x.Ok {
+				continue
+			}
+			let gen = found.AbsPath + ".ergo"
+			out = out.Append(load.Unit{
+				Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: driver.AssetStem(found.RelPath), PkgPath: found.CanonPath},
+				Files: []bind.File{bind.File{Name: base(gen), Parsed: syntax.Parse(x.Source)}},
+				Paths: []string{gen},
+				Path:  site.path,
+				Dir:   filepath.Dir(found.AbsPath),
+			})
+		}
+	}
+	out
+}
+
+func dumpTypes(extText string, foreignText string, paths []string, std string, kindsOnly bool, wd string) string fails os.Exit needs fs.Files | modcheck.Expander {
 	let mut ext = []types.Ext{}
-	for line in strings.Split(try read(args[0]), "\n") {
+	for line in strings.Split(extText, "\n") {
 		let parts = strings.Fields(line)
 		if parts.Len() != 2 {
 			continue
@@ -115,7 +205,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let mut foreign = []types.Foreign{}
 	let mut pkgName = "main"
 	let mut pkgPath = "main"
-	for line in strings.Split(try read(args[1]), "\n") {
+	for line in strings.Split(foreignText, "\n") {
 		let parts = strings.Fields(line)
 		// "@pkg NAME PATH QUALIFY": the package's name and path, and
 		// whether its types print with its name (the prelude's do not).
@@ -133,31 +223,57 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 		foreign = foreign.Append(types.Foreign{Qual: parts[0], Name: parts[1], Arity: n, Path: parts[3], Print: strings.ReplaceAll(parts[4], "^", " "), Key: parts[5], Variants: []int{}})
 	}
-	foreign = types.WithUnions(foreign, try read(args[1]))
+	foreign = types.WithUnions(foreign, foreignText)
 	let mut files = []bind.File{}
 	let mut parsed = []syntax.Parsed{}
 	let mut srcs = []string{}
-	for path in args[2:args.Len()] {
+	let mut absPaths = []string{}
+	for path in paths {
 		let src = try read(path)
 		let p = syntax.Parse(src)
 		files = files.Append(bind.File{Name: base(path), Parsed: p})
 		parsed = parsed.Append(p)
 		srcs = srcs.Append(src)
+		absPaths = absPaths.Append(absPath(wd, path))
 	}
-	let paths = args[2:args.Len()]
-	// With -std, the package's inline derives are expanded first, as the
-	// checker binds them (contentmap.ExpandUnit; modcheck), so the types
-	// a derive declares (regex.Pattern's records and Find functions) are
-	// read as the Go checker reads its generated files.
-	if paths.Len() > 0 && std != "" {
-		files = contentmap.ExpandUnit(load.Unit{Tab: load.TablesOf("", ""), Files: files, Paths: paths, Path: pkgPath, Dir: load.Dir(paths[0])}, srcs, std).Unit.Files
+	let pkgDir = if absPaths.Len() > 0 { load.Dir(absPaths[0]) } else { "." }
+	// With -std, file assets are mapped and the package's inline derives
+	// are expanded first, as the checker binds them (modcheck.ExpandUnit),
+	// so the types a derive declares (regex.Pattern's records and Find
+	// functions, sqlmap's rows) are read as the Go checker reads them.
+	let noneMod = driver.AssetModule{Dir: "", Name: "", Maps: []driver.MapRule{}}
+	let am = if absPaths.Len() > 0 && std != "" {
+		driver.AssetModuleOf(pkgDir) catch { case driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: noneMod }
+	} else {
+		noneMod
+	}
+	let hasAssets = absPaths.Len() > 0 && std != "" && hasAssetImports(am, files)
+	let needsExpand = absPaths.Len() > 0 && std != "" && (hasAssets || modcheck.HasInlineDerive(files))
+	let mut mapped = []load.Unit{}
+	if needsExpand {
+		let btab = bootTables(std, 1)
+		mapped = mapAssets(pkgPath, pkgDir, am, files, absPaths, srcs, std, btab)
+		let exp = modcheck.ExpandUnit(load.Unit{Tab: btab, Files: files, Paths: absPaths, Path: pkgPath, Dir: pkgDir}, srcs, std, mapped)
+		files = exp.Unit.Files
+		srcs = exp.Srcs
 		parsed = []syntax.Parsed{}
 		for f in files {
 			parsed = parsed.Append(f.Parsed)
 		}
 	}
-	let m = if paths.Len() > 0 { load.ModuleOf(load.Dir(paths[0])) } else { option.None }
-	let pkgs = load.Imported(bind.Imports(files), []string{pkgPath}, m, std)
+	let m = if absPaths.Len() > 0 { load.ModuleOf(pkgDir) } else { option.None }
+	let mut held = []string{pkgPath}
+	for mu in mapped {
+		held = held.Append(mu.Path)
+	}
+	let mut queue = bind.Imports(files)
+	for mu in mapped {
+		queue = queue.Concat(bind.Imports(mu.Files))
+	}
+	let mut pkgs = load.Imported(queue, held, m, std)
+	for mu in mapped {
+		pkgs = pkgs.Append(task.Package{Path: mu.Path, Files: mu.Files})
+	}
 	let done = load.Interfaces(pkgs, ext, foreign, []types.Iface{})
 	let mut s = bind.Collect(pkgPath, files)
 	let deps = load.Deps(s, done)
@@ -199,8 +315,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				b.WriteString(l + "\n")
 			}
 		}
-		io.Stdout.Print(b.String())
-		return
+		return b.String()
 	}
 	for p in parsed {
 		if p.Failed {
@@ -267,7 +382,29 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			b.WriteString(l + "\n")
 		}
 	}
-	io.Stdout.Print(b.String())
+	b.String()
+}
+
+func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander | os.Process {
+	let mut std = ""
+	let mut kindsOnly = false
+	let mut args = args0
+	for args.Len() > 0 && (args[0] == "-std" || args[0] == "-kinds") {
+		if args[0] == "-kinds" {
+			kindsOnly = true
+			args = args[1:args.Len()]
+		} else if args.Len() > 1 {
+			std = args[1]
+			args = args[2:args.Len()]
+		} else {
+			return os.Exit{Code: 2, Message: "typedump: -std takes a folder"}
+		}
+	}
+	if args.Len() < 2 {
+		return os.Exit{Code: 2, Message: "usage: typedump [-std DIR] [-kinds] EXT FOREIGN FILE..."}
+	}
+	let wd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
+	io.Stdout.Print(try dumpTypes(try read(args[0]), try read(args[1]), args[2:args.Len()], std, kindsOnly, wd))
 }
 
 // directedNames is the names of the top-level types and functions of
@@ -318,8 +455,61 @@ func directed(l string, aside []string) bool {
 	slices.Contains(aside, head)
 }
 
+// assetDeriver is a test modcheck.Expander that maps each asset to a Row type
+// and V value, and expands "type T derive ..." to a discard plus
+// "func Derived() int { <pkg>.V }" for each mapped package handed to Expand.
+type assetDeriver {} implements modcheck.Expander
+
+func Expand(_ assetDeriver, u load.Unit, srcs []string, _ []task.Package, mapped []load.Unit) modcheck.Expanded {
+	let mut x = modcheck.Unexpanded(u, srcs)
+	let mut files = []bind.File{}
+	for i, f in u.Files {
+		x.Srcs[i] = strings.ReplaceAll(srcs[i], "type T derive ", "let _ =       ")
+		files = files.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(x.Srcs[i])})
+	}
+	for m in mapped {
+		let src = "import " + m.Path + "\n\nfunc Derived() int { " + m.Tab.PkgName + ".V }\n"
+		files = files.Append(bind.File{Name: "derived.ergo", Parsed: syntax.Parse(src)})
+		x.Srcs = x.Srcs.Append(src)
+		x.Unit.Paths = x.Unit.Paths.Append("derived.ergo")
+		x.Gen = x.Gen.Append(modcheck.Generated{Target: "T", Source: src, At: func(_ int, _ int, code string, message string) diag.Diag { diag.Diag{File: 0, Offset: 0, Length: 0, Code: code, Message: message} }})
+	}
+	x.Unit.Files = files
+	x
+}
+
+func MapAsset(_ assetDeriver, a modcheck.Asset, _ []task.Package) modcheck.MappedAsset {
+	let none = modcheck.Finding{Code: "", File: a.Import, Line: a.Line, Column: a.Column, Length: a.Length, Message: ""}
+	modcheck.MappedAsset{Ok: true, Source: "type Row { Val int }\n\nlet V = " + a.Found.Bytes.Text() + "\n", Findings: []modcheck.Finding{}, At: func(_ int, _ int, _ string, _ string) modcheck.Finding { none }}
+}
+
+// MappedAssetAndDerivedDeclsType: dumpTypes maps imported file assets,
+// hands them to ExpandUnit, and loads their interfaces so both generated
+// functions (Derived) and fields typed by the mapped package (n.Row) type.
+law MappedAssetAndDerivedDeclsType(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/app/vals"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/app/vals/n.num", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\nmap app/vals/*.num sample/m.Map\n",
+		"",
+		"",
+		"\(n)",
+		"import ./vals/n.num\n\ntype Box { R n.Row }\n\ntype T derive n.V\n\nfunc Use() int { Derived() + n.V }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+		dumpTypes("", "", []string{"/ws/app/a.ergo"}, "/std", false, "") catch { case os.Exit: return false }
+	}
+	strings.Contains(out, "Box.R n.num.Row") && strings.Contains(out, "func Derived func() int")
+}
+
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
 		try run(os.Process.Args())
 	}
 }

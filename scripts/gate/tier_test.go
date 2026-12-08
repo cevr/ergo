@@ -386,20 +386,45 @@ func TestFastTierReachOfAnEdit(t *testing.T) {
 }
 
 // fastTestCount is the number of Test functions the fast tier runs of p
-// (rows, its recorded times): every one of a guard package (wholeOf), else
-// those the size rule leaves in the fast tier (fastSelection).
+// (rows, its recorded times): of a guard package (wholeOf) every one that
+// does not skip under -short, else those the size rule leaves in the fast
+// tier (fastSelection) less the ones that skip. A Test whose first statement
+// is needsBuild skips under -short (it builds or runs Go), so a fast step
+// selects it and runs nothing: it is not part of what the fast tier runs, and
+// counting it would charge the fast tier for a skip. readTestFunctions is the
+// same reading fullTierOnly uses.
 func fastTestCount(root string, p testPackage, rows map[string]float64) (int, error) {
-	names, err := testNames(filepath.Join(root, filepath.FromSlash(p.dir)))
+	dir := filepath.Join(root, filepath.FromSlash(p.dir))
+	names, err := testNames(dir)
 	if err != nil {
 		return 0, err
+	}
+	tests, _, err := readTestFunctions(dir)
+	if err != nil {
+		return 0, err
+	}
+	skipped := map[string]bool{}
+	for _, test := range tests {
+		if test.needsBuild {
+			skipped[test.name] = true
+		}
+	}
+	runs := func(selected []string) int {
+		n := 0
+		for _, name := range selected {
+			if !skipped[name] {
+				n++
+			}
+		}
+		return n
 	}
 	if whole, err := wholeOf(root, p); err != nil {
 		return 0, err
 	} else if whole != "" {
-		return len(names), nil
+		return runs(names), nil
 	}
 	fast, _ := fastSelection(names, rows)
-	return len(fast), nil
+	return runs(fast), nil
 }
 
 // fastReachTestLimit bounds the Test functions a checker edit's fast set
@@ -487,5 +512,50 @@ func fullTierPackageHasNoFastStep(t *testing.T) {
 		if (pl != nil) != c.step {
 			t.Errorf("%s (round %v): a step %v, want %v", c.dir, c.round, pl != nil, c.step)
 		}
+	}
+}
+
+// TestFastCountLeavesOutOnlyNeedsBuildFirst is the counted budget's rule
+// (fastTestCount): a Test whose first statement calls needsBuild skips under
+// -short, so a fast step selects it and runs nothing, and the count leaves it
+// out; a Test that calls needsBuild later in its body still runs its earlier
+// statements in the fast tier, and a Test that never calls it runs. Kills
+// gate-fast-count-needsbuild-anywhere, which takes needsBuild anywhere in the
+// body for the first statement and so leaves TestLate out too.
+func TestFastCountLeavesOutOnlyNeedsBuildFirst(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "pkg")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := `package pkg
+
+import "testing"
+
+func needsBuild(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("builds Go")
+	}
+}
+
+func TestFirst(t *testing.T) { needsBuild(t) }
+
+func TestLate(t *testing.T) {
+	t.Log("in-process part")
+	needsBuild(t)
+}
+
+func TestNone(t *testing.T) {}
+`
+	if err := os.WriteFile(filepath.Join(dir, "x_test.go"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	count, err := fastTestCount(root, testPackage{dir: "pkg"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Errorf("the fast tier runs %d Tests; want 2: TestFirst skips under -short (needsBuild first), TestLate and TestNone run", count)
 	}
 }

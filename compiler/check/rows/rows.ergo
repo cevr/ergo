@@ -91,10 +91,8 @@ type rowEnv {
 	// headers is the typer's Headers: each named context's header row.
 	headers []expr.DecodeRow,
 	// provides is the typer's Provides: named contexts' needs and keys.
-	provides   []expr.DecodeRow,
-	failures   []dense.ID[store.TKey],
-	failureSet Map[uint32, bool],
-	recSet     Map[string, bool],
+	provides []expr.DecodeRow,
+	recSet   Map[string, bool],
 	// facts is whether the pass records with facts (RowsAndWiths): it
 	// then also walks law bodies, for their withs only.
 	facts bool,
@@ -329,17 +327,15 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 			dense.SetOf(&ks, c.Call, dense.OptOf(c.T))
 		}
 	}
-	let (failures, failureSet, typeSteps) = errorTypes(s, k, t.Lits)
 	let mut recSet = Map[string, bool]{}
 	for r in k.Recs {
 		if !r.Op {
 			recSet[r.Name] = true
 		}
 	}
-	// The tables' steps: the error types' and the releases'.
+	// The tables' steps: the releases'.
 	let (closes, recBy, relSteps) = releaseTables(s, k)
-	let errSteps = addSat(typeSteps, relSteps)
-	let base = addSat(addSat(store.PoolSpent(s), uint32(expr.Steps(t))), errSteps)
+	let base = addSat(addSat(store.PoolSpent(s), uint32(expr.Steps(t))), relSteps)
 	let mut items = []declItem{}
 	for idx, f in k.Fns {
 		let p = k.Parsed[f.File]
@@ -384,8 +380,6 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		builds:         t.Builds,
 		headers:        t.Headers,
 		provides:       t.Provides,
-		failures:       failures,
-		failureSet:     failureSet,
 		recSet:         recSet,
 		facts:          facts,
 		insts:          is,
@@ -769,7 +763,7 @@ func errorValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 	match dense.Unpack(dense.Of(env.types, n)) {
 	case option.Some[dense.ID[store.TKey]] as ty:
 		let t = ty.Value
-		if !isSome(env.failureSet.Get(uint32(dense.Index(t)))) {
+		if !expr.IsErrorType(s, k, t) {
 			return
 		}
 		let r = match w.result {
@@ -806,7 +800,7 @@ func failValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 	}
 	match dense.Unpack(dense.Of(env.types, n)) {
 	case option.Some[dense.ID[store.TKey]] as ty:
-		if isSome(env.failureSet.Get(uint32(dense.Index(ty.Value)))) {
+		if expr.IsErrorType(s, k, ty.Value) {
 			escape(w, x, []dense.ID[store.TKey]{ty.Value})
 		}
 	case option.None:
@@ -817,45 +811,6 @@ func failValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 // result (the empty tuple) or a tuple of several.
 func oneResult(s store.Store, r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	if store.KindOfType(s, r) == store.KTuple { option.None } else { option.Some[dense.ID[store.TKey]]{Value: r} }
-}
-
-// errorTypes is each of the package's named types that an error row of
-// one of its functions or function literals lists (owners.go: an error
-// type of its package; decl.go collectBodyErrorRows reads every written
-// row, a literal's too).
-func errorTypes(s store.Store, k expr.Pkg, lits []expr.LitRows) ([]dense.ID[store.TKey], Map[uint32, bool], uint32) {
-	let mut rows = [][]dense.ID[store.TKey]{}
-	let mut steps = uint32(0)
-	for f in k.Fns {
-		steps = addSat(steps, uint32(1))
-		let ops = store.OperandsOf(s, f.Sig)
-		if ops.Len() >= 3 {
-			rows = rows.Append(store.OperandsOf(s, ops[ops.Len()-2]))
-		}
-	}
-	for l in lits {
-		steps = addSat(steps, uint32(1))
-		match l.Errs {
-		case option.Some{row}:
-			rows = rows.Append(store.OperandsOf(s, row))
-		case option.None:
-		}
-	}
-	let mut out = []dense.ID[store.TKey]{}
-	let mut seen = Map[uint32, bool]{}
-	for row in rows {
-		for e in row {
-			steps = addSat(steps, uint32(1))
-			if store.KindOfType(s, e) == store.KNamed {
-				let key = uint32(dense.Index(e))
-				if !isSome(seen.Get(key)) {
-					seen[key] = true
-					out = out.Append(e)
-				}
-			}
-		}
-	}
-	(out, seen, steps)
 }
 
 // walk walks the node x of the body.

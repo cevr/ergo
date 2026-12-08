@@ -35,7 +35,7 @@ Examples:
 
 Options:
   --check    preview only; write nothing and exit 1 if changes are needed
-  --json     print structured results as JSON
+  --json     print structured results as JSON (written, rounds, changed, remaining, unwritten, and linted when applied)
   --fresh    lint every file again: read no stored lint proof (they are still kept)
 
 Exit codes: 0 done (or no fixes needed with --check); 1 read/write error,
@@ -48,6 +48,7 @@ type fixReport struct {
 	Rounds    int              `json:"rounds"`
 	Changed   []fix.Change     `json:"changed"`
 	Remaining []fix.Diagnostic `json:"remaining"`
+	Unwritten []fix.Unwritten  `json:"unwritten"`
 	Linted    []fix.Linted     `json:"linted,omitempty"`
 }
 
@@ -179,7 +180,7 @@ func fixCommand(args []string) error {
 		if asJSON {
 			out = os.Stderr // stdout holds only the JSON
 		}
-		fmt.Fprint(out, impl.Text())
+		fmt.Fprint(out, impl.Text(write))
 	}
 	// A body marked [T own] above holds its T to a resource's rules, so a
 	// generic callee it binds T to needs the mark too (MODES-5): the pass
@@ -196,7 +197,7 @@ func fixCommand(args []string) error {
 			if asJSON {
 				out = os.Stderr
 			}
-			fmt.Fprint(out, impl.Text())
+			fmt.Fprint(out, impl.Text(write))
 		}
 	}
 	// A sub-union re-listed and rebuilt arm by arm becomes the union
@@ -232,7 +233,14 @@ func fixCommand(args []string) error {
 		defer boundLaws(proofs.store)
 		defer proofs.report(os.Stderr, "fix")
 	}
-	rep := fixReport{Changed: []fix.Change{}, Remaining: []fix.Diagnostic{}}
+	rep := fixReport{
+		Changed:   []fix.Change{},
+		Remaining: []fix.Diagnostic{},
+		Unwritten: slices.Clone(impl.Unwritten),
+	}
+	if rep.Unwritten == nil {
+		rep.Unwritten = []fix.Unwritten{}
+	}
 	targetPaths := expandFixTargets(lawPaths, withLint)
 	seenChanged := map[string]bool{}
 	seenLinted := map[fix.Linted]bool{}

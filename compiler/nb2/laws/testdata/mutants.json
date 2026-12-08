@@ -45,9 +45,9 @@
       "name": "nb2-laws-native-false-counted-as-holds",
       "origin": "wf10 NB2-LAWS",
       "file": "compiler/nb2/laws/native.ergo",
-      "decl": "RunNative",
-      "from": "\t\tif k >= 1 && k <= cases.Len() {\n\t\t\treturn NativeResult{Status: NativeDisagree, Why: \"native returned false while interp returned true\", FailCase: k - 1}\n\t\t}\n",
-      "to": "\t\tif k >= 1 && k <= cases.Len() {\n\t\t\treturn NativeResult{Status: NativeHolds, Why: \"\", FailCase: -1}\n\t\t}\n",
+      "decl": "classifyNode",
+      "from": "\t\tif k >= 1 && k <= n {\n\t\t\treturn nodeOutcome{Kind: nodeFalse, Case: k - 1, Missed: 0, Res: NativeResult{Status: bad, Why: \"\\(who) returned false while interp returned true\", FailCase: k - 1}}\n\t\t}\n",
+      "to": "\t\tif k >= 1 && k <= n {\n\t\t\treturn nodeOutcome{Kind: nodeHolds, Case: -1, Missed: 0, Res: none}\n\t\t}\n",
       "rule": "RunNative reports NativeDisagree with FailCase = k - 1 when the native binary prints a 1-based failing case index.",
       "killers": ["compiler/nb2/laws:NativeRouteExecutesAndCatchesFalse"]
     },
@@ -166,8 +166,8 @@
       "origin": "wf10 NB2-LAWS r4",
       "file": "compiler/nb2/laws/sometimes.ergo",
       "decl": "WrapForNativeWithSometimes",
-      "from": "\t\tcode = code.Append(mir.Ins{..wbIns(mir.OConst, ret, -1, -1, -1), K: -(s + 1)})\n",
-      "to": "\t\tcode = code.Append(mir.Ins{..wbIns(mir.OConst, ret, -1, -1, -1), K: 0})\n",
+      "from": "\t\tcode = code.Append(wbIns(mir.OBin, mask, mask, bit, mir.BOr))\n",
+      "to": "\t\tcode = code.Append(wbIns(mir.OBin, mask, mask, mask, mir.BOr))\n",
       "rule": "WrapForNativeWithSometimes must return -(s + 1) when sometimes site s has zero hits across all cases, never 0.",
       "killers": ["compiler/nb2/laws:law:SometimesRefutesWhenSiteNeverHolds", "compiler/nb2/laws:NativeRouteChecksSometimesSites"]
     },
@@ -185,9 +185,9 @@
       "name": "nb2-laws-rc-leak-counted-as-holds",
       "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
       "file": "compiler/nb2/laws/native.ergo",
-      "decl": "execAndJudgeRC",
-      "from": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeLeak, Why: \"rc native leak: \" + trimmedFirst, FailCase: -1}\n\t}\n",
-      "to": "\tif r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn NativeResult{Status: NativeHolds, Why: \"\", FailCase: -1}\n\t}\n",
+      "decl": "classifyNode",
+      "from": "\tif counted && r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeLeak, Why: \"rc native leak: \" + trimmedFirst, FailCase: -1}}\n\t}\n",
+      "to": "\tif counted && r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn nodeOutcome{Kind: nodeHolds, Case: -1, Missed: 0, Res: none}\n\t}\n",
       "rule": "A live-blocks-at-exit leak in RunNativeRC must be classified as NativeLeak, never NativeHolds.",
       "killers": ["compiler/nb2/laws:NativeRCRunsAndCatchesLeak"]
     },
@@ -302,6 +302,36 @@
       "to": "\t\tcode = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t\tlet tagLocal = locals.Len()\n",
       "rule": "wrapBareCtorLaw releases the case's provider on the path where the law's failure escapes too: a case that fails leaves no resource behind.",
       "killers": ["compiler/nb2/laws:SlotProviderCloserRunsEveryCase"]
+    },
+    {
+      "name": "laws-native-split-death-is-verdict",
+      "origin": "wf10 NB2-NATIVE-PLAIN-ZLIB-LAWS-OUT-OF-MEMORY",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "judgeNodes",
+      "from": "\t\t\tif hi-lo <= 1 {\n",
+      "to": "\t\t\tif true || hi-lo <= 1 {\n",
+      "rule": "A native run that dies before its verdict (out of memory under the bound) judges nothing: its range reruns as halves until each case has run or one case alone dies.",
+      "killers": ["compiler/nb2/laws:law:JudgeNodesSplitsLikeOneRun"]
+    },
+    {
+      "name": "laws-native-split-drops-case",
+      "origin": "wf10 NB2-NATIVE-PLAIN-ZLIB-LAWS-OUT-OF-MEMORY",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "judgeNodes",
+      "from": "\t\t\ttodo = todo.Append(2*t + 1).Append(2 * t)\n",
+      "to": "\t\t\ttodo = todo.Append(2 * t).Append(2 * t)\n",
+      "rule": "A split runs both halves of a dead range, each case exactly once.",
+      "killers": ["compiler/nb2/laws:law:JudgeNodesSplitsLikeOneRun"]
+    },
+    {
+      "name": "laws-native-split-no-index",
+      "origin": "wf10 NB2-NATIVE-PLAIN-ZLIB-LAWS-OUT-OF-MEMORY",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "judgeNodes",
+      "from": "\t\t\t\treturn (NativeResult{..o.Res, FailCase: if hi-lo == 1 { lo } else { -1 }}, ran)\n",
+      "to": "\t\t\t\treturn (NativeResult{..o.Res, FailCase: -1}, ran)\n",
+      "rule": "One case that alone dies under the bound is reported with its index, so its input is printed.",
+      "killers": ["compiler/nb2/laws:law:JudgeNodesSplitsLikeOneRun"]
     },
     {
       "name": "laws-load-assets-unit-blamed-on-target",

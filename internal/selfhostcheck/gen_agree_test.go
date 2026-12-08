@@ -79,6 +79,24 @@ func runGenDump(t *testing.T, ctx context.Context, bin string, args ...string) (
 	return out.String(), runErr
 }
 
+// runErgoAt runs prog with args in dir, bounded like every program a test
+// starts (runGenDump's pattern, with the command's own working directory).
+func runErgoAt(t *testing.T, ctx context.Context, prog, dir string, args ...string) (string, error) {
+	t.Helper()
+	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, prog, args...)
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Dir = dir
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err = proclimit.Run(cmd, limit)
+	return out.String(), atDeadline(ctx, err)
+}
+
 func importPathGo(dir string) (string, error) {
 	clean := filepath.Clean(dir)
 	for root := clean; ; {
@@ -465,6 +483,11 @@ func TestCompilerGenFast(t *testing.T) {
 	runSyntheticParitySuites(t, ctx, bin)
 }
 
+// runSyntheticParitySuites runs the synthetic end-to-end cases: each case's
+// Go and pure-Ergo generators must agree byte for byte, and a case whose
+// generated laws matter also checks and tests the written module. It
+// builds Go because the generated laws run only through a built ergo CLI
+// (the module's ergo test), which the in-process generator comparison cannot do.
 func runSyntheticParitySuites(t *testing.T, ctx context.Context, bin string) {
 	t.Helper()
 
@@ -474,6 +497,7 @@ func runSyntheticParitySuites(t *testing.T, ctx context.Context, bin string) {
 			"ergo.mod": "module edge\n",
 			"shared/shared.ergo": `type SharedErr { Message string }
 
+// Tag is a wire-paired tag.
 type Tag string
 
 func Wire(t Tag) string { string(t) }
@@ -485,26 +509,43 @@ import json
 import option
 
 type BaseMeta {
+	// TraceID identifies the request trace.
 	TraceID string ` + "`trace_id`" + `,
 	Actor   string,
 }
 
-type Mode = Fast{} | Safe{}
+// Detailed explains the mode.
+type Detailed {
+	// Detail describes why this mode was chosen.
+	Detail string,
+}
 
+// Mode selects execution mode.
+type Mode = Fast{} | Safe{
+	// Level is the safety level.
+	Level string,
+} | Detailed
+
+/// Port is a TCP port.
 type Port int where 1 <= it && it <= 65535
 
 type AliasStr = string
 
+// ChoiceNote is the request note.
 type ChoiceNote {
 	..BaseMeta,
 	Mode    Mode,
+	// Port overrides the port.
 	Port    Port,
+	DefaultPort Port,
 	Label   AliasStr,
 	Tags    []string,
 	Flag    bool,
 	Count   int64,
 	BigU    uint64,
+	// Raw is arbitrary JSON.
 	Raw     json.Value,
+	// Opt is an optional note.
 	Opt     json.Optional[string],
 	Null    json.Nullable[int],
 	Obj     json.Object,
@@ -705,6 +746,122 @@ type Tree {
 			assertGenParity(t, ctx, bin, kind, treeDir, "Tree")
 		}
 		assertGenParity(t, ctx, bin, "schema", treeDir, "Scene")
+	})
+
+	// When a generated file imports two packages of one name, the first
+	// keeps its name and a later one gets a deterministic alias derived from
+	// its import path (and used at every reference), and the generated code
+	// checks cleanly.
+	t.Run("synthetic/import-name-clash", func(t *testing.T) {
+		tmp := t.TempDir()
+		writeTreeFiles(t, tmp, map[string]string{
+			"ergo.mod": "module clash\n",
+			"paint/scene/scene.ergo": `// Rect is a pixel rectangle.
+type Rect { X0 int, Y0 int, X1 int, Y1 int }
+
+// PaintErr is a painting failure.
+type PaintErr { Reason string }
+`,
+			"a/tag/tag.ergo": `// Badge identifies a tagged item.
+type Badge { Code int, Label string }
+`,
+			"b/tag/tag.ergo": `// Stamp records a stamped item.
+type Stamp { Seq int, Note string }
+
+// StampErr is a stamping failure.
+type StampErr { Code int }
+`,
+			"scene/scene.ergo": `import clash/paint/scene
+import clash/a/tag
+import b_tag clash/b/tag
+
+// Node is one item of a scene.
+type Node { Id string, Bounds scene.Rect, Badge tag.Badge }
+
+// Scene is nodes in paint order.
+type Scene { Nodes []Node, Clip scene.Rect }
+
+// Api is the clash fixture's Api (reaching clash/scene, clash/paint/scene,
+// clash/a/tag, and clash/b/tag, with b/tag ordered before a/tag).
+type Api {
+	// Bounds returns the clip of s and accepts a stamped item.
+	Bounds(s Scene, st b_tag.Stamp) scene.Rect fails b_tag.StampErr,
+	// Count returns how many nodes s has.
+	Count(s Scene) int fails scene.PaintErr,
+	// Label echoes a badge.
+	Label(g tag.Badge) tag.Badge,
+}
+`,
+		})
+		sceneDir := filepath.Join(tmp, "scene")
+		for _, kind := range []string{"api", "rpc", "cli", "mcp"} {
+			assertGenParity(t, ctx, bin, kind, sceneDir, "Api")
+		}
+		for _, kind := range []string{"rpc", "cli", "mcp"} {
+			if out, err := runGenDump(t, ctx, bin, "-std", stdDir(), "-write", kind, sceneDir+".Api"); err != nil {
+				t.Fatalf("gendump -write %s: %v\n%s", kind, err, out)
+			}
+		}
+		for _, sub := range []string{"sceneapi", "scenerpc", "scenecli", "scenemcp"} {
+			genDir := filepath.Join(sceneDir, sub)
+			a, err := stage0front.CheckDir(genDir)
+			if err != nil {
+				t.Fatalf("CheckDir %s: %v", sub, err)
+			}
+			if len(a.Diagnostics) > 0 {
+				t.Fatalf("CheckDir %s diagnostics: %v", sub, a.Diagnostics)
+			}
+		}
+		// Order independence: clash/b/tag appeared in Bounds before clash/a/tag in
+		// Label, yet clash/a/tag keeps tag and clash/b/tag gets b_tag.
+		clientBytes, err := os.ReadFile(filepath.Join(sceneDir, "scenerpc", "client.ergo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientSrc := string(clientBytes)
+		if !strings.Contains(clientSrc, "import clash/a/tag") || !strings.Contains(clientSrc, "import b_tag clash/b/tag") {
+			t.Fatalf("expected clash/a/tag unaliased and clash/b/tag aliased as b_tag in client.ergo:\n%s", clientSrc)
+		}
+	})
+
+	// A type whose JSON form is its byte-level codec pair's (std color.RGBA
+	// and time.Time write a string through Wire(x, into) []byte) gets that
+	// string's schema, in the hub and in every surface reading it, and the
+	// generated laws hold. A pair the walker missed fell through to the
+	// record's fields: {"clear":{"type":"object",...}} against the codec's
+	// "#00000000", so law Agrees and law ArgumentsFitTheSchema were refuted.
+	t.Run("synthetic/byte-wire-codec", func(t *testing.T) {
+		tmp := t.TempDir()
+		writeTreeFiles(t, tmp, map[string]string{
+			"ergo.mod": "module bytewire\n",
+			"draw/draw.ergo": `import color
+import time
+
+type Draw { Clear color.RGBA, At time.Time, W int, H int }
+
+type Api {
+	// Width is d's width.
+	Width(d Draw) int,
+}
+`,
+		})
+		drawDir := filepath.Join(tmp, "draw")
+		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+			assertGenParity(t, ctx, bin, kind, drawDir, "Api")
+		}
+		assertGenParity(t, ctx, bin, "schema", drawDir, "Draw")
+		for _, kind := range []string{"api", "cli", "mcp", "rpc"} {
+			if out, err := runGenDump(t, ctx, bin, "-std", stdDir(), "-write", kind, drawDir+".Api"); err != nil {
+				t.Fatalf("gendump -write %s: %v\n%s", kind, err, out)
+			}
+		}
+		cli := ergoCLI(t, ctx)
+		if out, err := runErgoAt(t, ctx, cli, tmp, "check", "./..."); err != nil {
+			t.Fatalf("generated module does not check: %v\n%s", err, out)
+		}
+		if out, err := runErgoAt(t, ctx, cli, tmp, "test", "./..."); err != nil {
+			t.Fatalf("generated laws fail: %v\n%s", err, out)
+		}
 	})
 
 	t.Run("synthetic/refusals", func(t *testing.T) {

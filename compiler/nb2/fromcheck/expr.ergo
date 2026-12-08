@@ -1,8 +1,15 @@
+import bits
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strconv
@@ -655,7 +662,7 @@ func textOf(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		return l
 	}
 	if t.Name == "duration" {
-		return refuse("interpolation: a duration (its text is Go's Duration.String)")
+		return try durationText(pb, fb, l)
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint {
 		let d = newLocal(fb, mir.TString)
@@ -719,4 +726,293 @@ func unescapeSegment(tk uint8, raw string) string {
 	case strconv.Malformed:
 		quoted
 	}
+}
+
+// durationText lowers a duration value l in string interpolation by calling a
+// per-program MIR helper implementing Go's exact time.Duration.String().
+func durationText(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let r = try durationTextFunc(pb, fb.pkg, fb.file)
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{l}})
+	d
+}
+
+func durationTextFunc(pb mut Pb, pkg int, file int) int fails Refused {
+	let key = "nb2.durationText"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let durT = durationType(pb)
+	let u64 = mir.Int(&pb.tab, 8, false)
+	let mut df = try newFb(pb, pkg, file, []int{}, 1)
+	let d = newLocal(&df, durT)
+	let zeroI = constInt(&df, durT, 0)
+	let isZero = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, isZero, d, zeroI, mir.BEq))
+	let lZero = newLabel(&df)
+	let lNonZero = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, isZero, lZero, lNonZero))
+	label(&df, lZero)
+	let retZero = constStr(pb, &df, "0s")
+	emit(&df, ins(mir.ORet, -1, retZero, -1, -1))
+	label(&df, lNonZero)
+	let zeroU = constInt(&df, u64, 0)
+	let tenU = constInt(&df, u64, 10)
+	let c1e3 = constInt(&df, u64, 1000)
+	let c1e6 = constInt(&df, u64, 1000000)
+	let c1e9 = constInt(&df, u64, 1000000000)
+	let sixty = constInt(&df, u64, 60)
+	let oneI = constInt(&df, mir.TInt, 1)
+	let sEmpty = constStr(pb, &df, "")
+	let sMinus = constStr(pb, &df, "-")
+	let sNs = constStr(pb, &df, "ns")
+	let sUs = constStr(pb, &df, "\u00b5s")
+	let sMs = constStr(pb, &df, "ms")
+	let sS = constStr(pb, &df, "s")
+	let sM = constStr(pb, &df, "m")
+	let sH = constStr(pb, &df, "h")
+	let sDot = constStr(pb, &df, ".")
+	let neg = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, neg, d, zeroI, mir.BLt))
+	let uRaw = newLocal(&df, u64)
+	emit(&df, mir.Ins{..ins(mir.OConv, uRaw, d, -1, -1), B: -1})
+	let u = newLocal(&df, u64)
+	let prefix = newLocal(&df, mir.TString)
+	let lNeg = newLabel(&df)
+	let lPos = newLabel(&df)
+	let lGotU = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, neg, lNeg, lPos))
+	label(&df, lNeg)
+	let negU = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, negU, zeroU, uRaw, mir.BSub))
+	emit(&df, ins(mir.OMove, u, negU, -1, -1))
+	emit(&df, ins(mir.OMove, prefix, sMinus, -1, -1))
+	jump(&df, lGotU)
+	label(&df, lPos)
+	emit(&df, ins(mir.OMove, u, uRaw, -1, -1))
+	emit(&df, ins(mir.OMove, prefix, sEmpty, -1, -1))
+	label(&df, lGotU)
+	let lt1s = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, lt1s, u, c1e9, mir.BLt))
+	let lSubSec = newLabel(&df)
+	let lSecOrMore = newLabel(&df)
+	let lTail = newLabel(&df)
+	let out = newLocal(&df, mir.TString)
+	let fracRem = newLocal(&df, u64)
+	let fracUnit = newLocal(&df, u64)
+	let tailSuffix = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBranch, -1, lt1s, lSubSec, lSecOrMore))
+	label(&df, lSubSec)
+	let lt1us = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, lt1us, u, c1e3, mir.BLt))
+	let lNs = newLabel(&df)
+	let lUsOrMs = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, lt1us, lNs, lUsOrMs))
+	label(&df, lNs)
+	let uTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, uTxt, -1, -1, -1), Xs: []int{u}, S: "utoa"})
+	let ns0 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, ns0, prefix, uTxt, mir.BAdd))
+	let ns1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, ns1, ns0, sNs, mir.BAdd))
+	emit(&df, ins(mir.ORet, -1, ns1, -1, -1))
+	label(&df, lUsOrMs)
+	let lt1ms = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, lt1ms, u, c1e6, mir.BLt))
+	let unit = newLocal(&df, u64)
+	let lUs = newLabel(&df)
+	let lMs = newLabel(&df)
+	let lFmtSub = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, lt1ms, lUs, lMs))
+	label(&df, lUs)
+	emit(&df, ins(mir.OMove, unit, c1e3, -1, -1))
+	emit(&df, ins(mir.OMove, tailSuffix, sUs, -1, -1))
+	jump(&df, lFmtSub)
+	label(&df, lMs)
+	emit(&df, ins(mir.OMove, unit, c1e6, -1, -1))
+	emit(&df, ins(mir.OMove, tailSuffix, sMs, -1, -1))
+	label(&df, lFmtSub)
+	let whole = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, whole, u, unit, mir.BDiv))
+	emit(&df, ins(mir.OBin, fracRem, u, unit, mir.BRem))
+	emit(&df, ins(mir.OMove, fracUnit, unit, -1, -1))
+	let wTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, wTxt, -1, -1, -1), Xs: []int{whole}, S: "utoa"})
+	let outSub = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, outSub, prefix, wTxt, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, outSub, -1, -1))
+	jump(&df, lTail)
+	label(&df, lSecOrMore)
+	let sec = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, sec, u, c1e9, mir.BDiv))
+	emit(&df, ins(mir.OBin, fracRem, u, c1e9, mir.BRem))
+	emit(&df, ins(mir.OMove, fracUnit, c1e9, -1, -1))
+	emit(&df, ins(mir.OMove, tailSuffix, sS, -1, -1))
+	let mins = newLocal(&df, u64)
+	let s = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, mins, sec, sixty, mir.BDiv))
+	emit(&df, ins(mir.OBin, s, sec, sixty, mir.BRem))
+	let h = newLocal(&df, u64)
+	let m = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, h, mins, sixty, mir.BDiv))
+	emit(&df, ins(mir.OBin, m, mins, sixty, mir.BRem))
+	emit(&df, ins(mir.OMove, out, prefix, -1, -1))
+	let hasH = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, hasH, h, zeroU, mir.BGt))
+	let lHasH = newLabel(&df)
+	let lCheckM = newLabel(&df)
+	let lHasM = newLabel(&df)
+	let lDoS = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, hasH, lHasH, lCheckM))
+	label(&df, lHasH)
+	let hTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, hTxt, -1, -1, -1), Xs: []int{h}, S: "utoa"})
+	let mTxt1 = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, mTxt1, -1, -1, -1), Xs: []int{m}, S: "utoa"})
+	let oh1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh1, out, hTxt, mir.BAdd))
+	let oh2 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh2, oh1, sH, mir.BAdd))
+	let oh3 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh3, oh2, mTxt1, mir.BAdd))
+	let oh4 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh4, oh3, sM, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, oh4, -1, -1))
+	jump(&df, lDoS)
+	label(&df, lCheckM)
+	let hasM = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, hasM, m, zeroU, mir.BGt))
+	emit(&df, ins(mir.OBranch, -1, hasM, lHasM, lDoS))
+	label(&df, lHasM)
+	let mTxt2 = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, mTxt2, -1, -1, -1), Xs: []int{m}, S: "utoa"})
+	let om1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, om1, out, mTxt2, mir.BAdd))
+	let om2 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, om2, om1, sM, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, om2, -1, -1))
+	label(&df, lDoS)
+	let sTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, sTxt, -1, -1, -1), Xs: []int{s}, S: "utoa"})
+	let os1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, os1, out, sTxt, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, os1, -1, -1))
+	jump(&df, lTail)
+	label(&df, lTail)
+	let hasFrac = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, hasFrac, fracRem, zeroU, mir.BGt))
+	let lFracLoop = newLabel(&df)
+	let lFracBody = newLabel(&df)
+	let lFracDone = newLabel(&df)
+	let lNoFrac = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, hasFrac, lFracLoop, lNoFrac))
+	label(&df, lFracLoop)
+	let mod10 = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, mod10, fracRem, tenU, mir.BRem))
+	let isZ = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, isZ, mod10, zeroU, mir.BEq))
+	emit(&df, ins(mir.OBranch, -1, isZ, lFracBody, lFracDone))
+	label(&df, lFracBody)
+	let nextRem = newLocal(&df, u64)
+	let nextUnit = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, nextRem, fracRem, tenU, mir.BDiv))
+	emit(&df, ins(mir.OBin, nextUnit, fracUnit, tenU, mir.BDiv))
+	emit(&df, ins(mir.OMove, fracRem, nextRem, -1, -1))
+	emit(&df, ins(mir.OMove, fracUnit, nextUnit, -1, -1))
+	jump(&df, lFracLoop)
+	label(&df, lFracDone)
+	let sumU = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, sumU, fracRem, fracUnit, mir.BAdd))
+	let padded = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, padded, -1, -1, -1), Xs: []int{sumU}, S: "utoa"})
+	let fracStr = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OSub, fracStr, padded, oneI, -1))
+	let withDot = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, withDot, out, sDot, mir.BAdd))
+	let withFrac = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, withFrac, withDot, fracStr, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, withFrac, -1, -1))
+	label(&df, lNoFrac)
+	let finalStr = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, finalStr, out, tailSuffix, mir.BAdd))
+	emit(&df, ins(mir.ORet, -1, finalStr, -1, -1))
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, df.locals, mir.TString, []int{}, df.code, df.labels), MutArgs: []bool{false}})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	at
+}
+
+let durInterpSrc = "func Twice(d duration) string { \"\\(d)|\\(d)\" }\n\nfunc Main(d duration) string { let _ = Twice(d)\n\"\\(d)\" }\n"
+
+func buildDurInterpProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", durInterpSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// DurationInterpolatesAsGoString: interpolating a duration formats it as
+// Go's time.Duration.String() via one synthesized MIR helper per program
+// (no strconv import required), matching across 0s, ns, µs, ms, s, m, h,
+// negatives, and MinInt64 (-1 << 63), with zero RC errors.
+law DurationInterpolatesAsGoString() {
+	let (mp, err) = buildDurInterpProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut count = 0
+	for fn in prog.Funcs {
+		if fn.Name == "nb2.durationText" {
+			count = count + 1
+		}
+	}
+	if count != 1 {
+		return false
+	}
+	let minDur = duration(int64(-9223372036854775807)) - 1ns
+	let maxDur = duration(int64(9223372036854775807))
+	let mut cases = []duration{0ns, 1ns, -1ns, 999ns, 1000ns, -1000ns, 1500ns, 1005ns, 1050ns, 1000000ns, 1500000ns, 1000001ns, 1000000000ns, 60000000000ns, 3600000000000ns, 3665250000000ns, -3665250000000ns, minDur, maxDur}
+	let mut rng uint64 = 0x9e3779b97f4a7c15
+	for _ in 0..4 {
+		rng = rng ^ (rng << uint64(13))
+		rng = rng ^ (rng >> uint64(7))
+		rng = rng ^ (rng << uint64(17))
+		cases = cases.Append(duration(bits.Signed64(rng)))
+	}
+	let mut m = interp.New(prog, 100000)
+	for x in cases {
+		let arg = []interp.V{interp.IntV(int(int64(x)))}
+		let r = interp.Call(&m, prog.Entry, arg)
+		let want = "\(x)"
+		assert r.Kind == interp.RValue
+		assert r.Msg == ""
+		assert r.V.S == want
+	}
+	true
 }

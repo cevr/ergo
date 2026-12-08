@@ -1,0 +1,5 @@
+import agrees108aliasfunctiontype/lib
+
+// A is lib.N: a union of one existing type is an alias for it, with no
+// conversion (types.md, Unions 7).
+type A = lib.N

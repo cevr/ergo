@@ -373,13 +373,40 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 	}
 	let at = pb.funcs.Len()
 	// touched for NB2-SPIKE: instanceKey keys by layout exactly when there are type arguments; its body reads its signature up to layout.
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: targs.Len() > 0})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: targs.Len() > 0, MutArgs: try sigMuts(pb, pkg, fn)})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, at)
 	if pb.follow {
 		pb.pending = pb.pending.Append(want{pkg: pkg, fn: fn, targs: targs, at: at})
 	}
 	at
+}
+
+// sigMuts is the mut mask of function fn of package pkg read from its
+// signature alone, as Func gives it to the lowered body (a bare law's
+// Self first): a placeholder no body has filled yet (a callee in a
+// package not lowered) still lends its mut arguments, never takes them.
+// A package the program has not loaded (a Pb built by hand) gives none.
+func sigMuts(pb mut Pb, pkg int, fn int) []bool fails Refused {
+	if pkg < 0 || pkg >= pb.prog.Loaded.Len() {
+		return []bool{}
+	}
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return []bool{}
+	}
+	let n = ops.Len() - 3
+	let mut muts = []bool{}
+	if pb.self >= 0 && syntax.KindOf(d.K.Parsed[f.File].Tree, f.Decl) == syntax.KLawDecl && !hasSelfParam(s, ops[0:n]) {
+		muts = muts.Append(false)
+	}
+	for i in 0..n {
+		muts = muts.Append(store.KindOfType(s, ops[i]) == store.KPointer)
+	}
+	muts
 }
 
 // Func lowers function fn of package pkg with type arguments targs.

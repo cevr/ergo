@@ -133,6 +133,45 @@ func TestFixIncludeTakesTheModeWord(t *testing.T) {
 	}
 }
 
+// TestFixCheckSaysWouldWrite (the report's defect: a check run said it
+// wrote) runs the implements pass twice over one module: the reporting run
+// writes nothing and says what it would write; the writing run says it
+// wrote.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-check-says-wrote.
+func TestFixCheckSaysWouldWrite(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "x.ergo")
+	src := "type Op { A() int }\ntype T { n int, s string }\nfunc A(t T) int { t.n }\nfunc to() Op { T{n: 1, s: \"\"} }\nfunc main() {}\n"
+	writeFile(t, file, src)
+	dry, err := fix.Run(fix.Options{Paths: []string{root}})
+	if err != nil {
+		t.Fatalf("fix: %v", err)
+	}
+	if len(dry.Written) == 0 {
+		t.Fatalf("the reporting run names no pair to write:\n%s", dry.Text(false))
+	}
+	if got := readFile(t, file); got != src {
+		t.Fatalf("the reporting run wrote the file:\n%s", got)
+	}
+	text := dry.Text(false)
+	if !strings.Contains(text, "would write "+file+":") {
+		t.Errorf("the reporting run does not say what it would write:\n%s", text)
+	}
+	if strings.Contains(text, "wrote ") || strings.Contains(text, "written in ") {
+		t.Errorf("the reporting run says it wrote:\n%s", text)
+	}
+	wet, err := fix.Run(fix.Options{Paths: []string{root}, Write: true})
+	if err != nil {
+		t.Fatalf("fix: %v", err)
+	}
+	text = wet.Text(true)
+	if !strings.Contains(text, "wrote "+file+":") || strings.Contains(text, "would write ") {
+		t.Errorf("the writing run does not say it wrote:\n%s", text)
+	}
+}
+
 // TestFixWalksSkipTestdata (the report's defect 2) is one tree per pass that
 // walks a path for its rewrites: a folder a and its a/testdata hold the same
 // source, the pass rewrites a and leaves a/testdata as written. The folder
@@ -184,6 +223,142 @@ func TestFixWalksSkipTestdata(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFixOutsideTypeReportsOwner checks that a conversion under the fixed
+// paths of a type declared outside them (std, or another package outside the
+// fixed paths) is reported as unwritten with a reason naming its owner rather
+// than "not found under the fixed paths" or silently skipped.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-outside-owner-reason.
+func TestFixOutsideTypeReportsOwner(t *testing.T) {
+	t.Run("std", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "ergo.mod"), "module app\n")
+		writeFile(t, filepath.Join(root, "use", "use.ergo"), `import rand
+
+func AsRandom(m mut rand.SplitMix64) Random { m }
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{root}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		if len(rep.Written) != 0 {
+			t.Fatalf("expected no written pairs, got %+v", rep.Written)
+		}
+		var got *fix.Unwritten
+		for i := range rep.Unwritten {
+			if strings.Contains(rep.Unwritten[i].Pair, "rand.SplitMix64 implements Random") {
+				got = &rep.Unwritten[i]
+				break
+			}
+		}
+		if got == nil {
+			t.Fatalf("expected unwritten entry for rand.SplitMix64 implements Random, got %+v", rep.Unwritten)
+		}
+		wantWhy := "rand.SplitMix64 is declared in std, which fix does not edit: wrap it in a record that implements the operation type"
+		if got.Why != wantWhy {
+			t.Fatalf("unwritten why = %q, want %q", got.Why, wantWhy)
+		}
+	})
+
+	t.Run("other-module", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "other", "ergo.mod"), "module other\n")
+		writeFile(t, filepath.Join(root, "other", "go.mod"), "module other\n\ngo 1.27\n")
+		writeFile(t, filepath.Join(root, "other", "ext", "ext.ergo"), `type Val { n int }
+
+func Get(v Val) int { v.n }
+`)
+		appDir := filepath.Join(root, "app")
+		writeFile(t, filepath.Join(appDir, "ergo.mod"), "module app\n")
+		writeFile(t, filepath.Join(appDir, "go.mod"), "module app\n\ngo 1.27\n\nrequire other v0.0.0\n\nreplace other => ../other\n")
+		writeFile(t, filepath.Join(appDir, "use", "app.ergo"), `import other/ext
+
+type HasGet { Get() int }
+
+func AsOp(v ext.Val) HasGet { v }
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{appDir}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		if len(rep.Written) != 0 {
+			t.Fatalf("expected no written pairs, got %+v", rep.Written)
+		}
+		var got *fix.Unwritten
+		for i := range rep.Unwritten {
+			if strings.Contains(rep.Unwritten[i].Pair, "other/ext.Val implements") {
+				got = &rep.Unwritten[i]
+				break
+			}
+		}
+		if got == nil {
+			t.Fatalf("expected unwritten entry for other/ext.Val, got %+v", rep.Unwritten)
+		}
+		wantWhy := "other/ext.Val is declared in module other@v0.0.0, which fix does not edit: wrap it in a record that implements the operation type"
+		if got.Why != wantWhy {
+			t.Fatalf("unwritten why = %q, want %q", got.Why, wantWhy)
+		}
+	})
+}
+
+// TestFixOutsideSiteDropped checks that fix.Run drops legacy records whose
+// site package lies outside the fixed paths (while std loads, or in an imported
+// external module), so a clean program using rand.Seeded(1) reports neither
+// written nor unwritten entries.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-outside-site-collected.
+func TestFixOutsideSiteDropped(t *testing.T) {
+	t.Run("fixture-dice-roll", func(t *testing.T) {
+		check.ResetStdForTest()
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "ergo.mod"), "module dice\n")
+		writeFile(t, filepath.Join(root, "roll", "roll.ergo"), `import rand
+
+// Roll is a die's face, from 1 to 6.
+func Roll() int needs Random { 1 + Random.IntN(6) }
+
+// FirstRoll is the first roll of the stream seed 1 starts.
+func FirstRoll() int {
+	with context { Random: rand.Seeded(1) } { Roll() }
+}
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{root}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		if len(rep.Written) != 0 || len(rep.Unwritten) != 0 {
+			t.Fatalf("expected empty report, got written=%+v unwritten=%+v", rep.Written, rep.Unwritten)
+		}
+	})
+
+	t.Run("imported-module-site", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "other", "ergo.mod"), "module other\n")
+		writeFile(t, filepath.Join(root, "other", "go.mod"), "module other\n\ngo 1.27\n")
+		writeFile(t, filepath.Join(root, "other", "ext", "ext.ergo"), `type Op { Get() int }
+type Val { n int }
+func Get(v Val) int { v.n }
+func AsOp(v Val) Op { v }
+`)
+		appDir := filepath.Join(root, "app")
+		writeFile(t, filepath.Join(appDir, "ergo.mod"), "module app\n")
+		writeFile(t, filepath.Join(appDir, "go.mod"), "module app\n\ngo 1.27\n\nrequire other v0.0.0\n\nreplace other => ../other\n")
+		writeFile(t, filepath.Join(appDir, "use", "app.ergo"), `import other/ext
+
+func ok() int { 1 }
+`)
+		rep, err := fix.Run(fix.Options{Paths: []string{appDir}})
+		if err != nil {
+			t.Fatalf("fix: %v", err)
+		}
+		if len(rep.Written) != 0 || len(rep.Unwritten) != 0 {
+			t.Fatalf("expected empty report for app, got written=%+v unwritten=%+v", rep.Written, rep.Unwritten)
+		}
+	})
 }
 
 func readFile(t *testing.T, path string) string {

@@ -129,7 +129,7 @@ func runStd(w io.Writer, root, ergo string) int {
 	inPlace, nativeOnly := stage0front.StdTestPlan()
 	for _, pkg := range inPlace {
 		dir := filepath.Join(root, filepath.FromSlash(stdRoot), filepath.FromSlash(pkg))
-		p, rep, err := evaluatePkg(dir)
+		p, rep, err := evaluatePkg(dir, nil)
 		var lic []eval.Result
 		if err == nil {
 			// A rewrite law the property run leaves to the licence run has

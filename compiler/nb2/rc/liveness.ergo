@@ -64,7 +64,7 @@ func insConsumesIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 		let muts = calleeMuts(funcs, ins)
 		let mut out = []int{}
 		for i, x in ins.Xs {
-			if !(i < muts.Len() && muts[i]) {
+			if !(i < muts.Len() && muts[i]) && !mir.LentAt(funcs, ins, i) {
 				out = addLoc(out, x)
 			}
 		}
@@ -82,7 +82,7 @@ func insBorrowsIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 		let muts = calleeMuts(funcs, ins)
 		let mut out = []int{}
 		for i, x in ins.Xs {
-			if i < muts.Len() && muts[i] {
+			if i < muts.Len() && muts[i] || mir.LentAt(funcs, ins, i) {
 				out = addLoc(out, x)
 			}
 		}
@@ -230,7 +230,7 @@ func countedLocals(t mir.Table, f mir.Func) []bool {
 	let nl = f.Locals.Len()
 	let mut counted = newBoolVec(nl)
 	for i in 0..nl {
-		counted[i] = isCounted(t, f, i)
+		counted[i] = isCounted(t, f, i) && !mir.LentParam(f, i)
 	}
 	counted
 }

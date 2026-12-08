@@ -222,14 +222,17 @@ func commandTasksCreate() flag.Command[Request] {
 }
 
 func commandTasksPlan() flag.Command[Request] {
-	let f0 = flag.RequiredString("input-json", "input (board.TasksPlanInput, as JSON)")
+	let f0 = flag.OptionalString("board", "input.Board (option.Option[string])")
+	let f1 = flag.RequiredString("channel", "input.Channel (string)")
+	let f3 = flag.RequiredString("tasks-json", "input.Tasks ([]board.PlanTaskSpec, as JSON)")
+	let f5 = flag.OptionalString("idempotency-key", "input.IdempotencyKey (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.TasksPlanOp)
-	flag.Command[Request]{Name: "tasks-plan", Usage: usage, Set: flag.Set{Name: "tasks-plan", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[board.TasksPlanInput]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+	flag.Command[Request]{Name: "tasks-plan", Usage: usage, Set: flag.Set{Name: "tasks-plan", Usage: usage, Flags: []flag.Flag{f0, f1, f3, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let j4 = json.Decode(json.Codec[[]board.PlanTaskSpec]{MaxBytes: 1048576, MaxDepth: 64}, f3.Get(v)) catch {
 		case _:
-			return flag.Invalid{Name: "input-json", Text: f0.Get(v), Reason: "not the JSON of a board.TasksPlanInput"}
+			return flag.Invalid{Name: "tasks-json", Text: f3.Get(v), Reason: "not the JSON of a []board.PlanTaskSpec"}
 		}
-		boardapi.TasksPlanRequest{Input: j1}
+		boardapi.TasksPlanRequest{Input: board.TasksPlanInput{Board: f0.Get(v), Channel: f1.Get(v), Tasks: j4, IdempotencyKey: f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -368,14 +371,20 @@ func commandGrantExplain() flag.Command[Request] {
 }
 
 func commandGrantCreate() flag.Command[Request] {
-	let f0 = flag.RequiredString("input-json", "input (board.GrantCreateInput, as JSON)")
+	let f0 = flag.OptionalString("board", "input.Board (option.Option[string])")
+	let f2 = flag.RequiredString("principals-json", "input.Principals ([]board.PrincipalMatch, as JSON)")
+	let f5 = flag.RequiredString("rules-json", "input.Rules ([]board.GrantRule, as JSON)")
 	let usage = boardapi.Doc(boardapi.GrantCreateOp)
-	flag.Command[Request]{Name: "grant-create", Usage: usage, Set: flag.Set{Name: "grant-create", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[board.GrantCreateInput]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+	flag.Command[Request]{Name: "grant-create", Usage: usage, Set: flag.Set{Name: "grant-create", Usage: usage, Flags: []flag.Flag{f0, f2, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let j3 = json.Decode(json.Codec[[]board.PrincipalMatch]{MaxBytes: 1048576, MaxDepth: 64}, f2.Get(v)) catch {
 		case _:
-			return flag.Invalid{Name: "input-json", Text: f0.Get(v), Reason: "not the JSON of a board.GrantCreateInput"}
+			return flag.Invalid{Name: "principals-json", Text: f2.Get(v), Reason: "not the JSON of a []board.PrincipalMatch"}
 		}
-		boardapi.GrantCreateRequest{Input: j1}
+		let j6 = json.Decode(json.Codec[[]board.GrantRule]{MaxBytes: 1048576, MaxDepth: 64}, f5.Get(v)) catch {
+		case _:
+			return flag.Invalid{Name: "rules-json", Text: f5.Get(v), Reason: "not the JSON of a []board.GrantRule"}
+		}
+		boardapi.GrantCreateRequest{Input: board.GrantCreateInput{Board: f0.Get(v), Principals: j3, Rules: j6}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -922,7 +931,18 @@ func Print(r Request) []string {
 		out
 	case boardapi.TasksPlanRequest as x:
 		let mut out = []string{"tasks-plan"}
-		out = out.Append("-input-json=" + json.Encode(json.Codec[board.TasksPlanInput]{MaxBytes: 0, MaxDepth: 0}, x.Input))
+		match x.Input.Board {
+		case option.Some[string] as s:
+			out = out.Append("-board=\(s.Value)")
+		case option.None:
+		}
+		out = out.Append("-channel=\(x.Input.Channel)")
+		out = out.Append("-tasks-json=" + json.Encode(json.Codec[[]board.PlanTaskSpec]{MaxBytes: 0, MaxDepth: 0}, x.Input.Tasks))
+		match x.Input.IdempotencyKey {
+		case option.Some[string] as s:
+			out = out.Append("-idempotency-key=\(s.Value)")
+		case option.None:
+		}
 		out
 	case boardapi.TasksClaimRequest as x:
 		let mut out = []string{"tasks-claim"}
@@ -1100,7 +1120,13 @@ func Print(r Request) []string {
 		out
 	case boardapi.GrantCreateRequest as x:
 		let mut out = []string{"grant-create"}
-		out = out.Append("-input-json=" + json.Encode(json.Codec[board.GrantCreateInput]{MaxBytes: 0, MaxDepth: 0}, x.Input))
+		match x.Input.Board {
+		case option.Some[string] as s:
+			out = out.Append("-board=\(s.Value)")
+		case option.None:
+		}
+		out = out.Append("-principals-json=" + json.Encode(json.Codec[[]board.PrincipalMatch]{MaxBytes: 0, MaxDepth: 0}, x.Input.Principals))
+		out = out.Append("-rules-json=" + json.Encode(json.Codec[[]board.GrantRule]{MaxBytes: 0, MaxDepth: 0}, x.Input.Rules))
 		out
 	case boardapi.GrantRevokeRequest as x:
 		let mut out = []string{"grant-revoke"}

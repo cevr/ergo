@@ -51,8 +51,21 @@ func GenerateFleet(pkg *check.Package, path, opName, apiPath string) (Files, err
 		return Files{}, err
 	}
 	api := lastElem(apiPath)
-	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "sync": "sync", apiPath: api, FleetRemote: "remote", FleetOwner: "owner", FleetWire: "wire"}}
-	g.importOf(pkg)
+	imp := NewImports()
+	imp.AddFixedMap(map[string]string{"json": "json", "sync": "sync", apiPath: api, FleetRemote: "remote", FleetOwner: "owner", FleetWire: "wire"})
+	imp.SetContractPkg(pkg)
+	imp.SetContract(path, lastElem(path))
+	g := &hubGen{pkg: pkg, path: path, op: opName, imp: imp}
+	for _, op := range ops {
+		for _, p := range op.Params {
+			CollectType(p.Type, g.importOf)
+		}
+		CollectType(op.Result, g.importOf)
+		for _, f := range op.Fails {
+			CollectType(f, g.importOf)
+		}
+	}
+	imp.Resolve()
 	g.failures(ops)
 	seen := map[string]bool{}
 	for _, name := range fleetFixed {
@@ -66,7 +79,7 @@ func GenerateFleet(pkg *check.Package, path, opName, apiPath string) (Files, err
 			if fleetLocals[p.Name] {
 				g.fail("%s.%s: the parameter name %s is one the fleet client uses for a local; rename it", opName, op.Name, p.Name)
 			}
-			for _, name := range g.imports {
+			for _, name := range g.imp.Map() {
 				if p.Name == name {
 					g.fail("%s.%s: the parameter name %s is the package %s the fleet client imports; rename it", opName, op.Name, p.Name, name)
 				}
@@ -81,11 +94,19 @@ func GenerateFleet(pkg *check.Package, path, opName, apiPath string) (Files, err
 	if g.err != nil {
 		return Files{}, g.err
 	}
-	body := g.fleetFile(api, ops)
-	if g.err != nil {
-		return Files{}, g.err
+	var body string
+	for pass := 0; pass < 2; pass++ {
+		body = g.fleetFile(api, ops)
+		if g.err != nil {
+			return Files{}, g.err
+		}
+		if nextImp, retry := g.imp.RestrictUsed(body, true); retry {
+			g.imp = nextImp
+			continue
+		}
+		break
 	}
-	src := g.importBlock(body) + "\n" + body
+	src := ImportBlock(g.imp.Map(), body, true, true) + "\n" + body
 	out, err := Source(src)
 	if err != nil {
 		return Files{}, fmt.Errorf("fleetgen: fleet.ergo does not format: %v\n%s", err, src)

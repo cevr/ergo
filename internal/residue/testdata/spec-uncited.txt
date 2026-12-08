@@ -1,0 +1,1121 @@
+# The numbered spec items that no source cites: prose-only debt, in
+# docs/spec/*.md. Each row is `file<TAB>heading path<TAB>number` (the
+# spec's base name as a citation names it, the headings the item sits
+# under, outermost first, and its number). The list is exact and only
+# shrinks: an item no row names fails until it is cited or listed, and a
+# row fails until its item is cited and the row is deleted. When an item
+# gains a citation (a comment, a diagnostic or a law in a .go or .ergo
+# file), delete its row: go run ./scripts/residue names it. README.md and
+# support.md hold no item: an index and a label index.
+api	api: an operation type and its transports / package rpc	1
+api	api: an operation type and its transports / package rpc	2
+api	api: an operation type and its transports / package rpc	3
+api	api: an operation type and its transports / package rpc	4
+api	api: an operation type and its transports / package rpc	5
+api	api: an operation type and its transports / package rpc	6
+build	build / interface fingerprint	1
+build	build / interface fingerprint	2
+build	build / interface fingerprint	3
+build	build / interface fingerprint	4
+build	build / interface fingerprint	5
+build	build / pin archives	1
+build	build / pin archives	2
+build	build / pin archives	3
+build	build / pin archives	4
+build	build / pin archives	5
+build	build / pin archives	6
+build	build / warm answer	1
+build	build / warm answer	2
+build	build / warm answer	3
+build	build / warm answer	4
+build	build / warm answer	5
+build	build / warm answer	6
+build	build / warm answer	7
+build	build / warm answer by tokens, ergo check dir/...	1
+build	build / warm answer by tokens, ergo check dir/...	2
+build	build / warm answer by tokens, ergo check dir/...	3
+build	build / warm answer by tokens, ergo check dir/...	4
+check-hierarchy	the hierarchy of checks	1
+check-hierarchy	the hierarchy of checks	2
+check-hierarchy	the hierarchy of checks	3
+check-hierarchy	the hierarchy of checks	4
+check-hierarchy	the hierarchy of checks	5
+check-hierarchy	the hierarchy of checks	6
+code	code: questions about a workspace's code / plans and apply	1
+code	code: questions about a workspace's code / plans and apply	2
+code	code: questions about a workspace's code / plans and apply	3
+code	code: questions about a workspace's code / plans and apply	4
+code	code: questions about a workspace's code / plans and apply	5
+code	code: questions about a workspace's code / plans and apply	6
+code	code: questions about a workspace's code / plans and apply	7
+code	code: questions about a workspace's code / plans and apply	8
+code	code: questions about a workspace's code / plans and apply	9
+code	code: questions about a workspace's code / reader	1
+code	code: questions about a workspace's code / reader	2
+code	code: questions about a workspace's code / reader	3
+code	code: questions about a workspace's code / reader	4
+code	code: questions about a workspace's code / reader	5
+code	code: questions about a workspace's code / reader	6
+code	code: questions about a workspace's code / reader	7
+code	code: questions about a workspace's code / reader	8
+code	code: questions about a workspace's code / rename	1
+code	code: questions about a workspace's code / rename	2
+code	code: questions about a workspace's code / rename	3
+code	code: questions about a workspace's code / rename	4
+code	code: questions about a workspace's code / rename	5
+code	code: questions about a workspace's code / rename	6
+code	code: questions about a workspace's code / rename	7
+code	code: questions about a workspace's code / the fact tables	1
+code	code: questions about a workspace's code / the fact tables	2
+code	code: questions about a workspace's code / the fact tables	3
+code	code: questions about a workspace's code / the fact tables	4
+content-mappers	content mappers / caching and incremental invalidation	1
+content-mappers	content mappers / caching and incremental invalidation	2
+content-mappers	content mappers / caching and incremental invalidation	3
+content-mappers	content mappers / caching and incremental invalidation	4
+content-mappers	content mappers / caching and incremental invalidation	5
+content-mappers	content mappers / core contract	1
+content-mappers	content mappers / core contract	2
+content-mappers	content mappers / core contract	3
+content-mappers	content mappers / core contract	4
+content-mappers	content mappers / core contract	5
+content-mappers	content mappers / core contract	6
+content-mappers	content mappers / pure evaluation, budgets, and hermeticity	1
+content-mappers	content mappers / pure evaluation, budgets, and hermeticity	2
+content-mappers	content mappers / pure evaluation, budgets, and hermeticity	3
+content-mappers	content mappers / pure evaluation, budgets, and hermeticity	4
+content-mappers	content mappers / pure evaluation, budgets, and hermeticity	5
+content-mappers	content mappers / registration and invocation	1
+content-mappers	content mappers / registration and invocation	2
+content-mappers	content mappers / registration and invocation	3
+content-mappers	content mappers / registration and invocation	4
+content-mappers	content mappers / registration and invocation	5
+content-mappers	content mappers / required laws and verification properties	1
+content-mappers	content mappers / required laws and verification properties	2
+content-mappers	content mappers / required laws and verification properties	3
+content-mappers	content mappers / required laws and verification properties	4
+content-mappers	content mappers / required laws and verification properties	5
+content-mappers	content mappers / source-mapped compiler pipeline and diagnostics	1
+content-mappers	content mappers / source-mapped compiler pipeline and diagnostics	2
+content-mappers	content mappers / source-mapped compiler pipeline and diagnostics	3
+content-mappers	content mappers / zero std privilege and separation from provider derives	1
+content-mappers	content mappers / zero std privilege and separation from provider derives	2
+content-mappers	content mappers / zero std privilege and separation from provider derives	3
+content-mappers	content mappers / zero std privilege and separation from provider derives	4
+facts	value-tied facts / evidence	3
+facts	value-tied facts / facts	1
+facts	value-tied facts / facts	2
+facts	value-tied facts / facts	3
+facts	value-tied facts / facts	4
+facts	value-tied facts / facts	5
+facts	value-tied facts / facts	6
+facts	value-tied facts / facts	7
+facts	value-tied facts / facts	8
+facts	value-tied facts / lowering	1
+facts	value-tied facts / lowering	2
+facts	value-tied facts / lowering	4
+facts	value-tied facts / lowering	5
+facts	value-tied facts / lowering	6
+facts	value-tied facts / record invariants	1
+facts	value-tied facts / record invariants	2
+facts	value-tied facts / record invariants	3
+facts	value-tied facts / record invariants	4
+facts	value-tied facts / record invariants	5
+facts	value-tied facts / record invariants	6
+facts	value-tied facts / record invariants	7
+grammar	grammar / declarations	10
+grammar	grammar / declarations	12
+grammar	grammar / declarations	13
+grammar	grammar / declarations	14
+grammar	grammar / declarations	17
+grammar	grammar / declarations	18
+grammar	grammar / declarations	19
+grammar	grammar / declarations	5
+grammar	grammar / declarations	8
+grammar	grammar / declarations	9
+grammar	grammar / expressions	10
+grammar	grammar / expressions	12
+grammar	grammar / expressions	2
+grammar	grammar / expressions	4
+grammar	grammar / expressions	5
+grammar	grammar / expressions	7
+grammar	grammar / identifiers	1
+grammar	grammar / identifiers	2
+grammar	grammar / identifiers	3
+grammar	grammar / literals	4
+grammar	grammar / operators and punctuation	1
+grammar	grammar / operators and punctuation	2
+grammar	grammar / operators and punctuation	3
+grammar	grammar / parser	1
+grammar	grammar / parser	10
+grammar	grammar / parser	12
+grammar	grammar / parser	13
+grammar	grammar / parser	2
+grammar	grammar / parser	3
+grammar	grammar / parser	4
+grammar	grammar / parser	5
+grammar	grammar / parser	6
+grammar	grammar / parser	7
+grammar	grammar / reserved names	1
+grammar	grammar / reserved names	3
+grammar	grammar / source files	2
+grammar	grammar / source files	3
+grammar	grammar / source files	4
+grammar	grammar / source files	5
+grammar	grammar / statements	3
+grammar	grammar / statements	4
+grammar	grammar / visibility	1
+grammar	grammar / visibility	4
+grammar	grammar / visibility	5
+grammar	grammar / visibility	6
+inserted	inserted operations / the rule	1
+inserted	inserted operations / the rule	2
+inserted	inserted operations / the rule	3
+inserted	inserted operations / the rule	4
+inspect	public api inspection	1
+inspect	public api inspection	2
+inspect	public api inspection	3
+inspect	public api inspection	4
+inspect	public api inspection / forms	1
+inspect	public api inspection / forms	2
+inspect	public api inspection / forms	3
+inspect	public api inspection / forms	4
+interop	go interop: import go, bindings and adapters / binding files	1
+interop	go interop: import go, bindings and adapters / binding files	2
+interop	go interop: import go, bindings and adapters / binding files	3
+interop	go interop: import go, bindings and adapters / binding files	4
+interop	go interop: import go, bindings and adapters / binding files	5
+interop	go interop: import go, bindings and adapters / binding files	6
+interop	go interop: import go, bindings and adapters / binding files	7
+interop	go interop: import go, bindings and adapters / binding files	8
+interop	go interop: import go, bindings and adapters / callbacks	2
+interop	go interop: import go, bindings and adapters / callbacks	3
+interop	go interop: import go, bindings and adapters / callbacks	4
+interop	go interop: import go, bindings and adapters / callbacks	5
+interop	go interop: import go, bindings and adapters / checking	1
+interop	go interop: import go, bindings and adapters / checking	2
+interop	go interop: import go, bindings and adapters / checking	3
+interop	go interop: import go, bindings and adapters / checking	5
+interop	go interop: import go, bindings and adapters / foreign facts	1
+interop	go interop: import go, bindings and adapters / foreign facts	2
+interop	go interop: import go, bindings and adapters / foreign facts	3
+interop	go interop: import go, bindings and adapters / foreign facts	4
+interop	go interop: import go, bindings and adapters / foreign facts	5
+interop	go interop: import go, bindings and adapters / foreign facts	9
+interop	go interop: import go, bindings and adapters / go any	1
+interop	go interop: import go, bindings and adapters / go any	2
+interop	go interop: import go, bindings and adapters / go any	3
+interop	go interop: import go, bindings and adapters / go any	4
+interop	go interop: import go, bindings and adapters / go calls ergo	3
+interop	go interop: import go, bindings and adapters / go calls ergo	4
+interop	go interop: import go, bindings and adapters / go calls ergo	5
+interop	go interop: import go, bindings and adapters / go errors	1
+interop	go interop: import go, bindings and adapters / go errors	2
+interop	go interop: import go, bindings and adapters / go errors	3
+interop	go interop: import go, bindings and adapters / go errors	4
+interop	go interop: import go, bindings and adapters / go errors	5
+interop	go interop: import go, bindings and adapters / go errors	6
+interop	go interop: import go, bindings and adapters / go errors	7
+interop	go interop: import go, bindings and adapters / go modules	1
+interop	go interop: import go, bindings and adapters / go modules	2
+interop	go interop: import go, bindings and adapters / go modules	3
+interop	go interop: import go, bindings and adapters / go modules	4
+interop	go interop: import go, bindings and adapters / go modules	5
+interop	go interop: import go, bindings and adapters / go package variables	1
+interop	go interop: import go, bindings and adapters / go package variables	2
+interop	go interop: import go, bindings and adapters / go package variables	3
+interop	go interop: import go, bindings and adapters / go package variables	4
+interop	go interop: import go, bindings and adapters / go writes in place	1
+interop	go interop: import go, bindings and adapters / go writes in place	2
+interop	go interop: import go, bindings and adapters / go writes in place	3
+interop	go interop: import go, bindings and adapters / go writes in place	4
+interop	go interop: import go, bindings and adapters / go writes in place	5
+interop	go interop: import go, bindings and adapters / host calls	1
+interop	go interop: import go, bindings and adapters / host calls	2
+interop	go interop: import go, bindings and adapters / host calls	3
+interop	go interop: import go, bindings and adapters / host calls	4
+interop	go interop: import go, bindings and adapters / host calls	5
+interop	go interop: import go, bindings and adapters / host calls	6
+interop	go interop: import go, bindings and adapters / level 2 adapters	1
+interop	go interop: import go, bindings and adapters / level 2 adapters	3
+interop	go interop: import go, bindings and adapters / level 2 adapters	4
+interop	go interop: import go, bindings and adapters / lowering	1
+interop	go interop: import go, bindings and adapters / lowering	10
+interop	go interop: import go, bindings and adapters / lowering	11
+interop	go interop: import go, bindings and adapters / lowering	12
+interop	go interop: import go, bindings and adapters / lowering	2
+interop	go interop: import go, bindings and adapters / lowering	4
+interop	go interop: import go, bindings and adapters / lowering	5
+interop	go interop: import go, bindings and adapters / lowering	6
+interop	go interop: import go, bindings and adapters / lowering	7
+interop	go interop: import go, bindings and adapters / methods of ergo's own types	1
+interop	go interop: import go, bindings and adapters / methods of ergo's own types	2
+interop	go interop: import go, bindings and adapters / methods of ergo's own types	3
+interop	go interop: import go, bindings and adapters / resources	2
+interop	go interop: import go, bindings and adapters / resources	3
+interop	go interop: import go, bindings and adapters / resources	4
+interop	go interop: import go, bindings and adapters / resources	6
+interop	go interop: import go, bindings and adapters / trusted go	1
+interop	go interop: import go, bindings and adapters / trusted go	2
+interop	go interop: import go, bindings and adapters / trusted go	4
+interop	go interop: import go, bindings and adapters / trusted go	5
+interop	go interop: import go, bindings and adapters / trusted go	6
+interop	go interop: import go, bindings and adapters / two levels, one mechanism	1
+interop	go interop: import go, bindings and adapters / two levels, one mechanism	2
+interop	go interop: import go, bindings and adapters / type mapping / go values by address	1
+interop	go interop: import go, bindings and adapters / type mapping / go values by address	2
+interop	go interop: import go, bindings and adapters / type mapping / go values by address	4
+interop	go interop: import go, bindings and adapters / type mapping / go values by address	5
+interop	go interop: import go, bindings and adapters / type mapping / go values by address	6
+interop	go interop: import go, bindings and adapters / type mapping / go values by address	7
+patterns	derived types and patterns / budgets	1
+patterns	derived types and patterns / budgets	2
+patterns	derived types and patterns / budgets	3
+patterns	derived types and patterns / budgets	4
+patterns	derived types and patterns / capture shapes	1
+patterns	derived types and patterns / capture shapes	2
+patterns	derived types and patterns / capture shapes	3
+patterns	derived types and patterns / capture shapes	4
+patterns	derived types and patterns / capture shapes	5
+patterns	derived types and patterns / capture shapes	6
+patterns	derived types and patterns / capture shapes	7
+patterns	derived types and patterns / capture shapes	8
+patterns	derived types and patterns / coherence with codecs	1
+patterns	derived types and patterns / coherence with codecs	2
+patterns	derived types and patterns / coherence with codecs	3
+patterns	derived types and patterns / derivation	3
+patterns	derived types and patterns / derivation	4
+patterns	derived types and patterns / derivation	5
+patterns	derived types and patterns / derivation	6
+patterns	derived types and patterns / diagnostics	1
+patterns	derived types and patterns / diagnostics	2
+patterns	derived types and patterns / diagnostics	3
+patterns	derived types and patterns / evidence	1
+patterns	derived types and patterns / evidence	2
+patterns	derived types and patterns / evidence	3
+patterns	derived types and patterns / lowering	1
+patterns	derived types and patterns / lowering	2
+patterns	derived types and patterns / lowering	3
+patterns	derived types and patterns / lowering	4
+patterns	derived types and patterns / lowering	5
+patterns	derived types and patterns / lowering	6
+patterns	derived types and patterns / lowering	7
+patterns	derived types and patterns / pattern grammar	1
+patterns	derived types and patterns / pattern grammar	2
+patterns	derived types and patterns / pattern grammar	3
+patterns	derived types and patterns / pattern grammar	4
+patterns	derived types and patterns / pattern grammar	5
+patterns	derived types and patterns / pattern grammar	6
+patterns	derived types and patterns / plan functions	1
+patterns	derived types and patterns / plan functions	2
+patterns	derived types and patterns / plan functions	3
+patterns	derived types and patterns / plan functions	4
+patterns	derived types and patterns / plans	1
+patterns	derived types and patterns / plans	2
+patterns	derived types and patterns / provider plans	2
+patterns	derived types and patterns / provider plans	4
+patterns	derived types and patterns / the pattern bundle	1
+patterns	derived types and patterns / the pattern bundle	3
+patterns	derived types and patterns / the pattern bundle	4
+patterns	derived types and patterns / the pattern bundle	5
+patterns	derived types and patterns / the pattern bundle	6
+resources	resources and automatic release / channels	1
+resources	resources and automatic release / closures	1
+resources	resources and automatic release / closures	2
+resources	resources and automatic release / closures	3
+resources	resources and automatic release / closures	4
+resources	resources and automatic release / containers	1
+resources	resources and automatic release / containers	2
+resources	resources and automatic release / containers	3
+resources	resources and automatic release / containers	4
+resources	resources and automatic release / containers	5
+resources	resources and automatic release / context	1
+resources	resources and automatic release / context	2
+resources	resources and automatic release / context	3
+resources	resources and automatic release / context / context ownership as built	1
+resources	resources and automatic release / context / context ownership as built	2
+resources	resources and automatic release / context / context ownership as built	3
+resources	resources and automatic release / context / context ownership as built	4
+resources	resources and automatic release / context / context ownership as built	5
+resources	resources and automatic release / context / context ownership as built	7
+resources	resources and automatic release / context / context ownership as built	8
+resources	resources and automatic release / conversions	1
+resources	resources and automatic release / conversions	2
+resources	resources and automatic release / early release	1
+resources	resources and automatic release / early release	2
+resources	resources and automatic release / early release	3
+resources	resources and automatic release / early release	4
+resources	resources and automatic release / early release	5
+resources	resources and automatic release / early release	6
+resources	resources and automatic release / lending	1
+resources	resources and automatic release / lending	2
+resources	resources and automatic release / lending	3
+resources	resources and automatic release / lending	4
+resources	resources and automatic release / lending	5
+resources	resources and automatic release / moves	1
+resources	resources and automatic release / moves	2
+resources	resources and automatic release / moves	3
+resources	resources and automatic release / moves	4
+resources	resources and automatic release / moves	5
+resources	resources and automatic release / moves	6
+resources	resources and automatic release / owner scope	1
+resources	resources and automatic release / owner scope	2
+resources	resources and automatic release / owner scope	3
+resources	resources and automatic release / owner scope	4
+resources	resources and automatic release / owner scope	5
+resources	resources and automatic release / owner scope	6
+resources	resources and automatic release / partial moves	1
+resources	resources and automatic release / partial moves / pattern owners (r39)	1
+resources	resources and automatic release / partial moves / pattern owners (r39)	2
+resources	resources and automatic release / partial moves / pattern owners (r39)	3
+resources	resources and automatic release / partial moves / pattern owners (r39)	4
+resources	resources and automatic release / partial moves / pattern owners (r39)	5
+resources	resources and automatic release / structured lend	1
+resources	resources and automatic release / structured lend	2
+resources	resources and automatic release / structured lend	3
+resources	resources and automatic release / structured lend	4
+resources	resources and automatic release / visibility	1
+resources	resources and automatic release / visibility	2
+resources	resources and automatic release / what is a resource	1
+resources	resources and automatic release / what is a resource	2
+resources	resources and automatic release / what is a resource	3
+rows	rows: errors, capabilities, context and with / capability rows	1
+rows	rows: errors, capabilities, context and with / capability rows	5
+rows	rows: errors, capabilities, context and with / catch	8
+rows	rows: errors, capabilities, context and with / composition laws	1
+rows	rows: errors, capabilities, context and with / composition laws	2
+rows	rows: errors, capabilities, context and with / composition laws	3
+rows	rows: errors, capabilities, context and with / composition laws	4
+rows	rows: errors, capabilities, context and with / composition laws	5
+rows	rows: errors, capabilities, context and with / composition laws	6
+rows	rows: errors, capabilities, context and with / composition laws	7
+rows	rows: errors, capabilities, context and with / composition laws	8
+rows	rows: errors, capabilities, context and with / context	10
+rows	rows: errors, capabilities, context and with / footprints	1
+rows	rows: errors, capabilities, context and with / footprints	4
+rows	rows: errors, capabilities, context and with / footprints	5
+rows	rows: errors, capabilities, context and with / footprints	7
+rows	rows: errors, capabilities, context and with / test's ambient	1
+rows	rows: errors, capabilities, context and with / test's ambient	2
+rows	rows: errors, capabilities, context and with / test's ambient	3
+rows	rows: errors, capabilities, context and with / test's ambient	4
+rows	rows: errors, capabilities, context and with / test's ambient	6
+rows	rows: errors, capabilities, context and with / totality	4
+rows	rows: errors, capabilities, context and with / with	10
+rows	rows: errors, capabilities, context and with / with	4
+rows	rows: errors, capabilities, context and with / with	5
+rows	rows: errors, capabilities, context and with / with	9
+runtime	runtime rules / automatic masks	1
+runtime	runtime rules / automatic masks	2
+runtime	runtime rules / automatic masks	3
+runtime	runtime rules / automatic masks	4
+runtime	runtime rules / automatic masks / release masks as built	1
+runtime	runtime rules / automatic masks / release masks as built	2
+runtime	runtime rules / automatic masks / release masks as built	3
+runtime	runtime rules / automatic masks / release masks as built	4
+runtime	runtime rules / automatic masks / release masks as built	5
+runtime	runtime rules / exit actions	1
+runtime	runtime rules / exit actions	3
+runtime	runtime rules / exit actions	4
+runtime	runtime rules / exit causes	1
+runtime	runtime rules / exit causes	2
+runtime	runtime rules / exit causes	3
+runtime	runtime rules / exit causes	4
+runtime	runtime rules / exit causes	5
+runtime	runtime rules / exit causes	8
+runtime	runtime rules / explored schedules	1
+runtime	runtime rules / explored schedules	2
+runtime	runtime rules / explored schedules	3
+runtime	runtime rules / explored schedules	4
+runtime	runtime rules / explored schedules	5
+runtime	runtime rules / explored schedules	7
+runtime	runtime rules / explored schedules	8
+runtime	runtime rules / interruption points	1
+runtime	runtime rules / interruption points	2
+runtime	runtime rules / interruption points	3
+runtime	runtime rules / interruption points	4
+runtime	runtime rules / interruption points	5
+runtime	runtime rules / machines and actors	3
+runtime	runtime rules / machines and actors	5
+runtime	runtime rules / machines and actors	7
+runtime	runtime rules / observability and supervision / context through with	1
+runtime	runtime rules / observability and supervision / context through with	2
+runtime	runtime rules / observability and supervision / context through with	3
+runtime	runtime rules / observability and supervision / context through with	4
+runtime	runtime rules / observability and supervision / context through with	5
+runtime	runtime rules / observability and supervision / context through with	6
+runtime	runtime rules / observability and supervision / context through with	7
+runtime	runtime rules / observability and supervision / context through with	8
+runtime	runtime rules / observability and supervision / context through with	9
+runtime	runtime rules / observability and supervision / ergo ps <pid>	1
+runtime	runtime rules / observability and supervision / ergo ps <pid>	2
+runtime	runtime rules / observability and supervision / ergo ps <pid>	3
+runtime	runtime rules / observability and supervision / fork-tree defects	1
+runtime	runtime rules / observability and supervision / fork-tree defects	2
+runtime	runtime rules / observability and supervision / fork-tree defects	4
+runtime	runtime rules / observability and supervision / fork-tree defects	5
+runtime	runtime rules / observability and supervision / fork-tree defects	6
+runtime	runtime rules / observability and supervision / go's tools	1
+runtime	runtime rules / observability and supervision / go's tools	2
+runtime	runtime rules / observability and supervision / go's tools	3
+runtime	runtime rules / observability and supervision / go's tools	4
+runtime	runtime rules / observability and supervision / go's tools	5
+runtime	runtime rules / observability and supervision / tasks.set	1
+runtime	runtime rules / observability and supervision / tasks.set	2
+runtime	runtime rules / observability and supervision / tasks.set	3
+runtime	runtime rules / observability and supervision / tasks.set	4
+runtime	runtime rules / observability and supervision / tasks.set	5
+runtime	runtime rules / queues	1
+runtime	runtime rules / queues	10
+runtime	runtime rules / queues	11
+runtime	runtime rules / queues	2
+runtime	runtime rules / queues	3
+runtime	runtime rules / queues	4
+runtime	runtime rules / queues	5
+runtime	runtime rules / queues	7
+runtime	runtime rules / queues	8
+runtime	runtime rules / tasks	1
+runtime	runtime rules / tasks	10
+runtime	runtime rules / tasks	11
+runtime	runtime rules / tasks	12
+runtime	runtime rules / tasks	14
+runtime	runtime rules / tasks	15
+runtime	runtime rules / tasks	2
+runtime	runtime rules / tasks	4
+runtime	runtime rules / tasks	5
+runtime	runtime rules / tasks	7
+runtime	runtime rules / tasks	8
+runtime	runtime rules / tasks	9
+runtime	runtime rules / tests	1
+runtime	runtime rules / tests	2
+runtime	runtime rules / tests	8
+runtime	runtime rules / timeouts	11
+runtime	runtime rules / timeouts	2
+runtime	runtime rules / timeouts	3
+runtime	runtime rules / timeouts	5
+runtime	runtime rules / timeouts	6
+runtime	runtime rules / timeouts	7
+runtime	runtime rules / timeouts	9
+stdlib	standard library outline / actors	1
+stdlib	standard library outline / actors	10
+stdlib	standard library outline / actors	2
+stdlib	standard library outline / actors	3
+stdlib	standard library outline / actors	4
+stdlib	standard library outline / actors	5
+stdlib	standard library outline / actors	6
+stdlib	standard library outline / actors	7
+stdlib	standard library outline / actors	8
+stdlib	standard library outline / actors	9
+stdlib	standard library outline / arenas	1
+stdlib	standard library outline / arenas	2
+stdlib	standard library outline / arenas	3
+stdlib	standard library outline / arenas	4
+stdlib	standard library outline / arenas	5
+stdlib	standard library outline / atomic counters and flags	1
+stdlib	standard library outline / atomic counters and flags	2
+stdlib	standard library outline / atomic counters and flags	3
+stdlib	standard library outline / bench statistics	1
+stdlib	standard library outline / bench statistics	2
+stdlib	standard library outline / bench statistics	3
+stdlib	standard library outline / bench statistics	4
+stdlib	standard library outline / bench statistics	5
+stdlib	standard library outline / bench statistics	6
+stdlib	standard library outline / bench statistics	7
+stdlib	standard library outline / bench statistics	8
+stdlib	standard library outline / build	1
+stdlib	standard library outline / build	2
+stdlib	standard library outline / build	3
+stdlib	standard library outline / build-time assets	1
+stdlib	standard library outline / build-time assets	2
+stdlib	standard library outline / build-time assets	3
+stdlib	standard library outline / build-time assets	4
+stdlib	standard library outline / cache	1
+stdlib	standard library outline / cache	2
+stdlib	standard library outline / cache	3
+stdlib	standard library outline / cache	4
+stdlib	standard library outline / cache	5
+stdlib	standard library outline / cache	6
+stdlib	standard library outline / cache	7
+stdlib	standard library outline / cache	8
+stdlib	standard library outline / cache	9
+stdlib	standard library outline / civil	1
+stdlib	standard library outline / civil	10
+stdlib	standard library outline / civil	11
+stdlib	standard library outline / civil	12
+stdlib	standard library outline / civil	13
+stdlib	standard library outline / civil	14
+stdlib	standard library outline / civil	15
+stdlib	standard library outline / civil	16
+stdlib	standard library outline / civil	17
+stdlib	standard library outline / civil	2
+stdlib	standard library outline / civil	3
+stdlib	standard library outline / civil	4
+stdlib	standard library outline / civil	5
+stdlib	standard library outline / civil	6
+stdlib	standard library outline / civil	7
+stdlib	standard library outline / civil	8
+stdlib	standard library outline / civil	9
+stdlib	standard library outline / config	1
+stdlib	standard library outline / config	2
+stdlib	standard library outline / config	3
+stdlib	standard library outline / config	4
+stdlib	standard library outline / config	5
+stdlib	standard library outline / config	6
+stdlib	standard library outline / config	7
+stdlib	standard library outline / content	1
+stdlib	standard library outline / cron	1
+stdlib	standard library outline / cron	2
+stdlib	standard library outline / cron	3
+stdlib	standard library outline / cron	4
+stdlib	standard library outline / csv	1
+stdlib	standard library outline / csv	2
+stdlib	standard library outline / csv	3
+stdlib	standard library outline / csv	4
+stdlib	standard library outline / csv	5
+stdlib	standard library outline / decimal	1
+stdlib	standard library outline / decimal	2
+stdlib	standard library outline / decimal	3
+stdlib	standard library outline / decimal	4
+stdlib	standard library outline / decimal	5
+stdlib	standard library outline / dense stores	1
+stdlib	standard library outline / dense stores	2
+stdlib	standard library outline / dense stores	3
+stdlib	standard library outline / dense stores	4
+stdlib	standard library outline / encodings and digests	1
+stdlib	standard library outline / encodings and digests	2
+stdlib	standard library outline / encodings and digests	3
+stdlib	standard library outline / encodings and digests	4
+stdlib	standard library outline / encodings and digests	5
+stdlib	standard library outline / encodings and digests	6
+stdlib	standard library outline / filepath	1
+stdlib	standard library outline / filepath	2
+stdlib	standard library outline / filepath	3
+stdlib	standard library outline / filepath	4
+stdlib	standard library outline / gen	1
+stdlib	standard library outline / gen	2
+stdlib	standard library outline / gen	3
+stdlib	standard library outline / gen	4
+stdlib	standard library outline / gen	5
+stdlib	standard library outline / gen	6
+stdlib	standard library outline / host packages	1
+stdlib	standard library outline / host packages	2
+stdlib	standard library outline / host packages	4
+stdlib	standard library outline / host packages	5
+stdlib	standard library outline / host packages / exec	1
+stdlib	standard library outline / host packages / exec	10
+stdlib	standard library outline / host packages / exec	11
+stdlib	standard library outline / host packages / exec	12
+stdlib	standard library outline / host packages / exec	2
+stdlib	standard library outline / host packages / exec	4
+stdlib	standard library outline / host packages / exec	5
+stdlib	standard library outline / host packages / exec	8
+stdlib	standard library outline / host packages / exec	9
+stdlib	standard library outline / host packages / flag	1
+stdlib	standard library outline / host packages / flag	2
+stdlib	standard library outline / host packages / flag	4
+stdlib	standard library outline / host packages / flag	5
+stdlib	standard library outline / host packages / flag	8
+stdlib	standard library outline / host packages / flag	9
+stdlib	standard library outline / host packages / fs	1
+stdlib	standard library outline / host packages / fs	10
+stdlib	standard library outline / host packages / fs	11
+stdlib	standard library outline / host packages / fs	12
+stdlib	standard library outline / host packages / fs	13
+stdlib	standard library outline / host packages / fs	14
+stdlib	standard library outline / host packages / fs	15
+stdlib	standard library outline / host packages / fs	16
+stdlib	standard library outline / host packages / fs	17
+stdlib	standard library outline / host packages / fs	18
+stdlib	standard library outline / host packages / fs	19
+stdlib	standard library outline / host packages / fs	2
+stdlib	standard library outline / host packages / fs	20
+stdlib	standard library outline / host packages / fs	21
+stdlib	standard library outline / host packages / fs	22
+stdlib	standard library outline / host packages / fs	23
+stdlib	standard library outline / host packages / fs	24
+stdlib	standard library outline / host packages / fs	25
+stdlib	standard library outline / host packages / fs	4
+stdlib	standard library outline / host packages / fs	5
+stdlib	standard library outline / host packages / fs	8
+stdlib	standard library outline / host packages / fs	9
+stdlib	standard library outline / host packages / io	1
+stdlib	standard library outline / host packages / io	10
+stdlib	standard library outline / host packages / io	11
+stdlib	standard library outline / host packages / io	2
+stdlib	standard library outline / host packages / io	4
+stdlib	standard library outline / host packages / io	5
+stdlib	standard library outline / host packages / io	8
+stdlib	standard library outline / host packages / io	9
+stdlib	standard library outline / host packages / os	1
+stdlib	standard library outline / host packages / os	2
+stdlib	standard library outline / host packages / os	4
+stdlib	standard library outline / host packages / os	5
+stdlib	standard library outline / host packages / prompt	1
+stdlib	standard library outline / host packages / prompt	2
+stdlib	standard library outline / host packages / prompt	4
+stdlib	standard library outline / host packages / signal	1
+stdlib	standard library outline / host packages / signal	2
+stdlib	standard library outline / host packages / signal	4
+stdlib	standard library outline / host packages / signal	5
+stdlib	standard library outline / host packages / sql	1
+stdlib	standard library outline / host packages / sql	2
+stdlib	standard library outline / host packages / sql	4
+stdlib	standard library outline / host packages / sql	5
+stdlib	standard library outline / host packages / term	1
+stdlib	standard library outline / host packages / term	2
+stdlib	standard library outline / host packages / term	4
+stdlib	standard library outline / html	1
+stdlib	standard library outline / html	2
+stdlib	standard library outline / html	3
+stdlib	standard library outline / http	1
+stdlib	standard library outline / http	10
+stdlib	standard library outline / http	11
+stdlib	standard library outline / http	12
+stdlib	standard library outline / http	13
+stdlib	standard library outline / http	14
+stdlib	standard library outline / http	2
+stdlib	standard library outline / http	3
+stdlib	standard library outline / http	4
+stdlib	standard library outline / http	5
+stdlib	standard library outline / http	6
+stdlib	standard library outline / http	7
+stdlib	standard library outline / http	8
+stdlib	standard library outline / http	9
+stdlib	standard library outline / jobs	1
+stdlib	standard library outline / jobs	2
+stdlib	standard library outline / jobs	3
+stdlib	standard library outline / jobs	4
+stdlib	standard library outline / jobs	5
+stdlib	standard library outline / jobs	6
+stdlib	standard library outline / jobs	7
+stdlib	standard library outline / jobs	8
+stdlib	standard library outline / jobs	9
+stdlib	standard library outline / json	1
+stdlib	standard library outline / json	10
+stdlib	standard library outline / json	2
+stdlib	standard library outline / json	3
+stdlib	standard library outline / json	4
+stdlib	standard library outline / json	5
+stdlib	standard library outline / json	6
+stdlib	standard library outline / json	7
+stdlib	standard library outline / json	8
+stdlib	standard library outline / json	9
+stdlib	standard library outline / jsonschema	1
+stdlib	standard library outline / jsonschema	2
+stdlib	standard library outline / jsonschema	3
+stdlib	standard library outline / jsonschema	4
+stdlib	standard library outline / jsonschema	5
+stdlib	standard library outline / jsonschema	6
+stdlib	standard library outline / keyed digests	1
+stdlib	standard library outline / keyed digests	2
+stdlib	standard library outline / keyed digests	3
+stdlib	standard library outline / keyed digests	4
+stdlib	standard library outline / kv	1
+stdlib	standard library outline / kv	2
+stdlib	standard library outline / kv	3
+stdlib	standard library outline / kv	4
+stdlib	standard library outline / kv	5
+stdlib	standard library outline / kv	6
+stdlib	standard library outline / kv	7
+stdlib	standard library outline / kv	8
+stdlib	standard library outline / kv	9
+stdlib	standard library outline / lint	1
+stdlib	standard library outline / lint	2
+stdlib	standard library outline / lint	3
+stdlib	standard library outline / lint	4
+stdlib	standard library outline / lint	5
+stdlib	standard library outline / llm	1
+stdlib	standard library outline / llm	10
+stdlib	standard library outline / llm	11
+stdlib	standard library outline / llm	12
+stdlib	standard library outline / llm	13
+stdlib	standard library outline / llm	2
+stdlib	standard library outline / llm	3
+stdlib	standard library outline / llm	4
+stdlib	standard library outline / llm	5
+stdlib	standard library outline / llm	6
+stdlib	standard library outline / llm	7
+stdlib	standard library outline / llm	8
+stdlib	standard library outline / llm	9
+stdlib	standard library outline / log	1
+stdlib	standard library outline / log	2
+stdlib	standard library outline / log	3
+stdlib	standard library outline / log	4
+stdlib	standard library outline / log	5
+stdlib	standard library outline / log	6
+stdlib	standard library outline / math and bits	1
+stdlib	standard library outline / math and bits	2
+stdlib	standard library outline / math and bits	3
+stdlib	standard library outline / math and bits	4
+stdlib	standard library outline / math and bits	5
+stdlib	standard library outline / math and bits	6
+stdlib	standard library outline / math and bits	7
+stdlib	standard library outline / mcp	1
+stdlib	standard library outline / mcp	2
+stdlib	standard library outline / mcp	3
+stdlib	standard library outline / mcp	4
+stdlib	standard library outline / metric	1
+stdlib	standard library outline / metric	2
+stdlib	standard library outline / metric	3
+stdlib	standard library outline / metric	4
+stdlib	standard library outline / metric	5
+stdlib	standard library outline / pacing	1
+stdlib	standard library outline / pacing	2
+stdlib	standard library outline / pacing	3
+stdlib	standard library outline / pacing	4
+stdlib	standard library outline / pacing	5
+stdlib	standard library outline / pacing	6
+stdlib	standard library outline / pacing	7
+stdlib	standard library outline / pacing	8
+stdlib	standard library outline / pacing	9
+stdlib	standard library outline / process	1
+stdlib	standard library outline / process	2
+stdlib	standard library outline / process	3
+stdlib	standard library outline / process	4
+stdlib	standard library outline / process	5
+stdlib	standard library outline / process	6
+stdlib	standard library outline / proof and totp	1
+stdlib	standard library outline / proof and totp	2
+stdlib	standard library outline / proof and totp	3
+stdlib	standard library outline / proof and totp	4
+stdlib	standard library outline / proof and totp	5
+stdlib	standard library outline / proof and totp	6
+stdlib	standard library outline / proof and totp	7
+stdlib	standard library outline / proof and totp	8
+stdlib	standard library outline / pubsub and send strategies	2
+stdlib	standard library outline / pubsub and send strategies	3
+stdlib	standard library outline / pubsub and send strategies	4
+stdlib	standard library outline / pure bodies	1
+stdlib	standard library outline / pure bodies	3
+stdlib	standard library outline / pure bodies	4
+stdlib	standard library outline / rand	1
+stdlib	standard library outline / rand	2
+stdlib	standard library outline / rand	3
+stdlib	standard library outline / rand	4
+stdlib	standard library outline / rand	5
+stdlib	standard library outline / ratelimit	1
+stdlib	standard library outline / ratelimit	2
+stdlib	standard library outline / ratelimit	3
+stdlib	standard library outline / ratelimit	4
+stdlib	standard library outline / ratelimit	5
+stdlib	standard library outline / ratelimit	6
+stdlib	standard library outline / ratelimit	7
+stdlib	standard library outline / ratelimit	8
+stdlib	standard library outline / ratelimit	9
+stdlib	standard library outline / regex	1
+stdlib	standard library outline / regex	2
+stdlib	standard library outline / schedule	1
+stdlib	standard library outline / schedule	10
+stdlib	standard library outline / schedule	2
+stdlib	standard library outline / schedule	3
+stdlib	standard library outline / schedule	4
+stdlib	standard library outline / schedule	5
+stdlib	standard library outline / schedule	6
+stdlib	standard library outline / schedule	7
+stdlib	standard library outline / schedule	8
+stdlib	standard library outline / schedule	9
+stdlib	standard library outline / semver	1
+stdlib	standard library outline / semver	2
+stdlib	standard library outline / semver	3
+stdlib	standard library outline / semver	4
+stdlib	standard library outline / semver	5
+stdlib	standard library outline / semver	6
+stdlib	standard library outline / session	1
+stdlib	standard library outline / session	10
+stdlib	standard library outline / session	2
+stdlib	standard library outline / session	3
+stdlib	standard library outline / session	4
+stdlib	standard library outline / session	5
+stdlib	standard library outline / session	6
+stdlib	standard library outline / session	7
+stdlib	standard library outline / session	8
+stdlib	standard library outline / session	9
+stdlib	standard library outline / sha1dc	1
+stdlib	standard library outline / sha1dc	2
+stdlib	standard library outline / slices, maps and cmp	1
+stdlib	standard library outline / slices, maps and cmp	10
+stdlib	standard library outline / slices, maps and cmp	11
+stdlib	standard library outline / slices, maps and cmp	12
+stdlib	standard library outline / slices, maps and cmp	13
+stdlib	standard library outline / slices, maps and cmp	14
+stdlib	standard library outline / slices, maps and cmp	2
+stdlib	standard library outline / slices, maps and cmp	3
+stdlib	standard library outline / slices, maps and cmp	4
+stdlib	standard library outline / slices, maps and cmp	5
+stdlib	standard library outline / slices, maps and cmp	6
+stdlib	standard library outline / slices, maps and cmp	7
+stdlib	standard library outline / slices, maps and cmp	8
+stdlib	standard library outline / slices, maps and cmp	9
+stdlib	standard library outline / std is ordinary	1
+stdlib	standard library outline / std laws	1
+stdlib	standard library outline / std laws	2
+stdlib	standard library outline / stream	1
+stdlib	standard library outline / stream	2
+stdlib	standard library outline / stream	3
+stdlib	standard library outline / stream	4
+stdlib	standard library outline / stream	5
+stdlib	standard library outline / stream	6
+stdlib	standard library outline / strings and strconv	1
+stdlib	standard library outline / strings and strconv	10
+stdlib	standard library outline / strings and strconv	11
+stdlib	standard library outline / strings and strconv	12
+stdlib	standard library outline / strings and strconv	13
+stdlib	standard library outline / strings and strconv	14
+stdlib	standard library outline / strings and strconv	2
+stdlib	standard library outline / strings and strconv	3
+stdlib	standard library outline / strings and strconv	4
+stdlib	standard library outline / strings and strconv	5
+stdlib	standard library outline / strings and strconv	6
+stdlib	standard library outline / strings and strconv	7
+stdlib	standard library outline / strings and strconv	8
+stdlib	standard library outline / strings and strconv	9
+stdlib	standard library outline / sync and stm	2
+stdlib	standard library outline / sync and stm	3
+stdlib	standard library outline / sync and stm	4
+stdlib	standard library outline / tasks	1
+stdlib	standard library outline / tasks	10
+stdlib	standard library outline / tasks	11
+stdlib	standard library outline / tasks	12
+stdlib	standard library outline / tasks	13
+stdlib	standard library outline / tasks	14
+stdlib	standard library outline / tasks	15
+stdlib	standard library outline / tasks	16
+stdlib	standard library outline / tasks	17
+stdlib	standard library outline / tasks	18
+stdlib	standard library outline / tasks	19
+stdlib	standard library outline / tasks	2
+stdlib	standard library outline / tasks	20
+stdlib	standard library outline / tasks	21
+stdlib	standard library outline / tasks	3
+stdlib	standard library outline / tasks	4
+stdlib	standard library outline / tasks	5
+stdlib	standard library outline / tasks	6
+stdlib	standard library outline / tasks	7
+stdlib	standard library outline / tasks	8
+stdlib	standard library outline / tasks	9
+stdlib	standard library outline / temporal	1
+stdlib	standard library outline / temporal	2
+stdlib	standard library outline / temporal	3
+stdlib	standard library outline / temporal	4
+stdlib	standard library outline / testing	1
+stdlib	standard library outline / testing	11
+stdlib	standard library outline / testing	12
+stdlib	standard library outline / testing	13
+stdlib	standard library outline / testing	15
+stdlib	standard library outline / testing	16
+stdlib	standard library outline / testing	17
+stdlib	standard library outline / testing	18
+stdlib	standard library outline / testing	19
+stdlib	standard library outline / testing	2
+stdlib	standard library outline / testing	20
+stdlib	standard library outline / testing	21
+stdlib	standard library outline / testing	22
+stdlib	standard library outline / testing	3
+stdlib	standard library outline / testing	4
+stdlib	standard library outline / testing	5
+stdlib	standard library outline / testing	6
+stdlib	standard library outline / testing	8
+stdlib	standard library outline / testing / explored schedules	1
+stdlib	standard library outline / testing / explored schedules	2
+stdlib	standard library outline / testing / explored schedules	3
+stdlib	standard library outline / testing / explored schedules	4
+stdlib	standard library outline / testing / explored schedules	5
+stdlib	standard library outline / testing / explored schedules	6
+stdlib	standard library outline / testing / net	1
+stdlib	standard library outline / testing / net	2
+stdlib	standard library outline / testing / net	3
+stdlib	standard library outline / testing / net	4
+stdlib	standard library outline / testing / net	5
+stdlib	standard library outline / testing / net	6
+stdlib	standard library outline / testing / trace conformance	1
+stdlib	standard library outline / testing / trace conformance	2
+stdlib	standard library outline / testing / trace conformance	3
+stdlib	standard library outline / testing / trace conformance	4
+stdlib	standard library outline / testing / trace conformance	5
+stdlib	standard library outline / text spans	1
+stdlib	standard library outline / text spans	2
+stdlib	standard library outline / text spans	3
+stdlib	standard library outline / text spans	4
+stdlib	standard library outline / text spans	5
+stdlib	standard library outline / text spans	6
+stdlib	standard library outline / text spans	7
+stdlib	standard library outline / text width	1
+stdlib	standard library outline / text width	2
+stdlib	standard library outline / text width	3
+stdlib	standard library outline / text width	4
+stdlib	standard library outline / text width	5
+stdlib	standard library outline / time	1
+stdlib	standard library outline / time	10
+stdlib	standard library outline / time	11
+stdlib	standard library outline / time	2
+stdlib	standard library outline / time	3
+stdlib	standard library outline / time	4
+stdlib	standard library outline / time	5
+stdlib	standard library outline / time	6
+stdlib	standard library outline / time	7
+stdlib	standard library outline / time	8
+stdlib	standard library outline / time	9
+stdlib	standard library outline / toml	1
+stdlib	standard library outline / toml	2
+stdlib	standard library outline / toml	3
+stdlib	standard library outline / toml	4
+stdlib	standard library outline / tz	1
+stdlib	standard library outline / tz	10
+stdlib	standard library outline / tz	11
+stdlib	standard library outline / tz	12
+stdlib	standard library outline / tz	2
+stdlib	standard library outline / tz	3
+stdlib	standard library outline / tz	4
+stdlib	standard library outline / tz	5
+stdlib	standard library outline / tz	6
+stdlib	standard library outline / tz	7
+stdlib	standard library outline / tz	8
+stdlib	standard library outline / tz	9
+stdlib	standard library outline / ui	1
+stdlib	standard library outline / ui	10
+stdlib	standard library outline / ui	12
+stdlib	standard library outline / ui	14
+stdlib	standard library outline / ui	16
+stdlib	standard library outline / ui	17
+stdlib	standard library outline / ui	18
+stdlib	standard library outline / ui	19
+stdlib	standard library outline / ui	2
+stdlib	standard library outline / ui	20
+stdlib	standard library outline / ui	21
+stdlib	standard library outline / ui	22
+stdlib	standard library outline / ui	23
+stdlib	standard library outline / ui	3
+stdlib	standard library outline / ui	4
+stdlib	standard library outline / ui	6
+stdlib	standard library outline / ui	7
+stdlib	standard library outline / ui	8
+stdlib	standard library outline / ui	9
+stdlib	standard library outline / ui / ui cell host	1
+stdlib	standard library outline / ui / ui cell host	2
+stdlib	standard library outline / ui / ui cell host	3
+stdlib	standard library outline / ui / ui cell host	4
+stdlib	standard library outline / ui layout	1
+stdlib	standard library outline / ui layout	2
+stdlib	standard library outline / ui layout	3
+stdlib	standard library outline / ui layout	4
+stdlib	standard library outline / ui layout	6
+stdlib	standard library outline / ui layout	7
+stdlib	standard library outline / url	1
+stdlib	standard library outline / url	2
+stdlib	standard library outline / url	3
+stdlib	standard library outline / url	4
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	1
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	2
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	3
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	4
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	5
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	6
+stdlib	standard library outline / v1 packages: task, scope, queue and slice	7
+stdlib	standard library outline / xml	1
+stdlib	standard library outline / xml	2
+stdlib	standard library outline / xml	3
+stdlib	standard library outline / xml	4
+stdlib	standard library outline / zlib	1
+stdlib	standard library outline / zlib	2
+stdlib	standard library outline / zlib	3
+stdlib	standard library outline / zlib	4
+types	types / arrays	1
+types	types / arrays	5
+types	types / arrays	6
+types	types / assignability	1
+types	types / assignability	3
+types	types / basic types	1
+types	types / basic types	3
+types	types / basic types	4
+types	types / basic types	5
+types	types / basic types	7
+types	types / basic types	8
+types	types / basic types	9
+types	types / bindings	3
+types	types / bindings	4
+types	types / borrows	3
+types	types / borrows	4
+types	types / borrows	5
+types	types / borrows	7
+types	types / call sites	1
+types	types / call sites	2
+types	types / call sites	3
+types	types / call sites	5
+types	types / capabilities	3
+types	types / capabilities	5
+types	types / capabilities	6
+types	types / codecs	3
+types	types / codecs	4
+types	types / codecs	5
+types	types / codecs	6
+types	types / conversions	1
+types	types / conversions	3
+types	types / defects	1
+types	types / defects	2
+types	types / defects	3
+types	types / defects	4
+types	types / defects	5
+types	types / defects	6
+types	types / defects	7
+types	types / defined types	2
+types	types / defined types	3
+types	types / defined types	4
+types	types / defined types	5
+types	types / error types	3
+types	types / function values	1
+types	types / function values	4
+types	types / function values	5
+types	types / function values	6
+types	types / function values	7
+types	types / generics	10
+types	types / generics	3
+types	types / interface assignability	10
+types	types / interface assignability	2
+types	types / interface assignability	3
+types	types / interface assignability	4
+types	types / interface assignability	5
+types	types / interface assignability	7
+types	types / interface assignability	9
+types	types / laws	3
+types	types / laws	4
+types	types / laws	5
+types	types / laws	6
+types	types / loops and len	2
+types	types / loops and len	3
+types	types / loops and len	4
+types	types / loops and len	5
+types	types / loops and len	6
+types	types / loops and len	7
+types	types / loops and len	9
+types	types / maps	1
+types	types / maps	2
+types	types / methods	4
+types	types / methods	7
+types	types / methods	8
+types	types / never	1
+types	types / never	2
+types	types / never	3
+types	types / never	4
+types	types / never	5
+types	types / never	6
+types	types / operators	2
+types	types / operators	4
+types	types / refinements	5
+types	types / refinements	8
+types	types / structs	5
+types	types / structs	6
+types	types / structs	8
+types	types / task ownership	1
+types	types / task ownership	2
+types	types / task ownership	3
+types	types / tuples	1
+types	types / tuples	2
+types	types / tuples	3
+types	types / tuples	4
+types	types / tuples	5
+types	types / unions	2
+types	types / unions	4
+types	types / unions	5
+types	types / unions	8
+types	types / zero values and definite initialisation	1
+types	types / zero values and definite initialisation	5

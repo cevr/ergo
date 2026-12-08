@@ -344,7 +344,9 @@ func (c *checker) undeclared(v, op Type, site string) string {
 	}
 	if legacyRecord != nil && c.implements(v, it, true) == "" {
 		// ergo fix: the old rule admits the pair, and the fix writes it.
-		c.recordLegacy(v, op, site)
+		if !legacyProbing {
+			c.recordLegacy(v, op, site)
+		}
 		return ""
 	}
 	e := v
@@ -676,16 +678,38 @@ type LegacyPair struct {
 }
 
 // legacyRecord, when set, records each pair the old rule admits (ergo
-// fix). It is set only by RecordLegacy.
-var legacyRecord func(LegacyPair)
+// fix), with the import path of the package whose check produced the site.
+// It is set only by RecordLegacy or RecordLegacyWithSite.
+var legacyRecord func(LegacyPair, string)
+
+// legacyProbing suppresses conversion-site recording while lawProvider probes
+// whether a candidate provider's operations match an operation type.
+var legacyProbing bool
 
 // RecordLegacy sets the recorder of the old rule's pairs for every check
 // that runs until restore is called. It is for ergo fix only, and not
 // safe for concurrent checks.
 func RecordLegacy(f func(LegacyPair)) (restore func()) {
+	if f == nil {
+		return RecordLegacyWithSite(nil)
+	}
+	return RecordLegacyWithSite(func(p LegacyPair, _ string) { f(p) })
+}
+
+// RecordLegacyWithSite is like RecordLegacy, also passing the import path
+// of the package whose text holds the site (or, for a "law" record, the
+// package that owns the law run after least).
+func RecordLegacyWithSite(f func(p LegacyPair, sitePkg string)) (restore func()) {
 	saved := legacyRecord
 	legacyRecord = f
 	return func() { legacyRecord = saved }
+}
+
+func (c *checker) sitePkg() string {
+	if c.pkg == nil {
+		return ""
+	}
+	return c.pkg.Path
 }
 
 // recordLegacy records that the old rule admitted v as op at site, when
@@ -725,7 +749,7 @@ func (c *checker) recordLegacy(v Type, op Type, site string) {
 		// the included ones: written only where they are the same.
 		pair.Op = nil
 	}
-	legacyRecord(pair)
+	legacyRecord(pair, c.sitePkg())
 }
 
 // recordMutOp records, for ergo fix, that the operation op of the
@@ -739,7 +763,7 @@ func (c *checker) recordMutOp(t Type, op string) bool {
 	if o == nil || o.Obj == nil || o.Obj.Decl == nil || o.Obj.Pkg == nil || isHostNamed(o) {
 		return false
 	}
-	legacyRecord(LegacyPair{Type: o.Obj, Pkg: o.Obj.Pkg.Path, Site: "mut", MutOp: op})
+	legacyRecord(LegacyPair{Type: o.Obj, Pkg: o.Obj.Pkg.Path, Site: "mut", MutOp: op}, c.sitePkg())
 	return true
 }
 
@@ -763,7 +787,7 @@ func (c *checker) recordOwnLegacy(tp *TypeParam) bool {
 	if legacyRecord == nil || !ok || o[0] == "" {
 		return false
 	}
-	legacyRecord(LegacyPair{Pkg: o[0], Site: "own", Own: tp.Name, Decl: o[1], At: int(tp.Pos)})
+	legacyRecord(LegacyPair{Pkg: o[0], Site: "own", Own: tp.Name, Decl: o[1], At: int(tp.Pos)}, c.sitePkg())
 	return true
 }
 
@@ -871,12 +895,12 @@ func (c *checker) recordLegacyReleases() {
 				continue
 			}
 			if m := it.method(c.closeName()); closeShape(m) && !m.Sig.Fallible && m.Sig.TakesSelf {
-				legacyRecord(LegacyPair{Type: tn, Pkg: c.pkg.Path, Op: cl, Include: true, Site: "release"})
+				legacyRecord(LegacyPair{Type: tn, Pkg: c.pkg.Path, Op: cl, Include: true, Site: "release"}, c.sitePkg())
 			}
 			continue
 		}
 		if c.closeFunc(n) != nil {
-			legacyRecord(LegacyPair{Type: tn, Pkg: c.pkg.Path, Op: cl, Site: "release"})
+			legacyRecord(LegacyPair{Type: tn, Pkg: c.pkg.Path, Op: cl, Site: "release"}, c.sitePkg())
 		}
 	}
 }

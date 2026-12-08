@@ -23,6 +23,13 @@ func GenerateWitness(seed uint64) (string, []string) {
 	fmt.Fprintf(&b, "func Score(b B) int {\n\tlet mut t = %d\n\tfor x in b.Xs {\n\t\tt = t + x\n\t}\n\tif b.Ok {\n\t\tt * 2\n\t} else {\n\t\tt\n\t}\n}\n\n", r.IntN(5))
 	b.WriteString("func total[T Scored](xs []T) int {\n\tlet mut t = 0\n\tfor x in xs {\n\t\tt = t + x.Score()\n\t}\n\tt\n}\n\n")
 	b.WriteString("func pair[P Scored, Q Scored](p P, q Q) int {\n\tp.Score() * 100 + q.Score()\n}\n\n")
+	// pairAt takes a call site as its last parameter: its call is not a
+	// monomorphized copy (monoAt refuses a call with a site), so it passes
+	// both of its witnesses, in its callee's witness parameter order
+	// (ir_witness.go, witnessArgs). A swapped order hands each witness the
+	// other type's value, which does not typecheck (mutant
+	// f7b-witness-order-reversed).
+	b.WriteString("func pairAt[P Scored, Q Scored](p P, q Q, at CallSite) int {\n\tp.Score() * 100 + q.Score()\n}\n\n")
 	tags := []string{`""`, `"a"`, `"bc"`, `"x\"y"`}
 	aLit := func() string { return fmt.Sprintf("A{N: %d, Tag: %s}", r.IntN(9)-2, tags[r.IntN(len(tags))]) }
 	bLit := func() string {
@@ -54,6 +61,10 @@ func GenerateWitness(seed uint64) (string, []string) {
 			fmt.Fprintf(&b, "func %s() string {\n\tlet t = pair(%s, %s)\n\t\"\\(t)\"\n}\n\n", name, p, q)
 		}
 	}
+	// wPair calls pairAt on drawn values in every seed's program: it is
+	// the witness test's guard on the order the witnesses are passed in.
+	fmt.Fprintf(&b, "func wPair() string {\n\tlet t = pairAt(%s, %s)\n\t\"\\(t)\"\n}\n\n", aLit(), bLit())
+	names = append(names, "wPair")
 	b.WriteString("func main() needs Console {\n")
 	for _, name := range names {
 		fmt.Fprintf(&b, "\tlet r%s = %s()\n\tConsole.Println(\"%s: \\(r%s)\")\n", name, name, name, name)

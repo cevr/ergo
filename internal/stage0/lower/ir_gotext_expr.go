@@ -366,7 +366,18 @@ func (p *irPrinter) ret(s *irStmt) string {
 // there a nil is spelled nil, as the decoder's typed nil compiles
 // (x != error(nil) compiles to an interface comparison, x != nil to a nil
 // check), and elsewhere with its type, T(nil).
+//
+// Its one exit (the deferred clear) decides lastConst: a kind that can
+// print a Go constant expression (irConstKinds) sets it after its
+// operands, and every other kind is cleared on the way out, so no
+// operand's flag (an index, a call's last argument, a literal's last
+// field) is read as its parent's.
 func (p *irPrinter) expr(x *irExpr, typed bool) gx {
+	defer func() {
+		if x != nil && !irConstKinds[x.K] {
+			p.lastConst = false
+		}
+	}()
 	if x == nil {
 		p.fail("missing expression")
 	}
@@ -562,6 +573,10 @@ func (p *irPrinter) index(x *irExpr) gx {
 	}
 	return gx{primary(xs) + "[" + i.s + "]", elem, 7}
 }
+
+// irConstKinds are the expression kinds whose text may be a Go constant
+// expression; each sets lastConst itself (expr, constant, zero).
+var irConstKinds = map[string]bool{"const": true, "bin": true, "un": true, "conv": true, "nil": true, "zero": true}
 
 // call is the call of fun (printed) of signature sig with x's arguments.
 func (p *irPrinter) call(x *irExpr, fun string, sig *types.Signature) gx {

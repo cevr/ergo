@@ -90,10 +90,40 @@
       "{root}/scripts/land/dry.sh",
       "24"
     ],
+    "dry-25": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "25"
+    ],
+    "dry-26": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "26"
+    ],
+    "dry-27": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "27"
+    ],
+    "dry-28": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "28"
+    ],
+    "dry-29": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "29"
+    ],
     "dry-3": [
       "sh",
       "{root}/scripts/land/dry.sh",
       "3"
+    ],
+    "dry-30": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "30"
     ],
     "dry-4": [
       "sh",
@@ -164,7 +194,7 @@
       "name": "land-resume-repushes",
       "origin": "wf10 HOST-SCRIPTS (Landing 423 killed by a server restart)",
       "file": "scripts/land/land.sh",
-      "from": "  if [ -n \"$C\" ] && [ \"$om\" = \"$C\" ]; then\n    echo \"origin's main is the candidate $C: landed already\"\n    [ \"$hm\" = \"$C\" ] || { echo \"but the hub's main is $hm\"; echo \"DONE FAILED\"; exit 5; }\n    exec 9>\"$LOCK\"\n    flock 9\n    [ \"$(base_head)\" = \"$C\" ] && { exec 9>&-; landed; }\n    land_base\n  elif [ -n \"$C\" ] && [ \"$hm\" = \"$C\" ] && [ \"$om\" = \"$P\" ]; then\n    echo \"the hub's main is the candidate $C; origin is at $P\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_origin\n  elif [ \"$hm\" = \"$P\" ] && [ \"$om\" = \"$P\" ]; then\n",
+      "from": "  if [ -n \"$C\" ] && [ \"$om\" = \"$C\" ]; then\n    echo \"origin's main is the candidate $C: landed already\"\n    [ \"$hm\" = \"$C\" ] || { echo \"but the hub's main is $hm\"; echo \"DONE FAILED\"; exit 5; }\n    exec 9>\"$LOCK\"\n    flock 9\n    [ \"$(base_head)\" = \"$C\" ] && { exec 9>&-; landed; }\n    land_base\n  elif [ -n \"$C\" ] && [ -n \"$om\" ] &&\n    git -C \"$HUB\" fetch -q \"$ORIGIN\" \"+refs/heads/main:refs/land/origin-main\" &&\n    git -C \"$HUB\" merge-base --is-ancestor \"$C\" \"$hm\" 2>/dev/null &&\n    git -C \"$HUB\" merge-base --is-ancestor \"$hm\" \"$om\" 2>/dev/null; then\n    echo \"origin's main fast-forwarded past the candidate $C to $om: landed already\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_base\n  elif [ -n \"$C\" ] && [ \"$hm\" = \"$C\" ] && [ \"$om\" = \"$P\" ]; then\n    echo \"the hub's main is the candidate $C; origin is at $P\"\n    exec 9>\"$LOCK\"\n    flock 9\n    land_origin\n  elif [ \"$hm\" = \"$P\" ] && [ \"$om\" = \"$P\" ]; then\n",
       "to": "  if true; then\n",
       "rule": "A landing killed after its origin push is recognised as landed: resume builds and pushes no second candidate.",
       "killers": [
@@ -396,8 +426,8 @@
       "name": "land-base-merges-fetch-head",
       "origin": "wf10 LAND-BASE-MERGES-BY-HASH (Landing 460, 2026-12-06T07:36Z: a lane creation fetched into the base between the base step's fetch and its merge, so it merged FETCH_HEAD)",
       "file": "scripts/land/land.sh",
-      "from": "  h=${C:-$(git -C \"$HUB\" rev-parse main)}\n  git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only \"$h\" ||\n",
-      "to": "  git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only FETCH_HEAD ||\n",
+      "from": "    git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only \"$target\" ||\n",
+      "to": "    git -C \"$BASE\" fetch -q \"$HUB\" main && git -C \"$BASE\" merge -q --ff-only FETCH_HEAD ||\n",
       "rule": "The base fast-forwards to the hash the landing landed, named before its fetch: a fetch into the base between the two commands replaces FETCH_HEAD, and merging it lands another commit or fails.",
       "killers": [
         "command:dry-15"
@@ -618,7 +648,7 @@
       "name": "land-reach-drops-importers",
       "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
       "file": "scripts/land/reach/main.go",
-      "from": "\tclosure := g.closure(g.touchedPkgs(paths))",
+      "from": "\tclosure := g.closure(touchedDirs(paths))",
       "to": "\tclosure := g.touchedPkgs(paths)",
       "rule": "A touched Ergo package is checked together with every package that imports it, directly or transitively, so a deleted name in an exporter is caught in its importers on the trial tree.",
       "killers": [
@@ -697,8 +727,8 @@
       "name": "land-reach-checkout-skipped",
       "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
       "file": "scripts/land/land.sh",
-      "from": "    git clone -q --shared --no-checkout \"$HUB\" \"$rc_tree\" &&\n      git -C \"$rc_tree\" checkout -q --detach \"$2\" ||\n",
-      "to": "    mkdir \"$rc_tree\" ||\n",
+      "from": "    git -C \"$rc_tree\" checkout -q --detach \"$2\"; }; then",
+      "to": "    :; }; then",
       "rule": "The reach lines run on a scratch checkout of the trial: a shared clone at the trial commit, a git tree with the head's files (the residue guard reads the tracked tree), never an empty folder.",
       "killers": [
         "command:dry-23"
@@ -719,11 +749,111 @@
       "name": "land-reach-checks-testdata",
       "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
       "file": "scripts/land/reach/main.go",
-      "from": "\t\tif d == \".\" || inTestdata(d) {",
-      "to": "\t\tif d == \".\" {",
+      "from": "\t\tif d == \".\" || inTestdata(d) || !underSourceRoot(d) {",
+      "to": "\t\tif d == \".\" || !underSourceRoot(d) {",
       "rule": "testdata holds fixture programs, not a package: a fixture folder is never checked as one, so a landing that edits a fixture is not refused by ergo check's diagnostics.",
       "killers": [
         "scripts/land/reach:TestReachTableAndImporterClosure"
+      ]
+    },
+    {
+      "name": "land-reach-hub-checker",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
+      "file": "scripts/land/land.sh",
+      "from": "    rc_ergo=$rc_tree/bin/ergo\n    rc_own=1",
+      "to": "    rc_ergo=$HUB/bin/ergo\n    rc_own=1",
+      "rule": "The importer checks run the trial's own checker, bin/ergo built in the trial's scratch checkout; the hub's bin/ergo may come from another commit and must never judge the trial.",
+      "killers": [
+        "command:dry-25"
+      ]
+    },
+    {
+      "name": "land-reach-deleted-package",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tfor d := range closure {\n\t\tif g.dirs[d] {",
+      "to": "\tfor d := range closure {\n\t\tif true {",
+      "rule": "A folder a trial diff deletes, or leaves without .ergo files, is no package there: reach names no check for it, only for the packages that still exist and import it.",
+      "killers": [
+        "scripts/land/reach:TestDeletedPackageKeepsImporters",
+        "command:dry-26"
+      ]
+    },
+    {
+      "name": "land-reach-base-red-held",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
+      "file": "scripts/land/land.sh",
+      "from": "    if [ \"$rb_r\" != 0 ]; then\n      echo \"KNOWN reach (red at the base too): $rb_line\"\n      continue\n    fi\n    echo \"REFUSED reach: $rc_line\"\n    rc_fail=1",
+      "to": "    echo \"REFUSED reach: $rc_line\"\n    rc_fail=1",
+      "rule": "A reach line red on the trial and red at the base too is a red the landing did not bring: KNOWN, never a hold; only a line green at the base is REFUSED.",
+      "killers": [
+        "command:dry-27"
+      ]
+    },
+    {
+      "name": "land-reach-trial-verdict-store",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r2",
+      "file": "scripts/land/land.sh",
+      "from": "    ( cd \"$rc_tree\" && export ERGO_LAWCACHE=off && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rc_line\" </dev/null )",
+      "to": "    ( cd \"$rc_tree\" && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rc_line\" </dev/null )",
+      "rule": "The trial's reach line runs with the law-verdict store off too: otherwise a verdict kept by the check leg of the same tree, or by an earlier run, answers the trial line, and the trial line and the base line are not the same question.",
+      "killers": [
+        "command:dry-28"
+      ]
+    },
+    {
+      "name": "land-reach-base-verdict-store",
+      "origin": "wf10 LAND-REACH-THREE-DEFECTS r2",
+      "file": "scripts/land/land.sh",
+      "from": "    ( cd \"$rc_base_tree\" && export ERGO_LAWCACHE=off && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rb_line\" </dev/null )",
+      "to": "    ( cd \"$rc_base_tree\" && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rb_line\" </dev/null )",
+      "rule": "The base's rerun of a red reach line is a run made the same way as the trial's: both arms run with the law-verdict store off (ERGO_LAWCACHE=off), so a verdict an earlier run, the trial's own check leg, or the trial arm itself kept cannot answer for the base.",
+      "killers": [
+        "command:dry-28"
+      ]
+    },
+    {
+      "name": "land-agree-trigger-narrows-to-nb2-std",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ] || return 0\n",
+      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
+      "rule": "lander_agree runs nb2agree whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "killers": [
+        "command:dry-29"
+      ]
+    },
+    {
+      "name": "land-base-concurrent-ff-refuses",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "      if git -C \"$HUB\" merge-base --is-ancestor \"$target\" \"$om\" 2>/dev/null; then\n",
+      "to": "      if false; then\n",
+      "rule": "land_base survives a concurrent fast-forward of origin/main by advancing hub and base to origin/main instead of failing.",
+      "killers": [
+        "command:dry-30"
+      ]
+    },
+    {
+      "name": "land-base-non-ff-rewrite-accepted",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "        echo \"landing step failed: base (non-fast-forward origin/main $om vs $target)\"\n        failed 4\n",
+      "to": "        echo \"-- land_base: ignoring non-fast-forward origin/main $om vs $target\"\n        break\n",
+      "rule": "land_base must still refuse a non-fast-forward history rewrite of origin/main.",
+      "killers": [
+        "command:dry-30"
+      ]
+    },
+    {
+      "name": "land-base-no-recheck-after-base-fetch",
+      "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
+      "file": "scripts/land/land.sh",
+      "from": "    om_after=$(origin_main)\n    [ -z \"$om_after\" ] || [ \"$om_after\" = \"$target\" ] && break\n",
+      "to": "    break\n",
+      "rule": "land_base re-checks origin/main after the base fetch/merge so a concurrent fast-forward during the base fetch also advances hub, base and ledger.",
+      "killers": [
+        "command:dry-30"
       ]
     }
   ]

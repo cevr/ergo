@@ -1,0 +1,53 @@
+{
+  "about": "Mutants of std mcp, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "mcp-pull-ends-before-pending",
+      "origin": "wf10 STD-MCP-SERVE-LOSES-NO-NOTIFICATION",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "pullStep",
+      "from": "\tif p.items.Len() > 0 {",
+      "to": "\tif p.items.Len() > 0 && !p.closed {",
+      "rule": "A closed subscription still gives every notification it accepted before the close; the end comes only after them (the lost interleaving: a reader saw the close and dropped what was pending).",
+      "killers": [
+        "std/mcp:law:PullStepEndsAfterEveryPending"
+      ]
+    },
+    {
+      "name": "mcp-serve-answer-drops-pending",
+      "origin": "wf10 STD-MCP-SERVE-LOSES-NO-NOTIFICATION",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "outboundLines",
+      "from": "\t\tout.Append(a.Line)",
+      "to": "\t\t[]string{a.Line}",
+      "rule": "ServeFull's writer sends the notifications it took before an answer; none is dropped.",
+      "killers": [
+        "std/mcp:law:OutboundSendsPendingFirst"
+      ]
+    },
+    {
+      "name": "mcp-serve-answer-overtakes-pending",
+      "origin": "wf10 STD-MCP-SERVE-LOSES-NO-NOTIFICATION",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "outboundLines",
+      "from": "\t\tout.Append(a.Line)",
+      "to": "\t\t[]string{a.Line}.Concat(out)",
+      "rule": "A notification accepted before an answer was made is sent before that answer.",
+      "killers": [
+        "std/mcp:law:OutboundSendsPendingFirst"
+      ]
+    },
+    {
+      "name": "mcp-serve-wake-drops-pending",
+      "origin": "wf10 STD-MCP-SERVE-LOSES-NO-NOTIFICATION",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "outboundLines",
+      "from": "\tcase notified:\n\t\tout",
+      "to": "\tcase notified:\n\t\t[]string{}",
+      "rule": "A notification accepted while no answer is due, up to the close, is sent: the wake drains every pending one.",
+      "killers": [
+        "std/mcp:law:OutboundSendsPendingFirst"
+      ]
+    }
+  ]
+}

@@ -24,9 +24,9 @@ type interp struct {
 	steps int64
 	bytes int64 // value bytes allocated
 	// stepsAt and bytesAt are steps and bytes when the obligation in
-	// progress began (the package's initializers are their own): each
-	// obligation has the whole budget, so one that runs no longer leaves
-	// less to the obligations after it.
+	// progress began (the package's initializers are their own): without
+	// a package pool each obligation has the whole budget, so one that
+	// runs no longer leaves less to the obligations after it.
 	stepsAt, bytesAt int64
 	// stepsEnd caches stepsAt + stepLimit() for charge; it is never past
 	// the true end (steps only grow), so a stale one only takes chargeSlow.
@@ -38,6 +38,17 @@ type interp struct {
 	// step budget by (casesBudget); 0 is one, as for an initializer, a
 	// test without parameters or a machine search.
 	perCase int64
+	// pool is the step budget the obligations after the initializers
+	// share in a package evaluation with no later tier (Budget.HandsOn
+	// false; eval.go, runOrdered): one package pool instead of each
+	// obligation's own p.Count*Budget.Steps. poolAt is in.steps when it
+	// began. 0 is no package pool (a later tier runs, a licence run, or a
+	// package whose initializers alone spend the pool).
+	pool, poolAt int64
+	// poolLeft is what the pool left when the obligation in progress
+	// began, which stepLimit spends in place of the obligation's own case
+	// pool when that is smaller.
+	poolLeft int64
 	// factTables are the facts of each package's expressions (facts.go);
 	// factInfo and facts are the table in use.
 	factTables map[*check.Info]factTable
@@ -331,6 +342,12 @@ func (in *interp) chargeSlow(fr *frame, at syntax.Node, n int64) *abrupt {
 	if in.caseEnd > 0 && in.steps == in.caseEnd {
 		return fr.abrupt(ctlExhausted, at, nil, fmt.Sprintf("the evaluation used its %d steps for one case", in.budget.Steps))
 	}
+	if in.pool > 0 && in.poolLeft < in.budget.Steps {
+		if in.perCase > 1 {
+			return fr.abrupt(ctlExhausted, at, nil, fmt.Sprintf("%s (%d for each of its %d cases)", in.poolReason(), in.poolLeft, in.perCase))
+		}
+		return fr.abrupt(ctlExhausted, at, nil, in.poolReason())
+	}
 	if in.perCase > 1 {
 		return fr.abrupt(ctlExhausted, at, nil, fmt.Sprintf("the evaluation used its %d steps (%d for each of its %d cases)", in.stepLimit(), in.budget.Steps, in.perCase))
 	}
@@ -352,18 +369,33 @@ func (in *interp) allocate(fr *frame, at syntax.Node, n int64) *abrupt {
 // stepsLeft is what the obligation in progress may still spend.
 func (in *interp) stepsLeft() int64 { return in.stepLimit() - (in.steps - in.stepsAt) }
 
-// stepLimit is the step budget of the obligation in progress: the budget
-// for each of its cases, so a property's or law's limit grows with the
-// cases its plan runs (TP-BUILT-FAST; docs/testing.md, Budgets).
-func (in *interp) stepLimit() int64 {
+// caseLimit is the step budget of the count cases at steps each, never
+// past the int64 range of stepsAt + the limit: a property's or law's
+// limit grows with the cases its plan runs (TP-BUILT-FAST; docs/testing.md,
+// Budgets).
+func (in *interp) caseLimit(steps int64) int64 {
 	if in.perCase <= 1 {
-		return in.budget.Steps
+		return steps
 	}
-	if in.budget.Steps > math.MaxInt64/4/in.perCase {
-		return math.MaxInt64 / 4 // stepsAt + the limit stays an int64
+	if steps > math.MaxInt64/4/in.perCase {
+		return math.MaxInt64 / 4
 	}
-	return in.budget.Steps * in.perCase
+	return steps * in.perCase
 }
+
+// stepLimit is the step budget of the obligation in progress: its own
+// budget for its cases, or what the package pool has left for them when
+// the package is evaluated with no later tier (!Budget.HandsOn).
+func (in *interp) stepLimit() int64 {
+	if in.pool > 0 {
+		return in.caseLimit(in.poolLeft)
+	}
+	return in.caseLimit(in.budget.Steps)
+}
+
+// poolReason is why the package pool, not the obligation's own budget,
+// stopped the obligation in progress.
+func (in *interp) poolReason() string { return "the package's evaluation used its step pool" }
 
 // casesBudget gives the obligation in progress the step budget of count
 // cases.
@@ -373,13 +405,21 @@ func (in *interp) casesBudget(count int) {
 }
 
 // begin gives the obligation that starts now the whole budget, of one
-// case until its plan says how many it runs (casesBudget), and numbers
-// its cases from one: a case's schedule seed is the run's seed, the
-// obligation's name and the case's number (scheduleSeed), whatever ran
-// before it.
+// case until its plan says how many it runs (casesBudget), or what the
+// package pool has left, and numbers its cases from one: a case's
+// schedule seed is the run's seed, the obligation's name and the case's
+// number (scheduleSeed), whatever ran before it.
 func (in *interp) begin() {
 	in.stepsAt, in.bytesAt, in.perCase, in.bodies = in.steps, in.bytes, 0, 0
-	in.stepsEnd = in.stepsAt + in.budget.Steps
+	in.poolLeft = 0
+	// The package pool is shared: an obligation gets what is left of it,
+	// or one step when it is spent, so the run goes on and each later
+	// obligation is undecided, never passed (the self-hosted
+	// compiler/testexec/evaluate.ergo's budget).
+	if in.pool > 0 {
+		in.poolLeft = max(1, in.pool-(in.steps-in.poolAt))
+	}
+	in.stepsEnd = in.stepsAt + in.stepLimit()
 }
 
 // build charges both budgets of an allocation of slots collection slots

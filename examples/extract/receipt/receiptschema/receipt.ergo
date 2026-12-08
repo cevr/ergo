@@ -6,7 +6,10 @@ import extract/receipt
 // codec writes and reads.
 func Receipt() jsonschema.Schema { receiptSchema }
 
-let receiptSchema = jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "merchant", Schema: jsonschema.String()}, jsonschema.Prop{Key: "items", Schema: jsonschema.Array(jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "name", Schema: jsonschema.String()}, jsonschema.Prop{Key: "count", Schema: jsonschema.Integer()}, jsonschema.Prop{Key: "cents", Schema: jsonschema.Integer()}}, []string{"name", "count", "cents"}))}, jsonschema.Prop{Key: "total", Schema: jsonschema.Integer()}, jsonschema.Prop{Key: "paid", Schema: jsonschema.AnyOf(jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "_tag", Schema: jsonschema.ConstString("Card")}, jsonschema.Prop{Key: "last4", Schema: jsonschema.String()}}, []string{"_tag", "last4"}), []jsonschema.Schema{jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "_tag", Schema: jsonschema.ConstString("Cash")}}, []string{"_tag"})})}, jsonschema.Prop{Key: "note", Schema: jsonschema.String()}}, []string{"merchant", "items", "total", "paid"})
+let receiptSchema = jsonschema.Parse("{\"type\":\"object\",\"properties\":{\"merchant\":{\"type\":\"string\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"count\":{\"type\":\"integer\"},\"cents\":{\"type\":\"integer\"}},\"required\":[\"name\",\"count\",\"cents\"],\"description\":\"Item is one line of a receipt: Count of Name at Cents each.\"}},\"total\":{\"type\":\"integer\"},\"paid\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Card\"},\"last4\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"last4\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cash\"}},\"required\":[\"_tag\"]}],\"description\":\"Payment is how the receipt was paid: a card, by the last four digits a receipt prints, or cash.\"},\"note\":{\"type\":\"string\"}},\"required\":[\"merchant\",\"items\",\"total\",\"paid\"],\"description\":\"Receipt is one purchase. Amounts are in cents, so a total is exact.\"}") catch {
+case _:
+	jsonschema.Null()
+}
 
 // ReceiptValuesFitTheSchema: the JSON the codec writes for any receipt.Receipt fits
 // Receipt().

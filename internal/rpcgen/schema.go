@@ -53,12 +53,17 @@ func ArgumentSchema(pkg *check.Package, path, opName string, op Op) (string, err
 // hub of pkg (whose import path is path), with the imports it names, by
 // path: what the hub writes for a parameter's type.
 func TypeExpr(pkg *check.Package, path string, t check.Type) (string, map[string]string, error) {
-	g := &hubGen{pkg: pkg, path: path, imports: map[string]string{}}
+	imp := NewImports()
+	imp.SetContractPkg(pkg)
+	imp.SetContract(path, lastElem(path))
+	g := &hubGen{pkg: pkg, path: path, imp: imp}
+	CollectType(t, g.importOf)
+	imp.Resolve()
 	s := g.expr(t)
 	if g.err != nil {
 		return "", nil, g.err
 	}
-	return s, g.imports, nil
+	return s, g.imp.Map(), nil
 }
 
 // Lit is s as an Ergo string literal, as the hub writes one.
@@ -103,15 +108,49 @@ func SchemaExpr(text string) (string, error) {
 		return "", fmt.Errorf("schema json: trailing tokens")
 	}
 	if obj, ok := val.(orderedObject); ok {
-		if _, ok := obj.get("$defs"); ok {
+		_, hasDefs := obj.get("$defs")
+		if hasDefs || hasSchemaDescription(val) {
 			// A recursive type's schema refers to its "$defs" by "$ref", which
 			// no constructor of std jsonschema builds: the text is parsed once.
+			// A schema carrying "description" members likewise uses Parse so every
+			// description survives in exact member order.
 			// The mapper wrote it, so Parse does not fail; were it to, the
 			// schema would admit only null and the type's law would say so.
 			return fmt.Sprintf("jsonschema.Parse(%s) catch {\ncase _:\njsonschema.Null()\n}", lit(text)), nil
 		}
 	}
 	return orderedJSONToSchemaExpr(val)
+}
+
+func hasSchemaDescription(v any) bool {
+	switch x := v.(type) {
+	case orderedObject:
+		for _, m := range x {
+			if m.key == "description" {
+				return true
+			}
+			if m.key == "properties" || m.key == "$defs" {
+				if sub, ok := m.val.(orderedObject); ok {
+					for _, sm := range sub {
+						if hasSchemaDescription(sm.val) {
+							return true
+						}
+					}
+				}
+				continue
+			}
+			if hasSchemaDescription(m.val) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if hasSchemaDescription(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type orderedMember struct {
@@ -348,10 +387,20 @@ func GenerateSchema(pkg *check.Package, path, typeName string) (Files, error) {
 		return Files{}, err
 	}
 	pkgName := lastElem(path)
-	q := pkgName + "." + typeName
+	imp := NewImports()
+	imp.AddFixed("json", "json")
+	imp.AddFixed("jsonschema", "jsonschema")
+	imp.SetContract(path, pkgName)
+	imp.Resolve()
+	pkgQual := imp.ByPath(path)
+	q := pkgQual + "." + typeName
 	lower := strings.ToLower(typeName[:1]) + typeName[1:]
 	var b strings.Builder
-	fmt.Fprintf(&b, "import json\nimport jsonschema\nimport %s\n\n", path)
+	if pkgQual != pkgName {
+		fmt.Fprintf(&b, "import json\nimport jsonschema\nimport %s %s\n\n", pkgQual, path)
+	} else {
+		fmt.Fprintf(&b, "import json\nimport jsonschema\nimport %s\n\n", path)
+	}
 	fmt.Fprintf(&b, "// %s is the JSON schema of %s's wire form: the JSON its derived\n// codec writes and reads.\nfunc %s() jsonschema.Schema { %sSchema }\n\n", typeName, q, typeName, lower)
 	fmt.Fprintf(&b, "let %sSchema = %s\n\n", lower, expr)
 	fmt.Fprintf(&b, "// %sValuesFitTheSchema: the JSON the codec writes for any %s fits\n// %s().\nlaw %sValuesFitTheSchema(v %s) {\n\tlet written = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[%s]{MaxBytes: 0, MaxDepth: 0}, v)) catch {\n\tcase _:\n\t\treturn false\n\t}\n\tjsonschema.Conforms(%s(), written)\n}\n", typeName, q, typeName, typeName, q, q, typeName)
