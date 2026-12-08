@@ -1759,13 +1759,13 @@
     {
       "name": "emit-reg-home-two-locals-one-register",
       "origin": "wf10 W-NB2-EMIT-REG-HOMES-BLOCK-LOCAL r1",
-      "file": "compiler/nb2/emit/reghome.ergo",
-      "decl": "regHomes",
-      "from": "\t\t\t\t\tuntil[r] = last[v]\n",
-      "to": "\t\t\t\t\tuntil[r] = at\n",
-      "rule": "A register stays taken until its local's last mention: two locals live at once never share one.",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "assignIntervals",
+      "from": "\t\t\tout[ivs[h].Local] = homes[ivs[h].Local]\n",
+      "to": "\t\t\tout[ivs[h].Local] = Reg{R: regs[far], Off: slotOff(homes[ivs[h].Local])}\n",
+      "rule": "A spilled holder gives its register up whole: two locals live at once never share one.",
       "killers": [
-        "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
+        "compiler/nb2/emit:law:IntervalRegistersAgreeWithStackHomes"
       ]
     },
     {
@@ -1790,6 +1790,90 @@
       "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
       "killers": [
         "internal/stage0front:TestNb2EmitCopiesNoContext"
+      ]
+    },
+    {
+      "name": "emit-divpow2-bias-shift-left",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.ShiftImm(objfmt.ShiftRight, t, 64-k)",
+      "to": "e.ShiftImm(objfmt.ShiftLeft, t, 64-k)",
+      "rule": "The rounding bias is the dividend's sign bits moved down (a logical right shift by 64-k), so a negative dividend adds 2^k-1 and the quotient rounds toward zero.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-divpow2-sign-not-replicated",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.ShiftImm(objfmt.ShiftArith, t, 63)",
+      "to": "e.ShiftImm(objfmt.ShiftRight, t, 63)",
+      "rule": "A negative dividend's bias needs the sign bit replicated (arithmetic shift by 63); a logical shift leaves t at one bit instead of 2^k-1.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-divpow2-mask-keeps-low-bits",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.MoveImm(mask, bits.Unsigned64(int64(-(1 << k))))",
+      "to": "e.MoveImm(mask, bits.Unsigned64(int64(1<<k)))",
+      "rule": "A remainder clears the low k bits (n & -2^k) to subtract the quotient times 2^k, not n with its low bits kept.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-divpow2-quotient-one-bit-short",
+      "origin": "wf10 X-NB2-EMIT-DIVCONST-REHOME r1",
+      "file": "compiler/nb2/emit/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "e.ShiftImm(objfmt.ShiftArith, t, k)",
+      "to": "e.ShiftImm(objfmt.ShiftArith, t, k-1)",
+      "rule": "The quotient shifts by exactly k bits after the bias; k-1 doubles every quotient.",
+      "killers": [
+        "compiler/nb2/emit:law:DivPow2MatchesInterpOnAmd64Model"
+      ]
+    },
+    {
+      "name": "emit-reg-interval-overlap-shares-register",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-BLOCKS r1",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "assignIntervals",
+      "from": "if h >= 0 && ivs[h].End < iv.Start {",
+      "to": "if h >= 0 && ivs[h].Start < iv.Start {",
+      "rule": "A register is free again only after its holder's interval ends: overlapping intervals never share one.",
+      "killers": [
+        "compiler/nb2/emit:law:IntervalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-interval-back-edge-not-live",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-BLOCKS r1",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "liveRanges",
+      "from": "\t\t\t\tif pr >= 0 {\n",
+      "to": "\t\t\t\tif pr >= 0 && pr < i {\n",
+      "rule": "A local live at a loop head is live along the back edge into it: its interval spans the loop.",
+      "killers": [
+        "compiler/nb2/emit:law:IntervalRegistersAgreeWithStackHomes"
+      ]
+    },
+    {
+      "name": "emit-reg-interval-clear-whole-code",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-BLOCKS r1",
+      "file": "compiler/nb2/emit/liverange.ergo",
+      "decl": "liveRanges",
+      "from": "\t\tfor at in live {\n",
+      "to": "\t\tfor at in 0..m {\n",
+      "rule": "A walk clears only the points it marked: the walks cost the sum of the live ranges, never locals times code.",
+      "killers": [
+        "compiler/nb2/emit:law:IntervalWorkIsLinear"
       ]
     }
   ]

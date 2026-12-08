@@ -7,6 +7,7 @@
 
 import github.com/cevr/ergo/modules/aws/aws
 import http
+import github.com/cevr/ergo/modules/cloud/wire
 import option
 import time
 import xml
@@ -33,31 +34,31 @@ type S3 {
 	// HeadObjectIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law HeadObjectIsRepeatable(bucket string, key string) {
 		let r = NewHeadObjectRequest(bucket, key)
-		aws.SameOutcome(func() HeadObjectOutput { try HeadObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() HeadObjectOutput { try HeadObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// GetObjectIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law GetObjectIsRepeatable(bucket string, key string) {
 		let r = NewGetObjectRequest(bucket, key)
-		aws.SameOutcome(func() GetObjectOutput { try GetObject(r, func(part string) {}) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() GetObjectOutput { try GetObject(r, func(part string) {}) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// PutObjectIsIdempotent: a second call gives the first call's outcome: the same output, or the same failure.
 	law PutObjectIsIdempotent(bucket string, key string) {
 		let r = NewPutObjectRequest(bucket, key)
-		aws.SameOutcome(func() PutObjectOutput { try PutObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() PutObjectOutput { try PutObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// DeleteObjectIsIdempotent: a second call gives the first call's outcome: the same output, or the same failure.
 	law DeleteObjectIsIdempotent(bucket string, key string) {
 		let r = NewDeleteObjectRequest(bucket, key)
-		aws.SameOutcome(func() DeleteObjectOutput { try DeleteObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() DeleteObjectOutput { try DeleteObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// ListObjectsV2IsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law ListObjectsV2IsRepeatable(bucket string) {
 		let r = NewListObjectsV2Request(bucket)
-		aws.SameOutcome(func() ListObjectsV2Output { try ListObjectsV2(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() ListObjectsV2Output { try ListObjectsV2(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 }
 
@@ -92,7 +93,7 @@ func HeadObject(a Api, r HeadObjectRequest) HeadObjectOutput fails NotFound | aw
 	aws.PutInt(&q, "partNumber", r.PartNumber)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	aws.PutBy(&h, "x-amz-checksum-mode", r.ChecksumMode, checksumModeWire)
-	let req = http.Request{Method: "HEAD", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + aws.Label(r.Bucket, false) + "/" + aws.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "HEAD", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try headObjectFailed(resp.Status, resp.Body)
@@ -184,7 +185,7 @@ func GetObject(a Api, r GetObjectRequest, put func(part string) fails http.SinkF
 	aws.PutInt(&q, "partNumber", r.PartNumber)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	aws.PutBy(&h, "x-amz-checksum-mode", r.ChecksumMode, checksumModeWire)
-	let req = http.Request{Method: "GET", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + aws.Label(r.Bucket, false) + "/" + aws.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "GET", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
 	let resp = try a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch { case http.StatusRefused as s: return try getObjectFailed(s.Status, s.Prefix) }
 	try getObjectOutput(resp.Header)
 }
@@ -301,7 +302,7 @@ func PutObject(a Api, r PutObjectRequest) PutObjectOutput fails EncryptionTypeMi
 	aws.PutInt(&h, "x-amz-object-lock-event-hold-duration-days", r.ObjectLockEventHoldDurationDays)
 	aws.PutInt(&h, "x-amz-object-lock-event-hold-duration-years", r.ObjectLockEventHoldDurationYears)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
-	let req = http.Request{Method: "PUT", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + aws.Label(r.Bucket, false) + "/" + aws.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: r.Body}}
+	let req = http.Request{Method: "PUT", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: r.Body}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try putObjectFailed(resp.Status, resp.Body)
@@ -364,7 +365,7 @@ func DeleteObject(a Api, r DeleteObjectRequest) DeleteObjectOutput fails aws.Fai
 	aws.PutText(&h, "If-Match", r.IfMatch)
 	aws.PutTime(&h, "x-amz-if-match-last-modified-time", r.IfMatchLastModifiedTime, aws.HTTPDate)
 	aws.PutInt(&h, "x-amz-if-match-size", r.IfMatchSize)
-	let req = http.Request{Method: "DELETE", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + aws.Label(r.Bucket, false) + "/" + aws.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "DELETE", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try deleteObjectFailed(resp.Status, resp.Body)
@@ -399,7 +400,7 @@ func ListObjectsV2(a Api, r ListObjectsV2Request) ListObjectsV2Output fails NoSu
 	aws.PutBy(&h, "x-amz-request-payer", r.RequestPayer, requestPayerWire)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	aws.PutList(&h, "x-amz-optional-object-attributes", r.OptionalObjectAttributes, optionalObjectAttributesWire)
-	let req = http.Request{Method: "GET", Path: "/" + r.Bucket, RawPath: "/" + aws.Label(r.Bucket, false), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "GET", Path: "/" + r.Bucket, RawPath: "/" + wire.Label(r.Bucket, false), Query: q, Header: h, Body: http.Buffered{Text: ""}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try listObjectsV2Failed(resp.Status, resp.Body)

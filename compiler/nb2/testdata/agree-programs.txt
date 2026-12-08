@@ -54,6 +54,7 @@ fortail=compiler/nb2/testdata/fortail.ergo
 fsentries=compiler/nb2/testdata/fsentries.ergo
 fsignbit=compiler/nb2/emit/testdata/fsignbit.ergo
 sha256hasher=compiler/nb2/testdata/stdcorpus/j/sha256hasher.ergo
+jsoncursor=compiler/nb2/testdata/stdcorpus/j/jsoncursor.ergo
 fslocks=compiler/nb2/testdata/fslocks.ergo
 fsroot=compiler/nb2/testdata/fsroot.ergo
 fstally=compiler/nb2/testdata/fstally.ergo

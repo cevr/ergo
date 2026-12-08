@@ -163,7 +163,10 @@ func emitVal(wb mut wrapBuilder, ty int, v interp.V) (int, string) {
 
 // WrapForNative builds a mir.Program whose entry Main(argc int) int invokes
 // p.Funcs[lawFi] on each tuple in cases and returns 0 when every call returns
-// true, or (i + 1) for the first case i that returns false.
+// true, or (i + 1) for the first case i that returns false. argc names the
+// node of the halving tree whose cases run (nodeRange): 1 runs every case,
+// so a run with no arguments is the whole run, and node t's children 2t and
+// 2t+1 run the two halves of its range, each case as the same values.
 func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, string) {
 	if lawFi < 0 || lawFi >= p.Funcs.Len() {
 		return (p, "native wrap: invalid law index")
@@ -176,7 +179,21 @@ func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, s
 		}
 	}
 	let mut wb = wrapBuilder{tab: p.Types, strs: p.Strs, strAt: strAt, locals: []int{mir.TInt}, code: []mir.Ins{}, labels: 0}
+	let (loL, hiL) = wbNodeRange(&wb, 0, cases.Len())
 	for ci, args in cases {
+		let lChk = wbLabel(&wb)
+		let lRun = wbLabel(&wb)
+		let lNext = wbLabel(&wb)
+		let lFail = wbLabel(&wb)
+		let ciL = wbConst(&wb, ci)
+		let inLo = wbLocal(&wb, mir.TBool)
+		wb.code = wb.code.Append(wbIns(mir.OBin, inLo, loL, ciL, mir.BLe))
+		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, inLo, lChk, lNext))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, lChk, -1, -1))
+		let inHi = wbLocal(&wb, mir.TBool)
+		wb.code = wb.code.Append(wbIns(mir.OBin, inHi, ciL, hiL, mir.BLt))
+		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, inHi, lRun, lNext))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, lRun, -1, -1))
 		let mut argLocals = []int{}
 		for pi in 0..lf.Params {
 			let av = if pi < args.Len() { args[pi] } else { unitV() }
@@ -188,8 +205,6 @@ func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, s
 		}
 		let ok = wbLocal(&wb, mir.TBool)
 		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, ok, lawFi, -1, -1), Xs: argLocals})
-		let lNext = wbLabel(&wb)
-		let lFail = wbLabel(&wb)
 		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, ok, lNext, lFail))
 		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, lFail, -1, -1))
 		let bad = wbLocal(&wb, mir.TInt)
@@ -208,6 +223,75 @@ func WrapForNative(p mir.Program, lawFi int, cases [][]interp.V) (mir.Program, s
 	(mir.Program{Types: wb.tab, Funcs: funcs, Strs: wb.strs, Entry: funcs.Len() - 1, Globals: p.Globals, Inits: p.Inits}, "")
 }
 
+func wbConst(wb mut wrapBuilder, k int) int {
+	let l = wbLocal(wb, mir.TInt)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, l, -1, -1, -1), K: k})
+	l
+}
+
+func wbBin(wb mut wrapBuilder, op int, a int, b int) int {
+	let l = wbLocal(wb, mir.TInt)
+	wb.code = wb.code.Append(wbIns(mir.OBin, l, a, b, op))
+	l
+}
+
+// wbNodeRange emits nodeRange(n, t) for the node t in local tL, without a
+// branch: one step per bit below t's top bit, for as many bits as the
+// deepest node of n cases has (nodeBits), each step a fresh local.
+func wbNodeRange(wb mut wrapBuilder, tL int, n int) (int, int) {
+	let one = wbConst(wb, 1)
+	let two = wbConst(wb, 2)
+	let mut lo = wbConst(wb, 0)
+	let mut hi = wbConst(wb, n)
+	let mut started = wbConst(wb, 0)
+	let bits = nodeBits(n)
+	for i in 0..bits {
+		let sh = wbConst(wb, bits-1-i)
+		let bit = wbBin(wb, mir.BAnd, wbBin(wb, mir.BShr, tL, sh), one)
+		let mid = wbBin(wb, mir.BAdd, lo, wbBin(wb, mir.BDiv, wbBin(wb, mir.BSub, hi, lo), two))
+		let right = wbBin(wb, mir.BAnd, started, bit)
+		let left = wbBin(wb, mir.BAnd, started, wbBin(wb, mir.BSub, one, bit))
+		let lo2 = wbBin(wb, mir.BAdd, lo, wbBin(wb, mir.BMul, right, wbBin(wb, mir.BSub, mid, lo)))
+		let hi2 = wbBin(wb, mir.BSub, hi, wbBin(wb, mir.BMul, left, wbBin(wb, mir.BSub, hi, mid)))
+		started = wbBin(wb, mir.BOr, started, bit)
+		lo = lo2
+		hi = hi2
+	}
+	(lo, hi)
+}
+
+// nodeBits is the bit count of the deepest node the halving of n cases
+// reaches: a range of one case is at depth ceil(log2 n), its node below
+// 2^(depth+1).
+func nodeBits(n int) int {
+	let mut depth = 0
+	for (1 << depth) < n {
+		depth = depth + 1
+	}
+	depth + 1
+}
+
+// nodeRange is the case range [lo, hi) of node t of the halving tree over
+// n cases: node 1 is [0, n), and node t's children 2t and 2t+1 are the left
+// half [lo, mid) and the right half [mid, hi), mid = lo + (hi - lo) / 2.
+func nodeRange(n int, t int) (int, int) {
+	let mut top = 0
+	for (t >> (top + 1)) > 0 {
+		top = top + 1
+	}
+	let mut lo = 0
+	let mut hi = n
+	for i in 0..top {
+		let mid = lo + (hi-lo)/2
+		if (t>>(top-1-i))&1 == 1 {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	(lo, hi)
+}
+
 // ClassifyEmitRefusal normalizes an emit.NotEmitted refusal; before E3 links
 // calls and the runtime, link and E3 refusals report "no link".
 func ClassifyEmitRefusal(op string, why string) string {
@@ -219,7 +303,7 @@ func ClassifyEmitRefusal(op string, why string) string {
 
 // RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Linked
 // (using rt for freestanding runtime objects, or empty for unlinked) and runs
-// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound.
+// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound (judgeNodes).
 func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	let (wrapped, wrapErr) = WrapForNative(p, lawFi, cases)
 	if wrapErr != "" {
@@ -229,42 +313,7 @@ func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir
 	case emit.NotEmitted as ne:
 		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
 	}
-	if tmpDir == "" {
-		return NativeResult{Status: NativeRefused, Why: "no link", FailCase: -1}
-	}
-	fs.Writes.MkdirAll(tmpDir) catch {
-	case fs.Denied | fs.Failed:
-		return NativeResult{Status: NativeRefused, Why: "native: cannot make \(tmpDir)", FailCase: -1}
-	}
-	let binPath = tmpDir + "/" + binTag
-	fs.Writes.WriteFileMode(binPath, image.Text(), nativeExeMode) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return NativeResult{Status: NativeRefused, Why: "native: cannot write \(binPath)", FailCase: -1}
-	}
-	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", binPath}).WithEnv("PATH", "/usr/bin:/bin")) catch {
-	case exec.NotFound | exec.Denied | exec.Failed:
-		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
-	}
-	unlinkBin(binPath)
-	if r.Status == 0 && r.Stderr == "" {
-		let raw = strings.TrimSpace(r.Stdout)
-		if raw == "0" {
-			return NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
-		}
-		let k = strconv.Atoi(raw) catch {
-		case strconv.Malformed | strconv.OutOfRange:
-			return NativeResult{Status: NativeDisagree, Why: "native returned unexpected output: \(raw)", FailCase: -1}
-		}
-		if k >= 1 && k <= cases.Len() {
-			return NativeResult{Status: NativeDisagree, Why: "native returned false while interp returned true", FailCase: k - 1}
-		}
-		return NativeResult{Status: NativeDisagree, Why: "native returned out-of-range case index \(k)", FailCase: -1}
-	}
-	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		let first, _ = strings.CutOrAll(r.Stderr, "\n")
-		return NativeResult{Status: NativeDisagree, Why: "native defect: " + first, FailCase: -1}
-	}
-	NativeResult{Status: NativeDisagree, Why: "native exit \(r.Status): " + strings.TrimSpace(r.Stderr), FailCase: -1}
+	runImage(image.Text(), cases.Len(), []SometimesSite{}, false, tmpDir, binTag)
 }
 
 func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
@@ -273,6 +322,12 @@ func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt
 	case emit.NotEmitted as ne:
 		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
 	}
+	runImage(image.Text(), casesLen, sites, true, tmpDir, binTag)
+}
+
+// runImage writes a wrapped law's executable to tmpDir/binTag, judges its
+// n cases (judgeNodes), and removes it.
+func runImage(text string, n int, sites []SometimesSite, counted bool, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	if tmpDir == "" {
 		return NativeResult{Status: NativeRefused, Why: "no link", FailCase: -1}
 	}
@@ -281,51 +336,280 @@ func execAndJudgeRC(wrapped mir.Program, casesLen int, sites []SometimesSite, rt
 		return NativeResult{Status: NativeRefused, Why: "native: cannot make \(tmpDir)", FailCase: -1}
 	}
 	let binPath = tmpDir + "/" + binTag
-	fs.Writes.WriteFileMode(binPath, image.Text(), nativeExeMode) catch {
+	fs.Writes.WriteFileMode(binPath, text, nativeExeMode) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return NativeResult{Status: NativeRefused, Why: "native: cannot write \(binPath)", FailCase: -1}
 	}
-	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", binPath}).WithEnv("PATH", "/usr/bin:/bin")) catch {
-	case exec.NotFound | exec.Denied | exec.Failed:
-		return NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}
-	}
+	let (res, _) = judgeNodes(binPath, n, sites, counted)
 	unlinkBin(binPath)
+	res
+}
+
+// nodeCommand runs node t of a wrapped law's executable (WrapForNative's
+// argc: t - 1 arguments) under the 256 MiB address-space and 10 s CPU bound.
+func nodeCommand(binPath string, t int) exec.Command {
+	let mut args = []string{"--as=268435456", "--cpu=10", "--", binPath}
+	for _ in 1..t {
+		args = args.Append("x")
+	}
+	exec.New("/usr/bin/prlimit", args).WithEnv("PATH", "/usr/bin:/bin")
+}
+
+let nodeHolds = 0
+let nodeFalse = 1
+let nodeDies = 2
+let nodeFinal = 3
+
+// nodeOutcome is one process's end: its cases held (Missed: the mask of
+// sometimes sites none of them hit), case Case was false, it died before a
+// verdict (Res: the death as the run's result), or Res is the run's verdict.
+type nodeOutcome {
+	Kind   int,
+	Case   int,
+	Missed int,
+	Res    NativeResult,
+}
+
+// classifyNode reads one process's exit as WrapForNative and
+// WrapForNativeWithSometimes write it: 0 holds, i + 1 for a false case i,
+// -(1 + mask) for the sometimes sites none of its cases hit; the counted
+// tier's leak line is a verdict; any other exit (out of memory, a kill by
+// the bound, a defect) is a death.
+func classifyNode(r exec.Result, n int, counted bool) nodeOutcome {
+	let who = if counted { "rc native" } else { "native" }
+	let bad = if counted { NativeCrash } else { NativeDisagree }
+	let none = NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
 	if r.Status == 0 && r.Stderr == "" {
 		let raw = strings.TrimSpace(r.Stdout)
-		if raw == "0" {
-			return NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
-		}
 		let k = strconv.Atoi(raw) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return NativeResult{Status: NativeCrash, Why: "rc native returned unexpected output: \(raw)", FailCase: -1}
+			return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: bad, Why: "\(who) returned unexpected output: \(raw)", FailCase: -1}}
 		}
-		if k >= 1 && k <= casesLen {
-			return NativeResult{Status: NativeCrash, Why: "rc native returned false while interp returned true", FailCase: k - 1}
+		if k == 0 {
+			return nodeOutcome{Kind: nodeHolds, Case: -1, Missed: 0, Res: none}
+		}
+		if k >= 1 && k <= n {
+			return nodeOutcome{Kind: nodeFalse, Case: k - 1, Missed: 0, Res: NativeResult{Status: bad, Why: "\(who) returned false while interp returned true", FailCase: k - 1}}
 		}
 		if k < 0 {
-			let sIdx = -k - 1
-			if sIdx >= 0 && sIdx < sites.Len() {
-				let s = sites[sIdx]
-				return NativeResult{Status: NativeCrash, Why: "\(s.Site): sometimes \(s.Expr) was never true across \(casesLen) cases", FailCase: -1}
-			}
-			return NativeResult{Status: NativeCrash, Why: "rc native sometimes site \(sIdx) was never true across \(casesLen) cases", FailCase: -1}
+			return nodeOutcome{Kind: nodeHolds, Case: -1, Missed: -k - 1, Res: none}
 		}
-		return NativeResult{Status: NativeCrash, Why: "rc native returned out-of-range case index \(k)", FailCase: -1}
+		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: bad, Why: "\(who) returned out-of-range case index \(k)", FailCase: -1}}
 	}
 	let trimmedFirst, _ = strings.CutOrAll(strings.TrimSpace(r.Stderr), "\n")
 	let rawFirst, _ = strings.CutOrAll(r.Stderr, "\n")
-	if r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
-		return NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}
+	if counted && r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
+		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}}
 	}
-	if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
-		return NativeResult{Status: NativeCrash, Why: "rc native defect: " + rawFirst, FailCase: -1}
+	let why = if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
+		"\(who) defect: " + rawFirst
+	} else if counted {
+		"rc native exit \(r.Status): " + trimmedFirst
+	} else {
+		"native exit \(r.Status): " + strings.TrimSpace(r.Stderr)
 	}
-	NativeResult{Status: NativeCrash, Why: "rc native exit \(r.Status): " + trimmedFirst, FailCase: -1}
+	nodeOutcome{Kind: nodeDies, Case: -1, Missed: 0, Res: NativeResult{Status: bad, Why: why, FailCase: -1}}
+}
+
+// judgeNodes runs a wrapped law's n cases and judges them. The whole run is
+// one process (node 1). A process that dies before its verdict (out of
+// memory under the bound, a kill, a defect) judges nothing: its range runs
+// again as its two halves (nodes 2t and 2t+1), each in a fresh process, left
+// first, until every case has run to a verdict or one case alone dies; that
+// case is the result, with its index. The first false or dying case in case
+// order is the one reported, as one process over every case would. A sometimes
+// site fails when no process's cases hit it. It returns the nodes it ran, in
+// order.
+func judgeNodes(binPath string, n int, sites []SometimesSite, counted bool) (NativeResult, []int) needs exec.Runner {
+	let who = if counted { "rc native" } else { "native" }
+	let bad = if counted { NativeCrash } else { NativeDisagree }
+	let mut todo = []int{1}
+	let mut ran = []int{}
+	let mut missed = -1
+	for todo.Len() > 0 {
+		let t = todo[todo.Len()-1]
+		todo = todo[:todo.Len()-1]
+		ran = ran.Append(t)
+		let r = exec.Runner.Run(nodeCommand(binPath, t)) catch {
+		case exec.NotFound | exec.Denied | exec.Failed:
+			return (NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}, ran)
+		}
+		let o = classifyNode(r, n, counted)
+		if o.Kind == nodeHolds {
+			missed = missed & o.Missed
+		} else if o.Kind == nodeDies {
+			let (lo, hi) = nodeRange(n, t)
+			if hi-lo <= 1 {
+				return (NativeResult{..o.Res, FailCase: if hi-lo == 1 { lo } else { -1 }}, ran)
+			}
+			todo = todo.Append(2*t + 1).Append(2 * t)
+		} else {
+			return (o.Res, ran)
+		}
+	}
+	if missed != 0 {
+		let mut s = 0
+		for (missed>>s)&1 == 0 {
+			s = s + 1
+		}
+		if s < sites.Len() {
+			return (NativeResult{Status: bad, Why: "\(sites[s].Site): sometimes \(sites[s].Expr) was never true across \(n) cases", FailCase: -1}, ran)
+		}
+		return (NativeResult{Status: bad, Why: "\(who) sometimes site \(s) was never true across \(n) cases", FailCase: -1}, ran)
+	}
+	(NativeResult{Status: NativeHolds, Why: "", FailCase: -1}, ran)
+}
+
+// JudgeNodesSplitsLikeOneRun: for a law run whose cases each need memory a
+// process never frees (splitModel), judgeNodes gives the verdict one process
+// with no bound would give: the first false or alone-too-large case in case
+// order, with its index, else the first sometimes site no case hit, else
+// holds. Every case runs exactly once in a process that ends in a verdict
+// (the ranges of those processes follow each other from case 0), and a run
+// that fits is one process.
+law JudgeNodesSplitsLikeOneRun(seed int) {
+	let m = drawSplitModel(seed)
+	let n = m.Weight.Len()
+	let bin = "/law/bin"
+	let mut results = Map[string, exec.Result]{}
+	for t in 1..(4*n + 4) {
+		let (lo, hi) = splitRange(n, t)
+		results[exec.Key(nodeCommand(bin, t))] = splitProcess(m, lo, hi)
+	}
+	let mut sites = []SometimesSite{}
+	for s in 0..m.Sites {
+		sites = sites.Append(SometimesSite{Site: "s\(s)", Expr: "e"})
+	}
+	let (res, ran) = with context { exec.Runner: exec.Script{Results: results} } {
+		judgeNodes(bin, n, sites, false)
+	}
+	let mut want = NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
+	let mut hit = 0
+	let mut decided = false
+	for i in 0..n {
+		if decided {
+			break
+		}
+		if m.Weight[i] > m.Bound {
+			want = NativeResult{Status: NativeDisagree, Why: "native exit 2: fatal error: runtime: out of memory", FailCase: i}
+			decided = true
+		} else if m.False[i] {
+			want = NativeResult{Status: NativeDisagree, Why: "native returned false while interp returned true", FailCase: i}
+			decided = true
+		} else {
+			hit = hit | m.Hits[i]
+		}
+	}
+	let missed = splitMissed(m.Sites, hit)
+	if !decided && missed != 0 {
+		let mut s = 0
+		for (missed>>s)&1 == 0 {
+			s = s + 1
+		}
+		want = NativeResult{Status: NativeDisagree, Why: "s\(s): sometimes e was never true across \(n) cases", FailCase: -1}
+	}
+	if res.Status != want.Status || res.Why != want.Why || res.FailCase != want.FailCase {
+		return false
+	}
+	if splitProcess(m, 0, n).Status == 0 && ran.Len() != 1 {
+		return false
+	}
+	let mut next = 0
+	let mut lastLo = 0
+	for t in ran {
+		let (lo, hi) = splitRange(n, t)
+		if splitProcess(m, lo, hi).Status != 0 && hi-lo > 1 {
+			continue
+		}
+		if lo != next {
+			return false
+		}
+		lastLo = lo
+		next = hi
+	}
+	if want.FailCase >= 0 {
+		return lastLo <= want.FailCase && want.FailCase < next
+	}
+	next == n
+}
+
+// splitModel is the reference law run of JudgeNodesSplitsLikeOneRun: case i
+// needs Weight[i] that its process never frees, is false when False[i], and
+// hits the sometimes sites in the mask Hits[i] (of Sites sites); a process
+// dies once the weights of the cases it ran pass Bound.
+type splitModel {
+	Weight []int,
+	False  []bool,
+	Hits   []int,
+	Bound  int,
+	Sites  int,
+}
+
+func splitNext(x int) int { (x*1103515245 + 12345) % 2147483648 }
+
+func splitDraw(x int, k int) int { (x / 65536) % k }
+
+func drawSplitModel(seed int) splitModel {
+	let mut x = splitNext((seed%2147483648 + 2147483648) % 2147483648)
+	let n = splitDraw(x, 24)
+	x = splitNext(x)
+	let bound = 1 + splitDraw(x, 50)
+	x = splitNext(x)
+	let sites = 2 * splitDraw(x, 2)
+	let mut m = splitModel{Weight: []int{}, False: []bool{}, Hits: []int{}, Bound: bound, Sites: sites}
+	for _ in 0..n {
+		x = splitNext(x)
+		let mut w = splitDraw(x, bound+1)
+		x = splitNext(x)
+		if splitDraw(x, 12) == 0 {
+			w = bound + 1 + splitDraw(x, 10)
+		}
+		x = splitNext(x)
+		m.False = m.False.Append(splitDraw(x, 16) == 0)
+		x = splitNext(x)
+		m.Hits = m.Hits.Append(if sites == 0 { 0 } else { splitDraw(x, 4) })
+		m.Weight = m.Weight.Append(w)
+	}
+	m
+}
+
+// splitRange is node t's range, by the halving's definition.
+func splitRange(n int, t int) (int, int) {
+	if t <= 1 {
+		return (0, n)
+	}
+	let (lo, hi) = splitRange(n, t/2)
+	let mid = lo + (hi-lo)/2
+	if t%2 == 0 { (lo, mid) } else { (mid, hi) }
+}
+
+func splitMissed(sites int, hit int) int {
+	let all = (1 << sites) - 1
+	all - (all & hit)
+}
+
+// splitProcess is one process over the cases [lo, hi) of m, as
+// WrapForNativeWithSometimes's binary under the bound ends.
+func splitProcess(m splitModel, lo int, hi int) exec.Result {
+	let mut used = 0
+	let mut hit = 0
+	for i in lo..hi {
+		used = used + m.Weight[i]
+		if used > m.Bound {
+			return exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: runtime: out of memory\n"}
+		}
+		if m.False[i] {
+			return exec.Result{Status: 0, Stdout: "\(i + 1)\n", Stderr: ""}
+		}
+		hit = hit | m.Hits[i]
+	}
+	let missed = splitMissed(m.Sites, hit)
+	exec.Result{Status: 0, Stdout: if missed == 0 { "0\n" } else { "\(-(1 + missed))\n" }, Stderr: ""}
 }
 
 // RunNativeRC compiles p's law lawFi over cases through rc.Insert and
 // emit.LinkedRC(..., rt, true) with live-block leak checking enabled, and runs
-// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound.
+// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound (judgeNodes).
 func RunNativeRC(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	let (wrapped, wrapErr) = WrapForNative(p, lawFi, cases)
 	if wrapErr != "" {
@@ -336,7 +620,7 @@ func RunNativeRC(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpD
 
 // WrapForNativeMatchesInterpAndVerifies: WrapForNative emits SSA-verifiable
 // mir whose Main(1) returns 0 when every case holds and (i + 1) at the first
-// failing case i.
+// failing case i, and whose Main(t) runs only node t's cases (nodeRange).
 law WrapForNativeMatchesInterpAndVerifies() {
 	let tab = mir.NewTable()
 	let lawFn = mir.Func{
@@ -363,7 +647,13 @@ law WrapForNativeMatchesInterpAndVerifies() {
 	let r1 = interp.Call(&m1, ssaPass.Entry, []interp.V{interp.IntV(1)})
 	let mut m2 = interp.New(ssaFail, 100000)
 	let r2 = interp.Call(&m2, ssaFail.Entry, []interp.V{interp.IntV(1)})
-	r1.Kind == interp.RValue && r1.V.N == 0 && r2.Kind == interp.RValue && r2.V.N == 2
+	let mut nodes = []int{}
+	for t in []int{2, 3, 6, 7} {
+		let mut m = interp.New(ssaFail, 100000)
+		let r = interp.Call(&m, ssaFail.Entry, []interp.V{interp.IntV(t)})
+		nodes = nodes.Append(if r.Kind == interp.RValue { r.V.N } else { -1 })
+	}
+	r1.Kind == interp.RValue && r1.V.N == 0 && r2.Kind == interp.RValue && r2.V.N == 2 && nodes == []int{0, 2, 2, 0}
 }
 
 // ClassifyEmitRefusalReportsNoLink: link and E3 call-ABI refusals report

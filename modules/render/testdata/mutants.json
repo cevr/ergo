@@ -1,0 +1,124 @@
+{
+  "about": "Mutants of modules/render, each killed by the law beside the code it changes (wf10 RENDER-W1-SLICE).",
+  "mutants": [
+    {
+      "name": "render-scene-codec-too-shallow",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/scene/scene.ergo",
+      "decl": "wire",
+      "from": "MaxDepth: 64",
+      "to": "MaxDepth: 3",
+      "rule": "A scene with nodes nests deeper than 3: its own text must decode.",
+      "anchor": {
+        "tests": [
+          "modules/render/scene:law:RoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/render/scene:law:RoundTrip"
+      ]
+    },
+    {
+      "name": "render-raster-frame-extra-row",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/raster/raster.ergo",
+      "decl": "Render",
+      "from": "raster.NewFrame(w, h)",
+      "to": "raster.NewFrame(w, h+1)",
+      "rule": "A render is a w by h frame: 4*w*h bytes.",
+      "anchor": {
+        "tests": [
+          "modules/render/raster:law:Renderer.PureDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/raster:law:Renderer.PureDeterministic"
+      ]
+    },
+    {
+      "name": "render-raster-size-unguarded",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/raster/raster.ergo",
+      "decl": "Render",
+      "from": "if w < 1 || h < 1 || w > MaxSide",
+      "to": "if w > MaxSide",
+      "rule": "A side below 1 fails InvalidSize, never a frame.",
+      "anchor": {
+        "tests": [
+          "modules/render/raster:law:Renderer.RejectsNonPositiveSize"
+        ]
+      },
+      "killers": [
+        "modules/render/raster:law:Renderer.RejectsNonPositiveSize"
+      ]
+    },
+    {
+      "name": "render-query-hit-ignores-clip",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/query/query.ergo",
+      "decl": "hit",
+      "from": "t = hit(c.Children, scene.Cut(c.Bounds, clip), x, y, t)",
+      "to": "t = hit(c.Children, clip, x, y, t)",
+      "rule": "A clip group hides its children outside its bounds, in the pixels and so in HitTest.",
+      "anchor": {
+        "tests": [
+          "modules/render/query:law:HitAgreesWithPaint"
+        ]
+      },
+      "killers": [
+        "modules/render/query:law:HitAgreesWithPaint"
+      ]
+    },
+    {
+      "name": "render-query-first-not-topmost",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/query/query.ergo",
+      "decl": "hit",
+      "from": "if f.Color.A > 0 &&",
+      "to": "if t == option.None && f.Color.A > 0 &&",
+      "rule": "The last fill painted at a pixel is the one seen there.",
+      "anchor": {
+        "tests": [
+          "modules/render/query:law:HitAgreesWithPaint"
+        ]
+      },
+      "killers": [
+        "modules/render/query:law:HitAgreesWithPaint"
+      ]
+    },
+    {
+      "name": "render-query-transparent-hits",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/query/query.ergo",
+      "decl": "hit",
+      "from": "if f.Color.A > 0 && x",
+      "to": "if x",
+      "rule": "A fully transparent fill paints nothing, so it is never hit.",
+      "anchor": {
+        "tests": [
+          "modules/render/query:law:HitAgreesWithPaint"
+        ]
+      },
+      "killers": [
+        "modules/render/query:law:HitAgreesWithPaint"
+      ]
+    },
+    {
+      "name": "render-raster-children-unclipped",
+      "origin": "wf10 RENDER-W1-SLICE",
+      "file": "modules/render/raster/raster.ergo",
+      "decl": "lower",
+      "from": "let r = scene.Cut(c.Bounds, frame)\n\t\t\tuiscene.Clip(",
+      "to": "let r = frame\n\t\t\tuiscene.Clip(",
+      "rule": "CpuRef clips a group's children to its bounds, as HitTest cuts them.",
+      "anchor": {
+        "tests": [
+          "modules/render/query:law:HitAgreesWithPaint"
+        ]
+      },
+      "killers": [
+        "modules/render/query:law:HitAgreesWithPaint"
+      ]
+    }
+  ]
+}

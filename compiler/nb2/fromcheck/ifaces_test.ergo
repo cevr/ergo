@@ -27,6 +27,14 @@ func genericRunsAsPlain(n int) bool {
 	g != option.None && g == p
 }
 
+// GenericOpIsItsInstance: a value of a generic operation type's instance
+// (Gen[int]) is called as a value of the operation type that spells the
+// instance's signatures (Plain) is: one program through either runs on
+// the interpreter to one value, for any argument.
+law GenericOpIsItsInstance(n int) {
+	genericRunsAsPlain(n % 100)
+}
+
 // lowered is, for the one-file package src, the operations of its
 // interface types (each one's name and mir signature) and the int its
 // Main(n) gives on the interpreter; none when it does not check, lower or

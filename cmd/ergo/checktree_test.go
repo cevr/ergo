@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -97,6 +98,36 @@ var treeEdits = []treeEdit{
 		name := genprogram.Name(r.IntN(len(p.Packages)-1)) + "/tests.ergo"
 		f[name] += "\ntest Added {\n\tassert Sum0(Make0(2)) >= 0\n}\n"
 	}},
+}
+
+// treeHasSiteReason is whether a check answer holds an obligation whose
+// reason names a site (treeSiteText), which a kept answer would print where
+// the site was: the even seed's base holds one (TestCheckTreeAnswersByTokens).
+func treeHasSiteReason(out []byte) bool {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var env report.CheckEnvelope
+		if len(line) == 0 || json.Unmarshal(line, &env) != nil || env.Evaluation == nil {
+			continue
+		}
+		for _, o := range env.Evaluation.Obligations {
+			if treeSiteText().MatchString(o.Reason) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// treeRefusedForASite is whether one of why's entries is the site rule's
+// refusal (treeEntryOf): the even seed's base must be refused by it, not by
+// the module-folder rule a replay path meets first (ws0-keeps-site-reasons).
+func treeRefusedForASite(why []string) bool {
+	for _, w := range why {
+		if strings.HasSuffix(w, "a reason that names a site") {
+			return true
+		}
+	}
+	return false
 }
 
 // treeReached is the index of the k-th package the last package's file
@@ -225,11 +256,16 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 		p.Files[pkgFile(last)] += "\n// TotalIsNeverNegative is a law, whose verdict the store keeps.\nlaw TotalIsNeverNegative(n int) {\n\tTotal(n % 3 + 3) >= 0\n}\n"
 		p.Files["quiet/quiet.ergo"] = fmt.Sprintf("import %[1]s/%[2]s\n\n// Q has no test: its evaluation holds no obligation.\nfunc Q() int {\n\tlen(%[2]s.Make0(0))\n}\n", p.Module, unread)
 		if seed%2 == 0 {
-			// A package let whose initializer calls Go: check time skips
-			// the package's obligations with a reason that names the let's
-			// site (eval's siteText).
+			// A package let whose initializer calls Go that check time has
+			// no native for: it skips the package's obligations with a
+			// reason that names the let's site (eval's siteText), which a
+			// layout edit moves, so the answer is never kept
+			// (ws0-keeps-site-reasons). The call must stay one check-time
+			// evaluation does not run: a native it gains (nb2's
+			// sha256.Hasher made sha256.New one) stops the skip, and the
+			// premise check below names this fixture.
 			src := p.Files[pkgFile(sub)]
-			p.Files[pkgFile(sub)] = strings.Replace(src, "\nimport strings\n", "\nimport strings\nimport sha256\n", 1) + "\n// Digest is a hasher of Go's.\nlet Digest = sha256.New()\n"
+			p.Files[pkgFile(sub)] = strings.Replace(src, "\nimport strings\n", "\nimport strings\nimport go math\n", 1) + "\n// Gamma is Go's gamma, which check time never runs.\nlet Gamma = math.Gamma(5.0)\n"
 		}
 		dir := t.TempDir()
 		writeFiles(t, dir, p.Files)
@@ -248,7 +284,8 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 				// Kept by either run: the first keeps the packages whose
 				// evaluation stored no verdict.
 				cutKept := map[string]bool{}
-				for range 2 {
+				var base treeRun
+				for i := range 2 {
 					unkept = nil
 					treeCutKept = func(path string, obligations bool) { cutKept[path] = obligations }
 					r := runCheckTree(t, pattern, false)
@@ -256,10 +293,24 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 					if r.err != nil {
 						t.Fatalf("seed %d: the base does not check: %v\n%s", seed, r.err, r.out)
 					}
+					if i == 0 {
+						base = r
+					}
 				}
 				before := treeFingerprints(t, pattern)
 				// An even seed's base has a reason that names a site, which
-				// a layout edit moves: it is never kept.
+				// a layout edit moves: it is never kept, and the site rule is
+				// what refuses it (an answer that names its module's folder,
+				// as a replay does, is refused by a later rule that would
+				// hide this one: ws0-keeps-site-reasons). The reason is the
+				// fixture's, so the premise is read from the answer, not
+				// assumed: a call the evaluator gains silently ends it.
+				if seed%2 == 0 && !treeHasSiteReason(base.out) {
+					t.Fatalf("seed %d, %s: the base holds no reason that names a site; the fixture's Go let is now evaluated at check time; pick another", seed, pattern)
+				}
+				if seed%2 == 0 && !treeRefusedForASite(unkept) {
+					t.Fatalf("seed %d, %s: the base is unkept for %q; the even seed's answer must be refused for naming a site (the fixture's Go let is now evaluated at check time; pick another)", seed, pattern, unkept)
+				}
 				kept := len(unkept) == 0
 				if kept == (seed%2 == 0) {
 					t.Fatalf("seed %d, %s: the base kept %v; reasons %q", seed, pattern, kept, unkept)
