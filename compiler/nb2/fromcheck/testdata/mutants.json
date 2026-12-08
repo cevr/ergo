@@ -13,6 +13,30 @@
     ]
   },
   "mutants": [
+    {
+      "name": "cell-provider-narrow-forwards",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/fromcheck/caps.ergo",
+      "decl": "toIface",
+      "from": "return try narrowIface(pb, fb, l, c)",
+      "to": "return refuse(\"interface: narrowing\")",
+      "rule": "An interface value converted to an operation type it includes is lowered (narrowIface), as Go converts an interface to one its method set covers; refusing it leaves every such conversion (json.Text to prelude.Writer) unlowered.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-narrow-calls-op",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/fromcheck/caps.ergo",
+      "decl": "forwarder",
+      "from": "let call = mir.Ins{..ins(mir.OIfaceCall, v, recv, -1, -1), Xs: xs, S: op}",
+      "to": "let call = mir.Ins{..ins(mir.OIfaceCall, v, recv, -1, -1), Xs: []int{}, S: op}",
+      "rule": "A forwarder passes its parameters on to the operation of the value it narrows.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
     {"name":"fromcheck-acquire-registers-nothing","origin":"wf10 NB2-FRONT-CORE fs HostRoot head","file":"compiler/nb2/fromcheck/externs.ergo","decl":"externFunc","from":"\t\t\tregisterExit(&fb, try releaseOf(pb, &fb, row.Acquire, result, v))","to":"\t\t\tlet _ = try releaseOf(pb, &fb, row.Acquire, result, v)","rule":"An acquire row registers its release with the caller's exit: a root returned out of the acquiring function is closed (Go's FSOpenRoot registers on its caller's frame). nb2agree's fsroot natively; measured killed 2026-12-03.","killers":["command:nb2agree"]},
     {"name":"fromcheck-acquire-releases-at-callee-return","origin":"wf10 NB2-FRONT-CORE fs HostRoot head","file":"compiler/nb2/fromcheck/externs.ergo","decl":"externFunc","from":"\t\t\tregisterExit(&fb, try releaseOf(pb, &fb, row.Acquire, result, v))","to":"\t\t\temit(&fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: \"ergo_exit_enter\"})\n\t\t\tregisterExit(&fb, try releaseOf(pb, &fb, row.Acquire, result, v))\n\t\t\temit(&fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: \"ergo_exit_leave\"})","rule":"An acquire row's release runs at the acquiring caller's exit, not at the extern's own return: the caller reads through the root it opened. nb2agree's fsroot natively; measured killed 2026-12-03.","killers":["command:nb2agree"]},
     {"name":"fromcheck-alias-reexport-calls-itself","origin":"wf10 NB2-FRONT-CORE kinds head","file":"compiler/nb2/fromcheck/calls.ergo","decl":"calleeOf","from":"\tif target != \"\" && callsOwnName(cd, cd.K.Fns[fi], target) {","to":"\tif target != \"\" && false {","rule":"A call of an ergo:alias re-export whose body calls its own name is refused until the checker resolves it to the prelude's (ask 34): lowered as resolved it calls itself (hostalarms: native SIGSEGV, exit 139, measured).","killers":["command:nb2agree"],"gap":"not-run-crunch"},

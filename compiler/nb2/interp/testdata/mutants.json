@@ -14,6 +14,42 @@
   },
   "mutants": [
     {
+      "name": "cell-provider-plain-writes-back",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "cellBack",
+      "from": "m.cells[c] = r.Muts[0]",
+      "to": "m.cells[c] = m.cells[c]",
+      "rule": "The plain interpreter writes the receiver a mut operation ended with into the interface value's cell, after its value and failure exits.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-rc-writes-back",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "takeRC",
+      "from": "es[0] = r.muts[0]",
+      "to": "es[0] = es[0]",
+      "rule": "The counted interpreter writes the receiver a mut operation ended with back into the interface cell's elems[0], which calleeRC moved out.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-rc-moves-receiver",
+      "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
+      "file": "compiler/nb2/interp/seq.ergo",
+      "decl": "calleeRC",
+      "from": "vs = vs.Append(if mutRecv(h.p.Funcs, fnIdx) { cc.elems[0] } else {",
+      "to": "vs = vs.Append(if false { cc.elems[0] } else {",
+      "rule": "A mut receiver moves from the interface cell to the callee: a dup is a count the write-back never drops.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
       "name": "interp-mut-writeback-skipped-on-failure",
       "origin": "wf10 NB2-FRONT-CORE r2",
       "file": "compiler/nb2/interp/core.ergo",
