@@ -208,7 +208,7 @@ func scenario() [][]string {
 		[]string{"unit-plan", "--command-id", "c15", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u2", "--law", "NextHolds", "--round", "1", "--phase", "implement"},
 		[]string{"edge-add", "--command-id", "c16", "--actor", "root", "--repo", "ergo", "--run", "pin", "--subject", "u2", "--on", "unit", "--ref", "u1", "--until", "landed", "--why", "reads u1", "--next", "start u2"},
 		[]string{"edge-meet", "--command-id", "c17", "--actor", "root", "--repo", "ergo", "--run", "pin", "--on", "wake", "--ref", "w1"},
-		[]string{"edge-list", "--input-json", "{\"repo\":\"ergo\",\"run\":\"pin\",\"subject\":\"u2\",\"open\":false}"},
+		[]string{"edge-list", "--repo", "ergo", "--run", "pin", "--subject", "u2", "--open-json", "false"},
 		[]string{"unit-landed-observed", "--command-id", "c18", "--actor", "root", "--repo", "ergo", "--run", "pin", "--id", "u2", "--head", "h2", "--commit", "m2"},
 		[]string{"run-set", "--command-id", "c19", "--actor", "root", "--repo", "ergo", "--run", "pin", "--goal", "pin the surface", "--plan", "u1, then u2"},
 		[]string{"run-plan", "--repo", "ergo", "--run", "pin"},
