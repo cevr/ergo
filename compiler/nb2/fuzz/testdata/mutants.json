@@ -260,6 +260,16 @@
       "to": "\tlet enabled = false\n\t(if enabled { decl }",
       "rule": "srcGenUnsigned emits '&' masks over narrowed signed-to-unsigned conversion chains (uint64(uint32(int64Expr)) & mask and uint32(uint16(int32Expr)) & mask) over negative and high-bit inputs.",
       "killers": ["compiler/nb2/fuzz:law:SrcGenUnsignedDrawsNarrowedSignedMask"]
+    },
+    {
+      "name": "nb2-fuzz-batch-unbatched",
+      "origin": "wf10 NB2-FUZZ-TEST-COST r1",
+      "file": "compiler/nb2/fuzz/unsigned_test.ergo",
+      "decl": "unsignedBatchSize",
+      "from": "let unsignedBatchSize = 36",
+      "to": "let unsignedBatchSize = 1",
+      "rule": "UnsignedValuesAgreeWithGoOnEveryTier compiles and runs all 36 seeds in one batched module so FuzzWorkCountsHold stays within StdLoads <= 2 and BinaryRuns <= 26.",
+      "killers": ["compiler/nb2/fuzz:law:fuzzWorkGuard.FuzzWorkCountsHold"]
     }
   ]
 }

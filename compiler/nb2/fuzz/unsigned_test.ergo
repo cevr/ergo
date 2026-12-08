@@ -8,8 +8,11 @@ import compiler/syntax
 import exec
 import fs
 import fstest
+import option
 import os
 import strings
+
+let unsignedBatchSize = 36
 
 let onUnsignedHost = context needs os.TestAmbient {
 	fs.Files:          fs.NewTestHost(),
@@ -19,68 +22,255 @@ let onUnsignedHost = context needs os.TestAmbient {
 	modcheck.Expander: contentmap.Expanding,
 }
 
-// unsignedProgram is SrcGen("unsigned", seed) written to a module of its
-// own and lowered by nb2.
-func unsignedProgram(seed int, src string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Writes | fs.Files | modcheck.Expander {
-	let dir = "unsigned\(seed)"
-	fs.Writes.MkdirAll(dir) catch {
-	case _:
-		return fromcheck.Refused{Why: "mkdir \(dir)"}
+func isIdentStart(b byte) bool {
+	(b >= byte(65) && b <= byte(90)) || (b >= byte(97) && b <= byte(122)) || b == byte(95)
+}
+
+func isIdentCont(b byte) bool {
+	isIdentStart(b) || (b >= byte(48) && b <= byte(57))
+}
+
+func unsignedRenameMap(seed int) Map[string, string] {
+	let mut m = Map[string, string]{}
+	m = m.Put("Main", "s\(seed)_Main")
+	m = m.Put("groupNarrowMask", "s\(seed)_groupNarrowMask")
+	for sfx in []string{"By", "U8", "U16", "U32", "U64", "U"} {
+		for tp in []string{"Rec", "Un", "No", "Has"} {
+			let name = tp + sfx
+			m = m.Put(name, "S\(seed)_"+name)
+		}
+		for fn in []string{"id", "arg", "group"} {
+			let name = fn + sfx
+			m = m.Put(name, "s\(seed)_"+name)
+		}
 	}
-	fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\n") catch {
-	case _:
-		return fromcheck.Refused{Why: "write \(dir)/ergo.mod"}
+	m
+}
+
+func prefixUnsignedSeed(seed int, src string) string {
+	let names = unsignedRenameMap(seed)
+	let mut b = strings.NewBuilder()
+	let n = src.Len()
+	let mut i = 0
+	for i < n {
+		let ch = src[i]
+		if ch == byte(47) && i+1 < n && src[i+1] == byte(47) {
+			let start = i
+			for i < n && src[i] != byte(10) {
+				i = i + 1
+			}
+			b.WriteString(src[start:i])
+			continue
+		}
+		if isIdentStart(ch) {
+			let start = i
+			i = i + 1
+			for i < n && isIdentCont(src[i]) {
+				i = i + 1
+			}
+			let ident = src[start:i]
+			match names.Get(ident) {
+			case option.Some as rep:
+				b.WriteString(rep.Value)
+			case option.None:
+				b.WriteString(ident)
+			}
+			continue
+		}
+		b.WriteByte(ch)
+		i = i + 1
 	}
-	fs.Writes.WriteFile(dir+"/prog.ergo", src) catch {
-	case _:
-		return fromcheck.Refused{Why: "write \(dir)/prog.ergo"}
+	b.String()
+}
+
+func buildUnsignedBatchSource(seeds []int) string {
+	if seeds.Len() == 1 {
+		return SrcGen("unsigned", seeds[0])
 	}
-	try nb2.Compile(dir, "", []string{"."}, "prog", "Main")
+	let mut b = strings.NewBuilder()
+	let mut calls = []string{}
+	for seed in seeds {
+		b.WriteString(prefixUnsignedSeed(seed, SrcGen("unsigned", seed)))
+		b.WriteByte(byte(10))
+		calls = calls.Append("s\(seed)_Main(argc)")
+	}
+	b.WriteString("func Main(argc int) string {\n\t")
+	b.WriteString(strings.Join(calls, " + \"\\n\" + "))
+	b.WriteString("\n}\n")
+	b.String()
+}
+
+// unsignedBatchProgram compiles a single-seed or multi-seed "unsigned" module
+// in memory with one nb2.Compile call.
+func unsignedBatchProgram(seeds []int) mir.Program fails fromcheck.Refused | nb2.CheckFailed {
+	let src = buildUnsignedBatchSource(seeds)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch { case fs.Denied | fs.Failed: return fromcheck.Refused{"mkdir /ws"} }
+	mem.WriteFile("/ws/ergo.mod", "module prog\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return fromcheck.Refused{"write /ws/ergo.mod"} }
+	mem.WriteFile("/ws/prog.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return fromcheck.Refused{"write /ws/prog.ergo"} }
+	recordStdLoad()
+	with context { fs.Files: mem, modcheck.Expander: contentmap.Expanding } {
+		try nb2.Compile("/ws", "", []string{"."}, "prog", "Main")
+	}
+}
+
+func runUnsignedInterpBatch(p mir.Program) Outcome {
+	let mut m = interp.New(p, 5000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(1)})
+	let out = m.Out.String()
+	if r.Kind == interp.RValue {
+		return Outcome{Kind: interp.RValue, Value: "\"" + r.V.S + "\"", Fail: -1, Msg: "", Out: out}
+	}
+	if r.Kind == interp.RFail {
+		return Outcome{Kind: interp.RFail, Value: "\(r.V.N)", Fail: r.Fail, Msg: "", Out: out}
+	}
+	Outcome{Kind: interp.RDefect, Value: "", Fail: -1, Msg: r.Msg, Out: out}
+}
+
+func splitQuotedLines(o Outcome) (bool, []string) {
+	if o.Kind != interp.RValue || o.Out != "" || o.Value.Len() < 2 {
+		return (false, []string{})
+	}
+	let inner = o.Value[1 : o.Value.Len()-1]
+	(true, strings.Split(inner, "\n"))
+}
+
+func tierLinesMatch(o Outcome, seeds []int) bool {
+	let (ok, lines) = splitQuotedLines(o)
+	if !ok || lines.Len() != seeds.Len() {
+		return false
+	}
+	for i, seed in seeds {
+		if lines[i] != UnsignedWant(seed) {
+			return false
+		}
+	}
+	true
+}
+
+func checkSingleUnsignedSeed(seed int, rt [][]byte) string needs fs.Writes | exec.Runner | os.Self {
+	let src = SrcGen("unsigned", seed)
+	let want = Outcome{Kind: interp.RValue, Value: "\"" + UnsignedWant(seed) + "\"", Fail: -1, Msg: "", Out: ""}
+	let p = unsignedBatchProgram([]int{seed}) catch {
+	case fromcheck.Refused as r:
+		return "FOUND unsigned seed=\(seed): nb2 refused: \(r.Why)\n"
+	case nb2.CheckFailed as c:
+		return "FOUND unsigned seed=\(seed): refused by the checker: \(nb2.FindingLine(c.Findings[0]))\n"
+	}
+	recordBinaryRun()
+	let nOut = RunNativeLinked(p, rt)
+	recordBinaryRun()
+	let rcOut = RunNativeLinkedRC(p, rt, true)
+	let tiers = []Outcome{RunInterp(p), nOut, rcOut}
+	let mut ok = true
+	for o in tiers {
+		ok = ok && o.Kind == want.Kind && o.Value == want.Value && o.Out == ""
+	}
+	if ok {
+		return ""
+	}
+	"FOUND unsigned seed=\(seed)\n--- source\n\(src)--- go route (reference)\n\(FormatOutcome(want))\n--- interp\n\(FormatOutcome(tiers[0]))\n--- native\n\(FormatOutcome(tiers[1]))\n--- rc native\n\(FormatOutcome(tiers[2]))\n--- replay: (cd compiler && ../bin/ergo test --fresh ./nb2/fuzz -k UnsignedValuesAgreeWithGoOnEveryTier); on the Go route itself: sh compiler/nb2/nb2srcgen.sh OUT 36 (program sgunsigned\(seed))\n"
+}
+
+func runUnsignedBatched() string needs fs.Writes | exec.Runner | os.Self {
+	let rt = PrebuiltRuntime()
+	let mut bad = ""
+	let mut start = 0
+	for start < 36 {
+		let mut end = start + unsignedBatchSize
+		if end > 36 {
+			end = 36
+		}
+		let mut seeds = []int{}
+		for s in start..end {
+			seeds = seeds.Append(s)
+		}
+		let mut compiled = true
+		let mut failMsg = ""
+		let p = unsignedBatchProgram(seeds) catch {
+		case fromcheck.Refused as r:
+			compiled = false
+			failMsg = "nb2 refused: \(r.Why)"
+			mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+		case nb2.CheckFailed as c:
+			compiled = false
+			failMsg = "refused by the checker: \(nb2.FindingLine(c.Findings[0]))"
+			mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+		}
+		if !compiled {
+			if seeds.Len() == 1 {
+				bad = bad + "FOUND unsigned seed=\(seeds[0]): \(failMsg)\n"
+			} else {
+				for seed in seeds {
+					let msg = checkSingleUnsignedSeed(seed, rt)
+					if msg != "" {
+						bad = bad + msg
+					}
+				}
+			}
+			start = end
+			continue
+		}
+		let iOut = runUnsignedInterpBatch(p)
+		recordBinaryRun()
+		let nOut = RunNativeLinked(p, rt)
+		recordBinaryRun()
+		let rcOut = RunNativeLinkedRC(p, rt, true)
+		if tierLinesMatch(iOut, seeds) && tierLinesMatch(nOut, seeds) && tierLinesMatch(rcOut, seeds) {
+			start = end
+			continue
+		}
+		if seeds.Len() == 1 {
+			let seed = seeds[0]
+			if bad != "" {
+				bad = bad + "FOUND unsigned seed=\(seed)\n"
+			} else {
+				let want = Outcome{Kind: interp.RValue, Value: "\"" + UnsignedWant(seed) + "\"", Fail: -1, Msg: "", Out: ""}
+				let src = SrcGen("unsigned", seed)
+				bad = "FOUND unsigned seed=\(seed)\n--- source\n\(src)--- go route (reference)\n\(FormatOutcome(want))\n--- interp\n\(FormatOutcome(iOut))\n--- native\n\(FormatOutcome(nOut))\n--- rc native\n\(FormatOutcome(rcOut))\n--- replay: (cd compiler && ../bin/ergo test --fresh ./nb2/fuzz -k UnsignedValuesAgreeWithGoOnEveryTier); on the Go route itself: sh compiler/nb2/nb2srcgen.sh OUT 36 (program sgunsigned\(seed))\n"
+			}
+		} else {
+			for seed in seeds {
+				let msg = checkSingleUnsignedSeed(seed, rt)
+				if msg != "" {
+					if bad != "" {
+						bad = bad + "FOUND unsigned seed=\(seed)\n"
+					} else {
+						bad = msg
+					}
+				}
+			}
+		}
+		start = end
+	}
+	bad
+}
+
+func ensureUnsignedChecked() string needs fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.unsignedDone {
+		return st.unsignedReport
+	}
+	let rep = runUnsignedBatched()
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, unsignedDone: true, unsignedReport: rep})
+	rep
 }
 
 // UnsignedValuesAgreeWithGoOnEveryTier: on 36 seeds of the "unsigned"
 // template (every unsigned type at every pair of top bit, zero, one,
 // maximum and random values, loaded from a local, a slice element, a
 // record field, a tuple field, a union payload, a map key and value, a
-// closure capture, a call argument and a result), the interpreter, the
-// native executable and the counted native executable return the Go
-// route's result. A failing seed prints its source, every tier's outcome
-// and the replay commands.
+// closure capture, a call argument and a result), batched into one module,
+// the interpreter, the native executable and the counted native executable
+// return the Go route's result. A failing seed prints its source, every
+// tier's outcome and the replay commands.
 test UnsignedValuesAgreeWithGoOnEveryTier {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let rt = PrebuiltRuntime()
-	let report = with onUnsignedHost {
-		let mut bad = ""
-		for seed in 0..36 {
-			let src = SrcGen("unsigned", seed)
-			let want = Outcome{Kind: interp.RValue, Value: "\"" + UnsignedWant(seed) + "\"", Fail: -1, Msg: "", Out: ""}
-			let p = unsignedProgram(seed, src) catch {
-			case fromcheck.Refused as r:
-				bad = bad + "FOUND unsigned seed=\(seed): nb2 refused: \(r.Why)\n"
-				continue
-			case nb2.CheckFailed as c:
-				bad = bad + "FOUND unsigned seed=\(seed): refused by the checker: \(nb2.FindingLine(c.Findings[0]))\n"
-				continue
-			}
-			let tiers = []Outcome{RunInterp(p), RunNativeLinked(p, rt), RunNativeLinkedRC(p, rt, true)}
-			let mut ok = true
-			for o in tiers {
-				ok = ok && o.Kind == want.Kind && o.Value == want.Value && o.Out == ""
-			}
-			if ok {
-				continue
-			}
-			if bad != "" {
-				bad = bad + "FOUND unsigned seed=\(seed)\n"
-				continue
-			}
-			bad = "FOUND unsigned seed=\(seed)\n--- source\n\(src)--- go route (reference)\n\(FormatOutcome(want))\n--- interp\n\(FormatOutcome(tiers[0]))\n--- native\n\(FormatOutcome(tiers[1]))\n--- rc native\n\(FormatOutcome(tiers[2]))\n--- replay: (cd compiler && ../bin/ergo test --fresh ./nb2/fuzz -k UnsignedValuesAgreeWithGoOnEveryTier); on the Go route itself: sh compiler/nb2/nb2srcgen.sh OUT 36 (program sgunsigned\(seed))\n"
-		}
-		bad
-	}
+	let report = with onUnsignedHost { ensureUnsignedChecked() }
 	assert report == ""
 }
 

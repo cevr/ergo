@@ -1,10 +1,17 @@
 import compiler/nativert
+import compiler/nb2/emit
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nb2/rc
 import exec
 import fs
+import option
 import os
+import slices
 import strings
+import sync
+
+let nativeBatchSize = 100
 
 let onNativeHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -13,29 +20,692 @@ let onNativeHost = context needs os.TestAmbient {
 	os.Self:     os.NewTestHost(),
 }
 
+type fuzzWorkState {
+	stdLoads        int,
+	runtimeCompiles int,
+	binaryRuns      int,
+	unsignedDone    bool,
+	unsignedReport  string,
+	rtReady         bool,
+	rt              [][]byte,
+	rtErr           string,
+	nativeDone      bool,
+	nativeSum       NativeSummary,
+	nativeRC100Done bool,
+	rc100LeakOut    Outcome,
+	rc100OkOut      Outcome,
+	nativeRCDone    bool,
+	nativeRCSum     NativeSummary,
+	lawsDone        bool,
+	lawsSum         LawSweepSummary,
+	globalsDone     bool,
+	globalsSum      NativeSummary,
+	globalsRCDone   bool,
+	globalsRCSum    NativeSummary,
+}
+
+let fuzzWork = sync.NewRef(fuzzWorkState{
+	stdLoads:        0,
+	runtimeCompiles: 0,
+	binaryRuns:      0,
+	unsignedDone:    false,
+	unsignedReport:  "",
+	rtReady:         false,
+	rt:              [][]byte{},
+	rtErr:           "",
+	nativeDone:      false,
+	nativeSum:       NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}},
+	nativeRC100Done: false,
+	rc100LeakOut:    Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "", Out: ""},
+	rc100OkOut:      Outcome{Kind: RRefused, Value: "", Fail: -1, Msg: "", Out: ""},
+	nativeRCDone:    false,
+	nativeRCSum:     NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}},
+	lawsDone:        false,
+	lawsSum:         LawSweepSummary{Total: 0, InterpPassed: 0, NativeJudged: 0, NativeAgreed: 0, NativeRefused: 0, Disagreed: 0, Findings: []string{}},
+	globalsDone:     false,
+	globalsSum:      NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}},
+	globalsRCDone:   false,
+	globalsRCSum:    NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}},
+})
+
+func recordStdLoad() {
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, stdLoads: cur.stdLoads + 1})
+}
+
+func recordBinaryRun() {
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, binaryRuns: cur.binaryRuns + 1})
+}
+
+func ensureCompiledRuntime() ([][]byte, string) needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.rtReady {
+		return (st.rt, st.rtErr)
+	}
+	let mut err = ""
+	let rt = nativert.CompileRuntime() catch {
+	case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
+		err = "failed to compile nativert freestanding runtime"
+		[][]byte{}
+	}
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, runtimeCompiles: cur.runtimeCompiles + 1, rtReady: true, rt: rt, rtErr: err})
+	(rt, err)
+}
+
+type batchEntry {
+	seed int,
+	prog mir.Program,
+	want Outcome,
+}
+
+func remapType(tab mut mir.Table, srcTab mir.Table, tid int, tmap mut []int) int {
+	if tid < 0 {
+		return -1
+	}
+	if tid < 4 {
+		(*tmap)[tid] = tid
+		return tid
+	}
+	if (*tmap)[tid] >= 0 {
+		return (*tmap)[tid]
+	}
+	let ty = srcTab.Types[tid]
+	let mut fs = []mir.Field{}
+	for f in ty.Fields {
+		fs = fs.Append(mir.Field{Name: f.Name, T: remapType(tab, srcTab, f.T, tmap), Off: f.Off})
+	}
+	let mut vs = []int{}
+	for v in ty.Variants {
+		vs = vs.Append(remapType(tab, srcTab, v, tmap))
+	}
+	let mut ps = []int{}
+	for p in ty.Params {
+		ps = ps.Append(remapType(tab, srcTab, p, tmap))
+	}
+	let elem = remapType(tab, srcTab, ty.Elem, tmap)
+	let val = remapType(tab, srcTab, ty.Value, tmap)
+	let nid = mir.Intern(tab, mir.Type{
+		Kind:       ty.Kind,
+		Name:       ty.Name,
+		Size:       ty.Size,
+		Align:      ty.Align,
+		Width:      ty.Width,
+		Fields:     fs,
+		Variants:   vs,
+		PayloadOff: 0,
+		Elem:       elem,
+		Value:      val,
+		Params:     ps,
+		Desc:       ty.Desc,
+		Key:        ty.Key,
+	})
+	(*tmap)[tid] = nid
+	nid
+}
+
+func remapFunc(f mir.Func, tmap []int, fnBase int, strBase int, globBase int, prefix string) mir.Func {
+	let mut locals = []int{}
+	for lt in f.Locals {
+		locals = locals.Append(if lt >= 0 && lt < tmap.Len() { tmap[lt] } else { lt })
+	}
+	let mut failTys = []int{}
+	for ft in f.Fails {
+		failTys = failTys.Append(if ft >= 0 && ft < tmap.Len() { tmap[ft] } else { ft })
+	}
+	let res = if f.Result >= 0 && f.Result < tmap.Len() { tmap[f.Result] } else { f.Result }
+	let mut code = []mir.Ins{}
+	for ins in f.Code {
+		let op = ins.Op
+		let mut a = ins.A
+		let mut k = ins.K
+		if op == mir.OCall || op == mir.OFuncRef || op == mir.OClosure {
+			a = fnBase + ins.A
+		} else if op == mir.OStr || op == mir.ODefect {
+			a = strBase + ins.A
+		} else if op == mir.OGlobal || op == mir.OSetGlobal {
+			a = globBase + ins.A
+		} else if op == mir.OTypeDesc || op == mir.OIfaceIs {
+			if ins.K >= 0 && ins.K < tmap.Len() {
+				k = tmap[ins.K]
+			}
+		} else if op == mir.OConv && ins.B == 1 {
+			k = strBase + ins.K
+		}
+		code = code.Append(mir.Ins{..ins, A: a, K: k})
+	}
+	mir.Func{
+		..mir.NewFunc(prefix+f.Name, f.Params, locals, res, failTys, code, f.Labels),
+		MutArgs:      slices.Clone(f.MutArgs),
+		ByLayout:     f.ByLayout,
+		BorrowedArgs: slices.Clone(f.BorrowedArgs),
+	}
+}
+
+func appendStr(strs mut []string, s string) int {
+	*strs = (*strs).Append(s)
+	(*strs).Len() - 1
+}
+
+func buildValueCheckFunc(seed int, entryIdx int, entryParams int, entryResult int, strs mut []string) mir.Func {
+	let nlIdx = appendStr(strs, "\n")
+	let pfxIdx = appendStr(strs, "V:\(seed):")
+	// Locals: 0=argc, 1=res(entryResult), 2=resStr(string), 3=fd1(int), 4=pfx(string), 5=nl(string), 6=wtmp(int)
+	let locals = []int{mir.TInt, entryResult, mir.TString, mir.TInt, mir.TString, mir.TString, mir.TInt}
+	let callArgs = if entryParams == 1 { []int{0} } else { []int{} }
+	let mut code = []mir.Ins{
+		mir.Ins{..insOf(mir.OCall, 1, entryIdx, -1, -1), Xs: callArgs},
+	}
+	if entryResult == mir.TInt {
+		code = code.Append(mir.Ins{..insOf(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "itoa"})
+	} else {
+		code = code.Append(insOf(mir.OMove, 2, 1, -1, -1))
+	}
+	code = code.Concat([]mir.Ins{
+		mir.Ins{..insOf(mir.OConst, 3, -1, -1, -1), K: 1},
+		insOf(mir.OStr, 4, pfxIdx, -1, -1),
+		insOf(mir.OStr, 5, nlIdx, -1, -1),
+		mir.Ins{..insOf(mir.OExt, 6, -1, -1, -1), Xs: []int{3, 4}, S: "ergo_sys_write"},
+		mir.Ins{..insOf(mir.OExt, 6, -1, -1, -1), Xs: []int{3, 2}, S: "ergo_sys_write"},
+		mir.Ins{..insOf(mir.OExt, 6, -1, -1, -1), Xs: []int{3, 5}, S: "ergo_sys_write"},
+		insOf(mir.ORet, -1, -1, -1, -1),
+	})
+	mir.Func{..mir.NewFunc("batch.val_\(seed)", 1, locals, mir.TUnit, []int{}, code, 0), MutArgs: []bool{false}}
+}
+
+func buildDefectCheckFunc(seed int, entryIdx int, entryParams int, entryResult int, refIntTy int, strs mut []string) mir.Func {
+	let tagIdx = appendStr(strs, "D:\(seed):")
+	let errIdx = appendStr(strs, "E:\(seed):fork\n")
+	let nlIdx = appendStr(strs, "\n")
+	// Locals:
+	//  0: argc (TInt)
+	//  1: status (TInt, pinned via OLocalRef)
+	//  2: statusRef (KRef[TInt])
+	//  3: zero (TInt)
+	//  4: sysClone (TInt)
+	//  5: sigchld (TInt)
+	//  6: pid (TInt)
+	//  7: isChild (TBool)
+	//  8: negPid (TBool)
+	//  9: fd1 (TInt)
+	// 10: fd2 (TInt)
+	// 11: tagStr (TString)
+	// 12: errStr (TString)
+	// 13: nlStr (TString)
+	// 14: seedRes (entryResult)
+	// 15: sysWait4 (TInt)
+	// 16: wpid (TInt)
+	// 17: stVal (TInt)
+	// 18: mask (TInt)
+	// 19: masked (TInt)
+	// 20: stText (TString)
+	// 21: dPrefix (TString)
+	// 22: wtmp (TInt)
+	let locals = []int{
+		mir.TInt, mir.TInt, refIntTy, mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		mir.TBool, mir.TBool, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TString,
+		entryResult, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt,
+	}
+	let callArgs = if entryParams == 1 { []int{0} } else { []int{} }
+	// Labels: 0=child, 1=notChild, 2=forkErr, 3=parent
+	let code = []mir.Ins{
+		mir.Ins{..insOf(mir.OConst, 3, -1, -1, -1), K: 0},
+		insOf(mir.OLocalRef, 2, 1, -1, -1),
+		insOf(mir.ORefStore, -1, 2, 3, -1),
+		mir.Ins{..insOf(mir.OConst, 4, -1, -1, -1), K: 56},
+		mir.Ins{..insOf(mir.OConst, 5, -1, -1, -1), K: 17},
+		mir.Ins{..insOf(mir.OExt, 6, -1, -1, -1), Xs: []int{4, 5, 3, 3, 3, 3, 3}, S: "ergo_sys_call6"},
+		insOf(mir.OBin, 7, 6, 3, mir.BEq),
+		insOf(mir.OBranch, -1, 7, 0, 1),
+		insOf(mir.OLabel, -1, 0, -1, -1),
+		mir.Ins{..insOf(mir.OConst, 10, -1, -1, -1), K: 2},
+		insOf(mir.OStr, 11, tagIdx, -1, -1),
+		mir.Ins{..insOf(mir.OExt, 22, -1, -1, -1), Xs: []int{10, 11}, S: "ergo_sys_write"},
+		mir.Ins{..insOf(mir.OCall, 14, entryIdx, -1, -1), Xs: callArgs},
+		mir.Ins{..insOf(mir.OExt, -1, -1, -1, -1), Xs: []int{3}, S: "ergo_sys_exit"},
+		insOf(mir.ORet, -1, -1, -1, -1),
+		insOf(mir.OLabel, -1, 1, -1, -1),
+		insOf(mir.OBin, 8, 6, 3, mir.BLt),
+		insOf(mir.OBranch, -1, 8, 2, 3),
+		insOf(mir.OLabel, -1, 2, -1, -1),
+		mir.Ins{..insOf(mir.OConst, 9, -1, -1, -1), K: 1},
+		insOf(mir.OStr, 12, errIdx, -1, -1),
+		mir.Ins{..insOf(mir.OExt, 22, -1, -1, -1), Xs: []int{9, 12}, S: "ergo_sys_write"},
+		insOf(mir.ORet, -1, -1, -1, -1),
+		insOf(mir.OLabel, -1, 3, -1, -1),
+		mir.Ins{..insOf(mir.OConst, 15, -1, -1, -1), K: 61},
+		mir.Ins{..insOf(mir.OExt, 16, -1, -1, -1), Xs: []int{15, 6, 2, 3, 3, 3, 3}, S: "ergo_sys_call6"},
+		insOf(mir.ORefLoad, 17, 2, -1, -1),
+		mir.Ins{..insOf(mir.OConst, 10, -1, -1, -1), K: 2},
+		insOf(mir.OStr, 13, nlIdx, -1, -1),
+		mir.Ins{..insOf(mir.OExt, 22, -1, -1, -1), Xs: []int{10, 13}, S: "ergo_sys_write"},
+		mir.Ins{..insOf(mir.OConst, 18, -1, -1, -1), K: 65535},
+		insOf(mir.OBin, 19, 17, 18, mir.BAnd),
+		mir.Ins{..insOf(mir.OExt, 20, -1, -1, -1), Xs: []int{19}, S: "itoa"},
+		mir.Ins{..insOf(mir.OConst, 9, -1, -1, -1), K: 1},
+		insOf(mir.OStr, 21, tagIdx, -1, -1),
+		mir.Ins{..insOf(mir.OExt, 22, -1, -1, -1), Xs: []int{9, 21}, S: "ergo_sys_write"},
+		mir.Ins{..insOf(mir.OExt, 22, -1, -1, -1), Xs: []int{9, 20}, S: "ergo_sys_write"},
+		mir.Ins{..insOf(mir.OExt, 22, -1, -1, -1), Xs: []int{9, 13}, S: "ergo_sys_write"},
+		insOf(mir.ORet, -1, -1, -1, -1),
+	}
+	mir.Func{..mir.NewFunc("batch.def_\(seed)", 1, locals, mir.TUnit, []int{}, code, 4), MutArgs: []bool{false}}
+}
+
+func buildBatchProgram(entries []batchEntry) mir.Program {
+	let mut tab = mir.NewTable()
+	let refIntTy = mir.RefOf(&tab, mir.TInt)
+	let mut funcs = []mir.Func{}
+	let mut strs = []string{}
+	let mut globals = []int{}
+	let mut inits = []int{}
+	let mut checkFns = []int{}
+	for entry in entries {
+		let p = entry.prog
+		let mut tmap = slices.Repeat([]int{-1}, p.Types.Types.Len())
+		for ti in 0..p.Types.Types.Len() {
+			let _ = remapType(&tab, p.Types, ti, &tmap)
+		}
+		let strBase = strs.Len()
+		for s in p.Strs {
+			strs = strs.Append(s)
+		}
+		let fnBase = funcs.Len()
+		let globBase = globals.Len()
+		for gt in p.Globals {
+			globals = globals.Append(if gt >= 0 && gt < tmap.Len() { tmap[gt] } else { gt })
+		}
+		for ini in p.Inits {
+			inits = inits.Append(fnBase + ini)
+		}
+		for f in p.Funcs {
+			funcs = funcs.Append(remapFunc(f, tmap, fnBase, strBase, globBase, "s\(entry.seed)."))
+		}
+		let ef = p.Funcs[p.Entry]
+		let eRes = if ef.Result >= 0 && ef.Result < tmap.Len() { tmap[ef.Result] } else { ef.Result }
+		let eIdx = fnBase + p.Entry
+		let chk = if entry.want.Kind == interp.RDefect {
+			buildDefectCheckFunc(entry.seed, eIdx, ef.Params, eRes, refIntTy, &strs)
+		} else {
+			buildValueCheckFunc(entry.seed, eIdx, ef.Params, eRes, &strs)
+		}
+		funcs = funcs.Append(chk)
+		checkFns = checkFns.Append(funcs.Len() - 1)
+	}
+	let mut mcode = []mir.Ins{mir.Ins{..insOf(mir.OConst, 0, -1, -1, -1), K: 1}}
+	for cfi in checkFns {
+		mcode = mcode.Append(mir.Ins{..insOf(mir.OCall, -1, cfi, -1, -1), Xs: []int{0}})
+	}
+	mcode = mcode.Append(insOf(mir.ORet, -1, -1, -1, -1))
+	funcs = funcs.Append(mir.Func{..mir.NewFunc("batch.main", 0, []int{mir.TInt}, mir.TUnit, []int{}, mcode, 0), MutArgs: []bool{}})
+	mir.Program{Types: tab, Funcs: funcs, Strs: strs, Entry: funcs.Len() - 1, Globals: globals, Inits: inits}
+}
+
+func runBatchedImage(image []byte) (int, string, string) needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return (-1, "", "native: no test home dir")
+	}
+	let binName = "nb2_fuzz_batch"
+	fs.Writes.WriteFileMode(binName, image.Text(), nativeBinMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (-1, "", "native: cannot write executable")
+	}
+	recordBinaryRun()
+	let r = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=5", "--", dir + "/" + binName}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		unlinkBin(binName)
+		return (-1, "", "native: failed to execute")
+	}
+	unlinkBin(binName)
+	(r.Status, r.Stdout, r.Stderr)
+}
+
+func parseTaggedLines(text string, tag string) Map[int, string] {
+	let mut out = Map[int, string]{}
+	if text == "" {
+		return out
+	}
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, tag) {
+			continue
+		}
+		let rest = line[tag.Len():line.Len()]
+		let colon = strings.Index(rest, ":")
+		if colon <= 0 {
+			continue
+		}
+		let seed = parseDecInt(rest[0:colon])
+		if seed >= 0 {
+			out = out.Put(seed, rest[colon+1:rest.Len()])
+		}
+	}
+	out
+}
+
+func parseDecInt(s string) int {
+	if s.Len() == 0 {
+		return -1
+	}
+	let mut v = 0
+	for i in 0..s.Len() {
+		let b = s[i]
+		if b < byte(48) || b > byte(57) {
+			return -1
+		}
+		v = v*10 + int(b-byte(48))
+	}
+	v
+}
+
+func expectedBatchVal(entry batchEntry) string {
+	let resTy = entry.prog.Types.Types[entry.prog.Funcs[entry.prog.Entry].Result]
+	if resTy.Kind == mir.KString && entry.want.Value.Len() >= 2 {
+		return entry.want.Value[1 : entry.want.Value.Len()-1]
+	}
+	entry.want.Value
+}
+
+func runSingleFallback(entry batchEntry, rt [][]byte, rcMode bool, label string, useShrink bool) (int, int, int, int, string) needs fs.Writes | exec.Runner | os.Self {
+	recordBinaryRun()
+	let b = if rcMode { RunNativeLinkedRC(entry.prog, rt, true) } else { RunNativeLinked(entry.prog, rt) }
+	if b.Kind == RRefused {
+		return (0, 0, 1, 0, "")
+	}
+	if SameOutcome(entry.want, b) {
+		return (1, 1, 0, 0, "")
+	}
+	if !useShrink {
+		return (1, 0, 0, 1, "FOUND \(label) seed=\(entry.seed) ops=\(CountOps(entry.prog)) interp=\(FormatOutcome(entry.want)) native=\(FormatOutcome(b))")
+	}
+	let shrunk = Shrink(entry.prog, func(cand mir.Program) bool needs fs.Writes | exec.Runner | os.Self {
+		if rcMode && rcPreErr(cand) != "" {
+			return false
+		}
+		let ca = RunInterp(cand)
+		if IsStepBudgetExhausted(ca) || (ca.Kind == interp.RDefect && !IsNamedDefect(ca.Msg)) {
+			return false
+		}
+		recordBinaryRun()
+		let cb = if rcMode { RunNativeLinkedRC(cand, rt, true) } else { RunNativeLinked(cand, rt) }
+		cb.Kind != RRefused && !SameOutcome(ca, cb)
+	})
+	let sa = RunInterp(shrunk)
+	recordBinaryRun()
+	let sb = if rcMode { RunNativeLinkedRC(shrunk, rt, true) } else { RunNativeLinked(shrunk, rt) }
+	let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(shrunk)), "\n", " ; ")
+	(1, 0, 0, 1, "FOUND \(label) seed=\(entry.seed) shrunk_ops=\(CountOps(shrunk)) interp=\(FormatOutcome(sa)) native=\(FormatOutcome(sb)) mir=\"\(oneLine)\"")
+}
+
+func runBatchEntries(entries []batchEntry, rt [][]byte, rcMode bool, label string, useShrink bool) (int, int, int, int, []string) needs fs.Writes | exec.Runner | os.Self {
+	if entries.Len() == 0 {
+		return (0, 0, 0, 0, []string{})
+	}
+	let bp = buildBatchProgram(entries)
+	let mut emitOk = true
+	let img = if rcMode {
+		let rcp = rc.Insert(bp)
+		emit.LinkedRC(rcp, rt, true) catch {
+		case emit.NotEmitted:
+			emitOk = false
+			[]byte{}
+		}
+	} else {
+		emit.Linked(bp, rt) catch {
+		case emit.NotEmitted:
+			emitOk = false
+			[]byte{}
+		}
+	}
+	if emitOk {
+		let (status, stdout, stderr) = runBatchedImage(img)
+		if status == 0 {
+			let vals = parseTaggedLines(stdout, "V:")
+			let dstats = parseTaggedLines(stdout, "D:")
+			let dmsgs = parseTaggedLines(stderr, "D:")
+			let mut allOk = true
+			for entry in entries {
+				if entry.want.Kind == interp.RValue {
+					match vals.Get(entry.seed) {
+					case option.Some as got:
+						if got.Value != expectedBatchVal(entry) {
+							allOk = false
+						}
+					case option.None:
+						allOk = false
+					}
+				} else {
+					match dstats.Get(entry.seed) {
+					case option.Some as st:
+						if st.Value != "512" {
+							allOk = false
+						}
+					case option.None:
+						allOk = false
+					}
+					match dmsgs.Get(entry.seed) {
+					case option.Some as dm:
+						if !sameDefectMsg(entry.want.Msg, dm.Value) {
+							allOk = false
+						}
+					case option.None:
+						allOk = false
+					}
+				}
+			}
+			if allOk {
+				return (entries.Len(), entries.Len(), 0, 0, []string{})
+			}
+		}
+	}
+	let mut judged = 0
+	let mut agreed = 0
+	let mut refused = 0
+	let mut disagreed = 0
+	let mut findings = []string{}
+	for entry in entries {
+		let (j, ag, rf, dis, msg) = runSingleFallback(entry, rt, rcMode, label, findings.Len() == 0 && useShrink)
+		judged = judged + j
+		agreed = agreed + ag
+		refused = refused + rf
+		disagreed = disagreed + dis
+		if msg != "" {
+			findings = findings.Append(msg)
+		}
+	}
+	(judged, agreed, refused, disagreed, findings)
+}
+
+func runBatchedSeedSweep(count int, rt [][]byte, rcMode bool, globals bool, label string) NativeSummary needs fs.Writes | exec.Runner | os.Self {
+	let mut judged = 0
+	let mut agreed = 0
+	let mut refused = 0
+	let mut disagreed = 0
+	let mut findings = []string{}
+	let mut start = 0
+	for start < count {
+		let mut end = start + nativeBatchSize
+		if end > count {
+			end = count
+		}
+		let mut batch = []batchEntry{}
+		for seed in start..end {
+			let size = if globals { 4 } else { 4 + (seed % 7) }
+			let p = if globals { GenGlobals(seed, 4) } else { Gen(seed, size) }
+			if rcMode {
+				let chkErr = rcPreErr(p)
+				if chkErr != "" {
+					judged = judged + 1
+					disagreed = disagreed + 1
+					findings = findings.Append("FOUND \(label).CheckRC seed=\(seed) err=\(chkErr)")
+					continue
+				}
+			}
+			let a = RunInterp(p)
+			if IsStepBudgetExhausted(a) {
+				judged = judged + 1
+				disagreed = disagreed + 1
+				if findings.Len() == 0 {
+					let oneLine = strings.ReplaceAll(strings.TrimSpace(mir.Text(p)), "\n", " ; ")
+					findings = findings.Append("FOUND \(label).StepBudget seed=\(seed) ops=\(CountOps(p)) interp=\(FormatOutcome(a)) native=skipped mir=\"\(oneLine)\"")
+				}
+				continue
+			}
+			if a.Kind == RRefused {
+				refused = refused + 1
+				continue
+			}
+			if a.Kind != interp.RValue && a.Kind != interp.RDefect {
+				let (j, ag, rf, dis, msg) = runSingleFallback(batchEntry{seed: seed, prog: p, want: a}, rt, rcMode, label, findings.Len() == 0)
+				judged = judged + j
+				agreed = agreed + ag
+				refused = refused + rf
+				disagreed = disagreed + dis
+				if msg != "" {
+					findings = findings.Append(msg)
+				}
+				continue
+			}
+			if a.Kind == interp.RValue && strings.Contains(a.Value, "\n") {
+				let (j, ag, rf, dis, msg) = runSingleFallback(batchEntry{seed: seed, prog: p, want: a}, rt, rcMode, label, findings.Len() == 0)
+				judged = judged + j
+				agreed = agreed + ag
+				refused = refused + rf
+				disagreed = disagreed + dis
+				if msg != "" {
+					findings = findings.Append(msg)
+				}
+				continue
+			}
+			batch = batch.Append(batchEntry{seed: seed, prog: p, want: a})
+		}
+		let (j, ag, rf, dis, fsBatch) = runBatchEntries(batch, rt, rcMode, label, findings.Len() == 0)
+		judged = judged + j
+		agreed = agreed + ag
+		refused = refused + rf
+		disagreed = disagreed + dis
+		for f in fsBatch {
+			findings = findings.Append(f)
+		}
+		start = end
+	}
+	NativeSummary{Total: count, Judged: judged, Agreed: agreed, Refused: refused, Disagreed: disagreed, Findings: findings}
+}
+
+func ensureNativeChecked() (NativeSummary, string) needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.nativeDone {
+		return (st.nativeSum, st.rtErr)
+	}
+	let (rt, compileErr) = ensureCompiledRuntime()
+	let sum = if compileErr != "" {
+		NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
+	} else {
+		runBatchedSeedSweep(1000, rt, false, false, "NativeLinked")
+	}
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, nativeDone: true, nativeSum: sum})
+	(sum, compileErr)
+}
+
+func ensureNativeRC100Checked() (Outcome, Outcome) needs fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.nativeRC100Done {
+		return (st.rc100LeakOut, st.rc100OkOut)
+	}
+	let rt = PrebuiltRuntime()
+	// Deliberate leak: heap string concat without rc.Insert must trip checkLeak.
+	let leakP = mir.Program{
+		Types: mir.NewTable(),
+		Funcs: []mir.Func{mir.Func{
+			..mir.NewFunc("fuzz.leak_check", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+			Code: []mir.Ins{
+				mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OBin, D: 3, A: 1, B: 2, C: int(mir.BAdd), K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OLen, D: 4, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			},
+			MutArgs: []bool{false},
+		}},
+		Strs:    []string{"leak-", "probe"},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
+	}
+	recordBinaryRun()
+	let leakOut = RunNativeLinkedRCRaw(leakP, rt, true)
+	recordBinaryRun()
+	let okOut = RunNativeLinkedRC(leakP, rt, true)
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, nativeRC100Done: true, rc100LeakOut: leakOut, rc100OkOut: okOut})
+	(leakOut, okOut)
+}
+
+func ensureNativeRCChecked() NativeSummary needs fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.nativeRCDone {
+		return st.nativeRCSum
+	}
+	let rt = PrebuiltRuntime()
+	let sum = runBatchedSeedSweep(1000, rt, true, false, "NativeLinkedRC")
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, nativeRCDone: true, nativeRCSum: sum})
+	sum
+}
+
+func ensureLawsChecked() LawSweepSummary needs fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.lawsDone {
+		return st.lawsSum
+	}
+	let sum = RunLawSweep(20)
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, lawsDone: true, lawsSum: sum, binaryRuns: cur.binaryRuns + sum.NativeJudged})
+	sum
+}
+
+func ensureGlobalsChecked() (NativeSummary, string) needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.globalsDone {
+		return (st.globalsSum, st.rtErr)
+	}
+	let (rt, compileErr) = ensureCompiledRuntime()
+	let sum = if compileErr != "" {
+		NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
+	} else {
+		runBatchedSeedSweep(100, rt, false, true, "NativeLinkedGlobals")
+	}
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, globalsDone: true, globalsSum: sum})
+	(sum, compileErr)
+}
+
+func ensureGlobalsRCChecked() NativeSummary needs fs.Writes | exec.Runner | os.Self {
+	let st = fuzzWork.Get()
+	if st.globalsRCDone {
+		return st.globalsRCSum
+	}
+	let rt = PrebuiltRuntime()
+	let sum = runBatchedSeedSweep(100, rt, true, true, "NativeLinkedRCGlobals")
+	let cur = fuzzWork.Get()
+	fuzzWork.Set(fuzzWorkState{..cur, globalsRCDone: true, globalsRCSum: sum})
+	sum
+}
+
 // NativeEmitAgreesWithInterpOn1000Seeds: runs compiler/nb2/interp against
 // compiler/nb2/emit.Linked (with compiler/nativert compiled once) on 1,000
-// generated seeds (no Go binary built; emit.Linked writes the ELF64 image in
-// process and each judged binary runs under prlimit --as=268435456). Refusals
-// count as not judged, never agreement; every judged seed must agree.
+// generated seeds in batched ELF binaries (no Go binary built; emit.Linked
+// writes ELF64 images in process and each batch runs under prlimit
+// --as=268435456). Refusals count as not judged, never agreement; every judged
+// seed must agree.
 test NativeEmitAgreesWithInterpOn1000Seeds {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let mut compileErr = ""
-	let sum = with onNativeHost {
-		let rt = nativert.CompileRuntime() catch {
-		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
-			compileErr = "failed to compile nativert freestanding runtime"
-			[][]byte{}
-		}
-		if compileErr != "" {
-			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
-		} else {
-			CompareNativeLinked(1000, rt)
-		}
-	}
+	let (sum, compileErr) = with onNativeHost { ensureNativeChecked() }
 	assert compileErr == ""
 	if sum.Findings.Len() > 0 {
 		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
@@ -44,57 +714,30 @@ test NativeEmitAgreesWithInterpOn1000Seeds {
 	assert sum.Total == 1000 && sum.Judged == 1000 && sum.Agreed == 1000 && sum.Refused == 0 && sum.Disagreed == 0
 }
 
-// NativeLinkedRCAgreesAndLeaksZeroOn100Seeds: light-set native RC check across
-// 100 generated seeds (rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true))
-// plus a negative leak check proving checkLeak traps uncounted heap blocks.
+// NativeLinkedRCAgreesAndLeaksZeroOn100Seeds: negative leak check proving
+// checkLeak traps uncounted heap blocks (RunNativeLinkedRCRaw) while
+// RunNativeLinkedRC inserts RC ops and exits with 0 live blocks (the 100-seed
+// sweep is covered as the prefix of NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds).
 test NativeLinkedRCAgreesAndLeaksZeroOn100Seeds {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let rt = PrebuiltRuntime()
-	let (sum, leakOut) = with onNativeHost {
-		let s = CompareNativeLinkedRC(100, rt)
-		// Deliberate leak: heap string concat without rc.Insert must trip checkLeak.
-		let leakP = mir.Program{
-			Types: mir.NewTable(),
-			Funcs: []mir.Func{mir.Func{
-				..mir.NewFunc("fuzz.leak_check", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
-				Code: []mir.Ins{
-					mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
-					mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
-					mir.Ins{Op: mir.OBin, D: 3, A: 1, B: 2, C: int(mir.BAdd), K: 0, F: 0.0, Xs: []int{}, S: ""},
-					mir.Ins{Op: mir.OLen, D: 4, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
-					mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
-				},
-				MutArgs: []bool{false},
-			}},
-			Strs:    []string{"leak-", "probe"},
-			Entry:   0,
-			Globals: []int{},
-			Inits:   []int{},
-		}
-		(s, RunNativeLinkedRCRaw(leakP, rt, true))
-	}
-	if sum.Findings.Len() > 0 {
-		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
-		assert report == ""
-	}
-	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed == 100 && sum.Refused == 0 && sum.Disagreed == 0
+	let (leakOut, okOut) = with onNativeHost { ensureNativeRC100Checked() }
 	assert leakOut.Kind == interp.RDefect && strings.Contains(leakOut.Msg, "fatal error: rc: live blocks at exit")
+	assert okOut.Kind == interp.RValue && okOut.Value == "10" && okOut.Out == ""
 }
 
 // NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds: runs all 1,000 generated seeds
 // through rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true) against
-// nativert's prebuilt freestanding runtime; every judged seed must agree with
-// interp and exit with 0 live blocks.
+// nativert's prebuilt freestanding runtime in batched ELF binaries; every judged
+// seed must agree with interp and exit with 0 live blocks.
 test NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let rt = PrebuiltRuntime()
-	let sum = with onNativeHost { CompareNativeLinkedRC(1000, rt) }
+	let sum = with onNativeHost { ensureNativeRCChecked() }
 	if sum.Findings.Len() > 0 {
 		let report = "judged=\(sum.Judged) agreed=\(sum.Agreed) refused=\(sum.Refused) disagreed=\(sum.Disagreed)\n" + strings.Join(sum.Findings, "\n")
 		assert report == ""
@@ -107,31 +750,20 @@ test NativeLinkedRCAgreesAndLeaksZeroOn1000Seeds {
 // RunInterp and RunNative; every program must keep its asserted law on interp
 // and agree wherever emit.Executable judges it (refusals count as not judged).
 test AdmittedLawProgramsAgreeWhenEmitted {
-	let sum = with onNativeHost { RunLawSweep(20) }
+	let sum = with onNativeHost { ensureLawsChecked() }
 	assert sum.Total == 100 && sum.InterpPassed == 100 && sum.NativeJudged == sum.NativeAgreed+sum.Disagreed && sum.NativeJudged+sum.NativeRefused == sum.InterpPassed && sum.Disagreed == 0
 }
 
 // GlobalsEmitAgreesWithInterpWhenEmitted: runs GenGlobals across 100 seeds on
-// RunInterp vs emit.Linked (with nativert compiled once); refusals count as
-// not judged, never agreement, and every judged seed must agree.
+// RunInterp vs emit.Linked (reusing the compiled nativert runtime) in one
+// batched ELF binary; refusals count as not judged, never agreement, and every
+// judged seed must agree.
 test GlobalsEmitAgreesWithInterpWhenEmitted {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let mut compileErr = ""
-	let sum = with onNativeHost {
-		let rt = nativert.CompileRuntime() catch {
-		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
-			compileErr = "failed to compile nativert freestanding runtime"
-			[][]byte{}
-		}
-		if compileErr != "" {
-			NativeSummary{Total: 0, Judged: 0, Agreed: 0, Refused: 0, Disagreed: 0, Findings: []string{}}
-		} else {
-			CompareNativeLinkedGlobals(100, rt)
-		}
-	}
+	let (sum, compileErr) = with onNativeHost { ensureGlobalsChecked() }
 	assert compileErr == ""
 	if sum.Findings.Len() > 0 {
 		assert sum.Findings[0] == ""
@@ -141,17 +773,82 @@ test GlobalsEmitAgreesWithInterpWhenEmitted {
 
 // GlobalsLinkedRCAgreesAndLeaksZeroOn100Seeds: runs GenGlobals across 100 seeds
 // through rc.Insert -> interp.CheckRC -> emit.LinkedRC(..., true) against
-// nativert's prebuilt runtime; every seed must agree with interp and end with
-// 0 live blocks at exit (including dropping counted globals).
+// nativert's prebuilt runtime in one batched ELF binary; every seed must agree
+// with interp and end with 0 live blocks at exit (including dropping counted
+// globals).
 test GlobalsLinkedRCAgreesAndLeaksZeroOn100Seeds {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let rt = PrebuiltRuntime()
-	let sum = with onNativeHost { CompareNativeLinkedRCGlobals(100, rt) }
+	let sum = with onNativeHost { ensureGlobalsRCChecked() }
 	if sum.Findings.Len() > 0 {
 		assert sum.Findings[0] == ""
 	}
 	assert sum.Total == 100 && sum.Judged == 100 && sum.Agreed == 100 && sum.Refused == 0 && sum.Disagreed == 0
+}
+
+// fuzzWorkGuard runs the batched fuzz suite under the test ambient and
+// guards its deterministic work counts via FuzzWorkCountsHold.
+type fuzzWorkGuard {
+	IsActive() bool,
+	Run() fuzzWorkState,
+
+	// FuzzWorkCountsHold guards the batched fuzz suite's deterministic work
+	// counts: StdLoads <= 2, RuntimeCompiles == 1, and BinaryRuns <= 26 (<= 24
+	// in native_test plus 2 in unsigned_test). Kills nb2-fuzz-batch-unbatched.
+	law FuzzWorkCountsHold() {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let st = Run()
+		assert st.unsignedReport == "" && st.rtErr == ""
+		assert st.nativeSum.Agreed == 1000 && st.nativeRCSum.Agreed == 1000
+		assert st.globalsSum.Agreed == 100 && st.globalsRCSum.Agreed == 100
+		assert st.lawsSum.Disagreed == 0
+		assert st.stdLoads >= 1 && st.stdLoads <= 2
+		assert st.runtimeCompiles == 1
+		if !(st.binaryRuns >= 1 && st.binaryRuns <= 26) {
+			let msg = "binaryRuns=\(st.binaryRuns) stdLoads=\(st.stdLoads) runtimeCompiles=\(st.runtimeCompiles) lawsJudged=\(st.lawsSum.NativeJudged)"
+			assert msg == ""
+		}
+		true
+	},
+}
+
+type hostFuzzWorkGuard {
+	valid  bool,
+	files  fs.Host,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements fuzzWorkGuard
+
+func IsActive(h hostFuzzWorkGuard) bool { h.valid }
+
+func Run(h hostFuzzWorkGuard) fuzzWorkState {
+	with context { fs.Files: h.files, fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		let _ = ensureUnsignedChecked()
+		let _ = ensureNativeChecked()
+		let _ = ensureNativeRC100Checked()
+		let _ = ensureNativeRCChecked()
+		let _ = ensureLawsChecked()
+		let _ = ensureGlobalsChecked()
+		let _ = ensureGlobalsRCChecked()
+	}
+	fuzzWork.Get()
+}
+
+let onFuzzGuard = context needs os.TestAmbient {
+	fuzzWorkGuard: hostFuzzWorkGuard{
+		valid:  true,
+		files:  fs.NewTestHost(),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
 }
