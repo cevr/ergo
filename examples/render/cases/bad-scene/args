@@ -1,0 +1,7 @@
+query
+--scene
+scene.json
+--size
+8x8
+--at
+1,1
