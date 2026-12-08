@@ -56,7 +56,7 @@ func schemaDocument(s string, d schemaDefs) string {
 	if d.Entries.Len() == 0 {
 		return s
 	}
-	s[0 : s.Len()-1] + ",\"$defs\":{" + strings.Join(d.Entries, ",") + "}}"
+	s[0:s.Len()-1] + ",\"$defs\":{" + strings.Join(d.Entries, ",") + "}}"
 }
 
 // schemaDefKey is the "$defs" key of the named type tid: its package's
@@ -76,7 +76,7 @@ func schemaDefKey(tp TypePool, tid uint32) string {
 // schemaDefRef is the schema that refers to the "$defs" entry key: its key
 // as a JSON pointer token (RFC 6901: ~ as ~0, / as ~1).
 func schemaDefRef(key string) string {
-	"{\"$ref\":" + JsonQuote("#/$defs/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")) + "}"
+	"{\"$ref\":" + JsonQuote("#/$defs/"+strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")) + "}"
 }
 
 func schemaObject(props []string, required []string) string {
