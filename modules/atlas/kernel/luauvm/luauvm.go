@@ -14,11 +14,54 @@ package luauvm
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../../../internal/experimental/kernelprobe/native/include
 #include <stdlib.h>
+#include <string.h>
 #include "kp_abi.h"
+
+// kpw_dup is a NUL-terminated copy of a Go string the caller frees: the Go
+// side passes strings as they are, so it needs no package unsafe.
+static char* kpw_dup(_GoString_ s) {
+	size_t n = _GoStringLen(s);
+	char* p = (char*)malloc(n + 1);
+	if (p) {
+		memcpy(p, _GoStringPtr(s), n);
+		p[n] = 0;
+	}
+	return p;
+}
+
+static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed) {
+	char* i = kpw_dup(id);
+	kp_session* s = kp_session_new(i, clock, seed);
+	free(i);
+	return s;
+}
+
+static char* kpw_start(kp_session* s, _GoString_ cell, _GoString_ code) {
+	char* c = kpw_dup(cell);
+	char* k = kpw_dup(code);
+	char* r = kp_cell_start(s, c, k);
+	free(c);
+	free(k);
+	return r;
+}
+
+static char* kpw_resume(kp_session* s, _GoString_ cell, int ok, _GoString_ value) {
+	char* c = kpw_dup(cell);
+	char* v = kpw_dup(value);
+	char* r = kp_cell_resume(s, c, ok, v);
+	free(c);
+	free(v);
+	return r;
+}
+
+static char* kpw_cut(kp_session* s, _GoString_ cell) {
+	char* c = kpw_dup(cell);
+	char* r = kp_cell_cut(s, c);
+	free(c);
+	return r;
+}
 */
 import "C"
-
-import "unsafe"
 
 // session is the process's one VM; Open makes it.
 var session *C.kp_session
@@ -40,9 +83,7 @@ func take(p *C.char) string {
 //ergo:wait none
 func Open(id string, clock int64, seed int64) {
 	Close()
-	cid := C.CString(id)
-	defer C.free(unsafe.Pointer(cid))
-	session = C.kp_session_new(cid, C.int64_t(clock), C.int64_t(seed))
+	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed))
 }
 
 // Start compiles code as the cell's chunk and runs it until it stops.
@@ -52,10 +93,7 @@ func Start(cell string, code string) string {
 	if session == nil {
 		return noSession
 	}
-	cc, cs := C.CString(cell), C.CString(code)
-	defer C.free(unsafe.Pointer(cc))
-	defer C.free(unsafe.Pointer(cs))
-	return take(C.kp_cell_start(session, cc, cs))
+	return take(C.kpw_start(session, cell, code))
 }
 
 // Resume hands the cell's open host call its result (ok) or its error text
@@ -66,14 +104,11 @@ func Resume(cell string, ok bool, value string) string {
 	if session == nil {
 		return noSession
 	}
-	cc, cv := C.CString(cell), C.CString(value)
-	defer C.free(unsafe.Pointer(cc))
-	defer C.free(unsafe.Pointer(cv))
 	flag := C.int(0)
 	if ok {
 		flag = 1
 	}
-	return take(C.kp_cell_resume(session, cc, flag, cv))
+	return take(C.kpw_resume(session, cell, flag, value))
 }
 
 // Cut drops the cell: its coroutine is never resumed.
@@ -83,9 +118,7 @@ func Cut(cell string) string {
 	if session == nil {
 		return noSession
 	}
-	cc := C.CString(cell)
-	defer C.free(unsafe.Pointer(cc))
-	return take(C.kp_cell_cut(session, cc))
+	return take(C.kpw_cut(session, cell))
 }
 
 // Close frees the VM.
