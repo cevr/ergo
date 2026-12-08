@@ -3080,13 +3080,6 @@ func CallCheckedTape(p mir.Program, fi int, args []V, steps int, tape []HostOp) 
 	callCheckedWithin(p, fi, args, steps, tape, StackSlotBound)
 }
 
-// CallCheckedHost is kept for callers outside this package that pass an
-// empty []HostFile{}; new callers pass []HostOp to CallCheckedTape.
-func CallCheckedHost(p mir.Program, fi int, args []V, steps int, files []HostFile) (Result, string, RCStats) {
-	let _ = files
-	callCheckedWithin(p, fi, args, steps, []HostOp{}, StackSlotBound)
-}
-
 // callCheckedWithin is CallCheckedTape with the live frames bound to
 // bound value slots.
 func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp, bound int) (Result, string, RCStats) {
