@@ -34,8 +34,8 @@ import (
 // The goroot is the release with the patched compile: every other entry
 // is a symbolic link to the release's own, so the go command, the linker
 // and the standard library are the release's. key digests every input of
-// the compile (ircInputs: the patch, the release, its go command and path,
-// the host, the build's environment), and the directory names the release
+// the compile (ircInputs: the patch, the release's tree by content, the
+// host, the build's environment), and the directory names the release
 // and the host (compile is a host program for every target). It appears by
 // one rename under the folder's lock, whole or not at all, with a manifest
 // that proves it and read-only. Callers keep it in the host's shared root
@@ -250,7 +250,7 @@ func (c PatchConfig) locate() (located, error) {
 	if err != nil {
 		return located{}, err
 	}
-	inputs, unknown, err := ircInputs(source, release, port.digest, os.Environ())
+	inputs, unknown, err := ircInputs(c.Cache, source, release, port.digest, os.Environ())
 	if err != nil {
 		return located{}, err
 	}
