@@ -8,98 +8,31 @@ import strings
 // homesOf is the home of each local of f as emitFunc emits it from code
 // (maskFolds' code of f, skip its dropped instructions): frameOf's slots
 // and constants, a local a call writes back on the stack (mutHomes), and
-// the block-local scalars in the registers regs (regHomes). retCalls is
+// the scalars in the registers regs (regHomes). retCalls is
 // whether f's return makes a call (retNeedsCall).
 func homesOf(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, regs []uint8, rcMode bool, retCalls bool) []Home {
 	let (homes, _) = frameOf(p.Types, f)
 	regHomes(p, f, code, skip, mutHomes(p, f, homes), regs, rcMode, retCalls)
 }
 
-// regHomes is homes with a register of regs for each local that lives
-// inside one block between two calls: a scalar (an integer or a bool of
-// 1, 2, 4 or 8 bytes), no parameter, on the stack in homes, whose first
-// mention in code writes it without reading it, whose last mention is in
-// the same block, and every instruction from the first mention to the
-// last one homeSafe admits (no call, no other write of a home register,
-// no label). Two such locals share a register only when the first's last
-// mention is at or before the second's write: each op homeSafe admits
-// reads its operands before it writes its result. A local that finds no
-// free register keeps its slot: no spilling, no splitting. One pass over
-// code and one over the locals.
+// regHomes is homes with a register of regs for each local liveRanges
+// finds may live in one across blocks (a loop counter, a value written
+// in one block and read in later ones), placed by assignIntervals: a
+// scalar no op homeSafe refuses names or outlives (no call), whose
+// interval no other local's in the same register overlaps. A local that
+// finds no register keeps its slot, whole. The return makes no call
+// (plainRet) when retCalls is false and, under rcMode, no op takes a
+// local's address.
 func regHomes(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Home, regs []uint8, rcMode bool, retCalls bool) []Home {
-	let n = f.Locals.Len()
-	if regs.Len() == 0 || n == 0 {
+	if regs.Len() == 0 || f.Locals.Len() == 0 {
 		return homes
 	}
 	let mut hasRef = false
 	for ins in code {
 		hasRef = hasRef || ins.Op == mir.OLocalRef
 	}
-	let plainRet = !retCalls && !(rcMode && hasRef)
-	let mut first = []int{-1}.Repeat(n)
-	let mut last = []int{-1}.Repeat(n)
-	let mut pure = []bool{false}.Repeat(n)
-	let mut barred = []bool{false}.Repeat(n)
-	let mut block = []int{}
-	let mut unsafe = []int{0}
-	let mut b = 0
-	let mut u = 0
-	for at, ins in code {
-		if !skip[at] && ins.Op == mir.OLabel {
-			b = b + 1
-		}
-		block = block.Append(b)
-		if !skip[at] {
-			if !homeSafe(p, f, ins, plainRet) {
-				u = u + 1
-			}
-			for x in mentions(ins) {
-				if x >= 0 && x < n {
-					if first[x] < 0 {
-						first[x] = at
-						pure[x] = ins.D == x && !reads(ins, x)
-					}
-					last[x] = at
-				}
-			}
-			if mir.IsTerm(ins) {
-				b = b + 1
-			}
-		}
-		unsafe = unsafe.Append(u)
-	}
-	for edges in f.LabelParams.Concat(f.EdgeA).Concat(f.EdgeB) {
-		for x in edges {
-			if x >= 0 && x < n {
-				barred[x] = true
-			}
-		}
-	}
-	let mut out = homes
-	let mut until = []int{-1}.Repeat(regs.Len())
-	for at, ins in code {
-		let v = ins.D
-		if skip[at] || v < f.Params || v >= n || first[v] != at || !pure[v] || barred[v] {
-			continue
-		}
-		let t = p.Types.Types[f.Locals[v]]
-		let scalar = t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool
-		let sized = t.Size == 1 || t.Size == 2 || t.Size == 4 || t.Size == 8
-		if !scalar || !sized || block[last[v]] != block[at] || unsafe[last[v]+1] != unsafe[at] {
-			continue
-		}
-		match out[v] {
-		case Stack as s:
-			for r, busy in until {
-				if busy <= at {
-					out[v] = Reg{R: regs[r], Off: s.Off}
-					until[r] = last[v]
-					break
-				}
-			}
-		case Imm | Reg:
-		}
-	}
+	let (ivs, _) = liveRanges(p, f, code, skip, homes, !retCalls && !(rcMode && hasRef))
+	let (out, _) = assignIntervals(homes, ivs, regs)
 	out
 }
 

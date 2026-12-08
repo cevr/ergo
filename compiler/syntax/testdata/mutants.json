@@ -182,8 +182,9 @@
       "from": "\tt.ne = c.ne\n",
       "to": "",
       "rule": "A rewind cuts extra back to its checkpoint.",
-      "killers": [],
-      "gap": "killed by law ExtraTiles (ergo test compiler/syntax), not by the agreement tests; no Go suite runs compiler/'s laws until scripts/mutants has a compiler scope (GT7, batch 22)"
+      "killers": [
+        "compiler/syntax:law:ExtraTiles"
+      ]
     },
     {
       "name": "view-reads-b-for-a",

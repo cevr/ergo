@@ -1,6 +1,6 @@
 // nativeagree writes the native route's side of the Go-route compliance
 // check (docs/specs/native-backend/architecture.md, the Go route as the
-// compliance oracle): for each program of compiler/nativelower/agree's
+// compliance oracle): for each program of compiler/agreegen's
 // seeded corpus, and each pure package named by -pkg, the source, the
 // ELF64 object compiler/nativelower builds (or the NotLowered refusal),
 // and compiler/eval's result of Main(1).
@@ -13,7 +13,7 @@
 // RESULT"; beside it NAME.ergo, NAME.ir (compiler/lower's IR, one function
 // a line), NAME.o or NAME.refused, and NAME.eval, whose first line is
 // value, defect or error and whose rest is the text. A program whose
-// entry is func Main(argc int) int is written in agree.Shown's form, so
+// entry is func Main(argc int) int is written in agreegen.Shown's form, so
 // its native run shows the whole value. A program of several packages
 // also has NAME.pkgs (their paths) and NAME.pN.ergo. It also writes
 // compiler/nativert's freestanding runtime to DIR/rt: its C files, ergo_rt.h
@@ -29,7 +29,7 @@
 
 import compiler/ir
 import compiler/nativelower
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nativeplan
 import compiler/nativert
 import compiler/objfmt/debug
@@ -175,7 +175,7 @@ func write(path string, text string) fails os.Exit needs fs.Writes {
 	}
 }
 
-func evalText(r agree.Reference) string {
+func evalText(r agreegen.Reference) string {
 	if r.Ok {
 		return "value\n" + r.Text
 	}
@@ -202,8 +202,8 @@ func irOf(src string) string {
 }
 
 func emit(dir string, name string, kind string, seed int, written string) string fails os.Exit needs fs.Writes {
-	let src = agree.Shown(written)
-	let result = agree.ResultOf(src)
+	let src = agreegen.Shown(written)
+	let result = agreegen.ResultOf(src)
 	try write(dir+"/"+name+".ergo", src)
 	try write(dir+"/"+name+".ir", irOf(src))
 	let obj = nativelower.Build("prog", "prog.ergo", src) catch {
@@ -214,7 +214,7 @@ func emit(dir string, name string, kind string, seed int, written string) string
 	if obj.Len() > 0 {
 		try write(dir+"/"+name+".o", obj.Text())
 	}
-	try write(dir+"/"+name+".eval", evalText(agree.Eval(src, result)))
+	try write(dir+"/"+name+".eval", evalText(agreegen.Eval(src, result)))
 	"\(name) \(kind) \(seed) \(result)\n"
 }
 
@@ -232,9 +232,9 @@ func emitMain(dir string, name string, kind string, seed int, src string) string
 	"\(name) \(kind) \(seed) main\n"
 }
 
-func emitProgram(dir string, name string, kind string, seed int, written []agree.Package) string fails os.Exit needs fs.Writes {
+func emitProgram(dir string, name string, kind string, seed int, written []agreegen.Package) string fails os.Exit needs fs.Writes {
 	let mut pkgs = written
-	pkgs[pkgs.Len()-1].Text = agree.Shown(pkgs[pkgs.Len()-1].Text)
+	pkgs[pkgs.Len()-1].Text = agreegen.Shown(pkgs[pkgs.Len()-1].Text)
 	let mut listing = strings.NewBuilder()
 	let mut srcs = []nativelower.Source{}
 	let mut all = strings.NewBuilder()
@@ -246,7 +246,7 @@ func emitProgram(dir string, name string, kind string, seed int, written []agree
 	}
 	try write(dir+"/"+name+".pkgs", listing.String())
 	try write(dir+"/"+name+".ergo", all.String())
-	try write(dir+"/"+name+".eval", evalText(agree.EvalProgram(pkgs, "int")))
+	try write(dir+"/"+name+".eval", evalText(agreegen.EvalProgram(pkgs, "int")))
 	let objs = nativelower.BuildProgram(srcs) catch {
 	case nativeplan.NotLowered as n:
 		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
@@ -286,46 +286,46 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		return os.Exit{Code: 1, Message: "nativeagree: cannot make \(dir)"}
 	}
 	let mut manifest = strings.NewBuilder()
-	for kind in agree.Kinds() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			manifest.WriteString(try emit(dir, kind+"\(c)", kind, k, agree.Source(kind, k)))
+	for kind in agreegen.Kinds() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			manifest.WriteString(try emit(dir, kind+"\(c)", kind, k, agreegen.Source(kind, k)))
 		}
 	}
-	for kind in agree.Programs() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			manifest.WriteString(try emitProgram(dir, kind+"\(c)", kind, k, agree.Program(kind, k)))
+	for kind in agreegen.Programs() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			manifest.WriteString(try emitProgram(dir, kind+"\(c)", kind, k, agreegen.Program(kind, k)))
 		}
 	}
-	for kind in agree.Frontiers() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			manifest.WriteString(try emitProgram(dir, kind+"\(c)", kind, k, agree.FrontierProgram(kind, k)))
+	for kind in agreegen.Frontiers() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			manifest.WriteString(try emitProgram(dir, kind+"\(c)", kind, k, agreegen.FrontierProgram(kind, k)))
 		}
 	}
-	for kind in agree.Mains() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agree.MainKindSource(kind, k)))
+	for kind in agreegen.Mains() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agreegen.MainKindSource(kind, k)))
 		}
 	}
-	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()).Concat(agree.Envs()).Concat(agree.Generics()).Concat(agree.Strings()).Concat(agree.Scopes()).Concat(agree.Floats()).Concat(agree.Shares()).Concat(agree.Tuples()).Concat(agree.Bytes()) {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
+	for kind in agreegen.Contexts().Concat(agreegen.Escapes()).Concat(agreegen.Externs()).Concat(agreegen.Exits()).Concat(agreegen.Envs()).Concat(agreegen.Generics()).Concat(agreegen.Strings()).Concat(agreegen.Scopes()).Concat(agreegen.Floats()).Concat(agreegen.Shares()).Concat(agreegen.Tuples()).Concat(agreegen.Bytes()) {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
 			let name = kind + "\(c)"
-			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else if kind == "floatexpr" { agree.FloatExprSource(k) } else if kind == "share" { agree.ShareSource(k) } else if kind == "tuple" { agree.TupleSource(k) } else if kind == "bytes" { agree.BytesSource(k) } else { agree.ContextSource(k) })
+			try write(dir+"/"+name+".ergo", if kind == "escape" { agreegen.EscapeSource(k) } else if kind == "extern" { agreegen.ExternSource(k) } else if kind == "exit" { agreegen.ExitSource(k) } else if kind == "env" { agreegen.EnvSource(k) } else if kind == "generic" { agreegen.GenericSource(k) } else if kind == "string" { agreegen.StringSource(k) } else if kind == "scope" { agreegen.ScopeSource(k) } else if kind == "float" { agreegen.FloatSource(k) } else if kind == "floatexpr" { agreegen.FloatExprSource(k) } else if kind == "share" { agreegen.ShareSource(k) } else if kind == "tuple" { agreegen.TupleSource(k) } else if kind == "bytes" { agreegen.BytesSource(k) } else { agreegen.ContextSource(k) })
 			try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 			manifest.WriteString("\(name) \(kind) \(k) main\n")
 		}
 	}
-	for kind in agree.HeadPrograms() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
+	for kind in agreegen.HeadPrograms() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
 			let name = kind + "\(c)"
 			let mut listing = strings.NewBuilder()
 			let mut all = strings.NewBuilder()
-			for at, p in agree.HeadProgram(kind, k) {
+			for at, p in agreegen.HeadProgram(kind, k) {
 				try write(dir+"/"+name+".p\(at).ergo", p.Text)
 				listing.WriteString(p.Path + "\n")
 				all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")

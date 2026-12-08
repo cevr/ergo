@@ -5,6 +5,60 @@
 import strings
 import utf8
 
+// splitCamel splits a key part at each upper-case rune after offset 0,
+// matching runtime/v1/config_names.go's Go range over runes.
+func splitCamel(p string) []string {
+	let mut words = []string{}
+	let mut start = 0
+	let mut j = 0
+	for j < p.Len() {
+		let d = utf8.DecodeRuneInString(p.Slice(j, p.Len()))
+		if j > 0 && utf8.IsUpper(d.Rune) {
+			words = words.Append(p.Slice(start, j))
+			start = j
+		}
+		j = j + d.Size
+	}
+	words.Append(p.Slice(start, p.Len()))
+}
+
+// flagNameBody is ConfigFlagName's body on the native route.
+func flagNameBody(key string) string {
+	let mut parts = strings.Split(key, ".")
+	for i, p in parts {
+		parts[i] = strings.ToLower(strings.Join(splitCamel(p), "-"))
+	}
+	strings.Join(parts, ".")
+}
+
+// envNameBody is ConfigEnvName's body on the native route.
+func envNameBody(prefix string, key string) string {
+	let mut parts = strings.Split(key, ".")
+	for i, p in parts {
+		parts[i] = strings.ToUpper(strings.Join(splitCamel(p), "_"))
+	}
+	prefix + "_" + strings.Join(parts, "__")
+}
+
+// envKeyBody is ConfigEnvKey's body on the native route.
+func envKeyBody(rest string) string {
+	let mut parts = strings.Split(rest, "__")
+	for i, p in parts {
+		let mut b = MakeSlice[byte](p.Len())
+		for j, raw in strings.Split(p, "_") {
+			let w = strings.ToLower(raw)
+			if j > 0 && w != "" {
+				let n = utf8.DecodeRuneInString(w).Size
+				b = b.AppendString(strings.ToUpper(w.Slice(0, n))).AppendString(w.Slice(n, w.Len()))
+			} else {
+				b = b.AppendString(w)
+			}
+		}
+		parts[i] = b.Text()
+	}
+	strings.Join(parts, ".")
+}
+
 // flagKeyBody is the key of the flag name: each "."-part's "-"-words
 // joined in camel case, each word but the first with its first rune in
 // upper case (an invalid first byte becomes U+FFFD, as Go's WriteRune of
@@ -43,4 +97,17 @@ func flagText(s string, ks []int) string {
 law FlagKeyAgreesWithGo(s string, ks []int) {
 	assert flagKeyBody(flagText(s, ks)) == flagKey(flagText(s, ks))
 	true
+}
+
+// NamesNativeAgreeWithGo: flagNameBody, envNameBody and envKeyBody match
+// Go's ConfigFlagName, ConfigEnvName and ConfigEnvKey on camelCase,
+// Unicode, dashes, underscores and invalid UTF-8.
+law NamesNativeAgreeWithGo(s string, ks []int) {
+	let key = flagKeyBody(flagText(s, ks))
+	let envPieces = []string{"__", "_", "A", "API_TOKEN", "V2_PATH", "É", "\xFF", "x"}
+	let mut rest = ""
+	for k in ks {
+		rest = rest + envPieces[((k%envPieces.Len())+envPieces.Len())%envPieces.Len()]
+	}
+	flagNameBody(key) == flagName(key) && envNameBody("APP", key) == envName("APP", key) && envKeyBody(rest) == envKey(rest) && flagNameBody(s) == flagName(s) && envNameBody(s, s) == envName(s, s) && envKeyBody(s) == envKey(s)
 }

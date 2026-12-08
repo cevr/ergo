@@ -162,6 +162,9 @@ func Environ(h Host) Map[string, string] {
 
 func hostEnviron(_ Host) Map[string, string] { environOf(hostEnvEntries()) }
 
+// environHost is OSEnviron's body on the native route.
+func environHost() Map[string, string] needs Ambient { environOf(hostEnvEntries()) }
+
 // environOf is the Map of the environment's entries as Go's syscall
 // builds it: a name's first entry, an entry with no '=' or an empty name
 // skipped.
@@ -204,6 +207,11 @@ law EnvironAgreesWithGo() {
 }
 
 func hostGetwd(_ Host) string fails NoWorkdir {
+	try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
+}
+
+// getwdHost is OSGetwd's body on the native route.
+func getwdHost() string fails NoWorkdir needs Ambient {
 	try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
 }
 

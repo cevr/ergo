@@ -8,7 +8,7 @@
 //	nb2 runtime -o DIR
 //
 // corpus writes, for each program of the oracle's corpus
-// (compiler/nativelower/agree, the 337 of TestNativeAgreesWithGoRoute),
+// (compiler/agreegen, the 337 of TestNativeAgreesWithGoRoute),
 // DIR/NAME.ergo, DIR/NAME.nb2 (the interpreter's observation, one line:
 // "value TEXT", "defect", "exit STATUS FIRSTLINE|STDOUT", or "refused
 // WHY"), DIR/NAME.native.rc (the counted native executable, as build
@@ -38,7 +38,7 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/contentmap
 import compiler/driver
-import compiler/nativelower/agree
+import compiler/agreegen
 import compiler/nb2
 import compiler/nb2/backend
 import compiler/nb2/emit
@@ -290,59 +290,59 @@ type entry { name string, kind string, seed int, result string, pkgs []Source }
 
 func corpusEntries(extra []entry) []entry {
 	let mut out = []entry{}
-	for kind in agree.Kinds() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			let src = agree.Source(kind, k)
-			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: agree.ResultOf(src), pkgs: []Source{Source{Path: "prog", Text: src}}})
+	for kind in agreegen.Kinds() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			let src = agreegen.Source(kind, k)
+			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: agreegen.ResultOf(src), pkgs: []Source{Source{Path: "prog", Text: src}}})
 		}
 	}
-	for kind in agree.Programs() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
+	for kind in agreegen.Programs() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
 			let mut ps = []Source{}
-			for p in agree.Program(kind, k) {
+			for p in agreegen.Program(kind, k) {
 				ps = ps.Append(Source{Path: p.Path, Text: p.Text})
 			}
 			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
 		}
 	}
-	for kind in agree.FailTags() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
+	for kind in agreegen.FailTags() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
 			let mut ps = []Source{}
-			for p in agree.FailTagProgram(k) {
+			for p in agreegen.FailTagProgram(k) {
 				ps = ps.Append(Source{Path: p.Path, Text: p.Text})
 			}
 			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
 		}
 	}
-	for kind in agree.Frontiers() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
+	for kind in agreegen.Frontiers() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
 			let mut ps = []Source{}
-			for p in agree.FrontierProgram(kind, k) {
+			for p in agreegen.FrontierProgram(kind, k) {
 				ps = ps.Append(Source{Path: p.Path, Text: p.Text})
 			}
 			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "int", pkgs: ps})
 		}
 	}
-	for kind in agree.Bytes() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "main", pkgs: []Source{Source{Path: "prog", Text: agree.BytesSource(k)}}})
+	for kind in agreegen.Bytes() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "main", pkgs: []Source{Source{Path: "prog", Text: agreegen.BytesSource(k)}}})
 		}
 	}
-	for kind in agree.Mains() {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "main", pkgs: []Source{Source{Path: "prog", Text: agree.MainKindSource(kind, k)}}})
+	for kind in agreegen.Mains() {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "main", pkgs: []Source{Source{Path: "prog", Text: agreegen.MainKindSource(kind, k)}}})
 		}
 	}
-	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()).Concat(agree.Envs()).Concat(agree.Generics()).Concat(agree.Strings()).Concat(agree.Scopes()).Concat(agree.Floats()).Concat(agree.Shares()).Concat(agree.Tuples()) {
-		for c in 0..agree.Cases {
-			let k = agree.Seed(c)
-			let src = if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else if kind == "floatexpr" { agree.FloatExprSource(k) } else if kind == "share" { agree.ShareSource(k) } else if kind == "tuple" { agree.TupleSource(k) } else { agree.ContextSource(k) }
+	for kind in agreegen.Contexts().Concat(agreegen.Escapes()).Concat(agreegen.Externs()).Concat(agreegen.Exits()).Concat(agreegen.Envs()).Concat(agreegen.Generics()).Concat(agreegen.Strings()).Concat(agreegen.Scopes()).Concat(agreegen.Floats()).Concat(agreegen.Shares()).Concat(agreegen.Tuples()) {
+		for c in 0..agreegen.Cases {
+			let k = agreegen.Seed(c)
+			let src = if kind == "escape" { agreegen.EscapeSource(k) } else if kind == "extern" { agreegen.ExternSource(k) } else if kind == "exit" { agreegen.ExitSource(k) } else if kind == "env" { agreegen.EnvSource(k) } else if kind == "generic" { agreegen.GenericSource(k) } else if kind == "string" { agreegen.StringSource(k) } else if kind == "scope" { agreegen.ScopeSource(k) } else if kind == "float" { agreegen.FloatSource(k) } else if kind == "floatexpr" { agreegen.FloatExprSource(k) } else if kind == "share" { agreegen.ShareSource(k) } else if kind == "tuple" { agreegen.TupleSource(k) } else { agreegen.ContextSource(k) }
 			out = out.Append(entry{name: kind + "\(c)", kind: kind, seed: k, result: "main", pkgs: []Source{Source{Path: "prog", Text: src}}})
 		}
 	}
@@ -587,7 +587,7 @@ func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
 		}
 		pkgs = pkgs.Append(Source{Path: "prog/" + folder[clean.Len()+1:folder.Len()], Text: text})
 	}
-	let result = if strings.Contains(root, "func main()") { "main" } else { agree.ResultOf(root) }
+	let result = if strings.Contains(root, "func main()") { "main" } else { agreegen.ResultOf(root) }
 	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
 }
 
@@ -638,7 +638,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 				return os.Exit{Code: 1, Message: "nb2: cannot read \(path)"}
 			}
 			// touched for CALL: a program with func main() runs as build's does.
-			let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+			let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
 		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
 			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
@@ -659,7 +659,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 		for kind in fuzz.SrcGenKinds() {
 			for seed in 0..srcgen {
 				let src = fuzz.SrcGen(kind, seed)
-				sgEntries = sgEntries.Append(entry{name: "sg" + kind + "\(seed)", kind: "srcgen_" + kind, seed: seed, result: agree.ResultOf(src), pkgs: []Source{Source{Path: "prog", Text: src}}})
+				sgEntries = sgEntries.Append(entry{name: "sg" + kind + "\(seed)", kind: "srcgen_" + kind, seed: seed, result: agreegen.ResultOf(src), pkgs: []Source{Source{Path: "prog", Text: src}}})
 			}
 		}
 	}
@@ -871,7 +871,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
 	}
-	let result = if strings.Contains(src, "func main()") { "main" } else { agree.ResultOf(src) }
+	let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
 	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
 	case nb2.CheckFailed as c:
 		return os.Exit{Code: 1, Message: checkerLines(c)}

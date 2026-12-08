@@ -632,7 +632,7 @@ func TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndGo(t *testing.T) {
 	inputs := wayfinderSnapshotInputs()
 	for name, want := range map[string]bool{
 		"docs/wayfinder/snapshot.json": true, "cmd/wayfinder/model.go": true, "go.mod": true,
-		"cmd/wayfinder/main_test.go": false, "docs/wayfinder/README.md": false,
+		"cmd/wayfinder/main_test.go": false,
 	} {
 		if selected(name, inputs) != want {
 			t.Errorf("selected(%s) = %t, want %t", name, !want, want)

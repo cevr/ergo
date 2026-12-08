@@ -17,6 +17,14 @@
 # program is in the run's scope: the default list is the corpus, so a row for
 # a program the corpus no longer holds is stale, while NB2AGREE_LIST names a
 # narrower list, the run's scope, whose absent programs a row need not name.
+# An interpreter-bound refusal (a program the interpreter cannot run at its
+# call or step bound while the Go route and the native tiers do) is pinned by
+# compiler/nb2/testdata/interp-bound.txt, one program name per line: the
+# judge prints "INTERP BOUND NAME: DETAIL" and counts it apart from agree and
+# refused, fails an unlisted one with "FOUND NAME interp: unlisted interpreter
+# bound refusal", and makes a listed line stale when its program is in scope
+# and is no longer refused that way or fails on native or rcnative (a
+# disagreement only oracle-wrong.txt excuses).
 # A listed oracle-wrong program with a compiler/nb2/testdata/NAME.want (the
 # language's standard output, status 0) is held to it on every tier that runs
 # it: a tier that runs and does not print it counts, whatever the Go route
@@ -295,19 +303,22 @@ LC_ALL=C sort "$out/fold.shards" >"$out/fold.a"
 LC_ALL=C sort "$c/manifest.txt" >"$out/fold.b"
 miss=$(LC_ALL=C comm -3 "$out/fold.a" "$out/fold.b" | head -n 1)
 [ -z "$miss" ] && cmp -s "$out/fold.a" "$out/fold.b" || die "the $shards shards do not split the manifest once: $miss"
-# The judge reads the rows of the programs this run lists: the default list
-# is the corpus, so a row for a program the corpus no longer holds is stale;
-# NB2AGREE_LIST names a narrower list, the run's scope, so rows it leaves
-# out are not stale (as nb2laws.sh's @scope bounds its rows).
+# The judge reads the rows and the interpreter-bound lines of the programs
+# this run lists: the default list is the corpus, so a row for a program the
+# corpus no longer holds is stale; NB2AGREE_LIST names a narrower list, the
+# run's scope, so rows and lines it leaves out are not stale (as nb2laws.sh's
+# @scope bounds its rows).
 wrong=$root/compiler/nb2/testdata/oracle-wrong.txt
 known=$root/compiler/nb2/testdata/known-found.txt
+bound=$root/compiler/nb2/testdata/interp-bound.txt
 if [ "$list" != "$root/compiler/nb2/testdata/agree-programs.txt" ]; then
-	for f in "$wrong" "$known"; do
+	for f in "$wrong" "$known" "$bound"; do
 		awk 'NR == FNR { name[$0] = 1; next } /^#/ || NF == 0 { next } ($1 in name)' \
 			"$out/list.txt" "$f" >"$out/$(basename "$f")"
 	done
 	wrong=$out/oracle-wrong.txt
 	known=$out/known-found.txt
+	bound=$out/interp-bound.txt
 fi
 : >"$out/outcomes.txt"
 while read -r name kind seed result; do
@@ -317,4 +328,4 @@ while read -r name kind seed result; do
 	tail -n 1 "$r" | grep -Eq '^= [0-9]+$' || die "the result for $name is truncated"
 	sed '$d' "$r" >>"$out/outcomes.txt"
 done <"$c/manifest.txt"
-exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
+exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"

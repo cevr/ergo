@@ -430,6 +430,9 @@ func EmitCloudflare(m smithy.Model, p Provider) []File fails Refused {
 	b = b.Append("")
 	b = b.Append("import " + p.Runtime)
 	b = b.Append("import http")
+	if cfUsesShared(plan) {
+		b = b.Append("import " + sharedPath)
+	}
 	if cfUsesJSON(plan) {
 		b = b.Append("import json")
 	}
@@ -456,6 +459,24 @@ func EmitCloudflare(m smithy.Model, p Provider) []File fails Refused {
 		b = b.Concat(cfEnumText(e, p.RuntimeName))
 	}
 	[]File{File{Path: p.Package + ".ergo", Text: strings.Join(b, "\n")}}
+}
+
+// cfUsesShared is whether the client writes a path label or a repeatable
+// or idempotent law, so it imports the shared transport helpers.
+func cfUsesShared(plan CfPlan) bool {
+	for op in plan.Ops {
+		if op.Method == "GET" || op.Method == "HEAD" || op.Method == "PUT" || op.Method == "DELETE" {
+			return true
+		}
+		for seg in op.Path {
+			match seg {
+			case SegLabel:
+				return true
+			case SegText:
+			}
+		}
+	}
+	false
 }
 
 func cfUsesOption(plan CfPlan) bool {
@@ -575,7 +596,7 @@ func cfService(plan CfPlan, p Provider) []string {
 		b = b.Append("\t" + cfSignature(op, p) + ",")
 	}
 	for op in plan.Ops {
-		b = b.Concat(cfLaw(op, p.RuntimeName))
+		b = b.Concat(cfLaw(op, sharedName))
 	}
 	b.Append("}").Append("")
 }
@@ -642,7 +663,7 @@ func cfCall(plan CfPlan, op CfOp, p Provider) []string {
 		case CfLabel | CfBody | CfResult:
 		}
 	}
-	let (path, raw) = cfPaths(op, rt)
+	let (path, raw) = cfPaths(op, sharedName)
 	let body = if cfHasBody(op.In) { "write" + op.Input + "(r)" } else { quote("") }
 	b = b.Append("\tlet req = http.Request{Method: \(quote(op.Method)), Path: \(path), RawPath: \(raw), Query: q, Header: h, Body: http.Buffered{\(body)}}")
 	b = b.Append("\tlet resp = try a.transport.Send(req)")
@@ -1098,7 +1119,7 @@ func cfDrawn() smithy.Model {
 }
 
 // CloudflareEmissionShapes: the v4Json target writes the model's own member
-// names as JSON keys, a label escaped by cf.Label, required body members
+// names as JSON keys, a label escaped by wire.Label, required body members
 // by cf.Field and optionals by cf.Add, a header enum by cf.PutBy, a body
 // enum by cf.Text around its wire, lists by cf.AddList/cf.RequiredListOf, and
 // the answer read from cf.DecodeResult.
@@ -1106,6 +1127,7 @@ test CloudflareEmissionShapes {
 	let files = try EmitCloudflare(cfDrawn(), cfDrawnProvider)
 	let code = files[0].Text
 	assert strings.Contains(code, "import github.com/cevr/ergo/modules/cloudflare/cf\n")
+	assert strings.Contains(code, "import github.com/cevr/ergo/modules/cloud/wire\n")
 	assert strings.Contains(code, "type Api { transport cf.Transport } implements T")
 	assert strings.Contains(code, "\tq = cf.PutText(q, \"q\", r.Q)\n")
 	assert strings.Contains(code, "\th = cf.PutBy(h, \"x-tier\", r.Tier, kindWire)\n")
@@ -1115,7 +1137,7 @@ test CloudflareEmissionShapes {
 	assert strings.Contains(code, "\tps = cf.Add(ps, \"inner\", v.Inner, writeInner)\n")
 	assert strings.Contains(code, "\tps = cf.Add(ps, \"pick\", v.Pick, writePick)\n")
 	assert strings.Contains(code, "\tps = cf.Add(ps, \"data\", v.Data, cf.Value)\n")
-	assert strings.Contains(code, "cf.Label(r.Id, false)")
+	assert strings.Contains(code, "wire.Label(r.Id, false)")
 	assert strings.Contains(code, "\tq = cf.PutText(q, \"filter.exact\", cf.DeepWith(r.Filter, func(c Filter) option.Option[string] { c.Exact }))\n")
 	assert strings.Contains(code, "\tq = cf.PutBool(q, \"filter.present\", cf.DeepWith(r.Filter, func(c Filter) option.Option[bool] { c.Present }))\n")
 	assert strings.Contains(code, "\tFilter option.Option[Filter],\n")
@@ -1126,7 +1148,7 @@ test CloudflareEmissionShapes {
 	assert strings.Contains(code, "type Kind = KindFast{} | KindOther{Value string}\n")
 	assert strings.Contains(code, "func kindOf(b cf.Body) Kind fails cf.MalformedEnvelope {\n")
 	assert strings.Contains(code, "\tlaw OpIsRepeatable(id string, name string) {\n")
-	assert strings.Contains(code, "cf.SameOutcome(func() Out { try Op(r) }")
+	assert strings.Contains(code, "wire.SameOutcome(func() Out { try Op(r) }")
 }
 
 // CloudflareEmitIsDeterministic: a v4Json model emits the same file twice.

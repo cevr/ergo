@@ -5,6 +5,7 @@
 
 import github.com/cevr/ergo/modules/cloudflare/cf
 import http
+import github.com/cevr/ergo/modules/cloud/wire
 import json
 import option
 
@@ -23,13 +24,13 @@ type DNS {
 	// ListRecordsIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law ListRecordsIsRepeatable(zoneId string) {
 		let r = NewListRecordsRequest(zoneId)
-		cf.SameOutcome(func() ListRecordsResponse { try ListRecords(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() ListRecordsResponse { try ListRecords(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 
 	// DeleteRecordIsIdempotent: a second call gives the first call's outcome: the same output, or the same failure.
 	law DeleteRecordIsIdempotent(zoneId string, dnsRecordId string) {
 		let r = NewDeleteRecordRequest(zoneId, dnsRecordId)
-		cf.SameOutcome(func() DeleteRecordResponse { try DeleteRecord(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+		wire.SameOutcome(func() DeleteRecordResponse { try DeleteRecord(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 }
 
@@ -90,7 +91,7 @@ func CreateRecord(a Api, r CreateRecordRequest) CreateRecordResponse fails cf.Au
 	let mut q = []http.Field{}
 	let h = []http.Field{}
 	q = cf.PutBool(q, "include_shadow_metadata", r.IncludeShadowMetadata)
-	let req = http.Request{Method: "POST", Path: "/zones/" + r.ZoneId + "/dns_records", RawPath: "/zones/" + cf.Label(r.ZoneId, false) + "/dns_records", Query: q, Header: h, Body: http.Buffered{writeCreateRecordRequest(r)}}
+	let req = http.Request{Method: "POST", Path: "/zones/" + r.ZoneId + "/dns_records", RawPath: "/zones/" + wire.Label(r.ZoneId, false) + "/dns_records", Query: q, Header: h, Body: http.Buffered{writeCreateRecordRequest(r)}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readCreateRecordResponse(b)
@@ -211,7 +212,7 @@ func ListRecords(a Api, r ListRecordsRequest) ListRecordsResponse fails cf.AuthE
 	q = cf.PutText(q, "tag.startswith", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Startswith }))
 	q = cf.PutBy(q, "tag_match", r.TagMatch, recordsListRequestTagMatchWire)
 	q = cf.PutBy(q, "type", r.Type, recordsListRequestTypeWire)
-	let req = http.Request{Method: "GET", Path: "/zones/" + r.ZoneId + "/dns_records", RawPath: "/zones/" + cf.Label(r.ZoneId, false) + "/dns_records", Query: q, Header: h, Body: http.Buffered{""}}
+	let req = http.Request{Method: "GET", Path: "/zones/" + r.ZoneId + "/dns_records", RawPath: "/zones/" + wire.Label(r.ZoneId, false) + "/dns_records", Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readListRecordsResponse(b)
@@ -252,7 +253,7 @@ type DeleteRecordResponse {
 func DeleteRecord(a Api, r DeleteRecordRequest) DeleteRecordResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
 	let q = []http.Field{}
 	let h = []http.Field{}
-	let req = http.Request{Method: "DELETE", Path: "/zones/" + r.ZoneId + "/dns_records/" + r.DnsRecordId, RawPath: "/zones/" + cf.Label(r.ZoneId, false) + "/dns_records/" + cf.Label(r.DnsRecordId, false), Query: q, Header: h, Body: http.Buffered{""}}
+	let req = http.Request{Method: "DELETE", Path: "/zones/" + r.ZoneId + "/dns_records/" + r.DnsRecordId, RawPath: "/zones/" + wire.Label(r.ZoneId, false) + "/dns_records/" + wire.Label(r.DnsRecordId, false), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.transport.Send(req)
 	let b = try cf.DecodeResult(resp.Status, resp.Body)
 	try readDeleteRecordResponse(b)
