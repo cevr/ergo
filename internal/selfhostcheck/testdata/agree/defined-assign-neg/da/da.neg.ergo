@@ -1,0 +1,4 @@
+// Two distinct named types are not assignable to each other.
+type A []int
+type B []int
+func f(x A) B { x }

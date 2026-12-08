@@ -1,7 +1,9 @@
 import compiler/check/bind
+import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // Record is a record declaration of a file: a `type R[…] { fields }`, or
@@ -151,4 +153,447 @@ func parseName(name string) string {
 		return "Parse" + name
 	}
 	"parse" + strings.ToUpper(first) + name[1:name.Len()]
+}
+
+func lastPkgSeg(path string) string {
+	let i = strings.LastIndex(path, "/")
+	if i < 0 { path } else { path[i+1 : path.Len()] }
+}
+
+// IncludeIssues checks every `..R` member of a record declaration (or
+// inline variant): R must be a record declared in this package with at
+// least one field, and may not include itself (types.md, Structs 7;
+// Stage 0 include.go).
+func IncludeIssues(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, roles []Role, externalKind func(store.Store, dense.ID[store.TKey]) string) []TypeDiag {
+	let nDecls = store.NumDecls(*s)
+	let mut isRecord = slices.Repeat([]bool{false}, nDecls)
+	let mut isAlias = slices.Repeat([]bool{false}, nDecls)
+	let mut fieldsOf = slices.Repeat([]dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, nDecls)
+	let mut fileOf = slices.Repeat([]int{0}, nDecls)
+	let mut nameOf = slices.Repeat([]string{""}, nDecls)
+	let mut shapeOf = slices.Repeat([]string{""}, nDecls)
+	let mut aliasExpr = slices.Repeat([]dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, nDecls)
+	let mut paramsOf = [][]string{}
+	for _ in 0..nDecls {
+		paramsOf = paramsOf.Append([]string{})
+	}
+	let mut includeOnly = slices.Repeat([]bool{false}, nDecls)
+	let mut recOrder = []int{}
+	let prelude = store.PathOf(*s) == "prelude"
+	for file, p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if bind.Aliased(p, d) {
+				continue
+			}
+			let tname = nameText(p, td.Name)
+			let di = match store.Lookup(*s, tname) {
+			case option.Some{id}:
+				dense.Index(id)
+			case option.None:
+				-1
+			}
+			if di < 0 || di >= nDecls {
+				continue
+			}
+			let params = match dense.Unpack(td.TypeParams) {
+			case option.Some{tp}:
+				let (names, _) = bracketNames(p, tp)
+				names
+			case option.None:
+				[]string{}
+			}
+			fileOf[di] = file
+			nameOf[di] = tname
+			paramsOf[di] = params
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				match syntax.ViewOf(p.Tree, sp) {
+				case syntax.StructType as st:
+					if prelude && tname == "Never" && params.Len() == 0 && fieldCount(p, st.Fields) == 0 {
+						shapeOf[di] = "a union"
+						continue
+					}
+					isRecord[di] = true
+					shapeOf[di] = "a record"
+					fieldsOf[di] = dense.OptOf(st.Fields)
+					includeOnly[di] = isIncludeOnlyFields(p, st.Fields)
+					recOrder = recOrder.Append(di)
+				case syntax.InterfaceType as it:
+					for m in listIDs(p, it.Members) {
+						match syntax.ViewOf(p.Tree, m) {
+						case syntax.VariantSpec as vs:
+							let vname = nameText(p, vs.Name)
+							match store.Lookup(*s, vname) {
+							case option.Some{vd}:
+								let vdi = dense.Index(vd)
+								if vdi >= 0 && vdi < nDecls && vdi != di {
+									let used = mentioned(p, vs.Fields)
+									let mut vp = []string{}
+									for n in params {
+										if slices.Contains(used, n) {
+											vp = vp.Append(n)
+										}
+									}
+									isRecord[vdi] = true
+									shapeOf[vdi] = "a record"
+									fieldsOf[vdi] = dense.OptOf(vs.Fields)
+									fileOf[vdi] = file
+									nameOf[vdi] = vname
+									paramsOf[vdi] = vp
+									recOrder = recOrder.Append(vdi)
+								}
+							case option.None:
+							}
+						case _:
+						}
+					}
+					let (u, op, ax) = isInterfaceUnionOrOp(p, it, di, roles)
+					if op {
+						shapeOf[di] = "an operation type"
+					} else if u {
+						shapeOf[di] = "a union"
+					} else {
+						match dense.Unpack(ax) {
+						case option.Some{ae}:
+							isAlias[di] = true
+							aliasExpr[di] = dense.OptOf(ae)
+						case option.None:
+						}
+					}
+				case syntax.MachineType:
+					shapeOf[di] = "a machine"
+				case _:
+					shapeOf[di] = "a defined type"
+				}
+			case option.None:
+			}
+		}
+	}
+	// An include-only KStructType whose included type is an operation
+	// type (e.g. type Conn { ..Closer }) is an operation type, not a
+	// record (roles.ergo rawRole).
+	let mut changed = true
+	for changed {
+		changed = false
+		for ri in recOrder {
+			if !isRecord[ri] || !includeOnly[ri] {
+				continue
+			}
+			let flNode = match dense.Unpack(fieldsOf[ri]) {
+			case option.Some{fln}:
+				fln
+			case option.None:
+				continue
+			}
+			let p = files[fileOf[ri]]
+			if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
+				continue
+			}
+			let env = NewEnv(*s, files, p, paramsOf[ri], kinds, ext, foreign, deps)
+			let fl = syntax.FieldListOf(p.Tree, flNode)
+			let mut anyOp = false
+			for i in 0..syntax.Len(fl.List) {
+				let fdNode = syntax.Item(p.Tree, fl.List, i)
+				if syntax.KindOf(p.Tree, fdNode) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, fdNode)
+				if fd.Dots < 0 {
+					continue
+				}
+				match dense.Unpack(fd.Type) {
+				case option.Some{ft}:
+					let ty = resolveIncludeType(s, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, env, ft)
+					if isSome(RoleAt(*s, roles, deps, ty)) || isForeignRoleType(*s, deps, foreign, ty) || externalKind(*s, ty) == "an operation type" {
+						anyOp = true
+					} else {
+						match Nominal(*s, ty) {
+						case option.Some{ref}:
+							if ref.Import == uint32(0) {
+								let ti = int(ref.Decl)
+								if ti >= 0 && ti < shapeOf.Len() && shapeOf[ti] == "an operation type" {
+									anyOp = true
+								}
+							}
+						case option.None:
+						}
+					}
+				case option.None:
+				}
+			}
+			if anyOp {
+				isRecord[ri] = false
+				shapeOf[ri] = "an operation type"
+				changed = true
+			}
+		}
+	}
+	let mut out = []TypeDiag{}
+	for ri in recOrder {
+		if !isRecord[ri] {
+			continue
+		}
+		let flNode = match dense.Unpack(fieldsOf[ri]) {
+		case option.Some{fln}:
+			fln
+		case option.None:
+			continue
+		}
+		let file = fileOf[ri]
+		let p = files[file]
+		if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
+			continue
+		}
+		let env = NewEnv(*s, files, p, paramsOf[ri], kinds, ext, foreign, deps)
+		let fl = syntax.FieldListOf(p.Tree, flNode)
+		for i in 0..syntax.Len(fl.List) {
+			let fdNode = syntax.Item(p.Tree, fl.List, i)
+			if syntax.KindOf(p.Tree, fdNode) != syntax.KField {
+				continue
+			}
+			let fd = syntax.FieldOf(p.Tree, fdNode)
+			if fd.Dots < 0 {
+				continue
+			}
+			let ft = match dense.Unpack(fd.Type) {
+			case option.Some{x}:
+				x
+			case option.None:
+				continue
+			}
+			let ty = resolveIncludeType(s, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, env, ft)
+			if isInvalid(*s, ty) {
+				continue
+			}
+			let txt = Text(*s, Names{Params: paramsOf[ri], Foreign: foreign, Pkg: "", Deps: deps}, ty)
+			let ftOff = syntax.NodePos(p, ft)
+			let ftLen = syntax.NodeEnd(p, ft) - ftOff
+			let fdOff = syntax.NodePos(p, fdNode)
+			let fdLen = syntax.NodeEnd(p, fdNode) - fdOff
+			let f = foreignIdxOfType(*s, ty)
+			if f >= 0 && f < foreign.Len() {
+				if foreign[f].Path != "" {
+					out = out.Append(TypeDiag{File: file, Offset: ftOff, Length: ftLen, Code: "S108", Message: "..\(txt) includes a record of this package; \(txt) is declared in package \(lastPkgSeg(foreign[f].Path)): write a field, \(foreign[f].Name) \(txt) (types.md, Structs 7)"})
+				} else {
+					out = out.Append(TypeDiag{File: file, Offset: ftOff, Length: ftLen, Code: "S108", Message: "..\(txt) includes the fields of a record; \(txt) is not a record (types.md, Structs 7)"})
+				}
+				continue
+			}
+			match Nominal(*s, ty) {
+			case option.Some{ref}:
+				if ref.Import != uint32(0) {
+					if int(ref.Import) <= deps.Len() {
+						let ic = deps[int(ref.Import)-1]
+						let objName = ic.Decls[int(ref.Decl)].Name
+						out = out.Append(TypeDiag{File: file, Offset: ftOff, Length: ftLen, Code: "S108", Message: "..\(txt) includes a record of this package; \(txt) is declared in package \(ic.Name): write a field, \(objName) \(txt) (types.md, Structs 7)"})
+					} else {
+						out = out.Append(TypeDiag{File: file, Offset: ftOff, Length: ftLen, Code: "S108", Message: "..\(txt) includes the fields of a record; \(txt) is not a record (types.md, Structs 7)"})
+					}
+					continue
+				}
+				let ti = int(ref.Decl)
+				if ti < 0 || ti >= nDecls || !isRecord[ti] {
+					let noun = if ti >= 0 && ti < shapeOf.Len() && shapeOf[ti] != "" { shapeOf[ti] } else { "not a record" }
+					let msg = if noun == "not a record" {
+						"..\(txt) includes the fields of a record; \(txt) is not a record (types.md, Structs 7)"
+					} else {
+						"..\(txt) includes the fields of a record; \(txt) is \(noun) (types.md, Structs 7)"
+					}
+					out = out.Append(TypeDiag{File: file, Offset: ftOff, Length: ftLen, Code: "S108", Message: msg})
+					continue
+				}
+				if includeReaches(s, files, kinds, ext, foreign, deps, isRecord, isAlias, aliasExpr, fieldsOf, fileOf, paramsOf, ti, ri) {
+					out = out.Append(TypeDiag{File: file, Offset: fdOff, Length: fdLen, Code: "S108", Message: "\(nameOf[ri]) includes itself through ..\(txt): a record must not contain itself (types.md, Structs 4 and 7)"})
+					continue
+				}
+				if !recordHasAnyField(s, files, kinds, ext, foreign, deps, isRecord, isAlias, aliasExpr, fieldsOf, fileOf, paramsOf, ti) {
+					out = out.Append(TypeDiag{File: file, Offset: fdOff, Length: fdLen, Code: "S108", Message: "..\(txt) includes no field: \(txt) has none; drop the member (types.md, Structs 7)"})
+				}
+			case option.None:
+				out = out.Append(TypeDiag{File: file, Offset: ftOff, Length: ftLen, Code: "S108", Message: "..\(txt) includes the fields of a record; \(txt) is not a record (types.md, Structs 7)"})
+			}
+		}
+	}
+	out
+}
+
+func resolveIncludeType(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, isAlias []bool, aliasExpr []dense.Opt[syntax.Node], fileOf []int, paramsOf [][]string, env Env, x dense.ID[syntax.Node]) dense.ID[store.TKey] {
+	let mut cur = Resolve(s, env, x)
+	let mut seen = []int{}
+	for _ in 0..25 {
+		if isInvalid(*s, cur) {
+			return cur
+		}
+		match Nominal(*s, cur) {
+		case option.Some{ref}:
+			if ref.Import == uint32(0) {
+				let dj = int(ref.Decl)
+				if dj >= 0 && dj < isAlias.Len() && isAlias[dj] {
+					if slices.Contains(seen, dj) {
+						return invalidType(s)
+					}
+					seen = seen.Append(dj)
+					let aenv = NewEnv(*s, files, files[fileOf[dj]], paramsOf[dj], kinds, ext, foreign, deps)
+					let ae = match dense.Unpack(aliasExpr[dj]) {
+					case option.Some{aen}:
+						aen
+					case option.None:
+						return invalidType(s)
+					}
+					let bt = Resolve(s, aenv, ae)
+					if isInvalid(*s, bt) {
+						return invalidType(s)
+					}
+					cur = if store.KindOfType(*s, cur) == store.KInstance { store.TSubst(s, bt, store.OperandsOf(*s, cur)) } else { bt }
+					continue
+				}
+			}
+		case option.None:
+		}
+		return cur
+	}
+	cur
+}
+
+func directIncludeTargets(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, isRecord []bool, isAlias []bool, aliasExpr []dense.Opt[syntax.Node], fieldsOf []dense.Opt[syntax.Node], fileOf []int, paramsOf [][]string, ri int) (bool, []int) {
+	let mut hasOwn = false
+	let mut incTargets = []int{}
+	let p = files[fileOf[ri]]
+	let flNode = match dense.Unpack(fieldsOf[ri]) {
+	case option.Some{fln}:
+		fln
+	case option.None:
+		return (false, incTargets)
+	}
+	if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
+		return (false, incTargets)
+	}
+	let env = NewEnv(*s, files, p, paramsOf[ri], kinds, ext, foreign, deps)
+	let fl = syntax.FieldListOf(p.Tree, flNode)
+	for i in 0..syntax.Len(fl.List) {
+		let fdNode = syntax.Item(p.Tree, fl.List, i)
+		if syntax.KindOf(p.Tree, fdNode) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, fdNode)
+		if fd.Dots < 0 {
+			if syntax.Len(fd.Names) > 0 {
+				hasOwn = true
+			}
+			continue
+		}
+		match dense.Unpack(fd.Type) {
+		case option.Some{ft}:
+			let ty = resolveIncludeType(s, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, env, ft)
+			match Nominal(*s, ty) {
+			case option.Some{ref}:
+				if ref.Import == uint32(0) {
+					let ti = int(ref.Decl)
+					if ti >= 0 && ti < isRecord.Len() && isRecord[ti] {
+						incTargets = incTargets.Append(ti)
+					}
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	(hasOwn, incTargets)
+}
+
+func includeReaches(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, isRecord []bool, isAlias []bool, aliasExpr []dense.Opt[syntax.Node], fieldsOf []dense.Opt[syntax.Node], fileOf []int, paramsOf [][]string, start int, goal int) bool {
+	let mut seen = []int{}
+	let mut stack = []int{start}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if cur == goal {
+			return true
+		}
+		if slices.Contains(seen, cur) {
+			continue
+		}
+		seen = seen.Append(cur)
+		let (_, nexts) = directIncludeTargets(s, files, kinds, ext, foreign, deps, isRecord, isAlias, aliasExpr, fieldsOf, fileOf, paramsOf, cur)
+		for nx in nexts {
+			stack = stack.Append(nx)
+		}
+	}
+	false
+}
+
+func recordHasAnyField(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, isRecord []bool, isAlias []bool, aliasExpr []dense.Opt[syntax.Node], fieldsOf []dense.Opt[syntax.Node], fileOf []int, paramsOf [][]string, start int) bool {
+	let mut seen = []int{}
+	let mut stack = []int{start}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if slices.Contains(seen, cur) {
+			continue
+		}
+		seen = seen.Append(cur)
+		let (hasOwn, nexts) = directIncludeTargets(s, files, kinds, ext, foreign, deps, isRecord, isAlias, aliasExpr, fieldsOf, fileOf, paramsOf, cur)
+		if hasOwn {
+			return true
+		}
+		for nx in nexts {
+			stack = stack.Append(nx)
+		}
+	}
+	false
+}
+
+func isIncludeOnlyFields(p syntax.Parsed, flNode dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
+		return false
+	}
+	let fl = syntax.FieldListOf(p.Tree, flNode)
+	let mut hasInc = false
+	for i in 0..syntax.Len(fl.List) {
+		let fdNode = syntax.Item(p.Tree, fl.List, i)
+		if syntax.KindOf(p.Tree, fdNode) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, fdNode)
+		if fd.Dots >= 0 {
+			hasInc = true
+		} else if syntax.Len(fd.Names) > 0 {
+			return false
+		}
+	}
+	hasInc
+}
+
+// IncludeRefusesNonRecords: `..X` in a record where X is a union, an
+// operation type, a type parameter, a basic type, a fieldless record or
+// another package's type is S108, and `..R` of a record with fields is
+// admitted (types.md, Structs 7).
+test IncludeRefusesNonRecords {
+	let check = func(src string) string {
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+		let kinds = SolveKinds(s, files, []Ext{})
+		let roles = Roles(&s, NewEnv(s, files, p, []string{}, kinds, []Ext{}, []Foreign{}, []Iface{}))
+		let ds = IncludeIssues(&s, files, kinds, []Ext{}, []Foreign{}, []Iface{}, roles, func(_ store.Store, _ dense.ID[store.TKey]) string { "" })
+		let mut out = []string{}
+		for d in ds {
+			out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+		}
+		strings.Join(out, "\n")
+	}
+	assert check("type A {}\ntype B { N int }\ntype U = A | B\ntype R { ..U, X int }\n") == "53 S108 ..U includes the fields of a record; U is a union (types.md, Structs 7)"
+	assert check("type Log { Write(s string) }\ntype R { ..Log, X int }\n") == "40 S108 ..Log includes the fields of a record; Log is an operation type (types.md, Structs 7)"
+	assert check("type R[T] { ..T, X int }\n") == "14 S108 ..T includes the fields of a record; T is not a record (types.md, Structs 7)"
+	assert check("type R { ..int, X int }\n") == "11 S108 ..int includes the fields of a record; int is not a record (types.md, Structs 7)"
+	assert check("type E {}\ntype R { ..E, X int }\n") == "19 S108 ..E includes no field: E has none; drop the member (types.md, Structs 7)"
+	assert check("type A { Y int }\ntype R { ..A, X int }\n") == ""
+	assert check("type Op { M() }\ntype SubOp { ..Op }\n") == ""
 }

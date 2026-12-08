@@ -1,0 +1,7 @@
+// Nearest accepted: ..A of a local record with fields.
+type A { N int }
+type R { ..A, X int }
+func main() needs Console {
+	let r = R{N: 1, X: 2}
+	Console.Println("\(r.N + r.X)")
+}

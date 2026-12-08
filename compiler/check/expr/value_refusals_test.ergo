@@ -1,9 +1,3 @@
-import compiler/check/bind
-import compiler/check/store
-import compiler/check/types
-import compiler/syntax
-import strings
-
 // The value rules the typer reports as the Go checker does, each the
 // smallest refused program of Stage 0's negatives (TestStage0NegHarvest)
 // beside its nearest accepted one: "OFFSET CODE MESSAGE" per diagnostic.
@@ -62,21 +56,17 @@ test MainIsNoValue {
 	assert typerDiags("func main() {}\nfunc helper() {}\nfunc F() func() { return helper }\n") == ""
 }
 
-// typerDiags is the diagnostics the typer reports itself on the package
-// of the one file src, each "OFFSET CODE MESSAGE", one per line.
-func typerDiags(src string) string {
-	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
-	let mut s = bound
-	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let t = Check(&s, k)
-	let mut out = []string{}
-	for d in t.LookupDiags {
-		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
-	}
-	for d in t.ExactDiags {
-		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
-	}
-	strings.Join(out, "\n")
+// Two distinct named types are not assignable to each other or to a
+// basic base (types.md, Assignability); an alias to an unnamed type is.
+test DefinedTypesAreDistinctInAssignment {
+	assert typerDiags("type A []int\ntype B []int\nfunc f(x A) B { x }\n") == "42 S108 cannot use A as B in the body's tail value"
+	assert typerDiags("type Mem { N int }\ntype A Mem\ntype B Mem\nfunc f(x A) B { x }\n") == "57 S108 cannot use A as B in the body's tail value"
+	assert typerDiags("type Mem { N int }\ntype Mem2 Mem\nfunc f(x Mem2) Mem { x }\n") == "54 S108 cannot use Mem2 as Mem in the body's tail value"
+	assert typerDiags("type Count int\nfunc f(x Count) int { x }\n") == "37 S108 cannot use Count as int in the body's tail value"
+	assert typerDiags("type Count int\nfunc f(x int) Count { x }\n") == "37 S108 cannot use int as Count in the body's tail value"
+	assert typerDiags("type F func(n int) int\ntype G func(n int) int\nfunc f(x F) G { x }\n") == "62 S108 cannot use F as G in the body's tail value"
+	assert typerDiags("type Count int\ntype A = Count\nfunc f(x A) int { x }\n") == "48 S108 cannot use Count as int in the body's tail value"
+	assert typerDiags("type Ints []int\nfunc f(xs Ints) []int { let raw []int = xs; raw }\n") == ""
+	assert typerDiags("type Ints []int\nfunc f(xs []int) Ints { let named Ints = xs; named }\n") == ""
+	assert typerDiags("type A = []int\ntype B []int\nfunc f(x A) B { x }\n") == ""
 }
