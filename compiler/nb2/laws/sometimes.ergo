@@ -1,10 +1,15 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
 import compiler/nb2/emit
+import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
 import exec
 import fs
+import fstest
 import option
 import strconv
 import strings
@@ -443,4 +448,169 @@ law SometimesCollectsSitesInSourceOrder() {
 	}
 	let sites = collectSometimesSites(parsed, "/ws/demo/demo.ergo", body)
 	sites.Len() == 2 && sites[0].Site == "demo.ergo:2:2" && sites[0].Expr == "x > 0" && sites[1].Site == "demo.ergo:4:3" && sites[1].Expr == "x == -1"
+}
+
+func sometimesNodesIn(p syntax.Parsed, root dense.ID[syntax.Node], out mut []dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, root) == syntax.KSometimesStmt {
+		*out = (*out).Append(root)
+	}
+	let kids = syntax.Children(p.Tree, root, []uint32{})
+	for kid in kids {
+		sometimesNodesIn(p, syntax.NodeAt(p.Tree, int(kid)), out)
+	}
+}
+
+// sometimesNodes is the sometimes statements of root's subtree in the
+// pre-order walk collectSometimesSites numbers.
+func sometimesNodes(p syntax.Parsed, root dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	sometimesNodesIn(p, root, &out)
+	out
+}
+
+// SometimesSiteIndexChoosesTheCollectedSite: the lowering stamps each
+// sometimes statement with the index collectSometimesSites registers for it
+// in the same pre-order walk (control.ergo's SometimesSiteIndex), so the law
+// runner's witness counter names the site whose text it reports, in a plain
+// law, a nested block and a closure alike, and a sometimes outside a law
+// body has no index to register. Mutant: fromcheck-sometimes-site-off-by-one
+// (control.ergo's SometimesSiteIndex).
+law SometimesSiteIndexChoosesTheCollectedSite() {
+	let src = "law Outer(x int) {\n\tsometimes x > 0\n\tif x < 0 {\n\t\tsometimes x == -1\n\t}\n\tlet f = func() bool {\n\t\tsometimes true\n\t\ttrue\n\t}\n\tf()\n}\n\nlaw Inner(y bool) {\n\tsometimes y\n\ty\n}\n\nfunc NotALaw(x int) int {\n\tsometimes x > 0\n\tx\n}\n"
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let tr = parsed.Tree
+	let text = syntax.SourceOf(parsed)
+	let lines = syntax.LinesOf(text)
+	let mut ok = true
+	for d in syntax.TopDecls(parsed) {
+		if syntax.KindOf(tr, d) != syntax.KLawDecl {
+			continue
+		}
+		let body = match dense.Unpack(syntax.LawDeclOf(tr, d).Body) {
+		case option.Some as b:
+			b.Value
+		case option.None:
+			return false
+		}
+		let sites = collectSometimesSites(parsed, "/ws/demo.ergo", body)
+		let nodes = sometimesNodes(parsed, body)
+		if sites.Len() != nodes.Len() {
+			ok = false
+		}
+		for i, n in nodes {
+			let (idx, inLaw) = fromcheck.SometimesSiteIndex(parsed, n)
+			let ss = syntax.SometimesStmtOf(tr, n)
+			let pos = syntax.PositionOf(lines, syntax.NodePos(parsed, n))
+			let expr = text[syntax.NodePos(parsed, ss.X):syntax.NodeEnd(parsed, ss.X)]
+			if !inLaw || idx != i || i >= sites.Len() || sites[i].Site != "demo.ergo:\(pos.Line):\(pos.Column)" || sites[i].Expr != expr {
+				ok = false
+			}
+		}
+	}
+	for d in syntax.TopDecls(parsed) {
+		if syntax.KindOf(tr, d) != syntax.KFuncDecl {
+			continue
+		}
+		let body = match dense.Unpack(syntax.FuncDeclOf(tr, d).Body) {
+		case option.Some as b:
+			b.Value
+		case option.None:
+			continue
+		}
+		for n in sometimesNodes(parsed, body) {
+			let (_, inLaw) = fromcheck.SometimesSiteIndex(parsed, n)
+			if inLaw {
+				ok = false
+			}
+		}
+	}
+	ok
+}
+
+// lowerDemo lowers entry of a one-file module m at /m, for the lowering
+// tests below.
+func lowerDemo(src string, entry string) option.Option[mir.Program] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		option.Some{fromcheck.Program(p, "m", entry, []nativert.Row{}) catch { case fromcheck.Refused: return option.None }}
+	}
+}
+
+// SometimesLoweringEmitsItsSiteAndCondition: 2026-12-07, a sometimes in a law
+// body was refused on the direct backend (NB2-LAWS-SOMETIMES). The lowered
+// OExt ergo_law_sometimes names the site collectSometimesSites registers and
+// lowers the condition, so each case's witness hits are its sometimes
+// conditions' true counts. Mutants: fromcheck-sometimes-site-off-by-one and
+// fromcheck-sometimes-cond-dropped (control.ergo's sometimesStmt and
+// SometimesSiteIndex).
+test SometimesLoweringEmitsItsSiteAndCondition {
+	let src = "law TwoSites(x int) {\n\tsometimes x > 0\n\tif x < 0 {\n\t\tsometimes x == -1\n\t}\n\tx >= 0 || x == -1\n}\n"
+	let prog = match lowerDemo(src, "TwoSites") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let mut m = interp.New(prog, 100000)
+	m.SometimesHits = []int{}
+	let r1 = interp.Run(&m, []interp.V{interp.IntV(-1)})
+	if r1.Kind != interp.RValue || m.SometimesHits.Len() != 2 || m.SometimesHits[0] != 0 || m.SometimesHits[1] != 1 {
+		assert false
+		return
+	}
+	m.SometimesHits = []int{}
+	let r2 = interp.Run(&m, []interp.V{interp.IntV(1)})
+	// Site 1's if body does not run here, so the interpreter records no hit
+	// for it: the tracker reads a missing index as 0.
+	assert r2.Kind == interp.RValue && m.SometimesHits.Len() == 1 && m.SometimesHits[0] == 1
+}
+
+// DurationOperandWritesTheGoLiteral: 2026-12-07, a duration operand of a
+// shown comparison refused (NB2-LAWS-SOMETIMES: three std law bodies reached
+// it once their sometimes statements lowered). The literal is the Go route's
+// $LitDuration text (literal.go litExpr): the largest exact unit, and the
+// least int64 in two parts because its negation overflows. Mutant:
+// fromcheck-lit-duration-least-value (control.ergo's durationLitText).
+test DurationOperandWritesTheGoLiteral {
+	let units = "func T(n int) duration { duration(int64(n)) }\n\nlaw DurationText() {\n\tlet a = T(1500000000)\n\tlet b = T(2500000000)\n\tassert a == b\n\ttrue\n}\n"
+	let least = "func T(n int) duration { duration(int64(n)) }\n\nlaw DurationText() {\n\tlet a = T(-9223372036854775807) - T(1)\n\tlet b = T(0)\n\tassert a == b\n\ttrue\n}\n"
+	let p1 = match lowerDemo(units, "DurationText") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let mut m1 = interp.New(p1, 100000)
+	let r1 = interp.Run(&m1, []interp.V{interp.IntV(1)})
+	if r1.Kind != interp.RDefect || !strings.Contains(r1.Msg, ": left 1500ms, right 2500ms") {
+		assert false
+		return
+	}
+	let p2 = match lowerDemo(least, "DurationText") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let mut m2 = interp.New(p2, 100000)
+	let r2 = interp.Run(&m2, []interp.V{interp.IntV(1)})
+	if r2.Kind != interp.RDefect {
+		assert false
+		return
+	}
+	assert r2.Msg == "panic: assert failed at p.ergo:6:2: a == b: left -9223372036854775807ns - 1ns, right 0ns"
 }
