@@ -503,7 +503,7 @@ func (w *worker) compileRow(ctx context.Context, m *Mutant) (r Result) {
 	}
 	r.Status = Compiles
 	if detail != "" {
-		r.Status, r.Detail = Invalid, detail
+		r.Status, r.Detail = checkStatus(detail), detail
 	}
 	return r
 }
@@ -541,7 +541,7 @@ func (w *worker) judgeNamed(ctx context.Context, m *Mutant) (r Result, more bool
 		defer restore()
 	}
 	if detail != "" {
-		r.Status, r.Detail = Invalid, detail
+		r.Status, r.Detail = checkStatus(detail), detail
 		return r, false
 	}
 	r.checked = true
@@ -624,7 +624,7 @@ func (w *worker) judgeCovered(ctx context.Context, m *Mutant, r Result) Result {
 		defer restore()
 	}
 	if detail != "" {
-		r.Status, r.Detail, r.Killer, r.Killers = Invalid, detail, "", nil
+		r.Status, r.Detail, r.Killer, r.Killers = checkStatus(detail), detail, "", nil
 		return r
 	}
 	if w.runTests(ctx, m, ids, &r) {
