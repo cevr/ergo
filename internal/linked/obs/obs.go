@@ -5999,7 +5999,7 @@ func ergo__ReadAnswer_4(env *ergo__Env, r json__Stream) (compiler_sobs__Answer, 
 
 //line obs.go:981
 
-var ergo__Witness_754 = struct {
+var ergo__Witness_764 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Answer, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Answer) json__text
@@ -6031,7 +6031,7 @@ var ergo__Witness_754 = struct {
 	return x, nil
 }, Direct0: ergo__WriteAnswer, Read0: ergo__ReadAnswer, Read1: ergo__ReadAnswer_1, Read2: ergo__ReadAnswer_2, Read3: ergo__ReadAnswer_3, Read4: ergo__ReadAnswer_4, Field: nil}
 
-var ergo__Witness_755 = struct {
+var ergo__Witness_765 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Answer, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Answer) json__text
@@ -6063,7 +6063,7 @@ var ergo__Witness_755 = struct {
 	return x_1, nil
 }, Direct0: ergo__WriteAnswer, Read0: ergo__ReadAnswer, Read1: ergo__ReadAnswer_1, Read2: ergo__ReadAnswer_2, Read3: ergo__ReadAnswer_3, Read4: ergo__ReadAnswer_4, Field: nil}
 
-var ergo__Witness_756 = struct {
+var ergo__Witness_766 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Answer, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Answer) json__text
@@ -6095,7 +6095,7 @@ var ergo__Witness_756 = struct {
 	return x_2, nil
 }, Direct0: ergo__WriteAnswer, Read0: ergo__ReadAnswer, Read1: ergo__ReadAnswer_1, Read2: ergo__ReadAnswer_2, Read3: ergo__ReadAnswer_3, Read4: ergo__ReadAnswer_4, Field: nil}
 
-var ergo__Witness_757 = struct {
+var ergo__Witness_767 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Answer, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Answer) json__text
@@ -6127,7 +6127,7 @@ var ergo__Witness_757 = struct {
 	return x_3, nil
 }, Direct0: ergo__WriteAnswer, Read0: ergo__ReadAnswer, Read1: ergo__ReadAnswer_1, Read2: ergo__ReadAnswer_2, Read3: ergo__ReadAnswer_3, Read4: ergo__ReadAnswer_4, Field: nil}
 
-var ergo__Witness_758 = struct {
+var ergo__Witness_768 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Answer, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Answer) json__text
@@ -6429,7 +6429,7 @@ func ergo__ReadUsage_4(env *ergo__Env, r json__Stream) (compiler_sobs__Usage, er
 
 //line obs.go:1157
 
-var ergo__Witness_759 = struct {
+var ergo__Witness_769 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Usage) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Usage, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Usage) json__text
@@ -11867,7 +11867,7 @@ func ergo__ReadRefused_4(env *ergo__Env, r json__Stream) (compiler_sobs__Refused
 
 //line obs.go:1223
 
-var ergo__Witness_760 = struct {
+var ergo__Witness_770 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Refused) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Refused, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Refused) json__text
@@ -12240,7 +12240,7 @@ func ergo__ReadProgramFailed_4(env *ergo__Env, r json__Stream) (compiler_sobs__P
 
 //line obs.go:1271
 
-var ergo__Witness_761 = struct {
+var ergo__Witness_771 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__ProgramFailed) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__ProgramFailed, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__ProgramFailed) json__text
@@ -12540,7 +12540,7 @@ func ergo__ReadHung_4(env *ergo__Env, r json__Stream) (compiler_sobs__Hung, erro
 
 //line obs.go:1319
 
-var ergo__Witness_762 = struct {
+var ergo__Witness_772 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Hung) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Hung, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Hung) json__text
@@ -12767,7 +12767,7 @@ func ergo__ReadStopped_4(env *ergo__Env, r json__Stream) (compiler_sobs__Stopped
 
 //line obs.go:1367
 
-var ergo__Witness_763 = struct {
+var ergo__Witness_773 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Stopped) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (compiler_sobs__Stopped, error)
 	Direct0 func(*ergo__Env, json__text, compiler_sobs__Stopped) json__text
@@ -23050,7 +23050,7 @@ func strconv__ParseFloat(s string) (float64, error) {
 
 //line obs.go:4990
 
-func ergo__EqualSlice_2(a, b []string) bool {
+func ergo__EqualSlice_4(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23063,7 +23063,7 @@ func ergo__EqualSlice_2(a, b []string) bool {
 }
 
 func ergo__EqualExtern(a, b compiler_snativert__Extern) bool {
-	return (a.Path == b.Path) && (a.Name == b.Name) && (a.Symbol == b.Symbol) && ergo__EqualSlice_2(a.Params, b.Params) && ergo__EqualSlice_2(a.Results, b.Results)
+	return (a.Path == b.Path) && (a.Name == b.Name) && (a.Symbol == b.Symbol) && ergo__EqualSlice_4(a.Params, b.Params) && ergo__EqualSlice_4(a.Results, b.Results)
 }
 
 func ergo__EqualRow(a, b compiler_snativert__Row) bool {
@@ -31643,7 +31643,7 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "clean", File: "obs/native/native.ergo", Line: 344, End: 359},
 	{Name: "Recorder.runtimeObjects", File: "obs/native/native.ergo", Line: 365, End: 397},
 	{Name: "Recorder.compile", File: "obs/native/native.ergo", Line: 399, End: 424},
-	{Name: "Call", File: "obs/obsapi/api.ergo", Line: 92, End: 153},
+	{Name: "Call", File: "obs/obsapi/api.ergo", Line: 128, End: 189},
 	{Name: "Commands", File: "obs/obscli/cli.ergo", Line: 21, End: 23},
 	{Name: "commandRecord", File: "obs/obscli/cli.ergo", Line: 25, End: 32},
 	{Name: "commandQuery", File: "obs/obscli/cli.ergo", Line: 34, End: 41},
@@ -77651,11 +77651,11 @@ var ergoCalls = [...]ergoCall{
 	{Func: 6524, Callee: 17, File: 6481, Line: 416, Column: 27},
 	{Func: 6524, Callee: 17, File: 6481, Line: 416, Column: 27},
 	{Func: 6524, Callee: 6528, File: 6481, Line: 417, Column: 10},
-	{Func: 6529, Callee: 6530, File: 6531, Line: 95, Column: 11},
-	{Func: 6529, Callee: 6532, File: 6531, Line: 109, Column: 11},
-	{Func: 6529, Callee: 6533, File: 6531, Line: 117, Column: 11},
-	{Func: 6529, Callee: 6534, File: 6531, Line: 131, Column: 11},
-	{Func: 6529, Callee: 6535, File: 6531, Line: 145, Column: 11},
+	{Func: 6529, Callee: 6530, File: 6531, Line: 131, Column: 11},
+	{Func: 6529, Callee: 6532, File: 6531, Line: 145, Column: 11},
+	{Func: 6529, Callee: 6533, File: 6531, Line: 153, Column: 11},
+	{Func: 6529, Callee: 6534, File: 6531, Line: 167, Column: 11},
+	{Func: 6529, Callee: 6535, File: 6531, Line: 181, Column: 11},
 	{Func: 6536, Callee: 6537, File: 6538, Line: 22, Column: 26},
 	{Func: 6536, Callee: 6539, File: 6538, Line: 22, Column: 43},
 	{Func: 6536, Callee: 6540, File: 6538, Line: 22, Column: 59},
@@ -88726,100 +88726,100 @@ func compiler_sobs_sobscli__Defaults() compiler_sobs_sobscli__Policy {
 
 //line obs/obscli/cli.ergo:154
 
-//line obs/obsapi/api.ergo:19:1
+//line obs/obsapi/api.ergo:20:1
 type compiler_sobs_sobsapi__Failure interface{ iscompiler_sobs_sobsapi__Failure() }
 
-//line obs/obsapi/api.ergo:19:16
+//line obs/obsapi/api.ergo:20:16
 type compiler_sobs_sobsapi__Usage struct {
-	/*line obs/obsapi/api.ergo:19:16*/ E compiler_sobs__Usage
-	/*line obs/obsapi/api.ergo:19:16*/
+	/*line obs/obsapi/api.ergo:20:16*/ E compiler_sobs__Usage
+	/*line obs/obsapi/api.ergo:20:16*/
 }
 
-/*line obs/obsapi/api.ergo:19:16*/
+/*line obs/obsapi/api.ergo:20:16*/
 func (compiler_sobs_sobsapi__Usage) iscompiler_sobs_sobsapi__Failure() {}
 
-//line obs/obsapi/api.ergo:19:37
+//line obs/obsapi/api.ergo:20:37
 type compiler_sobs_sobsapi__Refused struct {
-	/*line obs/obsapi/api.ergo:19:37*/ E compiler_sobs__Refused
-	/*line obs/obsapi/api.ergo:19:37*/
+	/*line obs/obsapi/api.ergo:20:37*/ E compiler_sobs__Refused
+	/*line obs/obsapi/api.ergo:20:37*/
 }
 
-/*line obs/obsapi/api.ergo:19:37*/
+/*line obs/obsapi/api.ergo:20:37*/
 func (compiler_sobs_sobsapi__Refused) iscompiler_sobs_sobsapi__Failure() {}
 
-//line obs/obsapi/api.ergo:19:62
+//line obs/obsapi/api.ergo:20:62
 type compiler_sobs_sobsapi__ProgramFailed struct {
-	/*line obs/obsapi/api.ergo:19:62*/ E compiler_sobs__ProgramFailed
-	/*line obs/obsapi/api.ergo:19:62*/
+	/*line obs/obsapi/api.ergo:20:62*/ E compiler_sobs__ProgramFailed
+	/*line obs/obsapi/api.ergo:20:62*/
 }
 
-/*line obs/obsapi/api.ergo:19:62*/
+/*line obs/obsapi/api.ergo:20:62*/
 func (compiler_sobs_sobsapi__ProgramFailed) iscompiler_sobs_sobsapi__Failure() {}
 
-//line obs/obsapi/api.ergo:19:99
+//line obs/obsapi/api.ergo:20:99
 type compiler_sobs_sobsapi__Hung struct {
-	/*line obs/obsapi/api.ergo:19:99*/ E compiler_sobs__Hung
-	/*line obs/obsapi/api.ergo:19:99*/
+	/*line obs/obsapi/api.ergo:20:99*/ E compiler_sobs__Hung
+	/*line obs/obsapi/api.ergo:20:99*/
 }
 
-/*line obs/obsapi/api.ergo:19:99*/
+/*line obs/obsapi/api.ergo:20:99*/
 func (compiler_sobs_sobsapi__Hung) iscompiler_sobs_sobsapi__Failure() {}
 
-//line obs/obsapi/api.ergo:19:118
+//line obs/obsapi/api.ergo:20:118
 type compiler_sobs_sobsapi__Stopped struct {
-	/*line obs/obsapi/api.ergo:19:118*/ E compiler_sobs__Stopped
-	/*line obs/obsapi/api.ergo:19:118*/
+	/*line obs/obsapi/api.ergo:20:118*/ E compiler_sobs__Stopped
+	/*line obs/obsapi/api.ergo:20:118*/
 }
 
-/*line obs/obsapi/api.ergo:19:118*/
+/*line obs/obsapi/api.ergo:20:118*/
 func (compiler_sobs_sobsapi__Stopped) iscompiler_sobs_sobsapi__Failure() {}
 
-//line obs/obsapi/api.ergo:15:1
+//line obs/obsapi/api.ergo:16:1
 type compiler_sobs_sobsapi__Reply interface{ iscompiler_sobs_sobsapi__Reply() }
 
-//line obs/obsapi/api.ergo:15:14
+//line obs/obsapi/api.ergo:16:14
 type compiler_sobs_sobsapi__RecordReply struct {
-	/*line obs/obsapi/api.ergo:15:14*/ Value compiler_sobs__Answer
-	/*line obs/obsapi/api.ergo:15:14*/
+	/*line obs/obsapi/api.ergo:16:14*/ Value compiler_sobs__Answer
+	/*line obs/obsapi/api.ergo:16:14*/
 }
 
-/*line obs/obsapi/api.ergo:15:14*/
+/*line obs/obsapi/api.ergo:16:14*/
 func (compiler_sobs_sobsapi__RecordReply) iscompiler_sobs_sobsapi__Reply() {}
 
-//line obs/obsapi/api.ergo:15:46
+//line obs/obsapi/api.ergo:16:46
 type compiler_sobs_sobsapi__QueryReply struct {
-	/*line obs/obsapi/api.ergo:15:46*/ Value compiler_sobs__Answer
-	/*line obs/obsapi/api.ergo:15:46*/
+	/*line obs/obsapi/api.ergo:16:46*/ Value compiler_sobs__Answer
+	/*line obs/obsapi/api.ergo:16:46*/
 }
 
-/*line obs/obsapi/api.ergo:15:46*/
+/*line obs/obsapi/api.ergo:16:46*/
 func (compiler_sobs_sobsapi__QueryReply) iscompiler_sobs_sobsapi__Reply() {}
 
-//line obs/obsapi/api.ergo:15:77
+//line obs/obsapi/api.ergo:16:77
 type compiler_sobs_sobsapi__ReplayReply struct {
-	/*line obs/obsapi/api.ergo:15:77*/ Value compiler_sobs__Answer
-	/*line obs/obsapi/api.ergo:15:77*/
+	/*line obs/obsapi/api.ergo:16:77*/ Value compiler_sobs__Answer
+	/*line obs/obsapi/api.ergo:16:77*/
 }
 
-/*line obs/obsapi/api.ergo:15:77*/
+/*line obs/obsapi/api.ergo:16:77*/
 func (compiler_sobs_sobsapi__ReplayReply) iscompiler_sobs_sobsapi__Reply() {}
 
-//line obs/obsapi/api.ergo:15:109
+//line obs/obsapi/api.ergo:16:109
 type compiler_sobs_sobsapi__BenchReply struct {
-	/*line obs/obsapi/api.ergo:15:109*/ Value compiler_sobs__Answer
-	/*line obs/obsapi/api.ergo:15:109*/
+	/*line obs/obsapi/api.ergo:16:109*/ Value compiler_sobs__Answer
+	/*line obs/obsapi/api.ergo:16:109*/
 }
 
-/*line obs/obsapi/api.ergo:15:109*/
+/*line obs/obsapi/api.ergo:16:109*/
 func (compiler_sobs_sobsapi__BenchReply) iscompiler_sobs_sobsapi__Reply() {}
 
-//line obs/obsapi/api.ergo:15:140
+//line obs/obsapi/api.ergo:16:140
 type compiler_sobs_sobsapi__PsReply struct {
-	/*line obs/obsapi/api.ergo:15:140*/ Value compiler_sobs__Answer
-	/*line obs/obsapi/api.ergo:15:140*/
+	/*line obs/obsapi/api.ergo:16:140*/ Value compiler_sobs__Answer
+	/*line obs/obsapi/api.ergo:16:140*/
 }
 
-/*line obs/obsapi/api.ergo:15:140*/
+/*line obs/obsapi/api.ergo:16:140*/
 func (compiler_sobs_sobsapi__PsReply) iscompiler_sobs_sobsapi__Reply() {}
 
 //line obs/answer.ergo:129:1
@@ -89913,257 +89913,257 @@ func compiler_sobs_sobscli__runOver(env *ergo__Env, args []string, p compiler_so
 
 //line obs/obscli/cli.ergo:336
 
-//line obs/obsapi/api.ergo:92:1
+//line obs/obsapi/api.ergo:128:1
 func compiler_sobs_sobsapi__Call(env *ergo__Env, r compiler_sobs_sobsapi__Request) compiler_sobs_sobsapi__Outcome {
-	/*line obs/obsapi/api.ergo:93:1*/ s2 := r
-	/*line obs/obsapi/api.ergo:93:1*/ switch s2.tag {
+	/*line obs/obsapi/api.ergo:129:1*/ s2 := r
+	/*line obs/obsapi/api.ergo:129:1*/ switch s2.tag {
 	case uint8(0):
-		/*line obs/obsapi/api.ergo:94:1*/ x := s2.as0()
-		/*line obs/obsapi/api.ergo:95:10*/ env.task.Check()
-		/*line obs/obsapi/api.ergo:95:10*/ v_1, err := env.Observe.Record(env.task, x.Words)
-		/*line obs/obsapi/api.ergo:95:38*/ if err != nil {
-			/*line obs/obsapi/api.ergo:95:38*/ switch err.(type) {
-			case compiler_sobs__Usage:
-				/*line obs/obsapi/api.ergo:96:2*/ e := err.(compiler_sobs__Usage)
-				/*line obs/obsapi/api.ergo:97:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e})})
-			case compiler_sobs__Refused:
-				/*line obs/obsapi/api.ergo:98:2*/ e_1 := err.(compiler_sobs__Refused)
-				/*line obs/obsapi/api.ergo:99:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_1})})
-			case compiler_sobs__ProgramFailed:
-				/*line obs/obsapi/api.ergo:100:2*/ e_2 := err.(compiler_sobs__ProgramFailed)
-				/*line obs/obsapi/api.ergo:101:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__ProgramFailed{E: e_2})})
-			case compiler_sobs__Hung:
-				/*line obs/obsapi/api.ergo:102:2*/ e_3 := err.(compiler_sobs__Hung)
-				/*line obs/obsapi/api.ergo:103:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Hung{E: e_3})})
-			case compiler_sobs__Stopped:
-				/*line obs/obsapi/api.ergo:104:2*/ e_4 := err.(compiler_sobs__Stopped)
-				/*line obs/obsapi/api.ergo:105:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Stopped{E: e_4})})
-			default:
-				/*line obs/obsapi/api.ergo:106:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:95:11"))
-			}
-		}
-		/*line obs/obsapi/api.ergo:95:2*/ v := v_1
-		/*line obs/obsapi/api.ergo:107:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__RecordReply{Value: v})})
-	case uint8(1):
-		/*line obs/obsapi/api.ergo:108:1*/ x_1 := s2.as1()
-		/*line obs/obsapi/api.ergo:109:10*/ env.task.Check()
-		/*line obs/obsapi/api.ergo:109:10*/ v_2, err_1 := env.Observe.Query(env.task, x_1.Words)
-		/*line obs/obsapi/api.ergo:109:37*/ if err_1 != nil {
-			/*line obs/obsapi/api.ergo:109:37*/ switch err_1.(type) {
-			case compiler_sobs__Usage:
-				/*line obs/obsapi/api.ergo:110:2*/ e_5 := err_1.(compiler_sobs__Usage)
-				/*line obs/obsapi/api.ergo:111:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_5})})
-			case compiler_sobs__Refused:
-				/*line obs/obsapi/api.ergo:112:2*/ e_6 := err_1.(compiler_sobs__Refused)
-				/*line obs/obsapi/api.ergo:113:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_6})})
-			default:
-				/*line obs/obsapi/api.ergo:114:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:109:11"))
-			}
-		}
-		/*line obs/obsapi/api.ergo:109:2*/ v_3 := v_2
-		/*line obs/obsapi/api.ergo:115:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__QueryReply{Value: v_3})})
-	case uint8(2):
-		/*line obs/obsapi/api.ergo:116:1*/ x_2 := s2.as2()
-		/*line obs/obsapi/api.ergo:117:10*/ env.task.Check()
-		/*line obs/obsapi/api.ergo:117:10*/ v_4, err_2 := env.Observe.Replay(env.task, x_2.Words)
-		/*line obs/obsapi/api.ergo:117:38*/ if err_2 != nil {
-			/*line obs/obsapi/api.ergo:117:38*/ switch err_2.(type) {
-			case compiler_sobs__Usage:
-				/*line obs/obsapi/api.ergo:118:2*/ e_7 := err_2.(compiler_sobs__Usage)
-				/*line obs/obsapi/api.ergo:119:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_7})})
-			case compiler_sobs__Refused:
-				/*line obs/obsapi/api.ergo:120:2*/ e_8 := err_2.(compiler_sobs__Refused)
-				/*line obs/obsapi/api.ergo:121:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_8})})
-			case compiler_sobs__ProgramFailed:
-				/*line obs/obsapi/api.ergo:122:2*/ e_9 := err_2.(compiler_sobs__ProgramFailed)
-				/*line obs/obsapi/api.ergo:123:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__ProgramFailed{E: e_9})})
-			case compiler_sobs__Hung:
-				/*line obs/obsapi/api.ergo:124:2*/ e_10 := err_2.(compiler_sobs__Hung)
-				/*line obs/obsapi/api.ergo:125:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Hung{E: e_10})})
-			case compiler_sobs__Stopped:
-				/*line obs/obsapi/api.ergo:126:2*/ e_11 := err_2.(compiler_sobs__Stopped)
-				/*line obs/obsapi/api.ergo:127:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Stopped{E: e_11})})
-			default:
-				/*line obs/obsapi/api.ergo:128:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:117:11"))
-			}
-		}
-		/*line obs/obsapi/api.ergo:117:2*/ v_5 := v_4
-		/*line obs/obsapi/api.ergo:129:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__ReplayReply{Value: v_5})})
-	case uint8(3):
-		/*line obs/obsapi/api.ergo:130:1*/ x_3 := s2.as3()
+		/*line obs/obsapi/api.ergo:130:1*/ x := s2.as0()
 		/*line obs/obsapi/api.ergo:131:10*/ env.task.Check()
-		/*line obs/obsapi/api.ergo:131:10*/ v_6, err_3 := env.Observe.Bench(env.task, x_3.Words)
-		/*line obs/obsapi/api.ergo:131:37*/ if err_3 != nil {
-			/*line obs/obsapi/api.ergo:131:37*/ switch err_3.(type) {
+		/*line obs/obsapi/api.ergo:131:10*/ v_1, err := env.Observe.Record(env.task, x.Words)
+		/*line obs/obsapi/api.ergo:131:38*/ if err != nil {
+			/*line obs/obsapi/api.ergo:131:38*/ switch err.(type) {
 			case compiler_sobs__Usage:
-				/*line obs/obsapi/api.ergo:132:2*/ e_12 := err_3.(compiler_sobs__Usage)
-				/*line obs/obsapi/api.ergo:133:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_12})})
+				/*line obs/obsapi/api.ergo:132:2*/ e := err.(compiler_sobs__Usage)
+				/*line obs/obsapi/api.ergo:133:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e})})
 			case compiler_sobs__Refused:
-				/*line obs/obsapi/api.ergo:134:2*/ e_13 := err_3.(compiler_sobs__Refused)
-				/*line obs/obsapi/api.ergo:135:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_13})})
+				/*line obs/obsapi/api.ergo:134:2*/ e_1 := err.(compiler_sobs__Refused)
+				/*line obs/obsapi/api.ergo:135:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_1})})
 			case compiler_sobs__ProgramFailed:
-				/*line obs/obsapi/api.ergo:136:2*/ e_14 := err_3.(compiler_sobs__ProgramFailed)
-				/*line obs/obsapi/api.ergo:137:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__ProgramFailed{E: e_14})})
+				/*line obs/obsapi/api.ergo:136:2*/ e_2 := err.(compiler_sobs__ProgramFailed)
+				/*line obs/obsapi/api.ergo:137:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__ProgramFailed{E: e_2})})
 			case compiler_sobs__Hung:
-				/*line obs/obsapi/api.ergo:138:2*/ e_15 := err_3.(compiler_sobs__Hung)
-				/*line obs/obsapi/api.ergo:139:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Hung{E: e_15})})
+				/*line obs/obsapi/api.ergo:138:2*/ e_3 := err.(compiler_sobs__Hung)
+				/*line obs/obsapi/api.ergo:139:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Hung{E: e_3})})
 			case compiler_sobs__Stopped:
-				/*line obs/obsapi/api.ergo:140:2*/ e_16 := err_3.(compiler_sobs__Stopped)
-				/*line obs/obsapi/api.ergo:141:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Stopped{E: e_16})})
+				/*line obs/obsapi/api.ergo:140:2*/ e_4 := err.(compiler_sobs__Stopped)
+				/*line obs/obsapi/api.ergo:141:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Stopped{E: e_4})})
 			default:
 				/*line obs/obsapi/api.ergo:142:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:131:11"))
 			}
 		}
-		/*line obs/obsapi/api.ergo:131:2*/ v_7 := v_6
-		/*line obs/obsapi/api.ergo:143:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__BenchReply{Value: v_7})})
-	case uint8(4):
-		/*line obs/obsapi/api.ergo:144:1*/ x_4 := s2.as4()
+		/*line obs/obsapi/api.ergo:131:2*/ v := v_1
+		/*line obs/obsapi/api.ergo:143:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__RecordReply{Value: v})})
+	case uint8(1):
+		/*line obs/obsapi/api.ergo:144:1*/ x_1 := s2.as1()
 		/*line obs/obsapi/api.ergo:145:10*/ env.task.Check()
-		/*line obs/obsapi/api.ergo:145:10*/ v_8, err_4 := env.Observe.Ps(env.task, x_4.Words)
-		/*line obs/obsapi/api.ergo:145:34*/ if err_4 != nil {
-			/*line obs/obsapi/api.ergo:145:34*/ switch err_4.(type) {
+		/*line obs/obsapi/api.ergo:145:10*/ v_2, err_1 := env.Observe.Query(env.task, x_1.Words)
+		/*line obs/obsapi/api.ergo:145:37*/ if err_1 != nil {
+			/*line obs/obsapi/api.ergo:145:37*/ switch err_1.(type) {
 			case compiler_sobs__Usage:
-				/*line obs/obsapi/api.ergo:146:2*/ e_17 := err_4.(compiler_sobs__Usage)
-				/*line obs/obsapi/api.ergo:147:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_17})})
+				/*line obs/obsapi/api.ergo:146:2*/ e_5 := err_1.(compiler_sobs__Usage)
+				/*line obs/obsapi/api.ergo:147:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_5})})
 			case compiler_sobs__Refused:
-				/*line obs/obsapi/api.ergo:148:2*/ e_18 := err_4.(compiler_sobs__Refused)
-				/*line obs/obsapi/api.ergo:149:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_18})})
+				/*line obs/obsapi/api.ergo:148:2*/ e_6 := err_1.(compiler_sobs__Refused)
+				/*line obs/obsapi/api.ergo:149:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_6})})
 			default:
 				/*line obs/obsapi/api.ergo:150:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:145:11"))
 			}
 		}
-		/*line obs/obsapi/api.ergo:145:2*/ v_9 := v_8
-		/*line obs/obsapi/api.ergo:151:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__PsReply{Value: v_9})})
+		/*line obs/obsapi/api.ergo:145:2*/ v_3 := v_2
+		/*line obs/obsapi/api.ergo:151:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__QueryReply{Value: v_3})})
+	case uint8(2):
+		/*line obs/obsapi/api.ergo:152:1*/ x_2 := s2.as2()
+		/*line obs/obsapi/api.ergo:153:10*/ env.task.Check()
+		/*line obs/obsapi/api.ergo:153:10*/ v_4, err_2 := env.Observe.Replay(env.task, x_2.Words)
+		/*line obs/obsapi/api.ergo:153:38*/ if err_2 != nil {
+			/*line obs/obsapi/api.ergo:153:38*/ switch err_2.(type) {
+			case compiler_sobs__Usage:
+				/*line obs/obsapi/api.ergo:154:2*/ e_7 := err_2.(compiler_sobs__Usage)
+				/*line obs/obsapi/api.ergo:155:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_7})})
+			case compiler_sobs__Refused:
+				/*line obs/obsapi/api.ergo:156:2*/ e_8 := err_2.(compiler_sobs__Refused)
+				/*line obs/obsapi/api.ergo:157:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_8})})
+			case compiler_sobs__ProgramFailed:
+				/*line obs/obsapi/api.ergo:158:2*/ e_9 := err_2.(compiler_sobs__ProgramFailed)
+				/*line obs/obsapi/api.ergo:159:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__ProgramFailed{E: e_9})})
+			case compiler_sobs__Hung:
+				/*line obs/obsapi/api.ergo:160:2*/ e_10 := err_2.(compiler_sobs__Hung)
+				/*line obs/obsapi/api.ergo:161:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Hung{E: e_10})})
+			case compiler_sobs__Stopped:
+				/*line obs/obsapi/api.ergo:162:2*/ e_11 := err_2.(compiler_sobs__Stopped)
+				/*line obs/obsapi/api.ergo:163:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Stopped{E: e_11})})
+			default:
+				/*line obs/obsapi/api.ergo:164:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:153:11"))
+			}
+		}
+		/*line obs/obsapi/api.ergo:153:2*/ v_5 := v_4
+		/*line obs/obsapi/api.ergo:165:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__ReplayReply{Value: v_5})})
+	case uint8(3):
+		/*line obs/obsapi/api.ergo:166:1*/ x_3 := s2.as3()
+		/*line obs/obsapi/api.ergo:167:10*/ env.task.Check()
+		/*line obs/obsapi/api.ergo:167:10*/ v_6, err_3 := env.Observe.Bench(env.task, x_3.Words)
+		/*line obs/obsapi/api.ergo:167:37*/ if err_3 != nil {
+			/*line obs/obsapi/api.ergo:167:37*/ switch err_3.(type) {
+			case compiler_sobs__Usage:
+				/*line obs/obsapi/api.ergo:168:2*/ e_12 := err_3.(compiler_sobs__Usage)
+				/*line obs/obsapi/api.ergo:169:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_12})})
+			case compiler_sobs__Refused:
+				/*line obs/obsapi/api.ergo:170:2*/ e_13 := err_3.(compiler_sobs__Refused)
+				/*line obs/obsapi/api.ergo:171:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_13})})
+			case compiler_sobs__ProgramFailed:
+				/*line obs/obsapi/api.ergo:172:2*/ e_14 := err_3.(compiler_sobs__ProgramFailed)
+				/*line obs/obsapi/api.ergo:173:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__ProgramFailed{E: e_14})})
+			case compiler_sobs__Hung:
+				/*line obs/obsapi/api.ergo:174:2*/ e_15 := err_3.(compiler_sobs__Hung)
+				/*line obs/obsapi/api.ergo:175:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Hung{E: e_15})})
+			case compiler_sobs__Stopped:
+				/*line obs/obsapi/api.ergo:176:2*/ e_16 := err_3.(compiler_sobs__Stopped)
+				/*line obs/obsapi/api.ergo:177:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Stopped{E: e_16})})
+			default:
+				/*line obs/obsapi/api.ergo:178:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:167:11"))
+			}
+		}
+		/*line obs/obsapi/api.ergo:167:2*/ v_7 := v_6
+		/*line obs/obsapi/api.ergo:179:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__BenchReply{Value: v_7})})
+	case uint8(4):
+		/*line obs/obsapi/api.ergo:180:1*/ x_4 := s2.as4()
+		/*line obs/obsapi/api.ergo:181:10*/ env.task.Check()
+		/*line obs/obsapi/api.ergo:181:10*/ v_8, err_4 := env.Observe.Ps(env.task, x_4.Words)
+		/*line obs/obsapi/api.ergo:181:34*/ if err_4 != nil {
+			/*line obs/obsapi/api.ergo:181:34*/ switch err_4.(type) {
+			case compiler_sobs__Usage:
+				/*line obs/obsapi/api.ergo:182:2*/ e_17 := err_4.(compiler_sobs__Usage)
+				/*line obs/obsapi/api.ergo:183:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Usage{E: e_17})})
+			case compiler_sobs__Refused:
+				/*line obs/obsapi/api.ergo:184:2*/ e_18 := err_4.(compiler_sobs__Refused)
+				/*line obs/obsapi/api.ergo:185:3*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Rejected{Failure: compiler_sobs_sobsapi__Failure(compiler_sobs_sobsapi__Refused{E: e_18})})
+			default:
+				/*line obs/obsapi/api.ergo:186:2*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "api.ergo:181:11"))
+			}
+		}
+		/*line obs/obsapi/api.ergo:181:2*/ v_9 := v_8
+		/*line obs/obsapi/api.ergo:187:2*/ return compiler_sobs_sobsapi__Outcome(compiler_sobs_sobsapi__Done_1{Reply: compiler_sobs_sobsapi__Reply(compiler_sobs_sobsapi__PsReply{Value: v_9})})
 	default:
-		/*line obs/obsapi/api.ergo:152:1*/ panic("ergo: defect: no case of the match at 93:2 matched")
+		/*line obs/obsapi/api.ergo:188:1*/ panic("ergo: defect: no case of the match at 129:2 matched")
 	}
 }
 
-//line obs/obsapi/api.ergo:93
+//line obs/obsapi/api.ergo:129
 
-//line obs/obsapi/api.ergo:9:1
-//line obs/obsapi/api.ergo:9:16
+//line obs/obsapi/api.ergo:10:1
+//line obs/obsapi/api.ergo:10:16
 type compiler_sobs_sobsapi__RecordRequest struct {
-	/*line obs/obsapi/api.ergo:9:16*/ Words []string
-	/*line obs/obsapi/api.ergo:9:16*/
+	/*line obs/obsapi/api.ergo:10:16*/ Words []string
+	/*line obs/obsapi/api.ergo:10:16*/
 }
 
-//line obs/obsapi/api.ergo:9:48
+//line obs/obsapi/api.ergo:10:48
 type compiler_sobs_sobsapi__QueryRequest struct {
-	/*line obs/obsapi/api.ergo:9:48*/ Words []string
-	/*line obs/obsapi/api.ergo:9:48*/
+	/*line obs/obsapi/api.ergo:10:48*/ Words []string
+	/*line obs/obsapi/api.ergo:10:48*/
 }
 
-//line obs/obsapi/api.ergo:9:79
+//line obs/obsapi/api.ergo:10:79
 type compiler_sobs_sobsapi__ReplayRequest struct {
-	/*line obs/obsapi/api.ergo:9:79*/ Words []string
-	/*line obs/obsapi/api.ergo:9:79*/
+	/*line obs/obsapi/api.ergo:10:79*/ Words []string
+	/*line obs/obsapi/api.ergo:10:79*/
 }
 
-//line obs/obsapi/api.ergo:9:111
+//line obs/obsapi/api.ergo:10:111
 type compiler_sobs_sobsapi__BenchRequest struct {
-	/*line obs/obsapi/api.ergo:9:111*/ Words []string
-	/*line obs/obsapi/api.ergo:9:111*/
+	/*line obs/obsapi/api.ergo:10:111*/ Words []string
+	/*line obs/obsapi/api.ergo:10:111*/
 }
 
-//line obs/obsapi/api.ergo:9:142
+//line obs/obsapi/api.ergo:10:142
 type compiler_sobs_sobsapi__PsRequest struct {
-	/*line obs/obsapi/api.ergo:9:142*/ Words []string
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ Words []string
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 type compiler_sobs_sobsapi__Request struct {
-	/*line obs/obsapi/api.ergo:9:142*/ tag uint8
-	/*line obs/obsapi/api.ergo:9:142*/ p0 []string
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ tag uint8
+	/*line obs/obsapi/api.ergo:10:142*/ p0 []string
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (compiler_sobs_sobsapi__Request) of0(v compiler_sobs_sobsapi__RecordRequest) compiler_sobs_sobsapi__Request {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__Request{tag: 0, p0: v.Words}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__Request{tag: 0, p0: v.Words}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (u compiler_sobs_sobsapi__Request) as0() compiler_sobs_sobsapi__RecordRequest {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__RecordRequest{Words: u.p0}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__RecordRequest{Words: u.p0}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (compiler_sobs_sobsapi__Request) of1(v compiler_sobs_sobsapi__QueryRequest) compiler_sobs_sobsapi__Request {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__Request{tag: 1, p0: v.Words}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__Request{tag: 1, p0: v.Words}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (u compiler_sobs_sobsapi__Request) as1() compiler_sobs_sobsapi__QueryRequest {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__QueryRequest{Words: u.p0}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__QueryRequest{Words: u.p0}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (compiler_sobs_sobsapi__Request) of2(v compiler_sobs_sobsapi__ReplayRequest) compiler_sobs_sobsapi__Request {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__Request{tag: 2, p0: v.Words}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__Request{tag: 2, p0: v.Words}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (u compiler_sobs_sobsapi__Request) as2() compiler_sobs_sobsapi__ReplayRequest {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__ReplayRequest{Words: u.p0}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__ReplayRequest{Words: u.p0}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (compiler_sobs_sobsapi__Request) of3(v compiler_sobs_sobsapi__BenchRequest) compiler_sobs_sobsapi__Request {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__Request{tag: 3, p0: v.Words}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__Request{tag: 3, p0: v.Words}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (u compiler_sobs_sobsapi__Request) as3() compiler_sobs_sobsapi__BenchRequest {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__BenchRequest{Words: u.p0}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__BenchRequest{Words: u.p0}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (compiler_sobs_sobsapi__Request) of4(v compiler_sobs_sobsapi__PsRequest) compiler_sobs_sobsapi__Request {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__Request{tag: 4, p0: v.Words}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__Request{tag: 4, p0: v.Words}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (u compiler_sobs_sobsapi__Request) as4() compiler_sobs_sobsapi__PsRequest {
-	/*line obs/obsapi/api.ergo:9:142*/ return compiler_sobs_sobsapi__PsRequest{Words: u.p0}
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return compiler_sobs_sobsapi__PsRequest{Words: u.p0}
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-/*line obs/obsapi/api.ergo:9:142*/
+/*line obs/obsapi/api.ergo:10:142*/
 func (x compiler_sobs_sobsapi__Request) ErgoVariant() string {
-	/*line obs/obsapi/api.ergo:9:142*/ return [...]string{"RecordRequest", "QueryRequest", "ReplayRequest", "BenchRequest", "PsRequest"}[x.tag]
-	/*line obs/obsapi/api.ergo:9:142*/
+	/*line obs/obsapi/api.ergo:10:142*/ return [...]string{"RecordRequest", "QueryRequest", "ReplayRequest", "BenchRequest", "PsRequest"}[x.tag]
+	/*line obs/obsapi/api.ergo:10:142*/
 }
 
-//line obs/obsapi/api.ergo:23:1
+//line obs/obsapi/api.ergo:24:1
 type compiler_sobs_sobsapi__Outcome interface{ iscompiler_sobs_sobsapi__Outcome() }
 
-//line obs/obsapi/api.ergo:23:16
+//line obs/obsapi/api.ergo:24:16
 type compiler_sobs_sobsapi__Done_1 struct {
-	/*line obs/obsapi/api.ergo:23:16*/ Reply compiler_sobs_sobsapi__Reply
-	/*line obs/obsapi/api.ergo:23:16*/
+	/*line obs/obsapi/api.ergo:24:16*/ Reply compiler_sobs_sobsapi__Reply
+	/*line obs/obsapi/api.ergo:24:16*/
 }
 
-/*line obs/obsapi/api.ergo:23:16*/
+/*line obs/obsapi/api.ergo:24:16*/
 func (compiler_sobs_sobsapi__Done_1) iscompiler_sobs_sobsapi__Outcome() {}
 
-//line obs/obsapi/api.ergo:23:36
+//line obs/obsapi/api.ergo:24:36
 type compiler_sobs_sobsapi__Rejected struct {
-	/*line obs/obsapi/api.ergo:23:36*/ Failure compiler_sobs_sobsapi__Failure
-	/*line obs/obsapi/api.ergo:23:36*/
+	/*line obs/obsapi/api.ergo:24:36*/ Failure compiler_sobs_sobsapi__Failure
+	/*line obs/obsapi/api.ergo:24:36*/
 }
 
-/*line obs/obsapi/api.ergo:23:36*/
+/*line obs/obsapi/api.ergo:24:36*/
 func (compiler_sobs_sobsapi__Rejected) iscompiler_sobs_sobsapi__Outcome() {}
 
 //line obs/answer.ergo:62:1
@@ -91194,31 +91194,31 @@ func compiler_sobs_sobscli__Show(env *ergo__Env, o compiler_sobs_sobsapi__Outcom
 		case compiler_sobs_sobsapi__RecordReply:
 			/*line obs/obscli/cli.ergo:172:2*/ reply := s10.(compiler_sobs_sobsapi__RecordReply)
 			/*line obs/obscli/cli.ergo:173:3*/ v := reply.Value
-			/*line obs/obscli/cli.ergo:174:17*/ v_2 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_754.Direct0, v)
+			/*line obs/obscli/cli.ergo:174:17*/ v_2 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_764.Direct0, v)
 			/*line obs/obscli/cli.ergo:174:3*/ encoded := v_2
 			/*line obs/obscli/cli.ergo:175:3*/ return api__Answer(asJSON, encoded, encoded)
 		case compiler_sobs_sobsapi__QueryReply:
 			/*line obs/obscli/cli.ergo:176:2*/ reply_1 := s10.(compiler_sobs_sobsapi__QueryReply)
 			/*line obs/obscli/cli.ergo:177:3*/ v_3 := reply_1.Value
-			/*line obs/obscli/cli.ergo:178:17*/ v_4 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_755.Direct0, v_3)
+			/*line obs/obscli/cli.ergo:178:17*/ v_4 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_765.Direct0, v_3)
 			/*line obs/obscli/cli.ergo:178:3*/ encoded_1 := v_4
 			/*line obs/obscli/cli.ergo:179:3*/ return api__Answer(asJSON, encoded_1, encoded_1)
 		case compiler_sobs_sobsapi__ReplayReply:
 			/*line obs/obscli/cli.ergo:180:2*/ reply_2 := s10.(compiler_sobs_sobsapi__ReplayReply)
 			/*line obs/obscli/cli.ergo:181:3*/ v_5 := reply_2.Value
-			/*line obs/obscli/cli.ergo:182:17*/ v_6 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_756.Direct0, v_5)
+			/*line obs/obscli/cli.ergo:182:17*/ v_6 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_766.Direct0, v_5)
 			/*line obs/obscli/cli.ergo:182:3*/ encoded_2 := v_6
 			/*line obs/obscli/cli.ergo:183:3*/ return api__Answer(asJSON, encoded_2, encoded_2)
 		case compiler_sobs_sobsapi__BenchReply:
 			/*line obs/obscli/cli.ergo:184:2*/ reply_3 := s10.(compiler_sobs_sobsapi__BenchReply)
 			/*line obs/obscli/cli.ergo:185:3*/ v_7 := reply_3.Value
-			/*line obs/obscli/cli.ergo:186:17*/ v_8 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_757.Direct0, v_7)
+			/*line obs/obscli/cli.ergo:186:17*/ v_8 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_767.Direct0, v_7)
 			/*line obs/obscli/cli.ergo:186:3*/ encoded_3 := v_8
 			/*line obs/obscli/cli.ergo:187:3*/ return api__Answer(asJSON, encoded_3, encoded_3)
 		case compiler_sobs_sobsapi__PsReply:
 			/*line obs/obscli/cli.ergo:188:2*/ reply_4 := s10.(compiler_sobs_sobsapi__PsReply)
 			/*line obs/obscli/cli.ergo:189:3*/ v_9 := reply_4.Value
-			/*line obs/obscli/cli.ergo:190:17*/ v_10 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_758.Direct0, v_9)
+			/*line obs/obscli/cli.ergo:190:17*/ v_10 := rpc__EncodeMono_i684355128WitnessField(env, ergo__Witness_768.Direct0, v_9)
 			/*line obs/obscli/cli.ergo:190:3*/ encoded_4 := v_10
 			/*line obs/obscli/cli.ergo:191:3*/ return api__Answer(asJSON, encoded_4, encoded_4)
 		default:
@@ -91233,31 +91233,31 @@ func compiler_sobs_sobscli__Show(env *ergo__Env, o compiler_sobs_sobsapi__Outcom
 		/*line obs/obscli/cli.ergo:195:2*/ switch s35.(type) {
 		case compiler_sobs_sobsapi__Usage:
 			/*line obs/obscli/cli.ergo:196:2*/ failure := s35.(compiler_sobs_sobsapi__Usage)
-			/*line obs/obscli/cli.ergo:197:42*/ v_12 := rpc__EncodeMono_i4050906217WitnessField(env, ergo__Witness_759.Direct0, failure.E)
+			/*line obs/obscli/cli.ergo:197:42*/ v_12 := rpc__EncodeMono_i4050906217WitnessField(env, ergo__Witness_769.Direct0, failure.E)
 			/*line obs/obscli/cli.ergo:197:22*/ v_13 := ergorpc.RPCTagged("Usage", v_12)
 			/*line obs/obscli/cli.ergo:197:3*/ v_14 := api__Failed(env, asJSON, v_13, status)
 			/*line obs/obscli/cli.ergo:197:3*/ return v_14
 		case compiler_sobs_sobsapi__Refused:
 			/*line obs/obscli/cli.ergo:198:2*/ failure_1 := s35.(compiler_sobs_sobsapi__Refused)
-			/*line obs/obscli/cli.ergo:199:44*/ v_15 := rpc__EncodeMono_i948486326WitnessField(env, ergo__Witness_760.Direct0, failure_1.E)
+			/*line obs/obscli/cli.ergo:199:44*/ v_15 := rpc__EncodeMono_i948486326WitnessField(env, ergo__Witness_770.Direct0, failure_1.E)
 			/*line obs/obscli/cli.ergo:199:22*/ v_16 := ergorpc.RPCTagged("Refused", v_15)
 			/*line obs/obscli/cli.ergo:199:3*/ v_17 := api__Failed(env, asJSON, v_16, status)
 			/*line obs/obscli/cli.ergo:199:3*/ return v_17
 		case compiler_sobs_sobsapi__ProgramFailed:
 			/*line obs/obscli/cli.ergo:200:2*/ failure_2 := s35.(compiler_sobs_sobsapi__ProgramFailed)
-			/*line obs/obscli/cli.ergo:201:50*/ v_18 := rpc__EncodeMono_i1698400879WitnessField(env, ergo__Witness_761.Direct0, failure_2.E)
+			/*line obs/obscli/cli.ergo:201:50*/ v_18 := rpc__EncodeMono_i1698400879WitnessField(env, ergo__Witness_771.Direct0, failure_2.E)
 			/*line obs/obscli/cli.ergo:201:22*/ v_19 := ergorpc.RPCTagged("ProgramFailed", v_18)
 			/*line obs/obscli/cli.ergo:201:3*/ v_20 := api__Failed(env, asJSON, v_19, status)
 			/*line obs/obscli/cli.ergo:201:3*/ return v_20
 		case compiler_sobs_sobsapi__Hung:
 			/*line obs/obscli/cli.ergo:202:2*/ failure_3 := s35.(compiler_sobs_sobsapi__Hung)
-			/*line obs/obscli/cli.ergo:203:41*/ v_21 := rpc__EncodeMono_i3543473922WitnessField(env, ergo__Witness_762.Direct0, failure_3.E)
+			/*line obs/obscli/cli.ergo:203:41*/ v_21 := rpc__EncodeMono_i3543473922WitnessField(env, ergo__Witness_772.Direct0, failure_3.E)
 			/*line obs/obscli/cli.ergo:203:22*/ v_22 := ergorpc.RPCTagged("Hung", v_21)
 			/*line obs/obscli/cli.ergo:203:3*/ v_23 := api__Failed(env, asJSON, v_22, status)
 			/*line obs/obscli/cli.ergo:203:3*/ return v_23
 		case compiler_sobs_sobsapi__Stopped:
 			/*line obs/obscli/cli.ergo:204:2*/ failure_4 := s35.(compiler_sobs_sobsapi__Stopped)
-			/*line obs/obscli/cli.ergo:205:44*/ v_24 := rpc__EncodeMono_i403506515WitnessField(env, ergo__Witness_763.Direct0, failure_4.E)
+			/*line obs/obscli/cli.ergo:205:44*/ v_24 := rpc__EncodeMono_i403506515WitnessField(env, ergo__Witness_773.Direct0, failure_4.E)
 			/*line obs/obscli/cli.ergo:205:22*/ v_25 := ergorpc.RPCTagged("Stopped", v_24)
 			/*line obs/obscli/cli.ergo:205:3*/ v_26 := api__Failed(env, asJSON, v_25, status)
 			/*line obs/obscli/cli.ergo:205:3*/ return v_26

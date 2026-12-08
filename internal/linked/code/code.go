@@ -23680,7 +23680,7 @@ func ergo__CloneContract(v code__Contract) code__Contract {
 	return c
 }
 
-func ergo__EqualSlice_28(a, b []string) bool {
+func ergo__EqualSlice_30(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23705,7 +23705,7 @@ func ergo__EqualSlice_27(a, b []int) bool {
 }
 
 func ergo__EqualContract(a, b code__Contract) bool {
-	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergo__EqualSlice_28(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergo__EqualSlice_28(a.Takes, b.Takes) && ergo__EqualSlice_27(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergo__EqualSlice_28(a.Own, b.Own)
+	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergo__EqualSlice_30(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergo__EqualSlice_30(a.Takes, b.Takes) && ergo__EqualSlice_27(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergo__EqualSlice_30(a.Own, b.Own)
 }
 
 func ergo__EqualSome_2(a, b option__Some[code__Contract]) bool {
@@ -40324,8 +40324,8 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Api", File: "tool.ergo", Line: 55, End: 62},
 	{Name: "ApiDiff", File: "tool.ergo", Line: 66, End: 77},
 	{Name: "Machines", File: "tool.ergo", Line: 82, End: 111},
-	{Name: "Doc", File: "codeapi/api.ergo", Line: 70, End: 89},
-	{Name: "Call", File: "codeapi/api.ergo", Line: 116, End: 175},
+	{Name: "Doc", File: "codeapi/api.ergo", Line: 71, End: 90},
+	{Name: "Call", File: "codeapi/api.ergo", Line: 158, End: 217},
 	{Name: "Commands", File: "codecli/cli.ergo", Line: 21, End: 23},
 	{Name: "commandDescribe", File: "codecli/cli.ergo", Line: 25, End: 30},
 	{Name: "commandSymbols", File: "codecli/cli.ergo", Line: 32, End: 43},
@@ -40446,14 +40446,14 @@ var ergoCalls = [...]ergoCall{
 	{Func: 45, Callee: 47, File: 33, Line: 100, Column: 12},
 	{Func: 45, Callee: 4, File: 33, Line: 104, Column: 24},
 	{Func: 45, Callee: 48, File: 33, Line: 108, Column: 11},
-	{Func: 49, Callee: 50, File: 51, Line: 119, Column: 11},
-	{Func: 49, Callee: 52, File: 51, Line: 122, Column: 11},
-	{Func: 49, Callee: 53, File: 51, Line: 125, Column: 11},
-	{Func: 49, Callee: 54, File: 51, Line: 133, Column: 11},
-	{Func: 49, Callee: 55, File: 51, Line: 141, Column: 11},
-	{Func: 49, Callee: 39, File: 51, Line: 151, Column: 11},
-	{Func: 49, Callee: 56, File: 51, Line: 157, Column: 11},
-	{Func: 49, Callee: 46, File: 51, Line: 165, Column: 11},
+	{Func: 49, Callee: 50, File: 51, Line: 161, Column: 11},
+	{Func: 49, Callee: 52, File: 51, Line: 164, Column: 11},
+	{Func: 49, Callee: 53, File: 51, Line: 167, Column: 11},
+	{Func: 49, Callee: 54, File: 51, Line: 175, Column: 11},
+	{Func: 49, Callee: 55, File: 51, Line: 183, Column: 11},
+	{Func: 49, Callee: 39, File: 51, Line: 193, Column: 11},
+	{Func: 49, Callee: 56, File: 51, Line: 199, Column: 11},
+	{Func: 49, Callee: 46, File: 51, Line: 207, Column: 11},
 	{Func: 57, Callee: 58, File: 59, Line: 22, Column: 26},
 	{Func: 57, Callee: 60, File: 59, Line: 22, Column: 45},
 	{Func: 57, Callee: 61, File: 59, Line: 22, Column: 63},
@@ -42651,433 +42651,433 @@ func codetool_scodecli__runOver(env *ergo__Env, args []string, p codetool_scodec
 	/*line codecli/cli.ergo:488:3*/
 }
 
-//line codeapi/api.ergo:116:1
+//line codeapi/api.ergo:158:1
 func codetool_scodeapi__Call(env *ergo__Env, r codetool_scodeapi__Request) codetool_scodeapi__Outcome {
-//line codeapi/api.ergo:117:2
+//line codeapi/api.ergo:159:2
 	switch v := r.(type) {
-	/*line codeapi/api.ergo:117:2*/ case codetool_scodeapi__DescribeRequest:
-		/*line codeapi/api.ergo:117:2*/ _ = v
-//line codeapi/api.ergo:119:3
+	/*line codeapi/api.ergo:159:2*/ case codetool_scodeapi__DescribeRequest:
+		/*line codeapi/api.ergo:159:2*/ _ = v
+//line codeapi/api.ergo:161:3
 		env.task.Check()
-//line codeapi/api.ergo:119:11
+//line codeapi/api.ergo:161:11
 		v_1 := env.Reader.Describe(env.task)
-//line codeapi/api.ergo:119:3
-//line codeapi/api.ergo:120:3
+//line codeapi/api.ergo:161:3
+//line codeapi/api.ergo:162:3
 		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__DescribeReply{Value: v_1}}
-		/*line codeapi/api.ergo:120:3*/
+		/*line codeapi/api.ergo:162:3*/
 	case codetool_scodeapi__SymbolsRequest:
-		/*line codeapi/api.ergo:120:3*/ x := v
-//line codeapi/api.ergo:122:3
+		/*line codeapi/api.ergo:162:3*/ x := v
+//line codeapi/api.ergo:164:3
 		env.task.Check()
-//line codeapi/api.ergo:122:11
+//line codeapi/api.ergo:164:11
 		v_2 := env.Reader.Symbols(env.task, x.Q)
-//line codeapi/api.ergo:122:3
-//line codeapi/api.ergo:123:3
+//line codeapi/api.ergo:164:3
+//line codeapi/api.ergo:165:3
 		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__SymbolsReply{Value: v_2}}
-		/*line codeapi/api.ergo:123:3*/
+		/*line codeapi/api.ergo:165:3*/
 	case codetool_scodeapi__SymbolRequest:
-		/*line codeapi/api.ergo:123:3*/ x_1 := v
-//line codeapi/api.ergo:125:3
+		/*line codeapi/api.ergo:165:3*/ x_1 := v
+//line codeapi/api.ergo:167:3
 		env.task.Check()
-//line codeapi/api.ergo:125:11
+//line codeapi/api.ergo:167:11
 		v_3, err := env.Reader.Symbol(env.task, x_1.A)
-//line codeapi/api.ergo:125:3
+//line codeapi/api.ergo:167:3
 		if err != nil {
-			/*line codeapi/api.ergo:125:3*/ switch caught := err.(type) {
-			/*line codeapi/api.ergo:125:3*/ case code__NoSymbol:
-				/*line codeapi/api.ergo:125:3*/ e := caught
-//line codeapi/api.ergo:127:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e}}
-				/*line codeapi/api.ergo:127:4*/
-			case code__Ambiguous:
-				/*line codeapi/api.ergo:127:4*/ e_1 := caught
-//line codeapi/api.ergo:129:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_1}}
-				/*line codeapi/api.ergo:129:4*/
-			default:
-				/*line codeapi/api.ergo:129:4*/ _ = caught
-				/*line codeapi/api.ergo:129:4*/ panic(err)
-				/*line codeapi/api.ergo:129:4*/
-			}
-			/*line codeapi/api.ergo:129:4*/
-		}
-//line codeapi/api.ergo:131:3
-		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__SymbolReply{Value: v_3}}
-		/*line codeapi/api.ergo:131:3*/
-	case codetool_scodeapi__ReferencesRequest:
-		/*line codeapi/api.ergo:131:3*/ x_2 := v
-//line codeapi/api.ergo:133:3
-		env.task.Check()
-//line codeapi/api.ergo:133:11
-		v_4, err_1 := env.Reader.References(env.task, x_2.Q)
-//line codeapi/api.ergo:133:3
-		if err_1 != nil {
-			/*line codeapi/api.ergo:133:3*/ switch caught_1 := err_1.(type) {
-			/*line codeapi/api.ergo:133:3*/ case code__NoSymbol:
-				/*line codeapi/api.ergo:133:3*/ e_2 := caught_1
-//line codeapi/api.ergo:135:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_2}}
-				/*line codeapi/api.ergo:135:4*/
-			case code__Ambiguous:
-				/*line codeapi/api.ergo:135:4*/ e_3 := caught_1
-//line codeapi/api.ergo:137:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_3}}
-				/*line codeapi/api.ergo:137:4*/
-			default:
-				/*line codeapi/api.ergo:137:4*/ _ = caught_1
-				/*line codeapi/api.ergo:137:4*/ panic(err_1)
-				/*line codeapi/api.ergo:137:4*/
-			}
-			/*line codeapi/api.ergo:137:4*/
-		}
-//line codeapi/api.ergo:139:3
-		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__ReferencesReply{Value: v_4}}
-		/*line codeapi/api.ergo:139:3*/
-	case codetool_scodeapi__CallsRequest:
-		/*line codeapi/api.ergo:139:3*/ x_3 := v
-//line codeapi/api.ergo:141:3
-		env.task.Check()
-//line codeapi/api.ergo:141:11
-		v_5, err_2 := env.Reader.Calls(env.task, x_3.Q)
-//line codeapi/api.ergo:141:3
-		if err_2 != nil {
-			/*line codeapi/api.ergo:141:3*/ switch caught_2 := err_2.(type) {
-			/*line codeapi/api.ergo:141:3*/ case code__NoSymbol:
-				/*line codeapi/api.ergo:141:3*/ e_4 := caught_2
-//line codeapi/api.ergo:143:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_4}}
-				/*line codeapi/api.ergo:143:4*/
-			case code__Ambiguous:
-				/*line codeapi/api.ergo:143:4*/ e_5 := caught_2
-//line codeapi/api.ergo:145:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_5}}
-				/*line codeapi/api.ergo:145:4*/
-			case code__NotCallable:
-				/*line codeapi/api.ergo:145:4*/ e_6 := caught_2
-//line codeapi/api.ergo:147:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NotCallable{E: e_6}}
-				/*line codeapi/api.ergo:147:4*/
-			default:
-				/*line codeapi/api.ergo:147:4*/ _ = caught_2
-				/*line codeapi/api.ergo:147:4*/ panic(err_2)
-				/*line codeapi/api.ergo:147:4*/
-			}
-			/*line codeapi/api.ergo:147:4*/
-		}
-//line codeapi/api.ergo:149:3
-		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__CallsReply{Value: v_5}}
-		/*line codeapi/api.ergo:149:3*/
-	case codetool_scodeapi__ApiRequest:
-		/*line codeapi/api.ergo:149:3*/ x_4 := v
-//line codeapi/api.ergo:151:3
-		env.task.Check()
-//line codeapi/api.ergo:151:11
-		v_6, err_3 := env.Reader.Api(env.task, x_4.Q)
-//line codeapi/api.ergo:151:3
-		if err_3 != nil {
-			/*line codeapi/api.ergo:151:3*/ switch caught_3 := err_3.(type) {
-			/*line codeapi/api.ergo:151:3*/ case code__NoPackage:
-				/*line codeapi/api.ergo:151:3*/ e_7 := caught_3
-//line codeapi/api.ergo:153:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoPackage{E: e_7}}
-				/*line codeapi/api.ergo:153:4*/
-			default:
-				/*line codeapi/api.ergo:153:4*/ _ = caught_3
-				/*line codeapi/api.ergo:153:4*/ panic(err_3)
-				/*line codeapi/api.ergo:153:4*/
-			}
-			/*line codeapi/api.ergo:153:4*/
-		}
-//line codeapi/api.ergo:155:3
-		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__ApiReply{Value: v_6}}
-		/*line codeapi/api.ergo:155:3*/
-	case codetool_scodeapi__ReachRequest:
-		/*line codeapi/api.ergo:155:3*/ x_5 := v
-//line codeapi/api.ergo:157:3
-		env.task.Check()
-//line codeapi/api.ergo:157:11
-		v_7, err_4 := env.Reader.Reach(env.task, x_5.Q)
-//line codeapi/api.ergo:157:3
-		if err_4 != nil {
-			/*line codeapi/api.ergo:157:3*/ switch caught_4 := err_4.(type) {
-			/*line codeapi/api.ergo:157:3*/ case code__NoSymbol:
-				/*line codeapi/api.ergo:157:3*/ e_8 := caught_4
-//line codeapi/api.ergo:159:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_8}}
-				/*line codeapi/api.ergo:159:4*/
-			case code__Ambiguous:
-				/*line codeapi/api.ergo:159:4*/ e_9 := caught_4
-//line codeapi/api.ergo:161:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_9}}
-				/*line codeapi/api.ergo:161:4*/
-			default:
-				/*line codeapi/api.ergo:161:4*/ _ = caught_4
-				/*line codeapi/api.ergo:161:4*/ panic(err_4)
-				/*line codeapi/api.ergo:161:4*/
-			}
-			/*line codeapi/api.ergo:161:4*/
-		}
-//line codeapi/api.ergo:163:3
-		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__ReachReply{Value: v_7}}
-		/*line codeapi/api.ergo:163:3*/
-	case codetool_scodeapi__MachineOfRequest:
-		/*line codeapi/api.ergo:163:3*/ x_6 := v
-//line codeapi/api.ergo:165:3
-		env.task.Check()
-//line codeapi/api.ergo:165:11
-		v_8, err_5 := env.Reader.MachineOf(env.task, x_6.A)
-//line codeapi/api.ergo:165:3
-		if err_5 != nil {
-			/*line codeapi/api.ergo:165:3*/ switch caught_5 := err_5.(type) {
-			/*line codeapi/api.ergo:165:3*/ case code__NoSymbol:
-				/*line codeapi/api.ergo:165:3*/ e_10 := caught_5
-//line codeapi/api.ergo:167:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_10}}
-				/*line codeapi/api.ergo:167:4*/
-			case code__Ambiguous:
-				/*line codeapi/api.ergo:167:4*/ e_11 := caught_5
+			/*line codeapi/api.ergo:167:3*/ switch caught := err.(type) {
+			/*line codeapi/api.ergo:167:3*/ case code__NoSymbol:
+				/*line codeapi/api.ergo:167:3*/ e := caught
 //line codeapi/api.ergo:169:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_11}}
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e}}
 				/*line codeapi/api.ergo:169:4*/
-			case code__NotMachine:
-				/*line codeapi/api.ergo:169:4*/ e_12 := caught_5
+			case code__Ambiguous:
+				/*line codeapi/api.ergo:169:4*/ e_1 := caught
 //line codeapi/api.ergo:171:4
-				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NotMachine{E: e_12}}
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_1}}
 				/*line codeapi/api.ergo:171:4*/
 			default:
-				/*line codeapi/api.ergo:171:4*/ _ = caught_5
-				/*line codeapi/api.ergo:171:4*/ panic(err_5)
+				/*line codeapi/api.ergo:171:4*/ _ = caught
+				/*line codeapi/api.ergo:171:4*/ panic(err)
 				/*line codeapi/api.ergo:171:4*/
 			}
 			/*line codeapi/api.ergo:171:4*/
 		}
 //line codeapi/api.ergo:173:3
+		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__SymbolReply{Value: v_3}}
+		/*line codeapi/api.ergo:173:3*/
+	case codetool_scodeapi__ReferencesRequest:
+		/*line codeapi/api.ergo:173:3*/ x_2 := v
+//line codeapi/api.ergo:175:3
+		env.task.Check()
+//line codeapi/api.ergo:175:11
+		v_4, err_1 := env.Reader.References(env.task, x_2.Q)
+//line codeapi/api.ergo:175:3
+		if err_1 != nil {
+			/*line codeapi/api.ergo:175:3*/ switch caught_1 := err_1.(type) {
+			/*line codeapi/api.ergo:175:3*/ case code__NoSymbol:
+				/*line codeapi/api.ergo:175:3*/ e_2 := caught_1
+//line codeapi/api.ergo:177:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_2}}
+				/*line codeapi/api.ergo:177:4*/
+			case code__Ambiguous:
+				/*line codeapi/api.ergo:177:4*/ e_3 := caught_1
+//line codeapi/api.ergo:179:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_3}}
+				/*line codeapi/api.ergo:179:4*/
+			default:
+				/*line codeapi/api.ergo:179:4*/ _ = caught_1
+				/*line codeapi/api.ergo:179:4*/ panic(err_1)
+				/*line codeapi/api.ergo:179:4*/
+			}
+			/*line codeapi/api.ergo:179:4*/
+		}
+//line codeapi/api.ergo:181:3
+		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__ReferencesReply{Value: v_4}}
+		/*line codeapi/api.ergo:181:3*/
+	case codetool_scodeapi__CallsRequest:
+		/*line codeapi/api.ergo:181:3*/ x_3 := v
+//line codeapi/api.ergo:183:3
+		env.task.Check()
+//line codeapi/api.ergo:183:11
+		v_5, err_2 := env.Reader.Calls(env.task, x_3.Q)
+//line codeapi/api.ergo:183:3
+		if err_2 != nil {
+			/*line codeapi/api.ergo:183:3*/ switch caught_2 := err_2.(type) {
+			/*line codeapi/api.ergo:183:3*/ case code__NoSymbol:
+				/*line codeapi/api.ergo:183:3*/ e_4 := caught_2
+//line codeapi/api.ergo:185:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_4}}
+				/*line codeapi/api.ergo:185:4*/
+			case code__Ambiguous:
+				/*line codeapi/api.ergo:185:4*/ e_5 := caught_2
+//line codeapi/api.ergo:187:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_5}}
+				/*line codeapi/api.ergo:187:4*/
+			case code__NotCallable:
+				/*line codeapi/api.ergo:187:4*/ e_6 := caught_2
+//line codeapi/api.ergo:189:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NotCallable{E: e_6}}
+				/*line codeapi/api.ergo:189:4*/
+			default:
+				/*line codeapi/api.ergo:189:4*/ _ = caught_2
+				/*line codeapi/api.ergo:189:4*/ panic(err_2)
+				/*line codeapi/api.ergo:189:4*/
+			}
+			/*line codeapi/api.ergo:189:4*/
+		}
+//line codeapi/api.ergo:191:3
+		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__CallsReply{Value: v_5}}
+		/*line codeapi/api.ergo:191:3*/
+	case codetool_scodeapi__ApiRequest:
+		/*line codeapi/api.ergo:191:3*/ x_4 := v
+//line codeapi/api.ergo:193:3
+		env.task.Check()
+//line codeapi/api.ergo:193:11
+		v_6, err_3 := env.Reader.Api(env.task, x_4.Q)
+//line codeapi/api.ergo:193:3
+		if err_3 != nil {
+			/*line codeapi/api.ergo:193:3*/ switch caught_3 := err_3.(type) {
+			/*line codeapi/api.ergo:193:3*/ case code__NoPackage:
+				/*line codeapi/api.ergo:193:3*/ e_7 := caught_3
+//line codeapi/api.ergo:195:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoPackage{E: e_7}}
+				/*line codeapi/api.ergo:195:4*/
+			default:
+				/*line codeapi/api.ergo:195:4*/ _ = caught_3
+				/*line codeapi/api.ergo:195:4*/ panic(err_3)
+				/*line codeapi/api.ergo:195:4*/
+			}
+			/*line codeapi/api.ergo:195:4*/
+		}
+//line codeapi/api.ergo:197:3
+		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__ApiReply{Value: v_6}}
+		/*line codeapi/api.ergo:197:3*/
+	case codetool_scodeapi__ReachRequest:
+		/*line codeapi/api.ergo:197:3*/ x_5 := v
+//line codeapi/api.ergo:199:3
+		env.task.Check()
+//line codeapi/api.ergo:199:11
+		v_7, err_4 := env.Reader.Reach(env.task, x_5.Q)
+//line codeapi/api.ergo:199:3
+		if err_4 != nil {
+			/*line codeapi/api.ergo:199:3*/ switch caught_4 := err_4.(type) {
+			/*line codeapi/api.ergo:199:3*/ case code__NoSymbol:
+				/*line codeapi/api.ergo:199:3*/ e_8 := caught_4
+//line codeapi/api.ergo:201:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_8}}
+				/*line codeapi/api.ergo:201:4*/
+			case code__Ambiguous:
+				/*line codeapi/api.ergo:201:4*/ e_9 := caught_4
+//line codeapi/api.ergo:203:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_9}}
+				/*line codeapi/api.ergo:203:4*/
+			default:
+				/*line codeapi/api.ergo:203:4*/ _ = caught_4
+				/*line codeapi/api.ergo:203:4*/ panic(err_4)
+				/*line codeapi/api.ergo:203:4*/
+			}
+			/*line codeapi/api.ergo:203:4*/
+		}
+//line codeapi/api.ergo:205:3
+		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__ReachReply{Value: v_7}}
+		/*line codeapi/api.ergo:205:3*/
+	case codetool_scodeapi__MachineOfRequest:
+		/*line codeapi/api.ergo:205:3*/ x_6 := v
+//line codeapi/api.ergo:207:3
+		env.task.Check()
+//line codeapi/api.ergo:207:11
+		v_8, err_5 := env.Reader.MachineOf(env.task, x_6.A)
+//line codeapi/api.ergo:207:3
+		if err_5 != nil {
+			/*line codeapi/api.ergo:207:3*/ switch caught_5 := err_5.(type) {
+			/*line codeapi/api.ergo:207:3*/ case code__NoSymbol:
+				/*line codeapi/api.ergo:207:3*/ e_10 := caught_5
+//line codeapi/api.ergo:209:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NoSymbol{E: e_10}}
+				/*line codeapi/api.ergo:209:4*/
+			case code__Ambiguous:
+				/*line codeapi/api.ergo:209:4*/ e_11 := caught_5
+//line codeapi/api.ergo:211:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__Ambiguous{E: e_11}}
+				/*line codeapi/api.ergo:211:4*/
+			case code__NotMachine:
+				/*line codeapi/api.ergo:211:4*/ e_12 := caught_5
+//line codeapi/api.ergo:213:4
+				return codetool_scodeapi__Rejected{Failure: codetool_scodeapi__NotMachine{E: e_12}}
+				/*line codeapi/api.ergo:213:4*/
+			default:
+				/*line codeapi/api.ergo:213:4*/ _ = caught_5
+				/*line codeapi/api.ergo:213:4*/ panic(err_5)
+				/*line codeapi/api.ergo:213:4*/
+			}
+			/*line codeapi/api.ergo:213:4*/
+		}
+//line codeapi/api.ergo:215:3
 		return codetool_scodeapi__Done_1{Reply: codetool_scodeapi__MachineOfReply{Value: v_8}}
-		/*line codeapi/api.ergo:173:3*/
+		/*line codeapi/api.ergo:215:3*/
 	default:
-		/*line codeapi/api.ergo:173:3*/ _ = v
-		/*line codeapi/api.ergo:173:3*/ panic("ergo: defect: no case of the match at 117:2 matched")
-		/*line codeapi/api.ergo:173:3*/
+		/*line codeapi/api.ergo:215:3*/ _ = v
+		/*line codeapi/api.ergo:215:3*/ panic("ergo: defect: no case of the match at 159:2 matched")
+		/*line codeapi/api.ergo:215:3*/
 	}
-	/*line codeapi/api.ergo:173:3*/
+	/*line codeapi/api.ergo:215:3*/
 }
 
-//line codeapi/api.ergo:9:1
+//line codeapi/api.ergo:10:1
 type codetool_scodeapi__Request interface{ iscodetool_scodeapi__Request() }
 
-//line codeapi/api.ergo:9:16
+//line codeapi/api.ergo:10:16
 type codetool_scodeapi__DescribeRequest struct {
-	/*line codeapi/api.ergo:9:16*/
+	/*line codeapi/api.ergo:10:16*/
 }
 
-/*line codeapi/api.ergo:9:16*/
+/*line codeapi/api.ergo:10:16*/
 func (codetool_scodeapi__DescribeRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:36
+//line codeapi/api.ergo:10:36
 type codetool_scodeapi__SymbolsRequest struct {
-	/*line codeapi/api.ergo:9:36*/ Q code__SymbolQuery
-	/*line codeapi/api.ergo:9:36*/
+	/*line codeapi/api.ergo:10:36*/ Q code__SymbolQuery
+	/*line codeapi/api.ergo:10:36*/
 }
 
-/*line codeapi/api.ergo:9:36*/
+/*line codeapi/api.ergo:10:36*/
 func (codetool_scodeapi__SymbolsRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:73
+//line codeapi/api.ergo:10:73
 type codetool_scodeapi__SymbolRequest struct {
-	/*line codeapi/api.ergo:9:73*/ A string
-	/*line codeapi/api.ergo:9:73*/
+	/*line codeapi/api.ergo:10:73*/ A string
+	/*line codeapi/api.ergo:10:73*/
 }
 
-/*line codeapi/api.ergo:9:73*/
+/*line codeapi/api.ergo:10:73*/
 func (codetool_scodeapi__SymbolRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:99
+//line codeapi/api.ergo:10:99
 type codetool_scodeapi__ReferencesRequest struct {
-	/*line codeapi/api.ergo:9:99*/ Q code__RefQuery
-	/*line codeapi/api.ergo:9:99*/
+	/*line codeapi/api.ergo:10:99*/ Q code__RefQuery
+	/*line codeapi/api.ergo:10:99*/
 }
 
-/*line codeapi/api.ergo:9:99*/
+/*line codeapi/api.ergo:10:99*/
 func (codetool_scodeapi__ReferencesRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:136
+//line codeapi/api.ergo:10:136
 type codetool_scodeapi__CallsRequest struct {
-	/*line codeapi/api.ergo:9:136*/ Q code__CallQuery
-	/*line codeapi/api.ergo:9:136*/
+	/*line codeapi/api.ergo:10:136*/ Q code__CallQuery
+	/*line codeapi/api.ergo:10:136*/
 }
 
-/*line codeapi/api.ergo:9:136*/
+/*line codeapi/api.ergo:10:136*/
 func (codetool_scodeapi__CallsRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:169
+//line codeapi/api.ergo:10:169
 type codetool_scodeapi__ApiRequest struct {
-	/*line codeapi/api.ergo:9:169*/ Q code__ApiQuery
-	/*line codeapi/api.ergo:9:169*/
+	/*line codeapi/api.ergo:10:169*/ Q code__ApiQuery
+	/*line codeapi/api.ergo:10:169*/
 }
 
-/*line codeapi/api.ergo:9:169*/
+/*line codeapi/api.ergo:10:169*/
 func (codetool_scodeapi__ApiRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:199
+//line codeapi/api.ergo:10:199
 type codetool_scodeapi__ReachRequest struct {
-	/*line codeapi/api.ergo:9:199*/ Q code__ReachQuery
-	/*line codeapi/api.ergo:9:199*/
+	/*line codeapi/api.ergo:10:199*/ Q code__ReachQuery
+	/*line codeapi/api.ergo:10:199*/
 }
 
-/*line codeapi/api.ergo:9:199*/
+/*line codeapi/api.ergo:10:199*/
 func (codetool_scodeapi__ReachRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:9:233
+//line codeapi/api.ergo:10:233
 type codetool_scodeapi__MachineOfRequest struct {
-	/*line codeapi/api.ergo:9:233*/ A string
-	/*line codeapi/api.ergo:9:233*/
+	/*line codeapi/api.ergo:10:233*/ A string
+	/*line codeapi/api.ergo:10:233*/
 }
 
-/*line codeapi/api.ergo:9:233*/
+/*line codeapi/api.ergo:10:233*/
 func (codetool_scodeapi__MachineOfRequest) iscodetool_scodeapi__Request() {}
 
-//line codeapi/api.ergo:23:1
+//line codeapi/api.ergo:24:1
 type codetool_scodeapi__Outcome interface{ iscodetool_scodeapi__Outcome() }
 
-//line codeapi/api.ergo:23:16
+//line codeapi/api.ergo:24:16
 type codetool_scodeapi__Done_1 struct {
-	/*line codeapi/api.ergo:23:16*/ Reply codetool_scodeapi__Reply
-	/*line codeapi/api.ergo:23:16*/
+	/*line codeapi/api.ergo:24:16*/ Reply codetool_scodeapi__Reply
+	/*line codeapi/api.ergo:24:16*/
 }
 
-/*line codeapi/api.ergo:23:16*/
+/*line codeapi/api.ergo:24:16*/
 func (codetool_scodeapi__Done_1) iscodetool_scodeapi__Outcome() {}
 
-//line codeapi/api.ergo:23:36
+//line codeapi/api.ergo:24:36
 type codetool_scodeapi__Rejected struct {
-	/*line codeapi/api.ergo:23:36*/ Failure codetool_scodeapi__Failure
-	/*line codeapi/api.ergo:23:36*/
+	/*line codeapi/api.ergo:24:36*/ Failure codetool_scodeapi__Failure
+	/*line codeapi/api.ergo:24:36*/
 }
 
-/*line codeapi/api.ergo:23:36*/
+/*line codeapi/api.ergo:24:36*/
 func (codetool_scodeapi__Rejected) iscodetool_scodeapi__Outcome() {}
 
-//line codeapi/api.ergo:19:1
+//line codeapi/api.ergo:20:1
 type codetool_scodeapi__Failure interface{ iscodetool_scodeapi__Failure() }
 
-//line codeapi/api.ergo:19:16
+//line codeapi/api.ergo:20:16
 type codetool_scodeapi__NoSymbol struct {
-	/*line codeapi/api.ergo:19:16*/ E code__NoSymbol
-	/*line codeapi/api.ergo:19:16*/
+	/*line codeapi/api.ergo:20:16*/ E code__NoSymbol
+	/*line codeapi/api.ergo:20:16*/
 }
 
-/*line codeapi/api.ergo:19:16*/
+/*line codeapi/api.ergo:20:16*/
 func (codetool_scodeapi__NoSymbol) iscodetool_scodeapi__Failure() {}
 
-//line codeapi/api.ergo:19:44
+//line codeapi/api.ergo:20:44
 type codetool_scodeapi__Ambiguous struct {
-	/*line codeapi/api.ergo:19:44*/ E code__Ambiguous
-	/*line codeapi/api.ergo:19:44*/
+	/*line codeapi/api.ergo:20:44*/ E code__Ambiguous
+	/*line codeapi/api.ergo:20:44*/
 }
 
-/*line codeapi/api.ergo:19:44*/
+/*line codeapi/api.ergo:20:44*/
 func (codetool_scodeapi__Ambiguous) iscodetool_scodeapi__Failure() {}
 
-//line codeapi/api.ergo:19:74
+//line codeapi/api.ergo:20:74
 type codetool_scodeapi__NotCallable struct {
-	/*line codeapi/api.ergo:19:74*/ E code__NotCallable
-	/*line codeapi/api.ergo:19:74*/
+	/*line codeapi/api.ergo:20:74*/ E code__NotCallable
+	/*line codeapi/api.ergo:20:74*/
 }
 
-/*line codeapi/api.ergo:19:74*/
+/*line codeapi/api.ergo:20:74*/
 func (codetool_scodeapi__NotCallable) iscodetool_scodeapi__Failure() {}
 
-//line codeapi/api.ergo:19:108
+//line codeapi/api.ergo:20:108
 type codetool_scodeapi__NoPackage struct {
-	/*line codeapi/api.ergo:19:108*/ E code__NoPackage
-	/*line codeapi/api.ergo:19:108*/
+	/*line codeapi/api.ergo:20:108*/ E code__NoPackage
+	/*line codeapi/api.ergo:20:108*/
 }
 
-/*line codeapi/api.ergo:19:108*/
+/*line codeapi/api.ergo:20:108*/
 func (codetool_scodeapi__NoPackage) iscodetool_scodeapi__Failure() {}
 
-//line codeapi/api.ergo:19:138
+//line codeapi/api.ergo:20:138
 type codetool_scodeapi__NotMachine struct {
-	/*line codeapi/api.ergo:19:138*/ E code__NotMachine
-	/*line codeapi/api.ergo:19:138*/
+	/*line codeapi/api.ergo:20:138*/ E code__NotMachine
+	/*line codeapi/api.ergo:20:138*/
 }
 
-/*line codeapi/api.ergo:19:138*/
+/*line codeapi/api.ergo:20:138*/
 func (codetool_scodeapi__NotMachine) iscodetool_scodeapi__Failure() {}
 
-//line codeapi/api.ergo:15:1
+//line codeapi/api.ergo:16:1
 type codetool_scodeapi__Reply interface{ iscodetool_scodeapi__Reply() }
 
-//line codeapi/api.ergo:15:14
+//line codeapi/api.ergo:16:14
 type codetool_scodeapi__DescribeReply struct {
-	/*line codeapi/api.ergo:15:14*/ Value code__Summary
-	/*line codeapi/api.ergo:15:14*/
+	/*line codeapi/api.ergo:16:14*/ Value code__Summary
+	/*line codeapi/api.ergo:16:14*/
 }
 
-/*line codeapi/api.ergo:15:14*/
+/*line codeapi/api.ergo:16:14*/
 func (codetool_scodeapi__DescribeReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:50
+//line codeapi/api.ergo:16:50
 type codetool_scodeapi__SymbolsReply struct {
-	/*line codeapi/api.ergo:15:50*/ Value code__SymbolPage
-	/*line codeapi/api.ergo:15:50*/
+	/*line codeapi/api.ergo:16:50*/ Value code__SymbolPage
+	/*line codeapi/api.ergo:16:50*/
 }
 
-/*line codeapi/api.ergo:15:50*/
+/*line codeapi/api.ergo:16:50*/
 func (codetool_scodeapi__SymbolsReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:88
+//line codeapi/api.ergo:16:88
 type codetool_scodeapi__SymbolReply struct {
-	/*line codeapi/api.ergo:15:88*/ Value code__Decl
-	/*line codeapi/api.ergo:15:88*/
+	/*line codeapi/api.ergo:16:88*/ Value code__Decl
+	/*line codeapi/api.ergo:16:88*/
 }
 
-/*line codeapi/api.ergo:15:88*/
+/*line codeapi/api.ergo:16:88*/
 func (codetool_scodeapi__SymbolReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:119
+//line codeapi/api.ergo:16:119
 type codetool_scodeapi__ReferencesReply struct {
-	/*line codeapi/api.ergo:15:119*/ Value code__SitePage
-	/*line codeapi/api.ergo:15:119*/
+	/*line codeapi/api.ergo:16:119*/ Value code__SitePage
+	/*line codeapi/api.ergo:16:119*/
 }
 
-/*line codeapi/api.ergo:15:119*/
+/*line codeapi/api.ergo:16:119*/
 func (codetool_scodeapi__ReferencesReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:158
+//line codeapi/api.ergo:16:158
 type codetool_scodeapi__CallsReply struct {
-	/*line codeapi/api.ergo:15:158*/ Value code__CallPage
-	/*line codeapi/api.ergo:15:158*/
+	/*line codeapi/api.ergo:16:158*/ Value code__CallPage
+	/*line codeapi/api.ergo:16:158*/
 }
 
-/*line codeapi/api.ergo:15:158*/
+/*line codeapi/api.ergo:16:158*/
 func (codetool_scodeapi__CallsReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:192
+//line codeapi/api.ergo:16:192
 type codetool_scodeapi__ApiReply struct {
-	/*line codeapi/api.ergo:15:192*/ Value code__ApiView
-	/*line codeapi/api.ergo:15:192*/
+	/*line codeapi/api.ergo:16:192*/ Value code__ApiView
+	/*line codeapi/api.ergo:16:192*/
 }
 
-/*line codeapi/api.ergo:15:192*/
+/*line codeapi/api.ergo:16:192*/
 func (codetool_scodeapi__ApiReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:223
+//line codeapi/api.ergo:16:223
 type codetool_scodeapi__ReachReply struct {
-	/*line codeapi/api.ergo:15:223*/ Value code__ReachPage
-	/*line codeapi/api.ergo:15:223*/
+	/*line codeapi/api.ergo:16:223*/ Value code__ReachPage
+	/*line codeapi/api.ergo:16:223*/
 }
 
-/*line codeapi/api.ergo:15:223*/
+/*line codeapi/api.ergo:16:223*/
 func (codetool_scodeapi__ReachReply) iscodetool_scodeapi__Reply() {}
 
-//line codeapi/api.ergo:15:258
+//line codeapi/api.ergo:16:258
 type codetool_scodeapi__MachineOfReply struct {
-	/*line codeapi/api.ergo:15:258*/ Value code__MachineView
-	/*line codeapi/api.ergo:15:258*/
+	/*line codeapi/api.ergo:16:258*/ Value code__MachineView
+	/*line codeapi/api.ergo:16:258*/
 }
 
-/*line codeapi/api.ergo:15:258*/
+/*line codeapi/api.ergo:16:258*/
 func (codetool_scodeapi__MachineOfReply) iscodetool_scodeapi__Reply() {}
 
 //line codecli/cli.ergo:465:54
@@ -44693,154 +44693,154 @@ func codetool_scodecli__Commands() []flag__Command[codetool_scodeapi__Request] {
 	/*line codecli/cli.ergo:22:2*/
 }
 
-//line codeapi/api.ergo:70:1
+//line codeapi/api.ergo:71:1
 func codetool_scodeapi__Doc(op codetool_scodeapi__Op) string {
-//line codeapi/api.ergo:71:2
+//line codeapi/api.ergo:72:2
 	s := op
-	/*line codeapi/api.ergo:71:2*/ switch s.tag {
-	/*line codeapi/api.ergo:71:2*/ case 0:
-//line codeapi/api.ergo:73:3
+	/*line codeapi/api.ergo:72:2*/ switch s.tag {
+	/*line codeapi/api.ergo:72:2*/ case 0:
+//line codeapi/api.ergo:74:3
 		return "Describe is the revision and the extent of the tables."
-		/*line codeapi/api.ergo:73:3*/
+		/*line codeapi/api.ergo:74:3*/
 	case 1:
-//line codeapi/api.ergo:75:3
+//line codeapi/api.ergo:76:3
 		return "Symbols is a page of the declarations q asks for."
-		/*line codeapi/api.ergo:75:3*/
+		/*line codeapi/api.ergo:76:3*/
 	case 2:
-//line codeapi/api.ergo:77:3
+//line codeapi/api.ergo:78:3
 		return "Symbol is the declaration at the address a."
-		/*line codeapi/api.ergo:77:3*/
+		/*line codeapi/api.ergo:78:3*/
 	case 3:
-//line codeapi/api.ergo:79:3
+//line codeapi/api.ergo:80:3
 		return "References is a page of the sites of the declaration at q.Of."
-		/*line codeapi/api.ergo:79:3*/
+		/*line codeapi/api.ergo:80:3*/
 	case 4:
-//line codeapi/api.ergo:81:3
+//line codeapi/api.ergo:82:3
 		return "Calls is a page of the calls out of the declaration at q.Of, or into it, to a depth."
-		/*line codeapi/api.ergo:81:3*/
+		/*line codeapi/api.ergo:82:3*/
 	case 5:
-//line codeapi/api.ergo:83:3
+//line codeapi/api.ergo:84:3
 		return "Api is the contracts of a package's exported functions."
-		/*line codeapi/api.ergo:83:3*/
+		/*line codeapi/api.ergo:84:3*/
 	case 6:
-//line codeapi/api.ergo:85:3
+//line codeapi/api.ergo:86:3
 		return "Reach is a page of the functions whose row holds a capability, each with a chain of calls that brings it, and where withs discharge it."
-		/*line codeapi/api.ergo:85:3*/
+		/*line codeapi/api.ergo:86:3*/
 	case 7:
-//line codeapi/api.ergo:87:3
+//line codeapi/api.ergo:88:3
 		return "MachineOf is the graph of the machine declaration at a, and the pairs a run of it can step."
-		/*line codeapi/api.ergo:87:3*/
+		/*line codeapi/api.ergo:88:3*/
 	default:
-		/*line codeapi/api.ergo:87:3*/ panic("ergo: defect: no case of the match at 71:2 matched")
-		/*line codeapi/api.ergo:87:3*/
+		/*line codeapi/api.ergo:88:3*/ panic("ergo: defect: no case of the match at 72:2 matched")
+		/*line codeapi/api.ergo:88:3*/
 	}
-	/*line codeapi/api.ergo:87:3*/
+	/*line codeapi/api.ergo:88:3*/
 }
 
-//line codeapi/api.ergo:12:11
+//line codeapi/api.ergo:13:11
 type codetool_scodeapi__DescribeOp struct {
-	/*line codeapi/api.ergo:12:11*/
+	/*line codeapi/api.ergo:13:11*/
 }
 
-//line codeapi/api.ergo:12:1
-//line codeapi/api.ergo:12:26
+//line codeapi/api.ergo:13:1
+//line codeapi/api.ergo:13:26
 type codetool_scodeapi__SymbolsOp struct {
-	/*line codeapi/api.ergo:12:26*/
+	/*line codeapi/api.ergo:13:26*/
 }
 
-//line codeapi/api.ergo:12:40
+//line codeapi/api.ergo:13:40
 type codetool_scodeapi__SymbolOp struct {
-	/*line codeapi/api.ergo:12:40*/
+	/*line codeapi/api.ergo:13:40*/
 }
 
-//line codeapi/api.ergo:12:53
+//line codeapi/api.ergo:13:53
 type codetool_scodeapi__ReferencesOp struct {
-	/*line codeapi/api.ergo:12:53*/
+	/*line codeapi/api.ergo:13:53*/
 }
 
-//line codeapi/api.ergo:12:70
+//line codeapi/api.ergo:13:70
 type codetool_scodeapi__CallsOp struct {
-	/*line codeapi/api.ergo:12:70*/
+	/*line codeapi/api.ergo:13:70*/
 }
 
-//line codeapi/api.ergo:12:82
+//line codeapi/api.ergo:13:82
 type codetool_scodeapi__ApiOp struct {
-	/*line codeapi/api.ergo:12:82*/
+	/*line codeapi/api.ergo:13:82*/
 }
 
-//line codeapi/api.ergo:12:92
+//line codeapi/api.ergo:13:92
 type codetool_scodeapi__ReachOp struct {
-	/*line codeapi/api.ergo:12:92*/
+	/*line codeapi/api.ergo:13:92*/
 }
 
-//line codeapi/api.ergo:12:104
+//line codeapi/api.ergo:13:104
 type codetool_scodeapi__MachineOfOp struct {
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 type codetool_scodeapi__Op struct {
-	/*line codeapi/api.ergo:12:104*/ tag uint8
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ tag uint8
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of0(_ codetool_scodeapi__DescribeOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 0}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 0}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of1(_ codetool_scodeapi__SymbolsOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 1}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 1}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of2(_ codetool_scodeapi__SymbolOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 2}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 2}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of3(_ codetool_scodeapi__ReferencesOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 3}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 3}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of4(_ codetool_scodeapi__CallsOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 4}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 4}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of5(_ codetool_scodeapi__ApiOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 5}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 5}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of6(_ codetool_scodeapi__ReachOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 6}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 6}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (codetool_scodeapi__Op) of7(_ codetool_scodeapi__MachineOfOp) codetool_scodeapi__Op {
-	/*line codeapi/api.ergo:12:104*/ return codetool_scodeapi__Op{tag: 7}
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return codetool_scodeapi__Op{tag: 7}
+	/*line codeapi/api.ergo:13:104*/
 }
 
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func (x codetool_scodeapi__Op) ErgoVariant() string {
-	/*line codeapi/api.ergo:12:104*/ return [...]string{"DescribeOp", "SymbolsOp", "SymbolOp", "ReferencesOp", "CallsOp", "ApiOp", "ReachOp", "MachineOfOp"}[x.tag]
-	/*line codeapi/api.ergo:12:104*/
+	/*line codeapi/api.ergo:13:104*/ return [...]string{"DescribeOp", "SymbolsOp", "SymbolOp", "ReferencesOp", "CallsOp", "ApiOp", "ReachOp", "MachineOfOp"}[x.tag]
+	/*line codeapi/api.ergo:13:104*/
 }
 
 // ergoInit runs the package-level lets in Go's initialization order,
 // inside the program's root task.
-/*line codeapi/api.ergo:12:104*/
+/*line codeapi/api.ergo:13:104*/
 func ergoInit(env *ergo__Env) {
 //line std/json/stream.ergo:399:5
 	{
