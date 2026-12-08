@@ -95,7 +95,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.DurationVar(&cfg.CoverDeadline, "cover-deadline", time.Hour, "deadline of each child of the coverage pass")
 	flags.StringVar(&jsonOut, "json", "", "write one JSON result per mutant to `FILE`")
 	var checkApplyFlag bool
-	flags.BoolVar(&checkApplyFlag, "check-apply", false, "judge nothing: print each selected row whose edit does not apply (ledger, row, owner, why, the commit that last changed its from in its file) and exit 1 if any")
+	flags.BoolVar(&checkApplyFlag, "check-apply", false, "judge nothing: print each selected row whose edit does not apply or whose file or spliced buffer is not written as the formatter prints it (FK7a; .ergo with -ergo, ERGO_BIN or <root>/bin/ergo) (ledger, row, owner, why) and exit 1 if any")
 	var checkEditedKillers bool
 	var baseRev string
 	var dryRun bool
@@ -162,7 +162,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		for _, arg := range flags.Args() {
 			ledgers = append(ledgers, ledgerPath(cfg.Root, arg))
 		}
-		return checkApply(cfg.Root, ledgers, sel.MatchString, stdout, stderr)
+		var ergo func([]byte) ([]byte, error)
+		if !noNativeErgo {
+			ergo = ergoFormatter(existingErgoBinary(cfg.Root, ergoFlag))
+		}
+		return checkApply(cfg.Root, ledgers, sel.MatchString, formatters{Ergo: ergo}, stdout, stderr)
 	}
 	if anchorDecls {
 		sel, err := regexp.Compile(selectRE)
