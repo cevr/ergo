@@ -245,6 +245,13 @@ github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave
 github.com/cevr/ergo/runtime/v1.TermHostSize	c	ergo_term_size	int	int,int,bool
 github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	c	ergo_term_peek	int	string,bool,bool,int
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	c	ergo_net_loopback_address	string	bool
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	c	ergo_rpc_next_id		string
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	c	ergo_rpc_request	string,string,string	string
+github.com/cevr/ergo/runtime/v1/rand.RandHostUint64	c	ergo_rand_host_uint64		uint64
+github.com/cevr/ergo/runtime/v1/rand.RandHostIntN	c	ergo_rand_host_intn	int	int
+github.com/cevr/ergo/runtime/v1/rand.RandHostFloat64	c	ergo_rand_host_float64		float64
+github.com/cevr/ergo/runtime/v1/rand.RandSecureBytes	c	ergo_rand_secure_bytes	int	string
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec	runInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec	spawnBody

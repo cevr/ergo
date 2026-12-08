@@ -242,6 +242,13 @@ github.com/cevr/ergo/runtime/v1.TermLeave	go:runtime/v1/exec.TestNativeTermPrimi
 github.com/cevr/ergo/runtime/v1.TermHostSize	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_size
 github.com/cevr/ergo/runtime/v1.TermDrop	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_drop
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_peek
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_net_loopback_address
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_rpc_next_id
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_rpc_request
+github.com/cevr/ergo/runtime/v1/rand.RandHostUint64	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_rand_host_uint64
+github.com/cevr/ergo/runtime/v1/rand.RandHostIntN	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_rand_host_intn
+github.com/cevr/ergo/runtime/v1/rand.RandHostFloat64	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_rand_host_float64
+github.com/cevr/ergo/runtime/v1/rand.RandSecureBytes	go:compiler/nativert/kernelcheck.TestNativeHostKernelsAgreeWithGo	ergo_rand_secure_bytes
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec.RunBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec.RunInBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec.SpawnBodyAgreesWithGo
