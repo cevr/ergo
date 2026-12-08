@@ -51,6 +51,7 @@ type TypePool {
 	PkgPath         []string,
 	PkgName         []string,
 	TypeName        []string,
+	Doc             []string,
 	ExprPkgPath     []string,
 	ExprPkgName     []string,
 	ExprText        []string,
@@ -92,6 +93,7 @@ func NewTypePool() TypePool {
 		PkgPath:         []string{},
 		PkgName:         []string{},
 		TypeName:        []string{},
+		Doc:             []string{},
 		ExprPkgPath:     []string{},
 		ExprPkgName:     []string{},
 		ExprText:        []string{},
@@ -134,6 +136,7 @@ func AllocType(p mut TypePool, kind uint8) uint32 {
 	p.PkgPath = p.PkgPath.Append("")
 	p.PkgName = p.PkgName.Append("")
 	p.TypeName = p.TypeName.Append("")
+	p.Doc = p.Doc.Append("")
 	p.ExprPkgPath = p.ExprPkgPath.Append("")
 	p.ExprPkgName = p.ExprPkgName.Append("")
 	p.ExprText = p.ExprText.Append("")
@@ -172,6 +175,7 @@ type FieldTable {
 	Omittable []bool,
 	IsUnion   []bool,
 	Tag       []string,
+	Doc       []string,
 }
 
 // NewFieldTable allocates an empty FieldTable.
@@ -189,6 +193,7 @@ func NewFieldTable() FieldTable {
 		Omittable: []bool{},
 		IsUnion:   []bool{},
 		Tag:       []string{},
+		Doc:       []string{},
 	}
 }
 
@@ -207,6 +212,7 @@ func AddField(ft mut FieldTable, ownerKind uint8, ownerID uint32, name string, f
 	ft.Omittable = ft.Omittable.Append(omittable)
 	ft.IsUnion = ft.IsUnion.Append(isUnion)
 	ft.Tag = ft.Tag.Append(tag)
+	ft.Doc = ft.Doc.Append("")
 	id
 }
 

@@ -776,6 +776,7 @@ type structFieldSpec {
 	wireKey   string,
 	hasKeyTag bool,
 	exported  bool,
+	doc       string,
 }
 
 func collectStructFields(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui int, st syntax.StructType, p syntax.Parsed, paramNames []string, paramIDs []uint32, seen []string) []structFieldSpec {
@@ -838,6 +839,11 @@ func collectStructFields(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTabl
 		}
 		let mut explicitKey = ""
 		let mut hasTag = false
+		let fDoc = if fd.Doc >= 0 {
+			docTextOfComments(syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)])
+		} else {
+			""
+		}
 		match dense.Unpack(fd.Key) {
 		case option.Some{Value: kn}:
 			match UnquoteFieldKey(nodeText(p, kn)) {
@@ -859,6 +865,7 @@ func collectStructFields(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTabl
 				wireKey:   wKey,
 				hasKeyTag: hasTag,
 				exported:  Exported(fName),
+				doc:       fDoc,
 			})
 		}
 	}
@@ -1173,7 +1180,8 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 			let om = tp.WireForm[fid] == WireOmittable
 			let isu = tp.Kind[fid] == TypeUnion
 			let tg = if isu { tp.TypeName[fid] } else { "" }
-			let _ = AddField(ft, FieldRecord, id, f.name, f.name, f.wireKey, f.hasKeyTag, fid, f.exported, om, isu, tg)
+			let rowID = AddField(ft, FieldRecord, id, f.name, f.name, f.wireKey, f.hasKeyTag, fid, f.exported, om, isu, tg)
+			ft.Doc[rowID] = f.doc
 			if !f.exported {
 				unexp = true
 			}
@@ -1188,6 +1196,9 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 	}
 
 	let dp = ownerDep.K.Parsed[df]
+	if td.Doc >= 0 {
+		tp.Doc[id] = docTextOfComments(syntax.SourceOf(dp)[syntax.GroupPos(dp, td.Doc):syntax.GroupEnd(dp, td.Doc)])
+	}
 	let pNames = match dense.Unpack(td.TypeParams) {
 	case option.Some{Value: tpNode}:
 		types.BracketNames(dp, tpNode)
@@ -1211,7 +1222,8 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 				let om = tp.WireForm[fid] == WireOmittable
 				let isu = tp.Kind[fid] == TypeUnion
 				let tg = if isu { tp.TypeName[fid] } else { "" }
-				let _ = AddField(ft, FieldRecord, id, f.name, f.name, f.wireKey, f.hasKeyTag, fid, f.exported, om, isu, tg)
+				let rowID = AddField(ft, FieldRecord, id, f.name, f.name, f.wireKey, f.hasKeyTag, fid, f.exported, om, isu, tg)
+				ft.Doc[rowID] = f.doc
 				if !f.exported {
 					unexp = true
 				}
@@ -1686,10 +1698,13 @@ func docTextOfComments(raw string) string {
 	let mut lines = []string{}
 	for l in strings.Split(raw, "\n") {
 		let t = strings.TrimSpace(l)
+		if syntax.IsDirectiveText(t) {
+			continue
+		}
 		let marker = if syntax.IsDocText(t) { "///" } else { "//" }
 		lines = lines.Append(strings.TrimSpace(strings.TrimPrefix(t, marker)))
 	}
-	strings.Join(lines, " ")
+	strings.TrimSpace(strings.Join(lines, " "))
 }
 
 func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName string, seen []string) (string, []string, bool) {
