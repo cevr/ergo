@@ -1,0 +1,3 @@
+hit-test
+--pixel-json
+{"scene":{"clear":"#000000","nodes":[{"id":"a","prim":{"_tag":"Fill","bounds":{"x0":0,"y0":0,"x1":4,"y1":4},"color":"#ff000080"}}]},"w":8,"h":8,"x":1,"y":1}

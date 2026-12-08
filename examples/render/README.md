@@ -1,18 +1,21 @@
 # render
 
-The command line of `modules/render`, for an agent: it draws a scene to a PNG and answers which node paints a pixel, as JSON. A scene is data (the canonical JSON of `scene.Scene`), so an agent writes, diffs and checks it without a GUI.
+The command line of `modules/render`'s Api, for an agent: it draws a scene, answers which node paints a pixel, and lists the scene's tree, each as JSON. The command line is generated from the Api (`ergo gen cli`, `modules/render/api/apicli`), so its commands are the Api's operations and its flags their arguments; a scene is data (the JSON of `scene.Scene`) inside the argument.
 
 ```sh
-ergo run cmd/render -- frame --demo --size 16x16 --out out.png     # the frame as PNG, nothing on stdout
-ergo run cmd/render -- query --demo --size 16x16 --at 6,6          # {"id":"button","shown":[4,4,12,12]}
-ergo run cmd/render -- query --scene scene.json --size 8x8 --at 1,1
+S='{"clear":"#000000","nodes":[{"id":"a","prim":{"_tag":"Fill","bounds":{"x0":0,"y0":0,"x1":4,"y1":4},"color":"#ff0000"}}]}'
+ergo run cmd/render -- --out out.png frame --draw-json "{\"scene\":$S,\"w\":16,\"h\":16}"   # the frame as PNG
+ergo run cmd/render -- frame --draw-json "{\"scene\":$S,\"w\":2,\"h\":1}"                  # {"w":2,"h":1,"pix":[…]}
+ergo run cmd/render -- hit-test --pixel-json "{\"scene\":$S,\"w\":8,\"h\":8,\"x\":1,\"y\":1}"  # {"_tag":"Some","value":{"id":"a","shown":{…}}}
+ergo run cmd/render -- tree --draw-json "{\"scene\":$S,\"w\":8,\"h\":8}"                   # every node, its kind, depth and shown bounds
 ```
 
 ## What it shows
 
-- **One renderer, proved.** `raster.Renderer`'s laws run at its provider `CpuRef`, which paints through std/ui's CPU rasterizer; `query.HitAgreesWithPaint` proves the geometric answer of `query` is the node the pixels show (`cases/query-clipped`: the button is cut by its card's clip).
-- **Typed failures that say what to pass.** A bad size, flag or scene ends with exit 2 or 1 and a sentence naming the fix (`cases/bad-size`, `cases/bad-scene`), never a crash.
+- **One Api, its surfaces generated.** `api.Api` declares `Frame`, `HitTest` and `Tree` once; the command line here is generated from it, and the Api's laws (`FrameIsTheSize`, `HitIsTheTreesLastFill`) run at its provider `Engine`.
+- **One renderer, proved.** `raster.Renderer`'s laws run at `CpuRef`; `query.HitAgreesWithPaint` proves the hit test names the node the pixels show (`cases/query-clipped`: the button is cut by its card's clip).
+- **Typed failures.** A size the renderer does not paint ends with status 2 and the failure's tagged JSON (`cases/bad-size`); an argument that is not the JSON of the request is a usage error, status 2 (`cases/bad-scene`).
 
 ## Layout
 
-- `cmd/render/main.ergo`: parses the arguments into `Command = Frame | Ask` and binds the host's files and the renderer `CpuRef`; the only place that chooses providers.
+- `cmd/render/main.ergo`: the binary's policy only: the exit status of each failure, `--out FILE` (a frame's bytes as a PNG file), and the context that binds the `Engine` over `CpuRef`, the only place that chooses it.
