@@ -555,7 +555,7 @@ ErgoHostLine ergo_io_line(void) {
         for (int64_t i = scanned; i < in.end; i++) {
             if (in.buf[i] == '\n') {
                 r.v = ergo_host_text(in.buf + in.start, i - in.start);
-                r.ok = 1;
+                r.ok = true;
                 r.err = 0;
                 in.start = i + 1;
                 return r;
@@ -616,6 +616,177 @@ ErgoHostText ergo_io_read_chunk(int64_t max) {
     in.ended = false;
     in.err = 0;
     return r;
+}
+
+/* ---- std term (runtime/v1 term.go, term_unix.go; signal/term.go) ---- */
+
+/* The kernel's struct termios (TCGETS), with room past its 36 bytes. */
+typedef struct {
+    uint32_t iflag, oflag, cflag, lflag;
+    uint8_t line;
+    uint8_t cc[19];
+    uint8_t pad[28];
+} HTermios;
+
+enum {
+    H_TCGETS = 0x5401, H_TCSETS = 0x5402, H_TIOCGWINSZ = 0x5413,
+    /* c_iflag, c_lflag, c_cflag bits and c_cc indexes (asm-generic/termbits.h) */
+    H_IGNBRK = 01, H_BRKINT = 02, H_PARMRK = 010, H_ISTRIP = 040, H_INLCR = 0100,
+    H_IGNCR = 0200, H_ICRNL = 0400, H_IXON = 02000,
+    H_ISIG = 01, H_ICANON = 02, H_ECHO = 010, H_ECHOE = 020, H_ECHOK = 040,
+    H_ECHONL = 0100, H_IEXTEN = 0100000,
+    H_CSIZE = 060, H_CS8 = 060, H_PARENB = 0400,
+    H_VTIME = 5, H_VMIN = 6,
+    H_SIGWINCH = 28, H_POLLIN = 1, H_SFD_NONBLOCK = 04000, H_SFD_CLOEXEC = 02000000
+};
+
+/* The states each Enter saved, latest last (Go's termStack). One thread,
+   as the rest of this file. */
+static struct {
+    HTermios *saved;
+    int64_t n, cap;
+} term;
+
+static bool term_get(HTermios *t) {
+    __builtin_memset(t, 0, sizeof *t);
+    return ergo_sys_call6(ERGO_NR_IOCTL, 0, H_TCGETS, (int64_t)(uintptr_t)t, 0, 0, 0) == 0;
+}
+
+static bool term_set(const HTermios *t) {
+    return ergo_sys_call6(ERGO_NR_IOCTL, 0, H_TCSETS, (int64_t)(uintptr_t)t, 0, 0, 0) == 0;
+}
+
+/* std term's Enter (runtime/v1 TermHostEnter): mode 0 raw (cfmakeraw
+   without its output change: Go's rawState), 1 no echo (noEchoState),
+   on standard input's terminal; 1 when it was entered and its state
+   before is pushed, 0 when standard input is no terminal. */
+int64_t ergo_term_enter(int64_t mode) {
+    HTermios before;
+    if (!term_get(&before)) {
+        return 0;
+    }
+    HTermios next = before;
+    if (mode == 0) {
+        next.iflag &= ~(uint32_t)(H_IGNBRK | H_BRKINT | H_PARMRK | H_ISTRIP | H_INLCR | H_IGNCR | H_ICRNL | H_IXON);
+        next.lflag &= ~(uint32_t)(H_ECHO | H_ECHONL | H_ICANON | H_ISIG | H_IEXTEN);
+        next.cflag &= ~(uint32_t)(H_CSIZE | H_PARENB);
+        next.cflag |= H_CS8;
+        next.cc[H_VMIN] = 1;
+        next.cc[H_VTIME] = 0;
+    } else {
+        next.lflag &= ~(uint32_t)(H_ECHO | H_ECHOE | H_ECHOK | H_ECHONL);
+    }
+    if (!term_set(&next)) {
+        return 0;
+    }
+    if (term.n == term.cap) {
+        int64_t c = term.cap == 0 ? 4 : 2 * term.cap;
+        HTermios *q = (HTermios *)ergo_alloc((size_t)c * sizeof(HTermios));
+        if (q == NULL) {
+            os_oom();
+        }
+        if (term.n > 0) {
+            __builtin_memcpy(q, term.saved, (size_t)term.n * sizeof(HTermios));
+            ergo_free(term.saved);
+        }
+        term.saved = q;
+        term.cap = c;
+    }
+    term.saved[term.n++] = before;
+    return 1;
+}
+
+/* std term's Leave (runtime/v1 TermLeave): standard input's terminal
+   back to the state the latest Enter not yet left saved; with none,
+   nothing. */
+void ergo_term_leave(void) {
+    if (term.n == 0) {
+        return;
+    }
+    term.n--;
+    (void)term_set(&term.saved[term.n]);
+}
+
+/* The size of fd's terminal (runtime/v1 TermHostSize). */
+ErgoTermSize ergo_term_size(int64_t fd) {
+    struct { uint16_t row, col, x, y; } w = {0, 0, 0, 0};
+    ErgoTermSize r = {0, 0, false};
+    if (ergo_sys_call6(ERGO_NR_IOCTL, fd, H_TIOCGWINSZ, (int64_t)(uintptr_t)&w, 0, 0, 0) == 0) {
+        r.cols = w.col;
+        r.rows = w.row;
+        r.ok = 1;
+    }
+    return r;
+}
+
+/* std term's ReadKey's take (runtime/v1 TermDrop): the first n bytes of
+   standard input's buffer dropped (all of them when it holds fewer). */
+void ergo_term_drop(int64_t n) {
+    int64_t held = in.end - in.start;
+    in.start += n < 0 ? 0 : (n < held ? n : held);
+    if (in.start == in.end) {
+        in.start = in.end = 0;
+    }
+}
+
+/* The descriptor a change of the window's size (SIGWINCH) makes readable,
+   made at the first peek (Go's signal.Notify at its first): the signal is
+   blocked and taken through a signalfd, so one that came while no peek
+   waited stays pending for the next, as Go's channel of one keeps it. A
+   child exec starts unblocks every signal before its execve. -1 when the
+   host gives none: the peek then waits on the input alone. */
+static int64_t winch = -2;
+
+static ErgoTermPeek peeked(bool end, bool resized) {
+    ErgoTermPeek r;
+    r.bytes = ergo_host_text(in.buf + in.start, in.end - in.start);
+    r.end = end;
+    r.resized = resized;
+    r.err = 0;
+    return r;
+}
+
+/* std term's ReadKey's wait (runtime/v1/signal TermHostPeek): until
+   standard input's buffer holds more than have bytes, the input ended, or
+   the window's size changed, then the buffer, not taken. The end of the
+   input stays, so every later peek sees it; a read failure is given once,
+   as its errno. One task: the wait has no stop. */
+ErgoTermPeek ergo_term_peek(int64_t have) {
+    if (winch == -2) {
+        uint64_t set = 1ull << (H_SIGWINCH - 1);
+        winch = ergo_sys_call6(ERGO_NR_RT_SIGPROCMASK, 0 /* SIG_BLOCK */, (int64_t)(uintptr_t)&set, 0, 8, 0, 0);
+        if (winch == 0) {
+            winch = ergo_sys_call6(ERGO_NR_SIGNALFD4, -1, (int64_t)(uintptr_t)&set, 8, H_SFD_NONBLOCK | H_SFD_CLOEXEC, 0, 0);
+        }
+        winch = winch < 0 ? -1 : winch;
+    }
+    for (;;) {
+        if (in.end - in.start > have || in.ended) {
+            if (in.ended && in.err != 0) {
+                ErgoTermPeek r;
+                r.bytes = ergo_host_text((const uint8_t *)"", 0);
+                r.end = false;
+                r.resized = false;
+                r.err = in.err;
+                in.ended = false;
+                in.err = 0;
+                return r;
+            }
+            return peeked(in.ended, false);
+        }
+        struct { int32_t fd; int16_t events, revents; } fds[2] = {{0, H_POLLIN, 0}, {(int32_t)winch, H_POLLIN, 0}};
+        int64_t r = ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)fds, winch >= 0 ? 2 : 1, 0, 0, 8, 0);
+        if (r == -H_EINTR) {
+            continue;
+        }
+        if (r > 0 && winch >= 0 && fds[1].revents != 0) {
+            uint8_t info[128 * 4]; /* struct signalfd_siginfo is 128 bytes */
+            while (ergo_sys_read((int32_t)winch, info, sizeof info) > 0) {
+            }
+            return peeked(false, true);
+        }
+        in_read();
+    }
 }
 
 /* Go's os.Getpid (std os's hostPid; touched for CALL: POLY's rows). */
