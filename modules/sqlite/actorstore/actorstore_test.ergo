@@ -1,5 +1,4 @@
 import actor
-import go os
 import machines
 import option
 import schedule
@@ -25,25 +24,6 @@ func intCodec() Codec[int, int, decodeErr] {
 			}
 		},
 		EncodeOut: func(n int) []byte { strconv.Itoa(n).Bytes() },
-	}
-}
-
-func cleanupTempFiles(dir string) needs go.Foreign {
-	let root = os.OpenRoot(dir) catch {
-	case go.Error:
-		return
-	}
-	root.Remove("actor.db") catch {
-	case go.Error:
-	}
-	root.Remove("actor.db-wal") catch {
-	case go.Error:
-	}
-	root.Remove("actor.db-shm") catch {
-	case go.Error:
-	}
-	root.Close() catch {
-	case go.Error:
 	}
 }
 
@@ -288,11 +268,11 @@ func runCrashPreservesMonotonicDeadline() bool needs go.Foreign {
 }
 
 func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
-	let dir = os.MkdirTemp("", "ergo-actorstore-upgrade-*") catch {
-	case go.Error:
+	let dir = sqlite.TempDir("ergo-actorstore-upgrade-*") catch {
+	case sql.Other:
 		return false
 	}
-	scope.OnExit() { cleanupTempFiles(dir) }
+	scope.OnExit() { sqlite.RemoveTempDir(dir) }
 	let path = dir + "/actor.db"
 	let clk = time.NewManual(1000000000000000)
 	with context { time.Scheduler: clk, time.Clock: clk } {
