@@ -29,7 +29,9 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let (_, bytes) = frameOf(c.P.Types, f)
 	let (code, skip) = maskFolds(c.P, f)
 	c.homes = homesOf(c.P, f, code, skip, c.regs.homes, c.rcMode, retNeedsCall(*c))
-	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
+	let saved = savedUse(c.homes)
+	let saveBytes = savedFrame(saved)
+	c.shape = objfmt.FrameShape{Bytes: uint32(bytes + saveBytes), Calls: true}
 	let mut ls = []uint32{}
 	for _ in 0..f.Labels {
 		ls = ls.Append(e.Label())
@@ -37,14 +39,18 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	c.labels = ls
 	// touched for E1: boxed edges (mir.Boxed / mir.VariantBoxed) are emitted by E2.
 	if !exempt(c.P, f) {
-		stackGuard(c, e, funcUse(c.P, f))
+		stackGuard(c, e, funcUse(c.P, f)+saveBytes)
 	}
 	objfmt.Open(e, c.shape)
+	saveCallee(*c, e, saved, bytes)
 	try arrive(c, e, f)
 	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
 	for at, ins in code {
 		if skip[at] {
 			continue
+		}
+		if endsCallee(ins) {
+			restoreCallee(*c, e, saved, bytes)
 		}
 		let mut fam = mir.Family(ins.Op)
 		if ins.Op == mir.OStr {
@@ -80,7 +86,40 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 			try emitCore(c, e, ins)
 		}
 	}
+	restoreCallee(*c, e, saved, bytes)
 	objfmt.Close(e, c.shape)
+}
+
+// savedFrame is the bytes the prologue's saves take past the frame's
+// locals: one 8-byte slot for each callee-saved register the homes use,
+// rounded to 16 so the frame stays aligned.
+func savedFrame(saved []uint8) int {
+	roundTo(8*saved.Len(), 16)
+}
+
+// saveCallee stores each saved register in its frame slot, past frame's
+// own bytes, at the head of the function: restoreCallee puts them back at
+// every exit.
+func saveCallee[E objfmt.Emitter](c Ctx, e mut E, saved []uint8, frame int) {
+	for i, r in saved {
+		e.Store(r, c.regs.frame, -(frame + 8*(i+1)), 8)
+	}
+}
+
+// restoreCallee loads each saved register from its frame slot, as the
+// prologue stored it: every exit runs it, the value and failure returns
+// and a defect (which never returns, but runs its exit actions on the
+// runtime's stack).
+func restoreCallee[E objfmt.Emitter](c Ctx, e mut E, saved []uint8, frame int) {
+	for i, r in saved {
+		e.Load(r, c.regs.frame, -(frame + 8*(i+1)), 8, false)
+	}
+}
+
+// endsCallee is whether ins exits the function's frame: a value or
+// failure return, or a defect.
+func endsCallee(ins mir.Ins) bool {
+	ins.Op == mir.ORet || ins.Op == mir.OFail || ins.Op == mir.ODefect
 }
 
 // FuncKey is function fi's cache key: an FNV-1a hash of what its code

@@ -1700,7 +1700,7 @@
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "emitFunc",
-      "from": "\tif !exempt(c.P, f) {\n\t\tstackGuard(c, e, funcUse(c.P, f))\n\t}\n",
+      "from": "\tif !exempt(c.P, f) {\n\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n\t}\n",
       "to": "",
       "rule": "A function that is not exempt compares sp minus its whole use against the stack limit at its head, before it opens its frame (ruling 2).",
       "killers": [
@@ -1799,7 +1799,7 @@
       "decl": "homeSafe",
       "from": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch {\n",
       "to": "\tif op == mir.OConst || op == mir.OZero || op == mir.OBranch || op == mir.OCall {\n",
-      "rule": "A call clobbers every caller-saved register: a local live across one keeps its slot.",
+      "rule": "A caller-saved register does not survive a call: homeSafe admits a call only in the cross pass, which places such a local in a callee-saved register, so a local live across one never gets r8 or r9.",
       "killers": [
         "compiler/nb2/emit:law:BlockLocalRegistersAgreeWithStackHomes"
       ]
@@ -1922,6 +1922,30 @@
       "rule": "A walk clears only the points it marked: the walks cost the sum of the live ranges, never locals times code.",
       "killers": [
         "compiler/nb2/emit:law:IntervalWorkIsLinear"
+      ]
+    },
+    {
+      "name": "emit-reg-callee-not-restored-on-fail",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-CALLS r1",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "emitFunc",
+      "from": "\t\tif endsCallee(ins) {\n\t\t\trestoreCallee(*c, e, saved, bytes)\n\t\t}\n",
+      "to": "\t\tif endsCallee(ins) && ins.Op != mir.OFail {\n\t\t\trestoreCallee(*c, e, saved, bytes)\n\t\t}\n",
+      "rule": "A failure return restores the callee-saved registers before it returns: the registers the function uses are as its caller left them on the failure path too.",
+      "killers": [
+        "compiler/nb2/emit:law:CalleeSavedRegistersSurviveCalls"
+      ]
+    },
+    {
+      "name": "emit-reg-callee-saved-but-unused",
+      "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-CALLS r1",
+      "file": "compiler/nb2/emit/reghome.ergo",
+      "decl": "savedUse",
+      "from": "\t\tif used {\n\t\t\tout = out.Append(r)\n\t\t}\n",
+      "to": "\t\tout = out.Append(r)\n",
+      "rule": "The prologue saves exactly the callee-saved registers the homes name (savedUse), no more: a saved register no local lives in is a frame slot and two instructions the function never needs.",
+      "killers": [
+        "compiler/nb2/emit:law:SavedRegistersAreExactlyTheUsedOnes"
       ]
     }
   ]

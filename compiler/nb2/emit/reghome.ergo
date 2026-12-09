@@ -8,47 +8,129 @@ import strings
 // homesOf is the home of each local of f as emitFunc emits it from code
 // (maskFolds' code of f, skip its dropped instructions): frameOf's slots
 // and constants, a local a call writes back on the stack (mutHomes), and
-// the scalars in the registers regs (regHomes). retCalls is
-// whether f's return makes a call (retNeedsCall).
+// the scalars in the registers regs (regHomes). rcMode and retCalls
+// decide one thing only: whether a return's operands may keep r8 or r9
+// (regHomes' withoutReturns).
 func homesOf(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, regs []uint8, rcMode bool, retCalls bool) []Home {
 	let (homes, _) = frameOf(p.Types, f)
 	regHomes(p, f, code, skip, mutHomes(p, f, homes), regs, rcMode, retCalls)
 }
 
+// savedRegs are the callee-saved registers a local may live in across a
+// call, in the order assignIntervals tries them: SysV's rbx and r12 to
+// r15. rbp is the frame register, and compiler/nativert's fiber switch
+// (fiber.c) saves exactly these and rbp, so a register it does not save
+// is never used.
+let savedRegs = []uint8{objfmt.X64Rbx, objfmt.X64R12, objfmt.X64R13, objfmt.X64R14, objfmt.X64R15}
+
 // regHomes is homes with a register of regs for each local liveRanges
 // finds may live in one across blocks (a loop counter, a value written
-// in one block and read in later ones), placed by assignIntervals: a
-// scalar no op homeSafe refuses names or outlives (no call), whose
-// interval no other local's in the same register overlaps. A local that
-// finds no register keeps its slot, whole. The return makes no call
-// (plainRet) when retCalls is false and, under rcMode, no op takes a
-// local's address.
+// in one block and read in later ones), placed by assignIntervals, and
+// then the callee-saved registers of savedRegs for each local it finds
+// may live across a call (a value written before a call and read after
+// it): a scalar no op homeSafe refuses names or outlives, whose interval
+// no other local's in the same register overlaps. A local that finds no
+// register keeps its slot, whole. When f's return goes through retWith,
+// or rcMode has a pinned local for it to drop, the return's operands
+// take no home (withoutReturns). func.ergo saves and restores exactly the
+// saved registers the homes name (savedUse).
 func regHomes(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Home, regs []uint8, rcMode bool, retCalls bool) []Home {
-	if regs.Len() == 0 || f.Locals.Len() == 0 {
+	if f.Locals.Len() == 0 {
 		return homes
 	}
-	let mut hasRef = false
-	for ins in code {
-		hasRef = hasRef || ins.Op == mir.OLocalRef
+	let mut out = homes
+	if regs.Len() > 0 {
+		let mut refs = false
+		for ins in code {
+			refs = refs || ins.Op == mir.OLocalRef
+		}
+		let (ivs, _) = liveRanges(p, f, code, skip, out, false)
+		let mut kept = ivs
+		if retCalls || (rcMode && refs) {
+			kept = withoutReturns(ivs, code, skip)
+		}
+		let (placed, _) = assignIntervals(out, kept, regs)
+		out = placed
 	}
-	let (ivs, _) = liveRanges(p, f, code, skip, homes, !retCalls && !(rcMode && hasRef))
-	let (out, _) = assignIntervals(homes, ivs, regs)
+	let (across, _) = liveRanges(p, f, code, skip, out, true)
+	let (placed, _) = assignIntervals(out, across, savedRegs)
+	placed
+}
+
+// withoutReturns is ivs without the intervals of the locals a return
+// reads: a return that goes through retWith, or that drops a pinned
+// local first, does that work before it reads the value, and r8 and r9
+// do not survive it, so those locals keep their slots.
+func withoutReturns(ivs []Interval, code []mir.Ins, skip []bool) []Interval {
+	let mut read = []int{}
+	for at, ins in code {
+		if !skip[at] && ins.Op == mir.ORet {
+			for v in mentions(ins) {
+				read = read.Append(v)
+			}
+		}
+	}
+	let mut out = []Interval{}
+	for iv in ivs {
+		if slices.Index(read, iv.Local) < 0 {
+			out = out.Append(iv)
+		}
+	}
 	out
 }
 
-// homeSafe is whether the code emitCore writes for ins makes no call that
-// returns and writes no home register (homeRegs) but through storeFrom of
-// its result, reading its operands first: a constant, a zero value, a
-// move, an integer or bool operator, an integer conversion, a branch,
-// and a return that makes no call (plainRet). A defect or a failed
-// conversion's report is a call that never returns.
-func homeSafe(p mir.Program, f mir.Func, ins mir.Ins, plainRet bool) bool {
+// savedUse is the callee-saved registers homes name, in savedRegs order
+// and each once: the set the function's prologue saves and its epilogues
+// restore.
+func savedUse(homes []Home) []uint8 {
+	let mut out = []uint8{}
+	for r in savedRegs {
+		let mut used = false
+		for h in homes {
+			used = used || regOf(h) == int(r)
+		}
+		if used {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+// regOf is h's register, or -1 when h is no register home.
+func regOf(h Home) int {
+	match h {
+	case Reg as r:
+		int(r.R)
+	case Stack | Imm:
+		-1
+	}
+}
+
+// isCallOp is whether op is a call a callee-saved register survives: an
+// internal, closure or interface call. An extern (OExt) is not one, since
+// an argument it passes by address needs its slot, and a defect is none.
+func isCallOp(op uint8) bool {
+	op == mir.OCall || op == mir.OCallClo || op == mir.OIfaceCall
+}
+
+// homeSafe is whether the code emitCore writes for ins leaves a home
+// register as it found it but through storeFrom of its result, reading
+// its operands first: a constant, a zero value, a move, an integer or
+// bool operator, an integer conversion, a branch and, when cross, a call
+// (its callee keeps the callee-saved registers). A return is no home
+// when cross: func.ergo restores the saved registers before the return
+// loads its result. A defect or a failed conversion's report is a call
+// that never returns.
+func homeSafe(p mir.Program, f mir.Func, ins mir.Ins, cross bool) bool {
 	let op = ins.Op
 	if op == mir.OConst || op == mir.OZero || op == mir.OBranch {
 		return true
 	}
 	if op == mir.ORet {
-		return plainRet
+		return !cross
+	}
+	if cross && isCallOp(op) {
+		return true
 	}
 	let n = f.Locals.Len()
 	if ins.A < 0 || ins.A >= n || ins.D < 0 || ins.D >= n {
@@ -309,4 +391,137 @@ func rhUnsigned(tab mir.Table, locals []int, defined []int) []int {
 		}
 	}
 	out
+}
+
+// rhAcross is a two-argument function (function 0) and the callee
+// (function 1) its calls name. Local 2 is written from the first
+// parameter before a call and read after it, so a value lives across a
+// call. With wants, the function returns a failure carrying the second
+// parameter after that call; else it makes a second call on 2 and the
+// first call's result and returns their fold with the drawn operator.
+func rhAcross(seed int, wants bool) mir.Program {
+	let ops = []int{mir.BAdd, mir.BSub, mir.BXor, mir.BOr, mir.BAnd}
+	let s = ((seed % 2147483648) + 2147483648) % 2147483648
+	let op = ops[s/65536%ops.Len()]
+	let tab = mir.NewTable()
+	let callee = mir.NewFunc("callee", 2, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{rhIns(mir.ORet, -1, 0, -1, -1)}, 0)
+	let mut code = []mir.Ins{
+		rhIns(mir.OMove, 2, 0, -1, -1),
+		mir.Ins{..rhIns(mir.OCall, 4, 1, -1, -1), Xs: []int{1, 1}},
+		rhIns(mir.OBin, 5, 2, 4, op),
+	}
+	let mut fl = []int{}
+	if wants {
+		code = code.Append(rhIns(mir.OFail, -1, 1, 0, -1))
+		fl = []int{mir.TInt}
+	} else {
+		code = code.Concat([]mir.Ins{
+			mir.Ins{..rhIns(mir.OCall, 6, 1, -1, -1), Xs: []int{5, 2}},
+			rhIns(mir.OBin, 7, 6, 5, op),
+			rhIns(mir.ORet, -1, 7, -1, -1),
+		})
+	}
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let f = mir.NewFunc("across", 2, locals, mir.TInt, fl, code, 0)
+	mir.Program{Types: tab, Funcs: []mir.Func{f, callee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rhHomes is the homes emitFunc gives function 0 of p in a plain
+// (uncounted) build.
+func rhHomes(p mir.Program) []Home {
+	let f = p.Funcs[0]
+	let (code, skip) = maskFolds(p, f)
+	homesOf(p, f, code, skip, homeRegs(amd64model.New()), false, retNeedsCall(Ctx{..newCtx(p), fn: 0}))
+}
+
+// rhHomed is the callee-saved registers a home names, each once, read
+// from the homes alone: the set a prologue must save.
+func rhHomed(homes []Home) []uint8 {
+	let mut out = []uint8{}
+	for h in homes {
+		match h {
+		case Reg as r:
+			if slices.Index(savedRegs, r.R) >= 0 && slices.Index(out, r.R) < 0 {
+				out = out.Append(r.R)
+			}
+		case Stack | Imm:
+		}
+	}
+	out
+}
+
+// rhSameRegs is whether a and b name the same registers, each as often.
+func rhSameRegs(a []uint8, b []uint8) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for r in a {
+		if slices.Index(b, r) < 0 {
+			return false
+		}
+	}
+	true
+}
+
+// rhPrologueSaves is the registers the prologue of function 0 of p stores
+// in its frame slots past frame (frameOf's bytes): one r64 store to
+// [rbp - off] for each, or none when the emission fails.
+func rhPrologueSaves(p mir.Program, frame int) []uint8 {
+	let (c0, _) = initEmitCtx(p, false, false) catch { case NotEmitted: return []uint8{} }
+	let mut c = c0
+	let mut a = objfmt.NewAmd64Asm()
+	c.regs = regsOf(a)
+	emitFunc(&c, &a, 0) catch { case NotEmitted: return []uint8{} }
+	let (code, _) = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return []uint8{}
+	case objfmt.Unencodable:
+		return []uint8{}
+	}
+	rhStoreBelow(code, frame) catch { case amd64model.Undecodable: []uint8{} }
+}
+
+// rhStoreBelow is the source register of each store r64, [rbp - off] in
+// code with off past frame, the shape saveCallee emits.
+func rhStoreBelow(code []byte, frame int) []uint8 fails amd64model.Undecodable {
+	let mut out = []uint8{}
+	let mut at = 0
+	for at < code.Len() {
+		let i = try amd64model.DecodeAmd64(code, at)
+		if i.Op == 0x89 && i.W && !i.Direct && i.Rm == objfmt.X64Rbp && i.Disp < -frame {
+			out = out.Append(i.Reg)
+		}
+		at = at + i.Len
+	}
+	out
+}
+
+// CalleeSavedRegistersSurviveCalls: a function that keeps a value live
+// across a call (written before it, read after it) and returns its value
+// or a failure returns the same on amd64model.RunCalling as the same
+// function emitted with stack homes, its caller-saved registers clobbered
+// and its callee-saved ones kept: the value lives in a callee-saved
+// register, which the prologue saves and every exit restores.
+law CalleeSavedRegistersSurviveCalls(seed int, x int, y int) {
+	let args = []uint64{bits.Unsigned64(int64(x)), bits.Unsigned64(int64(y))}
+	let mut ok = true
+	for wants in []bool{false, true} {
+		let p = rhAcross(seed, wants)
+		let withRegs = rhRun(p, true, args)
+		ok = ok && rhHomed(rhHomes(p)).Len() > 0
+		ok = ok && strings.HasPrefix(withRegs, "ret ") && withRegs == rhRun(p, false, args)
+	}
+	ok
+}
+
+// SavedRegistersAreExactlyTheUsedOnes: a drawn function whose homes name
+// callee-saved registers stores exactly those in its prologue, in its
+// frame slots past the frame's locals, and no register its homes do not
+// name: a function saves the registers it uses, no more.
+law SavedRegistersAreExactlyTheUsedOnes(seed int) {
+	let p = rhAcross(seed, seed%2 == 0)
+	let (_, frame) = frameOf(p.Types, p.Funcs[0])
+	let used = rhHomed(rhHomes(p))
+	let stored = rhPrologueSaves(p, frame)
+	used.Len() > 0 && rhSameRegs(stored, used)
 }
