@@ -4952,9 +4952,9 @@
       "name": "atlas-unit-claims-root-holder-never-recorded",
       "origin": "ATLAS-UNIT-CLAIMS-AND-ROOT-IMPLEMENTOR-LAW",
       "file": "modules/atlas/subagent/unit.ergo",
-      "from": "\t\tw.ImplementingHolder = holder\n",
-      "to": "\t\tw.ImplementingHolder = RoleImplementor\n",
-      "rule": "A unit made with the root as its implementing holder records RoleRoot, so HolderOfPhase in the implementing phase is the root; only the verifier and workers are refused.",
+      "from": "\tw.ImplementingHolder = holder\n",
+      "to": "\tw.ImplementingHolder = ChildImplements\n",
+      "rule": "A unit made with the root as its implementing holder records RootImplements, so HolderOfPhase in the implementing phase is RoleRoot.",
       "anchor": {
         "tests": [
           "modules/atlas/subagent:law:MayLandHoldsForRootAndChildHolderAlike"
@@ -4973,12 +4973,10 @@
       "rule": "A path held by another open unit conflicts, naming the holder: claim and expansion by a different unit never take a held path.",
       "anchor": {
         "tests": [
-          "modules/atlas/unitrun:law:TwoOpenUnitsNeverHoldOnePath",
           "modules/atlas/unitrun:law:PathClaims.TwoOpenUnitsNeverHoldOnePath"
         ]
       },
       "killers": [
-        "modules/atlas/unitrun:law:TwoOpenUnitsNeverHoldOnePath",
         "modules/atlas/unitrun:law:PathClaims.TwoOpenUnitsNeverHoldOnePath"
       ]
     }

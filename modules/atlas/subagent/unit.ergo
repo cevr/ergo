@@ -18,6 +18,15 @@ type UnitPhase = UnitImplementing{} | UnitVerifying{} | UnitLanded{}
 // UnitAct is one step of a unit: the implementor hands a head back, the verifier's run passes or fails it, the orchestrator lands it.
 type UnitAct = HandBackHead{} | VerifyRunPassed{} | VerifyRunFailed{} | LandHead{}
 
+// RootImplements is the root itself holding a unit's implementing phase.
+type RootImplements {}
+
+// ChildImplements is a child implementor holding a unit's implementing phase.
+type ChildImplements {}
+
+// ImplementingHolder is who may hold the implementing phase: exactly the root or a child implementor. The verifier and a worker cannot be passed where this type is wanted, so no caller can record them.
+type ImplementingHolder = RootImplements | ChildImplements
+
 // UnitWorld is a unit's phase, the head under verification and whether a run proved it, and the head landed, if any. ImplementingHolder is who holds the implementing phase: the child implementor by default, or the root itself when the root implements (a small edit needs no delegation).
 type UnitWorld {
 	Phase              UnitPhase,
@@ -25,34 +34,25 @@ type UnitWorld {
 	Verified           bool,
 	Landed             int,
 	Rounds             int,
-	ImplementingHolder AgentRole,
+	ImplementingHolder ImplementingHolder,
 }
 
 // FirstUnitWorld is a unit the orchestrator just wrote, at its implementor.
 func FirstUnitWorld() UnitWorld {
-	UnitWorld{Phase: UnitImplementing, Head: 0, Verified: false, Landed: -1, Rounds: 0, ImplementingHolder: RoleImplementor}
+	UnitWorld{Phase: UnitImplementing, Head: 0, Verified: false, Landed: -1, Rounds: 0, ImplementingHolder: ChildImplements}
 }
 
-// ValidImplementingHolder reports whether holder may hold the implementing phase: the root or the child implementor, never the verifier or a worker.
-func ValidImplementingHolder(holder AgentRole) bool {
-	holder == RoleRoot || holder == RoleImplementor
-}
-
-// NewUnitWorldWithHolder is a first unit whose implementing phase holder holds; an invalid holder (the verifier, a worker) is refused and the child implementor holds it instead.
-func NewUnitWorldWithHolder(holder AgentRole) UnitWorld {
+// NewUnitWorldWithHolder is a first unit whose implementing phase holder holds.
+func NewUnitWorldWithHolder(holder ImplementingHolder) UnitWorld {
 	let mut w = FirstUnitWorld()
-	if ValidImplementingHolder(holder) {
-		w.ImplementingHolder = holder
-	}
+	w.ImplementingHolder = holder
 	w
 }
 
-// WithImplementingHolder is w with holder recording who implements it; an invalid holder leaves w unchanged.
-func WithImplementingHolder(w UnitWorld, holder AgentRole) UnitWorld {
+// WithImplementingHolder is w with holder recording who implements it.
+func WithImplementingHolder(w UnitWorld, holder ImplementingHolder) UnitWorld {
 	let mut out = w
-	if ValidImplementingHolder(holder) {
-		out.ImplementingHolder = holder
-	}
+	out.ImplementingHolder = holder
 	out
 }
 
@@ -68,13 +68,14 @@ func RoleOfPhase(p UnitPhase) AgentRole {
 	}
 }
 
-// HolderOfPhase is who holds w's phase: in the implementing phase, the recorded holder (the root or the child implementor; anything else falls back to the implementor), in verifying the verifier, landed the root. Who holds implementing never changes who may land: that stays MayLand.
+// HolderOfPhase is who holds w's phase as a role: in the implementing phase, the recorded holder mapped to its role (the root or the child implementor), in verifying the verifier, landed the root. Who holds implementing never changes who may land: that stays MayLand.
 func HolderOfPhase(w UnitWorld) AgentRole {
 	match w.Phase {
 	case UnitImplementing:
-		if ValidImplementingHolder(w.ImplementingHolder) {
-			w.ImplementingHolder
-		} else {
+		match w.ImplementingHolder {
+		case RootImplements:
+			RoleRoot
+		case ChildImplements:
 			RoleImplementor
 		}
 	case UnitVerifying:
@@ -220,13 +221,12 @@ func landsOnlyAfterVerifyRunPassed(w UnitWorld) bool {
 	!MayLand(w.Phase, w.Verified) && nextUnit(w, LandHead).Phase == UnitImplementing && verifying.Phase == UnitVerifying && !verifying.Verified && !MayLand(verifying.Phase, verifying.Verified) && early == verifying && passed.Verified && MayLand(passed.Phase, passed.Verified) && landed.Phase == UnitLanded && landed.Landed == landed.Head && landed.Head == verifying.Head
 }
 
-// MayLandHoldsForRootAndChildHolderAlike: whether the root or a child implementor holds the implementing phase, a head lands only after a passed run in verifying; RoleOfPhase keeps its old meaning, and the verifier (or a worker) cannot be recorded as the implementing holder.
+// MayLandHoldsForRootAndChildHolderAlike: whether the root or a child implementor holds the implementing phase, a head lands only after a passed run in verifying; RoleOfPhase keeps its old meaning. The verifier and a worker cannot be recorded as the implementing holder at all: ImplementingHolder has no case for them.
 law MayLandHoldsForRootAndChildHolderAlike() {
-	let root = NewUnitWorldWithHolder(RoleRoot)
-	let child = NewUnitWorldWithHolder(RoleImplementor)
-	let refusedVerifier = NewUnitWorldWithHolder(RoleVerifier)
-	let refusedWorker = NewUnitWorldWithHolder(RoleWorker)
-	HolderOfPhase(root) == RoleRoot && HolderOfPhase(child) == RoleImplementor && HolderOfPhase(refusedVerifier) == RoleImplementor && HolderOfPhase(refusedWorker) == RoleImplementor && HolderOfPhase(WithImplementingHolder(child, RoleVerifier)) == RoleImplementor && RoleOfPhase(UnitImplementing) == RoleImplementor && RoleOfPhase(UnitVerifying) == RoleVerifier && RoleOfPhase(UnitLanded) == RoleRoot && landsOnlyAfterVerifyRunPassed(root) && landsOnlyAfterVerifyRunPassed(child) && landsOnlyAfterVerifyRunPassed(refusedVerifier)
+	let root = NewUnitWorldWithHolder(RootImplements)
+	let child = NewUnitWorldWithHolder(ChildImplements)
+	let switched = WithImplementingHolder(child, RootImplements)
+	HolderOfPhase(root) == RoleRoot && HolderOfPhase(child) == RoleImplementor && HolderOfPhase(switched) == RoleRoot && RoleOfPhase(UnitImplementing) == RoleImplementor && RoleOfPhase(UnitVerifying) == RoleVerifier && RoleOfPhase(UnitLanded) == RoleRoot && landsOnlyAfterVerifyRunPassed(root) && landsOnlyAfterVerifyRunPassed(child) && landsOnlyAfterVerifyRunPassed(switched)
 }
 
 // RetiredRolesRefused: "planner" and "reviewer", in any case or spacing, are retired; the roles of the one machine are not.
