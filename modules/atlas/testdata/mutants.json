@@ -4963,6 +4963,86 @@
       "killers": [
         "modules/atlas/kernel/worker:law:ReplayRebuildsStateWithoutHostCalls"
       ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-emits-replayed-cells",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n, _) = replayInto(r.Frames)\n\t\tlet out = []Frame{Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}\n\t\t(n, out, false)\n",
+      "to": "\t\tlet (n, replayedOut) = replayInto(r.Frames)\n\t\tlet out = replayedOut.Append(Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}})\n\t\t(n, out, false)\n",
+      "rule": "A replay frame writes exactly one replayed frame and writes no started, output, call, settled, or ended frame for the replayed cells.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-accepted-after-open",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tcase ReplayFrame as r:\n\t\tif s.Opened || s.Seq != 0 {\n",
+      "to": "\tcase ReplayFrame as r:\n\t\tif false && (s.Opened || s.Seq != 0) {\n",
+      "rule": "A replay frame after an open is refused and leaves the state as it was.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-advances-seq",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet out = []Frame{Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}\n\t\t(n, out, false)\n",
+      "to": "\t\tlet (n2, out) = emit(n, []Frame{}, \"\", Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)})\n\t\t(n2, out, false)\n",
+      "rule": "After a replay frame, the worker's next sequence number continues as if the worker had never died.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-nested-accepted",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\t\tif !allowReplay {\n\t\t\treturn BadFrame{Reason: \"nested replay frame\"}\n\t\t}\n",
+      "to": "\t\tif false && !allowReplay {\n\t\t\treturn BadFrame{Reason: \"nested replay frame\"}\n\t\t}\n",
+      "rule": "hostOf reads replay frames one level only: a replay inside a replay is a BadFrame.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-no-open-accepted",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n",
+      "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
+      "rule": "A replay whose frames are empty or do not begin with an open is refused and changes nothing.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
     }
   ]
 }

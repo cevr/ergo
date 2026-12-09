@@ -14,15 +14,17 @@ func MaxOpenCalls() int { 32 }
 // the last sequence number it wrote, how many calls it has named, the open
 // calls by number (call ID "k<number>"; a table, so results may come in any
 // order), the calls waiting for a place, the open cells with the tools each
-// may call, and the recorded HostFrame history for deterministic replay.
+// may call, the bindings defined so far, and the recorded HostFrame history
+// for deterministic replay.
 type State {
-	Opened  bool,
-	Seq     int,
-	Calls   int,
-	Open    Map[int, OpenCall],
-	Queue   []Pending,
-	Cells   Map[string, []string],
-	History []HostFrame,
+	Opened   bool,
+	Seq      int,
+	Calls    int,
+	Open     Map[int, OpenCall],
+	Queue    []Pending,
+	Cells    Map[string, []string],
+	Bindings []string,
+	History  []HostFrame,
 }
 
 // OpenCall is an open call's cell and the VM's number for it.
@@ -33,11 +35,38 @@ type Pending { Cell string, Call VMCall }
 
 // NewState is the worker before its first frame.
 func NewState() State {
-	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, History: []HostFrame{}}
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Bindings: []string{}, History: []HostFrame{}}
 }
 
 func withHistory(s State, f HostFrame) State {
 	State{..s, History: s.History.Append(f)}
+}
+
+func addBindings(s State, names []string) State {
+	let mut out = s.Bindings
+	for b in names {
+		if !slices.Contains(out, b) {
+			out = out.Append(b)
+		}
+	}
+	State{..s, Bindings: out}
+}
+
+func replayInto(history []HostFrame) (State, []Frame) needs VM {
+	VM.Close()
+	let mut s = NewState()
+	let mut emitted = []Frame{}
+	for f in history {
+		let (n, out, quit) = OnHost(s, f)
+		s = n
+		for fr in out {
+			emitted = emitted.Append(fr)
+		}
+		if quit {
+			break
+		}
+	}
+	(s, emitted)
 }
 
 // Replay folds a recorded HostFrame log into a fresh VM, reconstructing cell
@@ -148,6 +177,39 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		}
 		let (n2, out) = emit(withHistory(n, f), []Frame{}, c.Cell, CutOut{Open: open})
 		(n2, out, false)
+	case ReplayFrame as r:
+		if s.Opened || s.Seq != 0 {
+			let kind = if s.Opened { "session" } else { "frame" }
+			let msg = if s.Opened { "a session is open" } else { "a frame preceded replay" }
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: kind, Message: msg})
+			return (withHistory(n, f), out, false)
+		}
+		if r.Frames.Len() == 0 {
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "replay frames must begin with open"})
+			return (withHistory(n, f), out, false)
+		}
+		let sess = match r.Frames[0] {
+		case OpenFrame as o:
+			o.Session
+		case EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "replay frames must begin with open"})
+			return (withHistory(n, f), out, false)
+		}
+		for item in r.Frames {
+			match item {
+			case BadFrame as b:
+				let reason = b.Reason
+				let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: reason})
+				return (withHistory(n, f), out, false)
+			case ReplayFrame:
+				let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "nested replay frame"})
+				return (withHistory(n, f), out, false)
+			case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame:
+			}
+		}
+		let (n, _) = replayInto(r.Frames)
+		let out = []Frame{Frame{Seq: n.Seq, Cell: "", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}
+		(n, out, false)
 	case CloseFrame:
 		(withHistory(s, f), []Frame{}, true)
 	}
@@ -194,9 +256,9 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 		}
 		(n, out)
 	case StopEnded as e:
-		emit(dropCell(n, cell), out, cell, Ended{Ok: true, Value: e.Value, Bindings: e.Bindings, Lost: []string{}})
+		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: true, Value: e.Value, Bindings: e.Bindings, Lost: []string{}})
 	case StopFailed as e:
-		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Bindings: e.Bindings, Lost: []string{}})
+		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Bindings: e.Bindings, Lost: []string{}})
 	case StopFault as f:
 		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Bindings: []string{}, Lost: []string{}})
 	}
@@ -434,7 +496,7 @@ func isRefusal(f Frame) bool {
 	match f.Event {
 	case Refused:
 		true
-	case Ready, Started, Output, CallOut, Settled, Yielded, Ended, CutOut:
+	case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, Ended, CutOut:
 		false
 	}
 }
@@ -447,7 +509,7 @@ func callOf(frames []Frame, cell string) string {
 			if f.Cell == cell {
 				return c.ID
 			}
-		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
 		}
 	}
 	""
@@ -459,7 +521,7 @@ func endsIn(frames []Frame, cell string) bool {
 		let end = match f.Event {
 		case Ended:
 			true
-		case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+		case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
 			false
 		}
 		if end && f.Cell == cell {
@@ -469,15 +531,9 @@ func endsIn(frames []Frame, cell string) bool {
 	false
 }
 
-// ReplayRebuildsStateWithoutHostCalls: cutting mid-stream after K host frames,
-// replaying those K frames into a fresh VM, and feeding the remaining frames
-// yields the exact same final Frame tail, state, data globals (with values),
-// and declared functions as the uninterrupted run, with zero unsettled
-// duplicate CallOut requests for already-settled calls; Reset drops the log
-// and clears the VM.
-law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
+func replayScript(v int) []HostFrame {
 	let tableCode = "set data {\"items\":[1,2,3],\"n\":" + strconv.Itoa(v) + "}"
-	let all = []HostFrame{
+	[]HostFrame{
 		OpenFrame{Session: "s-replay", Clock: 1000, Seed: 42},
 		EvalFrame{Cell: "c1", Code: tableCode, Tools: []string{}},
 		EvalFrame{Cell: "c2", Code: "set count " + strconv.Itoa(v), Tools: []string{}},
@@ -494,6 +550,16 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 		EvalFrame{Cell: "c9", Code: "apply helper", Tools: []string{}},
 		EvalFrame{Cell: "c10", Code: "apply greeter", Tools: []string{}},
 	}
+}
+
+// ReplayRebuildsStateWithoutHostCalls: cutting mid-stream after K host frames,
+// replaying those K frames into a fresh VM, and feeding the remaining frames
+// yields the exact same final Frame tail, state, data globals (with values),
+// and declared functions as the uninterrupted run, with zero unsettled
+// duplicate CallOut requests for already-settled calls; Reset drops the log
+// and clears the VM.
+law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
+	let all = replayScript(v)
 	let prefix = slices.Slice(all, 0, k)
 	let tail = slices.Slice(all, k, all.Len())
 
@@ -557,6 +623,96 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 		resetOk
 }
 
+// AReplayFrameAnswersOnceAndRebuildsTheWorker: a fresh worker fed
+// ReplayFrame{prefix} then tail writes exactly one replayed frame carrying the
+// session, defined bindings, and open calls, then writes the exact same tail
+// frames (sequence numbers included) as the uninterrupted run; a replay after
+// an open is refused and leaves the state as it was; a replay whose first
+// frame is not an open is refused.
+law AReplayFrameAnswersOnceAndRebuildsTheWorker(k int where 0 <= k && k <= 14, v int) {
+	let all = replayScript(v)
+	let cut = if k == 0 { 1 } else { k }
+	let prefix = slices.Slice(all, 0, cut)
+	let tail = slices.Slice(all, cut, all.Len())
+
+	// Uninterrupted run on vm1.
+	let vm1 = NewScripted()
+	let (sMid1, _) = runFrames(vm1, NewState(), prefix)
+	let (sEnd1, tail1) = runFrames(vm1, sMid1, tail)
+
+	// Restarted worker fed ReplayFrame{prefix} then tail on vm2.
+	let vm2 = NewScripted()
+	let (sReplay, replayOut) = runFrames(vm2, NewState(), []HostFrame{ReplayFrame{Frames: prefix}})
+	let wantReplay = Frame{Seq: sMid1.Seq, Cell: "", Event: Replayed{Session: "s-replay", Bindings: sMid1.Bindings, Open: openIDs(sMid1)}}
+	let replayOnce = replayOut.Len() == 1 && Line(replayOut[0]) == Line(wantReplay)
+	let (sEnd2, tail2) = runFrames(vm2, sReplay, tail)
+
+	let probes = []HostFrame{
+		EvalFrame{Cell: "p1", Code: "get data", Tools: []string{}},
+		EvalFrame{Cell: "p2", Code: "get count", Tools: []string{}},
+		EvalFrame{Cell: "p3", Code: "apply helper", Tools: []string{}},
+		EvalFrame{Cell: "p4", Code: "apply greeter", Tools: []string{}},
+	}
+	let (sProbe1, pFrames1) = runFrames(vm1, sEnd1, probes)
+	let (sProbe2, pFrames2) = runFrames(vm2, sEnd2, probes)
+	let wantData = "{\"items\":[1,2,3],\"n\":" + strconv.Itoa(v) + "}"
+	let bindingsOk = endedValueOK(pFrames2, "p1", wantData) && endedValueOK(pFrames2, "p2", strconv.Itoa(v)) && endedValueOK(pFrames2, "p3", wantData) && endedValueOK(pFrames2, "p4", "\"fn:greeter\"")
+
+	// A replay after an open is refused and leaves the state as it was.
+	let vm3 = NewScripted()
+	let (sOpen, _) = runFrames(vm3, NewState(), prefix)
+	let (sRefusedAfter, refAfterOut) = runFrames(vm3, sOpen, []HostFrame{ReplayFrame{Frames: prefix}})
+	let afterRefused = refAfterOut.Len() == 1 && isRefusal(refAfterOut[0]) && refAfterOut[0].Seq == sOpen.Seq+1 && sRefusedAfter.Opened == sOpen.Opened && sRefusedAfter.Calls == sOpen.Calls && sRefusedAfter.Seq == sOpen.Seq+1 && slices.Equal(openIDs(sRefusedAfter), openIDs(sOpen)) && sRefusedAfter.Queue.Len() == sOpen.Queue.Len() && sRefusedAfter.Cells.Len() == sOpen.Cells.Len() && slices.Equal(sRefusedAfter.Bindings, sOpen.Bindings)
+	let (sEnd3, _) = runFrames(vm3, sRefusedAfter, tail)
+	let (_, pFrames3) = runFrames(vm3, sEnd3, probes)
+	let intactAfterRefusal = endedValueOK(pFrames3, "p1", wantData) && endedValueOK(pFrames3, "p2", strconv.Itoa(v)) && endedValueOK(pFrames3, "p3", wantData) && endedValueOK(pFrames3, "p4", "\"fn:greeter\"")
+
+	// A replay whose first frame is not an open (or empty, or nested) is refused.
+	let (sEmpty, outEmpty) = runFrames(NewScripted(), NewState(), []HostFrame{ReplayFrame{Frames: []HostFrame{}}})
+	let emptyRefused = outEmpty.Len() == 1 && isRefusal(outEmpty[0]) && !sEmpty.Opened && sEmpty.Bindings.Len() == 0
+	let (sNoOpen, outNoOpen) = runFrames(NewScripted(), NewState(), []HostFrame{ReplayFrame{Frames: []HostFrame{EvalFrame{Cell: "x", Code: "set x 1", Tools: []string{}}}}})
+	let noOpenRefused = outNoOpen.Len() == 1 && isRefusal(outNoOpen[0]) && !sNoOpen.Opened && sNoOpen.Bindings.Len() == 0
+	let nestedFrame = ReadHost("{\"type\":\"replay\",\"frames\":[{\"type\":\"open\",\"session\":\"s\",\"clock\":0,\"seed\":1},{\"type\":\"replay\",\"frames\":[]}]}")
+	let nestedIsBad = match nestedFrame {
+	case ReplayFrame as rf:
+		if rf.Frames.Len() == 2 {
+			match rf.Frames[1] {
+			case BadFrame:
+				true
+			case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame:
+				false
+			}
+		} else {
+			false
+		}
+	case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame, BadFrame:
+		false
+	}
+	let (sNested, outNested) = runFrames(NewScripted(), NewState(), []HostFrame{nestedFrame})
+	let nestedRefused = nestedIsBad && outNested.Len() == 1 && isRefusal(outNested[0]) && !sNested.Opened && sNested.Bindings.Len() == 0
+
+	// Wire-decoded replay frame works end-to-end.
+	let wireFrame = ReadHost("{\"type\":\"replay\",\"frames\":[{\"type\":\"open\",\"session\":\"s-wire\",\"clock\":0,\"seed\":1},{\"type\":\"eval\",\"cell\":\"w1\",\"code\":\"set w " + strconv.Itoa(v) + "\",\"tools\":[]}]}")
+	let vmWire = NewScripted()
+	let (sWire, outWire) = runFrames(vmWire, NewState(), []HostFrame{wireFrame})
+	let (_, outWireProbe) = runFrames(vmWire, sWire, []HostFrame{EvalFrame{Cell: "w2", Code: "get w", Tools: []string{}}})
+	let wireOk = outWire.Len() == 1 && Line(outWire[0]) == Line(Frame{Seq: 3, Cell: "", Event: Replayed{Session: "s-wire", Bindings: []string{"w"}, Open: []string{}}}) && endedValueOK(outWireProbe, "w2", strconv.Itoa(v))
+
+		replayOnce &&
+		sameState(sReplay, sMid1) &&
+		sameFrames(tail1, tail2) &&
+		sameState(sEnd1, sEnd2) &&
+		sameFrames(pFrames1, pFrames2) &&
+		sameState(sProbe1, sProbe2) &&
+		bindingsOk &&
+		afterRefused &&
+		intactAfterRefusal &&
+		emptyRefused &&
+		noOpenRefused &&
+		nestedRefused &&
+		wireOk
+}
+
 func runFrames(vm VM, start State, fs []HostFrame) (State, []Frame) {
 	let mut s = start
 	let mut out = []Frame{}
@@ -590,7 +746,7 @@ func settledCallIDs(fs []HostFrame) []string {
 		match f {
 		case ResultFrame as r:
 			ids = ids.Append(r.Call)
-		case OpenFrame, EvalFrame, CutFrame, CloseFrame, BadFrame:
+		case OpenFrame, EvalFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:
 		}
 	}
 	ids
@@ -602,7 +758,7 @@ func callOutIDs(fs []Frame) []string {
 		match f.Event {
 		case CallOut as c:
 			ids = ids.Append(c.ID)
-		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
 		}
 	}
 	ids
@@ -624,7 +780,7 @@ func noCallOutIn(fs []Frame, ids []string) bool {
 			if slices.Contains(ids, c.ID) {
 				return false
 			}
-		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
 		}
 	}
 	true
@@ -636,7 +792,7 @@ func endedValueOK(fs []Frame, cell string, wantJSON string) bool {
 			match f.Event {
 			case Ended as e:
 				return e.Ok && Raw(e.Value) == wantJSON
-			case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
 			}
 		}
 	}
@@ -649,7 +805,7 @@ func endedFailed(fs []Frame, cell string) bool {
 			match f.Event {
 			case Ended as e:
 				return !e.Ok
-			case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
 			}
 		}
 	}
@@ -659,7 +815,7 @@ func endedFailed(fs []Frame, cell string) bool {
 // sameState reports whether a and b hold the same session, numbers, open
 // calls, queue, open cells, and recorded history length.
 func sameState(a State, b State) bool {
-	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || a.History.Len() != b.History.Len() {
+	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || !slices.Equal(a.Bindings, b.Bindings) || a.History.Len() != b.History.Len() {
 		return false
 	}
 	for k in maps.Keys(a.Open) {
