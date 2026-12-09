@@ -1660,12 +1660,17 @@ local function resolve(v, seen)
 end
 local function runner(fn)
     local key = cellkey()
-    local ok, v = pcall(fn)
+    local packed = table.pack(pcall(fn))
     local list = byCell[key] or {}
     byCell[key] = nil
-    if not ok then error(v, 0) end
+    if not packed[1] then error(packed[2], 0) end
     await(list)
-    return resolve(v, {})
+    if packed.n <= 1 then return end
+    local out = {}
+    for i = 2, packed.n do
+        out[i - 1] = resolve(packed[i], {})
+    end
+    return table.unpack(out, 1, packed.n - 1)
 end
 return tools, runner
 )lua";
@@ -1717,11 +1722,30 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     } else if (rc == LUA_YIELD || rc == LUA_BREAK) {
         r = ended_error(s, cell, "CellYielded: a cell yields only to wait on its host calls");
     } else if (rc == LUA_OK) {
+        // Every returned value, in order. One value keeps the bare
+        // "value" it has always had and no value keeps null; several
+        // ride inside "value" as {"values":[...]} because the Ergo
+        // relay (luauvm) forwards only the "value" member, so a
+        // sibling member would be dropped before the stdout frame.
         JsonVal v = JsonVal::make_null();
+        JsonVal all = JsonVal::make_arr();
+        bool bad = false;
         std::set<const void*> seen;
-        if (lua_gettop(T) >= 1 && !lua_to_json(T, 1, v, seen, 0)) {
+        int nret = lua_gettop(T);
+        for (int i = 1; i <= nret; ++i) {
+            JsonVal elem;
+            if (!lua_to_json(T, i, elem, seen, 0)) { bad = true; break; }
+            all.arr.push_back(std::move(elem));
+        }
+        if (bad) {
             r = ended_error(s, cell, "InvalidDataValue: cell return value is not JSON-serializable");
         } else {
+            if (nret == 1) {
+                v = std::move(all.arr[0]);
+            } else if (nret > 1) {
+                v = JsonVal::make_obj();
+                v.obj["values"] = std::move(all);
+            }
             r.obj["state"] = JsonVal::make_str("ended");
             r.obj["status"] = JsonVal::make_str("ok");
             r.obj["value"] = std::move(v);

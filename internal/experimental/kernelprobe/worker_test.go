@@ -137,10 +137,84 @@ func TestWorkerCellHasJSON(t *testing.T) {
 	}
 }
 
+// TestWorkerCellShowsEveryReturnedValue runs the built worker because its
+// question is the real Luau VM behind the static C++ link: that a cell's
+// ended frame carries every value the cell returned, in order, not only
+// the first. No in-process check reaches the VM state that drops the
+// extra results (the prelude runner captures one pcall result, and the
+// ended writer converts stack slot 1 only).
+//
+// The shape, chosen by reading how the frame is relayed today: the Ergo
+// side (modules/atlas/kernel/luauvm) reads only the ABI frame's "value"
+// member and the worker frame writer (modules/atlas/kernel/worker)
+// emits only that member, so a sibling "values" member on the ABI frame
+// would be dropped before it reached stdout. A multi-value cell
+// therefore ends with "value" holding one object, {"values":[...]},
+// with every returned value in order; a one-value cell keeps the bare
+// value and a no-value cell keeps null, exactly as today. The Ergo side
+// passing the wrapper through unchanged is the next unit's to promote
+// or unwrap, not this one's.
+//
+// Mutants this kills that no neighbour kills: the runner or the ended
+// writer stopping after the first result (cells 2 and 4 lose their
+// tail), compacting a nil away (cell 4's middle null moves), and always
+// wrapping (cells 1 and 3 gain a wrapper they must not have).
+func TestWorkerCellShowsEveryReturnedValue(t *testing.T) {
+	needsBuild(t)
+	bin := filepath.Join(os.Getenv("KERNELPROBE_LIB_DIR"), "atlas-kernel")
+	if _, err := os.Stat(bin); err != nil {
+		t.Skipf("no worker at %s (%v); build it with native/build_worker.sh", bin, err)
+	}
+	cells := []struct {
+		code  string
+		value any // decoded "value" of the ended frame
+	}{
+		{`return 1`, float64(1)},
+		{`return 1, "a", true`, map[string]any{"values": []any{float64(1), "a", true}}},
+		{`return`, nil},
+		{`return 1, nil, 3`, map[string]any{"values": []any{float64(1), nil, float64(3)}}},
+	}
+	codes := make([]string, len(cells))
+	for i, c := range cells {
+		codes[i] = c.code
+	}
+	out1, ended1 := runWorkerCells(t, bin, codes)
+	for i, c := range cells {
+		if i >= len(ended1) {
+			t.Fatalf("cell %d (%s): no ended frame in %s", i, c.code, out1)
+		}
+		e := ended1[i]
+		if e.status != "ok" {
+			t.Errorf("cell %d (%s): status %q, want %q (value %s)", i, c.code, e.status, "ok", e.value)
+		}
+		if len(e.values) != 0 {
+			t.Errorf("cell %d (%s): ended frame carries a top-level values member %s; the values ride inside value", i, c.code, e.values)
+		}
+		var got any
+		if err := json.Unmarshal(e.value, &got); err != nil {
+			t.Errorf("cell %d (%s): value %s is not JSON: %v", i, c.code, e.value, err)
+		} else {
+			gotJSON, _ := json.Marshal(got)
+			wantJSON, _ := json.Marshal(c.value)
+			if string(gotJSON) != string(wantJSON) {
+				t.Errorf("cell %d (%s): value %s, want %s", i, c.code, gotJSON, wantJSON)
+			}
+		}
+	}
+	if len(ended1) != len(cells) {
+		t.Errorf("got %d ended frames, want %d:\n%s", len(ended1), len(cells), out1)
+	}
+	out2, _ := runWorkerCells(t, bin, codes)
+	if out1 != out2 {
+		t.Errorf("the same session twice differs:\nfirst:\n%s\nsecond:\n%s", out1, out2)
+	}
+}
+
 type endedFrame struct {
 	cell   string
 	status string
 	value  json.RawMessage
+	values json.RawMessage
 }
 
 // runWorkerCells runs one worker session over codes, one cell each, and
@@ -189,7 +263,7 @@ func runWorkerCells(t *testing.T, bin string, codes []string) (string, []endedFr
 			var cell, status string
 			_ = json.Unmarshal(f["cell"], &cell)
 			_ = json.Unmarshal(f["status"], &status)
-			ended = append(ended, endedFrame{cell: cell, status: status, value: f["value"]})
+			ended = append(ended, endedFrame{cell: cell, status: status, value: f["value"], values: f["values"]})
 		}
 	}
 	return text, ended
