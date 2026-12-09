@@ -37,6 +37,8 @@ func TestStdExploreLawsRun(t *testing.T) {
 		b := eval.DefaultBudget()
 		b.Steps = 50_000_000
 		b.Bytes = 1 << 30
+		// The runner judges each law with its own budget; the shared pool is ergo check's.
+		b.HandsOn = true
 		rep, err := eval.Run(pkg, b)
 		if err != nil {
 			t.Fatalf("evaluate %s: %v", path, err)
