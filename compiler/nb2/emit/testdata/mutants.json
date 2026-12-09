@@ -1923,6 +1923,42 @@
       "killers": [
         "compiler/nb2/emit:law:IntervalWorkIsLinear"
       ]
+    },
+    {
+      "name": "obs-def-row-line-zero",
+      "origin": "wf10 NB2-EMIT-WRITES-THE-OBS-TABLE r1",
+      "file": "compiler/nb2/emit/obs.ergo",
+      "decl": "defRow",
+      "from": "\tlet line = if pos.Line > 0 { uint32(pos.Line) } else { uint32(0) }\n",
+      "to": "\tlet line = uint32(0)\n",
+      "rule": "A definition row records the line its declaration starts at: a row written with line 0 gives the reader no position, which is the red of NB-PROFILER's hotspots.",
+      "killers": [
+        "compiler/nb2/emit:law:ObsTableNamesEveryFunction"
+      ]
+    },
+    {
+      "name": "obs-table-leaves-out-the-first-function",
+      "origin": "wf10 NB2-EMIT-WRITES-THE-OBS-TABLE r1",
+      "file": "compiler/nb2/emit/obs.ergo",
+      "decl": "ObsTable",
+      "from": "\tfor i in 0..n {\n",
+      "to": "\tfor i in 1..n {\n",
+      "rule": "Every function the object emits has a row: the first function left out leaves its symbol unresolved to its declaration.",
+      "killers": [
+        "compiler/nb2/emit:law:ObsTableNamesEveryFunction"
+      ]
+    },
+    {
+      "name": "fromcheck-drops-the-declaration-position",
+      "origin": "wf10 NB2-EMIT-WRITES-THE-OBS-TABLE r1",
+      "file": "compiler/nb2/fromcheck/fromcheck.ergo",
+      "decl": "Func",
+      "from": "\tfb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+\".\"+syntax.NameText(p, f.Name))\n",
+      "to": "\tfb.pos = mir.Pos{Def: \"\", File: \"\", Line: 0, Col: 0}\n",
+      "rule": "The fill is what names the declaration: dropped, every row of the function carries line 0 and the reader cannot place a hotspot.",
+      "killers": [
+        "compiler/nb2/emit:law:ObsTableNamesEveryFunction"
+      ]
     }
   ]
 }

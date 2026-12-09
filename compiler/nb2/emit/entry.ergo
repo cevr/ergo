@@ -1,6 +1,7 @@
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
+import compiler/objfmt/debug
 import option
 import strings
 
@@ -151,8 +152,9 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 	let mut a = objfmt.NewAmd64Asm()
 	try entryMainWith(&c, &a, withRt, checkLeak)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut bodyAt = mainAt
 	if withRt {
-		let bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 		try place(&c, &a, bodyAt)
 		let mut m = objfmt.NewAmd64Asm()
 		mainOnStack(&c, &m, bodyAt)
@@ -160,7 +162,8 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 	} else {
 		try place(&c, &a, mainAt)
 	}
-	objfmt.WriteELF64(c.Obj) catch {
+	let obs = ObsTable(c.Obj, p.Funcs, p.Entry, c.fnSyms, caps, mainAt, bodyAt)
+	debug.WriteELF64(c.Obj, obs) catch {
 	case objfmt.ObjError as o:
 		return refuse(c, "object", o.Reason)
 	}

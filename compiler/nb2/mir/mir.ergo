@@ -304,6 +304,12 @@ let UCompl = 3
 // (call arguments, a literal's parts) and S a text (an extern's name).
 type Ins { Op uint8, D int, A int, B int, C int, K int, F float64, Xs []int, S string }
 
+// Pos is the declaration a function was lowered from: its Ergo
+// definition id, its file, and its 1-based line and byte column. A zero
+// File (and line) is a function the lowering made with no declaration in
+// hand at the seam (fromcheck says which).
+type Pos { Def string, File string, Line int, Col int }
+
 // Func is one function (or one instance of a generic one): its name, its
 // parameters (the first locals), each local's type, its result type, its
 // closed failure set (types; empty: it cannot fail), its code, and its
@@ -337,13 +343,18 @@ type Func {
 	// it after the call, the callee neither drops nor consumes it. Empty
 	// before rc.Insert; set by it, read by no emitter (no ABI change).
 	BorrowedArgs []bool,
+	// Pos is the declaration the function was lowered from: an instance of
+	// a generic names its generic's declaration, and a function the
+	// lowering makes (a thunk, a law wrapper, a closure body, an
+	// initializer) names the declaration it was made from.
+	Pos Pos,
 }
 
 // NewFunc is a function in the plain form, its facts and SSA columns
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}}
 }
 
 // LentParam reports whether local q of f is a parameter lent to it

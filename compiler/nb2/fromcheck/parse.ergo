@@ -59,7 +59,8 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	case option.Some as i:
 		i.Value
 	case option.None:
-		let i = try parseFunc(pb, fb.pkg, key, r, pt, rt, failset, name, whereOf(cd.K.Parsed[f.File], f.Name))
+		let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+name)
+		let i = try parseFunc(pb, pos, fb.pkg, key, r, pt, rt, failset, name, whereOf(cd.K.Parsed[f.File], f.Name))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
@@ -74,8 +75,9 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 // parseFunc adds the parse function of refinement r from pt to rt, failing
 // with failset's one record, Unsatisfied{Type: name, Where: where} (the
 // Go route's), and is its index.
-func parseFunc(pb mut Pb, at int, key string, r facts.Refinement, pt int, rt int, failset []int, name string, where string) int fails Refused {
+func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, pt int, rt int, failset []int, name string, where string) int fails Refused {
 	let mut fb = try newFb(pb, at, 0, []int{}, 1)
+	fb.pos = pos
 	let v = newLocal(&fb, pt)
 	fb.result = rt
 	fb.failset = failset
@@ -117,7 +119,7 @@ func parseFunc(pb mut Pb, at int, key string, r facts.Refinement, pt int, rt int
 	label(&fb, ok)
 	emit(&fb, ins(mir.ORet, -1, out, -1, -1))
 	let i = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, fb.locals, rt, failset, fb.code, fb.labels), MutArgs: []bool{false}})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, fb.locals, rt, failset, fb.code, fb.labels), MutArgs: []bool{false}, Pos: pos})
 	i
 }
 

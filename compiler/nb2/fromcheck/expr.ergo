@@ -731,13 +731,13 @@ func unescapeSegment(tk uint8, raw string) string {
 // durationText lowers a duration value l in string interpolation by calling a
 // per-program MIR helper implementing Go's exact time.Duration.String().
 func durationText(pb mut Pb, fb mut Fb, l int) int fails Refused {
-	let r = try durationTextFunc(pb, fb.pkg, fb.file)
+	let r = try durationTextFunc(pb, fb.pos, fb.pkg, fb.file)
 	let d = newLocal(fb, mir.TString)
 	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{l}})
 	d
 }
 
-func durationTextFunc(pb mut Pb, pkg int, file int) int fails Refused {
+func durationTextFunc(pb mut Pb, pos mir.Pos, pkg int, file int) int fails Refused {
 	let key = "nb2.durationText"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -747,6 +747,7 @@ func durationTextFunc(pb mut Pb, pkg int, file int) int fails Refused {
 	let durT = durationType(pb)
 	let u64 = mir.Int(&pb.tab, 8, false)
 	let mut df = try newFb(pb, pkg, file, []int{}, 1)
+	df.pos = pos
 	let d = newLocal(&df, durT)
 	let zeroI = constInt(&df, durT, 0)
 	let isZero = newLocal(&df, mir.TBool)
@@ -939,7 +940,7 @@ func durationTextFunc(pb mut Pb, pkg int, file int) int fails Refused {
 	emit(&df, ins(mir.OBin, finalStr, out, tailSuffix, mir.BAdd))
 	emit(&df, ins(mir.ORet, -1, finalStr, -1, -1))
 	let at = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, df.locals, mir.TString, []int{}, df.code, df.labels), MutArgs: []bool{false}})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, df.locals, mir.TString, []int{}, df.code, df.labels), MutArgs: []bool{false}, Pos: pos})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, at)
 	at
