@@ -1304,14 +1304,14 @@ case31() {
     f=${pair#* }
     printf '%s\n' "$globs" | grep -qxF "$g" ||
       { report 31 fail "the derived globs lack $g: $globs"; return; }
-    a=$(git -C "$ROOT" check-attr merge -- "$f")
+    a=$(git -C "$T/hub" check-attr merge -- "$f")
     case $a in *': merge: ergo-derived') ;; *)
       report 31 fail "$f is '$a', not ergo-derived"; return ;;
     esac
   done
-  grep -qxF '**/ergo.cases merge=ergo-lines' "$ROOT/.gitattributes" ||
+  grep -qxF '**/ergo.cases merge=ergo-lines' "$T/hub/.gitattributes" ||
     { report 31 fail '.gitattributes does not wire **/ergo.cases to the lines driver'; return; }
-  a=$(git -C "$ROOT" check-attr merge -- std/ergo.cases)
+  a=$(git -C "$T/hub" check-attr merge -- std/ergo.cases)
   case $a in *': merge: ergo-lines') ;; *)
     report 31 fail "std/ergo.cases is '$a', not ergo-lines"; return ;;
   esac
