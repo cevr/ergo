@@ -1,4 +1,5 @@
 import json
+import jsonschema
 import option
 import rpc
 import scope
@@ -85,6 +86,37 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case WorkOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"ticks\":{\"type\":\"integer\"}},\"required\":[\"ticks\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case SubmitOp:
+		json.Literal("{\"type\":\"integer\"}")
+	case CancelOp:
+		json.Literal("{\"type\":\"null\"}")
+	case StatusOp:
+		json.Literal("{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"id\",\"name\",\"state\"],\"description\":\"Job is one job as a client sees it.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}")
+	case ListOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"id\",\"name\",\"state\"],\"description\":\"Job is one job as a client sees it.\"}}")
+	case WorkOp:
+		json.Literal("{\"type\":\"null\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case AlreadyDone:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"AlreadyDone\"},\"id\":{\"type\":\"integer\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"step\":{\"type\":\"integer\"},\"of\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"step\",\"of\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Finished\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a job is in its life. Finished, Failed and Cancelled are terminal: a job leaves none of them.\"}},\"required\":[\"_tag\",\"id\",\"state\"],\"description\":\"AlreadyDone: the job is in the terminal State, so a cancel has nothing to stop.\"}")
+	case NoSuchJob:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSuchJob\"},\"id\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"id\"],\"description\":\"NoSuchJob: no job has the number.\"}")
+	case RejectedFailure:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Rejected\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"Rejected: the spec cannot run; Reason says why.\"}")
 	}
 }
 
@@ -420,4 +452,55 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case SubmitReply as reply:
+			fitsJSON(ReplySchema(SubmitOp), json.Literal(rpc.Encode(reply.Value)))
+		case CancelReply:
+			fitsJSON(ReplySchema(CancelOp), json.Null)
+		case StatusReply as reply:
+			fitsJSON(ReplySchema(StatusOp), json.Literal(rpc.Encode(reply.Value)))
+		case ListReply as reply:
+			fitsJSON(ReplySchema(ListOp), json.Literal(rpc.Encode(reply.Value)))
+		case WorkReply:
+			fitsJSON(ReplySchema(WorkOp), json.Null)
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case AlreadyDone as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("AlreadyDone", json.Literal(rpc.Encode(failure.E))))
+		case NoSuchJob as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSuchJob", json.Literal(rpc.Encode(failure.E))))
+		case RejectedFailure as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Rejected", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }

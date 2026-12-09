@@ -1,4 +1,5 @@
 import json
+import jsonschema
 import rpc
 import scope
 import sync
@@ -52,6 +53,25 @@ func Schema(op Op) json.Value {
 	match op {
 	case SearchDomainsOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"description\":\"Label is the name a search offers under each TLD: 1 to 63 bytes of a to z, 0 to 9 and inner hyphens (types.md, Refinements 11). The where derives ParseLabel, so a Label on the wire is decoded through it and an upper-case or dotted label fails to decode.\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"],\"description\":\"Optional is a record field whose key can be absent. Present writes its value directly, Absent writes no key. Outside a record field Optional keeps its tagged union form: an array slot or root cannot be absent. Option is unchanged and always keeps its tagged form.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\",\"description\":\"Offset is the index of a search's first listing: 0 to the catalog's last index.\"}},\"required\":[\"_tag\",\"value\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"],\"description\":\"Optional is a record field whose key can be absent. Present writes its value directly, Absent writes no key. Outside a record field Optional keeps its tagged union form: an array slot or root cannot be absent. Option is unchanged and always keeps its tagged form.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\",\"description\":\"Limit is how many listings a search gives at most: 1 to the catalog's size.\"}},\"required\":[\"_tag\",\"value\"]}]}},\"required\":[\"label\",\"offset\",\"limit\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case SearchDomainsOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Available\"},\"name\":{\"type\":\"string\"},\"tld\":{\"type\":\"string\"},\"price\":{\"type\":\"number\"},\"renewalPrice\":{\"type\":\"number\"},\"years\":{\"type\":\"integer\"},\"isPremium\":{\"type\":\"boolean\"}},\"required\":[\"_tag\",\"name\",\"tld\",\"price\",\"renewalPrice\",\"years\",\"isPremium\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unavailable\"},\"name\":{\"type\":\"string\"},\"tld\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\",\"tld\"]}],\"description\":\"Listing is a domain, label.tld, as a search offers it: Available with its quote, or Unavailable (taken).\"}}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case Down:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Down\"}},\"required\":[\"_tag\"],\"description\":\"Down is a search that could not be answered (on the wire, the error Unavailable; here a Listing already takes that name).\"}")
 	}
 }
 
@@ -202,4 +222,43 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case SearchDomainsReply as reply:
+			fitsJSON(ReplySchema(SearchDomainsOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Down as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Down", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }
