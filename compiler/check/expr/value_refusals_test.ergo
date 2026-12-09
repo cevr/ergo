@@ -2,6 +2,12 @@
 // smallest refused program of Stage 0's negatives (TestStage0NegHarvest)
 // beside its nearest accepted one: "OFFSET CODE MESSAGE" per diagnostic.
 
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import strings
+
 // A value if, match or catch yields a value from every branch (D-C1;
 // rows.md, Catch 3 and 7); a statement's if or catch yields none.
 test ValueBranchesYieldEveryPath {
@@ -69,4 +75,41 @@ test DefinedTypesAreDistinctInAssignment {
 	assert typerDiags("type Ints []int\nfunc f(xs Ints) []int { let raw []int = xs; raw }\n") == ""
 	assert typerDiags("type Ints []int\nfunc f(xs []int) Ints { let named Ints = xs; named }\n") == ""
 	assert typerDiags("type A = []int\ntype B []int\nfunc f(x A) B { x }\n") == ""
+}
+
+// typerDiags2 is typerDiags on the two-file package a, b: each
+// diagnostic "FILE OFFSET CODE MESSAGE", one per line.
+func typerDiags2(a string, b string) string {
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(a)}, bind.File{Name: "b.ergo", Parsed: syntax.Parse(b)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(d.File) \(syntax.NodePos(files[d.File].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.File) \(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// A qualified match pattern's qualifier resolves against the imports
+// of the file the pattern is in (the Go checker's file scope): a
+// qualifier that file does not import is S104 unknown name, bare or
+// composite, in one file or when a sibling file imports it; the bare
+// variant and the importing sibling check cleanly.
+test UnimportedPatternQualifierIsRefused {
+	let pre = "type Some { Value int }\ntype None {}\ntype Opt = Some | None\n"
+	let bare = pre + "func f(o Opt) int { match o {\ncase None:\n\t0\ncase Some as s:\n\ts.Value\n}\n}\n"
+	let qual = pre + "func f(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
+	let qualC = pre + "func f(o Opt) int { match o {\ncase option.Some{Value: s}:\n\ts\ncase None:\n\t0\ncase _:\n\t0\n}\n}\n"
+	let a = "import option\n" + pre + "func fa(o Opt) int { match o {\ncase None:\n\t0\ncase Some as s:\n\ts.Value\n}\n}\n"
+	let b = "func fb(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
+	assert typerDiags(bare) == ""
+	assert typerDiags(qual) == "\(strings.Index(qual, "option.None")) S104 unknown name option"
+	assert typerDiags(qualC) == "\(strings.Index(qualC, "option.Some")) S104 unknown package option"
+	assert typerDiags2(a, b) == "1 \(strings.Index(b, "option.None")) S104 unknown name option"
 }
