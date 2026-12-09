@@ -3396,8 +3396,12 @@ func (w *valueWalk) freshPath(vv *vvar, id *syntax.Ident, path syntax.Expr) bool
 			// A copied read shares nothing; nor does a handed one (V7),
 			// whose storage only the binding's new value holds.
 			// So does a pure call's whose result is copied (alias.go,
-			// moveOver).
-			if !w.vf.clone[o.path] && !w.vf.handed[o.path] && !(o.result && o.call != nil && w.vf.clone[o.call]) {
+			// moveOver). So does a reslice of the root into itself,
+			// b = b[a:c] (storeread.go): the cut is the root's own new
+			// value, and its old value is dead, so the array stays the
+			// root's alone (STD-JSON-FLOAT-APPENDS-IN-PLACE: appendFloat's
+			// trim of an exponent's leading zero).
+			if !w.vf.clone[o.path] && !w.vf.handed[o.path] && !(o.result && o.call != nil && w.vf.clone[o.call]) && !w.reslices(o.path, vv) {
 				return false
 			}
 		}
