@@ -412,7 +412,7 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 		return Result{
 			Checked:      inp.Checked,
 			Complete:     true,
-			Findings:     SortFindings(kept),
+			Findings:     dedupeFindings(SortFindings(kept)),
 			Rules:        statuses,
 			Suppressions: supps,
 		}
@@ -479,6 +479,24 @@ func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 	raw
 }
 
+// dedupeFindings keeps the first of each finding that stands and says
+// the same: the same module, file, line, column, code and message is one
+// finding, however many rules or units reported it.
+func dedupeFindings(fs []Finding) []Finding {
+	let mut out = []Finding{}
+	let mut seen = Map[string, bool]{}
+	for f in fs {
+		let key = "\(f.Module)|\(f.File)|\(f.Line)|\(f.Column)|\(f.Code)|\(f.Message)"
+		match seen.Get(key) {
+		case option.Some:
+		case option.None:
+			seen[key] = true
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
 func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Workspace]) Result {
 	let hasWs = match ws {
 	case option.Some:
@@ -499,7 +517,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 		return Result{
 			Checked:      false,
 			Complete:     true,
-			Findings:     SortFindings(kept),
+			Findings:     dedupeFindings(SortFindings(kept)),
 			Rules:        statuses,
 			Suppressions: supps,
 		}
@@ -551,7 +569,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	Result{
 		Checked:      inp.Checked,
 		Complete:     true,
-		Findings:     SortFindings(kept),
+		Findings:     dedupeFindings(SortFindings(kept)),
 		Rules:        statuses,
 		Suppressions: supps,
 	}
@@ -689,6 +707,33 @@ test RunnerProducesSortedFindingsAndAppliesSuppressions {
 	}
 	let j = FormatResultJSON(res)
 	assert strings.Contains(j, `"findings"`) && strings.Contains(j, `"complete":true`)
+}
+
+// RunEmitsEachFindingOnce: a run whose input holds one file twice (and
+// another package's file besides) emits each finding once: no two of a
+// Result's findings stand and say the same, so a walk that lints a
+// package and its imports never prints a finding twice.
+law RunEmitsEachFindingOnce(a int, b int) {
+	let conf = Configure(fileReachDoc(), []string{}, Map[string, string]{}) catch {
+	case BadConfig:
+		return false
+	}
+	let inp = reachInput([]UnitInput{
+		reachUnit("m/p", []FileInput{reachFile("p/a.ergo", pickSrc(a)), reachFile("p/a.ergo", pickSrc(a))}),
+		reachUnit("m/q", []FileInput{reachFile("q/a.ergo", pickSrc(b))}),
+	})
+	let res = Run(conf, inp)
+	let mut seen = Map[string, bool]{}
+	for f in res.Findings {
+		let key = "\(f.Module)|\(f.File)|\(f.Line)|\(f.Column)|\(f.Code)|\(f.Message)"
+		match seen.Get(key) {
+		case option.Some:
+			return false
+		case option.None:
+			seen[key] = true
+		}
+	}
+	true
 }
 
 // FormatResultJSON encodes Result as canonical JSON text.
