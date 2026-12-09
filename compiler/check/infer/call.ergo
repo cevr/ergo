@@ -328,7 +328,7 @@ func Partial(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) den
 func HasFree(s store.Store, f Frame, c Call, t dense.ID[store.TKey]) bool { hasFree(s, f, c, t) }
 
 // Defaults binds each parameter that only constant literals bind to their
-// common default (196u rule 6), before the untyped function literals are
+// common default (the rule Finish names), before the untyped literals are
 // typed (call.go infer: the literals' defaults, then untypedFixed). It is
 // false when two defaults differ; Finish then reports nothing bound.
 func Defaults(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg) bool {
