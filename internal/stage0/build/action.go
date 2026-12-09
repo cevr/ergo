@@ -33,6 +33,12 @@ type Toolchain struct {
 	// GOTOOLCHAIN=local, so neither the user's GOROOT nor a toolchain
 	// switch picks another Go than the pinned one.
 	Root string
+	// Release is the Go release the action runs, such as "go1.27.4": the
+	// release at Root, or the one the go command reports, read from the
+	// release's VERSION file (toolchain.Patched.Release), so no go command
+	// starts to learn it. The lowering reads it (lower.Unit.BuildGo) to
+	// decide a fold; empty leaves the lowering to ask the go command.
+	Release string
 	// GOOS, GOARCH and GOFLAGS are set in the action's environment; an
 	// empty value leaves Go's own default.
 	GOOS, GOARCH, GOFLAGS string
