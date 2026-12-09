@@ -125,7 +125,7 @@ func genSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, depth int) V
 		for _ in 0..n {
 			let kv = genSampleVal(prog, rng, kt, depth-1)
 			let vv = genSampleVal(prog, rng, vt, depth-1)
-			m = MapPutValCOW(prog.Types, &prog.Arena, m, kv, vv)
+			m = MapPutValCOW(&prog.Types, &prog.Arena, m, kv, vv)
 		}
 		return m
 	}
@@ -155,7 +155,7 @@ func genSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, depth int) V
 			return genSampleVal(prog, rng, prog.Types.FieldType[start+pick], depth-1)
 		}
 	}
-	ZeroVal(prog.Types, &prog.Arena, typeIdx)
+	ZeroVal(&prog.Types, &prog.Arena, typeIdx)
 }
 
 // resolveFaultSite is where vm's fault was raised: the line and column of

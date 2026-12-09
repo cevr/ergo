@@ -1217,19 +1217,19 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let (v, ok) = MapGetVal(prog.Types, prog.Arena, m, args[1])
 		let mu = UnwrapType(prog.Types, m.Type)
 		let valT = if int(mu) < prog.Types.Aux.Len() { prog.Types.Aux[int(mu)] } else { v.Type }
-		let resV = if ok { v } else { ZeroVal(prog.Types, &prog.Arena, valT) }
+		let resV = if ok { v } else { ZeroVal(&prog.Types, &prog.Arena, valT) }
 		let tt = InternTuple(&prog.Types, []uint32{valT, TypeBool})
 		return (MakeTupleVal(&prog.Arena, tt, []Val{resV, BoolVal(TypeBool, ok)}), UnitVal(), "", uint64(1))
 	}
 	if id == NatPut {
-		return (MapPutValCOW(prog.Types, &prog.Arena, args[0], args[1], args[2]), UnitVal(), "", uint64(2))
+		return (MapPutValCOW(&prog.Types, &prog.Arena, args[0], args[1], args[2]), UnitVal(), "", uint64(2))
 	}
 	if id == NatDelete {
-		return (MapDeleteValCOW(prog.Types, &prog.Arena, args[0], args[1]), UnitVal(), "", uint64(2))
+		return (MapDeleteValCOW(&prog.Types, &prog.Arena, args[0], args[1]), UnitVal(), "", uint64(2))
 	}
 	if id == NatTake {
 		let m = args[0]
-		let (v, ok, rest) = MapTakeValCOW(prog.Types, &prog.Arena, m, args[1])
+		let (v, ok, rest) = MapTakeValCOW(&prog.Types, &prog.Arena, m, args[1])
 		let mu = UnwrapType(prog.Types, m.Type)
 		let valT = if int(mu) < prog.Types.Aux.Len() { prog.Types.Aux[int(mu)] } else { v.Type }
 		let optV = if ok { makeOptionSome(prog, valT, v) } else { makeOptionNone(prog) }
@@ -1238,10 +1238,10 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatMapTakeRaw {
 		let m = args[0]
-		let (v, ok, rest) = MapTakeValCOW(prog.Types, &prog.Arena, m, args[1])
+		let (v, ok, rest) = MapTakeValCOW(&prog.Types, &prog.Arena, m, args[1])
 		let mu = UnwrapType(prog.Types, m.Type)
 		let valT = if int(mu) < prog.Types.Aux.Len() { prog.Types.Aux[int(mu)] } else { v.Type }
-		let resV = if ok { v } else { ZeroVal(prog.Types, &prog.Arena, valT) }
+		let resV = if ok { v } else { ZeroVal(&prog.Types, &prog.Arena, valT) }
 		let tt = InternTuple(&prog.Types, []uint32{valT, TypeBool, m.Type})
 		return (MakeTupleVal(&prog.Arena, tt, []Val{resV, BoolVal(TypeBool, ok), rest}), UnitVal(), "", uint64(2))
 	}
@@ -1352,10 +1352,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		for i in 0..n {
 			elems = elems.Append(ReadSliceElem(prog.Arena, xs, uint32(i)))
 		}
-		let tp = prog.Types
-		let ar = prog.Arena
 		let sorted = slices.SortFunc(elems, func(a Val, b Val) int {
-			let (c, _) = CompareVals(tp, ar, a, b)
+			let (c, _) = CompareVals(prog.Types, prog.Arena, a, b)
 			c
 		})
 		return (MakeSliceVal(&prog.Arena, xs.Type, sorted, uint32(n)), UnitVal(), "", uint64(n + 1))

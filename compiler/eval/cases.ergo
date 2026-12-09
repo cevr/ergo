@@ -1328,6 +1328,7 @@ func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut Ge
 		let keyT = prog.Types.Elem[int(typeIdx)]
 		let valT = prog.Types.Aux[int(typeIdx)]
 		let n = StreamIntn(r, StreamLimit(*r, depth)+1)
+		let mut tp = prog.Types
 		let mut cur = m
 		for i in 0..n {
 			let _ = i
@@ -1336,7 +1337,7 @@ func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut Ge
 			if !ok1 || !ok2 {
 				return (UnitVal(), false)
 			}
-			cur = MapPutValCOW(prog.Types, arena, cur, kv, vv)
+			cur = MapPutValCOW(&tp, arena, cur, kv, vv)
 		}
 		return (cur, true)
 	}

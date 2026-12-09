@@ -133,12 +133,12 @@ func evalFloatBinary(tp TypePool, op uint8, typ uint32, fx float64, fy float64) 
 }
 
 // EvalBinary evaluates a binary arithmetic, bitwise, shift, or comparison operation on x and y.
-func EvalBinary(tp TypePool, arena mut ValArena, op uint8, outType uint32, x Val, y Val) (Val, string) {
+func EvalBinary(tp mut TypePool, arena mut ValArena, op uint8, outType uint32, x Val, y Val) (Val, string) {
 	if op == syntax.Eql {
-		return (BoolVal(TypeBool, EqualVals(tp, *arena, x, y)), "")
+		return (BoolVal(TypeBool, EqualVals(*tp, *arena, x, y)), "")
 	}
 	if op == syntax.Neq {
-		return (BoolVal(TypeBool, !EqualVals(tp, *arena, x, y)), "")
+		return (BoolVal(TypeBool, !EqualVals(*tp, *arena, x, y)), "")
 	}
 	if x.Tag == TagStr && y.Tag == TagStr {
 		let sx = ReadStr(*arena, x)
@@ -153,23 +153,23 @@ func EvalBinary(tp TypePool, arena mut ValArena, op uint8, outType uint32, x Val
 		if op == syntax.Geq { return (BoolVal(TypeBool, sx >= sy), "") }
 	}
 	if x.Tag == TagFloat && y.Tag == TagFloat {
-		return evalFloatBinary(tp, op, x.Type, math.Float64frombits(x.Data), math.Float64frombits(y.Data))
+		return evalFloatBinary(*tp, op, x.Type, math.Float64frombits(x.Data), math.Float64frombits(y.Data))
 	}
 	if op == syntax.Shl || op == syntax.Shr {
 		if y.Tag == TagInt && SignedBitsLT(y.Data, uint64(0)) {
 			return (UnitVal(), "runtime error: negative shift amount")
 		}
-		let (w, signed) = IntBitWidth(tp, x.Type)
+		let (w, signed) = IntBitWidth(*tp, x.Type)
 		let res = if op == syntax.Shl {
 			shiftLeftBits(x.Data, y.Data, w, signed)
 		} else {
 			shiftRightBits(x.Data, y.Data, w, signed)
 		}
 		let rtype = if outType != TypeVoid { outType } else { x.Type }
-		return (MakeIntVal(tp, rtype, res), "")
+		return (MakeIntVal(*tp, rtype, res), "")
 	}
 	if (x.Tag == TagInt || x.Tag == TagUint) && (y.Tag == TagInt || y.Tag == TagUint) {
-		let (w, signed) = IntBitWidth(tp, x.Type)
+		let (w, signed) = IntBitWidth(*tp, x.Type)
 		let rtype = if outType != TypeVoid { outType } else { x.Type }
 		if op == syntax.Lss {
 			let less = if signed { SignedBitsLT(x.Data, y.Data) } else { x.Data < y.Data }
@@ -187,57 +187,57 @@ func EvalBinary(tp TypePool, arena mut ValArena, op uint8, outType uint32, x Val
 			let geq = if signed { x.Data == y.Data || SignedBitsLT(y.Data, x.Data) } else { x.Data >= y.Data }
 			return (BoolVal(TypeBool, geq), "")
 		}
-		if op == syntax.Add { return (MakeIntVal(tp, rtype, x.Data+y.Data), "") }
-		if op == syntax.Sub { return (MakeIntVal(tp, rtype, x.Data-y.Data), "") }
-		if op == syntax.Mul { return (MakeIntVal(tp, rtype, x.Data*y.Data), "") }
-		if op == syntax.And { return (MakeIntVal(tp, rtype, x.Data&y.Data), "") }
-		if op == syntax.Or { return (MakeIntVal(tp, rtype, x.Data|y.Data), "") }
-		if op == syntax.Xor { return (MakeIntVal(tp, rtype, x.Data^y.Data), "") }
-		if op == syntax.AndNot { return (MakeIntVal(tp, rtype, x.Data&^y.Data), "") }
+		if op == syntax.Add { return (MakeIntVal(*tp, rtype, x.Data+y.Data), "") }
+		if op == syntax.Sub { return (MakeIntVal(*tp, rtype, x.Data-y.Data), "") }
+		if op == syntax.Mul { return (MakeIntVal(*tp, rtype, x.Data*y.Data), "") }
+		if op == syntax.And { return (MakeIntVal(*tp, rtype, x.Data&y.Data), "") }
+		if op == syntax.Or { return (MakeIntVal(*tp, rtype, x.Data|y.Data), "") }
+		if op == syntax.Xor { return (MakeIntVal(*tp, rtype, x.Data^y.Data), "") }
+		if op == syntax.AndNot { return (MakeIntVal(*tp, rtype, x.Data&^y.Data), "") }
 		if op == syntax.Quo || op == syntax.Rem {
 			if y.Data == uint64(0) {
 				return (UnitVal(), "runtime error: integer divide by zero")
 			}
 			if signed {
 				let (q, r) = signedDivMod(x.Data, y.Data, w)
-				return (MakeIntVal(tp, rtype, if op == syntax.Quo { q } else { r }), "")
+				return (MakeIntVal(*tp, rtype, if op == syntax.Quo { q } else { r }), "")
 			}
 			let uq = x.Data / y.Data
 			let ur = x.Data % y.Data
-			return (MakeIntVal(tp, rtype, if op == syntax.Quo { uq } else { ur }), "")
+			return (MakeIntVal(*tp, rtype, if op == syntax.Quo { uq } else { ur }), "")
 		}
 	}
 	(UnitVal(), "unsupported binary operator \(op) on \(tp.Name[int(x.Type)]) and \(tp.Name[int(y.Type)])")
 }
 
 law SignedDivisionWrapsMinOverMinusOne() {
-	let tp = NewTypePool()
+	let mut tp = NewTypePool()
 	let mut arena = NewValArena()
 	let a = MakeIntVal(tp, TypeInt8, u64Min8)
 	let b = MakeIntVal(tp, TypeInt8, u64AllOnes)
-	let (q, qErr) = EvalBinary(tp, &arena, syntax.Quo, TypeInt8, a, b)
-	let (r, rErr) = EvalBinary(tp, &arena, syntax.Rem, TypeInt8, a, b)
+	let (q, qErr) = EvalBinary(&tp, &arena, syntax.Quo, TypeInt8, a, b)
+	let (r, rErr) = EvalBinary(&tp, &arena, syntax.Rem, TypeInt8, a, b)
 	let neg8Bits uint64 = 0xfffffffffffffff8
 	let neg8 = MakeIntVal(tp, TypeInt8, neg8Bits)
 	let pos2 = MakeIntVal(tp, TypeInt8, uint64(2))
-	let (sq, sqErr) = EvalBinary(tp, &arena, syntax.Quo, TypeInt8, neg8, pos2)
+	let (sq, sqErr) = EvalBinary(&tp, &arena, syntax.Quo, TypeInt8, neg8, pos2)
 	let wantNeg4 uint64 = 0xfffffffffffffffc
 	qErr == "" && rErr == "" && q.Data == u64Min8 && r.Data == uint64(0) && sqErr == "" && sq.Data == wantNeg4
 }
 
 law NegativeShiftAndZeroDivProduceDefects() {
-	let tp = NewTypePool()
+	let mut tp = NewTypePool()
 	let mut arena = NewValArena()
 	let a = MakeIntVal(tp, TypeInt, uint64(8))
 	let z = MakeIntVal(tp, TypeInt, uint64(0))
 	let neg = MakeIntVal(tp, TypeInt, u64AllOnes)
-	let (_, dErr) = EvalBinary(tp, &arena, syntax.Quo, TypeInt, a, z)
-	let (_, sErr) = EvalBinary(tp, &arena, syntax.Shl, TypeInt, a, neg)
+	let (_, dErr) = EvalBinary(&tp, &arena, syntax.Quo, TypeInt, a, z)
+	let (_, sErr) = EvalBinary(&tp, &arena, syntax.Shl, TypeInt, a, neg)
 	dErr == "runtime error: integer divide by zero" && sErr == "runtime error: negative shift amount"
 }
 
 law RightShiftRespectsSignedness() {
-	let tp = NewTypePool()
+	let mut tp = NewTypePool()
 	let mut arena = NewValArena()
 	let n16 uint64 = 0xfffffffffffffff0
 	let n4 uint64 = 0xfffffffffffffffc
@@ -245,8 +245,8 @@ law RightShiftRespectsSignedness() {
 	let neg64 = MakeIntVal(tp, TypeInt64, n16)
 	let posU = MakeIntVal(tp, TypeUint8, uint64(0xf0))
 	let sh = MakeIntVal(tp, TypeInt, uint64(2))
-	let (sr, e1) = EvalBinary(tp, &arena, syntax.Shr, TypeInt8, neg, sh)
-	let (sr64, e64) = EvalBinary(tp, &arena, syntax.Shr, TypeInt64, neg64, sh)
-	let (ur, e2) = EvalBinary(tp, &arena, syntax.Shr, TypeUint8, posU, sh)
+	let (sr, e1) = EvalBinary(&tp, &arena, syntax.Shr, TypeInt8, neg, sh)
+	let (sr64, e64) = EvalBinary(&tp, &arena, syntax.Shr, TypeInt64, neg64, sh)
+	let (ur, e2) = EvalBinary(&tp, &arena, syntax.Shr, TypeUint8, posU, sh)
 	e1 == "" && e64 == "" && e2 == "" && sr.Data == n4 && sr64.Data == n4 && ur.Data == uint64(0x3c)
 }
