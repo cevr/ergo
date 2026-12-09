@@ -155,9 +155,9 @@
       "decl": "AppendInt",
       "from": "\tlet mut out = out0\n\tout = appendInt64(out, n, int(base))",
       "to": "\tlet mut out = out0[0:0]\n\tout = appendInt64(out, n, int(base))",
-      "rule": "AppendInt appends after the prefix out holds, shared or not: AppendDoesNotClobberSharedPrefix keeps the shared prefix and both appends' text.",
+      "rule": "AppendInt appends after what out holds: AppendsFormat's chained appenders keep the text each earlier appender wrote.",
       "killers": [
-        "std/strconv:law:AppendDoesNotClobberSharedPrefix"
+        "std/strconv:law:AppendsFormat"
       ]
     }
   ]

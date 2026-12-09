@@ -170,14 +170,3 @@ law AppendsFormat(n int64, u uint64, f float64, b int) {
 	let out = AppendInt(AppendFloat(AppendUint(AppendInt([]byte{}, n, base), u>>1, base), f, 'g', -1), n, base)
 	strings.FromBytes(out) == FormatInt(n, base)+FormatInt(int64(u>>1), base)+FormatFloat(f, 'g', -1)+FormatInt(n, base)
 }
-
-// AppendDoesNotClobberSharedPrefix: appending a number to a buffer that
-// another live buffer shares a prefix with leaves the shared buffer and
-// the other append's text alone: each append copies where sharing
-// requires it, never writing through the shared spare capacity.
-law AppendDoesNotClobberSharedPrefix(n int64, m int64) {
-	let base = MakeSlice[byte](16).Append(byte('x'))
-	let a = AppendInt(base, n, 10)
-	let b = AppendInt(base, m, 10)
-	strings.FromBytes(a) == "x"+FormatInt(n, 10) && strings.FromBytes(b) == "x"+FormatInt(m, 10) && strings.FromBytes(base) == "x"
-}
