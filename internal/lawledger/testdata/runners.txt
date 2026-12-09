@@ -168,6 +168,7 @@ cmp ReverseTwiceIsTheOrder	TestStdSlicesLawsRun
 cmp ThenIsAssociative	TestStdSlicesLawsRun
 cmp ThenOfZeroIsNext	TestStdSlicesLawsRun
 cmp ThenWithZeroIsFirst	TestStdSlicesLawsRun
+code AffectedLawsMatchGraphReach	none
 code ApiDiffBreaksOnANewTake	TestStdCodeLawsRun
 code ApiDiffOfItselfIsEmpty	TestStdCodeLawsRun
 code AppliedIsPlanned	TestStdCodeLawsRun
@@ -176,6 +177,7 @@ code CanonicalStaysCanonical	TestStdCodeLawsRun
 code Checker.CheckIsDeterministic	TestStdCodeLawsRun
 code Checker.FormatIsIdempotent	TestStdCodeLawsRun
 code DescribeParsesBack	TestStdCodeLawsRun
+code DiffOfSameIsEmpty	none
 code EqualEditsOnce	TestStdCodeLawsRun
 code Files.ExchangeSwaps	TestStdCodeLawsRun
 code Files.WriteThenRead	TestStdCodeLawsRun
@@ -197,6 +199,8 @@ code Reader.ReferencesAreComplete	TestStdCodeLawsRun
 code Reader.ReferencesAreSound	TestStdCodeLawsRun
 code ReformatIsSameCode	TestStdCodeLawsRun
 code RenameIsAlpha	TestStdCodeLawsRun
+code RenameIsOneRow	none
+code RowChangeHasAChain	none
 code SecondApplyIsStale	TestStdCodeLawsRun
 code StaleChangesNothing	TestStdCodeLawsRun
 code UntouchedKeepsBytes	TestStdCodeLawsRun
