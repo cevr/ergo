@@ -100,7 +100,13 @@ func typerDiags2(a string, b string) string {
 // of the file the pattern is in (the Go checker's file scope): a
 // qualifier that file does not import is S104 unknown name, bare or
 // composite, in one file or when a sibling file imports it; the bare
-// variant and the importing sibling check cleanly.
+// variant and the importing sibling check cleanly. A qualifier a
+// file asset import binds by its stem (import ./queries/users.sql
+// binds users) is imported here, so neither the bare nor the
+// composite head is refused: in this in-memory fixture the asset's
+// types are not loaded (no deps), so the heads resolve to nothing
+// silently behind case _, while the real file is proved over
+// modules/sqlmap/sqlite by TestCompilerCheckAgrees.
 law UnimportedPatternQualifierIsRefused(n int) {
 	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
 	let pre = "type Some { Value int }\ntype None {}\ntype Opt = Some | None\n"
@@ -109,5 +115,7 @@ law UnimportedPatternQualifierIsRefused(n int) {
 	let qualC = pad + pre + "func f(o Opt) int { match o {\ncase option.Some{Value: s}:\n\ts\ncase None:\n\t0\ncase _:\n\t0\n}\n}\n"
 	let a = "import option\n" + pre + "func fa(o Opt) int { match o {\ncase None:\n\t0\ncase Some as s:\n\ts.Value\n}\n}\n"
 	let b = pad + "func fb(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
-	typerDiags(bare) == "" && typerDiags(qual) == "\(strings.Index(qual, "option.None")) S104 unknown name option" && typerDiags(qualC) == "\(strings.Index(qualC, "option.Some")) S104 unknown package option" && typerDiags2(a, b) == "1 \(strings.Index(b, "option.None")) S104 unknown name option"
+	let assetQ = "import ./queries/users.sql\n" + pre + "func f(o Opt) int { match o {\ncase users.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
+	let assetQC = "import ./queries/users.sql\n" + pre + "func f(o Opt) int { match o {\ncase users.Some{Value: s}:\n\ts\ncase None:\n\t0\ncase _:\n\t0\n}\n}\n"
+	typerDiags(bare) == "" && typerDiags(qual) == "\(strings.Index(qual, "option.None")) S104 unknown name option" && typerDiags(qualC) == "\(strings.Index(qualC, "option.Some")) S104 unknown package option" && typerDiags2(a, b) == "1 \(strings.Index(b, "option.None")) S104 unknown name option" && typerDiags(assetQ) == "" && typerDiags(assetQC) == ""
 }

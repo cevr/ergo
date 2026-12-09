@@ -440,7 +440,7 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		// qualifier this file does not import resolves to nothing,
 		// never to a sibling file's import of the same name. go is
 		// the predeclared qualifier, no import.
-		if !e.p.Failed && q != "go" && ImportPath(e.p, q) == "" {
+		if !e.p.Failed && q != "go" && !FileImports(e.p, q) {
 			return HNone
 		}
 		match importDep(s, e.p, e.deps, q) {
@@ -1850,6 +1850,56 @@ func IndexSlotKinds(s store.Store, e Env, x dense.ID[syntax.Node]) []int {
 	}
 }
 
+// importBindName is the qualifier import spec is binds in its file
+// and whether it is a Go import: an explicit alias binds its name
+// (the go word binds the last segment), else the path's last
+// segment, a file asset's (./ or ../) its stem (bind importOf's rule,
+// copied here as diag's imports copies it: bind is linked).
+func importBindName(p syntax.Parsed, is syntax.ImportSpec) (string, bool) {
+	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
+	let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
+		let dot = strings.LastIndex(last, ".")
+		if dot > 0 {
+			last = last[0:dot]
+		}
+	}
+	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+	match dense.Unpack(is.Name) {
+	case option.Some{n}:
+		let alias = nameText(p, n)
+		if alias == "go" { (last, true) } else { (alias, isGo) }
+	case option.None:
+		(last, isGo)
+	}
+}
+
+// FileImports reports whether p imports name as an Ergo import (a Go
+// import binds no Ergo qualifier): the file-scoped test a selector
+// head's qualifier resolves against, asset stems included.
+func FileImports(p syntax.Parsed, name string) bool {
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return false
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let (nm, isGo) = importBindName(p, syntax.ImportSpecOf(p.Tree, spec))
+		if !isGo && nm == name {
+			return true
+		}
+	}
+	false
+}
+
 // HasImport reports whether p has any import (Ergo or Go) whose local
 // qualifier name is name.
 func HasImport(p syntax.Parsed, name string) bool {
@@ -1867,15 +1917,7 @@ func HasImport(p syntax.Parsed, name string) bool {
 		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
 			continue
 		}
-		let is = syntax.ImportSpecOf(p.Tree, spec)
-		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
-		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
-		let alias = match dense.Unpack(is.Name) {
-		case option.Some{n}:
-			nameText(p, n)
-		case option.None:
-			path[strings.LastIndex(path, "/")+1 : path.Len()]
-		}
+		let (alias, _) = importBindName(p, syntax.ImportSpecOf(p.Tree, spec))
 		if alias == name {
 			return true
 		}

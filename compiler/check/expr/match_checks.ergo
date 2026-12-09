@@ -1836,7 +1836,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		// sibling file imports it or its variant is elided from
 		// the subject's union. go is predeclared, no import.
 		let (qual, qualAt, qualified) = patternQualifier(k.Parsed[t.file], x)
-		if qualified && qual != "go" && types.ImportPath(k.Parsed[t.file], qual) == "" {
+		if qualified && qual != "go" && !types.FileImports(k.Parsed[t.file], qual) {
 			// A composite head's type walk already refused the
 			// qualifier ("unknown package"): do not refuse it twice.
 			let mut dup = false
