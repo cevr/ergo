@@ -114,7 +114,7 @@ func orphanReach(nUnits int, isRoot []bool, prodAdj [][]int, testAdj [][]int, co
 	reached
 }
 
-// CheckOrphanPackage emits orphan-package (L183) findings for packages with no
+// CheckOrphanPackage emits orphan-package (L184) findings for packages with no
 // non-test importer path from any binary (cmd/<name> with main) or named root.
 func CheckOrphanPackage(inp Input, g ProgramGraph, sev uint8, opts OrphanPackageOptions, out mut []Finding) {
 	if sev == SeverityOff {

@@ -189,9 +189,9 @@ Inspected Effect tooling source: `Effect-TS/tsgo` at `d211e109b14045164934c07112
 
 Credo at `90c55413` is Elixir's external analyzer. A custom check is a module that uses `Credo.Check` and walks a source file's AST in-process, loaded through the configuration's `requires` (`guides/custom_checks/adding_checks.md:L7-L15`, `L46-L60`, `L79-L80`), and `# credo:disable-for-next-line` takes an optional check name but no reason (`guides/configuration/config_comments.md:L50-L67`). Ergo adopts next-line suppressions but requires a reason (`EFL004`). It runs packs as separate executables over checked facts, so a rule cannot reconstruct bindings from syntax or run inside the compiler. Pins are in [PRIOR_ART](../../PRIOR_ART.md#elixir-with-erlangotp).
 
-### Built-in whole-root rule: `orphan-package` (`L183`)
+### Built-in whole-root rule: `orphan-package` (`L184`)
 
-`orphan-package` (`L183`, default `warning`, `layout` preset, program reach) reports packages with no non-test importer path from any root.
+`orphan-package` (`L184`, default `warning`, `layout` preset, program reach) reports packages with no non-test importer path from any root.
 
 - **Roots:** every binary package (`cmd/<name>` with `main`) in the linted modules, plus any package patterns configured in `rules["orphan-package"].options.roots` in `ergo.lint.json` (supporting exact paths and `prefix/...` globs). A module with neither a binary nor a named root (and no package reached from another module's root) receives one finding at its `ergo.mod` (line 1) instead of one finding per package. A binary is told by its files' module-relative paths (`cmd/<name>/*.ergo`), so the rule judges the same in every loader.
 - **Reach:** transitive non-test imports across all modules in the workspace (`_test.ergo` files and `test` / `law` blocks count only as test imports). A package reached from the roots only via test imports is reported under `orphan-package` as reached only by tests.
