@@ -46,10 +46,13 @@ func retiredAt(s, old string) []int {
 }
 
 // retiredKept are the files that may name a retired path: history
-// (docs/decisions.md, changelogs), the move's own table and this list.
+// (docs/decisions.md, changelogs), this list, and register-sources.txt,
+// whose lines quote the external Neon research files' headings word for
+// word (scripts/registercheck -neon compares them), so a later rename
+// does not edit them.
 func retiredKept(name string) bool {
 	return name == "docs/decisions.md" || strings.HasPrefix(path.Base(name), "CHANGELOG") ||
-		name == "internal/residue/testdata/retired-paths.txt"
+		name == "internal/residue/testdata/retired-paths.txt" || name == "docs/specs/native-backend/register-sources.txt"
 }
 
 // TestNoRetiredPathIsNamed holds the layout move and later retirements

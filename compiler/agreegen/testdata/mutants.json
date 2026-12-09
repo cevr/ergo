@@ -1,4 +1,4 @@
 {
-  "about": "Mutants of compiler/agreegen, the seeded agreement corpus the native route is held to. Its programs are data: the tests that judge them live with the routes (compiler/nativelower, internal/selfhostcheck) and in compiler/nb2/cmd, so this package carries no mutants of its own.",
+  "about": "Mutants of compiler/agreegen, the seeded agreement corpus. Its programs are data: the tests that judge them live with the routes and in compiler/nb2/cmd, so this package carries no mutants of its own.",
   "mutants": []
 }

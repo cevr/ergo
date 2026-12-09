@@ -230,7 +230,7 @@ func stop(cause string) Unported { Unported{Cause: cause} }
 // IR function and no stop for it; each call binds the target where it is
 // lowered (a pcall by the target's Go path), and the native route gives a
 // reached target its native.externs row or refuses it by name
-// (compiler/nativelower externsUsed). An unreached extern costs nothing.
+// (the deleted nativelower's externsUsed). An unreached extern costs nothing.
 // The prelude's externs are the exception: the Go builder writes the body
 // of a collection intrinsic (ir_intrinsic.go), which is not ported.
 func externDecl(st fnb) bool fails Unported {

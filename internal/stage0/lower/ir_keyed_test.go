@@ -12,8 +12,7 @@ import (
 // TestIRDigestInItsPackage: every IR file of a lowering, split
 // (LowerIRSplit), one package (LowerIR, LowerIRTests) or a library
 // (LowerIRLibrary: `ergo go` builds it at a stable path), has its sha256 in
-// a Go file of its own package (irKeyed), of the file without its head
-// (irHeadless: the IR decoder never reads the head). go build keys a compile on the
+// a Go file of its own package (irKeyed). go build keys a compile on the
 // Go files and the -ergoir flag, which names the IR file by a path
 // relative to the module (build.Toolchain.Command), the same in every
 // module an edit writes; without the digest an edited IR body would reuse
@@ -44,7 +43,7 @@ func TestIRDigestInItsPackage(t *testing.T) {
 					continue
 				}
 				irs++
-				sum := sha256.Sum256(irHeadless(ir.Data))
+				sum := sha256.Sum256(ir.Data)
 				digest := []byte(hex.EncodeToString(sum[:]))
 				found := false
 				for _, f := range files {

@@ -272,7 +272,7 @@ func posOf(v jv) Pos {
 func zeroPos(p Pos) bool { p.File == 0 && p.Line == 0 && p.Col == 0 }
 
 // Read is the IR file text, as Write writes it and the Go IR builder
-// writes it; its head, if any, is ReadHead's. formals gives, by function
+// writes it. formals gives, by function
 // name, its formal slots' Go types (the IR file's wire has none): a
 // function's local i below their count is formal i.
 func Read(text string, formals Map[string, []string]) File fails Malformed {
@@ -376,4 +376,35 @@ func slotWord(b mut Builder, fd Field, v jv) uint32 fails Malformed {
 		ws = ws.Append(if fd.Kind == FStrs { Text(b, strOf(it)) } else { intOf(it) })
 	}
 	List(b, ws)
+}
+
+// ReadUndoesWrite: Read of Write's text is a file Write writes as the
+// same text (the IR file's encode/decode law), on a built function with
+// a nested call, a local, a nil list element and a position.
+law ReadUndoesWrite(local int32, line uint32) {
+	let mut b = NewBuilder(1)
+	let f = FileOf(&b, "a.ergo")
+	let at = Pos{File: f, Line: line, Col: 2}
+	let zero = Pos{File: 0, Line: 0, Col: 0}
+	let _ = build(&b, local, at, zero) catch {
+	case Malformed:
+		return false
+	}
+	let file = Finish(b) catch {
+	case Malformed:
+		return false
+	}
+	let text = Write(file) catch {
+	case Malformed:
+		return false
+	}
+	let back = Read(text, Map[string, []string]{}) catch {
+	case Malformed:
+		return false
+	}
+	let again = Write(back) catch {
+	case Malformed:
+		return false
+	}
+	again == text
 }
