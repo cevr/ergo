@@ -240,6 +240,7 @@ var bodyTable = []bodyRow{
 	{"FSConfineLast", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"string", "error"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSExchange", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"error"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostChmod", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
+	{"FSHostCloneFile", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"int", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostConfine", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"string", "bool"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostConfineLast", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"string", "bool"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostDirPage", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int64"}, {Type: "int"}}, Results: []string{"[]string", "[]int", "int64", "bool", "int", "string", "string"}, Host: true, Wait: "none", Package: Path}}},
