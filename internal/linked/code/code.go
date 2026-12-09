@@ -11,7 +11,6 @@ import (
 	ergodigest "github.com/cevr/ergo/runtime/v1/digest"
 	ergorpc "github.com/cevr/ergo/runtime/v1/rpc"
 	go__io "io"
-	maps "maps"
 	go__math "math"
 	go__math_sbits "math/bits"
 	go__path_sfilepath "path/filepath"
@@ -22718,414 +22717,272 @@ func ergo__CloneCall(v code__Call) code__Call {
 	return c
 }
 
-func ergo__CloneSlice_13(v []code__Call) []code__Call {
-	if v == nil {
-		return nil
-	}
-	c := make([]code__Call, len(v))
-	for i, e := range v {
-		c[i] = ergo__CloneCall(e)
-	}
-	return c
-}
-
 func (t code__Tables) IndexOf() code__Index {
-	var decls []code__Decl = []code__Decl{}
-	var byHandle map[string]int = map[string]int{}
-	var sites map[string][]code__Site = map[string][]code__Site{}
-	var at map[string]string = map[string]string{}
-	var short map[string][]int = map[string][]int{}
+	var nDecls int = int(0)
+	var nSites int = int(0)
+	var nCalls int = int(0)
 	for _, v := range t.Packages {
 		var p code__Package = v
-		decls = ergo.Reserve(decls, len(p.Decls))
-		for _, v_1 := range p.Decls {
-			var d code__Decl = v_1
-			t_1 := byHandle
-			t_2 := d.Handle
-			t_1[t_2] = len(decls)
-			v_3 := strings__HasPrefix(d.Handle, (d.Package + "."))
-			if v_3 {
-				v_4 := strings__TrimPrefix(d.Handle, (d.Package + "."))
-				t_3 := short
-				t_4 := v_4
-				var v_5 []int
-				{
-					var m map[string][]int = short
-					var def []int = []int{}
-					v_6, ok := m[v_4]
-					if ok {
-						v_7 := option__Some[[]int]{Value: v_6}
-						v_5 = v_7.Value
-						goto inl
-					} else {
-						v_5 = def
-						goto inl
-					}
-				}
-			inl:
-				_ = 0
-				t_5 := slices.Clone(v_5)
-				v_8 := len(decls)
-				v_9 := ergo__Append[int](slices.Clip(t_5), v_8)
-				t_3[t_4] = v_9
-			}
-			decls = ergo__Append[code__Decl](decls, d)
-		}
+		t_1 := nDecls
+		v_1 := len(p.Decls)
+		nDecls = (t_1 + v_1)
+		t_2 := nSites
+		v_2 := len(p.Sites)
+		nSites = (t_2 + v_2)
+		t_3 := nCalls
+		v_3 := len(p.Calls)
+		nCalls = (t_3 + v_3)
 	}
-	for _, v_11 := range t.Packages {
-		var p_1 code__Package = v_11
-		for _, v_12 := range p_1.Sites {
-			var site code__Site = v_12
-			t_6 := sites
-			t_7 := site.Symbol
-			var v_13 []code__Site
-			{
-				var m_1 map[string][]code__Site = sites
-				var k string = site.Symbol
-				var def_1 []code__Site = []code__Site{}
-				v_14, ok_1 := m_1[k]
-				if ok_1 {
-					v_15 := option__Some[[]code__Site]{Value: v_14}
-					v_13 = v_15.Value
-					goto inl_1
-				} else {
-					v_13 = def_1
-					goto inl_1
-				}
+	var v_4 []code__Decl
+	{
+		var n int = nDecls
+		v_4 = ergo.WithCapacity[code__Decl](n)
+
+	}
+	var byHandle map[string]int = map[string]int{}
+	var shortKeys []string = []string{}
+	var shortVals []int = []int{}
+	var v_6 []string
+	{
+		var n_1 int = nSites
+		v_6 = ergo.WithCapacity[string](n_1)
+
+	}
+	var v_8 []code__Site
+	{
+		var n_2 int = nSites
+		v_8 = ergo.WithCapacity[code__Site](n_2)
+
+	}
+	var at map[string]string = map[string]string{}
+	for _, v_10 := range t.Packages {
+		var p_1 code__Package = v_10
+		v_4 = ergo.Reserve(v_4, len(p_1.Decls))
+		for _, v_11 := range p_1.Decls {
+			var d code__Decl = v_11
+			t_4 := byHandle
+			t_5 := d.Handle
+			t_4[t_5] = len(v_4)
+			v_13 := strings__HasPrefix(d.Handle, (d.Package + "."))
+			if v_13 {
+				t_6 := shortKeys
+				v_14 := strings__TrimPrefix(d.Handle, (d.Package + "."))
+				v_15 := ergo__Append[string](t_6, v_14)
+				shortKeys = v_15
+				t_7 := shortVals
+				v_16 := len(v_4)
+				v_17 := ergo__Append[int](t_7, v_16)
+				shortVals = v_17
 			}
-		inl_1:
-			_ = 0
-			v_16 := ergo__Append[code__Site](slices.Clip(slices.Clone(v_13)), site)
-			t_6[t_7] = v_16
-			v_17 := code__positionOf(site.File, site.Line, site.Column)
-			v_18, ok_2 := at[v_17]
-			_ = v_18
-			if ok_2 {
+			v_4 = ergo__Append[code__Decl](v_4, d)
+		}
+		v_6 = ergo.Reserve(v_6, len(p_1.Sites))
+		for _, v_19 := range p_1.Sites {
+			var site code__Site = v_19
+			v_6 = ergo__Append[string](v_6, site.Symbol)
+			v_8 = ergo__Append[code__Site](v_8, site)
+			v_22 := code__positionOf(site.File, site.Line, site.Column)
+			v_23, ok := at[v_22]
+			_ = v_23
+			if ok {
 			} else {
-				at[v_17] = site.Symbol
+				at[v_22] = site.Symbol
 			}
 		}
 	}
-	var callsOut map[string][]code__Call = map[string][]code__Call{}
-	var callsIn map[string][]code__Call = map[string][]code__Call{}
-	v_19 := (t).edgesOf()
-	for _, v_20 := range v_19 {
-		var c code__Call = v_20
-		t_8 := callsOut
-		t_9 := c.From
-		var v_21 []code__Call
-		{
-			var m_2 map[string][]code__Call = callsOut
-			var k_1 string = c.From
-			var def_2 []code__Call = []code__Call{}
-			v_22, ok_3 := m_2[k_1]
-			if ok_3 {
-				v_23 := option__Some[[]code__Call]{Value: v_22}
-				v_21 = v_23.Value
-				goto inl_2
-			} else {
-				v_21 = def_2
-				goto inl_2
-			}
-		}
-	inl_2:
-		_ = 0
-		v_24 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_21)), c)
-		t_8[t_9] = ergo__CloneSlice_13(v_24)
-		t_10 := callsIn
-		t_11 := c.To
-		var v_25 []code__Call
-		{
-			var m_3 map[string][]code__Call = callsIn
-			var k_2 string = c.To
-			var def_3 []code__Call = []code__Call{}
-			v_26, ok_4 := m_3[k_2]
-			if ok_4 {
-				v_27 := option__Some[[]code__Call]{Value: v_26}
-				v_25 = v_27.Value
-				goto inl_3
-			} else {
-				v_25 = def_3
-				goto inl_3
-			}
-		}
-	inl_3:
-		_ = 0
-		v_28 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_25)), c)
-		t_10[t_11] = ergo__CloneSlice_13(v_28)
-	}
-	var needers map[string][]string = map[string][]string{}
+	v_24 := code__groupPairsMono_i2515107422(shortKeys, shortVals)
+	v_25 := code__groupPairsMono_i3843451481(v_6, v_8)
+	var needersKeys []string = []string{}
+	var needersVals []string = []string{}
+	var seenNeed map[string]bool = map[string]bool{}
 	var kinds map[string]string = map[string]string{}
-	for _, v_29 := range t.Packages {
-		var p_2 code__Package = v_29
-		for _, v_30 := range p_2.Needs {
-			var n code__Need = v_30
-			t_12 := needers
-			t_13 := n.Capability
-			var v_31 []string
-			{
-				var m_4 map[string][]string = needers
-				var k_3 string = n.Capability
-				var def_4 []string = []string{}
-				v_32, ok_5 := m_4[k_3]
-				if ok_5 {
-					v_33 := option__Some[[]string]{Value: v_32}
-					v_31 = v_33.Value
-					goto inl_4
-				} else {
-					v_31 = def_4
-					goto inl_4
-				}
-			}
-		inl_4:
-			_ = 0
-			v_34 := ergo__Append[string](slices.Clip(slices.Clone(v_31)), n.Of)
-			t_12[t_13] = v_34
-		}
-		for _, v_35 := range p_2.Fails {
-			var f code__Failing = v_35
-			kinds[f.Failure] = "failure"
-			var v_36 []string
-			{
-				var m_5 map[string][]string = needers
-				var k_4 string = f.Failure
-				var def_5 []string = []string{}
-				v_37, ok_6 := m_5[k_4]
-				if ok_6 {
-					v_38 := option__Some[[]string]{Value: v_37}
-					v_36 = v_38.Value
-					goto inl_5
-				} else {
-					v_36 = def_5
-					goto inl_5
-				}
-			}
-		inl_5:
-			_ = 0
-			var have []string = slices.Clone(v_36)
-			v_39 := code__has(have, f.Of)
-			if !v_39 {
-				t_14 := needers
-				t_15 := f.Failure
-				t_14[t_15] = ergo__Append[string](have, f.Of)
-			}
-		}
+	var v_26 []string
+	{
+		var n_3 int = nCalls
+		v_26 = ergo.WithCapacity[string](n_3)
+
 	}
-	var brings map[string]map[string][]code__Call = map[string]map[string][]code__Call{}
-	var discharges map[string][]code__Call = map[string][]code__Call{}
-	v_41 := (t).edgesOf()
-	for _, v_42 := range v_41 {
-		var c_1 code__Call = v_42
-		for _, v_43 := range c_1.Brings {
-			var k_5 string = v_43
-			var v_44 map[string][]code__Call
+	var v_28 []code__Call
+	{
+		var n_4 int = nCalls
+		v_28 = ergo.WithCapacity[code__Call](n_4)
+
+	}
+	var v_30 []string
+	{
+		var n_5 int = nCalls
+		v_30 = ergo.WithCapacity[string](n_5)
+
+	}
+	var v_32 []code__Call
+	{
+		var n_6 int = nCalls
+		v_32 = ergo.WithCapacity[code__Call](n_6)
+
+	}
+	var bringsKeys []string = []string{}
+	var bringsFroms []string = []string{}
+	var bringsCalls []code__Call = []code__Call{}
+	var dischargesKeys []string = []string{}
+	var dischargesVals []code__Call = []code__Call{}
+	for _, v_34 := range t.Packages {
+		var p_2 code__Package = v_34
+		needersKeys = ergo.Reserve(needersKeys, len(p_2.Needs))
+		for _, v_35 := range p_2.Needs {
+			var n_7 code__Need = v_35
+			needersKeys = ergo__Append[string](needersKeys, n_7.Capability)
+			needersVals = ergo__Append[string](needersVals, n_7.Of)
+			t_8 := seenNeed
+			var v_38 string
 			{
-				var m_6 map[string]map[string][]code__Call = brings
-				var def_6 map[string][]code__Call = map[string][]code__Call{}
-				v_45, ok_7 := m_6[k_5]
-				if ok_7 {
-					v_46 := option__Some[map[string][]code__Call]{Value: v_45}
-					v_44 = v_46.Value
-					goto inl_6
-				} else {
-					v_44 = def_6
-					goto inl_6
-				}
+				var a string = n_7.Capability
+				var b string = n_7.Of
+				v_39 := len(a)
+				v_40 := strconv__Itoa(v_39)
+				v_38 = (((v_40 + ":") + a) + b)
 			}
-		inl_6:
-			_ = 0
-			var by map[string][]code__Call = maps.Clone(v_44)
-			t_16 := by
-			t_17 := c_1.From
-			var v_47 []code__Call
-			{
-				var m_7 map[string][]code__Call = by
-				var k_6 string = c_1.From
-				var def_7 []code__Call = []code__Call{}
-				v_48, ok_8 := m_7[k_6]
-				if ok_8 {
-					v_49 := option__Some[[]code__Call]{Value: v_48}
-					v_47 = v_49.Value
-					goto inl_7
-				} else {
-					v_47 = def_7
-					goto inl_7
-				}
-			}
-		inl_7:
-			_ = 0
-			v_50 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_47)), c_1)
-			t_16[t_17] = ergo__CloneSlice_13(v_50)
-			brings[k_5] = by
+			t_8[v_38] = true
 		}
-		for _, v_51 := range c_1.Raises {
-			var k_7 string = v_51
-			kinds[k_7] = "failure"
-			var v_52 map[string][]code__Call
+		for _, v_41 := range p_2.Fails {
+			var f code__Failing = v_41
+			kinds[f.Failure] = "failure"
+			var v_42 string
 			{
-				var m_8 map[string]map[string][]code__Call = brings
-				var def_8 map[string][]code__Call = map[string][]code__Call{}
-				v_53, ok_9 := m_8[k_7]
-				if ok_9 {
-					v_54 := option__Some[map[string][]code__Call]{Value: v_53}
-					v_52 = v_54.Value
-					goto inl_8
-				} else {
-					v_52 = def_8
-					goto inl_8
-				}
+				var a_1 string = f.Failure
+				var b_1 string = f.Of
+				v_43 := len(a_1)
+				v_44 := strconv__Itoa(v_43)
+				v_42 = (((v_44 + ":") + a_1) + b_1)
 			}
-		inl_8:
-			_ = 0
-			var by_1 map[string][]code__Call = maps.Clone(v_52)
-			t_18 := by_1
-			t_19 := c_1.From
-			var v_55 []code__Call
+			var v_45 bool
 			{
-				var m_9 map[string][]code__Call = by_1
-				var k_8 string = c_1.From
-				var def_9 []code__Call = []code__Call{}
-				v_56, ok_10 := m_9[k_8]
-				if ok_10 {
-					v_57 := option__Some[[]code__Call]{Value: v_56}
-					v_55 = v_57.Value
+				var m map[string]bool = seenNeed
+				var def bool = false
+				v_46, ok_1 := m[v_42]
+				if ok_1 {
+					v_47 := option__Some[bool]{Value: v_46}
+					v_45 = v_47.Value
 					goto inl_9
 				} else {
-					v_55 = def_9
+					v_45 = def
 					goto inl_9
 				}
 			}
 		inl_9:
 			_ = 0
-			v_58 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_55)), c_1)
-			t_18[t_19] = ergo__CloneSlice_13(v_58)
-			brings[k_7] = by_1
+			if !v_45 {
+				seenNeed[v_42] = true
+				needersKeys = ergo__Append[string](needersKeys, f.Failure)
+				needersVals = ergo__Append[string](needersVals, f.Of)
+			}
 		}
-		for _, v_59 := range c_1.Discharged {
-			var k_9 string = v_59
-			t_20 := discharges
-			t_21 := k_9
-			var v_60 []code__Call
-			{
-				var m_10 map[string][]code__Call = discharges
-				var def_10 []code__Call = []code__Call{}
-				v_61, ok_11 := m_10[k_9]
-				if ok_11 {
-					v_62 := option__Some[[]code__Call]{Value: v_61}
-					v_60 = v_62.Value
-					goto inl_10
-				} else {
-					v_60 = def_10
-					goto inl_10
+		v_26 = ergo.Reserve(v_26, len(p_2.Calls))
+		for _, v_50 := range p_2.Calls {
+			var c code__Call = v_50
+			v_26 = ergo__Append[string](v_26, c.From)
+			v_28 = ergo__Append[code__Call](v_28, ergo__CloneCall(c))
+			v_30 = ergo__Append[string](v_30, c.To)
+			v_32 = ergo__Append[code__Call](v_32, ergo__CloneCall(c))
+			bringsKeys = ergo.Reserve(bringsKeys, len(c.Brings))
+			for _, v_55 := range c.Brings {
+				var k string = v_55
+				bringsKeys = ergo__Append[string](bringsKeys, k)
+				bringsFroms = ergo__Append[string](bringsFroms, c.From)
+				bringsCalls = ergo__Append[code__Call](bringsCalls, ergo__CloneCall(c))
+			}
+			bringsKeys = ergo.Reserve(bringsKeys, len(c.Raises))
+			for _, v_59 := range c.Raises {
+				var k_1 string = v_59
+				kinds[k_1] = "failure"
+				bringsKeys = ergo__Append[string](bringsKeys, k_1)
+				bringsFroms = ergo__Append[string](bringsFroms, c.From)
+				bringsCalls = ergo__Append[code__Call](bringsCalls, ergo__CloneCall(c))
+			}
+			dischargesKeys = ergo.Reserve(dischargesKeys, len(c.Discharged))
+			for _, v_63 := range c.Discharged {
+				var k_2 string = v_63
+				dischargesKeys = ergo__Append[string](dischargesKeys, k_2)
+				dischargesVals = ergo__Append[code__Call](dischargesVals, ergo__CloneCall(c))
+			}
+			dischargesKeys = ergo.Reserve(dischargesKeys, len(c.Caught))
+			for _, v_66 := range c.Caught {
+				var k_3 string = v_66
+				kinds[k_3] = "failure"
+				dischargesKeys = ergo__Append[string](dischargesKeys, k_3)
+				dischargesVals = ergo__Append[code__Call](dischargesVals, ergo__CloneCall(c))
+			}
+			var providers []string = []string{}
+			for _, v_69 := range c.Bound {
+				var b_2 code__Binding = v_69
+				v_70 := code__has(providers, b_2.Provider)
+				if !v_70 {
+					providers = ergo__Append[string](providers, b_2.Provider)
+					dischargesKeys = ergo__Append[string](dischargesKeys, b_2.Provider)
+					dischargesVals = ergo__Append[code__Call](dischargesVals, ergo__CloneCall(c))
 				}
 			}
-		inl_10:
-			_ = 0
-			v_63 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_60)), c_1)
-			t_20[t_21] = ergo__CloneSlice_13(v_63)
 		}
-		for _, v_64 := range c_1.Caught {
-			var k_10 string = v_64
-			kinds[k_10] = "failure"
-			t_22 := discharges
-			t_23 := k_10
-			var v_65 []code__Call
-			{
-				var m_11 map[string][]code__Call = discharges
-				var def_11 []code__Call = []code__Call{}
-				v_66, ok_12 := m_11[k_10]
-				if ok_12 {
-					v_67 := option__Some[[]code__Call]{Value: v_66}
-					v_65 = v_67.Value
-					goto inl_11
-				} else {
-					v_65 = def_11
-					goto inl_11
-				}
-			}
-		inl_11:
-			_ = 0
-			v_68 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_65)), c_1)
-			t_22[t_23] = ergo__CloneSlice_13(v_68)
-		}
-		var providers []string = []string{}
-		for _, v_69 := range c_1.Bound {
-			var b code__Binding = v_69
-			v_70 := code__has(providers, b.Provider)
-			if !v_70 {
-				providers = ergo__Append[string](providers, b.Provider)
-				t_24 := discharges
-				t_25 := b.Provider
-				var v_72 []code__Call
+	}
+	for _, v_74 := range t.Packages {
+		var p_3 code__Package = v_74
+		for _, v_75 := range p_3.Calls {
+			var c_1 code__Call = v_75
+			for _, v_76 := range c_1.Bound {
+				var b_3 code__Binding = v_76
+				kinds[b_3.Provider] = "provider"
+				var v_77 string
 				{
-					var m_12 map[string][]code__Call = discharges
-					var k_11 string = b.Provider
-					var def_12 []code__Call = []code__Call{}
-					v_73, ok_13 := m_12[k_11]
-					if ok_13 {
-						v_74 := option__Some[[]code__Call]{Value: v_73}
-						v_72 = v_74.Value
-						goto inl_12
+					var a_2 string = b_3.Provider
+					var b_4 string = c_1.From
+					v_78 := len(a_2)
+					v_79 := strconv__Itoa(v_78)
+					v_77 = (((v_79 + ":") + a_2) + b_4)
+				}
+				var v_80 bool
+				{
+					var m_1 map[string]bool = seenNeed
+					var def_1 bool = false
+					v_81, ok_2 := m_1[v_77]
+					if ok_2 {
+						v_82 := option__Some[bool]{Value: v_81}
+						v_80 = v_82.Value
+						goto inl_11
 					} else {
-						v_72 = def_12
-						goto inl_12
+						v_80 = def_1
+						goto inl_11
 					}
 				}
-			inl_12:
+			inl_11:
 				_ = 0
-				v_75 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_13(v_72)), c_1)
-				t_24[t_25] = ergo__CloneSlice_13(v_75)
-			}
-		}
-	}
-	v_76 := (t).edgesOf()
-	for _, v_77 := range v_76 {
-		var c_2 code__Call = v_77
-		for _, v_78 := range c_2.Bound {
-			var b_1 code__Binding = v_78
-			kinds[b_1.Provider] = "provider"
-			var v_79 []string
-			{
-				var m_13 map[string][]string = needers
-				var k_12 string = b_1.Provider
-				var def_13 []string = []string{}
-				v_80, ok_14 := m_13[k_12]
-				if ok_14 {
-					v_81 := option__Some[[]string]{Value: v_80}
-					v_79 = v_81.Value
-					goto inl_13
-				} else {
-					v_79 = def_13
-					goto inl_13
+				if !v_80 {
+					seenNeed[v_77] = true
+					needersKeys = ergo__Append[string](needersKeys, b_3.Provider)
+					needersVals = ergo__Append[string](needersVals, c_1.From)
 				}
 			}
-		inl_13:
-			_ = 0
-			var have_1 []string = slices.Clone(v_79)
-			v_82 := code__has(have_1, c_2.From)
-			if !v_82 {
-				t_26 := needers
-				t_27 := b_1.Provider
-				t_26[t_27] = ergo__Append[string](have_1, c_2.From)
-			}
 		}
 	}
-	t_28 := t
-	t_29 := decls
-	t_30 := byHandle
-	t_31 := sites
-	t_32 := at
-	t_33 := short
-	v_84 := (t).summaryOf()
-	t_34 := v_84
-	t_35 := callsOut
-	t_36 := callsIn
-	t_37 := needers
-	t_38 := brings
-	t_39 := discharges
-	t_40 := kinds
-	v_85 := (t).machinesOf()
-	return code__Index{tables: t_28, decls: t_29, byHandle: t_30, sites: t_31, at: t_32, short: t_33, summary: t_34, callsOut: t_35, callsIn: t_36, needers: t_37, brings: t_38, discharges: t_39, kinds: t_40, machines: v_85}
+	v_85 := code__groupPairsMono_i193252078(v_26, v_28)
+	v_86 := code__groupPairsMono_i193252078(v_30, v_32)
+	v_87 := code__groupPairsMono_i398550328(needersKeys, needersVals)
+	v_88 := code__groupNestedCalls(bringsKeys, bringsFroms, bringsCalls)
+	v_89 := code__groupPairsMono_i193252078(dischargesKeys, dischargesVals)
+	t_9 := t
+	t_10 := v_4
+	t_11 := byHandle
+	t_12 := v_25
+	t_13 := at
+	t_14 := v_24
+	v_90 := (t).summaryOf()
+	t_15 := v_90
+	t_16 := v_85
+	t_17 := v_86
+	t_18 := v_87
+	t_19 := v_88
+	t_20 := v_89
+	t_21 := kinds
+	v_91 := (t).machinesOf()
+	return code__Index{tables: t_9, decls: t_10, byHandle: t_11, sites: t_12, at: t_13, short: t_14, summary: t_15, callsOut: t_16, callsIn: t_17, needers: t_18, brings: t_19, discharges: t_20, kinds: t_21, machines: v_91}
 }
 
 type code__Reader_1 interface {
@@ -26165,9 +26022,192 @@ func ergo__textcode__IOFailed(v code__IOFailed) string {
 	return "{" + "Reason:" + v.Reason + "}"
 }
 
+func slices__WithCapacity[T any](n int) []T {
+	v := ergo.WithCapacity[T](n)
+	return v
+}
+
 func strings__TrimPrefix(s string, prefix string) string {
 	r := go__strings.TrimPrefix(s, prefix)
 	return r
+}
+
+func code__positionOf(file string, line int, column int) string {
+	return (file + ":" + string(strconv.AppendInt(make([]byte, 0, 20), int64(line), 10)) + ":" + string(strconv.AppendInt(make([]byte, 0, 20), int64(column), 10)))
+}
+
+func code__groupPairs[T any](keys []string, vals []T) map[string][]T {
+	v := len(keys)
+	var out map[string][]T = map[string][]T{}
+	if v == int(0) {
+		return out
+	}
+	var keyId map[string]int = map[string]int{}
+	var uniq []string = []string{}
+	var head_1 []int = []int{}
+	var tail_1 []int = []int{}
+	var counts []int = []int{}
+	var v_1 []int
+	{
+		v_1 = ergo.WithCapacity[int](v)
+
+	}
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[int](v_1, int(-1))
+		var k string = keys[i_1]
+		v_5, ok := keyId[k]
+		if ok {
+			idx := option__Some[int]{Value: v_5}
+			var id int = idx.Value
+			var prev int = tail_1[id]
+			v_1[prev] = i_1
+			tail_1[id] = i_1
+			counts[id] = (counts[id] + int(1))
+		} else {
+			v_6 := len(uniq)
+			keyId[k] = v_6
+			uniq = ergo__Append[string](uniq, k)
+			head_1 = ergo__Append[int](head_1, i_1)
+			tail_1 = ergo__Append[int](tail_1, i_1)
+			counts = ergo__Append[int](counts, int(1))
+		}
+	}
+	v_11 := len(uniq)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_11})
+	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
+		var id_1 int = i_2
+		var v_13 []T
+		{
+			var n int = counts[id_1]
+			v_13 = ergo.WithCapacity[T](n)
+
+		}
+		var cur int = head_1[id_1]
+		for cur != int(-1) {
+			v_13 = ergo__Append[T](v_13, vals[cur])
+			cur = v_1[cur]
+		}
+		out[uniq[id_1]] = v_13
+	}
+	return out
+}
+
+func code__groupPairsMono_i2515107422(keys []string, vals []int) map[string][]int {
+	v := len(keys)
+	var out map[string][]int = map[string][]int{}
+	if v == int(0) {
+		return out
+	}
+	var keyId map[string]int = map[string]int{}
+	var uniq []string = []string{}
+	var head []int = []int{}
+	var tail []int = []int{}
+	var counts []int = []int{}
+	var v_1 []int
+	{
+		v_1 = ergo.WithCapacity[int](v)
+
+	}
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[int](v_1, int(-1))
+		var k string = keys[i_1]
+		v_5, ok := keyId[k]
+		if ok {
+			idx := option__Some[int]{Value: v_5}
+			var id int = idx.Value
+			var prev int = tail[id]
+			v_1[prev] = i_1
+			tail[id] = i_1
+			counts[id] = (counts[id] + int(1))
+		} else {
+			v_6 := len(uniq)
+			keyId[k] = v_6
+			uniq = ergo__Append[string](uniq, k)
+			head = ergo__Append[int](head, i_1)
+			tail = ergo__Append[int](tail, i_1)
+			counts = ergo__Append[int](counts, int(1))
+		}
+	}
+	v_11 := len(uniq)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_11})
+	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
+		var id_1 int = i_2
+		var v_13 []int
+		{
+			var n int = counts[id_1]
+			v_13 = ergo.WithCapacity[int](n)
+
+		}
+		var cur int = head[id_1]
+		for cur != int(-1) {
+			v_13 = ergo__Append[int](v_13, vals[cur])
+			cur = v_1[cur]
+		}
+		out[uniq[id_1]] = v_13
+	}
+	return out
+}
+
+func code__groupPairsMono_i3843451481(keys []string, vals []code__Site) map[string][]code__Site {
+	v := len(keys)
+	var out map[string][]code__Site = map[string][]code__Site{}
+	if v == int(0) {
+		return out
+	}
+	var keyId map[string]int = map[string]int{}
+	var uniq []string = []string{}
+	var head []int = []int{}
+	var tail []int = []int{}
+	var counts []int = []int{}
+	var v_1 []int
+	{
+		v_1 = ergo.WithCapacity[int](v)
+
+	}
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[int](v_1, int(-1))
+		var k string = keys[i_1]
+		v_5, ok := keyId[k]
+		if ok {
+			idx := option__Some[int]{Value: v_5}
+			var id int = idx.Value
+			var prev int = tail[id]
+			v_1[prev] = i_1
+			tail[id] = i_1
+			counts[id] = (counts[id] + int(1))
+		} else {
+			v_6 := len(uniq)
+			keyId[k] = v_6
+			uniq = ergo__Append[string](uniq, k)
+			head = ergo__Append[int](head, i_1)
+			tail = ergo__Append[int](tail, i_1)
+			counts = ergo__Append[int](counts, int(1))
+		}
+	}
+	v_11 := len(uniq)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_11})
+	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
+		var id_1 int = i_2
+		var v_13 []code__Site
+		{
+			var n int = counts[id_1]
+			v_13 = ergo.WithCapacity[code__Site](n)
+
+		}
+		var cur int = head[id_1]
+		for cur != int(-1) {
+			v_13 = ergo__Append[code__Site](v_13, vals[cur])
+			cur = v_1[cur]
+		}
+		out[uniq[id_1]] = v_13
+	}
+	return out
 }
 
 func maps__GetOr[K comparable, V any](m map[K]V, k K, def V) V {
@@ -26180,23 +26220,6 @@ func maps__GetOr[K comparable, V any](m map[K]V, k K, def V) V {
 	}
 }
 
-func code__positionOf(file string, line int, column int) string {
-	return (file + ":" + string(strconv.AppendInt(make([]byte, 0, 20), int64(line), 10)) + ":" + string(strconv.AppendInt(make([]byte, 0, 20), int64(column), 10)))
-}
-
-func (t code__Tables) edgesOf() []code__Call {
-	var out []code__Call = []code__Call{}
-	for _, v := range t.Packages {
-		var p code__Package = v
-		out = ergo.Reserve(out, len(p.Calls))
-		for _, v_1 := range p.Calls {
-			var c code__Call = v_1
-			out = ergo__Append[code__Call](out, ergo__CloneCall(c))
-		}
-	}
-	return out
-}
-
 func code__has(xs []string, x string) bool {
 	for _, v := range xs {
 		var y string = v
@@ -26205,6 +26228,188 @@ func code__has(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+func code__groupPairsMono_i193252078(keys []string, vals []code__Call) map[string][]code__Call {
+	v := len(keys)
+	var out map[string][]code__Call = map[string][]code__Call{}
+	if v == int(0) {
+		return out
+	}
+	var keyId map[string]int = map[string]int{}
+	var uniq []string = []string{}
+	var head []int = []int{}
+	var tail []int = []int{}
+	var counts []int = []int{}
+	var v_1 []int
+	{
+		v_1 = ergo.WithCapacity[int](v)
+
+	}
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[int](v_1, int(-1))
+		var k string = keys[i_1]
+		v_5, ok := keyId[k]
+		if ok {
+			idx := option__Some[int]{Value: v_5}
+			var id int = idx.Value
+			var prev int = tail[id]
+			v_1[prev] = i_1
+			tail[id] = i_1
+			counts[id] = (counts[id] + int(1))
+		} else {
+			v_6 := len(uniq)
+			keyId[k] = v_6
+			uniq = ergo__Append[string](uniq, k)
+			head = ergo__Append[int](head, i_1)
+			tail = ergo__Append[int](tail, i_1)
+			counts = ergo__Append[int](counts, int(1))
+		}
+	}
+	v_11 := len(uniq)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_11})
+	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
+		var id_1 int = i_2
+		var v_13 []code__Call
+		{
+			var n int = counts[id_1]
+			v_13 = ergo.WithCapacity[code__Call](n)
+
+		}
+		var cur int = head[id_1]
+		for cur != int(-1) {
+			v_13 = ergo__Append[code__Call](v_13, vals[cur])
+			cur = v_1[cur]
+		}
+		out[uniq[id_1]] = v_13
+	}
+	return out
+}
+
+func code__groupPairsMono_i398550328(keys []string, vals []string) map[string][]string {
+	v := len(keys)
+	var out map[string][]string = map[string][]string{}
+	if v == int(0) {
+		return out
+	}
+	var keyId map[string]int = map[string]int{}
+	var uniq []string = []string{}
+	var head []int = []int{}
+	var tail []int = []int{}
+	var counts []int = []int{}
+	var v_1 []int
+	{
+		v_1 = ergo.WithCapacity[int](v)
+
+	}
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[int](v_1, int(-1))
+		var k string = keys[i_1]
+		v_5, ok := keyId[k]
+		if ok {
+			idx := option__Some[int]{Value: v_5}
+			var id int = idx.Value
+			var prev int = tail[id]
+			v_1[prev] = i_1
+			tail[id] = i_1
+			counts[id] = (counts[id] + int(1))
+		} else {
+			v_6 := len(uniq)
+			keyId[k] = v_6
+			uniq = ergo__Append[string](uniq, k)
+			head = ergo__Append[int](head, i_1)
+			tail = ergo__Append[int](tail, i_1)
+			counts = ergo__Append[int](counts, int(1))
+		}
+	}
+	v_11 := len(uniq)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_11})
+	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
+		var id_1 int = i_2
+		var v_13 []string
+		{
+			var n int = counts[id_1]
+			v_13 = ergo.WithCapacity[string](n)
+
+		}
+		var cur int = head[id_1]
+		for cur != int(-1) {
+			v_13 = ergo__Append[string](v_13, vals[cur])
+			cur = v_1[cur]
+		}
+		out[uniq[id_1]] = v_13
+	}
+	return out
+}
+
+func code__groupNestedCalls(keys []string, froms []string, calls []code__Call) map[string]map[string][]code__Call {
+	v := len(keys)
+	var out map[string]map[string][]code__Call = map[string]map[string][]code__Call{}
+	if v == int(0) {
+		return out
+	}
+	var keyId map[string]int = map[string]int{}
+	var uniq []string = []string{}
+	var head_1 []int = []int{}
+	var tail_1 []int = []int{}
+	var counts []int = []int{}
+	var v_1 []int
+	{
+		v_1 = ergo.WithCapacity[int](v)
+
+	}
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[int](v_1, int(-1))
+		var k string = keys[i_1]
+		v_5, ok := keyId[k]
+		if ok {
+			idx := option__Some[int]{Value: v_5}
+			var id int = idx.Value
+			var prev int = tail_1[id]
+			v_1[prev] = i_1
+			tail_1[id] = i_1
+			counts[id] = (counts[id] + int(1))
+		} else {
+			v_6 := len(uniq)
+			keyId[k] = v_6
+			uniq = ergo__Append[string](uniq, k)
+			head_1 = ergo__Append[int](head_1, i_1)
+			tail_1 = ergo__Append[int](tail_1, i_1)
+			counts = ergo__Append[int](counts, int(1))
+		}
+	}
+	v_11 := len(uniq)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_11})
+	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
+		var id_1 int = i_2
+		var c int = counts[id_1]
+		var v_13 []string
+		{
+			v_13 = ergo.WithCapacity[string](c)
+
+		}
+		var v_15 []code__Call
+		{
+			v_15 = ergo.WithCapacity[code__Call](c)
+
+		}
+		var cur int = head_1[id_1]
+		for cur != int(-1) {
+			v_13 = ergo__Append[string](v_13, froms[cur])
+			v_15 = ergo__Append[code__Call](v_15, ergo__CloneCall(calls[cur]))
+			cur = v_1[cur]
+		}
+		t_2 := out
+		t_3 := uniq[id_1]
+		t_2[t_3] = code__groupPairsMono_i193252078(v_13, v_15)
+	}
+	return out
 }
 
 func (t code__Tables) summaryOf() code__Summary {
@@ -26527,6 +26732,17 @@ func (q code__ReachQuery) subjectOf(env *ergo__Env, t code__Tables) (string, err
 		}
 	}
 	return v.Handle, nil
+}
+
+func ergo__CloneSlice_13(v []code__Call) []code__Call {
+	if v == nil {
+		return nil
+	}
+	c := make([]code__Call, len(v))
+	for i, e := range v {
+		c[i] = ergo__CloneCall(e)
+	}
+	return c
 }
 
 func (t code__Tables) reachPage(q code__ReachQuery, x string, kind string, functions []string, out map[string][]code__Call, discharges []code__Call) code__ReachPage {
@@ -28240,6 +28456,19 @@ func (t code__Tables) rowElemsOf() []code__Need {
 		for _, v_3 := range p.Fails {
 			var f code__Failing = v_3
 			out = ergo__Append[code__Need](out, code__Need{Of: f.Of, Capability: f.Failure})
+		}
+	}
+	return out
+}
+
+func (t code__Tables) edgesOf() []code__Call {
+	var out []code__Call = []code__Call{}
+	for _, v := range t.Packages {
+		var p code__Package = v
+		out = ergo.Reserve(out, len(p.Calls))
+		for _, v_1 := range p.Calls {
+			var c code__Call = v_1
+			out = ergo__Append[code__Call](out, ergo__CloneCall(c))
 		}
 	}
 	return out
@@ -38731,11 +38960,6 @@ type flag__item struct {
 	n    int
 	d    time.Duration
 	b    bool
-}
-
-func slices__WithCapacity[T any](n int) []T {
-	v := ergo.WithCapacity[T](n)
-	return v
 }
 
 func flag__spelled(flags []flag__Flag, name string) int {

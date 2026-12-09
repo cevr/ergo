@@ -7,9 +7,11 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/cevr/ergo/internal/linked/code"
@@ -40,15 +42,67 @@ func codeJSON(t *testing.T, a stage0front.Analysis) string {
 // codeRunOn is `ergo code ARGS` over the tables text tables.
 func codeRunOn(t *testing.T, tables string, args ...string) (int, string, string) {
 	t.Helper()
-	out, err := code.Run(context.Background(), args, tables)
-	if err != nil || len(out) != 3 {
-		t.Fatalf("ergo code %v: %v %q", args, err, out)
-	}
-	status, err := strconv.Atoi(out[0])
+	status, stdout, stderr, err := codeRunRaw(tables, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return status, out[1], out[2]
+	return status, stdout, stderr
+}
+
+// codeRunRaw is codeRunOn returning any harness error rather than failing a T,
+// so worker goroutines share the immutable tables safely.
+func codeRunRaw(tables string, args ...string) (int, string, string, error) {
+	out, err := code.Run(context.Background(), args, tables)
+	if err != nil || len(out) != 3 {
+		return 0, "", "", fmt.Errorf("ergo code %v: %v %q", args, err, out)
+	}
+	status, err := strconv.Atoi(out[0])
+	if err != nil {
+		return 0, "", "", err
+	}
+	return status, out[1], out[2], nil
+}
+
+func runParallelChecks(n int, check func(i int) string) string {
+	if n == 0 {
+		return ""
+	}
+	workers := min(n, min(runtime.GOMAXPROCS(0), 4))
+	if workers <= 1 {
+		for i := range n {
+			if msg := check(i); msg != "" {
+				return msg
+			}
+		}
+		return ""
+	}
+	errs := make([]string, n)
+	var next int
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				mu.Lock()
+				i := next
+				next++
+				mu.Unlock()
+				if i >= n {
+					return
+				}
+				errs[i] = check(i)
+			}
+		}()
+	}
+	wg.Wait()
+	for _, msg := range errs {
+		if msg != "" {
+			return msg
+		}
+	}
+	return ""
 }
 
 // TestCodeAnswersAgreeWithTheTables: on example programs, `ergo code`
@@ -179,6 +233,11 @@ func agreeOnProgram(t *testing.T, a stage0front.Analysis, r *rand.Rand, perPacka
 			}
 		}
 	}
+	type pickJob struct {
+		pt pkgTable
+		id uint32
+	}
+	var jobs []pickJob
 	for _, pt := range pkgs {
 		var declared []uint32
 		for id, s := range pt.table.Symbols {
@@ -197,113 +256,132 @@ func agreeOnProgram(t *testing.T, a stage0front.Analysis, r *rand.Rand, perPacka
 			}
 		}
 		for _, id := range picks {
-			s := pt.table.Symbols[id]
-			h := printed(pt, s.Handle)
-			status, out, errText := codeRunOn(t, text, "symbol", h)
-			var d struct {
-				Handle, Kind, Package string
+			jobs = append(jobs, pickJob{pt: pt, id: id})
+		}
+	}
+	if msg := runParallelChecks(len(jobs), func(ji int) string {
+		pt, id := jobs[ji].pt, jobs[ji].id
+		s := pt.table.Symbols[id]
+		h := printed(pt, s.Handle)
+		status, out, errText, err := codeRunRaw(text, "symbol", h)
+		if err != nil {
+			return err.Error()
+		}
+		var d struct {
+			Handle, Kind, Package string
+		}
+		if status != 0 || json.Unmarshal([]byte(out), &d) != nil || d.Handle != h || d.Kind != s.Kind.String() || d.Package != pt.path {
+			return fmt.Sprintf("symbol %s: status %d %q %q; want the %s of package %s", h, status, out, errText, s.Kind, pt.path)
+		}
+		// The sites, from the tables.
+		refs, _ := facts.References(tables, s.Handle)
+		var want []string
+		for _, ref := range refs {
+			owner := pkgs[ref.Table]
+			name := owner.table.Files[ref.Site.File]
+			line, col := owner.syn[name].Position(syntax.Pos(ref.Site.Off))
+			want = append(want, fmt.Sprintf("%s:%d:%d %s", name, line, col, ref.Site.Kind))
+		}
+		status, out, errText, err = codeRunRaw(text, "references", "--of", h, "--limit", "1000")
+		if err != nil {
+			return err.Error()
+		}
+		var page struct {
+			Sites []struct {
+				Symbol, File, Kind string
+				Line, Column       int
 			}
-			if status != 0 || json.Unmarshal([]byte(out), &d) != nil || d.Handle != h || d.Kind != s.Kind.String() || d.Package != pt.path {
-				fail("symbol %s: status %d %q %q; want the %s of package %s", h, status, out, errText, s.Kind, pt.path)
+			Total int
+		}
+		if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
+			return fmt.Sprintf("references --of %s: status %d %q %q", h, status, out, errText)
+		}
+		var got []string
+		for _, site := range page.Sites {
+			if site.Symbol != h {
+				return fmt.Sprintf("references --of %s: a site of %s", h, site.Symbol)
 			}
-			// The sites, from the tables.
-			refs, _ := facts.References(tables, s.Handle)
-			var want []string
-			for _, ref := range refs {
-				owner := pkgs[ref.Table]
-				name := owner.table.Files[ref.Site.File]
-				line, col := owner.syn[name].Position(syntax.Pos(ref.Site.Off))
-				want = append(want, fmt.Sprintf("%s:%d:%d %s", name, line, col, ref.Site.Kind))
-			}
-			status, out, errText = codeRunOn(t, text, "references", "--of", h, "--limit", "1000")
-			var page struct {
-				Sites []struct {
-					Symbol, File, Kind string
-					Line, Column       int
-				}
-				Total int
-			}
-			if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
-				fail("references --of %s: status %d %q %q", h, status, out, errText)
-			}
-			var got []string
-			for _, site := range page.Sites {
-				if site.Symbol != h {
-					fail("references --of %s: a site of %s", h, site.Symbol)
-				}
-				got = append(got, fmt.Sprintf("%s:%d:%d %s", site.File, site.Line, site.Column, site.Kind))
-			}
-			if !slices.Equal(got, want) || page.Total != len(want) {
-				fail("references --of %s:\n got %d %v\nwant %d %v", h, page.Total, got, len(want), want)
-			}
-			// The calls at depth 1, out of it and into it.
-			var out1, in1 []string
-			for _, site := range pt.table.Sites {
-				if site.Kind == facts.Call && site.Encl == id && handleOf(pt, site.Sym) != "" {
-					name := pt.table.Files[site.File]
-					line, col := pt.syn[name].Position(syntax.Pos(site.Off))
-					out1 = append(out1, fmt.Sprintf("%s>%s %s:%d:%d", h, handleOf(pt, site.Sym), name, line, col))
-				}
-			}
-			for _, ref := range refs {
-				owner := pkgs[ref.Table]
-				if ref.Site.Kind != facts.Call || ref.Site.Encl == facts.NoSym || handleOf(owner, ref.Site.Encl) == "" {
-					continue
-				}
-				name := owner.table.Files[ref.Site.File]
-				line, col := owner.syn[name].Position(syntax.Pos(ref.Site.Off))
-				in1 = append(in1, fmt.Sprintf("%s>%s %s:%d:%d", handleOf(owner, ref.Site.Encl), h, name, line, col))
-			}
-			for _, dir := range []string{"out", "in"} {
-				want := out1
-				if dir == "in" {
-					want = in1
-				}
-				status, out, errText = codeRunOn(t, text, "calls", "--of", h, "--direction", dir, "--limit", "1000")
-				if k := s.Kind; k == facts.Type || k == facts.TypeParam || k == facts.Field || k == facts.Variant || k == facts.Package {
-					if status != 1 || !strings.HasPrefix(errText, "NotCallable: ") {
-						fail("calls --of %s (a %s): status %d %q %q; want NotCallable", h, k, status, out, errText)
-					}
-					continue
-				}
-				var calls struct {
-					Hops []struct {
-						Depth int
-						Call  struct {
-							From, To, File string
-							Line, Column   int
-						}
-					}
-				}
-				if status != 0 || json.Unmarshal([]byte(out), &calls) != nil {
-					fail("calls --of %s --direction %s: status %d %q %q", h, dir, status, out, errText)
-				}
-				var got []string
-				for _, hop := range calls.Hops {
-					c := hop.Call
-					got = append(got, fmt.Sprintf("%s>%s %s:%d:%d", c.From, c.To, c.File, c.Line, c.Column))
-				}
-				slices.Sort(got)
-				slices.Sort(want)
-				if !slices.Equal(got, want) {
-					fail("calls --of %s --direction %s:\n got %v\nwant %v", h, dir, got, want)
-				}
-			}
-			// The short name.
-			name := strings.TrimPrefix(h, pt.path+".")
-			status, out, errText = codeRunOn(t, text, "symbol", name)
-			switch candidates := short[name]; {
-			case len(candidates) == 1:
-				if status != 0 || !strings.Contains(out, `"handle":"`+h+`"`) {
-					fail("symbol %s: status %d %q %q; want %s", name, status, out, errText, h)
-				}
-			default:
-				tagged, _ := json.Marshal(map[string]any{"_tag": "Ambiguous", "address": name, "candidates": candidates})
-				if status != 1 || out != "" || errText != "Ambiguous: "+string(tagged)+"\n" {
-					fail("symbol %s: status %d %q %q; want Ambiguous with %v", name, status, out, errText, candidates)
-				}
+			got = append(got, fmt.Sprintf("%s:%d:%d %s", site.File, site.Line, site.Column, site.Kind))
+		}
+		if !slices.Equal(got, want) || page.Total != len(want) {
+			return fmt.Sprintf("references --of %s:\n got %d %v\nwant %d %v", h, page.Total, got, len(want), want)
+		}
+		// The calls at depth 1, out of it and into it.
+		var out1, in1 []string
+		for _, site := range pt.table.Sites {
+			if site.Kind == facts.Call && site.Encl == id && handleOf(pt, site.Sym) != "" {
+				name := pt.table.Files[site.File]
+				line, col := pt.syn[name].Position(syntax.Pos(site.Off))
+				out1 = append(out1, fmt.Sprintf("%s>%s %s:%d:%d", h, handleOf(pt, site.Sym), name, line, col))
 			}
 		}
+		for _, ref := range refs {
+			owner := pkgs[ref.Table]
+			if ref.Site.Kind != facts.Call || ref.Site.Encl == facts.NoSym || handleOf(owner, ref.Site.Encl) == "" {
+				continue
+			}
+			name := owner.table.Files[ref.Site.File]
+			line, col := owner.syn[name].Position(syntax.Pos(ref.Site.Off))
+			in1 = append(in1, fmt.Sprintf("%s>%s %s:%d:%d", handleOf(owner, ref.Site.Encl), h, name, line, col))
+		}
+		for _, dir := range []string{"out", "in"} {
+			want := out1
+			if dir == "in" {
+				want = in1
+			}
+			status, out, errText, err = codeRunRaw(text, "calls", "--of", h, "--direction", dir, "--limit", "1000")
+			if err != nil {
+				return err.Error()
+			}
+			if k := s.Kind; k == facts.Type || k == facts.TypeParam || k == facts.Field || k == facts.Variant || k == facts.Package {
+				if status != 1 || !strings.HasPrefix(errText, "NotCallable: ") {
+					return fmt.Sprintf("calls --of %s (a %s): status %d %q %q; want NotCallable", h, k, status, out, errText)
+				}
+				continue
+			}
+			var calls struct {
+				Hops []struct {
+					Depth int
+					Call  struct {
+						From, To, File string
+						Line, Column   int
+					}
+				}
+			}
+			if status != 0 || json.Unmarshal([]byte(out), &calls) != nil {
+				return fmt.Sprintf("calls --of %s --direction %s: status %d %q %q", h, dir, status, out, errText)
+			}
+			var got []string
+			for _, hop := range calls.Hops {
+				c := hop.Call
+				got = append(got, fmt.Sprintf("%s>%s %s:%d:%d", c.From, c.To, c.File, c.Line, c.Column))
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				return fmt.Sprintf("calls --of %s --direction %s:\n got %v\nwant %v", h, dir, got, want)
+			}
+		}
+		// The short name.
+		name := strings.TrimPrefix(h, pt.path+".")
+		status, out, errText, err = codeRunRaw(text, "symbol", name)
+		if err != nil {
+			return err.Error()
+		}
+		switch candidates := short[name]; {
+		case len(candidates) == 1:
+			if status != 0 || !strings.Contains(out, `"handle":"`+h+`"`) {
+				return fmt.Sprintf("symbol %s: status %d %q %q; want %s", name, status, out, errText, h)
+			}
+		default:
+			tagged, _ := json.Marshal(map[string]any{"_tag": "Ambiguous", "address": name, "candidates": candidates})
+			if status != 1 || out != "" || errText != "Ambiguous: "+string(tagged)+"\n" {
+				return fmt.Sprintf("symbol %s: status %d %q %q; want Ambiguous with %v", name, status, out, errText, candidates)
+			}
+		}
+		return ""
+	}); msg != "" {
+		fail("%s", msg)
 	}
 	reachAgrees(t, a, text, r, fail)
 	machinesAgree(t, a, text, fail)
@@ -322,6 +400,7 @@ func agreeOnProgram(t *testing.T, a stage0front.Analysis, r *rand.Rand, perPacka
 // (cmd/ergo/testdata/mutants.json).
 func machinesAgree(t *testing.T, a stage0front.Analysis, text string, fail func(string, ...any)) {
 	t.Helper()
+	ct := codeTablesOf(a)
 	pkgs := a.Packages()
 	for _, p := range pkgs {
 		if p.Package == nil {
@@ -436,7 +515,6 @@ func machinesAgree(t *testing.T, a stage0front.Analysis, text string, fail func(
 			continue
 		}
 		// The text of this package's machines: the tables with it as root.
-		ct := codeTablesOf(a)
 		ct.Root = p.Path
 		tables, err := json.Marshal(ct)
 		if err != nil {
@@ -888,36 +966,75 @@ func reachAgrees(t *testing.T, a stage0front.Analysis, text string, r *rand.Rand
 	for range min(3, len(all)) {
 		asked = append(asked, all[r.IntN(len(all))])
 	}
-	for _, k := range asked {
-		status, out, errText := codeRunOn(t, text, "reach", "--of", k, "--limit", "1000")
-		var page struct {
-			Kind    string
-			Reached []struct {
-				Function string
-				Chain    []struct {
-					File         string
-					Line, Column int
-				}
-			}
-			Discharges []struct {
+	type reachPage struct {
+		Kind    string
+		Reached []struct {
+			Function string
+			Chain    []struct {
 				File         string
 				Line, Column int
 			}
 		}
-		if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
-			fail("reach --of %s: status %d %q %q", k, status, out, errText)
+		Discharges []struct {
+			File         string
+			Line, Column int
 		}
+	}
+	pages := make([]reachPage, len(asked))
+	if msg := runParallelChecks(len(asked), func(i int) string {
+		k := asked[i]
+		status, out, errText, err := codeRunRaw(text, "reach", "--of", k, "--limit", "1000")
+		if err != nil {
+			return err.Error()
+		}
+		if status != 0 || json.Unmarshal([]byte(out), &pages[i]) != nil {
+			return fmt.Sprintf("reach --of %s: status %d %q %q", k, status, out, errText)
+		}
+		return ""
+	}); msg != "" {
+		fail("%s", msg)
+	}
+	type symQuery struct {
+		of, fn string
+	}
+	var symQueries []symQuery
+	symSeen := map[string]bool{}
+	for i, k := range asked {
+		for _, rc := range pages[i].Reached {
+			if !symSeen[rc.Function] {
+				symSeen[rc.Function] = true
+				symQueries = append(symQueries, symQuery{of: k, fn: rc.Function})
+			}
+		}
+	}
+	symResults := make([]string, len(symQueries))
+	if msg := runParallelChecks(len(symQueries), func(i int) string {
+		q := symQueries[i]
+		st, o, e, err := codeRunRaw(text, "symbol", q.fn)
+		if err != nil {
+			return err.Error()
+		}
+		var d struct {
+			File         string
+			Line, Column int
+		}
+		if st != 0 || json.Unmarshal([]byte(o), &d) != nil {
+			return fmt.Sprintf("reach --of %s: function %s: status %d %q %q", q.of, q.fn, st, o, e)
+		}
+		symResults[i] = fmt.Sprintf("%s:%d:%d", d.File, d.Line, d.Column)
+		return ""
+	}); msg != "" {
+		fail("%s", msg)
+	}
+	symPos := make(map[string]string, len(symQueries))
+	for i, q := range symQueries {
+		symPos[q.fn] = symResults[i]
+	}
+	for i, k := range asked {
+		page := pages[i]
 		var got, want []string
 		for _, rc := range page.Reached {
-			st, o, e := codeRunOn(t, text, "symbol", rc.Function)
-			var d struct {
-				File         string
-				Line, Column int
-			}
-			if st != 0 || json.Unmarshal([]byte(o), &d) != nil {
-				fail("reach --of %s: function %s: status %d %q %q", k, rc.Function, st, o, e)
-			}
-			fp := fmt.Sprintf("%s:%d:%d", d.File, d.Line, d.Column)
+			fp := symPos[rc.Function]
 			got = append(got, fp)
 			if len(rc.Chain) == 0 {
 				for _, c := range callsIn {
@@ -1022,5 +1139,57 @@ func TestCodeFailureText(t *testing.T) {
 	status, out, _ = codeRun(t, both, "symbol", "shop/stock.Broken")
 	if status != 0 || !strings.Contains(out, `"handle":"shop/stock.Broken"`) {
 		t.Errorf("ergo code symbol shop/stock.Broken: %d %q; want the declaration the checker resolved", status, out)
+	}
+}
+
+// TestCodeIndexScalesLinearly is the counted growth guard of std code's
+// IndexOf (std/code/index.ergo, internal/linked/code): on a single symbol
+// with n sites (n=200 vs n=2000), TotalAlloc grows at most 15x rather than
+// ~77x (quadratic slice clone+clip on every map-slice append). Mutant
+// code-index-sites-quadratic (cmd/ergo/testdata/mutants.json).
+func TestCodeIndexScalesLinearly(t *testing.T) {
+	measure := func(n int) uint64 {
+		sites := make([]codeSite, n)
+		for i := range n {
+			sites[i] = codeSite{Symbol: "p.F", Kind: "call", Package: "p", File: "a.ergo", Line: i + 1, Column: 1, In: "p.Main"}
+		}
+		tb := codeTables{
+			Revision: "r1",
+			Root:     "p",
+			Packages: []codePackage{{
+				Path:      "p",
+				Complete:  true,
+				Decls:     []codeDecl{{Handle: "p.F", Kind: "func", Name: "F", Package: "p", Exported: true, File: "a.ergo", Line: 1, Column: 1}},
+				Sites:     sites,
+				Contracts: []codeContract{},
+				Calls:     []codeCall{},
+				Needs:     []codeNeed{},
+				Fails:     []codeFailing{},
+				Machines:  []codeMachine{},
+			}},
+		}
+		raw, err := json.Marshal(tb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		st, _, e := codeRunOn(t, text, "symbol", "p.F")
+		if st != 0 {
+			t.Fatalf("warmup symbol p.F: status %d %s", st, e)
+		}
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		st, _, e = codeRunOn(t, text, "symbol", "p.F")
+		runtime.ReadMemStats(&after)
+		if st != 0 {
+			t.Fatalf("symbol p.F: status %d %s", st, e)
+		}
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	small := measure(200)
+	large := measure(2000)
+	if large > small*15 {
+		t.Fatalf("IndexOf allocated %d bytes at n=2000 vs %d at n=200 (ratio %.1fx > 15x)", large, small, float64(large)/float64(small))
 	}
 }
