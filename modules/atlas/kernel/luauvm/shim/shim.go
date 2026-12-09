@@ -1,0 +1,147 @@
+//go:build cgo
+
+// Package shim is the kernel worker's one Luau VM, behind the session
+// entries of internal/experimental/kernelprobe/native/include/kp_abi.h. It is
+// transport only: each function hands its arguments to the C ABI and returns
+// the stop the ABI reports, as the ABI's JSON text. What a stop means is
+// decided by the worker's Ergo package (modules/atlas/kernel/worker); package
+// kernel/luauvm binds these functions and reads the stops.
+//
+// The static library (libluau_c.a, built by
+// internal/experimental/kernelprobe/native/build_worker.sh) is linked by the
+// build through CGO_LDFLAGS, so this file names no path to it.
+package shim
+
+/*
+#cgo CFLAGS: -I${SRCDIR}/../../../../../internal/experimental/kernelprobe/native/include
+#include <stdlib.h>
+#include <string.h>
+#include "kp_abi.h"
+
+// kpw_dup is a NUL-terminated copy of a Go string the caller frees: the Go
+// side passes strings as they are, so it needs no package unsafe.
+static char* kpw_dup(_GoString_ s) {
+	size_t n = _GoStringLen(s);
+	char* p = (char*)malloc(n + 1);
+	if (p) {
+		memcpy(p, _GoStringPtr(s), n);
+		p[n] = 0;
+	}
+	return p;
+}
+
+static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed) {
+	char* i = kpw_dup(id);
+	kp_session* s = kp_session_new(i, clock, seed);
+	free(i);
+	return s;
+}
+
+static char* kpw_start(kp_session* s, _GoString_ cell, _GoString_ code) {
+	char* c = kpw_dup(cell);
+	char* k = kpw_dup(code);
+	char* r = kp_cell_start(s, c, k);
+	free(c);
+	free(k);
+	return r;
+}
+
+static void kpw_settle(kp_session* s, int64_t call, int ok, _GoString_ value) {
+	char* v = kpw_dup(value);
+	kp_cell_settle(s, call, ok, v);
+	free(v);
+}
+
+static char* kpw_resume(kp_session* s, _GoString_ cell) {
+	char* c = kpw_dup(cell);
+	char* r = kp_cell_resume(s, c);
+	free(c);
+	return r;
+}
+
+static char* kpw_cut(kp_session* s, _GoString_ cell) {
+	char* c = kpw_dup(cell);
+	char* r = kp_cell_cut(s, c);
+	free(c);
+	return r;
+}
+*/
+import "C"
+
+// session is the process's one VM; Open makes it.
+var session *C.kp_session
+
+// noSession is the stop of a cell call before Open.
+const noSession = `{"state":"refused","output":[]}`
+
+func take(p *C.char) string {
+	if p == nil {
+		return noSession
+	}
+	defer C.kp_free(p)
+	return C.GoString(p)
+}
+
+// Open makes the process's VM for the session, its clock and its seed; an
+// open VM is closed first.
+//
+//ergo:wait none
+func Open(id string, clock int64, seed int64) {
+	Close()
+	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed))
+}
+
+// Start compiles code as the cell's chunk and runs it until it stops.
+//
+//ergo:wait none
+func Start(cell string, code string) string {
+	if session == nil {
+		return noSession
+	}
+	return take(C.kpw_start(session, cell, code))
+}
+
+// Settle records call n's result (ok, value a JSON text) or its error (value
+// a JSON string) without running anything.
+//
+//ergo:wait none
+func Settle(n int64, ok bool, value string) {
+	if session == nil {
+		return
+	}
+	flag := C.int(0)
+	if ok {
+		flag = 1
+	}
+	C.kpw_settle(session, C.int64_t(n), flag, value)
+}
+
+// Resume runs the cell, which waits on its calls, until it stops again.
+//
+//ergo:wait none
+func Resume(cell string) string {
+	if session == nil {
+		return noSession
+	}
+	return take(C.kpw_resume(session, cell))
+}
+
+// Cut drops the cell: its coroutine is never resumed.
+//
+//ergo:wait none
+func Cut(cell string) string {
+	if session == nil {
+		return noSession
+	}
+	return take(C.kpw_cut(session, cell))
+}
+
+// Close frees the VM.
+//
+//ergo:wait none
+func Close() {
+	if session != nil {
+		C.kp_session_free(session)
+		session = nil
+	}
+}

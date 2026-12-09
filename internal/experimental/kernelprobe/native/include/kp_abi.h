@@ -27,6 +27,28 @@ char* kp_cut(kp_engine* e, const char* reason);
 void kp_kill(kp_engine* e);
 void kp_free(char* s);
 
+// The session entries: one VM held for a process, a cell is a coroutine of
+// it, and a host call never re-enters the host. A cell starts calls (each a
+// number of the session) and waits on them by yielding. kp_cell_start and
+// kp_cell_resume run a cell until it stops and return how, as JSON the caller
+// frees with kp_free:
+//   {"state":"ended","status":"ok","value":V,"bindings":[NAME...],"output":[TEXT...]}
+//   {"state":"ended","status":"error","message":M,"bindings":[...],"output":[...]}
+//   {"state":"waiting","calls":[{"n":N,"name":TOOL,"args":ARGS,"mode":"await"|"start"}...],"output":[...]}
+//   {"state":"cut"|"unknown"|"refused","output":[]}
+// "calls" are the calls the cell started since it last stopped; "bindings" the
+// globals the cell wrote. kp_cell_settle records call n's result (ok) or its
+// error (value a JSON string) without running anything; the next resume of
+// the call's cell sees it.
+typedef struct kp_session kp_session;
+
+kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed);
+void kp_session_free(kp_session* s);
+char* kp_cell_start(kp_session* s, const char* cell, const char* code);
+void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json);
+char* kp_cell_resume(kp_session* s, const char* cell);
+char* kp_cell_cut(kp_session* s, const char* cell);
+
 #ifdef __cplusplus
 }
 #endif

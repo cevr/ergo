@@ -1,0 +1,20 @@
+// atlas-kernel is the kernel worker: one process per session holding one Luau
+// VM across cells, speaking the line-JSON frames of the kernel worker
+// contract on standard input and output (package kernel/worker holds the
+// frames and every decision); standard error is for a person. A host call
+// never blocks the worker: the cell waits in the VM while the worker reads
+// the next frame. This binary is the one place that chooses the VM: Luau,
+// package kernel/luauvm.
+//
+// Build: internal/experimental/kernelprobe/native/build_worker.sh OUT.
+
+import github.com/cevr/ergo/modules/atlas/kernel/luauvm
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import io
+import os
+
+func main() needs io.Console | os.Ambient | go.Foreign {
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New() } {
+		worker.Serve()
+	}
+}

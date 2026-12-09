@@ -1,0 +1,150 @@
+import json
+import option
+import strconv
+import strings
+import sync
+
+// VM is the one Luau VM the worker drives: the contract it needs, which a
+// package named after the VM provides (kernel/luauvm) and a binary binds. A
+// cell runs until it stops: it ended, or it waits on host calls it started
+// (each numbered by the VM). Settle records a call's result without running
+// anything; Resume runs the cell again. Nothing a cell observes comes from
+// outside these operations.
+type VM {
+	// Open makes the session's VM with its clock and its random seed.
+	Open(session string, clock int64, seed int64),
+	// Start compiles code as the cell's chunk and runs it until it stops.
+	Start(cell string, code string) Stop,
+	// Settle records call n's value (ok) or its error message (a json.Str).
+	Settle(n int, ok bool, value json.Value),
+	// Resume runs a cell that waits on its calls until it stops again.
+	Resume(cell string) Stop,
+	// Cut drops the cell: it is never resumed.
+	Cut(cell string),
+	// Close frees the VM.
+	Close(),
+
+	// AResumeOfAnUnknownCellIsAFault: a cell the VM never started, or one
+	// it was told to cut, neither ends nor calls when it is resumed.
+	law AResumeOfAnUnknownCellIsAFault(k int where 0 <= k && k <= 3) {
+		let cell = "c" + strconv.Itoa(k)
+		let before = isFault(Resume(cell))
+		let _ = Start(cell, "call t")
+		Cut(cell)
+		before && isFault(Resume(cell))
+	},
+}
+
+// Stop is how a cell stopped and the text it printed before.
+type Stop { Output []string, How Stopped }
+
+// Stopped is how a cell stopped in the VM: it ended with a value or an
+// error message (with the globals it wrote), or it waits on its calls (with
+// the calls it started since it last stopped); Fault is any other answer
+// (the VM has no such cell, or refused).
+type Stopped = StopEnded{Value json.Value, Bindings []string} | StopFailed{Message string, Bindings []string} | StopWaiting{Calls []VMCall} | StopFault{State string}
+
+// VMCall is a host call a cell started: the VM's number for it, the tool, its
+// arguments, and whether the cell awaited it at once ("await") or holds its
+// handle ("start").
+type VMCall { N int, Name string, Args json.Value, Mode string }
+
+func isFault(st Stop) bool {
+	match st.How {
+	case StopFault:
+		true
+	case StopEnded, StopFailed, StopWaiting:
+		false
+	}
+}
+
+// Scripted is a VM for the laws, whose cell language is one statement:
+// "call NAME" awaits a call of NAME and ends on its value, "start NAME K"
+// starts K calls of NAME and ends on their count once all settle, "fail M"
+// fails with M, "set NAME" binds NAME and ends on null; any other code ends
+// on itself as a string.
+type Scripted {
+	Next  sync.Ref[int],
+	Cells sync.Ref[Map[string, []int]],
+	Done  sync.Ref[Map[int, (bool, json.Value)]],
+} implements VM
+
+// NewScripted is a scripted VM with no cell.
+func NewScripted() Scripted {
+	Scripted{Next: sync.NewRef(0), Cells: sync.NewRef(Map[string, []int]{}), Done: sync.NewRef(Map[int, (bool, json.Value)]{})}
+}
+
+func Open(_ Scripted, _ string, _ int64, _ int64) {}
+
+func Start(v Scripted, cell string, code string) Stop {
+	let words = strings.Fields(code)
+	if words.Len() == 2 && words[0] == "call" {
+		return v.begin(cell, words[1], 1, "await")
+	}
+	if words.Len() == 3 && words[0] == "start" {
+		let k = strconv.Atoi(words[2]) catch {
+		case _:
+			1
+		}
+		return v.begin(cell, words[1], k, "start")
+	}
+	if words.Len() == 2 && words[0] == "fail" {
+		return Stop{Output: []string{}, How: StopFailed{Message: words[1], Bindings: []string{}}}
+	}
+	if words.Len() == 2 && words[0] == "set" {
+		return Stop{Output: []string{}, How: StopEnded{Value: json.Null, Bindings: []string{words[1]}}}
+	}
+	Stop{Output: []string{}, How: StopEnded{Value: json.Str{Value: code}, Bindings: []string{}}}
+}
+
+func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
+	let mut calls = []VMCall{}
+	let mut ns = []int{}
+	for _ in 0..k {
+		let n = v.Next.Get() + 1
+		v.Next.Set(n)
+		ns = ns.Append(n)
+		calls = calls.Append(VMCall{N: n, Name: tool, Args: json.Null, Mode: mode})
+	}
+	v.Cells.Set(v.Cells.Get().Put(cell, ns))
+	Stop{Output: []string{}, How: StopWaiting{Calls: calls}}
+}
+
+func Settle(v Scripted, n int, ok bool, value json.Value) {
+	v.Done.Set(v.Done.Get().Put(n, (ok, value)))
+}
+
+func Resume(v Scripted, cell string) Stop {
+	match v.Cells.Get().Get(cell) {
+	case option.Some[[]int] as ns:
+		let done = v.Done.Get()
+		let mut last json.Value = json.Null
+		for n in ns.Value {
+			match done.Get(n) {
+			case option.Some[(bool, json.Value)] as r:
+				let (ok, value) = r.Value
+				if !ok {
+					v.Cells.Set(v.Cells.Get().Delete(cell))
+					return Stop{Output: []string{}, How: StopFailed{Message: text(value), Bindings: []string{}}}
+				}
+				last = value
+			case option.None:
+				return Stop{Output: []string{}, How: StopWaiting{Calls: []VMCall{}}}
+			}
+		}
+		v.Cells.Set(v.Cells.Get().Delete(cell))
+		if ns.Value.Len() == 1 {
+			return Stop{Output: []string{}, How: StopEnded{Value: last, Bindings: []string{}}}
+		}
+		let count json.Value = json.IntNumber(int64(ns.Value.Len()))
+		Stop{Output: []string{}, How: StopEnded{Value: count, Bindings: []string{}}}
+	case option.None:
+		Stop{Output: []string{}, How: StopFault{State: "unknown"}}
+	}
+}
+
+func Cut(v Scripted, cell string) {
+	v.Cells.Set(v.Cells.Get().Delete(cell))
+}
+
+func Close(_ Scripted) {}

@@ -4851,6 +4851,102 @@
       "killers": [
         "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
       ]
+    },
+    {
+      "name": "atlas-kernel-worker-call-ends-the-cell",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\temit(n, frames, cell, CallOut{ID: callID(n.Calls), Name: c.Name, Args: c.Args, Mode: c.Mode})\n",
+      "to": "\temit(dropCell(n, cell), frames, cell, Ended{Ok: true, Value: c.Args, Bindings: []string{}, Lost: []string{}})\n",
+      "rule": "A cell that calls one of its tools writes the call frame and stays open; its end is written only after the call's result.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACallIsWrittenBeforeTheCellCanEnd"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACallIsWrittenBeforeTheCellCanEnd"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-unknown-result-answers",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tcase option.None:\n\t\t\t(s, []Frame{}, false)\n",
+      "to": "\t\tcase option.None:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"call\", Message: \"unknown call\"})\n\t\t\t(n, out, false)\n",
+      "rule": "A result for a call that is not open writes no frame and changes no state.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AResultForAnUnknownCallChangesNothing"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AResultForAnUnknownCallChangesNothing"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-cut-drops-every-call",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tn.Open = maps.Filter(s.Open, func(_ int, c OpenCall) bool { c.Cell != cell })\n",
+      "to": "\tn.Open = Map[int, OpenCall]{}\n",
+      "rule": "A cut ends exactly the cell it names: the other cells' open calls stay open.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACutEndsExactlyTheCellItNames"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACutEndsExactlyTheCellItNames"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-unlisted-call-leaves",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\tif !slices.Contains(tools, c.Name) {\n",
+      "to": "\t\t\tif false && !slices.Contains(tools, c.Name) {\n",
+      "rule": "A call to a tool the cell's listing lacks never leaves as a call frame.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACallIsOnlyForAListedTool"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACallIsOnlyForAListedTool"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-refusal-skips-a-number",
+      "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: b.Reason})\n",
+      "to": "\t\tlet (n, out) = emit(State{..s, Seq: s.Seq + 1}, []Frame{}, \"\", Refused{Kind: \"frame\", Message: b.Reason})\n",
+      "rule": "The worker's frames are numbered 1, 2, 3, ... with no gap, an error frame included.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AFrameNumberNeverSkips"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AFrameNumberNeverSkips"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-open-skips-ready",
+      "origin": "ATLAS-KERNEL-WORKER-READY-FRAME",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n2, out) = emit(n, []Frame{}, \"\", Ready{Session: o.Session})\n\t\t(n2, out, false)\n",
+      "to": "\t\t(n, []Frame{}, false)\n",
+      "rule": "The first open is answered with ready before any other frame, seq 1, carrying the session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
+      ]
     }
   ]
 }

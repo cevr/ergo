@@ -1,0 +1,460 @@
+import io
+import json
+import maps
+import option
+import slices
+import strconv
+
+// MaxOpenCalls is how many calls may wait unanswered at once, across the
+// session's cells (the contract's MAX_PENDING_CALLS); a call started past it
+// waits in the worker's queue and leaves when an answer frees a place.
+func MaxOpenCalls() int { 32 }
+
+// State is what the worker knows between frames: whether a session is open,
+// the last sequence number it wrote, how many calls it has named, the open
+// calls by number (call ID "k<number>"; a table, so results may come in any
+// order), the calls waiting for a place, and the open cells with the tools
+// each may call.
+type State {
+	Opened bool,
+	Seq    int,
+	Calls  int,
+	Open   Map[int, OpenCall],
+	Queue  []Pending,
+	Cells  Map[string, []string],
+}
+
+// OpenCall is an open call's cell and the VM's number for it.
+type OpenCall { Cell string, N int }
+
+// Pending is a call a cell started that has not left yet.
+type Pending { Cell string, Call VMCall }
+
+// NewState is the worker before its first frame.
+func NewState() State {
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}}
+}
+
+// Serve answers the host's frames on standard input until close or the end
+// of the input, writing each frame on standard output.
+func Serve() needs io.Stdin | io.Stdout | VM {
+	let mut s = NewState()
+	for line in io.Stdin.Lines() {
+		let (n, out, quit) = OnHost(s, ReadHost(line))
+		for f in out {
+			io.Stdout.Println(Line(f))
+		}
+		s = n
+		if quit {
+			break
+		}
+	}
+	VM.Close()
+}
+
+// OnHost is the worker's answer to one host frame: its next state, the
+// frames it writes, and whether the host let it go.
+func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
+	match f {
+	case BadFrame as b:
+		let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: b.Reason})
+		(n, out, false)
+	case OpenFrame as o:
+		if s.Opened {
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: "a session is open"})
+			return (n, out, false)
+		}
+		if s.Seq != 0 {
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "a frame preceded open"})
+			return (n, out, false)
+		}
+		VM.Open(o.Session, o.Clock, o.Seed)
+		let mut n = s
+		n.Opened = true
+		let (n2, out) = emit(n, []Frame{}, "", Ready{Session: o.Session})
+		(n2, out, false)
+	case EvalFrame as e:
+		if !s.Opened {
+			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "session", Message: "no session is open"})
+			return (n, out, false)
+		}
+		if isOpenCell(s, e.Cell) {
+			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "cell", Message: "the cell is open"})
+			return (n, out, false)
+		}
+		let mut n = s
+		n.Cells = s.Cells.Put(e.Cell, e.Tools)
+		let (n2, out) = emit(n, []Frame{}, e.Cell, Started)
+		let (n3, out2) = onStop(n2, out, e.Cell, VM.Start(e.Cell, e.Code))
+		(n3, out2, false)
+	case ResultFrame as r:
+		let k = callNumber(r.Call)
+		match s.Open.Get(k) {
+		case option.Some[OpenCall] as oc:
+			let mut n = s
+			n.Open = s.Open.Delete(k)
+			let (n2, out) = emit(n, []Frame{}, oc.Value.Cell, Settled{ID: r.Call})
+			if r.Ok {
+				VM.Settle(oc.Value.N, true, r.Value)
+			} else {
+				VM.Settle(oc.Value.N, false, json.Str{Value: r.Error})
+			}
+			let (n3, out2) = refill(n2, out)
+			let (n4, out3) = onStop(n3, out2, oc.Value.Cell, VM.Resume(oc.Value.Cell))
+			(n4, out3, false)
+		case option.None:
+			(s, []Frame{}, false)
+		}
+	case CutFrame as c:
+		if !s.Opened {
+			let (n, out) = emit(s, []Frame{}, c.Cell, Refused{Kind: "session", Message: "no session is open"})
+			return (n, out, false)
+		}
+		let open = openOf(s, c.Cell)
+		let mut n = s
+		if isOpenCell(s, c.Cell) {
+			VM.Cut(c.Cell)
+			n = dropCell(s, c.Cell)
+		}
+		let (n2, out) = emit(n, []Frame{}, c.Cell, CutOut{Open: open})
+		(n2, out, false)
+	case CloseFrame:
+		(s, []Frame{}, true)
+	}
+}
+
+// onStop answers how a cell stopped: the text it printed, then its end, or
+// the calls it started. A call to a tool not in the cell's listing never
+// leaves: it is settled at once with the refusal as an error the cell can
+// catch, and the cell runs on. A call leaves while fewer than MaxOpenCalls
+// are open, else it waits in the queue.
+func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) needs VM {
+	let mut n = s
+	let mut out = frames
+	for t in st.Output {
+		let (n2, o2) = emit(n, out, cell, Output{Text: t})
+		n = n2
+		out = o2
+	}
+	match st.How {
+	case StopWaiting as w:
+		let tools = maps.GetOr(n.Cells, cell, []string{})
+		let mut refused = false
+		let mut sent = false
+		for c in w.Calls {
+			if !slices.Contains(tools, c.Name) {
+				VM.Settle(c.N, false, json.Str{Value: "tools." + c.Name + " is not a tool here"})
+				refused = true
+			} else if n.Open.Len() < MaxOpenCalls() && n.Queue.Len() == 0 {
+				let (n2, o2) = send(n, out, cell, c)
+				n = n2
+				out = o2
+				sent = true
+			} else {
+				n.Queue = n.Queue.Append(Pending{Cell: cell, Call: c})
+			}
+		}
+		if sent {
+			let (n2, o2) = emit(n, out, cell, Yielded{Open: openIDs(n)})
+			n = n2
+			out = o2
+		}
+		if refused {
+			return onStop(n, out, cell, VM.Resume(cell))
+		}
+		(n, out)
+	case StopEnded as e:
+		emit(dropCell(n, cell), out, cell, Ended{Ok: true, Value: e.Value, Bindings: e.Bindings, Lost: []string{}})
+	case StopFailed as e:
+		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Bindings: e.Bindings, Lost: []string{}})
+	case StopFault as f:
+		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Bindings: []string{}, Lost: []string{}})
+	}
+}
+
+// send names the call, opens it and writes its frame.
+func send(s State, frames []Frame, cell string, c VMCall) (State, []Frame) {
+	let mut n = s
+	n.Calls = s.Calls + 1
+	n.Open = s.Open.Put(n.Calls, OpenCall{Cell: cell, N: c.N})
+	emit(n, frames, cell, CallOut{ID: callID(n.Calls), Name: c.Name, Args: c.Args, Mode: c.Mode})
+}
+
+// refill sends queued calls, oldest first, while there is a place.
+func refill(s State, frames []Frame) (State, []Frame) {
+	let mut n = s
+	let mut out = frames
+	for n.Queue.Len() > 0 && n.Open.Len() < MaxOpenCalls() {
+		let p = n.Queue[0]
+		n.Queue = slices.Slice(n.Queue, 1, n.Queue.Len())
+		let (n2, o2) = send(n, out, p.Cell, p.Call)
+		n = n2
+		out = o2
+	}
+	(n, out)
+}
+
+// dropCell forgets the cell, its open calls and its queued calls.
+func dropCell(s State, cell string) State {
+	let mut n = s
+	n.Cells = s.Cells.Delete(cell)
+	n.Open = maps.Filter(s.Open, func(_ int, c OpenCall) bool { c.Cell != cell })
+	let mut queue = []Pending{}
+	for p in s.Queue {
+		if p.Cell != cell {
+			queue = queue.Append(p)
+		}
+	}
+	n.Queue = queue
+	n
+}
+
+// emit appends the next frame of the process: the sequence number is the
+// state's, so frames are numbered without a gap in the order written.
+func emit(s State, out []Frame, cell string, e Event) (State, []Frame) {
+	let mut n = s
+	n.Seq = s.Seq + 1
+	(n, out.Append(Frame{Seq: n.Seq, Cell: cell, Event: e}))
+}
+
+func isOpenCell(s State, cell string) bool {
+	match s.Cells.Get(cell) {
+	case option.Some[[]string]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func callID(k int) string { "k" + strconv.Itoa(k) }
+
+// callNumber is the number of a call ID, or 0 for an ID the worker never gave.
+func callNumber(id string) int {
+	if id.Len() < 2 || id[0] != 'k' {
+		return 0
+	}
+	strconv.Atoi(id[1:]) catch {
+	case _:
+		0
+	}
+}
+
+// openIDs is every open call's ID, in the order they left.
+func openIDs(s State) []string {
+	let mut out = []string{}
+	for k in slices.Sorted(maps.Keys(s.Open)) {
+		out = out.Append(callID(k))
+	}
+	out
+}
+
+// openOf is the IDs of the cell's open calls, in the order they left.
+func openOf(s State, cell string) []string {
+	let mut out = []string{}
+	for k in slices.Sorted(maps.Keys(s.Open)) {
+		if maps.GetOr(s.Open, k, OpenCall{Cell: "", N: 0}).Cell == cell {
+			out = out.Append(callID(k))
+		}
+	}
+	out
+}
+
+// ACallIsWrittenBeforeTheCellCanEnd: a cell that calls one of its tools
+// writes the call frame and stays open: no end is written until the call's
+// result comes back, and then the call settles and the cell ends on it.
+law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
+	with context { VM: NewScripted() } {
+		let tool = "t" + strconv.Itoa(k)
+		let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + tool, Tools: []string{"x", tool}})
+		let id = callOf(f1, "c")
+		let waits = id != "" && !endsIn(f1, "c") && isOpenCell(s1, "c")
+		let value json.Value = json.IntNumber(int64(v))
+		let (s2, f2) = feed(s1, ResultFrame{Call: id, Ok: true, Value: value, Error: ""})
+		waits && f2.Len() == 2 && f2[0].Seq > f1[f1.Len()-1].Seq && Line(f2[1]) == Line(Frame{Seq: f2[1].Seq, Cell: "c", Event: Ended{Ok: true, Value: value, Bindings: []string{}, Lost: []string{}}}) && !isOpenCell(s2, "c")
+	}
+}
+
+// ACallIsOnlyForAListedTool: a call to a tool the cell's listing lacks never
+// leaves as a call frame: the cell sees it fail, and ends.
+law ACallIsOnlyForAListedTool(k int where 0 <= k && k <= 3) {
+	with context { VM: NewScripted() } {
+		let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call t" + strconv.Itoa(k), Tools: []string{"echo"}})
+		callOf(f1, "c") == "" && endsIn(f1, "c") && s1.Open.Len() == 0
+	}
+}
+
+// AResultForAnUnknownCallChangesNothing: a result whose call is not open (it
+// never was, or its cell was cut) writes no frame and leaves the state as
+// it was.
+law AResultForAnUnknownCallChangesNothing(k int where 0 <= k && k <= 5, ok bool) {
+	with context { VM: NewScripted() } {
+		let (s1, _) = feed(opened(), EvalFrame{Cell: "c", Code: "call t", Tools: []string{"t"}})
+		let unknown = if k%2 == 0 { "k" + strconv.Itoa(k+2) } else { "x" + strconv.Itoa(k) }
+		let (s2, f2) = feed(s1, ResultFrame{Call: unknown, Ok: ok, Value: json.Null, Error: "e"})
+		f2.Len() == 0 && sameState(s1, s2)
+	}
+}
+
+// ACutEndsExactlyTheCellItNames: of two cells each waiting on a call, a cut
+// of one writes that cell's cut, naming its open call, and nothing else; its
+// call's result is then dropped, and the other cell's result still ends the
+// other cell.
+law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
+	with context { VM: NewScripted() } {
+		let (sa, fa) = feed(opened(), EvalFrame{Cell: "a", Code: "call t", Tools: []string{"t"}})
+		let (sb, fb) = feed(sa, EvalFrame{Cell: "b", Code: "call t", Tools: []string{"t"}})
+		let cut = if which == 0 { "a" } else { "b" }
+		let other = if which == 0 { "b" } else { "a" }
+		let cutCall = if which == 0 { callOf(fa, "a") } else { callOf(fb, "b") }
+		let otherCall = if which == 0 { callOf(fb, "b") } else { callOf(fa, "a") }
+		let (s1, f1) = feed(sb, CutFrame{Cell: cut, Reason: "waiting"})
+		let one = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: f1[0].Seq, Cell: cut, Event: CutOut{Open: []string{cutCall}}})
+		let (s2, f2) = feed(s1, ResultFrame{Call: cutCall, Ok: true, Value: json.Null, Error: ""})
+		let (s3, f3) = feed(s2, ResultFrame{Call: otherCall, Ok: true, Value: json.Null, Error: ""})
+		one && f2.Len() == 0 && sameState(s1, s2) && endsIn(f3, other) && !endsIn(f3, cut) && !isOpenCell(s3, other)
+	}
+}
+
+// AnOpenAnswersWithReadyFirst: the first open writes ready with seq 1 and the
+// session; no frame may precede it, and a second open or a frame before open
+// writes a refusal and no ready.
+law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0 <= before && before <= 2) {
+	with context { VM: NewScripted() } {
+		let sess = "s" + strconv.Itoa(k)
+		let (s1, f1) = feed(NewState(), OpenFrame{Session: sess, Clock: 0, Seed: 1})
+		let first = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: 1, Cell: "", Event: Ready{Session: sess}}) && s1.Opened && s1.Seq == 1
+		let (_, f2) = feed(s1, OpenFrame{Session: sess + "-again", Clock: 0, Seed: 1})
+		let second = f2.Len() == 1 && f2[0].Seq == 2 && isRefusal(f2[0])
+		let pre = match before {
+		case 0:
+			BadFrame{Reason: "bad"}
+		case 1:
+			EvalFrame{Cell: "c", Code: "1", Tools: []string{}}
+		case _:
+			CutFrame{Cell: "c", Reason: "waiting"}
+		}
+		let (sp, fp) = feed(NewState(), pre)
+		let (sp2, fp2) = feed(sp, OpenFrame{Session: sess, Clock: 0, Seed: 1})
+		let refused = fp.Len() == 1 && isRefusal(fp[0]) && fp2.Len() == 1 && isRefusal(fp2[0]) && !sp2.Opened
+		first && second && refused
+	}
+}
+
+// AFrameNumberNeverSkips: whatever the host sends (lines that are no frame,
+// cells that call, end or fail, results, cuts), the frames the worker writes
+// are numbered 1, 2, 3, ... with no gap.
+law AFrameNumberNeverSkips(picks []int) {
+	with context { VM: NewScripted() } {
+		let (s0, f0) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1})
+		let mut s = s0
+		let mut want = 1
+		for f in f0 {
+			if f.Seq != want {
+				return false
+			}
+			want = want + 1
+		}
+		for p in picks {
+			let (n, out) = feed(s, pickFrame(p))
+			for f in out {
+				if f.Seq != want {
+					return false
+				}
+				want = want + 1
+			}
+			s = n
+		}
+		true
+	}
+}
+
+func pickFrame(p int) HostFrame {
+	let k = if p < 0 { -(p + 1) } else { p }
+	let cell = "c" + strconv.Itoa(k%3)
+	match k % 7 {
+	case 0:
+		BadFrame{Reason: "not a frame"}
+	case 1:
+		EvalFrame{Cell: cell, Code: "call t", Tools: []string{"t"}}
+	case 2:
+		EvalFrame{Cell: cell, Code: "start t 3", Tools: []string{"t"}}
+	case 3:
+		EvalFrame{Cell: cell, Code: "fail boom", Tools: []string{}}
+	case 4:
+		ResultFrame{Call: callID(k%5 + 1), Ok: k%2 == 0, Value: json.Null, Error: "e"}
+	case 5:
+		CutFrame{Cell: cell, Reason: "waiting"}
+	case _:
+		EvalFrame{Cell: cell, Code: "call missing", Tools: []string{"t"}}
+	}
+}
+
+// opened is the worker after an open frame.
+func opened() State needs VM {
+	let (s, _) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1})
+	s
+}
+
+func feed(s State, f HostFrame) (State, []Frame) needs VM {
+	let (n, out, _) = OnHost(s, f)
+	(n, out)
+}
+
+func isRefusal(f Frame) bool {
+	match f.Event {
+	case Refused:
+		true
+	case Ready, Started, Output, CallOut, Settled, Yielded, Ended, CutOut:
+		false
+	}
+}
+
+// callOf is the ID of the first call frame of cell in frames, or "".
+func callOf(frames []Frame, cell string) string {
+	for f in frames {
+		match f.Event {
+		case CallOut as c:
+			if f.Cell == cell {
+				return c.ID
+			}
+		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		}
+	}
+	""
+}
+
+// endsIn reports whether frames end cell.
+func endsIn(frames []Frame, cell string) bool {
+	for f in frames {
+		let end = match f.Event {
+		case Ended:
+			true
+		case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			false
+		}
+		if end && f.Cell == cell {
+			return true
+		}
+	}
+	false
+}
+
+// sameState reports whether a and b hold the same session, numbers, open
+// calls, queue and open cells.
+func sameState(a State, b State) bool {
+	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() {
+		return false
+	}
+	for k in maps.Keys(a.Open) {
+		let none = OpenCall{Cell: "?", N: -1}
+		if maps.GetOr(a.Open, k, none) != maps.GetOr(b.Open, k, none) {
+			return false
+		}
+	}
+	for cell in maps.Keys(a.Cells) {
+		if !isOpenCell(b, cell) || !slices.Equal(maps.GetOr(a.Cells, cell, []string{}), maps.GetOr(b.Cells, cell, []string{})) {
+			return false
+		}
+	}
+	true
+}
