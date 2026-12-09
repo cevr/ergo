@@ -63,7 +63,7 @@ func TestLedgerSharedCommandsMerge(t *testing.T) {
 	if !slices.Equal(redeclared, []string{"residue"}) {
 		t.Errorf("redeclared = %v; want [residue]", redeclared)
 	}
-	if _, err := loadSharedCommands(t.TempDir()); err == nil {
-		t.Errorf("missing shared table: err = nil; want an error")
+	if shared, err := loadSharedCommands(t.TempDir()); err != nil || len(shared) != 0 {
+		t.Errorf("missing shared table: shared = %v, err = %v; want empty, no error", shared, err)
 	}
 }

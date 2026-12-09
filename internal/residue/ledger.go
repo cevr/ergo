@@ -83,12 +83,15 @@ type ledgerFile struct {
 
 // loadSharedCommands reads the shared command table at
 // scripts/mutants/commands.json under root (scripts/mutants loadSharedCommands):
-// the one definition of the commands ledgers share. Missing or malformed is
-// an error: this checker runs against a whole checkout, so the table is part
-// of the contract it judges.
+// the one definition of the commands ledgers share. A tree without the
+// table (a test fixture's root) has no shared commands, and its command
+// rows then fail as missing commands; a malformed table is an error.
 func loadSharedCommands(root string) (map[string][]string, error) {
 	path := filepath.Join(root, "scripts", "mutants", "commands.json")
 	data, err := readFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

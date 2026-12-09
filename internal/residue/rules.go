@@ -27,7 +27,7 @@ var Rules = []Rule{
 	{Name: "GlossaryHasNoWireConstruct", Check: GlossaryHasNoWireConstruct, Inputs: []string{"GLOSSARY.md"}},
 	{Name: "GoModulesAgreeOnTheToolchain", Check: GoModulesAgreeOnTheToolchain, Inputs: []string{"go.mod", "*/go.mod"}},
 	{Name: "GobindStdBuildIsFullTier", Check: GobindStdBuildIsFullTier, Inputs: []string{"internal/gobind/"}},
-	{Name: "LedgerEditsApplyOnce", Check: LedgerEditsApplyOnce, Inputs: []string{"*testdata/mutants.json", "*_test.go", "*.ergo", "*ergo.mod", "*Makefile", td("ledger-drift.txt")}, Named: ledgerNamed},
+	{Name: "LedgerEditsApplyOnce", Check: LedgerEditsApplyOnce, Inputs: []string{"*testdata/mutants.json", "*_test.go", "*.ergo", "*ergo.mod", "*Makefile", td("ledger-drift.txt"), "scripts/mutants/commands.json"}, Named: ledgerNamed},
 	{Name: "LintRulesReadNoSpelling", Check: LintRulesReadNoSpelling, Inputs: []string{"internal/stage0/lint/"}},
 	{Name: "LoweringKeysOnNoStdName", Check: LoweringKeysOnNoStdName, Inputs: []string{"internal/stage0/lower/*.go", "!*_test.go", td("std-names.txt"), td("prelude-unions.txt")}},
 	{Name: "LoweringNamesNoPreludeUnion", Check: LoweringNamesNoPreludeUnion, Inputs: []string{"internal/stage0/lower/*.go", "internal/stage0/check/*.go", "internal/stage0/eval/*.go", "toolchain/ir/*.go", "!*_test.go", td("prelude-unions.txt")}},
