@@ -1,0 +1,182 @@
+import option
+import slices
+import sync
+
+// PathConflict refuses a claim or expansion of path: another open unit holds it, and Holder names that unit.
+type PathConflict {
+	Path      string,
+	Holder    string,
+	Requester string,
+}
+
+// ExpandedClaim is a unit's claim after an expansion: the path just taken and every path the unit now holds, sorted.
+type ExpandedClaim {
+	Unit  string,
+	Path  string,
+	Paths []string,
+}
+
+// PathClaims is which open unit holds each path, so two open units never hold one path: a unit claims the paths it will touch and expands its claim one path at a time as work reaches new files, and releasing a unit frees every path it held for another unit to take.
+type PathClaims {
+	// Claim records unit on every path in paths, unless another unit holds one of them; a refused claim records none of them.
+	Claim(unit string, paths []string) fails PathConflict,
+
+	// Expand takes path for unit when it is unclaimed or already unit's, recording the expansion; a path another unit holds fails naming the holder.
+	Expand(unit string, path string) ExpandedClaim fails PathConflict,
+
+	// Release frees every path unit held.
+	Release(unit string),
+
+	// Holder is the unit holding path, if one does.
+	Holder(path string) option.Option[string],
+
+	// TwoOpenUnitsNeverHoldOnePath: an unclaimed path expands into the expanding unit's claim, a path another open unit holds refuses both expansion and claim naming the holder (and a refused multi-path claim takes none of its paths), and after the holder releases, the other unit claims the path.
+	law TwoOpenUnitsNeverHoldOnePath(a string, b string) {
+		let ua = "unit-a-\(a)"
+		let ub = "unit-b-\(b)"
+		let path = "src/shared.ergo"
+		let extra = "src/extra.ergo"
+		Claim(ua, []string{path}) catch {
+		case PathConflict:
+			return false
+		}
+		let expanded = Expand(ua, extra) catch {
+		case PathConflict:
+			return false
+		}
+		let mut expandHolder = ""
+		let refusedExpand = Expand(ub, path) catch {
+		case PathConflict as c:
+			expandHolder = c.Holder
+			ExpandedClaim{Unit: "", Path: path, Paths: []string{}}
+		}
+		let mut claimHolder = ""
+		Claim(ub, []string{"src/new.ergo", path}) catch {
+		case PathConflict as c:
+			claimHolder = c.Holder
+		}
+		let stillA = Holder(path) == option.Some[string]{Value: ua} && Holder(extra) == option.Some[string]{Value: ua}
+		let refusedTookNothing = Holder("src/new.ergo") == option.None
+		Release(ua)
+		let freed = Holder(path) == option.None
+		Claim(ub, []string{path}) catch {
+		case PathConflict:
+			return false
+		}
+		ua != ub && expanded.Unit == ua && expanded.Path == extra && expanded.Paths == []string{extra, path} && refusedExpand.Unit == "" && expandHolder == ua && claimHolder == ua && stillA && refusedTookNothing && freed && Holder(path) == option.Some[string]{Value: ub}
+	},
+}
+
+// MemoryClaims keeps path claims in memory, in one map of path to holding unit.
+type MemoryClaims {
+	held sync.Ref[Map[string, string]],
+} implements PathClaims
+
+// NewMemoryClaims is an empty path-claims table.
+func NewMemoryClaims() MemoryClaims {
+	MemoryClaims{held: sync.NewRef(Map[string, string]{})}
+}
+
+func conflictOf(held Map[string, string], unit string, path string) option.Option[PathConflict] {
+	match held.Get(path) {
+	case option.Some[string] as h:
+		if h.Value == unit {
+			option.None
+		} else {
+			option.Some[PathConflict]{Value: PathConflict{Path: path, Holder: h.Value, Requester: unit}}
+		}
+	case option.None:
+		option.None
+	}
+}
+
+func pathsOf(held Map[string, string], unit string) []string {
+	let mut out = []string{}
+	for p, u in held {
+		if u == unit {
+			out = out.Append(p)
+		}
+	}
+	slices.Sort(out)
+}
+
+func Claim(m MemoryClaims, unit string, paths []string) fails PathConflict {
+	let held = m.held.Get()
+	for _, p in paths {
+		match conflictOf(held, unit, p) {
+		case option.Some[PathConflict] as c:
+			return c.Value
+		case option.None:
+		}
+	}
+	m.held.Update(func(h Map[string, string]) Map[string, string] {
+		let mut out = h
+		for _, p in paths {
+			out = out.Put(p, unit)
+		}
+		out
+	})
+}
+
+func Expand(m MemoryClaims, unit string, path string) ExpandedClaim fails PathConflict {
+	match conflictOf(m.held.Get(), unit, path) {
+	case option.Some[PathConflict] as c:
+		return c.Value
+	case option.None:
+	}
+	m.held.Update(func(h Map[string, string]) Map[string, string] { h.Put(path, unit) })
+	ExpandedClaim{Unit: unit, Path: path, Paths: pathsOf(m.held.Get(), unit)}
+}
+
+func Release(m MemoryClaims, unit string) {
+	m.held.Update(func(h Map[string, string]) Map[string, string] {
+		let mut out = h
+		for p, u in h {
+			if u == unit {
+				out = out.Delete(p)
+			}
+		}
+		out
+	})
+}
+
+func Holder(m MemoryClaims, path string) option.Option[string] {
+	m.held.Get().Get(path)
+}
+
+// TwoOpenUnitsNeverHoldOnePath: the same contract as the member law, run directly on a MemoryClaims: an unclaimed path expands into the expanding unit's claim, a path another open unit holds refuses expansion and claim naming the holder (a refused multi-path claim takes none of its paths), and after release the other unit claims it.
+law TwoOpenUnitsNeverHoldOnePath(a string, b string) {
+	let m = NewMemoryClaims()
+	let ua = "unit-a-\(a)"
+	let ub = "unit-b-\(b)"
+	let path = "src/shared.ergo"
+	let extra = "src/extra.ergo"
+	Claim(m, ua, []string{path}) catch {
+	case PathConflict:
+		return false
+	}
+	let expanded = Expand(m, ua, extra) catch {
+	case PathConflict:
+		return false
+	}
+	let mut expandHolder = ""
+	let refusedExpand = Expand(m, ub, path) catch {
+	case PathConflict as c:
+		expandHolder = c.Holder
+		ExpandedClaim{Unit: "", Path: path, Paths: []string{}}
+	}
+	let mut claimHolder = ""
+	Claim(m, ub, []string{"src/new.ergo", path}) catch {
+	case PathConflict as c:
+		claimHolder = c.Holder
+	}
+	let stillA = Holder(m, path) == option.Some[string]{Value: ua} && Holder(m, extra) == option.Some[string]{Value: ua}
+	let refusedTookNothing = Holder(m, "src/new.ergo") == option.None
+	Release(m, ua)
+	let freed = Holder(m, path) == option.None
+	Claim(m, ub, []string{path}) catch {
+	case PathConflict:
+		return false
+	}
+	ua != ub && expanded.Unit == ua && expanded.Path == extra && expanded.Paths == []string{extra, path} && refusedExpand.Unit == "" && expandHolder == ua && claimHolder == ua && stillA && refusedTookNothing && freed && Holder(m, path) == option.Some[string]{Value: ub}
+}
