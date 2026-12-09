@@ -377,11 +377,21 @@ func TestSequentialPrecheckAndTrialRef(t *testing.T) {
 // compiler per folder), and every emitted line runs inside a systemd-run
 // memory scope, 8G normally and 24G for the selfhostcheck line. Mutants:
 // land-reach-unbatched-checks (one command per folder),
-// land-reach-unscoped-lines (no scope at all) and
-// land-reach-flat-memory (the selfhostcheck line capped at 8G).
+// land-reach-unscoped-lines (no scope at all),
+// land-reach-flat-memory (the selfhostcheck line capped at 8G) and
+// land-reach-double-scoped (a row that carries its own MemoryMax wrapped
+// again).
 func TestReachBatchesImportersAndScopesMemory(t *testing.T) {
 	dir := newRepo(t)
 	copyTable(t, dir)
+	// A guard row that carries its own MemoryMax keeps it: it is emitted
+	// verbatim, never wrapped in a second scope.
+	ownScope := "systemd-run --user --scope -q -p MemoryMax=12G -- true"
+	table, err := os.ReadFile(filepath.Join(dir, "scripts/land/reach.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "scripts/land/reach.tsv", string(table)+"compiler/nb2/fromcheck/**\t"+ownScope+"\n")
 	writeFile(t, dir, "compiler/ergo.mod", "module compiler\n")
 	writeFile(t, dir, "compiler/nb2/mir/mir.ergo", "func M() int { 0 }\n")
 	writeFile(t, dir, "compiler/nb2/emit/emit.ergo", "import nb2/mir\n\nfunc Emit() int { 0 }\n")
@@ -402,9 +412,22 @@ func TestReachBatchesImportersAndScopesMemory(t *testing.T) {
 
 	out := reachOutput(t, dir, "-diff", base+".."+head)
 	got := lines(out)
+	verbatim := false
 	for _, line := range got {
-		if !strings.HasPrefix(line, scope8) && !strings.HasPrefix(line, scope24) {
-			t.Errorf("a reach line is not in a systemd-run memory scope: %q", line)
+		if line == ownScope {
+			verbatim = true
+		}
+		if strings.HasPrefix(line, scope8) || strings.HasPrefix(line, scope24) || line == ownScope {
+			continue
+		}
+		t.Errorf("a reach line is not in a systemd-run memory scope: %q", line)
+	}
+	if !verbatim {
+		t.Errorf("a guard row that names its own MemoryMax is not emitted verbatim: %q\n%s", ownScope, out)
+	}
+	for _, line := range got {
+		if n := strings.Count(line, "MemoryMax="); n > 1 {
+			t.Errorf("a line is wrapped in %d memory scopes, want one: %q", n, line)
 		}
 	}
 

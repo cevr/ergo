@@ -483,8 +483,13 @@ const (
 )
 
 // scope wraps an emitted line in the kernel memory scope it runs in, so no
-// reach line runs a check, a guard row or an example without a cap.
+// reach line runs a check, a guard row or an example without a cap. A line
+// that names its own MemoryMax keeps it: the row's scope is the narrower
+// truth, and a scope wrapped in another collides with its parent's unit.
 func scope(line string) string {
+	if strings.Contains(line, "MemoryMax=") {
+		return line
+	}
 	mem := checkMemory
 	if strings.Contains(line, "selfhostcheck") || strings.Contains(line, "nb2agree") {
 		mem = heavyMemory

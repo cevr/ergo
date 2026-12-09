@@ -1001,13 +1001,28 @@ case21() {
   h=$(mkhead dry-21 "$before" compiler/nb2/emit/dry21.ergo 'func dry21() {}') || { report 21 fail 'mkhead'; return; }
   out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
   [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
-  for want in \
-    "== reach $before.." \
-    "-- go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front (skipped: LAND_TOOLS=skip)" \
-    "-- CI=1 /bin/true check compiler/nb2/emit (skipped: LAND_TOOLS=skip)"; do
-    printf '%s\n' "$out" | grep -qF -- "$want" ||
-      { report 21 fail "the pre-check does not show '$want': $out"; return; }
-  done
+  printf '%s\n' "$out" | grep -qF -- "== reach $before.." ||
+    { report 21 fail "the pre-check does not show the reach range: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- 'TestNb2EmitCopiesNoContext' ||
+    { report 21 fail "the emit guard is not reached: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- './internal/stage0front' ||
+    { report 21 fail "the emit guard does not reach stage0front: $out"; return; }
+  # Every emitted command line is inside a memory scope.
+  unscoped=$(printf '%s\n' "$out" | grep -E '^-- ' | grep -vF -- '-- reach:' |
+    grep -vF -- 'systemd-run --user --scope')
+  [ -z "$unscoped" ] || { report 21 fail "an emitted reach line is not scoped: $unscoped"; return; }
+  # The compiler module's reached packages arrive as ONE scoped check line
+  # naming the touched package and the importers the closure reaches.
+  clines=$(printf '%s\n' "$out" | grep -F -- 'CI=1 /bin/true check ' | grep -F -- 'compiler/')
+  [ "$(printf '%s\n' "$clines" | grep -c .)" = 1 ] ||
+    { report 21 fail "the compiler module's reached packages are not one check line: $out"; return; }
+  printf '%s\n' "$clines" | grep -qF -- 'systemd-run --user --scope -q -p MemoryMax=8G' ||
+    { report 21 fail "the compiler module's check line is not scoped: $clines"; return; }
+  printf '%s\n' "$clines" | grep -qF -- 'compiler/nb2/emit' ||
+    { report 21 fail "the batched check does not name the touched emit package: $clines"; return; }
+  n=$(printf '%s\n' "$clines" | tr ' ' '\n' | grep -c '^compiler/')
+  [ "$n" -ge 2 ] ||
+    { report 21 fail "the check line names $n compiler package(s), not the reached importers as one batch: $clines"; return; }
   d=$(mkhead dry-21-docs "$before" docs/dry-21.md 'dry 21') || { report 21 fail 'mkhead docs'; return; }
   out=$(LAND_REACH='go run ./scripts/land/reach' sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
   [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
@@ -1015,7 +1030,7 @@ case21() {
     { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
   printf '%s\n' "$out" | grep -q 'TestNb2EmitCopiesNoContext' &&
     { report 21 fail "a docs-only head reached the emit guard: $out"; return; }
-  report 21 ok "land.sh's pre-check runs reach on the trial: the emit row's guard and the emit package's importer check are emitted and run (logged under LAND_TOOLS=skip); a docs-only head reaches none"
+  report 21 ok "land.sh's pre-check runs reach on the trial: the emit row's guard is reached and the compiler module's touched package and importers arrive as one scoped check line (logged under LAND_TOOLS=skip); a docs-only head reaches none"
 }
 
 case22() {
@@ -1132,13 +1147,16 @@ case26() {
   h=$(mkhead_rm dry-26 "$before" compiler/fold/fold.ergo) || { report 26 fail 'mkhead_rm'; return; }
   out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
   [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
-  printf '%s\n' "$out" | grep -qF -- '-- CI=1 /bin/true check compiler/cmd/folddump (skipped: LAND_TOOLS=skip)' ||
+  importer=$(printf '%s\n' "$out" | grep -F -- 'CI=1 /bin/true check ' | grep -F -- 'compiler/cmd/folddump')
+  [ -n "$importer" ] ||
     { report 26 fail "the deleted package's importer is not checked: $out"; return; }
-  printf '%s\n' "$out" | grep -Eq 'check compiler/fold( |$)' &&
+  printf '%s\n' "$importer" | grep -qF -- 'systemd-run --user --scope -q -p MemoryMax=8G' ||
+    { report 26 fail "the importer's check line is not scoped: $importer"; return; }
+  printf '%s\n' "$out" | tr ' ' '\n' | grep -qx 'compiler/fold' &&
     { report 26 fail "the deleted package is checked: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- '-- reach: no check' &&
     { report 26 fail "the deleted package reached no check at all: $out"; return; }
-  report 26 ok "reach-skips-a-deleted-package: a head deleting a package (the folder left without .ergo files) names no check for it, while its importer at the trial is still checked"
+  report 26 ok "reach-skips-a-deleted-package: a head deleting a package (the folder left without .ergo files) names no check for it as a package, while its importer at the trial is still checked in one scoped check line"
 }
 
 case27() {
@@ -1152,9 +1170,12 @@ case27() {
   [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
   n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
   [ "$n" = 1 ] || { report 27 fail "the run prints $n KNOWN lines, want one: $out"; return; }
-  printf '%s\n' "$out" | grep -qF 'KNOWN reach (red at the base too): CI=1 ' &&
-    printf '%s\n' "$out" | grep -q 'check compiler/dry27' ||
-    { report 27 fail "the KNOWN line does not name the check: $out"; return; }
+  known=$(printf '%s\n' "$out" | grep '^KNOWN reach (red at the base too): ')
+  printf '%s\n' "$known" | grep -qF -- 'systemd-run --user --scope' ||
+    { report 27 fail "the KNOWN line is not in a memory scope: $known"; return; }
+  printf '%s\n' "$known" | grep -qF -- 'CI=1 ' &&
+    printf '%s\n' "$known" | grep -q 'check compiler/dry27' ||
+    { report 27 fail "the KNOWN line does not name the check: $known"; return; }
   printf '%s\n' "$out" | grep -q '^REFUSED' &&
     { report 27 fail "a red at the base is still refused: $out"; return; }
   report 27 ok "reach-red-at-the-base-is-not-held: a reach line red on the trial and red at the base too prints KNOWN and the pre-check passes, so a landing is not held for a red it did not bring"

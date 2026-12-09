@@ -981,6 +981,17 @@
       "killers": [
         "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
       ]
+    },
+    {
+      "name": "land-reach-double-scoped",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r2",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tif strings.Contains(line, \"MemoryMax=\") {",
+      "to": "\tif false {",
+      "rule": "A guard row that already names its own MemoryMax keeps its scope: reach emits it verbatim rather than wrapping it in a second systemd-run scope.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
     }
   ]
 }
