@@ -201,6 +201,65 @@ func readReds(path string) (set redSet, root string, err error) {
 	return set, root, scanner.Err()
 }
 
+// couldNotRunMarkers are what an infrastructure abort prints: the test
+// never ran, so the same crash on the base excuses nothing on the head
+// (an OOM, a cgroup kill, a full disk, an evicted toolchain).
+var couldNotRunMarkers = []string{
+	"exceeded its memory limit",
+	"cannot allocate memory",
+	"fatal error: out of memory",
+	"runtime: out of memory",
+	"signal: killed",
+	"no space left on device",
+}
+
+// couldNotRunLine reports whether line is a test's non-execution: memory,
+// disk, a cgroup kill or an evicted toolchain's missing binary, never an
+// assertion the code made.
+func couldNotRunLine(line string) bool {
+	for _, marker := range couldNotRunMarkers {
+		if strings.Contains(line, marker) {
+			return true
+		}
+	}
+	return strings.Contains(line, "patched-") && strings.Contains(line, "no such file or directory")
+}
+
+// redsSplit is the step family, test and line of a redKey, as compared
+// leaves it.
+func redsSplit(key string) (step, test, line string) {
+	step, rest, _ := strings.Cut(key, "\t")
+	test, line, _ = strings.Cut(rest, "\t")
+	return step, test, line
+}
+
+// abortedTests names the step and test with a non-execution line in set.
+func abortedTests(set redSet) map[string]bool {
+	aborted := map[string]bool{}
+	for key := range set {
+		step, test, line := redsSplit(key)
+		if couldNotRunLine(line) {
+			aborted[step+"\t"+test] = true
+		}
+	}
+	return aborted
+}
+
+// couldNotRunKeys is the keys of set that name a test which did not run: a
+// non-execution line of its own, or the "--- FAIL: T" line of a test whose
+// base or head emitted one (aborted names those tests).
+func couldNotRunKeys(set redSet, aborted map[string]bool) []string {
+	var keys []string
+	for key := range set {
+		step, test, line := redsSplit(key)
+		if couldNotRunLine(line) || (line == "FAIL" && aborted[step+"\t"+test]) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
 // compareReds is what head has that base has not (new) and what base has
 // that head has not (fixed), each line as often as its counts differ.
 func compareReds(base, head redSet) (added, fixed []string) {
@@ -219,9 +278,45 @@ func compareReds(base, head redSet) (added, fixed []string) {
 	return added, fixed
 }
 
+// redsReport is reportReds once its base record is read: it prints the
+// lines that could not run, the new lines and the fixed ones, and returns
+// the gate's exit code. A line that could not run fails the gate even when
+// the base has the same crash: neither side ran the test.
+func redsReport(out io.Writer, base, head redSet, baseLabel, path string) int {
+	aborted := abortedTests(base)
+	for test := range abortedTests(head) {
+		aborted[test] = true
+	}
+	couldNotRun := couldNotRunKeys(head, aborted)
+	skip := map[string]bool{}
+	for _, key := range couldNotRun {
+		skip[key] = true
+	}
+	for _, key := range couldNotRunKeys(base, aborted) {
+		skip[key] = true
+	}
+	added, fixed := compareReds(base, head)
+	added = slices.DeleteFunc(added, func(key string) bool { return skip[key] })
+	fixed = slices.DeleteFunc(fixed, func(key string) bool { return skip[key] })
+	for _, key := range couldNotRun {
+		fmt.Fprintf(out, "reds: COULD NOT RUN %s\n", strings.ReplaceAll(key, "\t", " | "))
+	}
+	for _, key := range added {
+		fmt.Fprintf(out, "reds: NEW   %s\n", strings.ReplaceAll(key, "\t", " | "))
+	}
+	for _, key := range fixed {
+		fmt.Fprintf(out, "reds: FIXED %s\n", strings.ReplaceAll(key, "\t", " | "))
+	}
+	fmt.Fprintf(out, "reds: %d new, %d fixed, %d could not run against %s (%s)\n", len(added), len(fixed), len(couldNotRun), baseLabel, path)
+	if len(added) > 0 || len(couldNotRun) > 0 {
+		return 1
+	}
+	return 0
+}
+
 // reportReds prints the comparison with the base's record and returns
-// the gate's exit code: 1 on a new line, else 0, whatever the base had
-// red; 2 when the base has no record.
+// the gate's exit code: 1 on a line that could not run or a new line, else
+// 0, whatever the base had red; 2 when the base has no record.
 func reportReds(out io.Writer, root, cacheDir, base, tier string, head redSet) int {
 	command := exec.Command("git", "--no-optional-locks", "rev-parse", base+"^{tree}")
 	command.Dir = root
@@ -236,16 +331,5 @@ func reportReds(out io.Writer, root, cacheDir, base, tier string, head redSet) i
 		fmt.Fprintf(out, "gate: -new-reds %s: no record of a run of its tree in this tier (%v): run the same tier on a clean checkout of %s first\n", base, err, base)
 		return 2
 	}
-	added, fixed := compareReds(compared(baseSet, baseRoot), compared(head, root))
-	for _, key := range added {
-		fmt.Fprintf(out, "reds: NEW   %s\n", strings.ReplaceAll(key, "\t", " | "))
-	}
-	for _, key := range fixed {
-		fmt.Fprintf(out, "reds: FIXED %s\n", strings.ReplaceAll(key, "\t", " | "))
-	}
-	fmt.Fprintf(out, "reds: %d new, %d fixed against %s (%s)\n", len(added), len(fixed), base, path)
-	if len(added) > 0 {
-		return 1
-	}
-	return 0
+	return redsReport(out, compared(baseSet, baseRoot), compared(head, root), base, path)
 }

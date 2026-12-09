@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,56 @@ func TestRedsCompareByFailureLine(t *testing.T) {
 	}
 	if added, fixed := compareReds(base, read); len(added)+len(fixed) != 0 || root != "/w/main" {
 		t.Errorf("the record reads back with %q new and %q fixed, root %q", added, fixed, root)
+	}
+}
+
+// A test that could not run on either side is no excuse: the same OOM line
+// on the base and the head (the wf10-hel land's agree_test fixture) fails
+// the gate, while an ordinary assertion identical on both sides stays
+// excused. Kills gate-couldnotrun-excused-by-base.
+func TestNewRedsNeverExcusesCouldNotRunAgainstBase(t *testing.T) {
+	const step = "go test ./internal/stage0/compile [1/9]"
+	const fixture = "--- FAIL: TestCompilerCheckAgrees (847.74s)\n" +
+		"    agree_test.go:349: checkdump [...]: program /tmp/TestCompilerCheckAgrees1627607991/002/checkdump exceeded its memory limit of 2 GiB (set ERGO_PROGRAM_MEMORY to change it, 0 for none): exit status 2\n" +
+		"        fatal error: runtime: cannot allocate memory\n" +
+		"    agree_test.go:350: checkdump: output differs\n"
+	base, head := redSet{}, redSet{}
+	redsOfOutput(t, base, step, fixture)
+	redsOfOutput(t, head, step, fixture)
+	var out strings.Builder
+	if code := redsReport(&out, compared(base, ""), compared(head, ""), "BASE", "record"); code != 1 {
+		t.Errorf("exit %d for a crash on both sides; want 1\n%s", code, out.String())
+	}
+	report := out.String()
+	if !strings.Contains(report, "COULD NOT RUN") || !strings.Contains(report, "exceeded its memory limit") {
+		t.Errorf("the report names no COULD NOT RUN crash:\n%s", report)
+	}
+	if strings.Contains(report, "output differs") {
+		t.Errorf("an assertion identical on base and head was not excused:\n%s", report)
+	}
+	// The same comparison without a crash stays excused.
+	cleanBase, cleanHead := redSet{}, redSet{}
+	redsOfOutput(t, cleanBase, step, "--- FAIL: TestOther (0.10s)\n    other_test.go:9: want 1, got 2\n")
+	redsOfOutput(t, cleanHead, step, "--- FAIL: TestOther (0.20s)\n    other_test.go:9: want 1, got 2\n")
+	out.Reset()
+	if code := redsReport(&out, compared(cleanBase, ""), compared(cleanHead, ""), "BASE", "record"); code != 0 {
+		t.Errorf("exit %d for an assertion red on both sides; want 0\n%s", code, out.String())
+	}
+	// Every kind of non-execution line is one, an assertion is not.
+	for _, line := range []string{
+		"exceeded its memory limit",
+		"fatal error: runtime: cannot allocate memory",
+		"fatal error: out of memory",
+		"runtime: out of memory",
+		"signal: killed",
+		"write /x: no space left on device",
+		"wait: patched-/goroot/bin/go: no such file or directory",
+	} {
+		if !couldNotRunLine(line) {
+			t.Errorf("couldNotRunLine(%q) = false", line)
+		}
+	}
+	if couldNotRunLine("want 1, got 2") || couldNotRunLine("patched-code.go: no such file") {
+		t.Errorf("an ordinary assertion was called a non-execution")
 	}
 }
