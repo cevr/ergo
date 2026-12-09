@@ -113,6 +113,16 @@
 #      origin/main during land_base (and before resume after kill at origin)
 #      advances hub, base and ledger cleanly; a non-fast-forward history rewrite
 #      of origin/main still refuses
+#  31  land.sh derived is the one truth of the derived set: with no PATHs it
+#      prints the canonical globs, each wired in .gitattributes to the derived
+#      merge driver; with PATHs it exits 0 only when every one is derived
+#  32  two heads that both conflict in internal/linked/** pass the pre-check
+#      together, the trial holding one coherent side (never a mix of hunks of
+#      the two sides); the second head does not wait for the next landing
+#  33  reach makes the derived files again before it builds the trial's checker:
+#      with the tools on and a stand-in generator, a trial diff that touches an
+#      input of the linked compiler regenerates in the scratch tree first, and
+#      LAND_TOOLS=skip runs neither the generator nor a build
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -128,7 +138,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -361,18 +371,21 @@ case5() {
   [ $? = 1 ] || { report 5 fail "the pre-check held nothing: $pre"; return; }
   printf '%s\n' "$pre" | grep -q "^HOLD dry-5-source $y: conflict with main in source: README.md $" ||
     { report 5 fail "the source conflict is not held naming README.md: $pre"; return; }
-  printf '%s\n' "$pre" | grep -q "^OK dry-5-derived $x (theirs)$" || { report 5 fail "the derived-only conflict was held: $pre"; return; }
+  printf '%s\n' "$pre" | grep -q "^OK dry-5-derived $x (ours)$" || { report 5 fail "the derived-only conflict was held: $pre"; return; }
   # The head changes the std snapshot and a linked package the generator
   # imports: inputs of the linked compiler, so the lander reads bump from the
   # diff and no --mode is stated.
   out=$(sh "$LAND" run --group d5 --head "dry-5-derived=$x" 2>&1)
   [ $? = 0 ] || { report 5 fail "the derived-only head did not land: $out"; return; }
   got=$(landed_once "$m") || { report 5 fail "$got"; return; }
+  # The trial took one coherent side of each derived file (main's), never a
+  # mix of the two sides' hunks; the tools are logged, not run, so nothing
+  # made them again from the merged inputs.
   for f in "$@"; do
-    [ "$(git -C "$T/hub" show "$got:$f")" = "$(git -C "$T/hub" show "$x:$f")" ] ||
-      { report 5 fail "$f did not take the head's side"; return; }
+    [ "$(git -C "$T/hub" rev-parse "$got:$f")" = "$(git -C "$T/hub" rev-parse "$m:$f")" ] ||
+      { report 5 fail "$f did not keep one coherent side (main's)"; return; }
   done
-  report 5 ok "derived-only conflict passed the pre-check and landed; source conflict held naming README.md"
+  report 5 ok "derived-only conflict passed the pre-check on one coherent side and landed; source conflict held naming README.md"
 }
 
 # case6's hook records its hash, then waits for release.fifo and fails: the
@@ -410,7 +423,7 @@ case7() {
   x=$(mkhead dry-7-head "$before" "$pb" head-side "$in" dry-7-input) || { report 7 fail 'mkhead head'; return; }
   advance "$m" || { report 7 fail 'moving main'; return; }
   pre=$(sh "$LAND" precheck --head "dry-7-head=$x" 2>&1)
-  printf '%s\n' "$pre" | grep -q "^OK dry-7-head $x (theirs)$" || { report 7 fail "a conflict in the prebuilt runtime alone was held: $pre"; return; }
+  printf '%s\n' "$pre" | grep -q "^OK dry-7-head $x (ours)$" || { report 7 fail "a conflict in the prebuilt runtime alone was held: $pre"; return; }
   # The head changes a C source and the prebuilt runtime under compiler/, which
   # the linked generator reads: the lander derives a bump, no --mode stated.
   out=$(sh "$LAND" run --group d7 --head "dry-7-head=$x" 2>&1)
@@ -1099,7 +1112,7 @@ case25() {
     'test -f dry-25-head-only.txt || exit 1' \
     'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-25"' >"$T/reach-25.ergo" ||
     { report 25 fail 'writing the trial checker'; return; }
-  out=$(LAND_TOOLS=run LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-25.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-25=$h" 2>&1)
   [ $? = 0 ] || { report 25 fail "the pre-check refused the trial's checker: $out"; return; }
@@ -1133,7 +1146,7 @@ case27() {
   h=$(mkhead dry-27 "$before" compiler/dry27/dry27.ergo 'func dry27() {}') || { report 27 fail 'mkhead'; return; }
   printf '%s\n' '#!/bin/sh' 'exit 1' >"$T/reach-27.ergo" ||
     { report 27 fail 'writing the red checker'; return; }
-  out=$(LAND_TOOLS=run LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27=$h" 2>&1)
   [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
@@ -1158,7 +1171,7 @@ case28() {
   # environment) both runs are red and the line is KNOWN, not REFUSED.
   printf '%s\n' 'd="${ERGO_CACHE:?}"; if [ "${ERGO_LAWCACHE:-on}" != off ] && [ -e "$d/verdict" ]; then exit 0; fi; : >"$d/verdict"; exit 1' >"$T/reach-28.line" ||
     { report 28 fail 'writing the reach line'; return; }
-  out=$(ERGO_CACHE=$store LAND_TOOLS=run LAND_REACH='cat "$LAND_DRY_ROOT/reach-28.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
+  out=$(ERGO_CACHE=$store LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='cat "$LAND_DRY_ROOT/reach-28.line"' LAND_ERGO=/bin/true LAND_ERGO_BUILD=true \
     sh "$LAND" precheck --head "dry-28=$h" 2>&1)
   [ $? = 0 ] || { report 28 fail "a kept verdict answered for the base: $out"; return; }
   n=$(printf '%s\n' "$out" | grep -c '^KNOWN reach (red at the base too): ')
@@ -1276,9 +1289,103 @@ case30() {
   report 30 ok "concurrent fast-forward during land_base and resume advances hub, base and ledger cleanly; non-fast-forward rewrite refuses"
 }
 
+case31() {
+  globs=$(sh "$LAND" derived) || { report 31 fail 'land.sh derived exits nonzero with no arguments'; return; }
+  # Every glob of the set is printed, and git wires a file it names to the
+  # derived merge driver: one truth, asked rather than copied.
+  for pair in 'internal/linked/** internal/linked/compiler/compiler.go' \
+    'std/ergo.laws std/ergo.laws' \
+    'internal/stage0front/stdsnap/std.snap internal/stage0front/stdsnap/std.snap' \
+    'internal/stage0front/stdsnap_gen.go internal/stage0front/stdsnap_gen.go' \
+    'runtime/v1/files_gen.go runtime/v1/files_gen.go' \
+    'internal/selfhostcheck/testdata/check_agree.sites internal/selfhostcheck/testdata/check_agree.sites' \
+    'compiler/nativert/prebuilt_linux_amd64.ergo compiler/nativert/prebuilt_linux_amd64.ergo'; do
+    g=${pair%% *}
+    f=${pair#* }
+    printf '%s\n' "$globs" | grep -qxF "$g" ||
+      { report 31 fail "the derived globs lack $g: $globs"; return; }
+    a=$(git -C "$ROOT" check-attr merge -- "$f")
+    case $a in *': merge: ergo-derived') ;; *)
+      report 31 fail "$f is '$a', not ergo-derived"; return ;;
+    esac
+  done
+  grep -qxF '**/ergo.cases merge=ergo-lines' "$ROOT/.gitattributes" ||
+    { report 31 fail '.gitattributes does not wire **/ergo.cases to the lines driver'; return; }
+  a=$(git -C "$ROOT" check-attr merge -- std/ergo.cases)
+  case $a in *': merge: ergo-lines') ;; *)
+    report 31 fail "std/ergo.cases is '$a', not ergo-lines"; return ;;
+  esac
+  both=$(sh "$LAND" derived internal/linked/compiler/compiler.go std/ergo.laws 2>&1) ||
+    { report 31 fail "two derived paths were refused: $both"; return; }
+  printf '%s\n' "$both" | grep -qx internal/linked/compiler/compiler.go &&
+    printf '%s\n' "$both" | grep -qx std/ergo.laws ||
+    { report 31 fail "the derived paths were not printed: $both"; return; }
+  sh "$LAND" derived compiler/lint/registry.ergo >/dev/null 2>&1 &&
+    { report 31 fail 'a source path passed as derived'; return; }
+  sh "$LAND" derived std/ergo.laws README.md >/dev/null 2>&1 &&
+    { report 31 fail 'a list with one non-derived path passed'; return; }
+  report 31 ok "land.sh derived prints the canonical globs git wires to the derived driver, and takes a PATH list only when every PATH is derived"
+}
+
+case32() {
+  before=$(main_of)
+  f=internal/linked/compiler/compiler.go
+  # main already changed the generated file, as a landing's regeneration does;
+  # each head changes the same file's tail, so every merge conflicts in it alone.
+  m=$(mkhead_edit dry-32-main "$before" "$f") || { report 32 fail 'mkhead main'; return; }
+  advance "$m" || { report 32 fail 'moving main'; return; }
+  a=$(mkhead_edit dry-32-a "$before" "$f") || { report 32 fail 'mkhead a'; return; }
+  b=$(mkhead_edit dry-32-b "$before" "$f") || { report 32 fail 'mkhead b'; return; }
+  pre=$(sh "$LAND" precheck --write-trial --head "dry-32-a=$a" --head "dry-32-b=$b" 2>&1)
+  [ $? = 0 ] || { report 32 fail "the pre-check held a derived-only conflict: $pre"; return; }
+  printf '%s\n' "$pre" | grep -qx "OK dry-32-a $a (ours)" &&
+    printf '%s\n' "$pre" | grep -qx "OK dry-32-b $b (ours)" ||
+    { report 32 fail "both heads are not OK on ours: $pre"; return; }
+  trial=$(git -C "$T/hub" rev-parse refs/land/trial)
+  [ "$(git -C "$T/hub" rev-parse "$trial:$f")" = "$(git -C "$T/hub" rev-parse "$m:$f")" ] ||
+    { report 32 fail 'the trial does not hold one coherent side (main'\''s) of the derived file'; return; }
+  [ "$(git -C "$T/hub" rev-parse "$trial:$f")" != "$(git -C "$T/hub" rev-parse "$a:$f")" ] &&
+    [ "$(git -C "$T/hub" rev-parse "$trial:$f")" != "$(git -C "$T/hub" rev-parse "$b:$f")" ] ||
+    { report 32 fail 'the trial mixed in a head'\''s side of the derived file'; return; }
+  report 32 ok "two heads conflicting with main and each other in internal/linked/** pass the pre-check together; the trial holds one coherent side, never a hunk mix"
+}
+
+case33() {
+  before=$(main_of)
+  h=$(mkhead dry-33 "$before" compiler/dry33/dry33.ergo 'func dry33() {}') ||
+    { report 33 fail 'mkhead'; return; }
+  # The stand-in generator proves where it ran and leaves the file the
+  # stand-in build needs: a build before the regeneration fails.
+  printf '%s\n' 'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/regen-33"' ': >regen-33-made' >"$T/regen-33.sh" ||
+    { report 33 fail 'writing the stand-in generator'; return; }
+  printf '%s\n' '#!/bin/sh' 'test -f regen-33-made || exit 1' \
+    'mkdir -p bin && printf "#!/bin/sh\nexit 0\n" >bin/ergo && chmod +x bin/ergo' >"$T/build-33.sh" ||
+    { report 33 fail 'writing the stand-in build'; return; }
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN="sh $T/regen-33.sh" \
+    LAND_REACH='printf "true\n"' LAND_ERGO= LAND_ERGO_BUILD="sh $T/build-33.sh" \
+    sh "$LAND" precheck --head "dry-33=$h" 2>&1)
+  [ $? = 0 ] || { report 33 fail "the pre-check refused a trial whose derived files regenerate: $out"; return; }
+  got=$(cat "$T/regen-33" 2>/dev/null)
+  [ -n "$got" ] || { report 33 fail "the derived generator did not run: $out"; return; }
+  case $got in */tree) ;; *) report 33 fail "the generator ran in '$got', not the trial's tree: $out"; return ;; esac
+  printf '%s\n' "$out" | grep -q '^== regenerate the derived files in the trial' ||
+    { report 33 fail "the pre-check does not say it regenerated: $out"; return; }
+  printf '%s\n' "$out" | grep -qF "== true" &&
+    printf '%s\n' "$out" | grep -q '^exit 0 ' ||
+    { report 33 fail "the reach line did not run after the regeneration: $out"; return; }
+  printf '%s\n' 'printf x >"$LAND_DRY_ROOT/regen-33-skip"' >"$T/regen-33-skip.sh" ||
+    { report 33 fail 'writing the skip stand-in'; return; }
+  LAND_TOOLS=skip LAND_DERIVED_REGEN="sh $T/regen-33-skip.sh" LAND_REACH=/bin/true \
+    sh "$LAND" precheck --head "dry-33=$h" >/dev/null 2>&1 ||
+    { report 33 fail 'the skip-mode pre-check failed'; return; }
+  [ ! -e "$T/regen-33-skip" ] ||
+    { report 33 fail 'LAND_TOOLS=skip ran the derived regeneration'; return; }
+  report 33 ok "reach makes the derived files again in the scratch trial before it builds the checker when the trial touches a linked input; LAND_TOOLS=skip runs neither"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

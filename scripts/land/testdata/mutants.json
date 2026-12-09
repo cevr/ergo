@@ -154,6 +154,21 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "9"
+    ],
+    "dry-31": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "31"
+    ],
+    "dry-32": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "32"
+    ],
+    "dry-33": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "33"
     ]
   },
   "mutants": [
@@ -181,13 +196,14 @@
     },
     {
       "name": "land-derived-set-short",
-      "origin": "wf10 HOST-SCRIPTS (gap 1: the pre-check knew three derived files)",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1 (HOST-SCRIPTS gap 1: the pre-check knew three derived files)",
       "file": "scripts/land/land.sh",
-      "from": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
-      "to": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
-      "rule": "One derived set, all six entries, for the pre-check and the merge: a conflict only in them holds no head.",
+      "from": "DERIVED_GLOBS='internal/linked/**\nstd/ergo.laws\n",
+      "to": "DERIVED_GLOBS='std/ergo.laws\n",
+      "rule": "One derived set, every entry, for the pre-check, the merge, the reach regeneration and 'land.sh derived': a conflict only in them holds no head.",
       "killers": [
-        "command:dry-5"
+        "command:dry-5",
+        "command:dry-31"
       ]
     },
     {
@@ -248,10 +264,10 @@
     },
     {
       "name": "land-prebuilt-not-derived",
-      "origin": "wf10 HOST-SCRIPTS r2 (three runtime-C heads queued behind one another for the prebuilt file)",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1 (HOST-SCRIPTS r2: three runtime-C heads queued behind one another for the prebuilt file)",
       "file": "scripts/land/land.sh",
-      "from": "      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
-      "to": "      internal/selfhostcheck/testdata/check_agree.sites) return 0 ;;\n",
+      "from": "\ncompiler/nativert/prebuilt_linux_amd64.ergo",
+      "to": "",
       "rule": "The prebuilt runtime is derived: a conflict in it alone holds no head.",
       "killers": [
         "command:dry-7"
@@ -854,6 +870,83 @@
       "rule": "land_base re-checks origin/main after the base fetch/merge so a concurrent fast-forward during the base fetch also advances hub, base and ledger.",
       "killers": [
         "command:dry-30"
+      ]
+    },
+    {
+      "name": "land-derived-command-absent",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "    derived) cmd_derived \"$@\" ;;\n",
+      "to": "    derived) sed -n '2,24p' \"$0\" >&2; exit 2 ;;\n",
+      "rule": "land.sh exposes its single derived truth: 'land.sh derived' prints the canonical globs and takes a PATH list only when every PATH is derived.",
+      "killers": [
+        "command:dry-31"
+      ]
+    },
+    {
+      "name": "land-derived-globs-copied",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "    printf '%s\\n' \"$DERIVED_GLOBS\"\n",
+      "to": "    printf '%s\\n' 'internal/linked/**' 'std/ergo.laws'\n",
+      "rule": "cmd_derived prints DERIVED_GLOBS, the one list derived() matches, never a copy that can drift from it.",
+      "killers": [
+        "command:dry-31"
+      ]
+    },
+    {
+      "name": "land-gitattributes-drops-linked",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": ".gitattributes",
+      "from": "internal/linked/** merge=ergo-derived\n",
+      "to": "\n",
+      "rule": ".gitattributes wires the linked compiler's generated Go to the ergo-derived driver, so two heads' copies are never text-merged.",
+      "killers": [
+        "command:dry-31"
+      ]
+    },
+    {
+      "name": "land-precheck-derived-theirs",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "        else\n          side=ours\n          pm_tree=$(printf '%s\\n' \"$pm_out\" | head -n 1)\n          pm_out=$(side_tree \"$pm_tree\" \"$cur\" \"$pm_files\") ||\n            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\\n' \"$cur\" \"$b\" >&2; exit 2; }\n        fi\n",
+      "to": "        else\n          side=ours\n          pm_tree=$(printf '%s\\n' \"$pm_out\" | head -n 1)\n          pm_out=$(side_tree \"$pm_tree\" \"$h\" \"$pm_files\") ||\n            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\\n' \"$cur\" \"$b\" >&2; exit 2; }\n        fi\n",
+      "rule": "A conflict in derived files alone keeps ours: the branch's whole file, never the head's side and never a mix of the two sides' hunks of a generated Go file.",
+      "killers": [
+        "command:dry-32"
+      ]
+    },
+    {
+      "name": "land-derived-conflict-holds",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "        else\n          side=ours\n          pm_tree=$(printf '%s\\n' \"$pm_out\" | head -n 1)\n          pm_out=$(side_tree \"$pm_tree\" \"$cur\" \"$pm_files\") ||\n            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\\n' \"$cur\" \"$b\" >&2; exit 2; }\n        fi\n",
+      "to": "        else\n          reason=\"conflict with the heads before it in a derived file: $pm_files\"\n        fi\n",
+      "rule": "A conflict in derived files alone holds no head and ends no group: later heads keep merging, because the file is made again after the merge.",
+      "killers": [
+        "command:dry-32"
+      ]
+    },
+    {
+      "name": "land-reach-skips-derived-regen",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$TOOLS\" = run ]; then\n    rc_changed=$rc_dir/changed\n",
+      "to": "  if false; then\n    rc_changed=$rc_dir/changed\n",
+      "rule": "reach makes the derived files again in the trial before it builds the checker when the trial diff touches an input of the linked compiler.",
+      "killers": [
+        "command:dry-33"
+      ]
+    },
+    {
+      "name": "land-reach-regen-under-skip",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$TOOLS\" = run ]; then\n    rc_changed=$rc_dir/changed\n",
+      "to": "  if true; then\n    rc_changed=$rc_dir/changed\n",
+      "rule": "LAND_TOOLS=skip keeps the dry path: reach neither regenerates the derived files nor builds a checker there.",
+      "killers": [
+        "command:dry-33"
       ]
     }
   ]
