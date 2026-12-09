@@ -2696,9 +2696,9 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/meter.ergo",
       "decl": "UsageOf",
-      "from": "if seen.Input && seen.CacheWrite { memory.MeterReported{N: u.Input + u.CacheWrite} }",
-      "to": "if seen.Input { memory.MeterReported{N: u.Input + u.CacheWrite} }",
-      "rule": "Anthropic's uncached input is plain plus cache-written input; without the written count it is unreported.",
+      "from": "reading(seen.Input, u.Input, \"input count\")",
+      "to": "reading(seen.CacheWrite, u.Input, \"input count\")",
+      "rule": "Anthropic's plain input is reported exactly when the reply carried input_tokens; cache-written input is its own count.",
       "killers": [
         "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
       ]
@@ -2744,9 +2744,9 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/memory/meter.ergo",
       "decl": "residentOf",
-      "from": "MeterReported{N: c.N + u.N}",
-      "to": "MeterReported{N: c.N + u.N*0}",
-      "rule": "A turn's resident context is its cached plus its uncached input.",
+      "from": "sumReadings(sumReadings(cached, cacheWrite), uncached)",
+      "to": "sumReadings(cached, uncached)",
+      "rule": "A turn's resident context is its cached, cache-written and uncached input.",
       "killers": [
         "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
       ]
@@ -2948,8 +2948,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/meter.ergo",
       "decl": "MeterOfFailedRun",
-      "from": "turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: meter.ProviderUsage{Provider: DriverPoolProviderName(c.policy.Driver), Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(c.policy.Driver)}})",
-      "to": "let _ = none",
+      "from": "turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: UnreportedUsage(c.policy.Driver, \"the turn failed: \"+reason)})",
+      "to": "let _ = reason",
       "rule": "The turn that failed has its line, unreported.",
       "killers": [
         "modules/atlas/providers/direct:AFailedAdmittedTurnIsMetered"
@@ -5077,6 +5077,23 @@
       },
       "killers": [
         "modules/atlas/cache:law:OpenQuestionsCarryTheirAge"
+      ]
+    },
+    {
+      "name": "atlas-meter-cachewrite-flips-breakeven",
+      "origin": "ATLAS-METER-CACHE-WRITE",
+      "file": "modules/atlas/meter/ttl.ergo",
+      "decl": "ChooseCacheTTL",
+      "from": "\tif long < short {",
+      "to": "\tif long <= short {",
+      "rule": "The longer cache window is chosen only for a strict break-even win; an equal cost keeps the short window, so the write premium is never paid for a tie.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
+        ]
+      },
+      "killers": [
+        "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
       ]
     }
   ]

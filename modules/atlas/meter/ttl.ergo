@@ -1,0 +1,94 @@
+// CacheTTLWindowCost is the input-equivalents, per 1000 uncached input tokens,
+// a prompt cache that lives windowMs costs over gapsMs: the first turn writes
+// the prefix at writePermille, each turn after a gap within the window reads it
+// at readPermille, and a turn after a longer gap writes it again at
+// writePermille.
+func cacheTTLWindowCost(gapsMs []int64, windowMs int64, readPermille int64, writePermille int64) int64 {
+	let mut cost = writePermille
+	for _, gap in gapsMs {
+		if gap <= windowMs {
+			cost = cost + readPermille
+		} else {
+			cost = cost + writePermille
+		}
+	}
+	cost
+}
+
+// ChooseCacheTTL is windowLongMs when the expected permille cost of the prompt
+// cache over gapsMs is strictly less under it than under windowShortMs, and
+// windowShortMs otherwise: the longer window's write premium is paid only for
+// a strict win. The windows and rates are arguments, never a provider's table.
+func ChooseCacheTTL(gapsMs []int64, windowShortMs int64, windowLongMs int64, readPermille int64, writeShortPermille int64, writeLongPermille int64) int64 {
+	let short = cacheTTLWindowCost(gapsMs, windowShortMs, readPermille, writeShortPermille)
+	let long = cacheTTLWindowCost(gapsMs, windowLongMs, readPermille, writeLongPermille)
+	if long < short {
+		windowLongMs
+	} else {
+		windowShortMs
+	}
+}
+
+// ttlReference is the cheaper window counted a second way: how many gaps each
+// window keeps cached, so its cost is one write plus its reads plus its
+// rewrites. The law checks ChooseCacheTTL against it.
+func ttlReference(gapsMs []int64, windowShortMs int64, windowLongMs int64, readPermille int64, writeShortPermille int64, writeLongPermille int64) int64 {
+	let mut withinShort = 0
+	let mut withinLong = 0
+	for _, gap in gapsMs {
+		if gap <= windowShortMs {
+			withinShort = withinShort + 1
+		}
+		if gap <= windowLongMs {
+			withinLong = withinLong + 1
+		}
+	}
+	let n = gapsMs.Len()
+	let shortCost = writeShortPermille + int64(withinShort)*readPermille + int64(n-withinShort)*writeShortPermille
+	let longCost = writeLongPermille + int64(withinLong)*readPermille + int64(n-withinLong)*writeLongPermille
+	if longCost < shortCost {
+		windowLongMs
+	} else {
+		windowShortMs
+	}
+}
+
+// CacheWriteBreakEvenTTLSelectsCheaperWindow: over drawn windows, prices and
+// gaps, ChooseCacheTTL picks the window the break-even count says is strictly
+// cheaper; an equal cost keeps the shorter window, so the longer window's
+// write premium is never paid for a tie; and with equal write prices it picks
+// the longer window exactly when a gap falls past the short window and a read
+// costs less than a write.
+law CacheWriteBreakEvenTTLSelectsCheaperWindow(
+	windowShortMs int64 where windowShortMs >= 1000 && windowShortMs <= 600000,
+	windowLongExtraMs int64 where windowLongExtraMs >= 0 && windowLongExtraMs <= 3600000,
+	readPermille int64 where readPermille >= 0 && readPermille <= 2000,
+	writeShortPermille int64 where writeShortPermille >= 0 && writeShortPermille <= 4000,
+	writeLongExtraPermille int64 where writeLongExtraPermille >= 0 && writeLongExtraPermille <= 4000,
+	drawn []int64,
+) {
+	let windowLongMs = windowShortMs + 1 + windowLongExtraMs
+	let writeLongPermille = writeShortPermille + writeLongExtraPermille
+	let bound = 2*windowLongMs + 1
+	let mut gaps = []int64{}
+	for _, g in drawn {
+		if gaps.Len() < 8 {
+			gaps = gaps.Append(((g % bound) + bound) % bound)
+		}
+	}
+	let chosen = ChooseCacheTTL(gaps, windowShortMs, windowLongMs, readPermille, writeShortPermille, writeLongPermille)
+	let expected = ttlReference(gaps, windowShortMs, windowLongMs, readPermille, writeShortPermille, writeLongPermille)
+	let tie = ChooseCacheTTL([]int64{}, windowShortMs, windowLongMs, readPermille, writeShortPermille, writeShortPermille)
+	let mut longOnly = 0
+	for _, gap in gaps {
+		if gap > windowShortMs && gap <= windowLongMs {
+			longOnly = longOnly + 1
+		}
+	}
+	let equalWrites = if writeLongPermille == writeShortPermille {
+		chosen == (if longOnly > 0 && readPermille < writeShortPermille { windowLongMs } else { windowShortMs })
+	} else {
+		true
+	}
+	chosen == expected && tie == windowShortMs && equalWrites
+}

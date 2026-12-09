@@ -774,7 +774,7 @@ func admittedTurnTTL() string {
 	let none = memory.MeterUnreported{Why: "an earlier run"}
 	let mut i = 0
 	for i < 4 {
-		let _ = meter.RecordTurn(store, "earlier-\(i)", meter.TurnSample{Unit: "th-root", Session: "sess-1", AtMs: int64(1000 + i*755000), Model: "claude-sonnet-4-5", Usage: meter.ProviderUsage{Provider: "anthropic", Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: none}}) catch {
+		let _ = meter.RecordTurn(store, "earlier-\(i)", meter.TurnSample{Unit: "th-root", Session: "sess-1", AtMs: int64(1000 + i*755000), Model: "claude-sonnet-4-5", Usage: meter.ProviderUsage{Provider: "anthropic", Cached: none, CacheWrite: none, Uncached: none, Output: none, Reasoning: none, DurationMs: none, PrevGapMs: none, CacheWindowMs: none, CacheReadPermille: none, CacheWritePermille: none, SlotID: ""}}) catch {
 		case memory.StoreFailed, memory.InvalidInput:
 			return "no ledger"
 		}
