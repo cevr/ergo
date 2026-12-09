@@ -687,7 +687,6 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		}
 		(*b).WriteString("}\n}\n}\n")
 
-
 		body = (*b).String()
 		let (nextSet, retry) = RestrictUsedImportSet(impSet, body, true)
 		if retry {
