@@ -117,6 +117,56 @@ func walkHeavy(name string) bool {
 	return name == "ergo__CloneFnBuilder" || name == "ergo__CloneStore"
 }
 
+// TestEvalVMCopiesNoTypePool is the counting guard of the VM loop's type
+// pool (wf10 COMPILER-EVAL-VM-COPIES-NO-TYPE-POOL): no compiler/eval
+// function execOneInsn reaches deep-copies the Program's TypePool or its
+// ValArena, at any depth of the clone functions it calls. Passing
+// prog.Types by value beside &prog.Arena made the value rule copy the
+// whole pool at each such instruction (25.1% of binddump's samples on
+// examples/regex/pattern), and the slices.Sort builtin's closure copied
+// the pool and the arena into lets at each call; ZeroVal, EvalBinary,
+// ConvertVal and the Map writers now take tp mut TypePool, and the
+// closure reads prog in place. A function may copy only if
+// evalVMCopiesOnce names it with the reason. It counts the copy calls; it
+// never times.
+//
+// It builds Go because the copies are the lowering's (ergo build -go-text
+// writes the Go it compiles); no in-process check of compiler/eval shows
+// them.
+func TestEvalVMCopiesNoTypePool(t *testing.T) {
+	needsBuild(t)
+	ctx, cancel := testwait.Context(t, context.Background())
+	defer cancel()
+	dir := filepath.Join(t.TempDir(), "go")
+	bin := filepath.Join(t.TempDir(), "evaldump")
+	if o, err := runCompilerUnder(t, ctx, 4<<30, ergoCLI(t, ctx), "build", "-go-text", dir, "-o", bin, "./cmd/evaldump"); err != nil {
+		t.Fatalf("ergo build -go-text ./cmd/evaldump: %v\n%s", err, o)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	funcs := linedFuncs(string(src), "eval/")
+	roots := []string{"execOneInsn"}
+	if _, ok := funcs[roots[0]]; !ok {
+		t.Fatalf("no function %s of compiler/eval in the lowered Go", roots[0])
+	}
+	for _, f := range hotCopyFindings(cloneGraph(string(src)), funcs, roots, evalVMCopiesOnce, vmHeavy) {
+		t.Errorf("the VM loop: %s", f)
+	}
+}
+
+// evalVMCopiesOnce are the functions execOneInsn reaches allowed a copy of
+// the type pool or the value arena, each with its reason: once per program
+// or per call frame is a reason, once per instruction is not.
+var evalVMCopiesOnce = map[string]string{}
+
+// vmHeavy reports whether a clone function copies the Program's type pool
+// or its value arena.
+func vmHeavy(name string) bool {
+	return name == "ergo__CloneTypePool" || name == "ergo__CloneValArena"
+}
+
 // hotCopyFindings is each function of funcs reachable from roots by the
 // calls its body names (the roots included) that reaches a heavy clone at
 // any depth of graph, sorted, with the shortest chain; a function of once
