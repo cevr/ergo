@@ -22,7 +22,7 @@ import strings
 //
 // each reached in that package's call graph by at least one top-level
 // law, the law the skip rests on. A call site is planned when the callee
-// has no result, no fails or needs row, a body outside the frame's own
+// has no result, no fails row and no needs-row, a body outside the frame's own
 // package, no trailing block, a first argument that is a plain name of
 // the mutable frame type, and every later argument row-free and
 // task-free. Each later argument is intersected with its read footprint
@@ -192,7 +192,7 @@ func callAt(st state, file int, x dense.ID[syntax.Node]) int {
 }
 
 // sigOps is a signature's operands: its parameters, result, fails row
-// and needs row, in that order.
+// and needs-row, in that order.
 func sigOps(s store.Store, sig dense.ID[store.TKey]) []dense.ID[store.TKey] { store.OperandsOf(s, sig) }
 
 // rowEmpty is whether a fails or needs row type holds no element.
