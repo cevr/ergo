@@ -532,7 +532,7 @@ func recoverLowering(dir string, lowerFn func() (irLowered, error)) (l irLowered
 // TestRecoverLoweringReportsAPanic: a lowering that panics is the
 // program's error, an irLowerPanic, and the caller goes on; without the
 // recover the panic ends the test binary (the Landing 432 crash, a panic in
-// irBuilder.narrow on a lowering goroutine of goIRFuncs).
+// irBuilder.narrow on a lowering goroutine).
 func TestRecoverLoweringReportsAPanic(t *testing.T) {
 	_, err := recoverLowering("m/p", func() (irLowered, error) { panic("narrow: not a struct") })
 	var crash irLowerPanic

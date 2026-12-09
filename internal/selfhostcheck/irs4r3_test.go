@@ -27,8 +27,8 @@ import (
 // The old lowering (through irdump's -folds) was the table's only reader,
 // so this test reads the producer's table directly: it builds
 // compiler/cmd/folddump, the same fold.Table behind a command, and runs it
-// over the fixture's manifest. It builds and runs Go binaries because the
-// table is computed by the compiled Ergo program; full tier only.
+// over the fixture's manifest. It builds Go because the table is computed
+// by the compiled Ergo program; full tier only.
 func TestFoldTableHoldsItsSites(t *testing.T) {
 	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
