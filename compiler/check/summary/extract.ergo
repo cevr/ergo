@@ -952,8 +952,17 @@ func appendRoleDef(st mut extractState, role types.Role, ifaceDecl option.Option
 	idx
 }
 
-func appendRefinementRecord(st mut extractState, r facts.Refinement, parseName string) uint32 {
+func appendRefinementRecord(st mut extractState, r facts.Refinement, parseName string, p syntax.Parsed, where dense.Opt[syntax.Node]) uint32 {
 	let idx = uint32(st.sec.RefIsLen.Len())
+	// The where predicate's tokens: spans alone drop a pattern
+	// refinement's pattern, which an importer checks values against.
+	let tokEnd = match dense.Unpack(where) {
+	case option.Some{Value: w}:
+		let (_, te) = captureNodeDirect(&st.sec.Tokens, &st.sec.Syms, p, w)
+		te
+	case option.None:
+		uint32(st.sec.Tokens.Kinds.Len())
+	}
 	st.sec.RefIsLen = st.sec.RefIsLen.Append(r.Len)
 	st.sec.RefParseNames = st.sec.RefParseNames.Append(if parseName != "" { InternSym(&st.sec.Syms, parseName) } else { NoIdx })
 	for i in 0..r.Spans.Len() {
@@ -968,6 +977,7 @@ func appendRefinementRecord(st mut extractState, r facts.Refinement, parseName s
 		st.sec.SpanHiMag = st.sec.SpanHiMag.Append(hm)
 	}
 	st.sec.RefSpanStarts = st.sec.RefSpanStarts.Append(uint32(st.sec.SpanLoKind.Len()))
+	st.sec.RefTokStarts = st.sec.RefTokStarts.Append(tokEnd)
 	idx
 }
 
@@ -1130,14 +1140,14 @@ func appendExportedType(st mut extractState, it declItem) uint32 {
 							break
 						}
 					}
-					refIdx = appendRefinementRecord(st, rf, parseFn)
+					refIdx = appendRefinementRecord(st, rf, parseFn, p, td.Where)
 				case option.None:
 				}
 				break
 			}
 		}
 		if refIdx == NoIdx {
-			refIdx = appendRefinementRecord(st, facts.Refinement{Len: false, Spans: []facts.Span{}}, "")
+			refIdx = appendRefinementRecord(st, facts.Refinement{Len: false, Spans: []facts.Span{}}, "", p, td.Where)
 		}
 	}
 
@@ -1589,6 +1599,69 @@ func appendFunctionClaims(st mut extractState) {
 	}
 }
 
+// appendMappedAssets records the literal patterns of this package's
+// single-file embed declarations — its embed.File calls with one
+// string-literal argument — sorted, so a mapped-content edit moves
+// the interface digest while layout does not. Patterns with a '*'
+// (trees) and non-literals are not single-file mappings and are
+// skipped, as check/load's ReadUnitAssets skips them. The scan is
+// by syntax, not by the typer's builtin list: embed.File is a
+// builtin wrapper only in the embed package, so an importing
+// package's typer records no embedded call for it.
+func appendMappedAssets(st mut extractState) {
+	let mut patterns = []string{}
+	for f in 0..st.unit.Parsed.Len() {
+		let p = st.unit.Parsed[f]
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, id) != syntax.KCallExpr {
+				continue
+			}
+			let ce = syntax.CallExprOf(p.Tree, id)
+			let mut fun = ce.Fun
+			for syntax.KindOf(p.Tree, fun) == syntax.KIndexExpr || syntax.KindOf(p.Tree, fun) == syntax.KParenExpr {
+				if syntax.KindOf(p.Tree, fun) == syntax.KIndexExpr {
+					fun = syntax.IndexExprOf(p.Tree, fun).X
+				} else {
+					fun = syntax.ParenExprOf(p.Tree, fun).X
+				}
+			}
+			if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+				continue
+			}
+			let se = syntax.SelectorExprOf(p.Tree, fun)
+			if identNameText(p, se.X) != "embed" || identNameText(p, se.Sel) != "File" {
+				continue
+			}
+			if syntax.Len(ce.Args) != 1 {
+				continue
+			}
+			let mut u = syntax.Item(p.Tree, ce.Args, 0)
+			for syntax.KindOf(p.Tree, u) == syntax.KParenExpr {
+				u = syntax.ParenExprOf(p.Tree, u).X
+			}
+			if syntax.KindOf(p.Tree, u) != syntax.KBasicLit {
+				continue
+			}
+			let tok = syntax.BasicLitOf(p.Tree, u).Tok
+			if syntax.TokKind(p, tok) != syntax.String {
+				continue
+			}
+			let pattern = strconv.Unquote(syntax.TokText(p, tok)) catch {
+			case strconv.Malformed:
+				continue
+			}
+			if strings.Contains(pattern, "*") {
+				continue
+			}
+			patterns = patterns.Append(pattern)
+		}
+	}
+	for pat in slices.Sort(patterns) {
+		st.sec.AssetPatterns = st.sec.AssetPatterns.Append(InternSym(&st.sec.Syms, pat))
+	}
+}
+
 // Extract constructs a canonical Summary with independent Check and Lower sections from unit.
 func Extract(unit CheckedUnit) Summary {
 	let mut sCopy = unit.Store
@@ -1663,6 +1736,7 @@ func Extract(unit CheckedUnit) Summary {
 	}
 
 	appendFunctionClaims(&st)
+	appendMappedAssets(&st)
 	markSemanticTypeFlags(&st)
 
 	let mut out = Summary{

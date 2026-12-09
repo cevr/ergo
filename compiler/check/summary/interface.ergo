@@ -1,0 +1,239 @@
+import strconv
+
+// InterfaceDigest is the digest an importer keys on: it hashes only the
+// exported interface an importer reads from a checked dependency —
+// exported declarations, signature types, parameter modes (borrows),
+// fails/needs-clauses, generic bodies, refinement spans, constants and
+// role claims — never a private declaration and never a non-generic
+// function body. It is the CheckSection projection of s: the
+// LowerSection, which carries non-generic bodies for lowering, is
+// excluded, and any non-generic body token range is emptied, so a
+// body-only edit of a dependency preserves InterfaceDigest while a
+// signature, generic-body, borrow-mode or refinement edit moves it.
+func InterfaceDigest(s Summary) Digest {
+	let mut c = s.Check
+	let n = c.FnFlags.Len()
+	let mut starts = []uint32{}
+	let mut ends = []uint32{}
+	for i in 0..n {
+		if c.FnFlags[i]&FnFlagGeneric == uint32(0) {
+			starts = starts.Append(c.FnBodyTokStarts[i])
+			ends = ends.Append(c.FnBodyTokStarts[i])
+		} else {
+			starts = starts.Append(c.FnBodyTokStarts[i])
+			ends = ends.Append(c.FnBodyTokEnds[i])
+		}
+	}
+	c.FnBodyTokStarts = starts
+	c.FnBodyTokEnds = ends
+	digestOfBytes(EncodeCheckBytes(Summary{..s, Check: c}))
+}
+
+// BodyEditPreservesInterfaceDigest: editing only the bodies of
+// non-generic functions (exported and private) in pkg/dep, with the
+// importer pkg/app untouched, preserves dep's InterfaceDigest (and its
+// CheckDigest), while dep's LowerDigest moves because the lowering
+// bodies really changed.
+law BodyEditPreservesInterfaceDigest(seed int) {
+	let delta = strconv.Itoa(seedMod(seed, 50) + 1)
+	let baseDep = "func helper(n int) int {\n\tn + 1\n}\nfunc Compute(x int) int {\n\thelper(x) * 2\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n"
+	let editedDep = "func helper(n int) int {\n\tn + \(delta)\n}\nfunc Compute(x int) int {\n\tlet r = helper(x)\n\tr * 3 + \(delta)\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(n int) int {\n\tdep.Compute(n)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsA[1].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) == InterfaceDigest(sumsB[0])
+	assert sumsA[0].Header.CheckDigest == sumsB[0].Header.CheckDigest
+	assert sumsA[0].Header.LowerDigest != sumsB[0].Header.LowerDigest
+	// The projection itself excludes non-generic body tokens even if
+	// a summary somehow carries them: widening Compute's (non-generic)
+	// body range over Poly's generic tokens changes nothing.
+	let mut widened = sumsA[0]
+	widened.Check.FnBodyTokStarts = widened.Check.FnBodyTokStarts.Clone()
+	widened.Check.FnBodyTokEnds = widened.Check.FnBodyTokEnds.Clone()
+	widened.Check.FnBodyTokStarts[0] = widened.Check.FnBodyTokStarts[1]
+	widened.Check.FnBodyTokEnds[0] = widened.Check.FnBodyTokEnds[1]
+	assert InterfaceDigest(widened) == InterfaceDigest(sumsA[0])
+	true
+}
+
+// RefinementEditMovesInterfaceDigest: changing a refined type's
+// predicate bound in pkg/dep moves dep's InterfaceDigest, since an
+// importer checks values of that type against the refinement.
+law RefinementEditMovesInterfaceDigest(seed int) {
+	let hi = strconv.Itoa(seedMod(seed, 500) + 10)
+	let baseDep = "type Port int where 1 <= it && it <= 65535\nfunc Get(p Port) int {\n\tint(p)\n}\n"
+	let editedDep = "type Port int where 1 <= it && it <= \(hi)\nfunc Get(p Port) int {\n\tint(p)\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(p dep.Port) int {\n\tdep.Get(p)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// BorrowEditMovesInterfaceDigest: changing a parameter's passing mode
+// (own to plain) at the same type in pkg/dep moves dep's
+// InterfaceDigest, since an importer passes arguments by that mode.
+law BorrowEditMovesInterfaceDigest(seed int) {
+	let baseDep = "func Calc(xs own []int) int {\n\txs.Len() + 1\n}\n"
+	let editedDep = "func Calc(xs []int) int {\n\txs.Len() + 1\n}\n"
+	let appSrc = "import pkg/dep\nfunc Wrap(xs []int) int {\n\tdep.Calc(xs)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// GenericBodyEditMovesInterfaceDigest: editing the body of a generic
+// function in pkg/dep moves dep's InterfaceDigest, since an importer
+// instantiates that body at its own types.
+law GenericBodyEditMovesInterfaceDigest(seed int) {
+	let baseDep = "func Poly[T any](v T) T {\n\tv\n}\n"
+	let editedDep = "func Poly[T any](v T) T {\n\tlet u = v\n\tu\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(n int) int {\n\tdep.Poly(n)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// PatternRefinementEditMovesInterfaceDigest: changing a string
+// pattern refinement's pattern in pkg/dep moves dep's
+// InterfaceDigest, since an importer checks values of that type
+// against the pattern.
+law PatternRefinementEditMovesInterfaceDigest(seed int) {
+	let baseDep = "type Code string where matches(it, `^a+$`)\nfunc Get(c Code) string {\n\tstring(c)\n}\n"
+	let editedDep = "type Code string where matches(it, `^b+$`)\nfunc Get(c Code) string {\n\tstring(c)\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(c dep.Code) string {\n\tdep.Get(c)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// DecodedSummaryKeepsTheInterface: the dep summary is unchanged by
+// a round trip through Encode/Decode — its InterfaceDigest, its
+// rendered interface, and the assumptions the app summary recorded
+// verify against the decoded dep exactly as against the original.
+// (An importer checked against the decoded form itself is a later
+// unit: Summary holds no store.Frozen/types.Iface/expr.Dep.)
+law DecodedSummaryKeepsTheInterface(seed int) {
+	let depSrc = "type Port int where 1 <= it && it <= 65535\nfunc Get(p Port) int {\n\tint(p)\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(p dep.Port) int {\n\tdep.Get(p) + dep.Poly(1)\n}\n"
+	let sums = makePairProgram(depSrc, appSrc)
+	let dep = sums[0]
+	let app = sums[1]
+	assert dep.Header.Flags&FlagParseFailed == uint32(0)
+	assert app.Header.Flags&FlagParseFailed == uint32(0)
+	let mut ok = true
+	let dec = Decode(Encode(dep)) catch {
+	case _:
+		ok = false
+		dep
+	}
+	assert ok
+	assert InterfaceDigest(dec) == InterfaceDigest(dep)
+	assert Render(dec) == Render(dep)
+	assert EqualSummary(dep, dec)
+	let decAssump = []ImportAssumption{ImportAssumption{Path: PackagePath(dec), CheckDigest: dec.Header.CheckDigest, LowerDigest: dec.Header.LowerDigest}}
+	let mut vok = true
+	let _ = DecodeVerified(Encode(app), decAssump) catch {
+	case _:
+		vok = false
+		app
+	}
+	assert vok
+	let depAssump = []ImportAssumption{ImportAssumption{Path: PackagePath(dep), CheckDigest: dep.Header.CheckDigest, LowerDigest: dep.Header.LowerDigest}}
+	let mut vok2 = true
+	let _ = DecodeVerified(Encode(app), depAssump) catch {
+	case _:
+		vok2 = false
+		app
+	}
+	assert vok2
+	true
+}
+
+// ConstValueEditMovesInterfaceDigest: changing an exported constant's
+// value in pkg/dep moves dep's InterfaceDigest, since an importer
+// folds that value.
+law ConstValueEditMovesInterfaceDigest(seed int) {
+	let baseDep = "let Limit = 64\nfunc Get() int {\n\tLimit\n}\n"
+	let editedDep = "let Limit = 65\nfunc Get() int {\n\tLimit\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use() int {\n\tdep.Get()\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// FailsRowEditMovesInterfaceDigest: changing an exported function's
+// fails row in pkg/dep moves dep's InterfaceDigest.
+law FailsRowEditMovesInterfaceDigest(seed int) {
+	let baseDep = "type E1 {}\ntype E2 {}\nfunc Calc(flag bool) int fails E1 {\n\tif flag {\n\t\treturn E1\n\t}\n\t1\n}\n"
+	let editedDep = "type E1 {}\ntype E2 {}\nfunc Calc(flag bool) int fails E2 {\n\tif flag {\n\t\treturn E2\n\t}\n\t1\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(flag bool) int fails dep.E2 {\n\ttry dep.Calc(flag)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// NeedsRowEditMovesInterfaceDigest: changing an exported function's
+// needs row in pkg/dep moves dep's InterfaceDigest.
+law NeedsRowEditMovesInterfaceDigest(seed int) {
+	let baseDep = "type Clock {\n\tTick(n int) int,\n}\ntype Other {\n\tTock(n int) int,\n}\ntype FixedClock {} implements Clock\nfunc Tick(_ FixedClock, n int) int {\n\tn + 1\n}\ntype FixedOther {} implements Other\nfunc Tock(_ FixedOther, n int) int {\n\tn + 1\n}\nlet Sys = context { Clock: FixedClock, Other: FixedOther }\nfunc Calc(n int) int needs Clock {\n\tn + 1\n}\n"
+	let editedDep = "type Clock {\n\tTick(n int) int,\n}\ntype Other {\n\tTock(n int) int,\n}\ntype FixedClock {} implements Clock\nfunc Tick(_ FixedClock, n int) int {\n\tn + 1\n}\ntype FixedOther {} implements Other\nfunc Tock(_ FixedOther, n int) int {\n\tn + 1\n}\nlet Sys = context { Clock: FixedClock, Other: FixedOther }\nfunc Calc(n int) int needs Other {\n\tn + 1\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(n int) int needs dep.Other {\n\tdep.Calc(n)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// ClaimEditMovesInterfaceDigest: adding an implements claim in
+// pkg/dep moves dep's InterfaceDigest, since an importer may use the
+// type at the role.
+law ClaimEditMovesInterfaceDigest(seed int) {
+	let baseDep = "type CapOne {\n\tPing() int,\n}\ntype Impl {}\nfunc Ping(_ Impl) int {\n\t1\n}\n"
+	let editedDep = "type CapOne {\n\tPing() int,\n}\ntype Impl {} implements CapOne\nfunc Ping(_ Impl) int {\n\t1\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use(p dep.Impl) int {\n\tdep.Ping(p)\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
+
+// MappedAssetEditMovesInterfaceDigest: changing a mapped embed
+// declaration's literal pattern in pkg/dep moves dep's
+// InterfaceDigest, since the importer reads the mapped content.
+law MappedAssetEditMovesInterfaceDigest(seed int) {
+	let baseDep = "import embed\nfunc Get() string {\n\tembed.File[string](\"a.txt\")\n}\n"
+	let editedDep = "import embed\nfunc Get() string {\n\tembed.File[string](\"b.txt\")\n}\n"
+	let appSrc = "import pkg/dep\nfunc Use() string {\n\tdep.Get()\n}\n"
+	let sumsA = makePairProgram(baseDep, appSrc)
+	let sumsB = makePairProgram(editedDep, appSrc)
+	assert sumsA[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
+	assert sumsA[0].Check.AssetPatterns.Len() == 1
+	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
+	true
+}
