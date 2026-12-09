@@ -145,6 +145,12 @@ type SeamOptions {
 	Seams []SeamConfig,
 }
 
+// OrphanPackageOptions configures orphan-package root patterns.
+type OrphanPackageOptions {
+	// Roots lists package path patterns treated as entry roots.
+	Roots []string,
+}
+
 // RuleOptions is the closed union of parsed per-rule option values.
 type RuleOptions =
 	| OptNone{}
@@ -161,6 +167,7 @@ type RuleOptions =
 	| OptTangle{V TangleOptions}
 	| OptTestSupport{V TestSupportOptions}
 	| OptSeams{V SeamOptions}
+	| OptOrphanPackage{V OrphanPackageOptions}
 
 // Configuration holds resolved effective severities and options for all 73 rules.
 type Configuration {
@@ -821,6 +828,23 @@ func decodeOneSeam(i int, v JVal) SeamConfig fails BadConfig {
 	s
 }
 
+func decodeOrphanPackageOptions(v JVal) RuleOptions fails BadConfig {
+	let mut roots = []string{}
+	for m in try membersOf(v) {
+		if m.Key == "roots" {
+			roots = try jsonStringSlice(m.Value, "roots")
+		} else {
+			return BadConfig{Message: "unknown option \(strconv.Quote(m.Key)) for orphan-package"}
+		}
+	}
+	for r in roots {
+		if r == "" {
+			return BadConfig{Message: "roots holds an empty package pattern"}
+		}
+	}
+	OptOrphanPackage{V: OrphanPackageOptions{Roots: roots}}
+}
+
 func decodeSeamOptions(v JVal) RuleOptions fails BadConfig {
 	let mut seams = []SeamConfig{}
 	for m in try membersOf(v) {
@@ -880,6 +904,9 @@ func decodeRuleOptions(name string, v JVal) RuleOptions fails BadConfig {
 	}
 	if name == "seam-entrypoints" {
 		return try decodeSeamOptions(v)
+	}
+	if name == "orphan-package" {
+		return try decodeOrphanPackageOptions(v)
 	}
 	OptNone
 }
