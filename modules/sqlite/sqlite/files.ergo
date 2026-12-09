@@ -1,3 +1,4 @@
+import filepath
 import go os
 
 // RemoveDatabase removes the database file name in dir and the files
@@ -17,4 +18,18 @@ func RemoveDatabase(dir string, name string) needs go.Foreign {
 	root.Close() catch {
 	case go.Error:
 	}
+}
+
+// TempDir makes a new directory under the host's temporary directory,
+// named from pattern as Go's os.MkdirTemp names it (its last * becomes a
+// random string), for a database that a test or a law's provider opens.
+// RemoveTempDir removes it.
+func TempDir(pattern string) string fails go.Error needs go.Foreign { try os.MkdirTemp("", pattern) }
+
+// RemoveTempDir removes dir and everything in it, as a TempDir's owner does
+// when it is done. A dir that cannot be reached is skipped.
+func RemoveTempDir(dir string) needs go.Foreign {
+	let root = os.OpenRoot(filepath.Dir(dir)) catch { case go.Error: return }
+	root.RemoveAll(filepath.Base(dir)) catch { case go.Error: }
+	root.Close() catch { case go.Error: }
 }

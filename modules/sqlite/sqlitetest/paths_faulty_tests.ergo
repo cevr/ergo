@@ -1,7 +1,6 @@
 import core
 import explore
 import gen
-import go os
 import option
 import sql
 import sync
@@ -48,7 +47,7 @@ func sqFreshDir() string fails sqPathOpenErr needs go.Foreign {
 	if existing != "" {
 		return existing
 	}
-	let dir = os.MkdirTemp("", "ergo-sqlite-paths-*") catch {
+	let dir = sqlite.TempDir("ergo-sqlite-paths-*") catch {
 	case go.Error as e:
 		return sqPathOpenErr{Message: e.Text}
 	}

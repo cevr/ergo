@@ -2,7 +2,6 @@ import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/sqlite/sqlite
-import go os
 import option
 import sql
 import sync
@@ -455,7 +454,7 @@ func freshWALDir() string fails memory.StoreFailed needs go.Foreign {
 	if existing != "" {
 		return existing
 	}
-	let dir = os.MkdirTemp("", "atlas-sqlite-wal-*") catch {
+	let dir = sqlite.TempDir("atlas-sqlite-wal-*") catch {
 	case go.Error as e:
 		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Text}
 	}

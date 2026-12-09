@@ -1,6 +1,5 @@
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/sqlite/sqlite
-import go os
 import option
 import sql
 import sync
@@ -475,7 +474,7 @@ func freshWALDir() string fails orchestrate.StoreFailed needs go.Foreign {
 	if existing != "" {
 		return existing
 	}
-	let dir = os.MkdirTemp("", "orch-sqlite-wal-*") catch {
+	let dir = sqlite.TempDir("orch-sqlite-wal-*") catch {
 	case go.Error as e:
 		return orchestrate.StoreFailed{"mkdirtemp: " + e.Text}
 	}
