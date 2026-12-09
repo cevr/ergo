@@ -525,7 +525,7 @@ func TestClosureReachMatchesGraphOracle(t *testing.T) {
 			}
 		}
 		fail := func(format string, args ...any) {
-			t.Fatalf("seed %d: %s\nsources:\n%s", seed, fmt.Sprintf(format, args...), dump.String())
+			t.Fatalf("seed %d: %s\nsources:\n%s\nreplay: go test -count=1 -run '^TestClosureReachMatchesGraphOracle$' ./scripts/nb2closure (every seed is drawn from its number)", seed, fmt.Sprintf(format, args...), dump.String())
 		}
 		want := closureOracle(pkgs, "compiler/app")
 		c, err := Of(dir, "compiler/app")
