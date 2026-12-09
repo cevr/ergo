@@ -1856,6 +1856,7 @@ law PrivateBodyEditKeepsCheckDigest(seed int) {
 	assert sumsA[1].Header.Flags&FlagParseFailed == uint32(0)
 	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
 	assert sumsA[0].Header.CheckDigest == sumsB[0].Header.CheckDigest
+	assert InterfaceDigest(sumsA[0]) == InterfaceDigest(sumsB[0])
 	assert sumsA[1].Header.CheckDigest == sumsB[1].Header.CheckDigest
 	assert Render(sumsA[0]) == Render(sumsB[0])
 	assert !strings.Contains(Render(sumsA[0]), "helper")
@@ -1917,6 +1918,7 @@ law ExportedSigEditMovesCheckDigest(seed int) {
 	let newSums = makePairProgram(editedDep, appSrc)
 	assert newSums[0].Header.Flags&FlagParseFailed == uint32(0)
 	assert newSums[0].Header.CheckDigest != baseCheck
+	assert InterfaceDigest(newSums[0]) != InterfaceDigest(baseSums[0])
 	if variantChoice != 3 {
 		assert Render(newSums[0]) != baseRender
 	}
