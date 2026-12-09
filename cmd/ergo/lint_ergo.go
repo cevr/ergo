@@ -392,11 +392,7 @@ func goPackageTables(pkg *check.Package) (extText, foreignText string) {
 	}
 	sort.Strings(extLines)
 	sort.Strings(foreignLines)
-	qual := "1"
-	if pkg.Path == "prelude" {
-		qual = "0"
-	}
-	foreignLines = append([]string{"@pkg " + pkg.Name + " " + pkg.Path + " " + qual}, foreignLines...)
+	foreignLines = append([]string{"@pkg " + pkg.Name + " " + pkg.Path + " 1"}, foreignLines...)
 	return strings.Join(extLines, "\n"), strings.Join(foreignLines, "\n")
 }
 
