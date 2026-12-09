@@ -166,6 +166,30 @@ law CutOrAllRejoins(s string, sep string) {
 	if Contains(s, sep) { before+sep+after == s && (sep == "" || !Contains(before, sep)) } else { before == s && after == "" }
 }
 
+// AfterLast is the text after the last sep in s, or s when s has no sep
+// or sep is empty.
+func AfterLast(s string, sep string) string {
+	let i = LastIndex(s, sep)
+	if sep == "" || i < 0 {
+		return s
+	}
+	s[i+sep.Len() : s.Len()]
+}
+
+// AfterLastAgreesWithLastIndex: after the last sep there is no sep, and
+// sep with that text is a suffix of s; with no sep (or an empty sep) the
+// text is s itself.
+law AfterLastAgreesWithLastIndex(s string, sep string) {
+	if AfterLast("a/b/c", "/") != "c" || AfterLast("a/b/", "/") != "" || AfterLast("abc", "x") != "abc" || AfterLast("abc", "") != "abc" || AfterLast("", "/") != "" {
+		return false
+	}
+	let a = AfterLast(s, sep)
+	if sep == "" || !Contains(s, sep) {
+		return a == s
+	}
+	!Contains(a, sep) && HasSuffix(s, sep+a)
+}
+
 // Lines is the lines of s, each with its line feed; a last line with no
 // line feed is a line, and an empty s has no lines. It is Go 1.24's
 // strings.Lines, written in Ergo over Index and Slice, because a pure Go
