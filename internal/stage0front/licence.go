@@ -68,16 +68,20 @@ func (a Analysis) AdviseLicences(e *report.Evaluation, fsys FS, path string) err
 // run takes the law's corpus cases first (cases, by the entry's key), and
 // a refuted run's case joins them (the corpus file, ergo.cases). A law
 // over the module's own Go bodies calls them through their driver
-// (LAWFFI LF2m; gobodydriver.go), built with tc at the first law that
-// runs; a zero tc builds none, and such a law is skipped.
+// (LAWFFI LF2m; gobodydriver.go), built at the first law that runs with
+// tc, or with the toolchain resolve names when tc names no go command: a
+// library's request, which takes no build of its own, resolves the go
+// command only when a law actually runs (GATE-CORE-COST). A zero
+// toolchain and no resolve build none, and such a law is skipped.
 //
 // A skipped run is never a verdict (AC10, LICENCE-ADT): each is in
 // skipped, with its reason and the fix, and the caller fails on it
 // (LicenceSkippedError). A current skipped entry runs again, so its
 // reason is this run's.
-func licenceEntries(pkg *check.Package, names lower.LedgerNames, old map[string]lower.LedgerEntry, keys lower.ForeignKeys, w io.Writer, cases corpus, tc build.Toolchain) (out []lower.LedgerEntry, skipped []SkippedLicence, err error) {
+func licenceEntries(pkg *check.Package, names lower.LedgerNames, old map[string]lower.LedgerEntry, keys lower.ForeignKeys, w io.Writer, cases corpus, tc build.Toolchain, resolve func() (build.Toolchain, error)) (out []lower.LedgerEntry, skipped []SkippedLicence, err error) {
 	var driver *goBodyDriver
 	var refuted []string
+	hasBodies := len(check.ModuleBodySources(pkg)) > 0
 	started := false
 	defer func() { driver.Close() }()
 	for _, law := range pkg.FunctionRewrites() {
@@ -89,13 +93,21 @@ func licenceEntries(pkg *check.Package, names lower.LedgerNames, old map[string]
 			}
 			continue
 		}
-		if !started && tc.Go != "" {
-			started = true
-			d, err := startGoBodies(pkg, tc, w)
-			if err != nil {
-				return nil, nil, err
+		if !started && hasBodies {
+			driverTC := tc
+			if driverTC.Go == "" && resolve != nil {
+				if driverTC, err = resolve(); err != nil {
+					return nil, nil, err
+				}
 			}
-			driver = d
+			if driverTC.Go != "" {
+				started = true
+				d, err := startGoBodies(pkg, driverTC, w)
+				if err != nil {
+					return nil, nil, err
+				}
+				driver = d
+			}
 		}
 		var goBodies eval.GoBodies
 		if driver != nil {

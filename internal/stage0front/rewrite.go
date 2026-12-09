@@ -109,8 +109,9 @@ var lawChecks = lawCheckRun
 // missing file stays missing). The package's top-level rewrite laws in
 // scope take the licence run when their entry is not current
 // (licenceEntries); a library (no main) has no run build and writes only
-// those. A reachable refutation is a *lower.RefutedRewriteError,
-// and writes nothing.
+// those, resolving req.LicenceToolchain the first time a law over the
+// module's own Go bodies runs. A reachable refutation is a
+// *lower.RefutedRewriteError, and writes nothing.
 func UpdateLedger(a Analysis, req BuildRequest) (int, error) {
 	if len(a.Diagnostics) > 0 || (a.file == nil && a.program == nil) || a.pkg == nil {
 		return 0, &BuildError{Diagnostics: a.Diagnostics}
@@ -141,7 +142,7 @@ func UpdateLedger(a Analysis, req BuildRequest) (int, error) {
 		return 0, err
 	}
 	before := cases.formatWith(propCases)
-	fresh, skipped, err := licenceEntries(unit.Package, names, old, keys, req.Stderr, cases, req.Toolchain)
+	fresh, skipped, err := licenceEntries(unit.Package, names, old, keys, req.Stderr, cases, req.Toolchain, req.LicenceToolchain)
 	var refuted *ClaimLicenceRefutedError
 	if err != nil && !errors.As(err, &refuted) {
 		return 0, err
@@ -359,7 +360,7 @@ func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
 		// it needs no Go tool (licenceEntries): a std Go body runs by its
 		// evaluator native. Std holds no skipped licence, as a module's
 		// test does not (AC10), so a skip fails the fresh ledger.
-		lic, skipped, err := licenceEntries(pkg, nil, nil, lower.ShippedForeignKeys(), req.Stderr, nil, build.Toolchain{})
+		lic, skipped, err := licenceEntries(pkg, nil, nil, lower.ShippedForeignKeys(), req.Stderr, nil, build.Toolchain{}, nil)
 		if err != nil {
 			return "", fmt.Errorf("std %s: %w", path, err)
 		}
