@@ -16,6 +16,11 @@
 //	go run ./scripts/buildcost tests [-work DIR] [-kinds property,diagnostics,built] [-rounds 5] [-kills] [-o FILE] [-data FILE] [-sets DIR]
 //	go run ./scripts/buildcost test [-work DIR] [-ergo PATH] [-packages example/pkg,...]
 //	go run ./scripts/buildcost native -subject PKG [-cells] [-edit body|signature] [-resident] [-ceiling] [-lower]
+//	go run ./scripts/buildcost oom -subject PKG [-ergo BIN] [-nb2-bin BIN] [-args "..."] [-rounds 5] [-json]
+//
+// `oom` is the Orders-of-Magnitude table (oom.go): the nine dimensions of
+// compile-speed plan section o, the Go route's counters beside the native
+// route's, and the refusing tool's stderr verbatim where no number exists.
 //
 // `native` is the native budgets' harness (native.go, NB-B0): one build
 // of a subject split into the cells front, backend, link and write by the
@@ -82,11 +87,14 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "native" {
 		os.Exit(nativeMain(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "oom" {
+		os.Exit(oomMain(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "empty" || os.Args[1] == "start" || os.Args[1] == "reuse" || os.Args[1] == "pins" || os.Args[1] == "dev") {
 		os.Exit(run(os.Args[2:], os.Args[1]))
 	}
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
-		fmt.Fprintf(os.Stderr, "buildcost: unknown subcommand %q (gen, empty, start, count, reuse, pins, dev, tests, test, native; flags alone run the scenarios)\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "buildcost: unknown subcommand %q (gen, empty, start, count, reuse, pins, dev, tests, test, native, oom; flags alone run the scenarios)\n", os.Args[1])
 		os.Exit(2)
 	}
 	os.Exit(run(os.Args[1:], ""))
