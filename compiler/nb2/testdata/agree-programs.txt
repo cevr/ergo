@@ -66,6 +66,7 @@ hello=examples/native-hello/hello/hello.ergo
 interporder=compiler/nb2/testdata/interporder.ergo
 hexrt=compiler/nb2/testdata/hexrt.ergo
 litkeys=compiler/nb2/emit/testdata/litkeys.ergo
+localctx=compiler/nb2/testdata/localctx.ergo
 makeslicechain=compiler/nb2/testdata/makeslicechain.ergo
 manualadvance=compiler/nb2/testdata/manualadvance.ergo
 manualbackwards=compiler/nb2/testdata/manualbackwards.ergo
