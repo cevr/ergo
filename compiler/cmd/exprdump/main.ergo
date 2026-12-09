@@ -521,24 +521,26 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 // the whole corpus; a cycle of reads checks the run whole (LoadAll).
 func corpus(units0 []load.Unit, std string) string fails os.Exit needs fs.Files | modcheck.Expander {
 	let (units, skips) = expandDerives(units0, std)
+	let outUnits = if std != "" { load.OutsideUnits(units, std) } else { []load.Unit{} }
+	let allUnits = units.Concat(outUnits)
 	let mut paths = []string{}
 	let mut imports = [][]string{}
-	for u in units {
+	for u in allUnits {
 		paths = paths.Append(u.Path)
 		imports = imports.Append(bind.Imports(u.Files))
 	}
 	let plan = load.PlanOf(paths, imports)
 	if plan.Whole {
-		let p = load.LoadAll(units, load.Outside(units, std), 4)
+		let p = load.LoadAll(allUnits, []types.Iface{}, 4)
 		let mut b = strings.NewBuilder()
 		for i in 0..p.Loaded.Len() {
-			b.WriteString(try dumpPkg(i, units[p.Units[i]], load.TypeAt(p, i), skips[p.Units[i]]))
+			let ui = p.Units[i]
+			if ui < units.Len() {
+				b.WriteString(try dumpPkg(ui, units[ui], load.TypeAt(p, i), skips[ui]))
+			}
 		}
 		return b.String()
 	}
-	// The packages outside the manifest are read as interfaces, as the
-	// whole run reads them (load.Outside).
-	let outside = load.Outside(units, std)
 	let mut dropAt = [][]int{}
 	for _ in 0..plan.Waves.Len() {
 		dropAt = dropAt.Append([]int{})
@@ -552,13 +554,17 @@ func corpus(units0 []load.Unit, std string) string fails os.Exit needs fs.Files 
 	let mut blocks = slices.Repeat([]string{""}, units.Len())
 	for w, wave in plan.Waves {
 		for i in wave {
-			let u = units[i]
-			let st = load.Step(u, arts, outside, 4, plan.Last[i] >= 0)
-			blocks[i] = try dumpPkg(i, u, st.T, skips[i])
-			match st.A {
-			case option.Some{Value: a}:
-				arts[u.Path] = option.Some[load.Art]{Value: a}
-			case option.None:
+			let u = allUnits[i]
+			if i < units.Len() {
+				let st = load.Step(u, arts, []types.Iface{}, 4, plan.Last[i] >= 0)
+				blocks[i] = try dumpPkg(i, u, st.T, skips[i])
+				match st.A {
+				case option.Some{Value: a}:
+					arts[u.Path] = option.Some[load.Art]{Value: a}
+				case option.None:
+				}
+			} else if plan.Last[i] >= 0 {
+				arts[u.Path] = option.Some[load.Art]{Value: load.Prepare(u, arts, []types.Iface{}, 4)}
 			}
 		}
 		for j in dropAt[w] {
