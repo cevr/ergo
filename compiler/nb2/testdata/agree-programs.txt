@@ -84,6 +84,7 @@ maprecord=compiler/nb2/testdata/maprecord.ergo
 mapstrvalues=compiler/nb2/testdata/mapstrvalues.ergo
 mapvalues=compiler/nb2/testdata/mapvalues.ergo
 matches=compiler/nb2/testdata/matches.ergo
+memberlaw=compiler/nb2/testdata/memberlaw.ergo
 minint=compiler/nb2/emit/testdata/minint.ergo
 mutargorder=compiler/nb2/testdata/mutargorder.ergo
 mutargs=compiler/nb2/emit/testdata/mutargs.ergo
