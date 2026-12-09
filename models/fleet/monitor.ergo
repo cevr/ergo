@@ -3,63 +3,84 @@
 // names one epoch of the cell (OwnedEpoch, here epoch 1, written as a
 // durable fact when the edge is made); it does not follow the cell when
 // the cell moves. The child's owner dying at the owned epoch records
-// the death durably (PendingEpoch: the notice outbox, keyed by that
-// epoch), and DeliverNotice delivers it and records the delivery
-// durably (AckedEpoch). A restart of either side therefore loses
-// nothing: the monitor's restart clears only its volatile seen-flag
-// (VolatileAck), and it re-reads the outbox and the ack, both durable;
-// the owner's death is a fact in the bucket, not in the monitor.
+// the death durably on the owner's side (PendingEpoch: the notice
+// outbox, keyed by that epoch).
 //
-// Events, counted and never timed: OwnerDies (the current epoch's
-// owner dies), Takeover (the cell is restored at epoch+1 by its next
-// owner; the edge still names the epoch that died), MonitorRestart,
-// and DeliverNotice. In the scope there are two epochs, so an epoch
-// that was never owned (epoch 2's death, while the edge names epoch 1)
-// is reachable and must produce no notice.
+// Delivery is three steps on two nodes, so a restart of either side
+// can fall between any two of them:
+//   - SendNotice: the owner's side puts one notice in flight to the
+//     monitor, from its durable pending notice. The in-flight notice
+//     is volatile: it is on the wire, nowhere durable.
+//   - RecordNotice: the monitor durably records the wake keyed by the
+//     child's epoch (RecordedEpoch). Recording an epoch it already
+//     holds changes nothing; the wake FIRES on the first record of
+//     that epoch, and that firing is what Delivered counts.
+//   - AckNotice: the owner's side clears its durable pending notice,
+//     after the monitor's record (RecordedEpoch is the monitor's
+//     record, read back by the ack).
+// Until the ack, the owner sends again whenever no notice is in
+// flight: a resend after a takeover is the normal case, and the
+// monitor's epoch key makes it harmless.
+//
+// Restarts in between lose only what is volatile:
+//   - MonitorRestart loses a notice in flight and the monitor's
+//     volatile seen-flag (VolatileAck), never a recorded wake. In
+//     this scope the monitor restarts at most once, at any point.
+//   - Takeover (the cell restored at epoch+1 by its next owner; a
+//     restart of the owner's side) loses the in-flight notice and any
+//     volatile knowledge that it was sent, never the durable pending
+//     notice: the new owner sends again until acked. The edge still
+//     names the epoch that died.
+// In the scope there are two epochs, so an epoch that was never owned
+// (epoch 2's death, while the edge names epoch 1) is reachable and
+// must produce no notice and no record.
 //
 // Laws of MonitorDesign:
 //   - MonitoredDeathIsDeliveredOnce (always): the owned epoch's death
-//     is delivered at most once, across the monitor's restart and
-//     across the takeover to epoch 2;
+//     fires the wake at most once, across the monitor's restart, a
+//     takeover, and any resend before the ack;
 //   - MonitoredDeathIsDelivered (leadsto, weak fairness on
-//     DeliverNotice): a monitored death is delivered, across either
-//     side's restart;
-//   - NoNoticeForAnUnownedEpoch (always): no notice is ever delivered
-//     for an epoch the edge never named.
+//     SendNotice, RecordNotice and AckNotice): a monitored death is
+//     recorded, whatever restarts fall in between;
+//   - NoNoticeForAnUnownedEpoch (always): no notice is ever sent or
+//     recorded for an epoch the edge never named.
 //
 // Faults, each a machine whose law Breaks shows the break:
-//   - NoticeLostOnRestart: the pending notice lives only in the
-//     monitor's memory, so its restart clears it and the monitored
-//     death is never delivered (MonitoredDeathIsDelivered);
-//   - DuplicateAfterTakeover: the delivery ack lives only in the
-//     monitor's memory, so the takeover (the cell's move to epoch 2)
-//     forgets it and the same death is delivered again
+//   - NoticeLostOnRestart: the owner clears its durable pending
+//     notice at Send instead of at Ack, so the only copy is in
+//     flight; a monitor restart loses it and the monitored death is
+//     never delivered (MonitoredDeathIsDelivered);
+//   - DuplicateAfterTakeover: the monitor's Record is not keyed by
+//     epoch, so every record fires the wake; the resend a takeover
+//     causes (in flight lost, pending kept) fires it a second time
 //     (MonitoredDeathIsDeliveredOnce).
 //
 // The scope: one cell, epochs 1 and 2, one monitor edge naming epoch
-// 1, one death per epoch. Not in this slice: the supervisor's restart
-// strategy across nodes (models/supervise/group.ergo, read but not
-// imported; models in this package do not import each other), and any
-// code in modules/fleet.
+// 1, one death per epoch, one monitor restart. Not in this slice: the
+// supervisor's restart strategy across nodes
+// (models/supervise/group.ergo, read but not imported; models in this
+// package do not import each other), and any code in modules/fleet.
 //
 // MonitorWorld is the record's epoch, whether its owner is up, the
 // epoch the durable monitor edge names, the last epoch whose owner
-// died, the durable pending notice's epoch (0 none), the durable
-// delivered epoch (0 none), the monitor's volatile seen-flag, the
-// ghost count of notices delivered, the epoch a notice was delivered
-// for (0 none), whether a monitored death ever happened (sticky
-// ghost), and whether an unowned epoch's death ever happened (sticky
-// ghost, so NoNoticeForAnUnownedEpoch is not vacuous).
-type MonitorWorld { Epoch int, OwnerUp bool, OwnedEpoch int, DiedEpoch int, PendingEpoch int, AckedEpoch int, VolatileAck bool, Delivered int, NoticeEpoch int, MonitoredDied bool, UnownedDied bool }
+// died, the owner's durable pending notice's epoch (0 none), the
+// in-flight notice's epoch (0 none, volatile), the monitor's durable
+// recorded epoch (0 none), the monitor's volatile seen-flag, the
+// ghost count of wakes fired, the epoch a wake was fired for (0
+// none), whether a monitored death ever happened (sticky ghost),
+// whether an unowned epoch's death ever happened (sticky ghost, so
+// NoNoticeForAnUnownedEpoch is not vacuous), and whether the monitor
+// has used its one restart.
+type MonitorWorld { Epoch int, OwnerUp bool, OwnedEpoch int, DiedEpoch int, PendingEpoch int, InFlightEpoch int, RecordedEpoch int, VolatileAck bool, Delivered int, NoticeEpoch int, MonitoredDied bool, UnownedDied bool, MonitorRestarted bool }
 
-type MonitorAct = OwnerDies{} | Takeover{} | MonitorRestart{} | DeliverNotice{}
+type MonitorAct = OwnerDies{} | Takeover{} | MonitorRestart{} | SendNotice{} | RecordNotice{} | AckNotice{}
 
 let MonitorSound = 0
 let LostFault = 1
 let DuplicateFault = 2
 
 func monitorStart() MonitorWorld {
-	MonitorWorld{Epoch: 1, OwnerUp: true, OwnedEpoch: 1, DiedEpoch: 0, PendingEpoch: 0, AckedEpoch: 0, VolatileAck: false, Delivered: 0, NoticeEpoch: 0, MonitoredDied: false, UnownedDied: false}
+	MonitorWorld{Epoch: 1, OwnerUp: true, OwnedEpoch: 1, DiedEpoch: 0, PendingEpoch: 0, InFlightEpoch: 0, RecordedEpoch: 0, VolatileAck: false, Delivered: 0, NoticeEpoch: 0, MonitoredDied: false, UnownedDied: false, MonitorRestarted: false}
 }
 
 func monitorNext(f int, w MonitorWorld, a MonitorAct) Option[MonitorWorld] {
@@ -76,28 +97,36 @@ func monitorNext(f int, w MonitorWorld, a MonitorAct) Option[MonitorWorld] {
 		if w.OwnerUp || w.Epoch >= 2 {
 			return None
 		}
-		if f == DuplicateFault {
-			if w.AckedEpoch == w.OwnedEpoch {
-				return Some[MonitorWorld]{Value: MonitorWorld{..w, Epoch: w.Epoch + 1, OwnerUp: true, PendingEpoch: w.OwnedEpoch, AckedEpoch: 0}}
-			}
-		}
-		Some[MonitorWorld]{Value: MonitorWorld{..w, Epoch: w.Epoch + 1, OwnerUp: true}}
+		Some[MonitorWorld]{Value: MonitorWorld{..w, Epoch: w.Epoch + 1, OwnerUp: true, InFlightEpoch: 0}}
 	case MonitorRestart:
+		if w.MonitorRestarted || (w.InFlightEpoch == 0 && !w.VolatileAck) {
+			return None
+		}
+		Some[MonitorWorld]{Value: MonitorWorld{..w, InFlightEpoch: 0, VolatileAck: false, MonitorRestarted: true}}
+	case SendNotice:
+		if w.PendingEpoch == 0 || w.InFlightEpoch != 0 {
+			return None
+		}
 		if f == LostFault {
-			if w.PendingEpoch == 0 && !w.VolatileAck {
-				return None
-			}
-			return Some[MonitorWorld]{Value: MonitorWorld{..w, PendingEpoch: 0, VolatileAck: false}}
+			return Some[MonitorWorld]{Value: MonitorWorld{..w, PendingEpoch: 0, InFlightEpoch: w.PendingEpoch}}
 		}
-		if !w.VolatileAck {
+		Some[MonitorWorld]{Value: MonitorWorld{..w, InFlightEpoch: w.PendingEpoch}}
+	case RecordNotice:
+		if w.InFlightEpoch == 0 {
 			return None
 		}
-		Some[MonitorWorld]{Value: MonitorWorld{..w, VolatileAck: false}}
-	case DeliverNotice:
-		if w.PendingEpoch == 0 || w.AckedEpoch == w.PendingEpoch {
+		if f == DuplicateFault {
+			return Some[MonitorWorld]{Value: MonitorWorld{..w, InFlightEpoch: 0, RecordedEpoch: w.InFlightEpoch, VolatileAck: true, Delivered: w.Delivered + 1, NoticeEpoch: w.InFlightEpoch}}
+		}
+		if w.RecordedEpoch == w.InFlightEpoch {
+			return Some[MonitorWorld]{Value: MonitorWorld{..w, InFlightEpoch: 0, VolatileAck: true}}
+		}
+		Some[MonitorWorld]{Value: MonitorWorld{..w, InFlightEpoch: 0, RecordedEpoch: w.InFlightEpoch, VolatileAck: true, Delivered: w.Delivered + 1, NoticeEpoch: w.InFlightEpoch}}
+	case AckNotice:
+		if w.PendingEpoch == 0 || w.RecordedEpoch != w.PendingEpoch {
 			return None
 		}
-		Some[MonitorWorld]{Value: MonitorWorld{..w, PendingEpoch: 0, AckedEpoch: w.PendingEpoch, VolatileAck: true, Delivered: w.Delivered + 1, NoticeEpoch: w.PendingEpoch}}
+		Some[MonitorWorld]{Value: MonitorWorld{..w, PendingEpoch: 0}}
 	}
 }
 
@@ -110,12 +139,8 @@ func monitorStep(f int, w MonitorWorld, a MonitorAct) Decision[MonitorWorld, str
 	}
 }
 
-func stepMonitor(s MonitorWorld, a MonitorAct) Decision[MonitorWorld, string] {
-	monitorStep(MonitorSound, s, a)
-}
-func stepLost(s MonitorWorld, a MonitorAct) Decision[MonitorWorld, string] {
-	monitorStep(LostFault, s, a)
-}
+func stepMonitor(s MonitorWorld, a MonitorAct) Decision[MonitorWorld, string] { monitorStep(MonitorSound, s, a) }
+func stepLost(s MonitorWorld, a MonitorAct) Decision[MonitorWorld, string]    { monitorStep(LostFault, s, a) }
 func stepDuplicate(s MonitorWorld, a MonitorAct) Decision[MonitorWorld, string] {
 	monitorStep(DuplicateFault, s, a)
 }
@@ -123,7 +148,7 @@ func stepDuplicate(s MonitorWorld, a MonitorAct) Decision[MonitorWorld, string] 
 func deliveredAtMostOnce(w MonitorWorld) bool { w.Delivered <= 1 }
 func deliveredTwice(w MonitorWorld) bool      { w.Delivered > 1 }
 func monitoredDied(w MonitorWorld) bool       { w.MonitoredDied }
-func deathDelivered(w MonitorWorld) bool      { w.AckedEpoch == w.OwnedEpoch && w.OwnedEpoch > 0 }
+func deathDelivered(w MonitorWorld) bool      { w.RecordedEpoch == w.OwnedEpoch && w.OwnedEpoch > 0 }
 func noUnownedNotice(w MonitorWorld) bool {
 	w.NoticeEpoch == 0 || w.NoticeEpoch == w.OwnedEpoch
 }
@@ -136,7 +161,9 @@ func moved(w MonitorWorld) bool               { w.Epoch == 2 && w.MonitoredDied 
 type MonitorDesign machine[MonitorWorld, MonitorAct] {
 	initial: monitorStart(),
 	step:    stepMonitor,
-	fair weak DeliverNotice,
+	fair weak SendNotice,
+	fair weak RecordNotice,
+	fair weak AckNotice,
 
 	law MonitoredDeathIsDeliveredOnce always deliveredAtMostOnce,
 	law MonitoredDeathIsDelivered leadsto monitoredDied deathDelivered,
@@ -149,7 +176,9 @@ type MonitorDesign machine[MonitorWorld, MonitorAct] {
 type NoticeLostOnRestart machine[MonitorWorld, MonitorAct] {
 	initial: monitorStart(),
 	step:    stepLost,
-	fair weak DeliverNotice,
+	fair weak SendNotice,
+	fair weak RecordNotice,
+	fair weak AckNotice,
 
 	law Breaks never leadsto monitoredDied deathDelivered,
 }
@@ -157,7 +186,6 @@ type NoticeLostOnRestart machine[MonitorWorld, MonitorAct] {
 type DuplicateAfterTakeover machine[MonitorWorld, MonitorAct] {
 	initial: monitorStart(),
 	step:    stepDuplicate,
-	fair weak DeliverNotice,
 
 	law Breaks sometimes deliveredTwice,
 }
