@@ -22,10 +22,12 @@ import (
 // measured every test of five suites before it judged one row).
 //
 // Phase A needs no coverage. Each test a selected row names (its killers,
-// its anchor's tests) runs once on the unmutated tree, its baseline: one
-// that fails there leaves its rows unjudged, and its time is the base of its
-// deadline. Then each row runs its named tests on its mutated copy. A row
-// they kill is judged.
+// its anchor's tests) runs once with no mutant, its baseline: one that
+// fails there leaves its rows unjudged, and its time is the base of its
+// deadline. The rows the schemata tree holds take it from the tree's run
+// with no mutant enabled (the unmutated program); a row the tree leaves to
+// the isolated path runs its tests on the unmutated tree first. Then each
+// row runs its named tests on its mutated copy. A row they kill is judged.
 //
 // Phase B measures coverage only for the rows still open (a row with no
 // named test, or whose named tests did not kill it; with -all every row),
@@ -80,7 +82,7 @@ func (e *engine) judgeAll(ctx context.Context, jobs []Job) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.base = jr.baselines
+	e.base, e.plainBase = jr.baselines, jr.plain()
 	var pending []int
 	for i, it := range items {
 		if r, ok := journalVerdict(jr, it); ok {
@@ -120,18 +122,32 @@ func (e *engine) judgeAll(ctx context.Context, jobs []Job) ([]Result, error) {
 		if e.compileOnly {
 			return e.each(ctx, pending, func(w *worker, i int) { finish(i, w.compileRow(ctx, items[i].m)) })
 		}
-		if err := e.baselines(ctx, items, pending, jr); err != nil {
+		// The schemata tree's run of each test with no mutant enabled is its
+		// baseline for the rows the tree judges: the unmutated program, run
+		// once. The unmutated tree's baselines run only for the rows the
+		// tree leaves to the isolated path, before the first of them.
+		if err := e.prepareSchemata(ctx, items, pending, jr); err != nil {
 			return err
 		}
-		if err := e.prepareSchemata(ctx, items, pending); err != nil {
-			return err
-		}
-		open := map[int]*Result{}
+		var isolated []int
 		err := e.each(ctx, pending, func(w *worker, i int) {
 			if r, ok := e.judgeSchemata(ctx, w, items[i].m); ok {
 				finish(i, r)
 				return
 			}
+			mu.Lock()
+			isolated = append(isolated, i)
+			mu.Unlock()
+		})
+		if err != nil || ctx.Err() != nil {
+			return err
+		}
+		slices.Sort(isolated)
+		if err := e.baselines(ctx, e.baselineIDs(items, isolated), jr); err != nil {
+			return err
+		}
+		open := map[int]*Result{}
+		err = e.each(ctx, isolated, func(w *worker, i int) {
 			r, more := w.judgeNamed(ctx, items[i].m)
 			if !more {
 				finish(i, r)
@@ -198,7 +214,7 @@ func judgeNamedOnly(ctx context.Context, cfg Config, jobs []Job) ([]Result, erro
 	if err != nil {
 		return nil, err
 	}
-	e.base = jr.baselines
+	e.base, e.plainBase = jr.baselines, jr.plain()
 	var pending []int
 	for i, it := range items {
 		if r, ok := journalVerdict(jr, it); ok {
@@ -226,7 +242,7 @@ func judgeNamedOnly(ctx context.Context, cfg Config, jobs []Job) ([]Result, erro
 			journalErr = err
 		}
 	}
-	runErr := e.baselines(ctx, items, pending, jr)
+	runErr := e.baselines(ctx, e.baselineIDs(items, pending), jr)
 	if runErr == nil {
 		runErr = e.each(ctx, pending, func(w *worker, i int) {
 			// more (a row still open after its named tests) is the report's
@@ -296,18 +312,36 @@ func (e *engine) each(ctx context.Context, at []int, fn func(w *worker, i int)) 
 	return nil
 }
 
-// baselines runs, on the unmutated tree, each test that a pending row
-// names and the journal does not hold yet, in worker 0's copy before any
-// mutant touches it, with the runner's build and coverage deadline.
-func (e *engine) baselines(ctx context.Context, items []item, pending []int, jr *journal) error {
+// baselineIDs are the tests the rows at name that have no run on the
+// unmutated tree yet (this run's or the journal's), with every test that
+// failed on the schemata tree with no mutant enabled: the unmutated tree
+// says whether it is red there too (the report and -write read it).
+func (e *engine) baselineIDs(items []item, at []int) []string {
 	var ids []string
-	for _, i := range pending {
+	need := func(id string) {
+		if suite, _ := splitID(id); e.suite(suite) != nil && !e.plainBase[id] && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	for _, i := range at {
 		for _, id := range killerIDs(items[i].m) {
-			if suite, _ := splitID(id); e.suite(suite) != nil && e.base[id] == nil && !slices.Contains(ids, id) {
-				ids = append(ids, id)
+			need(id)
+		}
+	}
+	if e.schema != nil {
+		for _, id := range e.schema.tests {
+			if b := e.schema.base[id]; b != nil && !b.ok {
+				need(id)
 			}
 		}
 	}
+	return ids
+}
+
+// baselines runs each test of ids on the unmutated tree, in worker 0's
+// copy while no mutant touches it, with the runner's build and coverage
+// deadline, and journals it.
+func (e *engine) baselines(ctx context.Context, ids []string, jr *journal) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -352,6 +386,7 @@ func (e *engine) baselines(ctx context.Context, items []item, pending []int, jr 
 			}
 			mu.Lock()
 			e.base[id] = t
+			e.plainBase[id] = true
 			ended++
 			e.logf("baseline: %d/%d %s %.1fs", ended, len(ids), id, t.Seconds)
 			mu.Unlock()

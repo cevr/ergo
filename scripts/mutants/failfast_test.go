@@ -57,7 +57,7 @@ const failFastRows = `{"about":"failfast law","mutants":[
 // The fixture's TestMarks has three subtests, each leaving a mark; its row
 // makes the first fail. On the isolated path and on the schemata tree the
 // row is killed by TestMarks, its run leaves one mark (the first
-// subtest's), and every baseline run (the unmutated tree's, and the
+// subtest's), and the baseline run (the unmutated tree's, or the
 // schemata tree's with no mutant) leaves a mark of each subtest. It counts
 // work, the subtests that ran, never time. It builds Go because the law is
 // about the test binaries the runner runs. Mutants (testdata/mutants.json):
@@ -100,10 +100,9 @@ func TestRowRunStopsAtItsFirstFailure(t *testing.T) {
 			if row := count["value-two first"] + count["value-two second"] + count["value-two third"]; row != 1 || count["value-two first"] != 1 {
 				t.Errorf("the row's run ran %d subtests (first %d, second %d, third %d), want only the failing first", row, count["value-two first"], count["value-two second"], count["value-two third"])
 			}
+			// One baseline: the unmutated tree's, or on the schemata tree
+			// its run with no mutant enabled (TestKillerBaselineRunsOnce).
 			runs := 1
-			if fold {
-				runs = 2
-			}
 			for _, sub := range []string{"first", "second", "third"} {
 				if got := count["base "+sub]; got != runs {
 					t.Errorf("the baselines ran subtest %s %d times, want %d (each baseline runs the whole test)", sub, got, runs)

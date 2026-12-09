@@ -346,13 +346,19 @@ type engine struct {
 	// by suite name, built the first time one is needed (plainBinary).
 	plainMu sync.Mutex
 	plain   map[string]*plainBuild
-	// base are the named tests' runs on the unmutated tree (phase A,
-	// judge.go), builds the first time each build took on this run.
-	base    map[string]*covTest
-	buildMu sync.Mutex
-	builds  map[string]float64
-	workers []*worker
-	schema  *schemaTree
+	// base are the named tests' runs with no mutant (phase A, judge.go),
+	// builds the first time each build took on this run.
+	base map[string]*covTest
+	// plainBase are the tests of base that ran on the unmutated tree; the
+	// others' times come from the schemata tree's run with no mutant
+	// enabled (prepareSchemata), the same program, which judges the rows
+	// the tree holds. A row on the isolated path still runs its tests'
+	// baselines on the unmutated tree first (judgeAll).
+	plainBase map[string]bool
+	buildMu   sync.Mutex
+	builds    map[string]float64
+	workers   []*worker
+	schema    *schemaTree
 }
 
 type plainBuild struct {
