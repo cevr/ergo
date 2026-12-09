@@ -37,14 +37,8 @@ func GitCallsTakeNoOptionalLocks(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "*.go")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	files := 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "*.go") {
 		if name == "" {
 			continue
 		}

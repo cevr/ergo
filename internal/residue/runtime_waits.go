@@ -40,16 +40,10 @@ func RuntimeWaitsPark(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "runtime/v1/*.go")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	allow := readAllow(t, runtimeWaitsAllow)
 	used := map[string]bool{}
 	files := 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "runtime/v1/*.go") {
 		if name == "" || strings.HasSuffix(name, "_test.go") || strings.Contains(name, "/testdata/") || filepath.Dir(name) != "runtime/v1" && filepath.Dir(filepath.Dir(name)) != "runtime/v1" {
 			continue
 		}

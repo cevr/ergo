@@ -45,17 +45,11 @@ func LoweringKeysOnNoStdName(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "internal/stage0/lower/*.go")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	found := map[string]bool{}
 	fset := sharedFset
 	var files []*ast.File
 	names := map[*ast.File]string{}
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "internal/stage0/lower/*.go") {
 		if name == "" || strings.HasSuffix(name, "_test.go") || strings.Contains(strings.TrimPrefix(name, "internal/stage0/lower/"), "/") {
 			continue
 		}

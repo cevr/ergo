@@ -2,7 +2,6 @@ package residue
 
 import (
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -10,9 +9,9 @@ import (
 	"strings"
 )
 
-// The tracked documents are a closed set: every tracked Markdown file is a
-// row of testdata/docs.txt, and a spec item that source cites exists. Both
-// rules read `git ls-files` and file text only.
+// The documents are a closed set: every Markdown file of the working tree
+// is a row of testdata/docs.txt, and a spec item that source cites exists.
+// Both rules read git's listing of the working tree and file text only.
 
 // docRow is one row of testdata/docs.txt: path-or-glob, budget ("-" for a
 // file not yet rewritten) and the file's one job.
@@ -179,20 +178,10 @@ func docsUnlisted(tracked []string, rows []docRow) (missing, stale []string) {
 	return missing, stale
 }
 
-// gitFiles lists the checkout's tracked files.
+// gitFiles lists the files of the checkout's working tree.
 func gitFiles(t TB, repo string) []string {
 	t.Helper()
-	out, err := exec.Command("git", "--no-optional-locks", "-C", repo, "ls-files", "-z").Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
-	var files []string
-	for _, f := range strings.Split(string(out), "\x00") {
-		if f != "" {
-			files = append(files, f)
-		}
-	}
-	return files
+	return worktreeFiles(t, repo)
 }
 
 // DocsAreListed: a document is added only with a ledger row, and a

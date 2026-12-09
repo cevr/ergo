@@ -77,11 +77,14 @@ func TestNoRetiredPathIsNamed(t *testing.T) {
 		t.Log("retired-paths.txt holds no path: the layout move has not landed")
 		return
 	}
-	out, err := exec.Command("git", "--no-optional-locks", "-C", root, "ls-files", "-z").Output()
+	out, err := exec.Command("git", "--no-optional-locks", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if _, err := os.Lstat(filepath.Join(root, name)); os.IsNotExist(err) {
+			continue // tracked, deleted in the working tree
+		}
 		if retiredKept(name) {
 			continue
 		}

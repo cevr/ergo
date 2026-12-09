@@ -34,21 +34,15 @@ func TestTrackedLawsFilesAreCurrent(t *testing.T) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(top))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "*ergo.laws")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	var ledgers []string
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "*ergo.laws") {
 		if name == "" || name == "std/ergo.laws" || strings.Contains("/"+name, "/testdata/") || filepath.Base(name) != "ergo.laws" {
 			continue
 		}
 		ledgers = append(ledgers, name)
 	}
 	if len(ledgers) == 0 {
-		t.Fatal("git ls-files names no tracked ergo.laws outside testdata")
+		t.Fatal("the working tree has no ergo.laws outside testdata")
 	}
 	digest := regexp.MustCompile(`h1:[A-Za-z0-9+/=]+`)
 	for _, name := range ledgers {

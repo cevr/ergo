@@ -254,11 +254,9 @@ func stdOutside(root string) []string {
 // checkout at repo, and lists the directories outside dirs that import
 // the checker.
 func stdPrivilegeScan(repo string, dirs []string) (stdScanResult, error) {
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "*.go")
-	ls.Dir = repo
-	list, err := ls.Output()
+	list, err := worktreeFileList(repo, "*.go")
 	if err != nil {
-		return stdScanResult{}, fmt.Errorf("git ls-files: %v", err)
+		return stdScanResult{}, err
 	}
 	s := &stdScanner{flags: map[string]string{}, hits: map[privKey]bool{}}
 	if s.stdPaths, s.stdNames, err = stdPackagePaths(repo); err != nil {
@@ -270,7 +268,7 @@ func stdPrivilegeScan(repo string, dirs []string) (stdScanResult, error) {
 	fset := sharedFset
 	byDir := map[string]map[string]*ast.File{}
 	outside := map[string]bool{}
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range list {
 		if name == "" || strings.HasSuffix(name, "_test.go") || slices.Contains(strings.Split(name, "/"), "testdata") {
 			continue
 		}
@@ -312,14 +310,12 @@ func stdPrivilegeScan(repo string, dirs []string) (stdScanResult, error) {
 // prelude), and the names std declares: each exported top-level
 // declaration and each exported operation of a type's body.
 func stdPackagePaths(repo string) (paths, names map[string]bool, err error) {
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "std/*.ergo")
-	ls.Dir = repo
-	list, err := ls.Output()
+	list, err := worktreeFileList(repo, "std/*.ergo")
 	if err != nil {
-		return nil, nil, fmt.Errorf("git ls-files: %v", err)
+		return nil, nil, err
 	}
 	paths, names = map[string]bool{"prelude": true}, map[string]bool{}
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range list {
 		if name == "" || strings.Contains(name, "/testdata/") {
 			continue
 		}
@@ -352,15 +348,13 @@ var stdDeclRE = regexp.MustCompile(`(?m)^(?:extern go \S+ )?(?:func (?:\([^)]*\)
 // runtimeBodyNames are the names a runtime/v1 Go body is bound by: each
 // exported function, and each exported method as Recv.Method.
 func runtimeBodyNames(repo string) (map[string]bool, error) {
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "runtime/v1/*.go")
-	ls.Dir = repo
-	list, err := ls.Output()
+	list, err := worktreeFileList(repo, "runtime/v1/*.go")
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files: %v", err)
+		return nil, err
 	}
 	out := map[string]bool{}
 	fset := sharedFset
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range list {
 		if name == "" || strings.HasSuffix(name, "_test.go") || strings.Contains(strings.TrimPrefix(name, "runtime/v1/"), "/") {
 			continue
 		}

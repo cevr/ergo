@@ -37,16 +37,10 @@ func GoModulesAgreeOnTheToolchain(t TB) {
 	if !regexp.MustCompile(`(?m)^port ` + regexp.QuoteMeta(toolchain.Version) + ` `).Match(lock) {
 		t.Errorf("toolchain/ir/lock has no port of %s, the release ergo is pinned to (toolchain.Version)", toolchain.Version)
 	}
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "go.mod", "*/go.mod")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	goLine := regexp.MustCompile(`(?m)^go\s+(\S+)\s*$`)
 	toolLine := regexp.MustCompile(`(?m)^toolchain\s+(\S+)\s*$`)
 	seen := 0
-	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, name := range worktreeFiles(t, repo, "go.mod", "*/go.mod") {
 		if name == "" {
 			continue
 		}
@@ -67,6 +61,6 @@ func GoModulesAgreeOnTheToolchain(t TB) {
 		}
 	}
 	if seen < 2 {
-		t.Fatalf("git ls-files found %d go.mod files", seen)
+		t.Fatalf("the working tree has %d go.mod files; the listing is broken", seen)
 	}
 }

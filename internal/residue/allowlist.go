@@ -77,15 +77,9 @@ func (r residue) run(t TB) {
 	}
 	repo := strings.TrimSpace(string(root))
 	allow, order, skipped := r.read(t)
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z")
-	ls.Dir = repo
-	list, err := ls.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	self := Dir + "/" + r.allowlist
 	used := map[string]bool{}
-	for _, path := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+	for _, path := range worktreeFiles(t, repo) {
 		if path == "" || path == self || residueSkipped(path, skipped) {
 			continue
 		}
