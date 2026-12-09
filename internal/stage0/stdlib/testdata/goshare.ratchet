@@ -1,0 +1,8 @@
+# Maximum std-go-share.txt rows per class (TestStdGoShareOnlyFalls); sorted by class, counts only fall.
+computation	46
+host	112
+language	12
+library	76
+oracle	23
+provider	105
+type	128

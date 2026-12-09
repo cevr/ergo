@@ -56,3 +56,4 @@ internal/stage0front/stdsnap/std.snap merge=ergo-derived
 toolchain/ir/lock merge=ergo-derived
 toolchain/ir/go1.27.0.patch merge=ergo-derived
 compiler/nativert/prebuilt_linux_amd64.ergo merge=ergo-derived
+internal/stage0/stdlib/testdata/goshare.ratchet merge=ergo-lines
