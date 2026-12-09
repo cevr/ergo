@@ -219,6 +219,61 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func rawMkdir(path string,
 extern go github.com/cevr/ergo/runtime/v1.FSHostChmod func rawChmod(path string, perm int) int
 extern go github.com/cevr/ergo/runtime/v1.FSHostRename func rawRename(from string, to string) int
 extern go github.com/cevr/ergo/runtime/v1.FSHostRemove func rawRemove(path string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostCloneFile func rawCloneFile(from string, to string) (int, int)
+
+// cloneOps are the primitives cloneVia runs over: stat as rawStat, clone
+// as rawCloneFile (its errno and stage), chmod and remove as rawChmod and
+// rawRemove.
+type cloneOps {
+	stat   func(string) (int, int, int, int, int),
+	clone  func(string, string) (int, int),
+	chmod  func(string, int) int,
+	remove func(string) int,
+}
+
+func hostCloneFile(from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+	try cloneVia(from, to, cloneOps{
+		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+		clone:  func(a string, b string) (int, int) { rawCloneFile(a, b) },
+		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+		remove: func(p string) int { rawRemove(p) },
+	})
+}
+
+// cloneVia is CloneFile's body: from must be a regular file (links
+// followed); the primitive makes to and clones from into it; a to it made
+// is removed when the clone fails (stage 2, or 3: no clone here), so no
+// empty file is left; a clone gets from's permission bits exactly, or is
+// removed. Stage 3 and 4 are Unsupported, EXDEV CrossDevice, EEXIST at
+// to Exists; any other errno names from at stage 0 and to after.
+func cloneVia(from string, to string, o cloneOps) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+	let (_, mode, _, _, se) = o.stat(from)
+	try errnoFails(from, se)
+	if mode&61440 != 32768 {
+		fail Failed{Path: from, Reason: "not a regular file"}
+	}
+	let (e, stage) = o.clone(from, to)
+	if e != 0 {
+		if stage == 2 || stage == 3 {
+			let _ = o.remove(to)
+		}
+		if stage >= 3 {
+			fail Unsupported{Path: to, Reason: os.ErrnoText(e)}
+		}
+		if e == 18 {
+			fail CrossDevice{From: from, To: to}
+		}
+		if stage == 1 && e == 17 {
+			fail Exists{Path: to}
+		}
+		try errnoFails(if stage == 0 { from } else { to }, e)
+	}
+	let ce = o.chmod(to, mode&511)
+	if ce != 0 {
+		let _ = o.remove(to)
+		try errnoFails(to, ce)
+	}
+}
 
 // WriteBodiesAgreeWithGo: each write body gives what its Go binding
 // gives, the failure and the tree it leaves included, over a script of

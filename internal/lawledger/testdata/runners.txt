@@ -420,6 +420,8 @@ flag ShortNameWhere	none
 flag ShortNamesMatchASCII	none
 flag UnknownCommandNamesItsGroup	TestFlagTreeLaws
 flag UnknownNamesTheFlag	TestFlagLaws
+fs CloneFileMatchesCopyOrUnsupported	none
+fs CloneFileMutationIsIsolated	none
 fs ConfineAgreesWithGo	none
 fs Entries.EntryAgreesWithLstat	TestStdFSEntryLawsRun
 fs Files.LstatDirIsStatDir	TestFSMemoryAgreesWithHost
