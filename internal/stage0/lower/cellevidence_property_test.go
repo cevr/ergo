@@ -136,15 +136,51 @@ func cellEvidenceLower(t *testing.T, place cellEvidencePlace, provider, caller, 
 	}
 	root.Imports = imports
 	// The shipped ledger holds the proved entries of every law of the
-	// shipped Tape, at no instance, as std's does.
+	// shipped Tape, both at no instance and at each site instance the
+	// build asks about (with the host's build), as FreshStdLedger writes
+	// std/ergo.laws since 03aab788f (shippedEvidence judges by the site
+	// and build as any module's LedgerEvidence does).
 	shipped := map[string]LedgerEntry{}
 	if place.ship {
-		for prov, rules := range newRewriter(provPkg, nil).rules {
+		shipUnit := checkPackage(t, place.pkg, []pkgSource{{"/ergo-test/" + place.pkg + "/tape.ergo", provider}}, nil)
+		shipRoot := checkPackage(t, "main", []pkgSource{{testSourcePath, src}}, pkgImporter{place.pkg: shipUnit.Package})
+		shipRoot.Imports = []Unit{shipUnit}
+		askedShip := &askedEvidence{}
+		shipRoot.Rewrite = askedShip
+		if _, err := Lower(shipRoot); err != nil {
+			t.Fatalf("the shipped asking lowering: %v\n%s", err, replay)
+		}
+		provRules := newRewriter(provPkg, nil).rules
+		for prov, rules := range provRules {
 			for _, r := range rules {
 				e := LedgerEntry{Law: LedgerNames(nil).law(r.law), Provider: LedgerNames(nil).provider(prov), Verdict: "proved"}
-				e.Digest, e.With, _ = LawDigest(r.law, prov, r.conv, r.ctor, "", ShippedForeignKeys())
+				e.Digest, e.With, e.Build = LawDigest(r.law, prov, r.conv, r.ctor, "", ShippedForeignKeys())
 				shipped[e.Key()] = e
 			}
+		}
+		for _, a := range askedShip.sites {
+			if a.prov.Obj.Pkg != shipUnit.Package {
+				continue
+			}
+			var prov *check.Named
+			var r *rwRule
+			for p, rules := range provRules {
+				if p.Obj.Name != a.prov.Obj.Name {
+					continue
+				}
+				for _, rule := range rules {
+					if rule.law.Name == a.law.Name {
+						prov, r = p, &rule
+					}
+				}
+			}
+			if r == nil {
+				t.Fatalf("no shipped rule of %s for %s\n%s", a.law.Name, a.prov, replay)
+			}
+			inst := instanceText(a.in)
+			e := LedgerEntry{Law: LedgerNames(nil).law(r.law), Provider: LedgerNames(nil).provider(prov), Instance: inst, Verdict: "proved"}
+			e.Digest, e.With, e.Build = LawDigest(r.law, prov, r.conv, r.ctor, inst, ShippedForeignKeys())
+			shipped[e.Key()] = e
 		}
 	}
 	saved, savedRewrite := shippedLedger, rewriteLowering
