@@ -35,22 +35,148 @@ type replyOutcome[T, E] = replyOk[T] | replyFail[E] | replyClosed
 type Reply[T, E] {
 	slot     sync.Deferred[replyOutcome[T, E]],
 	deferred sync.Ref[bool],
+	gate     sync.Ref[replyGate[T, E]],
+}
+
+// replyGate is a reply's output gate: Pinned while a durable step that
+// answered or deferred it has not ended, with the first answer given
+// meanwhile in Pend.
+type replyGate[T, E] {
+	Pinned bool,
+	Pend   option.Option[replyOutcome[T, E]],
+}
+
+// newReply is an unanswered reply that no durable step holds.
+func newReply[T, E]() Reply[T, E] {
+	Reply[T, E]{
+		slot:     sync.NewDeferred[replyOutcome[T, E]](),
+		deferred: sync.NewRef(false),
+		gate:     sync.NewRef(replyGate[T, E]{Pinned: false, Pend: option.None}),
+	}
 }
 
 // Respond completes r with v; repeated completions keep the first answer.
+// In the step of a durable actor (StartDurableOutboxLive,
+// SuperviseDurableLive and the actors built on them) the answer leaves
+// when the step ends: once its save returned, and never when the step
+// failed, raised or its save failed (the caller then gets NoReply).
 func Respond[T, E](r Reply[T, E], v T) {
-	let _ = sync.Complete(r.slot, replyOk[T]{Val: v})
+	give(r, replyOk[T]{Val: v})
 }
 
-// Fail completes r with the typed error err; repeated completions keep the first answer.
+// Fail completes r with the typed error err; repeated completions keep the first answer. A durable step's Fail leaves as its Respond does.
 func Fail[T, E](r Reply[T, E], err E) {
-	let _ = sync.Complete(r.slot, replyFail[E]{Err: err})
+	give(r, replyFail[E]{Err: err})
 }
 
-// Defer marks r to be resolved after the current step returns; if the target exits before Respond or Fail is called, Ask fails NoReply.
+// Defer marks r to be resolved after the current step returns; if the target exits before Respond or Fail is called, Ask fails NoReply. A reply a durable step defers is held until that step's save returned: an answer given meanwhile, from any task, waits for it.
 func Defer[T, E](r Reply[T, E]) {
 	r.deferred.Set(true)
+	if holdDepth() > 0 {
+		hold(r)
+	}
 }
+
+// RespondIsAtOnceOutsideDurable: outside a durable step, Respond
+// completes the reply at once: Start's handler finds its answer in the
+// reply before its step returns, and the caller gets it.
+law RespondIsAtOnceOutsideDurable(v int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		atOnce(v)
+	}
+}
+
+func atOnce(v int) bool needs time.Scheduler {
+	let seen = sync.NewRef(false)
+	let pr = Start(0, 1, func(s int, r Reply[int, NoReply]) Next[int] {
+		Respond(r, v)
+		match sync.Peek(r.slot) {
+		case option.Some[replyOutcome[int, NoReply]] as got:
+			match got.Value {
+			case replyOk[int] as ok:
+				seen.Set(ok.Val == v)
+			case _:
+			}
+		case option.None:
+		}
+		Continue[int]{State: s}
+	})
+	let got = Ask[Reply[int, NoReply], int, NoReply](Addr(pr), func(r Reply[int, NoReply]) Reply[int, NoReply] { r }) catch {
+	case _:
+		return false
+	}
+	Stop(pr)
+	got == v && seen.Get()
+}
+
+// give completes r with o, or keeps o for the end of the durable step
+// that holds r. Outside a durable step it costs one walk of the task's
+// bindings (holdDepth) and one read of r's gate beyond the completion.
+func give[T, E](r Reply[T, E], o replyOutcome[T, E]) {
+	if holdDepth() > 0 {
+		hold(r)
+	}
+	if !r.gate.Get().Pinned {
+		let _ = sync.Complete(r.slot, o)
+		return
+	}
+	let now = sync.Modify(r.gate, func(g replyGate[T, E]) (bool, replyGate[T, E]) {
+		if !g.Pinned {
+			return (true, g)
+		}
+		match g.Pend {
+		case option.None:
+			(false, replyGate[T, E]{Pinned: true, Pend: option.Some[replyOutcome[T, E]]{Value: o}})
+		case option.Some[replyOutcome[T, E]]:
+			(false, g)
+		}
+	})
+	if now {
+		let _ = sync.Complete(r.slot, o)
+	}
+}
+
+// hold pins r to the durable step that runs now: mark runs under the
+// hold's lock, so the step's end, which releases or refuses r, comes after
+// it.
+func hold[T, E](r Reply[T, E]) {
+	let _ = pin(func() {
+		let _ = sync.Modify(r.gate, func(g replyGate[T, E]) (bool, replyGate[T, E]) { (true, replyGate[T, E]{Pinned: true, Pend: g.Pend}) })
+	}, func() { release(r) }, func() { refuse(r) })
+}
+
+// release ends r's hold after its step's save returned: the answer kept
+// meanwhile, if any, leaves now.
+func release[T, E](r Reply[T, E]) {
+	let pend = sync.Modify(r.gate, func(g replyGate[T, E]) (option.Option[replyOutcome[T, E]], replyGate[T, E]) {
+		(g.Pend, replyGate[T, E]{Pinned: false, Pend: option.None})
+	})
+	match pend {
+	case option.Some[replyOutcome[T, E]] as p:
+		let _ = sync.Complete(r.slot, p.Value)
+	case option.None:
+	}
+}
+
+// refuse ends r's hold after its step failed, raised or its save failed:
+// the answer kept meanwhile is dropped and the caller gets NoReply.
+func refuse[T, E](r Reply[T, E]) {
+	let _ = sync.Modify(r.gate, func(g replyGate[T, E]) (bool, replyGate[T, E]) { (true, replyGate[T, E]{Pinned: false, Pend: option.None}) })
+	let _ = sync.Complete(r.slot, replyClosed)
+}
+
+// gated runs body, a durable step and its save, under a reply hold: the
+// Go body ActorHeld.
+extern go github.com/cevr/ergo/runtime/v1.ActorHeld func gated[T, F, R](body func() T fails F needs R defects) T fails F needs R
+
+// pin keeps release and refuse for the end of the durable step that runs
+// on this task, running mark first under the hold's lock, and is true; it
+// is false outside a durable step: the Go body ActorHoldPin.
+extern go github.com/cevr/ergo/runtime/v1.ActorHoldPin func pin(mark own func(), release own func(), refuse own func()) bool
+
+// holdDepth is how many reply holds bind this task: the Go body
+// ActorHoldDepth.
+extern go github.com/cevr/ergo/runtime/v1.ActorHoldDepth func holdDepth() int
 
 let linkProbeMu = sync.NewRef(false)
 
@@ -143,10 +269,7 @@ func Ask[M, T, E](a Address[M], makeRequest own func(r Reply[T, E]) M) T fails S
 	if a.p.ended() {
 		return Stopped
 	}
-	let r = Reply[T, E]{
-		slot:     sync.NewDeferred[replyOutcome[T, E]](),
-		deferred: sync.NewRef(false),
-	}
+	let r = newReply[T, E]()
 	let stepOk = stepAsk(a.step, makeRequest(r))
 	if !stepOk {
 		match sync.Peek(r.slot) {

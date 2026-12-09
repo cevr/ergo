@@ -36630,7 +36630,7 @@ func fs__Bits(a fs__Access) int {
 	case 5:
 		return int(7)
 	default:
-		panic("ergo: defect: no case of the match at std/fs/fs.ergo:134:2 matched")
+		panic("ergo: defect: no case of the match at std/fs/fs.ergo:140:2 matched")
 	}
 }
 

@@ -1,0 +1,29 @@
+{
+  "about": "The durable actor design model (std actor.StartDurable, StartDurableOutbox): each mutant removes one rule of the design and a Design law refutes it.",
+  "mutants": [
+    {
+      "name": "durable-sink-before-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE-SPEC",
+      "file": "models/durable/durable.ergo",
+      "decl": "next",
+      "from": "\t\tlet early = m == SinkBeforeSaveMutant || m == SaveAfterAnswerMutant\n",
+      "to": "\t\tlet early = true\n",
+      "rule": "The sink gets a step's output only after the step's save (SinkIsSaved; workerd's output gate).",
+      "killers": [
+        "models/durable:law:Design.Safe"
+      ]
+    },
+    {
+      "name": "durable-reply-before-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "models/durable/durable.ergo",
+      "decl": "next",
+      "from": "\t\tif m == ReplyBeforeSaveMutant {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A live step's reply is held until the step's save returned (RepliedIsSaved).",
+      "killers": [
+        "models/durable:law:Design.Safe"
+      ]
+    }
+  ]
+}

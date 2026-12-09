@@ -365,6 +365,7 @@ type ActorStoreLaws {
 	CheckFencedLease() bool,
 	CheckCrashDeadline() bool,
 	CheckUpgradeDeadline() bool,
+	CheckReplyFenced() bool,
 
 	// AtomicCommitAndRollback: SaveTransitionWith rolls back both actor_state and actor_outbox atomically on fault.
 	law AtomicCommitAndRollback() { CheckAtomicRollback() },
@@ -377,6 +378,9 @@ type ActorStoreLaws {
 
 	// ServerUpgradeReopenPreservesDeadlineAndDueNow: closing and reopening SQLite preserves remaining wall deadline and fires overdue timers immediately without MachineTimerNotPositive.
 	law ServerUpgradeReopenPreservesDeadlineAndDueNow() { CheckUpgradeDeadline() },
+
+	// ReplyWaitsForFencedSave: a Reply that a StartSQLiteActor's step answers reaches its caller once the SQLite save committed, and never when the save failed on a stale lease (the caller gets NoReply).
+	law ReplyWaitsForFencedSave() { CheckReplyFenced() },
 }
 
 // ActorStoreHost implements ActorStoreLaws over SQLite and Go foreign runtime operations.
@@ -396,4 +400,71 @@ func CheckCrashDeadline(_ ActorStoreHost) bool needs go.Foreign {
 
 func CheckUpgradeDeadline(_ ActorStoreHost) bool needs go.Foreign {
 	runServerUpgradeReopenPreservesDeadlineAndDueNow()
+}
+
+func CheckReplyFenced(_ ActorStoreHost) bool needs go.Foreign {
+	runReplyWaitsForFencedSave()
+}
+
+// runReplyWaitsForFencedSave forwards each Ask through a Start process,
+// which defers its Reply and sends it to a StartSQLiteActor whose step
+// answers it with the next state; a newer lease between the two Asks fails
+// the second save (actor.StaleLease).
+func runReplyWaitsForFencedSave() bool needs go.Foreign {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let db = sqlite.OpenMemory() catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			return false
+		}
+		scope.OnExit() { closeDBQuiet(db) }
+		let spec = actor.LiveMachine[int, actor.Reply[int, decodeErr], int]{
+			Initial: 0,
+			Step:    func(s int, r actor.Reply[int, decodeErr]) machines.Decision[int, int] {
+				actor.Respond(r, s+1)
+				machines.Stay[int]{Next: s + 1}
+			},
+			After: func(s int) option.Option[machines.Timeout[actor.Reply[int, decodeErr]]] {
+				let _ = s
+				option.None
+			},
+			Work: func(s int) option.Option[func(send entry func(e actor.Reply[int, decodeErr])) defects] {
+				let _ = s
+				option.None
+			},
+			Exit: func(s int) option.Option[func()] {
+				let _ = s
+				option.None
+			},
+		}
+		let a = StartSQLiteActor(db, "replies", spec, intCodec(), 16, func(o int) {}) catch {
+		case _:
+			return false
+		}
+		let fwd = actor.Start(0, 4, func(s int, r actor.Reply[int, decodeErr]) actor.Next[int] {
+			actor.Defer(r)
+			a.Send(r) catch {
+			case actor.Stopped:
+			}
+			actor.Continue[int]{State: s}
+		})
+		let first = askForwarded(actor.Addr(fwd))
+		let newer = AcquireLease(db, "replies") catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			return false
+		}
+		let second = askForwarded(actor.Addr(fwd))
+		actor.Stop(fwd)
+		first == option.Some[int]{Value: 1} && newer.Epoch == 2 && second == option.None
+	}
+}
+
+// askForwarded is the answer an Ask through addr got, or None for
+// actor.Stopped, actor.NoReply and a typed failure.
+func askForwarded(addr actor.Address[actor.Reply[int, decodeErr]]) option.Option[int] needs time.Scheduler {
+	let got = actor.Ask[actor.Reply[int, decodeErr], int, decodeErr](addr, func(r actor.Reply[int, decodeErr]) actor.Reply[int, decodeErr] { r }) catch {
+	case _:
+		return option.None
+	}
+	option.Some[int]{Value: got}
 }
