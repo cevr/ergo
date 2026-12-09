@@ -248,8 +248,7 @@ func fixCommand(args []string) error {
 				return invalidInvocation(err)
 			}
 			// fix applies built-in fixes only and never starts a rule pack.
-			stage0Doc, _ := splitStage0Config(doc)
-			conf, err := lint.Builtin().Configure(stage0Doc.Builtins(), nil)
+			conf, err := lint.Builtin().Configure(doc.Builtins(), nil)
 			if err != nil {
 				return invalidInvocation(fmt.Errorf("%s: %w", lint.ConfigFile, err))
 			}
