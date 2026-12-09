@@ -12,9 +12,10 @@ import strings
 // "type: Self with no provider bound" or "call: unresolved" refusals,
 // unimplemented operation-type laws land in Uninstantiated, and a
 // needs-capability member law lowers and emits once with its owner capability as
-// a hidden parameter (no refusal), not as one copy per provider: the native
-// route runs that one function once per loaded provider with that provider's
-// value.
+// a hidden parameter (no refusal), not as one copy per provider. The native
+// law runner does not run such a law yet (selflaws.ergo, isEligibleMemberLaw);
+// when it does, it calls that one function once per loaded provider with that
+// provider's value.
 law MemberLawScoreLowersAtLoadedProvider(crossPkg bool) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m/ops") catch { case fs.Denied | fs.Failed: return false }
