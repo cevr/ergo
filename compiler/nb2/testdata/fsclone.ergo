@@ -1,0 +1,106 @@
+// package prog
+import fs
+import io
+import strings
+
+// fsclone: std fs's CloneFile through the host provider, on the Go route
+// and the native one: a clone in a folder of /tmp (btrfs on the workbox:
+// cloned; ext4 or tmpfs: Unsupported) and in /dev/shm (tmpfs: Unsupported),
+// each outcome printed without its folder, then a second clone of each
+// (Exists when the first made one), a clone of a folder (Failed) and of
+// nothing (NotFound). The two routes run on one host, so they print the
+// same lines. It removes what it made, first and last.
+
+// outcome is CloneFile(dir/from, dir/to)'s outcome as text, its paths
+// without dir.
+func outcome(h fs.Host, dir string, from string, to string) string {
+	fs.CloneFile(h, dir+"/"+from, dir+"/"+to) catch {
+	case fs.NotFound as n:
+		return "NotFound " + strings.TrimPrefix(n.Path, dir+"/")
+	case fs.Denied as d:
+		return "Denied " + strings.TrimPrefix(d.Path, dir+"/")
+	case fs.Failed as x:
+		return "Failed " + strings.TrimPrefix(x.Path, dir+"/") + " " + x.Reason
+	case fs.CrossDevice:
+		return "CrossDevice"
+	case fs.Exists as e:
+		return "Exists " + strings.TrimPrefix(e.Path, dir+"/")
+	case fs.Unsupported as u:
+		return "Unsupported " + strings.TrimPrefix(u.Path, dir+"/") + " " + u.Reason
+	}
+	let a = fs.ReadFile(h, dir+"/"+from) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "cloned, from unreadable"
+	}
+	let b = fs.ReadFile(h, dir+"/"+to) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "cloned, to unreadable"
+	}
+	let am = fs.Stat(h, dir+"/"+from) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "cloned, from gone"
+	}
+	let bm = fs.Stat(h, dir+"/"+to) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "cloned, to gone"
+	}
+	"cloned same bytes \(a == b) same mode \(am.Perm == bm.Perm)"
+}
+
+// left is whether anything is at dir/name.
+func left(h fs.Host, dir string, name string) string {
+	let _ = fs.Lstat(h, dir+"/"+name) catch {
+	case fs.NotFound:
+		return "nothing at " + name
+	case fs.Denied, fs.Failed:
+		return "unreadable " + name
+	}
+	"a file at " + name
+}
+
+func clean(h fs.Host, dir string) {
+	for n in []string{"b", "a", "d", ""} {
+		let p = if n == "" { dir } else { dir + "/" + n }
+		fs.Remove(h, p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+}
+
+// run is the script in dir: the lines it prints.
+func run(h fs.Host, dir string) []string {
+	clean(h, dir)
+	let mut out = []string{}
+	fs.Mkdir(h, dir, fs.PrivateDir()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+		return []string{"no folder"}
+	}
+	fs.WriteFileMode(h, dir+"/a", "clone me", fs.Mode{Owner: fs.ReadWrite, Group: fs.ReadOnly, Other: fs.NoAccess}) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{"no source"}
+	}
+	fs.Mkdir(h, dir+"/d", fs.PrivateDir()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+	}
+	let first = outcome(h, dir, "a", "b")
+	out = out.Append(first)
+	out = out.Append(left(h, dir, "b"))
+	out = out.Append(outcome(h, dir, "a", "b"))
+	out = out.Append(outcome(h, dir, "d", "c"))
+	out = out.Append(left(h, dir, "c"))
+	out = out.Append(outcome(h, dir, "none", "c"))
+	clean(h, dir)
+	out
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let h = fs.NewHost()
+		for line in run(h, "/dev/shm/nb2-fsclone-oracle") {
+			io.Stdout.Println("shm: " + line)
+		}
+		for line in run(h, "/tmp/nb2-fsclone-oracle") {
+			io.Stdout.Println("tmp: " + line)
+		}
+	}
+}

@@ -92,7 +92,7 @@ func Scan(text fs.Text, from int, end int) Part {
 			let t = ReadTemp(Word(text[p+m+1 : p+m+9]))
 			v = t.Tenths
 			next = p + n + t.Width + 2
-			fast = (bad|t.Bad) == 0 && uint(n-1) < uint(MaxName)
+			fast = (bad|t.Bad) == 0 && n >= 1 && n <= MaxName
 		}
 		if !fast {
 			let r = ParseLine(text, p) catch {

@@ -313,6 +313,7 @@ func BuildTests(analyses []Analysis, req BuildRequest) (build.Module, error) {
 			deps[d.Name] = d
 		}
 	}
+	deps["ergo runtime"] = runtimeDependency()
 	for _, d := range deps {
 		input.Dependencies = append(input.Dependencies, d)
 	}
@@ -324,20 +325,13 @@ func BuildTests(analyses []Analysis, req BuildRequest) (build.Module, error) {
 		}
 	}
 	input.Compiler = compiler
-	for _, f := range lower.Runtime() {
-		input.Runtime = append(input.Runtime, build.File{Path: f.Path, Data: f.Data})
-	}
 	module, err := req.Cache.Module(input, func() ([]build.File, error) {
 		files, err := lowering(units)
 		if err != nil {
 			return nil, err
 		}
 		countLowered(files)
-		out := make([]build.File, len(files))
-		for i, f := range files {
-			out[i] = build.File{Path: f.Path, Data: f.Data}
-		}
-		return out, nil
+		return buildFiles(moduleFiles(lower.Runtime(), files)), nil
 	})
 	if err != nil {
 		return build.Module{}, err

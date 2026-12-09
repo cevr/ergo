@@ -1,5 +1,6 @@
 import fs
 import json
+import jsonschema
 import rpc
 import scope
 import sync
@@ -277,6 +278,165 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case ImportRiftOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"file\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}},\"required\":[\"file\"],\"description\":\"ImportRiftOptions name the .rift.toml to read (-file; the base's when absent).\"}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case VersionOp:
+		json.Literal("{\"type\":\"string\"}")
+	case InitOp:
+		json.Literal("{\"type\":\"string\"}")
+	case NewOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"deps\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Installed\"},\"digest\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"digest\"],\"description\":\"Installed is an install that ran: the digest of the lock it installed.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unchanged\"},\"digest\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"digest\"],\"description\":\"Unchanged is a lock whose digest is the one of the last install: no process was started.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoDeps\"}},\"required\":[\"_tag\"],\"description\":\"NoDeps is a work.toml with no [deps].\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Untrusted\"},\"digest\":{\"type\":\"string\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"digest\",\"commands\"],\"description\":\"Untrusted is a work.toml whose commands work trust has not allowed: the tool runs none of them. Digest is what work trust would allow.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"DepsFailed\"},\"command\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"stderr\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"command\",\"status\",\"stderr\"],\"description\":\"DepsFailed is an install that did not end with status 0.\"}],\"description\":\"DepsRun is what the deps step of new or sync did.\"},\"hooks\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"HooksRan\"},\"count\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"count\"],\"description\":\"HooksRan is the hooks of a step, all run: Count commands, each ended with status 0 (0 when work.toml has none).\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Untrusted\"},\"digest\":{\"type\":\"string\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"digest\",\"commands\"],\"description\":\"Untrusted is a work.toml whose commands work trust has not allowed: the tool runs none of them. Digest is what work trust would allow.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"HookFailed\"},\"hook\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"stderr\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"hook\",\"command\",\"status\",\"stderr\"],\"description\":\"HookFailed is a hook command that did not end with status 0: the hook, the command, its status and what it wrote on stderr.\"}],\"description\":\"Hooked is what the hooks of a step did.\"}},\"required\":[\"name\",\"id\",\"path\",\"branch\",\"deps\",\"hooks\"],\"description\":\"Created is what new made: the workspace's name, its id (the marker .git/work-id of the clone holds it), its folder and branch, and what its install and its postcreate hooks did. A failed hook or install leaves the workspace active and registered: the answer says what failed.\"}")
+	case AdoptOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"cloner\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Creating\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Active\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landing\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landed\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Abandoned\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Trashed\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a workspace is in its lifecycle. A crash between the clone and the registry's record of it leaves Creating, which gc removes, unless the clone carries its marker: gc activates that one, whose folder may already hold work (Collect). The state carries no data: the record (Workspace) does, so the machine's states can be listed and ergo test decides its laws on the whole graph.\"},\"since\":{\"type\":\"integer\"},\"base\":{\"type\":\"string\"},\"latest\":{\"type\":\"string\"},\"deps\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"},\"moving\":{\"type\":\"string\"},\"pinned\":{\"type\":\"boolean\"},\"until\":{\"type\":\"integer\"}},\"required\":[\"name\",\"id\",\"path\",\"parent\",\"branch\",\"cloner\",\"state\",\"since\",\"base\",\"latest\",\"deps\",\"token\",\"moving\",\"pinned\",\"until\"],\"description\":\"Workspace is the registry's record of one workspace: its name, the folder that holds its clone, its parent (the base checkout, or another workspace for a stack), its id (the marker .git/work-id of its clone holds it), its branch, the Cloner that made its tree (\\\"adopted\\\" for a clone made by another tool), its state, the Unix second it entered that state, its base (the parent's commit it started at or last synced with) and its latest snapshot (the tree ready last handed to the parent, \\\"\\\" before the first ready), and the digest of the lock file of its last install (\\\"\\\" before one), the token of the new that made it (\\\"\\\" for none: a retry of new with the token answers this workspace), for a trashed one whose move is not confirmed, the folder it moves from (an intent: \\\"\\\" once the folder is in the trash), whether it is pinned (work pin: gc -idle never takes it), and, for a trashed one, the Unix second before which gc does not purge it (0 for none: gc -idle's trash is kept a day).\"}")
+	case AdoptRiftOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"adopted\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"cloner\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Creating\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Active\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landing\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landed\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Abandoned\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Trashed\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a workspace is in its lifecycle. A crash between the clone and the registry's record of it leaves Creating, which gc removes, unless the clone carries its marker: gc activates that one, whose folder may already hold work (Collect). The state carries no data: the record (Workspace) does, so the machine's states can be listed and ergo test decides its laws on the whole graph.\"},\"since\":{\"type\":\"integer\"},\"base\":{\"type\":\"string\"},\"latest\":{\"type\":\"string\"},\"deps\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"},\"moving\":{\"type\":\"string\"},\"pinned\":{\"type\":\"boolean\"},\"until\":{\"type\":\"integer\"}},\"required\":[\"name\",\"id\",\"path\",\"parent\",\"branch\",\"cloner\",\"state\",\"since\",\"base\",\"latest\",\"deps\",\"token\",\"moving\",\"pinned\",\"until\"],\"description\":\"Workspace is the registry's record of one workspace: its name, the folder that holds its clone, its parent (the base checkout, or another workspace for a stack), its id (the marker .git/work-id of its clone holds it), its branch, the Cloner that made its tree (\\\"adopted\\\" for a clone made by another tool), its state, the Unix second it entered that state, its base (the parent's commit it started at or last synced with) and its latest snapshot (the tree ready last handed to the parent, \\\"\\\" before the first ready), and the digest of the lock file of its last install (\\\"\\\" before one), the token of the new that made it (\\\"\\\" for none: a retry of new with the token answers this workspace), for a trashed one whose move is not confirmed, the folder it moves from (an intent: \\\"\\\" once the folder is in the trash), whether it is pinned (work pin: gc -idle never takes it), and, for a trashed one, the Unix second before which gc does not purge it (0 for none: gc -idle's trash is kept a day).\"}},\"skipped\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"path\",\"why\"],\"description\":\"RiftSkip is a Rift copy adopt-rift left, and why.\"}}},\"required\":[\"adopted\",\"skipped\"],\"description\":\"RiftAdopted is what adopt-rift did: the workspaces it registered, each parent before its children, and the copies it left.\"}")
+	case ListOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"cloner\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Creating\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Active\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landing\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landed\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Abandoned\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Trashed\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a workspace is in its lifecycle. A crash between the clone and the registry's record of it leaves Creating, which gc removes, unless the clone carries its marker: gc activates that one, whose folder may already hold work (Collect). The state carries no data: the record (Workspace) does, so the machine's states can be listed and ergo test decides its laws on the whole graph.\"},\"since\":{\"type\":\"integer\"},\"base\":{\"type\":\"string\"},\"latest\":{\"type\":\"string\"},\"deps\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"},\"moving\":{\"type\":\"string\"},\"pinned\":{\"type\":\"boolean\"},\"until\":{\"type\":\"integer\"},\"status\":{\"type\":\"object\",\"properties\":{\"default\":{\"type\":\"string\"},\"defaultCommit\":{\"type\":\"string\"},\"ahead\":{\"type\":\"integer\"},\"behind\":{\"type\":\"integer\"},\"by\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"lastCommit\":{\"type\":\"integer\"},\"dirty\":{\"type\":\"boolean\"},\"error\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"FolderGone\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoCommit\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoDefault\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"GitFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"]}],\"description\":\"Unread is why a LaneStatus has no counts: the workspace's folder is gone, its HEAD has no commit, the parent has no default branch and the record no base, or a Git call failed (its reason).\"}},\"required\":[\"default\",\"defaultCommit\",\"ahead\",\"behind\",\"by\",\"head\",\"branch\",\"lastCommit\",\"dirty\"],\"description\":\"LaneStatus is a workspace's committed work against Default, its parent's default branch as a full ref (\\\"\\\" when the parent has none: then DefaultCommit is the record's base and By is ancestry), at DefaultCommit: Ahead commits HEAD has that it lacks (non-merge; By \\\"patch\\\" leaves out each whose patch it has, By \\\"ancestry\\\" counts by reachability alone), Behind the reverse (by reachability), HEAD's commit, branch (\\\"\\\" when detached) and committer time (Unix seconds), and whether the workspace has a change (Clean's rule). Error is why the counts are zero, absent when they were read.\"}},\"required\":[\"name\",\"id\",\"path\",\"parent\",\"branch\",\"cloner\",\"state\",\"since\",\"base\",\"latest\",\"deps\",\"token\",\"moving\",\"pinned\",\"until\"],\"description\":\"Listed is a workspace as list answers it: the record's fields and, with -status, its LaneStatus (absent from the JSON otherwise, so a plain list is the records as they were).\"}}")
+	case RmOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"trash\":{\"type\":\"string\"},\"already\":{\"type\":\"boolean\"}},\"required\":[\"name\",\"id\",\"trash\",\"already\"],\"description\":\"Removed is one workspace rm moved to the trash (Trash is its folder there), or, with Already, one that was removed before: the retry of a remove that ended.\"}}")
+	case GcOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"purged\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"idle\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"},\"removed\":{\"type\":\"boolean\"},\"why\":{\"type\":\"string\"},\"archived\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"name\",\"id\",\"since\",\"removed\",\"why\",\"archived\",\"detail\"],\"description\":\"Idle is a workspace -idle found: removed, or kept back with why (Pinned, InUse, NotKept, or the name of the failure rm gave: NotHeld, HasDescendants, Busy) and the detail. Archived is the base's ref that keeps its working files when -archive did (its branches and stash entries beside it, under ArchivePrefix).\"}},\"preview\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"name\",\"path\"]}},\"creating\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"},\"decide\":{\"type\":\"string\"}},\"required\":[\"name\",\"id\",\"path\",\"why\",\"detail\",\"decide\"],\"description\":\"KeptCreating is a creating workspace gc kept, with a folder at its path. Why is Making (its new still runs), Unsettled (its maker is gone and its checkout is not as its record says) or Unmarked (its maker is gone and work did not place the folder: an older work cloned in place); Detail says more, and Decide is the command that decides it.\"}}},\"required\":[\"purged\",\"idle\"],\"description\":\"Collected is what gc did: the names it purged, and each idle workspace -idle found, removed or not. Preview is present only for -dry. Creating is present when gc kept a creating workspace: each one with a folder at its path, which gc never deletes (-dry lists the same).\"}")
+	case PinOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"cloner\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Creating\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Active\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landing\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landed\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Abandoned\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Trashed\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a workspace is in its lifecycle. A crash between the clone and the registry's record of it leaves Creating, which gc removes, unless the clone carries its marker: gc activates that one, whose folder may already hold work (Collect). The state carries no data: the record (Workspace) does, so the machine's states can be listed and ergo test decides its laws on the whole graph.\"},\"since\":{\"type\":\"integer\"},\"base\":{\"type\":\"string\"},\"latest\":{\"type\":\"string\"},\"deps\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"},\"moving\":{\"type\":\"string\"},\"pinned\":{\"type\":\"boolean\"},\"until\":{\"type\":\"integer\"}},\"required\":[\"name\",\"id\",\"path\",\"parent\",\"branch\",\"cloner\",\"state\",\"since\",\"base\",\"latest\",\"deps\",\"token\",\"moving\",\"pinned\",\"until\"],\"description\":\"Workspace is the registry's record of one workspace: its name, the folder that holds its clone, its parent (the base checkout, or another workspace for a stack), its id (the marker .git/work-id of its clone holds it), its branch, the Cloner that made its tree (\\\"adopted\\\" for a clone made by another tool), its state, the Unix second it entered that state, its base (the parent's commit it started at or last synced with) and its latest snapshot (the tree ready last handed to the parent, \\\"\\\" before the first ready), and the digest of the lock file of its last install (\\\"\\\" before one), the token of the new that made it (\\\"\\\" for none: a retry of new with the token answers this workspace), for a trashed one whose move is not confirmed, the folder it moves from (an intent: \\\"\\\" once the folder is in the trash), whether it is pinned (work pin: gc -idle never takes it), and, for a trashed one, the Unix second before which gc does not purge it (0 for none: gc -idle's trash is kept a day).\"}")
+	case UnpinOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"cloner\":{\"type\":\"string\"},\"state\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Creating\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Active\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landing\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Landed\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Abandoned\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Trashed\"}},\"required\":[\"_tag\"]}],\"description\":\"State is where a workspace is in its lifecycle. A crash between the clone and the registry's record of it leaves Creating, which gc removes, unless the clone carries its marker: gc activates that one, whose folder may already hold work (Collect). The state carries no data: the record (Workspace) does, so the machine's states can be listed and ergo test decides its laws on the whole graph.\"},\"since\":{\"type\":\"integer\"},\"base\":{\"type\":\"string\"},\"latest\":{\"type\":\"string\"},\"deps\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"},\"moving\":{\"type\":\"string\"},\"pinned\":{\"type\":\"boolean\"},\"until\":{\"type\":\"integer\"}},\"required\":[\"name\",\"id\",\"path\",\"parent\",\"branch\",\"cloner\",\"state\",\"since\",\"base\",\"latest\",\"deps\",\"token\",\"moving\",\"pinned\",\"until\"],\"description\":\"Workspace is the registry's record of one workspace: its name, the folder that holds its clone, its parent (the base checkout, or another workspace for a stack), its id (the marker .git/work-id of its clone holds it), its branch, the Cloner that made its tree (\\\"adopted\\\" for a clone made by another tool), its state, the Unix second it entered that state, its base (the parent's commit it started at or last synced with) and its latest snapshot (the tree ready last handed to the parent, \\\"\\\" before the first ready), and the digest of the lock file of its last install (\\\"\\\" before one), the token of the new that made it (\\\"\\\" for none: a retry of new with the token answers this workspace), for a trashed one whose move is not confirmed, the folder it moves from (an intent: \\\"\\\" once the folder is in the trash), whether it is pinned (work pin: gc -idle never takes it), and, for a trashed one, the Unix second before which gc does not purge it (0 for none: gc -idle's trash is kept a day).\"}")
+	case DuOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"usage\":{\"type\":\"object\",\"properties\":{\"total\":{\"type\":\"integer\"},\"exclusive\":{\"type\":\"integer\"},\"shared\":{\"type\":\"integer\"}},\"required\":[\"total\",\"exclusive\",\"shared\"],\"description\":\"Usage is the bytes a tree takes: Exclusive only it holds, Shared it holds with another tree (a clone and its parent share the blocks neither wrote). Total is their sum.\"}},\"required\":[\"name\",\"path\",\"usage\"],\"description\":\"Space is the bytes one workspace takes.\"}}")
+	case ReadyOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"commit\":{\"type\":\"string\"},\"snapshot\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"}},\"required\":[\"name\",\"branch\",\"commit\",\"snapshot\",\"parent\"],\"description\":\"Handed is what ready handed to the parent: the branch and the commit the parent's branch now holds, and the snapshot tree it keeps under refs/work/snapshots/NAME.\"}")
+	case RecordOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"integer\"},\"unit\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"tip\":{\"type\":\"string\"},\"base\":{\"type\":\"string\"},\"on\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"unit\":{\"type\":\"string\"},\"tip\":{\"type\":\"string\"},\"landed\":{\"type\":\"boolean\"}},\"required\":[\"unit\",\"tip\",\"landed\"],\"description\":\"OnTip is an unlanded tip a record's tip contains: its unit (the workspace's name) and the tip.\"}},\"intent\":{\"type\":\"string\"},\"request\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"sha256\":{\"type\":\"string\"}},\"required\":[\"path\",\"sha256\"],\"description\":\"RequestRef is the request a tip was handed back with: its path and the sha256 of its text (\\\"\\\" and \\\"\\\" for none).\"},\"decisions\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"changes\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"unit\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"from\":{\"type\":\"string\"},\"before\":{\"type\":\"string\"},\"after\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"tests\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"unit\",\"file\",\"kind\",\"from\",\"before\",\"after\",\"why\",\"tests\"],\"description\":\"RecordChange is one unit of the change set: its key, its file, its kind (RecordKinds), the key it had before a rename (From), the name-free fingerprints of its text before and after (Fingerprint; \\\"\\\" for a side it is absent from), and what the request said of it.\"}},\"owed\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"for_integrator\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"v\",\"unit\",\"branch\",\"tip\",\"base\",\"on\",\"intent\",\"request\",\"decisions\",\"changes\",\"owed\",\"for_integrator\"],\"description\":\"LaneRecord is one tip's record: the unit and its branch, the tip and the base it started at, the unlanded tips it stands on (On, from ancestry, never typed), the intent and the request it came with, and its change set, each change with the reason and the tests the request gave it.\"}")
+	case SyncOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"commit\":{\"type\":\"string\"},\"deps\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Installed\"},\"digest\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"digest\"],\"description\":\"Installed is an install that ran: the digest of the lock it installed.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unchanged\"},\"digest\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"digest\"],\"description\":\"Unchanged is a lock whose digest is the one of the last install: no process was started.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoDeps\"}},\"required\":[\"_tag\"],\"description\":\"NoDeps is a work.toml with no [deps].\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Untrusted\"},\"digest\":{\"type\":\"string\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"digest\",\"commands\"],\"description\":\"Untrusted is a work.toml whose commands work trust has not allowed: the tool runs none of them. Digest is what work trust would allow.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"DepsFailed\"},\"command\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"stderr\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"command\",\"status\",\"stderr\"],\"description\":\"DepsFailed is an install that did not end with status 0.\"}],\"description\":\"DepsRun is what the deps step of new or sync did.\"}},\"required\":[\"commit\",\"deps\"],\"description\":\"Synced is what sync merged (the parent's commit) and what the install after it did.\"}")
+	case EnvOp:
+		json.Literal("{\"type\":\"string\"}")
+	case MergeFileOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"class\":{\"type\":\"string\"},\"regenerate\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"class\",\"regenerate\"],\"description\":\"FileMerged is a clean merge-file: the ours file holds the merge. With Regenerate the file is to be made again (derived) or measured again (measured) after the merge; the merge kept ours there.\"}")
+	case MergeFoldersOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"conflicts\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"ran\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"conflicts\",\"ran\"],\"description\":\"TreeMerged is a merge of three trees: the paths that conflict (their text holds Git's markers), and what derive ran after.\"}")
+	case DeriveOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"folder\":{\"type\":\"string\"},\"ran\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"folder\",\"ran\"],\"description\":\"Derived is what derive ran: each derived line's command, once, in the order of the lines.\"}")
+	case DepsOp:
+		json.Literal("{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Installed\"},\"digest\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"digest\"],\"description\":\"Installed is an install that ran: the digest of the lock it installed.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unchanged\"},\"digest\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"digest\"],\"description\":\"Unchanged is a lock whose digest is the one of the last install: no process was started.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoDeps\"}},\"required\":[\"_tag\"],\"description\":\"NoDeps is a work.toml with no [deps].\"}],\"description\":\"DepsDone is what work deps did when it did not fail.\"}")
+	case TrustOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"digest\":{\"type\":\"string\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"digest\",\"commands\"],\"description\":\"Trusted is what work trust allowed: the digest and the commands.\"}")
+	case DoctorOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"base\":{\"type\":\"string\"},\"storage\":{\"type\":\"string\"},\"cloners\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"lastCloner\":{\"type\":\"string\"},\"fileSystem\":{\"type\":\"string\"},\"purgeOneCall\":{\"type\":\"boolean\"},\"staleIndex\":{\"type\":\"integer\"},\"trusted\":{\"type\":\"boolean\"},\"notes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"rift\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"base\",\"storage\",\"cloners\",\"lastCloner\",\"fileSystem\",\"purgeOneCall\",\"staleIndex\",\"trusted\",\"notes\",\"rift\"],\"description\":\"Report is what work doctor finds about a base: its storage, the Cloners tried in order and the one that made the last workspace, the file system and mount options of the base, whether a purge of a btrfs workspace is one call (the mount allows a user's subvolume delete), how many tracked files the base's Git index holds a stale stat of (each is read again by the next Git command in the base and in every clone), whether work.toml's commands are allowed, and what to do.\"}")
+	case PluginTestOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"level\":{\"type\":\"integer\"},\"files\":{\"type\":\"integer\"},\"unreadable\":{\"type\":\"integer\"},\"laws\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"command\",\"level\",\"files\",\"unreadable\",\"laws\"],\"description\":\"PluginAdmitted is a plugin that held every law it was asked: its level (1: a Splitter; 2: an Indexer or a Checker too), the files it read, those it could not parse, and the laws that ran.\"}")
+	case RefreshOp:
+		json.Literal("{\"type\":\"integer\"}")
+	case CloneOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"cloner\":{\"type\":\"string\"},\"shared\":{\"type\":\"boolean\"},\"entries\":{\"type\":\"integer\"},\"bytesCopied\":{\"type\":\"integer\"},\"ms\":{\"type\":\"integer\"}},\"required\":[\"cloner\",\"shared\",\"entries\",\"bytesCopied\",\"ms\"],\"description\":\"TreeCloned is clone's answer: the Cloner that made the tree, whether it shares its blocks with the source, the entries the tree holds (root not counted), the bytes copied (0 when shared) and the milliseconds the clone took (the count after it not included).\"}")
+	case BasesOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}")
+	case ForgetBaseOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}")
+	case PruneBasesOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}")
+	case ShellInitOp:
+		json.Literal("{\"type\":\"string\"}")
+	case ImportRiftOp:
+		json.Literal("{\"type\":\"string\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case BadAge:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadAge\"},\"text\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"text\"],\"description\":\"BadAge is an age that does not read as a duration.\"}")
+	case BadClass:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadClass\"},\"name\":{\"type\":\"string\"},\"known\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"name\",\"known\"],\"description\":\"BadClass is a merge class merge-file does not know.\"}")
+	case BadConfig:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadConfig\"},\"line\":{\"type\":\"integer\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"line\",\"why\"],\"description\":\"BadConfig is a work.toml that does not read: the line (0 when the file as a whole is wrong) and why.\"}")
+	case BadName:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadName\"},\"name\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\",\"why\"],\"description\":\"BadName is a name that cannot name a workspace.\"}")
+	case BadRecord:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadRecord\"},\"tip\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"tip\",\"why\"],\"description\":\"BadRecord is a tip whose note is no record of this version.\"}")
+	case BadRequest:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadRequest\"},\"path\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\",\"why\"],\"description\":\"BadRequest is a request file ready -request cannot read, or whose work-record block is no record block.\"}")
+	case Busy:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Busy\"},\"name\":{\"type\":\"string\"},\"state\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\",\"state\"],\"description\":\"Busy is a workspace in a state that refuses the command (a land runs).\"}")
+	case CloneFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"CloneFailed\"},\"cloner\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"cloner\",\"reason\"],\"description\":\"CloneFailed is any other failure of the call that clones, moves, discards or measures a tree, with the tool's own words.\"}")
+	case Conflicted:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Conflicted\"},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"files\"],\"description\":\"Conflicted is a merge that changed the same files on both sides.\"}")
+	case CopyRefused:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"CopyRefused\"},\"from\":{\"type\":\"string\"},\"bytes\":{\"type\":\"integer\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"from\",\"bytes\",\"why\"],\"description\":\"CopyRefused is a plain copy that was not asked for: no copy-on-write clone could share blocks here, and a copy of Bytes bytes needs --copy or copy = true in work.toml.\"}")
+	case Denied:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Denied\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Denied is the failure of a path the process may not read or write.\"}")
+	case DepsFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"DepsFailed\"},\"command\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"stderr\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"command\",\"status\",\"stderr\"],\"description\":\"DepsFailed is an install that did not end with status 0.\"}")
+	case DeriveFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"DeriveFailed\"},\"command\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"stderr\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"command\",\"status\",\"stderr\"],\"description\":\"DeriveFailed is a derive command that did not end with status 0: what land reports as Blocked.\"}")
+	case Detached:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Detached\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Detached is a checkout with no branch to hand back or to sync with.\"}")
+	case Dirty:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Dirty\"},\"name\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\"],\"description\":\"Dirty is a workspace with uncommitted or untracked changes, which sync does not merge into.\"}")
+	case Diverged:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Diverged\"},\"branch\":{\"type\":\"string\"},\"from\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"branch\",\"from\"],\"description\":\"Diverged is a branch the parent has that does not contain the -from revision: a workspace continues a branch only from its own history.\"}")
+	case Exists:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Exists\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Exists is a target folder that is already there.\"}")
+	case Failed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"path\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\",\"reason\"],\"description\":\"Failed is any other failure of an operation at Path. Reason is the host's text for it, without the path, such as \\\"is a directory\\\".\"}")
+	case GcFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"GcFailed\"},\"result\":{\"type\":\"object\",\"properties\":{\"purged\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"idle\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"},\"removed\":{\"type\":\"boolean\"},\"why\":{\"type\":\"string\"},\"archived\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"name\",\"id\",\"since\",\"removed\",\"why\",\"archived\",\"detail\"],\"description\":\"Idle is a workspace -idle found: removed, or kept back with why (Pinned, InUse, NotKept, or the name of the failure rm gave: NotHeld, HasDescendants, Busy) and the detail. Archived is the base's ref that keeps its working files when -archive did (its branches and stash entries beside it, under ArchivePrefix).\"}},\"preview\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"name\",\"path\"]}},\"creating\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"},\"decide\":{\"type\":\"string\"}},\"required\":[\"name\",\"id\",\"path\",\"why\",\"detail\",\"decide\"],\"description\":\"KeptCreating is a creating workspace gc kept, with a folder at its path. Why is Making (its new still runs), Unsettled (its maker is gone and its checkout is not as its record says) or Unmarked (its maker is gone and work did not place the folder: an older work cloned in place); Detail says more, and Decide is the command that decides it.\"}}},\"required\":[\"purged\",\"idle\"],\"description\":\"Collected is what gc did: the names it purged, and each idle workspace -idle found, removed or not. Preview is present only for -dry. Creating is present when gc kept a creating workspace: each one with a folder at its path, which gc never deletes (-dry lists the same).\"},\"failures\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"cause\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Missing\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Missing is a source folder that is not there.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"CloneFailed\"},\"cloner\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"cloner\",\"reason\"],\"description\":\"CloneFailed is any other failure of the call that clones, moves, discards or measures a tree, with the tool's own words.\"}]}},\"required\":[\"name\",\"path\",\"cause\"]}},\"registry\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unkept\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"Unkept is a registry that could not read or keep a record.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Locked\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Locked is a registry whose mutation lock another work held for all of the wait: nothing was changed, and the command can run again.\"}]}},\"required\":[\"_tag\",\"result\",\"failures\"],\"description\":\"GcFailed names both the successful purges and failed discards. A failed discard stays registered for a retry.\"}")
+	case HasDescendants:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"HasDescendants\"},\"name\":{\"type\":\"string\"},\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"name\",\"paths\"],\"description\":\"HasDescendants is an rm of a workspace that others are made on (or are being made on): it is not a leaf. Remove them first, or use -tree.\"}")
+	case HookFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"HookFailed\"},\"hook\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"stderr\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"hook\",\"command\",\"status\",\"stderr\"],\"description\":\"HookFailed is a hook command that did not end with status 0: the hook, the command, its status and what it wrote on stderr.\"}")
+	case IdMismatch:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"IdMismatch\"},\"name\":{\"type\":\"string\"},\"expected\":{\"type\":\"string\"},\"found\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\",\"expected\",\"found\"],\"description\":\"IdMismatch is an rm whose expected id is not the workspace's at the name, and was never removed: another workspace took the name, or the registry never saw the id. Found is the id there (\\\"\\\" for none).\"}")
+	case Locked:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Locked\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Locked is a registry whose mutation lock another work held for all of the wait: nothing was changed, and the command can run again.\"}")
+	case MergeConflict:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"MergeConflict\"},\"path\":{\"type\":\"string\"},\"class\":{\"type\":\"string\"},\"units\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\",\"class\",\"units\",\"why\"],\"description\":\"MergeConflict is a merge-file whose units both sides changed apart (or, with no units, whose sides do not read as the class): the ours file holds the merge, with Git's markers at each conflict.\"}")
+	case Missing:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Missing\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"Missing is a source folder that is not there.\"}")
+	case Moved:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Moved\"},\"ref\":{\"type\":\"string\"},\"want\":{\"type\":\"string\"},\"have\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"ref\",\"want\",\"have\"],\"description\":\"Moved is a compare-and-set that lost: the ref holds Have, not the Want the writer read.\"}")
+	case NameTaken:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NameTaken\"},\"name\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\"],\"description\":\"NameTaken is a name a workspace of this base already has (a trashed one keeps its name until gc).\"}")
+	case NoBase:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoBase\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"NoBase is a command run where no base is registered: `work init` registers one.\"}")
+	case NoRecord:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoRecord\"},\"tip\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"tip\"],\"description\":\"NoRecord is a tip with no record: one ready did not hand back.\"}")
+	case NoRevision:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoRevision\"},\"rev\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"rev\"],\"description\":\"NoRevision is a revision the checkout does not know.\"}")
+	case NoSpace:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSpace\"},\"path\":{\"type\":\"string\"},\"need\":{\"type\":\"integer\"},\"free\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"path\",\"need\",\"free\"],\"description\":\"NoSpace is a clone the file system had no room for: the bytes it needs and the bytes free where it goes, each -1 when not measured (a sharing Cloner's own refusal; only a plain copy is measured first).\"}")
+	case NoWorkspace:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoWorkspace\"},\"name\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\"],\"description\":\"NoWorkspace is a name with no live workspace.\"}")
+	case NotFastForward:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFastForward\"},\"ref\":{\"type\":\"string\"},\"parent\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"ref\",\"parent\"],\"description\":\"NotFastForward is a push whose ref in the parent holds a commit the pushed one does not contain: the parent's branch moved; sync first.\"}")
+	case NotFound:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotFound\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"NotFound is the failure of a path that does not exist.\"}")
+	case NotHeld:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotHeld\"},\"name\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"branch\":{\"type\":\"string\"},\"checkout\":{\"type\":\"string\"},\"head\":{\"type\":\"string\"},\"dirty\":{\"type\":\"boolean\"},\"unheld\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"commit\":{\"type\":\"string\"}},\"required\":[\"ref\",\"commit\"],\"description\":\"Local is a local ref of a checkout and its commit: a branch (refs/heads/NAME) or a stash entry (refs/stash/N, the newest 0).\"}},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\",\"path\",\"branch\",\"checkout\",\"head\",\"dirty\",\"unheld\",\"why\"],\"description\":\"NotHeld is a workspace whose work is not in its parent: it has an uncommitted or untracked change, or a commit no branch of the parent holds. Remove it with --abandon. It says which: Unheld is each local branch and stash entry no branch of the parent and no remote holds (ref and commit), Head the checkout's head when that is unheld too (else \\\"\\\"), Dirty an uncommitted or untracked change; Branch is the record's branch and Checkout the one checked out (\\\"\\\" when detached), which differ when another branch was checked out in the workspace. Why says it all in a sentence.\"}")
+	case NotHere:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotHere\"},\"path\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\"],\"description\":\"NotHere is a command that names no workspace, run in a folder that is in none.\"}")
+	case NotSameVolume:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotSameVolume\"},\"from\":{\"type\":\"string\"},\"to\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"from\",\"to\"],\"description\":\"NotSameVolume is a clone whose target is on another file system than its source: no copy-on-write call can share blocks across it.\"}")
+	case PluginRefused:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"PluginRefused\"},\"command\":{\"type\":\"string\"},\"law\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"command\",\"law\",\"file\",\"why\"],\"description\":\"PluginRefused is a plugin that broke a law (or gave no answer, law \\\"Answers\\\"): its name, the file and why.\"}")
+	case RiftUnread:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"RiftUnread\"},\"registry\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"registry\",\"why\"],\"description\":\"RiftUnread is a Rift registry work could not read, or one in which the base is no Rift root.\"}")
+	case Unkept:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unkept\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"Unkept is a registry that could not read or keep a record.\"}")
+	case Unsupported:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unsupported\"},\"cloner\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"cloner\",\"why\"],\"description\":\"Unsupported is a clone call the file system or the host does not have (a btrfs snapshot of a folder that is not a subvolume, a reflink on a file system without shared extents, clonefile off APFS).\"}")
+	case Untrusted:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Untrusted\"},\"digest\":{\"type\":\"string\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"digest\",\"commands\"],\"description\":\"Untrusted is a work.toml whose commands work trust has not allowed: the tool runs none of them. Digest is what work trust would allow.\"}")
+	case VcsFailed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"VcsFailed\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"],\"description\":\"VcsFailed is a version-control call that could not run or answer.\"}")
 	}
 }
 
@@ -3272,4 +3432,183 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case VersionReply as reply:
+			fitsJSON(ReplySchema(VersionOp), json.Literal(rpc.Encode(reply.Value)))
+		case InitReply as reply:
+			fitsJSON(ReplySchema(InitOp), json.Literal(rpc.Encode(reply.Value)))
+		case NewReply as reply:
+			fitsJSON(ReplySchema(NewOp), json.Literal(rpc.Encode(reply.Value)))
+		case AdoptReply as reply:
+			fitsJSON(ReplySchema(AdoptOp), json.Literal(rpc.Encode(reply.Value)))
+		case AdoptRiftReply as reply:
+			fitsJSON(ReplySchema(AdoptRiftOp), json.Literal(rpc.Encode(reply.Value)))
+		case ListReply as reply:
+			fitsJSON(ReplySchema(ListOp), json.Literal(rpc.Encode(reply.Value)))
+		case RmReply as reply:
+			fitsJSON(ReplySchema(RmOp), json.Literal(rpc.Encode(reply.Value)))
+		case GcReply as reply:
+			fitsJSON(ReplySchema(GcOp), json.Literal(rpc.Encode(reply.Value)))
+		case PinReply as reply:
+			fitsJSON(ReplySchema(PinOp), json.Literal(rpc.Encode(reply.Value)))
+		case UnpinReply as reply:
+			fitsJSON(ReplySchema(UnpinOp), json.Literal(rpc.Encode(reply.Value)))
+		case DuReply as reply:
+			fitsJSON(ReplySchema(DuOp), json.Literal(rpc.Encode(reply.Value)))
+		case ReadyReply as reply:
+			fitsJSON(ReplySchema(ReadyOp), json.Literal(rpc.Encode(reply.Value)))
+		case RecordReply as reply:
+			fitsJSON(ReplySchema(RecordOp), json.Literal(rpc.Encode(reply.Value)))
+		case SyncReply as reply:
+			fitsJSON(ReplySchema(SyncOp), json.Literal(rpc.Encode(reply.Value)))
+		case EnvReply as reply:
+			fitsJSON(ReplySchema(EnvOp), json.Literal(rpc.Encode(reply.Value)))
+		case MergeFileReply as reply:
+			fitsJSON(ReplySchema(MergeFileOp), json.Literal(rpc.Encode(reply.Value)))
+		case MergeFoldersReply as reply:
+			fitsJSON(ReplySchema(MergeFoldersOp), json.Literal(rpc.Encode(reply.Value)))
+		case DeriveReply as reply:
+			fitsJSON(ReplySchema(DeriveOp), json.Literal(rpc.Encode(reply.Value)))
+		case DepsReply as reply:
+			fitsJSON(ReplySchema(DepsOp), json.Literal(rpc.Encode(reply.Value)))
+		case TrustReply as reply:
+			fitsJSON(ReplySchema(TrustOp), json.Literal(rpc.Encode(reply.Value)))
+		case DoctorReply as reply:
+			fitsJSON(ReplySchema(DoctorOp), json.Literal(rpc.Encode(reply.Value)))
+		case PluginTestReply as reply:
+			fitsJSON(ReplySchema(PluginTestOp), json.Literal(rpc.Encode(reply.Value)))
+		case RefreshReply as reply:
+			fitsJSON(ReplySchema(RefreshOp), json.Literal(rpc.Encode(reply.Value)))
+		case CloneReply as reply:
+			fitsJSON(ReplySchema(CloneOp), json.Literal(rpc.Encode(reply.Value)))
+		case BasesReply as reply:
+			fitsJSON(ReplySchema(BasesOp), json.Literal(rpc.Encode(reply.Value)))
+		case ForgetBaseReply as reply:
+			fitsJSON(ReplySchema(ForgetBaseOp), json.Literal(rpc.Encode(reply.Value)))
+		case PruneBasesReply as reply:
+			fitsJSON(ReplySchema(PruneBasesOp), json.Literal(rpc.Encode(reply.Value)))
+		case ShellInitReply as reply:
+			fitsJSON(ReplySchema(ShellInitOp), json.Literal(rpc.Encode(reply.Value)))
+		case ImportRiftReply as reply:
+			fitsJSON(ReplySchema(ImportRiftOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadAge as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadAge", json.Literal(rpc.Encode(failure.E))))
+		case BadClass as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadClass", json.Literal(rpc.Encode(failure.E))))
+		case BadConfig as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadConfig", json.Literal(rpc.Encode(failure.E))))
+		case BadName as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadName", json.Literal(rpc.Encode(failure.E))))
+		case BadRecord as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadRecord", json.Literal(rpc.Encode(failure.E))))
+		case BadRequest as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadRequest", json.Literal(rpc.Encode(failure.E))))
+		case Busy as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Busy", json.Literal(rpc.Encode(failure.E))))
+		case CloneFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("CloneFailed", json.Literal(rpc.Encode(failure.E))))
+		case Conflicted as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Conflicted", json.Literal(rpc.Encode(failure.E))))
+		case CopyRefused as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("CopyRefused", json.Literal(rpc.Encode(failure.E))))
+		case Denied as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Denied", json.Literal(rpc.Encode(failure.E))))
+		case DepsFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("DepsFailed", json.Literal(rpc.Encode(failure.E))))
+		case DeriveFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("DeriveFailed", json.Literal(rpc.Encode(failure.E))))
+		case Detached as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Detached", json.Literal(rpc.Encode(failure.E))))
+		case Dirty as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Dirty", json.Literal(rpc.Encode(failure.E))))
+		case Diverged as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Diverged", json.Literal(rpc.Encode(failure.E))))
+		case Exists as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Exists", json.Literal(rpc.Encode(failure.E))))
+		case Failed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Failed", json.Literal(rpc.Encode(failure.E))))
+		case GcFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("GcFailed", json.Literal(rpc.Encode(failure.E))))
+		case HasDescendants as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("HasDescendants", json.Literal(rpc.Encode(failure.E))))
+		case HookFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("HookFailed", json.Literal(rpc.Encode(failure.E))))
+		case IdMismatch as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("IdMismatch", json.Literal(rpc.Encode(failure.E))))
+		case Locked as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Locked", json.Literal(rpc.Encode(failure.E))))
+		case MergeConflict as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("MergeConflict", json.Literal(rpc.Encode(failure.E))))
+		case Missing as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Missing", json.Literal(rpc.Encode(failure.E))))
+		case Moved as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Moved", json.Literal(rpc.Encode(failure.E))))
+		case NameTaken as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NameTaken", json.Literal(rpc.Encode(failure.E))))
+		case NoBase as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoBase", json.Literal(rpc.Encode(failure.E))))
+		case NoRecord as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoRecord", json.Literal(rpc.Encode(failure.E))))
+		case NoRevision as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoRevision", json.Literal(rpc.Encode(failure.E))))
+		case NoSpace as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSpace", json.Literal(rpc.Encode(failure.E))))
+		case NoWorkspace as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoWorkspace", json.Literal(rpc.Encode(failure.E))))
+		case NotFastForward as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFastForward", json.Literal(rpc.Encode(failure.E))))
+		case NotFound as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotFound", json.Literal(rpc.Encode(failure.E))))
+		case NotHeld as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotHeld", json.Literal(rpc.Encode(failure.E))))
+		case NotHere as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotHere", json.Literal(rpc.Encode(failure.E))))
+		case NotSameVolume as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotSameVolume", json.Literal(rpc.Encode(failure.E))))
+		case PluginRefused as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("PluginRefused", json.Literal(rpc.Encode(failure.E))))
+		case RiftUnread as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("RiftUnread", json.Literal(rpc.Encode(failure.E))))
+		case Unkept as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unkept", json.Literal(rpc.Encode(failure.E))))
+		case Unsupported as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unsupported", json.Literal(rpc.Encode(failure.E))))
+		case Untrusted as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Untrusted", json.Literal(rpc.Encode(failure.E))))
+		case VcsFailed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("VcsFailed", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }

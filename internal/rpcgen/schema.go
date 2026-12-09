@@ -49,6 +49,30 @@ func ArgumentSchema(pkg *check.Package, path, opName string, op Op) (string, err
 	return s, nil
 }
 
+// ReplySchema is the JSON schema text of op's reply, an operation of the
+// operation type opName of pkg: the text the hub's ReplySchema(op) holds,
+// so `ergo gen http` reads an operation's response schema without a hub.
+func ReplySchema(pkg *check.Package, path, opName string, op Op) (string, error) {
+	g := &hubGen{pkg: pkg, path: path, op: opName}
+	s := g.replySchema(op)
+	if g.err != nil {
+		return "", g.err
+	}
+	return s, nil
+}
+
+// FailureSchema is the JSON schema text of f's wire JSON form, a failure
+// type of a row of the operation type opName of pkg: the text the hub's
+// FailureSchema(f) holds.
+func FailureSchema(pkg *check.Package, path, opName string, f check.Type) (string, error) {
+	g := &hubGen{pkg: pkg, path: path, op: opName}
+	s := g.failureSchema(f)
+	if g.err != nil {
+		return "", g.err
+	}
+	return s, nil
+}
+
 // TypeExpr is t written in the source of a package generated beside the
 // hub of pkg (whose import path is path), with the imports it names, by
 // path: what the hub writes for a parameter's type.

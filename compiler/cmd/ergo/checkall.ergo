@@ -817,8 +817,8 @@ func lintStoredOf(run CheckRun, key string) option.Option[lintRun] {
 // from the packages prepare read (done, by folder; the loader reads any
 // other from disk), whether each workspace rule's ratchet held, and the
 // fixes of SilentFixes' rules by the file (as lint names it) they edit.
-func lintCompute(run CheckRun, workDir string, environ []string, paths []string, conf lint.Configuration, glossaries Map[string, string], done Map[string, lintPackageRead]) (lintRun, bool, Map[string, []lint.Fix], []lint.Hoist) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
-	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, Help: false, HelpAll: false}
+func lintCompute(run CheckRun, workDir string, environ []string, exe string, paths []string, conf lint.Configuration, glossaries Map[string, string], done Map[string, lintPackageRead]) (lintRun, bool, Map[string, []lint.Fix], []lint.Hoist) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
+	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, Help: false, HelpAll: false, SelfExe: exe}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
 	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), copystore.None(), done)
 	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
@@ -965,7 +965,7 @@ func saveCopies(run CheckRun, memo copystore.Memo, lintStore driver.PkgStore, en
 func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun) CheckOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail needs fs.Files | fs.Writes | io.Stderr {
 	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
 	let store = try driver.Discover(workDir, opts.Paths)
-	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
+	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
 	let (conf, glossaries) = if run.Select.Lint {
 		try resolveLintConfiguration(workDir, opts.Paths, "", false, []string{})
 	} else {
@@ -1053,7 +1053,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 				counts.Misses = counts.Misses + 1
 				counts.Linted = counts.Linted + 1
 				round = round + 1
-				let (r, ratchetOk, fixes, hoists) = try lintCompute(run, workDir, environ, opts.Paths, conf, glossaries, done)
+				let (r, ratchetOk, fixes, hoists) = try lintCompute(run, workDir, environ, opts.SelfExe, opts.Paths, conf, glossaries, done)
 				let mut changed = []string{}
 				// A round that moves duplicate functions moves only them:
 				// each move whose files the run read, all its edits to one
@@ -1116,7 +1116,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	}
 	done = Map[string, lintPackageRead]{}
 	let rep = if run.Select.Types {
-		try typeCheck(run, store, at, &srcs, workDir, stdDir, std, &counts)
+		stdMissing(try typeCheck(run, store, at, &srcs, workDir, stdDir, std, &counts), stdDir, opts.SelfExe)
 	} else {
 		CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}
 	}

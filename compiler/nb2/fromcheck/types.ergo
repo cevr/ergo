@@ -172,6 +172,14 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		for a in targs {
 			args = args.Append(try typeIn(pb, at, a, subst))
 		}
+		// Context[R] is a value of R's providers, held as their bundle:
+		// the row's capabilities in its order (rows.md, Context 10).
+		if name == "Context" && (path == "prelude" || path == "core" || path == "-") && args.Len() == 1 {
+			if pb.tab.Types[args[0]].Kind == mir.KCap {
+				return rowArg(pb, args)
+			}
+			return args[0]
+		}
 		let key = path + "." + name + argKey(pb, args)
 		// A sealed runtime type is a handle (NB2-EXTERN): one word naming
 		// a runtime cell that every copy shares.

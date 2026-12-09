@@ -273,7 +273,7 @@ func queryToolSchemaOn(st orchestrate.Store) bool {
 		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
 	}
 	let n = mcp.NewNotifier(8)
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{n}, option.None) }
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{n}, option.None) }
 	let tr = mcpmem.New(listing)
 	let _ = RunStdioMCP(hub, n, tr)
 	mcp.Close(n)
@@ -307,7 +307,7 @@ test MCPStdioResourcesSubscribeAndPush {
 	let h = steppedHost{step: sync.NewRef(0), caps: []host.Status{mkStatus(2.0, int64(20), int64(90))}}
 	let svc = memory.Projected(orchestrate.NewServiceWithHost(st, clk, h), memory.NewGit(), "ergo")
 	let n = mcp.NewNotifier(32)
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: n}, option.None) }
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: n}, option.None) }
 	let msgs = []string{
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
 		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
@@ -393,7 +393,7 @@ test MCPHTTPInMemorySSEPushAndEndpoints {
 	}
 	let svc = memory.Projected(orchestrate.NewServiceWithHost(st, clk, h), memory.NewGit(), "ergo")
 	let sess = httpmcp.NewSessions(fixedSecure{seq: sync.NewRef(1)})
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
 	let ep = httpmcp.NewFull(hub.Full, httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,
@@ -483,6 +483,10 @@ func emptyHTTPResponse() http.Response {
 	http.Response{Status: 0, Header: []http.Field{}, Body: ""}
 }
 
+func toolsOver(s orchestrate.Service) []mcp.Tool {
+	with context { orchestrate.Api: s } { orchestratemcp.Tools() }
+}
+
 func recordLoopbackEvent(svc orchestrate.Service) {
 	let _ = svc.EventRecord(orchestrate.EventRecordInput{
 		CommandID: orchestrate.CommandID("lb-1"),
@@ -516,7 +520,7 @@ func RunCheck(p loopbackSSEProvider) bool {
 	let h = steppedHost{step: sync.NewRef(0), caps: []host.Status{mkStatus(2.0, int64(20), int64(90))}}
 	let svc = memory.Projected(orchestrate.NewServiceWithHost(st, clk, h), memory.NewGit(), "ergo")
 	let sess = httpmcp.NewSessions(fixedSecure{seq: sync.NewRef(10)})
-	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, toolsOver, h, clk, orchestrate.DefaultReadinessPolicy(), option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
 	let ep = httpmcp.NewFull(hub.Full, httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,

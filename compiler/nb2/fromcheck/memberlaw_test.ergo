@@ -1,0 +1,119 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+
+// The program: an operation type whose member law (no Self parameter and
+// no bare operation call) needs its own capability through a helper and
+// through a qualified operation call. Neither shape the law runner binds
+// Self for (scoreMemberLawOwner), so its owner capability is a hidden
+// parameter instead (bindOwnerCap), and the body must lower and run with a
+// real provider value.
+let memberLawSrc = "type Sized {\n\tSize() int,\n\n\tlaw Fits() { fitsHelper() && Sized.Size() >= 0 },\n}\n\ntype Box int implements Sized\n\nfunc Size(b Box) int { int(b) }\n\nfunc fitsHelper() bool needs Sized { Sized.Size() >= 0 }\n"
+
+// MemberLawOwnerCapIsAParameterAndRuns: 2026-12-09, a member law that is
+// neither Self-shaped nor a bare-operation law (compiler/format.Bounded,
+// fs.OpeningIsConfined, the compiler/obs laws) refused "capability: ... is
+// not in scope" because no owner capability was bound. It now takes its
+// owner capability as a hidden parameter after its declared ones and is in
+// fb.caps before the body lowers; the lowered function runs: a provider
+// value made a Sized capability calls Size, and the law's helper sees it.
+test MemberLawOwnerCapIsAParameterAndRuns {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/m/p.ergo", memberLawSrc) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let helperFn = fnOrLaw(&pb, at, "fitsHelper") catch {
+		case Refused:
+			assert false
+			return
+		}
+		let sizeFn = fnOrLaw(&pb, at, "Size") catch {
+		case Refused:
+			assert false
+			return
+		}
+		let lawFn = fnOrLaw(&pb, at, "Fits") catch {
+		case Refused:
+			assert false
+			return
+		}
+		// Reserve the helper's index as the law's call sees it.
+		let helperIdx = funcRef(&pb, at, helperFn, []int{}) catch {
+		case Refused:
+			assert false
+			return
+		}
+		assert helperIdx == 0
+		let fitLaw = Func(&pb, at, lawFn, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let helper = Func(&pb, at, helperFn, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let size = Func(&pb, at, sizeFn, []int{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert Owed(pb) == 0
+		// The owner capability is the law's hidden first parameter.
+		assert fitLaw.Params == 1
+		let capTy = fitLaw.Locals[0]
+		assert pb.tab.Types[capTy].Kind == mir.KCap
+		let provTy = size.Locals[0]
+		// entry: make Box(7), make it a Sized capability over Size, call
+		// the law with the capability, and return its bool.
+		let entry = mir.Func{..mir.NewFunc("entry", 0, []int{provTy, mir.TInt, capTy, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+			mir.Ins{..ins(mir.OConst, 0, -1, -1, -1), K: 7},
+			ins(mir.OFuncRef, 1, 1, -1, -1),
+			mir.Ins{..ins(mir.OIfaceMake, 2, 0, -1, -1), Xs: []int{1}},
+			mir.Ins{..ins(mir.OCall, 3, 2, -1, -1), Xs: []int{2}},
+			ins(mir.ORet, -1, 3, -1, -1),
+		}, 0), MutArgs: []bool{}}
+		let prog = mir.Program{Types: pb.tab, Funcs: []mir.Func{helper, size, fitLaw, entry}, Strs: pb.strs, Entry: 3, Globals: pb.gtypes, Inits: []int{}}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{})
+		assert res.Kind == interp.RValue && res.V.N == 1
+	}
+}

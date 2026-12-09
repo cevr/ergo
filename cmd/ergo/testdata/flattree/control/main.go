@@ -7,7 +7,7 @@
 // stats in one pass over the rows in id order. It prints what the Ergo
 // program prints, byte for byte, failures included.
 //
-//	control stats FILE | path FILE POINTER | print FILE
+//	control fmt [-flat] FILE | min [-flat] FILE | get [-flat] POINTER FILE |\n//		check [-flat] FILE | stats FILE
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-const usageText = "usage: flattree stats [-tree] FILE | path [-tree] FILE POINTER | print [-tree] FILE | gen -seed S -n N"
+const usageText = "usage: flattree fmt [-flat] FILE | min [-flat] FILE | get [-flat] POINTER FILE | check [-flat] FILE | stats FILE"
 
 const maxDepth = 10000
 
@@ -729,6 +729,35 @@ func (t *tree) stats(b *strings.Builder) {
 	line("keys", keys)
 }
 
+// check is `values N` and `depth D`, as the program's check prints them.
+func (t *tree) check(b *strings.Builder) {
+	b.WriteString("values ")
+	b.WriteString(strconv.Itoa(len(t.kind)))
+	b.WriteString("\ndepth ")
+	b.WriteString(strconv.Itoa(t.depth(t.root())))
+	b.WriteByte('\n')
+}
+
+// depth is how many values nest below node id; a scalar is 0.
+func (t *tree) depth(id uint32) int {
+	a, n := t.a[id], t.b[id]
+	switch t.kind[id] {
+	case kArray:
+		d := 0
+		for _, c := range t.items[a : a+n] {
+			d = max(d, t.depth(c))
+		}
+		return d + 1
+	case kObject:
+		d := 0
+		for _, m := range t.members[a : a+n] {
+			d = max(d, t.depth(m.value))
+		}
+		return d + 1
+	}
+	return 0
+}
+
 // ---- the command ----
 
 func die(line string) {
@@ -770,27 +799,39 @@ func usage() {
 
 func main() {
 	args := os.Args[1:]
+	// The control has one representation, the dense tree, so -flat and
+	// -tree change nothing; it takes them where the program does.
+	if len(args) >= 2 && (args[1] == "-flat" || args[1] == "-tree") {
+		args = append(args[:1], args[2:]...)
+	}
 	var b strings.Builder
 	switch {
 	case len(args) == 2 && args[0] == "stats":
 		t := load(args[1])
 		t.stats(&b)
-	case len(args) == 3 && args[0] == "path":
-		t := load(args[1])
-		toks, why := tokens(args[2])
+	case len(args) == 3 && args[0] == "get":
+		t := load(args[2])
+		toks, why := tokens(args[1])
 		if why != "" {
-			die(args[2] + ": " + why)
+			die(args[1] + ": " + why)
 		}
 		at, missing, ok := t.get(toks)
 		if !ok {
-			die(args[1] + ": no value at " + missing)
+			die(args[2] + ": no value at " + missing)
 		}
 		t.indent(&b, at, 0)
 		b.WriteByte('\n')
-	case len(args) == 2 && args[0] == "print":
+	case len(args) == 2 && args[0] == "min":
 		t := load(args[1])
 		t.compact(&b, t.root())
 		b.WriteByte('\n')
+	case len(args) == 2 && args[0] == "fmt":
+		t := load(args[1])
+		t.indent(&b, t.root(), 0)
+		b.WriteByte('\n')
+	case len(args) == 2 && args[0] == "check":
+		t := load(args[1])
+		t.check(&b)
 	default:
 		usage()
 	}

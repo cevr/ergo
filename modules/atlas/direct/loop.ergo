@@ -15,6 +15,7 @@ import llm/memory
 import option
 import strings
 import sync
+import time
 
 // UnsupportedDriverError indicates the configured direct driver is unsupported on this host (e.g. AntigravityDirect without support).
 type UnsupportedDriverError {
@@ -82,6 +83,8 @@ type DirectConfig {
 	ModelOrigin              adapter.ModelOrigin,
 	WorkspaceRoot            string,
 	SystemPrompt             string,
+	EnvBlock                 string,
+	Prefix                   option.Option[SessionPrefix],
 	MaxTurns                 int,
 	MaxPreDeltaRetries       int,
 	MaxParallelReads         int,
@@ -161,6 +164,8 @@ func DefaultDirectConfig(workspace string, driver adapter.DriverKind, agySupport
 		ModelOrigin:              adapter.DefaultOrigin,
 		WorkspaceRoot:            workspace,
 		SystemPrompt:             "You are Atlas running natively on DirectPath.",
+		EnvBlock:                 "",
+		Prefix:                   option.None,
 		MaxTurns:                 16,
 		MaxPreDeltaRetries:       2,
 		MaxParallelReads:         4,
@@ -394,7 +399,7 @@ func countHandedSubagents(before tools.ToolState, after tools.ToolState) int {
 }
 
 // RunDirectLoop executes the native multi-turn direct agent loop with streaming retry guard, parallel read batching, barriers, and compaction.
-func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, steers queue.ThreadQueue) DirectLoopResult fails DirectError needs llm.Model | fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, steers queue.ThreadQueue) DirectLoopResult fails DirectError needs llm.Model | fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	adapter.CanStartDriver(cfg.Driver, cfg.Capabilities) catch {
 	case adapter.AdapterRefusal as ar:
 		return UnsupportedDriverError{Cause: ar}
@@ -403,9 +408,14 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		return InvalidDirectConfigError{Reason: "initial prompt cannot be empty"}
 	}
 	let maxTurns = if cfg.MaxTurns <= 0 { 16 } else { cfg.MaxTurns }
-	let now0 = int64(initTools.NowMs)
 	let startThread = try makeThreadForConfig(cfg)
 	let toolSpecs = tools.ToolSpecsForRole(cfg.Role)
+	let prefix = match cfg.Prefix {
+	case option.Some as frozen:
+		frozen.Value
+	case option.None:
+		OpenPrefix(FrozenPrefix, cfg.SystemPrompt, cfg.EnvBlock, toolSpecs)
+	}
 	let mut st = loopExecState{
 		Messages:    []llm.Message{llm.User{Text: prompt}},
 		Thread:      startThread,
@@ -426,12 +436,12 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		if st.Turns > 0 {
 			st = maybeCompactBetweenTurns(st, cfg)
 		}
-		let turnNow = now0 + int64(st.Turns*100)
+		let turnNow = TurnNowMs()
 		let thActive = try startLoopTurn(st.Thread, st.Turns+1, turnNow)
 		let req = llm.Request{
-			System:    cfg.SystemPrompt,
+			System:    RequestSystem(prefix),
 			Messages:  st.Messages,
-			Tools:     toolSpecs,
+			Tools:     prefix.ToolSpecs,
 			Choice:    llm.Auto,
 			Format:    llm.Prose,
 			MaxTokens: cfg.MaxOutputTokens,
@@ -514,7 +524,7 @@ type SubagentRunSpec {
 }
 
 // SpawnAndRunSubagent spawns a child node/handle, enforces ParentThreadID, runs its direct loop, and blocks hand-back on open handles.
-func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, spec SubagentRunSpec) (tools.ToolState, DirectLoopResult) fails DirectError needs llm.Model | fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, spec SubagentRunSpec) (tools.ToolState, DirectLoopResult) fails DirectError needs llm.Model | fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let tree1 = subagent.SpawnChild(parentState.Tree, parentCfg.ThreadID, spec.ChildID, spec.Role) catch {
 	case subagent.SubagentRefusal as sr:
 		return LoopSubagentError{Cause: sr}
@@ -548,6 +558,13 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 		ParentThreadID: option.Some[handle.ThreadID]{Value: parentCfg.ThreadID},
 		Role:           spec.Role,
 	}
+	let parentPrefix = match parentCfg.Prefix {
+	case option.Some as frozen:
+		frozen.Value
+	case option.None:
+		OpenPrefix(FrozenPrefix, parentCfg.SystemPrompt, parentCfg.EnvBlock, tools.ToolSpecsForRole(parentCfg.Role))
+	}
+	let childReq = SubagentRequest(FrozenPrefix, parentPrefix, spec.Prompt)
 	let childCfg = DirectConfig{
 		..parentCfg,
 		ThreadID:       spec.ChildID,
@@ -555,8 +572,9 @@ func SpawnAndRunSubagent(parentCfg DirectConfig, parentState tools.ToolState, sp
 		Role:           spec.Role,
 		MaxTurns:       if spec.MaxTurns <= 0 { parentCfg.MaxTurns } else { spec.MaxTurns },
 		ToolContext:    childToolCtx,
+		Prefix:         option.Some{childReq.Prefix},
 	}
-	let childRes = try RunDirectLoop(childCfg, spec.Prompt, parentStateReady, queue.NewQueue(spec.ChildID))
+	let childRes = try RunDirectLoop(childCfg, childReq.Prompt, parentStateReady, queue.NewQueue(spec.ChildID))
 	let treeFinal = subagent.FinalizeHandBack(childRes.ToolState.Tree, spec.ChildID) catch {
 	case subagent.SubagentRefusal as sr:
 		return LoopSubagentError{Cause: sr}
@@ -622,7 +640,7 @@ func checkRetryAndNoRetryAfterDelta() bool {
 	let initState = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}, 1000)
 
 	let mut preOk = false
-	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: preDeltaModel } {
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: preDeltaModel, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		let res = RunDirectLoop(cfg, "hello", initState, queue.NewQueue("th-root")) catch {
 		case DirectError:
 			return false
@@ -638,7 +656,7 @@ func checkRetryAndNoRetryAfterDelta() bool {
 		return false
 	}
 	let mut abortedAfterDelta = false
-	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: postDeltaModel } {
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: postDeltaModel, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		let _ = RunDirectLoop(cfg, "hello", initState, queue.NewQueue("th-root")) catch {
 		case DirectError as de:
 			match de {
@@ -692,7 +710,7 @@ func checkParallelBatchBarrierAndCompaction() bool {
 	let cfg = DirectConfig{..baseCfg, CompactionThresholdChars: 300, CompactionKeepTailGroups: 2}
 	let initState = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}, 1000)
 
-	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model } {
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		let res = RunDirectLoop(cfg, "update file safely", initState, queue.NewQueue("th-root")) catch {
 		case DirectError:
 			return false
@@ -737,7 +755,7 @@ func checkSubagentAndDriverGate() bool {
 	let badCfg = DefaultDirectConfig("/repo", adapter.AntigravityDirect, false, adapter.ModeYolo)
 	let mut agyRefused = false
 	let mut childOk = false
-	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: childOkModel } {
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: childOkModel, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		let _ = RunDirectLoop(badCfg, "hi", initState, queue.NewQueue("th-root")) catch {
 		case DirectError as de:
 			match de {
@@ -762,7 +780,7 @@ func checkSubagentAndDriverGate() bool {
 	}
 
 	let mut blockedOpenHandle = false
-	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: childLeakyModel } {
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: childLeakyModel, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		let _ = SpawnAndRunSubagent(cfg, initState, SubagentRunSpec{ChildID: "child-leaky", Role: subagent.RoleWorker, Prompt: "leak handle", MaxTurns: 4}) catch {
 		case DirectError as de:
 			match de {

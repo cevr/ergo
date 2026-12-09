@@ -13,7 +13,7 @@ import (
 func TestCommandTableClassifiesEveryWordOnce(t *testing.T) {
 	seen := map[string]bool{}
 	help := generalHelp()
-	for _, c := range commands {
+	for _, c := range commands() {
 		if seen[c.name] {
 			t.Fatalf("%q is classified twice", c.name)
 		}
@@ -67,7 +67,7 @@ func TestStubsAnswerBeforeReadingArguments(t *testing.T) {
 	binary := buildTestCLI(t)
 	dir := t.TempDir()
 	smokeWrite(t, dir, "main.ergo", sketchCleanSource)
-	for _, c := range commands {
+	for _, c := range commands() {
 		if c.fate == available {
 			continue
 		}

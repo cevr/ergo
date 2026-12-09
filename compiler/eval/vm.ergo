@@ -422,7 +422,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpZero {
 		let t = resolveFrameType(*prog, *vm, insn.A)
-		pushVMVal(vm, ZeroVal(prog.Types, &prog.Arena, t))
+		pushVMVal(vm, ZeroVal(&prog.Types, &prog.Arena, t))
 		return
 	}
 	if op == OpPop {
@@ -569,7 +569,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		let y = popVMVal(vm)
 		let x = popVMVal(vm)
 		let outT = resolveFrameType(*prog, *vm, insn.A)
-		let (res, err) = EvalBinary(prog.Types, &prog.Arena, insn.Aux, outT, x, y)
+		let (res, err) = EvalBinary(&prog.Types, &prog.Arena, insn.Aux, outT, x, y)
 		let cmpOp = insn.Aux == syntax.Eql || insn.Aux == syntax.Neq || insn.Aux == syntax.Lss || insn.Aux == syntax.Leq || insn.Aux == syntax.Gtr || insn.Aux == syntax.Geq
 		if err == "" && cmpOp {
 			if vm.LastCmpValid {
@@ -603,7 +603,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 				return
 			}
 		}
-		let (res, err) = ConvertVal(prog.Types, &prog.Arena, targetT, x)
+		let (res, err) = ConvertVal(&prog.Types, &prog.Arena, targetT, x)
 		ReleaseVal(&prog.Arena, x)
 		if err != "" {
 			setVMFault(vm, CtlDefect, err, insn.File, insn.Node)
@@ -696,7 +696,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		for i in 0..n {
 			let k = vm.Stack[base+i*2]
 			let v = vm.Stack[base+i*2+1]
-			let nextM = MapPutValCOW(prog.Types, &prog.Arena, m, k, v)
+			let nextM = MapPutValCOW(&prog.Types, &prog.Arena, m, k, v)
 			ReleaseVal(&prog.Arena, m)
 			ReleaseVal(&prog.Arena, k)
 			ReleaseVal(&prog.Arena, v)
@@ -742,7 +742,8 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		return
 	}
 	if op == OpGetField {
-		let rec = derefForRead(prog, *vm, popVMVal(vm))
+		let top = popVMVal(vm)
+		let rec = derefForRead(prog, *vm, top)
 		let mut res = UnitVal()
 		if insn.Aux == uint8(0) {
 			if rec.Tag == TagTuple || rec.Tag == TagRecord {
@@ -762,7 +763,8 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpGetIndex {
 		let key = popVMVal(vm)
-		let target = derefForRead(prog, *vm, popVMVal(vm))
+		let top = popVMVal(vm)
+		let target = derefForRead(prog, *vm, top)
 		if target.Tag == TagSlice || target.Tag == TagArray {
 			let idx = Int64FromBits(key.Data)
 			let n = int64(ReadSliceLen(prog.Arena, target))
@@ -801,7 +803,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 				RetainVal(&prog.Arena, v)
 				pushVMVal(vm, v)
 			} else {
-				pushVMVal(vm, ZeroVal(prog.Types, &prog.Arena, valT))
+				pushVMVal(vm, ZeroVal(&prog.Types, &prog.Arena, valT))
 			}
 			return
 		}
@@ -1324,7 +1326,7 @@ func execPlaceLoad(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 				let (mv, ok) = MapGetVal(prog.Types, prog.Arena, cur, kv)
 				let mu = UnwrapType(prog.Types, cur.Type)
 				let valT = if int(mu) < prog.Types.Aux.Len() { prog.Types.Aux[int(mu)] } else { TypeVoid }
-				cur = if ok { mv } else { ZeroVal(prog.Types, &prog.Arena, valT) }
+				cur = if ok { mv } else { ZeroVal(&prog.Types, &prog.Arena, valT) }
 			}
 		}
 	}
@@ -1404,11 +1406,11 @@ func writePlaceRecursive(prog mut Program, vm mut VM, cur Val, planStart uint32,
 		} else {
 			let mu = UnwrapType(prog.Types, cur.Type)
 			let vt = if int(mu) < prog.Types.Aux.Len() { prog.Types.Aux[int(mu)] } else { TypeVoid }
-			ZeroVal(prog.Types, &prog.Arena, vt)
+			ZeroVal(&prog.Types, &prog.Arena, vt)
 		}
 		let (nextChild, err) = writePlaceRecursive(prog, vm, curChild, planStart, stepIdx+1, totalSteps, keys, keyIdx+1, leaf)
 		if err != "" { return (UnitVal(), err) }
-		let res = MapPutValCOW(prog.Types, &prog.Arena, cur, kv, nextChild)
+		let res = MapPutValCOW(&prog.Types, &prog.Arena, cur, kv, nextChild)
 		ReleaseVal(&prog.Arena, nextChild)
 		return (res, "")
 	}

@@ -192,21 +192,21 @@ func formatLicenceClassLabel(typeName string, cname string, paramPrefix string) 
 }
 
 // BuildLicenceClasses builds all named edge classes for typeIdx (or empty if uncovered).
-func BuildLicenceClasses(prog Program, refTab RefinementTable, arena mut ValArena, typeIdx uint32, paramPrefix string) ([]LicenceClassSpec, bool) {
+func BuildLicenceClasses(prog mut Program, refTab RefinementTable, typeIdx uint32, paramPrefix string) ([]LicenceClassSpec, bool) {
 	if int(typeIdx) >= prog.Types.Kind.Len() {
 		return ([]LicenceClassSpec{}, false)
 	}
-	let tname = ArgumentTypeName(prog, typeIdx)
+	let tname = ArgumentTypeName(*prog, typeIdx)
 	let mut pool = NewFinPool()
-	let (finVals, isFin) = FinDomain(prog, refTab, &pool, typeIdx)
+	let (finVals, isFin) = FinDomain(*prog, refTab, &pool, typeIdx)
 	if isFin && finVals.Len() > 0 {
 		let mut out = slices.WithCapacity[LicenceClassSpec](finVals.Len())
 		for fid in finVals {
-			let v = EvalFinVal(prog, arena, pool, fid)
+			let v = EvalFinVal(prog, pool, fid)
 			let label = if paramPrefix != "" {
-				paramPrefix + ": " + tname + "=" + DescribeVal(prog.Types, *arena, v)
+				paramPrefix + ": " + tname + "=" + DescribeVal(prog.Types, prog.Arena, v)
 			} else {
-				tname + "=" + DescribeVal(prog.Types, *arena, v)
+				tname + "=" + DescribeVal(prog.Types, prog.Arena, v)
 			}
 			out = out.Append(LicenceClassSpec{Name: label, Value: v})
 		}
@@ -219,7 +219,7 @@ func BuildLicenceClasses(prog Program, refTab RefinementTable, arena mut ValAren
 	let under = UnwrapType(prog.Types, typeIdx)
 	let uk = prog.Types.Kind[int(under)]
 	if uk == KindString {
-		let base = LicenceStringClasses(arena, typeIdx)
+		let base = LicenceStringClasses(&prog.Arena, typeIdx)
 		let mut out = slices.WithCapacity[LicenceClassSpec](base.Len())
 		for c in base {
 			out = out.Append(LicenceClassSpec{Name: formatLicenceClassLabel(tname, c.Name, paramPrefix), Value: c.Value})
@@ -246,7 +246,7 @@ func BuildLicenceClasses(prog Program, refTab RefinementTable, arena mut ValAren
 	}
 	if uk == KindSlice {
 		let elemT = prog.Types.Elem[int(under)]
-		let (elemClasses, okElem) = BuildLicenceClasses(prog, refTab, arena, elemT, "")
+		let (elemClasses, okElem) = BuildLicenceClasses(prog, refTab, elemT, "")
 		if !okElem || elemClasses.Len() == 0 {
 			return ([]LicenceClassSpec{}, false)
 		}
@@ -259,7 +259,7 @@ func BuildLicenceClasses(prog Program, refTab RefinementTable, arena mut ValAren
 				let _ = j
 				elems = elems.Append(elemClasses[0].Value)
 			}
-			let sv = MakeSliceVal(arena, typeIdx, elems, uint32(sz))
+			let sv = MakeSliceVal(&prog.Arena, typeIdx, elems, uint32(sz))
 			out = out.Append(LicenceClassSpec{Name: formatLicenceClassLabel(tname, lenNames[i], paramPrefix), Value: sv})
 		}
 		return (out, true)
@@ -391,7 +391,7 @@ func EncodeLicenceCase(prog Program, arena ValArena, typesList []uint32, vals []
 }
 
 // DecodeLicenceCase decodes a corpus line into typed runtime Vals, returning false on mismatch.
-func DecodeLicenceCase(prog Program, arena mut ValArena, typesList []uint32, line string) ([]Val, bool) {
+func DecodeLicenceCase(prog mut Program, typesList []uint32, line string) ([]Val, bool) {
 	if typesList.Len() == 0 {
 		return ([]Val{}, line == "")
 	}
@@ -422,7 +422,7 @@ func DecodeLicenceCase(prog Program, arena mut ValArena, typesList []uint32, lin
 			if !okQ {
 				return ([]Val{}, false)
 			}
-			vals = vals.Append(AllocStrVal(arena, tid, uq))
+			vals = vals.Append(AllocStrVal(&prog.Arena, tid, uq))
 		} else if kd == KindInt {
 			if prog.Types.Signed[int(tid)] {
 				let (n, st) = ParseSignedIntBase(f, 10, 64)
@@ -586,7 +586,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 	let mut noClasses = []string{}
 	for i in 0..nParams {
 		let prefix = if nParams > 1 { paramNames[i] } else { "" }
-		let (cs, ok) = BuildLicenceClasses(*prog, refTab, &prog.Arena, paramTypes[i], prefix)
+		let (cs, ok) = BuildLicenceClasses(prog, refTab, paramTypes[i], prefix)
 		if !ok || cs.Len() == 0 {
 			noClasses = noClasses.Append(ArgumentTypeName(*prog, paramTypes[i]))
 			tables = tables.Append([]LicenceClassSpec{})
@@ -606,7 +606,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 	let mut totalSteps = uint64(0)
 	let mut stopFlag = false
 	for line in corpus {
-		let (vals, okDec) = DecodeLicenceCase(*prog, &prog.Arena, paramTypes, line)
+		let (vals, okDec) = DecodeLicenceCase(prog, paramTypes, line)
 		if !okDec {
 			continue
 		}
@@ -628,7 +628,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 				if cidx >= 0 && cidx < tables[i].Len() {
 					vals = vals.Append(tables[i][cidx].Value)
 				} else {
-					let (gv, gok) = GenerateVal(*prog, refTab, &prog.Arena, &r, paramTypes[i], TestGenDepth)
+					let (gv, gok) = GenerateVal(prog, refTab, &r, paramTypes[i], TestGenDepth)
 					if !gok {
 						genOk = false
 						break
@@ -666,7 +666,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 			let mut vals = slices.WithCapacity[Val](nParams)
 			let mut genOk = true
 			for i in 0..nParams {
-				let (gv, gok) = GenerateVal(*prog, refTab, &prog.Arena, &r, paramTypes[i], TestGenDepth)
+				let (gv, gok) = GenerateVal(prog, refTab, &r, paramTypes[i], TestGenDepth)
 				if !gok {
 					genOk = false
 					break
@@ -741,7 +741,7 @@ test LicenceCorpusEncodeDecodeRoundtrips {
 		}
 		let (enc, ok1) = EncodeLicenceCase(prog, prog.Arena, typesList, vals)
 		assert ok1
-		let (dec, ok2) = DecodeLicenceCase(prog, &prog.Arena, typesList, enc)
+		let (dec, ok2) = DecodeLicenceCase(&prog, typesList, enc)
 		assert ok2
 		assert dec.Len() == 3
 		assert ReadStr(prog.Arena, dec[0]) == ss[i]

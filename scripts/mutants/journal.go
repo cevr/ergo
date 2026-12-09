@@ -34,12 +34,30 @@ type journal struct {
 	f         *os.File
 	results   map[string]Result
 	baselines map[string]*covTest
+	// tree are the baselines taken on the schemata tree (journalEntry.Tree).
+	tree map[string]bool
+}
+
+// plain are the tests whose journaled baseline ran on the unmutated tree.
+func (j *journal) plain() map[string]bool {
+	out := map[string]bool{}
+	for id := range j.baselines {
+		if !j.tree[id] {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 // journalEntry is one line of the journal: a verdict or a baseline.
 type journalEntry struct {
 	Result   *Result  `json:"result,omitempty"`
 	Baseline *covTest `json:"baseline,omitempty"`
+	// Tree marks a Baseline run on the schemata tree with no mutant
+	// enabled, not on the unmutated tree. A journal that lacks it (an
+	// older tool's) reads every Baseline as the unmutated tree's, and an
+	// older tool reads this one so too: the same program's run.
+	Tree bool `json:"tree,omitempty"`
 }
 
 // resultKey names a row in the journal: its ledger and its name.
@@ -123,7 +141,7 @@ func acquireJournalLock(lockPath string) (*os.File, error) {
 // openJournal reads the journal of the engine's tree, if any, and opens it
 // for appending. With no JournalDir it keeps nothing.
 func (e *engine) openJournal() (*journal, error) {
-	j := &journal{results: map[string]Result{}, baselines: map[string]*covTest{}}
+	j := &journal{results: map[string]Result{}, baselines: map[string]*covTest{}, tree: map[string]bool{}}
 	if e.cfg.JournalDir == "" {
 		return j, nil
 	}
@@ -156,6 +174,7 @@ func (e *engine) openJournal() (*journal, error) {
 				j.results[resultKey(entry.Result.Ledger, entry.Result.Name)] = *entry.Result
 			case entry.Baseline != nil:
 				j.baselines[entry.Baseline.ID] = entry.Baseline
+				j.tree[entry.Baseline.ID] = entry.Tree
 			}
 		}
 		f.Close()

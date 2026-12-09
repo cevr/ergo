@@ -28,8 +28,8 @@
     {
       "name": "ergonb2-stddirof-prefers-root-over-workdir",
       "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
-      "file": "compiler/cmd/ergo-nb2/main.ergo",
-      "decl": "stdDirOf",
+      "file": "compiler/cmd/ergo/stdroot/stdroot.ergo",
+      "decl": "Find",
       "from": "\tfor base in []string{workDir, root} {\n",
       "to": "\tfor base in []string{root, workDir} {\n",
       "rule": "stdDirOf searches at or above workDir before falling back to the module root.",
@@ -40,11 +40,11 @@
     {
       "name": "ergonb2-stddirof-accepts-file-named-std",
       "origin": "wf10 N-H-LEDGER-CMD-ERGONB2",
-      "file": "compiler/cmd/ergo-nb2/main.ergo",
-      "decl": "stdDirOf",
-      "from": "\t\t\tif st.Dir {\n\t\t\t\treturn cand\n\t\t\t}\n",
-      "to": "\t\t\tif st.Name != \"\" {\n\t\t\t\treturn cand\n\t\t\t}\n",
-      "rule": "stdDirOf selects only a directory named std, skipping regular files named std.",
+      "file": "compiler/cmd/ergo/stdroot/stdroot.ergo",
+      "decl": "IsStd",
+      "from": "\t\treturn false\n\t}\n\tfor line in",
+      "to": "\t\treturn true\n\t}\n\tfor line in",
+      "rule": "stdDirOf selects only a std (a folder whose ergo.mod names std's module), skipping regular files named std.",
       "killers": [
         "compiler/cmd/ergo-nb2:law:StdDirOfPrefersWorkDirAndRequiresDir"
       ]

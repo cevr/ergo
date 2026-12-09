@@ -265,7 +265,7 @@ func makeStdRecordVal(prog mut Program, typeName string, fieldNames []string, fi
 	let mut ordered = slices.WithCapacity[Val](fCnt)
 	for i in 0..fCnt {
 		let fname = prog.Types.FieldName[fStart+i]
-		let mut picked = ZeroVal(prog.Types, &prog.Arena, prog.Types.FieldType[fStart+i])
+		let mut picked = ZeroVal(&prog.Types, &prog.Arena, prog.Types.FieldType[fStart+i])
 		for j in 0..fieldNames.Len() {
 			if fieldNames[j] == fname {
 				picked = fieldVals[j]

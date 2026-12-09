@@ -153,7 +153,7 @@ func shouldConsumeProfilePath(next string, isMarkdown bool) bool {
 }
 
 func isKnownCommandWord(word string) bool {
-	for _, c := range commands {
+	for _, c := range commands() {
 		first, _, _ := strings.Cut(c.name, " ")
 		if first == word {
 			return true

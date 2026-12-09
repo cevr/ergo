@@ -139,14 +139,14 @@
       "file": "modules/sqlite/driver/driver.go",
       "from": "\tif err := tx.Commit(); err != nil {\n\t\treturn wrapError(err)\n\t}\n\treturn nil",
       "to": "\t_ = tx.Commit()\n\treturn nil",
-      "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlite law FailedCommitLeavesNoTransaction.",
+      "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlitetest law FailedCommitLeavesNoTransaction.",
       "anchor": {
         "tests": [
-          "modules/sqlite/sqlite:law:FailedCommitChecks.FailedCommitLeavesNoTransaction"
+          "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
         ]
       },
       "killers": [
-        "modules/sqlite/sqlite:law:FailedCommitChecks.FailedCommitLeavesNoTransaction"
+        "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
       ]
     }
   ]

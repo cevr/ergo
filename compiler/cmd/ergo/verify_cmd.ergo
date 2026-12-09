@@ -59,19 +59,19 @@ func ParseVerifyOptions(args []string) VerifyOptions fails FlagError {
 // RunVerify executes `ergo verify` with an empty scripted runner context.
 func RunVerify(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		RunVerifyExec(args, workDir, environ)
+		RunVerifyExec(args, workDir, environ, "")
 	}
 }
 
 // RunVerifyExec executes `ergo verify` subcommands or the 4-stage verification pipeline using the active exec.Runner.
-func RunVerifyExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunVerifyExec(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if args.Len() > 0 {
 		let first = args[0]
 		if first == "mutants" {
-			return runVerifyMutants(args[1:args.Len()], workDir, environ)
+			return runVerifyMutants(args[1:args.Len()], workDir, environ, exe)
 		}
 		if first == "explore" {
-			return runVerifyExplore(args[1:args.Len()], workDir, environ)
+			return runVerifyExplore(args[1:args.Len()], workDir, environ, exe)
 		}
 		if first == "conform" || first == "cases" {
 			let rest = args[1:args.Len()]
@@ -92,14 +92,14 @@ func RunVerifyExec(args []string, workDir string, environ []string) int needs ex
 		io.Stdout.Print(VerifyHelp())
 		return 0
 	}
-	runVerifyPipeline(opts, workDir, environ)
+	runVerifyPipeline(opts, workDir, environ, exe)
 }
 
 func isSingleHelpArg(args []string) bool {
 	args.Len() == 1 && (args[0] == "--help" || args[0] == "-h")
 }
 
-func runVerifyMutants(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func runVerifyMutants(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
 		io.Stdout.Print(WorkspaceSubHelp("verify mutants", "verify mutants [PATH...] [--derived] [--strict] [--list] [--json] [-k PATTERN]", "Verify hand and derived mutants against tests and laws."))
 		return 0
@@ -110,10 +110,10 @@ func runVerifyMutants(args []string, workDir string, environ []string) int needs
 			return 2
 		}
 	}
-	RunMutantsExec(args, workDir, environ)
+	RunMutantsExec(args, workDir, environ, exe)
 }
 
-func runVerifyExplore(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func runVerifyExplore(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
 		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|bfs|random] [PATH...] [-k PATTERN] [--seed N] [--states N] [--json]", "Explore concurrent task schedules via ergo test."))
 		return 0
@@ -131,16 +131,16 @@ func runVerifyExplore(args []string, workDir string, environ []string) int needs
 		}
 		rest = rest.Append(a)
 	}
-	RunTestExec(rest, workDir, environ)
+	RunTestExec(rest, workDir, environ, exe)
 }
 
-func runVerifyPipeline(opts VerifyOptions, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func runVerifyPipeline(opts VerifyOptions, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let mut stages = []verifyStageResult{}
 	let stageNames = []string{"fmt", "check", "lint", "test"}
 	let mut finalCode = 0
 
 	for stageName in stageNames {
-		let code = runVerifyStage(stageName, opts, workDir, environ, &stages)
+		let code = runVerifyStage(stageName, opts, workDir, environ, exe, &stages)
 		if code != 0 {
 			finalCode = code
 			break
@@ -168,6 +168,7 @@ func runVerifyStage(
 	opts VerifyOptions,
 	workDir string,
 	environ []string,
+	exe string,
 	stages mut []verifyStageResult,
 ) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if opts.Json {
@@ -176,7 +177,7 @@ func runVerifyStage(
 			io.Stdout: rec,
 			io.Stderr: rec,
 		} {
-			dispatchVerifyStage(stageName, opts, workDir, environ)
+			dispatchVerifyStage(stageName, opts, workDir, environ, exe)
 		}
 		*stages = (*stages).Append(verifyStageResult{
 			Name:     stageName,
@@ -186,7 +187,7 @@ func runVerifyStage(
 		})
 		return code
 	}
-	let code = dispatchVerifyStage(stageName, opts, workDir, environ)
+	let code = dispatchVerifyStage(stageName, opts, workDir, environ, exe)
 	*stages = (*stages).Append(verifyStageResult{
 		Name:     stageName,
 		OK:       code == 0,
@@ -196,19 +197,19 @@ func runVerifyStage(
 	code
 }
 
-func dispatchVerifyStage(stageName string, opts VerifyOptions, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func dispatchVerifyStage(stageName string, opts VerifyOptions, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if stageName == "fmt" {
 		return with context { io.Stdin: io.NewInput("") } {
 			RunFmt(buildVerifyFmtArgs(opts), workDir)
 		}
 	}
 	if stageName == "check" {
-		return RunCheck(buildVerifyCheckArgs(opts), workDir, environ)
+		return RunCheckWith(buildVerifyCheckArgs(opts), workDir, environ, Tooling{..MemoryTooling("process:check"), Self: HostSelf{..NoHostSelf(), Exe: exe}})
 	}
 	if stageName == "lint" {
-		return RunLint(buildVerifyLintArgs(opts), workDir, environ, MemoryTooling("process:lint"))
+		return RunLint(buildVerifyLintArgs(opts), workDir, environ, Tooling{..MemoryTooling("process:lint"), Self: HostSelf{..NoHostSelf(), Exe: exe}})
 	}
-	RunTestExec(buildVerifyTestArgs(opts), workDir, environ)
+	RunTestExec(buildVerifyTestArgs(opts), workDir, environ, exe)
 }
 
 // BuildVerifyFmtArgs builds canonical arguments for the fmt --check stage of ergo verify.

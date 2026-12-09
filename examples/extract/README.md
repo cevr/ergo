@@ -16,6 +16,22 @@ The program is a module of packages (`ergo.mod`: `module extract`), in the Go la
 | `cmd/extract/` | The binary. It binds the host's file system and a `recorded.Replay` of the recording, and is the only place that chooses the model. |
 | `cmd/record/` | Makes a recording: `record DOCUMENT REPLY [length]` asks as `extract` does, through `recorded.Record` over a model that says REPLY, and prints the recording's lines. Bound to a real provider instead, it records a real model once. |
 
+## Re-recording after the schema changes
+
+A recording is a derived file of the document, the hand-written reply and the request the program builds. When a change to `ergo gen schema` alters that request's JSON (for example the type, variant and field `"description"` members of spec api.md), the digests in `testdata/*.rec` no longer match and `scripts/examples extract` fails with `recorded: no exchange left for the request <digest>`. Re-record from the unchanged replies: no model, no network, deterministic. Build `bin/ergo` first (`CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo` from the repository root), then:
+
+```sh
+cd examples/extract
+../../bin/ergo run ./cmd/record testdata/grocery.txt testdata/strict.reply > testdata/strict.rec
+../../bin/ergo run ./cmd/record testdata/grocery.txt testdata/fenced.reply > testdata/fenced.rec
+../../bin/ergo run ./cmd/record testdata/grocery.txt testdata/mismatch.reply > testdata/mismatch.rec
+../../bin/ergo run ./cmd/record testdata/grocery.txt testdata/cut.reply length > testdata/cut.rec
+../../bin/ergo run ./cmd/record testdata/hardware.txt testdata/sloppy.reply > testdata/sloppy.rec
+../../bin/ergo run ./cmd/record testdata/hardware.txt testdata/wrong.reply > testdata/wrong.rec
+```
+
+Only each line's `digest` changes; the deltas are the unchanged reply's bytes. The `cut` reply stopped at its length, so it takes the `length` word. Then update the digest in `cases/diverged/expected.err` to the hardware document's new digest, which the failing `diverged` run prints: no recording holds that request, by design.
+
 ## What it shows
 
 - **A typed ask.** `llm.Ask[T]` is `Format` (the schema in the request), one `Generate`, and `Parse` (std `json`'s loose reader): the program declares the type and gets the type, with the repairs named (`repaired: cut from a fence`), or a `NoFit` that holds the reply.

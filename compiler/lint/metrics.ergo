@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/syntax
 import dense
 import option
@@ -452,19 +453,92 @@ func recordHalsteadOp(p syntax.Parsed, id dense.ID[syntax.Node], k uint8, opBits
 	}
 }
 
-// Halstead computes Halstead difficulty for a function body block.
+// Halstead computes Halstead difficulty for a function body block, each
+// identifier an operand by its text (no binding read).
 func Halstead(p syntax.Parsed, body dense.ID[syntax.Node]) float64 {
 	let mut sc = NewMetricsScratch()
-	HalsteadWith(p, body, &sc)
+	HalsteadWith(p, body, Map[int, int]{}, &sc)
 }
 
-// HalsteadWith computes Halstead difficulty using caller-supplied scratch buffers.
-func HalsteadWith(p syntax.Parsed, body dense.ID[syntax.Node], sc mut MetricsScratch) float64 {
+// Bindings is what Halstead reads of a package's binding: its files'
+// rows (Ps) and what each identifier names (U), for file File; Typed is
+// false where the package did not bind, and then every identifier is an
+// operand by its text.
+type Bindings { Typed bool, File int, U bind.Uses, Ps bind.Parents }
+
+// NoBindings reads no binding.
+func NoBindings() Bindings { Bindings{Typed: false, File: 0, U: bind.NoUses(), Ps: bind.BuildParents([]bind.File{})} }
+
+// DeclaredBindings maps each identifier of the function fd (node fid) that
+// declares or names a variable fd declares (a parameter, a let, a loop,
+// case or catch binding, a function literal's parameter) to the row that
+// declares it: Halstead's operands by declaration. A field, a
+// package-level name, a type parameter and the blank _ are no such
+// variable.
+func DeclaredBindings(p syntax.Parsed, b Bindings, fd syntax.FuncDecl) Map[int, int] {
+	let mut out = Map[int, int]{}
+	if !b.Typed {
+		return out
+	}
+	let t = p.Tree
+	let mut roots = []dense.ID[syntax.Node]{}
+	if syntax.KindOf(t, fd.Type) == syntax.KFuncType {
+		roots = roots.Append(syntax.FuncTypeOf(t, fd.Type).Params)
+	}
+	match dense.Unpack(fd.Body) {
+	case option.Some{Value: body}:
+		roots = roots.Append(body)
+	case option.None:
+	}
+	let mut sc = NewMetricsScratch()
+	let mut own = Map[int, bool]{}
+	let mut uses = []uint32{}
+	for root in roots {
+		sc.stack = sc.stack[:0]
+		sc.stack = sc.stack.Append(uint32(dense.Index(root)))
+		for sc.stack.Len() > 0 {
+			let cur = sc.stack[sc.stack.Len()-1]
+			sc.stack = sc.stack[:sc.stack.Len()-1]
+			let id = syntax.NodeAt(t, int(cur))
+			let k = syntax.KindOf(t, id)
+			if k == syntax.KIdent && NodeText(p, id) != "_" {
+				let pn = bind.PNodeOf(b.Ps, b.File, id)
+				match bind.DefOf(b.U, pn) {
+				case bind.Local:
+					own[dense.Index(pn)] = true
+					out[int(cur)] = dense.Index(pn)
+				case _:
+					uses = uses.Append(cur)
+				}
+			}
+			pushHalsteadChildren(p, id, k, &sc)
+		}
+	}
+	for cur in uses {
+		match bind.ResolutionOf(b.U, b.Ps, bind.PNodeOf(b.Ps, b.File, syntax.NodeAt(t, int(cur)))) {
+		case bind.Declared as dec:
+			match own.Get(dense.Index(dec.At)) {
+			case option.Some:
+				out[int(cur)] = dense.Index(dec.At)
+			case option.None:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// HalsteadWith computes Halstead difficulty using caller-supplied scratch
+// buffers; an identifier declared names its declaring row there (see
+// DeclaredBindings) and is one operand per declaration, any other one
+// operand per text.
+func HalsteadWith(p syntax.Parsed, body dense.ID[syntax.Node], declared Map[int, int], sc mut MetricsScratch) float64 {
 	let t = p.Tree
 	resetOpTable(&sc.idTab)
 	resetOpTable(&sc.litTab)
 	let mut opBits = []uint64{uint64(0), uint64(0), uint64(0), uint64(0), uint64(0)}
 	let mut total = 0
+	let mut bindings = Map[int, bool]{}
 	sc.stack = sc.stack[:0]
 	sc.stack = sc.stack.Append(uint32(dense.Index(body)))
 	for sc.stack.Len() > 0 {
@@ -473,8 +547,13 @@ func HalsteadWith(p syntax.Parsed, body dense.ID[syntax.Node], sc mut MetricsScr
 		let id = syntax.NodeAt(t, int(cur))
 		let k = syntax.KindOf(t, id)
 		if k == syntax.KIdent {
-			let nm = syntax.NameOf(t, id)
-			insertOpToken(&sc.idTab, p, uint32(nm.Tok))
+			match declared.Get(int(cur)) {
+			case option.Some{Value: row}:
+				bindings[row] = true
+			case option.None:
+				let nm = syntax.NameOf(t, id)
+				insertOpToken(&sc.idTab, p, uint32(nm.Tok))
+			}
 			total += 1
 		} else if k == syntax.KBasicLit {
 			let bl = syntax.BasicLitOf(t, id)
@@ -485,7 +564,7 @@ func HalsteadWith(p syntax.Parsed, body dense.ID[syntax.Node], sc mut MetricsScr
 		}
 		pushHalsteadChildren(p, id, k, sc)
 	}
-	let distinct = sc.idTab.count + sc.litTab.count
+	let distinct = sc.idTab.count + sc.litTab.count + bindings.Len()
 	if distinct == 0 {
 		return 0.0
 	}
@@ -508,7 +587,7 @@ type MaxOptions {
 }
 
 // CheckComplexity runs cognitive, cyclomatic, or Halstead difficulty checks on parsed functions.
-func CheckComplexity(p syntax.Parsed, fi FileIndex, rel string, rule string, maxVal float64, out mut []Finding) {
+func CheckComplexity(p syntax.Parsed, b Bindings, fi FileIndex, rel string, rule string, maxVal float64, out mut []Finding) {
 	let t = p.Tree
 	let mut sc = NewMetricsScratch()
 	for dr in fi.Decls {
@@ -525,7 +604,7 @@ func CheckComplexity(p syntax.Parsed, fi FileIndex, rel string, rule string, max
 			} else if rule == "cyclomatic-complexity" {
 				float64(CyclomaticWith(p, body, &sc))
 			} else {
-				HalsteadWith(p, body, &sc)
+				HalsteadWith(p, body, DeclaredBindings(p, b, fd), &sc)
 			}
 			if val > maxVal {
 				let off = syntax.NodePos(p, fd.Name)

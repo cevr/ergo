@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject domain-search/domains.Registry
 contract sha256:1545321e0e5a77479b2f08d1bffff2969d4da47d7663529486cde203c13468cd
-digest sha256:8a0b1a8a7c1bfc3a71e506f14861290cfaec13772078f58485c28195dfcc6683
+digest sha256:da44280abee3cf6fee18ce3d314f80db7a5878495677443cb8690de9a1e5a2e9

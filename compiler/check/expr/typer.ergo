@@ -186,7 +186,14 @@ type Typer {
 	errs            option.Option[dense.ID[store.TKey]],
 	inFuncLit       bool,
 	deferBranchHint bool,
-	badNodes        []uint8,
+	// inferring is set by a generic call's inference for the untyped
+	// function literal it types next, once the bindings fix its parameter
+	// types (call.go untypedFixed, funcArg): the literal takes them from
+	// its expected type, and Some{Value: true} says that type's results
+	// name a parameter no argument has bound, so its results are its
+	// body's tail (call.go funcLit resultFree). The literal clears it.
+	inferring option.Option[bool],
+	badNodes  []uint8,
 	// writeTarget is the node a plain `=` assigns, -1 for none: a Map
 	// index there is a write; anywhere else it is a read (check.go
 	// writeTarget).
@@ -443,7 +450,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -927,9 +934,18 @@ func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 // when that row names no type parameter (call.go funcLit); a row it
 // leaves to its body is not computed here, so the literal is not typed.
 func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl syntax.FuncLit, w Want) option.Option[dense.ID[store.TKey]] {
+	let asked = t.inferring
+	t.inferring = option.None
+	let byInference = isSome(asked)
+	let freeAsked = match asked {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		false
+	}
 	let sig0 = types.Resolve(s, envOf(*s, k, *t), fl.Type)
 	let (fillSig, omitted) = funcLitParamTypes(s, k, t, at, fl, w)
-	let sig = if isInvalidT(*s, sig0) && omitted {
+	let sig = if (isInvalidT(*s, sig0) || byInference) && omitted {
 		match fillSig {
 		case option.Some{Value: fs}:
 			fs
@@ -940,12 +956,27 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		sig0
 	}
 	let ok = store.KindOfType(*s, sig) == store.KSig && valid(*s, sig)
+	// A literal with untyped parameters and no results written, passed where
+	// a generic call's parameter leaves its results free: its results are
+	// its body's tail, as a trailing block's (call.go funcLit resultFree,
+	// yieldingBlock).
+	// With them fixed, they are the expected type's (sig.Results =
+	// expected.Results).
+	let unwritten = byInference && omitted && ok && !writesResults(k.Parsed[t.file], fl.Type)
+	let resultFree = unwritten && freeAsked
+	let expectedRes = if unwritten && !freeAsked { expectedResult(*s, w) } else { option.None }
 	let outer = t.res
 	let outerErrs = t.errs
 	let outerLit = t.inFuncLit
 	let outerWhat = t.what
 	let outerDeferBranch = t.deferBranchHint
-	t.res = if ok { sigResult(*s, sig) } else { option.None }
+	t.res = if !ok || resultFree {
+		option.None
+	} else if isSome(expectedRes) {
+		expectedRes
+	} else {
+		sigResult(*s, sig)
+	}
 	t.errs = if ok { sigErrors(*s, sig) } else { option.None }
 	t.inFuncLit = true
 	t.what = ""
@@ -954,7 +985,12 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		params(s, k, t, paramNames(k.Parsed[t.file], fl.Type), sig)
 	}
 	openTries(t)
-	body(s, k, t, fl.Body)
+	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	if resultFree {
+		yieldBlock(s, k, t, fl.Body, &kk)
+	} else {
+		body(s, k, t, fl.Body)
+	}
 	let raised = closeTries(t)
 	if (omitted || !ok) && tailExprBad(k, *t, fl.Body) {
 		markBadNode(k, t, at, uint8(1))
@@ -964,7 +1000,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	t.inFuncLit = outerLit
 	t.what = outerWhat
 	t.deferBranchHint = outerDeferBranch
-	if !ok {
+	if !ok || resultFree && kk.bad {
 		return option.None
 	}
 	let p = k.Parsed[t.file]
@@ -1001,7 +1037,49 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	case option.None:
 		store.TRow(s, raised.errs)
 	}
-	some(store.TSig(s, ops[0:n-3], ops[n-3], errT, orRow(uses, ops[n-1])))
+	// Free results: the tail's type, none when the tail is no value;
+	// fixed ones: the expected type's.
+	let res = if resultFree {
+		match kk.join {
+		case option.Some{Value: j}:
+			j
+		case option.None:
+			store.TTuple(s, []dense.ID[store.TKey]{})
+		}
+	} else if unwritten {
+		match expected {
+		case option.Some{Value: e}:
+			let eops = store.OperandsOf(*s, e)
+			eops[eops.Len()-3]
+		case option.None:
+			ops[n-3]
+		}
+	} else {
+		ops[n-3]
+	}
+	some(store.TSig(s, ops[0:n-3], res, errT, orRow(uses, ops[n-1])))
+}
+
+// expectedResult is the result of the function type w expects, none
+// when w expects no function type or one with no result.
+func expectedResult(s store.Store, w Want) option.Option[dense.ID[store.TKey]] {
+	match w {
+	case Exactly as e:
+		let x = infer.Unmarked(s, e.T)
+		if store.KindOfType(s, x) == store.KSig { sigResult(s, x) } else { option.None }
+	case _:
+		option.None
+	}
+}
+
+// writesResults is whether the function type ft writes a result.
+func writesResults(p syntax.Parsed, ft dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, ft) {
+	case syntax.FuncType as f:
+		isSome(dense.Unpack(f.Results))
+	case _:
+		false
+	}
 }
 
 // openTries starts collecting the failures of a body's `try`s.

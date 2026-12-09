@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject mcpbench/counter.Counter
 contract sha256:819a907d04c41f6c5a54126430323ff146f1e746e1c0176934fda7596c711726
-digest sha256:2a6ede0d443178b2b943d82cc323f19af1710f83796fd6195fabab47ec71d59b
+digest sha256:117b9d86a70fdf1d49217d59188b0f9f1a2c1b44da84a331921fa884506e84de

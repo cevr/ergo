@@ -200,7 +200,7 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 // RunFix applies formatting, safe mechanical rewrites, and lint fixes using
 // compiler/fix, and records the fall of each group ratchet (groupRatchets):
 // ergo lint writes none.
-func RunFix(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunFix(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseFixOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
@@ -214,7 +214,7 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 		io.Stdout.Print(FixAllHelp())
 		return 0
 	}
-	let summary = executeFix(opts, workDir, environ) catch {
+	let summary = executeFix(opts, workDir, environ, exe) catch {
 	case fixExecError as fe:
 		emitFixError(opts.Json, fe.Message)
 		return fe.Code
@@ -277,7 +277,7 @@ func fixAbsKey(workDir string, path string) string {
 	filepath.Clean(filepath.AbsFrom(workDir, path))
 }
 
-func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
+func executeFix(opts FixOptions, workDir string, environ []string, exe string) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
 	let targets = if opts.Paths.Len() == 0 && opts.StdDir != "" {
 		[]string{opts.StdDir}
 	} else {
@@ -388,6 +388,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 			Jobs:          1,
 			Help:          false,
 			HelpAll:       false,
+			SelfExe:       exe,
 		},
 		workDir,
 		environ,
@@ -609,12 +610,12 @@ func fixReachesOneMemberModule() bool {
 	}
 	let checkRec = io.NewRecorder()
 	let checkCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: checkRec, io.Stderr: checkRec } {
-		RunFix([]string{"--check", "--json"}, "/ws", []string{})
+		RunFix([]string{"--check", "--json"}, "/ws", []string{}, "")
 	}
 	let listed = strings.Contains(checkRec.Text(), "sub/app/app.ergo") && strings.Contains(checkRec.Text(), "one-field-key")
 	let kept = read("/ws/sub/app/app.ergo") == site
 	let writeCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		RunFix([]string{"--json"}, "/ws", []string{})
+		RunFix([]string{"--json"}, "/ws", []string{}, "")
 	}
 	let after = read("/ws/sub/app/app.ergo")
 	checkCode == 1 && listed && kept && writeCode == 0 && strings.Contains(after, "Box{3}") && !strings.Contains(after, "Value:")
@@ -648,7 +649,7 @@ func fixReachesTwoMemberModules() bool {
 	}
 	let checkRec = io.NewRecorder()
 	let checkCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: checkRec, io.Stderr: checkRec } {
-		RunFix([]string{"--check", "--json"}, "/ws", []string{})
+		RunFix([]string{"--check", "--json"}, "/ws", []string{}, "")
 	}
 	let checkText = checkRec.Text()
 	let listed = strings.Contains(checkText, "m1/app/app.ergo") &&
@@ -656,7 +657,7 @@ func fixReachesTwoMemberModules() bool {
 		strings.Contains(checkText, "no-comments")
 	let kept = read("/ws/m1/app/app.ergo") == m1 && read("/ws/m2/app/app.ergo") == m2
 	let writeCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		RunFix([]string{"--json"}, "/ws", []string{})
+		RunFix([]string{"--json"}, "/ws", []string{}, "")
 	}
 	let fixed1 = read("/ws/m1/app/app.ergo")
 	let fixed2 = read("/ws/m2/app/app.ergo")
@@ -665,7 +666,7 @@ func fixReachesTwoMemberModules() bool {
 		read("/ws/m1/ergo.mod") == "module m1\n" &&
 		read("/ws/m2/ergo.mod") == "module m2\n"
 	let againCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		RunFix([]string{"--json"}, "/ws", []string{})
+		RunFix([]string{"--json"}, "/ws", []string{}, "")
 	}
 	let stable = read("/ws/m1/app/app.ergo") == fixed1 && read("/ws/m2/app/app.ergo") == fixed2
 		checkCode == 1 && listed && kept &&
@@ -1159,7 +1160,7 @@ law FixHoistKeepsMeaning(seed int) {
 	}
 	// ergo fix moves the copies, and so does ergo check (SilentFixes).
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		if (s/16)%2 == 0 { RunFix([]string{}, "/ws", []string{}) } else { RunCheckWith([]string{}, "/ws", []string{}, MemoryTooling("process:check")) }
+		if (s/16)%2 == 0 { RunFix([]string{}, "/ws", []string{}, "") } else { RunCheckWith([]string{}, "/ws", []string{}, MemoryTooling("process:check")) }
 	}
 	let rep = with context { fs.Files: mem, modcheck.Expander: contentmap.Expanding } {
 		let store = driver.Discover("/ws", []string{}) catch {
@@ -1193,7 +1194,7 @@ test FixCmdHoistsTheExactDuplicate {
 	let mem = duplicatesWorkspace()
 	let rec = io.NewRecorder()
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
-		RunFix([]string{}, "/ws", []string{})
+		RunFix([]string{}, "/ws", []string{}, "")
 	}
 	assert code == 0
 	let read = func(path string) string {
@@ -1226,7 +1227,7 @@ test FixCmdCheckAndWriteAndComments {
 		io.Stdout: recCheck,
 		io.Stderr: recCheck,
 	} {
-		RunFix([]string{"--check", "--json"}, "/ws", []string{})
+		RunFix([]string{"--check", "--json"}, "/ws", []string{}, "")
 	}
 	assert codeCheck == 1
 	assert strings.Contains(recCheck.Text(), `"written":false`)
@@ -1242,7 +1243,7 @@ test FixCmdCheckAndWriteAndComments {
 		io.Stdout: recWrite,
 		io.Stderr: recWrite,
 	} {
-		RunFix([]string{"--json"}, "/ws", []string{})
+		RunFix([]string{"--json"}, "/ws", []string{}, "")
 	}
 	assert codeWrite == 0
 	assert strings.Contains(recWrite.Text(), `"written":true`)
@@ -1254,7 +1255,7 @@ test FixCmdCheckAndWriteAndComments {
 		io.Stdout: recClean,
 		io.Stderr: recClean,
 	} {
-		RunFix([]string{"--check", "--json"}, "/ws", []string{})
+		RunFix([]string{"--check", "--json"}, "/ws", []string{}, "")
 	}
 	assert codeClean == 0
 
@@ -1269,7 +1270,7 @@ test FixCmdCheckAndWriteAndComments {
 		io.Stdout: recCmtCheck,
 		io.Stderr: recCmtCheck,
 	} {
-		RunFix([]string{"--comments", "--check", "--json"}, "/ws", []string{})
+		RunFix([]string{"--comments", "--check", "--json"}, "/ws", []string{}, "")
 	}
 	assert codeCmtCheck == 1
 	assert strings.Contains(recCmtCheck.Text(), `"note":"no-comments"`)
@@ -1281,7 +1282,7 @@ test FixCmdCheckAndWriteAndComments {
 		io.Stdout: recCmtWrite,
 		io.Stderr: recCmtWrite,
 	} {
-		RunFix([]string{"--comments", "--json"}, "/ws", []string{})
+		RunFix([]string{"--comments", "--json"}, "/ws", []string{}, "")
 	}
 	assert codeCmtWrite == 0
 	let strippedSrc = with context { fs.Files: mem } {
@@ -1304,7 +1305,7 @@ test FixDocStringsFlag {
 			io.Stdout: rec,
 			io.Stderr: rec,
 		} {
-			RunFix(args, "/ws", []string{})
+			RunFix(args, "/ws", []string{}, "")
 		}
 		let text = with context { fs.Files: mem } {
 			fs.Files.ReadFile("/ws/pkg/a.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: "" }

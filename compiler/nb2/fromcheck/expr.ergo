@@ -97,7 +97,37 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 	case syntax.BasicLit as bl:
 		try basicLit(pb, fb, n, bl, want)
 	case syntax.Name as nm:
-		try nameExpr(pb, fb, n, syntax.TokText(try parsedOf(pb, fb), nm.Tok), want)
+		let name = syntax.TokText(try parsedOf(pb, fb), nm.Tok)
+		if isCtxBundle(pb, want) {
+			// Where a Context[R] is expected a local context converts to
+			// a value: its literal's providers, built now (rows.md,
+			// Context 10).
+			match try localContextLit(pb, fb, n) {
+			case option.Some as lit:
+				let cl = match syntax.ViewOf(tr, lit.Value) {
+				case syntax.ContextLit as c:
+					c
+				case _:
+					return refuse("context: a local context of kind \(try kindName(pb, fb, lit.Value))")
+				}
+				return try contextValue(pb, fb, cl, want)
+			case option.None:
+			}
+		}
+		nameExpr(pb, fb, n, name, want) catch {
+		case Refused as e:
+			// A name no local of the body binds is a named context of the
+			// package where a Context[R] is expected: its declaration's
+			// providers, built now (rows.md, Context 10).
+			if isCtxBundle(pb, want) {
+				match try namedContextValue(pb, fb, name, want) {
+				case option.Some as v:
+					return v.Value
+				case option.None:
+				}
+			}
+			return e
+		}
 	case syntax.UnaryExpr as u:
 		try unary(pb, fb, n, u, want)
 	case syntax.BinaryExpr as b:
@@ -121,6 +151,11 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 		try selector(pb, fb, n, se)
 	case syntax.CompositeLit as cl:
 		try composite(pb, fb, n, cl, want)
+	case syntax.ContextLit as cl:
+		// Where a Context[R] is expected a context literal is a value
+		// (rows.md, Context 10); anywhere else the checker refuses it,
+		// and so does contextValue.
+		try contextValue(pb, fb, cl, want)
 	case syntax.IndexExpr as ie:
 		try index(pb, fb, n, ie)
 	case syntax.SliceExpr as se:

@@ -779,6 +779,18 @@ func members(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.
 		}
 		return out
 	}
+	if k == store.KForeign {
+		// An import's alias of a union its package declares is that
+		// union (types.md, Unions 7): its row is the union's variants,
+		// as the direct name's is (decl.go rowMembers reads the alias's
+		// target).
+		match aliasedUnion(e, store.ArgOf(*s, t)) {
+		case option.Some[store.XRef] as u:
+			return members(s, e, store.TInstance(s, u.Value, []dense.ID[store.TKey]{}))
+		case option.None:
+			return []dense.ID[store.TKey]{t}
+		}
+	}
 	if k != store.KNamed {
 		return []dense.ID[store.TKey]{t}
 	}
@@ -817,6 +829,83 @@ func members(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.
 	case option.None:
 		[]dense.ID[store.TKey]{t}
 	}
+}
+
+// ImportedAliasRowIsTheUnionsRow: of an import declaring a union of 2
+// to 5 records and a chain of 1 to 3 aliases of it, a row written
+// through the last alias (lib.F2) holds the union's variants, as the row
+// written with the union's name (lib.U) does: an alias is its target
+// (types.md, Unions 7; decl.go rowMembers).
+law ImportedAliasRowIsTheUnionsRow(xs []int) {
+	let n = 2 + xs.Len()%4
+	let d0 = if xs.Len() > 0 { xs[0] % 3 } else { 0 }
+	let depth = 1 + (if d0 < 0 { -d0 } else { d0 })
+	let mut b = strings.NewBuilder()
+	b.WriteString("type U = ")
+	for i in 0..n {
+		b.WriteString(if i > 0 { " | V\(i)" } else { "V0" })
+	}
+	b.WriteString("\n")
+	for i in 0..n {
+		b.WriteString("type V\(i) { why string }\n")
+	}
+	for j in 0..depth {
+		b.WriteString(if j == 0 { "type F0 = U\n" } else { "type F\(j) = F\(j - 1)\n" })
+	}
+	let lp = syntax.Parse(b.String())
+	let lfiles = []syntax.Parsed{lp}
+	let ls = bind.Collect("ex/lib", []bind.File{bind.File{Name: "lib.ergo", Parsed: lp}})
+	let lib = Interface(ls, lfiles, SolveKinds(ls, lfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let p = syntax.Parse("import ex/lib\n\ntype WU = lib.U\n\ntype WF = lib.F\(depth - 1)\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let deps = []Iface{lib}
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, WithAliases([]Foreign{}, s, deps), deps)
+	let mut want = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		want = want.Append(store.TInstance(&s, store.XRef{Import: uint32(1), Decl: uint32(declOf(lib, "V\(i)"))}, []dense.ID[store.TKey]{}))
+	}
+	let mut ok = true
+	for name in []string{"WU", "WF"} {
+		match store.Lookup(s, name) {
+		case option.Some[dense.ID[store.Decl]] as d:
+			match aliasTarget(s, d.Value, files) {
+			case option.Some[AliasOf] as a:
+				ok = ok && RowElems(&s, env, []dense.ID[syntax.Node]{a.Value.x}) == want
+			case option.None:
+				ok = false
+			}
+		case option.None:
+			ok = false
+		}
+	}
+	ok
+}
+
+// aliasedUnion is the union of no type parameters an Ergo import
+// declares that the foreign table's row f, an alias that import exports
+// (AliasEntries), names: the entry's key is the target's (Interface).
+func aliasedUnion(e Env, f int) option.Option[store.XRef] {
+	if f < 0 || f >= e.foreign.Len() {
+		return option.None
+	}
+	let fo = e.foreign[f]
+	for j, dep in e.deps {
+		if dep.Path != fo.Path {
+			continue
+		}
+		let a = declOf(dep, fo.Name)
+		if a < 0 || !dep.Decls[a].Alias {
+			return option.None
+		}
+		for i, d in dep.Decls {
+			if d.Type && !d.Alias && d.Kinds.Len() == 0 && d.Variants.Len() > 0 && dep.Path+"."+d.Name == fo.Key {
+				return option.Some[store.XRef]{Value: store.XRef{Import: uint32(j + 1), Decl: uint32(i)}}
+			}
+		}
+		return option.None
+	}
+	option.None
 }
 
 // UnionsOf is the unions inference reads (infer.Unions): each union with

@@ -335,12 +335,65 @@ func runSmokeDeadline(command *exec.Cmd, timeout time.Duration) ([]byte, []byte,
 	return stdout.Bytes(), stderr.Bytes(), 0, nil
 }
 
+// lastRunningTest returns the name of the last test started by "=== RUN"
+// in go test -v output that has not yet printed a result line, or "".
+func lastRunningTest(stdout []byte) string {
+	var started []string
+	done := map[string]bool{}
+	for _, line := range strings.Split(string(stdout), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if rest, ok := strings.CutPrefix(line, "=== RUN   "); ok {
+			name := strings.TrimSpace(rest)
+			if name != "" {
+				started = append(started, name)
+				done[name] = false
+			}
+			continue
+		}
+		for _, pfx := range []string{"--- PASS: ", "--- FAIL: ", "--- SKIP: "} {
+			if rest, ok := strings.CutPrefix(line, pfx); ok {
+				if name, _, _ := strings.Cut(strings.TrimSpace(rest), " "); name != "" {
+					done[name] = true
+				}
+				break
+			}
+		}
+	}
+	for i := len(started) - 1; i >= 0; i-- {
+		if !done[started[i]] {
+			return started[i]
+		}
+	}
+	return ""
+}
+
+// TestLastRunningTest verifies that lastRunningTest names the last
+// "=== RUN" line with no result.
+func TestLastRunningTest(t *testing.T) {
+	out := []byte("=== RUN   TestA\n--- PASS: TestA (0.01s)\n=== RUN   TestB\n=== PAUSE TestB\n=== RUN   TestC\n")
+	if got := lastRunningTest(out); got != "TestC" {
+		t.Fatalf("got %q, want TestC", got)
+	}
+	out2 := []byte("=== RUN   TestA\n=== RUN   TestB\n--- PASS: TestB (0.01s)\n")
+	if got := lastRunningTest(out2); got != "TestA" {
+		t.Fatalf("got %q, want TestA", got)
+	}
+	if got := lastRunningTest([]byte("plain output\n")); got != "" {
+		t.Fatalf("got %q, want empty", got)
+	}
+}
+
 // runSmokeCommand is runSmokeDeadline failing the test when the command
 // cannot run or outlives the test's deadline (testwait.Left).
 func runSmokeCommand(t *testing.T, command *exec.Cmd) ([]byte, []byte, int) {
 	t.Helper()
 	stdout, stderr, code, err := runSmokeDeadline(command, testwait.Left(t))
 	if err != nil {
+		if errors.Is(err, errSmokeDeadline) {
+			if hung := lastRunningTest(stdout); hung != "" {
+				t.Fatalf("running test %s: %v", hung, err)
+			}
+		}
 		t.Fatal(err)
 	}
 	return stdout, stderr, code
