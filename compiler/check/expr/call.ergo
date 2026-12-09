@@ -1067,7 +1067,7 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		let rb = infer.ReceiverBase(*s, xt)
 		let ops = store.OperandsOf(*s, f.Sig)
 		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice {
-			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[0])
+			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[1])
 		}
 		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT), Free)
 	}
