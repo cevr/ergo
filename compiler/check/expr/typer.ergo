@@ -708,21 +708,11 @@ func envOf(s store.Store, k Pkg, t Typer) types.Env {
 	if f.SelfArity > 0 { types.WithSelf(e, f.SelfArity-1) } else { e }
 }
 
-// valid is whether t names no invalid type, and no instance with an
-// empty row argument: a written row argument the resolver does not read
-// yet (a record written as an error row, S3t) resolves empty, so a type
-// that holds one is not trusted.
+// valid is whether t names no invalid type.
 func valid(s store.Store, t dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KBasic && store.ArgOf(s, t) == 0 {
 		return false
-	}
-	if kind == store.KInstance {
-		for o in store.OperandsOf(s, t) {
-			if store.KindOfType(s, o) == store.KRow && store.OperandsOf(s, o).Len() == 0 {
-				return false
-			}
-		}
 	}
 	for o in store.OperandsOf(s, t) {
 		if !valid(s, o) {
