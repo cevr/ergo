@@ -694,7 +694,7 @@ func FinDomain(prog Program, tab RefinementTable, pool mut FinPool, typeIdx uint
 }
 
 // EvalFinVal materializes finite-domain entry id into a runtime Val.
-func EvalFinVal(prog Program, arena mut ValArena, pool FinPool, id uint32) Val {
+func EvalFinVal(prog mut Program, pool FinPool, id uint32) Val {
 	let tag = pool.Tag[int(id)]
 	let tid = pool.TypeIdx[int(id)]
 	if tag == finBool {
@@ -710,13 +710,13 @@ func EvalFinVal(prog Program, arena mut ValArena, pool FinPool, id uint32) Val {
 	let cnt = int(pool.ChildCount[int(id)])
 	let mut kids = slices.WithCapacity[Val](cnt)
 	for i in 0..cnt {
-		kids = kids.Append(EvalFinVal(prog, arena, pool, pool.Children[start+i]))
+		kids = kids.Append(EvalFinVal(prog, pool, pool.Children[start+i]))
 	}
 	if tag == finTuple {
-		return MakeTupleVal(arena, tid, kids)
+		return MakeTupleVal(&prog.Arena, tid, kids)
 	}
 	if tag == finRecord {
-		return MakeRecordVal(arena, tid, kids)
+		return MakeRecordVal(&prog.Arena, tid, kids)
 	}
 	if kids.Len() > 0 {
 		let inner = kids[0]
@@ -861,7 +861,7 @@ func isSimpleCallback(tp TypePool, sigIdx uint32) bool {
 }
 
 // PlanAt returns the listed values for zero-based case k (last input fastest).
-func PlanAt(prog Program, arena mut ValArena, plan LawPlan, k uint32) []Val {
+func PlanAt(prog mut Program, plan LawPlan, k uint32) []Val {
 	let n = plan.InputType.Len()
 	let mut vals = slices.WithCapacity[Val](n)
 	for i in 0..n {
@@ -877,7 +877,7 @@ func PlanAt(prog Program, arena mut ValArena, plan LawPlan, k uint32) []Val {
 			let idx = rem % cnt
 			rem = rem / cnt
 			let fid = plan.ListsFlat[int(start+idx)]
-			vals[i] = EvalFinVal(prog, arena, plan.Pool, fid)
+			vals[i] = EvalFinVal(prog, plan.Pool, fid)
 		}
 		i = i - 1
 	}
@@ -1182,7 +1182,7 @@ func SmallVariantTypes(prog Program, variants []uint32) []uint32 {
 	small
 }
 
-func generateRefinedVal(prog Program, tab RefinementTable, refIdx uint32, arena mut ValArena, r mut GenStream, typeIdx uint32, depth int) (Val, bool) {
+func generateRefinedVal(prog mut Program, tab RefinementTable, refIdx uint32, r mut GenStream, typeIdx uint32, depth int) (Val, bool) {
 	let start = int(tab.SpanStart[int(refIdx)])
 	let cnt = int(tab.SpanCount[int(refIdx)])
 	if !tab.IsLen[int(refIdx)] {
@@ -1262,34 +1262,34 @@ func generateRefinedVal(prog Program, tab RefinementTable, refIdx uint32, arena 
 		let mut elems = slices.WithCapacity[Val](n)
 		for i in 0..n {
 			let _ = i
-			let (ev, ok) = GenerateVal(prog, tab, arena, r, elemT, depth-1)
+			let (ev, ok) = GenerateVal(prog, tab, r, elemT, depth-1)
 			if !ok {
 				return (UnitVal(), false)
 			}
 			elems = elems.Append(ev)
 		}
-		return (MakeSliceVal(arena, typeIdx, elems, uint32(elems.Len())), true)
+		return (MakeSliceVal(&prog.Arena, typeIdx, elems, uint32(elems.Len())), true)
 	}
 	let txt = StreamStrLen(r, n)
-	(AllocStrVal(arena, typeIdx, txt), true)
+	(AllocStrVal(&prog.Arena, typeIdx, txt), true)
 }
 
 // GenerateVal generates a deterministic value of typeIdx using GenStream r at structural depth.
-func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut GenStream, typeIdx uint32, depth int) (Val, bool) {
+func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx uint32, depth int) (Val, bool) {
 	streamCharge(r, uint64(1))
 	if r.Exhausted || int(typeIdx) >= prog.Types.Kind.Len() {
 		return (UnitVal(), false)
 	}
 	let (refIdx, hasRef) = findRefinementByType(tab, typeIdx)
 	if hasRef {
-		return generateRefinedVal(prog, tab, refIdx, arena, r, typeIdx, depth)
+		return generateRefinedVal(prog, tab, refIdx, r, typeIdx, depth)
 	}
 	let kd = prog.Types.Kind[int(typeIdx)]
 	if kd == KindBool {
 		return (BoolVal(typeIdx, StreamBool(r)), true)
 	}
 	if kd == KindString {
-		return (AllocStrVal(arena, typeIdx, StreamStr(r)), true)
+		return (AllocStrVal(&prog.Arena, typeIdx, StreamStr(r)), true)
 	}
 	if kd == KindFloat {
 		let f = StreamF64(r)
@@ -1312,32 +1312,31 @@ func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut Ge
 		let mut elems = slices.WithCapacity[Val](n)
 		for i in 0..n {
 			let _ = i
-			let (ev, ok) = GenerateVal(prog, tab, arena, r, elemT, depth-1)
+			let (ev, ok) = GenerateVal(prog, tab, r, elemT, depth-1)
 			if !ok {
 				return (UnitVal(), false)
 			}
 			elems = elems.Append(ev)
 		}
-		return (MakeSliceVal(arena, typeIdx, elems, uint32(elems.Len())), true)
+		return (MakeSliceVal(&prog.Arena, typeIdx, elems, uint32(elems.Len())), true)
 	}
 	if kd == KindMap {
-		let m = MakeEmptyMap(arena, typeIdx)
+		let m = MakeEmptyMap(&prog.Arena, typeIdx)
 		if depth <= 0 {
 			return (m, true)
 		}
 		let keyT = prog.Types.Elem[int(typeIdx)]
 		let valT = prog.Types.Aux[int(typeIdx)]
 		let n = StreamIntn(r, StreamLimit(*r, depth)+1)
-		let mut tp = prog.Types
 		let mut cur = m
 		for i in 0..n {
 			let _ = i
-			let (kv, ok1) = GenerateVal(prog, tab, arena, r, keyT, depth-1)
-			let (vv, ok2) = GenerateVal(prog, tab, arena, r, valT, depth-1)
+			let (kv, ok1) = GenerateVal(prog, tab, r, keyT, depth-1)
+			let (vv, ok2) = GenerateVal(prog, tab, r, valT, depth-1)
 			if !ok1 || !ok2 {
 				return (UnitVal(), false)
 			}
-			cur = MapPutValCOW(&tp, arena, cur, kv, vv)
+			cur = MapPutValCOW(&prog.Types, &prog.Arena, cur, kv, vv)
 		}
 		return (cur, true)
 	}
@@ -1347,13 +1346,13 @@ func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut Ge
 		let mut elems = slices.WithCapacity[Val](cnt)
 		for i in 0..cnt {
 			let ft = prog.Types.FieldType[start+i]
-			let (fv, ok) = GenerateVal(prog, tab, arena, r, ft, depth-1)
+			let (fv, ok) = GenerateVal(prog, tab, r, ft, depth-1)
 			if !ok {
 				return (UnitVal(), false)
 			}
 			elems = elems.Append(fv)
 		}
-		return (MakeTupleVal(arena, typeIdx, elems), true)
+		return (MakeTupleVal(&prog.Arena, typeIdx, elems), true)
 	}
 	if kd == KindUnion {
 		let start = int(prog.Types.Aux[int(typeIdx)])
@@ -1363,13 +1362,13 @@ func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut Ge
 			vs = vs.Append(prog.Types.FieldType[start+i])
 		}
 		if depth <= 0 {
-			vs = SmallVariantTypes(prog, vs)
+			vs = SmallVariantTypes(*prog, vs)
 		}
 		if vs.Len() == 0 {
 			return (UnitVal(), false)
 		}
 		let k = if vs.Len() > 1 { StreamIntn(r, vs.Len()) } else { 0 }
-		let (inner, ok) = GenerateVal(prog, tab, arena, r, vs[k], depth-1)
+		let (inner, ok) = GenerateVal(prog, tab, r, vs[k], depth-1)
 		if !ok {
 			return (UnitVal(), false)
 		}
@@ -1381,18 +1380,18 @@ func GenerateVal(prog Program, tab RefinementTable, arena mut ValArena, r mut Ge
 		let mut fields = slices.WithCapacity[Val](cnt)
 		for i in 0..cnt {
 			let ft = prog.Types.FieldType[start+i]
-			let (fv, ok) = GenerateVal(prog, tab, arena, r, ft, depth-1)
+			let (fv, ok) = GenerateVal(prog, tab, r, ft, depth-1)
 			if !ok {
 				return (UnitVal(), false)
 			}
 			fields = fields.Append(fv)
 		}
-		return (MakeRecordVal(arena, typeIdx, fields), true)
+		return (MakeRecordVal(&prog.Arena, typeIdx, fields), true)
 	}
 	if kd == KindDefined {
 		let under = prog.Types.Elem[int(typeIdx)]
 		if under != TypeVoid {
-			let (inner, ok) = GenerateVal(prog, tab, arena, r, under, depth)
+			let (inner, ok) = GenerateVal(prog, tab, r, under, depth)
 			if !ok {
 				return (UnitVal(), false)
 			}
@@ -1427,16 +1426,15 @@ law SignedIntegerReplayClampsMonotonically(seed uint64, mag uint64) {
 }
 
 test PlanAtEnumeratesCartesianProductLastInputFastest {
-	let prog = NewProgram()
+	let mut prog = NewProgram()
 	let tab = NewRefinementTable()
 	let plan = MakeLawPlan(prog, tab, []string{"a", "b"}, []uint32{TypeBool, TypeBool}, []bool{false, false}, uint32(0))
 	assert plan.Listed
 	assert plan.Count == uint32(4)
-	let mut arena = NewValArena()
-	let c0 = PlanAt(prog, &arena, plan, uint32(0))
-	let c1 = PlanAt(prog, &arena, plan, uint32(1))
-	let c2 = PlanAt(prog, &arena, plan, uint32(2))
-	let c3 = PlanAt(prog, &arena, plan, uint32(3))
+	let c0 = PlanAt(&prog, plan, uint32(0))
+	let c1 = PlanAt(&prog, plan, uint32(1))
+	let c2 = PlanAt(&prog, plan, uint32(2))
+	let c3 = PlanAt(&prog, plan, uint32(3))
 	assert c0[0].Data == uint64(0) && c0[1].Data == uint64(0)
 	assert c1[0].Data == uint64(0) && c1[1].Data == uint64(1)
 	assert c2[0].Data == uint64(1) && c2[1].Data == uint64(0)
