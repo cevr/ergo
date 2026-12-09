@@ -465,7 +465,7 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 	stored := true
 	for i, r := range runs {
 		if stored && r.index >= 0 {
-			own[i], stored = storedTestBinary(r.l, filepath.Join(dir, strconv.Itoa(i)+".test"), root, tc)
+			own[i], stored = storedTestBinary(opts, r.l, filepath.Join(dir, strconv.Itoa(i)+".test"), root, tc)
 		}
 	}
 	if !stored {
@@ -557,24 +557,19 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 }
 
 // storedTestBinary places the package l's own test binary at output from
-// the store, built as its `ergo test` builds it (testLoadedPackage) but
-// with Toolchain.Stored: no lowering, compile, link or go command runs.
+// the store, built as its `ergo test` builds it (testLoadedPackage: the
+// same emissionRequest, so the same key) but with Toolchain.Stored: no
+// lowering, compile, link or go command runs.
 // It reports false when the store lacks any part; a package with nothing
 // to test has no binary, and its path is "" (emptyTestRun runs it).
-func storedTestBinary(l loaded, output, root string, tc build.Toolchain) (string, bool) {
+func storedTestBinary(opts fileOptions, l loaded, output, root string, tc build.Toolchain) (string, bool) {
 	if nothingToTest(l.analysis.Root().Package) {
 		return "", true
 	}
 	tc.Stored = true
-	_, err := stage0front.Build(l.analysis, stage0front.BuildRequest{
-		Mode:      build.ModeTest,
-		Source:    l.source.Admitted(),
-		Output:    output,
-		Cache:     build.Cache{Root: root},
-		Toolchain: tc,
-		IR:        true,
-		Stderr:    io.Discard,
-	})
+	req := emissionRequest(opts, l, build.ModeTest)
+	req.Output, req.Cache, req.Toolchain, req.Stderr = output, build.Cache{Root: root}, tc, io.Discard
+	_, err := stage0front.Build(l.analysis, req)
 	return output, err == nil
 }
 
