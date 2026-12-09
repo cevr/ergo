@@ -1,7 +1,7 @@
 // Package dump writes the canonical dumps of compiler/syntax's scan and
 // parse of one source: the text the agreement tests compare with the Go
 // scanner's and parser's (internal/stage0/syntax), and the output of
-// cmd/scandump and cmd/parsedump. It is the root of the linked package
+// cmd/scandump. It is the root of the linked package
 // internal/linked/compiler, through compiler/api: Go calls Parse and Scan. Every function is pure.
 
 import compiler/syntax
