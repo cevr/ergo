@@ -1001,7 +1001,13 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	case option.None:
 		store.TRow(s, raised.errs)
 	}
-	some(store.TSig(s, ops[0:n-3], ops[n-3], errT, orRow(uses, ops[n-1])))
+	let defects = store.SigDefects(*s, sig) || match expected {
+	case option.Some{Value: exp}:
+		store.SigDefects(*s, exp)
+	case option.None:
+		false
+	}
+	some(store.TSigWith(s, ops[0:n-3], ops[n-3], errT, orRow(uses, ops[n-1]), defects))
 }
 
 // openTries starts collecting the failures of a body's `try`s.
