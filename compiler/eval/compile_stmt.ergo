@@ -7,7 +7,7 @@ import strconv
 import strings
 import utf8
 
-func buildAssertMeta(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, stmtNode dense.ID[syntax.Node], exprNode dense.ID[syntax.Node]) uint32 {
+func buildAssertMeta(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, stmtNode dense.ID[syntax.Node], exprNode dense.ID[syntax.Node]) uint32 {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let xPos = syntax.NodePos(p, exprNode)
@@ -173,14 +173,14 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	}
 	if kd == syntax.KAssertStmt {
 		let a = syntax.AssertStmtOf(tr, id)
-		let aMeta = buildAssertMeta(prog, ctx, *fb, id, a.X)
+		let aMeta = buildAssertMeta(prog, ctx, fb, id, a.X)
 		CompileExprNode(prog, ctx, fb, a.X, TypeBool, false)
 		EmitOp(prog, OpAssert, uint8(0), aMeta, uint32(0), uint32(0), fb.File, a.X)
 		return
 	}
 	if kd == syntax.KAlwaysStmt {
 		let a = syntax.AlwaysStmtOf(tr, id)
-		let aMeta = buildAssertMeta(prog, ctx, *fb, id, a.X)
+		let aMeta = buildAssertMeta(prog, ctx, fb, id, a.X)
 		CompileExprNode(prog, ctx, fb, a.X, TypeBool, false)
 		EmitOp(prog, OpAlways, uint8(0), aMeta, uint32(0), uint32(0), fb.File, a.X)
 		return
@@ -221,7 +221,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let mut writtenT = TypeVoid
 	match dense.Unpack(vs.Type) {
 	case option.Some{Value: tyNode}:
-		writtenT = ResolveSyntaxTypeNode(prog, ctx, *fb, fb.File, tyNode)
+		writtenT = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, tyNode)
 	case option.None:
 	}
 	match dense.Unpack(vs.Pattern) {
@@ -231,7 +231,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		} else {
 			match dense.Unpack(vs.Value) {
 			case option.Some{Value: rhs}:
-				ResolveExprType(prog, ctx, *fb, rhs, TypeVoid)
+				ResolveExprType(prog, ctx, fb, rhs, TypeVoid)
 			case option.None:
 				TypeVoid
 			}
@@ -261,7 +261,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		if varT == TypeVoid {
 			match dense.Unpack(vs.Value) {
 			case option.Some{Value: rhs}:
-				varT = ResolveExprType(prog, ctx, *fb, rhs, TypeVoid)
+				varT = ResolveExprType(prog, ctx, fb, rhs, TypeVoid)
 			case option.None:
 			}
 		}
@@ -474,7 +474,7 @@ func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 	}
 	if syntax.KindOf(tr, lhs) == syntax.KStarExpr {
 		let targetExpr = syntax.StarExprOf(tr, lhs).X
-		let elemT = ResolveExprType(prog, ctx, *fb, lhs, TypeVoid)
+		let elemT = ResolveExprType(prog, ctx, fb, lhs, TypeVoid)
 		CompileExprNode(prog, ctx, fb, targetExpr, TypeVoid, false)
 		if binOp != uint8(0) {
 			EmitOp(prog, OpDup, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, lhs)
@@ -675,7 +675,7 @@ func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 			isIntRange = true
 			let mut boundT = LookupNodeType(*ctx, fb.File, rs.Value)
 			if boundT == TypeVoid {
-				boundT = ResolveExprType(prog, ctx, *fb, bx.X, TypeInt)
+				boundT = ResolveExprType(prog, ctx, fb, bx.X, TypeInt)
 			}
 			CompileExprNode(prog, ctx, fb, bx.X, boundT, false)
 			CompileExprNode(prog, ctx, fb, bx.Y, boundT, false)
@@ -683,7 +683,7 @@ func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 		}
 	}
 	if !isIntRange {
-		let colT = ResolveExprType(prog, ctx, *fb, rs.X, TypeVoid)
+		let colT = ResolveExprType(prog, ctx, fb, rs.X, TypeVoid)
 		CompileExprNode(prog, ctx, fb, rs.X, colT, false)
 		EmitOp(prog, OpRangeInit, uint8(1), colT, uint32(0), uint32(0), fb.File, rs.X)
 	}
@@ -795,7 +795,7 @@ func CompileSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let sw = syntax.SwitchStmtOf(tr, id)
-	let tagT = ResolveExprType(prog, ctx, *fb, sw.Tag, TypeVoid)
+	let tagT = ResolveExprType(prog, ctx, fb, sw.Tag, TypeVoid)
 	CompileExprNode(prog, ctx, fb, sw.Tag, tagT, false)
 	let tagSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), tagT, false)
 	EmitOp(prog, OpStoreLocal, uint8(0), tagSlot, uint32(0), uint32(0), fb.File, sw.Tag)
@@ -855,7 +855,7 @@ func CompileSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 func CompileTypeSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantsVal bool, wantType uint32, isTail bool) {
 	let tr = parsedAt(ctx, fb.File).Tree
 	let sw = syntax.TypeSwitchStmtOf(tr, id)
-	let subjT = ResolveExprType(prog, ctx, *fb, sw.Subject, TypeVoid)
+	let subjT = ResolveExprType(prog, ctx, fb, sw.Subject, TypeVoid)
 	CompileExprNode(prog, ctx, fb, sw.Subject, subjT, false)
 	let mut endJmps = []uint32{}
 	let nClauses = syntax.Len(sw.Clauses)
@@ -985,7 +985,7 @@ func shareAltBinders(prog mut Program, fb mut FnBuilder, idx uint32, shared mut 
 	}
 }
 
-func compilePatternConstVal(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, bool) {
+func compilePatternConstVal(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, bool) {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
@@ -1045,7 +1045,7 @@ func compilePatternConstVal(prog mut Program, ctx mut CompileUnitCtx, fb FnBuild
 	(uint32(0), false)
 }
 
-func resolvePatternTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, string, uint32) {
+func resolvePatternTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, string, uint32) {
 	let p = parsedAt(ctx, fb.File)
 	let mut ty = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, id)
 	let tr = p.Tree
@@ -1195,7 +1195,7 @@ func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		let mut pkg = ctx.PkgIdx
 		match dense.Unpack(cl.Type) {
 		case option.Some{Value: tn}:
-			let (rt, bn, pk) = resolvePatternTypeNode(prog, ctx, *fb, tn, subjT)
+			let (rt, bn, pk) = resolvePatternTypeNode(prog, ctx, fb, tn, subjT)
 			recT = rt
 			bare = bn
 			pkg = pk
@@ -1230,7 +1230,7 @@ func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		for pf in fields { prog.PatFields = prog.PatFields.Append(pf) }
 		return appendPatNode(prog, PatNode{Kind: PatRecord, TypeIdx: recT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: fStart, FieldCount: uint32(fields.Len()), PkgIdx: pkg, BareName: bare, Binds: ""})
 	}
-	let (cIdx, isConstVal) = compilePatternConstVal(prog, ctx, *fb, id, subjT)
+	let (cIdx, isConstVal) = compilePatternConstVal(prog, ctx, fb, id, subjT)
 	if isConstVal {
 		return appendPatNode(prog, PatNode{Kind: PatConst, TypeIdx: subjT, ConstIdx: cIdx, Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
@@ -1238,7 +1238,7 @@ func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
 	if isPatternTypeRef(*ctx, fb.File, id) {
-		let (pt, bare, pkg) = resolvePatternTypeNode(prog, ctx, *fb, id, subjT)
+		let (pt, bare, pkg) = resolvePatternTypeNode(prog, ctx, fb, id, subjT)
 		return appendPatNode(prog, PatNode{Kind: PatType, TypeIdx: pt, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: pkg, BareName: bare, Binds: ""})
 	}
 	if kd == syntax.KIdent {
