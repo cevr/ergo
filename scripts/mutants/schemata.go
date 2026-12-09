@@ -86,7 +86,7 @@ func (e *engine) schemaEligible(m *Mutant) string {
 func (e *engine) namedKnown(m *Mutant) []string {
 	var named []string
 	for _, id := range killerIDs(m) {
-		if e.info(id) != nil {
+		if suite, _ := splitID(id); e.info(id) != nil || e.suite(suite) != nil {
 			named = append(named, id)
 		}
 	}
@@ -97,7 +97,7 @@ func (e *engine) namedKnown(m *Mutant) []string {
 // builds the suites they name there once and runs each named test on it
 // with no mutant enabled, recording the sites the test reaches. Any
 // failure leaves the rows to the isolated path, with the reason.
-func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []int) error {
+func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []int, jr *journal) error {
 	if !e.cfg.Schemata || e.cfg.All || e.compileOnly {
 		return nil
 	}
@@ -211,13 +211,29 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 		}
 		suite, name := splitID(id)
 		s := e.suite(suite)
-		o, hits := tree.run(ctx, s, name, "", e.schemaDeadline(id))
+		// A test with no time yet (none journaled) runs under the coverage
+		// deadline, as on the unmutated tree, and its time is its baseline.
+		timed := e.info(id) != nil
+		deadline := e.cfg.CoverDeadline
+		if timed {
+			deadline = e.schemaDeadline(id)
+		}
+		o, hits := tree.run(ctx, s, name, "", deadline)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		b := &schemaBase{ok: o.reason == "" && o.started, hits: hits}
 		if !b.ok {
 			b.detail = "fails on the schemata tree with no mutant enabled (" + orElse(o.reason, "not started") + ")"
+		} else if !timed {
+			t := &covTest{ID: id, Seconds: o.seconds}
+			e.base[id] = t
+			if err := jr.add(journalEntry{Baseline: t, Tree: true}); err != nil {
+				return err
+			}
 		}
 		tree.base[id] = b
-		e.logf("schemata: baseline %s ok=%v, reaches %d sites", id, b.ok, len(hits))
+		e.logf("schemata: baseline %s ok=%v, reaches %d sites, %.1f s", id, b.ok, len(hits), o.seconds)
 	}
 	tree.readNotes(spec, names)
 	return nil
@@ -300,6 +316,9 @@ func (t *schemaTree) run(ctx context.Context, s *Suite, test, mutant string, dea
 	e := t.w.e
 	trace := filepath.Join(t.w.bin, "trace-"+strconv.FormatInt(t.traces.Add(1), 10))
 	argv, cwd, env := e.argv(s, t.w.root, t.w.bin, test, deadline)
+	if mutant != "" {
+		argv, cwd, env = e.rowArgv(s, t.w.root, t.w.bin, test, deadline)
+	}
 	env = append(env, schemata.TraceEnv+"="+trace)
 	if t.spec != "" {
 		env = append(env, schemata.SpecEnv+"="+t.spec)
