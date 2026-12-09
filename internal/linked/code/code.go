@@ -23971,7 +23971,7 @@ func (v code__MachineView) MachineText(env *ergo__Env) string {
 	var v_12 []code__Timer
 	{
 		var xs []code__Timer = g.Timers
-		v_12 = ergo.SlicesClone[code__Timer](slices.Clip(xs))
+		v_12 = ergo.SlicesClone[code__Timer](xs)
 
 	}
 	v_15 := ergo.SlicesSortFunc[code__Timer](v_12, func(p code__Timer, p_1 code__Timer) int {
@@ -23993,7 +23993,7 @@ func (v code__MachineView) MachineText(env *ergo__Env) string {
 	var v_18 []code__Place
 	{
 		var xs_1 []code__Place = g.Work
-		v_18 = ergo.SlicesClone[code__Place](slices.Clip(xs_1))
+		v_18 = ergo.SlicesClone[code__Place](xs_1)
 
 	}
 	v_21 := ergo.SlicesSortFunc[code__Place](v_18, func(p_2 code__Place, p_3 code__Place) int {
@@ -24014,7 +24014,7 @@ func (v code__MachineView) MachineText(env *ergo__Env) string {
 	var v_24 []code__Place
 	{
 		var xs_2 []code__Place = g.Exit
-		v_24 = ergo.SlicesClone[code__Place](slices.Clip(xs_2))
+		v_24 = ergo.SlicesClone[code__Place](xs_2)
 
 	}
 	v_27 := ergo.SlicesSortFunc[code__Place](v_24, func(p_4 code__Place, p_5 code__Place) int {
@@ -26786,7 +26786,7 @@ func (p code__Place) placeText() string {
 }
 
 func slices__Clone_3[T any](xs []T) []T {
-	v := ergo.SlicesClone[T](slices.Clip(xs))
+	v := ergo.SlicesClone[T](xs)
 	return v
 }
 
@@ -35196,14 +35196,14 @@ func strconv__appendText(dst0 []uint8, s string) []uint8 {
 }
 
 func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
-	v := ergo.StrconvAppendUint(slices.Clip(out), n, int(base))
+	v := ergo.StrconvAppendUint(out, n, int(base))
 	return v
 }
 
 type strconv__Base int
 
 func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
-	v := ergo.StrconvAppendInt(slices.Clip(out), n, int(base))
+	v := ergo.StrconvAppendInt(out, n, int(base))
 	return v
 }
 
