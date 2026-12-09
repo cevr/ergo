@@ -869,58 +869,6 @@ func (w *valueWalk) recvOf(call *syntax.CallExpr) syntax.Expr {
 	return nil
 }
 
-// appendsResult reports x, a call of an appender, whose value is its
-// frame's result: the value of one of its return statements, or its tail
-// expression. Its operand is the value returned, so the appender extends
-// the operand's array at its end (V3): the call is in place on it.
-func (w *valueWalk) appendsResult(x *syntax.CallExpr) bool {
-	if w.root == nil || w.inNestedFrame(x) || !w.sourceIsParam(x) {
-		return false
-	}
-	if w.root.tails[x] {
-		return true
-	}
-	parent, child := w.unparenParent(x)
-	r, ok := parent.(*syntax.ReturnStmt)
-	return ok && len(r.Results) == 1 && syntax.Expr(r.Results[0]) == child && !w.inNestedFrame(r)
-}
-
-// sourceIsParam reports the appender call x's source as one of the root
-// function's parameters: the value the function returns replaces it, as a
-// parameter the function consumes. A field, element or matched entry is
-// not (a Map entry returned by a callback keeps its value semantics, so
-// its append is clipped and the Map is not copied).
-func (w *valueWalk) sourceIsParam(x *syntax.CallExpr) bool {
-	id, ok := unparen(w.recvOf(x)).(*syntax.Ident)
-	if !ok {
-		return false
-	}
-	use, ok := w.info.Uses[id].(*check.Var)
-	if !ok {
-		return false
-	}
-	d, ok := w.root.node.(*syntax.FuncDecl)
-	if !ok || d.Type == nil || d.Type.Params == nil {
-		return false
-	}
-	for _, f := range d.Type.Params.List {
-		for _, name := range f.Names {
-			if w.info.Defs[name] == use {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// inNestedFrame reports a node inside a function literal or task frame of
-// the walk's root; a node of the root's own frame has no frame of its own
-// (visit sets frameOf only where a frame opens).
-func (w *valueWalk) inNestedFrame(n syntax.Node) bool {
-	f := w.frameOf[n]
-	return f != nil && f != w.root
-}
-
 // decide classifies every use, then marks the copies, the in-place calls
 // and the snapshots.
 func (w *valueWalk) decide() {
@@ -1082,17 +1030,6 @@ func (w *valueWalk) decide() {
 			// And on a dead field path (handover.go, own-field).
 			vf.inPlace[call], vf.field[call] = true, true
 			delete(vf.lineage, call)
-		}
-	}
-	// In place when the appender's value is its frame's result (V3), as
-	// `return append(xs, y)` or the tail `append(xs, y)`: the result is
-	// the source's array with elements at its end, and no binding reads
-	// them through the source's own length, as when the result is stored
-	// back into it. A wrapper body (`AppendInt(out, …) { appendInt64(out, …) }`)
-	// takes its Go appender's spare capacity this way.
-	for _, call := range w.calls {
-		if c := w.info.Calls[call]; c != nil && appendsSource(c.Func) && w.appendsResult(call) {
-			vf.inPlace[call] = true
 		}
 	}
 	// In place on the result of another Append, Delete or Put (V8): new
