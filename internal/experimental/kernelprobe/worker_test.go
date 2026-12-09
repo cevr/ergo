@@ -49,9 +49,17 @@ func TestWorkerHoldsOneLiveVM(t *testing.T) {
 		t.Fatalf("worker: %v\n%s", err, out.String())
 	}
 	text := out.String()
+	// Premise: open answers with ready as seq 1 (the law
+	// AnOpenAnswersWithReadyFirst in modules/atlas/kernel/worker), so every
+	// later frame's seq below counts that frame. If this line drifts, the
+	// seqs in the wants drift with it; name the premise, not the wants.
+	first := strings.SplitN(text, "\n", 2)[0]
+	if wantFirst := `{"seq":1,"cell":"","type":"ready","session":"s"}`; first != wantFirst {
+		t.Errorf("premise: the first frame on open is %s (ready, seq 1), got %s:\n%s", wantFirst, first, text)
+	}
 	for _, want := range []string{
-		`{"seq":7,"cell":"c","type":"output","text":"table: #1\n"}`,
-		`{"seq":10,"cell":"b","type":"ended","status":"ok","value":15,"bindings":[],"lost":[]}`,
+		`{"seq":8,"cell":"c","type":"output","text":"table: #1\n"}`,
+		`{"seq":11,"cell":"b","type":"ended","status":"ok","value":15,"bindings":[],"lost":[]}`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the worker's frames lack %s:\n%s", want, text)
