@@ -4,7 +4,7 @@ import slices
 import strconv
 import strings
 
-// Diff (SEMTOOLS SEM2d): the semantic diff of two revisions' fact
+// Diff (docs/spec/code.md, Reader 9; SEMTOOLS SEM2d): the semantic diff of two revisions' fact
 // tables, in one place: what declarations were added, removed,
 // renamed, moved, had their body changed or their machine graph
 // changed; what contracts changed (fails, needs, takes and own marks,
