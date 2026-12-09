@@ -11,13 +11,41 @@ type Hunks { Lines []string, Clashes int }
 // lines the side that changed the base's lines wins; two equal changes
 // agree, two different changes are a clash with both sides between
 // markers.
-func MergeText(base string, ours string, theirs string) Hunks {
+//
+// Its work, time and memory, is linear in the lines of the three texts
+// plus a term in the lines they differ by (merged, matches): it never
+// holds a table of pairs of lines, so a generated file of a million
+// lines whose declarations moved merges in memory of the order of its
+// lines (WORK-MERGE-TEXT-IS-BOUNDED: the table of the changed middles
+// reached 111 GiB on three texts of 36 MB).
+func MergeText(base string, ours string, theirs string) Hunks { merged(base, ours, theirs).Hunks }
+
+// Took is what a merge wrote for one chunk: the line all three keep, the
+// side that changed the base's lines (ours too when both changed them
+// alike), or a clash.
+type Took = Kept{} | Ours{} | Theirs{} | Clashed{}
+
+// chunk is one step of a merge: the lines base[B:BE], ours[O:OE] and
+// theirs[T:TE] between two base lines both sides kept (or one such
+// line, Kept), and what the merge wrote for them. A merge's chunks tile
+// each of the three texts in order.
+type chunk { B int, BE int, O int, OE int, T int, TE int, Took Took }
+
+// merge is a merge's hunks, its chunks and the work it did: one per line
+// read, per step of the diffs and per line written.
+type merge { Hunks Hunks, Chunks []chunk, Work int }
+
+func merged(base string, ours string, theirs string) merge {
 	let b = strings.Split(base, "\n")
 	let o = strings.Split(ours, "\n")
 	let t = strings.Split(theirs, "\n")
-	let mo = slid(matches(b, o), o)
-	let mt = slid(matches(b, t), t)
+	let (po, wo) = matches(b, o)
+	let (pt, wt) = matches(b, t)
+	let (mo, so) = slidWork(po, o)
+	let (mt, st) = slidWork(pt, t)
+	let mut work = wo + wt + so + st
 	let mut out = []string{}
+	let mut chunks = []chunk{}
 	let mut clashes = 0
 	let mut i = 0
 	let mut j = 0
@@ -27,37 +55,70 @@ func MergeText(base string, ours string, theirs string) Hunks {
 		let mut next = i
 		for next < b.Len() && (mo[next] < j || mt[next] < k) {
 			next = next + 1
+			work = work + 1
 		}
 		if next == i && next < b.Len() && mo[next] == j && mt[next] == k {
 			out = out.Append(b[i])
+			chunks = chunks.Append(chunk{B: i, BE: i + 1, O: j, OE: j + 1, T: k, TE: k + 1, Took: Kept})
 			i = i + 1
 			j = j + 1
 			k = k + 1
+			work = work + 1
 			continue
 		}
 		let (oe, te) = if next < b.Len() { (mo[next], mt[next]) } else { (o.Len(), t.Len()) }
-		let bs = part(b, i, next)
-		let os = part(o, j, oe)
-		let ts = part(t, k, te)
-		if slices.Equal(os, bs) {
-			out = slices.Concat(out, ts)
-		} else if slices.Equal(ts, bs) || slices.Equal(os, ts) {
-			out = slices.Concat(out, os)
+		let took Took = if sameLines(o, j, oe, b, i, next) {
+			Theirs
+		} else if sameLines(t, k, te, b, i, next) || sameLines(o, j, oe, t, k, te) {
+			Ours
 		} else {
+			Clashed
+		}
+		work = work + 1 + (next - i) + 2*(oe-j) + 2*(te-k)
+		match took {
+		case Theirs:
+			for x in k..te {
+				out = out.Append(t[x])
+			}
+		case Ours:
+			for x in j..oe {
+				out = out.Append(o[x])
+			}
+		case Clashed:
 			clashes = clashes + 1
 			out = out.Append("<<<<<<< ours")
-			out = slices.Concat(out, os)
+			for x in j..oe {
+				out = out.Append(o[x])
+			}
 			out = out.Append("=======")
-			out = slices.Concat(out, ts)
+			for x in k..te {
+				out = out.Append(t[x])
+			}
 			out = out.Append(">>>>>>> theirs")
+		case Kept:
+		}
+		if next > i || oe > j || te > k {
+			chunks = chunks.Append(chunk{B: i, BE: next, O: j, OE: oe, T: k, TE: te, Took: took})
 		}
 		if next >= b.Len() {
-			return Hunks{Lines: out, Clashes: clashes}
+			return merge{Hunks: Hunks{Lines: out, Clashes: clashes}, Chunks: chunks, Work: work}
 		}
 		i = next
 		j = oe
 		k = te
 	}
+}
+
+// sameLines reports whether a[a0:a1] and b[b0:b1] are the same lines.
+func sameLines(a []string, a0 int, a1 int, b []string, b0 int, b1 int) bool {
+	if a1-a0 != b1-b0 {
+		return false
+	}
+	let mut x = 0
+	for a0+x < a1 && a[a0+x] == b[b0+x] {
+		x = x + 1
+	}
+	a0+x == a1
 }
 
 // Text is the merged lines as a text.
@@ -71,14 +132,33 @@ func part(lines []string, from int, to int) []string {
 	out
 }
 
-// matches is, for each line of a, the line of b that a longest common
-// subsequence of a and b pairs it with, or -1. The common start and end
-// are paired first, so the table is only the changed middle.
-func matches(a []string, b []string) []int {
-	let mut m = []int{}
+// matches is, for each line of a, the line of b that a shortest edit
+// script from a to b pairs it with, or -1, and the work it did. It is
+// Myers' diff in linear space (An O(ND) Difference Algorithm, 1986, the
+// middle snake) as Git's xdiff runs it (xdl_split, xdl_recs_cmp): the
+// common start and end are paired first; each distinct line is one int;
+// a line of the changed middle that the other side's middle never holds
+// is set aside, since no common subsequence pairs it; and each region is
+// split where a shortest path from its start and one from its end meet,
+// the two halves split in turn (a stack of regions, not recursion).
+//
+// Memory is linear in the lines: the pairing, the ids, two arrays of the
+// furthest point on each diagonal and the stack. Work is a step per
+// diagonal visited and per pair of equal lines followed: O((N+M) + D^2)
+// for D lines the two differ by on inputs without long repeated runs,
+// O((N+M)D) at worst. A region whose search passes cost steps (the
+// larger of 256 and the square root of its lines, xdiff's mxcost) is
+// split at the point that reaches furthest instead (xdiff's heuristic):
+// the pairing is then common but not the longest, so the merge may clash
+// where a longest one would not; it bounds a merge of two texts that
+// share little at O((N+M) sqrt(N+M)) steps per level. Inputs that differ
+// by fewer than 512 lines never meet it.
+func matches(a []string, b []string) ([]int, int) {
+	let mut m = slices.WithCapacity[int](a.Len())
 	for _ in a {
 		m = m.Append(-1)
 	}
+	let mut work = a.Len() + b.Len()
 	let mut lo = 0
 	for lo < a.Len() && lo < b.Len() && a[lo] == b[lo] {
 		m[lo] = lo
@@ -91,49 +171,250 @@ func matches(a []string, b []string) []int {
 		hb = hb - 1
 		m[ha] = hb
 	}
-	let n = ha - lo
-	let w = hb - lo
-	if n == 0 || w == 0 {
-		return m
+	if ha == lo || hb == lo {
+		return (m, work)
 	}
-	// table[x*(w+1)+y] is the length of a longest common subsequence of
-	// a[lo+x:ha] and b[lo+y:hb].
-	let mut table = []int{}
-	for _ in 0..(n+1)*(w+1) {
-		table = table.Append(0)
+	// ida[x] is the id of a[lo+x], idb[y] of b[lo+y]; inB[id] whether b's
+	// middle holds it, and an id at or past na is a line a's middle lacks.
+	let mut ids = Map[string, int]{}
+	let mut ida = slices.WithCapacity[int](ha - lo)
+	for x in lo..ha {
+		match ids.Get(a[x]) {
+		case option.Some[int] as v:
+			ida = ida.Append(v.Value)
+		case option.None:
+			let id = ids.Len()
+			ids[a[x]] = id
+			ida = ida.Append(id)
+		}
 	}
-	let mut x = n - 1
-	for x >= 0 {
-		let mut y = w - 1
-		for y >= 0 {
-			table[x*(w+1)+y] = if a[lo+x] == b[lo+y] {
-				table[(x+1)*(w+1)+y+1] + 1
-			} else if table[(x+1)*(w+1)+y] >= table[x*(w+1)+y+1] {
-				table[(x+1)*(w+1)+y]
-			} else {
-				table[x*(w+1)+y+1]
+	let na = ids.Len()
+	let mut inB = slices.WithCapacity[bool](na)
+	for _ in 0..na {
+		inB = inB.Append(false)
+	}
+	let mut idb = slices.WithCapacity[int](hb - lo)
+	for y in lo..hb {
+		match ids.Get(b[y]) {
+		case option.Some[int] as v:
+			idb = idb.Append(v.Value)
+			if v.Value < na {
+				inB[v.Value] = true
 			}
-			y = y - 1
-		}
-		x = x - 1
-	}
-	let mut p = 0
-	let mut q = 0
-	for p < n && q < w {
-		if a[lo+p] == b[lo+q] {
-			m[lo+p] = lo + q
-			p = p + 1
-			q = q + 1
-		} else if table[(p+1)*(w+1)+q] >= table[p*(w+1)+q+1] {
-			p = p + 1
-		} else {
-			q = q + 1
+		case option.None:
+			let id = ids.Len()
+			ids[b[y]] = id
+			idb = idb.Append(id)
 		}
 	}
-	m
+	// ra and rb are the middles without the lines the other lacks; ia[x]
+	// and ib[y] are their lines' places in a and b.
+	let mut ra = []int{}
+	let mut ia = []int{}
+	for x in 0..ida.Len() {
+		if inB[ida[x]] {
+			ra = ra.Append(ida[x])
+			ia = ia.Append(lo + x)
+		}
+	}
+	let mut rb = []int{}
+	let mut ib = []int{}
+	for y in 0..idb.Len() {
+		if idb[y] < na {
+			rb = rb.Append(idb[y])
+			ib = ib.Append(lo + y)
+		}
+	}
+	let n = ra.Len()
+	let w = rb.Len()
+	// kvdf[d+off] is the furthest x a forward path reaches on diagonal
+	// d = x - y, kvdb[d+off] the least a backward one reaches.
+	let off = w + 1
+	let far = n + w + 2
+	let mut kvdf = slices.WithCapacity[int](n + w + 3)
+	let mut kvdb = slices.WithCapacity[int](n + w + 3)
+	for _ in 0..(n + w + 3) {
+		kvdf = kvdf.Append(0)
+		kvdb = kvdb.Append(0)
+	}
+	let mut cost = 1
+	for cost*cost < n+w+3 {
+		cost = cost * 2
+	}
+	if cost < 256 {
+		cost = 256
+	}
+	// The regions left to pair, four ints each: a0, a1, b0, b1.
+	let mut stack = []int{0, n, 0, w}
+	let mut sp = 4
+	for sp > 0 {
+		sp = sp - 4
+		let mut a0 = stack[sp]
+		let mut a1 = stack[sp+1]
+		let mut b0 = stack[sp+2]
+		let mut b1 = stack[sp+3]
+		work = work + 1
+		for a0 < a1 && b0 < b1 && ra[a0] == rb[b0] {
+			m[ia[a0]] = ib[b0]
+			a0 = a0 + 1
+			b0 = b0 + 1
+			work = work + 1
+		}
+		for a1 > a0 && b1 > b0 && ra[a1-1] == rb[b1-1] {
+			a1 = a1 - 1
+			b1 = b1 - 1
+			m[ia[a1]] = ib[b1]
+			work = work + 1
+		}
+		if a0 < a1 && b0 < b1 {
+			let dmin = a0 - b1
+			let dmax = a1 - b0
+			let fmid = a0 - b0
+			let bmid = a1 - b1
+			let odd = ((fmid-bmid)%2+2)%2 == 1
+			let mut fmin = fmid
+			let mut fmax = fmid
+			let mut bmin = bmid
+			let mut bmax = bmid
+			kvdf[fmid+off] = a0
+			kvdb[bmid+off] = a1
+			let mut sx = -1
+			let mut sy = -1
+			let mut ec = 1
+			for sx < 0 {
+				if fmin > dmin {
+					fmin = fmin - 1
+					kvdf[fmin-1+off] = -1
+				} else {
+					fmin = fmin + 1
+				}
+				if fmax < dmax {
+					fmax = fmax + 1
+					kvdf[fmax+1+off] = -1
+				} else {
+					fmax = fmax - 1
+				}
+				let mut d = fmax
+				for sx < 0 && d >= fmin {
+					let mut i1 = if kvdf[d-1+off] >= kvdf[d+1+off] { kvdf[d-1+off] + 1 } else { kvdf[d+1+off] }
+					let mut i2 = i1 - d
+					for i1 < a1 && i2 < b1 && ra[i1] == rb[i2] {
+						i1 = i1 + 1
+						i2 = i2 + 1
+						work = work + 1
+					}
+					kvdf[d+off] = i1
+					work = work + 1
+					if odd && bmin <= d && d <= bmax && kvdb[d+off] <= i1 {
+						sx = i1
+						sy = i2
+					}
+					d = d - 2
+				}
+				if sx < 0 {
+					if bmin > dmin {
+						bmin = bmin - 1
+						kvdb[bmin-1+off] = far
+					} else {
+						bmin = bmin + 1
+					}
+					if bmax < dmax {
+						bmax = bmax + 1
+						kvdb[bmax+1+off] = far
+					} else {
+						bmax = bmax - 1
+					}
+					d = bmax
+					for sx < 0 && d >= bmin {
+						let mut i1 = if kvdb[d-1+off] < kvdb[d+1+off] { kvdb[d-1+off] } else { kvdb[d+1+off] - 1 }
+						let mut i2 = i1 - d
+						for i1 > a0 && i2 > b0 && ra[i1-1] == rb[i2-1] {
+							i1 = i1 - 1
+							i2 = i2 - 1
+							work = work + 1
+						}
+						kvdb[d+off] = i1
+						work = work + 1
+						if !odd && fmin <= d && d <= fmax && i1 <= kvdf[d+off] {
+							sx = i1
+							sy = i2
+						}
+						d = d - 2
+					}
+				}
+				if sx < 0 && ec >= cost {
+					// Enough: the forward or backward point that got
+					// furthest by x + y.
+					let mut fbest = -1
+					let mut fbest1 = -1
+					d = fmax
+					for d >= fmin {
+						let mut i1 = if kvdf[d+off] < a1 { kvdf[d+off] } else { a1 }
+						let mut i2 = i1 - d
+						if i2 > b1 {
+							i1 = b1 + d
+							i2 = b1
+						}
+						if fbest < i1+i2 {
+							fbest = i1 + i2
+							fbest1 = i1
+						}
+						d = d - 2
+						work = work + 1
+					}
+					let mut bbest = far + far
+					let mut bbest1 = -1
+					d = bmax
+					for d >= bmin {
+						let mut i1 = if kvdb[d+off] > a0 { kvdb[d+off] } else { a0 }
+						let mut i2 = i1 - d
+						if i2 < b0 {
+							i1 = b0 + d
+							i2 = b0
+						}
+						if i1+i2 < bbest {
+							bbest = i1 + i2
+							bbest1 = i1
+						}
+						d = d - 2
+						work = work + 1
+					}
+					if (a1+b1)-bbest < fbest-(a0+b0) {
+						sx = fbest1
+						sy = fbest - fbest1
+					} else {
+						sx = bbest1
+						sy = bbest - bbest1
+					}
+				}
+				ec = ec + 1
+			}
+			// A split at a corner or outside the region pairs nothing
+			// more: the region stays unpaired, which ends the loop.
+			let inside = a0 <= sx && sx <= a1 && b0 <= sy && sy <= b1
+			let corner = (sx == a0 && sy == b0) || (sx == a1 && sy == b1)
+			if inside && !corner {
+				if stack.Len() < sp+8 {
+					for _ in 0..8 {
+						stack = stack.Append(0)
+					}
+				}
+				stack[sp] = a0
+				stack[sp+1] = sx
+				stack[sp+2] = b0
+				stack[sp+3] = sy
+				stack[sp+4] = sx
+				stack[sp+5] = a1
+				stack[sp+6] = sy
+				stack[sp+7] = b1
+				sp = sp + 8
+			}
+		}
+	}
+	(m, work)
 }
 
-// slid is the pairing m of base lines to the lines of side with each run
+// slidWork is the pairing m of base lines to the lines of side with each run
 // of side lines no base line pairs (an insertion) moved as Git's diff
 // (xdiff's change compaction) moves it: up as far as it goes, joining
 // the runs it meets, then down as far as it goes. A run moves up while the
@@ -143,9 +424,11 @@ func matches(a []string, b []string) []int {
 // repeat (a block that ends as the one before it does), and both sides of
 // a merge must pick the same, or one block both sides added is written
 // twice; up joins the pieces of one block the pairing cut apart, and down
-// keeps it off a change of the other side right above it.
-func slid(m []int, side []string) []int {
+// keeps it off a change of the other side right above it. The int is
+// the steps it took.
+func slidWork(m []int, side []string) ([]int, int) {
 	let mut out = m
+	let mut work = 0
 	let mut owner = []int{}
 	for _ in side {
 		owner = owner.Append(-1)
@@ -157,10 +440,12 @@ func slid(m []int, side []string) []int {
 	}
 	let mut s = 0
 	for s < side.Len() {
+		work = work + 1
 		// The run of unpaired lines that starts at s.
 		let mut e = s
 		for e < side.Len() && owner[e] < 0 {
 			e = e + 1
+			work = work + 1
 		}
 		if s == e {
 			s = s + 1
@@ -176,10 +461,12 @@ func slid(m []int, side []string) []int {
 				owner[s-1] = -1
 				s = s - 1
 				e = e - 1
+				work = work + 1
 				moved = true
 			}
 			for s > 0 && owner[s-1] < 0 {
 				s = s - 1
+				work = work + 1
 			}
 		}
 		moved = true
@@ -192,15 +479,17 @@ func slid(m []int, side []string) []int {
 				owner[e] = -1
 				s = s + 1
 				e = e + 1
+				work = work + 1
 				moved = true
 			}
 			for e < side.Len() && owner[e] < 0 {
 				e = e + 1
+				work = work + 1
 			}
 		}
 		s = e
 	}
-	out
+	(out, work + side.Len())
 }
 
 // plain is units as one "k<key> <value>" line each, in key order.
@@ -291,4 +580,356 @@ law InsertionAfterAChangeStaysApart(n int, lines int) {
 	let want = slices.Concat(slices.Concat([]string{"x2", ""}, block), []string{"y"})
 	let got = MergeText(strings.Join(base, "\n"), strings.Join(ours, "\n"), strings.Join(theirs, "\n"))
 	got.Clashes == 0 && Text(got) == strings.Join(want, "\n")
+}
+
+// tableMerge is MergeText as it was before WORK-MERGE-TEXT-IS-BOUNDED,
+// the reference its laws compare with: the same merge over the pairing
+// of tableMatches.
+func tableMerge(base string, ours string, theirs string) Hunks {
+	let b = strings.Split(base, "\n")
+	let o = strings.Split(ours, "\n")
+	let t = strings.Split(theirs, "\n")
+	let (to, _) = tableMatches(b, o)
+	let (tt, _) = tableMatches(b, t)
+	let (mo, _) = slidWork(to, o)
+	let (mt, _) = slidWork(tt, t)
+	let mut out = []string{}
+	let mut clashes = 0
+	let mut i = 0
+	let mut j = 0
+	let mut k = 0
+	for {
+		let mut next = i
+		for next < b.Len() && (mo[next] < j || mt[next] < k) {
+			next = next + 1
+		}
+		if next == i && next < b.Len() && mo[next] == j && mt[next] == k {
+			out = out.Append(b[i])
+			i = i + 1
+			j = j + 1
+			k = k + 1
+			continue
+		}
+		let (oe, te) = if next < b.Len() { (mo[next], mt[next]) } else { (o.Len(), t.Len()) }
+		let bs = part(b, i, next)
+		let os = part(o, j, oe)
+		let ts = part(t, k, te)
+		if slices.Equal(os, bs) {
+			out = slices.Concat(out, ts)
+		} else if slices.Equal(ts, bs) || slices.Equal(os, ts) {
+			out = slices.Concat(out, os)
+		} else {
+			clashes = clashes + 1
+			out = out.Append("<<<<<<< ours")
+			out = slices.Concat(out, os)
+			out = out.Append("=======")
+			out = slices.Concat(out, ts)
+			out = out.Append(">>>>>>> theirs")
+		}
+		if next >= b.Len() {
+			return Hunks{Lines: out, Clashes: clashes}
+		}
+		i = next
+		j = oe
+		k = te
+	}
+}
+
+// tableMatches is matches as it was: a longest common subsequence of a
+// and b from a table of one int per pair of lines of the changed middle,
+// and that table's size, its work.
+func tableMatches(a []string, b []string) ([]int, int) {
+	let mut m = []int{}
+	for _ in a {
+		m = m.Append(-1)
+	}
+	let mut lo = 0
+	for lo < a.Len() && lo < b.Len() && a[lo] == b[lo] {
+		m[lo] = lo
+		lo = lo + 1
+	}
+	let mut ha = a.Len()
+	let mut hb = b.Len()
+	for ha > lo && hb > lo && a[ha-1] == b[hb-1] {
+		ha = ha - 1
+		hb = hb - 1
+		m[ha] = hb
+	}
+	let n = ha - lo
+	let w = hb - lo
+	if n == 0 || w == 0 {
+		return (m, 0)
+	}
+	let mut table = []int{}
+	for _ in 0..(n+1)*(w+1) {
+		table = table.Append(0)
+	}
+	let mut x = n - 1
+	for x >= 0 {
+		let mut y = w - 1
+		for y >= 0 {
+			table[x*(w+1)+y] = if a[lo+x] == b[lo+y] {
+				table[(x+1)*(w+1)+y+1] + 1
+			} else if table[(x+1)*(w+1)+y] >= table[x*(w+1)+y+1] {
+				table[(x+1)*(w+1)+y]
+			} else {
+				table[x*(w+1)+y+1]
+			}
+			y = y - 1
+		}
+		x = x - 1
+	}
+	let mut p = 0
+	let mut q = 0
+	for p < n && q < w {
+		if a[lo+p] == b[lo+q] {
+			m[lo+p] = lo + q
+			p = p + 1
+			q = q + 1
+		} else if table[(p+1)*(w+1)+q] >= table[p*(w+1)+q+1] {
+			p = p + 1
+		} else {
+			q = q + 1
+		}
+	}
+	(m, (n + 1) * (w + 1))
+}
+
+// pairings is the length of a longest common subsequence of a and b and
+// how many there are as sets of pairs of lines (inclusion and exclusion
+// over the table: those that pair a[x] with b[y], those that leave a[x],
+// those that leave b[y], less those that leave both).
+func pairings(a []string, b []string) (int, int) {
+	let w = b.Len() + 1
+	let mut l = []int{}
+	let mut c = []int{}
+	for _ in 0..(a.Len()+1)*w {
+		l = l.Append(0)
+		c = c.Append(1)
+	}
+	let mut x = a.Len() - 1
+	for x >= 0 {
+		let mut y = b.Len() - 1
+		for y >= 0 {
+			let diag = l[(x+1)*w+y+1]
+			let down = l[(x+1)*w+y]
+			let right = l[x*w+y+1]
+			let mut best = if down > right { down } else { right }
+			if a[x] == b[y] && diag+1 > best {
+				best = diag + 1
+			}
+			let mut n = 0
+			if a[x] == b[y] && diag+1 == best {
+				n = n + c[(x+1)*w+y+1]
+			}
+			if down == best {
+				n = n + c[(x+1)*w+y]
+			}
+			if right == best {
+				n = n + c[x*w+y+1]
+			}
+			if diag == best {
+				n = n - c[(x+1)*w+y+1]
+			}
+			l[x*w+y] = best
+			c[x*w+y] = n
+			y = y - 1
+		}
+		x = x - 1
+	}
+	(l[0], c[0])
+}
+
+// lineOf is the line a drawn int stands for, one of kinds.
+func lineOf(v int, kinds int) string {
+	let u = if v < 0 { -(v + 1) } else { v }
+	"l\(u % kinds)"
+}
+
+// edited is lines with each of the first eight drawn edits applied: an
+// edit deletes, inserts or replaces the line at a place it picks.
+func edited(lines []string, edits []int, kinds int) []string {
+	let mut out = part(lines, 0, lines.Len())
+	for n in 0..edits.Len() {
+		if n < 8 {
+			let u = if edits[n] < 0 { -(edits[n] + 1) } else { edits[n] }
+			let at = (u / 3) % (out.Len() + 1)
+			let mut next = []string{}
+			for x in 0..out.Len()+1 {
+				if x == at && u%3 != 0 {
+					next = next.Append(lineOf(u/7, kinds))
+				}
+				if x < out.Len() && !(x == at && u%3 != 1) {
+					next = next.Append(out[x])
+				}
+			}
+			out = next
+		}
+	}
+	out
+}
+
+// drawn is the three texts' lines of a law's draw: up to limit base lines
+// of kinds kinds (2 to 8), and each side the base with its edits.
+func drawn(base []int, ourEdits []int, theirEdits []int, kinds int, limit int) ([]string, []string, []string) {
+	drawnOf(base, ourEdits, theirEdits, 2+(if kinds < 0 { -(kinds + 1) } else { kinds })%7, limit)
+}
+
+// script is from to from + span - 1 ints a seed draws (a linear
+// congruential generator), so a law of a few ints edits many lines.
+func script(seed int, from int, span int) []int {
+	let mut x = (if seed < 0 { -(seed + 1) } else { seed }) % 2147483648
+	let mut out = []int{}
+	for _ in 0..from+x%span {
+		x = (x*1103515245 + 12345) % 2147483648
+		out = out.Append(x)
+	}
+	out
+}
+
+// drawnOf is drawn with k kinds of line.
+func drawnOf(base []int, ourEdits []int, theirEdits []int, k int, limit int) ([]string, []string, []string) {
+	let mut b = []string{}
+	for n in 0..base.Len() {
+		if n < limit {
+			b = b.Append(lineOf(base[n], k))
+		}
+	}
+	(b, edited(b, ourEdits, k), edited(b, theirEdits, k))
+}
+
+// long is lines base lines of kinds kinds (2 to 8) and each side the
+// base with its edits: the base's line i is a drawn int plus i, so its
+// lines repeat as often as kinds lets them, whatever the draw's length.
+func long(base []int, ourEdits []int, theirEdits []int, kinds int, lines int) ([]string, []string, []string) {
+	let k = 2 + (if kinds < 0 { -(kinds + 1) } else { kinds })%7
+	let mut b = []string{}
+	for n in 0..lines {
+		let v = if base.Len() == 0 { 0 } else { base[n%base.Len()] % 1000 }
+		b = b.Append(lineOf(v+n, k))
+	}
+	(b, edited(b, ourEdits, k), edited(b, theirEdits, k))
+}
+
+// shown is a failing draw's three texts and what went wrong, for the
+// report; a law asserts it is empty.
+func shown(b []string, o []string, t []string, why string) string {
+	"base:\n\(strings.Join(b, "\n"))\nours:\n\(strings.Join(o, "\n"))\ntheirs:\n\(strings.Join(t, "\n"))\n\(why)"
+}
+
+// MergeTextIsTheTable: on a base of 8 to 31 lines and 2 to 9 edits a
+// side, where the base and each side have one longest
+// common subsequence, the merge is the old one by the table of all
+// pairs of lines (tableMerge, the reference): Myers' diff finds a
+// longest one below 512 differing lines, and a unique one is the
+// table's.
+law MergeTextIsTheTable(base int, ours int, theirs int, kinds int) {
+	let (b, o, t) = drawnOf(script(base, 8, 24), script(ours, 2, 8), script(theirs, 2, 8), 12+(if kinds < 0 { -(kinds + 1) } else { kinds })%52, 32)
+	let (_, co) = pairings(b, o)
+	let (_, ct) = pairings(b, t)
+	let bt = strings.Join(b, "\n")
+	let ot = strings.Join(o, "\n")
+	let tt = strings.Join(t, "\n")
+	let got = MergeText(bt, ot, tt)
+	let want = tableMerge(bt, ot, tt)
+	let why = if co == 1 && ct == 1 && (Text(got) != Text(want) || got.Clashes != want.Clashes) {
+		shown(b, o, t, "merge:\n\(Text(got))\ntable's:\n\(Text(want))")
+	} else {
+		""
+	}
+	assert why == ""
+	true
+}
+
+// MergeTextIsAThreeWayMerge: on any three texts the merge is a three-way
+// merge: its chunks tile the three texts in order, each line it writes
+// outside a clash is the base's line all three keep or comes from the
+// side that changed the chunk (ours when both changed it alike), a clash
+// is three different chunks, and a side equal to the base gives the
+// other side, two equal sides give that side.
+law MergeTextIsAThreeWayMerge(base []int, ourEdits []int, theirEdits []int, kinds int) {
+	let (b, o, t) = drawn(base, ourEdits, theirEdits, kinds, 24)
+	let bt = strings.Join(b, "\n")
+	let ot = strings.Join(o, "\n")
+	let tt = strings.Join(t, "\n")
+	let m = merged(bt, ot, tt)
+	let bl = strings.Split(bt, "\n")
+	let ol = strings.Split(ot, "\n")
+	let tl = strings.Split(tt, "\n")
+	let mut why = ""
+	let mut bi = 0
+	let mut oi = 0
+	let mut ti = 0
+	let mut lines = []string{}
+	for c in m.Chunks {
+		if c.B != bi || c.O != oi || c.T != ti || c.BE < c.B || c.OE < c.O || c.TE < c.T {
+			why = "chunk \(c.B) \(c.O) \(c.T) does not follow \(bi) \(oi) \(ti)"
+		}
+		bi = c.BE
+		oi = c.OE
+		ti = c.TE
+		let ok = match c.Took {
+		case Kept:
+			c.BE == c.B+1 && c.OE == c.O+1 && c.TE == c.T+1 && bl[c.B] == ol[c.O] && bl[c.B] == tl[c.T]
+		case Theirs:
+			sameLines(ol, c.O, c.OE, bl, c.B, c.BE)
+		case Ours:
+			!sameLines(ol, c.O, c.OE, bl, c.B, c.BE) && (sameLines(tl, c.T, c.TE, bl, c.B, c.BE) || sameLines(ol, c.O, c.OE, tl, c.T, c.TE))
+		case Clashed:
+			!sameLines(ol, c.O, c.OE, bl, c.B, c.BE) && !sameLines(tl, c.T, c.TE, bl, c.B, c.BE) && !sameLines(ol, c.O, c.OE, tl, c.T, c.TE)
+		}
+		if !ok {
+			why = "chunk \(c.B) \(c.O) \(c.T) took the wrong side"
+		}
+		match c.Took {
+		case Kept:
+			lines = lines.Append(bl[c.B])
+		case Theirs:
+			lines = slices.Concat(lines, part(tl, c.T, c.TE))
+		case Ours:
+			lines = slices.Concat(lines, part(ol, c.O, c.OE))
+		case Clashed:
+			lines = lines.Append("<<<<<<< ours")
+			lines = slices.Concat(lines, part(ol, c.O, c.OE))
+			lines = lines.Append("=======")
+			lines = slices.Concat(lines, part(tl, c.T, c.TE))
+			lines = lines.Append(">>>>>>> theirs")
+		}
+	}
+	if bi != bl.Len() || oi != ol.Len() || ti != tl.Len() {
+		why = "the chunks end at \(bi) \(oi) \(ti)"
+	}
+	if !slices.Equal(lines, m.Hunks.Lines) {
+		why = "the merge is not its chunks"
+	}
+	if Text(MergeText(bt, bt, tt)) != tt {
+		why = "ours is the base and the merge is not theirs"
+	}
+	if Text(MergeText(bt, ot, bt)) != ot {
+		why = "theirs is the base and the merge is not ours"
+	}
+	if Text(MergeText(bt, ot, ot)) != ot {
+		why = "the sides are equal and the merge is not ours"
+	}
+	assert (if why == "" { "" } else { shown(b, o, t, why) }) == ""
+	true
+}
+
+// MergeTextWorkIsBounded: the merge's work is at most
+// 16(L + 1) + 8(D + 1)^2 for L the lines of the three texts and D the
+// lines each side differs from the base by (the lines of the two less
+// twice their longest common subsequence, summed over both sides), on
+// bases of 64 to 255 lines and up to eight edits a side. The table it
+// replaced did a step per pair of lines of the changed middles: two
+// edits at the two ends of 200 lines are 40000 steps.
+law MergeTextWorkIsBounded(base []int, ourEdits []int, theirEdits []int, kinds int, size int) {
+	let (b, o, t) = long(base, ourEdits, theirEdits, kinds, 64+(if size < 0 { -(size + 1) } else { size })%192)
+	let (lo, _) = pairings(b, o)
+	let (lt, _) = pairings(b, t)
+	let lines = b.Len() + o.Len() + t.Len()
+	let d = (b.Len() + o.Len() - 2*lo) + (b.Len() + t.Len() - 2*lt)
+	let bound = 16*(lines+1) + 8*(d+1)*(d+1)
+	let work = merged(strings.Join(b, "\n"), strings.Join(o, "\n"), strings.Join(t, "\n")).Work
+	assert (if work <= bound { "" } else { shown(b, o, t, "work \(work) over \(bound) (\(lines) lines, \(d) differing)") }) == ""
+	true
 }

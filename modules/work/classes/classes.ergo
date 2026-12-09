@@ -141,7 +141,92 @@ func Marked(ours string, theirs string) string {
 // without those theirs removed, with the lines theirs added, each after
 // the line before it in theirs (at the start when it has none). A line
 // both sides hold stays once. Lines never conflict.
+//
+// Its work is linear in the lines (WORK-MERGE-TEXT-IS-BOUNDED): the sets
+// are Maps, and the result is a list linked by next whose first node of
+// each line a Map holds, so an insertion is a step, not a copy of the
+// result (listMergeLines, the reference, searched and copied it per
+// line: hours on three texts of 400000 lines).
 func MergeLines(base string, ours string, theirs string) Merged {
+	let b = strings.Split(base, "\n")
+	let o = strings.Split(ours, "\n")
+	let t = strings.Split(theirs, "\n")
+	let mut inB = Map[string, bool]{}
+	for line in b {
+		inB[line] = true
+	}
+	let mut inT = Map[string, bool]{}
+	for line in t {
+		inT[line] = true
+	}
+	// nodes[n] is a line of the result, next[n] the node after it (-1 at
+	// the end), head the first; first[line] is the first node of line.
+	let mut nodes = []string{}
+	let mut next = []int{}
+	let mut first = Map[string, int]{}
+	let mut head = -1
+	let mut last = -1
+	for line in o {
+		if line != "" && inB.Get(line) != option.None && inT.Get(line) == option.None {
+			continue
+		}
+		let n = nodes.Len()
+		nodes = nodes.Append(line)
+		next = next.Append(-1)
+		if last < 0 {
+			head = n
+		} else {
+			next[last] = n
+		}
+		last = n
+		if first.Get(line) == option.None {
+			first[line] = n
+		}
+	}
+	let mut after option.Option[string] = option.None
+	for line in t {
+		if line != "" && inB.Get(line) == option.None && first.Get(line) == option.None {
+			let n = nodes.Len()
+			nodes = nodes.Append(line)
+			match after {
+			case option.Some[string] as a:
+				match first.Get(a.Value) {
+				case option.Some[int] as p:
+					next = next.Append(next[p.Value])
+					next[p.Value] = n
+				case option.None:
+					next = next.Append(-1)
+					if last < 0 {
+						head = n
+					} else {
+						next[last] = n
+					}
+				}
+			case option.None:
+				next = next.Append(head)
+				head = n
+			}
+			if next[n] < 0 {
+				last = n
+			}
+			first[line] = n
+		}
+		if first.Get(line) != option.None {
+			after = option.Some[string]{Value: line}
+		}
+	}
+	let mut out = []string{}
+	let mut n = head
+	for n >= 0 {
+		out = out.Append(nodes[n])
+		n = next[n]
+	}
+	Merged{Text: strings.Join(out, "\n"), Conflicts: []string{}, Regenerate: false}
+}
+
+// listMergeLines is MergeLines as it was before WORK-MERGE-TEXT-IS-BOUNDED,
+// the reference MergeLinesIsTheList compares with.
+func listMergeLines(base string, ours string, theirs string) Merged {
 	let b = strings.Split(base, "\n")
 	let o = strings.Split(ours, "\n")
 	let t = strings.Split(theirs, "\n")
@@ -184,6 +269,18 @@ func inserted(lines []string, after option.Option[string], line string) []string
 		out = out.Append(line)
 	}
 	out
+}
+
+// MergeLinesIsTheList: MergeLines is the merge it replaced
+// (listMergeLines) on any three files of lines, a line repeated or empty
+// too.
+law MergeLinesIsTheList(base []int, ourEdits []int, theirEdits []int, kinds int) {
+	let (b, o, t) = drawn(base, ourEdits, theirEdits, kinds, 24)
+	let bt = strings.Join(b, "\n")
+	let ot = strings.Join(o, "\n")
+	let tt = strings.Join(t, "\n")
+	assert MergeLines(bt, ot, tt) == listMergeLines(bt, ot, tt)
+	true
 }
 
 // Edit is one step of a side's edit script on a keyed file: set the unit

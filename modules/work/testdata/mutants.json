@@ -783,8 +783,8 @@
       "name": "ws5e-text-merge-blind",
       "origin": "wf10/semws WS5a-early (compounding #6)",
       "file": "modules/work/classes/text.ergo",
-      "from": "\t\tif slices.Equal(os, bs) {\n",
-      "to": "\t\tif false {\n",
+      "from": "\t\tlet took Took = if sameLines(o, j, oe, b, i, next) {\n",
+      "to": "\t\tlet took Took = if false {\n",
       "rule": "The line merge takes theirs' change where ours left the base: classes' TextIsDiff3.",
       "anchor": {
         "tests": [
@@ -4760,6 +4760,70 @@
       },
       "killers": [
         "modules/work/journal:law:RegistryUpgradeKeepsCompleteRecords"
+      ]
+    },
+    {
+      "name": "wmtb-merge-by-table",
+      "origin": "WORK-MERGE-TEXT-IS-BOUNDED",
+      "file": "modules/work/classes/text.ergo",
+      "from": "\tlet (po, wo) = matches(b, o)\n",
+      "to": "\tlet (po, wo) = tableMatches(b, o)\n",
+      "rule": "The line merge pairs lines without a table of every pair of the changed middles: its work stays within 16(L+1)+8(D+1)^2 (classes' MergeTextWorkIsBounded); the table is L^2.",
+      "anchor": {
+        "tests": [
+          "modules/work/classes:law:MergeTextWorkIsBounded"
+        ]
+      },
+      "killers": [
+        "modules/work/classes:law:MergeTextWorkIsBounded"
+      ]
+    },
+    {
+      "name": "wmtb-forward-snake-skipped",
+      "origin": "WORK-MERGE-TEXT-IS-BOUNDED",
+      "file": "modules/work/classes/text.ergo",
+      "from": "\t\t\t\t\tfor i1 < a1 && i2 < b1 && ra[i1] == rb[i2] {\n",
+      "to": "\t\t\t\t\tfor i1 < a1 && i2 < b1 && false {\n",
+      "rule": "The forward search follows each run of equal lines, so the halves meet on a shortest edit script and a unique longest common subsequence is the table's (classes' MergeTextIsTheTable).",
+      "anchor": {
+        "tests": [
+          "modules/work/classes:law:MergeTextIsTheTable"
+        ]
+      },
+      "killers": [
+        "modules/work/classes:law:MergeTextIsTheTable"
+      ]
+    },
+    {
+      "name": "wmtb-equal-changes-clash",
+      "origin": "WORK-MERGE-TEXT-IS-BOUNDED",
+      "file": "modules/work/classes/text.ergo",
+      "from": "\t\t} else if sameLines(t, k, te, b, i, next) || sameLines(o, j, oe, t, k, te) {\n",
+      "to": "\t\t} else if sameLines(t, k, te, b, i, next) {\n",
+      "rule": "Two sides that changed a chunk alike agree: two equal sides merge to that side (classes' MergeTextIsAThreeWayMerge).",
+      "anchor": {
+        "tests": [
+          "modules/work/classes:law:MergeTextIsAThreeWayMerge"
+        ]
+      },
+      "killers": [
+        "modules/work/classes:law:MergeTextIsAThreeWayMerge"
+      ]
+    },
+    {
+      "name": "wmtb-lines-first-is-last",
+      "origin": "WORK-MERGE-TEXT-IS-BOUNDED",
+      "file": "modules/work/classes/classes.ergo",
+      "from": "\t\tif first.Get(line) == option.None {\n\t\t\tfirst[line] = n\n\t\t}\n",
+      "to": "\t\tfirst[line] = n\n",
+      "rule": "A line theirs added goes after the first of the line before it in ours, as the list merge did, a repeated line too (classes' MergeLinesIsTheList).",
+      "anchor": {
+        "tests": [
+          "modules/work/classes:law:MergeLinesIsTheList"
+        ]
+      },
+      "killers": [
+        "modules/work/classes:law:MergeLinesIsTheList"
       ]
     }
   ]
