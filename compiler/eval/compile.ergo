@@ -205,7 +205,8 @@ func envAt(ctx mut CompileUnitCtx, p syntax.Parsed, tps []string) types.Env {
 // SubstBuilderType resolves generic TypeParam entries inside fb against its active ParamIDs.
 func ResolveSyntaxTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, file uint32, tyNode dense.ID[syntax.Node]) uint32 {
 	let p = parsedAt(ctx, file)
-	let env = envAt(ctx, p, fb.TypeParams)
+	let tps = fb.TypeParams
+	let env = envAt(ctx, p, tps)
 	let tk = types.Resolve(&ctx.TypeCtx.S, env, tyNode)
 	ImportStoreType(prog, &ctx.TypeCtx, tk, fb.TypeParamID)
 }
