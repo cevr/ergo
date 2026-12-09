@@ -21,6 +21,7 @@
 
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/nb2
 import compiler/nb2/backend
@@ -39,6 +40,9 @@ func main() fails os.Exit needs os.Ambient {
 	let workDir = with context { os.Process: proc } {
 		os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	}
+	let home = with context { os.Process: proc, os.Self: proc } {
+		Home{Env: os.Process.Environ(), Exe: os.Self.Executable() catch { case os.NoDir: "" }}
+	}
 	let code = with context {
 		fs.Files:          fs.NewHost(),
 		fs.Writes:         fs.NewHost(),
@@ -47,7 +51,7 @@ func main() fails os.Exit needs os.Ambient {
 		backend.Backend:   backend.Direct,
 		modcheck.Expander: modcheck.NoDerives,
 	} {
-		Run(args, workDir)
+		Run(args, workDir, home)
 	}
 	if code == 0 {
 		return
@@ -59,21 +63,27 @@ func main() fails os.Exit needs os.Ambient {
 	os.Exit{Code: parsed, Message: ""}
 }
 
-// Run is ergo-nb2 with args (the command first) in workDir: its exit status.
-func Run(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
+// Home is where a run looks for std besides the folders above its work
+// directory: its environment (ERGO_STD) and its own executable, beside
+// which an installed std sits (stdroot.Find).
+type Home { Env Map[string, string], Exe string }
+
+// Run is ergo-nb2 with args (the command first) in workDir, finding std
+// from home: its exit status.
+func Run(args []string, workDir string, home Home) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	if args.Len() == 0 {
 		return usage()
 	}
 	let rest = args[1:args.Len()]
 	match args[0] {
 	case "check":
-		runCheck(rest, workDir)
+		runCheck(rest, workDir, home)
 	case "build":
-		runBuild(rest, workDir)
+		runBuild(rest, workDir, home)
 	case "test":
-		runTest(rest, workDir)
+		runTest(rest, workDir, home)
 	case "self":
-		runSelf(rest, workDir)
+		runSelf(rest, workDir, home)
 	case _:
 		usage()
 	}
@@ -94,7 +104,7 @@ type checked { Report modcheck.Report, Program load.Program, Root string, StdDir
 // and the exit status.
 type Unchecked { Message string, Code int }
 
-func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.Files | modcheck.Expander {
+func checkOf(targets []string, workDir string, home Home) checked fails Unchecked needs fs.Files | modcheck.Expander {
 	let st = driver.Discover(workDir, targets) catch {
 	case driver.DiscoverError as e:
 		return Unchecked{Message: e.Path + ": " + e.Reason, Code: 2}
@@ -107,7 +117,7 @@ func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.
 	case fs.Failed as e:
 		return Unchecked{Message: e.Path + ": " + e.Reason, Code: 2}
 	}
-	let stdDir = stdDirOf(st.Root, workDir)
+	let stdDir = stdDirOf(home, st.Root, workDir)
 	let (r, prog) = modcheck.CheckLoaded(st, workDir, stdDir, false, []string{}, 1) catch {
 	case driver.CycleError as e:
 		return Unchecked{Message: driver.FormatCycle(e), Code: 1}
@@ -132,28 +142,11 @@ func checkOf(targets []string, workDir string) checked fails Unchecked needs fs.
 	checked{Report: r, Program: prog, Root: root, StdDir: stdDir}
 }
 
-// stdDirOf is the std folder ergo check reads: the first "std" folder at
-// or above workDir, else at or above the module root.
-func stdDirOf(root string, workDir string) string needs fs.Files {
-	for base in []string{workDir, root} {
-		let mut cur = filepath.Clean(base)
-		for true {
-			let cand = filepath.Join([]string{cur, "std"})
-			let st = fs.Files.Stat(cand) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
-			}
-			if st.Dir {
-				return cand
-			}
-			let parent = filepath.Dir(cur)
-			if parent == cur {
-				break
-			}
-			cur = parent
-		}
-	}
-	""
+// stdDirOf is the std folder ergo check reads (stdroot.Find): ERGO_STD,
+// else the std installed beside the executable, else the marked std at or
+// above workDir, then at or above the module root.
+func stdDirOf(home Home, root string, workDir string) string needs fs.Files {
+	stdroot.Find("", home.Env, home.Exe, root, workDir)
 }
 
 // reported prints the check's findings and summary; it reports whether the
@@ -166,8 +159,8 @@ func reported(c checked) bool needs io.Stdout {
 	c.Report.Checked
 }
 
-func runCheck(paths []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
-	let c = checkOf(paths, workDir) catch {
+func runCheck(paths []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+	let c = checkOf(paths, workDir, home) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 check: " + u.Message)
 		return u.Code
@@ -175,7 +168,7 @@ func runCheck(paths []string, workDir string) int needs fs.Files | io.Stdout | i
 	if reported(c) { 0 } else { 1 }
 }
 
-func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
+func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	let mut out = ""
 	let mut targets = []string{}
 	let mut i = 0
@@ -194,7 +187,7 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 	if targets.Len() > 1 {
 		return usage()
 	}
-	let c = checkOf(targets, workDir) catch {
+	let c = checkOf(targets, workDir, home) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)
 		return u.Code
@@ -218,8 +211,8 @@ func runBuild(args []string, workDir string) int needs fs.Files | fs.Writes | io
 	0
 }
 
-func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
-	let c = checkOf(targets, workDir) catch {
+func runTest(targets []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
+	let c = checkOf(targets, workDir, home) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 test: " + u.Message)
 		return u.Code
@@ -237,7 +230,7 @@ func runTest(targets []string, workDir string) int needs fs.Files | io.Stdout | 
 	if run.Passed { 0 } else { 1 }
 }
 
-func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
+func runSelf(args []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {
 	let mut byCause = false
 	let mut closureFlag = ""
 	let mut targets = []string{}
@@ -261,7 +254,7 @@ func runSelf(args []string, workDir string) int needs fs.Files | io.Stdout | io.
 		return usage()
 	}
 	let target = if targets.Len() == 1 { targets[0] } else { selfTargetOf(workDir) }
-	let c = checkOf([]string{target}, workDir) catch {
+	let c = checkOf([]string{target}, workDir, home) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 self: " + u.Message)
 		return u.Code

@@ -335,28 +335,28 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 		return RunCheckWith(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "test" {
-		return RunTestExec(args[1:args.Len()], workDir, environ)
+		return RunTestExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
 	if first == "build" {
-		return RunBuildExec(args[1:args.Len()], workDir, environ, tooling.Self.Disk)
+		return RunBuildExec(args[1:args.Len()], workDir, environ, tooling.Self)
 	}
 	if first == "run" {
-		return RunRunExec(args[1:args.Len()], workDir, environ, tooling.Self.Disk)
+		return RunRunExec(args[1:args.Len()], workDir, environ, tooling.Self)
 	}
 	if first == "lib" {
-		return RunLibExec(args[1:args.Len()], workDir, environ, tooling.Self.Disk)
+		return RunLibExec(args[1:args.Len()], workDir, environ, tooling.Self)
 	}
 	if first == "lint" && !(args.Len() >= 2 && args[1] == "receipt") {
 		return RunLint(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "fix" {
-		return RunFix(args[1:args.Len()], workDir, environ)
+		return RunFix(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
 	if first == "mutants" {
-		return RunMutantsExec(args[1:args.Len()], workDir, environ)
+		return RunMutantsExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
 	if first == "verify" {
-		return RunVerifyExec(args[1:args.Len()], workDir, environ)
+		return RunVerifyExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
 	if first == "version" {
 		return runVersion(args[1:args.Len()])

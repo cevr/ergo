@@ -40,9 +40,18 @@ func nb2TestWrite(m fstest.Memory, path string, text string) bool {
 	true
 }
 
+// nb2TestHome finds std by the folders above alone: no ERGO_STD, no
+// executable.
+func nb2TestHome() Home { Home{Env: Map[string, string]{}, Exe: ""} }
+
+// nb2TestStd makes dir a std: a folder whose ergo.mod names std's module.
+func nb2TestStd(m fstest.Memory, dir string) bool {
+	nb2TestMkdir(m, dir) && nb2TestWrite(m, dir+"/ergo.mod", "module github.com/cevr/ergo/std\n")
+}
+
 func nb2TestBaseFS() fstest.Memory {
 	let m = fstest.NewMemory()
-	let _ = nb2TestMkdir(m, "/std")
+	let _ = nb2TestStd(m, "/std")
 	let _ = nb2TestMkdir(m, "/ws/app")
 	let _ = nb2TestWrite(m, "/std/builtin.ergo", "")
 	let _ = nb2TestWrite(m, "/std/prelude.ergo", "type Console {\n\tPrintln(line string),\n}\n")
@@ -62,14 +71,14 @@ func nb2TestRunIn(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir 
 		backend.Backend:   b,
 		modcheck.Expander: modcheck.NoDerives,
 	} {
-		Run(args, workDir)
+		Run(args, workDir, nb2TestHome())
 	}
 	(code, outRec.Text(), errRec.Text())
 }
 
 func nb2TestCheckMeta(m fstest.Memory, targets []string, workDir string) (bool, string, string) {
 	with context { fs.Files: m, modcheck.Expander: modcheck.NoDerives } {
-		let chk = checkOf(targets, workDir) catch { case Unchecked: return (false, "", "") }
+		let chk = checkOf(targets, workDir, nb2TestHome()) catch { case Unchecked: return (false, "", "") }
 		(true, chk.Root, chk.StdDir)
 	}
 }
@@ -87,7 +96,8 @@ law FindingLineFormatsLocationCodeAndMessage(file string, line int, col int, cod
 }
 
 // StdDirOfPrefersWorkDirAndRequiresDir: stdDirOf walks upward from workDir
-// before root, skips regular files named std, and returns "" when absent.
+// before root, skips regular files named std (a std is a folder with
+// std's ergo.mod), and returns "" when absent.
 law StdDirOfPrefersWorkDirAndRequiresDir(depth int) {
 	let d = ((depth % 4) + 4) % 4
 	let m = fstest.NewMemory()
@@ -98,28 +108,28 @@ law StdDirOfPrefersWorkDirAndRequiresDir(depth int) {
 	if !nb2TestMkdir(m, work) || !nb2TestMkdir(m, "/r/sub") || !nb2TestMkdir(m, "/w2/sub") {
 		return false
 	}
-	let none = with context { fs.Files: m } { stdDirOf("/r/sub", work) }
+	let none = with context { fs.Files: m } { stdDirOf(nb2TestHome(), "/r/sub", work) }
 	if none != "" {
 		return false
 	}
-	if !nb2TestMkdir(m, "/r/std") {
+	if !nb2TestStd(m, "/r/std") {
 		return false
 	}
-	let fromRoot = with context { fs.Files: m } { stdDirOf("/r/sub", work) }
+	let fromRoot = with context { fs.Files: m } { stdDirOf(nb2TestHome(), "/r/sub", work) }
 	if fromRoot != "/r/std" {
 		return false
 	}
 	if !nb2TestWrite(m, "/w/std", "not-a-dir") {
 		return false
 	}
-	let skipFile = with context { fs.Files: m } { stdDirOf("/r/sub", work) }
+	let skipFile = with context { fs.Files: m } { stdDirOf(nb2TestHome(), "/r/sub", work) }
 	if skipFile != "/r/std" {
 		return false
 	}
-	if !nb2TestMkdir(m, "/w2/std") {
+	if !nb2TestStd(m, "/w2/std") {
 		return false
 	}
-	let preferWork = with context { fs.Files: m } { stdDirOf("/r/sub", "/w2/sub") }
+	let preferWork = with context { fs.Files: m } { stdDirOf(nb2TestHome(), "/r/sub", "/w2/sub") }
 	preferWork == "/w2/std"
 }
 

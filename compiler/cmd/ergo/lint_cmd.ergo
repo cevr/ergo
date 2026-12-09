@@ -3,6 +3,7 @@ import compiler/check/diag
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/types
+import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/evict
 import compiler/gen
@@ -34,6 +35,9 @@ type LintOptions {
 	Jobs          int,
 	Help          bool,
 	HelpAll       bool,
+	// SelfExe is the running ergo's executable, beside which an installed
+	// std sits (stdroot.Installed); "" when unknown.
+	SelfExe string,
 }
 
 type lintLoadOutcome {
@@ -85,6 +89,7 @@ func ParseLintOptions(args []string) LintOptions fails FlagError {
 		Jobs:          u.Jobs,
 		Help:          u.Help,
 		HelpAll:       u.HelpAll,
+		SelfExe:       "",
 	}
 }
 
@@ -107,11 +112,12 @@ func RunLint(args []string, workDir string, environ []string, tooling Tooling) i
 	if args.Len() > 0 && args[0] == "rules" {
 		return runLintRules(args[1:args.Len()], workDir)
 	}
-	let opts = ParseLintOptions(args) catch {
+	let parsed = ParseLintOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
 		return fe.Code
 	}
+	let opts = LintOptions{..parsed, SelfExe: tooling.Self.Exe}
 	if opts.Help || opts.HelpAll {
 		io.Stdout.Print(LintHelp())
 		return 0
@@ -197,7 +203,7 @@ func lintChecked(opts LintOptions, workDir string, environ []string, glossaries 
 	if lint.NeedsProgram(conf) {
 		return try loadLintWorkspace(opts, workDir, environ, glossaries, true, wantWorkspace, copiesOnly, copies, Map[string, lintPackageRead]{})
 	}
-	let copts = CheckOptions{Paths: opts.Paths, Strict: false, Json: false, Fresh: opts.Fresh, Jobs: opts.Jobs, JobsSet: opts.Jobs > 0, Seed: 0, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+	let copts = CheckOptions{Paths: opts.Paths, Strict: false, Json: false, Fresh: opts.Fresh, Jobs: opts.Jobs, JobsSet: opts.Jobs > 0, Seed: 0, StdDir: "", SelfExe: opts.SelfExe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
 	let run = CheckRun{..RunOf(copts, tooling, workDir, environ), Write: false, Select: Selection{Format: false, Lint: false, Types: true}}
 	// A cycle fails the run as lint's own load reports it, after that load
 	// kept the copies it read.
@@ -242,7 +248,7 @@ law LintSaysCheckedOnlyWithTheCheck(seed int) {
 	let quiet = io.NewRecorder()
 	let none = CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}
 	let checked = with context { fs.Files: mem, fs.Writes: mem, io.Stderr: quiet } {
-		executeCheck(CheckOptions{Paths: []string{}, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: true, Seed: 0, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, "/ws", []string{}) catch {
+		executeCheck(CheckOptions{Paths: []string{}, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: true, Seed: 0, StdDir: "", SelfExe: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, "/ws", []string{}) catch {
 		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 			none
 		}
@@ -544,7 +550,7 @@ func loadLintWorkspace(
 	}
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
-	let stdDir = resolveStdDir("", store.Root, workDir)
+	let stdDir = stdroot.Find("", envListToMap(environ), opts.SelfExe, store.Root, workDir)
 
 	let mut modDirs = Map[string, string]{}
 	for mi in 0..int(store.ModCount) {
@@ -1469,7 +1475,7 @@ test LintAndFixCmdHoldTableRows {
 	assert read("/ws/"+RatchetFileOf("table-rows")) == ""
 	let frec = io.NewRecorder()
 	let fixed = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: frec, io.Stderr: frec } {
-		RunFix([]string{}, "/ws", []string{})
+		RunFix([]string{}, "/ws", []string{}, "")
 	}
 	assert fixed == 0
 	let kept = read("/ws/p/twice.ergo")
@@ -1481,7 +1487,7 @@ test LintAndFixCmdHoldTableRows {
 	}
 	assert !strings.Contains(again.Text(), "[table-rows]") && strings.Contains(again.Text(), "table-rows: exact 0, similar 0 under the ratchet's exact 1")
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		RunFix([]string{}, "/ws", []string{})
+		RunFix([]string{}, "/ws", []string{}, "")
 	}
 	assert read("/ws/"+RatchetFileOf("table-rows")) == ". group\n"
 }
@@ -1550,7 +1556,7 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	assert strings.Contains(under.Text(), "duplicate-func: exact 1, similar 0 under the ratchet's exact 2, similar 0 (/ws/duplicate-func.ratchet, .); ergo fix records it")
 	let fixed = io.NewRecorder()
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: fixed, io.Stderr: fixed } {
-		RunFix([]string{}, "/ws", []string{})
+		RunFix([]string{}, "/ws", []string{}, "")
 	}
 	assert ratchet() == ". group exact a/a.ergo:total b/b.ergo:total\n"
 }

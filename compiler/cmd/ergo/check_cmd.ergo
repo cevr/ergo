@@ -2,8 +2,9 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/contentmap
 import compiler/driver
+import compiler/cmd/ergo/stdroot
 import compiler/lint/copystore
-import filepath
+import exec
 import fs
 import fstest
 import io
@@ -16,14 +17,17 @@ import strings
 
 // CheckOptions captures parsed flags and targets for ergo check.
 type CheckOptions {
-	Paths     []string,
-	Strict    bool,
-	Json      bool,
-	Fresh     bool,
-	Jobs      int,
-	JobsSet   bool,
-	Seed      int,
-	StdDir    string,
+	Paths   []string,
+	Strict  bool,
+	Json    bool,
+	Fresh   bool,
+	Jobs    int,
+	JobsSet bool,
+	Seed    int,
+	StdDir  string,
+	// SelfExe is the running ergo's executable, beside which an installed
+	// std sits (stdroot.Installed); "" when unknown.
+	SelfExe   string,
 	EvalSteps int,
 	EvalBytes int,
 	Help      bool,
@@ -60,6 +64,7 @@ func ParseCheckOptions(args []string) CheckOptions fails FlagError {
 		JobsSet:   false,
 		Seed:      1,
 		StdDir:    "",
+		SelfExe:   "",
 		EvalSteps: 0,
 		EvalBytes: 0,
 		Help:      false,
@@ -139,11 +144,12 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 // when nothing remains, 1 when something does, 2 for an invalid
 // invocation or an unreadable tree.
 func RunCheckWith(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	let opts = ParseCheckOptions(args) catch {
+	let parsed = ParseCheckOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
 		return fe.Code
 	}
+	let opts = CheckOptions{..parsed, SelfExe: tooling.Self.Exe}
 	if opts.Help {
 		io.Stdout.Print(CheckHelp())
 		return 0
@@ -263,11 +269,11 @@ func typeCheckOf(opts CheckOptions, workDir string, environ []string, run CheckR
 // command.
 func executeCheckLoaded(opts CheckOptions, workDir string, environ []string) (CheckReport, load.Program) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = try driver.Discover(workDir, opts.Paths)
-	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
+	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
 	let (r, prog) = with context { modcheck.Expander: contentmap.Expanding } {
 		try modcheck.CheckLoaded(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
 	}
-	(checkReportOf(r), prog)
+	(stdMissing(checkReportOf(r), stdDir, opts.SelfExe), prog)
 }
 
 func checkReportOf(r modcheck.Report) CheckReport {
@@ -287,30 +293,126 @@ func emitCheckReport(rep CheckReport, pretty bool) needs io.Stdout | io.Stderr {
 	}
 }
 
-func resolveStdDir(explicit string, root string, workDir string) string needs fs.Files {
-	if explicit != "" {
-		return explicit
+// stdDirOf is the std folder of a check of opts over the module at root
+// from workDir: --std, ERGO_STD, the std installed beside the running
+// ergo, else the nearest marked std above (stdroot.Find).
+func stdDirOf(opts CheckOptions, environ []string, root string, workDir string) string needs fs.Files {
+	stdroot.Find(opts.StdDir, envListToMap(environ), opts.SelfExe, root, workDir)
+}
+
+// stdMissing is rep as a run that found no std (stdDir "") reports it:
+// the findings of a std package it could not find (an unknown package
+// named by a bare path, as std's are) become one E_STD finding that names
+// the three ways to say where std is; every other finding stays.
+func stdMissing(rep CheckReport, stdDir string, exe string) CheckReport {
+	if stdDir != "" {
+		return rep
 	}
-	let starts = []string{workDir, root}
-	for base in starts {
-		let mut cur = filepath.Clean(base)
-		for true {
-			let cand = filepath.Join([]string{cur, "std"})
-			let st = fs.Files.Stat(cand) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
-			}
-			if st.Dir {
-				return cand
-			}
-			let parent = filepath.Dir(cur)
-			if parent == cur {
-				break
-			}
-			cur = parent
+	let missing = slices.Filter(rep.Diagnostics, func(d CheckFinding) bool { unknownStdPackage(d.Message) })
+	if missing.Len() == 0 {
+		return rep
+	}
+	let one = CheckFinding{..missing[0], Code: stdroot.Code, Message: stdroot.Missing(exe)}
+	CheckReport{..rep, Diagnostics: []CheckFinding{one}.Concat(slices.Filter(rep.Diagnostics, func(d CheckFinding) bool { !unknownStdPackage(d.Message) }))}
+}
+
+// unknownStdPackage reports whether msg is the check's unknown package
+// finding for a bare import path (no dot in its first element), the form
+// a std package is imported by.
+func unknownStdPackage(msg string) bool {
+	let prefix = "unknown package \""
+	if !strings.HasPrefix(msg, prefix) {
+		return false
+	}
+	let path = strings.TrimSuffix(strings.TrimPrefix(msg, prefix), "\"")
+	!strings.Contains(strings.Split(path, "/")[0], ".")
+}
+
+// StdResolutionFindsInstalledAndEnvOutsideRepo: over a drawn layout of
+// places a std can be (the --std flag, ERGO_STD, <exe dir>/../share/ergo/std,
+// <exe dir>/std, a folder above the work directory holding std's ergo.mod,
+// and a nearer folder named std without it), stdroot.Find takes the first
+// present in that order and never the unmarked one; and check, build, lint
+// and test of a program outside any repository that imports std's greet
+// pass with the std Find takes (test sees that std's own greet), and with
+// none fail with one E_STD finding naming the three ways to say where std
+// is.
+law StdResolutionFindsInstalledAndEnvOutsideRepo(layout uint8, command uint8) {
+	let exe = "/opt/ergo/bin/ergo"
+	let work = "/home/u/proj"
+	let places = []string{"/flag/std", "/env/std", "/opt/ergo/share/ergo/std", "/opt/ergo/bin/std", "/home/std"}
+	let cmd = int(command % uint8(4))
+	let mem = fstest.NewMemory()
+	let mut env = Map[string, string]{}
+	let mut want = ""
+	for i, dir in places {
+		if (int(layout)>>i)&1 == 0 {
+			continue
+		}
+		if !stdResolutionStd(mem, dir, true) {
+			return false
+		}
+		if i == 1 {
+			env[stdroot.Variable] = dir
+		}
+		// Only check takes --std.
+		if want == "" && (i != 0 || cmd == 0) {
+			want = dir
 		}
 	}
-	""
+	if (int(layout)>>5)&1 == 1 && !stdResolutionStd(mem, "/home/u/std", false) {
+		return false
+	}
+	let flag = if (int(layout)&1) == 1 && cmd == 0 { "/flag/std" } else { "" }
+	let found = with context { fs.Files: mem } { stdroot.Find(flag, env, exe, work, work) }
+	if found != want {
+		return false
+	}
+	let probe = if want == "" { "" } else { "\ntest Where {\n\tassert greet.Where() == \"\(want)\"\n}\n" }
+	mem.MkdirAll(work + "/app") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile(work+"/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile(work+"/app/main.ergo", "import greet\n\nfunc main() {\n\tif greet.Where() == \"\" {\n\t\treturn\n\t}\n}\n"+probe) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut environ = []string{}
+	for k, v in env {
+		environ = environ.Append(k + "=" + v)
+	}
+	let self = HostSelf{..NoHostSelf(), Exe: exe}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		if cmd == 0 {
+			RunCheckWith(if flag == "" { []string{"./app"} } else { []string{"--std", flag, "./app"} }, work, environ, Tooling{..MemoryTooling("process:check"), Self: self})
+		} else if cmd == 1 {
+			RunBuildExec([]string{"./app", "-o", "/out/app"}, work, environ, self)
+		} else if cmd == 2 {
+			RunLint([]string{"./app"}, work, environ, Tooling{..MemoryTooling("process:lint"), Self: self})
+		} else {
+			RunTestExec([]string{"./app"}, work, environ, exe)
+		}
+	}
+	if want != "" {
+		return code == 0
+	}
+	code != 0 && strings.Count(rec.Text(), stdroot.Missing(exe)) == 1
+}
+
+// stdResolutionStd writes at dir a std of one package, greet, whose Where
+// is dir; marked gives it std's ergo.mod.
+func stdResolutionStd(mem fstest.Memory, dir string, marked bool) bool {
+	mem.MkdirAll(dir + "/greet") catch { case fs.Denied | fs.Failed: return false }
+	if marked {
+		mem.WriteFile(dir+"/ergo.mod", "module \(stdroot.Module)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	for f in []string{"builtin.ergo", "prelude.ergo"} {
+		mem.WriteFile(dir+"/"+f, "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile(dir+"/greet/greet.ergo", "// Where is the folder of this std.\nfunc Where() string {\n\t\"\(dir)\"\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
 }
 
 func emitCheckFailure(asJSON bool, msg string, code string, file string) needs io.Stdout | io.Stderr {
