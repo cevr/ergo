@@ -390,7 +390,6 @@ rows	rows: errors, capabilities, context and with / composition laws	5
 rows	rows: errors, capabilities, context and with / composition laws	6
 rows	rows: errors, capabilities, context and with / composition laws	7
 rows	rows: errors, capabilities, context and with / composition laws	8
-rows	rows: errors, capabilities, context and with / context	10
 rows	rows: errors, capabilities, context and with / footprints	1
 rows	rows: errors, capabilities, context and with / footprints	4
 rows	rows: errors, capabilities, context and with / footprints	5
