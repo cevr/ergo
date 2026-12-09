@@ -41,6 +41,27 @@ func Discard(c Cloner, root string) fails work.Missing | work.CloneFailed { try 
 
 func Usage(c Cloner, root string) work.Usage fails work.Unsupported | work.Missing | work.CloneFailed { try system.CopyUsage(c.trees, "copy", root) }
 
+// UsageMany is Usage of each root in roots that is there, keyed by root.
+func UsageMany(c Cloner, roots []string) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed {
+	let mut out = Map[string, work.Usage]{}
+	for root in roots {
+		let mut skip = false
+		let u = Usage(c, root) catch {
+		case work.Missing:
+			skip = true
+			work.Usage{Total: 0, Exclusive: 0, Shared: 0}
+		case work.Unsupported as e:
+			return e
+		case work.CloneFailed as e:
+			return e
+		}
+		if !skip {
+			out[root] = u
+		}
+	}
+	out
+}
+
 func Free(c Cloner, root string) int fails work.Unsupported | work.Missing | work.CloneFailed { try system.FreeOf(c.trees, "copy", root) }
 
 func Entries(c Cloner, root string) int fails work.Missing | work.CloneFailed { try system.EntriesOf(c.trees, "copy", root) }

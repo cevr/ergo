@@ -360,6 +360,30 @@ func Usage(c Cloner, root string) work.Usage fails work.Unsupported | work.Missi
 	work.Usage{Total: exclusive + shared, Exclusive: exclusive, Shared: shared}
 }
 
+// UsageMany is Usage of each root in roots that is there, keyed by root.
+func UsageMany(c Cloner, roots []string) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed {
+	let mut out = Map[string, work.Usage]{}
+	for root in roots {
+		let mut skip = false
+		let u = c.Usage(root) catch {
+		case work.Missing:
+			skip = true
+			work.Usage{Total: 0, Exclusive: 0, Shared: 0}
+		case work.Unsupported as e:
+			return e
+		case work.CloneFailed as e:
+			return e
+		}
+		if !skip {
+			out[root] = u
+		}
+	}
+	out
+}
+
+// UsageMany is the wrapped Cloner's, so a Watching Cloner still answers a batch.
+func UsageMany(w Watching, roots []string) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed { try w.c.UsageMany(roots) }
+
 // Free is the bytes the disk has left; Unsupported when its capacity is
 // not set. root must be a tree, a folder in one, or under a tree's root
 // folder (a target's parent).

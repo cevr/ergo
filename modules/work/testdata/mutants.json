@@ -4825,6 +4825,70 @@
       "killers": [
         "modules/work/classes:law:MergeLinesIsTheList"
       ]
+    },
+    {
+      "name": "btrfs-du-batch-chunk-one",
+      "origin": "WORK-DU-BATCH-BTRFS",
+      "file": "modules/work/btrfs/btrfs.ergo",
+      "from": "func UsageMany(c Cloner, roots []string) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed { try system.BtrfsUsageMany(c.trees, \"btrfs\", roots, 64) }",
+      "to": "func UsageMany(c Cloner, roots []string) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed { try system.BtrfsUsageMany(c.trees, \"btrfs\", roots, 1) }",
+      "rule": "BatchDuMatchesSingleDu counts btrfs filesystem du invocations through its Runner: a chunk of one root makes one call per existing root, more than one per 64 existing roots.",
+      "anchor": {
+        "tests": [
+          "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+        ]
+      },
+      "killers": [
+        "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+      ]
+    },
+    {
+      "name": "btrfs-du-batch-first-row-only",
+      "origin": "WORK-DU-BATCH-BTRFS",
+      "file": "modules/work/system/trees.ergo",
+      "from": "\tfor i in 1..lines.Len() {",
+      "to": "\tfor i in 1..2 {",
+      "rule": "BatchDuMatchesSingleDu compares UsageMany against per-root Usage over seeded sets of up to 150 roots: reading only the first table row leaves the other roots out of the batch map.",
+      "anchor": {
+        "tests": [
+          "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+        ]
+      },
+      "killers": [
+        "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+      ]
+    },
+    {
+      "name": "btrfs-du-batch-path-first-field",
+      "origin": "WORK-DU-BATCH-BTRFS",
+      "file": "modules/work/system/trees.ergo",
+      "from": "\t\tlet path = strings.TrimLeft(rest, \" \\t\")",
+      "to": "\t\tlet path = strings.Fields(rest)[0]",
+      "rule": "BatchDuMatchesSingleDu runs over roots with spaces: keying a row by its first whitespace field drops the rest of the path, so the batch map no longer equals the per-root Usage map.",
+      "anchor": {
+        "tests": [
+          "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+        ]
+      },
+      "killers": [
+        "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+      ]
+    },
+    {
+      "name": "btrfs-du-batch-keeps-missing",
+      "origin": "WORK-DU-BATCH-BTRFS",
+      "file": "modules/work/system/trees.ergo",
+      "from": "\tfor root in roots {\n\t\tif Has(t, root) {",
+      "to": "\tfor root in roots {\n\t\tif Has(t, root) || strings.Contains(root, \"missing\") {",
+      "rule": "BatchDuMatchesSingleDu includes missing roots and expects them left out cleanly: measuring a missing root puts it in the batch map, which per-root Usage does not.",
+      "anchor": {
+        "tests": [
+          "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+        ]
+      },
+      "killers": [
+        "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+      ]
     }
   ]
 }

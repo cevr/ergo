@@ -58,6 +58,11 @@ type Cloner {
 	Place(from string, to string) fails NotSameVolume | Exists | Missing | CloneFailed,
 	// Usage is the bytes the tree at root takes.
 	Usage(root string) Usage fails Unsupported | Missing | CloneFailed,
+	// UsageMany is Usage of every root in roots, keyed by root: a root
+	// that is not there is left out, without failing the batch, so a
+	// Cloner that measures in one call (btrfs) makes one call per chunk
+	// of roots instead of one per root.
+	UsageMany(roots []string) Map[string, Usage] fails Unsupported | CloneFailed,
 	// Free is the bytes free on the file system of the folder at root;
 	// Unsupported where the host cannot tell.
 	Free(root string) int fails Unsupported | Missing | CloneFailed,

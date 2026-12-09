@@ -869,15 +869,15 @@ func Clone(t Tool, src string, dst string, o CloneOptions) TreeCloned fails BadC
 	TreeCloned{Cloner: by.Name(), Shared: by.Shares(), Entries: entries, BytesCopied: copied, Ms: ms}
 }
 
-// usage is the bytes of w's tree, measured by the Cloner that made it
-// (the copier measures an adopted tree and one of a Cloner not bound).
-func usage(t Tool, w Workspace) Usage fails Unsupported | Missing | CloneFailed {
+// clonerOf is the Cloner that measures w's tree: the one that made it,
+// or the copier for an adopted tree and one of a Cloner not bound.
+func clonerOf(t Tool, w Workspace) Cloner {
 	for c in t.cloners {
 		if c.Name() == w.Cloner {
-			return try c.Usage(w.Path)
+			return c
 		}
 	}
-	try t.copier.Usage(w.Path)
+	t.copier
 }
 
 func Adopt(t Tool, dir string, o AdoptOptions) Workspace fails NoBase | BadName | NameTaken | Missing | Unkept | VcsFailed | Locked {
@@ -940,14 +940,44 @@ func pinned(t Tool, name string, on bool) Workspace fails NoBase | NoWorkspace |
 
 func Du(t Tool) []Space fails NoBase | Unsupported | Missing | CloneFailed | Unkept {
 	try initialized(t)
-	let mut out = []Space{}
+	let mut live = []Workspace{}
 	for w in try t.registry.All() {
 		match w.State {
 		case Trashed:
 			continue
 		case Creating | Active | Landing | Landed | Abandoned:
 		}
-		out = out.Append(Space{Name: w.Name, Path: w.Path, Usage: try usage(t, w)})
+		live = live.Append(w)
+	}
+	// Measure each Cloner's trees in one batch per Cloner, then answer in
+	// registry order; a workspace whose tree is gone is Missing, as a
+	// per-tree measure answered.
+	let mut measured = Map[string, Usage]{}
+	let mut done = []string{}
+	for w in live {
+		let by = clonerOf(t, w)
+		if slices.Contains(done, by.Name()) {
+			continue
+		}
+		done = done.Append(by.Name())
+		let mut paths = []string{}
+		for other in live {
+			if clonerOf(t, other).Name() == by.Name() {
+				paths = paths.Append(other.Path)
+			}
+		}
+		for path, u in try by.UsageMany(paths) {
+			measured[path] = u
+		}
+	}
+	let mut out = []Space{}
+	for w in live {
+		match measured.Get(w.Path) {
+		case option.Some[Usage] as hit:
+			out = out.Append(Space{Name: w.Name, Path: w.Path, Usage: hit.Value})
+		case option.None:
+			return Missing{Path: w.Path}
+		}
 	}
 	out
 }

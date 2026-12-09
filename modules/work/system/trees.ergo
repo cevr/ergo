@@ -7,6 +7,8 @@
 import exec
 import filepath
 import github.com/cevr/ergo/modules/work/work
+import option
+import slices
 import strconv
 import strings
 import sync
@@ -369,20 +371,92 @@ func SharedUsage(t Trees, who string, root string) work.Usage fails work.Unsuppo
 	try parseBtrfsDu(t, who, root, r)
 }
 
-// parseBtrfsDu reads the table of `btrfs filesystem du -s --raw`: a head
-// line, then Total, Exclusive, Set shared and the file name.
+// BtrfsUsageMany is the usage of every existing root in roots, by
+// `btrfs filesystem du -s --raw` over chunks of batchSize roots (64 when
+// batchSize is not positive): one subprocess per chunk, not per root.
+// A root that is not there is left out of the map, without failing the
+// batch; a root that is there and fails to measure fails the batch.
+func BtrfsUsageMany(t Trees, who string, roots []string, batchSize int) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed {
+	let size = if batchSize <= 0 { 64 } else { batchSize }
+	let mut existing = []string{}
+	for root in roots {
+		if Has(t, root) {
+			existing = existing.Append(root)
+		}
+	}
+	let mut out = Map[string, work.Usage]{}
+	let mut start = 0
+	for start < existing.Len() {
+		let end = if start+size < existing.Len() { start + size } else { existing.Len() }
+		let mut args = []string{"filesystem", "du", "-s", "--raw"}
+		for root in slices.Slice(existing, start, end) {
+			args = args.Append(root)
+		}
+		let r = Invoke(t, who, "btrfs", args, strconv.Quote(slices.Slice(existing, start, end)[0])) catch {
+		case work.CloneFailed as f:
+			return work.Unsupported{Cloner: who, Why: f.Reason}
+		}
+		if r.Status != 0 {
+			return work.Unsupported{Cloner: who, Why: FirstLine(commandFailure(t, who, "btrfs", strconv.Quote(slices.Slice(existing, start, end)[0]), r, "filesystem du").Reason)}
+		}
+		for path, u in try parseBtrfsDuMany(t, who, slices.Slice(existing, start, end)[0], r) {
+			out[path] = u
+		}
+		start = end
+	}
+	out
+}
+
+// parseBtrfsDu reads the one row of `btrfs filesystem du -s --raw` for
+// root: the table parseBtrfsDuMany reads, taken at root.
 func parseBtrfsDu(t Trees, who string, root string, r exec.Result) work.Usage fails work.CloneFailed {
+	let parsed = try parseBtrfsDuMany(t, who, root, r)
+	match parsed.Get(root) {
+	case option.Some[work.Usage] as hit:
+		hit.Value
+	case option.None:
+		for _, u in parsed {
+			return u
+		}
+		commandFailure(t, who, "btrfs", strconv.Quote(root), r, "filesystem du printed no usage")
+	}
+}
+
+// parseBtrfsDuMany reads the table of `btrfs filesystem du -s --raw`: a
+// head line, then one row per root of Total, Exclusive, Set shared and
+// the file name. The three numeric columns are cut from the left, so a
+// file name with spaces keeps its spaces in the path the row keys.
+func parseBtrfsDuMany(t Trees, who string, root string, r exec.Result) Map[string, work.Usage] fails work.CloneFailed {
 	let lines = strings.Split(strings.TrimSpace(r.Stdout), "\n")
 	if lines.Len() < 2 {
 		return commandFailure(t, who, "btrfs", strconv.Quote(root), r, "filesystem du printed no usage")
 	}
-	let fields = strings.Fields(lines[1])
-	if fields.Len() < 3 {
-		return commandFailure(t, who, "btrfs", strconv.Quote(root), r, "invalid filesystem du table")
+	let mut out = Map[string, work.Usage]{}
+	for i in 1..lines.Len() {
+		let line = lines[i]
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		let mut rest = line
+		let mut nums = []string{}
+		for _ in 0..3 {
+			rest = strings.TrimLeft(rest, " \t")
+			let cut = strings.IndexAny(rest, " \t")
+			if cut < 0 {
+				return commandFailure(t, who, "btrfs", strconv.Quote(root), r, "invalid filesystem du table")
+			}
+			nums = nums.Append(strings.Slice(rest, 0, cut))
+			rest = strings.Slice(rest, cut, rest.Len())
+		}
+		let path = strings.TrimLeft(rest, " \t")
+		if path == "" {
+			return commandFailure(t, who, "btrfs", strconv.Quote(root), r, "invalid filesystem du table")
+		}
+		let total = try count(t, who, "btrfs", root, r, nums[0])
+		let exclusive = try count(t, who, "btrfs", root, r, nums[1])
+		out[path] = work.Usage{Total: total, Exclusive: exclusive, Shared: total - exclusive}
 	}
-	let total = try count(t, who, "btrfs", root, r, fields[0])
-	let exclusive = try count(t, who, "btrfs", root, r, fields[1])
-	work.Usage{Total: total, Exclusive: exclusive, Shared: total - exclusive}
+	out
 }
 
 // CopyUsage is the usage of a tree that shares nothing: du's total, all
