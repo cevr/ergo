@@ -28,3 +28,10 @@ version = "mergiraf 0.20.0"
 [language.go]
 command = "go run ./plugins/go"
 files = ["*.go"]
+
+# The Ergo Splitter (level 1, compiler/worksplit over compiler/syntax):
+# the units of an .ergo file for work plugin-test ergo and for merge
+# by declaration. The plugin is an Ergo program, run with ergo.
+[language.ergo]
+command = "ergo run ./compiler/cmd/ergo-split"
+files = ["*.ergo"]
