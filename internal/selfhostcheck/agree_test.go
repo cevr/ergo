@@ -157,8 +157,9 @@ func goCheckLines(ds []check.Diagnostic, names []string) []checkLine {
 //   - every real program of the repository (programTargets), checked as
 //     `ergo check` checks it (checkdump -program; no tables).
 //
-// checkdump runs once serially and once in parallel; the two outputs
-// must be the same bytes (a hard failure, never ratcheted). The disagreements are
+// checkdump runs once, on checkdumpParallelThreads threads (the
+// ModcheckParallelAgreesWithSerial law holds its diagnostics identical at
+// 1, 2 and 4 threads). The disagreements are
 // counted per code, a Go line the Ergo side lacks (missing) and an Ergo
 // line the Go side lacks (extra), and held against the ratchet file: a
 // site the file lacks fails, printed in full, and so does a case the file
@@ -313,14 +314,10 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	if o, err := runCompiler(t, ctx, ergo, "build", "-o", bin, "./cmd/checkdump"); err != nil {
 		t.Fatalf("ergo build ./cmd/checkdump: %v\n%s", err, o)
 	}
-	one := runDump(t, ctx, bin, "-std", stdDir(), "-threads", "1", "-corpus", m)
 	parallel := runDump(t, ctx, bin, "-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-corpus", m)
-	if a, b := strings.Join(one, "\n"), strings.Join(parallel, "\n"); a != b {
-		t.Fatalf("checkdump -threads 1 and -threads %d differ:\n%s", checkdumpParallelThreads, firstDifference(one, parallel))
-	}
 	got := make([][]checkLine, len(cases))
 	at := -1
-	for _, l := range one {
+	for _, l := range parallel {
 		if strings.HasPrefix(l, "@pkg ") {
 			at++
 			continue
@@ -656,21 +653,4 @@ func negativePackage(files []string) bool {
 		}
 	}
 	return false
-}
-
-// firstDifference is the first line where a and b differ, with its index.
-func firstDifference(a, b []string) string {
-	for i := 0; i < len(a) || i < len(b); i++ {
-		var x, y string
-		if i < len(a) {
-			x = a[i]
-		}
-		if i < len(b) {
-			y = b[i]
-		}
-		if x != y {
-			return fmt.Sprintf("line %d:\n-threads 1: %s\n-threads %d: %s", i+1, x, checkdumpParallelThreads, y)
-		}
-	}
-	return "(same lines)"
 }
