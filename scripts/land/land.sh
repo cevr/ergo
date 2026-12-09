@@ -404,11 +404,13 @@ precheck_drop_bad() {
 # ($1) with each head of $2 ("BRANCH HASH SIDE" lines) merged in order, a
 # conflict in derived files alone resolved by one coherent side of each
 # whole file (the branch's, "ours", or the head's, "theirs"). A conflict in
-# source files is refused, as the pre-check holds that head. Each step is a
-# trial merge (git merge-tree) on a commit object that no ref names; nothing
-# is checked out.
+# source files is refused when $3 is "strict" (a pre-flight tests only the
+# tree a landing would make); the mode reader, which only compares inputs,
+# keeps one side as before. Each step is a trial merge (git merge-tree) on a
+# commit object that no ref names; nothing is checked out.
 batch_tree() {
   bt_c=$1
+  bt_strict=${3:-}
   bt_t=$(git -C "$HUB" rev-parse --verify --quiet "$1^{tree}") || return 2
   while read -r bt_b bt_h bt_s; do
     bt_side=$bt_c
@@ -419,8 +421,10 @@ batch_tree() {
     bt_t=$(printf '%s\n' "$bt_out" | head -n 1)
     if [ "$bt_r" = 1 ]; then
       bt_files=$(printf '%s\n' "$bt_out" | sed 1d | sort -u)
-      bt_src=$(sources "$bt_files")
-      [ -z "$bt_src" ] || { echo "CONFLICT in source: $bt_src" >&2; return 2; }
+      if [ -n "$bt_strict" ]; then
+        bt_src=$(sources "$bt_files")
+        [ -z "$bt_src" ] || { echo "CONFLICT in source: $bt_src" >&2; return 2; }
+      fi
       bt_t=$(side_tree "$bt_t" "$bt_side" "$bt_files") || return 2
     fi
     bt_c=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
@@ -1742,7 +1746,7 @@ cmd_preflight() {
   HF=$STATE_DIR/preflight-g$G.heads
   VF=$STATE_DIR/preflight-g$G.verify
   printf '%s' "$HEADS" | awk '{ print $1, $2, "ours" }' >"$HF" || fail "cannot write $HF"
-  TRIAL=$(batch_tree "$P" "$HF") || fail "the trial merge of main $P and the heads failed"
+  TRIAL=$(batch_tree "$P" "$HF" strict) || fail "the trial merge of main $P and the heads failed"
   derive_mode "$P" "$HF" || fail 'cannot derive the mode from the trial tree'
   case $MODE in
     '') MODE=$MODE_DERIVED ;;
