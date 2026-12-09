@@ -983,9 +983,9 @@ func untouchedKeepsBytes(seed int, pick int, word int) bool {
 	}
 	let resolved = with context { Reader: IndexOf(before.Tables) } { Reader.Symbol(target) } catch {
 	case NoSymbol:
-		Decl{Handle: "", Kind: "", Name: "", Package: "", Exported: false, File: "", Line: 0, Column: 0}
+		Decl{Handle: "", Kind: "", Name: "", Package: "", Exported: false, File: "", Line: 0, Column: 0, Digest: "", Shape: ""}
 	case Ambiguous:
-		Decl{Handle: "", Kind: "", Name: "", Package: "", Exported: false, File: "", Line: 0, Column: 0}
+		Decl{Handle: "", Kind: "", Name: "", Package: "", Exported: false, File: "", Line: 0, Column: 0, Digest: "", Shape: ""}
 	}
 	let mut ok = true
 	for e in before.Extents {

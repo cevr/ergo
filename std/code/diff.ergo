@@ -1,0 +1,1285 @@
+import maps
+import option
+import slices
+import strconv
+import strings
+
+// Diff (SEMTOOLS SEM2d): the semantic diff of two revisions' fact
+// tables, in one place: what declarations were added, removed,
+// renamed, moved, had their body changed or their machine graph
+// changed; what contracts changed (fails, needs, takes and own marks,
+// with one witness call chain per added capability or failure, and
+// whether callers that pass a resource break); and which laws of the
+// new tables reach a changed declaration, with the chain that reaches
+// it. Positions never diff: a comment or whitespace edit moves lines
+// and changes no token digest, so it is no change, and a declaration
+// whose handle is its position (a local) has no identity across
+// revisions to diff by, so none is read from it; the digest of the
+// declaration enclosing it carries its changes. `ergo code diff BASE [HEAD]` prints it (cmd/ergo/code.go over
+// internal/linked/code).
+//
+// A declaration's Digest is its token digest and its Shape the same
+// digest with its own name blanked (code.Decl). An empty Digest means
+// not computed, never equal: a computed side against an empty one is
+// a body change, and two empty sides read unchanged only when no
+// recorded identity field (kind, name, exported) differs. A rename keeps its
+// shape and its package and changes its name; a move keeps its shape
+// and its name and changes its package. A pair with no shape (a
+// member, a local) is never read as a rename or a move: it stays an
+// Added beside a Removed.
+
+// DeclChange is one declaration change from the old tables to the new:
+// Added and Removed hold the one side there is; Renamed, Moved,
+// BodyChanged and MachineChanged hold both, Old then New.
+type DeclChange =
+	| Added{Decl Decl}
+	| Removed{Decl Decl}
+	| Renamed{Old Decl, New Decl}
+	| Moved{Old Decl, New Decl}
+	| BodyChanged{Old Decl, New Decl}
+	| MachineChanged{Old Decl, New Decl}
+
+// Witness is one added capability or failure of a contract diff, with
+// a shortest chain of calls that brings it to the declaration: each
+// call's From is the declaration before it and every call brings (or,
+// for a failure, raises) it. The chain is empty when no call brings
+// it (a written row).
+type Witness {
+	Capability string,
+	Failure    bool,
+	Chain      []Call,
+}
+
+// ContractDiff is one declaration whose contract changed: the
+// capabilities and failures its needs and fails rows gained and lost,
+// the parameters and type parameters it gained and lost taking, and
+// their own marks, with a Witness per added capability or failure.
+// BreaksResourceCallers is ApiDiff's reading: the new side takes a
+// parameter or self the old did not, or drops an own mark the old
+// wrote.
+type ContractDiff {
+	Handle                string,
+	AddedNeeds            []string,
+	RemovedNeeds          []string,
+	AddedFails            []string,
+	RemovedFails          []string,
+	AddedTakes            []string,
+	RemovedTakes          []string,
+	AddedOwn              []string,
+	RemovedOwn            []string,
+	BreaksResourceCallers bool,
+	Witnesses             []Witness,
+}
+
+// AffectedLaw is a law declaration of the new tables that reaches a
+// changed declaration: Handle is the law, Changed the changed
+// declaration its chain ends at, and Chain the handles from the law
+// to the changed declaration along call, uses and law-of edges.
+type AffectedLaw {
+	Handle  string,
+	Changed string,
+	Chain   []string,
+}
+
+// SemanticDiff is the diff of an old revision and a new one.
+// WorkCompared counts the declarations compared in packages whose
+// signature moved (sdiffPackageSig): a package whose declarations,
+// contracts, rows and machines are unchanged is not compared at all,
+// so diffing a revision with itself compares no work.
+type SemanticDiff {
+	Declarations []DeclChange,
+	Contracts    []ContractDiff,
+	LawsAffected []AffectedLaw,
+	WorkCompared int,
+}
+
+// Diff is the semantic diff from old to new.
+func Diff(old Tables, new Tables) SemanticDiff {
+	let (changes, work) = sdiffDeclChanges(old, new)
+	let mut changed = []string{}
+	for c in changes {
+		match c {
+		case Added as a:
+			changed = changed.Append(a.Decl.Handle)
+		case Renamed as r:
+			changed = changed.Append(r.New.Handle)
+		case Moved as m:
+			changed = changed.Append(m.New.Handle)
+		case BodyChanged as b:
+			changed = changed.Append(b.New.Handle)
+		case MachineChanged as m:
+			changed = changed.Append(m.New.Handle)
+		case Removed:
+		}
+	}
+	SemanticDiff{Declarations: changes, Contracts: sdiffContracts(old, new), LawsAffected: sdiffLaws(new, changed), WorkCompared: work}
+}
+
+// DiffText is a semantic diff as text, one row per change.
+func DiffText(d SemanticDiff) string {
+	let mut b = ""
+	for c in d.Declarations {
+		match c {
+		case Added as a:
+			b = b + "added " + a.Decl.Handle + "\n"
+		case Removed as r:
+			b = b + "removed " + r.Decl.Handle + "\n"
+		case Renamed as r:
+			b = b + "renamed " + r.Old.Handle + " -> " + r.New.Handle + "\n"
+		case Moved as m:
+			b = b + "moved " + m.Old.Handle + " -> " + m.New.Handle + "\n"
+		case BodyChanged as x:
+			b = b + "body changed " + x.New.Handle + "\n"
+		case MachineChanged as m:
+			b = b + "machine changed " + m.New.Handle + "\n"
+		}
+	}
+	for c in d.Contracts {
+		let mut parts = []string{}
+		if c.AddedNeeds.Len() > 0 {
+			parts = parts.Append("needs +" + strings.Join(c.AddedNeeds, ","))
+		}
+		if c.RemovedNeeds.Len() > 0 {
+			parts = parts.Append("needs -" + strings.Join(c.RemovedNeeds, ","))
+		}
+		if c.AddedFails.Len() > 0 {
+			parts = parts.Append("fails +" + strings.Join(c.AddedFails, ","))
+		}
+		if c.RemovedFails.Len() > 0 {
+			parts = parts.Append("fails -" + strings.Join(c.RemovedFails, ","))
+		}
+		if c.AddedTakes.Len() > 0 {
+			parts = parts.Append("takes +" + strings.Join(c.AddedTakes, ","))
+		}
+		if c.RemovedTakes.Len() > 0 {
+			parts = parts.Append("takes -" + strings.Join(c.RemovedTakes, ","))
+		}
+		if c.AddedOwn.Len() > 0 {
+			parts = parts.Append("own +" + strings.Join(c.AddedOwn, ","))
+		}
+		if c.RemovedOwn.Len() > 0 {
+			parts = parts.Append("own -" + strings.Join(c.RemovedOwn, ","))
+		}
+		if c.BreaksResourceCallers {
+			parts = parts.Append("breaks resource callers")
+		}
+		if parts.Len() == 0 {
+			parts = parts.Append("contract added or removed")
+		}
+		b = b + c.Handle + ": " + strings.Join(parts, "; ") + "\n"
+		for w in c.Witnesses {
+			let kind = if w.Failure { "failure" } else { "capability" }
+			let mut line = "  witness " + kind + " " + w.Capability + ":"
+			let at = w.Chain
+			if at.Len() == 0 {
+				line = line + " no call brings it"
+			}
+			for call in at {
+				line = line + " " + call.From + " -> " + call.To + ";"
+			}
+			b = b + line + "\n"
+		}
+	}
+	for l in d.LawsAffected {
+		b = b + "law " + l.Handle + " reaches " + l.Changed + " via " + strings.Join(l.Chain, " -> ") + "\n"
+	}
+	if d.Declarations.Len() == 0 && d.Contracts.Len() == 0 && d.LawsAffected.Len() == 0 {
+		return "no semantic change\n"
+	}
+	b + "work compared: " + strconv.Itoa(d.WorkCompared) + "\n"
+}
+
+// sdiffDeclChanges is the declaration changes from old to new and the work
+// counted: matched handles whose digest or machine graph moved, then
+// shape-paired renames and moves among the rest, then removals and
+// additions. Position-handled declarations are skipped whole.
+func sdiffDeclChanges(old Tables, new Tables) ([]DeclChange, int) {
+	let oldBy = sdiffByHandle(old)
+	let newBy = sdiffByHandle(new)
+	let oldMachines = machinesOf(old)
+	let newMachines = machinesOf(new)
+	let mut matched = []DeclChange{}
+	let mut addedPool = []Decl{}
+	let mut removedPool = []Decl{}
+	let mut work = 0
+	for path in sdiffPaths(old, new) {
+		if !sdiffMoved(old, new, path) {
+			continue
+		}
+		for d in sdiffDeclsOf(new, path) {
+			if isPosition(d.Handle) {
+				continue
+			}
+			work = work + 1
+			match oldBy.Get(d.Handle) {
+			case option.Some[Decl] as o:
+				if sdiffMachineMoved(o.Value, d, oldMachines, newMachines) {
+					matched = matched.Append(MachineChanged{Old: o.Value, New: d})
+				} else if o.Value.Digest != d.Digest && (o.Value.Digest != "" || d.Digest != "") {
+					matched = matched.Append(BodyChanged{Old: o.Value, New: d})
+				} else if o.Value.Digest == "" && d.Digest == "" && sdiffIdentityMoved(o.Value, d) {
+					matched = matched.Append(BodyChanged{Old: o.Value, New: d})
+				}
+			case option.None:
+				addedPool = addedPool.Append(d)
+			}
+		}
+		for d in sdiffDeclsOf(old, path) {
+			if isPosition(d.Handle) {
+				continue
+			}
+			match newBy.Get(d.Handle) {
+			case option.Some[Decl]:
+			case option.None:
+				work = work + 1
+				removedPool = removedPool.Append(d)
+			}
+		}
+	}
+	let (renames, moves, removedLeft, addedLeft) = sdiffPairings(removedPool, addedPool)
+	let mut out = matched
+	for c in renames {
+		out = out.Append(c)
+	}
+	for c in moves {
+		out = out.Append(c)
+	}
+	for d in removedLeft {
+		out = out.Append(Removed{Decl: d})
+	}
+	for d in addedLeft {
+		out = out.Append(Added{Decl: d})
+	}
+	(out, work)
+}
+
+// sdiffPairings pairs removed with added declarations: renames first
+// (same package, shape and kind, a new name), then moves (same shape,
+// kind and name, a new package). Each side is taken once, in table
+// order; what is left is removed and added.
+func sdiffPairings(removed []Decl, added []Decl) ([]DeclChange, []DeclChange, []Decl, []Decl) {
+	let mut usedAdded = Map[string, bool]{}
+	let mut pairedRemoved = Map[string, bool]{}
+	let mut renames = []DeclChange{}
+	for r in removed {
+		let mut done = false
+		for a in added {
+			if !done && !maps.GetOr(usedAdded, a.Handle, false) && sdiffIsRename(r, a) {
+				usedAdded[a.Handle] = true
+				pairedRemoved[r.Handle] = true
+				renames = renames.Append(Renamed{Old: r, New: a})
+				done = true
+			}
+		}
+	}
+	let mut moves = []DeclChange{}
+	for r in removed {
+		let mut done = false
+		for a in added {
+			if !done && !maps.GetOr(pairedRemoved, r.Handle, false) && !maps.GetOr(usedAdded, a.Handle, false) && sdiffIsMove(r, a) {
+				usedAdded[a.Handle] = true
+				pairedRemoved[r.Handle] = true
+				moves = moves.Append(Moved{Old: r, New: a})
+				done = true
+			}
+		}
+	}
+	let mut removedLeft = []Decl{}
+	for r in removed {
+		if !maps.GetOr(pairedRemoved, r.Handle, false) {
+			removedLeft = removedLeft.Append(r)
+		}
+	}
+	let mut addedLeft = []Decl{}
+	for a in added {
+		if !maps.GetOr(usedAdded, a.Handle, false) {
+			addedLeft = addedLeft.Append(a)
+		}
+	}
+	(renames, moves, removedLeft, addedLeft)
+}
+
+// sdiffIsRename is whether a could be r renamed: a shape both hold,
+// the same package and kind, and a different name.
+func sdiffIsRename(r Decl, a Decl) bool {
+	r.Shape != "" && r.Shape == a.Shape && r.Package == a.Package && r.Kind == a.Kind && r.Name != a.Name
+}
+
+// sdiffIsMove is whether a could be r moved: a shape both hold, the
+// same kind and name, and a different package.
+func sdiffIsMove(r Decl, a Decl) bool {
+	r.Shape != "" && r.Shape == a.Shape && r.Kind == a.Kind && r.Name == a.Name && r.Package != a.Package
+}
+
+// sdiffIdentityMoved is whether two declarations of one handle
+// differ in a recorded identity field: kind, name or exported. An
+// empty digest means not computed, never equal, so only these fields
+// can carry a no-change reading when no digest is held.
+func sdiffIdentityMoved(a Decl, b Decl) bool {
+	a.Kind != b.Kind || a.Name != b.Name || a.Exported != b.Exported
+}
+
+// sdiffMachineMoved is whether the machine graph of a machine
+// declaration moved between the revisions, positions aside.
+func sdiffMachineMoved(old Decl, new Decl, oldMachines Map[string, MachineGraph], newMachines Map[string, MachineGraph]) bool {
+	if old.Kind != "machine" && new.Kind != "machine" {
+		return false
+	}
+	sdiffMachineKey(oldMachines.Get(old.Handle)) != sdiffMachineKey(newMachines.Get(new.Handle))
+}
+
+// sdiffMachineKey is a machine graph's key: its states, signals,
+// arms, timers, work and exit places, with no position, so a comment
+// edit inside a machine moves no key.
+func sdiffMachineKey(o option.Option[MachineGraph]) string {
+	match o {
+	case option.None:
+		""
+	case option.Some[MachineGraph] as m:
+		let g = m.Value
+		let mut b = g.Handle + "|" + strings.Join(g.States, ",") + "|" + strings.Join(g.Signals, ",") + "|" + g.Initial
+		for a in g.Arms {
+			b = b + "|arm" + sdiffBool(a.AnyState) + sdiffBool(a.AnySignal) + sdiffBool(a.Partial) + ":" + strings.Join(a.States, ",") + "/" + strings.Join(a.Signals, ",")
+			for x in a.Alts {
+				b = b + "|alt" + sdiffBool(x.AnyState) + sdiffBool(x.AnySignal) + sdiffBool(x.Partial) + ":" + strings.Join(x.States, ",") + "/" + strings.Join(x.Signals, ",")
+			}
+			for e in a.Edges {
+				b = b + "|" + e.Decision + ">" + e.To
+			}
+		}
+		for t in g.Timers {
+			b = b + "|timer:" + t.State + ">" + t.Signal
+		}
+		for w in g.Work {
+			b = b + "|work:" + w.What
+		}
+		for w in g.Exit {
+			b = b + "|exit:" + w.What
+		}
+		b + "|unsure:" + strings.Join(g.Unsure, ",") + "|computed:" + strings.Join(g.Computed, ",")
+	}
+}
+
+// sdiffBool is "1" or "0", for keys.
+func sdiffBool(b bool) string { if b { "1" } else { "0" } }
+
+// sdiffByHandle is every declaration of t by handle, in table order
+// after the first of a handle.
+func sdiffByHandle(t Tables) Map[string, Decl] {
+	let mut out = Map[string, Decl]{}
+	for p in t.Packages {
+		for d in p.Decls {
+			if out.Get(d.Handle) == option.None {
+				out[d.Handle] = d
+			}
+		}
+	}
+	out
+}
+
+// sdiffPaths is the package paths of old and new, in old order then
+// new's own.
+func sdiffPaths(old Tables, new Tables) []string {
+	let mut out = []string{}
+	for p in old.Packages {
+		out = out.Append(p.Path)
+	}
+	for p in new.Packages {
+		if !has(out, p.Path) {
+			out = out.Append(p.Path)
+		}
+	}
+	out
+}
+
+// sdiffPackageAt is the package path of t, if it holds one.
+func sdiffPackageAt(t Tables, path string) option.Option[Package] {
+	for p in t.Packages {
+		if p.Path == path {
+			return option.Some[Package]{Value: p}
+		}
+	}
+	option.None
+}
+
+// sdiffDeclsOf is the declarations of the package path in t, none
+// when it holds none.
+func sdiffDeclsOf(t Tables, path string) []Decl {
+	match sdiffPackageAt(t, path) {
+	case option.Some[Package] as p:
+		p.Value.Decls
+	case option.None:
+		[]Decl{}
+	}
+}
+
+// sdiffMoved is whether the package path's signature moved between
+// old and new: present on one side only, or its signature differs.
+func sdiffMoved(old Tables, new Tables, path string) bool {
+	let a = sdiffPackageAt(old, path)
+	let b = sdiffPackageAt(new, path)
+	match (a, b) {
+	case (option.Some[Package] as x, option.Some[Package] as y):
+		sdiffPackageSig(x.Value) != sdiffPackageSig(y.Value)
+	case _:
+		true
+	}
+}
+
+// sdiffPackageSig is a package's signature: its declarations
+// (handle, kind, name, exported, digests; positions aside), its
+// contracts, its needs and fails rows, and its machine keys. A
+// comment or whitespace edit moves no signature and no package is
+// compared for it.
+func sdiffPackageSig(p Package) string {
+	let mut b = ""
+	for d in p.Decls {
+		if isPosition(d.Handle) {
+			continue
+		}
+		b = b + d.Handle + "|" + d.Kind + "|" + d.Name + "|" + sdiffBool(d.Exported) + "|" + d.Digest + "|" + d.Shape + ";"
+	}
+	b = b + "#"
+	for c in p.Contracts {
+		b = b + c.Name + "|" + c.Signature + "|" + strings.Join(c.TypeParameters, ",") + "|" + c.Fails + "|" + c.Needs + "|" + strings.Join(c.Takes, ",") + "|" + sdiffInts(c.TakesParameters) + "|" + sdiffBool(c.TakesSelf) + sdiffBool(c.TakesInferred) + "|" + strings.Join(c.Own, ",") + ";"
+	}
+	b = b + "#"
+	for n in p.Needs {
+		b = b + n.Of + ">" + n.Capability + ";"
+	}
+	for f in p.Fails {
+		b = b + f.Of + ">" + f.Failure + ";"
+	}
+	b = b + "#"
+	let mut machines = Map[string, MachineGraph]{}
+	for m in p.Machines {
+		machines[m.Handle] = m
+	}
+	for d in p.Decls {
+		b = b + sdiffMachineKey(machines.Get(d.Handle)) + ";"
+	}
+	b
+}
+
+// sdiffInts is a list of ints as text, for signatures.
+func sdiffInts(xs []int) string {
+	let mut b = ""
+	for x in xs {
+		b = b + strconv.Itoa(x) + ","
+	}
+	b
+}
+
+// sdiffContracts is the contract diffs from old to new, by handle in
+// sorted order: needs and fails row deltas, takes and own deltas,
+// ApiDiff's resource break, and a witness chain per added capability
+// or failure over the new tables.
+func sdiffContracts(old Tables, new Tables) []ContractDiff {
+	let oldC = sdiffContractsByHandle(old)
+	let newC = sdiffContractsByHandle(new)
+	let oldN = sdiffRowsByOf(old, false)
+	let newN = sdiffRowsByOf(new, false)
+	let oldF = sdiffRowsByOf(old, true)
+	let newF = sdiffRowsByOf(new, true)
+	let mut handles = Map[string, bool]{}
+	for h in maps.Keys(oldC) {
+		handles[h] = true
+	}
+	for h in maps.Keys(newC) {
+		handles[h] = true
+	}
+	for h in maps.Keys(oldN) {
+		handles[h] = true
+	}
+	for h in maps.Keys(newN) {
+		handles[h] = true
+	}
+	for h in maps.Keys(oldF) {
+		handles[h] = true
+	}
+	for h in maps.Keys(newF) {
+		handles[h] = true
+	}
+	let mut out = []ContractDiff{}
+	for h in slices.Sorted(maps.Keys(handles)) {
+		let oc = oldC.Get(h)
+		let nc = newC.Get(h)
+		let on = sdiffRowOf(oldN, h)
+		let nn = sdiffRowOf(newN, h)
+		let of = sdiffRowOf(oldF, h)
+		let nf = sdiffRowOf(newF, h)
+		let addedNeeds = sdiffAdded(nn, on)
+		let removedNeeds = sdiffAdded(on, nn)
+		let addedFails = sdiffAdded(nf, of)
+		let removedFails = sdiffAdded(of, nf)
+		let addedTakes = sdiffAdded(sdiffTakesOf(nc), sdiffTakesOf(oc))
+		let removedTakes = sdiffAdded(sdiffTakesOf(oc), sdiffTakesOf(nc))
+		let addedOwn = sdiffAdded(sdiffOwnOf(nc), sdiffOwnOf(oc))
+		let removedOwn = sdiffAdded(sdiffOwnOf(oc), sdiffOwnOf(nc))
+		let breaks = sdiffBreaks(oc, nc)
+		if oc != nc || addedNeeds.Len() > 0 || removedNeeds.Len() > 0 || addedFails.Len() > 0 || removedFails.Len() > 0 {
+			let mut witnesses = []Witness{}
+			for cap in addedNeeds {
+				witnesses = witnesses.Append(Witness{Capability: cap, Failure: false, Chain: sdiffChainFor(new, h, cap)})
+			}
+			for cap in addedFails {
+				witnesses = witnesses.Append(Witness{Capability: cap, Failure: true, Chain: sdiffChainFor(new, h, cap)})
+			}
+			out = out.Append(ContractDiff{Handle: h, AddedNeeds: addedNeeds, RemovedNeeds: removedNeeds, AddedFails: addedFails, RemovedFails: removedFails, AddedTakes: addedTakes, RemovedTakes: removedTakes, AddedOwn: addedOwn, RemovedOwn: removedOwn, BreaksResourceCallers: breaks, Witnesses: witnesses})
+		}
+	}
+	out
+}
+
+// sdiffContractsByHandle is t's contracts by package and name.
+func sdiffContractsByHandle(t Tables) Map[string, Contract] {
+	let mut out = Map[string, Contract]{}
+	for p in t.Packages {
+		for c in p.Contracts {
+			out[p.Path+"."+c.Name] = c
+		}
+	}
+	out
+}
+
+// sdiffRowsByOf is t's needs rows (fails rows when isFails is true)
+// by the declaration they are of, each in row order without repeats.
+func sdiffRowsByOf(t Tables, isFails bool) Map[string, []string] {
+	let mut out = Map[string, []string]{}
+	for p in t.Packages {
+		if isFails {
+			for f in p.Fails {
+				let row = maps.GetOr(out, f.Of, []string{})
+				if !has(row, f.Failure) {
+					out[f.Of] = row.Append(f.Failure)
+				}
+			}
+		} else {
+			for n in p.Needs {
+				let row = maps.GetOr(out, n.Of, []string{})
+				if !has(row, n.Capability) {
+					out[n.Of] = row.Append(n.Capability)
+				}
+			}
+		}
+	}
+	out
+}
+
+// sdiffRowOf is the row of h in rows, empty when it has none.
+func sdiffRowOf(rows Map[string, []string], h string) []string { maps.GetOr(rows, h, []string{}) }
+
+// sdiffTakesOf is a contract's takes, none for no contract.
+func sdiffTakesOf(o option.Option[Contract]) []string {
+	match o {
+	case option.Some[Contract] as c:
+		c.Value.Takes
+	case option.None:
+		[]string{}
+	}
+}
+
+// sdiffOwnOf is a contract's own marks, none for no contract.
+func sdiffOwnOf(o option.Option[Contract]) []string {
+	match o {
+	case option.Some[Contract] as c:
+		c.Value.Own
+	case option.None:
+		[]string{}
+	}
+}
+
+// sdiffAdded is the elements of a that b does not hold, in a's order
+// without repeats.
+func sdiffAdded(a []string, b []string) []string {
+	let mut out = []string{}
+	for x in a {
+		if !has(b, x) && !has(out, x) {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// sdiffBreaks is whether the change from a to b breaks callers that
+// pass a resource, ApiDiff's reading and no other: b takes a
+// parameter or self a did not, or drops an own mark a wrote.
+func sdiffBreaks(a option.Option[Contract], b option.Option[Contract]) bool {
+	match (a, b) {
+	case (option.Some[Contract] as x, option.Some[Contract] as y):
+		if y.Value.TakesSelf && !x.Value.TakesSelf {
+			return true
+		}
+		for t in y.Value.TakesParameters {
+			if !slices.Contains(x.Value.TakesParameters, t) {
+				return true
+			}
+		}
+		for mark in x.Value.Own {
+			if !slices.Contains(y.Value.Own, mark) {
+				return true
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// sdiffChainFor is a shortest chain of calls of t that brings x to f:
+// the calls carrying x, by steps, as Reach's chainOf reads them.
+func sdiffChainFor(t Tables, f string, x string) []Call {
+	let mut out = Map[string, []Call]{}
+	for c in edgesOf(t) {
+		if carries(c, x) {
+			out[c.From] = maps.GetOr(out, c.From, []Call{}).Append(c)
+		}
+	}
+	chainOf(out, f)
+}
+
+// sdiffLaws is the laws of t that reach a changed declaration, each
+// with its shortest chain to the changed declaration it reaches.
+func sdiffLaws(t Tables, changed []string) []AffectedLaw {
+	if changed.Len() == 0 {
+		return []AffectedLaw{}
+	}
+	let rev = sdiffReverse(t)
+	let mut seen = Map[string, bool]{}
+	let mut next = Map[string, string]{}
+	let mut frontier = []string{}
+	for h in changed {
+		if !maps.GetOr(seen, h, false) {
+			seen[h] = true
+			next[h] = h
+			frontier = frontier.Append(h)
+		}
+	}
+	for frontier.Len() > 0 {
+		let mut further = []string{}
+		for h in frontier {
+			for f in maps.GetOr(rev, h, []string{}) {
+				if !maps.GetOr(seen, f, false) {
+					seen[f] = true
+					next[f] = h
+					further = further.Append(f)
+				}
+			}
+		}
+		frontier = further
+	}
+	let mut out = []AffectedLaw{}
+	for p in t.Packages {
+		for d in p.Decls {
+			if d.Kind == "law" && maps.GetOr(seen, d.Handle, false) {
+				let mut chain = []string{d.Handle}
+				let mut at = d.Handle
+				for maps.GetOr(next, at, at) != at {
+					at = maps.GetOr(next, at, at)
+					chain = chain.Append(at)
+				}
+				out = out.Append(AffectedLaw{Handle: d.Handle, Changed: at, Chain: chain})
+			}
+		}
+	}
+	out
+}
+
+// sdiffEdgePairs is the dependency edges of t as parallel froms and
+// tos, in table order: a call From->To, a use In->Symbol at a site,
+// and a law->owner law-of edge for a member law (its handle with the
+// #law mark dropped, when a declaration holds it).
+func sdiffEdgePairs(t Tables) ([]string, []string) {
+	let mut froms = []string{}
+	let mut tos = []string{}
+	for p in t.Packages {
+		for c in p.Calls {
+			froms = froms.Append(c.From)
+			tos = tos.Append(c.To)
+		}
+		for s in p.Sites {
+			if s.In != "" {
+				froms = froms.Append(s.In)
+				tos = tos.Append(s.Symbol)
+			}
+		}
+	}
+	let byHandle = sdiffByHandle(t)
+	for p in t.Packages {
+		for d in p.Decls {
+			if d.Kind == "law" {
+				let owner = sdiffLawOwner(d.Handle)
+				if owner != d.Handle && byHandle.Get(owner) != option.None {
+					froms = froms.Append(d.Handle)
+					tos = tos.Append(owner)
+				}
+			}
+		}
+	}
+	(froms, tos)
+}
+
+// sdiffLawOwner is a law handle's owner: itself with a trailing #law
+// dropped.
+func sdiffLawOwner(handle string) string {
+	if strings.HasSuffix(handle, "#law") {
+		strings.Slice(handle, 0, handle.Len()-4)
+	} else {
+		handle
+	}
+}
+
+// sdiffReverse is the dependency edges reversed: by the declaration
+// depended on, the declarations that depend on it, in edge order.
+func sdiffReverse(t Tables) Map[string, []string] {
+	let (froms, tos) = sdiffEdgePairs(t)
+	let mut out = Map[string, []string]{}
+	for i, f in froms {
+		out[tos[i]] = maps.GetOr(out, tos[i], []string{}).Append(f)
+	}
+	out
+}
+
+// DiffOfSameIsEmpty: a revision diffed with itself, and with every
+// position shifted as a comment or whitespace edit shifts them,
+// changes nothing and compares no work. An empty digest is not
+// computed, never equal: blanking every digest diffs against the
+// computed tables in every declaration, and flipping one exported
+// mark between two digest-less revisions is still one body change.
+law DiffOfSameIsEmpty(seed int) { diffOfSameIsEmpty(seed) }
+
+func diffOfSameIsEmpty(seed int) bool {
+	let t = Generated(seed)
+	let same = Diff(t, t)
+	if same.Declarations.Len() > 0 || same.Contracts.Len() > 0 || same.LawsAffected.Len() > 0 || same.WorkCompared != 0 {
+		return false
+	}
+	let shifted = Diff(t, sdiffShiftedPositions(t))
+	if shifted.Declarations.Len() > 0 || shifted.Contracts.Len() > 0 || shifted.LawsAffected.Len() > 0 || shifted.WorkCompared != 0 {
+		return false
+	}
+	let blank = sdiffBlankDigests(t)
+	let bb = Diff(blank, blank)
+	if bb.Declarations.Len() > 0 || bb.Contracts.Len() > 0 || bb.LawsAffected.Len() > 0 || bb.WorkCompared != 0 {
+		return false
+	}
+	let plain = sdiffPlainCount(t)
+	if plain == 0 || Diff(blank, t).Declarations.Len() != plain {
+		return plain == 0
+	}
+	let (flipped, handle) = sdiffFlipExported(blank)
+	if handle == "" {
+		return true
+	}
+	let fb = Diff(blank, flipped)
+	fb.Declarations.Len() == 1 && sdiffIsBodyChangedOf(fb.Declarations[0], handle)
+}
+
+// sdiffBlankDigests is t with every digest and shape blanked, as a
+// tables builder that computes none leaves them.
+func sdiffBlankDigests(t Tables) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut decls = []Decl{}
+		for d in p.Decls {
+			decls = decls.Append(Decl{..d, Digest: "", Shape: ""})
+		}
+		pkgs = pkgs.Append(Package{..p, Decls: decls})
+	}
+	Tables{..t, Packages: pkgs}
+}
+
+// sdiffPlainCount is the number of declarations of t whose handle is
+// not a position.
+func sdiffPlainCount(t Tables) int {
+	let mut n = 0
+	for p in t.Packages {
+		for d in p.Decls {
+			if !isPosition(d.Handle) {
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+// sdiffFlipExported is t with the exported mark of its first
+// position-free declaration flipped, and that declaration's handle.
+func sdiffFlipExported(t Tables) (Tables, string) {
+	let mut pkgs = []Package{}
+	let mut handle = ""
+	for p in t.Packages {
+		let mut decls = []Decl{}
+		for d in p.Decls {
+			if handle == "" && !isPosition(d.Handle) {
+				handle = d.Handle
+				decls = decls.Append(Decl{..d, Exported: !d.Exported})
+			} else {
+				decls = decls.Append(d)
+			}
+		}
+		pkgs = pkgs.Append(Package{..p, Decls: decls})
+	}
+	(Tables{..t, Packages: pkgs}, handle)
+}
+
+// sdiffIsBodyChangedOf is whether c is the body change of handle.
+func sdiffIsBodyChangedOf(c DeclChange, handle string) bool {
+	match c {
+	case BodyChanged as b:
+		b.New.Handle == handle
+	case _:
+		false
+	}
+}
+
+// sdiffShiftedPositions is t with every position moved, as a comment
+// or whitespace edit above the declarations moves them: lines and
+// columns only, no digest, name or row.
+func sdiffShiftedPositions(t Tables) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut decls = []Decl{}
+		for d in p.Decls {
+			decls = decls.Append(Decl{..d, Line: d.Line + 3, Column: d.Column + 2})
+		}
+		let mut sites = []Site{}
+		for s in p.Sites {
+			sites = sites.Append(Site{..s, Line: s.Line + 3, Column: s.Column + 2})
+		}
+		let mut calls = []Call{}
+		for c in p.Calls {
+			calls = calls.Append(Call{..c, Line: c.Line + 3, Column: c.Column + 2})
+		}
+		let mut machines = []MachineGraph{}
+		for m in p.Machines {
+			machines = machines.Append(sdiffShiftedMachine(m))
+		}
+		pkgs = pkgs.Append(Package{..p, Decls: decls, Sites: sites, Calls: calls, Machines: machines})
+	}
+	Tables{..t, Revision: "shifted", Packages: pkgs}
+}
+
+// sdiffShiftedMachine is a machine graph with every place moved.
+func sdiffShiftedMachine(m MachineGraph) MachineGraph {
+	let place = func(w Place) Place { Place{..w, Line: w.Line + 3} }
+	let mut arms = []Arm{}
+	for a in m.Arms {
+		let mut edges = []Transition{}
+		for e in a.Edges {
+			edges = edges.Append(Transition{..e, At: place(e.At)})
+		}
+		arms = arms.Append(Arm{..a, At: place(a.At), Edges: edges})
+	}
+	let mut timers = []Timer{}
+	for x in m.Timers {
+		timers = timers.Append(Timer{..x, At: place(x.At)})
+	}
+	let mut work = []Place{}
+	for w in m.Work {
+		work = work.Append(place(w))
+	}
+	let mut exit = []Place{}
+	for w in m.Exit {
+		exit = exit.Append(place(w))
+	}
+	MachineGraph{..m, Arms: arms, Timers: timers, Work: work, Exit: exit}
+}
+
+// RenameIsOneRow: renaming one declaration of the generated tables,
+// its name and handle only, is one Renamed row and no Added or
+// Removed beside it, and the work compared stays within the moved
+// packages' declarations.
+law RenameIsOneRow(seed int, pick int) { renameIsOneRow(seed, pick) }
+
+func renameIsOneRow(seed int, pick int) bool {
+	let t = Generated(seed)
+	let mut cands = []Decl{}
+	for p in t.Packages {
+		for d in p.Decls {
+			if d.Handle == d.Package+"."+d.Name && !strings.Contains(d.Name, ".") && !isPosition(d.Handle) {
+				cands = cands.Append(d)
+			}
+		}
+	}
+	if cands.Len() == 0 {
+		return true
+	}
+	let d = cands[slot(pick, cands.Len())]
+	let mut name = d.Name + "Zz"
+	let mut taken = true
+	for taken {
+		taken = false
+		for p in t.Packages {
+			for x in p.Decls {
+				if x.Handle == d.Package+"."+name && x.Handle != d.Handle {
+					taken = true
+				}
+			}
+		}
+		if taken {
+			name = name + "z"
+		}
+	}
+	let renamed = Decl{..d, Name: name, Handle: d.Package + "." + name}
+	let after = sdiffReplaceDecl(t, d.Handle, renamed)
+	let diff = Diff(t, after)
+	if diff.Declarations.Len() != 1 || diff.WorkCompared > sdiffMovedBound(t, after) {
+		return false
+	}
+	match diff.Declarations[0] {
+	case Renamed as r:
+		r.Old.Handle == d.Handle && r.New.Handle == renamed.Handle && r.Old.Package == r.New.Package && r.Old.Shape == renamed.Shape
+	case _:
+		false
+	}
+}
+
+// sdiffReplaceDecl is t with the declaration at oldHandle replaced
+// by repl, in place.
+func sdiffReplaceDecl(t Tables, oldHandle string, repl Decl) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut decls = []Decl{}
+		for d in p.Decls {
+			if d.Handle == oldHandle {
+				decls = decls.Append(repl)
+			} else {
+				decls = decls.Append(d)
+			}
+		}
+		pkgs = pkgs.Append(Package{..p, Decls: decls})
+	}
+	Tables{..t, Packages: pkgs}
+}
+
+// sdiffMovedBound is the declarations (position-handled aside) in
+// the packages whose signature moved from old to new, both sides.
+func sdiffMovedBound(old Tables, new Tables) int {
+	let mut n = 0
+	for path in sdiffPaths(old, new) {
+		if sdiffMoved(old, new, path) {
+			for d in sdiffDeclsOf(old, path) {
+				if !isPosition(d.Handle) {
+					n = n + 1
+				}
+			}
+			for d in sdiffDeclsOf(new, path) {
+				if !isPosition(d.Handle) {
+					n = n + 1
+				}
+			}
+		}
+	}
+	n
+}
+
+// RowChangeHasAChain: a needs row gained by a declaration that calls
+// what brings it diffs as one contract row whose witness chain is a
+// chain of calls from the declaration, each bringing the capability;
+// and a contract that newly takes a parameter breaks resource
+// callers.
+law RowChangeHasAChain(seed int, pick int) { rowChangeHasAChain(seed, pick) }
+
+func rowChangeHasAChain(seed int, pick int) bool {
+	let t = Generated(seed)
+	let mut hs = []string{}
+	let mut caps = []string{}
+	for p in t.Packages {
+		for d in p.Decls {
+			if d.Kind == "func" || d.Kind == "law" {
+				for c in p.Calls {
+					if c.From == d.Handle {
+						for cap in c.Brings {
+							hs = hs.Append(d.Handle)
+							caps = caps.Append(cap)
+						}
+					}
+				}
+			}
+		}
+	}
+	if hs.Len() > 0 {
+		let i = slot(pick, hs.Len())
+		let h = hs[i]
+		let cap = caps[i]
+		let diff = Diff(sdiffWithoutNeed(t, h, cap), t)
+		if !sdiffChainHolds(diff, t, h, cap) {
+			return false
+		}
+	}
+	sdiffBreakHolds(t)
+}
+
+// sdiffChainHolds is whether diff's contract row for h gained cap with
+// a witness chain that is a chain of calls of t from h, each bringing
+// cap, ending where no call brings it further or back on the chain.
+func sdiffChainHolds(diff SemanticDiff, t Tables, h string, cap string) bool {
+	for c in diff.Contracts {
+		if c.Handle == h {
+			if !has(c.AddedNeeds, cap) {
+				return false
+			}
+			for w in c.Witnesses {
+				if w.Capability == cap && !w.Failure && sdiffIsChain(t, h, cap, w.Chain) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	false
+}
+
+// sdiffIsChain is whether chain is a chain of calls of t from f, each
+// carrying x, ending at a declaration whose calls carry x no further
+// or back on the chain.
+func sdiffIsChain(t Tables, f string, x string, chain []Call) bool {
+	if chain.Len() == 0 {
+		return false
+	}
+	let mut at = f
+	let mut on = []string{}
+	for c in chain {
+		if c.From != at || !carries(c, x) {
+			return false
+		}
+		on = on.Append(at)
+		at = c.To
+	}
+	if has(on, at) {
+		return true
+	}
+	for c in edgesOf(t) {
+		if c.From == at && carries(c, x) {
+			return false
+		}
+	}
+	true
+}
+
+// sdiffWithoutNeed is t with h's need for cap out of its rows.
+func sdiffWithoutNeed(t Tables, h string, cap string) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut rows = []Need{}
+		for n in p.Needs {
+			if n.Of != h || n.Capability != cap {
+				rows = rows.Append(n)
+			}
+		}
+		pkgs = pkgs.Append(Package{..p, Needs: rows})
+	}
+	Tables{..t, Packages: pkgs}
+}
+
+// sdiffBreakHolds is whether a contract of t newly taking a parameter
+// it did not diffs as breaking resource callers; true with none.
+func sdiffBreakHolds(t Tables) bool {
+	for p in t.Packages {
+		for c in p.Contracts {
+			let mut fresh = 0
+			for slices.Contains(c.TakesParameters, fresh) {
+				fresh = fresh + 1
+			}
+			let taken = Contract{..c, Takes: c.Takes.Append("extra"), TakesParameters: c.TakesParameters.Append(fresh)}
+			let diff = Diff(t, sdiffReplaceContract(t, p.Path, taken))
+			for cd in diff.Contracts {
+				if cd.Handle == p.Path+"."+c.Name {
+					return cd.BreaksResourceCallers && has(cd.AddedTakes, "extra")
+				}
+			}
+			return false
+		}
+	}
+	true
+}
+
+// sdiffReplaceContract is t with the contract of path replaced by
+// repl (the same package and name), in place.
+func sdiffReplaceContract(t Tables, path string, repl Contract) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut contracts = []Contract{}
+		for c in p.Contracts {
+			if p.Path == path && c.Name == repl.Name {
+				contracts = contracts.Append(repl)
+			} else {
+				contracts = contracts.Append(c)
+			}
+		}
+		pkgs = pkgs.Append(Package{..p, Contracts: contracts})
+	}
+	Tables{..t, Packages: pkgs}
+}
+
+// AffectedLawsMatchGraphReach: editing one declaration's digest marks
+// exactly the laws of the new tables that reach it over call, uses
+// and law-of edges, by a rounds reference walk, each with a chain of
+// edges to it. The edited declaration is one some law reaches by two
+// or more edges when the tables hold one, else one reached through
+// two calls the edit script adds to both revisions.
+law AffectedLawsMatchGraphReach(seed int, pick int) { affectedLawsMatchGraphReach(seed, pick) }
+
+func affectedLawsMatchGraphReach(seed int, pick int) bool {
+	let (oldT, newT, changed) = sdiffLawEdit(Generated(seed), pick)
+	if changed == "" {
+		return true
+	}
+	let diff = Diff(oldT, newT)
+	let want = sdiffReachingLaws(newT, changed)
+	let mut got = []string{}
+	for l in diff.LawsAffected {
+		got = got.Append(l.Handle)
+		if !sdiffLawChainHolds(newT, l) {
+			return false
+		}
+	}
+	slices.Sort(got) == slices.Sort(want)
+}
+
+// sdiffLawEdit is the seeded edit for the reach law: both revisions
+// and the handle whose digest the new one edits. "" when the tables
+// hold no law with two more declarations to reach through.
+func sdiffLawEdit(t Tables, pick int) (Tables, Tables, string) {
+	let deep = sdiffDeepTargets(t)
+	if deep.Len() > 0 {
+		let changed = deep[slot(pick, deep.Len())]
+		return (t, sdiffEditDigest(t, changed), changed)
+	}
+	for p in t.Packages {
+		let mut lawHandle = ""
+		let mut funcs = []string{}
+		for d in p.Decls {
+			if d.Kind == "law" && lawHandle == "" {
+				lawHandle = d.Handle
+			}
+			if d.Kind == "func" {
+				funcs = funcs.Append(d.Handle)
+			}
+		}
+		if lawHandle != "" && funcs.Len() >= 2 {
+			let withCalls = sdiffAddCall(sdiffAddCall(t, p.Path, lawHandle, funcs[0]), p.Path, funcs[0], funcs[1])
+			let changed = funcs[1]
+			return (withCalls, sdiffEditDigest(withCalls, changed), changed)
+		}
+	}
+	(t, t, "")
+}
+
+// sdiffDeepTargets is the declarations some law of t reaches by two
+// or more edges, in table order without repeats.
+func sdiffDeepTargets(t Tables) []string {
+	let (froms, tos) = sdiffEdgePairs(t)
+	let mut out = []string{}
+	for p in t.Packages {
+		for d in p.Decls {
+			if d.Kind == "law" {
+				let mut dist = Map[string, int]{}
+				dist[d.Handle] = 0
+				let mut frontier = []string{d.Handle}
+				for frontier.Len() > 0 {
+					let mut further = []string{}
+					for h in frontier {
+						for i, f in froms {
+							if f == h && maps.GetOr(dist, tos[i], -1) < 0 {
+								dist[tos[i]] = maps.GetOr(dist, h, 0) + 1
+								further = further.Append(tos[i])
+							}
+						}
+					}
+					frontier = further
+				}
+				for q in t.Packages {
+					for x in q.Decls {
+						if !isPosition(x.Handle) && x.Handle != d.Handle && maps.GetOr(dist, x.Handle, 0) >= 2 && !has(out, x.Handle) {
+							out = out.Append(x.Handle)
+						}
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// sdiffReachingLaws is the reference reach: by rounds over every
+// edge, the laws from which changed is reached.
+func sdiffReachingLaws(t Tables, changed string) []string {
+	let (froms, tos) = sdiffEdgePairs(t)
+	let mut seen = Map[string, bool]{}
+	seen[changed] = true
+	let mut grew = true
+	for grew {
+		grew = false
+		for i, f in froms {
+			if maps.GetOr(seen, tos[i], false) && !maps.GetOr(seen, f, false) {
+				seen[f] = true
+				grew = true
+			}
+		}
+	}
+	let mut out = []string{}
+	for p in t.Packages {
+		for d in p.Decls {
+			if d.Kind == "law" && maps.GetOr(seen, d.Handle, false) {
+				out = out.Append(d.Handle)
+			}
+		}
+	}
+	out
+}
+
+// sdiffLawChainHolds is whether an affected law's chain runs from
+// the law to its changed declaration over edges of t.
+func sdiffLawChainHolds(t Tables, l AffectedLaw) bool {
+	if l.Chain.Len() == 0 || l.Chain[0] != l.Handle || l.Chain[l.Chain.Len()-1] != l.Changed {
+		return false
+	}
+	let (froms, tos) = sdiffEdgePairs(t)
+	let mut ok = true
+	for i, h in l.Chain {
+		if i > 0 {
+			let mut edge = false
+			for k, f in froms {
+				if f == l.Chain[i-1] && tos[k] == h {
+					edge = true
+				}
+			}
+			ok = ok && edge
+		}
+	}
+	ok
+}
+
+// sdiffEditDigest is t with the digest of the declaration at handle
+// changed, its shape kept.
+func sdiffEditDigest(t Tables, handle string) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut decls = []Decl{}
+		for d in p.Decls {
+			if d.Handle == handle {
+				let digest = if d.Digest == "" { "edited" } else { d.Digest + "x" }
+				decls = decls.Append(Decl{..d, Digest: digest})
+			} else {
+				decls = decls.Append(d)
+			}
+		}
+		pkgs = pkgs.Append(Package{..p, Decls: decls})
+	}
+	Tables{..t, Packages: pkgs}
+}
+
+// sdiffAddCall is t with one call from -> to added to path's calls.
+func sdiffAddCall(t Tables, path string, from string, to string) Tables {
+	let mut pkgs = []Package{}
+	for p in t.Packages {
+		let mut calls = p.Calls
+		if p.Path == path {
+			calls = calls.Append(Call{From: from, To: to, File: p.Path + "/a.ergo", Line: 1, Column: 1, Brings: []string{}, Discharged: []string{}, Bound: []Binding{}, Raises: []string{}, Caught: []string{}})
+		}
+		pkgs = pkgs.Append(Package{..p, Calls: calls})
+	}
+	Tables{..t, Packages: pkgs}
+}

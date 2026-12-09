@@ -25,13 +25,13 @@ func Generated(seed int) Tables {
 		let mut decls = []Decl{}
 		for j, name in names {
 			if roll(seed, 100+i*10+j, 4) != 0 {
-				let d = Decl{Handle: path + "." + name, Kind: kinds[j], Name: lastPart(name), Package: path, Exported: roll(seed, 200+i*10+j, 2) == 0, File: path + "/a.ergo", Line: 1 + j, Column: 1}
+				let d = Decl{Handle: path + "." + name, Kind: kinds[j], Name: lastPart(name), Package: path, Exported: roll(seed, 200+i*10+j, 2) == 0, File: path + "/a.ergo", Line: 1 + j, Column: 1, Digest: "gd\(i)-\(j)", Shape: "gs-\(j)-\(kinds[j])"}
 				decls = decls.Append(d)
 				handles = handles.Append(d.Handle)
 			}
 		}
 		// A local with no handle is named by its position.
-		let local = Decl{Handle: positionOf(path+"/a.ergo", 20+i, 5), Kind: "local", Name: "v", Package: path, Exported: false, File: path + "/a.ergo", Line: 20 + i, Column: 5}
+		let local = Decl{Handle: positionOf(path+"/a.ergo", 20+i, 5), Kind: "local", Name: "v", Package: path, Exported: false, File: path + "/a.ergo", Line: 20 + i, Column: 5, Digest: "gdlocal-\(i)", Shape: "gslocal-\(i)"}
 		decls = decls.Append(local)
 		handles = handles.Append(local.Handle)
 		let complete = roll(seed, 300+i, 5) != 0
