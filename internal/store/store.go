@@ -40,6 +40,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -102,101 +103,114 @@ type Kind struct {
 	Live func(e Entry, h Heads) bool
 }
 
-// Kinds is the declared table of the store's kinds, in the order a root's
-// top-level names are claimed: every name of the root belongs to the first
-// kind that lists it, and a name no kind lists is "other".
-var Kinds = []Kind{
-	{
-		Name: "toolchain copy",
-		Size: "the copy's files and links, its work folder beside it (irc/toolchain/R/work/patched-K) and a gocache inside an old copy, not the release they link to",
-		Rule: "a shared IR compiler (irc/toolchain/R/patched-K) is live when a live head's lock ports its manifest's patch; a copy in the old root (toolchain/R/patched-K, baselink-K) never is: no tool reads that root since 6f7a16494",
-		List: listToolchainCopies,
-		Live: func(e Entry, h Heads) bool { return e.Meta != "" && h.Patches[e.Meta] },
-	},
-	{
-		Name: "std snapshot",
-		Size: "one inode once: a snapshot shared by several tools (std/content) counts once, with every name that links it",
-		Rule: "live when one of its names is under std/TAG of a live head's tool (Tag); a name in the old flat layout (std/KEY.snap) never is: no tool reads it",
-		List: listStdSnapshots,
-		Live: func(e Entry, h Heads) bool {
-			for _, p := range e.Paths {
-				if tag := filepath.Base(filepath.Dir(p)); tag != "std" && tag != "content" && h.Tags[tag] {
-					return true
-				}
-			}
-			return false
-		},
-	},
-	{
-		Name: "build output",
-		Size: "the published module's files (modules/KEY)",
-		Rule: "live when its manifest's compiler is a live head's identity",
-		List: listModules,
-		Live: func(e Entry, h Heads) bool { return h.Identities[e.Meta] },
-	},
-	{
-		Name: "go build step",
-		Size: "each file of go/plans, go/actions and go/blobs",
-		Rule: "never live: an action keyed on its inputs that a build misses is compiled again, and the build's answer is the same",
-		List: listFiles("go/plans", "go/actions", "go/blobs"),
-		Live: func(Entry, Heads) bool { return false },
-	},
-	{
-		Name: "lint copies",
-		Size: "each module's file of lint copies (lint/NAME)",
-		Rule: "never live: a lint that misses an entry reads the package's trees again, and its answer is the same",
-		List: listFiles("lint"),
-		Live: func(Entry, Heads) bool { return false },
-	},
-	{
-		Name: "residue answers",
-		Size: "each repository's file of the tree rules' answers (residue/NAME)",
-		Rule: "never live: a run that misses an answer runs the rule again, and its answer is the same",
-		List: listFiles("residue"),
-		Live: func(Entry, Heads) bool { return false },
-	},
-	{
-		Name: "toolchain release",
-		Size: "the release tree (toolchain/R/release)",
-		Rule: "live when a live head's lock ports the release",
-		List: listReleases,
-		Live: func(e Entry, h Heads) bool { return h.Releases[e.Meta] },
-	},
-	{
-		Name: "proof",
-		Size: "the laws folder, every verdict file of it",
-		Rule: "always live: the writer's identity is hashed into the verdict's name, so no head can be ruled out; the count cap (build's lawCap) bounds them",
-		List: listTop("laws"),
-		Live: func(Entry, Heads) bool { return true },
-	},
-	{
-		Name: "verdict",
-		Size: "each top-level folder or file of results, warm, foreignkeys, seed and fix",
-		Rule: "always live: bounded by the emission trim's age pass, which knows their use marks",
-		List: listTop("results", "warm", "foreignkeys", "seed", "fix"),
-		Live: func(Entry, Heads) bool { return true },
-	},
-	{
-		Name: "download",
-		Size: "the folder (gomod-examples, opentui, toolchain/pins, toolchain/probe-K)",
-		Rule: "always live: a miss needs the network",
-		List: listDownloads,
-		Live: func(Entry, Heads) bool { return true },
-	},
-	{
-		Name: "obs object",
-		Size: "the object's folder (obs/ID: its header and its segments file)",
-		Rule: "never live: recordings, experiments and stops go least recently used first under the cap; an object an experiment cites is to be held while the experiment is (BENCH-NATIVE, with the first exp_ object)",
-		List: listTop("obs"),
-		Live: func(Entry, Heads) bool { return false },
-	},
-	{
-		Name: headKind,
-		Size: "each record of heads",
-		Rule: "live while its head is (LoadHeads): a process holds it, or its executable is the file it recorded",
-		List: listTop("heads"),
-		Live: func(e Entry, h Heads) bool { return !h.dead[e.Paths[0]] },
-	},
+var (
+	kindsOnce  sync.Once
+	kindsTable []Kind
+)
+
+// Kinds returns the declared table of the store's kinds, in the order a
+// root's top-level names are claimed: every name of the root belongs to the
+// first kind that lists it, and a name no kind lists is "other". It is
+// built on its first use, never at start (docs/tooling.md, "Process
+// start"): each kind's List is a closure, and the table allocated 432 B in
+// `ergo version`'s init (ERGO-STARTUP-2).
+func Kinds() []Kind {
+	kindsOnce.Do(func() {
+		kindsTable = []Kind{
+			{
+				Name: "toolchain copy",
+				Size: "the copy's files and links, its work folder beside it (irc/toolchain/R/work/patched-K) and a gocache inside an old copy, not the release they link to",
+				Rule: "a shared IR compiler (irc/toolchain/R/patched-K) is live when a live head's lock ports its manifest's patch; a copy in the old root (toolchain/R/patched-K, baselink-K) never is: no tool reads that root since 6f7a16494",
+				List: listToolchainCopies,
+				Live: func(e Entry, h Heads) bool { return e.Meta != "" && h.Patches[e.Meta] },
+			},
+			{
+				Name: "std snapshot",
+				Size: "one inode once: a snapshot shared by several tools (std/content) counts once, with every name that links it",
+				Rule: "live when one of its names is under std/TAG of a live head's tool (Tag); a name in the old flat layout (std/KEY.snap) never is: no tool reads it",
+				List: listStdSnapshots,
+				Live: func(e Entry, h Heads) bool {
+					for _, p := range e.Paths {
+						if tag := filepath.Base(filepath.Dir(p)); tag != "std" && tag != "content" && h.Tags[tag] {
+							return true
+						}
+					}
+					return false
+				},
+			},
+			{
+				Name: "build output",
+				Size: "the published module's files (modules/KEY)",
+				Rule: "live when its manifest's compiler is a live head's identity",
+				List: listModules,
+				Live: func(e Entry, h Heads) bool { return h.Identities[e.Meta] },
+			},
+			{
+				Name: "go build step",
+				Size: "each file of go/plans, go/actions and go/blobs",
+				Rule: "never live: an action keyed on its inputs that a build misses is compiled again, and the build's answer is the same",
+				List: listFiles("go/plans", "go/actions", "go/blobs"),
+				Live: func(Entry, Heads) bool { return false },
+			},
+			{
+				Name: "lint copies",
+				Size: "each module's file of lint copies (lint/NAME)",
+				Rule: "never live: a lint that misses an entry reads the package's trees again, and its answer is the same",
+				List: listFiles("lint"),
+				Live: func(Entry, Heads) bool { return false },
+			},
+			{
+				Name: "residue answers",
+				Size: "each repository's file of the tree rules' answers (residue/NAME)",
+				Rule: "never live: a run that misses an answer runs the rule again, and its answer is the same",
+				List: listFiles("residue"),
+				Live: func(Entry, Heads) bool { return false },
+			},
+			{
+				Name: "toolchain release",
+				Size: "the release tree (toolchain/R/release)",
+				Rule: "live when a live head's lock ports the release",
+				List: listReleases,
+				Live: func(e Entry, h Heads) bool { return h.Releases[e.Meta] },
+			},
+			{
+				Name: "proof",
+				Size: "the laws folder, every verdict file of it",
+				Rule: "always live: the writer's identity is hashed into the verdict's name, so no head can be ruled out; the count cap (build's lawCap) bounds them",
+				List: listTop("laws"),
+				Live: func(Entry, Heads) bool { return true },
+			},
+			{
+				Name: "verdict",
+				Size: "each top-level folder or file of results, warm, foreignkeys, seed and fix",
+				Rule: "always live: bounded by the emission trim's age pass, which knows their use marks",
+				List: listTop("results", "warm", "foreignkeys", "seed", "fix"),
+				Live: func(Entry, Heads) bool { return true },
+			},
+			{
+				Name: "download",
+				Size: "the folder (gomod-examples, opentui, toolchain/pins, toolchain/probe-K)",
+				Rule: "always live: a miss needs the network",
+				List: listDownloads,
+				Live: func(Entry, Heads) bool { return true },
+			},
+			{
+				Name: "obs object",
+				Size: "the object's folder (obs/ID: its header and its segments file)",
+				Rule: "never live: recordings, experiments and stops go least recently used first under the cap; an object an experiment cites is to be held while the experiment is (BENCH-NATIVE, with the first exp_ object)",
+				List: listTop("obs"),
+				Live: func(Entry, Heads) bool { return false },
+			},
+			{
+				Name: headKind,
+				Size: "each record of heads",
+				Rule: "live while its head is (LoadHeads): a process holds it, or its executable is the file it recorded",
+				List: listTop("heads"),
+				Live: func(e Entry, h Heads) bool { return !h.dead[e.Paths[0]] },
+			},
+		}
+	})
+	return kindsTable
 }
 
 // otherKind is the kind of every name no declared kind lists (staging,
@@ -262,7 +276,7 @@ func Measure(root string, h Heads) []Entry {
 	w := &walker{root: root, inodes: map[inodeKey]bool{}}
 	claimed := map[string]bool{}
 	var all []Entry
-	for _, k := range Kinds {
+	for _, k := range Kinds() {
 		for _, e := range k.List(w) {
 			e.Kind = k.Name
 			e.Live = k.Live(e, h)

@@ -3,8 +3,6 @@ package v1
 import (
 	"runtime"
 	"strconv"
-
-	"github.com/cevr/ergo/runtime/rt"
 )
 
 // AllocsPerRun is std testing's AllocCounter.PerRun (MX-P3 F6): the mean
@@ -18,18 +16,22 @@ import (
 // other task while it counts. Only the test's ambient makes the counter
 // (std testing.NewAllocCounter). A runs below 1 is a defect.
 //
+// f takes no task: it runs on the caller's task, in the environment of
+// the Ergo call (the lowering's captured environment), so the counter
+// adds no adapter or environment copy per call to the count.
+//
 //ergo:wait none
-func AllocsPerRun(t *rt.Task, runs int, f func(*rt.Task)) int {
+func AllocsPerRun(runs int, f func()) int {
 	if runs < 1 {
 		panic("testing.AllocCounter.PerRun: runs " + strconv.Itoa(runs) + " is below 1")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	f(t)
+	f()
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	before := ms.Mallocs
 	for range runs {
-		f(t)
+		f()
 	}
 	runtime.ReadMemStats(&ms)
 	return int((ms.Mallocs - before) / uint64(runs))

@@ -1790,7 +1790,7 @@ func isRPCReservedParam(name string) bool {
 }
 
 func hubTakenNames(specs SpecTable, ops OpTable, sid uint32, name string) bool {
-	let fixed = []string{"Request", "Op", "Reply", "Failure", "Outcome", "Done", "Rejected", "Values", "Given", "OutcomeOf", "Client", "NewClient", "ClientInForce", "CheckedClient", "NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "Call", "CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked", "valueOf", "NoFailure"}
+	let fixed = []string{"Request", "Op", "Reply", "Failure", "Outcome", "Done", "Rejected", "Values", "Given", "OutcomeOf", "Client", "NewClient", "ClientInForce", "CheckedClient", "NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "ReplySchema", "FailureSchema", "ReplyFitsItsSchema", "tagObject", "fitsJSON", "Call", "CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked", "valueOf", "NoFailure"}
 	for n in fixed {
 		if n == name {
 			return true

@@ -16,13 +16,13 @@ import option
 type R2 {
 	// Creates an R2 bucket in the account and selected jurisdiction, with an
 	// optional location hint and default storage class.
-	CreateBucket(r CreateBucketRequest) CreateBucketResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	CreateBucket(r CreateBucketRequest) CreateBucketResponse fails cf.CallFailed | http.RequestFailed,
 	// Gets properties of an existing R2 bucket.
-	GetBucket(r GetBucketRequest) GetBucketResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	GetBucket(r GetBucketRequest) GetBucketResponse fails cf.CallFailed | http.RequestFailed,
 	// Deletes an empty R2 bucket and its configuration.
-	DeleteBucket(r DeleteBucketRequest) DeleteBucketResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	DeleteBucket(r DeleteBucketRequest) DeleteBucketResponse fails cf.CallFailed | http.RequestFailed,
 	// Lists a page of R2 buckets in the account and selected jurisdiction.
-	ListBuckets(r ListBucketsRequest) ListBucketsResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	ListBuckets(r ListBucketsRequest) ListBucketsResponse fails cf.CallFailed | http.RequestFailed,
 
 	// GetBucketIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law GetBucketIsRepeatable(accountId string, bucketName string) {
@@ -84,7 +84,7 @@ type CreateBucketResponse {
 }
 
 // CreateBucket sends r: POST /accounts/{account_id}/r2/buckets.
-func CreateBucket(a Api, r CreateBucketRequest) CreateBucketResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func CreateBucket(a Api, r CreateBucketRequest) CreateBucketResponse fails cf.CallFailed | http.RequestFailed {
 	let q = []http.Field{}
 	let mut h = []http.Field{}
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsCreateRequestCfR2JurisdictionWire)
@@ -146,7 +146,7 @@ type GetBucketResponse {
 }
 
 // GetBucket sends r: GET /accounts/{account_id}/r2/buckets/{bucket_name}.
-func GetBucket(a Api, r GetBucketRequest) GetBucketResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func GetBucket(a Api, r GetBucketRequest) GetBucketResponse fails cf.CallFailed | http.RequestFailed {
 	let q = []http.Field{}
 	let mut h = []http.Field{}
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsGetRequestCfR2JurisdictionWire)
@@ -195,7 +195,7 @@ type DeleteBucketResponse {
 
 // DeleteBucket sends r: DELETE
 // /accounts/{account_id}/r2/buckets/{bucket_name}.
-func DeleteBucket(a Api, r DeleteBucketRequest) DeleteBucketResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func DeleteBucket(a Api, r DeleteBucketRequest) DeleteBucketResponse fails cf.CallFailed | http.RequestFailed {
 	let q = []http.Field{}
 	let mut h = []http.Field{}
 	h = cf.PutBy(h, "cf-r2-jurisdiction", r.Jurisdiction, bucketsDeleteRequestCfR2JurisdictionWire)
@@ -249,7 +249,7 @@ type ListBucketsResponse {
 }
 
 // ListBuckets sends r: GET /accounts/{account_id}/r2/buckets.
-func ListBuckets(a Api, r ListBucketsRequest) ListBucketsResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func ListBuckets(a Api, r ListBucketsRequest) ListBucketsResponse fails cf.CallFailed | http.RequestFailed {
 	let mut q = []http.Field{}
 	let mut h = []http.Field{}
 	q = cf.PutText(q, "cursor", r.Cursor)

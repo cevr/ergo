@@ -346,13 +346,19 @@ type engine struct {
 	// by suite name, built the first time one is needed (plainBinary).
 	plainMu sync.Mutex
 	plain   map[string]*plainBuild
-	// base are the named tests' runs on the unmutated tree (phase A,
-	// judge.go), builds the first time each build took on this run.
-	base    map[string]*covTest
-	buildMu sync.Mutex
-	builds  map[string]float64
-	workers []*worker
-	schema  *schemaTree
+	// base are the named tests' runs with no mutant (phase A, judge.go),
+	// builds the first time each build took on this run.
+	base map[string]*covTest
+	// plainBase are the tests of base that ran on the unmutated tree; the
+	// others' times come from the schemata tree's run with no mutant
+	// enabled (prepareSchemata), the same program, which judges the rows
+	// the tree holds. A row on the isolated path still runs its tests'
+	// baselines on the unmutated tree first (judgeAll).
+	plainBase map[string]bool
+	buildMu   sync.Mutex
+	builds    map[string]float64
+	workers   []*worker
+	schema    *schemaTree
 }
 
 type plainBuild struct {
@@ -1136,6 +1142,23 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 		argv = append(argv, expand(w, bin, root, test))
 	}
 	return argv, root, env
+}
+
+// rowArgv is argv for the run that judges a row (its mutant enabled, on
+// the schemata tree or its own copy): a Go suite's test binary stops at
+// its first failing test or subtest (-test.failfast), since one failure
+// is the whole verdict "killed"; a killer that walks hundreds of corpus
+// folders as subtests otherwise walks the rest after it (MUTANTS-ROW-RUN-
+// STOPS-AT-ITS-FIRST-FAILURE: 868 s for one row). A run that passes runs
+// every test as before, and the first test still prints its start line,
+// so outcome.started is unchanged. The baselines keep the whole run:
+// their time sets the deadline and their trace the reached sites.
+func (e *engine) rowArgv(s *Suite, root, bin, test string, deadline time.Duration) ([]string, string, []string) {
+	argv, cwd, env := e.argv(s, root, bin, test, deadline)
+	if s.Package != "" {
+		argv = append(argv, "-test.failfast")
+	}
+	return argv, cwd, env
 }
 
 // splitID splits a killer id SUITE:TEST into its suite and its test. A note

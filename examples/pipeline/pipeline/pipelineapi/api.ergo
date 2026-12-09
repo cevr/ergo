@@ -1,4 +1,5 @@
 import json
+import jsonschema
 import rpc
 import scope
 import sync
@@ -86,6 +87,43 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case RunOfOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case SubmitOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"position\":{\"type\":\"integer\"}},\"required\":[\"command\",\"position\"],\"description\":\"Receipt is the answer to a command that was taken: the command's ID, and the position of the record of the context's log that keeps it.\"}")
+	case CancelOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"position\":{\"type\":\"integer\"}},\"required\":[\"command\",\"position\"],\"description\":\"Receipt is the answer to a command that was taken: the command's ID, and the position of the record of the context's log that keeps it.\"}")
+	case RetryOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"position\":{\"type\":\"integer\"}},\"required\":[\"command\",\"position\"],\"description\":\"Receipt is the answer to a command that was taken: the command's ID, and the position of the record of the context's log that keeps it.\"}")
+	case BoardOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"queued\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"running\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"failing\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"passed\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"stopped\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"queued\",\"running\",\"failing\",\"passed\",\"stopped\"],\"description\":\"View is the board. Each run is in one column.\"}")
+	case RunOfOp:
+		json.Literal("{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unsubmitted\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Queued\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"stages\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Running\"},\"stages\":{\"type\":\"integer\"},\"next\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"stages\",\"next\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failing\"},\"stages\":{\"type\":\"integer\"},\"stage\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"stages\",\"stage\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Done\"},\"outcome\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Passed\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"GaveUp\"},\"stage\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"stage\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Cancelled\"},\"why\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"why\"]}],\"description\":\"Outcome is how a run ended.\"}},\"required\":[\"_tag\",\"outcome\"]}],\"description\":\"Run is where one run is:  Unsubmitted  no command reached it yet Queued       it waits for the runner; Stages is its length Running      the runner works on stage Next (0 is the first) Failing      stage Stage failed; a retry or a give-up comes next Done         it ended, with an Outcome\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case BadLength:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadLength\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"stages\"],\"description\":\"BadLength: a run has 1 to 9 stages.\"}")
+	case Closed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Closed\"},\"status\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"status\"],\"description\":\"Closed: the run has ended; it takes no command.\"}")
+	case NoSuchRun:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSuchRun\"},\"run\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"run\"],\"description\":\"NoSuchRun: no run has the name.\"}")
+	case Unavailable:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unavailable\"}},\"required\":[\"_tag\"],\"description\":\"Unavailable: the context does not run (it stopped).\"}")
+	case WrongStage:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"WrongStage\"},\"expected\":{\"type\":\"integer\"},\"got\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"expected\",\"got\"],\"description\":\"WrongStage: the command names a stage the run is not at.\"}")
+	case WrongState:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"WrongState\"},\"status\":{\"type\":\"string\"},\"command\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"status\",\"command\"],\"description\":\"WrongState: the run is not in a state that takes the command. Status names the state, Command the command.\"}")
 	}
 }
 
@@ -570,4 +608,61 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case SubmitReply as reply:
+			fitsJSON(ReplySchema(SubmitOp), json.Literal(rpc.Encode(reply.Value)))
+		case CancelReply as reply:
+			fitsJSON(ReplySchema(CancelOp), json.Literal(rpc.Encode(reply.Value)))
+		case RetryReply as reply:
+			fitsJSON(ReplySchema(RetryOp), json.Literal(rpc.Encode(reply.Value)))
+		case BoardReply as reply:
+			fitsJSON(ReplySchema(BoardOp), json.Literal(rpc.Encode(reply.Value)))
+		case RunOfReply as reply:
+			fitsJSON(ReplySchema(RunOfOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadLength as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadLength", json.Literal(rpc.Encode(failure.E))))
+		case Closed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Closed", json.Literal(rpc.Encode(failure.E))))
+		case NoSuchRun as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSuchRun", json.Literal(rpc.Encode(failure.E))))
+		case Unavailable as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unavailable", json.Literal(rpc.Encode(failure.E))))
+		case WrongStage as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("WrongStage", json.Literal(rpc.Encode(failure.E))))
+		case WrongState as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("WrongState", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }

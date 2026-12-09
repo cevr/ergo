@@ -391,7 +391,7 @@ type Breaker machine[State, Signal] {
     Model-checked by `models/host` (`"proved in this scope"`).
 
 17. **Durable actors.** A durable actor keeps its committed transitions externally and recovers state by replaying signals with its pure step.
-    1. **Hooks.** `actor.StartDurable(m, capacity, sink, recover, save)` runs `recover()` on start (`Some{s}` or initial state) and `save(prev, next, sig)` before committing `Enter`/`Stay`/`Emit`; `save` failure defects with `ActorSaveDefect` without committing.
+    1. **Hooks.** `actor.StartDurable(m, capacity, sink, recover, save)` runs `recover()` on start (`Some{s}` or initial state) and `save(prev, next, sig)` before committing `Enter`/`Stay`/`Emit`; `save` failure defects with `ActorSaveDefect` without committing. A reply a live durable step gives (`actor.Respond`, `actor.Fail`, or an answer to a reply it deferred) leaves only after that step's `save` returned, before the commit; when the step fails, defects or its `save` fails, the caller gets `NoReply` (the output gate, runtime/v1 `ActorHeld`; models/durable `RepliedIsSaved`).
     2. **Journal.** `journal.Journal[S, E]` (`Append`, `Snapshot`, `Load`, `Stale` on CAS mismatch); `journal.Start` replays `Log` (`Diverged{At}` on mismatch) and snapshots every `every` saves; providers `journal/memory` and `journal/file`.
     3. **Pure step.** Replay determinism is enforced statically by empty rows on `step`.
     4. **Dropped signals.** Stale timers/work from an ended entry are dropped before `save`.

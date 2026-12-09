@@ -1,3 +1,4 @@
+import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/eval
 import compiler/testexec
@@ -224,7 +225,7 @@ func envListToMap(environ []string) Map[string, string] {
 }
 
 // RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); a package the evaluator does not decide is refused (exit 2), never given a verdict.
-func RunTestExec(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseTestOptions(args) catch {
 	case FlagError as fe:
 		emitTestError(hasJSONFlag(args), fe.Code, fe.Message)
@@ -239,15 +240,10 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		return 0
 	}
 	// The self-hosted CLI carries no standard library of its own: it reads
-	// ERGO_STD, else the std above the work directory; with neither, every
-	// method of a builtin is unknown, so a failed check refuses.
-	let stdEnv = match envListToMap(environ).Get("ERGO_STD") {
-	case option.Some{dir}:
-		dir
-	case option.None:
-		""
-	}
-	let stdDir = resolveStdDir(stdEnv, workDir, workDir)
+	// ERGO_STD, else the std installed beside it, else the marked std above
+	// the work directory (stdroot.Find); with none, every method of a
+	// builtin is unknown, so a failed check refuses.
+	let stdDir = stdroot.Find("", envListToMap(environ), exe, workDir, workDir)
 
 	let effTargets = if opts.Paths.Len() == 0 {
 		[]string{driver.ResolveTargetDefault(workDir)}
@@ -317,6 +313,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		JobsSet:   true,
 		Seed:      opts.Seed,
 		StdDir:    stdDir,
+		SelfExe:   exe,
 		EvalSteps: 0,
 		EvalBytes: 0,
 		Help:      false,
@@ -344,7 +341,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 
 	if !checkRep.Checked {
 		if stdDir == "" {
-			emitTestError(opts.Json, 2, workDir+": refused: the check failed with no standard library above it; set ERGO_STD to its directory")
+			emitTestError(opts.Json, 2, workDir+": refused: the check failed with "+stdroot.Missing(exe))
 			return 2
 		}
 		if opts.Json {
@@ -609,7 +606,7 @@ func runTestIn(mem fstest.Memory, args []string) (int, string, string) {
 		io.Stdout: out,
 		io.Stderr: errs,
 	} {
-		RunTestExec(args, "/ws", []string{})
+		RunTestExec(args, "/ws", []string{}, "")
 	}
 	(code, out.Text(), errs.Text())
 }

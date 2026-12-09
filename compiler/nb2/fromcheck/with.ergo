@@ -1,0 +1,154 @@
+import compiler/check/bind
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Context values (rows.md, Context 9 and 10). A Context[R] value is the
+// providers of the capability row R, built. fromcheck holds it as the
+// bundle an instance of a row parameter takes: a tuple (rowArg) of the
+// capabilities' values, in R's order. A context converted to a
+// Context[R] builds the same bundle once, there; a with of the value
+// installs each field under its capability's key for its block (the Go
+// route's snapshot and closure, without an environment to copy: each
+// field is the provider itself).
+
+// isCtxBundle is whether t is a Context[R] value's type: a row bundle
+// whose fields are all capabilities.
+func isCtxBundle(pb mut Pb, t int) bool {
+	if t < 0 {
+		return false
+	}
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KTuple || !strings.HasPrefix(tt.Key, "row{") {
+		return false
+	}
+	for f in tt.Fields {
+		if pb.tab.Types[f.T].Kind != mir.KCap {
+			return false
+		}
+	}
+	true
+}
+
+// ctxKey is the capability key a Context bundle's field type names, ""
+// for a field that is no capability.
+func ctxKey(pb mut Pb, t int) string {
+	let key = pb.tab.Types[t].Key
+	if !strings.HasPrefix(key, "cap:") {
+		return ""
+	}
+	key[4:key.Len()]
+}
+
+// ctxBodyValue builds a context's body (a literal's entries, or a named
+// context's of file) as a Context[R] value of type want: each provider
+// is built once, now, and the value is the bundle of the capabilities
+// of want's row, in its order (rows.md, Context 10).
+func ctxBodyValue(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool, file int, want int) int fails Refused {
+	if !isCtxBundle(pb, want) {
+		return refuse("context: a context literal stands only after let x =, as a with operand, or where a Context[Row] is expected")
+	}
+	let saved = fb.caps
+	let sf = fb.file
+	fb.file = file
+	provideAll(pb, fb, body, named) catch { case Refused as e: return e }
+	fb.file = sf
+	let mut xs = []int{}
+	for f in pb.tab.Types[want].Fields {
+		let key = ctxKey(pb, f.T)
+		if key == "" {
+			return refuse("context: a Context value of the non-capability \(pb.tab.Types[f.T].Name)")
+		}
+		match fb.caps.Get(key) {
+		case option.Some as l:
+			xs = xs.Append(l.Value)
+		case option.None:
+			return refuse("context: a Context value of \(key), which the context does not bind")
+		}
+	}
+	fb.caps = saved
+	let d = newLocal(fb, want)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+// contextValue builds a context literal where a Context[R] value of type
+// want is expected (rows.md, Context 10).
+func contextValue(pb mut Pb, fb mut Fb, cl syntax.ContextLit, want int) int fails Refused {
+	if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
+		return refuse("context: a context literal with a header")
+	}
+	try ctxBodyValue(pb, fb, cl.Body, false, fb.file, want)
+}
+
+// localContextLit is the literal of the local context a name denotes
+// ("let w = context { … }"), none for any other name: a named context of
+// the package, a let with a written type (a Context[R] conversion), or a
+// name no let of a body binds (rows.md, Context 9).
+func localContextLit(pb mut Pb, fb mut Fb, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let d = try typedOf(pb, fb)
+	match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, a)) {
+	case bind.Declared as dd:
+		match dense.Unpack(bind.ParentOf(d.K.Ps, dd.At)) {
+		case option.Some as up:
+			let (f, row) = bind.RowOf(d.K.Ps, up.Value)
+			let q = d.K.Parsed[f]
+			match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
+			case syntax.VarSpec as sp:
+				if sp.Type != dense.NoID[syntax.Node]() {
+					return option.None
+				}
+				match dense.Unpack(sp.Value) {
+				case option.Some as v:
+					if syntax.KindOf(q.Tree, v.Value) == syntax.KContextLit {
+						return option.Some{v.Value}
+					}
+					return option.None
+				case option.None:
+					return option.None
+				}
+			case _:
+				return option.None
+			}
+		case option.None:
+			return option.None
+		}
+	case _:
+		return option.None
+	}
+}
+
+// namedContextValue is the package's named context name built as a
+// Context[R] value of type want, none for a name that is no context of
+// the package (rows.md, Context 10).
+func namedContextValue(pb mut Pb, fb mut Fb, name string, want int) option.Option[int] fails Refused {
+	let (file, cd) = namedContext(pb, fb, name) catch {
+	case Refused:
+		return option.None
+	}
+	if dense.Unpack(cd.Fails) != option.None {
+		return option.None
+	}
+	option.Some{try ctxBodyValue(pb, fb, cd.Body, true, file, want)}
+}
+
+// installContext is a with of a Context[R] value: each field of v bound
+// under its capability's key for the block, whose value is the call's
+// (rows.md, Context 10).
+func installContext(pb mut Pb, fb mut Fb, v int, t int, block dense.ID[syntax.Node], want int) int fails Refused {
+	let saved = fb.caps
+	for i, f in pb.tab.Types[t].Fields {
+		let key = ctxKey(pb, f.T)
+		if key == "" {
+			return refuse("with: a Context value of the non-capability \(pb.tab.Types[f.T].Name)")
+		}
+		let l = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, l, v, i, -1))
+		fb.caps = fb.caps.Put(key, l)
+	}
+	let r = try valueOf(pb, fb, block, want)
+	fb.caps = saved
+	r
+}

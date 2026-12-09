@@ -21,6 +21,7 @@ import option
 import os
 import strings
 import sync
+import time
 
 // DirectProvider defines the direct-path identity, official endpoint policy, and pinned-account contract.
 type DirectProvider {
@@ -604,7 +605,7 @@ func BuildDirectConfig(c DirectClient, spec DirectLoopRunSpec) direct.DirectConf
 }
 
 // RunDirectAgentTurn runs the Atlas native direct agent loop backed by DirectClient.
-func RunDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, initTools tools.ToolState, steers queue.ThreadQueue) direct.DirectLoopResult fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func RunDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, initTools tools.ToolState, steers queue.ThreadQueue) direct.DirectLoopResult fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	try requireDirectPathDriver(c.policy.Driver)
 	try requireOfficialGate(c.policy.Driver, c.gate)
 	try tryAcquireClientTurn(c)
@@ -736,6 +737,7 @@ func failedTurnMetered() bool {
 		exec.Runner:      script,
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: kport,
+		time.Clock:       direct.NewStepClock(int64(0), int64(100)),
 	} {
 		let _ = RunAdmittedDirectAgentTurn(client, store, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 4}, 1000), queue.NewQueue("th-root")) catch {
 		case DirectProviderError:
@@ -797,6 +799,7 @@ func admittedTurnTTL() string {
 		exec.Runner:      script,
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: kport,
+		time.Clock:       direct.NewStepClock(int64(0), int64(100)),
 	} {
 		let _ = RunAdmittedDirectAgentTurn(client, store, runSpec, PoolStateSnapshot{Registry: lawRegistry(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth"), Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 4}, 1000), queue.NewQueue("th-root")) catch {
 		case DirectProviderError:
@@ -841,7 +844,7 @@ func orchestratorOf(tc tools.ToolContext) string {
 }
 
 // RunAdmittedDirectAgentTurn performs pinned pool admission, runs RunDirectAgentTurn, settles pool spend or holds, and records the run's meter lines in store, a failed run's too (its failed turn unreported), so no caller can leave a turn unmetered.
-func RunAdmittedDirectAgentTurn(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func RunAdmittedDirectAgentTurn(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let choice = SessionCacheChoice(store, c.cache, string(spec.SessionID)) catch {
 	case memory.StoreFailed as f:
 		CacheChoice{TTL: c.cache.DefaultTTL, CostPermille: 0, Gaps: 0, Why: "the ledger's gaps cannot be read (\(f.Reason)): the declared default"}
@@ -852,7 +855,7 @@ func RunAdmittedDirectAgentTurn(c DirectClient, store memory.Store, spec DirectL
 // ClientCache is c asking for choice's cache lifetime.
 func ClientCache(c DirectClient, choice CacheChoice) DirectClient { DirectClient{..c, cache: WithTTL(c.cache, choice.TTL)} }
 
-func runAdmitted(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func runAdmitted(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let adm = try AdmitPinnedSessionTurn(PinnedAdmissionSpec{
 		ThreadID:         spec.ThreadID,
 		StartID:          string(spec.ThreadID) + "-" + string(spec.SessionID),
@@ -1315,6 +1318,7 @@ func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string,
 		exec.Runner:      script,
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: kport,
+		time.Clock:       direct.NewStepClock(int64(0), int64(100)),
 	} {
 		RunAdmittedDirectAgentTurn(client, store, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, initTools, queue.NewQueue("th-root")) catch {
 		case DirectProviderError:

@@ -2712,7 +2712,7 @@
       "to": "\"INSERT INTO meter_lines (seq, unit, session, entry_json) SELECT ?, ?, ?, ? WHERE 0\"",
       "rule": "The SQLite store keeps every meter line in its projection, so a report after a restart is the in-memory store's.",
       "killers": [
-        "modules/atlas/sqlite:law:PersistenceChecks.MeterReportSurvivesReopen"
+        "modules/atlas/meter:law:persistChecks.MeterReportSurvivesReopen"
       ]
     },
     {
@@ -2724,7 +2724,7 @@
       "to": "memory.State{..s, MeterSessions: s.MeterSessions.Put(session, memory.MeterIndexOf(memory.InitialState(), session))}",
       "rule": "SQLite numbers a meter line against its session's index inside the command's own transaction, so two writers never share a turn number.",
       "killers": [
-        "modules/atlas/sqlite:law:PersistenceChecks.MeterTwoWritersNumberTurnsOnce"
+        "modules/atlas/meter:law:persistChecks.MeterTwoWritersNumberTurnsOnce"
       ]
     },
     {
@@ -4850,6 +4850,30 @@
       },
       "killers": [
         "modules/atlas/automations:law:Automations.SettledNoticesGatherAtMostOncePerMinute"
+      ]
+    },
+    {
+      "name": "atlas-direct-prefix-mutates-subagent-system",
+      "origin": "ATLAS-DIRECT-FROZEN-PREFIX",
+      "file": "modules/atlas/direct/prefix.ergo",
+      "decl": "SubagentRequest",
+      "from": "\tChildRequest{Prefix: parent, Prompt: rolePrompt}\n",
+      "to": "\tChildRequest{Prefix: SessionPrefix{..parent, SystemText: parent.SystemText + \" (subagent)\"}, Prompt: rolePrompt}\n",
+      "rule": "A subagent session inherits the parent's exact frozen system text and tools; its role prompt is a message, never a change of the cached prefix.",
+      "killers": [
+        "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
+      ]
+    },
+    {
+      "name": "atlas-direct-prefix-fake-clock",
+      "origin": "ATLAS-DIRECT-FROZEN-PREFIX",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "\t\tlet turnNow = TurnNowMs()\n",
+      "to": "\t\tlet turnNow = int64(initTools.NowMs) + int64(st.Turns*100)\n",
+      "rule": "Each turn's stamp is one read of the session clock, so TurnAtMs records real elapsed gaps; a synthetic per-turn step from the tool state erases them.",
+      "killers": [
+        "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
       ]
     },
     {

@@ -843,6 +843,40 @@
     {"name":"lint-sem-unused-declaration-func","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckUnusedDeclaration","from":"\t\t\t\t\tlet pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))\n\t\t\t\t\tif pi >= 0 && pi < pTotal && !usedElsewhere[pi] {\n","to":"\t\t\t\t\tlet pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))\n\t\t\t\t\tif pi >= 0 && pi < pTotal && usedElsewhere[pi] {\n","rule":"CheckUnusedDeclaration flags unreferenced unexported top-level functions while sparing used ones (killed only by SemanticRuleUnusedDeclaration).","killers":["compiler/lint:SemanticRuleUnusedDeclaration"]},
     {"name":"lint-sem-silent-catch-trace-check","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckSilentCatch","from":"\t\t\t\t\tif catchArmReadsFailure(f.Parsed, fIdx, typed, arm) {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n\t\t\t\t\tif catchArmLeavesTrace(&sc, g, uIdx, fIdx, typed, f.Parsed, arm) {\n","to":"\t\t\t\t\tif !catchArmReadsFailure(f.Parsed, fIdx, typed, arm) {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n\t\t\t\t\tif catchArmLeavesTrace(&sc, g, uIdx, fIdx, typed, f.Parsed, arm) {\n","rule":"CheckSilentCatch flags catch arms that do not read the failure and spares arms that read it (killed only by SemanticRuleSilentCatch).","killers":["compiler/lint:SemanticRuleSilentCatch"]},
     {"name":"lint-deprecated-strips-slash3","origin":"wf10 DOC-LINT-GEN","file":"compiler/lint/rules_semantic.ergo","decl":"deprecatedReasonInDocGroup","from":"\t\t\tline = strings.TrimSpace(line[3:])\n","to":"\t\t\tline = strings.TrimSpace(line[2:])\n","rule":"A Deprecated: reason reads the same whether its doc is written with // or with ///: a doc line loses all three slashes, so the reason does not keep a stray slash.","killers":["compiler/lint:DeprecatedDocString"]},
+    {"name":"orphan-test-imports-reach","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"CheckOrphanPackage","from":"\tlet live = orphanReach(nUnits, isRoot, prodAdj, testAdj, false)\n","to":"\tlet live = orphanReach(nUnits, isRoot, prodAdj, testAdj, true)\n","rule":"Test imports do not count as non-test reach for orphan-package; a package reached only through tests is named as test-only.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
+    {"name":"orphan-every-package-is-root","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"CheckOrphanPackage","from":"\t\tif r {\n\t\t\tisRoot[uIdx] = true\n\t\t\tmodHasRoot[u.Module] = true\n\t\t}\n","to":"\t\tif r || p != \"/__never__\" {\n\t\t\tisRoot[uIdx] = true\n\t\t\tmodHasRoot[u.Module] = true\n\t\t}\n","rule":"Only cmd/<name> binaries with main and configured named roots are roots; library packages are not roots.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
+    {"name":"orphan-reach-one-step","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"orphanReach","from":"\tfor step < nUnits && frontier.Len() > 0 {\n","to":"\tfor step < 1 && frontier.Len() > 0 {\n","rule":"Reachability from roots is transitive across arbitrarily many import steps, not stopped after one step.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
+    {"name":"orphan-named-roots-ignored","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"matchesAnyRoot","from":"\tfor pat in roots {\n\t\tif matchesRootPattern(pat, pkgPath) {\n\t\t\treturn true\n\t\t}\n\t}\n","to":"\tfor pat in roots {\n\t\tif pat == \"\" && matchesRootPattern(pat, pkgPath) {\n\t\t\treturn true\n\t\t}\n\t}\n","rule":"Package patterns named in orphan-package options.roots are entry roots alongside cmd/<name> binaries.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
+    {
+      "name": "lint-law-names-test-decl-skips-laws",
+      "origin": "wf10 W-LINT-PRODUCT-LAW-NAMES-TEST-DECL",
+      "file": "compiler/lint/lawtestdecl.ergo",
+      "decl": "CheckLawNamesTestDecl",
+      "from": "\t\t\t\tif dr.Kind != syntax.KLawDecl && dr.Kind != syntax.KTestDecl {\n",
+      "to": "\t\t\t\tif dr.Kind != syntax.KTestDecl {\n",
+      "rule": "A law declared in a product file that names a test-file declaration is reported (killed only by LawNamingATestDeclIsReportedInATest).",
+      "killers": ["compiler/lint:LawNamingATestDeclIsReportedInATest"]
+    },
+    {
+      "name": "lint-implements-in-test-marks-nothing",
+      "origin": "wf10 LINT-GRAPH-IMPLEMENTS-SKIPS-TEST-CODE",
+      "file": "compiler/lint/graph.ergo",
+      "decl": "emitImplementsTarget",
+      "from": "\tif !fi.TestFile && toPkg != NoID && ",
+      "to": "\tif toPkg != NoID && ",
+      "rule": "An implements in a file of tests does not make its package an implementation: the graph rules skip test code (docs/tooling.md), so a test's fake of another package's contract makes no domain-imports-implementation site (killed only by ImplementsInATestFileMarksNothing).",
+      "killers": ["compiler/lint:ImplementsInATestFileMarksNothing"]
+    },
+    {
+      "name": "lint3-hal-binding-ergo",
+      "origin": "wf10 STAGE0-LINT-SHORT-THREE-REDS",
+      "file": "compiler/lint/metrics.ergo",
+      "decl": "HalsteadWith",
+      "from": "\t\t\tcase option.Some{Value: row}:\n\t\t\t\tbindings[row] = true\n",
+      "to": "\t\t\tcase option.Some{Value: row}:\n\t\t\t\tif row < 0 {\n\t\t\t\t\tbindings[row] = true\n\t\t\t\t}\n\t\t\t\tinsertOpToken(&sc.idTab, p, uint32(syntax.NameOf(t, id).Tok))\n",
+      "rule": "Halstead counts a variable the function declares (a parameter, a let, a loop, case or catch binding) once per declaration, not by its text, as internal/stage0/lint does.",
+      "killers": ["compiler/lint:HalsteadKeepsItsValueWhenALocalIsRenamed"]
+    },
     {"name":"lint-verif-pkg-ignores-unreferenced-export","origin":"wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS","file":"compiler/lint/verification.ergo","decl":"verificationExportsReferencedTyped","from":"\tfor pi in exportNodes {\n\t\tif !usedElsewhere[pi] {\n\t\t\treturn false\n\t\t}\n\t}\n","to":"\tfor pi in exportNodes {\n\t\tif false && !usedElsewhere[pi] {\n\t\t\treturn false\n\t\t}\n\t}\n","rule":"A verification-only package declares >=1 law or test and 0 unreferenced exported func/let production declarations.","killers":["compiler/lint:VerificationOnlyPackageIsNotAnOrphan"]}
   ]
 }

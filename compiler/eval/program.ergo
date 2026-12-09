@@ -1033,7 +1033,6 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 				if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType && prog.Types.Kind[int(tid)] == KindUnion {
 					let it = syntax.InterfaceTypeOf(p.Tree, sp)
 					let env = types.NewEnv(d.S, d.K.Parsed, p, tparamNames, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
-					let mut sMut = d.S
 					let mut vts = []uint32{}
 					for j in 0..syntax.Len(it.Members) {
 						let m = syntax.Item(p.Tree, it.Members, j)
@@ -1046,7 +1045,7 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 								vts = vts.Append(vid)
 							}
 						} else if mk != syntax.KLawDecl && mk != syntax.KTestDecl && mk != syntax.KField {
-							let rt = types.Resolve(&sMut, env, m)
+							let rt = types.Resolve(&ctx.S, env, m)
 							let vid = ImportStoreType(prog, &ctx, rt, tparamIDs)
 							if vid != TypeVoid {
 								vts = vts.Append(vid)
@@ -1056,8 +1055,7 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 					SetUnionVariants(&prog.Types, tid, vts)
 				} else if prog.Types.Kind[int(tid)] == KindDefined {
 					let env = types.NewEnv(d.S, d.K.Parsed, p, tparamNames, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
-					let mut sMut = d.S
-					let resolved = types.Resolve(&sMut, env, sp)
+					let resolved = types.Resolve(&ctx.S, env, sp)
 					let under = ImportStoreType(prog, &ctx, resolved, tparamIDs)
 					prog.Types.Elem[int(tid)] = under
 				}

@@ -788,10 +788,10 @@ func allocMapFromSorted(arena mut ValArena, mapType uint32, keys []Val, vals []V
 }
 
 // MapPutValCOW inserts or updates key->val in map m with copy-on-write semantics.
-func MapPutValCOW(tp TypePool, arena mut ValArena, m Val, key Val, val Val) Val {
+func MapPutValCOW(tp mut TypePool, arena mut ValArena, m Val, key Val, val Val) Val {
 	let bi = int(arena.MapHeads[int(m.Aux)].Back)
 	let b = arena.MapBacks[bi]
-	let (pos, found) = mapKeyFindSlot(tp, *arena, b, key)
+	let (pos, found) = mapKeyFindSlot(*tp, *arena, b, key)
 	let n = int(b.Len)
 	let start = int(b.Start)
 	if found && b.Refs <= uint32(1) {
@@ -841,10 +841,10 @@ func MapPutValCOW(tp TypePool, arena mut ValArena, m Val, key Val, val Val) Val 
 }
 
 // MapDeleteValCOW removes key from map m if present and returns updated map.
-func MapDeleteValCOW(tp TypePool, arena mut ValArena, m Val, key Val) Val {
+func MapDeleteValCOW(tp mut TypePool, arena mut ValArena, m Val, key Val) Val {
 	let bi = int(arena.MapHeads[int(m.Aux)].Back)
 	let b = arena.MapBacks[bi]
-	let (pos, found) = mapKeyFindSlot(tp, *arena, b, key)
+	let (pos, found) = mapKeyFindSlot(*tp, *arena, b, key)
 	if !found {
 		RetainVal(arena, m)
 		return m
@@ -863,10 +863,10 @@ func MapDeleteValCOW(tp TypePool, arena mut ValArena, m Val, key Val) Val {
 }
 
 // MapTakeValCOW removes key from map m and returns (val, found, remainingMap).
-func MapTakeValCOW(tp TypePool, arena mut ValArena, m Val, key Val) (Val, bool, Val) {
+func MapTakeValCOW(tp mut TypePool, arena mut ValArena, m Val, key Val) (Val, bool, Val) {
 	let bi = int(arena.MapHeads[int(m.Aux)].Back)
 	let b = arena.MapBacks[bi]
-	let (pos, found) = mapKeyFindSlot(tp, *arena, b, key)
+	let (pos, found) = mapKeyFindSlot(*tp, *arena, b, key)
 	if !found {
 		RetainVal(arena, m)
 		return (UnitVal(), false, m)
@@ -893,11 +893,11 @@ func CloneMapVal(arena mut ValArena, m Val) Val {
 }
 
 // ZeroVal constructs the deterministic zero value for runtime type typeIdx.
-func ZeroVal(tp TypePool, arena mut ValArena, typeIdx uint32) Val {
+func ZeroVal(tp mut TypePool, arena mut ValArena, typeIdx uint32) Val {
 	if int(typeIdx) >= tp.Kind.Len() || typeIdx == TypeVoid {
 		return UnitVal()
 	}
-	let u = UnwrapType(tp, typeIdx)
+	let u = UnwrapType(*tp, typeIdx)
 	let k = tp.Kind[int(u)]
 	if k == KindVoid {
 		return UnitVal()
@@ -906,10 +906,10 @@ func ZeroVal(tp TypePool, arena mut ValArena, typeIdx uint32) Val {
 		return BoolVal(typeIdx, false)
 	}
 	if k == KindInt || k == KindDuration {
-		return MakeIntVal(tp, typeIdx, uint64(0))
+		return MakeIntVal(*tp, typeIdx, uint64(0))
 	}
 	if k == KindFloat {
-		return MakeFloatVal(tp, typeIdx, 0.0)
+		return MakeFloatVal(*tp, typeIdx, 0.0)
 	}
 	if k == KindString {
 		return AllocStrVal(arena, typeIdx, "")
@@ -1137,12 +1137,12 @@ func convertFloatToBits(f float64, width uint8, signed bool) uint64 {
 }
 
 // ConvertVal converts value v to targetType matching Ergo and Go conversion semantics.
-func ConvertVal(tp TypePool, arena mut ValArena, targetType uint32, v Val) (Val, string) {
+func ConvertVal(tp mut TypePool, arena mut ValArena, targetType uint32, v Val) (Val, string) {
 	if targetType == TypeVoid || v.Type == targetType {
 		RetainVal(arena, v)
 		return (v, "")
 	}
-	let tk = UnderlyingKind(tp, targetType)
+	let tk = UnderlyingKind(*tp, targetType)
 	if tk == KindUnion {
 		RetainVal(arena, v)
 		return (v, "")
@@ -1152,12 +1152,12 @@ func ConvertVal(tp TypePool, arena mut ValArena, targetType uint32, v Val) (Val,
 		return (Val{Tag: v.Tag, Type: targetType, Aux: v.Aux, Data: v.Data}, "")
 	}
 	if tk == KindSlice {
-		let elemT = tp.Elem[int(UnwrapType(tp, targetType))]
+		let elemT = tp.Elem[int(UnwrapType(*tp, targetType))]
 		if elemT == TypeUint8 && v.Tag == TagStr {
 			let s = ReadStr(*arena, v)
 			let mut elems = slices.WithCapacity[Val](s.Len())
 			for i in 0..s.Len() {
-				elems = elems.Append(MakeIntVal(tp, TypeUint8, uint64(s[i])))
+				elems = elems.Append(MakeIntVal(*tp, TypeUint8, uint64(s[i])))
 			}
 			return (MakeSliceVal(arena, targetType, elems, uint32(elems.Len())), "")
 		}
@@ -1188,24 +1188,24 @@ func ConvertVal(tp TypePool, arena mut ValArena, targetType uint32, v Val) (Val,
 	}
 	if tk == KindInt || tk == KindDuration {
 		if v.Tag == TagInt || v.Tag == TagUint {
-			return (convertIntToInt(tp, targetType, v), "")
+			return (convertIntToInt(*tp, targetType, v), "")
 		}
 		if v.Tag == TagFloat {
 			let f = math.Float64frombits(v.Data)
-			let (w, signed) = IntBitWidth(tp, targetType)
+			let (w, signed) = IntBitWidth(*tp, targetType)
 			let bits = if !signed && f >= 9223372036854775808.0 && f < 18446744073709551616.0 { WrapIntBits(uint64(f-9223372036854775808.0)|u64SignBit, w, false) } else { convertFloatToBits(f, w, signed) }
-			return (MakeIntVal(tp, targetType, bits), "")
+			return (MakeIntVal(*tp, targetType, bits), "")
 		}
 	}
 	if tk == KindFloat {
 		if v.Tag == TagFloat {
-			return (MakeFloatVal(tp, targetType, math.Float64frombits(v.Data)), "")
+			return (MakeFloatVal(*tp, targetType, math.Float64frombits(v.Data)), "")
 		}
 		if v.Tag == TagInt {
-			return (MakeFloatVal(tp, targetType, float64(Int64FromBits(v.Data))), "")
+			return (MakeFloatVal(*tp, targetType, float64(Int64FromBits(v.Data))), "")
 		}
 		if v.Tag == TagUint {
-			return (MakeFloatVal(tp, targetType, float64(v.Data)), "")
+			return (MakeFloatVal(*tp, targetType, float64(v.Data)), "")
 		}
 	}
 	if tk == KindBool && v.Tag == TagBool {
@@ -1219,7 +1219,7 @@ func ConvertVal(tp TypePool, arena mut ValArena, targetType uint32, v Val) (Val,
 		}
 		return (MakeRecordVal(arena, targetType, elems), "")
 	}
-	(UnitVal(), "cannot convert \(DescribeVal(tp, *arena, v)) to \(tp.Name[int(targetType)])")
+	(UnitVal(), "cannot convert \(DescribeVal(*tp, *arena, v)) to \(tp.Name[int(targetType)])")
 }
 
 // convFault is the defect of the checked conversion of the integer v to

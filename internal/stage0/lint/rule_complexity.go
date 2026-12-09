@@ -21,7 +21,9 @@ var cognitiveComplexity = &Rule{
 	Doc:     "A function whose cognitive complexity (SonarSource) passes max (21) is hard to follow; split it.",
 	Instead: splitIt,
 	Default: Warning,
-	Check:   func(p *Pass) { checkCap(p, "cognitive complexity", cognitive) },
+	Check: func(p *Pass) {
+		checkCap(p, "cognitive complexity", func(f *syntax.FuncDecl) float64 { return cognitive(f.Body) })
+	},
 	Options: capOptions(21),
 }
 
@@ -31,7 +33,9 @@ var cyclomaticComplexity = &Rule{
 	Doc:     "A function whose cyclomatic complexity (McCabe) passes max (21) has too many paths to test; split it.",
 	Instead: splitIt,
 	Default: Warning,
-	Check:   func(p *Pass) { checkCap(p, "cyclomatic complexity", cyclomatic) },
+	Check: func(p *Pass) {
+		checkCap(p, "cyclomatic complexity", func(f *syntax.FuncDecl) float64 { return cyclomatic(f.Body) })
+	},
 	Options: capOptions(21),
 }
 
@@ -41,18 +45,20 @@ var halsteadDifficulty = &Rule{
 	Doc:     "A function whose Halstead difficulty passes max (79) is dense; name its parts.",
 	Instead: splitIt,
 	Default: Warning,
-	Check:   func(p *Pass) { checkCap(p, "Halstead difficulty", halstead) },
+	Check: func(p *Pass) {
+		checkCap(p, "Halstead difficulty", func(f *syntax.FuncDecl) float64 { return halstead(p.Info, f) })
+	},
 	Options: capOptions(79),
 }
 
-func checkCap(p *Pass, metric string, measure func(*syntax.BlockStmt) float64) {
+func checkCap(p *Pass, metric string, measure func(*syntax.FuncDecl) float64) {
 	max := p.Options.(maxOptions).Max
 	for _, d := range p.File.Decls {
 		f, ok := d.(*syntax.FuncDecl)
 		if !ok || f.Body == nil || f.Derived != nil {
 			continue
 		}
-		if v := measure(f.Body); v > max {
+		if v := measure(f); v > max {
 			p.Report(f.Name.Pos(), f.Name.End(), fmt.Sprintf("%s of %s is %v, more than %v", metric, f.Name.Name, v, max))
 		}
 	}

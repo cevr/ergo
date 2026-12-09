@@ -80,6 +80,26 @@ type CompileUnitCtx {
 	// functions, each the unchecked conversion its body means (types.md,
 	// Conversions 6).
 	Bits Map[int, bool],
+	// Shared is K's files and type tables, the one entry 0: the compile walk
+	// reads them through sharedOf and never writes them.
+	Shared Map[int, unitShared],
+}
+
+// unitShared is what the compile walk reads of its package's typing. It
+// sits in a Map entry, which a read shares (types.md, Bindings 1: a Map
+// value has no write path), where a let of ctx.K.Parsed[i] deep-copied the
+// file's tree at every node the walk compiled.
+type unitShared { Parsed []syntax.Parsed, Kinds types.Kinds, Ext []types.Ext, Foreign []types.Foreign, Ifaces []types.Iface }
+
+// sharedOf is ctx's entry of unitShared; buildUnitCtx puts it, so the empty
+// one is never read.
+func sharedOf(ctx mut CompileUnitCtx) unitShared {
+	match ctx.Shared.Get(0) {
+	case option.Some as u:
+		return u.Value
+	case option.None:
+	}
+	unitShared{Parsed: []syntax.Parsed{}, Kinds: types.NoKinds(), Ext: []types.Ext{}, Foreign: []types.Foreign{}, Ifaces: []types.Iface{}}
 }
 
 // PkgPathMap builds an import path to package index lookup table across loaded packages.
@@ -172,13 +192,22 @@ func AllocLocalSlot(fb mut FnBuilder, defNode dense.Opt[store.PNode], typeIdx ui
 	slot
 }
 
+// parsedAt is file of ctx's package, shared with the caller (sharedOf).
+func parsedAt(ctx mut CompileUnitCtx, file uint32) syntax.Parsed { sharedOf(ctx).Parsed[int(file)] }
+
+// envAt is the type environment of p, a file of ctx's package, under the
+// type parameters tps; it shares the package's files (sharedOf).
+func envAt(ctx mut CompileUnitCtx, p syntax.Parsed, tps []string) types.Env {
+	let u = sharedOf(ctx)
+	types.NewEnv(ctx.S, u.Parsed, p, tps, u.Kinds, u.Ext, u.Foreign, u.Ifaces)
+}
+
 // SubstBuilderType resolves generic TypeParam entries inside fb against its active ParamIDs.
-func ResolveSyntaxTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, file uint32, tyNode dense.ID[syntax.Node]) uint32 {
-	let p = ctx.K.Parsed[int(file)]
-	let env = types.NewEnv(ctx.S, ctx.K.Parsed, p, fb.TypeParams, ctx.K.Kinds, ctx.K.Ext, ctx.K.Foreign, ctx.K.Ifaces)
-	let mut sMut = ctx.S
-	let tk = types.Resolve(&sMut, env, tyNode)
-	ctx.TypeCtx.S = sMut
+func ResolveSyntaxTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, file uint32, tyNode dense.ID[syntax.Node]) uint32 {
+	let p = parsedAt(ctx, file)
+	let tps = fb.TypeParams
+	let env = envAt(ctx, p, tps)
+	let tk = types.Resolve(&ctx.TypeCtx.S, env, tyNode)
 	ImportStoreType(prog, &ctx.TypeCtx, tk, fb.TypeParamID)
 }
 
@@ -327,6 +356,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		PendingClosures: []PendingClosure{},
 		Checked:         checked,
 		Bits:            bitsAt,
+		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: d.K.Parsed, Kinds: d.K.Kinds, Ext: d.K.Ext, Foreign: d.K.Foreign, Ifaces: d.K.Ifaces}),
 	}
 }
 
@@ -421,8 +451,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 		return (ptypes, pmut, resT, failsT)
 	}
 	let f = syntax.FuncTypeOf(p.Tree, ft)
-	let env = types.NewEnv(ctx.S, ctx.K.Parsed, p, tparamNames, ctx.K.Kinds, ctx.K.Ext, ctx.K.Foreign, ctx.K.Ifaces)
-	let mut sMut = ctx.S
+	let env = envAt(ctx, p, tparamNames)
 	if syntax.KindOf(p.Tree, f.Params) == syntax.KFieldList {
 		let fl = syntax.FieldListOf(p.Tree, f.Params).List
 		for i in 0..syntax.Len(fl) {
@@ -430,8 +459,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 			let isMut = fd.Mut >= 0
 			let ty = match dense.Unpack(fd.Type) {
 			case option.Some{Value: tn}:
-				let tk = types.Resolve(&sMut, env, tn)
-				ctx.TypeCtx.S = sMut
+				let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 				ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs)
 			case option.None:
 				TypeVoid
@@ -457,8 +485,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 						let er = syntax.ErrorRowOf(p.Tree, tn)
 						let mut errs = []uint32{}
 						for j in 0..syntax.Len(er.Types) {
-							let tk = types.Resolve(&sMut, env, syntax.Item(p.Tree, er.Types, j))
-							ctx.TypeCtx.S = sMut
+							let tk = types.Resolve(&ctx.TypeCtx.S, env, syntax.Item(p.Tree, er.Types, j))
 							errs = errs.Append(ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs))
 						}
 						if errs.Len() == 1 {
@@ -469,8 +496,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 							failsT = ut
 						}
 					} else {
-						let tk = types.Resolve(&sMut, env, tn)
-						ctx.TypeCtx.S = sMut
+						let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 						let rt = ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs)
 						let n = syntax.Len(fd.Names)
 						let reps = if n == 0 { 1 } else { n }
@@ -550,10 +576,8 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 					let mut gType = TypeVoid
 					match dense.Unpack(vs.Type) {
 					case option.Some{Value: tn}:
-						let env = types.NewEnv(ctx.S, ctx.K.Parsed, p, []string{}, ctx.K.Kinds, ctx.K.Ext, ctx.K.Foreign, ctx.K.Ifaces)
-						let mut sMut = ctx.S
-						let tk = types.Resolve(&sMut, env, tn)
-						ctx.TypeCtx.S = sMut
+						let env = envAt(ctx, p, []string{})
+						let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 						gType = ImportStoreType(prog, &ctx.TypeCtx, tk, []uint32{})
 					case option.None:
 					}
@@ -917,16 +941,14 @@ func resolveFieldListParamTypes(prog mut Program, ctx mut CompileUnitCtx, p synt
 	if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
 		return (ptypes, pnames, pmut)
 	}
-	let env = types.NewEnv(ctx.S, ctx.K.Parsed, p, tpNames, ctx.K.Kinds, ctx.K.Ext, ctx.K.Foreign, ctx.K.Ifaces)
-	let mut sMut = ctx.S
+	let env = envAt(ctx, p, tpNames)
 	let fl = syntax.FieldListOf(p.Tree, flNode).List
 	for i in 0..syntax.Len(fl) {
 		let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 		let isMut = fd.Mut >= 0
 		let ty = match dense.Unpack(fd.Type) {
 		case option.Some{Value: tn}:
-			let tk = types.Resolve(&sMut, env, tn)
-			ctx.TypeCtx.S = sMut
+			let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 			ImportStoreType(prog, &ctx.TypeCtx, tk, tpIDs)
 		case option.None:
 			TypeVoid
@@ -1190,11 +1212,11 @@ func bindParamListToSlots(ctx CompileUnitCtx, p syntax.Parsed, file int, flNode 
 }
 
 func compileFunctionBlock(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, bodyNode dense.ID[syntax.Node], wantsVal bool) {
-	if syntax.KindOf(ctx.K.Parsed[int(fb.File)].Tree, bodyNode) != syntax.KBlockStmt {
+	if syntax.KindOf(parsedAt(ctx, fb.File).Tree, bodyNode) != syntax.KBlockStmt {
 		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 		return
 	}
-	let bs = syntax.BlockStmtOf(ctx.K.Parsed[int(fb.File)].Tree, bodyNode)
+	let bs = syntax.BlockStmtOf(parsedAt(ctx, fb.File).Tree, bodyNode)
 	let n = syntax.Len(bs.List)
 	if n == 0 {
 		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
@@ -1209,7 +1231,7 @@ func compileFunctionBlock(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileEqLawBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, bodyNode dense.ID[syntax.Node]) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	if syntax.KindOf(p.Tree, bodyNode) != syntax.KBlockStmt {
 		EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), fb.File, bodyNode)
 		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
@@ -1243,7 +1265,7 @@ func compileEqLawBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 
 // CompileBlockOrExpr compiles either a single-expression BlockStmt or direct expr node leaving 1 value on stack.
 func CompileBlockOrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, node dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	if syntax.KindOf(p.Tree, node) == syntax.KBlockStmt {
 		let bs = syntax.BlockStmtOf(p.Tree, node)
 		CompileStmtList(prog, ctx, fb, bs.List, true, wantType)

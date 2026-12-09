@@ -3,6 +3,7 @@ import config
 import exec
 import fstest
 import github.com/cevr/ergo/modules/atlas/adapter
+import loop github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
@@ -17,6 +18,7 @@ import io
 import option
 import os
 import sync
+import time
 
 func meterTurnBody(turn int) string {
 	match turn {
@@ -88,6 +90,7 @@ func runMeterDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		time.Clock:       loop.NewStepClock(now, int64(100)),
 	} {
 		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-1", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-1")) catch {
 		case direct.DirectProviderError:

@@ -297,6 +297,17 @@ func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) op
 	if hasFree(*s, f, c, param) {
 		return option.None
 	}
+	option.Some{Value: Partial(s, f, c, param)}
+}
+
+// Partial is param with the type arguments bound so far substituted: a
+// parameter still free stays the call's parameter, which HasFree reads
+// (call.go: the expected function type of an untyped literal, c.subst(pt,
+// in.m), whose free results its body's tail gives).
+func Partial(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) dense.ID[store.TKey] {
+	if !mentions(*s, f, c, param) {
+		return param
+	}
 	let mut bindings = []dense.ID[store.TKey]{}
 	for i in 0..c.base {
 		bindings = bindings.Append(store.TParam(s, i))
@@ -309,35 +320,49 @@ func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) op
 			bindings = bindings.Append(Param(s, c, i))
 		}
 	}
-	option.Some{Value: store.TSubst(s, param, bindings)}
+	store.TSubst(s, param, bindings)
+}
+
+// HasFree is whether t mentions a parameter of c that no argument has
+// bound yet (call.go inferer.hasFree).
+func HasFree(s store.Store, f Frame, c Call, t dense.ID[store.TKey]) bool { hasFree(s, f, c, t) }
+
+// Defaults binds each parameter that only constant literals bind to their
+// common default (the rule Finish names), before the untyped literals are
+// typed (call.go infer: the literals' defaults, then untypedFixed). It is
+// false when two defaults differ; Finish then reports nothing bound.
+func Defaults(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg) bool {
+	for i, a in args {
+		match a {
+		case Literal as l:
+			let k = slotOf(*s, c, params[i])
+			if k < 0 {
+				continue
+			}
+			match Binding(*f, c, k) {
+			case option.None:
+				Bind(f, c, k, l.Default)
+				// A default, not a unification: a later literal compares.
+				f.slots[c.at+k].joined = true
+			case option.Some{Value: b}:
+				if f.slots[c.at+k].joined && b != l.Default {
+					return false
+				}
+			}
+		case _:
+		}
+	}
+	true
 }
 
 // Finish applies the deferred literal defaults after the typed arguments,
 // then reads the type arguments (unbound row variables are empty).
 func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg, all bool, unbound mut int) option.Option[[]dense.ID[store.TKey]] {
-	if !all {
-		// A parameter that only literals bind takes their common default;
-		// two different defaults name no type (S108).
-		for i, a in args {
-			match a {
-			case Literal as l:
-				let k = slotOf(*s, c, params[i])
-				if k < 0 {
-					continue
-				}
-				match Binding(*f, c, k) {
-				case option.None:
-					Bind(f, c, k, l.Default)
-					// A default, not a unification: a later literal compares.
-					f.slots[c.at+k].joined = true
-				case option.Some{Value: b}:
-					if f.slots[c.at+k].joined && b != l.Default {
-						return option.None
-					}
-				}
-			case _:
-			}
-		}
+	// A parameter that only literals bind takes their common default;
+	// two different defaults name no type (S108). Defaults may have run
+	// already; a second run binds nothing new.
+	if !all && !Defaults(s, f, c, params, args) {
+		return option.None
 	}
 	let mut targs = []dense.ID[store.TKey]{}
 	for i in 0..c.n {

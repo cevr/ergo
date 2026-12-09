@@ -72,3 +72,37 @@ func main() needs Console {
 		t.Errorf("a main that makes the counter: err=%v diagnostics=%s, want S102 naming TestAmbient", q.err, got)
 	}
 }
+
+// TestEmptyCallCountsNothing builds and runs a lowered test that counts an
+// empty call (the law testing.Allocs.EmptyCallIsZero's statement): the
+// counter's Go body takes its callback in the caller's environment, so the
+// adapter the lowering makes adds no allocation the count would charge to
+// the call. It counts, and never times. It builds Go because it runs the
+// emitted test harness under go test: the count is that run's verdict, and
+// no in-process check observes it. Mutant
+// allocs-counter-allocates-per-run adds an allocation to the counter's own
+// loop.
+func TestEmptyCallCountsNothing(t *testing.T) {
+	needsBuild(t)
+	const src = `import testing
+
+let counted = context needs TestAmbient {
+	testing.Allocs: testing.NewAllocCounter(),
+}
+
+test EmptyCallAllocatesNothing {
+	with counted {
+		assert testing.Allocs.PerRun(10, func() {}) == 0
+	}
+}
+`
+	prog := lowerTestBuild(t, "allocszero", src)
+	exes := buildAll(t, []*lowered{prog}, true)
+	if exes == nil {
+		return
+	}
+	stdout, stderr, code := runExe(t, exes["allocszero"])
+	if code != 0 {
+		t.Fatalf("the lowered test failed (exit %d):\n%s\n%s\nsrc:\n%s", code, stdout, stderr, src)
+	}
+}

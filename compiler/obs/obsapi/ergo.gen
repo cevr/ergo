@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject compiler/obs.Observe
 contract sha256:5142240d46b965d31847ff2457898bcede6722c0c742fbdb0618db369c85075f
-digest sha256:b45e8b4fd7e003c00cbbc4bdfecb8ecb93909c6ba8e90e2f943ea80ba5e55fa9
+digest sha256:0ca0033d89bcff20ea5ce8099d75d395a78a647c267e588c63581544fb170801

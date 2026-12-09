@@ -8,20 +8,34 @@
 import code
 import codetool/codecli
 import json
+import slices
 import strconv
 
 // Run is the output of `ergo code` with the arguments args over the tables
 // whose JSON text is tables: its exit status, its standard output and its
 // standard error, in that order.
 func Run(args []string, tables string) []string {
+	RunBatch([][]string{args}, tables)[0]
+}
+
+// RunBatch is Run over each argument list in queries, decoding and
+// indexing tables once for the whole batch.
+func RunBatch(queries [][]string, tables string) [][]string {
+	let mut out = slices.WithCapacity[[]string](queries.Len())
 	let t = tablesOf(tables) catch {
 	case BadTables as b:
-		return b.Out
+		for _ in queries {
+			out = out.Append(b.Out)
+		}
+		return out
 	}
 	with context { code.Reader: code.IndexOf(t) } {
-		let out = codecli.Run(args, codecli.Defaults())
-		[]string{strconv.Itoa(out.Code), out.Out, out.Err}
+		for args in queries {
+			let res = codecli.Run(args, codecli.Defaults())
+			out = out.Append([]string{strconv.Itoa(res.Code), res.Out, res.Err})
+		}
 	}
+	out
 }
 
 // tablesOf is the tables whose JSON text is text, or the output of the

@@ -29,13 +29,17 @@ actor	exitKind	provider
 actor	failure	provider
 actor	feed	provider
 actor	final	provider
+# the output gate's runtime primitives (ACTOR-OUTBOX-GATE): runtime/v1 ActorHeld, ActorHoldPin and ActorHoldDepth bind a durable step's reply hold to the step's rt.Task values and end it on every path, as actor.keep binds the save; neither Go's library nor Ergo source can reach a task's bindings, so they are provider
+actor	gated	provider
 actor	halt	provider
 actor	hasLatest	provider
+actor	holdDepth	provider
 actor	keep	provider
 actor	latest	provider
 actor	live	provider
 actor	noHost	provider
 actor	noTimer	provider
+actor	pin	provider
 actor	recovering	provider
 actor	shown	provider
 actor	start	provider
@@ -197,6 +201,7 @@ fs	rawMappedOf	provider
 fs	rawOpenBounded	host
 fs	rawReadDir	host
 fs	rawReadFile	host
+fs	rawCloneFile	host
 fs	rawRemove	host
 fs	rawRename	host
 fs	rawStat	host

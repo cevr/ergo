@@ -208,6 +208,42 @@
         "std/fs:law:ConfineAgreesWithGo"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "fs-clonefile-leaves-partial-on-unsupported",
+      "origin": "wf10 STD-FS-CLONEFILE",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "cloneVia",
+      "from": "\t\tif stage == 2 || stage == 3 {",
+      "to": "\t\tif stage == 2 {",
+      "rule": "A to the primitive made is removed when the file system has no clone (stage 3), so Unsupported leaves no empty file behind.",
+      "killers": [
+        "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+      ]
+    },
+    {
+      "name": "fs-clonefile-drops-mode",
+      "origin": "wf10 STD-FS-CLONEFILE",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "cloneVia",
+      "from": "\tlet ce = o.chmod(to, mode&511)",
+      "to": "\tlet ce = o.chmod(to, 384)",
+      "rule": "A clone gets from's permission bits exactly, not the 0600 it was made with.",
+      "killers": [
+        "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+      ]
+    },
+    {
+      "name": "fs-clonefile-allows-overwrite-without-exists",
+      "origin": "wf10 STD-FS-CLONEFILE",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "cloneVia",
+      "from": "\tlet (e, stage) = o.clone(from, to)",
+      "to": "\tlet _ = o.remove(to)\n\tlet (e, stage) = o.clone(from, to)",
+      "rule": "CloneFile never replaces: anything at to is Exists and stays as it was.",
+      "killers": [
+        "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+      ]
     }
   ]
 }

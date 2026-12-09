@@ -1,6 +1,9 @@
 package lint
 
-import "github.com/cevr/ergo/internal/stage0/syntax"
+import (
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+)
 
 // The complexity metrics of the strict preset (q149), over one function
 // declaration's body, function literals included. They count syntax, as
@@ -182,7 +185,11 @@ func booleanRun(e syntax.Expr, ops *[]syntax.Token, operands *[]syntax.Expr) {
 
 // halstead is Halstead's difficulty, (n1 / 2) × (N2 / n2): n1 distinct
 // operators, n2 distinct operands and N2 operands in all. Operands are
-// identifiers and literals, distinct by their text. Operators are the
+// identifiers and literals. An identifier that names a variable the
+// function declares (a parameter, a let, a loop, case or catch binding, a
+// function literal's parameter) is one operand per declaration; any other
+// identifier, and a literal, one per text: renaming a local moves no
+// count (TestFindingsSurviveTransforms). Operators are the
 // operator tokens of unary, binary and assignment forms, and one operator
 // each for if, loop, match, case, catch, try, return, break and continue,
 // let, a call, an index, a selector, a composite literal and a function
@@ -195,16 +202,23 @@ var unaryOpNames = func() [128]string {
 	return t
 }()
 
-func halstead(body *syntax.BlockStmt) float64 {
+func halstead(info *check.Info, fn *syntax.FuncDecl) float64 {
+	body := fn.Body
+	declared := declaredVars(info, fn)
 	operators := map[string]bool{}
 	operands := map[string]bool{}
+	bindings := map[*check.Var]bool{}
 	lits := map[string]bool{}
 	total := 0
 	op := func(name string) { operators[name] = true }
 	syntax.Inspect(body, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Ident:
-			operands["id "+n.Name] = true
+			if v := declared[n]; v != nil {
+				bindings[v] = true
+			} else {
+				operands["id "+n.Name] = true
+			}
 			total++
 		case *syntax.BasicLit:
 			lits[n.Value] = true
@@ -250,9 +264,40 @@ func halstead(body *syntax.BlockStmt) float64 {
 		}
 		return true
 	})
-	distinct := len(operands) + len(lits)
+	distinct := len(operands) + len(bindings) + len(lits)
 	if distinct == 0 {
 		return 0
 	}
 	return float64(len(operators)) / 2 * float64(total) / float64(distinct)
+}
+
+// declaredVars maps each identifier of fn that declares or names a
+// variable fn declares (its parameters and every binding in its body) to
+// that variable: halstead's operands by declaration. A field, a
+// package-level name and a type parameter are no such variable, nor is the
+// blank _, which the checker defines as nothing.
+func declaredVars(info *check.Info, fn *syntax.FuncDecl) map[*syntax.Ident]*check.Var {
+	out := map[*syntax.Ident]*check.Var{}
+	if info == nil {
+		return out
+	}
+	own := map[*check.Var]bool{}
+	syntax.Inspect(fn, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if v, ok := info.Defs[id].(*check.Var); ok {
+				own[v] = true
+				out[id] = v
+			}
+		}
+		return true
+	})
+	syntax.Inspect(fn.Body, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if v, ok := info.Uses[id].(*check.Var); ok && own[v] {
+				out[id] = v
+			}
+		}
+		return true
+	})
+	return out
 }

@@ -10,8 +10,12 @@ import strings
 // provider-parameterized templates: same-package and cross-package type claims
 // as well as function claims lower and emit via LawAtProvider with no
 // "type: Self with no provider bound" or "call: unresolved" refusals,
-// unimplemented operation-type laws land in Uninstantiated, and needs-capability
-// member laws are not multiplied across providers.
+// unimplemented operation-type laws land in Uninstantiated, and a
+// needs-capability member law lowers and emits once with its owner capability as
+// a hidden parameter (no refusal), not as one copy per provider. The native
+// law runner does not run such a law yet (selflaws.ergo, isEligibleMemberLaw);
+// when it does, it calls that one function once per loaded provider with that
+// provider's value.
 law MemberLawScoreLowersAtLoadedProvider(crossPkg bool) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m/ops") catch { case fs.Denied | fs.Failed: return false }
@@ -80,6 +84,53 @@ law MemberLawScoreLowersAtLoadedProvider(crossPkg bool) {
 				needRefs = needRefs + 1
 			}
 		}
-		g.InstLowered >= 3 && s.InstLowered >= 3 && s.InstEmitted >= 3 && needRefs == 1 && s.Refusals.Len() == 1
+		g.Lowered == g.Total && g.InstLowered == 3 && s.Lowered == s.Total && s.InstLowered == 3 && s.InstEmitted == 3 && needRefs == 0 && s.Refusals.Len() == 0
 	}
+}
+
+test CausesSortedDescending {
+	let refs = []Refusal{
+		Refusal{Func: "p.a", Stage: "lower", Node: "match", Lane: "CORE", Why: "match: small"},
+		Refusal{Func: "p.b", Stage: "lower", Node: "type", Lane: "CORE", Why: "type: kind 9"},
+		Refusal{Func: "p.c", Stage: "lower", Node: "type", Lane: "CORE", Why: "type: kind 9"},
+		Refusal{Func: "p.d", Stage: "lower", Node: "type", Lane: "CORE", Why: "type: kind 9"},
+		Refusal{Func: "p.e", Stage: "emit", Node: "rec", Lane: "E2", Why: "rec op"},
+		Refusal{Func: "p.f", Stage: "emit", Node: "call", Lane: "E3", Why: "call op"},
+		Refusal{Func: "p.g", Stage: "emit", Node: "call", Lane: "E3", Why: "call op"},
+	}
+	let rows = groupCauses(refs)
+	assert rows.Len() == 4
+	assert rows[0].Count == 3 && rows[0].Stage == "lower" && rows[0].Cause == "type: kind 9"
+	assert rows[1].Count == 2 && rows[1].Stage == "emit" && rows[1].Lane == "E3"
+	assert rows[2].Count == 1
+	assert rows[3].Count == 1
+	let sb = Scoreboard{
+		Packages:       1,
+		Total:          10,
+		Lowered:        6,
+		Emitted:        3,
+		InstTotal:      0,
+		InstLowered:    0,
+		InstEmitted:    0,
+		Refusals:       refs,
+		ByPkg:          []PkgScore{},
+		Causes:         rows,
+		PkgErrors:      []string{},
+		Uninstantiated: []string{},
+		SelfHolding:    []string{},
+		Link:           emptyLinkSummary(),
+		Reach:          emptyReach(),
+		Tier:           emptyTier(),
+	}
+	let md = FormatByCause(sb)
+	assert strings.Contains(md, "## Lowering refusals (4 functions)")
+	assert strings.Contains(md, "## Emission refusals (3 functions)")
+	assert strings.Contains(md, "| refusal cause | owning lane | functions |")
+	let iKind = strings.Index(md, "| type: kind 9 | CORE | 3 |")
+	let iSmall = strings.Index(md, "| match: small | CORE | 1 |")
+	let iCall = strings.Index(md, "| call: call op | E3 | 2 |")
+	let iRec = strings.Index(md, "| rec: rec op | E2 | 1 |")
+	assert iKind >= 0 && iSmall > iKind
+	assert iCall >= 0 && iRec > iCall
+	assert causeTablesSum(md)
 }

@@ -19,7 +19,7 @@ import (
 // TestFlatTreeAgreesWithControl is the correctness property of
 // examples/jsonparse's dense flat tree (package flat, the layout flattree
 // brought): the Ergo program over its flat tree, the same program over its
-// plain twin (`-tree`, package json) and the hand Go control in dense form
+// plain twin (no flag, package json) and the hand Go control in dense form
 // (testdata/flattree/control, which names the layout) print the same bytes,
 // and what the reference (encoding/json's tokens, printed by the test's own
 // printers) computes. The texts are every file
@@ -27,9 +27,11 @@ import (
 // documents (every escape, lone surrogates, bytes that are not UTF-8,
 // repeated keys, every number form, nesting at encoding/json's depth
 // limit), each again with one to three bytes changed, and the
-// `jsonparse gen` workload at two sizes; the commands are `print`,
-// `stats` (counts by kind, depth and distinct keys, against the
-// reference's own count) and `path` at the reference's pointers. A
+// `jsonparse gen` workload at two sizes; the commands are `fmt` (on the
+// documents shallow enough for its indented text to fit a pattern), `min` and
+// `check` (values and depth), each on both sides, `stats` (counts by kind,
+// depth and distinct keys, against the reference's own count) and `get` at
+// the reference's pointers. A
 // failure's line and column are the reference's; its reason, and every
 // byte of standard error and the status, are the same on the three
 // sides. A failing seed prints the document and its replay command.
@@ -66,7 +68,11 @@ func TestFlatTreeAgreesWithControl(t *testing.T) {
 			t.Fatalf("%s: encoding/json disagrees with the suite's verdict", name)
 		}
 		writeFile(t, path, string(data))
-		a.agree(ref, name, "", "print")
+		if indented(ref) {
+			a.agree(ref, name, "", "fmt")
+		}
+		a.agree(ref, name, "", "min")
+		a.agree(ref, name, "", "check")
 		a.agree(ref, name, "", "stats")
 	}
 
@@ -93,17 +99,25 @@ func TestFlatTreeAgreesWithControl(t *testing.T) {
 			a.agree(ref, what+", nested too deep", replay, "stats")
 			continue
 		}
-		a.agree(ref, what, replay, "print")
+		if indented(ref) {
+			a.agree(ref, what, replay, "fmt")
+		}
+		a.agree(ref, what, replay, "min")
+		a.agree(ref, what, replay, "check")
 		a.agree(ref, what, replay, "stats")
 		if jsonDepth(ref.v) <= jsonDeep {
 			for _, ptr := range jsonPointers(r, ref.v) {
-				a.agree(ref, what, replay, "path", ptr)
+				a.agree(ref, what, replay, "get", ptr)
 			}
 		}
 		broken := jsonBreak(r, doc)
 		bref := jsonReference([]byte(broken))
 		writeFile(t, path, broken)
-		a.agree(bref, what+", with bytes changed", replay, "print")
+		if indented(bref) {
+			a.agree(bref, what+", with bytes changed", replay, "fmt")
+		}
+		a.agree(bref, what+", with bytes changed", replay, "min")
+		a.agree(bref, what+", with bytes changed", replay, "check")
 		a.agree(bref, what+", with bytes changed", replay, "stats")
 	}
 
@@ -119,11 +133,21 @@ func TestFlatTreeAgreesWithControl(t *testing.T) {
 			t.Fatalf("the workload of %s records is not JSON at byte %d", n, ref.bad)
 		}
 		writeFile(t, path, out.String())
-		a.agree(ref, "the workload of "+n+" records", "", "print")
+		if indented(ref) {
+			a.agree(ref, "the workload of "+n+" records", "", "fmt")
+		}
+		a.agree(ref, "the workload of "+n+" records", "", "min")
+		a.agree(ref, "the workload of "+n+" records", "", "check")
 		a.agree(ref, "the workload of "+n+" records", "", "stats")
-		a.agree(ref, "the workload of "+n+" records", "", "path", "/0/at")
+		a.agree(ref, "the workload of "+n+" records", "", "get", "/0/at")
 	}
 }
+
+// indented reports whether ref's text is shallow enough that its indented
+// form fits a pattern: the generator nests some documents at
+// encoding/json's depth limit, whose indentation is quadratic (hundreds of
+// megabytes), and min, check and stats still cover those.
+func indented(ref jsonRef) bool { return ref.bad >= 0 || jsonDepth(ref.v) <= jsonDeep }
 
 // flatAgreement is the three programs and the file they read.
 type flatAgreement struct {
@@ -132,7 +156,7 @@ type flatAgreement struct {
 	path          string
 }
 
-// agree runs cmd on the file (with ptr after it for path) on the three
+// agree runs cmd on the file (with ptr after it for get) on the three
 // sides, and fails unless each prints what ref says and all print the
 // same.
 func (a flatAgreement) agree(ref jsonRef, what, replay, cmd string, ptr ...string) {
@@ -141,9 +165,9 @@ func (a flatAgreement) agree(ref jsonRef, what, replay, cmd string, ptr ...strin
 	file := filepath.Base(a.path)
 	want := flatOutcome(ref, file, cmd, ptr)
 	runs := [][]string{
-		append([]string{a.ergo, cmd, file}, ptr...),
-		append([]string{a.ergo, cmd, "-tree", file}, ptr...),
-		append([]string{a.control, cmd, file}, ptr...),
+		append(append([]string{a.ergo, cmd, "-flat"}, ptr...), file),
+		append(append([]string{a.ergo, cmd}, ptr...), file),
+		append(append([]string{a.control, cmd}, ptr...), file),
 	}
 	var first string
 	for i, run := range runs {
@@ -162,14 +186,14 @@ func (a flatAgreement) agree(ref jsonRef, what, replay, cmd string, ptr ...strin
 }
 
 // flatOutcome is what jsonparse prints for cmd on file, as a pattern: the
-// reference's outcome for the jsonparse command of the same output (print
-// is min, path is get), or for stats the reference's own counts.
+// reference's outcome for the jsonparse command of the same output, or for
+// stats the reference's own counts.
 func flatOutcome(ref jsonRef, file, cmd string, ptr []string) *regexp.Regexp {
 	var args []string
 	switch cmd {
-	case "print":
-		args = []string{"min"}
-	case "path":
+	case "fmt", "min", "check":
+		args = []string{cmd}
+	case "get":
 		args = append([]string{"get"}, ptr...)
 	default:
 		args = []string{"stats"}

@@ -1,4 +1,5 @@
 import compiler/check/expr
+import compiler/check/footprint
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
@@ -491,9 +492,11 @@ func capCallOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dens
 }
 
 // withCall is with C { block }: C a context literal (context { K: v,
-// ... }) or a named context of the package; each provider v made the
-// capability of each key K names, bound for the block, whose value is
-// the call's.
+// ... }), a local context ("let w = context { … }": its literal builds
+// again here, Context 9), a named context of the package, a Context[R]
+// value (its fields installed, Context 10) or a capability value
+// (scope.InForce's); each provider v made the capability of each key K
+// names, bound for the block, whose value is the call's.
 func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, block dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	if syntax.Len(ce.Args) != 1 {
@@ -508,28 +511,52 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		try provideAll(pb, fb, cl.Body, false)
 	case syntax.Name:
-		let t = try optType(pb, fb, arg)
-		if t >= 0 && pb.tab.Types[t].Kind == mir.KCap {
-			// A capability value (scope.InForce's): it is the capability.
-			let c = try capRefOf(pb, t)
-			fb.caps = fb.caps.Put(c.key, try lowerExpr(pb, fb, arg, t))
-			let r = try valueOf(pb, fb, block, want)
-			fb.caps = saved
-			return r
-		}
-		let (file, cd) = try namedContext(pb, fb, try text(pb, fb, arg))
-		if dense.Unpack(cd.Fails) != option.None {
-			return refuse("with: a named context whose header fails")
-		}
-		let sf = fb.file
-		fb.file = file
-		provideAll(pb, fb, cd.Body, true) catch {
-		case Refused as e:
+		match try localContextLit(pb, fb, arg) {
+		case option.Some as lit:
+			// A local context is its literal here: its providers are
+			// built at this with, and its names mean what they meant
+			// at the let (rows.md, Context 9).
+			let cl = match syntax.ViewOf(tr, lit.Value) {
+			case syntax.ContextLit as c:
+				c
+			case _:
+				return refuse("with: a local context of kind \(try kindName(pb, fb, lit.Value))")
+			}
+			if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
+				return refuse("with: a context literal with a header")
+			}
+			try provideAll(pb, fb, cl.Body, false)
+		case option.None:
+			let t = try optType(pb, fb, arg)
+			if isCtxBundle(pb, t) {
+				return try installContext(pb, fb, try lowerExpr(pb, fb, arg, t), t, block, want)
+			}
+			if t >= 0 && pb.tab.Types[t].Kind == mir.KCap {
+				// A capability value (scope.InForce's): it is the capability.
+				let c = try capRefOf(pb, t)
+				fb.caps = fb.caps.Put(c.key, try lowerExpr(pb, fb, arg, t))
+				let r = try valueOf(pb, fb, block, want)
+				fb.caps = saved
+				return r
+			}
+			let (file, cd) = try namedContext(pb, fb, try text(pb, fb, arg))
+			if dense.Unpack(cd.Fails) != option.None {
+				return refuse("with: a named context whose header fails")
+			}
+			let sf = fb.file
+			fb.file = file
+			provideAll(pb, fb, cd.Body, true) catch {
+			case Refused as e:
+				fb.file = sf
+				return e
+			}
 			fb.file = sf
-			return e
 		}
-		fb.file = sf
 	case _:
+		let t = try optType(pb, fb, arg)
+		if isCtxBundle(pb, t) {
+			return try installContext(pb, fb, try lowerExpr(pb, fb, arg, t), t, block, want)
+		}
 		return refuse("with: a context of kind \(try kindName(pb, fb, arg))")
 	}
 	let r = try valueOf(pb, fb, block, want)
@@ -677,6 +704,85 @@ func providerPkgs(pb mut Pb, fb mut Fb, c capRef, pt int) []int fails Refused {
 		}
 	}
 	out
+}
+
+// footprintNeedsCap is whether frame fn of package at exercises capability
+// c, directly or through a helper (footprint.Caps). It is asked only for a
+// member law, so the package's footprint is solved here rather than kept.
+func footprintNeedsCap(pb mut Pb, at int, fn int, c capRef) bool fails Refused {
+	let d = try typedAt(pb, at)
+	for t in footprint.Caps(footprint.Of(d.S, d.K, d.T), fn) {
+		let x = try capOf(pb, at, t)
+		if x.key == c.key {
+			return true
+		}
+	}
+	false
+}
+
+// bindOwnerCap binds a member law's owner capability (the operation type
+// whose body declares the law) when the law exercises it (footprint.Caps):
+// the provider's capability value when the law runner bound one (pb.self,
+// a bare-operation law's fb.selfLoc), else a hidden parameter local after
+// the declared ones, as a bare law's provider is (bindBareSelf). Without it
+// a call in the law that needs the owner capability (Layouter.X, a helper
+// that needs Observe) refuses "capability: X is not in scope". A law that
+// does not exercise it is left as it was, so a provider that implements
+// only part of the operation type still lowers it.
+func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refused {
+	let role = match dense.Unpack(f.SelfRole) {
+	case option.Some as sr:
+		sr.Value
+	case option.None:
+		return
+	}
+	let c = try capOf(pb, pkg, role)
+	if fb.caps.Get(c.key) != option.None {
+		return
+	}
+	if !(try footprintNeedsCap(pb, pkg, fn, c)) {
+		return
+	}
+	if pb.self >= 0 {
+		if fb.selfLoc < 0 {
+			// A law over x Self calls its provider's operations on Self
+			// directly (selfOpCall); a capability value for a helper that
+			// needs the owner is a separate unit.
+			return
+		}
+		let cap = try provideOps(pb, fb, c, fb.selfLoc, pb.ops)
+		fb.caps = fb.caps.Put(c.key, cap)
+		return
+	}
+	let l = newLocal(fb, try capType(pb, c))
+	fb.caps = fb.caps.Put(c.key, l)
+	fb.params = fb.params + 1
+}
+
+// provideOps is the capability value c of the provider in local prov whose
+// operations the law runner bound in ops: an interface value of the
+// provider and, for each of c's operations in order, its function (a slot
+// settled once a call names the operation). Unlike provide it needs no
+// method lookup: the law runner already chose each operation's function.
+func provideOps(pb mut Pb, fb mut Fb, c capRef, prov int, ops Map[string, OpImpl]) int fails Refused {
+	let ct = try capType(pb, c)
+	let cop = try capOps(pb, c)
+	let mut fs = []int{}
+	for k, op in cop {
+		let impl = match ops.Get(op.Name) {
+		case option.Some as o:
+			o.Value
+		case option.None:
+			return refuse("capability: the provider has no operation \(op.Name) of \(c.key)")
+		}
+		let r = if impl.Targs.Len() > 0 { try funcRef(pb, impl.Pkg, impl.Fn, impl.Targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, impl.Pkg, impl.Fn) }
+		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
+		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
+		fs = fs.Append(f)
+	}
+	let d = newLocal(fb, ct)
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
+	d
 }
 
 // methodOf is the function name of the first of pkgs whose first

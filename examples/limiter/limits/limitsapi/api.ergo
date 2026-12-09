@@ -1,4 +1,5 @@
 import json
+import jsonschema
 import option
 import rpc
 import scope
@@ -85,6 +86,37 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\"}},\"required\":[\"ms\"]}")
 	case BucketsOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case TakeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"remaining\":{\"type\":\"integer\"}},\"required\":[\"remaining\"],\"description\":\"Grant is a take the limiter allowed: Remaining tokens are left.\"}")
+	case HoldOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"remaining\":{\"type\":\"integer\"}},\"required\":[\"remaining\"],\"description\":\"Grant is a take the limiter allowed: Remaining tokens are left.\"}")
+	case PeekOp:
+		json.Literal("{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Full\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Partial\"},\"tokens\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"tokens\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Empty\"},\"retryAfterMs\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"retryAfterMs\"]}],\"description\":\"Level is a bucket's state as a client sees it.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}")
+	case AdvanceOp:
+		json.Literal("{\"type\":\"null\"}")
+	case BucketsOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case BadCost:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadCost\"},\"cost\":{\"type\":\"integer\"},\"capacity\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"cost\",\"capacity\"],\"description\":\"BadCost: a take must cost at least one token and at most the bucket's capacity, or no wait would ever grant it.\"}")
+	case Limited:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Limited\"},\"retryAfterMs\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"retryAfterMs\"],\"description\":\"Limited: the bucket has too few tokens now; after RetryAfterMs of the limiter's clock the same take is granted.\"}")
+	case UnknownBucket:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"UnknownBucket\"},\"key\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"key\"],\"description\":\"UnknownBucket: no bucket has the key.\"}")
 	}
 }
 
@@ -433,4 +465,55 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case TakeReply as reply:
+			fitsJSON(ReplySchema(TakeOp), json.Literal(rpc.Encode(reply.Value)))
+		case HoldReply as reply:
+			fitsJSON(ReplySchema(HoldOp), json.Literal(rpc.Encode(reply.Value)))
+		case PeekReply as reply:
+			fitsJSON(ReplySchema(PeekOp), json.Literal(rpc.Encode(reply.Value)))
+		case AdvanceReply:
+			fitsJSON(ReplySchema(AdvanceOp), json.Null)
+		case BucketsReply as reply:
+			fitsJSON(ReplySchema(BucketsOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadCost as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadCost", json.Literal(rpc.Encode(failure.E))))
+		case Limited as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Limited", json.Literal(rpc.Encode(failure.E))))
+		case UnknownBucket as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("UnknownBucket", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }
