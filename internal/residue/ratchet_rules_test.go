@@ -72,4 +72,7 @@ func TestNoNewBareNumberRatchetOrCountNamedTest(t *testing.T) {
 	if p := countNamedTestProblems("pkg/x_test.go", "package p\nimport \"testing\"\nfunc TestUTF16AndBase64Agree(t *testing.T) {}\n"); len(p) != 0 {
 		t.Errorf("width/encoding-named Go test refused: %v", p)
 	}
+	if p := countNamedTestProblems("cmd/ergo/format_process_test.go", "package main\nimport \"testing\"\nfunc TestFmtFormatsMoreThan100Files(t *testing.T) {}\n"); len(p) != 0 {
+		t.Errorf("threshold-named Go test refused: %v", p)
+	}
 }

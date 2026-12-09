@@ -188,6 +188,9 @@ func isDigits(s string) bool {
 }
 
 func isCountNamedTest(name string) bool {
+	if strings.Contains(name, "MoreThan") || strings.Contains(name, "LessThan") || strings.Contains(name, "AtLeast") {
+		return false
+	}
 	for _, re := range countNamedTestPatterns {
 		if re.MatchString(name) {
 			return true
