@@ -180,6 +180,18 @@
       "killers": [
         "compiler/nb2/emit:law:TrafficCountsWhatTheEmitterWrote"
       ]
+    },
+    {
+      "name": "amd64model-unplaced-label-ignored",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/emit.ergo",
+      "decl": "labelsPlaced",
+      "from": "\t\tif (o.kind == kJump || o.kind == kJumpIf || o.kind == kFloatJumpIf) && m.target(o) < 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Finish refuses the first jump to a label never placed with UndefinedLabel, and the same jump after Place finishes.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:objfmt.Emitter.UnplacedLabelRefused"
+      ]
     }
   ]
 }
