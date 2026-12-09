@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/load
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -299,6 +300,72 @@ func verificationExportsReferencedTyped(u UnitInput, fileIndexes []FileIndex, ty
 		}
 	}
 	true
+}
+
+type semUnitSpec {
+	path    string,
+	dir     string,
+	name    string,
+	isEntry bool,
+	isDep   bool,
+	files   [](string, string),
+}
+
+func semBuildInput(specs []semUnitSpec, checked bool) Input {
+	let mut pkgFiles = slices.WithCapacity[[]FileInput](specs.Len())
+	let mut pkgBind = slices.WithCapacity[[]bind.File](specs.Len())
+	let mut loadUnits = slices.WithCapacity[load.Unit](specs.Len())
+	for sp in specs {
+		let mut files = []FileInput{}
+		let mut bfiles = []bind.File{}
+		let mut paths = []string{}
+		for pair in sp.files {
+			let (rel, src) = pair
+			let p = syntax.Parse(src)
+			files = files.Append(FileInput{Rel: rel, Src: src, Parsed: p})
+			bfiles = bfiles.Append(bind.File{Name: SlashBase(rel), Parsed: p})
+			paths = paths.Append(rel)
+		}
+		pkgFiles = pkgFiles.Append(files)
+		pkgBind = pkgBind.Append(bfiles)
+		let mut lu = load.UnitOf(load.TablesOf("", "@pkg \(sp.name) \(sp.path) 1\n"), bfiles, paths)
+		lu.Path = sp.path
+		lu.Dir = sp.dir
+		loadUnits = loadUnits.Append(lu)
+	}
+	let mut typedOf = slices.Repeat([]option.Option[load.Typed]{option.None}, specs.Len())
+	if checked && loadUnits.Len() > 0 {
+		let prog = load.LoadAll(loadUnits, []types.Iface{}, 1)
+		let mut k = prog.Units.Len() - 1
+		for k >= 0 {
+			let uIdx = prog.Units[k]
+			if uIdx >= 0 && uIdx < specs.Len() {
+				typedOf[uIdx] = option.Some[load.Typed]{TypedForLint(prog, k)}
+			}
+			k -= 1
+		}
+	}
+	let mut units = slices.WithCapacity[UnitInput](specs.Len())
+	for i, sp in specs {
+		units = units.Append(UnitInput{
+			Module:     "m",
+			Path:       sp.path,
+			Dir:        sp.dir,
+			Name:       sp.name,
+			Dependency: sp.isDep,
+			HasEntry:   sp.isEntry,
+			Files:      pkgFiles[i],
+			BindFiles:  pkgBind[i],
+			Typed:      typedOf[i],
+		})
+	}
+	Input{
+		Checked:    checked,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      units,
+	}
 }
 
 test VerificationOnlyPackageIsNotAnOrphan {
