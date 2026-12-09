@@ -1309,6 +1309,13 @@ case31() {
       report 31 fail "$f is '$a', not ergo-derived"; return ;;
     esac
   done
+  # The wiring is the file's own line (a mutant of it is a working-tree
+  # edit, while the scratch hub holds the committed file, which check-attr
+  # above proves git honors), so both are asked.
+  grep -qxF 'internal/linked/** merge=ergo-derived' "$ROOT/.gitattributes" ||
+    { report 31 fail 'the root .gitattributes does not wire internal/linked/** to the derived driver'; return; }
+  grep -qxF '**/ergo.cases merge=ergo-lines' "$ROOT/.gitattributes" ||
+    { report 31 fail 'the root .gitattributes does not wire **/ergo.cases to the lines driver'; return; }
   grep -qxF '**/ergo.cases merge=ergo-lines' "$T/hub/.gitattributes" ||
     { report 31 fail '.gitattributes does not wire **/ergo.cases to the lines driver'; return; }
   a=$(git -C "$T/hub" check-attr merge -- std/ergo.cases)
