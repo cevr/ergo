@@ -852,6 +852,16 @@
       "to": "\t\t\t\tif dr.Kind != syntax.KTestDecl {\n",
       "rule": "A law declared in a product file that names a test-file declaration is reported (killed only by LawNamingATestDeclIsReportedInATest).",
       "killers": ["compiler/lint:LawNamingATestDeclIsReportedInATest"]
+    },
+    {
+      "name": "lint-implements-in-test-marks-nothing",
+      "origin": "wf10 LINT-GRAPH-IMPLEMENTS-SKIPS-TEST-CODE",
+      "file": "compiler/lint/graph.ergo",
+      "decl": "emitImplementsTarget",
+      "from": "\tif !fi.TestFile && toPkg != NoID && ",
+      "to": "\tif toPkg != NoID && ",
+      "rule": "An implements in a file of tests does not make its package an implementation: the graph rules skip test code (docs/tooling.md), so a test's fake of another package's contract makes no domain-imports-implementation site (killed only by ImplementsInATestFileMarksNothing).",
+      "killers": ["compiler/lint:ImplementsInATestFileMarksNothing"]
     }
   ]
 }

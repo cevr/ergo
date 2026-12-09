@@ -297,3 +297,28 @@ test SemanticRuleSilentCatch {
 	CheckSilentCatch(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, &cleanOut)
 	assert semRuleLines(cleanOut, "silent-catch") == []int{}
 }
+
+// ImplementsInATestFileMarksNothing: a package whose only implements of
+// another package's operation type is in a file of tests (m/t) is no
+// implementation, as the graph rules skip test code (docs/tooling.md), so a
+// domain package may import it; the same implements in a product file (m/f)
+// still makes its package one, and its import a domain-imports-implementation
+// site. Catches mutant lint-implements-in-test-marks-nothing.
+test ImplementsInATestFileMarksNothing {
+	let storeSrc = "type Store {\n\tGet() int,\n}\n"
+	let stubSrc = "import m/s\n\ntype Stub { N int } implements s.Store\n\nfunc Get(x Stub) int { x.N }\n"
+	let stubTestSrc = stubSrc + "\ntest StubHolds {\n\tassert Stub{N: 1}.Get() == 1\n}\n"
+	let domSrc = "import m/f\nimport m/t\n\ntype Count {\n\tRead() int,\n}\n\nfunc Sum() int { f.Stub{N: 1}.N + t.One() }\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/s", dir: "s", name: "s", isEntry: false, isDep: false, files: [](string, string){("s/s.ergo", storeSrc)}},
+		semUnitSpec{path: "m/f", dir: "f", name: "f", isEntry: false, isDep: false, files: [](string, string){("f/f.ergo", stubSrc)}},
+		semUnitSpec{path: "m/t", dir: "t", name: "t", isEntry: false, isDep: false, files: [](string, string){("t/t.ergo", "func One() int { 1 }\n"), ("t/t_test.ergo", stubTestSrc)}},
+		semUnitSpec{path: "m/d", dir: "d", name: "d", isEntry: false, isDep: false, files: [](string, string){("d/d.ergo", domSrc)}},
+	}, true)
+	let g = BuildProgramGraph(inp)
+	assert g.ImplPkgs.Get("m/f") != option.None
+	assert g.ImplPkgs.Get("m/t") == option.None
+	let mut out = []Finding{}
+	CheckDomainImportsImplementation(inp, g, SeverityWarning, &out)
+	assert semRuleLines(out, "domain-imports-implementation") == []int{1}
+}
