@@ -126,9 +126,13 @@ func walkHeavy(name string) bool {
 // examples/regex/pattern), and the slices.Sort builtin's closure copied
 // the pool and the arena into lets at each call; ZeroVal, EvalBinary,
 // ConvertVal and the Map writers now take tp mut TypePool, and the
-// closure reads prog in place. A function may copy only if
-// evalVMCopiesOnce names it with the reason. It counts the copy calls; it
-// never times.
+// closure reads prog in place. The law generator is held to the same
+// count, with the Program added: GenerateVal, PlanAt, DecodeLicenceCase and
+// BuildLicenceClasses took the Program by value beside &prog.Arena, which
+// copied the whole Program at each generated argument, listed case and
+// corpus line; they now take prog mut Program and reach the arena through
+// it. A function may copy only if evalVMCopiesOnce or evalGenCopiesOnce
+// names it with the reason. It counts the copy calls; it never times.
 //
 // It builds Go because the copies are the lowering's (ergo build -go-text
 // writes the Go it compiles); no in-process check of compiler/eval shows
@@ -147,12 +151,24 @@ func TestEvalVMCopiesNoTypePool(t *testing.T) {
 		t.Fatal(err)
 	}
 	funcs := linedFuncs(string(src), "eval/")
-	roots := []string{"execOneInsn"}
-	if _, ok := funcs[roots[0]]; !ok {
-		t.Fatalf("no function %s of compiler/eval in the lowered Go", roots[0])
-	}
-	for _, f := range hotCopyFindings(cloneGraph(string(src)), funcs, roots, evalVMCopiesOnce, vmHeavy) {
-		t.Errorf("the VM loop: %s", f)
+	graph := cloneGraph(string(src))
+	for _, path := range []struct {
+		name  string
+		roots []string
+		once  map[string]string
+		heavy func(string) bool
+	}{
+		{"VM loop", []string{"execOneInsn"}, evalVMCopiesOnce, vmHeavy},
+		{"law generator", []string{"drawLawCaseArgs", "RunLicenceEq"}, evalGenCopiesOnce, genHeavy},
+	} {
+		for _, r := range path.roots {
+			if _, ok := funcs[r]; !ok {
+				t.Fatalf("no function %s of compiler/eval in the lowered Go", r)
+			}
+		}
+		for _, f := range hotCopyFindings(graph, funcs, path.roots, path.once, path.heavy) {
+			t.Errorf("the %s: %s", path.name, f)
+		}
 	}
 }
 
@@ -160,6 +176,20 @@ func TestEvalVMCopiesNoTypePool(t *testing.T) {
 // the type pool or the value arena, each with its reason: once per program
 // or per call frame is a reason, once per instruction is not.
 var evalVMCopiesOnce = map[string]string{}
+
+// evalGenCopiesOnce are the functions the law generator reaches (from
+// drawLawCaseArgs and RunLicenceEq) allowed a copy of the type pool, the
+// value arena or the Program, each with its reason: once per law is a
+// reason, once per case or generated value is not.
+var evalGenCopiesOnce = map[string]string{}
+
+// genHeavy reports whether a clone function copies the Program, its type
+// pool or its value arena.
+func genHeavy(name string) bool {
+	return vmHeavy(name) || genHeavyProgram.MatchString(name)
+}
+
+var genHeavyProgram = regexp.MustCompile(`^ergo__CloneProgram(_[0-9]+)?$`)
 
 // vmHeavy reports whether a clone function copies the Program's type pool
 // or its value arena.
