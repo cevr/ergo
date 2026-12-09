@@ -34,6 +34,7 @@ var Rules = []Rule{
 	{Name: "MovedPathsAreFrozen", Check: MovedPathsAreFrozen, Inputs: nil},
 	{Name: "Nb2NamesNoStdType", Check: Nb2NamesNoStdType, Inputs: []string{"compiler/nb2/", "std/"}},
 	{Name: "NoIssueRefs", Check: NoIssueRefs, Inputs: []string{"*"}},
+	{Name: "NoNewBareNumberRatchetOrCountNamedTest", Check: NoNewBareNumberRatchetOrCountNamedTest, Inputs: []string{"*.ratchet", "*.ergo", "*_test.go"}},
 	{Name: "NoRunDirFilesTracked", Check: NoRunDirFilesTracked, Inputs: nil},
 	{Name: "PatchHooksBudgeted", Check: PatchHooksBudgeted, Inputs: []string{"toolchain/ir/"}},
 	{Name: "RowResidue", Check: RowResidue, Inputs: []string{"*"}},
