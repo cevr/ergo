@@ -95,13 +95,21 @@ func FormatBool(b bool) string { strconv.FormatBool(b) }
 // strconv.AppendInt. It appends in place when out has room, so a writer
 // that holds its buffer (`t.out = AppendInt(t.out, n, 10)`) writes a
 // number with no copy and no text between, as std json's does.
-func AppendInt(out []byte, n int64, base Base) []byte { appendInt64(out, n, int(base)) }
+func AppendInt(out0 []byte, n int64, base Base) []byte {
+	let mut out = out0
+	out = appendInt64(out, n, int(base))
+	out
+}
 
 // appendInt64 is AppendInt's Go body, which takes the base as an int.
 extern go github.com/cevr/ergo/runtime/v1.StrconvAppendInt func appendInt64(out []byte, n int64, base int) []byte
 
 // AppendUint is out with n in base appended, as AppendInt.
-func AppendUint(out []byte, n uint64, base Base) []byte { appendUint64(out, n, int(base)) }
+func AppendUint(out0 []byte, n uint64, base Base) []byte {
+	let mut out = out0
+	out = appendUint64(out, n, int(base))
+	out
+}
 
 // appendUint64 is AppendUint's Go body, which takes the base as an int.
 extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func appendUint64(out []byte, n uint64, base int) []byte
@@ -161,4 +169,15 @@ law AppendsFormat(n int64, u uint64, f float64, b int) {
 	let base = try ParseBase(2 + (b%35+35)%35)
 	let out = AppendInt(AppendFloat(AppendUint(AppendInt([]byte{}, n, base), u>>1, base), f, 'g', -1), n, base)
 	strings.FromBytes(out) == FormatInt(n, base)+FormatInt(int64(u>>1), base)+FormatFloat(f, 'g', -1)+FormatInt(n, base)
+}
+
+// AppendDoesNotClobberSharedPrefix: appending a number to a buffer that
+// another live buffer shares a prefix with leaves the shared buffer and
+// the other append's text alone: each append copies where sharing
+// requires it, never writing through the shared spare capacity.
+law AppendDoesNotClobberSharedPrefix(n int64, m int64) {
+	let base = MakeSlice[byte](16).Append(byte('x'))
+	let a = AppendInt(base, n, 10)
+	let b = AppendInt(base, m, 10)
+	strings.FromBytes(a) == "x"+FormatInt(n, 10) && strings.FromBytes(b) == "x"+FormatInt(m, 10) && strings.FromBytes(base) == "x"
 }

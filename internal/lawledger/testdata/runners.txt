@@ -1031,6 +1031,7 @@ sqltest NestedFailureKeepsTheOuter	TestSQLLaws
 sqltest RollsBackOnFailure	TestSQLLaws
 sqltest RollsBackOnInterrupt	TestSQLLaws
 sqltest RowsReadEachRow	TestSQLLaws
+strconv AppendDoesNotClobberSharedPrefix	none
 strconv AppendsFormat	none
 strconv AtoiInvertsItoa	none
 strconv BaseWhere	none

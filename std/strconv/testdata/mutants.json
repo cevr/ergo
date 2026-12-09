@@ -147,6 +147,18 @@
       "killers": [
         "std/strconv:law:FormatFloat32AgreesWithGo"
       ]
+    },
+    {
+      "name": "appendint-drops-shared-prefix",
+      "origin": "CATALOG-RECEIPT-ENCODE-ALLOCATES-TWO",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "AppendInt",
+      "from": "\tlet mut out = out0\n\tout = appendInt64(out, n, int(base))",
+      "to": "\tlet mut out = out0[0:0]\n\tout = appendInt64(out, n, int(base))",
+      "rule": "AppendInt appends after the prefix out holds, shared or not: AppendDoesNotClobberSharedPrefix keeps the shared prefix and both appends' text.",
+      "killers": [
+        "std/strconv:law:AppendDoesNotClobberSharedPrefix"
+      ]
     }
   ]
 }
