@@ -39,3 +39,25 @@ test CatalogAtOneSize {
 		t.Errorf("the law body has %d copy sites and the same body as a test %d, want 0 and 0:\n%s\n%s", lc, tc, law, test)
 	}
 }
+
+// TestReturnedAppenderWritesInPlace: an appender whose value is its
+// function's result writes its operand in place (V3): the result is the
+// operand's array with elements at its end, and no binding reads them
+// through the operand's own length. std strconv's AppendInt is this shape
+// (`AppendInt(out, n, base) { appendInt64(out, n, int(base)) }`), so a
+// writer that holds its buffer appends a number with no copy: the catalog
+// receipt's XML encode allocates 2, not one per number. Mutant:
+// reuse-tail-appender-clipped.
+func TestReturnedAppenderWritesInPlace(t *testing.T) {
+	const src = `import strconv
+
+func digits(out []byte) []byte {
+	return strconv.AppendInt(out, 42, 10)
+}
+`
+	code := lowerTestBuild(t, "appendresult", src).mainGo()
+	body := goFunc(t, code, "strconv__AppendInt")
+	if n := strings.Count(body, "Clip("); n != 0 {
+		t.Errorf("std strconv's AppendInt body clips its buffer %d times, want 0:\n%s", n, body)
+	}
+}

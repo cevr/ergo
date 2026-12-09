@@ -51,7 +51,7 @@ var bodyTable = []bodyRow{
 	{"AlarmClock.Deadline", bodyFact{body: Body{Params: []Param{{Type: "time.Duration"}}, Results: []string{"time.Duration"}, Package: Path}}},
 	{"AlarmClock.Now", bodyFact{body: Body{Results: []string{"time.Duration"}, Package: Path}}},
 	{"AlarmClock.Reporting", bodyFact{body: Body{Params: []Param{{Type: "func(d time.Duration)", Func: &Body{Params: []Param{{Type: "time.Duration"}}}}}, Results: []string{"*AlarmClock"}, Package: Path}}},
-	{"AllocsPerRun", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "int"}, {Type: "func(*rt.Task)", Func: &Body{Hidden: []Hidden{"task"}}}}, Results: []string{"int"}, Wait: "none", Package: Path}}},
+	{"AllocsPerRun", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "func()", Func: &Body{}}}, Results: []string{"int"}, Wait: "none", Package: Path}}},
 	{"Append", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "T"}}, Results: []string{"[]T"}, Pure: true, AppendsSlice: true, Package: Path}}},
 	{"AppendPoison", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "T"}}, Results: []string{"[]T"}, Package: Path}}},
 	{"ArenaTake", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "*ArenaValue[T]"}}, Results: []string{"T"}, Pure: true, Wait: "none", Package: Path}}},
