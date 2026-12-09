@@ -359,7 +359,7 @@ func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int,
 		return "input: function parameter"
 	}
 	if k == mir.KCap {
-		return "input: capability parameter"
+		return "input: capability value " + t.Name + " has no provider in scope"
 	}
 	if k == mir.KParam {
 		return "input: generic type parameter"

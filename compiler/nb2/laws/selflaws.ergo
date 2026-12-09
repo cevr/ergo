@@ -28,6 +28,23 @@ type providerCtor {
 	pnames  []string,
 	refs    []ParamRef,
 	unrun   string,
+	// capParams are the indices of the constructor's value parameters
+	// whose type holds a capability: a case binds each to a provider of
+	// the capability and never draws it (types.md, Laws 10).
+	capParams []int,
+}
+
+// capBuild is a capability parameter's bound provider: the constructor that
+// makes one instance of it and the functions of the capability's
+// operations, with the indices they take in the built program.
+type capBuild {
+	param   int,
+	capTy   int,
+	ctorIdx int,
+	ctorFn  mir.Func,
+	opNames []string,
+	opIdx   []int,
+	opFns   []mir.Func,
 }
 
 type memberBinding {
@@ -479,6 +496,143 @@ func resultMatchesNamed(s store.Store, t dense.ID[store.TKey], typeName string) 
 	store.KindOfType(s, u) == store.KNamed && store.TypeNameText(s, store.ArgOf(s, u)) == typeName
 }
 
+// namedTypeRef is a named type's declaring package path and name.
+type namedTypeRef {
+	pkgPath string,
+	name    string,
+}
+
+// namedTypeOf is the named type t declares, its own or an import's, none
+// for a type that names no declaration (a function, a basic, a handle).
+func namedTypeOf(d load.Typed, pkgPath string, t dense.ID[store.TKey]) option.Option[namedTypeRef] {
+	let mut u = t
+	for true {
+		let k = store.KindOfType(d.S, u)
+		if k == store.KOwn || k == store.KEntry {
+			let sub = store.OperandsOf(d.S, u)
+			if sub.Len() == 0 {
+				return option.None
+			}
+			u = sub[0]
+		} else {
+			break
+		}
+	}
+	let k = store.KindOfType(d.S, u)
+	if k == store.KNamed {
+		return option.Some{namedTypeRef{pkgPath: pkgPath, name: store.TypeNameText(d.S, store.ArgOf(d.S, u))}}
+	}
+	if k == store.KInstance {
+		let (path, name, _) = expr.ImportedRec(d.S, d.K, u)
+		if name == "" {
+			return option.None
+		}
+		return option.Some{namedTypeRef{pkgPath: path, name: name}}
+	}
+	option.None
+}
+
+// capOpNames are the operations of the operation type name package d
+// declares, in declaration order, none when d declares no such type.
+func capOpNames(d load.Typed, name string) option.Option[[]string] {
+	for r in d.K.Recs {
+		if r.Name != name {
+			continue
+		}
+		if !r.Op || r.Params.Len() > 0 {
+			return option.None
+		}
+		let mut out = []string{}
+		for f in r.Fields {
+			out = out.Append(f.Name)
+		}
+		return option.Some{out}
+	}
+	option.None
+}
+
+// isCapabilityType is whether t, a type of package pkgPath, is an operation
+// type (a capability): a record with operations that its package or an
+// import it reads declares.
+func isCapabilityType(loaded Loaded, byPath Map[string, int], d load.Typed, pkgPath string, t dense.ID[store.TKey], depth int) bool {
+	if depth <= 0 {
+		return false
+	}
+	let k = store.KindOfType(d.S, t)
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		let sub = store.OperandsOf(d.S, t)
+		return sub.Len() > 0 && isCapabilityType(loaded, byPath, d, pkgPath, sub[0], depth-1)
+	}
+	let nr = match namedTypeOf(d, pkgPath, t) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return false
+	}
+	let di = match byPath.Get(nr.pkgPath) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return false
+	}
+	for r in load.TypeAt(loaded.Program, di).K.Recs {
+		if r.Name == nr.name {
+			return r.Op
+		}
+	}
+	false
+}
+
+// recordHasCapabilityField is whether the record typeName holds a field of
+// an operation type: a value drawn from its fields then holds no provider
+// for it (types.md, Laws 10).
+func recordHasCapabilityField(loaded Loaded, byPath Map[string, int], d load.Typed, pkgPath string, typeName string) bool {
+	for r in d.K.Recs {
+		if r.Name != typeName || r.Op {
+			continue
+		}
+		for f in r.Fields {
+			if isCapabilityType(loaded, byPath, d, pkgPath, f.T, 8) {
+				return true
+			}
+		}
+		return false
+	}
+	false
+}
+
+// providerCtorOf is the constructor fnIdx of package pkgPath as a provider's
+// ctor: its parameter names and refinements (capParams marks those of an
+// operation type, which a case binds rather than draws).
+func providerCtorOf(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, fnIdx int) providerCtor {
+	let f = d.K.Fns[fnIdx]
+	let p = d.K.Parsed[f.File]
+	let ops = store.OperandsOf(d.S, f.Sig)
+	let n = ops.Len() - 3
+	let mut pnames = []string{}
+	let mut prefs = []ParamRef{}
+	let mut capParams = []int{}
+	for pi in 0..n {
+		let mut pname = "p\(pi)"
+		if pi < f.Names.Len() {
+			match dense.Unpack(f.Names[pi]) {
+			case option.Some as nm:
+				let t = syntax.NameText(p, nm.Value)
+				if t != "" {
+					pname = t
+				}
+			case option.None:
+			}
+		}
+		pnames = pnames.Append(pname)
+		prefs = prefs.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
+		if isCapabilityType(loaded, byPath, d, pkgPath, ops[pi], 8) {
+			capParams = capParams.Append(pi)
+		}
+	}
+	providerCtor{pkgPath: pkgPath, fnIdx: fnIdx, pnames: pnames, refs: prefs, unrun: "", capParams: capParams}
+}
+
 func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, typeName string) option.Option[providerCtor] {
 	let ctorName = "New" + typeName
 	for i, f in d.K.Fns {
@@ -505,39 +659,245 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 		}
 		if f.Params.Len() > 0 || !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
 			if recordHasUnexportedField(d, typeName) {
-				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) requires capabilities, fails, or type parameters"}}
+				return option.Some{providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) requires capabilities, fails, or type parameters", capParams: []int{}}}
 			}
 			return option.None
 		}
-		let mut pnames = []string{}
-		let mut prefs = []ParamRef{}
-		let mut hasOp = false
-		for pi in 0..n {
-			if isOpParam(d, ops[pi]) {
-				hasOp = true
-				break
+		return option.Some{providerCtorOf(loaded, byPath, refs, d, pkgPath, i)}
+	}
+	fallbackProviderCtor(loaded, byPath, refs, d, pkgPath, typeName)
+}
+
+type capProviderOp {
+	name    string,
+	pkgPath string,
+	fnIdx   int,
+}
+
+// capProvider is a capability parameter's provider: the constructor that
+// makes one value of it and the functions of the capability's operations.
+type capProvider {
+	ctorPkgPath string,
+	ctorFnIdx   int,
+	ops         []capProviderOp,
+}
+
+// valueProviderOp is the function of package d implementing operation opName
+// for the type typeName by value (a pointer receiver would need a cell):
+// -1 when d declares none.
+func valueProviderOp(d load.Typed, typeName string, opName string) int {
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if syntax.NameText(p, f.Name) != opName {
+			continue
+		}
+		if store.KindOfType(d.S, f.Sig) != store.KSig {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if ops.Len() < 4 || store.KindOfType(d.S, ops[0]) == store.KPointer {
+			continue
+		}
+		if !emptyRow(d.S, ops[ops.Len()-2]) || !emptyRow(d.S, ops[ops.Len()-1]) {
+			continue
+		}
+		if firstParamMatchesNamed(d.S, f.Sig, typeName) {
+			return i
+		}
+	}
+	-1
+}
+
+// findCapProvider is the provider a case binds to a parameter of capability
+// capName of package capPkgPath: the first function of no parameters whose
+// value implements every operation of the capability, with those functions.
+// The loaded order picks it, so every machine binds the same one.
+func findCapProvider(p load.Program, byPath Map[string, int], capPkgPath string, capName string) option.Option[capProvider] {
+	let capIdx = match byPath.Get(capPkgPath) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let names = match capOpNames(load.TypeAt(p, capIdx), capName) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	if names.Len() == 0 {
+		return option.None
+	}
+	let mut out = []capProvider{}
+	for _, dep in p.Loaded {
+		let di = match byPath.Get(dep.Path) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			continue
+		}
+		let d = load.TypeAt(p, di)
+		for fi, f in d.K.Fns {
+			if !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() > 0 {
+				continue
 			}
-			let mut pname = "p\(pi)"
-			if pi < f.Names.Len() {
-				match dense.Unpack(f.Names[pi]) {
-				case option.Some as nm:
-					let t = syntax.NameText(p, nm.Value)
-					if t != "" {
-						pname = t
-					}
-				case option.None:
+			if store.KindOfType(d.S, f.Sig) != store.KSig {
+				continue
+			}
+			let ops = store.OperandsOf(d.S, f.Sig)
+			if ops.Len() != 3 || !emptyRow(d.S, ops[1]) || !emptyRow(d.S, ops[2]) {
+				continue
+			}
+			let res = match namedTypeOf(d, dep.Path, ops[0]) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				continue
+			}
+			let ti = match byPath.Get(res.pkgPath) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				continue
+			}
+			let td = load.TypeAt(p, ti)
+			let mut found = []capProviderOp{}
+			let mut all = true
+			for nm in names {
+				let of = valueProviderOp(td, res.name, nm)
+				if of < 0 {
+					all = false
+					break
 				}
+				found = found.Append(capProviderOp{name: nm, pkgPath: res.pkgPath, fnIdx: of})
 			}
-			pnames = pnames.Append(pname)
-			prefs = prefs.Append(buildParamRef(loaded, byPath, refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
-		}
-		if hasOp {
-			if recordHasUnexportedField(d, typeName) {
-				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter"}}
+			if all {
+				out = out.Append(capProvider{ctorPkgPath: dep.Path, ctorFnIdx: fi, ops: found})
 			}
-			return option.None
 		}
-		return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: i, pnames: pnames, refs: prefs, unrun: ""}}
+	}
+	if out.Len() == 0 {
+		return option.None
+	}
+	option.Some{out[0]}
+}
+
+// ctorCapability is the capability type of value parameter pi of the
+// constructor ct.
+func ctorCapability(p load.Program, byPath Map[string, int], ct providerCtor, pi int) option.Option[namedTypeRef] {
+	let di = match byPath.Get(ct.pkgPath) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let d = load.TypeAt(p, di)
+	if ct.fnIdx < 0 || ct.fnIdx >= d.K.Fns.Len() {
+		return option.None
+	}
+	let ops = store.OperandsOf(d.S, d.K.Fns[ct.fnIdx].Sig)
+	if ops.Len() < 3 {
+		return option.None
+	}
+	let n = ops.Len() - 3
+	if pi < 0 || pi >= n {
+		return option.None
+	}
+	namedTypeOf(d, ct.pkgPath, ops[pi])
+}
+
+// resolveCapBuilds lowers, before the program is snapshotted, the providers
+// ct's capability parameters are bound to: each one's constructor and the
+// functions of the capability's operations, which the wrapper calls. The
+// functions' indices are -1 until lowerMemberProgram appends them.
+func resolveCapBuilds(pb mut fromcheck.Pb, trimmed load.Program, trimByPath Map[string, int], ct providerCtor, ctorFn mir.Func) ([]capBuild, string) {
+	let mut builds = []capBuild{}
+	for pi in ct.capParams {
+		let cap = match ctorCapability(trimmed, trimByPath, ct, pi) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return ([]capBuild{}, "law: capability parameter \(pi) of \(ct.pkgPath) names no type")
+		}
+		let prov = match findCapProvider(trimmed, trimByPath, cap.pkgPath, cap.name) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return ([]capBuild{}, "law: capability value " + cap.name + " has no provider in scope")
+		}
+		let pdi = match trimByPath.Get(prov.ctorPkgPath) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return ([]capBuild{}, "law: provider package \(prov.ctorPkgPath) not in trimmed program")
+		}
+		let ctorFunc = fromcheck.Func(pb, pdi, prov.ctorFnIdx, []int{}) catch {
+		case fromcheck.Refused as rf:
+			return ([]capBuild{}, rf.Why)
+		}
+		let mut opNames = []string{}
+		let mut opIdx = []int{}
+		let mut opFns = []mir.Func{}
+		for o in prov.ops {
+			let odi = match trimByPath.Get(o.pkgPath) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				return ([]capBuild{}, "law: provider package \(o.pkgPath) not in trimmed program")
+			}
+			let of = fromcheck.Func(pb, odi, o.fnIdx, []int{}) catch {
+			case fromcheck.Refused as rf:
+				return ([]capBuild{}, rf.Why)
+			}
+			opNames = opNames.Append(o.name)
+			opIdx = opIdx.Append(-1)
+			opFns = opFns.Append(of)
+		}
+		builds = builds.Append(capBuild{param: pi, capTy: ctorFn.Locals[pi], ctorIdx: -1, ctorFn: ctorFunc, opNames: opNames, opIdx: opIdx, opFns: opFns})
+	}
+	(builds, "")
+}
+
+// fallbackProviderCtor is the constructor of a provider whose record holds a
+// capability and that declares no zero-argument New<Type>: any own function
+// of no type parameters whose one result is the type builds it, as the
+// checker's builtOnlyBy reads a constructor, so a case calls that instead of
+// drawing the provider's fields.
+func fallbackProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, typeName string) option.Option[providerCtor] {
+	if recordHasCapabilityField(loaded, byPath, d, pkgPath, typeName) {
+		for i, f in d.K.Fns {
+			if !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() > 0 {
+				continue
+			}
+			let p = d.K.Parsed[f.File]
+			if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+				continue
+			}
+			if store.KindOfType(d.S, f.Sig) != store.KSig {
+				continue
+			}
+			let ops = store.OperandsOf(d.S, f.Sig)
+			if ops.Len() < 3 {
+				continue
+			}
+			let n = ops.Len() - 3
+			if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
+				continue
+			}
+			if !resultMatchesNamed(d.S, ops[n], typeName) {
+				continue
+			}
+			if firstParamMatchesNamed(d.S, f.Sig, typeName) {
+				continue
+			}
+			return option.Some{providerCtorOf(loaded, byPath, refs, d, pkgPath, i)}
+		}
 	}
 	option.None
 }
@@ -558,8 +918,20 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		match ctor {
 		case option.Some as ct:
 			if ct.Value.fnIdx >= 0 {
-				pnames = ct.Value.pnames.Concat(lawPnames)
-				paramRefs = ct.Value.refs.Concat(lawParamRefs)
+				// A capability parameter is bound to a provider, never
+				// drawn: it is no case input, so no name and no refinement
+				// of it reaches the plan (types.md, Laws 10).
+				let mut cpnames = []string{}
+				let mut cprefs = []ParamRef{}
+				for pi, nm in ct.Value.pnames {
+					if slices.Contains(ct.Value.capParams, pi) {
+						continue
+					}
+					cpnames = cpnames.Append(nm)
+					cprefs = cprefs.Append(ct.Value.refs[pi])
+				}
+				pnames = cpnames.Concat(lawPnames)
+				paramRefs = cprefs.Concat(lawParamRefs)
 			} else {
 				pnames = []string{"provider"}.Concat(lawPnames)
 				paramRefs = []ParamRef{selfRef}.Concat(lawParamRefs)
@@ -1028,6 +1400,26 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		}
 	}
 
+	// The capability parameters of the provider's constructor take the
+	// first provider the loaded packages hold for each, as the Go route
+	// gives a law its provider: never a drawn value (types.md, Laws 10).
+	let mut capBuilds = []capBuild{}
+	match ctorFnOpt {
+	case option.Some as cfn:
+		match mb.ctor {
+		case option.Some as ct:
+			if ct.Value.capParams.Len() > 0 {
+				let (builds, why) = resolveCapBuilds(&pb, trimmed, trimByPath, ct.Value, cfn.Value)
+				if why != "" {
+					fail fromcheck.Refused{Why: why}
+				}
+				capBuilds = builds
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+
 	fromcheck.BindSelf(&pb, selfTy, ops)
 	// A provider the case's wrapper constructs is a resource when its type
 	// declares Close: the case owns it, so the wrapper releases it at the
@@ -1079,6 +1471,19 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		case option.None:
 		}
 	}
+	// The capability providers' functions follow the snapshot: the wrapper
+	// calls them at the indices they take here.
+	let mut placedCaps = []capBuild{}
+	for b in capBuilds {
+		let cc = funcs.Len()
+		funcs = funcs.Append(b.ctorFn)
+		let mut oi = []int{}
+		for fn in b.opFns {
+			oi = oi.Append(funcs.Len())
+			funcs = funcs.Append(fn)
+		}
+		placedCaps = placedCaps.Append(capBuild{..b, ctorIdx: cc, opIdx: oi})
+	}
 	match ctorFnOpt {
 	case option.Some as cfn:
 		let ctorIdx = funcs.Len()
@@ -1095,7 +1500,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		case option.None:
 		}
 		let mut tab = snap.Types
-		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy, closeIdx)
+		let wrapFn = wrapBareCtorLaw(&tab, ctorIdx, cfn.Value, lawIdx, entryFn, selfTy, closeIdx, placedCaps)
 		let entryIdx = funcs.Len()
 		funcs = funcs.Append(wrapFn)
 		return mir.Program{..snap, Types: tab, Funcs: funcs, Entry: entryIdx}
@@ -1106,19 +1511,73 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
 }
 
-func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int, closeIdx int) mir.Func {
+// capBuildParam is whether the constructor parameter i is bound to a
+// capability provider, not drawn.
+func capBuildParam(builds []capBuild, i int) bool {
+	for b in builds {
+		if b.param == i {
+			return true
+		}
+	}
+	false
+}
+
+// capBuildOp is the place of the operation name in a capability provider's
+// functions, matched by name because the wrapper reads the capability's
+// fields in their own order.
+func capBuildOp(b capBuild, name string) int {
+	for i, n in b.opNames {
+		if n == name {
+			return i
+		}
+	}
+	0
+}
+
+func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int, closeIdx int, capBuilds []capBuild) mir.Func {
 	let k = ctorFn.Params
 	let m = if lawFn.Params > 0 { lawFn.Params - 1 } else { 0 }
 	let mut locals = []int{}
 	let mut ctorArgs = []int{}
+	for _ in 0..k {
+		ctorArgs = ctorArgs.Append(-1)
+	}
+	// A bound capability parameter takes no case input: it is no wrapper
+	// parameter, and the wrapper builds its value below.
+	let mut np = 0
 	for i in 0..k {
+		if capBuildParam(capBuilds, i) {
+			continue
+		}
 		locals = locals.Append(ctorFn.Locals[i])
-		ctorArgs = ctorArgs.Append(i)
+		ctorArgs[i] = np
+		np = np + 1
 	}
 	let mut lawArgs = []int{}
 	for j in 0..m {
 		locals = locals.Append(lawFn.Locals[j+1])
-		lawArgs = lawArgs.Append(k + j)
+		lawArgs = lawArgs.Append(np + j)
+	}
+	// Each capability parameter's value: one call of the provider's
+	// constructor, its operations' functions, and the interface value they
+	// make, passed to the case's constructor (types.md, Laws 10).
+	let mut capIns = []mir.Ins{}
+	for b in capBuilds {
+		let capProv = locals.Len()
+		locals = locals.Append(b.ctorFn.Result)
+		capIns = capIns.Append(mir.Ins{Op: mir.OCall, D: capProv, A: b.ctorIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		let mut fs = []int{}
+		for _, f in (*tab).Types[b.capTy].Fields {
+			let oi = capBuildOp(b, f.Name)
+			let fl = locals.Len()
+			locals = locals.Append(f.T)
+			capIns = capIns.Append(mir.Ins{Op: mir.OFuncRef, D: fl, A: b.opIdx[oi], B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+			fs = fs.Append(fl)
+		}
+		let ifLocal = locals.Len()
+		locals = locals.Append(b.capTy)
+		capIns = capIns.Append(mir.Ins{Op: mir.OIfaceMake, D: ifLocal, A: capProv, B: -1, C: -1, K: 0, F: 0.0, Xs: fs, S: ""})
+		ctorArgs[b.param] = ifLocal
 	}
 	let provLocal = locals.Len()
 	locals = locals.Append(selfTy)
@@ -1134,9 +1593,7 @@ func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int
 		locals = locals.Append(mir.TUnit)
 		closeIns = closeIns.Append(mir.Ins{Op: mir.OCall, D: closeRes, A: closeIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{provLocal}, S: ""})
 	}
-	let mut code = []mir.Ins{
-		mir.Ins{Op: mir.OCall, D: provLocal, A: ctorIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: ctorArgs, S: ""},
-	}
+	let mut code = capIns.Append(mir.Ins{Op: mir.OCall, D: provLocal, A: ctorIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: ctorArgs, S: ""})
 	let mut labels = 0
 	if lawFn.Fails.Len() == 0 {
 		code = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: -1, C: -1, K: 0, F: 0.0, Xs: fullLawArgs, S: ""})
@@ -1192,7 +1649,39 @@ func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int
 			}
 		}
 	}
-	mir.Func{..mir.NewFunc(lawFn.Name+"$ctor", k+m, locals, lawFn.Result, lawFn.Fails, code, labels), MutArgs: slices.Repeat([]bool{false}, k+m)}
+	mir.Func{..mir.NewFunc(lawFn.Name+"$ctor", np+m, locals, lawFn.Result, lawFn.Fails, code, labels), MutArgs: slices.Repeat([]bool{false}, np+m)}
+}
+
+// CapabilityParamBindsAProvider: a member law's provider whose constructor
+// takes a capability parameter runs that parameter on a provider the loaded
+// packages hold (the first, as the Go route binds a law's slot), never on a
+// drawn value: the constructor path (NewRelay) and the builtOnlyBy path
+// (Nesting, no NewNest) both delegate to the provider's Open, so a wrong
+// binding, a skip, or a refusal shows as another holds/disagree/refused count.
+law CapabilityParamBindsAProvider() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let src = "type Gate {\n\tOpen() bool,\n\n\tlaw IsOpen() {\n\t\tOpen()\n\t},\n}\n\ntype Only {} implements Gate\n\nfunc NewOnly() Only { Only{} }\n\nfunc Open(_ Only) bool { true }\n\ntype Off {} implements Gate\n\nfunc NewOff() Off { Off{} }\n\nfunc Open(_ Off) bool { false }\n\ntype Relay { Inner Gate } implements Gate\n\nfunc NewRelay(inner Gate) Relay { Relay{Inner: inner} }\n\nfunc Open(r Relay) bool { r.Inner.Open() }\n\ntype Nest { Inner Gate, Tag bool } implements Gate\n\nfunc Nesting(inner Gate, tag bool) Nest { Nest{Inner: inner, Tag: tag} }\n\nfunc Open(n Nest) bool { n.Inner.Open() }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return false }
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if sum.Total != 4 || sum.Holds != 3 || sum.Refused != 0 || sum.Disagree != 1 {
+		return false
+	}
+	let mut okRelay = false
+	let mut okNest = false
+	for r in sum.Results {
+		if r.Label == "law Gate.IsOpen for Relay" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okRelay = true
+		}
+		if r.Label == "law Gate.IsOpen for Nest" && r.InterpStatus == VHolds && r.CasesRun == 2 {
+			okNest = true
+		}
+	}
+	okRelay && okNest
 }
 
 // MemberLawRunsOnTypeClaimProvider: a member law over Self enumerates its type
