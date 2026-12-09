@@ -211,7 +211,7 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id 
 	if checked != TypeVoid {
 		return substTypeArgsInBuilder(prog, checked, fb.TypeParamID)
 	}
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
 	if kd == syntax.KParenExpr {
@@ -464,7 +464,7 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id 
 // blockValueType is the type of a block's value, its last statement's
 // expression, or TypeVoid when that is no expression statement.
 func blockValueType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, block dense.ID[syntax.Node], wantType uint32) uint32 {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	if syntax.KindOf(tr, block) != syntax.KBlockStmt {
 		return TypeVoid
 	}
@@ -537,7 +537,7 @@ func findRecordTypeFromNode(prog mut Program, ctx mut CompileUnitCtx, fb FnBuild
 
 // CompileExprNode compiles expression id into bytecode leaving 1 result value on the stack.
 func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32, isTail bool) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
 	noteKind(prog, ctx.PkgIdx, int(kd))
@@ -633,7 +633,7 @@ func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 }
 
 func compileBasicLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let bl = syntax.BasicLitOf(p.Tree, id)
 	let tk = syntax.TokKind(p, bl.Tok)
 	let raw = syntax.TokText(p, bl.Tok)
@@ -699,7 +699,7 @@ func compileBasicLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder,
 }
 
 func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let nm = textOfNameNode(p, id)
 	if nm == "it" || nm == "refined_it" {
 		match fb.LocalByDef.Get("refined_it") {
@@ -793,7 +793,7 @@ func allocEmptyClosureTpl(prog mut Program) uint32 {
 }
 
 func compileInterpStrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let is = syntax.InterpolatedStringOf(tr, id)
 	let n = syntax.Len(is.Parts)
@@ -814,7 +814,7 @@ func compileInterpStrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, target dense.ID[syntax.Node], fullNode dense.ID[syntax.Node]) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let u = unparenNode(p.Tree, target)
 	if syntax.KindOf(p.Tree, u) == syntax.KIdent {
 		let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), u)
@@ -905,7 +905,7 @@ func flushWritebacks(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 }
 
 func compileUnaryExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let u = syntax.UnaryExprOf(p.Tree, id)
 	let op = syntax.TokKind(p, u.Op)
 	if op == syntax.And {
@@ -918,7 +918,7 @@ func compileUnaryExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileBinaryExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let b = syntax.BinaryExprOf(p.Tree, id)
 	let op = syntax.TokKind(p, b.Op)
 	if op == syntax.Land {
@@ -975,7 +975,7 @@ func compileBinaryExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 }
 
 func compileTupleExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	let te = syntax.TupleExprOf(tr, id)
 	let tupT = ResolveExprType(prog, ctx, *fb, id, wantType)
 	let ut = UnwrapType(prog.Types, tupT)
@@ -992,7 +992,7 @@ func compileTupleExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let cl = syntax.CompositeLitOf(tr, id)
 	let mut litT = LookupNodeType(*ctx, fb.File, id)
@@ -1335,7 +1335,7 @@ func isImportNamespaceExpr(ctx CompileUnitCtx, file uint32, x dense.ID[syntax.No
 }
 
 func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let se = syntax.SelectorExprOf(p.Tree, id)
 	let selName = textOfNameNode(p, se.Sel)
 	let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), id)
@@ -1413,7 +1413,7 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 }
 
 func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	let ie = syntax.IndexExprOf(tr, id)
 	let targs = LookupInstTypeArgs(*ctx, fb.File, id)
 	let xNode = unparenNode(tr, ie.X)
@@ -1428,7 +1428,7 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 				return
 			case option.None:
 			}
-			let nm = textOfNameNode(ctx.K.Parsed[int(fb.File)], xNode)
+			let nm = textOfNameNode(parsedAt(ctx, fb.File), xNode)
 			let t = LookupTypeByKey(prog.Types, LookupDeclKey(ctx.PkgIdx, nm, targs))
 			if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
 				EmitOp(prog, OpMakeRecord, uint8(0), t, uint32(0), uint32(0), fb.File, id)
@@ -1454,7 +1454,7 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	let se = syntax.SliceExprOf(tr, id)
 	let resT = ResolveExprType(prog, ctx, *fb, id, wantType)
 	CompileExprNode(prog, ctx, fb, se.X, TypeVoid, false)
@@ -1487,7 +1487,7 @@ func compileCallExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 }
 
 func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let ce = syntax.CallExprOf(tr, id)
 	let mut fun = unparenNode(tr, ce.Fun)
@@ -1793,7 +1793,7 @@ func isTypeConversionTarget(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun 
 func emitDirectFnCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, fnIdx uint32, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) {
 	let fnMeta = prog.Fns[int(fnIdx)]
 	let n = syntax.Len(argsList)
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	let targs = if targRun == uint32(0) {
 		[]uint32{}
 	} else {
@@ -1833,7 +1833,7 @@ func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 }
 
 func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, nat uint32, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	let n = syntax.Len(argsList)
 	let mut firstArgT = TypeVoid
 	for i in 0..n {
@@ -1917,7 +1917,7 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 }
 
 func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
-	let p = ctx.K.Parsed[int(fb.File)]
+	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let fl = syntax.FuncLitOf(tr, id)
 	let (ptypes, pmut, resT, failsT) = extractParamTypesAndFlags(prog, ctx, p, fl.Type, fb.TypeParams, fb.TypeParamID)
@@ -1954,7 +1954,7 @@ func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		CapTypes: []uint32{},
 		CapIsRef: []bool{},
 	}
-	collectFreeVarsInNode(*ctx, *fb, fl.Body, &col, prog)
+	collectFreeVarsInNode(ctx, fb, fl.Body, &col, prog)
 	let tplIdx = uint32(prog.ClosureTpls.Len())
 	prog.ClosureTpls = prog.ClosureTpls.Append(RunSpan{Start: capStart, Len: uint32(col.CapDefs.Len())})
 	let fnIdx = uint32(prog.Fns.Len())
@@ -2006,8 +2006,8 @@ type capCollector {
 	CapIsRef []bool,
 }
 
-func collectFreeVarsInNode(ctx CompileUnitCtx, fb FnBuilder, root dense.ID[syntax.Node], col mut capCollector, prog mut Program) {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+func collectFreeVarsInNode(ctx mut CompileUnitCtx, fb mut FnBuilder, root dense.ID[syntax.Node], col mut capCollector, prog mut Program) {
+	let tr = parsedAt(ctx, fb.File).Tree
 	let mut stack = []uint32{uint32(dense.Index(root))}
 	for stack.Len() > 0 {
 		let curIdx = stack[stack.Len()-1]
@@ -2055,7 +2055,7 @@ func isSomeBoolMap(m Map[string, bool], k string) bool {
 }
 
 func compileCatchExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32, partial bool, isTail bool) {
-	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let tr = parsedAt(ctx, fb.File).Tree
 	let ce = syntax.CatchExprOf(tr, id)
 	let pushCatchIdx = EmitJumpOp(prog, OpPushCatch, fb.File, id)
 	prog.Insns[int(pushCatchIdx)].Aux = if partial { uint8(1) } else { uint8(0) }
