@@ -1329,6 +1329,18 @@ func orNone(names []string) string {
 	return strings.Join(names, " ")
 }
 
+// testTmpdir is a fresh private TMPDIR under the run's scratch, for one
+// ergo test run, batch or single-package alike.
+func (r *runner) testTmpdir() (string, error) {
+	return os.MkdirTemp(r.scratch, "test-tmp-")
+}
+
+// testTmpdirLeft is what a run left in its private TMPDIR.
+func testTmpdirLeft(tmp string) []os.DirEntry {
+	left, _ := os.ReadDir(tmp)
+	return left
+}
+
 // testModule runs every package of the program of packages p in one `ergo
 // test DIR/...` and reports each package's leg, as testTarget does, from
 // its part of the report: the check leg's evaluation against it and its ok
@@ -1343,8 +1355,21 @@ func (r *runner) testModule(p *program) bool {
 	}
 	pattern := filepath.Join(p.dir, "...")
 	report := filepath.Join(r.scratch, "stage-"+p.name+".json")
-	o, err := r.toolWith([]string{stageReportVariable + "=" + report}, r.cfg.timeout*time.Duration(len(p.tests)), "test", pattern)
+	// The batch run gets a TMPDIR of its own, as each testTarget run does
+	// below: a passing run that leaves files in it did not hold Test's
+	// ambient (rows.md), so it is no verdict for any package. Returning
+	// false makes testProgram rerun each package alone, where testTarget
+	// names the package that left them.
+	tmp, err := r.testTmpdir()
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(tmp)
+	o, err := r.toolWith([]string{stageReportVariable + "=" + report, "TMPDIR=" + tmp}, r.cfg.timeout*time.Duration(len(p.tests)), "test", pattern)
 	if err != nil || o.OverCap() != "" || o.TimedOut || !o.Passed() {
+		return false
+	}
+	if left := testTmpdirLeft(tmp); len(left) > 0 {
 		return false
 	}
 	// The key hashed each package's own test module (legKey), so the run
@@ -1446,7 +1471,7 @@ func (r *runner) testTarget(p *program, target, leg string) {
 	// The run gets a TMPDIR of its own, which must be empty after it: a
 	// law case or a test under TestAmbient makes its folder there,
 	// and the runner removes each when its case ends (rows.md, Test's ambient).
-	tmp, err := os.MkdirTemp(r.scratch, "test-tmp-")
+	tmp, err := r.testTmpdir()
 	if err != nil {
 		fmt.Fprintf(r.out, "FAIL %s: %s: %v\n", p.name, leg, err)
 		r.fail(p.name + ": " + leg)
@@ -1457,7 +1482,7 @@ func (r *runner) testTarget(p *program, target, leg string) {
 	// Only a run that ended by itself is held to it: a hang or the output
 	// cap stops the group, and the stopped ergo removes nothing, so that
 	// run fails for its own reason below.
-	if left, _ := os.ReadDir(tmp); err == nil && o.Passed() && len(left) > 0 {
+	if left := testTmpdirLeft(tmp); err == nil && o.Passed() && len(left) > 0 {
 		fmt.Fprintf(r.out, "FAIL %s: %s: ergo test left %s in its TMPDIR; each case's folder is removed when the case ends (rows.md, Test's ambient)\n", p.name, leg, left[0].Name())
 		r.fail(p.name + ": " + leg)
 		return
