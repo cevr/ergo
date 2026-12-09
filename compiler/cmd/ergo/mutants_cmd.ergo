@@ -4,6 +4,7 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/mutants
 import compiler/report
@@ -111,12 +112,12 @@ func extractKillerFilter(killer string) string {
 // RunMutants executes `ergo mutants` with an empty scripted runner context.
 func RunMutants(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		RunMutantsExec(args, workDir, environ)
+		RunMutantsExec(args, workDir, environ, "")
 	}
 }
 
 // RunMutantsExec executes `ergo mutants` via compiler/mutants using the active exec.Runner.
-func RunMutantsExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunMutantsExec(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseMutantsOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
@@ -163,7 +164,7 @@ func RunMutantsExec(args []string, workDir string, environ []string) int needs e
 		return 2
 	}
 
-	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, opts.Derived) catch {
+	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdroot.Find("", envListToMap(environ), exe, store.Root, workDir), opts.Derived) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -189,6 +190,7 @@ func RunMutantsExec(args []string, workDir string, environ []string) int needs e
 			JobsSet:   true,
 			Seed:      opts.Seed,
 			StdDir:    "",
+			SelfExe:   exe,
 			EvalSteps: 0,
 			EvalBytes: 0,
 			Help:      false,
@@ -375,13 +377,13 @@ func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
 	workDir string,
+	stdDir string,
 	includeDerived bool,
 ) ([]mutants.PackageInput, []loadedMutantPackage, []mutants.ObligationSpec) fails mutantsFail needs fs.Files {
 	let mut pkgInputs = []mutants.PackageInput{}
 	let mut loadedPkgs = []loadedMutantPackage{}
 	let mut oblSpecs = []mutants.ObligationSpec{}
 	let emptyLedger = mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}}
-	let stdDir = resolveStdDir("", store.Root, workDir)
 	let inputsOf = if includeDerived {
 		mutantCheckInputs(store, workDir, stdDir, 1)
 	} else {
@@ -520,6 +522,7 @@ func mutantInputFixture() fstest.Memory {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: }
 	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/std/ergo.mod", "module \(stdroot.Module)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	mem.WriteFile("/ws/std/strings/strings.ergo", "func TrimSpace(s string) string { s }\n\nfunc ToUpper(s string) string { s }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	mem.WriteFile("/ws/std/failpkg/failpkg.ergo", "type Bad { Reason string }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	mem.WriteFile("/ws/pkg/calc.ergo", mutantInputSource()) catch { case fs.NotFound | fs.Denied | fs.Failed: }
@@ -537,7 +540,7 @@ func mutantInputPackages() ([]mutants.PackageInput, []loadedMutantPackage, []mut
 	case testexec.ParseFailure | fs.NotFound | fs.Denied | fs.Failed:
 		return ([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
 	}
-	prepareMutantInputs(store, obStore, "/ws", true) catch {
+	prepareMutantInputs(store, obStore, "/ws", stdroot.Find("", Map[string, string]{}, "", store.Root, "/ws"), true) catch {
 	case mutantsFail:
 		([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
 	}
@@ -1053,7 +1056,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 		io.Stdout:   recKill,
 		io.Stderr:   recKill,
 	} {
-		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{})
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "")
 	}
 	assert codeKill == 0
 	assert strings.Contains(recKill.Text(), `"killed":1`)
@@ -1069,7 +1072,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 		io.Stdout:   recSurv,
 		io.Stderr:   recSurv,
 	} {
-		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{})
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "")
 	}
 	assert codeSurv == 1
 	assert strings.Contains(recSurv.Text(), `"survived":1`)

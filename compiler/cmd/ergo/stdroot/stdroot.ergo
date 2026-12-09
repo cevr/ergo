@@ -1,0 +1,98 @@
+// Package stdroot finds the standard library a self-hosted ergo reads
+// (check, test, build, run, lint, fix, mutants and ergo-nb2 alike): std is
+// never inside the compiler's executable, so each run says where it is.
+//
+// The order is Find's: the --std flag, else ERGO_STD, else the std
+// installed beside the running executable (<exe dir>/../share/ergo/std,
+// then <exe dir>/std), else the nearest folder named std at or above the
+// work directory, then at or above the module root. A folder found by
+// looking (installed or above) is std only when its ergo.mod names
+// Module, so a user's own folder named std is never taken for it. With
+// none, Find is "" and a run that needed std reports Missing once.
+import filepath
+import fs
+import maps
+import strings
+
+// Module is the module path std's ergo.mod names.
+let Module = "github.com/cevr/ergo/std"
+
+// Variable is the environment variable that names std's folder.
+let Variable = "ERGO_STD"
+
+// Code is the code of the one diagnostic a run that needed std and found
+// none reports (Missing).
+let Code = "E_STD"
+
+// Find is the std folder of a run: flag when given, else the environment's
+// ERGO_STD when not empty (each made absolute against workDir), else the
+// first std installed beside exe, else the nearest std at or above
+// workDir, then at or above root; "" when there is none.
+func Find(flag string, env Map[string, string], exe string, root string, workDir string) string needs fs.Files {
+	if flag != "" {
+		return filepath.AbsFrom(workDir, flag)
+	}
+	let fromEnv = maps.GetOr(env, Variable, "")
+	if fromEnv != "" {
+		return filepath.AbsFrom(workDir, fromEnv)
+	}
+	for cand in Installed(exe) {
+		if IsStd(cand) {
+			return cand
+		}
+	}
+	for base in []string{workDir, root} {
+		if base == "" {
+			continue
+		}
+		let mut cur = filepath.Clean(base)
+		for true {
+			let cand = filepath.Join([]string{cur, "std"})
+			if IsStd(cand) {
+				return cand
+			}
+			let parent = filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	""
+}
+
+// Installed is where a distribution puts std beside exe, in the order Find
+// tries them: <exe dir>/../share/ergo/std (an installed prefix, as bin/
+// and share/ sit under /usr/local), then <exe dir>/std (an unpacked
+// archive); none when exe is unknown.
+func Installed(exe string) []string {
+	if exe == "" {
+		return []string{}
+	}
+	let dir = filepath.Dir(filepath.Clean(exe))
+	[]string{filepath.Join([]string{filepath.Dir(dir), "share", "ergo", "std"}), filepath.Join([]string{dir, "std"})}
+}
+
+// IsStd reports whether dir is std: a folder whose ergo.mod's module line
+// names Module.
+func IsStd(dir string) bool needs fs.Files {
+	let text = fs.Files.ReadFile(filepath.Join([]string{dir, "ergo.mod"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for line in strings.Split(text, "\n") {
+		let fields = strings.Fields(line)
+		if fields.Len() == 2 && fields[0] == "module" {
+			return fields[1] == Module
+		}
+	}
+	false
+}
+
+// Missing is the one diagnostic's text when no std was found: the three
+// ways to say where it is, with the installed folders for exe.
+func Missing(exe string) string {
+	let ins = Installed(exe)
+	let beside = if ins.Len() > 0 { ins[0] } else { "<ergo's folder>/../share/ergo/std" }
+	"no standard library found: set \(Variable)=DIR, pass --std DIR (ergo check), or install std at \(beside)"
+}
