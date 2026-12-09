@@ -22718,6 +22718,15 @@ func (a code__Applier) Recover(env *ergo__Env) (code__Recovered, error) {
 	return v, nil
 }
 
+func slices__WithCapacity[T any](n int) []T {
+	v := ergo.WithCapacity[T](n)
+	return v
+}
+
+func ergo__Append[T any](xs []T, x T) []T {
+	return ergo.Append(xs, x)
+}
+
 func ergo__CloneCall(v code__Call) code__Call {
 	c := v
 	c.Brings = slices.Clone(v.Brings)
@@ -23396,15 +23405,6 @@ type api__Output struct {
 func strconv__Itoa(n int) string {
 	r := strconv.Itoa(n)
 	return r
-}
-
-func slices__WithCapacity[T any](n int) []T {
-	v := ergo.WithCapacity[T](n)
-	return v
-}
-
-func ergo__Append[T any](xs []T, x T) []T {
-	return ergo.Append(xs, x)
 }
 
 func json__DecodeMono_i3127479063(env *ergo__Env, wT struct {
@@ -40600,13 +40600,13 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Rewrite", File: "plan.ergo", Line: 153, End: 168},
 	{Name: "applied", File: "plan.ergo", Line: 172, End: 194},
 	{Name: "Recover", File: "plan.ergo", Line: 198, End: 207},
-	{Name: "Run", File: "tool.ergo", Line: 17, End: 26},
-	{Name: "RunBatch", File: "tool.ergo", Line: 30, End: 46},
-	{Name: "tablesOf", File: "tool.ergo", Line: 50, End: 57},
-	{Name: "rootApi", File: "tool.ergo", Line: 63, End: 71},
-	{Name: "Api", File: "tool.ergo", Line: 76, End: 83},
-	{Name: "ApiDiff", File: "tool.ergo", Line: 87, End: 98},
-	{Name: "Machines", File: "tool.ergo", Line: 103, End: 132},
+	{Name: "Run", File: "tool.ergo", Line: 17, End: 19},
+	{Name: "RunBatch", File: "tool.ergo", Line: 23, End: 39},
+	{Name: "tablesOf", File: "tool.ergo", Line: 43, End: 50},
+	{Name: "rootApi", File: "tool.ergo", Line: 56, End: 64},
+	{Name: "Api", File: "tool.ergo", Line: 69, End: 76},
+	{Name: "ApiDiff", File: "tool.ergo", Line: 80, End: 91},
+	{Name: "Machines", File: "tool.ergo", Line: 96, End: 125},
 	{Name: "Doc", File: "codeapi/api.ergo", Line: 70, End: 89},
 	{Name: "Call", File: "codeapi/api.ergo", Line: 116, End: 175},
 	{Name: "Commands", File: "codecli/cli.ergo", Line: 21, End: 23},
@@ -40629,72 +40629,72 @@ var ergoInlines = [...]struct {
 	Call   int
 	Parent string
 }{
-	{Key: "codecli/cli.ergo@111.11", Call: 144, Parent: ""},
-	{Key: "codecli/cli.ergo@112.68", Call: 146, Parent: ""},
-	{Key: "codecli/cli.ergo@116.67", Call: 151, Parent: ""},
-	{Key: "codecli/cli.ergo@119.11", Call: 154, Parent: ""},
-	{Key: "codecli/cli.ergo@120.66", Call: 156, Parent: ""},
-	{Key: "codecli/cli.ergo@124.70", Call: 161, Parent: ""},
-	{Key: "codecli/cli.ergo@128.65", Call: 166, Parent: ""},
-	{Key: "codecli/cli.ergo@131.11", Call: 169, Parent: ""},
-	{Key: "codecli/cli.ergo@131.11>codecli/cli.ergo@78.11", Call: 130, Parent: "codecli/cli.ergo@131.11"},
-	{Key: "codecli/cli.ergo@132.63", Call: 171, Parent: ""},
-	{Key: "codecli/cli.ergo@136.65", Call: 176, Parent: ""},
-	{Key: "codecli/cli.ergo@139.11", Call: 179, Parent: ""},
-	{Key: "codecli/cli.ergo@140.70", Call: 181, Parent: ""},
-	{Key: "codecli/cli.ergo@143.66", Call: 185, Parent: ""},
-	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.117", Call: 89, Parent: "codecli/cli.ergo@143.66"},
-	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.117>codecli/cli.ergo@78.11", Call: 130, Parent: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.117"},
-	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.147", Call: 91, Parent: "codecli/cli.ergo@143.66"},
-	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.26", Call: 84, Parent: "codecli/cli.ergo@143.66"},
-	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.63", Call: 86, Parent: "codecli/cli.ergo@143.66"},
-	{Key: "codecli/cli.ergo@22.117", Call: 89, Parent: ""},
-	{Key: "codecli/cli.ergo@22.117>codecli/cli.ergo@78.11", Call: 130, Parent: "codecli/cli.ergo@22.117"},
-	{Key: "codecli/cli.ergo@22.147", Call: 91, Parent: ""},
-	{Key: "codecli/cli.ergo@22.26", Call: 84, Parent: ""},
-	{Key: "codecli/cli.ergo@22.63", Call: 86, Parent: ""},
-	{Key: "codecli/cli.ergo@304.4", Call: 189, Parent: ""},
-	{Key: "codecli/cli.ergo@308.4", Call: 191, Parent: ""},
-	{Key: "codecli/cli.ergo@312.4", Call: 193, Parent: ""},
-	{Key: "codecli/cli.ergo@316.4", Call: 195, Parent: ""},
-	{Key: "codecli/cli.ergo@320.4", Call: 197, Parent: ""},
-	{Key: "codecli/cli.ergo@324.4", Call: 199, Parent: ""},
-	{Key: "codecli/cli.ergo@328.4", Call: 201, Parent: ""},
-	{Key: "codecli/cli.ergo@33.11", Call: 93, Parent: ""},
-	{Key: "codecli/cli.ergo@332.4", Call: 203, Parent: ""},
-	{Key: "codecli/cli.ergo@34.11", Call: 94, Parent: ""},
-	{Key: "codecli/cli.ergo@35.11", Call: 95, Parent: ""},
-	{Key: "codecli/cli.ergo@36.11", Call: 96, Parent: ""},
-	{Key: "codecli/cli.ergo@37.11", Call: 97, Parent: ""},
-	{Key: "codecli/cli.ergo@38.11", Call: 98, Parent: ""},
-	{Key: "codecli/cli.ergo@41.107", Call: 103, Parent: ""},
-	{Key: "codecli/cli.ergo@41.126", Call: 104, Parent: ""},
-	{Key: "codecli/cli.ergo@41.144", Call: 105, Parent: ""},
-	{Key: "codecli/cli.ergo@41.52", Call: 100, Parent: ""},
-	{Key: "codecli/cli.ergo@41.70", Call: 101, Parent: ""},
-	{Key: "codecli/cli.ergo@41.87", Call: 102, Parent: ""},
-	{Key: "codecli/cli.ergo@471.19", Call: 222, Parent: ""},
-	{Key: "codecli/cli.ergo@57.11", Call: 112, Parent: ""},
-	{Key: "codecli/cli.ergo@58.11", Call: 113, Parent: ""},
-	{Key: "codecli/cli.ergo@61.105", Call: 118, Parent: ""},
-	{Key: "codecli/cli.ergo@61.50", Call: 115, Parent: ""},
-	{Key: "codecli/cli.ergo@61.87", Call: 117, Parent: ""},
-	{Key: "codecli/cli.ergo@67.11", Call: 120, Parent: ""},
-	{Key: "codecli/cli.ergo@68.11", Call: 121, Parent: ""},
-	{Key: "codecli/cli.ergo@69.11", Call: 122, Parent: ""},
-	{Key: "codecli/cli.ergo@70.11", Call: 123, Parent: ""},
-	{Key: "codecli/cli.ergo@73.105", Call: 128, Parent: ""},
-	{Key: "codecli/cli.ergo@73.123", Call: 129, Parent: ""},
-	{Key: "codecli/cli.ergo@73.46", Call: 125, Parent: ""},
-	{Key: "codecli/cli.ergo@73.68", Call: 126, Parent: ""},
-	{Key: "codecli/cli.ergo@73.86", Call: 127, Parent: ""},
-	{Key: "codecli/cli.ergo@81.48", Call: 132, Parent: ""},
-	{Key: "codecli/cli.ergo@87.11", Call: 134, Parent: ""},
-	{Key: "codecli/cli.ergo@88.11", Call: 135, Parent: ""},
-	{Key: "codecli/cli.ergo@91.47", Call: 137, Parent: ""},
-	{Key: "codecli/cli.ergo@91.66", Call: 138, Parent: ""},
-	{Key: "codecli/cli.ergo@91.84", Call: 139, Parent: ""},
-	{Key: "tool.ergo@31.16", Call: 47, Parent: ""},
+	{Key: "codecli/cli.ergo@111.11", Call: 140, Parent: ""},
+	{Key: "codecli/cli.ergo@112.68", Call: 142, Parent: ""},
+	{Key: "codecli/cli.ergo@116.67", Call: 147, Parent: ""},
+	{Key: "codecli/cli.ergo@119.11", Call: 150, Parent: ""},
+	{Key: "codecli/cli.ergo@120.66", Call: 152, Parent: ""},
+	{Key: "codecli/cli.ergo@124.70", Call: 157, Parent: ""},
+	{Key: "codecli/cli.ergo@128.65", Call: 162, Parent: ""},
+	{Key: "codecli/cli.ergo@131.11", Call: 165, Parent: ""},
+	{Key: "codecli/cli.ergo@131.11>codecli/cli.ergo@78.11", Call: 126, Parent: "codecli/cli.ergo@131.11"},
+	{Key: "codecli/cli.ergo@132.63", Call: 167, Parent: ""},
+	{Key: "codecli/cli.ergo@136.65", Call: 172, Parent: ""},
+	{Key: "codecli/cli.ergo@139.11", Call: 175, Parent: ""},
+	{Key: "codecli/cli.ergo@140.70", Call: 177, Parent: ""},
+	{Key: "codecli/cli.ergo@143.66", Call: 181, Parent: ""},
+	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.117", Call: 85, Parent: "codecli/cli.ergo@143.66"},
+	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.117>codecli/cli.ergo@78.11", Call: 126, Parent: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.117"},
+	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.147", Call: 87, Parent: "codecli/cli.ergo@143.66"},
+	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.26", Call: 80, Parent: "codecli/cli.ergo@143.66"},
+	{Key: "codecli/cli.ergo@143.66>codecli/cli.ergo@22.63", Call: 82, Parent: "codecli/cli.ergo@143.66"},
+	{Key: "codecli/cli.ergo@22.117", Call: 85, Parent: ""},
+	{Key: "codecli/cli.ergo@22.117>codecli/cli.ergo@78.11", Call: 126, Parent: "codecli/cli.ergo@22.117"},
+	{Key: "codecli/cli.ergo@22.147", Call: 87, Parent: ""},
+	{Key: "codecli/cli.ergo@22.26", Call: 80, Parent: ""},
+	{Key: "codecli/cli.ergo@22.63", Call: 82, Parent: ""},
+	{Key: "codecli/cli.ergo@304.4", Call: 185, Parent: ""},
+	{Key: "codecli/cli.ergo@308.4", Call: 187, Parent: ""},
+	{Key: "codecli/cli.ergo@312.4", Call: 189, Parent: ""},
+	{Key: "codecli/cli.ergo@316.4", Call: 191, Parent: ""},
+	{Key: "codecli/cli.ergo@320.4", Call: 193, Parent: ""},
+	{Key: "codecli/cli.ergo@324.4", Call: 195, Parent: ""},
+	{Key: "codecli/cli.ergo@328.4", Call: 197, Parent: ""},
+	{Key: "codecli/cli.ergo@33.11", Call: 89, Parent: ""},
+	{Key: "codecli/cli.ergo@332.4", Call: 199, Parent: ""},
+	{Key: "codecli/cli.ergo@34.11", Call: 90, Parent: ""},
+	{Key: "codecli/cli.ergo@35.11", Call: 91, Parent: ""},
+	{Key: "codecli/cli.ergo@36.11", Call: 92, Parent: ""},
+	{Key: "codecli/cli.ergo@37.11", Call: 93, Parent: ""},
+	{Key: "codecli/cli.ergo@38.11", Call: 94, Parent: ""},
+	{Key: "codecli/cli.ergo@41.107", Call: 99, Parent: ""},
+	{Key: "codecli/cli.ergo@41.126", Call: 100, Parent: ""},
+	{Key: "codecli/cli.ergo@41.144", Call: 101, Parent: ""},
+	{Key: "codecli/cli.ergo@41.52", Call: 96, Parent: ""},
+	{Key: "codecli/cli.ergo@41.70", Call: 97, Parent: ""},
+	{Key: "codecli/cli.ergo@41.87", Call: 98, Parent: ""},
+	{Key: "codecli/cli.ergo@471.19", Call: 218, Parent: ""},
+	{Key: "codecli/cli.ergo@57.11", Call: 108, Parent: ""},
+	{Key: "codecli/cli.ergo@58.11", Call: 109, Parent: ""},
+	{Key: "codecli/cli.ergo@61.105", Call: 114, Parent: ""},
+	{Key: "codecli/cli.ergo@61.50", Call: 111, Parent: ""},
+	{Key: "codecli/cli.ergo@61.87", Call: 113, Parent: ""},
+	{Key: "codecli/cli.ergo@67.11", Call: 116, Parent: ""},
+	{Key: "codecli/cli.ergo@68.11", Call: 117, Parent: ""},
+	{Key: "codecli/cli.ergo@69.11", Call: 118, Parent: ""},
+	{Key: "codecli/cli.ergo@70.11", Call: 119, Parent: ""},
+	{Key: "codecli/cli.ergo@73.105", Call: 124, Parent: ""},
+	{Key: "codecli/cli.ergo@73.123", Call: 125, Parent: ""},
+	{Key: "codecli/cli.ergo@73.46", Call: 121, Parent: ""},
+	{Key: "codecli/cli.ergo@73.68", Call: 122, Parent: ""},
+	{Key: "codecli/cli.ergo@73.86", Call: 123, Parent: ""},
+	{Key: "codecli/cli.ergo@81.48", Call: 128, Parent: ""},
+	{Key: "codecli/cli.ergo@87.11", Call: 130, Parent: ""},
+	{Key: "codecli/cli.ergo@88.11", Call: 131, Parent: ""},
+	{Key: "codecli/cli.ergo@91.47", Call: 133, Parent: ""},
+	{Key: "codecli/cli.ergo@91.66", Call: 134, Parent: ""},
+	{Key: "codecli/cli.ergo@91.84", Call: 135, Parent: ""},
+	{Key: "tool.ergo@24.16", Call: 43, Parent: ""},
 }
 
 // ergoCall is the Ergo identity of one lowered call (#230).
@@ -40743,40 +40743,36 @@ var ergoCalls = [...]ergoCall{
 	{Func: 29, Callee: 26, File: 2, Line: 200, Column: 10},
 	{Func: 29, Callee: 30, File: 2, Line: 200, Column: 10},
 	{Func: 29, Callee: 14, File: 2, Line: 200, Column: 32},
-	{Func: 31, Callee: 32, File: 33, Line: 18, Column: 10},
-	{Func: 31, Callee: 34, File: 33, Line: 22, Column: 30},
-	{Func: 31, Callee: 35, File: 33, Line: 23, Column: 13},
-	{Func: 31, Callee: 36, File: 33, Line: 23, Column: 31},
-	{Func: 31, Callee: 37, File: 33, Line: 24, Column: 12},
-	{Func: 38, Callee: 39, File: 33, Line: 31, Column: 16},
-	{Func: 38, Callee: 40, File: 33, Line: 31, Column: 46},
-	{Func: 38, Callee: 32, File: 33, Line: 32, Column: 10},
-	{Func: 38, Callee: 41, File: 33, Line: 35, Column: 10},
-	{Func: 38, Callee: 34, File: 33, Line: 39, Column: 30},
-	{Func: 38, Callee: 35, File: 33, Line: 41, Column: 14},
-	{Func: 38, Callee: 36, File: 33, Line: 41, Column: 32},
-	{Func: 38, Callee: 41, File: 33, Line: 42, Column: 10},
-	{Func: 38, Callee: 37, File: 33, Line: 42, Column: 30},
-	{Func: 32, Callee: 9, File: 33, Line: 51, Column: 2},
-	{Func: 42, Callee: 34, File: 33, Line: 64, Column: 30},
-	{Func: 42, Callee: 43, File: 33, Line: 65, Column: 11},
-	{Func: 44, Callee: 32, File: 33, Line: 77, Column: 10},
-	{Func: 44, Callee: 42, File: 33, Line: 81, Column: 11},
-	{Func: 44, Callee: 4, File: 33, Line: 82, Column: 28},
-	{Func: 44, Callee: 45, File: 33, Line: 82, Column: 115},
-	{Func: 46, Callee: 32, File: 33, Line: 88, Column: 10},
-	{Func: 46, Callee: 32, File: 33, Line: 92, Column: 10},
-	{Func: 46, Callee: 47, File: 33, Line: 96, Column: 16},
-	{Func: 46, Callee: 42, File: 33, Line: 96, Column: 29},
-	{Func: 46, Callee: 42, File: 33, Line: 96, Column: 41},
-	{Func: 46, Callee: 4, File: 33, Line: 97, Column: 28},
-	{Func: 46, Callee: 48, File: 33, Line: 97, Column: 121},
-	{Func: 49, Callee: 32, File: 33, Line: 104, Column: 10},
-	{Func: 49, Callee: 34, File: 33, Line: 108, Column: 10},
-	{Func: 49, Callee: 50, File: 33, Line: 116, Column: 5},
-	{Func: 49, Callee: 51, File: 33, Line: 121, Column: 12},
-	{Func: 49, Callee: 4, File: 33, Line: 125, Column: 24},
-	{Func: 49, Callee: 52, File: 33, Line: 129, Column: 11},
+	{Func: 31, Callee: 32, File: 33, Line: 18, Column: 2},
+	{Func: 32, Callee: 34, File: 33, Line: 24, Column: 16},
+	{Func: 32, Callee: 35, File: 33, Line: 24, Column: 46},
+	{Func: 32, Callee: 36, File: 33, Line: 25, Column: 10},
+	{Func: 32, Callee: 37, File: 33, Line: 28, Column: 10},
+	{Func: 32, Callee: 38, File: 33, Line: 32, Column: 30},
+	{Func: 32, Callee: 39, File: 33, Line: 34, Column: 14},
+	{Func: 32, Callee: 40, File: 33, Line: 34, Column: 32},
+	{Func: 32, Callee: 37, File: 33, Line: 35, Column: 10},
+	{Func: 32, Callee: 41, File: 33, Line: 35, Column: 30},
+	{Func: 36, Callee: 9, File: 33, Line: 44, Column: 2},
+	{Func: 42, Callee: 38, File: 33, Line: 57, Column: 30},
+	{Func: 42, Callee: 43, File: 33, Line: 58, Column: 11},
+	{Func: 44, Callee: 36, File: 33, Line: 70, Column: 10},
+	{Func: 44, Callee: 42, File: 33, Line: 74, Column: 11},
+	{Func: 44, Callee: 4, File: 33, Line: 75, Column: 28},
+	{Func: 44, Callee: 45, File: 33, Line: 75, Column: 115},
+	{Func: 46, Callee: 36, File: 33, Line: 81, Column: 10},
+	{Func: 46, Callee: 36, File: 33, Line: 85, Column: 10},
+	{Func: 46, Callee: 47, File: 33, Line: 89, Column: 16},
+	{Func: 46, Callee: 42, File: 33, Line: 89, Column: 29},
+	{Func: 46, Callee: 42, File: 33, Line: 89, Column: 41},
+	{Func: 46, Callee: 4, File: 33, Line: 90, Column: 28},
+	{Func: 46, Callee: 48, File: 33, Line: 90, Column: 121},
+	{Func: 49, Callee: 36, File: 33, Line: 97, Column: 10},
+	{Func: 49, Callee: 38, File: 33, Line: 101, Column: 10},
+	{Func: 49, Callee: 50, File: 33, Line: 109, Column: 5},
+	{Func: 49, Callee: 51, File: 33, Line: 114, Column: 12},
+	{Func: 49, Callee: 4, File: 33, Line: 118, Column: 24},
+	{Func: 49, Callee: 52, File: 33, Line: 122, Column: 11},
 	{Func: 53, Callee: 54, File: 55, Line: 119, Column: 11},
 	{Func: 53, Callee: 56, File: 55, Line: 122, Column: 11},
 	{Func: 53, Callee: 57, File: 55, Line: 125, Column: 11},
@@ -40965,16 +40961,16 @@ var ergoCallNames = [...]string{
 	"Recover",
 	"Applier.Recover",
 	"Run",
-	"tablesOf",
+	"RunBatch",
 	"tool.ergo",
+	"slices.WithCapacity",
+	"[][]string.Len",
+	"tablesOf",
+	"[][]string.Append",
 	"code.IndexOf",
 	"codetool/codecli.Run",
 	"codetool/codecli.Defaults",
 	"strconv.Itoa",
-	"RunBatch",
-	"slices.WithCapacity",
-	"[][]string.Len",
-	"[][]string.Append",
 	"rootApi",
 	"Reader.Api",
 	"Api",
@@ -42152,575 +42148,536 @@ func ergo__Run_1(env *ergo__Env, args []string, tables string) []string {
 //line tool.ergo:17:1
 	env.task.Check()
 //line tool.ergo:18:2
-//line tool.ergo:18:10
-	v, err := tablesOf(env, tables)
-//line tool.ergo:18:2
-	if err != nil {
-		/*line tool.ergo:18:2*/ switch caught := err.(type) {
-		/*line tool.ergo:18:2*/ case ergo__BadTables:
-			/*line tool.ergo:18:2*/ b := caught
-//line tool.ergo:20:3
-			return b.Out
-			/*line tool.ergo:20:3*/
-		default:
-			/*line tool.ergo:20:3*/ _ = caught
-			/*line tool.ergo:20:3*/ panic(err)
-			/*line tool.ergo:20:3*/
-		}
-		/*line tool.ergo:20:3*/
-	}
-//line tool.ergo:22:2
-	var v_1 []string
-	/*line tool.ergo:22:2*/ {
-		/*line tool.ergo:22:2*/ env_1 := *env
-		/*line tool.ergo:22:2*/ _ = env_1
-//line tool.ergo:22:30
-		v_2 := (v).IndexOf()
-		/*line tool.ergo:22:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_2, env: env}
-//line tool.ergo:23:3
-		t := args
-//line tool.ergo:23:31
-		v_3 := codetool_scodecli__Defaults()
-//line tool.ergo:23:3
-//line tool.ergo:23:13
-		v_4 := codetool_scodecli__Run((&env_1), t, v_3)
-//line tool.ergo:23:3
-//line tool.ergo:24:3
-//line tool.ergo:24:12
-		v_5 := strconv__Itoa(v_4.Code)
-//line tool.ergo:24:3
-		v_1 = []string{v_5, v_4.Out, v_4.Err}
-		/*line tool.ergo:24:3*/
-	}
-	/*line tool.ergo:24:3*/ return v_1
-	/*line tool.ergo:24:3*/
+	v := ergo__RunBatch_1(env, [][]string{args}, tables)
+	/*line tool.ergo:18:2*/ return /*line tool.ergo:18:2*/ v[int(0)]
+	/*line tool.ergo:18:2*/
 }
 
-//line tool.ergo:30:1
+//line tool.ergo:23:1
 func ergo__RunBatch_1(env *ergo__Env, queries [][]string, tables string) [][]string {
-//line tool.ergo:30:1
+//line tool.ergo:23:1
 	env.task.Check()
-//line tool.ergo:31:2
-//line tool.ergo:31:46
+//line tool.ergo:24:2
+//line tool.ergo:24:46
 	v := len(queries)
-//line tool.ergo:31:2
-//line tool.ergo:31:16
+//line tool.ergo:24:2
+//line tool.ergo:24:16
 	var v_1 [][]string
-	/*line tool.ergo:31:16*/ {
-		/*line tool.ergo:31:16*/ var n int = v
-		/*line tool.ergo:31:16*/ v_1 = ergo.WithCapacity[[]string](n)
+	/*line tool.ergo:24:16*/ {
+		/*line tool.ergo:24:16*/ var n int = v
+		/*line tool.ergo:24:16*/ v_1 = ergo.WithCapacity[[]string](n)
 
-		/*line tool.ergo:31:16*/
+		/*line tool.ergo:24:16*/
 	}
-//line tool.ergo:32:2
-//line tool.ergo:32:10
+//line tool.ergo:25:2
+//line tool.ergo:25:10
 	v_3, err := tablesOf(env, tables)
-//line tool.ergo:32:2
+//line tool.ergo:25:2
 	if err != nil {
-		/*line tool.ergo:32:2*/ switch caught := err.(type) {
-		/*line tool.ergo:32:2*/ case ergo__BadTables:
-			/*line tool.ergo:32:2*/ b := caught
-//line tool.ergo:34:3
+		/*line tool.ergo:25:2*/ switch caught := err.(type) {
+		/*line tool.ergo:25:2*/ case ergo__BadTables:
+			/*line tool.ergo:25:2*/ b := caught
+//line tool.ergo:27:3
 			v_1 = ergo.Reserve(v_1, len(queries))
-			/*line tool.ergo:34:3*/ for range queries {
-//line tool.ergo:35:4
-//line tool.ergo:35:4
-				v_1 = /*line tool.ergo:35:10*/ ergo__Append[[]string](v_1, slices.Clone(b.Out))
-//line tool.ergo:34:3
+			/*line tool.ergo:27:3*/ for range queries {
+//line tool.ergo:28:4
+//line tool.ergo:28:4
+				v_1 = /*line tool.ergo:28:10*/ ergo__Append[[]string](v_1, slices.Clone(b.Out))
+//line tool.ergo:27:3
 				env.task.Check()
-				/*line tool.ergo:34:3*/
+				/*line tool.ergo:27:3*/
 			}
-//line tool.ergo:37:3
+//line tool.ergo:30:3
 			return v_1
-			/*line tool.ergo:37:3*/
+			/*line tool.ergo:30:3*/
 		default:
-			/*line tool.ergo:37:3*/ _ = caught
-			/*line tool.ergo:37:3*/ panic(err)
-			/*line tool.ergo:37:3*/
+			/*line tool.ergo:30:3*/ _ = caught
+			/*line tool.ergo:30:3*/ panic(err)
+			/*line tool.ergo:30:3*/
 		}
-		/*line tool.ergo:37:3*/
+		/*line tool.ergo:30:3*/
 	}
-//line tool.ergo:39:2
+//line tool.ergo:32:2
 	{
-		/*line tool.ergo:39:2*/ env_1 := *env
-		/*line tool.ergo:39:2*/ _ = env_1
-//line tool.ergo:39:30
+		/*line tool.ergo:32:2*/ env_1 := *env
+		/*line tool.ergo:32:2*/ _ = env_1
+//line tool.ergo:32:30
 		v_5 := (v_3).IndexOf()
-		/*line tool.ergo:39:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_5, env: env}
-//line tool.ergo:40:3
+		/*line tool.ergo:32:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_5, env: env}
+//line tool.ergo:33:3
 		v_1 = ergo.Reserve(v_1, len(queries))
-		/*line tool.ergo:40:3*/ for _, v_6 := range queries {
-			/*line tool.ergo:40:3*/ var args []string = v_6
-//line tool.ergo:41:4
+		/*line tool.ergo:33:3*/ for _, v_6 := range queries {
+			/*line tool.ergo:33:3*/ var args []string = v_6
+//line tool.ergo:34:4
 			t := args
-//line tool.ergo:41:32
+//line tool.ergo:34:32
 			v_7 := codetool_scodecli__Defaults()
-//line tool.ergo:41:4
-//line tool.ergo:41:14
+//line tool.ergo:34:4
+//line tool.ergo:34:14
 			v_8 := codetool_scodecli__Run((&env_1), t, v_7)
-//line tool.ergo:41:4
-//line tool.ergo:42:4
+//line tool.ergo:34:4
+//line tool.ergo:35:4
 			t_1 := v_1
-//line tool.ergo:42:30
+//line tool.ergo:35:30
 			v_9 := strconv__Itoa(v_8.Code)
-//line tool.ergo:42:4
-//line tool.ergo:42:10
+//line tool.ergo:35:4
+//line tool.ergo:35:10
 			v_10 := ergo__Append[[]string](t_1, []string{v_9, v_8.Out, v_8.Err})
-//line tool.ergo:42:4
+//line tool.ergo:35:4
 			v_1 = v_10
-			/*line tool.ergo:42:4*/
+			/*line tool.ergo:35:4*/
 		}
-		/*line tool.ergo:42:4*/
+		/*line tool.ergo:35:4*/
 	}
-//line tool.ergo:45:2
+//line tool.ergo:38:2
 	return v_1
-	/*line tool.ergo:45:2*/
+	/*line tool.ergo:38:2*/
 }
 
-//line tool.ergo:50:1
+//line tool.ergo:43:1
 func tablesOf(env *ergo__Env, text string) (code__Tables, error) {
-//line tool.ergo:50:1
+//line tool.ergo:43:1
 	env.task.Check()
-//line tool.ergo:51:2
+//line tool.ergo:44:2
 	v_2, err_1 := json__DecodeMono_i3127479063(env, struct {
-		/*line tool.ergo:51:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
-		/*line tool.ergo:51:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
-		/*line tool.ergo:51:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
-		/*line tool.ergo:51:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
-		/*line tool.ergo:51:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
-		/*line tool.ergo:51:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
-		/*line tool.ergo:51:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
-		/*line tool.ergo:51:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
-		/*line tool.ergo:51:2*/ Field *struct {
-			/*line tool.ergo:51:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
-			/*line tool.ergo:51:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
-			/*line tool.ergo:51:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
-			/*line tool.ergo:51:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
-			/*line tool.ergo:51:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
-			/*line tool.ergo:51:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
-			/*line tool.ergo:51:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
-			/*line tool.ergo:51:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
-			/*line tool.ergo:51:2*/ Absent func(code__Tables) bool
-			/*line tool.ergo:51:2*/ Empty code__Tables
-			/*line tool.ergo:51:2*/
+		/*line tool.ergo:44:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
+		/*line tool.ergo:44:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
+		/*line tool.ergo:44:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
+		/*line tool.ergo:44:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
+		/*line tool.ergo:44:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
+		/*line tool.ergo:44:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
+		/*line tool.ergo:44:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
+		/*line tool.ergo:44:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
+		/*line tool.ergo:44:2*/ Field *struct {
+			/*line tool.ergo:44:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
+			/*line tool.ergo:44:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
+			/*line tool.ergo:44:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
+			/*line tool.ergo:44:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
+			/*line tool.ergo:44:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
+			/*line tool.ergo:44:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
+			/*line tool.ergo:44:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
+			/*line tool.ergo:44:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
+			/*line tool.ergo:44:2*/ Absent func(code__Tables) bool
+			/*line tool.ergo:44:2*/ Empty code__Tables
+			/*line tool.ergo:44:2*/
 		}
-		/*line tool.ergo:51:2*/
+		/*line tool.ergo:44:2*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v code__Tables) (struct{}, error) {
-		/*line tool.ergo:51:2*/ ergo__EncodeTables(e, w, v)
-		/*line tool.ergo:51:2*/ return struct{}{}, nil
-		/*line tool.ergo:51:2*/
+		/*line tool.ergo:44:2*/ ergo__EncodeTables(e, w, v)
+		/*line tool.ergo:44:2*/ return struct{}{}, nil
+		/*line tool.ergo:44:2*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (code__Tables, error) {
-		/*line tool.ergo:51:2*/ x, err := ergo__DecodeTables(e_1, r)
-		/*line tool.ergo:51:2*/ if err != nil {
-			/*line tool.ergo:51:2*/ return *new(code__Tables), err
-			/*line tool.ergo:51:2*/
+		/*line tool.ergo:44:2*/ x, err := ergo__DecodeTables(e_1, r)
+		/*line tool.ergo:44:2*/ if err != nil {
+			/*line tool.ergo:44:2*/ return *new(code__Tables), err
+			/*line tool.ergo:44:2*/
 		}
-		/*line tool.ergo:51:2*/ return x, nil
-		/*line tool.ergo:51:2*/
+		/*line tool.ergo:44:2*/ return x, nil
+		/*line tool.ergo:44:2*/
 	}, Direct0: ergo__WriteTables, Read0: ergo__ReadTables, Read1: ergo__ReadTables_1, Read2: ergo__ReadTables_2, Read3: ergo__ReadTables_3, Read4: ergo__ReadTables_4, Field: nil}, json__Codec[code__Tables]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, text)
-	/*line tool.ergo:51:2*/ var v_3 code__Tables
-	/*line tool.ergo:51:2*/ if err_1 != nil {
-		/*line tool.ergo:51:2*/ switch n := err_1.(type) {
-		/*line tool.ergo:51:2*/ case ergo.JSONMalformed:
-			/*line tool.ergo:51:2*/ _ = n
-			/*line tool.ergo:51:2*/ m := n
-//line tool.ergo:53:3
+	/*line tool.ergo:44:2*/ var v_3 code__Tables
+	/*line tool.ergo:44:2*/ if err_1 != nil {
+		/*line tool.ergo:44:2*/ switch n := err_1.(type) {
+		/*line tool.ergo:44:2*/ case ergo.JSONMalformed:
+			/*line tool.ergo:44:2*/ _ = n
+			/*line tool.ergo:44:2*/ m := n
+//line tool.ergo:46:3
 			return *new(code__Tables), ergo__BadTables{Out: []string{"1", "", ("ergo: the tables are not JSON at " + string(strconv.AppendInt(make([]byte, 0, 20), int64(m.Offset), 10)) + ": " + m.Reason + "\n")}}
-			/*line tool.ergo:53:3*/
+			/*line tool.ergo:46:3*/
 		default:
-//line tool.ergo:55:3
+//line tool.ergo:48:3
 			return *new(code__Tables), ergo__BadTables{Out: []string{"1", "", "ergo: the tables do not decode as code.Tables\n"}}
-			/*line tool.ergo:55:3*/
+			/*line tool.ergo:48:3*/
 		}
-		/*line tool.ergo:55:3*/
+		/*line tool.ergo:48:3*/
 	} else {
-		/*line tool.ergo:55:3*/ v_3 = v_2
-		/*line tool.ergo:55:3*/
+		/*line tool.ergo:48:3*/ v_3 = v_2
+		/*line tool.ergo:48:3*/
 	}
-	/*line tool.ergo:55:3*/ return v_3, nil
-	/*line tool.ergo:55:3*/
+	/*line tool.ergo:48:3*/ return v_3, nil
+	/*line tool.ergo:48:3*/
 }
 
-//line tool.ergo:60:1
+//line tool.ergo:53:1
 type ergo__BadTables struct {
-	/*line tool.ergo:60:1*/ Out []string
-	/*line tool.ergo:60:1*/
+	/*line tool.ergo:53:1*/ Out []string
+	/*line tool.ergo:53:1*/
 }
 
-/*line tool.ergo:60:1*/
+/*line tool.ergo:53:1*/
 func (e ergo__BadTables) Error() string {
-	/*line tool.ergo:60:1*/ return "BadTables" + ergo__textergo__BadTables(e)
-	/*line tool.ergo:60:1*/
+	/*line tool.ergo:53:1*/ return "BadTables" + ergo__textergo__BadTables(e)
+	/*line tool.ergo:53:1*/
 }
 
-//line tool.ergo:63:1
+//line tool.ergo:56:1
 func rootApi(env *ergo__Env, t code__Tables) []code__Contract {
-//line tool.ergo:64:2
+//line tool.ergo:57:2
 	var v []code__Contract
-	/*line tool.ergo:64:2*/ {
-		/*line tool.ergo:64:2*/ env_1 := *env
-		/*line tool.ergo:64:2*/ _ = env_1
-//line tool.ergo:64:30
+	/*line tool.ergo:57:2*/ {
+		/*line tool.ergo:57:2*/ env_1 := *env
+		/*line tool.ergo:57:2*/ _ = env_1
+//line tool.ergo:57:30
 		v_1 := (t).IndexOf()
-		/*line tool.ergo:64:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_1, env: env}
-//line tool.ergo:65:3
+		/*line tool.ergo:57:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_1, env: env}
+//line tool.ergo:58:3
 		(&env_1).task.Check()
-//line tool.ergo:65:11
+//line tool.ergo:58:11
 		v_2, err := (&env_1).Reader.Api((&env_1).task, code__ApiQuery{Package: (option__Option[string]{tag: 1})})
-//line tool.ergo:65:3
+//line tool.ergo:58:3
 		if err != nil {
-			/*line tool.ergo:65:3*/ switch err.(type) {
-			/*line tool.ergo:65:3*/ case code__NoPackage:
-//line tool.ergo:67:4
+			/*line tool.ergo:58:3*/ switch err.(type) {
+			/*line tool.ergo:58:3*/ case code__NoPackage:
+//line tool.ergo:60:4
 				return []code__Contract{}
-				/*line tool.ergo:67:4*/
+				/*line tool.ergo:60:4*/
 			default:
-				/*line tool.ergo:67:4*/ panic(err)
-				/*line tool.ergo:67:4*/
+				/*line tool.ergo:60:4*/ panic(err)
+				/*line tool.ergo:60:4*/
 			}
-			/*line tool.ergo:67:4*/
+			/*line tool.ergo:60:4*/
 		}
-//line tool.ergo:69:3
+//line tool.ergo:62:3
 		v = v_2.Functions
-		/*line tool.ergo:69:3*/
+		/*line tool.ergo:62:3*/
 	}
-	/*line tool.ergo:69:3*/ return v
-	/*line tool.ergo:69:3*/
+	/*line tool.ergo:62:3*/ return v
+	/*line tool.ergo:62:3*/
 }
 
-//line tool.ergo:76:1
+//line tool.ergo:69:1
 func ergo__Api_1(env *ergo__Env, tables string, asJSON bool) []string {
-//line tool.ergo:76:1
+//line tool.ergo:69:1
 	env.task.Check()
-//line tool.ergo:77:2
-//line tool.ergo:77:10
+//line tool.ergo:70:2
+//line tool.ergo:70:10
 	v, err := tablesOf(env, tables)
-//line tool.ergo:77:2
+//line tool.ergo:70:2
 	if err != nil {
-		/*line tool.ergo:77:2*/ switch caught := err.(type) {
-		/*line tool.ergo:77:2*/ case ergo__BadTables:
-			/*line tool.ergo:77:2*/ b := caught
-//line tool.ergo:79:3
+		/*line tool.ergo:70:2*/ switch caught := err.(type) {
+		/*line tool.ergo:70:2*/ case ergo__BadTables:
+			/*line tool.ergo:70:2*/ b := caught
+//line tool.ergo:72:3
 			return b.Out
-			/*line tool.ergo:79:3*/
+			/*line tool.ergo:72:3*/
 		default:
-			/*line tool.ergo:79:3*/ _ = caught
-			/*line tool.ergo:79:3*/ panic(err)
-			/*line tool.ergo:79:3*/
+			/*line tool.ergo:72:3*/ _ = caught
+			/*line tool.ergo:72:3*/ panic(err)
+			/*line tool.ergo:72:3*/
 		}
-		/*line tool.ergo:79:3*/
+		/*line tool.ergo:72:3*/
 	}
-//line tool.ergo:81:2
-//line tool.ergo:81:11
+//line tool.ergo:74:2
+//line tool.ergo:74:11
 	v_1 := rootApi(env, v)
-//line tool.ergo:81:2
-//line tool.ergo:82:2
+//line tool.ergo:74:2
+//line tool.ergo:75:2
 	var v_2 string
-//line tool.ergo:82:16
+//line tool.ergo:75:16
 	if asJSON {
-//line tool.ergo:82:28
+//line tool.ergo:75:28
 		v_5 := json__EncodeMono_i3759981688(env, struct {
-			/*line tool.ergo:82:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
-			/*line tool.ergo:82:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
-			/*line tool.ergo:82:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
-			/*line tool.ergo:82:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
-			/*line tool.ergo:82:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
-			/*line tool.ergo:82:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
-			/*line tool.ergo:82:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
-			/*line tool.ergo:82:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
-			/*line tool.ergo:82:28*/ Field *struct {
-				/*line tool.ergo:82:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
-				/*line tool.ergo:82:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
-				/*line tool.ergo:82:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
-				/*line tool.ergo:82:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
-				/*line tool.ergo:82:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
-				/*line tool.ergo:82:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
-				/*line tool.ergo:82:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
-				/*line tool.ergo:82:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
-				/*line tool.ergo:82:28*/ Absent func([]code__Contract) bool
-				/*line tool.ergo:82:28*/ Empty []code__Contract
-				/*line tool.ergo:82:28*/
+			/*line tool.ergo:75:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
+			/*line tool.ergo:75:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
+			/*line tool.ergo:75:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
+			/*line tool.ergo:75:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
+			/*line tool.ergo:75:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
+			/*line tool.ergo:75:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
+			/*line tool.ergo:75:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
+			/*line tool.ergo:75:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
+			/*line tool.ergo:75:28*/ Field *struct {
+				/*line tool.ergo:75:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
+				/*line tool.ergo:75:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
+				/*line tool.ergo:75:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
+				/*line tool.ergo:75:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
+				/*line tool.ergo:75:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
+				/*line tool.ergo:75:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
+				/*line tool.ergo:75:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
+				/*line tool.ergo:75:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
+				/*line tool.ergo:75:28*/ Absent func([]code__Contract) bool
+				/*line tool.ergo:75:28*/ Empty []code__Contract
+				/*line tool.ergo:75:28*/
 			}
-			/*line tool.ergo:82:28*/
+			/*line tool.ergo:75:28*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v_3 []code__Contract) (struct{}, error) {
-			/*line tool.ergo:82:28*/ ergo__EncodeSlice_9(e, w, v_3)
-			/*line tool.ergo:82:28*/ return struct{}{}, nil
-			/*line tool.ergo:82:28*/
+			/*line tool.ergo:75:28*/ ergo__EncodeSlice_9(e, w, v_3)
+			/*line tool.ergo:75:28*/ return struct{}{}, nil
+			/*line tool.ergo:75:28*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__Contract, error) {
-			/*line tool.ergo:82:28*/ x, err_1 := ergo__DecodeSlice_9(e_1, r)
-			/*line tool.ergo:82:28*/ if err_1 != nil {
-				/*line tool.ergo:82:28*/ return *new([]code__Contract), err_1
-				/*line tool.ergo:82:28*/
+			/*line tool.ergo:75:28*/ x, err_1 := ergo__DecodeSlice_9(e_1, r)
+			/*line tool.ergo:75:28*/ if err_1 != nil {
+				/*line tool.ergo:75:28*/ return *new([]code__Contract), err_1
+				/*line tool.ergo:75:28*/
 			}
-			/*line tool.ergo:82:28*/ return x, nil
-			/*line tool.ergo:82:28*/
+			/*line tool.ergo:75:28*/ return x, nil
+			/*line tool.ergo:75:28*/
 		}, Direct0: ergo__WriteSlice_8, Read0: ergo__ReadSlice_9, Read1: ergo__ReadSlice_44, Read2: ergo__ReadSlice_79, Read3: ergo__ReadSlice_114, Read4: ergo__ReadSlice_149, Field: nil}, json__Codec[[]code__Contract]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
-		/*line tool.ergo:82:28*/ v_2 = v_5
-		/*line tool.ergo:82:28*/
+		/*line tool.ergo:75:28*/ v_2 = v_5
+		/*line tool.ergo:75:28*/
 	} else {
-//line tool.ergo:82:115
+//line tool.ergo:75:115
 		v_6 := code__ApiText(v_1)
-		/*line tool.ergo:82:115*/ v_2 = v_6
-		/*line tool.ergo:82:115*/
+		/*line tool.ergo:75:115*/ v_2 = v_6
+		/*line tool.ergo:75:115*/
 	}
-	/*line tool.ergo:82:115*/ return []string{"0", v_2, ""}
-	/*line tool.ergo:82:115*/
+	/*line tool.ergo:75:115*/ return []string{"0", v_2, ""}
+	/*line tool.ergo:75:115*/
 }
 
-//line tool.ergo:87:1
+//line tool.ergo:80:1
 func ergo__ApiDiff_1(env *ergo__Env, old string, new_1 string, asJSON bool) []string {
-//line tool.ergo:87:1
+//line tool.ergo:80:1
 	env.task.Check()
-//line tool.ergo:88:2
-//line tool.ergo:88:10
+//line tool.ergo:81:2
+//line tool.ergo:81:10
 	v, err := tablesOf(env, old)
-//line tool.ergo:88:2
+//line tool.ergo:81:2
 	if err != nil {
-		/*line tool.ergo:88:2*/ switch caught := err.(type) {
-		/*line tool.ergo:88:2*/ case ergo__BadTables:
-			/*line tool.ergo:88:2*/ b := caught
-//line tool.ergo:90:3
+		/*line tool.ergo:81:2*/ switch caught := err.(type) {
+		/*line tool.ergo:81:2*/ case ergo__BadTables:
+			/*line tool.ergo:81:2*/ b := caught
+//line tool.ergo:83:3
 			return b.Out
-			/*line tool.ergo:90:3*/
+			/*line tool.ergo:83:3*/
 		default:
-			/*line tool.ergo:90:3*/ _ = caught
-			/*line tool.ergo:90:3*/ panic(err)
-			/*line tool.ergo:90:3*/
+			/*line tool.ergo:83:3*/ _ = caught
+			/*line tool.ergo:83:3*/ panic(err)
+			/*line tool.ergo:83:3*/
 		}
-		/*line tool.ergo:90:3*/
+		/*line tool.ergo:83:3*/
 	}
-//line tool.ergo:92:2
-//line tool.ergo:92:10
+//line tool.ergo:85:2
+//line tool.ergo:85:10
 	v_1, err_1 := tablesOf(env, new_1)
-//line tool.ergo:92:2
+//line tool.ergo:85:2
 	if err_1 != nil {
-		/*line tool.ergo:92:2*/ switch caught_1 := err_1.(type) {
-		/*line tool.ergo:92:2*/ case ergo__BadTables:
-			/*line tool.ergo:92:2*/ x := caught_1
-//line tool.ergo:94:3
+		/*line tool.ergo:85:2*/ switch caught_1 := err_1.(type) {
+		/*line tool.ergo:85:2*/ case ergo__BadTables:
+			/*line tool.ergo:85:2*/ x := caught_1
+//line tool.ergo:87:3
 			return x.Out
-			/*line tool.ergo:94:3*/
+			/*line tool.ergo:87:3*/
 		default:
-			/*line tool.ergo:94:3*/ _ = caught_1
-			/*line tool.ergo:94:3*/ panic(err_1)
-			/*line tool.ergo:94:3*/
+			/*line tool.ergo:87:3*/ _ = caught_1
+			/*line tool.ergo:87:3*/ panic(err_1)
+			/*line tool.ergo:87:3*/
 		}
-		/*line tool.ergo:94:3*/
+		/*line tool.ergo:87:3*/
 	}
-//line tool.ergo:96:2
-//line tool.ergo:96:29
+//line tool.ergo:89:2
+//line tool.ergo:89:29
 	v_2 := rootApi(env, v)
-//line tool.ergo:96:2
+//line tool.ergo:89:2
 	t := v_2
-//line tool.ergo:96:41
+//line tool.ergo:89:41
 	v_3 := rootApi(env, v_1)
-//line tool.ergo:96:2
-//line tool.ergo:96:16
+//line tool.ergo:89:2
+//line tool.ergo:89:16
 	v_4 := code__ApiDiff(env, t, v_3)
-//line tool.ergo:96:2
-//line tool.ergo:97:2
+//line tool.ergo:89:2
+//line tool.ergo:90:2
 	var v_5 string
-//line tool.ergo:97:16
+//line tool.ergo:90:16
 	if asJSON {
-//line tool.ergo:97:28
+//line tool.ergo:90:28
 		v_8 := json__EncodeMono_i2509919962(env, struct {
-			/*line tool.ergo:97:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
-			/*line tool.ergo:97:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
-			/*line tool.ergo:97:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
-			/*line tool.ergo:97:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
-			/*line tool.ergo:97:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
-			/*line tool.ergo:97:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
-			/*line tool.ergo:97:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
-			/*line tool.ergo:97:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
-			/*line tool.ergo:97:28*/ Field *struct {
-				/*line tool.ergo:97:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
-				/*line tool.ergo:97:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
-				/*line tool.ergo:97:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
-				/*line tool.ergo:97:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
-				/*line tool.ergo:97:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
-				/*line tool.ergo:97:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
-				/*line tool.ergo:97:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
-				/*line tool.ergo:97:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
-				/*line tool.ergo:97:28*/ Absent func([]code__ApiChange) bool
-				/*line tool.ergo:97:28*/ Empty []code__ApiChange
-				/*line tool.ergo:97:28*/
+			/*line tool.ergo:90:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
+			/*line tool.ergo:90:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
+			/*line tool.ergo:90:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
+			/*line tool.ergo:90:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
+			/*line tool.ergo:90:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
+			/*line tool.ergo:90:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
+			/*line tool.ergo:90:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
+			/*line tool.ergo:90:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
+			/*line tool.ergo:90:28*/ Field *struct {
+				/*line tool.ergo:90:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
+				/*line tool.ergo:90:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
+				/*line tool.ergo:90:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
+				/*line tool.ergo:90:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
+				/*line tool.ergo:90:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
+				/*line tool.ergo:90:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
+				/*line tool.ergo:90:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
+				/*line tool.ergo:90:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
+				/*line tool.ergo:90:28*/ Absent func([]code__ApiChange) bool
+				/*line tool.ergo:90:28*/ Empty []code__ApiChange
+				/*line tool.ergo:90:28*/
 			}
-			/*line tool.ergo:97:28*/
+			/*line tool.ergo:90:28*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v_6 []code__ApiChange) (struct{}, error) {
-			/*line tool.ergo:97:28*/ ergo__EncodeSlice_3(e, w, v_6)
-			/*line tool.ergo:97:28*/ return struct{}{}, nil
-			/*line tool.ergo:97:28*/
+			/*line tool.ergo:90:28*/ ergo__EncodeSlice_3(e, w, v_6)
+			/*line tool.ergo:90:28*/ return struct{}{}, nil
+			/*line tool.ergo:90:28*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__ApiChange, error) {
-			/*line tool.ergo:97:28*/ x_1, err_2 := ergo__DecodeSlice_3(e_1, r)
-			/*line tool.ergo:97:28*/ if err_2 != nil {
-				/*line tool.ergo:97:28*/ return *new([]code__ApiChange), err_2
-				/*line tool.ergo:97:28*/
+			/*line tool.ergo:90:28*/ x_1, err_2 := ergo__DecodeSlice_3(e_1, r)
+			/*line tool.ergo:90:28*/ if err_2 != nil {
+				/*line tool.ergo:90:28*/ return *new([]code__ApiChange), err_2
+				/*line tool.ergo:90:28*/
 			}
-			/*line tool.ergo:97:28*/ return x_1, nil
-			/*line tool.ergo:97:28*/
+			/*line tool.ergo:90:28*/ return x_1, nil
+			/*line tool.ergo:90:28*/
 		}, Direct0: ergo__WriteSlice_2, Read0: ergo__ReadSlice_3, Read1: ergo__ReadSlice_38, Read2: ergo__ReadSlice_73, Read3: ergo__ReadSlice_108, Read4: ergo__ReadSlice_143, Field: nil}, json__Codec[[]code__ApiChange]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_4)
-		/*line tool.ergo:97:28*/ v_5 = v_8
-		/*line tool.ergo:97:28*/
+		/*line tool.ergo:90:28*/ v_5 = v_8
+		/*line tool.ergo:90:28*/
 	} else {
-//line tool.ergo:97:121
+//line tool.ergo:90:121
 		v_9 := code__ApiDiffText(v_4)
-		/*line tool.ergo:97:121*/ v_5 = v_9
-		/*line tool.ergo:97:121*/
+		/*line tool.ergo:90:121*/ v_5 = v_9
+		/*line tool.ergo:90:121*/
 	}
-	/*line tool.ergo:97:121*/ return []string{"0", v_5, ""}
-	/*line tool.ergo:97:121*/
+	/*line tool.ergo:90:121*/ return []string{"0", v_5, ""}
+	/*line tool.ergo:90:121*/
 }
 
-//line tool.ergo:103:1
+//line tool.ergo:96:1
 func ergo__Machines_1(env *ergo__Env, tables string, asJSON bool) []string {
-//line tool.ergo:103:1
+//line tool.ergo:96:1
 	env.task.Check()
-//line tool.ergo:104:2
-//line tool.ergo:104:10
+//line tool.ergo:97:2
+//line tool.ergo:97:10
 	v, err := tablesOf(env, tables)
-//line tool.ergo:104:2
+//line tool.ergo:97:2
 	if err != nil {
-		/*line tool.ergo:104:2*/ switch caught := err.(type) {
-		/*line tool.ergo:104:2*/ case ergo__BadTables:
-			/*line tool.ergo:104:2*/ b := caught
-//line tool.ergo:106:3
+		/*line tool.ergo:97:2*/ switch caught := err.(type) {
+		/*line tool.ergo:97:2*/ case ergo__BadTables:
+			/*line tool.ergo:97:2*/ b := caught
+//line tool.ergo:99:3
 			return b.Out
-			/*line tool.ergo:106:3*/
+			/*line tool.ergo:99:3*/
 		default:
-			/*line tool.ergo:106:3*/ _ = caught
-			/*line tool.ergo:106:3*/ panic(err)
-			/*line tool.ergo:106:3*/
+			/*line tool.ergo:99:3*/ _ = caught
+			/*line tool.ergo:99:3*/ panic(err)
+			/*line tool.ergo:99:3*/
 		}
-		/*line tool.ergo:106:3*/
+		/*line tool.ergo:99:3*/
 	}
-//line tool.ergo:108:2
-//line tool.ergo:108:10
+//line tool.ergo:101:2
+//line tool.ergo:101:10
 	v_1 := (v).IndexOf()
-//line tool.ergo:108:2
-//line tool.ergo:109:2
+//line tool.ergo:101:2
+//line tool.ergo:102:2
 	var views []code__MachineView = []code__MachineView{}
-//line tool.ergo:110:2
+//line tool.ergo:103:2
 	for _, v_2 := range v.Packages {
-		/*line tool.ergo:110:2*/ var p code__Package = v_2
-		/*line tool.ergo:110:2*/ {
-//line tool.ergo:111:3
+		/*line tool.ergo:103:2*/ var p code__Package = v_2
+		/*line tool.ergo:103:2*/ {
+//line tool.ergo:104:3
 			if p.Path != v.Root {
-//line tool.ergo:112:4
+//line tool.ergo:105:4
 				goto next
-				/*line tool.ergo:112:4*/
+				/*line tool.ergo:105:4*/
 			}
-//line tool.ergo:114:3
+//line tool.ergo:107:3
 			for _, v_3 := range p.Machines {
-				/*line tool.ergo:114:3*/ var m code__MachineGraph = v_3
-//line tool.ergo:115:4
+				/*line tool.ergo:107:3*/ var m code__MachineGraph = v_3
+//line tool.ergo:108:4
 				var v_4 code__MachineView
-				/*line tool.ergo:115:4*/ {
-					/*line tool.ergo:115:4*/ env_1 := *env
-					/*line tool.ergo:115:4*/ _ = env_1
-//line tool.ergo:115:40
+				/*line tool.ergo:108:4*/ {
+					/*line tool.ergo:108:4*/ env_1 := *env
+					/*line tool.ergo:108:4*/ _ = env_1
+//line tool.ergo:108:40
 					(&env_1).Reader = &ergo__opsIndexAsReader{v: v_1, env: env}
-//line tool.ergo:116:5
+//line tool.ergo:109:5
 					(&env_1).task.Check()
-//line tool.ergo:116:5
+//line tool.ergo:109:5
 					v_5, err_1 := (&env_1).Reader.MachineOf((&env_1).task, m.Handle)
-					/*line tool.ergo:116:5*/ var v_6 code__MachineView
-					/*line tool.ergo:116:5*/ if err_1 != nil {
-//line tool.ergo:118:6
+					/*line tool.ergo:109:5*/ var v_6 code__MachineView
+					/*line tool.ergo:109:5*/ if err_1 != nil {
+//line tool.ergo:111:6
 						return []string{"1", "", ("ergo: machine " + m.Handle + " is not in the tables\n")}
-						/*line tool.ergo:118:6*/
+						/*line tool.ergo:111:6*/
 					} else {
-						/*line tool.ergo:118:6*/ v_6 = v_5
-						/*line tool.ergo:118:6*/
+						/*line tool.ergo:111:6*/ v_6 = v_5
+						/*line tool.ergo:111:6*/
 					}
-					/*line tool.ergo:118:6*/ v_4 = v_6
-					/*line tool.ergo:118:6*/
+					/*line tool.ergo:111:6*/ v_4 = v_6
+					/*line tool.ergo:111:6*/
 				}
-				/*line tool.ergo:118:6*/ var v_7 code__MachineView = v_4
-//line tool.ergo:121:4
-//line tool.ergo:121:4
-				views = /*line tool.ergo:121:12*/ ergo__Append[code__MachineView](views, ergo__CloneMachineView(v_7))
-//line tool.ergo:114:3
+				/*line tool.ergo:111:6*/ var v_7 code__MachineView = v_4
+//line tool.ergo:114:4
+//line tool.ergo:114:4
+				views = /*line tool.ergo:114:12*/ ergo__Append[code__MachineView](views, ergo__CloneMachineView(v_7))
+//line tool.ergo:107:3
 				env.task.Check()
-				/*line tool.ergo:114:3*/
+				/*line tool.ergo:107:3*/
 			}
-			/*line tool.ergo:114:3*/
+			/*line tool.ergo:107:3*/
 		}
-		/*line tool.ergo:114:3*/ next:
-//line tool.ergo:110:2
+		/*line tool.ergo:107:3*/ next:
+//line tool.ergo:103:2
 		env.task.Check()
-		/*line tool.ergo:110:2*/
+		/*line tool.ergo:103:2*/
+	}
+//line tool.ergo:117:2
+	if asJSON {
+//line tool.ergo:118:3
+//line tool.ergo:118:24
+		v_11 := json__EncodeMono_i1520769254(env, struct {
+			/*line tool.ergo:118:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
+			/*line tool.ergo:118:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
+			/*line tool.ergo:118:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
+			/*line tool.ergo:118:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
+			/*line tool.ergo:118:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
+			/*line tool.ergo:118:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
+			/*line tool.ergo:118:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
+			/*line tool.ergo:118:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
+			/*line tool.ergo:118:24*/ Field *struct {
+				/*line tool.ergo:118:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
+				/*line tool.ergo:118:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
+				/*line tool.ergo:118:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
+				/*line tool.ergo:118:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
+				/*line tool.ergo:118:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
+				/*line tool.ergo:118:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
+				/*line tool.ergo:118:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
+				/*line tool.ergo:118:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
+				/*line tool.ergo:118:24*/ Absent func([]code__MachineView) bool
+				/*line tool.ergo:118:24*/ Empty []code__MachineView
+				/*line tool.ergo:118:24*/
+			}
+			/*line tool.ergo:118:24*/
+		}{Enc: func(e *ergo__Env, w ergo__Writer, v_9 []code__MachineView) (struct{}, error) {
+			/*line tool.ergo:118:24*/ ergo__EncodeSlice_19(e, w, v_9)
+			/*line tool.ergo:118:24*/ return struct{}{}, nil
+			/*line tool.ergo:118:24*/
+		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__MachineView, error) {
+			/*line tool.ergo:118:24*/ x, err_2 := ergo__DecodeSlice_19(e_1, r)
+			/*line tool.ergo:118:24*/ if err_2 != nil {
+				/*line tool.ergo:118:24*/ return *new([]code__MachineView), err_2
+				/*line tool.ergo:118:24*/
+			}
+			/*line tool.ergo:118:24*/ return x, nil
+			/*line tool.ergo:118:24*/
+		}, Direct0: ergo__WriteSlice_18, Read0: ergo__ReadSlice_19, Read1: ergo__ReadSlice_54, Read2: ergo__ReadSlice_89, Read3: ergo__ReadSlice_124, Read4: ergo__ReadSlice_159, Field: nil}, json__Codec[[]code__MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
+//line tool.ergo:118:3
+		return []string{"0", v_11, ""}
+		/*line tool.ergo:118:3*/
+	}
+//line tool.ergo:120:2
+	var b_2 string = ""
+//line tool.ergo:121:2
+	for _, v_12 := range views {
+		/*line tool.ergo:121:2*/ var v_13 code__MachineView = v_12
+//line tool.ergo:122:3
+		t := b_2
+//line tool.ergo:122:11
+		v_14 := (v_13).MachineText(env)
+//line tool.ergo:122:3
+		b_2 = (t + v_14)
+		/*line tool.ergo:122:3*/
 	}
 //line tool.ergo:124:2
-	if asJSON {
-//line tool.ergo:125:3
-//line tool.ergo:125:24
-		v_11 := json__EncodeMono_i1520769254(env, struct {
-			/*line tool.ergo:125:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
-			/*line tool.ergo:125:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
-			/*line tool.ergo:125:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
-			/*line tool.ergo:125:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
-			/*line tool.ergo:125:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
-			/*line tool.ergo:125:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
-			/*line tool.ergo:125:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
-			/*line tool.ergo:125:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
-			/*line tool.ergo:125:24*/ Field *struct {
-				/*line tool.ergo:125:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
-				/*line tool.ergo:125:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
-				/*line tool.ergo:125:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
-				/*line tool.ergo:125:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
-				/*line tool.ergo:125:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
-				/*line tool.ergo:125:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
-				/*line tool.ergo:125:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
-				/*line tool.ergo:125:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
-				/*line tool.ergo:125:24*/ Absent func([]code__MachineView) bool
-				/*line tool.ergo:125:24*/ Empty []code__MachineView
-				/*line tool.ergo:125:24*/
-			}
-			/*line tool.ergo:125:24*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_9 []code__MachineView) (struct{}, error) {
-			/*line tool.ergo:125:24*/ ergo__EncodeSlice_19(e, w, v_9)
-			/*line tool.ergo:125:24*/ return struct{}{}, nil
-			/*line tool.ergo:125:24*/
-		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__MachineView, error) {
-			/*line tool.ergo:125:24*/ x, err_2 := ergo__DecodeSlice_19(e_1, r)
-			/*line tool.ergo:125:24*/ if err_2 != nil {
-				/*line tool.ergo:125:24*/ return *new([]code__MachineView), err_2
-				/*line tool.ergo:125:24*/
-			}
-			/*line tool.ergo:125:24*/ return x, nil
-			/*line tool.ergo:125:24*/
-		}, Direct0: ergo__WriteSlice_18, Read0: ergo__ReadSlice_19, Read1: ergo__ReadSlice_54, Read2: ergo__ReadSlice_89, Read3: ergo__ReadSlice_124, Read4: ergo__ReadSlice_159, Field: nil}, json__Codec[[]code__MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
-//line tool.ergo:125:3
-		return []string{"0", v_11, ""}
-		/*line tool.ergo:125:3*/
-	}
-//line tool.ergo:127:2
-	var b_2 string = ""
-//line tool.ergo:128:2
-	for _, v_12 := range views {
-		/*line tool.ergo:128:2*/ var v_13 code__MachineView = v_12
-//line tool.ergo:129:3
-		t := b_2
-//line tool.ergo:129:11
-		v_14 := (v_13).MachineText(env)
-//line tool.ergo:129:3
-		b_2 = (t + v_14)
-		/*line tool.ergo:129:3*/
-	}
-//line tool.ergo:131:2
 	var v_15 string
-//line tool.ergo:131:16
+//line tool.ergo:124:16
 	if len(views) == int(0) {
-//line tool.ergo:131:37
+//line tool.ergo:124:37
 		v_15 = "no machine\n"
-		/*line tool.ergo:131:37*/
+		/*line tool.ergo:124:37*/
 	} else {
-//line tool.ergo:131:61
+//line tool.ergo:124:61
 		v_15 = b_2
-		/*line tool.ergo:131:61*/
+		/*line tool.ergo:124:61*/
 	}
-	/*line tool.ergo:131:61*/ return []string{"0", v_15, ""}
-	/*line tool.ergo:131:61*/
+	/*line tool.ergo:124:61*/ return []string{"0", v_15, ""}
+	/*line tool.ergo:124:61*/
 }
 
 //line plan.ergo:50:1

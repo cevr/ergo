@@ -1186,10 +1186,12 @@ func TestCodeIndexScalesLinearly(t *testing.T) {
 	}
 }
 
-// TestCodeRunBatchAgreesWithRun checks that code.RunBatch produces the same
-// status, stdout and stderr as code.Run for every query, including typed
-// failures and malformed tables, while decoding and indexing once per batch.
-func TestCodeRunBatchAgreesWithRun(t *testing.T) {
+// TestCodeBatchIndexesOnce is the counted work guard of code.RunBatch
+// (internal/linked/code/ergo/tool.ergo): 20 queries in one batch allocate at
+// most 3x as much as 1 query because tablesOf + IndexOf run once per batch
+// rather than once per query. Mutant code-batch-indexes-per-query
+// (cmd/ergo/testdata/mutants.json).
+func TestCodeBatchIndexesOnce(t *testing.T) {
 	sites := make([]codeSite, 200)
 	for i := range sites {
 		sites[i] = codeSite{Symbol: "p.F", Kind: "call", Package: "p", File: "a.ergo", Line: i + 1, Column: 1, In: "p.Main"}
@@ -1214,27 +1216,6 @@ func TestCodeRunBatchAgreesWithRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	queries := [][]string{
-		{"symbol", "p.F"},
-		{"references", "--of", "p.F", "--limit", "1000"},
-		{"symbol", "nosuch"},
-	}
-	batch := codeRunBatch(t, text, queries)
-	for i, q := range queries {
-		st, out, errText := codeRunOn(t, text, q...)
-		if batch[i] != (codeResult{status: st, stdout: out, stderr: errText}) {
-			t.Fatalf("query %v: batch=%+v, single=(%d %q %q)", q, batch[i], st, out, errText)
-		}
-	}
-	bad := codeRunBatch(t, "{bad", queries[:2])
-	for i, q := range queries[:2] {
-		st, out, errText := codeRunOn(t, "{bad", q...)
-		if bad[i] != (codeResult{status: st, stdout: out, stderr: errText}) {
-			t.Fatalf("bad tables query %v: batch=%+v, single=(%d %q %q)", q, bad[i], st, out, errText)
-		}
-	}
-	// Warmup and compare 1 query vs 20 queries in one batch: TotalAlloc grows
-	// sub-2x rather than ~20x because tablesOf + IndexOf runs once.
 	many := make([][]string, 20)
 	for i := range many {
 		many[i] = []string{"symbol", "p.F"}

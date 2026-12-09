@@ -15,14 +15,7 @@ import strconv
 // whose JSON text is tables: its exit status, its standard output and its
 // standard error, in that order.
 func Run(args []string, tables string) []string {
-	let t = tablesOf(tables) catch {
-	case BadTables as b:
-		return b.Out
-	}
-	with context { code.Reader: code.IndexOf(t) } {
-		let out = codecli.Run(args, codecli.Defaults())
-		[]string{strconv.Itoa(out.Code), out.Out, out.Err}
-	}
+	RunBatch([][]string{args}, tables)[0]
 }
 
 // RunBatch is Run over each argument list in queries, decoding and
