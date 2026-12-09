@@ -80,7 +80,6 @@ func Check(f File, kinds map[[2]string]string, compilerDir, module string) Stati
 var scalarInt64Payloads = map[string]bool{
 	"compiler/ir/ir.ergo:File.V":                                    true,
 	"compiler/foldfacts/foldfacts.ergo:Int.I":                       true,
-	"compiler/lower/lower.ergo:CInt.I":                              true,
 	"compiler/mutants/report.ergo:AttemptOutcome.DurationMs":        true,
 	"compiler/testexec/verdict.ergo:VerdictStore.DurationMs":        true,
 	"compiler/testexec/verdict.ergo:PackageOutcome.DurationMs":      true,

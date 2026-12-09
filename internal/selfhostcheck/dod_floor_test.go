@@ -394,7 +394,6 @@ func checkCompilerStaticDoD(t *testing.T, root string) {
 		"compiler/evict/ledger.ergo:ledger.floor":                       true,
 		"compiler/foldfacts/foldfacts.ergo:Int.I":                       true,
 		"compiler/ir/ir.ergo:File.V":                                    true,
-		"compiler/lower/lower.ergo:CInt.I":                              true,
 		"compiler/mutants/report.ergo:AttemptOutcome.DurationMs":        true,
 		"compiler/testexec/verdict.ergo:VerdictStore.DurationMs":        true,
 		"compiler/testexec/verdict.ergo:PackageOutcome.DurationMs":      true,

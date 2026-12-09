@@ -18,7 +18,7 @@ let Budget = eval.Budget{Steps: uint64(2000000), Depth: uint32(64), Bytes: uint6
 type span { lo int, hi int }
 
 // Table is the build-time fold of p's closed calls (Go's ir_constfold.go,
-// CF1), the one producer of the table compiler/lower reads: a call in a
+// CF1), the fold table compiler/cmd/folddump prints: a call in a
 // function's body of a package function with an empty row, no type
 // parameters and an Ergo body, whose operands are literals, run by
 // compiler/eval. A basic value is Folded; a call the evaluator refuses is

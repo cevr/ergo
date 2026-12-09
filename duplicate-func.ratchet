@@ -13,7 +13,7 @@
 . group exact compiler/check/diag/refine_uses.ergo:srcTextOf compiler/check/expr/assign.ergo:nodeSrcText compiler/check/expr/claim_lookup.ergo:nodeText
 . group exact compiler/check/diag/unused.ergo:isSome compiler/check/expr/call.ergo:isSome compiler/check/load/program.ergo:isSome compiler/check/lowerfacts/lowerfacts.ergo:isSome compiler/check/providing/providing.ergo:isSome compiler/check/rows/rows.ergo:isSome compiler/check/types/join.ergo:isSome compiler/cmd/checkdump/main.ergo:isSome compiler/mutants/ledger.ergo:isSomeOpt
 . group exact compiler/check/expr/methods.ergo:receiverBase compiler/check/providing/providing.ergo:receiverBase
-. group exact compiler/check/expr/wire_reason.ergo:wireSeenHas compiler/check/types/join.ergo:Has compiler/lower/fail_frame.ergo:failureMember
+. group exact compiler/check/expr/wire_reason.ergo:wireSeenHas compiler/check/types/join.ergo:Has
 . group exact compiler/check/facts/refine.ergo:importPath compiler/check/rows/withfacts.ergo:importPath
 . group exact compiler/check/facts/refine.ergo:isSome compiler/check/summary/extract.ergo:hasOptNode compiler/syntax/dump/parse.ergo:isSome
 . group exact compiler/check/load/load.ergo:Dir compiler/cmd/binddump/main.ergo:dir
@@ -27,9 +27,8 @@
 . group exact compiler/check/rows/rows.ergo:packageNodes compiler/eval/compile.ergo:countPackagePNodes
 . group exact compiler/check/summary/extract.ergo:findExprFnIdx compiler/mutants/derive.ergo:findFnIndex
 . group exact compiler/check/types/elide.ergo:hasInt models/mailbox/mailbox.ergo:has
-. group exact compiler/cmd/binddump/main.ergo:base compiler/cmd/checkdump/main.ergo:base compiler/cmd/evaldump/main.ergo:baseName compiler/cmd/exprdump/main.ergo:base compiler/cmd/folddump/main.ergo:base compiler/cmd/footdump/main.ergo:base compiler/cmd/inferdump/main.ergo:base compiler/cmd/irdump/main.ergo:base compiler/cmd/nativeab/capture.ergo:base compiler/cmd/nativebuild/main.ergo:base compiler/cmd/typedump/main.ergo:base compiler/gen/text.ergo:LastElem compiler/gobind/binding.ergo:lastElem compiler/mutants/derive.ergo:baseName
+. group exact compiler/cmd/binddump/main.ergo:base compiler/cmd/checkdump/main.ergo:base compiler/cmd/evaldump/main.ergo:baseName compiler/cmd/exprdump/main.ergo:base compiler/cmd/folddump/main.ergo:base compiler/cmd/footdump/main.ergo:base compiler/cmd/inferdump/main.ergo:base compiler/cmd/nativeab/capture.ergo:base compiler/cmd/nativebuild/main.ergo:base compiler/cmd/typedump/main.ergo:base compiler/gen/text.ergo:LastElem compiler/gobind/binding.ergo:lastElem compiler/mutants/derive.ergo:baseName
 . group exact compiler/cmd/ergo/fmt_cmd.ergo:fmtExistsFile compiler/driver/discover.ergo:existsRegularFile compiler/front/loader.ergo:isFilePath compiler/front/stdindex.ergo:isRegularFile compiler/front/workspace.ergo:fileExistsRegular compiler/lawledger/killer.ergo:existsFile
-. group exact compiler/cmd/irdump/imports.ergo:hasSources compiler/cmd/nativebuild/main.ergo:hasSources
 . group exact compiler/cmd/testplandump/main.ergo:writeStringList compiler/cmd/tooldump/main.ergo:encodeStringSlice
 . group exact compiler/cmd/tooldump/main.ergo:encodeStrMap compiler/toolchain/irc.ergo:encodeStringMapJSON
 . group exact compiler/driver/discover.ergo:existsDir compiler/front/loader.ergo:isDirPath
@@ -50,7 +49,6 @@
 . group exact compiler/lawledger/scratch.ergo:internPoolStr compiler/pinset/pinset.ergo:internPinStr compiler/receipt/receipt.ergo:internRecStr
 . group exact compiler/lawledger/scratch.ergo:poolStrAt compiler/pinset/pinset.ergo:pinStrAt compiler/receipt/receipt.ergo:recStrAt
 . group exact compiler/lawledger/statement.ergo:skipBlockComment compiler/mutants/anchor.ergo:skipGoBlockComment
-. group exact compiler/lower/inline.ergo:sameTexts modules/tn1/ts/nocomments_test.ergo:sameStrings
 . group exact compiler/mutants/ledger.ergo:jsonKind examples/jsonv/json/value.ergo:Kind
 . group exact compiler/producer/codesign.ergo:bytesEqual compiler/toolchain/sumdb.ergo:bytesEq
 . group exact compiler/stage0front/evaluate.ergo:u64DecimalStr compiler/testexec/harness.ergo:u64Decimal
@@ -118,8 +116,8 @@
 . group similar compiler/build/toolchain.ergo:TargetLevel examples/tn1/suite/score.ergo:Least modules/image/raster/image.ergo:SampleBytes
 . group similar compiler/check/bind/collect.ergo:text compiler/eval/compile.ergo:textOfNameNode
 . group similar compiler/check/expr/pkg.ergo:shaped compiler/check/types/kinds.ergo:funcs
-. group similar compiler/cmd/bindcdump/main.ergo:main compiler/cmd/binddump/main.ergo:main compiler/cmd/derivedump/main.ergo:main compiler/cmd/exprdump/main.ergo:main compiler/cmd/folddump/main.ergo:main compiler/cmd/footdump/main.ergo:main compiler/cmd/gobinddump/main.ergo:main compiler/cmd/hashdump/main.ergo:main compiler/cmd/incdump/main.ergo:main compiler/cmd/inferdump/main.ergo:main compiler/cmd/irdump/main.ergo:main compiler/cmd/lintdump/main.ergo:main compiler/cmd/parsedump/main.ergo:main compiler/cmd/scandump/main.ergo:main compiler/cmd/stage0frontdump/main.ergo:main compiler/cmd/tooldump/main.ergo:main compiler/cmd/typedump/main.ergo:main examples/confparse/cmd/confparse/main.ergo:main examples/csvreport/cmd/csvreport/main.ergo:main examples/deps/cmd/deps/main.ergo:main examples/toktree/cmd/toktree/main.ergo:main
-. group similar compiler/cmd/binddump/main.ergo:read compiler/cmd/checkdump/main.ergo:read compiler/cmd/evaldump/main.ergo:readFileText compiler/cmd/exprdump/main.ergo:read compiler/cmd/folddump/main.ergo:read compiler/cmd/footdump/main.ergo:read compiler/cmd/inferdump/main.ergo:read compiler/cmd/irdump/main.ergo:read compiler/cmd/lintdump/main.ergo:read compiler/cmd/parsedump/main.ergo:read compiler/cmd/scandump/main.ergo:read compiler/cmd/testplandump/main.ergo:readFileText compiler/cmd/typedump/main.ergo:read examples/extract/cmd/extract/main.ergo:load
+. group similar compiler/cmd/bindcdump/main.ergo:main compiler/cmd/binddump/main.ergo:main compiler/cmd/derivedump/main.ergo:main compiler/cmd/exprdump/main.ergo:main compiler/cmd/folddump/main.ergo:main compiler/cmd/footdump/main.ergo:main compiler/cmd/gobinddump/main.ergo:main compiler/cmd/hashdump/main.ergo:main compiler/cmd/incdump/main.ergo:main compiler/cmd/inferdump/main.ergo:main compiler/cmd/lintdump/main.ergo:main compiler/cmd/parsedump/main.ergo:main compiler/cmd/scandump/main.ergo:main compiler/cmd/stage0frontdump/main.ergo:main compiler/cmd/tooldump/main.ergo:main compiler/cmd/typedump/main.ergo:main examples/confparse/cmd/confparse/main.ergo:main examples/csvreport/cmd/csvreport/main.ergo:main examples/deps/cmd/deps/main.ergo:main examples/toktree/cmd/toktree/main.ergo:main
+. group similar compiler/cmd/binddump/main.ergo:read compiler/cmd/checkdump/main.ergo:read compiler/cmd/evaldump/main.ergo:readFileText compiler/cmd/exprdump/main.ergo:read compiler/cmd/folddump/main.ergo:read compiler/cmd/footdump/main.ergo:read compiler/cmd/inferdump/main.ergo:read compiler/cmd/lintdump/main.ergo:read compiler/cmd/parsedump/main.ergo:read compiler/cmd/scandump/main.ergo:read compiler/cmd/testplandump/main.ergo:readFileText compiler/cmd/typedump/main.ergo:read examples/extract/cmd/extract/main.ergo:load
 . group similar compiler/cmd/exprdump/main.ergo:unitOf compiler/cmd/footdump/main.ergo:unitOf
 . group similar compiler/cmd/gendump/main.ergo:main examples/clientgen/cmd/clientgen/main.ergo:main examples/fieldnotes/cmd/fieldnotes/main.ergo:main examples/ssg/cmd/ssg/main.ergo:main
 . group similar compiler/cmd/gobinddump/main.ergo:readFileText compiler/cmd/stage0frontdump/main.ergo:readFileOrExit
