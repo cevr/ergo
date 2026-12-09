@@ -4948,5 +4948,136 @@
         "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
       ]
     }
+,
+    {
+      "name": "atlas-cache-cache-is-derived-never-copied",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "decl": "RowsAt",
+      "from": "\t\tif e.Seq <= cursor {\n\t\t\tupto = upto.Append(e)\n\t\t}",
+      "to": "\t\tif e.Seq > 0 {\n\t\t\tupto = upto.Append(e)\n\t\t}",
+      "rule": "The cache is derived at every boundary from the log through the cursor alone; events after the cursor never contribute.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:CacheIsDerivedNeverCopied"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:CacheIsDerivedNeverCopied"
+      ]
+    },
+    {
+      "name": "atlas-cache-derive-is-deterministic",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\tlet sorted = slices.SortFunc(cites, compareRows)",
+      "to": "\tlet sorted = cites",
+      "rule": "The same rows in any order give the same cache bytes.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:DeriveIsDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:DeriveIsDeterministic"
+      ]
+    },
+    {
+      "name": "atlas-cache-every-line-cites-a-live-event",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\tif r.CitedSeq > 0 && r.CitedSeq <= cursor {",
+      "to": "\t\tif r.CitedSeq > 0 {",
+      "rule": "Every cache line cites a live event at or before the cursor; a row citing the future or seq 0 never shows.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:EveryLineCitesALiveEvent"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:EveryLineCitesALiveEvent"
+      ]
+    },
+    {
+      "name": "atlas-cache-no-superseded-line",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "decl": "RowsAt",
+      "from": "\t\tif e.Seq <= cursor {",
+      "to": "\t\tif e.Seq < cursor {",
+      "rule": "A fact's superseding or retracting event takes effect at its own cursor; the stale row is gone from that boundary on.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:NoSupersededLine"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:NoSupersededLine"
+      ]
+    },
+    {
+      "name": "atlas-cache-within-budget",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\tstrconv.Itoa(dropped) + \" more: cursor \" + strconv.Itoa(cursor)",
+      "to": "\tstrconv.Itoa(dropped+1) + \" more: cursor \" + strconv.Itoa(cursor)",
+      "rule": "The one N-more line names exactly the number of whole rows the budget dropped.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:WithinBudget"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:WithinBudget"
+      ]
+    },
+    {
+      "name": "atlas-cache-larger-budget-keeps-the-smaller",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\tout = out.Append(lines[i])",
+      "to": "\t\tout = out.Append(lines[found-1-i])",
+      "rule": "A larger budget keeps every line a smaller budget keeps, newest-cited first, in the same order.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:LargerBudgetKeepsTheSmaller"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:LargerBudgetKeepsTheSmaller"
+      ]
+    },
+    {
+      "name": "atlas-cache-live-facts-say-re-read",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\thead + \" live \" + r.Key + \": re-read from the log\"",
+      "to": "\t\thead + \" live \" + r.Key + \" = \" + oneLine(r.Value)",
+      "rule": "A live row renders as an instruction to re-read its source, never its value.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:LiveFactsSayReRead"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:LiveFactsSayReRead"
+      ]
+    },
+    {
+      "name": "atlas-cache-open-questions-carry-their-age",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\tlet ask = if age >= ReAskAfter() { \": re-ask\" } else { \"\" }",
+      "to": "\t\tlet ask = if age > ReAskAfter() { \": re-ask\" } else { \"\" }",
+      "rule": "An open question says re-ask exactly from ReAskAfter events after it was asked.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:OpenQuestionsCarryTheirAge"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:OpenQuestionsCarryTheirAge"
+      ]
+    }
   ]
 }

@@ -158,6 +158,7 @@ examples/README.md	-	the layout every example follows
 hosts/*/README.md	-	one host: what it provides and how to run it
 internal/**/README.md	-	one package's inputs
 modules/*/README.md	-	one module: what it is and how to use it
+modules/atlas/cache/RULES.md	-	the cache's rules, each with the law that holds it
 modules/fluid/origin/README.md	-	one module part: what it is and how to use it
 plugins/*/README.md	-	one plugin
 runtime/**/README.md	-	one package's inputs
