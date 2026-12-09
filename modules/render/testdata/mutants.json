@@ -119,6 +119,74 @@
       "killers": [
         "modules/render/query:law:HitAgreesWithPaint"
       ]
+    },
+    {
+      "name": "render-mesh3d-nearest-shifted-texel",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/sample.ergo",
+      "decl": "Sample",
+      "from": "let x = clampInt((u*tex.Width)>>16, 0, tex.Width-1)",
+      "to": "let x = clampInt(((u*tex.Width)>>16)+1, 0, tex.Width-1)",
+      "rule": "Nearest at a texel centre returns that texel, not its neighbour.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+      ]
+    },
+    {
+      "name": "render-mesh3d-bilinear-uncentred",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/sample.ergo",
+      "decl": "Sample",
+      "from": "let sx = u*tex.Width - 32768",
+      "to": "let sx = u * tex.Width",
+      "rule": "Bilinear is half-texel centred, so at a centre it returns that texel.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+      ]
+    },
+    {
+      "name": "render-mesh3d-lambert-inverse-cosine",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/sample.ergo",
+      "decl": "ShadeLambert",
+      "from": "amb+((inten*cos)>>16)",
+      "to": "amb+((inten*(65536-cos))>>16)",
+      "rule": "Shading grows with the cosine: a larger cosine never darkens a channel.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:LambertMonotoneInCosineAndBounded"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:LambertMonotoneInCosineAndBounded"
+      ]
+    },
+    {
+      "name": "render-mesh3d-decode-accepts-past-end",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/scene3d.ergo",
+      "decl": "Valid",
+      "from": "if t.A < 0 || t.A >= s.Vertices.Len() || t.B < 0 || t.B >= s.Vertices.Len() || t.C < 0 || t.C >= s.Vertices.Len() {",
+      "to": "if t.A < 0 || t.A > s.Vertices.Len() || t.B < 0 || t.B >= s.Vertices.Len() || t.C < 0 || t.C >= s.Vertices.Len() {",
+      "rule": "A triangle naming the vertex one past the end is rejected, so a mesh round-trips only inside its bounds.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:MeshRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:MeshRoundTrip"
+      ]
     }
   ]
 }
