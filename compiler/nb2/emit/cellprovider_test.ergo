@@ -60,11 +60,11 @@ func cellProgram(seed int) (string, string) {
 
 // CellProvidersShareTheirWrites: for programs of seeded add orders on two
 // copies of one interface value and a take that fails or not, the plain
-// interpreter, the counted interpreter (interp.CheckRC) and the counted
-// executable (leak checked) all give the reference model's answer. It
-// builds and runs an executable because the fact is the emitted method
-// thunk's write into the shared box and its counts, which no in-process
-// check observes.
+// interpreter, the counted interpreter (interp.CheckRC), the uncounted
+// native executable and the counted executable (leak checked) all give the
+// reference model's answer. It builds and runs the executables because the
+// fact is the emitted method thunk's write into the shared box and its
+// counts, which no in-process check observes.
 test CellProvidersShareTheirWrites {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
@@ -82,10 +82,12 @@ test CellProvidersShareTheirWrites {
 			let (res, obs) = interpRunObs(p)
 			let rcp = rc.Insert(p)
 			let rcWhy = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, res, "")
+			let (pst, pout, perr) = try runNativeRt("cellprov-plain\(seed).exe", p, rt)
+			let plainNative = nativeObs(pst, pout, perr, true)
 			let (st, out, err) = try runNativeRC("cellprov\(seed).exe", rcp, rt, true)
 			let native = nativeObs(st, out, err, true)
 			// A failure names the seed, the source and each tier's answer.
-			assert (seed, src, obs, rcWhy, native) == (seed, src, "str:" + want, "", "str:" + want)
+			assert (seed, src, obs, rcWhy, plainNative, native) == (seed, src, "str:" + want, "", "str:" + want, "str:" + want)
 		}
 	}
 }
