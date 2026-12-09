@@ -207,14 +207,14 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
 		} else if i < plan.InputIsCallback.Len() && plan.InputIsCallback[i] {
 			let variant = StreamIntn(r, TestGenCallbackVariants)
 			let cbResT = plan.InputCallbackRes[i]
-			let (a, okA) = GenerateVal(*prog, refTab, &prog.Arena, r, cbResT, TestGenDepth)
-			let (b, okB) = GenerateVal(*prog, refTab, &prog.Arena, r, cbResT, TestGenDepth)
+			let (a, okA) = GenerateVal(prog, refTab, r, cbResT, TestGenDepth)
+			let (b, okB) = GenerateVal(prog, refTab, r, cbResT, TestGenDepth)
 			if !okA || !okB {
 				return ([]Val{}, false)
 			}
 			args = args.Append(AddSyntheticCallback(prog, uint32(variant), a, b, paramTypes[i]))
 		} else {
-			let (gv, okG) = GenerateVal(*prog, refTab, &prog.Arena, r, paramTypes[i], TestGenDepth)
+			let (gv, okG) = GenerateVal(prog, refTab, r, paramTypes[i], TestGenDepth)
 			if !okG {
 				return ([]Val{}, false)
 			}
@@ -332,7 +332,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	for k in uint32(0)..plan.Count {
 		let mut vals = []Val{}
 		if plan.Listed {
-			vals = PlanAt(*prog, &prog.Arena, plan, k)
+			vals = PlanAt(prog, plan, k)
 		} else {
 			StreamStart(&r, k+uint32(1))
 			StreamRecord(&r)

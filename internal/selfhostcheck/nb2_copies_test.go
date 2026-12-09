@@ -269,19 +269,5 @@ func cloneReach(graph map[string][]string, roots []string, heavy func(string) bo
 // fromcheckFuncs is each top-level function or method of the lowered Go
 // that holds a line of compiler/nb2/fromcheck, by its Go name.
 func fromcheckFuncs(src string) map[string]string {
-	locs := goFuncHead.FindAllStringSubmatchIndex(src, -1)
-	out := map[string]string{}
-	for i, l := range locs {
-		end := len(src)
-		if i+1 < len(locs) {
-			end = locs[i+1][0]
-		}
-		body := src[l[0]:end]
-		name := src[l[2]:l[3]]
-		if strings.HasPrefix(name, "ergo__Clone") || !strings.Contains(body, "/*line nb2/fromcheck/") {
-			continue
-		}
-		out[name] += body
-	}
-	return out
+	return linedFuncs(src, "nb2/fromcheck/")
 }
