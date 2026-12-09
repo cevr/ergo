@@ -90,6 +90,10 @@ type MalformedEnvelope { Status int, Reason string }
 // and API error dispatch.
 type Error = AuthError | RateLimited | NotFound | Conflict | ValidationError | ServerError | MalformedEnvelope
 
+// CallFailed is what a call of a generated v4Json client fails with from the
+// envelope: the same closed union as Error, named for the call's row.
+type CallFailed = Error
+
 func primaryCode(errors []ApiError) int {
 	if errors.Len() == 0 {
 		return 0
