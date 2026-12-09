@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "rules": {
+    "orphan-package": {
+      "severity": "warning",
+      "options": {
+        "roots": [
+          "github.com/cevr/ergo/std/..."
+        ]
+      }
+    }
+  }
+}

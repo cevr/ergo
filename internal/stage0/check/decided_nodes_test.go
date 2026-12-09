@@ -759,6 +759,13 @@ type Foldable[T] {
 }
 func main() {}
 `, nil},
+	{"core forms", "fail statement", `
+type Boom {}
+func f() int fails Boom {
+	fail Boom
+}
+func main() {}
+`, nil},
 	{"doc comments", "a doc comment on each declaration that keeps one", `
 // The timeout module.
 import timeout

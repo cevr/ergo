@@ -13,15 +13,18 @@ export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=4"
 #                                            runs bin/mac-quick.sh on it, then scripts/linked/background.sh in a scratch
 #                                            copy, records that as one more line of out/<hash>/steps.txt, copies back; repeats
 #                                            while a hash is queued.
+#   sh after-landing.sh trim                 bound what the runner keeps (every run's end does it too): empty tmp/,
+#                                            keep newest 3 bin/ergo-self-*, remove copied out/<hash> older than 10,
+#                                            and clean gocache when over ERGO_VERIFY_GOCACHE_MAX_KB (default 4 GiB).
 # Everything stays in ~/.cache/ergo-verify. A STOP file there (see how.md) stops it between phases; the hash goes back in
 # the slot unless a newer one is there.
 set -u
-V="$HOME/.cache/ergo-verify"
+V="${HOME:+${HOME%/}}/.cache/ergo-verify"
 Q="$V/queue"; RUNNING="$V/running"; RL="$V/runner.lock"
 BOX="${ERGO_VERIFY_BOX:-bite-workbox}"
 DEST="${ERGO_VERIFY_DEST:-/home/exedev/.cache/baton/wf10/verdict-debt/mac}"
 SELF="$V/bin/after-landing.sh"
-export PATH="/opt/homebrew/bin:$HOME/.bun/bin:/usr/local/go/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="/opt/homebrew/bin:${HOME:-}/.bun/bin:/usr/local/go/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 
@@ -61,6 +64,96 @@ requeue() { [ -f "$Q" ] || { printf '%s\n' "$1" > "$Q.$$" && mv -f "$Q.$$" "$Q";
 
 copy_back() {
 	ssh -o BatchMode=yes -o ConnectTimeout=10 "$BOX" "mkdir -p $DEST/$1" && rsync -a --timeout=120 --exclude mutants "$V/out/$1/" "$BOX:$DEST/$1/"
+}
+
+# trim: bound what the runner keeps. Empties $V/tmp (folder stays); keeps the newest 3 bin/ergo-self-* by
+# modification time (touching nothing else in bin/); of out/<hash> older than the newest 10, removes those
+# carrying after-landing.copied along with quick-<hash>.out and bin-ergo-<hash>; cleans gocache when over
+# ERGO_VERIFY_GOCACHE_MAX_KB (default 4194304, 4 GiB). Skips while another live runner holds runner.lock.
+trim() {
+	case "$V" in
+	*/..|*/../*|*/) echo "trim: refused: the runner's home must be an absolute path below a user's .cache (it is '$V')" >&2; return 2 ;;
+	/[!/]*/.cache/[!/]*) ;;
+	*) echo "trim: refused: the runner's home must be an absolute path below a user's .cache (it is '$V')" >&2; return 2 ;;
+	esac
+	lp=$(runner_pid)
+	if [ -n "$lp" ] && [ "$lp" != "$$" ] && alive "$lp"; then
+		echo "trim: skipped: runner $lp holds $RL"
+		return 0
+	fi
+	max=${ERGO_VERIFY_GOCACHE_MAX_KB:-4194304}
+	case "$max" in ''|*[!0-9]*) echo "trim: refused: ERGO_VERIFY_GOCACHE_MAX_KB must be non-negative integer (got '$max')" >&2; return 2 ;; esac
+	before_kb=0
+	if [ -d "$V" ]; then
+		before_kb=$(du -sk "$V" 2>/dev/null | awk 'NR==1{print $1}')
+		case "$before_kb" in ''|*[!0-9]*) before_kb=0 ;; esac
+	fi
+	if [ -d "$V/bin" ]; then
+		(
+			cd "$V/bin" || exit 0
+			n=0
+			ls -1t 2>/dev/null | while IFS= read -r f; do
+				case "$f" in ergo-self-*) ;; *) continue ;; esac
+				case "$f" in */*) continue ;; esac
+				n=$(( n + 1 ))
+				if [ "$n" -gt 3 ]; then
+					rm -rf "$V/bin/$f"
+				fi
+			done
+		)
+	fi
+	if [ -d "$V/out" ]; then
+		(
+			cd "$V/out" || exit 0
+			n=0
+			ls -1t 2>/dev/null | while IFS= read -r h; do
+				case "$h" in ''|.|..|*/*) continue ;; esac
+				[ -d "$V/out/$h" ] || continue
+				n=$(( n + 1 ))
+				if [ "$n" -gt 10 ] && [ -f "$V/out/$h/after-landing.copied" ]; then
+					rm -rf "$V/out/$h" "$V/quick-$h.out" "$V/bin-ergo-$h"
+					if [ -d "$V/out/$h" ]; then
+						chmod -R u+w "$V/out/$h" 2>/dev/null || true
+						rm -rf "$V/out/$h"
+					fi
+				fi
+			done
+		)
+	fi
+	gc_note=""
+	if [ -d "$V/gocache" ]; then
+		kb=$(du -sk "$V/gocache" 2>/dev/null | awk 'NR==1{print $1}')
+		case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+		if [ "$kb" -gt "$max" ]; then
+			if (
+				unset GOMEMLIMIT
+				export HOME="$V/home" GOPATH="$V/gopath" GOMODCACHE="$V/gopath/pkg/mod" GOCACHE="$V/gocache" \
+					TMPDIR="$V/tmp" GOTMPDIR="$V/tmp" GOTELEMETRY=off GOTOOLCHAIN=local
+				mkdir -p "$V/home" "$V/gopath" "$V/tmp"
+				cd "$V" && go clean -cache
+			); then
+				gc_note=" (gocache cleaned: was $kb KB, cap $max KB)"
+			else
+				gc_note=" (gocache clean failed: was $kb KB, cap $max KB)"
+			fi
+		fi
+	fi
+	if [ -d "$V/tmp" ]; then
+		find "$V/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+		if [ -n "$(ls -A "$V/tmp" 2>/dev/null)" ]; then
+			find "$V/tmp" -mindepth 1 -maxdepth 1 -exec chmod -R u+w {} + 2>/dev/null || true
+			find "$V/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+		fi
+	fi
+	after_kb=0
+	if [ -d "$V" ]; then
+		after_kb=$(du -sk "$V" 2>/dev/null | awk 'NR==1{print $1}')
+		case "$after_kb" in ''|*[!0-9]*) after_kb=0 ;; esac
+	fi
+	before_mib=$(( before_kb / 1024 ))
+	after_mib=$(( after_kb / 1024 ))
+	echo "$(stamp) trim: ${before_mib} MiB (${before_kb} KB) -> ${after_mib} MiB (${after_kb} KB)${gc_note}"
+	return 0
 }
 
 # The background regeneration check (STAGE0-FREEZE landing-steps.md section 3), in a scratch copy, with the Go
@@ -118,10 +211,15 @@ run() {
 		if [ $qrc -eq 3 ] || stopped; then requeue "$H"; rm -f "$RUNNING"; continue; fi
 		background "$H"
 		if [ $? -eq 3 ]; then requeue "$H"; rm -f "$RUNNING"; continue; fi
-		copy_back "$H" || echo "$(stamp) copy back $H failed"
+		if copy_back "$H"; then
+			date -u +%Y-%m-%dT%H:%M:%SZ > "$V/out/$H/after-landing.copied"
+		else
+			echo "$(stamp) copy back $H failed"
+		fi
 		date -u +%Y-%m-%dT%H:%M:%SZ > "$V/out/$H/after-landing.done"
 		echo "$(stamp) done $H: $(cat "$V/out/$H/summary.txt")"
 		rm -f "$RUNNING"
+		trim
 	done
 	rm -rf "$RL"
 }
@@ -131,5 +229,6 @@ enqueue)
 	echo "${2:-}" | grep -Eq '^[0-9a-f]{40}$' || { echo "usage: sh after-landing.sh enqueue <full 40-hex hash>" >&2; exit 2; }
 	mkdir -p "$V/bin"; enqueue "$2" ;;
 run) run ;;
-*) echo "usage: sh after-landing.sh enqueue <hash> | run" >&2; exit 2 ;;
+trim) trim ;;
+*) echo "usage: sh after-landing.sh enqueue <hash> | run | trim" >&2; exit 2 ;;
 esac
