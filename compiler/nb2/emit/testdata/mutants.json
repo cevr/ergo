@@ -1224,7 +1224,7 @@
       "to": "(pt.Fields.Len() > 0 && pt.Key != \"cap:prelude.Ambient\")",
       "rule": "The entry binds the host Console for a main that needs io.Console instead of refusing its capability parameter.",
       "killers": [
-        "compiler/nb2/emit:NativeEntryBindsHostConsole"
+        "compiler/nb2/emit:law:NativeEntryBindsHostConsole"
       ]
     },
     {
@@ -1236,7 +1236,7 @@
       "to": "e.AddrSym(c.regs.args[slots[i].Reg+1], dSym, uint64(0))",
       "rule": "The Console parameter's first word is the host provider descriptor, not a nil interface whose Println would defect (the descriptor lands in the box word and is overwritten there).",
       "killers": [
-        "compiler/nb2/emit:NativeEntryBindsHostConsole"
+        "compiler/nb2/emit:NativeEntryBindsHostConsoleRunsNatively"
       ]
     },
     {
@@ -1248,7 +1248,7 @@
       "to": "a.MoveImm(objfmt.X64Rsi, uint64(0))",
       "rule": "The host Console Println writes the line feed after the line, as io.Host Println does.",
       "killers": [
-        "compiler/nb2/emit:NativeEntryBindsHostConsole"
+        "compiler/nb2/emit:NativeEntryBindsHostConsoleRunsNatively"
       ]
     },
     {
@@ -1260,7 +1260,7 @@
       "to": "if entryNeedsHostConsole(p) && !withRt {",
       "rule": "With the runtime linked, the host Console thunk is placed before the entry binds it.",
       "killers": [
-        "compiler/nb2/emit:NativeEntryBindsHostConsole"
+        "compiler/nb2/emit:law:NativeEntryBindsHostConsole"
       ]
     },
     {

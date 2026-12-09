@@ -104,7 +104,29 @@ func consoleMainProg(line string, exitFail bool) mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
-test NativeEntryBindsHostConsole {
+// NativeEntryBindsHostConsole: every seeded consoleMainProg links
+// through LinkedRC with the leak check (a refusal links nothing),
+// for the plain and the fails os.Exit entries alike, and the image
+// references the runtime print the host Console thunk calls. The
+// execution half is NativeEntryBindsHostConsoleRunsNatively.
+law NativeEntryBindsHostConsole(seed int) {
+	let line = "console-seed-\(seed)"
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let img = LinkedRC(rc.Insert(consoleMainProg(line, false)), rt, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	if img.Len() == 0 || !strings.Contains(img.Text(), "ergo_io_print") {
+		return false
+	}
+	let imgF = LinkedRC(rc.Insert(consoleMainProg(line, true)), rt, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	imgF.Len() > 0 && strings.Contains(imgF.Text(), "ergo_io_print")
+}
+
+test NativeEntryBindsHostConsoleRunsNatively {
 	let plat = os.Current()
 	let onLinux = plat.OS == "linux" && plat.Arch == "amd64"
 	with onIfaceCompileHost {
