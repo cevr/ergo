@@ -696,6 +696,17 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 	let k = syntax.Len(vs.Names)
 	if k == 1 {
 		let nm = syntax.Item(tr, vs.Names, 0)
+		// A local context is its literal at each with (rows.md, Context
+		// 9): the let binds no value, and each with builds the literal.
+		if vs.Type == dense.NoID[syntax.Node]() {
+			match valOpt {
+			case option.Some as val:
+				if syntax.KindOf(tr, val.Value) == syntax.KContextLit {
+					return
+				}
+			case option.None:
+			}
+		}
 		// The checker's record of the local (Go's Info.Defs): a written
 		// type, not the value's (let mut t Tree = Leaf is a Tree).
 		let want = match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, nm)) {
