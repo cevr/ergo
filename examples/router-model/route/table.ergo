@@ -2,8 +2,7 @@
 // method and a path to a handler, and a server machine that serves
 // requests, reloads its table and drains before it stops. Every function
 // here is pure, so `ergo check` runs the package's laws and searches the
-// machine itself, with no Go build (docs/testing.md, Check-time
-// evaluation).
+// machine itself, with no Go build.
 
 // Method is the method of a request.
 type Method = Get{} | Put{} | Delete{}
