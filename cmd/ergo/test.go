@@ -538,23 +538,38 @@ func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
 	}
 	// A library's ledger takes no build (stage0front.HasMain), so its
 	// write resolves no toolchain: no go command, and no patched compile
-	// built into a cold cache (GATE-CORE-COST).
+	// built into a cold cache (GATE-CORE-COST). Its licence run over the
+	// module's own Go bodies does build their driver, and needs the go
+	// command: resolve it the first time such a law runs, never for a
+	// ledger that needs no run.
 	var tc build.Toolchain
+	var licenceTC func() (build.Toolchain, error)
 	if stage0front.HasMain(l.analysis.Root().Package) {
 		if tc, err = buildAction(opts); err != nil {
 			return err
+		}
+	} else {
+		licenceTC = func() (build.Toolchain, error) {
+			selected, err := goCommand()
+			if err != nil {
+				return build.Toolchain{}, err
+			}
+			driver := build.HostToolchain()
+			driver.Go, driver.Root = selected.Go, selected.Root
+			return driver, nil
 		}
 	}
 	ledgerWriteMu.Lock()
 	defer ledgerWriteMu.Unlock()
 	changed, err := stage0front.UpdateLedger(l.analysis, stage0front.BuildRequest{
-		Mode:      build.ModeBuild,
-		Source:    l.source.Admitted(),
-		Cache:     build.Cache{Root: root},
-		Toolchain: tc, // no explore tag: an explored run returned before
-		Stderr:    errW,
-		Ledger:    ledgerPath(opts.file),
-		Laws:      lawStore(),
+		Mode:             build.ModeBuild,
+		Source:           l.source.Admitted(),
+		Cache:            build.Cache{Root: root},
+		Toolchain:        tc, // no explore tag: an explored run returned before
+		LicenceToolchain: licenceTC,
+		Stderr:           errW,
+		Ledger:           ledgerPath(opts.file),
+		Laws:             lawStore(),
 	})
 	if changed > 0 {
 		fmt.Fprintf(errW, "ergo.laws: %d entries changed\n", changed)

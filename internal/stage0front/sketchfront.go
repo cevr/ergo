@@ -310,6 +310,14 @@ type BuildRequest struct {
 	// Cache holds the generated modules; Toolchain links them.
 	Cache     build.Cache
 	Toolchain build.Toolchain
+	// LicenceToolchain, when set, resolves the toolchain a licence run
+	// over the root package's own Go bodies builds their driver with, the
+	// first time a law that runs needs one and Toolchain names no go
+	// command (LF2m): ergo test of a library, whose ledger write takes no
+	// build of its own (GATE-CORE-COST), and which must not start one for
+	// a ledger that needs no run. nil, or a zero toolchain, leaves such a
+	// law skipped.
+	LicenceToolchain func() (build.Toolchain, error)
 	// IR lowers the bodies the IR builder expresses as typed IR
 	// (lower.LowerIR, lower.LowerIRTests), which only ergo's patched
 	// compile reads: the Toolchain must run it (internal/toolchain,
