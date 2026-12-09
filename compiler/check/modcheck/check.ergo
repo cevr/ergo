@@ -1796,47 +1796,70 @@ law DeclaringPackageRowMakesAnErrorType(n int) {
 		"gd/gd.ergo:4:2+1 S110 this value is not used; an expression statement is a call, try, catch or with\n"
 }
 
-// ModcheckParallelAgreesWithSerial: full modcheck.Check over a three
-// package module (app reads util and lib, util reads lib) gives the same
-// findings at threads 1, 2 and 4: each package's own are in diag.Before
+// ModcheckParallelAgreesWithSerial: full modcheck.Check over three
+// fixtures gives the same findings at every thread count it runs.
+// Chain is a three-package module (app reads util and lib, util reads lib)
+// at threads 1, 2 and 4: each package's own findings are in diag.Before
 // order (diag.Sorted), the packages answer in their file and position
 // order rather than the scheduler's, and the resource map (diag.Resources)
-// is complete before any package types. The module holds generics, an
-// overlapping-borrow S108, a machine tuple S108, an S109 context header
-// clause, a value the run must hold (S110's held rule), an inline derive (E_DERIVE)
-// and an unknown name (S104), several in one file. cyclic draws an import
-// cycle instead: the refusal is the same, byte for byte, at every count.
-law ModcheckParallelAgreesWithSerial(cyclic bool) {
+// is complete before any package types. Wide is lib and eight sibling
+// packages w0..w7, each reading lib and none of the others, so all eight
+// are ready together, and app reads all eight: at threads 1, 2, 4 and 8
+// the findings are identical, two per sibling, in file then line order,
+// and every sibling's holder is held (no false S110). Cyclic draws an
+// import cycle instead: the refusal is the same at every count. A data
+// race that needs an unlucky schedule is the agreement run's and the race
+// detector's to catch, not this law's.
+type ParallelFixture = Cyclic{} | Chain{} | Wide{}
+
+law ModcheckParallelAgreesWithSerial(which ParallelFixture) {
 	let mem = fstest.NewMemory()
-	if cyclic {
-		for d in []string{"/ws/app", "/ws/c1", "/ws/c2"} {
-			mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, Expander: NoDerives } {
+		match which {
+		case Cyclic:
+			cyclicFixture(mem)
+		case Chain:
+			chainFixture(mem)
+		case Wide:
+			wideFixture(mem)
 		}
-		let paths = []string{"/ws/ergo.mod", "/ws/app/app.ergo", "/ws/c1/c1.ergo", "/ws/c2/c2.ergo"}
-		let texts = []string{
-			"module sample\n",
-			"import sample/c1\n\nfunc Main() int {\n\tc1.One()\n}\n",
-			"import sample/c2\n\nfunc One() int {\n\tc2.Two()\n}\n",
-			"import sample/c1\n\nfunc Two() int {\n\tc1.One()\n}\n",
-		}
-		for i, path in paths {
-			mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-		}
-		let mut first = ""
-		for t in []int{1, 2, 4} {
-			let (got, ok) = with context { fs.Files: mem, Expander: NoDerives } { parallelCycleText(t) }
-			if !ok {
-				return false
-			}
-			if t == 1 {
-				first = got
-			} else if got != first {
-				return false
-			}
-		}
-		assert first == "import cycle: sample/c1 -> sample/c2 -> sample/c1"
-		return first == "import cycle: sample/c1 -> sample/c2 -> sample/c1"
 	}
+}
+
+// cyclicFixture writes the module whose app, c1 and c2 import in a cycle
+// and asks Check at 1, 2 and 4 threads: each refusal is the cycle's text.
+func cyclicFixture(mem fstest.Memory) bool needs fs.Files | Expander {
+	for d in []string{"/ws/app", "/ws/c1", "/ws/c2"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/app/app.ergo", "/ws/c1/c1.ergo", "/ws/c2/c2.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"import sample/c1\n\nfunc Main() int {\n\tc1.One()\n}\n",
+		"import sample/c2\n\nfunc One() int {\n\tc2.Two()\n}\n",
+		"import sample/c1\n\nfunc Two() int {\n\tc1.One()\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let mut first = ""
+	for t in []int{1, 2, 4} {
+		let (got, ok) = parallelCycleText(t)
+		if !ok {
+			return false
+		}
+		if t == 1 {
+			first = got
+		} else if got != first {
+			return false
+		}
+	}
+	first == "import cycle: sample/c1 -> sample/c2 -> sample/c1"
+}
+
+// chainFixture writes the chain module and asks Check at 1, 2 and 4
+// threads: every count's findings are the frozen chainWant text.
+func chainFixture(mem fstest.Memory) bool needs fs.Files | Expander {
 	for d in []string{"/std/option", "/ws/lib", "/ws/util", "/ws/app"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
 	}
@@ -1847,34 +1870,205 @@ law ModcheckParallelAgreesWithSerial(cyclic bool) {
 	let texts = []string{
 		"module sample\n",
 		"",
-		"type Console {\n\tPrintln(line string),\n}\n\ntype Closer {\n\town Close(),\n}\n",
-		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
-		"type Res { N int } implements Closer\n\nfunc Close(r own Res) {\n\tlet _ = r.N\n}\n\nfunc NewRes(n int) Res {\n\tRes{N: n}\n}\n\ntype Cell { n int }\n\nfunc NewCell(n int) Cell {\n\tCell{n: n}\n}\n\nfunc Touch(a mut Cell, b mut Cell) int {\n\ta.n + b.n\n}\n\nfunc Id[T](x T) T {\n\tx\n}\n\nfunc Overlap(n int) int {\n\tlet mut c = NewCell(n)\n\tTouch(&c, &c)\n}\n",
+		modcheckLawPrelude(),
+		modcheckLawOption(),
+		modcheckLawLib(),
 		"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Make(n int) lib.Res {\n\tlib.NewRes(n)\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n",
 		"import sample/lib\nimport sample/util\n\ntype M machine[(int, int), int] {\n\tinitial: Zero,\n\tstep: Step,\n}\n\ntype D derive mark(3)\n\nfunc Zero() (int, int) {\n\t(0, 0)\n}\n\nfunc Step(s (int, int), sig int) (int, int) {\n\ts\n}\n\nfunc Needs() int {\n\twith context needs Closer {} {\n\t\t1\n\t}\n}\n\nfunc Use(n int) int {\n\tlet v = lib.Id[int](n + 1)\n\tutil.Use(util.Hold(lib.NewRes(n))) + v + util.Make(n).N + lib.Overlap(n) + util.Keep(n)\n}\n\nfunc More(x int) int {\n\tunknownThing(x) + 1\n}\n",
 	}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
-	let mut first = ""
+	let mut first = []Finding{}
 	for t in []int{1, 2, 4} {
-		let (got, ok) = with context { fs.Files: mem, Expander: NoDerives } { parallelDagText(t) }
+		let (got, ok) = diagnosticsOf([]string{"./app", "./lib", "./util"}, t)
 		if !ok {
 			return false
 		}
 		if t == 1 {
 			first = got
-		} else if got != first {
+		} else if !findingsEqual(got, first) {
 			return false
 		}
 	}
-	let want = "app/app.ergo:4:16+10 S108 a machine's state type must be a union or a record, not (int, int); write a record, such as type MState { A int, B int } (runtime.md, Machines and actors 1)\n" +
+	findingsText(first) == chainWant()
+}
+
+// wideFixture writes lib, eight siblings w0..w7 that each read lib and
+// not each other, and an app that reads all eight: at threads 1, 2, 4
+// and 8 the findings are identical; each sibling has two, in file then
+// line order; the total is the siblings' two each plus the chain's; and
+// no sibling's held value is reported as unused.
+func wideFixture(mem fstest.Memory) bool needs fs.Files | Expander {
+	let siblings = 8
+	for d in []string{"/std/option", "/ws/lib", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	for i in 0..siblings {
+		mem.MkdirAll("/ws/w\(i)") catch { case fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", modcheckLawPrelude()) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/option/option.ergo", modcheckLawOption()) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/ws/lib/lib.ergo", modcheckLawLib()) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut targets = []string{"./app", "./lib"}
+	for i in 0..siblings {
+		mem.WriteFile("/ws/w\(i)/w\(i).ergo", wideSibling(i)) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		targets = targets.Append("./w\(i)")
+	}
+	mem.WriteFile("/ws/app/app.ergo", wideApp(siblings)) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut first = []Finding{}
+	for t in []int{1, 2, 4, 8} {
+		let (got, ok) = diagnosticsOf(targets, t)
+		if !ok {
+			return false
+		}
+		if t == 1 {
+			first = got
+		} else if !findingsEqual(got, first) {
+			return false
+		}
+	}
+	// Two findings per sibling, both in its own file.
+	for i in 0..siblings {
+		let file = "w\(i)/w\(i).ergo"
+		let mut n = 0
+		for f in first {
+			if f.File == file {
+				n = n + 1
+			}
+		}
+		if n != 2 {
+			return false
+		}
+	}
+	// The siblings' two each plus the chain's own (lib and app).
+	if first.Len() != 2*siblings+strings.Count(chainWant(), "\n") {
+		return false
+	}
+	// A sibling's holder is a resource and stays held.
+	for f in first {
+		if f.Code == "S110" && strings.Contains(f.Message, "declared and not used") {
+			return false
+		}
+	}
+	// File order, then line, column and code, in every neighbour pair.
+	for i in 1..first.Len() {
+		if findingBefore(first[i-1], first[i]) > 0 {
+			return false
+		}
+	}
+	true
+}
+
+// wideSibling is w<i>'s source: a holder of lib's resource (its unused
+// let is held), an overlapping borrow (S108) and an unknown name (S104).
+func wideSibling(i int) string {
+	"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n\nfunc Borrow(n int) int {\n\tlet mut c = lib.NewCell(n)\n\tlib.Touch(&c, &c)\n}\n\nfunc Bad(x int) int {\n\tunknownThing\(i)(x) + 1\n}\n"
+}
+
+// wideApp is app's source: it reads every sibling's holder and has the
+// chain app's four findings (machine tuple, derive, needs, unknown name).
+func wideApp(siblings int) string {
+	let mut imports = "import sample/lib\n"
+	let mut terms = ""
+	for i in 0..siblings {
+		imports = imports + "import sample/w\(i)\n"
+		terms = terms + "w\(i).Use(w\(i).Hold(lib.NewRes(n))) + "
+	}
+	imports + "\ntype M machine[(int, int), int] {\n\tinitial: Zero,\n\tstep: Step,\n}\n\ntype D derive mark(3)\n\nfunc Zero() (int, int) {\n\t(0, 0)\n}\n\nfunc Step(s (int, int), sig int) (int, int) {\n\ts\n}\n\nfunc Needs() int {\n\twith context needs Closer {} {\n\t\t1\n\t}\n}\n\nfunc Use(n int) int {\n\t" + terms + "lib.Id[int](n + 1)\n}\n\nfunc More(x int) int {\n\tunknownThing(x) + 1\n}\n"
+}
+
+// modcheckLawPrelude is the law's prelude stub: the capabilities its
+// modules implement.
+func modcheckLawPrelude() string {
+	"type Console {\n\tPrintln(line string),\n}\n\ntype Closer {\n\town Close(),\n}\n"
+}
+
+// modcheckLawOption is the law's option stub.
+func modcheckLawOption() string {
+	"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+}
+
+// modcheckLawLib is the law's bottom package: a resource (Res), a cell
+// with an overlapping-borrow call (Overlap) and a generic (Id).
+func modcheckLawLib() string {
+	"type Res { N int } implements Closer\n\nfunc Close(r own Res) {\n\tlet _ = r.N\n}\n\nfunc NewRes(n int) Res {\n\tRes{N: n}\n}\n\ntype Cell { n int }\n\nfunc NewCell(n int) Cell {\n\tCell{n: n}\n}\n\nfunc Touch(a mut Cell, b mut Cell) int {\n\ta.n + b.n\n}\n\nfunc Id[T](x T) T {\n\tx\n}\n\nfunc Overlap(n int) int {\n\tlet mut c = NewCell(n)\n\tTouch(&c, &c)\n}\n"
+}
+
+// chainWant is the chain fixture's findings, frozen: app's machine tuple
+// (S108), derive (E_DERIVE), needs clause (S109) and unknown name (S104),
+// then lib's overlapping borrow (S108), in file and position order.
+func chainWant() string {
+		"app/app.ergo:4:16+10 S108 a machine's state type must be a union or a record, not (int, int); write a record, such as type MState { A int, B int } (runtime.md, Machines and actors 1)\n" +
 		"app/app.ergo:9:15+7 E_DERIVE inline derives need the full ergo: this binary has no evaluator\n" +
 		"app/app.ergo:20:15+12 S109 a context's needs clause waits for context header checking (rows.md Context 8); it is not checked yet\n" +
 		"app/app.ergo:31:2+12 S104 unknown name unknownThing\n" +
 		"lib/lib.ergo:27:13+1 S108 c and c are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)\n"
-	assert first == want
-	first == want
+}
+
+// diagnosticsOf is Check's findings over the module at targets at
+// threads, discovered from /ws with std at /std.
+func diagnosticsOf(targets []string, threads int) ([]Finding, bool) needs fs.Files | Expander {
+	let st = driver.Discover("/ws", targets) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]Finding{}, false)
+	}
+	let r = Check(st, "/ws", "/std", false, []string{}, threads) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]Finding{}, false)
+	}
+	(r.Diagnostics, true)
+}
+
+// findingsText is findings each with its file, position, span, code and
+// text, in order.
+func findingsText(xs []Finding) string {
+	let mut out = ""
+	for f in xs {
+		out = out + "\(f.File):\(f.Line):\(f.Column)+\(f.Length) \(f.Code) \(f.Message)\n"
+	}
+	out
+}
+
+// findingsEqual is whether a and b hold the same findings in the same
+// order, every field compared.
+func findingsEqual(a []Finding, b []Finding) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		let x = a[i]
+		let y = b[i]
+		if x.Code != y.Code || x.File != y.File || x.Line != y.Line || x.Column != y.Column || x.Length != y.Length || x.Message != y.Message {
+			return false
+		}
+	}
+	true
+}
+
+// findingBefore is the order of sortFindings (file, line, column, code).
+func findingBefore(a Finding, b Finding) int {
+	if a.File < b.File {
+		return -1
+	}
+	if a.File > b.File {
+		return 1
+	}
+	if a.Line != b.Line {
+		return a.Line - b.Line
+	}
+	if a.Column != b.Column {
+		return a.Column - b.Column
+	}
+	if a.Code < b.Code {
+		return -1
+	}
+	if a.Code > b.Code {
+		return 1
+	}
+	0
 }
 
 // parallelCycleText is the modcheck refusal of the cyclic fixture at
@@ -1891,22 +2085,4 @@ func parallelCycleText(threads int) (string, bool) needs fs.Files | Expander {
 		return ("", false)
 	}
 	("", false)
-}
-
-// parallelDagText is the modcheck diagnostics of the DAG fixture at
-// threads, each with its file, position, span, code and text, in order.
-func parallelDagText(threads int) (string, bool) needs fs.Files | Expander {
-	let st = driver.Discover("/ws", []string{"./app", "./lib", "./util"}) catch {
-	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
-		return ("", false)
-	}
-	let r = Check(st, "/ws", "/std", false, []string{}, threads) catch {
-	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
-		return ("", false)
-	}
-	let mut got = ""
-	for dg in r.Diagnostics {
-		got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
-	}
-	(got, true)
 }
