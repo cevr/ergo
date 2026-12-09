@@ -1116,12 +1116,12 @@ case25() {
 
 case26() {
   before=$(main_of)
-  h=$(mkhead_rm dry-26 "$before" compiler/fold/fold.ergo) || { report 26 fail 'mkhead_rm'; return; }
+  h=$(mkhead_rm dry-26 "$before" compiler/ergoversion/version.ergo) || { report 26 fail 'mkhead_rm'; return; }
   out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
   [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
-  printf '%s\n' "$out" | grep -qF -- '-- CI=1 /bin/true check compiler/cmd/folddump (skipped: LAND_TOOLS=skip)' ||
+  printf '%s\n' "$out" | grep -qF -- '-- CI=1 /bin/true check compiler/cmd/testinputsdump (skipped: LAND_TOOLS=skip)' ||
     { report 26 fail "the deleted package's importer is not checked: $out"; return; }
-  printf '%s\n' "$out" | grep -Eq 'check compiler/fold( |$)' &&
+  printf '%s\n' "$out" | grep -Eq 'check compiler/ergoversion( |$)' &&
     { report 26 fail "the deleted package is checked: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- '-- reach: no check' &&
     { report 26 fail "the deleted package reached no check at all: $out"; return; }

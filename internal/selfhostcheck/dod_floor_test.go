@@ -1,12 +1,9 @@
 package selfhostcheck
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io/fs"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,10 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cevr/ergo/internal/experimental/irspike"
 	linked "github.com/cevr/ergo/internal/linked/compiler"
 	"github.com/cevr/ergo/internal/opcount"
-	"github.com/cevr/ergo/internal/stage0/lower"
 	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
@@ -118,124 +113,6 @@ func TestCompilerDoDFloor(t *testing.T) {
 		t.Errorf("compiler syntax bytes/B = %.2f exceeds DoD ceiling 30.5 (baseline 33.28)", synBytes)
 	}
 
-	// Representative IR write agreement + allocation/instruction floor (generated + board).
-	checkIRFloor(t, root)
-}
-
-func checkIRFloor(t *testing.T, root string) {
-	t.Helper()
-	kinds := irKindTable(t)
-	type irCase struct {
-		name   string
-		packed irPacked
-		want   string
-	}
-	var cases []irCase
-	var totalIRBytes int64
-	r := rand.New(rand.NewPCG(1, 0x5a4a))
-	reached := map[string]bool{}
-	for i := range 50 {
-		f := irGen(r, kinds, reached)
-		want, err := json.Marshal(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := irPack(kinds, f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cases = append(cases, irCase{name: fmt.Sprintf("gen-%d", i), packed: p, want: string(want)})
-		totalIRBytes += int64(len(want))
-	}
-	boardDir := filepath.Join(root, "examples", "board", "cmd", "board")
-	if u, err := irspike.Load(boardDir); err == nil {
-		out, _, _, err := lower.LowerIRSplit(u, false)
-		if err != nil {
-			t.Fatalf("board LowerIRSplit: %v", err)
-		}
-		for _, file := range out {
-			if filepath.Base(file.Path) != lower.IRFileName {
-				continue
-			}
-			var decoded irFile
-			dec := json.NewDecoder(bytes.NewReader(file.Data))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&decoded); err != nil {
-				t.Fatalf("board decode %s: %v", file.Path, err)
-			}
-			p, err := irPack(kinds, &decoded)
-			if err != nil {
-				t.Fatalf("board pack %s: %v", file.Path, err)
-			}
-			body, err := json.Marshal(&decoded)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cases = append(cases, irCase{name: "board:" + file.Path, packed: p, want: string(body)})
-			totalIRBytes += int64(len(body))
-		}
-	}
-
-	ctx := context.Background()
-	for _, c := range cases {
-		got, err := linked.IRWrite(ctx, c.packed.words, c.packed.strs)
-		if err != nil {
-			t.Fatalf("%s: IRWrite: %v", c.name, err)
-		}
-		text, ok := strings.CutPrefix(got, "ok\n")
-		if !ok || text != c.want {
-			t.Fatalf("%s: IRWrite mismatch: got=%.120q want=%.120q", c.name, got, c.want)
-		}
-	}
-
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	prevGC := debug.SetGCPercent(-1)
-	defer debug.SetGCPercent(prevGC)
-
-	var instrs, allocs, allocBytes []float64
-	for range 3 {
-		var m0, m1 runtime.MemStats
-		runtime.ReadMemStats(&m0)
-		var innerErr error
-		n, cerr := opcount.CountThread(func() {
-			for _, c := range cases {
-				got, err := linked.IRWrite(ctx, c.packed.words, c.packed.strs)
-				if err != nil {
-					innerErr = err
-					return
-				}
-				if !strings.HasPrefix(got, "ok\n") {
-					innerErr = fmt.Errorf("%s failed: %.80q", c.name, got)
-					return
-				}
-			}
-		})
-		runtime.ReadMemStats(&m1)
-		if cerr != nil {
-			t.Fatalf("opcount ir: %v", cerr)
-		}
-		if innerErr != nil {
-			t.Fatal(innerErr)
-		}
-		b := float64(totalIRBytes)
-		instrs = append(instrs, float64(n)/b)
-		allocs = append(allocs, float64(m1.Mallocs-m0.Mallocs)/b)
-		allocBytes = append(allocBytes, float64(m1.TotalAlloc-m0.TotalAlloc)/b)
-	}
-	irInstr := opcount.Median(instrs)
-	irAllocs := opcount.Median(allocs)
-	irBytes := opcount.Median(allocBytes)
-	t.Logf("ir-write floor (GOGC=off median, %d B): %.2f instr/B, %.4f allocs/B, %.2f bytes/B", totalIRBytes, irInstr, irAllocs, irBytes)
-	if irInstr > 52.0 {
-		t.Errorf("ir-write instr/B = %.2f exceeds DoD ceiling 52.0 (baseline 54.08)", irInstr)
-	}
-	if irAllocs > 0.045 {
-		t.Errorf("ir-write allocs/B = %.4f exceeds DoD ceiling 0.045 (baseline 0.0612)", irAllocs)
-	}
-	if irBytes > 10.5 {
-		t.Errorf("ir-write bytes/B = %.2f exceeds DoD ceiling 10.5", irBytes)
-	}
 }
 
 func loadCompilerFloorSources(t *testing.T, root string) ([]string, int64) {
@@ -360,8 +237,7 @@ func checkCompilerStaticDoD(t *testing.T, root string) {
 
 	isFloorOwned := func(rel string) bool {
 		return strings.HasPrefix(rel, "compiler/syntax/") ||
-			strings.HasPrefix(rel, "compiler/format/") ||
-			strings.HasPrefix(rel, "compiler/ir/")
+			strings.HasPrefix(rel, "compiler/format/")
 	}
 	isSkipFile := func(rel string) bool {
 		base := filepath.Base(rel)
@@ -392,8 +268,6 @@ func checkCompilerStaticDoD(t *testing.T, root string) {
 		"compiler/evict/ledger.ergo:Store.cap":                          true,
 		"compiler/evict/ledger.ergo:ledger.size":                        true,
 		"compiler/evict/ledger.ergo:ledger.floor":                       true,
-		"compiler/foldfacts/foldfacts.ergo:Int.I":                       true,
-		"compiler/ir/ir.ergo:File.V":                                    true,
 		"compiler/mutants/report.ergo:AttemptOutcome.DurationMs":        true,
 		"compiler/testexec/verdict.ergo:VerdictStore.DurationMs":        true,
 		"compiler/testexec/verdict.ergo:PackageOutcome.DurationMs":      true,

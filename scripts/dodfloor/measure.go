@@ -7,13 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
-	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -100,7 +97,6 @@ type MeasureReport struct {
 	SyntaxSummary   RollupSummary
 	SyntaxMedianTgt RollupSummary
 	SyntaxBuckets   []RollupSummary
-	IRSummary       RollupSummary
 	Checkdump       RollupSummary
 }
 
@@ -178,18 +174,10 @@ type targetPayloads struct {
 	Bytes   int64
 }
 
-type irWorkItem struct {
-	Name     string
-	Words    []uint32
-	Strs     []string
-	WantJSON string
-}
-
 type workerPayload struct {
 	Mode        string
 	VerifyExact bool
 	Targets     []targetPayloads
-	IRItems     []irWorkItem
 }
 
 func runWorker(payloadPath, outPath string) error {
@@ -269,47 +257,6 @@ func runWorker(payloadPath, outPath string) error {
 		res.Allocs = totalAllocs
 		res.AllocBytes = totalBytes
 		res.NumGC = endStats.NumGC - startStats.NumGC
-	case "ir":
-		var outBytes int64
-		for _, it := range pl.IRItems {
-			outBytes += int64(len(it.WantJSON))
-		}
-		var mBefore, mAfter runtime.MemStats
-		runtime.ReadMemStats(&mBefore)
-		var errInner error
-		nInstr, cerr := opcount.CountThread(func() {
-			for _, it := range pl.IRItems {
-				got, e := linked.IRWrite(ctx, it.Words, it.Strs)
-				if e != nil && errInner == nil {
-					errInner = e
-					return
-				}
-				text, ok := strings.CutPrefix(got, "ok\n")
-				if !ok || (pl.VerifyExact && text != it.WantJSON) {
-					if errInner == nil {
-						at := 0
-						for at < len(text) && at < len(it.WantJSON) && text[at] == it.WantJSON[at] {
-							at++
-						}
-						from := max(0, at-60)
-						errInner = fmt.Errorf("ir %s mismatch at %d (ok=%v gotLen=%d wantLen=%d)\ngot : %.180q\nwant: %.180q", it.Name, at, ok, len(text), len(it.WantJSON), text[from:], it.WantJSON[from:])
-					}
-					return
-				}
-			}
-		})
-		runtime.ReadMemStats(&mAfter)
-		if cerr != nil {
-			return cerr
-		}
-		if errInner != nil {
-			return errInner
-		}
-		res.Units = outBytes
-		res.TotalInstructions = nInstr
-		res.Allocs = mAfter.Mallocs - mBefore.Mallocs
-		res.AllocBytes = mAfter.TotalAlloc - mBefore.TotalAlloc
-		res.NumGC = mAfter.NumGC - mBefore.NumGC
 	default:
 		return fmt.Errorf("unknown worker mode %q", pl.Mode)
 	}
@@ -404,7 +351,6 @@ func RunMeasureFast(root string, rounds int) (MeasureReport, error) {
 		SyntaxSummary:   synSum,
 		SyntaxMedianTgt: synMed,
 		SyntaxBuckets:   synBuckets,
-		IRSummary:       empty,
 		Checkdump:       empty,
 	}, nil
 }
@@ -455,18 +401,16 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 		return MeasureReport{}, err
 	}
 
-	fmt.Fprintf(os.Stderr, "[dodfloor] building IR workload from corpus examples...\n")
-	irGob := filepath.Join(tmp, "ir.gob")
+	fmt.Fprintf(os.Stderr, "[dodfloor] building the corpus manifest from examples...\n")
 	manifestPath := filepath.Join(tmp, "manifest")
 	var corpusBytes int64
 	var corpusFiles int
-	var irFileCount int
-	prepCmd := exec.Command(selfBin, "-prep-ir", tmp, "-strict="+strconv.FormatBool(verifyExact))
+	prepCmd := exec.Command(selfBin, "-prep-corpus", tmp)
 	prepOut, err := prepCmd.CombinedOutput()
 	if err != nil {
-		return MeasureReport{}, fmt.Errorf("prep IR workload: %v\n%s", err, prepOut)
+		return MeasureReport{}, fmt.Errorf("prep corpus: %v\n%s", err, prepOut)
 	}
-	if _, serr := fmt.Sscanf(strings.TrimSpace(string(prepOut)), "%d %d %d", &irFileCount, &corpusFiles, &corpusBytes); serr != nil {
+	if _, serr := fmt.Sscanf(strings.TrimSpace(string(prepOut)), "%d %d", &corpusFiles, &corpusBytes); serr != nil {
 		return MeasureReport{}, fmt.Errorf("parse prep output %q: %w", string(prepOut), serr)
 	}
 
@@ -480,15 +424,8 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 	if err != nil {
 		return MeasureReport{}, fmt.Errorf("syntax rounds: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "[dodfloor] measuring ir (%d files, %d rounds x2)...\n", irFileCount, rounds)
-	irOff, irGC, err := measureWorkerRounds(selfBin, irGob, rounds)
-	if err != nil {
-		return MeasureReport{}, fmt.Errorf("ir rounds: %w", err)
-	}
-
 	fmtSum, fmtMed, fmtBuckets, fmtRows := summarizeTargets("format", fmtOff, fmtGC)
 	synSum, synMed, synBuckets, _ := summarizeTargets("syntax", synOff, synGC)
-	irSum := summarizeSimple("ir-write", "IR bytes", irOff, irGC)
 
 	fmt.Fprintf(os.Stderr, "[dodfloor] building/measuring checkdump...\n")
 	checkSum, err := measureCheckdump(root, ergoBin, tmp, rounds, manifestPath, corpusFiles, corpusBytes)
@@ -505,7 +442,6 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 		SyntaxSummary:   synSum,
 		SyntaxMedianTgt: synMed,
 		SyntaxBuckets:   synBuckets,
-		IRSummary:       irSum,
 		Checkdump:       checkSum,
 	}, nil
 }
@@ -725,20 +661,16 @@ func spreadPct(xs []float64) float64 {
 	return ((hi - lo) / med) * 100
 }
 
-func runPrepIR(root, tmp string, verifyExact bool) error {
-	irItems, loadedUnits, err := collectIRWorkload(root)
+func runPrepCorpus(root, tmp string) error {
+	units, err := collectCorpusUnits(root)
 	if err != nil {
 		return err
 	}
-	irGob := filepath.Join(tmp, "ir.gob")
-	if err := writeGob(irGob, workerPayload{Mode: "ir", VerifyExact: verifyExact, IRItems: irItems}); err != nil {
-		return err
-	}
-	_, _, corpusBytes, corpusFiles, err := buildPureCorpusManifest(root, tmp, loadedUnits)
+	_, _, corpusBytes, corpusFiles, err := buildPureCorpusManifest(root, tmp, units)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%d %d %d\n", len(irItems), corpusFiles, corpusBytes)
+	fmt.Printf("%d %d\n", corpusFiles, corpusBytes)
 	return nil
 }
 
@@ -952,16 +884,7 @@ func hasGoDep(u lower.Unit) bool {
 	return false
 }
 
-func collectIRWorkload(root string) ([]irWorkItem, []lower.Unit, error) {
-	ctx := context.Background()
-	kindsText, err := linked.IRKinds(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	ks, err := parseIRKindTable(kindsText)
-	if err != nil {
-		return nil, nil, err
-	}
+func collectCorpusUnits(root string) ([]lower.Unit, error) {
 	preferred := []string{
 		"examples/calc/cmd/calc",
 		"examples/jsonparse/cmd/jsonparse",
@@ -989,7 +912,7 @@ func collectIRWorkload(root string) ([]irWorkItem, []lower.Unit, error) {
 	if len(cmdDirs) == 0 {
 		mods, gerr := filepath.Glob(filepath.Join(root, "examples", "*", "ergo.mod"))
 		if gerr != nil {
-			return nil, nil, gerr
+			return nil, gerr
 		}
 		sort.Strings(mods)
 		for _, m := range mods {
@@ -1002,7 +925,6 @@ func collectIRWorkload(root string) ([]irWorkItem, []lower.Unit, error) {
 			}
 		}
 	}
-	var items []irWorkItem
 	var units []lower.Unit
 	for _, d := range cmdDirs {
 		u, lerr := irspike.Load(d)
@@ -1010,321 +932,9 @@ func collectIRWorkload(root string) ([]irWorkItem, []lower.Unit, error) {
 			continue
 		}
 		units = append(units, u)
-		out, _, _, lerr := lower.LowerIRSplit(u, false)
-		if lerr != nil {
-			continue
-		}
-		for _, f := range out {
-			if filepath.Base(f.Path) != lower.IRFileName {
-				continue
-			}
-			var decoded irFileMirror
-			dec := json.NewDecoder(bytes.NewReader(f.Data))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&decoded); err != nil {
-				return nil, nil, fmt.Errorf("%s/%s: %w", d, f.Path, err)
-			}
-			again, err := json.Marshal(&decoded)
-			if err != nil {
-				return nil, nil, err
-			}
-			packed, err := packIR(ks, &decoded)
-			if err != nil {
-				return nil, nil, err
-			}
-			items = append(items, irWorkItem{
-				Name:     filepath.Base(d) + ":" + f.Path,
-				Words:    packed.words,
-				Strs:     packed.strs,
-				WantJSON: string(again),
-			})
-		}
 	}
-	if len(items) == 0 {
-		return nil, nil, fmt.Errorf("no IR corpus items found")
+	if len(units) == 0 {
+		return nil, fmt.Errorf("no corpus units found")
 	}
-	_ = debug.SetGCPercent
-	return items, units, nil
-}
-
-type irFileMirror struct {
-	V      int            `json:"v"`
-	Files  []string       `json:"files"`
-	Funcs  []irFuncMirror `json:"funcs"`
-	Shared []string       `json:"shared,omitempty"`
-}
-
-type irFuncMirror struct {
-	Name   string          `json:"name"`
-	Pos    irPosMirror     `json:"pos"`
-	End    irPosMirror     `json:"end"`
-	Locals []irLocalMirror `json:"locals,omitempty"`
-	Body   []*irStmtMirror `json:"body"`
-}
-
-type irLocalMirror struct {
-	Name string      `json:"name"`
-	Type string      `json:"type"`
-	Pos  irPosMirror `json:"pos"`
-}
-
-type irPosMirror [3]int
-
-type irStmtMirror struct {
-	K       string          `json:"k"`
-	Pos     irPosMirror     `json:"pos"`
-	Local   int             `json:"local,omitempty"`
-	Key     *int            `json:"key,omitempty"`
-	Val     *int            `json:"val,omitempty"`
-	X       *irExprMirror   `json:"x,omitempty"`
-	Then    []*irStmtMirror `json:"then,omitempty"`
-	Else    []*irStmtMirror `json:"else,omitempty"`
-	Body    []*irStmtMirror `json:"body,omitempty"`
-	End     irPosMirror     `json:"end"`
-	ElsePos irPosMirror     `json:"epos"`
-	ElseEnd irPosMirror     `json:"eend"`
-	Op      string          `json:"op,omitempty"`
-	Cases   []*irCaseMirror `json:"cases,omitempty"`
-	Label   string          `json:"label,omitempty"`
-	Y       *irExprMirror   `json:"y,omitempty"`
-	Ls      []int           `json:"ls,omitempty"`
-}
-
-type irExprMirror struct {
-	K      string          `json:"k"`
-	Pos    irPosMirror     `json:"pos"`
-	I      int             `json:"i,omitempty"`
-	T      string          `json:"t,omitempty"`
-	V      string          `json:"v,omitempty"`
-	Op     string          `json:"op,omitempty"`
-	X      *irExprMirror   `json:"x,omitempty"`
-	Y      *irExprMirror   `json:"y,omitempty"`
-	Name   string          `json:"name,omitempty"`
-	Args   []*irExprMirror `json:"args,omitempty"`
-	Elems  []*irExprMirror `json:"elems,omitempty"`
-	Keys   []string        `json:"keys,omitempty"`
-	Params []int           `json:"params,omitempty"`
-	Body   []*irStmtMirror `json:"body,omitempty"`
-	End    *irPosMirror    `json:"end,omitempty"`
-}
-
-type irCaseMirror struct {
-	Pos   irPosMirror     `json:"pos"`
-	Types []string        `json:"types"`
-	Body  []*irStmtMirror `json:"body,omitempty"`
-	Vals  []*irExprMirror `json:"vals,omitempty"`
-	Def   bool            `json:"def,omitempty"`
-}
-
-type irKindDef struct {
-	code, class uint32
-	name        string
-	slots       []int
-}
-
-type irKindMap struct {
-	byKey map[string]irKindDef
-}
-
-func parseIRKindTable(text string) (irKindMap, error) {
-	m := irKindMap{byKey: map[string]irKindDef{}}
-	for line := range strings.Lines(text) {
-		head, slots, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "|")
-		f := strings.SplitN(head, " ", 3)
-		if !ok || len(f) != 3 {
-			return m, fmt.Errorf("bad kind line %q", line)
-		}
-		code, _ := strconv.Atoi(f[0])
-		class, _ := strconv.Atoi(f[1])
-		k := irKindDef{code: uint32(code), class: uint32(class), name: f[2]}
-		if slots != "" {
-			for s := range strings.SplitSeq(slots, ",") {
-				n, _ := strconv.Atoi(s)
-				k.slots = append(k.slots, n)
-			}
-		}
-		m.byKey[strconv.Itoa(int(k.class))+" "+k.name] = k
-	}
-	return m, nil
-}
-
-type packedIR struct {
-	words []uint32
-	strs  []string
-}
-
-const (
-	opText = 1 + iota
-	opWord
-	opPos
-	opList
-	opRow
-	opFunc
-	opLocal
-	opEnd
-	opFile
-	opShared
-	opNoFiles
-	opNoFuncs
-)
-
-type irPackCtx struct {
-	kinds irKindMap
-	out   packedIR
-	ids   map[string]uint32
-}
-
-func (p *irPackCtx) str(s string) uint32 {
-	if id, ok := p.ids[s]; ok {
-		return id
-	}
-	id := uint32(len(p.out.strs))
-	p.out.strs = append(p.out.strs, s)
-	p.ids[s] = id
-	return id
-}
-
-func (p *irPackCtx) emit(ws ...uint32) { p.out.words = append(p.out.words, ws...) }
-
-func packPos(x irPosMirror) []uint32 { return []uint32{uint32(x[0]), uint32(x[1]), uint32(x[2])} }
-
-func packIR(kinds irKindMap, f *irFileMirror) (packedIR, error) {
-	p := &irPackCtx{kinds: kinds, out: packedIR{strs: []string{""}}, ids: map[string]uint32{"": 0}}
-	p.emit(3, uint32(uint64(f.V)), uint32(uint64(f.V)>>32))
-	for _, path := range f.Files {
-		p.emit(opFile, p.str(path))
-	}
-	if f.Files != nil && len(f.Files) == 0 {
-		p.emit(opNoFiles)
-	}
-	for _, s := range f.Shared {
-		p.emit(opShared, p.str(s))
-	}
-	if f.Funcs != nil && len(f.Funcs) == 0 {
-		p.emit(opNoFuncs)
-	}
-	for i := range f.Funcs {
-		fn := &f.Funcs[i]
-		p.emit(opFunc, p.str(fn.Name))
-		p.emit(packPos(fn.Pos)...)
-		p.emit(packPos(fn.End)...)
-		for _, l := range fn.Locals {
-			p.emit(opLocal, p.str(l.Name), p.str(l.Type))
-			p.emit(packPos(l.Pos)...)
-		}
-		if err := p.list(reflect.ValueOf(fn.Body)); err != nil {
-			return p.out, err
-		}
-		p.emit(opEnd)
-	}
-	return p.out, nil
-}
-
-func (p *irPackCtx) list(v reflect.Value) error {
-	if v.IsNil() {
-		p.emit(opWord, 0)
-		return nil
-	}
-	for i := range v.Len() {
-		if v.Index(i).IsNil() {
-			p.emit(opWord, 0)
-			continue
-		}
-		if err := p.row(v.Index(i)); err != nil {
-			return err
-		}
-	}
-	p.emit(opList, uint32(v.Len()))
-	return nil
-}
-
-func (p *irPackCtx) row(v reflect.Value) error {
-	e := v.Elem()
-	class, first, name := uint32(6), 1, ""
-	switch e.Interface().(type) {
-	case irStmtMirror:
-		class, first, name = 4, 2, e.Field(0).String()
-	case irExprMirror:
-		class, first, name = 5, 2, e.Field(0).String()
-	}
-	k, ok := p.kinds.byKey[strconv.Itoa(int(class))+" "+name]
-	if !ok {
-		return fmt.Errorf("missing IR kind %d %q", class, name)
-	}
-	for _, s := range k.slots {
-		if err := p.field(e.Field(s)); err != nil {
-			return err
-		}
-	}
-	p.emit(opRow, k.code)
-	p.emit(packPos(e.Field(first - 1).Interface().(irPosMirror))...)
-	return nil
-}
-
-func (p *irPackCtx) field(v reflect.Value) error {
-	switch x := v.Interface().(type) {
-	case string:
-		p.emit(opText, p.str(x))
-	case int:
-		p.emit(opWord, uint32(int32(x)))
-	case *int:
-		if x == nil {
-			p.emit(opWord, 0)
-		} else {
-			p.emit(opWord, uint32(*x)+1)
-		}
-	case bool:
-		if x {
-			p.emit(opWord, 1)
-		} else {
-			p.emit(opWord, 0)
-		}
-	case irPosMirror:
-		if x == (irPosMirror{}) {
-			p.emit(opWord, 0)
-		} else {
-			p.emit(opPos)
-			p.emit(packPos(x)...)
-		}
-	case *irPosMirror:
-		if x == nil {
-			p.emit(opWord, 0)
-		} else {
-			p.emit(opPos)
-			p.emit(packPos(*x)...)
-		}
-	case *irExprMirror:
-		if x == nil {
-			p.emit(opWord, 0)
-		} else {
-			return p.row(v)
-		}
-	case []string:
-		if x == nil {
-			p.emit(opWord, 0)
-			return nil
-		}
-		for _, s := range x {
-			p.emit(opText, p.str(s))
-		}
-		p.emit(opList, uint32(len(x)))
-	case []int:
-		if x == nil {
-			p.emit(opWord, 0)
-			return nil
-		}
-		for _, n := range x {
-			p.emit(opWord, uint32(int32(n)))
-		}
-		p.emit(opList, uint32(len(x)))
-	case []*irStmtMirror, []*irExprMirror, []*irCaseMirror:
-		return p.list(v)
-	default:
-		return fmt.Errorf("unsupported slot %s", v.Type())
-	}
-	return nil
-}
-
-func unusedFloorHelper() {
-	_ = math.MaxInt32
+	return units, nil
 }

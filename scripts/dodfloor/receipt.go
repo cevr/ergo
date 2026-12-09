@@ -46,7 +46,6 @@ func RenderMarkdownReceipt(sha string, staticRep static.StaticReport, baseline *
 				{baseline.SyntaxBuckets[0], measured.SyntaxBuckets[0]},
 				{baseline.SyntaxBuckets[1], measured.SyntaxBuckets[1]},
 				{baseline.SyntaxBuckets[2], measured.SyntaxBuckets[2]},
-				{baseline.IRSummary, measured.IRSummary},
 				{baseline.Checkdump, measured.Checkdump},
 			} {
 				writeDeltaRow(&b, p[0], p[1])
@@ -76,7 +75,6 @@ func RenderMarkdownReceipt(sha string, staticRep static.StaticReport, baseline *
 			measured.SyntaxBuckets[0],
 			measured.SyntaxBuckets[1],
 			measured.SyntaxBuckets[2],
-			measured.IRSummary,
 			measured.Checkdump,
 		}
 		for _, r := range rows {
