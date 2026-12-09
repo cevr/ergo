@@ -2930,7 +2930,7 @@ func dense__CountIDAtMono_i2382804285(c dense__Count[compiler_scheck_sstore__PNo
 
 //line compiler.go:1912
 
-func ergo__CloneSlice_116(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
+func ergo__CloneSlice_117(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
 	if v == nil {
 		return nil
 	}
@@ -3008,7 +3008,7 @@ func ergo__CloneEnv(v compiler_scheck_stypes__Env_1) compiler_scheck_stypes__Env
 	c.kinds = ergo__CloneKinds(v.kinds)
 	c.ext = ergo__CloneSlice_73(v.ext)
 	c.foreign = ergo__CloneSlice_74(v.foreign)
-	c.files = ergo__CloneSlice_116(v.files)
+	c.files = ergo__CloneSlice_117(v.files)
 	c.deps = ergo__CloneSlice_77(v.deps)
 	c.selfBounds = slices.Clone(v.selfBounds)
 	return c
@@ -3368,7 +3368,7 @@ func ergo__CloneunionShapeDecl(v compiler_slint__unionShapeDecl) compiler_slint_
 	return c
 }
 
-func ergo__CloneSlice_109(v []compiler_slint__unionShapeDecl) []compiler_slint__unionShapeDecl {
+func ergo__CloneSlice_110(v []compiler_slint__unionShapeDecl) []compiler_slint__unionShapeDecl {
 	if v == nil {
 		return nil
 	}
@@ -21419,6 +21419,7 @@ var ergoInlines = [...]struct {
 	{Key: "lint/graphlayout.ergo@320.18", Call: 14313, Parent: ""},
 	{Key: "lint/graphlayout.ergo@409.15", Call: 14330, Parent: ""},
 	{Key: "lint/graphlayout.ergo@446.14", Call: 14337, Parent: ""},
+	{Key: "lint/graphlayout.ergo@451.34", Call: 14339, Parent: ""},
 	{Key: "lint/graphlayout.ergo@492.32", Call: 14343, Parent: ""},
 	{Key: "lint/graphlayout.ergo@511.14", Call: 14349, Parent: ""},
 	{Key: "lint/graphlayout.ergo@530.14", Call: 14354, Parent: ""},
@@ -39616,7 +39617,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3232, Callee: 246, File: 3206, Line: 443, Column: 51},
 	{Func: 3232, Callee: 3231, File: 3206, Line: 446, Column: 14},
 	{Func: 3232, Callee: 2827, File: 3206, Line: 451, Column: 10},
-	{Func: 3232, Callee: 3226, File: 3206, Line: 451, Column: 24},
+	{Func: 3232, Callee: 3226, File: 3206, Line: 451, Column: 34},
 	{Func: 3233, Callee: 3234, File: 3206, Line: 460, Column: 15},
 	{Func: 3233, Callee: 3055, File: 3206, Line: 461, Column: 15},
 	{Func: 3233, Callee: 3223, File: 3206, Line: 471, Column: 20},
@@ -40783,7 +40784,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3490, Callee: 3491, File: 3444, Line: 977, Column: 17},
 	{Func: 3490, Callee: 3489, File: 3444, Line: 980, Column: 26},
 	{Func: 3490, Callee: 2827, File: 3444, Line: 982, Column: 12},
-	{Func: 3490, Callee: 3448, File: 3444, Line: 982, Column: 26},
+	{Func: 3490, Callee: 3448, File: 3444, Line: 982, Column: 36},
 	{Func: 3492, Callee: 3108, File: 3444, Line: 997, Column: 15},
 	{Func: 3492, Callee: 246, File: 3444, Line: 998, Column: 6},
 	{Func: 3492, Callee: 349, File: 3444, Line: 1011, Column: 14},
@@ -41045,8 +41046,8 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3523, Callee: 327, File: 3444, Line: 1802, Column: 17},
 	{Func: 3523, Callee: 2806, File: 3444, Line: 1803, Column: 19},
 	{Func: 3523, Callee: 2827, File: 3444, Line: 1805, Column: 14},
-	{Func: 3523, Callee: 3448, File: 3444, Line: 1805, Column: 28},
-	{Func: 3523, Callee: 39, File: 3444, Line: 1805, Column: 77},
+	{Func: 3523, Callee: 3448, File: 3444, Line: 1805, Column: 38},
+	{Func: 3523, Callee: 39, File: 3444, Line: 1805, Column: 87},
 	{Func: 3523, Callee: 230, File: 3444, Line: 1810, Column: 18},
 	{Func: 3523, Callee: 309, File: 3444, Line: 1811, Column: 15},
 	{Func: 3523, Callee: 2806, File: 3444, Line: 1812, Column: 18},
@@ -41073,7 +41074,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3523, Callee: 327, File: 3444, Line: 1858, Column: 20},
 	{Func: 3523, Callee: 381, File: 3444, Line: 1859, Column: 18},
 	{Func: 3523, Callee: 2827, File: 3444, Line: 1861, Column: 14},
-	{Func: 3523, Callee: 3448, File: 3444, Line: 1861, Column: 28},
+	{Func: 3523, Callee: 3448, File: 3444, Line: 1861, Column: 38},
 	{Func: 3528, Callee: 3253, File: 3444, Line: 1872, Column: 27},
 	{Func: 3528, Callee: 3055, File: 3444, Line: 1876, Column: 65},
 	{Func: 3528, Callee: 3209, File: 3444, Line: 1887, Column: 30},
@@ -108201,14 +108202,14 @@ func (inp compiler_slint__Input) CheckDuplicateShape(env *ergo__Env, g compiler_
 		}
 		/*line lint/shape.ergo:876:1*/ env.task.Check()
 	}
-	/*line lint/shape.ergo:947:7*/ v_2 := ergo.SlicesSortStableFunc[compiler_slint__unionShapeDecl](ergo__CloneSlice_109(all), func(p_2 compiler_slint__unionShapeDecl, p_3 compiler_slint__unionShapeDecl) int {
+	/*line lint/shape.ergo:947:7*/ v_2 := ergo.SlicesSortStableFunc[compiler_slint__unionShapeDecl](ergo__CloneSlice_110(all), func(p_2 compiler_slint__unionShapeDecl, p_3 compiler_slint__unionShapeDecl) int {
 		/*line lint/shape.ergo:947:7*/ r, err := func(env_1 *ergo__Env, p compiler_slint__unionShapeDecl, p_1 compiler_slint__unionShapeDecl) (int, error) {
 			/*line lint/shape.ergo:947:34*/ return p.cmpUnionShapeDecl(p_1), nil
 		}(env, p_2, p_3)
 		/*line lint/shape.ergo:947:7*/ _ = err
 		/*line lint/shape.ergo:947:7*/ return r
 	})
-	/*line lint/shape.ergo:947:1*/ all = ergo__CloneSlice_109(v_2)
+	/*line lint/shape.ergo:947:1*/ all = ergo__CloneSlice_110(v_2)
 	/*line lint/shape.ergo:948:1*/ kept := map[string]compiler_slint__unionShapeDecl{}
 	/*line lint/shape.ergo:949:1*/ pc_1 := 1024
 	/*line lint/shape.ergo:949:1*/ for _, rec := range all {
@@ -133694,7 +133695,44 @@ func (inp compiler_slint__Input) CheckDomainImportsImplementation(g compiler_sli
 			/*line lint/graphlayout.ergo:448:3*/ continue
 		}
 		/*line lint/graphlayout.ergo:450:2*/ msg := "domain package " + fromPath + " imports implementation " + toPath
-		/*line lint/graphlayout.ergo:451:2*/ *out = append(*out, compiler_slint__graphFinding("domain-imports-implementation", sev, span_1, msg, []compiler_slint__Related{}))
+		/*line lint/graphlayout.ergo:451:10*/ arg := *out
+		/*line lint/graphlayout.ergo:451:23*/ var base compiler_slint__Finding
+		/*line lint/graphlayout.ergo:451:23*/ {
+			/*line lint/graphlayout.ergo:451:46*/ p0_inl1 := "domain-imports-implementation"
+			/*line lint/graphlayout.ergo:451:95*/ p4_inl1 := []compiler_slint__Related{}
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:38*/ var p_inl1 struct {
+				F0 string
+				F1 string
+				F2 int
+				F3 bool
+			}
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:38*/ s6_inl1 := compiler_slint__RuleByName(p0_inl1)
+			/*line lint/graphlayout.ergo:451:23*/ switch s6_inl1.F1 {
+			case true:
+				/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:38*/ m_inl1 := s6_inl1.F0
+				/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:162:2*/ p_inl1 = struct {
+					F0 string
+					F1 string
+					F2 int
+					F3 bool
+				}{F0: m_inl1.Code, F1: m_inl1.Instead, F2: m_inl1.Precision, F3: m_inl1.HasPrecision}
+			case false:
+				/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:164:2*/ p_inl1 = struct {
+					F0 string
+					F1 string
+					F2 int
+					F3 bool
+				}{F0: "L000", F1: "", F2: 0, F3: false}
+			default:
+				/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:165:1*/ panic("ergo: defect: no case of the match at 160:39 matched")
+			}
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:1*/ code_inl1 := p_inl1.F0
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:1*/ instead_inl1 := p_inl1.F1
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:1*/ prec_inl1 := p_inl1.F2
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:160:1*/ hasPrec_inl1 := p_inl1.F3
+			/*line lint/graphlayout.ergo#ergo-inline-lint/graphlayout.ergo@451.34:166:1*/ base = compiler_slint__Finding{Code: code_inl1, Rule: p0_inl1, Severity: sev, Message: msg, Instead: instead_inl1, File: span_1.file, Module: "", Offset: span_1.offset, Length: span_1.length, Line: span_1.line, Column: span_1.col, Precision: prec_inl1, HasPrecision: hasPrec_inl1, HasFix: false, Fix: compiler_slint__Fix{Rule: "", InsertAt: 0, Replace: 0, Text: ""}, Related: p4_inl1}
+		}
+		/*line lint/graphlayout.ergo:451:2*/ *out = append(arg, compiler_slint__Finding{Module: inp_Units[uIdx].Module, Code: base.Code, Rule: base.Rule, Severity: base.Severity, Message: base.Message, Instead: base.Instead, File: base.File, Offset: base.Offset, Length: base.Length, Line: base.Line, Column: base.Column, Precision: base.Precision, HasPrecision: base.HasPrecision, HasFix: base.HasFix, Fix: base.Fix, Related: base.Related})
 	}
 }
 
@@ -135916,7 +135954,9 @@ func (inp compiler_slint__Input) CheckForeignOutsideAdapter(g compiler_slint__Pr
 				/*line lint/rules_semantic.ergo:980:4*/ off := p_1.F0
 				/*line lint/rules_semantic.ergo:980:4*/ spanLen := p_1.F1
 				/*line lint/rules_semantic.ergo:981:4*/ msg := "this package declares an operation type, a contract, and imports Go code that an adapter should hold"
-				/*line lint/rules_semantic.ergo:982:4*/ *out = append(*out, ergo__CloneFinding(compiler_slint__semFinding("foreign-outside-adapter", sev, f.Rel, fi, off, spanLen, msg, []compiler_slint__Related{})))
+				/*line lint/rules_semantic.ergo:982:12*/ arg := *out
+				/*line lint/rules_semantic.ergo:982:25*/ base := ergo__CloneFinding(compiler_slint__semFinding("foreign-outside-adapter", sev, f.Rel, fi, off, spanLen, msg, []compiler_slint__Related{}))
+				/*line lint/rules_semantic.ergo:982:4*/ *out = append(arg, compiler_slint__Finding{Module: u.Module, Code: base.Code, Rule: base.Rule, Severity: base.Severity, Message: base.Message, Instead: base.Instead, File: base.File, Offset: base.Offset, Length: base.Length, Line: base.Line, Column: base.Column, Precision: base.Precision, HasPrecision: base.HasPrecision, HasFix: base.HasFix, Fix: base.Fix, Related: base.Related})
 			}
 		}
 	}
@@ -136433,7 +136473,9 @@ func (inp compiler_slint__Input) CheckWithAtEntry(env *ergo__Env, g compiler_sli
 						/*line lint/rules_semantic.ergo:1803:6*/ {
 						}
 						/*line lint/rules_semantic.ergo:1804:6*/ msg := "this context picks a program implementation (" + disp + ") away from the entry"
-						/*line lint/rules_semantic.ergo:1805:6*/ *out = append(*out, ergo__CloneFinding(compiler_slint__semFinding("with-at-entry", sev, f_1.Rel, fi_1, off, len(cname), msg, []compiler_slint__Related{})))
+						/*line lint/rules_semantic.ergo:1805:14*/ arg_1 := *out
+						/*line lint/rules_semantic.ergo:1805:27*/ base := ergo__CloneFinding(compiler_slint__semFinding("with-at-entry", sev, f_1.Rel, fi_1, off, len(cname), msg, []compiler_slint__Related{}))
+						/*line lint/rules_semantic.ergo:1805:6*/ *out = append(arg_1, compiler_slint__Finding{Module: u_1.Module, Code: base.Code, Rule: base.Rule, Severity: base.Severity, Message: base.Message, Instead: base.Instead, File: base.File, Offset: base.Offset, Length: base.Length, Line: base.Line, Column: base.Column, Precision: base.Precision, HasPrecision: base.HasPrecision, HasFix: base.HasFix, Fix: base.Fix, Related: base.Related})
 					}
 					/*line lint/rules_semantic.ergo:1807:5*/ env.task.Check()
 					/*line lint/rules_semantic.ergo:1807:5*/ continue
@@ -136615,7 +136657,9 @@ func (inp compiler_slint__Input) CheckWithAtEntry(env *ergo__Env, g compiler_sli
 							/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@1859.18:63:48*/ wEnd = p0_inl24.Tree.endOf(p0_inl24.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl24), "uint32", "access.ergo:63:78"))
 						}
 						/*line lint/rules_semantic.ergo:1860:6*/ msg_1 := "this with picks a program implementation (" + disp_1 + ") away from the entry"
-						/*line lint/rules_semantic.ergo:1861:6*/ *out = append(*out, ergo__CloneFinding(compiler_slint__semFinding("with-at-entry", sev, f_1.Rel, fi_1, wStart, wEnd-wStart, msg_1, []compiler_slint__Related{})))
+						/*line lint/rules_semantic.ergo:1861:14*/ arg_2 := *out
+						/*line lint/rules_semantic.ergo:1861:27*/ base_1 := ergo__CloneFinding(compiler_slint__semFinding("with-at-entry", sev, f_1.Rel, fi_1, wStart, wEnd-wStart, msg_1, []compiler_slint__Related{}))
+						/*line lint/rules_semantic.ergo:1861:6*/ *out = append(arg_2, compiler_slint__Finding{Module: u_1.Module, Code: base_1.Code, Rule: base_1.Rule, Severity: base_1.Severity, Message: base_1.Message, Instead: base_1.Instead, File: base_1.File, Offset: base_1.Offset, Length: base_1.Length, Line: base_1.Line, Column: base_1.Column, Precision: base_1.Precision, HasPrecision: base_1.HasPrecision, HasFix: base_1.HasFix, Fix: base_1.Fix, Related: base_1.Related})
 						/*line lint/rules_semantic.ergo:1862:6*/ break
 					}
 					/*line lint/rules_semantic.ergo:1837:4*/ env.task.Check()
@@ -205269,7 +205313,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 	/*line check/expr/assign.ergo:4164:1*/ if last < 0 {
 		/*line check/expr/assign.ergo:4165:2*/ return
 	}
-	/*line check/expr/assign.ergo:4167:1*/ files := ergo__CloneSlice_116(k.Parsed)
+	/*line check/expr/assign.ergo:4167:1*/ files := ergo__CloneSlice_117(k.Parsed)
 	/*line check/expr/assign.ergo:4168:1*/ if b.Ref.Import > uint32(0) {
 		/*line check/expr/assign.ergo:4169:2*/ paths := slices.Clone[[]string, string]((*s).ImportPaths())
 		/*line check/expr/assign.ergo:4170:2*/ i_1 := int(b.Ref.Import) - 1
@@ -205280,7 +205324,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 		/*line check/expr/assign.ergo:4175:2*/ if di < 0 {
 			/*line check/expr/assign.ergo:4176:3*/ return
 		}
-		/*line check/expr/assign.ergo:4178:2*/ files = ergo__CloneSlice_116(k.Deps[di].K.Parsed)
+		/*line check/expr/assign.ergo:4178:2*/ files = ergo__CloneSlice_117(k.Deps[di].K.Parsed)
 	}
 	/*line check/expr/assign.ergo:4180:1*/ names := compiler_scheck_stypes__TypeParamNames(files, name)
 	/*line check/expr/assign.ergo:4181:1*/ if len(names) <= last {
