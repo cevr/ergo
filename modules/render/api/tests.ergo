@@ -1,0 +1,10 @@
+// The test file of package api binds Api to an Engine over the reference
+// Renderer CpuRef, so its laws run against the provider the binaries build
+// (types.md, Laws 10). The context binds Api alone: the Renderer's own laws
+// run in package raster.
+
+import github.com/cevr/ergo/modules/render/raster
+
+let reference = context {
+	Api: with context { raster.Renderer: raster.CpuRef } { New() },
+}

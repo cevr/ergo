@@ -1,0 +1,79 @@
+// Package surfaces holds what the generated surfaces of the render Api
+// share: Through, a request carried by one generated transport (apicli,
+// apimcp, apirpc) to the Api in force, and the law SurfacesAgree that
+// plays one list of requests through each and in process.
+
+import ergoapi api
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apiapi
+import github.com/cevr/ergo/modules/render/api/apicli
+import github.com/cevr/ergo/modules/render/api/apimcp
+import github.com/cevr/ergo/modules/render/api/apirpc
+import github.com/cevr/ergo/modules/render/raster
+import rpc
+import scope
+
+// Request is one call of the Api, on every surface: the hub's Request.
+type Request = apiapi.Request
+
+// Transport is a generated transport of the Api: the command line, the
+// MCP tools, or the Effect RPC wire.
+type Transport = Line{} | Tools{} | Wire{}
+
+// Through is r carried by t to the hub's Call on the Api in force. A
+// failure to deliver is apart from a rejection by the Api itself.
+func Through(t Transport, r Request) apiapi.Outcome fails rpc.Transport needs api.Api {
+	match t {
+	case Line:
+		try carried[rpc.Transport](apicli.Wire, r)
+	case Tools:
+		try carried[rpc.Transport](apimcp.Wire, r)
+	case Wire:
+		carried(apirpc.Wire, r)
+	}
+}
+
+func carried[F](w ergoapi.Transport[Request, apiapi.Outcome, F], r Request) apiapi.Outcome fails F needs api.Api {
+	let held = scope.InForce[api.Api]()
+	try w.Carry(r, func(c Request) apiapi.Outcome {
+		with held { apiapi.Call(c) }
+	})
+}
+
+// small is r on a frame of 0 to 12 pixels a side and a pixel of -1..12,
+// so a list of requests stays cheap to paint and a zero side is refused.
+func small(r Request) Request {
+	match r {
+	case apiapi.FrameRequest as f:
+		apiapi.FrameRequest{Draw: api.Draw{..f.Draw, W: side(f.Draw.W), H: side(f.Draw.H)}}
+	case apiapi.HitTestRequest as h:
+		apiapi.HitTestRequest{Pixel: api.Pixel{..h.Pixel, W: side(h.Pixel.W), H: side(h.Pixel.H), X: side(h.Pixel.X) - 1, Y: side(h.Pixel.Y) - 1}}
+	case apiapi.TreeRequest as t:
+		apiapi.TreeRequest{Draw: api.Draw{..t.Draw, W: side(t.Draw.W), H: side(t.Draw.H)}}
+	}
+}
+
+func side(n int) int { (n%13 + 13) % 13 }
+
+// SurfacesAgree: one list of requests gets the same outcomes, rejections
+// included, through each generated transport as from the Api in process,
+// on the Engine over the reference Renderer.
+law SurfacesAgree(rs []Request) {
+	let e = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: e } {
+		for r in rs {
+			let c = small(r)
+			let want = rpc.Encode(apiapi.Call(c))
+			for t in []Transport{Line, Tools, Wire} {
+				let got = Through(t, c) catch {
+				case rpc.Transport:
+					return false
+				}
+				if rpc.Encode(got) != want {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
