@@ -175,7 +175,11 @@ func TestVerdictsAgreeWithRunningEverything(t *testing.T) {
 }
 
 // TestVerdictsRunAStepOnce: two tasks that plan one step run it once,
-// and each reports it.
+// and each reports it. The plain run's second report is the first run's
+// own result, not a replay from the store (Replay "hit"); under Fresh
+// the store is ignored, so only the intra-run dedupe stops the step
+// running twice. It kills verdict-step-twice: without the done check
+// the plain run replays from the store and the fresh run runs twice.
 func TestVerdictsRunAStepOnce(t *testing.T) {
 	m := &verdictModel{files: map[string]string{"f": "ok"}, reads: [][]string{{"f"}}, flaky: []bool{false}, runs: []int{0}}
 	steps := m.steps()
@@ -186,8 +190,70 @@ func TestVerdictsRunAStepOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.runs[0] != 1 || len(rep.Steps) != 2 || rep.Steps[1].Task != "ci" || rep.Steps[1].Verdict != Pass {
+	if m.runs[0] != 1 || len(rep.Steps) != 2 || rep.Steps[1].Task != "ci" || rep.Steps[1].Verdict != Pass || rep.Steps[1].Replay == "hit" {
 		t.Errorf("runs %d, steps %+v", m.runs[0], rep.Steps)
+	}
+	m.runs = []int{0}
+	rep, err = r.Verdicts(context.Background(), append(steps, second), VerdictMode{Fresh: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.runs[0] != 1 || len(rep.Steps) != 2 || rep.Steps[1].Task != "ci" || rep.Steps[1].Verdict != Pass || rep.Steps[1].Replay == "hit" {
+		t.Errorf("fresh: runs %d, steps %+v", m.runs[0], rep.Steps)
+	}
+}
+
+// TestVerdictsSettleRunWritesReplaysAfterWrite: a later step writes a
+// file an earlier passes' step read. When only a part the run writes
+// itself (RunWrites: "ergo.laws") moved, the earlier pass is kept again
+// over the tree as the run left it, so a second run on the unchanged
+// tree replays it; a moved non-run-write ("src") leaves it to re-run.
+// It kills verdict-settle-dropped in this package (its other killer is
+// cmd/ergo's TestTaskGateReplaysWhatHolds).
+func TestVerdictsSettleRunWritesReplaysAfterWrite(t *testing.T) {
+	scenario := func(t *testing.T, mutated string) (StepResult, int) {
+		t.Helper()
+		m := &verdictModel{
+			files: map[string]string{"src": "ok", "ergo.laws": "v1"},
+			reads: [][]string{{"src", "ergo.laws"}, {"src"}},
+			flaky: []bool{false, false}, runs: []int{0, 0},
+		}
+		steps := m.steps()
+		origRun := steps[1].Run
+		steps[1].Run = func(ctx context.Context) (bool, []byte, error) {
+			pass, log, err := origRun(ctx)
+			if err == nil {
+				m.files[mutated] += " v2"
+			}
+			return pass, log, err
+		}
+		r := &Runner{
+			Root: "/model", Store: lawcache.Memory(StoreIdentity),
+			RunWrites: func(part string) bool { return part == "ergo.laws" },
+		}
+		rep, err := r.Verdicts(context.Background(), steps, VerdictMode{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Steps) != 2 || rep.Steps[0].Verdict != Pass || rep.Steps[1].Verdict != Pass || m.runs[0] != 1 || m.runs[1] != 1 {
+			t.Fatalf("mutated %s: first run steps %+v, runs %v", mutated, rep.Steps, m.runs)
+		}
+		rep, err = r.Verdicts(context.Background(), steps, VerdictMode{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Steps) != 2 {
+			t.Fatalf("mutated %s: second run steps %+v", mutated, rep.Steps)
+		}
+		return rep.Steps[0], m.runs[0]
+	}
+	got, runs := scenario(t, "ergo.laws")
+	if got.Verdict != Pass || got.Replay != "hit" || runs != 1 {
+		t.Errorf("run-write moved: step 0 = %+v, runs %d, want a replay with no re-run", got, runs)
+	}
+	got, runs = scenario(t, "src")
+	if got.Verdict != Pass || got.Replay != "miss" || runs != 2 {
+		t.Errorf("src moved: step 0 = %+v, runs %d, want a re-run", got, runs)
 	}
 }
 
