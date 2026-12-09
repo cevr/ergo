@@ -55,6 +55,16 @@
       "killers": ["compiler/evict:law:SharedSnapshotInodeCountsOnce"]
     },
     {
+      "name": "evict-std-inode-recounted",
+      "origin": "EVICT-STD-COUNTED-FALSE-SURVIVES",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "listStdSnapshots",
+      "from": "\t\tlet counted = w.inodes.Get(k) != option.None\n",
+      "to": "\t\tlet counted = false\n",
+      "rule": "A snapshot's inode is counted once across the store: a flat std name of an inode an entry listed before std already counted adds no bytes.",
+      "killers": ["compiler/evict:law:SharedSnapshotInodeCountsOnce"]
+    },
+    {
       "name": "evict-folder-without-lock",
       "origin": "wf10 STORE-EVICT-SELFHOST",
       "file": "compiler/evict/evict.ergo",
