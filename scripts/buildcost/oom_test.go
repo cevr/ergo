@@ -2,9 +2,13 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/cevr/ergo/internal/opcount"
 )
 
 // TestOOMTableReadsCountersAndToolRefusalText is the OOM table's law: a
@@ -180,4 +184,56 @@ func oomRowOf(t *testing.T, table oomTable, n int) oomRow {
 	}
 	t.Fatalf("the table has no row %d", n)
 	return oomRow{}
+}
+
+// TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS is the table's
+// measurement law: two counts in different units (or with no unit) have no
+// ratio, and a program's peak resident set is the program's own, not the Go
+// process that started it. Only a real child shows the kernel's peak: at
+// the base, wait4's Maxrss carried the 24 MiB test process's peak into a
+// 1.7 MiB program (the 2026-12-09 oom table printed 20,295,680 bytes on
+// both sides of its program-peak row), and VmHWM exists only while the
+// process does. The program is /bin/true, a tiny ELF; no Go binary is built.
+//
+// It alone kills buildcost-oom-ratio-ignores-unit,
+// opcount-peak-rss-from-wait4 and opcount-peak-rss-no-trace.
+func TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS(t *testing.T) {
+	// Counts of different things are never divided: row 9's objects cell
+	// against its ops cell is "-", not 1566952.00x.
+	if got := ratio(measuredCell(1566952, "objects"), measuredCell(1, "ops")); got != "-" {
+		t.Errorf("ratio(1566952 objects, 1 ops) = %q, want -", got)
+	}
+	if got := ratio(measuredCell(10, ""), measuredCell(2, "")); got != "-" {
+		t.Errorf("ratio(10 unitless, 2 unitless) = %q, want -", got)
+	}
+	if got := ratio(measuredCell(10, "ops"), measuredCell(2, "ops")); got != "5.00x" {
+		t.Errorf("ratio(10 ops, 2 ops) = %q, want 5.00x", got)
+	}
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the child's post-exec peak is only traced on Linux")
+	}
+	tiny, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("no tiny program: %v", err)
+	}
+	// The parent's own peak is what wait4 reported in the child's Maxrss.
+	hold := make([]byte, 24<<20)
+	for i := range hold {
+		hold[i] = byte(i)
+	}
+	run, err := opcount.Count(exec.Command(tiny), 0)
+	runtime.KeepAlive(hold)
+	if err != nil {
+		t.Fatalf("count %s: %v", tiny, err)
+	}
+	if run.Incomplete != "" {
+		t.Fatalf("%s did not finish: %s", tiny, run.Incomplete)
+	}
+	if run.MaxRSSKiB <= 0 {
+		t.Fatalf("%s: no peak RSS measured", tiny)
+	}
+	if run.MaxRSSKiB >= 8<<10 {
+		t.Errorf("%s peak RSS %d KiB: the Go parent's >=24 MiB peak is in the child's number", tiny, run.MaxRSSKiB)
+	}
 }

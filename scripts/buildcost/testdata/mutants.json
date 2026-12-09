@@ -178,6 +178,42 @@
       "killers": [
         "scripts/buildcost:TestOOMTableReadsCountersAndToolRefusalText"
       ]
+    },
+    {
+      "name": "buildcost-oom-ratio-ignores-unit",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "ratio",
+      "from": "\tif g.Value == nil || n.Value == nil || *n.Value == 0 || g.Unit == \"\" || g.Unit != n.Unit {",
+      "to": "\tif g.Value == nil || n.Value == nil || *n.Value == 0 {",
+      "rule": "Counts of different units (or of none) have no ratio: the table prints -, never a cross-unit number such as objects against ops.",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "opcount-peak-rss-from-wait4",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "internal/opcount/peak_linux.go",
+      "decl": "tracePeak",
+      "from": "\t\t\tpeak := readPeak(pid)",
+      "to": "\t\t\tpeak := int64(ru.Maxrss)",
+      "rule": "A program's peak resident set is its own post-exec VmHWM, not wait4's Maxrss, which still carries the peak of the pre-exec image (the Go parent's).",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "opcount-peak-rss-no-trace",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "internal/opcount/peak_linux.go",
+      "decl": "peakExec",
+      "from": "\tif _, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, ptraceTraceMe, 0, 0, 0, 0, 0); errno != 0 {",
+      "to": "\tif _, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, ptraceDetach, 0, 0, 0, 0, 0); errno != 0 {",
+      "rule": "The program is traced from its exec (PTRACE_TRACEME): without the exec stop there is no place to read VmHWM, and the run must report no peak rather than a contaminated one.",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
     }
   ]
 }
