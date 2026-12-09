@@ -1,0 +1,5 @@
+import orphan/livechild
+
+func Greet(name string) string {
+	livechild.Prefix() + name
+}

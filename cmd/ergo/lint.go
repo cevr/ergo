@@ -208,6 +208,11 @@ func lintCommand(args []string) error {
 		if err != nil {
 			return err
 		}
+		orphanFailed, oerr := lintOrphanCommand(opts, scope, presets, sel)
+		if oerr != nil {
+			return oerr
+		}
+		failed = failed || orphanFailed
 		err = recursiveCommand(opts, nil, func(one fileOptions) error { return lintPackage(one, scope, presets, sel, proofs) })
 		if err == nil && failed {
 			err = exitStatusError{code: 1, handled: true}
@@ -428,7 +433,11 @@ func lintConfiguration(path string, presets []string, sel packSelection) (*lint.
 	if err != nil {
 		return nil, err
 	}
-	conf, err := lint.Builtin().ConfigureWith(doc, presets, packs)
+	stage0Doc, ergoOnly := splitStage0Config(doc)
+	if err := validateErgoOnlyConfig(doc, ergoOnly, presets); err != nil {
+		return nil, err
+	}
+	conf, err := lint.Builtin().ConfigureWith(stage0Doc, presets, packs)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", lint.ConfigFile, err)
 	}
@@ -475,13 +484,13 @@ func lintConfig(path string) (lint.Config, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return lint.DefaultConfig(), nil
+			return workspaceConfigFallback(path)
 		}
 		dir = parent
 	}
 	data, err := sourcefile.ReadRegularFile(filepath.Join(dir, lint.ConfigFile), lint.MaxConfigBytes)
 	if errors.Is(err, fs.ErrNotExist) {
-		return lint.DefaultConfig(), nil
+		return workspaceConfigFallback(path)
 	}
 	if err != nil {
 		return lint.Config{}, err
@@ -511,7 +520,11 @@ func lintRulesCommand(args []string) error {
 	if err != nil {
 		return invalidInvocation(err)
 	}
-	return printJSON(conf.Inspect())
+	rules, err := appendErgoRulesInfo(dir, presets, sel, conf.Inspect())
+	if err != nil {
+		return invalidInvocation(err)
+	}
+	return printJSON(rules)
 }
 
 // lintTestCommand runs the selected packs over source fixtures and compares

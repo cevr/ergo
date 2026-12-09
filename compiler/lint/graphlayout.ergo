@@ -838,6 +838,17 @@ func RunGraphLayoutRules(conf Configuration, inp Input, g ProgramGraph, out mut 
 		CheckDeclarationTangle(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
+	match RuleIndex("orphan-package") {
+	case option.Some{Value: idx}:
+		let opts = match conf.Options[idx] {
+		case OptOrphanPackage as o:
+			o.V
+		case _:
+			OrphanPackageOptions{Roots: []string{}}
+		}
+		CheckOrphanPackage(inp, g, conf.Severities[idx], opts, out)
+	case option.None:
+	}
 }
 
 // CompareGraphLayout compares layout ratchet evidence between base and head ProgramGraphs directly in memory.
