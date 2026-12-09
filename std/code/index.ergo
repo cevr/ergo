@@ -1,5 +1,7 @@
 import maps
 import option
+import slices
+import strconv
 import strings
 
 // Index is the product reader: the tables, indexed once, so a question
@@ -34,26 +36,135 @@ type Index {
 	machines Map[string, MachineGraph],
 } implements Reader
 
+// groupPairs groups vals by keys into a Map preserving insertion order in
+// linear time: each group is built once in a local slice rather than cloned
+// and clipped out of a map on every element.
+func groupPairs[T](keys []string, vals []T) Map[string, []T] {
+	let n = keys.Len()
+	let mut out = Map[string, []T]{}
+	if n == 0 {
+		return out
+	}
+	let mut keyId = Map[string, int]{}
+	let mut uniq = []string{}
+	let mut head = []int{}
+	let mut tail = []int{}
+	let mut counts = []int{}
+	let mut next = slices.WithCapacity[int](n)
+	for i in 0..n {
+		next = next.Append(-1)
+		let k = keys[i]
+		match keyId.Get(k) {
+		case option.Some[int] as idx:
+			let id = idx.Value
+			let prev = tail[id]
+			next[prev] = i
+			tail[id] = i
+			counts[id] = counts[id] + 1
+		case option.None:
+			let id = uniq.Len()
+			keyId[k] = id
+			uniq = uniq.Append(k)
+			head = head.Append(i)
+			tail = tail.Append(i)
+			counts = counts.Append(1)
+		}
+	}
+	for id in 0..uniq.Len() {
+		let mut xs = slices.WithCapacity[T](counts[id])
+		let mut cur = head[id]
+		for cur != -1 {
+			xs = xs.Append(vals[cur])
+			cur = next[cur]
+		}
+		out[uniq[id]] = xs
+	}
+	out
+}
+
+// groupNestedCalls groups calls by outer key and then by caller (from) in
+// linear time, preserving table order.
+func groupNestedCalls(keys []string, froms []string, calls []Call) Map[string, Map[string, []Call]] {
+	let n = keys.Len()
+	let mut out = Map[string, Map[string, []Call]]{}
+	if n == 0 {
+		return out
+	}
+	let mut keyId = Map[string, int]{}
+	let mut uniq = []string{}
+	let mut head = []int{}
+	let mut tail = []int{}
+	let mut counts = []int{}
+	let mut next = slices.WithCapacity[int](n)
+	for i in 0..n {
+		next = next.Append(-1)
+		let k = keys[i]
+		match keyId.Get(k) {
+		case option.Some[int] as idx:
+			let id = idx.Value
+			let prev = tail[id]
+			next[prev] = i
+			tail[id] = i
+			counts[id] = counts[id] + 1
+		case option.None:
+			let id = uniq.Len()
+			keyId[k] = id
+			uniq = uniq.Append(k)
+			head = head.Append(i)
+			tail = tail.Append(i)
+			counts = counts.Append(1)
+		}
+	}
+	for id in 0..uniq.Len() {
+		let c = counts[id]
+		let mut subFroms = slices.WithCapacity[string](c)
+		let mut subCalls = slices.WithCapacity[Call](c)
+		let mut cur = head[id]
+		for cur != -1 {
+			subFroms = subFroms.Append(froms[cur])
+			subCalls = subCalls.Append(calls[cur])
+			cur = next[cur]
+		}
+		out[uniq[id]] = groupPairs[Call](subFroms, subCalls)
+	}
+	out
+}
+
+// pairKey encodes an ordered pair of strings injectively for flat-map
+// deduplication.
+func pairKey(a string, b string) string {
+	strconv.Itoa(a.Len()) + ":" + a + b
+}
+
 // IndexOf is the indexed reader of t.
 func IndexOf(t Tables) Index {
-	let mut decls = []Decl{}
+	let mut nDecls = 0
+	let mut nSites = 0
+	let mut nCalls = 0
+	for p in t.Packages {
+		nDecls = nDecls + p.Decls.Len()
+		nSites = nSites + p.Sites.Len()
+		nCalls = nCalls + p.Calls.Len()
+	}
+	let mut decls = slices.WithCapacity[Decl](nDecls)
 	let mut byHandle = Map[string, int]{}
-	let mut sites = Map[string, []Site]{}
+	let mut shortKeys = []string{}
+	let mut shortVals = []int{}
+	let mut siteKeys = slices.WithCapacity[string](nSites)
+	let mut siteVals = slices.WithCapacity[Site](nSites)
 	let mut at = Map[string, string]{}
-	let mut short = Map[string, []int]{}
 	for p in t.Packages {
 		for d in p.Decls {
 			byHandle[d.Handle] = decls.Len()
 			if strings.HasPrefix(d.Handle, d.Package+".") {
-				let name = strings.TrimPrefix(d.Handle, d.Package+".")
-				short[name] = maps.GetOr(short, name, []int{}).Append(decls.Len())
+				shortKeys = shortKeys.Append(strings.TrimPrefix(d.Handle, d.Package+"."))
+				shortVals = shortVals.Append(decls.Len())
 			}
 			decls = decls.Append(d)
 		}
-	}
-	for p in t.Packages {
 		for site in p.Sites {
-			sites[site.Symbol] = maps.GetOr(sites, site.Symbol, []Site{}).Append(site)
+			siteKeys = siteKeys.Append(site.Symbol)
+			siteVals = siteVals.Append(site)
 			let pos = positionOf(site.File, site.Line, site.Column)
 			match at.Get(pos) {
 			case option.Some[string]:
@@ -62,64 +173,89 @@ func IndexOf(t Tables) Index {
 			}
 		}
 	}
-	let mut callsOut = Map[string, []Call]{}
-	let mut callsIn = Map[string, []Call]{}
-	for c in edgesOf(t) {
-		callsOut[c.From] = maps.GetOr(callsOut, c.From, []Call{}).Append(c)
-		callsIn[c.To] = maps.GetOr(callsIn, c.To, []Call{}).Append(c)
-	}
-	let mut needers = Map[string, []string]{}
+	let short = groupPairs[int](shortKeys, shortVals)
+	let sites = groupPairs[Site](siteKeys, siteVals)
+	let mut needersKeys = []string{}
+	let mut needersVals = []string{}
+	let mut seenNeed = Map[string, bool]{}
 	let mut kinds = Map[string, string]{}
+	let mut callsOutKeys = slices.WithCapacity[string](nCalls)
+	let mut callsOutVals = slices.WithCapacity[Call](nCalls)
+	let mut callsInKeys = slices.WithCapacity[string](nCalls)
+	let mut callsInVals = slices.WithCapacity[Call](nCalls)
+	let mut bringsKeys = []string{}
+	let mut bringsFroms = []string{}
+	let mut bringsCalls = []Call{}
+	let mut dischargesKeys = []string{}
+	let mut dischargesVals = []Call{}
 	for p in t.Packages {
 		for n in p.Needs {
-			needers[n.Capability] = maps.GetOr(needers, n.Capability, []string{}).Append(n.Of)
+			needersKeys = needersKeys.Append(n.Capability)
+			needersVals = needersVals.Append(n.Of)
+			seenNeed[pairKey(n.Capability, n.Of)] = true
 		}
 		for f in p.Fails {
 			kinds[f.Failure] = "failure"
-			let have = maps.GetOr(needers, f.Failure, []string{})
-			if !has(have, f.Of) {
-				needers[f.Failure] = have.Append(f.Of)
+			let sk = pairKey(f.Failure, f.Of)
+			if !maps.GetOr(seenNeed, sk, false) {
+				seenNeed[sk] = true
+				needersKeys = needersKeys.Append(f.Failure)
+				needersVals = needersVals.Append(f.Of)
+			}
+		}
+		for c in p.Calls {
+			callsOutKeys = callsOutKeys.Append(c.From)
+			callsOutVals = callsOutVals.Append(c)
+			callsInKeys = callsInKeys.Append(c.To)
+			callsInVals = callsInVals.Append(c)
+			for k in c.Brings {
+				bringsKeys = bringsKeys.Append(k)
+				bringsFroms = bringsFroms.Append(c.From)
+				bringsCalls = bringsCalls.Append(c)
+			}
+			for k in c.Raises {
+				kinds[k] = "failure"
+				bringsKeys = bringsKeys.Append(k)
+				bringsFroms = bringsFroms.Append(c.From)
+				bringsCalls = bringsCalls.Append(c)
+			}
+			for k in c.Discharged {
+				dischargesKeys = dischargesKeys.Append(k)
+				dischargesVals = dischargesVals.Append(c)
+			}
+			for k in c.Caught {
+				kinds[k] = "failure"
+				dischargesKeys = dischargesKeys.Append(k)
+				dischargesVals = dischargesVals.Append(c)
+			}
+			let mut providers = []string{}
+			for b in c.Bound {
+				if !has(providers, b.Provider) {
+					providers = providers.Append(b.Provider)
+					dischargesKeys = dischargesKeys.Append(b.Provider)
+					dischargesVals = dischargesVals.Append(c)
+				}
 			}
 		}
 	}
-	let mut brings = Map[string, Map[string, []Call]]{}
-	let mut discharges = Map[string, []Call]{}
-	for c in edgesOf(t) {
-		for k in c.Brings {
-			let mut by = maps.GetOr(brings, k, Map[string, []Call]{})
-			by[c.From] = maps.GetOr(by, c.From, []Call{}).Append(c)
-			brings[k] = by
-		}
-		for k in c.Raises {
-			kinds[k] = "failure"
-			let mut by = maps.GetOr(brings, k, Map[string, []Call]{})
-			by[c.From] = maps.GetOr(by, c.From, []Call{}).Append(c)
-			brings[k] = by
-		}
-		for k in c.Discharged {
-			discharges[k] = maps.GetOr(discharges, k, []Call{}).Append(c)
-		}
-		for k in c.Caught {
-			kinds[k] = "failure"
-			discharges[k] = maps.GetOr(discharges, k, []Call{}).Append(c)
-		}
-		let mut providers = []string{}
-		for b in c.Bound {
-			if !has(providers, b.Provider) {
-				providers = providers.Append(b.Provider)
-				discharges[b.Provider] = maps.GetOr(discharges, b.Provider, []Call{}).Append(c)
+	for p in t.Packages {
+		for c in p.Calls {
+			for b in c.Bound {
+				kinds[b.Provider] = "provider"
+				let sk = pairKey(b.Provider, c.From)
+				if !maps.GetOr(seenNeed, sk, false) {
+					seenNeed[sk] = true
+					needersKeys = needersKeys.Append(b.Provider)
+					needersVals = needersVals.Append(c.From)
+				}
 			}
 		}
 	}
-	for c in edgesOf(t) {
-		for b in c.Bound {
-			kinds[b.Provider] = "provider"
-			let have = maps.GetOr(needers, b.Provider, []string{})
-			if !has(have, c.From) {
-				needers[b.Provider] = have.Append(c.From)
-			}
-		}
-	}
+	let callsOut = groupPairs[Call](callsOutKeys, callsOutVals)
+	let callsIn = groupPairs[Call](callsInKeys, callsInVals)
+	let needers = groupPairs[string](needersKeys, needersVals)
+	let brings = groupNestedCalls(bringsKeys, bringsFroms, bringsCalls)
+	let discharges = groupPairs[Call](dischargesKeys, dischargesVals)
 	Index{tables: t, decls: decls, byHandle: byHandle, sites: sites, at: at, short: short, summary: summaryOf(t), callsOut: callsOut, callsIn: callsIn, needers: needers, brings: brings, discharges: discharges, kinds: kinds, machines: machinesOf(t)}
 }
 
