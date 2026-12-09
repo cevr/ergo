@@ -70,6 +70,14 @@ func reachOutput(t *testing.T, dir string, args ...string) string {
 	return out.String()
 }
 
+// The scope every emitted line runs in, written out here so a change to
+// reach's wrapper or its memory cap fails the assertions instead of following
+// the code.
+const (
+	scope8  = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	scope24 = "systemd-run --user --scope -q -p MemoryMax=24G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+)
+
 func lines(s string) []string {
 	var out []string
 	for _, line := range strings.Split(s, "\n") {
@@ -120,12 +128,12 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	out := reachOutput(t, dir, "-diff", base+".."+head)
 	got := lines(out)
 	want := []string{
-		"go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front",
-		"go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck",
-		"go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib",
-		"go run ./scripts/examples -modules git",
-		"go run ./scripts/residue",
-		"go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo",
+		scope8 + "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front",
+		scope24 + "go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck",
+		scope8 + "go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib",
+		scope8 + "go run ./scripts/examples -modules git",
+		scope8 + "go run ./scripts/residue",
+		scope8 + "go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo",
 	}
 	index := map[string]int{}
 	for i, line := range got {
@@ -361,5 +369,76 @@ func TestSequentialPrecheckAndTrialRef(t *testing.T) {
 		if got := gitCmd(t, hub, "show", trial+":"+file); got != want {
 			t.Errorf("the trial tree's %s is %q, want %q", file, got, want)
 		}
+	}
+}
+
+// TestReachBatchesImportersAndScopesMemory covers a landing's two costs: the
+// importer checks are one batched 'ergo check' per module root (not one cold
+// compiler per folder), and every emitted line runs inside a systemd-run
+// memory scope, 8G normally and 24G for the selfhostcheck line. Mutants:
+// land-reach-unbatched-checks (one command per folder),
+// land-reach-unscoped-lines (no scope at all) and
+// land-reach-flat-memory (the selfhostcheck line capped at 8G).
+func TestReachBatchesImportersAndScopesMemory(t *testing.T) {
+	dir := newRepo(t)
+	copyTable(t, dir)
+	writeFile(t, dir, "compiler/ergo.mod", "module compiler\n")
+	writeFile(t, dir, "compiler/nb2/mir/mir.ergo", "func M() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/emit/emit.ergo", "import nb2/mir\n\nfunc Emit() int { 0 }\n")
+	writeFile(t, dir, "compiler/reghome/reghome.ergo", "import nb2/emit\n\nfunc Home() int { 0 }\n")
+	writeFile(t, dir, "compiler/consumer/consumer.ergo", "import reghome\n\nfunc Use() int { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/fromcheck/fromcheck.ergo", "func Fb() int { 0 }\n")
+	writeFile(t, dir, "std/ergo.mod", "module github.com/cevr/ergo/std\n")
+	writeFile(t, dir, "std/http/http.ergo", "import compiler/nb2/emit\n\nfunc Serve() int { 0 }\n")
+	writeFile(t, dir, "modules/jsonschema/ergo.mod", "module github.com/cevr/ergo/modules/jsonschema\n")
+	writeFile(t, dir, "modules/jsonschema/schema/schema.ergo", "import compiler/nb2/emit\n\nfunc Schema() int { 0 }\n")
+	writeFile(t, dir, "examples/calc/ergo.mod", "module github.com/cevr/ergo/examples/calc\n")
+	writeFile(t, dir, "examples/calc/main.ergo", "import compiler/nb2/emit\n\nfunc Main() int { 0 }\n")
+	base := commit(t, dir, "base")
+
+	writeFile(t, dir, "compiler/nb2/emit/emit.ergo", "import nb2/mir\n\nfunc Emit() int { 1 }\n")
+	writeFile(t, dir, "compiler/nb2/fromcheck/fromcheck.ergo", "func Fb() int { 1 }\n")
+	head := commit(t, dir, "head")
+
+	out := reachOutput(t, dir, "-diff", base+".."+head)
+	got := lines(out)
+	for _, line := range got {
+		if !strings.HasPrefix(line, scope8) && !strings.HasPrefix(line, scope24) {
+			t.Errorf("a reach line is not in a systemd-run memory scope: %q", line)
+		}
+	}
+
+	checks := 0
+	for _, line := range got {
+		if !strings.Contains(line, "bin/ergo check ") {
+			continue
+		}
+		checks++
+		if !strings.HasPrefix(line, scope8) {
+			t.Errorf("a check line is not in the 8G scope: %q", line)
+		}
+	}
+	if checks != 4 {
+		t.Errorf("reach emits %d check commands, want one per affected module (4):\n%s", checks, out)
+	}
+	wantCompiler := scope8 + "env CI=1 bin/ergo check compiler/consumer compiler/nb2/emit compiler/nb2/fromcheck compiler/reghome"
+	if !strings.Contains(out, wantCompiler+"\n") {
+		t.Errorf("the compiler module's packages are not one batched check %q:\n%s", wantCompiler, out)
+	}
+	if strings.Contains(out, "check compiler/nb2/emit\n") {
+		t.Errorf("an importer package is checked alone, not batched by module:\n%s", out)
+	}
+	for _, pkg := range []string{"std/http", "modules/jsonschema/schema", "examples/calc"} {
+		if !strings.Contains(out, scope8+"env CI=1 bin/ergo check "+pkg+"\n") {
+			t.Errorf("the importer %q is not checked:\n%s", pkg, out)
+		}
+	}
+
+	if n := strings.Count(out, "MemoryMax=24G"); n != 1 {
+		t.Errorf("%d lines are capped at 24G, want only the selfhostcheck line:\n%s", n, out)
+	}
+	if !strings.Contains(out, scope24+"go test -count=1 -timeout 1800s") ||
+		!strings.Contains(out, "./internal/selfhostcheck\n") {
+		t.Errorf("the selfhostcheck line is not in the 24G scope:\n%s", out)
 	}
 }

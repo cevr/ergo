@@ -1,9 +1,10 @@
 // Command reach prints the checks a landing's trial diff reaches: the
 // cross-tree guard rows of scripts/land/reach.tsv and a bin/ergo check of
 // every touched Ergo package and its importers (over compiler/, std/,
-// modules/ and examples/). With -recheck it prints CLEAN when a landed diff
-// is disjoint from a head's read closure, and otherwise only the checks in
-// the intersection.
+// modules/ and examples/), one batched check per module root. Every line is
+// wrapped in a systemd-run memory scope. With -recheck it prints CLEAN when a
+// landed diff is disjoint from a head's read closure, and otherwise only the
+// checks in the intersection.
 //
 //	reach -diff MAIN..TRIAL [-root DIR] [-tsv FILE] [-ergo BIN]
 //	reach -recheck -head-diff BASE..HEAD -landed-diff MAIN..TRIAL ...
@@ -474,6 +475,51 @@ func changed(root, rng string) ([]string, error) {
 	return paths, nil
 }
 
+// The memory a reach line runs in: a check fits in 8G; the selfhostcheck and
+// nb2agree lines build the compiler end to end and get 24G.
+const (
+	checkMemory = "8G"
+	heavyMemory = "24G"
+)
+
+// scope wraps an emitted line in the kernel memory scope it runs in, so no
+// reach line runs a check, a guard row or an example without a cap.
+func scope(line string) string {
+	mem := checkMemory
+	if strings.Contains(line, "selfhostcheck") || strings.Contains(line, "nb2agree") {
+		mem = heavyMemory
+	}
+	return "systemd-run --user --scope -q -p MemoryMax=" + mem +
+		" -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
+}
+
+// packageChecks is one batched 'env CI=1 ergo check <pkg>...' per module
+// root: a module's affected folders are checked in one process instead of
+// one cold compiler per folder, and a folder outside any module is its own
+// check. Each line is scoped.
+func packageChecks(g *graph, dirs []string, ergoBin string) []string {
+	byModule := map[string][]string{}
+	var keys []string
+	for _, d := range dirs {
+		key := g.modRoot[d]
+		if key == "" {
+			key = d
+		}
+		if _, ok := byModule[key]; !ok {
+			keys = append(keys, key)
+		}
+		byModule[key] = append(byModule[key], d)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, key := range keys {
+		pkgs := byModule[key]
+		sort.Strings(pkgs)
+		out = append(out, scope("env CI=1 "+shellQuote(ergoBin)+" check "+strings.Join(pkgs, " ")))
+	}
+	return out
+}
+
 // trialChecks is the trial diff's guard rows, then a check of every touched
 // package and its importers, deduplicated in emission order.
 func trialChecks(g *graph, guards []guard, paths []string, ergoBin string) []string {
@@ -488,7 +534,7 @@ func trialChecks(g *graph, guards []guard, paths []string, ergoBin string) []str
 	for _, gd := range guards {
 		for _, p := range paths {
 			if ok, capture := match(gd, p); ok {
-				add(gd.command(capture))
+				add(scope(gd.command(capture)))
 				break
 			}
 		}
@@ -504,8 +550,8 @@ func trialChecks(g *graph, guards []guard, paths []string, ergoBin string) []str
 		}
 	}
 	sort.Strings(dirs)
-	for _, d := range dirs {
-		add("CI=1 " + shellQuote(ergoBin) + " check " + d)
+	for _, line := range packageChecks(g, dirs, ergoBin) {
+		add(line)
 	}
 	return out
 }
@@ -544,7 +590,7 @@ func recheckChecks(root string, g *graph, guards []guard, headRange, landedRange
 		}
 		for _, p := range landedPaths {
 			if ok, capture := match(gd, p); ok {
-				add(gd.command(capture))
+				add(scope(gd.command(capture)))
 				break
 			}
 		}
@@ -559,8 +605,8 @@ func recheckChecks(root string, g *graph, guards []guard, headRange, landedRange
 		}
 	}
 	sort.Strings(dirs)
-	for _, d := range dirs {
-		add("CI=1 " + shellQuote(ergoBin) + " check " + d)
+	for _, line := range packageChecks(g, dirs, ergoBin) {
+		add(line)
 	}
 	return out, nil
 }

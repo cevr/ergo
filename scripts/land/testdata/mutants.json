@@ -948,6 +948,39 @@
       "killers": [
         "command:dry-33"
       ]
+    },
+    {
+      "name": "land-reach-unbatched-checks",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tkey := g.modRoot[d]",
+      "to": "\t\tkey := d",
+      "rule": "The importer checks are batched by enclosing module root: a landing runs one 'ergo check' per affected module, not one cold compiler per folder.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-reach-unscoped-lines",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\treturn \"systemd-run --user --scope -q -p MemoryMax=\" + mem +",
+      "to": "\treturn mem +",
+      "rule": "Every emitted reach line runs inside a systemd-run memory scope, so no check, guard row or example runs without a kernel cap.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-reach-flat-memory",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tif strings.Contains(line, \"selfhostcheck\") || strings.Contains(line, \"nb2agree\") {",
+      "to": "\tif false {",
+      "rule": "The selfhostcheck and nb2agree lines, which build the compiler end to end, get the 24G memory cap; the other lines keep 8G.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
     }
   ]
 }
