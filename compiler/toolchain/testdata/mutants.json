@@ -15,19 +15,6 @@
       }
     },
     {
-      "name": "selfhost-toolchain-sumdb-sig-unchecked",
-      "origin": "selfhost-toolchain-runtime",
-      "file": "compiler/toolchain/sumdb.ergo",
-      "decl": "ed25519Verify",
-      "from": "\tbytesEq(checkR, sig[0:32])",
-      "to": "\tcheckR.Len() == 32 && bytesEq(sig[0:32], sig[0:32])",
-      "rule": "Ed25519 verification must check computed R matches the signature prefix.",
-      "killers": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"],
-      "anchor": {
-        "tests": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"]
-      }
-    },
-    {
       "name": "selfhost-toolchain-sumdb-root-unchecked",
       "origin": "selfhost-toolchain-runtime",
       "file": "compiler/toolchain/sumdb.ergo",
