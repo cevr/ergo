@@ -10,7 +10,7 @@ import (
 
 // narrows reports whether the conversion of arg to to carries the check of
 // docs/spec/types.md, Conversions 5: both are integer types, arg is no
-// constant (a constant that does not fit is S108), the target does not
+// checker constant (a constant that does not fit is S108), the target does not
 // hold every value of arg's type, or of its where when it is refined, and
 // arg's own expression does not bound it inside the target (P2: a mask, a
 // shift, a remainder, a sum that cannot wrap, an earlier conversion; the
@@ -18,14 +18,27 @@ import (
 func (l *lowerer) narrows(arg syntax.Expr, to check.Type) bool {
 	from := l.info.Types[arg]
 	fb, tb := basicOf(underlying(from)), basicOf(underlying(to))
-	if fb == nil || tb == nil || intBits(fb) == 0 || intBits(tb) == 0 || l.constValue(arg) != nil {
+	if fb == nil || tb == nil || intBits(fb) == 0 || intBits(tb) == 0 {
 		return false
+	}
+	if _, ok := l.info.Values[unparen(arg)]; ok {
+		return false
+	}
+	tlo, thi := valueRange(tb)
+	// A let whose value the lowering knows (constValue: a package let or
+	// a local let of a literal) is no constant to the checker, so S108
+	// never saw it: it is proved in range when it fits, and when it does
+	// not the conversion faults as any run-time value does.
+	if v := l.constValue(arg); v != nil {
+		if v = constant.ToInt(v); v.Kind() == constant.Int {
+			n, ok := new(big.Int).SetString(v.ExactString(), 10)
+			return !ok || n.Cmp(tlo) < 0 || n.Cmp(thi) > 0
+		}
 	}
 	lo, hi := valueRange(fb)
 	if r := check.RefinementOf(from); r != nil && !r.Len && len(r.Spans) > 0 {
 		lo, hi = r.Spans[0].Lo, r.Spans[len(r.Spans)-1].Hi
 	}
-	tlo, thi := valueRange(tb)
 	if lo.Cmp(tlo) >= 0 && hi.Cmp(thi) <= 0 {
 		return false
 	}

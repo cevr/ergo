@@ -59,9 +59,12 @@ var scanLets = []string{"scanClasses", "scanMask", "scanWide", "scanRoom", "scan
 
 // scanEdges are the edge uses: a constant index out of range, a constant
 // shifted by a count past its width, a conversion that overflows, a
-// product of constants that overflows, a division by zero. The first and
-// the last are defects, so they sit in a branch that never runs; Go would
-// still refuse their fold at build time.
+// product of constants that overflows, a division by zero. The index, the
+// conversion and the division are defects, so they sit in a branch that
+// never runs; Go would still refuse their fold at build time. The
+// conversion's let is no checker constant, so S108 never sees it: it
+// faults at run time (docs/spec/types.md, Conversions 5), and its
+// lowering carries the check (TestConstFoldPlaces).
 var scanEdges = map[string]struct {
 	never bool
 	src   string
@@ -69,7 +72,7 @@ var scanEdges = map[string]struct {
 }{
 	"scanClasses": {true, "let eClasses = scanClasses[9]\n\t\tConsole.Println(\"\\(eClasses)\")", ""},
 	"scanMask":    {false, "Console.Println(\"\\(scanMask << scanShift) \\(uint64(b.items[0].c) >> scanShift)\")", "0 0"},
-	"scanWide":    {false, "let eWide = uint8(scanWide)\n\tConsole.Println(\"\\(eWide)\")", "44"},
+	"scanWide":    {true, "let eWide = uint8(scanWide)\n\t\tConsole.Println(\"\\(eWide)\")", ""},
 	"scanRoom":    {false, "let eRoom = scanRoom * scanRoom * scanRoom * scanRoom * scanRoom * scanRoom * scanRoom * scanRoom * scanRoom * scanRoom * scanRoom\n\tConsole.Println(\"\\(eRoom)\")", "0"},
 	"scanZero":    {true, "let eZero = b.items[0].a % scanZero\n\t\tConsole.Println(\"\\(eZero)\")", ""},
 }
@@ -751,6 +754,12 @@ func TestConstFoldPlaces(t *testing.T) {
 			if isConst := regexp.MustCompile(`(?m)^\s*const ` + name + ` `).MatchString(code); isConst == edges[name] {
 				t.Errorf("seed %d: local %s a Go const: %v, with an edge use: %v\nReplay: go test -run '^TestConstFoldPlaces$' ./internal/stage0/lower -args -forms.seed=%d", seed, name, isConst, edges[name], seed)
 			}
+		}
+		// The overflowing conversion of a let the lowering knows faults at
+		// run time (types.md, Conversions 5): it keeps rt.Narrow, the
+		// only uint8 conversion of the program.
+		if narrow, wide := strings.Contains(code, ".Narrow[uint8, int]("), edges["scanWide"] || edges["lWide"]; narrow != wide {
+			t.Errorf("seed %d: a checked uint8 conversion: %v, with an edge use of scanWide or lWide: %v\nReplay: go test -run '^TestConstFoldPlaces$' ./internal/stage0/lower -args -forms.seed=%d", seed, narrow, wide, seed)
 		}
 		programs = append(programs, p)
 	}
