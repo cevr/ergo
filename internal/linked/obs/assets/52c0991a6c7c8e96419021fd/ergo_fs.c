@@ -15,6 +15,7 @@
    Freestanding: no libc; direct system calls (ergo_sys_fs.c). */
 
 #include "ergo_rt.h"
+#include "ergo_sysno.h"
 
 enum {
     HOST_BYTES = 0x5354u,
@@ -1146,6 +1147,63 @@ static int64_t w_open(const char *c, int32_t flags, uint32_t mode) {
         fd = ergo_sys_openat(H_AT_FDCWD, c, flags | W_O_CLOEXEC, mode);
     } while (fd == -H_EINTR);
     return fd;
+}
+
+typedef struct ErgoHostClone {
+    int64_t err;
+    int64_t stage;
+} ErgoHostClone;
+
+enum {
+    W_FICLONE = 0x40049409, /* _IOW(0x94, 9, int), linux/fs.h */
+    W_ENOTTY = 25,
+    W_ENOSYS = 38,
+    W_EOPNOTSUPP = 95
+};
+
+static ErgoHostClone clone_answer(int64_t err, int64_t stage) {
+    ErgoHostClone r;
+    r.err = err;
+    r.stage = stage;
+    return r;
+}
+
+/* runtime/v1 FSHostCloneFile (fs_clone_linux.go): open from, make to
+   (O_EXCL, mode 0600 less the umask) and FICLONE it from from. The errno
+   and its stage: 0 from, 1 to (nothing made), 2 the clone with to made, 3
+   no clone on this file system (EOPNOTSUPP, ENOTTY, ENOSYS, EINVAL) with
+   to made. The Ergo body gives to its mode or removes it. */
+ErgoHostClone ergo_fs_clone(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char from[HOST_PATH_MAX], to[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, from);
+    if (e != 0) {
+        return clone_answer(-e, 0);
+    }
+    e = ergo_host_cpath(q, m, to);
+    if (e != 0) {
+        return clone_answer(-e, 1);
+    }
+    int64_t src = w_open(from, 0, 0);
+    if (src < 0) {
+        return clone_answer(-src, 0);
+    }
+    int64_t dst = w_open(to, W_O_WRONLY | W_O_CREAT | W_O_EXCL, 0600);
+    if (dst < 0) {
+        (void)ergo_sys_close((int32_t)src);
+        return clone_answer(-dst, 1);
+    }
+    do {
+        e = ergo_sys_call6(ERGO_NR_IOCTL, dst, W_FICLONE, src, 0, 0, 0);
+    } while (e == -H_EINTR);
+    (void)ergo_sys_close((int32_t)dst);
+    (void)ergo_sys_close((int32_t)src);
+    if (e == 0) {
+        return clone_answer(0, 0);
+    }
+    if (e == -W_EOPNOTSUPP || e == -W_ENOTTY || e == -W_ENOSYS || e == -H_EINVAL) {
+        return clone_answer(-e, 3);
+    }
+    return clone_answer(-e, 2);
 }
 
 static int64_t w_write_all(int32_t fd, const uint8_t *t, int64_t tn) {
