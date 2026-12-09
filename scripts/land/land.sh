@@ -60,6 +60,9 @@
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
 #                     landing fails (run)
+#   LAND_SURFACES     the command that writes every folder `ergo gen` wrote again (empty:
+#                     bin/ergo gen KIND DIR.TYPE in the folder's module, then --check; a dry
+#                     case names a stand-in)
 #   LAND_LANES        the lanes, searched for a held branch's fix (the batch lane's folder)
 #   LAND_UNREACHABLE_MAX the Unreachable ratchet (empty: main's own count)
 #   LAND_AFTER        a command run with the landed main's hash once the base is
@@ -71,8 +74,8 @@
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
-# LAND_BODIES, LAND_STDSNAP or LAND_DODFLOOR still runs: each variable is a
-# dry case's seam, as LAND_AFTER is.
+# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR or LAND_SURFACES still runs: each
+# variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
 #   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
@@ -125,6 +128,7 @@ setup() {
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
   REGEN=${LAND_DERIVED_REGEN:-go run ./scripts/linked}
+  SURFACES=${LAND_SURFACES:-}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
   AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
   TOOLS=${LAND_TOOLS:-run}
@@ -179,7 +183,24 @@ derived() {
     case $1 in $dg) dg_hit=0; break ;; esac
   done
   set +f
-  return "$dg_hit"
+  [ "$dg_hit" = 0 ] || derived_generated "$1"
+}
+
+# derived_generated PATH reports whether PATH is in a folder `ergo gen`
+# wrote: the folder's marker (genmark.Name) says [generator ergo gen KIND].
+# It asks the working tree this call runs in (the candidate, the hub or a
+# lane), else the hub's main tree, so a pre-check sees a marker only a head
+# adds.
+derived_generated() {
+  dg_dir=${1%/*}
+  [ "$dg_dir" != "$1" ] || dg_dir=.
+  if [ -f "$dg_dir/ergo.gen" ]; then
+    grep -q '^generator ergo gen ' "$dg_dir/ergo.gen" 2>/dev/null
+    return
+  fi
+  [ -n "${HUB:-}" ] || return 1
+  git -C "$HUB" cat-file -p "refs/heads/main:$dg_dir/ergo.gen" 2>/dev/null |
+    grep -q '^generator ergo gen '
 }
 
 # sources prints, space-separated, the files of the list $1 outside the
@@ -1263,6 +1284,104 @@ dodfloor_make() {
   seamed "${LAND_DODFLOOR:-}" "$DODFLOOR"
 }
 
+# gen_module DIR prints the root folder of the module holding DIR: the
+# nearest ancestor (itself included) with ergo.mod or go.mod, else '.'.
+gen_module() {
+  gm=$1
+  while [ "$gm" != . ] && [ ! -f "$LANE/$gm/go.mod" ] && [ ! -f "$LANE/$gm/ergo.mod" ]; do
+    gm=$(dirname "$gm")
+  done
+  printf '%s\n' "$gm"
+}
+
+# surfaces_affected prints one TAB line "MODULE KIND DIR TYPE" per folder
+# `ergo gen` wrote that this landing must write again, api hubs first: a
+# diff that touches a generator's own sources affects every folder, otherwise
+# a folder is affected when the diff touches the module that holds it (the
+# nearest ancestor of its contract with ergo.mod or go.mod). A marker whose
+# contract folder is a module root belongs to the linked generator, not
+# `ergo gen` (which reads a package inside a module): it is left alone.
+surfaces_affected() {
+  sa_files=$STATE_DIR/g$G.surfaces.files
+  sa_mods=$STATE_DIR/g$G.surfaces.modules
+  sa_marks=$STATE_DIR/g$G.surfaces.marks
+  git -C "$LANE" diff --name-only "$P" HEAD >"$sa_files" || return 2
+  : >"$sa_mods"
+  sa_all=0
+  while IFS= read -r sa_f; do
+    [ -n "$sa_f" ] || continue
+    case $sa_f in
+      internal/rpcgen/*|internal/cligen/*|internal/apigen/*|internal/mcpgen/*|internal/llmgen/*|internal/genmark/*|compiler/gen/*|cmd/ergo/*)
+        sa_all=1 ;;
+    esac
+    sa_m=$(gen_module "$(dirname "$sa_f")")
+    grep -qxF "$sa_m" "$sa_mods" || printf '%s\n' "$sa_m" >>"$sa_mods"
+  done <"$sa_files"
+  git -C "$LANE" ls-files -- '*/ergo.gen' | sort >"$sa_marks" || return 2
+  for sa_kind in api rpc mcp cli llm fleet schema; do
+    while IFS= read -r sa_mark; do
+      [ -n "$sa_mark" ] || continue
+      [ "$(sed -n '1s/^kind //p' "$LANE/$sa_mark")" = "$sa_kind" ] || continue
+      grep -qxF "generator ergo gen $sa_kind" "$LANE/$sa_mark" || continue
+      sa_contract=$(dirname "$(dirname "$sa_mark")")
+      if [ -f "$LANE/$sa_contract/go.mod" ] || [ -f "$LANE/$sa_contract/ergo.mod" ]; then
+        continue
+      fi
+      sa_mod=$(gen_module "$sa_contract")
+      if [ "$sa_all" != 1 ] && ! grep -qxF "$sa_mod" "$sa_mods"; then
+        continue
+      fi
+      sa_subj=$(sed -n 's/^subject //p' "$LANE/$sa_mark" | head -n 1)
+      [ -n "$sa_subj" ] || continue
+      sa_dir=$sa_contract
+      [ "$sa_mod" = . ] || sa_dir=${sa_contract#$sa_mod/}
+      printf '%s\t%s\t%s\t%s\n' "$sa_mod" "$sa_kind" "$sa_dir" "${sa_subj##*.}"
+    done <"$sa_marks"
+  done
+}
+
+# surfaces_tool CMD runs one folder's write and check as a tool; under
+# LAND_TOOLS=skip only a dry case's seam (LAND_SURFACES) runs, with CMD in
+# LAND_SURFACE_CMD so it can see, and stand in for, the folder's command.
+surfaces_tool() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  if [ "$TOOLS" = skip ] && [ -z "$SURFACES" ]; then
+    echo "== $1"
+    echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
+    return
+  fi
+  if [ -n "$SURFACES" ]; then
+    step bounded env LAND_SURFACE_CMD="$1" sh -c "$SURFACES"
+  else
+    step bounded sh -c "$1"
+  fi
+}
+
+# surfaces_make writes again every folder `ergo gen` wrote that the group's
+# diff affects, and checks each is current, after bin/ergo is built: the
+# candidate's own binary must make the candidate's files, or a generator head
+# composed with a head that adds a surface (or a contract head beside the
+# generated files) lands a stale generated folder.
+surfaces_make() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  sa_list=$STATE_DIR/g$G.surfaces.list
+  if ! surfaces_affected >"$sa_list"; then
+    echo "SURFACES FAILED: cannot read the group's diff"
+    failed 1
+    return 1
+  fi
+  if [ ! -s "$sa_list" ]; then
+    echo "-- surfaces: no generated folder affected"
+    return 0
+  fi
+  echo "-- surfaces: $(grep -c . "$sa_list") folders written again from their contracts"
+  while IFS=$TAB read -r sm_mod sm_kind sm_dir sm_type; do
+    [ -n "$sm_type" ] || continue
+    sm_cmd="( cd '$LANE/$sm_mod' && '$LANE/bin/ergo' gen $sm_kind '$sm_dir.$sm_type' && '$LANE/bin/ergo' gen $sm_kind --check '$sm_dir.$sm_type' )"
+    surfaces_tool "$sm_cmd"
+  done <"$sa_list"
+}
+
 # run_candidate runs gated regenerations, builds and light_verify on ACTIVE_HF.
 run_candidate() {
   mark merged
@@ -1287,6 +1406,7 @@ run_candidate() {
   tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
   dodfloor_make
   [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
+  surfaces_make
   ratchet_make
   mark regenerated
   filter_verify "$ACTIVE_HF" "$VF" "$ACTIVE_VF"

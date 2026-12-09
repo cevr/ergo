@@ -123,6 +123,11 @@
 #      with the tools on and a stand-in generator, a trial diff that touches an
 #      input of the linked compiler regenerates in the scratch tree first, and
 #      LAND_TOOLS=skip runs neither the generator nor a build
+#  34  generated surfaces are derived and made again: two sibling heads, one
+#      editing a contract and one touching the generated surface beside it, land
+#      with the surface written again from the merged contract (a stand-in names
+#      itself), land.sh derived knows a generated folder and its marker, and a
+#      group touching no module that holds a marker writes none
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -138,7 +143,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1411,9 +1416,59 @@ case33() {
   report 33 ok "reach makes the derived files again in the scratch trial before it builds the checker when the trial touches a linked input; LAND_TOOLS=skip runs neither"
 }
 
+# case34: the lander writes every folder `ergo gen` wrote again when the
+# group touches the module that holds its contract, so two sibling heads —
+# one editing a contract, one touching the generated surface beside it —
+# land a current folder, never the head's stale file; a group touching no
+# such module writes none. The stand-in names itself and writes the surface,
+# so the case sees where it ran.
+case34() {
+  before=$(main_of)
+  contract=examples/limiter/limits/limits.ergo
+  surface=examples/limiter/limits/limitsapi/api.ergo
+  a=$(mkhead_edit dry-34-a "$before" "$contract") || { report 34 fail 'mkhead contract'; return; }
+  b=$(mkhead_edit dry-34-b "$before" "$surface") || { report 34 fail 'mkhead surface'; return; }
+  seam=$T/surfaces-34.sh
+  count=$T/surfaces-34.count
+  printf '%s\n' '#!/bin/sh' \
+    'printf "%s\n" "$LAND_SURFACE_CMD" >>"$DRY34_COUNT"' \
+    'printf "%s\n" dry-34-surfaces >"examples/limiter/limits/limitsapi/api.ergo"' >"$seam" ||
+    { report 34 fail 'the stand-in'; return; }
+  out=$(DRY34_COUNT=$count LAND_SURFACES="sh $seam" sh "$LAND" run --group d34 --mode ordinary \
+    --head "dry-34-a=$a" --head "dry-34-b=$b" 2>&1)
+  [ $? = 0 ] || { report 34 fail "the compose landing did not land: $out"; return; }
+  got=$(landed_once "$before") || { report 34 fail "$got"; return; }
+  [ -s "$count" ] || { report 34 fail 'the generated surface was never written again'; return; }
+  grep -q '^-- surfaces: ' "$T/logs/gd34.log" ||
+    { report 34 fail 'the log does not say the surfaces were written'; return; }
+  [ "$(git -C "$T/hub" show "$got:$surface" 2>/dev/null)" = dry-34-surfaces ] ||
+    { report 34 fail 'the landed commit does not hold the surface written again'; return; }
+  n=$(grep -c . "$count")
+  [ "$n" -gt 0 ] && grep -q 'gen api' "$count" && grep -q 'gen rpc' "$count" ||
+    { report 34 fail "the stand-in did not see the hub's and the rpc folder's commands: $(cat "$count")"; return; }
+  # A generated folder and its marker are derived (their sibling ergo.gen
+  # says [generator ergo gen KIND]); a hand-written contract is not.
+  sh "$LAND" derived "$surface" "$(dirname "$surface")/ergo.gen" >/dev/null ||
+    { report 34 fail 'land.sh derived refused a generated folder or its marker'; return; }
+  sh "$LAND" derived "$contract" >/dev/null 2>&1 &&
+    { report 34 fail 'land.sh derived took a hand-written contract as derived'; return; }
+  before=$got
+  u=$(mkhead dry-34-unrelated "$before" examples/admit/dry-34.txt 'dry 34 unrelated') ||
+    { report 34 fail 'mkhead unrelated'; return; }
+  out=$(DRY34_COUNT=$count LAND_SURFACES="sh $seam" sh "$LAND" run --group d34u --mode ordinary \
+    --head "dry-34-unrelated=$u" 2>&1)
+  [ $? = 0 ] || { report 34 fail "the unrelated landing did not land: $out"; return; }
+  got=$(landed_once "$before") || { report 34 fail "$got"; return; }
+  grep -q '^-- surfaces: no generated folder affected' "$T/logs/gd34u.log" ||
+    { report 34 fail 'an unrelated group did not say it wrote no surface'; return; }
+  [ "$(grep -c . "$count")" = "$n" ] ||
+    { report 34 fail 'an unrelated group wrote a generated surface'; return; }
+  report 34 ok "a contract head beside a head touching its generated surface lands a folder written again ($n from the stand-in), land.sh derived knows a generated folder by its marker, and a group touching none writes none"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

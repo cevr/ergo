@@ -169,6 +169,11 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "33"
+    ],
+    "dry-34": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "34"
     ]
   },
   "mutants": [
@@ -991,6 +996,28 @@
       "rule": "A guard row that already names its own MemoryMax keeps its scope: reach emits it verbatim rather than wrapping it in a second systemd-run scope.",
       "killers": [
         "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-derived-generated-unknown",
+      "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a stale generated folder held a head)",
+      "file": "scripts/land/land.sh",
+      "from": "  [ \"$dg_hit\" = 0 ] || derived_generated \"$1\"\n",
+      "to": "  [ \"$dg_hit\" = 0 ] || false\n",
+      "rule": "One derived set: a file in a folder `ergo gen` wrote is derived (its sibling marker says so), so a conflict in it alone holds no head and the regeneration makes it again.",
+      "killers": [
+        "command:dry-34"
+      ]
+    },
+    {
+      "name": "land-surfaces-never-made",
+      "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a generator head beside a surface head landed a stale generated folder)",
+      "file": "scripts/land/land.sh",
+      "from": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n  surfaces_make\n",
+      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "rule": "A landing writes every generated folder the group's diff affects again from the merged contract after bin/ergo is built, or a head touching a contract lands a sibling head's stale generated file.",
+      "killers": [
+        "command:dry-34"
       ]
     }
   ]
