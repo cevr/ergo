@@ -73,10 +73,7 @@ func buildFolded(a Analysis, req BuildRequest, specPath string) (build.Module, b
 		if err != nil {
 			return nil, err
 		}
-		out := make([]build.File, 0, len(files)+1)
-		for _, f := range files {
-			out = append(out, build.File{Path: f.Path, Data: f.Data})
-		}
+		out := buildFiles(moduleFiles(lower.Runtime(), files))
 		// The note rides in the module, so a reused module reports
 		// what its first build folded.
 		return append(out, build.File{Path: schemataNoteFile, Data: data}), nil

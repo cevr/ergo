@@ -472,11 +472,7 @@ func lawCheckRun(req BuildRequest, inputOf func() (build.Input, error)) func(fil
 		test.Mode = build.ModeTest
 		test.Dependencies = append(append([]build.Dependency(nil), input.Dependencies...), sourceDependency("law ledger check", map[string]string{"key": hex.EncodeToString(hash.Sum(nil))}))
 		module, err := req.Cache.Module(test, func() ([]build.File, error) {
-			out := make([]build.File, len(files))
-			for i, f := range files {
-				out[i] = build.File{Path: f.Path, Data: f.Data}
-			}
-			return out, nil
+			return buildFiles(moduleFiles(lower.Runtime(), files)), nil
 		})
 		if err != nil {
 			return "", err
