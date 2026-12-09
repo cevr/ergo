@@ -231,7 +231,7 @@ type cloneOps {
 	remove func(string) int,
 }
 
-func hostCloneFile(from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+func hostCloneFile(_ Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
 	try cloneVia(from, to, cloneOps{
 		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
 		clone:  func(a string, b string) (int, int) { rawCloneFile(a, b) },

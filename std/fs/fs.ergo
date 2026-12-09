@@ -1179,112 +1179,161 @@ func SameFile(h Host, a string, b string) bool fails NotFound | Denied | Failed 
 }
 
 // CloneFile makes to a copy-on-write clone of the regular file at from
-// (Linux's FICLONE, macOS's clonefile; stdlib.md, Host packages 26): a new file with
-// from's bytes and mode, not a second name, so a write to either leaves
-// the other as it was, while the two share their blocks on the disk until
-// one is written. Anything at to, a link included, is Exists: CloneFile
-// never replaces. A host or a file system with no clone is Unsupported
-// and two file systems are CrossDevice; neither copies the bytes instead,
-// so a caller chooses its fallback, and no file is left at to after any
-// failure. A from that is no regular file is Failed "not a regular
-// file". It is a function of Host alone, as Link is.
+// (Linux's FICLONE, macOS's clonefile; stdlib.md, Host packages 26): a
+// new file with from's bytes and mode, not a second name, so a write to
+// either leaves the other as it was, while the two share their blocks on
+// the disk until one is written. Anything at to, a link included, is
+// Exists: CloneFile never replaces. A host or a file system with no clone
+// is Unsupported and two file systems are CrossDevice; neither copies the
+// bytes instead, so a caller chooses its fallback, and no file is left at
+// to after any failure. A from that is no regular file is Failed "not a
+// regular file". It is a function of Host alone, as Link is.
 func CloneFile(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
-	try hostCloneFile(try at(h, from), try atLast(h, to))
+	try hostCloneFile(h, try at(h, from), try atLast(h, to))
 }
 
 // CloneFileMatchesCopyOrUnsupported: CloneFile(from, to) of a file of
 // mode 0640 either fails Unsupported and leaves nothing at to, or makes to
 // with from's bytes and mode, and then CloneFile(from, to) and
 // CloneFile(from, other), a file already there, fail Exists and leave
-// other as it was. It holds through a Host confined to a fresh folder of
-// /tmp (as NewTestHost confines a test's), in /dev/shm (tmpfs, which has
-// no clone) where the host has one, and over a clone primitive that makes
-// to and then finds no clone; a from or a to out of the confined folder
-// is Denied. A law holds no Ambient, so it makes the confined Host itself.
+// other as it was. It holds in a fresh folder of /tmp, with from and to
+// confined to it as a test's Host confines them (at, atLast), in
+// /dev/shm (tmpfs, which has no clone) where the host has one, and over a
+// clone primitive that makes to and then finds no clone; a from or a to
+// out of the folder is Denied. A law holds no Host, so it gives the body
+// (cloneVia) the primitives itself.
 law CloneFileMatchesCopyOrUnsupported() {
-	let base = cloneFolder()
+	let d = cloneDisk{
+		ops: cloneOps{
+			stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+			clone:  func(a string, b string) (int, int) { rawCloneFile(a, b) },
+			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+			remove: func(p string) int { rawRemove(p) },
+		},
+		read:  func(p string) (string, int) { rawReadFile(p) },
+		write: func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+		lstat: func(p string) (int, int, int, int, int) { rawLstat(p) },
+		mkdir: func(p string, perm int) int { rawMkdir(p, perm) },
+	}
+	let base = cloneFolder(d, "/tmp")
 	assert base != ""
-	let h = Host{root: base}
-	let _ = rawWriteFile(base+"/src", "clone me", 416, 1)
-	let _ = rawWriteFile(base+"/other", "keep", 384, 1)
-	let disk = cloneAgrees(func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
-		try CloneFile(h, a, b)
-	}, base+"/src", base+"/dst", base+"/other")
-	let ops = cloneOps{
-		stat:  func(p string) (int, int, int, int, int) { rawStat(p) },
+	let _ = d.write(base+"/src", "clone me", 416, 1)
+	let _ = d.write(base+"/other", "keep", 384, 1)
+	let confined = func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+		let (p, pok) = rawConfine(base, a)
+		let from = try confinedOf(a, p, pok)
+		let (q, qok) = rawConfineLast(base, b)
+		let to = try confinedOf(b, q, qok)
+		try cloneVia(from, to, d.ops)
+	}
+	let disk = cloneAgrees(d, confined, "src", base+"/src", base+"/dst", base+"/other")
+	let fake = cloneOps{
+		stat:  d.ops.stat,
 		clone: func(_ string, b string) (int, int) {
 			let _ = rawWriteFile(b, "", 384, 1)
 			(95, 3)
 		},
-		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
-		remove: func(p string) int { rawRemove(p) },
+		chmod:  d.ops.chmod,
+		remove: d.ops.remove,
 	}
-	let unsupported = cloneAgrees(func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
-		try cloneVia(a, b, ops)
-	}, base+"/src", base+"/made", base+"/other")
-	let denied = cloneDenied(h, "../out", "x") && cloneDenied(h, "src", "/nonexistent/loop-probe-x/y")
-	clearFolder(base, []string{"dst", "made", "src", "other"})
+	let unsupported = cloneAgrees(d, func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+		try cloneVia(a, b, fake)
+	}, base+"/src", base+"/src", base+"/made", base+"/other")
+	let denied = cloneDenied(confined, "../out", "x") && cloneDenied(confined, "src", "/nonexistent/loop-probe-x/y")
+	clearFolder(d, base, []string{"dst", "made", "src", "other"})
+	let (_, shmMode, _, _, shmErr) = rawStat("/dev/shm")
+	let mut shm = true
+	if shmErr == 0 && isDirMode(shmMode) {
+		let dir = cloneFolder(d, "/dev/shm")
+		assert dir != ""
+		let _ = d.write(dir+"/a", "clone me", 416, 1)
+		let _ = d.write(dir+"/o", "keep", 384, 1)
+		shm = cloneAgrees(d, func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try cloneVia(a, b, d.ops)
+		}, dir+"/a", dir+"/a", dir+"/b", dir+"/o")
+		clearFolder(d, dir, []string{"b", "a", "o"})
+	}
 	assert disk
 	assert unsupported
 	assert denied
-	assert cloneOnShm()
+	assert shm
 	true
 }
 
 // CloneFileMutationIsIsolated: after a CloneFile that succeeds, an append
-// to the clone leaves from's bytes and FileID as they were, and the two
-// are not one file (SameFile), unlike Link's two names. A file system
-// with no clone has nothing to hold.
+// to the clone leaves from's bytes and identity (device and inode) as
+// they were, and the two are not one file, unlike Link's two names. A
+// file system with no clone has nothing to hold.
 law CloneFileMutationIsIsolated() {
-	let base = cloneFolder()
-	assert base != ""
-	let isolated = cloneIsolated(Host{root: base}) catch {
-	case NotFound, Denied, Failed:
-		false
+	let d = cloneDisk{
+		ops: cloneOps{
+			stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+			clone:  func(a string, b string) (int, int) { rawCloneFile(a, b) },
+			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+			remove: func(p string) int { rawRemove(p) },
+		},
+		read:  func(p string) (string, int) { rawReadFile(p) },
+		write: func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+		lstat: func(p string) (int, int, int, int, int) { rawLstat(p) },
+		mkdir: func(p string, perm int) int { rawMkdir(p, perm) },
 	}
-	clearFolder(base, []string{"iso-clone", "iso"})
+	let base = cloneFolder(d, "/tmp")
+	assert base != ""
+	let isolated = cloneIsolated(d, base)
+	clearFolder(d, base, []string{"iso-clone", "iso"})
 	assert isolated
 	true
 }
 
-// cloneFolder is a fresh folder of /tmp for a clone law, or "".
-func cloneFolder() string {
-	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+// cloneDisk is the primitives the clone laws run over: the body's
+// (cloneOps) and the reads and writes that set up and look.
+type cloneDisk {
+	ops   cloneOps,
+	read  func(string) (string, int),
+	write func(string, string, int, int) int,
+	lstat func(string) (int, int, int, int, int),
+	mkdir func(string, int) int,
+}
+
+// cloneFolder is a fresh folder in dir for a clone law, or "".
+func cloneFolder(d cloneDisk, dir string) string {
+	let (id, e) = d.read("/proc/sys/kernel/random/uuid")
 	if e != 0 {
 		return ""
 	}
-	let base = "/tmp/ergo-fs-clone-" + strings.TrimSpace(id)
-	if rawMkdir(base, 448) != 0 {
+	let base = dir + "/ergo-fs-clone-" + strings.TrimSpace(id)
+	if d.mkdir(base, 448) != 0 {
 		return ""
 	}
 	base
 }
 
 // clearFolder removes the names of base, then base.
-func clearFolder(base string, names []string) {
+func clearFolder(d cloneDisk, base string, names []string) {
 	for n in names {
-		let _ = rawRemove(base + "/" + n)
+		let _ = d.ops.remove(base + "/" + n)
 	}
-	let _ = rawRemove(base)
+	let _ = d.ops.remove(base)
 }
 
-// cloneAgrees is CloneFileMatchesCopyOrUnsupported for clone over the
-// paths from, to (nothing there) and other (a file holding "keep").
-func cloneAgrees(clone func(string, string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported, from string, to string, other string) bool {
+// cloneAgrees is CloneFileMatchesCopyOrUnsupported for clone of from,
+// the file at source, to the path to (nothing there) and to other (a file
+// holding "keep"); source, to and other are as the host names them.
+func cloneAgrees(d cloneDisk, clone func(string, string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported, from string, source string, to string, other string) bool {
 	clone(from, to) catch {
 	case Unsupported:
-		let (_, _, _, _, le) = rawLstat(to)
+		let (_, _, _, _, le) = d.lstat(to)
 		return le == 2
 	case NotFound, Denied, Failed, CrossDevice, Exists:
 		return false
 	}
-	let (a, ae) = rawReadFile(from)
-	let (b, be) = rawReadFile(to)
-	let (_, am, _, _, _) = rawStat(from)
-	let (_, bm, _, _, _) = rawStat(to)
+	let (a, ae) = d.read(source)
+	let (b, be) = d.read(to)
+	let (_, am, _, _, _) = d.ops.stat(source)
+	let (_, bm, _, _, _) = d.ops.stat(to)
 	let again = cloneExists(clone, from, to)
 	let over = cloneExists(clone, from, other)
-	let (kept, _) = rawReadFile(other)
+	let (kept, _) = d.read(other)
 	ae == 0 && be == 0 && a == b && am == bm && again && over && kept == "keep"
 }
 
@@ -1298,8 +1347,8 @@ func cloneExists(clone func(string, string) fails NotFound | Denied | Failed | C
 	false
 }
 
-func cloneDenied(h Host, from string, to string) bool {
-	CloneFile(h, from, to) catch {
+func cloneDenied(clone func(string, string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported, from string, to string) bool {
+	clone(from, to) catch {
 	case Denied:
 		return true
 	case NotFound, Failed, CrossDevice, Exists, Unsupported:
@@ -1308,45 +1357,24 @@ func cloneDenied(h Host, from string, to string) bool {
 	false
 }
 
-// cloneOnShm is cloneAgrees in a fresh folder of /dev/shm, a tmpfs on
-// Linux, which has no clone: the Unsupported arm on the real host. A host
-// without /dev/shm passes.
-func cloneOnShm() bool {
-	let (_, mode, _, _, se) = rawStat("/dev/shm")
-	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
-	if se != 0 || !isDirMode(mode) || e != 0 {
-		return true
-	}
-	let base = "/dev/shm/ergo-fs-clone-" + strings.TrimSpace(id)
-	if rawMkdir(base, 448) != 0 {
-		return true
-	}
-	let _ = rawWriteFile(base+"/a", "clone me", 416, 1)
-	let _ = rawWriteFile(base+"/o", "keep", 384, 1)
-	let ok = cloneAgrees(func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
-		try hostCloneFile(a, b)
-	}, base+"/a", base+"/b", base+"/o")
-	clearFolder(base, []string{"b", "a", "o"})
-	ok
-}
-
-// cloneIsolated is CloneFileMutationIsIsolated through h; a file system
-// with no clone passes.
-func cloneIsolated(h Host) bool fails NotFound | Denied | Failed {
-	try WriteFile(h, "iso", "before")
-	CloneFile(h, "iso", "iso-clone") catch {
+// cloneIsolated is CloneFileMutationIsIsolated in the folder root; a file
+// system with no clone passes.
+func cloneIsolated(d cloneDisk, root string) bool {
+	let _ = d.write(root+"/iso", "before", 384, 1)
+	cloneVia(root+"/iso", root+"/iso-clone", d.ops) catch {
 	case Unsupported:
 		return true
 	case NotFound, Denied, Failed, CrossDevice, Exists:
 		return false
 	}
-	let id = (try ReadEntry(h, "iso")).ID
-	try AppendFile(h, "iso-clone", " after")
-	let text = try ReadFile(h, "iso")
-	let cloned = try ReadFile(h, "iso-clone")
-	let same = try SameFile(h, "iso", "iso-clone")
-	let after = (try ReadEntry(h, "iso")).ID
-	text == "before" && cloned == "before after" && !same && id == after
+	let (_, _, dev, ino, se) = d.ops.stat(root + "/iso")
+	let ae = d.write(root+"/iso-clone", " after", 0, 2)
+	let (text, te) = d.read(root + "/iso")
+	let (cloned, ce) = d.read(root + "/iso-clone")
+	let (_, _, cdev, cino, cse) = d.ops.stat(root + "/iso-clone")
+	let (_, _, adev, aino, ase) = d.ops.stat(root + "/iso")
+	let same = cdev == dev && cino == ino
+	se == 0 && ae == 0 && te == 0 && ce == 0 && cse == 0 && ase == 0 && text == "before" && cloned == "before after" && !same && adev == dev && aino == ino
 }
 
 // FileLock is an exclusive kernel lock on a file, which LockFile took and
