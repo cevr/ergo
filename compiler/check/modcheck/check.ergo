@@ -1802,8 +1802,8 @@ law DeclaringPackageRowMakesAnErrorType(n int) {
 // order (diag.Sorted), the packages answer in their file and position
 // order rather than the scheduler's, and the resource map (diag.Resources)
 // is complete before any package types. The module holds generics, an
-// overlapping-borrow S108, a machine tuple S108, a context's needs S109, a
-// value the run must hold (S110's held rule), an inline derive (E_DERIVE)
+// overlapping-borrow S108, a machine tuple S108, an S109 context header
+// clause, a value the run must hold (S110's held rule), an inline derive (E_DERIVE)
 // and an unknown name (S104), several in one file. cyclic draws an import
 // cycle instead: the refusal is the same, byte for byte, at every count.
 law ModcheckParallelAgreesWithSerial(cyclic bool) {
