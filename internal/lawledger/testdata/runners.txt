@@ -340,6 +340,11 @@ dense TableEachStops	TestStdDenseLawsRun
 dense TableIDsStops	TestStdDenseLawsRun
 dense ValueOfIntern	TestStdDenseLawsRun
 dense WithCapIsNew	TestStdDenseLawsRun
+ed25519 BytesReturnsACopy	none
+ed25519 Rfc8032TestVectorsHold	none
+ed25519 ShortSeedFailsBadKeyLength	none
+ed25519 SignThenVerifyRoundTrips	none
+ed25519 TamperedMessageOrSigIsRefused	none
 embed EmptyHasNoFiles	TestStdLawsRun
 embed FS.ReadIsRepeatable	TestStdLawsRun
 exec AdoptDetachedRejectsInvalidFields	none
