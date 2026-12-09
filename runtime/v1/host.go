@@ -907,7 +907,12 @@ type lockTurn struct {
 // waits, else when a release hands it over, until wait has passed. It
 // reports whether it took the turn. A caller that gives up leaves the
 // queue; a turn handed to it as it gave up is passed on.
-func takeTurn(path string, wait time.Duration) bool {
+func takeTurn(task *rt.Task, path string, wait time.Duration) bool {
+	var stop <-chan struct{}
+	if task != nil {
+		task.Check()
+		stop = task.Done()
+	}
 	lockTurns.Lock()
 	t := lockTurns.paths[path]
 	if t == nil {
@@ -928,11 +933,37 @@ func takeTurn(path string, wait time.Duration) bool {
 	lockTurns.Unlock()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
+	interrupted := false
 	select {
 	case <-ch:
+		select {
+		case <-stop:
+			releaseTurn(path)
+			panic(rt.Interrupted)
+		default:
+		}
 		return true
 	case <-timer.C:
+	case <-stop:
+		interrupted = true
 	}
+	if removeTurnWaiter(t, ch) {
+		if interrupted {
+			releaseTurn(path)
+			panic(rt.Interrupted)
+		}
+		// The turn was handed over as the wait ended: take it.
+		return true
+	}
+	if interrupted {
+		panic(rt.Interrupted)
+	}
+	return false
+}
+
+var errLockInterrupted = errors.New("file lock interrupted")
+
+func removeTurnWaiter(t *lockTurn, ch chan struct{}) bool {
 	lockTurns.Lock()
 	defer lockTurns.Unlock()
 	for i, w := range t.waiting {
@@ -941,7 +972,6 @@ func takeTurn(path string, wait time.Duration) bool {
 			return false
 		}
 	}
-	// The turn was handed over as the wait ended: take it.
 	return true
 }
 
@@ -993,13 +1023,23 @@ func releaseTurn(path string) {
 //ergo:host
 //ergo:wait none
 func FSLockFile(path string, wait time.Duration) (int, error) {
+	return lockFile(nil, path, wait)
+}
+
+func lockFile(task *rt.Task, path string, wait time.Duration) (int, error) {
+	if task != nil {
+		task.Check()
+	}
 	deadline := time.Now().Add(wait)
-	if !takeTurn(path, wait) {
+	if !takeTurn(task, path, wait) {
 		return -1, nil
 	}
-	fd, err := flockFile(path, deadline)
+	fd, err := flockFileFor(task, path, deadline)
 	if fd < 0 {
 		releaseTurn(path)
+		if errors.Is(err, errLockInterrupted) {
+			panic(rt.Interrupted)
+		}
 		return -1, err
 	}
 	fileLocks.Lock()
@@ -1017,6 +1057,10 @@ var gateTaken = func(string) {}
 // gate file is there and it is free, else through the gate, until
 // deadline.
 func flockFile(path string, deadline time.Time) (int, error) {
+	return flockFileFor(nil, path, deadline)
+}
+
+func flockFileFor(task *rt.Task, path string, deadline time.Time) (int, error) {
 	fd, err := openLockFile(path)
 	if err != nil {
 		return -1, err
@@ -1042,12 +1086,12 @@ func flockFile(path string, deadline time.Time) (int, error) {
 		return -1, err
 	}
 	defer syscall.Close(gfd)
-	if ok, err := flockUntil(gate, gfd, deadline); !ok {
+	if ok, err := flockUntilFor(task, gate, gfd, deadline); !ok {
 		_ = syscall.Close(fd)
 		return -1, err
 	}
 	gateTaken(path)
-	if ok, err := flockUntil(path, fd, deadline); !ok {
+	if ok, err := flockUntilFor(task, path, fd, deadline); !ok {
 		_ = syscall.Close(fd)
 		return -1, err
 	}
@@ -1089,8 +1133,18 @@ func tryFlock(path string, fd int) (bool, error) {
 // flockUntil tries fd's lock at once, then after pauses of 1 ms doubling
 // to 32 ms, until deadline.
 func flockUntil(path string, fd int, deadline time.Time) (bool, error) {
+	return flockUntilFor(nil, path, fd, deadline)
+}
+
+func flockUntilFor(task *rt.Task, path string, fd int, deadline time.Time) (bool, error) {
 	pause := time.Millisecond
+	stop := lockTaskDone(task)
 	for {
+		select {
+		case <-stop:
+			return false, errLockInterrupted
+		default:
+		}
 		got, err := tryFlock(path, fd)
 		if err != nil || got {
 			return got, err
@@ -1102,6 +1156,13 @@ func flockUntil(path string, fd int, deadline time.Time) (bool, error) {
 		time.Sleep(min(pause, left))
 		pause = min(pause*2, 32*time.Millisecond)
 	}
+}
+
+func lockTaskDone(task *rt.Task) <-chan struct{} {
+	if task == nil {
+		return nil
+	}
+	return task.Done()
 }
 
 // FSUnlockFile is the body of fs.Host's UnlockFile: it closes the
