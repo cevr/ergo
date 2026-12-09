@@ -4779,12 +4779,12 @@
       ]
     },
     {
-      "name": "wmtb-diff-gives-up-at-once",
+      "name": "wmtb-forward-snake-skipped",
       "origin": "WORK-MERGE-TEXT-IS-BOUNDED",
       "file": "modules/work/classes/text.ergo",
-      "from": "\tif cost < 256 {\n\t\tcost = 256\n\t}\n",
-      "to": "\tcost = 1\n",
-      "rule": "Myers' diff gives up on a region (xdiff's heuristic) only past 256 steps, so below 512 differing lines its pairing is a longest one and a unique one is the table's (classes' MergeTextIsTheTable).",
+      "from": "\t\t\t\t\tfor i1 < a1 && i2 < b1 && ra[i1] == rb[i2] {\n",
+      "to": "\t\t\t\t\tfor i1 < a1 && i2 < b1 && false {\n",
+      "rule": "The forward search follows each run of equal lines, so the halves meet on a shortest edit script and a unique longest common subsequence is the table's (classes' MergeTextIsTheTable).",
       "anchor": {
         "tests": [
           "modules/work/classes:law:MergeTextIsTheTable"

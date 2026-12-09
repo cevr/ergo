@@ -772,7 +772,23 @@ func edited(lines []string, edits []int, kinds int) []string {
 // drawn is the three texts' lines of a law's draw: up to limit base lines
 // of kinds kinds (2 to 8), and each side the base with its edits.
 func drawn(base []int, ourEdits []int, theirEdits []int, kinds int, limit int) ([]string, []string, []string) {
-	let k = 2 + (if kinds < 0 { -(kinds + 1) } else { kinds })%7
+	drawnOf(base, ourEdits, theirEdits, 2+(if kinds < 0 { -(kinds + 1) } else { kinds })%7, limit)
+}
+
+// script is from to from + span - 1 ints a seed draws (a linear
+// congruential generator), so a law of a few ints edits many lines.
+func script(seed int, from int, span int) []int {
+	let mut x = (if seed < 0 { -(seed + 1) } else { seed }) % 2147483648
+	let mut out = []int{}
+	for _ in 0..from+x%span {
+		x = (x*1103515245 + 12345) % 2147483648
+		out = out.Append(x)
+	}
+	out
+}
+
+// drawnOf is drawn with k kinds of line.
+func drawnOf(base []int, ourEdits []int, theirEdits []int, k int, limit int) ([]string, []string, []string) {
 	let mut b = []string{}
 	for n in 0..base.Len() {
 		if n < limit {
@@ -801,13 +817,14 @@ func shown(b []string, o []string, t []string, why string) string {
 	"base:\n\(strings.Join(b, "\n"))\nours:\n\(strings.Join(o, "\n"))\ntheirs:\n\(strings.Join(t, "\n"))\n\(why)"
 }
 
-// MergeTextIsTheTable: where the base and each side have one longest
+// MergeTextIsTheTable: on a base of 8 to 31 lines and 2 to 9 edits a
+// side, where the base and each side have one longest
 // common subsequence, the merge is the old one by the table of all
 // pairs of lines (tableMerge, the reference): Myers' diff finds a
 // longest one below 512 differing lines, and a unique one is the
 // table's.
-law MergeTextIsTheTable(base []int, ourEdits []int, theirEdits []int, kinds int) {
-	let (b, o, t) = drawn(base, ourEdits, theirEdits, kinds+4, 16)
+law MergeTextIsTheTable(base int, ours int, theirs int, kinds int) {
+	let (b, o, t) = drawnOf(script(base, 8, 24), script(ours, 2, 8), script(theirs, 2, 8), 12+(if kinds < 0 { -(kinds + 1) } else { kinds })%52, 32)
 	let (_, co) = pairings(b, o)
 	let (_, ct) = pairings(b, t)
 	let bt = strings.Join(b, "\n")
