@@ -912,7 +912,7 @@ func (w *worker) runOne(ctx context.Context, m *Mutant, id string) outcome {
 	suite, name := splitID(id)
 	s := w.e.suite(suite)
 	deadline := max(w.e.testFloor(), time.Duration(deadlineFactor*w.e.info(id).Seconds*float64(time.Second)))
-	argv, cwd, env := w.e.argv(s, w.root, w.bin, name, deadline)
+	argv, cwd, env := w.e.rowArgv(s, w.root, w.bin, name, deadline)
 	w.e.logf("%s: run %s (deadline %s)", m.Name, id, deadline.Round(time.Second))
 	return w.e.execTest(ctx, s, cwd, argv, w.e.env(append(env, MutantVariable+"="+m.Name)...), deadline, startLine(s, name))
 }

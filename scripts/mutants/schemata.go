@@ -300,6 +300,9 @@ func (t *schemaTree) run(ctx context.Context, s *Suite, test, mutant string, dea
 	e := t.w.e
 	trace := filepath.Join(t.w.bin, "trace-"+strconv.FormatInt(t.traces.Add(1), 10))
 	argv, cwd, env := e.argv(s, t.w.root, t.w.bin, test, deadline)
+	if mutant != "" {
+		argv, cwd, env = e.rowArgv(s, t.w.root, t.w.bin, test, deadline)
+	}
 	env = append(env, schemata.TraceEnv+"="+trace)
 	if t.spec != "" {
 		env = append(env, schemata.SpecEnv+"="+t.spec)

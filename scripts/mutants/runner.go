@@ -1138,6 +1138,23 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 	return argv, root, env
 }
 
+// rowArgv is argv for the run that judges a row (its mutant enabled, on
+// the schemata tree or its own copy): a Go suite's test binary stops at
+// its first failing test or subtest (-test.failfast), since one failure
+// is the whole verdict "killed"; a killer that walks hundreds of corpus
+// folders as subtests otherwise walks the rest after it (MUTANTS-ROW-RUN-
+// STOPS-AT-ITS-FIRST-FAILURE: 868 s for one row). A run that passes runs
+// every test as before, and the first test still prints its start line,
+// so outcome.started is unchanged. The baselines keep the whole run:
+// their time sets the deadline and their trace the reached sites.
+func (e *engine) rowArgv(s *Suite, root, bin, test string, deadline time.Duration) ([]string, string, []string) {
+	argv, cwd, env := e.argv(s, root, bin, test, deadline)
+	if s.Package != "" {
+		argv = append(argv, "-test.failfast")
+	}
+	return argv, cwd, env
+}
+
 // splitID splits a killer id SUITE:TEST into its suite and its test. A note
 // after the test, past a space ("TestX (ERGO_CLOSURE_SWEEP=cmd/ergo)"), is
 // for the reader and is not part of the test's name.
