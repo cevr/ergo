@@ -2,6 +2,7 @@ package residue
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -204,6 +205,121 @@ func DocsAreListed(t TB) {
 	problems = append(problems, docsListedProblems(tracked, rows)...)
 	for _, p := range problems {
 		t.Error(p)
+	}
+}
+
+// docLinkPattern matches one Markdown link `[label](target)` in a line
+// whose inline-code spans blankInlineCode has already blanked.
+var docLinkPattern = regexp.MustCompile(`\[([^\]]*)\]\(([^)]*)\)`)
+
+// blankInlineCode blanks every inline-code span of a line (backticks and
+// their contents become spaces), keeping byte positions, so a link the
+// prose spells in code is not a link, while [`label`](target) still
+// matches: its brackets stand outside the span. An unmatched backtick
+// blanks nothing after it.
+func blankInlineCode(line string) string {
+	b := []byte(line)
+	for i := 0; i < len(b); {
+		if b[i] != '`' {
+			i++
+			continue
+		}
+		j := i
+		for j < len(b) && b[j] == '`' {
+			j++
+		}
+		rel := strings.Index(line[j:], line[i:j])
+		if rel < 0 {
+			break
+		}
+		end := j + rel + (j - i)
+		for k := i; k < end; k++ {
+			b[k] = ' '
+		}
+		i = end
+	}
+	return string(b)
+}
+
+// docLinkProblems lists the relative Markdown links of one document
+// that exists does not hold, as `file:line: [label](target) ...`. Links
+// in fenced code blocks and inline code are not links, nor is slice or
+// index notation spelled outside code (`name[n](x)`), nor a target with
+// a scheme, a mailto or only an anchor. A trailing `#anchor` never
+// names a file, so it is cut before the check.
+func docLinkProblems(file, text string, exists func(string) bool) []string {
+	var problems []string
+	inFence := false
+	for i, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		visible := blankInlineCode(line)
+		for _, m := range docLinkPattern.FindAllStringSubmatchIndex(visible, -1) {
+			if m[0] > 0 {
+				if prev := visible[m[0]-1]; prev == ']' || prev == ')' || prev == '_' ||
+					('0' <= prev && prev <= '9') || ('a' <= prev && prev <= 'z') || ('A' <= prev && prev <= 'Z') {
+					continue
+				}
+			}
+			target := strings.TrimSpace(visible[m[4]:m[5]])
+			if fields := strings.Fields(target); len(fields) > 0 {
+				target = fields[0]
+			}
+			if target == "" || strings.HasPrefix(target, "#") || strings.HasPrefix(target, "mailto:") || strings.Contains(target, "://") {
+				continue
+			}
+			dest := target
+			if at := strings.Index(dest, "#"); at >= 0 {
+				dest = dest[:at]
+			}
+			if dest == "" {
+				continue
+			}
+			resolved := path.Clean(path.Join(path.Dir(file), dest))
+			if !exists(resolved) {
+				problems = append(problems, fmt.Sprintf("%s:%d: [%s](%s) does not resolve to a file of the tree", file, i+1, line[m[2]:m[3]], target))
+			}
+		}
+	}
+	return problems
+}
+
+// topLevelDocFiles are the documents TopLevelDocLinksResolve holds to
+// resolving links: the tooling and design documents and the two specs
+// beside them.
+var topLevelDocFiles = []string{
+	"docs/tooling.md", "docs/design.md",
+	"docs/specs/custom-lint.md", "docs/specs/formatting.md",
+}
+
+// TopLevelDocLinksResolve: a relative Markdown link in a top-level
+// document resolves to a file or folder of the tree, so moving or
+// deleting the target breaks the build here, where the link is.
+func TopLevelDocLinksResolve(t TB) {
+	t.Helper()
+	repo := specRoot(t)
+	present := map[string]bool{}
+	for _, f := range gitFiles(t, repo) {
+		present[f] = true
+		for dir := path.Dir(f); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			present[dir] = true
+		}
+	}
+	exists := func(p string) bool { return present[p] }
+	for _, f := range topLevelDocFiles {
+		data, err := readFile(filepath.Join(repo, filepath.FromSlash(f)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, problem := range docLinkProblems(f, string(data), exists) {
+			t.Error(problem)
+		}
 	}
 }
 

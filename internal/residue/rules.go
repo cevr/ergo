@@ -53,6 +53,7 @@ var Rules = []Rule{
 	{Name: "TestsCompareNoWallClock", Check: TestsCompareNoWallClock, Inputs: []string{"*_test.go", td("wallclock-allow.txt")}},
 	{Name: "TestsRemoveTheirTemporaryFiles", Check: TestsRemoveTheirTemporaryFiles, Inputs: []string{"*.go", td("tempdir-allow.txt")}},
 	{Name: "TestsWaitNoFixedTime", Check: TestsWaitNoFixedTime, Inputs: []string{"*.go", td("fixedwait-allow.txt")}},
+	{Name: "TopLevelDocLinksResolve", Check: TopLevelDocLinksResolve, Inputs: []string{"docs/tooling.md", "docs/design.md", "docs/specs/custom-lint.md", "docs/specs/formatting.md"}},
 	{Name: "UnsafeBodiesListed", Check: UnsafeBodiesListed, Inputs: []string{"*.go", td("unsafe.txt")}},
 	{Name: "ValueRuleReadsNoOperation", Check: ValueRuleReadsNoOperation, Inputs: []string{"internal/stage0/lower/", "runtime/v1/"}},
 	{Name: "WorkCoreReadsNoLanguage", Check: WorkCoreReadsNoLanguage, Inputs: []string{"modules/work/work/", "std/"}},

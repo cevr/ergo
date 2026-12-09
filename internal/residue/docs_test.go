@@ -1,6 +1,9 @@
 package residue
 
 import (
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -93,5 +96,65 @@ func TestSpecCitationRules(t *testing.T) {
 		if got := citationProblems(dangling, c.allow); len(got) != c.problems {
 			t.Errorf("%s: %v, want %d problems", c.name, got, c.problems)
 		}
+	}
+}
+
+// TestTopLevelDocLinksResolve pins the top-level document link rule on
+// fixed text, so the mutant runner's copy of the checkout (no .git)
+// judges it, and then runs the rule on the tree when there is a checkout
+// to run it on. Mutants: residue-doclinks-missing-allowed (a missing
+// target passes), residue-doclinks-fence-read (a fenced link counts),
+// residue-doclinks-inline-read (a link spelled in inline code counts),
+// residue-doclinks-external-checked (a web target is checked as a file)
+// and residue-doclinks-slice-read (slice notation counts as a link).
+func TestTopLevelDocLinksResolve(t *testing.T) {
+	present := map[string]bool{
+		"docs/spec/lsp.md": true, "docs/spec/runtime.md": true,
+		"docs/tooling.md": true, "examples/lintpack": true,
+	}
+	exists := func(p string) bool { return present[p] }
+	for _, c := range []struct {
+		text     string
+		problems int
+		name     string
+	}{
+		{"[ok](spec/lsp.md)", 0, "a link that resolves"},
+		{"[missing](spec/nope.md)", 1, "a link that does not resolve"},
+		{"[anchored](spec/lsp.md#lint)", 0, "an anchor cuts before the check"},
+		{"[local](#lint)", 0, "an anchor alone names no file"},
+		{"[web](https://example.invalid/x.md)", 0, "a web target is not a file"},
+		{"[mail](mailto:a@example.invalid)", 0, "a mailto target is not a file"},
+		{"`[code](spec/nope.md)`", 0, "a link spelled in inline code"},
+		{"```\n[x](spec/nope.md)\n```", 0, "a link in a fenced block"},
+		{"prose [x](spec/nope.md) more", 1, "a missing link in prose"},
+		{"[dir](../examples/lintpack)", 0, "a folder target resolves"},
+		{"[`label`](spec/runtime.md)", 0, "a link whose label is code"},
+		{"func NewSome[T any](v T) Option[T]", 0, "slice notation after a name"},
+		{"a[0](missing.md)", 0, "an index after a name"},
+	} {
+		if got := docLinkProblems("docs/design.md", c.text, exists); len(got) != c.problems {
+			t.Errorf("%s: %v, want %d problems", c.name, got, c.problems)
+		}
+	}
+	if _, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output(); err == nil {
+		TopLevelDocLinksResolve(t)
+	}
+}
+
+// TestResidue runs every rule over the tree, as go run ./scripts/residue
+// does without -fix, and fails on any finding: the rules are the tree's
+// invariants, and a green run here is the command's green run.
+func TestResidue(t *testing.T) {
+	out, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Skip("no git checkout to run the rules on")
+	}
+	var findings strings.Builder
+	res, err := Run(strings.TrimSpace(string(out)), &findings, Options{Store: filepath.Join(t.TempDir(), "answers")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed > 0 || findings.Len() > 0 {
+		t.Errorf("residue rules found %d failures:\n%s", res.Failed, findings.String())
 	}
 }
