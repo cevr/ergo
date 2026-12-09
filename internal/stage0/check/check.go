@@ -1099,6 +1099,19 @@ func prelude() preludeResult {
 				corePkg.Scope.names[name] = orig
 			}
 		}
+		for _, fi := range corePkg.files {
+			for _, d := range fi.syntax.Decls {
+				td, ok := d.(*syntax.TypeDecl)
+				if !ok || td.Name == nil {
+					continue
+				}
+				if target, ok := corePkg.pendingAliases[td.Name.Name]; ok {
+					if orig, ok := pkg.Scope.names[target].(*TypeName); ok {
+						corePkg.Info.Defs[td.Name] = orig
+					}
+				}
+			}
+		}
 		corePkg.pendingAliases = nil
 		coll := map[Object]bool{}
 		for _, f := range pkg.builtinFuncs {

@@ -153,6 +153,45 @@ func (fc *funcCtx) scriptLit(n *check.Named, site syntax.Node) string {
 	return fc.goType(n) + "{" + strings.Join(parts, ", ") + "}"
 }
 
+// wrapProviderLit builds a wrapping derived provider instance T[S](inner):
+// sets the unexported inner field and initializes each operation field via its
+// Ergo NewF(op, faults) constructor.
+func (fc *funcCtx) wrapProviderLit(x *syntax.CallExpr, n *check.Named) string {
+	innerVal := fc.assigned(x.Args[0])
+	parts := []string{"inner: " + innerVal}
+	for _, f := range scriptFields(n, x) {
+		pc := f.ProviderCalls()
+		if pc == nil || !pc.Wrapping {
+			ice(x, "the wrapping provider field %s of %s has no Ergo constructor", f.Name, n)
+		}
+		op, ok := f.Type.(*check.Named)
+		if !ok || len(op.TArgs) != 2 {
+			ice(x, "the field %s of %s is not a provider field", f.Name, n)
+		}
+		sig, ok := op.TArgs[1].(*check.Signature)
+		if !ok {
+			ice(x, "the field %s of %s has no operation signature", f.Name, n)
+		}
+		errTypes := check.ErrorRowTypes(sig.Errors)
+		faultNames := make([]string, len(errTypes))
+		for i, et := range errTypes {
+			name := et.String()
+			if en, ok := et.(*check.Named); ok && en.Obj != nil {
+				name = en.Obj.Name
+			}
+			faultNames[i] = strconv.Quote(name)
+		}
+		faultSlice := "[]string{" + strings.Join(faultNames, ", ") + "}"
+		env := ""
+		if !fc.l.useFunc(pc.New, x).envFree {
+			env = fc.envExpr(x)
+		}
+		call := fc.providerCall(pc.New, pc, env, []string{strconv.Quote(f.Name), faultSlice}, x)
+		parts = append(parts, memberName(f.Name)+": "+call)
+	}
+	return fc.goType(n) + "{" + strings.Join(parts, ", ") + "}"
+}
+
 // scriptOperations converts val, a Script, to the operation type of conv:
 // an adapter whose method for each operation records the arguments with
 // Op.Call and calls the answer with an environment of the caller's task,

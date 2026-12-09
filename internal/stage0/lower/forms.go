@@ -300,7 +300,31 @@ func renameTailScan(body, res, resType string, iface bool) (string, bool) {
 	} else {
 		edits = append(edits, edit{toks[decl].off, toks[decl+1].off + len(":="), res + " ="})
 	}
+	skip := map[int]bool{}
+	for i := 0; i+3 < n-4; i++ {
+		if (i == 0 || toks[i-1].tok == token.SEMICOLON || toks[i-1].tok == token.LBRACE || toks[i-1].tok == token.COLON) &&
+			toks[i].tok == token.IDENT && toks[i].lit == res &&
+			toks[i+1].tok == token.ASSIGN &&
+			toks[i+2].tok == token.IDENT && toks[i+2].lit == x &&
+			(toks[i+3].tok == token.SEMICOLON || toks[i+3].tok == token.RBRACE) {
+			// An earlier return of x (`res = x`) becomes a self-assignment once
+			// x is renamed to res; drop the assignment just like the tail.
+			skip[i+2] = true
+			from := toks[i].off
+			to := toks[i+2].off + len(x)
+			if toks[i+3].tok == token.SEMICOLON && toks[i+3].lit == ";" {
+				to = toks[i+3].off + 1
+			} else if lineStart := strings.LastIndexByte(body[:from], '\n') + 1; strings.Trim(body[lineStart:from], " \t") == "" && to < len(body) && body[to] == '\n' {
+				from = lineStart
+				to++
+			}
+			edits = append(edits, edit{from, to, ""})
+		}
+	}
 	for i, t := range toks[:n-4] {
+		if skip[i] {
+			continue
+		}
 		if t.tok == token.IDENT && t.lit == x && i != decl && !(toks[decl].tok == token.VAR && i == decl+1) && (i == 0 || toks[i-1].tok != token.PERIOD) {
 			edits = append(edits, edit{t.off, t.off + len(x), res})
 		}
