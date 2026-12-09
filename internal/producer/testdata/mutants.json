@@ -1,0 +1,107 @@
+{
+  "about": "Mach-O code-signature verification, producer identity fallback, and the image memo: a tampered page, cdhash byte, directory slot, page-hash slot, code limit, or hash-type tag must never verify or keep artifact scope, and a recalled digest must name its key. Run with go run ./scripts/mutants ./internal/producer.",
+  "mutants": [
+    {
+      "name": "producer-cdhash-trailing-byte-ignored",
+      "origin": "producer-mutant-ledger",
+      "file": "internal/producer/codesign.go",
+      "decl": "verifyCodeSignature",
+      "from": "\t\tif !ok || !bytes.Equal(sum[:cdhashSize], cdhash) {",
+      "to": "\t\tif !ok || !bytes.Equal(sum[:cdhashSize-1], cdhash[:cdhashSize-1]) {",
+      "rule": "Every cdhash byte binds the directory: a flipped trailing cdhash byte must not verify.",
+      "killers": [
+        "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+        ]
+      }
+    },
+    {
+      "name": "producer-hashtype3-full-hashes-accepted",
+      "origin": "producer-mutant-ledger",
+      "file": "internal/producer/codesign.go",
+      "decl": "verifyCodeSignature",
+      "from": "\t\tif directory[37] != csHashTypeSHA256 || directory[36] != sha256.Size {",
+      "to": "\t\tif directory[37] != csHashTypeSHA256 && directory[37] != 3 || directory[36] != sha256.Size {",
+      "rule": "Only full SHA-256 directories give verified code: hash type 3 is weak even when its page hashes are full size.",
+      "killers": [
+        "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+        ]
+      }
+    },
+    {
+      "name": "producer-last-page-unchecked",
+      "origin": "producer-mutant-ledger",
+      "file": "internal/producer/codesign.go",
+      "decl": "pagesMatch",
+      "from": "\tfor i := range slots {",
+      "to": "\tfor i := range slots - 1 {",
+      "rule": "Every page below the code limit is checked, including the partial tail page.",
+      "killers": [
+        "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+        ]
+      }
+    },
+    {
+      "name": "producer-codelimit-beyond-signature-accepted",
+      "origin": "producer-mutant-ledger",
+      "file": "internal/producer/codesign.go",
+      "decl": "pagesMatch",
+      "from": "\tif !ok || limit != codeEnd || hashSize == 0 || hashSize > uint64(newHash().Size()) || pageBits >= 32 {",
+      "to": "\tif !ok || limit < codeEnd || hashSize == 0 || hashSize > uint64(newHash().Size()) || pageBits >= 32 {",
+      "rule": "The directory's code limit must equal the signature offset, not merely not fall short of it.",
+      "killers": [
+        "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+        ]
+      }
+    },
+    {
+      "name": "producer-fallback-keeps-artifact-scope",
+      "origin": "producer-mutant-ledger",
+      "file": "internal/producer/identity.go",
+      "decl": "acquireOnce",
+      "from": "\t\t\t\tidentity.ReuseScope, identity.Qualifier = \"process\", \"process:\"+key",
+      "to": "\t\t\t\tidentity.ReuseScope, identity.Qualifier = \"artifact\", \"process:\"+key",
+      "rule": "An unverified image falls back to process scope, never artifact scope.",
+      "killers": [
+        "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/producer:TestVerifyCodeSignatureRejectsTamperedPagesAndSlots"
+        ]
+      }
+    },
+    {
+      "name": "producer-memo-recall-ignores-key",
+      "origin": "producer-mutant-ledger",
+      "file": "internal/producer/memo.go",
+      "decl": "imageMemo.recall",
+      "from": "\t\tif entry[0] == key {",
+      "to": "\t\tif true {",
+      "rule": "A recalled digest must belong to the key asked for, so a changed file is rehashed.",
+      "killers": [
+        "internal/producer:TestImageMemoRecallIsKeyed"
+      ],
+      "anchor": {
+        "tests": [
+          "internal/producer:TestImageMemoRecallIsKeyed"
+        ]
+      }
+    }
+  ]
+}
