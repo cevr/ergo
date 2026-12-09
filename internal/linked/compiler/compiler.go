@@ -11651,39 +11651,39 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "markWriteLhsNodes", File: "lint/graph.ergo", Line: 993, End: 1007},
 	{Name: "stripCallTarget", File: "lint/graph.ergo", Line: 1009, End: 1015},
 	{Name: "markCallFuns", File: "lint/graph.ergo", Line: 1017, End: 1031},
-	{Name: "graphBuilder.emitImplementsTarget", File: "lint/graph.ergo", Line: 1033, End: 1068},
-	{Name: "validTreeNode", File: "lint/graph.ergo", Line: 1070, End: 1076},
-	{Name: "edgeCtx.resolveNodeType", File: "lint/graph.ergo", Line: 1078, End: 1093},
-	{Name: "unwrapPtrOwnType", File: "lint/graph.ergo", Line: 1102, End: 1117},
-	{Name: "lookupRecFieldType", File: "lint/graph.ergo", Line: 1119, End: 1141},
-	{Name: "edgeCtx.lookupStructFieldType", File: "lint/graph.ergo", Line: 1143, End: 1186},
-	{Name: "edgeCtx.resolveOutsideSliceCall", File: "lint/graph.ergo", Line: 1188, End: 1249},
-	{Name: "edgeCtx.calleeSource", File: "lint/graph.ergo", Line: 1264, End: 1300},
-	{Name: "edgeCtx.resolveGenericCallSliceElem", File: "lint/graph.ergo", Line: 1302, End: 1479},
-	{Name: "findEnclosingSwitchStmt", File: "lint/graph.ergo", Line: 1481, End: 1515},
-	{Name: "edgeCtx.positionalFieldName", File: "lint/graph.ergo", Line: 1520, End: 1557},
-	{Name: "importPathOfName", File: "lint/graph.ergo", Line: 1561, End: 1582},
-	{Name: "edgeCtx.resolvePatternKVField", File: "lint/graph.ergo", Line: 1584, End: 1699},
-	{Name: "edgeCtx.resolveExprTypeEx", File: "lint/graph.ergo", Line: 1701, End: 1940},
-	{Name: "edgeCtx.resolveExprType", File: "lint/graph.ergo", Line: 1942, End: 1944},
-	{Name: "isTypeSub", File: "lint/graph.ergo", Line: 1946, End: 1948},
-	{Name: "isLocalFn", File: "lint/graph.ergo", Line: 1950, End: 1968},
-	{Name: "graphBuilder.emitCallEdge", File: "lint/graph.ergo", Line: 1970, End: 2072},
-	{Name: "graphBuilder.emitSelectorFieldEdge", File: "lint/graph.ergo", Line: 2074, End: 2115},
-	{Name: "graphBuilder.collectTypeLawSpans", File: "lint/graph.ergo", Line: 2123, End: 2165},
-	{Name: "declFromForPos", File: "lint/graph.ergo", Line: 2167, End: 2174},
-	{Name: "markHowExpr", File: "lint/graph.ergo", Line: 2182, End: 2212},
-	{Name: "buildSiteHow", File: "lint/graph.ergo", Line: 2214, End: 2246},
-	{Name: "graphBuilder.processDeclEdges", File: "lint/graph.ergo", Line: 2248, End: 2424},
-	{Name: "edgeKindOrder", File: "lint/graph.ergo", Line: 2426, End: 2433},
-	{Name: "siteKindOrder", File: "lint/graph.ergo", Line: 2435, End: 2442},
-	{Name: "edgeRec.compareEdgeRec", File: "lint/graph.ergo", Line: 2444, End: 2465},
-	{Name: "touchEvent.compareTouchEvent", File: "lint/graph.ergo", Line: 2475, End: 2485},
-	{Name: "atEdgeEntry.compareAtEdgeEntry", File: "lint/graph.ergo", Line: 2495, End: 2509},
-	{Name: "BuildFileIndexes", File: "lint/graph.ergo", Line: 2512, End: 2522},
-	{Name: "Input.BuildProgramGraph", File: "lint/graph.ergo", Line: 2525, End: 2527},
-	{Name: "addPreludeAliases", File: "lint/graph.ergo", Line: 2532, End: 2558},
-	{Name: "Input.BuildProgramGraphWithIndexes", File: "lint/graph.ergo", Line: 2561, End: 2986},
+	{Name: "graphBuilder.emitImplementsTarget", File: "lint/graph.ergo", Line: 1033, End: 1071},
+	{Name: "validTreeNode", File: "lint/graph.ergo", Line: 1073, End: 1079},
+	{Name: "edgeCtx.resolveNodeType", File: "lint/graph.ergo", Line: 1081, End: 1096},
+	{Name: "unwrapPtrOwnType", File: "lint/graph.ergo", Line: 1105, End: 1120},
+	{Name: "lookupRecFieldType", File: "lint/graph.ergo", Line: 1122, End: 1144},
+	{Name: "edgeCtx.lookupStructFieldType", File: "lint/graph.ergo", Line: 1146, End: 1189},
+	{Name: "edgeCtx.resolveOutsideSliceCall", File: "lint/graph.ergo", Line: 1191, End: 1252},
+	{Name: "edgeCtx.calleeSource", File: "lint/graph.ergo", Line: 1267, End: 1303},
+	{Name: "edgeCtx.resolveGenericCallSliceElem", File: "lint/graph.ergo", Line: 1305, End: 1482},
+	{Name: "findEnclosingSwitchStmt", File: "lint/graph.ergo", Line: 1484, End: 1518},
+	{Name: "edgeCtx.positionalFieldName", File: "lint/graph.ergo", Line: 1523, End: 1560},
+	{Name: "importPathOfName", File: "lint/graph.ergo", Line: 1564, End: 1585},
+	{Name: "edgeCtx.resolvePatternKVField", File: "lint/graph.ergo", Line: 1587, End: 1702},
+	{Name: "edgeCtx.resolveExprTypeEx", File: "lint/graph.ergo", Line: 1704, End: 1943},
+	{Name: "edgeCtx.resolveExprType", File: "lint/graph.ergo", Line: 1945, End: 1947},
+	{Name: "isTypeSub", File: "lint/graph.ergo", Line: 1949, End: 1951},
+	{Name: "isLocalFn", File: "lint/graph.ergo", Line: 1953, End: 1971},
+	{Name: "graphBuilder.emitCallEdge", File: "lint/graph.ergo", Line: 1973, End: 2075},
+	{Name: "graphBuilder.emitSelectorFieldEdge", File: "lint/graph.ergo", Line: 2077, End: 2118},
+	{Name: "graphBuilder.collectTypeLawSpans", File: "lint/graph.ergo", Line: 2126, End: 2168},
+	{Name: "declFromForPos", File: "lint/graph.ergo", Line: 2170, End: 2177},
+	{Name: "markHowExpr", File: "lint/graph.ergo", Line: 2185, End: 2215},
+	{Name: "buildSiteHow", File: "lint/graph.ergo", Line: 2217, End: 2249},
+	{Name: "graphBuilder.processDeclEdges", File: "lint/graph.ergo", Line: 2251, End: 2427},
+	{Name: "edgeKindOrder", File: "lint/graph.ergo", Line: 2429, End: 2436},
+	{Name: "siteKindOrder", File: "lint/graph.ergo", Line: 2438, End: 2445},
+	{Name: "edgeRec.compareEdgeRec", File: "lint/graph.ergo", Line: 2447, End: 2468},
+	{Name: "touchEvent.compareTouchEvent", File: "lint/graph.ergo", Line: 2478, End: 2488},
+	{Name: "atEdgeEntry.compareAtEdgeEntry", File: "lint/graph.ergo", Line: 2498, End: 2512},
+	{Name: "BuildFileIndexes", File: "lint/graph.ergo", Line: 2515, End: 2525},
+	{Name: "Input.BuildProgramGraph", File: "lint/graph.ergo", Line: 2528, End: 2530},
+	{Name: "addPreludeAliases", File: "lint/graph.ergo", Line: 2535, End: 2561},
+	{Name: "Input.BuildProgramGraphWithIndexes", File: "lint/graph.ergo", Line: 2564, End: 2989},
 	{Name: "srcSpanLenAt", File: "lint/graphlayout.ergo", Line: 17, End: 67},
 	{Name: "Input.unitFileFromNode", File: "lint/graphlayout.ergo", Line: 69, End: 86},
 	{Name: "Input.edgeSiteSpanLen1", File: "lint/graphlayout.ergo", Line: 88, End: 105},
@@ -21135,379 +21135,379 @@ var ergoInlines = [...]struct {
 	{Key: "lint/graph.ergo@1026.13", Call: 13914, Parent: ""},
 	{Key: "lint/graph.ergo@1036.11", Call: 13918, Parent: ""},
 	{Key: "lint/graph.ergo@1049.12", Call: 13923, Parent: ""},
-	{Key: "lint/graph.ergo@1074.12", Call: 13930, Parent: ""},
-	{Key: "lint/graph.ergo@1080.10", Call: 13934, Parent: ""},
-	{Key: "lint/graph.ergo@1082.11", Call: 13935, Parent: ""},
-	{Key: "lint/graph.ergo@1082.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1082.11"},
-	{Key: "lint/graph.ergo@1083.11", Call: 13936, Parent: ""},
-	{Key: "lint/graph.ergo@1092.2", Call: 13938, Parent: ""},
-	{Key: "lint/graph.ergo@1105.11", Call: 13939, Parent: ""},
-	{Key: "lint/graph.ergo@1107.14", Call: 13940, Parent: ""},
-	{Key: "lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1107.14"},
-	{Key: "lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1127.19", Call: 13945, Parent: ""},
-	{Key: "lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1127.19"},
-	{Key: "lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1128.19", Call: 13946, Parent: ""},
-	{Key: "lint/graph.ergo@1174.18", Call: 13956, Parent: ""},
-	{Key: "lint/graph.ergo@1178.16", Call: 13959, Parent: ""},
-	{Key: "lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1178.16"},
-	{Key: "lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1202.12", Call: 13965, Parent: ""},
-	{Key: "lint/graph.ergo@1204.16", Call: 13967, Parent: ""},
-	{Key: "lint/graph.ergo@1204.16>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1204.16"},
-	{Key: "lint/graph.ergo@1204.16>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1204.16"},
-	{Key: "lint/graph.ergo@1205.18", Call: 13968, Parent: ""},
-	{Key: "lint/graph.ergo@1205.18>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1205.18"},
-	{Key: "lint/graph.ergo@1205.18>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1205.18"},
-	{Key: "lint/graph.ergo@1209.14", Call: 13972, Parent: ""},
-	{Key: "lint/graph.ergo@1209.14>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1209.14"},
-	{Key: "lint/graph.ergo@1211.15", Call: 13974, Parent: ""},
-	{Key: "lint/graph.ergo@1212.20", Call: 13976, Parent: ""},
-	{Key: "lint/graph.ergo@1213.24", Call: 13977, Parent: ""},
-	{Key: "lint/graph.ergo@1215.7", Call: 13978, Parent: ""},
-	{Key: "lint/graph.ergo@1215.7>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1215.7"},
-	{Key: "lint/graph.ergo@1215.7>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1215.7"},
-	{Key: "lint/graph.ergo@1226.15", Call: 13981, Parent: ""},
-	{Key: "lint/graph.ergo@1226.15>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1226.15"},
-	{Key: "lint/graph.ergo@1228.10", Call: 13983, Parent: ""},
-	{Key: "lint/graph.ergo@1231.14", Call: 13985, Parent: ""},
-	{Key: "lint/graph.ergo@1233.18", Call: 13986, Parent: ""},
-	{Key: "lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1233.18"},
-	{Key: "lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1239.17", Call: 13989, Parent: ""},
-	{Key: "lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1239.17"},
-	{Key: "lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1268.10", Call: 13994, Parent: ""},
-	{Key: "lint/graph.ergo@1270.14", Call: 13995, Parent: ""},
-	{Key: "lint/graph.ergo@1270.14>check/expr/pkg.ergo@869.76", Call: 5834, Parent: "lint/graph.ergo@1270.14"},
-	{Key: "lint/graph.ergo@1308.11", Call: 14010, Parent: ""},
-	{Key: "lint/graph.ergo@1310.11", Call: 14012, Parent: ""},
-	{Key: "lint/graph.ergo@1314.19", Call: 14013, Parent: ""},
-	{Key: "lint/graph.ergo@1315.20", Call: 14014, Parent: ""},
-	{Key: "lint/graph.ergo@1316.15", Call: 14015, Parent: ""},
-	{Key: "lint/graph.ergo@1320.14", Call: 14019, Parent: ""},
-	{Key: "lint/graph.ergo@1324.12", Call: 14020, Parent: ""},
-	{Key: "lint/graph.ergo@1325.12", Call: 14021, Parent: ""},
-	{Key: "lint/graph.ergo@1325.12>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1325.12"},
-	{Key: "lint/graph.ergo@1325.12>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1325.12"},
-	{Key: "lint/graph.ergo@1326.50", Call: 14022, Parent: ""},
-	{Key: "lint/graph.ergo@1326.50>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1326.50"},
-	{Key: "lint/graph.ergo@1340.51", Call: 14025, Parent: ""},
-	{Key: "lint/graph.ergo@1340.51>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1340.51"},
-	{Key: "lint/graph.ergo@1355.12", Call: 14028, Parent: ""},
-	{Key: "lint/graph.ergo@1355.12>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1355.12"},
-	{Key: "lint/graph.ergo@1355.12>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1355.12"},
-	{Key: "lint/graph.ergo@1356.50", Call: 14029, Parent: ""},
-	{Key: "lint/graph.ergo@1356.50>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1356.50"},
-	{Key: "lint/graph.ergo@1359.13", Call: 14030, Parent: ""},
-	{Key: "lint/graph.ergo@1403.3", Call: 14034, Parent: ""},
-	{Key: "lint/graph.ergo@1410.18", Call: 14035, Parent: ""},
-	{Key: "lint/graph.ergo@1419.12", Call: 14039, Parent: ""},
-	{Key: "lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1419.12"},
-	{Key: "lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1427.15", Call: 14045, Parent: ""},
-	{Key: "lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1427.15"},
-	{Key: "lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1435.18", Call: 14050, Parent: ""},
-	{Key: "lint/graph.ergo@1441.12", Call: 14054, Parent: ""},
-	{Key: "lint/graph.ergo@1443.15", Call: 14055, Parent: ""},
-	{Key: "lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1443.15"},
-	{Key: "lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1446.11", Call: 14061, Parent: ""},
-	{Key: "lint/graph.ergo@1450.18", Call: 14064, Parent: ""},
-	{Key: "lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1450.18"},
-	{Key: "lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1459.16", Call: 14067, Parent: ""},
-	{Key: "lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1459.16"},
-	{Key: "lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1463.12", Call: 14073, Parent: ""},
-	{Key: "lint/graph.ergo@1467.20", Call: 14076, Parent: ""},
-	{Key: "lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1467.20"},
-	{Key: "lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1482.8", Call: 14080, Parent: ""},
-	{Key: "lint/graph.ergo@1487.17", Call: 14084, Parent: ""},
-	{Key: "lint/graph.ergo@1487.17>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1487.17"},
-	{Key: "lint/graph.ergo@1488.14", Call: 14085, Parent: ""},
-	{Key: "lint/graph.ergo@1496.14", Call: 14088, Parent: ""},
-	{Key: "lint/graph.ergo@1496.14>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1496.14"},
-	{Key: "lint/graph.ergo@1497.12", Call: 14089, Parent: ""},
-	{Key: "lint/graph.ergo@1499.13", Call: 14090, Parent: ""},
-	{Key: "lint/graph.ergo@1506.13", Call: 14094, Parent: ""},
-	{Key: "lint/graph.ergo@1522.26", Call: 14099, Parent: ""},
-	{Key: "lint/graph.ergo@1525.11", Call: 14101, Parent: ""},
-	{Key: "lint/graph.ergo@1529.13", Call: 14103, Parent: ""},
-	{Key: "lint/graph.ergo@1565.12", Call: 14112, Parent: ""},
-	{Key: "lint/graph.ergo@1565.12>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1565.12"},
-	{Key: "lint/graph.ergo@1567.13", Call: 14114, Parent: ""},
-	{Key: "lint/graph.ergo@1568.18", Call: 14116, Parent: ""},
-	{Key: "lint/graph.ergo@1569.22", Call: 14117, Parent: ""},
-	{Key: "lint/graph.ergo@1571.5", Call: 14118, Parent: ""},
-	{Key: "lint/graph.ergo@1571.5>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1571.5"},
-	{Key: "lint/graph.ergo@1571.5>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1571.5"},
-	{Key: "lint/graph.ergo@1599.8", Call: 14123, Parent: ""},
-	{Key: "lint/graph.ergo@1606.9", Call: 14126, Parent: ""},
-	{Key: "lint/graph.ergo@1611.18", Call: 14130, Parent: ""},
-	{Key: "lint/graph.ergo@1611.18>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1611.18"},
-	{Key: "lint/graph.ergo@1614.12", Call: 14133, Parent: ""},
-	{Key: "lint/graph.ergo@1623.13", Call: 14138, Parent: ""},
-	{Key: "lint/graph.ergo@1626.17", Call: 14140, Parent: ""},
-	{Key: "lint/graph.ergo@1627.38", Call: 14141, Parent: ""},
-	{Key: "lint/graph.ergo@1630.19", Call: 14143, Parent: ""},
-	{Key: "lint/graph.ergo@1634.20", Call: 14145, Parent: ""},
-	{Key: "lint/graph.ergo@1635.19", Call: 14146, Parent: ""},
-	{Key: "lint/graph.ergo@1635.19>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1635.19"},
-	{Key: "lint/graph.ergo@1635.19>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1635.19"},
-	{Key: "lint/graph.ergo@1661.28", Call: 14150, Parent: ""},
-	{Key: "lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1661.28"},
-	{Key: "lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1662.28", Call: 14151, Parent: ""},
-	{Key: "lint/graph.ergo@1678.24", Call: 14156, Parent: ""},
-	{Key: "lint/graph.ergo@1682.22", Call: 14159, Parent: ""},
-	{Key: "lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1682.22"},
-	{Key: "lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1702.15", Call: 14162, Parent: ""},
-	{Key: "lint/graph.ergo@1702.15>lint/graph.ergo@1080.10", Call: 13934, Parent: "lint/graph.ergo@1702.15"},
-	{Key: "lint/graph.ergo@1702.15>lint/graph.ergo@1082.11", Call: 13935, Parent: "lint/graph.ergo@1702.15"},
-	{Key: "lint/graph.ergo@1702.15>lint/graph.ergo@1082.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1702.15>lint/graph.ergo@1082.11"},
-	{Key: "lint/graph.ergo@1702.15>lint/graph.ergo@1083.11", Call: 13936, Parent: "lint/graph.ergo@1702.15"},
-	{Key: "lint/graph.ergo@1702.15>lint/graph.ergo@1092.2", Call: 13938, Parent: "lint/graph.ergo@1702.15"},
-	{Key: "lint/graph.ergo@1713.10", Call: 14166, Parent: ""},
-	{Key: "lint/graph.ergo@1724.12", Call: 14173, Parent: ""},
-	{Key: "lint/graph.ergo@1730.16", Call: 14178, Parent: ""},
-	{Key: "lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1730.16"},
-	{Key: "lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1737.12", Call: 14182, Parent: ""},
-	{Key: "lint/graph.ergo@1739.9", Call: 14184, Parent: ""},
-	{Key: "lint/graph.ergo@1742.15", Call: 14186, Parent: ""},
-	{Key: "lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1742.15"},
-	{Key: "lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1752.12", Call: 14191, Parent: ""},
-	{Key: "lint/graph.ergo@1754.9", Call: 14193, Parent: ""},
-	{Key: "lint/graph.ergo@1757.13", Call: 14195, Parent: ""},
-	{Key: "lint/graph.ergo@1759.15", Call: 14196, Parent: ""},
-	{Key: "lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1759.15"},
-	{Key: "lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1765.15", Call: 14200, Parent: ""},
-	{Key: "lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1765.15"},
-	{Key: "lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2"},
-	{Key: "lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@1778.12", Call: 14207, Parent: ""},
-	{Key: "lint/graph.ergo@1779.17", Call: 14208, Parent: ""},
-	{Key: "lint/graph.ergo@1779.17>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1779.17"},
-	{Key: "lint/graph.ergo@1779.17>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1779.17"},
-	{Key: "lint/graph.ergo@1781.9", Call: 14210, Parent: ""},
-	{Key: "lint/graph.ergo@1792.12", Call: 14214, Parent: ""},
-	{Key: "lint/graph.ergo@1792.12>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1792.12"},
-	{Key: "lint/graph.ergo@1795.13", Call: 14215, Parent: ""},
-	{Key: "lint/graph.ergo@1803.10", Call: 14217, Parent: ""},
-	{Key: "lint/graph.ergo@1809.20", Call: 14223, Parent: ""},
-	{Key: "lint/graph.ergo@1809.20>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1809.20"},
-	{Key: "lint/graph.ergo@1810.20", Call: 14224, Parent: ""},
-	{Key: "lint/graph.ergo@1810.20>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1810.20"},
-	{Key: "lint/graph.ergo@1811.20", Call: 14225, Parent: ""},
-	{Key: "lint/graph.ergo@1813.16", Call: 14226, Parent: ""},
-	{Key: "lint/graph.ergo@1815.13", Call: 14228, Parent: ""},
-	{Key: "lint/graph.ergo@1818.17", Call: 14230, Parent: ""},
-	{Key: "lint/graph.ergo@1819.26", Call: 14231, Parent: ""},
-	{Key: "lint/graph.ergo@1827.20", Call: 14232, Parent: ""},
-	{Key: "lint/graph.ergo@1833.20", Call: 14235, Parent: ""},
-	{Key: "lint/graph.ergo@1839.19", Call: 14238, Parent: ""},
-	{Key: "lint/graph.ergo@1847.27", Call: 14243, Parent: ""},
-	{Key: "lint/graph.ergo@1859.16", Call: 14245, Parent: ""},
-	{Key: "lint/graph.ergo@1861.14", Call: 14247, Parent: ""},
-	{Key: "lint/graph.ergo@1868.16", Call: 14249, Parent: ""},
-	{Key: "lint/graph.ergo@1870.24", Call: 14251, Parent: ""},
-	{Key: "lint/graph.ergo@1870.24>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1870.24"},
-	{Key: "lint/graph.ergo@1870.24>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1870.24"},
-	{Key: "lint/graph.ergo@1871.14", Call: 14252, Parent: ""},
-	{Key: "lint/graph.ergo@1876.23", Call: 14256, Parent: ""},
-	{Key: "lint/graph.ergo@1876.23>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1876.23"},
-	{Key: "lint/graph.ergo@1888.16", Call: 14260, Parent: ""},
-	{Key: "lint/graph.ergo@1890.17", Call: 14262, Parent: ""},
-	{Key: "lint/graph.ergo@1890.17>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1890.17"},
-	{Key: "lint/graph.ergo@1892.18", Call: 14264, Parent: ""},
-	{Key: "lint/graph.ergo@1894.26", Call: 14266, Parent: ""},
-	{Key: "lint/graph.ergo@1894.26>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1894.26"},
-	{Key: "lint/graph.ergo@1915.16", Call: 14272, Parent: ""},
-	{Key: "lint/graph.ergo@1924.13", Call: 14276, Parent: ""},
-	{Key: "lint/graph.ergo@1961.15", Call: 14285, Parent: ""},
-	{Key: "lint/graph.ergo@1961.15>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1961.15"},
-	{Key: "lint/graph.ergo@1962.11", Call: 14286, Parent: ""},
-	{Key: "lint/graph.ergo@1962.11>check/expr/pkg.ergo@869.76", Call: 5834, Parent: "lint/graph.ergo@1962.11"},
-	{Key: "lint/graph.ergo@1986.14", Call: 14288, Parent: ""},
-	{Key: "lint/graph.ergo@1986.14>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1986.14"},
-	{Key: "lint/graph.ergo@1987.11", Call: 14289, Parent: ""},
-	{Key: "lint/graph.ergo@1988.11", Call: 14290, Parent: ""},
-	{Key: "lint/graph.ergo@1988.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1988.11"},
-	{Key: "lint/graph.ergo@1989.11", Call: 14291, Parent: ""},
-	{Key: "lint/graph.ergo@1991.11", Call: 14293, Parent: ""},
-	{Key: "lint/graph.ergo@1997.11", Call: 14295, Parent: ""},
-	{Key: "lint/graph.ergo@1999.9", Call: 14298, Parent: ""},
-	{Key: "lint/graph.ergo@2002.14", Call: 14299, Parent: ""},
-	{Key: "lint/graph.ergo@2021.17", Call: 14306, Parent: ""},
-	{Key: "lint/graph.ergo@2021.17>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@2021.17"},
-	{Key: "lint/graph.ergo@2022.17", Call: 14307, Parent: ""},
-	{Key: "lint/graph.ergo@2035.15", Call: 14313, Parent: ""},
-	{Key: "lint/graph.ergo@2045.14", Call: 14317, Parent: ""},
-	{Key: "lint/graph.ergo@2046.17", Call: 14318, Parent: ""},
-	{Key: "lint/graph.ergo@2046.17>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@2046.17"},
-	{Key: "lint/graph.ergo@2046.17>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@2046.17"},
-	{Key: "lint/graph.ergo@2048.17", Call: 14322, Parent: ""},
-	{Key: "lint/graph.ergo@2048.17>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@2048.17"},
-	{Key: "lint/graph.ergo@2049.17", Call: 14323, Parent: ""},
-	{Key: "lint/graph.ergo@2056.11", Call: 14327, Parent: ""},
-	{Key: "lint/graph.ergo@2060.16", Call: 14329, Parent: ""},
-	{Key: "lint/graph.ergo@2091.16", Call: 14331, Parent: ""},
-	{Key: "lint/graph.ergo@2091.16>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2091.16"},
-	{Key: "lint/graph.ergo@2092.11", Call: 14332, Parent: ""},
-	{Key: "lint/graph.ergo@2093.11", Call: 14333, Parent: ""},
-	{Key: "lint/graph.ergo@2093.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@2093.11"},
-	{Key: "lint/graph.ergo@2103.8", Call: 14335, Parent: ""},
-	{Key: "lint/graph.ergo@2126.18", Call: 14343, Parent: ""},
-	{Key: "lint/graph.ergo@2132.18", Call: 14344, Parent: ""},
-	{Key: "lint/graph.ergo@2132.18>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@2132.18"},
-	{Key: "lint/graph.ergo@2132.18>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@2132.18"},
-	{Key: "lint/graph.ergo@2133.11", Call: 14345, Parent: ""},
-	{Key: "lint/graph.ergo@2136.12", Call: 14346, Parent: ""},
-	{Key: "lint/graph.ergo@2138.14", Call: 14348, Parent: ""},
-	{Key: "lint/graph.ergo@2138.14>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2138.14"},
-	{Key: "lint/graph.ergo@2150.12", Call: 14355, Parent: ""},
-	{Key: "lint/graph.ergo@2152.14", Call: 14357, Parent: ""},
-	{Key: "lint/graph.ergo@2152.14>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2152.14"},
-	{Key: "lint/graph.ergo@2185.11", Call: 14364, Parent: ""},
-	{Key: "lint/graph.ergo@2200.13", Call: 14369, Parent: ""},
-	{Key: "lint/graph.ergo@2205.13", Call: 14371, Parent: ""},
-	{Key: "lint/graph.ergo@2216.20", Call: 14374, Parent: ""},
-	{Key: "lint/graph.ergo@2218.11", Call: 14375, Parent: ""},
-	{Key: "lint/graph.ergo@2218.11>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2218.11"},
-	{Key: "lint/graph.ergo@2219.11", Call: 14376, Parent: ""},
-	{Key: "lint/graph.ergo@2221.13", Call: 14377, Parent: ""},
-	{Key: "lint/graph.ergo@2226.13", Call: 14381, Parent: ""},
-	{Key: "lint/graph.ergo@2231.13", Call: 14385, Parent: ""},
-	{Key: "lint/graph.ergo@2236.13", Call: 14389, Parent: ""},
-	{Key: "lint/graph.ergo@2268.14", Call: 14394, Parent: ""},
-	{Key: "lint/graph.ergo@2270.27", Call: 14396, Parent: ""},
-	{Key: "lint/graph.ergo@2271.26", Call: 14397, Parent: ""},
-	{Key: "lint/graph.ergo@2286.17", Call: 14399, Parent: ""},
-	{Key: "lint/graph.ergo@2286.17>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2286.17"},
-	{Key: "lint/graph.ergo@2294.10", Call: 14407, Parent: ""},
-	{Key: "lint/graph.ergo@2300.13", Call: 14409, Parent: ""},
-	{Key: "lint/graph.ergo@2301.13", Call: 14411, Parent: ""},
-	{Key: "lint/graph.ergo@2303.11", Call: 14413, Parent: ""},
-	{Key: "lint/graph.ergo@2305.15", Call: 14414, Parent: ""},
-	{Key: "lint/graph.ergo@2306.23", Call: 14415, Parent: ""},
-	{Key: "lint/graph.ergo@2308.16", Call: 14416, Parent: ""},
-	{Key: "lint/graph.ergo@2310.16", Call: 14417, Parent: ""},
-	{Key: "lint/graph.ergo@2312.17", Call: 14419, Parent: ""},
-	{Key: "lint/graph.ergo@2315.12", Call: 14420, Parent: ""},
-	{Key: "lint/graph.ergo@2332.16", Call: 14424, Parent: ""},
-	{Key: "lint/graph.ergo@2332.16>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2332.16"},
-	{Key: "lint/graph.ergo@2335.14", Call: 14428, Parent: ""},
-	{Key: "lint/graph.ergo@2337.14", Call: 14430, Parent: ""},
-	{Key: "lint/graph.ergo@2340.15", Call: 14432, Parent: ""},
-	{Key: "lint/graph.ergo@2341.19", Call: 14433, Parent: ""},
-	{Key: "lint/graph.ergo@2346.17", Call: 14435, Parent: ""},
-	{Key: "lint/graph.ergo@2358.17", Call: 14437, Parent: ""},
-	{Key: "lint/graph.ergo@2358.17>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2358.17"},
-	{Key: "lint/graph.ergo@2361.15", Call: 14440, Parent: ""},
-	{Key: "lint/graph.ergo@2394.18", Call: 14446, Parent: ""},
-	{Key: "lint/graph.ergo@2394.18>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2394.18"},
-	{Key: "lint/graph.ergo@2400.18", Call: 14450, Parent: ""},
-	{Key: "lint/graph.ergo@2400.18>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2400.18"},
-	{Key: "lint/graph.ergo@2401.13", Call: 14451, Parent: ""},
-	{Key: "lint/graph.ergo@2403.10", Call: 14454, Parent: ""},
-	{Key: "lint/graph.ergo@2408.16", Call: 14458, Parent: ""},
-	{Key: "lint/graph.ergo@2408.16>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2408.16"},
-	{Key: "lint/graph.ergo@2410.17", Call: 14460, Parent: ""},
-	{Key: "lint/graph.ergo@2445.11", Call: 14467, Parent: ""},
-	{Key: "lint/graph.ergo@2450.10", Call: 14470, Parent: ""},
-	{Key: "lint/graph.ergo@2453.10", Call: 14471, Parent: ""},
-	{Key: "lint/graph.ergo@2455.11", Call: 14472, Parent: ""},
-	{Key: "lint/graph.ergo@2462.10", Call: 14475, Parent: ""},
-	{Key: "lint/graph.ergo@2464.2", Call: 14476, Parent: ""},
-	{Key: "lint/graph.ergo@2476.11", Call: 14477, Parent: ""},
-	{Key: "lint/graph.ergo@2480.11", Call: 14478, Parent: ""},
-	{Key: "lint/graph.ergo@2484.2", Call: 14479, Parent: ""},
-	{Key: "lint/graph.ergo@2496.11", Call: 14480, Parent: ""},
-	{Key: "lint/graph.ergo@2500.11", Call: 14481, Parent: ""},
-	{Key: "lint/graph.ergo@2504.11", Call: 14482, Parent: ""},
-	{Key: "lint/graph.ergo@2508.2", Call: 14483, Parent: ""},
-	{Key: "lint/graph.ergo@2513.16", Call: 14484, Parent: ""},
-	{Key: "lint/graph.ergo@2515.17", Call: 14486, Parent: ""},
-	{Key: "lint/graph.ergo@2537.11", Call: 14493, Parent: ""},
-	{Key: "lint/graph.ergo@2539.11", Call: 14496, Parent: ""},
-	{Key: "lint/graph.ergo@2539.11>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2539.11"},
-	{Key: "lint/graph.ergo@2564.12", Call: 14509, Parent: ""},
-	{Key: "lint/graph.ergo@2577.12", Call: 14511, Parent: ""},
-	{Key: "lint/graph.ergo@2583.23", Call: 14514, Parent: ""},
-	{Key: "lint/graph.ergo@2584.23", Call: 14516, Parent: ""},
-	{Key: "lint/graph.ergo@2585.23", Call: 14518, Parent: ""},
-	{Key: "lint/graph.ergo@2586.22", Call: 14520, Parent: ""},
-	{Key: "lint/graph.ergo@2587.21", Call: 14522, Parent: ""},
-	{Key: "lint/graph.ergo@2588.26", Call: 14524, Parent: ""},
-	{Key: "lint/graph.ergo@2589.26", Call: 14526, Parent: ""},
-	{Key: "lint/graph.ergo@2594.27", Call: 14528, Parent: ""},
-	{Key: "lint/graph.ergo@2597.15", Call: 14530, Parent: ""},
-	{Key: "lint/graph.ergo@2634.18", Call: 14547, Parent: ""},
-	{Key: "lint/graph.ergo@2634.18>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@2634.18"},
-	{Key: "lint/graph.ergo@2634.18>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@2634.18"},
-	{Key: "lint/graph.ergo@2645.23", Call: 14548, Parent: ""},
-	{Key: "lint/graph.ergo@2661.23", Call: 14557, Parent: ""},
-	{Key: "lint/graph.ergo@2703.15", Call: 14563, Parent: ""},
-	{Key: "lint/graph.ergo@2716.14", Call: 14564, Parent: ""},
-	{Key: "lint/graph.ergo@2717.14", Call: 14566, Parent: ""},
-	{Key: "lint/graph.ergo@2718.27", Call: 14567, Parent: ""},
-	{Key: "lint/graph.ergo@2735.22", Call: 14572, Parent: ""},
-	{Key: "lint/graph.ergo@2738.12", Call: 14574, Parent: ""},
-	{Key: "lint/graph.ergo@2741.16", Call: 14575, Parent: ""},
-	{Key: "lint/graph.ergo@2747.26", Call: 14576, Parent: ""},
-	{Key: "lint/graph.ergo@2781.22", Call: 14581, Parent: ""},
-	{Key: "lint/graph.ergo@2782.23", Call: 14582, Parent: ""},
-	{Key: "lint/graph.ergo@2783.26", Call: 14583, Parent: ""},
-	{Key: "lint/graph.ergo@2806.28", Call: 14594, Parent: ""},
-	{Key: "lint/graph.ergo@2811.23", Call: 14595, Parent: ""},
-	{Key: "lint/graph.ergo@2812.22", Call: 14596, Parent: ""},
-	{Key: "lint/graph.ergo@2813.23", Call: 14597, Parent: ""},
-	{Key: "lint/graph.ergo@2814.22", Call: 14598, Parent: ""},
-	{Key: "lint/graph.ergo@2824.21", Call: 14605, Parent: ""},
-	{Key: "lint/graph.ergo@2825.21", Call: 14606, Parent: ""},
-	{Key: "lint/graph.ergo@2826.20", Call: 14607, Parent: ""},
-	{Key: "lint/graph.ergo@2827.21", Call: 14608, Parent: ""},
-	{Key: "lint/graph.ergo@2828.20", Call: 14609, Parent: ""},
-	{Key: "lint/graph.ergo@2830.21", Call: 14611, Parent: ""},
-	{Key: "lint/graph.ergo@2831.23", Call: 14612, Parent: ""},
-	{Key: "lint/graph.ergo@2857.24", Call: 14618, Parent: ""},
-	{Key: "lint/graph.ergo@2858.22", Call: 14619, Parent: ""},
-	{Key: "lint/graph.ergo@2863.21", Call: 14620, Parent: ""},
-	{Key: "lint/graph.ergo@2864.23", Call: 14621, Parent: ""},
-	{Key: "lint/graph.ergo@2869.22", Call: 14622, Parent: ""},
-	{Key: "lint/graph.ergo@2870.20", Call: 14623, Parent: ""},
-	{Key: "lint/graph.ergo@2872.25", Call: 14624, Parent: ""},
-	{Key: "lint/graph.ergo@2873.23", Call: 14625, Parent: ""},
-	{Key: "lint/graph.ergo@2874.21", Call: 14627, Parent: ""},
+	{Key: "lint/graph.ergo@1077.12", Call: 13930, Parent: ""},
+	{Key: "lint/graph.ergo@1083.10", Call: 13934, Parent: ""},
+	{Key: "lint/graph.ergo@1085.11", Call: 13935, Parent: ""},
+	{Key: "lint/graph.ergo@1085.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1085.11"},
+	{Key: "lint/graph.ergo@1086.11", Call: 13936, Parent: ""},
+	{Key: "lint/graph.ergo@1095.2", Call: 13938, Parent: ""},
+	{Key: "lint/graph.ergo@1108.11", Call: 13939, Parent: ""},
+	{Key: "lint/graph.ergo@1110.14", Call: 13940, Parent: ""},
+	{Key: "lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1110.14"},
+	{Key: "lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1130.19", Call: 13945, Parent: ""},
+	{Key: "lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1130.19"},
+	{Key: "lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1131.19", Call: 13946, Parent: ""},
+	{Key: "lint/graph.ergo@1177.18", Call: 13956, Parent: ""},
+	{Key: "lint/graph.ergo@1181.16", Call: 13959, Parent: ""},
+	{Key: "lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1181.16"},
+	{Key: "lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1205.12", Call: 13965, Parent: ""},
+	{Key: "lint/graph.ergo@1207.16", Call: 13967, Parent: ""},
+	{Key: "lint/graph.ergo@1207.16>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1207.16"},
+	{Key: "lint/graph.ergo@1207.16>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1207.16"},
+	{Key: "lint/graph.ergo@1208.18", Call: 13968, Parent: ""},
+	{Key: "lint/graph.ergo@1208.18>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1208.18"},
+	{Key: "lint/graph.ergo@1208.18>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1208.18"},
+	{Key: "lint/graph.ergo@1212.14", Call: 13972, Parent: ""},
+	{Key: "lint/graph.ergo@1212.14>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1212.14"},
+	{Key: "lint/graph.ergo@1214.15", Call: 13974, Parent: ""},
+	{Key: "lint/graph.ergo@1215.20", Call: 13976, Parent: ""},
+	{Key: "lint/graph.ergo@1216.24", Call: 13977, Parent: ""},
+	{Key: "lint/graph.ergo@1218.7", Call: 13978, Parent: ""},
+	{Key: "lint/graph.ergo@1218.7>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1218.7"},
+	{Key: "lint/graph.ergo@1218.7>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1218.7"},
+	{Key: "lint/graph.ergo@1229.15", Call: 13981, Parent: ""},
+	{Key: "lint/graph.ergo@1229.15>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1229.15"},
+	{Key: "lint/graph.ergo@1231.10", Call: 13983, Parent: ""},
+	{Key: "lint/graph.ergo@1234.14", Call: 13985, Parent: ""},
+	{Key: "lint/graph.ergo@1236.18", Call: 13986, Parent: ""},
+	{Key: "lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1236.18"},
+	{Key: "lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1242.17", Call: 13989, Parent: ""},
+	{Key: "lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1242.17"},
+	{Key: "lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1271.10", Call: 13994, Parent: ""},
+	{Key: "lint/graph.ergo@1273.14", Call: 13995, Parent: ""},
+	{Key: "lint/graph.ergo@1273.14>check/expr/pkg.ergo@869.76", Call: 5834, Parent: "lint/graph.ergo@1273.14"},
+	{Key: "lint/graph.ergo@1311.11", Call: 14010, Parent: ""},
+	{Key: "lint/graph.ergo@1313.11", Call: 14012, Parent: ""},
+	{Key: "lint/graph.ergo@1317.19", Call: 14013, Parent: ""},
+	{Key: "lint/graph.ergo@1318.20", Call: 14014, Parent: ""},
+	{Key: "lint/graph.ergo@1319.15", Call: 14015, Parent: ""},
+	{Key: "lint/graph.ergo@1323.14", Call: 14019, Parent: ""},
+	{Key: "lint/graph.ergo@1327.12", Call: 14020, Parent: ""},
+	{Key: "lint/graph.ergo@1328.12", Call: 14021, Parent: ""},
+	{Key: "lint/graph.ergo@1328.12>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1328.12"},
+	{Key: "lint/graph.ergo@1328.12>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1328.12"},
+	{Key: "lint/graph.ergo@1329.50", Call: 14022, Parent: ""},
+	{Key: "lint/graph.ergo@1329.50>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1329.50"},
+	{Key: "lint/graph.ergo@1343.51", Call: 14025, Parent: ""},
+	{Key: "lint/graph.ergo@1343.51>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1343.51"},
+	{Key: "lint/graph.ergo@1358.12", Call: 14028, Parent: ""},
+	{Key: "lint/graph.ergo@1358.12>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1358.12"},
+	{Key: "lint/graph.ergo@1358.12>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1358.12"},
+	{Key: "lint/graph.ergo@1359.50", Call: 14029, Parent: ""},
+	{Key: "lint/graph.ergo@1359.50>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1359.50"},
+	{Key: "lint/graph.ergo@1362.13", Call: 14030, Parent: ""},
+	{Key: "lint/graph.ergo@1406.3", Call: 14034, Parent: ""},
+	{Key: "lint/graph.ergo@1413.18", Call: 14035, Parent: ""},
+	{Key: "lint/graph.ergo@1422.12", Call: 14039, Parent: ""},
+	{Key: "lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1422.12"},
+	{Key: "lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1430.15", Call: 14045, Parent: ""},
+	{Key: "lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1430.15"},
+	{Key: "lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1438.18", Call: 14050, Parent: ""},
+	{Key: "lint/graph.ergo@1444.12", Call: 14054, Parent: ""},
+	{Key: "lint/graph.ergo@1446.15", Call: 14055, Parent: ""},
+	{Key: "lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1446.15"},
+	{Key: "lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1449.11", Call: 14061, Parent: ""},
+	{Key: "lint/graph.ergo@1453.18", Call: 14064, Parent: ""},
+	{Key: "lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1453.18"},
+	{Key: "lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1462.16", Call: 14067, Parent: ""},
+	{Key: "lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1462.16"},
+	{Key: "lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1466.12", Call: 14073, Parent: ""},
+	{Key: "lint/graph.ergo@1470.20", Call: 14076, Parent: ""},
+	{Key: "lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1470.20"},
+	{Key: "lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1485.8", Call: 14080, Parent: ""},
+	{Key: "lint/graph.ergo@1490.17", Call: 14084, Parent: ""},
+	{Key: "lint/graph.ergo@1490.17>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1490.17"},
+	{Key: "lint/graph.ergo@1491.14", Call: 14085, Parent: ""},
+	{Key: "lint/graph.ergo@1499.14", Call: 14088, Parent: ""},
+	{Key: "lint/graph.ergo@1499.14>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1499.14"},
+	{Key: "lint/graph.ergo@1500.12", Call: 14089, Parent: ""},
+	{Key: "lint/graph.ergo@1502.13", Call: 14090, Parent: ""},
+	{Key: "lint/graph.ergo@1509.13", Call: 14094, Parent: ""},
+	{Key: "lint/graph.ergo@1525.26", Call: 14099, Parent: ""},
+	{Key: "lint/graph.ergo@1528.11", Call: 14101, Parent: ""},
+	{Key: "lint/graph.ergo@1532.13", Call: 14103, Parent: ""},
+	{Key: "lint/graph.ergo@1568.12", Call: 14112, Parent: ""},
+	{Key: "lint/graph.ergo@1568.12>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1568.12"},
+	{Key: "lint/graph.ergo@1570.13", Call: 14114, Parent: ""},
+	{Key: "lint/graph.ergo@1571.18", Call: 14116, Parent: ""},
+	{Key: "lint/graph.ergo@1572.22", Call: 14117, Parent: ""},
+	{Key: "lint/graph.ergo@1574.5", Call: 14118, Parent: ""},
+	{Key: "lint/graph.ergo@1574.5>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1574.5"},
+	{Key: "lint/graph.ergo@1574.5>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1574.5"},
+	{Key: "lint/graph.ergo@1602.8", Call: 14123, Parent: ""},
+	{Key: "lint/graph.ergo@1609.9", Call: 14126, Parent: ""},
+	{Key: "lint/graph.ergo@1614.18", Call: 14130, Parent: ""},
+	{Key: "lint/graph.ergo@1614.18>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1614.18"},
+	{Key: "lint/graph.ergo@1617.12", Call: 14133, Parent: ""},
+	{Key: "lint/graph.ergo@1626.13", Call: 14138, Parent: ""},
+	{Key: "lint/graph.ergo@1629.17", Call: 14140, Parent: ""},
+	{Key: "lint/graph.ergo@1630.38", Call: 14141, Parent: ""},
+	{Key: "lint/graph.ergo@1633.19", Call: 14143, Parent: ""},
+	{Key: "lint/graph.ergo@1637.20", Call: 14145, Parent: ""},
+	{Key: "lint/graph.ergo@1638.19", Call: 14146, Parent: ""},
+	{Key: "lint/graph.ergo@1638.19>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1638.19"},
+	{Key: "lint/graph.ergo@1638.19>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1638.19"},
+	{Key: "lint/graph.ergo@1664.28", Call: 14150, Parent: ""},
+	{Key: "lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1664.28"},
+	{Key: "lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1665.28", Call: 14151, Parent: ""},
+	{Key: "lint/graph.ergo@1681.24", Call: 14156, Parent: ""},
+	{Key: "lint/graph.ergo@1685.22", Call: 14159, Parent: ""},
+	{Key: "lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1685.22"},
+	{Key: "lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1705.15", Call: 14162, Parent: ""},
+	{Key: "lint/graph.ergo@1705.15>lint/graph.ergo@1083.10", Call: 13934, Parent: "lint/graph.ergo@1705.15"},
+	{Key: "lint/graph.ergo@1705.15>lint/graph.ergo@1085.11", Call: 13935, Parent: "lint/graph.ergo@1705.15"},
+	{Key: "lint/graph.ergo@1705.15>lint/graph.ergo@1085.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1705.15>lint/graph.ergo@1085.11"},
+	{Key: "lint/graph.ergo@1705.15>lint/graph.ergo@1086.11", Call: 13936, Parent: "lint/graph.ergo@1705.15"},
+	{Key: "lint/graph.ergo@1705.15>lint/graph.ergo@1095.2", Call: 13938, Parent: "lint/graph.ergo@1705.15"},
+	{Key: "lint/graph.ergo@1716.10", Call: 14166, Parent: ""},
+	{Key: "lint/graph.ergo@1727.12", Call: 14173, Parent: ""},
+	{Key: "lint/graph.ergo@1733.16", Call: 14178, Parent: ""},
+	{Key: "lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1733.16"},
+	{Key: "lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1740.12", Call: 14182, Parent: ""},
+	{Key: "lint/graph.ergo@1742.9", Call: 14184, Parent: ""},
+	{Key: "lint/graph.ergo@1745.15", Call: 14186, Parent: ""},
+	{Key: "lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1745.15"},
+	{Key: "lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1755.12", Call: 14191, Parent: ""},
+	{Key: "lint/graph.ergo@1757.9", Call: 14193, Parent: ""},
+	{Key: "lint/graph.ergo@1760.13", Call: 14195, Parent: ""},
+	{Key: "lint/graph.ergo@1762.15", Call: 14196, Parent: ""},
+	{Key: "lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1762.15"},
+	{Key: "lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1768.15", Call: 14200, Parent: ""},
+	{Key: "lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@1768.15"},
+	{Key: "lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2"},
+	{Key: "lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "lint/graph.ergo@1781.12", Call: 14207, Parent: ""},
+	{Key: "lint/graph.ergo@1782.17", Call: 14208, Parent: ""},
+	{Key: "lint/graph.ergo@1782.17>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1782.17"},
+	{Key: "lint/graph.ergo@1782.17>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1782.17"},
+	{Key: "lint/graph.ergo@1784.9", Call: 14210, Parent: ""},
+	{Key: "lint/graph.ergo@1795.12", Call: 14214, Parent: ""},
+	{Key: "lint/graph.ergo@1795.12>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1795.12"},
+	{Key: "lint/graph.ergo@1798.13", Call: 14215, Parent: ""},
+	{Key: "lint/graph.ergo@1806.10", Call: 14217, Parent: ""},
+	{Key: "lint/graph.ergo@1812.20", Call: 14223, Parent: ""},
+	{Key: "lint/graph.ergo@1812.20>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1812.20"},
+	{Key: "lint/graph.ergo@1813.20", Call: 14224, Parent: ""},
+	{Key: "lint/graph.ergo@1813.20>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1813.20"},
+	{Key: "lint/graph.ergo@1814.20", Call: 14225, Parent: ""},
+	{Key: "lint/graph.ergo@1816.16", Call: 14226, Parent: ""},
+	{Key: "lint/graph.ergo@1818.13", Call: 14228, Parent: ""},
+	{Key: "lint/graph.ergo@1821.17", Call: 14230, Parent: ""},
+	{Key: "lint/graph.ergo@1822.26", Call: 14231, Parent: ""},
+	{Key: "lint/graph.ergo@1830.20", Call: 14232, Parent: ""},
+	{Key: "lint/graph.ergo@1836.20", Call: 14235, Parent: ""},
+	{Key: "lint/graph.ergo@1842.19", Call: 14238, Parent: ""},
+	{Key: "lint/graph.ergo@1850.27", Call: 14243, Parent: ""},
+	{Key: "lint/graph.ergo@1862.16", Call: 14245, Parent: ""},
+	{Key: "lint/graph.ergo@1864.14", Call: 14247, Parent: ""},
+	{Key: "lint/graph.ergo@1871.16", Call: 14249, Parent: ""},
+	{Key: "lint/graph.ergo@1873.24", Call: 14251, Parent: ""},
+	{Key: "lint/graph.ergo@1873.24>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1873.24"},
+	{Key: "lint/graph.ergo@1873.24>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@1873.24"},
+	{Key: "lint/graph.ergo@1874.14", Call: 14252, Parent: ""},
+	{Key: "lint/graph.ergo@1879.23", Call: 14256, Parent: ""},
+	{Key: "lint/graph.ergo@1879.23>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1879.23"},
+	{Key: "lint/graph.ergo@1891.16", Call: 14260, Parent: ""},
+	{Key: "lint/graph.ergo@1893.17", Call: 14262, Parent: ""},
+	{Key: "lint/graph.ergo@1893.17>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@1893.17"},
+	{Key: "lint/graph.ergo@1895.18", Call: 14264, Parent: ""},
+	{Key: "lint/graph.ergo@1897.26", Call: 14266, Parent: ""},
+	{Key: "lint/graph.ergo@1897.26>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@1897.26"},
+	{Key: "lint/graph.ergo@1918.16", Call: 14272, Parent: ""},
+	{Key: "lint/graph.ergo@1927.13", Call: 14276, Parent: ""},
+	{Key: "lint/graph.ergo@1964.15", Call: 14285, Parent: ""},
+	{Key: "lint/graph.ergo@1964.15>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1964.15"},
+	{Key: "lint/graph.ergo@1965.11", Call: 14286, Parent: ""},
+	{Key: "lint/graph.ergo@1965.11>check/expr/pkg.ergo@869.76", Call: 5834, Parent: "lint/graph.ergo@1965.11"},
+	{Key: "lint/graph.ergo@1989.14", Call: 14288, Parent: ""},
+	{Key: "lint/graph.ergo@1989.14>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@1989.14"},
+	{Key: "lint/graph.ergo@1990.11", Call: 14289, Parent: ""},
+	{Key: "lint/graph.ergo@1991.11", Call: 14290, Parent: ""},
+	{Key: "lint/graph.ergo@1991.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@1991.11"},
+	{Key: "lint/graph.ergo@1992.11", Call: 14291, Parent: ""},
+	{Key: "lint/graph.ergo@1994.11", Call: 14293, Parent: ""},
+	{Key: "lint/graph.ergo@2000.11", Call: 14295, Parent: ""},
+	{Key: "lint/graph.ergo@2002.9", Call: 14298, Parent: ""},
+	{Key: "lint/graph.ergo@2005.14", Call: 14299, Parent: ""},
+	{Key: "lint/graph.ergo@2024.17", Call: 14306, Parent: ""},
+	{Key: "lint/graph.ergo@2024.17>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@2024.17"},
+	{Key: "lint/graph.ergo@2025.17", Call: 14307, Parent: ""},
+	{Key: "lint/graph.ergo@2038.15", Call: 14313, Parent: ""},
+	{Key: "lint/graph.ergo@2048.14", Call: 14317, Parent: ""},
+	{Key: "lint/graph.ergo@2049.17", Call: 14318, Parent: ""},
+	{Key: "lint/graph.ergo@2049.17>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@2049.17"},
+	{Key: "lint/graph.ergo@2049.17>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@2049.17"},
+	{Key: "lint/graph.ergo@2051.17", Call: 14322, Parent: ""},
+	{Key: "lint/graph.ergo@2051.17>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@2051.17"},
+	{Key: "lint/graph.ergo@2052.17", Call: 14323, Parent: ""},
+	{Key: "lint/graph.ergo@2059.11", Call: 14327, Parent: ""},
+	{Key: "lint/graph.ergo@2063.16", Call: 14329, Parent: ""},
+	{Key: "lint/graph.ergo@2094.16", Call: 14331, Parent: ""},
+	{Key: "lint/graph.ergo@2094.16>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2094.16"},
+	{Key: "lint/graph.ergo@2095.11", Call: 14332, Parent: ""},
+	{Key: "lint/graph.ergo@2096.11", Call: 14333, Parent: ""},
+	{Key: "lint/graph.ergo@2096.11>check/bind/parents.ergo@31.2", Call: 774, Parent: "lint/graph.ergo@2096.11"},
+	{Key: "lint/graph.ergo@2106.8", Call: 14335, Parent: ""},
+	{Key: "lint/graph.ergo@2129.18", Call: 14343, Parent: ""},
+	{Key: "lint/graph.ergo@2135.18", Call: 14344, Parent: ""},
+	{Key: "lint/graph.ergo@2135.18>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@2135.18"},
+	{Key: "lint/graph.ergo@2135.18>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@2135.18"},
+	{Key: "lint/graph.ergo@2136.11", Call: 14345, Parent: ""},
+	{Key: "lint/graph.ergo@2139.12", Call: 14346, Parent: ""},
+	{Key: "lint/graph.ergo@2141.14", Call: 14348, Parent: ""},
+	{Key: "lint/graph.ergo@2141.14>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2141.14"},
+	{Key: "lint/graph.ergo@2153.12", Call: 14355, Parent: ""},
+	{Key: "lint/graph.ergo@2155.14", Call: 14357, Parent: ""},
+	{Key: "lint/graph.ergo@2155.14>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2155.14"},
+	{Key: "lint/graph.ergo@2188.11", Call: 14364, Parent: ""},
+	{Key: "lint/graph.ergo@2203.13", Call: 14369, Parent: ""},
+	{Key: "lint/graph.ergo@2208.13", Call: 14371, Parent: ""},
+	{Key: "lint/graph.ergo@2219.20", Call: 14374, Parent: ""},
+	{Key: "lint/graph.ergo@2221.11", Call: 14375, Parent: ""},
+	{Key: "lint/graph.ergo@2221.11>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2221.11"},
+	{Key: "lint/graph.ergo@2222.11", Call: 14376, Parent: ""},
+	{Key: "lint/graph.ergo@2224.13", Call: 14377, Parent: ""},
+	{Key: "lint/graph.ergo@2229.13", Call: 14381, Parent: ""},
+	{Key: "lint/graph.ergo@2234.13", Call: 14385, Parent: ""},
+	{Key: "lint/graph.ergo@2239.13", Call: 14389, Parent: ""},
+	{Key: "lint/graph.ergo@2271.14", Call: 14394, Parent: ""},
+	{Key: "lint/graph.ergo@2273.27", Call: 14396, Parent: ""},
+	{Key: "lint/graph.ergo@2274.26", Call: 14397, Parent: ""},
+	{Key: "lint/graph.ergo@2289.17", Call: 14399, Parent: ""},
+	{Key: "lint/graph.ergo@2289.17>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2289.17"},
+	{Key: "lint/graph.ergo@2297.10", Call: 14407, Parent: ""},
+	{Key: "lint/graph.ergo@2303.13", Call: 14409, Parent: ""},
+	{Key: "lint/graph.ergo@2304.13", Call: 14411, Parent: ""},
+	{Key: "lint/graph.ergo@2306.11", Call: 14413, Parent: ""},
+	{Key: "lint/graph.ergo@2308.15", Call: 14414, Parent: ""},
+	{Key: "lint/graph.ergo@2309.23", Call: 14415, Parent: ""},
+	{Key: "lint/graph.ergo@2311.16", Call: 14416, Parent: ""},
+	{Key: "lint/graph.ergo@2313.16", Call: 14417, Parent: ""},
+	{Key: "lint/graph.ergo@2315.17", Call: 14419, Parent: ""},
+	{Key: "lint/graph.ergo@2318.12", Call: 14420, Parent: ""},
+	{Key: "lint/graph.ergo@2335.16", Call: 14424, Parent: ""},
+	{Key: "lint/graph.ergo@2335.16>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2335.16"},
+	{Key: "lint/graph.ergo@2338.14", Call: 14428, Parent: ""},
+	{Key: "lint/graph.ergo@2340.14", Call: 14430, Parent: ""},
+	{Key: "lint/graph.ergo@2343.15", Call: 14432, Parent: ""},
+	{Key: "lint/graph.ergo@2344.19", Call: 14433, Parent: ""},
+	{Key: "lint/graph.ergo@2349.17", Call: 14435, Parent: ""},
+	{Key: "lint/graph.ergo@2361.17", Call: 14437, Parent: ""},
+	{Key: "lint/graph.ergo@2361.17>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2361.17"},
+	{Key: "lint/graph.ergo@2364.15", Call: 14440, Parent: ""},
+	{Key: "lint/graph.ergo@2397.18", Call: 14446, Parent: ""},
+	{Key: "lint/graph.ergo@2397.18>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2397.18"},
+	{Key: "lint/graph.ergo@2403.18", Call: 14450, Parent: ""},
+	{Key: "lint/graph.ergo@2403.18>syntax/tree.ergo@134.45", Call: 21626, Parent: "lint/graph.ergo@2403.18"},
+	{Key: "lint/graph.ergo@2404.13", Call: 14451, Parent: ""},
+	{Key: "lint/graph.ergo@2406.10", Call: 14454, Parent: ""},
+	{Key: "lint/graph.ergo@2411.16", Call: 14458, Parent: ""},
+	{Key: "lint/graph.ergo@2411.16>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2411.16"},
+	{Key: "lint/graph.ergo@2413.17", Call: 14460, Parent: ""},
+	{Key: "lint/graph.ergo@2448.11", Call: 14467, Parent: ""},
+	{Key: "lint/graph.ergo@2453.10", Call: 14470, Parent: ""},
+	{Key: "lint/graph.ergo@2456.10", Call: 14471, Parent: ""},
+	{Key: "lint/graph.ergo@2458.11", Call: 14472, Parent: ""},
+	{Key: "lint/graph.ergo@2465.10", Call: 14475, Parent: ""},
+	{Key: "lint/graph.ergo@2467.2", Call: 14476, Parent: ""},
+	{Key: "lint/graph.ergo@2479.11", Call: 14477, Parent: ""},
+	{Key: "lint/graph.ergo@2483.11", Call: 14478, Parent: ""},
+	{Key: "lint/graph.ergo@2487.2", Call: 14479, Parent: ""},
+	{Key: "lint/graph.ergo@2499.11", Call: 14480, Parent: ""},
+	{Key: "lint/graph.ergo@2503.11", Call: 14481, Parent: ""},
+	{Key: "lint/graph.ergo@2507.11", Call: 14482, Parent: ""},
+	{Key: "lint/graph.ergo@2511.2", Call: 14483, Parent: ""},
+	{Key: "lint/graph.ergo@2516.16", Call: 14484, Parent: ""},
+	{Key: "lint/graph.ergo@2518.17", Call: 14486, Parent: ""},
+	{Key: "lint/graph.ergo@2540.11", Call: 14493, Parent: ""},
+	{Key: "lint/graph.ergo@2542.11", Call: 14496, Parent: ""},
+	{Key: "lint/graph.ergo@2542.11>syntax/view.ergo@11.51", Call: 21640, Parent: "lint/graph.ergo@2542.11"},
+	{Key: "lint/graph.ergo@2567.12", Call: 14509, Parent: ""},
+	{Key: "lint/graph.ergo@2580.12", Call: 14511, Parent: ""},
+	{Key: "lint/graph.ergo@2586.23", Call: 14514, Parent: ""},
+	{Key: "lint/graph.ergo@2587.23", Call: 14516, Parent: ""},
+	{Key: "lint/graph.ergo@2588.23", Call: 14518, Parent: ""},
+	{Key: "lint/graph.ergo@2589.22", Call: 14520, Parent: ""},
+	{Key: "lint/graph.ergo@2590.21", Call: 14522, Parent: ""},
+	{Key: "lint/graph.ergo@2591.26", Call: 14524, Parent: ""},
+	{Key: "lint/graph.ergo@2592.26", Call: 14526, Parent: ""},
+	{Key: "lint/graph.ergo@2597.27", Call: 14528, Parent: ""},
+	{Key: "lint/graph.ergo@2600.15", Call: 14530, Parent: ""},
+	{Key: "lint/graph.ergo@2637.18", Call: 14547, Parent: ""},
+	{Key: "lint/graph.ergo@2637.18>lint/index.ergo@102.11", Call: 14842, Parent: "lint/graph.ergo@2637.18"},
+	{Key: "lint/graph.ergo@2637.18>lint/index.ergo@103.12", Call: 14843, Parent: "lint/graph.ergo@2637.18"},
+	{Key: "lint/graph.ergo@2648.23", Call: 14548, Parent: ""},
+	{Key: "lint/graph.ergo@2664.23", Call: 14557, Parent: ""},
+	{Key: "lint/graph.ergo@2706.15", Call: 14563, Parent: ""},
+	{Key: "lint/graph.ergo@2719.14", Call: 14564, Parent: ""},
+	{Key: "lint/graph.ergo@2720.14", Call: 14566, Parent: ""},
+	{Key: "lint/graph.ergo@2721.27", Call: 14567, Parent: ""},
+	{Key: "lint/graph.ergo@2738.22", Call: 14572, Parent: ""},
+	{Key: "lint/graph.ergo@2741.12", Call: 14574, Parent: ""},
+	{Key: "lint/graph.ergo@2744.16", Call: 14575, Parent: ""},
+	{Key: "lint/graph.ergo@2750.26", Call: 14576, Parent: ""},
+	{Key: "lint/graph.ergo@2784.22", Call: 14581, Parent: ""},
+	{Key: "lint/graph.ergo@2785.23", Call: 14582, Parent: ""},
+	{Key: "lint/graph.ergo@2786.26", Call: 14583, Parent: ""},
+	{Key: "lint/graph.ergo@2809.28", Call: 14594, Parent: ""},
+	{Key: "lint/graph.ergo@2814.23", Call: 14595, Parent: ""},
+	{Key: "lint/graph.ergo@2815.22", Call: 14596, Parent: ""},
+	{Key: "lint/graph.ergo@2816.23", Call: 14597, Parent: ""},
+	{Key: "lint/graph.ergo@2817.22", Call: 14598, Parent: ""},
+	{Key: "lint/graph.ergo@2827.21", Call: 14605, Parent: ""},
+	{Key: "lint/graph.ergo@2828.21", Call: 14606, Parent: ""},
+	{Key: "lint/graph.ergo@2829.20", Call: 14607, Parent: ""},
+	{Key: "lint/graph.ergo@2830.21", Call: 14608, Parent: ""},
+	{Key: "lint/graph.ergo@2831.20", Call: 14609, Parent: ""},
+	{Key: "lint/graph.ergo@2833.21", Call: 14611, Parent: ""},
+	{Key: "lint/graph.ergo@2834.23", Call: 14612, Parent: ""},
+	{Key: "lint/graph.ergo@2860.24", Call: 14618, Parent: ""},
+	{Key: "lint/graph.ergo@2861.22", Call: 14619, Parent: ""},
+	{Key: "lint/graph.ergo@2866.21", Call: 14620, Parent: ""},
+	{Key: "lint/graph.ergo@2867.23", Call: 14621, Parent: ""},
+	{Key: "lint/graph.ergo@2872.22", Call: 14622, Parent: ""},
+	{Key: "lint/graph.ergo@2873.20", Call: 14623, Parent: ""},
+	{Key: "lint/graph.ergo@2875.25", Call: 14624, Parent: ""},
+	{Key: "lint/graph.ergo@2876.23", Call: 14625, Parent: ""},
+	{Key: "lint/graph.ergo@2877.21", Call: 14627, Parent: ""},
 	{Key: "lint/graph.ergo@288.11", Call: 13702, Parent: ""},
 	{Key: "lint/graph.ergo@290.14", Call: 13703, Parent: ""},
 	{Key: "lint/graph.ergo@290.14>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@290.14"},
 	{Key: "lint/graph.ergo@290.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@290.14>check/store/types_api.ergo@65.2"},
 	{Key: "lint/graph.ergo@290.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 8074, Parent: "lint/graph.ergo@290.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "lint/graph.ergo@2925.22", Call: 14636, Parent: ""},
+	{Key: "lint/graph.ergo@2928.22", Call: 14636, Parent: ""},
 	{Key: "lint/graph.ergo@298.14", Call: 13705, Parent: ""},
 	{Key: "lint/graph.ergo@298.14>check/store/types_api.ergo@65.2", Call: 8212, Parent: "lint/graph.ergo@298.14"},
 	{Key: "lint/graph.ergo@298.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 8075, Parent: "lint/graph.ergo@298.14>check/store/types_api.ergo@65.2"},
@@ -39408,716 +39408,716 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3197, Callee: 3155, File: 3132, Line: 1053, Column: 35},
 	{Func: 3197, Callee: 330, File: 3132, Line: 1053, Column: 55},
 	{Func: 3197, Callee: 3143, File: 3132, Line: 1054, Column: 2},
-	{Func: 3197, Callee: 3200, File: 3132, Line: 1061, Column: 93},
-	{Func: 3201, Callee: 203, File: 3132, Line: 1074, Column: 12},
-	{Func: 3201, Callee: 378, File: 3132, Line: 1075, Column: 20},
-	{Func: 3202, Callee: 537, File: 3132, Line: 1079, Column: 25},
-	{Func: 3202, Callee: 3186, File: 3132, Line: 1079, Column: 50},
-	{Func: 3202, Callee: 160, File: 3132, Line: 1080, Column: 10},
-	{Func: 3202, Callee: 182, File: 3132, Line: 1082, Column: 11},
-	{Func: 3202, Callee: 203, File: 3132, Line: 1083, Column: 11},
-	{Func: 3202, Callee: 3149, File: 3132, Line: 1084, Column: 21},
-	{Func: 3202, Callee: 160, File: 3132, Line: 1092, Column: 2},
-	{Func: 3203, Callee: 401, File: 3132, Line: 1105, Column: 11},
-	{Func: 3203, Callee: 407, File: 3132, Line: 1107, Column: 14},
-	{Func: 3203, Callee: 486, File: 3132, Line: 1108, Column: 7},
-	{Func: 3204, Callee: 401, File: 3132, Line: 1124, Column: 9},
-	{Func: 3204, Callee: 3205, File: 3132, Line: 1125, Column: 18},
-	{Func: 3204, Callee: 401, File: 3132, Line: 1126, Column: 10},
-	{Func: 3204, Callee: 407, File: 3132, Line: 1127, Column: 19},
-	{Func: 3204, Callee: 403, File: 3132, Line: 1128, Column: 19},
-	{Func: 3204, Callee: 486, File: 3132, Line: 1129, Column: 31},
-	{Func: 3204, Callee: 273, File: 3132, Line: 1130, Column: 86},
-	{Func: 3204, Callee: 273, File: 3132, Line: 1134, Column: 75},
-	{Func: 3204, Callee: 160, File: 3132, Line: 1140, Column: 72},
-	{Func: 3206, Callee: 3207, File: 3132, Line: 1144, Column: 48},
-	{Func: 3206, Callee: 3208, File: 3132, Line: 1150, Column: 15},
-	{Func: 3206, Callee: 212, File: 3132, Line: 1151, Column: 8},
-	{Func: 3206, Callee: 3208, File: 3132, Line: 1166, Column: 16},
-	{Func: 3206, Callee: 212, File: 3132, Line: 1167, Column: 9},
-	{Func: 3206, Callee: 3209, File: 3132, Line: 1174, Column: 18},
-	{Func: 3206, Callee: 3205, File: 3132, Line: 1176, Column: 15},
-	{Func: 3206, Callee: 401, File: 3132, Line: 1177, Column: 7},
-	{Func: 3206, Callee: 407, File: 3132, Line: 1178, Column: 16},
-	{Func: 3206, Callee: 486, File: 3132, Line: 1179, Column: 8},
-	{Func: 3206, Callee: 273, File: 3132, Line: 1180, Column: 83},
-	{Func: 3206, Callee: 160, File: 3132, Line: 1185, Column: 72},
-	{Func: 3210, Callee: 205, File: 3132, Line: 1201, Column: 5},
-	{Func: 3210, Callee: 238, File: 3132, Line: 1201, Column: 57},
-	{Func: 3210, Callee: 450, File: 3132, Line: 1202, Column: 12},
-	{Func: 3210, Callee: 205, File: 3132, Line: 1203, Column: 6},
-	{Func: 3210, Callee: 2883, File: 3132, Line: 1204, Column: 16},
-	{Func: 3210, Callee: 2883, File: 3132, Line: 1205, Column: 18},
-	{Func: 3210, Callee: 1092, File: 3132, Line: 1207, Column: 16},
-	{Func: 3210, Callee: 360, File: 3132, Line: 1207, Column: 33},
-	{Func: 3210, Callee: 238, File: 3132, Line: 1208, Column: 17},
-	{Func: 3210, Callee: 239, File: 3132, Line: 1209, Column: 14},
-	{Func: 3210, Callee: 205, File: 3132, Line: 1210, Column: 8},
-	{Func: 3210, Callee: 352, File: 3132, Line: 1211, Column: 15},
-	{Func: 3210, Callee: 350, File: 3132, Line: 1211, Column: 38},
-	{Func: 3210, Callee: 3211, File: 3132, Line: 1212, Column: 20},
-	{Func: 3210, Callee: 212, File: 3132, Line: 1213, Column: 24},
-	{Func: 3210, Callee: 2883, File: 3132, Line: 1215, Column: 7},
-	{Func: 3210, Callee: 347, File: 3132, Line: 1217, Column: 19},
-	{Func: 3210, Callee: 39, File: 3132, Line: 1218, Column: 36},
-	{Func: 3210, Callee: 239, File: 3132, Line: 1226, Column: 15},
-	{Func: 3210, Callee: 3212, File: 3132, Line: 1227, Column: 17},
-	{Func: 3210, Callee: 212, File: 3132, Line: 1228, Column: 10},
-	{Func: 3210, Callee: 3205, File: 3132, Line: 1230, Column: 14},
-	{Func: 3210, Callee: 401, File: 3132, Line: 1231, Column: 14},
-	{Func: 3210, Callee: 407, File: 3132, Line: 1233, Column: 18},
-	{Func: 3210, Callee: 486, File: 3132, Line: 1234, Column: 9},
-	{Func: 3210, Callee: 273, File: 3132, Line: 1235, Column: 90},
-	{Func: 3210, Callee: 407, File: 3132, Line: 1239, Column: 17},
-	{Func: 3210, Callee: 486, File: 3132, Line: 1240, Column: 9},
-	{Func: 3210, Callee: 273, File: 3132, Line: 1241, Column: 90},
-	{Func: 3210, Callee: 160, File: 3132, Line: 1248, Column: 57},
-	{Func: 3213, Callee: 3053, File: 3132, Line: 1265, Column: 29},
-	{Func: 3213, Callee: 212, File: 3132, Line: 1268, Column: 10},
-	{Func: 3213, Callee: 675, File: 3132, Line: 1270, Column: 14},
-	{Func: 3213, Callee: 414, File: 3132, Line: 1271, Column: 24},
-	{Func: 3213, Callee: 273, File: 3132, Line: 1272, Column: 46},
-	{Func: 3213, Callee: 537, File: 3132, Line: 1277, Column: 36},
-	{Func: 3213, Callee: 3186, File: 3132, Line: 1277, Column: 90},
-	{Func: 3213, Callee: 2883, File: 3132, Line: 1277, Column: 140},
-	{Func: 3213, Callee: 273, File: 3132, Line: 1278, Column: 46},
-	{Func: 3213, Callee: 537, File: 3132, Line: 1288, Column: 37},
-	{Func: 3213, Callee: 3186, File: 3132, Line: 1288, Column: 93},
-	{Func: 3213, Callee: 2883, File: 3132, Line: 1288, Column: 144},
-	{Func: 3213, Callee: 273, File: 3132, Line: 1289, Column: 54},
-	{Func: 3213, Callee: 212, File: 3132, Line: 1292, Column: 8},
-	{Func: 3214, Callee: 537, File: 3132, Line: 1303, Column: 40},
-	{Func: 3214, Callee: 3186, File: 3132, Line: 1303, Column: 65},
-	{Func: 3214, Callee: 160, File: 3132, Line: 1304, Column: 65},
-	{Func: 3214, Callee: 469, File: 3132, Line: 1308, Column: 11},
-	{Func: 3214, Callee: 3196, File: 3132, Line: 1309, Column: 15},
-	{Func: 3214, Callee: 205, File: 3132, Line: 1310, Column: 11},
-	{Func: 3214, Callee: 160, File: 3132, Line: 1314, Column: 19},
-	{Func: 3214, Callee: 160, File: 3132, Line: 1315, Column: 20},
-	{Func: 3214, Callee: 203, File: 3132, Line: 1316, Column: 15},
-	{Func: 3214, Callee: 182, File: 3132, Line: 1316, Column: 27},
-	{Func: 3214, Callee: 16, File: 3132, Line: 1317, Column: 29},
-	{Func: 3214, Callee: 1555, File: 3132, Line: 1319, Column: 26},
-	{Func: 3214, Callee: 273, File: 3132, Line: 1320, Column: 14},
-	{Func: 3214, Callee: 450, File: 3132, Line: 1324, Column: 12},
-	{Func: 3214, Callee: 2883, File: 3132, Line: 1325, Column: 12},
-	{Func: 3214, Callee: 182, File: 3132, Line: 1326, Column: 50},
-	{Func: 3214, Callee: 609, File: 3132, Line: 1328, Column: 15},
-	{Func: 3214, Callee: 1, File: 3132, Line: 1329, Column: 58},
-	{Func: 3214, Callee: 182, File: 3132, Line: 1340, Column: 51},
-	{Func: 3214, Callee: 609, File: 3132, Line: 1342, Column: 16},
-	{Func: 3214, Callee: 1, File: 3132, Line: 1343, Column: 59},
-	{Func: 3214, Callee: 2883, File: 3132, Line: 1355, Column: 12},
-	{Func: 3214, Callee: 182, File: 3132, Line: 1356, Column: 50},
-	{Func: 3214, Callee: 273, File: 3132, Line: 1359, Column: 13},
-	{Func: 3214, Callee: 609, File: 3132, Line: 1361, Column: 15},
-	{Func: 3214, Callee: 1, File: 3132, Line: 1362, Column: 58},
-	{Func: 3214, Callee: 3215, File: 3132, Line: 1373, Column: 12},
-	{Func: 3214, Callee: 3184, File: 3132, Line: 1403, Column: 3},
-	{Func: 3214, Callee: 212, File: 3132, Line: 1410, Column: 18},
-	{Func: 3214, Callee: 3216, File: 3132, Line: 1414, Column: 10},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1416, Column: 5},
+	{Func: 3197, Callee: 3200, File: 3132, Line: 1064, Column: 109},
+	{Func: 3201, Callee: 203, File: 3132, Line: 1077, Column: 12},
+	{Func: 3201, Callee: 378, File: 3132, Line: 1078, Column: 20},
+	{Func: 3202, Callee: 537, File: 3132, Line: 1082, Column: 25},
+	{Func: 3202, Callee: 3186, File: 3132, Line: 1082, Column: 50},
+	{Func: 3202, Callee: 160, File: 3132, Line: 1083, Column: 10},
+	{Func: 3202, Callee: 182, File: 3132, Line: 1085, Column: 11},
+	{Func: 3202, Callee: 203, File: 3132, Line: 1086, Column: 11},
+	{Func: 3202, Callee: 3149, File: 3132, Line: 1087, Column: 21},
+	{Func: 3202, Callee: 160, File: 3132, Line: 1095, Column: 2},
+	{Func: 3203, Callee: 401, File: 3132, Line: 1108, Column: 11},
+	{Func: 3203, Callee: 407, File: 3132, Line: 1110, Column: 14},
+	{Func: 3203, Callee: 486, File: 3132, Line: 1111, Column: 7},
+	{Func: 3204, Callee: 401, File: 3132, Line: 1127, Column: 9},
+	{Func: 3204, Callee: 3205, File: 3132, Line: 1128, Column: 18},
+	{Func: 3204, Callee: 401, File: 3132, Line: 1129, Column: 10},
+	{Func: 3204, Callee: 407, File: 3132, Line: 1130, Column: 19},
+	{Func: 3204, Callee: 403, File: 3132, Line: 1131, Column: 19},
+	{Func: 3204, Callee: 486, File: 3132, Line: 1132, Column: 31},
+	{Func: 3204, Callee: 273, File: 3132, Line: 1133, Column: 86},
+	{Func: 3204, Callee: 273, File: 3132, Line: 1137, Column: 75},
+	{Func: 3204, Callee: 160, File: 3132, Line: 1143, Column: 72},
+	{Func: 3206, Callee: 3207, File: 3132, Line: 1147, Column: 48},
+	{Func: 3206, Callee: 3208, File: 3132, Line: 1153, Column: 15},
+	{Func: 3206, Callee: 212, File: 3132, Line: 1154, Column: 8},
+	{Func: 3206, Callee: 3208, File: 3132, Line: 1169, Column: 16},
+	{Func: 3206, Callee: 212, File: 3132, Line: 1170, Column: 9},
+	{Func: 3206, Callee: 3209, File: 3132, Line: 1177, Column: 18},
+	{Func: 3206, Callee: 3205, File: 3132, Line: 1179, Column: 15},
+	{Func: 3206, Callee: 401, File: 3132, Line: 1180, Column: 7},
+	{Func: 3206, Callee: 407, File: 3132, Line: 1181, Column: 16},
+	{Func: 3206, Callee: 486, File: 3132, Line: 1182, Column: 8},
+	{Func: 3206, Callee: 273, File: 3132, Line: 1183, Column: 83},
+	{Func: 3206, Callee: 160, File: 3132, Line: 1188, Column: 72},
+	{Func: 3210, Callee: 205, File: 3132, Line: 1204, Column: 5},
+	{Func: 3210, Callee: 238, File: 3132, Line: 1204, Column: 57},
+	{Func: 3210, Callee: 450, File: 3132, Line: 1205, Column: 12},
+	{Func: 3210, Callee: 205, File: 3132, Line: 1206, Column: 6},
+	{Func: 3210, Callee: 2883, File: 3132, Line: 1207, Column: 16},
+	{Func: 3210, Callee: 2883, File: 3132, Line: 1208, Column: 18},
+	{Func: 3210, Callee: 1092, File: 3132, Line: 1210, Column: 16},
+	{Func: 3210, Callee: 360, File: 3132, Line: 1210, Column: 33},
+	{Func: 3210, Callee: 238, File: 3132, Line: 1211, Column: 17},
+	{Func: 3210, Callee: 239, File: 3132, Line: 1212, Column: 14},
+	{Func: 3210, Callee: 205, File: 3132, Line: 1213, Column: 8},
+	{Func: 3210, Callee: 352, File: 3132, Line: 1214, Column: 15},
+	{Func: 3210, Callee: 350, File: 3132, Line: 1214, Column: 38},
+	{Func: 3210, Callee: 3211, File: 3132, Line: 1215, Column: 20},
+	{Func: 3210, Callee: 212, File: 3132, Line: 1216, Column: 24},
+	{Func: 3210, Callee: 2883, File: 3132, Line: 1218, Column: 7},
+	{Func: 3210, Callee: 347, File: 3132, Line: 1220, Column: 19},
+	{Func: 3210, Callee: 39, File: 3132, Line: 1221, Column: 36},
+	{Func: 3210, Callee: 239, File: 3132, Line: 1229, Column: 15},
+	{Func: 3210, Callee: 3212, File: 3132, Line: 1230, Column: 17},
+	{Func: 3210, Callee: 212, File: 3132, Line: 1231, Column: 10},
+	{Func: 3210, Callee: 3205, File: 3132, Line: 1233, Column: 14},
+	{Func: 3210, Callee: 401, File: 3132, Line: 1234, Column: 14},
+	{Func: 3210, Callee: 407, File: 3132, Line: 1236, Column: 18},
+	{Func: 3210, Callee: 486, File: 3132, Line: 1237, Column: 9},
+	{Func: 3210, Callee: 273, File: 3132, Line: 1238, Column: 90},
+	{Func: 3210, Callee: 407, File: 3132, Line: 1242, Column: 17},
+	{Func: 3210, Callee: 486, File: 3132, Line: 1243, Column: 9},
+	{Func: 3210, Callee: 273, File: 3132, Line: 1244, Column: 90},
+	{Func: 3210, Callee: 160, File: 3132, Line: 1251, Column: 57},
+	{Func: 3213, Callee: 3053, File: 3132, Line: 1268, Column: 29},
+	{Func: 3213, Callee: 212, File: 3132, Line: 1271, Column: 10},
+	{Func: 3213, Callee: 675, File: 3132, Line: 1273, Column: 14},
+	{Func: 3213, Callee: 414, File: 3132, Line: 1274, Column: 24},
+	{Func: 3213, Callee: 273, File: 3132, Line: 1275, Column: 46},
+	{Func: 3213, Callee: 537, File: 3132, Line: 1280, Column: 36},
+	{Func: 3213, Callee: 3186, File: 3132, Line: 1280, Column: 90},
+	{Func: 3213, Callee: 2883, File: 3132, Line: 1280, Column: 140},
+	{Func: 3213, Callee: 273, File: 3132, Line: 1281, Column: 46},
+	{Func: 3213, Callee: 537, File: 3132, Line: 1291, Column: 37},
+	{Func: 3213, Callee: 3186, File: 3132, Line: 1291, Column: 93},
+	{Func: 3213, Callee: 2883, File: 3132, Line: 1291, Column: 144},
+	{Func: 3213, Callee: 273, File: 3132, Line: 1292, Column: 54},
+	{Func: 3213, Callee: 212, File: 3132, Line: 1295, Column: 8},
+	{Func: 3214, Callee: 537, File: 3132, Line: 1306, Column: 40},
+	{Func: 3214, Callee: 3186, File: 3132, Line: 1306, Column: 65},
+	{Func: 3214, Callee: 160, File: 3132, Line: 1307, Column: 65},
+	{Func: 3214, Callee: 469, File: 3132, Line: 1311, Column: 11},
+	{Func: 3214, Callee: 3196, File: 3132, Line: 1312, Column: 15},
+	{Func: 3214, Callee: 205, File: 3132, Line: 1313, Column: 11},
+	{Func: 3214, Callee: 160, File: 3132, Line: 1317, Column: 19},
+	{Func: 3214, Callee: 160, File: 3132, Line: 1318, Column: 20},
+	{Func: 3214, Callee: 203, File: 3132, Line: 1319, Column: 15},
+	{Func: 3214, Callee: 182, File: 3132, Line: 1319, Column: 27},
+	{Func: 3214, Callee: 16, File: 3132, Line: 1320, Column: 29},
+	{Func: 3214, Callee: 1555, File: 3132, Line: 1322, Column: 26},
+	{Func: 3214, Callee: 273, File: 3132, Line: 1323, Column: 14},
+	{Func: 3214, Callee: 450, File: 3132, Line: 1327, Column: 12},
+	{Func: 3214, Callee: 2883, File: 3132, Line: 1328, Column: 12},
+	{Func: 3214, Callee: 182, File: 3132, Line: 1329, Column: 50},
+	{Func: 3214, Callee: 609, File: 3132, Line: 1331, Column: 15},
+	{Func: 3214, Callee: 1, File: 3132, Line: 1332, Column: 58},
+	{Func: 3214, Callee: 182, File: 3132, Line: 1343, Column: 51},
+	{Func: 3214, Callee: 609, File: 3132, Line: 1345, Column: 16},
+	{Func: 3214, Callee: 1, File: 3132, Line: 1346, Column: 59},
+	{Func: 3214, Callee: 2883, File: 3132, Line: 1358, Column: 12},
+	{Func: 3214, Callee: 182, File: 3132, Line: 1359, Column: 50},
+	{Func: 3214, Callee: 273, File: 3132, Line: 1362, Column: 13},
+	{Func: 3214, Callee: 609, File: 3132, Line: 1364, Column: 15},
+	{Func: 3214, Callee: 1, File: 3132, Line: 1365, Column: 58},
+	{Func: 3214, Callee: 3215, File: 3132, Line: 1376, Column: 12},
+	{Func: 3214, Callee: 3184, File: 3132, Line: 1406, Column: 3},
+	{Func: 3214, Callee: 212, File: 3132, Line: 1413, Column: 18},
 	{Func: 3214, Callee: 3216, File: 3132, Line: 1417, Column: 10},
-	{Func: 3214, Callee: 407, File: 3132, Line: 1419, Column: 12},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1420, Column: 5},
-	{Func: 3214, Callee: 160, File: 3132, Line: 1421, Column: 65},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1423, Column: 17},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1424, Column: 5},
-	{Func: 3214, Callee: 160, File: 3132, Line: 1425, Column: 65},
-	{Func: 3214, Callee: 407, File: 3132, Line: 1427, Column: 15},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1428, Column: 5},
-	{Func: 3214, Callee: 160, File: 3132, Line: 1429, Column: 65},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1432, Column: 5},
-	{Func: 3214, Callee: 273, File: 3132, Line: 1433, Column: 69},
-	{Func: 3214, Callee: 403, File: 3132, Line: 1435, Column: 18},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1436, Column: 16},
-	{Func: 3214, Callee: 238, File: 3132, Line: 1437, Column: 14},
-	{Func: 3214, Callee: 3205, File: 3132, Line: 1440, Column: 12},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1441, Column: 12},
-	{Func: 3214, Callee: 407, File: 3132, Line: 1443, Column: 15},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1444, Column: 7},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1444, Column: 25},
-	{Func: 3214, Callee: 403, File: 3132, Line: 1444, Column: 81},
-	{Func: 3214, Callee: 3212, File: 3132, Line: 1445, Column: 18},
-	{Func: 3214, Callee: 239, File: 3132, Line: 1445, Column: 73},
-	{Func: 3214, Callee: 212, File: 3132, Line: 1446, Column: 11},
-	{Func: 3214, Callee: 3205, File: 3132, Line: 1448, Column: 15},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1449, Column: 9},
-	{Func: 3214, Callee: 407, File: 3132, Line: 1450, Column: 18},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1451, Column: 10},
-	{Func: 3214, Callee: 273, File: 3132, Line: 1452, Column: 91},
-	{Func: 3214, Callee: 407, File: 3132, Line: 1459, Column: 16},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1460, Column: 17},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1461, Column: 8},
-	{Func: 3214, Callee: 403, File: 3132, Line: 1461, Column: 66},
-	{Func: 3214, Callee: 3212, File: 3132, Line: 1462, Column: 19},
-	{Func: 3214, Callee: 239, File: 3132, Line: 1462, Column: 74},
-	{Func: 3214, Callee: 212, File: 3132, Line: 1463, Column: 12},
-	{Func: 3214, Callee: 3205, File: 3132, Line: 1465, Column: 16},
-	{Func: 3214, Callee: 401, File: 3132, Line: 1466, Column: 10},
-	{Func: 3214, Callee: 407, File: 3132, Line: 1467, Column: 20},
-	{Func: 3214, Callee: 486, File: 3132, Line: 1468, Column: 16},
-	{Func: 3214, Callee: 273, File: 3132, Line: 1469, Column: 92},
-	{Func: 3214, Callee: 3216, File: 3132, Line: 1478, Column: 2},
-	{Func: 3217, Callee: 212, File: 3132, Line: 1482, Column: 8},
-	{Func: 3217, Callee: 236, File: 3132, Line: 1482, Column: 21},
-	{Func: 3217, Callee: 237, File: 3132, Line: 1484, Column: 25},
-	{Func: 3217, Callee: 537, File: 3132, Line: 1485, Column: 30},
-	{Func: 3217, Callee: 233, File: 3132, Line: 1487, Column: 17},
-	{Func: 3217, Callee: 205, File: 3132, Line: 1488, Column: 14},
-	{Func: 3217, Callee: 273, File: 3132, Line: 1490, Column: 21},
-	{Func: 3217, Callee: 378, File: 3132, Line: 1495, Column: 15},
-	{Func: 3217, Callee: 233, File: 3132, Line: 1496, Column: 14},
-	{Func: 3217, Callee: 205, File: 3132, Line: 1497, Column: 12},
-	{Func: 3217, Callee: 1143, File: 3132, Line: 1499, Column: 13},
-	{Func: 3217, Callee: 238, File: 3132, Line: 1500, Column: 17},
-	{Func: 3217, Callee: 239, File: 3132, Line: 1501, Column: 8},
-	{Func: 3217, Callee: 273, File: 3132, Line: 1502, Column: 22},
-	{Func: 3217, Callee: 1145, File: 3132, Line: 1506, Column: 13},
-	{Func: 3217, Callee: 238, File: 3132, Line: 1507, Column: 17},
-	{Func: 3217, Callee: 239, File: 3132, Line: 1508, Column: 8},
-	{Func: 3217, Callee: 273, File: 3132, Line: 1509, Column: 22},
-	{Func: 3217, Callee: 160, File: 3132, Line: 1514, Column: 7},
-	{Func: 3218, Callee: 212, File: 3132, Line: 1522, Column: 26},
-	{Func: 3218, Callee: 3196, File: 3132, Line: 1524, Column: 14},
-	{Func: 3218, Callee: 205, File: 3132, Line: 1525, Column: 11},
-	{Func: 3218, Callee: 2883, File: 3132, Line: 1527, Column: 12},
-	{Func: 3218, Callee: 450, File: 3132, Line: 1529, Column: 13},
-	{Func: 3218, Callee: 3219, File: 3132, Line: 1530, Column: 5},
-	{Func: 3218, Callee: 2883, File: 3132, Line: 1530, Column: 25},
-	{Func: 3218, Callee: 2883, File: 3132, Line: 1530, Column: 45},
-	{Func: 3218, Callee: 660, File: 3132, Line: 1546, Column: 21},
-	{Func: 3218, Callee: 3209, File: 3132, Line: 1553, Column: 54},
-	{Func: 3220, Callee: 1092, File: 3132, Line: 1563, Column: 14},
-	{Func: 3220, Callee: 360, File: 3132, Line: 1563, Column: 31},
-	{Func: 3220, Callee: 238, File: 3132, Line: 1564, Column: 15},
-	{Func: 3220, Callee: 239, File: 3132, Line: 1565, Column: 12},
-	{Func: 3220, Callee: 205, File: 3132, Line: 1566, Column: 6},
-	{Func: 3220, Callee: 352, File: 3132, Line: 1567, Column: 13},
-	{Func: 3220, Callee: 350, File: 3132, Line: 1567, Column: 36},
-	{Func: 3220, Callee: 3211, File: 3132, Line: 1568, Column: 18},
-	{Func: 3220, Callee: 212, File: 3132, Line: 1569, Column: 22},
-	{Func: 3220, Callee: 2883, File: 3132, Line: 1571, Column: 5},
-	{Func: 3220, Callee: 347, File: 3132, Line: 1573, Column: 17},
-	{Func: 3220, Callee: 39, File: 3132, Line: 1574, Column: 34},
-	{Func: 3221, Callee: 160, File: 3132, Line: 1597, Column: 69},
-	{Func: 3221, Callee: 3212, File: 3132, Line: 1598, Column: 14},
-	{Func: 3221, Callee: 212, File: 3132, Line: 1599, Column: 8},
-	{Func: 3221, Callee: 3222, File: 3132, Line: 1601, Column: 14},
-	{Func: 3221, Callee: 212, File: 3132, Line: 1602, Column: 6},
-	{Func: 3221, Callee: 212, File: 3132, Line: 1606, Column: 9},
-	{Func: 3221, Callee: 236, File: 3132, Line: 1606, Column: 22},
-	{Func: 3221, Callee: 237, File: 3132, Line: 1608, Column: 26},
-	{Func: 3221, Callee: 537, File: 3132, Line: 1609, Column: 31},
-	{Func: 3221, Callee: 233, File: 3132, Line: 1611, Column: 18},
-	{Func: 3221, Callee: 205, File: 3132, Line: 1612, Column: 8},
-	{Func: 3221, Callee: 3223, File: 3132, Line: 1613, Column: 28},
-	{Func: 3221, Callee: 212, File: 3132, Line: 1614, Column: 12},
-	{Func: 3221, Callee: 205, File: 3132, Line: 1617, Column: 23},
-	{Func: 3221, Callee: 1145, File: 3132, Line: 1618, Column: 8},
-	{Func: 3221, Callee: 1143, File: 3132, Line: 1620, Column: 8},
-	{Func: 3221, Callee: 3212, File: 3132, Line: 1622, Column: 19},
-	{Func: 3221, Callee: 212, File: 3132, Line: 1623, Column: 13},
-	{Func: 3221, Callee: 3207, File: 3132, Line: 1625, Column: 32},
-	{Func: 3221, Callee: 302, File: 3132, Line: 1626, Column: 17},
-	{Func: 3221, Callee: 212, File: 3132, Line: 1627, Column: 38},
-	{Func: 3221, Callee: 3196, File: 3132, Line: 1629, Column: 22},
-	{Func: 3221, Callee: 205, File: 3132, Line: 1630, Column: 19},
-	{Func: 3221, Callee: 2883, File: 3132, Line: 1632, Column: 18},
-	{Func: 3221, Callee: 450, File: 3132, Line: 1634, Column: 20},
-	{Func: 3221, Callee: 2883, File: 3132, Line: 1635, Column: 19},
-	{Func: 3221, Callee: 401, File: 3132, Line: 1658, Column: 18},
-	{Func: 3221, Callee: 3205, File: 3132, Line: 1659, Column: 29},
-	{Func: 3221, Callee: 401, File: 3132, Line: 1660, Column: 19},
-	{Func: 3221, Callee: 407, File: 3132, Line: 1661, Column: 28},
-	{Func: 3221, Callee: 403, File: 3132, Line: 1662, Column: 28},
-	{Func: 3221, Callee: 486, File: 3132, Line: 1663, Column: 40},
-	{Func: 3221, Callee: 273, File: 3132, Line: 1664, Column: 98},
-	{Func: 3221, Callee: 3184, File: 3132, Line: 1668, Column: 84},
-	{Func: 3221, Callee: 273, File: 3132, Line: 1668, Column: 118},
-	{Func: 3221, Callee: 3209, File: 3132, Line: 1678, Column: 24},
-	{Func: 3221, Callee: 3205, File: 3132, Line: 1680, Column: 23},
-	{Func: 3221, Callee: 401, File: 3132, Line: 1681, Column: 13},
-	{Func: 3221, Callee: 407, File: 3132, Line: 1682, Column: 22},
-	{Func: 3221, Callee: 486, File: 3132, Line: 1683, Column: 14},
-	{Func: 3221, Callee: 273, File: 3132, Line: 1684, Column: 92},
-	{Func: 3224, Callee: 3225, File: 3132, Line: 1702, Column: 15},
-	{Func: 3224, Callee: 537, File: 3132, Line: 1708, Column: 40},
-	{Func: 3224, Callee: 3186, File: 3132, Line: 1708, Column: 65},
-	{Func: 3224, Callee: 160, File: 3132, Line: 1709, Column: 65},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1713, Column: 10},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1715, Column: 10},
-	{Func: 3224, Callee: 300, File: 3132, Line: 1715, Column: 65},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1419, Column: 5},
+	{Func: 3214, Callee: 3216, File: 3132, Line: 1420, Column: 10},
+	{Func: 3214, Callee: 407, File: 3132, Line: 1422, Column: 12},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1423, Column: 5},
+	{Func: 3214, Callee: 160, File: 3132, Line: 1424, Column: 65},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1426, Column: 17},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1427, Column: 5},
+	{Func: 3214, Callee: 160, File: 3132, Line: 1428, Column: 65},
+	{Func: 3214, Callee: 407, File: 3132, Line: 1430, Column: 15},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1431, Column: 5},
+	{Func: 3214, Callee: 160, File: 3132, Line: 1432, Column: 65},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1435, Column: 5},
+	{Func: 3214, Callee: 273, File: 3132, Line: 1436, Column: 69},
+	{Func: 3214, Callee: 403, File: 3132, Line: 1438, Column: 18},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1439, Column: 16},
+	{Func: 3214, Callee: 238, File: 3132, Line: 1440, Column: 14},
+	{Func: 3214, Callee: 3205, File: 3132, Line: 1443, Column: 12},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1444, Column: 12},
+	{Func: 3214, Callee: 407, File: 3132, Line: 1446, Column: 15},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1447, Column: 7},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1447, Column: 25},
+	{Func: 3214, Callee: 403, File: 3132, Line: 1447, Column: 81},
+	{Func: 3214, Callee: 3212, File: 3132, Line: 1448, Column: 18},
+	{Func: 3214, Callee: 239, File: 3132, Line: 1448, Column: 73},
+	{Func: 3214, Callee: 212, File: 3132, Line: 1449, Column: 11},
+	{Func: 3214, Callee: 3205, File: 3132, Line: 1451, Column: 15},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1452, Column: 9},
+	{Func: 3214, Callee: 407, File: 3132, Line: 1453, Column: 18},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1454, Column: 10},
+	{Func: 3214, Callee: 273, File: 3132, Line: 1455, Column: 91},
+	{Func: 3214, Callee: 407, File: 3132, Line: 1462, Column: 16},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1463, Column: 17},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1464, Column: 8},
+	{Func: 3214, Callee: 403, File: 3132, Line: 1464, Column: 66},
+	{Func: 3214, Callee: 3212, File: 3132, Line: 1465, Column: 19},
+	{Func: 3214, Callee: 239, File: 3132, Line: 1465, Column: 74},
+	{Func: 3214, Callee: 212, File: 3132, Line: 1466, Column: 12},
+	{Func: 3214, Callee: 3205, File: 3132, Line: 1468, Column: 16},
+	{Func: 3214, Callee: 401, File: 3132, Line: 1469, Column: 10},
+	{Func: 3214, Callee: 407, File: 3132, Line: 1470, Column: 20},
+	{Func: 3214, Callee: 486, File: 3132, Line: 1471, Column: 16},
+	{Func: 3214, Callee: 273, File: 3132, Line: 1472, Column: 92},
+	{Func: 3214, Callee: 3216, File: 3132, Line: 1481, Column: 2},
+	{Func: 3217, Callee: 212, File: 3132, Line: 1485, Column: 8},
+	{Func: 3217, Callee: 236, File: 3132, Line: 1485, Column: 21},
+	{Func: 3217, Callee: 237, File: 3132, Line: 1487, Column: 25},
+	{Func: 3217, Callee: 537, File: 3132, Line: 1488, Column: 30},
+	{Func: 3217, Callee: 233, File: 3132, Line: 1490, Column: 17},
+	{Func: 3217, Callee: 205, File: 3132, Line: 1491, Column: 14},
+	{Func: 3217, Callee: 273, File: 3132, Line: 1493, Column: 21},
+	{Func: 3217, Callee: 378, File: 3132, Line: 1498, Column: 15},
+	{Func: 3217, Callee: 233, File: 3132, Line: 1499, Column: 14},
+	{Func: 3217, Callee: 205, File: 3132, Line: 1500, Column: 12},
+	{Func: 3217, Callee: 1143, File: 3132, Line: 1502, Column: 13},
+	{Func: 3217, Callee: 238, File: 3132, Line: 1503, Column: 17},
+	{Func: 3217, Callee: 239, File: 3132, Line: 1504, Column: 8},
+	{Func: 3217, Callee: 273, File: 3132, Line: 1505, Column: 22},
+	{Func: 3217, Callee: 1145, File: 3132, Line: 1509, Column: 13},
+	{Func: 3217, Callee: 238, File: 3132, Line: 1510, Column: 17},
+	{Func: 3217, Callee: 239, File: 3132, Line: 1511, Column: 8},
+	{Func: 3217, Callee: 273, File: 3132, Line: 1512, Column: 22},
+	{Func: 3217, Callee: 160, File: 3132, Line: 1517, Column: 7},
+	{Func: 3218, Callee: 212, File: 3132, Line: 1525, Column: 26},
+	{Func: 3218, Callee: 3196, File: 3132, Line: 1527, Column: 14},
+	{Func: 3218, Callee: 205, File: 3132, Line: 1528, Column: 11},
+	{Func: 3218, Callee: 2883, File: 3132, Line: 1530, Column: 12},
+	{Func: 3218, Callee: 450, File: 3132, Line: 1532, Column: 13},
+	{Func: 3218, Callee: 3219, File: 3132, Line: 1533, Column: 5},
+	{Func: 3218, Callee: 2883, File: 3132, Line: 1533, Column: 25},
+	{Func: 3218, Callee: 2883, File: 3132, Line: 1533, Column: 45},
+	{Func: 3218, Callee: 660, File: 3132, Line: 1549, Column: 21},
+	{Func: 3218, Callee: 3209, File: 3132, Line: 1556, Column: 54},
+	{Func: 3220, Callee: 1092, File: 3132, Line: 1566, Column: 14},
+	{Func: 3220, Callee: 360, File: 3132, Line: 1566, Column: 31},
+	{Func: 3220, Callee: 238, File: 3132, Line: 1567, Column: 15},
+	{Func: 3220, Callee: 239, File: 3132, Line: 1568, Column: 12},
+	{Func: 3220, Callee: 205, File: 3132, Line: 1569, Column: 6},
+	{Func: 3220, Callee: 352, File: 3132, Line: 1570, Column: 13},
+	{Func: 3220, Callee: 350, File: 3132, Line: 1570, Column: 36},
+	{Func: 3220, Callee: 3211, File: 3132, Line: 1571, Column: 18},
+	{Func: 3220, Callee: 212, File: 3132, Line: 1572, Column: 22},
+	{Func: 3220, Callee: 2883, File: 3132, Line: 1574, Column: 5},
+	{Func: 3220, Callee: 347, File: 3132, Line: 1576, Column: 17},
+	{Func: 3220, Callee: 39, File: 3132, Line: 1577, Column: 34},
+	{Func: 3221, Callee: 160, File: 3132, Line: 1600, Column: 69},
+	{Func: 3221, Callee: 3212, File: 3132, Line: 1601, Column: 14},
+	{Func: 3221, Callee: 212, File: 3132, Line: 1602, Column: 8},
+	{Func: 3221, Callee: 3222, File: 3132, Line: 1604, Column: 14},
+	{Func: 3221, Callee: 212, File: 3132, Line: 1605, Column: 6},
+	{Func: 3221, Callee: 212, File: 3132, Line: 1609, Column: 9},
+	{Func: 3221, Callee: 236, File: 3132, Line: 1609, Column: 22},
+	{Func: 3221, Callee: 237, File: 3132, Line: 1611, Column: 26},
+	{Func: 3221, Callee: 537, File: 3132, Line: 1612, Column: 31},
+	{Func: 3221, Callee: 233, File: 3132, Line: 1614, Column: 18},
+	{Func: 3221, Callee: 205, File: 3132, Line: 1615, Column: 8},
+	{Func: 3221, Callee: 3223, File: 3132, Line: 1616, Column: 28},
+	{Func: 3221, Callee: 212, File: 3132, Line: 1617, Column: 12},
+	{Func: 3221, Callee: 205, File: 3132, Line: 1620, Column: 23},
+	{Func: 3221, Callee: 1145, File: 3132, Line: 1621, Column: 8},
+	{Func: 3221, Callee: 1143, File: 3132, Line: 1623, Column: 8},
+	{Func: 3221, Callee: 3212, File: 3132, Line: 1625, Column: 19},
+	{Func: 3221, Callee: 212, File: 3132, Line: 1626, Column: 13},
+	{Func: 3221, Callee: 3207, File: 3132, Line: 1628, Column: 32},
+	{Func: 3221, Callee: 302, File: 3132, Line: 1629, Column: 17},
+	{Func: 3221, Callee: 212, File: 3132, Line: 1630, Column: 38},
+	{Func: 3221, Callee: 3196, File: 3132, Line: 1632, Column: 22},
+	{Func: 3221, Callee: 205, File: 3132, Line: 1633, Column: 19},
+	{Func: 3221, Callee: 2883, File: 3132, Line: 1635, Column: 18},
+	{Func: 3221, Callee: 450, File: 3132, Line: 1637, Column: 20},
+	{Func: 3221, Callee: 2883, File: 3132, Line: 1638, Column: 19},
+	{Func: 3221, Callee: 401, File: 3132, Line: 1661, Column: 18},
+	{Func: 3221, Callee: 3205, File: 3132, Line: 1662, Column: 29},
+	{Func: 3221, Callee: 401, File: 3132, Line: 1663, Column: 19},
+	{Func: 3221, Callee: 407, File: 3132, Line: 1664, Column: 28},
+	{Func: 3221, Callee: 403, File: 3132, Line: 1665, Column: 28},
+	{Func: 3221, Callee: 486, File: 3132, Line: 1666, Column: 40},
+	{Func: 3221, Callee: 273, File: 3132, Line: 1667, Column: 98},
+	{Func: 3221, Callee: 3184, File: 3132, Line: 1671, Column: 84},
+	{Func: 3221, Callee: 273, File: 3132, Line: 1671, Column: 118},
+	{Func: 3221, Callee: 3209, File: 3132, Line: 1681, Column: 24},
+	{Func: 3221, Callee: 3205, File: 3132, Line: 1683, Column: 23},
+	{Func: 3221, Callee: 401, File: 3132, Line: 1684, Column: 13},
+	{Func: 3221, Callee: 407, File: 3132, Line: 1685, Column: 22},
+	{Func: 3221, Callee: 486, File: 3132, Line: 1686, Column: 14},
+	{Func: 3221, Callee: 273, File: 3132, Line: 1687, Column: 92},
+	{Func: 3224, Callee: 3225, File: 3132, Line: 1705, Column: 15},
+	{Func: 3224, Callee: 537, File: 3132, Line: 1711, Column: 40},
+	{Func: 3224, Callee: 3186, File: 3132, Line: 1711, Column: 65},
+	{Func: 3224, Callee: 160, File: 3132, Line: 1712, Column: 65},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1716, Column: 10},
 	{Func: 3224, Callee: 3212, File: 3132, Line: 1718, Column: 10},
-	{Func: 3224, Callee: 817, File: 3132, Line: 1718, Column: 65},
+	{Func: 3224, Callee: 300, File: 3132, Line: 1718, Column: 65},
 	{Func: 3224, Callee: 3212, File: 3132, Line: 1721, Column: 10},
-	{Func: 3224, Callee: 460, File: 3132, Line: 1721, Column: 65},
-	{Func: 3224, Callee: 203, File: 3132, Line: 1724, Column: 12},
-	{Func: 3224, Callee: 182, File: 3132, Line: 1724, Column: 24},
-	{Func: 3224, Callee: 16, File: 3132, Line: 1725, Column: 22},
-	{Func: 3224, Callee: 1555, File: 3132, Line: 1727, Column: 27},
-	{Func: 3224, Callee: 401, File: 3132, Line: 1729, Column: 8},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1730, Column: 16},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1731, Column: 9},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1732, Column: 69},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1732, Column: 85},
-	{Func: 3224, Callee: 469, File: 3132, Line: 1737, Column: 12},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1738, Column: 14},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1739, Column: 9},
-	{Func: 3224, Callee: 401, File: 3132, Line: 1741, Column: 7},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1742, Column: 15},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1743, Column: 8},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1744, Column: 83},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1744, Column: 99},
-	{Func: 3224, Callee: 160, File: 3132, Line: 1749, Column: 65},
-	{Func: 3224, Callee: 470, File: 3132, Line: 1752, Column: 12},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1753, Column: 14},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1754, Column: 9},
-	{Func: 3224, Callee: 3205, File: 3132, Line: 1756, Column: 14},
-	{Func: 3224, Callee: 401, File: 3132, Line: 1757, Column: 13},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1759, Column: 15},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1760, Column: 8},
-	{Func: 3224, Callee: 401, File: 3132, Line: 1760, Column: 25},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1761, Column: 83},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1765, Column: 15},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1766, Column: 8},
-	{Func: 3224, Callee: 401, File: 3132, Line: 1766, Column: 25},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1767, Column: 83},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1772, Column: 6},
-	{Func: 3224, Callee: 3226, File: 3132, Line: 1773, Column: 11},
-	{Func: 3224, Callee: 160, File: 3132, Line: 1775, Column: 65},
-	{Func: 3224, Callee: 450, File: 3132, Line: 1778, Column: 12},
-	{Func: 3224, Callee: 2883, File: 3132, Line: 1779, Column: 17},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1780, Column: 14},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1781, Column: 9},
-	{Func: 3224, Callee: 3222, File: 3132, Line: 1783, Column: 15},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1784, Column: 7},
-	{Func: 3224, Callee: 160, File: 3132, Line: 1789, Column: 65},
-	{Func: 3224, Callee: 182, File: 3132, Line: 1792, Column: 12},
-	{Func: 3224, Callee: 203, File: 3132, Line: 1795, Column: 13},
-	{Func: 3224, Callee: 3149, File: 3132, Line: 1796, Column: 23},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1803, Column: 10},
-	{Func: 3224, Callee: 236, File: 3132, Line: 1803, Column: 23},
-	{Func: 3224, Callee: 237, File: 3132, Line: 1805, Column: 29},
-	{Func: 3224, Callee: 237, File: 3132, Line: 1806, Column: 29},
-	{Func: 3224, Callee: 537, File: 3132, Line: 1807, Column: 34},
-	{Func: 3224, Callee: 537, File: 3132, Line: 1807, Column: 119},
-	{Func: 3224, Callee: 233, File: 3132, Line: 1809, Column: 20},
-	{Func: 3224, Callee: 233, File: 3132, Line: 1810, Column: 20},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1811, Column: 20},
-	{Func: 3224, Callee: 319, File: 3132, Line: 1813, Column: 16},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1814, Column: 20},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1815, Column: 13},
-	{Func: 3224, Callee: 3205, File: 3132, Line: 1817, Column: 18},
-	{Func: 3224, Callee: 401, File: 3132, Line: 1818, Column: 17},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1819, Column: 26},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1827, Column: 20},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1828, Column: 13},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1829, Column: 94},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1833, Column: 20},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1834, Column: 13},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1835, Column: 94},
-	{Func: 3224, Callee: 407, File: 3132, Line: 1839, Column: 19},
-	{Func: 3224, Callee: 486, File: 3132, Line: 1840, Column: 12},
-	{Func: 3224, Callee: 273, File: 3132, Line: 1841, Column: 93},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1845, Column: 11},
-	{Func: 3224, Callee: 3226, File: 3132, Line: 1846, Column: 21},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1847, Column: 27},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1853, Column: 12},
-	{Func: 3224, Callee: 317, File: 3132, Line: 1859, Column: 16},
-	{Func: 3224, Callee: 238, File: 3132, Line: 1860, Column: 10},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1861, Column: 14},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1863, Column: 16},
-	{Func: 3224, Callee: 303, File: 3132, Line: 1868, Column: 16},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1869, Column: 33},
-	{Func: 3224, Callee: 2883, File: 3132, Line: 1870, Column: 24},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1871, Column: 14},
-	{Func: 3224, Callee: 236, File: 3132, Line: 1871, Column: 27},
-	{Func: 3224, Callee: 237, File: 3132, Line: 1873, Column: 31},
-	{Func: 3224, Callee: 537, File: 3132, Line: 1874, Column: 36},
-	{Func: 3224, Callee: 233, File: 3132, Line: 1876, Column: 23},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1877, Column: 13},
-	{Func: 3224, Callee: 3227, File: 3132, Line: 1878, Column: 23},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1879, Column: 14},
-	{Func: 3224, Callee: 302, File: 3132, Line: 1888, Column: 16},
-	{Func: 3224, Callee: 238, File: 3132, Line: 1889, Column: 20},
-	{Func: 3224, Callee: 239, File: 3132, Line: 1890, Column: 17},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1891, Column: 11},
-	{Func: 3224, Callee: 303, File: 3132, Line: 1892, Column: 18},
-	{Func: 3224, Callee: 205, File: 3132, Line: 1893, Column: 35},
-	{Func: 3224, Callee: 2883, File: 3132, Line: 1894, Column: 26},
-	{Func: 3224, Callee: 3227, File: 3132, Line: 1895, Column: 22},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1896, Column: 13},
-	{Func: 3224, Callee: 3228, File: 3132, Line: 1904, Column: 25},
-	{Func: 3224, Callee: 3227, File: 3132, Line: 1906, Column: 22},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1907, Column: 13},
-	{Func: 3224, Callee: 304, File: 3132, Line: 1915, Column: 16},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1917, Column: 19},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1918, Column: 11},
-	{Func: 3224, Callee: 290, File: 3132, Line: 1923, Column: 17},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1924, Column: 13},
-	{Func: 3224, Callee: 3212, File: 3132, Line: 1926, Column: 19},
-	{Func: 3224, Callee: 212, File: 3132, Line: 1927, Column: 11},
-	{Func: 3224, Callee: 160, File: 3132, Line: 1939, Column: 57},
-	{Func: 3229, Callee: 3212, File: 3132, Line: 1943, Column: 2},
-	{Func: 3230, Callee: 537, File: 3132, Line: 1951, Column: 39},
-	{Func: 3230, Callee: 3186, File: 3132, Line: 1955, Column: 6},
-	{Func: 3230, Callee: 3186, File: 3132, Line: 1955, Column: 40},
-	{Func: 3230, Callee: 205, File: 3132, Line: 1958, Column: 5},
-	{Func: 3230, Callee: 182, File: 3132, Line: 1961, Column: 15},
-	{Func: 3230, Callee: 675, File: 3132, Line: 1962, Column: 11},
-	{Func: 3230, Callee: 414, File: 3132, Line: 1963, Column: 21},
-	{Func: 3231, Callee: 233, File: 3132, Line: 1986, Column: 14},
-	{Func: 3231, Callee: 469, File: 3132, Line: 1987, Column: 11},
-	{Func: 3231, Callee: 182, File: 3132, Line: 1988, Column: 11},
-	{Func: 3231, Callee: 203, File: 3132, Line: 1989, Column: 11},
-	{Func: 3231, Callee: 3196, File: 3132, Line: 1990, Column: 15},
-	{Func: 3231, Callee: 205, File: 3132, Line: 1991, Column: 11},
-	{Func: 3231, Callee: 450, File: 3132, Line: 1993, Column: 3},
-	{Func: 3231, Callee: 3155, File: 3132, Line: 1997, Column: 11},
-	{Func: 3231, Callee: 330, File: 3132, Line: 1997, Column: 31},
-	{Func: 3231, Callee: 3149, File: 3132, Line: 1998, Column: 21},
-	{Func: 3231, Callee: 212, File: 3132, Line: 1999, Column: 9},
-	{Func: 3231, Callee: 450, File: 3132, Line: 2002, Column: 14},
-	{Func: 3231, Callee: 3207, File: 3132, Line: 2003, Column: 51},
-	{Func: 3231, Callee: 3232, File: 3132, Line: 2005, Column: 20},
-	{Func: 3231, Callee: 2883, File: 3132, Line: 2005, Column: 91},
-	{Func: 3231, Callee: 3199, File: 3132, Line: 2007, Column: 7},
-	{Func: 3231, Callee: 16, File: 3132, Line: 2015, Column: 21},
-	{Func: 3231, Callee: 3233, File: 3132, Line: 2020, Column: 31},
-	{Func: 3231, Callee: 182, File: 3132, Line: 2021, Column: 17},
-	{Func: 3231, Callee: 203, File: 3132, Line: 2022, Column: 17},
-	{Func: 3231, Callee: 58, File: 3132, Line: 2023, Column: 29},
-	{Func: 3231, Callee: 3199, File: 3132, Line: 2024, Column: 7},
-	{Func: 3231, Callee: 3198, File: 3132, Line: 2029, Column: 15},
-	{Func: 3231, Callee: 2883, File: 3132, Line: 2029, Column: 66},
-	{Func: 3231, Callee: 3199, File: 3132, Line: 2031, Column: 7},
-	{Func: 3231, Callee: 450, File: 3132, Line: 2035, Column: 15},
-	{Func: 3231, Callee: 3198, File: 3132, Line: 2036, Column: 15},
-	{Func: 3231, Callee: 2883, File: 3132, Line: 2036, Column: 66},
-	{Func: 3231, Callee: 3199, File: 3132, Line: 2038, Column: 7},
-	{Func: 3231, Callee: 450, File: 3132, Line: 2045, Column: 14},
-	{Func: 3231, Callee: 2883, File: 3132, Line: 2046, Column: 17},
-	{Func: 3231, Callee: 3233, File: 3132, Line: 2047, Column: 8},
-	{Func: 3231, Callee: 537, File: 3132, Line: 2047, Column: 64},
-	{Func: 3231, Callee: 2883, File: 3132, Line: 2047, Column: 88},
-	{Func: 3231, Callee: 182, File: 3132, Line: 2048, Column: 17},
-	{Func: 3231, Callee: 203, File: 3132, Line: 2049, Column: 17},
-	{Func: 3231, Callee: 58, File: 3132, Line: 2050, Column: 29},
-	{Func: 3231, Callee: 3199, File: 3132, Line: 2051, Column: 7},
-	{Func: 3231, Callee: 3212, File: 3132, Line: 2055, Column: 16},
-	{Func: 3231, Callee: 212, File: 3132, Line: 2056, Column: 11},
-	{Func: 3231, Callee: 3207, File: 3132, Line: 2058, Column: 45},
-	{Func: 3231, Callee: 3234, File: 3132, Line: 2060, Column: 16},
-	{Func: 3231, Callee: 3199, File: 3132, Line: 2062, Column: 8},
-	{Func: 3235, Callee: 233, File: 3132, Line: 2091, Column: 16},
-	{Func: 3235, Callee: 450, File: 3132, Line: 2092, Column: 11},
-	{Func: 3235, Callee: 182, File: 3132, Line: 2093, Column: 11},
-	{Func: 3235, Callee: 3212, File: 3132, Line: 2102, Column: 13},
-	{Func: 3235, Callee: 212, File: 3132, Line: 2103, Column: 8},
-	{Func: 3235, Callee: 3207, File: 3132, Line: 2105, Column: 49},
-	{Func: 3235, Callee: 3232, File: 3132, Line: 2107, Column: 18},
-	{Func: 3235, Callee: 2883, File: 3132, Line: 2107, Column: 89},
-	{Func: 3235, Callee: 3199, File: 3132, Line: 2110, Column: 5},
-	{Func: 3235, Callee: 3155, File: 3132, Line: 2110, Column: 31},
-	{Func: 3235, Callee: 330, File: 3132, Line: 2110, Column: 51},
-	{Func: 3236, Callee: 465, File: 3132, Line: 2125, Column: 11},
-	{Func: 3236, Callee: 212, File: 3132, Line: 2126, Column: 18},
-	{Func: 3236, Callee: 2883, File: 3132, Line: 2132, Column: 18},
-	{Func: 3236, Callee: 205, File: 3132, Line: 2133, Column: 11},
-	{Func: 3236, Callee: 471, File: 3132, Line: 2136, Column: 12},
-	{Func: 3236, Callee: 238, File: 3132, Line: 2137, Column: 15},
-	{Func: 3236, Callee: 239, File: 3132, Line: 2138, Column: 14},
-	{Func: 3236, Callee: 205, File: 3132, Line: 2139, Column: 7},
-	{Func: 3236, Callee: 479, File: 3132, Line: 2140, Column: 14},
-	{Func: 3236, Callee: 2883, File: 3132, Line: 2141, Column: 66},
-	{Func: 3236, Callee: 3237, File: 3132, Line: 2144, Column: 14},
-	{Func: 3236, Callee: 330, File: 3132, Line: 2144, Column: 45},
-	{Func: 3236, Callee: 384, File: 3132, Line: 2144, Column: 77},
-	{Func: 3236, Callee: 2308, File: 3132, Line: 2150, Column: 12},
-	{Func: 3236, Callee: 238, File: 3132, Line: 2151, Column: 15},
-	{Func: 3236, Callee: 239, File: 3132, Line: 2152, Column: 14},
-	{Func: 3236, Callee: 205, File: 3132, Line: 2153, Column: 7},
-	{Func: 3236, Callee: 479, File: 3132, Line: 2154, Column: 14},
-	{Func: 3236, Callee: 2883, File: 3132, Line: 2155, Column: 66},
-	{Func: 3236, Callee: 3237, File: 3132, Line: 2158, Column: 14},
-	{Func: 3236, Callee: 330, File: 3132, Line: 2158, Column: 45},
-	{Func: 3236, Callee: 384, File: 3132, Line: 2158, Column: 77},
-	{Func: 3238, Callee: 205, File: 3132, Line: 2185, Column: 11},
-	{Func: 3238, Callee: 300, File: 3132, Line: 2187, Column: 10},
-	{Func: 3238, Callee: 2306, File: 3132, Line: 2191, Column: 10},
-	{Func: 3238, Callee: 470, File: 3132, Line: 2195, Column: 10},
-	{Func: 3238, Callee: 450, File: 3132, Line: 2199, Column: 14},
-	{Func: 3238, Callee: 203, File: 3132, Line: 2200, Column: 13},
-	{Func: 3238, Callee: 72, File: 3132, Line: 2201, Column: 23},
-	{Func: 3238, Callee: 203, File: 3132, Line: 2205, Column: 13},
-	{Func: 3238, Callee: 72, File: 3132, Line: 2206, Column: 23},
-	{Func: 3239, Callee: 378, File: 3132, Line: 2215, Column: 15},
-	{Func: 3239, Callee: 112, File: 3132, Line: 2216, Column: 20},
-	{Func: 3239, Callee: 233, File: 3132, Line: 2218, Column: 11},
-	{Func: 3239, Callee: 205, File: 3132, Line: 2219, Column: 11},
-	{Func: 3239, Callee: 738, File: 3132, Line: 2221, Column: 13},
-	{Func: 3239, Callee: 238, File: 3132, Line: 2222, Column: 16},
-	{Func: 3239, Callee: 3240, File: 3132, Line: 2223, Column: 5},
-	{Func: 3239, Callee: 239, File: 3132, Line: 2223, Column: 20},
-	{Func: 3239, Callee: 484, File: 3132, Line: 2226, Column: 13},
-	{Func: 3239, Callee: 238, File: 3132, Line: 2227, Column: 16},
-	{Func: 3239, Callee: 3240, File: 3132, Line: 2228, Column: 5},
-	{Func: 3239, Callee: 239, File: 3132, Line: 2228, Column: 20},
-	{Func: 3239, Callee: 322, File: 3132, Line: 2231, Column: 13},
-	{Func: 3239, Callee: 238, File: 3132, Line: 2232, Column: 16},
-	{Func: 3239, Callee: 3240, File: 3132, Line: 2233, Column: 5},
-	{Func: 3239, Callee: 239, File: 3132, Line: 2233, Column: 20},
-	{Func: 3239, Callee: 1161, File: 3132, Line: 2236, Column: 13},
-	{Func: 3239, Callee: 3240, File: 3132, Line: 2238, Column: 5},
-	{Func: 3239, Callee: 238, File: 3132, Line: 2239, Column: 17},
-	{Func: 3239, Callee: 3240, File: 3132, Line: 2240, Column: 6},
-	{Func: 3239, Callee: 239, File: 3132, Line: 2240, Column: 21},
-	{Func: 3241, Callee: 3184, File: 3132, Line: 2268, Column: 14},
-	{Func: 3241, Callee: 378, File: 3132, Line: 2269, Column: 15},
-	{Func: 3241, Callee: 112, File: 3132, Line: 2270, Column: 27},
-	{Func: 3241, Callee: 112, File: 3132, Line: 2271, Column: 26},
-	{Func: 3241, Callee: 3182, File: 3132, Line: 2276, Column: 14},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2286, Column: 17},
-	{Func: 3241, Callee: 465, File: 3132, Line: 2287, Column: 13},
-	{Func: 3241, Callee: 238, File: 3132, Line: 2288, Column: 16},
-	{Func: 3241, Callee: 3242, File: 3132, Line: 2289, Column: 5},
-	{Func: 3241, Callee: 239, File: 3132, Line: 2289, Column: 83},
-	{Func: 3241, Callee: 3243, File: 3132, Line: 2291, Column: 15},
-	{Func: 3241, Callee: 312, File: 3132, Line: 2293, Column: 13},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2293, Column: 34},
-	{Func: 3241, Callee: 212, File: 3132, Line: 2294, Column: 10},
-	{Func: 3241, Callee: 3242, File: 3132, Line: 2296, Column: 5},
-	{Func: 3241, Callee: 1093, File: 3132, Line: 2300, Column: 13},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2300, Column: 33},
-	{Func: 3241, Callee: 317, File: 3132, Line: 2301, Column: 13},
-	{Func: 3241, Callee: 238, File: 3132, Line: 2302, Column: 7},
-	{Func: 3241, Callee: 212, File: 3132, Line: 2303, Column: 11},
-	{Func: 3241, Callee: 205, File: 3132, Line: 2305, Column: 15},
-	{Func: 3241, Callee: 160, File: 3132, Line: 2306, Column: 23},
-	{Func: 3241, Callee: 273, File: 3132, Line: 2308, Column: 16},
-	{Func: 3241, Callee: 450, File: 3132, Line: 2310, Column: 16},
-	{Func: 3241, Callee: 205, File: 3132, Line: 2311, Column: 10},
-	{Func: 3241, Callee: 273, File: 3132, Line: 2312, Column: 17},
-	{Func: 3241, Callee: 212, File: 3132, Line: 2315, Column: 12},
-	{Func: 3241, Callee: 3198, File: 3132, Line: 2317, Column: 16},
-	{Func: 3241, Callee: 2883, File: 3132, Line: 2317, Column: 63},
-	{Func: 3241, Callee: 3143, File: 3132, Line: 2319, Column: 8},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2332, Column: 16},
-	{Func: 3241, Callee: 3244, File: 3132, Line: 2333, Column: 18},
-	{Func: 3241, Callee: 330, File: 3132, Line: 2333, Column: 43},
-	{Func: 3241, Callee: 3245, File: 3132, Line: 2334, Column: 7},
-	{Func: 3241, Callee: 469, File: 3132, Line: 2335, Column: 14},
-	{Func: 3241, Callee: 3196, File: 3132, Line: 2336, Column: 18},
-	{Func: 3241, Callee: 205, File: 3132, Line: 2337, Column: 14},
-	{Func: 3241, Callee: 203, File: 3132, Line: 2339, Column: 21},
-	{Func: 3241, Callee: 450, File: 3132, Line: 2340, Column: 15},
-	{Func: 3241, Callee: 203, File: 3132, Line: 2341, Column: 19},
-	{Func: 3241, Callee: 488, File: 3132, Line: 2342, Column: 33},
-	{Func: 3241, Callee: 203, File: 3132, Line: 2346, Column: 17},
-	{Func: 3241, Callee: 488, File: 3132, Line: 2347, Column: 29},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2358, Column: 17},
-	{Func: 3241, Callee: 3198, File: 3132, Line: 2359, Column: 13},
-	{Func: 3241, Callee: 2883, File: 3132, Line: 2359, Column: 64},
-	{Func: 3241, Callee: 330, File: 3132, Line: 2361, Column: 15},
-	{Func: 3241, Callee: 3244, File: 3132, Line: 2362, Column: 19},
-	{Func: 3241, Callee: 3246, File: 3132, Line: 2376, Column: 15},
-	{Func: 3241, Callee: 3199, File: 3132, Line: 2381, Column: 5},
-	{Func: 3241, Callee: 3155, File: 3132, Line: 2381, Column: 34},
-	{Func: 3241, Callee: 3143, File: 3132, Line: 2383, Column: 6},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2394, Column: 18},
-	{Func: 3241, Callee: 3244, File: 3132, Line: 2395, Column: 18},
-	{Func: 3241, Callee: 330, File: 3132, Line: 2395, Column: 43},
-	{Func: 3241, Callee: 3247, File: 3132, Line: 2396, Column: 4},
-	{Func: 3241, Callee: 233, File: 3132, Line: 2400, Column: 18},
-	{Func: 3241, Callee: 302, File: 3132, Line: 2401, Column: 13},
-	{Func: 3241, Callee: 3244, File: 3132, Line: 2402, Column: 18},
-	{Func: 3241, Callee: 330, File: 3132, Line: 2402, Column: 43},
-	{Func: 3241, Callee: 212, File: 3132, Line: 2403, Column: 10},
-	{Func: 3241, Callee: 3248, File: 3132, Line: 2403, Column: 23},
-	{Func: 3241, Callee: 3207, File: 3132, Line: 2405, Column: 51},
-	{Func: 3241, Callee: 238, File: 3132, Line: 2407, Column: 19},
-	{Func: 3241, Callee: 239, File: 3132, Line: 2408, Column: 16},
-	{Func: 3241, Callee: 205, File: 3132, Line: 2409, Column: 10},
-	{Func: 3241, Callee: 303, File: 3132, Line: 2410, Column: 17},
-	{Func: 3241, Callee: 205, File: 3132, Line: 2411, Column: 11},
-	{Func: 3241, Callee: 3232, File: 3132, Line: 2412, Column: 30},
-	{Func: 3241, Callee: 2883, File: 3132, Line: 2412, Column: 101},
-	{Func: 3241, Callee: 3199, File: 3132, Line: 2414, Column: 10},
-	{Func: 3241, Callee: 3155, File: 3132, Line: 2414, Column: 54},
-	{Func: 3241, Callee: 330, File: 3132, Line: 2414, Column: 74},
-	{Func: 3249, Callee: 3250, File: 3132, Line: 2445, Column: 11},
-	{Func: 3249, Callee: 3251, File: 3132, Line: 2445, Column: 23},
-	{Func: 3249, Callee: 3251, File: 3132, Line: 2445, Column: 51},
-	{Func: 3249, Callee: 3250, File: 3132, Line: 2450, Column: 10},
+	{Func: 3224, Callee: 817, File: 3132, Line: 1721, Column: 65},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1724, Column: 10},
+	{Func: 3224, Callee: 460, File: 3132, Line: 1724, Column: 65},
+	{Func: 3224, Callee: 203, File: 3132, Line: 1727, Column: 12},
+	{Func: 3224, Callee: 182, File: 3132, Line: 1727, Column: 24},
+	{Func: 3224, Callee: 16, File: 3132, Line: 1728, Column: 22},
+	{Func: 3224, Callee: 1555, File: 3132, Line: 1730, Column: 27},
+	{Func: 3224, Callee: 401, File: 3132, Line: 1732, Column: 8},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1733, Column: 16},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1734, Column: 9},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1735, Column: 69},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1735, Column: 85},
+	{Func: 3224, Callee: 469, File: 3132, Line: 1740, Column: 12},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1741, Column: 14},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1742, Column: 9},
+	{Func: 3224, Callee: 401, File: 3132, Line: 1744, Column: 7},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1745, Column: 15},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1746, Column: 8},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1747, Column: 83},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1747, Column: 99},
+	{Func: 3224, Callee: 160, File: 3132, Line: 1752, Column: 65},
+	{Func: 3224, Callee: 470, File: 3132, Line: 1755, Column: 12},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1756, Column: 14},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1757, Column: 9},
+	{Func: 3224, Callee: 3205, File: 3132, Line: 1759, Column: 14},
+	{Func: 3224, Callee: 401, File: 3132, Line: 1760, Column: 13},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1762, Column: 15},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1763, Column: 8},
+	{Func: 3224, Callee: 401, File: 3132, Line: 1763, Column: 25},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1764, Column: 83},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1768, Column: 15},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1769, Column: 8},
+	{Func: 3224, Callee: 401, File: 3132, Line: 1769, Column: 25},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1770, Column: 83},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1775, Column: 6},
+	{Func: 3224, Callee: 3226, File: 3132, Line: 1776, Column: 11},
+	{Func: 3224, Callee: 160, File: 3132, Line: 1778, Column: 65},
+	{Func: 3224, Callee: 450, File: 3132, Line: 1781, Column: 12},
+	{Func: 3224, Callee: 2883, File: 3132, Line: 1782, Column: 17},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1783, Column: 14},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1784, Column: 9},
+	{Func: 3224, Callee: 3222, File: 3132, Line: 1786, Column: 15},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1787, Column: 7},
+	{Func: 3224, Callee: 160, File: 3132, Line: 1792, Column: 65},
+	{Func: 3224, Callee: 182, File: 3132, Line: 1795, Column: 12},
+	{Func: 3224, Callee: 203, File: 3132, Line: 1798, Column: 13},
+	{Func: 3224, Callee: 3149, File: 3132, Line: 1799, Column: 23},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1806, Column: 10},
+	{Func: 3224, Callee: 236, File: 3132, Line: 1806, Column: 23},
+	{Func: 3224, Callee: 237, File: 3132, Line: 1808, Column: 29},
+	{Func: 3224, Callee: 237, File: 3132, Line: 1809, Column: 29},
+	{Func: 3224, Callee: 537, File: 3132, Line: 1810, Column: 34},
+	{Func: 3224, Callee: 537, File: 3132, Line: 1810, Column: 119},
+	{Func: 3224, Callee: 233, File: 3132, Line: 1812, Column: 20},
+	{Func: 3224, Callee: 233, File: 3132, Line: 1813, Column: 20},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1814, Column: 20},
+	{Func: 3224, Callee: 319, File: 3132, Line: 1816, Column: 16},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1817, Column: 20},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1818, Column: 13},
+	{Func: 3224, Callee: 3205, File: 3132, Line: 1820, Column: 18},
+	{Func: 3224, Callee: 401, File: 3132, Line: 1821, Column: 17},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1822, Column: 26},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1830, Column: 20},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1831, Column: 13},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1832, Column: 94},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1836, Column: 20},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1837, Column: 13},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1838, Column: 94},
+	{Func: 3224, Callee: 407, File: 3132, Line: 1842, Column: 19},
+	{Func: 3224, Callee: 486, File: 3132, Line: 1843, Column: 12},
+	{Func: 3224, Callee: 273, File: 3132, Line: 1844, Column: 93},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1848, Column: 11},
+	{Func: 3224, Callee: 3226, File: 3132, Line: 1849, Column: 21},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1850, Column: 27},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1856, Column: 12},
+	{Func: 3224, Callee: 317, File: 3132, Line: 1862, Column: 16},
+	{Func: 3224, Callee: 238, File: 3132, Line: 1863, Column: 10},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1864, Column: 14},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1866, Column: 16},
+	{Func: 3224, Callee: 303, File: 3132, Line: 1871, Column: 16},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1872, Column: 33},
+	{Func: 3224, Callee: 2883, File: 3132, Line: 1873, Column: 24},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1874, Column: 14},
+	{Func: 3224, Callee: 236, File: 3132, Line: 1874, Column: 27},
+	{Func: 3224, Callee: 237, File: 3132, Line: 1876, Column: 31},
+	{Func: 3224, Callee: 537, File: 3132, Line: 1877, Column: 36},
+	{Func: 3224, Callee: 233, File: 3132, Line: 1879, Column: 23},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1880, Column: 13},
+	{Func: 3224, Callee: 3227, File: 3132, Line: 1881, Column: 23},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1882, Column: 14},
+	{Func: 3224, Callee: 302, File: 3132, Line: 1891, Column: 16},
+	{Func: 3224, Callee: 238, File: 3132, Line: 1892, Column: 20},
+	{Func: 3224, Callee: 239, File: 3132, Line: 1893, Column: 17},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1894, Column: 11},
+	{Func: 3224, Callee: 303, File: 3132, Line: 1895, Column: 18},
+	{Func: 3224, Callee: 205, File: 3132, Line: 1896, Column: 35},
+	{Func: 3224, Callee: 2883, File: 3132, Line: 1897, Column: 26},
+	{Func: 3224, Callee: 3227, File: 3132, Line: 1898, Column: 22},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1899, Column: 13},
+	{Func: 3224, Callee: 3228, File: 3132, Line: 1907, Column: 25},
+	{Func: 3224, Callee: 3227, File: 3132, Line: 1909, Column: 22},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1910, Column: 13},
+	{Func: 3224, Callee: 304, File: 3132, Line: 1918, Column: 16},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1920, Column: 19},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1921, Column: 11},
+	{Func: 3224, Callee: 290, File: 3132, Line: 1926, Column: 17},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1927, Column: 13},
+	{Func: 3224, Callee: 3212, File: 3132, Line: 1929, Column: 19},
+	{Func: 3224, Callee: 212, File: 3132, Line: 1930, Column: 11},
+	{Func: 3224, Callee: 160, File: 3132, Line: 1942, Column: 57},
+	{Func: 3229, Callee: 3212, File: 3132, Line: 1946, Column: 2},
+	{Func: 3230, Callee: 537, File: 3132, Line: 1954, Column: 39},
+	{Func: 3230, Callee: 3186, File: 3132, Line: 1958, Column: 6},
+	{Func: 3230, Callee: 3186, File: 3132, Line: 1958, Column: 40},
+	{Func: 3230, Callee: 205, File: 3132, Line: 1961, Column: 5},
+	{Func: 3230, Callee: 182, File: 3132, Line: 1964, Column: 15},
+	{Func: 3230, Callee: 675, File: 3132, Line: 1965, Column: 11},
+	{Func: 3230, Callee: 414, File: 3132, Line: 1966, Column: 21},
+	{Func: 3231, Callee: 233, File: 3132, Line: 1989, Column: 14},
+	{Func: 3231, Callee: 469, File: 3132, Line: 1990, Column: 11},
+	{Func: 3231, Callee: 182, File: 3132, Line: 1991, Column: 11},
+	{Func: 3231, Callee: 203, File: 3132, Line: 1992, Column: 11},
+	{Func: 3231, Callee: 3196, File: 3132, Line: 1993, Column: 15},
+	{Func: 3231, Callee: 205, File: 3132, Line: 1994, Column: 11},
+	{Func: 3231, Callee: 450, File: 3132, Line: 1996, Column: 3},
+	{Func: 3231, Callee: 3155, File: 3132, Line: 2000, Column: 11},
+	{Func: 3231, Callee: 330, File: 3132, Line: 2000, Column: 31},
+	{Func: 3231, Callee: 3149, File: 3132, Line: 2001, Column: 21},
+	{Func: 3231, Callee: 212, File: 3132, Line: 2002, Column: 9},
+	{Func: 3231, Callee: 450, File: 3132, Line: 2005, Column: 14},
+	{Func: 3231, Callee: 3207, File: 3132, Line: 2006, Column: 51},
+	{Func: 3231, Callee: 3232, File: 3132, Line: 2008, Column: 20},
+	{Func: 3231, Callee: 2883, File: 3132, Line: 2008, Column: 91},
+	{Func: 3231, Callee: 3199, File: 3132, Line: 2010, Column: 7},
+	{Func: 3231, Callee: 16, File: 3132, Line: 2018, Column: 21},
+	{Func: 3231, Callee: 3233, File: 3132, Line: 2023, Column: 31},
+	{Func: 3231, Callee: 182, File: 3132, Line: 2024, Column: 17},
+	{Func: 3231, Callee: 203, File: 3132, Line: 2025, Column: 17},
+	{Func: 3231, Callee: 58, File: 3132, Line: 2026, Column: 29},
+	{Func: 3231, Callee: 3199, File: 3132, Line: 2027, Column: 7},
+	{Func: 3231, Callee: 3198, File: 3132, Line: 2032, Column: 15},
+	{Func: 3231, Callee: 2883, File: 3132, Line: 2032, Column: 66},
+	{Func: 3231, Callee: 3199, File: 3132, Line: 2034, Column: 7},
+	{Func: 3231, Callee: 450, File: 3132, Line: 2038, Column: 15},
+	{Func: 3231, Callee: 3198, File: 3132, Line: 2039, Column: 15},
+	{Func: 3231, Callee: 2883, File: 3132, Line: 2039, Column: 66},
+	{Func: 3231, Callee: 3199, File: 3132, Line: 2041, Column: 7},
+	{Func: 3231, Callee: 450, File: 3132, Line: 2048, Column: 14},
+	{Func: 3231, Callee: 2883, File: 3132, Line: 2049, Column: 17},
+	{Func: 3231, Callee: 3233, File: 3132, Line: 2050, Column: 8},
+	{Func: 3231, Callee: 537, File: 3132, Line: 2050, Column: 64},
+	{Func: 3231, Callee: 2883, File: 3132, Line: 2050, Column: 88},
+	{Func: 3231, Callee: 182, File: 3132, Line: 2051, Column: 17},
+	{Func: 3231, Callee: 203, File: 3132, Line: 2052, Column: 17},
+	{Func: 3231, Callee: 58, File: 3132, Line: 2053, Column: 29},
+	{Func: 3231, Callee: 3199, File: 3132, Line: 2054, Column: 7},
+	{Func: 3231, Callee: 3212, File: 3132, Line: 2058, Column: 16},
+	{Func: 3231, Callee: 212, File: 3132, Line: 2059, Column: 11},
+	{Func: 3231, Callee: 3207, File: 3132, Line: 2061, Column: 45},
+	{Func: 3231, Callee: 3234, File: 3132, Line: 2063, Column: 16},
+	{Func: 3231, Callee: 3199, File: 3132, Line: 2065, Column: 8},
+	{Func: 3235, Callee: 233, File: 3132, Line: 2094, Column: 16},
+	{Func: 3235, Callee: 450, File: 3132, Line: 2095, Column: 11},
+	{Func: 3235, Callee: 182, File: 3132, Line: 2096, Column: 11},
+	{Func: 3235, Callee: 3212, File: 3132, Line: 2105, Column: 13},
+	{Func: 3235, Callee: 212, File: 3132, Line: 2106, Column: 8},
+	{Func: 3235, Callee: 3207, File: 3132, Line: 2108, Column: 49},
+	{Func: 3235, Callee: 3232, File: 3132, Line: 2110, Column: 18},
+	{Func: 3235, Callee: 2883, File: 3132, Line: 2110, Column: 89},
+	{Func: 3235, Callee: 3199, File: 3132, Line: 2113, Column: 5},
+	{Func: 3235, Callee: 3155, File: 3132, Line: 2113, Column: 31},
+	{Func: 3235, Callee: 330, File: 3132, Line: 2113, Column: 51},
+	{Func: 3236, Callee: 465, File: 3132, Line: 2128, Column: 11},
+	{Func: 3236, Callee: 212, File: 3132, Line: 2129, Column: 18},
+	{Func: 3236, Callee: 2883, File: 3132, Line: 2135, Column: 18},
+	{Func: 3236, Callee: 205, File: 3132, Line: 2136, Column: 11},
+	{Func: 3236, Callee: 471, File: 3132, Line: 2139, Column: 12},
+	{Func: 3236, Callee: 238, File: 3132, Line: 2140, Column: 15},
+	{Func: 3236, Callee: 239, File: 3132, Line: 2141, Column: 14},
+	{Func: 3236, Callee: 205, File: 3132, Line: 2142, Column: 7},
+	{Func: 3236, Callee: 479, File: 3132, Line: 2143, Column: 14},
+	{Func: 3236, Callee: 2883, File: 3132, Line: 2144, Column: 66},
+	{Func: 3236, Callee: 3237, File: 3132, Line: 2147, Column: 14},
+	{Func: 3236, Callee: 330, File: 3132, Line: 2147, Column: 45},
+	{Func: 3236, Callee: 384, File: 3132, Line: 2147, Column: 77},
+	{Func: 3236, Callee: 2308, File: 3132, Line: 2153, Column: 12},
+	{Func: 3236, Callee: 238, File: 3132, Line: 2154, Column: 15},
+	{Func: 3236, Callee: 239, File: 3132, Line: 2155, Column: 14},
+	{Func: 3236, Callee: 205, File: 3132, Line: 2156, Column: 7},
+	{Func: 3236, Callee: 479, File: 3132, Line: 2157, Column: 14},
+	{Func: 3236, Callee: 2883, File: 3132, Line: 2158, Column: 66},
+	{Func: 3236, Callee: 3237, File: 3132, Line: 2161, Column: 14},
+	{Func: 3236, Callee: 330, File: 3132, Line: 2161, Column: 45},
+	{Func: 3236, Callee: 384, File: 3132, Line: 2161, Column: 77},
+	{Func: 3238, Callee: 205, File: 3132, Line: 2188, Column: 11},
+	{Func: 3238, Callee: 300, File: 3132, Line: 2190, Column: 10},
+	{Func: 3238, Callee: 2306, File: 3132, Line: 2194, Column: 10},
+	{Func: 3238, Callee: 470, File: 3132, Line: 2198, Column: 10},
+	{Func: 3238, Callee: 450, File: 3132, Line: 2202, Column: 14},
+	{Func: 3238, Callee: 203, File: 3132, Line: 2203, Column: 13},
+	{Func: 3238, Callee: 72, File: 3132, Line: 2204, Column: 23},
+	{Func: 3238, Callee: 203, File: 3132, Line: 2208, Column: 13},
+	{Func: 3238, Callee: 72, File: 3132, Line: 2209, Column: 23},
+	{Func: 3239, Callee: 378, File: 3132, Line: 2218, Column: 15},
+	{Func: 3239, Callee: 112, File: 3132, Line: 2219, Column: 20},
+	{Func: 3239, Callee: 233, File: 3132, Line: 2221, Column: 11},
+	{Func: 3239, Callee: 205, File: 3132, Line: 2222, Column: 11},
+	{Func: 3239, Callee: 738, File: 3132, Line: 2224, Column: 13},
+	{Func: 3239, Callee: 238, File: 3132, Line: 2225, Column: 16},
+	{Func: 3239, Callee: 3240, File: 3132, Line: 2226, Column: 5},
+	{Func: 3239, Callee: 239, File: 3132, Line: 2226, Column: 20},
+	{Func: 3239, Callee: 484, File: 3132, Line: 2229, Column: 13},
+	{Func: 3239, Callee: 238, File: 3132, Line: 2230, Column: 16},
+	{Func: 3239, Callee: 3240, File: 3132, Line: 2231, Column: 5},
+	{Func: 3239, Callee: 239, File: 3132, Line: 2231, Column: 20},
+	{Func: 3239, Callee: 322, File: 3132, Line: 2234, Column: 13},
+	{Func: 3239, Callee: 238, File: 3132, Line: 2235, Column: 16},
+	{Func: 3239, Callee: 3240, File: 3132, Line: 2236, Column: 5},
+	{Func: 3239, Callee: 239, File: 3132, Line: 2236, Column: 20},
+	{Func: 3239, Callee: 1161, File: 3132, Line: 2239, Column: 13},
+	{Func: 3239, Callee: 3240, File: 3132, Line: 2241, Column: 5},
+	{Func: 3239, Callee: 238, File: 3132, Line: 2242, Column: 17},
+	{Func: 3239, Callee: 3240, File: 3132, Line: 2243, Column: 6},
+	{Func: 3239, Callee: 239, File: 3132, Line: 2243, Column: 21},
+	{Func: 3241, Callee: 3184, File: 3132, Line: 2271, Column: 14},
+	{Func: 3241, Callee: 378, File: 3132, Line: 2272, Column: 15},
+	{Func: 3241, Callee: 112, File: 3132, Line: 2273, Column: 27},
+	{Func: 3241, Callee: 112, File: 3132, Line: 2274, Column: 26},
+	{Func: 3241, Callee: 3182, File: 3132, Line: 2279, Column: 14},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2289, Column: 17},
+	{Func: 3241, Callee: 465, File: 3132, Line: 2290, Column: 13},
+	{Func: 3241, Callee: 238, File: 3132, Line: 2291, Column: 16},
+	{Func: 3241, Callee: 3242, File: 3132, Line: 2292, Column: 5},
+	{Func: 3241, Callee: 239, File: 3132, Line: 2292, Column: 83},
+	{Func: 3241, Callee: 3243, File: 3132, Line: 2294, Column: 15},
+	{Func: 3241, Callee: 312, File: 3132, Line: 2296, Column: 13},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2296, Column: 34},
+	{Func: 3241, Callee: 212, File: 3132, Line: 2297, Column: 10},
+	{Func: 3241, Callee: 3242, File: 3132, Line: 2299, Column: 5},
+	{Func: 3241, Callee: 1093, File: 3132, Line: 2303, Column: 13},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2303, Column: 33},
+	{Func: 3241, Callee: 317, File: 3132, Line: 2304, Column: 13},
+	{Func: 3241, Callee: 238, File: 3132, Line: 2305, Column: 7},
+	{Func: 3241, Callee: 212, File: 3132, Line: 2306, Column: 11},
+	{Func: 3241, Callee: 205, File: 3132, Line: 2308, Column: 15},
+	{Func: 3241, Callee: 160, File: 3132, Line: 2309, Column: 23},
+	{Func: 3241, Callee: 273, File: 3132, Line: 2311, Column: 16},
+	{Func: 3241, Callee: 450, File: 3132, Line: 2313, Column: 16},
+	{Func: 3241, Callee: 205, File: 3132, Line: 2314, Column: 10},
+	{Func: 3241, Callee: 273, File: 3132, Line: 2315, Column: 17},
+	{Func: 3241, Callee: 212, File: 3132, Line: 2318, Column: 12},
+	{Func: 3241, Callee: 3198, File: 3132, Line: 2320, Column: 16},
+	{Func: 3241, Callee: 2883, File: 3132, Line: 2320, Column: 63},
+	{Func: 3241, Callee: 3143, File: 3132, Line: 2322, Column: 8},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2335, Column: 16},
+	{Func: 3241, Callee: 3244, File: 3132, Line: 2336, Column: 18},
+	{Func: 3241, Callee: 330, File: 3132, Line: 2336, Column: 43},
+	{Func: 3241, Callee: 3245, File: 3132, Line: 2337, Column: 7},
+	{Func: 3241, Callee: 469, File: 3132, Line: 2338, Column: 14},
+	{Func: 3241, Callee: 3196, File: 3132, Line: 2339, Column: 18},
+	{Func: 3241, Callee: 205, File: 3132, Line: 2340, Column: 14},
+	{Func: 3241, Callee: 203, File: 3132, Line: 2342, Column: 21},
+	{Func: 3241, Callee: 450, File: 3132, Line: 2343, Column: 15},
+	{Func: 3241, Callee: 203, File: 3132, Line: 2344, Column: 19},
+	{Func: 3241, Callee: 488, File: 3132, Line: 2345, Column: 33},
+	{Func: 3241, Callee: 203, File: 3132, Line: 2349, Column: 17},
+	{Func: 3241, Callee: 488, File: 3132, Line: 2350, Column: 29},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2361, Column: 17},
+	{Func: 3241, Callee: 3198, File: 3132, Line: 2362, Column: 13},
+	{Func: 3241, Callee: 2883, File: 3132, Line: 2362, Column: 64},
+	{Func: 3241, Callee: 330, File: 3132, Line: 2364, Column: 15},
+	{Func: 3241, Callee: 3244, File: 3132, Line: 2365, Column: 19},
+	{Func: 3241, Callee: 3246, File: 3132, Line: 2379, Column: 15},
+	{Func: 3241, Callee: 3199, File: 3132, Line: 2384, Column: 5},
+	{Func: 3241, Callee: 3155, File: 3132, Line: 2384, Column: 34},
+	{Func: 3241, Callee: 3143, File: 3132, Line: 2386, Column: 6},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2397, Column: 18},
+	{Func: 3241, Callee: 3244, File: 3132, Line: 2398, Column: 18},
+	{Func: 3241, Callee: 330, File: 3132, Line: 2398, Column: 43},
+	{Func: 3241, Callee: 3247, File: 3132, Line: 2399, Column: 4},
+	{Func: 3241, Callee: 233, File: 3132, Line: 2403, Column: 18},
+	{Func: 3241, Callee: 302, File: 3132, Line: 2404, Column: 13},
+	{Func: 3241, Callee: 3244, File: 3132, Line: 2405, Column: 18},
+	{Func: 3241, Callee: 330, File: 3132, Line: 2405, Column: 43},
+	{Func: 3241, Callee: 212, File: 3132, Line: 2406, Column: 10},
+	{Func: 3241, Callee: 3248, File: 3132, Line: 2406, Column: 23},
+	{Func: 3241, Callee: 3207, File: 3132, Line: 2408, Column: 51},
+	{Func: 3241, Callee: 238, File: 3132, Line: 2410, Column: 19},
+	{Func: 3241, Callee: 239, File: 3132, Line: 2411, Column: 16},
+	{Func: 3241, Callee: 205, File: 3132, Line: 2412, Column: 10},
+	{Func: 3241, Callee: 303, File: 3132, Line: 2413, Column: 17},
+	{Func: 3241, Callee: 205, File: 3132, Line: 2414, Column: 11},
+	{Func: 3241, Callee: 3232, File: 3132, Line: 2415, Column: 30},
+	{Func: 3241, Callee: 2883, File: 3132, Line: 2415, Column: 101},
+	{Func: 3241, Callee: 3199, File: 3132, Line: 2417, Column: 10},
+	{Func: 3241, Callee: 3155, File: 3132, Line: 2417, Column: 54},
+	{Func: 3241, Callee: 330, File: 3132, Line: 2417, Column: 74},
+	{Func: 3249, Callee: 3250, File: 3132, Line: 2448, Column: 11},
+	{Func: 3249, Callee: 3251, File: 3132, Line: 2448, Column: 23},
+	{Func: 3249, Callee: 3251, File: 3132, Line: 2448, Column: 51},
 	{Func: 3249, Callee: 3250, File: 3132, Line: 2453, Column: 10},
-	{Func: 3249, Callee: 3250, File: 3132, Line: 2455, Column: 11},
-	{Func: 3249, Callee: 3252, File: 3132, Line: 2455, Column: 23},
-	{Func: 3249, Callee: 3252, File: 3132, Line: 2455, Column: 50},
-	{Func: 3249, Callee: 3250, File: 3132, Line: 2462, Column: 10},
-	{Func: 3249, Callee: 3250, File: 3132, Line: 2464, Column: 2},
-	{Func: 3253, Callee: 3250, File: 3132, Line: 2476, Column: 11},
-	{Func: 3253, Callee: 3250, File: 3132, Line: 2480, Column: 11},
-	{Func: 3253, Callee: 3250, File: 3132, Line: 2484, Column: 2},
-	{Func: 3254, Callee: 3250, File: 3132, Line: 2496, Column: 11},
-	{Func: 3254, Callee: 3250, File: 3132, Line: 2500, Column: 11},
-	{Func: 3254, Callee: 3250, File: 3132, Line: 2504, Column: 11},
-	{Func: 3254, Callee: 3250, File: 3132, Line: 2508, Column: 2},
-	{Func: 3255, Callee: 99, File: 3132, Line: 2513, Column: 16},
-	{Func: 3255, Callee: 3053, File: 3132, Line: 2513, Column: 49},
-	{Func: 3255, Callee: 99, File: 3132, Line: 2515, Column: 17},
-	{Func: 3255, Callee: 3057, File: 3132, Line: 2515, Column: 48},
-	{Func: 3255, Callee: 3256, File: 3132, Line: 2517, Column: 10},
-	{Func: 3255, Callee: 3257, File: 3132, Line: 2517, Column: 21},
-	{Func: 3255, Callee: 3258, File: 3132, Line: 2519, Column: 9},
-	{Func: 3259, Callee: 3260, File: 3132, Line: 2526, Column: 2},
-	{Func: 3259, Callee: 3261, File: 3132, Line: 2526, Column: 36},
-	{Func: 3262, Callee: 1092, File: 3132, Line: 2537, Column: 11},
-	{Func: 3262, Callee: 360, File: 3132, Line: 2537, Column: 28},
-	{Func: 3262, Callee: 238, File: 3132, Line: 2538, Column: 14},
-	{Func: 3262, Callee: 239, File: 3132, Line: 2539, Column: 11},
-	{Func: 3262, Callee: 205, File: 3132, Line: 2540, Column: 6},
-	{Func: 3262, Callee: 465, File: 3132, Line: 2543, Column: 12},
-	{Func: 3262, Callee: 152, File: 3132, Line: 2547, Column: 12},
-	{Func: 3262, Callee: 410, File: 3132, Line: 2547, Column: 26},
-	{Func: 3262, Callee: 2901, File: 3132, Line: 2547, Column: 45},
-	{Func: 3262, Callee: 2902, File: 3132, Line: 2547, Column: 72},
-	{Func: 3262, Callee: 2873, File: 3132, Line: 2548, Column: 15},
-	{Func: 3262, Callee: 147, File: 3132, Line: 2549, Column: 7},
-	{Func: 3262, Callee: 2873, File: 3132, Line: 2550, Column: 18},
-	{Func: 3262, Callee: 39, File: 3132, Line: 2550, Column: 64},
-	{Func: 3262, Callee: 2883, File: 3132, Line: 2552, Column: 35},
-	{Func: 3263, Callee: 3264, File: 3132, Line: 2562, Column: 14},
-	{Func: 3263, Callee: 3184, File: 3132, Line: 2564, Column: 12},
-	{Func: 3263, Callee: 3265, File: 3132, Line: 2566, Column: 4},
-	{Func: 3263, Callee: 3142, File: 3132, Line: 2577, Column: 12},
-	{Func: 3263, Callee: 153, File: 3132, Line: 2578, Column: 8},
-	{Func: 3263, Callee: 262, File: 3132, Line: 2579, Column: 19},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2583, Column: 23},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2583, Column: 53},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2584, Column: 23},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2584, Column: 68},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2585, Column: 23},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2585, Column: 50},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2586, Column: 22},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2586, Column: 67},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2587, Column: 21},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2587, Column: 49},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2588, Column: 26},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2588, Column: 51},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2589, Column: 26},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2589, Column: 51},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2594, Column: 27},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2594, Column: 59},
-	{Func: 3263, Callee: 3184, File: 3132, Line: 2597, Column: 15},
-	{Func: 3263, Callee: 3170, File: 3132, Line: 2598, Column: 12},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2602, Column: 14},
-	{Func: 3263, Callee: 3148, File: 3132, Line: 2606, Column: 16},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2608, Column: 5},
-	{Func: 3263, Callee: 3266, File: 3132, Line: 2609, Column: 5},
-	{Func: 3263, Callee: 3267, File: 3132, Line: 2610, Column: 5},
-	{Func: 3263, Callee: 3268, File: 3132, Line: 2611, Column: 5},
-	{Func: 3263, Callee: 2066, File: 3132, Line: 2616, Column: 87},
-	{Func: 3263, Callee: 3269, File: 3132, Line: 2618, Column: 16},
-	{Func: 3263, Callee: 3270, File: 3132, Line: 2619, Column: 16},
-	{Func: 3263, Callee: 1836, File: 3132, Line: 2620, Column: 16},
-	{Func: 3263, Callee: 3270, File: 3132, Line: 2621, Column: 15},
-	{Func: 3263, Callee: 262, File: 3132, Line: 2623, Column: 19},
-	{Func: 3263, Callee: 58, File: 3132, Line: 2623, Column: 40},
-	{Func: 3263, Callee: 312, File: 3132, Line: 2633, Column: 15},
-	{Func: 3263, Callee: 233, File: 3132, Line: 2633, Column: 36},
-	{Func: 3263, Callee: 2883, File: 3132, Line: 2634, Column: 18},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2645, Column: 23},
-	{Func: 3263, Callee: 3057, File: 3132, Line: 2645, Column: 53},
-	{Func: 3263, Callee: 3139, File: 3132, Line: 2648, Column: 13},
-	{Func: 3263, Callee: 3143, File: 3132, Line: 2653, Column: 4},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2656, Column: 16},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2657, Column: 18},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2658, Column: 17},
-	{Func: 3263, Callee: 480, File: 3132, Line: 2659, Column: 19},
-	{Func: 3263, Callee: 378, File: 3132, Line: 2660, Column: 40},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2661, Column: 23},
-	{Func: 3263, Callee: 3271, File: 3132, Line: 2674, Column: 4},
-	{Func: 3263, Callee: 3269, File: 3132, Line: 2675, Column: 16},
-	{Func: 3263, Callee: 262, File: 3132, Line: 2677, Column: 19},
-	{Func: 3263, Callee: 3272, File: 3132, Line: 2696, Column: 4},
-	{Func: 3263, Callee: 3273, File: 3132, Line: 2698, Column: 20},
-	{Func: 3263, Callee: 3184, File: 3132, Line: 2703, Column: 15},
-	{Func: 3263, Callee: 350, File: 3132, Line: 2716, Column: 14},
-	{Func: 3263, Callee: 233, File: 3132, Line: 2716, Column: 37},
-	{Func: 3263, Callee: 352, File: 3132, Line: 2717, Column: 14},
-	{Func: 3263, Callee: 3211, File: 3132, Line: 2718, Column: 27},
-	{Func: 3263, Callee: 3170, File: 3132, Line: 2726, Column: 18},
-	{Func: 3263, Callee: 3143, File: 3132, Line: 2727, Column: 5},
-	{Func: 3263, Callee: 3155, File: 3132, Line: 2729, Column: 8},
-	{Func: 3263, Callee: 330, File: 3132, Line: 2729, Column: 22},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2735, Column: 22},
-	{Func: 3263, Callee: 3131, File: 3132, Line: 2735, Column: 52},
-	{Func: 3263, Callee: 3184, File: 3132, Line: 2738, Column: 12},
-	{Func: 3263, Callee: 3209, File: 3132, Line: 2741, Column: 16},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2747, Column: 26},
-	{Func: 3263, Callee: 58, File: 3132, Line: 2747, Column: 58},
-	{Func: 3263, Callee: 2031, File: 3132, Line: 2750, Column: 32},
-	{Func: 3263, Callee: 262, File: 3132, Line: 2751, Column: 29},
-	{Func: 3263, Callee: 378, File: 3132, Line: 2780, Column: 17},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2781, Column: 22},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2782, Column: 23},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2783, Column: 26},
-	{Func: 3263, Callee: 3274, File: 3132, Line: 2784, Column: 4},
-	{Func: 3263, Callee: 3275, File: 3132, Line: 2785, Column: 4},
-	{Func: 3263, Callee: 3276, File: 3132, Line: 2786, Column: 18},
-	{Func: 3263, Callee: 3277, File: 3132, Line: 2788, Column: 4},
-	{Func: 3263, Callee: 3182, File: 3132, Line: 2791, Column: 14},
-	{Func: 3263, Callee: 3158, File: 3132, Line: 2796, Column: 18},
-	{Func: 3263, Callee: 3182, File: 3132, Line: 2798, Column: 12},
-	{Func: 3263, Callee: 3131, File: 3132, Line: 2802, Column: 20},
-	{Func: 3263, Callee: 58, File: 3132, Line: 2803, Column: 6},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2804, Column: 15},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2806, Column: 28},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2811, Column: 23},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2812, Column: 22},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2813, Column: 23},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2814, Column: 22},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2816, Column: 16},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2817, Column: 15},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2818, Column: 16},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2819, Column: 15},
-	{Func: 3263, Callee: 1945, File: 3132, Line: 2822, Column: 20},
-	{Func: 3263, Callee: 3136, File: 3132, Line: 2823, Column: 15},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2824, Column: 21},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2825, Column: 21},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2826, Column: 20},
+	{Func: 3249, Callee: 3250, File: 3132, Line: 2456, Column: 10},
+	{Func: 3249, Callee: 3250, File: 3132, Line: 2458, Column: 11},
+	{Func: 3249, Callee: 3252, File: 3132, Line: 2458, Column: 23},
+	{Func: 3249, Callee: 3252, File: 3132, Line: 2458, Column: 50},
+	{Func: 3249, Callee: 3250, File: 3132, Line: 2465, Column: 10},
+	{Func: 3249, Callee: 3250, File: 3132, Line: 2467, Column: 2},
+	{Func: 3253, Callee: 3250, File: 3132, Line: 2479, Column: 11},
+	{Func: 3253, Callee: 3250, File: 3132, Line: 2483, Column: 11},
+	{Func: 3253, Callee: 3250, File: 3132, Line: 2487, Column: 2},
+	{Func: 3254, Callee: 3250, File: 3132, Line: 2499, Column: 11},
+	{Func: 3254, Callee: 3250, File: 3132, Line: 2503, Column: 11},
+	{Func: 3254, Callee: 3250, File: 3132, Line: 2507, Column: 11},
+	{Func: 3254, Callee: 3250, File: 3132, Line: 2511, Column: 2},
+	{Func: 3255, Callee: 99, File: 3132, Line: 2516, Column: 16},
+	{Func: 3255, Callee: 3053, File: 3132, Line: 2516, Column: 49},
+	{Func: 3255, Callee: 99, File: 3132, Line: 2518, Column: 17},
+	{Func: 3255, Callee: 3057, File: 3132, Line: 2518, Column: 48},
+	{Func: 3255, Callee: 3256, File: 3132, Line: 2520, Column: 10},
+	{Func: 3255, Callee: 3257, File: 3132, Line: 2520, Column: 21},
+	{Func: 3255, Callee: 3258, File: 3132, Line: 2522, Column: 9},
+	{Func: 3259, Callee: 3260, File: 3132, Line: 2529, Column: 2},
+	{Func: 3259, Callee: 3261, File: 3132, Line: 2529, Column: 36},
+	{Func: 3262, Callee: 1092, File: 3132, Line: 2540, Column: 11},
+	{Func: 3262, Callee: 360, File: 3132, Line: 2540, Column: 28},
+	{Func: 3262, Callee: 238, File: 3132, Line: 2541, Column: 14},
+	{Func: 3262, Callee: 239, File: 3132, Line: 2542, Column: 11},
+	{Func: 3262, Callee: 205, File: 3132, Line: 2543, Column: 6},
+	{Func: 3262, Callee: 465, File: 3132, Line: 2546, Column: 12},
+	{Func: 3262, Callee: 152, File: 3132, Line: 2550, Column: 12},
+	{Func: 3262, Callee: 410, File: 3132, Line: 2550, Column: 26},
+	{Func: 3262, Callee: 2901, File: 3132, Line: 2550, Column: 45},
+	{Func: 3262, Callee: 2902, File: 3132, Line: 2550, Column: 72},
+	{Func: 3262, Callee: 2873, File: 3132, Line: 2551, Column: 15},
+	{Func: 3262, Callee: 147, File: 3132, Line: 2552, Column: 7},
+	{Func: 3262, Callee: 2873, File: 3132, Line: 2553, Column: 18},
+	{Func: 3262, Callee: 39, File: 3132, Line: 2553, Column: 64},
+	{Func: 3262, Callee: 2883, File: 3132, Line: 2555, Column: 35},
+	{Func: 3263, Callee: 3264, File: 3132, Line: 2565, Column: 14},
+	{Func: 3263, Callee: 3184, File: 3132, Line: 2567, Column: 12},
+	{Func: 3263, Callee: 3265, File: 3132, Line: 2569, Column: 4},
+	{Func: 3263, Callee: 3142, File: 3132, Line: 2580, Column: 12},
+	{Func: 3263, Callee: 153, File: 3132, Line: 2581, Column: 8},
+	{Func: 3263, Callee: 262, File: 3132, Line: 2582, Column: 19},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2586, Column: 23},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2586, Column: 53},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2587, Column: 23},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2587, Column: 68},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2588, Column: 23},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2588, Column: 50},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2589, Column: 22},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2589, Column: 67},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2590, Column: 21},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2590, Column: 49},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2591, Column: 26},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2591, Column: 51},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2592, Column: 26},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2592, Column: 51},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2597, Column: 27},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2597, Column: 59},
+	{Func: 3263, Callee: 3184, File: 3132, Line: 2600, Column: 15},
+	{Func: 3263, Callee: 3170, File: 3132, Line: 2601, Column: 12},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2605, Column: 14},
+	{Func: 3263, Callee: 3148, File: 3132, Line: 2609, Column: 16},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2611, Column: 5},
+	{Func: 3263, Callee: 3266, File: 3132, Line: 2612, Column: 5},
+	{Func: 3263, Callee: 3267, File: 3132, Line: 2613, Column: 5},
+	{Func: 3263, Callee: 3268, File: 3132, Line: 2614, Column: 5},
+	{Func: 3263, Callee: 2066, File: 3132, Line: 2619, Column: 87},
+	{Func: 3263, Callee: 3269, File: 3132, Line: 2621, Column: 16},
+	{Func: 3263, Callee: 3270, File: 3132, Line: 2622, Column: 16},
+	{Func: 3263, Callee: 1836, File: 3132, Line: 2623, Column: 16},
+	{Func: 3263, Callee: 3270, File: 3132, Line: 2624, Column: 15},
+	{Func: 3263, Callee: 262, File: 3132, Line: 2626, Column: 19},
+	{Func: 3263, Callee: 58, File: 3132, Line: 2626, Column: 40},
+	{Func: 3263, Callee: 312, File: 3132, Line: 2636, Column: 15},
+	{Func: 3263, Callee: 233, File: 3132, Line: 2636, Column: 36},
+	{Func: 3263, Callee: 2883, File: 3132, Line: 2637, Column: 18},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2648, Column: 23},
+	{Func: 3263, Callee: 3057, File: 3132, Line: 2648, Column: 53},
+	{Func: 3263, Callee: 3139, File: 3132, Line: 2651, Column: 13},
+	{Func: 3263, Callee: 3143, File: 3132, Line: 2656, Column: 4},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2659, Column: 16},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2660, Column: 18},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2661, Column: 17},
+	{Func: 3263, Callee: 480, File: 3132, Line: 2662, Column: 19},
+	{Func: 3263, Callee: 378, File: 3132, Line: 2663, Column: 40},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2664, Column: 23},
+	{Func: 3263, Callee: 3271, File: 3132, Line: 2677, Column: 4},
+	{Func: 3263, Callee: 3269, File: 3132, Line: 2678, Column: 16},
+	{Func: 3263, Callee: 262, File: 3132, Line: 2680, Column: 19},
+	{Func: 3263, Callee: 3272, File: 3132, Line: 2699, Column: 4},
+	{Func: 3263, Callee: 3273, File: 3132, Line: 2701, Column: 20},
+	{Func: 3263, Callee: 3184, File: 3132, Line: 2706, Column: 15},
+	{Func: 3263, Callee: 350, File: 3132, Line: 2719, Column: 14},
+	{Func: 3263, Callee: 233, File: 3132, Line: 2719, Column: 37},
+	{Func: 3263, Callee: 352, File: 3132, Line: 2720, Column: 14},
+	{Func: 3263, Callee: 3211, File: 3132, Line: 2721, Column: 27},
+	{Func: 3263, Callee: 3170, File: 3132, Line: 2729, Column: 18},
+	{Func: 3263, Callee: 3143, File: 3132, Line: 2730, Column: 5},
+	{Func: 3263, Callee: 3155, File: 3132, Line: 2732, Column: 8},
+	{Func: 3263, Callee: 330, File: 3132, Line: 2732, Column: 22},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2738, Column: 22},
+	{Func: 3263, Callee: 3131, File: 3132, Line: 2738, Column: 52},
+	{Func: 3263, Callee: 3184, File: 3132, Line: 2741, Column: 12},
+	{Func: 3263, Callee: 3209, File: 3132, Line: 2744, Column: 16},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2750, Column: 26},
+	{Func: 3263, Callee: 58, File: 3132, Line: 2750, Column: 58},
+	{Func: 3263, Callee: 2031, File: 3132, Line: 2753, Column: 32},
+	{Func: 3263, Callee: 262, File: 3132, Line: 2754, Column: 29},
+	{Func: 3263, Callee: 378, File: 3132, Line: 2783, Column: 17},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2784, Column: 22},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2785, Column: 23},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2786, Column: 26},
+	{Func: 3263, Callee: 3274, File: 3132, Line: 2787, Column: 4},
+	{Func: 3263, Callee: 3275, File: 3132, Line: 2788, Column: 4},
+	{Func: 3263, Callee: 3276, File: 3132, Line: 2789, Column: 18},
+	{Func: 3263, Callee: 3277, File: 3132, Line: 2791, Column: 4},
+	{Func: 3263, Callee: 3182, File: 3132, Line: 2794, Column: 14},
+	{Func: 3263, Callee: 3158, File: 3132, Line: 2799, Column: 18},
+	{Func: 3263, Callee: 3182, File: 3132, Line: 2801, Column: 12},
+	{Func: 3263, Callee: 3131, File: 3132, Line: 2805, Column: 20},
+	{Func: 3263, Callee: 58, File: 3132, Line: 2806, Column: 6},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2807, Column: 15},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2809, Column: 28},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2814, Column: 23},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2815, Column: 22},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2816, Column: 23},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2817, Column: 22},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2819, Column: 16},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2820, Column: 15},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2821, Column: 16},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2822, Column: 15},
+	{Func: 3263, Callee: 1945, File: 3132, Line: 2825, Column: 20},
+	{Func: 3263, Callee: 3136, File: 3132, Line: 2826, Column: 15},
 	{Func: 3263, Callee: 99, File: 3132, Line: 2827, Column: 21},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2828, Column: 20},
-	{Func: 3263, Callee: 58, File: 3132, Line: 2829, Column: 20},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2830, Column: 21},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2831, Column: 23},
-	{Func: 3263, Callee: 3278, File: 3132, Line: 2834, Column: 14},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2835, Column: 14},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2836, Column: 13},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2837, Column: 14},
-	{Func: 3263, Callee: 66, File: 3132, Line: 2838, Column: 13},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2857, Column: 24},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2858, Column: 22},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2863, Column: 21},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2864, Column: 23},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2869, Column: 22},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2870, Column: 20},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2872, Column: 25},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2873, Column: 23},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2873, Column: 55},
-	{Func: 3263, Callee: 112, File: 3132, Line: 2874, Column: 21},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2874, Column: 53},
-	{Func: 3263, Callee: 58, File: 3132, Line: 2876, Column: 14},
-	{Func: 3263, Callee: 262, File: 3132, Line: 2877, Column: 27},
-	{Func: 3263, Callee: 262, File: 3132, Line: 2885, Column: 24},
-	{Func: 3263, Callee: 3053, File: 3132, Line: 2889, Column: 17},
-	{Func: 3263, Callee: 3279, File: 3132, Line: 2893, Column: 13},
-	{Func: 3263, Callee: 3279, File: 3132, Line: 2899, Column: 13},
-	{Func: 3263, Callee: 1945, File: 3132, Line: 2901, Column: 18},
-	{Func: 3263, Callee: 99, File: 3132, Line: 2925, Column: 22},
-	{Func: 3263, Callee: 3280, File: 3132, Line: 2931, Column: 17},
-	{Func: 3263, Callee: 1945, File: 3132, Line: 2946, Column: 24},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2828, Column: 21},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2829, Column: 20},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2830, Column: 21},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2831, Column: 20},
+	{Func: 3263, Callee: 58, File: 3132, Line: 2832, Column: 20},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2833, Column: 21},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2834, Column: 23},
+	{Func: 3263, Callee: 3278, File: 3132, Line: 2837, Column: 14},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2838, Column: 14},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2839, Column: 13},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2840, Column: 14},
+	{Func: 3263, Callee: 66, File: 3132, Line: 2841, Column: 13},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2860, Column: 24},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2861, Column: 22},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2866, Column: 21},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2867, Column: 23},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2872, Column: 22},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2873, Column: 20},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2875, Column: 25},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2876, Column: 23},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2876, Column: 55},
+	{Func: 3263, Callee: 112, File: 3132, Line: 2877, Column: 21},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2877, Column: 53},
+	{Func: 3263, Callee: 58, File: 3132, Line: 2879, Column: 14},
+	{Func: 3263, Callee: 262, File: 3132, Line: 2880, Column: 27},
+	{Func: 3263, Callee: 262, File: 3132, Line: 2888, Column: 24},
+	{Func: 3263, Callee: 3053, File: 3132, Line: 2892, Column: 17},
+	{Func: 3263, Callee: 3279, File: 3132, Line: 2896, Column: 13},
+	{Func: 3263, Callee: 3279, File: 3132, Line: 2902, Column: 13},
+	{Func: 3263, Callee: 1945, File: 3132, Line: 2904, Column: 18},
+	{Func: 3263, Callee: 99, File: 3132, Line: 2928, Column: 22},
+	{Func: 3263, Callee: 3280, File: 3132, Line: 2934, Column: 17},
+	{Func: 3263, Callee: 1945, File: 3132, Line: 2949, Column: 24},
 	{Func: 3281, Callee: 39, File: 3282, Line: 18, Column: 23},
 	{Func: 3281, Callee: 39, File: 3282, Line: 24, Column: 11},
 	{Func: 3281, Callee: 39, File: 3282, Line: 34, Column: 10},
@@ -63695,15 +63695,15 @@ func (p compiler_scheck_sload__Program) typeAt(env *ergo__Env, i int, whole bool
 
 //line check/load/program.ergo:536
 
-//line lint/graph.ergo:2525:1
+//line lint/graph.ergo:2528:1
 func (inp compiler_slint__Input) BuildProgramGraph(env *ergo__Env) compiler_slint__ProgramGraph {
-	/*line lint/graph.ergo:2525:1*/ env.task.Check()
-	/*line lint/graph.ergo:2526:35*/ v := compiler_slint__BuildFileIndexes(env, inp.Units)
-	/*line lint/graph.ergo:2526:1*/ v_1 := inp.BuildProgramGraphWithIndexes(env, v)
-	/*line lint/graph.ergo:2526:1*/ return v_1
+	/*line lint/graph.ergo:2528:1*/ env.task.Check()
+	/*line lint/graph.ergo:2529:35*/ v := compiler_slint__BuildFileIndexes(env, inp.Units)
+	/*line lint/graph.ergo:2529:1*/ v_1 := inp.BuildProgramGraphWithIndexes(env, v)
+	/*line lint/graph.ergo:2529:1*/ return v_1
 }
 
-//line lint/graph.ergo:2526
+//line lint/graph.ergo:2529
 
 //line lint/graph.ergo:46:1
 type compiler_slint__ProgramGraph struct {
@@ -82234,171 +82234,171 @@ func compiler_scheck_sexpr__Check(env *ergo__Env, s *compiler_scheck_sstore__Sto
 
 //line check/expr/typer.ergo:401
 
-//line lint/graph.ergo:2561:1
+//line lint/graph.ergo:2564:1
 func (inp compiler_slint__Input) BuildProgramGraphWithIndexes(env *ergo__Env, fileIndexes [][]compiler_slint__FileIndex) compiler_slint__ProgramGraph {
-	/*line lint/graph.ergo:2561:1*/ env.task.Check()
-	/*line lint/graph.ergo:2562:1*/ b := compiler_slint__newGraphBuilder()
-	/*line lint/graph.ergo:2563:1*/ pc := 1024
-	/*line lint/graph.ergo:2563:1*/ for _, u := range inp.Units {
-		/*line lint/graph.ergo:2564:2*/ var up string
-		/*line lint/graph.ergo:2564:2*/ {
-			/*line lint/graph.ergo:2564:2*/ if u.Path != "" {
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:247:2*/ up = u.Path
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:247:2*/ goto inl0
+	/*line lint/graph.ergo:2564:1*/ env.task.Check()
+	/*line lint/graph.ergo:2565:1*/ b := compiler_slint__newGraphBuilder()
+	/*line lint/graph.ergo:2566:1*/ pc := 1024
+	/*line lint/graph.ergo:2566:1*/ for _, u := range inp.Units {
+		/*line lint/graph.ergo:2567:2*/ var up string
+		/*line lint/graph.ergo:2567:2*/ {
+			/*line lint/graph.ergo:2567:2*/ if u.Path != "" {
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:247:2*/ up = u.Path
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:247:2*/ goto inl0
 			}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:249:1*/ s1_inl0 := u.Typed
-			/*line lint/graph.ergo:2564:2*/ switch s1_inl0.tag {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:249:1*/ s1_inl0 := u.Typed
+			/*line lint/graph.ergo:2567:2*/ switch s1_inl0.tag {
 			case uint8(0):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:249:1*/ n_1_inl0 := s1_inl0.as0()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:249:1*/ td_inl0 := n_1_inl0.Value
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:251:2*/ up = td_inl0.S.PathOf()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:251:2*/ goto inl0
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:249:1*/ n_1_inl0 := s1_inl0.as0()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:249:1*/ td_inl0 := n_1_inl0.Value
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:251:2*/ up = td_inl0.S.PathOf()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:251:2*/ goto inl0
 			case uint8(1):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:249:1*/ n_2_inl0 := option__None{}
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:249:1*/ _ = n_2_inl0
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:253:2*/ up = ""
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:253:2*/ goto inl0
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:249:1*/ n_2_inl0 := option__None{}
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:249:1*/ _ = n_2_inl0
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:253:2*/ up = ""
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:253:2*/ goto inl0
 			default:
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2564.12:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2567.12:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
 			}
 		}
-		/*line lint/graph.ergo:2564:2*/ inl0:
-		/*line lint/graph.ergo:2564:2*/ {
+		/*line lint/graph.ergo:2567:2*/ inl0:
+		/*line lint/graph.ergo:2567:2*/ {
 		}
-		/*line lint/graph.ergo:2565:2*/ for _, f := range u.Files {
-			/*line lint/graph.ergo:2566:3*/ compiler_slint__addPreludeAliases(&b.preludeAlias, up, f.Parsed)
-			/*line lint/graph.ergo:2565:2*/ {
-				/*line lint/graph.ergo:2565:2*/ pc -= 1
-				/*line lint/graph.ergo:2565:2*/ if pc == 0 {
-					/*line lint/graph.ergo:2565:2*/ pc = 1024
-					/*line lint/graph.ergo:2565:2*/ env.task.Check()
+		/*line lint/graph.ergo:2568:2*/ for _, f := range u.Files {
+			/*line lint/graph.ergo:2569:3*/ compiler_slint__addPreludeAliases(&b.preludeAlias, up, f.Parsed)
+			/*line lint/graph.ergo:2568:2*/ {
+				/*line lint/graph.ergo:2568:2*/ pc -= 1
+				/*line lint/graph.ergo:2568:2*/ if pc == 0 {
+					/*line lint/graph.ergo:2568:2*/ pc = 1024
+					/*line lint/graph.ergo:2568:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2568:2*/ if up != "" {
-			/*line lint/graph.ergo:2569:3*/ b.modByPkg[up] = u.Module
-			/*line lint/graph.ergo:2570:3*/ if u.Name != "" {
-				/*line lint/graph.ergo:2571:4*/ b.pkgNames[up] = u.Name
+		/*line lint/graph.ergo:2571:2*/ if up != "" {
+			/*line lint/graph.ergo:2572:3*/ b.modByPkg[up] = u.Module
+			/*line lint/graph.ergo:2573:3*/ if u.Name != "" {
+				/*line lint/graph.ergo:2574:4*/ b.pkgNames[up] = u.Name
 			}
 		}
-		/*line lint/graph.ergo:2573:2*/ {
-			/*line lint/graph.ergo:2563:1*/ pc -= 1
-			/*line lint/graph.ergo:2573:2*/ if pc == 0 {
-				/*line lint/graph.ergo:2563:1*/ pc = 1024
-				/*line lint/graph.ergo:2563:1*/ env.task.Check()
+		/*line lint/graph.ergo:2576:2*/ {
+			/*line lint/graph.ergo:2566:1*/ pc -= 1
+			/*line lint/graph.ergo:2576:2*/ if pc == 0 {
+				/*line lint/graph.ergo:2566:1*/ pc = 1024
+				/*line lint/graph.ergo:2566:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2575:1*/ pc_1 := 1024
-	/*line lint/graph.ergo:2575:1*/ for _, u_1 := range inp.Units {
-		/*line lint/graph.ergo:2576:2*/ if !u_1.Dependency && u_1.Module != "" {
-			/*line lint/graph.ergo:2577:3*/ var m uint32
-			/*line lint/graph.ergo:2577:3*/ {
-				/*line lint/graph.ergo:2577:28*/ p0_inl1 := &b
-				/*line lint/graph.ergo:2577:34*/ p1_inl1 := u_1.Module
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2577.12:232:1*/ v_inl1, ok_inl1 := p0_inl1.modMap[p1_inl1]
-				/*line lint/graph.ergo:2577:3*/ if ok_inl1 {
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2577.12:233:1*/ m = v_inl1
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2577.12:234:2*/ goto inl1
+	/*line lint/graph.ergo:2578:1*/ pc_1 := 1024
+	/*line lint/graph.ergo:2578:1*/ for _, u_1 := range inp.Units {
+		/*line lint/graph.ergo:2579:2*/ if !u_1.Dependency && u_1.Module != "" {
+			/*line lint/graph.ergo:2580:3*/ var m uint32
+			/*line lint/graph.ergo:2580:3*/ {
+				/*line lint/graph.ergo:2580:28*/ p0_inl1 := &b
+				/*line lint/graph.ergo:2580:34*/ p1_inl1 := u_1.Module
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2580.12:232:1*/ v_inl1, ok_inl1 := p0_inl1.modMap[p1_inl1]
+				/*line lint/graph.ergo:2580:3*/ if ok_inl1 {
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2580.12:233:1*/ m = v_inl1
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2580.12:234:2*/ goto inl1
 				} else {
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2577.12:236:2*/ m = p0_inl1.addGraphNode(codegraph__NodeRow{Id: 0, Kind: "module", Sub: "", Parent: (-1), Name: p1_inl1, Digest: "", Subject: (-1), Lines: 0, File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)}, uint32(4294967295), uint32(4294967295))
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2577.12:240:2*/ p0_inl1.modMap[p1_inl1] = m
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2577.12:241:2*/ goto inl1
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2580.12:236:2*/ m = p0_inl1.addGraphNode(codegraph__NodeRow{Id: 0, Kind: "module", Sub: "", Parent: (-1), Name: p1_inl1, Digest: "", Subject: (-1), Lines: 0, File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)}, uint32(4294967295), uint32(4294967295))
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2580.12:240:2*/ p0_inl1.modMap[p1_inl1] = m
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2580.12:241:2*/ goto inl1
 				}
 			}
-			/*line lint/graph.ergo:2577:3*/ inl1:
-			/*line lint/graph.ergo:2577:3*/ {
+			/*line lint/graph.ergo:2580:3*/ inl1:
+			/*line lint/graph.ergo:2580:3*/ {
 			}
-			/*line lint/graph.ergo:2578:3*/ if !slices__ContainsMono_i2515107422(b.subModIDs, int(m)) {
-				/*line lint/graph.ergo:2579:4*/ b.subModIDs = append(b.subModIDs, int(m))
-			}
-		}
-		/*line lint/graph.ergo:2581:2*/ {
-			/*line lint/graph.ergo:2575:1*/ pc_1 -= 1
-			/*line lint/graph.ergo:2581:2*/ if pc_1 == 0 {
-				/*line lint/graph.ergo:2575:1*/ pc_1 = 1024
-				/*line lint/graph.ergo:2575:1*/ env.task.Check()
+			/*line lint/graph.ergo:2581:3*/ if !slices__ContainsMono_i2515107422(b.subModIDs, int(m)) {
+				/*line lint/graph.ergo:2582:4*/ b.subModIDs = append(b.subModIDs, int(m))
 			}
 		}
+		/*line lint/graph.ergo:2584:2*/ {
+			/*line lint/graph.ergo:2578:1*/ pc_1 -= 1
+			/*line lint/graph.ergo:2584:2*/ if pc_1 == 0 {
+				/*line lint/graph.ergo:2578:1*/ pc_1 = 1024
+				/*line lint/graph.ergo:2578:1*/ env.task.Check()
+			}
+		}
 	}
-	/*line lint/graph.ergo:2583:1*/ var pnodeNodes [][]uint32
-	/*line lint/graph.ergo:2583:1*/ {
-		/*line lint/graph.ergo:2583:52*/ p0_inl2 := len(inp.Units)
-		/*line lint/graph.ergo:2583:22*/ pnodeNodes = make([][]uint32, 0, p0_inl2)
-	}
-	/*line lint/graph.ergo:2584:1*/ var pnodeTypes [][]dense__Opt[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:2584:1*/ {
-		/*line lint/graph.ergo:2584:67*/ p0_inl3 := len(inp.Units)
-		/*line lint/graph.ergo:2584:22*/ pnodeTypes = make([][]dense__Opt[compiler_scheck_sstore__TKey], 0, p0_inl3)
-	}
-	/*line lint/graph.ergo:2585:1*/ var pnodeCalls [][]int
-	/*line lint/graph.ergo:2585:1*/ {
-		/*line lint/graph.ergo:2585:49*/ p0_inl4 := len(inp.Units)
-		/*line lint/graph.ergo:2585:22*/ pnodeCalls = make([][]int, 0, p0_inl4)
-	}
-	/*line lint/graph.ergo:2586:1*/ var pnodeCaps [][]dense__Opt[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:2586:1*/ var pnodeNodes [][]uint32
 	/*line lint/graph.ergo:2586:1*/ {
-		/*line lint/graph.ergo:2586:66*/ p0_inl5 := len(inp.Units)
-		/*line lint/graph.ergo:2586:21*/ pnodeCaps = make([][]dense__Opt[compiler_scheck_sstore__TKey], 0, p0_inl5)
+		/*line lint/graph.ergo:2586:52*/ p0_inl2 := len(inp.Units)
+		/*line lint/graph.ergo:2586:22*/ pnodeNodes = make([][]uint32, 0, p0_inl2)
 	}
-	/*line lint/graph.ergo:2587:1*/ var pkgNodes []uint32
+	/*line lint/graph.ergo:2587:1*/ var pnodeTypes [][]dense__Opt[compiler_scheck_sstore__TKey]
 	/*line lint/graph.ergo:2587:1*/ {
-		/*line lint/graph.ergo:2587:48*/ p0_inl6 := len(inp.Units)
-		/*line lint/graph.ergo:2587:20*/ pkgNodes = make([]uint32, 0, p0_inl6)
+		/*line lint/graph.ergo:2587:67*/ p0_inl3 := len(inp.Units)
+		/*line lint/graph.ergo:2587:22*/ pnodeTypes = make([][]dense__Opt[compiler_scheck_sstore__TKey], 0, p0_inl3)
 	}
-	/*line lint/graph.ergo:2588:1*/ var unitTopCounts []int
+	/*line lint/graph.ergo:2588:1*/ var pnodeCalls [][]int
 	/*line lint/graph.ergo:2588:1*/ {
-		/*line lint/graph.ergo:2588:50*/ p0_inl7 := len(inp.Units)
-		/*line lint/graph.ergo:2588:25*/ unitTopCounts = make([]int, 0, p0_inl7)
+		/*line lint/graph.ergo:2588:49*/ p0_inl4 := len(inp.Units)
+		/*line lint/graph.ergo:2588:22*/ pnodeCalls = make([][]int, 0, p0_inl4)
 	}
-	/*line lint/graph.ergo:2589:1*/ var unitFileFirst []int
+	/*line lint/graph.ergo:2589:1*/ var pnodeCaps [][]dense__Opt[compiler_scheck_sstore__TKey]
 	/*line lint/graph.ergo:2589:1*/ {
-		/*line lint/graph.ergo:2589:50*/ p0_inl8 := len(inp.Units)
-		/*line lint/graph.ergo:2589:25*/ unitFileFirst = make([]int, 0, p0_inl8)
+		/*line lint/graph.ergo:2589:66*/ p0_inl5 := len(inp.Units)
+		/*line lint/graph.ergo:2589:21*/ pnodeCaps = make([][]dense__Opt[compiler_scheck_sstore__TKey], 0, p0_inl5)
 	}
-	/*line lint/graph.ergo:2590:1*/ fileNodes := []uint32{}
-	/*line lint/graph.ergo:2591:1*/ fileUnitIdx := []uint32{}
-	/*line lint/graph.ergo:2592:1*/ fileRelIdx := []uint32{}
-	/*line lint/graph.ergo:2593:1*/ testCodeFile := []bool{}
-	/*line lint/graph.ergo:2594:1*/ var declNodeByFile [][][]uint32
-	/*line lint/graph.ergo:2594:1*/ {
-		/*line lint/graph.ergo:2594:58*/ p0_inl9 := len(inp.Units)
-		/*line lint/graph.ergo:2594:26*/ declNodeByFile = make([][][]uint32, 0, p0_inl9)
+	/*line lint/graph.ergo:2590:1*/ var pkgNodes []uint32
+	/*line lint/graph.ergo:2590:1*/ {
+		/*line lint/graph.ergo:2590:48*/ p0_inl6 := len(inp.Units)
+		/*line lint/graph.ergo:2590:20*/ pkgNodes = make([]uint32, 0, p0_inl6)
 	}
-	/*line lint/graph.ergo:2596:1*/ pc_2 := 1024
-	/*line lint/graph.ergo:2596:1*/ for uIdx, u_2 := range inp.Units {
-		/*line lint/graph.ergo:2597:2*/ var uPath string
-		/*line lint/graph.ergo:2597:2*/ {
-			/*line lint/graph.ergo:2597:2*/ if u_2.Path != "" {
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:247:2*/ uPath = u_2.Path
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:247:2*/ goto inl10
+	/*line lint/graph.ergo:2591:1*/ var unitTopCounts []int
+	/*line lint/graph.ergo:2591:1*/ {
+		/*line lint/graph.ergo:2591:50*/ p0_inl7 := len(inp.Units)
+		/*line lint/graph.ergo:2591:25*/ unitTopCounts = make([]int, 0, p0_inl7)
+	}
+	/*line lint/graph.ergo:2592:1*/ var unitFileFirst []int
+	/*line lint/graph.ergo:2592:1*/ {
+		/*line lint/graph.ergo:2592:50*/ p0_inl8 := len(inp.Units)
+		/*line lint/graph.ergo:2592:25*/ unitFileFirst = make([]int, 0, p0_inl8)
+	}
+	/*line lint/graph.ergo:2593:1*/ fileNodes := []uint32{}
+	/*line lint/graph.ergo:2594:1*/ fileUnitIdx := []uint32{}
+	/*line lint/graph.ergo:2595:1*/ fileRelIdx := []uint32{}
+	/*line lint/graph.ergo:2596:1*/ testCodeFile := []bool{}
+	/*line lint/graph.ergo:2597:1*/ var declNodeByFile [][][]uint32
+	/*line lint/graph.ergo:2597:1*/ {
+		/*line lint/graph.ergo:2597:58*/ p0_inl9 := len(inp.Units)
+		/*line lint/graph.ergo:2597:26*/ declNodeByFile = make([][][]uint32, 0, p0_inl9)
+	}
+	/*line lint/graph.ergo:2599:1*/ pc_2 := 1024
+	/*line lint/graph.ergo:2599:1*/ for uIdx, u_2 := range inp.Units {
+		/*line lint/graph.ergo:2600:2*/ var uPath string
+		/*line lint/graph.ergo:2600:2*/ {
+			/*line lint/graph.ergo:2600:2*/ if u_2.Path != "" {
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:247:2*/ uPath = u_2.Path
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:247:2*/ goto inl10
 			}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:249:1*/ s1_inl10 := u_2.Typed
-			/*line lint/graph.ergo:2597:2*/ switch s1_inl10.tag {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:249:1*/ s1_inl10 := u_2.Typed
+			/*line lint/graph.ergo:2600:2*/ switch s1_inl10.tag {
 			case uint8(0):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:249:1*/ n_1_inl10 := s1_inl10.as0()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:249:1*/ td_inl10 := n_1_inl10.Value
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:251:2*/ uPath = td_inl10.S.PathOf()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:251:2*/ goto inl10
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:249:1*/ n_1_inl10 := s1_inl10.as0()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:249:1*/ td_inl10 := n_1_inl10.Value
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:251:2*/ uPath = td_inl10.S.PathOf()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:251:2*/ goto inl10
 			case uint8(1):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:249:1*/ n_2_inl10 := option__None{}
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:249:1*/ _ = n_2_inl10
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:253:2*/ uPath = ""
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:253:2*/ goto inl10
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:249:1*/ n_2_inl10 := option__None{}
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:249:1*/ _ = n_2_inl10
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:253:2*/ uPath = ""
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:253:2*/ goto inl10
 			default:
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2597.15:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2600.15:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
 			}
 		}
-		/*line lint/graph.ergo:2597:2*/ inl10:
-		/*line lint/graph.ergo:2597:2*/ {
+		/*line lint/graph.ergo:2600:2*/ inl10:
+		/*line lint/graph.ergo:2600:2*/ {
 		}
-		/*line lint/graph.ergo:2598:2*/ pn := (&b).ensurePackageNode(u_2.Module, uPath, "")
-		/*line lint/graph.ergo:2599:2*/ if !u_2.Dependency {
-			/*line lint/graph.ergo:2600:3*/ b.subjectPkgs[int(pn)] = true
+		/*line lint/graph.ergo:2601:2*/ pn := (&b).ensurePackageNode(u_2.Module, uPath, "")
+		/*line lint/graph.ergo:2602:2*/ if !u_2.Dependency {
+			/*line lint/graph.ergo:2603:3*/ b.subjectPkgs[int(pn)] = true
 		}
-		/*line lint/graph.ergo:2602:2*/ pkgNodes = append(pkgNodes, pn)
-		/*line lint/graph.ergo:2603:2*/ b.unitTopNext = uint32(0)
-		/*line lint/graph.ergo:2604:43*/ var p_1 struct {
+		/*line lint/graph.ergo:2605:2*/ pkgNodes = append(pkgNodes, pn)
+		/*line lint/graph.ergo:2606:2*/ b.unitTopNext = uint32(0)
+		/*line lint/graph.ergo:2607:43*/ var p_1 struct {
 			F0 []uint32
 			F1 []dense__Opt[compiler_scheck_sstore__TKey]
 			F2 []int
@@ -82406,13 +82406,13 @@ func (inp compiler_slint__Input) BuildProgramGraphWithIndexes(env *ergo__Env, fi
 			F4 bool
 			F5 compiler_scheck_sbind__Parents
 		}
-		/*line lint/graph.ergo:2604:43*/ s28 := u_2.Typed
-		/*line lint/graph.ergo:2604:43*/ switch s28.tag {
+		/*line lint/graph.ergo:2607:43*/ s28 := u_2.Typed
+		/*line lint/graph.ergo:2607:43*/ switch s28.tag {
 		case uint8(0):
-			/*line lint/graph.ergo:2604:43*/ n_1 := s28.as0()
-			/*line lint/graph.ergo:2604:43*/ td := n_1.Value
-			/*line lint/graph.ergo:2606:3*/ total := td.K.Ps.Written()
-			/*line lint/graph.ergo:2607:3*/ p_1 = struct {
+			/*line lint/graph.ergo:2607:43*/ n_1 := s28.as0()
+			/*line lint/graph.ergo:2607:43*/ td := n_1.Value
+			/*line lint/graph.ergo:2609:3*/ total := td.K.Ps.Written()
+			/*line lint/graph.ergo:2610:3*/ p_1 = struct {
 				F0 []uint32
 				F1 []dense__Opt[compiler_scheck_sstore__TKey]
 				F2 []int
@@ -82421,9 +82421,9 @@ func (inp compiler_slint__Input) BuildProgramGraphWithIndexes(env *ergo__Env, fi
 				F5 compiler_scheck_sbind__Parents
 			}{F0: slices__RepeatMono_i848563180([]uint32{uint32(4294967295)}, total+1), F1: compiler_slint__buildPNodeTypeCol(td), F2: compiler_slint__buildPNodeCallCol(td), F3: compiler_slint__buildPNodeCapCol(td), F4: true, F5: td.K.Ps}
 		case uint8(1):
-			/*line lint/graph.ergo:2604:43*/ n_2 := option__None{}
-			/*line lint/graph.ergo:2604:43*/ _ = n_2
-			/*line lint/graph.ergo:2616:3*/ p_1 = struct {
+			/*line lint/graph.ergo:2607:43*/ n_2 := option__None{}
+			/*line lint/graph.ergo:2607:43*/ _ = n_2
+			/*line lint/graph.ergo:2619:3*/ p_1 = struct {
 				F0 []uint32
 				F1 []dense__Opt[compiler_scheck_sstore__TKey]
 				F2 []int
@@ -82432,854 +82432,854 @@ func (inp compiler_slint__Input) BuildProgramGraphWithIndexes(env *ergo__Env, fi
 				F5 compiler_scheck_sbind__Parents
 			}{F0: []uint32{}, F1: []dense__Opt[compiler_scheck_sstore__TKey]{}, F2: []int{}, F3: []dense__Opt[compiler_scheck_sstore__TKey]{}, F4: false, F5: compiler_scheck_sbind__BuildParents([]compiler_scheck_sbind__File{})}
 		default:
-			/*line lint/graph.ergo:2617:2*/ panic("ergo: defect: no case of the match at 2604:44 matched")
+			/*line lint/graph.ergo:2620:2*/ panic("ergo: defect: no case of the match at 2607:44 matched")
 		}
-		/*line lint/graph.ergo:2604:2*/ pns := p_1.F0
-		/*line lint/graph.ergo:2604:2*/ pts := p_1.F1
-		/*line lint/graph.ergo:2604:2*/ pcs := p_1.F2
-		/*line lint/graph.ergo:2604:2*/ kcs := p_1.F3
-		/*line lint/graph.ergo:2604:2*/ hasTyped := p_1.F4
-		/*line lint/graph.ergo:2604:2*/ ps := p_1.F5
-		/*line lint/graph.ergo:2618:2*/ pnodeNodes = append(pnodeNodes, slices.Clone[[]uint32, uint32](pns))
-		/*line lint/graph.ergo:2619:2*/ pnodeTypes = append(pnodeTypes, slices.Clone[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](pts))
-		/*line lint/graph.ergo:2620:2*/ pnodeCalls = append(pnodeCalls, slices.Clone[[]int, int](pcs))
-		/*line lint/graph.ergo:2621:2*/ pnodeCaps = append(pnodeCaps, slices.Clone[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](kcs))
-		/*line lint/graph.ergo:2623:2*/ unitFileFirst = append(unitFileFirst, len(fileNodes))
-		/*line lint/graph.ergo:2624:2*/ funcNameCounts := map[string]int{}
-		/*line lint/graph.ergo:2625:2*/ for fIdx, f_1 := range u_2.Files {
-			/*line lint/graph.ergo:2626:3*/ if f_1.Parsed.Failed {
-				/*line lint/graph.ergo:2627:4*/ {
-					/*line lint/graph.ergo:2627:4*/ pc_2 -= 1
-					/*line lint/graph.ergo:2627:4*/ if pc_2 == 0 {
-						/*line lint/graph.ergo:2627:4*/ pc_2 = 1024
-						/*line lint/graph.ergo:2627:4*/ env.task.Check()
+		/*line lint/graph.ergo:2607:2*/ pns := p_1.F0
+		/*line lint/graph.ergo:2607:2*/ pts := p_1.F1
+		/*line lint/graph.ergo:2607:2*/ pcs := p_1.F2
+		/*line lint/graph.ergo:2607:2*/ kcs := p_1.F3
+		/*line lint/graph.ergo:2607:2*/ hasTyped := p_1.F4
+		/*line lint/graph.ergo:2607:2*/ ps := p_1.F5
+		/*line lint/graph.ergo:2621:2*/ pnodeNodes = append(pnodeNodes, slices.Clone[[]uint32, uint32](pns))
+		/*line lint/graph.ergo:2622:2*/ pnodeTypes = append(pnodeTypes, slices.Clone[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](pts))
+		/*line lint/graph.ergo:2623:2*/ pnodeCalls = append(pnodeCalls, slices.Clone[[]int, int](pcs))
+		/*line lint/graph.ergo:2624:2*/ pnodeCaps = append(pnodeCaps, slices.Clone[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](kcs))
+		/*line lint/graph.ergo:2626:2*/ unitFileFirst = append(unitFileFirst, len(fileNodes))
+		/*line lint/graph.ergo:2627:2*/ funcNameCounts := map[string]int{}
+		/*line lint/graph.ergo:2628:2*/ for fIdx, f_1 := range u_2.Files {
+			/*line lint/graph.ergo:2629:3*/ if f_1.Parsed.Failed {
+				/*line lint/graph.ergo:2630:4*/ {
+					/*line lint/graph.ergo:2630:4*/ pc_2 -= 1
+					/*line lint/graph.ergo:2630:4*/ if pc_2 == 0 {
+						/*line lint/graph.ergo:2630:4*/ pc_2 = 1024
+						/*line lint/graph.ergo:2630:4*/ env.task.Check()
 					}
 				}
-				/*line lint/graph.ergo:2627:4*/ continue
+				/*line lint/graph.ergo:2630:4*/ continue
 			}
-			/*line lint/graph.ergo:2629:3*/ fi := fileIndexes[uIdx][fIdx]
-			/*line lint/graph.ergo:2630:3*/ t := f_1.Parsed.Tree
-			/*line lint/graph.ergo:2631:3*/ for _, dr := range fi.Decls {
-				/*line lint/graph.ergo:2632:4*/ if dr.Kind == uint8(7) {
-					/*line lint/graph.ergo:2633:5*/ fd := t.FuncDeclOf(t.NodeAt(int(dr.Node)))
-					/*line lint/graph.ergo:2634:5*/ var fname string
-					/*line lint/graph.ergo:2634:5*/ {
-						/*line lint/graph.ergo:2634:28*/ p0_inl11 := f_1.Parsed
-						/*line lint/graph.ergo:2634:39*/ p1_inl11 := fd.Name
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:101:1*/ src_inl11 := p0_inl11.SourceOf()
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:102:1*/ var at_inl11 int
-						/*line lint/graph.ergo:2634:5*/ {
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:102:25*/ p0_inl12 := p0_inl11
-							/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2634.18>lint/index.ergo@102.11:61:48*/ at_inl11 = p0_inl12.Tree.posOf(p0_inl12.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl11), "uint32", "access.ergo:61:78"))
+			/*line lint/graph.ergo:2632:3*/ fi := fileIndexes[uIdx][fIdx]
+			/*line lint/graph.ergo:2633:3*/ t := f_1.Parsed.Tree
+			/*line lint/graph.ergo:2634:3*/ for _, dr := range fi.Decls {
+				/*line lint/graph.ergo:2635:4*/ if dr.Kind == uint8(7) {
+					/*line lint/graph.ergo:2636:5*/ fd := t.FuncDeclOf(t.NodeAt(int(dr.Node)))
+					/*line lint/graph.ergo:2637:5*/ var fname string
+					/*line lint/graph.ergo:2637:5*/ {
+						/*line lint/graph.ergo:2637:28*/ p0_inl11 := f_1.Parsed
+						/*line lint/graph.ergo:2637:39*/ p1_inl11 := fd.Name
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:101:1*/ src_inl11 := p0_inl11.SourceOf()
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:102:1*/ var at_inl11 int
+						/*line lint/graph.ergo:2637:5*/ {
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:102:25*/ p0_inl12 := p0_inl11
+							/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2637.18>lint/index.ergo@102.11:61:48*/ at_inl11 = p0_inl12.Tree.posOf(p0_inl12.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl11), "uint32", "access.ergo:61:78"))
 						}
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:103:1*/ var end_inl11 int
-						/*line lint/graph.ergo:2634:5*/ {
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:103:26*/ p0_inl13 := p0_inl11
-							/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2634.18>lint/index.ergo@103.12:63:48*/ end_inl11 = p0_inl13.Tree.endOf(p0_inl13.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl11), "uint32", "access.ergo:63:78"))
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:103:1*/ var end_inl11 int
+						/*line lint/graph.ergo:2637:5*/ {
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:103:26*/ p0_inl13 := p0_inl11
+							/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2637.18>lint/index.ergo@103.12:63:48*/ end_inl11 = p0_inl13.Tree.endOf(p0_inl13.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl11), "uint32", "access.ergo:63:78"))
 						}
-						/*line lint/graph.ergo:2634:5*/ if at_inl11 < 0 || end_inl11 < at_inl11 || end_inl11 > len(src_inl11) {
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:105:2*/ fname = ""
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:105:2*/ goto inl11
+						/*line lint/graph.ergo:2637:5*/ if at_inl11 < 0 || end_inl11 < at_inl11 || end_inl11 > len(src_inl11) {
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:105:2*/ fname = ""
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:105:2*/ goto inl11
 						}
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2634.18:107:1*/ fname = src_inl11[at_inl11:end_inl11]
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2637.18:107:1*/ fname = src_inl11[at_inl11:end_inl11]
 					}
-					/*line lint/graph.ergo:2634:5*/ inl11:
-					/*line lint/graph.ergo:2634:5*/ {
+					/*line lint/graph.ergo:2637:5*/ inl11:
+					/*line lint/graph.ergo:2637:5*/ {
 					}
-					/*line lint/graph.ergo:2635:16*/ var prev int
-					/*line lint/graph.ergo:2635:16*/ v, ok := funcNameCounts[fname]
-					/*line lint/graph.ergo:2635:16*/ if ok {
-						/*line lint/graph.ergo:2636:5*/ prev = v
+					/*line lint/graph.ergo:2638:16*/ var prev int
+					/*line lint/graph.ergo:2638:16*/ v, ok := funcNameCounts[fname]
+					/*line lint/graph.ergo:2638:16*/ if ok {
+						/*line lint/graph.ergo:2639:5*/ prev = v
 					} else {
-						/*line lint/graph.ergo:2639:6*/ prev = 0
+						/*line lint/graph.ergo:2642:6*/ prev = 0
 					}
-					/*line lint/graph.ergo:2641:5*/ funcNameCounts[fname] = prev + 1
+					/*line lint/graph.ergo:2644:5*/ funcNameCounts[fname] = prev + 1
 				}
-				/*line lint/graph.ergo:2642:4*/ {
-					/*line lint/graph.ergo:2631:3*/ pc_2 -= 1
-					/*line lint/graph.ergo:2642:4*/ if pc_2 == 0 {
-						/*line lint/graph.ergo:2631:3*/ pc_2 = 1024
-						/*line lint/graph.ergo:2631:3*/ env.task.Check()
+				/*line lint/graph.ergo:2645:4*/ {
+					/*line lint/graph.ergo:2634:3*/ pc_2 -= 1
+					/*line lint/graph.ergo:2645:4*/ if pc_2 == 0 {
+						/*line lint/graph.ergo:2634:3*/ pc_2 = 1024
+						/*line lint/graph.ergo:2634:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line lint/graph.ergo:2643:3*/ {
-				/*line lint/graph.ergo:2625:2*/ pc_2 -= 1
-				/*line lint/graph.ergo:2643:3*/ if pc_2 == 0 {
-					/*line lint/graph.ergo:2625:2*/ pc_2 = 1024
-					/*line lint/graph.ergo:2625:2*/ env.task.Check()
+			/*line lint/graph.ergo:2646:3*/ {
+				/*line lint/graph.ergo:2628:2*/ pc_2 -= 1
+				/*line lint/graph.ergo:2646:3*/ if pc_2 == 0 {
+					/*line lint/graph.ergo:2628:2*/ pc_2 = 1024
+					/*line lint/graph.ergo:2628:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2645:2*/ var uDeclRows [][]uint32
-		/*line lint/graph.ergo:2645:2*/ {
-			/*line lint/graph.ergo:2645:52*/ p0_inl14 := len(u_2.Files)
-			/*line lint/graph.ergo:2645:22*/ uDeclRows = make([][]uint32, 0, p0_inl14)
+		/*line lint/graph.ergo:2648:2*/ var uDeclRows [][]uint32
+		/*line lint/graph.ergo:2648:2*/ {
+			/*line lint/graph.ergo:2648:52*/ p0_inl14 := len(u_2.Files)
+			/*line lint/graph.ergo:2648:22*/ uDeclRows = make([][]uint32, 0, p0_inl14)
 		}
-		/*line lint/graph.ergo:2646:2*/ for fIdx_1, f_2 := range u_2.Files {
-			/*line lint/graph.ergo:2647:3*/ fi_1 := fileIndexes[uIdx][fIdx_1]
-			/*line lint/graph.ergo:2648:3*/ fn := (&b).addGraphNode(codegraph__NodeRow{Id: 0, Kind: "file", Sub: "", Parent: int(pn), Name: f_2.Rel, Digest: "", Subject: (-1), Lines: fi_1.LineCount, File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)}, pn, uint32(4294967295))
-			/*line lint/graph.ergo:2652:3*/ b.nodeFile[int(fn)] = fn
-			/*line lint/graph.ergo:2653:3*/ (&b).addGraphEdge(codegraph__EdgeRow{Kind: "contains", How: "", From: int(pn), To: int(fn), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
-			/*line lint/graph.ergo:2656:3*/ fileNodes = append(fileNodes, fn)
-			/*line lint/graph.ergo:2657:3*/ fileUnitIdx = append(fileUnitIdx, ergo.Narrow[uint32, int](uIdx, "uint32", "graph.ergo:2657:37"))
-			/*line lint/graph.ergo:2658:3*/ fileRelIdx = append(fileRelIdx, ergo.Narrow[uint32, int](fIdx_1, "uint32", "graph.ergo:2658:35"))
-			/*line lint/graph.ergo:2659:3*/ testCodeFile = append(testCodeFile, fi_1.TestFile)
-			/*line lint/graph.ergo:2660:17*/ var nSyntax int
-			/*line lint/graph.ergo:2660:17*/ if !f_2.Parsed.Failed {
-				/*line lint/graph.ergo:2660:39*/ nSyntax = f_2.Parsed.Tree.NumNodes()
+		/*line lint/graph.ergo:2649:2*/ for fIdx_1, f_2 := range u_2.Files {
+			/*line lint/graph.ergo:2650:3*/ fi_1 := fileIndexes[uIdx][fIdx_1]
+			/*line lint/graph.ergo:2651:3*/ fn := (&b).addGraphNode(codegraph__NodeRow{Id: 0, Kind: "file", Sub: "", Parent: int(pn), Name: f_2.Rel, Digest: "", Subject: (-1), Lines: fi_1.LineCount, File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)}, pn, uint32(4294967295))
+			/*line lint/graph.ergo:2655:3*/ b.nodeFile[int(fn)] = fn
+			/*line lint/graph.ergo:2656:3*/ (&b).addGraphEdge(codegraph__EdgeRow{Kind: "contains", How: "", From: int(pn), To: int(fn), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
+			/*line lint/graph.ergo:2659:3*/ fileNodes = append(fileNodes, fn)
+			/*line lint/graph.ergo:2660:3*/ fileUnitIdx = append(fileUnitIdx, ergo.Narrow[uint32, int](uIdx, "uint32", "graph.ergo:2660:37"))
+			/*line lint/graph.ergo:2661:3*/ fileRelIdx = append(fileRelIdx, ergo.Narrow[uint32, int](fIdx_1, "uint32", "graph.ergo:2661:35"))
+			/*line lint/graph.ergo:2662:3*/ testCodeFile = append(testCodeFile, fi_1.TestFile)
+			/*line lint/graph.ergo:2663:17*/ var nSyntax int
+			/*line lint/graph.ergo:2663:17*/ if !f_2.Parsed.Failed {
+				/*line lint/graph.ergo:2663:39*/ nSyntax = f_2.Parsed.Tree.NumNodes()
 			} else {
-				/*line lint/graph.ergo:2660:79*/ nSyntax = 0
+				/*line lint/graph.ergo:2663:79*/ nSyntax = 0
 			}
-			/*line lint/graph.ergo:2661:3*/ var declRows []uint32
-			/*line lint/graph.ergo:2661:3*/ {
-				/*line lint/graph.ergo:2661:36*/ p0_inl15 := []uint32{uint32(4294967295)}
-				/*line lint/graph.ergo:2661:22*/ declRows = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl15), nSyntax)
+			/*line lint/graph.ergo:2664:3*/ var declRows []uint32
+			/*line lint/graph.ergo:2664:3*/ {
+				/*line lint/graph.ergo:2664:36*/ p0_inl15 := []uint32{uint32(4294967295)}
+				/*line lint/graph.ergo:2664:22*/ declRows = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl15), nSyntax)
 			}
-			/*line lint/graph.ergo:2662:3*/ env_1 := compiler_slint__declEnv{modName: u_2.Module, pkgPath: uPath, pkgNode: pn, fileNode: fn, unitIdx: uIdx, fileIdx: fIdx_1, p: f_2.Parsed, fi: fi_1, hasTyped: hasTyped, ps: ps}
-			/*line lint/graph.ergo:2674:3*/ (&b).recordTopDecls(&pnodeNodes[uIdx], env_1, funcNameCounts, &declRows)
-			/*line lint/graph.ergo:2675:3*/ uDeclRows = append(uDeclRows, declRows)
-			/*line lint/graph.ergo:2661:3*/ {
-				/*line lint/graph.ergo:2646:2*/ pc_2 -= 1
-				/*line lint/graph.ergo:2661:3*/ if pc_2 == 0 {
-					/*line lint/graph.ergo:2646:2*/ pc_2 = 1024
-					/*line lint/graph.ergo:2646:2*/ env.task.Check()
+			/*line lint/graph.ergo:2665:3*/ env_1 := compiler_slint__declEnv{modName: u_2.Module, pkgPath: uPath, pkgNode: pn, fileNode: fn, unitIdx: uIdx, fileIdx: fIdx_1, p: f_2.Parsed, fi: fi_1, hasTyped: hasTyped, ps: ps}
+			/*line lint/graph.ergo:2677:3*/ (&b).recordTopDecls(&pnodeNodes[uIdx], env_1, funcNameCounts, &declRows)
+			/*line lint/graph.ergo:2678:3*/ uDeclRows = append(uDeclRows, declRows)
+			/*line lint/graph.ergo:2664:3*/ {
+				/*line lint/graph.ergo:2649:2*/ pc_2 -= 1
+				/*line lint/graph.ergo:2664:3*/ if pc_2 == 0 {
+					/*line lint/graph.ergo:2649:2*/ pc_2 = 1024
+					/*line lint/graph.ergo:2649:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2677:2*/ unitTopCounts = append(unitTopCounts, int(b.unitTopNext))
-		/*line lint/graph.ergo:2678:2*/ for fIdx_2, f_3 := range u_2.Files {
-			/*line lint/graph.ergo:2679:3*/ if f_3.Parsed.Failed {
-				/*line lint/graph.ergo:2680:4*/ {
-					/*line lint/graph.ergo:2680:4*/ pc_2 -= 1
-					/*line lint/graph.ergo:2680:4*/ if pc_2 == 0 {
-						/*line lint/graph.ergo:2680:4*/ pc_2 = 1024
-						/*line lint/graph.ergo:2680:4*/ env.task.Check()
+		/*line lint/graph.ergo:2680:2*/ unitTopCounts = append(unitTopCounts, int(b.unitTopNext))
+		/*line lint/graph.ergo:2681:2*/ for fIdx_2, f_3 := range u_2.Files {
+			/*line lint/graph.ergo:2682:3*/ if f_3.Parsed.Failed {
+				/*line lint/graph.ergo:2683:4*/ {
+					/*line lint/graph.ergo:2683:4*/ pc_2 -= 1
+					/*line lint/graph.ergo:2683:4*/ if pc_2 == 0 {
+						/*line lint/graph.ergo:2683:4*/ pc_2 = 1024
+						/*line lint/graph.ergo:2683:4*/ env.task.Check()
 					}
 				}
-				/*line lint/graph.ergo:2680:4*/ continue
+				/*line lint/graph.ergo:2683:4*/ continue
 			}
-			/*line lint/graph.ergo:2682:3*/ fi_2 := fileIndexes[uIdx][fIdx_2]
-			/*line lint/graph.ergo:2683:3*/ fn_1 := fileNodes[unitFileFirst[uIdx]+fIdx_2]
-			/*line lint/graph.ergo:2684:3*/ env_2 := compiler_slint__declEnv{modName: u_2.Module, pkgPath: uPath, pkgNode: pn, fileNode: fn_1, unitIdx: uIdx, fileIdx: fIdx_2, p: f_3.Parsed, fi: fi_2, hasTyped: hasTyped, ps: ps}
-			/*line lint/graph.ergo:2696:3*/ (&b).recordDeclMembers(&pnodeNodes[uIdx], env_2, uDeclRows[fIdx_2])
-			/*line lint/graph.ergo:2681:3*/ {
-				/*line lint/graph.ergo:2678:2*/ pc_2 -= 1
-				/*line lint/graph.ergo:2681:3*/ if pc_2 == 0 {
-					/*line lint/graph.ergo:2678:2*/ pc_2 = 1024
-					/*line lint/graph.ergo:2678:2*/ env.task.Check()
+			/*line lint/graph.ergo:2685:3*/ fi_2 := fileIndexes[uIdx][fIdx_2]
+			/*line lint/graph.ergo:2686:3*/ fn_1 := fileNodes[unitFileFirst[uIdx]+fIdx_2]
+			/*line lint/graph.ergo:2687:3*/ env_2 := compiler_slint__declEnv{modName: u_2.Module, pkgPath: uPath, pkgNode: pn, fileNode: fn_1, unitIdx: uIdx, fileIdx: fIdx_2, p: f_3.Parsed, fi: fi_2, hasTyped: hasTyped, ps: ps}
+			/*line lint/graph.ergo:2699:3*/ (&b).recordDeclMembers(&pnodeNodes[uIdx], env_2, uDeclRows[fIdx_2])
+			/*line lint/graph.ergo:2684:3*/ {
+				/*line lint/graph.ergo:2681:2*/ pc_2 -= 1
+				/*line lint/graph.ergo:2684:3*/ if pc_2 == 0 {
+					/*line lint/graph.ergo:2681:2*/ pc_2 = 1024
+					/*line lint/graph.ergo:2681:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2698:2*/ declNodeByFile = append(declNodeByFile, uDeclRows)
-		/*line lint/graph.ergo:2697:2*/ {
-			/*line lint/graph.ergo:2596:1*/ pc_2 -= 1
-			/*line lint/graph.ergo:2697:2*/ if pc_2 == 0 {
-				/*line lint/graph.ergo:2596:1*/ pc_2 = 1024
-				/*line lint/graph.ergo:2596:1*/ env.task.Check()
+		/*line lint/graph.ergo:2701:2*/ declNodeByFile = append(declNodeByFile, uDeclRows)
+		/*line lint/graph.ergo:2700:2*/ {
+			/*line lint/graph.ergo:2599:1*/ pc_2 -= 1
+			/*line lint/graph.ergo:2700:2*/ if pc_2 == 0 {
+				/*line lint/graph.ergo:2599:1*/ pc_2 = 1024
+				/*line lint/graph.ergo:2599:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2701:1*/ pkgImports := map[string]bool{}
-	/*line lint/graph.ergo:2702:1*/ pc_3 := 1024
-	/*line lint/graph.ergo:2702:1*/ for uIdx_1, u_3 := range inp.Units {
-		/*line lint/graph.ergo:2703:2*/ var uPath_1 string
-		/*line lint/graph.ergo:2703:2*/ {
-			/*line lint/graph.ergo:2703:2*/ if u_3.Path != "" {
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:247:2*/ uPath_1 = u_3.Path
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:247:2*/ goto inl16
+	/*line lint/graph.ergo:2704:1*/ pkgImports := map[string]bool{}
+	/*line lint/graph.ergo:2705:1*/ pc_3 := 1024
+	/*line lint/graph.ergo:2705:1*/ for uIdx_1, u_3 := range inp.Units {
+		/*line lint/graph.ergo:2706:2*/ var uPath_1 string
+		/*line lint/graph.ergo:2706:2*/ {
+			/*line lint/graph.ergo:2706:2*/ if u_3.Path != "" {
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:247:2*/ uPath_1 = u_3.Path
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:247:2*/ goto inl16
 			}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:249:1*/ s1_inl16 := u_3.Typed
-			/*line lint/graph.ergo:2703:2*/ switch s1_inl16.tag {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:249:1*/ s1_inl16 := u_3.Typed
+			/*line lint/graph.ergo:2706:2*/ switch s1_inl16.tag {
 			case uint8(0):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:249:1*/ n_1_inl16 := s1_inl16.as0()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:249:1*/ td_inl16 := n_1_inl16.Value
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:251:2*/ uPath_1 = td_inl16.S.PathOf()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:251:2*/ goto inl16
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:249:1*/ n_1_inl16 := s1_inl16.as0()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:249:1*/ td_inl16 := n_1_inl16.Value
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:251:2*/ uPath_1 = td_inl16.S.PathOf()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:251:2*/ goto inl16
 			case uint8(1):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:249:1*/ n_2_inl16 := option__None{}
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:249:1*/ _ = n_2_inl16
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:253:2*/ uPath_1 = ""
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:253:2*/ goto inl16
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:249:1*/ n_2_inl16 := option__None{}
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:249:1*/ _ = n_2_inl16
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:253:2*/ uPath_1 = ""
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:253:2*/ goto inl16
 			default:
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2703.15:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2706.15:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
 			}
 		}
-		/*line lint/graph.ergo:2703:2*/ inl16:
-		/*line lint/graph.ergo:2703:2*/ {
+		/*line lint/graph.ergo:2706:2*/ inl16:
+		/*line lint/graph.ergo:2706:2*/ {
 		}
-		/*line lint/graph.ergo:2704:2*/ first := unitFileFirst[uIdx_1]
-		/*line lint/graph.ergo:2705:2*/ for fIdx_3, f_4 := range u_3.Files {
-			/*line lint/graph.ergo:2706:3*/ if f_4.Parsed.Failed {
-				/*line lint/graph.ergo:2707:4*/ {
-					/*line lint/graph.ergo:2707:4*/ pc_3 -= 1
-					/*line lint/graph.ergo:2707:4*/ if pc_3 == 0 {
-						/*line lint/graph.ergo:2707:4*/ pc_3 = 1024
-						/*line lint/graph.ergo:2707:4*/ env.task.Check()
+		/*line lint/graph.ergo:2707:2*/ first := unitFileFirst[uIdx_1]
+		/*line lint/graph.ergo:2708:2*/ for fIdx_3, f_4 := range u_3.Files {
+			/*line lint/graph.ergo:2709:3*/ if f_4.Parsed.Failed {
+				/*line lint/graph.ergo:2710:4*/ {
+					/*line lint/graph.ergo:2710:4*/ pc_3 -= 1
+					/*line lint/graph.ergo:2710:4*/ if pc_3 == 0 {
+						/*line lint/graph.ergo:2710:4*/ pc_3 = 1024
+						/*line lint/graph.ergo:2710:4*/ env.task.Check()
 					}
 				}
-				/*line lint/graph.ergo:2707:4*/ continue
+				/*line lint/graph.ergo:2710:4*/ continue
 			}
-			/*line lint/graph.ergo:2709:3*/ t_1 := f_4.Parsed.Tree
-			/*line lint/graph.ergo:2710:3*/ fi_3 := fileIndexes[uIdx_1][fIdx_3]
-			/*line lint/graph.ergo:2711:3*/ fn_2 := fileNodes[first+fIdx_3]
-			/*line lint/graph.ergo:2712:3*/ for _, dr_1 := range fi_3.Decls {
-				/*line lint/graph.ergo:2713:4*/ if dr_1.Kind != uint8(2) {
-					/*line lint/graph.ergo:2714:5*/ {
-						/*line lint/graph.ergo:2714:5*/ pc_3 -= 1
-						/*line lint/graph.ergo:2714:5*/ if pc_3 == 0 {
-							/*line lint/graph.ergo:2714:5*/ pc_3 = 1024
-							/*line lint/graph.ergo:2714:5*/ env.task.Check()
+			/*line lint/graph.ergo:2712:3*/ t_1 := f_4.Parsed.Tree
+			/*line lint/graph.ergo:2713:3*/ fi_3 := fileIndexes[uIdx_1][fIdx_3]
+			/*line lint/graph.ergo:2714:3*/ fn_2 := fileNodes[first+fIdx_3]
+			/*line lint/graph.ergo:2715:3*/ for _, dr_1 := range fi_3.Decls {
+				/*line lint/graph.ergo:2716:4*/ if dr_1.Kind != uint8(2) {
+					/*line lint/graph.ergo:2717:5*/ {
+						/*line lint/graph.ergo:2717:5*/ pc_3 -= 1
+						/*line lint/graph.ergo:2717:5*/ if pc_3 == 0 {
+							/*line lint/graph.ergo:2717:5*/ pc_3 = 1024
+							/*line lint/graph.ergo:2717:5*/ env.task.Check()
 						}
 					}
-					/*line lint/graph.ergo:2714:5*/ continue
+					/*line lint/graph.ergo:2717:5*/ continue
 				}
-				/*line lint/graph.ergo:2716:4*/ var id compiler_ssyntax__ImportDecl
-				/*line lint/graph.ergo:2716:4*/ {
-					/*line lint/graph.ergo:2716:33*/ p0_inl17 := t_1
-					/*line lint/graph.ergo:2716:36*/ p1_inl17 := t_1.NodeAt(int(dr_1.Node))
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2716.14:460:1*/ i_inl17 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl17), "uint32", "readers.ergo:460:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2716.14:461:1*/ tok_inl17 := p0_inl17.tok[int(i_inl17)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2716.14:462:1*/ a_inl17 := p0_inl17.a[int(i_inl17)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2716.14:463:1*/ b_inl17 := p0_inl17.b[int(i_inl17)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2716.14:464:1*/ id = compiler_ssyntax__ImportDecl{Doc: compiler_ssyntax__otok(b_inl17), Import: int(tok_inl17), Spec: p0_inl17.nid(a_inl17)}
+				/*line lint/graph.ergo:2719:4*/ var id compiler_ssyntax__ImportDecl
+				/*line lint/graph.ergo:2719:4*/ {
+					/*line lint/graph.ergo:2719:33*/ p0_inl17 := t_1
+					/*line lint/graph.ergo:2719:36*/ p1_inl17 := t_1.NodeAt(int(dr_1.Node))
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2719.14:460:1*/ i_inl17 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl17), "uint32", "readers.ergo:460:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2719.14:461:1*/ tok_inl17 := p0_inl17.tok[int(i_inl17)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2719.14:462:1*/ a_inl17 := p0_inl17.a[int(i_inl17)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2719.14:463:1*/ b_inl17 := p0_inl17.b[int(i_inl17)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2719.14:464:1*/ id = compiler_ssyntax__ImportDecl{Doc: compiler_ssyntax__otok(b_inl17), Import: int(tok_inl17), Spec: p0_inl17.nid(a_inl17)}
 				}
-				/*line lint/graph.ergo:2717:4*/ var sp compiler_ssyntax__ImportSpec
-				/*line lint/graph.ergo:2717:4*/ {
-					/*line lint/graph.ergo:2717:33*/ p0_inl18 := t_1
-					/*line lint/graph.ergo:2717:39*/ p1_inl18 := id.Spec
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2717.14:469:1*/ i_inl18 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl18), "uint32", "readers.ergo:469:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2717.14:470:1*/ tok_inl18 := p0_inl18.tok[int(i_inl18)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2717.14:471:1*/ a_inl18 := p0_inl18.a[int(i_inl18)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2717.14:472:1*/ b_inl18 := p0_inl18.b[int(i_inl18)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2717.14:473:1*/ sp = compiler_ssyntax__ImportSpec{NamePos: compiler_ssyntax__otok(tok_inl18), Name: p0_inl18.onid(a_inl18), Path: p0_inl18.nid(b_inl18)}
+				/*line lint/graph.ergo:2720:4*/ var sp compiler_ssyntax__ImportSpec
+				/*line lint/graph.ergo:2720:4*/ {
+					/*line lint/graph.ergo:2720:33*/ p0_inl18 := t_1
+					/*line lint/graph.ergo:2720:39*/ p1_inl18 := id.Spec
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2720.14:469:1*/ i_inl18 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl18), "uint32", "readers.ergo:469:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2720.14:470:1*/ tok_inl18 := p0_inl18.tok[int(i_inl18)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2720.14:471:1*/ a_inl18 := p0_inl18.a[int(i_inl18)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2720.14:472:1*/ b_inl18 := p0_inl18.b[int(i_inl18)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2720.14:473:1*/ sp = compiler_ssyntax__ImportSpec{NamePos: compiler_ssyntax__otok(tok_inl18), Name: p0_inl18.onid(a_inl18), Path: p0_inl18.nid(b_inl18)}
 				}
-				/*line lint/graph.ergo:2718:4*/ var p_2 struct {
+				/*line lint/graph.ergo:2721:4*/ var p_2 struct {
 					F0 string
 					F1 bool
 				}
-				/*line lint/graph.ergo:2718:4*/ {
-					/*line lint/graph.ergo:2718:43*/ p0_inl19 := f_4.Parsed
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2718.27:543:1*/ path_inl19 := strings__TrimRight(strings__TrimLeft(compiler_slint__NodeText(p0_inl19, sp.Path), "\"`"), "\"`")
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2718.27:546:1*/ p_2 = struct {
+				/*line lint/graph.ergo:2721:4*/ {
+					/*line lint/graph.ergo:2721:43*/ p0_inl19 := f_4.Parsed
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2721.27:543:1*/ path_inl19 := strings__TrimRight(strings__TrimLeft(compiler_slint__NodeText(p0_inl19, sp.Path), "\"`"), "\"`")
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2721.27:546:1*/ p_2 = struct {
 						F0 string
 						F1 bool
 					}{F0: path_inl19, F1: sp.NamePos >= 0 && p0_inl19.TokKind(sp.NamePos) == uint8(98)}
 				}
-				/*line lint/graph.ergo:2718:4*/ impPath := p_2.F0
-				/*line lint/graph.ergo:2718:4*/ isGo := p_2.F1
-				/*line lint/graph.ergo:2719:17*/ var impMod string
-				/*line lint/graph.ergo:2719:17*/ v_1, ok_1 := b.modByPkg[impPath]
-				/*line lint/graph.ergo:2719:17*/ if ok_1 {
-					/*line lint/graph.ergo:2720:4*/ impMod = v_1
+				/*line lint/graph.ergo:2721:4*/ impPath := p_2.F0
+				/*line lint/graph.ergo:2721:4*/ isGo := p_2.F1
+				/*line lint/graph.ergo:2722:17*/ var impMod string
+				/*line lint/graph.ergo:2722:17*/ v_1, ok_1 := b.modByPkg[impPath]
+				/*line lint/graph.ergo:2722:17*/ if ok_1 {
+					/*line lint/graph.ergo:2723:4*/ impMod = v_1
 				} else {
-					/*line lint/graph.ergo:2723:5*/ impMod = ""
+					/*line lint/graph.ergo:2726:5*/ impMod = ""
 				}
-				/*line lint/graph.ergo:2725:17*/ var impSub string
-				/*line lint/graph.ergo:2725:17*/ if isGo {
-					/*line lint/graph.ergo:2725:27*/ impSub = "go"
+				/*line lint/graph.ergo:2728:17*/ var impSub string
+				/*line lint/graph.ergo:2728:17*/ if isGo {
+					/*line lint/graph.ergo:2728:27*/ impSub = "go"
 				} else {
-					/*line lint/graph.ergo:2725:41*/ impSub = ""
+					/*line lint/graph.ergo:2728:41*/ impSub = ""
 				}
-				/*line lint/graph.ergo:2726:4*/ impPkg := (&b).ensurePackageNode(impMod, impPath, impSub)
-				/*line lint/graph.ergo:2727:4*/ (&b).addGraphEdge(codegraph__EdgeRow{Kind: "imports", How: "import", From: int(fn_2), To: int(impPkg), File: (-1), Offset: 0, Line: 0, Column: 0}, fi_3.posAt(fn_2, f_4.Parsed.NodePos(sp.Path)))
-				/*line lint/graph.ergo:2730:4*/ pkgImports[uPath_1+"\x00"+impPath] = true
-				/*line lint/graph.ergo:2725:44*/ {
-					/*line lint/graph.ergo:2712:3*/ pc_3 -= 1
-					/*line lint/graph.ergo:2725:44*/ if pc_3 == 0 {
-						/*line lint/graph.ergo:2712:3*/ pc_3 = 1024
-						/*line lint/graph.ergo:2712:3*/ env.task.Check()
+				/*line lint/graph.ergo:2729:4*/ impPkg := (&b).ensurePackageNode(impMod, impPath, impSub)
+				/*line lint/graph.ergo:2730:4*/ (&b).addGraphEdge(codegraph__EdgeRow{Kind: "imports", How: "import", From: int(fn_2), To: int(impPkg), File: (-1), Offset: 0, Line: 0, Column: 0}, fi_3.posAt(fn_2, f_4.Parsed.NodePos(sp.Path)))
+				/*line lint/graph.ergo:2733:4*/ pkgImports[uPath_1+"\x00"+impPath] = true
+				/*line lint/graph.ergo:2728:44*/ {
+					/*line lint/graph.ergo:2715:3*/ pc_3 -= 1
+					/*line lint/graph.ergo:2728:44*/ if pc_3 == 0 {
+						/*line lint/graph.ergo:2715:3*/ pc_3 = 1024
+						/*line lint/graph.ergo:2715:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line lint/graph.ergo:2731:3*/ {
-				/*line lint/graph.ergo:2705:2*/ pc_3 -= 1
-				/*line lint/graph.ergo:2731:3*/ if pc_3 == 0 {
-					/*line lint/graph.ergo:2705:2*/ pc_3 = 1024
-					/*line lint/graph.ergo:2705:2*/ env.task.Check()
+			/*line lint/graph.ergo:2734:3*/ {
+				/*line lint/graph.ergo:2708:2*/ pc_3 -= 1
+				/*line lint/graph.ergo:2734:3*/ if pc_3 == 0 {
+					/*line lint/graph.ergo:2708:2*/ pc_3 = 1024
+					/*line lint/graph.ergo:2708:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2732:2*/ {
-			/*line lint/graph.ergo:2702:1*/ pc_3 -= 1
-			/*line lint/graph.ergo:2732:2*/ if pc_3 == 0 {
-				/*line lint/graph.ergo:2702:1*/ pc_3 = 1024
-				/*line lint/graph.ergo:2702:1*/ env.task.Check()
+		/*line lint/graph.ergo:2735:2*/ {
+			/*line lint/graph.ergo:2705:1*/ pc_3 -= 1
+			/*line lint/graph.ergo:2735:2*/ if pc_3 == 0 {
+				/*line lint/graph.ergo:2705:1*/ pc_3 = 1024
+				/*line lint/graph.ergo:2705:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2735:1*/ var reExports []uint32
-	/*line lint/graph.ergo:2735:1*/ {
-		/*line lint/graph.ergo:2735:35*/ p0_inl20 := []uint32{uint32(4294967295)}
-		/*line lint/graph.ergo:2735:51*/ p1_inl20 := len(b.nodes)
-		/*line lint/graph.ergo:2735:21*/ reExports = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl20), p1_inl20)
+	/*line lint/graph.ergo:2738:1*/ var reExports []uint32
+	/*line lint/graph.ergo:2738:1*/ {
+		/*line lint/graph.ergo:2738:35*/ p0_inl20 := []uint32{uint32(4294967295)}
+		/*line lint/graph.ergo:2738:51*/ p1_inl20 := len(b.nodes)
+		/*line lint/graph.ergo:2738:21*/ reExports = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl20), p1_inl20)
 	}
-	/*line lint/graph.ergo:2736:1*/ unitByPkg := map[string]int{}
-	/*line lint/graph.ergo:2737:1*/ pc_4 := 1024
-	/*line lint/graph.ergo:2737:1*/ for uIdx_2, u_4 := range inp.Units {
-		/*line lint/graph.ergo:2738:2*/ var up_1 string
-		/*line lint/graph.ergo:2738:2*/ {
-			/*line lint/graph.ergo:2738:2*/ if u_4.Path != "" {
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:247:2*/ up_1 = u_4.Path
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:247:2*/ goto inl21
+	/*line lint/graph.ergo:2739:1*/ unitByPkg := map[string]int{}
+	/*line lint/graph.ergo:2740:1*/ pc_4 := 1024
+	/*line lint/graph.ergo:2740:1*/ for uIdx_2, u_4 := range inp.Units {
+		/*line lint/graph.ergo:2741:2*/ var up_1 string
+		/*line lint/graph.ergo:2741:2*/ {
+			/*line lint/graph.ergo:2741:2*/ if u_4.Path != "" {
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:247:2*/ up_1 = u_4.Path
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:247:2*/ goto inl21
 			}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:249:1*/ s1_inl21 := u_4.Typed
-			/*line lint/graph.ergo:2738:2*/ switch s1_inl21.tag {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:249:1*/ s1_inl21 := u_4.Typed
+			/*line lint/graph.ergo:2741:2*/ switch s1_inl21.tag {
 			case uint8(0):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:249:1*/ n_1_inl21 := s1_inl21.as0()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:249:1*/ td_inl21 := n_1_inl21.Value
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:251:2*/ up_1 = td_inl21.S.PathOf()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:251:2*/ goto inl21
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:249:1*/ n_1_inl21 := s1_inl21.as0()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:249:1*/ td_inl21 := n_1_inl21.Value
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:251:2*/ up_1 = td_inl21.S.PathOf()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:251:2*/ goto inl21
 			case uint8(1):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:249:1*/ n_2_inl21 := option__None{}
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:249:1*/ _ = n_2_inl21
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:253:2*/ up_1 = ""
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:253:2*/ goto inl21
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:249:1*/ n_2_inl21 := option__None{}
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:249:1*/ _ = n_2_inl21
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:253:2*/ up_1 = ""
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:253:2*/ goto inl21
 			default:
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2738.12:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2741.12:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
 			}
 		}
-		/*line lint/graph.ergo:2738:2*/ inl21:
-		/*line lint/graph.ergo:2738:2*/ {
+		/*line lint/graph.ergo:2741:2*/ inl21:
+		/*line lint/graph.ergo:2741:2*/ {
 		}
-		/*line lint/graph.ergo:2739:2*/ if up_1 != "" {
-			/*line lint/graph.ergo:2740:3*/ unitByPkg[up_1] = uIdx_2
-			/*line lint/graph.ergo:2741:3*/ var short string
-			/*line lint/graph.ergo:2741:3*/ {
-				/*line lint/graph.ergo:2741:3*/ if strings__HasPrefix(up_1, "github.com/cevr/ergo/std/") {
-					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2741.16:225:2*/ short = up_1[25:len(up_1)]
-					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2741.16:225:2*/ goto inl22
+		/*line lint/graph.ergo:2742:2*/ if up_1 != "" {
+			/*line lint/graph.ergo:2743:3*/ unitByPkg[up_1] = uIdx_2
+			/*line lint/graph.ergo:2744:3*/ var short string
+			/*line lint/graph.ergo:2744:3*/ {
+				/*line lint/graph.ergo:2744:3*/ if strings__HasPrefix(up_1, "github.com/cevr/ergo/std/") {
+					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2744.16:225:2*/ short = up_1[25:len(up_1)]
+					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2744.16:225:2*/ goto inl22
 				}
-				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2741.16:227:1*/ short = ""
+				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2744.16:227:1*/ short = ""
 			}
-			/*line lint/graph.ergo:2741:3*/ inl22:
-			/*line lint/graph.ergo:2741:3*/ {
+			/*line lint/graph.ergo:2744:3*/ inl22:
+			/*line lint/graph.ergo:2744:3*/ {
 			}
-			/*line lint/graph.ergo:2742:3*/ if short != "" {
-				/*line lint/graph.ergo:2743:4*/ unitByPkg[short] = uIdx_2
-			}
-		}
-		/*line lint/graph.ergo:2745:2*/ {
-			/*line lint/graph.ergo:2737:1*/ pc_4 -= 1
-			/*line lint/graph.ergo:2745:2*/ if pc_4 == 0 {
-				/*line lint/graph.ergo:2737:1*/ pc_4 = 1024
-				/*line lint/graph.ergo:2737:1*/ env.task.Check()
+			/*line lint/graph.ergo:2745:3*/ if short != "" {
+				/*line lint/graph.ergo:2746:4*/ unitByPkg[short] = uIdx_2
 			}
 		}
-	}
-	/*line lint/graph.ergo:2747:1*/ var pendingByFile [][]int
-	/*line lint/graph.ergo:2747:1*/ {
-		/*line lint/graph.ergo:2747:39*/ p0_inl23 := [][]int{[]int{}}
-		/*line lint/graph.ergo:2747:57*/ p1_inl23 := len(fileNodes)
-		/*line lint/graph.ergo:2747:25*/ pendingByFile = ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](p0_inl23), p1_inl23)
-	}
-	/*line lint/graph.ergo:2748:1*/ pc_5 := 1024
-	/*line lint/graph.ergo:2748:1*/ for pfIdx, pf := range b.pendingFields {
-		/*line lint/graph.ergo:2749:2*/ absFile := unitFileFirst[pf.unitIdx] + pf.fileIdx
-		/*line lint/graph.ergo:2750:2*/ if absFile >= 0 && absFile < len(pendingByFile) {
-			/*line lint/graph.ergo:2751:3*/ pendingByFile[absFile] = append(pendingByFile[absFile], pfIdx)
-		}
-		/*line lint/graph.ergo:2752:2*/ {
-			/*line lint/graph.ergo:2748:1*/ pc_5 -= 1
-			/*line lint/graph.ergo:2752:2*/ if pc_5 == 0 {
-				/*line lint/graph.ergo:2748:1*/ pc_5 = 1024
-				/*line lint/graph.ergo:2748:1*/ env.task.Check()
+		/*line lint/graph.ergo:2748:2*/ {
+			/*line lint/graph.ergo:2740:1*/ pc_4 -= 1
+			/*line lint/graph.ergo:2748:2*/ if pc_4 == 0 {
+				/*line lint/graph.ergo:2740:1*/ pc_4 = 1024
+				/*line lint/graph.ergo:2740:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2755:1*/ ctx := compiler_slint__edgeCtx{modByPkg: maps.Clone[map[string]string, string, string](b.modByPkg), units: inp.Units, unitByPkg: unitByPkg, pnodeNodes: ergo__CloneSlice_34(pnodeNodes), pnodeTypes: pnodeTypes, pnodeCalls: pnodeCalls, pnodeCaps: pnodeCaps}
-	/*line lint/graph.ergo:2765:1*/ pc_6 := 1024
-	/*line lint/graph.ergo:2765:1*/ for uIdx_3, u_5 := range inp.Units {
-		/*line lint/graph.ergo:2766:14*/ var typed compiler_scheck_sload__Typed
-		/*line lint/graph.ergo:2766:14*/ s109 := u_5.Typed
-		/*line lint/graph.ergo:2766:14*/ switch s109.tag {
+	/*line lint/graph.ergo:2750:1*/ var pendingByFile [][]int
+	/*line lint/graph.ergo:2750:1*/ {
+		/*line lint/graph.ergo:2750:39*/ p0_inl23 := [][]int{[]int{}}
+		/*line lint/graph.ergo:2750:57*/ p1_inl23 := len(fileNodes)
+		/*line lint/graph.ergo:2750:25*/ pendingByFile = ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](p0_inl23), p1_inl23)
+	}
+	/*line lint/graph.ergo:2751:1*/ pc_5 := 1024
+	/*line lint/graph.ergo:2751:1*/ for pfIdx, pf := range b.pendingFields {
+		/*line lint/graph.ergo:2752:2*/ absFile := unitFileFirst[pf.unitIdx] + pf.fileIdx
+		/*line lint/graph.ergo:2753:2*/ if absFile >= 0 && absFile < len(pendingByFile) {
+			/*line lint/graph.ergo:2754:3*/ pendingByFile[absFile] = append(pendingByFile[absFile], pfIdx)
+		}
+		/*line lint/graph.ergo:2755:2*/ {
+			/*line lint/graph.ergo:2751:1*/ pc_5 -= 1
+			/*line lint/graph.ergo:2755:2*/ if pc_5 == 0 {
+				/*line lint/graph.ergo:2751:1*/ pc_5 = 1024
+				/*line lint/graph.ergo:2751:1*/ env.task.Check()
+			}
+		}
+	}
+	/*line lint/graph.ergo:2758:1*/ ctx := compiler_slint__edgeCtx{modByPkg: maps.Clone[map[string]string, string, string](b.modByPkg), units: inp.Units, unitByPkg: unitByPkg, pnodeNodes: ergo__CloneSlice_34(pnodeNodes), pnodeTypes: pnodeTypes, pnodeCalls: pnodeCalls, pnodeCaps: pnodeCaps}
+	/*line lint/graph.ergo:2768:1*/ pc_6 := 1024
+	/*line lint/graph.ergo:2768:1*/ for uIdx_3, u_5 := range inp.Units {
+		/*line lint/graph.ergo:2769:14*/ var typed compiler_scheck_sload__Typed
+		/*line lint/graph.ergo:2769:14*/ s109 := u_5.Typed
+		/*line lint/graph.ergo:2769:14*/ switch s109.tag {
 		case uint8(0):
-			/*line lint/graph.ergo:2766:14*/ n_1_1 := s109.as0()
-			/*line lint/graph.ergo:2766:14*/ typed = n_1_1.Value
+			/*line lint/graph.ergo:2769:14*/ n_1_1 := s109.as0()
+			/*line lint/graph.ergo:2769:14*/ typed = n_1_1.Value
 		case uint8(1):
-			/*line lint/graph.ergo:2766:14*/ n_1_2 := option__None{}
-			/*line lint/graph.ergo:2766:14*/ _ = n_1_2
-			/*line lint/graph.ergo:2770:3*/ {
-				/*line lint/graph.ergo:2770:3*/ pc_6 -= 1
-				/*line lint/graph.ergo:2770:3*/ if pc_6 == 0 {
-					/*line lint/graph.ergo:2770:3*/ pc_6 = 1024
-					/*line lint/graph.ergo:2770:3*/ env.task.Check()
+			/*line lint/graph.ergo:2769:14*/ n_1_2 := option__None{}
+			/*line lint/graph.ergo:2769:14*/ _ = n_1_2
+			/*line lint/graph.ergo:2773:3*/ {
+				/*line lint/graph.ergo:2773:3*/ pc_6 -= 1
+				/*line lint/graph.ergo:2773:3*/ if pc_6 == 0 {
+					/*line lint/graph.ergo:2773:3*/ pc_6 = 1024
+					/*line lint/graph.ergo:2773:3*/ env.task.Check()
 				}
 			}
-			/*line lint/graph.ergo:2770:3*/ continue
+			/*line lint/graph.ergo:2773:3*/ continue
 		default:
-			/*line lint/graph.ergo:2771:2*/ panic("ergo: defect: no case of the match at 2766:15 matched")
+			/*line lint/graph.ergo:2774:2*/ panic("ergo: defect: no case of the match at 2769:15 matched")
 		}
-		/*line lint/graph.ergo:2772:2*/ first_1 := unitFileFirst[uIdx_3]
-		/*line lint/graph.ergo:2773:2*/ for fIdx_4, f_5 := range u_5.Files {
-			/*line lint/graph.ergo:2774:3*/ if f_5.Parsed.Failed {
-				/*line lint/graph.ergo:2775:4*/ {
-					/*line lint/graph.ergo:2775:4*/ pc_6 -= 1
-					/*line lint/graph.ergo:2775:4*/ if pc_6 == 0 {
-						/*line lint/graph.ergo:2775:4*/ pc_6 = 1024
-						/*line lint/graph.ergo:2775:4*/ env.task.Check()
+		/*line lint/graph.ergo:2775:2*/ first_1 := unitFileFirst[uIdx_3]
+		/*line lint/graph.ergo:2776:2*/ for fIdx_4, f_5 := range u_5.Files {
+			/*line lint/graph.ergo:2777:3*/ if f_5.Parsed.Failed {
+				/*line lint/graph.ergo:2778:4*/ {
+					/*line lint/graph.ergo:2778:4*/ pc_6 -= 1
+					/*line lint/graph.ergo:2778:4*/ if pc_6 == 0 {
+						/*line lint/graph.ergo:2778:4*/ pc_6 = 1024
+						/*line lint/graph.ergo:2778:4*/ env.task.Check()
 					}
 				}
-				/*line lint/graph.ergo:2775:4*/ continue
+				/*line lint/graph.ergo:2778:4*/ continue
 			}
-			/*line lint/graph.ergo:2777:3*/ t_2 := f_5.Parsed.Tree
-			/*line lint/graph.ergo:2778:3*/ fi_4 := fileIndexes[uIdx_3][fIdx_4]
-			/*line lint/graph.ergo:2779:3*/ fn_3 := fileNodes[first_1+fIdx_4]
-			/*line lint/graph.ergo:2780:3*/ nNodes := t_2.NumNodes()
-			/*line lint/graph.ergo:2781:3*/ var written []bool
-			/*line lint/graph.ergo:2781:3*/ {
-				/*line lint/graph.ergo:2781:35*/ p0_inl24 := []bool{false}
-				/*line lint/graph.ergo:2781:21*/ written = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl24), nNodes)
+			/*line lint/graph.ergo:2780:3*/ t_2 := f_5.Parsed.Tree
+			/*line lint/graph.ergo:2781:3*/ fi_4 := fileIndexes[uIdx_3][fIdx_4]
+			/*line lint/graph.ergo:2782:3*/ fn_3 := fileNodes[first_1+fIdx_4]
+			/*line lint/graph.ergo:2783:3*/ nNodes := t_2.NumNodes()
+			/*line lint/graph.ergo:2784:3*/ var written []bool
+			/*line lint/graph.ergo:2784:3*/ {
+				/*line lint/graph.ergo:2784:35*/ p0_inl24 := []bool{false}
+				/*line lint/graph.ergo:2784:21*/ written = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl24), nNodes)
 			}
-			/*line lint/graph.ergo:2782:3*/ var callFuns []bool
-			/*line lint/graph.ergo:2782:3*/ {
-				/*line lint/graph.ergo:2782:36*/ p0_inl25 := []bool{false}
-				/*line lint/graph.ergo:2782:22*/ callFuns = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl25), nNodes)
+			/*line lint/graph.ergo:2785:3*/ var callFuns []bool
+			/*line lint/graph.ergo:2785:3*/ {
+				/*line lint/graph.ergo:2785:36*/ p0_inl25 := []bool{false}
+				/*line lint/graph.ergo:2785:22*/ callFuns = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl25), nNodes)
 			}
-			/*line lint/graph.ergo:2783:3*/ var callFunSels []bool
-			/*line lint/graph.ergo:2783:3*/ {
-				/*line lint/graph.ergo:2783:39*/ p0_inl26 := []bool{false}
-				/*line lint/graph.ergo:2783:25*/ callFunSels = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl26), nNodes)
+			/*line lint/graph.ergo:2786:3*/ var callFunSels []bool
+			/*line lint/graph.ergo:2786:3*/ {
+				/*line lint/graph.ergo:2786:39*/ p0_inl26 := []bool{false}
+				/*line lint/graph.ergo:2786:25*/ callFunSels = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl26), nNodes)
 			}
-			/*line lint/graph.ergo:2784:3*/ compiler_slint__markWriteLhsNodes(f_5.Parsed, fi_4, &written)
-			/*line lint/graph.ergo:2785:3*/ compiler_slint__markCallFuns(f_5.Parsed, fi_4, &callFuns, &callFunSels)
-			/*line lint/graph.ergo:2786:3*/ siteHow := compiler_slint__buildSiteHow(t_2)
-			/*line lint/graph.ergo:2787:3*/ absFile_1 := first_1 + fIdx_4
-			/*line lint/graph.ergo:2788:3*/ (&b).processDeclEdges(&pnodeNodes, &reExports, ctx, uIdx_3, fIdx_4, u_5, typed, fn_3, f_5.Parsed, fi_4, declNodeByFile[uIdx_3][fIdx_4], written, callFuns, siteHow, pendingByFile[absFile_1])
-			/*line lint/graph.ergo:2789:3*/ for _, pfIdx_1 := range pendingByFile[absFile_1] {
-				/*line lint/graph.ergo:2790:4*/ if !b.pendingDone[pfIdx_1] {
-					/*line lint/graph.ergo:2791:13*/ (&b).materializePendingFieldDropped(&pnodeNodes, pfIdx_1)
+			/*line lint/graph.ergo:2787:3*/ compiler_slint__markWriteLhsNodes(f_5.Parsed, fi_4, &written)
+			/*line lint/graph.ergo:2788:3*/ compiler_slint__markCallFuns(f_5.Parsed, fi_4, &callFuns, &callFunSels)
+			/*line lint/graph.ergo:2789:3*/ siteHow := compiler_slint__buildSiteHow(t_2)
+			/*line lint/graph.ergo:2790:3*/ absFile_1 := first_1 + fIdx_4
+			/*line lint/graph.ergo:2791:3*/ (&b).processDeclEdges(&pnodeNodes, &reExports, ctx, uIdx_3, fIdx_4, u_5, typed, fn_3, f_5.Parsed, fi_4, declNodeByFile[uIdx_3][fIdx_4], written, callFuns, siteHow, pendingByFile[absFile_1])
+			/*line lint/graph.ergo:2792:3*/ for _, pfIdx_1 := range pendingByFile[absFile_1] {
+				/*line lint/graph.ergo:2793:4*/ if !b.pendingDone[pfIdx_1] {
+					/*line lint/graph.ergo:2794:13*/ (&b).materializePendingFieldDropped(&pnodeNodes, pfIdx_1)
 				}
-				/*line lint/graph.ergo:2792:4*/ {
-					/*line lint/graph.ergo:2789:3*/ pc_6 -= 1
-					/*line lint/graph.ergo:2792:4*/ if pc_6 == 0 {
-						/*line lint/graph.ergo:2789:3*/ pc_6 = 1024
-						/*line lint/graph.ergo:2789:3*/ env.task.Check()
+				/*line lint/graph.ergo:2795:4*/ {
+					/*line lint/graph.ergo:2792:3*/ pc_6 -= 1
+					/*line lint/graph.ergo:2795:4*/ if pc_6 == 0 {
+						/*line lint/graph.ergo:2792:3*/ pc_6 = 1024
+						/*line lint/graph.ergo:2792:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line lint/graph.ergo:2793:3*/ {
-				/*line lint/graph.ergo:2773:2*/ pc_6 -= 1
-				/*line lint/graph.ergo:2793:3*/ if pc_6 == 0 {
-					/*line lint/graph.ergo:2773:2*/ pc_6 = 1024
-					/*line lint/graph.ergo:2773:2*/ env.task.Check()
+			/*line lint/graph.ergo:2796:3*/ {
+				/*line lint/graph.ergo:2776:2*/ pc_6 -= 1
+				/*line lint/graph.ergo:2796:3*/ if pc_6 == 0 {
+					/*line lint/graph.ergo:2776:2*/ pc_6 = 1024
+					/*line lint/graph.ergo:2776:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2794:2*/ {
-			/*line lint/graph.ergo:2765:1*/ pc_6 -= 1
-			/*line lint/graph.ergo:2794:2*/ if pc_6 == 0 {
-				/*line lint/graph.ergo:2765:1*/ pc_6 = 1024
-				/*line lint/graph.ergo:2765:1*/ env.task.Check()
+		/*line lint/graph.ergo:2797:2*/ {
+			/*line lint/graph.ergo:2768:1*/ pc_6 -= 1
+			/*line lint/graph.ergo:2797:2*/ if pc_6 == 0 {
+				/*line lint/graph.ergo:2768:1*/ pc_6 = 1024
+				/*line lint/graph.ergo:2768:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2796:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(b.pendingFields)}
-	/*line lint/graph.ergo:2796:1*/ pc_7 := 1024
-	/*line lint/graph.ergo:2796:1*/ for pfIdx_2 := r_1.Start; pfIdx_2 < r_1.End; pfIdx_2++ {
-		/*line lint/graph.ergo:2797:2*/ if !b.pendingDone[pfIdx_2] {
-			/*line lint/graph.ergo:2798:11*/ (&b).materializePendingFieldDropped(&pnodeNodes, pfIdx_2)
+	/*line lint/graph.ergo:2799:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(b.pendingFields)}
+	/*line lint/graph.ergo:2799:1*/ pc_7 := 1024
+	/*line lint/graph.ergo:2799:1*/ for pfIdx_2 := r_1.Start; pfIdx_2 < r_1.End; pfIdx_2++ {
+		/*line lint/graph.ergo:2800:2*/ if !b.pendingDone[pfIdx_2] {
+			/*line lint/graph.ergo:2801:11*/ (&b).materializePendingFieldDropped(&pnodeNodes, pfIdx_2)
 		}
-		/*line lint/graph.ergo:2799:2*/ {
-			/*line lint/graph.ergo:2796:1*/ pc_7 -= 1
-			/*line lint/graph.ergo:2799:2*/ if pc_7 == 0 {
-				/*line lint/graph.ergo:2796:1*/ pc_7 = 1024
-				/*line lint/graph.ergo:2796:1*/ env.task.Check()
+		/*line lint/graph.ergo:2802:2*/ {
+			/*line lint/graph.ergo:2799:1*/ pc_7 -= 1
+			/*line lint/graph.ergo:2802:2*/ if pc_7 == 0 {
+				/*line lint/graph.ergo:2799:1*/ pc_7 = 1024
+				/*line lint/graph.ergo:2799:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2802:1*/ nNodesTotal := len(b.nodes)
-	/*line lint/graph.ergo:2803:1*/ pc_8 := 1024
-	/*line lint/graph.ergo:2803:1*/ for len(reExports) < nNodesTotal {
-		/*line lint/graph.ergo:2804:2*/ reExports = append(reExports, uint32(4294967295))
-		/*line lint/graph.ergo:2803:1*/ {
-			/*line lint/graph.ergo:2803:1*/ pc_8 -= 1
-			/*line lint/graph.ergo:2803:1*/ if pc_8 == 0 {
-				/*line lint/graph.ergo:2803:1*/ pc_8 = 1024
-				/*line lint/graph.ergo:2803:1*/ env.task.Check()
+	/*line lint/graph.ergo:2805:1*/ nNodesTotal := len(b.nodes)
+	/*line lint/graph.ergo:2806:1*/ pc_8 := 1024
+	/*line lint/graph.ergo:2806:1*/ for len(reExports) < nNodesTotal {
+		/*line lint/graph.ergo:2807:2*/ reExports = append(reExports, uint32(4294967295))
+		/*line lint/graph.ergo:2806:1*/ {
+			/*line lint/graph.ergo:2806:1*/ pc_8 -= 1
+			/*line lint/graph.ergo:2806:1*/ if pc_8 == 0 {
+				/*line lint/graph.ergo:2806:1*/ pc_8 = 1024
+				/*line lint/graph.ergo:2806:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2806:1*/ var fileIndexOfNode []uint32
-	/*line lint/graph.ergo:2806:1*/ {
-		/*line lint/graph.ergo:2806:41*/ p0_inl27 := []uint32{uint32(4294967295)}
-		/*line lint/graph.ergo:2806:27*/ fileIndexOfNode = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl27), nNodesTotal)
+	/*line lint/graph.ergo:2809:1*/ var fileIndexOfNode []uint32
+	/*line lint/graph.ergo:2809:1*/ {
+		/*line lint/graph.ergo:2809:41*/ p0_inl27 := []uint32{uint32(4294967295)}
+		/*line lint/graph.ergo:2809:27*/ fileIndexOfNode = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl27), nNodesTotal)
 	}
-	/*line lint/graph.ergo:2807:1*/ pc_9 := 1024
-	/*line lint/graph.ergo:2807:1*/ for fiIdx, fn_4 := range fileNodes {
-		/*line lint/graph.ergo:2808:2*/ fileIndexOfNode[int(fn_4)] = ergo.Narrow[uint32, int](fiIdx, "uint32", "graph.ergo:2808:30")
-		/*line lint/graph.ergo:2807:1*/ {
-			/*line lint/graph.ergo:2807:1*/ pc_9 -= 1
-			/*line lint/graph.ergo:2807:1*/ if pc_9 == 0 {
-				/*line lint/graph.ergo:2807:1*/ pc_9 = 1024
-				/*line lint/graph.ergo:2807:1*/ env.task.Check()
+	/*line lint/graph.ergo:2810:1*/ pc_9 := 1024
+	/*line lint/graph.ergo:2810:1*/ for fiIdx, fn_4 := range fileNodes {
+		/*line lint/graph.ergo:2811:2*/ fileIndexOfNode[int(fn_4)] = ergo.Narrow[uint32, int](fiIdx, "uint32", "graph.ergo:2811:30")
+		/*line lint/graph.ergo:2810:1*/ {
+			/*line lint/graph.ergo:2810:1*/ pc_9 -= 1
+			/*line lint/graph.ergo:2810:1*/ if pc_9 == 0 {
+				/*line lint/graph.ergo:2810:1*/ pc_9 = 1024
+				/*line lint/graph.ergo:2810:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2811:1*/ var nodeAtFile []uint32
-	/*line lint/graph.ergo:2811:1*/ {
-		/*line lint/graph.ergo:2811:22*/ nodeAtFile = make([]uint32, 0, nNodesTotal)
-	}
-	/*line lint/graph.ergo:2812:1*/ var nodeAtOff []uint32
-	/*line lint/graph.ergo:2812:1*/ {
-		/*line lint/graph.ergo:2812:21*/ nodeAtOff = make([]uint32, 0, nNodesTotal)
-	}
-	/*line lint/graph.ergo:2813:1*/ var nodeAtLine []uint32
-	/*line lint/graph.ergo:2813:1*/ {
-		/*line lint/graph.ergo:2813:22*/ nodeAtLine = make([]uint32, 0, nNodesTotal)
-	}
-	/*line lint/graph.ergo:2814:1*/ var nodeAtCol []uint32
+	/*line lint/graph.ergo:2814:1*/ var nodeAtFile []uint32
 	/*line lint/graph.ergo:2814:1*/ {
-		/*line lint/graph.ergo:2814:21*/ nodeAtCol = make([]uint32, 0, nNodesTotal)
+		/*line lint/graph.ergo:2814:22*/ nodeAtFile = make([]uint32, 0, nNodesTotal)
 	}
-	/*line lint/graph.ergo:2815:1*/ pc_10 := 1024
-	/*line lint/graph.ergo:2815:1*/ for _, na := range b.nodeAt {
-		/*line lint/graph.ergo:2816:2*/ nodeAtFile = append(nodeAtFile, na.file)
-		/*line lint/graph.ergo:2817:2*/ nodeAtOff = append(nodeAtOff, na.off)
-		/*line lint/graph.ergo:2818:2*/ nodeAtLine = append(nodeAtLine, na.line)
-		/*line lint/graph.ergo:2819:2*/ nodeAtCol = append(nodeAtCol, na.col)
-		/*line lint/graph.ergo:2815:1*/ {
-			/*line lint/graph.ergo:2815:1*/ pc_10 -= 1
-			/*line lint/graph.ergo:2815:1*/ if pc_10 == 0 {
-				/*line lint/graph.ergo:2815:1*/ pc_10 = 1024
-				/*line lint/graph.ergo:2815:1*/ env.task.Check()
+	/*line lint/graph.ergo:2815:1*/ var nodeAtOff []uint32
+	/*line lint/graph.ergo:2815:1*/ {
+		/*line lint/graph.ergo:2815:21*/ nodeAtOff = make([]uint32, 0, nNodesTotal)
+	}
+	/*line lint/graph.ergo:2816:1*/ var nodeAtLine []uint32
+	/*line lint/graph.ergo:2816:1*/ {
+		/*line lint/graph.ergo:2816:22*/ nodeAtLine = make([]uint32, 0, nNodesTotal)
+	}
+	/*line lint/graph.ergo:2817:1*/ var nodeAtCol []uint32
+	/*line lint/graph.ergo:2817:1*/ {
+		/*line lint/graph.ergo:2817:21*/ nodeAtCol = make([]uint32, 0, nNodesTotal)
+	}
+	/*line lint/graph.ergo:2818:1*/ pc_10 := 1024
+	/*line lint/graph.ergo:2818:1*/ for _, na := range b.nodeAt {
+		/*line lint/graph.ergo:2819:2*/ nodeAtFile = append(nodeAtFile, na.file)
+		/*line lint/graph.ergo:2820:2*/ nodeAtOff = append(nodeAtOff, na.off)
+		/*line lint/graph.ergo:2821:2*/ nodeAtLine = append(nodeAtLine, na.line)
+		/*line lint/graph.ergo:2822:2*/ nodeAtCol = append(nodeAtCol, na.col)
+		/*line lint/graph.ergo:2818:1*/ {
+			/*line lint/graph.ergo:2818:1*/ pc_10 -= 1
+			/*line lint/graph.ergo:2818:1*/ if pc_10 == 0 {
+				/*line lint/graph.ergo:2818:1*/ pc_10 = 1024
+				/*line lint/graph.ergo:2818:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2822:19*/ sortedEdges := ergo.SlicesSortFunc[compiler_slint__edgeRec](b.edges, func(p_5 compiler_slint__edgeRec, p_6 compiler_slint__edgeRec) int {
-		/*line lint/graph.ergo:2822:19*/ r_2, err := func(env_3 *ergo__Env, p_3 compiler_slint__edgeRec, p_4 compiler_slint__edgeRec) (int, error) {
-			/*line lint/graph.ergo:2822:44*/ return p_3.compareEdgeRec(p_4), nil
+	/*line lint/graph.ergo:2825:19*/ sortedEdges := ergo.SlicesSortFunc[compiler_slint__edgeRec](b.edges, func(p_5 compiler_slint__edgeRec, p_6 compiler_slint__edgeRec) int {
+		/*line lint/graph.ergo:2825:19*/ r_2, err := func(env_3 *ergo__Env, p_3 compiler_slint__edgeRec, p_4 compiler_slint__edgeRec) (int, error) {
+			/*line lint/graph.ergo:2825:44*/ return p_3.compareEdgeRec(p_4), nil
 		}(env, p_5, p_6)
-		/*line lint/graph.ergo:2822:19*/ _ = err
-		/*line lint/graph.ergo:2822:19*/ return r_2
+		/*line lint/graph.ergo:2825:19*/ _ = err
+		/*line lint/graph.ergo:2825:19*/ return r_2
 	})
-	/*line lint/graph.ergo:2823:1*/ nEdges := len(sortedEdges)
-	/*line lint/graph.ergo:2824:1*/ var edgeRows []codegraph__EdgeRow
-	/*line lint/graph.ergo:2824:1*/ {
-		/*line lint/graph.ergo:2824:20*/ edgeRows = make([]codegraph__EdgeRow, 0, nEdges)
-	}
-	/*line lint/graph.ergo:2825:1*/ var edgeFile []uint32
-	/*line lint/graph.ergo:2825:1*/ {
-		/*line lint/graph.ergo:2825:20*/ edgeFile = make([]uint32, 0, nEdges)
-	}
-	/*line lint/graph.ergo:2826:1*/ var edgeOff []uint32
-	/*line lint/graph.ergo:2826:1*/ {
-		/*line lint/graph.ergo:2826:19*/ edgeOff = make([]uint32, 0, nEdges)
-	}
-	/*line lint/graph.ergo:2827:1*/ var edgeLine []uint32
+	/*line lint/graph.ergo:2826:1*/ nEdges := len(sortedEdges)
+	/*line lint/graph.ergo:2827:1*/ var edgeRows []codegraph__EdgeRow
 	/*line lint/graph.ergo:2827:1*/ {
-		/*line lint/graph.ergo:2827:20*/ edgeLine = make([]uint32, 0, nEdges)
+		/*line lint/graph.ergo:2827:20*/ edgeRows = make([]codegraph__EdgeRow, 0, nEdges)
 	}
-	/*line lint/graph.ergo:2828:1*/ var edgeCol []uint32
+	/*line lint/graph.ergo:2828:1*/ var edgeFile []uint32
 	/*line lint/graph.ergo:2828:1*/ {
-		/*line lint/graph.ergo:2828:19*/ edgeCol = make([]uint32, 0, nEdges)
+		/*line lint/graph.ergo:2828:20*/ edgeFile = make([]uint32, 0, nEdges)
 	}
-	/*line lint/graph.ergo:2829:1*/ nFilesTotal := len(fileNodes)
-	/*line lint/graph.ergo:2830:1*/ var atCounts []uint32
+	/*line lint/graph.ergo:2829:1*/ var edgeOff []uint32
+	/*line lint/graph.ergo:2829:1*/ {
+		/*line lint/graph.ergo:2829:19*/ edgeOff = make([]uint32, 0, nEdges)
+	}
+	/*line lint/graph.ergo:2830:1*/ var edgeLine []uint32
 	/*line lint/graph.ergo:2830:1*/ {
-		/*line lint/graph.ergo:2830:34*/ p0_inl37 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2830:20*/ atCounts = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl37), nFilesTotal)
+		/*line lint/graph.ergo:2830:20*/ edgeLine = make([]uint32, 0, nEdges)
 	}
-	/*line lint/graph.ergo:2831:1*/ var intoCounts []uint32
+	/*line lint/graph.ergo:2831:1*/ var edgeCol []uint32
 	/*line lint/graph.ergo:2831:1*/ {
-		/*line lint/graph.ergo:2831:36*/ p0_inl38 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2831:22*/ intoCounts = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl38), nFilesTotal)
+		/*line lint/graph.ergo:2831:19*/ edgeCol = make([]uint32, 0, nEdges)
 	}
-	/*line lint/graph.ergo:2833:1*/ pc_11 := 1024
-	/*line lint/graph.ergo:2833:1*/ for ei, er := range sortedEdges {
-		/*line lint/graph.ergo:2834:2*/ edgeRows = append(edgeRows, er.edge)
-		/*line lint/graph.ergo:2835:2*/ edgeFile = append(edgeFile, er.file)
-		/*line lint/graph.ergo:2836:2*/ edgeOff = append(edgeOff, er.off)
-		/*line lint/graph.ergo:2837:2*/ edgeLine = append(edgeLine, er.line)
-		/*line lint/graph.ergo:2838:2*/ edgeCol = append(edgeCol, er.col)
-		/*line lint/graph.ergo:2839:2*/ if er.file != uint32(4294967295) && int(er.file) < nNodesTotal {
-			/*line lint/graph.ergo:2840:3*/ fIdx_5 := fileIndexOfNode[int(er.file)]
-			/*line lint/graph.ergo:2841:3*/ if fIdx_5 != uint32(4294967295) {
-				/*line lint/graph.ergo:2842:4*/ atCounts[int(fIdx_5)] += uint32(1)
+	/*line lint/graph.ergo:2832:1*/ nFilesTotal := len(fileNodes)
+	/*line lint/graph.ergo:2833:1*/ var atCounts []uint32
+	/*line lint/graph.ergo:2833:1*/ {
+		/*line lint/graph.ergo:2833:34*/ p0_inl37 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2833:20*/ atCounts = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl37), nFilesTotal)
+	}
+	/*line lint/graph.ergo:2834:1*/ var intoCounts []uint32
+	/*line lint/graph.ergo:2834:1*/ {
+		/*line lint/graph.ergo:2834:36*/ p0_inl38 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2834:22*/ intoCounts = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl38), nFilesTotal)
+	}
+	/*line lint/graph.ergo:2836:1*/ pc_11 := 1024
+	/*line lint/graph.ergo:2836:1*/ for ei, er := range sortedEdges {
+		/*line lint/graph.ergo:2837:2*/ edgeRows = append(edgeRows, er.edge)
+		/*line lint/graph.ergo:2838:2*/ edgeFile = append(edgeFile, er.file)
+		/*line lint/graph.ergo:2839:2*/ edgeOff = append(edgeOff, er.off)
+		/*line lint/graph.ergo:2840:2*/ edgeLine = append(edgeLine, er.line)
+		/*line lint/graph.ergo:2841:2*/ edgeCol = append(edgeCol, er.col)
+		/*line lint/graph.ergo:2842:2*/ if er.file != uint32(4294967295) && int(er.file) < nNodesTotal {
+			/*line lint/graph.ergo:2843:3*/ fIdx_5 := fileIndexOfNode[int(er.file)]
+			/*line lint/graph.ergo:2844:3*/ if fIdx_5 != uint32(4294967295) {
+				/*line lint/graph.ergo:2845:4*/ atCounts[int(fIdx_5)] += uint32(1)
 			}
 		}
-		/*line lint/graph.ergo:2845:2*/ if er.edge.Kind == "uses" && er.edge.To >= 0 && er.edge.To < nNodesTotal {
-			/*line lint/graph.ergo:2846:3*/ toFileNode := b.nodeFile[er.edge.To]
-			/*line lint/graph.ergo:2847:3*/ if toFileNode != uint32(4294967295) && int(toFileNode) < nNodesTotal {
-				/*line lint/graph.ergo:2848:4*/ tIdx := fileIndexOfNode[int(toFileNode)]
-				/*line lint/graph.ergo:2849:4*/ if tIdx != uint32(4294967295) {
-					/*line lint/graph.ergo:2850:5*/ intoCounts[int(tIdx)] += uint32(1)
+		/*line lint/graph.ergo:2848:2*/ if er.edge.Kind == "uses" && er.edge.To >= 0 && er.edge.To < nNodesTotal {
+			/*line lint/graph.ergo:2849:3*/ toFileNode := b.nodeFile[er.edge.To]
+			/*line lint/graph.ergo:2850:3*/ if toFileNode != uint32(4294967295) && int(toFileNode) < nNodesTotal {
+				/*line lint/graph.ergo:2851:4*/ tIdx := fileIndexOfNode[int(toFileNode)]
+				/*line lint/graph.ergo:2852:4*/ if tIdx != uint32(4294967295) {
+					/*line lint/graph.ergo:2853:5*/ intoCounts[int(tIdx)] += uint32(1)
 				}
 			}
 		}
-		/*line lint/graph.ergo:2854:10*/ _ = ei
-		/*line lint/graph.ergo:2853:2*/ {
-			/*line lint/graph.ergo:2833:1*/ pc_11 -= 1
-			/*line lint/graph.ergo:2853:2*/ if pc_11 == 0 {
-				/*line lint/graph.ergo:2833:1*/ pc_11 = 1024
-				/*line lint/graph.ergo:2833:1*/ env.task.Check()
+		/*line lint/graph.ergo:2857:10*/ _ = ei
+		/*line lint/graph.ergo:2856:2*/ {
+			/*line lint/graph.ergo:2836:1*/ pc_11 -= 1
+			/*line lint/graph.ergo:2856:2*/ if pc_11 == 0 {
+				/*line lint/graph.ergo:2836:1*/ pc_11 = 1024
+				/*line lint/graph.ergo:2836:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2857:1*/ var edgeAtStart []uint32
-	/*line lint/graph.ergo:2857:1*/ {
-		/*line lint/graph.ergo:2857:37*/ p0_inl39 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2857:69*/ p1_inl39 := nFilesTotal + 1
-		/*line lint/graph.ergo:2857:23*/ edgeAtStart = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl39), p1_inl39)
+	/*line lint/graph.ergo:2860:1*/ var edgeAtStart []uint32
+	/*line lint/graph.ergo:2860:1*/ {
+		/*line lint/graph.ergo:2860:37*/ p0_inl39 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2860:69*/ p1_inl39 := nFilesTotal + 1
+		/*line lint/graph.ergo:2860:23*/ edgeAtStart = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl39), p1_inl39)
 	}
-	/*line lint/graph.ergo:2858:1*/ var intoStart []uint32
-	/*line lint/graph.ergo:2858:1*/ {
-		/*line lint/graph.ergo:2858:35*/ p0_inl40 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2858:67*/ p1_inl40 := nFilesTotal + 1
-		/*line lint/graph.ergo:2858:21*/ intoStart = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl40), p1_inl40)
+	/*line lint/graph.ergo:2861:1*/ var intoStart []uint32
+	/*line lint/graph.ergo:2861:1*/ {
+		/*line lint/graph.ergo:2861:35*/ p0_inl40 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2861:67*/ p1_inl40 := nFilesTotal + 1
+		/*line lint/graph.ergo:2861:21*/ intoStart = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl40), p1_inl40)
 	}
-	/*line lint/graph.ergo:2859:1*/ r_3 := ergo__Range[int]{Start: 0, End: nFilesTotal}
-	/*line lint/graph.ergo:2859:1*/ pc_12 := 1024
-	/*line lint/graph.ergo:2859:1*/ for i := r_3.Start; i < r_3.End; i++ {
-		/*line lint/graph.ergo:2860:2*/ edgeAtStart[i+1] = edgeAtStart[i] + atCounts[i]
-		/*line lint/graph.ergo:2861:2*/ intoStart[i+1] = intoStart[i] + intoCounts[i]
-		/*line lint/graph.ergo:2859:1*/ {
-			/*line lint/graph.ergo:2859:1*/ pc_12 -= 1
-			/*line lint/graph.ergo:2859:1*/ if pc_12 == 0 {
-				/*line lint/graph.ergo:2859:1*/ pc_12 = 1024
-				/*line lint/graph.ergo:2859:1*/ env.task.Check()
+	/*line lint/graph.ergo:2862:1*/ r_3 := ergo__Range[int]{Start: 0, End: nFilesTotal}
+	/*line lint/graph.ergo:2862:1*/ pc_12 := 1024
+	/*line lint/graph.ergo:2862:1*/ for i := r_3.Start; i < r_3.End; i++ {
+		/*line lint/graph.ergo:2863:2*/ edgeAtStart[i+1] = edgeAtStart[i] + atCounts[i]
+		/*line lint/graph.ergo:2864:2*/ intoStart[i+1] = intoStart[i] + intoCounts[i]
+		/*line lint/graph.ergo:2862:1*/ {
+			/*line lint/graph.ergo:2862:1*/ pc_12 -= 1
+			/*line lint/graph.ergo:2862:1*/ if pc_12 == 0 {
+				/*line lint/graph.ergo:2862:1*/ pc_12 = 1024
+				/*line lint/graph.ergo:2862:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2863:1*/ var atCursor []uint32
-	/*line lint/graph.ergo:2863:1*/ {
-		/*line lint/graph.ergo:2863:34*/ p0_inl41 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2863:20*/ atCursor = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl41), nFilesTotal)
+	/*line lint/graph.ergo:2866:1*/ var atCursor []uint32
+	/*line lint/graph.ergo:2866:1*/ {
+		/*line lint/graph.ergo:2866:34*/ p0_inl41 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2866:20*/ atCursor = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl41), nFilesTotal)
 	}
-	/*line lint/graph.ergo:2864:1*/ var intoCursor []uint32
-	/*line lint/graph.ergo:2864:1*/ {
-		/*line lint/graph.ergo:2864:36*/ p0_inl42 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2864:22*/ intoCursor = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl42), nFilesTotal)
+	/*line lint/graph.ergo:2867:1*/ var intoCursor []uint32
+	/*line lint/graph.ergo:2867:1*/ {
+		/*line lint/graph.ergo:2867:36*/ p0_inl42 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2867:22*/ intoCursor = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl42), nFilesTotal)
 	}
-	/*line lint/graph.ergo:2865:1*/ r_4 := ergo__Range[int]{Start: 0, End: nFilesTotal}
-	/*line lint/graph.ergo:2865:1*/ pc_13 := 1024
-	/*line lint/graph.ergo:2865:1*/ for i_1 := r_4.Start; i_1 < r_4.End; i_1++ {
-		/*line lint/graph.ergo:2866:2*/ atCursor[i_1] = edgeAtStart[i_1]
-		/*line lint/graph.ergo:2867:2*/ intoCursor[i_1] = intoStart[i_1]
-		/*line lint/graph.ergo:2865:1*/ {
-			/*line lint/graph.ergo:2865:1*/ pc_13 -= 1
-			/*line lint/graph.ergo:2865:1*/ if pc_13 == 0 {
-				/*line lint/graph.ergo:2865:1*/ pc_13 = 1024
-				/*line lint/graph.ergo:2865:1*/ env.task.Check()
+	/*line lint/graph.ergo:2868:1*/ r_4 := ergo__Range[int]{Start: 0, End: nFilesTotal}
+	/*line lint/graph.ergo:2868:1*/ pc_13 := 1024
+	/*line lint/graph.ergo:2868:1*/ for i_1 := r_4.Start; i_1 < r_4.End; i_1++ {
+		/*line lint/graph.ergo:2869:2*/ atCursor[i_1] = edgeAtStart[i_1]
+		/*line lint/graph.ergo:2870:2*/ intoCursor[i_1] = intoStart[i_1]
+		/*line lint/graph.ergo:2868:1*/ {
+			/*line lint/graph.ergo:2868:1*/ pc_13 -= 1
+			/*line lint/graph.ergo:2868:1*/ if pc_13 == 0 {
+				/*line lint/graph.ergo:2868:1*/ pc_13 = 1024
+				/*line lint/graph.ergo:2868:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2869:1*/ var edgeAtIdx []uint32
-	/*line lint/graph.ergo:2869:1*/ {
-		/*line lint/graph.ergo:2869:35*/ p0_inl43 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2869:56*/ p1_inl43 := int(edgeAtStart[nFilesTotal])
-		/*line lint/graph.ergo:2869:21*/ edgeAtIdx = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl43), p1_inl43)
-	}
-	/*line lint/graph.ergo:2870:1*/ var intoIdx []uint32
-	/*line lint/graph.ergo:2870:1*/ {
-		/*line lint/graph.ergo:2870:33*/ p0_inl44 := []uint32{uint32(0)}
-		/*line lint/graph.ergo:2870:54*/ p1_inl44 := int(intoStart[nFilesTotal])
-		/*line lint/graph.ergo:2870:19*/ intoIdx = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl44), p1_inl44)
-	}
-	/*line lint/graph.ergo:2872:1*/ var edgeSiteRank []int
+	/*line lint/graph.ergo:2872:1*/ var edgeAtIdx []uint32
 	/*line lint/graph.ergo:2872:1*/ {
-		/*line lint/graph.ergo:2872:38*/ p0_inl45 := []int{0}
-		/*line lint/graph.ergo:2872:24*/ edgeSiteRank = ergo.SlicesRepeat[int](slices.Clip[[]int, int](p0_inl45), nEdges)
+		/*line lint/graph.ergo:2872:35*/ p0_inl43 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2872:56*/ p1_inl43 := int(edgeAtStart[nFilesTotal])
+		/*line lint/graph.ergo:2872:21*/ edgeAtIdx = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl43), p1_inl43)
 	}
-	/*line lint/graph.ergo:2873:1*/ var usesByUnit [][]int
+	/*line lint/graph.ergo:2873:1*/ var intoIdx []uint32
 	/*line lint/graph.ergo:2873:1*/ {
-		/*line lint/graph.ergo:2873:36*/ p0_inl46 := [][]int{[]int{}}
-		/*line lint/graph.ergo:2873:54*/ p1_inl46 := len(inp.Units)
-		/*line lint/graph.ergo:2873:22*/ usesByUnit = ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](p0_inl46), p1_inl46)
+		/*line lint/graph.ergo:2873:33*/ p0_inl44 := []uint32{uint32(0)}
+		/*line lint/graph.ergo:2873:54*/ p1_inl44 := int(intoStart[nFilesTotal])
+		/*line lint/graph.ergo:2873:19*/ intoIdx = ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](p0_inl44), p1_inl44)
 	}
-	/*line lint/graph.ergo:2874:1*/ var pfByUnit [][]int
-	/*line lint/graph.ergo:2874:1*/ {
-		/*line lint/graph.ergo:2874:34*/ p0_inl47 := [][]int{[]int{}}
-		/*line lint/graph.ergo:2874:52*/ p1_inl47 := len(inp.Units)
-		/*line lint/graph.ergo:2874:20*/ pfByUnit = ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](p0_inl47), p1_inl47)
+	/*line lint/graph.ergo:2875:1*/ var edgeSiteRank []int
+	/*line lint/graph.ergo:2875:1*/ {
+		/*line lint/graph.ergo:2875:38*/ p0_inl45 := []int{0}
+		/*line lint/graph.ergo:2875:24*/ edgeSiteRank = ergo.SlicesRepeat[int](slices.Clip[[]int, int](p0_inl45), nEdges)
 	}
-	/*line lint/graph.ergo:2875:1*/ pc_14 := 1024
-	/*line lint/graph.ergo:2875:1*/ for pfIdx_3, pf_1 := range b.pendingFields {
-		/*line lint/graph.ergo:2876:2*/ if pfIdx_3 < len(b.pendingNode) && b.pendingNode[pfIdx_3] != uint32(4294967295) {
-			/*line lint/graph.ergo:2877:3*/ pfByUnit[pf_1.unitIdx] = append(pfByUnit[pf_1.unitIdx], pfIdx_3)
+	/*line lint/graph.ergo:2876:1*/ var usesByUnit [][]int
+	/*line lint/graph.ergo:2876:1*/ {
+		/*line lint/graph.ergo:2876:36*/ p0_inl46 := [][]int{[]int{}}
+		/*line lint/graph.ergo:2876:54*/ p1_inl46 := len(inp.Units)
+		/*line lint/graph.ergo:2876:22*/ usesByUnit = ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](p0_inl46), p1_inl46)
+	}
+	/*line lint/graph.ergo:2877:1*/ var pfByUnit [][]int
+	/*line lint/graph.ergo:2877:1*/ {
+		/*line lint/graph.ergo:2877:34*/ p0_inl47 := [][]int{[]int{}}
+		/*line lint/graph.ergo:2877:52*/ p1_inl47 := len(inp.Units)
+		/*line lint/graph.ergo:2877:20*/ pfByUnit = ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](p0_inl47), p1_inl47)
+	}
+	/*line lint/graph.ergo:2878:1*/ pc_14 := 1024
+	/*line lint/graph.ergo:2878:1*/ for pfIdx_3, pf_1 := range b.pendingFields {
+		/*line lint/graph.ergo:2879:2*/ if pfIdx_3 < len(b.pendingNode) && b.pendingNode[pfIdx_3] != uint32(4294967295) {
+			/*line lint/graph.ergo:2880:3*/ pfByUnit[pf_1.unitIdx] = append(pfByUnit[pf_1.unitIdx], pfIdx_3)
 		}
-		/*line lint/graph.ergo:2878:2*/ {
-			/*line lint/graph.ergo:2875:1*/ pc_14 -= 1
-			/*line lint/graph.ergo:2878:2*/ if pc_14 == 0 {
-				/*line lint/graph.ergo:2875:1*/ pc_14 = 1024
-				/*line lint/graph.ergo:2875:1*/ env.task.Check()
+		/*line lint/graph.ergo:2881:2*/ {
+			/*line lint/graph.ergo:2878:1*/ pc_14 -= 1
+			/*line lint/graph.ergo:2881:2*/ if pc_14 == 0 {
+				/*line lint/graph.ergo:2878:1*/ pc_14 = 1024
+				/*line lint/graph.ergo:2878:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2880:1*/ pc_15 := 1024
-	/*line lint/graph.ergo:2880:1*/ for ei_1, er_1 := range sortedEdges {
-		/*line lint/graph.ergo:2881:2*/ if er_1.edge.Kind == "uses" && er_1.file != uint32(4294967295) && int(er_1.file) < nNodesTotal {
-			/*line lint/graph.ergo:2882:3*/ fIdxAbs := fileIndexOfNode[int(er_1.file)]
-			/*line lint/graph.ergo:2883:3*/ if fIdxAbs != uint32(4294967295) {
-				/*line lint/graph.ergo:2884:4*/ uIdx_4 := int(fileUnitIdx[int(fIdxAbs)])
-				/*line lint/graph.ergo:2885:4*/ usesByUnit[uIdx_4] = append(usesByUnit[uIdx_4], ei_1)
+	/*line lint/graph.ergo:2883:1*/ pc_15 := 1024
+	/*line lint/graph.ergo:2883:1*/ for ei_1, er_1 := range sortedEdges {
+		/*line lint/graph.ergo:2884:2*/ if er_1.edge.Kind == "uses" && er_1.file != uint32(4294967295) && int(er_1.file) < nNodesTotal {
+			/*line lint/graph.ergo:2885:3*/ fIdxAbs := fileIndexOfNode[int(er_1.file)]
+			/*line lint/graph.ergo:2886:3*/ if fIdxAbs != uint32(4294967295) {
+				/*line lint/graph.ergo:2887:4*/ uIdx_4 := int(fileUnitIdx[int(fIdxAbs)])
+				/*line lint/graph.ergo:2888:4*/ usesByUnit[uIdx_4] = append(usesByUnit[uIdx_4], ei_1)
 			}
 		}
-		/*line lint/graph.ergo:2887:2*/ {
-			/*line lint/graph.ergo:2880:1*/ pc_15 -= 1
-			/*line lint/graph.ergo:2887:2*/ if pc_15 == 0 {
-				/*line lint/graph.ergo:2880:1*/ pc_15 = 1024
-				/*line lint/graph.ergo:2880:1*/ env.task.Check()
+		/*line lint/graph.ergo:2890:2*/ {
+			/*line lint/graph.ergo:2883:1*/ pc_15 -= 1
+			/*line lint/graph.ergo:2890:2*/ if pc_15 == 0 {
+				/*line lint/graph.ergo:2883:1*/ pc_15 = 1024
+				/*line lint/graph.ergo:2883:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2889:1*/ r_5 := ergo__Range[int]{Start: 0, End: len(inp.Units)}
-	/*line lint/graph.ergo:2889:1*/ for uIdx_5 := r_5.Start; uIdx_5 < r_5.End; uIdx_5++ {
-		/*line lint/graph.ergo:2890:2*/ events := []compiler_slint__touchEvent{}
-		/*line lint/graph.ergo:2891:2*/ pc_16 := 1024
-		/*line lint/graph.ergo:2891:2*/ for _, pfIdx_4 := range pfByUnit[uIdx_5] {
-			/*line lint/graph.ergo:2892:3*/ pf_2 := b.pendingFields[pfIdx_4]
-			/*line lint/graph.ergo:2893:3*/ events = append(events, compiler_slint__touchEvent{fileIdx: ergo.Narrow[uint32, int](pf_2.fileIdx, "uint32", "graph.ergo:2893:47"), off: pf_2.at.off, seq: uint32(0), edgeIdx: (-1), node: b.pendingNode[pfIdx_4]})
-			/*line lint/graph.ergo:2891:2*/ {
-				/*line lint/graph.ergo:2891:2*/ pc_16 -= 1
-				/*line lint/graph.ergo:2891:2*/ if pc_16 == 0 {
-					/*line lint/graph.ergo:2891:2*/ pc_16 = 1024
-					/*line lint/graph.ergo:2891:2*/ env.task.Check()
+	/*line lint/graph.ergo:2892:1*/ r_5 := ergo__Range[int]{Start: 0, End: len(inp.Units)}
+	/*line lint/graph.ergo:2892:1*/ for uIdx_5 := r_5.Start; uIdx_5 < r_5.End; uIdx_5++ {
+		/*line lint/graph.ergo:2893:2*/ events := []compiler_slint__touchEvent{}
+		/*line lint/graph.ergo:2894:2*/ pc_16 := 1024
+		/*line lint/graph.ergo:2894:2*/ for _, pfIdx_4 := range pfByUnit[uIdx_5] {
+			/*line lint/graph.ergo:2895:3*/ pf_2 := b.pendingFields[pfIdx_4]
+			/*line lint/graph.ergo:2896:3*/ events = append(events, compiler_slint__touchEvent{fileIdx: ergo.Narrow[uint32, int](pf_2.fileIdx, "uint32", "graph.ergo:2896:47"), off: pf_2.at.off, seq: uint32(0), edgeIdx: (-1), node: b.pendingNode[pfIdx_4]})
+			/*line lint/graph.ergo:2894:2*/ {
+				/*line lint/graph.ergo:2894:2*/ pc_16 -= 1
+				/*line lint/graph.ergo:2894:2*/ if pc_16 == 0 {
+					/*line lint/graph.ergo:2894:2*/ pc_16 = 1024
+					/*line lint/graph.ergo:2894:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2895:2*/ pc_17 := 1024
-		/*line lint/graph.ergo:2895:2*/ for _, ei_2 := range usesByUnit[uIdx_5] {
-			/*line lint/graph.ergo:2896:3*/ er_2 := sortedEdges[ei_2]
-			/*line lint/graph.ergo:2897:3*/ fIdxAbs_1 := fileIndexOfNode[int(er_2.file)]
-			/*line lint/graph.ergo:2898:3*/ fRel := fileRelIdx[int(fIdxAbs_1)]
-			/*line lint/graph.ergo:2899:3*/ events = append(events, compiler_slint__touchEvent{fileIdx: fRel, off: er_2.off, seq: er_2.seq + uint32(1), edgeIdx: ei_2, node: ergo.Narrow[uint32, int](er_2.edge.To, "uint32", "graph.ergo:2899:110")})
-			/*line lint/graph.ergo:2895:2*/ {
-				/*line lint/graph.ergo:2895:2*/ pc_17 -= 1
-				/*line lint/graph.ergo:2895:2*/ if pc_17 == 0 {
-					/*line lint/graph.ergo:2895:2*/ pc_17 = 1024
-					/*line lint/graph.ergo:2895:2*/ env.task.Check()
+		/*line lint/graph.ergo:2898:2*/ pc_17 := 1024
+		/*line lint/graph.ergo:2898:2*/ for _, ei_2 := range usesByUnit[uIdx_5] {
+			/*line lint/graph.ergo:2899:3*/ er_2 := sortedEdges[ei_2]
+			/*line lint/graph.ergo:2900:3*/ fIdxAbs_1 := fileIndexOfNode[int(er_2.file)]
+			/*line lint/graph.ergo:2901:3*/ fRel := fileRelIdx[int(fIdxAbs_1)]
+			/*line lint/graph.ergo:2902:3*/ events = append(events, compiler_slint__touchEvent{fileIdx: fRel, off: er_2.off, seq: er_2.seq + uint32(1), edgeIdx: ei_2, node: ergo.Narrow[uint32, int](er_2.edge.To, "uint32", "graph.ergo:2902:110")})
+			/*line lint/graph.ergo:2898:2*/ {
+				/*line lint/graph.ergo:2898:2*/ pc_17 -= 1
+				/*line lint/graph.ergo:2898:2*/ if pc_17 == 0 {
+					/*line lint/graph.ergo:2898:2*/ pc_17 = 1024
+					/*line lint/graph.ergo:2898:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2901:17*/ sortedEv := ergo.SlicesSortFunc[compiler_slint__touchEvent](events, func(p_9 compiler_slint__touchEvent, p_10 compiler_slint__touchEvent) int {
-			/*line lint/graph.ergo:2901:17*/ r_6, err_1 := func(env_4 *ergo__Env, p_7 compiler_slint__touchEvent, p_8 compiler_slint__touchEvent) (int, error) {
-				/*line lint/graph.ergo:2901:41*/ return p_7.compareTouchEvent(p_8), nil
+		/*line lint/graph.ergo:2904:17*/ sortedEv := ergo.SlicesSortFunc[compiler_slint__touchEvent](events, func(p_9 compiler_slint__touchEvent, p_10 compiler_slint__touchEvent) int {
+			/*line lint/graph.ergo:2904:17*/ r_6, err_1 := func(env_4 *ergo__Env, p_7 compiler_slint__touchEvent, p_8 compiler_slint__touchEvent) (int, error) {
+				/*line lint/graph.ergo:2904:41*/ return p_7.compareTouchEvent(p_8), nil
 			}(env, p_9, p_10)
-			/*line lint/graph.ergo:2901:17*/ _ = err_1
-			/*line lint/graph.ergo:2901:17*/ return r_6
+			/*line lint/graph.ergo:2904:17*/ _ = err_1
+			/*line lint/graph.ergo:2904:17*/ return r_6
 		})
-		/*line lint/graph.ergo:2902:2*/ symRank := ergo.NewIntMap[uint32, int](0)
-		/*line lint/graph.ergo:2903:2*/ nextRank := unitTopCounts[uIdx_5]
-		/*line lint/graph.ergo:2904:2*/ uPkgNode := pkgNodes[uIdx_5]
-		/*line lint/graph.ergo:2905:2*/ pc_18 := 1024
-		/*line lint/graph.ergo:2905:2*/ for _, ev := range sortedEv {
-			/*line lint/graph.ergo:2906:14*/ var rank int
-			/*line lint/graph.ergo:2906:14*/ if int(ev.node) < nNodesTotal && b.nodePkg[int(ev.node)] == uPkgNode && b.nodeTopRank[int(ev.node)] != uint32(4294967295) {
-				/*line lint/graph.ergo:2907:4*/ rank = int(b.nodeTopRank[int(ev.node)])
+		/*line lint/graph.ergo:2905:2*/ symRank := ergo.NewIntMap[uint32, int](0)
+		/*line lint/graph.ergo:2906:2*/ nextRank := unitTopCounts[uIdx_5]
+		/*line lint/graph.ergo:2907:2*/ uPkgNode := pkgNodes[uIdx_5]
+		/*line lint/graph.ergo:2908:2*/ pc_18 := 1024
+		/*line lint/graph.ergo:2908:2*/ for _, ev := range sortedEv {
+			/*line lint/graph.ergo:2909:14*/ var rank int
+			/*line lint/graph.ergo:2909:14*/ if int(ev.node) < nNodesTotal && b.nodePkg[int(ev.node)] == uPkgNode && b.nodeTopRank[int(ev.node)] != uint32(4294967295) {
+				/*line lint/graph.ergo:2910:4*/ rank = int(b.nodeTopRank[int(ev.node)])
 			} else {
-				/*line lint/graph.ergo:2909:4*/ v_4, ok_2 := symRank.Get(ev.node)
-				/*line lint/graph.ergo:2909:4*/ if ok_2 {
-					/*line lint/graph.ergo:2910:4*/ rank = v_4
+				/*line lint/graph.ergo:2912:4*/ v_4, ok_2 := symRank.Get(ev.node)
+				/*line lint/graph.ergo:2912:4*/ if ok_2 {
+					/*line lint/graph.ergo:2913:4*/ rank = v_4
 				} else {
-					/*line lint/graph.ergo:2913:5*/ rank = nextRank
-					/*line lint/graph.ergo:2914:5*/ nextRank += 1
-					/*line lint/graph.ergo:2915:5*/ symRank.Put(ev.node, rank)
+					/*line lint/graph.ergo:2916:5*/ rank = nextRank
+					/*line lint/graph.ergo:2917:5*/ nextRank += 1
+					/*line lint/graph.ergo:2918:5*/ symRank.Put(ev.node, rank)
 				}
 			}
-			/*line lint/graph.ergo:2919:3*/ if ev.edgeIdx >= 0 {
-				/*line lint/graph.ergo:2920:4*/ edgeSiteRank[ev.edgeIdx] = rank
+			/*line lint/graph.ergo:2922:3*/ if ev.edgeIdx >= 0 {
+				/*line lint/graph.ergo:2923:4*/ edgeSiteRank[ev.edgeIdx] = rank
 			}
-			/*line lint/graph.ergo:2921:3*/ {
-				/*line lint/graph.ergo:2905:2*/ pc_18 -= 1
-				/*line lint/graph.ergo:2921:3*/ if pc_18 == 0 {
-					/*line lint/graph.ergo:2905:2*/ pc_18 = 1024
-					/*line lint/graph.ergo:2905:2*/ env.task.Check()
+			/*line lint/graph.ergo:2924:3*/ {
+				/*line lint/graph.ergo:2908:2*/ pc_18 -= 1
+				/*line lint/graph.ergo:2924:3*/ if pc_18 == 0 {
+					/*line lint/graph.ergo:2908:2*/ pc_18 = 1024
+					/*line lint/graph.ergo:2908:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line lint/graph.ergo:2889:1*/ env.task.Check()
+		/*line lint/graph.ergo:2892:1*/ env.task.Check()
 	}
-	/*line lint/graph.ergo:2925:1*/ var atEntries []compiler_slint__atEdgeEntry
-	/*line lint/graph.ergo:2925:1*/ {
-		/*line lint/graph.ergo:2925:54*/ p0_inl48 := int(edgeAtStart[nFilesTotal])
-		/*line lint/graph.ergo:2925:21*/ atEntries = make([]compiler_slint__atEdgeEntry, 0, p0_inl48)
+	/*line lint/graph.ergo:2928:1*/ var atEntries []compiler_slint__atEdgeEntry
+	/*line lint/graph.ergo:2928:1*/ {
+		/*line lint/graph.ergo:2928:54*/ p0_inl48 := int(edgeAtStart[nFilesTotal])
+		/*line lint/graph.ergo:2928:21*/ atEntries = make([]compiler_slint__atEdgeEntry, 0, p0_inl48)
 	}
-	/*line lint/graph.ergo:2926:1*/ pc_19 := 1024
-	/*line lint/graph.ergo:2926:1*/ for ei_3, er_3 := range sortedEdges {
-		/*line lint/graph.ergo:2927:2*/ if er_3.file != uint32(4294967295) && int(er_3.file) < nNodesTotal {
-			/*line lint/graph.ergo:2928:3*/ fIdx_6 := fileIndexOfNode[int(er_3.file)]
-			/*line lint/graph.ergo:2929:3*/ if fIdx_6 != uint32(4294967295) {
-				/*line lint/graph.ergo:2930:17*/ var isUses int
-				/*line lint/graph.ergo:2930:17*/ if er_3.edge.Kind == "uses" {
-					/*line lint/graph.ergo:2930:45*/ isUses = 1
+	/*line lint/graph.ergo:2929:1*/ pc_19 := 1024
+	/*line lint/graph.ergo:2929:1*/ for ei_3, er_3 := range sortedEdges {
+		/*line lint/graph.ergo:2930:2*/ if er_3.file != uint32(4294967295) && int(er_3.file) < nNodesTotal {
+			/*line lint/graph.ergo:2931:3*/ fIdx_6 := fileIndexOfNode[int(er_3.file)]
+			/*line lint/graph.ergo:2932:3*/ if fIdx_6 != uint32(4294967295) {
+				/*line lint/graph.ergo:2933:17*/ var isUses int
+				/*line lint/graph.ergo:2933:17*/ if er_3.edge.Kind == "uses" {
+					/*line lint/graph.ergo:2933:45*/ isUses = 1
 				} else {
-					/*line lint/graph.ergo:2930:56*/ isUses = 0
+					/*line lint/graph.ergo:2933:56*/ isUses = 0
 				}
-				/*line lint/graph.ergo:2931:4*/ atEntries = append(atEntries, compiler_slint__atEdgeEntry{ei: ei_3, isUses: isUses, symRank: edgeSiteRank[ei_3], off: er_3.off, seq: er_3.seq})
+				/*line lint/graph.ergo:2934:4*/ atEntries = append(atEntries, compiler_slint__atEdgeEntry{ei: ei_3, isUses: isUses, symRank: edgeSiteRank[ei_3], off: er_3.off, seq: er_3.seq})
 			}
 		}
-		/*line lint/graph.ergo:2934:2*/ if er_3.edge.Kind == "uses" && er_3.edge.To >= 0 && er_3.edge.To < nNodesTotal {
-			/*line lint/graph.ergo:2935:3*/ toFileNode_1 := b.nodeFile[er_3.edge.To]
-			/*line lint/graph.ergo:2936:3*/ if toFileNode_1 != uint32(4294967295) && int(toFileNode_1) < nNodesTotal {
-				/*line lint/graph.ergo:2937:4*/ tIdx_1 := fileIndexOfNode[int(toFileNode_1)]
-				/*line lint/graph.ergo:2938:4*/ if tIdx_1 != uint32(4294967295) {
-					/*line lint/graph.ergo:2939:5*/ pos := intoCursor[int(tIdx_1)]
-					/*line lint/graph.ergo:2940:5*/ intoCursor[int(tIdx_1)] = pos + uint32(1)
-					/*line lint/graph.ergo:2941:5*/ intoIdx[int(pos)] = ergo.Narrow[uint32, int](ei_3, "uint32", "graph.ergo:2941:26")
+		/*line lint/graph.ergo:2937:2*/ if er_3.edge.Kind == "uses" && er_3.edge.To >= 0 && er_3.edge.To < nNodesTotal {
+			/*line lint/graph.ergo:2938:3*/ toFileNode_1 := b.nodeFile[er_3.edge.To]
+			/*line lint/graph.ergo:2939:3*/ if toFileNode_1 != uint32(4294967295) && int(toFileNode_1) < nNodesTotal {
+				/*line lint/graph.ergo:2940:4*/ tIdx_1 := fileIndexOfNode[int(toFileNode_1)]
+				/*line lint/graph.ergo:2941:4*/ if tIdx_1 != uint32(4294967295) {
+					/*line lint/graph.ergo:2942:5*/ pos := intoCursor[int(tIdx_1)]
+					/*line lint/graph.ergo:2943:5*/ intoCursor[int(tIdx_1)] = pos + uint32(1)
+					/*line lint/graph.ergo:2944:5*/ intoIdx[int(pos)] = ergo.Narrow[uint32, int](ei_3, "uint32", "graph.ergo:2944:26")
 				}
 			}
 		}
-		/*line lint/graph.ergo:2944:2*/ {
-			/*line lint/graph.ergo:2926:1*/ pc_19 -= 1
-			/*line lint/graph.ergo:2944:2*/ if pc_19 == 0 {
-				/*line lint/graph.ergo:2926:1*/ pc_19 = 1024
-				/*line lint/graph.ergo:2926:1*/ env.task.Check()
+		/*line lint/graph.ergo:2947:2*/ {
+			/*line lint/graph.ergo:2929:1*/ pc_19 -= 1
+			/*line lint/graph.ergo:2947:2*/ if pc_19 == 0 {
+				/*line lint/graph.ergo:2929:1*/ pc_19 = 1024
+				/*line lint/graph.ergo:2929:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2946:23*/ sortedAtEntries := ergo.SlicesSortFunc[compiler_slint__atEdgeEntry](atEntries, func(p_13 compiler_slint__atEdgeEntry, p_14 compiler_slint__atEdgeEntry) int {
-		/*line lint/graph.ergo:2946:23*/ r_8, err_2 := func(env_5 *ergo__Env, p_11 compiler_slint__atEdgeEntry, p_12 compiler_slint__atEdgeEntry) (int, error) {
-			/*line lint/graph.ergo:2946:50*/ return p_11.compareAtEdgeEntry(p_12), nil
+	/*line lint/graph.ergo:2949:23*/ sortedAtEntries := ergo.SlicesSortFunc[compiler_slint__atEdgeEntry](atEntries, func(p_13 compiler_slint__atEdgeEntry, p_14 compiler_slint__atEdgeEntry) int {
+		/*line lint/graph.ergo:2949:23*/ r_8, err_2 := func(env_5 *ergo__Env, p_11 compiler_slint__atEdgeEntry, p_12 compiler_slint__atEdgeEntry) (int, error) {
+			/*line lint/graph.ergo:2949:50*/ return p_11.compareAtEdgeEntry(p_12), nil
 		}(env, p_13, p_14)
-		/*line lint/graph.ergo:2946:23*/ _ = err_2
-		/*line lint/graph.ergo:2946:23*/ return r_8
+		/*line lint/graph.ergo:2949:23*/ _ = err_2
+		/*line lint/graph.ergo:2949:23*/ return r_8
 	})
-	/*line lint/graph.ergo:2947:1*/ pc_20 := 1024
-	/*line lint/graph.ergo:2947:1*/ for _, ent := range sortedAtEntries {
-		/*line lint/graph.ergo:2948:2*/ er_4 := sortedEdges[ent.ei]
-		/*line lint/graph.ergo:2949:2*/ fIdx_7 := fileIndexOfNode[int(er_4.file)]
-		/*line lint/graph.ergo:2950:2*/ pos_1 := atCursor[int(fIdx_7)]
-		/*line lint/graph.ergo:2951:2*/ atCursor[int(fIdx_7)] = pos_1 + uint32(1)
-		/*line lint/graph.ergo:2952:2*/ edgeAtIdx[int(pos_1)] = ergo.Narrow[uint32, int](ent.ei, "uint32", "graph.ergo:2952:25")
-		/*line lint/graph.ergo:2947:1*/ {
-			/*line lint/graph.ergo:2947:1*/ pc_20 -= 1
-			/*line lint/graph.ergo:2947:1*/ if pc_20 == 0 {
-				/*line lint/graph.ergo:2947:1*/ pc_20 = 1024
-				/*line lint/graph.ergo:2947:1*/ env.task.Check()
+	/*line lint/graph.ergo:2950:1*/ pc_20 := 1024
+	/*line lint/graph.ergo:2950:1*/ for _, ent := range sortedAtEntries {
+		/*line lint/graph.ergo:2951:2*/ er_4 := sortedEdges[ent.ei]
+		/*line lint/graph.ergo:2952:2*/ fIdx_7 := fileIndexOfNode[int(er_4.file)]
+		/*line lint/graph.ergo:2953:2*/ pos_1 := atCursor[int(fIdx_7)]
+		/*line lint/graph.ergo:2954:2*/ atCursor[int(fIdx_7)] = pos_1 + uint32(1)
+		/*line lint/graph.ergo:2955:2*/ edgeAtIdx[int(pos_1)] = ergo.Narrow[uint32, int](ent.ei, "uint32", "graph.ergo:2955:25")
+		/*line lint/graph.ergo:2950:1*/ {
+			/*line lint/graph.ergo:2950:1*/ pc_20 -= 1
+			/*line lint/graph.ergo:2950:1*/ if pc_20 == 0 {
+				/*line lint/graph.ergo:2950:1*/ pc_20 = 1024
+				/*line lint/graph.ergo:2950:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line lint/graph.ergo:2955:1*/ return compiler_slint__ProgramGraph{Rows: codegraph__Rows{Version: 1, Nodes: b.nodes, Edges: edgeRows}, NodePkg: b.nodePkg, NodeFile: b.nodeFile, NodeAtFile: nodeAtFile, NodeAtOff: nodeAtOff, NodeAtLine: nodeAtLine, NodeAtCol: nodeAtCol, SubjectPkg: b.subjectPkgs, FileNodes: fileNodes, FileIndexOfNode: fileIndexOfNode, UnitFileFirst: unitFileFirst, TestCodeFile: testCodeFile, EdgeFile: edgeFile, EdgeOff: edgeOff, EdgeLine: edgeLine, EdgeCol: edgeCol, EdgeAtStart: edgeAtStart, EdgeAtIdx: edgeAtIdx, IntoStart: intoStart, IntoIdx: intoIdx, ReExportTo: reExports, PkgImports: pkgImports, PkgNames: b.pkgNames, ImplPkgs: b.implPkgs, DomainPkgs: b.domainPkgs, ModuleIDs: b.subModIDs, FileUnitIdx: fileUnitIdx, FileRelIdx: fileRelIdx, FileIndexes: fileIndexes}
+	/*line lint/graph.ergo:2958:1*/ return compiler_slint__ProgramGraph{Rows: codegraph__Rows{Version: 1, Nodes: b.nodes, Edges: edgeRows}, NodePkg: b.nodePkg, NodeFile: b.nodeFile, NodeAtFile: nodeAtFile, NodeAtOff: nodeAtOff, NodeAtLine: nodeAtLine, NodeAtCol: nodeAtCol, SubjectPkg: b.subjectPkgs, FileNodes: fileNodes, FileIndexOfNode: fileIndexOfNode, UnitFileFirst: unitFileFirst, TestCodeFile: testCodeFile, EdgeFile: edgeFile, EdgeOff: edgeOff, EdgeLine: edgeLine, EdgeCol: edgeCol, EdgeAtStart: edgeAtStart, EdgeAtIdx: edgeAtIdx, IntoStart: intoStart, IntoIdx: intoIdx, ReExportTo: reExports, PkgImports: pkgImports, PkgNames: b.pkgNames, ImplPkgs: b.implPkgs, DomainPkgs: b.domainPkgs, ModuleIDs: b.subModIDs, FileUnitIdx: fileUnitIdx, FileRelIdx: fileRelIdx, FileIndexes: fileIndexes}
 }
 
-//line lint/graph.ergo:2562
+//line lint/graph.ergo:2565
 
-//line lint/graph.ergo:2512:1
+//line lint/graph.ergo:2515:1
 func compiler_slint__BuildFileIndexes(env *ergo__Env, units []compiler_slint__UnitInput) [][]compiler_slint__FileIndex {
-	/*line lint/graph.ergo:2512:1*/ env.task.Check()
-	/*line lint/graph.ergo:2513:1*/ var out [][]compiler_slint__FileIndex
-	/*line lint/graph.ergo:2513:1*/ {
-		/*line lint/graph.ergo:2513:48*/ p0_inl0 := len(units)
-		/*line lint/graph.ergo:2513:15*/ out = make([][]compiler_slint__FileIndex, 0, p0_inl0)
+	/*line lint/graph.ergo:2515:1*/ env.task.Check()
+	/*line lint/graph.ergo:2516:1*/ var out [][]compiler_slint__FileIndex
+	/*line lint/graph.ergo:2516:1*/ {
+		/*line lint/graph.ergo:2516:48*/ p0_inl0 := len(units)
+		/*line lint/graph.ergo:2516:15*/ out = make([][]compiler_slint__FileIndex, 0, p0_inl0)
 	}
-	/*line lint/graph.ergo:2514:1*/ for _, u := range units {
-		/*line lint/graph.ergo:2515:2*/ var fis []compiler_slint__FileIndex
-		/*line lint/graph.ergo:2515:2*/ {
-			/*line lint/graph.ergo:2515:47*/ p0_inl1 := len(u.Files)
-			/*line lint/graph.ergo:2515:16*/ fis = make([]compiler_slint__FileIndex, 0, p0_inl1)
+	/*line lint/graph.ergo:2517:1*/ for _, u := range units {
+		/*line lint/graph.ergo:2518:2*/ var fis []compiler_slint__FileIndex
+		/*line lint/graph.ergo:2518:2*/ {
+			/*line lint/graph.ergo:2518:47*/ p0_inl1 := len(u.Files)
+			/*line lint/graph.ergo:2518:16*/ fis = make([]compiler_slint__FileIndex, 0, p0_inl1)
 		}
-		/*line lint/graph.ergo:2516:2*/ for _, f := range u.Files {
-			/*line lint/graph.ergo:2517:20*/ v := compiler_slint__BuildFileIndex(env, f.Parsed)
-			/*line lint/graph.ergo:2517:3*/ fis = append(fis, v)
+		/*line lint/graph.ergo:2519:2*/ for _, f := range u.Files {
+			/*line lint/graph.ergo:2520:20*/ v := compiler_slint__BuildFileIndex(env, f.Parsed)
+			/*line lint/graph.ergo:2520:3*/ fis = append(fis, v)
 		}
-		/*line lint/graph.ergo:2519:2*/ out = append(out, fis)
-		/*line lint/graph.ergo:2514:1*/ env.task.Check()
+		/*line lint/graph.ergo:2522:2*/ out = append(out, fis)
+		/*line lint/graph.ergo:2517:1*/ env.task.Check()
 	}
-	/*line lint/graph.ergo:2521:1*/ return out
+	/*line lint/graph.ergo:2524:1*/ return out
 }
 
-//line lint/graph.ergo:2513
+//line lint/graph.ergo:2516
 
 //line lint/index.ergo:52:1
 type compiler_slint__FileIndex struct {
@@ -106890,57 +106890,57 @@ func (u compiler_slint__UnitInput) unitPkgPath() string {
 
 //line lint/graph.ergo:246
 
-//line lint/graph.ergo:2532:1
+//line lint/graph.ergo:2535:1
 func compiler_slint__addPreludeAliases(out *map[string]string, path string, p compiler_ssyntax__Parsed) {
-	/*line lint/graph.ergo:2533:1*/ if p.Failed {
-		/*line lint/graph.ergo:2534:2*/ return
+	/*line lint/graph.ergo:2536:1*/ if p.Failed {
+		/*line lint/graph.ergo:2537:2*/ return
 	}
-	/*line lint/graph.ergo:2536:1*/ t := p.Tree
-	/*line lint/graph.ergo:2537:1*/ var fl compiler_ssyntax__File
-	/*line lint/graph.ergo:2537:1*/ {
-		/*line lint/graph.ergo:2537:24*/ p0_inl0 := t
-		/*line lint/graph.ergo:2537:27*/ p1_inl0 := t.Root()
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2537.11:570:1*/ i_inl0 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl0), "uint32", "readers.ergo:570:10")
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2537.11:571:1*/ tok_inl0 := p0_inl0.tok[int(i_inl0)]
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2537.11:572:1*/ fl = compiler_ssyntax__File{Decls: p0_inl0.listAt(i_inl0, 0, p0_inl0.items(i_inl0, 0)), EOF: int(tok_inl0)}
+	/*line lint/graph.ergo:2539:1*/ t := p.Tree
+	/*line lint/graph.ergo:2540:1*/ var fl compiler_ssyntax__File
+	/*line lint/graph.ergo:2540:1*/ {
+		/*line lint/graph.ergo:2540:24*/ p0_inl0 := t
+		/*line lint/graph.ergo:2540:27*/ p1_inl0 := t.Root()
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2540.11:570:1*/ i_inl0 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl0), "uint32", "readers.ergo:570:10")
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2540.11:571:1*/ tok_inl0 := p0_inl0.tok[int(i_inl0)]
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2540.11:572:1*/ fl = compiler_ssyntax__File{Decls: p0_inl0.listAt(i_inl0, 0, p0_inl0.items(i_inl0, 0)), EOF: int(tok_inl0)}
 	}
-	/*line lint/graph.ergo:2538:1*/ r := ergo__Range[int]{Start: 0, End: fl.Decls.Len()}
-	/*line lint/graph.ergo:2538:1*/ for i := r.Start; i < r.End; i++ {
-		/*line lint/graph.ergo:2539:2*/ var d dense__ID[compiler_ssyntax__Node]
-		/*line lint/graph.ergo:2539:2*/ {
-			/*line lint/graph.ergo:2539:28*/ p1_inl1 := fl.Decls
-			/*line lint/graph.ergo:2539:2*/ {
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2539.11:11:63*/ p0_inl2 := t.ids
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2539.11:11:63*/ _ = p0_inl2
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2539.11:11:68*/ p1_inl2 := int(t.extra[int(p1_inl1.at)+i])
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2539.11:11:50*/ d = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl2, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2539.11:11:50*/ goto inl1
+	/*line lint/graph.ergo:2541:1*/ r := ergo__Range[int]{Start: 0, End: fl.Decls.Len()}
+	/*line lint/graph.ergo:2541:1*/ for i := r.Start; i < r.End; i++ {
+		/*line lint/graph.ergo:2542:2*/ var d dense__ID[compiler_ssyntax__Node]
+		/*line lint/graph.ergo:2542:2*/ {
+			/*line lint/graph.ergo:2542:28*/ p1_inl1 := fl.Decls
+			/*line lint/graph.ergo:2542:2*/ {
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2542.11:11:63*/ p0_inl2 := t.ids
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2542.11:11:63*/ _ = p0_inl2
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2542.11:11:68*/ p1_inl2 := int(t.extra[int(p1_inl1.at)+i])
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2542.11:11:50*/ d = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl2, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2542.11:11:50*/ goto inl1
 			}
 		}
-		/*line lint/graph.ergo:2539:2*/ inl1:
-		/*line lint/graph.ergo:2539:2*/ {
+		/*line lint/graph.ergo:2542:2*/ inl1:
+		/*line lint/graph.ergo:2542:2*/ {
 		}
-		/*line lint/graph.ergo:2540:2*/ if t.KindOf(d) != uint8(6) {
-			/*line lint/graph.ergo:2541:3*/ continue
+		/*line lint/graph.ergo:2543:2*/ if t.KindOf(d) != uint8(6) {
+			/*line lint/graph.ergo:2544:3*/ continue
 		}
-		/*line lint/graph.ergo:2543:2*/ td := t.TypeDeclOf(d)
-		/*line lint/graph.ergo:2544:2*/ if td.Doc < 0 {
-			/*line lint/graph.ergo:2545:3*/ continue
+		/*line lint/graph.ergo:2546:2*/ td := t.TypeDeclOf(d)
+		/*line lint/graph.ergo:2547:2*/ if td.Doc < 0 {
+			/*line lint/graph.ergo:2548:3*/ continue
 		}
-		/*line lint/graph.ergo:2547:2*/ for _, l := range strings__Split(p.SourceOf()[p.GroupPos(td.Doc):p.GroupEnd(td.Doc)], "\n") {
-			/*line lint/graph.ergo:2548:3*/ line := strings__TrimSpace(l)
-			/*line lint/graph.ergo:2549:3*/ if strings__HasPrefix(line, "// ergo:alias ") {
-				/*line lint/graph.ergo:2550:4*/ target := strings__TrimSpace(line[14:len(line)])
-				/*line lint/graph.ergo:2551:4*/ if target != "" {
-					/*line lint/graph.ergo:2552:5*/ (*out)[path+"\x00"+target] = compiler_slint__NodeText(p, td.Name)
+		/*line lint/graph.ergo:2550:2*/ for _, l := range strings__Split(p.SourceOf()[p.GroupPos(td.Doc):p.GroupEnd(td.Doc)], "\n") {
+			/*line lint/graph.ergo:2551:3*/ line := strings__TrimSpace(l)
+			/*line lint/graph.ergo:2552:3*/ if strings__HasPrefix(line, "// ergo:alias ") {
+				/*line lint/graph.ergo:2553:4*/ target := strings__TrimSpace(line[14:len(line)])
+				/*line lint/graph.ergo:2554:4*/ if target != "" {
+					/*line lint/graph.ergo:2555:5*/ (*out)[path+"\x00"+target] = compiler_slint__NodeText(p, td.Name)
 				}
-				/*line lint/graph.ergo:2554:4*/ break
+				/*line lint/graph.ergo:2557:4*/ break
 			}
 		}
 	}
 }
 
-//line lint/graph.ergo:2533
+//line lint/graph.ergo:2536
 
 //line lint/graph.ergo:231:1
 func (b *compiler_slint__graphBuilder) ensureModuleNode(modPath string) uint32 {
@@ -107673,84 +107673,84 @@ func compiler_slint__markCallFuns(p compiler_ssyntax__Parsed, fi compiler_slint_
 
 //line lint/graph.ergo:1018
 
-//line lint/graph.ergo:2214:1
+//line lint/graph.ergo:2217:1
 func compiler_slint__buildSiteHow(t compiler_ssyntax__Tree) []uint8 {
-	/*line lint/graph.ergo:2215:1*/ nNodes := t.NumNodes()
-	/*line lint/graph.ergo:2216:1*/ var siteHow []uint8
-	/*line lint/graph.ergo:2216:1*/ {
-		/*line lint/graph.ergo:2216:33*/ p0_inl0 := []uint8{uint8(0)}
-		/*line lint/graph.ergo:2216:19*/ siteHow = ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](p0_inl0), nNodes)
+	/*line lint/graph.ergo:2218:1*/ nNodes := t.NumNodes()
+	/*line lint/graph.ergo:2219:1*/ var siteHow []uint8
+	/*line lint/graph.ergo:2219:1*/ {
+		/*line lint/graph.ergo:2219:33*/ p0_inl0 := []uint8{uint8(0)}
+		/*line lint/graph.ergo:2219:19*/ siteHow = ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](p0_inl0), nNodes)
 	}
-	/*line lint/graph.ergo:2217:1*/ r := ergo__Range[int]{Start: 0, End: nNodes}
-	/*line lint/graph.ergo:2217:1*/ for i := r.Start; i < r.End; i++ {
-		/*line lint/graph.ergo:2218:2*/ var n dense__ID[compiler_ssyntax__Node]
-		/*line lint/graph.ergo:2218:2*/ {
-			/*line lint/graph.ergo:2218:2*/ {
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2218.11:134:57*/ p0_inl2 := t.ids
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2218.11:134:57*/ _ = p0_inl2
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2218.11:134:44*/ n = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](i, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2218.11:134:44*/ goto inl1
+	/*line lint/graph.ergo:2220:1*/ r := ergo__Range[int]{Start: 0, End: nNodes}
+	/*line lint/graph.ergo:2220:1*/ for i := r.Start; i < r.End; i++ {
+		/*line lint/graph.ergo:2221:2*/ var n dense__ID[compiler_ssyntax__Node]
+		/*line lint/graph.ergo:2221:2*/ {
+			/*line lint/graph.ergo:2221:2*/ {
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2221.11:134:57*/ p0_inl2 := t.ids
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2221.11:134:57*/ _ = p0_inl2
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2221.11:134:44*/ n = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](i, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2221.11:134:44*/ goto inl1
 			}
 		}
-		/*line lint/graph.ergo:2218:2*/ inl1:
-		/*line lint/graph.ergo:2218:2*/ {
+		/*line lint/graph.ergo:2221:2*/ inl1:
+		/*line lint/graph.ergo:2221:2*/ {
 		}
-		/*line lint/graph.ergo:2219:2*/ var k uint8
-		/*line lint/graph.ergo:2219:2*/ {
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2219.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(n)]
+		/*line lint/graph.ergo:2222:2*/ var k uint8
+		/*line lint/graph.ergo:2222:2*/ {
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2222.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(n)]
 		}
-		/*line lint/graph.ergo:2220:2*/ if k == uint8(17) {
-			/*line lint/graph.ergo:2221:3*/ var nc compiler_ssyntax__NeedsClause
-			/*line lint/graph.ergo:2221:3*/ {
-				/*line lint/graph.ergo:2221:33*/ p0_inl4 := t
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2221.13:403:1*/ i_inl4 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:403:10")
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2221.13:404:1*/ tok_inl4 := p0_inl4.tok[int(i_inl4)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2221.13:405:1*/ nc = compiler_ssyntax__NeedsClause{Needs: int(tok_inl4), Names: p0_inl4.listAt(i_inl4, 0, p0_inl4.items(i_inl4, 0))}
+		/*line lint/graph.ergo:2223:2*/ if k == uint8(17) {
+			/*line lint/graph.ergo:2224:3*/ var nc compiler_ssyntax__NeedsClause
+			/*line lint/graph.ergo:2224:3*/ {
+				/*line lint/graph.ergo:2224:33*/ p0_inl4 := t
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2224.13:403:1*/ i_inl4 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:403:10")
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2224.13:404:1*/ tok_inl4 := p0_inl4.tok[int(i_inl4)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2224.13:405:1*/ nc = compiler_ssyntax__NeedsClause{Needs: int(tok_inl4), Names: p0_inl4.listAt(i_inl4, 0, p0_inl4.items(i_inl4, 0))}
 			}
-			/*line lint/graph.ergo:2222:3*/ r_1 := ergo__Range[int]{Start: 0, End: nc.Names.Len()}
-			/*line lint/graph.ergo:2222:3*/ for j := r_1.Start; j < r_1.End; j++ {
-				/*line lint/graph.ergo:2223:4*/ compiler_slint__markHowExpr(t, t.Item(nc.Names, j), uint8(1), &siteHow)
+			/*line lint/graph.ergo:2225:3*/ r_1 := ergo__Range[int]{Start: 0, End: nc.Names.Len()}
+			/*line lint/graph.ergo:2225:3*/ for j := r_1.Start; j < r_1.End; j++ {
+				/*line lint/graph.ergo:2226:4*/ compiler_slint__markHowExpr(t, t.Item(nc.Names, j), uint8(1), &siteHow)
 			}
 		} else {
-			/*line lint/graph.ergo:2225:9*/ if k == uint8(46) {
-				/*line lint/graph.ergo:2226:3*/ var er compiler_ssyntax__ErrorRow
-				/*line lint/graph.ergo:2226:3*/ {
-					/*line lint/graph.ergo:2226:30*/ p0_inl5 := t
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2226.13:337:1*/ i_inl5 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:337:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2226.13:338:1*/ tok_inl5 := p0_inl5.tok[int(i_inl5)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2226.13:339:1*/ er = compiler_ssyntax__ErrorRow{Error: int(tok_inl5), Types: p0_inl5.listAt(i_inl5, 0, p0_inl5.items(i_inl5, 0))}
+			/*line lint/graph.ergo:2228:9*/ if k == uint8(46) {
+				/*line lint/graph.ergo:2229:3*/ var er compiler_ssyntax__ErrorRow
+				/*line lint/graph.ergo:2229:3*/ {
+					/*line lint/graph.ergo:2229:30*/ p0_inl5 := t
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2229.13:337:1*/ i_inl5 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:337:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2229.13:338:1*/ tok_inl5 := p0_inl5.tok[int(i_inl5)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2229.13:339:1*/ er = compiler_ssyntax__ErrorRow{Error: int(tok_inl5), Types: p0_inl5.listAt(i_inl5, 0, p0_inl5.items(i_inl5, 0))}
 				}
-				/*line lint/graph.ergo:2227:3*/ r_2 := ergo__Range[int]{Start: 0, End: er.Types.Len()}
-				/*line lint/graph.ergo:2227:3*/ for j_1 := r_2.Start; j_1 < r_2.End; j_1++ {
-					/*line lint/graph.ergo:2228:4*/ compiler_slint__markHowExpr(t, t.Item(er.Types, j_1), uint8(2), &siteHow)
+				/*line lint/graph.ergo:2230:3*/ r_2 := ergo__Range[int]{Start: 0, End: er.Types.Len()}
+				/*line lint/graph.ergo:2230:3*/ for j_1 := r_2.Start; j_1 < r_2.End; j_1++ {
+					/*line lint/graph.ergo:2231:4*/ compiler_slint__markHowExpr(t, t.Item(er.Types, j_1), uint8(2), &siteHow)
 				}
 			} else {
-				/*line lint/graph.ergo:2230:9*/ if k == uint8(21) {
-					/*line lint/graph.ergo:2231:3*/ var ca compiler_ssyntax__CatchArm
-					/*line lint/graph.ergo:2231:3*/ {
-						/*line lint/graph.ergo:2231:30*/ p0_inl6 := t
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2231.13:223:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:223:10")
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2231.13:224:1*/ tok_inl6 := p0_inl6.tok[int(i_inl6)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2231.13:225:1*/ nl_inl6 := int(p0_inl6.fixed(i_inl6, 2, 0))
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2231.13:226:1*/ ca = compiler_ssyntax__CatchArm{Case: int(tok_inl6), Types: p0_inl6.listAt(i_inl6, 0, nl_inl6), Colon: int(p0_inl6.fixed(i_inl6, 2, 1)), Body: p0_inl6.listAt(i_inl6, nl_inl6, p0_inl6.items(i_inl6, 2)-nl_inl6)}
+				/*line lint/graph.ergo:2233:9*/ if k == uint8(21) {
+					/*line lint/graph.ergo:2234:3*/ var ca compiler_ssyntax__CatchArm
+					/*line lint/graph.ergo:2234:3*/ {
+						/*line lint/graph.ergo:2234:30*/ p0_inl6 := t
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2234.13:223:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:223:10")
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2234.13:224:1*/ tok_inl6 := p0_inl6.tok[int(i_inl6)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2234.13:225:1*/ nl_inl6 := int(p0_inl6.fixed(i_inl6, 2, 0))
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2234.13:226:1*/ ca = compiler_ssyntax__CatchArm{Case: int(tok_inl6), Types: p0_inl6.listAt(i_inl6, 0, nl_inl6), Colon: int(p0_inl6.fixed(i_inl6, 2, 1)), Body: p0_inl6.listAt(i_inl6, nl_inl6, p0_inl6.items(i_inl6, 2)-nl_inl6)}
 					}
-					/*line lint/graph.ergo:2232:3*/ r_3 := ergo__Range[int]{Start: 0, End: ca.Types.Len()}
-					/*line lint/graph.ergo:2232:3*/ for j_2 := r_3.Start; j_2 < r_3.End; j_2++ {
-						/*line lint/graph.ergo:2233:4*/ compiler_slint__markHowExpr(t, t.Item(ca.Types, j_2), uint8(4), &siteHow)
+					/*line lint/graph.ergo:2235:3*/ r_3 := ergo__Range[int]{Start: 0, End: ca.Types.Len()}
+					/*line lint/graph.ergo:2235:3*/ for j_2 := r_3.Start; j_2 < r_3.End; j_2++ {
+						/*line lint/graph.ergo:2236:4*/ compiler_slint__markHowExpr(t, t.Item(ca.Types, j_2), uint8(4), &siteHow)
 					}
 				} else {
-					/*line lint/graph.ergo:2235:9*/ if k == uint8(14) {
-						/*line lint/graph.ergo:2236:3*/ var ce compiler_ssyntax__ContextEntry
-						/*line lint/graph.ergo:2236:3*/ {
-							/*line lint/graph.ergo:2236:34*/ p0_inl7 := t
-							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2236.13:445:1*/ i_inl7 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:445:10")
-							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2236.13:446:1*/ ce = compiler_ssyntax__ContextEntry{Doc: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 5, 0)), Replace: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 5, 1)), Key: p0_inl7.nid(p0_inl7.fixed(i_inl7, 5, 2)), Keys: p0_inl7.listAt(i_inl7, 0, p0_inl7.items(i_inl7, 5)), Assign: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 5, 3)), Value: p0_inl7.onid(p0_inl7.fixed(i_inl7, 5, 4))}
+					/*line lint/graph.ergo:2238:9*/ if k == uint8(14) {
+						/*line lint/graph.ergo:2239:3*/ var ce compiler_ssyntax__ContextEntry
+						/*line lint/graph.ergo:2239:3*/ {
+							/*line lint/graph.ergo:2239:34*/ p0_inl7 := t
+							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2239.13:445:1*/ i_inl7 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "readers.ergo:445:10")
+							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2239.13:446:1*/ ce = compiler_ssyntax__ContextEntry{Doc: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 5, 0)), Replace: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 5, 1)), Key: p0_inl7.nid(p0_inl7.fixed(i_inl7, 5, 2)), Keys: p0_inl7.listAt(i_inl7, 0, p0_inl7.items(i_inl7, 5)), Assign: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 5, 3)), Value: p0_inl7.onid(p0_inl7.fixed(i_inl7, 5, 4))}
 						}
-						/*line lint/graph.ergo:2237:3*/ if ce.Assign >= 0 {
-							/*line lint/graph.ergo:2238:4*/ compiler_slint__markHowExpr(t, ce.Key, uint8(5), &siteHow)
-							/*line lint/graph.ergo:2239:4*/ r_4 := ergo__Range[int]{Start: 0, End: ce.Keys.Len()}
-							/*line lint/graph.ergo:2239:4*/ for j_3 := r_4.Start; j_3 < r_4.End; j_3++ {
-								/*line lint/graph.ergo:2240:5*/ compiler_slint__markHowExpr(t, t.Item(ce.Keys, j_3), uint8(5), &siteHow)
+						/*line lint/graph.ergo:2240:3*/ if ce.Assign >= 0 {
+							/*line lint/graph.ergo:2241:4*/ compiler_slint__markHowExpr(t, ce.Key, uint8(5), &siteHow)
+							/*line lint/graph.ergo:2242:4*/ r_4 := ergo__Range[int]{Start: 0, End: ce.Keys.Len()}
+							/*line lint/graph.ergo:2242:4*/ for j_3 := r_4.Start; j_3 < r_4.End; j_3++ {
+								/*line lint/graph.ergo:2243:5*/ compiler_slint__markHowExpr(t, t.Item(ce.Keys, j_3), uint8(5), &siteHow)
 							}
 						}
 					}
@@ -107758,343 +107758,343 @@ func compiler_slint__buildSiteHow(t compiler_ssyntax__Tree) []uint8 {
 			}
 		}
 	}
-	/*line lint/graph.ergo:2245:1*/ return siteHow
+	/*line lint/graph.ergo:2248:1*/ return siteHow
 }
 
-//line lint/graph.ergo:2215
+//line lint/graph.ergo:2218
 
-//line lint/graph.ergo:2248:1
+//line lint/graph.ergo:2251:1
 func (b *compiler_slint__graphBuilder) processDeclEdges(pnodeNodes *[][]uint32, reExports *[]uint32, ctx compiler_slint__edgeCtx, uIdx int, fIdx int, u compiler_slint__UnitInput, typed compiler_scheck_sload__Typed, fileNode uint32, p compiler_ssyntax__Parsed, fi compiler_slint__FileIndex, declNodeByRow []uint32, written []bool, callFuns []bool, siteHow []uint8, filePendingFields []int) {
-	/*line lint/graph.ergo:2248:1*/ fi_Calls := fi.Calls
-	/*line lint/graph.ergo:2248:1*/ fi_Idents := fi.Idents
-	/*line lint/graph.ergo:2248:1*/ fi_Selectors := fi.Selectors
-	/*line lint/graph.ergo:2248:1*/ fi_Lits := fi.Lits
-	/*line lint/graph.ergo:2266:1*/ t := p.Tree
-	/*line lint/graph.ergo:2267:1*/ uMod := u.Module
-	/*line lint/graph.ergo:2268:1*/ var uPath string
-	/*line lint/graph.ergo:2268:1*/ {
-		/*line lint/graph.ergo:2268:1*/ if u.Path != "" {
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:247:2*/ uPath = u.Path
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:247:2*/ goto inl0
-		}
-		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:249:1*/ s1_inl0 := u.Typed
-		/*line lint/graph.ergo:2268:1*/ switch s1_inl0.tag {
-		case uint8(0):
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:249:1*/ n_1_inl0 := s1_inl0.as0()
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:249:1*/ td_inl0 := n_1_inl0.Value
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:251:2*/ uPath = td_inl0.S.PathOf()
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:251:2*/ goto inl0
-		case uint8(1):
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:249:1*/ n_2_inl0 := option__None{}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:249:1*/ _ = n_2_inl0
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:253:2*/ uPath = ""
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:253:2*/ goto inl0
-		default:
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2268.14:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
-		}
-	}
-	/*line lint/graph.ergo:2268:1*/ inl0:
-	/*line lint/graph.ergo:2268:1*/ {
-	}
-	/*line lint/graph.ergo:2269:1*/ nCalls := t.NumNodes()
-	/*line lint/graph.ergo:2270:1*/ var handledCallSel []bool
-	/*line lint/graph.ergo:2270:1*/ {
-		/*line lint/graph.ergo:2270:40*/ p0_inl1 := []bool{false}
-		/*line lint/graph.ergo:2270:26*/ handledCallSel = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl1), nCalls)
-	}
-	/*line lint/graph.ergo:2271:1*/ var handledIdents []bool
+	/*line lint/graph.ergo:2251:1*/ fi_Calls := fi.Calls
+	/*line lint/graph.ergo:2251:1*/ fi_Idents := fi.Idents
+	/*line lint/graph.ergo:2251:1*/ fi_Selectors := fi.Selectors
+	/*line lint/graph.ergo:2251:1*/ fi_Lits := fi.Lits
+	/*line lint/graph.ergo:2269:1*/ t := p.Tree
+	/*line lint/graph.ergo:2270:1*/ uMod := u.Module
+	/*line lint/graph.ergo:2271:1*/ var uPath string
 	/*line lint/graph.ergo:2271:1*/ {
-		/*line lint/graph.ergo:2271:39*/ p0_inl2 := []bool{false}
-		/*line lint/graph.ergo:2271:25*/ handledIdents = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl2), nCalls)
+		/*line lint/graph.ergo:2271:1*/ if u.Path != "" {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:247:2*/ uPath = u.Path
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:247:2*/ goto inl0
+		}
+		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:249:1*/ s1_inl0 := u.Typed
+		/*line lint/graph.ergo:2271:1*/ switch s1_inl0.tag {
+		case uint8(0):
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:249:1*/ n_1_inl0 := s1_inl0.as0()
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:249:1*/ td_inl0 := n_1_inl0.Value
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:251:2*/ uPath = td_inl0.S.PathOf()
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:251:2*/ goto inl0
+		case uint8(1):
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:249:1*/ n_2_inl0 := option__None{}
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:249:1*/ _ = n_2_inl0
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:253:2*/ uPath = ""
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:253:2*/ goto inl0
+		default:
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2271.14:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
+		}
 	}
-	/*line lint/graph.ergo:2272:1*/ for _, dr := range fi.Decls {
-		/*line lint/graph.ergo:2273:2*/ if dr.Kind == uint8(6) {
-			/*line lint/graph.ergo:2274:3*/ for _, pfIdx := range filePendingFields {
-				/*line lint/graph.ergo:2275:4*/ if (*b).pendingFields[pfIdx].declRow == int(dr.Node) && !(*b).pendingDone[pfIdx] {
-					/*line lint/graph.ergo:2276:13*/ b.materializePendingFieldDropped(pnodeNodes, pfIdx)
+	/*line lint/graph.ergo:2271:1*/ inl0:
+	/*line lint/graph.ergo:2271:1*/ {
+	}
+	/*line lint/graph.ergo:2272:1*/ nCalls := t.NumNodes()
+	/*line lint/graph.ergo:2273:1*/ var handledCallSel []bool
+	/*line lint/graph.ergo:2273:1*/ {
+		/*line lint/graph.ergo:2273:40*/ p0_inl1 := []bool{false}
+		/*line lint/graph.ergo:2273:26*/ handledCallSel = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl1), nCalls)
+	}
+	/*line lint/graph.ergo:2274:1*/ var handledIdents []bool
+	/*line lint/graph.ergo:2274:1*/ {
+		/*line lint/graph.ergo:2274:39*/ p0_inl2 := []bool{false}
+		/*line lint/graph.ergo:2274:25*/ handledIdents = ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](p0_inl2), nCalls)
+	}
+	/*line lint/graph.ergo:2275:1*/ for _, dr := range fi.Decls {
+		/*line lint/graph.ergo:2276:2*/ if dr.Kind == uint8(6) {
+			/*line lint/graph.ergo:2277:3*/ for _, pfIdx := range filePendingFields {
+				/*line lint/graph.ergo:2278:4*/ if (*b).pendingFields[pfIdx].declRow == int(dr.Node) && !(*b).pendingDone[pfIdx] {
+					/*line lint/graph.ergo:2279:13*/ b.materializePendingFieldDropped(pnodeNodes, pfIdx)
 				}
 			}
 		}
-		/*line lint/graph.ergo:2280:2*/ from := declNodeByRow[int(dr.Node)]
-		/*line lint/graph.ergo:2281:2*/ if from == uint32(4294967295) {
-			/*line lint/graph.ergo:2282:3*/ continue
+		/*line lint/graph.ergo:2283:2*/ from := declNodeByRow[int(dr.Node)]
+		/*line lint/graph.ergo:2284:2*/ if from == uint32(4294967295) {
+			/*line lint/graph.ergo:2285:3*/ continue
 		}
-		/*line lint/graph.ergo:2284:2*/ lawSpans := []compiler_slint__lawSpan{}
-		/*line lint/graph.ergo:2285:2*/ if dr.Kind == uint8(6) {
-			/*line lint/graph.ergo:2286:3*/ var tdNode dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:2286:3*/ {
-				/*line lint/graph.ergo:2286:33*/ p1_inl3 := int(dr.Node)
-				/*line lint/graph.ergo:2286:3*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2286.17:134:57*/ p0_inl4 := t.ids
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2286.17:134:57*/ _ = p0_inl4
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2286.17:134:44*/ tdNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl3, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2286.17:134:44*/ goto inl3
+		/*line lint/graph.ergo:2287:2*/ lawSpans := []compiler_slint__lawSpan{}
+		/*line lint/graph.ergo:2288:2*/ if dr.Kind == uint8(6) {
+			/*line lint/graph.ergo:2289:3*/ var tdNode dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:2289:3*/ {
+				/*line lint/graph.ergo:2289:33*/ p1_inl3 := int(dr.Node)
+				/*line lint/graph.ergo:2289:3*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2289.17:134:57*/ p0_inl4 := t.ids
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2289.17:134:57*/ _ = p0_inl4
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2289.17:134:44*/ tdNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl3, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2289.17:134:44*/ goto inl3
 				}
 			}
-			/*line lint/graph.ergo:2286:3*/ inl3:
-			/*line lint/graph.ergo:2286:3*/ {
+			/*line lint/graph.ergo:2289:3*/ inl3:
+			/*line lint/graph.ergo:2289:3*/ {
 			}
-			/*line lint/graph.ergo:2287:3*/ td := t.TypeDeclOf(tdNode)
-			/*line lint/graph.ergo:2288:3*/ r := ergo__Range[int]{Start: 0, End: td.Implements.Len()}
-			/*line lint/graph.ergo:2288:3*/ for j := r.Start; j < r.End; j++ {
-				/*line lint/graph.ergo:2289:4*/ b.emitImplementsTarget(ctx, typed, uIdx, fIdx, uPath, fi, fileNode, p, from, t.Item(td.Implements, j), &handledIdents)
+			/*line lint/graph.ergo:2290:3*/ td := t.TypeDeclOf(tdNode)
+			/*line lint/graph.ergo:2291:3*/ r := ergo__Range[int]{Start: 0, End: td.Implements.Len()}
+			/*line lint/graph.ergo:2291:3*/ for j := r.Start; j < r.End; j++ {
+				/*line lint/graph.ergo:2292:4*/ b.emitImplementsTarget(ctx, typed, uIdx, fIdx, uPath, fi, fileNode, p, from, t.Item(td.Implements, j), &handledIdents)
 			}
-			/*line lint/graph.ergo:2291:3*/ lawSpans = (*b).collectTypeLawSpans(uMod, uPath, p, tdNode)
+			/*line lint/graph.ergo:2294:3*/ lawSpans = (*b).collectTypeLawSpans(uMod, uPath, p, tdNode)
 		} else {
-			/*line lint/graph.ergo:2292:9*/ if dr.Kind == uint8(7) {
-				/*line lint/graph.ergo:2293:3*/ fd := t.FuncDeclOf(t.NodeAt(int(dr.Node)))
-				/*line lint/graph.ergo:2294:3*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-				/*line lint/graph.ergo:2294:3*/ var n_2 option__None
-				/*line lint/graph.ergo:2294:3*/ {
-					/*line lint/graph.ergo:2294:25*/ p0_inl5 := fd.Implements
-					/*line lint/graph.ergo:2294:9*/ if p0_inl5.n == uint32(0) {
-						/*line lint/graph.ergo:2294:9*/ {
-							/*line lint/graph.ergo:2294:9*/ n_2 = option__None{}
-							/*line lint/graph.ergo:2294:9*/ goto known2_1
+			/*line lint/graph.ergo:2295:9*/ if dr.Kind == uint8(7) {
+				/*line lint/graph.ergo:2296:3*/ fd := t.FuncDeclOf(t.NodeAt(int(dr.Node)))
+				/*line lint/graph.ergo:2297:3*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+				/*line lint/graph.ergo:2297:3*/ var n_2 option__None
+				/*line lint/graph.ergo:2297:3*/ {
+					/*line lint/graph.ergo:2297:25*/ p0_inl5 := fd.Implements
+					/*line lint/graph.ergo:2297:9*/ if p0_inl5.n == uint32(0) {
+						/*line lint/graph.ergo:2297:9*/ {
+							/*line lint/graph.ergo:2297:9*/ n_2 = option__None{}
+							/*line lint/graph.ergo:2297:9*/ goto known2_1
 						}
 					}
-					/*line lint/graph.ergo:2294:9*/ {
-						/*line lint/graph.ergo:2294:9*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl5.n - uint32(1)}}
-						/*line lint/graph.ergo:2294:9*/ goto known2_0
+					/*line lint/graph.ergo:2297:9*/ {
+						/*line lint/graph.ergo:2297:9*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl5.n - uint32(1)}}
+						/*line lint/graph.ergo:2297:9*/ goto known2_0
 					}
 				}
-				/*line lint/graph.ergo:2294:9*/ known2_0:
-				/*line lint/graph.ergo:2294:9*/ {
-					/*line lint/graph.ergo:2294:3*/ impNode := n_1.Value
-					/*line lint/graph.ergo:2296:4*/ b.emitImplementsTarget(ctx, typed, uIdx, fIdx, uPath, fi, fileNode, p, from, impNode, &handledIdents)
+				/*line lint/graph.ergo:2297:9*/ known2_0:
+				/*line lint/graph.ergo:2297:9*/ {
+					/*line lint/graph.ergo:2297:3*/ impNode := n_1.Value
+					/*line lint/graph.ergo:2299:4*/ b.emitImplementsTarget(ctx, typed, uIdx, fIdx, uPath, fi, fileNode, p, from, impNode, &handledIdents)
 				}
-				/*line lint/graph.ergo:2298:3*/ goto known2_end
-				/*line lint/graph.ergo:2298:3*/ known2_1:
-				/*line lint/graph.ergo:2298:3*/ {
-					/*line lint/graph.ergo:2294:3*/ _ = n_2
+				/*line lint/graph.ergo:2301:3*/ goto known2_end
+				/*line lint/graph.ergo:2301:3*/ known2_1:
+				/*line lint/graph.ergo:2301:3*/ {
+					/*line lint/graph.ergo:2297:3*/ _ = n_2
 				}
-				/*line lint/graph.ergo:2298:3*/ goto known2_end
-				/*line lint/graph.ergo:2298:3*/ known2_end:
-				/*line lint/graph.ergo:2298:3*/ {
+				/*line lint/graph.ergo:2301:3*/ goto known2_end
+				/*line lint/graph.ergo:2301:3*/ known2_end:
+				/*line lint/graph.ergo:2301:3*/ {
 				}
 			} else {
-				/*line lint/graph.ergo:2299:9*/ if dr.Kind == uint8(4) {
-					/*line lint/graph.ergo:2300:3*/ var vd compiler_ssyntax__VarDecl
-					/*line lint/graph.ergo:2300:3*/ {
-						/*line lint/graph.ergo:2300:29*/ p0_inl6 := t
-						/*line lint/graph.ergo:2300:32*/ p1_inl6 := t.NodeAt(int(dr.Node))
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2300.13:478:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl6), "uint32", "readers.ergo:478:10")
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2300.13:479:1*/ tok_inl6 := p0_inl6.tok[int(i_inl6)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2300.13:480:1*/ vd = compiler_ssyntax__VarDecl{Doc: compiler_ssyntax__otok(p0_inl6.fixed(i_inl6, 4, 0)), Extern: p0_inl6.onid(p0_inl6.fixed(i_inl6, 4, 1)), Var: int(tok_inl6), Mut: compiler_ssyntax__otok(p0_inl6.fixed(i_inl6, 4, 2)), Spec: p0_inl6.nid(p0_inl6.fixed(i_inl6, 4, 3))}
+				/*line lint/graph.ergo:2302:9*/ if dr.Kind == uint8(4) {
+					/*line lint/graph.ergo:2303:3*/ var vd compiler_ssyntax__VarDecl
+					/*line lint/graph.ergo:2303:3*/ {
+						/*line lint/graph.ergo:2303:29*/ p0_inl6 := t
+						/*line lint/graph.ergo:2303:32*/ p1_inl6 := t.NodeAt(int(dr.Node))
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2303.13:478:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl6), "uint32", "readers.ergo:478:10")
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2303.13:479:1*/ tok_inl6 := p0_inl6.tok[int(i_inl6)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2303.13:480:1*/ vd = compiler_ssyntax__VarDecl{Doc: compiler_ssyntax__otok(p0_inl6.fixed(i_inl6, 4, 0)), Extern: p0_inl6.onid(p0_inl6.fixed(i_inl6, 4, 1)), Var: int(tok_inl6), Mut: compiler_ssyntax__otok(p0_inl6.fixed(i_inl6, 4, 2)), Spec: p0_inl6.nid(p0_inl6.fixed(i_inl6, 4, 3))}
 					}
-					/*line lint/graph.ergo:2301:3*/ var vs compiler_ssyntax__VarSpec
-					/*line lint/graph.ergo:2301:3*/ {
-						/*line lint/graph.ergo:2301:29*/ p0_inl7 := t
-						/*line lint/graph.ergo:2301:35*/ p1_inl7 := vd.Spec
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2301.13:485:1*/ i_inl7 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl7), "uint32", "readers.ergo:485:10")
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2301.13:486:1*/ vs = compiler_ssyntax__VarSpec{Names: p0_inl7.listAt(i_inl7, 0, p0_inl7.items(i_inl7, 4)), Pattern: p0_inl7.onid(p0_inl7.fixed(i_inl7, 4, 0)), Type: p0_inl7.onid(p0_inl7.fixed(i_inl7, 4, 1)), Assign: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 4, 2)), Value: p0_inl7.onid(p0_inl7.fixed(i_inl7, 4, 3))}
+					/*line lint/graph.ergo:2304:3*/ var vs compiler_ssyntax__VarSpec
+					/*line lint/graph.ergo:2304:3*/ {
+						/*line lint/graph.ergo:2304:29*/ p0_inl7 := t
+						/*line lint/graph.ergo:2304:35*/ p1_inl7 := vd.Spec
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2304.13:485:1*/ i_inl7 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl7), "uint32", "readers.ergo:485:10")
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2304.13:486:1*/ vs = compiler_ssyntax__VarSpec{Names: p0_inl7.listAt(i_inl7, 0, p0_inl7.items(i_inl7, 4)), Pattern: p0_inl7.onid(p0_inl7.fixed(i_inl7, 4, 0)), Type: p0_inl7.onid(p0_inl7.fixed(i_inl7, 4, 1)), Assign: compiler_ssyntax__otok(p0_inl7.fixed(i_inl7, 4, 2)), Value: p0_inl7.onid(p0_inl7.fixed(i_inl7, 4, 3))}
 					}
-					/*line lint/graph.ergo:2302:3*/ if vs.Names.Len() == 1 {
-						/*line lint/graph.ergo:2303:4*/ var n_1_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-						/*line lint/graph.ergo:2303:4*/ var n_1_2 option__None
-						/*line lint/graph.ergo:2303:4*/ {
-							/*line lint/graph.ergo:2303:26*/ p0_inl8 := vs.Value
-							/*line lint/graph.ergo:2303:10*/ if p0_inl8.n == uint32(0) {
-								/*line lint/graph.ergo:2303:10*/ {
-									/*line lint/graph.ergo:2303:10*/ n_1_2 = option__None{}
-									/*line lint/graph.ergo:2303:10*/ goto known4_1
+					/*line lint/graph.ergo:2305:3*/ if vs.Names.Len() == 1 {
+						/*line lint/graph.ergo:2306:4*/ var n_1_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+						/*line lint/graph.ergo:2306:4*/ var n_1_2 option__None
+						/*line lint/graph.ergo:2306:4*/ {
+							/*line lint/graph.ergo:2306:26*/ p0_inl8 := vs.Value
+							/*line lint/graph.ergo:2306:10*/ if p0_inl8.n == uint32(0) {
+								/*line lint/graph.ergo:2306:10*/ {
+									/*line lint/graph.ergo:2306:10*/ n_1_2 = option__None{}
+									/*line lint/graph.ergo:2306:10*/ goto known4_1
 								}
 							}
-							/*line lint/graph.ergo:2303:10*/ {
-								/*line lint/graph.ergo:2303:10*/ n_1_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl8.n - uint32(1)}}
-								/*line lint/graph.ergo:2303:10*/ goto known4_0
+							/*line lint/graph.ergo:2306:10*/ {
+								/*line lint/graph.ergo:2306:10*/ n_1_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl8.n - uint32(1)}}
+								/*line lint/graph.ergo:2306:10*/ goto known4_0
 							}
 						}
-						/*line lint/graph.ergo:2303:10*/ known4_0:
-						/*line lint/graph.ergo:2303:10*/ {
-							/*line lint/graph.ergo:2303:4*/ val := n_1_1.Value
-							/*line lint/graph.ergo:2305:5*/ var vk uint8
-							/*line lint/graph.ergo:2305:5*/ {
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2305.15:140:47*/ vk = t.kind[dense__IDIndexMono_i1428406671(val)]
+						/*line lint/graph.ergo:2306:10*/ known4_0:
+						/*line lint/graph.ergo:2306:10*/ {
+							/*line lint/graph.ergo:2306:4*/ val := n_1_1.Value
+							/*line lint/graph.ergo:2308:5*/ var vk uint8
+							/*line lint/graph.ergo:2308:5*/ {
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2308.15:140:47*/ vk = t.kind[dense__IDIndexMono_i1428406671(val)]
 							}
-							/*line lint/graph.ergo:2306:5*/ var reName dense__Opt[compiler_ssyntax__Node]
-							/*line lint/graph.ergo:2306:5*/ {
-								/*line lint/graph.ergo:2306:22*/ reName = dense__Opt[compiler_ssyntax__Node]{n: uint32(0)}
+							/*line lint/graph.ergo:2309:5*/ var reName dense__Opt[compiler_ssyntax__Node]
+							/*line lint/graph.ergo:2309:5*/ {
+								/*line lint/graph.ergo:2309:22*/ reName = dense__Opt[compiler_ssyntax__Node]{n: uint32(0)}
 							}
-							/*line lint/graph.ergo:2307:5*/ if vk == uint8(24) {
-								/*line lint/graph.ergo:2308:6*/ {
-									/*line lint/graph.ergo:2308:15*/ reName = dense__Opt[compiler_ssyntax__Node]{n: val.n + uint32(1)}
+							/*line lint/graph.ergo:2310:5*/ if vk == uint8(24) {
+								/*line lint/graph.ergo:2311:6*/ {
+									/*line lint/graph.ergo:2311:15*/ reName = dense__Opt[compiler_ssyntax__Node]{n: val.n + uint32(1)}
 								}
 							} else {
-								/*line lint/graph.ergo:2309:12*/ if vk == uint8(30) {
-									/*line lint/graph.ergo:2310:6*/ var se compiler_ssyntax__SelectorExpr
-									/*line lint/graph.ergo:2310:6*/ {
-										/*line lint/graph.ergo:2310:37*/ p0_inl12 := t
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2310.16:25:1*/ i_inl12 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(val), "uint32", "readers.ergo:25:10")
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2310.16:26:1*/ a_inl12 := p0_inl12.a[int(i_inl12)]
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2310.16:27:1*/ b_inl12 := p0_inl12.b[int(i_inl12)]
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2310.16:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl12.nid(a_inl12), Sel: p0_inl12.nid(b_inl12)}
+								/*line lint/graph.ergo:2312:12*/ if vk == uint8(30) {
+									/*line lint/graph.ergo:2313:6*/ var se compiler_ssyntax__SelectorExpr
+									/*line lint/graph.ergo:2313:6*/ {
+										/*line lint/graph.ergo:2313:37*/ p0_inl12 := t
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2313.16:25:1*/ i_inl12 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(val), "uint32", "readers.ergo:25:10")
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2313.16:26:1*/ a_inl12 := p0_inl12.a[int(i_inl12)]
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2313.16:27:1*/ b_inl12 := p0_inl12.b[int(i_inl12)]
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2313.16:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl12.nid(a_inl12), Sel: p0_inl12.nid(b_inl12)}
 									}
-									/*line lint/graph.ergo:2311:6*/ if t.KindOf(se.X) == uint8(24) {
-										/*line lint/graph.ergo:2312:7*/ {
-											/*line lint/graph.ergo:2312:31*/ p0_inl13 := se.Sel
-											/*line lint/graph.ergo:2312:16*/ reName = dense__Opt[compiler_ssyntax__Node]{n: p0_inl13.n + uint32(1)}
+									/*line lint/graph.ergo:2314:6*/ if t.KindOf(se.X) == uint8(24) {
+										/*line lint/graph.ergo:2315:7*/ {
+											/*line lint/graph.ergo:2315:31*/ p0_inl13 := se.Sel
+											/*line lint/graph.ergo:2315:16*/ reName = dense__Opt[compiler_ssyntax__Node]{n: p0_inl13.n + uint32(1)}
 										}
 									}
 								}
 							}
-							/*line lint/graph.ergo:2315:5*/ var n_2_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-							/*line lint/graph.ergo:2315:5*/ var n_2_2 option__None
-							/*line lint/graph.ergo:2315:5*/ {
-								/*line lint/graph.ergo:2315:11*/ if reName.n == uint32(0) {
-									/*line lint/graph.ergo:2315:11*/ {
-										/*line lint/graph.ergo:2315:11*/ n_2_2 = option__None{}
-										/*line lint/graph.ergo:2315:11*/ goto known3_1
+							/*line lint/graph.ergo:2318:5*/ var n_2_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+							/*line lint/graph.ergo:2318:5*/ var n_2_2 option__None
+							/*line lint/graph.ergo:2318:5*/ {
+								/*line lint/graph.ergo:2318:11*/ if reName.n == uint32(0) {
+									/*line lint/graph.ergo:2318:11*/ {
+										/*line lint/graph.ergo:2318:11*/ n_2_2 = option__None{}
+										/*line lint/graph.ergo:2318:11*/ goto known3_1
 									}
 								}
-								/*line lint/graph.ergo:2315:11*/ {
-									/*line lint/graph.ergo:2315:11*/ n_2_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: reName.n - uint32(1)}}
-									/*line lint/graph.ergo:2315:11*/ goto known3_0
+								/*line lint/graph.ergo:2318:11*/ {
+									/*line lint/graph.ergo:2318:11*/ n_2_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: reName.n - uint32(1)}}
+									/*line lint/graph.ergo:2318:11*/ goto known3_0
 								}
 							}
-							/*line lint/graph.ergo:2315:11*/ known3_0:
-							/*line lint/graph.ergo:2315:11*/ {
-								/*line lint/graph.ergo:2315:5*/ rn := n_2_1.Value
-								/*line lint/graph.ergo:2317:6*/ to := b.resolveIdentUse(ctx, typed, uIdx, fIdx, rn, compiler_slint__NodeText(p, rn))
-								/*line lint/graph.ergo:2318:6*/ if to != uint32(4294967295) && to != from {
-									/*line lint/graph.ergo:2319:7*/ b.addGraphEdge(codegraph__EdgeRow{Kind: "reexports", How: "", From: int(from), To: int(to), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
-									/*line lint/graph.ergo:2322:7*/ (*reExports)[int(from)] = to
+							/*line lint/graph.ergo:2318:11*/ known3_0:
+							/*line lint/graph.ergo:2318:11*/ {
+								/*line lint/graph.ergo:2318:5*/ rn := n_2_1.Value
+								/*line lint/graph.ergo:2320:6*/ to := b.resolveIdentUse(ctx, typed, uIdx, fIdx, rn, compiler_slint__NodeText(p, rn))
+								/*line lint/graph.ergo:2321:6*/ if to != uint32(4294967295) && to != from {
+									/*line lint/graph.ergo:2322:7*/ b.addGraphEdge(codegraph__EdgeRow{Kind: "reexports", How: "", From: int(from), To: int(to), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
+									/*line lint/graph.ergo:2325:7*/ (*reExports)[int(from)] = to
 								}
 							}
-							/*line lint/graph.ergo:2325:5*/ goto known3_end
-							/*line lint/graph.ergo:2325:5*/ known3_1:
-							/*line lint/graph.ergo:2325:5*/ {
-								/*line lint/graph.ergo:2315:5*/ _ = n_2_2
+							/*line lint/graph.ergo:2328:5*/ goto known3_end
+							/*line lint/graph.ergo:2328:5*/ known3_1:
+							/*line lint/graph.ergo:2328:5*/ {
+								/*line lint/graph.ergo:2318:5*/ _ = n_2_2
 							}
-							/*line lint/graph.ergo:2325:5*/ goto known3_end
-							/*line lint/graph.ergo:2325:5*/ known3_end:
-							/*line lint/graph.ergo:2325:5*/ {
+							/*line lint/graph.ergo:2328:5*/ goto known3_end
+							/*line lint/graph.ergo:2328:5*/ known3_end:
+							/*line lint/graph.ergo:2328:5*/ {
 							}
 						}
-						/*line lint/graph.ergo:2327:4*/ goto known4_end
-						/*line lint/graph.ergo:2327:4*/ known4_1:
-						/*line lint/graph.ergo:2327:4*/ {
-							/*line lint/graph.ergo:2303:4*/ _ = n_1_2
+						/*line lint/graph.ergo:2330:4*/ goto known4_end
+						/*line lint/graph.ergo:2330:4*/ known4_1:
+						/*line lint/graph.ergo:2330:4*/ {
+							/*line lint/graph.ergo:2306:4*/ _ = n_1_2
 						}
-						/*line lint/graph.ergo:2327:4*/ goto known4_end
-						/*line lint/graph.ergo:2327:4*/ known4_end:
-						/*line lint/graph.ergo:2327:4*/ {
+						/*line lint/graph.ergo:2330:4*/ goto known4_end
+						/*line lint/graph.ergo:2330:4*/ known4_end:
+						/*line lint/graph.ergo:2330:4*/ {
 						}
 					}
 				}
 			}
 		}
-		/*line lint/graph.ergo:2330:2*/ r_1 := ergo__Range[int]{Start: int(dr.CallStart), End: int(dr.CallEnd)}
-		/*line lint/graph.ergo:2330:2*/ for ci := r_1.Start; ci < r_1.End; ci++ {
-			/*line lint/graph.ergo:2331:3*/ cRow := fi_Calls[ci]
-			/*line lint/graph.ergo:2332:3*/ var cNode dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:2332:3*/ {
-				/*line lint/graph.ergo:2332:32*/ p1_inl15 := int(cRow)
-				/*line lint/graph.ergo:2332:3*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2332.16:134:57*/ p0_inl16 := t.ids
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2332.16:134:57*/ _ = p0_inl16
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2332.16:134:44*/ cNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl15, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2332.16:134:44*/ goto inl15
+		/*line lint/graph.ergo:2333:2*/ r_1 := ergo__Range[int]{Start: int(dr.CallStart), End: int(dr.CallEnd)}
+		/*line lint/graph.ergo:2333:2*/ for ci := r_1.Start; ci < r_1.End; ci++ {
+			/*line lint/graph.ergo:2334:3*/ cRow := fi_Calls[ci]
+			/*line lint/graph.ergo:2335:3*/ var cNode dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:2335:3*/ {
+				/*line lint/graph.ergo:2335:32*/ p1_inl15 := int(cRow)
+				/*line lint/graph.ergo:2335:3*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2335.16:134:57*/ p0_inl16 := t.ids
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2335.16:134:57*/ _ = p0_inl16
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2335.16:134:44*/ cNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl15, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2335.16:134:44*/ goto inl15
 				}
 			}
-			/*line lint/graph.ergo:2332:3*/ inl15:
-			/*line lint/graph.ergo:2332:3*/ {
+			/*line lint/graph.ergo:2335:3*/ inl15:
+			/*line lint/graph.ergo:2335:3*/ {
 			}
-			/*line lint/graph.ergo:2333:3*/ effFrom := compiler_slint__declFromForPos(lawSpans, p.NodePos(cNode), from)
-			/*line lint/graph.ergo:2334:3*/ if b.emitCallEdge(pnodeNodes, ctx, typed, uIdx, fIdx, uMod, uPath, fi, fileNode, p, effFrom, cRow) {
-				/*line lint/graph.ergo:2335:4*/ var ce compiler_ssyntax__CallExpr
-				/*line lint/graph.ergo:2335:4*/ {
-					/*line lint/graph.ergo:2335:31*/ p0_inl17 := t
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2335.14:33:1*/ i_inl17 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cNode), "uint32", "readers.ergo:33:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2335.14:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl17.nid(p0_inl17.fixed(i_inl17, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl17.fixed(i_inl17, 5, 1)), Args: p0_inl17.listAt(i_inl17, 0, p0_inl17.items(i_inl17, 5)), Rparen: compiler_ssyntax__otok(p0_inl17.fixed(i_inl17, 5, 2)), Trailing: p0_inl17.onid(p0_inl17.fixed(i_inl17, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl17.fixed(i_inl17, 5, 4))}
+			/*line lint/graph.ergo:2336:3*/ effFrom := compiler_slint__declFromForPos(lawSpans, p.NodePos(cNode), from)
+			/*line lint/graph.ergo:2337:3*/ if b.emitCallEdge(pnodeNodes, ctx, typed, uIdx, fIdx, uMod, uPath, fi, fileNode, p, effFrom, cRow) {
+				/*line lint/graph.ergo:2338:4*/ var ce compiler_ssyntax__CallExpr
+				/*line lint/graph.ergo:2338:4*/ {
+					/*line lint/graph.ergo:2338:31*/ p0_inl17 := t
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2338.14:33:1*/ i_inl17 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cNode), "uint32", "readers.ergo:33:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2338.14:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl17.nid(p0_inl17.fixed(i_inl17, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl17.fixed(i_inl17, 5, 1)), Args: p0_inl17.listAt(i_inl17, 0, p0_inl17.items(i_inl17, 5)), Rparen: compiler_ssyntax__otok(p0_inl17.fixed(i_inl17, 5, 2)), Trailing: p0_inl17.onid(p0_inl17.fixed(i_inl17, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl17.fixed(i_inl17, 5, 4))}
 				}
-				/*line lint/graph.ergo:2336:4*/ target := compiler_slint__stripCallTarget(t, ce.Fun)
-				/*line lint/graph.ergo:2337:4*/ var tk uint8
-				/*line lint/graph.ergo:2337:4*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2337.14:140:47*/ tk = t.kind[dense__IDIndexMono_i1428406671(target)]
+				/*line lint/graph.ergo:2339:4*/ target := compiler_slint__stripCallTarget(t, ce.Fun)
+				/*line lint/graph.ergo:2340:4*/ var tk uint8
+				/*line lint/graph.ergo:2340:4*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2340.14:140:47*/ tk = t.kind[dense__IDIndexMono_i1428406671(target)]
 				}
-				/*line lint/graph.ergo:2338:4*/ if tk == uint8(30) {
-					/*line lint/graph.ergo:2339:5*/ handledCallSel[dense__IDIndexMono_i1428406671(target)] = true
-					/*line lint/graph.ergo:2340:5*/ var se_1 compiler_ssyntax__SelectorExpr
-					/*line lint/graph.ergo:2340:5*/ {
-						/*line lint/graph.ergo:2340:36*/ p0_inl19 := t
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2340.15:25:1*/ i_inl19 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2340.15:26:1*/ a_inl19 := p0_inl19.a[int(i_inl19)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2340.15:27:1*/ b_inl19 := p0_inl19.b[int(i_inl19)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2340.15:28:1*/ se_1 = compiler_ssyntax__SelectorExpr{X: p0_inl19.nid(a_inl19), Sel: p0_inl19.nid(b_inl19)}
+				/*line lint/graph.ergo:2341:4*/ if tk == uint8(30) {
+					/*line lint/graph.ergo:2342:5*/ handledCallSel[dense__IDIndexMono_i1428406671(target)] = true
+					/*line lint/graph.ergo:2343:5*/ var se_1 compiler_ssyntax__SelectorExpr
+					/*line lint/graph.ergo:2343:5*/ {
+						/*line lint/graph.ergo:2343:36*/ p0_inl19 := t
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2343.15:25:1*/ i_inl19 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2343.15:26:1*/ a_inl19 := p0_inl19.a[int(i_inl19)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2343.15:27:1*/ b_inl19 := p0_inl19.b[int(i_inl19)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2343.15:28:1*/ se_1 = compiler_ssyntax__SelectorExpr{X: p0_inl19.nid(a_inl19), Sel: p0_inl19.nid(b_inl19)}
 					}
-					/*line lint/graph.ergo:2341:5*/ var selIdx int
-					/*line lint/graph.ergo:2341:5*/ {
-						/*line lint/graph.ergo:2341:33*/ p0_inl20 := se_1.Sel
-						/*line lint/graph.ergo:2341:18*/ selIdx = int(p0_inl20.n)
+					/*line lint/graph.ergo:2344:5*/ var selIdx int
+					/*line lint/graph.ergo:2344:5*/ {
+						/*line lint/graph.ergo:2344:33*/ p0_inl20 := se_1.Sel
+						/*line lint/graph.ergo:2344:18*/ selIdx = int(p0_inl20.n)
 					}
-					/*line lint/graph.ergo:2342:5*/ if selIdx >= 0 && selIdx < len(handledIdents) {
-						/*line lint/graph.ergo:2343:6*/ handledIdents[selIdx] = true
+					/*line lint/graph.ergo:2345:5*/ if selIdx >= 0 && selIdx < len(handledIdents) {
+						/*line lint/graph.ergo:2346:6*/ handledIdents[selIdx] = true
 					}
 				} else {
-					/*line lint/graph.ergo:2345:11*/ if tk == uint8(24) {
-						/*line lint/graph.ergo:2346:5*/ var tidx int
-						/*line lint/graph.ergo:2346:5*/ {
-							/*line lint/graph.ergo:2346:16*/ tidx = int(target.n)
+					/*line lint/graph.ergo:2348:11*/ if tk == uint8(24) {
+						/*line lint/graph.ergo:2349:5*/ var tidx int
+						/*line lint/graph.ergo:2349:5*/ {
+							/*line lint/graph.ergo:2349:16*/ tidx = int(target.n)
 						}
-						/*line lint/graph.ergo:2347:5*/ if tidx >= 0 && tidx < len(handledIdents) {
-							/*line lint/graph.ergo:2348:6*/ handledIdents[tidx] = true
+						/*line lint/graph.ergo:2350:5*/ if tidx >= 0 && tidx < len(handledIdents) {
+							/*line lint/graph.ergo:2351:6*/ handledIdents[tidx] = true
 						}
 					}
 				}
 			}
 		}
-		/*line lint/graph.ergo:2353:2*/ r_2 := ergo__Range[int]{Start: int(dr.IdentStart), End: int(dr.IdentEnd)}
-		/*line lint/graph.ergo:2353:2*/ for ii := r_2.Start; ii < r_2.End; ii++ {
-			/*line lint/graph.ergo:2354:3*/ idRow := fi_Idents[ii]
-			/*line lint/graph.ergo:2355:3*/ if handledIdents[int(idRow)] {
-				/*line lint/graph.ergo:2356:4*/ continue
+		/*line lint/graph.ergo:2356:2*/ r_2 := ergo__Range[int]{Start: int(dr.IdentStart), End: int(dr.IdentEnd)}
+		/*line lint/graph.ergo:2356:2*/ for ii := r_2.Start; ii < r_2.End; ii++ {
+			/*line lint/graph.ergo:2357:3*/ idRow := fi_Idents[ii]
+			/*line lint/graph.ergo:2358:3*/ if handledIdents[int(idRow)] {
+				/*line lint/graph.ergo:2359:4*/ continue
 			}
-			/*line lint/graph.ergo:2358:3*/ var idNode dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:2358:3*/ {
-				/*line lint/graph.ergo:2358:33*/ p1_inl22 := int(idRow)
-				/*line lint/graph.ergo:2358:3*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2358.17:134:57*/ p0_inl23 := t.ids
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2358.17:134:57*/ _ = p0_inl23
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2358.17:134:44*/ idNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl22, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2358.17:134:44*/ goto inl22
+			/*line lint/graph.ergo:2361:3*/ var idNode dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:2361:3*/ {
+				/*line lint/graph.ergo:2361:33*/ p1_inl22 := int(idRow)
+				/*line lint/graph.ergo:2361:3*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2361.17:134:57*/ p0_inl23 := t.ids
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2361.17:134:57*/ _ = p0_inl23
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2361.17:134:44*/ idNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl22, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2361.17:134:44*/ goto inl22
 				}
 			}
-			/*line lint/graph.ergo:2358:3*/ inl22:
-			/*line lint/graph.ergo:2358:3*/ {
+			/*line lint/graph.ergo:2361:3*/ inl22:
+			/*line lint/graph.ergo:2361:3*/ {
 			}
-			/*line lint/graph.ergo:2359:3*/ to_1 := b.resolveIdentUse(ctx, typed, uIdx, fIdx, idNode, compiler_slint__NodeText(p, idNode))
-			/*line lint/graph.ergo:2360:3*/ if to_1 != uint32(4294967295) {
-				/*line lint/graph.ergo:2361:4*/ var pos int
-				/*line lint/graph.ergo:2361:4*/ {
-					/*line lint/graph.ergo:2361:29*/ p0_inl24 := p
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2361.15:61:48*/ pos = p0_inl24.Tree.posOf(p0_inl24.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(idNode), "uint32", "access.ergo:61:78"))
+			/*line lint/graph.ergo:2362:3*/ to_1 := b.resolveIdentUse(ctx, typed, uIdx, fIdx, idNode, compiler_slint__NodeText(p, idNode))
+			/*line lint/graph.ergo:2363:3*/ if to_1 != uint32(4294967295) {
+				/*line lint/graph.ergo:2364:4*/ var pos int
+				/*line lint/graph.ergo:2364:4*/ {
+					/*line lint/graph.ergo:2364:29*/ p0_inl24 := p
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2364.15:61:48*/ pos = p0_inl24.Tree.posOf(p0_inl24.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(idNode), "uint32", "access.ergo:61:78"))
 				}
-				/*line lint/graph.ergo:2362:4*/ effFrom_1 := compiler_slint__declFromForPos(lawSpans, pos, from)
-				/*line lint/graph.ergo:2363:4*/ sw := siteHow[int(idRow)]
-				/*line lint/graph.ergo:2364:14*/ var how string
-				/*line lint/graph.ergo:2364:14*/ if written[int(idRow)] {
-					/*line lint/graph.ergo:2365:5*/ how = "write"
+				/*line lint/graph.ergo:2365:4*/ effFrom_1 := compiler_slint__declFromForPos(lawSpans, pos, from)
+				/*line lint/graph.ergo:2366:4*/ sw := siteHow[int(idRow)]
+				/*line lint/graph.ergo:2367:14*/ var how string
+				/*line lint/graph.ergo:2367:14*/ if written[int(idRow)] {
+					/*line lint/graph.ergo:2368:5*/ how = "write"
 				} else {
-					/*line lint/graph.ergo:2366:11*/ if callFuns[int(idRow)] {
-						/*line lint/graph.ergo:2367:5*/ how = "call"
+					/*line lint/graph.ergo:2369:11*/ if callFuns[int(idRow)] {
+						/*line lint/graph.ergo:2370:5*/ how = "call"
 					} else {
-						/*line lint/graph.ergo:2368:11*/ if sw == uint8(1) {
-							/*line lint/graph.ergo:2369:5*/ how = "needs"
+						/*line lint/graph.ergo:2371:11*/ if sw == uint8(1) {
+							/*line lint/graph.ergo:2372:5*/ how = "needs"
 						} else {
-							/*line lint/graph.ergo:2370:11*/ if sw == uint8(2) {
-								/*line lint/graph.ergo:2371:5*/ how = "fails"
+							/*line lint/graph.ergo:2373:11*/ if sw == uint8(2) {
+								/*line lint/graph.ergo:2374:5*/ how = "fails"
 							} else {
-								/*line lint/graph.ergo:2372:11*/ if sw == uint8(4) {
-									/*line lint/graph.ergo:2373:5*/ how = "handles"
+								/*line lint/graph.ergo:2375:11*/ if sw == uint8(4) {
+									/*line lint/graph.ergo:2376:5*/ how = "handles"
 								} else {
-									/*line lint/graph.ergo:2374:11*/ if sw == uint8(5) {
-										/*line lint/graph.ergo:2375:5*/ how = "binds"
+									/*line lint/graph.ergo:2377:11*/ if sw == uint8(5) {
+										/*line lint/graph.ergo:2378:5*/ how = "binds"
 									} else {
-										/*line lint/graph.ergo:2376:11*/ if compiler_slint__isTypeSub((*b).nodes[int(to_1)].Sub) {
-											/*line lint/graph.ergo:2377:5*/ how = "typeuse"
+										/*line lint/graph.ergo:2379:11*/ if compiler_slint__isTypeSub((*b).nodes[int(to_1)].Sub) {
+											/*line lint/graph.ergo:2380:5*/ how = "typeuse"
 										} else {
-											/*line lint/graph.ergo:2379:5*/ how = "read"
+											/*line lint/graph.ergo:2382:5*/ how = "read"
 										}
 									}
 								}
@@ -108102,133 +108102,133 @@ func (b *compiler_slint__graphBuilder) processDeclEdges(pnodeNodes *[][]uint32, 
 						}
 					}
 				}
-				/*line lint/graph.ergo:2381:4*/ b.emitUse(effFrom_1, to_1, how, fi.posAt(fileNode, pos))
-				/*line lint/graph.ergo:2382:4*/ if sw == uint8(5) {
-					/*line lint/graph.ergo:2383:5*/ b.addGraphEdge(codegraph__EdgeRow{Kind: "provides", How: "", From: int(effFrom_1), To: int(to_1), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
+				/*line lint/graph.ergo:2384:4*/ b.emitUse(effFrom_1, to_1, how, fi.posAt(fileNode, pos))
+				/*line lint/graph.ergo:2385:4*/ if sw == uint8(5) {
+					/*line lint/graph.ergo:2386:5*/ b.addGraphEdge(codegraph__EdgeRow{Kind: "provides", How: "", From: int(effFrom_1), To: int(to_1), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
 				}
 			}
 		}
-		/*line lint/graph.ergo:2389:2*/ r_3 := ergo__Range[int]{Start: int(dr.SelStart), End: int(dr.SelEnd)}
-		/*line lint/graph.ergo:2389:2*/ for si := r_3.Start; si < r_3.End; si++ {
-			/*line lint/graph.ergo:2390:3*/ selRow := fi_Selectors[si]
-			/*line lint/graph.ergo:2391:3*/ if handledCallSel[int(selRow)] {
-				/*line lint/graph.ergo:2392:4*/ continue
+		/*line lint/graph.ergo:2392:2*/ r_3 := ergo__Range[int]{Start: int(dr.SelStart), End: int(dr.SelEnd)}
+		/*line lint/graph.ergo:2392:2*/ for si := r_3.Start; si < r_3.End; si++ {
+			/*line lint/graph.ergo:2393:3*/ selRow := fi_Selectors[si]
+			/*line lint/graph.ergo:2394:3*/ if handledCallSel[int(selRow)] {
+				/*line lint/graph.ergo:2395:4*/ continue
 			}
-			/*line lint/graph.ergo:2394:3*/ var selNode dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:2394:3*/ {
-				/*line lint/graph.ergo:2394:34*/ p1_inl25 := int(selRow)
-				/*line lint/graph.ergo:2394:3*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2394.18:134:57*/ p0_inl26 := t.ids
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2394.18:134:57*/ _ = p0_inl26
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2394.18:134:44*/ selNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl25, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2394.18:134:44*/ goto inl25
+			/*line lint/graph.ergo:2397:3*/ var selNode dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:2397:3*/ {
+				/*line lint/graph.ergo:2397:34*/ p1_inl25 := int(selRow)
+				/*line lint/graph.ergo:2397:3*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2397.18:134:57*/ p0_inl26 := t.ids
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2397.18:134:57*/ _ = p0_inl26
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2397.18:134:44*/ selNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl25, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2397.18:134:44*/ goto inl25
 				}
 			}
-			/*line lint/graph.ergo:2394:3*/ inl25:
-			/*line lint/graph.ergo:2394:3*/ {
+			/*line lint/graph.ergo:2397:3*/ inl25:
+			/*line lint/graph.ergo:2397:3*/ {
 			}
-			/*line lint/graph.ergo:2395:3*/ effFrom_2 := compiler_slint__declFromForPos(lawSpans, p.NodePos(selNode), from)
-			/*line lint/graph.ergo:2396:3*/ b.emitSelectorFieldEdge(pnodeNodes, ctx, typed, uIdx, fIdx, uMod, uPath, fi, fileNode, p, effFrom_2, selRow, written[int(selRow)])
+			/*line lint/graph.ergo:2398:3*/ effFrom_2 := compiler_slint__declFromForPos(lawSpans, p.NodePos(selNode), from)
+			/*line lint/graph.ergo:2399:3*/ b.emitSelectorFieldEdge(pnodeNodes, ctx, typed, uIdx, fIdx, uMod, uPath, fi, fileNode, p, effFrom_2, selRow, written[int(selRow)])
 		}
-		/*line lint/graph.ergo:2398:2*/ r_4 := ergo__Range[int]{Start: int(dr.LitStart), End: int(dr.LitEnd)}
-		/*line lint/graph.ergo:2398:2*/ for li := r_4.Start; li < r_4.End; li++ {
-			/*line lint/graph.ergo:2399:3*/ litRow := fi_Lits[li]
-			/*line lint/graph.ergo:2400:3*/ var litNode dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:2400:3*/ {
-				/*line lint/graph.ergo:2400:34*/ p1_inl27 := int(litRow)
-				/*line lint/graph.ergo:2400:3*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2400.18:134:57*/ p0_inl28 := t.ids
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2400.18:134:57*/ _ = p0_inl28
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2400.18:134:44*/ litNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl27, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2400.18:134:44*/ goto inl27
-				}
-			}
-			/*line lint/graph.ergo:2400:3*/ inl27:
-			/*line lint/graph.ergo:2400:3*/ {
-			}
-			/*line lint/graph.ergo:2401:3*/ var cl compiler_ssyntax__CompositeLit
-			/*line lint/graph.ergo:2401:3*/ {
-				/*line lint/graph.ergo:2401:34*/ p0_inl29 := t
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2401.13:231:1*/ i_inl29 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(litNode), "uint32", "readers.ergo:231:10")
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2401.13:232:1*/ tok_inl29 := p0_inl29.tok[int(i_inl29)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2401.13:233:1*/ cl = compiler_ssyntax__CompositeLit{Type: p0_inl29.onid(p0_inl29.fixed(i_inl29, 4, 0)), Lbrace: int(tok_inl29), DotDot: compiler_ssyntax__otok(p0_inl29.fixed(i_inl29, 4, 1)), Base: p0_inl29.onid(p0_inl29.fixed(i_inl29, 4, 2)), Elts: p0_inl29.listAt(i_inl29, 0, p0_inl29.items(i_inl29, 4)), Rbrace: int(p0_inl29.fixed(i_inl29, 4, 3))}
-			}
-			/*line lint/graph.ergo:2402:3*/ effFrom_3 := compiler_slint__declFromForPos(lawSpans, p.NodePos(litNode), from)
-			/*line lint/graph.ergo:2403:3*/ var n_3_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-			/*line lint/graph.ergo:2403:3*/ var n_3_2 option__None
+		/*line lint/graph.ergo:2401:2*/ r_4 := ergo__Range[int]{Start: int(dr.LitStart), End: int(dr.LitEnd)}
+		/*line lint/graph.ergo:2401:2*/ for li := r_4.Start; li < r_4.End; li++ {
+			/*line lint/graph.ergo:2402:3*/ litRow := fi_Lits[li]
+			/*line lint/graph.ergo:2403:3*/ var litNode dense__ID[compiler_ssyntax__Node]
 			/*line lint/graph.ergo:2403:3*/ {
-				/*line lint/graph.ergo:2403:22*/ p0_inl30 := ctx.resolveExprType(typed, uIdx, fIdx, t, litNode)
-				/*line lint/graph.ergo:2403:9*/ if p0_inl30.n == uint32(0) {
-					/*line lint/graph.ergo:2403:9*/ {
-						/*line lint/graph.ergo:2403:9*/ n_3_2 = option__None{}
-						/*line lint/graph.ergo:2403:9*/ goto known5_1
+				/*line lint/graph.ergo:2403:34*/ p1_inl27 := int(litRow)
+				/*line lint/graph.ergo:2403:3*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2403.18:134:57*/ p0_inl28 := t.ids
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2403.18:134:57*/ _ = p0_inl28
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2403.18:134:44*/ litNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl27, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2403.18:134:44*/ goto inl27
+				}
+			}
+			/*line lint/graph.ergo:2403:3*/ inl27:
+			/*line lint/graph.ergo:2403:3*/ {
+			}
+			/*line lint/graph.ergo:2404:3*/ var cl compiler_ssyntax__CompositeLit
+			/*line lint/graph.ergo:2404:3*/ {
+				/*line lint/graph.ergo:2404:34*/ p0_inl29 := t
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2404.13:231:1*/ i_inl29 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(litNode), "uint32", "readers.ergo:231:10")
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2404.13:232:1*/ tok_inl29 := p0_inl29.tok[int(i_inl29)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2404.13:233:1*/ cl = compiler_ssyntax__CompositeLit{Type: p0_inl29.onid(p0_inl29.fixed(i_inl29, 4, 0)), Lbrace: int(tok_inl29), DotDot: compiler_ssyntax__otok(p0_inl29.fixed(i_inl29, 4, 1)), Base: p0_inl29.onid(p0_inl29.fixed(i_inl29, 4, 2)), Elts: p0_inl29.listAt(i_inl29, 0, p0_inl29.items(i_inl29, 4)), Rbrace: int(p0_inl29.fixed(i_inl29, 4, 3))}
+			}
+			/*line lint/graph.ergo:2405:3*/ effFrom_3 := compiler_slint__declFromForPos(lawSpans, p.NodePos(litNode), from)
+			/*line lint/graph.ergo:2406:3*/ var n_3_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+			/*line lint/graph.ergo:2406:3*/ var n_3_2 option__None
+			/*line lint/graph.ergo:2406:3*/ {
+				/*line lint/graph.ergo:2406:22*/ p0_inl30 := ctx.resolveExprType(typed, uIdx, fIdx, t, litNode)
+				/*line lint/graph.ergo:2406:9*/ if p0_inl30.n == uint32(0) {
+					/*line lint/graph.ergo:2406:9*/ {
+						/*line lint/graph.ergo:2406:9*/ n_3_2 = option__None{}
+						/*line lint/graph.ergo:2406:9*/ goto known5_1
 					}
 				}
-				/*line lint/graph.ergo:2403:9*/ {
-					/*line lint/graph.ergo:2403:9*/ n_3_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl30.n - uint32(1)}}
-					/*line lint/graph.ergo:2403:9*/ goto known5_0
+				/*line lint/graph.ergo:2406:9*/ {
+					/*line lint/graph.ergo:2406:9*/ n_3_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl30.n - uint32(1)}}
+					/*line lint/graph.ergo:2406:9*/ goto known5_0
 				}
 			}
-			/*line lint/graph.ergo:2403:9*/ known5_0:
-			/*line lint/graph.ergo:2403:9*/ {
-				/*line lint/graph.ergo:2403:3*/ xt := n_3_1.Value
-				/*line lint/graph.ergo:2405:4*/ p_1 := ctx.resolveNominalOwner(typed, uMod, uPath, xt)
-				/*line lint/graph.ergo:2405:4*/ ownerMod := p_1.F0
-				/*line lint/graph.ergo:2405:4*/ ownerPath := p_1.F1
-				/*line lint/graph.ergo:2405:4*/ ownerType := p_1.F2
-				/*line lint/graph.ergo:2405:4*/ okNom := p_1.F3
-				/*line lint/graph.ergo:2406:4*/ if okNom {
-					/*line lint/graph.ergo:2407:5*/ r_5 := ergo__Range[int]{Start: 0, End: cl.Elts.Len()}
-					/*line lint/graph.ergo:2407:5*/ for ei := r_5.Start; ei < r_5.End; ei++ {
-						/*line lint/graph.ergo:2408:6*/ var el dense__ID[compiler_ssyntax__Node]
-						/*line lint/graph.ergo:2408:6*/ {
-							/*line lint/graph.ergo:2408:33*/ p1_inl31 := cl.Elts
-							/*line lint/graph.ergo:2408:6*/ {
-								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2408.16:11:63*/ p0_inl32 := t.ids
-								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2408.16:11:63*/ _ = p0_inl32
-								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2408.16:11:68*/ p1_inl32 := int(t.extra[int(p1_inl31.at)+ei])
-								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2408.16:11:50*/ el = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl32, "uint32", "std/dense/dense.ergo:388:50")}
-								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2408.16:11:50*/ goto inl31
+			/*line lint/graph.ergo:2406:9*/ known5_0:
+			/*line lint/graph.ergo:2406:9*/ {
+				/*line lint/graph.ergo:2406:3*/ xt := n_3_1.Value
+				/*line lint/graph.ergo:2408:4*/ p_1 := ctx.resolveNominalOwner(typed, uMod, uPath, xt)
+				/*line lint/graph.ergo:2408:4*/ ownerMod := p_1.F0
+				/*line lint/graph.ergo:2408:4*/ ownerPath := p_1.F1
+				/*line lint/graph.ergo:2408:4*/ ownerType := p_1.F2
+				/*line lint/graph.ergo:2408:4*/ okNom := p_1.F3
+				/*line lint/graph.ergo:2409:4*/ if okNom {
+					/*line lint/graph.ergo:2410:5*/ r_5 := ergo__Range[int]{Start: 0, End: cl.Elts.Len()}
+					/*line lint/graph.ergo:2410:5*/ for ei := r_5.Start; ei < r_5.End; ei++ {
+						/*line lint/graph.ergo:2411:6*/ var el dense__ID[compiler_ssyntax__Node]
+						/*line lint/graph.ergo:2411:6*/ {
+							/*line lint/graph.ergo:2411:33*/ p1_inl31 := cl.Elts
+							/*line lint/graph.ergo:2411:6*/ {
+								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2411.16:11:63*/ p0_inl32 := t.ids
+								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2411.16:11:63*/ _ = p0_inl32
+								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2411.16:11:68*/ p1_inl32 := int(t.extra[int(p1_inl31.at)+ei])
+								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2411.16:11:50*/ el = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl32, "uint32", "std/dense/dense.ergo:388:50")}
+								/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2411.16:11:50*/ goto inl31
 							}
 						}
-						/*line lint/graph.ergo:2408:6*/ inl31:
-						/*line lint/graph.ergo:2408:6*/ {
+						/*line lint/graph.ergo:2411:6*/ inl31:
+						/*line lint/graph.ergo:2411:6*/ {
 						}
-						/*line lint/graph.ergo:2409:6*/ if t.KindOf(el) == uint8(27) {
-							/*line lint/graph.ergo:2410:7*/ var kv compiler_ssyntax__KeyValueExpr
-							/*line lint/graph.ergo:2410:7*/ {
-								/*line lint/graph.ergo:2410:38*/ p0_inl33 := t
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2410.17:238:1*/ i_inl33 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(el), "uint32", "readers.ergo:238:10")
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2410.17:239:1*/ tok_inl33 := p0_inl33.tok[int(i_inl33)]
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2410.17:240:1*/ a_inl33 := p0_inl33.a[int(i_inl33)]
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2410.17:241:1*/ b_inl33 := p0_inl33.b[int(i_inl33)]
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2410.17:242:1*/ kv = compiler_ssyntax__KeyValueExpr{Key: p0_inl33.nid(a_inl33), Colon: int(tok_inl33), Value: p0_inl33.nid(b_inl33)}
+						/*line lint/graph.ergo:2412:6*/ if t.KindOf(el) == uint8(27) {
+							/*line lint/graph.ergo:2413:7*/ var kv compiler_ssyntax__KeyValueExpr
+							/*line lint/graph.ergo:2413:7*/ {
+								/*line lint/graph.ergo:2413:38*/ p0_inl33 := t
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2413.17:238:1*/ i_inl33 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(el), "uint32", "readers.ergo:238:10")
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2413.17:239:1*/ tok_inl33 := p0_inl33.tok[int(i_inl33)]
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2413.17:240:1*/ a_inl33 := p0_inl33.a[int(i_inl33)]
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2413.17:241:1*/ b_inl33 := p0_inl33.b[int(i_inl33)]
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2413.17:242:1*/ kv = compiler_ssyntax__KeyValueExpr{Key: p0_inl33.nid(a_inl33), Colon: int(tok_inl33), Value: p0_inl33.nid(b_inl33)}
 							}
-							/*line lint/graph.ergo:2411:7*/ if t.KindOf(kv.Key) == uint8(24) {
-								/*line lint/graph.ergo:2412:8*/ p_2 := b.resolveOwnerMember(pnodeNodes, ctx, ownerMod, ownerPath, ownerType, compiler_slint__NodeText(p, kv.Key))
-								/*line lint/graph.ergo:2412:8*/ fieldNode := p_2.F0
-								/*line lint/graph.ergo:2413:8*/ if fieldNode != uint32(4294967295) {
-									/*line lint/graph.ergo:2414:9*/ b.emitUse(effFrom_3, fieldNode, "construct", fi.posAt(fileNode, p.NodePos(kv.Key)))
+							/*line lint/graph.ergo:2414:7*/ if t.KindOf(kv.Key) == uint8(24) {
+								/*line lint/graph.ergo:2415:8*/ p_2 := b.resolveOwnerMember(pnodeNodes, ctx, ownerMod, ownerPath, ownerType, compiler_slint__NodeText(p, kv.Key))
+								/*line lint/graph.ergo:2415:8*/ fieldNode := p_2.F0
+								/*line lint/graph.ergo:2416:8*/ if fieldNode != uint32(4294967295) {
+									/*line lint/graph.ergo:2417:9*/ b.emitUse(effFrom_3, fieldNode, "construct", fi.posAt(fileNode, p.NodePos(kv.Key)))
 								}
 							}
 						}
 					}
 				}
 			}
-			/*line lint/graph.ergo:2421:3*/ goto known5_end
-			/*line lint/graph.ergo:2421:3*/ known5_1:
-			/*line lint/graph.ergo:2421:3*/ {
-				/*line lint/graph.ergo:2403:3*/ _ = n_3_2
+			/*line lint/graph.ergo:2424:3*/ goto known5_end
+			/*line lint/graph.ergo:2424:3*/ known5_1:
+			/*line lint/graph.ergo:2424:3*/ {
+				/*line lint/graph.ergo:2406:3*/ _ = n_3_2
 			}
-			/*line lint/graph.ergo:2421:3*/ goto known5_end
-			/*line lint/graph.ergo:2421:3*/ known5_end:
-			/*line lint/graph.ergo:2421:3*/ {
+			/*line lint/graph.ergo:2424:3*/ goto known5_end
+			/*line lint/graph.ergo:2424:3*/ known5_end:
+			/*line lint/graph.ergo:2424:3*/ {
 			}
 		}
 	}
 }
 
-//line lint/graph.ergo:2249
+//line lint/graph.ergo:2252
 
 //line lint/graph.ergo:839:1
 func (b *compiler_slint__graphBuilder) materializePendingField(pnodeNodes *[][]uint32, pfIdx int) uint32 {
@@ -108299,403 +108299,403 @@ type compiler_slint__edgeRec struct {
 	/*line lint/graph.ergo:107:1*/
 }
 
-//line lint/graph.ergo:2444:1
+//line lint/graph.ergo:2447:1
 func (a compiler_slint__edgeRec) compareEdgeRec(b compiler_slint__edgeRec) int {
-	/*line lint/graph.ergo:2445:1*/ var ko int
-	/*line lint/graph.ergo:2445:1*/ {
-		/*line lint/graph.ergo:2445:22*/ p0_inl0 := compiler_slint__edgeKindOrder(a.edge.Kind)
-		/*line lint/graph.ergo:2445:50*/ p1_inl0 := compiler_slint__edgeKindOrder(b.edge.Kind)
-		/*line lint/graph.ergo:2445:10*/ if p0_inl0 != p0_inl0 {
-			/*line lint/graph.ergo:2445:10*/ if p1_inl0 != p1_inl0 {
-				/*line lint/graph.ergo:2445:10*/ ko = 0
-				/*line lint/graph.ergo:2445:10*/ goto inl0
+	/*line lint/graph.ergo:2448:1*/ var ko int
+	/*line lint/graph.ergo:2448:1*/ {
+		/*line lint/graph.ergo:2448:22*/ p0_inl0 := compiler_slint__edgeKindOrder(a.edge.Kind)
+		/*line lint/graph.ergo:2448:50*/ p1_inl0 := compiler_slint__edgeKindOrder(b.edge.Kind)
+		/*line lint/graph.ergo:2448:10*/ if p0_inl0 != p0_inl0 {
+			/*line lint/graph.ergo:2448:10*/ if p1_inl0 != p1_inl0 {
+				/*line lint/graph.ergo:2448:10*/ ko = 0
+				/*line lint/graph.ergo:2448:10*/ goto inl0
 			}
-			/*line lint/graph.ergo:2445:10*/ ko = (-1)
-			/*line lint/graph.ergo:2445:10*/ goto inl0
+			/*line lint/graph.ergo:2448:10*/ ko = (-1)
+			/*line lint/graph.ergo:2448:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2445:10*/ if p1_inl0 != p1_inl0 {
-			/*line lint/graph.ergo:2445:10*/ ko = 1
-			/*line lint/graph.ergo:2445:10*/ goto inl0
+		/*line lint/graph.ergo:2448:10*/ if p1_inl0 != p1_inl0 {
+			/*line lint/graph.ergo:2448:10*/ ko = 1
+			/*line lint/graph.ergo:2448:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2445:10*/ if p0_inl0 < p1_inl0 {
-			/*line lint/graph.ergo:2445:10*/ ko = (-1)
-			/*line lint/graph.ergo:2445:10*/ goto inl0
+		/*line lint/graph.ergo:2448:10*/ if p0_inl0 < p1_inl0 {
+			/*line lint/graph.ergo:2448:10*/ ko = (-1)
+			/*line lint/graph.ergo:2448:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2445:10*/ if p0_inl0 > p1_inl0 {
-			/*line lint/graph.ergo:2445:10*/ ko = 1
-			/*line lint/graph.ergo:2445:10*/ goto inl0
+		/*line lint/graph.ergo:2448:10*/ if p0_inl0 > p1_inl0 {
+			/*line lint/graph.ergo:2448:10*/ ko = 1
+			/*line lint/graph.ergo:2448:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2445:10*/ ko = 0
+		/*line lint/graph.ergo:2448:10*/ ko = 0
 	}
-	/*line lint/graph.ergo:2445:10*/ inl0:
-	/*line lint/graph.ergo:2445:10*/ {
+	/*line lint/graph.ergo:2448:10*/ inl0:
+	/*line lint/graph.ergo:2448:10*/ {
 	}
-	/*line lint/graph.ergo:2446:1*/ if ko != 0 {
-		/*line lint/graph.ergo:2447:2*/ return ko
+	/*line lint/graph.ergo:2449:1*/ if ko != 0 {
+		/*line lint/graph.ergo:2450:2*/ return ko
 	}
-	/*line lint/graph.ergo:2449:1*/ if a.edge.From != b.edge.From {
-		/*line lint/graph.ergo:2450:2*/ {
-			/*line lint/graph.ergo:2450:28*/ p0_inl1 := a.edge.From
-			/*line lint/graph.ergo:2450:41*/ p1_inl1 := b.edge.From
-			/*line lint/graph.ergo:2450:9*/ if p0_inl1 != p0_inl1 {
-				/*line lint/graph.ergo:2450:9*/ if p1_inl1 != p1_inl1 {
-					/*line lint/graph.ergo:2450:9*/ return 0
-				}
-				/*line lint/graph.ergo:2450:9*/ return (-1)
-			}
-			/*line lint/graph.ergo:2450:9*/ if p1_inl1 != p1_inl1 {
-				/*line lint/graph.ergo:2450:9*/ return 1
-			}
-			/*line lint/graph.ergo:2450:9*/ if p0_inl1 < p1_inl1 {
-				/*line lint/graph.ergo:2450:9*/ return (-1)
-			}
-			/*line lint/graph.ergo:2450:9*/ if p0_inl1 > p1_inl1 {
-				/*line lint/graph.ergo:2450:9*/ return 1
-			}
-			/*line lint/graph.ergo:2450:9*/ return 0
-		}
-	}
-	/*line lint/graph.ergo:2452:1*/ if a.edge.To != b.edge.To {
+	/*line lint/graph.ergo:2452:1*/ if a.edge.From != b.edge.From {
 		/*line lint/graph.ergo:2453:2*/ {
-			/*line lint/graph.ergo:2453:28*/ p0_inl2 := a.edge.To
-			/*line lint/graph.ergo:2453:39*/ p1_inl2 := b.edge.To
-			/*line lint/graph.ergo:2453:9*/ if p0_inl2 != p0_inl2 {
-				/*line lint/graph.ergo:2453:9*/ if p1_inl2 != p1_inl2 {
+			/*line lint/graph.ergo:2453:28*/ p0_inl1 := a.edge.From
+			/*line lint/graph.ergo:2453:41*/ p1_inl1 := b.edge.From
+			/*line lint/graph.ergo:2453:9*/ if p0_inl1 != p0_inl1 {
+				/*line lint/graph.ergo:2453:9*/ if p1_inl1 != p1_inl1 {
 					/*line lint/graph.ergo:2453:9*/ return 0
 				}
 				/*line lint/graph.ergo:2453:9*/ return (-1)
 			}
-			/*line lint/graph.ergo:2453:9*/ if p1_inl2 != p1_inl2 {
+			/*line lint/graph.ergo:2453:9*/ if p1_inl1 != p1_inl1 {
 				/*line lint/graph.ergo:2453:9*/ return 1
 			}
-			/*line lint/graph.ergo:2453:9*/ if p0_inl2 < p1_inl2 {
+			/*line lint/graph.ergo:2453:9*/ if p0_inl1 < p1_inl1 {
 				/*line lint/graph.ergo:2453:9*/ return (-1)
 			}
-			/*line lint/graph.ergo:2453:9*/ if p0_inl2 > p1_inl2 {
+			/*line lint/graph.ergo:2453:9*/ if p0_inl1 > p1_inl1 {
 				/*line lint/graph.ergo:2453:9*/ return 1
 			}
 			/*line lint/graph.ergo:2453:9*/ return 0
 		}
 	}
-	/*line lint/graph.ergo:2455:1*/ var ho int
-	/*line lint/graph.ergo:2455:1*/ {
-		/*line lint/graph.ergo:2455:22*/ p0_inl3 := compiler_slint__siteKindOrder(a.edge.How)
-		/*line lint/graph.ergo:2455:49*/ p1_inl3 := compiler_slint__siteKindOrder(b.edge.How)
-		/*line lint/graph.ergo:2455:10*/ if p0_inl3 != p0_inl3 {
-			/*line lint/graph.ergo:2455:10*/ if p1_inl3 != p1_inl3 {
-				/*line lint/graph.ergo:2455:10*/ ho = 0
-				/*line lint/graph.ergo:2455:10*/ goto inl3
-			}
-			/*line lint/graph.ergo:2455:10*/ ho = (-1)
-			/*line lint/graph.ergo:2455:10*/ goto inl3
-		}
-		/*line lint/graph.ergo:2455:10*/ if p1_inl3 != p1_inl3 {
-			/*line lint/graph.ergo:2455:10*/ ho = 1
-			/*line lint/graph.ergo:2455:10*/ goto inl3
-		}
-		/*line lint/graph.ergo:2455:10*/ if p0_inl3 < p1_inl3 {
-			/*line lint/graph.ergo:2455:10*/ ho = (-1)
-			/*line lint/graph.ergo:2455:10*/ goto inl3
-		}
-		/*line lint/graph.ergo:2455:10*/ if p0_inl3 > p1_inl3 {
-			/*line lint/graph.ergo:2455:10*/ ho = 1
-			/*line lint/graph.ergo:2455:10*/ goto inl3
-		}
-		/*line lint/graph.ergo:2455:10*/ ho = 0
-	}
-	/*line lint/graph.ergo:2455:10*/ inl3:
-	/*line lint/graph.ergo:2455:10*/ {
-	}
-	/*line lint/graph.ergo:2456:1*/ if ho != 0 {
-		/*line lint/graph.ergo:2457:2*/ return ho
-	}
-	/*line lint/graph.ergo:2459:10*/ var fa int
-	/*line lint/graph.ergo:2459:10*/ if a.file == uint32(4294967295) {
-		/*line lint/graph.ergo:2459:30*/ fa = (-1)
-	} else {
-		/*line lint/graph.ergo:2459:42*/ fa = int(a.file)
-	}
-	/*line lint/graph.ergo:2460:10*/ var fb int
-	/*line lint/graph.ergo:2460:10*/ if b.file == uint32(4294967295) {
-		/*line lint/graph.ergo:2460:30*/ fb = (-1)
-	} else {
-		/*line lint/graph.ergo:2460:42*/ fb = int(b.file)
-	}
-	/*line lint/graph.ergo:2461:1*/ if fa != fb {
-		/*line lint/graph.ergo:2462:2*/ {
-			/*line lint/graph.ergo:2462:9*/ if fa != fa {
-				/*line lint/graph.ergo:2462:9*/ if fb != fb {
-					/*line lint/graph.ergo:2462:9*/ return 0
+	/*line lint/graph.ergo:2455:1*/ if a.edge.To != b.edge.To {
+		/*line lint/graph.ergo:2456:2*/ {
+			/*line lint/graph.ergo:2456:28*/ p0_inl2 := a.edge.To
+			/*line lint/graph.ergo:2456:39*/ p1_inl2 := b.edge.To
+			/*line lint/graph.ergo:2456:9*/ if p0_inl2 != p0_inl2 {
+				/*line lint/graph.ergo:2456:9*/ if p1_inl2 != p1_inl2 {
+					/*line lint/graph.ergo:2456:9*/ return 0
 				}
-				/*line lint/graph.ergo:2462:9*/ return (-1)
+				/*line lint/graph.ergo:2456:9*/ return (-1)
 			}
-			/*line lint/graph.ergo:2462:9*/ if fb != fb {
-				/*line lint/graph.ergo:2462:9*/ return 1
+			/*line lint/graph.ergo:2456:9*/ if p1_inl2 != p1_inl2 {
+				/*line lint/graph.ergo:2456:9*/ return 1
 			}
-			/*line lint/graph.ergo:2462:9*/ if fa < fb {
-				/*line lint/graph.ergo:2462:9*/ return (-1)
+			/*line lint/graph.ergo:2456:9*/ if p0_inl2 < p1_inl2 {
+				/*line lint/graph.ergo:2456:9*/ return (-1)
 			}
-			/*line lint/graph.ergo:2462:9*/ if fa > fb {
-				/*line lint/graph.ergo:2462:9*/ return 1
+			/*line lint/graph.ergo:2456:9*/ if p0_inl2 > p1_inl2 {
+				/*line lint/graph.ergo:2456:9*/ return 1
 			}
-			/*line lint/graph.ergo:2462:9*/ return 0
+			/*line lint/graph.ergo:2456:9*/ return 0
 		}
 	}
-	/*line lint/graph.ergo:2464:1*/ {
-		/*line lint/graph.ergo:2464:15*/ p0_inl5 := a.off
-		/*line lint/graph.ergo:2464:22*/ p1_inl5 := b.off
-		/*line lint/graph.ergo:2464:1*/ if p0_inl5 != p0_inl5 {
-			/*line lint/graph.ergo:2464:1*/ if p1_inl5 != p1_inl5 {
-				/*line lint/graph.ergo:2464:1*/ return 0
+	/*line lint/graph.ergo:2458:1*/ var ho int
+	/*line lint/graph.ergo:2458:1*/ {
+		/*line lint/graph.ergo:2458:22*/ p0_inl3 := compiler_slint__siteKindOrder(a.edge.How)
+		/*line lint/graph.ergo:2458:49*/ p1_inl3 := compiler_slint__siteKindOrder(b.edge.How)
+		/*line lint/graph.ergo:2458:10*/ if p0_inl3 != p0_inl3 {
+			/*line lint/graph.ergo:2458:10*/ if p1_inl3 != p1_inl3 {
+				/*line lint/graph.ergo:2458:10*/ ho = 0
+				/*line lint/graph.ergo:2458:10*/ goto inl3
 			}
-			/*line lint/graph.ergo:2464:1*/ return (-1)
+			/*line lint/graph.ergo:2458:10*/ ho = (-1)
+			/*line lint/graph.ergo:2458:10*/ goto inl3
 		}
-		/*line lint/graph.ergo:2464:1*/ if p1_inl5 != p1_inl5 {
-			/*line lint/graph.ergo:2464:1*/ return 1
+		/*line lint/graph.ergo:2458:10*/ if p1_inl3 != p1_inl3 {
+			/*line lint/graph.ergo:2458:10*/ ho = 1
+			/*line lint/graph.ergo:2458:10*/ goto inl3
 		}
-		/*line lint/graph.ergo:2464:1*/ if p0_inl5 < p1_inl5 {
-			/*line lint/graph.ergo:2464:1*/ return (-1)
+		/*line lint/graph.ergo:2458:10*/ if p0_inl3 < p1_inl3 {
+			/*line lint/graph.ergo:2458:10*/ ho = (-1)
+			/*line lint/graph.ergo:2458:10*/ goto inl3
 		}
-		/*line lint/graph.ergo:2464:1*/ if p0_inl5 > p1_inl5 {
-			/*line lint/graph.ergo:2464:1*/ return 1
+		/*line lint/graph.ergo:2458:10*/ if p0_inl3 > p1_inl3 {
+			/*line lint/graph.ergo:2458:10*/ ho = 1
+			/*line lint/graph.ergo:2458:10*/ goto inl3
 		}
-		/*line lint/graph.ergo:2464:1*/ return 0
+		/*line lint/graph.ergo:2458:10*/ ho = 0
+	}
+	/*line lint/graph.ergo:2458:10*/ inl3:
+	/*line lint/graph.ergo:2458:10*/ {
+	}
+	/*line lint/graph.ergo:2459:1*/ if ho != 0 {
+		/*line lint/graph.ergo:2460:2*/ return ho
+	}
+	/*line lint/graph.ergo:2462:10*/ var fa int
+	/*line lint/graph.ergo:2462:10*/ if a.file == uint32(4294967295) {
+		/*line lint/graph.ergo:2462:30*/ fa = (-1)
+	} else {
+		/*line lint/graph.ergo:2462:42*/ fa = int(a.file)
+	}
+	/*line lint/graph.ergo:2463:10*/ var fb int
+	/*line lint/graph.ergo:2463:10*/ if b.file == uint32(4294967295) {
+		/*line lint/graph.ergo:2463:30*/ fb = (-1)
+	} else {
+		/*line lint/graph.ergo:2463:42*/ fb = int(b.file)
+	}
+	/*line lint/graph.ergo:2464:1*/ if fa != fb {
+		/*line lint/graph.ergo:2465:2*/ {
+			/*line lint/graph.ergo:2465:9*/ if fa != fa {
+				/*line lint/graph.ergo:2465:9*/ if fb != fb {
+					/*line lint/graph.ergo:2465:9*/ return 0
+				}
+				/*line lint/graph.ergo:2465:9*/ return (-1)
+			}
+			/*line lint/graph.ergo:2465:9*/ if fb != fb {
+				/*line lint/graph.ergo:2465:9*/ return 1
+			}
+			/*line lint/graph.ergo:2465:9*/ if fa < fb {
+				/*line lint/graph.ergo:2465:9*/ return (-1)
+			}
+			/*line lint/graph.ergo:2465:9*/ if fa > fb {
+				/*line lint/graph.ergo:2465:9*/ return 1
+			}
+			/*line lint/graph.ergo:2465:9*/ return 0
+		}
+	}
+	/*line lint/graph.ergo:2467:1*/ {
+		/*line lint/graph.ergo:2467:15*/ p0_inl5 := a.off
+		/*line lint/graph.ergo:2467:22*/ p1_inl5 := b.off
+		/*line lint/graph.ergo:2467:1*/ if p0_inl5 != p0_inl5 {
+			/*line lint/graph.ergo:2467:1*/ if p1_inl5 != p1_inl5 {
+				/*line lint/graph.ergo:2467:1*/ return 0
+			}
+			/*line lint/graph.ergo:2467:1*/ return (-1)
+		}
+		/*line lint/graph.ergo:2467:1*/ if p1_inl5 != p1_inl5 {
+			/*line lint/graph.ergo:2467:1*/ return 1
+		}
+		/*line lint/graph.ergo:2467:1*/ if p0_inl5 < p1_inl5 {
+			/*line lint/graph.ergo:2467:1*/ return (-1)
+		}
+		/*line lint/graph.ergo:2467:1*/ if p0_inl5 > p1_inl5 {
+			/*line lint/graph.ergo:2467:1*/ return 1
+		}
+		/*line lint/graph.ergo:2467:1*/ return 0
 	}
 }
 
-//line lint/graph.ergo:2445
+//line lint/graph.ergo:2448
 
-//line lint/graph.ergo:2467:1
+//line lint/graph.ergo:2470:1
 type compiler_slint__touchEvent struct {
-	/*line lint/graph.ergo:2467:1*/ edgeIdx int
-	/*line lint/graph.ergo:2467:1*/ fileIdx uint32
-	/*line lint/graph.ergo:2467:1*/ off uint32
-	/*line lint/graph.ergo:2467:1*/ seq uint32
-	/*line lint/graph.ergo:2467:1*/ node uint32
-	/*line lint/graph.ergo:2467:1*/
+	/*line lint/graph.ergo:2470:1*/ edgeIdx int
+	/*line lint/graph.ergo:2470:1*/ fileIdx uint32
+	/*line lint/graph.ergo:2470:1*/ off uint32
+	/*line lint/graph.ergo:2470:1*/ seq uint32
+	/*line lint/graph.ergo:2470:1*/ node uint32
+	/*line lint/graph.ergo:2470:1*/
 }
 
-//line lint/graph.ergo:2475:1
+//line lint/graph.ergo:2478:1
 func (a compiler_slint__touchEvent) compareTouchEvent(b compiler_slint__touchEvent) int {
-	/*line lint/graph.ergo:2476:1*/ var fc int
-	/*line lint/graph.ergo:2476:1*/ {
-		/*line lint/graph.ergo:2476:24*/ p0_inl0 := a.fileIdx
-		/*line lint/graph.ergo:2476:35*/ p1_inl0 := b.fileIdx
-		/*line lint/graph.ergo:2476:10*/ if p0_inl0 != p0_inl0 {
-			/*line lint/graph.ergo:2476:10*/ if p1_inl0 != p1_inl0 {
-				/*line lint/graph.ergo:2476:10*/ fc = 0
-				/*line lint/graph.ergo:2476:10*/ goto inl0
+	/*line lint/graph.ergo:2479:1*/ var fc int
+	/*line lint/graph.ergo:2479:1*/ {
+		/*line lint/graph.ergo:2479:24*/ p0_inl0 := a.fileIdx
+		/*line lint/graph.ergo:2479:35*/ p1_inl0 := b.fileIdx
+		/*line lint/graph.ergo:2479:10*/ if p0_inl0 != p0_inl0 {
+			/*line lint/graph.ergo:2479:10*/ if p1_inl0 != p1_inl0 {
+				/*line lint/graph.ergo:2479:10*/ fc = 0
+				/*line lint/graph.ergo:2479:10*/ goto inl0
 			}
-			/*line lint/graph.ergo:2476:10*/ fc = (-1)
-			/*line lint/graph.ergo:2476:10*/ goto inl0
+			/*line lint/graph.ergo:2479:10*/ fc = (-1)
+			/*line lint/graph.ergo:2479:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2476:10*/ if p1_inl0 != p1_inl0 {
-			/*line lint/graph.ergo:2476:10*/ fc = 1
-			/*line lint/graph.ergo:2476:10*/ goto inl0
+		/*line lint/graph.ergo:2479:10*/ if p1_inl0 != p1_inl0 {
+			/*line lint/graph.ergo:2479:10*/ fc = 1
+			/*line lint/graph.ergo:2479:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2476:10*/ if p0_inl0 < p1_inl0 {
-			/*line lint/graph.ergo:2476:10*/ fc = (-1)
-			/*line lint/graph.ergo:2476:10*/ goto inl0
+		/*line lint/graph.ergo:2479:10*/ if p0_inl0 < p1_inl0 {
+			/*line lint/graph.ergo:2479:10*/ fc = (-1)
+			/*line lint/graph.ergo:2479:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2476:10*/ if p0_inl0 > p1_inl0 {
-			/*line lint/graph.ergo:2476:10*/ fc = 1
-			/*line lint/graph.ergo:2476:10*/ goto inl0
+		/*line lint/graph.ergo:2479:10*/ if p0_inl0 > p1_inl0 {
+			/*line lint/graph.ergo:2479:10*/ fc = 1
+			/*line lint/graph.ergo:2479:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2476:10*/ fc = 0
+		/*line lint/graph.ergo:2479:10*/ fc = 0
 	}
-	/*line lint/graph.ergo:2476:10*/ inl0:
-	/*line lint/graph.ergo:2476:10*/ {
+	/*line lint/graph.ergo:2479:10*/ inl0:
+	/*line lint/graph.ergo:2479:10*/ {
 	}
-	/*line lint/graph.ergo:2477:1*/ if fc != 0 {
-		/*line lint/graph.ergo:2478:2*/ return fc
+	/*line lint/graph.ergo:2480:1*/ if fc != 0 {
+		/*line lint/graph.ergo:2481:2*/ return fc
 	}
-	/*line lint/graph.ergo:2480:1*/ var oc int
-	/*line lint/graph.ergo:2480:1*/ {
-		/*line lint/graph.ergo:2480:24*/ p0_inl1 := a.off
-		/*line lint/graph.ergo:2480:31*/ p1_inl1 := b.off
-		/*line lint/graph.ergo:2480:10*/ if p0_inl1 != p0_inl1 {
-			/*line lint/graph.ergo:2480:10*/ if p1_inl1 != p1_inl1 {
-				/*line lint/graph.ergo:2480:10*/ oc = 0
-				/*line lint/graph.ergo:2480:10*/ goto inl1
+	/*line lint/graph.ergo:2483:1*/ var oc int
+	/*line lint/graph.ergo:2483:1*/ {
+		/*line lint/graph.ergo:2483:24*/ p0_inl1 := a.off
+		/*line lint/graph.ergo:2483:31*/ p1_inl1 := b.off
+		/*line lint/graph.ergo:2483:10*/ if p0_inl1 != p0_inl1 {
+			/*line lint/graph.ergo:2483:10*/ if p1_inl1 != p1_inl1 {
+				/*line lint/graph.ergo:2483:10*/ oc = 0
+				/*line lint/graph.ergo:2483:10*/ goto inl1
 			}
-			/*line lint/graph.ergo:2480:10*/ oc = (-1)
-			/*line lint/graph.ergo:2480:10*/ goto inl1
+			/*line lint/graph.ergo:2483:10*/ oc = (-1)
+			/*line lint/graph.ergo:2483:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2480:10*/ if p1_inl1 != p1_inl1 {
-			/*line lint/graph.ergo:2480:10*/ oc = 1
-			/*line lint/graph.ergo:2480:10*/ goto inl1
+		/*line lint/graph.ergo:2483:10*/ if p1_inl1 != p1_inl1 {
+			/*line lint/graph.ergo:2483:10*/ oc = 1
+			/*line lint/graph.ergo:2483:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2480:10*/ if p0_inl1 < p1_inl1 {
-			/*line lint/graph.ergo:2480:10*/ oc = (-1)
-			/*line lint/graph.ergo:2480:10*/ goto inl1
+		/*line lint/graph.ergo:2483:10*/ if p0_inl1 < p1_inl1 {
+			/*line lint/graph.ergo:2483:10*/ oc = (-1)
+			/*line lint/graph.ergo:2483:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2480:10*/ if p0_inl1 > p1_inl1 {
-			/*line lint/graph.ergo:2480:10*/ oc = 1
-			/*line lint/graph.ergo:2480:10*/ goto inl1
+		/*line lint/graph.ergo:2483:10*/ if p0_inl1 > p1_inl1 {
+			/*line lint/graph.ergo:2483:10*/ oc = 1
+			/*line lint/graph.ergo:2483:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2480:10*/ oc = 0
+		/*line lint/graph.ergo:2483:10*/ oc = 0
 	}
-	/*line lint/graph.ergo:2480:10*/ inl1:
-	/*line lint/graph.ergo:2480:10*/ {
+	/*line lint/graph.ergo:2483:10*/ inl1:
+	/*line lint/graph.ergo:2483:10*/ {
 	}
-	/*line lint/graph.ergo:2481:1*/ if oc != 0 {
-		/*line lint/graph.ergo:2482:2*/ return oc
+	/*line lint/graph.ergo:2484:1*/ if oc != 0 {
+		/*line lint/graph.ergo:2485:2*/ return oc
 	}
-	/*line lint/graph.ergo:2484:1*/ {
-		/*line lint/graph.ergo:2484:15*/ p0_inl2 := a.seq
-		/*line lint/graph.ergo:2484:22*/ p1_inl2 := b.seq
-		/*line lint/graph.ergo:2484:1*/ if p0_inl2 != p0_inl2 {
-			/*line lint/graph.ergo:2484:1*/ if p1_inl2 != p1_inl2 {
-				/*line lint/graph.ergo:2484:1*/ return 0
+	/*line lint/graph.ergo:2487:1*/ {
+		/*line lint/graph.ergo:2487:15*/ p0_inl2 := a.seq
+		/*line lint/graph.ergo:2487:22*/ p1_inl2 := b.seq
+		/*line lint/graph.ergo:2487:1*/ if p0_inl2 != p0_inl2 {
+			/*line lint/graph.ergo:2487:1*/ if p1_inl2 != p1_inl2 {
+				/*line lint/graph.ergo:2487:1*/ return 0
 			}
-			/*line lint/graph.ergo:2484:1*/ return (-1)
+			/*line lint/graph.ergo:2487:1*/ return (-1)
 		}
-		/*line lint/graph.ergo:2484:1*/ if p1_inl2 != p1_inl2 {
-			/*line lint/graph.ergo:2484:1*/ return 1
+		/*line lint/graph.ergo:2487:1*/ if p1_inl2 != p1_inl2 {
+			/*line lint/graph.ergo:2487:1*/ return 1
 		}
-		/*line lint/graph.ergo:2484:1*/ if p0_inl2 < p1_inl2 {
-			/*line lint/graph.ergo:2484:1*/ return (-1)
+		/*line lint/graph.ergo:2487:1*/ if p0_inl2 < p1_inl2 {
+			/*line lint/graph.ergo:2487:1*/ return (-1)
 		}
-		/*line lint/graph.ergo:2484:1*/ if p0_inl2 > p1_inl2 {
-			/*line lint/graph.ergo:2484:1*/ return 1
+		/*line lint/graph.ergo:2487:1*/ if p0_inl2 > p1_inl2 {
+			/*line lint/graph.ergo:2487:1*/ return 1
 		}
-		/*line lint/graph.ergo:2484:1*/ return 0
+		/*line lint/graph.ergo:2487:1*/ return 0
 	}
 }
 
-//line lint/graph.ergo:2476
+//line lint/graph.ergo:2479
 
-//line lint/graph.ergo:2487:1
+//line lint/graph.ergo:2490:1
 type compiler_slint__atEdgeEntry struct {
-	/*line lint/graph.ergo:2487:1*/ ei int
-	/*line lint/graph.ergo:2487:1*/ isUses int
-	/*line lint/graph.ergo:2487:1*/ symRank int
-	/*line lint/graph.ergo:2487:1*/ off uint32
-	/*line lint/graph.ergo:2487:1*/ seq uint32
-	/*line lint/graph.ergo:2487:1*/
+	/*line lint/graph.ergo:2490:1*/ ei int
+	/*line lint/graph.ergo:2490:1*/ isUses int
+	/*line lint/graph.ergo:2490:1*/ symRank int
+	/*line lint/graph.ergo:2490:1*/ off uint32
+	/*line lint/graph.ergo:2490:1*/ seq uint32
+	/*line lint/graph.ergo:2490:1*/
 }
 
-//line lint/graph.ergo:2495:1
+//line lint/graph.ergo:2498:1
 func (a compiler_slint__atEdgeEntry) compareAtEdgeEntry(b compiler_slint__atEdgeEntry) int {
-	/*line lint/graph.ergo:2496:1*/ var kc int
-	/*line lint/graph.ergo:2496:1*/ {
-		/*line lint/graph.ergo:2496:24*/ p0_inl0 := a.isUses
-		/*line lint/graph.ergo:2496:34*/ p1_inl0 := b.isUses
-		/*line lint/graph.ergo:2496:10*/ if p0_inl0 != p0_inl0 {
-			/*line lint/graph.ergo:2496:10*/ if p1_inl0 != p1_inl0 {
-				/*line lint/graph.ergo:2496:10*/ kc = 0
-				/*line lint/graph.ergo:2496:10*/ goto inl0
+	/*line lint/graph.ergo:2499:1*/ var kc int
+	/*line lint/graph.ergo:2499:1*/ {
+		/*line lint/graph.ergo:2499:24*/ p0_inl0 := a.isUses
+		/*line lint/graph.ergo:2499:34*/ p1_inl0 := b.isUses
+		/*line lint/graph.ergo:2499:10*/ if p0_inl0 != p0_inl0 {
+			/*line lint/graph.ergo:2499:10*/ if p1_inl0 != p1_inl0 {
+				/*line lint/graph.ergo:2499:10*/ kc = 0
+				/*line lint/graph.ergo:2499:10*/ goto inl0
 			}
-			/*line lint/graph.ergo:2496:10*/ kc = (-1)
-			/*line lint/graph.ergo:2496:10*/ goto inl0
+			/*line lint/graph.ergo:2499:10*/ kc = (-1)
+			/*line lint/graph.ergo:2499:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2496:10*/ if p1_inl0 != p1_inl0 {
-			/*line lint/graph.ergo:2496:10*/ kc = 1
-			/*line lint/graph.ergo:2496:10*/ goto inl0
+		/*line lint/graph.ergo:2499:10*/ if p1_inl0 != p1_inl0 {
+			/*line lint/graph.ergo:2499:10*/ kc = 1
+			/*line lint/graph.ergo:2499:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2496:10*/ if p0_inl0 < p1_inl0 {
-			/*line lint/graph.ergo:2496:10*/ kc = (-1)
-			/*line lint/graph.ergo:2496:10*/ goto inl0
+		/*line lint/graph.ergo:2499:10*/ if p0_inl0 < p1_inl0 {
+			/*line lint/graph.ergo:2499:10*/ kc = (-1)
+			/*line lint/graph.ergo:2499:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2496:10*/ if p0_inl0 > p1_inl0 {
-			/*line lint/graph.ergo:2496:10*/ kc = 1
-			/*line lint/graph.ergo:2496:10*/ goto inl0
+		/*line lint/graph.ergo:2499:10*/ if p0_inl0 > p1_inl0 {
+			/*line lint/graph.ergo:2499:10*/ kc = 1
+			/*line lint/graph.ergo:2499:10*/ goto inl0
 		}
-		/*line lint/graph.ergo:2496:10*/ kc = 0
+		/*line lint/graph.ergo:2499:10*/ kc = 0
 	}
-	/*line lint/graph.ergo:2496:10*/ inl0:
-	/*line lint/graph.ergo:2496:10*/ {
+	/*line lint/graph.ergo:2499:10*/ inl0:
+	/*line lint/graph.ergo:2499:10*/ {
 	}
-	/*line lint/graph.ergo:2497:1*/ if kc != 0 {
-		/*line lint/graph.ergo:2498:2*/ return kc
+	/*line lint/graph.ergo:2500:1*/ if kc != 0 {
+		/*line lint/graph.ergo:2501:2*/ return kc
 	}
-	/*line lint/graph.ergo:2500:1*/ var rc int
-	/*line lint/graph.ergo:2500:1*/ {
-		/*line lint/graph.ergo:2500:24*/ p0_inl1 := a.symRank
-		/*line lint/graph.ergo:2500:35*/ p1_inl1 := b.symRank
-		/*line lint/graph.ergo:2500:10*/ if p0_inl1 != p0_inl1 {
-			/*line lint/graph.ergo:2500:10*/ if p1_inl1 != p1_inl1 {
-				/*line lint/graph.ergo:2500:10*/ rc = 0
-				/*line lint/graph.ergo:2500:10*/ goto inl1
+	/*line lint/graph.ergo:2503:1*/ var rc int
+	/*line lint/graph.ergo:2503:1*/ {
+		/*line lint/graph.ergo:2503:24*/ p0_inl1 := a.symRank
+		/*line lint/graph.ergo:2503:35*/ p1_inl1 := b.symRank
+		/*line lint/graph.ergo:2503:10*/ if p0_inl1 != p0_inl1 {
+			/*line lint/graph.ergo:2503:10*/ if p1_inl1 != p1_inl1 {
+				/*line lint/graph.ergo:2503:10*/ rc = 0
+				/*line lint/graph.ergo:2503:10*/ goto inl1
 			}
-			/*line lint/graph.ergo:2500:10*/ rc = (-1)
-			/*line lint/graph.ergo:2500:10*/ goto inl1
+			/*line lint/graph.ergo:2503:10*/ rc = (-1)
+			/*line lint/graph.ergo:2503:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2500:10*/ if p1_inl1 != p1_inl1 {
-			/*line lint/graph.ergo:2500:10*/ rc = 1
-			/*line lint/graph.ergo:2500:10*/ goto inl1
+		/*line lint/graph.ergo:2503:10*/ if p1_inl1 != p1_inl1 {
+			/*line lint/graph.ergo:2503:10*/ rc = 1
+			/*line lint/graph.ergo:2503:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2500:10*/ if p0_inl1 < p1_inl1 {
-			/*line lint/graph.ergo:2500:10*/ rc = (-1)
-			/*line lint/graph.ergo:2500:10*/ goto inl1
+		/*line lint/graph.ergo:2503:10*/ if p0_inl1 < p1_inl1 {
+			/*line lint/graph.ergo:2503:10*/ rc = (-1)
+			/*line lint/graph.ergo:2503:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2500:10*/ if p0_inl1 > p1_inl1 {
-			/*line lint/graph.ergo:2500:10*/ rc = 1
-			/*line lint/graph.ergo:2500:10*/ goto inl1
+		/*line lint/graph.ergo:2503:10*/ if p0_inl1 > p1_inl1 {
+			/*line lint/graph.ergo:2503:10*/ rc = 1
+			/*line lint/graph.ergo:2503:10*/ goto inl1
 		}
-		/*line lint/graph.ergo:2500:10*/ rc = 0
+		/*line lint/graph.ergo:2503:10*/ rc = 0
 	}
-	/*line lint/graph.ergo:2500:10*/ inl1:
-	/*line lint/graph.ergo:2500:10*/ {
+	/*line lint/graph.ergo:2503:10*/ inl1:
+	/*line lint/graph.ergo:2503:10*/ {
 	}
-	/*line lint/graph.ergo:2501:1*/ if rc != 0 {
-		/*line lint/graph.ergo:2502:2*/ return rc
+	/*line lint/graph.ergo:2504:1*/ if rc != 0 {
+		/*line lint/graph.ergo:2505:2*/ return rc
 	}
-	/*line lint/graph.ergo:2504:1*/ var oc int
-	/*line lint/graph.ergo:2504:1*/ {
-		/*line lint/graph.ergo:2504:24*/ p0_inl2 := a.off
-		/*line lint/graph.ergo:2504:31*/ p1_inl2 := b.off
-		/*line lint/graph.ergo:2504:10*/ if p0_inl2 != p0_inl2 {
-			/*line lint/graph.ergo:2504:10*/ if p1_inl2 != p1_inl2 {
-				/*line lint/graph.ergo:2504:10*/ oc = 0
-				/*line lint/graph.ergo:2504:10*/ goto inl2
+	/*line lint/graph.ergo:2507:1*/ var oc int
+	/*line lint/graph.ergo:2507:1*/ {
+		/*line lint/graph.ergo:2507:24*/ p0_inl2 := a.off
+		/*line lint/graph.ergo:2507:31*/ p1_inl2 := b.off
+		/*line lint/graph.ergo:2507:10*/ if p0_inl2 != p0_inl2 {
+			/*line lint/graph.ergo:2507:10*/ if p1_inl2 != p1_inl2 {
+				/*line lint/graph.ergo:2507:10*/ oc = 0
+				/*line lint/graph.ergo:2507:10*/ goto inl2
 			}
-			/*line lint/graph.ergo:2504:10*/ oc = (-1)
-			/*line lint/graph.ergo:2504:10*/ goto inl2
+			/*line lint/graph.ergo:2507:10*/ oc = (-1)
+			/*line lint/graph.ergo:2507:10*/ goto inl2
 		}
-		/*line lint/graph.ergo:2504:10*/ if p1_inl2 != p1_inl2 {
-			/*line lint/graph.ergo:2504:10*/ oc = 1
-			/*line lint/graph.ergo:2504:10*/ goto inl2
+		/*line lint/graph.ergo:2507:10*/ if p1_inl2 != p1_inl2 {
+			/*line lint/graph.ergo:2507:10*/ oc = 1
+			/*line lint/graph.ergo:2507:10*/ goto inl2
 		}
-		/*line lint/graph.ergo:2504:10*/ if p0_inl2 < p1_inl2 {
-			/*line lint/graph.ergo:2504:10*/ oc = (-1)
-			/*line lint/graph.ergo:2504:10*/ goto inl2
+		/*line lint/graph.ergo:2507:10*/ if p0_inl2 < p1_inl2 {
+			/*line lint/graph.ergo:2507:10*/ oc = (-1)
+			/*line lint/graph.ergo:2507:10*/ goto inl2
 		}
-		/*line lint/graph.ergo:2504:10*/ if p0_inl2 > p1_inl2 {
-			/*line lint/graph.ergo:2504:10*/ oc = 1
-			/*line lint/graph.ergo:2504:10*/ goto inl2
+		/*line lint/graph.ergo:2507:10*/ if p0_inl2 > p1_inl2 {
+			/*line lint/graph.ergo:2507:10*/ oc = 1
+			/*line lint/graph.ergo:2507:10*/ goto inl2
 		}
-		/*line lint/graph.ergo:2504:10*/ oc = 0
+		/*line lint/graph.ergo:2507:10*/ oc = 0
 	}
-	/*line lint/graph.ergo:2504:10*/ inl2:
-	/*line lint/graph.ergo:2504:10*/ {
+	/*line lint/graph.ergo:2507:10*/ inl2:
+	/*line lint/graph.ergo:2507:10*/ {
 	}
-	/*line lint/graph.ergo:2505:1*/ if oc != 0 {
-		/*line lint/graph.ergo:2506:2*/ return oc
+	/*line lint/graph.ergo:2508:1*/ if oc != 0 {
+		/*line lint/graph.ergo:2509:2*/ return oc
 	}
-	/*line lint/graph.ergo:2508:1*/ {
-		/*line lint/graph.ergo:2508:15*/ p0_inl3 := a.seq
-		/*line lint/graph.ergo:2508:22*/ p1_inl3 := b.seq
-		/*line lint/graph.ergo:2508:1*/ if p0_inl3 != p0_inl3 {
-			/*line lint/graph.ergo:2508:1*/ if p1_inl3 != p1_inl3 {
-				/*line lint/graph.ergo:2508:1*/ return 0
+	/*line lint/graph.ergo:2511:1*/ {
+		/*line lint/graph.ergo:2511:15*/ p0_inl3 := a.seq
+		/*line lint/graph.ergo:2511:22*/ p1_inl3 := b.seq
+		/*line lint/graph.ergo:2511:1*/ if p0_inl3 != p0_inl3 {
+			/*line lint/graph.ergo:2511:1*/ if p1_inl3 != p1_inl3 {
+				/*line lint/graph.ergo:2511:1*/ return 0
 			}
-			/*line lint/graph.ergo:2508:1*/ return (-1)
+			/*line lint/graph.ergo:2511:1*/ return (-1)
 		}
-		/*line lint/graph.ergo:2508:1*/ if p1_inl3 != p1_inl3 {
-			/*line lint/graph.ergo:2508:1*/ return 1
+		/*line lint/graph.ergo:2511:1*/ if p1_inl3 != p1_inl3 {
+			/*line lint/graph.ergo:2511:1*/ return 1
 		}
-		/*line lint/graph.ergo:2508:1*/ if p0_inl3 < p1_inl3 {
-			/*line lint/graph.ergo:2508:1*/ return (-1)
+		/*line lint/graph.ergo:2511:1*/ if p0_inl3 < p1_inl3 {
+			/*line lint/graph.ergo:2511:1*/ return (-1)
 		}
-		/*line lint/graph.ergo:2508:1*/ if p0_inl3 > p1_inl3 {
-			/*line lint/graph.ergo:2508:1*/ return 1
+		/*line lint/graph.ergo:2511:1*/ if p0_inl3 > p1_inl3 {
+			/*line lint/graph.ergo:2511:1*/ return 1
 		}
-		/*line lint/graph.ergo:2508:1*/ return 0
+		/*line lint/graph.ergo:2511:1*/ return 0
 	}
 }
 
-//line lint/graph.ergo:2496
+//line lint/graph.ergo:2499
 
 //line lint/index.ergo:596:1
 func compiler_slint__BuildFileIndex(env *ergo__Env, p compiler_ssyntax__Parsed) compiler_slint__FileIndex {
@@ -132787,58 +132787,58 @@ func compiler_slint__stripCallTarget(t compiler_ssyntax__Tree, fun dense__ID[com
 
 //line lint/graph.ergo:1010
 
-//line lint/graph.ergo:2182:1
+//line lint/graph.ergo:2185:1
 func compiler_slint__markHowExpr(t compiler_ssyntax__Tree, expr dense__ID[compiler_ssyntax__Node], code uint8, siteHow *[]uint8) {
-	/*line lint/graph.ergo:2183:1*/ cur := expr
-	/*line lint/graph.ergo:2184:1*/ for {
-		/*line lint/graph.ergo:2185:2*/ var k uint8
-		/*line lint/graph.ergo:2185:2*/ {
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2185.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
+	/*line lint/graph.ergo:2186:1*/ cur := expr
+	/*line lint/graph.ergo:2187:1*/ for {
+		/*line lint/graph.ergo:2188:2*/ var k uint8
+		/*line lint/graph.ergo:2188:2*/ {
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2188.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
 		}
-		/*line lint/graph.ergo:2186:2*/ if k == uint8(29) {
-			/*line lint/graph.ergo:2187:3*/ cur = t.ParenExprOf(cur).X
-			/*line lint/graph.ergo:2188:3*/ continue
+		/*line lint/graph.ergo:2189:2*/ if k == uint8(29) {
+			/*line lint/graph.ergo:2190:3*/ cur = t.ParenExprOf(cur).X
+			/*line lint/graph.ergo:2191:3*/ continue
 		}
-		/*line lint/graph.ergo:2190:2*/ if k == uint8(35) {
-			/*line lint/graph.ergo:2191:3*/ cur = t.StarExprOf(cur).X
-			/*line lint/graph.ergo:2192:3*/ continue
+		/*line lint/graph.ergo:2193:2*/ if k == uint8(35) {
+			/*line lint/graph.ergo:2194:3*/ cur = t.StarExprOf(cur).X
+			/*line lint/graph.ergo:2195:3*/ continue
 		}
-		/*line lint/graph.ergo:2194:2*/ if k == uint8(31) {
-			/*line lint/graph.ergo:2195:3*/ cur = t.IndexExprOf(cur).X
-			/*line lint/graph.ergo:2196:3*/ continue
+		/*line lint/graph.ergo:2197:2*/ if k == uint8(31) {
+			/*line lint/graph.ergo:2198:3*/ cur = t.IndexExprOf(cur).X
+			/*line lint/graph.ergo:2199:3*/ continue
 		}
-		/*line lint/graph.ergo:2198:2*/ if k == uint8(30) {
-			/*line lint/graph.ergo:2199:3*/ sel := t.SelectorExprOf(cur).Sel
-			/*line lint/graph.ergo:2200:3*/ var si int
-			/*line lint/graph.ergo:2200:3*/ {
-				/*line lint/graph.ergo:2200:12*/ si = int(sel.n)
+		/*line lint/graph.ergo:2201:2*/ if k == uint8(30) {
+			/*line lint/graph.ergo:2202:3*/ sel := t.SelectorExprOf(cur).Sel
+			/*line lint/graph.ergo:2203:3*/ var si int
+			/*line lint/graph.ergo:2203:3*/ {
+				/*line lint/graph.ergo:2203:12*/ si = int(sel.n)
 			}
-			/*line lint/graph.ergo:2201:3*/ if si >= 0 && si < len(*siteHow) {
-				/*line lint/graph.ergo:2202:4*/ (*siteHow)[si] = code
+			/*line lint/graph.ergo:2204:3*/ if si >= 0 && si < len(*siteHow) {
+				/*line lint/graph.ergo:2205:4*/ (*siteHow)[si] = code
 			}
 		} else {
-			/*line lint/graph.ergo:2204:9*/ if k == uint8(24) {
-				/*line lint/graph.ergo:2205:3*/ var ii int
-				/*line lint/graph.ergo:2205:3*/ {
-					/*line lint/graph.ergo:2205:12*/ ii = int(cur.n)
+			/*line lint/graph.ergo:2207:9*/ if k == uint8(24) {
+				/*line lint/graph.ergo:2208:3*/ var ii int
+				/*line lint/graph.ergo:2208:3*/ {
+					/*line lint/graph.ergo:2208:12*/ ii = int(cur.n)
 				}
-				/*line lint/graph.ergo:2206:3*/ if ii >= 0 && ii < len(*siteHow) {
-					/*line lint/graph.ergo:2207:4*/ (*siteHow)[ii] = code
+				/*line lint/graph.ergo:2209:3*/ if ii >= 0 && ii < len(*siteHow) {
+					/*line lint/graph.ergo:2210:4*/ (*siteHow)[ii] = code
 				}
 			}
 		}
-		/*line lint/graph.ergo:2210:2*/ break
+		/*line lint/graph.ergo:2213:2*/ break
 	}
 }
 
-//line lint/graph.ergo:2183
+//line lint/graph.ergo:2186
 
-//line lint/graph.ergo:2117:1
+//line lint/graph.ergo:2120:1
 type compiler_slint__lawSpan struct {
-	/*line lint/graph.ergo:2117:1*/ startPos int
-	/*line lint/graph.ergo:2117:1*/ endPos int
-	/*line lint/graph.ergo:2117:1*/ node uint32
-	/*line lint/graph.ergo:2117:1*/
+	/*line lint/graph.ergo:2120:1*/ startPos int
+	/*line lint/graph.ergo:2120:1*/ endPos int
+	/*line lint/graph.ergo:2120:1*/ node uint32
+	/*line lint/graph.ergo:2120:1*/
 }
 
 //line lint/graph.ergo:1033:1
@@ -132872,155 +132872,155 @@ func (b *compiler_slint__graphBuilder) emitImplementsTarget(ctx compiler_slint__
 	/*line lint/graph.ergo:1053:1*/ b.emitUse(from, to, "provides", fi.posAt(fileNode, p.NodePos(targetIdent)))
 	/*line lint/graph.ergo:1054:1*/ b.addGraphEdge(codegraph__EdgeRow{Kind: "provides", How: "", From: int(from), To: int(to), File: (-1), Offset: 0, Line: 0, Column: 0}, compiler_slint__nodePosRec{file: uint32(4294967295), off: uint32(0), line: uint32(0), col: uint32(0)})
 	/*line lint/graph.ergo:1057:1*/ toPkg := (*b).nodePkg[int(to)]
-	/*line lint/graph.ergo:1061:1*/ if toPkg != uint32(4294967295) && (*b).nodes[int(toPkg)].Name != uPath && !ctx.units[uIdx].Dependency && compiler_slint__programPathIn(ctx.units, ctx.unitByPkg, (*b).nodes[int(toPkg)].Name) {
-		/*line lint/graph.ergo:1062:2*/ v, ok := (*b).domainPkgs[uPath]
-		/*line lint/graph.ergo:1062:2*/ _ = v
-		/*line lint/graph.ergo:1062:2*/ if ok {
+	/*line lint/graph.ergo:1064:1*/ if !fi.TestFile && toPkg != uint32(4294967295) && (*b).nodes[int(toPkg)].Name != uPath && !ctx.units[uIdx].Dependency && compiler_slint__programPathIn(ctx.units, ctx.unitByPkg, (*b).nodes[int(toPkg)].Name) {
+		/*line lint/graph.ergo:1065:2*/ v, ok := (*b).domainPkgs[uPath]
+		/*line lint/graph.ergo:1065:2*/ _ = v
+		/*line lint/graph.ergo:1065:2*/ if ok {
 		} else {
-			/*line lint/graph.ergo:1065:3*/ (*b).implPkgs[uPath] = true
+			/*line lint/graph.ergo:1068:3*/ (*b).implPkgs[uPath] = true
 		}
 	}
 }
 
 //line lint/graph.ergo:1034
 
-//line lint/graph.ergo:2123:1
+//line lint/graph.ergo:2126:1
 func (b compiler_slint__graphBuilder) collectTypeLawSpans(uMod string, uPath string, p compiler_ssyntax__Parsed, tdID dense__ID[compiler_ssyntax__Node]) []compiler_slint__lawSpan {
-	/*line lint/graph.ergo:2123:1*/ b_handleMap := b.handleMap
-	/*line lint/graph.ergo:2124:1*/ t := p.Tree
-	/*line lint/graph.ergo:2125:1*/ td := t.TypeDeclOf(tdID)
-	/*line lint/graph.ergo:2126:11*/ var sid dense__ID[compiler_ssyntax__Node]
-	/*line lint/graph.ergo:2126:11*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-	/*line lint/graph.ergo:2126:11*/ var n_2 option__None
-	/*line lint/graph.ergo:2126:11*/ {
-		/*line lint/graph.ergo:2126:33*/ p0_inl0 := td.Spec
-		/*line lint/graph.ergo:2126:17*/ if p0_inl0.n == uint32(0) {
-			/*line lint/graph.ergo:2126:17*/ {
-				/*line lint/graph.ergo:2126:17*/ n_2 = option__None{}
-				/*line lint/graph.ergo:2126:17*/ goto known1_1
+	/*line lint/graph.ergo:2126:1*/ b_handleMap := b.handleMap
+	/*line lint/graph.ergo:2127:1*/ t := p.Tree
+	/*line lint/graph.ergo:2128:1*/ td := t.TypeDeclOf(tdID)
+	/*line lint/graph.ergo:2129:11*/ var sid dense__ID[compiler_ssyntax__Node]
+	/*line lint/graph.ergo:2129:11*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+	/*line lint/graph.ergo:2129:11*/ var n_2 option__None
+	/*line lint/graph.ergo:2129:11*/ {
+		/*line lint/graph.ergo:2129:33*/ p0_inl0 := td.Spec
+		/*line lint/graph.ergo:2129:17*/ if p0_inl0.n == uint32(0) {
+			/*line lint/graph.ergo:2129:17*/ {
+				/*line lint/graph.ergo:2129:17*/ n_2 = option__None{}
+				/*line lint/graph.ergo:2129:17*/ goto known1_1
 			}
 		}
-		/*line lint/graph.ergo:2126:17*/ {
-			/*line lint/graph.ergo:2126:17*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl0.n - uint32(1)}}
-			/*line lint/graph.ergo:2126:17*/ goto known1_0
+		/*line lint/graph.ergo:2129:17*/ {
+			/*line lint/graph.ergo:2129:17*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl0.n - uint32(1)}}
+			/*line lint/graph.ergo:2129:17*/ goto known1_0
 		}
 	}
-	/*line lint/graph.ergo:2126:17*/ known1_0:
-	/*line lint/graph.ergo:2126:17*/ {
-		/*line lint/graph.ergo:2126:11*/ sid = n_1.Value
+	/*line lint/graph.ergo:2129:17*/ known1_0:
+	/*line lint/graph.ergo:2129:17*/ {
+		/*line lint/graph.ergo:2129:11*/ sid = n_1.Value
 	}
-	/*line lint/graph.ergo:2131:1*/ goto known1_end
-	/*line lint/graph.ergo:2131:1*/ known1_1:
-	/*line lint/graph.ergo:2131:1*/ {
-		/*line lint/graph.ergo:2126:11*/ _ = n_2
-		/*line lint/graph.ergo:2130:2*/ return []compiler_slint__lawSpan{}
+	/*line lint/graph.ergo:2134:1*/ goto known1_end
+	/*line lint/graph.ergo:2134:1*/ known1_1:
+	/*line lint/graph.ergo:2134:1*/ {
+		/*line lint/graph.ergo:2129:11*/ _ = n_2
+		/*line lint/graph.ergo:2133:2*/ return []compiler_slint__lawSpan{}
 	}
-	/*line lint/graph.ergo:2131:1*/ known1_end:
-	/*line lint/graph.ergo:2131:1*/ {
+	/*line lint/graph.ergo:2134:1*/ known1_end:
+	/*line lint/graph.ergo:2134:1*/ {
 	}
-	/*line lint/graph.ergo:2132:1*/ var ownerName string
-	/*line lint/graph.ergo:2132:1*/ {
-		/*line lint/graph.ergo:2132:26*/ p0_inl1 := p
-		/*line lint/graph.ergo:2132:32*/ p1_inl1 := td.Name
-		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:101:1*/ src_inl1 := p0_inl1.SourceOf()
-		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:102:1*/ var at_inl1 int
-		/*line lint/graph.ergo:2132:1*/ {
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:102:25*/ p0_inl2 := p0_inl1
-			/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2132.18>lint/index.ergo@102.11:61:48*/ at_inl1 = p0_inl2.Tree.posOf(p0_inl2.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:61:78"))
+	/*line lint/graph.ergo:2135:1*/ var ownerName string
+	/*line lint/graph.ergo:2135:1*/ {
+		/*line lint/graph.ergo:2135:26*/ p0_inl1 := p
+		/*line lint/graph.ergo:2135:32*/ p1_inl1 := td.Name
+		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:101:1*/ src_inl1 := p0_inl1.SourceOf()
+		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:102:1*/ var at_inl1 int
+		/*line lint/graph.ergo:2135:1*/ {
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:102:25*/ p0_inl2 := p0_inl1
+			/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2135.18>lint/index.ergo@102.11:61:48*/ at_inl1 = p0_inl2.Tree.posOf(p0_inl2.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:61:78"))
 		}
-		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:103:1*/ var end_inl1 int
-		/*line lint/graph.ergo:2132:1*/ {
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:103:26*/ p0_inl3 := p0_inl1
-			/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2132.18>lint/index.ergo@103.12:63:48*/ end_inl1 = p0_inl3.Tree.endOf(p0_inl3.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:63:78"))
+		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:103:1*/ var end_inl1 int
+		/*line lint/graph.ergo:2135:1*/ {
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:103:26*/ p0_inl3 := p0_inl1
+			/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2135.18>lint/index.ergo@103.12:63:48*/ end_inl1 = p0_inl3.Tree.endOf(p0_inl3.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:63:78"))
 		}
-		/*line lint/graph.ergo:2132:1*/ if at_inl1 < 0 || end_inl1 < at_inl1 || end_inl1 > len(src_inl1) {
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:105:2*/ ownerName = ""
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:105:2*/ goto inl1
+		/*line lint/graph.ergo:2135:1*/ if at_inl1 < 0 || end_inl1 < at_inl1 || end_inl1 > len(src_inl1) {
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:105:2*/ ownerName = ""
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:105:2*/ goto inl1
 		}
-		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2132.18:107:1*/ ownerName = src_inl1[at_inl1:end_inl1]
+		/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2135.18:107:1*/ ownerName = src_inl1[at_inl1:end_inl1]
 	}
-	/*line lint/graph.ergo:2132:1*/ inl1:
-	/*line lint/graph.ergo:2132:1*/ {
+	/*line lint/graph.ergo:2135:1*/ inl1:
+	/*line lint/graph.ergo:2135:1*/ {
 	}
-	/*line lint/graph.ergo:2133:1*/ var sk uint8
-	/*line lint/graph.ergo:2133:1*/ {
-		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2133.11:140:47*/ sk = t.kind[dense__IDIndexMono_i1428406671(sid)]
+	/*line lint/graph.ergo:2136:1*/ var sk uint8
+	/*line lint/graph.ergo:2136:1*/ {
+		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2136.11:140:47*/ sk = t.kind[dense__IDIndexMono_i1428406671(sid)]
 	}
-	/*line lint/graph.ergo:2134:1*/ spans := []compiler_slint__lawSpan{}
-	/*line lint/graph.ergo:2135:1*/ if sk == uint8(45) {
-		/*line lint/graph.ergo:2136:2*/ var it compiler_ssyntax__InterfaceType
-		/*line lint/graph.ergo:2136:2*/ {
-			/*line lint/graph.ergo:2136:34*/ p0_inl5 := t
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2136.12:331:1*/ i_inl5 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(sid), "uint32", "readers.ergo:331:10")
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2136.12:332:1*/ it = compiler_ssyntax__InterfaceType{Lbrace: compiler_ssyntax__otok(p0_inl5.fixed(i_inl5, 2, 0)), Members: p0_inl5.listAt(i_inl5, 0, p0_inl5.items(i_inl5, 2)), Rbrace: compiler_ssyntax__otok(p0_inl5.fixed(i_inl5, 2, 1))}
+	/*line lint/graph.ergo:2137:1*/ spans := []compiler_slint__lawSpan{}
+	/*line lint/graph.ergo:2138:1*/ if sk == uint8(45) {
+		/*line lint/graph.ergo:2139:2*/ var it compiler_ssyntax__InterfaceType
+		/*line lint/graph.ergo:2139:2*/ {
+			/*line lint/graph.ergo:2139:34*/ p0_inl5 := t
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2139.12:331:1*/ i_inl5 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(sid), "uint32", "readers.ergo:331:10")
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2139.12:332:1*/ it = compiler_ssyntax__InterfaceType{Lbrace: compiler_ssyntax__otok(p0_inl5.fixed(i_inl5, 2, 0)), Members: p0_inl5.listAt(i_inl5, 0, p0_inl5.items(i_inl5, 2)), Rbrace: compiler_ssyntax__otok(p0_inl5.fixed(i_inl5, 2, 1))}
 		}
-		/*line lint/graph.ergo:2137:2*/ r := ergo__Range[int]{Start: 0, End: it.Members.Len()}
-		/*line lint/graph.ergo:2137:2*/ for i := r.Start; i < r.End; i++ {
-			/*line lint/graph.ergo:2138:3*/ var mid dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:2138:3*/ {
-				/*line lint/graph.ergo:2138:31*/ p1_inl6 := it.Members
-				/*line lint/graph.ergo:2138:3*/ {
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2138.14:11:63*/ p0_inl7 := t.ids
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2138.14:11:63*/ _ = p0_inl7
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2138.14:11:68*/ p1_inl7 := int(t.extra[int(p1_inl6.at)+i])
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2138.14:11:50*/ mid = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl7, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2138.14:11:50*/ goto inl6
+		/*line lint/graph.ergo:2140:2*/ r := ergo__Range[int]{Start: 0, End: it.Members.Len()}
+		/*line lint/graph.ergo:2140:2*/ for i := r.Start; i < r.End; i++ {
+			/*line lint/graph.ergo:2141:3*/ var mid dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:2141:3*/ {
+				/*line lint/graph.ergo:2141:31*/ p1_inl6 := it.Members
+				/*line lint/graph.ergo:2141:3*/ {
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2141.14:11:63*/ p0_inl7 := t.ids
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2141.14:11:63*/ _ = p0_inl7
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2141.14:11:68*/ p1_inl7 := int(t.extra[int(p1_inl6.at)+i])
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2141.14:11:50*/ mid = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl7, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2141.14:11:50*/ goto inl6
 				}
 			}
-			/*line lint/graph.ergo:2138:3*/ inl6:
-			/*line lint/graph.ergo:2138:3*/ {
+			/*line lint/graph.ergo:2141:3*/ inl6:
+			/*line lint/graph.ergo:2141:3*/ {
 			}
-			/*line lint/graph.ergo:2139:3*/ if t.KindOf(mid) == uint8(10) {
-				/*line lint/graph.ergo:2140:4*/ ld := t.LawDeclOf(mid)
-				/*line lint/graph.ergo:2141:4*/ key := uMod + "\x00" + uPath + "\x00" + ownerName + "." + compiler_slint__NodeText(p, ld.Name) + "#law"
-				/*line lint/graph.ergo:2142:4*/ v, ok := b_handleMap[key]
-				/*line lint/graph.ergo:2142:4*/ if ok {
-					/*line lint/graph.ergo:2143:4*/ ln_1 := v
-					/*line lint/graph.ergo:2144:5*/ spans = append(spans, compiler_slint__lawSpan{startPos: p.NodePos(mid), endPos: p.NodeEnd(mid), node: ln_1})
+			/*line lint/graph.ergo:2142:3*/ if t.KindOf(mid) == uint8(10) {
+				/*line lint/graph.ergo:2143:4*/ ld := t.LawDeclOf(mid)
+				/*line lint/graph.ergo:2144:4*/ key := uMod + "\x00" + uPath + "\x00" + ownerName + "." + compiler_slint__NodeText(p, ld.Name) + "#law"
+				/*line lint/graph.ergo:2145:4*/ v, ok := b_handleMap[key]
+				/*line lint/graph.ergo:2145:4*/ if ok {
+					/*line lint/graph.ergo:2146:4*/ ln_1 := v
+					/*line lint/graph.ergo:2147:5*/ spans = append(spans, compiler_slint__lawSpan{startPos: p.NodePos(mid), endPos: p.NodeEnd(mid), node: ln_1})
 				}
 			}
 		}
 	} else {
-		/*line lint/graph.ergo:2149:8*/ if sk == uint8(47) {
-			/*line lint/graph.ergo:2150:2*/ var mt compiler_ssyntax__MachineType
-			/*line lint/graph.ergo:2150:2*/ {
-				/*line lint/graph.ergo:2150:32*/ p0_inl8 := t
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2150.12:344:1*/ i_inl8 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(sid), "uint32", "readers.ergo:344:10")
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2150.12:345:1*/ tok_inl8 := p0_inl8.tok[int(i_inl8)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2150.12:346:1*/ mt = compiler_ssyntax__MachineType{Machine: int(tok_inl8), State: p0_inl8.nid(p0_inl8.fixed(i_inl8, 4, 0)), Signal: p0_inl8.nid(p0_inl8.fixed(i_inl8, 4, 1)), Rbrack: int(p0_inl8.fixed(i_inl8, 4, 2)), Members: p0_inl8.listAt(i_inl8, 0, p0_inl8.items(i_inl8, 4)), Rbrace: int(p0_inl8.fixed(i_inl8, 4, 3))}
+		/*line lint/graph.ergo:2152:8*/ if sk == uint8(47) {
+			/*line lint/graph.ergo:2153:2*/ var mt compiler_ssyntax__MachineType
+			/*line lint/graph.ergo:2153:2*/ {
+				/*line lint/graph.ergo:2153:32*/ p0_inl8 := t
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2153.12:344:1*/ i_inl8 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(sid), "uint32", "readers.ergo:344:10")
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2153.12:345:1*/ tok_inl8 := p0_inl8.tok[int(i_inl8)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2153.12:346:1*/ mt = compiler_ssyntax__MachineType{Machine: int(tok_inl8), State: p0_inl8.nid(p0_inl8.fixed(i_inl8, 4, 0)), Signal: p0_inl8.nid(p0_inl8.fixed(i_inl8, 4, 1)), Rbrack: int(p0_inl8.fixed(i_inl8, 4, 2)), Members: p0_inl8.listAt(i_inl8, 0, p0_inl8.items(i_inl8, 4)), Rbrace: int(p0_inl8.fixed(i_inl8, 4, 3))}
 			}
-			/*line lint/graph.ergo:2151:2*/ r_1 := ergo__Range[int]{Start: 0, End: mt.Members.Len()}
-			/*line lint/graph.ergo:2151:2*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
-				/*line lint/graph.ergo:2152:3*/ var mid_1 dense__ID[compiler_ssyntax__Node]
-				/*line lint/graph.ergo:2152:3*/ {
-					/*line lint/graph.ergo:2152:31*/ p1_inl9 := mt.Members
-					/*line lint/graph.ergo:2152:3*/ {
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2152.14:11:63*/ p0_inl10 := t.ids
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2152.14:11:63*/ _ = p0_inl10
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2152.14:11:68*/ p1_inl10 := int(t.extra[int(p1_inl9.at)+i_1])
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2152.14:11:50*/ mid_1 = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl10, "uint32", "std/dense/dense.ergo:388:50")}
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2152.14:11:50*/ goto inl9
+			/*line lint/graph.ergo:2154:2*/ r_1 := ergo__Range[int]{Start: 0, End: mt.Members.Len()}
+			/*line lint/graph.ergo:2154:2*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
+				/*line lint/graph.ergo:2155:3*/ var mid_1 dense__ID[compiler_ssyntax__Node]
+				/*line lint/graph.ergo:2155:3*/ {
+					/*line lint/graph.ergo:2155:31*/ p1_inl9 := mt.Members
+					/*line lint/graph.ergo:2155:3*/ {
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2155.14:11:63*/ p0_inl10 := t.ids
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2155.14:11:63*/ _ = p0_inl10
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2155.14:11:68*/ p1_inl10 := int(t.extra[int(p1_inl9.at)+i_1])
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2155.14:11:50*/ mid_1 = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl10, "uint32", "std/dense/dense.ergo:388:50")}
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@2155.14:11:50*/ goto inl9
 					}
 				}
-				/*line lint/graph.ergo:2152:3*/ inl9:
-				/*line lint/graph.ergo:2152:3*/ {
+				/*line lint/graph.ergo:2155:3*/ inl9:
+				/*line lint/graph.ergo:2155:3*/ {
 				}
-				/*line lint/graph.ergo:2153:3*/ if t.KindOf(mid_1) == uint8(10) {
-					/*line lint/graph.ergo:2154:4*/ ld_1 := t.LawDeclOf(mid_1)
-					/*line lint/graph.ergo:2155:4*/ key_1 := uMod + "\x00" + uPath + "\x00" + ownerName + "." + compiler_slint__NodeText(p, ld_1.Name) + "#law"
-					/*line lint/graph.ergo:2156:4*/ v_1, ok_1 := b_handleMap[key_1]
-					/*line lint/graph.ergo:2156:4*/ if ok_1 {
-						/*line lint/graph.ergo:2157:4*/ ln_2 := v_1
-						/*line lint/graph.ergo:2158:5*/ spans = append(spans, compiler_slint__lawSpan{startPos: p.NodePos(mid_1), endPos: p.NodeEnd(mid_1), node: ln_2})
+				/*line lint/graph.ergo:2156:3*/ if t.KindOf(mid_1) == uint8(10) {
+					/*line lint/graph.ergo:2157:4*/ ld_1 := t.LawDeclOf(mid_1)
+					/*line lint/graph.ergo:2158:4*/ key_1 := uMod + "\x00" + uPath + "\x00" + ownerName + "." + compiler_slint__NodeText(p, ld_1.Name) + "#law"
+					/*line lint/graph.ergo:2159:4*/ v_1, ok_1 := b_handleMap[key_1]
+					/*line lint/graph.ergo:2159:4*/ if ok_1 {
+						/*line lint/graph.ergo:2160:4*/ ln_2 := v_1
+						/*line lint/graph.ergo:2161:5*/ spans = append(spans, compiler_slint__lawSpan{startPos: p.NodePos(mid_1), endPos: p.NodeEnd(mid_1), node: ln_2})
 					}
 				}
 			}
 		}
 	}
-	/*line lint/graph.ergo:2164:1*/ return spans
+	/*line lint/graph.ergo:2167:1*/ return spans
 }
 
-//line lint/graph.ergo:2124
+//line lint/graph.ergo:2127
 
 //line lint/graph.ergo:923:1
 func (b *compiler_slint__graphBuilder) resolveIdentUse(ctx compiler_slint__edgeCtx, typed compiler_scheck_sload__Typed, uIdx int, fIdx int, row dense__ID[compiler_ssyntax__Node], text string) uint32 {
@@ -133106,319 +133106,319 @@ func (b *compiler_slint__graphBuilder) resolveIdentUse(ctx compiler_slint__edgeC
 
 //line lint/graph.ergo:924
 
-//line lint/graph.ergo:2167:1
+//line lint/graph.ergo:2170:1
 func compiler_slint__declFromForPos(lawSpans []compiler_slint__lawSpan, pos int, defFrom uint32) uint32 {
-	/*line lint/graph.ergo:2168:1*/ for _, ls := range lawSpans {
-		/*line lint/graph.ergo:2169:2*/ if pos >= ls.startPos && pos <= ls.endPos {
-			/*line lint/graph.ergo:2170:3*/ return ls.node
+	/*line lint/graph.ergo:2171:1*/ for _, ls := range lawSpans {
+		/*line lint/graph.ergo:2172:2*/ if pos >= ls.startPos && pos <= ls.endPos {
+			/*line lint/graph.ergo:2173:3*/ return ls.node
 		}
 	}
-	/*line lint/graph.ergo:2173:1*/ return defFrom
+	/*line lint/graph.ergo:2176:1*/ return defFrom
 }
 
-//line lint/graph.ergo:2168
+//line lint/graph.ergo:2171
 
-//line lint/graph.ergo:1970:1
+//line lint/graph.ergo:1973:1
 func (b *compiler_slint__graphBuilder) emitCallEdge(pnodeNodes *[][]uint32, ctx compiler_slint__edgeCtx, typed compiler_scheck_sload__Typed, uIdx int, fIdx int, uMod string, uPath string, fi compiler_slint__FileIndex, fileNode uint32, p compiler_ssyntax__Parsed, from uint32, cRow uint32) bool {
-	/*line lint/graph.ergo:1985:1*/ t := p.Tree
-	/*line lint/graph.ergo:1986:1*/ var cNode dense__ID[compiler_ssyntax__Node]
-	/*line lint/graph.ergo:1986:1*/ {
-		/*line lint/graph.ergo:1986:30*/ p1_inl0 := int(cRow)
-		/*line lint/graph.ergo:1986:1*/ {
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1986.14:134:57*/ p0_inl1 := t.ids
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1986.14:134:57*/ _ = p0_inl1
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1986.14:134:44*/ cNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl0, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1986.14:134:44*/ goto inl0
-		}
-	}
-	/*line lint/graph.ergo:1986:1*/ inl0:
-	/*line lint/graph.ergo:1986:1*/ {
-	}
-	/*line lint/graph.ergo:1987:1*/ var ce compiler_ssyntax__CallExpr
-	/*line lint/graph.ergo:1987:1*/ {
-		/*line lint/graph.ergo:1987:28*/ p0_inl2 := t
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1987.11:33:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cNode), "uint32", "readers.ergo:33:10")
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1987.11:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl2.nid(p0_inl2.fixed(i_inl2, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl2.fixed(i_inl2, 5, 1)), Args: p0_inl2.listAt(i_inl2, 0, p0_inl2.items(i_inl2, 5)), Rparen: compiler_ssyntax__otok(p0_inl2.fixed(i_inl2, 5, 2)), Trailing: p0_inl2.onid(p0_inl2.fixed(i_inl2, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl2.fixed(i_inl2, 5, 4))}
-	}
-	/*line lint/graph.ergo:1988:1*/ var pn dense__ID[compiler_scheck_sstore__PNode]
-	/*line lint/graph.ergo:1988:1*/ {
-		/*line lint/graph.ergo:1988:31*/ p0_inl3 := typed.K.Ps
-		/*line lint/graph.ergo:1988:1*/ {
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1988.11:31:15*/ p0_inl4 := p0_inl3.ids
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1988.11:31:15*/ _ = p0_inl4
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1988.11:31:35*/ p1_inl4 := int(p0_inl3.base[fIdx]) + dense__IDIndexMono_i1428406671(cNode)
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1988.11:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl4, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1988.11:31:1*/ goto inl3
-		}
-	}
-	/*line lint/graph.ergo:1988:1*/ inl3:
-	/*line lint/graph.ergo:1988:1*/ {
-	}
-	/*line lint/graph.ergo:1989:1*/ var pi int
+	/*line lint/graph.ergo:1988:1*/ t := p.Tree
+	/*line lint/graph.ergo:1989:1*/ var cNode dense__ID[compiler_ssyntax__Node]
 	/*line lint/graph.ergo:1989:1*/ {
-		/*line lint/graph.ergo:1989:10*/ pi = int(pn.n)
+		/*line lint/graph.ergo:1989:30*/ p1_inl0 := int(cRow)
+		/*line lint/graph.ergo:1989:1*/ {
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1989.14:134:57*/ p0_inl1 := t.ids
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1989.14:134:57*/ _ = p0_inl1
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1989.14:134:44*/ cNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl0, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1989.14:134:44*/ goto inl0
+		}
 	}
-	/*line lint/graph.ergo:1990:1*/ target := compiler_slint__stripCallTarget(t, ce.Fun)
-	/*line lint/graph.ergo:1991:1*/ var tk uint8
+	/*line lint/graph.ergo:1989:1*/ inl0:
+	/*line lint/graph.ergo:1989:1*/ {
+	}
+	/*line lint/graph.ergo:1990:1*/ var ce compiler_ssyntax__CallExpr
+	/*line lint/graph.ergo:1990:1*/ {
+		/*line lint/graph.ergo:1990:28*/ p0_inl2 := t
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1990.11:33:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cNode), "uint32", "readers.ergo:33:10")
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1990.11:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl2.nid(p0_inl2.fixed(i_inl2, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl2.fixed(i_inl2, 5, 1)), Args: p0_inl2.listAt(i_inl2, 0, p0_inl2.items(i_inl2, 5)), Rparen: compiler_ssyntax__otok(p0_inl2.fixed(i_inl2, 5, 2)), Trailing: p0_inl2.onid(p0_inl2.fixed(i_inl2, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl2.fixed(i_inl2, 5, 4))}
+	}
+	/*line lint/graph.ergo:1991:1*/ var pn dense__ID[compiler_scheck_sstore__PNode]
 	/*line lint/graph.ergo:1991:1*/ {
-		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1991.11:140:47*/ tk = t.kind[dense__IDIndexMono_i1428406671(target)]
+		/*line lint/graph.ergo:1991:31*/ p0_inl3 := typed.K.Ps
+		/*line lint/graph.ergo:1991:1*/ {
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1991.11:31:15*/ p0_inl4 := p0_inl3.ids
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1991.11:31:15*/ _ = p0_inl4
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1991.11:31:35*/ p1_inl4 := int(p0_inl3.base[fIdx]) + dense__IDIndexMono_i1428406671(cNode)
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1991.11:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl4, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1991.11:31:1*/ goto inl3
+		}
 	}
-	/*line lint/graph.ergo:1992:19*/ var callPosNode dense__ID[compiler_ssyntax__Node]
-	/*line lint/graph.ergo:1992:19*/ if tk == uint8(30) {
-		/*line lint/graph.ergo:1993:2*/ callPosNode = t.SelectorExprOf(target).Sel
+	/*line lint/graph.ergo:1991:1*/ inl3:
+	/*line lint/graph.ergo:1991:1*/ {
+	}
+	/*line lint/graph.ergo:1992:1*/ var pi int
+	/*line lint/graph.ergo:1992:1*/ {
+		/*line lint/graph.ergo:1992:10*/ pi = int(pn.n)
+	}
+	/*line lint/graph.ergo:1993:1*/ target := compiler_slint__stripCallTarget(t, ce.Fun)
+	/*line lint/graph.ergo:1994:1*/ var tk uint8
+	/*line lint/graph.ergo:1994:1*/ {
+		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1994.11:140:47*/ tk = t.kind[dense__IDIndexMono_i1428406671(target)]
+	}
+	/*line lint/graph.ergo:1995:19*/ var callPosNode dense__ID[compiler_ssyntax__Node]
+	/*line lint/graph.ergo:1995:19*/ if tk == uint8(30) {
+		/*line lint/graph.ergo:1996:2*/ callPosNode = t.SelectorExprOf(target).Sel
 	} else {
-		/*line lint/graph.ergo:1995:2*/ callPosNode = target
+		/*line lint/graph.ergo:1998:2*/ callPosNode = target
 	}
-	/*line lint/graph.ergo:1997:1*/ var at compiler_slint__nodePosRec
-	/*line lint/graph.ergo:1997:1*/ {
-		/*line lint/graph.ergo:1997:16*/ p0_inl7 := fi
-		/*line lint/graph.ergo:1997:30*/ p2_inl7 := p.NodePos(callPosNode)
-		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1997.11:280:1*/ p_inl7 := p0_inl7.Lines.PositionOf(p2_inl7)
-		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1997.11:281:1*/ at = compiler_slint__nodePosRec{file: fileNode, off: ergo.Narrow[uint32, int](p2_inl7, "uint32", "graph.ergo:281:34"), line: ergo.Narrow[uint32, int](p_inl7.Line, "uint32", "graph.ergo:281:53"), col: ergo.Narrow[uint32, int](p_inl7.Column, "uint32", "graph.ergo:281:74")}
+	/*line lint/graph.ergo:2000:1*/ var at compiler_slint__nodePosRec
+	/*line lint/graph.ergo:2000:1*/ {
+		/*line lint/graph.ergo:2000:16*/ p0_inl7 := fi
+		/*line lint/graph.ergo:2000:30*/ p2_inl7 := p.NodePos(callPosNode)
+		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2000.11:280:1*/ p_inl7 := p0_inl7.Lines.PositionOf(p2_inl7)
+		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2000.11:281:1*/ at = compiler_slint__nodePosRec{file: fileNode, off: ergo.Narrow[uint32, int](p2_inl7, "uint32", "graph.ergo:281:34"), line: ergo.Narrow[uint32, int](p_inl7.Line, "uint32", "graph.ergo:281:53"), col: ergo.Narrow[uint32, int](p_inl7.Column, "uint32", "graph.ergo:281:74")}
 	}
-	/*line lint/graph.ergo:1998:1*/ if pi >= 0 && pi < len(ctx.pnodeCaps[uIdx]) {
-		/*line lint/graph.ergo:1999:2*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-		/*line lint/graph.ergo:1999:2*/ var n_2 option__None
-		/*line lint/graph.ergo:1999:2*/ {
-			/*line lint/graph.ergo:1999:21*/ p0_inl8 := ctx.pnodeCaps[uIdx][pi]
-			/*line lint/graph.ergo:1999:8*/ if p0_inl8.n == uint32(0) {
-				/*line lint/graph.ergo:1999:8*/ {
-					/*line lint/graph.ergo:1999:8*/ n_2 = option__None{}
-					/*line lint/graph.ergo:1999:8*/ goto known1_1
+	/*line lint/graph.ergo:2001:1*/ if pi >= 0 && pi < len(ctx.pnodeCaps[uIdx]) {
+		/*line lint/graph.ergo:2002:2*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+		/*line lint/graph.ergo:2002:2*/ var n_2 option__None
+		/*line lint/graph.ergo:2002:2*/ {
+			/*line lint/graph.ergo:2002:21*/ p0_inl8 := ctx.pnodeCaps[uIdx][pi]
+			/*line lint/graph.ergo:2002:8*/ if p0_inl8.n == uint32(0) {
+				/*line lint/graph.ergo:2002:8*/ {
+					/*line lint/graph.ergo:2002:8*/ n_2 = option__None{}
+					/*line lint/graph.ergo:2002:8*/ goto known1_1
 				}
 			}
-			/*line lint/graph.ergo:1999:8*/ {
-				/*line lint/graph.ergo:1999:8*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl8.n - uint32(1)}}
-				/*line lint/graph.ergo:1999:8*/ goto known1_0
+			/*line lint/graph.ergo:2002:8*/ {
+				/*line lint/graph.ergo:2002:8*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl8.n - uint32(1)}}
+				/*line lint/graph.ergo:2002:8*/ goto known1_0
 			}
 		}
-		/*line lint/graph.ergo:1999:8*/ known1_0:
-		/*line lint/graph.ergo:1999:8*/ {
-			/*line lint/graph.ergo:1999:2*/ opT := n_1.Value
-			/*line lint/graph.ergo:2001:3*/ if tk == uint8(30) {
-				/*line lint/graph.ergo:2002:4*/ var se compiler_ssyntax__SelectorExpr
-				/*line lint/graph.ergo:2002:4*/ {
-					/*line lint/graph.ergo:2002:35*/ p0_inl9 := t
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2002.14:25:1*/ i_inl9 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2002.14:26:1*/ a_inl9 := p0_inl9.a[int(i_inl9)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2002.14:27:1*/ b_inl9 := p0_inl9.b[int(i_inl9)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2002.14:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl9.nid(a_inl9), Sel: p0_inl9.nid(b_inl9)}
+		/*line lint/graph.ergo:2002:8*/ known1_0:
+		/*line lint/graph.ergo:2002:8*/ {
+			/*line lint/graph.ergo:2002:2*/ opT := n_1.Value
+			/*line lint/graph.ergo:2004:3*/ if tk == uint8(30) {
+				/*line lint/graph.ergo:2005:4*/ var se compiler_ssyntax__SelectorExpr
+				/*line lint/graph.ergo:2005:4*/ {
+					/*line lint/graph.ergo:2005:35*/ p0_inl9 := t
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2005.14:25:1*/ i_inl9 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2005.14:26:1*/ a_inl9 := p0_inl9.a[int(i_inl9)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2005.14:27:1*/ b_inl9 := p0_inl9.b[int(i_inl9)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2005.14:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl9.nid(a_inl9), Sel: p0_inl9.nid(b_inl9)}
 				}
-				/*line lint/graph.ergo:2003:4*/ p_1 := ctx.resolveNominalOwner(typed, uMod, uPath, opT)
-				/*line lint/graph.ergo:2003:4*/ ownerMod := p_1.F0
-				/*line lint/graph.ergo:2003:4*/ ownerPath := p_1.F1
-				/*line lint/graph.ergo:2003:4*/ ownerType := p_1.F2
-				/*line lint/graph.ergo:2003:4*/ okNom := p_1.F3
-				/*line lint/graph.ergo:2004:4*/ if okNom {
-					/*line lint/graph.ergo:2005:5*/ p_2 := b.resolveOwnerMember(pnodeNodes, ctx, ownerMod, ownerPath, ownerType, compiler_slint__NodeText(p, se.Sel))
-					/*line lint/graph.ergo:2005:5*/ to := p_2.F0
-					/*line lint/graph.ergo:2006:5*/ if to != uint32(4294967295) {
-						/*line lint/graph.ergo:2007:6*/ b.emitUse(from, to, "call", at)
-						/*line lint/graph.ergo:2008:6*/ return true
+				/*line lint/graph.ergo:2006:4*/ p_1 := ctx.resolveNominalOwner(typed, uMod, uPath, opT)
+				/*line lint/graph.ergo:2006:4*/ ownerMod := p_1.F0
+				/*line lint/graph.ergo:2006:4*/ ownerPath := p_1.F1
+				/*line lint/graph.ergo:2006:4*/ ownerType := p_1.F2
+				/*line lint/graph.ergo:2006:4*/ okNom := p_1.F3
+				/*line lint/graph.ergo:2007:4*/ if okNom {
+					/*line lint/graph.ergo:2008:5*/ p_2 := b.resolveOwnerMember(pnodeNodes, ctx, ownerMod, ownerPath, ownerType, compiler_slint__NodeText(p, se.Sel))
+					/*line lint/graph.ergo:2008:5*/ to := p_2.F0
+					/*line lint/graph.ergo:2009:5*/ if to != uint32(4294967295) {
+						/*line lint/graph.ergo:2010:6*/ b.emitUse(from, to, "call", at)
+						/*line lint/graph.ergo:2011:6*/ return true
 					}
 				}
 			}
 		}
-		/*line lint/graph.ergo:2013:2*/ goto known1_end
-		/*line lint/graph.ergo:2013:2*/ known1_1:
-		/*line lint/graph.ergo:2013:2*/ {
-			/*line lint/graph.ergo:1999:2*/ _ = n_2
+		/*line lint/graph.ergo:2016:2*/ goto known1_end
+		/*line lint/graph.ergo:2016:2*/ known1_1:
+		/*line lint/graph.ergo:2016:2*/ {
+			/*line lint/graph.ergo:2002:2*/ _ = n_2
 		}
-		/*line lint/graph.ergo:2013:2*/ goto known1_end
-		/*line lint/graph.ergo:2013:2*/ known1_end:
-		/*line lint/graph.ergo:2013:2*/ {
+		/*line lint/graph.ergo:2016:2*/ goto known1_end
+		/*line lint/graph.ergo:2016:2*/ known1_end:
+		/*line lint/graph.ergo:2016:2*/ {
 		}
 	}
-	/*line lint/graph.ergo:2015:1*/ if pi >= 0 && pi < len(ctx.pnodeCalls[uIdx]) {
-		/*line lint/graph.ergo:2016:2*/ cIdx := ctx.pnodeCalls[uIdx][pi]
-		/*line lint/graph.ergo:2017:2*/ if cIdx >= 0 {
-			/*line lint/graph.ergo:2018:3*/ callTo := typed.T.Calls[cIdx]
-			/*line lint/graph.ergo:2019:3*/ if !callTo.Recv {
-				/*line lint/graph.ergo:2020:4*/ if tk == uint8(24) && compiler_slint__isLocalFn(typed, callTo.Callee) {
-					/*line lint/graph.ergo:2021:5*/ var fnPN dense__ID[compiler_scheck_sstore__PNode]
-					/*line lint/graph.ergo:2021:5*/ {
-						/*line lint/graph.ergo:2021:37*/ p0_inl10 := typed.K.Ps
-						/*line lint/graph.ergo:2021:55*/ p1_inl10 := callTo.Callee.File
-						/*line lint/graph.ergo:2021:75*/ p2_inl10 := callTo.Callee.Name
-						/*line lint/graph.ergo:2021:5*/ {
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2021.17:31:15*/ p0_inl11 := p0_inl10.ids
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2021.17:31:15*/ _ = p0_inl11
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2021.17:31:35*/ p1_inl11 := int(p0_inl10.base[p1_inl10]) + dense__IDIndexMono_i1428406671(p2_inl10)
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2021.17:31:1*/ fnPN = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl11, "uint32", "std/dense/dense.ergo:388:50")}
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2021.17:31:1*/ goto inl10
+	/*line lint/graph.ergo:2018:1*/ if pi >= 0 && pi < len(ctx.pnodeCalls[uIdx]) {
+		/*line lint/graph.ergo:2019:2*/ cIdx := ctx.pnodeCalls[uIdx][pi]
+		/*line lint/graph.ergo:2020:2*/ if cIdx >= 0 {
+			/*line lint/graph.ergo:2021:3*/ callTo := typed.T.Calls[cIdx]
+			/*line lint/graph.ergo:2022:3*/ if !callTo.Recv {
+				/*line lint/graph.ergo:2023:4*/ if tk == uint8(24) && compiler_slint__isLocalFn(typed, callTo.Callee) {
+					/*line lint/graph.ergo:2024:5*/ var fnPN dense__ID[compiler_scheck_sstore__PNode]
+					/*line lint/graph.ergo:2024:5*/ {
+						/*line lint/graph.ergo:2024:37*/ p0_inl10 := typed.K.Ps
+						/*line lint/graph.ergo:2024:55*/ p1_inl10 := callTo.Callee.File
+						/*line lint/graph.ergo:2024:75*/ p2_inl10 := callTo.Callee.Name
+						/*line lint/graph.ergo:2024:5*/ {
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2024.17:31:15*/ p0_inl11 := p0_inl10.ids
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2024.17:31:15*/ _ = p0_inl11
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2024.17:31:35*/ p1_inl11 := int(p0_inl10.base[p1_inl10]) + dense__IDIndexMono_i1428406671(p2_inl10)
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2024.17:31:1*/ fnPN = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl11, "uint32", "std/dense/dense.ergo:388:50")}
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2024.17:31:1*/ goto inl10
 						}
 					}
-					/*line lint/graph.ergo:2021:5*/ inl10:
-					/*line lint/graph.ergo:2021:5*/ {
+					/*line lint/graph.ergo:2024:5*/ inl10:
+					/*line lint/graph.ergo:2024:5*/ {
 					}
-					/*line lint/graph.ergo:2022:5*/ var fiPN int
-					/*line lint/graph.ergo:2022:5*/ {
-						/*line lint/graph.ergo:2022:16*/ fiPN = int(fnPN.n)
+					/*line lint/graph.ergo:2025:5*/ var fiPN int
+					/*line lint/graph.ergo:2025:5*/ {
+						/*line lint/graph.ergo:2025:16*/ fiPN = int(fnPN.n)
 					}
-					/*line lint/graph.ergo:2023:5*/ if fiPN >= 0 && fiPN < len(ctx.pnodeNodes[uIdx]) {
-						/*line lint/graph.ergo:2024:6*/ b.emitUse(from, ctx.pnodeNodes[uIdx][fiPN], "call", at)
-						/*line lint/graph.ergo:2025:6*/ return true
+					/*line lint/graph.ergo:2026:5*/ if fiPN >= 0 && fiPN < len(ctx.pnodeNodes[uIdx]) {
+						/*line lint/graph.ergo:2027:6*/ b.emitUse(from, ctx.pnodeNodes[uIdx][fiPN], "call", at)
+						/*line lint/graph.ergo:2028:6*/ return true
 					}
 				}
-				/*line lint/graph.ergo:2028:4*/ if tk == uint8(24) {
-					/*line lint/graph.ergo:2029:5*/ to_1 := b.resolveIdentUse(ctx, typed, uIdx, fIdx, target, compiler_slint__NodeText(p, target))
-					/*line lint/graph.ergo:2030:5*/ if to_1 != uint32(4294967295) {
-						/*line lint/graph.ergo:2031:6*/ b.emitUse(from, to_1, "call", at)
-						/*line lint/graph.ergo:2032:6*/ return true
+				/*line lint/graph.ergo:2031:4*/ if tk == uint8(24) {
+					/*line lint/graph.ergo:2032:5*/ to_1 := b.resolveIdentUse(ctx, typed, uIdx, fIdx, target, compiler_slint__NodeText(p, target))
+					/*line lint/graph.ergo:2033:5*/ if to_1 != uint32(4294967295) {
+						/*line lint/graph.ergo:2034:6*/ b.emitUse(from, to_1, "call", at)
+						/*line lint/graph.ergo:2035:6*/ return true
 					}
 				} else {
-					/*line lint/graph.ergo:2034:11*/ if tk == uint8(30) {
-						/*line lint/graph.ergo:2035:5*/ var se_1 compiler_ssyntax__SelectorExpr
-						/*line lint/graph.ergo:2035:5*/ {
-							/*line lint/graph.ergo:2035:36*/ p0_inl13 := t
-							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2035.15:25:1*/ i_inl13 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
-							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2035.15:26:1*/ a_inl13 := p0_inl13.a[int(i_inl13)]
-							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2035.15:27:1*/ b_inl13 := p0_inl13.b[int(i_inl13)]
-							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2035.15:28:1*/ se_1 = compiler_ssyntax__SelectorExpr{X: p0_inl13.nid(a_inl13), Sel: p0_inl13.nid(b_inl13)}
+					/*line lint/graph.ergo:2037:11*/ if tk == uint8(30) {
+						/*line lint/graph.ergo:2038:5*/ var se_1 compiler_ssyntax__SelectorExpr
+						/*line lint/graph.ergo:2038:5*/ {
+							/*line lint/graph.ergo:2038:36*/ p0_inl13 := t
+							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2038.15:25:1*/ i_inl13 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
+							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2038.15:26:1*/ a_inl13 := p0_inl13.a[int(i_inl13)]
+							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2038.15:27:1*/ b_inl13 := p0_inl13.b[int(i_inl13)]
+							/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2038.15:28:1*/ se_1 = compiler_ssyntax__SelectorExpr{X: p0_inl13.nid(a_inl13), Sel: p0_inl13.nid(b_inl13)}
 						}
-						/*line lint/graph.ergo:2036:5*/ to_2 := b.resolveIdentUse(ctx, typed, uIdx, fIdx, se_1.Sel, compiler_slint__NodeText(p, se_1.Sel))
-						/*line lint/graph.ergo:2037:5*/ if to_2 != uint32(4294967295) {
-							/*line lint/graph.ergo:2038:6*/ b.emitUse(from, to_2, "call", at)
-							/*line lint/graph.ergo:2039:6*/ return true
+						/*line lint/graph.ergo:2039:5*/ to_2 := b.resolveIdentUse(ctx, typed, uIdx, fIdx, se_1.Sel, compiler_slint__NodeText(p, se_1.Sel))
+						/*line lint/graph.ergo:2040:5*/ if to_2 != uint32(4294967295) {
+							/*line lint/graph.ergo:2041:6*/ b.emitUse(from, to_2, "call", at)
+							/*line lint/graph.ergo:2042:6*/ return true
 						}
 					}
 				}
-				/*line lint/graph.ergo:2042:4*/ return false
+				/*line lint/graph.ergo:2045:4*/ return false
 			}
-			/*line lint/graph.ergo:2044:3*/ if tk == uint8(30) {
-				/*line lint/graph.ergo:2045:4*/ var se_2 compiler_ssyntax__SelectorExpr
-				/*line lint/graph.ergo:2045:4*/ {
-					/*line lint/graph.ergo:2045:35*/ p0_inl14 := t
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2045.14:25:1*/ i_inl14 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2045.14:26:1*/ a_inl14 := p0_inl14.a[int(i_inl14)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2045.14:27:1*/ b_inl14 := p0_inl14.b[int(i_inl14)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2045.14:28:1*/ se_2 = compiler_ssyntax__SelectorExpr{X: p0_inl14.nid(a_inl14), Sel: p0_inl14.nid(b_inl14)}
+			/*line lint/graph.ergo:2047:3*/ if tk == uint8(30) {
+				/*line lint/graph.ergo:2048:4*/ var se_2 compiler_ssyntax__SelectorExpr
+				/*line lint/graph.ergo:2048:4*/ {
+					/*line lint/graph.ergo:2048:35*/ p0_inl14 := t
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2048.14:25:1*/ i_inl14 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2048.14:26:1*/ a_inl14 := p0_inl14.a[int(i_inl14)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2048.14:27:1*/ b_inl14 := p0_inl14.b[int(i_inl14)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2048.14:28:1*/ se_2 = compiler_ssyntax__SelectorExpr{X: p0_inl14.nid(a_inl14), Sel: p0_inl14.nid(b_inl14)}
 				}
-				/*line lint/graph.ergo:2046:4*/ var mname string
-				/*line lint/graph.ergo:2046:4*/ {
-					/*line lint/graph.ergo:2046:25*/ p0_inl15 := p
-					/*line lint/graph.ergo:2046:31*/ p1_inl15 := se_2.Sel
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:101:1*/ src_inl15 := p0_inl15.SourceOf()
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:102:1*/ var at_inl15 int
-					/*line lint/graph.ergo:2046:4*/ {
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:102:25*/ p0_inl16 := p0_inl15
-						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2046.17>lint/index.ergo@102.11:61:48*/ at_inl15 = p0_inl16.Tree.posOf(p0_inl16.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl15), "uint32", "access.ergo:61:78"))
+				/*line lint/graph.ergo:2049:4*/ var mname string
+				/*line lint/graph.ergo:2049:4*/ {
+					/*line lint/graph.ergo:2049:25*/ p0_inl15 := p
+					/*line lint/graph.ergo:2049:31*/ p1_inl15 := se_2.Sel
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:101:1*/ src_inl15 := p0_inl15.SourceOf()
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:102:1*/ var at_inl15 int
+					/*line lint/graph.ergo:2049:4*/ {
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:102:25*/ p0_inl16 := p0_inl15
+						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2049.17>lint/index.ergo@102.11:61:48*/ at_inl15 = p0_inl16.Tree.posOf(p0_inl16.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl15), "uint32", "access.ergo:61:78"))
 					}
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:103:1*/ var end_inl15 int
-					/*line lint/graph.ergo:2046:4*/ {
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:103:26*/ p0_inl17 := p0_inl15
-						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2046.17>lint/index.ergo@103.12:63:48*/ end_inl15 = p0_inl17.Tree.endOf(p0_inl17.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl15), "uint32", "access.ergo:63:78"))
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:103:1*/ var end_inl15 int
+					/*line lint/graph.ergo:2049:4*/ {
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:103:26*/ p0_inl17 := p0_inl15
+						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@2049.17>lint/index.ergo@103.12:63:48*/ end_inl15 = p0_inl17.Tree.endOf(p0_inl17.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl15), "uint32", "access.ergo:63:78"))
 					}
-					/*line lint/graph.ergo:2046:4*/ if at_inl15 < 0 || end_inl15 < at_inl15 || end_inl15 > len(src_inl15) {
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:105:2*/ mname = ""
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:105:2*/ goto inl15
+					/*line lint/graph.ergo:2049:4*/ if at_inl15 < 0 || end_inl15 < at_inl15 || end_inl15 > len(src_inl15) {
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:105:2*/ mname = ""
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:105:2*/ goto inl15
 					}
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2046.17:107:1*/ mname = src_inl15[at_inl15:end_inl15]
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@2049.17:107:1*/ mname = src_inl15[at_inl15:end_inl15]
 				}
-				/*line lint/graph.ergo:2046:4*/ inl15:
-				/*line lint/graph.ergo:2046:4*/ {
+				/*line lint/graph.ergo:2049:4*/ inl15:
+				/*line lint/graph.ergo:2049:4*/ {
 				}
-				/*line lint/graph.ergo:2047:4*/ if compiler_slint__isLocalFn(typed, callTo.Callee) && callTo.Callee.File < len(typed.K.Parsed) && compiler_slint__NodeText(typed.K.Parsed[callTo.Callee.File], callTo.Callee.Name) == mname {
-					/*line lint/graph.ergo:2048:5*/ var fnPN_1 dense__ID[compiler_scheck_sstore__PNode]
-					/*line lint/graph.ergo:2048:5*/ {
-						/*line lint/graph.ergo:2048:37*/ p0_inl18 := typed.K.Ps
-						/*line lint/graph.ergo:2048:55*/ p1_inl18 := callTo.Callee.File
-						/*line lint/graph.ergo:2048:75*/ p2_inl18 := callTo.Callee.Name
-						/*line lint/graph.ergo:2048:5*/ {
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2048.17:31:15*/ p0_inl19 := p0_inl18.ids
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2048.17:31:15*/ _ = p0_inl19
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2048.17:31:35*/ p1_inl19 := int(p0_inl18.base[p1_inl18]) + dense__IDIndexMono_i1428406671(p2_inl18)
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2048.17:31:1*/ fnPN_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl19, "uint32", "std/dense/dense.ergo:388:50")}
-							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2048.17:31:1*/ goto inl18
+				/*line lint/graph.ergo:2050:4*/ if compiler_slint__isLocalFn(typed, callTo.Callee) && callTo.Callee.File < len(typed.K.Parsed) && compiler_slint__NodeText(typed.K.Parsed[callTo.Callee.File], callTo.Callee.Name) == mname {
+					/*line lint/graph.ergo:2051:5*/ var fnPN_1 dense__ID[compiler_scheck_sstore__PNode]
+					/*line lint/graph.ergo:2051:5*/ {
+						/*line lint/graph.ergo:2051:37*/ p0_inl18 := typed.K.Ps
+						/*line lint/graph.ergo:2051:55*/ p1_inl18 := callTo.Callee.File
+						/*line lint/graph.ergo:2051:75*/ p2_inl18 := callTo.Callee.Name
+						/*line lint/graph.ergo:2051:5*/ {
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2051.17:31:15*/ p0_inl19 := p0_inl18.ids
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2051.17:31:15*/ _ = p0_inl19
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2051.17:31:35*/ p1_inl19 := int(p0_inl18.base[p1_inl18]) + dense__IDIndexMono_i1428406671(p2_inl18)
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2051.17:31:1*/ fnPN_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl19, "uint32", "std/dense/dense.ergo:388:50")}
+							/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2051.17:31:1*/ goto inl18
 						}
 					}
-					/*line lint/graph.ergo:2048:5*/ inl18:
-					/*line lint/graph.ergo:2048:5*/ {
+					/*line lint/graph.ergo:2051:5*/ inl18:
+					/*line lint/graph.ergo:2051:5*/ {
 					}
-					/*line lint/graph.ergo:2049:5*/ var fiPN_1 int
-					/*line lint/graph.ergo:2049:5*/ {
-						/*line lint/graph.ergo:2049:16*/ fiPN_1 = int(fnPN_1.n)
+					/*line lint/graph.ergo:2052:5*/ var fiPN_1 int
+					/*line lint/graph.ergo:2052:5*/ {
+						/*line lint/graph.ergo:2052:16*/ fiPN_1 = int(fnPN_1.n)
 					}
-					/*line lint/graph.ergo:2050:5*/ if fiPN_1 >= 0 && fiPN_1 < len(ctx.pnodeNodes[uIdx]) {
-						/*line lint/graph.ergo:2051:6*/ b.emitUse(from, ctx.pnodeNodes[uIdx][fiPN_1], "call", at)
-						/*line lint/graph.ergo:2052:6*/ return true
+					/*line lint/graph.ergo:2053:5*/ if fiPN_1 >= 0 && fiPN_1 < len(ctx.pnodeNodes[uIdx]) {
+						/*line lint/graph.ergo:2054:6*/ b.emitUse(from, ctx.pnodeNodes[uIdx][fiPN_1], "call", at)
+						/*line lint/graph.ergo:2055:6*/ return true
 					}
 				}
-				/*line lint/graph.ergo:2055:4*/ xRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, se_2.X, 0)
-				/*line lint/graph.ergo:2056:4*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-				/*line lint/graph.ergo:2056:4*/ var n_1_2 option__None
-				/*line lint/graph.ergo:2056:4*/ {
-					/*line lint/graph.ergo:2056:28*/ p0_inl21 := xRes.t
-					/*line lint/graph.ergo:2056:10*/ if p0_inl21.n == uint32(0) {
-						/*line lint/graph.ergo:2056:10*/ {
-							/*line lint/graph.ergo:2056:10*/ n_1_2 = option__None{}
-							/*line lint/graph.ergo:2056:10*/ goto known2_1
+				/*line lint/graph.ergo:2058:4*/ xRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, se_2.X, 0)
+				/*line lint/graph.ergo:2059:4*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+				/*line lint/graph.ergo:2059:4*/ var n_1_2 option__None
+				/*line lint/graph.ergo:2059:4*/ {
+					/*line lint/graph.ergo:2059:28*/ p0_inl21 := xRes.t
+					/*line lint/graph.ergo:2059:10*/ if p0_inl21.n == uint32(0) {
+						/*line lint/graph.ergo:2059:10*/ {
+							/*line lint/graph.ergo:2059:10*/ n_1_2 = option__None{}
+							/*line lint/graph.ergo:2059:10*/ goto known2_1
 						}
 					}
-					/*line lint/graph.ergo:2056:10*/ {
-						/*line lint/graph.ergo:2056:10*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl21.n - uint32(1)}}
-						/*line lint/graph.ergo:2056:10*/ goto known2_0
+					/*line lint/graph.ergo:2059:10*/ {
+						/*line lint/graph.ergo:2059:10*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl21.n - uint32(1)}}
+						/*line lint/graph.ergo:2059:10*/ goto known2_0
 					}
 				}
-				/*line lint/graph.ergo:2056:10*/ known2_0:
-				/*line lint/graph.ergo:2056:10*/ {
-					/*line lint/graph.ergo:2056:4*/ xt := n_1_1.Value
-					/*line lint/graph.ergo:2058:5*/ p_3 := ctx.resolveNominalOwner(xRes.typed, xRes.uMod, xRes.uPath, xt)
-					/*line lint/graph.ergo:2058:5*/ ownerPath_1 := p_3.F1
-					/*line lint/graph.ergo:2058:5*/ ownerType_1 := p_3.F2
-					/*line lint/graph.ergo:2058:5*/ okNom_1 := p_3.F3
-					/*line lint/graph.ergo:2059:5*/ if okNom_1 && ownerPath_1 != "" {
-						/*line lint/graph.ergo:2060:6*/ var to_3 uint32
-						/*line lint/graph.ergo:2060:6*/ {
-							/*line lint/graph.ergo:2060:44*/ p1_inl22 := ctx.modByPkg
-							/*line lint/graph.ergo:2060:6*/ if ownerType_1 != "" {
-								/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:714:16*/ var modName_inl22 string
-								/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:714:16*/ v_inl22, ok_inl22 := p1_inl22[ownerPath_1]
-								/*line lint/graph.ergo:2060:6*/ if ok_inl22 {
-									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:715:2*/ modName_inl22 = v_inl22
+				/*line lint/graph.ergo:2059:10*/ known2_0:
+				/*line lint/graph.ergo:2059:10*/ {
+					/*line lint/graph.ergo:2059:4*/ xt := n_1_1.Value
+					/*line lint/graph.ergo:2061:5*/ p_3 := ctx.resolveNominalOwner(xRes.typed, xRes.uMod, xRes.uPath, xt)
+					/*line lint/graph.ergo:2061:5*/ ownerPath_1 := p_3.F1
+					/*line lint/graph.ergo:2061:5*/ ownerType_1 := p_3.F2
+					/*line lint/graph.ergo:2061:5*/ okNom_1 := p_3.F3
+					/*line lint/graph.ergo:2062:5*/ if okNom_1 && ownerPath_1 != "" {
+						/*line lint/graph.ergo:2063:6*/ var to_3 uint32
+						/*line lint/graph.ergo:2063:6*/ {
+							/*line lint/graph.ergo:2063:44*/ p1_inl22 := ctx.modByPkg
+							/*line lint/graph.ergo:2063:6*/ if ownerType_1 != "" {
+								/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:714:16*/ var modName_inl22 string
+								/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:714:16*/ v_inl22, ok_inl22 := p1_inl22[ownerPath_1]
+								/*line lint/graph.ergo:2063:6*/ if ok_inl22 {
+									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:715:2*/ modName_inl22 = v_inl22
 								} else {
-									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:718:3*/ modName_inl22 = ""
+									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:718:3*/ modName_inl22 = ""
 								}
-								/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:720:2*/ v_1_inl22, ok_1_inl22 := (*b).handleMap[modName_inl22+"\x00"+ownerPath_1+"\x00"+ownerType_1+"."+mname]
-								/*line lint/graph.ergo:2060:6*/ if ok_1_inl22 {
-									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:721:2*/ to_3 = v_1_inl22
-									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:722:3*/ goto inl22
+								/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:720:2*/ v_1_inl22, ok_1_inl22 := (*b).handleMap[modName_inl22+"\x00"+ownerPath_1+"\x00"+ownerType_1+"."+mname]
+								/*line lint/graph.ergo:2063:6*/ if ok_1_inl22 {
+									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:721:2*/ to_3 = v_1_inl22
+									/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:722:3*/ goto inl22
 								}
 							}
-							/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2060.16:726:1*/ to_3 = b.resolveExternalDecl(p1_inl22, ownerPath_1, mname)
+							/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@2063.16:726:1*/ to_3 = b.resolveExternalDecl(p1_inl22, ownerPath_1, mname)
 						}
-						/*line lint/graph.ergo:2060:6*/ inl22:
-						/*line lint/graph.ergo:2060:6*/ {
+						/*line lint/graph.ergo:2063:6*/ inl22:
+						/*line lint/graph.ergo:2063:6*/ {
 						}
-						/*line lint/graph.ergo:2061:6*/ if to_3 != uint32(4294967295) {
-							/*line lint/graph.ergo:2062:7*/ b.emitUse(from, to_3, "call", at)
-							/*line lint/graph.ergo:2063:7*/ return true
+						/*line lint/graph.ergo:2064:6*/ if to_3 != uint32(4294967295) {
+							/*line lint/graph.ergo:2065:7*/ b.emitUse(from, to_3, "call", at)
+							/*line lint/graph.ergo:2066:7*/ return true
 						}
 					}
 				}
-				/*line lint/graph.ergo:2067:4*/ goto known2_end
-				/*line lint/graph.ergo:2067:4*/ known2_1:
-				/*line lint/graph.ergo:2067:4*/ {
-					/*line lint/graph.ergo:2056:4*/ _ = n_1_2
+				/*line lint/graph.ergo:2070:4*/ goto known2_end
+				/*line lint/graph.ergo:2070:4*/ known2_1:
+				/*line lint/graph.ergo:2070:4*/ {
+					/*line lint/graph.ergo:2059:4*/ _ = n_1_2
 				}
-				/*line lint/graph.ergo:2067:4*/ goto known2_end
-				/*line lint/graph.ergo:2067:4*/ known2_end:
-				/*line lint/graph.ergo:2067:4*/ {
+				/*line lint/graph.ergo:2070:4*/ goto known2_end
+				/*line lint/graph.ergo:2070:4*/ known2_end:
+				/*line lint/graph.ergo:2070:4*/ {
 				}
 			}
 		}
 	}
-	/*line lint/graph.ergo:2071:1*/ return false
+	/*line lint/graph.ergo:2074:1*/ return false
 }
 
-//line lint/graph.ergo:1971
+//line lint/graph.ergo:1974
 
-//line lint/graph.ergo:1946:1
+//line lint/graph.ergo:1949:1
 func compiler_slint__isTypeSub(sub string) bool {
-	/*line lint/graph.ergo:1947:1*/ return sub == "type" || sub == "machine" || sub == "variant"
+	/*line lint/graph.ergo:1950:1*/ return sub == "type" || sub == "machine" || sub == "variant"
 }
 
-//line lint/graph.ergo:1947
+//line lint/graph.ergo:1950
 
 //line lint/graph.ergo:944:1
 func (b *compiler_slint__graphBuilder) emitUse(from uint32, to uint32, how string, at compiler_slint__nodePosRec) {
@@ -133446,155 +133446,155 @@ func (b *compiler_slint__graphBuilder) emitUse(from uint32, to uint32, how strin
 
 //line lint/graph.ergo:945
 
-//line lint/graph.ergo:2074:1
+//line lint/graph.ergo:2077:1
 func (b *compiler_slint__graphBuilder) emitSelectorFieldEdge(pnodeNodes *[][]uint32, ctx compiler_slint__edgeCtx, typed compiler_scheck_sload__Typed, uIdx int, fIdx int, uMod string, uPath string, fi compiler_slint__FileIndex, fileNode uint32, p compiler_ssyntax__Parsed, from uint32, selRow uint32, isWrite bool) {
-	/*line lint/graph.ergo:2090:1*/ t := p.Tree
-	/*line lint/graph.ergo:2091:1*/ var selNode dense__ID[compiler_ssyntax__Node]
-	/*line lint/graph.ergo:2091:1*/ {
-		/*line lint/graph.ergo:2091:32*/ p1_inl0 := int(selRow)
-		/*line lint/graph.ergo:2091:1*/ {
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2091.16:134:57*/ p0_inl1 := t.ids
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2091.16:134:57*/ _ = p0_inl1
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2091.16:134:44*/ selNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl0, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2091.16:134:44*/ goto inl0
-		}
-	}
-	/*line lint/graph.ergo:2091:1*/ inl0:
-	/*line lint/graph.ergo:2091:1*/ {
-	}
-	/*line lint/graph.ergo:2092:1*/ var se compiler_ssyntax__SelectorExpr
-	/*line lint/graph.ergo:2092:1*/ {
-		/*line lint/graph.ergo:2092:32*/ p0_inl2 := t
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2092.11:25:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(selNode), "uint32", "readers.ergo:25:10")
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2092.11:26:1*/ a_inl2 := p0_inl2.a[int(i_inl2)]
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2092.11:27:1*/ b_inl2 := p0_inl2.b[int(i_inl2)]
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2092.11:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl2.nid(a_inl2), Sel: p0_inl2.nid(b_inl2)}
-	}
-	/*line lint/graph.ergo:2093:1*/ var pn dense__ID[compiler_scheck_sstore__PNode]
-	/*line lint/graph.ergo:2093:1*/ {
-		/*line lint/graph.ergo:2093:31*/ p0_inl3 := typed.K.Ps
-		/*line lint/graph.ergo:2093:44*/ p2_inl3 := se.Sel
-		/*line lint/graph.ergo:2093:1*/ {
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2093.11:31:15*/ p0_inl4 := p0_inl3.ids
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2093.11:31:15*/ _ = p0_inl4
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2093.11:31:35*/ p1_inl4 := int(p0_inl3.base[fIdx]) + dense__IDIndexMono_i1428406671(p2_inl3)
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2093.11:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl4, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2093.11:31:1*/ goto inl3
-		}
-	}
-	/*line lint/graph.ergo:2093:1*/ inl3:
-	/*line lint/graph.ergo:2093:1*/ {
-	}
-	/*line lint/graph.ergo:2094:1*/ u_1 := typed.K.U
-	/*line lint/graph.ergo:2094:1*/ ps_1 := typed.K.Ps
+	/*line lint/graph.ergo:2093:1*/ t := p.Tree
+	/*line lint/graph.ergo:2094:1*/ var selNode dense__ID[compiler_ssyntax__Node]
 	/*line lint/graph.ergo:2094:1*/ {
+		/*line lint/graph.ergo:2094:32*/ p1_inl0 := int(selRow)
 		/*line lint/graph.ergo:2094:1*/ {
-			/*line lint/graph.ergo:2094:1*/ var x compiler_scheck_sstore__XRef
-			/*line lint/graph.ergo:2094:1*/ {
-				/*line lint/graph.ergo:2094:1*/ p0_inl5 := u_1.ext
-				/*line lint/graph.ergo:2094:1*/ if int(pn.n) < len(p0_inl5.xs) {
-					/*line lint/graph.ergo:2094:1*/ x = p0_inl5.xs[int(pn.n)]
-					/*line lint/graph.ergo:2094:1*/ goto inl5
-				} else {
-					/*line lint/graph.ergo:2094:1*/ x = p0_inl5.zero
-					/*line lint/graph.ergo:2094:1*/ goto inl5
-				}
-			}
-			/*line lint/graph.ergo:2094:1*/ inl5:
-			/*line lint/graph.ergo:2094:1*/ {
-			}
-			/*line lint/graph.ergo:2094:1*/ if x != compiler_scheck_sbind__noXRef {
-				/*line lint/graph.ergo:2094:1*/ _ = compiler_scheck_sbind__Imported{Ref: x}
-				/*line lint/graph.ergo:2094:1*/ goto fuse2
-			}
-			/*line lint/graph.ergo:2094:1*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, pn))
-			/*line lint/graph.ergo:2094:1*/ switch w {
-			case 0:
-				/*line lint/graph.ergo:2094:1*/ _ = compiler_scheck_sbind__NotUse{}
-				/*line lint/graph.ergo:2094:1*/ goto fuse4
-			case 1:
-				/*line lint/graph.ergo:2094:1*/ _ = compiler_scheck_sbind__Outside{}
-				/*line lint/graph.ergo:2094:1*/ goto fuse3
-			}
-			/*line lint/graph.ergo:2094:1*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
-			/*line lint/graph.ergo:2094:1*/ goto fuse1
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2094.16:134:57*/ p0_inl1 := t.ids
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2094.16:134:57*/ _ = p0_inl1
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2094.16:134:44*/ selNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl0, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@2094.16:134:44*/ goto inl0
 		}
-		/*line lint/graph.ergo:2095:1*/ fuse1:
-		/*line lint/graph.ergo:2095:1*/ {
-			/*line lint/graph.ergo:2096:2*/ return
+	}
+	/*line lint/graph.ergo:2094:1*/ inl0:
+	/*line lint/graph.ergo:2094:1*/ {
+	}
+	/*line lint/graph.ergo:2095:1*/ var se compiler_ssyntax__SelectorExpr
+	/*line lint/graph.ergo:2095:1*/ {
+		/*line lint/graph.ergo:2095:32*/ p0_inl2 := t
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2095.11:25:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(selNode), "uint32", "readers.ergo:25:10")
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2095.11:26:1*/ a_inl2 := p0_inl2.a[int(i_inl2)]
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2095.11:27:1*/ b_inl2 := p0_inl2.b[int(i_inl2)]
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@2095.11:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl2.nid(a_inl2), Sel: p0_inl2.nid(b_inl2)}
+	}
+	/*line lint/graph.ergo:2096:1*/ var pn dense__ID[compiler_scheck_sstore__PNode]
+	/*line lint/graph.ergo:2096:1*/ {
+		/*line lint/graph.ergo:2096:31*/ p0_inl3 := typed.K.Ps
+		/*line lint/graph.ergo:2096:44*/ p2_inl3 := se.Sel
+		/*line lint/graph.ergo:2096:1*/ {
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2096.11:31:15*/ p0_inl4 := p0_inl3.ids
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2096.11:31:15*/ _ = p0_inl4
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2096.11:31:35*/ p1_inl4 := int(p0_inl3.base[fIdx]) + dense__IDIndexMono_i1428406671(p2_inl3)
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2096.11:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl4, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@2096.11:31:1*/ goto inl3
 		}
-		/*line lint/graph.ergo:2097:1*/ fuse2:
+	}
+	/*line lint/graph.ergo:2096:1*/ inl3:
+	/*line lint/graph.ergo:2096:1*/ {
+	}
+	/*line lint/graph.ergo:2097:1*/ u_1 := typed.K.U
+	/*line lint/graph.ergo:2097:1*/ ps_1 := typed.K.Ps
+	/*line lint/graph.ergo:2097:1*/ {
 		/*line lint/graph.ergo:2097:1*/ {
-			/*line lint/graph.ergo:2098:2*/ return
-		}
-		/*line lint/graph.ergo:2099:1*/ fuse3:
-		/*line lint/graph.ergo:2099:1*/ {
-			/*line lint/graph.ergo:2099:19*/ goto fuse5
-		}
-		/*line lint/graph.ergo:2100:1*/ fuse4:
-		/*line lint/graph.ergo:2100:1*/ {
-		}
-		/*line lint/graph.ergo:2101:1*/ fuse5:
-		/*line lint/graph.ergo:2101:1*/ {
-		}
-	}
-	/*line lint/graph.ergo:2102:1*/ xRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, se.X, 0)
-	/*line lint/graph.ergo:2103:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-	/*line lint/graph.ergo:2103:1*/ var n_2 option__None
-	/*line lint/graph.ergo:2103:1*/ {
-		/*line lint/graph.ergo:2103:25*/ p0_inl6 := xRes.t
-		/*line lint/graph.ergo:2103:7*/ if p0_inl6.n == uint32(0) {
-			/*line lint/graph.ergo:2103:7*/ {
-				/*line lint/graph.ergo:2103:7*/ n_2 = option__None{}
-				/*line lint/graph.ergo:2103:7*/ goto known1_1
-			}
-		}
-		/*line lint/graph.ergo:2103:7*/ {
-			/*line lint/graph.ergo:2103:7*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl6.n - uint32(1)}}
-			/*line lint/graph.ergo:2103:7*/ goto known1_0
-		}
-	}
-	/*line lint/graph.ergo:2103:7*/ known1_0:
-	/*line lint/graph.ergo:2103:7*/ {
-		/*line lint/graph.ergo:2103:1*/ xt := n_1.Value
-		/*line lint/graph.ergo:2105:2*/ p_1 := ctx.resolveNominalOwner(xRes.typed, xRes.uMod, xRes.uPath, xt)
-		/*line lint/graph.ergo:2105:2*/ ownerMod := p_1.F0
-		/*line lint/graph.ergo:2105:2*/ ownerPath := p_1.F1
-		/*line lint/graph.ergo:2105:2*/ ownerType := p_1.F2
-		/*line lint/graph.ergo:2105:2*/ okNom := p_1.F3
-		/*line lint/graph.ergo:2106:2*/ if okNom {
-			/*line lint/graph.ergo:2107:3*/ p_2 := b.resolveOwnerMember(pnodeNodes, ctx, ownerMod, ownerPath, ownerType, compiler_slint__NodeText(p, se.Sel))
-			/*line lint/graph.ergo:2107:3*/ to := p_2.F0
-			/*line lint/graph.ergo:2108:3*/ if to != uint32(4294967295) {
-				/*line lint/graph.ergo:2109:14*/ var how string
-				/*line lint/graph.ergo:2109:14*/ if isWrite {
-					/*line lint/graph.ergo:2109:27*/ how = "write"
+			/*line lint/graph.ergo:2097:1*/ var x compiler_scheck_sstore__XRef
+			/*line lint/graph.ergo:2097:1*/ {
+				/*line lint/graph.ergo:2097:1*/ p0_inl5 := u_1.ext
+				/*line lint/graph.ergo:2097:1*/ if int(pn.n) < len(p0_inl5.xs) {
+					/*line lint/graph.ergo:2097:1*/ x = p0_inl5.xs[int(pn.n)]
+					/*line lint/graph.ergo:2097:1*/ goto inl5
 				} else {
-					/*line lint/graph.ergo:2109:44*/ how = "read"
+					/*line lint/graph.ergo:2097:1*/ x = p0_inl5.zero
+					/*line lint/graph.ergo:2097:1*/ goto inl5
 				}
-				/*line lint/graph.ergo:2110:4*/ b.emitUse(from, to, how, fi.posAt(fileNode, p.NodePos(se.Sel)))
+			}
+			/*line lint/graph.ergo:2097:1*/ inl5:
+			/*line lint/graph.ergo:2097:1*/ {
+			}
+			/*line lint/graph.ergo:2097:1*/ if x != compiler_scheck_sbind__noXRef {
+				/*line lint/graph.ergo:2097:1*/ _ = compiler_scheck_sbind__Imported{Ref: x}
+				/*line lint/graph.ergo:2097:1*/ goto fuse2
+			}
+			/*line lint/graph.ergo:2097:1*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, pn))
+			/*line lint/graph.ergo:2097:1*/ switch w {
+			case 0:
+				/*line lint/graph.ergo:2097:1*/ _ = compiler_scheck_sbind__NotUse{}
+				/*line lint/graph.ergo:2097:1*/ goto fuse4
+			case 1:
+				/*line lint/graph.ergo:2097:1*/ _ = compiler_scheck_sbind__Outside{}
+				/*line lint/graph.ergo:2097:1*/ goto fuse3
+			}
+			/*line lint/graph.ergo:2097:1*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
+			/*line lint/graph.ergo:2097:1*/ goto fuse1
+		}
+		/*line lint/graph.ergo:2098:1*/ fuse1:
+		/*line lint/graph.ergo:2098:1*/ {
+			/*line lint/graph.ergo:2099:2*/ return
+		}
+		/*line lint/graph.ergo:2100:1*/ fuse2:
+		/*line lint/graph.ergo:2100:1*/ {
+			/*line lint/graph.ergo:2101:2*/ return
+		}
+		/*line lint/graph.ergo:2102:1*/ fuse3:
+		/*line lint/graph.ergo:2102:1*/ {
+			/*line lint/graph.ergo:2102:19*/ goto fuse5
+		}
+		/*line lint/graph.ergo:2103:1*/ fuse4:
+		/*line lint/graph.ergo:2103:1*/ {
+		}
+		/*line lint/graph.ergo:2104:1*/ fuse5:
+		/*line lint/graph.ergo:2104:1*/ {
+		}
+	}
+	/*line lint/graph.ergo:2105:1*/ xRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, se.X, 0)
+	/*line lint/graph.ergo:2106:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+	/*line lint/graph.ergo:2106:1*/ var n_2 option__None
+	/*line lint/graph.ergo:2106:1*/ {
+		/*line lint/graph.ergo:2106:25*/ p0_inl6 := xRes.t
+		/*line lint/graph.ergo:2106:7*/ if p0_inl6.n == uint32(0) {
+			/*line lint/graph.ergo:2106:7*/ {
+				/*line lint/graph.ergo:2106:7*/ n_2 = option__None{}
+				/*line lint/graph.ergo:2106:7*/ goto known1_1
+			}
+		}
+		/*line lint/graph.ergo:2106:7*/ {
+			/*line lint/graph.ergo:2106:7*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl6.n - uint32(1)}}
+			/*line lint/graph.ergo:2106:7*/ goto known1_0
+		}
+	}
+	/*line lint/graph.ergo:2106:7*/ known1_0:
+	/*line lint/graph.ergo:2106:7*/ {
+		/*line lint/graph.ergo:2106:1*/ xt := n_1.Value
+		/*line lint/graph.ergo:2108:2*/ p_1 := ctx.resolveNominalOwner(xRes.typed, xRes.uMod, xRes.uPath, xt)
+		/*line lint/graph.ergo:2108:2*/ ownerMod := p_1.F0
+		/*line lint/graph.ergo:2108:2*/ ownerPath := p_1.F1
+		/*line lint/graph.ergo:2108:2*/ ownerType := p_1.F2
+		/*line lint/graph.ergo:2108:2*/ okNom := p_1.F3
+		/*line lint/graph.ergo:2109:2*/ if okNom {
+			/*line lint/graph.ergo:2110:3*/ p_2 := b.resolveOwnerMember(pnodeNodes, ctx, ownerMod, ownerPath, ownerType, compiler_slint__NodeText(p, se.Sel))
+			/*line lint/graph.ergo:2110:3*/ to := p_2.F0
+			/*line lint/graph.ergo:2111:3*/ if to != uint32(4294967295) {
+				/*line lint/graph.ergo:2112:14*/ var how string
+				/*line lint/graph.ergo:2112:14*/ if isWrite {
+					/*line lint/graph.ergo:2112:27*/ how = "write"
+				} else {
+					/*line lint/graph.ergo:2112:44*/ how = "read"
+				}
+				/*line lint/graph.ergo:2113:4*/ b.emitUse(from, to, how, fi.posAt(fileNode, p.NodePos(se.Sel)))
 			}
 		}
 	}
-	/*line lint/graph.ergo:2114:1*/ goto known1_end
-	/*line lint/graph.ergo:2114:1*/ known1_1:
-	/*line lint/graph.ergo:2114:1*/ {
-		/*line lint/graph.ergo:2103:1*/ _ = n_2
+	/*line lint/graph.ergo:2117:1*/ goto known1_end
+	/*line lint/graph.ergo:2117:1*/ known1_1:
+	/*line lint/graph.ergo:2117:1*/ {
+		/*line lint/graph.ergo:2106:1*/ _ = n_2
 	}
-	/*line lint/graph.ergo:2114:1*/ goto known1_end
-	/*line lint/graph.ergo:2114:1*/ known1_end:
-	/*line lint/graph.ergo:2114:1*/ {
+	/*line lint/graph.ergo:2117:1*/ goto known1_end
+	/*line lint/graph.ergo:2117:1*/ known1_end:
+	/*line lint/graph.ergo:2117:1*/ {
 	}
 }
 
-//line lint/graph.ergo:2075
+//line lint/graph.ergo:2078
 
-//line lint/graph.ergo:1942:1
+//line lint/graph.ergo:1945:1
 func (ctx compiler_slint__edgeCtx) resolveExprType(typed compiler_scheck_sload__Typed, uIdx int, fIdx int, t compiler_ssyntax__Tree, node dense__ID[compiler_ssyntax__Node]) dense__Opt[compiler_scheck_sstore__TKey] {
-	/*line lint/graph.ergo:1943:1*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, "", "", node, 0).t
+	/*line lint/graph.ergo:1946:1*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, "", "", node, 0).t
 }
 
-//line lint/graph.ergo:1943
+//line lint/graph.ergo:1946
 
 //line lint/graph.ergo:284:1
 func (ctx compiler_slint__edgeCtx) resolveNominalOwner(typed compiler_scheck_sload__Typed, uMod string, uPath string, t dense__ID[compiler_scheck_sstore__TKey]) struct {
@@ -133842,31 +133842,31 @@ func (b *compiler_slint__graphBuilder) resolveOwnerMember(pnodeNodes *[][]uint32
 
 //line lint/graph.ergo:869
 
-//line lint/graph.ergo:2426:1
+//line lint/graph.ergo:2429:1
 func compiler_slint__edgeKindOrder(kind string) int {
-	/*line lint/graph.ergo:2427:1*/ v_1, ok := compiler_slint__edgeKindOrd[kind]
-	/*line lint/graph.ergo:2427:1*/ if ok {
-		/*line lint/graph.ergo:2428:1*/ v_2 := v_1
-		/*line lint/graph.ergo:2429:2*/ return v_2
+	/*line lint/graph.ergo:2430:1*/ v_1, ok := compiler_slint__edgeKindOrd[kind]
+	/*line lint/graph.ergo:2430:1*/ if ok {
+		/*line lint/graph.ergo:2431:1*/ v_2 := v_1
+		/*line lint/graph.ergo:2432:2*/ return v_2
 	} else {
-		/*line lint/graph.ergo:2431:2*/ return 99
+		/*line lint/graph.ergo:2434:2*/ return 99
 	}
 }
 
-//line lint/graph.ergo:2427
+//line lint/graph.ergo:2430
 
-//line lint/graph.ergo:2435:1
+//line lint/graph.ergo:2438:1
 func compiler_slint__siteKindOrder(how string) int {
-	/*line lint/graph.ergo:2436:1*/ v_1, ok := compiler_slint__siteKindOrd[how]
-	/*line lint/graph.ergo:2436:1*/ if ok {
-		/*line lint/graph.ergo:2437:1*/ v_2 := v_1
-		/*line lint/graph.ergo:2438:2*/ return v_2
+	/*line lint/graph.ergo:2439:1*/ v_1, ok := compiler_slint__siteKindOrd[how]
+	/*line lint/graph.ergo:2439:1*/ if ok {
+		/*line lint/graph.ergo:2440:1*/ v_2 := v_1
+		/*line lint/graph.ergo:2441:2*/ return v_2
 	} else {
-		/*line lint/graph.ergo:2440:2*/ return 99
+		/*line lint/graph.ergo:2443:2*/ return 99
 	}
 }
 
-//line lint/graph.ergo:2436
+//line lint/graph.ergo:2439
 
 //line lint/index.ergo:120:1
 func compiler_slint__LineCountOf(src string, lines compiler_ssyntax__Lines) int {
@@ -137269,19 +137269,19 @@ type compiler_scheck_sbind__Imported struct {
 //line check/bind/bodies.ergo:40:5
 var compiler_scheck_sbind__noXRef compiler_scheck_sstore__XRef = compiler_scheck_sstore__XRef{Import: uint32(0), Decl: uint32(0)}
 
-//line lint/graph.ergo:1070:1
+//line lint/graph.ergo:1073:1
 func compiler_slint__validTreeNode(p compiler_ssyntax__Parsed, node dense__ID[compiler_ssyntax__Node]) bool {
-	/*line lint/graph.ergo:1071:1*/ if p.Failed {
-		/*line lint/graph.ergo:1072:2*/ return false
+	/*line lint/graph.ergo:1074:1*/ if p.Failed {
+		/*line lint/graph.ergo:1075:2*/ return false
 	}
-	/*line lint/graph.ergo:1074:1*/ var idx int
-	/*line lint/graph.ergo:1074:1*/ {
-		/*line lint/graph.ergo:1074:11*/ idx = int(node.n)
+	/*line lint/graph.ergo:1077:1*/ var idx int
+	/*line lint/graph.ergo:1077:1*/ {
+		/*line lint/graph.ergo:1077:11*/ idx = int(node.n)
 	}
-	/*line lint/graph.ergo:1075:1*/ return idx >= 0 && idx < p.Tree.NumNodes()
+	/*line lint/graph.ergo:1078:1*/ return idx >= 0 && idx < p.Tree.NumNodes()
 }
 
-//line lint/graph.ergo:1071
+//line lint/graph.ergo:1074
 
 //line lint/rules_semantic.ergo:92:1
 func (inp compiler_slint__Input) CheckSelfAssignment(g compiler_slint__ProgramGraph, sev uint8, out *[]compiler_slint__Finding) {
@@ -161070,1014 +161070,1014 @@ func (b *compiler_slint__graphBuilder) ownAliasDecl(ctx compiler_slint__edgeCtx,
 
 //line lint/graph.ergo:900
 
-//line lint/graph.ergo:1950:1
+//line lint/graph.ergo:1953:1
 func compiler_slint__isLocalFn(typed compiler_scheck_sload__Typed, callee compiler_scheck_sexpr__Fn) bool {
-	/*line lint/graph.ergo:1951:1*/ if callee.File < 0 || callee.File >= len(typed.K.Parsed) {
-		/*line lint/graph.ergo:1952:2*/ return false
+	/*line lint/graph.ergo:1954:1*/ if callee.File < 0 || callee.File >= len(typed.K.Parsed) {
+		/*line lint/graph.ergo:1955:2*/ return false
 	}
-	/*line lint/graph.ergo:1954:1*/ p := typed.K.Parsed[callee.File]
-	/*line lint/graph.ergo:1955:1*/ if !compiler_slint__validTreeNode(p, callee.Decl) || !compiler_slint__validTreeNode(p, callee.Name) {
-		/*line lint/graph.ergo:1956:2*/ return false
-	}
-	/*line lint/graph.ergo:1958:1*/ if p.Tree.KindOf(callee.Decl) != uint8(7) {
+	/*line lint/graph.ergo:1957:1*/ p := typed.K.Parsed[callee.File]
+	/*line lint/graph.ergo:1958:1*/ if !compiler_slint__validTreeNode(p, callee.Decl) || !compiler_slint__validTreeNode(p, callee.Name) {
 		/*line lint/graph.ergo:1959:2*/ return false
 	}
-	/*line lint/graph.ergo:1961:1*/ var declPN dense__ID[compiler_scheck_sstore__PNode]
-	/*line lint/graph.ergo:1961:1*/ {
-		/*line lint/graph.ergo:1961:35*/ p0_inl0 := typed.K.Ps
-		/*line lint/graph.ergo:1961:46*/ p1_inl0 := callee.File
-		/*line lint/graph.ergo:1961:59*/ p2_inl0 := callee.Name
-		/*line lint/graph.ergo:1961:1*/ {
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1961.15:31:15*/ p0_inl1 := p0_inl0.ids
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1961.15:31:15*/ _ = p0_inl1
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1961.15:31:35*/ p1_inl1 := int(p0_inl0.base[p1_inl0]) + dense__IDIndexMono_i1428406671(p2_inl0)
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1961.15:31:1*/ declPN = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1961.15:31:1*/ goto inl0
+	/*line lint/graph.ergo:1961:1*/ if p.Tree.KindOf(callee.Decl) != uint8(7) {
+		/*line lint/graph.ergo:1962:2*/ return false
+	}
+	/*line lint/graph.ergo:1964:1*/ var declPN dense__ID[compiler_scheck_sstore__PNode]
+	/*line lint/graph.ergo:1964:1*/ {
+		/*line lint/graph.ergo:1964:35*/ p0_inl0 := typed.K.Ps
+		/*line lint/graph.ergo:1964:46*/ p1_inl0 := callee.File
+		/*line lint/graph.ergo:1964:59*/ p2_inl0 := callee.Name
+		/*line lint/graph.ergo:1964:1*/ {
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1964.15:31:15*/ p0_inl1 := p0_inl0.ids
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1964.15:31:15*/ _ = p0_inl1
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1964.15:31:35*/ p1_inl1 := int(p0_inl0.base[p1_inl0]) + dense__IDIndexMono_i1428406671(p2_inl0)
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1964.15:31:1*/ declPN = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1964.15:31:1*/ goto inl0
 		}
 	}
-	/*line lint/graph.ergo:1961:1*/ inl0:
-	/*line lint/graph.ergo:1961:1*/ {
+	/*line lint/graph.ergo:1964:1*/ inl0:
+	/*line lint/graph.ergo:1964:1*/ {
 	}
-	/*line lint/graph.ergo:1962:1*/ var fi int
-	/*line lint/graph.ergo:1962:1*/ {
-		/*line lint/graph.ergo:1962:26*/ p0_inl2 := typed.K
-		/*line lint/graph.ergo:1962:1*/ if dense__ColInMono_i3801827304(p0_inl2.fnBy, declPN) {
-			/*line lint/graph.ergo:1962:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1962.11:869:86*/ p0_inl3 := p0_inl2.fnBy
-				/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1962.11:869:75*/ fi = p0_inl3.xs[int(declPN.n)]
-				/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1962.11:869:75*/ goto inl2
+	/*line lint/graph.ergo:1965:1*/ var fi int
+	/*line lint/graph.ergo:1965:1*/ {
+		/*line lint/graph.ergo:1965:26*/ p0_inl2 := typed.K
+		/*line lint/graph.ergo:1965:1*/ if dense__ColInMono_i3801827304(p0_inl2.fnBy, declPN) {
+			/*line lint/graph.ergo:1965:1*/ {
+				/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1965.11:869:86*/ p0_inl3 := p0_inl2.fnBy
+				/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1965.11:869:75*/ fi = p0_inl3.xs[int(declPN.n)]
+				/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1965.11:869:75*/ goto inl2
 			}
 		} else {
-			/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1962.11:869:105*/ fi = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1962.11:869:105*/ goto inl2
+			/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1965.11:869:105*/ fi = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1965.11:869:105*/ goto inl2
 		}
 	}
-	/*line lint/graph.ergo:1962:1*/ inl2:
-	/*line lint/graph.ergo:1962:1*/ {
+	/*line lint/graph.ergo:1965:1*/ inl2:
+	/*line lint/graph.ergo:1965:1*/ {
 	}
-	/*line lint/graph.ergo:1963:1*/ if fi < 0 || fi >= len(typed.K.Fns) {
-		/*line lint/graph.ergo:1964:2*/ return false
+	/*line lint/graph.ergo:1966:1*/ if fi < 0 || fi >= len(typed.K.Fns) {
+		/*line lint/graph.ergo:1967:2*/ return false
 	}
-	/*line lint/graph.ergo:1966:1*/ f := typed.K.Fns[fi]
-	/*line lint/graph.ergo:1967:1*/ return f.File == callee.File && f.Decl == callee.Decl && f.Name == callee.Name && f.Sig == callee.Sig
+	/*line lint/graph.ergo:1969:1*/ f := typed.K.Fns[fi]
+	/*line lint/graph.ergo:1970:1*/ return f.File == callee.File && f.Decl == callee.Decl && f.Name == callee.Name && f.Sig == callee.Sig
 }
 
-//line lint/graph.ergo:1951
+//line lint/graph.ergo:1954
 
-//line lint/graph.ergo:1701:1
+//line lint/graph.ergo:1704:1
 func (ctx compiler_slint__edgeCtx) resolveExprTypeEx(typed compiler_scheck_sload__Typed, uIdx int, fIdx int, uMod string, uPath string, node dense__ID[compiler_ssyntax__Node], depth int) compiler_slint__exprTypeRes {
-	/*line lint/graph.ergo:1702:1*/ var direct dense__Opt[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1702:1*/ {
-		/*line lint/graph.ergo:1702:35*/ p1_inl0 := typed
-		/*line lint/graph.ergo:1702:1*/ if fIdx < 0 || fIdx >= len(p1_inl0.K.Parsed) || !compiler_slint__validTreeNode(p1_inl0.K.Parsed[fIdx], node) {
-			/*line lint/graph.ergo:1702:1*/ {
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1080:9*/ direct = dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1080:9*/ goto inl0
+	/*line lint/graph.ergo:1705:1*/ var direct dense__Opt[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1705:1*/ {
+		/*line lint/graph.ergo:1705:35*/ p1_inl0 := typed
+		/*line lint/graph.ergo:1705:1*/ if fIdx < 0 || fIdx >= len(p1_inl0.K.Parsed) || !compiler_slint__validTreeNode(p1_inl0.K.Parsed[fIdx], node) {
+			/*line lint/graph.ergo:1705:1*/ {
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1083:9*/ direct = dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1083:9*/ goto inl0
 			}
 		}
-		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1082:1*/ var pn_inl0 dense__ID[compiler_scheck_sstore__PNode]
-		/*line lint/graph.ergo:1702:1*/ {
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1082:31*/ p0_inl2 := p1_inl0.K.Ps
-			/*line lint/graph.ergo:1702:1*/ {
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1702.15>lint/graph.ergo@1082.11:31:15*/ p0_inl3 := p0_inl2.ids
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1702.15>lint/graph.ergo@1082.11:31:15*/ _ = p0_inl3
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1702.15>lint/graph.ergo@1082.11:31:35*/ p1_inl3 := int(p0_inl2.base[fIdx]) + dense__IDIndexMono_i1428406671(node)
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1702.15>lint/graph.ergo@1082.11:31:1*/ pn_inl0 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl3, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1702.15>lint/graph.ergo@1082.11:31:1*/ goto inl2
+		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1085:1*/ var pn_inl0 dense__ID[compiler_scheck_sstore__PNode]
+		/*line lint/graph.ergo:1705:1*/ {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1085:31*/ p0_inl2 := p1_inl0.K.Ps
+			/*line lint/graph.ergo:1705:1*/ {
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1705.15>lint/graph.ergo@1085.11:31:15*/ p0_inl3 := p0_inl2.ids
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1705.15>lint/graph.ergo@1085.11:31:15*/ _ = p0_inl3
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1705.15>lint/graph.ergo@1085.11:31:35*/ p1_inl3 := int(p0_inl2.base[fIdx]) + dense__IDIndexMono_i1428406671(node)
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1705.15>lint/graph.ergo@1085.11:31:1*/ pn_inl0 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl3, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1705.15>lint/graph.ergo@1085.11:31:1*/ goto inl2
 			}
 		}
-		/*line lint/graph.ergo:1702:1*/ inl2:
-		/*line lint/graph.ergo:1702:1*/ {
+		/*line lint/graph.ergo:1705:1*/ inl2:
+		/*line lint/graph.ergo:1705:1*/ {
 		}
-		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1083:1*/ var pi_inl0 int
-		/*line lint/graph.ergo:1702:1*/ {
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1083:10*/ pi_inl0 = int(pn_inl0.n)
+		/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1086:1*/ var pi_inl0 int
+		/*line lint/graph.ergo:1705:1*/ {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1086:10*/ pi_inl0 = int(pn_inl0.n)
 		}
-		/*line lint/graph.ergo:1702:1*/ if pi_inl0 >= 0 && pi_inl0 < len(ctx.pnodeTypes[uIdx]) {
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1085:2*/ direct_inl0 := ctx.pnodeTypes[uIdx][pi_inl0]
-			/*line lint/graph.ergo:1702:1*/ {
-				/*line lint/graph.ergo:1702:1*/ {
-					/*line lint/graph.ergo:1702:1*/ if direct_inl0.n == uint32(0) {
-						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1086:2*/ _ = option__None{}
-						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1086:2*/ goto fuse2_inl0
+		/*line lint/graph.ergo:1705:1*/ if pi_inl0 >= 0 && pi_inl0 < len(ctx.pnodeTypes[uIdx]) {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1088:2*/ direct_inl0 := ctx.pnodeTypes[uIdx][pi_inl0]
+			/*line lint/graph.ergo:1705:1*/ {
+				/*line lint/graph.ergo:1705:1*/ {
+					/*line lint/graph.ergo:1705:1*/ if direct_inl0.n == uint32(0) {
+						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1089:2*/ _ = option__None{}
+						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1089:2*/ goto fuse2_inl0
 					}
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1086:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: direct_inl0.n - uint32(1)}}
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1086:2*/ goto fuse1_inl0
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1089:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: direct_inl0.n - uint32(1)}}
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1089:2*/ goto fuse1_inl0
 				}
-				/*line lint/graph.ergo:1702:1*/ fuse1_inl0:
-				/*line lint/graph.ergo:1702:1*/ {
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1088:3*/ direct = direct_inl0
-					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1088:3*/ goto inl0
+				/*line lint/graph.ergo:1705:1*/ fuse1_inl0:
+				/*line lint/graph.ergo:1705:1*/ {
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1091:3*/ direct = direct_inl0
+					/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1091:3*/ goto inl0
 				}
-				/*line lint/graph.ergo:1702:1*/ fuse2_inl0:
-				/*line lint/graph.ergo:1702:1*/ {
+				/*line lint/graph.ergo:1705:1*/ fuse2_inl0:
+				/*line lint/graph.ergo:1705:1*/ {
 				}
 			}
 		}
-		/*line lint/graph.ergo:1702:1*/ {
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1092:1*/ direct = dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1702.15:1092:1*/ goto inl0
+		/*line lint/graph.ergo:1705:1*/ {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1095:1*/ direct = dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1705.15:1095:1*/ goto inl0
 		}
 	}
-	/*line lint/graph.ergo:1702:1*/ inl0:
-	/*line lint/graph.ergo:1702:1*/ {
+	/*line lint/graph.ergo:1705:1*/ inl0:
+	/*line lint/graph.ergo:1705:1*/ {
 	}
-	/*line lint/graph.ergo:1703:1*/ {
-		/*line lint/graph.ergo:1703:1*/ {
-			/*line lint/graph.ergo:1703:1*/ if direct.n == uint32(0) {
-				/*line lint/graph.ergo:1703:1*/ _ = option__None{}
-				/*line lint/graph.ergo:1703:1*/ goto fuse2
-			}
-			/*line lint/graph.ergo:1703:1*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: direct.n - uint32(1)}}
-			/*line lint/graph.ergo:1703:1*/ goto fuse1
-		}
-		/*line lint/graph.ergo:1704:1*/ fuse1:
-		/*line lint/graph.ergo:1704:1*/ {
-			/*line lint/graph.ergo:1705:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: direct}
-		}
-		/*line lint/graph.ergo:1706:1*/ fuse2:
+	/*line lint/graph.ergo:1706:1*/ {
 		/*line lint/graph.ergo:1706:1*/ {
+			/*line lint/graph.ergo:1706:1*/ if direct.n == uint32(0) {
+				/*line lint/graph.ergo:1706:1*/ _ = option__None{}
+				/*line lint/graph.ergo:1706:1*/ goto fuse2
+			}
+			/*line lint/graph.ergo:1706:1*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: direct.n - uint32(1)}}
+			/*line lint/graph.ergo:1706:1*/ goto fuse1
+		}
+		/*line lint/graph.ergo:1707:1*/ fuse1:
+		/*line lint/graph.ergo:1707:1*/ {
+			/*line lint/graph.ergo:1708:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: direct}
+		}
+		/*line lint/graph.ergo:1709:1*/ fuse2:
+		/*line lint/graph.ergo:1709:1*/ {
 		}
 	}
-	/*line lint/graph.ergo:1708:1*/ if depth >= 12 || fIdx < 0 || fIdx >= len(typed.K.Parsed) || !compiler_slint__validTreeNode(typed.K.Parsed[fIdx], node) {
-		/*line lint/graph.ergo:1709:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1711:1*/ if depth >= 12 || fIdx < 0 || fIdx >= len(typed.K.Parsed) || !compiler_slint__validTreeNode(typed.K.Parsed[fIdx], node) {
+		/*line lint/graph.ergo:1712:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1711:1*/ p := typed.K.Parsed[fIdx]
-	/*line lint/graph.ergo:1712:1*/ t := p.Tree
-	/*line lint/graph.ergo:1713:1*/ var k uint8
-	/*line lint/graph.ergo:1713:1*/ {
-		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1713.10:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(node)]
+	/*line lint/graph.ergo:1714:1*/ p := typed.K.Parsed[fIdx]
+	/*line lint/graph.ergo:1715:1*/ t := p.Tree
+	/*line lint/graph.ergo:1716:1*/ var k uint8
+	/*line lint/graph.ergo:1716:1*/ {
+		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1716.10:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(node)]
 	}
-	/*line lint/graph.ergo:1714:1*/ if k == uint8(29) {
-		/*line lint/graph.ergo:1715:2*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.ParenExprOf(node).X, depth+1)
+	/*line lint/graph.ergo:1717:1*/ if k == uint8(29) {
+		/*line lint/graph.ergo:1718:2*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.ParenExprOf(node).X, depth+1)
 	}
-	/*line lint/graph.ergo:1717:1*/ if k == uint8(38) {
-		/*line lint/graph.ergo:1718:2*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.TryExprOf(node).X, depth+1)
+	/*line lint/graph.ergo:1720:1*/ if k == uint8(38) {
+		/*line lint/graph.ergo:1721:2*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.TryExprOf(node).X, depth+1)
 	}
-	/*line lint/graph.ergo:1720:1*/ if k == uint8(36) {
-		/*line lint/graph.ergo:1721:2*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.UnaryExprOf(node).X, depth+1)
+	/*line lint/graph.ergo:1723:1*/ if k == uint8(36) {
+		/*line lint/graph.ergo:1724:2*/ return ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.UnaryExprOf(node).X, depth+1)
 	}
-	/*line lint/graph.ergo:1723:1*/ if k == uint8(34) {
-		/*line lint/graph.ergo:1724:2*/ var pi int
-		/*line lint/graph.ergo:1724:2*/ {
-			/*line lint/graph.ergo:1724:23*/ p0_inl7 := typed.K.Ps.PNodeOf(fIdx, node)
-			/*line lint/graph.ergo:1724:11*/ pi = int(p0_inl7.n)
+	/*line lint/graph.ergo:1726:1*/ if k == uint8(34) {
+		/*line lint/graph.ergo:1727:2*/ var pi int
+		/*line lint/graph.ergo:1727:2*/ {
+			/*line lint/graph.ergo:1727:23*/ p0_inl7 := typed.K.Ps.PNodeOf(fIdx, node)
+			/*line lint/graph.ergo:1727:11*/ pi = int(p0_inl7.n)
 		}
-		/*line lint/graph.ergo:1725:2*/ if pi >= 0 && pi < len(ctx.pnodeCalls[uIdx]) {
-			/*line lint/graph.ergo:1726:3*/ cIdx := ctx.pnodeCalls[uIdx][pi]
-			/*line lint/graph.ergo:1727:3*/ if cIdx >= 0 && cIdx < len(typed.T.Calls) {
-				/*line lint/graph.ergo:1728:4*/ sig := typed.T.Calls[cIdx].Callee.Sig
-				/*line lint/graph.ergo:1729:4*/ if typed.S.KindOfType(sig) == 13 {
-					/*line lint/graph.ergo:1730:5*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
-					/*line lint/graph.ergo:1730:5*/ {
-						/*line lint/graph.ergo:1730:38*/ p0_inl8 := typed.S
-						/*line lint/graph.ergo:1730:5*/ if int(p0_inl8.pool.Key(sig).k) == 16 {
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1730.16:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1730.16:63:2*/ goto inl8
+		/*line lint/graph.ergo:1728:2*/ if pi >= 0 && pi < len(ctx.pnodeCalls[uIdx]) {
+			/*line lint/graph.ergo:1729:3*/ cIdx := ctx.pnodeCalls[uIdx][pi]
+			/*line lint/graph.ergo:1730:3*/ if cIdx >= 0 && cIdx < len(typed.T.Calls) {
+				/*line lint/graph.ergo:1731:4*/ sig := typed.T.Calls[cIdx].Callee.Sig
+				/*line lint/graph.ergo:1732:4*/ if typed.S.KindOfType(sig) == 13 {
+					/*line lint/graph.ergo:1733:5*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
+					/*line lint/graph.ergo:1733:5*/ {
+						/*line lint/graph.ergo:1733:38*/ p0_inl8 := typed.S
+						/*line lint/graph.ergo:1733:5*/ if int(p0_inl8.pool.Key(sig).k) == 16 {
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1733.16:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1733.16:63:2*/ goto inl8
 						}
-						/*line lint/graph.ergo:1730:5*/ {
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1730.16:65:12*/ p0_inl9 := p0_inl8.pool
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl9 compiler_scheck_sstore__TKey
-							/*line lint/graph.ergo:1730:5*/ {
-								/*line lint/graph.ergo:1730:5*/ {
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl11 := p0_inl9.keys
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl9 = p0_inl11.rows[int(sig.n)]
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl10
+						/*line lint/graph.ergo:1733:5*/ {
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1733.16:65:12*/ p0_inl9 := p0_inl8.pool
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl9 compiler_scheck_sstore__TKey
+							/*line lint/graph.ergo:1733:5*/ {
+								/*line lint/graph.ergo:1733:5*/ {
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl11 := p0_inl9.keys
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl9 = p0_inl11.rows[int(sig.n)]
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl10
 								}
 							}
-							/*line lint/graph.ergo:1730:5*/ inl10:
-							/*line lint/graph.ergo:1730:5*/ {
+							/*line lint/graph.ergo:1733:5*/ inl10:
+							/*line lint/graph.ergo:1733:5*/ {
 							}
-							/*line lint/graph.ergo:1730:5*/ if int(k_inl9.k) == 1 || int(k_inl9.k) == 2 || int(k_inl9.k) == 3 {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2:245:2*/ goto inl8
+							/*line lint/graph.ergo:1733:5*/ if int(k_inl9.k) == 1 || int(k_inl9.k) == 2 || int(k_inl9.k) == 3 {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2:245:2*/ goto inl8
 							}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2:247:1*/ start_inl9 := int(p0_inl9.starts[int(k_inl9.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl9.extra[start_inl9 : start_inl9+int(k_inl9.b)]
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1730.16>check/store/types_api.ergo@65.2:248:1*/ goto inl8
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2:247:1*/ start_inl9 := int(p0_inl9.starts[int(k_inl9.a)])
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl9.extra[start_inl9 : start_inl9+int(k_inl9.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1733.16>check/store/types_api.ergo@65.2:248:1*/ goto inl8
 						}
 					}
-					/*line lint/graph.ergo:1730:5*/ inl8:
-					/*line lint/graph.ergo:1730:5*/ {
+					/*line lint/graph.ergo:1733:5*/ inl8:
+					/*line lint/graph.ergo:1733:5*/ {
 					}
-					/*line lint/graph.ergo:1731:5*/ if len(ops) >= 3 {
-						/*line lint/graph.ergo:1732:6*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__IDOptOfMono_i4128569600(ops[len(ops)-3])}
+					/*line lint/graph.ergo:1734:5*/ if len(ops) >= 3 {
+						/*line lint/graph.ergo:1735:6*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__IDOptOfMono_i4128569600(ops[len(ops)-3])}
 					}
 				}
 			}
 		}
-		/*line lint/graph.ergo:1737:2*/ var ce compiler_ssyntax__CallExpr
-		/*line lint/graph.ergo:1737:2*/ {
-			/*line lint/graph.ergo:1737:29*/ p0_inl12 := t
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1737.12:33:1*/ i_inl12 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(node), "uint32", "readers.ergo:33:10")
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1737.12:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl12.nid(p0_inl12.fixed(i_inl12, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl12.fixed(i_inl12, 5, 1)), Args: p0_inl12.listAt(i_inl12, 0, p0_inl12.items(i_inl12, 5)), Rparen: compiler_ssyntax__otok(p0_inl12.fixed(i_inl12, 5, 2)), Trailing: p0_inl12.onid(p0_inl12.fixed(i_inl12, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl12.fixed(i_inl12, 5, 4))}
+		/*line lint/graph.ergo:1740:2*/ var ce compiler_ssyntax__CallExpr
+		/*line lint/graph.ergo:1740:2*/ {
+			/*line lint/graph.ergo:1740:29*/ p0_inl12 := t
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1740.12:33:1*/ i_inl12 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(node), "uint32", "readers.ergo:33:10")
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1740.12:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl12.nid(p0_inl12.fixed(i_inl12, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl12.fixed(i_inl12, 5, 1)), Args: p0_inl12.listAt(i_inl12, 0, p0_inl12.items(i_inl12, 5)), Rparen: compiler_ssyntax__otok(p0_inl12.fixed(i_inl12, 5, 2)), Trailing: p0_inl12.onid(p0_inl12.fixed(i_inl12, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl12.fixed(i_inl12, 5, 4))}
 		}
-		/*line lint/graph.ergo:1738:2*/ fRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, ce.Fun, depth+1)
-		/*line lint/graph.ergo:1739:2*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-		/*line lint/graph.ergo:1739:2*/ var n_2 option__None
-		/*line lint/graph.ergo:1739:2*/ {
-			/*line lint/graph.ergo:1739:26*/ p0_inl13 := fRes.t
-			/*line lint/graph.ergo:1739:8*/ if p0_inl13.n == uint32(0) {
-				/*line lint/graph.ergo:1739:8*/ {
-					/*line lint/graph.ergo:1739:8*/ n_2 = option__None{}
-					/*line lint/graph.ergo:1739:8*/ goto known1_1
+		/*line lint/graph.ergo:1741:2*/ fRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, ce.Fun, depth+1)
+		/*line lint/graph.ergo:1742:2*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+		/*line lint/graph.ergo:1742:2*/ var n_2 option__None
+		/*line lint/graph.ergo:1742:2*/ {
+			/*line lint/graph.ergo:1742:26*/ p0_inl13 := fRes.t
+			/*line lint/graph.ergo:1742:8*/ if p0_inl13.n == uint32(0) {
+				/*line lint/graph.ergo:1742:8*/ {
+					/*line lint/graph.ergo:1742:8*/ n_2 = option__None{}
+					/*line lint/graph.ergo:1742:8*/ goto known1_1
 				}
 			}
-			/*line lint/graph.ergo:1739:8*/ {
-				/*line lint/graph.ergo:1739:8*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl13.n - uint32(1)}}
-				/*line lint/graph.ergo:1739:8*/ goto known1_0
+			/*line lint/graph.ergo:1742:8*/ {
+				/*line lint/graph.ergo:1742:8*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl13.n - uint32(1)}}
+				/*line lint/graph.ergo:1742:8*/ goto known1_0
 			}
 		}
-		/*line lint/graph.ergo:1739:8*/ known1_0:
-		/*line lint/graph.ergo:1739:8*/ {
-			/*line lint/graph.ergo:1739:2*/ ft := n_1.Value
-			/*line lint/graph.ergo:1741:3*/ if fRes.typed.S.KindOfType(ft) == 13 {
-				/*line lint/graph.ergo:1742:4*/ var ops_1 []dense__ID[compiler_scheck_sstore__TKey]
-				/*line lint/graph.ergo:1742:4*/ {
-					/*line lint/graph.ergo:1742:42*/ p0_inl14 := fRes.typed.S
-					/*line lint/graph.ergo:1742:4*/ if int(p0_inl14.pool.Key(ft).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1742.15:63:2*/ ops_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1742.15:63:2*/ goto inl14
+		/*line lint/graph.ergo:1742:8*/ known1_0:
+		/*line lint/graph.ergo:1742:8*/ {
+			/*line lint/graph.ergo:1742:2*/ ft := n_1.Value
+			/*line lint/graph.ergo:1744:3*/ if fRes.typed.S.KindOfType(ft) == 13 {
+				/*line lint/graph.ergo:1745:4*/ var ops_1 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line lint/graph.ergo:1745:4*/ {
+					/*line lint/graph.ergo:1745:42*/ p0_inl14 := fRes.typed.S
+					/*line lint/graph.ergo:1745:4*/ if int(p0_inl14.pool.Key(ft).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1745.15:63:2*/ ops_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1745.15:63:2*/ goto inl14
 					}
-					/*line lint/graph.ergo:1742:4*/ {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1742.15:65:12*/ p0_inl15 := p0_inl14.pool
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl15 compiler_scheck_sstore__TKey
-						/*line lint/graph.ergo:1742:4*/ {
-							/*line lint/graph.ergo:1742:4*/ {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl17 := p0_inl15.keys
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl15 = p0_inl17.rows[int(ft.n)]
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl16
+					/*line lint/graph.ergo:1745:4*/ {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1745.15:65:12*/ p0_inl15 := p0_inl14.pool
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl15 compiler_scheck_sstore__TKey
+						/*line lint/graph.ergo:1745:4*/ {
+							/*line lint/graph.ergo:1745:4*/ {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl17 := p0_inl15.keys
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl15 = p0_inl17.rows[int(ft.n)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl16
 							}
 						}
-						/*line lint/graph.ergo:1742:4*/ inl16:
-						/*line lint/graph.ergo:1742:4*/ {
+						/*line lint/graph.ergo:1745:4*/ inl16:
+						/*line lint/graph.ergo:1745:4*/ {
 						}
-						/*line lint/graph.ergo:1742:4*/ if int(k_inl15.k) == 1 || int(k_inl15.k) == 2 || int(k_inl15.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2:245:2*/ ops_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2:245:2*/ goto inl14
+						/*line lint/graph.ergo:1745:4*/ if int(k_inl15.k) == 1 || int(k_inl15.k) == 2 || int(k_inl15.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2:245:2*/ ops_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2:245:2*/ goto inl14
 						}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2:247:1*/ start_inl15 := int(p0_inl15.starts[int(k_inl15.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl15.extra[start_inl15 : start_inl15+int(k_inl15.b)]
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1742.15>check/store/types_api.ergo@65.2:248:1*/ goto inl14
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2:247:1*/ start_inl15 := int(p0_inl15.starts[int(k_inl15.a)])
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl15.extra[start_inl15 : start_inl15+int(k_inl15.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1745.15>check/store/types_api.ergo@65.2:248:1*/ goto inl14
 					}
 				}
-				/*line lint/graph.ergo:1742:4*/ inl14:
-				/*line lint/graph.ergo:1742:4*/ {
+				/*line lint/graph.ergo:1745:4*/ inl14:
+				/*line lint/graph.ergo:1745:4*/ {
 				}
-				/*line lint/graph.ergo:1743:4*/ if len(ops_1) >= 3 {
-					/*line lint/graph.ergo:1744:5*/ return compiler_slint__exprTypeRes{typed: fRes.typed, uMod: fRes.uMod, uPath: fRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_1[len(ops_1)-3])}
+				/*line lint/graph.ergo:1746:4*/ if len(ops_1) >= 3 {
+					/*line lint/graph.ergo:1747:5*/ return compiler_slint__exprTypeRes{typed: fRes.typed, uMod: fRes.uMod, uPath: fRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_1[len(ops_1)-3])}
 				}
 			}
 		}
-		/*line lint/graph.ergo:1748:2*/ goto known1_end
-		/*line lint/graph.ergo:1748:2*/ known1_1:
-		/*line lint/graph.ergo:1748:2*/ {
-			/*line lint/graph.ergo:1739:2*/ _ = n_2
+		/*line lint/graph.ergo:1751:2*/ goto known1_end
+		/*line lint/graph.ergo:1751:2*/ known1_1:
+		/*line lint/graph.ergo:1751:2*/ {
+			/*line lint/graph.ergo:1742:2*/ _ = n_2
 		}
-		/*line lint/graph.ergo:1748:2*/ goto known1_end
-		/*line lint/graph.ergo:1748:2*/ known1_end:
-		/*line lint/graph.ergo:1748:2*/ {
+		/*line lint/graph.ergo:1751:2*/ goto known1_end
+		/*line lint/graph.ergo:1751:2*/ known1_end:
+		/*line lint/graph.ergo:1751:2*/ {
 		}
-		/*line lint/graph.ergo:1749:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+		/*line lint/graph.ergo:1752:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1751:1*/ if k == uint8(31) {
-		/*line lint/graph.ergo:1752:2*/ var ie compiler_ssyntax__IndexExpr
-		/*line lint/graph.ergo:1752:2*/ {
-			/*line lint/graph.ergo:1752:30*/ p0_inl18 := t
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1752.12:264:1*/ i_inl18 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(node), "uint32", "readers.ergo:264:10")
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1752.12:265:1*/ tok_inl18 := p0_inl18.tok[int(i_inl18)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1752.12:266:1*/ ie = compiler_ssyntax__IndexExpr{X: p0_inl18.nid(p0_inl18.fixed(i_inl18, 2, 0)), Lbrack: int(tok_inl18), Indices: p0_inl18.listAt(i_inl18, 0, p0_inl18.items(i_inl18, 2)), Rbrack: int(p0_inl18.fixed(i_inl18, 2, 1))}
+	/*line lint/graph.ergo:1754:1*/ if k == uint8(31) {
+		/*line lint/graph.ergo:1755:2*/ var ie compiler_ssyntax__IndexExpr
+		/*line lint/graph.ergo:1755:2*/ {
+			/*line lint/graph.ergo:1755:30*/ p0_inl18 := t
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1755.12:264:1*/ i_inl18 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(node), "uint32", "readers.ergo:264:10")
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1755.12:265:1*/ tok_inl18 := p0_inl18.tok[int(i_inl18)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1755.12:266:1*/ ie = compiler_ssyntax__IndexExpr{X: p0_inl18.nid(p0_inl18.fixed(i_inl18, 2, 0)), Lbrack: int(tok_inl18), Indices: p0_inl18.listAt(i_inl18, 0, p0_inl18.items(i_inl18, 2)), Rbrack: int(p0_inl18.fixed(i_inl18, 2, 1))}
 		}
-		/*line lint/graph.ergo:1753:2*/ xRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, ie.X, depth+1)
-		/*line lint/graph.ergo:1754:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-		/*line lint/graph.ergo:1754:2*/ var n_1_2 option__None
-		/*line lint/graph.ergo:1754:2*/ {
-			/*line lint/graph.ergo:1754:26*/ p0_inl19 := xRes.t
-			/*line lint/graph.ergo:1754:8*/ if p0_inl19.n == uint32(0) {
-				/*line lint/graph.ergo:1754:8*/ {
-					/*line lint/graph.ergo:1754:8*/ n_1_2 = option__None{}
-					/*line lint/graph.ergo:1754:8*/ goto known2_1
+		/*line lint/graph.ergo:1756:2*/ xRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, ie.X, depth+1)
+		/*line lint/graph.ergo:1757:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+		/*line lint/graph.ergo:1757:2*/ var n_1_2 option__None
+		/*line lint/graph.ergo:1757:2*/ {
+			/*line lint/graph.ergo:1757:26*/ p0_inl19 := xRes.t
+			/*line lint/graph.ergo:1757:8*/ if p0_inl19.n == uint32(0) {
+				/*line lint/graph.ergo:1757:8*/ {
+					/*line lint/graph.ergo:1757:8*/ n_1_2 = option__None{}
+					/*line lint/graph.ergo:1757:8*/ goto known2_1
 				}
 			}
-			/*line lint/graph.ergo:1754:8*/ {
-				/*line lint/graph.ergo:1754:8*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl19.n - uint32(1)}}
-				/*line lint/graph.ergo:1754:8*/ goto known2_0
+			/*line lint/graph.ergo:1757:8*/ {
+				/*line lint/graph.ergo:1757:8*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl19.n - uint32(1)}}
+				/*line lint/graph.ergo:1757:8*/ goto known2_0
 			}
 		}
-		/*line lint/graph.ergo:1754:8*/ known2_0:
-		/*line lint/graph.ergo:1754:8*/ {
-			/*line lint/graph.ergo:1754:2*/ xt := n_1_1.Value
-			/*line lint/graph.ergo:1756:3*/ cur := compiler_slint__unwrapPtrOwnType(xRes.typed.S, xt)
-			/*line lint/graph.ergo:1757:3*/ var xk int
-			/*line lint/graph.ergo:1757:3*/ {
-				/*line lint/graph.ergo:1757:40*/ p0_inl20 := xRes.typed.S
-				/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1757.13:53:49*/ xk = int(p0_inl20.pool.Key(cur).k)
+		/*line lint/graph.ergo:1757:8*/ known2_0:
+		/*line lint/graph.ergo:1757:8*/ {
+			/*line lint/graph.ergo:1757:2*/ xt := n_1_1.Value
+			/*line lint/graph.ergo:1759:3*/ cur := compiler_slint__unwrapPtrOwnType(xRes.typed.S, xt)
+			/*line lint/graph.ergo:1760:3*/ var xk int
+			/*line lint/graph.ergo:1760:3*/ {
+				/*line lint/graph.ergo:1760:40*/ p0_inl20 := xRes.typed.S
+				/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1760.13:53:49*/ xk = int(p0_inl20.pool.Key(cur).k)
 			}
-			/*line lint/graph.ergo:1758:3*/ if xk == 4 || xk == 15 {
-				/*line lint/graph.ergo:1759:4*/ var ops_2 []dense__ID[compiler_scheck_sstore__TKey]
-				/*line lint/graph.ergo:1759:4*/ {
-					/*line lint/graph.ergo:1759:42*/ p0_inl21 := xRes.typed.S
-					/*line lint/graph.ergo:1759:4*/ if int(p0_inl21.pool.Key(cur).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1759.15:63:2*/ ops_2 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1759.15:63:2*/ goto inl21
+			/*line lint/graph.ergo:1761:3*/ if xk == 4 || xk == 15 {
+				/*line lint/graph.ergo:1762:4*/ var ops_2 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line lint/graph.ergo:1762:4*/ {
+					/*line lint/graph.ergo:1762:42*/ p0_inl21 := xRes.typed.S
+					/*line lint/graph.ergo:1762:4*/ if int(p0_inl21.pool.Key(cur).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1762.15:63:2*/ ops_2 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1762.15:63:2*/ goto inl21
 					}
-					/*line lint/graph.ergo:1759:4*/ {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1759.15:65:12*/ p0_inl22 := p0_inl21.pool
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl22 compiler_scheck_sstore__TKey
-						/*line lint/graph.ergo:1759:4*/ {
-							/*line lint/graph.ergo:1759:4*/ {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl24 := p0_inl22.keys
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl22 = p0_inl24.rows[int(cur.n)]
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl23
+					/*line lint/graph.ergo:1762:4*/ {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1762.15:65:12*/ p0_inl22 := p0_inl21.pool
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl22 compiler_scheck_sstore__TKey
+						/*line lint/graph.ergo:1762:4*/ {
+							/*line lint/graph.ergo:1762:4*/ {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl24 := p0_inl22.keys
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl22 = p0_inl24.rows[int(cur.n)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl23
 							}
 						}
-						/*line lint/graph.ergo:1759:4*/ inl23:
-						/*line lint/graph.ergo:1759:4*/ {
+						/*line lint/graph.ergo:1762:4*/ inl23:
+						/*line lint/graph.ergo:1762:4*/ {
 						}
-						/*line lint/graph.ergo:1759:4*/ if int(k_inl22.k) == 1 || int(k_inl22.k) == 2 || int(k_inl22.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2:245:2*/ ops_2 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2:245:2*/ goto inl21
+						/*line lint/graph.ergo:1762:4*/ if int(k_inl22.k) == 1 || int(k_inl22.k) == 2 || int(k_inl22.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2:245:2*/ ops_2 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2:245:2*/ goto inl21
 						}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2:247:1*/ start_inl22 := int(p0_inl22.starts[int(k_inl22.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2:248:1*/ ops_2 = p0_inl22.extra[start_inl22 : start_inl22+int(k_inl22.b)]
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1759.15>check/store/types_api.ergo@65.2:248:1*/ goto inl21
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2:247:1*/ start_inl22 := int(p0_inl22.starts[int(k_inl22.a)])
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2:248:1*/ ops_2 = p0_inl22.extra[start_inl22 : start_inl22+int(k_inl22.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1762.15>check/store/types_api.ergo@65.2:248:1*/ goto inl21
 					}
 				}
-				/*line lint/graph.ergo:1759:4*/ inl21:
-				/*line lint/graph.ergo:1759:4*/ {
+				/*line lint/graph.ergo:1762:4*/ inl21:
+				/*line lint/graph.ergo:1762:4*/ {
 				}
-				/*line lint/graph.ergo:1760:4*/ if len(ops_2) > 0 && xRes.typed.S.KindOfType(ops_2[0]) != 3 {
-					/*line lint/graph.ergo:1761:5*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_2[0])}
+				/*line lint/graph.ergo:1763:4*/ if len(ops_2) > 0 && xRes.typed.S.KindOfType(ops_2[0]) != 3 {
+					/*line lint/graph.ergo:1764:5*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_2[0])}
 				}
 			}
-			/*line lint/graph.ergo:1764:3*/ if xk == 5 {
-				/*line lint/graph.ergo:1765:4*/ var ops_3 []dense__ID[compiler_scheck_sstore__TKey]
-				/*line lint/graph.ergo:1765:4*/ {
-					/*line lint/graph.ergo:1765:42*/ p0_inl25 := xRes.typed.S
-					/*line lint/graph.ergo:1765:4*/ if int(p0_inl25.pool.Key(cur).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1765.15:63:2*/ ops_3 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1765.15:63:2*/ goto inl25
+			/*line lint/graph.ergo:1767:3*/ if xk == 5 {
+				/*line lint/graph.ergo:1768:4*/ var ops_3 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line lint/graph.ergo:1768:4*/ {
+					/*line lint/graph.ergo:1768:42*/ p0_inl25 := xRes.typed.S
+					/*line lint/graph.ergo:1768:4*/ if int(p0_inl25.pool.Key(cur).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1768.15:63:2*/ ops_3 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1768.15:63:2*/ goto inl25
 					}
-					/*line lint/graph.ergo:1765:4*/ {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1765.15:65:12*/ p0_inl26 := p0_inl25.pool
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl26 compiler_scheck_sstore__TKey
-						/*line lint/graph.ergo:1765:4*/ {
-							/*line lint/graph.ergo:1765:4*/ {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl28 := p0_inl26.keys
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl26 = p0_inl28.rows[int(cur.n)]
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl27
+					/*line lint/graph.ergo:1768:4*/ {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1768.15:65:12*/ p0_inl26 := p0_inl25.pool
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl26 compiler_scheck_sstore__TKey
+						/*line lint/graph.ergo:1768:4*/ {
+							/*line lint/graph.ergo:1768:4*/ {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl28 := p0_inl26.keys
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl26 = p0_inl28.rows[int(cur.n)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl27
 							}
 						}
-						/*line lint/graph.ergo:1765:4*/ inl27:
-						/*line lint/graph.ergo:1765:4*/ {
+						/*line lint/graph.ergo:1768:4*/ inl27:
+						/*line lint/graph.ergo:1768:4*/ {
 						}
-						/*line lint/graph.ergo:1765:4*/ if int(k_inl26.k) == 1 || int(k_inl26.k) == 2 || int(k_inl26.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2:245:2*/ ops_3 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2:245:2*/ goto inl25
+						/*line lint/graph.ergo:1768:4*/ if int(k_inl26.k) == 1 || int(k_inl26.k) == 2 || int(k_inl26.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2:245:2*/ ops_3 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2:245:2*/ goto inl25
 						}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2:248:1*/ ops_3 = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1765.15>check/store/types_api.ergo@65.2:248:1*/ goto inl25
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2:248:1*/ ops_3 = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1768.15>check/store/types_api.ergo@65.2:248:1*/ goto inl25
 					}
 				}
-				/*line lint/graph.ergo:1765:4*/ inl25:
-				/*line lint/graph.ergo:1765:4*/ {
+				/*line lint/graph.ergo:1768:4*/ inl25:
+				/*line lint/graph.ergo:1768:4*/ {
 				}
-				/*line lint/graph.ergo:1766:4*/ if len(ops_3) > 1 && xRes.typed.S.KindOfType(ops_3[1]) != 3 {
-					/*line lint/graph.ergo:1767:5*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_3[1])}
+				/*line lint/graph.ergo:1769:4*/ if len(ops_3) > 1 && xRes.typed.S.KindOfType(ops_3[1]) != 3 {
+					/*line lint/graph.ergo:1770:5*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_3[1])}
 				}
 			}
 		}
-		/*line lint/graph.ergo:1771:2*/ goto known2_end
-		/*line lint/graph.ergo:1771:2*/ known2_1:
-		/*line lint/graph.ergo:1771:2*/ {
-			/*line lint/graph.ergo:1754:2*/ _ = n_1_2
+		/*line lint/graph.ergo:1774:2*/ goto known2_end
+		/*line lint/graph.ergo:1774:2*/ known2_1:
+		/*line lint/graph.ergo:1774:2*/ {
+			/*line lint/graph.ergo:1757:2*/ _ = n_1_2
 		}
-		/*line lint/graph.ergo:1771:2*/ goto known2_end
-		/*line lint/graph.ergo:1771:2*/ known2_end:
-		/*line lint/graph.ergo:1771:2*/ {
+		/*line lint/graph.ergo:1774:2*/ goto known2_end
+		/*line lint/graph.ergo:1774:2*/ known2_end:
+		/*line lint/graph.ergo:1774:2*/ {
 		}
-		/*line lint/graph.ergo:1772:2*/ if t.KindOf(ie.X) == uint8(34) {
-			/*line lint/graph.ergo:1773:3*/ return ctx.resolveGenericCallSliceElem(typed, uIdx, fIdx, uMod, uPath, ie.X, depth+1)
+		/*line lint/graph.ergo:1775:2*/ if t.KindOf(ie.X) == uint8(34) {
+			/*line lint/graph.ergo:1776:3*/ return ctx.resolveGenericCallSliceElem(typed, uIdx, fIdx, uMod, uPath, ie.X, depth+1)
 		}
-		/*line lint/graph.ergo:1775:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+		/*line lint/graph.ergo:1778:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1777:1*/ if k == uint8(30) {
-		/*line lint/graph.ergo:1778:2*/ var se compiler_ssyntax__SelectorExpr
-		/*line lint/graph.ergo:1778:2*/ {
-			/*line lint/graph.ergo:1778:33*/ p0_inl29 := t
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1778.12:25:1*/ i_inl29 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(node), "uint32", "readers.ergo:25:10")
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1778.12:26:1*/ a_inl29 := p0_inl29.a[int(i_inl29)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1778.12:27:1*/ b_inl29 := p0_inl29.b[int(i_inl29)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1778.12:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl29.nid(a_inl29), Sel: p0_inl29.nid(b_inl29)}
-		}
-		/*line lint/graph.ergo:1779:2*/ var selName string
-		/*line lint/graph.ergo:1779:2*/ {
-			/*line lint/graph.ergo:1779:25*/ p0_inl30 := p
-			/*line lint/graph.ergo:1779:31*/ p1_inl30 := se.Sel
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:101:1*/ src_inl30 := p0_inl30.SourceOf()
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:102:1*/ var at_inl30 int
-			/*line lint/graph.ergo:1779:2*/ {
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:102:25*/ p0_inl31 := p0_inl30
-				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1779.17>lint/index.ergo@102.11:61:48*/ at_inl30 = p0_inl31.Tree.posOf(p0_inl31.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl30), "uint32", "access.ergo:61:78"))
-			}
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:103:1*/ var end_inl30 int
-			/*line lint/graph.ergo:1779:2*/ {
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:103:26*/ p0_inl32 := p0_inl30
-				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1779.17>lint/index.ergo@103.12:63:48*/ end_inl30 = p0_inl32.Tree.endOf(p0_inl32.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl30), "uint32", "access.ergo:63:78"))
-			}
-			/*line lint/graph.ergo:1779:2*/ if at_inl30 < 0 || end_inl30 < at_inl30 || end_inl30 > len(src_inl30) {
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:105:2*/ selName = ""
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:105:2*/ goto inl30
-			}
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1779.17:107:1*/ selName = src_inl30[at_inl30:end_inl30]
-		}
-		/*line lint/graph.ergo:1779:2*/ inl30:
-		/*line lint/graph.ergo:1779:2*/ {
-		}
-		/*line lint/graph.ergo:1780:2*/ xRes_1 := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, se.X, depth+1)
-		/*line lint/graph.ergo:1781:2*/ var n_2_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-		/*line lint/graph.ergo:1781:2*/ var n_2_2 option__None
+	/*line lint/graph.ergo:1780:1*/ if k == uint8(30) {
+		/*line lint/graph.ergo:1781:2*/ var se compiler_ssyntax__SelectorExpr
 		/*line lint/graph.ergo:1781:2*/ {
-			/*line lint/graph.ergo:1781:26*/ p0_inl33 := xRes_1.t
-			/*line lint/graph.ergo:1781:8*/ if p0_inl33.n == uint32(0) {
-				/*line lint/graph.ergo:1781:8*/ {
-					/*line lint/graph.ergo:1781:8*/ n_2_2 = option__None{}
-					/*line lint/graph.ergo:1781:8*/ goto known3_1
+			/*line lint/graph.ergo:1781:33*/ p0_inl29 := t
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1781.12:25:1*/ i_inl29 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(node), "uint32", "readers.ergo:25:10")
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1781.12:26:1*/ a_inl29 := p0_inl29.a[int(i_inl29)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1781.12:27:1*/ b_inl29 := p0_inl29.b[int(i_inl29)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1781.12:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl29.nid(a_inl29), Sel: p0_inl29.nid(b_inl29)}
+		}
+		/*line lint/graph.ergo:1782:2*/ var selName string
+		/*line lint/graph.ergo:1782:2*/ {
+			/*line lint/graph.ergo:1782:25*/ p0_inl30 := p
+			/*line lint/graph.ergo:1782:31*/ p1_inl30 := se.Sel
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:101:1*/ src_inl30 := p0_inl30.SourceOf()
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:102:1*/ var at_inl30 int
+			/*line lint/graph.ergo:1782:2*/ {
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:102:25*/ p0_inl31 := p0_inl30
+				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1782.17>lint/index.ergo@102.11:61:48*/ at_inl30 = p0_inl31.Tree.posOf(p0_inl31.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl30), "uint32", "access.ergo:61:78"))
+			}
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:103:1*/ var end_inl30 int
+			/*line lint/graph.ergo:1782:2*/ {
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:103:26*/ p0_inl32 := p0_inl30
+				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1782.17>lint/index.ergo@103.12:63:48*/ end_inl30 = p0_inl32.Tree.endOf(p0_inl32.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl30), "uint32", "access.ergo:63:78"))
+			}
+			/*line lint/graph.ergo:1782:2*/ if at_inl30 < 0 || end_inl30 < at_inl30 || end_inl30 > len(src_inl30) {
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:105:2*/ selName = ""
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:105:2*/ goto inl30
+			}
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1782.17:107:1*/ selName = src_inl30[at_inl30:end_inl30]
+		}
+		/*line lint/graph.ergo:1782:2*/ inl30:
+		/*line lint/graph.ergo:1782:2*/ {
+		}
+		/*line lint/graph.ergo:1783:2*/ xRes_1 := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, se.X, depth+1)
+		/*line lint/graph.ergo:1784:2*/ var n_2_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+		/*line lint/graph.ergo:1784:2*/ var n_2_2 option__None
+		/*line lint/graph.ergo:1784:2*/ {
+			/*line lint/graph.ergo:1784:26*/ p0_inl33 := xRes_1.t
+			/*line lint/graph.ergo:1784:8*/ if p0_inl33.n == uint32(0) {
+				/*line lint/graph.ergo:1784:8*/ {
+					/*line lint/graph.ergo:1784:8*/ n_2_2 = option__None{}
+					/*line lint/graph.ergo:1784:8*/ goto known3_1
 				}
 			}
-			/*line lint/graph.ergo:1781:8*/ {
-				/*line lint/graph.ergo:1781:8*/ n_2_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl33.n - uint32(1)}}
-				/*line lint/graph.ergo:1781:8*/ goto known3_0
+			/*line lint/graph.ergo:1784:8*/ {
+				/*line lint/graph.ergo:1784:8*/ n_2_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl33.n - uint32(1)}}
+				/*line lint/graph.ergo:1784:8*/ goto known3_0
 			}
 		}
-		/*line lint/graph.ergo:1781:8*/ known3_0:
-		/*line lint/graph.ergo:1781:8*/ {
-			/*line lint/graph.ergo:1781:2*/ xt_1 := n_2_1.Value
-			/*line lint/graph.ergo:1783:3*/ fRes_1 := ctx.lookupStructFieldType(xRes_1, xt_1, selName)
-			/*line lint/graph.ergo:1784:3*/ if dense__OptUnpackMono_i4128569600(fRes_1.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-				/*line lint/graph.ergo:1785:4*/ return fRes_1
+		/*line lint/graph.ergo:1784:8*/ known3_0:
+		/*line lint/graph.ergo:1784:8*/ {
+			/*line lint/graph.ergo:1784:2*/ xt_1 := n_2_1.Value
+			/*line lint/graph.ergo:1786:3*/ fRes_1 := ctx.lookupStructFieldType(xRes_1, xt_1, selName)
+			/*line lint/graph.ergo:1787:3*/ if dense__OptUnpackMono_i4128569600(fRes_1.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+				/*line lint/graph.ergo:1788:4*/ return fRes_1
 			}
 		}
-		/*line lint/graph.ergo:1788:2*/ goto known3_end
-		/*line lint/graph.ergo:1788:2*/ known3_1:
-		/*line lint/graph.ergo:1788:2*/ {
-			/*line lint/graph.ergo:1781:2*/ _ = n_2_2
+		/*line lint/graph.ergo:1791:2*/ goto known3_end
+		/*line lint/graph.ergo:1791:2*/ known3_1:
+		/*line lint/graph.ergo:1791:2*/ {
+			/*line lint/graph.ergo:1784:2*/ _ = n_2_2
 		}
-		/*line lint/graph.ergo:1788:2*/ goto known3_end
-		/*line lint/graph.ergo:1788:2*/ known3_end:
-		/*line lint/graph.ergo:1788:2*/ {
+		/*line lint/graph.ergo:1791:2*/ goto known3_end
+		/*line lint/graph.ergo:1791:2*/ known3_end:
+		/*line lint/graph.ergo:1791:2*/ {
 		}
-		/*line lint/graph.ergo:1789:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+		/*line lint/graph.ergo:1792:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1791:1*/ if k == uint8(24) {
-		/*line lint/graph.ergo:1792:2*/ var pn dense__ID[compiler_scheck_sstore__PNode]
-		/*line lint/graph.ergo:1792:2*/ {
-			/*line lint/graph.ergo:1792:32*/ p0_inl34 := typed.K.Ps
-			/*line lint/graph.ergo:1792:2*/ {
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1792.12:31:15*/ p0_inl35 := p0_inl34.ids
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1792.12:31:15*/ _ = p0_inl35
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1792.12:31:35*/ p1_inl35 := int(p0_inl34.base[fIdx]) + dense__IDIndexMono_i1428406671(node)
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1792.12:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl35, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1792.12:31:1*/ goto inl34
+	/*line lint/graph.ergo:1794:1*/ if k == uint8(24) {
+		/*line lint/graph.ergo:1795:2*/ var pn dense__ID[compiler_scheck_sstore__PNode]
+		/*line lint/graph.ergo:1795:2*/ {
+			/*line lint/graph.ergo:1795:32*/ p0_inl34 := typed.K.Ps
+			/*line lint/graph.ergo:1795:2*/ {
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1795.12:31:15*/ p0_inl35 := p0_inl34.ids
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1795.12:31:15*/ _ = p0_inl35
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1795.12:31:35*/ p1_inl35 := int(p0_inl34.base[fIdx]) + dense__IDIndexMono_i1428406671(node)
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1795.12:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl35, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1795.12:31:1*/ goto inl34
 			}
 		}
-		/*line lint/graph.ergo:1792:2*/ inl34:
-		/*line lint/graph.ergo:1792:2*/ {
+		/*line lint/graph.ergo:1795:2*/ inl34:
+		/*line lint/graph.ergo:1795:2*/ {
 		}
-		/*line lint/graph.ergo:1793:2*/ u_1 := typed.K.U
-		/*line lint/graph.ergo:1793:2*/ ps_1 := typed.K.Ps
-		/*line lint/graph.ergo:1793:2*/ {
-			/*line lint/graph.ergo:1793:2*/ var dec_1 compiler_scheck_sbind__Declared
-			/*line lint/graph.ergo:1793:2*/ {
-				/*line lint/graph.ergo:1793:2*/ var x compiler_scheck_sstore__XRef
-				/*line lint/graph.ergo:1793:2*/ {
-					/*line lint/graph.ergo:1793:2*/ p0_inl36 := u_1.ext
-					/*line lint/graph.ergo:1793:2*/ if int(pn.n) < len(p0_inl36.xs) {
-						/*line lint/graph.ergo:1793:2*/ x = p0_inl36.xs[int(pn.n)]
-						/*line lint/graph.ergo:1793:2*/ goto inl36
+		/*line lint/graph.ergo:1796:2*/ u_1 := typed.K.U
+		/*line lint/graph.ergo:1796:2*/ ps_1 := typed.K.Ps
+		/*line lint/graph.ergo:1796:2*/ {
+			/*line lint/graph.ergo:1796:2*/ var dec_1 compiler_scheck_sbind__Declared
+			/*line lint/graph.ergo:1796:2*/ {
+				/*line lint/graph.ergo:1796:2*/ var x compiler_scheck_sstore__XRef
+				/*line lint/graph.ergo:1796:2*/ {
+					/*line lint/graph.ergo:1796:2*/ p0_inl36 := u_1.ext
+					/*line lint/graph.ergo:1796:2*/ if int(pn.n) < len(p0_inl36.xs) {
+						/*line lint/graph.ergo:1796:2*/ x = p0_inl36.xs[int(pn.n)]
+						/*line lint/graph.ergo:1796:2*/ goto inl36
 					} else {
-						/*line lint/graph.ergo:1793:2*/ x = p0_inl36.zero
-						/*line lint/graph.ergo:1793:2*/ goto inl36
+						/*line lint/graph.ergo:1796:2*/ x = p0_inl36.zero
+						/*line lint/graph.ergo:1796:2*/ goto inl36
 					}
 				}
-				/*line lint/graph.ergo:1793:2*/ inl36:
-				/*line lint/graph.ergo:1793:2*/ {
+				/*line lint/graph.ergo:1796:2*/ inl36:
+				/*line lint/graph.ergo:1796:2*/ {
 				}
-				/*line lint/graph.ergo:1793:2*/ if x != compiler_scheck_sbind__noXRef {
-					/*line lint/graph.ergo:1793:2*/ _ = compiler_scheck_sbind__Imported{Ref: x}
-					/*line lint/graph.ergo:1793:2*/ goto fuse5
+				/*line lint/graph.ergo:1796:2*/ if x != compiler_scheck_sbind__noXRef {
+					/*line lint/graph.ergo:1796:2*/ _ = compiler_scheck_sbind__Imported{Ref: x}
+					/*line lint/graph.ergo:1796:2*/ goto fuse5
 				}
-				/*line lint/graph.ergo:1793:2*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, pn))
-				/*line lint/graph.ergo:1793:2*/ switch w {
+				/*line lint/graph.ergo:1796:2*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, pn))
+				/*line lint/graph.ergo:1796:2*/ switch w {
 				case 0:
-					/*line lint/graph.ergo:1793:2*/ _ = compiler_scheck_sbind__NotUse{}
-					/*line lint/graph.ergo:1793:2*/ goto fuse5
+					/*line lint/graph.ergo:1796:2*/ _ = compiler_scheck_sbind__NotUse{}
+					/*line lint/graph.ergo:1796:2*/ goto fuse5
 				case 1:
-					/*line lint/graph.ergo:1793:2*/ _ = compiler_scheck_sbind__Outside{}
-					/*line lint/graph.ergo:1793:2*/ goto fuse5
+					/*line lint/graph.ergo:1796:2*/ _ = compiler_scheck_sbind__Outside{}
+					/*line lint/graph.ergo:1796:2*/ goto fuse5
 				}
-				/*line lint/graph.ergo:1793:2*/ dec_1 = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
-				/*line lint/graph.ergo:1793:2*/ goto fuse4
+				/*line lint/graph.ergo:1796:2*/ dec_1 = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
+				/*line lint/graph.ergo:1796:2*/ goto fuse4
 			}
-			/*line lint/graph.ergo:1794:2*/ fuse4:
-			/*line lint/graph.ergo:1794:2*/ {
-				/*line lint/graph.ergo:1795:3*/ var di int
-				/*line lint/graph.ergo:1795:3*/ {
-					/*line lint/graph.ergo:1795:28*/ p0_inl37 := dec_1.At
-					/*line lint/graph.ergo:1795:12*/ di = int(p0_inl37.n)
+			/*line lint/graph.ergo:1797:2*/ fuse4:
+			/*line lint/graph.ergo:1797:2*/ {
+				/*line lint/graph.ergo:1798:3*/ var di int
+				/*line lint/graph.ergo:1798:3*/ {
+					/*line lint/graph.ergo:1798:28*/ p0_inl37 := dec_1.At
+					/*line lint/graph.ergo:1798:12*/ di = int(p0_inl37.n)
 				}
-				/*line lint/graph.ergo:1796:3*/ if di >= 0 && di < len(ctx.pnodeTypes[uIdx]) {
-					/*line lint/graph.ergo:1797:4*/ o_1 := ctx.pnodeTypes[uIdx][di]
-					/*line lint/graph.ergo:1797:4*/ {
-						/*line lint/graph.ergo:1797:4*/ {
-							/*line lint/graph.ergo:1797:4*/ if o_1.n == uint32(0) {
-								/*line lint/graph.ergo:1797:4*/ _ = option__None{}
-								/*line lint/graph.ergo:1797:4*/ goto fuse8
-							}
-							/*line lint/graph.ergo:1797:4*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1.n - uint32(1)}}
-							/*line lint/graph.ergo:1797:4*/ goto fuse7
-						}
-						/*line lint/graph.ergo:1798:4*/ fuse7:
-						/*line lint/graph.ergo:1798:4*/ {
-							/*line lint/graph.ergo:1799:5*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: ctx.pnodeTypes[uIdx][di]}
-						}
-						/*line lint/graph.ergo:1800:4*/ fuse8:
+				/*line lint/graph.ergo:1799:3*/ if di >= 0 && di < len(ctx.pnodeTypes[uIdx]) {
+					/*line lint/graph.ergo:1800:4*/ o_1 := ctx.pnodeTypes[uIdx][di]
+					/*line lint/graph.ergo:1800:4*/ {
 						/*line lint/graph.ergo:1800:4*/ {
+							/*line lint/graph.ergo:1800:4*/ if o_1.n == uint32(0) {
+								/*line lint/graph.ergo:1800:4*/ _ = option__None{}
+								/*line lint/graph.ergo:1800:4*/ goto fuse8
+							}
+							/*line lint/graph.ergo:1800:4*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1.n - uint32(1)}}
+							/*line lint/graph.ergo:1800:4*/ goto fuse7
+						}
+						/*line lint/graph.ergo:1801:4*/ fuse7:
+						/*line lint/graph.ergo:1801:4*/ {
+							/*line lint/graph.ergo:1802:5*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: ctx.pnodeTypes[uIdx][di]}
+						}
+						/*line lint/graph.ergo:1803:4*/ fuse8:
+						/*line lint/graph.ergo:1803:4*/ {
 						}
 					}
 				}
-				/*line lint/graph.ergo:1803:3*/ var s49 option__Option[dense__ID[compiler_scheck_sstore__PNode]]
-				/*line lint/graph.ergo:1803:3*/ {
-					/*line lint/graph.ergo:1803:22*/ p0_inl38 := typed.K.Ps.ParentOf(dec_1.At)
-					/*line lint/graph.ergo:1803:9*/ if p0_inl38.n == uint32(0) {
-						/*line lint/graph.ergo:1803:9*/ s49 = option__Option[dense__ID[compiler_scheck_sstore__PNode]]{}.of1(option__None{})
-						/*line lint/graph.ergo:1803:9*/ goto inl38
+				/*line lint/graph.ergo:1806:3*/ var s49 option__Option[dense__ID[compiler_scheck_sstore__PNode]]
+				/*line lint/graph.ergo:1806:3*/ {
+					/*line lint/graph.ergo:1806:22*/ p0_inl38 := typed.K.Ps.ParentOf(dec_1.At)
+					/*line lint/graph.ergo:1806:9*/ if p0_inl38.n == uint32(0) {
+						/*line lint/graph.ergo:1806:9*/ s49 = option__Option[dense__ID[compiler_scheck_sstore__PNode]]{}.of1(option__None{})
+						/*line lint/graph.ergo:1806:9*/ goto inl38
 					}
-					/*line lint/graph.ergo:1803:9*/ s49 = option__Option[dense__ID[compiler_scheck_sstore__PNode]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl38.n - uint32(1)}})
+					/*line lint/graph.ergo:1806:9*/ s49 = option__Option[dense__ID[compiler_scheck_sstore__PNode]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl38.n - uint32(1)}})
 				}
-				/*line lint/graph.ergo:1803:9*/ inl38:
-				/*line lint/graph.ergo:1803:9*/ {
+				/*line lint/graph.ergo:1806:9*/ inl38:
+				/*line lint/graph.ergo:1806:9*/ {
 				}
-				/*line lint/graph.ergo:1803:9*/ switch s49.tag {
+				/*line lint/graph.ergo:1806:9*/ switch s49.tag {
 				case uint8(0):
-					/*line lint/graph.ergo:1803:3*/ n_3_1 := s49.as0()
-					/*line lint/graph.ergo:1803:3*/ parPN := n_3_1.Value
-					/*line lint/graph.ergo:1805:4*/ p_1 := typed.K.Ps.RowOf(parPN)
-					/*line lint/graph.ergo:1805:4*/ parFile := p_1.F0
-					/*line lint/graph.ergo:1805:4*/ parRow := p_1.F1
-					/*line lint/graph.ergo:1806:4*/ p_2 := typed.K.Ps.RowOf(dec_1.At)
-					/*line lint/graph.ergo:1806:4*/ decFile := p_2.F0
-					/*line lint/graph.ergo:1806:4*/ decRow := p_2.F1
-					/*line lint/graph.ergo:1807:4*/ if parFile >= 0 && parFile < len(typed.K.Parsed) && !typed.K.Parsed[parFile].Failed && decFile >= 0 && decFile < len(typed.K.Parsed) && !typed.K.Parsed[decFile].Failed {
-						/*line lint/graph.ergo:1808:5*/ pt := typed.K.Parsed[parFile].Tree
-						/*line lint/graph.ergo:1809:5*/ var parNode dense__ID[compiler_ssyntax__Node]
-						/*line lint/graph.ergo:1809:5*/ {
-							/*line lint/graph.ergo:1809:5*/ {
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1809.20:134:57*/ p0_inl40 := pt.ids
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1809.20:134:57*/ _ = p0_inl40
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1809.20:134:44*/ parNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](parRow, "uint32", "std/dense/dense.ergo:388:50")}
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1809.20:134:44*/ goto inl39
+					/*line lint/graph.ergo:1806:3*/ n_3_1 := s49.as0()
+					/*line lint/graph.ergo:1806:3*/ parPN := n_3_1.Value
+					/*line lint/graph.ergo:1808:4*/ p_1 := typed.K.Ps.RowOf(parPN)
+					/*line lint/graph.ergo:1808:4*/ parFile := p_1.F0
+					/*line lint/graph.ergo:1808:4*/ parRow := p_1.F1
+					/*line lint/graph.ergo:1809:4*/ p_2 := typed.K.Ps.RowOf(dec_1.At)
+					/*line lint/graph.ergo:1809:4*/ decFile := p_2.F0
+					/*line lint/graph.ergo:1809:4*/ decRow := p_2.F1
+					/*line lint/graph.ergo:1810:4*/ if parFile >= 0 && parFile < len(typed.K.Parsed) && !typed.K.Parsed[parFile].Failed && decFile >= 0 && decFile < len(typed.K.Parsed) && !typed.K.Parsed[decFile].Failed {
+						/*line lint/graph.ergo:1811:5*/ pt := typed.K.Parsed[parFile].Tree
+						/*line lint/graph.ergo:1812:5*/ var parNode dense__ID[compiler_ssyntax__Node]
+						/*line lint/graph.ergo:1812:5*/ {
+							/*line lint/graph.ergo:1812:5*/ {
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1812.20:134:57*/ p0_inl40 := pt.ids
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1812.20:134:57*/ _ = p0_inl40
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1812.20:134:44*/ parNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](parRow, "uint32", "std/dense/dense.ergo:388:50")}
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1812.20:134:44*/ goto inl39
 							}
 						}
-						/*line lint/graph.ergo:1809:5*/ inl39:
-						/*line lint/graph.ergo:1809:5*/ {
+						/*line lint/graph.ergo:1812:5*/ inl39:
+						/*line lint/graph.ergo:1812:5*/ {
 						}
-						/*line lint/graph.ergo:1810:5*/ var decNode dense__ID[compiler_ssyntax__Node]
-						/*line lint/graph.ergo:1810:5*/ {
-							/*line lint/graph.ergo:1810:57*/ p0_inl41 := typed.K.Parsed[decFile].Tree
-							/*line lint/graph.ergo:1810:5*/ {
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1810.20:134:57*/ p0_inl42 := p0_inl41.ids
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1810.20:134:57*/ _ = p0_inl42
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1810.20:134:44*/ decNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](decRow, "uint32", "std/dense/dense.ergo:388:50")}
-								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1810.20:134:44*/ goto inl41
+						/*line lint/graph.ergo:1813:5*/ var decNode dense__ID[compiler_ssyntax__Node]
+						/*line lint/graph.ergo:1813:5*/ {
+							/*line lint/graph.ergo:1813:57*/ p0_inl41 := typed.K.Parsed[decFile].Tree
+							/*line lint/graph.ergo:1813:5*/ {
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1813.20:134:57*/ p0_inl42 := p0_inl41.ids
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1813.20:134:57*/ _ = p0_inl42
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1813.20:134:44*/ decNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](decRow, "uint32", "std/dense/dense.ergo:388:50")}
+								/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1813.20:134:44*/ goto inl41
 							}
 						}
-						/*line lint/graph.ergo:1810:5*/ inl41:
-						/*line lint/graph.ergo:1810:5*/ {
+						/*line lint/graph.ergo:1813:5*/ inl41:
+						/*line lint/graph.ergo:1813:5*/ {
 						}
-						/*line lint/graph.ergo:1811:5*/ var parKind uint8
-						/*line lint/graph.ergo:1811:5*/ {
-							/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1811.20:140:47*/ parKind = pt.kind[dense__IDIndexMono_i1428406671(parNode)]
+						/*line lint/graph.ergo:1814:5*/ var parKind uint8
+						/*line lint/graph.ergo:1814:5*/ {
+							/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1814.20:140:47*/ parKind = pt.kind[dense__IDIndexMono_i1428406671(parNode)]
 						}
-						/*line lint/graph.ergo:1812:5*/ if parKind == uint8(62) {
-							/*line lint/graph.ergo:1813:6*/ var rs compiler_ssyntax__RangeStmt
-							/*line lint/graph.ergo:1813:6*/ {
-								/*line lint/graph.ergo:1813:34*/ p0_inl44 := pt
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1813.16:208:1*/ i_inl44 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:208:10")
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1813.16:209:1*/ tok_inl44 := p0_inl44.tok[int(i_inl44)]
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1813.16:210:1*/ rs = compiler_ssyntax__RangeStmt{For: int(tok_inl44), Key: p0_inl44.onid(p0_inl44.fixed(i_inl44, 5, 0)), Value: p0_inl44.nid(p0_inl44.fixed(i_inl44, 5, 1)), Range: int(p0_inl44.fixed(i_inl44, 5, 2)), X: p0_inl44.nid(p0_inl44.fixed(i_inl44, 5, 3)), Body: p0_inl44.nid(p0_inl44.fixed(i_inl44, 5, 4))}
+						/*line lint/graph.ergo:1815:5*/ if parKind == uint8(62) {
+							/*line lint/graph.ergo:1816:6*/ var rs compiler_ssyntax__RangeStmt
+							/*line lint/graph.ergo:1816:6*/ {
+								/*line lint/graph.ergo:1816:34*/ p0_inl44 := pt
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1816.16:208:1*/ i_inl44 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:208:10")
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1816.16:209:1*/ tok_inl44 := p0_inl44.tok[int(i_inl44)]
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1816.16:210:1*/ rs = compiler_ssyntax__RangeStmt{For: int(tok_inl44), Key: p0_inl44.onid(p0_inl44.fixed(i_inl44, 5, 0)), Value: p0_inl44.nid(p0_inl44.fixed(i_inl44, 5, 1)), Range: int(p0_inl44.fixed(i_inl44, 5, 2)), X: p0_inl44.nid(p0_inl44.fixed(i_inl44, 5, 3)), Body: p0_inl44.nid(p0_inl44.fixed(i_inl44, 5, 4))}
 							}
-							/*line lint/graph.ergo:1814:6*/ colRes := ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, rs.X, depth+1)
-							/*line lint/graph.ergo:1815:6*/ var n_4_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-							/*line lint/graph.ergo:1815:6*/ var n_4_2 option__None
-							/*line lint/graph.ergo:1815:6*/ {
-								/*line lint/graph.ergo:1815:32*/ p0_inl45 := colRes.t
-								/*line lint/graph.ergo:1815:12*/ if p0_inl45.n == uint32(0) {
-									/*line lint/graph.ergo:1815:12*/ {
-										/*line lint/graph.ergo:1815:12*/ n_4_2 = option__None{}
-										/*line lint/graph.ergo:1815:12*/ goto known6_1
+							/*line lint/graph.ergo:1817:6*/ colRes := ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, rs.X, depth+1)
+							/*line lint/graph.ergo:1818:6*/ var n_4_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+							/*line lint/graph.ergo:1818:6*/ var n_4_2 option__None
+							/*line lint/graph.ergo:1818:6*/ {
+								/*line lint/graph.ergo:1818:32*/ p0_inl45 := colRes.t
+								/*line lint/graph.ergo:1818:12*/ if p0_inl45.n == uint32(0) {
+									/*line lint/graph.ergo:1818:12*/ {
+										/*line lint/graph.ergo:1818:12*/ n_4_2 = option__None{}
+										/*line lint/graph.ergo:1818:12*/ goto known6_1
 									}
 								}
-								/*line lint/graph.ergo:1815:12*/ {
-									/*line lint/graph.ergo:1815:12*/ n_4_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl45.n - uint32(1)}}
-									/*line lint/graph.ergo:1815:12*/ goto known6_0
+								/*line lint/graph.ergo:1818:12*/ {
+									/*line lint/graph.ergo:1818:12*/ n_4_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl45.n - uint32(1)}}
+									/*line lint/graph.ergo:1818:12*/ goto known6_0
 								}
 							}
-							/*line lint/graph.ergo:1815:12*/ known6_0:
-							/*line lint/graph.ergo:1815:12*/ {
-								/*line lint/graph.ergo:1815:6*/ ct := n_4_1.Value
-								/*line lint/graph.ergo:1817:7*/ cur_1 := compiler_slint__unwrapPtrOwnType(colRes.typed.S, ct)
-								/*line lint/graph.ergo:1818:7*/ var ck int
-								/*line lint/graph.ergo:1818:7*/ {
-									/*line lint/graph.ergo:1818:46*/ p0_inl46 := colRes.typed.S
-									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1818.17:53:49*/ ck = int(p0_inl46.pool.Key(cur_1).k)
+							/*line lint/graph.ergo:1818:12*/ known6_0:
+							/*line lint/graph.ergo:1818:12*/ {
+								/*line lint/graph.ergo:1818:6*/ ct := n_4_1.Value
+								/*line lint/graph.ergo:1820:7*/ cur_1 := compiler_slint__unwrapPtrOwnType(colRes.typed.S, ct)
+								/*line lint/graph.ergo:1821:7*/ var ck int
+								/*line lint/graph.ergo:1821:7*/ {
+									/*line lint/graph.ergo:1821:46*/ p0_inl46 := colRes.typed.S
+									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1821.17:53:49*/ ck = int(p0_inl46.pool.Key(cur_1).k)
 								}
-								/*line lint/graph.ergo:1819:19*/ var isKey bool
-								/*line lint/graph.ergo:1819:19*/ var n_5_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-								/*line lint/graph.ergo:1819:19*/ var n_5_2 option__None
-								/*line lint/graph.ergo:1819:19*/ {
-									/*line lint/graph.ergo:1819:41*/ p0_inl47 := rs.Key
-									/*line lint/graph.ergo:1819:25*/ if p0_inl47.n == uint32(0) {
-										/*line lint/graph.ergo:1819:25*/ {
-											/*line lint/graph.ergo:1819:25*/ n_5_2 = option__None{}
-											/*line lint/graph.ergo:1819:25*/ goto known4_1
+								/*line lint/graph.ergo:1822:19*/ var isKey bool
+								/*line lint/graph.ergo:1822:19*/ var n_5_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+								/*line lint/graph.ergo:1822:19*/ var n_5_2 option__None
+								/*line lint/graph.ergo:1822:19*/ {
+									/*line lint/graph.ergo:1822:41*/ p0_inl47 := rs.Key
+									/*line lint/graph.ergo:1822:25*/ if p0_inl47.n == uint32(0) {
+										/*line lint/graph.ergo:1822:25*/ {
+											/*line lint/graph.ergo:1822:25*/ n_5_2 = option__None{}
+											/*line lint/graph.ergo:1822:25*/ goto known4_1
 										}
 									}
-									/*line lint/graph.ergo:1819:25*/ {
-										/*line lint/graph.ergo:1819:25*/ n_5_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl47.n - uint32(1)}}
-										/*line lint/graph.ergo:1819:25*/ goto known4_0
+									/*line lint/graph.ergo:1822:25*/ {
+										/*line lint/graph.ergo:1822:25*/ n_5_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl47.n - uint32(1)}}
+										/*line lint/graph.ergo:1822:25*/ goto known4_0
 									}
 								}
-								/*line lint/graph.ergo:1819:25*/ known4_0:
-								/*line lint/graph.ergo:1819:25*/ {
-									/*line lint/graph.ergo:1819:19*/ kn := n_5_1.Value
-									/*line lint/graph.ergo:1821:8*/ isKey = kn == decNode
+								/*line lint/graph.ergo:1822:25*/ known4_0:
+								/*line lint/graph.ergo:1822:25*/ {
+									/*line lint/graph.ergo:1822:19*/ kn := n_5_1.Value
+									/*line lint/graph.ergo:1824:8*/ isKey = kn == decNode
 								}
-								/*line lint/graph.ergo:1824:7*/ goto known4_end
-								/*line lint/graph.ergo:1824:7*/ known4_1:
-								/*line lint/graph.ergo:1824:7*/ {
-									/*line lint/graph.ergo:1819:19*/ _ = n_5_2
-									/*line lint/graph.ergo:1823:8*/ isKey = false
+								/*line lint/graph.ergo:1827:7*/ goto known4_end
+								/*line lint/graph.ergo:1827:7*/ known4_1:
+								/*line lint/graph.ergo:1827:7*/ {
+									/*line lint/graph.ergo:1822:19*/ _ = n_5_2
+									/*line lint/graph.ergo:1826:8*/ isKey = false
 								}
-								/*line lint/graph.ergo:1824:7*/ goto known4_end
-								/*line lint/graph.ergo:1824:7*/ known4_end:
-								/*line lint/graph.ergo:1824:7*/ {
+								/*line lint/graph.ergo:1827:7*/ goto known4_end
+								/*line lint/graph.ergo:1827:7*/ known4_end:
+								/*line lint/graph.ergo:1827:7*/ {
 								}
-								/*line lint/graph.ergo:1825:7*/ if !isKey {
-									/*line lint/graph.ergo:1826:8*/ if ck == 4 || ck == 15 {
-										/*line lint/graph.ergo:1827:9*/ var ops_4 []dense__ID[compiler_scheck_sstore__TKey]
-										/*line lint/graph.ergo:1827:9*/ {
-											/*line lint/graph.ergo:1827:49*/ p0_inl48 := colRes.typed.S
-											/*line lint/graph.ergo:1827:9*/ if int(p0_inl48.pool.Key(cur_1).k) == 16 {
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1827.20:63:2*/ ops_4 = []dense__ID[compiler_scheck_sstore__TKey]{}
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1827.20:63:2*/ goto inl48
+								/*line lint/graph.ergo:1828:7*/ if !isKey {
+									/*line lint/graph.ergo:1829:8*/ if ck == 4 || ck == 15 {
+										/*line lint/graph.ergo:1830:9*/ var ops_4 []dense__ID[compiler_scheck_sstore__TKey]
+										/*line lint/graph.ergo:1830:9*/ {
+											/*line lint/graph.ergo:1830:49*/ p0_inl48 := colRes.typed.S
+											/*line lint/graph.ergo:1830:9*/ if int(p0_inl48.pool.Key(cur_1).k) == 16 {
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1830.20:63:2*/ ops_4 = []dense__ID[compiler_scheck_sstore__TKey]{}
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1830.20:63:2*/ goto inl48
 											}
-											/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1827.20:65:1*/ ops_4 = p0_inl48.pool.Operands(cur_1)
+											/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1830.20:65:1*/ ops_4 = p0_inl48.pool.Operands(cur_1)
 										}
-										/*line lint/graph.ergo:1827:9*/ inl48:
-										/*line lint/graph.ergo:1827:9*/ {
+										/*line lint/graph.ergo:1830:9*/ inl48:
+										/*line lint/graph.ergo:1830:9*/ {
 										}
-										/*line lint/graph.ergo:1828:9*/ if len(ops_4) > 0 {
-											/*line lint/graph.ergo:1829:10*/ return compiler_slint__exprTypeRes{typed: colRes.typed, uMod: colRes.uMod, uPath: colRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_4[0])}
+										/*line lint/graph.ergo:1831:9*/ if len(ops_4) > 0 {
+											/*line lint/graph.ergo:1832:10*/ return compiler_slint__exprTypeRes{typed: colRes.typed, uMod: colRes.uMod, uPath: colRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_4[0])}
 										}
 									}
-									/*line lint/graph.ergo:1832:8*/ if ck == 5 {
-										/*line lint/graph.ergo:1833:9*/ var ops_5 []dense__ID[compiler_scheck_sstore__TKey]
-										/*line lint/graph.ergo:1833:9*/ {
-											/*line lint/graph.ergo:1833:49*/ p0_inl49 := colRes.typed.S
-											/*line lint/graph.ergo:1833:9*/ if int(p0_inl49.pool.Key(cur_1).k) == 16 {
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1833.20:63:2*/ ops_5 = []dense__ID[compiler_scheck_sstore__TKey]{}
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1833.20:63:2*/ goto inl49
+									/*line lint/graph.ergo:1835:8*/ if ck == 5 {
+										/*line lint/graph.ergo:1836:9*/ var ops_5 []dense__ID[compiler_scheck_sstore__TKey]
+										/*line lint/graph.ergo:1836:9*/ {
+											/*line lint/graph.ergo:1836:49*/ p0_inl49 := colRes.typed.S
+											/*line lint/graph.ergo:1836:9*/ if int(p0_inl49.pool.Key(cur_1).k) == 16 {
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1836.20:63:2*/ ops_5 = []dense__ID[compiler_scheck_sstore__TKey]{}
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1836.20:63:2*/ goto inl49
 											}
-											/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1833.20:65:1*/ ops_5 = p0_inl49.pool.Operands(cur_1)
+											/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1836.20:65:1*/ ops_5 = p0_inl49.pool.Operands(cur_1)
 										}
-										/*line lint/graph.ergo:1833:9*/ inl49:
-										/*line lint/graph.ergo:1833:9*/ {
+										/*line lint/graph.ergo:1836:9*/ inl49:
+										/*line lint/graph.ergo:1836:9*/ {
 										}
-										/*line lint/graph.ergo:1834:9*/ if len(ops_5) > 1 {
-											/*line lint/graph.ergo:1835:10*/ return compiler_slint__exprTypeRes{typed: colRes.typed, uMod: colRes.uMod, uPath: colRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_5[1])}
+										/*line lint/graph.ergo:1837:9*/ if len(ops_5) > 1 {
+											/*line lint/graph.ergo:1838:10*/ return compiler_slint__exprTypeRes{typed: colRes.typed, uMod: colRes.uMod, uPath: colRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_5[1])}
 										}
 									}
 								} else {
-									/*line lint/graph.ergo:1838:14*/ if ck == 5 {
-										/*line lint/graph.ergo:1839:8*/ var ops_6 []dense__ID[compiler_scheck_sstore__TKey]
-										/*line lint/graph.ergo:1839:8*/ {
-											/*line lint/graph.ergo:1839:48*/ p0_inl50 := colRes.typed.S
-											/*line lint/graph.ergo:1839:8*/ if int(p0_inl50.pool.Key(cur_1).k) == 16 {
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1839.19:63:2*/ ops_6 = []dense__ID[compiler_scheck_sstore__TKey]{}
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1839.19:63:2*/ goto inl50
+									/*line lint/graph.ergo:1841:14*/ if ck == 5 {
+										/*line lint/graph.ergo:1842:8*/ var ops_6 []dense__ID[compiler_scheck_sstore__TKey]
+										/*line lint/graph.ergo:1842:8*/ {
+											/*line lint/graph.ergo:1842:48*/ p0_inl50 := colRes.typed.S
+											/*line lint/graph.ergo:1842:8*/ if int(p0_inl50.pool.Key(cur_1).k) == 16 {
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1842.19:63:2*/ ops_6 = []dense__ID[compiler_scheck_sstore__TKey]{}
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1842.19:63:2*/ goto inl50
 											}
-											/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1839.19:65:1*/ ops_6 = p0_inl50.pool.Operands(cur_1)
+											/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1842.19:65:1*/ ops_6 = p0_inl50.pool.Operands(cur_1)
 										}
-										/*line lint/graph.ergo:1839:8*/ inl50:
-										/*line lint/graph.ergo:1839:8*/ {
+										/*line lint/graph.ergo:1842:8*/ inl50:
+										/*line lint/graph.ergo:1842:8*/ {
 										}
-										/*line lint/graph.ergo:1840:8*/ if len(ops_6) > 0 {
-											/*line lint/graph.ergo:1841:9*/ return compiler_slint__exprTypeRes{typed: colRes.typed, uMod: colRes.uMod, uPath: colRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_6[0])}
+										/*line lint/graph.ergo:1843:8*/ if len(ops_6) > 0 {
+											/*line lint/graph.ergo:1844:9*/ return compiler_slint__exprTypeRes{typed: colRes.typed, uMod: colRes.uMod, uPath: colRes.uPath, t: dense__IDOptOfMono_i4128569600(ops_6[0])}
 										}
 									}
 								}
 							}
-							/*line lint/graph.ergo:1857:6*/ goto known6_end
-							/*line lint/graph.ergo:1857:6*/ known6_1:
-							/*line lint/graph.ergo:1857:6*/ {
-								/*line lint/graph.ergo:1815:6*/ _ = n_4_2
-								/*line lint/graph.ergo:1857:6*/ if pt.KindOf(rs.X) == uint8(34) {
-									/*line lint/graph.ergo:1846:8*/ elRes := ctx.resolveGenericCallSliceElem(typed, uIdx, parFile, uMod, uPath, rs.X, depth+1)
-									/*line lint/graph.ergo:1847:20*/ var isKey_1 bool
-									/*line lint/graph.ergo:1847:20*/ var n_6_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-									/*line lint/graph.ergo:1847:20*/ var n_6_2 option__None
-									/*line lint/graph.ergo:1857:6*/ {
-										/*line lint/graph.ergo:1847:42*/ p0_inl51 := rs.Key
-										/*line lint/graph.ergo:1857:6*/ if p0_inl51.n == uint32(0) {
-											/*line lint/graph.ergo:1857:6*/ {
-												/*line lint/graph.ergo:1847:26*/ n_6_2 = option__None{}
-												/*line lint/graph.ergo:1847:26*/ goto known5_1
+							/*line lint/graph.ergo:1860:6*/ goto known6_end
+							/*line lint/graph.ergo:1860:6*/ known6_1:
+							/*line lint/graph.ergo:1860:6*/ {
+								/*line lint/graph.ergo:1818:6*/ _ = n_4_2
+								/*line lint/graph.ergo:1860:6*/ if pt.KindOf(rs.X) == uint8(34) {
+									/*line lint/graph.ergo:1849:8*/ elRes := ctx.resolveGenericCallSliceElem(typed, uIdx, parFile, uMod, uPath, rs.X, depth+1)
+									/*line lint/graph.ergo:1850:20*/ var isKey_1 bool
+									/*line lint/graph.ergo:1850:20*/ var n_6_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+									/*line lint/graph.ergo:1850:20*/ var n_6_2 option__None
+									/*line lint/graph.ergo:1860:6*/ {
+										/*line lint/graph.ergo:1850:42*/ p0_inl51 := rs.Key
+										/*line lint/graph.ergo:1860:6*/ if p0_inl51.n == uint32(0) {
+											/*line lint/graph.ergo:1860:6*/ {
+												/*line lint/graph.ergo:1850:26*/ n_6_2 = option__None{}
+												/*line lint/graph.ergo:1850:26*/ goto known5_1
 											}
 										}
-										/*line lint/graph.ergo:1857:6*/ {
-											/*line lint/graph.ergo:1847:26*/ n_6_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl51.n - uint32(1)}}
-											/*line lint/graph.ergo:1847:26*/ goto known5_0
+										/*line lint/graph.ergo:1860:6*/ {
+											/*line lint/graph.ergo:1850:26*/ n_6_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl51.n - uint32(1)}}
+											/*line lint/graph.ergo:1850:26*/ goto known5_0
 										}
 									}
-									/*line lint/graph.ergo:1857:6*/ known5_0:
-									/*line lint/graph.ergo:1857:6*/ {
-										/*line lint/graph.ergo:1847:20*/ kn_1 := n_6_1.Value
-										/*line lint/graph.ergo:1849:9*/ isKey_1 = kn_1 == decNode
+									/*line lint/graph.ergo:1860:6*/ known5_0:
+									/*line lint/graph.ergo:1860:6*/ {
+										/*line lint/graph.ergo:1850:20*/ kn_1 := n_6_1.Value
+										/*line lint/graph.ergo:1852:9*/ isKey_1 = kn_1 == decNode
 									}
-									/*line lint/graph.ergo:1852:8*/ goto known5_end
-									/*line lint/graph.ergo:1857:6*/ known5_1:
-									/*line lint/graph.ergo:1857:6*/ {
-										/*line lint/graph.ergo:1847:20*/ _ = n_6_2
-										/*line lint/graph.ergo:1851:9*/ isKey_1 = false
+									/*line lint/graph.ergo:1855:8*/ goto known5_end
+									/*line lint/graph.ergo:1860:6*/ known5_1:
+									/*line lint/graph.ergo:1860:6*/ {
+										/*line lint/graph.ergo:1850:20*/ _ = n_6_2
+										/*line lint/graph.ergo:1854:9*/ isKey_1 = false
 									}
-									/*line lint/graph.ergo:1852:8*/ goto known5_end
-									/*line lint/graph.ergo:1857:6*/ known5_end:
-									/*line lint/graph.ergo:1857:6*/ {
+									/*line lint/graph.ergo:1855:8*/ goto known5_end
+									/*line lint/graph.ergo:1860:6*/ known5_end:
+									/*line lint/graph.ergo:1860:6*/ {
 									}
-									/*line lint/graph.ergo:1857:6*/ if dense__OptUnpackMono_i4128569600(elRes.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) && !isKey_1 {
-										/*line lint/graph.ergo:1854:9*/ return elRes
+									/*line lint/graph.ergo:1860:6*/ if dense__OptUnpackMono_i4128569600(elRes.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) && !isKey_1 {
+										/*line lint/graph.ergo:1857:9*/ return elRes
 									}
 								}
 							}
-							/*line lint/graph.ergo:1857:6*/ goto known6_end
-							/*line lint/graph.ergo:1857:6*/ known6_end:
-							/*line lint/graph.ergo:1857:6*/ {
+							/*line lint/graph.ergo:1860:6*/ goto known6_end
+							/*line lint/graph.ergo:1860:6*/ known6_end:
+							/*line lint/graph.ergo:1860:6*/ {
 							}
 						} else {
-							/*line lint/graph.ergo:1858:12*/ if parKind == uint8(5) {
-								/*line lint/graph.ergo:1859:6*/ var vs compiler_ssyntax__VarSpec
-								/*line lint/graph.ergo:1859:6*/ {
-									/*line lint/graph.ergo:1859:32*/ p0_inl52 := pt
-									/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1859.16:485:1*/ i_inl52 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:485:10")
-									/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1859.16:486:1*/ vs = compiler_ssyntax__VarSpec{Names: p0_inl52.listAt(i_inl52, 0, p0_inl52.items(i_inl52, 4)), Pattern: p0_inl52.onid(p0_inl52.fixed(i_inl52, 4, 0)), Type: p0_inl52.onid(p0_inl52.fixed(i_inl52, 4, 1)), Assign: compiler_ssyntax__otok(p0_inl52.fixed(i_inl52, 4, 2)), Value: p0_inl52.onid(p0_inl52.fixed(i_inl52, 4, 3))}
+							/*line lint/graph.ergo:1861:12*/ if parKind == uint8(5) {
+								/*line lint/graph.ergo:1862:6*/ var vs compiler_ssyntax__VarSpec
+								/*line lint/graph.ergo:1862:6*/ {
+									/*line lint/graph.ergo:1862:32*/ p0_inl52 := pt
+									/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1862.16:485:1*/ i_inl52 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:485:10")
+									/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1862.16:486:1*/ vs = compiler_ssyntax__VarSpec{Names: p0_inl52.listAt(i_inl52, 0, p0_inl52.items(i_inl52, 4)), Pattern: p0_inl52.onid(p0_inl52.fixed(i_inl52, 4, 0)), Type: p0_inl52.onid(p0_inl52.fixed(i_inl52, 4, 1)), Assign: compiler_ssyntax__otok(p0_inl52.fixed(i_inl52, 4, 2)), Value: p0_inl52.onid(p0_inl52.fixed(i_inl52, 4, 3))}
 								}
-								/*line lint/graph.ergo:1860:6*/ if vs.Names.Len() == 1 {
-									/*line lint/graph.ergo:1861:7*/ var n_7_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-									/*line lint/graph.ergo:1861:7*/ var n_7_2 option__None
-									/*line lint/graph.ergo:1861:7*/ {
-										/*line lint/graph.ergo:1861:29*/ p0_inl53 := vs.Value
-										/*line lint/graph.ergo:1861:13*/ if p0_inl53.n == uint32(0) {
-											/*line lint/graph.ergo:1861:13*/ {
-												/*line lint/graph.ergo:1861:13*/ n_7_2 = option__None{}
-												/*line lint/graph.ergo:1861:13*/ goto known7_1
+								/*line lint/graph.ergo:1863:6*/ if vs.Names.Len() == 1 {
+									/*line lint/graph.ergo:1864:7*/ var n_7_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+									/*line lint/graph.ergo:1864:7*/ var n_7_2 option__None
+									/*line lint/graph.ergo:1864:7*/ {
+										/*line lint/graph.ergo:1864:29*/ p0_inl53 := vs.Value
+										/*line lint/graph.ergo:1864:13*/ if p0_inl53.n == uint32(0) {
+											/*line lint/graph.ergo:1864:13*/ {
+												/*line lint/graph.ergo:1864:13*/ n_7_2 = option__None{}
+												/*line lint/graph.ergo:1864:13*/ goto known7_1
 											}
 										}
-										/*line lint/graph.ergo:1861:13*/ {
-											/*line lint/graph.ergo:1861:13*/ n_7_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl53.n - uint32(1)}}
-											/*line lint/graph.ergo:1861:13*/ goto known7_0
+										/*line lint/graph.ergo:1864:13*/ {
+											/*line lint/graph.ergo:1864:13*/ n_7_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl53.n - uint32(1)}}
+											/*line lint/graph.ergo:1864:13*/ goto known7_0
 										}
 									}
-									/*line lint/graph.ergo:1861:13*/ known7_0:
-									/*line lint/graph.ergo:1861:13*/ {
-										/*line lint/graph.ergo:1861:7*/ v := n_7_1.Value
-										/*line lint/graph.ergo:1863:8*/ return ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, v, depth+1)
+									/*line lint/graph.ergo:1864:13*/ known7_0:
+									/*line lint/graph.ergo:1864:13*/ {
+										/*line lint/graph.ergo:1864:7*/ v := n_7_1.Value
+										/*line lint/graph.ergo:1866:8*/ return ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, v, depth+1)
 									}
-									/*line lint/graph.ergo:1865:7*/ known7_1:
-									/*line lint/graph.ergo:1865:7*/ {
-										/*line lint/graph.ergo:1861:7*/ _ = n_7_2
+									/*line lint/graph.ergo:1868:7*/ known7_1:
+									/*line lint/graph.ergo:1868:7*/ {
+										/*line lint/graph.ergo:1864:7*/ _ = n_7_2
 									}
-									/*line lint/graph.ergo:1865:7*/ goto known7_end
-									/*line lint/graph.ergo:1865:7*/ known7_end:
-									/*line lint/graph.ergo:1865:7*/ {
+									/*line lint/graph.ergo:1868:7*/ goto known7_end
+									/*line lint/graph.ergo:1868:7*/ known7_end:
+									/*line lint/graph.ergo:1868:7*/ {
 									}
 								}
 							} else {
-								/*line lint/graph.ergo:1867:12*/ if parKind == uint8(27) {
-									/*line lint/graph.ergo:1868:6*/ var kv compiler_ssyntax__KeyValueExpr
-									/*line lint/graph.ergo:1868:6*/ {
-										/*line lint/graph.ergo:1868:37*/ p0_inl54 := pt
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1868.16:238:1*/ i_inl54 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:238:10")
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1868.16:239:1*/ tok_inl54 := p0_inl54.tok[int(i_inl54)]
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1868.16:240:1*/ a_inl54 := p0_inl54.a[int(i_inl54)]
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1868.16:241:1*/ b_inl54 := p0_inl54.b[int(i_inl54)]
-										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1868.16:242:1*/ kv = compiler_ssyntax__KeyValueExpr{Key: p0_inl54.nid(a_inl54), Colon: int(tok_inl54), Value: p0_inl54.nid(b_inl54)}
+								/*line lint/graph.ergo:1870:12*/ if parKind == uint8(27) {
+									/*line lint/graph.ergo:1871:6*/ var kv compiler_ssyntax__KeyValueExpr
+									/*line lint/graph.ergo:1871:6*/ {
+										/*line lint/graph.ergo:1871:37*/ p0_inl54 := pt
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1871.16:238:1*/ i_inl54 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:238:10")
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1871.16:239:1*/ tok_inl54 := p0_inl54.tok[int(i_inl54)]
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1871.16:240:1*/ a_inl54 := p0_inl54.a[int(i_inl54)]
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1871.16:241:1*/ b_inl54 := p0_inl54.b[int(i_inl54)]
+										/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1871.16:242:1*/ kv = compiler_ssyntax__KeyValueExpr{Key: p0_inl54.nid(a_inl54), Colon: int(tok_inl54), Value: p0_inl54.nid(b_inl54)}
 									}
-									/*line lint/graph.ergo:1869:6*/ if kv.Value == decNode && pt.KindOf(kv.Key) == uint8(24) {
-										/*line lint/graph.ergo:1870:7*/ var fieldName string
-										/*line lint/graph.ergo:1870:7*/ {
-											/*line lint/graph.ergo:1870:32*/ p0_inl55 := typed.K.Parsed[parFile]
-											/*line lint/graph.ergo:1870:60*/ p1_inl55 := kv.Key
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:101:1*/ src_inl55 := p0_inl55.SourceOf()
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:102:1*/ var at_inl55 int
-											/*line lint/graph.ergo:1870:7*/ {
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:102:25*/ p0_inl56 := p0_inl55
-												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1870.24>lint/index.ergo@102.11:61:48*/ at_inl55 = p0_inl56.Tree.posOf(p0_inl56.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl55), "uint32", "access.ergo:61:78"))
+									/*line lint/graph.ergo:1872:6*/ if kv.Value == decNode && pt.KindOf(kv.Key) == uint8(24) {
+										/*line lint/graph.ergo:1873:7*/ var fieldName string
+										/*line lint/graph.ergo:1873:7*/ {
+											/*line lint/graph.ergo:1873:32*/ p0_inl55 := typed.K.Parsed[parFile]
+											/*line lint/graph.ergo:1873:60*/ p1_inl55 := kv.Key
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:101:1*/ src_inl55 := p0_inl55.SourceOf()
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:102:1*/ var at_inl55 int
+											/*line lint/graph.ergo:1873:7*/ {
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:102:25*/ p0_inl56 := p0_inl55
+												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1873.24>lint/index.ergo@102.11:61:48*/ at_inl55 = p0_inl56.Tree.posOf(p0_inl56.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl55), "uint32", "access.ergo:61:78"))
 											}
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:103:1*/ var end_inl55 int
-											/*line lint/graph.ergo:1870:7*/ {
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:103:26*/ p0_inl57 := p0_inl55
-												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1870.24>lint/index.ergo@103.12:63:48*/ end_inl55 = p0_inl57.Tree.endOf(p0_inl57.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl55), "uint32", "access.ergo:63:78"))
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:103:1*/ var end_inl55 int
+											/*line lint/graph.ergo:1873:7*/ {
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:103:26*/ p0_inl57 := p0_inl55
+												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1873.24>lint/index.ergo@103.12:63:48*/ end_inl55 = p0_inl57.Tree.endOf(p0_inl57.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl55), "uint32", "access.ergo:63:78"))
 											}
-											/*line lint/graph.ergo:1870:7*/ if at_inl55 < 0 || end_inl55 < at_inl55 || end_inl55 > len(src_inl55) {
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:105:2*/ fieldName = ""
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:105:2*/ goto inl55
+											/*line lint/graph.ergo:1873:7*/ if at_inl55 < 0 || end_inl55 < at_inl55 || end_inl55 > len(src_inl55) {
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:105:2*/ fieldName = ""
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:105:2*/ goto inl55
 											}
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1870.24:107:1*/ fieldName = src_inl55[at_inl55:end_inl55]
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1873.24:107:1*/ fieldName = src_inl55[at_inl55:end_inl55]
 										}
-										/*line lint/graph.ergo:1870:7*/ inl55:
-										/*line lint/graph.ergo:1870:7*/ {
+										/*line lint/graph.ergo:1873:7*/ inl55:
+										/*line lint/graph.ergo:1873:7*/ {
 										}
-										/*line lint/graph.ergo:1871:7*/ var n_8_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
-										/*line lint/graph.ergo:1871:7*/ var n_8_2 option__None
-										/*line lint/graph.ergo:1871:7*/ {
-											/*line lint/graph.ergo:1871:26*/ p0_inl58 := typed.K.Ps.ParentOf(parPN)
-											/*line lint/graph.ergo:1871:13*/ if p0_inl58.n == uint32(0) {
-												/*line lint/graph.ergo:1871:13*/ {
-													/*line lint/graph.ergo:1871:13*/ n_8_2 = option__None{}
-													/*line lint/graph.ergo:1871:13*/ goto known8_1
+										/*line lint/graph.ergo:1874:7*/ var n_8_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
+										/*line lint/graph.ergo:1874:7*/ var n_8_2 option__None
+										/*line lint/graph.ergo:1874:7*/ {
+											/*line lint/graph.ergo:1874:26*/ p0_inl58 := typed.K.Ps.ParentOf(parPN)
+											/*line lint/graph.ergo:1874:13*/ if p0_inl58.n == uint32(0) {
+												/*line lint/graph.ergo:1874:13*/ {
+													/*line lint/graph.ergo:1874:13*/ n_8_2 = option__None{}
+													/*line lint/graph.ergo:1874:13*/ goto known8_1
 												}
 											}
-											/*line lint/graph.ergo:1871:13*/ {
-												/*line lint/graph.ergo:1871:13*/ n_8_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl58.n - uint32(1)}}
-												/*line lint/graph.ergo:1871:13*/ goto known8_0
+											/*line lint/graph.ergo:1874:13*/ {
+												/*line lint/graph.ergo:1874:13*/ n_8_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl58.n - uint32(1)}}
+												/*line lint/graph.ergo:1874:13*/ goto known8_0
 											}
 										}
-										/*line lint/graph.ergo:1871:13*/ known8_0:
-										/*line lint/graph.ergo:1871:13*/ {
-											/*line lint/graph.ergo:1871:7*/ clPN := n_8_1.Value
-											/*line lint/graph.ergo:1873:8*/ p_3 := typed.K.Ps.RowOf(clPN)
-											/*line lint/graph.ergo:1873:8*/ clFile := p_3.F0
-											/*line lint/graph.ergo:1873:8*/ clRow := p_3.F1
-											/*line lint/graph.ergo:1874:8*/ if clFile >= 0 && clFile < len(typed.K.Parsed) && !typed.K.Parsed[clFile].Failed {
-												/*line lint/graph.ergo:1875:9*/ clT := typed.K.Parsed[clFile].Tree
-												/*line lint/graph.ergo:1876:9*/ var clNode dense__ID[compiler_ssyntax__Node]
-												/*line lint/graph.ergo:1876:9*/ {
-													/*line lint/graph.ergo:1876:9*/ {
-														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1876.23:134:57*/ p0_inl60 := clT.ids
-														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1876.23:134:57*/ _ = p0_inl60
-														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1876.23:134:44*/ clNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](clRow, "uint32", "std/dense/dense.ergo:388:50")}
-														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1876.23:134:44*/ goto inl59
+										/*line lint/graph.ergo:1874:13*/ known8_0:
+										/*line lint/graph.ergo:1874:13*/ {
+											/*line lint/graph.ergo:1874:7*/ clPN := n_8_1.Value
+											/*line lint/graph.ergo:1876:8*/ p_3 := typed.K.Ps.RowOf(clPN)
+											/*line lint/graph.ergo:1876:8*/ clFile := p_3.F0
+											/*line lint/graph.ergo:1876:8*/ clRow := p_3.F1
+											/*line lint/graph.ergo:1877:8*/ if clFile >= 0 && clFile < len(typed.K.Parsed) && !typed.K.Parsed[clFile].Failed {
+												/*line lint/graph.ergo:1878:9*/ clT := typed.K.Parsed[clFile].Tree
+												/*line lint/graph.ergo:1879:9*/ var clNode dense__ID[compiler_ssyntax__Node]
+												/*line lint/graph.ergo:1879:9*/ {
+													/*line lint/graph.ergo:1879:9*/ {
+														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1879.23:134:57*/ p0_inl60 := clT.ids
+														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1879.23:134:57*/ _ = p0_inl60
+														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1879.23:134:44*/ clNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](clRow, "uint32", "std/dense/dense.ergo:388:50")}
+														/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1879.23:134:44*/ goto inl59
 													}
 												}
-												/*line lint/graph.ergo:1876:9*/ inl59:
-												/*line lint/graph.ergo:1876:9*/ {
+												/*line lint/graph.ergo:1879:9*/ inl59:
+												/*line lint/graph.ergo:1879:9*/ {
 												}
-												/*line lint/graph.ergo:1877:9*/ if clT.KindOf(clNode) == uint8(26) {
-													/*line lint/graph.ergo:1878:10*/ kvRes := ctx.resolvePatternKVField(typed, uIdx, uMod, uPath, clPN, clFile, clT, clNode, fieldName, depth)
-													/*line lint/graph.ergo:1879:10*/ if dense__OptUnpackMono_i4128569600(kvRes.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-														/*line lint/graph.ergo:1880:11*/ return kvRes
+												/*line lint/graph.ergo:1880:9*/ if clT.KindOf(clNode) == uint8(26) {
+													/*line lint/graph.ergo:1881:10*/ kvRes := ctx.resolvePatternKVField(typed, uIdx, uMod, uPath, clPN, clFile, clT, clNode, fieldName, depth)
+													/*line lint/graph.ergo:1882:10*/ if dense__OptUnpackMono_i4128569600(kvRes.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+														/*line lint/graph.ergo:1883:11*/ return kvRes
 													}
 												}
 											}
 										}
-										/*line lint/graph.ergo:1885:7*/ goto known8_end
-										/*line lint/graph.ergo:1885:7*/ known8_1:
-										/*line lint/graph.ergo:1885:7*/ {
-											/*line lint/graph.ergo:1871:7*/ _ = n_8_2
+										/*line lint/graph.ergo:1888:7*/ goto known8_end
+										/*line lint/graph.ergo:1888:7*/ known8_1:
+										/*line lint/graph.ergo:1888:7*/ {
+											/*line lint/graph.ergo:1874:7*/ _ = n_8_2
 										}
-										/*line lint/graph.ergo:1885:7*/ goto known8_end
-										/*line lint/graph.ergo:1885:7*/ known8_end:
-										/*line lint/graph.ergo:1885:7*/ {
+										/*line lint/graph.ergo:1888:7*/ goto known8_end
+										/*line lint/graph.ergo:1888:7*/ known8_end:
+										/*line lint/graph.ergo:1888:7*/ {
 										}
 									}
 								} else {
-									/*line lint/graph.ergo:1887:12*/ if parKind == uint8(26) {
-										/*line lint/graph.ergo:1888:6*/ var cl compiler_ssyntax__CompositeLit
-										/*line lint/graph.ergo:1888:6*/ {
-											/*line lint/graph.ergo:1888:37*/ p0_inl61 := pt
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1888.16:231:1*/ i_inl61 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:231:10")
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1888.16:232:1*/ tok_inl61 := p0_inl61.tok[int(i_inl61)]
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1888.16:233:1*/ cl = compiler_ssyntax__CompositeLit{Type: p0_inl61.onid(p0_inl61.fixed(i_inl61, 4, 0)), Lbrace: int(tok_inl61), DotDot: compiler_ssyntax__otok(p0_inl61.fixed(i_inl61, 4, 1)), Base: p0_inl61.onid(p0_inl61.fixed(i_inl61, 4, 2)), Elts: p0_inl61.listAt(i_inl61, 0, p0_inl61.items(i_inl61, 4)), Rbrace: int(p0_inl61.fixed(i_inl61, 4, 3))}
+									/*line lint/graph.ergo:1890:12*/ if parKind == uint8(26) {
+										/*line lint/graph.ergo:1891:6*/ var cl compiler_ssyntax__CompositeLit
+										/*line lint/graph.ergo:1891:6*/ {
+											/*line lint/graph.ergo:1891:37*/ p0_inl61 := pt
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1891.16:231:1*/ i_inl61 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:231:10")
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1891.16:232:1*/ tok_inl61 := p0_inl61.tok[int(i_inl61)]
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1891.16:233:1*/ cl = compiler_ssyntax__CompositeLit{Type: p0_inl61.onid(p0_inl61.fixed(i_inl61, 4, 0)), Lbrace: int(tok_inl61), DotDot: compiler_ssyntax__otok(p0_inl61.fixed(i_inl61, 4, 1)), Base: p0_inl61.onid(p0_inl61.fixed(i_inl61, 4, 2)), Elts: p0_inl61.listAt(i_inl61, 0, p0_inl61.items(i_inl61, 4)), Rbrace: int(p0_inl61.fixed(i_inl61, 4, 3))}
 										}
-										/*line lint/graph.ergo:1889:6*/ r := ergo__Range[int]{Start: 0, End: cl.Elts.Len()}
-										/*line lint/graph.ergo:1889:6*/ for ei := r.Start; ei < r.End; ei++ {
-											/*line lint/graph.ergo:1890:7*/ var el dense__ID[compiler_ssyntax__Node]
-											/*line lint/graph.ergo:1890:7*/ {
-												/*line lint/graph.ergo:1890:35*/ p1_inl62 := cl.Elts
-												/*line lint/graph.ergo:1890:7*/ {
-													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1890.17:11:63*/ p0_inl63 := pt.ids
-													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1890.17:11:63*/ _ = p0_inl63
-													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1890.17:11:68*/ p1_inl63 := int(pt.extra[int(p1_inl62.at)+ei])
-													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1890.17:11:50*/ el = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl63, "uint32", "std/dense/dense.ergo:388:50")}
-													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1890.17:11:50*/ goto inl62
+										/*line lint/graph.ergo:1892:6*/ r := ergo__Range[int]{Start: 0, End: cl.Elts.Len()}
+										/*line lint/graph.ergo:1892:6*/ for ei := r.Start; ei < r.End; ei++ {
+											/*line lint/graph.ergo:1893:7*/ var el dense__ID[compiler_ssyntax__Node]
+											/*line lint/graph.ergo:1893:7*/ {
+												/*line lint/graph.ergo:1893:35*/ p1_inl62 := cl.Elts
+												/*line lint/graph.ergo:1893:7*/ {
+													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1893.17:11:63*/ p0_inl63 := pt.ids
+													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1893.17:11:63*/ _ = p0_inl63
+													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1893.17:11:68*/ p1_inl63 := int(pt.extra[int(p1_inl62.at)+ei])
+													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1893.17:11:50*/ el = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl63, "uint32", "std/dense/dense.ergo:388:50")}
+													/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1893.17:11:50*/ goto inl62
 												}
 											}
-											/*line lint/graph.ergo:1890:7*/ inl62:
-											/*line lint/graph.ergo:1890:7*/ {
+											/*line lint/graph.ergo:1893:7*/ inl62:
+											/*line lint/graph.ergo:1893:7*/ {
 											}
-											/*line lint/graph.ergo:1891:7*/ if pt.KindOf(el) == uint8(27) {
-												/*line lint/graph.ergo:1892:8*/ var kv_1 compiler_ssyntax__KeyValueExpr
-												/*line lint/graph.ergo:1892:8*/ {
-													/*line lint/graph.ergo:1892:39*/ p0_inl64 := pt
-													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1892.18:238:1*/ i_inl64 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(el), "uint32", "readers.ergo:238:10")
-													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1892.18:239:1*/ tok_inl64 := p0_inl64.tok[int(i_inl64)]
-													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1892.18:240:1*/ a_inl64 := p0_inl64.a[int(i_inl64)]
-													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1892.18:241:1*/ b_inl64 := p0_inl64.b[int(i_inl64)]
-													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1892.18:242:1*/ kv_1 = compiler_ssyntax__KeyValueExpr{Key: p0_inl64.nid(a_inl64), Colon: int(tok_inl64), Value: p0_inl64.nid(b_inl64)}
+											/*line lint/graph.ergo:1894:7*/ if pt.KindOf(el) == uint8(27) {
+												/*line lint/graph.ergo:1895:8*/ var kv_1 compiler_ssyntax__KeyValueExpr
+												/*line lint/graph.ergo:1895:8*/ {
+													/*line lint/graph.ergo:1895:39*/ p0_inl64 := pt
+													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1895.18:238:1*/ i_inl64 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(el), "uint32", "readers.ergo:238:10")
+													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1895.18:239:1*/ tok_inl64 := p0_inl64.tok[int(i_inl64)]
+													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1895.18:240:1*/ a_inl64 := p0_inl64.a[int(i_inl64)]
+													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1895.18:241:1*/ b_inl64 := p0_inl64.b[int(i_inl64)]
+													/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1895.18:242:1*/ kv_1 = compiler_ssyntax__KeyValueExpr{Key: p0_inl64.nid(a_inl64), Colon: int(tok_inl64), Value: p0_inl64.nid(b_inl64)}
 												}
-												/*line lint/graph.ergo:1893:8*/ if kv_1.Value == decNode && pt.KindOf(kv_1.Key) == uint8(24) {
-													/*line lint/graph.ergo:1894:9*/ var fieldName_1 string
-													/*line lint/graph.ergo:1894:9*/ {
-														/*line lint/graph.ergo:1894:34*/ p0_inl65 := typed.K.Parsed[parFile]
-														/*line lint/graph.ergo:1894:62*/ p1_inl65 := kv_1.Key
-														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:101:1*/ src_inl65 := p0_inl65.SourceOf()
-														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:102:1*/ var at_inl65 int
-														/*line lint/graph.ergo:1894:9*/ {
-															/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:102:25*/ p0_inl66 := p0_inl65
-															/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1894.26>lint/index.ergo@102.11:61:48*/ at_inl65 = p0_inl66.Tree.posOf(p0_inl66.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl65), "uint32", "access.ergo:61:78"))
+												/*line lint/graph.ergo:1896:8*/ if kv_1.Value == decNode && pt.KindOf(kv_1.Key) == uint8(24) {
+													/*line lint/graph.ergo:1897:9*/ var fieldName_1 string
+													/*line lint/graph.ergo:1897:9*/ {
+														/*line lint/graph.ergo:1897:34*/ p0_inl65 := typed.K.Parsed[parFile]
+														/*line lint/graph.ergo:1897:62*/ p1_inl65 := kv_1.Key
+														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:101:1*/ src_inl65 := p0_inl65.SourceOf()
+														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:102:1*/ var at_inl65 int
+														/*line lint/graph.ergo:1897:9*/ {
+															/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:102:25*/ p0_inl66 := p0_inl65
+															/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1897.26>lint/index.ergo@102.11:61:48*/ at_inl65 = p0_inl66.Tree.posOf(p0_inl66.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl65), "uint32", "access.ergo:61:78"))
 														}
-														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:103:1*/ end_inl65 := p0_inl65.NodeEnd(p1_inl65)
-														/*line lint/graph.ergo:1894:9*/ if at_inl65 < 0 || end_inl65 < at_inl65 || end_inl65 > len(src_inl65) {
-															/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:105:2*/ fieldName_1 = ""
-															/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:105:2*/ goto inl65
+														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:103:1*/ end_inl65 := p0_inl65.NodeEnd(p1_inl65)
+														/*line lint/graph.ergo:1897:9*/ if at_inl65 < 0 || end_inl65 < at_inl65 || end_inl65 > len(src_inl65) {
+															/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:105:2*/ fieldName_1 = ""
+															/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:105:2*/ goto inl65
 														}
-														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1894.26:107:1*/ fieldName_1 = src_inl65[at_inl65:end_inl65]
+														/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1897.26:107:1*/ fieldName_1 = src_inl65[at_inl65:end_inl65]
 													}
-													/*line lint/graph.ergo:1894:9*/ inl65:
-													/*line lint/graph.ergo:1894:9*/ {
+													/*line lint/graph.ergo:1897:9*/ inl65:
+													/*line lint/graph.ergo:1897:9*/ {
 													}
-													/*line lint/graph.ergo:1895:9*/ kvRes_1 := ctx.resolvePatternKVField(typed, uIdx, uMod, uPath, parPN, parFile, pt, parNode, fieldName_1, depth)
-													/*line lint/graph.ergo:1896:9*/ if dense__OptUnpackMono_i4128569600(kvRes_1.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-														/*line lint/graph.ergo:1897:10*/ return kvRes_1
+													/*line lint/graph.ergo:1898:9*/ kvRes_1 := ctx.resolvePatternKVField(typed, uIdx, uMod, uPath, parPN, parFile, pt, parNode, fieldName_1, depth)
+													/*line lint/graph.ergo:1899:9*/ if dense__OptUnpackMono_i4128569600(kvRes_1.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+														/*line lint/graph.ergo:1900:10*/ return kvRes_1
 													}
-													/*line lint/graph.ergo:1899:9*/ break
+													/*line lint/graph.ergo:1902:9*/ break
 												}
 											} else {
-												/*line lint/graph.ergo:1901:14*/ if el == decNode {
-													/*line lint/graph.ergo:1904:8*/ fieldName_2 := ctx.positionalFieldName(typed.K.Parsed[parFile], uPath, cl, ei)
-													/*line lint/graph.ergo:1905:8*/ if fieldName_2 != "" {
-														/*line lint/graph.ergo:1906:9*/ kvRes_2 := ctx.resolvePatternKVField(typed, uIdx, uMod, uPath, parPN, parFile, pt, parNode, fieldName_2, depth)
-														/*line lint/graph.ergo:1907:9*/ if dense__OptUnpackMono_i4128569600(kvRes_2.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-															/*line lint/graph.ergo:1908:10*/ return kvRes_2
+												/*line lint/graph.ergo:1904:14*/ if el == decNode {
+													/*line lint/graph.ergo:1907:8*/ fieldName_2 := ctx.positionalFieldName(typed.K.Parsed[parFile], uPath, cl, ei)
+													/*line lint/graph.ergo:1908:8*/ if fieldName_2 != "" {
+														/*line lint/graph.ergo:1909:9*/ kvRes_2 := ctx.resolvePatternKVField(typed, uIdx, uMod, uPath, parPN, parFile, pt, parNode, fieldName_2, depth)
+														/*line lint/graph.ergo:1910:9*/ if dense__OptUnpackMono_i4128569600(kvRes_2.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+															/*line lint/graph.ergo:1911:10*/ return kvRes_2
 														}
 													}
-													/*line lint/graph.ergo:1911:8*/ break
+													/*line lint/graph.ergo:1914:8*/ break
 												}
 											}
 										}
 									} else {
-										/*line lint/graph.ergo:1914:12*/ if parKind == uint8(49) {
-											/*line lint/graph.ergo:1915:6*/ var ap compiler_ssyntax__AsPattern
-											/*line lint/graph.ergo:1915:6*/ {
-												/*line lint/graph.ergo:1915:34*/ p0_inl67 := pt
-												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1915.16:357:1*/ i_inl67 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:357:10")
-												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1915.16:358:1*/ tok_inl67 := p0_inl67.tok[int(i_inl67)]
-												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1915.16:359:1*/ a_inl67 := p0_inl67.a[int(i_inl67)]
-												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1915.16:360:1*/ b_inl67 := p0_inl67.b[int(i_inl67)]
-												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1915.16:361:1*/ ap = compiler_ssyntax__AsPattern{X: p0_inl67.nid(a_inl67), As: int(tok_inl67), Name: p0_inl67.nid(b_inl67)}
+										/*line lint/graph.ergo:1917:12*/ if parKind == uint8(49) {
+											/*line lint/graph.ergo:1918:6*/ var ap compiler_ssyntax__AsPattern
+											/*line lint/graph.ergo:1918:6*/ {
+												/*line lint/graph.ergo:1918:34*/ p0_inl67 := pt
+												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1918.16:357:1*/ i_inl67 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(parNode), "uint32", "readers.ergo:357:10")
+												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1918.16:358:1*/ tok_inl67 := p0_inl67.tok[int(i_inl67)]
+												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1918.16:359:1*/ a_inl67 := p0_inl67.a[int(i_inl67)]
+												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1918.16:360:1*/ b_inl67 := p0_inl67.b[int(i_inl67)]
+												/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1918.16:361:1*/ ap = compiler_ssyntax__AsPattern{X: p0_inl67.nid(a_inl67), As: int(tok_inl67), Name: p0_inl67.nid(b_inl67)}
 											}
-											/*line lint/graph.ergo:1916:6*/ if ap.Name == decNode {
-												/*line lint/graph.ergo:1917:7*/ xRes_2 := ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, ap.X, depth+1)
-												/*line lint/graph.ergo:1918:7*/ if dense__OptUnpackMono_i4128569600(xRes_2.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-													/*line lint/graph.ergo:1919:8*/ return xRes_2
+											/*line lint/graph.ergo:1919:6*/ if ap.Name == decNode {
+												/*line lint/graph.ergo:1920:7*/ xRes_2 := ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, ap.X, depth+1)
+												/*line lint/graph.ergo:1921:7*/ if dense__OptUnpackMono_i4128569600(xRes_2.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+													/*line lint/graph.ergo:1922:8*/ return xRes_2
 												}
 											}
 										} else {
-											/*line lint/graph.ergo:1922:12*/ if parKind == uint8(15) {
-												/*line lint/graph.ergo:1923:6*/ fld := pt.FieldOf(parNode)
-												/*line lint/graph.ergo:1924:6*/ var n_9_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-												/*line lint/graph.ergo:1924:6*/ var n_9_2 option__None
-												/*line lint/graph.ergo:1924:6*/ {
-													/*line lint/graph.ergo:1924:29*/ p0_inl68 := fld.Type
-													/*line lint/graph.ergo:1924:12*/ if p0_inl68.n == uint32(0) {
-														/*line lint/graph.ergo:1924:12*/ {
-															/*line lint/graph.ergo:1924:12*/ n_9_2 = option__None{}
-															/*line lint/graph.ergo:1924:12*/ goto known9_1
+											/*line lint/graph.ergo:1925:12*/ if parKind == uint8(15) {
+												/*line lint/graph.ergo:1926:6*/ fld := pt.FieldOf(parNode)
+												/*line lint/graph.ergo:1927:6*/ var n_9_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+												/*line lint/graph.ergo:1927:6*/ var n_9_2 option__None
+												/*line lint/graph.ergo:1927:6*/ {
+													/*line lint/graph.ergo:1927:29*/ p0_inl68 := fld.Type
+													/*line lint/graph.ergo:1927:12*/ if p0_inl68.n == uint32(0) {
+														/*line lint/graph.ergo:1927:12*/ {
+															/*line lint/graph.ergo:1927:12*/ n_9_2 = option__None{}
+															/*line lint/graph.ergo:1927:12*/ goto known9_1
 														}
 													}
-													/*line lint/graph.ergo:1924:12*/ {
-														/*line lint/graph.ergo:1924:12*/ n_9_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl68.n - uint32(1)}}
-														/*line lint/graph.ergo:1924:12*/ goto known9_0
+													/*line lint/graph.ergo:1927:12*/ {
+														/*line lint/graph.ergo:1927:12*/ n_9_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl68.n - uint32(1)}}
+														/*line lint/graph.ergo:1927:12*/ goto known9_0
 													}
 												}
-												/*line lint/graph.ergo:1924:12*/ known9_0:
-												/*line lint/graph.ergo:1924:12*/ {
-													/*line lint/graph.ergo:1924:6*/ ft_1 := n_9_1.Value
-													/*line lint/graph.ergo:1926:7*/ fRes_2 := ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, ft_1, depth+1)
-													/*line lint/graph.ergo:1927:7*/ if dense__OptUnpackMono_i4128569600(fRes_2.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-														/*line lint/graph.ergo:1928:8*/ return fRes_2
+												/*line lint/graph.ergo:1927:12*/ known9_0:
+												/*line lint/graph.ergo:1927:12*/ {
+													/*line lint/graph.ergo:1927:6*/ ft_1 := n_9_1.Value
+													/*line lint/graph.ergo:1929:7*/ fRes_2 := ctx.resolveExprTypeEx(typed, uIdx, parFile, uMod, uPath, ft_1, depth+1)
+													/*line lint/graph.ergo:1930:7*/ if dense__OptUnpackMono_i4128569600(fRes_2.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+														/*line lint/graph.ergo:1931:8*/ return fRes_2
 													}
 												}
-												/*line lint/graph.ergo:1931:6*/ goto known9_end
-												/*line lint/graph.ergo:1931:6*/ known9_1:
-												/*line lint/graph.ergo:1931:6*/ {
-													/*line lint/graph.ergo:1924:6*/ _ = n_9_2
+												/*line lint/graph.ergo:1934:6*/ goto known9_end
+												/*line lint/graph.ergo:1934:6*/ known9_1:
+												/*line lint/graph.ergo:1934:6*/ {
+													/*line lint/graph.ergo:1927:6*/ _ = n_9_2
 												}
-												/*line lint/graph.ergo:1931:6*/ goto known9_end
-												/*line lint/graph.ergo:1931:6*/ known9_end:
-												/*line lint/graph.ergo:1931:6*/ {
+												/*line lint/graph.ergo:1934:6*/ goto known9_end
+												/*line lint/graph.ergo:1934:6*/ known9_end:
+												/*line lint/graph.ergo:1934:6*/ {
 												}
 											}
 										}
@@ -162087,31 +162087,31 @@ func (ctx compiler_slint__edgeCtx) resolveExprTypeEx(typed compiler_scheck_sload
 						}
 					}
 				case uint8(1):
-					/*line lint/graph.ergo:1803:3*/ n_3_2 := option__None{}
-					/*line lint/graph.ergo:1803:3*/ _ = n_3_2
+					/*line lint/graph.ergo:1806:3*/ n_3_2 := option__None{}
+					/*line lint/graph.ergo:1806:3*/ _ = n_3_2
 				}
-				/*line lint/graph.ergo:1935:4*/ goto fuse6
+				/*line lint/graph.ergo:1938:4*/ goto fuse6
 			}
-			/*line lint/graph.ergo:1936:2*/ fuse5:
-			/*line lint/graph.ergo:1936:2*/ {
+			/*line lint/graph.ergo:1939:2*/ fuse5:
+			/*line lint/graph.ergo:1939:2*/ {
 			}
-			/*line lint/graph.ergo:1937:2*/ fuse6:
-			/*line lint/graph.ergo:1937:2*/ {
+			/*line lint/graph.ergo:1940:2*/ fuse6:
+			/*line lint/graph.ergo:1940:2*/ {
 			}
 		}
 	}
-	/*line lint/graph.ergo:1939:1*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1942:1*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 }
 
-//line lint/graph.ergo:1702
+//line lint/graph.ergo:1705
 
-//line lint/graph.ergo:1095:1
+//line lint/graph.ergo:1098:1
 type compiler_slint__exprTypeRes struct {
-	/*line lint/graph.ergo:1095:1*/ typed compiler_scheck_sload__Typed
-	/*line lint/graph.ergo:1095:1*/ uMod string
-	/*line lint/graph.ergo:1095:1*/ uPath string
-	/*line lint/graph.ergo:1095:1*/ t dense__Opt[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1095:1*/
+	/*line lint/graph.ergo:1098:1*/ typed compiler_scheck_sload__Typed
+	/*line lint/graph.ergo:1098:1*/ uMod string
+	/*line lint/graph.ergo:1098:1*/ uPath string
+	/*line lint/graph.ergo:1098:1*/ t dense__Opt[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1098:1*/
 }
 
 //line lint/graph.ergo:712:1
@@ -190996,959 +190996,959 @@ func (b *compiler_slint__graphBuilder) resolveExternalDecl(modByPkg map[string]s
 
 //line lint/graph.ergo:688
 
-//line lint/graph.ergo:1078:1
+//line lint/graph.ergo:1081:1
 func (ctx compiler_slint__edgeCtx) resolveNodeType(typed compiler_scheck_sload__Typed, uIdx int, fIdx int, node dense__ID[compiler_ssyntax__Node]) dense__Opt[compiler_scheck_sstore__TKey] {
-	/*line lint/graph.ergo:1079:1*/ if fIdx < 0 || fIdx >= len(typed.K.Parsed) || !compiler_slint__validTreeNode(typed.K.Parsed[fIdx], node) {
-		/*line lint/graph.ergo:1080:2*/ {
-			/*line lint/graph.ergo:1080:9*/ return dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
+	/*line lint/graph.ergo:1082:1*/ if fIdx < 0 || fIdx >= len(typed.K.Parsed) || !compiler_slint__validTreeNode(typed.K.Parsed[fIdx], node) {
+		/*line lint/graph.ergo:1083:2*/ {
+			/*line lint/graph.ergo:1083:9*/ return dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
 		}
 	}
-	/*line lint/graph.ergo:1082:1*/ var pn dense__ID[compiler_scheck_sstore__PNode]
-	/*line lint/graph.ergo:1082:1*/ {
-		/*line lint/graph.ergo:1082:31*/ p0_inl1 := typed.K.Ps
-		/*line lint/graph.ergo:1082:1*/ {
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1082.11:31:15*/ p0_inl2 := p0_inl1.ids
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1082.11:31:15*/ _ = p0_inl2
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1082.11:31:35*/ p1_inl2 := int(p0_inl1.base[fIdx]) + dense__IDIndexMono_i1428406671(node)
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1082.11:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl2, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1082.11:31:1*/ goto inl1
+	/*line lint/graph.ergo:1085:1*/ var pn dense__ID[compiler_scheck_sstore__PNode]
+	/*line lint/graph.ergo:1085:1*/ {
+		/*line lint/graph.ergo:1085:31*/ p0_inl1 := typed.K.Ps
+		/*line lint/graph.ergo:1085:1*/ {
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1085.11:31:15*/ p0_inl2 := p0_inl1.ids
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1085.11:31:15*/ _ = p0_inl2
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1085.11:31:35*/ p1_inl2 := int(p0_inl1.base[fIdx]) + dense__IDIndexMono_i1428406671(node)
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1085.11:31:1*/ pn = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl2, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1085.11:31:1*/ goto inl1
 		}
 	}
-	/*line lint/graph.ergo:1082:1*/ inl1:
-	/*line lint/graph.ergo:1082:1*/ {
+	/*line lint/graph.ergo:1085:1*/ inl1:
+	/*line lint/graph.ergo:1085:1*/ {
 	}
-	/*line lint/graph.ergo:1083:1*/ var pi int
-	/*line lint/graph.ergo:1083:1*/ {
-		/*line lint/graph.ergo:1083:10*/ pi = int(pn.n)
+	/*line lint/graph.ergo:1086:1*/ var pi int
+	/*line lint/graph.ergo:1086:1*/ {
+		/*line lint/graph.ergo:1086:10*/ pi = int(pn.n)
 	}
-	/*line lint/graph.ergo:1084:1*/ if pi >= 0 && pi < len(ctx.pnodeTypes[uIdx]) {
-		/*line lint/graph.ergo:1085:2*/ direct := ctx.pnodeTypes[uIdx][pi]
-		/*line lint/graph.ergo:1086:2*/ {
-			/*line lint/graph.ergo:1086:2*/ {
-				/*line lint/graph.ergo:1086:2*/ if direct.n == uint32(0) {
-					/*line lint/graph.ergo:1086:2*/ _ = option__None{}
-					/*line lint/graph.ergo:1086:2*/ goto fuse2
-				}
-				/*line lint/graph.ergo:1086:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: direct.n - uint32(1)}}
-				/*line lint/graph.ergo:1086:2*/ goto fuse1
-			}
-			/*line lint/graph.ergo:1087:2*/ fuse1:
-			/*line lint/graph.ergo:1087:2*/ {
-				/*line lint/graph.ergo:1088:3*/ return direct
-			}
-			/*line lint/graph.ergo:1089:2*/ fuse2:
+	/*line lint/graph.ergo:1087:1*/ if pi >= 0 && pi < len(ctx.pnodeTypes[uIdx]) {
+		/*line lint/graph.ergo:1088:2*/ direct := ctx.pnodeTypes[uIdx][pi]
+		/*line lint/graph.ergo:1089:2*/ {
 			/*line lint/graph.ergo:1089:2*/ {
+				/*line lint/graph.ergo:1089:2*/ if direct.n == uint32(0) {
+					/*line lint/graph.ergo:1089:2*/ _ = option__None{}
+					/*line lint/graph.ergo:1089:2*/ goto fuse2
+				}
+				/*line lint/graph.ergo:1089:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: direct.n - uint32(1)}}
+				/*line lint/graph.ergo:1089:2*/ goto fuse1
+			}
+			/*line lint/graph.ergo:1090:2*/ fuse1:
+			/*line lint/graph.ergo:1090:2*/ {
+				/*line lint/graph.ergo:1091:3*/ return direct
+			}
+			/*line lint/graph.ergo:1092:2*/ fuse2:
+			/*line lint/graph.ergo:1092:2*/ {
 			}
 		}
 	}
-	/*line lint/graph.ergo:1092:1*/ {
-		/*line lint/graph.ergo:1092:1*/ return dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
+	/*line lint/graph.ergo:1095:1*/ {
+		/*line lint/graph.ergo:1095:1*/ return dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
 	}
 }
 
-//line lint/graph.ergo:1079
+//line lint/graph.ergo:1082
 
-//line lint/graph.ergo:1102:1
+//line lint/graph.ergo:1105:1
 func compiler_slint__unwrapPtrOwnType(s compiler_scheck_sstore__Store, t dense__ID[compiler_scheck_sstore__TKey]) dense__ID[compiler_scheck_sstore__TKey] {
-	/*line lint/graph.ergo:1103:1*/ cur := t
-	/*line lint/graph.ergo:1104:1*/ for {
-		/*line lint/graph.ergo:1105:2*/ var k int
-		/*line lint/graph.ergo:1105:2*/ {
-			/*line lint/graph.ergo:1105:27*/ p0_inl0 := s
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1105.11:53:49*/ k = int(p0_inl0.pool.Key(cur).k)
+	/*line lint/graph.ergo:1106:1*/ cur := t
+	/*line lint/graph.ergo:1107:1*/ for {
+		/*line lint/graph.ergo:1108:2*/ var k int
+		/*line lint/graph.ergo:1108:2*/ {
+			/*line lint/graph.ergo:1108:27*/ p0_inl0 := s
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1108.11:53:49*/ k = int(p0_inl0.pool.Key(cur).k)
 		}
-		/*line lint/graph.ergo:1106:2*/ if k == 11 || k == 14 {
-			/*line lint/graph.ergo:1107:3*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
-			/*line lint/graph.ergo:1107:3*/ {
-				/*line lint/graph.ergo:1107:30*/ p0_inl1 := s
-				/*line lint/graph.ergo:1107:3*/ if int(p0_inl1.pool.Key(cur).k) == 16 {
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1107.14:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1107.14:63:2*/ goto inl1
+		/*line lint/graph.ergo:1109:2*/ if k == 11 || k == 14 {
+			/*line lint/graph.ergo:1110:3*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
+			/*line lint/graph.ergo:1110:3*/ {
+				/*line lint/graph.ergo:1110:30*/ p0_inl1 := s
+				/*line lint/graph.ergo:1110:3*/ if int(p0_inl1.pool.Key(cur).k) == 16 {
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1110.14:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1110.14:63:2*/ goto inl1
 				}
-				/*line lint/graph.ergo:1107:3*/ {
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1107.14:65:12*/ p0_inl2 := p0_inl1.pool
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl2 compiler_scheck_sstore__TKey
-					/*line lint/graph.ergo:1107:3*/ {
-						/*line lint/graph.ergo:1107:3*/ {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl4 := p0_inl2.keys
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl2 = p0_inl4.rows[int(cur.n)]
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl3
+				/*line lint/graph.ergo:1110:3*/ {
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1110.14:65:12*/ p0_inl2 := p0_inl1.pool
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl2 compiler_scheck_sstore__TKey
+					/*line lint/graph.ergo:1110:3*/ {
+						/*line lint/graph.ergo:1110:3*/ {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl4 := p0_inl2.keys
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl2 = p0_inl4.rows[int(cur.n)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl3
 						}
 					}
-					/*line lint/graph.ergo:1107:3*/ inl3:
-					/*line lint/graph.ergo:1107:3*/ {
+					/*line lint/graph.ergo:1110:3*/ inl3:
+					/*line lint/graph.ergo:1110:3*/ {
 					}
-					/*line lint/graph.ergo:1107:3*/ if int(k_inl2.k) == 1 || int(k_inl2.k) == 2 || int(k_inl2.k) == 3 {
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2:245:2*/ goto inl1
+					/*line lint/graph.ergo:1110:3*/ if int(k_inl2.k) == 1 || int(k_inl2.k) == 2 || int(k_inl2.k) == 3 {
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 					}
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1107.14>check/store/types_api.ergo@65.2:248:1*/ goto inl1
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1110.14>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 				}
 			}
-			/*line lint/graph.ergo:1107:3*/ inl1:
-			/*line lint/graph.ergo:1107:3*/ {
+			/*line lint/graph.ergo:1110:3*/ inl1:
+			/*line lint/graph.ergo:1110:3*/ {
 			}
-			/*line lint/graph.ergo:1108:3*/ if len(ops) > 0 {
-				/*line lint/graph.ergo:1109:4*/ cur = ops[0]
-				/*line lint/graph.ergo:1110:4*/ continue
+			/*line lint/graph.ergo:1111:3*/ if len(ops) > 0 {
+				/*line lint/graph.ergo:1112:4*/ cur = ops[0]
+				/*line lint/graph.ergo:1113:4*/ continue
 			}
-			/*line lint/graph.ergo:1112:3*/ return cur
+			/*line lint/graph.ergo:1115:3*/ return cur
 		}
-		/*line lint/graph.ergo:1114:2*/ return cur
+		/*line lint/graph.ergo:1117:2*/ return cur
 	}
 }
 
-//line lint/graph.ergo:1103
+//line lint/graph.ergo:1106
 
-//line lint/graph.ergo:1302:1
+//line lint/graph.ergo:1305:1
 func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_scheck_sload__Typed, uIdx int, fIdx int, uMod string, uPath string, callNode dense__ID[compiler_ssyntax__Node], depth int) compiler_slint__exprTypeRes {
-	/*line lint/graph.ergo:1303:1*/ if depth >= 12 || fIdx < 0 || fIdx >= len(typed.K.Parsed) || !compiler_slint__validTreeNode(typed.K.Parsed[fIdx], callNode) {
-		/*line lint/graph.ergo:1304:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1306:1*/ if depth >= 12 || fIdx < 0 || fIdx >= len(typed.K.Parsed) || !compiler_slint__validTreeNode(typed.K.Parsed[fIdx], callNode) {
+		/*line lint/graph.ergo:1307:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1306:1*/ p := typed.K.Parsed[fIdx]
-	/*line lint/graph.ergo:1307:1*/ t := p.Tree
-	/*line lint/graph.ergo:1308:1*/ var ce compiler_ssyntax__CallExpr
-	/*line lint/graph.ergo:1308:1*/ {
-		/*line lint/graph.ergo:1308:28*/ p0_inl0 := t
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1308.11:33:1*/ i_inl0 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(callNode), "uint32", "readers.ergo:33:10")
-		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1308.11:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl0.nid(p0_inl0.fixed(i_inl0, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl0.fixed(i_inl0, 5, 1)), Args: p0_inl0.listAt(i_inl0, 0, p0_inl0.items(i_inl0, 5)), Rparen: compiler_ssyntax__otok(p0_inl0.fixed(i_inl0, 5, 2)), Trailing: p0_inl0.onid(p0_inl0.fixed(i_inl0, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl0.fixed(i_inl0, 5, 4))}
+	/*line lint/graph.ergo:1309:1*/ p := typed.K.Parsed[fIdx]
+	/*line lint/graph.ergo:1310:1*/ t := p.Tree
+	/*line lint/graph.ergo:1311:1*/ var ce compiler_ssyntax__CallExpr
+	/*line lint/graph.ergo:1311:1*/ {
+		/*line lint/graph.ergo:1311:28*/ p0_inl0 := t
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1311.11:33:1*/ i_inl0 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(callNode), "uint32", "readers.ergo:33:10")
+		/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1311.11:34:1*/ ce = compiler_ssyntax__CallExpr{Fun: p0_inl0.nid(p0_inl0.fixed(i_inl0, 5, 0)), Lparen: compiler_ssyntax__otok(p0_inl0.fixed(i_inl0, 5, 1)), Args: p0_inl0.listAt(i_inl0, 0, p0_inl0.items(i_inl0, 5)), Rparen: compiler_ssyntax__otok(p0_inl0.fixed(i_inl0, 5, 2)), Trailing: p0_inl0.onid(p0_inl0.fixed(i_inl0, 5, 3)), TrailingFunc: compiler_ssyntax__flag(p0_inl0.fixed(i_inl0, 5, 4))}
 	}
-	/*line lint/graph.ergo:1309:1*/ target := compiler_slint__stripCallTarget(t, ce.Fun)
-	/*line lint/graph.ergo:1310:1*/ var tk uint8
-	/*line lint/graph.ergo:1310:1*/ {
-		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1310.11:140:47*/ tk = t.kind[dense__IDIndexMono_i1428406671(target)]
+	/*line lint/graph.ergo:1312:1*/ target := compiler_slint__stripCallTarget(t, ce.Fun)
+	/*line lint/graph.ergo:1313:1*/ var tk uint8
+	/*line lint/graph.ergo:1313:1*/ {
+		/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1313.11:140:47*/ tk = t.kind[dense__IDIndexMono_i1428406671(target)]
 	}
-	/*line lint/graph.ergo:1311:1*/ fnUnit := (-1)
-	/*line lint/graph.ergo:1312:1*/ fnPathFound := ""
-	/*line lint/graph.ergo:1313:1*/ fnName := ""
-	/*line lint/graph.ergo:1314:1*/ var declAt dense__Opt[compiler_scheck_sstore__PNode]
-	/*line lint/graph.ergo:1314:1*/ {
-		/*line lint/graph.ergo:1314:18*/ declAt = dense__Opt[compiler_scheck_sstore__PNode]{n: uint32(0)}
+	/*line lint/graph.ergo:1314:1*/ fnUnit := (-1)
+	/*line lint/graph.ergo:1315:1*/ fnPathFound := ""
+	/*line lint/graph.ergo:1316:1*/ fnName := ""
+	/*line lint/graph.ergo:1317:1*/ var declAt dense__Opt[compiler_scheck_sstore__PNode]
+	/*line lint/graph.ergo:1317:1*/ {
+		/*line lint/graph.ergo:1317:18*/ declAt = dense__Opt[compiler_scheck_sstore__PNode]{n: uint32(0)}
 	}
-	/*line lint/graph.ergo:1315:1*/ var callSig dense__Opt[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1315:1*/ {
-		/*line lint/graph.ergo:1315:19*/ callSig = dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
+	/*line lint/graph.ergo:1318:1*/ var callSig dense__Opt[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1318:1*/ {
+		/*line lint/graph.ergo:1318:19*/ callSig = dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
 	}
-	/*line lint/graph.ergo:1316:1*/ var callPI int
-	/*line lint/graph.ergo:1316:1*/ {
-		/*line lint/graph.ergo:1316:26*/ p0_inl4 := typed.K.Ps.PNodeOf(fIdx, callNode)
-		/*line lint/graph.ergo:1316:14*/ callPI = int(p0_inl4.n)
+	/*line lint/graph.ergo:1319:1*/ var callPI int
+	/*line lint/graph.ergo:1319:1*/ {
+		/*line lint/graph.ergo:1319:26*/ p0_inl4 := typed.K.Ps.PNodeOf(fIdx, callNode)
+		/*line lint/graph.ergo:1319:14*/ callPI = int(p0_inl4.n)
 	}
-	/*line lint/graph.ergo:1317:1*/ if callPI >= 0 && callPI < len(ctx.pnodeCalls[uIdx]) {
-		/*line lint/graph.ergo:1318:2*/ cIdx := ctx.pnodeCalls[uIdx][callPI]
-		/*line lint/graph.ergo:1319:2*/ if cIdx >= 0 && cIdx < len(typed.T.Calls) {
-			/*line lint/graph.ergo:1320:3*/ {
-				/*line lint/graph.ergo:1320:52*/ p0_inl5 := typed.T.Calls[cIdx].Callee.Sig
-				/*line lint/graph.ergo:1320:13*/ callSig = dense__Opt[compiler_scheck_sstore__TKey]{n: p0_inl5.n + uint32(1)}
+	/*line lint/graph.ergo:1320:1*/ if callPI >= 0 && callPI < len(ctx.pnodeCalls[uIdx]) {
+		/*line lint/graph.ergo:1321:2*/ cIdx := ctx.pnodeCalls[uIdx][callPI]
+		/*line lint/graph.ergo:1322:2*/ if cIdx >= 0 && cIdx < len(typed.T.Calls) {
+			/*line lint/graph.ergo:1323:3*/ {
+				/*line lint/graph.ergo:1323:52*/ p0_inl5 := typed.T.Calls[cIdx].Callee.Sig
+				/*line lint/graph.ergo:1323:13*/ callSig = dense__Opt[compiler_scheck_sstore__TKey]{n: p0_inl5.n + uint32(1)}
 			}
 		}
 	}
-	/*line lint/graph.ergo:1323:1*/ if tk == uint8(30) {
-		/*line lint/graph.ergo:1324:2*/ var se compiler_ssyntax__SelectorExpr
-		/*line lint/graph.ergo:1324:2*/ {
-			/*line lint/graph.ergo:1324:33*/ p0_inl6 := t
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1324.12:25:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1324.12:26:1*/ a_inl6 := p0_inl6.a[int(i_inl6)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1324.12:27:1*/ b_inl6 := p0_inl6.b[int(i_inl6)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1324.12:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl6.nid(a_inl6), Sel: p0_inl6.nid(b_inl6)}
+	/*line lint/graph.ergo:1326:1*/ if tk == uint8(30) {
+		/*line lint/graph.ergo:1327:2*/ var se compiler_ssyntax__SelectorExpr
+		/*line lint/graph.ergo:1327:2*/ {
+			/*line lint/graph.ergo:1327:33*/ p0_inl6 := t
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1327.12:25:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1327.12:26:1*/ a_inl6 := p0_inl6.a[int(i_inl6)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1327.12:27:1*/ b_inl6 := p0_inl6.b[int(i_inl6)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1327.12:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl6.nid(a_inl6), Sel: p0_inl6.nid(b_inl6)}
 		}
-		/*line lint/graph.ergo:1325:2*/ {
-			/*line lint/graph.ergo:1325:20*/ p0_inl7 := p
-			/*line lint/graph.ergo:1325:26*/ p1_inl7 := se.Sel
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:101:1*/ src_inl7 := p0_inl7.SourceOf()
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:102:1*/ var at_inl7 int
-			/*line lint/graph.ergo:1325:2*/ {
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:102:25*/ p0_inl8 := p0_inl7
-				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1325.12>lint/index.ergo@102.11:61:48*/ at_inl7 = p0_inl8.Tree.posOf(p0_inl8.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl7), "uint32", "access.ergo:61:78"))
+		/*line lint/graph.ergo:1328:2*/ {
+			/*line lint/graph.ergo:1328:20*/ p0_inl7 := p
+			/*line lint/graph.ergo:1328:26*/ p1_inl7 := se.Sel
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:101:1*/ src_inl7 := p0_inl7.SourceOf()
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:102:1*/ var at_inl7 int
+			/*line lint/graph.ergo:1328:2*/ {
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:102:25*/ p0_inl8 := p0_inl7
+				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1328.12>lint/index.ergo@102.11:61:48*/ at_inl7 = p0_inl8.Tree.posOf(p0_inl8.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl7), "uint32", "access.ergo:61:78"))
 			}
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:103:1*/ var end_inl7 int
-			/*line lint/graph.ergo:1325:2*/ {
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:103:26*/ p0_inl9 := p0_inl7
-				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1325.12>lint/index.ergo@103.12:63:48*/ end_inl7 = p0_inl9.Tree.endOf(p0_inl9.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl7), "uint32", "access.ergo:63:78"))
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:103:1*/ var end_inl7 int
+			/*line lint/graph.ergo:1328:2*/ {
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:103:26*/ p0_inl9 := p0_inl7
+				/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1328.12>lint/index.ergo@103.12:63:48*/ end_inl7 = p0_inl9.Tree.endOf(p0_inl9.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl7), "uint32", "access.ergo:63:78"))
 			}
-			/*line lint/graph.ergo:1325:2*/ if at_inl7 < 0 || end_inl7 < at_inl7 || end_inl7 > len(src_inl7) {
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:105:2*/ fnName = ""
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:105:2*/ goto inl7
+			/*line lint/graph.ergo:1328:2*/ if at_inl7 < 0 || end_inl7 < at_inl7 || end_inl7 > len(src_inl7) {
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:105:2*/ fnName = ""
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:105:2*/ goto inl7
 			}
-			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1325.12:107:1*/ fnName = src_inl7[at_inl7:end_inl7]
+			/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1328.12:107:1*/ fnName = src_inl7[at_inl7:end_inl7]
 		}
-		/*line lint/graph.ergo:1325:2*/ inl7:
-		/*line lint/graph.ergo:1325:2*/ {
+		/*line lint/graph.ergo:1328:2*/ inl7:
+		/*line lint/graph.ergo:1328:2*/ {
 		}
-		/*line lint/graph.ergo:1326:2*/ u_1 := typed.K.U
-		/*line lint/graph.ergo:1326:2*/ ps_1 := typed.K.Ps
-		/*line lint/graph.ergo:1326:2*/ var n_1 dense__ID[compiler_scheck_sstore__PNode]
-		/*line lint/graph.ergo:1326:2*/ {
-			/*line lint/graph.ergo:1326:2*/ p0_inl10 := typed.K.Ps
-			/*line lint/graph.ergo:1326:2*/ p2_inl10 := se.Sel
-			/*line lint/graph.ergo:1326:2*/ {
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1326.50:31:15*/ p0_inl11 := p0_inl10.ids
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1326.50:31:15*/ _ = p0_inl11
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1326.50:31:35*/ p1_inl11 := int(p0_inl10.base[fIdx]) + dense__IDIndexMono_i1428406671(p2_inl10)
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1326.50:31:1*/ n_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl11, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1326.50:31:1*/ goto inl10
+		/*line lint/graph.ergo:1329:2*/ u_1 := typed.K.U
+		/*line lint/graph.ergo:1329:2*/ ps_1 := typed.K.Ps
+		/*line lint/graph.ergo:1329:2*/ var n_1 dense__ID[compiler_scheck_sstore__PNode]
+		/*line lint/graph.ergo:1329:2*/ {
+			/*line lint/graph.ergo:1329:2*/ p0_inl10 := typed.K.Ps
+			/*line lint/graph.ergo:1329:2*/ p2_inl10 := se.Sel
+			/*line lint/graph.ergo:1329:2*/ {
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1329.50:31:15*/ p0_inl11 := p0_inl10.ids
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1329.50:31:15*/ _ = p0_inl11
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1329.50:31:35*/ p1_inl11 := int(p0_inl10.base[fIdx]) + dense__IDIndexMono_i1428406671(p2_inl10)
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1329.50:31:1*/ n_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl11, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1329.50:31:1*/ goto inl10
 			}
 		}
-		/*line lint/graph.ergo:1326:2*/ inl10:
-		/*line lint/graph.ergo:1326:2*/ {
+		/*line lint/graph.ergo:1329:2*/ inl10:
+		/*line lint/graph.ergo:1329:2*/ {
 		}
-		/*line lint/graph.ergo:1326:2*/ {
-			/*line lint/graph.ergo:1326:2*/ var im_1 compiler_scheck_sbind__Imported
-			/*line lint/graph.ergo:1326:2*/ {
-				/*line lint/graph.ergo:1326:2*/ var x compiler_scheck_sstore__XRef
-				/*line lint/graph.ergo:1326:2*/ {
-					/*line lint/graph.ergo:1326:2*/ p0_inl12 := u_1.ext
-					/*line lint/graph.ergo:1326:2*/ if int(n_1.n) < len(p0_inl12.xs) {
-						/*line lint/graph.ergo:1326:2*/ x = p0_inl12.xs[int(n_1.n)]
-						/*line lint/graph.ergo:1326:2*/ goto inl12
+		/*line lint/graph.ergo:1329:2*/ {
+			/*line lint/graph.ergo:1329:2*/ var im_1 compiler_scheck_sbind__Imported
+			/*line lint/graph.ergo:1329:2*/ {
+				/*line lint/graph.ergo:1329:2*/ var x compiler_scheck_sstore__XRef
+				/*line lint/graph.ergo:1329:2*/ {
+					/*line lint/graph.ergo:1329:2*/ p0_inl12 := u_1.ext
+					/*line lint/graph.ergo:1329:2*/ if int(n_1.n) < len(p0_inl12.xs) {
+						/*line lint/graph.ergo:1329:2*/ x = p0_inl12.xs[int(n_1.n)]
+						/*line lint/graph.ergo:1329:2*/ goto inl12
 					} else {
-						/*line lint/graph.ergo:1326:2*/ x = p0_inl12.zero
-						/*line lint/graph.ergo:1326:2*/ goto inl12
+						/*line lint/graph.ergo:1329:2*/ x = p0_inl12.zero
+						/*line lint/graph.ergo:1329:2*/ goto inl12
 					}
 				}
-				/*line lint/graph.ergo:1326:2*/ inl12:
-				/*line lint/graph.ergo:1326:2*/ {
+				/*line lint/graph.ergo:1329:2*/ inl12:
+				/*line lint/graph.ergo:1329:2*/ {
 				}
-				/*line lint/graph.ergo:1326:2*/ if x != compiler_scheck_sbind__noXRef {
-					/*line lint/graph.ergo:1326:2*/ im_1 = compiler_scheck_sbind__Imported{Ref: x}
-					/*line lint/graph.ergo:1326:2*/ goto fuse1
+				/*line lint/graph.ergo:1329:2*/ if x != compiler_scheck_sbind__noXRef {
+					/*line lint/graph.ergo:1329:2*/ im_1 = compiler_scheck_sbind__Imported{Ref: x}
+					/*line lint/graph.ergo:1329:2*/ goto fuse1
 				}
-				/*line lint/graph.ergo:1326:2*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, n_1))
-				/*line lint/graph.ergo:1326:2*/ switch w {
+				/*line lint/graph.ergo:1329:2*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, n_1))
+				/*line lint/graph.ergo:1329:2*/ switch w {
 				case 0:
-					/*line lint/graph.ergo:1326:2*/ _ = compiler_scheck_sbind__NotUse{}
-					/*line lint/graph.ergo:1326:2*/ goto fuse2
+					/*line lint/graph.ergo:1329:2*/ _ = compiler_scheck_sbind__NotUse{}
+					/*line lint/graph.ergo:1329:2*/ goto fuse2
 				case 1:
-					/*line lint/graph.ergo:1326:2*/ _ = compiler_scheck_sbind__Outside{}
-					/*line lint/graph.ergo:1326:2*/ goto fuse2
+					/*line lint/graph.ergo:1329:2*/ _ = compiler_scheck_sbind__Outside{}
+					/*line lint/graph.ergo:1329:2*/ goto fuse2
 				}
-				/*line lint/graph.ergo:1326:2*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
-				/*line lint/graph.ergo:1326:2*/ goto fuse2
+				/*line lint/graph.ergo:1329:2*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
+				/*line lint/graph.ergo:1329:2*/ goto fuse2
 			}
-			/*line lint/graph.ergo:1327:2*/ fuse1:
-			/*line lint/graph.ergo:1327:2*/ {
-				/*line lint/graph.ergo:1328:3*/ imps := typed.S.ImportPaths()
-				/*line lint/graph.ergo:1329:3*/ if im_1.Ref.Import > uint32(0) && int(im_1.Ref.Import) <= len(imps) {
-					/*line lint/graph.ergo:1330:4*/ fnPathFound = imps[int(im_1.Ref.Import)-1]
-					/*line lint/graph.ergo:1331:4*/ v, ok := ctx.unitByPkg[fnPathFound]
-					/*line lint/graph.ergo:1331:4*/ if ok {
-						/*line lint/graph.ergo:1332:4*/ fnUnit = v
+			/*line lint/graph.ergo:1330:2*/ fuse1:
+			/*line lint/graph.ergo:1330:2*/ {
+				/*line lint/graph.ergo:1331:3*/ imps := typed.S.ImportPaths()
+				/*line lint/graph.ergo:1332:3*/ if im_1.Ref.Import > uint32(0) && int(im_1.Ref.Import) <= len(imps) {
+					/*line lint/graph.ergo:1333:4*/ fnPathFound = imps[int(im_1.Ref.Import)-1]
+					/*line lint/graph.ergo:1334:4*/ v, ok := ctx.unitByPkg[fnPathFound]
+					/*line lint/graph.ergo:1334:4*/ if ok {
+						/*line lint/graph.ergo:1335:4*/ fnUnit = v
 					}
 				}
-				/*line lint/graph.ergo:1336:4*/ goto fuse3
+				/*line lint/graph.ergo:1339:4*/ goto fuse3
 			}
-			/*line lint/graph.ergo:1337:2*/ fuse2:
-			/*line lint/graph.ergo:1337:2*/ {
+			/*line lint/graph.ergo:1340:2*/ fuse2:
+			/*line lint/graph.ergo:1340:2*/ {
 			}
-			/*line lint/graph.ergo:1338:2*/ fuse3:
-			/*line lint/graph.ergo:1338:2*/ {
+			/*line lint/graph.ergo:1341:2*/ fuse3:
+			/*line lint/graph.ergo:1341:2*/ {
 			}
 		}
-		/*line lint/graph.ergo:1339:2*/ if fnUnit < 0 && fnPathFound == "" {
-			/*line lint/graph.ergo:1340:3*/ u_2_1 := typed.K.U
-			/*line lint/graph.ergo:1340:3*/ ps_2_1 := typed.K.Ps
-			/*line lint/graph.ergo:1340:3*/ var n_2_1 dense__ID[compiler_scheck_sstore__PNode]
-			/*line lint/graph.ergo:1340:3*/ {
-				/*line lint/graph.ergo:1340:3*/ p0_inl13 := typed.K.Ps
-				/*line lint/graph.ergo:1340:3*/ p2_inl13 := se.X
-				/*line lint/graph.ergo:1340:3*/ {
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1340.51:31:15*/ p0_inl14 := p0_inl13.ids
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1340.51:31:15*/ _ = p0_inl14
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1340.51:31:35*/ p1_inl14 := int(p0_inl13.base[fIdx]) + dense__IDIndexMono_i1428406671(p2_inl13)
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1340.51:31:1*/ n_2_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl14, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1340.51:31:1*/ goto inl13
+		/*line lint/graph.ergo:1342:2*/ if fnUnit < 0 && fnPathFound == "" {
+			/*line lint/graph.ergo:1343:3*/ u_2_1 := typed.K.U
+			/*line lint/graph.ergo:1343:3*/ ps_2_1 := typed.K.Ps
+			/*line lint/graph.ergo:1343:3*/ var n_2_1 dense__ID[compiler_scheck_sstore__PNode]
+			/*line lint/graph.ergo:1343:3*/ {
+				/*line lint/graph.ergo:1343:3*/ p0_inl13 := typed.K.Ps
+				/*line lint/graph.ergo:1343:3*/ p2_inl13 := se.X
+				/*line lint/graph.ergo:1343:3*/ {
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1343.51:31:15*/ p0_inl14 := p0_inl13.ids
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1343.51:31:15*/ _ = p0_inl14
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1343.51:31:35*/ p1_inl14 := int(p0_inl13.base[fIdx]) + dense__IDIndexMono_i1428406671(p2_inl13)
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1343.51:31:1*/ n_2_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl14, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1343.51:31:1*/ goto inl13
 				}
 			}
-			/*line lint/graph.ergo:1340:3*/ inl13:
-			/*line lint/graph.ergo:1340:3*/ {
+			/*line lint/graph.ergo:1343:3*/ inl13:
+			/*line lint/graph.ergo:1343:3*/ {
 			}
-			/*line lint/graph.ergo:1340:3*/ {
-				/*line lint/graph.ergo:1340:3*/ var im_2 compiler_scheck_sbind__Imported
-				/*line lint/graph.ergo:1340:3*/ {
-					/*line lint/graph.ergo:1340:3*/ var x_1_1 compiler_scheck_sstore__XRef
-					/*line lint/graph.ergo:1340:3*/ {
-						/*line lint/graph.ergo:1340:3*/ p0_inl15 := u_2_1.ext
-						/*line lint/graph.ergo:1340:3*/ if int(n_2_1.n) < len(p0_inl15.xs) {
-							/*line lint/graph.ergo:1340:3*/ x_1_1 = p0_inl15.xs[int(n_2_1.n)]
-							/*line lint/graph.ergo:1340:3*/ goto inl15
+			/*line lint/graph.ergo:1343:3*/ {
+				/*line lint/graph.ergo:1343:3*/ var im_2 compiler_scheck_sbind__Imported
+				/*line lint/graph.ergo:1343:3*/ {
+					/*line lint/graph.ergo:1343:3*/ var x_1_1 compiler_scheck_sstore__XRef
+					/*line lint/graph.ergo:1343:3*/ {
+						/*line lint/graph.ergo:1343:3*/ p0_inl15 := u_2_1.ext
+						/*line lint/graph.ergo:1343:3*/ if int(n_2_1.n) < len(p0_inl15.xs) {
+							/*line lint/graph.ergo:1343:3*/ x_1_1 = p0_inl15.xs[int(n_2_1.n)]
+							/*line lint/graph.ergo:1343:3*/ goto inl15
 						} else {
-							/*line lint/graph.ergo:1340:3*/ x_1_1 = p0_inl15.zero
-							/*line lint/graph.ergo:1340:3*/ goto inl15
+							/*line lint/graph.ergo:1343:3*/ x_1_1 = p0_inl15.zero
+							/*line lint/graph.ergo:1343:3*/ goto inl15
 						}
 					}
-					/*line lint/graph.ergo:1340:3*/ inl15:
-					/*line lint/graph.ergo:1340:3*/ {
+					/*line lint/graph.ergo:1343:3*/ inl15:
+					/*line lint/graph.ergo:1343:3*/ {
 					}
-					/*line lint/graph.ergo:1340:3*/ if x_1_1 != compiler_scheck_sbind__noXRef {
-						/*line lint/graph.ergo:1340:3*/ im_2 = compiler_scheck_sbind__Imported{Ref: x_1_1}
-						/*line lint/graph.ergo:1340:3*/ goto fuse4
+					/*line lint/graph.ergo:1343:3*/ if x_1_1 != compiler_scheck_sbind__noXRef {
+						/*line lint/graph.ergo:1343:3*/ im_2 = compiler_scheck_sbind__Imported{Ref: x_1_1}
+						/*line lint/graph.ergo:1343:3*/ goto fuse4
 					}
-					/*line lint/graph.ergo:1340:3*/ w_1_1 := int(dense__SideSideOfMono_i211582394(u_2_1.at, n_2_1))
-					/*line lint/graph.ergo:1340:3*/ switch w_1_1 {
+					/*line lint/graph.ergo:1343:3*/ w_1_1 := int(dense__SideSideOfMono_i211582394(u_2_1.at, n_2_1))
+					/*line lint/graph.ergo:1343:3*/ switch w_1_1 {
 					case 0:
-						/*line lint/graph.ergo:1340:3*/ _ = compiler_scheck_sbind__NotUse{}
-						/*line lint/graph.ergo:1340:3*/ goto fuse5
+						/*line lint/graph.ergo:1343:3*/ _ = compiler_scheck_sbind__NotUse{}
+						/*line lint/graph.ergo:1343:3*/ goto fuse5
 					case 1:
-						/*line lint/graph.ergo:1340:3*/ _ = compiler_scheck_sbind__Outside{}
-						/*line lint/graph.ergo:1340:3*/ goto fuse5
+						/*line lint/graph.ergo:1343:3*/ _ = compiler_scheck_sbind__Outside{}
+						/*line lint/graph.ergo:1343:3*/ goto fuse5
 					}
-					/*line lint/graph.ergo:1340:3*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_2_1.ids, w_1_1-2)}
-					/*line lint/graph.ergo:1340:3*/ goto fuse5
+					/*line lint/graph.ergo:1343:3*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_2_1.ids, w_1_1-2)}
+					/*line lint/graph.ergo:1343:3*/ goto fuse5
 				}
-				/*line lint/graph.ergo:1341:3*/ fuse4:
-				/*line lint/graph.ergo:1341:3*/ {
-					/*line lint/graph.ergo:1342:4*/ imps_1 := typed.S.ImportPaths()
-					/*line lint/graph.ergo:1343:4*/ if im_2.Ref.Import > uint32(0) && int(im_2.Ref.Import) <= len(imps_1) {
-						/*line lint/graph.ergo:1344:5*/ fnPathFound = imps_1[int(im_2.Ref.Import)-1]
-						/*line lint/graph.ergo:1345:5*/ v_1, ok_1 := ctx.unitByPkg[fnPathFound]
-						/*line lint/graph.ergo:1345:5*/ if ok_1 {
-							/*line lint/graph.ergo:1346:5*/ fnUnit = v_1
+				/*line lint/graph.ergo:1344:3*/ fuse4:
+				/*line lint/graph.ergo:1344:3*/ {
+					/*line lint/graph.ergo:1345:4*/ imps_1 := typed.S.ImportPaths()
+					/*line lint/graph.ergo:1346:4*/ if im_2.Ref.Import > uint32(0) && int(im_2.Ref.Import) <= len(imps_1) {
+						/*line lint/graph.ergo:1347:5*/ fnPathFound = imps_1[int(im_2.Ref.Import)-1]
+						/*line lint/graph.ergo:1348:5*/ v_1, ok_1 := ctx.unitByPkg[fnPathFound]
+						/*line lint/graph.ergo:1348:5*/ if ok_1 {
+							/*line lint/graph.ergo:1349:5*/ fnUnit = v_1
 						}
 					}
-					/*line lint/graph.ergo:1350:5*/ goto fuse6
+					/*line lint/graph.ergo:1353:5*/ goto fuse6
 				}
-				/*line lint/graph.ergo:1351:3*/ fuse5:
-				/*line lint/graph.ergo:1351:3*/ {
+				/*line lint/graph.ergo:1354:3*/ fuse5:
+				/*line lint/graph.ergo:1354:3*/ {
 				}
-				/*line lint/graph.ergo:1352:3*/ fuse6:
-				/*line lint/graph.ergo:1352:3*/ {
+				/*line lint/graph.ergo:1355:3*/ fuse6:
+				/*line lint/graph.ergo:1355:3*/ {
 				}
 			}
 		}
 	} else {
-		/*line lint/graph.ergo:1354:8*/ if tk == uint8(24) {
-			/*line lint/graph.ergo:1355:2*/ {
-				/*line lint/graph.ergo:1355:20*/ p0_inl16 := p
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:101:1*/ src_inl16 := p0_inl16.SourceOf()
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:102:1*/ var at_inl16 int
-				/*line lint/graph.ergo:1355:2*/ {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:102:25*/ p0_inl17 := p0_inl16
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1355.12>lint/index.ergo@102.11:61:48*/ at_inl16 = p0_inl17.Tree.posOf(p0_inl17.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "access.ergo:61:78"))
+		/*line lint/graph.ergo:1357:8*/ if tk == uint8(24) {
+			/*line lint/graph.ergo:1358:2*/ {
+				/*line lint/graph.ergo:1358:20*/ p0_inl16 := p
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:101:1*/ src_inl16 := p0_inl16.SourceOf()
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:102:1*/ var at_inl16 int
+				/*line lint/graph.ergo:1358:2*/ {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:102:25*/ p0_inl17 := p0_inl16
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1358.12>lint/index.ergo@102.11:61:48*/ at_inl16 = p0_inl17.Tree.posOf(p0_inl17.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "access.ergo:61:78"))
 				}
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:103:1*/ var end_inl16 int
-				/*line lint/graph.ergo:1355:2*/ {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:103:26*/ p0_inl18 := p0_inl16
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1355.12>lint/index.ergo@103.12:63:48*/ end_inl16 = p0_inl18.Tree.endOf(p0_inl18.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "access.ergo:63:78"))
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:103:1*/ var end_inl16 int
+				/*line lint/graph.ergo:1358:2*/ {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:103:26*/ p0_inl18 := p0_inl16
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1358.12>lint/index.ergo@103.12:63:48*/ end_inl16 = p0_inl18.Tree.endOf(p0_inl18.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "access.ergo:63:78"))
 				}
-				/*line lint/graph.ergo:1355:2*/ if at_inl16 < 0 || end_inl16 < at_inl16 || end_inl16 > len(src_inl16) {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:105:2*/ fnName = ""
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:105:2*/ goto inl16
+				/*line lint/graph.ergo:1358:2*/ if at_inl16 < 0 || end_inl16 < at_inl16 || end_inl16 > len(src_inl16) {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:105:2*/ fnName = ""
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:105:2*/ goto inl16
 				}
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1355.12:107:1*/ fnName = src_inl16[at_inl16:end_inl16]
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1358.12:107:1*/ fnName = src_inl16[at_inl16:end_inl16]
 			}
-			/*line lint/graph.ergo:1355:2*/ inl16:
-			/*line lint/graph.ergo:1355:2*/ {
+			/*line lint/graph.ergo:1358:2*/ inl16:
+			/*line lint/graph.ergo:1358:2*/ {
 			}
-			/*line lint/graph.ergo:1356:2*/ u_3_1 := typed.K.U
-			/*line lint/graph.ergo:1356:2*/ ps_3_1 := typed.K.Ps
-			/*line lint/graph.ergo:1356:2*/ var n_3_1 dense__ID[compiler_scheck_sstore__PNode]
-			/*line lint/graph.ergo:1356:2*/ {
-				/*line lint/graph.ergo:1356:2*/ p0_inl19 := typed.K.Ps
-				/*line lint/graph.ergo:1356:2*/ {
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1356.50:31:15*/ p0_inl20 := p0_inl19.ids
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1356.50:31:15*/ _ = p0_inl20
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1356.50:31:35*/ p1_inl20 := int(p0_inl19.base[fIdx]) + dense__IDIndexMono_i1428406671(target)
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1356.50:31:1*/ n_3_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl20, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1356.50:31:1*/ goto inl19
+			/*line lint/graph.ergo:1359:2*/ u_3_1 := typed.K.U
+			/*line lint/graph.ergo:1359:2*/ ps_3_1 := typed.K.Ps
+			/*line lint/graph.ergo:1359:2*/ var n_3_1 dense__ID[compiler_scheck_sstore__PNode]
+			/*line lint/graph.ergo:1359:2*/ {
+				/*line lint/graph.ergo:1359:2*/ p0_inl19 := typed.K.Ps
+				/*line lint/graph.ergo:1359:2*/ {
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1359.50:31:15*/ p0_inl20 := p0_inl19.ids
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1359.50:31:15*/ _ = p0_inl20
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1359.50:31:35*/ p1_inl20 := int(p0_inl19.base[fIdx]) + dense__IDIndexMono_i1428406671(target)
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1359.50:31:1*/ n_3_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl20, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line check/bind/parents.ergo#ergo-inline-lint/graph.ergo@1359.50:31:1*/ goto inl19
 				}
 			}
-			/*line lint/graph.ergo:1356:2*/ inl19:
-			/*line lint/graph.ergo:1356:2*/ {
+			/*line lint/graph.ergo:1359:2*/ inl19:
+			/*line lint/graph.ergo:1359:2*/ {
 			}
-			/*line lint/graph.ergo:1356:2*/ {
-				/*line lint/graph.ergo:1356:2*/ var dec_1 compiler_scheck_sbind__Declared
-				/*line lint/graph.ergo:1356:2*/ var im_3 compiler_scheck_sbind__Imported
-				/*line lint/graph.ergo:1356:2*/ {
-					/*line lint/graph.ergo:1356:2*/ var x_2_1 compiler_scheck_sstore__XRef
-					/*line lint/graph.ergo:1356:2*/ {
-						/*line lint/graph.ergo:1356:2*/ p0_inl21 := u_3_1.ext
-						/*line lint/graph.ergo:1356:2*/ if int(n_3_1.n) < len(p0_inl21.xs) {
-							/*line lint/graph.ergo:1356:2*/ x_2_1 = p0_inl21.xs[int(n_3_1.n)]
-							/*line lint/graph.ergo:1356:2*/ goto inl21
+			/*line lint/graph.ergo:1359:2*/ {
+				/*line lint/graph.ergo:1359:2*/ var dec_1 compiler_scheck_sbind__Declared
+				/*line lint/graph.ergo:1359:2*/ var im_3 compiler_scheck_sbind__Imported
+				/*line lint/graph.ergo:1359:2*/ {
+					/*line lint/graph.ergo:1359:2*/ var x_2_1 compiler_scheck_sstore__XRef
+					/*line lint/graph.ergo:1359:2*/ {
+						/*line lint/graph.ergo:1359:2*/ p0_inl21 := u_3_1.ext
+						/*line lint/graph.ergo:1359:2*/ if int(n_3_1.n) < len(p0_inl21.xs) {
+							/*line lint/graph.ergo:1359:2*/ x_2_1 = p0_inl21.xs[int(n_3_1.n)]
+							/*line lint/graph.ergo:1359:2*/ goto inl21
 						} else {
-							/*line lint/graph.ergo:1356:2*/ x_2_1 = p0_inl21.zero
-							/*line lint/graph.ergo:1356:2*/ goto inl21
+							/*line lint/graph.ergo:1359:2*/ x_2_1 = p0_inl21.zero
+							/*line lint/graph.ergo:1359:2*/ goto inl21
 						}
 					}
-					/*line lint/graph.ergo:1356:2*/ inl21:
-					/*line lint/graph.ergo:1356:2*/ {
+					/*line lint/graph.ergo:1359:2*/ inl21:
+					/*line lint/graph.ergo:1359:2*/ {
 					}
-					/*line lint/graph.ergo:1356:2*/ if x_2_1 != compiler_scheck_sbind__noXRef {
-						/*line lint/graph.ergo:1356:2*/ im_3 = compiler_scheck_sbind__Imported{Ref: x_2_1}
-						/*line lint/graph.ergo:1356:2*/ goto fuse8
+					/*line lint/graph.ergo:1359:2*/ if x_2_1 != compiler_scheck_sbind__noXRef {
+						/*line lint/graph.ergo:1359:2*/ im_3 = compiler_scheck_sbind__Imported{Ref: x_2_1}
+						/*line lint/graph.ergo:1359:2*/ goto fuse8
 					}
-					/*line lint/graph.ergo:1356:2*/ w_2_1 := int(dense__SideSideOfMono_i211582394(u_3_1.at, n_3_1))
-					/*line lint/graph.ergo:1356:2*/ switch w_2_1 {
+					/*line lint/graph.ergo:1359:2*/ w_2_1 := int(dense__SideSideOfMono_i211582394(u_3_1.at, n_3_1))
+					/*line lint/graph.ergo:1359:2*/ switch w_2_1 {
 					case 0:
-						/*line lint/graph.ergo:1356:2*/ _ = compiler_scheck_sbind__NotUse{}
-						/*line lint/graph.ergo:1356:2*/ goto fuse9
+						/*line lint/graph.ergo:1359:2*/ _ = compiler_scheck_sbind__NotUse{}
+						/*line lint/graph.ergo:1359:2*/ goto fuse9
 					case 1:
-						/*line lint/graph.ergo:1356:2*/ _ = compiler_scheck_sbind__Outside{}
-						/*line lint/graph.ergo:1356:2*/ goto fuse9
+						/*line lint/graph.ergo:1359:2*/ _ = compiler_scheck_sbind__Outside{}
+						/*line lint/graph.ergo:1359:2*/ goto fuse9
 					}
-					/*line lint/graph.ergo:1356:2*/ dec_1 = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_3_1.ids, w_2_1-2)}
-					/*line lint/graph.ergo:1356:2*/ goto fuse7
+					/*line lint/graph.ergo:1359:2*/ dec_1 = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_3_1.ids, w_2_1-2)}
+					/*line lint/graph.ergo:1359:2*/ goto fuse7
 				}
-				/*line lint/graph.ergo:1357:2*/ fuse7:
-				/*line lint/graph.ergo:1357:2*/ {
-					/*line lint/graph.ergo:1358:3*/ fnUnit = uIdx
-					/*line lint/graph.ergo:1359:3*/ {
-						/*line lint/graph.ergo:1359:28*/ p0_inl22 := dec_1.At
-						/*line lint/graph.ergo:1359:12*/ declAt = dense__Opt[compiler_scheck_sstore__PNode]{n: p0_inl22.n + uint32(1)}
-					}
-					/*line lint/graph.ergo:1359:31*/ goto fuse10
-				}
-				/*line lint/graph.ergo:1360:2*/ fuse8:
+				/*line lint/graph.ergo:1360:2*/ fuse7:
 				/*line lint/graph.ergo:1360:2*/ {
-					/*line lint/graph.ergo:1361:3*/ imps_2 := typed.S.ImportPaths()
-					/*line lint/graph.ergo:1362:3*/ if im_3.Ref.Import > uint32(0) && int(im_3.Ref.Import) <= len(imps_2) {
-						/*line lint/graph.ergo:1363:4*/ fnPathFound = imps_2[int(im_3.Ref.Import)-1]
-						/*line lint/graph.ergo:1364:4*/ v_2, ok_2 := ctx.unitByPkg[fnPathFound]
-						/*line lint/graph.ergo:1364:4*/ if ok_2 {
-							/*line lint/graph.ergo:1365:4*/ fnUnit = v_2
+					/*line lint/graph.ergo:1361:3*/ fnUnit = uIdx
+					/*line lint/graph.ergo:1362:3*/ {
+						/*line lint/graph.ergo:1362:28*/ p0_inl22 := dec_1.At
+						/*line lint/graph.ergo:1362:12*/ declAt = dense__Opt[compiler_scheck_sstore__PNode]{n: p0_inl22.n + uint32(1)}
+					}
+					/*line lint/graph.ergo:1362:31*/ goto fuse10
+				}
+				/*line lint/graph.ergo:1363:2*/ fuse8:
+				/*line lint/graph.ergo:1363:2*/ {
+					/*line lint/graph.ergo:1364:3*/ imps_2 := typed.S.ImportPaths()
+					/*line lint/graph.ergo:1365:3*/ if im_3.Ref.Import > uint32(0) && int(im_3.Ref.Import) <= len(imps_2) {
+						/*line lint/graph.ergo:1366:4*/ fnPathFound = imps_2[int(im_3.Ref.Import)-1]
+						/*line lint/graph.ergo:1367:4*/ v_2, ok_2 := ctx.unitByPkg[fnPathFound]
+						/*line lint/graph.ergo:1367:4*/ if ok_2 {
+							/*line lint/graph.ergo:1368:4*/ fnUnit = v_2
 						}
 					}
-					/*line lint/graph.ergo:1369:4*/ goto fuse10
+					/*line lint/graph.ergo:1372:4*/ goto fuse10
 				}
-				/*line lint/graph.ergo:1370:2*/ fuse9:
-				/*line lint/graph.ergo:1370:2*/ {
+				/*line lint/graph.ergo:1373:2*/ fuse9:
+				/*line lint/graph.ergo:1373:2*/ {
 				}
-				/*line lint/graph.ergo:1371:2*/ fuse10:
-				/*line lint/graph.ergo:1371:2*/ {
+				/*line lint/graph.ergo:1374:2*/ fuse10:
+				/*line lint/graph.ergo:1374:2*/ {
 				}
 			}
 		}
 	}
-	/*line lint/graph.ergo:1373:1*/ src := ctx.calleeSource(typed, fnUnit, fnName, declAt, fnPathFound, callSig)
-	/*line lint/graph.ergo:1374:15*/ var fnTyped compiler_scheck_sload__Typed
-	/*line lint/graph.ergo:1374:15*/ s54 := src.from
-	/*line lint/graph.ergo:1374:15*/ switch s54.tag {
+	/*line lint/graph.ergo:1376:1*/ src := ctx.calleeSource(typed, fnUnit, fnName, declAt, fnPathFound, callSig)
+	/*line lint/graph.ergo:1377:15*/ var fnTyped compiler_scheck_sload__Typed
+	/*line lint/graph.ergo:1377:15*/ s54 := src.from
+	/*line lint/graph.ergo:1377:15*/ switch s54.tag {
 	case uint8(1):
-		/*line lint/graph.ergo:1376:2*/ s55 := ctx.units[fnUnit].Typed
-		/*line lint/graph.ergo:1376:2*/ switch s55.tag {
+		/*line lint/graph.ergo:1379:2*/ s55 := ctx.units[fnUnit].Typed
+		/*line lint/graph.ergo:1379:2*/ switch s55.tag {
 		case uint8(0):
-			/*line lint/graph.ergo:1376:2*/ n_4 := s55.as0()
-			/*line lint/graph.ergo:1376:2*/ fnTyped = n_4.Value
+			/*line lint/graph.ergo:1379:2*/ n_4 := s55.as0()
+			/*line lint/graph.ergo:1379:2*/ fnTyped = n_4.Value
 		case uint8(1):
-			/*line lint/graph.ergo:1376:2*/ n_5 := option__None{}
-			/*line lint/graph.ergo:1376:2*/ _ = n_5
-			/*line lint/graph.ergo:1380:3*/ fnTyped = typed
+			/*line lint/graph.ergo:1379:2*/ n_5 := option__None{}
+			/*line lint/graph.ergo:1379:2*/ _ = n_5
+			/*line lint/graph.ergo:1383:3*/ fnTyped = typed
 		default:
-			/*line lint/graph.ergo:1381:2*/ panic("ergo: defect: no case of the match at 1376:3 matched")
+			/*line lint/graph.ergo:1384:2*/ panic("ergo: defect: no case of the match at 1379:3 matched")
 		}
 	case uint8(2):
-		/*line lint/graph.ergo:1382:1*/ d := s54.as2()
-		/*line lint/graph.ergo:1383:2*/ dep := typed.K.Deps[d.at]
-		/*line lint/graph.ergo:1384:2*/ fnTyped = compiler_scheck_sload__Typed{S: dep.S, K: dep.K, T: typed.T}
+		/*line lint/graph.ergo:1385:1*/ d := s54.as2()
+		/*line lint/graph.ergo:1386:2*/ dep := typed.K.Deps[d.at]
+		/*line lint/graph.ergo:1387:2*/ fnTyped = compiler_scheck_sload__Typed{S: dep.S, K: dep.K, T: typed.T}
 	case uint8(0):
-		/*line lint/graph.ergo:1386:2*/ fnTyped = typed
+		/*line lint/graph.ergo:1389:2*/ fnTyped = typed
 	default:
-		/*line lint/graph.ergo:1387:1*/ panic("ergo: defect: no case of the match at 1374:16 matched")
+		/*line lint/graph.ergo:1390:1*/ panic("ergo: defect: no case of the match at 1377:16 matched")
 	}
-	/*line lint/graph.ergo:1388:13*/ var fnMod string
-	/*line lint/graph.ergo:1388:13*/ s63 := src.from
-	/*line lint/graph.ergo:1388:13*/ switch s63.tag {
+	/*line lint/graph.ergo:1391:13*/ var fnMod string
+	/*line lint/graph.ergo:1391:13*/ s63 := src.from
+	/*line lint/graph.ergo:1391:13*/ switch s63.tag {
 	case uint8(1):
-		/*line lint/graph.ergo:1390:2*/ fnMod = ctx.units[fnUnit].Module
+		/*line lint/graph.ergo:1393:2*/ fnMod = ctx.units[fnUnit].Module
 	case uint8(2):
-		/*line lint/graph.ergo:1391:1*/ d_1 := s63.as2()
-		/*line lint/graph.ergo:1392:2*/ v_3, ok_3 := ctx.modByPkg[typed.K.Deps[d_1.at].Path]
-		/*line lint/graph.ergo:1392:2*/ if ok_3 {
-			/*line lint/graph.ergo:1393:2*/ fnMod = v_3
+		/*line lint/graph.ergo:1394:1*/ d_1 := s63.as2()
+		/*line lint/graph.ergo:1395:2*/ v_3, ok_3 := ctx.modByPkg[typed.K.Deps[d_1.at].Path]
+		/*line lint/graph.ergo:1395:2*/ if ok_3 {
+			/*line lint/graph.ergo:1396:2*/ fnMod = v_3
 		} else {
-			/*line lint/graph.ergo:1396:3*/ fnMod = ""
+			/*line lint/graph.ergo:1399:3*/ fnMod = ""
 		}
 	case uint8(0):
-		/*line lint/graph.ergo:1399:2*/ fnMod = uMod
+		/*line lint/graph.ergo:1402:2*/ fnMod = uMod
 	default:
-		/*line lint/graph.ergo:1400:1*/ panic("ergo: defect: no case of the match at 1388:14 matched")
+		/*line lint/graph.ergo:1403:1*/ panic("ergo: defect: no case of the match at 1391:14 matched")
 	}
-	/*line lint/graph.ergo:1401:14*/ var fnPath string
-	/*line lint/graph.ergo:1401:14*/ s70 := src.from
-	/*line lint/graph.ergo:1401:14*/ switch s70.tag {
+	/*line lint/graph.ergo:1404:14*/ var fnPath string
+	/*line lint/graph.ergo:1404:14*/ s70 := src.from
+	/*line lint/graph.ergo:1404:14*/ switch s70.tag {
 	case uint8(1):
-		/*line lint/graph.ergo:1403:2*/ {
-			/*line lint/graph.ergo:1403:14*/ p0_inl23 := ctx.units[fnUnit]
-			/*line lint/graph.ergo:1403:2*/ if p0_inl23.Path != "" {
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:247:2*/ fnPath = p0_inl23.Path
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:247:2*/ goto inl23
+		/*line lint/graph.ergo:1406:2*/ {
+			/*line lint/graph.ergo:1406:14*/ p0_inl23 := ctx.units[fnUnit]
+			/*line lint/graph.ergo:1406:2*/ if p0_inl23.Path != "" {
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:247:2*/ fnPath = p0_inl23.Path
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:247:2*/ goto inl23
 			}
-			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:249:1*/ s1_inl23 := p0_inl23.Typed
-			/*line lint/graph.ergo:1403:2*/ switch s1_inl23.tag {
+			/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:249:1*/ s1_inl23 := p0_inl23.Typed
+			/*line lint/graph.ergo:1406:2*/ switch s1_inl23.tag {
 			case uint8(0):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:249:1*/ n_1_inl23 := s1_inl23.as0()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:249:1*/ td_inl23 := n_1_inl23.Value
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:251:2*/ fnPath = td_inl23.S.PathOf()
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:251:2*/ goto inl23
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:249:1*/ n_1_inl23 := s1_inl23.as0()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:249:1*/ td_inl23 := n_1_inl23.Value
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:251:2*/ fnPath = td_inl23.S.PathOf()
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:251:2*/ goto inl23
 			case uint8(1):
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:249:1*/ n_2_inl23 := option__None{}
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:249:1*/ _ = n_2_inl23
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:253:2*/ fnPath = ""
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:253:2*/ goto inl23
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:249:1*/ n_2_inl23 := option__None{}
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:249:1*/ _ = n_2_inl23
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:253:2*/ fnPath = ""
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:253:2*/ goto inl23
 			default:
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1403.3:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1406.3:254:1*/ panic("ergo: defect: no case of the match at 249:2 matched")
 			}
 		}
-		/*line lint/graph.ergo:1403:2*/ inl23:
-		/*line lint/graph.ergo:1403:2*/ {
+		/*line lint/graph.ergo:1406:2*/ inl23:
+		/*line lint/graph.ergo:1406:2*/ {
 		}
 	case uint8(2):
-		/*line lint/graph.ergo:1404:1*/ d_2 := s70.as2()
-		/*line lint/graph.ergo:1405:2*/ fnPath = typed.K.Deps[d_2.at].Path
+		/*line lint/graph.ergo:1407:1*/ d_2 := s70.as2()
+		/*line lint/graph.ergo:1408:2*/ fnPath = typed.K.Deps[d_2.at].Path
 	case uint8(0):
-		/*line lint/graph.ergo:1407:2*/ fnPath = uPath
+		/*line lint/graph.ergo:1410:2*/ fnPath = uPath
 	default:
-		/*line lint/graph.ergo:1408:1*/ panic("ergo: defect: no case of the match at 1401:15 matched")
+		/*line lint/graph.ergo:1411:1*/ panic("ergo: defect: no case of the match at 1404:15 matched")
 	}
-	/*line lint/graph.ergo:1409:1*/ sigOpt := src.sig
-	/*line lint/graph.ergo:1410:11*/ var sig dense__ID[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1410:11*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-	/*line lint/graph.ergo:1410:11*/ var n_1_2 option__None
-	/*line lint/graph.ergo:1410:11*/ {
-		/*line lint/graph.ergo:1410:17*/ if sigOpt.n == uint32(0) {
-			/*line lint/graph.ergo:1410:17*/ {
-				/*line lint/graph.ergo:1410:17*/ n_1_2 = option__None{}
-				/*line lint/graph.ergo:1410:17*/ goto known8_1
+	/*line lint/graph.ergo:1412:1*/ sigOpt := src.sig
+	/*line lint/graph.ergo:1413:11*/ var sig dense__ID[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1413:11*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+	/*line lint/graph.ergo:1413:11*/ var n_1_2 option__None
+	/*line lint/graph.ergo:1413:11*/ {
+		/*line lint/graph.ergo:1413:17*/ if sigOpt.n == uint32(0) {
+			/*line lint/graph.ergo:1413:17*/ {
+				/*line lint/graph.ergo:1413:17*/ n_1_2 = option__None{}
+				/*line lint/graph.ergo:1413:17*/ goto known8_1
 			}
 		}
-		/*line lint/graph.ergo:1410:17*/ {
-			/*line lint/graph.ergo:1410:17*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: sigOpt.n - uint32(1)}}
-			/*line lint/graph.ergo:1410:17*/ goto known8_0
+		/*line lint/graph.ergo:1413:17*/ {
+			/*line lint/graph.ergo:1413:17*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: sigOpt.n - uint32(1)}}
+			/*line lint/graph.ergo:1413:17*/ goto known8_0
 		}
 	}
-	/*line lint/graph.ergo:1410:17*/ known8_0:
-	/*line lint/graph.ergo:1410:17*/ {
-		/*line lint/graph.ergo:1410:11*/ sig = n_1_1.Value
+	/*line lint/graph.ergo:1413:17*/ known8_0:
+	/*line lint/graph.ergo:1413:17*/ {
+		/*line lint/graph.ergo:1413:11*/ sig = n_1_1.Value
 	}
-	/*line lint/graph.ergo:1415:1*/ goto known8_end
-	/*line lint/graph.ergo:1415:1*/ known8_1:
-	/*line lint/graph.ergo:1415:1*/ {
-		/*line lint/graph.ergo:1410:11*/ _ = n_1_2
-		/*line lint/graph.ergo:1414:2*/ return ctx.resolveOutsideSliceCall(typed, uIdx, fIdx, uMod, uPath, target, ce, depth)
-	}
-	/*line lint/graph.ergo:1415:1*/ known8_end:
-	/*line lint/graph.ergo:1415:1*/ {
-	}
-	/*line lint/graph.ergo:1416:1*/ if fnTyped.S.KindOfType(sig) != 13 {
+	/*line lint/graph.ergo:1418:1*/ goto known8_end
+	/*line lint/graph.ergo:1418:1*/ known8_1:
+	/*line lint/graph.ergo:1418:1*/ {
+		/*line lint/graph.ergo:1413:11*/ _ = n_1_2
 		/*line lint/graph.ergo:1417:2*/ return ctx.resolveOutsideSliceCall(typed, uIdx, fIdx, uMod, uPath, target, ce, depth)
 	}
-	/*line lint/graph.ergo:1419:1*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1419:1*/ {
-		/*line lint/graph.ergo:1419:36*/ p0_inl25 := fnTyped.S
-		/*line lint/graph.ergo:1419:1*/ if int(p0_inl25.pool.Key(sig).k) == 16 {
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1419.12:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1419.12:63:2*/ goto inl25
+	/*line lint/graph.ergo:1418:1*/ known8_end:
+	/*line lint/graph.ergo:1418:1*/ {
+	}
+	/*line lint/graph.ergo:1419:1*/ if fnTyped.S.KindOfType(sig) != 13 {
+		/*line lint/graph.ergo:1420:2*/ return ctx.resolveOutsideSliceCall(typed, uIdx, fIdx, uMod, uPath, target, ce, depth)
+	}
+	/*line lint/graph.ergo:1422:1*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1422:1*/ {
+		/*line lint/graph.ergo:1422:36*/ p0_inl25 := fnTyped.S
+		/*line lint/graph.ergo:1422:1*/ if int(p0_inl25.pool.Key(sig).k) == 16 {
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1422.12:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1422.12:63:2*/ goto inl25
 		}
-		/*line lint/graph.ergo:1419:1*/ {
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1419.12:65:12*/ p0_inl26 := p0_inl25.pool
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2:243:1*/ var k_inl26 compiler_scheck_sstore__TKey
-			/*line lint/graph.ergo:1419:1*/ {
-				/*line lint/graph.ergo:1419:1*/ {
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl28 := p0_inl26.keys
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl26 = p0_inl28.rows[int(sig.n)]
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl27
+		/*line lint/graph.ergo:1422:1*/ {
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1422.12:65:12*/ p0_inl26 := p0_inl25.pool
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2:243:1*/ var k_inl26 compiler_scheck_sstore__TKey
+			/*line lint/graph.ergo:1422:1*/ {
+				/*line lint/graph.ergo:1422:1*/ {
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl28 := p0_inl26.keys
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl26 = p0_inl28.rows[int(sig.n)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl27
 				}
 			}
-			/*line lint/graph.ergo:1419:1*/ inl27:
-			/*line lint/graph.ergo:1419:1*/ {
+			/*line lint/graph.ergo:1422:1*/ inl27:
+			/*line lint/graph.ergo:1422:1*/ {
 			}
-			/*line lint/graph.ergo:1419:1*/ if int(k_inl26.k) == 1 || int(k_inl26.k) == 2 || int(k_inl26.k) == 3 {
-				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2:245:2*/ goto inl25
+			/*line lint/graph.ergo:1422:1*/ if int(k_inl26.k) == 1 || int(k_inl26.k) == 2 || int(k_inl26.k) == 3 {
+				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2:245:2*/ goto inl25
 			}
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1419.12>check/store/types_api.ergo@65.2:248:1*/ goto inl25
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1422.12>check/store/types_api.ergo@65.2:248:1*/ goto inl25
 		}
 	}
-	/*line lint/graph.ergo:1419:1*/ inl25:
-	/*line lint/graph.ergo:1419:1*/ {
+	/*line lint/graph.ergo:1422:1*/ inl25:
+	/*line lint/graph.ergo:1422:1*/ {
 	}
-	/*line lint/graph.ergo:1420:1*/ if len(ops) < 3 {
-		/*line lint/graph.ergo:1421:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1423:1*/ if len(ops) < 3 {
+		/*line lint/graph.ergo:1424:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1423:1*/ resT := ops[len(ops)-3]
-	/*line lint/graph.ergo:1424:1*/ if fnTyped.S.KindOfType(resT) != 4 {
-		/*line lint/graph.ergo:1425:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1426:1*/ resT := ops[len(ops)-3]
+	/*line lint/graph.ergo:1427:1*/ if fnTyped.S.KindOfType(resT) != 4 {
+		/*line lint/graph.ergo:1428:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1427:1*/ var resOps []dense__ID[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1427:1*/ {
-		/*line lint/graph.ergo:1427:39*/ p0_inl29 := fnTyped.S
-		/*line lint/graph.ergo:1427:1*/ if int(p0_inl29.pool.Key(resT).k) == 16 {
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1427.15:63:2*/ resOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1427.15:63:2*/ goto inl29
+	/*line lint/graph.ergo:1430:1*/ var resOps []dense__ID[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1430:1*/ {
+		/*line lint/graph.ergo:1430:39*/ p0_inl29 := fnTyped.S
+		/*line lint/graph.ergo:1430:1*/ if int(p0_inl29.pool.Key(resT).k) == 16 {
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1430.15:63:2*/ resOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1430.15:63:2*/ goto inl29
 		}
-		/*line lint/graph.ergo:1427:1*/ {
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1427.15:65:12*/ p0_inl30 := p0_inl29.pool
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl30 compiler_scheck_sstore__TKey
-			/*line lint/graph.ergo:1427:1*/ {
-				/*line lint/graph.ergo:1427:1*/ {
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl32 := p0_inl30.keys
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl30 = p0_inl32.rows[int(resT.n)]
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl31
+		/*line lint/graph.ergo:1430:1*/ {
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1430.15:65:12*/ p0_inl30 := p0_inl29.pool
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl30 compiler_scheck_sstore__TKey
+			/*line lint/graph.ergo:1430:1*/ {
+				/*line lint/graph.ergo:1430:1*/ {
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl32 := p0_inl30.keys
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl30 = p0_inl32.rows[int(resT.n)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl31
 				}
 			}
-			/*line lint/graph.ergo:1427:1*/ inl31:
-			/*line lint/graph.ergo:1427:1*/ {
+			/*line lint/graph.ergo:1430:1*/ inl31:
+			/*line lint/graph.ergo:1430:1*/ {
 			}
-			/*line lint/graph.ergo:1427:1*/ if int(k_inl30.k) == 1 || int(k_inl30.k) == 2 || int(k_inl30.k) == 3 {
-				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2:245:2*/ resOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2:245:2*/ goto inl29
+			/*line lint/graph.ergo:1430:1*/ if int(k_inl30.k) == 1 || int(k_inl30.k) == 2 || int(k_inl30.k) == 3 {
+				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2:245:2*/ resOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2:245:2*/ goto inl29
 			}
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2:247:1*/ start_inl30 := int(p0_inl30.starts[int(k_inl30.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2:248:1*/ resOps = p0_inl30.extra[start_inl30 : start_inl30+int(k_inl30.b)]
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1427.15>check/store/types_api.ergo@65.2:248:1*/ goto inl29
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2:247:1*/ start_inl30 := int(p0_inl30.starts[int(k_inl30.a)])
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2:248:1*/ resOps = p0_inl30.extra[start_inl30 : start_inl30+int(k_inl30.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1430.15>check/store/types_api.ergo@65.2:248:1*/ goto inl29
 		}
 	}
-	/*line lint/graph.ergo:1427:1*/ inl29:
-	/*line lint/graph.ergo:1427:1*/ {
+	/*line lint/graph.ergo:1430:1*/ inl29:
+	/*line lint/graph.ergo:1430:1*/ {
 	}
-	/*line lint/graph.ergo:1428:1*/ if len(resOps) == 0 {
-		/*line lint/graph.ergo:1429:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1431:1*/ if len(resOps) == 0 {
+		/*line lint/graph.ergo:1432:2*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 	}
-	/*line lint/graph.ergo:1431:1*/ elT := resOps[0]
-	/*line lint/graph.ergo:1432:1*/ if fnTyped.S.KindOfType(elT) != 3 {
-		/*line lint/graph.ergo:1433:2*/ return compiler_slint__exprTypeRes{typed: fnTyped, uMod: fnMod, uPath: fnPath, t: dense__IDOptOfMono_i4128569600(elT)}
+	/*line lint/graph.ergo:1434:1*/ elT := resOps[0]
+	/*line lint/graph.ergo:1435:1*/ if fnTyped.S.KindOfType(elT) != 3 {
+		/*line lint/graph.ergo:1436:2*/ return compiler_slint__exprTypeRes{typed: fnTyped, uMod: fnMod, uPath: fnPath, t: dense__IDOptOfMono_i4128569600(elT)}
 	}
-	/*line lint/graph.ergo:1435:1*/ var wantParam int
-	/*line lint/graph.ergo:1435:1*/ {
-		/*line lint/graph.ergo:1435:37*/ p0_inl33 := fnTyped.S
-		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1435.18:57:44*/ wantParam = int(p0_inl33.pool.Key(elT).a)
+	/*line lint/graph.ergo:1438:1*/ var wantParam int
+	/*line lint/graph.ergo:1438:1*/ {
+		/*line lint/graph.ergo:1438:37*/ p0_inl33 := fnTyped.S
+		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1438.18:57:44*/ wantParam = int(p0_inl33.pool.Key(elT).a)
 	}
-	/*line lint/graph.ergo:1436:1*/ nParams := len(ops) - 3
-	/*line lint/graph.ergo:1437:1*/ nArgs := ce.Args.Len()
-	/*line lint/graph.ergo:1438:11*/ var lim int
-	/*line lint/graph.ergo:1438:11*/ if nParams < nArgs {
-		/*line lint/graph.ergo:1438:32*/ lim = nParams
+	/*line lint/graph.ergo:1439:1*/ nParams := len(ops) - 3
+	/*line lint/graph.ergo:1440:1*/ nArgs := ce.Args.Len()
+	/*line lint/graph.ergo:1441:11*/ var lim int
+	/*line lint/graph.ergo:1441:11*/ if nParams < nArgs {
+		/*line lint/graph.ergo:1441:32*/ lim = nParams
 	} else {
-		/*line lint/graph.ergo:1438:49*/ lim = nArgs
+		/*line lint/graph.ergo:1441:49*/ lim = nArgs
 	}
-	/*line lint/graph.ergo:1439:1*/ r := ergo__Range[int]{Start: 0, End: lim}
-	/*line lint/graph.ergo:1439:1*/ for ai := r.Start; ai < r.End; ai++ {
-		/*line lint/graph.ergo:1440:2*/ pt := compiler_slint__unwrapPtrOwnType(fnTyped.S, ops[ai])
-		/*line lint/graph.ergo:1441:2*/ var pk int
-		/*line lint/graph.ergo:1441:2*/ {
-			/*line lint/graph.ergo:1441:36*/ p0_inl34 := fnTyped.S
-			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1441.12:53:49*/ pk = int(p0_inl34.pool.Key(pt).k)
+	/*line lint/graph.ergo:1442:1*/ r := ergo__Range[int]{Start: 0, End: lim}
+	/*line lint/graph.ergo:1442:1*/ for ai := r.Start; ai < r.End; ai++ {
+		/*line lint/graph.ergo:1443:2*/ pt := compiler_slint__unwrapPtrOwnType(fnTyped.S, ops[ai])
+		/*line lint/graph.ergo:1444:2*/ var pk int
+		/*line lint/graph.ergo:1444:2*/ {
+			/*line lint/graph.ergo:1444:36*/ p0_inl34 := fnTyped.S
+			/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1444.12:53:49*/ pk = int(p0_inl34.pool.Key(pt).k)
 		}
-		/*line lint/graph.ergo:1442:2*/ if pk == 4 {
-			/*line lint/graph.ergo:1443:3*/ var pOps []dense__ID[compiler_scheck_sstore__TKey]
-			/*line lint/graph.ergo:1443:3*/ {
-				/*line lint/graph.ergo:1443:39*/ p0_inl35 := fnTyped.S
-				/*line lint/graph.ergo:1443:3*/ if int(p0_inl35.pool.Key(pt).k) == 16 {
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1443.15:63:2*/ pOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1443.15:63:2*/ goto inl35
+		/*line lint/graph.ergo:1445:2*/ if pk == 4 {
+			/*line lint/graph.ergo:1446:3*/ var pOps []dense__ID[compiler_scheck_sstore__TKey]
+			/*line lint/graph.ergo:1446:3*/ {
+				/*line lint/graph.ergo:1446:39*/ p0_inl35 := fnTyped.S
+				/*line lint/graph.ergo:1446:3*/ if int(p0_inl35.pool.Key(pt).k) == 16 {
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1446.15:63:2*/ pOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1446.15:63:2*/ goto inl35
 				}
-				/*line lint/graph.ergo:1443:3*/ {
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1443.15:65:12*/ p0_inl36 := p0_inl35.pool
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl36 compiler_scheck_sstore__TKey
-					/*line lint/graph.ergo:1443:3*/ {
-						/*line lint/graph.ergo:1443:3*/ {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl38 := p0_inl36.keys
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl36 = p0_inl38.rows[int(pt.n)]
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl37
+				/*line lint/graph.ergo:1446:3*/ {
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1446.15:65:12*/ p0_inl36 := p0_inl35.pool
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2:243:1*/ var k_inl36 compiler_scheck_sstore__TKey
+					/*line lint/graph.ergo:1446:3*/ {
+						/*line lint/graph.ergo:1446:3*/ {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl38 := p0_inl36.keys
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl36 = p0_inl38.rows[int(pt.n)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl37
 						}
 					}
-					/*line lint/graph.ergo:1443:3*/ inl37:
-					/*line lint/graph.ergo:1443:3*/ {
+					/*line lint/graph.ergo:1446:3*/ inl37:
+					/*line lint/graph.ergo:1446:3*/ {
 					}
-					/*line lint/graph.ergo:1443:3*/ if int(k_inl36.k) == 1 || int(k_inl36.k) == 2 || int(k_inl36.k) == 3 {
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2:245:2*/ pOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2:245:2*/ goto inl35
+					/*line lint/graph.ergo:1446:3*/ if int(k_inl36.k) == 1 || int(k_inl36.k) == 2 || int(k_inl36.k) == 3 {
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2:245:2*/ pOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2:245:2*/ goto inl35
 					}
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2:247:1*/ start_inl36 := int(p0_inl36.starts[int(k_inl36.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2:248:1*/ pOps = p0_inl36.extra[start_inl36 : start_inl36+int(k_inl36.b)]
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1443.15>check/store/types_api.ergo@65.2:248:1*/ goto inl35
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2:247:1*/ start_inl36 := int(p0_inl36.starts[int(k_inl36.a)])
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2:248:1*/ pOps = p0_inl36.extra[start_inl36 : start_inl36+int(k_inl36.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1446.15>check/store/types_api.ergo@65.2:248:1*/ goto inl35
 				}
 			}
-			/*line lint/graph.ergo:1443:3*/ inl35:
-			/*line lint/graph.ergo:1443:3*/ {
+			/*line lint/graph.ergo:1446:3*/ inl35:
+			/*line lint/graph.ergo:1446:3*/ {
 			}
-			/*line lint/graph.ergo:1444:3*/ if len(pOps) > 0 && fnTyped.S.KindOfType(pOps[0]) == 3 && fnTyped.S.ArgOf(pOps[0]) == wantParam {
-				/*line lint/graph.ergo:1445:4*/ argRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.Item(ce.Args, ai), depth+1)
-				/*line lint/graph.ergo:1446:4*/ var n_2_2 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-				/*line lint/graph.ergo:1446:4*/ var n_2_3 option__None
-				/*line lint/graph.ergo:1446:4*/ {
-					/*line lint/graph.ergo:1446:30*/ p0_inl39 := argRes.t
-					/*line lint/graph.ergo:1446:10*/ if p0_inl39.n == uint32(0) {
-						/*line lint/graph.ergo:1446:10*/ {
-							/*line lint/graph.ergo:1446:10*/ n_2_3 = option__None{}
-							/*line lint/graph.ergo:1446:10*/ goto known3_1
+			/*line lint/graph.ergo:1447:3*/ if len(pOps) > 0 && fnTyped.S.KindOfType(pOps[0]) == 3 && fnTyped.S.ArgOf(pOps[0]) == wantParam {
+				/*line lint/graph.ergo:1448:4*/ argRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.Item(ce.Args, ai), depth+1)
+				/*line lint/graph.ergo:1449:4*/ var n_2_2 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+				/*line lint/graph.ergo:1449:4*/ var n_2_3 option__None
+				/*line lint/graph.ergo:1449:4*/ {
+					/*line lint/graph.ergo:1449:30*/ p0_inl39 := argRes.t
+					/*line lint/graph.ergo:1449:10*/ if p0_inl39.n == uint32(0) {
+						/*line lint/graph.ergo:1449:10*/ {
+							/*line lint/graph.ergo:1449:10*/ n_2_3 = option__None{}
+							/*line lint/graph.ergo:1449:10*/ goto known3_1
 						}
 					}
-					/*line lint/graph.ergo:1446:10*/ {
-						/*line lint/graph.ergo:1446:10*/ n_2_2 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl39.n - uint32(1)}}
-						/*line lint/graph.ergo:1446:10*/ goto known3_0
+					/*line lint/graph.ergo:1449:10*/ {
+						/*line lint/graph.ergo:1449:10*/ n_2_2 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl39.n - uint32(1)}}
+						/*line lint/graph.ergo:1449:10*/ goto known3_0
 					}
 				}
-				/*line lint/graph.ergo:1446:10*/ known3_0:
-				/*line lint/graph.ergo:1446:10*/ {
-					/*line lint/graph.ergo:1446:4*/ rawAt := n_2_2.Value
-					/*line lint/graph.ergo:1448:5*/ at := compiler_slint__unwrapPtrOwnType(argRes.typed.S, rawAt)
-					/*line lint/graph.ergo:1449:5*/ if argRes.typed.S.KindOfType(at) == 4 {
-						/*line lint/graph.ergo:1450:6*/ var aOps []dense__ID[compiler_scheck_sstore__TKey]
-						/*line lint/graph.ergo:1450:6*/ {
-							/*line lint/graph.ergo:1450:47*/ p0_inl40 := argRes.typed.S
-							/*line lint/graph.ergo:1450:6*/ if int(p0_inl40.pool.Key(at).k) == 16 {
-								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1450.18:63:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1450.18:63:2*/ goto inl40
+				/*line lint/graph.ergo:1449:10*/ known3_0:
+				/*line lint/graph.ergo:1449:10*/ {
+					/*line lint/graph.ergo:1449:4*/ rawAt := n_2_2.Value
+					/*line lint/graph.ergo:1451:5*/ at := compiler_slint__unwrapPtrOwnType(argRes.typed.S, rawAt)
+					/*line lint/graph.ergo:1452:5*/ if argRes.typed.S.KindOfType(at) == 4 {
+						/*line lint/graph.ergo:1453:6*/ var aOps []dense__ID[compiler_scheck_sstore__TKey]
+						/*line lint/graph.ergo:1453:6*/ {
+							/*line lint/graph.ergo:1453:47*/ p0_inl40 := argRes.typed.S
+							/*line lint/graph.ergo:1453:6*/ if int(p0_inl40.pool.Key(at).k) == 16 {
+								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1453.18:63:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1453.18:63:2*/ goto inl40
 							}
-							/*line lint/graph.ergo:1450:6*/ {
-								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1450.18:65:12*/ p0_inl41 := p0_inl40.pool
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2:243:1*/ var k_inl41 compiler_scheck_sstore__TKey
-								/*line lint/graph.ergo:1450:6*/ {
-									/*line lint/graph.ergo:1450:6*/ {
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl43 := p0_inl41.keys
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl41 = p0_inl43.rows[int(at.n)]
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl42
+							/*line lint/graph.ergo:1453:6*/ {
+								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1453.18:65:12*/ p0_inl41 := p0_inl40.pool
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2:243:1*/ var k_inl41 compiler_scheck_sstore__TKey
+								/*line lint/graph.ergo:1453:6*/ {
+									/*line lint/graph.ergo:1453:6*/ {
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl43 := p0_inl41.keys
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl41 = p0_inl43.rows[int(at.n)]
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl42
 									}
 								}
-								/*line lint/graph.ergo:1450:6*/ inl42:
-								/*line lint/graph.ergo:1450:6*/ {
+								/*line lint/graph.ergo:1453:6*/ inl42:
+								/*line lint/graph.ergo:1453:6*/ {
 								}
-								/*line lint/graph.ergo:1450:6*/ if int(k_inl41.k) == 1 || int(k_inl41.k) == 2 || int(k_inl41.k) == 3 {
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2:245:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2:245:2*/ goto inl40
+								/*line lint/graph.ergo:1453:6*/ if int(k_inl41.k) == 1 || int(k_inl41.k) == 2 || int(k_inl41.k) == 3 {
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2:245:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2:245:2*/ goto inl40
 								}
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2:247:1*/ start_inl41 := int(p0_inl41.starts[int(k_inl41.a)])
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2:248:1*/ aOps = p0_inl41.extra[start_inl41 : start_inl41+int(k_inl41.b)]
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1450.18>check/store/types_api.ergo@65.2:248:1*/ goto inl40
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2:247:1*/ start_inl41 := int(p0_inl41.starts[int(k_inl41.a)])
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2:248:1*/ aOps = p0_inl41.extra[start_inl41 : start_inl41+int(k_inl41.b)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1453.18>check/store/types_api.ergo@65.2:248:1*/ goto inl40
 							}
 						}
-						/*line lint/graph.ergo:1450:6*/ inl40:
-						/*line lint/graph.ergo:1450:6*/ {
+						/*line lint/graph.ergo:1453:6*/ inl40:
+						/*line lint/graph.ergo:1453:6*/ {
 						}
-						/*line lint/graph.ergo:1451:6*/ if len(aOps) > 0 {
-							/*line lint/graph.ergo:1452:7*/ return compiler_slint__exprTypeRes{typed: argRes.typed, uMod: argRes.uMod, uPath: argRes.uPath, t: dense__IDOptOfMono_i4128569600(aOps[0])}
+						/*line lint/graph.ergo:1454:6*/ if len(aOps) > 0 {
+							/*line lint/graph.ergo:1455:7*/ return compiler_slint__exprTypeRes{typed: argRes.typed, uMod: argRes.uMod, uPath: argRes.uPath, t: dense__IDOptOfMono_i4128569600(aOps[0])}
 						}
 					}
 				}
-				/*line lint/graph.ergo:1456:4*/ goto known3_end
-				/*line lint/graph.ergo:1456:4*/ known3_1:
-				/*line lint/graph.ergo:1456:4*/ {
-					/*line lint/graph.ergo:1446:4*/ _ = n_2_3
+				/*line lint/graph.ergo:1459:4*/ goto known3_end
+				/*line lint/graph.ergo:1459:4*/ known3_1:
+				/*line lint/graph.ergo:1459:4*/ {
+					/*line lint/graph.ergo:1449:4*/ _ = n_2_3
 				}
-				/*line lint/graph.ergo:1456:4*/ goto known3_end
-				/*line lint/graph.ergo:1456:4*/ known3_end:
-				/*line lint/graph.ergo:1456:4*/ {
+				/*line lint/graph.ergo:1459:4*/ goto known3_end
+				/*line lint/graph.ergo:1459:4*/ known3_end:
+				/*line lint/graph.ergo:1459:4*/ {
 				}
 			}
 		} else {
-			/*line lint/graph.ergo:1458:9*/ if pk == 10 {
-				/*line lint/graph.ergo:1459:3*/ var pArgs []dense__ID[compiler_scheck_sstore__TKey]
-				/*line lint/graph.ergo:1459:3*/ {
-					/*line lint/graph.ergo:1459:40*/ p0_inl44 := fnTyped.S
-					/*line lint/graph.ergo:1459:3*/ if int(p0_inl44.pool.Key(pt).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1459.16:63:2*/ pArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1459.16:63:2*/ goto inl44
+			/*line lint/graph.ergo:1461:9*/ if pk == 10 {
+				/*line lint/graph.ergo:1462:3*/ var pArgs []dense__ID[compiler_scheck_sstore__TKey]
+				/*line lint/graph.ergo:1462:3*/ {
+					/*line lint/graph.ergo:1462:40*/ p0_inl44 := fnTyped.S
+					/*line lint/graph.ergo:1462:3*/ if int(p0_inl44.pool.Key(pt).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1462.16:63:2*/ pArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1462.16:63:2*/ goto inl44
 					}
-					/*line lint/graph.ergo:1459:3*/ {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1459.16:65:12*/ p0_inl45 := p0_inl44.pool
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl45 compiler_scheck_sstore__TKey
-						/*line lint/graph.ergo:1459:3*/ {
-							/*line lint/graph.ergo:1459:3*/ {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl47 := p0_inl45.keys
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl45 = p0_inl47.rows[int(pt.n)]
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl46
+					/*line lint/graph.ergo:1462:3*/ {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1462.16:65:12*/ p0_inl45 := p0_inl44.pool
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl45 compiler_scheck_sstore__TKey
+						/*line lint/graph.ergo:1462:3*/ {
+							/*line lint/graph.ergo:1462:3*/ {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl47 := p0_inl45.keys
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl45 = p0_inl47.rows[int(pt.n)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl46
 							}
 						}
-						/*line lint/graph.ergo:1459:3*/ inl46:
-						/*line lint/graph.ergo:1459:3*/ {
+						/*line lint/graph.ergo:1462:3*/ inl46:
+						/*line lint/graph.ergo:1462:3*/ {
 						}
-						/*line lint/graph.ergo:1459:3*/ if int(k_inl45.k) == 1 || int(k_inl45.k) == 2 || int(k_inl45.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2:245:2*/ pArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2:245:2*/ goto inl44
+						/*line lint/graph.ergo:1462:3*/ if int(k_inl45.k) == 1 || int(k_inl45.k) == 2 || int(k_inl45.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2:245:2*/ pArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2:245:2*/ goto inl44
 						}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2:247:1*/ start_inl45 := int(p0_inl45.starts[int(k_inl45.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2:248:1*/ pArgs = p0_inl45.extra[start_inl45 : start_inl45+int(k_inl45.b)]
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1459.16>check/store/types_api.ergo@65.2:248:1*/ goto inl44
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2:247:1*/ start_inl45 := int(p0_inl45.starts[int(k_inl45.a)])
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2:248:1*/ pArgs = p0_inl45.extra[start_inl45 : start_inl45+int(k_inl45.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1462.16>check/store/types_api.ergo@65.2:248:1*/ goto inl44
 					}
 				}
-				/*line lint/graph.ergo:1459:3*/ inl44:
-				/*line lint/graph.ergo:1459:3*/ {
+				/*line lint/graph.ergo:1462:3*/ inl44:
+				/*line lint/graph.ergo:1462:3*/ {
 				}
-				/*line lint/graph.ergo:1460:3*/ r_1 := ergo__Range[int]{Start: 0, End: len(pArgs)}
-				/*line lint/graph.ergo:1460:3*/ for ji := r_1.Start; ji < r_1.End; ji++ {
-					/*line lint/graph.ergo:1461:4*/ if fnTyped.S.KindOfType(pArgs[ji]) == 3 && fnTyped.S.ArgOf(pArgs[ji]) == wantParam {
-						/*line lint/graph.ergo:1462:5*/ argRes_1 := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.Item(ce.Args, ai), depth+1)
-						/*line lint/graph.ergo:1463:5*/ var n_3_2 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-						/*line lint/graph.ergo:1463:5*/ var n_3_3 option__None
-						/*line lint/graph.ergo:1463:5*/ {
-							/*line lint/graph.ergo:1463:31*/ p0_inl48 := argRes_1.t
-							/*line lint/graph.ergo:1463:11*/ if p0_inl48.n == uint32(0) {
-								/*line lint/graph.ergo:1463:11*/ {
-									/*line lint/graph.ergo:1463:11*/ n_3_3 = option__None{}
-									/*line lint/graph.ergo:1463:11*/ goto known4_1
+				/*line lint/graph.ergo:1463:3*/ r_1 := ergo__Range[int]{Start: 0, End: len(pArgs)}
+				/*line lint/graph.ergo:1463:3*/ for ji := r_1.Start; ji < r_1.End; ji++ {
+					/*line lint/graph.ergo:1464:4*/ if fnTyped.S.KindOfType(pArgs[ji]) == 3 && fnTyped.S.ArgOf(pArgs[ji]) == wantParam {
+						/*line lint/graph.ergo:1465:5*/ argRes_1 := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, t.Item(ce.Args, ai), depth+1)
+						/*line lint/graph.ergo:1466:5*/ var n_3_2 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+						/*line lint/graph.ergo:1466:5*/ var n_3_3 option__None
+						/*line lint/graph.ergo:1466:5*/ {
+							/*line lint/graph.ergo:1466:31*/ p0_inl48 := argRes_1.t
+							/*line lint/graph.ergo:1466:11*/ if p0_inl48.n == uint32(0) {
+								/*line lint/graph.ergo:1466:11*/ {
+									/*line lint/graph.ergo:1466:11*/ n_3_3 = option__None{}
+									/*line lint/graph.ergo:1466:11*/ goto known4_1
 								}
 							}
-							/*line lint/graph.ergo:1463:11*/ {
-								/*line lint/graph.ergo:1463:11*/ n_3_2 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl48.n - uint32(1)}}
-								/*line lint/graph.ergo:1463:11*/ goto known4_0
+							/*line lint/graph.ergo:1466:11*/ {
+								/*line lint/graph.ergo:1466:11*/ n_3_2 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl48.n - uint32(1)}}
+								/*line lint/graph.ergo:1466:11*/ goto known4_0
 							}
 						}
-						/*line lint/graph.ergo:1463:11*/ known4_0:
-						/*line lint/graph.ergo:1463:11*/ {
-							/*line lint/graph.ergo:1463:5*/ rawAt_1 := n_3_2.Value
-							/*line lint/graph.ergo:1465:6*/ at_1 := compiler_slint__unwrapPtrOwnType(argRes_1.typed.S, rawAt_1)
-							/*line lint/graph.ergo:1466:6*/ if argRes_1.typed.S.KindOfType(at_1) == 10 {
-								/*line lint/graph.ergo:1467:7*/ var aArgs []dense__ID[compiler_scheck_sstore__TKey]
-								/*line lint/graph.ergo:1467:7*/ {
-									/*line lint/graph.ergo:1467:49*/ p0_inl49 := argRes_1.typed.S
-									/*line lint/graph.ergo:1467:7*/ if int(p0_inl49.pool.Key(at_1).k) == 16 {
-										/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1467.20:63:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
-										/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1467.20:63:2*/ goto inl49
+						/*line lint/graph.ergo:1466:11*/ known4_0:
+						/*line lint/graph.ergo:1466:11*/ {
+							/*line lint/graph.ergo:1466:5*/ rawAt_1 := n_3_2.Value
+							/*line lint/graph.ergo:1468:6*/ at_1 := compiler_slint__unwrapPtrOwnType(argRes_1.typed.S, rawAt_1)
+							/*line lint/graph.ergo:1469:6*/ if argRes_1.typed.S.KindOfType(at_1) == 10 {
+								/*line lint/graph.ergo:1470:7*/ var aArgs []dense__ID[compiler_scheck_sstore__TKey]
+								/*line lint/graph.ergo:1470:7*/ {
+									/*line lint/graph.ergo:1470:49*/ p0_inl49 := argRes_1.typed.S
+									/*line lint/graph.ergo:1470:7*/ if int(p0_inl49.pool.Key(at_1).k) == 16 {
+										/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1470.20:63:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
+										/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1470.20:63:2*/ goto inl49
 									}
-									/*line lint/graph.ergo:1467:7*/ {
-										/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1467.20:65:12*/ p0_inl50 := p0_inl49.pool
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2:243:1*/ var k_inl50 compiler_scheck_sstore__TKey
-										/*line lint/graph.ergo:1467:7*/ {
-											/*line lint/graph.ergo:1467:7*/ {
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl52 := p0_inl50.keys
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl50 = p0_inl52.rows[int(at_1.n)]
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl51
+									/*line lint/graph.ergo:1470:7*/ {
+										/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1470.20:65:12*/ p0_inl50 := p0_inl49.pool
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2:243:1*/ var k_inl50 compiler_scheck_sstore__TKey
+										/*line lint/graph.ergo:1470:7*/ {
+											/*line lint/graph.ergo:1470:7*/ {
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl52 := p0_inl50.keys
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl50 = p0_inl52.rows[int(at_1.n)]
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl51
 											}
 										}
-										/*line lint/graph.ergo:1467:7*/ inl51:
-										/*line lint/graph.ergo:1467:7*/ {
+										/*line lint/graph.ergo:1470:7*/ inl51:
+										/*line lint/graph.ergo:1470:7*/ {
 										}
-										/*line lint/graph.ergo:1467:7*/ if int(k_inl50.k) == 1 || int(k_inl50.k) == 2 || int(k_inl50.k) == 3 {
-											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2:245:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
-											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2:245:2*/ goto inl49
+										/*line lint/graph.ergo:1470:7*/ if int(k_inl50.k) == 1 || int(k_inl50.k) == 2 || int(k_inl50.k) == 3 {
+											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2:245:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
+											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2:245:2*/ goto inl49
 										}
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2:247:1*/ start_inl50 := int(p0_inl50.starts[int(k_inl50.a)])
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2:248:1*/ aArgs = p0_inl50.extra[start_inl50 : start_inl50+int(k_inl50.b)]
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1467.20>check/store/types_api.ergo@65.2:248:1*/ goto inl49
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2:247:1*/ start_inl50 := int(p0_inl50.starts[int(k_inl50.a)])
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2:248:1*/ aArgs = p0_inl50.extra[start_inl50 : start_inl50+int(k_inl50.b)]
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1470.20>check/store/types_api.ergo@65.2:248:1*/ goto inl49
 									}
 								}
-								/*line lint/graph.ergo:1467:7*/ inl49:
-								/*line lint/graph.ergo:1467:7*/ {
+								/*line lint/graph.ergo:1470:7*/ inl49:
+								/*line lint/graph.ergo:1470:7*/ {
 								}
-								/*line lint/graph.ergo:1468:7*/ if ji < len(aArgs) {
-									/*line lint/graph.ergo:1469:8*/ return compiler_slint__exprTypeRes{typed: argRes_1.typed, uMod: argRes_1.uMod, uPath: argRes_1.uPath, t: dense__IDOptOfMono_i4128569600(aArgs[ji])}
+								/*line lint/graph.ergo:1471:7*/ if ji < len(aArgs) {
+									/*line lint/graph.ergo:1472:8*/ return compiler_slint__exprTypeRes{typed: argRes_1.typed, uMod: argRes_1.uMod, uPath: argRes_1.uPath, t: dense__IDOptOfMono_i4128569600(aArgs[ji])}
 								}
 							}
 						}
-						/*line lint/graph.ergo:1473:5*/ goto known4_end
-						/*line lint/graph.ergo:1473:5*/ known4_1:
-						/*line lint/graph.ergo:1473:5*/ {
-							/*line lint/graph.ergo:1463:5*/ _ = n_3_3
+						/*line lint/graph.ergo:1476:5*/ goto known4_end
+						/*line lint/graph.ergo:1476:5*/ known4_1:
+						/*line lint/graph.ergo:1476:5*/ {
+							/*line lint/graph.ergo:1466:5*/ _ = n_3_3
 						}
-						/*line lint/graph.ergo:1473:5*/ goto known4_end
-						/*line lint/graph.ergo:1473:5*/ known4_end:
-						/*line lint/graph.ergo:1473:5*/ {
+						/*line lint/graph.ergo:1476:5*/ goto known4_end
+						/*line lint/graph.ergo:1476:5*/ known4_end:
+						/*line lint/graph.ergo:1476:5*/ {
 						}
 					}
 				}
 			}
 		}
 	}
-	/*line lint/graph.ergo:1478:1*/ return ctx.resolveOutsideSliceCall(typed, uIdx, fIdx, uMod, uPath, target, ce, depth)
+	/*line lint/graph.ergo:1481:1*/ return ctx.resolveOutsideSliceCall(typed, uIdx, fIdx, uMod, uPath, target, ce, depth)
 }
 
-//line lint/graph.ergo:1303
+//line lint/graph.ergo:1306
 
-//line lint/graph.ergo:1143:1
+//line lint/graph.ergo:1146:1
 func (ctx compiler_slint__edgeCtx) lookupStructFieldType(xRes compiler_slint__exprTypeRes, xt dense__ID[compiler_scheck_sstore__TKey], fieldName string) compiler_slint__exprTypeRes {
-	/*line lint/graph.ergo:1143:1*/ ctx_modByPkg := ctx.modByPkg
-	/*line lint/graph.ergo:1144:1*/ p := ctx.resolveNominalOwner(xRes.typed, xRes.uMod, xRes.uPath, xt)
-	/*line lint/graph.ergo:1144:1*/ ownerMod := p.F0
-	/*line lint/graph.ergo:1144:1*/ ownerPath := p.F1
-	/*line lint/graph.ergo:1144:1*/ ownerType := p.F2
-	/*line lint/graph.ergo:1144:1*/ okNom := p.F3
-	/*line lint/graph.ergo:1145:1*/ if okNom && ownerPath != "" && ownerType != "" {
-		/*line lint/graph.ergo:1146:2*/ v, ok := ctx.unitByPkg[ownerPath]
-		/*line lint/graph.ergo:1146:2*/ if ok {
-			/*line lint/graph.ergo:1147:2*/ ouIdx_1 := v
-			/*line lint/graph.ergo:1148:3*/ s12 := ctx.units[ouIdx_1].Typed
-			/*line lint/graph.ergo:1148:3*/ switch s12.tag {
+	/*line lint/graph.ergo:1146:1*/ ctx_modByPkg := ctx.modByPkg
+	/*line lint/graph.ergo:1147:1*/ p := ctx.resolveNominalOwner(xRes.typed, xRes.uMod, xRes.uPath, xt)
+	/*line lint/graph.ergo:1147:1*/ ownerMod := p.F0
+	/*line lint/graph.ergo:1147:1*/ ownerPath := p.F1
+	/*line lint/graph.ergo:1147:1*/ ownerType := p.F2
+	/*line lint/graph.ergo:1147:1*/ okNom := p.F3
+	/*line lint/graph.ergo:1148:1*/ if okNom && ownerPath != "" && ownerType != "" {
+		/*line lint/graph.ergo:1149:2*/ v, ok := ctx.unitByPkg[ownerPath]
+		/*line lint/graph.ergo:1149:2*/ if ok {
+			/*line lint/graph.ergo:1150:2*/ ouIdx_1 := v
+			/*line lint/graph.ergo:1151:3*/ s12 := ctx.units[ouIdx_1].Typed
+			/*line lint/graph.ergo:1151:3*/ switch s12.tag {
 			case uint8(0):
-				/*line lint/graph.ergo:1148:3*/ n_1 := s12.as0()
-				/*line lint/graph.ergo:1148:3*/ otd := n_1.Value
-				/*line lint/graph.ergo:1150:4*/ res := compiler_slint__lookupRecFieldType(otd, ownerMod, ownerPath, xRes, xt, ownerType, fieldName)
-				/*line lint/graph.ergo:1151:4*/ if dense__OptUnpackMono_i4128569600(res.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-					/*line lint/graph.ergo:1152:5*/ return res
+				/*line lint/graph.ergo:1151:3*/ n_1 := s12.as0()
+				/*line lint/graph.ergo:1151:3*/ otd := n_1.Value
+				/*line lint/graph.ergo:1153:4*/ res := compiler_slint__lookupRecFieldType(otd, ownerMod, ownerPath, xRes, xt, ownerType, fieldName)
+				/*line lint/graph.ergo:1154:4*/ if dense__OptUnpackMono_i4128569600(res.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+					/*line lint/graph.ergo:1155:5*/ return res
 				}
 			case uint8(1):
-				/*line lint/graph.ergo:1148:3*/ n_2 := option__None{}
-				/*line lint/graph.ergo:1148:3*/ _ = n_2
+				/*line lint/graph.ergo:1151:3*/ n_2 := option__None{}
+				/*line lint/graph.ergo:1151:3*/ _ = n_2
 			}
 		} else {
-			/*line lint/graph.ergo:1157:3*/ for _, dep := range xRes.typed.K.Deps {
-				/*line lint/graph.ergo:1158:4*/ if dep.Path == ownerPath {
-					/*line lint/graph.ergo:1159:18*/ var depMod string
-					/*line lint/graph.ergo:1159:18*/ v_1, ok_1 := ctx_modByPkg[dep.Path]
-					/*line lint/graph.ergo:1159:18*/ if ok_1 {
-						/*line lint/graph.ergo:1160:5*/ depMod = v_1
+			/*line lint/graph.ergo:1160:3*/ for _, dep := range xRes.typed.K.Deps {
+				/*line lint/graph.ergo:1161:4*/ if dep.Path == ownerPath {
+					/*line lint/graph.ergo:1162:18*/ var depMod string
+					/*line lint/graph.ergo:1162:18*/ v_1, ok_1 := ctx_modByPkg[dep.Path]
+					/*line lint/graph.ergo:1162:18*/ if ok_1 {
+						/*line lint/graph.ergo:1163:5*/ depMod = v_1
 					} else {
-						/*line lint/graph.ergo:1163:6*/ depMod = ""
+						/*line lint/graph.ergo:1166:6*/ depMod = ""
 					}
-					/*line lint/graph.ergo:1165:5*/ depTyped := compiler_scheck_sload__Typed{S: dep.S, K: dep.K, T: xRes.typed.T}
-					/*line lint/graph.ergo:1166:5*/ res_1 := compiler_slint__lookupRecFieldType(depTyped, depMod, dep.Path, xRes, xt, ownerType, fieldName)
-					/*line lint/graph.ergo:1167:5*/ if dense__OptUnpackMono_i4128569600(res_1.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-						/*line lint/graph.ergo:1168:6*/ return res_1
+					/*line lint/graph.ergo:1168:5*/ depTyped := compiler_scheck_sload__Typed{S: dep.S, K: dep.K, T: xRes.typed.T}
+					/*line lint/graph.ergo:1169:5*/ res_1 := compiler_slint__lookupRecFieldType(depTyped, depMod, dep.Path, xRes, xt, ownerType, fieldName)
+					/*line lint/graph.ergo:1170:5*/ if dense__OptUnpackMono_i4128569600(res_1.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+						/*line lint/graph.ergo:1171:6*/ return res_1
 					}
-					/*line lint/graph.ergo:1170:5*/ break
+					/*line lint/graph.ergo:1173:5*/ break
 				}
 			}
 		}
-		/*line lint/graph.ergo:1174:2*/ var shortPkg string
-		/*line lint/graph.ergo:1174:2*/ {
-			/*line lint/graph.ergo:1174:2*/ if strings__HasPrefix(ownerPath, "github.com/cevr/ergo/std/") {
-				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1174.18:225:2*/ shortPkg = ownerPath[25:len(ownerPath)]
-				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1174.18:225:2*/ goto inl0
+		/*line lint/graph.ergo:1177:2*/ var shortPkg string
+		/*line lint/graph.ergo:1177:2*/ {
+			/*line lint/graph.ergo:1177:2*/ if strings__HasPrefix(ownerPath, "github.com/cevr/ergo/std/") {
+				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1177.18:225:2*/ shortPkg = ownerPath[25:len(ownerPath)]
+				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1177.18:225:2*/ goto inl0
 			}
-			/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1174.18:227:1*/ shortPkg = ""
+			/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1177.18:227:1*/ shortPkg = ""
 		}
-		/*line lint/graph.ergo:1174:2*/ inl0:
-		/*line lint/graph.ergo:1174:2*/ {
+		/*line lint/graph.ergo:1177:2*/ inl0:
+		/*line lint/graph.ergo:1177:2*/ {
 		}
-		/*line lint/graph.ergo:1175:2*/ if ownerType == "Some" && fieldName == "Value" && (ownerPath == "option" || shortPkg == "option") {
-			/*line lint/graph.ergo:1176:3*/ base := compiler_slint__unwrapPtrOwnType(xRes.typed.S, xt)
-			/*line lint/graph.ergo:1177:3*/ if xRes.typed.S.KindOfType(base) == 10 {
-				/*line lint/graph.ergo:1178:4*/ var args []dense__ID[compiler_scheck_sstore__TKey]
-				/*line lint/graph.ergo:1178:4*/ {
-					/*line lint/graph.ergo:1178:43*/ p0_inl1 := xRes.typed.S
-					/*line lint/graph.ergo:1178:4*/ if int(p0_inl1.pool.Key(base).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1178.16:63:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1178.16:63:2*/ goto inl1
+		/*line lint/graph.ergo:1178:2*/ if ownerType == "Some" && fieldName == "Value" && (ownerPath == "option" || shortPkg == "option") {
+			/*line lint/graph.ergo:1179:3*/ base := compiler_slint__unwrapPtrOwnType(xRes.typed.S, xt)
+			/*line lint/graph.ergo:1180:3*/ if xRes.typed.S.KindOfType(base) == 10 {
+				/*line lint/graph.ergo:1181:4*/ var args []dense__ID[compiler_scheck_sstore__TKey]
+				/*line lint/graph.ergo:1181:4*/ {
+					/*line lint/graph.ergo:1181:43*/ p0_inl1 := xRes.typed.S
+					/*line lint/graph.ergo:1181:4*/ if int(p0_inl1.pool.Key(base).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1181.16:63:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1181.16:63:2*/ goto inl1
 					}
-					/*line lint/graph.ergo:1178:4*/ {
-						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1178.16:65:12*/ p0_inl2 := p0_inl1.pool
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl2 compiler_scheck_sstore__TKey
-						/*line lint/graph.ergo:1178:4*/ {
-							/*line lint/graph.ergo:1178:4*/ {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl4 := p0_inl2.keys
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl2 = p0_inl4.rows[int(base.n)]
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl3
+					/*line lint/graph.ergo:1181:4*/ {
+						/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1181.16:65:12*/ p0_inl2 := p0_inl1.pool
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2:243:1*/ var k_inl2 compiler_scheck_sstore__TKey
+						/*line lint/graph.ergo:1181:4*/ {
+							/*line lint/graph.ergo:1181:4*/ {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl4 := p0_inl2.keys
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl2 = p0_inl4.rows[int(base.n)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl3
 							}
 						}
-						/*line lint/graph.ergo:1178:4*/ inl3:
-						/*line lint/graph.ergo:1178:4*/ {
+						/*line lint/graph.ergo:1181:4*/ inl3:
+						/*line lint/graph.ergo:1181:4*/ {
 						}
-						/*line lint/graph.ergo:1178:4*/ if int(k_inl2.k) == 1 || int(k_inl2.k) == 2 || int(k_inl2.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2:245:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2:245:2*/ goto inl1
+						/*line lint/graph.ergo:1181:4*/ if int(k_inl2.k) == 1 || int(k_inl2.k) == 2 || int(k_inl2.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2:245:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 						}
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1178.16>check/store/types_api.ergo@65.2:248:1*/ goto inl1
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1181.16>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 					}
 				}
-				/*line lint/graph.ergo:1178:4*/ inl1:
-				/*line lint/graph.ergo:1178:4*/ {
+				/*line lint/graph.ergo:1181:4*/ inl1:
+				/*line lint/graph.ergo:1181:4*/ {
 				}
-				/*line lint/graph.ergo:1179:4*/ if len(args) > 0 {
-					/*line lint/graph.ergo:1180:5*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__IDOptOfMono_i4128569600(args[0])}
+				/*line lint/graph.ergo:1182:4*/ if len(args) > 0 {
+					/*line lint/graph.ergo:1183:5*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__IDOptOfMono_i4128569600(args[0])}
 				}
 			}
 		}
 	}
-	/*line lint/graph.ergo:1185:1*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1188:1*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__NoIDMono_i4128569600()}
 }
 
-//line lint/graph.ergo:1144
+//line lint/graph.ergo:1147
 
 //line check/bind/parents.ergo:51:1
 func (ps compiler_scheck_sbind__Parents) ParentOf(n dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__PNode] {
@@ -191960,507 +191960,507 @@ func (ps compiler_scheck_sbind__Parents) ParentOf(n dense__ID[compiler_scheck_ss
 
 //line check/bind/parents.ergo:52
 
-//line lint/graph.ergo:1584:1
+//line lint/graph.ergo:1587:1
 func (ctx compiler_slint__edgeCtx) resolvePatternKVField(typed compiler_scheck_sload__Typed, uIdx int, uMod string, uPath string, clPN dense__ID[compiler_scheck_sstore__PNode], clFile int, clT compiler_ssyntax__Tree, clNode dense__ID[compiler_ssyntax__Node], fieldName string, depth int) compiler_slint__exprTypeRes {
-	/*line lint/graph.ergo:1584:1*/ ctx_units := ctx.units
-	/*line lint/graph.ergo:1597:1*/ empty := compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
-	/*line lint/graph.ergo:1598:1*/ clRes := ctx.resolveExprTypeEx(typed, uIdx, clFile, uMod, uPath, clNode, depth+1)
-	/*line lint/graph.ergo:1599:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-	/*line lint/graph.ergo:1599:1*/ var n_2 option__None
-	/*line lint/graph.ergo:1599:1*/ {
-		/*line lint/graph.ergo:1599:26*/ p0_inl0 := clRes.t
-		/*line lint/graph.ergo:1599:7*/ if p0_inl0.n == uint32(0) {
-			/*line lint/graph.ergo:1599:7*/ {
-				/*line lint/graph.ergo:1599:7*/ n_2 = option__None{}
-				/*line lint/graph.ergo:1599:7*/ goto known6_1
+	/*line lint/graph.ergo:1587:1*/ ctx_units := ctx.units
+	/*line lint/graph.ergo:1600:1*/ empty := compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1601:1*/ clRes := ctx.resolveExprTypeEx(typed, uIdx, clFile, uMod, uPath, clNode, depth+1)
+	/*line lint/graph.ergo:1602:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+	/*line lint/graph.ergo:1602:1*/ var n_2 option__None
+	/*line lint/graph.ergo:1602:1*/ {
+		/*line lint/graph.ergo:1602:26*/ p0_inl0 := clRes.t
+		/*line lint/graph.ergo:1602:7*/ if p0_inl0.n == uint32(0) {
+			/*line lint/graph.ergo:1602:7*/ {
+				/*line lint/graph.ergo:1602:7*/ n_2 = option__None{}
+				/*line lint/graph.ergo:1602:7*/ goto known6_1
 			}
 		}
-		/*line lint/graph.ergo:1599:7*/ {
-			/*line lint/graph.ergo:1599:7*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl0.n - uint32(1)}}
-			/*line lint/graph.ergo:1599:7*/ goto known6_0
+		/*line lint/graph.ergo:1602:7*/ {
+			/*line lint/graph.ergo:1602:7*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl0.n - uint32(1)}}
+			/*line lint/graph.ergo:1602:7*/ goto known6_0
 		}
 	}
-	/*line lint/graph.ergo:1599:7*/ known6_0:
-	/*line lint/graph.ergo:1599:7*/ {
-		/*line lint/graph.ergo:1599:1*/ ct := n_1.Value
-		/*line lint/graph.ergo:1601:2*/ fRes := ctx.lookupStructFieldType(clRes, ct, fieldName)
-		/*line lint/graph.ergo:1602:2*/ if dense__OptUnpackMono_i4128569600(fRes.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-			/*line lint/graph.ergo:1603:3*/ return fRes
+	/*line lint/graph.ergo:1602:7*/ known6_0:
+	/*line lint/graph.ergo:1602:7*/ {
+		/*line lint/graph.ergo:1602:1*/ ct := n_1.Value
+		/*line lint/graph.ergo:1604:2*/ fRes := ctx.lookupStructFieldType(clRes, ct, fieldName)
+		/*line lint/graph.ergo:1605:2*/ if dense__OptUnpackMono_i4128569600(fRes.t) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+			/*line lint/graph.ergo:1606:3*/ return fRes
 		}
 	}
-	/*line lint/graph.ergo:1697:1*/ goto known6_end
-	/*line lint/graph.ergo:1697:1*/ known6_1:
-	/*line lint/graph.ergo:1697:1*/ {
-		/*line lint/graph.ergo:1599:1*/ _ = n_2
-		/*line lint/graph.ergo:1606:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
-		/*line lint/graph.ergo:1606:2*/ var n_1_2 option__None
-		/*line lint/graph.ergo:1697:1*/ {
-			/*line lint/graph.ergo:1606:21*/ p0_inl1 := typed.K.Ps.ParentOf(clPN)
-			/*line lint/graph.ergo:1697:1*/ if p0_inl1.n == uint32(0) {
-				/*line lint/graph.ergo:1697:1*/ {
-					/*line lint/graph.ergo:1606:8*/ n_1_2 = option__None{}
-					/*line lint/graph.ergo:1606:8*/ goto known5_1
+	/*line lint/graph.ergo:1700:1*/ goto known6_end
+	/*line lint/graph.ergo:1700:1*/ known6_1:
+	/*line lint/graph.ergo:1700:1*/ {
+		/*line lint/graph.ergo:1602:1*/ _ = n_2
+		/*line lint/graph.ergo:1609:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
+		/*line lint/graph.ergo:1609:2*/ var n_1_2 option__None
+		/*line lint/graph.ergo:1700:1*/ {
+			/*line lint/graph.ergo:1609:21*/ p0_inl1 := typed.K.Ps.ParentOf(clPN)
+			/*line lint/graph.ergo:1700:1*/ if p0_inl1.n == uint32(0) {
+				/*line lint/graph.ergo:1700:1*/ {
+					/*line lint/graph.ergo:1609:8*/ n_1_2 = option__None{}
+					/*line lint/graph.ergo:1609:8*/ goto known5_1
 				}
 			}
-			/*line lint/graph.ergo:1697:1*/ {
-				/*line lint/graph.ergo:1606:8*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl1.n - uint32(1)}}
-				/*line lint/graph.ergo:1606:8*/ goto known5_0
+			/*line lint/graph.ergo:1700:1*/ {
+				/*line lint/graph.ergo:1609:8*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl1.n - uint32(1)}}
+				/*line lint/graph.ergo:1609:8*/ goto known5_0
 			}
 		}
-		/*line lint/graph.ergo:1697:1*/ known5_0:
-		/*line lint/graph.ergo:1697:1*/ {
-			/*line lint/graph.ergo:1606:2*/ ccPN := n_1_1.Value
-			/*line lint/graph.ergo:1608:3*/ p := typed.K.Ps.RowOf(ccPN)
-			/*line lint/graph.ergo:1608:3*/ ccFile := p.F0
-			/*line lint/graph.ergo:1608:3*/ ccRow := p.F1
-			/*line lint/graph.ergo:1697:1*/ if ccFile >= 0 && ccFile < len(typed.K.Parsed) && !typed.K.Parsed[ccFile].Failed {
-				/*line lint/graph.ergo:1610:4*/ ccT := typed.K.Parsed[ccFile].Tree
-				/*line lint/graph.ergo:1611:4*/ var ccNode dense__ID[compiler_ssyntax__Node]
-				/*line lint/graph.ergo:1697:1*/ {
-					/*line lint/graph.ergo:1697:1*/ {
-						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1611.18:134:57*/ p0_inl3 := ccT.ids
-						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1611.18:134:57*/ _ = p0_inl3
-						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1611.18:134:44*/ ccNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](ccRow, "uint32", "std/dense/dense.ergo:388:50")}
-						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1611.18:134:44*/ goto inl2
+		/*line lint/graph.ergo:1700:1*/ known5_0:
+		/*line lint/graph.ergo:1700:1*/ {
+			/*line lint/graph.ergo:1609:2*/ ccPN := n_1_1.Value
+			/*line lint/graph.ergo:1611:3*/ p := typed.K.Ps.RowOf(ccPN)
+			/*line lint/graph.ergo:1611:3*/ ccFile := p.F0
+			/*line lint/graph.ergo:1611:3*/ ccRow := p.F1
+			/*line lint/graph.ergo:1700:1*/ if ccFile >= 0 && ccFile < len(typed.K.Parsed) && !typed.K.Parsed[ccFile].Failed {
+				/*line lint/graph.ergo:1613:4*/ ccT := typed.K.Parsed[ccFile].Tree
+				/*line lint/graph.ergo:1614:4*/ var ccNode dense__ID[compiler_ssyntax__Node]
+				/*line lint/graph.ergo:1700:1*/ {
+					/*line lint/graph.ergo:1700:1*/ {
+						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1614.18:134:57*/ p0_inl3 := ccT.ids
+						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1614.18:134:57*/ _ = p0_inl3
+						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1614.18:134:44*/ ccNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](ccRow, "uint32", "std/dense/dense.ergo:388:50")}
+						/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1614.18:134:44*/ goto inl2
 					}
 				}
-				/*line lint/graph.ergo:1697:1*/ inl2:
-				/*line lint/graph.ergo:1697:1*/ {
+				/*line lint/graph.ergo:1700:1*/ inl2:
+				/*line lint/graph.ergo:1700:1*/ {
 				}
-				/*line lint/graph.ergo:1697:1*/ if ccT.KindOf(ccNode) == uint8(22) {
-					/*line lint/graph.ergo:1613:5*/ p_1 := compiler_slint__findEnclosingSwitchStmt(typed, ccPN, ccFile, ccT, ccNode)
-					/*line lint/graph.ergo:1613:5*/ swFile := p_1.F0
-					/*line lint/graph.ergo:1613:5*/ swOpt := p_1.F1
-					/*line lint/graph.ergo:1614:5*/ var n_2_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-					/*line lint/graph.ergo:1614:5*/ var n_2_2 option__None
-					/*line lint/graph.ergo:1697:1*/ {
-						/*line lint/graph.ergo:1697:1*/ if swOpt.n == uint32(0) {
-							/*line lint/graph.ergo:1697:1*/ {
-								/*line lint/graph.ergo:1614:11*/ n_2_2 = option__None{}
-								/*line lint/graph.ergo:1614:11*/ goto known4_1
+				/*line lint/graph.ergo:1700:1*/ if ccT.KindOf(ccNode) == uint8(22) {
+					/*line lint/graph.ergo:1616:5*/ p_1 := compiler_slint__findEnclosingSwitchStmt(typed, ccPN, ccFile, ccT, ccNode)
+					/*line lint/graph.ergo:1616:5*/ swFile := p_1.F0
+					/*line lint/graph.ergo:1616:5*/ swOpt := p_1.F1
+					/*line lint/graph.ergo:1617:5*/ var n_2_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+					/*line lint/graph.ergo:1617:5*/ var n_2_2 option__None
+					/*line lint/graph.ergo:1700:1*/ {
+						/*line lint/graph.ergo:1700:1*/ if swOpt.n == uint32(0) {
+							/*line lint/graph.ergo:1700:1*/ {
+								/*line lint/graph.ergo:1617:11*/ n_2_2 = option__None{}
+								/*line lint/graph.ergo:1617:11*/ goto known4_1
 							}
 						}
-						/*line lint/graph.ergo:1697:1*/ {
-							/*line lint/graph.ergo:1614:11*/ n_2_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: swOpt.n - uint32(1)}}
-							/*line lint/graph.ergo:1614:11*/ goto known4_0
+						/*line lint/graph.ergo:1700:1*/ {
+							/*line lint/graph.ergo:1617:11*/ n_2_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: swOpt.n - uint32(1)}}
+							/*line lint/graph.ergo:1617:11*/ goto known4_0
 						}
 					}
-					/*line lint/graph.ergo:1697:1*/ known4_0:
-					/*line lint/graph.ergo:1697:1*/ {
-						/*line lint/graph.ergo:1614:5*/ swNode := n_2_1.Value
-						/*line lint/graph.ergo:1616:6*/ swT := typed.K.Parsed[swFile].Tree
-						/*line lint/graph.ergo:1617:19*/ var swExpr dense__ID[compiler_ssyntax__Node]
-						/*line lint/graph.ergo:1697:1*/ if swT.KindOf(swNode) == uint8(60) {
-							/*line lint/graph.ergo:1618:7*/ swExpr = swT.TypeSwitchStmtOf(swNode).Subject
+					/*line lint/graph.ergo:1700:1*/ known4_0:
+					/*line lint/graph.ergo:1700:1*/ {
+						/*line lint/graph.ergo:1617:5*/ swNode := n_2_1.Value
+						/*line lint/graph.ergo:1619:6*/ swT := typed.K.Parsed[swFile].Tree
+						/*line lint/graph.ergo:1620:19*/ var swExpr dense__ID[compiler_ssyntax__Node]
+						/*line lint/graph.ergo:1700:1*/ if swT.KindOf(swNode) == uint8(60) {
+							/*line lint/graph.ergo:1621:7*/ swExpr = swT.TypeSwitchStmtOf(swNode).Subject
 						} else {
-							/*line lint/graph.ergo:1620:7*/ swExpr = swT.SwitchStmtOf(swNode).Tag
+							/*line lint/graph.ergo:1623:7*/ swExpr = swT.SwitchStmtOf(swNode).Tag
 						}
-						/*line lint/graph.ergo:1622:6*/ swRes := ctx.resolveExprTypeEx(typed, uIdx, swFile, uMod, uPath, swExpr, depth+1)
-						/*line lint/graph.ergo:1623:6*/ var n_3_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-						/*line lint/graph.ergo:1623:6*/ var n_3_2 option__None
-						/*line lint/graph.ergo:1697:1*/ {
-							/*line lint/graph.ergo:1623:31*/ p0_inl5 := swRes.t
-							/*line lint/graph.ergo:1697:1*/ if p0_inl5.n == uint32(0) {
-								/*line lint/graph.ergo:1697:1*/ {
-									/*line lint/graph.ergo:1623:12*/ n_3_2 = option__None{}
-									/*line lint/graph.ergo:1623:12*/ goto known3_1
+						/*line lint/graph.ergo:1625:6*/ swRes := ctx.resolveExprTypeEx(typed, uIdx, swFile, uMod, uPath, swExpr, depth+1)
+						/*line lint/graph.ergo:1626:6*/ var n_3_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+						/*line lint/graph.ergo:1626:6*/ var n_3_2 option__None
+						/*line lint/graph.ergo:1700:1*/ {
+							/*line lint/graph.ergo:1626:31*/ p0_inl5 := swRes.t
+							/*line lint/graph.ergo:1700:1*/ if p0_inl5.n == uint32(0) {
+								/*line lint/graph.ergo:1700:1*/ {
+									/*line lint/graph.ergo:1626:12*/ n_3_2 = option__None{}
+									/*line lint/graph.ergo:1626:12*/ goto known3_1
 								}
 							}
-							/*line lint/graph.ergo:1697:1*/ {
-								/*line lint/graph.ergo:1623:12*/ n_3_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl5.n - uint32(1)}}
-								/*line lint/graph.ergo:1623:12*/ goto known3_0
+							/*line lint/graph.ergo:1700:1*/ {
+								/*line lint/graph.ergo:1626:12*/ n_3_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl5.n - uint32(1)}}
+								/*line lint/graph.ergo:1626:12*/ goto known3_0
 							}
 						}
-						/*line lint/graph.ergo:1697:1*/ known3_0:
-						/*line lint/graph.ergo:1697:1*/ {
-							/*line lint/graph.ergo:1623:6*/ swt := n_3_1.Value
-							/*line lint/graph.ergo:1625:7*/ p_2 := ctx.resolveNominalOwner(swRes.typed, swRes.uMod, swRes.uPath, swt)
-							/*line lint/graph.ergo:1625:7*/ swPath := p_2.F1
-							/*line lint/graph.ergo:1626:7*/ var cl compiler_ssyntax__CompositeLit
-							/*line lint/graph.ergo:1697:1*/ {
-								/*line lint/graph.ergo:1626:38*/ p0_inl6 := clT
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1626.17:231:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(clNode), "uint32", "readers.ergo:231:10")
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1626.17:232:1*/ tok_inl6 := p0_inl6.tok[int(i_inl6)]
-								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1626.17:233:1*/ cl = compiler_ssyntax__CompositeLit{Type: p0_inl6.onid(p0_inl6.fixed(i_inl6, 4, 0)), Lbrace: int(tok_inl6), DotDot: compiler_ssyntax__otok(p0_inl6.fixed(i_inl6, 4, 1)), Base: p0_inl6.onid(p0_inl6.fixed(i_inl6, 4, 2)), Elts: p0_inl6.listAt(i_inl6, 0, p0_inl6.items(i_inl6, 4)), Rbrace: int(p0_inl6.fixed(i_inl6, 4, 3))}
+						/*line lint/graph.ergo:1700:1*/ known3_0:
+						/*line lint/graph.ergo:1700:1*/ {
+							/*line lint/graph.ergo:1626:6*/ swt := n_3_1.Value
+							/*line lint/graph.ergo:1628:7*/ p_2 := ctx.resolveNominalOwner(swRes.typed, swRes.uMod, swRes.uPath, swt)
+							/*line lint/graph.ergo:1628:7*/ swPath := p_2.F1
+							/*line lint/graph.ergo:1629:7*/ var cl compiler_ssyntax__CompositeLit
+							/*line lint/graph.ergo:1700:1*/ {
+								/*line lint/graph.ergo:1629:38*/ p0_inl6 := clT
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1629.17:231:1*/ i_inl6 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(clNode), "uint32", "readers.ergo:231:10")
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1629.17:232:1*/ tok_inl6 := p0_inl6.tok[int(i_inl6)]
+								/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1629.17:233:1*/ cl = compiler_ssyntax__CompositeLit{Type: p0_inl6.onid(p0_inl6.fixed(i_inl6, 4, 0)), Lbrace: int(tok_inl6), DotDot: compiler_ssyntax__otok(p0_inl6.fixed(i_inl6, 4, 1)), Base: p0_inl6.onid(p0_inl6.fixed(i_inl6, 4, 2)), Elts: p0_inl6.listAt(i_inl6, 0, p0_inl6.items(i_inl6, 4)), Rbrace: int(p0_inl6.fixed(i_inl6, 4, 3))}
 							}
-							/*line lint/graph.ergo:1627:31*/ var p_3 struct {
+							/*line lint/graph.ergo:1630:31*/ var p_3 struct {
 								F0 string
 								F1 string
 							}
-							/*line lint/graph.ergo:1627:31*/ var n_4_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-							/*line lint/graph.ergo:1627:31*/ var n_4_2 option__None
-							/*line lint/graph.ergo:1697:1*/ {
-								/*line lint/graph.ergo:1627:53*/ p0_inl7 := cl.Type
-								/*line lint/graph.ergo:1697:1*/ if p0_inl7.n == uint32(0) {
-									/*line lint/graph.ergo:1697:1*/ {
-										/*line lint/graph.ergo:1627:37*/ n_4_2 = option__None{}
-										/*line lint/graph.ergo:1627:37*/ goto known2_1
+							/*line lint/graph.ergo:1630:31*/ var n_4_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+							/*line lint/graph.ergo:1630:31*/ var n_4_2 option__None
+							/*line lint/graph.ergo:1700:1*/ {
+								/*line lint/graph.ergo:1630:53*/ p0_inl7 := cl.Type
+								/*line lint/graph.ergo:1700:1*/ if p0_inl7.n == uint32(0) {
+									/*line lint/graph.ergo:1700:1*/ {
+										/*line lint/graph.ergo:1630:37*/ n_4_2 = option__None{}
+										/*line lint/graph.ergo:1630:37*/ goto known2_1
 									}
 								}
-								/*line lint/graph.ergo:1697:1*/ {
-									/*line lint/graph.ergo:1627:37*/ n_4_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl7.n - uint32(1)}}
-									/*line lint/graph.ergo:1627:37*/ goto known2_0
+								/*line lint/graph.ergo:1700:1*/ {
+									/*line lint/graph.ergo:1630:37*/ n_4_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl7.n - uint32(1)}}
+									/*line lint/graph.ergo:1630:37*/ goto known2_0
 								}
 							}
-							/*line lint/graph.ergo:1697:1*/ known2_0:
-							/*line lint/graph.ergo:1697:1*/ {
-								/*line lint/graph.ergo:1627:31*/ cty := n_4_1.Value
-								/*line lint/graph.ergo:1629:8*/ baseTy := compiler_slint__stripCallTarget(clT, cty)
-								/*line lint/graph.ergo:1630:8*/ var ctk uint8
-								/*line lint/graph.ergo:1697:1*/ {
-									/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1630.19:140:47*/ ctk = clT.kind[dense__IDIndexMono_i1428406671(baseTy)]
+							/*line lint/graph.ergo:1700:1*/ known2_0:
+							/*line lint/graph.ergo:1700:1*/ {
+								/*line lint/graph.ergo:1630:31*/ cty := n_4_1.Value
+								/*line lint/graph.ergo:1632:8*/ baseTy := compiler_slint__stripCallTarget(clT, cty)
+								/*line lint/graph.ergo:1633:8*/ var ctk uint8
+								/*line lint/graph.ergo:1700:1*/ {
+									/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1633.19:140:47*/ ctk = clT.kind[dense__IDIndexMono_i1428406671(baseTy)]
 								}
-								/*line lint/graph.ergo:1697:1*/ if ctk == uint8(24) {
-									/*line lint/graph.ergo:1632:9*/ p_3 = struct {
+								/*line lint/graph.ergo:1700:1*/ if ctk == uint8(24) {
+									/*line lint/graph.ergo:1635:9*/ p_3 = struct {
 										F0 string
 										F1 string
 									}{F0: uPath, F1: compiler_slint__NodeText(typed.K.Parsed[clFile], baseTy)}
 								} else {
-									/*line lint/graph.ergo:1697:1*/ if ctk == uint8(30) {
-										/*line lint/graph.ergo:1634:9*/ var cse compiler_ssyntax__SelectorExpr
-										/*line lint/graph.ergo:1697:1*/ {
-											/*line lint/graph.ergo:1634:41*/ p0_inl9 := clT
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1634.20:25:1*/ i_inl9 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(baseTy), "uint32", "readers.ergo:25:10")
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1634.20:26:1*/ a_inl9 := p0_inl9.a[int(i_inl9)]
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1634.20:27:1*/ b_inl9 := p0_inl9.b[int(i_inl9)]
-											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1634.20:28:1*/ cse = compiler_ssyntax__SelectorExpr{X: p0_inl9.nid(a_inl9), Sel: p0_inl9.nid(b_inl9)}
+									/*line lint/graph.ergo:1700:1*/ if ctk == uint8(30) {
+										/*line lint/graph.ergo:1637:9*/ var cse compiler_ssyntax__SelectorExpr
+										/*line lint/graph.ergo:1700:1*/ {
+											/*line lint/graph.ergo:1637:41*/ p0_inl9 := clT
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1637.20:25:1*/ i_inl9 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(baseTy), "uint32", "readers.ergo:25:10")
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1637.20:26:1*/ a_inl9 := p0_inl9.a[int(i_inl9)]
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1637.20:27:1*/ b_inl9 := p0_inl9.b[int(i_inl9)]
+											/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1637.20:28:1*/ cse = compiler_ssyntax__SelectorExpr{X: p0_inl9.nid(a_inl9), Sel: p0_inl9.nid(b_inl9)}
 										}
-										/*line lint/graph.ergo:1635:9*/ var vn string
-										/*line lint/graph.ergo:1697:1*/ {
-											/*line lint/graph.ergo:1635:27*/ p0_inl10 := typed.K.Parsed[clFile]
-											/*line lint/graph.ergo:1635:55*/ p1_inl10 := cse.Sel
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:101:1*/ src_inl10 := p0_inl10.SourceOf()
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:102:1*/ var at_inl10 int
-											/*line lint/graph.ergo:1697:1*/ {
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:102:25*/ p0_inl11 := p0_inl10
-												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1635.19>lint/index.ergo@102.11:61:48*/ at_inl10 = p0_inl11.Tree.posOf(p0_inl11.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl10), "uint32", "access.ergo:61:78"))
+										/*line lint/graph.ergo:1638:9*/ var vn string
+										/*line lint/graph.ergo:1700:1*/ {
+											/*line lint/graph.ergo:1638:27*/ p0_inl10 := typed.K.Parsed[clFile]
+											/*line lint/graph.ergo:1638:55*/ p1_inl10 := cse.Sel
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:101:1*/ src_inl10 := p0_inl10.SourceOf()
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:102:1*/ var at_inl10 int
+											/*line lint/graph.ergo:1700:1*/ {
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:102:25*/ p0_inl11 := p0_inl10
+												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1638.19>lint/index.ergo@102.11:61:48*/ at_inl10 = p0_inl11.Tree.posOf(p0_inl11.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl10), "uint32", "access.ergo:61:78"))
 											}
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:103:1*/ var end_inl10 int
-											/*line lint/graph.ergo:1697:1*/ {
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:103:26*/ p0_inl12 := p0_inl10
-												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1635.19>lint/index.ergo@103.12:63:48*/ end_inl10 = p0_inl12.Tree.endOf(p0_inl12.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl10), "uint32", "access.ergo:63:78"))
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:103:1*/ var end_inl10 int
+											/*line lint/graph.ergo:1700:1*/ {
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:103:26*/ p0_inl12 := p0_inl10
+												/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1638.19>lint/index.ergo@103.12:63:48*/ end_inl10 = p0_inl12.Tree.endOf(p0_inl12.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl10), "uint32", "access.ergo:63:78"))
 											}
-											/*line lint/graph.ergo:1697:1*/ if at_inl10 < 0 || end_inl10 < at_inl10 || end_inl10 > len(src_inl10) {
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:105:2*/ vn = ""
-												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:105:2*/ goto inl10
+											/*line lint/graph.ergo:1700:1*/ if at_inl10 < 0 || end_inl10 < at_inl10 || end_inl10 > len(src_inl10) {
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:105:2*/ vn = ""
+												/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:105:2*/ goto inl10
 											}
-											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1635.19:107:1*/ vn = src_inl10[at_inl10:end_inl10]
+											/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1638.19:107:1*/ vn = src_inl10[at_inl10:end_inl10]
 										}
-										/*line lint/graph.ergo:1697:1*/ inl10:
-										/*line lint/graph.ergo:1697:1*/ {
+										/*line lint/graph.ergo:1700:1*/ inl10:
+										/*line lint/graph.ergo:1700:1*/ {
 										}
-										/*line lint/graph.ergo:1636:18*/ var vp string
-										/*line lint/graph.ergo:1697:1*/ if swPath != "" {
-											/*line lint/graph.ergo:1636:36*/ vp = swPath
+										/*line lint/graph.ergo:1639:18*/ var vp string
+										/*line lint/graph.ergo:1700:1*/ if swPath != "" {
+											/*line lint/graph.ergo:1639:36*/ vp = swPath
 										} else {
-											/*line lint/graph.ergo:1636:52*/ vp = uPath
+											/*line lint/graph.ergo:1639:52*/ vp = uPath
 										}
-										/*line lint/graph.ergo:1637:9*/ p_3 = struct {
+										/*line lint/graph.ergo:1640:9*/ p_3 = struct {
 											F0 string
 											F1 string
 										}{F0: vp, F1: vn}
 									} else {
-										/*line lint/graph.ergo:1639:9*/ p_3 = struct {
+										/*line lint/graph.ergo:1642:9*/ p_3 = struct {
 											F0 string
 											F1 string
 										}{F0: "", F1: ""}
 									}
 								}
 							}
-							/*line lint/graph.ergo:1643:7*/ goto known2_end
-							/*line lint/graph.ergo:1697:1*/ known2_1:
-							/*line lint/graph.ergo:1697:1*/ {
-								/*line lint/graph.ergo:1627:31*/ _ = n_4_2
-								/*line lint/graph.ergo:1642:8*/ p_3 = struct {
+							/*line lint/graph.ergo:1646:7*/ goto known2_end
+							/*line lint/graph.ergo:1700:1*/ known2_1:
+							/*line lint/graph.ergo:1700:1*/ {
+								/*line lint/graph.ergo:1630:31*/ _ = n_4_2
+								/*line lint/graph.ergo:1645:8*/ p_3 = struct {
 									F0 string
 									F1 string
 								}{F0: "", F1: ""}
 							}
-							/*line lint/graph.ergo:1643:7*/ goto known2_end
-							/*line lint/graph.ergo:1697:1*/ known2_end:
-							/*line lint/graph.ergo:1697:1*/ {
+							/*line lint/graph.ergo:1646:7*/ goto known2_end
+							/*line lint/graph.ergo:1700:1*/ known2_end:
+							/*line lint/graph.ergo:1700:1*/ {
 							}
-							/*line lint/graph.ergo:1627:7*/ varPkg := p_3.F0
-							/*line lint/graph.ergo:1627:7*/ varType := p_3.F1
-							/*line lint/graph.ergo:1644:20*/ var tryPkg string
-							/*line lint/graph.ergo:1697:1*/ if swPath != "" && varPkg == uPath && swPath != uPath {
-								/*line lint/graph.ergo:1644:76*/ tryPkg = swPath
+							/*line lint/graph.ergo:1630:7*/ varPkg := p_3.F0
+							/*line lint/graph.ergo:1630:7*/ varType := p_3.F1
+							/*line lint/graph.ergo:1647:20*/ var tryPkg string
+							/*line lint/graph.ergo:1700:1*/ if swPath != "" && varPkg == uPath && swPath != uPath {
+								/*line lint/graph.ergo:1647:76*/ tryPkg = swPath
 							} else {
-								/*line lint/graph.ergo:1644:92*/ tryPkg = varPkg
+								/*line lint/graph.ergo:1647:92*/ tryPkg = varPkg
 							}
-							/*line lint/graph.ergo:1697:1*/ if tryPkg == "" {
-								/*line lint/graph.ergo:1647:8*/ tryPkg = uPath
+							/*line lint/graph.ergo:1700:1*/ if tryPkg == "" {
+								/*line lint/graph.ergo:1650:8*/ tryPkg = uPath
 							}
-							/*line lint/graph.ergo:1697:1*/ if varType != "" {
-								/*line lint/graph.ergo:1650:8*/ v, ok := ctx.unitByPkg[tryPkg]
-								/*line lint/graph.ergo:1697:1*/ if ok {
-									/*line lint/graph.ergo:1651:8*/ vuIdx_1 := v
-									/*line lint/graph.ergo:1652:9*/ s62 := ctx.units[vuIdx_1].Typed
-									/*line lint/graph.ergo:1697:1*/ switch s62.tag {
+							/*line lint/graph.ergo:1700:1*/ if varType != "" {
+								/*line lint/graph.ergo:1653:8*/ v, ok := ctx.unitByPkg[tryPkg]
+								/*line lint/graph.ergo:1700:1*/ if ok {
+									/*line lint/graph.ergo:1654:8*/ vuIdx_1 := v
+									/*line lint/graph.ergo:1655:9*/ s62 := ctx.units[vuIdx_1].Typed
+									/*line lint/graph.ergo:1700:1*/ switch s62.tag {
 									case uint8(0):
-										/*line lint/graph.ergo:1652:9*/ n_5_1 := s62.as0()
-										/*line lint/graph.ergo:1652:9*/ vtd := n_5_1.Value
-										/*line lint/graph.ergo:1697:1*/ for _, rec := range vtd.K.Recs {
-											/*line lint/graph.ergo:1697:1*/ if rec.Name == varType {
-												/*line lint/graph.ergo:1697:1*/ for _, fld := range rec.Fields {
-													/*line lint/graph.ergo:1697:1*/ if fld.Name == fieldName {
-														/*line lint/graph.ergo:1697:1*/ if vtd.S.KindOfType(fld.T) == 3 {
-															/*line lint/graph.ergo:1659:15*/ swBase := compiler_slint__unwrapPtrOwnType(swRes.typed.S, swt)
-															/*line lint/graph.ergo:1697:1*/ if swRes.typed.S.KindOfType(swBase) == 10 {
-																/*line lint/graph.ergo:1661:16*/ var args []dense__ID[compiler_scheck_sstore__TKey]
-																/*line lint/graph.ergo:1697:1*/ {
-																	/*line lint/graph.ergo:1661:56*/ p0_inl13 := swRes.typed.S
-																	/*line lint/graph.ergo:1697:1*/ if int(p0_inl13.pool.Key(swBase).k) == 16 {
-																		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1661.28:63:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
-																		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1661.28:63:2*/ goto inl13
+										/*line lint/graph.ergo:1655:9*/ n_5_1 := s62.as0()
+										/*line lint/graph.ergo:1655:9*/ vtd := n_5_1.Value
+										/*line lint/graph.ergo:1700:1*/ for _, rec := range vtd.K.Recs {
+											/*line lint/graph.ergo:1700:1*/ if rec.Name == varType {
+												/*line lint/graph.ergo:1700:1*/ for _, fld := range rec.Fields {
+													/*line lint/graph.ergo:1700:1*/ if fld.Name == fieldName {
+														/*line lint/graph.ergo:1700:1*/ if vtd.S.KindOfType(fld.T) == 3 {
+															/*line lint/graph.ergo:1662:15*/ swBase := compiler_slint__unwrapPtrOwnType(swRes.typed.S, swt)
+															/*line lint/graph.ergo:1700:1*/ if swRes.typed.S.KindOfType(swBase) == 10 {
+																/*line lint/graph.ergo:1664:16*/ var args []dense__ID[compiler_scheck_sstore__TKey]
+																/*line lint/graph.ergo:1700:1*/ {
+																	/*line lint/graph.ergo:1664:56*/ p0_inl13 := swRes.typed.S
+																	/*line lint/graph.ergo:1700:1*/ if int(p0_inl13.pool.Key(swBase).k) == 16 {
+																		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1664.28:63:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
+																		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1664.28:63:2*/ goto inl13
 																	}
-																	/*line lint/graph.ergo:1697:1*/ {
-																		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1661.28:65:12*/ p0_inl14 := p0_inl13.pool
-																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2:243:1*/ var k_inl14 compiler_scheck_sstore__TKey
-																		/*line lint/graph.ergo:1697:1*/ {
-																			/*line lint/graph.ergo:1697:1*/ {
-																				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl16 := p0_inl14.keys
-																				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl14 = p0_inl16.rows[int(swBase.n)]
-																				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl15
+																	/*line lint/graph.ergo:1700:1*/ {
+																		/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1664.28:65:12*/ p0_inl14 := p0_inl13.pool
+																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2:243:1*/ var k_inl14 compiler_scheck_sstore__TKey
+																		/*line lint/graph.ergo:1700:1*/ {
+																			/*line lint/graph.ergo:1700:1*/ {
+																				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl16 := p0_inl14.keys
+																				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl14 = p0_inl16.rows[int(swBase.n)]
+																				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl15
 																			}
 																		}
-																		/*line lint/graph.ergo:1697:1*/ inl15:
-																		/*line lint/graph.ergo:1697:1*/ {
+																		/*line lint/graph.ergo:1700:1*/ inl15:
+																		/*line lint/graph.ergo:1700:1*/ {
 																		}
-																		/*line lint/graph.ergo:1697:1*/ if int(k_inl14.k) == 1 || int(k_inl14.k) == 2 || int(k_inl14.k) == 3 {
-																			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2:245:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
-																			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2:245:2*/ goto inl13
+																		/*line lint/graph.ergo:1700:1*/ if int(k_inl14.k) == 1 || int(k_inl14.k) == 2 || int(k_inl14.k) == 3 {
+																			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2:245:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
+																			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2:245:2*/ goto inl13
 																		}
-																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2:247:1*/ start_inl14 := int(p0_inl14.starts[int(k_inl14.a)])
-																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl14.extra[start_inl14 : start_inl14+int(k_inl14.b)]
-																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1661.28>check/store/types_api.ergo@65.2:248:1*/ goto inl13
+																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2:247:1*/ start_inl14 := int(p0_inl14.starts[int(k_inl14.a)])
+																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl14.extra[start_inl14 : start_inl14+int(k_inl14.b)]
+																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1664.28>check/store/types_api.ergo@65.2:248:1*/ goto inl13
 																	}
 																}
-																/*line lint/graph.ergo:1697:1*/ inl13:
-																/*line lint/graph.ergo:1697:1*/ {
+																/*line lint/graph.ergo:1700:1*/ inl13:
+																/*line lint/graph.ergo:1700:1*/ {
 																}
-																/*line lint/graph.ergo:1662:16*/ var pIdx int
-																/*line lint/graph.ergo:1697:1*/ {
-																	/*line lint/graph.ergo:1662:43*/ p0_inl17 := vtd.S
-																	/*line lint/graph.ergo:1662:50*/ p1_inl17 := fld.T
-																	/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1662.28:57:44*/ pIdx = int(p0_inl17.pool.Key(p1_inl17).a)
+																/*line lint/graph.ergo:1665:16*/ var pIdx int
+																/*line lint/graph.ergo:1700:1*/ {
+																	/*line lint/graph.ergo:1665:43*/ p0_inl17 := vtd.S
+																	/*line lint/graph.ergo:1665:50*/ p1_inl17 := fld.T
+																	/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1665.28:57:44*/ pIdx = int(p0_inl17.pool.Key(p1_inl17).a)
 																}
-																/*line lint/graph.ergo:1697:1*/ if pIdx >= 0 && pIdx < len(args) {
-																	/*line lint/graph.ergo:1664:17*/ return compiler_slint__exprTypeRes{typed: swRes.typed, uMod: swRes.uMod, uPath: swRes.uPath, t: dense__IDOptOfMono_i4128569600(*ergo.AddrAt[dense__ID[compiler_scheck_sstore__TKey]](args, pIdx))}
+																/*line lint/graph.ergo:1700:1*/ if pIdx >= 0 && pIdx < len(args) {
+																	/*line lint/graph.ergo:1667:17*/ return compiler_slint__exprTypeRes{typed: swRes.typed, uMod: swRes.uMod, uPath: swRes.uPath, t: dense__IDOptOfMono_i4128569600(*ergo.AddrAt[dense__ID[compiler_scheck_sstore__TKey]](args, pIdx))}
 																}
 															}
 														}
-														/*line lint/graph.ergo:1668:14*/ return compiler_slint__exprTypeRes{typed: vtd, uMod: ctx_units[vuIdx_1].Module, uPath: ctx_units[vuIdx_1].unitPkgPath(), t: dense__IDOptOfMono_i4128569600(fld.T)}
+														/*line lint/graph.ergo:1671:14*/ return compiler_slint__exprTypeRes{typed: vtd, uMod: ctx_units[vuIdx_1].Module, uPath: ctx_units[vuIdx_1].unitPkgPath(), t: dense__IDOptOfMono_i4128569600(fld.T)}
 													}
 												}
-												/*line lint/graph.ergo:1671:12*/ break
+												/*line lint/graph.ergo:1674:12*/ break
 											}
 										}
 									case uint8(1):
-										/*line lint/graph.ergo:1652:9*/ n_5_2 := option__None{}
-										/*line lint/graph.ergo:1652:9*/ _ = n_5_2
+										/*line lint/graph.ergo:1655:9*/ n_5_2 := option__None{}
+										/*line lint/graph.ergo:1655:9*/ _ = n_5_2
 									}
 								}
-								/*line lint/graph.ergo:1678:8*/ var shortPkg string
-								/*line lint/graph.ergo:1697:1*/ {
-									/*line lint/graph.ergo:1697:1*/ if strings__HasPrefix(tryPkg, "github.com/cevr/ergo/std/") {
-										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1678.24:225:2*/ shortPkg = tryPkg[25:len(tryPkg)]
-										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1678.24:225:2*/ goto inl18
+								/*line lint/graph.ergo:1681:8*/ var shortPkg string
+								/*line lint/graph.ergo:1700:1*/ {
+									/*line lint/graph.ergo:1700:1*/ if strings__HasPrefix(tryPkg, "github.com/cevr/ergo/std/") {
+										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1681.24:225:2*/ shortPkg = tryPkg[25:len(tryPkg)]
+										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1681.24:225:2*/ goto inl18
 									}
-									/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1678.24:227:1*/ shortPkg = ""
+									/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1681.24:227:1*/ shortPkg = ""
 								}
-								/*line lint/graph.ergo:1697:1*/ inl18:
-								/*line lint/graph.ergo:1697:1*/ {
+								/*line lint/graph.ergo:1700:1*/ inl18:
+								/*line lint/graph.ergo:1700:1*/ {
 								}
-								/*line lint/graph.ergo:1697:1*/ if varType == "Some" && fieldName == "Value" && (tryPkg == "option" || shortPkg == "option") {
-									/*line lint/graph.ergo:1680:9*/ swBase_1 := compiler_slint__unwrapPtrOwnType(swRes.typed.S, swt)
-									/*line lint/graph.ergo:1697:1*/ if swRes.typed.S.KindOfType(swBase_1) == 10 {
-										/*line lint/graph.ergo:1682:10*/ var args_1 []dense__ID[compiler_scheck_sstore__TKey]
-										/*line lint/graph.ergo:1697:1*/ {
-											/*line lint/graph.ergo:1682:50*/ p0_inl19 := swRes.typed.S
-											/*line lint/graph.ergo:1697:1*/ if int(p0_inl19.pool.Key(swBase_1).k) == 16 {
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1682.22:63:2*/ args_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1682.22:63:2*/ goto inl19
+								/*line lint/graph.ergo:1700:1*/ if varType == "Some" && fieldName == "Value" && (tryPkg == "option" || shortPkg == "option") {
+									/*line lint/graph.ergo:1683:9*/ swBase_1 := compiler_slint__unwrapPtrOwnType(swRes.typed.S, swt)
+									/*line lint/graph.ergo:1700:1*/ if swRes.typed.S.KindOfType(swBase_1) == 10 {
+										/*line lint/graph.ergo:1685:10*/ var args_1 []dense__ID[compiler_scheck_sstore__TKey]
+										/*line lint/graph.ergo:1700:1*/ {
+											/*line lint/graph.ergo:1685:50*/ p0_inl19 := swRes.typed.S
+											/*line lint/graph.ergo:1700:1*/ if int(p0_inl19.pool.Key(swBase_1).k) == 16 {
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1685.22:63:2*/ args_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1685.22:63:2*/ goto inl19
 											}
-											/*line lint/graph.ergo:1697:1*/ {
-												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1682.22:65:12*/ p0_inl20 := p0_inl19.pool
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2:243:1*/ var k_inl20 compiler_scheck_sstore__TKey
-												/*line lint/graph.ergo:1697:1*/ {
-													/*line lint/graph.ergo:1697:1*/ {
-														/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl22 := p0_inl20.keys
-														/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl20 = p0_inl22.rows[int(swBase_1.n)]
-														/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl21
+											/*line lint/graph.ergo:1700:1*/ {
+												/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1685.22:65:12*/ p0_inl20 := p0_inl19.pool
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2:243:1*/ var k_inl20 compiler_scheck_sstore__TKey
+												/*line lint/graph.ergo:1700:1*/ {
+													/*line lint/graph.ergo:1700:1*/ {
+														/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl22 := p0_inl20.keys
+														/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl20 = p0_inl22.rows[int(swBase_1.n)]
+														/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl21
 													}
 												}
-												/*line lint/graph.ergo:1697:1*/ inl21:
-												/*line lint/graph.ergo:1697:1*/ {
+												/*line lint/graph.ergo:1700:1*/ inl21:
+												/*line lint/graph.ergo:1700:1*/ {
 												}
-												/*line lint/graph.ergo:1697:1*/ if int(k_inl20.k) == 1 || int(k_inl20.k) == 2 || int(k_inl20.k) == 3 {
-													/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2:245:2*/ args_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
-													/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2:245:2*/ goto inl19
+												/*line lint/graph.ergo:1700:1*/ if int(k_inl20.k) == 1 || int(k_inl20.k) == 2 || int(k_inl20.k) == 3 {
+													/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2:245:2*/ args_1 = []dense__ID[compiler_scheck_sstore__TKey]{}
+													/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2:245:2*/ goto inl19
 												}
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2:247:1*/ start_inl20 := int(p0_inl20.starts[int(k_inl20.a)])
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2:248:1*/ args_1 = p0_inl20.extra[start_inl20 : start_inl20+int(k_inl20.b)]
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1682.22>check/store/types_api.ergo@65.2:248:1*/ goto inl19
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2:247:1*/ start_inl20 := int(p0_inl20.starts[int(k_inl20.a)])
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2:248:1*/ args_1 = p0_inl20.extra[start_inl20 : start_inl20+int(k_inl20.b)]
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1685.22>check/store/types_api.ergo@65.2:248:1*/ goto inl19
 											}
 										}
-										/*line lint/graph.ergo:1697:1*/ inl19:
-										/*line lint/graph.ergo:1697:1*/ {
+										/*line lint/graph.ergo:1700:1*/ inl19:
+										/*line lint/graph.ergo:1700:1*/ {
 										}
-										/*line lint/graph.ergo:1697:1*/ if len(args_1) > 0 {
-											/*line lint/graph.ergo:1684:11*/ return compiler_slint__exprTypeRes{typed: swRes.typed, uMod: swRes.uMod, uPath: swRes.uPath, t: dense__IDOptOfMono_i4128569600(args_1[0])}
+										/*line lint/graph.ergo:1700:1*/ if len(args_1) > 0 {
+											/*line lint/graph.ergo:1687:11*/ return compiler_slint__exprTypeRes{typed: swRes.typed, uMod: swRes.uMod, uPath: swRes.uPath, t: dense__IDOptOfMono_i4128569600(args_1[0])}
 										}
 									}
 								}
 							}
 						}
-						/*line lint/graph.ergo:1690:6*/ goto known3_end
-						/*line lint/graph.ergo:1697:1*/ known3_1:
-						/*line lint/graph.ergo:1697:1*/ {
-							/*line lint/graph.ergo:1623:6*/ _ = n_3_2
+						/*line lint/graph.ergo:1693:6*/ goto known3_end
+						/*line lint/graph.ergo:1700:1*/ known3_1:
+						/*line lint/graph.ergo:1700:1*/ {
+							/*line lint/graph.ergo:1626:6*/ _ = n_3_2
 						}
-						/*line lint/graph.ergo:1690:6*/ goto known3_end
-						/*line lint/graph.ergo:1697:1*/ known3_end:
-						/*line lint/graph.ergo:1697:1*/ {
+						/*line lint/graph.ergo:1693:6*/ goto known3_end
+						/*line lint/graph.ergo:1700:1*/ known3_end:
+						/*line lint/graph.ergo:1700:1*/ {
 						}
 					}
-					/*line lint/graph.ergo:1692:5*/ goto known4_end
-					/*line lint/graph.ergo:1697:1*/ known4_1:
-					/*line lint/graph.ergo:1697:1*/ {
-						/*line lint/graph.ergo:1614:5*/ _ = n_2_2
+					/*line lint/graph.ergo:1695:5*/ goto known4_end
+					/*line lint/graph.ergo:1700:1*/ known4_1:
+					/*line lint/graph.ergo:1700:1*/ {
+						/*line lint/graph.ergo:1617:5*/ _ = n_2_2
 					}
-					/*line lint/graph.ergo:1692:5*/ goto known4_end
-					/*line lint/graph.ergo:1697:1*/ known4_end:
-					/*line lint/graph.ergo:1697:1*/ {
+					/*line lint/graph.ergo:1695:5*/ goto known4_end
+					/*line lint/graph.ergo:1700:1*/ known4_end:
+					/*line lint/graph.ergo:1700:1*/ {
 					}
 				}
 			}
 		}
-		/*line lint/graph.ergo:1696:2*/ goto known5_end
-		/*line lint/graph.ergo:1697:1*/ known5_1:
-		/*line lint/graph.ergo:1697:1*/ {
-			/*line lint/graph.ergo:1606:2*/ _ = n_1_2
+		/*line lint/graph.ergo:1699:2*/ goto known5_end
+		/*line lint/graph.ergo:1700:1*/ known5_1:
+		/*line lint/graph.ergo:1700:1*/ {
+			/*line lint/graph.ergo:1609:2*/ _ = n_1_2
 		}
-		/*line lint/graph.ergo:1696:2*/ goto known5_end
-		/*line lint/graph.ergo:1697:1*/ known5_end:
-		/*line lint/graph.ergo:1697:1*/ {
+		/*line lint/graph.ergo:1699:2*/ goto known5_end
+		/*line lint/graph.ergo:1700:1*/ known5_end:
+		/*line lint/graph.ergo:1700:1*/ {
 		}
 	}
-	/*line lint/graph.ergo:1697:1*/ goto known6_end
-	/*line lint/graph.ergo:1697:1*/ known6_end:
-	/*line lint/graph.ergo:1697:1*/ {
+	/*line lint/graph.ergo:1700:1*/ goto known6_end
+	/*line lint/graph.ergo:1700:1*/ known6_end:
+	/*line lint/graph.ergo:1700:1*/ {
 	}
-	/*line lint/graph.ergo:1698:1*/ return empty
+	/*line lint/graph.ergo:1701:1*/ return empty
 }
 
-//line lint/graph.ergo:1585
+//line lint/graph.ergo:1588
 
-//line lint/graph.ergo:1520:1
+//line lint/graph.ergo:1523:1
 func (ctx compiler_slint__edgeCtx) positionalFieldName(p compiler_ssyntax__Parsed, uPath string, cl compiler_ssyntax__CompositeLit, at int) string {
-	/*line lint/graph.ergo:1521:1*/ t := p.Tree
-	/*line lint/graph.ergo:1522:19*/ var p_1 struct {
+	/*line lint/graph.ergo:1524:1*/ t := p.Tree
+	/*line lint/graph.ergo:1525:19*/ var p_1 struct {
 		F0 string
 		F1 string
 	}
-	/*line lint/graph.ergo:1522:19*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-	/*line lint/graph.ergo:1522:19*/ var n_2 option__None
-	/*line lint/graph.ergo:1522:19*/ {
-		/*line lint/graph.ergo:1522:41*/ p0_inl0 := cl.Type
-		/*line lint/graph.ergo:1522:25*/ if p0_inl0.n == uint32(0) {
-			/*line lint/graph.ergo:1522:25*/ {
-				/*line lint/graph.ergo:1522:25*/ n_2 = option__None{}
-				/*line lint/graph.ergo:1522:25*/ goto known2_1
+	/*line lint/graph.ergo:1525:19*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+	/*line lint/graph.ergo:1525:19*/ var n_2 option__None
+	/*line lint/graph.ergo:1525:19*/ {
+		/*line lint/graph.ergo:1525:41*/ p0_inl0 := cl.Type
+		/*line lint/graph.ergo:1525:25*/ if p0_inl0.n == uint32(0) {
+			/*line lint/graph.ergo:1525:25*/ {
+				/*line lint/graph.ergo:1525:25*/ n_2 = option__None{}
+				/*line lint/graph.ergo:1525:25*/ goto known2_1
 			}
 		}
-		/*line lint/graph.ergo:1522:25*/ {
-			/*line lint/graph.ergo:1522:25*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl0.n - uint32(1)}}
-			/*line lint/graph.ergo:1522:25*/ goto known2_0
+		/*line lint/graph.ergo:1525:25*/ {
+			/*line lint/graph.ergo:1525:25*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl0.n - uint32(1)}}
+			/*line lint/graph.ergo:1525:25*/ goto known2_0
 		}
 	}
-	/*line lint/graph.ergo:1522:25*/ known2_0:
-	/*line lint/graph.ergo:1522:25*/ {
-		/*line lint/graph.ergo:1522:19*/ cty := n_1.Value
-		/*line lint/graph.ergo:1524:2*/ base := compiler_slint__stripCallTarget(t, cty)
-		/*line lint/graph.ergo:1525:2*/ var k uint8
-		/*line lint/graph.ergo:1525:2*/ {
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1525.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(base)]
+	/*line lint/graph.ergo:1525:25*/ known2_0:
+	/*line lint/graph.ergo:1525:25*/ {
+		/*line lint/graph.ergo:1525:19*/ cty := n_1.Value
+		/*line lint/graph.ergo:1527:2*/ base := compiler_slint__stripCallTarget(t, cty)
+		/*line lint/graph.ergo:1528:2*/ var k uint8
+		/*line lint/graph.ergo:1528:2*/ {
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1528.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(base)]
 		}
-		/*line lint/graph.ergo:1526:2*/ if k == uint8(24) {
-			/*line lint/graph.ergo:1527:3*/ p_1 = struct {
+		/*line lint/graph.ergo:1529:2*/ if k == uint8(24) {
+			/*line lint/graph.ergo:1530:3*/ p_1 = struct {
 				F0 string
 				F1 string
 			}{F0: uPath, F1: compiler_slint__NodeText(p, base)}
 		} else {
-			/*line lint/graph.ergo:1528:9*/ if k == uint8(30) {
-				/*line lint/graph.ergo:1529:3*/ var se compiler_ssyntax__SelectorExpr
-				/*line lint/graph.ergo:1529:3*/ {
-					/*line lint/graph.ergo:1529:34*/ p0_inl2 := t
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1529.13:25:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(base), "uint32", "readers.ergo:25:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1529.13:26:1*/ a_inl2 := p0_inl2.a[int(i_inl2)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1529.13:27:1*/ b_inl2 := p0_inl2.b[int(i_inl2)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1529.13:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl2.nid(a_inl2), Sel: p0_inl2.nid(b_inl2)}
+			/*line lint/graph.ergo:1531:9*/ if k == uint8(30) {
+				/*line lint/graph.ergo:1532:3*/ var se compiler_ssyntax__SelectorExpr
+				/*line lint/graph.ergo:1532:3*/ {
+					/*line lint/graph.ergo:1532:34*/ p0_inl2 := t
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1532.13:25:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(base), "uint32", "readers.ergo:25:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1532.13:26:1*/ a_inl2 := p0_inl2.a[int(i_inl2)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1532.13:27:1*/ b_inl2 := p0_inl2.b[int(i_inl2)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1532.13:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl2.nid(a_inl2), Sel: p0_inl2.nid(b_inl2)}
 				}
-				/*line lint/graph.ergo:1530:3*/ p_1 = struct {
+				/*line lint/graph.ergo:1533:3*/ p_1 = struct {
 					F0 string
 					F1 string
 				}{F0: compiler_slint__importPathOfName(p, compiler_slint__NodeText(p, se.X)), F1: compiler_slint__NodeText(p, se.Sel)}
 			} else {
-				/*line lint/graph.ergo:1532:3*/ p_1 = struct {
+				/*line lint/graph.ergo:1535:3*/ p_1 = struct {
 					F0 string
 					F1 string
 				}{F0: "", F1: ""}
 			}
 		}
 	}
-	/*line lint/graph.ergo:1536:1*/ goto known2_end
-	/*line lint/graph.ergo:1536:1*/ known2_1:
-	/*line lint/graph.ergo:1536:1*/ {
-		/*line lint/graph.ergo:1522:19*/ _ = n_2
-		/*line lint/graph.ergo:1535:2*/ p_1 = struct {
+	/*line lint/graph.ergo:1539:1*/ goto known2_end
+	/*line lint/graph.ergo:1539:1*/ known2_1:
+	/*line lint/graph.ergo:1539:1*/ {
+		/*line lint/graph.ergo:1525:19*/ _ = n_2
+		/*line lint/graph.ergo:1538:2*/ p_1 = struct {
 			F0 string
 			F1 string
 		}{F0: "", F1: ""}
 	}
-	/*line lint/graph.ergo:1536:1*/ goto known2_end
-	/*line lint/graph.ergo:1536:1*/ known2_end:
-	/*line lint/graph.ergo:1536:1*/ {
+	/*line lint/graph.ergo:1539:1*/ goto known2_end
+	/*line lint/graph.ergo:1539:1*/ known2_end:
+	/*line lint/graph.ergo:1539:1*/ {
 	}
-	/*line lint/graph.ergo:1522:1*/ pkg := p_1.F0
-	/*line lint/graph.ergo:1522:1*/ name := p_1.F1
-	/*line lint/graph.ergo:1537:1*/ if name == "" {
-		/*line lint/graph.ergo:1538:2*/ return ""
+	/*line lint/graph.ergo:1525:1*/ pkg := p_1.F0
+	/*line lint/graph.ergo:1525:1*/ name := p_1.F1
+	/*line lint/graph.ergo:1540:1*/ if name == "" {
+		/*line lint/graph.ergo:1541:2*/ return ""
 	}
-	/*line lint/graph.ergo:1540:1*/ v, ok := ctx.unitByPkg[pkg]
-	/*line lint/graph.ergo:1540:1*/ if ok {
-		/*line lint/graph.ergo:1541:1*/ ui_1 := v
-		/*line lint/graph.ergo:1542:2*/ s20 := ctx.units[ui_1].Typed
-		/*line lint/graph.ergo:1542:2*/ switch s20.tag {
+	/*line lint/graph.ergo:1543:1*/ v, ok := ctx.unitByPkg[pkg]
+	/*line lint/graph.ergo:1543:1*/ if ok {
+		/*line lint/graph.ergo:1544:1*/ ui_1 := v
+		/*line lint/graph.ergo:1545:2*/ s20 := ctx.units[ui_1].Typed
+		/*line lint/graph.ergo:1545:2*/ switch s20.tag {
 		case uint8(0):
-			/*line lint/graph.ergo:1542:2*/ n_1_1 := s20.as0()
-			/*line lint/graph.ergo:1542:2*/ td := n_1_1.Value
-			/*line lint/graph.ergo:1544:3*/ for _, rec := range td.K.Recs {
-				/*line lint/graph.ergo:1545:4*/ if rec.Name == name {
-					/*line lint/graph.ergo:1546:12*/ var if24 string
-					/*line lint/graph.ergo:1546:12*/ if at < len(rec.Fields) {
-						/*line lint/graph.ergo:1546:39*/ if24 = rec.Fields[at].Name
+			/*line lint/graph.ergo:1545:2*/ n_1_1 := s20.as0()
+			/*line lint/graph.ergo:1545:2*/ td := n_1_1.Value
+			/*line lint/graph.ergo:1547:3*/ for _, rec := range td.K.Recs {
+				/*line lint/graph.ergo:1548:4*/ if rec.Name == name {
+					/*line lint/graph.ergo:1549:12*/ var if24 string
+					/*line lint/graph.ergo:1549:12*/ if at < len(rec.Fields) {
+						/*line lint/graph.ergo:1549:39*/ if24 = rec.Fields[at].Name
 					} else {
-						/*line lint/graph.ergo:1546:68*/ if24 = ""
+						/*line lint/graph.ergo:1549:68*/ if24 = ""
 					}
-					/*line lint/graph.ergo:1546:5*/ return if24
+					/*line lint/graph.ergo:1549:5*/ return if24
 				}
 			}
 		case uint8(1):
-			/*line lint/graph.ergo:1542:2*/ n_1_2 := option__None{}
-			/*line lint/graph.ergo:1542:2*/ _ = n_1_2
+			/*line lint/graph.ergo:1545:2*/ n_1_2 := option__None{}
+			/*line lint/graph.ergo:1545:2*/ _ = n_1_2
 		}
 	}
-	/*line lint/graph.ergo:1553:1*/ if name == "Some" && at == 0 && (pkg == "option" || compiler_slint__stdShortPath(pkg) == "option") {
-		/*line lint/graph.ergo:1554:2*/ return "Value"
+	/*line lint/graph.ergo:1556:1*/ if name == "Some" && at == 0 && (pkg == "option" || compiler_slint__stdShortPath(pkg) == "option") {
+		/*line lint/graph.ergo:1557:2*/ return "Value"
 	}
-	/*line lint/graph.ergo:1556:1*/ return ""
+	/*line lint/graph.ergo:1559:1*/ return ""
 }
 
-//line lint/graph.ergo:1521
+//line lint/graph.ergo:1524
 
 //line lint/index.ergo:257:1
 func compiler_slint__markDocGroup(docs *[]bool, g int) {
@@ -216348,624 +216348,624 @@ func compiler_scheck_sexpr__wireBaseName(s compiler_scheck_sstore__Store, k comp
 
 //line check/expr/wire_reason.ergo:132
 
-//line lint/graph.ergo:1264:1
+//line lint/graph.ergo:1267:1
 func (ctx compiler_slint__edgeCtx) calleeSource(typed compiler_scheck_sload__Typed, fnUnit int, fnName string, declAt dense__Opt[compiler_scheck_sstore__PNode], fnPathFound string, callSig dense__Opt[compiler_scheck_sstore__TKey]) compiler_slint__calleeSrc {
-	/*line lint/graph.ergo:1265:1*/ if fnUnit >= 0 && fnUnit < len(ctx.units) && fnName != "" {
-		/*line lint/graph.ergo:1266:2*/ s7 := ctx.units[fnUnit].Typed
-		/*line lint/graph.ergo:1266:2*/ switch s7.tag {
+	/*line lint/graph.ergo:1268:1*/ if fnUnit >= 0 && fnUnit < len(ctx.units) && fnName != "" {
+		/*line lint/graph.ergo:1269:2*/ s7 := ctx.units[fnUnit].Typed
+		/*line lint/graph.ergo:1269:2*/ switch s7.tag {
 		case uint8(0):
-			/*line lint/graph.ergo:1266:2*/ n_1 := s7.as0()
-			/*line lint/graph.ergo:1266:2*/ td := n_1.Value
-			/*line lint/graph.ergo:1268:3*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
-			/*line lint/graph.ergo:1268:3*/ var n_1_2 option__None
-			/*line lint/graph.ergo:1268:3*/ {
-				/*line lint/graph.ergo:1268:9*/ if declAt.n == uint32(0) {
-					/*line lint/graph.ergo:1268:9*/ {
-						/*line lint/graph.ergo:1268:9*/ n_1_2 = option__None{}
-						/*line lint/graph.ergo:1268:9*/ goto known1_1
+			/*line lint/graph.ergo:1269:2*/ n_1 := s7.as0()
+			/*line lint/graph.ergo:1269:2*/ td := n_1.Value
+			/*line lint/graph.ergo:1271:3*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
+			/*line lint/graph.ergo:1271:3*/ var n_1_2 option__None
+			/*line lint/graph.ergo:1271:3*/ {
+				/*line lint/graph.ergo:1271:9*/ if declAt.n == uint32(0) {
+					/*line lint/graph.ergo:1271:9*/ {
+						/*line lint/graph.ergo:1271:9*/ n_1_2 = option__None{}
+						/*line lint/graph.ergo:1271:9*/ goto known1_1
 					}
 				}
-				/*line lint/graph.ergo:1268:9*/ {
-					/*line lint/graph.ergo:1268:9*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: declAt.n - uint32(1)}}
-					/*line lint/graph.ergo:1268:9*/ goto known1_0
+				/*line lint/graph.ergo:1271:9*/ {
+					/*line lint/graph.ergo:1271:9*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: declAt.n - uint32(1)}}
+					/*line lint/graph.ergo:1271:9*/ goto known1_0
 				}
 			}
-			/*line lint/graph.ergo:1268:9*/ known1_0:
-			/*line lint/graph.ergo:1268:9*/ {
-				/*line lint/graph.ergo:1268:3*/ da := n_1_1.Value
-				/*line lint/graph.ergo:1270:4*/ var fi int
-				/*line lint/graph.ergo:1270:4*/ {
-					/*line lint/graph.ergo:1270:26*/ p0_inl1 := td.K
-					/*line lint/graph.ergo:1270:4*/ if dense__ColInMono_i3801827304(p0_inl1.fnBy, da) {
-						/*line lint/graph.ergo:1270:4*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1270.14:869:86*/ p0_inl2 := p0_inl1.fnBy
-							/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1270.14:869:75*/ fi = p0_inl2.xs[int(da.n)]
-							/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1270.14:869:75*/ goto inl1
+			/*line lint/graph.ergo:1271:9*/ known1_0:
+			/*line lint/graph.ergo:1271:9*/ {
+				/*line lint/graph.ergo:1271:3*/ da := n_1_1.Value
+				/*line lint/graph.ergo:1273:4*/ var fi int
+				/*line lint/graph.ergo:1273:4*/ {
+					/*line lint/graph.ergo:1273:26*/ p0_inl1 := td.K
+					/*line lint/graph.ergo:1273:4*/ if dense__ColInMono_i3801827304(p0_inl1.fnBy, da) {
+						/*line lint/graph.ergo:1273:4*/ {
+							/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1273.14:869:86*/ p0_inl2 := p0_inl1.fnBy
+							/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1273.14:869:75*/ fi = p0_inl2.xs[int(da.n)]
+							/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1273.14:869:75*/ goto inl1
 						}
 					} else {
-						/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1270.14:869:105*/ fi = (-1)
-						/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1270.14:869:105*/ goto inl1
+						/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1273.14:869:105*/ fi = (-1)
+						/*line check/expr/pkg.ergo#ergo-inline-lint/graph.ergo@1273.14:869:105*/ goto inl1
 					}
 				}
-				/*line lint/graph.ergo:1270:4*/ inl1:
-				/*line lint/graph.ergo:1270:4*/ {
+				/*line lint/graph.ergo:1273:4*/ inl1:
+				/*line lint/graph.ergo:1273:4*/ {
 				}
-				/*line lint/graph.ergo:1271:4*/ if fi >= 0 && fi < len(td.K.Fns) {
-					/*line lint/graph.ergo:1272:5*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of1(compiler_slint__calleeUnit{}), sig: dense__IDOptOfMono_i4128569600(td.K.Fns[fi].Sig)}
+				/*line lint/graph.ergo:1274:4*/ if fi >= 0 && fi < len(td.K.Fns) {
+					/*line lint/graph.ergo:1275:5*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of1(compiler_slint__calleeUnit{}), sig: dense__IDOptOfMono_i4128569600(td.K.Fns[fi].Sig)}
 				}
 			}
-			/*line lint/graph.ergo:1275:3*/ goto known1_end
-			/*line lint/graph.ergo:1275:3*/ known1_1:
-			/*line lint/graph.ergo:1275:3*/ {
-				/*line lint/graph.ergo:1268:3*/ _ = n_1_2
+			/*line lint/graph.ergo:1278:3*/ goto known1_end
+			/*line lint/graph.ergo:1278:3*/ known1_1:
+			/*line lint/graph.ergo:1278:3*/ {
+				/*line lint/graph.ergo:1271:3*/ _ = n_1_2
 			}
-			/*line lint/graph.ergo:1275:3*/ goto known1_end
-			/*line lint/graph.ergo:1275:3*/ known1_end:
-			/*line lint/graph.ergo:1275:3*/ {
+			/*line lint/graph.ergo:1278:3*/ goto known1_end
+			/*line lint/graph.ergo:1278:3*/ known1_end:
+			/*line lint/graph.ergo:1278:3*/ {
 			}
-			/*line lint/graph.ergo:1276:3*/ for _, tfn := range td.K.Fns {
-				/*line lint/graph.ergo:1277:4*/ if tfn.File >= 0 && tfn.File < len(td.K.Parsed) && !td.K.Parsed[tfn.File].Failed && compiler_slint__validTreeNode(td.K.Parsed[tfn.File], tfn.Name) && compiler_slint__NodeText(td.K.Parsed[tfn.File], tfn.Name) == fnName {
-					/*line lint/graph.ergo:1278:5*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of1(compiler_slint__calleeUnit{}), sig: dense__IDOptOfMono_i4128569600(tfn.Sig)}
+			/*line lint/graph.ergo:1279:3*/ for _, tfn := range td.K.Fns {
+				/*line lint/graph.ergo:1280:4*/ if tfn.File >= 0 && tfn.File < len(td.K.Parsed) && !td.K.Parsed[tfn.File].Failed && compiler_slint__validTreeNode(td.K.Parsed[tfn.File], tfn.Name) && compiler_slint__NodeText(td.K.Parsed[tfn.File], tfn.Name) == fnName {
+					/*line lint/graph.ergo:1281:5*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of1(compiler_slint__calleeUnit{}), sig: dense__IDOptOfMono_i4128569600(tfn.Sig)}
 				}
 			}
 		case uint8(1):
-			/*line lint/graph.ergo:1266:2*/ n_2 := option__None{}
-			/*line lint/graph.ergo:1266:2*/ _ = n_2
+			/*line lint/graph.ergo:1269:2*/ n_2 := option__None{}
+			/*line lint/graph.ergo:1269:2*/ _ = n_2
 		}
 	}
-	/*line lint/graph.ergo:1284:1*/ if fnPathFound != "" {
-		/*line lint/graph.ergo:1285:2*/ for di, dep := range typed.K.Deps {
-			/*line lint/graph.ergo:1286:3*/ if dep.Path == fnPathFound {
-				/*line lint/graph.ergo:1287:4*/ for _, tfn_1 := range dep.K.Fns {
-					/*line lint/graph.ergo:1288:5*/ if tfn_1.File >= 0 && tfn_1.File < len(dep.K.Parsed) && !dep.K.Parsed[tfn_1.File].Failed && compiler_slint__validTreeNode(dep.K.Parsed[tfn_1.File], tfn_1.Name) && compiler_slint__NodeText(dep.K.Parsed[tfn_1.File], tfn_1.Name) == fnName {
-						/*line lint/graph.ergo:1289:6*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of2(compiler_slint__calleeDep{at: di}), sig: dense__IDOptOfMono_i4128569600(tfn_1.Sig)}
+	/*line lint/graph.ergo:1287:1*/ if fnPathFound != "" {
+		/*line lint/graph.ergo:1288:2*/ for di, dep := range typed.K.Deps {
+			/*line lint/graph.ergo:1289:3*/ if dep.Path == fnPathFound {
+				/*line lint/graph.ergo:1290:4*/ for _, tfn_1 := range dep.K.Fns {
+					/*line lint/graph.ergo:1291:5*/ if tfn_1.File >= 0 && tfn_1.File < len(dep.K.Parsed) && !dep.K.Parsed[tfn_1.File].Failed && compiler_slint__validTreeNode(dep.K.Parsed[tfn_1.File], tfn_1.Name) && compiler_slint__NodeText(dep.K.Parsed[tfn_1.File], tfn_1.Name) == fnName {
+						/*line lint/graph.ergo:1292:6*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of2(compiler_slint__calleeDep{at: di}), sig: dense__IDOptOfMono_i4128569600(tfn_1.Sig)}
 					}
 				}
-				/*line lint/graph.ergo:1292:4*/ if dense__OptUnpackMono_i4128569600(callSig) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
-					/*line lint/graph.ergo:1293:5*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of2(compiler_slint__calleeDep{at: di}), sig: callSig}
+				/*line lint/graph.ergo:1295:4*/ if dense__OptUnpackMono_i4128569600(callSig) != (option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}).of1((option__None{})) {
+					/*line lint/graph.ergo:1296:5*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of2(compiler_slint__calleeDep{at: di}), sig: callSig}
 				}
-				/*line lint/graph.ergo:1295:4*/ break
+				/*line lint/graph.ergo:1298:4*/ break
 			}
 		}
 	}
-	/*line lint/graph.ergo:1299:1*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of0(compiler_slint__calleeHere{}), sig: callSig}
+	/*line lint/graph.ergo:1302:1*/ return compiler_slint__calleeSrc{from: compiler_slint__calleeFrom{}.of0(compiler_slint__calleeHere{}), sig: callSig}
 }
 
-//line lint/graph.ergo:1265
+//line lint/graph.ergo:1268
 
-//line lint/graph.ergo:1259:1
+//line lint/graph.ergo:1262:1
 type compiler_slint__calleeSrc struct {
-	/*line lint/graph.ergo:1259:1*/ from compiler_slint__calleeFrom
-	/*line lint/graph.ergo:1259:1*/ sig dense__Opt[compiler_scheck_sstore__TKey]
-	/*line lint/graph.ergo:1259:1*/
+	/*line lint/graph.ergo:1262:1*/ from compiler_slint__calleeFrom
+	/*line lint/graph.ergo:1262:1*/ sig dense__Opt[compiler_scheck_sstore__TKey]
+	/*line lint/graph.ergo:1262:1*/
 }
 
-//line lint/graph.ergo:1257:1
-//line lint/graph.ergo:1251:1
+//line lint/graph.ergo:1260:1
+//line lint/graph.ergo:1254:1
 type compiler_slint__calleeHere struct {
-	/*line lint/graph.ergo:1251:1*/
+	/*line lint/graph.ergo:1254:1*/
 }
 
-//line lint/graph.ergo:1253:1
+//line lint/graph.ergo:1256:1
 type compiler_slint__calleeUnit struct {
-	/*line lint/graph.ergo:1253:1*/
+	/*line lint/graph.ergo:1256:1*/
 }
 
-//line lint/graph.ergo:1255:1
+//line lint/graph.ergo:1258:1
 type compiler_slint__calleeDep struct {
-	/*line lint/graph.ergo:1255:1*/ at int
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ at int
+	/*line lint/graph.ergo:1258:1*/
 }
 
-/*line lint/graph.ergo:1255:1*/
+/*line lint/graph.ergo:1258:1*/
 type compiler_slint__calleeFrom struct {
-	/*line lint/graph.ergo:1255:1*/ tag uint8
-	/*line lint/graph.ergo:1255:1*/ p0 int
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ tag uint8
+	/*line lint/graph.ergo:1258:1*/ p0 int
+	/*line lint/graph.ergo:1258:1*/
 }
 
-/*line lint/graph.ergo:1255:1*/
+/*line lint/graph.ergo:1258:1*/
 func (compiler_slint__calleeFrom) of0(_ compiler_slint__calleeHere) compiler_slint__calleeFrom {
-	/*line lint/graph.ergo:1255:1*/ return compiler_slint__calleeFrom{tag: 0}
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ return compiler_slint__calleeFrom{tag: 0}
+	/*line lint/graph.ergo:1258:1*/
 }
 
-/*line lint/graph.ergo:1255:1*/
+/*line lint/graph.ergo:1258:1*/
 func (compiler_slint__calleeFrom) of1(_ compiler_slint__calleeUnit) compiler_slint__calleeFrom {
-	/*line lint/graph.ergo:1255:1*/ return compiler_slint__calleeFrom{tag: 1}
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ return compiler_slint__calleeFrom{tag: 1}
+	/*line lint/graph.ergo:1258:1*/
 }
 
-/*line lint/graph.ergo:1255:1*/
+/*line lint/graph.ergo:1258:1*/
 func (compiler_slint__calleeFrom) of2(v compiler_slint__calleeDep) compiler_slint__calleeFrom {
-	/*line lint/graph.ergo:1255:1*/ return compiler_slint__calleeFrom{tag: 2, p0: v.at}
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ return compiler_slint__calleeFrom{tag: 2, p0: v.at}
+	/*line lint/graph.ergo:1258:1*/
 }
 
-/*line lint/graph.ergo:1255:1*/
+/*line lint/graph.ergo:1258:1*/
 func (u compiler_slint__calleeFrom) as2() compiler_slint__calleeDep {
-	/*line lint/graph.ergo:1255:1*/ return compiler_slint__calleeDep{at: u.p0}
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ return compiler_slint__calleeDep{at: u.p0}
+	/*line lint/graph.ergo:1258:1*/
 }
 
-/*line lint/graph.ergo:1255:1*/
+/*line lint/graph.ergo:1258:1*/
 func (x compiler_slint__calleeFrom) ErgoVariant() string {
-	/*line lint/graph.ergo:1255:1*/ return [...]string{"calleeHere", "calleeUnit", "calleeDep"}[x.tag]
-	/*line lint/graph.ergo:1255:1*/
+	/*line lint/graph.ergo:1258:1*/ return [...]string{"calleeHere", "calleeUnit", "calleeDep"}[x.tag]
+	/*line lint/graph.ergo:1258:1*/
 }
 
-//line lint/graph.ergo:1188:1
+//line lint/graph.ergo:1191:1
 func (ctx compiler_slint__edgeCtx) resolveOutsideSliceCall(typed compiler_scheck_sload__Typed, uIdx int, fIdx int, uMod string, uPath string, target dense__ID[compiler_ssyntax__Node], ce compiler_ssyntax__CallExpr, depth int) compiler_slint__exprTypeRes {
-	/*line lint/graph.ergo:1199:1*/ p := typed.K.Parsed[fIdx]
-	/*line lint/graph.ergo:1200:1*/ t := p.Tree
-	/*line lint/graph.ergo:1201:1*/ if t.KindOf(target) == uint8(30) && ce.Args.Len() > 0 {
-		/*line lint/graph.ergo:1202:2*/ var se compiler_ssyntax__SelectorExpr
-		/*line lint/graph.ergo:1202:2*/ {
-			/*line lint/graph.ergo:1202:33*/ p0_inl0 := t
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1202.12:25:1*/ i_inl0 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1202.12:26:1*/ a_inl0 := p0_inl0.a[int(i_inl0)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1202.12:27:1*/ b_inl0 := p0_inl0.b[int(i_inl0)]
-			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1202.12:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl0.nid(a_inl0), Sel: p0_inl0.nid(b_inl0)}
+	/*line lint/graph.ergo:1202:1*/ p := typed.K.Parsed[fIdx]
+	/*line lint/graph.ergo:1203:1*/ t := p.Tree
+	/*line lint/graph.ergo:1204:1*/ if t.KindOf(target) == uint8(30) && ce.Args.Len() > 0 {
+		/*line lint/graph.ergo:1205:2*/ var se compiler_ssyntax__SelectorExpr
+		/*line lint/graph.ergo:1205:2*/ {
+			/*line lint/graph.ergo:1205:33*/ p0_inl0 := t
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1205.12:25:1*/ i_inl0 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(target), "uint32", "readers.ergo:25:10")
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1205.12:26:1*/ a_inl0 := p0_inl0.a[int(i_inl0)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1205.12:27:1*/ b_inl0 := p0_inl0.b[int(i_inl0)]
+			/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1205.12:28:1*/ se = compiler_ssyntax__SelectorExpr{X: p0_inl0.nid(a_inl0), Sel: p0_inl0.nid(b_inl0)}
 		}
-		/*line lint/graph.ergo:1203:2*/ if t.KindOf(se.X) == uint8(24) {
-			/*line lint/graph.ergo:1204:3*/ var qName string
-			/*line lint/graph.ergo:1204:3*/ {
-				/*line lint/graph.ergo:1204:24*/ p0_inl1 := p
-				/*line lint/graph.ergo:1204:30*/ p1_inl1 := se.X
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:101:1*/ src_inl1 := p0_inl1.SourceOf()
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:102:1*/ var at_inl1 int
-				/*line lint/graph.ergo:1204:3*/ {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:102:25*/ p0_inl2 := p0_inl1
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1204.16>lint/index.ergo@102.11:61:48*/ at_inl1 = p0_inl2.Tree.posOf(p0_inl2.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:61:78"))
+		/*line lint/graph.ergo:1206:2*/ if t.KindOf(se.X) == uint8(24) {
+			/*line lint/graph.ergo:1207:3*/ var qName string
+			/*line lint/graph.ergo:1207:3*/ {
+				/*line lint/graph.ergo:1207:24*/ p0_inl1 := p
+				/*line lint/graph.ergo:1207:30*/ p1_inl1 := se.X
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:101:1*/ src_inl1 := p0_inl1.SourceOf()
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:102:1*/ var at_inl1 int
+				/*line lint/graph.ergo:1207:3*/ {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:102:25*/ p0_inl2 := p0_inl1
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1207.16>lint/index.ergo@102.11:61:48*/ at_inl1 = p0_inl2.Tree.posOf(p0_inl2.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:61:78"))
 				}
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:103:1*/ var end_inl1 int
-				/*line lint/graph.ergo:1204:3*/ {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:103:26*/ p0_inl3 := p0_inl1
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1204.16>lint/index.ergo@103.12:63:48*/ end_inl1 = p0_inl3.Tree.endOf(p0_inl3.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:63:78"))
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:103:1*/ var end_inl1 int
+				/*line lint/graph.ergo:1207:3*/ {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:103:26*/ p0_inl3 := p0_inl1
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1207.16>lint/index.ergo@103.12:63:48*/ end_inl1 = p0_inl3.Tree.endOf(p0_inl3.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl1), "uint32", "access.ergo:63:78"))
 				}
-				/*line lint/graph.ergo:1204:3*/ if at_inl1 < 0 || end_inl1 < at_inl1 || end_inl1 > len(src_inl1) {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:105:2*/ qName = ""
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:105:2*/ goto inl1
+				/*line lint/graph.ergo:1207:3*/ if at_inl1 < 0 || end_inl1 < at_inl1 || end_inl1 > len(src_inl1) {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:105:2*/ qName = ""
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:105:2*/ goto inl1
 				}
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1204.16:107:1*/ qName = src_inl1[at_inl1:end_inl1]
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1207.16:107:1*/ qName = src_inl1[at_inl1:end_inl1]
 			}
-			/*line lint/graph.ergo:1204:3*/ inl1:
-			/*line lint/graph.ergo:1204:3*/ {
+			/*line lint/graph.ergo:1207:3*/ inl1:
+			/*line lint/graph.ergo:1207:3*/ {
 			}
-			/*line lint/graph.ergo:1205:3*/ var selName string
-			/*line lint/graph.ergo:1205:3*/ {
-				/*line lint/graph.ergo:1205:26*/ p0_inl4 := p
-				/*line lint/graph.ergo:1205:32*/ p1_inl4 := se.Sel
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:101:1*/ src_inl4 := p0_inl4.SourceOf()
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:102:1*/ var at_inl4 int
-				/*line lint/graph.ergo:1205:3*/ {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:102:25*/ p0_inl5 := p0_inl4
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1205.18>lint/index.ergo@102.11:61:48*/ at_inl4 = p0_inl5.Tree.posOf(p0_inl5.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl4), "uint32", "access.ergo:61:78"))
+			/*line lint/graph.ergo:1208:3*/ var selName string
+			/*line lint/graph.ergo:1208:3*/ {
+				/*line lint/graph.ergo:1208:26*/ p0_inl4 := p
+				/*line lint/graph.ergo:1208:32*/ p1_inl4 := se.Sel
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:101:1*/ src_inl4 := p0_inl4.SourceOf()
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:102:1*/ var at_inl4 int
+				/*line lint/graph.ergo:1208:3*/ {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:102:25*/ p0_inl5 := p0_inl4
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1208.18>lint/index.ergo@102.11:61:48*/ at_inl4 = p0_inl5.Tree.posOf(p0_inl5.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl4), "uint32", "access.ergo:61:78"))
 				}
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:103:1*/ var end_inl4 int
-				/*line lint/graph.ergo:1205:3*/ {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:103:26*/ p0_inl6 := p0_inl4
-					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1205.18>lint/index.ergo@103.12:63:48*/ end_inl4 = p0_inl6.Tree.endOf(p0_inl6.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl4), "uint32", "access.ergo:63:78"))
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:103:1*/ var end_inl4 int
+				/*line lint/graph.ergo:1208:3*/ {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:103:26*/ p0_inl6 := p0_inl4
+					/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1208.18>lint/index.ergo@103.12:63:48*/ end_inl4 = p0_inl6.Tree.endOf(p0_inl6.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl4), "uint32", "access.ergo:63:78"))
 				}
-				/*line lint/graph.ergo:1205:3*/ if at_inl4 < 0 || end_inl4 < at_inl4 || end_inl4 > len(src_inl4) {
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:105:2*/ selName = ""
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:105:2*/ goto inl4
+				/*line lint/graph.ergo:1208:3*/ if at_inl4 < 0 || end_inl4 < at_inl4 || end_inl4 > len(src_inl4) {
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:105:2*/ selName = ""
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:105:2*/ goto inl4
 				}
-				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1205.18:107:1*/ selName = src_inl4[at_inl4:end_inl4]
+				/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1208.18:107:1*/ selName = src_inl4[at_inl4:end_inl4]
 			}
-			/*line lint/graph.ergo:1205:3*/ inl4:
-			/*line lint/graph.ergo:1205:3*/ {
+			/*line lint/graph.ergo:1208:3*/ inl4:
+			/*line lint/graph.ergo:1208:3*/ {
 			}
-			/*line lint/graph.ergo:1206:3*/ pkgMatch := qName
-			/*line lint/graph.ergo:1207:3*/ decls := t.FileOf(t.Root()).Decls
-			/*line lint/graph.ergo:1208:3*/ r := ergo__Range[int]{Start: 0, End: decls.Len()}
-			/*line lint/graph.ergo:1208:3*/ for di := r.Start; di < r.End; di++ {
-				/*line lint/graph.ergo:1209:4*/ var dn dense__ID[compiler_ssyntax__Node]
-				/*line lint/graph.ergo:1209:4*/ {
-					/*line lint/graph.ergo:1209:4*/ {
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1209.14:11:63*/ p0_inl8 := t.ids
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1209.14:11:63*/ _ = p0_inl8
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1209.14:11:68*/ p1_inl8 := int(t.extra[int(decls.at)+di])
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1209.14:11:50*/ dn = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl8, "uint32", "std/dense/dense.ergo:388:50")}
-						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1209.14:11:50*/ goto inl7
+			/*line lint/graph.ergo:1209:3*/ pkgMatch := qName
+			/*line lint/graph.ergo:1210:3*/ decls := t.FileOf(t.Root()).Decls
+			/*line lint/graph.ergo:1211:3*/ r := ergo__Range[int]{Start: 0, End: decls.Len()}
+			/*line lint/graph.ergo:1211:3*/ for di := r.Start; di < r.End; di++ {
+				/*line lint/graph.ergo:1212:4*/ var dn dense__ID[compiler_ssyntax__Node]
+				/*line lint/graph.ergo:1212:4*/ {
+					/*line lint/graph.ergo:1212:4*/ {
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1212.14:11:63*/ p0_inl8 := t.ids
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1212.14:11:63*/ _ = p0_inl8
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1212.14:11:68*/ p1_inl8 := int(t.extra[int(decls.at)+di])
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1212.14:11:50*/ dn = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl8, "uint32", "std/dense/dense.ergo:388:50")}
+						/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1212.14:11:50*/ goto inl7
 					}
 				}
-				/*line lint/graph.ergo:1209:4*/ inl7:
-				/*line lint/graph.ergo:1209:4*/ {
+				/*line lint/graph.ergo:1212:4*/ inl7:
+				/*line lint/graph.ergo:1212:4*/ {
 				}
-				/*line lint/graph.ergo:1210:4*/ if t.KindOf(dn) == uint8(2) {
-					/*line lint/graph.ergo:1211:5*/ var sp compiler_ssyntax__ImportSpec
-					/*line lint/graph.ergo:1211:5*/ {
-						/*line lint/graph.ergo:1211:34*/ p0_inl9 := t
-						/*line lint/graph.ergo:1211:64*/ p1_inl9 := t.ImportDeclOf(dn).Spec
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1211.15:469:1*/ i_inl9 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl9), "uint32", "readers.ergo:469:10")
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1211.15:470:1*/ tok_inl9 := p0_inl9.tok[int(i_inl9)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1211.15:471:1*/ a_inl9 := p0_inl9.a[int(i_inl9)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1211.15:472:1*/ b_inl9 := p0_inl9.b[int(i_inl9)]
-						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1211.15:473:1*/ sp = compiler_ssyntax__ImportSpec{NamePos: compiler_ssyntax__otok(tok_inl9), Name: p0_inl9.onid(a_inl9), Path: p0_inl9.nid(b_inl9)}
+				/*line lint/graph.ergo:1213:4*/ if t.KindOf(dn) == uint8(2) {
+					/*line lint/graph.ergo:1214:5*/ var sp compiler_ssyntax__ImportSpec
+					/*line lint/graph.ergo:1214:5*/ {
+						/*line lint/graph.ergo:1214:34*/ p0_inl9 := t
+						/*line lint/graph.ergo:1214:64*/ p1_inl9 := t.ImportDeclOf(dn).Spec
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1214.15:469:1*/ i_inl9 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl9), "uint32", "readers.ergo:469:10")
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1214.15:470:1*/ tok_inl9 := p0_inl9.tok[int(i_inl9)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1214.15:471:1*/ a_inl9 := p0_inl9.a[int(i_inl9)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1214.15:472:1*/ b_inl9 := p0_inl9.b[int(i_inl9)]
+						/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1214.15:473:1*/ sp = compiler_ssyntax__ImportSpec{NamePos: compiler_ssyntax__otok(tok_inl9), Name: p0_inl9.onid(a_inl9), Path: p0_inl9.nid(b_inl9)}
 					}
-					/*line lint/graph.ergo:1212:5*/ var p_1 struct {
+					/*line lint/graph.ergo:1215:5*/ var p_1 struct {
 						F0 string
 						F1 bool
 					}
-					/*line lint/graph.ergo:1212:5*/ {
-						/*line lint/graph.ergo:1212:34*/ p0_inl10 := p
-						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1212.20:543:1*/ path_inl10 := strings__TrimRight(strings__TrimLeft(compiler_slint__NodeText(p0_inl10, sp.Path), "\"`"), "\"`")
-						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1212.20:546:1*/ p_1 = struct {
+					/*line lint/graph.ergo:1215:5*/ {
+						/*line lint/graph.ergo:1215:34*/ p0_inl10 := p
+						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1215.20:543:1*/ path_inl10 := strings__TrimRight(strings__TrimLeft(compiler_slint__NodeText(p0_inl10, sp.Path), "\"`"), "\"`")
+						/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1215.20:546:1*/ p_1 = struct {
 							F0 string
 							F1 bool
 						}{F0: path_inl10, F1: sp.NamePos >= 0 && p0_inl10.TokKind(sp.NamePos) == uint8(98)}
 					}
-					/*line lint/graph.ergo:1212:5*/ ip := p_1.F0
-					/*line lint/graph.ergo:1213:17*/ var alias string
-					/*line lint/graph.ergo:1213:17*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-					/*line lint/graph.ergo:1213:17*/ var n_2 option__None
-					/*line lint/graph.ergo:1213:17*/ {
-						/*line lint/graph.ergo:1213:39*/ p0_inl11 := sp.Name
-						/*line lint/graph.ergo:1213:23*/ if p0_inl11.n == uint32(0) {
-							/*line lint/graph.ergo:1213:23*/ {
-								/*line lint/graph.ergo:1213:23*/ n_2 = option__None{}
-								/*line lint/graph.ergo:1213:23*/ goto known1_1
+					/*line lint/graph.ergo:1215:5*/ ip := p_1.F0
+					/*line lint/graph.ergo:1216:17*/ var alias string
+					/*line lint/graph.ergo:1216:17*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+					/*line lint/graph.ergo:1216:17*/ var n_2 option__None
+					/*line lint/graph.ergo:1216:17*/ {
+						/*line lint/graph.ergo:1216:39*/ p0_inl11 := sp.Name
+						/*line lint/graph.ergo:1216:23*/ if p0_inl11.n == uint32(0) {
+							/*line lint/graph.ergo:1216:23*/ {
+								/*line lint/graph.ergo:1216:23*/ n_2 = option__None{}
+								/*line lint/graph.ergo:1216:23*/ goto known1_1
 							}
 						}
-						/*line lint/graph.ergo:1213:23*/ {
-							/*line lint/graph.ergo:1213:23*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl11.n - uint32(1)}}
-							/*line lint/graph.ergo:1213:23*/ goto known1_0
-						}
-					}
-					/*line lint/graph.ergo:1213:23*/ known1_0:
-					/*line lint/graph.ergo:1213:23*/ {
-						/*line lint/graph.ergo:1213:17*/ an := n_1.Value
-						/*line lint/graph.ergo:1215:6*/ {
-							/*line lint/graph.ergo:1215:15*/ p0_inl12 := p
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:101:1*/ src_inl12 := p0_inl12.SourceOf()
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:102:1*/ var at_inl12 int
-							/*line lint/graph.ergo:1215:6*/ {
-								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:102:25*/ p0_inl13 := p0_inl12
-								/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1215.7>lint/index.ergo@102.11:61:48*/ at_inl12 = p0_inl13.Tree.posOf(p0_inl13.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:61:78"))
-							}
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:103:1*/ var end_inl12 int
-							/*line lint/graph.ergo:1215:6*/ {
-								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:103:26*/ p0_inl14 := p0_inl12
-								/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1215.7>lint/index.ergo@103.12:63:48*/ end_inl12 = p0_inl14.Tree.endOf(p0_inl14.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:63:78"))
-							}
-							/*line lint/graph.ergo:1215:6*/ if at_inl12 < 0 || end_inl12 < at_inl12 || end_inl12 > len(src_inl12) {
-								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:105:2*/ alias = ""
-								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:105:2*/ goto inl12
-							}
-							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1215.7:107:1*/ alias = src_inl12[at_inl12:end_inl12]
-						}
-						/*line lint/graph.ergo:1215:6*/ inl12:
-						/*line lint/graph.ergo:1215:6*/ {
+						/*line lint/graph.ergo:1216:23*/ {
+							/*line lint/graph.ergo:1216:23*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl11.n - uint32(1)}}
+							/*line lint/graph.ergo:1216:23*/ goto known1_0
 						}
 					}
-					/*line lint/graph.ergo:1219:5*/ goto known1_end
-					/*line lint/graph.ergo:1219:5*/ known1_1:
-					/*line lint/graph.ergo:1219:5*/ {
-						/*line lint/graph.ergo:1213:17*/ _ = n_2
-						/*line lint/graph.ergo:1217:6*/ slash := strings__LastIndex(ip, "/")
-						/*line lint/graph.ergo:1219:5*/ if slash >= 0 {
-							/*line lint/graph.ergo:1218:22*/ alias = ip[slash+1 : len(ip)]
+					/*line lint/graph.ergo:1216:23*/ known1_0:
+					/*line lint/graph.ergo:1216:23*/ {
+						/*line lint/graph.ergo:1216:17*/ an := n_1.Value
+						/*line lint/graph.ergo:1218:6*/ {
+							/*line lint/graph.ergo:1218:15*/ p0_inl12 := p
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:101:1*/ src_inl12 := p0_inl12.SourceOf()
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:102:1*/ var at_inl12 int
+							/*line lint/graph.ergo:1218:6*/ {
+								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:102:25*/ p0_inl13 := p0_inl12
+								/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1218.7>lint/index.ergo@102.11:61:48*/ at_inl12 = p0_inl13.Tree.posOf(p0_inl13.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:61:78"))
+							}
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:103:1*/ var end_inl12 int
+							/*line lint/graph.ergo:1218:6*/ {
+								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:103:26*/ p0_inl14 := p0_inl12
+								/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1218.7>lint/index.ergo@103.12:63:48*/ end_inl12 = p0_inl14.Tree.endOf(p0_inl14.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:63:78"))
+							}
+							/*line lint/graph.ergo:1218:6*/ if at_inl12 < 0 || end_inl12 < at_inl12 || end_inl12 > len(src_inl12) {
+								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:105:2*/ alias = ""
+								/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:105:2*/ goto inl12
+							}
+							/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1218.7:107:1*/ alias = src_inl12[at_inl12:end_inl12]
+						}
+						/*line lint/graph.ergo:1218:6*/ inl12:
+						/*line lint/graph.ergo:1218:6*/ {
+						}
+					}
+					/*line lint/graph.ergo:1222:5*/ goto known1_end
+					/*line lint/graph.ergo:1222:5*/ known1_1:
+					/*line lint/graph.ergo:1222:5*/ {
+						/*line lint/graph.ergo:1216:17*/ _ = n_2
+						/*line lint/graph.ergo:1220:6*/ slash := strings__LastIndex(ip, "/")
+						/*line lint/graph.ergo:1222:5*/ if slash >= 0 {
+							/*line lint/graph.ergo:1221:22*/ alias = ip[slash+1 : len(ip)]
 						} else {
-							/*line lint/graph.ergo:1218:54*/ alias = ip
+							/*line lint/graph.ergo:1221:54*/ alias = ip
 						}
 					}
-					/*line lint/graph.ergo:1219:5*/ goto known1_end
-					/*line lint/graph.ergo:1219:5*/ known1_end:
-					/*line lint/graph.ergo:1219:5*/ {
+					/*line lint/graph.ergo:1222:5*/ goto known1_end
+					/*line lint/graph.ergo:1222:5*/ known1_end:
+					/*line lint/graph.ergo:1222:5*/ {
 					}
-					/*line lint/graph.ergo:1220:5*/ if alias == qName {
-						/*line lint/graph.ergo:1221:6*/ pkgMatch = ip
-						/*line lint/graph.ergo:1222:6*/ break
-					}
-				}
-			}
-			/*line lint/graph.ergo:1226:3*/ var arg0 dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:1226:3*/ {
-				/*line lint/graph.ergo:1226:32*/ p1_inl15 := ce.Args
-				/*line lint/graph.ergo:1226:38*/ p2_inl15 := 0
-				/*line lint/graph.ergo:1226:3*/ {
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1226.15:11:63*/ p0_inl16 := t.ids
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1226.15:11:63*/ _ = p0_inl16
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1226.15:11:68*/ p1_inl16 := int(t.extra[int(p1_inl15.at)+p2_inl15])
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1226.15:11:50*/ arg0 = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl16, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1226.15:11:50*/ goto inl15
-				}
-			}
-			/*line lint/graph.ergo:1226:3*/ inl15:
-			/*line lint/graph.ergo:1226:3*/ {
-			}
-			/*line lint/graph.ergo:1227:3*/ argRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, arg0, depth+1)
-			/*line lint/graph.ergo:1228:3*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-			/*line lint/graph.ergo:1228:3*/ var n_1_2 option__None
-			/*line lint/graph.ergo:1228:3*/ {
-				/*line lint/graph.ergo:1228:29*/ p0_inl17 := argRes.t
-				/*line lint/graph.ergo:1228:9*/ if p0_inl17.n == uint32(0) {
-					/*line lint/graph.ergo:1228:9*/ {
-						/*line lint/graph.ergo:1228:9*/ n_1_2 = option__None{}
-						/*line lint/graph.ergo:1228:9*/ goto known2_1
+					/*line lint/graph.ergo:1223:5*/ if alias == qName {
+						/*line lint/graph.ergo:1224:6*/ pkgMatch = ip
+						/*line lint/graph.ergo:1225:6*/ break
 					}
 				}
-				/*line lint/graph.ergo:1228:9*/ {
-					/*line lint/graph.ergo:1228:9*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl17.n - uint32(1)}}
-					/*line lint/graph.ergo:1228:9*/ goto known2_0
+			}
+			/*line lint/graph.ergo:1229:3*/ var arg0 dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:1229:3*/ {
+				/*line lint/graph.ergo:1229:32*/ p1_inl15 := ce.Args
+				/*line lint/graph.ergo:1229:38*/ p2_inl15 := 0
+				/*line lint/graph.ergo:1229:3*/ {
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1229.15:11:63*/ p0_inl16 := t.ids
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1229.15:11:63*/ _ = p0_inl16
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1229.15:11:68*/ p1_inl16 := int(t.extra[int(p1_inl15.at)+p2_inl15])
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1229.15:11:50*/ arg0 = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl16, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1229.15:11:50*/ goto inl15
 				}
 			}
-			/*line lint/graph.ergo:1228:9*/ known2_0:
-			/*line lint/graph.ergo:1228:9*/ {
-				/*line lint/graph.ergo:1228:3*/ rawAt := n_1_1.Value
-				/*line lint/graph.ergo:1230:4*/ at := compiler_slint__unwrapPtrOwnType(argRes.typed.S, rawAt)
-				/*line lint/graph.ergo:1231:4*/ var ak int
-				/*line lint/graph.ergo:1231:4*/ {
-					/*line lint/graph.ergo:1231:43*/ p0_inl18 := argRes.typed.S
-					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1231.14:53:49*/ ak = int(p0_inl18.pool.Key(at).k)
+			/*line lint/graph.ergo:1229:3*/ inl15:
+			/*line lint/graph.ergo:1229:3*/ {
+			}
+			/*line lint/graph.ergo:1230:3*/ argRes := ctx.resolveExprTypeEx(typed, uIdx, fIdx, uMod, uPath, arg0, depth+1)
+			/*line lint/graph.ergo:1231:3*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+			/*line lint/graph.ergo:1231:3*/ var n_1_2 option__None
+			/*line lint/graph.ergo:1231:3*/ {
+				/*line lint/graph.ergo:1231:29*/ p0_inl17 := argRes.t
+				/*line lint/graph.ergo:1231:9*/ if p0_inl17.n == uint32(0) {
+					/*line lint/graph.ergo:1231:9*/ {
+						/*line lint/graph.ergo:1231:9*/ n_1_2 = option__None{}
+						/*line lint/graph.ergo:1231:9*/ goto known2_1
+					}
 				}
-				/*line lint/graph.ergo:1232:4*/ if pkgMatch == "dense" && selName == "Rows" && ak == 10 {
-					/*line lint/graph.ergo:1233:5*/ var aArgs []dense__ID[compiler_scheck_sstore__TKey]
-					/*line lint/graph.ergo:1233:5*/ {
-						/*line lint/graph.ergo:1233:47*/ p0_inl19 := argRes.typed.S
-						/*line lint/graph.ergo:1233:5*/ if int(p0_inl19.pool.Key(at).k) == 16 {
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1233.18:63:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1233.18:63:2*/ goto inl19
+				/*line lint/graph.ergo:1231:9*/ {
+					/*line lint/graph.ergo:1231:9*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl17.n - uint32(1)}}
+					/*line lint/graph.ergo:1231:9*/ goto known2_0
+				}
+			}
+			/*line lint/graph.ergo:1231:9*/ known2_0:
+			/*line lint/graph.ergo:1231:9*/ {
+				/*line lint/graph.ergo:1231:3*/ rawAt := n_1_1.Value
+				/*line lint/graph.ergo:1233:4*/ at := compiler_slint__unwrapPtrOwnType(argRes.typed.S, rawAt)
+				/*line lint/graph.ergo:1234:4*/ var ak int
+				/*line lint/graph.ergo:1234:4*/ {
+					/*line lint/graph.ergo:1234:43*/ p0_inl18 := argRes.typed.S
+					/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1234.14:53:49*/ ak = int(p0_inl18.pool.Key(at).k)
+				}
+				/*line lint/graph.ergo:1235:4*/ if pkgMatch == "dense" && selName == "Rows" && ak == 10 {
+					/*line lint/graph.ergo:1236:5*/ var aArgs []dense__ID[compiler_scheck_sstore__TKey]
+					/*line lint/graph.ergo:1236:5*/ {
+						/*line lint/graph.ergo:1236:47*/ p0_inl19 := argRes.typed.S
+						/*line lint/graph.ergo:1236:5*/ if int(p0_inl19.pool.Key(at).k) == 16 {
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1236.18:63:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1236.18:63:2*/ goto inl19
 						}
-						/*line lint/graph.ergo:1233:5*/ {
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1233.18:65:12*/ p0_inl20 := p0_inl19.pool
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2:243:1*/ var k_inl20 compiler_scheck_sstore__TKey
-							/*line lint/graph.ergo:1233:5*/ {
-								/*line lint/graph.ergo:1233:5*/ {
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl22 := p0_inl20.keys
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl20 = p0_inl22.rows[int(at.n)]
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl21
+						/*line lint/graph.ergo:1236:5*/ {
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1236.18:65:12*/ p0_inl20 := p0_inl19.pool
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2:243:1*/ var k_inl20 compiler_scheck_sstore__TKey
+							/*line lint/graph.ergo:1236:5*/ {
+								/*line lint/graph.ergo:1236:5*/ {
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl22 := p0_inl20.keys
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl20 = p0_inl22.rows[int(at.n)]
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl21
 								}
 							}
-							/*line lint/graph.ergo:1233:5*/ inl21:
-							/*line lint/graph.ergo:1233:5*/ {
+							/*line lint/graph.ergo:1236:5*/ inl21:
+							/*line lint/graph.ergo:1236:5*/ {
 							}
-							/*line lint/graph.ergo:1233:5*/ if int(k_inl20.k) == 1 || int(k_inl20.k) == 2 || int(k_inl20.k) == 3 {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2:245:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2:245:2*/ goto inl19
+							/*line lint/graph.ergo:1236:5*/ if int(k_inl20.k) == 1 || int(k_inl20.k) == 2 || int(k_inl20.k) == 3 {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2:245:2*/ aArgs = []dense__ID[compiler_scheck_sstore__TKey]{}
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2:245:2*/ goto inl19
 							}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2:247:1*/ start_inl20 := int(p0_inl20.starts[int(k_inl20.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2:248:1*/ aArgs = p0_inl20.extra[start_inl20 : start_inl20+int(k_inl20.b)]
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1233.18>check/store/types_api.ergo@65.2:248:1*/ goto inl19
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2:247:1*/ start_inl20 := int(p0_inl20.starts[int(k_inl20.a)])
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2:248:1*/ aArgs = p0_inl20.extra[start_inl20 : start_inl20+int(k_inl20.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1236.18>check/store/types_api.ergo@65.2:248:1*/ goto inl19
 						}
 					}
-					/*line lint/graph.ergo:1233:5*/ inl19:
-					/*line lint/graph.ergo:1233:5*/ {
+					/*line lint/graph.ergo:1236:5*/ inl19:
+					/*line lint/graph.ergo:1236:5*/ {
 					}
-					/*line lint/graph.ergo:1234:5*/ if len(aArgs) > 0 {
-						/*line lint/graph.ergo:1235:6*/ return compiler_slint__exprTypeRes{typed: argRes.typed, uMod: argRes.uMod, uPath: argRes.uPath, t: dense__IDOptOfMono_i4128569600(aArgs[0])}
+					/*line lint/graph.ergo:1237:5*/ if len(aArgs) > 0 {
+						/*line lint/graph.ergo:1238:6*/ return compiler_slint__exprTypeRes{typed: argRes.typed, uMod: argRes.uMod, uPath: argRes.uPath, t: dense__IDOptOfMono_i4128569600(aArgs[0])}
 					}
 				}
-				/*line lint/graph.ergo:1238:4*/ if pkgMatch == "slices" && ak == 4 && (selName == "Sort" || selName == "SortFunc" || selName == "Reverse" || selName == "Clone" || selName == "Concat" || selName == "Filter" || selName == "Append") {
-					/*line lint/graph.ergo:1239:5*/ var aOps []dense__ID[compiler_scheck_sstore__TKey]
-					/*line lint/graph.ergo:1239:5*/ {
-						/*line lint/graph.ergo:1239:46*/ p0_inl23 := argRes.typed.S
-						/*line lint/graph.ergo:1239:5*/ if int(p0_inl23.pool.Key(at).k) == 16 {
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1239.17:63:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1239.17:63:2*/ goto inl23
+				/*line lint/graph.ergo:1241:4*/ if pkgMatch == "slices" && ak == 4 && (selName == "Sort" || selName == "SortFunc" || selName == "Reverse" || selName == "Clone" || selName == "Concat" || selName == "Filter" || selName == "Append") {
+					/*line lint/graph.ergo:1242:5*/ var aOps []dense__ID[compiler_scheck_sstore__TKey]
+					/*line lint/graph.ergo:1242:5*/ {
+						/*line lint/graph.ergo:1242:46*/ p0_inl23 := argRes.typed.S
+						/*line lint/graph.ergo:1242:5*/ if int(p0_inl23.pool.Key(at).k) == 16 {
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1242.17:63:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1242.17:63:2*/ goto inl23
 						}
-						/*line lint/graph.ergo:1239:5*/ {
-							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1239.17:65:12*/ p0_inl24 := p0_inl23.pool
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2:243:1*/ var k_inl24 compiler_scheck_sstore__TKey
-							/*line lint/graph.ergo:1239:5*/ {
-								/*line lint/graph.ergo:1239:5*/ {
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl26 := p0_inl24.keys
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl24 = p0_inl26.rows[int(at.n)]
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl25
+						/*line lint/graph.ergo:1242:5*/ {
+							/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1242.17:65:12*/ p0_inl24 := p0_inl23.pool
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2:243:1*/ var k_inl24 compiler_scheck_sstore__TKey
+							/*line lint/graph.ergo:1242:5*/ {
+								/*line lint/graph.ergo:1242:5*/ {
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl26 := p0_inl24.keys
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl24 = p0_inl26.rows[int(at.n)]
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl25
 								}
 							}
-							/*line lint/graph.ergo:1239:5*/ inl25:
-							/*line lint/graph.ergo:1239:5*/ {
+							/*line lint/graph.ergo:1242:5*/ inl25:
+							/*line lint/graph.ergo:1242:5*/ {
 							}
-							/*line lint/graph.ergo:1239:5*/ if int(k_inl24.k) == 1 || int(k_inl24.k) == 2 || int(k_inl24.k) == 3 {
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2:245:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2:245:2*/ goto inl23
+							/*line lint/graph.ergo:1242:5*/ if int(k_inl24.k) == 1 || int(k_inl24.k) == 2 || int(k_inl24.k) == 3 {
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2:245:2*/ aOps = []dense__ID[compiler_scheck_sstore__TKey]{}
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2:245:2*/ goto inl23
 							}
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2:247:1*/ start_inl24 := int(p0_inl24.starts[int(k_inl24.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2:248:1*/ aOps = p0_inl24.extra[start_inl24 : start_inl24+int(k_inl24.b)]
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1239.17>check/store/types_api.ergo@65.2:248:1*/ goto inl23
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2:247:1*/ start_inl24 := int(p0_inl24.starts[int(k_inl24.a)])
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2:248:1*/ aOps = p0_inl24.extra[start_inl24 : start_inl24+int(k_inl24.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1242.17>check/store/types_api.ergo@65.2:248:1*/ goto inl23
 						}
 					}
-					/*line lint/graph.ergo:1239:5*/ inl23:
-					/*line lint/graph.ergo:1239:5*/ {
+					/*line lint/graph.ergo:1242:5*/ inl23:
+					/*line lint/graph.ergo:1242:5*/ {
 					}
-					/*line lint/graph.ergo:1240:5*/ if len(aOps) > 0 {
-						/*line lint/graph.ergo:1241:6*/ return compiler_slint__exprTypeRes{typed: argRes.typed, uMod: argRes.uMod, uPath: argRes.uPath, t: dense__IDOptOfMono_i4128569600(aOps[0])}
+					/*line lint/graph.ergo:1243:5*/ if len(aOps) > 0 {
+						/*line lint/graph.ergo:1244:6*/ return compiler_slint__exprTypeRes{typed: argRes.typed, uMod: argRes.uMod, uPath: argRes.uPath, t: dense__IDOptOfMono_i4128569600(aOps[0])}
 					}
 				}
 			}
-			/*line lint/graph.ergo:1245:3*/ goto known2_end
-			/*line lint/graph.ergo:1245:3*/ known2_1:
-			/*line lint/graph.ergo:1245:3*/ {
-				/*line lint/graph.ergo:1228:3*/ _ = n_1_2
+			/*line lint/graph.ergo:1248:3*/ goto known2_end
+			/*line lint/graph.ergo:1248:3*/ known2_1:
+			/*line lint/graph.ergo:1248:3*/ {
+				/*line lint/graph.ergo:1231:3*/ _ = n_1_2
 			}
-			/*line lint/graph.ergo:1245:3*/ goto known2_end
-			/*line lint/graph.ergo:1245:3*/ known2_end:
-			/*line lint/graph.ergo:1245:3*/ {
+			/*line lint/graph.ergo:1248:3*/ goto known2_end
+			/*line lint/graph.ergo:1248:3*/ known2_end:
+			/*line lint/graph.ergo:1248:3*/ {
 			}
 		}
 	}
-	/*line lint/graph.ergo:1248:1*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1251:1*/ return compiler_slint__exprTypeRes{typed: typed, uMod: uMod, uPath: uPath, t: dense__NoIDMono_i4128569600()}
 }
 
-//line lint/graph.ergo:1189
+//line lint/graph.ergo:1192
 
-//line lint/graph.ergo:1119:1
+//line lint/graph.ergo:1122:1
 func compiler_slint__lookupRecFieldType(recTyped compiler_scheck_sload__Typed, recMod string, recPath string, xRes compiler_slint__exprTypeRes, xt dense__ID[compiler_scheck_sstore__TKey], ownerType string, fieldName string) compiler_slint__exprTypeRes {
-	/*line lint/graph.ergo:1119:1*/ xRes_uMod := xRes.uMod
-	/*line lint/graph.ergo:1119:1*/ xRes_uPath := xRes.uPath
-	/*line lint/graph.ergo:1120:1*/ for _, rec := range recTyped.K.Recs {
-		/*line lint/graph.ergo:1121:2*/ if rec.Name == ownerType {
-			/*line lint/graph.ergo:1122:3*/ for _, fld := range rec.Fields {
-				/*line lint/graph.ergo:1123:4*/ if fld.Name == fieldName {
-					/*line lint/graph.ergo:1124:5*/ if recTyped.S.KindOfType(fld.T) == 3 {
-						/*line lint/graph.ergo:1125:6*/ base := compiler_slint__unwrapPtrOwnType(xRes.typed.S, xt)
-						/*line lint/graph.ergo:1126:6*/ if xRes.typed.S.KindOfType(base) == 10 {
-							/*line lint/graph.ergo:1127:7*/ var args []dense__ID[compiler_scheck_sstore__TKey]
-							/*line lint/graph.ergo:1127:7*/ {
-								/*line lint/graph.ergo:1127:46*/ p0_inl0 := xRes.typed.S
-								/*line lint/graph.ergo:1127:7*/ if int(p0_inl0.pool.Key(base).k) == 16 {
-									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1127.19:63:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
-									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1127.19:63:2*/ goto inl0
+	/*line lint/graph.ergo:1122:1*/ xRes_uMod := xRes.uMod
+	/*line lint/graph.ergo:1122:1*/ xRes_uPath := xRes.uPath
+	/*line lint/graph.ergo:1123:1*/ for _, rec := range recTyped.K.Recs {
+		/*line lint/graph.ergo:1124:2*/ if rec.Name == ownerType {
+			/*line lint/graph.ergo:1125:3*/ for _, fld := range rec.Fields {
+				/*line lint/graph.ergo:1126:4*/ if fld.Name == fieldName {
+					/*line lint/graph.ergo:1127:5*/ if recTyped.S.KindOfType(fld.T) == 3 {
+						/*line lint/graph.ergo:1128:6*/ base := compiler_slint__unwrapPtrOwnType(xRes.typed.S, xt)
+						/*line lint/graph.ergo:1129:6*/ if xRes.typed.S.KindOfType(base) == 10 {
+							/*line lint/graph.ergo:1130:7*/ var args []dense__ID[compiler_scheck_sstore__TKey]
+							/*line lint/graph.ergo:1130:7*/ {
+								/*line lint/graph.ergo:1130:46*/ p0_inl0 := xRes.typed.S
+								/*line lint/graph.ergo:1130:7*/ if int(p0_inl0.pool.Key(base).k) == 16 {
+									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1130.19:63:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
+									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1130.19:63:2*/ goto inl0
 								}
-								/*line lint/graph.ergo:1127:7*/ {
-									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1127.19:65:12*/ p0_inl1 := p0_inl0.pool
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2:243:1*/ var k_inl1 compiler_scheck_sstore__TKey
-									/*line lint/graph.ergo:1127:7*/ {
-										/*line lint/graph.ergo:1127:7*/ {
-											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl3 := p0_inl1.keys
-											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl1 = p0_inl3.rows[int(base.n)]
-											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl2
+								/*line lint/graph.ergo:1130:7*/ {
+									/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1130.19:65:12*/ p0_inl1 := p0_inl0.pool
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2:243:1*/ var k_inl1 compiler_scheck_sstore__TKey
+									/*line lint/graph.ergo:1130:7*/ {
+										/*line lint/graph.ergo:1130:7*/ {
+											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl3 := p0_inl1.keys
+											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl1 = p0_inl3.rows[int(base.n)]
+											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl2
 										}
 									}
-									/*line lint/graph.ergo:1127:7*/ inl2:
-									/*line lint/graph.ergo:1127:7*/ {
+									/*line lint/graph.ergo:1130:7*/ inl2:
+									/*line lint/graph.ergo:1130:7*/ {
 									}
-									/*line lint/graph.ergo:1127:7*/ if int(k_inl1.k) == 1 || int(k_inl1.k) == 2 || int(k_inl1.k) == 3 {
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2:245:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2:245:2*/ goto inl0
+									/*line lint/graph.ergo:1130:7*/ if int(k_inl1.k) == 1 || int(k_inl1.k) == 2 || int(k_inl1.k) == 3 {
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2:245:2*/ args = []dense__ID[compiler_scheck_sstore__TKey]{}
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 									}
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1127.19>check/store/types_api.ergo@65.2:248:1*/ goto inl0
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1130.19>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 								}
 							}
-							/*line lint/graph.ergo:1127:7*/ inl0:
-							/*line lint/graph.ergo:1127:7*/ {
+							/*line lint/graph.ergo:1130:7*/ inl0:
+							/*line lint/graph.ergo:1130:7*/ {
 							}
-							/*line lint/graph.ergo:1128:7*/ var pIdx int
-							/*line lint/graph.ergo:1128:7*/ {
-								/*line lint/graph.ergo:1128:39*/ p0_inl4 := recTyped.S
-								/*line lint/graph.ergo:1128:46*/ p1_inl4 := fld.T
-								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1128.19:57:44*/ pIdx = int(p0_inl4.pool.Key(p1_inl4).a)
+							/*line lint/graph.ergo:1131:7*/ var pIdx int
+							/*line lint/graph.ergo:1131:7*/ {
+								/*line lint/graph.ergo:1131:39*/ p0_inl4 := recTyped.S
+								/*line lint/graph.ergo:1131:46*/ p1_inl4 := fld.T
+								/*line check/store/types_api.ergo#ergo-inline-lint/graph.ergo@1131.19:57:44*/ pIdx = int(p0_inl4.pool.Key(p1_inl4).a)
 							}
-							/*line lint/graph.ergo:1129:7*/ if pIdx >= 0 && pIdx < len(args) {
-								/*line lint/graph.ergo:1130:8*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes_uMod, uPath: xRes_uPath, t: dense__IDOptOfMono_i4128569600(*ergo.AddrAt[dense__ID[compiler_scheck_sstore__TKey]](args, pIdx))}
+							/*line lint/graph.ergo:1132:7*/ if pIdx >= 0 && pIdx < len(args) {
+								/*line lint/graph.ergo:1133:8*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes_uMod, uPath: xRes_uPath, t: dense__IDOptOfMono_i4128569600(*ergo.AddrAt[dense__ID[compiler_scheck_sstore__TKey]](args, pIdx))}
 							}
 						}
 					}
-					/*line lint/graph.ergo:1134:5*/ return compiler_slint__exprTypeRes{typed: recTyped, uMod: recMod, uPath: recPath, t: dense__IDOptOfMono_i4128569600(fld.T)}
+					/*line lint/graph.ergo:1137:5*/ return compiler_slint__exprTypeRes{typed: recTyped, uMod: recMod, uPath: recPath, t: dense__IDOptOfMono_i4128569600(fld.T)}
 				}
 			}
-			/*line lint/graph.ergo:1137:3*/ break
+			/*line lint/graph.ergo:1140:3*/ break
 		}
 	}
-	/*line lint/graph.ergo:1140:1*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__NoIDMono_i4128569600()}
+	/*line lint/graph.ergo:1143:1*/ return compiler_slint__exprTypeRes{typed: xRes.typed, uMod: xRes.uMod, uPath: xRes.uPath, t: dense__NoIDMono_i4128569600()}
 }
 
-//line lint/graph.ergo:1120
+//line lint/graph.ergo:1123
 
-//line lint/graph.ergo:1481:1
+//line lint/graph.ergo:1484:1
 func compiler_slint__findEnclosingSwitchStmt(typed compiler_scheck_sload__Typed, ccPN dense__ID[compiler_scheck_sstore__PNode], ccFile int, ccT compiler_ssyntax__Tree, ccNode dense__ID[compiler_ssyntax__Node]) struct {
-	/*line lint/graph.ergo:1481:1*/ F0 int
-	/*line lint/graph.ergo:1481:1*/ F1 dense__Opt[compiler_ssyntax__Node]
-	/*line lint/graph.ergo:1481:1*/
+	/*line lint/graph.ergo:1484:1*/ F0 int
+	/*line lint/graph.ergo:1484:1*/ F1 dense__Opt[compiler_ssyntax__Node]
+	/*line lint/graph.ergo:1484:1*/
 } {
-	/*line lint/graph.ergo:1482:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
-	/*line lint/graph.ergo:1482:1*/ var n_2 option__None
-	/*line lint/graph.ergo:1482:1*/ {
-		/*line lint/graph.ergo:1482:20*/ p0_inl0 := typed.K.Ps.ParentOf(ccPN)
-		/*line lint/graph.ergo:1482:7*/ if p0_inl0.n == uint32(0) {
-			/*line lint/graph.ergo:1482:7*/ {
-				/*line lint/graph.ergo:1482:7*/ n_2 = option__None{}
-				/*line lint/graph.ergo:1482:7*/ goto known1_1
+	/*line lint/graph.ergo:1485:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
+	/*line lint/graph.ergo:1485:1*/ var n_2 option__None
+	/*line lint/graph.ergo:1485:1*/ {
+		/*line lint/graph.ergo:1485:20*/ p0_inl0 := typed.K.Ps.ParentOf(ccPN)
+		/*line lint/graph.ergo:1485:7*/ if p0_inl0.n == uint32(0) {
+			/*line lint/graph.ergo:1485:7*/ {
+				/*line lint/graph.ergo:1485:7*/ n_2 = option__None{}
+				/*line lint/graph.ergo:1485:7*/ goto known1_1
 			}
 		}
-		/*line lint/graph.ergo:1482:7*/ {
-			/*line lint/graph.ergo:1482:7*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl0.n - uint32(1)}}
-			/*line lint/graph.ergo:1482:7*/ goto known1_0
+		/*line lint/graph.ergo:1485:7*/ {
+			/*line lint/graph.ergo:1485:7*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl0.n - uint32(1)}}
+			/*line lint/graph.ergo:1485:7*/ goto known1_0
 		}
 	}
-	/*line lint/graph.ergo:1482:7*/ known1_0:
-	/*line lint/graph.ergo:1482:7*/ {
-		/*line lint/graph.ergo:1482:1*/ swPN := n_1.Value
-		/*line lint/graph.ergo:1484:2*/ p := typed.K.Ps.RowOf(swPN)
-		/*line lint/graph.ergo:1484:2*/ swFile := p.F0
-		/*line lint/graph.ergo:1484:2*/ swRow := p.F1
-		/*line lint/graph.ergo:1485:2*/ if swFile >= 0 && swFile < len(typed.K.Parsed) && !typed.K.Parsed[swFile].Failed {
-			/*line lint/graph.ergo:1486:3*/ swT := typed.K.Parsed[swFile].Tree
-			/*line lint/graph.ergo:1487:3*/ var swNode dense__ID[compiler_ssyntax__Node]
-			/*line lint/graph.ergo:1487:3*/ {
-				/*line lint/graph.ergo:1487:3*/ {
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1487.17:134:57*/ p0_inl2 := swT.ids
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1487.17:134:57*/ _ = p0_inl2
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1487.17:134:44*/ swNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](swRow, "uint32", "std/dense/dense.ergo:388:50")}
-					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1487.17:134:44*/ goto inl1
+	/*line lint/graph.ergo:1485:7*/ known1_0:
+	/*line lint/graph.ergo:1485:7*/ {
+		/*line lint/graph.ergo:1485:1*/ swPN := n_1.Value
+		/*line lint/graph.ergo:1487:2*/ p := typed.K.Ps.RowOf(swPN)
+		/*line lint/graph.ergo:1487:2*/ swFile := p.F0
+		/*line lint/graph.ergo:1487:2*/ swRow := p.F1
+		/*line lint/graph.ergo:1488:2*/ if swFile >= 0 && swFile < len(typed.K.Parsed) && !typed.K.Parsed[swFile].Failed {
+			/*line lint/graph.ergo:1489:3*/ swT := typed.K.Parsed[swFile].Tree
+			/*line lint/graph.ergo:1490:3*/ var swNode dense__ID[compiler_ssyntax__Node]
+			/*line lint/graph.ergo:1490:3*/ {
+				/*line lint/graph.ergo:1490:3*/ {
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1490.17:134:57*/ p0_inl2 := swT.ids
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1490.17:134:57*/ _ = p0_inl2
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1490.17:134:44*/ swNode = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](swRow, "uint32", "std/dense/dense.ergo:388:50")}
+					/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1490.17:134:44*/ goto inl1
 				}
 			}
-			/*line lint/graph.ergo:1487:3*/ inl1:
-			/*line lint/graph.ergo:1487:3*/ {
+			/*line lint/graph.ergo:1490:3*/ inl1:
+			/*line lint/graph.ergo:1490:3*/ {
 			}
-			/*line lint/graph.ergo:1488:3*/ var swk uint8
-			/*line lint/graph.ergo:1488:3*/ {
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1488.14:140:47*/ swk = swT.kind[dense__IDIndexMono_i1428406671(swNode)]
+			/*line lint/graph.ergo:1491:3*/ var swk uint8
+			/*line lint/graph.ergo:1491:3*/ {
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1491.14:140:47*/ swk = swT.kind[dense__IDIndexMono_i1428406671(swNode)]
 			}
-			/*line lint/graph.ergo:1489:3*/ if swk == uint8(59) || swk == uint8(60) {
-				/*line lint/graph.ergo:1490:4*/ return struct {
+			/*line lint/graph.ergo:1492:3*/ if swk == uint8(59) || swk == uint8(60) {
+				/*line lint/graph.ergo:1493:4*/ return struct {
 					F0 int
 					F1 dense__Opt[compiler_ssyntax__Node]
 				}{F0: swFile, F1: dense__IDOptOfMono_i1428406671(swNode)}
 			}
 		}
 	}
-	/*line lint/graph.ergo:1494:1*/ goto known1_end
-	/*line lint/graph.ergo:1494:1*/ known1_1:
-	/*line lint/graph.ergo:1494:1*/ {
-		/*line lint/graph.ergo:1482:1*/ _ = n_2
+	/*line lint/graph.ergo:1497:1*/ goto known1_end
+	/*line lint/graph.ergo:1497:1*/ known1_1:
+	/*line lint/graph.ergo:1497:1*/ {
+		/*line lint/graph.ergo:1485:1*/ _ = n_2
 	}
-	/*line lint/graph.ergo:1494:1*/ goto known1_end
-	/*line lint/graph.ergo:1494:1*/ known1_end:
-	/*line lint/graph.ergo:1494:1*/ {
+	/*line lint/graph.ergo:1497:1*/ goto known1_end
+	/*line lint/graph.ergo:1497:1*/ known1_end:
+	/*line lint/graph.ergo:1497:1*/ {
 	}
-	/*line lint/graph.ergo:1495:1*/ r := ergo__Range[int]{Start: 0, End: ccT.NumNodes()}
-	/*line lint/graph.ergo:1495:1*/ for ni := r.Start; ni < r.End; ni++ {
-		/*line lint/graph.ergo:1496:2*/ var cand dense__ID[compiler_ssyntax__Node]
-		/*line lint/graph.ergo:1496:2*/ {
-			/*line lint/graph.ergo:1496:2*/ {
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1496.14:134:57*/ p0_inl5 := ccT.ids
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1496.14:134:57*/ _ = p0_inl5
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1496.14:134:44*/ cand = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](ni, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1496.14:134:44*/ goto inl4
+	/*line lint/graph.ergo:1498:1*/ r := ergo__Range[int]{Start: 0, End: ccT.NumNodes()}
+	/*line lint/graph.ergo:1498:1*/ for ni := r.Start; ni < r.End; ni++ {
+		/*line lint/graph.ergo:1499:2*/ var cand dense__ID[compiler_ssyntax__Node]
+		/*line lint/graph.ergo:1499:2*/ {
+			/*line lint/graph.ergo:1499:2*/ {
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1499.14:134:57*/ p0_inl5 := ccT.ids
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1499.14:134:57*/ _ = p0_inl5
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1499.14:134:44*/ cand = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](ni, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1499.14:134:44*/ goto inl4
 			}
 		}
-		/*line lint/graph.ergo:1496:2*/ inl4:
-		/*line lint/graph.ergo:1496:2*/ {
+		/*line lint/graph.ergo:1499:2*/ inl4:
+		/*line lint/graph.ergo:1499:2*/ {
 		}
-		/*line lint/graph.ergo:1497:2*/ var ck uint8
-		/*line lint/graph.ergo:1497:2*/ {
-			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1497.12:140:47*/ ck = ccT.kind[dense__IDIndexMono_i1428406671(cand)]
+		/*line lint/graph.ergo:1500:2*/ var ck uint8
+		/*line lint/graph.ergo:1500:2*/ {
+			/*line syntax/tree.ergo#ergo-inline-lint/graph.ergo@1500.12:140:47*/ ck = ccT.kind[dense__IDIndexMono_i1428406671(cand)]
 		}
-		/*line lint/graph.ergo:1498:2*/ if ck == uint8(59) {
-			/*line lint/graph.ergo:1499:3*/ var sw compiler_ssyntax__SwitchStmt
-			/*line lint/graph.ergo:1499:3*/ {
-				/*line lint/graph.ergo:1499:32*/ p0_inl7 := ccT
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1499.13:185:1*/ i_inl7 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cand), "uint32", "readers.ergo:185:10")
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1499.13:186:1*/ tok_inl7 := p0_inl7.tok[int(i_inl7)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1499.13:187:1*/ sw = compiler_ssyntax__SwitchStmt{Switch: int(tok_inl7), Tag: p0_inl7.nid(p0_inl7.fixed(i_inl7, 3, 0)), Lbrace: int(p0_inl7.fixed(i_inl7, 3, 1)), Clauses: p0_inl7.listAt(i_inl7, 0, p0_inl7.items(i_inl7, 3)), Rbrace: int(p0_inl7.fixed(i_inl7, 3, 2))}
+		/*line lint/graph.ergo:1501:2*/ if ck == uint8(59) {
+			/*line lint/graph.ergo:1502:3*/ var sw compiler_ssyntax__SwitchStmt
+			/*line lint/graph.ergo:1502:3*/ {
+				/*line lint/graph.ergo:1502:32*/ p0_inl7 := ccT
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1502.13:185:1*/ i_inl7 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cand), "uint32", "readers.ergo:185:10")
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1502.13:186:1*/ tok_inl7 := p0_inl7.tok[int(i_inl7)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1502.13:187:1*/ sw = compiler_ssyntax__SwitchStmt{Switch: int(tok_inl7), Tag: p0_inl7.nid(p0_inl7.fixed(i_inl7, 3, 0)), Lbrace: int(p0_inl7.fixed(i_inl7, 3, 1)), Clauses: p0_inl7.listAt(i_inl7, 0, p0_inl7.items(i_inl7, 3)), Rbrace: int(p0_inl7.fixed(i_inl7, 3, 2))}
 			}
-			/*line lint/graph.ergo:1500:3*/ r_1 := ergo__Range[int]{Start: 0, End: sw.Clauses.Len()}
-			/*line lint/graph.ergo:1500:3*/ for ci := r_1.Start; ci < r_1.End; ci++ {
-				/*line lint/graph.ergo:1501:4*/ if ccT.Item(sw.Clauses, ci) == ccNode {
-					/*line lint/graph.ergo:1502:5*/ return struct {
+			/*line lint/graph.ergo:1503:3*/ r_1 := ergo__Range[int]{Start: 0, End: sw.Clauses.Len()}
+			/*line lint/graph.ergo:1503:3*/ for ci := r_1.Start; ci < r_1.End; ci++ {
+				/*line lint/graph.ergo:1504:4*/ if ccT.Item(sw.Clauses, ci) == ccNode {
+					/*line lint/graph.ergo:1505:5*/ return struct {
 						F0 int
 						F1 dense__Opt[compiler_ssyntax__Node]
 					}{F0: ccFile, F1: dense__IDOptOfMono_i1428406671(cand)}
 				}
 			}
 		} else {
-			/*line lint/graph.ergo:1505:9*/ if ck == uint8(60) {
-				/*line lint/graph.ergo:1506:3*/ var sw_1 compiler_ssyntax__TypeSwitchStmt
-				/*line lint/graph.ergo:1506:3*/ {
-					/*line lint/graph.ergo:1506:36*/ p0_inl8 := ccT
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1506.13:192:1*/ i_inl8 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cand), "uint32", "readers.ergo:192:10")
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1506.13:193:1*/ tok_inl8 := p0_inl8.tok[int(i_inl8)]
-					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1506.13:194:1*/ sw_1 = compiler_ssyntax__TypeSwitchStmt{Switch: int(tok_inl8), Subject: p0_inl8.nid(p0_inl8.fixed(i_inl8, 3, 0)), Lbrace: int(p0_inl8.fixed(i_inl8, 3, 1)), Clauses: p0_inl8.listAt(i_inl8, 0, p0_inl8.items(i_inl8, 3)), Rbrace: int(p0_inl8.fixed(i_inl8, 3, 2))}
+			/*line lint/graph.ergo:1508:9*/ if ck == uint8(60) {
+				/*line lint/graph.ergo:1509:3*/ var sw_1 compiler_ssyntax__TypeSwitchStmt
+				/*line lint/graph.ergo:1509:3*/ {
+					/*line lint/graph.ergo:1509:36*/ p0_inl8 := ccT
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1509.13:192:1*/ i_inl8 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cand), "uint32", "readers.ergo:192:10")
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1509.13:193:1*/ tok_inl8 := p0_inl8.tok[int(i_inl8)]
+					/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1509.13:194:1*/ sw_1 = compiler_ssyntax__TypeSwitchStmt{Switch: int(tok_inl8), Subject: p0_inl8.nid(p0_inl8.fixed(i_inl8, 3, 0)), Lbrace: int(p0_inl8.fixed(i_inl8, 3, 1)), Clauses: p0_inl8.listAt(i_inl8, 0, p0_inl8.items(i_inl8, 3)), Rbrace: int(p0_inl8.fixed(i_inl8, 3, 2))}
 				}
-				/*line lint/graph.ergo:1507:3*/ r_2 := ergo__Range[int]{Start: 0, End: sw_1.Clauses.Len()}
-				/*line lint/graph.ergo:1507:3*/ for ci_1 := r_2.Start; ci_1 < r_2.End; ci_1++ {
-					/*line lint/graph.ergo:1508:4*/ if ccT.Item(sw_1.Clauses, ci_1) == ccNode {
-						/*line lint/graph.ergo:1509:5*/ return struct {
+				/*line lint/graph.ergo:1510:3*/ r_2 := ergo__Range[int]{Start: 0, End: sw_1.Clauses.Len()}
+				/*line lint/graph.ergo:1510:3*/ for ci_1 := r_2.Start; ci_1 < r_2.End; ci_1++ {
+					/*line lint/graph.ergo:1511:4*/ if ccT.Item(sw_1.Clauses, ci_1) == ccNode {
+						/*line lint/graph.ergo:1512:5*/ return struct {
 							F0 int
 							F1 dense__Opt[compiler_ssyntax__Node]
 						}{F0: ccFile, F1: dense__IDOptOfMono_i1428406671(cand)}
@@ -216974,123 +216974,123 @@ func compiler_slint__findEnclosingSwitchStmt(typed compiler_scheck_sload__Typed,
 			}
 		}
 	}
-	/*line lint/graph.ergo:1514:1*/ return struct {
+	/*line lint/graph.ergo:1517:1*/ return struct {
 		F0 int
 		F1 dense__Opt[compiler_ssyntax__Node]
 	}{F0: (-1), F1: dense__NoIDMono_i1428406671()}
 }
 
-//line lint/graph.ergo:1482
+//line lint/graph.ergo:1485
 
-//line lint/graph.ergo:1561:1
+//line lint/graph.ergo:1564:1
 func compiler_slint__importPathOfName(p compiler_ssyntax__Parsed, name string) string {
-	/*line lint/graph.ergo:1562:1*/ t := p.Tree
-	/*line lint/graph.ergo:1563:1*/ decls := t.FileOf(t.Root()).Decls
-	/*line lint/graph.ergo:1564:1*/ r := ergo__Range[int]{Start: 0, End: decls.Len()}
-	/*line lint/graph.ergo:1564:1*/ for di := r.Start; di < r.End; di++ {
-		/*line lint/graph.ergo:1565:2*/ var dn dense__ID[compiler_ssyntax__Node]
-		/*line lint/graph.ergo:1565:2*/ {
-			/*line lint/graph.ergo:1565:2*/ {
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1565.12:11:63*/ p0_inl1 := t.ids
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1565.12:11:63*/ _ = p0_inl1
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1565.12:11:68*/ p1_inl1 := int(t.extra[int(decls.at)+di])
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1565.12:11:50*/ dn = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:388:50")}
-				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1565.12:11:50*/ goto inl0
+	/*line lint/graph.ergo:1565:1*/ t := p.Tree
+	/*line lint/graph.ergo:1566:1*/ decls := t.FileOf(t.Root()).Decls
+	/*line lint/graph.ergo:1567:1*/ r := ergo__Range[int]{Start: 0, End: decls.Len()}
+	/*line lint/graph.ergo:1567:1*/ for di := r.Start; di < r.End; di++ {
+		/*line lint/graph.ergo:1568:2*/ var dn dense__ID[compiler_ssyntax__Node]
+		/*line lint/graph.ergo:1568:2*/ {
+			/*line lint/graph.ergo:1568:2*/ {
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1568.12:11:63*/ p0_inl1 := t.ids
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1568.12:11:63*/ _ = p0_inl1
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1568.12:11:68*/ p1_inl1 := int(t.extra[int(decls.at)+di])
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1568.12:11:50*/ dn = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:388:50")}
+				/*line syntax/view.ergo#ergo-inline-lint/graph.ergo@1568.12:11:50*/ goto inl0
 			}
 		}
-		/*line lint/graph.ergo:1565:2*/ inl0:
-		/*line lint/graph.ergo:1565:2*/ {
+		/*line lint/graph.ergo:1568:2*/ inl0:
+		/*line lint/graph.ergo:1568:2*/ {
 		}
-		/*line lint/graph.ergo:1566:2*/ if t.KindOf(dn) == uint8(2) {
-			/*line lint/graph.ergo:1567:3*/ var sp compiler_ssyntax__ImportSpec
-			/*line lint/graph.ergo:1567:3*/ {
-				/*line lint/graph.ergo:1567:32*/ p0_inl2 := t
-				/*line lint/graph.ergo:1567:62*/ p1_inl2 := t.ImportDeclOf(dn).Spec
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1567.13:469:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl2), "uint32", "readers.ergo:469:10")
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1567.13:470:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1567.13:471:1*/ a_inl2 := p0_inl2.a[int(i_inl2)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1567.13:472:1*/ b_inl2 := p0_inl2.b[int(i_inl2)]
-				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1567.13:473:1*/ sp = compiler_ssyntax__ImportSpec{NamePos: compiler_ssyntax__otok(tok_inl2), Name: p0_inl2.onid(a_inl2), Path: p0_inl2.nid(b_inl2)}
+		/*line lint/graph.ergo:1569:2*/ if t.KindOf(dn) == uint8(2) {
+			/*line lint/graph.ergo:1570:3*/ var sp compiler_ssyntax__ImportSpec
+			/*line lint/graph.ergo:1570:3*/ {
+				/*line lint/graph.ergo:1570:32*/ p0_inl2 := t
+				/*line lint/graph.ergo:1570:62*/ p1_inl2 := t.ImportDeclOf(dn).Spec
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1570.13:469:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl2), "uint32", "readers.ergo:469:10")
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1570.13:470:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1570.13:471:1*/ a_inl2 := p0_inl2.a[int(i_inl2)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1570.13:472:1*/ b_inl2 := p0_inl2.b[int(i_inl2)]
+				/*line syntax/readers.ergo#ergo-inline-lint/graph.ergo@1570.13:473:1*/ sp = compiler_ssyntax__ImportSpec{NamePos: compiler_ssyntax__otok(tok_inl2), Name: p0_inl2.onid(a_inl2), Path: p0_inl2.nid(b_inl2)}
 			}
-			/*line lint/graph.ergo:1568:3*/ var p_1 struct {
+			/*line lint/graph.ergo:1571:3*/ var p_1 struct {
 				F0 string
 				F1 bool
 			}
-			/*line lint/graph.ergo:1568:3*/ {
-				/*line lint/graph.ergo:1568:32*/ p0_inl3 := p
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1568.18:543:1*/ path_inl3 := strings__TrimRight(strings__TrimLeft(compiler_slint__NodeText(p0_inl3, sp.Path), "\"`"), "\"`")
-				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1568.18:546:1*/ p_1 = struct {
+			/*line lint/graph.ergo:1571:3*/ {
+				/*line lint/graph.ergo:1571:32*/ p0_inl3 := p
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1571.18:543:1*/ path_inl3 := strings__TrimRight(strings__TrimLeft(compiler_slint__NodeText(p0_inl3, sp.Path), "\"`"), "\"`")
+				/*line lint/graph.ergo#ergo-inline-lint/graph.ergo@1571.18:546:1*/ p_1 = struct {
 					F0 string
 					F1 bool
 				}{F0: path_inl3, F1: sp.NamePos >= 0 && p0_inl3.TokKind(sp.NamePos) == uint8(98)}
 			}
-			/*line lint/graph.ergo:1568:3*/ ip := p_1.F0
-			/*line lint/graph.ergo:1569:15*/ var alias string
-			/*line lint/graph.ergo:1569:15*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-			/*line lint/graph.ergo:1569:15*/ var n_2 option__None
-			/*line lint/graph.ergo:1569:15*/ {
-				/*line lint/graph.ergo:1569:37*/ p0_inl4 := sp.Name
-				/*line lint/graph.ergo:1569:21*/ if p0_inl4.n == uint32(0) {
-					/*line lint/graph.ergo:1569:21*/ {
-						/*line lint/graph.ergo:1569:21*/ n_2 = option__None{}
-						/*line lint/graph.ergo:1569:21*/ goto known1_1
+			/*line lint/graph.ergo:1571:3*/ ip := p_1.F0
+			/*line lint/graph.ergo:1572:15*/ var alias string
+			/*line lint/graph.ergo:1572:15*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+			/*line lint/graph.ergo:1572:15*/ var n_2 option__None
+			/*line lint/graph.ergo:1572:15*/ {
+				/*line lint/graph.ergo:1572:37*/ p0_inl4 := sp.Name
+				/*line lint/graph.ergo:1572:21*/ if p0_inl4.n == uint32(0) {
+					/*line lint/graph.ergo:1572:21*/ {
+						/*line lint/graph.ergo:1572:21*/ n_2 = option__None{}
+						/*line lint/graph.ergo:1572:21*/ goto known1_1
 					}
 				}
-				/*line lint/graph.ergo:1569:21*/ {
-					/*line lint/graph.ergo:1569:21*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl4.n - uint32(1)}}
-					/*line lint/graph.ergo:1569:21*/ goto known1_0
-				}
-			}
-			/*line lint/graph.ergo:1569:21*/ known1_0:
-			/*line lint/graph.ergo:1569:21*/ {
-				/*line lint/graph.ergo:1569:15*/ an := n_1.Value
-				/*line lint/graph.ergo:1571:4*/ {
-					/*line lint/graph.ergo:1571:13*/ p0_inl5 := p
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:101:1*/ src_inl5 := p0_inl5.SourceOf()
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:102:1*/ var at_inl5 int
-					/*line lint/graph.ergo:1571:4*/ {
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:102:25*/ p0_inl6 := p0_inl5
-						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1571.5>lint/index.ergo@102.11:61:48*/ at_inl5 = p0_inl6.Tree.posOf(p0_inl6.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:61:78"))
-					}
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:103:1*/ var end_inl5 int
-					/*line lint/graph.ergo:1571:4*/ {
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:103:26*/ p0_inl7 := p0_inl5
-						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1571.5>lint/index.ergo@103.12:63:48*/ end_inl5 = p0_inl7.Tree.endOf(p0_inl7.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:63:78"))
-					}
-					/*line lint/graph.ergo:1571:4*/ if at_inl5 < 0 || end_inl5 < at_inl5 || end_inl5 > len(src_inl5) {
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:105:2*/ alias = ""
-						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:105:2*/ goto inl5
-					}
-					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1571.5:107:1*/ alias = src_inl5[at_inl5:end_inl5]
-				}
-				/*line lint/graph.ergo:1571:4*/ inl5:
-				/*line lint/graph.ergo:1571:4*/ {
+				/*line lint/graph.ergo:1572:21*/ {
+					/*line lint/graph.ergo:1572:21*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl4.n - uint32(1)}}
+					/*line lint/graph.ergo:1572:21*/ goto known1_0
 				}
 			}
-			/*line lint/graph.ergo:1575:3*/ goto known1_end
-			/*line lint/graph.ergo:1575:3*/ known1_1:
-			/*line lint/graph.ergo:1575:3*/ {
-				/*line lint/graph.ergo:1569:15*/ _ = n_2
-				/*line lint/graph.ergo:1573:4*/ slash := strings__LastIndex(ip, "/")
-				/*line lint/graph.ergo:1575:3*/ if slash >= 0 {
-					/*line lint/graph.ergo:1574:20*/ alias = ip[slash+1 : len(ip)]
+			/*line lint/graph.ergo:1572:21*/ known1_0:
+			/*line lint/graph.ergo:1572:21*/ {
+				/*line lint/graph.ergo:1572:15*/ an := n_1.Value
+				/*line lint/graph.ergo:1574:4*/ {
+					/*line lint/graph.ergo:1574:13*/ p0_inl5 := p
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:101:1*/ src_inl5 := p0_inl5.SourceOf()
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:102:1*/ var at_inl5 int
+					/*line lint/graph.ergo:1574:4*/ {
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:102:25*/ p0_inl6 := p0_inl5
+						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1574.5>lint/index.ergo@102.11:61:48*/ at_inl5 = p0_inl6.Tree.posOf(p0_inl6.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:61:78"))
+					}
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:103:1*/ var end_inl5 int
+					/*line lint/graph.ergo:1574:4*/ {
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:103:26*/ p0_inl7 := p0_inl5
+						/*line syntax/access.ergo#ergo-inline-lint/graph.ergo@1574.5>lint/index.ergo@103.12:63:48*/ end_inl5 = p0_inl7.Tree.endOf(p0_inl7.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(an), "uint32", "access.ergo:63:78"))
+					}
+					/*line lint/graph.ergo:1574:4*/ if at_inl5 < 0 || end_inl5 < at_inl5 || end_inl5 > len(src_inl5) {
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:105:2*/ alias = ""
+						/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:105:2*/ goto inl5
+					}
+					/*line lint/index.ergo#ergo-inline-lint/graph.ergo@1574.5:107:1*/ alias = src_inl5[at_inl5:end_inl5]
+				}
+				/*line lint/graph.ergo:1574:4*/ inl5:
+				/*line lint/graph.ergo:1574:4*/ {
+				}
+			}
+			/*line lint/graph.ergo:1578:3*/ goto known1_end
+			/*line lint/graph.ergo:1578:3*/ known1_1:
+			/*line lint/graph.ergo:1578:3*/ {
+				/*line lint/graph.ergo:1572:15*/ _ = n_2
+				/*line lint/graph.ergo:1576:4*/ slash := strings__LastIndex(ip, "/")
+				/*line lint/graph.ergo:1578:3*/ if slash >= 0 {
+					/*line lint/graph.ergo:1577:20*/ alias = ip[slash+1 : len(ip)]
 				} else {
-					/*line lint/graph.ergo:1574:52*/ alias = ip
+					/*line lint/graph.ergo:1577:52*/ alias = ip
 				}
 			}
-			/*line lint/graph.ergo:1575:3*/ goto known1_end
-			/*line lint/graph.ergo:1575:3*/ known1_end:
-			/*line lint/graph.ergo:1575:3*/ {
+			/*line lint/graph.ergo:1578:3*/ goto known1_end
+			/*line lint/graph.ergo:1578:3*/ known1_end:
+			/*line lint/graph.ergo:1578:3*/ {
 			}
-			/*line lint/graph.ergo:1576:3*/ if alias == name {
-				/*line lint/graph.ergo:1577:4*/ return ip
+			/*line lint/graph.ergo:1579:3*/ if alias == name {
+				/*line lint/graph.ergo:1580:4*/ return ip
 			}
 		}
 	}
-	/*line lint/graph.ergo:1581:1*/ return name
+	/*line lint/graph.ergo:1584:1*/ return name
 }
 
-//line lint/graph.ergo:1562
+//line lint/graph.ergo:1565
 
 //line lint/duplicates.ergo:113:1
 func (u compiler_slint__UnitInput) CopiesOf(env *ergo__Env) compiler_slint__Copies {
