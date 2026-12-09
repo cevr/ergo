@@ -1540,6 +1540,8 @@ math ElementaryIsNearGo	none
 math FMAIsTheSameInSoftware	none
 rpc TagOfAgreesWithGo	none
 json AppendFloatAgreesWithGo	none
+json WordSkipAgreesWithByteSkip	none
+json WordSkipReducesLoopIterations	none
 strconv FormatFloatAgreesAtTheEdges	none
 strconv FormatFloatAgreesOnDrawnFloats	none
 strconv FormatFloatAgreesWithGo	none
