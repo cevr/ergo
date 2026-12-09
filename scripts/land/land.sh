@@ -15,6 +15,13 @@
 #                                            land the heads (log: $LAND_LOG_DIR/gG.log); the mode is
 #                                            read from the candidate's diff unless stated: a head
 #                                            that changes an input of the linked compiler is a bump
+#   land.sh preflight --group G [--lane DIR] [--mode ordinary|bump] --head BRANCH=HASH...
+#                 [--done-for BRANCH CMD]... [--verify CMD]... [--verify-for BRANCH CMD]...
+#                                            run the group's landing steps without claiming
+#                                            it: the trial merge in a scratch lane, the
+#                                            derived files, bin/ergo, the check ratchet,
+#                                            the Light verify and each Done; no lease and
+#                                            no ref moved, and the lane is kept on a red
 #   land.sh derived [PATH...]                print the derived set's globs (no PATHs), or exit 0
 #                                            only when every PATH is in it; one truth the
 #                                            pre-flight and merge scripts query, never copy
@@ -151,6 +158,13 @@ setup() {
   CURRENT_OWNER=
   FAILED_OWNER=
   ACTIVE_VF=
+  PREFLIGHT=
+  PF_REDS=0
+  PF_FAILS=
+  PF_STEP=
+  PF_LANE=
+  PF_DONES=
+  PF_DONE_FILE=
   merge_drivers
 }
 
@@ -386,12 +400,13 @@ precheck_drop_bad() {
   [ "$held" -eq 0 ]
 }
 
-# batch_tree prints the tree the landing would test: main ($1) with each
-# head of $2 ("BRANCH HASH SIDE" lines) merged in order, a conflict in
-# derived files alone resolved by one coherent side of each whole file (the
-# branch's, "ours", or the head's, "theirs"). Each step is a trial merge
-# (git merge-tree) on a commit object that no ref names; nothing is checked
-# out.
+# batch_tree prints the commit of the tree the landing would test: main
+# ($1) with each head of $2 ("BRANCH HASH SIDE" lines) merged in order, a
+# conflict in derived files alone resolved by one coherent side of each
+# whole file (the branch's, "ours", or the head's, "theirs"). A conflict in
+# source files is refused, as the pre-check holds that head. Each step is a
+# trial merge (git merge-tree) on a commit object that no ref names; nothing
+# is checked out.
 batch_tree() {
   bt_c=$1
   bt_t=$(git -C "$HUB" rev-parse --verify --quiet "$1^{tree}") || return 2
@@ -404,12 +419,14 @@ batch_tree() {
     bt_t=$(printf '%s\n' "$bt_out" | head -n 1)
     if [ "$bt_r" = 1 ]; then
       bt_files=$(printf '%s\n' "$bt_out" | sed 1d | sort -u)
+      bt_src=$(sources "$bt_files")
+      [ -z "$bt_src" ] || { echo "CONFLICT in source: $bt_src" >&2; return 2; }
       bt_t=$(side_tree "$bt_t" "$bt_side" "$bt_files") || return 2
     fi
     bt_c=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
       git -C "$HUB" commit-tree "$bt_t" -p "$bt_c" -p "$bt_h" -m "land: pre-check trial merge of $bt_b") || return 2
   done <"$2"
-  echo "$bt_t"
+  echo "$bt_c"
 }
 
 # source_counts runs, on the batch's trial merge commit ($2), every check
@@ -626,6 +643,7 @@ sset() {
 
 # mark records the step reached; the dry run's kill point is here.
 mark() {
+  [ -z "$PREFLIGHT" ] || return 0
   sset step "$1"
   if [ -n "$KILL_AT" ] && [ "$KILL_AT" = "$1" ]; then
     echo "KILLED at $1 (LAND_KILL_AT)"
@@ -700,6 +718,7 @@ bounded() {
 
 step() {
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  PF_STEP=$*
   echo "== $*"
   "$@"
   r=$?
@@ -898,6 +917,7 @@ lander_agree() {
 # commands and nb2agree, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
 light_verify() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the Light verify"
   lv_vf=${ACTIVE_VF:-$VF}
   n=$(grep -c . "$lv_vf" || true)
   echo "== LIGHT VERIFY ($n)"
@@ -915,10 +935,25 @@ light_verify() {
   return 1
 }
 
+# pf_red records a failed step or Done of a pre-flight and keeps going:
+# every step and every Done after it still runs, the trial lane stays
+# untouched on disk, and the summary names each red with its branch.
+pf_red() {
+  PF_REDS=$((PF_REDS + 1))
+  PF_FAILS="$PF_FAILS  exit $1: $2${3:+ ($3)}$NL"
+  echo "PREFLIGHT RED${3:+ ($3)}: exit $1: $2"
+}
+
 # failed ends a landing that stopped. Before the hub and origin moved:
 # the lane is cleaned and the lease ended at main. After: the state stays
-# for resume, which finishes it.
+# for resume, which finishes it. In a pre-flight it only records the red:
+# nothing is cleaned, leased or ended.
 failed() {
+  if [ -n "$PREFLIGHT" ]; then
+    pf_red "$1" "${PF_STEP:-step}" "g$G"
+    STEP_FAILED=0
+    return 0
+  fi
   if [ "$DROP_RETRY" = 1 ]; then
     STEP_FAILED=$1
     return "$1"
@@ -1092,6 +1127,7 @@ ratchet_check() {
 # per-(code, kind) count rising above the candidate's pre-regeneration file)
 # fails the landing with the text in the log.
 ratchet_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the check ratchet"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$(ratchet_inputs | xargs git diff --name-only "$P" HEAD -- | head -n 3 | tr '\n' ' ')
   if [ -z "$ch" ]; then
@@ -1139,6 +1175,7 @@ prebuilt_inputs() {
 # candidate when its inputs at main and the candidate, or the file itself,
 # differ; a host that cannot (LAND_PREBUILT=check) fails the landing then.
 prebuilt_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the prebuilt runtime"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$({ prebuilt_inputs "$P"; prebuilt_inputs HEAD; echo compiler/nativert/prebuilt_linux_amd64.ergo; } |
     sort -u | xargs git diff --name-only "$P" HEAD -- | tr '\n' ' ')
@@ -1189,7 +1226,7 @@ changed_for() {
 # out. Sets MODE_DERIVED and, for a bump, MODE_FILES (the first three changed
 # inputs), and fails when the input list cannot be computed.
 derive_mode() {
-  dm_bin=$STATE_DIR/land-mode.changed
+  dm_bin=$STATE_DIR/land-mode-g$G.changed
   dm_build=$( (cd "$HUB" && go build -o "$dm_bin" ./scripts/land/changed) 2>&1 )
   dm_r=$?
   if [ "$dm_r" != 0 ]; then
@@ -1218,6 +1255,7 @@ derive_mode() {
 
 # bodies_make runs exportgen and update-bodies.sh when bodies' closure changed.
 bodies_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the runtime body table"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   BODIES_CHANGED=0
   ch=$(changed_for bodies)
@@ -1243,6 +1281,7 @@ bodies_make() {
 
 # stdsnap_make runs stdlaws and -update-std-snapshot when stdsnap's closure changed.
 stdsnap_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the std snapshot"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   STDSNAP_CHANGED=0
   ch=$(changed_for stdsnap)
@@ -1268,6 +1307,7 @@ stdsnap_make() {
 
 # dodfloor_make runs dodfloor -check when dodfloor's closure changed.
 dodfloor_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the DoD floor"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$(changed_for dodfloor)
   r=$?
@@ -1363,6 +1403,7 @@ surfaces_tool() {
 # composed with a head that adds a surface (or a contract head beside the
 # generated files) lands a stale generated folder.
 surfaces_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the generated surfaces"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   sa_list=$STATE_DIR/g$G.surfaces.list
   if ! surfaces_affected >"$sa_list"; then
@@ -1552,6 +1593,8 @@ parse_heads() {
   MODE=
   DROP_BAD=0
   WRITE_TRIAL=0
+  PF_LANE=
+  PF_DONES=
   while [ "$#" -gt 0 ]; do
     case $1 in
       --write-trial) WRITE_TRIAL=1; shift ;;
@@ -1578,6 +1621,14 @@ parse_heads() {
         VERIFY_OWNERS="$VERIFY_OWNERS$2$NL"
         shift 3
         ;;
+      --done-for)
+        [ "$#" -ge 3 ] || fail '--done-for needs BRANCH CMD'
+        case $2 in '' | *" "* | *"$NL"*) fail "not a branch name: $2" ;; esac
+        case $3 in *"$NL"*) fail 'a --done-for command is one line' ;; esac
+        PF_DONES="$PF_DONES$2$TAB$3$NL"
+        shift 3
+        ;;
+      --lane) [ "$#" -ge 2 ] || fail '--lane needs a directory'; PF_LANE=$2; shift 2 ;;
       --drop-bad) DROP_BAD=1; shift ;;
       --group) [ "$#" -ge 2 ] || fail '--group needs a name'; G=$2; shift 2 ;;
       --mode) [ "$#" -ge 2 ] || fail '--mode needs ordinary or bump'; MODE=$2; shift 2 ;;
@@ -1594,8 +1645,125 @@ parse_heads() {
   fi
 }
 
+# preflight_usage prints what 'land.sh preflight' does and how to call it.
+preflight_usage() {
+  printf '%s\n' \
+    'land.sh preflight --group G [--lane DIR] [--mode ordinary|bump] --head BRANCH=HASH...' \
+    '                 [--done-for BRANCH CMD]... [--verify CMD]... [--verify-for BRANCH CMD]...' \
+    '' \
+    'Run the landing steps of group G without claiming it: the trial merge of the heads' \
+    'on the hub main in a scratch lane, the candidate steps (the derived members, bin/ergo,' \
+    'the check ratchet), the Light verify, and each --done-for command in that lane with' \
+    'LANE exported and VERIFY_STOP=0. Every step and every Done runs even after a red, and' \
+    'the summary names each one. It claims no group, opens no lease, pushes nothing and' \
+    'moves no hub, origin or base ref; on a red the trial lane is kept for attribution.' \
+    "--lane is the scratch checkout (default: $STATE_DIR/preflight-g<G>)."
+}
+
+# need_preflight checks what a pre-flight uses: the hub, and the dry run's
+# bounds when it is one. It asks for neither a ledger store nor the base.
+need_preflight() {
+  [ -d "$HUB/.git" ] || fail "no hub at $HUB"
+  dry_guard
+}
+
+# preflight_lock holds a pre-flight's own lock, never the landing's
+# run.lock, so a pre-flight for another group can run beside the landing.
+preflight_lock() {
+  mkdir -p "$STATE_DIR" "$LOGS" || fail "cannot make $STATE_DIR or $LOGS"
+  exec 8>"$STATE_DIR/preflight-g$G.lock"
+  flock -n 8 || fail "a pre-flight for g$G is running (preflight-g$G.lock is held)"
+}
+
+# preflight_lane makes or updates the scratch checkout at the trial merge
+# $1. It never deletes one: a tree kept from a red pre-flight is refused
+# until the owner has read it, or until --lane names another.
+preflight_lane() {
+  if [ -e "$LANE" ]; then
+    [ -d "$LANE/.git" ] || fail "the trial lane $LANE is not a git checkout"
+    [ -z "$(git -C "$LANE" status --porcelain)" ] ||
+      fail "the trial lane $LANE holds a kept tree (a red pre-flight?); read it, then remove it or pass --lane"
+  else
+    mkdir -p "$(dirname "$LANE")" || fail "cannot make $(dirname "$LANE")"
+    git clone -q --shared --no-checkout "$HUB" "$LANE" || fail "cannot make the trial lane $LANE"
+  fi
+  git -C "$LANE" checkout -q --detach "$1" || fail "cannot check out the trial $1 in $LANE"
+}
+
+# preflight_dones runs each --done-for command in the trial lane, with LANE
+# exported and VERIFY_STOP=0, and never stops at a red: one Done that fails
+# hides no Done after it.
+preflight_dones() {
+  [ -n "$PF_DONES" ] || return 0
+  printf '%s' "$PF_DONES" >"$PF_DONE_FILE" || fail "cannot write $PF_DONE_FILE"
+  while IFS="$TAB" read -r pd_b pd_c; do
+    [ -n "$pd_b" ] || continue
+    echo "== done-for $pd_b: $pd_c"
+    ( cd "$LANE" && export LANE="$LANE" VERIFY_STOP=0 && bounded timeout "$VERIFY_TIMEOUT" sh -c "$pd_c" </dev/null )
+    pd_r=$?
+    echo "exit $pd_r $(now)"
+    [ "$pd_r" = 0 ] || pf_red "$pd_r" "--done-for $pd_b: $pd_c" "$pd_b"
+  done <"$PF_DONE_FILE"
+}
+
+# do_preflight runs the landing's own steps on the trial lane without
+# claiming the group: run_candidate (whose every red is recorded, never
+# fatal), the regeneration commit a landing would make, then each Done.
+# It ends with the summary and a red exit, and leaves the lane as it is.
+do_preflight() {
+  cd "$LANE" || fail "no trial lane at $LANE"
+  export GOMAXPROCS="$PROCS" GOTOOLCHAIN=local ERGO_FALLBACK=off
+  unset GOMEMLIMIT
+  PREFLIGHT=1
+  run_candidate
+  git add -A && git commit -q -m "chore: regenerate (pre-flight g$G)" || true
+  preflight_dones
+  if [ "$PF_REDS" -ne 0 ]; then
+    echo "PREFLIGHT RED: $PF_REDS red(s):"
+    printf '%s' "$PF_FAILS"
+    echo "PREFLIGHT RED: the trial lane is kept at $LANE for attribution"
+    return 1
+  fi
+  echo "PREFLIGHT OK $TRIAL (trial lane $LANE)"
+}
+
+cmd_preflight() {
+  case ${1:-} in --help | -h) preflight_usage; return 0 ;; esac
+  parse_heads "$@"
+  [ "$DROP_BAD" = 0 ] || fail '--drop-bad is a run option, not a pre-flight one'
+  [ "$WRITE_TRIAL" = 0 ] || fail '--write-trial is a precheck option'
+  case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
+  case $MODE in '' | ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
+  LANE=${PF_LANE:-$STATE_DIR/preflight-g$G}
+  case $LANE in /*) ;; *) fail "--lane is an absolute path: $LANE" ;; esac
+  need_preflight
+  preflight_lock
+  P=$(hub_main) || fail 'the hub has no main'
+  HF=$STATE_DIR/preflight-g$G.heads
+  VF=$STATE_DIR/preflight-g$G.verify
+  printf '%s' "$HEADS" | awk '{ print $1, $2, "ours" }' >"$HF" || fail "cannot write $HF"
+  TRIAL=$(batch_tree "$P" "$HF") || fail "the trial merge of main $P and the heads failed"
+  derive_mode "$P" "$HF" || fail 'cannot derive the mode from the trial tree'
+  case $MODE in
+    '') MODE=$MODE_DERIVED ;;
+    ordinary)
+      [ "$MODE_DERIVED" = ordinary ] ||
+        fail "MODE: bump needed: $MODE_FILES (a head changes an input of the linked compiler; leave --mode out, or state bump)" ;;
+  esac
+  if [ "$MODE" = bump ] && [ "$MODE_DERIVED" = ordinary ]; then
+    echo 'MODE: bump stated, ordinary would do'
+  fi
+  printf '%s' "$VERIFY" >"$VF" || fail "cannot write $VF"
+  ACTIVE_HF=$HF
+  ACTIVE_VF=$STATE_DIR/preflight-g$G.active.verify
+  PF_DONE_FILE=$STATE_DIR/preflight-g$G.dones
+  preflight_lane "$TRIAL"
+  do_preflight
+}
+
 cmd_precheck() {
   parse_heads "$@"
+  [ -z "$PF_LANE$PF_DONES" ] || fail '--lane and --done-for are preflight options'
   tmp=$(mktemp) || fail 'mktemp'
   printf '%s' "$HEADS" >"$tmp.in"
   precheck "$tmp.in" "$tmp"
@@ -1611,6 +1779,7 @@ cmd_precheck() {
 
 cmd_run() {
   parse_heads "$@"
+  [ -z "$PF_LANE$PF_DONES" ] || fail '--lane and --done-for are preflight options'
   case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
   case $MODE in '' | ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
   need
@@ -1772,13 +1941,14 @@ main() {
   [ "$#" -gt 0 ] && shift
   case $command in
     precheck) cmd_precheck "$@" ;;
+    preflight) cmd_preflight "$@" ;;
     derived) cmd_derived "$@" ;;
     run) cmd_run "$@" ;;
     status) cmd_status ;;
     resume) cmd_resume ;;
     abandon) cmd_abandon ;;
     observe) cmd_observe "$@" ;;
-    *) sed -n '2,24p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,31p' "$0" >&2; exit 2 ;;
   esac
 }
 

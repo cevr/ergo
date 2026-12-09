@@ -174,6 +174,21 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "34"
+    ],
+    "dry-35": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "35"
+    ],
+    "dry-36": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "36"
+    ],
+    "dry-37": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "37"
     ]
   },
   "mutants": [
@@ -1018,6 +1033,61 @@
       "rule": "A landing writes every generated folder the group's diff affects again from the merged contract after bin/ergo is built, or a head touching a contract lands a sibling head's stale generated file.",
       "killers": [
         "command:dry-34"
+      ]
+    },
+    {
+      "name": "land-preflight-takes-lease",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (Landing 497 and 500 burnt their group numbers on steps an external pre-flight chain never ran)",
+      "file": "scripts/land/land.sh",
+      "from": "  PREFLIGHT=1\n  run_candidate\n",
+      "to": "  PREFLIGHT=1\n  lease_begin 1 >/dev/null\n  run_candidate\n",
+      "rule": "A pre-flight claims no group and opens no lease: it runs the landing's own steps without a lease_begin.",
+      "killers": [
+        "command:dry-35"
+      ]
+    },
+    {
+      "name": "land-preflight-cleans-the-lane-on-red",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (a red pre-flight must leave its trial tree for attribution)",
+      "file": "scripts/land/land.sh",
+      "from": "    echo \"PREFLIGHT RED: the trial lane is kept at $LANE for attribution\"\n",
+      "to": "    clean_lane\n    echo \"PREFLIGHT RED: the trial lane is kept at $LANE for attribution\"\n",
+      "rule": "A red pre-flight keeps its trial lane untouched on disk: nothing cleans or resets it.",
+      "killers": [
+        "command:dry-36"
+      ]
+    },
+    {
+      "name": "land-preflight-done-hides-the-rest",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (the model chain ran 24 Dones in a loop; one red hid none)",
+      "file": "scripts/land/land.sh",
+      "from": "    [ \"$pd_r\" = 0 ] || pf_red \"$pd_r\" \"--done-for $pd_b: $pd_c\" \"$pd_b\"\n",
+      "to": "    [ \"$pd_r\" = 0 ] || { pf_red \"$pd_r\" \"--done-for $pd_b: $pd_c\" \"$pd_b\"; break; }\n",
+      "rule": "One failed Done hides none after it: every --done-for command runs with LANE and VERIFY_STOP=0 exported, and the summary names each red with its branch.",
+      "killers": [
+        "command:dry-36"
+      ]
+    },
+    {
+      "name": "land-preflight-dones-before-the-steps",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (a Done at the merged tree must see the regeneration commit a landing would make)",
+      "file": "scripts/land/land.sh",
+      "from": "  run_candidate\n  git add -A && git commit -q -m \"chore: regenerate (pre-flight g$G)\" || true\n  preflight_dones\n",
+      "to": "  preflight_dones\n  run_candidate\n  git add -A && git commit -q -m \"chore: regenerate (pre-flight g$G)\" || true\n",
+      "rule": "The pre-flight's Dones run on the tree a landing would commit, after the candidate steps and the check ratchet.",
+      "killers": [
+        "command:dry-37"
+      ]
+    },
+    {
+      "name": "land-preflight-runs-in-the-hub",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (the pre-flight steps and Dones must run on the trial tree, never the hub)",
+      "file": "scripts/land/land.sh",
+      "from": "  cd \"$LANE\" || fail \"no trial lane at $LANE\"\n",
+      "to": "  cd \"$HUB\" || fail \"no trial lane at $LANE\"\n",
+      "rule": "A pre-flight runs the candidate's steps and every Done in its trial lane, never in the hub's checkout.",
+      "killers": [
+        "command:dry-35"
       ]
     }
   ]

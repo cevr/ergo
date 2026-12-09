@@ -128,6 +128,16 @@
 #      with the surface written again from the merged contract (a stand-in names
 #      itself), land.sh derived knows a generated folder and its marker, and a
 #      group touching no module that holds a marker writes none
+#  35  preflight: the group's trial merge, candidate steps, Light verify and
+#      Done run in a scratch lane and claim nothing: no lease, no landing log
+#      or state, and origin, hub and base stay where they were
+#  36  preflight keeps going and keeps its lane on a red: a Done that fails
+#      hides no Done after it (each runs in the lane with LANE and
+#      VERIFY_STOP=0 exported), the summary names its branch, and the lane's
+#      written file survives for attribution; nothing claims or moves a ref
+#  37  preflight runs the check ratchet on the trial tree: a head that changes
+#      what it reads gets the ratchet's command run in the lane before the
+#      Dones, the file it writes is in the trial lane and never in the hub
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -143,7 +153,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1466,9 +1476,81 @@ case34() {
   report 34 ok "a contract head beside a head touching its generated surface lands a folder written again ($n from the stand-in), land.sh derived knows a generated folder by its marker, and a group touching none writes none"
 }
 
+case35() {
+  before=$(three)
+  lane=$T/logs/preflight-gg35
+  h=$(mkhead dry-35 "$(main_of)" docs/dry-35.md 'dry 35') || { report 35 fail 'mkhead'; return; }
+  out=$(sh "$LAND" preflight --group g35 --mode ordinary --head "dry-35=$h" \
+    --done-for dry-35 "test \"\$LANE\" = \"$lane\" && test -f docs/dry-35.md && touch \"\$LAND_DRY_ROOT/pf35-done\"" \
+    --verify 'test -f docs/dry-35.md && touch "$LAND_DRY_ROOT/pf35-verify"' 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 35 fail "exit $r: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^PREFLIGHT OK ' || { report 35 fail "no PREFLIGHT OK: $out"; return; }
+  [ -f "$T/pf35-verify" ] || { report 35 fail 'the --verify line did not run'; return; }
+  [ -f "$T/pf35-done" ] || { report 35 fail 'the Done did not run in the trial lane with LANE set'; return; }
+  [ "$(three)" = "$before" ] || { report 35 fail "origin, hub or base moved: $before -> $(three)"; return; }
+  ! lease_open || { report 35 fail 'the pre-flight claimed the landing lease'; return; }
+  [ ! -e "$T/logs/gg35.log" ] && [ ! -e "$T/logs/landing.state" ] ||
+    { report 35 fail 'the pre-flight wrote a landing log or state'; return; }
+  [ -d "$lane/.git" ] || { report 35 fail 'no trial lane was made'; return; }
+  [ "$(git -C "$lane" show HEAD:docs/dry-35.md 2>/dev/null)" = 'dry 35' ] ||
+    { report 35 fail 'the trial lane is not the merged tree'; return; }
+  git -C "$T/hub" merge-base --is-ancestor "$h" "$(git -C "$lane" rev-parse HEAD)" ||
+    { report 35 fail 'the trial commit does not hold the head'; return; }
+  report 35 ok "pre-flight g35 ran the trial merge, the verify and the Done in lane $lane; no lease, no hub/origin ref moved"
+}
+
+case36() {
+  before=$(three)
+  lane=$T/logs/preflight-gg36
+  a=$(mkhead dry-36-a "$(main_of)" docs/dry-36-a.md 'a') || { report 36 fail 'mkhead a'; return; }
+  b=$(mkhead dry-36-b "$(main_of)" docs/dry-36-b.md 'b') || { report 36 fail 'mkhead b'; return; }
+  out=$(sh "$LAND" preflight --group g36 --mode ordinary --head "dry-36-a=$a" --head "dry-36-b=$b" \
+    --done-for dry-36-a "test \"\$VERIFY_STOP\" = 0 && test \"\$LANE\" = \"$lane\" && touch \"\$LAND_DRY_ROOT/pf36-a\"" \
+    --done-for dry-36-b 'echo dry-36-b-red; exit 3' \
+    --done-for dry-36-c "test \"\$VERIFY_STOP\" = 0 && test \"\$LANE\" = \"$lane\" && test -f docs/dry-36-b.md && touch \"\$LANE/kept-36\" && touch \"\$LAND_DRY_ROOT/pf36-c\"" 2>&1)
+  r=$?
+  [ "$r" != 0 ] || { report 36 fail "a red Done exited 0: $out"; return; }
+  [ -f "$T/pf36-a" ] && [ -f "$T/pf36-c" ] || { report 36 fail 'a failed Done hid the Dones after it'; return; }
+  [ -f "$lane/kept-36" ] || { report 36 fail 'the trial lane was not kept on red'; return; }
+  printf '%s\n' "$out" | grep -q '^PREFLIGHT RED (dry-36-b): exit 3: --done-for dry-36-b: echo dry-36-b-red; exit 3$' ||
+    { report 36 fail "the summary does not name the red Done and its branch"; return; }
+  printf '%s\n' "$out" | grep -q '^PREFLIGHT RED: the trial lane is kept at ' ||
+    { report 36 fail 'no kept-lane line'; return; }
+  printf '%s\n' "$out" | grep -q '^  exit 3: --done-for dry-36-b: echo dry-36-b-red; exit 3 (dry-36-b)$' ||
+    { report 36 fail 'the summary list lacks the red Done and its branch'; return; }
+  [ "$(three)" = "$before" ] || { report 36 fail "origin, hub or base moved: $before -> $(three)"; return; }
+  ! lease_open || { report 36 fail 'the pre-flight claimed the lease'; return; }
+  report 36 ok "one red Done (dry-36-b) hid none after it; each ran in the lane with LANE and VERIFY_STOP=0; the lane is kept on red; nothing claimed or moved"
+}
+
+case37() {
+  before=$(three)
+  lane=$T/logs/preflight-gg37
+  sites=internal/selfhostcheck/testdata/check_agree.sites
+  rat='echo dry-37-seam; echo dry-37-regenerated >internal/selfhostcheck/testdata/check_agree.sites'
+  h=$(mkhead dry-37 "$(main_of)" std/dry37/dry37.ergo 'func Dry37() Int { 37 }') || { report 37 fail 'mkhead'; return; }
+  out=$(LAND_RATCHET="$rat" sh "$LAND" preflight --group g37 --mode ordinary --head "dry-37=$h" \
+    --done-for dry-37 "grep -q dry-37-regenerated $sites" 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 37 fail "exit $r: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^-- the check ratchet: inputs changed' || { report 37 fail "the ratchet did not run: $out"; return; }
+  a=$(printf '%s\n' "$out" | grep -n '^dry-37-seam$' | head -n 1 | cut -d: -f1)
+  d=$(printf '%s\n' "$out" | grep -n '^== done-for dry-37: ' | head -n 1 | cut -d: -f1)
+  [ -n "$a" ] && [ -n "$d" ] && [ "$a" -lt "$d" ] ||
+    { report 37 fail "the ratchet did not run before the Done (ratchet line $a, Done line $d)"; return; }
+  [ "$(git -C "$lane" show HEAD:$sites 2>/dev/null)" = dry-37-regenerated ] ||
+    { report 37 fail 'the regenerated sites file is not in the trial lane'; return; }
+  [ "$(git -C "$T/hub" show HEAD:$sites)" != dry-37-regenerated ] ||
+    { report 37 fail 'the hub holds the regenerated sites file'; return; }
+  [ -z "$(git -C "$T/hub" status --porcelain)" ] || { report 37 fail 'the hub is dirty'; return; }
+  lane_clean || { report 37 fail 'the trial lane is dirty after the pre-flight'; return; }
+  report 37 ok "pre-flight ran the check ratchet on the trial tree before the Done; the file it wrote is in the kept lane, never in the hub"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
