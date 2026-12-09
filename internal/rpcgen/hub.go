@@ -50,7 +50,8 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 	}
 	pkgName := lastElem(path)
 	imp := NewImports()
-	imp.AddFixedMap(map[string]string{"json": "json", "jsonschema": "jsonschema", "rpc": "rpc", "scope": "scope", "sync": "sync"})
+	imp.AddFixedMap(map[string]string{"json": "json", "rpc": "rpc", "scope": "scope", "sync": "sync"})
+	imp.AddFixed("jsonschema", "jsonschema")
 	imp.SetContractPkg(pkg)
 	imp.SetContract(path, pkgName)
 	g := &hubGen{pkg: pkg, path: path, op: opName, imp: imp}
