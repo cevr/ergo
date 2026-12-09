@@ -691,16 +691,28 @@ func isPkgValue(o Object) bool {
 	return false
 }
 
-func (c *checker) importSpec(fi *fileInfo, spec *syntax.ImportSpec) {
-	// A decided import path is one unquoted token (grammar.md, Lexical 6).
+// ergoImportTarget reports whether spec is an Ergo package import (plain or
+// named, never `import go` or an undecided form) and returns its unquoted
+// path. Both importSpec and test closure walks share it so they apply the
+// same rule.
+func ergoImportTarget(spec *syntax.ImportSpec) (string, bool, error) {
 	path := spec.Path.Value
 	if spec.Path.Kind != syntax.PATH {
 		p, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
-			c.errorf(spec.Path, CodeType, "malformed import path %s", spec.Path.Value)
-			return
+			return "", false, err
 		}
 		path = p
+	}
+	return path, spec.Kind == syntax.ImportPlain || spec.Kind == syntax.ImportNamed, nil
+}
+
+func (c *checker) importSpec(fi *fileInfo, spec *syntax.ImportSpec) {
+	// A decided import path is one unquoted token (grammar.md, Lexical 6).
+	path, isErgo, err := ergoImportTarget(spec)
+	if err != nil {
+		c.errorf(spec.Path, CodeType, "malformed import path %s", spec.Path.Value)
+		return
 	}
 	if spec.Kind == syntax.ImportGo {
 		// Go's rule for an import path, before any name is read from it
@@ -739,12 +751,11 @@ func (c *checker) importSpec(fi *fileInfo, spec *syntax.ImportSpec) {
 			return
 		}
 	}
-	switch spec.Kind {
-	case syntax.ImportPlain, syntax.ImportNamed:
-	case syntax.ImportGo:
-		c.importGo(fi, spec, path)
-		return
-	default:
+	if !isErgo {
+		if spec.Kind == syntax.ImportGo {
+			c.importGo(fi, spec, path)
+			return
+		}
 		c.undecided(spec.Path, "this import form")
 		return
 	}

@@ -2,7 +2,6 @@ package check
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/cevr/ergo/internal/stage0/stdlib"
@@ -90,7 +89,13 @@ func stdClosure(t *testing.T, root string) []string {
 			for _, d := range f.Decls {
 				if id, ok := d.(*syntax.ImportDecl); ok {
 					for _, s := range id.Specs {
-						visit(strings.Trim(s.Path.Value, "\"`"))
+						impPath, isErgo, err := ergoImportTarget(s)
+						if err != nil {
+							t.Fatalf("std package %s has malformed import %s: %v", p, s.Path.Value, err)
+						}
+						if isErgo {
+							visit(impPath)
+						}
 					}
 				}
 			}
