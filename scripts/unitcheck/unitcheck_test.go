@@ -606,3 +606,48 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// TestUnitFileNamesItsClassAsClassOrCls is the law over the one class field:
+// a unit loads its class from "class" (today's files) or "cls" (the older
+// files), a unit with neither loads with no class, a unit carrying both is
+// refused, and any other unknown key is still refused.
+func TestUnitFileNamesItsClassAsClassOrCls(t *testing.T) {
+	tests := []struct {
+		name string
+		kv   []any
+		want string
+		// wantErr holds the substrings the refusal must name.
+		wantErr []string
+	}{
+		{name: "class", kv: []any{"class", "hard"}, want: "hard"},
+		{name: "cls", kv: []any{"cls", "soft"}, want: "soft"},
+		{name: "neither", want: ""},
+		{name: "both", kv: []any{"class", "hard", "cls", "soft"},
+			wantErr: []string{"unit U", `"class"`, `"cls"`}},
+		{name: "another unknown key", kv: []any{"klass", "hard"},
+			wantErr: []string{"unit U", `unknown key "klass"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := with(baseUnit("U", "base"), tt.kv...)
+			got, err := loadUnit(unitsFile(t, u), "U")
+			if len(tt.wantErr) > 0 {
+				if err == nil {
+					t.Fatalf("loadUnit accepted a unit that must be refused")
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("refusal %q does not name %s", err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("loadUnit: %v", err)
+			}
+			if got.class() != tt.want {
+				t.Fatalf("class = %q, want %q", got.class(), tt.want)
+			}
+		})
+	}
+}
