@@ -1,0 +1,170 @@
+import maps
+import sync
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/source
+
+// PutBlob stores data as a Git blob and returns its id.
+func PutBlob(s Store, data []byte) oid.OID fails source.TooLarge | source.StoreFailed {
+	if s.policy.MaxBlobBytes > 0 && data.Len() > s.policy.MaxBlobBytes {
+		return source.TooLarge{Size: data.Len(), Max: s.policy.MaxBlobBytes}
+	}
+	s.objects.Install(oid.Blob, data) catch {
+	case pack.Collision as e:
+		return source.StoreFailed{Why: "blob collides: " + e.Digest}
+	case pack.IOFailed as e:
+		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+	}
+}
+
+// Append records a changeset on parents and returns its id: the Git commit id
+// of its root tree, parents and meta.
+func Append(s Store, parents []source.ChangeID, changes []source.FileChange, meta source.Meta) source.ChangeID fails source.UnknownParent | source.MissingBlob | source.PathClash | source.Invalid | source.Denied | source.StoreFailed {
+	try checkMeta(meta)
+	for i, c in changes {
+		try checkPath(pathOf(c))
+		for j in 0..i {
+			if clash(pathOf(changes[j]), pathOf(c)) {
+				return source.PathClash{Path: pathOf(c), Other: pathOf(changes[j])}
+			}
+		}
+	}
+	let mut parentOIDs = []oid.OID{}
+	for p in parents {
+		let oid = changeOID(s, p) catch {
+		case source.Unknown:
+			return source.UnknownParent{ID: p}
+		}
+		let _ = commitAt(s, oid) catch {
+		case source.Unknown:
+			return source.UnknownParent{ID: p}
+		case source.StoreFailed as e:
+			return e
+		}
+		parentOIDs = parentOIDs.Append(oid)
+	}
+	for c in changes {
+		match c {
+		case source.Put as p:
+			if !s.objects.Contains(p.Blob) {
+				return source.MissingBlob{Path: p.Path, Blob: p.Blob}
+			}
+		case source.Delete:
+		}
+	}
+	let base = if parents.Len() == 0 {
+		Map[string, file]{}
+	} else {
+		let parent = commitAt(s, parentOIDs[0]) catch {
+		case source.Unknown:
+			return source.UnknownParent{ID: parents[0]}
+		case source.StoreFailed as e:
+			return e
+		}
+		try filesAt(s, parent.Tree)
+	}
+	let files = apply(base, changes)
+	let root = try writeTree(s, files, "")
+	let n = nextAppend(s)
+	let data = commitBytes(root, parents, meta)
+	let id = s.objects.Install(oid.Commit, data) catch {
+	case pack.Collision as e:
+		return source.StoreFailed{Why: "change \(n) collides: " + e.Digest}
+	case pack.IOFailed as e:
+		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+	}
+	source.ChangeID(oid.Hex(id))
+}
+
+// Get returns the stored changeset id, its changes computed against its first
+// parent as Diff computes them.
+func Get(s Store, id source.ChangeID) source.Changeset fails source.Unknown | source.StoreFailed {
+	let at = try changeOID(s, id)
+	let c = try commitAt(s, at)
+	let mut changes = []source.FileChange{}
+	if c.Parents.Len() == 0 {
+		changes = diffFiles(Map[string, file]{}, try filesAt(s, c.Tree))
+	} else {
+		let parent = commitAt(s, c.Parents[0]) catch {
+		case source.Unknown:
+			return source.StoreFailed{Why: "change \(string(id)) has a missing parent"}
+		case source.StoreFailed as e:
+			return e
+		}
+		changes = diffFiles(try filesAt(s, parent.Tree), try filesAt(s, c.Tree))
+	}
+	let mut parentIDs = []source.ChangeID{}
+	for p in c.Parents {
+		parentIDs = parentIDs.Append(source.ChangeID(oid.Hex(p)))
+	}
+	source.Changeset{
+		ID:        id,
+		Parents:   parentIDs,
+		Changes:   changes,
+		Author:    identityOf(c.Author),
+		Committer: identityOf(c.Committer),
+		Message:   c.Message,
+	}
+}
+
+// Root returns the id of the root tree of change id.
+func Root(s Store, id source.ChangeID) oid.OID fails source.Unknown | source.StoreFailed {
+	let at = try changeOID(s, id)
+	let c = try commitAt(s, at)
+	c.Tree
+}
+
+// Want returns the objects ids name, in order, or fails when one is absent or
+// their bytes pass maxBytes. It counts one read of each object it returns per
+// id asked.
+func Want(s Store, ids []oid.OID, maxBytes int) []source.Object fails source.Missing | source.Corrupt | source.LimitExceeded | source.StoreFailed {
+	let mut got = []pack.Object{}
+	for id in ids {
+		let obj = s.objects.Read(id, maxObjectBytes) catch {
+		case pack.Missing as e:
+			return source.Missing{ID: e.OID}
+		case pack.Corrupt as e:
+			return source.Corrupt{ID: e.OID, Why: e.Why}
+		case pack.MismatchedPair as e:
+			return source.Corrupt{ID: id, Why: "mismatched pack pair " + e.PackPath}
+		case pack.Collision as e:
+			return source.Corrupt{ID: e.OID, Why: "sha1 collision " + e.Digest}
+		case pack.LimitExceeded:
+			return source.Corrupt{ID: id, Why: "object exceeds the read limit"}
+		case pack.DepthExceeded:
+			return source.Corrupt{ID: id, Why: "object exceeds the delta depth"}
+		case pack.IOFailed as e:
+			return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+		}
+		got = got.Append(obj)
+	}
+	let mut size = 0
+	for obj in got {
+		size = size + obj.Data.Len()
+		if size > maxBytes {
+			return source.LimitExceeded{MaxBytes: maxBytes}
+		}
+	}
+	let _ = sync.Modify(s.reads, func(counts Map[string, int]) (bool, Map[string, int]) {
+		let mut next = counts
+		for id in ids {
+			let key = oid.Hex(id)
+			next = next.Put(key, maps.GetOr(next, key, 0)+1)
+		}
+		(true, next)
+	})
+	let mut out = []source.Object{}
+	for obj in got {
+		out = out.Append(source.Object{ID: obj.OID, Kind: obj.Kind, Data: obj.Data})
+	}
+	out
+}
+
+func nextAppend(s Store) int {
+	sync.Modify(s.appends, func(n int) (int, int) { (n + 1, n + 1) })
+}
+
+// Reads counts the wants that read the object id.
+func Reads(s Store, id oid.OID) int {
+	maps.GetOr(s.reads.Get(), oid.Hex(id), 0)
+}

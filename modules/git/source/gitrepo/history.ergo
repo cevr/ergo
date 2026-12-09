@@ -1,0 +1,56 @@
+import slices
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/revisions
+import github.com/cevr/ergo/modules/git/source
+
+// MergeBase returns the best common ancestors of a and b, sorted, by the
+// commit graph's ancestry search.
+func MergeBase(s Store, a source.ChangeID, b source.ChangeID) []source.ChangeID fails source.Unknown | source.StoreFailed {
+	let from = try changeOIDAt(s, a)
+	let to = try changeOIDAt(s, b)
+	let got = with context { revisions.CommitDAG: s.dag } {
+		revisions.MergeBases(from, to) catch {
+		case revisions.NotFound:
+			return source.Unknown{ID: a}
+		case revisions.NotACommit:
+			return source.Unknown{ID: a}
+		case revisions.StoreError as e:
+			return source.StoreFailed{Why: e.Detail}
+		}
+	}
+	let mut out = []source.ChangeID{}
+	for id in got {
+		out = out.Append(source.ChangeID(oid.Hex(id)))
+	}
+	let sorted = slices.Sort(out)
+	sorted
+}
+
+// IsAncestor reports whether a is b or an ancestor of b.
+func IsAncestor(s Store, a source.ChangeID, b source.ChangeID) bool fails source.Unknown | source.StoreFailed {
+	let from = try changeOIDAt(s, a)
+	let to = try changeOIDAt(s, b)
+	if oid.Equal(from, to) {
+		return true
+	}
+	with context { revisions.CommitDAG: s.dag } {
+		revisions.IsAncestor(from, to) catch {
+		case revisions.NotFound:
+			return false
+		case revisions.NotACommit:
+			return false
+		case revisions.StoreError as e:
+			return source.StoreFailed{Why: e.Detail}
+		}
+	}
+}
+
+// Diff lists what changed from from to to, sorted by path, by the difference
+// of their file maps.
+func Diff(s Store, from source.ChangeID, to source.ChangeID) []source.FileChange fails source.Unknown | source.StoreFailed {
+	let a = try changeOIDAt(s, from)
+	let b = try changeOIDAt(s, to)
+	let before = try commitAt(s, a)
+	let after = try commitAt(s, b)
+	diffFiles(try filesAt(s, before.Tree), try filesAt(s, after.Tree))
+}
