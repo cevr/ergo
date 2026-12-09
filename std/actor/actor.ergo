@@ -1017,6 +1017,147 @@ func recoveredRun(signals []int, n int) bool needs time.Scheduler {
 	supervised(a, signals, limit, true)
 }
 
+// SaveParkedAdmitsNoSignal: under SuperviseDurableLive, while the save of
+// a step waits, no other signal steps: a Send, a timer's signal and a
+// Feed's value that arrive meanwhile wait in the inbox until the save
+// returns (the input gate of workerd's io/io-gate.h; models/durable's
+// Take needs an idle runner).
+law SaveParkedAdmitsNoSignal(n int) {
+	let clock = time.NewManual(0)
+	with context { time.Scheduler: clock } {
+		parkedSave(clock)
+	}
+}
+
+// parkedSave logs each signal the actor steps and, as its negation, each
+// save that returned; the save of the signal 1 waits on a latch while the
+// signal 2 is sent, the first entry's timer gives 30 and a Feed gives 4.
+func parkedSave(clock time.Manual) bool needs time.Scheduler {
+	let log = sync.NewRef[[]int]([]int{})
+	let gate = sync.NewLatch()
+	let fed = sync.NewLatch()
+	let m = LiveMachine[int, int, int]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] defects {
+			log.Set(log.Get().Append(e))
+			machines.Stay[int]{Next: s + 1}
+		},
+		After: func(s int) option.Option[machines.Timeout[int]] {
+			if s == 0 {
+				return option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 1s, Signal: 30}}
+			}
+			option.None
+		},
+		Work: func(s int) option.Option[func(send entry func(e int)) defects] { option.None },
+		Exit: func(s int) option.Option[func()] { option.None },
+	}
+	let a = SuperviseDurableLive(m, 4, func(o int) {}, tasks.Restart{Limit: 0}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) {
+		if sig == 1 {
+			sync.Await(gate)
+		}
+		log.Set(log.Get().Append(-sig))
+	})
+	Feed(a, core.Seq[int](func(yield func(v int) bool) {
+		sync.Await(fed)
+		let _ = yield(4)
+	})) catch {
+	case Stopped:
+		return false
+	}
+	clock.Advance(0s)
+	a.Send(1) catch {
+	case Stopped:
+		return false
+	}
+	clock.Advance(0s)
+	a.Send(2) catch {
+	case Stopped:
+		return false
+	}
+	let _ = sync.Open(fed)
+	clock.Advance(1s)
+	let early = log.Get()
+	let _ = sync.Open(gate)
+	let s = WaitFor(a, func(s int) bool { s >= 4 }) catch {
+	case Stopped:
+		return false
+	}
+	a.Stop()
+	let all = log.Get()
+	early == []int{1} && s == 4 && all.Len() == 8 && savedInTurn(all)
+}
+
+// savedInTurn: each step in log is followed at once by its save.
+func savedInTurn(log []int) bool {
+	let mut ok = log.Len()%2 == 0
+	for i in 0..log.Len() {
+		if i%2 == 1 {
+			ok = ok && log[i] == -log[i-1]
+		}
+	}
+	ok
+}
+
+// HoldEndsWithItsStep: the reply hold of a durable step ends with the
+// step on every path (a kept step, a step's failure, a failed save and
+// the restart after it): each step of a SuperviseDurableLive actor runs
+// under exactly one hold, and its caller under none.
+law HoldEndsWithItsStep(signals []int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		holdsEnd(signals)
+	}
+}
+
+// stepRefused is the failure of holdsEnd's step and save.
+type stepRefused {}
+
+// holdsEnd steps each signal by its rest modulo 3: 0 is kept, 1 fails the
+// step, 2 fails the save (a defect, then a restart).
+func holdsEnd(signals []int) bool needs time.Scheduler {
+	let depths = sync.NewRef[[]int]([]int{})
+	let m = LiveMachine[int, int, int, stepRefused]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] fails stepRefused defects {
+			depths.Set(depths.Get().Append(holdDepth()))
+			if ((e%3)+3)%3 == 1 {
+				return stepRefused
+			}
+			machines.Stay[int]{Next: s + 1}
+		},
+		After: func(s int) option.Option[machines.Timeout[int]] { option.None },
+		Work:  func(s int) option.Option[func(send entry func(e int)) defects] { option.None },
+		Exit:  func(s int) option.Option[func()] { option.None },
+	}
+	let a = SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{Limit: signals.Len() + 1}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) fails stepRefused {
+		if ((sig%3)+3)%3 == 2 {
+			return stepRefused
+		}
+	}) catch {
+	case stepRefused:
+		return false
+	}
+	for e in signals {
+		asked(a, e)
+	}
+	let ds = depths.Get()
+	let mut ok = ds.Len() == signals.Len() && holdDepth() == 0
+	for d in ds {
+		ok = ok && d == 1
+	}
+	a.Stop() catch {
+	case _:
+	}
+	ok
+}
+
+// asked asks a for e and drops the answer, a failure and a stop.
+func asked(a Actor[int, int, machines.Decision[int, int], stepRefused], e int) {
+	let _ = a.Ask(e) catch {
+	case _:
+		return
+	}
+}
+
 func recovered[S, G, R](recover func() option.Option[S] fails G needs R, initial own S) S fails G needs R {
 	match try recover() {
 	case option.Some[S] as s:
@@ -1052,21 +1193,24 @@ func durableLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], initial o
 	LiveMachine[S, E, O, F, R, W]{
 		Initial: initial,
 		Step:    func(s S, e E) machines.Decision[S, O] fails F needs R defects {
-			let d = try step(s, e)
-			match d {
-			case machines.Enter[S] as en:
-				keep(save, s, en.Next, e)
-			case machines.Stay[S] as st:
-				keep(save, s, st.Next, e)
-			case machines.Emit[S, O] as em:
-				keep(save, s, em.Next, e)
-			case machines.Tell[S, O] as tl:
-				keep(save, s, tl.Next, e)
-			case machines.Ignore:
-			case machines.Reject:
-			case machines.Done[O]:
-			}
-			d
+			// The step's replies leave once its save returned (gated).
+			try gated(func() machines.Decision[S, O] fails F needs R defects {
+				let d = try step(s, e)
+				match d {
+				case machines.Enter[S] as en:
+					keep(save, s, en.Next, e)
+				case machines.Stay[S] as st:
+					keep(save, s, st.Next, e)
+				case machines.Emit[S, O] as em:
+					keep(save, s, em.Next, e)
+				case machines.Tell[S, O] as tl:
+					keep(save, s, tl.Next, e)
+				case machines.Ignore:
+				case machines.Reject:
+				case machines.Done[O]:
+				}
+				d
+			})
 		},
 		After: m.After,
 		Work:  m.Work,
