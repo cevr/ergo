@@ -72,6 +72,54 @@
       "killers": [
         "std/actor:law:SinkWaitsForSave"
       ]
+    },
+    {
+      "name": "hold-released-before-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "give",
+      "from": "\tif holdDepth() > 0 {\n\t\thold(r)\n\t}\n\tif !r.gate",
+      "to": "\tif false {\n\t\thold(r)\n\t}\n\tif !r.gate",
+      "rule": "A durable step's answer is held until the step's save returned (the output gate; workerd's OutputGate).",
+      "killers": [
+        "std/actor:law:RespondWaitsForSave"
+      ]
+    },
+    {
+      "name": "hold-released-on-failed-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "hold",
+      "from": "func() { release(r) }, func() { refuse(r) })",
+      "to": "func() { release(r) }, func() { release(r) })",
+      "rule": "A durable step whose save failed refuses its held replies: the caller gets NoReply, never the answer of a transition that was not kept.",
+      "killers": [
+        "std/actor:law:RespondWaitsForSave"
+      ]
+    },
+    {
+      "name": "hold-never-released",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "hold",
+      "from": "func() { release(r) }, func() { refuse(r) })",
+      "to": "func() {}, func() { refuse(r) })",
+      "rule": "A durable step whose save returned releases its held replies: the caller gets the answer.",
+      "killers": [
+        "std/actor:law:RespondAfterSave"
+      ]
+    },
+    {
+      "name": "reply-born-pinned",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "newReply",
+      "from": "replyGate[T, E]{Pinned: false, Pend: option.None}",
+      "to": "replyGate[T, E]{Pinned: true, Pend: option.None}",
+      "rule": "Outside a durable step Respond completes the reply at once (Start, StartMachine).",
+      "killers": [
+        "std/actor:law:RespondIsAtOnceOutsideDurable"
+      ]
     }
   ]
 }

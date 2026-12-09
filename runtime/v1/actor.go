@@ -478,6 +478,99 @@ func ActorKeep[S, E any](t *rt.Task, save func(*rt.Task, S, S, E) error, prev, n
 	}
 }
 
+// holdKey binds a durable step's reply hold (replyHold) to the task that
+// runs the step, the actor's runner (runtime.md, Machines and actors 17:
+// the output gate).
+type holdKey struct{}
+
+// replyHold is the output gate of one durable step: the replies its step
+// gave (std actor's Respond, Fail and Defer pin them here) leave when the
+// step ends: released when the step and its save returned, refused (the
+// caller gets NoReply) when the step failed, raised or its save failed.
+// A task the step started reads the hold it inherited, so mu orders its
+// pins against the close.
+type replyHold struct {
+	mu     sync.Mutex
+	closed bool
+	pins   []replyPin
+}
+
+// replyPin is one held reply: release gives it, refuse closes it.
+type replyPin struct {
+	release, refuse func(*rt.Task)
+}
+
+// ActorHeld is the body of std actor's gated, the frame of a durable
+// step: it runs body, the step and its save, with a reply hold bound to t,
+// and on every path out of it (a return, a failure, a defect, a stop) ends
+// the binding and then releases each reply pinned meanwhile, in order,
+// when body returned with no failure, and refuses each one otherwise. So
+// no reply of a durable step reaches its caller before the step's save
+// returned, nor after a save that failed (workerd's OutputGate,
+// io/io-gate.h).
+//
+//ergo:wait none
+func ActorHeld[T any](t *rt.Task, body func(*rt.Task) (T, error)) (T, error) {
+	h := &replyHold{}
+	c := t.WithValue(holdKey{}, h)
+	kept := false
+	defer func() {
+		c.End()
+		h.mu.Lock()
+		h.closed = true
+		pins := h.pins
+		h.pins = nil
+		h.mu.Unlock()
+		for _, p := range pins {
+			if kept {
+				p.release(t)
+			} else {
+				p.refuse(t)
+			}
+		}
+	}()
+	v, err := body(t)
+	kept = err == nil
+	return v, err
+}
+
+// ActorHoldPin is the body of std actor's pin: when t runs under an open
+// reply hold (a durable step, or a task that step started), it runs mark
+// under the hold's lock, keeps release and refuse for the hold's end and
+// is true; else it is false at
+// the cost of one walk of t's value bindings, which finds no hold.
+//
+//ergo:wait none
+func ActorHoldPin(t *rt.Task, mark, release, refuse func(*rt.Task)) bool {
+	h, _ := t.Value(holdKey{}).(*replyHold)
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	mark(t)
+	h.pins = append(h.pins, replyPin{release: release, refuse: refuse})
+	return true
+}
+
+// ActorHoldDepth is the body of std actor's holdDepth: how many reply
+// holds are bound to t now (1 inside a durable step, 0 outside one): the
+// counter a law reads to show that each step's hold ends with it.
+//
+//ergo:wait none
+func ActorHoldDepth(t *rt.Task) int {
+	n := 0
+	t.Values(func(key, _ any) {
+		if _, ok := key.(holdKey); ok {
+			n++
+		}
+	})
+	return n
+}
+
 // ActorSaveDefect is the defect of a durable actor whose save failed:
 // Reason is the save's failure.
 type ActorSaveDefect struct {

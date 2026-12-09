@@ -1098,6 +1098,66 @@ func savedInTurn(log []int) bool {
 	ok
 }
 
+// HoldEndsWithItsStep: the reply hold of a durable step ends with the
+// step on every path (a kept step, a step's failure, a failed save and
+// the restart after it): each step of a SuperviseDurableLive actor runs
+// under exactly one hold, and its caller under none.
+law HoldEndsWithItsStep(signals []int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		holdsEnd(signals)
+	}
+}
+
+// stepRefused is the failure of holdsEnd's step and save.
+type stepRefused {}
+
+// holdsEnd steps each signal by its rest modulo 3: 0 is kept, 1 fails the
+// step, 2 fails the save (a defect, then a restart).
+func holdsEnd(signals []int) bool needs time.Scheduler {
+	let depths = sync.NewRef[[]int]([]int{})
+	let m = LiveMachine[int, int, int, stepRefused]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] fails stepRefused defects {
+			depths.Set(depths.Get().Append(holdDepth()))
+			if ((e%3)+3)%3 == 1 {
+				return stepRefused
+			}
+			machines.Stay[int]{Next: s + 1}
+		},
+		After: func(s int) option.Option[machines.Timeout[int]] { option.None },
+		Work:  func(s int) option.Option[func(send entry func(e int)) defects] { option.None },
+		Exit:  func(s int) option.Option[func()] { option.None },
+	}
+	let a = SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{Limit: signals.Len() + 1}, func() option.Option[int] { option.None }, func(prev int, next int, sig int) fails stepRefused {
+		if ((sig%3)+3)%3 == 2 {
+			return stepRefused
+		}
+	}) catch {
+	case stepRefused:
+		return false
+	}
+	for e in signals {
+		asked(a, e)
+	}
+	let ds = depths.Get()
+	let mut ok = ds.Len() == signals.Len() && holdDepth() == 0
+	for d in ds {
+		ok = ok && d == 1
+	}
+	a.Stop() catch {
+	case _:
+	}
+	ok
+}
+
+// asked asks a for e and drops the answer, a failure and a stop.
+func asked(a Actor[int, int, machines.Decision[int, int], stepRefused], e int) {
+	let _ = a.Ask(e) catch {
+	case _:
+		return
+	}
+}
+
 func recovered[S, G, R](recover func() option.Option[S] fails G needs R, initial own S) S fails G needs R {
 	match try recover() {
 	case option.Some[S] as s:
@@ -1133,21 +1193,24 @@ func durableLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], initial o
 	LiveMachine[S, E, O, F, R, W]{
 		Initial: initial,
 		Step:    func(s S, e E) machines.Decision[S, O] fails F needs R defects {
-			let d = try step(s, e)
-			match d {
-			case machines.Enter[S] as en:
-				keep(save, s, en.Next, e)
-			case machines.Stay[S] as st:
-				keep(save, s, st.Next, e)
-			case machines.Emit[S, O] as em:
-				keep(save, s, em.Next, e)
-			case machines.Tell[S, O] as tl:
-				keep(save, s, tl.Next, e)
-			case machines.Ignore:
-			case machines.Reject:
-			case machines.Done[O]:
-			}
-			d
+			// The step's replies leave once its save returned (gated).
+			try gated(func() machines.Decision[S, O] fails F needs R defects {
+				let d = try step(s, e)
+				match d {
+				case machines.Enter[S] as en:
+					keep(save, s, en.Next, e)
+				case machines.Stay[S] as st:
+					keep(save, s, st.Next, e)
+				case machines.Emit[S, O] as em:
+					keep(save, s, em.Next, e)
+				case machines.Tell[S, O] as tl:
+					keep(save, s, tl.Next, e)
+				case machines.Ignore:
+				case machines.Reject:
+				case machines.Done[O]:
+				}
+				d
+			})
 		},
 		After: m.After,
 		Work:  m.Work,

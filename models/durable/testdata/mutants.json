@@ -12,6 +12,18 @@
       "killers": [
         "models/durable:law:Design.Safe"
       ]
+    },
+    {
+      "name": "durable-reply-before-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "models/durable/durable.ergo",
+      "decl": "next",
+      "from": "\t\tif m == ReplyBeforeSaveMutant {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A live step's reply is held until the step's save returned (RepliedIsSaved).",
+      "killers": [
+        "models/durable:law:Design.Safe"
+      ]
     }
   ]
 }

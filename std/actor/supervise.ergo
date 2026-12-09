@@ -172,10 +172,7 @@ func shutdownQuiet[R](sup DynamicSupervisor[R]) {
 // AddChild starts spec on sup in its dynamic child order and returns its assigned ChildID.
 // ergo:was AddScopedChild
 func AddChild[R](sup DynamicSupervisor[R], spec ChildSpec[R]) ChildID fails Stopped | supervise.GaveUp needs time.Scheduler {
-	let r = Reply[ChildID, supervise.GaveUp]{
-		slot:     sync.NewDeferred[replyOutcome[ChildID, supervise.GaveUp]](),
-		deferred: sync.NewRef(false),
-	}
+	let r = newReply[ChildID, supervise.GaveUp]()
 	let _ = sup.raw.Ask(supAddChild[R]{Spec: spec, Reply: r}) catch {
 	case Stopped:
 		return Stopped

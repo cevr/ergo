@@ -2,6 +2,7 @@ import machines
 import option
 import supervise
 import sync
+import task
 import tasks
 import time
 
@@ -142,18 +143,26 @@ func sinkAfterSave(signals []int) bool needs time.Scheduler {
 // answers with Respond gets that answer only once the step's save
 // returned: when the save fails, the caller sees Stopped or NoReply, never
 // the answer of a transition that was not kept (workerd's output gate
-// holds RPC replies, io/io-gate.h).
-// supervised picks SuperviseDurableLive (actor.ergo) over
-// StartDurableOutboxLive: both wrap the step with keep, after it returned.
+// holds RPC replies, io/io-gate.h). supervised picks SuperviseDurableLive
+// (actor.ergo) over StartDurableOutboxLive: both gate the step.
 law RespondWaitsForSave(v int, supervised bool) {
 	with context { time.Scheduler: time.NewManual(0) } {
-		respondHeld(v, supervised)
+		answered(v, supervised, false) == option.None
 	}
 }
 
-// respondHeld asks, through an Address as Start builds one, an actor whose
-// step responds v and whose save fails.
-func respondHeld(v int, supervised bool) bool needs time.Scheduler {
+// RespondAfterSave: when the save returns, the caller of a durable live
+// actor gets the answer its step gave.
+law RespondAfterSave(v int, supervised bool) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		answered(v, supervised, true) == option.Some[int]{Value: v}
+	}
+}
+
+// answered asks, through an Address as Start builds one, an actor whose
+// step responds v and whose save returns when keeps, else fails: the
+// answer the caller got, or None for Stopped and NoReply.
+func answered(v int, supervised bool, keeps bool) option.Option[int] needs time.Scheduler {
 	let m = LiveMachine[int, Reply[int, saveRefused], int]{
 		Initial: 0,
 		Step:    func(s int, r Reply[int, saveRefused]) machines.Decision[int, int] defects {
@@ -166,38 +175,114 @@ func respondHeld(v int, supervised bool) bool needs time.Scheduler {
 	}
 	let a = if supervised {
 		SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{Limit: 0}, func() option.Option[int] { option.None }, func(prev int, next int, sig Reply[int, saveRefused]) fails saveRefused {
-			return saveRefused
+			if !keeps {
+				return saveRefused
+			}
 		}) catch {
 		case saveRefused:
-			return false
+			return option.None
 		}
 	} else {
 		StartDurableOutboxLive(m, 1, func(o int) {}, func() option.Option[int] { option.None }, func(prev int, next int, sig Reply[int, saveRefused], outbox []int) fails saveRefused {
-			return saveRefused
+			if !keeps {
+				return saveRefused
+			}
 		})
 	}
-	let addr = Address[Reply[int, saveRefused]]{
+	let got = Ask[Reply[int, saveRefused], int, saveRefused](addressOf(a), func(r Reply[int, saveRefused]) Reply[int, saveRefused] { r }) catch {
+	case _:
+		return option.None
+	}
+	if keeps {
+		a.Stop()
+	}
+	option.Some[int]{Value: got}
+}
+
+// addressOf is the Address of a, as Start builds one.
+func addressOf[S, M, O, F](a Actor[S, M, machines.Decision[S, O], F]) Address[M] {
+	Address[M]{
 		p:    makeActorPeer(a),
-		send: func(r Reply[int, saveRefused]) fails Stopped {
-			try a.Send(r)
+		send: func(msg M) fails Stopped {
+			try a.Send(msg)
 		},
-		step: func(r Reply[int, saveRefused]) fails Stopped {
-			let _ = a.Ask(r) catch {
+		step: func(msg M) fails Stopped {
+			let _ = a.Ask(msg) catch {
 			case _:
 				return Stopped
 			}
 		},
 	}
-	let got = Ask[Reply[int, saveRefused], int, saveRefused](addr, func(r Reply[int, saveRefused]) Reply[int, saveRefused] { r }) catch {
-	case Stopped:
-		return true
-	case NoReply:
-		return true
-	case saveRefused:
-		return true
+}
+
+// DeferWaitsForSave: a reply a durable step deferred and a later step of
+// the same actor answers leaves with that later step: once its save
+// returned (keeps), and never when it failed: the caller gets NoReply.
+// An answer given from another task leaves at once (the deferring step
+// was saved before it returned).
+law DeferWaitsForSave(v int, keeps bool) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		deferHeld(v, keeps)
 	}
-	let _ = got
-	false
+}
+
+// deferSig is the signal of deferHeld's actor: an Ask it defers, or the
+// answer to the deferred one.
+type deferSig = deferAsk{R Reply[int, saveRefused]} | deferAnswer{V int}
+
+func deferHeld(v int, keeps bool) bool needs time.Scheduler {
+	let parked = sync.NewRef[option.Option[Reply[int, saveRefused]]](option.None)
+	let m = LiveMachine[int, deferSig, int]{
+		Initial: 0,
+		Step:    func(s int, e deferSig) machines.Decision[int, int] defects {
+			match e {
+			case deferAsk as q:
+				Defer(q.R)
+				parked.Set(option.Some[Reply[int, saveRefused]]{Value: q.R})
+			case deferAnswer as an:
+				match parked.Get() {
+				case option.Some[Reply[int, saveRefused]] as p:
+					Respond(p.Value, an.V)
+				case option.None:
+				}
+			}
+			machines.Stay[int]{Next: s + 1}
+		},
+		After: func(s int) option.Option[machines.Timeout[deferSig]] { option.None },
+		Work:  func(s int) option.Option[func(send entry func(e deferSig)) defects] { option.None },
+		Exit:  func(s int) option.Option[func()] { option.None },
+	}
+	let a = StartDurableOutboxLive(m, 2, func(o int) {}, func() option.Option[int] { option.None }, func(prev int, next int, sig deferSig, outbox []int) fails saveRefused {
+		match sig {
+		case deferAnswer:
+			if !keeps {
+				return saveRefused
+			}
+		case deferAsk:
+		}
+	})
+	let addr = addressOf(a)
+	let asker = task.Go(func() option.Option[int] needs time.Scheduler {
+		let got = Ask[deferSig, int, saveRefused](addr, func(r Reply[int, saveRefused]) deferSig { deferAsk{R: r} }) catch {
+		case _:
+			return option.None
+		}
+		option.Some[int]{Value: got}
+	})
+	let _ = WaitFor(a, func(s int) bool { s >= 1 }) catch {
+	case Stopped:
+		return false
+	}
+	a.Send(deferAnswer{V: v}) catch {
+	case Stopped:
+		return false
+	}
+	let got = asker.Wait()
+	if keeps {
+		a.Stop()
+		return got == option.Some[int]{Value: v}
+	}
+	got == option.None
 }
 
 // SuperviseDurableOutbox runs m with restart recovery and atomic state-plus-outbox save hooks under policy.
@@ -241,22 +326,25 @@ func durableOutboxLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], ini
 	LiveMachine[S, E, O, F, R, W]{
 		Initial: initial,
 		Step:    func(s S, e E) machines.Decision[S, O] fails F needs R defects {
-			let d = try step(s, e)
-			match d {
-			case machines.Enter[S] as en:
-				keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, en.Next, e)
-			case machines.Stay[S] as st:
-				keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, st.Next, e)
-			case machines.Emit[S, O] as em:
-				keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{em.Output}) }, s, em.Next, e)
-			case machines.Tell[S, O] as tl:
-				keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{tl.Output}) }, s, tl.Next, e)
-			case machines.Done[O] as dn:
-				keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{dn.Output}) }, s, s, e)
-			case machines.Ignore:
-			case machines.Reject:
-			}
-			d
+			// The step's replies leave once its save returned (gated).
+			try gated(func() machines.Decision[S, O] fails F needs R defects {
+				let d = try step(s, e)
+				match d {
+				case machines.Enter[S] as en:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, en.Next, e)
+				case machines.Stay[S] as st:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, st.Next, e)
+				case machines.Emit[S, O] as em:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{em.Output}) }, s, em.Next, e)
+				case machines.Tell[S, O] as tl:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{tl.Output}) }, s, tl.Next, e)
+				case machines.Done[O] as dn:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{dn.Output}) }, s, s, e)
+				case machines.Ignore:
+				case machines.Reject:
+				}
+				d
+			})
 		},
 		After: m.After,
 		Work:  m.Work,
