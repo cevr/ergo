@@ -101,15 +101,13 @@ func typerDiags2(a string, b string) string {
 // qualifier that file does not import is S104 unknown name, bare or
 // composite, in one file or when a sibling file imports it; the bare
 // variant and the importing sibling check cleanly.
-test UnimportedPatternQualifierIsRefused {
+law UnimportedPatternQualifierIsRefused(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
 	let pre = "type Some { Value int }\ntype None {}\ntype Opt = Some | None\n"
 	let bare = pre + "func f(o Opt) int { match o {\ncase None:\n\t0\ncase Some as s:\n\ts.Value\n}\n}\n"
-	let qual = pre + "func f(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
-	let qualC = pre + "func f(o Opt) int { match o {\ncase option.Some{Value: s}:\n\ts\ncase None:\n\t0\ncase _:\n\t0\n}\n}\n"
+	let qual = pad + pre + "func f(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
+	let qualC = pad + pre + "func f(o Opt) int { match o {\ncase option.Some{Value: s}:\n\ts\ncase None:\n\t0\ncase _:\n\t0\n}\n}\n"
 	let a = "import option\n" + pre + "func fa(o Opt) int { match o {\ncase None:\n\t0\ncase Some as s:\n\ts.Value\n}\n}\n"
-	let b = "func fb(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
-	assert typerDiags(bare) == ""
-	assert typerDiags(qual) == "\(strings.Index(qual, "option.None")) S104 unknown name option"
-	assert typerDiags(qualC) == "\(strings.Index(qualC, "option.Some")) S104 unknown package option"
-	assert typerDiags2(a, b) == "1 \(strings.Index(b, "option.None")) S104 unknown name option"
+	let b = pad + "func fb(o Opt) int { match o {\ncase option.None:\n\t0\ncase Some as s:\n\ts.Value\ncase _:\n\t0\n}\n}\n"
+	typerDiags(bare) == "" && typerDiags(qual) == "\(strings.Index(qual, "option.None")) S104 unknown name option" && typerDiags(qualC) == "\(strings.Index(qualC, "option.Some")) S104 unknown package option" && typerDiags2(a, b) == "1 \(strings.Index(b, "option.None")) S104 unknown name option"
 }
