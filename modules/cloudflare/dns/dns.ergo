@@ -15,11 +15,11 @@ import option
 // DELETE idempotent (RFC 9110 9.2).
 type DNS {
 	// Create a new DNS record for a zone.
-	CreateRecord(r CreateRecordRequest) CreateRecordResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	CreateRecord(r CreateRecordRequest) CreateRecordResponse fails cf.CallFailed | http.RequestFailed,
 	// List, search, sort, and filter a zones' DNS records.
-	ListRecords(r ListRecordsRequest) ListRecordsResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	ListRecords(r ListRecordsRequest) ListRecordsResponse fails cf.CallFailed | http.RequestFailed,
 	// Permanently removes a DNS record from the zone.
-	DeleteRecord(r DeleteRecordRequest) DeleteRecordResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed,
+	DeleteRecord(r DeleteRecordRequest) DeleteRecordResponse fails cf.CallFailed | http.RequestFailed,
 
 	// ListRecordsIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law ListRecordsIsRepeatable(zoneId string) {
@@ -87,7 +87,7 @@ type CreateRecordResponse {
 }
 
 // CreateRecord sends r: POST /zones/{zone_id}/dns_records.
-func CreateRecord(a Api, r CreateRecordRequest) CreateRecordResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func CreateRecord(a Api, r CreateRecordRequest) CreateRecordResponse fails cf.CallFailed | http.RequestFailed {
 	let mut q = []http.Field{}
 	let h = []http.Field{}
 	q = cf.PutBool(q, "include_shadow_metadata", r.IncludeShadowMetadata)
@@ -177,26 +177,26 @@ type ListRecordsResponse {
 }
 
 // ListRecords sends r: GET /zones/{zone_id}/dns_records.
-func ListRecords(a Api, r ListRecordsRequest) ListRecordsResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func ListRecords(a Api, r ListRecordsRequest) ListRecordsResponse fails cf.CallFailed | http.RequestFailed {
 	let mut q = []http.Field{}
 	let h = []http.Field{}
-	q = cf.PutText(q, "comment.absent", cf.DeepWith(r.Comment, func(c RecordsListRequestComment) option.Option[string] { c.Absent }))
-	q = cf.PutText(q, "comment.contains", cf.DeepWith(r.Comment, func(c RecordsListRequestComment) option.Option[string] { c.Contains }))
-	q = cf.PutText(q, "comment.endswith", cf.DeepWith(r.Comment, func(c RecordsListRequestComment) option.Option[string] { c.Endswith }))
-	q = cf.PutText(q, "comment.exact", cf.DeepWith(r.Comment, func(c RecordsListRequestComment) option.Option[string] { c.Exact }))
-	q = cf.PutText(q, "comment.present", cf.DeepWith(r.Comment, func(c RecordsListRequestComment) option.Option[string] { c.Present }))
-	q = cf.PutText(q, "comment.startswith", cf.DeepWith(r.Comment, func(c RecordsListRequestComment) option.Option[string] { c.Startswith }))
-	q = cf.PutText(q, "content.contains", cf.DeepWith(r.Content, func(c RecordsListRequestContent) option.Option[string] { c.Contains }))
-	q = cf.PutText(q, "content.endswith", cf.DeepWith(r.Content, func(c RecordsListRequestContent) option.Option[string] { c.Endswith }))
-	q = cf.PutText(q, "content.exact", cf.DeepWith(r.Content, func(c RecordsListRequestContent) option.Option[string] { c.Exact }))
-	q = cf.PutText(q, "content.startswith", cf.DeepWith(r.Content, func(c RecordsListRequestContent) option.Option[string] { c.Startswith }))
+	q = cf.PutText(q, "comment.absent", cf.DeepWith(r.Comment, func(c) { c.Absent }))
+	q = cf.PutText(q, "comment.contains", cf.DeepWith(r.Comment, func(c) { c.Contains }))
+	q = cf.PutText(q, "comment.endswith", cf.DeepWith(r.Comment, func(c) { c.Endswith }))
+	q = cf.PutText(q, "comment.exact", cf.DeepWith(r.Comment, func(c) { c.Exact }))
+	q = cf.PutText(q, "comment.present", cf.DeepWith(r.Comment, func(c) { c.Present }))
+	q = cf.PutText(q, "comment.startswith", cf.DeepWith(r.Comment, func(c) { c.Startswith }))
+	q = cf.PutText(q, "content.contains", cf.DeepWith(r.Content, func(c) { c.Contains }))
+	q = cf.PutText(q, "content.endswith", cf.DeepWith(r.Content, func(c) { c.Endswith }))
+	q = cf.PutText(q, "content.exact", cf.DeepWith(r.Content, func(c) { c.Exact }))
+	q = cf.PutText(q, "content.startswith", cf.DeepWith(r.Content, func(c) { c.Startswith }))
 	q = cf.PutText(q, "direction", r.Direction)
 	q = cf.PutBool(q, "include_shadow_metadata", r.IncludeShadowMetadata)
 	q = cf.PutBy(q, "match", r.Match, recordsListRequestMatchWire)
-	q = cf.PutText(q, "name.contains", cf.DeepWith(r.Name, func(c RecordsListRequestName) option.Option[string] { c.Contains }))
-	q = cf.PutText(q, "name.endswith", cf.DeepWith(r.Name, func(c RecordsListRequestName) option.Option[string] { c.Endswith }))
-	q = cf.PutText(q, "name.exact", cf.DeepWith(r.Name, func(c RecordsListRequestName) option.Option[string] { c.Exact }))
-	q = cf.PutText(q, "name.startswith", cf.DeepWith(r.Name, func(c RecordsListRequestName) option.Option[string] { c.Startswith }))
+	q = cf.PutText(q, "name.contains", cf.DeepWith(r.Name, func(c) { c.Contains }))
+	q = cf.PutText(q, "name.endswith", cf.DeepWith(r.Name, func(c) { c.Endswith }))
+	q = cf.PutText(q, "name.exact", cf.DeepWith(r.Name, func(c) { c.Exact }))
+	q = cf.PutText(q, "name.startswith", cf.DeepWith(r.Name, func(c) { c.Startswith }))
 	q = cf.PutBy(q, "order", r.Order, recordsListRequestOrderWire)
 	q = cf.PutFloat(q, "page", r.Page)
 	q = cf.PutFloat(q, "per_page", r.PerPage)
@@ -204,12 +204,12 @@ func ListRecords(a Api, r ListRecordsRequest) ListRecordsResponse fails cf.AuthE
 	q = cf.PutText(q, "search", r.Search)
 	q = cf.PutText(q, "shadowed_by_name", r.ShadowedByName)
 	q = cf.PutText(q, "shadowing_name", r.ShadowingName)
-	q = cf.PutText(q, "tag.absent", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Absent }))
-	q = cf.PutText(q, "tag.contains", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Contains }))
-	q = cf.PutText(q, "tag.endswith", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Endswith }))
-	q = cf.PutText(q, "tag.exact", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Exact }))
-	q = cf.PutText(q, "tag.present", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Present }))
-	q = cf.PutText(q, "tag.startswith", cf.DeepWith(r.Tag, func(c RecordsListRequestTag) option.Option[string] { c.Startswith }))
+	q = cf.PutText(q, "tag.absent", cf.DeepWith(r.Tag, func(c) { c.Absent }))
+	q = cf.PutText(q, "tag.contains", cf.DeepWith(r.Tag, func(c) { c.Contains }))
+	q = cf.PutText(q, "tag.endswith", cf.DeepWith(r.Tag, func(c) { c.Endswith }))
+	q = cf.PutText(q, "tag.exact", cf.DeepWith(r.Tag, func(c) { c.Exact }))
+	q = cf.PutText(q, "tag.present", cf.DeepWith(r.Tag, func(c) { c.Present }))
+	q = cf.PutText(q, "tag.startswith", cf.DeepWith(r.Tag, func(c) { c.Startswith }))
 	q = cf.PutBy(q, "tag_match", r.TagMatch, recordsListRequestTagMatchWire)
 	q = cf.PutBy(q, "type", r.Type, recordsListRequestTypeWire)
 	let req = http.Request{Method: "GET", Path: "/zones/" + r.ZoneId + "/dns_records", RawPath: "/zones/" + wire.Label(r.ZoneId, false) + "/dns_records", Query: q, Header: h, Body: http.Buffered{""}}
@@ -250,7 +250,7 @@ type DeleteRecordResponse {
 }
 
 // DeleteRecord sends r: DELETE /zones/{zone_id}/dns_records/{dns_record_id}.
-func DeleteRecord(a Api, r DeleteRecordRequest) DeleteRecordResponse fails cf.AuthError | cf.RateLimited | cf.NotFound | cf.Conflict | cf.ValidationError | cf.ServerError | cf.MalformedEnvelope | http.RequestFailed {
+func DeleteRecord(a Api, r DeleteRecordRequest) DeleteRecordResponse fails cf.CallFailed | http.RequestFailed {
 	let q = []http.Field{}
 	let h = []http.Field{}
 	let req = http.Request{Method: "DELETE", Path: "/zones/" + r.ZoneId + "/dns_records/" + r.DnsRecordId, RawPath: "/zones/" + wire.Label(r.ZoneId, false) + "/dns_records/" + wire.Label(r.DnsRecordId, false), Query: q, Header: h, Body: http.Buffered{""}}

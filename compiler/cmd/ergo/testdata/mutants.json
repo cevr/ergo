@@ -678,7 +678,7 @@
       "name": "lint-layout-ceiling-at-the-ceiling-fails",
       "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
-      "decl": "holdCeilings",
+      "decl": "holdCeilingsOn",
       "from": "\t\tif n > ceiling {",
       "to": "\t\tif n >= ceiling {",
       "rule": "A rule's sites at its ceiling are held; only one above the ceiling fails the run.",
@@ -735,6 +735,16 @@
       "to": "\t\t\t\tif true {\n",
       "rule": "ergo fix --doc-comments --check (and --dry-run) reports the doc strings it would write and leaves every file as it was.",
       "killers": ["compiler/cmd/ergo:FixDocStringsFlag"]
+    },
+    {
+      "name": "cmd-ergo-lint-law-test-decl-skips-unchecked-program",
+      "origin": "wf10 W-LINT-PRODUCT-LAW-NAMES-TEST-DECL",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "\t\t\tChecked:    !anyParseErr,\n",
+      "to": "\t\t\tChecked:    !anyParseErr && checkDiags.Len() == 0,\n",
+      "rule": "A check diagnostic in one package does not untype the units whose check found nothing: a product-file law naming a test-file declaration is counted and fails its ceiling even beside another package's error.",
+      "killers": ["compiler/cmd/ergo:law:LintCountsALawNamingATestDecl"]
     }
   ]
 }

@@ -1,5 +1,6 @@
 import code
 import json
+import jsonschema
 import rpc
 import scope
 import sync
@@ -108,6 +109,47 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}},\"required\":[\"of\",\"offset\",\"limit\"],\"description\":\"ReachQuery asks who has what is at the address Of (an operation type, a failure type or a provider), a page of functions at a time.\"}")
 	case MachineOfOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"required\":[\"a\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case DescribeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"packages\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"complete\":{\"type\":\"boolean\"},\"diagnostics\":{\"type\":\"integer\"},\"symbols\":{\"type\":\"integer\"},\"sites\":{\"type\":\"integer\"}},\"required\":[\"revision\",\"packages\",\"complete\",\"diagnostics\",\"symbols\",\"sites\"],\"description\":\"Summary describes the tables a reader answers from: the revision, the packages, whether every package checks, and how many errors, symbols and sites they hold.\"}")
+	case SymbolsOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"decls\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"package\":{\"type\":\"string\"},\"exported\":{\"type\":\"boolean\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"}},\"required\":[\"handle\",\"kind\",\"name\",\"package\",\"exported\",\"file\",\"line\",\"column\"],\"description\":\"Decl is a declaration: its handle, its kind (func, type, variant, field, operation, machine, law, test, context, let, param, typeparam, local, package), its name, its package, whether its package exports it, and the position of its name. A local whose declaration binds its name more than once has no handle; its Handle is its position, the one address it has.\"}},\"total\":{\"type\":\"integer\"},\"next\":{\"type\":\"integer\"}},\"required\":[\"revision\",\"decls\",\"total\",\"next\"],\"description\":\"SymbolPage is a page of declarations in table order. Total counts every declaration the query fits; Next is the offset of the next page, or -1 after the last.\"}")
+	case SymbolOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"package\":{\"type\":\"string\"},\"exported\":{\"type\":\"boolean\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"}},\"required\":[\"handle\",\"kind\",\"name\",\"package\",\"exported\",\"file\",\"line\",\"column\"],\"description\":\"Decl is a declaration: its handle, its kind (func, type, variant, field, operation, machine, law, test, context, let, param, typeparam, local, package), its name, its package, whether its package exports it, and the position of its name. A local whose declaration binds its name more than once has no handle; its Handle is its position, the one address it has.\"}")
+	case ReferencesOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"complete\":{\"type\":\"boolean\"},\"sites\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"symbol\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"package\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"in\":{\"type\":\"string\"}},\"required\":[\"symbol\",\"kind\",\"package\",\"file\",\"line\",\"column\",\"in\"],\"description\":\"Site is one place that names a declaration: the declaration's handle, the site's kind (def, read, write, call, typeuse, construct, match, import, needs, fails, provides, binds, handles), where it is, and the handle of the declaration it is in (\\\"\\\" at the top of a file).\"}},\"total\":{\"type\":\"integer\"},\"next\":{\"type\":\"integer\"}},\"required\":[\"revision\",\"complete\",\"sites\",\"total\",\"next\"],\"description\":\"SitePage is a page of sites in table order (by package, then file order). Complete is false when a package of the tables does not check.\"}")
+	case CallsOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"complete\":{\"type\":\"boolean\"},\"hops\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"depth\":{\"type\":\"integer\"},\"call\":{\"type\":\"object\",\"properties\":{\"from\":{\"type\":\"string\"},\"to\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"brings\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"discharged\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"bound\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"capability\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"}},\"required\":[\"capability\",\"provider\"],\"description\":\"Binding is a capability a with around a call discharges and a provider the innermost such with's entry binds it to.\"}},\"raises\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"caught\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"from\",\"to\",\"file\",\"line\",\"column\",\"brings\",\"discharged\",\"bound\",\"raises\",\"caught\"],\"description\":\"Call is one call site: the declaration it is in, the declaration it calls, where; the capabilities of the callee's row it charges the caller (Brings) and those a with around it discharges (Discharged), with the provider each is bound to (Bound); and the failures of the callee's error row it raises in the caller (Raises) and those a catch around it handles (Caught), by handle (reach.ergo).\"}},\"required\":[\"depth\",\"call\"],\"description\":\"Hop is a call of an answer, with the number of steps from Of that reach it: 1 for a call Of makes (or, in, that calls Of).\"}},\"total\":{\"type\":\"integer\"},\"next\":{\"type\":\"integer\"}},\"required\":[\"revision\",\"complete\",\"hops\",\"total\",\"next\"],\"description\":\"CallPage is a page of hops: by depth, then each declaration in the order the step before reached it, then table order. Each declaration is followed once.\"}")
+	case ApiOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"package\":{\"type\":\"string\"},\"functions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"signature\":{\"type\":\"string\"},\"typeParameters\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"fails\":{\"type\":\"string\"},\"needs\":{\"type\":\"string\"},\"takes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"takesParameters\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"takesSelf\":{\"type\":\"boolean\"},\"takesInferred\":{\"type\":\"boolean\"},\"own\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"name\",\"signature\",\"typeParameters\",\"fails\",\"needs\",\"takes\",\"takesParameters\",\"takesSelf\",\"takesInferred\",\"own\"],\"description\":\"Contract is an exported function's contract: its name (Type.Name for a method), its signature, its type parameters, its fails and needs rows, the parameters it takes (\\\"self\\\" for a bare operation's take), whether the takes are inferred, and the type parameters written [T own], which a resource may bind (types.md, Generics 9).\"}}},\"required\":[\"revision\",\"package\",\"functions\"],\"description\":\"ApiView is a package's contracts in name order.\"}")
+	case ReachOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"complete\":{\"type\":\"boolean\"},\"of\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"reached\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"function\":{\"type\":\"string\"},\"chain\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"from\":{\"type\":\"string\"},\"to\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"brings\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"discharged\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"bound\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"capability\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"}},\"required\":[\"capability\",\"provider\"],\"description\":\"Binding is a capability a with around a call discharges and a provider the innermost such with's entry binds it to.\"}},\"raises\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"caught\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"from\",\"to\",\"file\",\"line\",\"column\",\"brings\",\"discharged\",\"bound\",\"raises\",\"caught\"],\"description\":\"Call is one call site: the declaration it is in, the declaration it calls, where; the capabilities of the callee's row it charges the caller (Brings) and those a with around it discharges (Discharged), with the provider each is bound to (Bound); and the failures of the callee's error row it raises in the caller (Raises) and those a catch around it handles (Caught), by handle (reach.ergo).\"}}},\"required\":[\"function\",\"chain\"],\"description\":\"Reached is a function that has what was asked about, with one shortest chain of calls that brings it there: the first call is in Function, each next call is in the declaration the one before calls, every call brings it (a capability) or raises it (a failure), and the last calls a declaration that brings it no further (an operation, a function value, a function whose row is written, a function that fails itself). The chain is empty when no call of Function brings it, and always for a provider, which no call brings.\"}},\"discharges\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"from\":{\"type\":\"string\"},\"to\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"column\":{\"type\":\"integer\"},\"brings\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"discharged\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"bound\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"capability\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"}},\"required\":[\"capability\",\"provider\"],\"description\":\"Binding is a capability a with around a call discharges and a provider the innermost such with's entry binds it to.\"}},\"raises\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"caught\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"from\",\"to\",\"file\",\"line\",\"column\",\"brings\",\"discharged\",\"bound\",\"raises\",\"caught\"],\"description\":\"Call is one call site: the declaration it is in, the declaration it calls, where; the capabilities of the callee's row it charges the caller (Brings) and those a with around it discharges (Discharged), with the provider each is bound to (Bound); and the failures of the callee's error row it raises in the caller (Raises) and those a catch around it handles (Caught), by handle (reach.ergo).\"}},\"total\":{\"type\":\"integer\"},\"next\":{\"type\":\"integer\"}},\"required\":[\"revision\",\"complete\",\"of\",\"kind\",\"reached\",\"discharges\",\"total\",\"next\"],\"description\":\"ReachPage is a page of the functions that have Of, in table order, and every call where a with or a catch discharges it, in table order. Kind is what Of is: \\\"capability\\\" (the functions whose needs row holds it; the calls a with discharges it at), \\\"failure\\\" (the functions whose fails row holds it; the calls a catch handles it at) or \\\"provider\\\" (the functions with a call a with binds a capability to it at; those calls).\"}")
+	case MachineOfOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"revision\":{\"type\":\"string\"},\"complete\":{\"type\":\"boolean\"},\"graph\":{\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"states\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"signals\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"initial\":{\"type\":\"string\"},\"arms\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"what\",\"file\",\"line\"],\"description\":\"Place is a line of a file; a state's work names its state in What.\"},\"states\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"anyState\":{\"type\":\"boolean\"},\"signals\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"anySignal\":{\"type\":\"boolean\"},\"partial\":{\"type\":\"boolean\"},\"edges\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"decision\":{\"type\":\"string\"},\"to\":{\"type\":\"string\"},\"at\":{\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"what\",\"file\",\"line\"],\"description\":\"Place is a line of a file; a state's work names its state in What.\"}},\"required\":[\"decision\",\"to\",\"at\"],\"description\":\"Transition is one decision an arm can give: its kind (Enter, Stay, Emit, Tell, Ignore, Reject, Done, or ? for a value the reading cannot follow), the state it moves to (\\\"*\\\" for any, \\\"\\\" for none), and where.\"}},\"alts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"states\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"anyState\":{\"type\":\"boolean\"},\"signals\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"anySignal\":{\"type\":\"boolean\"},\"partial\":{\"type\":\"boolean\"}},\"required\":[\"states\",\"anyState\",\"signals\",\"anySignal\",\"partial\"],\"description\":\"Alt is one pattern of an arm: the states and signals it takes (any, with AnyState or AnySignal), and whether it tests more than the variant.\"}}},\"required\":[\"at\",\"states\",\"anyState\",\"signals\",\"anySignal\",\"partial\",\"edges\",\"alts\"],\"description\":\"Arm is one arm of the step: where it is, the states and signals it takes (any, with AnyState or AnySignal), whether a pattern of it tests more than the variant, and its decisions. A case of several tuple patterns lists each in Alts: the arm takes a pair one of them takes, not every pair of its States and Signals ((A, X), (B, Y) does not take (A, Y)).\"}},\"timers\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"state\":{\"type\":\"string\"},\"signal\":{\"type\":\"string\"},\"at\":{\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"what\",\"file\",\"line\"],\"description\":\"Place is a line of a file; a state's work names its state in What.\"}},\"required\":[\"state\",\"signal\",\"at\"],\"description\":\"Timer is the timer of a state's entry: the signal it gives and where.\"}},\"work\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"what\",\"file\",\"line\"],\"description\":\"Place is a line of a file; a state's work names its state in What.\"}},\"exit\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"what\",\"file\",\"line\"],\"description\":\"Place is a line of a file; a state's work names its state in What.\"}},\"unsure\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"computed\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"handle\",\"name\",\"states\",\"signals\",\"initial\",\"arms\",\"timers\",\"work\",\"exit\",\"unsure\",\"computed\"],\"description\":\"MachineGraph is one machine declaration's graph: its handle and name, its states and signals in declaration order, the initial state (\\\"*\\\" when the source does not fix it), the arms in match order, the timers, the work and the exit actions by state in the states' order, the states whose timer, work or exit action the reading cannot decide, and the computed entries (step, after, work, exit), which have no graph.\"},\"reachable\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"state\":{\"type\":\"string\"},\"signal\":{\"type\":\"string\"},\"arms\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"}},\"required\":[\"what\",\"file\",\"line\"],\"description\":\"Place is a line of a file; a state's work names its state in What.\"}}},\"required\":[\"state\",\"signal\",\"arms\"],\"description\":\"Pair is a (state, signal) pair a run can step, with the arms that may step it: one, or, after partial arms, each up to the first that takes the pair whole; none when no arm takes it.\"}}},\"required\":[\"revision\",\"complete\",\"graph\",\"reachable\"],\"description\":\"MachineView is the graph of the machine asked for, and the pairs of every state it can reach from its initial state (by Enter, Stay and and Tell; an edge whose target or kind is unknown reaches every state) and any signal, in state then signal order.\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case Ambiguous:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Ambiguous\"},\"address\":{\"type\":\"string\"},\"candidates\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"_tag\",\"address\",\"candidates\"],\"description\":\"Ambiguous is the failure of a short name that fits several declarations; Candidates are their handles, in table order.\"}")
+	case NoPackage:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoPackage\"},\"package\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"package\"],\"description\":\"NoPackage is the failure of a package the tables do not hold.\"}")
+	case NoSymbol:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoSymbol\"},\"address\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\"],\"description\":\"NoSymbol is the failure of an address that names no declaration.\"}")
+	case NotCallable:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotCallable\"},\"address\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\",\"kind\"],\"description\":\"NotCallable is the failure of an address whose declaration neither calls nor is called: a type, a field, a variant, a package.\"}")
+	case NotMachine:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotMachine\"},\"address\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"address\",\"kind\"],\"description\":\"NotMachine is the failure of an address whose declaration is not a machine.\"}")
 	}
 }
 
@@ -702,4 +744,65 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case DescribeReply as reply:
+			fitsJSON(ReplySchema(DescribeOp), json.Literal(rpc.Encode(reply.Value)))
+		case SymbolsReply as reply:
+			fitsJSON(ReplySchema(SymbolsOp), json.Literal(rpc.Encode(reply.Value)))
+		case SymbolReply as reply:
+			fitsJSON(ReplySchema(SymbolOp), json.Literal(rpc.Encode(reply.Value)))
+		case ReferencesReply as reply:
+			fitsJSON(ReplySchema(ReferencesOp), json.Literal(rpc.Encode(reply.Value)))
+		case CallsReply as reply:
+			fitsJSON(ReplySchema(CallsOp), json.Literal(rpc.Encode(reply.Value)))
+		case ApiReply as reply:
+			fitsJSON(ReplySchema(ApiOp), json.Literal(rpc.Encode(reply.Value)))
+		case ReachReply as reply:
+			fitsJSON(ReplySchema(ReachOp), json.Literal(rpc.Encode(reply.Value)))
+		case MachineOfReply as reply:
+			fitsJSON(ReplySchema(MachineOfOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Ambiguous as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Ambiguous", json.Literal(rpc.Encode(failure.E))))
+		case NoPackage as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoPackage", json.Literal(rpc.Encode(failure.E))))
+		case NoSymbol as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoSymbol", json.Literal(rpc.Encode(failure.E))))
+		case NotCallable as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotCallable", json.Literal(rpc.Encode(failure.E))))
+		case NotMachine as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotMachine", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }

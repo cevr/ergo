@@ -1,0 +1,121 @@
+import option
+import sql
+import github.com/cevr/ergo/modules/sqlite/sqlite
+
+// failedCommitChecks is a law's way to reach the sqlite provider's real
+// database: a law holds no go.Foreign, and the test harness builds the
+// implementation with it. It is a check of sqlite.DB and sqlite.Tx, kept
+// out of package sqlite so the adapter declares no operation type of its own.
+type failedCommitChecks {
+	Check() bool,
+
+	// FailedCommitLeavesNoTransaction: a COMMIT that fails ends the transaction
+	// on the connection that ran it: the provider's next Begin succeeds and the
+	// failed transaction's row is not there. It runs on a file database in
+	// rollback-journal mode, because the failure needs a second connection
+	// holding a SHARED lock: a memory database has one connection, and WAL mode
+	// lets a writer commit past a reader.
+	law FailedCommitLeavesNoTransaction() {
+		Check()
+	},
+}
+
+type localFailedCommitChecks {} implements failedCommitChecks
+
+func Check(_ localFailedCommitChecks) bool needs go.Foreign { failedCommitEndsTransaction() }
+
+func failedCommitEndsTransaction() bool needs go.Foreign {
+	let dir = sqlite.TempDir("ergo-sqlite-failed-commit-*") catch { case sql.Other: return false }
+	let ok = failedCommitProbe(dir + "/failed-commit.db")
+	sqlite.RemoveTempDir(dir)
+	ok
+}
+
+func failedCommitProbe(path string) bool needs go.Foreign {
+	let opts = sqlite.Options{BusyTimeoutMs: 0, WAL: false, ForeignKeys: true, Synchronous: ""}
+	let writer = match openProbeDB(path, opts) {
+	case option.Some as db:
+		db.Value
+	case option.None:
+		return false
+	}
+	let reader = match openProbeDB(path, opts) {
+	case option.Some as db:
+		db.Value
+	case option.None:
+		closeProbeDB(writer)
+		return false
+	}
+	let ok = runFailedCommit(writer, reader)
+	closeProbeDB(reader)
+	closeProbeDB(writer)
+	ok
+}
+
+func openProbeDB(path string, opts sqlite.Options) option.Option[sqlite.DB] needs go.Foreign {
+	let db = sqlite.OpenWith(path, opts) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return option.None }
+	option.Some{db}
+}
+
+func closeProbeDB(db sqlite.DB) needs go.Foreign {
+	db.Close() catch { case sql.Closed | sql.Other: }
+}
+
+func runFailedCommit(writer sqlite.DB, reader sqlite.DB) bool needs go.Foreign {
+	writer.Exec("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)", []sql.Value{}) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return false
+	}
+	let holder = sqlite.Begin(sqlite.ReadOnly(reader)) catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return false
+	}
+	holder.Query("SELECT COUNT(*) FROM items", []sql.Value{}) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		holder.Rollback()
+		return false
+	}
+	let writerTx = sqlite.Begin(writer) catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		holder.Rollback()
+		return false
+	}
+	writerTx.Exec("INSERT INTO items (id, label) VALUES (?, ?)", []sql.Value{sql.Int{1}, sql.Text{"failed"}}) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		writerTx.Rollback()
+		holder.Rollback()
+		return false
+	}
+	let mut refused = false
+	writerTx.Commit() catch {
+	case sql.Serialization:
+		refused = true
+	case sql.Unique | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+	}
+	let again = sqlite.Begin(writer) catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		holder.Rollback()
+		return false
+	}
+	let rows = again.Query("SELECT COUNT(*) FROM items", []sql.Value{}) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		again.Rollback()
+		holder.Rollback()
+		return false
+	}
+	again.Rollback()
+	holder.Rollback()
+	refused && countIsZero(rows)
+}
+
+func countIsZero(rows []sql.Row) bool {
+	if rows.Len() != 1 || rows[0].Values.Len() != 1 {
+		return false
+	}
+	match rows[0].Values[0] {
+	case sql.Int as n:
+		n.N == 0
+	case _:
+		false
+	}
+}

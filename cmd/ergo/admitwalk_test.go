@@ -231,10 +231,20 @@ func TestDirWalksAgreeOnAdmittedFolders(t *testing.T) {
 	}
 }
 
-// admitRel is dir relative to root, slash-separated.
+// admitRel is dir relative to root, slash-separated, resolving symlinks
+// on both ends so a root reached through a symlinked TMPDIR matches
+// discoveries that canonicalize paths.
 func admitRel(t *testing.T, root, dir string) string {
 	t.Helper()
-	r, err := filepath.Rel(root, dir)
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = root
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		realDir = dir
+	}
+	r, err := filepath.Rel(realRoot, realDir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -256,6 +256,15 @@ func equalRun(n int) bool {
 	vs.Len() == 1 && vs[0] == "ok Eq"
 }
 
+// UnchangedReadFootprintGivesEqualResult: on seed n's program, run
+// evaluated in process gives one result on two inputs that agree on what
+// its footprint reads and differ everywhere else (equalRun): each
+// parameter, field and variant its frames do not read is changed, and a
+// LowerReadPure frame's hidden state is shared between the two calls.
+law UnchangedReadFootprintGivesEqualResult(n int) {
+	equalRun(n)
+}
+
 // eqLines is the verdict lines of seed n's program with its test Eq
 // (equalRun), "diagnosed" when the program does not check.
 func eqLines(n int) []string {
@@ -305,6 +314,19 @@ func workOf(n int, size int) (int, int, int) {
 		nodes = nodes + syntax.NumNodes(p.Tree)
 	}
 	(Visits(facts), nodes, Edges(facts))
+}
+
+// ReadFootWorkIsLinear: Of's work on seed n's acyclic package of 1, 2, 4
+// and 8 units (each a chain of diamonds of frames forwarding a record
+// whole and by a field) is at most 4 visits a syntax node and 2 a call
+// edge: each body is walked once and each edge carried once.
+law ReadFootWorkIsLinear(n int) {
+	let mut ok = true
+	for size in []int{1, 2, 4, 8} {
+		let (visits, nodes, edges) = workOf(n, size)
+		ok = ok && edges >= 3*size && visits <= 4*nodes+2*edges
+	}
+	ok
 }
 
 // unitSource is unit u of seed n's package: two diamonds (a calls b and

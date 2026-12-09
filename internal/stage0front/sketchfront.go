@@ -439,11 +439,7 @@ func Build(a Analysis, req BuildRequest) (build.Module, error) {
 			}
 			countLowered(files)
 		}
-		out := make([]build.File, len(files))
-		for i, f := range files {
-			out[i] = build.File{Path: f.Path, Data: f.Data}
-		}
-		return out, nil
+		return buildFiles(moduleFiles(lower.Runtime(), files)), nil
 	})
 	if err != nil {
 		return build.Module{}, err
@@ -601,14 +597,11 @@ func unitInput(unit lower.Unit, dependencies []build.Dependency, req BuildReques
 		emitter += "+rewrites=" + unit.Rewrites
 	}
 	input := build.Input{
-		Dependencies: dependencies,
+		Dependencies: append(slices.Clone(dependencies), runtimeDependency()),
 		Compiler:     compiler,
 		Emitter:      emitter,
 		Language:     LanguageRevision,
 		Mode:         req.Mode,
-	}
-	for _, f := range lower.Runtime() {
-		input.Runtime = append(input.Runtime, build.File{Path: f.Path, Data: f.Data})
 	}
 	for _, s := range unit.Sources {
 		input.Sources = append(input.Sources, build.Source{Path: s.Path, Text: []byte(s.Text)})
@@ -816,11 +809,42 @@ func emittedFiles(a Analysis, req BuildRequest) ([]lower.File, error) {
 	return files, nil
 }
 
-// emittedDigest is EmittedDigest of the lowered files: the mode, the files
-// and the part of runtime they can link (lower.LinkedRuntime, CS-CUTOFF),
-// by path and bytes.
+// moduleFiles is the file set of the module a build publishes for the
+// lowered files: the part of the runtime those files can link
+// (lower.LinkedRuntime, CS-CUTOFF) and the files themselves. Build
+// publishes it through buildFiles and EmittedDigest hashes it, so the digest
+// names exactly the files the module folder holds: a runtime file no lowered
+// file imports is in neither.
+func moduleFiles(runtime, files []lower.File) []lower.File {
+	return append(lower.LinkedRuntime(runtime, files), files...)
+}
+
+// buildFiles is moduleFiles as the cache's files.
+func buildFiles(files []lower.File) []build.File {
+	out := make([]build.File, len(files))
+	for i, f := range files {
+		out[i] = build.File{Path: f.Path, Data: f.Data}
+	}
+	return out
+}
+
+// runtimeDependency summarises every runtime file for the emission key. The
+// module folder holds only the runtime its program links (moduleFiles), but
+// the key covers the whole runtime, so an edit of any runtime file still
+// rebuilds the module and the linked part's bytes are keyed with it.
+func runtimeDependency() build.Dependency {
+	runtime := lower.Runtime()
+	files := make(map[string]string, len(runtime))
+	for _, f := range runtime {
+		files[f.Path] = string(f.Data)
+	}
+	return sourceDependency("ergo runtime", files)
+}
+
+// emittedDigest is EmittedDigest of the lowered files: the mode, and the
+// files of the module a build publishes, by path and bytes.
 func emittedDigest(mode build.Mode, runtime, files []lower.File) string {
-	all := append(lower.LinkedRuntime(runtime, files), files...)
+	all := moduleFiles(runtime, files)
 	slices.SortFunc(all, func(x, y lower.File) int { return strings.Compare(x.Path, y.Path) })
 	hash := sha256.New()
 	fmt.Fprintf(hash, "mode %s\n", mode)

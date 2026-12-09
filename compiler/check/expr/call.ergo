@@ -1079,32 +1079,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			if ok {
 				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
 				if !ok && !t.deferLitDiag && i+m < params.Len() {
-					let pt = params[i+m]
-					let gt = at.Value
-					if !hasInvalidT(*s, gt, 0) && !hasInvalidT(*s, pt, 0) && !anyGoForeign(*s, k, gt, 0) && !anyGoForeign(*s, k, pt, 0) && !anyRoleInType(*s, k, gt, 0) && !anyRoleInType(*s, k, pt, 0) && !hasParamCheck(*s, f.Rows, pt, true, 0) && !machineView(s, k, gt, pt) {
-						let mut substArgs = []dense.ID[store.TKey]{}
-						for pi in 0..f.Params.Len() {
-							match infer.Binding(t.frame, frame, pi) {
-							case option.Some{Value: bt}:
-								substArgs = substArgs.Append(bt)
-							case option.None:
-								substArgs = substArgs.Append(store.TParam(s, pi))
-							}
-						}
-						let wantT = store.TSubst(s, pt, substArgs)
-						if hasParamCheck(*s, []bool{}, wantT, false, 0) || assignRefusal(s, k, *t, a, wantT, gt) != "" {
-							let argStr = typePrint(*s, k, *t, gt)
-							let pNames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
-							let ptStr = types.Text(*s, pNames, pt)
-							let wantStr = types.Text(*s, pNames, wantT)
-							let msg = if identicalType(*s, k, wantT, pt) || wantStr == ptStr {
-								"the argument has type \(argStr), which does not match \(ptStr) (D6; type inference)"
-							} else {
-								"the argument has type \(argStr), which does not match \(wantStr), inferred for \(ptStr) (D6; type inference)"
-							}
-							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a, Code: "S108", Message: msg})
-						}
-					}
+					argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
 				}
 			}
 		case option.None:
@@ -1125,6 +1100,56 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	}
 	if f.Builtin != "" {
 		builtinArgs(k, t, c, diagMark, misfitMark)
+	}
+	// The untyped function literals, in source order, once the typed
+	// arguments and the constants' defaults have bound what they can
+	// (call.go infer: untypedFixed, then funcArg): a literal whose
+	// parameter types are now fixed is typed, its free results from its
+	// body's tail, and its signature binds the parameters it mentions. The
+	// first whose parameter types are not fixed, and every literal after
+	// it, stay deferred.
+	if ok && !all && deferredLits.Len() > 0 && infer.Defaults(s, &t.frame, frame, renamed, ins) {
+		let mut rest = []int{}
+		let mut fixed = true
+		for li in deferredLits {
+			if !ok || !fixed || li+m >= params.Len() {
+				rest = rest.Append(li)
+				continue
+			}
+			// The substitution writes the pool, so it runs before the store
+			// is read.
+			let partial = infer.Partial(s, t.frame, frame, renamed[li+m])
+			let expected = infer.Unmarked(*s, partial)
+			let eops = store.OperandsOf(*s, expected)
+			if store.KindOfType(*s, expected) != store.KSig || eops.Len() < 3 || paramsFree(*s, t.frame, frame, eops[0:eops.Len()-3]) {
+				fixed = false
+				rest = rest.Append(li)
+				continue
+			}
+			let a = syntax.Item(tr, c.Args, li)
+			let prevWhat = t.what
+			t.what = "argument"
+			t.inferring = option.Some{Value: infer.HasFree(*s, t.frame, frame, eops[eops.Len()-3])}
+			// Typed, not assigned: its free results are no expected type yet
+			// (the litArg path above).
+			let deferHere = t.deferBranchHint
+			t.deferBranchHint = false
+			let got = typed(s, k, t, a, Exactly{T: expected})
+			t.deferBranchHint = deferHere
+			t.inferring = option.None
+			t.what = prevWhat
+			match got {
+			case option.Some{Value: lt}:
+				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[li+m], lt, all)
+				if !ok && !t.deferLitDiag {
+					argMismatch(s, k, t, f, frame, a, params[li+m], renamed[li+m], lt)
+				}
+			case option.None:
+				// Invalid, its own diagnostic: the call fails quietly (D3).
+				ok = false
+			}
+		}
+		deferredLits = rest
 	}
 	let fromWant = if ok && !all { resultRows(s, k, t, frame, f, r, rename, callWant) } else { []bool{} }
 	let mut unbound = -1
@@ -1222,6 +1247,129 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		option.None
 	}
+}
+
+// UntypedClosuresInferAsWritten: a generic call whose type parameter only
+// an untyped function literal's result fixes (call.go infer: the typed
+// arguments, the defaults, then each literal once its parameter types are
+// fixed, its free results from its body's tail) infers the type arguments
+// written ones give, with no diagnostic, and the call has the result
+// they give. (The written call is checked only for its silence: a literal
+// passed where nothing is inferred keeps its untyped parameters, a gap
+// this law does not cover.) The literal's tail is an
+// expression, a value match or a block ending in a call; one or two
+// parameters are free; the literal stands first or last.
+law UntypedClosuresInferAsWritten(n int) {
+	let shape = n % 3
+	let two = (n/3)%2 == 1
+	let first = (n/6)%2 == 1
+	let (body, res) = if shape == 0 {
+		("size(c) + \(n % 7)", "int")
+	} else if shape == 1 {
+		("\n\t\tmatch c {\n\t\tcase 0:\n\t\t\t\"z\"\n\t\tcase _:\n\t\t\t\"n\"\n\t\t}\n\t", "string")
+	} else {
+		("\n\t\tlet d = c + 1\n\t\tsize(d)\n\t", "int")
+	}
+	let lit = "func(c) { \(body) }"
+	let other = "func(e) { e > 0 }"
+	let decls = "func size(x int) int { x }\n\nfunc One[T, U](x T, f func(T) U) U { f(x) }\n\nfunc OneFirst[T, U](f func(T) U, x T) U { f(x) }\n\nfunc Two[T, A, B](x T, f func(T) A, g func(T) B) A { let _ = g(x)\n\tf(x) }\n\nfunc TwoFirst[T, A, B](f func(T) A, g func(T) B, x T) A { let _ = g(x)\n\tf(x) }\n\n"
+	let (name, targs, args) = if two {
+		(if first { "TwoFirst" } else { "Two" }, "int, \(res), bool", if first { "\(lit), \(other), p" } else { "p, \(lit), \(other)" })
+	} else {
+		(if first { "OneFirst" } else { "One" }, "int, \(res)", if first { "\(lit), p" } else { "p, \(lit)" })
+	}
+	let inferred = "\(decls)func use(p int) \(res) {\n\t\(name)(\(args))\n}\n"
+	let written = "\(decls)func use(p int) \(res) {\n\t\(name)[\(targs)](\(args))\n}\n"
+	let (gotArgs, gotCall, gotDiags) = instTexts(inferred)
+	let (_, _, wantDiags) = instTexts(written)
+	gotDiags == "" && wantDiags == "" && gotArgs == strings.ReplaceAll(targs, " ", "") && gotCall == res
+}
+
+// instTexts types the package of the one file src: the type arguments of
+// each instantiation it records, the type of the call in its function use,
+// and its diagnostics.
+func instTexts(src string) (string, string, string) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut out = []string{}
+	for inst in t.Insts {
+		for a in inst.Args {
+			out = out.Append(types.Text(s, names, a))
+		}
+	}
+	let tr = files[0].Parsed.Tree
+	// The outer call is the one that starts first in use.
+	let mut call = ""
+	let mut callAt = src.Len()
+	let useAt = strings.Index(src, "func use(")
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let at = syntax.NodePos(files[0].Parsed, x)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && at > useAt && at < callAt {
+			callAt = at
+			call = ""
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(ps, 0, x) {
+					call = types.Text(s, names, e.T)
+				}
+			}
+		}
+	}
+	let mut diags = []string{}
+	for d in t.LookupDiags {
+		diags = diags.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	(strings.Join(out, ","), call, strings.Join(diags, "\n"))
+}
+
+// argMismatch reports a typed argument of type gt that does not unify with
+// its parameter pt (call.go mismatch): when it is no assignment either,
+// S108 at the argument a, naming the parameter instantiated with what the
+// arguments before it bound.
+func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, a dense.ID[syntax.Node], pt dense.ID[store.TKey], renamed dense.ID[store.TKey], gt dense.ID[store.TKey]) {
+	if hasInvalidT(*s, gt, 0) || hasInvalidT(*s, pt, 0) || anyGoForeign(*s, k, gt, 0) || anyGoForeign(*s, k, pt, 0) || anyRoleInType(*s, k, gt, 0) || anyRoleInType(*s, k, pt, 0) || hasParamCheck(*s, f.Rows, pt, true, 0) || machineView(s, k, gt, pt) {
+		return
+	}
+	let mut substArgs = []dense.ID[store.TKey]{}
+	for pi in 0..f.Params.Len() {
+		match infer.Binding(t.frame, frame, pi) {
+		case option.Some{Value: bt}:
+			substArgs = substArgs.Append(bt)
+		case option.None:
+			substArgs = substArgs.Append(store.TParam(s, pi))
+		}
+	}
+	let wantT = store.TSubst(s, pt, substArgs)
+	if hasParamCheck(*s, []bool{}, wantT, false, 0) || assignRefusal(s, k, *t, a, wantT, gt) != "" {
+		let argStr = typePrint(*s, k, *t, gt)
+		let pNames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+		let ptStr = types.Text(*s, pNames, pt)
+		let wantStr = types.Text(*s, pNames, wantT)
+		// A parameter type with a parameter still free is named as written
+		// (call.go mismatch: in.hasFree(pt)).
+		let msg = if infer.HasFree(*s, t.frame, frame, renamed) || identicalType(*s, k, wantT, pt) || wantStr == ptStr {
+			"the argument has type \(argStr), which does not match \(ptStr) (D6; type inference)"
+		} else {
+			"the argument has type \(argStr), which does not match \(wantStr), inferred for \(ptStr) (D6; type inference)"
+		}
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a, Code: "S108", Message: msg})
+	}
+}
+
+// paramsFree is whether any of the parameter types ps mentions a
+// parameter of the call c no argument has bound (call.go untypedFixed).
+func paramsFree(s store.Store, f infer.Frame, c infer.Call, ps []dense.ID[store.TKey]) bool {
+	for p in ps {
+		if infer.HasFree(s, f, c, p) {
+			return true
+		}
+	}
+	false
 }
 
 // recordOf is the record a type names, with its type arguments: a local

@@ -2712,7 +2712,7 @@
       "to": "\"INSERT INTO meter_lines (seq, unit, session, entry_json) SELECT ?, ?, ?, ? WHERE 0\"",
       "rule": "The SQLite store keeps every meter line in its projection, so a report after a restart is the in-memory store's.",
       "killers": [
-        "modules/atlas/sqlite:law:PersistenceChecks.MeterReportSurvivesReopen"
+        "modules/atlas/meter:law:persistChecks.MeterReportSurvivesReopen"
       ]
     },
     {
@@ -2724,7 +2724,7 @@
       "to": "memory.State{..s, MeterSessions: s.MeterSessions.Put(session, memory.MeterIndexOf(memory.InitialState(), session))}",
       "rule": "SQLite numbers a meter line against its session's index inside the command's own transaction, so two writers never share a turn number.",
       "killers": [
-        "modules/atlas/sqlite:law:PersistenceChecks.MeterTwoWritersNumberTurnsOnce"
+        "modules/atlas/meter:law:persistChecks.MeterTwoWritersNumberTurnsOnce"
       ]
     },
     {

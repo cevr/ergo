@@ -345,6 +345,37 @@ func ArgumentSchema(tp TypePool, ot OpTable, ft FieldTable, st SpecTable, sid ui
 	schemaDocument(schemaObject(props, req), d)
 }
 
+// ReplySchema computes the JSON Schema text for operation oid's reply: its
+// value's schema, or null when it has no value.
+func ReplySchema(tp TypePool, ft FieldTable, ot OpTable, st SpecTable, sid uint32, oid uint32) string fails GenError {
+	let scopeName = st.OpName[sid]
+	let opName = ot.Name[oid]
+	let tid = ot.ResultType[oid]
+	if tid == NoIndex() {
+		return "{\"type\":\"null\"}"
+	}
+	let mut d = newSchemaDefs()
+	schemaDocument(try schemaOfType(tp, ft, tid, []string{}, &d, scopeName, opName+" reply", true), d)
+}
+
+// FailureSchema computes the JSON Schema text for failure type ftid's wire
+// JSON form: a record failure is an object tagged with its type's name (its
+// JSON tag, not its hub variant), a union failure its variants' objects.
+func FailureSchema(tp TypePool, ft FieldTable, st SpecTable, sid uint32, ftid uint32) string fails GenError {
+	let scopeName = st.OpName[sid]
+	let name = tp.TypeName[ftid]
+	let where = name + " failure"
+	let mut d = newSchemaDefs()
+	if tp.Kind[ftid] == TypeStruct {
+		let s = try schemaOfRecord(tp, ft, ftid, name, []string{}, &d, scopeName, where)
+		return schemaDocument(schemaWithDescription(s, tp.Doc[ftid]), d)
+	}
+	if tp.Kind[ftid] == TypeUnion {
+		return schemaDocument(try schemaOfNamed(tp, ft, ftid, []string{}, &d, scopeName, where, true), d)
+	}
+	GenError{Reason: scopeName + "." + where + ": the failure " + name + " is not a record or a union of records"}
+}
+
 let jNull uint8 = uint8(1)
 let jBool uint8 = uint8(2)
 let jNum uint8 = uint8(3)

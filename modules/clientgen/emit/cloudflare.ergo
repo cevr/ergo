@@ -578,10 +578,10 @@ func cfFieldType(f CfField) string {
 	cfTyText(f.Ty)
 }
 
-// cfRow is every operation's failure row: cf's envelope Error union (each
-// kind of failure of a v4Json answer) and the request's own failure.
+// cfRow is every operation's failure row: the runtime's CallFailed alias
+// (each kind of failure of a v4Json answer) and the request's own failure.
 func cfRow(rt string) string {
-	strings.Join([]string{rt + ".AuthError", rt + ".RateLimited", rt + ".NotFound", rt + ".Conflict", rt + ".ValidationError", rt + ".ServerError", rt + ".MalformedEnvelope", "http.RequestFailed"}, " | ")
+	rt + ".CallFailed | http.RequestFailed"
 }
 
 func cfSignature(op CfOp, p Provider) string {
@@ -698,7 +698,7 @@ func cfDeepLines(plan CfPlan, name string, f CfField, list string) []string {
 	for s in plan.Structs {
 		if s.Name == d {
 			for x in s.Fields {
-				let field = "func(c " + d + ") option.Option[" + cfTyText(x.Ty) + "] { c." + x.Name + " }"
+				let field = "func(c) { c." + x.Name + " }"
 				match x.Ty {
 				case CfString:
 					out = out.Append("\t\(list) = cf.PutText(\(list), \(quote(name + "." + x.Key)), cf.DeepWith(r.\(f.Name), \(field)))")
@@ -1138,8 +1138,9 @@ test CloudflareEmissionShapes {
 	assert strings.Contains(code, "\tps = cf.Add(ps, \"pick\", v.Pick, writePick)\n")
 	assert strings.Contains(code, "\tps = cf.Add(ps, \"data\", v.Data, cf.Value)\n")
 	assert strings.Contains(code, "wire.Label(r.Id, false)")
-	assert strings.Contains(code, "\tq = cf.PutText(q, \"filter.exact\", cf.DeepWith(r.Filter, func(c Filter) option.Option[string] { c.Exact }))\n")
-	assert strings.Contains(code, "\tq = cf.PutBool(q, \"filter.present\", cf.DeepWith(r.Filter, func(c Filter) option.Option[bool] { c.Present }))\n")
+	assert strings.Contains(code, "\tq = cf.PutText(q, \"filter.exact\", cf.DeepWith(r.Filter, func(c) { c.Exact }))\n")
+	assert strings.Contains(code, "\tq = cf.PutBool(q, \"filter.present\", cf.DeepWith(r.Filter, func(c) { c.Present }))\n")
+	assert strings.Contains(code, "fails cf.CallFailed | http.RequestFailed {\n")
 	assert strings.Contains(code, "\tFilter option.Option[Filter],\n")
 	assert strings.Contains(code, "\tlet b = try cf.DecodeResult(resp.Status, resp.Body)\n")
 	assert strings.Contains(code, "\t\tCreatedOn: try b.MemberOf(\"created_on\", cf.TextOf),\n")

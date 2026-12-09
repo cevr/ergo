@@ -22,9 +22,21 @@
 //
 //   - AnsweredIsJournaled: the transition of each Ask answered with a
 //     commit is in the journal (an Ignore or a Reject saves nothing);
+//   - RepliedIsSaved: no reply a live step gives (actor.Respond, Fail)
+//     reaches its caller before the save of that step returned: the step
+//     answers an Ask while it is Decided (Respond), the reply is held, and
+//     the runner releases it once the step's save returned (Release),
+//     before it commits; a crash before then refuses it (the caller gets
+//     NoReply). std actor's gated, runtime/v1 ActorHeld;
 //   - LiveIsTheFold: a live actor between steps is in the state the pure
 //     step folds from the initial state over every signal the journal
-//     took (also those a snapshot dropped), also after a recovery.
+//     took (also those a snapshot dropped), also after a recovery;
+//   - SinkIsSaved: no output reaches the sink before the save of the step
+//     that made it (std actor.StartDurableOutbox, whose save takes the
+//     step's outbox; workerd's output gate, io/io-gate.h). An outside Stay
+//     is an Emit: its step owes the sink one output (Out), which the runner
+//     gives after the save and before the commit (runtime.md rule 17: the
+//     output goes first); a crash between loses it with the inbox.
 //
 // The scope is the Quint model's: 7 signals, an inbox of 3, a snapshot
 // every 2 saves, states mod 5. Quint bounds the run at 40 steps; here the
@@ -55,11 +67,16 @@
 //     when it is stepped, so a signal of an ended entry is replayed
 //     (LiveIsTheFold);
 //   - StaleSnapshot: a snapshot keeps the first snapshot's state and drops
-//     the signals after it (LiveIsTheFold).
+//     the signals after it (LiveIsTheFold);
+//   - ReplyBeforeSave: a live step's Respond completes the reply at once,
+//     before the step's save (RepliedIsSaved);
+//   - SinkBeforeSave: the runner gives the step's output to the sink as
+//     soon as the step decided, before its save (SinkIsSaved).
 //
 // Witnesses, each a machine whose law Reached must hold, so the invariants
 // are not vacuous: a recovery from a snapshot, a dropped work signal, a
-// crash after a save and before its commit, an answered Ask.
+// crash after a save and before its commit, an answered Ask, an output
+// the sink got, a reply a step gave and the runner released.
 
 // Sig is an outside signal: Ignore, Stay (+1), Enter (+2) or Reject. The
 // work's signal (4 in the Quint model) Stays (+3).
@@ -89,6 +106,10 @@ type World {
 	Fold     int,
 	Unsaved  bool,
 	Sent     int,
+	Out      bool,
+	Leaked   bool,
+	Held     bool,
+	Early    bool,
 }
 
 // St is the model's state: the world, a broken invariant, or a witness
@@ -96,7 +117,7 @@ type World {
 type St = Live{W World} | Broken{Why string} | Seen{What string}
 
 // Act is the actions of the Quint model.
-type Act = Send{E Sig, Ask bool} | WorkSend{} | Take{} | Save{} | Commit{} | Answer{} | Crash{} | Recover{}
+type Act = Send{E Sig, Ask bool} | WorkSend{} | Take{} | Save{} | Commit{} | Answer{} | Crash{} | Recover{} | Sink{} | Respond{} | Release{}
 
 // The scope.
 let Init = 0
@@ -115,11 +136,15 @@ let NoMutant = 0
 let SaveAfterAnswerMutant = 1
 let SaveAtSendMutant = 2
 let StaleSnapshotMutant = 3
+let SinkBeforeSaveMutant = 4
+let ReplyBeforeSaveMutant = 5
 
 // The invariants, as the argument of broken (All checks them all).
 let All = 0
 let AnsweredIsJournaled = 1
 let LiveIsTheFold = 2
+let SinkIsSaved = 3
+let RepliedIsSaved = 4
 
 func sigOf(e Sig) int {
 	match e {
@@ -188,6 +213,10 @@ func first() St {
 		Fold:     Init,
 		Unsaved:  false,
 		Sent:     0,
+		Out:      false,
+		Leaked:   false,
+		Held:     false,
+		Early:    false,
 	}}
 }
 
@@ -209,6 +238,12 @@ func journal(m int, w World, e int, after int) World {
 func broken(w World, only int) string {
 	if (only == All || only == AnsweredIsJournaled) && w.Unsaved {
 		return "AnsweredIsJournaled"
+	}
+	if (only == All || only == RepliedIsSaved) && w.Early {
+		return "RepliedIsSaved"
+	}
+	if (only == All || only == SinkIsSaved) && w.Leaked {
+		return "SinkIsSaved"
 	}
 	if (only == All || only == LiveIsTheFold) && w.Up && w.Phase == Idle && w.Live != w.Fold {
 		return "LiveIsTheFold"
@@ -259,7 +294,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		// SaveAtSend saved a work's signal at its send.
 		let saved = m == SaveAtSendMutant && env.Internal
-		Some[World]{Value: World{..w, Inbox: rest, Phase: Decided, Cur: env, CurSaved: saved}}
+		Some[World]{Value: World{..w, Inbox: rest, Phase: Decided, Cur: env, CurSaved: saved, Out: env.Sig == 1}}
 	case Save:
 		// The design saves after the decision; SaveAfterAnswer after the
 		// answer. SaveAtSend saved a work's signal at send already.
@@ -282,7 +317,7 @@ func next(m int, w World, a Act) Option[World] {
 	case Commit:
 		// The state becomes the actor's; an Enter opens a new entry.
 		let want = if m == SaveAfterAnswerMutant { Decided } else { Saved }
-		if !w.Up || w.Phase != want {
+		if !w.Up || w.Phase != want || w.Out || w.Held {
 			return None
 		}
 		Some[World]{Value: World{..w,
@@ -306,7 +341,7 @@ func next(m int, w World, a Act) Option[World] {
 		if !w.Up {
 			return None
 		}
-		Some[World]{Value: World{..w, Up: false, Live: Init, Phase: Idle, Cur: noEnv(), CurSaved: false, Inbox: []Env{}}}
+		Some[World]{Value: World{..w, Up: false, Live: Init, Phase: Idle, Cur: noEnv(), CurSaved: false, Inbox: []Env{}, Out: false, Held: false}}
 	case Recover:
 		// A new incarnation starts from the snapshot and replays the
 		// signals after it; its first entry is a new epoch (the inbox is
@@ -316,6 +351,33 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		let from = if w.HasSnap { w.Snap } else { Init }
 		Some[World]{Value: World{..w, Up: true, Live: replay(from, w.Rest)}}
+	case Sink:
+		// The sink gets the step's output: in the design once the step is
+		// saved; SinkBeforeSave once it decided. SaveAfterAnswer commits
+		// before it saves, so its output goes at the decision too.
+		let early = m == SinkBeforeSaveMutant || m == SaveAfterAnswerMutant
+		if !w.Up || !w.Out || !(w.Phase == Saved || (early && w.Phase == Decided)) {
+			return None
+		}
+		Some[World]{Value: World{..w, Out: false, Leaked: w.Leaked || !w.CurSaved}}
+	case Respond:
+		// A live step answers the Ask it steps (actor.Respond): the reply
+		// is held until the step's save returned. ReplyBeforeSave gives
+		// it to the caller at once.
+		if !w.Up || w.Phase != Decided || !w.Cur.Ask || w.Held {
+			return None
+		}
+		if m == ReplyBeforeSaveMutant {
+			return Some[World]{Value: World{..w, Early: w.Early || !w.CurSaved}}
+		}
+		Some[World]{Value: World{..w, Held: true}}
+	case Release:
+		// The step and its save returned: the held reply leaves, before
+		// the commit.
+		if !w.Up || !w.Held || w.Phase != Saved {
+			return None
+		}
+		Some[World]{Value: World{..w, Held: false, Early: w.Early || !w.CurSaved}}
 	}
 }
 
@@ -344,6 +406,8 @@ func stepDesign(s St, a Act) Decision[St, string]          { stepWith(NoMutant, 
 func stepSaveAfterAnswer(s St, a Act) Decision[St, string] { stepWith(SaveAfterAnswerMutant, AnsweredIsJournaled, s, a) }
 func stepSaveAtSend(s St, a Act) Decision[St, string]      { stepWith(SaveAtSendMutant, LiveIsTheFold, s, a) }
 func stepStaleSnapshot(s St, a Act) Decision[St, string]   { stepWith(StaleSnapshotMutant, LiveIsTheFold, s, a) }
+func stepSinkBeforeSave(s St, a Act) Decision[St, string]  { stepWith(SinkBeforeSaveMutant, SinkIsSaved, s, a) }
+func stepReplyBeforeSave(s St, a Act) Decision[St, string] { stepWith(ReplyBeforeSaveMutant, RepliedIsSaved, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[St, Act] {
@@ -374,6 +438,20 @@ type StaleSnapshot machine[St, Act] {
 	law Breaks reaches Broken,
 }
 
+type SinkBeforeSave machine[St, Act] {
+	initial: first(),
+	step:    stepSinkBeforeSave,
+
+	law Breaks reaches Broken,
+}
+
+type ReplyBeforeSave machine[St, Act] {
+	initial: first(),
+	step:    stepReplyBeforeSave,
+
+	law Breaks reaches Broken,
+}
+
 // The witnesses. Each is the design's step that enters Seen when the
 // witness holds for an action (Quint's counters snapRecoveries, dropped,
 // crashesAfterSave and the answered set).
@@ -381,6 +459,8 @@ let SnapRecoveryWitness = 1
 let DropWitness = 2
 let CrashAfterSaveWitness = 3
 let AnswerWitness = 4
+let SinkWitness = 5
+let ReleaseWitness = 6
 
 // witnessed reports whether the witness k holds when the enabled action a
 // is taken in w.
@@ -394,6 +474,10 @@ func witnessed(k int, w World, a Act) bool {
 		k == CrashAfterSaveWitness && w.Phase == Saved
 	case Answer:
 		k == AnswerWitness && w.Cur.Ask
+	case Sink:
+		k == SinkWitness
+	case Release:
+		k == ReleaseWitness
 	case _:
 		false
 	}
@@ -446,6 +530,24 @@ type CrashAfterSave machine[St, Act] {
 type Answers machine[St, Act] {
 	initial: first(),
 	step:    stepAnswer,
+
+	law Reached reaches Seen,
+}
+
+func stepSink(s St, a Act) Decision[St, string] { stepWitness(SinkWitness, s, a) }
+
+type Sinks machine[St, Act] {
+	initial: first(),
+	step:    stepSink,
+
+	law Reached reaches Seen,
+}
+
+func stepRelease(s St, a Act) Decision[St, string] { stepWitness(ReleaseWitness, s, a) }
+
+type Releases machine[St, Act] {
+	initial: first(),
+	step:    stepRelease,
 
 	law Reached reaches Seen,
 }

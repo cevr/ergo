@@ -1058,7 +1058,10 @@ func emitImplementsTarget(b mut graphBuilder, ctx edgeCtx, typed load.Typed, uId
 	// An implementation is a package of the program (no required module's)
 	// that implements another program package's operation type (a std
 	// contract, such as a writer, is no domain's), as the Go rule reads it.
-	if toPkg != NoID && (*b).nodes[int(toPkg)].Name != uPath && !ctx.units[uIdx].Dependency && programPathIn(ctx.units, ctx.unitByPkg, (*b).nodes[int(toPkg)].Name) {
+	// An implements in a file of tests marks nothing: the graph rules skip
+	// test code (docs/tooling.md), so a test's fake of another package's
+	// contract does not make its package an implementation.
+	if !fi.TestFile && toPkg != NoID && (*b).nodes[int(toPkg)].Name != uPath && !ctx.units[uIdx].Dependency && programPathIn(ctx.units, ctx.unitByPkg, (*b).nodes[int(toPkg)].Name) {
 		match (*b).domainPkgs.Get(uPath) {
 		case option.Some:
 		case option.None:

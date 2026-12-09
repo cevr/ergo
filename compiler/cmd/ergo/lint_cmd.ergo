@@ -167,13 +167,23 @@ func RunLint(args []string, workDir string, environ []string, tooling Tooling) i
 		return 2
 	}
 	saySaid(evict.Drain(copies.Evict), opts.Json)
-	let res0 = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
+	let ran = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
+	// A program rule may run when the program parsed and at least one unit
+	// typed: the rules read the typed units, and a unit the check refused
+	// carries Typed None, so no rule reads it. The run still says unchecked
+	// when the check found a diagnostic, so no reader is told an unchecked
+	// source passed.
+	let typedUnits = slices.Fold(loaded.Input.Units, 0, func(n int, u lint.UnitInput) int {
+		if option.IsSome(u.Typed) { n + 1 } else { n }
+	})
+	let programRan = !loaded.AnyParseErr && typedUnits > 0
+	let res0 = if loaded.CheckDiags.Len() > 0 { lint.Result{..ran, Checked: false} } else { ran }
 	let groups = if wantWorkspace { groupRatchets(workDir, opts.Paths, conf, res0) } else { ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}} }
 	for line in groups.refusals {
 		io.Stderr.Eprintln(line)
 	}
 	let ratchetOk = groups.refusals.Len() == 0
-	let (res, ceilingOk, held) = holdCeilings(workDir, opts.Paths, conf, res0)
+	let (res, ceilingOk, held) = holdCeilingsOn(workDir, opts.Paths, conf, res0, programRan, loaded.AnyParseErr, loaded.CheckDiags)
 	if !opts.Json {
 		for line in groups.held.Concat(held) {
 			io.Stdout.Println(line)
@@ -669,6 +679,7 @@ func loadLintWorkspace(
 			deps = deps.Put(e.Path, r)
 		}
 		let mut typedByUnit = slices.Repeat([]int{-1}, units.Len())
+		let mut refused = slices.Repeat([]bool{false}, units.Len())
 		for li, uIdx in prog.Units {
 			typedByUnit[uIdx] = li
 			if uIdx < bootstrapCount || uIdx >= checkedEnd {
@@ -699,6 +710,7 @@ func loadLintWorkspace(
 				let fIdx = g.File
 				let disp = if fIdx < typed.K.Files.Len() { typed.K.Files[fIdx].Name } else { units[uIdx].Path }
 				let pos = if fIdx < lines.Len() { syntax.PositionOf(lines[fIdx], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
+				refused[uIdx] = true
 				checkDiags = checkDiags.Append(CheckFinding{
 					Code:    g.Code,
 					File:    disp,
@@ -710,7 +722,7 @@ func loadLintWorkspace(
 		}
 		for pi in 0..nUser {
 			let ui = bootstrapCount + pi
-			let typedOpt = if typedByUnit[ui] >= 0 {
+			let typedOpt = if typedByUnit[ui] >= 0 && !refused[ui] {
 				option.Some[load.Typed]{load.TypeAt(prog, typedByUnit[ui])}
 			} else {
 				option.None
@@ -767,7 +779,10 @@ func loadLintWorkspace(
 	lintLoadOutcome{
 		Workspace: ws,
 		Input:     lint.Input{
-			Checked:    !anyParseErr && checkDiags.Len() == 0,
+			// Checked says the program loaded, so the program rules read
+			// the units whose check found nothing; a unit the checker
+			// refused keeps Typed None and no rule reads it.
+			Checked:    !anyParseErr,
 			Closed:     true,
 			ModuleDirs: modDirs,
 			Glossaries: glossaries,
@@ -1067,18 +1082,42 @@ func importedStd(
 // findings fail the run, with no group ratchet. enableCeilings turns a
 // rule the configuration leaves off on when its file exists, so the file
 // counts the rule either way.
-let ceilingRules = []string{"case-commas", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "one-field-key", "redundant-type-args", "with-at-entry", "worthless-test"}
+let ceilingRules = []string{"case-commas", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "law-names-test-decl", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
 
-// holdCeilings is res with the findings of each rule a ceiling holds
-// taken out, whether every held rule is at or under its ceiling, and the
-// line each held rule prints.
+// holdCeilings is holdCeilingsOn for a caller that does not know the
+// load's check diagnostics: the run's own checked state answers whether
+// the program rules ran.
 func holdCeilings(workDir string, paths []string, conf lint.Configuration, res lint.Result) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
+	holdCeilingsOn(workDir, paths, conf, res, res.Checked, false, []CheckFinding{})
+}
+
+// holdCeilingsOn is res with the findings of each rule a ceiling holds
+// taken out, whether every held rule is at or under its ceiling, and the
+// line each held rule prints. A program rule may run when programRan (the
+// program parsed and at least one unit typed); otherwise it says "not run"
+// with why, never a count of 0.
+func holdCeilingsOn(workDir string, paths []string, conf lint.Configuration, res lint.Result, programRan bool, parseErr bool, diags []CheckFinding) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
 	let dir = ratchetDir(workDir, paths)
 	let mut findings = res.Findings
 	let mut ok = true
 	let mut lines = []string{}
 	for rule in ceilingRules {
 		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
+			continue
+		}
+		// A program rule on a run with nothing typed judged nothing:
+		// say so, with the reason and the first diagnostic, rather than
+		// count 0 sites.
+		if !programRan && !slices.Contains(lint.WorkspaceReachRules, rule) {
+			let why = if parseErr {
+				"the program did not parse"
+			} else if diags.Len() > 0 {
+				strconv.Itoa(diags.Len()) + " check diagnostics, first " + diags[0].File + ":" + strconv.Itoa(diags[0].Line) + " " + diags[0].Code
+			} else {
+				"no unit typed"
+			}
+			io.Stderr.Eprintln("ergo lint: " + rule + " not run (" + why + "): a run that did not check is no count")
+			ok = false
 			continue
 		}
 		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
@@ -1111,7 +1150,14 @@ func holdCeilings(workDir string, paths []string, conf lint.Configuration, res l
 			continue
 		}
 		findings = kept
-		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + "); ergo fix converts them")
+		// The count covers the units that typed; name the diagnostics that
+		// left a package out, so a held ceiling is never read as a clean one.
+		let note = if diags.Len() > 0 {
+			"; " + strconv.Itoa(diags.Len()) + " check diagnostics (first " + diags[0].File + ":" + strconv.Itoa(diags[0].Line) + " " + diags[0].Code + ") leave those packages out"
+		} else {
+			""
+		}
+		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + ")" + note + "; ergo fix converts them")
 	}
 	(lint.Result{..res, Findings: findings}, ok, lines)
 }
@@ -1163,6 +1209,53 @@ test LintCmdHoldsCeilingOfDefaultOffRule {
 	let (roseText, roseCode) = tryLint()
 	assert roseCode == 1
 	assert strings.Contains(roseText, "concept-file-names sites rose above /ws/concept-file-names.ratchet: 1 > ceiling 0")
+}
+
+// LintCountsALawNamingATestDecl: the lint command counts, and fails on, a
+// product-file law that names a declaration of a test file of its package,
+// while another package of the same run has a check diagnostic; and it
+// counts none, and passes, for the same law naming a product-file
+// declaration. The rule's own law builds its Input by hand; this one runs
+// the command's load over fs.Files, so a load that stopped typing the
+// program for the rules would count nothing here.
+// Catches mutant cmd-ergo-lint-law-test-decl-skips-unchecked-program: with
+// the global gate back, the planted package stops typing for the rules and
+// the run counts 0 where 1 is due.
+law LintCountsALawNamingATestDecl() {
+	let planted = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":                    "module m\n",
+		"/ws/law-names-test-decl.ratchet": "ceiling 0\n",
+		"/ws/pkg/a.ergo":                  "law UsesTestHelper(n int) {\n\ttestHelper(n) == n\n}\n",
+		"/ws/pkg/a_test.ergo":             "func testHelper(n int) int { n }\n",
+		"/ws/other/other.ergo":            "func Broken() int {\n\t\"text\"\n}\n",
+	})
+	let plantedOut = io.NewRecorder()
+	let plantedCode = with context { fs.Files: planted, fs.Writes: planted, io.Stdout: plantedOut, io.Stderr: plantedOut } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	// The premise: the case's own files check clean. The only check
+	// diagnostic is the other package's (an "error S" line), so the run
+	// stays unchecked while the law's finding is the case's own.
+	assert strings.Contains(plantedOut.Text(), "other/other.ergo:")
+	assert !strings.Contains(plantedOut.Text(), "pkg/a.ergo:2:2: error S")
+	assert !strings.Contains(plantedOut.Text(), "pkg/a_test.ergo:")
+	assert plantedCode == 1
+	assert strings.Contains(plantedOut.Text(), "law-names-test-decl sites rose above /ws/law-names-test-decl.ratchet: 1 > ceiling 0")
+	let spared = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":                    "module m\n",
+		"/ws/law-names-test-decl.ratchet": "ceiling 0\n",
+		"/ws/pkg/a.ergo":                  "law UsesProdHelper(n int) {\n\tprodHelper(n) == n\n}\n",
+		"/ws/pkg/b.ergo":                  "func prodHelper(n int) int { n }\n",
+	})
+	let sparedOut = io.NewRecorder()
+	let sparedCode = with context { fs.Files: spared, fs.Writes: spared, io.Stdout: sparedOut, io.Stderr: sparedOut } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	// Passes: the check left no diagnostic (policy fails on any), and the
+	// law's product-file declaration is spared.
+	assert sparedCode == 0
+	assert strings.Contains(sparedOut.Text(), "law-names-test-decl: 0 sites under the ratchet")
+	true
 }
 
 func lintFileRelPath(workDir string, modDir string, fp string) string {

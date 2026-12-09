@@ -1,0 +1,659 @@
+import codegraph
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import option
+import slices
+import strings
+
+func isCmdBinaryPkg(u UnitInput) bool {
+	if u.Dependency || !u.HasEntry {
+		return false
+	}
+	// A file's Rel is relative to its module's folder in every loader (the
+	// self-hosted lint command, the API and the law); Dir is absolute there.
+	slices.Any(u.Files, func(f FileInput) bool { IsBinaryFile(f.Rel) })
+}
+
+func matchesRootPattern(pat string, pkgPath string) bool {
+	if pat == pkgPath || pat == "..." {
+		return true
+	}
+	if strings.HasSuffix(pat, "/...") {
+		let pref = pat[0 : pat.Len()-4]
+		return pkgPath == pref || strings.HasPrefix(pkgPath, pref+"/")
+	}
+	false
+}
+
+func matchesAnyRoot(roots []string, pkgPath string) bool {
+	for pat in roots {
+		if matchesRootPattern(pat, pkgPath) {
+			return true
+		}
+	}
+	false
+}
+
+func isTestFileIndex(inp Input, g ProgramGraph, fiIdx int) bool {
+	if fiIdx < 0 || fiIdx >= g.FileUnitIdx.Len() || fiIdx >= g.FileRelIdx.Len() {
+		return false
+	}
+	let uIdx = int(g.FileUnitIdx[fiIdx])
+	let rIdx = int(g.FileRelIdx[fiIdx])
+	if uIdx < 0 || uIdx >= inp.Units.Len() || rIdx < 0 || rIdx >= inp.Units[uIdx].Files.Len() {
+		return false
+	}
+	strings.HasSuffix(inp.Units[uIdx].Files[rIdx].Rel, "_test.ergo")
+}
+
+func orphanTopDeclSub(rows codegraph.Rows, nodeIdx int) string {
+	let mut cur = nodeIdx
+	for cur >= 0 && cur < rows.Nodes.Len() {
+		let p = rows.Nodes[cur].Parent
+		if p < 0 || p >= rows.Nodes.Len() || rows.Nodes[p].Kind != "decl" {
+			return rows.Nodes[cur].Sub
+		}
+		cur = p
+	}
+	""
+}
+
+func orphanUnitAnchor(inp Input, g ProgramGraph, uIdx int) (string, int, int, int, bool) {
+	let u = inp.Units[uIdx]
+	if u.Files.Len() == 0 {
+		return ("", 0, 1, 1, false)
+	}
+	let mut bestIdx = 0
+	for i in 1..u.Files.Len() {
+		if u.Files[i].Rel < u.Files[bestIdx].Rel {
+			bestIdx = i
+		}
+	}
+	let f = u.Files[bestIdx]
+	if f.Parsed.Failed || uIdx >= g.FileIndexes.Len() || bestIdx >= g.FileIndexes[uIdx].Len() {
+		return (f.Rel, 0, 1, 1, true)
+	}
+	let fi = g.FileIndexes[uIdx][bestIdx]
+	let pos = syntax.PositionOf(fi.Lines, fi.FirstDeclPos)
+	(f.Rel, fi.FirstDeclPos, pos.Line, pos.Column, true)
+}
+
+func orphanReach(nUnits int, isRoot []bool, prodAdj [][]int, testAdj [][]int, countTest bool) []bool {
+	let mut reached = slices.Repeat([]bool{false}, nUnits)
+	let mut frontier = []int{}
+	for uIdx in 0..nUnits {
+		if isRoot[uIdx] {
+			reached[uIdx] = true
+			frontier = frontier.Append(uIdx)
+		}
+	}
+	let mut step = 0
+	for step < nUnits && frontier.Len() > 0 {
+		let mut next = []int{}
+		for cur in frontier {
+			for nxt in prodAdj[cur] {
+				if !reached[nxt] {
+					reached[nxt] = true
+					next = next.Append(nxt)
+				}
+			}
+			if countTest {
+				for nxt in testAdj[cur] {
+					if !reached[nxt] {
+						reached[nxt] = true
+						next = next.Append(nxt)
+					}
+				}
+			}
+		}
+		frontier = next
+		step += 1
+	}
+	reached
+}
+
+// CheckOrphanPackage emits orphan-package (L184) findings for packages with no
+// non-test importer path from any binary (cmd/<name> with main) or named root.
+func CheckOrphanPackage(inp Input, g ProgramGraph, sev uint8, opts OrphanPackageOptions, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let nUnits = inp.Units.Len()
+	if nUnits == 0 {
+		return
+	}
+	let mut unitByPath = Map[string, int]{}
+	for uIdx, u in inp.Units {
+		let p = unitPkgPath(u)
+		if p != "" {
+			unitByPath[p] = uIdx
+			let short = stdShortPath(p)
+			if short != "" {
+				unitByPath[short] = uIdx
+			}
+		}
+	}
+	let nNodes = g.Rows.Nodes.Len()
+	let mut pkgNodeToUnit = slices.Repeat([]int{-1}, nNodes)
+	for ni, nr in g.Rows.Nodes {
+		if nr.Kind == "package" {
+			match unitByPath.Get(nr.Name) {
+			case option.Some{uIdx}:
+				pkgNodeToUnit[ni] = uIdx
+			case option.None:
+			}
+		}
+	}
+
+	let mut impPairs = []int{}
+	let mut hasProdFileImp = Map[int, bool]{}
+	let mut hasTestFileImp = Map[int, bool]{}
+	let mut hasProdUse = Map[int, bool]{}
+	let mut hasTestUse = Map[int, bool]{}
+	let mut seenPair = Map[int, bool]{}
+
+	for e in g.Rows.Edges {
+		if e.Kind == "imports" {
+			if e.From < 0 || e.From >= g.FileIndexOfNode.Len() || e.To < 0 || e.To >= nNodes {
+				continue
+			}
+			let fiIdx = g.FileIndexOfNode[e.From]
+			if fiIdx == NoID || int(fiIdx) >= g.FileUnitIdx.Len() {
+				continue
+			}
+			let fromU = int(g.FileUnitIdx[int(fiIdx)])
+			let toU = pkgNodeToUnit[e.To]
+			if fromU < 0 || toU < 0 || fromU == toU {
+				continue
+			}
+			let key = fromU*nUnits + toU
+			if seenPair.Get(key) == option.None {
+				seenPair[key] = true
+				impPairs = impPairs.Append(key)
+			}
+			if isTestFileIndex(inp, g, int(fiIdx)) {
+				hasTestFileImp[key] = true
+			} else {
+				hasProdFileImp[key] = true
+			}
+		} else if e.Kind == "uses" {
+			if e.From < 0 || e.From >= g.NodePkg.Len() || e.To < 0 || e.To >= g.NodePkg.Len() {
+				continue
+			}
+			let fromPkg = g.NodePkg[e.From]
+			let toPkg = g.NodePkg[e.To]
+			if fromPkg == NoID || toPkg == NoID {
+				continue
+			}
+			let fromU = pkgNodeToUnit[int(fromPkg)]
+			let toU = pkgNodeToUnit[int(toPkg)]
+			if fromU < 0 || toU < 0 || fromU == toU {
+				continue
+			}
+			let fNode = g.NodeFile[e.From]
+			let inTestFile = if fNode != NoID && int(fNode) < g.FileIndexOfNode.Len() {
+				let fiIdx = g.FileIndexOfNode[int(fNode)]
+				fiIdx != NoID && isTestFileIndex(inp, g, int(fiIdx))
+			} else {
+				false
+			}
+			let sub = orphanTopDeclSub(g.Rows, e.From)
+			let isTest = inTestFile || sub == "test" || sub == "law"
+			let key = fromU*nUnits + toU
+			if isTest {
+				hasTestUse[key] = true
+			} else {
+				hasProdUse[key] = true
+			}
+		}
+	}
+
+	let mut prodAdj = slices.Repeat([][]int{[]int{}}, nUnits)
+	let mut testAdj = slices.Repeat([][]int{[]int{}}, nUnits)
+	for key in impPairs {
+		let fromU = key / nUnits
+		let toU = key % nUnits
+		let isProd = if hasProdUse.Get(key) != option.None {
+			true
+		} else if hasTestUse.Get(key) != option.None {
+			false
+		} else {
+			hasProdFileImp.Get(key) != option.None
+		}
+		if isProd {
+			prodAdj[fromU] = prodAdj[fromU].Append(toU)
+		} else {
+			testAdj[fromU] = testAdj[fromU].Append(toU)
+		}
+	}
+
+	let mut isRoot = slices.Repeat([]bool{false}, nUnits)
+	let mut modHasRoot = Map[string, bool]{}
+	let mut modOrder = []string{}
+	let mut modUnits = Map[string, []int]{}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		if modUnits.Get(u.Module) == option.None {
+			modOrder = modOrder.Append(u.Module)
+			modUnits[u.Module] = []int{}
+		}
+		match modUnits.Get(u.Module) {
+		case option.Some{lst}:
+			modUnits[u.Module] = lst.Append(uIdx)
+		case option.None:
+		}
+		let p = unitPkgPath(u)
+		let r = isCmdBinaryPkg(u) || matchesAnyRoot(opts.Roots, p)
+		if r {
+			isRoot[uIdx] = true
+			modHasRoot[u.Module] = true
+		}
+	}
+
+	let live = orphanReach(nUnits, isRoot, prodAdj, testAdj, false)
+	let anyReach = orphanReach(nUnits, isRoot, prodAdj, testAdj, true)
+
+	for modName in slices.Sort(modOrder) {
+		let uList = match modUnits.Get(modName) {
+		case option.Some{lst}:
+			lst
+		case option.None:
+			[]int{}
+		}
+		let hasRoot = modHasRoot.Get(modName) != option.None
+		let mut hasAnyReach = false
+		for uIdx in uList {
+			if anyReach[uIdx] {
+				hasAnyReach = true
+			}
+		}
+		if !hasRoot && !hasAnyReach {
+			// One finding for the module, at its ergo.mod; a run with no
+			// module anchors it at the first package that has a file.
+			if modName != "" {
+				*out = (*out).Append(stampFinding("orphan-package", sev, Finding{
+					..EmptyFinding(),
+					File:    "ergo.mod",
+					Module:  modName,
+					Offset:  0,
+					Length:  1,
+					Line:    1,
+					Column:  1,
+					Message: "module \(modName) has no binary (cmd/<name>) and no named root",
+				}))
+				continue
+			}
+			for uIdx in uList {
+				let (fileRel, off, line, col, ok) = orphanUnitAnchor(inp, g, uIdx)
+				if !ok {
+					continue
+				}
+				*out = (*out).Append(stampFinding("orphan-package", sev, Finding{
+					..EmptyFinding(),
+					File:    fileRel,
+					Module:  modName,
+					Offset:  off,
+					Length:  1,
+					Line:    line,
+					Column:  col,
+					Message: "module has no binary (cmd/<name>) and no named root",
+				}))
+				break
+			}
+			continue
+		}
+		for uIdx in uList {
+			if live[uIdx] {
+				continue
+			}
+			let u = inp.Units[uIdx]
+			let p = unitPkgPath(u)
+			let (fileRel, off, line, col, ok) = orphanUnitAnchor(inp, g, uIdx)
+			if !ok {
+				continue
+			}
+			let msg = if anyReach[uIdx] {
+				"package \(p) is reached only by tests, with no non-test importer from any binary or named root"
+			} else {
+				"package \(p) has no importer from any binary or named root"
+			}
+			*out = (*out).Append(stampFinding("orphan-package", sev, Finding{
+				..EmptyFinding(),
+				File:    fileRel,
+				Module:  u.Module,
+				Offset:  off,
+				Length:  1,
+				Line:    line,
+				Column:  col,
+				Message: msg,
+			}))
+		}
+	}
+}
+
+// --- Seeded property law and reference model ---
+
+type orphanPkgSpec {
+	modName string,
+	path    string,
+	dir     string,
+	name    string,
+	isBin   bool,
+	isNamed bool,
+	prodTo  []int,
+	testTo  []int,
+	inlineT bool,
+}
+
+func orphanStepRng(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+func drawOrphanGraph(seed uint64) ([]orphanPkgSpec, OrphanPackageOptions) {
+	let mix uint64 = 11400714819323198485
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let twoMods = (orphanStepRng(&rng)>>16)%uint64(3) == uint64(0)
+	let nPkgs = 4 + int((orphanStepRng(&rng)>>16)%uint64(3))
+	let mut specs = []orphanPkgSpec{}
+	let mut roots = []string{}
+	let mut binCount = 0
+	for i in 0..nPkgs {
+		let modName = if twoMods && i >= nPkgs/2 { "m1" } else { "m0" }
+		let kindDraw = int((orphanStepRng(&rng) >> 16) % uint64(5))
+		let isBin = kindDraw == 0
+		let isNamed = !isBin && kindDraw == 1
+		let dir = if isBin { "cmd/app\(i)" } else { "pkg\(i)" }
+		let name = if isBin { "main" } else { "pkg\(i)" }
+		let path = "\(modName)/\(dir)"
+		if isBin {
+			binCount += 1
+		}
+		if isNamed {
+			if (orphanStepRng(&rng)>>16)%uint64(2) == uint64(0) {
+				roots = roots.Append(path)
+			} else {
+				roots = roots.Append(path + "/...")
+			}
+		}
+		let inlineT = (orphanStepRng(&rng)>>16)%uint64(2) == uint64(0)
+		specs = specs.Append(orphanPkgSpec{
+			modName: modName,
+			path:    path,
+			dir:     dir,
+			name:    name,
+			isBin:   isBin,
+			isNamed: isNamed,
+			prodTo:  []int{},
+			testTo:  []int{},
+			inlineT: inlineT,
+		})
+	}
+	for i in 0..nPkgs {
+		for j in (i + 1)..nPkgs {
+			if specs[j].isBin {
+				continue
+			}
+			let ed = int((orphanStepRng(&rng) >> 16) % uint64(6))
+			if ed == 0 || ed == 1 {
+				specs[i] = orphanPkgSpec{..specs[i], prodTo: specs[i].prodTo.Append(j)}
+			} else if ed == 2 {
+				specs[i] = orphanPkgSpec{..specs[i], testTo: specs[i].testTo.Append(j)}
+			} else if ed == 3 && !specs[i].isBin && i+1 == j {
+				// Encourage multi-hop prod chains.
+				specs[i] = orphanPkgSpec{..specs[i], prodTo: specs[i].prodTo.Append(j)}
+			}
+		}
+	}
+	(specs, OrphanPackageOptions{Roots: roots})
+}
+
+func buildOrphanLawInput(specs []orphanPkgSpec) Input {
+	let n = specs.Len()
+	let mut pkgFiles = slices.WithCapacity[[]FileInput](n)
+	let mut pkgBind = slices.WithCapacity[[]bind.File](n)
+	let mut loadUnits = slices.WithCapacity[load.Unit](n)
+	// Load leaves (higher indices) before callers (lower indices).
+	for ri in 0..n {
+		let idx = n - 1 - ri
+		let sp = specs[idx]
+		let mut prodImps = []string{}
+		let mut prodCalls = []string{}
+		for dst in sp.prodTo {
+			prodImps = prodImps.Append("import \(specs[dst].path)")
+			prodCalls = prodCalls.Append("\tlet _ = \(specs[dst].name).Val()")
+		}
+		let mut inlineTestCode = ""
+		if sp.inlineT && sp.testTo.Len() > 0 {
+			let mut tAsserts = []string{}
+			for dst in sp.testTo {
+				if !slices.Contains(sp.prodTo, dst) {
+					prodImps = prodImps.Append("import \(specs[dst].path)")
+				}
+				tAsserts = tAsserts.Append("\tassert \(specs[dst].name).Val() >= 0")
+			}
+			inlineTestCode = "\ntest InlineT {\n" + strings.Join(tAsserts, "\n") + "\n}\n"
+		}
+		let headImps = if prodImps.Len() > 0 { strings.Join(prodImps, "\n") + "\n\n" } else { "" }
+		let body = if prodCalls.Len() > 0 { strings.Join(prodCalls, "\n") + "\n\t1" } else { "\t1" }
+		let prodSrc = if sp.isBin {
+			let mainBody = if prodCalls.Len() > 0 { strings.Join(prodCalls, "\n") } else { "\tlet _ = 1" }
+			headImps + "func main() {\n" + mainBody + "\n}\n" + inlineTestCode
+		} else {
+			headImps + "func Val() int {\n" + body + "\n}\n" + inlineTestCode
+		}
+		let rel = sp.dir + "/a.ergo"
+		let p0 = syntax.Parse(prodSrc)
+		let mut files = []FileInput{FileInput{Rel: rel, Src: prodSrc, Parsed: p0}}
+		let mut bfiles = []bind.File{bind.File{Name: SlashBase(rel), Parsed: p0}}
+		let mut paths = []string{rel}
+		if !sp.inlineT && sp.testTo.Len() > 0 {
+			let mut tImps = []string{}
+			let mut tAsserts = []string{}
+			for dst in sp.testTo {
+				tImps = tImps.Append("import \(specs[dst].path)")
+				tAsserts = tAsserts.Append("\tassert \(specs[dst].name).Val() >= 0")
+			}
+			let tSrc = strings.Join(tImps, "\n") + "\n\ntest FileT {\n" + strings.Join(tAsserts, "\n") + "\n}\n"
+			let trel = sp.dir + "/a_test.ergo"
+			let pt = syntax.Parse(tSrc)
+			files = files.Append(FileInput{Rel: trel, Src: tSrc, Parsed: pt})
+			bfiles = bfiles.Append(bind.File{Name: SlashBase(trel), Parsed: pt})
+			paths = paths.Append(trel)
+		}
+		pkgFiles = pkgFiles.Append(files)
+		pkgBind = pkgBind.Append(bfiles)
+		let mut lu = load.UnitOf(load.TablesOf("", "@pkg \(sp.name) \(sp.path) 1\n"), bfiles, paths)
+		lu.Path = sp.path
+		lu.Dir = sp.dir
+		loadUnits = loadUnits.Append(lu)
+	}
+	let prog = load.LoadAll(loadUnits, []types.Iface{}, 1)
+	let mut typedByUnit = slices.Repeat([]option.Option[load.Typed]{option.None}, n)
+	for li, uIdx in prog.Units {
+		if uIdx >= 0 && uIdx < n {
+			let origIdx = n - 1 - uIdx
+			typedByUnit[origIdx] = option.Some[load.Typed]{TypedForLint(prog, li)}
+		}
+	}
+	let mut units = slices.WithCapacity[UnitInput](n)
+	for i, sp in specs {
+		let revIdx = n - 1 - i
+		units = units.Append(UnitInput{
+			Module:     sp.modName,
+			Path:       sp.path,
+			Dir:        sp.dir,
+			Name:       sp.name,
+			Dependency: false,
+			HasEntry:   sp.isBin,
+			Files:      pkgFiles[revIdx],
+			BindFiles:  pkgBind[revIdx],
+			Typed:      typedByUnit[i],
+		})
+	}
+	Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      units,
+	}
+}
+
+func orphanModelHasRootPattern(roots []string, pkgPath string) bool {
+	slices.Any(roots, func(pat string) bool {
+		if pat == pkgPath || pat == "..." {
+			return true
+		}
+		if strings.HasSuffix(pat, "/...") {
+			let base = strings.TrimSuffix(pat, "/...")
+			return pkgPath == base || strings.HasPrefix(pkgPath, base+"/")
+		}
+		false
+	})
+}
+
+func orphanModelVerdict(specs []orphanPkgSpec, opts OrphanPackageOptions) []string {
+	let n = specs.Len()
+	let mut live = slices.Repeat([]bool{false}, n)
+	let mut anyR = slices.Repeat([]bool{false}, n)
+	let mut modHasRoot = Map[string, bool]{}
+	let mut mods = []string{}
+	for i, sp in specs {
+		if !slices.Contains(mods, sp.modName) {
+			mods = mods.Append(sp.modName)
+		}
+		if sp.isBin || orphanModelHasRootPattern(opts.Roots, sp.path) {
+			live[i] = true
+			anyR[i] = true
+			modHasRoot[sp.modName] = true
+		}
+	}
+	for _ in 0..n {
+		for i, sp in specs {
+			if live[i] {
+				for dst in sp.prodTo {
+					live[dst] = true
+				}
+			}
+			if anyR[i] {
+				for dst in sp.prodTo {
+					anyR[dst] = true
+				}
+				for dst in sp.testTo {
+					anyR[dst] = true
+				}
+			}
+		}
+	}
+	let mut out = []string{}
+	for modName in slices.Sort(mods) {
+		let hasRoot = modHasRoot.Get(modName) != option.None
+		let mut hasAny = false
+		for i, sp in specs {
+			if sp.modName == modName && anyR[i] {
+				hasAny = true
+			}
+		}
+		if !hasRoot && !hasAny {
+			out = out.Append("mod:" + modName)
+			continue
+		}
+		for i, sp in specs {
+			if sp.modName != modName {
+				continue
+			}
+			if live[i] {
+				continue
+			}
+			if anyR[i] {
+				out = out.Append("testonly:" + sp.path)
+			} else {
+				out = out.Append("orphan:" + sp.path)
+			}
+		}
+	}
+	slices.Sort(out)
+}
+
+func orphanRuleVerdict(specs []orphanPkgSpec, findings []Finding) []string {
+	let mut out = []string{}
+	for f in findings {
+		if f.Rule != "orphan-package" {
+			continue
+		}
+		if strings.Contains(f.Message, "no binary") {
+			out = out.Append("mod:" + f.Module)
+		} else {
+			let mut matched = ""
+			for sp in specs {
+				if strings.Contains(f.Message, "package "+sp.path+" ") {
+					matched = sp.path
+					break
+				}
+			}
+			if strings.Contains(f.Message, "only by tests") {
+				out = out.Append("testonly:" + matched)
+			} else {
+				out = out.Append("orphan:" + matched)
+			}
+		}
+	}
+	slices.Sort(out)
+}
+
+func formatOrphanGraph(specs []orphanPkgSpec, opts OrphanPackageOptions) string {
+	let mut parts = []string{"roots=[" + strings.Join(opts.Roots, ",") + "]"}
+	for i, sp in specs {
+		let mut tags = []string{}
+		if sp.isBin {
+			tags = tags.Append("bin")
+		}
+		if sp.isNamed {
+			tags = tags.Append("named")
+		}
+		let mut pstrs = []string{}
+		for d in sp.prodTo {
+			pstrs = pstrs.Append(specs[d].path)
+		}
+		let mut tstrs = []string{}
+		for d in sp.testTo {
+			tstrs = tstrs.Append(specs[d].path)
+		}
+		parts = parts.Append("\(i):\(sp.path){\(strings.Join(tags, ","))} prod->[\(strings.Join(pstrs, ","))] test->[\(strings.Join(tstrs, ","))]")
+	}
+	strings.Join(parts, "; ")
+}
+
+func orphanLawSummary(seed uint64) string {
+	let (specs, opts) = drawOrphanGraph(seed)
+	let inp = buildOrphanLawInput(specs)
+	let g = BuildProgramGraph(inp)
+	let mut out = []Finding{}
+	CheckOrphanPackage(inp, g, SeverityWarning, opts, &out)
+	let want = orphanModelVerdict(specs, opts)
+	let got = orphanRuleVerdict(specs, out)
+	if slices.Equal(got, want) {
+		return "ok"
+	}
+	let graphStr = formatOrphanGraph(specs, opts)
+	"graph=\(graphStr) want=[\(strings.Join(want, ","))] got=[\(strings.Join(got, ","))] replay: cd compiler && ../bin/ergo test ./lint --law OrphanPackageMatchesModel --seed \(seed)"
+}
+
+// OrphanPackageMatchesModel: for any drawn package graph of binaries, library
+// packages, test and non-test imports, and named roots, orphan-package
+// findings match the reference model's unreached and test-only sets.
+law OrphanPackageMatchesModel(seed uint64) {
+	let summary = orphanLawSummary(seed)
+	assert summary == "ok"
+	true
+}

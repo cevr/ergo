@@ -196,16 +196,30 @@ func declaresOperation(pkg *check.Package) bool {
 // implementing an operation type another program package declares (a
 // std contract, such as a writer, is no domain's) and declare no
 // operation type of their own: a domain package that also implements
-// another's contract is still a domain package.
+// another's contract is still a domain package. A type declared in a file
+// of tests (testFile) counts for nothing: the graph rules skip test code,
+// so a test's fake of another package's contract does not make its
+// package an implementation.
 func implementations(units []Unit) map[string]bool {
 	out := map[string]bool{}
 	for _, u := range units {
 		if declaresOperation(u.Package) {
 			continue
 		}
+		inTests := map[*syntax.TypeDecl]bool{}
+		for _, f := range u.Files {
+			if f.Syntax == nil || !testFile(f.Syntax) {
+				continue
+			}
+			for _, d := range f.Syntax.Decls {
+				if td, ok := d.(*syntax.TypeDecl); ok {
+					inTests[td] = true
+				}
+			}
+		}
 		for _, tn := range u.Package.Types {
 			n, ok := tn.Type.(*check.Named)
-			if !ok {
+			if !ok || inTests[tn.Decl] {
 				continue
 			}
 			for _, op := range n.Implements() {

@@ -172,6 +172,28 @@
       "rule": "A required body member is written by cf.Field (always there), an optional one by cf.Add: CloudflareEmissionShapes asserts the name field's cf.Field.",
       "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
       "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
+    },
+    {
+      "name": "emit-cf-deep-query-typed-closure",
+      "origin": "wf10 X-CLIENTGEN-E3",
+      "file": "modules/clientgen/emit/cloudflare.ergo",
+      "decl": "cfDeepLines",
+      "from": "\t\t\t\tlet field = \"func(c) { c.\" + x.Name + \" }\"",
+      "to": "\t\t\t\tlet field = \"func(c \" + d + \") option.Option[\" + cfTyText(x.Ty) + \"] { c.\" + x.Name + \" }\"",
+      "rule": "A deep query's DeepWith closure leaves its parameter and result types to inference: CloudflareEmissionShapes asserts the untyped func(c) { c.Exact }.",
+      "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
+      "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
+    },
+    {
+      "name": "emit-cf-inline-failure-row",
+      "origin": "wf10 X-CLIENTGEN-E3",
+      "file": "modules/clientgen/emit/cloudflare.ergo",
+      "decl": "cfRow",
+      "from": "\trt + \".CallFailed | http.RequestFailed\"",
+      "to": "\tstrings.Join([]string{rt + \".AuthError\", rt + \".RateLimited\", rt + \".NotFound\", rt + \".Conflict\", rt + \".ValidationError\", rt + \".ServerError\", rt + \".MalformedEnvelope\", \"http.RequestFailed\"}, \" | \")",
+      "rule": "Every operation's row names the runtime's CallFailed alias, not the eight variants inline: CloudflareEmissionShapes asserts fails cf.CallFailed | http.RequestFailed.",
+      "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
+      "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
     }
   ]
 }
