@@ -102,7 +102,6 @@ type MeasureReport struct {
 	SyntaxBuckets   []RollupSummary
 	IRSummary       RollupSummary
 	Checkdump       RollupSummary
-	IRDump          RollupSummary
 }
 
 func discoverSourceTargets(root string) ([]SourceTarget, error) {
@@ -407,7 +406,6 @@ func RunMeasureFast(root string, rounds int) (MeasureReport, error) {
 		SyntaxBuckets:   synBuckets,
 		IRSummary:       empty,
 		Checkdump:       empty,
-		IRDump:          empty,
 	}, nil
 }
 
@@ -460,7 +458,6 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 	fmt.Fprintf(os.Stderr, "[dodfloor] building IR workload from corpus examples...\n")
 	irGob := filepath.Join(tmp, "ir.gob")
 	manifestPath := filepath.Join(tmp, "manifest")
-	rootsPath := filepath.Join(tmp, "roots")
 	var corpusBytes int64
 	var corpusFiles int
 	var irFileCount int
@@ -493,8 +490,8 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 	synSum, synMed, synBuckets, _ := summarizeTargets("syntax", synOff, synGC)
 	irSum := summarizeSimple("ir-write", "IR bytes", irOff, irGC)
 
-	fmt.Fprintf(os.Stderr, "[dodfloor] building/measuring checkdump, irdump...\n")
-	checkSum, irDumpSum, err := measureCompilerCLIs(root, ergoBin, tmp, rounds, manifestPath, rootsPath, corpusFiles, corpusBytes)
+	fmt.Fprintf(os.Stderr, "[dodfloor] building/measuring checkdump...\n")
+	checkSum, err := measureCheckdump(root, ergoBin, tmp, rounds, manifestPath, corpusFiles, corpusBytes)
 	if err != nil {
 		return MeasureReport{}, err
 	}
@@ -510,7 +507,6 @@ func RunMeasure(root, ergoBin string, rounds int, verifyExact bool) (MeasureRepo
 		SyntaxBuckets:   synBuckets,
 		IRSummary:       irSum,
 		Checkdump:       checkSum,
-		IRDump:          irDumpSum,
 	}, nil
 }
 
@@ -746,7 +742,8 @@ func runPrepIR(root, tmp string, verifyExact bool) error {
 	return nil
 }
 
-func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsFile string, corpusFiles int, corpusBytes int64) (RollupSummary, RollupSummary, error) {
+// measureCheckdump times checkdump over the corpus manifest.
+func measureCheckdump(root, ergoBin, tmp string, rounds int, manifest string, corpusFiles int, corpusBytes int64) (RollupSummary, error) {
 	if ergoBin == "" {
 		cand := filepath.Join(root, "bin/ergo")
 		if _, err := os.Stat(cand); err == nil {
@@ -756,7 +753,7 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 			buildErgo := ergobuild.Command(ergoBin, "./cmd/ergo", "-p", "2")
 			buildErgo.Dir = root
 			if out, err := buildErgo.CombinedOutput(); err != nil {
-				return RollupSummary{}, RollupSummary{}, fmt.Errorf("go build ./cmd/ergo: %v\n%s", err, out)
+				return RollupSummary{}, fmt.Errorf("go build ./cmd/ergo: %v\n%s", err, out)
 			}
 		}
 	}
@@ -776,13 +773,8 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 
 	checkdumpBin, err := buildCmd("./cmd/checkdump", "checkdump")
 	if err != nil {
-		return RollupSummary{}, RollupSummary{}, err
+		return RollupSummary{}, err
 	}
-	irdumpBin, err := buildCmd("./cmd/irdump", "irdump")
-	if err != nil {
-		return RollupSummary{}, RollupSummary{}, err
-	}
-
 	stdDir := filepath.Join(root, "std")
 
 	checkSum, err := runCLIRounds("checkdump", corpusFiles, corpusBytes, "source bytes", rounds, func(gcEnv string) *exec.Cmd {
@@ -791,19 +783,10 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 		return c
 	})
 	if err != nil {
-		return RollupSummary{}, RollupSummary{}, fmt.Errorf("checkdump: %w", err)
+		return RollupSummary{}, fmt.Errorf("checkdump: %w", err)
 	}
 
-	irDumpSum, err := runCLIRounds("irdump", corpusFiles, corpusBytes, "source bytes", rounds, func(gcEnv string) *exec.Cmd {
-		c := exec.Command(irdumpBin, "-std", stdDir, "-roots", rootsFile, "-corpus", manifest)
-		c.Env = append(os.Environ(), gcEnv)
-		return c
-	})
-	if err != nil {
-		return RollupSummary{}, RollupSummary{}, fmt.Errorf("irdump: %w", err)
-	}
-
-	return checkSum, irDumpSum, nil
+	return checkSum, nil
 }
 
 func runCLIRounds(label string, files int, units int64, unitName string, rounds int, makeCmd func(gcEnv string) *exec.Cmd) (RollupSummary, error) {
