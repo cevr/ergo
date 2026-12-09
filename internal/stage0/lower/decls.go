@@ -1867,8 +1867,8 @@ func patternVars(p *check.Pattern, out []*check.Var) []*check.Var {
 
 // env is the environment type's name: the running task, then one field per
 // capability the program binds or needs, each an operation type (spec D3;
-// runtime.md, Host and lowering notes). with copies it; a task.Go block runs
-// with a copy that holds the child task.
+// rows.md, Capability rows 7; runtime.md, Host and lowering notes). with
+// copies it; a task.Go block runs with a copy that holds the child task.
 func (l *lowerer) env() string {
 	if l.envName == "" {
 		l.envName = l.pkgName(pkgKey{"env", nil}, "Env")
