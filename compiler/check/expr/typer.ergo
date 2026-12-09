@@ -477,6 +477,10 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		}
 		match dense.Unpack(f.Body) {
 		case option.Some[dense.ID[syntax.Node]] as b:
+			let prevRecord = t.record
+			if f.Alias {
+				t.record = false
+			}
 			t.file = f.File
 			t.fn = i
 			t.res = sigResult(*s, f.Sig)
@@ -484,6 +488,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 			params(s, k, &t, f.Names, f.Sig)
 			checkFrameCapShadows(k, &t, f, b.Value)
 			body(s, k, &t, b.Value)
+			t.record = prevRecord
 		case option.None:
 		}
 	}
