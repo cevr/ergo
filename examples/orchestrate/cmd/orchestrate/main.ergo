@@ -192,7 +192,7 @@ func runMCPCmd(store sqlite.Store, service orchestrate.Service, sys host.System,
 	}
 	let _ = server.RunStdioMCP(hub, notifier, tr)
 	stopQ.End()
-	mcp.Close(notifier)
+	mcp.End(notifier)
 	server.CloseAllSSE(hub)
 	let _ = monitor.Wait()
 }

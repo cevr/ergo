@@ -2282,6 +2282,23 @@
       }
     },
     {
+      "name": "stateimage-view-not-a-closer",
+      "origin": "STD-CLOSE-IS-A-RELEASE-OR-ANOTHER-NAME",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "View",
+      "from": "} implements Closer",
+      "to": "}",
+      "rule": "View implements Closer, so Close on a View releases the mapping field it holds and a caller sharing the mapping then reads it empty (resources R1, R3); without the clause Close runs only the written body, which adds nothing, and the mapping stays mapped.",
+      "killers": [
+        "modules/atlas/stateimage:law:Images.ViewCloseUnmapsItsMapping"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.ViewCloseUnmapsItsMapping"
+        ]
+      }
+    },
+    {
       "name": "atlas-serve-core-window-holds-pool",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/refusal/scope.ergo",

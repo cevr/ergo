@@ -858,8 +858,8 @@ func CloseStreams(n Notifier) {
 	}
 }
 
-// Close closes n and all active subscriptions on n.
-func Close(n Notifier) {
+// End ends n and all active subscriptions on n.
+func End(n Notifier) {
 	let st = sync.Modify(n.state, func(st notifierState) (notifierState, notifierState) {
 		(st, notifierState{..st, subs: Map[int, subEntry]{}, closed: true})
 	})
