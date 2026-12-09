@@ -3,8 +3,11 @@
 // line on standard input, its Answer a line on standard output, in
 // order. The types are work's written out, as plugins/go writes its
 // own Unit: the JSON lines are the contract. UnitsOf is answered by
-// Split and CommentOf by Comment; the level-2 operations (Changes,
-// Sites, Check) are NotProvided, never an empty answer.
+// Split; every other request is NotProvided, never an empty answer:
+// a CommentIs answer would make the plugin level 2 in work's
+// admission test, owing a Changes and Sites this Splitter has not got
+// (plugintest.ergo's probe; the Go plugin is level 1 the same way).
+// Comment stays in split.ergo, its law over Split beside it.
 
 import json
 import option
@@ -70,8 +73,8 @@ func Serve(stdin string) string {
 	if out.Len() == 0 { "" } else { strings.Join(out, "\n") + "\n" }
 }
 
-// AnswerOf is the Answer to r: Split's units for UnitsOf, a comment
-// for CommentOf, NotProvided for the level-2 operations.
+// AnswerOf is the Answer to r: Split's units for UnitsOf,
+// NotProvided for every other operation.
 func AnswerOf(r Request) Answer {
 	match r {
 	case UnitsOf as u:
@@ -81,8 +84,8 @@ func AnswerOf(r Request) Answer {
 			return v
 		}
 		UnitsAre{Units: units}
-	case CommentOf as q:
-		CommentIs{Text: Comment(q.Text)}
+	case CommentOf:
+		NotProvided{Op: "Comment"}
 	case ChangesOf:
 		NotProvided{Op: "Changes"}
 	case SitesOf:
