@@ -1,0 +1,734 @@
+// Package ed25519 signs and verifies Ed25519 signatures (RFC 8032) in
+// pure Ergo over sha512: the curve arithmetic below is the GF(2^255-19)
+// and extended Edwards25519 point operations, with no Go body and no
+// needs row. It is Go's crypto/ed25519 by the same signatures:
+// NewKeyFromSeed derives a key from a 32-byte seed, Public reads the
+// public half, Sign is deterministic (the nonce is a hash of the
+// clamped seed's second half and the message, RFC 8032 5.1.6), and
+// Verify enforces a canonical S below the group order L and rejects
+// non-canonical and small-order points, as Go's verifier does.
+
+import hex
+import sha512
+import slices
+
+// PrivateKey is an Ed25519 private key, opaque: its key is a 32-byte
+// seed followed by the 32-byte public key it derives. A value is
+// made only by NewKeyFromSeed or PrivateKeyFromBytes, so its length
+// is a fact of the type, and Bytes reads back a copy of it.
+type PrivateKey { key []byte }
+
+// PublicKey is an Ed25519 public key, opaque: its key is 32 bytes,
+// the encoding of a point. A value is made only by Public or
+// PublicKeyFromBytes, and PublicBytes reads back a copy of it.
+type PublicKey { key []byte }
+
+// BadKeyLength is the failure of key bytes of the wrong length:
+// Length is their length. A seed wants 32, a private key 64, and a
+// public key 32, where Go panics on the seed and the rest.
+type BadKeyLength { Length int }
+
+// hashSeed is SHA-512 of a seed: the scalar and the nonce prefix both
+// come from it (RFC 8032 5.1.5).
+func hashSeed(seed []byte) []byte { sha512.Sum(seed.Text()).Bytes() }
+
+// clampScalar is the scalar a of RFC 8032 5.1.5: the first half of the
+// seed hash with the three low bits of the first byte cleared, the top
+// bit of the last byte cleared, and its second-highest bit set.
+func clampScalar(h []byte) []byte {
+	let mut a = slices.Clone(h[0:32])
+	a[0] = a[0] & uint8(248)
+	a[31] = a[31] & uint8(63)
+	a[31] = a[31] | uint8(64)
+	a
+}
+
+// NewKeyFromSeed is the private key for a 32-byte seed: the seed and
+// its public key. Any other length fails BadKeyLength.
+func NewKeyFromSeed(seed []byte) PrivateKey fails BadKeyLength {
+	if seed.Len() != 32 {
+		return BadKeyLength{Length: seed.Len()}
+	}
+	let a = clampScalar(hashSeed(seed))
+	let pub = packPoint(scalarMult(edBasePoint(), a))
+	let mut priv = slices.WithCapacity[byte](64)
+	priv = priv.AppendBytes(seed)
+	priv = priv.AppendBytes(pub)
+	PrivateKey{key: priv}
+}
+
+// PrivateKeyFromBytes is the private key of 64 key bytes (seed and
+// public key), copied. Any other length fails BadKeyLength.
+func PrivateKeyFromBytes(key []byte) PrivateKey fails BadKeyLength {
+	if key.Len() != 64 {
+		return BadKeyLength{Length: key.Len()}
+	}
+	PrivateKey{key: slices.Clone(key)}
+}
+
+// PublicKeyFromBytes is the public key of 32 key bytes, copied. Any
+// other length fails BadKeyLength: db.Key in sumdb is how a parsed
+// verifier key reaches Verify.
+func PublicKeyFromBytes(key []byte) PublicKey fails BadKeyLength {
+	if key.Len() != 32 {
+		return BadKeyLength{Length: key.Len()}
+	}
+	PublicKey{key: slices.Clone(key)}
+}
+
+// Bytes is a copy of priv's 64 key bytes: mutating the copy leaves
+// priv unchanged.
+func Bytes(priv PrivateKey) []byte { slices.Clone(priv.key) }
+
+// PublicBytes is a copy of pub's 32 key bytes, as Bytes for a public key.
+func PublicBytes(pub PublicKey) []byte { slices.Clone(pub.key) }
+
+// Public is the public key of priv: the encoding of a times the base
+// point, for the clamped scalar a of priv's seed. priv's length is a
+// fact of its type, so no length is checked here or in Sign.
+func Public(priv PrivateKey) PublicKey {
+	let a = clampScalar(hashSeed(priv.key[0:32]))
+	PublicKey{key: packPoint(scalarMult(edBasePoint(), a))}
+}
+
+// Sign is the 64-byte Ed25519 signature of message under priv (RFC 8032
+// 5.1.6): R, the nonce point's encoding, and S = (r + k*a) mod L, where
+// r is the reduced hash of the seed hash's second half and the message
+// and k the reduced hash of R, the public key, and the message.
+func Sign(priv PrivateKey, message []byte) []byte {
+	let raw = priv.key
+	let h = hashSeed(raw[0:32])
+	let a = clampScalar(h)
+	let mut rInput = slices.WithCapacity[byte](32 + message.Len())
+	rInput = rInput.AppendBytes(h[32:64])
+	rInput = rInput.AppendBytes(message)
+	let r = reduceModL(sha512.Sum(rInput.Text()).Bytes())
+	let rEnc = packPoint(scalarMult(edBasePoint(), r))
+	let mut kInput = slices.WithCapacity[byte](64 + message.Len())
+	kInput = kInput.AppendBytes(rEnc)
+	kInput = kInput.AppendBytes(raw[32:64])
+	kInput = kInput.AppendBytes(message)
+	let k = reduceModL(sha512.Sum(kInput.Text()).Bytes())
+	let s = addModL(r, mulModL(k, a))
+	let mut sig = slices.WithCapacity[byte](64)
+	sig = sig.AppendBytes(rEnc)
+	sig = sig.AppendBytes(s)
+	sig
+}
+
+// Verify reports whether sig (64 bytes: R and S) is a valid Ed25519
+// signature of message under pub (RFC 8032 5.1.7, as Go):
+// S must be below the group order L, both encodings must be canonical
+// (their y below 2^255-19) and on the curve, neither point may be of
+// small order, and [S]B must equal R + [k]A for k the reduced hash of
+// R, pub, and the message. Any other shape is refused.
+func Verify(pub PublicKey, message []byte, sig []byte) bool {
+	let pubRaw = pub.key
+	if sig.Len() != 64 {
+		return false
+	}
+	if !scalarLessThanL(sig[32:64]) {
+		return false
+	}
+	if !isCanonicalEncoding(pubRaw) || !isCanonicalEncoding(sig[0:32]) {
+		return false
+	}
+	let (negA, okA) = unpackNeg(pubRaw)
+	if !okA || isSmallOrder(negA) {
+		return false
+	}
+	let (negR, okR) = unpackNeg(sig[0:32])
+	if !okR || isSmallOrder(negR) {
+		return false
+	}
+	let mut hInput = slices.WithCapacity[byte](64 + message.Len())
+	hInput = hInput.AppendBytes(sig[0:32])
+	hInput = hInput.AppendBytes(pubRaw)
+	hInput = hInput.AppendBytes(message)
+	let h = reduceModL(sha512.Sum(hInput.Text()).Bytes())
+	let sb = scalarMult(edBasePoint(), sig[32:64])
+	let ha = scalarMult(negA, h)
+	let checkR = packPoint(edAdd(sb, ha))
+	bytesEq(checkR, sig[0:32])
+}
+
+// bytesEq reports whether a and b hold the same bytes.
+func bytesEq(a []byte, b []byte) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// orderL is the group order L of Edwards25519 (RFC 8032 5.1), little-endian.
+func orderL() []byte {
+	let l = []int{0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10}
+	let mut out = slices.WithCapacity[byte](32)
+	for b in l {
+		out = out.Append(uint8(b))
+	}
+	out
+}
+
+// addModL is a + b computed modulo L, for a and b below L.
+func addModL(a []byte, b []byte) []byte {
+	let mut out = slices.WithCapacity[byte](32)
+	let mut carry = 0
+	for i in 0..32 {
+		let v = int(a[i]) + int(b[i]) + carry
+		out = out.Append(uint8(v & 255))
+		carry = v >> 8
+	}
+	if scalarLessThanL(out) {
+		return out
+	}
+	let l = orderL()
+	let mut sub = slices.WithCapacity[byte](32)
+	let mut borrow = 0
+	for i in 0..32 {
+		let mut v = int(out[i]) - int(l[i]) - borrow
+		if v < 0 {
+			v = v + 256
+			borrow = 1
+		} else {
+			borrow = 0
+		}
+		sub = sub.Append(uint8(v))
+	}
+	sub
+}
+
+// mulModL is a * b computed modulo L, for 32-byte a and b.
+func mulModL(a []byte, b []byte) []byte {
+	let mut t = slices.WithCapacity[int](64)
+	for _ in 0..64 {
+		t = t.Append(0)
+	}
+	for i in 0..32 {
+		for j in 0..32 {
+			t[i+j] = t[i+j] + int(a[i])*int(b[j])
+		}
+	}
+	let mut carry = 0
+	for i in 0..64 {
+		let v = t[i] + carry
+		t[i] = v & 255
+		carry = v >> 8
+	}
+	let mut out = slices.WithCapacity[byte](64)
+	for i in 0..64 {
+		out = out.Append(uint8(t[i]))
+	}
+	reduceModL(out)
+}
+
+// isCanonicalEncoding reports whether enc's y coordinate (its top bit
+// is the x sign) is below 2^255-19, as a point encoding must be.
+func isCanonicalEncoding(enc []byte) bool {
+	let mut i = 31
+	for i >= 0 {
+		let mut b = int(enc[i])
+		if i == 31 {
+			b = b & 127
+		}
+		let mut p = 255
+		if i == 0 {
+			p = 237
+		} else if i == 31 {
+			p = 127
+		}
+		if b < p {
+			return true
+		}
+		if b > p {
+			return false
+		}
+		i = i - 1
+	}
+	false
+}
+
+// identityEncoding is the encoding of the identity point: y = 1, x = 0.
+func identityEncoding() []byte {
+	let mut out = slices.WithCapacity[byte](32)
+	out = out.Append(uint8(1))
+	for _ in 1..32 {
+		out = out.Append(uint8(0))
+	}
+	out
+}
+
+// isSmallOrder reports whether doubling p three times reaches the
+// identity: p's order divides 8.
+func isSmallOrder(p edPoint) bool {
+	let p2 = edAdd(p, p)
+	let p4 = edAdd(p2, p2)
+	let p8 = edAdd(p4, p4)
+	bytesEq(packPoint(p8), identityEncoding())
+}
+
+// bytesEqPub is bytesEq of priv's public key and pub.
+func bytesEqPub(priv PrivateKey, pub []byte) bool {
+	bytesEq(PublicBytes(Public(priv)), pub)
+}
+
+// seed32 folds any seed bytes to a 32-byte seed: the first half of
+// their SHA-512, so a law's seed input is arbitrary bytes.
+func seed32(seed []byte) []byte {
+	let h = sha512.Sum(seed.Text()).Bytes()
+	slices.Clone(h[0:32])
+}
+
+// flippedByte is b with one bit of its at-th byte flipped (byte 0
+// appended when b is empty).
+func flippedByte(b []byte, at int) []byte {
+	if b.Len() == 0 {
+		return []byte{uint8(1)}
+	}
+	let mut out = slices.Clone(b)
+	let i = ((at % out.Len()) + out.Len()) % out.Len()
+	out[i] = out[i] ^ uint8(1)
+	out
+}
+
+// sigWithSLPlusL is sig with L added to its S half: the malleable twin
+// a verifier that skips the S < L check would accept.
+func sigWithSLPlusL(sig []byte) []byte {
+	let mut out = slices.Clone(sig)
+	let l = orderL()
+	let mut carry = 0
+	for i in 0..32 {
+		let v = int(out[32+i]) + int(l[i]) + carry
+		out[32+i] = uint8(v & 255)
+		carry = v >> 8
+	}
+	out
+}
+
+// SignThenVerifyRoundTrips: a signature verifies under its key, for any seed and message.
+law SignThenVerifyRoundTrips(seed []byte, message []byte) {
+	let priv = NewKeyFromSeed(seed32(seed)) catch {
+	case BadKeyLength:
+		return false
+	}
+	let pub = Public(priv)
+	let privRaw = Bytes(priv)
+	let pubRaw = PublicBytes(pub)
+	let sig = Sign(priv, message)
+	privRaw.Len() == 64 && pubRaw.Len() == 32 && sig.Len() == 64 && Verify(pub, message, sig)
+}
+
+// TamperedMessageOrSigIsRefused: flipping a bit of the message, of R,
+// or of S, adding L to S, or truncating the signature refuses verification.
+law TamperedMessageOrSigIsRefused(seed []byte, message []byte) {
+	let priv = NewKeyFromSeed(seed32(seed)) catch {
+	case BadKeyLength:
+		return false
+	}
+	let pub = Public(priv)
+	let sig = Sign(priv, message)
+	Verify(pub, message, sig) && !Verify(pub, flippedByte(message, 0), sig) && !Verify(pub, message, flippedByte(sig, 0)) && !Verify(pub, message, flippedByte(sig, 40)) && !Verify(pub, message, sigWithSLPlusL(sig)) && !Verify(pub, message, sig[0:32])
+}
+
+// ShortSeedFailsBadKeyLength: a seed that is not 32 bytes, a private
+// key that is not 64, and a public key that is not 32 each fail
+// BadKeyLength with its length, and the right lengths are accepted.
+law ShortSeedFailsBadKeyLength(seed []byte) {
+	let mut rejected = false
+	NewKeyFromSeed([]byte{uint8(1), uint8(2)}) catch {
+	case BadKeyLength as e:
+		rejected = e.Length == 2
+	}
+	let mut pubRejected = false
+	PublicKeyFromBytes([]byte{uint8(1)}) catch {
+	case BadKeyLength as e:
+		pubRejected = e.Length == 1
+	}
+	let mut privRejected = false
+	PrivateKeyFromBytes(seed32(seed)[0:31]) catch {
+	case BadKeyLength as e:
+		privRejected = e.Length == 31
+	}
+	let priv = NewKeyFromSeed(seed32(seed)) catch {
+	case BadKeyLength:
+		return false
+	}
+	let mut privOk = true
+	PrivateKeyFromBytes(Bytes(priv)) catch {
+	case BadKeyLength:
+		privOk = false
+	}
+	let pub = PublicKeyFromBytes(seed32(seed)) catch {
+	case BadKeyLength:
+		return false
+	}
+	rejected && pubRejected && privRejected && privOk && PublicBytes(pub).Len() == 32
+}
+
+// BytesReturnsACopy: mutating the bytes Bytes and PublicBytes hand
+// back never reaches the key they were read from.
+law BytesReturnsACopy(seed []byte) {
+	let priv = NewKeyFromSeed(seed32(seed)) catch {
+	case BadKeyLength:
+		return false
+	}
+	let pub = Public(priv)
+	let wantPriv = Bytes(priv)
+	let wantPub = PublicBytes(pub)
+	let mut copyPriv = Bytes(priv)
+	copyPriv[0] = copyPriv[0] ^ uint8(1)
+	let mut copyPub = PublicBytes(pub)
+	copyPub[0] = copyPub[0] ^ uint8(1)
+	bytesEq(Bytes(priv), wantPriv) && bytesEq(PublicBytes(pub), wantPub)
+}
+
+// Rfc8032TestVectorsHold: the first three RFC 8032 test vectors (seed,
+// public key, message, signature) reproduce exactly, as Go's
+// crypto/ed25519 signs them. This law is what clamping and the nonce
+// prefix are held to: a round trip alone accepts either wrong.
+law Rfc8032TestVectorsHold() {
+	let seed1 = hex.Decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") catch {
+	case hex.Malformed:
+		return false
+	}
+	let priv1 = NewKeyFromSeed(seed1.Bytes()) catch {
+	case BadKeyLength:
+		return false
+	}
+	let pub1 = hex.Decode("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a") catch {
+	case hex.Malformed:
+		return false
+	}
+	let sig1 = hex.Decode("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b") catch {
+	case hex.Malformed:
+		return false
+	}
+	let seed2 = hex.Decode("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb") catch {
+	case hex.Malformed:
+		return false
+	}
+	let priv2 = NewKeyFromSeed(seed2.Bytes()) catch {
+	case BadKeyLength:
+		return false
+	}
+	let pub2 = hex.Decode("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c") catch {
+	case hex.Malformed:
+		return false
+	}
+	let sig2 = hex.Decode("ab13db465cd6652625c5a4d91d05a28b2981e90a7042ccac1d33d161831be561e7af3691f8448e90765acab905474bf6b0d0aa68432aee2c68b56378c50d7e06") catch {
+	case hex.Malformed:
+		return false
+	}
+	let seed3 = hex.Decode("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f") catch {
+	case hex.Malformed:
+		return false
+	}
+	let priv3 = NewKeyFromSeed(seed3.Bytes()) catch {
+	case BadKeyLength:
+		return false
+	}
+	let pub3 = hex.Decode("03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8") catch {
+	case hex.Malformed:
+		return false
+	}
+	let sig3 = hex.Decode("bc2b65da1f86f6be993779d6eccd7dc9f34f3e4978118cf04406c85c1e5f6d877b8df65313a26f3ef50b61c3234dfe33be8504172d56ddf55ded77aa7eade30b") catch {
+	case hex.Malformed:
+		return false
+	}
+	bytesEqPub(priv1, pub1.Bytes()) && bytesEq(Sign(priv1, []byte{}), sig1.Bytes()) && Verify(PublicKey{key: pub1.Bytes()}, []byte{}, sig1.Bytes()) && bytesEqPub(priv2, pub2.Bytes()) && bytesEq(Sign(priv2, []byte{uint8(175), uint8(130)}), sig2.Bytes()) && Verify(PublicKey{key: pub2.Bytes()}, []byte{uint8(175), uint8(130)}, sig2.Bytes()) && bytesEqPub(priv3, pub3.Bytes()) && bytesEq(Sign(priv3, "hello ergo".Bytes()), sig3.Bytes()) && Verify(PublicKey{key: pub3.Bytes()}, "hello ergo".Bytes(), sig3.Bytes())
+}
+
+type edPoint {
+	x []int,
+	y []int,
+	z []int,
+	t []int,
+}
+
+func scalarLessThanL(s []byte) bool {
+	let lBytes = []int{0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10}
+	let mut i = 31
+	for i >= 0 {
+		let sb = int(s[i])
+		let lb = lBytes[i]
+		if sb < lb {
+			return true
+		}
+		if sb > lb {
+			return false
+		}
+		i = i - 1
+	}
+	false
+}
+
+func gfZero() []int {
+	let mut r = slices.WithCapacity[int](16)
+	for _ in 0..16 {
+		r = r.Append(0)
+	}
+	r
+}
+
+func gfOne() []int {
+	let mut r = gfZero()
+	r[0] = 1
+	r
+}
+
+func gfAdd(a []int, b []int) []int {
+	let mut o = slices.WithCapacity[int](16)
+	for i in 0..16 {
+		o = o.Append(a[i] + b[i])
+	}
+	o
+}
+
+func gfSub(a []int, b []int) []int {
+	let mut o = slices.WithCapacity[int](16)
+	for i in 0..16 {
+		o = o.Append(a[i] - b[i])
+	}
+	o
+}
+
+func gfCarry(o []int) []int {
+	let mut r = slices.Clone(o)
+	for i in 0..16 {
+		r[i] = r[i] + 65536
+		let c = r[i] >> 16
+		r[i] = r[i] - (c << 16)
+		if i < 15 {
+			r[i+1] = r[i+1] + c - 1
+		} else {
+			r[0] = r[0] + 38*(c-1)
+		}
+	}
+	r
+}
+
+func gfMul(a []int, b []int) []int {
+	let mut t = slices.WithCapacity[int](31)
+	for _ in 0..31 {
+		t = t.Append(0)
+	}
+	for i in 0..16 {
+		for j in 0..16 {
+			t[i+j] = t[i+j] + a[i]*b[j]
+		}
+	}
+	for i in 0..15 {
+		t[i] = t[i] + 38*t[i+16]
+	}
+	gfCarry(gfCarry(t[0:16]))
+}
+
+func gfSq(a []int) []int { gfMul(a, a) }
+
+func gfInv(i []int) []int {
+	let mut c = slices.Clone(i)
+	let mut a = 253
+	for a >= 0 {
+		c = gfSq(c)
+		if a != 2 && a != 4 {
+			c = gfMul(c, i)
+		}
+		a = a - 1
+	}
+	c
+}
+
+func gfPow2523(i []int) []int {
+	let mut c = slices.Clone(i)
+	let mut a = 250
+	for a >= 0 {
+		c = gfSq(c)
+		if a != 1 {
+			c = gfMul(c, i)
+		}
+		a = a - 1
+	}
+	c
+}
+
+func gfPack(n []int) []byte {
+	let mut t = gfCarry(gfCarry(gfCarry(n)))
+	let mut m = gfZero()
+	for _ in 0..2 {
+		m[0] = t[0] - 0xffed
+		for i in 1..15 {
+			m[i] = t[i] - 0xffff - ((m[i-1] >> 16) & 1)
+			m[i-1] = m[i-1] & 0xffff
+		}
+		m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
+		let b = (m[15] >> 16) & 1
+		m[14] = m[14] & 0xffff
+		let mut nextT = slices.WithCapacity[int](16)
+		for i in 0..16 {
+			let sel = if b == 1 { t[i] } else { m[i] }
+			nextT = nextT.Append(sel)
+		}
+		t = nextT
+	}
+	let mut r = slices.WithCapacity[byte](32)
+	for i in 0..16 {
+		r = r.Append(uint8(t[i] & 0xff))
+		r = r.Append(uint8(t[i] >> 8))
+	}
+	r
+}
+
+func gfUnpack(n []byte) []int {
+	let mut o = slices.WithCapacity[int](16)
+	for i in 0..16 {
+		o = o.Append(int(n[2*i]) + (int(n[2*i+1]) << 8))
+	}
+	o[15] = o[15] & 0x7fff
+	o
+}
+
+func gfNeq(a []int, b []int) bool {
+	!bytesEq(gfPack(a), gfPack(b))
+}
+
+func edConstD() []int {
+	[]int{0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203}
+}
+
+func edConstD2() []int {
+	[]int{0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406}
+}
+
+func edConstI() []int {
+	[]int{0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83}
+}
+
+func edBasePoint() edPoint {
+	let bx = []int{0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169}
+	let by = []int{0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666}
+	edPoint{x: bx, y: by, z: gfOne(), t: gfMul(bx, by)}
+}
+
+func edIdentity() edPoint {
+	edPoint{x: gfZero(), y: gfOne(), z: gfOne(), t: gfZero()}
+}
+
+func edAdd(p edPoint, q edPoint) edPoint {
+	let a = gfMul(gfSub(p.y, p.x), gfSub(q.y, q.x))
+	let b = gfMul(gfAdd(p.y, p.x), gfAdd(q.y, q.x))
+	let c = gfMul(gfMul(p.t, q.t), edConstD2())
+	let d = gfMul(gfAdd(p.z, p.z), q.z)
+	let e = gfSub(b, a)
+	let f = gfSub(d, c)
+	let g = gfAdd(d, c)
+	let h = gfAdd(b, a)
+	edPoint{
+		x: gfMul(e, f),
+		y: gfMul(g, h),
+		z: gfMul(f, g),
+		t: gfMul(e, h),
+	}
+}
+
+func edCSwap(p edPoint, q edPoint, b int) (edPoint, edPoint) {
+	if b == 1 { (q, p) } else { (p, q) }
+}
+
+func scalarMult(qBase edPoint, s []byte) edPoint {
+	let mut p = edIdentity()
+	let mut q = qBase
+	let mut i = 255
+	for i >= 0 {
+		let b = int((s[i/8] >> uint8(i&7)) & uint8(1))
+		let (p1, q1) = edCSwap(p, q, b)
+		q = edAdd(q1, p1)
+		p = edAdd(p1, p1)
+		let (p2, q2) = edCSwap(p, q, b)
+		p = p2
+		q = q2
+		i = i - 1
+	}
+	p
+}
+
+func packPoint(q edPoint) []byte {
+	let zi = gfInv(q.z)
+	let tx = gfMul(q.x, zi)
+	let ty = gfMul(q.y, zi)
+	let mut r = gfPack(ty)
+	let px = gfPack(tx)
+	r[31] = r[31] ^ ((px[0] & uint8(1)) << uint8(7))
+	r
+}
+
+func unpackNeg(p []byte) (edPoint, bool) {
+	let d = edConstD()
+	let y = gfUnpack(p)
+	let mut num = gfSub(gfSq(y), gfOne())
+	let den = gfAdd(gfMul(gfSq(y), d), gfOne())
+	let den2 = gfSq(den)
+	let den4 = gfSq(den2)
+	let mut t = gfMul(num, gfMul(den4, gfMul(den2, den)))
+	t = gfMul(num, gfMul(gfMul(den2, den), gfPow2523(t)))
+	let mut chk = gfMul(den, gfSq(t))
+	if gfNeq(chk, num) {
+		t = gfMul(t, edConstI())
+	}
+	chk = gfMul(den, gfSq(t))
+	if gfNeq(chk, num) {
+		return (edIdentity(), false)
+	}
+	let packedT = gfPack(t)
+	let parity = int(packedT[0] & uint8(1))
+	let sign = int(p[31] >> uint8(7))
+	if parity == sign {
+		t = gfSub(gfZero(), t)
+	}
+	let _ = &num
+	(edPoint{x: t, y: y, z: gfOne(), t: gfMul(t, y)}, true)
+}
+
+func reduceModL(r []byte) []byte {
+	let l = []int{0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10}
+	let mut x = slices.WithCapacity[int](64)
+	for b in r {
+		x = x.Append(int(b))
+	}
+	let mut i = 63
+	for i >= 32 {
+		let mut carry = 0
+		let mut j = i - 32
+		let k = i - 12
+		for j < k {
+			x[j] = x[j] + carry - 16*x[i]*l[j-(i-32)]
+			carry = (x[j] + 128) >> 8
+			x[j] = x[j] - carry*256
+			j = j + 1
+		}
+		x[j] = x[j] + carry
+		x[i] = 0
+		i = i - 1
+	}
+	let mut carry = 0
+	for j in 0..32 {
+		x[j] = x[j] + carry - (x[31]>>4)*l[j]
+		carry = x[j] >> 8
+		x[j] = x[j] & 255
+	}
+	for j in 0..32 {
+		x[j] = x[j] - carry*l[j]
+	}
+	let mut out = slices.WithCapacity[byte](32)
+	for j in 0..32 {
+		if j < 31 {
+			x[j+1] = x[j+1] + (x[j] >> 8)
+		}
+		out = out.Append(uint8(x[j] & 255))
+	}
+	out
+}
