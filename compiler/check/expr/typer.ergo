@@ -927,7 +927,7 @@ func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 // when that row names no type parameter (call.go funcLit); a row it
 // leaves to its body is not computed here, so the literal is not typed.
 func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl syntax.FuncLit, w Want) option.Option[dense.ID[store.TKey]] {
-	let sig0 = types.Resolve(s, envOf(*s, k, *t), fl.Type)
+	let sig0 = types.Resolve(s, types.WithOwnParams(envOf(*s, k, *t)), fl.Type)
 	let (fillSig, omitted) = funcLitParamTypes(s, k, t, at, fl, w)
 	let sig = if isInvalidT(*s, sig0) && omitted {
 		match fillSig {

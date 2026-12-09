@@ -478,7 +478,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			return option.None
 		}
 		if !dropsSite(*s, k, f.Sig, n) {
-			note(k, t, c.Fun, f.Sig)
+			note(k, t, c.Fun, ownShown(s, f, f.Sig))
 		}
 		let (params, r) = sigParts(*s, k, f.Sig, n)
 		arity(k, t, x, n, params.Len(), 0)
@@ -912,7 +912,7 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len(), 0)
 	if m.Own.Len() == 0 {
-		note(k, t, fun, sig)
+		note(k, t, fun, ownTakes(s, m.Takes, sig))
 		args(s, k, t, c, params)
 		return some(result)
 	}
