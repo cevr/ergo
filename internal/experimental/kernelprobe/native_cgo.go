@@ -125,6 +125,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 )
 
@@ -286,20 +287,30 @@ func newNativeEngine(name, soName string, tools *ToolRegistry, slots *SlotPool) 
 	return eng, nil
 }
 
-// NewPsychoscriptEngine loads libpsychoscript_c.so and returns a KernelEngine backed by psychoscript.
+// nativeLibName is the shared library file name for an engine on this
+// platform: lib<engine>_c.so on Linux and the BSDs, lib<engine>_c.dylib on macOS.
+func nativeLibName(engine string) string {
+	name := "lib" + engine + "_c"
+	if runtime.GOOS == "darwin" {
+		return name + ".dylib"
+	}
+	return name + ".so"
+}
+
+// NewPsychoscriptEngine loads the psychoscript shared library and returns a KernelEngine backed by psychoscript.
 func NewPsychoscriptEngine(tools *ToolRegistry, slots *SlotPool) (KernelEngine, error) {
 	name := os.Getenv("KERNELPROBE_PSYCHOSCRIPT_LIB")
 	if name == "" {
-		name = "libpsychoscript_c.so"
+		name = nativeLibName("psychoscript")
 	}
 	return newNativeEngine("psychoscript", name, tools, slots)
 }
 
-// NewLuauEngine loads libluau_c.so and returns a KernelEngine backed by Luau.
+// NewLuauEngine loads the Luau shared library and returns a KernelEngine backed by Luau.
 func NewLuauEngine(tools *ToolRegistry, slots *SlotPool) (KernelEngine, error) {
 	name := os.Getenv("KERNELPROBE_LUAU_LIB")
 	if name == "" {
-		name = "libluau_c.so"
+		name = nativeLibName("luau")
 	}
 	return newNativeEngine("luau", name, tools, slots)
 }
