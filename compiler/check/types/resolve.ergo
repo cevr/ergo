@@ -577,6 +577,20 @@ func instance(s mut store.Store, e Env, h head, indices []dense.ID[syntax.Node])
 // there replaced by its members (rowElems).
 func RowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) []dense.ID[store.TKey] { rowElems(s, e, xs, false) }
 
+// ResolveArg resolves an explicit type or row argument written in a call's
+// bracket list: a row slot resolves its `|` leaves into a row; a type slot
+// with multiple `|` leaves resolves to a row value.
+func ResolveArg(s mut store.Store, e Env, x dense.ID[syntax.Node], isRow bool, uses bool) dense.ID[store.TKey] {
+	let leaves = orLeaves(e.p, x)
+	if isRow {
+		return row(s, e, leaves, uses)
+	}
+	if leaves.Len() > 1 {
+		return rowValue(s, e, leaves)
+	}
+	Resolve(s, e, x)
+}
+
 func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.ID[store.TKey] {
 	store.TRow(s, rowElems(s, e, xs, uses))
 }

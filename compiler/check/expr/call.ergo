@@ -1279,8 +1279,12 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let all = written.Len() == f.Rows.Len()
 	let mut ok = n+m == params.Len() && written.Len() <= f.Rows.Len()
 	if ok {
+		let fops = store.OperandsOf(*s, f.Sig)
+		let useRow = if fops.Len() >= 3 { fops[fops.Len()-1] } else { store.TRow(s, []dense.ID[store.TKey]{}) }
 		for i, w in written {
-			infer.Bind(&t.frame, frame, i, types.Resolve(s, env, w))
+			let isRow = i < f.Rows.Len() && f.Rows[i]
+			let isUses = isRow && fops.Len() >= 3 && rowSlot(*s, useRow, i)
+			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 	}
 	let mut ins = []infer.Arg{}
