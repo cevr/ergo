@@ -345,7 +345,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 			}
 			if hostConsoleKey(c.P.Types.Types[p]) {
 				if !flush {
-					return refuse(*c, "entry", "main needs io.Console, which needs the runtime")
+					return refuse(*c, "entry", "main takes io.Console, which requires the runtime")
 				}
 				let dSym = try hostConsoleDesc(c)
 				e.AddrSym(c.regs.args[slots[i].Reg], dSym, uint64(0))
@@ -473,7 +473,7 @@ func hostConsolePrintln(c mut Ctx, a mut objfmt.Amd64Asm) {
 func hostConsoleDesc(c mut Ctx) uint32 fails NotEmitted {
 	let th = tdFindSym(c.Obj, hostConsoleThunk)
 	if th < 0 {
-		return refuse(*c, "entry", "no host Console thunk placed for a main that needs io.Console")
+		return refuse(*c, "entry", "no host Console thunk placed for a main taking io.Console")
 	}
 	let mut t = c.P.Types
 	let ty = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "HostConsole", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "nb2host.Console"})
