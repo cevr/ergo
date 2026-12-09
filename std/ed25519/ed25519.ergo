@@ -1,5 +1,6 @@
 // Package ed25519 signs and verifies Ed25519 signatures (RFC 8032) in
-// pure Ergo over sha512: the curve arithmetic below is the GF(2^255-19)
+// pure Ergo over sha512 (docs/spec/stdlib.md, Keyed digests 5): the
+// curve arithmetic below is the GF(2^255-19)
 // and extended Edwards25519 point operations, with no Go body and no
 // needs row. It is Go's crypto/ed25519 by the same signatures:
 // NewKeyFromSeed derives a key from a 32-byte seed, Public reads the
