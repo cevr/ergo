@@ -312,6 +312,27 @@ func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) op
 	option.Some{Value: store.TSubst(s, param, bindings)}
 }
 
+// PartialExpected substitutes every bound type or row argument into
+// param while leaving unbound call parameters at their call-frame slots.
+func PartialExpected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	if !mentions(*s, f, c, param) {
+		return option.Some{Value: param}
+	}
+	let mut bindings = []dense.ID[store.TKey]{}
+	for i in 0..c.base {
+		bindings = bindings.Append(store.TParam(s, i))
+	}
+	for i in 0..c.n {
+		match Binding(f, c, i) {
+		case option.Some{Value: b}:
+			bindings = bindings.Append(b)
+		case option.None:
+			bindings = bindings.Append(Param(s, c, i))
+		}
+	}
+	option.Some{Value: store.TSubst(s, param, bindings)}
+}
+
 // Finish applies the deferred literal defaults after the typed arguments,
 // then reads the type arguments (unbound row variables are empty).
 func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg, all bool, unbound mut int) option.Option[[]dense.ID[store.TKey]] {
