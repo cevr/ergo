@@ -1,0 +1,184 @@
+import compiler/check/bind
+import compiler/check/footprint
+import compiler/check/load
+import compiler/check/readfoot
+import compiler/check/types
+import compiler/syntax
+
+// The programs the laws of Of run: a frame package m/frame declaring a
+// generic frame record, the two protocol shapes (named for the test
+// only) and, in the lawed variants, a top-level law reaching them
+// through helpers; and a root package whose components take the frame
+// mutably and read their other arguments in each way the planner must
+// tell apart (a field path, a nested path, nothing, a whole slice, a
+// whole Map, plain scalars, a slice field of a record, a function
+// field), plus callers that break each rule (a trailing block, a
+// non-name frame argument, a failing callee, an argument built by a
+// failing call, a callee declared in the frame package itself).
+
+// frameSource is the frame package: mode 0 has both protocol forms
+// under a law reaching them, mode 1 has both forms but no law reaching
+// them, mode 2 has only the group form, under a law.
+func frameSource(mode int) string {
+	let lawSrc = if mode == 0 {
+		"\nlaw GroupProtocolLaw() {\n\tlet mut f = Frame[int]{n: 1}\n\tviaGroup(&f)\n\tviaGroupBy(&f)\n\ttrue\n}\n"
+	} else if mode == 2 {
+		"\nlaw GroupProtocolLaw() {\n\tlet mut f = Frame[int]{n: 1}\n\tviaGroup(&f)\n\ttrue\n}\n"
+	} else {
+		"\nlaw UnrelatedLaw() {\n\ttrue\n}\n"
+	}
+	let by = if mode == 2 {
+		""
+	} else {
+		"\nfunc applyGroupBy[E comparable, A](f mut Frame[E], args A, same func(a A, b A) bool, cheap func(a A, b A) bool, keep func(a A) A, body func(), at Site) { body() }\n\nfunc viaGroupBy(f mut Frame[int]) { applyGroupBy(f, []int{1}, sameI, cheapI, keepI, func() { }) }\n"
+	}
+	"type Frame[E] { n int }\n\ntype Site { n int }\n\nfunc MkFrame() Frame[int] { Frame[int]{n: 1} }\n\nfunc FrameComp(f mut Frame[int], a int) { }\n\nfunc lenI(xs []int) int { let mut n = 0; for x in xs { n = n + 1 }; n }\n\nfunc sameI(a []int, b []int) bool { lenI(a) == lenI(b) }\n\nfunc cheapI(a []int, b []int) bool { lenI(a) == lenI(b) }\n\nfunc keepI(a []int) []int { a }\n\nfunc applyGroup[E comparable, A comparable](f mut Frame[E], args A, body func(), at Site) { body() }\n" + by + "\nfunc viaGroup(f mut Frame[int]) { applyGroup(f, 3, func() { }) }\n" + lawSrc
+}
+
+let rootPreamble = "import m/frame\n\ntype Inner { x int, y int }\n\ntype In { a int, b int, c Inner, h func(int) int, xs []int }\n\ntype Bad { n int }\n\ntype Holder { f mut frame.Frame[int] }\n\nfunc sinkInt(n int) { if n == 0 { } }\n\nfunc mayFail() int fails Bad { return Bad{n: 2} }\n\nfunc compPaths(f mut frame.Frame[int], p In) { sinkInt(p.a) }\n\nfunc compPathsDeep(f mut frame.Frame[int], p In) { sinkInt(p.c.x) }\n\nfunc compNone(f mut frame.Frame[int], p In, k int) { sinkInt(k) }\n\nfunc compFuncLeaf(f mut frame.Frame[int], p In) { sinkInt(p.h(1)) }\n\nfunc compSlice(f mut frame.Frame[int], xs []int) { let mut n = 0; for x in xs { n = n + x }; sinkInt(n) }\n\nfunc compMap(f mut frame.Frame[int], m Map[int, int]) { let mut n = 0; for k, v in m { n = n + k + v }; sinkInt(n) }\n\nfunc compPlain(f mut frame.Frame[int], a int, b string) { sinkInt(a); sinkStr(b) }\n\nfunc sinkStr(s string) { if s.Len() == 0 { } }\n\nfunc compRecSlice(f mut frame.Frame[int], p In) { let mut n = 0; for x in p.xs { n = n + x }; sinkInt(n) }\n\nfunc compFail(f mut frame.Frame[int], a int) fails Bad { sinkInt(a); return Bad{n: 1} }\n"
+
+let rootMain = "\nfunc caller(f mut frame.Frame[int], p In, xs []int, m Map[int, int]) {\n\tcompPaths(f, p)\n\tcompPathsDeep(f, p)\n\tcompNone(f, p, 3)\n\tcompSlice(f, xs)\n\tcompMap(f, m)\n\tcompPlain(f, 1, \"x\")\n\tcompRecSlice(f, p)\n\tcompFuncLeaf(f, p)\n\tframe.FrameComp(f, 1)\n\tcompPaths(f, p) { sinkInt(0) }\n}\n\nfunc callerBadFrame(f mut frame.Frame[int]) { let h = Holder{f: f}; compPlain(h.f, 1, \"x\") }\n\nfunc callerFail(f mut frame.Frame[int], a int) fails Bad { compFail(f, a) }\n\nfunc callerArgRow(f mut frame.Frame[int]) fails Bad { compPlain(f, try mayFail(), \"x\") }\n"
+
+// planTop loads the frame package (mode) and the root package (extra)
+// in one run and plans the root: its facts, its typed package (for
+// naming callees) and whether the whole program checked.
+func planTop(mode int, extra string) (Facts, load.Typed, bool) {
+	let frameUnit = load.UnitOf(load.TablesOf("", "@pkg frame m/frame 1\n"), []bind.File{bind.File{Name: "frame.ergo", Parsed: syntax.Parse(frameSource(mode))}}, []string{"m/frame/frame.ergo"})
+	let root = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(rootPreamble + extra)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let prog = load.LoadAll([]load.Unit{frameUnit, root}, []types.Iface{}, 1)
+	let top = load.TypeWholeAt(prog, prog.Loaded.Len()-1)
+	if top.T.Diags.Len() != 0 {
+		return (Facts{sites: []Site{}, visits: 0, calls: 0, decls: 0}, top, false)
+	}
+	let rf = readfoot.Of(top.S, top.K, top.T, footprint.Of(top.S, top.K, top.T), readfoot.UnknownDeps())
+	(Of(top.S, top.K, top.T, rf, readfoot.UnknownDeps()), top, true)
+}
+
+// sitesFor is every site in the frame named caller calling the frame
+// named callee (both of the root package), in order.
+func sitesFor(top load.Typed, fs Facts, caller string, callee string) []Site {
+	let mut out = []Site{}
+	for site in fs.sites {
+		if site.Callee < 0 || site.Fn < 0 {
+			continue
+		}
+		let cn = syntax.NameText(top.K.Parsed[top.K.Fns[site.Fn].File], top.K.Fns[site.Fn].Name)
+		let en = syntax.NameText(top.K.Parsed[top.K.Fns[site.Callee].File], top.K.Fns[site.Callee].Name)
+		if cn == caller && en == callee {
+			out = out.Append(site)
+		}
+	}
+	out
+}
+
+// depRefused is whether caller has a site whose callee is outside the
+// root package refused for reason.
+func depRefused(top load.Typed, fs Facts, caller string, reason string) bool {
+	for site in fs.sites {
+		if site.Callee >= 0 || site.Fn < 0 {
+			continue
+		}
+		let cn = syntax.NameText(top.K.Parsed[top.K.Fns[site.Fn].File], top.K.Fns[site.Fn].Name)
+		if cn == caller && site.Reason == reason && site.Use == Refuse {
+			return true
+		}
+	}
+	false
+}
+
+func partEq(a []Part, b []Part) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Arg != b[i].Arg || a[i].Path != b[i].Path || a[i].By != b[i].By {
+			return false
+		}
+	}
+	true
+}
+
+// only is whether fs's single site for caller calling callee has
+// exactly this decision and these parts.
+func only(top load.Typed, fs Facts, caller string, callee string, use int, reason string, parts []Part) bool {
+	let ss = sitesFor(top, fs, caller, callee)
+	ss.Len() == 1 && ss[0].Use == use && ss[0].Reason == reason && partEq(ss[0].Parts, parts)
+}
+
+// GroupPlanAdmitsOnlyLawedAndValueFreeReads: on the lawed frame package
+// the planner admits exactly the calls its rules allow, with the parts
+// the callee reads (a field path, a nested path, an omitted unread
+// argument, a slice and a Map part by, a record's slice field by, a
+// function-field leaf refused); a callee of the frame's own package, a
+// trailing block, a non-name frame argument, a failing callee and a
+// row-built argument are each refused for their reason. Without a law
+// reaching the forms nothing is admitted, and without the groupBy
+// form no slice call is.
+law GroupPlanAdmitsOnlyLawedAndValueFreeReads(n int) {
+	let mut ok = true
+	let (fs0, top0, good0) = planTop(0, rootMain)
+	ok = ok && good0
+
+	ok = ok && only(top0, fs0, "caller", "compPathsDeep", UseGroup, "", []Part{Part{Arg: 1, Path: "c.x", By: false}})
+	ok = ok && only(top0, fs0, "caller", "compNone", UseGroup, "", []Part{Part{Arg: 2, Path: "", By: false}})
+	ok = ok && only(top0, fs0, "caller", "compSlice", UseGroupBy, "", []Part{Part{Arg: 1, Path: "", By: true}})
+	ok = ok && only(top0, fs0, "caller", "compMap", UseGroupBy, "", []Part{Part{Arg: 1, Path: "", By: true}})
+	ok = ok && only(top0, fs0, "caller", "compPlain", UseGroup, "", []Part{Part{Arg: 1, Path: "", By: false}, Part{Arg: 2, Path: "", By: false}})
+	ok = ok && only(top0, fs0, "caller", "compRecSlice", UseGroupBy, "", []Part{Part{Arg: 1, Path: "xs", By: true}})
+	ok = ok && only(top0, fs0, "caller", "compFuncLeaf", Refuse, "argument-not-comparable", []Part{})
+	ok = ok && depRefused(top0, fs0, "caller", "callee-in-frame-package")
+	ok = ok && only(top0, fs0, "callerBadFrame", "compPlain", Refuse, "frame-argument-not-a-name", []Part{})
+	ok = ok && only(top0, fs0, "callerFail", "compFail", Refuse, "fails-or-needs-row", []Part{})
+	ok = ok && only(top0, fs0, "callerArgRow", "compPlain", Refuse, "argument-has-a-row", []Part{})
+	let paths = sitesFor(top0, fs0, "caller", "compPaths")
+	ok = ok && paths.Len() == 2
+	if paths.Len() == 2 {
+		ok = ok && ((paths[0].Use == UseGroup && partEq(paths[0].Parts, []Part{Part{Arg: 1, Path: "a", By: false}}) && paths[1].Use == Refuse && paths[1].Reason == "trailing-block") || (paths[1].Use == UseGroup && paths[0].Reason == "trailing-block"))
+	}
+	let (fs1, top1, good1) = planTop(1, rootMain)
+	ok = ok && good1
+	ok = ok && only(top1, fs1, "caller", "compSlice", Refuse, "no-lawed-groupby-form", []Part{})
+	ok = ok && only(top1, fs1, "caller", "compPathsDeep", Refuse, "no-lawed-group-form", []Part{})
+
+	let (fs2, top2, good2) = planTop(2, rootMain)
+	ok = ok && good2
+
+	ok = ok && only(top2, fs2, "caller", "compSlice", Refuse, "no-lawed-groupby-form", []Part{})
+
+	ok = ok && only(top2, fs2, "caller", "compPathsDeep", UseGroup, "", []Part{Part{Arg: 1, Path: "c.x", By: false}})
+	ok = ok && (n-n) == 0
+	ok
+}
+
+// unitSource is unit u of the linearity program: a caller routing
+// through a helper to two components.
+func unitSource(u int) string {
+	"\nfunc caller\(u)(f mut frame.Frame[int], p In, xs []int) { compPaths(f, p); compSlice(f, xs); helper\(u)(f, p) }\n\nfunc helper\(u)(f mut frame.Frame[int], p In) { compPaths(f, p); compNone(f, p, \(u)) }\n"
+}
+
+// workOf is the planner's work on a package of size units.
+func workOf(size int) (int, int, int) {
+	let mut src = ""
+	for u in 0..size {
+		src = src + unitSource(u)
+	}
+	let (fs, _, good) = planTop(0, src)
+	if !good {
+		return (1 << 30, Calls(fs), Decls(fs))
+	}
+	(Visits(fs), Calls(fs), Decls(fs))
+}
+
+// GroupPlanWorkIsLinear: planning a package of 1, 2, 4 and 8 units
+// costs at most 2 visits a call site it examines plus a visit a
+// declaration it scans (the protocol of an origin is discovered once,
+// however many sites use it).
+law GroupPlanWorkIsLinear(n int) {
+	let mut ok = true
+	for size in []int{1, 2, 4, 8} {
+		let (visits, calls, decls) = workOf(size)
+		ok = ok && calls >= 4*size && visits <= 2*calls+decls
+	}
+	ok = ok && (n-n) == 0
+	ok
+}

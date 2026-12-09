@@ -5,6 +5,9 @@ property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY
 property main.FixHoistKeepsMeaning tape h1:Lg1qlW1pm8bwoHmDPQxrLpcN54vpMjxtkj90zi4HjeI= 0,8
 property main.FixHoistKeepsMeaning tape h1:+jkBV1fELzsg3kX0JYbTI9NZxXy8Edcf8T53bXXaU8Q= 1,3d8c0803447b9395
 property main.FixHoistKeepsMeaning tape h1:qFj1EgKgN/D2OJjQKVi/97Q/OWbKnVYUv0BFF4UaK+c= 1,19960bc1065b4191
+property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6+YqPdBLibmAQRrFZsVQqdC5TcSw= -
+property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
+property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
 property main.OrphanPackageMatchesModel tape h1:mznDmbNcDmh0j9woKemNfU9FW32HrTd4AhevlwpaNp4= 5
 property main.OrphanPackageMatchesModel tape h1:aeKs8Wi4xx0nr7VcPl4Vf1zYAqFIivE9Umn9FFhvDVM= 5
 property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiCF4giI9FH71Q= 5
