@@ -119,6 +119,74 @@
       "killers": [
         "modules/render/query:law:HitAgreesWithPaint"
       ]
+    },
+    {
+      "name": "render-paths2d-rect-width-minus-one",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/path.ergo",
+      "decl": "Rect",
+      "from": "(x + w) * Scale",
+      "to": "(x + w - 1) * Scale",
+      "rule": "Rect(x, y, w, h) ends at x+w: one pixel narrower fills one pixel fewer.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+      ]
+    },
+    {
+      "name": "render-paths2d-alpha-div-256",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/strips.ergo",
+      "decl": "Fill",
+      "from": "(pa*cov + 127) / 255",
+      "to": "(pa*cov + 127) / 256",
+      "rule": "A wholly covered opaque pixel has source alpha 255, so it paints alpha 255.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+      ]
+    },
+    {
+      "name": "render-paths2d-evenodd-no-toggle",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/strips.ergo",
+      "decl": "Contains",
+      "from": "inside = !inside",
+      "to": "inside = inside",
+      "rule": "EvenOdd contains a point under two nested rectangles toggles twice, to outside.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:PathRasterizer.PathHitAgreesWithSolidFill"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:PathRasterizer.PathHitAgreesWithSolidFill"
+      ]
+    },
+    {
+      "name": "render-paths2d-stroke-halfwidth-minus-one",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/path.ergo",
+      "decl": "StrokeOutline",
+      "from": "let halfW = style.Width / 2",
+      "to": "let halfW = style.Width/2 - Scale",
+      "rule": "A width-4 stroke reaches two pixels from its centreline, past a point a pixel and a half away.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:StrokeMidlineCovered"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:StrokeMidlineCovered"
+      ]
     }
   ]
 }
