@@ -270,7 +270,8 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 // entry: inits, Main, its result) runs on that stack's top with argc as
 // it arrived, or on the kernel's stack when the runtime answers NULL; sp
 // comes back from rbx after it (rbx and r12 are callee-saved in C, and
-// nb2's code writes neither). NB2-MAIN-STACK.
+// nb2's code gives every callee-saved register back as it found it).
+// NB2-MAIN-STACK.
 func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
 	let here = a.Label()
 	a.PushReg(objfmt.X64Rbx)
