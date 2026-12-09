@@ -1,1 +1,12 @@
-ceiling 12
+site examples/gointerop/cmd/uptime/main.ergo
+site examples/gointerop/uptime/uptime.ergo
+site modules/atlas/sqlite/store.ergo
+site modules/board/sqlite/store_test.ergo
+site modules/git/locks/host.ergo
+site modules/git/locks/locks_test.ergo
+site modules/image/oracle/oracle.ergo
+site modules/orchestrate/sqlite/store.ergo
+site modules/sqlite/actorstore/actorstore_test.ergo
+site modules/sqlite/sqlite/files.ergo
+site modules/sqlite/sqlite/sqlite.ergo
+site modules/sqlite/sqlitetest/paths_faulty_tests.ergo

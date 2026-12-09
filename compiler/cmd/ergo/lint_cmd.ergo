@@ -1061,16 +1061,22 @@ func importedStd(
 // findings fail the run, with no group ratchet. enableCeilings turns a
 // rule the configuration leaves off on when its file exists, so the file
 // counts the rule either way.
-let ceilingRules = []string{"case-commas", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "one-field-key", "redundant-type-args", "with-at-entry", "worthless-test"}
+let ceilingRules = []string{"case-commas", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
 
-// holdCeilings is res with the findings of each rule a ceiling holds
-// taken out, whether every held rule is at or under its ceiling, and the
-// line each held rule prints.
+// holdCeilings is res with the findings of each rule a ratchet holds
+// taken out, whether every held rule is under its ratchet, and the
+// line each held rule prints. Legacy ceremony ratchets hold one line
+// "ceiling N"; structural ratchets hold sorted "site <canonical-key>"
+// lines (or are empty) and allow shrinking while refusing any site
+// absent from the ratchet.
 func holdCeilings(workDir string, paths []string, conf lint.Configuration, res lint.Result) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
 	let dir = ratchetDir(workDir, paths)
 	let mut findings = res.Findings
 	let mut ok = true
 	let mut lines = []string{}
+	let mut modDirsLoaded = false
+	let mut modDirs = Map[string, string]{}
+	let mut parsedCache = Map[string, syntax.Parsed]{}
 	for rule in ceilingRules {
 		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
 			continue
@@ -1085,29 +1091,188 @@ func holdCeilings(workDir string, paths []string, conf lint.Configuration, res l
 			continue
 		}
 		let ceiling = ceilingOf(text)
-		if ceiling < 0 {
-			io.Stderr.Eprintln("ergo lint: " + file + ": the " + rule + " ratchet is one line, \"ceiling N\"")
+		if ceiling >= 0 {
+			let mut kept = []lint.Finding{}
+			let mut n = 0
+			for f in findings {
+				if f.Rule == rule {
+					n = n + 1
+				} else {
+					kept = kept.Append(f)
+				}
+			}
+			if n > ceiling {
+				io.Stderr.Eprintln("ergo lint: " + rule + " sites rose above " + file + ": " + strconv.Itoa(n) + " > ceiling " + strconv.Itoa(ceiling) + "; ergo fix converts them")
+				ok = false
+				continue
+			}
+			findings = kept
+			lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + "); ergo fix converts them")
+			continue
+		}
+		let (heldSites, validSites, errMsg) = parseSiteRatchet(file, rule, text)
+		if !validSites {
+			io.Stderr.Eprintln(errMsg)
 			ok = false
 			continue
 		}
+		let held = heldSites.Len()
 		let mut kept = []lint.Finding{}
-		let mut n = 0
+		let mut seenSites = Map[string, bool]{}
+		let mut unratcheted = Map[string, bool]{}
+		let mut unratchetedList = []string{}
 		for f in findings {
 			if f.Rule == rule {
-				n = n + 1
+				let key = canonicalSiteKey(dir, f, &modDirsLoaded, &modDirs, &parsedCache)
+				seenSites[key] = true
+				if heldSites.Get(key) == option.None && unratcheted.Get(key) == option.None {
+					unratcheted[key] = true
+					unratchetedList = unratchetedList.Append(key)
+				}
 			} else {
 				kept = kept.Append(f)
 			}
 		}
-		if n > ceiling {
-			io.Stderr.Eprintln("ergo lint: " + rule + " sites rose above " + file + ": " + strconv.Itoa(n) + " > ceiling " + strconv.Itoa(ceiling) + "; ergo fix converts them")
+		let n = seenSites.Len()
+		if unratchetedList.Len() > 0 {
+			let sorted = slices.Sort(unratchetedList)
+			io.Stderr.Eprintln("ergo lint: " + rule + " has unratcheted sites outside " + file + " (" + strconv.Itoa(n) + " sites, ceiling " + strconv.Itoa(held) + "): " + strings.Join(sorted, ", "))
 			ok = false
 			continue
 		}
 		findings = kept
-		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + "); ergo fix converts them")
+		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(held) + ", " + file + "); ergo fix converts them")
 	}
 	(lint.Result{..res, Findings: findings}, ok, lines)
+}
+
+func parseSiteRatchet(file string, rule string, text string) (Map[string, bool], bool, string) {
+	let mut sites = Map[string, bool]{}
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "site ") {
+			let key = strings.TrimSpace(line["site ".Len():line.Len()])
+			if key == "" {
+				return (Map[string, bool]{}, false, "ergo lint: " + file + ": empty site key in " + rule + " ratchet")
+			}
+			sites[key] = true
+			continue
+		}
+		return (Map[string, bool]{}, false, "ergo lint: " + file + ": the " + rule + " ratchet holds \"site <key>\" lines (or \"ceiling N\" for legacy ceremony ratchets)")
+	}
+	(sites, true, "")
+}
+
+func canonicalSiteKey(
+	dir string,
+	f lint.Finding,
+	modDirsLoaded mut bool,
+	modDirs mut Map[string, string],
+	parsedCache mut Map[string, syntax.Parsed],
+) string needs fs.Files {
+	let mut relFile = lint.CleanSlashPath(f.File)
+	if f.Module != "" && lintRegularFileExists(filepath.Join([]string{dir, "ergo.work"})) {
+		if !(*modDirsLoaded) {
+			*modDirsLoaded = true
+			collectWorkspaceModuleDirs(dir, "", modDirs)
+		}
+		match (*modDirs).Get(f.Module) {
+		case option.Some{Value: relMod}:
+			if relMod != "" && relMod != "." {
+				relFile = lint.CleanSlashPath(relMod + "/" + relFile)
+			}
+		case option.None:
+		}
+	}
+	if f.Rule == "with-at-entry" {
+		let declName = findingEnclosingDecl(filepath.Join([]string{dir, relFile}), f.Offset, parsedCache)
+		if declName != "" {
+			return relFile + ":" + declName
+		}
+	}
+	relFile
+}
+
+func collectWorkspaceModuleDirs(root string, rel string, out mut Map[string, string]) needs fs.Files {
+	let curDir = if rel == "" { root } else { filepath.Join([]string{root, rel}) }
+	let modPath = filepath.Join([]string{curDir, "ergo.mod"})
+	let modText = fs.Files.ReadFile(modPath) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	if modText != "" {
+		let modName = parseGoOrErgoModuleName(modText)
+		if modName != "" {
+			(*out)[modName] = if rel == "" { "." } else { lint.CleanSlashPath(rel) }
+		}
+	}
+	let entries = fs.Files.ReadDir(curDir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	for name in entries {
+		if !driver.AdmitFolder(name) || name == "std" || name == "tmp" || name == "bin" || name == "toolchain" || name == "runtime" {
+			continue
+		}
+		let childRel = if rel == "" { name } else { rel + "/" + name }
+		let st = fs.Files.Stat(filepath.Join([]string{root, childRel})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir {
+			collectWorkspaceModuleDirs(root, childRel, out)
+		}
+	}
+}
+
+func parseGoOrErgoModuleName(text string) string {
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(line["module ".Len():line.Len()])
+		}
+	}
+	""
+}
+
+func findingEnclosingDecl(absPath string, offset int, parsedCache mut Map[string, syntax.Parsed]) string needs fs.Files {
+	let p = match (*parsedCache).Get(absPath) {
+	case option.Some{Value: cached}:
+		cached
+	case option.None:
+		let src = fs.Files.ReadFile(absPath) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ""
+		}
+		let parsed = syntax.Parse(src)
+		(*parsedCache)[absPath] = parsed
+		parsed
+	}
+	if p.Failed || syntax.NumNodes(p.Tree) == 0 {
+		return ""
+	}
+	let t = p.Tree
+	let file = syntax.FileOf(t, syntax.Root(t))
+	let nd = syntax.Len(file.Decls)
+	for i in 0..nd {
+		let dNode = syntax.Item(t, file.Decls, i)
+		let dStart = syntax.NodePos(p, dNode)
+		let dEnd = syntax.NodeEnd(p, dNode)
+		if offset < dStart || offset >= dEnd {
+			continue
+		}
+		let k = syntax.KindOf(t, dNode)
+		if k == syntax.KFuncDecl {
+			return lint.NodeText(p, syntax.FuncDeclOf(t, dNode).Name)
+		}
+		if k == syntax.KContextDecl {
+			return lint.NodeText(p, syntax.ContextDeclOf(t, dNode).Name)
+		}
+	}
+	""
 }
 
 // ceilingOf is N of a ceiling ratchet's text, "ceiling N", or -1.
@@ -1157,6 +1322,76 @@ test LintCmdHoldsCeilingOfDefaultOffRule {
 	let (roseText, roseCode) = tryLint()
 	assert roseCode == 1
 	assert strings.Contains(roseText, "concept-file-names sites rose above /ws/concept-file-names.ratchet: 1 > ceiling 0")
+}
+
+// Catches mutants lint-site-ratchet-count-only and lint-site-ratchet-decl-dropped.
+test NamedSiteRatchetReportsAddedSiteAndAllowsShrink {
+	let mem = fstest.NewMemory()
+	let writeFile = func(path string, text string) {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let deleteFile = func(path string) {
+		mem.Remove(path) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	writeFile("/ws/ergo.mod", "module m\n")
+	writeFile("/ws/pkg/first_service.ergo", "func First() int { 1 }\n")
+	writeFile("/ws/pkg/second_service.ergo", "func Second() int { 2 }\n")
+	writeFile("/ws/domain/svc.ergo", "type Svc { Get() int }\n")
+	writeFile("/ws/impl/impl.ergo", "import m/domain\n\ntype Impl {} implements domain.Svc\n\nfunc Get(_ Impl) int { 1 }\n")
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+
+	let tryLint = func() (string, int) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+			RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+		}
+		(rec.Text(), code)
+	}
+
+	writeFile("/ws/"+RatchetFileOf("concept-file-names"), "site pkg/first_service.ergo\nsite pkg/second_service.ergo\n")
+	writeFile("/ws/"+RatchetFileOf("with-at-entry"), "site use/use.ergo:Run\n")
+
+	// Exact match passes.
+	let (okText, okCode) = tryLint()
+	assert okCode == 0
+	assert strings.Contains(okText, "concept-file-names: 2 sites under the ratchet (ceiling 2, /ws/concept-file-names.ratchet)")
+	assert strings.Contains(okText, "with-at-entry: 1 sites under the ratchet (ceiling 1, /ws/with-at-entry.ratchet)")
+
+	// Line shifts in use/use.ergo keep passing because site keys carry no line numbers.
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\n\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+	let (_, shiftedCode) = tryLint()
+	assert shiftedCode == 0
+
+	// Replacing a site keeps count at 2 == held 2, yet fails naming the unratcheted site.
+	deleteFile("/ws/pkg/second_service.ergo")
+	writeFile("/ws/pkg/added_service.ergo", "func Added() int { 3 }\n")
+	let (addedText, addedCode) = tryLint()
+	assert addedCode == 1
+	assert strings.Contains(addedText, "pkg/added_service.ergo")
+
+	// Adding a second with-at-entry declaration fails naming the new <file>:<DeclName>.
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n\nfunc Extra() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+	let (addedDeclText, addedDeclCode) = tryLint()
+	assert addedDeclCode == 1
+	assert strings.Contains(addedDeclText, "use/use.ergo:Extra")
+
+	// Shrinking sites below held passes cleanly.
+	deleteFile("/ws/pkg/added_service.ergo")
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+	let (shrinkText, shrinkCode) = tryLint()
+	assert shrinkCode == 0
+	assert strings.Contains(shrinkText, "concept-file-names: 1 sites under the ratchet (ceiling 2, /ws/concept-file-names.ratchet)")
+
+	// Empty site ratchet admits 0 sites and refuses 1 unratcheted site.
+	writeFile("/ws/"+RatchetFileOf("concept-file-names"), "")
+	let (emptyFailText, emptyFailCode) = tryLint()
+	assert emptyFailCode == 1
+	assert strings.Contains(emptyFailText, "pkg/first_service.ergo")
+	deleteFile("/ws/pkg/first_service.ergo")
+	let (emptyOkText, emptyOkCode) = tryLint()
+	assert emptyOkCode == 0
+	assert strings.Contains(emptyOkText, "concept-file-names: 0 sites under the ratchet (ceiling 0, /ws/concept-file-names.ratchet)")
 }
 
 func lintFileRelPath(workDir string, modDir string, fp string) string {

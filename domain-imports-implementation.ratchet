@@ -1,1 +1,10 @@
-ceiling 9
+site compiler/nb2/backend/backend.ergo
+site compiler/nb2/backend/link.ergo
+site compiler/nb2/backend/tier.ergo
+site examples/jobs/api/tests.ergo
+site modules/atlas/api/serve/server.ergo
+site modules/atlas/sqlite/verify.ergo
+site modules/fleet/remote/remote.ergo
+site modules/fleet/remote/tests.ergo
+site modules/fleet/route/tests.ergo
+site modules/fleet/tcp/tests.ergo

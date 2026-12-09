@@ -699,6 +699,26 @@
       "to": "\t\t\t\tif true {\n",
       "rule": "ergo fix --doc-comments --check (and --dry-run) reports the doc strings it would write and leaves every file as it was.",
       "killers": ["compiler/cmd/ergo:FixDocStringsFlag"]
+    },
+    {
+      "name": "lint-site-ratchet-count-only",
+      "origin": "wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "holdCeilings",
+      "from": "\t\tif unratchetedList.Len() > 0 {\n",
+      "to": "\t\tif n > held {\n",
+      "rule": "A site-list ratchet fails whenever any finding's site key is absent from the ratchet, even if total sites do not exceed the held count.",
+      "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "lint-site-ratchet-decl-dropped",
+      "origin": "wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "canonicalSiteKey",
+      "from": "\tif f.Rule == \"with-at-entry\" {\n",
+      "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
+      "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
+      "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
     }
   ]
 }
