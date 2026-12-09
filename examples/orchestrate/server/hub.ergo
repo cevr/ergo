@@ -48,10 +48,11 @@ type ControlHub {
 	project        sync.Ref[option.Option[string]],
 }
 
-// NewControlHub builds a ControlHub with full MCP tools over the bound orchestrate.Api and subscribable resources bound to service, store, sys, clock, and policy.
+// NewControlHub builds a ControlHub with full MCP tools over the bound orchestrate.Api and subscribable resources bound to service, store, sys, clock, and policy. toolsOf is the MCP tools over a service the hub scopes to a call's cwd or to all projects; the entry binds it, as it binds the orchestrate.Api.
 func NewControlHub(
 	store orchestrate.Store,
 	service orchestrate.Service,
+	toolsOf own func(s orchestrate.Service) []mcp.Tool,
 	sys host.System,
 	clock time.Clock,
 	policy orchestrate.ReadinessPolicy,
@@ -60,7 +61,7 @@ func NewControlHub(
 ) ControlHub needs orchestrate.Api {
 	let tracker = sync.NewRef(orchestrate.NewReadinessTracker(policy))
 	let project = sync.NewRef[option.Option[string]](option.None)
-	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withCwd(service, withTableDDL(store, orchestratemcp.Tools()), project)}
+	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withCwd(service, toolsOf, withTableDDL(store, orchestratemcp.Tools()), project)}
 	let resources = BuildResourceSet(store, service, sys, clock, tracker)
 	let full = mcp.WithResources(srv, resources)
 	let initStored = store.Events(0) catch {
@@ -91,7 +92,7 @@ func NewControlHub(
 }
 
 // withCwd gives every tool a "cwd" argument, the directory whose git origin remote names the call's project, and an "allProjects" argument, as the CLI's --cwd and --all-projects do. A call that names one runs against the service answering for that directory; every call records the project it resolved, for WithProjectMeta.
-func withCwd(service orchestrate.Service, tools []mcp.Tool, project sync.Ref[option.Option[string]]) []mcp.Tool {
+func withCwd(service orchestrate.Service, toolsOf own func(s orchestrate.Service) []mcp.Tool, tools []mcp.Tool, project sync.Ref[option.Option[string]]) []mcp.Tool {
 	let mut out = []mcp.Tool{}
 	for tool in tools {
 		let name = tool.Name
@@ -114,7 +115,7 @@ func withCwd(service orchestrate.Service, tools []mcp.Tool, project sync.Ref[opt
 			case option.Some[string] as d:
 				let svc = orchestrate.WithCaller(scoped, d.Value, true)
 				project.Set(if named != option.None { named } else { resolvedProject(svc) })
-				let fresh = with context { orchestrate.Api: svc } { orchestratemcp.Tools() }
+				let fresh = toolsOf(svc)
 				for t in fresh {
 					if t.Name == name {
 						return try t.Call(rest)
@@ -124,7 +125,7 @@ func withCwd(service orchestrate.Service, tools []mcp.Tool, project sync.Ref[opt
 			case option.None:
 				project.Set(if named != option.None { named } else { resolvedProject(service) })
 				if all {
-					let fresh = with context { orchestrate.Api: scoped } { orchestratemcp.Tools() }
+					let fresh = toolsOf(scoped)
 					for t in fresh {
 						if t.Name == name {
 							return try t.Call(rest)

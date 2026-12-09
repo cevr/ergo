@@ -5,6 +5,7 @@ import fs
 import github.com/cevr/ergo/modules/orchestrate/git
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratecli
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratemcp
 import github.com/cevr/ergo/modules/orchestrate/sqlite
 import http
 import io
@@ -180,7 +181,7 @@ func runMCPCmd(store sqlite.Store, service orchestrate.Service, sys host.System,
 		return os.Exit{Code: 2, Message: "orchestrate mcp: unknown argument \(args[0])"}
 	}
 	let notifier = mcp.NewNotifier(64)
-	let hub = with context { orchestrate.Api: service } { server.NewControlHub(store, service, sys, clock, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{notifier}, option.None) }
+	let hub = with context { orchestrate.Api: service } { server.NewControlHub(store, service, mcpTools, sys, clock, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{notifier}, option.None) }
 	let sched = time.NewLiveScheduler()
 	let stopQ = queue.New[int](4)
 	let tr = stdio.New()
@@ -233,7 +234,7 @@ func runHTTPServeLoop(
 func runServeCmd(store sqlite.Store, service orchestrate.Service, sys host.System, clock time.Clock, args []string) fails os.Exit needs os.Ambient | go.Foreign {
 	let (addr, policy, interval) = try parseServeCommand(args)
 	let sess = httpmcp.NewSessions(rand.NewSecureHost())
-	let hub = with context { orchestrate.Api: service } { server.NewControlHub(store, service, sys, clock, policy, option.None, option.Some[httpmcp.Sessions]{sess}) }
+	let hub = with context { orchestrate.Api: service } { server.NewControlHub(store, service, mcpTools, sys, clock, policy, option.None, option.Some[httpmcp.Sessions]{sess}) }
 	let ep = httpmcp.NewFull(hub.Full, httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,
@@ -345,6 +346,11 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 }
 
 // callerDir is the directory whose project a call is: --cwd when given, else the working directory ("" when the host cannot name it, which refuses NoProject).
+// mcpTools is the MCP tools over s: the hub's per-call scoping of the service, bound here at the entry.
+func mcpTools(s orchestrate.Service) []mcp.Tool {
+	with context { orchestrate.Api: s } { orchestratemcp.Tools() }
+}
+
 func callerDir(process os.Host, cwd option.Option[string]) string {
 	match cwd {
 	case option.Some[string] as d:
