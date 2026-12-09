@@ -4947,6 +4947,22 @@
       "killers": [
         "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
       ]
+    },
+    {
+      "name": "atlas-sqlite-wal-dir-kept",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\tif w.dir != \"\" {\n\t\tremoveWALDir(w.dir)\n\t}\n",
+      "to": "",
+      "rule": "CloseWAL removes the WALStore's own temporary directory after closing the database, so a closed store leaves no atlas-sqlite-wal-* directory behind.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:WalStoreChecks.WalStoreCloseRemovesDir"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:WalStoreChecks.WalStoreCloseRemovesDir"
+      ]
     }
   ]
 }
