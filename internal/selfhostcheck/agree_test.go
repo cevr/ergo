@@ -348,8 +348,12 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	if len(targets) > 0 {
 		progGot = programLines(t, runDump(t, ctx, bin, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
 	}
+	goProg := map[string][]checkLine{}
+	if len(targets) > 0 {
+		goProg = goProgramLinesBatch(t, ctx, ergo, targets, programBatchSize)
+	}
 	for _, tg := range targets {
-		w := goProgramLines(t, ctx, ergo, tg)
+		w := goProg[tg]
 		cases = append(cases, agreeCase{name: "program " + tg, want: w})
 		got = append(got, progGot[tg])
 		goLines += len(w)
