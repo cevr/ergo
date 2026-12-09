@@ -862,6 +862,16 @@
       "to": "\tif toPkg != NoID && ",
       "rule": "An implements in a file of tests does not make its package an implementation: the graph rules skip test code (docs/tooling.md), so a test's fake of another package's contract makes no domain-imports-implementation site (killed only by ImplementsInATestFileMarksNothing).",
       "killers": ["compiler/lint:ImplementsInATestFileMarksNothing"]
+    },
+    {
+      "name": "lint3-hal-binding-ergo",
+      "origin": "wf10 STAGE0-LINT-SHORT-THREE-REDS",
+      "file": "compiler/lint/metrics.ergo",
+      "decl": "HalsteadWith",
+      "from": "\t\t\tcase option.Some{Value: row}:\n\t\t\t\tbindings[row] = true\n",
+      "to": "\t\t\tcase option.Some{Value: row}:\n\t\t\t\tif row < 0 {\n\t\t\t\t\tbindings[row] = true\n\t\t\t\t}\n\t\t\t\tinsertOpToken(&sc.idTab, p, uint32(syntax.NameOf(t, id).Tok))\n",
+      "rule": "Halstead counts a variable the function declares (a parameter, a let, a loop, case or catch binding) once per declaration, not by its text, as internal/stage0/lint does.",
+      "killers": ["compiler/lint:HalsteadKeepsItsValueWhenALocalIsRenamed"]
     }
   ]
 }
