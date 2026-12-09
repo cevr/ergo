@@ -4947,6 +4947,22 @@
       "killers": [
         "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
       ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-drops-open-calls",
+      "origin": "ATLAS-KERNEL-VM-REPLAY-LOG-IS-THE-STATE",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\tlet (n, _, quit) = OnHost(s, f)\n\t\t\ts = n\n",
+      "to": "\t\t\tlet (n, _, quit) = OnHost(s, f)\n\t\t\ts = State{..n, Open: Map[int, OpenCall]{}}\n",
+      "rule": "Replaying a mid-stream prefix of HostFrames reconstructs open calls, bindings, and state so remaining ResultFrames settle without re-issuing work.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ReplayRebuildsStateWithoutHostCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ReplayRebuildsStateWithoutHostCalls"
+      ]
     }
   ]
 }

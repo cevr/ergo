@@ -13,15 +13,16 @@ func MaxOpenCalls() int { 32 }
 // State is what the worker knows between frames: whether a session is open,
 // the last sequence number it wrote, how many calls it has named, the open
 // calls by number (call ID "k<number>"; a table, so results may come in any
-// order), the calls waiting for a place, and the open cells with the tools
-// each may call.
+// order), the calls waiting for a place, the open cells with the tools each
+// may call, and the recorded HostFrame history for deterministic replay.
 type State {
-	Opened bool,
-	Seq    int,
-	Calls  int,
-	Open   Map[int, OpenCall],
-	Queue  []Pending,
-	Cells  Map[string, []string],
+	Opened  bool,
+	Seq     int,
+	Calls   int,
+	Open    Map[int, OpenCall],
+	Queue   []Pending,
+	Cells   Map[string, []string],
+	History []HostFrame,
 }
 
 // OpenCall is an open call's cell and the VM's number for it.
@@ -32,7 +33,36 @@ type Pending { Cell string, Call VMCall }
 
 // NewState is the worker before its first frame.
 func NewState() State {
-	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}}
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, History: []HostFrame{}}
+}
+
+func withHistory(s State, f HostFrame) State {
+	State{..s, History: s.History.Append(f)}
+}
+
+// Replay folds a recorded HostFrame log into a fresh VM, reconstructing cell
+// states, data bindings, declared functions, and sequence numbers without
+// re-emitting settled CallOut obligations as new host work.
+func Replay(vm VM, history []HostFrame) State {
+	vm.Close()
+	let mut s = NewState()
+	with context { VM: vm } {
+		for f in history {
+			let (n, _, quit) = OnHost(s, f)
+			s = n
+			if quit {
+				break
+			}
+		}
+	}
+	s
+}
+
+// Reset drops the recorded HostFrame log and closes the VM so the next session
+// starts from a fresh VM and empty state.
+func Reset(vm VM) State {
+	vm.Close()
+	NewState()
 }
 
 // Serve answers the host's frames on standard input until close or the end
@@ -58,31 +88,31 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 	match f {
 	case BadFrame as b:
 		let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: b.Reason})
-		(n, out, false)
+		(withHistory(n, f), out, false)
 	case OpenFrame as o:
 		if s.Opened {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: "a session is open"})
-			return (n, out, false)
+			return (withHistory(n, f), out, false)
 		}
 		if s.Seq != 0 {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "a frame preceded open"})
-			return (n, out, false)
+			return (withHistory(n, f), out, false)
 		}
 		VM.Open(o.Session, o.Clock, o.Seed)
-		let mut n = s
+		let mut n = withHistory(s, f)
 		n.Opened = true
 		let (n2, out) = emit(n, []Frame{}, "", Ready{Session: o.Session})
 		(n2, out, false)
 	case EvalFrame as e:
 		if !s.Opened {
 			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "session", Message: "no session is open"})
-			return (n, out, false)
+			return (withHistory(n, f), out, false)
 		}
 		if isOpenCell(s, e.Cell) {
 			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "cell", Message: "the cell is open"})
-			return (n, out, false)
+			return (withHistory(n, f), out, false)
 		}
-		let mut n = s
+		let mut n = withHistory(s, f)
 		n.Cells = s.Cells.Put(e.Cell, e.Tools)
 		let (n2, out) = emit(n, []Frame{}, e.Cell, Started)
 		let (n3, out2) = onStop(n2, out, e.Cell, VM.Start(e.Cell, e.Code))
@@ -91,7 +121,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		let k = callNumber(r.Call)
 		match s.Open.Get(k) {
 		case option.Some[OpenCall] as oc:
-			let mut n = s
+			let mut n = withHistory(s, f)
 			n.Open = s.Open.Delete(k)
 			let (n2, out) = emit(n, []Frame{}, oc.Value.Cell, Settled{ID: r.Call})
 			if r.Ok {
@@ -108,7 +138,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 	case CutFrame as c:
 		if !s.Opened {
 			let (n, out) = emit(s, []Frame{}, c.Cell, Refused{Kind: "session", Message: "no session is open"})
-			return (n, out, false)
+			return (withHistory(n, f), out, false)
 		}
 		let open = openOf(s, c.Cell)
 		let mut n = s
@@ -116,10 +146,10 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			VM.Cut(c.Cell)
 			n = dropCell(s, c.Cell)
 		}
-		let (n2, out) = emit(n, []Frame{}, c.Cell, CutOut{Open: open})
+		let (n2, out) = emit(withHistory(n, f), []Frame{}, c.Cell, CutOut{Open: open})
 		(n2, out, false)
 	case CloseFrame:
-		(s, []Frame{}, true)
+		(withHistory(s, f), []Frame{}, true)
 	}
 }
 
@@ -439,10 +469,197 @@ func endsIn(frames []Frame, cell string) bool {
 	false
 }
 
+// ReplayRebuildsStateWithoutHostCalls: cutting mid-stream after K host frames,
+// replaying those K frames into a fresh VM, and feeding the remaining frames
+// yields the exact same final Frame tail, state, data globals (with values),
+// and declared functions as the uninterrupted run, with zero unsettled
+// duplicate CallOut requests for already-settled calls; Reset drops the log
+// and clears the VM.
+law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
+	let tableCode = "set data {\"items\":[1,2,3],\"n\":" + strconv.Itoa(v) + "}"
+	let all = []HostFrame{
+		OpenFrame{Session: "s-replay", Clock: 1000, Seed: 42},
+		EvalFrame{Cell: "c1", Code: tableCode, Tools: []string{}},
+		EvalFrame{Cell: "c2", Code: "set count " + strconv.Itoa(v), Tools: []string{}},
+		EvalFrame{Cell: "c3", Code: "defun helper get data", Tools: []string{}},
+		EvalFrame{Cell: "c4", Code: "defun greeter", Tools: []string{}},
+		EvalFrame{Cell: "c5", Code: "call fetch", Tools: []string{"fetch"}},
+		ResultFrame{Call: "k1", Ok: true, Value: json.IntNumber(int64(v)), Error: ""},
+		EvalFrame{Cell: "c6", Code: "start ping 2", Tools: []string{"ping"}},
+		ResultFrame{Call: "k2", Ok: true, Value: json.Str{Value: "pong"}, Error: ""},
+		EvalFrame{Cell: "c7", Code: "call ping", Tools: []string{"ping"}},
+		CutFrame{Cell: "c7", Reason: "cancelled"},
+		ResultFrame{Call: "k3", Ok: true, Value: json.Str{Value: "done"}, Error: ""},
+		EvalFrame{Cell: "c8", Code: "get data", Tools: []string{}},
+		EvalFrame{Cell: "c9", Code: "apply helper", Tools: []string{}},
+		EvalFrame{Cell: "c10", Code: "apply greeter", Tools: []string{}},
+	}
+	let prefix = slices.Slice(all, 0, k)
+	let tail = slices.Slice(all, k, all.Len())
+
+	// Uninterrupted run on vm1.
+	let vm1 = NewScripted()
+	let (sMid1, prefixFrames) = runFrames(vm1, NewState(), prefix)
+	let (sEnd1, tail1) = runFrames(vm1, sMid1, tail)
+
+	// Mid-stream cut after k frames, replay prefix into fresh vm2, then feed tail.
+	let vm2 = NewScripted()
+	let sReplay = Replay(vm2, prefix)
+	let (sEnd2, tail2) = runFrames(vm2, sReplay, tail)
+
+	// Replayed prefix reconstructs identical worker state and leaves zero
+	// already-settled calls open.
+	let settledInPrefix = settledCallIDs(prefix)
+	let noSettledLeftOpen = noOpenCallsIn(sReplay, settledInPrefix)
+	let emittedInPrefix = callOutIDs(prefixFrames)
+	let noDupCallOut = noCallOutIn(tail2, emittedInPrefix) && noCallOutIn(tail2, settledInPrefix)
+
+	// Both uninterrupted and replayed runs preserve exact data global values
+	// and declared functions on subsequent cells.
+	let probes = []HostFrame{
+		EvalFrame{Cell: "p1", Code: "get data", Tools: []string{}},
+		EvalFrame{Cell: "p2", Code: "get count", Tools: []string{}},
+		EvalFrame{Cell: "p3", Code: "apply helper", Tools: []string{}},
+		EvalFrame{Cell: "p4", Code: "apply greeter", Tools: []string{}},
+	}
+	let (sProbe1, pFrames1) = runFrames(vm1, sEnd1, probes)
+	let (sProbe2, pFrames2) = runFrames(vm2, sEnd2, probes)
+	let wantData = "{\"items\":[1,2,3],\"n\":" + strconv.Itoa(v) + "}"
+	let bindingsOk = endedValueOK(pFrames2, "p1", wantData) && endedValueOK(pFrames2, "p2", strconv.Itoa(v)) && endedValueOK(pFrames2, "p3", wantData) && endedValueOK(pFrames2, "p4", "\"fn:greeter\"")
+
+	// A fresh VM opened without replay loses both data globals and functions.
+	let vmFresh = NewScripted()
+	let (sFresh0, _) = runFrames(vmFresh, NewState(), []HostFrame{OpenFrame{Session: "s-fresh", Clock: 1000, Seed: 42}})
+	let (_, freshOut) = runFrames(vmFresh, sFresh0, []HostFrame{
+		EvalFrame{Cell: "f1", Code: "get data", Tools: []string{}},
+		EvalFrame{Cell: "f2", Code: "apply helper", Tools: []string{}},
+	})
+	let freshLost = endedFailed(freshOut, "f1") && endedFailed(freshOut, "f2")
+
+	// Reset drops the recorded log and resets the VM.
+	let sReset = Reset(vm2)
+	let (sAfterReset, _) = runFrames(vm2, sReset, []HostFrame{OpenFrame{Session: "s-reset", Clock: 1000, Seed: 42}})
+	let (_, resetOut) = runFrames(vm2, sAfterReset, []HostFrame{
+		EvalFrame{Cell: "r1", Code: "get data", Tools: []string{}},
+		EvalFrame{Cell: "r2", Code: "apply greeter", Tools: []string{}},
+	})
+	let resetOk = !sReset.Opened && sReset.Seq == 0 && sReset.Calls == 0 && sReset.Open.Len() == 0 && sReset.Cells.Len() == 0 && sReset.History.Len() == 0 && endedFailed(resetOut, "r1") && endedFailed(resetOut, "r2")
+
+		sameState(sReplay, sMid1) &&
+		sameFrames(tail1, tail2) &&
+		sameState(sEnd1, sEnd2) &&
+		sameFrames(pFrames1, pFrames2) &&
+		sameState(sProbe1, sProbe2) &&
+		noSettledLeftOpen &&
+		noDupCallOut &&
+		bindingsOk &&
+		freshLost &&
+		resetOk
+}
+
+func runFrames(vm VM, start State, fs []HostFrame) (State, []Frame) {
+	let mut s = start
+	let mut out = []Frame{}
+	with context { VM: vm } {
+		for f in fs {
+			let (n, frames, _) = OnHost(s, f)
+			s = n
+			for fr in frames {
+				out = out.Append(fr)
+			}
+		}
+	}
+	(s, out)
+}
+
+func sameFrames(a []Frame, b []Frame) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if Line(a[i]) != Line(b[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func settledCallIDs(fs []HostFrame) []string {
+	let mut ids = []string{}
+	for f in fs {
+		match f {
+		case ResultFrame as r:
+			ids = ids.Append(r.Call)
+		case OpenFrame, EvalFrame, CutFrame, CloseFrame, BadFrame:
+		}
+	}
+	ids
+}
+
+func callOutIDs(fs []Frame) []string {
+	let mut ids = []string{}
+	for f in fs {
+		match f.Event {
+		case CallOut as c:
+			ids = ids.Append(c.ID)
+		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		}
+	}
+	ids
+}
+
+func noOpenCallsIn(s State, ids []string) bool {
+	for k in maps.Keys(s.Open) {
+		if slices.Contains(ids, callID(k)) {
+			return false
+		}
+	}
+	true
+}
+
+func noCallOutIn(fs []Frame, ids []string) bool {
+	for f in fs {
+		match f.Event {
+		case CallOut as c:
+			if slices.Contains(ids, c.ID) {
+				return false
+			}
+		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		}
+	}
+	true
+}
+
+func endedValueOK(fs []Frame, cell string, wantJSON string) bool {
+	for f in fs {
+		if f.Cell == cell {
+			match f.Event {
+			case Ended as e:
+				return e.Ok && Raw(e.Value) == wantJSON
+			case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			}
+		}
+	}
+	false
+}
+
+func endedFailed(fs []Frame, cell string) bool {
+	for f in fs {
+		if f.Cell == cell {
+			match f.Event {
+			case Ended as e:
+				return !e.Ok
+			case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			}
+		}
+	}
+	false
+}
+
 // sameState reports whether a and b hold the same session, numbers, open
-// calls, queue and open cells.
+// calls, queue, open cells, and recorded history length.
 func sameState(a State, b State) bool {
-	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() {
+	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || a.History.Len() != b.History.Len() {
 		return false
 	}
 	for k in maps.Keys(a.Open) {
