@@ -136,6 +136,7 @@ case examples/adventure/cmd/adventure
 case examples/adventure/game
 case examples/adventure/world
 case examples/atlas/cmd/atlas
+case examples/atlas/cmd/atlas-kernel
 case examples/atlas/drill
 case examples/atlas/settings
 case examples/backups/backup
