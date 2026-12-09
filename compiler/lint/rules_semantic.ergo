@@ -979,7 +979,7 @@ func CheckForeignOutsideAdapter(inp Input, g ProgramGraph, sev uint8, out mut []
 				}
 				let (off, spanLen) = importSpecSpan(f.Parsed, sp)
 				let msg = "this package declares an operation type, a contract, and imports Go code that an adapter should hold"
-				*out = (*out).Append(semFinding("foreign-outside-adapter", sev, f.Rel, fi, off, spanLen, msg, []Related{}))
+				*out = (*out).Append(Finding{..semFinding("foreign-outside-adapter", sev, f.Rel, fi, off, spanLen, msg, []Related{}), Module: u.Module})
 			}
 		}
 	}
@@ -1802,7 +1802,7 @@ func CheckWithAtEntry(inp Input, g ProgramGraph, sev uint8, opts FunctionOptions
 						let off = syntax.NodePos(f.Parsed, cd.Name)
 						let cname = NodeText(f.Parsed, cd.Name)
 						let msg = "this context picks a program implementation (\(disp)) away from the entry"
-						*out = (*out).Append(semFinding("with-at-entry", sev, f.Rel, fi, off, cname.Len(), msg, []Related{}))
+						*out = (*out).Append(Finding{..semFinding("with-at-entry", sev, f.Rel, fi, off, cname.Len(), msg, []Related{}), Module: u.Module})
 					}
 					continue
 				}
@@ -1858,7 +1858,7 @@ func CheckWithAtEntry(inp Input, g ProgramGraph, sev uint8, opts FunctionOptions
 						let wStart = syntax.NodePos(f.Parsed, ce.Fun)
 						let wEnd = syntax.NodeEnd(f.Parsed, ce.Fun)
 						let msg = "this with picks a program implementation (\(disp)) away from the entry"
-						*out = (*out).Append(semFinding("with-at-entry", sev, f.Rel, fi, wStart, wEnd-wStart, msg, []Related{}))
+						*out = (*out).Append(Finding{..semFinding("with-at-entry", sev, f.Rel, fi, wStart, wEnd-wStart, msg, []Related{}), Module: u.Module})
 						break
 					}
 				}
