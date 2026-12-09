@@ -64,10 +64,15 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: "a session is open"})
 			return (n, out, false)
 		}
+		if s.Seq != 0 {
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "a frame preceded open"})
+			return (n, out, false)
+		}
 		VM.Open(o.Session, o.Clock, o.Seed)
 		let mut n = s
 		n.Opened = true
-		(n, []Frame{}, false)
+		let (n2, out) = emit(n, []Frame{}, "", Ready{Session: o.Session})
+		(n2, out, false)
 	case EvalFrame as e:
 		if !s.Opened {
 			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "session", Message: "no session is open"})
@@ -101,6 +106,10 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			(s, []Frame{}, false)
 		}
 	case CutFrame as c:
+		if !s.Opened {
+			let (n, out) = emit(s, []Frame{}, c.Cell, Refused{Kind: "session", Message: "no session is open"})
+			return (n, out, false)
+		}
 		let open = openOf(s, c.Cell)
 		let mut n = s
 		if isOpenCell(s, c.Cell) {
@@ -306,13 +315,45 @@ law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
 	}
 }
 
+// AnOpenAnswersWithReadyFirst: the first open writes ready with seq 1 and the
+// session; no frame may precede it, and a second open or a frame before open
+// writes a refusal and no ready.
+law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0 <= before && before <= 2) {
+	with context { VM: NewScripted() } {
+		let sess = "s" + strconv.Itoa(k)
+		let (s1, f1) = feed(NewState(), OpenFrame{Session: sess, Clock: 0, Seed: 1})
+		let first = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: 1, Cell: "", Event: Ready{Session: sess}}) && s1.Opened && s1.Seq == 1
+		let (_, f2) = feed(s1, OpenFrame{Session: sess + "-again", Clock: 0, Seed: 1})
+		let second = f2.Len() == 1 && f2[0].Seq == 2 && isRefusal(f2[0])
+		let pre = match before {
+		case 0:
+			BadFrame{Reason: "bad"}
+		case 1:
+			EvalFrame{Cell: "c", Code: "1", Tools: []string{}}
+		case _:
+			CutFrame{Cell: "c", Reason: "waiting"}
+		}
+		let (sp, fp) = feed(NewState(), pre)
+		let (sp2, fp2) = feed(sp, OpenFrame{Session: sess, Clock: 0, Seed: 1})
+		let refused = fp.Len() == 1 && isRefusal(fp[0]) && fp2.Len() == 1 && isRefusal(fp2[0]) && !sp2.Opened
+		first && second && refused
+	}
+}
+
 // AFrameNumberNeverSkips: whatever the host sends (lines that are no frame,
 // cells that call, end or fail, results, cuts), the frames the worker writes
 // are numbered 1, 2, 3, ... with no gap.
 law AFrameNumberNeverSkips(picks []int) {
 	with context { VM: NewScripted() } {
-		let mut s = opened()
+		let (s0, f0) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1})
+		let mut s = s0
 		let mut want = 1
+		for f in f0 {
+			if f.Seq != want {
+				return false
+			}
+			want = want + 1
+		}
 		for p in picks {
 			let (n, out) = feed(s, pickFrame(p))
 			for f in out {
@@ -359,6 +400,15 @@ func feed(s State, f HostFrame) (State, []Frame) needs VM {
 	(n, out)
 }
 
+func isRefusal(f Frame) bool {
+	match f.Event {
+	case Refused:
+		true
+	case Ready, Started, Output, CallOut, Settled, Yielded, Ended, CutOut:
+		false
+	}
+}
+
 // callOf is the ID of the first call frame of cell in frames, or "".
 func callOf(frames []Frame, cell string) string {
 	for f in frames {
@@ -367,7 +417,7 @@ func callOf(frames []Frame, cell string) string {
 			if f.Cell == cell {
 				return c.ID
 			}
-		case Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
 		}
 	}
 	""
@@ -379,7 +429,7 @@ func endsIn(frames []Frame, cell string) bool {
 		let end = match f.Event {
 		case Ended:
 			true
-		case Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+		case Ready, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
 			false
 		}
 		if end && f.Cell == cell {

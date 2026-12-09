@@ -13,11 +13,12 @@ import strings
 // result of a host call, cut a cell, close; or a line the worker cannot read.
 type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | CloseFrame{} | BadFrame{Reason string}
 
-// Event is what one frame the worker writes says about its cell: it started,
-// it printed text, it made a host call, a call settled, it waits on its open
-// calls, it ended (with its value or its error message, and the bindings it
-// wrote), it was cut, or the worker refused a frame.
-type Event = Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
+// Event is what one frame the worker writes says about its cell (or, for
+// ready and a session error, the session): it is ready to serve the session,
+// it started, it printed text, it made a host call, a call settled, it waits on
+// its open calls, it ended (with its value or its error message, and the
+// bindings it wrote), it was cut, or the worker refused a frame.
+type Event = Ready{Session string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -62,6 +63,8 @@ func hostOf(o json.Object) HostFrame {
 func Line(f Frame) string {
 	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"type\":"
 	match f.Event {
+	case Ready as r:
+		head + "\"ready\",\"session\":" + Quote(r.Session) + "}"
 	case Started:
 		head + "\"started\"}"
 	case Output as o:

@@ -4931,6 +4931,22 @@
       "killers": [
         "modules/atlas/kernel/worker:law:AFrameNumberNeverSkips"
       ]
+    },
+    {
+      "name": "atlas-kernel-worker-open-skips-ready",
+      "origin": "ATLAS-KERNEL-WORKER-READY-FRAME",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n2, out) = emit(n, []Frame{}, \"\", Ready{Session: o.Session})\n\t\t(n2, out, false)\n",
+      "to": "\t\t(n, []Frame{}, false)\n",
+      "rule": "The first open is answered with ready before any other frame, seq 1, carrying the session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
+      ]
     }
   ]
 }
