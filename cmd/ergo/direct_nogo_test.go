@@ -21,7 +21,9 @@ import (
 // second must not), and the stage report's go_commands counts every go
 // command the build starts, the patched release's own included. The
 // program has IR bodies in two Go packages (its root and geo), and its
-// output shows the edit.
+// output shows the edit. geo.Scale's argument is the program's own argument,
+// read at run time, so constant folding cannot build the call as a constant
+// and leave geo without an IR body (CF1).
 //
 // It builds Go because the question is which processes a real build
 // starts, and the patched compile reads the split's IR files; no
@@ -52,8 +54,8 @@ func TestDirectBuildStartsNoGoCommand(t *testing.T) {
 		t.Helper()
 		for rel, text := range map[string]string{
 			"ergo.mod":          "module nogo\n",
-			"geo/geo.ergo":      fmt.Sprintf("func scale(n int) int { n * %d + 1 }\n\nfunc Scale(n int) int { scale(n) }\n", k),
-			"cmd/app/main.ergo": "import nogo/geo\n\nfunc twice(n int) int { n * 2 + 1 }\n\nfunc main() needs Console {\n\tConsole.Println(\"\\(geo.Scale(5)) \\(twice(4))\")\n}\n",
+			"geo/geo.ergo":      fmt.Sprintf("func Scale(n int) int { n * %d + 1 }\n", k),
+			"cmd/app/main.ergo": "import nogo/geo\nimport os\nimport strconv\n\nfunc twice(n int) int { n * 2 + 1 }\n\nfunc main() needs Console | os.Ambient {\n\tlet n = strconv.Atoi(os.NewHost().Args()[0]) catch {\n\tcase strconv.Malformed | strconv.OutOfRange:\n\t\treturn\n\t}\n\tConsole.Println(\"\\(geo.Scale(n)) \\(twice(4))\")\n}\n",
 		} {
 			path := filepath.Join(src, filepath.FromSlash(rel))
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -106,7 +108,7 @@ func TestDirectBuildStartsNoGoCommand(t *testing.T) {
 	if withIR < 2 {
 		t.Fatalf("%d packages of the module have IR bodies, want the root and geo", withIR)
 	}
-	if got := runBounded(t, out, irRun{}); got.stdout != "16 9\n" {
+	if got := runBounded(t, out, irRun{args: []string{"5"}}); got.stdout != "16 9\n" {
 		t.Fatalf("first build prints %q, want \"16 9\\n\"", got.stdout)
 	}
 	before := len(goRuns())
@@ -122,7 +124,7 @@ func TestDirectBuildStartsNoGoCommand(t *testing.T) {
 	if counts["go_commands"] != 0 || counts["go_compiles"] == 0 {
 		t.Errorf("after a body edit: %d go commands (the patched release's included) and %d compiles, want none and some", counts["go_commands"], counts["go_compiles"])
 	}
-	if got := runBounded(t, out, irRun{}); got.stdout != "21 9\n" {
+	if got := runBounded(t, out, irRun{args: []string{"5"}}); got.stdout != "21 9\n" {
 		t.Errorf("after the edit the program prints %q, want \"21 9\\n\"", got.stdout)
 	}
 }
