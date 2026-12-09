@@ -18,8 +18,7 @@ func (b *irBuilder) pollAt(site syntax.Node, at syntax.Pos) *irStmt {
 	return &irStmt{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: taskPoll, X: task}}
 }
 
-// taskPoll is the task's method that polls it, an interruption point (the
-// IR head's task role, ir_head.go).
+// taskPoll is the task's method that polls it, an interruption point.
 const taskPoll = "Check"
 
 // call is a call x that cannot fail at its site; stmt reports a call in

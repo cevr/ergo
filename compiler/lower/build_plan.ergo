@@ -25,7 +25,7 @@ type GeneratedBodyPlan {
 	Root   bool,
 	Bodies []GeneratedBody,
 	// MainBody lowers main as an ordinary function, for a native entry that
-	// calls it (compiler/nativelower); the Go route writes main's entry itself.
+	// calls it (the deleted nativelower); the Go route writes main's entry itself.
 	MainBody bool,
 }
 

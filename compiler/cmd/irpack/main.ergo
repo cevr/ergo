@@ -2,9 +2,9 @@
 // (docs/specs/native-backend/architecture.md, "The IR file's binary form"):
 //
 //	irpack pack IN OUT       OUT is the binary form of the IR file IN
-//	                         (either form), as the native route reads it
-//	irpack read FILE         reads FILE as the native route does (Open,
-//	                         then ProgramOf) and prints its rows and bytes
+//	                         (either form)
+//	irpack read FILE         reads FILE in either form (ir.ReadAny) and
+//	                         prints its rows and bytes
 //	irpack agree JSON BIN    exit 1 unless the two read back equal
 //
 // Exit status: 0 done, 1 a read, write or agreement failed, 2 usage.
@@ -26,17 +26,13 @@ func readText(path string) string fails os.Exit needs fs.Files {
 	f.Bytes().Text()
 }
 
-func program(path string) (ir.File, ir.Head, int) fails os.Exit needs fs.Files {
+func program(path string) (ir.File, int) fails os.Exit needs fs.Files {
 	let text = try readText(path)
-	let o = ir.Open(text) catch {
+	let file = ir.ReadAny(text) catch {
 	case ir.Malformed as m:
 		return os.Exit{Code: 1, Message: "irpack: \(path): \(m.Why)"}
 	}
-	let (file, head) = ir.ProgramOf(o, "[]", []ir.HeadFunc{}) catch {
-	case ir.Malformed as m:
-		return os.Exit{Code: 1, Message: "irpack: \(path): \(m.Why)"}
-	}
-	(file, head, text.Len())
+	(file, text.Len())
 }
 
 func rowsOf(file ir.File) int {
@@ -51,8 +47,8 @@ func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
 		let args = os.Process.Args()
 		if args.Len() == 3 && args[0] == "pack" {
-			let (file, head, size) = try program(args[1])
-			let bin = ir.WriteBinary(file, head) catch {
+			let (file, size) = try program(args[1])
+			let bin = ir.WriteBinary(file) catch {
 			case ir.Malformed as m:
 				return os.Exit{Code: 1, Message: "irpack: \(args[1]): \(m.Why)"}
 			}
@@ -63,12 +59,12 @@ func main() fails os.Exit needs os.Ambient {
 			let rows = rowsOf(file)
 			io.Stdout.Print("rows \(rows) in \(size) bytes, binary \(bin.Len()) bytes\n")
 		} else if args.Len() == 2 && args[0] == "read" {
-			let (file, _, size) = try program(args[1])
+			let (file, size) = try program(args[1])
 			io.Stdout.Print("rows \(rowsOf(file)) bytes \(size)\n")
 		} else if args.Len() == 3 && args[0] == "agree" {
-			let (a, ah, _) = try program(args[1])
-			let (b, bh, _) = try program(args[2])
-			if !(a == b && ah == bh) {
+			let (a, _) = try program(args[1])
+			let (b, _) = try program(args[2])
+			if a != b {
 				return os.Exit{Code: 1, Message: "irpack: \(args[1]) and \(args[2]) read back differently"}
 			}
 			io.Stdout.Print("agree: \(rowsOf(a)) rows\n")

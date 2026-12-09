@@ -1,13 +1,13 @@
 # Ergo Native Backend — Ordered Build Units (`NB-1` to `NB-12`)
 
-Breaks execution of [architecture.md](architecture.md) into seven vertical, parallelizable slices (`NB-1` through `NB-7`), grounded in the existing compiler modules (`compiler/check/`, `compiler/ir/`, `compiler/eval/`, `compiler/bindc/`, `compiler/nativeobj/`, `compiler/driver/`, `compiler/cmd/ergo/`) while freezing Stage-0 Go dependencies (`toolchain/ir/`, `internal/gobind/`, `runtime/v1/`, `runtime/rt/`) until deletion in `NB-7`.
+Breaks execution of [architecture.md](architecture.md) into seven vertical, parallelizable slices (`NB-1` through `NB-7`), grounded in the existing compiler modules (`compiler/check/`, `compiler/ir/`, `compiler/eval/`, `compiler/bindc/`, `nativeobj/`, `compiler/driver/`, `compiler/cmd/ergo/`) while freezing Stage-0 Go dependencies (`toolchain/ir/`, `internal/gobind/`, `runtime/v1/`, `runtime/rt/`) until deletion in `NB-7`.
 
 ## Dependency Graph
 
 ```text
   Existing on main:
     compiler/syntax, compiler/check/*, compiler/ir/*, compiler/eval/*,
-    compiler/bindc/*, compiler/nativeobj/amd64.ergo, compiler/driver/*
+    compiler/bindc/*, nativeobj/amd64.ergo, compiler/driver/*
         |
         +-----------------------------------+
         |                                   |
@@ -21,7 +21,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
                           |
         +-----------------+-----------------+
         v                                   v
-  NB-3. compiler/tsffi + direct C ABI  NB-4. compiler/nativelower
+  NB-3. compiler/tsffi + direct C ABI  NB-4. nativelower
   (outbound extern c via bindc;        (IR -> ELF64/Mach-O64 + Perceus
    ergo build --lib .so/.dylib +        dup/drop/own-reuse + arena lowering
    bun:ffi / Node N-API / .d.ts)        + closed-union niche packing)
@@ -58,7 +58,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 ## Standing Unit Rules
 
 1. **Zero Go leakage into native units:** No unit in `NB-1`–`NB-6` introduces `goobj`, Go stack-maps (`PCDATA`/`FUNCDATA`), Go write barriers, `R14` goroutine registers, `GOCACHE`, or `purego` trampolines.
-2. **Data-oriented compiler style:** All new Ergo packages (`compiler/objfmt`, `compiler/nativeabi`, `compiler/tsffi`, `compiler/nativelower`) follow Ergo's dense SoA layout conventions (`std/dense`, `uint32` IDs, zero pointer-keyed maps, zero `int32`/`int64` record fields where disallowed by `scripts/dodfloor`).
+2. **Data-oriented compiler style:** All new Ergo packages (`compiler/objfmt`, `compiler/nativeabi`, `compiler/tsffi`, `nativelower`) follow Ergo's dense SoA layout conventions (`std/dense`, `uint32` IDs, zero pointer-keyed maps, zero `int32`/`int64` record fields where disallowed by `scripts/dodfloor`).
 3. **Cross-tier agreement:** Every lowering slice keeps [`compiler/eval`](../../../compiler/eval/vm.ergo) as its semantic oracle and runs seeded property suites + `--mutants` under `ERGO_FALLBACK=off`.
 4. **Prior-art grounding:** Each unit compares against the standing peer designs ([architecture.md](architecture.md#memory-tiers), [PRIOR_ART.md](../../../PRIOR_ART.md)): Zig direct object emission, Koka/Lean 4 Perceus reuse, Erlang/OTP per-process heaps and reductions, Rust `extern "C"` / zero-runtime DSOs, and MoonBit `.wasm`/native lowering.
 5. **Budgets are gates:** a unit whose gate carries a [budget](architecture.md#budgets-and-settled-forks-2026-11-27) hands back the measured count beside the budget. Every budget is `instructions:u`, counted work or bytes; none is a wall time.
@@ -69,8 +69,8 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-1`. `compiler/objfmt` (Direct ELF64 & Mach-O64 Object Emitter + Link Driver)
 
-- **Owns:** `compiler/objfmt/**` (`elf64.ergo`, `macho64.ergo`, `archive.ergo`, `dwarf.ergo`, `amd64.ergo`, `arm64.ergo`, `link.ergo`), `compiler/cmd/nativeobj/**` (adding native ELF64/Mach-O64 CLI probes alongside frozen Stage-0 `goobj`).
-- **Dependencies:** `compiler/ir`, `compiler/ir/handoff`, and x86_64 encoder primitives seeded from [`compiler/nativeobj/amd64.ergo`](../../../compiler/nativeobj/amd64.ergo).
+- **Owns:** `compiler/objfmt/**` (`elf64.ergo`, `macho64.ergo`, `archive.ergo`, `dwarf.ergo`, `amd64.ergo`, `arm64.ergo`, `link.ergo`), `nativeobj/**` (adding native ELF64/Mach-O64 CLI probes alongside frozen Stage-0 `goobj`).
+- **Dependencies:** `compiler/ir`, `ir/handoff`, and x86_64 encoder primitives seeded from `nativeobj/amd64.ergo`.
 - **Scope:**
   - Emit standard relocatable `.o` objects and static `.a` archives directly from Ergo without `goobj`, `as`, or `GOCACHE`:
     - **ELF64 (`linux/amd64`, `linux/arm64`):** `.text`, `.rodata`, `.data`, `.bss`, `.symtab`/`.strtab`, `.rela.text` (`R_X86_64_PC32`, `R_X86_64_PLT32`, `R_X86_64_64`, `R_X86_64_GOTPCREL`; `R_AARCH64_CALL26`, `R_AARCH64_ADR_PREL_PG_HI21`, `R_AARCH64_ADD_ABS_LO12_NC`).
@@ -124,11 +124,11 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ---
 
-### `NB-4`. `compiler/nativelower` (Typed IR -> ELF64/Mach-O64 + Perceus & Arena Lowering)
+### `NB-4`. `nativelower` (Typed IR -> ELF64/Mach-O64 + Perceus & Arena Lowering)
 
-- **Superseded in part (2026-12-01):** the route through compiler/ir, compiler/native and nativelower is frozen; lowering is the direct backend's ([direct-backend.md](direct-backend.md)).
+- **Superseded in part (2026-12-01):** the route through compiler/ir, native and nativelower is frozen; lowering is the direct backend's ([direct-backend.md](direct-backend.md)).
 
-- **Owns:** `compiler/nativelower/**` (`lower.ergo`, `perceus.ergo`, `reuse.ergo`, `arena.ergo`, `union.ergo`, `codegen_amd64.ergo`, `codegen_arm64.ergo`), `compiler/native/**`.
+- **Owns:** `nativelower/**` (`lower.ergo`, `perceus.ergo`, `reuse.ergo`, `arena.ergo`, `union.ergo`, `codegen_amd64.ergo`, `codegen_arm64.ergo`), `native/**`.
 - **Dependencies:** `NB-1`, `NB-2`, `compiler/ir`, `compiler/check/*`, `compiler/lower/*`.
 - **Scope:**
   - Lower checked `compiler/ir` functions, records, closed unions, pattern matches, closures, `try`/`catch`, loops, and `extern c` calls into Dev-tier `amd64`/`arm64` machine code emitted via `compiler/objfmt`.
@@ -140,10 +140,10 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 - **Runnable Verification Gate:**
   - `TestNativeLowerAgreesWithEval`: seeded generated corpus (scalars, records, flat & recursive unions, closures, `own` loops, `Append`/`Put`, `try`/`catch`, defects) compiled natively to ELF64/Mach-O64 and compared output-for-output, failure-for-failure, and exit-for-exit against [`compiler/eval`](../../../compiler/eval/vm.ergo) under `ERGO_FALLBACK=off`.
   - Memory & reuse receipts: ASan/LSan leak check == 0 across all corpus tests, plus measured instruction/allocation count proving `rc == 1` reuse loops perform O(1) heap allocations vs Stage-0 Go baseline.
-  - `ergo test --mutants compiler/nativelower`.
+  - `ergo test --mutants nativelower`.
 - **Budget gate ([build budgets](architecture.md#build-budgets), [RC cost](architecture.md#perceus-rc-cost)):**
-  - `BackendWorkIsLinear` (a law in `compiler/nativelower`, counted at small sizes, never timed): for seeded programs of 1, 2, 4 and 8 times a base size, `lower.visits <= 3 * ir.insts`, `encode.funcs == funcs`, and `lower.visits` doubles when the program doubles. Command: `ergo test --fresh compiler/nativelower`.
-  - The backend cell (`compiler/perceus` + `compiler/nativelower` + `compiler/objfmt` encode) of a cold build of the subject is recorded and ratcheted from this unit on, with the ceiling of 800 M instr enforced at `NB-7`. Command: `go run ./scripts/buildcost native -subject compiler/cmd/ergo -cells`.
+  - `BackendWorkIsLinear` (a law in `nativelower`, counted at small sizes, never timed): for seeded programs of 1, 2, 4 and 8 times a base size, `lower.visits <= 3 * ir.insts`, `encode.funcs == funcs`, and `lower.visits` doubles when the program doubles. Command: `ergo test --fresh nativelower`.
+  - The backend cell (`compiler/perceus` + `nativelower` + `compiler/objfmt` encode) of a cold build of the subject is recorded and ratcheted from this unit on, with the ceiling of 800 M instr enforced at `NB-7`. Command: `go run ./scripts/buildcost native -subject compiler/cmd/ergo -cells`.
   - The RC counts of [`NB-4E`](#nb-4e-rc-cost-receipt) on workload W1.
 - **Compliance gate ([the Go route as oracle](architecture.md#the-go-route-as-the-compliance-oracle)):** `TestNativeAgreesWithGoRoute` (`internal/selfhostcheck`; seeded, a failing seed prints the Ergo source, both observations and the replay command; builds Go because the Go-built program is the oracle; `needsBuild`, one-binary helper, kernel memory bound): each program of the seeded corpus and each of `examples/` is built by the Go route and by the native route and run on the same cases; output, exit code, typed failures, defects and law verdicts are equal, and where eval can run the program all three agree. Command: `go test ./internal/selfhostcheck -run TestNativeAgreesWithGoRoute` (under the crunch rule a unit runs it on its own example only; the whole corpus is owed).
 
@@ -175,18 +175,18 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 - **Superseded in part (2026-12-01):** one optimised route, reading mir, is built after the memory-only emitter reaches NB-7a ([direct-backend.md](direct-backend.md)).
 
-- **Owns:** `compiler/objfmt/wasm/**` (`wasm32.ergo`, `encode.ergo`), `compiler/ssaopt/**` (or `compiler/nativelower/opt/**` + optimizing SSA backend adapter), `compiler/tsffi/wasm/**`, `runtime/wasm/**` (compact linear-memory Perceus RC + arena runtime).
+- **Owns:** `compiler/objfmt/wasm/**` (`wasm32.ergo`, `encode.ergo`), `ssaopt/**` (or `nativelower/opt/**` + optimizing SSA backend adapter), `compiler/tsffi/wasm/**`, `runtime/wasm/**` (compact linear-memory Perceus RC + arena runtime).
 - **Dependencies:** `NB-3`, `NB-4`, `NB-5`.
 - **Scope:**
   - **`.wasm` Build Target (`ergo build --platform wasm32`):**
     - Lower typed SSA IR to `wasm32` binary module + compact linear-memory Perceus RC & arena runtime (zero WasmGC lock-in, tiny binary size suitable for browser & edge workers) + typed `.d.ts`/ESM JS loader from `compiler/tsffi`.
   - **Optimizing Release Tier (`ergo build --release`):**
-    - Lower Ergo typed SSA IR + proved optimization facts (`given`/`gives`/`keeps`, `own` uniqueness, purity, fused `Transform` laws, `std/simd` vector loops) through Ergo's own SSA optimizer, `compiler/ssaopt` ([decided 2026-11-27](architecture.md#release-optimizer-ergos-own-compilerssaopt); its floor is measured by [`NB-6C`](#nb-6c-ssa-optimizer-floor)), with LTO, targeting `linux/{amd64,arm64}`, `darwin/{amd64,arm64}`, and `wasm32`.
+    - Lower Ergo typed SSA IR + proved optimization facts (`given`/`gives`/`keeps`, `own` uniqueness, purity, fused `Transform` laws, `std/simd` vector loops) through Ergo's own SSA optimizer, `ssaopt` ([decided 2026-11-27](architecture.md#release-optimizer-ergos-own-compilerssaopt); its floor is measured by [`NB-6C`](#nb-6c-ssa-optimizer-floor)), with LTO, targeting `linux/{amd64,arm64}`, `darwin/{amd64,arm64}`, and `wasm32`.
     - Cross-tier safety invariant: Release Tier optimizations never alter observable outputs, typed failures, defects, or `Limits` enforcement.
 - **Runnable Verification Gate:**
   - Cross-tier agreement suite: every example, law, and seeded corpus test produces identical results across `compiler/eval`, Dev Tier (`NB-4`), Release Tier (`--release`), and `wasm32` (executed in Bun/Node WebAssembly runtime).
   - Binary size & benchmark receipts: `.wasm` minimal/codec module stripped size receipt + Release Tier throughput/allocation/instruction receipt against Dev Tier and C/Rust/Go controls.
-  - `ergo test --mutants compiler/ssaopt compiler/objfmt/wasm`.
+  - `ergo test --mutants ssaopt compiler/objfmt/wasm`.
 
 ---
 
@@ -194,12 +194,12 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 - **Superseded in part (2026-12-01):** split into NB-7a (self-build on linux/amd64) and NB-7b (Go deleted) ([direct-backend.md](direct-backend.md)).
 
-- **Owns:** `compiler/cmd/ergo/**`, `compiler/driver/**`, `docs/spec/**` (`<250 KB` core spec audit), plus removal of frozen Stage-0 Go artifacts (`toolchain/ir/**`, `internal/gobind/**`, `std/gostd/**`, `internal/stage0/lower/**`, `runtime/v1/**`, `runtime/rt/**`, `internal/linked/**`, `compiler/nativeobj/goobj.ergo`).
+- **Owns:** `compiler/cmd/ergo/**`, `compiler/driver/**`, `docs/spec/**` (`<250 KB` core spec audit), plus removal of frozen Stage-0 Go artifacts (`toolchain/ir/**`, `internal/gobind/**`, `std/gostd/**`, `internal/stage0/lower/**`, `runtime/v1/**`, `runtime/rt/**`, `internal/linked/**`, `nativeobj/goobj.ergo`).
 - **Dependencies:** `NB-1` through `NB-6`, plus language surface simplification (`RSI-*`) and self-hosted compiler readiness.
 - **Scope:**
   1. **Stage-1 build:** Stage-0 `bin/ergo` compiles `compiler/cmd/ergo` via `NB-1`–`NB-6` into standalone native executable `ergo-stage1` (ELF64 on Linux, Mach-O64 on macOS).
   2. **Stage-2 & Stage-3 fixpoint:** Run `ergo-stage1 build ./compiler/cmd/ergo -o ergo-stage2` and `ergo-stage2 build ./compiler/cmd/ergo -o ergo-stage3` with **no Go toolchain on `PATH`**; verify deterministic byte-identical output (`sha256(ergo-stage2) == sha256(ergo-stage3)`, and `sha256(ergo-stage1) == sha256(ergo-stage2)`).
-  3. **Delete Stage-0 Go backend & interop:** Remove Go fork patches (`toolchain/ir/`), `goobj` emission (`compiler/nativeobj/goobj.ergo`), `internal/gobind/`, `std/gostd/`, `internal/stage0/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, and Go-interop syntax/types (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`), along with `go.mod` / `GOCACHE` coupling in `compiler/driver/`.
+  3. **Delete Stage-0 Go backend & interop:** Remove Go fork patches (`toolchain/ir/`), `goobj` emission (`nativeobj/goobj.ergo`), `internal/gobind/`, `std/gostd/`, `internal/stage0/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, and Go-interop syntax/types (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`), along with `go.mod` / `GOCACHE` coupling in `compiler/driver/`.
   4. **Spec diet (`<250 KB`):** Retire Go-interop specification surface ([`docs/spec/interop.md`](../../spec/interop.md) Go rules, Go-runtime internals across `docs/spec/*.md`) and land simplified language specs so total byte count of `docs/spec/*.md` excluding [`docs/spec/stdlib.md`](../../spec/stdlib.md) is strictly `< 250 KB` (`< 256,000` bytes).
 - **Runnable Verification Gate:**
   - Clean `PATH` (no `go` binary) native bootstrap test: `sha256(ergo-stage2) == sha256(ergo-stage3)` on Linux (`amd64`/`arm64`) and macOS (`arm64`), `ldd`/`otool -L` confirming zero Go runtime linkage.
@@ -217,7 +217,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ## Budget and Fork Units (2026-11-27)
 
-These units carry the [budgets and settled forks](architecture.md#budgets-and-settled-forks-2026-11-27). They land before or beside the code generator, so that each budget is a gate from the first line of `compiler/nativelower`. Under the backend crunch rule each unit runs only its own law and its packages' focused tests; the instruction campaigns are listed as owed and run after the backend swap.
+These units carry the [budgets and settled forks](architecture.md#budgets-and-settled-forks-2026-11-27). They land before or beside the code generator, so that each budget is a gate from the first line of `nativelower`. Under the backend crunch rule each unit runs only its own law and its packages' focused tests; the instruction campaigns are listed as owed and run after the backend swap.
 
 ```text
   NB-B0 (harness) ──► every budget command below
@@ -248,7 +248,7 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
 
 ### `NB-5C`. Foreign-Call Hand-Off
 
-- **Owns:** `compiler/nativert/handoff.c`, the foreign-call bracket in `compiler/nativelower` (two stores around each `extern c` call), the `blocking` and `interrupt` fields of the `compiler/bindc` contract, `models/handoff/**`.
+- **Owns:** `compiler/nativert/handoff.c`, the foreign-call bracket in `nativelower` (two stores around each `extern c` call), the `blocking` and `interrupt` fields of the `compiler/bindc` contract, `models/handoff/**`.
 - **Dependencies:** `NB-5` (scheduler), `NB-3` (direct `extern c`).
 - **Scope:** as decided in [Preemption and blocking foreign calls](architecture.md#preemption-and-blocking-foreign-calls): the in-foreign mark, the monitor, the move of a worker's run queue and reactor ring to a spare thread, the return path of the blocked thread, the blocking pool for calls a contract marks `blocking`, the `interrupt` hook on I1 stop. Under `--explore` the monitor's decision is a scheduler hook, so a schedule token replays a hand-off.
 - **Acceptance laws:**
@@ -260,7 +260,7 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
 
 ### `NB-5D`. Actor Density
 
-- **Owns:** `compiler/nativert/stack_pool.c`, the first-chunk size classes in `compiler/nativert/ergo_actor.c`, the prologue stack-limit compare in `compiler/nativelower`, `compiler/nativert/density_test.c`.
+- **Owns:** `compiler/nativert/stack_pool.c`, the first-chunk size classes in `compiler/nativert/ergo_actor.c`, the prologue stack-limit compare in `nativelower`, `compiler/nativert/density_test.c`.
 - **Dependencies:** `NB-2`, `NB-5`.
 - **Scope:** as decided in [Fiber stacks and actor density](architecture.md#fiber-stacks-and-actor-density): stackless idle actors, pooled contiguous fixed-reserve stacks with a prologue limit compare, `extern c` on the worker's thread stack, a 256 B first heap chunk.
 - **Acceptance law (`DensityHolds`, counted bytes from the runtime's own counters, never RSS):** spawn 1,000,000 actors that each hold one `int` and wait for a message: `runtime_bytes / actors <= 512`, `stacks_held == 0`. Park 100,000 fibers at depth 1: `stack_bytes_committed / fibers <= page + 256`, `mappings <= 64`. A task that recurses past its reserve ends with `StackOverflow`, and its 999 peers finish (`StackOverflowEndsActorOnly`). The same law at 1,000 and 10,000 actors shows the bytes per actor do not grow with the count.
@@ -274,7 +274,7 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
 
 ### `NB-6C`. SSA Optimizer Floor
 
-- **Owns:** `compiler/ssaopt/**` first passes (inlining, register allocation, dead code and bounds-check elimination from `given`/`keeps`), `compiler/cmd/optfloor/**`, `docs/receipts/opt-floor.md`.
+- **Owns:** `ssaopt/**` first passes (inlining, register allocation, dead code and bounds-check elimination from `given`/`keeps`), `compiler/cmd/optfloor/**`, `docs/receipts/opt-floor.md`.
 - **Dependencies:** `NB-4`.
 - **Scope:** settle by measurement what [the decision](architecture.md#release-optimizer-ergos-own-compilerssaopt) leaves open: how far Ergo's own optimizer is from `clang -O2`. The kernels are the repository's matched controls ([bench](../../specs/bench.md)) in four classes: scalar loops, slice and bounds-heavy code, calls and closures, allocation and reuse.
 - **Acceptance law:** `optfloor run` builds each kernel with `--release` and its C control with `clang -O2`, runs both on the same input, checks the outputs equal, and prints `instructions:u` of each. Accepted when every class is <= 1.10 of its control, or when each class above it has its missing pass named as an opened unit. A class still above 1.25 after its named passes land opens `NB-6D` (an emitter of LLVM IR text for an external `clang`, outside the bootstrap). Cross-tier agreement (`NB-6`) holds for every kernel.
@@ -342,7 +342,7 @@ Order: `OBS-API` and `OBS-SYMBOLS` (parallel), `NB-PROFILER`, `OBS-TRACE`, `OBS-
 
 ### `OBS-TRACE`. Native Trace Events
 
-- **Goal:** the task word `rec`, the per-worker rings and the writer; `call`/`call-exit` with the traced copy out of line in `compiler/nativelower`; `handler`, `release`, `panic`, task and machine events from `runtime/native`; the span from the task's context; one clock; the views `events`, `spans`, `tree`, `causes`, `waits`, `machines`, `actors`, `insights`, and the exports `otlp` and `perfetto`; `ERGO_TRACE`'s JSON Lines writer retires with Go.
+- **Goal:** the task word `rec`, the per-worker rings and the writer; `call`/`call-exit` with the traced copy out of line in `nativelower`; `handler`, `release`, `panic`, task and machine events from `runtime/native`; the span from the task's context; one clock; the views `events`, `spans`, `tree`, `causes`, `waits`, `machines`, `actors`, `insights`, and the exports `otlp` and `perfetto`; `ERGO_TRACE`'s JSON Lines writer retires with Go.
 - **Waits on:** `OBS-API`, `OBS-SYMBOLS`; `NB-4` for call events (round 1), `NB-5` for task and machine events (round 2).
 - **Laws:** `OffCostIsOneBranchPerSite` (counted, seeded programs, against the same program with sites removed: `<= 2 × sites executed` instructions, equal allocations and system calls); `NativeTraceAgreesWithGoRoute` (for one schedule token the event sequences, times left out, are equal: `TestNativeAgreesWithGoRoute -explore`); `CausesFollowOnlyLinks` (the query's cause trace names only recorded links, as the Go route's `sketchc trace` laws do).
 - **Done:** `bin/ergo record examples/native-hello` then `bin/ergo query <rec> causes` (red: unknown command); `bin/ergo test compiler/obs/trace` (red: no package).
@@ -386,8 +386,8 @@ Order: `OBS-API` and `OBS-SYMBOLS` (parallel), `NB-PROFILER`, `OBS-TRACE`, `OBS-
 
 ### `NB-8`. Law-Driven Optimization & Static `noalloc` Floor Proofs
 
-- **Owns:** `compiler/ssaopt/laws.ergo`, `compiler/ssaopt/bce.ergo`, `compiler/perceus/noalloc.ergo`, plus contract metadata hooks in `compiler/ir/` and `compiler/check/facts/`.
-- **Dependencies:** `NB-4`, `NB-6` (uses proved `given`/`gives`/`keeps` and `law` metadata; feeds `compiler/ssaopt` and static checks).
+- **Owns:** `ssaopt/laws.ergo`, `ssaopt/bce.ergo`, `compiler/perceus/noalloc.ergo`, plus contract metadata hooks in `compiler/ir/` and `compiler/check/facts/`.
+- **Dependencies:** `NB-4`, `NB-6` (uses proved `given`/`gives`/`keeps` and `law` metadata; feeds `ssaopt` and static checks).
 - **Scope:**
   - **Bounds & branch elimination:** Propagate verified `given`/`keeps` length/range facts (`0 <= i && i < xs.Len()`, matched SoA lengths) into Release SSA to drop redundant slice bounds checks and unreachable branches.
   - **Law-driven fusion & SIMD tree reductions:** Fuse chained pure transforms (`Map`/`Filter`/`Fold`) and lower `Associative` + `Identity` folds into multi-lane SIMD reductions; hoist/CSE `needs`-empty calls across modules safely.
@@ -400,7 +400,7 @@ Order: `OBS-API` and `OBS-SYMBOLS` (parallel), `NB-PROFILER`, `OBS-TRACE`, `OBS-
 
 ### `NB-9`. Whole-Region Provider Devirtualization, Verified ISA Providers & Compute Providers
 
-- **Owns:** `compiler/ssaopt/devirt.ergo`, `std/simd/` / hardware provider contracts, `std/compute/` (`Compute` execution provider).
+- **Owns:** `ssaopt/devirt.ergo`, `std/simd/` / hardware provider contracts, `std/compute/` (`Compute` execution provider).
 - **Dependencies:** `NB-4`, `NB-5`, `NB-6` (builds alongside `NB-8`).
 - **Scope:**
   - **Whole-region `with context` devirtualization:** Specialize closed `with context { ... }` call subtrees to concrete provider implementations and inline across the provider boundary (eliminating dynamic vtable/interface dispatch while retaining full test mockability).
@@ -413,7 +413,7 @@ Order: `OBS-API` and `OBS-SYMBOLS` (parallel), `NB-PROFILER`, `OBS-TRACE`, `OBS-
 
 ### `NB-10`. Transparent `SoA[T]`, Zero-Copy `own` Actor Teleports, Turn Arenas & `--explore-faults`
 
-- **Owns:** `std/soa/` (`SoA[T]` / `DenseTable[T]` layout), `compiler/nativelower/soa.ergo`, `compiler/nativert/teleport.c`, `compiler/nativert/turn_arena.c`, `compiler/testexec/faults.ergo` (`--explore-faults`), boundary memory policy hooks.
+- **Owns:** `std/soa/` (`SoA[T]` / `DenseTable[T]` layout), `nativelower/soa.ergo`, `compiler/nativert/teleport.c`, `compiler/nativert/turn_arena.c`, `compiler/testexec/faults.ergo` (`--explore-faults`), boundary memory policy hooks.
 - **Dependencies:** `NB-2`, `NB-4`, `NB-5`.
 - **Scope:**
   - **Transparent `AoS -> SoA`:** Compiler-managed `SoA[T]` storage packing struct fields into cache-line-contiguous columns with hot/cold field splitting and stride-1 vector scans behind normal record syntax (safe because Ergo value semantics never expose raw element/field pointers).

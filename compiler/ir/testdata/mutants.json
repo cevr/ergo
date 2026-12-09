@@ -1,5 +1,5 @@
 {
-  "about": "compiler/ir: the IR file's reader and its head (read.ergo, head.ergo; NB-4 route B). Rows written unjudged in the backend crunch (2026-11-29); the judging run is owed.",
+  "about": "compiler/ir: the IR file's reader and its binary form (read.ergo, binary.ergo; NB-4 route B; the head went with W-DROP-IR-HEAD). Rows written unjudged in the backend crunch (2026-11-29); the judging run is owed.",
   "mutants": [
     {
       "name": "ir-read-escape-dropped",
@@ -9,17 +9,7 @@
       "from": "\t\t\tb.WriteByte(e)\n",
       "to": "\t\t\tb.WriteByte('\\\\')\n",
       "rule": "An escaped quote or backslash in a JSON string reads as itself.",
-      "killers": ["compiler/ir:law:HeadRoundTrips"]
-    },
-    {
-      "name": "ir-formals-receiver-last",
-      "origin": "ir head",
-      "file": "compiler/ir/head.ergo",
-      "decl": "Formals",
-      "from": "[]string{f.Recv}.Concat(f.Params)",
-      "to": "f.Params.Concat([]string{f.Recv})",
-      "rule": "A method body's formal slots are its receiver's, then its parameters', as the IR's locals number them.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": ["compiler/ir:law:ReadUndoesWriteBinary"]
     },
     {
       "name": "ir-binary-bits-drop-base",
@@ -50,96 +40,6 @@
       "to": "\tif false {\n",
       "rule": "A file of another version is WrongVersion, before any other check of its layout.",
       "killers": ["compiler/ir:law:BinaryRefusesDamage"]
-    },
-    {
-      "name": "ir-binary-added-formals-dropped",
-      "origin": "ir binary",
-      "file": "compiler/ir/binary.ergo",
-      "decl": "binaryProgram",
-      "from": "\t\tformals = formals.Put(g.Name, fs)\n",
-      "to": "",
-      "rule": "A function the reader adds takes the formals of its added signature, as ReadProgram gives it.",
-      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
-    },
-    {
-      "name": "ir-open-binary-as-json",
-      "origin": "ir binary",
-      "file": "compiler/ir/head.ergo",
-      "decl": "Open",
-      "from": "\tif IsBinary(text) {\n",
-      "to": "\tif false {\n",
-      "rule": "Open reads the binary form by its magic: the one place the native route picks the form.",
-      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
-    },
-    {
-      "name": "ir-head-ergo-unread",
-      "origin": "ir head (HOST-EXTERNS-NATIVE r3)",
-      "file": "compiler/ir/head.ergo",
-      "decl": "headOf",
-      "from": "Ergo: strOf(field(o, \"ergo\"))",
-      "to": "Ergo: \"\"",
-      "rule": "A head type's failure-report name reads back as written.",
-      "killers": ["compiler/ir:law:HeadRoundTrips"]
-    },
-    {
-      "name": "ir-head-tabs-unread",
-      "origin": "ir head (HOST-EXTERNS-NATIVE r3)",
-      "file": "compiler/ir/head.ergo",
-      "decl": "headOf",
-      "from": "Vals: strOf(field(o, \"vals\")), Fill: strOf(field(o, \"fill\"))",
-      "to": "Vals: strOf(field(o, \"vals\")), Fill: strOf(field(o, \"func\"))",
-      "rule": "A head's memo-table record reads back as written: its fill is not its function.",
-      "killers": ["compiler/ir:law:HeadRoundTrips"]
-    },
-    {
-      "name": "ir-binary-ergo-blank",
-      "origin": "ir binary (HOST-EXTERNS-NATIVE r3)",
-      "file": "compiler/ir/binary.ergo",
-      "decl": "headWords",
-      "from": "\t\tw = w.Append(intern(t, x.Ergo))\n",
-      "to": "\t\tw = w.Append(intern(t, \"\"))\n",
-      "rule": "The binary form carries each head type's failure-report name, as the JSON form does.",
-      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
-    },
-    {
-      "name": "ir-binary-failures-dropped",
-      "origin": "ir binary (HOST-EXTERNS-NATIVE r3)",
-      "file": "compiler/ir/binary.ergo",
-      "decl": "headWords",
-      "from": "\t\tw = textList(w, e.Value.Failures, t)\n",
-      "to": "\t\tw = textList(w, []string{}, t)\n",
-      "rule": "The binary form carries the entry's failure row, as the JSON form does.",
-      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
-    },
-    {
-      "name": "ir-binary-tab-fill-swapped",
-      "origin": "ir binary (HOST-EXTERNS-NATIVE r3)",
-      "file": "compiler/ir/binary.ergo",
-      "decl": "headWords",
-      "from": ".Append(intern(t, x.Vals)).Append(intern(t, x.Fill))",
-      "to": ".Append(intern(t, x.Vals)).Append(intern(t, x.Func))",
-      "rule": "The binary form carries each memo table's fill, as the JSON form does.",
-      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
-    },
-    {
-      "name": "ir-head-sig-drops-tparams",
-      "origin": "ir head tparams",
-      "file": "compiler/ir/head.ergo",
-      "decl": "sigText",
-      "from": "\tlet tparams = if f.TParams.Len() == 0 { \"\" } else { \",\\\"tparams\\\":\" + quotedList(f.TParams) }",
-      "to": "\tlet tparams = \"\"",
-      "rule": "A generic function's signature in the head keeps its type parameters (tparams), as the Go IR builder writes them: HeadRoundTrips reads the generic signature's tparams back (TestIRWriteAgreesWithGo sees it too, through the linked compiler once regenerated).",
-      "killers": ["compiler/ir:law:HeadRoundTrips"]
-    },
-    {
-      "name": "ir-binary-sig-skips-tparams",
-      "origin": "ir head tparams",
-      "file": "compiler/ir/binary.ergo",
-      "decl": "sigWords",
-      "from": "\ttextList(textList(textList(out, f.TParams, t), f.Params, t), f.Results, t)",
-      "to": "\ttextList(textList(out, f.Params, t), f.Results, t)",
-      "rule": "The binary form writes a signature's tparams where its reader (hSig) reads them: the JSON and binary forms read back equal (BinaryAgreesWithJSON).",
-      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
     },
     {
       "name": "ir-flat-refuses-no-parameter",

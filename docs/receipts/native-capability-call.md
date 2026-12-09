@@ -51,7 +51,7 @@ per iteration:
 
 ## The method: what the IR already says
 
-- **Inline** (`compiler/nativelower/inline.ergo`, `Inlined`). A call of a
+- **Inline** (`nativelower/inline.ergo`, `Inlined`). A call of a
   package function of at most 16 ops, with no branch, no stored address
   and no written parameter, is replaced by its ops. Calls inside the
   callee inline first. An empty callee that returns nothing, the poll,
@@ -61,7 +61,7 @@ per iteration:
 - **A known divisor** (`emitDivRem`). A divisor slot that one `Const`
   defines and nothing else writes (`constSlots`), and that is neither 0
   nor -1, needs neither the defect call nor the overflow branch.
-- **Coalesce** (`compiler/nativelower/coalesce.ergo`, `Coalesced`). A
+- **Coalesce** (`nativelower/coalesce.ergo`, `Coalesced`). A
   copy of a temporary that one op of the same straight run defines and
   only the copy reads becomes that op writing the copy's destination.
 
@@ -78,12 +78,12 @@ small and reads `nativeagree ops`: the ops `LowerProgram` emits code for,
 after dispatch, inlining and coalescing. It fails if `spin` holds any
 `Call`, `CallIface` or `CallClosure`. It counts ops and never times. Its
 mutants, `nativelower-inline-none` and `nativelower-poll-kept`, are in
-`compiler/nativelower/testdata/mutants.json` and are not yet judged.
+`nativelower/testdata/mutants.json` and are not yet judged.
 
 ## Rerun
 
 Write the program above to a directory, run `bin/ergo build -work -o
 DIR/b1.go.bin DIR`, and keep the `ergoir.json` from the `WORK=` directory.
 Then run `nativeagree ir -o DIR b1=ergoir.json` and `nativeagree link`
-(`compiler/cmd/nativeagree`). Count both binaries with
+(`nativeagree`). Count both binaries with
 `perf stat -r 5 -e instructions:u`.

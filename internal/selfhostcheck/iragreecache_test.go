@@ -246,7 +246,6 @@ type irFileEnvelope struct {
 	Files  []string        `json:"files"`
 	Funcs  json.RawMessage `json:"funcs"`
 	Shared json.RawMessage `json:"shared,omitempty"`
-	Head   json.RawMessage `json:"head,omitempty"` // the IR head (lower/ir_head.go), written last
 }
 
 func irMapSegments(p string, fn func(string) (string, bool, bool)) (string, bool) {
@@ -361,7 +360,7 @@ func irLowerPackReason(l irLowered) (string, string) {
 		if err := dec.Decode(&env); err != nil {
 			return "", "decode: " + err.Error()
 		}
-		if strings.Contains(string(env.Funcs), "@/") || strings.Contains(string(env.Shared), "@/") || strings.Contains(string(env.Head), "@/") {
+		if strings.Contains(string(env.Funcs), "@/") || strings.Contains(string(env.Shared), "@/") {
 			return "", "contains @/"
 		}
 		changed := false
@@ -381,10 +380,6 @@ func irLowerPackReason(l irLowered) (string, string) {
 		}
 		if w, ok := irWithinRaw(env.Shared, root); ok {
 			env.Shared = w
-			changed = true
-		}
-		if w, ok := irWithinRaw(env.Head, root); ok {
-			env.Head = w
 			changed = true
 		}
 		if changed {
@@ -435,10 +430,6 @@ func irLowerUnpack(text string) (irLowered, bool) {
 		}
 		if u, ok := irUnrootRaw(env.Shared); ok {
 			env.Shared = u
-			changed = true
-		}
-		if u, ok := irUnrootRaw(env.Head); ok {
-			env.Head = u
 			changed = true
 		}
 		if changed {
