@@ -23,11 +23,12 @@ import (
 )
 
 // unit is one element of a swarm unit file. The field names are the JSON
-// keys the planners write; cls is absent in the older files.
+// keys the planners write. Class is set by loadUnit from either spelling:
+// "class" in today's files, "cls" in the older ones.
 type unit struct {
 	ID            string   `json:"id"`
 	Who           string   `json:"who"`
-	Cls           string   `json:"cls"`
+	Class         string   `json:"-"`
 	Wave          int      `json:"wave"`
 	DependsOn     []string `json:"depends_on"`
 	Base          string   `json:"base"`
@@ -47,15 +48,16 @@ type unit struct {
 	Minutes       int      `json:"minutes"`
 }
 
-// requiredKeys are the 19 keys every unit file carries; cls is the
-// twentieth and optional (the older files predate it).
+// requiredKeys are the 19 keys every unit file carries; the class key is
+// the twentieth and optional, spelled "class" today and "cls" in the
+// older files, never both.
 var requiredKeys = []string{
 	"id", "who", "wave", "depends_on", "base", "bump", "ergo", "goal",
 	"red", "done_cmd", "done_at_base", "accept_cmds", "writable_paths",
 	"read", "method", "ask", "short", "screen", "minutes",
 }
 
-var optionalKeys = []string{"cls"}
+var optionalKeys = []string{"cls", "class"}
 
 func allowedKey(k string) bool {
 	for _, want := range requiredKeys {
@@ -107,9 +109,25 @@ func loadUnit(file, id string) (unit, error) {
 				return unit{}, fmt.Errorf("%s: unit %s: unknown key %q", file, id, k)
 			}
 		}
+		_, hasClass := keys["class"]
+		_, hasCls := keys["cls"]
+		if hasClass && hasCls {
+			return unit{}, fmt.Errorf("%s: unit %s: both \"class\" and \"cls\" keys are present; use only one", file, id)
+		}
 		var u unit
 		if err := json.Unmarshal(raw, &u); err != nil {
 			return unit{}, fmt.Errorf("%s: unit %s: %v", file, id, err)
+		}
+		var spellings struct {
+			Class string `json:"class"`
+			Cls   string `json:"cls"`
+		}
+		if err := json.Unmarshal(raw, &spellings); err != nil {
+			return unit{}, fmt.Errorf("%s: unit %s: %v", file, id, err)
+		}
+		u.Class = spellings.Class
+		if !hasClass {
+			u.Class = spellings.Cls
 		}
 		if len(strings.TrimSpace(u.WritablePaths)) == 0 {
 			return unit{}, fmt.Errorf("%s: unit %s: writable_paths is empty", file, id)

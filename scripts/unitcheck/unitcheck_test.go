@@ -502,8 +502,58 @@ func newModuleRepo(t *testing.T, files map[string]string) string {
 	return newRepo(t, files)
 }
 
+// TestUnitFileNamesItsClassAsClassOrCls kills two ledger mutants no other
+// test kills: unitcheck-class-class-key-dropped (dropping "class" from
+// the allowed keys leaves today's units refused as unknown keys) and
+// unitcheck-class-both-keys-allowed (removing the refusal for a unit
+// carrying both spellings lets it carry two spellings of its class).
+func TestUnitFileNamesItsClassAsClassOrCls(t *testing.T) {
+	cases := []struct {
+		name   string
+		unit   map[string]any
+		want   string
+		errHas []string
+	}{
+		{name: "class spelling", unit: with(baseUnit("UCLASS", "base"), "class", "hard"), want: "hard"},
+		{name: "cls spelling", unit: with(baseUnit("UCLS", "base"), "cls", "easy"), want: "easy"},
+		{name: "neither spelling", unit: baseUnit("UNONE", "base")},
+		{
+			name:   "both spellings",
+			unit:   with(baseUnit("UBOTH", "base"), "class", "hard", "cls", "easy"),
+			errHas: []string{"UBOTH", "\"class\"", "\"cls\""},
+		},
+		{
+			name:   "other unknown key",
+			unit:   with(baseUnit("UKLASS", "base"), "klass", "hard"),
+			errHas: []string{"UKLASS", "unknown key", "\"klass\""},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := loadUnit(unitsFile(t, tc.unit), tc.unit["id"].(string))
+			if len(tc.errHas) > 0 {
+				if err == nil {
+					t.Fatalf("loadUnit() = %+v, want error containing %v", got, tc.errHas)
+				}
+				for _, s := range tc.errHas {
+					if !strings.Contains(err.Error(), s) {
+						t.Fatalf("loadUnit() error = %q, want it to contain %q", err, s)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("loadUnit(): %v", err)
+			}
+			if got.Class != tc.want {
+				t.Fatalf("loadUnit() class = %q, want %q", got.Class, tc.want)
+			}
+		})
+	}
+}
+
 // baseUnit is a complete 19-key unit; the caller overrides the fields it
-// judges. cls stays absent unless a test adds it.
+// judges. Neither class spelling is present unless a test adds one.
 func baseUnit(id, base string) map[string]any {
 	return map[string]any{
 		"id": id, "who": "HYDROGEN", "wave": 1, "depends_on": []string{},

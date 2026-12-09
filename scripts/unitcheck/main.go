@@ -10,7 +10,8 @@
 //	unitcheck accept -units FILE -id ID -head HASH [-merge REF] [-repo DIR]
 //
 // The tool adds no second spec format: the keys are the ones the unit files
-// already carry, and cls alone is optional for the older files.
+// already carry, and the class key alone is optional: "class" in today's
+// files, "cls" in the older ones, never both.
 package main
 
 import (

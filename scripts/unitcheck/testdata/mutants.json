@@ -341,6 +341,28 @@
       "killers": [
         "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
       ]
+    },
+    {
+      "name": "unitcheck-class-class-key-dropped",
+      "origin": "UNITCHECK-READS-THE-CLASS-KEY",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "var optionalKeys = []string{\"cls\", \"class\"}\n",
+      "to": "var optionalKeys = []string{\"cls\"}\n",
+      "rule": "A unit naming its class as \"class\" (today's spelling) loads; dropping that key refuses it as unknown.",
+      "killers": [
+        "scripts/unitcheck:TestUnitFileNamesItsClassAsClassOrCls"
+      ]
+    },
+    {
+      "name": "unitcheck-class-both-keys-allowed",
+      "origin": "UNITCHECK-READS-THE-CLASS-KEY",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "\t\tif hasClass && hasCls {\n",
+      "to": "\t\tif false && hasClass && hasCls {\n",
+      "rule": "A unit carrying both \"class\" and \"cls\" is refused, naming the unit id and both keys.",
+      "killers": [
+        "scripts/unitcheck:TestUnitFileNamesItsClassAsClassOrCls"
+      ]
     }
   ]
 }
