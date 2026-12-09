@@ -52,7 +52,9 @@ type ledgerFile struct {
 	// suite (scripts/mutants Ledger.Env).
 	Env []string `json:"env"`
 	// Commands are the killers that are not a go test, command:NAME
-	// (scripts/mutants Ledger.Commands).
+	// (scripts/mutants Ledger.Commands). The shared commands of
+	// scripts/mutants/commands.json are merged in before killers are
+	// judged; a ledger redeclaring one is an error.
 	Commands map[string][]string `json:"commands"`
 	Mutants  []struct {
 		Name    string   `json:"name"`
@@ -77,6 +79,51 @@ type ledgerFile struct {
 			Tests []string `json:"tests"`
 		} `json:"anchor"`
 	} `json:"mutants"`
+}
+
+// loadSharedCommands reads the shared command table at
+// scripts/mutants/commands.json under root (scripts/mutants loadSharedCommands):
+// the one definition of the commands ledgers share. Missing or malformed is
+// an error: this checker runs against a whole checkout, so the table is part
+// of the contract it judges.
+func loadSharedCommands(root string) (map[string][]string, error) {
+	path := filepath.Join(root, "scripts", "mutants", "commands.json")
+	data, err := readFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cmds map[string][]string
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if err := decoder.Decode(&cmds); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for name, words := range cmds {
+		if name == "" || strings.ContainsAny(name, ": ") || len(words) == 0 {
+			return nil, fmt.Errorf("%s: command %q needs a name without a colon or a space, and words", path, name)
+		}
+	}
+	return cmds, nil
+}
+
+// mergeSharedCommands folds the shared table into a ledger's own commands
+// and names every command the ledger redeclared (sorted), so the caller can
+// refuse it. The shared words win in the merged map: a redeclared command is
+// already an error, and its rows' killers are still judged against the words
+// the runner would run.
+func mergeSharedCommands(local, shared map[string][]string) (map[string][]string, []string) {
+	merged := make(map[string][]string, len(local)+len(shared))
+	for name, words := range local {
+		merged[name] = words
+	}
+	var redeclared []string
+	for name, words := range shared {
+		if _, ok := local[name]; ok {
+			redeclared = append(redeclared, name)
+		}
+		merged[name] = words
+	}
+	slices.Sort(redeclared)
+	return merged, redeclared
 }
 
 // LedgerEditsApplyOnce checks the public ledger contract against the
@@ -104,6 +151,10 @@ func LedgerEditsApplyOnce(t TB) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		t.Fatalf("no module root at %s: %v", root, err)
+	}
+	shared, err := loadSharedCommands(root)
+	if err != nil {
+		t.Fatal(err)
 	}
 	ledgers := 0
 	var faults []ledgerFault
@@ -137,6 +188,11 @@ func LedgerEditsApplyOnce(t TB) {
 		if err := decoder.Decode(&ledger); err != nil {
 			t.Errorf("%s: %v", path, err)
 			return nil
+		}
+		var redeclared []string
+		ledger.Commands, redeclared = mergeSharedCommands(ledger.Commands, shared)
+		for _, name := range redeclared {
+			t.Errorf("%s: command %q redeclares the shared command in scripts/mutants/commands.json", path, name)
 		}
 		// The rows' killers are judged by the test files, kept by them
 		// and the ledger's bytes; the anchors below by the named files.

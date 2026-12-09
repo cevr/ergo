@@ -1,11 +1,6 @@
 {
   "about": "Mutants of compiler/nb2/interp, nb2's reference interpreter of mir. The interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh, the corpus programs named as killers) is the program-level oracle.",
   "commands": {
-    "nb2agree": [
-      "sh",
-      "-c",
-      "cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && out=$(mktemp -d /tmp/nb2agree-mutant-XXXXXX) && sh compiler/nb2/nb2agree.sh \"$out\""
-    ],
     "nb2laws-math": [
       "sh",
       "-c",
