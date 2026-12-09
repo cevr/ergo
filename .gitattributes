@@ -47,6 +47,9 @@ examples/atlas/cmd/atlas/commands_gen.ergo merge=ergo-lines
 # the tree's compiler and std by `go run ./scripts/linked`: a conflict inside
 # it alone must never be resolved by hunks of two sides.
 internal/linked/** merge=ergo-derived
+# the check ratchet's sites are derived from the two checkers and the corpus
+# (ERGO_WRITE_RATCHET=1 go test -run '^TestCompilerCheckAgrees$').
+internal/selfhostcheck/testdata/check_agree.sites merge=ergo-derived
 **/testdata/kills.json merge=ergo-derived
 **/testdata/killsets.json merge=ergo-derived
 tools/ts/bun.lock merge=ergo-derived
