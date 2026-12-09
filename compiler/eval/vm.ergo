@@ -742,7 +742,8 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		return
 	}
 	if op == OpGetField {
-		let rec = derefForRead(prog, *vm, popVMVal(vm))
+		let top = popVMVal(vm)
+		let rec = derefForRead(prog, *vm, top)
 		let mut res = UnitVal()
 		if insn.Aux == uint8(0) {
 			if rec.Tag == TagTuple || rec.Tag == TagRecord {
@@ -762,7 +763,8 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpGetIndex {
 		let key = popVMVal(vm)
-		let target = derefForRead(prog, *vm, popVMVal(vm))
+		let top = popVMVal(vm)
+		let target = derefForRead(prog, *vm, top)
 		if target.Tag == TagSlice || target.Tag == TagArray {
 			let idx = Int64FromBits(key.Data)
 			let n = int64(ReadSliceLen(prog.Arena, target))
