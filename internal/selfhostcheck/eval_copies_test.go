@@ -54,7 +54,7 @@ func TestEvalHotPathsCopyNoTreeAndNoVM(t *testing.T) {
 				t.Fatalf("no function %s of compiler/eval in the lowered Go", r)
 			}
 		}
-		for _, f := range hotCopyFindings(graph, funcs, roots, evalCopiesOnce) {
+		for _, f := range hotCopyFindings(graph, funcs, roots, evalCopiesOnce, evalHeavy) {
 			t.Errorf("the %s: %s", path, f)
 		}
 	}
@@ -67,30 +67,80 @@ func TestEvalHotPathsCopyNoTreeAndNoVM(t *testing.T) {
 // deletes it.
 var evalCopiesOnce = map[string]string{}
 
+// TestEvalWalkCopiesNoBuilderAndNoTypeStore is the second counting guard
+// of the compile walk (wf10 COMPILER-EVAL-WALK-COPIES-NO-BUILDER-AND-NO-TYPE-STORE):
+// no compiler/eval function CompileExprNode or CompileStmtNode reaches
+// deep-copies the per-function FnBuilder or a type store, at any depth of
+// the clone functions it calls. Passing *fb to a by-value parameter beside
+// the mut prog and ctx copied the builder (O(locals)) at each node, and
+// let mut sMut = ctx.S copied the whole store at each type node; a callee
+// now takes fb mut, and types.Resolve interns into ctx.TypeCtx.S in place.
+// A function may copy only if evalWalkCopiesOnce names it with the reason.
+// It counts the copy calls; it never times.
+//
+// It builds Go because the copies are the lowering's (ergo build -go-text
+// writes the Go it compiles); no in-process check of compiler/eval shows
+// them.
+func TestEvalWalkCopiesNoBuilderAndNoTypeStore(t *testing.T) {
+	needsBuild(t)
+	ctx, cancel := testwait.Context(t, context.Background())
+	defer cancel()
+	dir := filepath.Join(t.TempDir(), "go")
+	bin := filepath.Join(t.TempDir(), "evaldump")
+	if o, err := runCompilerUnder(t, ctx, 4<<30, ergoCLI(t, ctx), "build", "-go-text", dir, "-o", bin, "./cmd/evaldump"); err != nil {
+		t.Fatalf("ergo build -go-text ./cmd/evaldump: %v\n%s", err, o)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	funcs := linedFuncs(string(src), "eval/")
+	roots := []string{"CompileExprNode", "CompileStmtNode"}
+	for _, r := range roots {
+		if _, ok := funcs[r]; !ok {
+			t.Fatalf("no function %s of compiler/eval in the lowered Go", r)
+		}
+	}
+	for _, f := range hotCopyFindings(cloneGraph(string(src)), funcs, roots, evalWalkCopiesOnce, walkHeavy) {
+		t.Errorf("the compile walk: %s", f)
+	}
+}
+
+// evalWalkCopiesOnce are the compile-walk functions of compiler/eval
+// allowed a copy of the FnBuilder or a type store, each with its reason:
+// once per compiled unit or per function is a reason, once per node is not.
+var evalWalkCopiesOnce = map[string]string{}
+
+// walkHeavy reports whether a clone function copies the per-function
+// FnBuilder or a type store.
+func walkHeavy(name string) bool {
+	return name == "ergo__CloneFnBuilder" || name == "ergo__CloneStore"
+}
+
 // hotCopyFindings is each function of funcs reachable from roots by the
-// calls its body names (the roots included) that reaches an evalHeavy
-// clone at any depth of graph, sorted, with the shortest chain; a function
-// of once is held to copying, and is a finding if it no longer does or is
-// off the path.
-func hotCopyFindings(graph map[string][]string, funcs map[string]string, roots []string, once map[string]string) []string {
+// calls its body names (the roots included) that reaches a heavy clone at
+// any depth of graph, sorted, with the shortest chain; a function of once
+// is held to copying, and is a finding if it no longer does or is off the
+// path.
+func hotCopyFindings(graph map[string][]string, funcs map[string]string, roots []string, once map[string]string, heavy func(string) bool) []string {
 	hot := callReach(funcs, roots)
 	var out []string
 	for name := range hot {
 		var got []string
-		for _, chain := range cloneReach(graph, cloneRefs(funcs[name]), evalHeavy) {
+		for _, chain := range cloneReach(graph, cloneRefs(funcs[name]), heavy) {
 			got = append(got, strings.Join(chain, " -> "))
 		}
 		_, held := once[name]
 		switch {
 		case held && len(got) == 0:
-			out = append(out, fmt.Sprintf("eval.%s copies nothing heavy now (fixed: delete its entry of evalCopiesOnce)", name))
+			out = append(out, fmt.Sprintf("eval.%s copies nothing heavy now (fixed: delete its entry of the once list)", name))
 		case !held && len(got) != 0:
 			out = append(out, fmt.Sprintf("eval.%s copies at each call: %s", name, strings.Join(got, "; ")))
 		}
 	}
 	for name := range once {
 		if _, ok := hot[name]; !ok {
-			out = append(out, fmt.Sprintf("eval.%s is not on the path (delete its entry of evalCopiesOnce)", name))
+			out = append(out, fmt.Sprintf("eval.%s is not on the path (delete its entry of the once list)", name))
 		}
 	}
 	sort.Strings(out)
