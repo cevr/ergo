@@ -586,8 +586,8 @@ func pkgFiles(pkg *check.Package, unnamed string) map[*syntax.File]string {
 	return out
 }
 
-// goExprTypes is the Go checker's Info.Types of pkg's function bodies and
-// package lets' values as
+// goExprTypes is the Go checker's Info.Types of pkg's function bodies,
+// package lets' values, and package context bodies as
 // "FILE START END TYPE" lines, and each line's key ("FILE START END")
 // mapped to its syntax form.
 func goExprTypes(pkg *check.Package, unnamed string) ([]string, map[string]string) {
@@ -609,6 +609,8 @@ func goExprTypes(pkg *check.Package, unnamed string) ([]string, map[string]strin
 			case *syntax.VarDecl:
 				// A package let's value (CHECK-VALUE-TYPES).
 				body = d
+			case *syntax.ContextDecl:
+				body = d.Body
 			default:
 				return true
 			}
