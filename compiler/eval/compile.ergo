@@ -206,9 +206,7 @@ func envAt(ctx mut CompileUnitCtx, p syntax.Parsed, tps []string) types.Env {
 func ResolveSyntaxTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, file uint32, tyNode dense.ID[syntax.Node]) uint32 {
 	let p = parsedAt(ctx, file)
 	let env = envAt(ctx, p, fb.TypeParams)
-	let mut sMut = ctx.S
-	let tk = types.Resolve(&sMut, env, tyNode)
-	ctx.TypeCtx.S = sMut
+	let tk = types.Resolve(&ctx.TypeCtx.S, env, tyNode)
 	ImportStoreType(prog, &ctx.TypeCtx, tk, fb.TypeParamID)
 }
 
@@ -453,7 +451,6 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 	}
 	let f = syntax.FuncTypeOf(p.Tree, ft)
 	let env = envAt(ctx, p, tparamNames)
-	let mut sMut = ctx.S
 	if syntax.KindOf(p.Tree, f.Params) == syntax.KFieldList {
 		let fl = syntax.FieldListOf(p.Tree, f.Params).List
 		for i in 0..syntax.Len(fl) {
@@ -461,8 +458,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 			let isMut = fd.Mut >= 0
 			let ty = match dense.Unpack(fd.Type) {
 			case option.Some{Value: tn}:
-				let tk = types.Resolve(&sMut, env, tn)
-				ctx.TypeCtx.S = sMut
+				let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 				ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs)
 			case option.None:
 				TypeVoid
@@ -488,8 +484,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 						let er = syntax.ErrorRowOf(p.Tree, tn)
 						let mut errs = []uint32{}
 						for j in 0..syntax.Len(er.Types) {
-							let tk = types.Resolve(&sMut, env, syntax.Item(p.Tree, er.Types, j))
-							ctx.TypeCtx.S = sMut
+							let tk = types.Resolve(&ctx.TypeCtx.S, env, syntax.Item(p.Tree, er.Types, j))
 							errs = errs.Append(ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs))
 						}
 						if errs.Len() == 1 {
@@ -500,8 +495,7 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 							failsT = ut
 						}
 					} else {
-						let tk = types.Resolve(&sMut, env, tn)
-						ctx.TypeCtx.S = sMut
+						let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 						let rt = ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs)
 						let n = syntax.Len(fd.Names)
 						let reps = if n == 0 { 1 } else { n }
@@ -582,9 +576,7 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 					match dense.Unpack(vs.Type) {
 					case option.Some{Value: tn}:
 						let env = envAt(ctx, p, []string{})
-						let mut sMut = ctx.S
-						let tk = types.Resolve(&sMut, env, tn)
-						ctx.TypeCtx.S = sMut
+						let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 						gType = ImportStoreType(prog, &ctx.TypeCtx, tk, []uint32{})
 					case option.None:
 					}
@@ -949,15 +941,13 @@ func resolveFieldListParamTypes(prog mut Program, ctx mut CompileUnitCtx, p synt
 		return (ptypes, pnames, pmut)
 	}
 	let env = envAt(ctx, p, tpNames)
-	let mut sMut = ctx.S
 	let fl = syntax.FieldListOf(p.Tree, flNode).List
 	for i in 0..syntax.Len(fl) {
 		let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 		let isMut = fd.Mut >= 0
 		let ty = match dense.Unpack(fd.Type) {
 		case option.Some{Value: tn}:
-			let tk = types.Resolve(&sMut, env, tn)
-			ctx.TypeCtx.S = sMut
+			let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 			ImportStoreType(prog, &ctx.TypeCtx, tk, tpIDs)
 		case option.None:
 			TypeVoid
