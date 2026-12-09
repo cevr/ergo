@@ -9,22 +9,22 @@ import (
 	"testing"
 )
 
-// skipModule writes a module whose package prints law Runner.Runs's skip
-// (its operation type has a row parameter, which a run does not bind) and,
-// when listed, an expected-skips file naming that line. A law no case can
-// feed is a check error, not a skip (LAW-UNFED), so it cannot serve here.
+// skipModule writes a module whose package prints law Lamp.Stays's skip
+// (its machine's step needs a capability, which a law run holds none of)
+// and, when listed, an expected-skips file naming that line. A law no case
+// can feed is a check error, not a skip (LAW-UNFED), so it cannot serve here.
 func skipModule(t *testing.T, listed bool) (dir string) {
 	t.Helper()
 	root := t.TempDir()
 	smokeWrite(t, root, "ergo.mod", "module skips\n")
-	smokeWrite(t, root, "lib/lib.ergo", "func twice(f func(int) int, n int) int { f(f(n)) }\n\ntype Runner[E] {\n\tRun() fails E,\n\tlaw Runs() { true },\n}\n\ntest Plain {\n\tassert twice(func(n int) int { n }, 3) == 3\n}\n")
+	smokeWrite(t, root, "lib/lib.ergo", "type Light = Off{} | On{}\n\ntype Event = Tick{}\n\nfunc step(s Light, e Event) Decision[Light, string] needs Console {\n\tmatch s {\n\tcase Off:\n\t\treturn Enter[Light]{Next: On}\n\tcase On:\n\t\treturn Ignore\n\t}\n}\n\nfunc lit(s Light) bool {\n\tmatch s {\n\tcase Off:\n\t\ttrue\n\tcase On:\n\t\ttrue\n\t}\n}\n\ntype Lamp machine[Light, Event] {\n\tinitial: Off,\n\tstep: step,\n\tlaw Stays always lit,\n}\n\ntest Plain {\n\tassert 1 + 1 == 2\n}\n")
 	if listed {
-		smokeWrite(t, root, expectedSkipsFile, "# a run binds no row parameter\n"+twiceSkip+"\n")
+		smokeWrite(t, root, expectedSkipsFile, "# its step needs a capability, which a law run holds none of\n"+twiceSkip+"\n")
 	}
 	return filepath.Join(root, "lib")
 }
 
-const twiceSkip = "skip law Runner.Runs: its operation type Runner has the row parameter E, and a run binds only type parameters"
+const twiceSkip = "skip law Lamp.Stays: its step step needs a capability, and a law runs a step with none"
 
 func unexpectedSkipExit(t *testing.T, err error) {
 	t.Helper()
@@ -57,10 +57,10 @@ func TestUnexpectedSkipFails(t *testing.T) {
 	}
 }
 
-// TestTestRunFailsAnUnexpectedSkip: ergo test of a package whose law no
-// generator can run exits 1 naming the skip, and 0 once expected-skips
-// lists it. Kills test-skip-live-unjudged. It builds Go because the skip
-// line is the test binary's output.
+// TestTestRunFailsAnUnexpectedSkip: ergo test of a package whose law cannot
+// run (its machine's step needs a capability) exits 1 naming the skip, and
+// 0 once expected-skips lists it. Kills test-skip-live-unjudged. It builds
+// Go because the skip line is the test binary's output.
 func TestTestRunFailsAnUnexpectedSkip(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")
