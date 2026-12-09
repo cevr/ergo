@@ -1,0 +1,5 @@
+import orphan/testonly
+
+test LiveUsesTestonly {
+	assert testonly.Tag() == "ok"
+}

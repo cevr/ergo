@@ -23,6 +23,7 @@ type bodyModel struct {
 	operators  map[string]bool
 	operands   map[string]bool
 	total      int // N2: operand occurrences
+	loops      int // the loops written, each a declaration of its x
 }
 
 func (m *bodyModel) op(name string) { m.operators[name] = true }
@@ -54,11 +55,21 @@ func (m *bodyModel) cond() string {
 			}
 			prev = o
 		}
-		switch k := m.r.IntN(4); k {
+		switch k := m.r.IntN(5); k {
 		case 3:
 			b.WriteString("n > 0")
 			m.op(">")
 			m.operand("id n")
+			m.operand("lit 0")
+		case 4:
+			// Len is a name the function does not declare: an operand by
+			// its text, beside None (lint1-hal-distinct).
+			b.WriteString("xs.Len() > 0")
+			m.op(">")
+			m.op(".")
+			m.op("()")
+			m.operand("id xs")
+			m.operand("id Len")
 			m.operand("lit 0")
 		default:
 			name := []string{"p", "q", "r"}[k]
@@ -113,7 +124,11 @@ func (m *bodyModel) stmts(depth, nesting int) {
 			m.cyclomatic++
 			m.cognitive += 1 + nesting
 			x := fmt.Sprintf("x%d", depth) // no shadowing (S108)
-			m.operand("id " + x)
+			// Each loop declares its own x: one operand per declaration,
+			// though sibling loops spell it alike.
+			m.loops++
+			bound := fmt.Sprintf("var %s#%d", x, m.loops)
+			m.operand(bound)
 			m.operand("id xs")
 			m.line(depth, "for "+x+" in xs {")
 			m.line(depth+1, "count = count + "+x)
@@ -121,7 +136,7 @@ func (m *bodyModel) stmts(depth, nesting int) {
 			m.op("+")
 			m.operand("id count")
 			m.operand("id count")
-			m.operand("id " + x)
+			m.operand(bound)
 			if m.r.IntN(2) == 0 {
 				m.stmts(depth+1, nesting+1)
 			}

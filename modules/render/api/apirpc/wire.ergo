@@ -1,0 +1,203 @@
+import option
+import rpc
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apiapi
+import github.com/cevr/ergo/modules/render/query
+import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
+import ui_scene ui/scene
+
+// Request is one call of api.Api: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = apiapi.Request
+
+type FrameRequest = apiapi.FrameRequest
+
+type HitTestRequest = apiapi.HitTestRequest
+
+type TreeRequest = apiapi.TreeRequest
+
+func exactFrameRequest(v FrameRequest) fails rpc.Unrepresentable {
+	exactApiDraw(v.Draw) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("draw", u)
+	}
+}
+
+func exactHitTestRequest(v HitTestRequest) fails rpc.Unrepresentable {
+	exactApiPixel(v.Pixel) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("pixel", u)
+	}
+}
+
+func exactTreeRequest(v TreeRequest) fails rpc.Unrepresentable {
+	exactApiDraw(v.Draw) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("draw", u)
+	}
+}
+
+func exactApiDraw(v api.Draw) fails rpc.Unrepresentable {
+	exactSceneScene(v.Scene) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("scene", u)
+	}
+	exactInt(v.W) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("w", u)
+	}
+	exactInt(v.H) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("h", u)
+	}
+}
+
+func exactSceneScene(v scene.Scene) fails rpc.Unrepresentable {
+	exactSliceSceneNode(v.Nodes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("nodes", u)
+	}
+}
+
+func exactSliceSceneNode(v []scene.Node) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactSceneNode(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactSceneNode(v scene.Node) fails rpc.Unrepresentable {
+	exactScenePrimitive(v.Prim) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("prim", u)
+	}
+}
+
+func exactScenePrimitive(v scene.Primitive) fails rpc.Unrepresentable {
+	match v {
+	case scene.Fill as x:
+		exactUiSceneRect(x.Bounds) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("bounds", u)
+		}
+	case scene.Clip as x:
+		exactUiSceneRect(x.Bounds) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("bounds", u)
+		}
+		exactSliceSceneNode(x.Children) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("children", u)
+		}
+	}
+}
+
+func exactUiSceneRect(v ui_scene.Rect) fails rpc.Unrepresentable {
+	exactInt(v.X0) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("x0", u)
+	}
+	exactInt(v.Y0) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("y0", u)
+	}
+	exactInt(v.X1) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("x1", u)
+	}
+	exactInt(v.Y1) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("y1", u)
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactApiPixel(v api.Pixel) fails rpc.Unrepresentable {
+	exactSceneScene(v.Scene) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("scene", u)
+	}
+	exactInt(v.W) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("w", u)
+	}
+	exactInt(v.H) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("h", u)
+	}
+	exactInt(v.X) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("x", u)
+	}
+	exactInt(v.Y) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("y", u)
+	}
+}
+
+func exactApiPicture(v api.Picture) fails rpc.Unrepresentable {
+	exactInt(v.W) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("w", u)
+	}
+	exactInt(v.H) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("h", u)
+	}
+}
+
+func exactRasterInvalidSize(v raster.InvalidSize) fails rpc.Unrepresentable {
+	exactInt(v.W) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("w", u)
+	}
+	exactInt(v.H) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("h", u)
+	}
+}
+
+func exactOptionOptionQueryHit(v option.Option[query.Hit]) fails rpc.Unrepresentable {
+	match v {
+	case option.Some[query.Hit] as x:
+		exactQueryHit(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	case option.None:
+	}
+}
+
+func exactQueryHit(v query.Hit) fails rpc.Unrepresentable {
+	exactUiSceneRect(v.Shown) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("shown", u)
+	}
+}
+
+func exactSliceApiShown(v []api.Shown) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactApiShown(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactApiShown(v api.Shown) fails rpc.Unrepresentable {
+	exactInt(v.Depth) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("depth", u)
+	}
+	exactUiSceneRect(v.Shown) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("shown", u)
+	}
+}

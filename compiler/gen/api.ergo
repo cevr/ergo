@@ -27,7 +27,8 @@ let noFailure = "NoFailure"
 let hubFixedNames = []string{
 	"Request", "Op", "Reply", "Failure", "Outcome", "Done", "Rejected", "Values",
 	"Given", "OutcomeOf", "Client", "NewClient", "ClientInForce", "CheckedClient",
-	"NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "Call",
+	"NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "ReplySchema", "FailureSchema",
+	"ReplyFitsItsSchema", "tagObject", "fitsJSON", "Call",
 	"CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked",
 	"valueOf", noFailure,
 }
@@ -37,8 +38,8 @@ func isHubLocal(name string) bool {
 }
 
 func hubImportNames(st SpecTable, sid uint32) ([]string, []string) {
-	let mut paths = []string{"json", "rpc", "scope", "sync"}
-	let mut names = []string{"json", "rpc", "scope", "sync"}
+	let mut paths = []string{"json", "jsonschema", "rpc", "scope", "sync"}
+	let mut names = []string{"json", "jsonschema", "rpc", "scope", "sync"}
 	let impSt = int(st.ImportStart[sid])
 	let impEn = impSt + int(st.ImportLen[sid])
 	for ii in impSt..impEn {
@@ -327,6 +328,35 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		for oi in opSt..opEn {
 			let argSch = try ArgumentSchema(tp, ot, ft, st, sid, uint32(oi))
 			(*b).WriteString("case " + OpName(ot.Name[oi]) + ":\njson.Literal(" + Lit(argSch) + ")\n")
+		}
+		(*b).WriteString("}\n}\n\n")
+
+		(*b).WriteString("// ReplySchema is the JSON schema of op's reply: the value of its done\n// Outcome, null for an operation with no value.\nfunc ReplySchema(op Op) json.Value {\nmatch op {\n")
+		for oi in opSt..opEn {
+			if ot.ResultType[oi] == NoIndex() {
+				(*b).WriteString("case " + OpName(ot.Name[oi]) + ":\njson.Literal(\"{\\\"type\\\":\\\"null\\\"}\")\n")
+			} else {
+				let replySch = try ReplySchema(tp, ft, ot, st, sid, uint32(oi))
+				(*b).WriteString("case " + OpName(ot.Name[oi]) + ":\njson.Literal(" + Lit(replySch) + ")\n")
+			}
+		}
+		(*b).WriteString("}\n}\n\n")
+
+		(*b).WriteString("// FailureSchema is the JSON schema of f's wire JSON form: the tagged\n// object every transport writes a record failure as, or the union value\n// its variants write. NoFailure conforms to nothing.\nfunc FailureSchema(f Failure) json.Value {\nmatch f {\n")
+		let mut failOrder = []int{}
+		for si in sfSt..sfEn {
+			failOrder = failOrder.Append(si)
+		}
+		failOrder = slices.SortFunc(failOrder, func(lo int, hi int) int {
+			strings.Compare(st.FailVariants[lo], st.FailVariants[hi])
+		})
+		if sfEn == sfSt {
+			(*b).WriteString("case " + noFailure + ":\njson.Literal(\"false\")\n")
+		} else {
+			for si in failOrder {
+				let failSch = try FailureSchema(tp, ft, st, sid, st.FailTypeIDs[si])
+				(*b).WriteString("case " + st.FailVariants[si] + ":\njson.Literal(" + Lit(failSch) + ")\n")
+			}
 		}
 		(*b).WriteString("}\n}\n\n")
 
@@ -629,6 +659,33 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 
 		(*b).WriteString("// CallIsTheOperation: Call(r) calls r's operation once, with r's\n// arguments, and answers its value or failure as r's own Outcome.\nlaw CallIsTheOperation(r Request, g Given) {\nlet want = OutcomeOf(r, g)\nlet sent = sync.NewRef[[]Request]([]Request{})\nlet got = with context { " + capName + ": scripted(g, sent) } { Call(r) }\ngot == want && sent.Get() == []Request{r}\n}\n\n")
 		(*b).WriteString("// ClientIsCall: a direct Client and a CheckedClient over Call both\n// answer each call as the provider Call is bound to does.\nlaw ClientIsCall(r Request, g Given) {\nlet want = OutcomeOf(r, g)\nlet sent = sync.NewRef[[]Request]([]Request{})\nlet inner = scripted(g, sent)\nlet outer = NewClient(inner)\nlet got = with context { " + capName + ": outer } { Call(r) }\nlet sentChecked = sync.NewRef[[]Request]([]Request{})\nlet innerChecked = scripted(g, sentChecked)\nlet checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {\nwith context { " + capName + ": innerChecked } { Call(q) }\n})\nlet gotChecked = callChecked(checked, r) catch {\ncase rpc.Transport:\nreturn false\n}\ngot == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}\n}\n")
+		(*b).WriteString("// tagObject is v with \"_tag\": tag as its first member when v is an\n// object, else v. A record failure's wire form carries its tag, which is\n// the type's name, not the hub variant's.\nfunc tagObject(tag string, v json.Value) json.Value {\nmatch v {\ncase json.Object as o:\nlet mut members = []json.Member{json.Member{Key: \"_tag\", Value: json.Str{Value: tag}}}\nfor m in o.Members {\nmembers = members.Append(m)\n}\njson.Object{Members: members}\ncase json.Null, json.Boolean, json.Num, json.Str, json.Array:\nv\n}\n}\n\n")
+		(*b).WriteString("// fitsJSON reports whether v conforms to raw, a JSON schema; false\n// when raw is no schema.\nfunc fitsJSON(raw json.Value, v json.Value) bool {\nlet s = jsonschema.Of(raw) catch {\ncase _:\nreturn false\n}\njsonschema.Conforms(s, v)\n}\n\n")
+
+		(*b).WriteString("// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON\n// schema of its operation's reply when done, and to that of its failure\n// when rejected.\nlaw ReplyFitsItsSchema(r Request, g Given) {\nlet o = OutcomeOf(r, g)\nmatch o {\ncase Done as done:\nmatch done.Reply {\n")
+		for oi in opSt..opEn {
+			let on = ot.Name[oi]
+			if ot.ResultType[oi] != NoIndex() {
+				(*b).WriteString("case " + ReplyName(on) + " as reply:\nfitsJSON(ReplySchema(" + OpName(on) + "), json.Literal(rpc.Encode(reply.Value)))\n")
+			} else {
+				(*b).WriteString("case " + ReplyName(on) + ":\nfitsJSON(ReplySchema(" + OpName(on) + "), json.Null)\n")
+			}
+		}
+		(*b).WriteString("}\ncase Rejected as rejected:\nmatch rejected.Failure {\n")
+		if sfEn == sfSt {
+			(*b).WriteString("case " + noFailure + ":\ntrue\n")
+		} else {
+			for si in failOrder {
+				let variant = st.FailVariants[si]
+				let ftid = st.FailTypeIDs[si]
+				if tp.Kind[ftid] == TypeStruct {
+					(*b).WriteString("case " + variant + " as failure:\nfitsJSON(FailureSchema(rejected.Failure), tagObject(" + Lit(tp.TypeName[ftid]) + ", json.Literal(rpc.Encode(failure.E))))\n")
+				} else {
+					(*b).WriteString("case " + variant + " as failure:\nfitsJSON(FailureSchema(rejected.Failure), json.Literal(rpc.Encode(failure.E)))\n")
+				}
+			}
+		}
+		(*b).WriteString("}\n}\n}\n")
 
 		body = (*b).String()
 		let (nextSet, retry) = RestrictUsedImportSet(impSet, body, true)

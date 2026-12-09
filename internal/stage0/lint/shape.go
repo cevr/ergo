@@ -258,7 +258,8 @@ func (s *shaper) node(n syntax.Node) {
 		}
 		s.b.putByte(')')
 	case *syntax.ReturnStmt:
-		s.b.WriteString("(ReturnStmt")
+		s.b.WriteString("(ReturnStmt Fail=")
+		s.writeBool(x.Fail)
 		s.childExprs(x.Results)
 		s.b.putByte(')')
 	case *syntax.BranchStmt:
@@ -285,7 +286,8 @@ func (s *shaper) node(n syntax.Node) {
 		}
 		s.b.putByte(')')
 	case *syntax.TypeSwitchStmt:
-		s.b.WriteString("(TypeSwitchStmt")
+		s.b.WriteString("(TypeSwitchStmt From=")
+		s.b.WriteString(x.From)
 		for _, g := range x.Subjects {
 			s.child(g)
 		}

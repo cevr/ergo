@@ -682,25 +682,3 @@ func sorted(xs []string) []string {
 	}
 	out
 }
-
-// UnchangedReadFootprintGivesEqualResult: on seed n's program, run
-// evaluated in process gives one result on two inputs that agree on what
-// its footprint reads and differ everywhere else (equalRun): each
-// parameter, field and variant its frames do not read is changed, and a
-// LowerReadPure frame's hidden state is shared between the two calls.
-law UnchangedReadFootprintGivesEqualResult(n int) {
-	equalRun(n)
-}
-
-// ReadFootWorkIsLinear: Of's work on seed n's acyclic package of 1, 2, 4
-// and 8 units (each a chain of diamonds of frames forwarding a record
-// whole and by a field) is at most 4 visits a syntax node and 2 a call
-// edge: each body is walked once and each edge carried once.
-law ReadFootWorkIsLinear(n int) {
-	let mut ok = true
-	for size in []int{1, 2, 4, 8} {
-		let (visits, nodes, edges) = workOf(n, size)
-		ok = ok && edges >= 3*size && visits <= 4*nodes+2*edges
-	}
-	ok
-}

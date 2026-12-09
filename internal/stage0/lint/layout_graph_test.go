@@ -52,13 +52,14 @@ func graphConf(t *testing.T, layers []string) *lint.Configuration {
 // of the test build's constructors (a row-free NewBox and a helper):
 // test code, so no finding, unless the package's code uses the helper.
 // Also no finding: an import of
-// both, a domain package that also implements store's type, or the
+// both, a domain package that also implements store's type, an import of
+// fake, which implements store's type only in a file of tests, or the
 // implementation imported by a file of tests. A test-only package cycle
 // cannot be planted: the loader refuses every import cycle (S108).
 // Mutants: gl-layer-order, gl-entry, gl-reexport-imported,
 // gl-file-reach, gl-fix-qualifier, gl-fix-import, gl-drop-once,
 // gl-domain-only, gl-own-optype, gl-testfile, gl-ctor-file,
-// gl-ctor-file-used.
+// gl-ctor-file-used, gl-impl-in-test-file.
 func TestGraphLayoutAgreesWithReference(t *testing.T) {
 	for _, seed := range propertySeeds(10) {
 		r := rand.New(rand.NewPCG(seed, 0x6a1))
@@ -71,6 +72,10 @@ func TestGraphLayoutAgreesWithReference(t *testing.T) {
 			// both declares an operation type and implements store's: a
 			// domain package, which a domain package may import.
 			"both/both.ergo": {lines: strings.Split("import app/store\n\n// Counter counts.\ntype Counter {\n\tCount() int,\n}\n\n// Plain is a Store of one count.\ntype Plain { N int } implements store.Store\n\nfunc Get(p Plain) int { p.N }", "\n")},
+			// fake implements store's type only in a file of tests: no
+			// implementation, which a domain package may import.
+			"fake/fake.ergo":      {lines: []string{"func One() int { 1 }"}},
+			"fake/fake_test.ergo": {lines: strings.Split("import app/store\n\n// Stub is a Store for the test.\ntype Stub { N int } implements store.Store\n\nfunc Get(s Stub) int { s.N }\n\ntest StubHolds {\n\tassert Stub{N: 1}.Get() == 1\n}", "\n")},
 		}
 		n := 1 + r.IntN(4)
 		order := r.Perm(n) // order[i] is p_i's place in the layering, from the top
@@ -109,6 +114,10 @@ func TestGraphLayoutAgreesWithReference(t *testing.T) {
 			if r.IntN(3) == 0 {
 				f.add("import app/both", "")
 				deps = append(deps, "both.Plain{N: 3}.N")
+			}
+			if r.IntN(3) == 0 {
+				f.add("import app/fake", "")
+				deps = append(deps, "fake.One()")
 			}
 			if r.IntN(3) == 0 {
 				// A file of tests may choose an implementation.

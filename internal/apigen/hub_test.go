@@ -82,7 +82,7 @@ func hubAgrees(t *testing.T, seed uint64) {
 	if err != nil {
 		t.Fatalf("seed %d: evaluate: %v\n%s", seed, err, replay)
 	}
-	for _, law := range []string{"law CallIsTheOperation", "law ClientIsCall"} {
+	for _, law := range []string{"law CallIsTheOperation", "law ClientIsCall", "law ReplyFitsItsSchema"} {
 		found := false
 		for _, res := range rep.Results {
 			if res.Name != law {
@@ -102,6 +102,118 @@ func hubAgrees(t *testing.T, seed uint64) {
 		}
 	}
 }
+
+// TestApiHubSchemasFit proves the negative side of ReplySchema and
+// FailureSchema, which ReplyFitsItsSchema alone cannot: an empty reply
+// schema ("{}") or a failure schema without its "_tag":{"const":...}
+// admits extra keys, so the law still passes while the schema is wrong.
+// Its probe refuses a wrong-kind reply (killing gen-hub-reply-schema-empty),
+// an untagged failure object (killing gen-hub-reply-failure-untagged) and a
+// failure carrying the hub variant name as its tag instead of the type name
+// (killing gen-hub-reply-failure-variant-tag). It runs in process.
+func TestApiHubSchemasFit(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "ergo.mod"), "module fit\n")
+	writeFile(t, filepath.Join(dir, "svc", "svc.ergo"), strings.Join([]string{
+		"// Rejected collides with the hub's own Rejected variant: its hub",
+		"// variant is RejectedFailure, its wire _tag stays \"Rejected\".",
+		"type Rejected { Code int }",
+		"",
+		"// Bad is a failure with no name collision.",
+		"type Bad { Why string }",
+		"",
+		"// Svc is the contract under test.",
+		"type Svc {",
+		"\tPing() string,",
+		"\tReset(),",
+		"\tDo(n int) int fails Rejected | Bad,",
+		"}",
+		"",
+	}, "\n"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "svc"))
+	if err != nil || a.Root().Package == nil || len(a.Diagnostics) > 0 {
+		t.Fatalf("the contract does not check: %v %v", err, a.Diagnostics)
+	}
+	out, err := apigen.Generate(a.Root().Package, "fit/svc", "Svc")
+	if err != nil {
+		t.Fatalf("ergo gen api: %v", err)
+	}
+	for name, text := range out.Files {
+		writeFile(t, filepath.Join(dir, "svc", out.Dir, name), text)
+	}
+	writeFile(t, filepath.Join(dir, "svc", out.Dir, "schemas_test.ergo"), schemasProbe)
+	hub, err := stage0front.CheckDir(filepath.Join(dir, "svc", out.Dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hub.Diagnostics) > 0 {
+		t.Fatalf("hub with the schema probe does not check: %v", hub.Diagnostics)
+	}
+	b := eval.DefaultBudget()
+	b.Seed = 1
+	rep, err := hub.Evaluate(b)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	for _, law := range []string{"law ReplySchemaRefusesWrongKind", "law FailureSchemaCarriesTheTypeTagNotTheVariant"} {
+		found := false
+		for _, res := range rep.Results {
+			if res.Name == law {
+				found = true
+				if res.Status != eval.Passed {
+					t.Errorf("%s: %s: %s", law, res.Status, res.Reason)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("missing %s", law)
+		}
+	}
+}
+
+// schemasProbe runs in the generated hub's package and refuses the JSON
+// shapes a wrong ReplySchema or FailureSchema would admit. The JSON
+// instances are plain strings, so the probe needs no value generation.
+const schemasProbe = `import json
+import jsonschema
+import fit/svc
+
+func fits(raw json.Value, instance string) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, json.Literal(instance))
+}
+
+// ReplySchemaRefusesWrongKind: each reply schema names its JSON kind, so a
+// value of another kind does not conform.
+law ReplySchemaRefusesWrongKind() {
+	fits(ReplySchema(PingOp), "\"ok\"") &&
+		!fits(ReplySchema(PingOp), "null") &&
+		!fits(ReplySchema(PingOp), "{}") &&
+		fits(ReplySchema(ResetOp), "null") &&
+		!fits(ReplySchema(ResetOp), "\"x\"") &&
+		!fits(ReplySchema(ResetOp), "{}") &&
+		fits(ReplySchema(DoOp), "7") &&
+		!fits(ReplySchema(DoOp), "null") &&
+		!fits(ReplySchema(DoOp), "\"7\"")
+}
+
+// FailureSchemaCarriesTheTypeTagNotTheVariant: a failure's wire object
+// names its type as "_tag", not its hub variant, and never goes untagged.
+law FailureSchemaCarriesTheTypeTagNotTheVariant() {
+	let rej = FailureSchema(RejectedFailure{E: svc.Rejected{Code: 7}})
+	let bad = FailureSchema(Bad{E: svc.Bad{Why: "full"}})
+	fits(rej, "{\"_tag\":\"Rejected\",\"code\":7}") &&
+		!fits(rej, "{\"code\":7}") &&
+		!fits(rej, "{\"_tag\":\"RejectedFailure\",\"code\":7}") &&
+		!fits(rej, "{\"_tag\":\"Bad\",\"code\":7}") &&
+		fits(bad, "{\"_tag\":\"Bad\",\"why\":\"full\"}") &&
+		!fits(bad, "{\"why\":\"full\"}") &&
+		!fits(bad, "{\"_tag\":\"Rejected\",\"why\":\"full\"}")
+}
+`
 
 // TestApiRefusesTwoFailuresOfOneName is AF0's diagnostic row: two failure
 // types of one name (run.Closed and board.Closed) would be one Failure
@@ -294,8 +406,11 @@ func contractSource(r *rand.Rand, seed uint64) string {
 	for k := 0; k < 3; k++ {
 		decls = append(decls, fmt.Sprintf("type Bad%d { %s }", k, fields(r.IntN(3), basic)))
 	}
+	// Rejected collides with the hub's own Rejected variant: its hub
+	// variant is RejectedFailure while its wire _tag stays "Rejected".
+	decls = append(decls, fmt.Sprintf("type Rejected { %s }", fields(r.IntN(2), basic)))
 	b.WriteString(strings.Join(decls, "\n") + "\n\ntype Svc {\n")
-	b.WriteString("\tPair(key string, label string) string fails Bad0,\n")
+	b.WriteString("\tPair(key string, label string) string fails Bad0 | Rejected,\n")
 	for k := 1 + r.IntN(3); k > 0; k-- {
 		names := append([]string{}, paramNames...)
 		r.Shuffle(len(names), func(i, j int) { names[i], names[j] = names[j], names[i] })

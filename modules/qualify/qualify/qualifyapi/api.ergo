@@ -1,4 +1,5 @@
 import json
+import jsonschema
 import rpc
 import scope
 import sync
@@ -52,6 +53,27 @@ func Schema(op Op) json.Value {
 	match op {
 	case QualifyOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"contract\":{\"type\":\"string\"},\"address\":{\"type\":\"string\"}},\"required\":[\"contract\",\"address\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case QualifyOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"contract\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"},\"laws\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"law\":{\"type\":\"string\"},\"outcome\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Held\"},\"cases\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"cases\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"case\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"name\",\"text\"],\"description\":\"Value is one drawn value of a case: the law parameter's name and its text.\"}},\"reason\":{\"type\":\"string\"},\"seed\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"case\",\"reason\",\"seed\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotRunnable\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"]}],\"description\":\"Outcome is what one law came to against the provider: Held over Cases cases; Failed, with the smallest failing case the shrink found, why the provider broke the law there, and the seed that replays it; or NotRunnable, no case could run (the provider did not answer), and why.\"}},\"required\":[\"law\",\"outcome\"],\"description\":\"Verdict is one law and its outcome.\"}},\"facts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"name\",\"value\"],\"description\":\"Fact is a measured fact about the provider a contract's laws rely on, such as whether a conditional put is honoured: its name and what was measured.\"}}},\"required\":[\"contract\",\"provider\",\"laws\",\"facts\"],\"description\":\"Report is a qualification: the contract, the provider's address, a verdict per law in the contract's order, and the facts.\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case Unknown:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unknown\"},\"contract\":{\"type\":\"string\"},\"address\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"contract\",\"address\",\"reason\"],\"description\":\"Unknown is a contract or an address the binary opens no provider for.\"}")
+	case Unqualified:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unqualified\"},\"report\":{\"type\":\"object\",\"properties\":{\"contract\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"},\"laws\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"law\":{\"type\":\"string\"},\"outcome\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Held\"},\"cases\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"cases\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"case\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"name\",\"text\"],\"description\":\"Value is one drawn value of a case: the law parameter's name and its text.\"}},\"reason\":{\"type\":\"string\"},\"seed\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"case\",\"reason\",\"seed\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotRunnable\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"reason\"]}],\"description\":\"Outcome is what one law came to against the provider: Held over Cases cases; Failed, with the smallest failing case the shrink found, why the provider broke the law there, and the seed that replays it; or NotRunnable, no case could run (the provider did not answer), and why.\"}},\"required\":[\"law\",\"outcome\"],\"description\":\"Verdict is one law and its outcome.\"}},\"facts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"name\",\"value\"],\"description\":\"Fact is a measured fact about the provider a contract's laws rely on, such as whether a conditional put is honoured: its name and what was measured.\"}}},\"required\":[\"contract\",\"provider\",\"laws\",\"facts\"],\"description\":\"Report is a qualification: the contract, the provider's address, a verdict per law in the contract's order, and the facts.\"}},\"required\":[\"_tag\",\"report\"],\"description\":\"Unqualified is a provider that did not hold every law: the whole report, so a failed qualification still answers every law.\"}")
 	}
 }
 
@@ -210,4 +232,45 @@ law ClientIsCall(r Request, g Given) {
 		return false
 	}
 	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case QualifyReply as reply:
+			fitsJSON(ReplySchema(QualifyOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unknown as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unknown", json.Literal(rpc.Encode(failure.E))))
+		case Unqualified as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unqualified", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
 }
