@@ -10,8 +10,12 @@ import strings
 // provider-parameterized templates: same-package and cross-package type claims
 // as well as function claims lower and emit via LawAtProvider with no
 // "type: Self with no provider bound" or "call: unresolved" refusals,
-// unimplemented operation-type laws land in Uninstantiated, and needs-capability
-// member laws are not multiplied across providers.
+// unimplemented operation-type laws land in Uninstantiated, and a
+// needs-capability member law lowers and emits once with its owner capability as
+// a hidden parameter (no refusal), not as one copy per provider. The native
+// law runner does not run such a law yet (selflaws.ergo, isEligibleMemberLaw);
+// when it does, it calls that one function once per loaded provider with that
+// provider's value.
 law MemberLawScoreLowersAtLoadedProvider(crossPkg bool) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m/ops") catch { case fs.Denied | fs.Failed: return false }
@@ -80,6 +84,6 @@ law MemberLawScoreLowersAtLoadedProvider(crossPkg bool) {
 				needRefs = needRefs + 1
 			}
 		}
-		g.InstLowered >= 3 && s.InstLowered >= 3 && s.InstEmitted >= 3 && needRefs == 1 && s.Refusals.Len() == 1
+		g.Lowered == g.Total && g.InstLowered == 3 && s.Lowered == s.Total && s.InstLowered == 3 && s.InstEmitted == 3 && needRefs == 0 && s.Refusals.Len() == 0
 	}
 }
