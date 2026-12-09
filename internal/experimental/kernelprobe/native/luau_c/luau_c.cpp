@@ -449,6 +449,8 @@ bool lua_to_json(lua_State* L, int idx, JsonVal& out, std::set<const void*>& see
 
 bool lua_to_json_strict(lua_State* L, int idx, JsonVal& out, std::set<const void*>& seen, int depth, std::string& why) {
     if (depth > 128) { why = "nesting deeper than 128"; return false; }
+    // A level's lua_next keeps a key and a value on the stack while it descends.
+    luaL_checkstack(L, 4, "json.encode: the stack cannot grow");
     idx = lua_absindex(L, idx);
     int t = lua_type(L, idx);
     switch (t) {
@@ -683,6 +685,9 @@ struct JsonDecodeParser {
         lua_pushnumber(L, v);
     }
     void parse_value(int depth) {
+        // Each level keeps a table and a key on the stack below its value: a C
+        // function owns only LUA_MINSTACK slots unless it asks for more.
+        luaL_checkstack(L, 4, "json.decode: the stack cannot grow");
         skip_ws();
         if (pos >= len) fail("unexpected end of text");
         char c = s[pos];
