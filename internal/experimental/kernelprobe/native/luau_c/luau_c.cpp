@@ -425,6 +425,364 @@ bool lua_to_json(lua_State* L, int idx, JsonVal& out, std::set<const void*>& see
     }
 }
 
+// ---------------------------------------------------------------------------
+// The json global every cell has: decode and encode, written here against
+// the Luau C API. Neither function makes a host call or reads a clock.
+//
+// json.decode(text) gives the Luau value of one JSON text: object -> table
+// with string keys, array -> table with keys 1..n, string, number,
+// boolean; JSON null -> nil, so a null array element leaves a hole in the
+// table and a null object member is absent. Text that is not one JSON
+// value raises a Luau error naming the (0-based) byte offset where parsing
+// stopped. Nesting deeper than 128 raises an error, never a crash.
+//
+// json.encode(value) gives deterministic JSON text: object keys in byte
+// order (JsonVal's std::map order, never table order), a table whose keys
+// are exactly 1..n as an array, the empty table as {}, an integral number
+// with no fraction. NaN, an infinity, a function, a thread, userdata, a
+// table with mixed or non-string keys, or a cycle raises an error naming
+// what was refused. This strict encoder is separate from lua_to_json
+// above, which still serves the frames and tool arguments unchanged: that
+// one spells a numeric key as a string, an empty table as [], and NaN as
+// null, none of which a cell's json.encode may do.
+// ---------------------------------------------------------------------------
+
+bool lua_to_json_strict(lua_State* L, int idx, JsonVal& out, std::set<const void*>& seen, int depth, std::string& why) {
+    if (depth > 128) { why = "nesting deeper than 128"; return false; }
+    idx = lua_absindex(L, idx);
+    int t = lua_type(L, idx);
+    switch (t) {
+        case LUA_TNIL:
+            out = JsonVal::make_null();
+            return true;
+        case LUA_TBOOLEAN:
+            out = JsonVal::make_bool(lua_toboolean(L, idx) != 0);
+            return true;
+        case LUA_TNUMBER: {
+            double v = lua_tonumber(L, idx);
+            if (std::isnan(v)) { why = "NaN is not a JSON number"; return false; }
+            if (std::isinf(v)) { why = "an infinity is not a JSON number"; return false; }
+            out = JsonVal::make_num(v);
+            return true;
+        }
+        case LUA_TSTRING: {
+            size_t len = 0;
+            const char* s = lua_tolstring(L, idx, &len);
+            out = JsonVal::make_str(std::string(s, len));
+            return true;
+        }
+        case LUA_TTABLE: {
+            const void* ptr = lua_topointer(L, idx);
+            if (seen.count(ptr)) { why = "a cycle through its tables"; return false; }
+            seen.insert(ptr);
+            int count = 0;
+            int max_idx = 0;
+            bool all_int = true;
+            bool all_str = true;
+            std::string bad_key_type;
+            lua_pushnil(L);
+            while (lua_next(L, idx) != 0) {
+                int kt = lua_type(L, -2);
+                if (kt == LUA_TSTRING) {
+                    all_int = false;
+                } else if (kt == LUA_TNUMBER) {
+                    all_str = false;
+                    double k = lua_tonumber(L, -2);
+                    double intp = 0;
+                    if (std::modf(k, &intp) == 0.0 && k >= 1 && k <= 1e7) {
+                        int ik = static_cast<int>(k);
+                        if (ik > max_idx) max_idx = ik;
+                    } else {
+                        all_int = false;
+                    }
+                } else {
+                    bad_key_type = luaL_typename(L, -2);
+                    all_int = false;
+                    all_str = false;
+                }
+                ++count;
+                lua_pop(L, 1);
+            }
+            if (!bad_key_type.empty()) {
+                why = "a " + bad_key_type + " key, not a string";
+                seen.erase(ptr);
+                return false;
+            }
+            if (count == 0) {
+                out = JsonVal::make_obj();
+                seen.erase(ptr);
+                return true;
+            }
+            if (all_int && max_idx == count) {
+                out = JsonVal::make_arr();
+                out.arr.resize(count);
+                for (int i = 1; i <= count; ++i) {
+                    lua_rawgeti(L, idx, i);
+                    JsonVal elem;
+                    if (!lua_to_json_strict(L, -1, elem, seen, depth + 1, why)) {
+                        lua_pop(L, 1);
+                        seen.erase(ptr);
+                        return false;
+                    }
+                    lua_pop(L, 1);
+                    out.arr[i - 1] = std::move(elem);
+                }
+                seen.erase(ptr);
+                return true;
+            }
+            if (!all_str) {
+                why = all_int ? "a table whose numeric keys are not exactly 1..n" : "a table with mixed keys";
+                seen.erase(ptr);
+                return false;
+            }
+            out = JsonVal::make_obj();
+            lua_pushnil(L);
+            while (lua_next(L, idx) != 0) {
+                size_t len = 0;
+                const char* ks = lua_tolstring(L, -2, &len);
+                std::string k(ks, len);
+                JsonVal val;
+                if (!lua_to_json_strict(L, -1, val, seen, depth + 1, why)) {
+                    lua_pop(L, 2);
+                    seen.erase(ptr);
+                    return false;
+                }
+                out.obj[std::move(k)] = std::move(val);
+                lua_pop(L, 1);
+            }
+            seen.erase(ptr);
+            return true;
+        }
+        default:
+            why = std::string("a ") + luaL_typename(L, idx) + ", not a JSON value";
+            return false;
+    }
+}
+
+int l_json_encode(lua_State* L) {
+    if (lua_gettop(L) < 1) luaL_error(L, "json.encode: expected a value, got none");
+    JsonVal v;
+    std::set<const void*> seen;
+    std::string why;
+    if (!lua_to_json_strict(L, 1, v, seen, 0, why)) {
+        luaL_error(L, "json.encode: refused %s", why.c_str());
+    }
+    std::string text = dump_json(v);
+    lua_pushlstring(L, text.data(), text.size());
+    return 1;
+}
+
+struct JsonDecodeParser {
+    lua_State* L;
+    const char* s;
+    size_t len;
+    size_t pos = 0;
+
+    [[noreturn]] void fail(const char* what) {
+        luaL_error(L, "json.decode: invalid JSON at byte offset %zu: %s", pos, what);
+    }
+    void skip_ws() {
+        while (pos < len && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n' || s[pos] == '\r')) ++pos;
+    }
+    static void utf8_encode(std::string& out, unsigned int cp) {
+        if (cp < 0x80) out.push_back(static_cast<char>(cp));
+        else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp < 0x10000) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+    unsigned int hex4() {
+        if (pos + 4 > len) fail("a \\u escape needs four hex digits");
+        unsigned int cp = 0;
+        for (int i = 0; i < 4; ++i) {
+            char h = s[pos++];
+            cp <<= 4;
+            if (h >= '0' && h <= '9') cp |= static_cast<unsigned int>(h - '0');
+            else if (h >= 'a' && h <= 'f') cp |= static_cast<unsigned int>(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned int>(h - 'A' + 10);
+            else fail("a \\u escape needs hex digits");
+        }
+        return cp;
+    }
+    void parse_string_raw(std::string& out) {
+        // s[pos] == '"' on entry; leaves pos past the closing quote.
+        ++pos;
+        out.clear();
+        while (true) {
+            if (pos >= len) fail("an unterminated string");
+            unsigned char c = static_cast<unsigned char>(s[pos++]);
+            if (c == '"') return;
+            if (c < 0x20) fail("a control character in a string");
+            if (c != '\\') { out.push_back(static_cast<char>(c)); continue; }
+            if (pos >= len) fail("an unterminated escape in a string");
+            char e = s[pos++];
+            switch (e) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'b': out.push_back('\b'); break;
+                case 'f': out.push_back('\f'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                case 'u': {
+                    unsigned int cp = hex4();
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        if (pos + 2 > len || s[pos] != '\\' || s[pos + 1] != 'u') fail("a lone high surrogate in a string");
+                        pos += 2;
+                        unsigned int lo = hex4();
+                        if (lo < 0xDC00 || lo > 0xDFFF) fail("a high surrogate not followed by a low surrogate");
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        fail("a lone low surrogate in a string");
+                    }
+                    utf8_encode(out, cp);
+                    break;
+                }
+                default: fail("an unknown escape in a string");
+            }
+        }
+    }
+    void parse_literal(const char* lit) {
+        size_t n = std::strlen(lit);
+        if (pos + n > len || std::strncmp(s + pos, lit, n) != 0) fail("an invalid literal");
+        pos += n;
+    }
+    void parse_number() {
+        size_t start = pos;
+        if (s[pos] == '-') ++pos;
+        if (pos >= len) fail("a number with no digits");
+        if (s[pos] == '0') {
+            ++pos;
+        } else if (s[pos] >= '1' && s[pos] <= '9') {
+            while (pos < len && s[pos] >= '0' && s[pos] <= '9') ++pos;
+        } else {
+            fail("a number with no digits");
+        }
+        if (pos < len && s[pos] == '.') {
+            ++pos;
+            if (pos >= len || s[pos] < '0' || s[pos] > '9') fail("a fraction with no digits");
+            while (pos < len && s[pos] >= '0' && s[pos] <= '9') ++pos;
+        }
+        if (pos < len && (s[pos] == 'e' || s[pos] == 'E')) {
+            ++pos;
+            if (pos < len && (s[pos] == '+' || s[pos] == '-')) ++pos;
+            if (pos >= len || s[pos] < '0' || s[pos] > '9') fail("an exponent with no digits");
+            while (pos < len && s[pos] >= '0' && s[pos] <= '9') ++pos;
+        }
+        double v = std::strtod(std::string(s + start, pos - start).c_str(), nullptr);
+        lua_pushnumber(L, v);
+    }
+    void parse_value(int depth) {
+        skip_ws();
+        if (pos >= len) fail("unexpected end of text");
+        char c = s[pos];
+        if (c == 'n') { parse_literal("null"); lua_pushnil(L); return; }
+        if (c == 't') { parse_literal("true"); lua_pushboolean(L, 1); return; }
+        if (c == 'f') { parse_literal("false"); lua_pushboolean(L, 0); return; }
+        if (c == '"') {
+            std::string out;
+            parse_string_raw(out);
+            lua_pushlstring(L, out.data(), out.size());
+            return;
+        }
+        if (c == '-' || (c >= '0' && c <= '9')) { parse_number(); return; }
+        if (c == '[') {
+            if (depth > 128) fail("nesting deeper than 128");
+            ++pos;
+            lua_createtable(L, 0, 0);
+            skip_ws();
+            if (pos < len && s[pos] == ']') { ++pos; return; }
+            int i = 1;
+            while (true) {
+                parse_value(depth + 1);
+                lua_rawseti(L, -2, i++);
+                skip_ws();
+                if (pos >= len) fail("an unterminated array");
+                if (s[pos] == ']') { ++pos; return; }
+                if (s[pos] != ',') fail("expected ',' or ']' in an array");
+                ++pos;
+            }
+        }
+        if (c == '{') {
+            if (depth > 128) fail("nesting deeper than 128");
+            ++pos;
+            lua_createtable(L, 0, 0);
+            skip_ws();
+            if (pos < len && s[pos] == '}') { ++pos; return; }
+            while (true) {
+                skip_ws();
+                if (pos >= len || s[pos] != '"') fail("expected a string key in an object");
+                std::string key;
+                parse_string_raw(key);
+                lua_pushlstring(L, key.data(), key.size());
+                skip_ws();
+                if (pos >= len || s[pos] != ':') fail("expected ':' after an object key");
+                ++pos;
+                parse_value(depth + 1);
+                lua_rawset(L, -3);
+                skip_ws();
+                if (pos >= len) fail("an unterminated object");
+                if (s[pos] == '}') { ++pos; return; }
+                if (s[pos] != ',') fail("expected ',' or '}' in an object");
+                ++pos;
+            }
+        }
+        fail("unexpected character");
+    }
+};
+
+int l_json_decode(lua_State* L) {
+    if (lua_type(L, 1) != LUA_TSTRING) {
+        luaL_error(L, "json.decode: expected a string, got %s", luaL_typename(L, 1));
+    }
+    size_t len = 0;
+    const char* s = lua_tolstring(L, 1, &len);
+    JsonDecodeParser p{L, s, len, 0};
+    p.parse_value(0);
+    p.skip_ws();
+    if (p.pos != p.len) p.fail("text after the JSON value");
+    return 1;
+}
+
+int l_json_readonly(lua_State* L) {
+    const char* key = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "?";
+    luaL_error(L, "json is read-only: cannot set field %s", key ? key : "?");
+    return 0;
+}
+
+// register_json pushes the protected json table: an empty proxy whose
+// reads fall through to the real table and whose every write is refused,
+// with its metatable locked, so a cell cannot replace json or its fields.
+// (A cell with rawset could still write the proxy; the seal covers the
+// ordinary assignment, which is what overwrites it by accident.)
+void register_json(lua_State* L) {
+    lua_newtable(L); // proxy
+    lua_newtable(L); // real
+    lua_pushcfunction(L, l_json_decode, "decode");
+    lua_setfield(L, -2, "decode");
+    lua_pushcfunction(L, l_json_encode, "encode");
+    lua_setfield(L, -2, "encode");
+    lua_newtable(L); // metatable: proxy, real, metatable
+    lua_pushvalue(L, -2);
+    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_json_readonly, "__newindex");
+    lua_setfield(L, -2, "__newindex");
+    lua_pushstring(L, "json is read-only");
+    lua_setfield(L, -2, "__metatable");
+    lua_remove(L, -2); // proxy, metatable (real lives in __index)
+    lua_setmetatable(L, -2);
+}
+
 struct ActiveEval {
     std::atomic<bool> cut_requested{false};
     std::atomic<bool> cut_started{false};
@@ -713,6 +1071,11 @@ void setup_env(lua_State* L, kp_engine* engine, std::set<std::string>& baseline_
         }
         std::free(bc);
     }
+
+    // The json global every cell has, registered before the sandbox seals
+    // the globals so a cell cannot replace it.
+    register_json(L);
+    lua_setglobal(L, "json");
 
     luaL_sandbox(L);
 
@@ -1128,6 +1491,12 @@ int l_session_print(lua_State* L) {
 // l_global_newindex stores a global the cells write and names it as a binding
 // of the cell that wrote it (upvalue 1: the session's global store).
 int l_global_newindex(lua_State* L) {
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        const char* key = lua_tostring(L, 2);
+        if (key && std::strcmp(key, "json") == 0) {
+            luaL_error(L, "json is read-only: the json global cannot be replaced");
+        }
+    }
     kp_session* s = session_of(L);
     lua_pushvalue(L, 2);
     lua_pushvalue(L, 3);
@@ -1460,6 +1829,10 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     lua_setfield(S, -2, "__newindex");
     lua_setmetatable(S, -2);
     lua_replace(S, LUA_GLOBALSINDEX);
+    // The json global lives in the store behind the cells' globals, so a
+    // cell's write to it goes through l_global_newindex, which refuses it.
+    register_json(S);
+    lua_setfield(S, -2, "json");
     lua_pop(S, 1);
     lua_setsafeenv(S, LUA_GLOBALSINDEX, false);
     return s;
