@@ -28,6 +28,19 @@
       }
     },
     {
+      "name": "selfhost-toolchain-sumdb-verify-unheeded",
+      "origin": "selfhost-toolchain-runtime",
+      "file": "compiler/toolchain/sumdb.ergo",
+      "decl": "VerifyNote",
+      "from": "\t\t\tif ed25519.Verify(pub, text.Bytes(), sig[4:68]) {",
+      "to": "\t\t\tif ed25519.Verify(pub, text.Bytes(), sig[4:68]) || true {",
+      "rule": "A signed tree head is accepted only when ed25519.Verify says its signature is valid.",
+      "killers": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"],
+      "anchor": {
+        "tests": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"]
+      }
+    },
+    {
       "name": "selfhost-toolchain-irc-key-drops-unknown-env",
       "origin": "selfhost-toolchain-runtime",
       "file": "compiler/toolchain/irc.ergo",

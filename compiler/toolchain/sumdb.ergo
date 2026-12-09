@@ -388,6 +388,50 @@ test TestSumDBVerifyNoteAndProveRecord {
 	}
 	assert rfcVerified && !badSigVerified
 
+	// VerifyNote heeds Verify: a note this key signs verifies, and the
+	// same note with one signature bit flipped is refused.
+	let seed1 = hex.Decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") catch {
+	case hex.Malformed:
+		assert false
+		""
+	}
+	let privateKeyOf = func(b []byte) option.Option[ed25519.PrivateKey] {
+		let key = ed25519.NewKeyFromSeed(b) catch {
+		case ed25519.BadKeyLength:
+			return option.None
+		}
+		option.Some[ed25519.PrivateKey]{Value: key}
+	}
+	match privateKeyOf(seed1.Bytes()) {
+	case option.Some{Value: priv}:
+		let pubBytes = rfcPub.Bytes()
+		let mut keyBody = []byte{uint8(1)}
+		keyBody = keyBody.AppendBytes(pubBytes)
+		let hashVal = computeKeyHash("testdb.org", keyBody)
+		let mut sigInput = []byte{byte((hashVal >> uint32(24)) & uint32(0xff)), byte((hashVal >> uint32(16)) & uint32(0xff)), byte((hashVal >> uint32(8)) & uint32(0xff)), byte(hashVal & uint32(0xff))}
+		let noteText = "go.sum database tree\n10\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+		sigInput = sigInput.AppendBytes(ed25519.Sign(priv, noteText.Bytes()))
+		let db2 = SumDB{Name: "testdb.org", Hash: hashVal, Key: pubBytes, URL: "", Height: 0}
+		let signedNote = noteText + "\ntestdb.org " + base64.Encode(base64.StdEncoding, sigInput.Text()) + "\n"
+		let got = VerifyNote(db2, signedNote) catch {
+		case ToolchainError:
+			assert false
+			""
+		}
+		assert got == noteText
+		let mut badSigInput = slices.Clone(sigInput)
+		badSigInput[10] = badSigInput[10] ^ uint8(1)
+		let badNote = noteText + "\ntestdb.org " + base64.Encode(base64.StdEncoding, badSigInput.Text()) + "\n"
+		let mut rejected = false
+		VerifyNote(db2, badNote) catch {
+		case ToolchainError:
+			rejected = true
+		}
+		assert rejected
+	case option.None:
+		assert false
+	}
+
 	assert TilePath(8, 0, uint64(1234567), 256) == "tile/8/0/x001/x234/567"
 	assert TilePath(8, 0, uint64(5), 7) == "tile/8/0/005.p/7"
 
