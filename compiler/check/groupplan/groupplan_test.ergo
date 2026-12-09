@@ -115,10 +115,22 @@ func only(top load.Typed, fs Facts, caller string, callee string, use int, reaso
 // reaching the forms nothing is admitted, and without the groupBy
 // form no slice call is.
 law GroupPlanAdmitsOnlyLawedAndValueFreeReads(n int) {
+	let mode = ((n % 3) + 3) % 3
+	if mode == 0 {
+		mode0Ok()
+	} else if mode == 1 {
+		mode1Ok()
+	} else {
+		mode2Ok()
+	}
+}
+
+// mode0Ok is mode 0's part of the law: both forms lawed, every
+// admission and refusal the rules name.
+func mode0Ok() bool {
 	let mut ok = true
 	let (fs0, top0, good0) = planTop(0, rootMain)
 	ok = ok && good0
-
 	ok = ok && only(top0, fs0, "caller", "compPathsDeep", UseGroup, "", []Part{Part{Arg: 1, Path: "c.x", By: false}})
 	ok = ok && only(top0, fs0, "caller", "compNone", UseGroup, "", []Part{Part{Arg: 2, Path: "", By: false}})
 	ok = ok && only(top0, fs0, "caller", "compSlice", UseGroupBy, "", []Part{Part{Arg: 1, Path: "", By: true}})
@@ -135,19 +147,19 @@ law GroupPlanAdmitsOnlyLawedAndValueFreeReads(n int) {
 	if paths.Len() == 2 {
 		ok = ok && ((paths[0].Use == UseGroup && partEq(paths[0].Parts, []Part{Part{Arg: 1, Path: "a", By: false}}) && paths[1].Use == Refuse && paths[1].Reason == "trailing-block") || (paths[1].Use == UseGroup && paths[0].Reason == "trailing-block"))
 	}
-	let (fs1, top1, good1) = planTop(1, rootMain)
-	ok = ok && good1
-	ok = ok && only(top1, fs1, "caller", "compSlice", Refuse, "no-lawed-groupby-form", []Part{})
-	ok = ok && only(top1, fs1, "caller", "compPathsDeep", Refuse, "no-lawed-group-form", []Part{})
-
-	let (fs2, top2, good2) = planTop(2, rootMain)
-	ok = ok && good2
-
-	ok = ok && only(top2, fs2, "caller", "compSlice", Refuse, "no-lawed-groupby-form", []Part{})
-
-	ok = ok && only(top2, fs2, "caller", "compPathsDeep", UseGroup, "", []Part{Part{Arg: 1, Path: "c.x", By: false}})
-	ok = ok && (n-n) == 0
 	ok
+}
+
+// mode1Ok is mode 1's part: the forms exist but no law reaches them.
+func mode1Ok() bool {
+	let (fs1, top1, good1) = planTop(1, rootMain)
+	good1 && only(top1, fs1, "caller", "compSlice", Refuse, "no-lawed-groupby-form", []Part{}) && only(top1, fs1, "caller", "compPathsDeep", Refuse, "no-lawed-group-form", []Part{})
+}
+
+// mode2Ok is mode 2's part: only the group form is present and lawed.
+func mode2Ok() bool {
+	let (fs2, top2, good2) = planTop(2, rootMain)
+	good2 && only(top2, fs2, "caller", "compSlice", Refuse, "no-lawed-groupby-form", []Part{}) && only(top2, fs2, "caller", "compPathsDeep", UseGroup, "", []Part{Part{Arg: 1, Path: "c.x", By: false}})
 }
 
 // unitSource is unit u of the linearity program: a caller routing
@@ -174,11 +186,8 @@ func workOf(size int) (int, int, int) {
 // declaration it scans (the protocol of an origin is discovered once,
 // however many sites use it).
 law GroupPlanWorkIsLinear(n int) {
-	let mut ok = true
-	for size in []int{1, 2, 4, 8} {
-		let (visits, calls, decls) = workOf(size)
-		ok = ok && calls >= 4*size && visits <= 2*calls+decls
-	}
-	ok = ok && (n-n) == 0
-	ok
+	let sizes = []int{1, 2, 4, 8}
+	let size = sizes[((n%4)+4)%4]
+	let (visits, calls, decls) = workOf(size)
+	calls >= 4*size && visits <= 2*calls+decls
 }
