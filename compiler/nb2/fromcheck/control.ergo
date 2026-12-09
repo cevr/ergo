@@ -1816,7 +1816,11 @@ func bindName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int) fails Refuse
 	}
 }
 
-func lowerMemProg(src string) mir.Program fails Refused {
+func lowerMemProg(src string) mir.Program fails Refused { try lowerMemEntry(src, "Main") }
+
+// lowerMemEntry is lowerMemProg for the entry function named entry, which a
+// test declaration names too.
+func lowerMemEntry(src string, entry string) mir.Program fails Refused {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir /m"} }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write ergo.mod"} }
@@ -1827,7 +1831,7 @@ func lowerMemProg(src string) mir.Program fails Refused {
 		if !r.Checked {
 			return Refused{if r.Diagnostics.Len() > 0 { "check: " + r.Diagnostics[0].Message } else { "not checked" }}
 		}
-		try Program(p, "m", "Main", []nativert.Row{})
+		try Program(p, "m", entry, []nativert.Row{})
 	}
 }
 
@@ -1896,4 +1900,27 @@ test LetZeroArray {
 		"func Main(argc int) int {\n\tlet xs = [0]int{}\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
 		1,
 	) == ""
+}
+
+let tryInTestSrc = "type E { N int }\n\nfunc boom(n int) int fails E {\n\tif n > 0 {\n\t\tfail E{N: n}\n\t}\n\tn\n}\n\ntest TryInBody {\n\tlet v = try boom(3)\n\tassert v == 0\n}\n"
+
+// TryInTestDeclEscapes: an uncaught try in a test declaration's body was
+// refused "try: failure E is not in the function's fails row", one of the
+// self-build's 26 such refusals (compiler/objfmt's
+// DecodeAndLinkUnalignedElfSectionOffset among them): only a law's body had
+// an open failure set. A test's body is a failure target too (testexec), so
+// the escaping failure joins the test's fails row and the interpreter
+// returns it (Go's test body returns the error, and the harness reports
+// FAIL).
+law TryInTestDeclEscapes() {
+	let p = lowerMemEntry(tryInTestSrc, "TryInBody") catch {
+	case Refused:
+		return false
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{})
+	if res.Kind != interp.RFail || res.Fail < 0 {
+		return false
+	}
+	p.Types.Types[p.Funcs[p.Entry].Fails[res.Fail]].Name == "E"
 }
