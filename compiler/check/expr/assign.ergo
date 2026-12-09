@@ -2746,6 +2746,77 @@ func checkConstOverflow(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax
 	false
 }
 
+// ConstantAgainstNonBasicTargetIsRefused: an untyped constant expression
+// takes no non-basic expected type (a union, record, slice, Map, tuple,
+// operation type or type parameter) by any assignability clause, so the
+// typer refuses it as Stage 0's literal, which already has its one type,
+// does, in every position a value is checked against its expected type: a
+// typed let, a function's tail, a return, a with's tail, an if or match
+// arm, a tuple element and a record field. A defined basic type still takes
+// the constant its base does.
+let constNonBasicPre = "type Some { Value int }\ntype None {}\ntype Opt = Some | None\ntype Rec { A int }\ntype Store { Get() int }\ntype Count int\ntype Hold { O Opt }\ntype Free { n int } implements Store\nfunc Get(f Free) int { f.n }\n"
+
+// diagAfterOffset is the diagnostic d ("OFFSET CODE MESSAGE") without its
+// leading offset, so a law pins the code and message, not the prelude's
+// length.
+func diagAfterOffset(d string) string {
+	let i = strings.Index(d, " ")
+	if i < 0 { d } else { d[i+1:] }
+}
+
+law ConstantAgainstNonBasicTargetIsRefused(n int) {
+	let pre = constNonBasicPre
+	let got = []string{
+		diagAfterOffset(typerDiags(pre + "func f() Opt { \(n % 7) }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { 'a' }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { 2.5 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { \"s\" }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { 5s }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { -1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { 1 + 2 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { return 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { let x Opt = 1; x }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Rec { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() []int { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Map[int, int] { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() (int, int) { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Store { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() (Opt, int) { (1, 2) }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Hold { Hold{O: 1} }\n")),
+		diagAfterOffset(typerDiags(pre + "func f(b bool) Opt { if b { Some{Value: 1} } else { 1 } }\n")),
+		diagAfterOffset(typerDiags(pre + "func f(b bool) Opt { match b {\ncase true:\n\tSome{Value: 1}\ncase false:\n\t1\n}\n}\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Opt { with context { Store: Free{n: \(n % 7)} } { 1 } }\n")),
+		diagAfterOffset(typerDiags(pre + "func f[T]() T { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Count { 1 }\n")),
+		diagAfterOffset(typerDiags(pre + "func f() Count { return \(n % 7) }\n")),
+	}
+	let want = []string{
+		"S108 cannot use int as Opt in the body's tail value",
+		"S108 cannot use int32 as Opt in the body's tail value",
+		"S108 cannot use float64 as Opt in the body's tail value",
+		"S108 cannot use string as Opt in the body's tail value",
+		"S108 cannot use duration as Opt in the body's tail value",
+		"S108 cannot use int as Opt in the body's tail value",
+		"S108 cannot use int as Opt in the body's tail value",
+		"S108 cannot use int as Opt in return",
+		"S108 cannot use int as Opt in let x",
+		"S108 cannot use int as Rec in the body's tail value",
+		"S108 cannot use int as []int in the body's tail value",
+		"S108 cannot use int as Map[int, int] in the body's tail value",
+		"S108 cannot use int as (int, int) in the body's tail value",
+		"S108 cannot use int as Store in the body's tail value: int does not declare that it implements Store: write implements Store after int's body (types.md, Interface assignability 1)",
+		"S108 cannot use int as Opt in tuple element",
+		"S108 cannot use int as Opt in field O",
+		"S108 cannot use int as Opt in the body's tail value",
+		"S108 cannot use int as Opt in the body's tail value",
+		"S108 cannot use int as Opt in the body's tail value",
+		"S108 cannot use int as T in the body's tail value",
+		"",
+		"",
+	}
+	got == want
+}
+
 func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], ty option.Option[dense.ID[store.TKey]]) {
 	if t.deferBranchHint {
 		return
@@ -2795,6 +2866,22 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 			noteConv(s, k, t, x, want, got)
 		}
 	case option.None:
+		// An untyped constant takes no non-basic expected type by itself, as
+		// Stage 0's literal, which already has its one type, is not
+		// assignable to a union, record, slice, Map, tuple, operation type
+		// or type parameter: refuse it with the basic type it would take
+		// free, which assignRefusal leaves compatible with a defined basic
+		// type over it.
+		if isConst(k, t.file, x) && constKind(k, t.file, x) >= 0 {
+			match constType(s, k, *t, x, Free) {
+			case option.Some{got}:
+				let msg = assignRefusal(s, k, *t, x, want, got)
+				if msg != "" {
+					misfit(k, t, x, x, msg)
+				}
+			case option.None:
+			}
+		}
 	}
 }
 
