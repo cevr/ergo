@@ -4853,6 +4853,30 @@
       ]
     },
     {
+      "name": "atlas-direct-prefix-mutates-subagent-system",
+      "origin": "ATLAS-DIRECT-FROZEN-PREFIX",
+      "file": "modules/atlas/direct/prefix.ergo",
+      "decl": "SubagentRequest",
+      "from": "\tChildRequest{Prefix: parent, Prompt: rolePrompt}\n",
+      "to": "\tChildRequest{Prefix: SessionPrefix{..parent, SystemText: parent.SystemText + \" (subagent)\"}, Prompt: rolePrompt}\n",
+      "rule": "A subagent session inherits the parent's exact frozen system text and tools; its role prompt is a message, never a change of the cached prefix.",
+      "killers": [
+        "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
+      ]
+    },
+    {
+      "name": "atlas-direct-prefix-fake-clock",
+      "origin": "ATLAS-DIRECT-FROZEN-PREFIX",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "\t\tlet turnNow = TurnNowMs()\n",
+      "to": "\t\tlet turnNow = int64(initTools.NowMs) + int64(st.Turns*100)\n",
+      "rule": "Each turn's stamp is one read of the session clock, so TurnAtMs records real elapsed gaps; a synthetic per-turn step from the tool state erases them.",
+      "killers": [
+        "modules/atlas/direct:law:SessionPrefixPolicy.SessionPrefixStaysFrozenAcrossTurnsAndSubagents"
+      ]
+    },
+    {
       "name": "atlas-kernel-worker-call-ends-the-cell",
       "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
       "file": "modules/atlas/kernel/worker/step.ergo",

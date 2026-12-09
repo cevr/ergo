@@ -21,6 +21,7 @@ import scripted llm/memory
 import option
 import strings
 import sync
+import time
 
 // UnitFailed is a step that could not be done (a workspace, a script, a turn, the ledger), and why; the run stays at that step.
 type UnitFailed { Reason string }
@@ -105,7 +106,7 @@ func stepsOf(replies []ScriptReply) []scripted.ScriptStep {
 }
 
 // ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace, each reply spending 10 input and 5 output tokens. It never calls a live provider.
-func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let script = try readScript(ask.Script)
 	if ask.Round < 1 || ask.Round > script.Rounds.Len() {
 		return UnitFailed{Reason: "the script \(ask.Script) has no round \(ask.Round)"}
@@ -130,11 +131,11 @@ type LiveNet {
 	Auth providers.ProviderAuth,
 }
 
-// LiveNets are the live gateways of a process, by family; none when it has no login.
-type LiveNets { Nets Map[string, LiveNet] }
+// LiveNets are the live gateways of a process, by family, and the clock its turns stamp with; a process with no live gateway has none.
+type LiveNets { Nets Map[string, LiveNet], Clock time.Clock }
 
-// NoLiveNets is a process with no live gateway: every live thread is refused.
-func NoLiveNets() LiveNets { LiveNets{Nets: Map[string, LiveNet]{}} }
+// NoLiveNets is a scripted process with no live gateway and a fixed clock: every live thread is refused and every turn stamps the same way twice.
+func NoLiveNets() LiveNets { LiveNets{Nets: Map[string, LiveNet]{}, Clock: direct.NewStepClock(int64(0), int64(100))} }
 
 func liveFailure(c providers.DirectClient) string {
 	match providers.LastFailure(c) {
@@ -153,7 +154,7 @@ func liveFailure(c providers.DirectClient) string {
 }
 
 // LiveTurn runs one thread turn on its family's live gateway in nets: a direct client of the ask's model over the gateway's Net, its turns on the thread's session, bounded by what is left of the run's spend bound, through the direct loop with its tools in the workspace. A turn stopped by the bound ends with what it had; a family with no gateway is refused.
-func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let live = match nets.Nets.Get(ask.Family) {
 	case option.Some[LiveNet] as n:
 		n.Value
@@ -196,7 +197,7 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 }
 
 // TurnOn is the turn of ask on its scripted provider when it names a script, else on its family's live gateway in nets.
-func TurnOn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func TurnOn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	if ask.Script != "" { try ScriptedTurn(ask) } else { try LiveTurn(nets, ask) }
 }
 
@@ -219,7 +220,11 @@ func ExecCheck(c CheckBrief, dir string) CheckExit needs exec.Runner {
 
 // ProcessHands are a process's hands: scripted providers, the live gateways of nets, and exec'd checks.
 func ProcessHands(nets LiveNets) Hands {
-	Hands{Turn: func(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort { try TurnOn(nets, ask) }, Check: ExecCheck}
+	Hands{Turn: func(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+		with context { time.Clock: nets.Clock } {
+			try TurnOn(nets, ask)
+		}
+	}, Check: ExecCheck}
 }
 
 // CheckSpillPath is where a failed check's output is kept in the workspace.
@@ -496,7 +501,9 @@ func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], 
 			if a.Role == "verifier" {
 				told.Set(a.Prompt)
 			}
-			try TurnOn(nets, a)
+			with context { time.Clock: nets.Clock } {
+				try TurnOn(nets, a)
+			}
 		},
 		Check: func(c CheckBrief, dir string) CheckExit needs exec.Runner {
 			checks.Update(func(n int) int { n + 1 })
@@ -685,7 +692,7 @@ func goLawNets() LiveNets fails UnitFailed {
 	case providers.DirectProviderError | http.InvalidClient:
 		return UnitFailed{Reason: "the fake's net"}
 	}
-	LiveNets{Nets: Map[string, LiveNet]{"opencode-go": LiveNet{Net: net, Auth: auth}}}
+	LiveNets{Nets: Map[string, LiveNet]{"opencode-go": LiveNet{Net: net, Auth: auth}}, Clock: direct.NewStepClock(int64(0), int64(100))}
 }
 
 // spendModel is the reference of a bounded run on goLawNets: each round's turn makes its two calls while what the turn spent is under what the bound left it, and the run stops once the recorded turns spent the bound (or a turn stopped at it); else the rounds run out on the failing check. It gives the input tokens spent and whether the bound stopped the run.

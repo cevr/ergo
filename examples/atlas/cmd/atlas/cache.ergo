@@ -2,6 +2,7 @@ import atlas/drill
 import exec
 import fstest
 import github.com/cevr/ergo/modules/atlas/adapter
+import loop github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
@@ -21,6 +22,7 @@ import os
 import github.com/cevr/ergo/modules/atlas/session
 import strings
 import sync
+import time
 
 // fakeCache is the fake provider's prompt cache: each cached prefix and when it expires, the clock, and what each request read, wrote and sent plain.
 type fakeCache {
@@ -231,6 +233,7 @@ func runCacheDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		time.Clock:       loop.NewStepClock(now, int64(100)),
 	} {
 		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-3", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-3")) catch {
 		case direct.DirectProviderError:
@@ -270,7 +273,7 @@ func runCacheDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 }
 
 // showChosenLifetime shows the cache lifetime chosen from the meter: sess-cache, its turns a minute apart, keeps the default; sess-slow, whose four earlier turns the ledger records 755 s apart (the gap the owner's data showed), gets the 1-hour lifetime, and its next run asks the provider for it.
-func showChosenLifetime(store memory.Store, now int64, mem fstest.Memory, say func(line string)) fails os.Exit {
+func showChosenLifetime(store memory.Store, now int64, mem fstest.Memory, say func(line string)) fails os.Exit needs os.Ambient {
 	let policy = direct.AnthropicCachePolicy()
 	let quick = direct.SessionCacheChoice(store, policy, "sess-cache") catch {
 	case memory.StoreFailed as f:
@@ -312,6 +315,7 @@ func showChosenLifetime(store memory.Store, now int64, mem fstest.Memory, say fu
 		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		time.Clock:       loop.NewStepClock(now, int64(100)),
 	} {
 		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-4", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-4")) catch {
 		case direct.DirectProviderError:
