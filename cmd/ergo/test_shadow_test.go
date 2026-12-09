@@ -12,8 +12,9 @@ import (
 // shadow's refutation (LF6d), end to end. DecEnc is false only at "zq-17",
 // which test G reaches through F's site: the run fails with the shadow's
 // defect, and ergo test writes `refuted by shadow` into ergo.laws and the
-// case into ergo.cases. It builds Go because the refutation reaches ergo
-// test as the test binary's own standard error: the in-process tests
+// case into ergo.cases. It builds Go because the failure is the test
+// binary's verdict line on its standard output and the refutation reaches
+// ergo test on its standard error: the in-process tests
 // cover the line's reader (TestShadowLinesReadAcrossWrites) and the
 // ledger writer (sketchfront's TestShadowRefutationJoinsTheLedger), and
 // only a real test binary shows the two are wired together. It runs
@@ -38,8 +39,8 @@ func TestTestWritesShadowRefutation(t *testing.T) {
 	command.Dir = root
 	command.Env = append(os.Environ(), "GOFLAGS=")
 	out, stderr, code := runSmokeCommand(t, command)
-	if code == 0 || !strings.Contains(string(stderr), `for s = "zq-17"`) {
-		t.Fatalf("ergo test: exit %d\n%s\n%s\nwant a failure with the shadow's defect", code, out, stderr)
+	if code == 0 || !strings.Contains(string(out), `for s = "zq-17"`) || !strings.Contains(string(stderr), "ergo-shadow: law main.DecEnc refuted") {
+		t.Fatalf("ergo test: exit %d\n%s\n%s\nwant a failure with the shadow's defect and its refutation line", code, out, stderr)
 	}
 	read := func(name string) string {
 		data, err := os.ReadFile(filepath.Join(root, name))
