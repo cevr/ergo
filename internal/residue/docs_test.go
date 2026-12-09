@@ -56,6 +56,58 @@ func TestDocsListedRules(t *testing.T) {
 	}
 }
 
+// TestSpecCitationExpandsHyphensListsAndRanges pins the one shared
+// citation reader on fixed text: a hyphenated spec name, a comma/and
+// list and a "to"/"-" range each widen to every item they name, a
+// Markdown link is no citation, and a range wider than the bound names
+// only its ends. Mutants: residue-speccite-hyphen-spec-skipped (a
+// hyphenated spec name is skipped), residue-speccite-list-as-range (a
+// comma/and list reads as a range), residue-speccite-dash-range-dropped
+// (a "-" range reads as two items), residue-speccite-to-range-dropped
+// (a "to" range reads as two items), residue-speccite-range-unbounded (a
+// huge range expands without bound) and residue-speccite-markdown-link-read
+// (a Markdown link counts as a citation).
+func TestSpecCitationExpandsHyphensListsAndRanges(t *testing.T) {
+	cite := func(spec, heading string, nums ...string) [][]string {
+		var out [][]string
+		for _, n := range nums {
+			out = append(out, []string{spec + ".md, " + heading + " " + n, spec, heading, n})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		line string
+		want [][]string
+		name string
+	}{
+		{"// (rows.md, Totality 1)", cite("rows", "Totality", "1"), "a single item"},
+		{"// (docs/spec/content-mappers.md, Core contract 2)", cite("content-mappers", "Core contract", "2"), "a hyphenated spec name"},
+		{"// (docs/spec/zrows-extra.md, The hierarchy of checks 3)", cite("zrows-extra", "The hierarchy of checks", "3"), "another hyphenated spec name"},
+		{"// (runtime.md, Machines and actors 1 and 5)", cite("runtime", "Machines and actors", "1", "5"), "an and list"},
+		{"// (types.md, Unions 1, 2 and 4)", cite("types", "Unions", "1", "2", "4"), "a comma and list"},
+		{"// (types.md, Codecs 1, 6 and 7)", cite("types", "Codecs", "1", "6", "7"), "a comma list with a gap"},
+		{"// (runtime.md, Timeouts 10-11)", cite("runtime", "Timeouts", "10", "11"), "a dash range"},
+		{"// (zrows.md, Timeouts 10-13)", cite("zrows", "Timeouts", "10", "11", "12", "13"), "a dash range past its ends"},
+		{"// (stdlib.md, Testing 7 to 12)", cite("stdlib", "Testing", "7", "8", "9", "10", "11", "12"), "a to range"},
+		{"// (runtime.md, Machines and actors 6, 7, 11 to 18)", cite("runtime", "Machines and actors", "6", "7", "11", "12", "13", "14", "15", "16", "17", "18"), "a list ending in a range"},
+		{"// (zrows.md, Totality 1 to 100)", cite("zrows", "Totality", "1", "100"), "a range past the bound names only its ends"},
+		{"// [zrows.md, Totality 1](zrows.md)", nil, "a Markdown link is no citation"},
+		{"// [see](zrows.md, Totality 1)", nil, "a Markdown link target is no citation"},
+	} {
+		got := extractSpecCitations(c.line)
+		if len(got) != len(c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+			continue
+		}
+		for i := range got {
+			if strings.Join(got[i], "\x00") != strings.Join(c.want[i], "\x00") {
+				t.Errorf("%s: %v, want %v", c.name, got, c.want)
+				break
+			}
+		}
+	}
+}
+
 // TestSpecCitationRules pins the citation rule on fixed text.
 func TestSpecCitationRules(t *testing.T) {
 	specs := map[string]string{

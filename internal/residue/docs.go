@@ -324,8 +324,67 @@ func TopLevelDocLinksResolve(t TB) {
 }
 
 // specCitation matches a citation of a numbered spec item in source:
-// "(rows.md, Totality 1)".
-var specCitation = regexp.MustCompile(`\b([a-z]+)\.md, ([A-Z][A-Za-z' -]*?) (\d+)\b`)
+// "(rows.md, Totality 1)". Its third group is the whole number list or
+// range the citation names ("1 and 5", "1, 6 and 7", "10-11",
+// "7 to 12", "6, 7, 11 to 18"); extractSpecCitations expands that list
+// into one citation per item. The spec name may carry digits and hyphens
+// ("content-mappers.md", "check-hierarchy.md").
+var specCitation = regexp.MustCompile(`\b([a-z][a-z0-9-]*)\.md, ([A-Z][A-Za-z' -]*?) (\d+(?:\s*(?:,|and|to|-)\s*\d+)*)\b`)
+
+// specItemToken is one number or separator of a citation's number list.
+var specItemToken = regexp.MustCompile(`\d+|,|and|to|-`)
+
+// extractSpecCitations is the one citation reader SpecCitationsResolve
+// and SpecItemsAreCited share: every citation in line, expanded to one
+// [full, spec, heading, number] tuple per item it names. A Markdown
+// link ([label](file.md)) is no citation: its whole span is blanked
+// before reading. A comma or "and" lists its numbers; "to" and "-"
+// range between them, bounded (a range wider than 64, or backwards,
+// names only its two ends, never an invented run).
+func extractSpecCitations(line string) [][]string {
+	if strings.Contains(line, "](") {
+		line = docLinkPattern.ReplaceAllStringFunc(line, func(m string) string {
+			return strings.Repeat(" ", len(m))
+		})
+	}
+	var out [][]string
+	for _, m := range specCitation.FindAllStringSubmatch(line, -1) {
+		for _, num := range expandSpecItemList(m[3]) {
+			out = append(out, []string{m[1] + ".md, " + m[2] + " " + num, m[1], m[2], num})
+		}
+	}
+	return out
+}
+
+// expandSpecItemList expands one citation's number list ("1, 6 and 7",
+// "11 to 18") into the numbers it names, in order.
+func expandSpecItemList(list string) []string {
+	var out []string
+	sep := ""
+	prev := 0
+	for _, tok := range specItemToken.FindAllString(list, -1) {
+		n, err := strconv.Atoi(tok)
+		if err != nil {
+			sep = tok
+			continue
+		}
+		switch sep {
+		case "to", "-":
+			if prev <= n && n-prev <= 64 {
+				for i := prev + 1; i <= n; i++ {
+					out = append(out, strconv.Itoa(i))
+				}
+			} else {
+				out = append(out, tok)
+			}
+		default:
+			out = append(out, tok)
+		}
+		sep = ""
+		prev = n
+	}
+	return out
+}
 
 var specItemLine = regexp.MustCompile(`^(\d+)\. `)
 
@@ -385,13 +444,13 @@ func citationKey(file, cite string) string { return file + "\t" + cite }
 func danglingCitations(sources, specs map[string]string) map[string]bool {
 	cites := map[string][][]string{}
 	for file, text := range sources {
-		cites[file] = specCitation.FindAllStringSubmatch(text, -1)
+		cites[file] = extractSpecCitations(text)
 	}
 	return danglingCites(cites, specs)
 }
 
 // danglingCites is danglingCitations on the citations of each source
-// (specCitation's submatches).
+// (extractSpecCitations' tuples).
 func danglingCites(cites map[string][][]string, specs map[string]string) map[string]bool {
 	items := map[string]map[string]map[string]bool{}
 	out := map[string]bool{}
@@ -463,7 +522,7 @@ func SpecCitationsResolve(t TB) {
 				var out [][]string
 				for line := range strings.SplitSeq(string(data), "\n") {
 					if strings.Contains(line, ".md, ") {
-						out = append(out, specCitation.FindAllStringSubmatch(line, -1)...)
+						out = append(out, extractSpecCitations(line)...)
 					}
 				}
 				return out
